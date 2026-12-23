@@ -143,8 +143,15 @@ fn apps_in_a_project() {
     assert!(e.contains("already exists"), "{e}");
     let e = error(&d, "my-stack", "new service shop-ts --lang go");
     assert!(e.contains("already exists"), "{e}");
-    let e = error(&d, "my-stack", "dev shop-ts");
-    assert!(e.contains("shop-ts is an app"), "{e}");
+    for (cwd, line) in [
+        ("my-stack", "dev shop-ts"),
+        ("my-stack", "run shop-ts"),
+        ("my-stack", "run apps/shop-ts"),
+        ("my-stack/apps/shop-ts", "run"),
+    ] {
+        let e = error(&d, cwd, line);
+        assert!(e.contains("shop-ts is an app"), "{cwd}: {line}: {e}");
+    }
 }
 
 #[test]

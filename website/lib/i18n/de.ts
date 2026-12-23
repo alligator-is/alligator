@@ -177,7 +177,7 @@ export const de: Dict = {
 		need: "Was du brauchst",
 		needs: {
 			cli: "Den Befehl `alligator`. Vor der ersten Veröffentlichung baust du ihn aus dem Repository (braucht Rust und dauert ein paar Minuten):",
-			ts: "Node.js 24.12 oder neuer und die TypeScript-Bibliothek. Vor der ersten Veröffentlichung klonst du das Repository einmal und baust die Bibliothek (`npm run build`, nach jedem `git pull` wieder); in deinem Projekt verknüpft `npm install /pfad/zu/alligator/js` sie dann (`/pfad/zu/alligator` ist der Ordner des Klons, in den Befehlen unten `/path/to/alligator`):",
+			ts: "Node.js 24.12 oder neuer. Bis zur ersten Veröffentlichung nimmt `alligator new service --lang ts` die Bibliothek aus dem Repository: einmal klonen, bauen (`npm run build`, nach jedem `git pull` wieder) und den Ordner des Klons mit `--lib` angeben, zum Beispiel `--lib /path/to/alligator`:",
 			go: "Go 1.27 oder neuer. `go get alligator.is/go` geht schon jetzt: Es holt das Modul aus dem Repository.",
 			rust: "Rust 1.89 oder neuer. Vor der ersten Veröffentlichung holt `cargo add` das Crate aus dem Repository.",
 		},
@@ -244,20 +244,25 @@ export const de: Dict = {
 			"methods-typescript": {
 				title: "Methoden in TypeScript",
 				summary: "Methoden und einen Stream in TypeScript schreiben, von einem Knoten anbieten lassen, aufrufen und testen.",
-				intro: "Methoden sind einfache Funktionen mit einem Namen, einer Nummer und einer Beschreibung ihrer Argumente. Ein Knoten, der mit `--module` startet, lädt sie aus einer TypeScript-Datei; ein Build-Schritt ist nicht nötig.",
+				intro: "Methoden sind einfache Funktionen mit einem Namen, einer Nummer und einer Beschreibung ihrer Argumente. `alligator new service` schreibt ein Programm, das einen Knoten mit deinen Methoden startet; Node.js führt die TypeScript-Dateien direkt aus, ein Build-Schritt ist nicht nötig.",
 				needs: ["Den Befehl `alligator`.", "Node.js 24.12 oder neuer und die TypeScript-Bibliothek."],
 				steps: [
 					{
-						title: "Ein Projekt anlegen",
-						text: "Der Knoten lädt dein Modul mit der Bibliothek aus diesem Ordner, darum braucht er eine `package.json` mit `type: module`.",
+						title: "Einen Service anlegen",
+						text: "Im Ordner `my-node` liegen jetzt das Programm (`main.ts`), seine Methoden (`methods.ts`), ein Test und in `node/` die Einstellungen des Knotens: Port und Rechte.",
 					},
-					{ title: "Einen Root und einen Knoten anlegen", text: "Wie beim ersten Knoten: ein Root und ein Knoten, der ihm vertraut." },
 					{
 						title: "Die Methoden schreiben",
-						text: "`echo` ist ein Aufruf: eine Antwort je Aufruf. `count` ist eine Source: Sie sendet Items und dann ein Ergebnis. Die IDs 0 bis 7 gehören dem Protokoll. `describe` nennt Aufrufern Argumente und Ergebnis; der Knoten prüft jeden Aufruf daran, bevor dein Handler läuft.",
+						text: "Ersetze den Inhalt von `methods.ts`. `echo` ist ein Aufruf: eine Antwort je Aufruf. `count` ist eine Source: Sie sendet Items und dann ein Ergebnis. Die IDs 0 bis 7 gehören dem Protokoll. `describe` nennt Aufrufern Argumente und Ergebnis; der Knoten prüft jeden Aufruf daran, bevor dein Handler läuft.",
 					},
-					{ title: "Den Knoten mit dem Modul starten", text: "Der Knoten bietet jetzt zwei eigene Methoden an." },
-					{ title: "Die Methoden ansehen", text: "In einem zweiten Terminal im selben Ordner. `--schema` zeigt auch Argumente und Ergebnisse." },
+					{
+						title: "Den Service starten",
+						text: "`alligator dev` holt die Pakete, startet den Service und startet ihn nach jeder Änderung neu. Der Knoten bietet jetzt zwei eigene Methoden an.",
+					},
+					{
+						title: "Die Methoden ansehen",
+						text: "In einem zweiten Terminal im selben Ordner. `node connect` merkt sich den Knoten für diesen Ordner. `--schema` zeigt auch Argumente und Ergebnisse.",
+					},
 					{
 						title: "Sie aufrufen",
 						text: "Argumente sind JSON, wo es geht, sonst Text. Eine Source gibt ihre Items zeilenweise aus, dann ihr Ergebnis. Andere Peers rufen genauso über das Netz mit einem Token auf: siehe den ersten Knoten.",
@@ -270,7 +275,7 @@ export const de: Dict = {
 					},
 					{
 						title: "Ein automatischer Test",
-						text: "Der Test startet einen Knoten mit deinen Methoden und einen Aufrufer in einem Prozess, mit festen Testschlüsseln, und ruft sie über 127.0.0.1 auf.",
+						text: "Ersetze auch den Inhalt von `methods.test.ts`. Der Test startet einen Knoten mit deinen Methoden und einen Aufrufer in einem Prozess, mit festen Testschlüsseln, und ruft sie über 127.0.0.1 auf.",
 					},
 				],
 			},
@@ -339,15 +344,15 @@ export const de: Dict = {
 						title: "Das Beispiel des Repositorys ausführen",
 						text: "Ein Programm mit Anbieter und Aufrufer, das alle fünf Arten nutzt. Dasselbe Beispiel gibt es in Go (`go run ./examples/streams` im Ordner `go`) und Rust (`cargo run --example streams`).",
 					},
-					{ title: "Projekt, Root und Knoten anlegen", text: "Wie bei den Methoden in TypeScript." },
+					{ title: "Einen Service anlegen", text: "Wie bei den Methoden in TypeScript." },
 					{
 						title: "Je eine Methode jeder Art schreiben",
-						text: "`kind` sagt, was fließt: ein Aufruf (Standard), Notify (keine Antwort), Source (der Knoten sendet Items), Sink (der Aufrufer sendet Items) oder Duplex (beide). `slow` hat eine Frist: `timeoutS: 2`. Das Modul schreibt mit `console.log`; das erscheint im Terminal des Knotens.",
+						text: "Ersetze den Inhalt von `methods.ts`; der Test in `methods.test.ts` gehört zu den alten Methoden, lösche ihn. `kind` sagt, was fließt: ein Aufruf (Standard), Notify (keine Antwort), Source (der Knoten sendet Items), Sink (der Aufrufer sendet Items) oder Duplex (beide). `slow` hat eine Frist: `timeoutS: 2`. Was eine Methode mit `console.log` schreibt, erscheint im Terminal des Services.",
 					},
-					{ title: "Den Knoten starten", text: "" },
+					{ title: "Den Service starten", text: "`alligator run` startet ihn einmal, ohne auf Änderungen zu achten." },
 					{
 						title: "Aufruf und Notify",
-						text: "Ein Notify bekommt keine Antwort; seine Zeile erscheint in Terminal 1: `log: hello without reply`.",
+						text: "In einem zweiten Terminal. Ein Notify bekommt keine Antwort; seine Zeile erscheint in Terminal 1: `log: hello without reply`.",
 					},
 					{ title: "Source", text: "Der Knoten sendet die Items; der Befehl gibt jedes auf einer Zeile aus, dann das Ergebnis." },
 					{
@@ -379,43 +384,38 @@ export const de: Dict = {
 				title: "Einladungen",
 				summary: "Einem anderen Gerät Rechte mit einer Einladung geben statt Tokens zu kopieren, sie mit einer Zahl bestätigen und widerrufen.",
 				intro: "Eine Einladung (`ali1…`, auch als QR-Code oder Link `alligator://invite/…`) enthält einen Einmal-Code. Das Gerät, das sie einlöst, bekommt die Rechte der gewählten Gruppen; mit `--confirm` zeigen beide Seiten eine Zahl zum Vergleichen.",
-				needs: ["Den Befehl `alligator`.", "Node.js 24.12 oder neuer und die TypeScript-Bibliothek: Die Gruppe braucht eine Methode, die sie aufrufen kann."],
+				needs: ["Den Befehl `alligator`.", "Das Projekt `my-stack` aus „Erste Schritte“ mit dem Service `greeter`, in einer der drei Sprachen."],
 				steps: [
 					{
-						title: "Knoten A einrichten",
-						text: "Knoten A braucht keinen eigenen Root von dir: Er legt für die Tokens, die er vergibt, seinen eigenen Einladungs-Root an.",
+						title: "Ansehen, was vorbereitet ist",
+						text: "Beides hat `alligator new service` schon geschrieben: Eine Einladung darf die Gruppe `users` vergeben, und Mitglieder von `users` dürfen jede Methode aufrufen, die mit `greeter.` beginnt. Zuerst ist niemand in der Gruppe. Einen Root von dir braucht der Service dafür nicht: Für die Tokens, die er vergibt, legt er einen eigenen an.",
 					},
-					{
-						title: "Einladungen einschalten",
-						text: "Bearbeite `node-a/node.json`: `invite.groups` nennt die Gruppen, die eine Einladung vergeben darf. Die Einladung enthält die Listen-Adresse; `announce` braucht es nur, wenn andere den Knoten unter einer anderen Adresse erreichen. Bei einem laufenden Knoten: `alligator node config set invite.groups='[\"friends\"]'`, dann neu starten.",
-					},
-					{
-						title: "Eine Methode und das Recht der Gruppe",
-						text: "Gruppen bekommen ihre Rechte in `access.datalog`: Mitglieder von `friends` dürfen `echo` aufrufen.",
-					},
-					{ title: "Knoten A starten", text: "" },
+					{ title: "Den Service starten", text: "`alligator run` baut den Service und startet ihn einmal; `alligator dev` geht auch." },
 					{
 						title: "Eine Einladung erzeugen",
-						text: "In einem zweiten Terminal, im Ordner `node-a`. Mit `--confirm` prüfst du jede Einlösung, `--net` legt den App-Key in die Einladung. Sie lässt sich einmal innerhalb von 24 Stunden einlösen; der Code steht nur in diesem Text.",
+						text: "In einem zweiten Terminal. `node connect` merkt sich den Service, darum brauchen die nächsten Befehle kein `--node`. Mit `--confirm` prüfst du jede Einlösung, `--net` legt den App-Key in die Einladung. Sie lässt sich einmal innerhalb von 24 Stunden einlösen; der Code steht nur in diesem Text.",
 					},
 					{ title: "Auf die Einlösung warten", text: "`invite confirm` zeigt jede Einlösung, die deine Antwort braucht." },
 					{
 						title: "Sie auf dem anderen Gerät annehmen",
-						text: "In einem dritten Terminal: `node init --invite` legt Knoten B mit dem App-Key aus der Einladung an und löst sie ein. Es zeigt eine Vergleichszahl.",
+						text: "In einem dritten Terminal, im Ordner über `my-stack`. Auf einem echten zweiten Computer geht es genauso, sobald der Service statt auf 127.0.0.1 auf einer Adresse lauscht, die dieser erreicht. `node init --invite` legt einen Knoten mit dem App-Key aus der Einladung an und löst sie ein. Es zeigt eine Vergleichszahl. Ohne `--listen` ruft dieser Knoten nur andere auf und ist selbst nicht erreichbar.",
 					},
 					{
 						title: "Die Zahlen vergleichen",
-						text: "Terminal 2 zeigt dieselbe Zahl. Stimmt sie, antworte mit `y`. Knoten B hält jetzt in `node-b/held/` ein Token für die Gruppe `friends`; Programme auf Knoten B nutzen es, wenn sie Knoten A aufrufen.",
+						text: "Terminal 2 zeigt dieselbe Zahl. Stimmt sie, antworte mit `y`. Der Laptop hält jetzt in `laptop/held/` ein Token für die Gruppe `users`; Programme mit diesem Knoten nutzen es, wenn sie den Service aufrufen.",
 					},
 					{
 						title: "Eigene Geräte",
-						text: "`--device` lädt ein eigenes Gerät ein: Beide Knoten tauschen ihre Einladungs-Roots aus und dürfen die Gruppen des anderen aufrufen.",
+						text: "Drücke Strg+C in Terminal 2, um `invite confirm` zu beenden. `--device` lädt ein eigenes Gerät ein: Beide Knoten tauschen ihre Einladungs-Roots aus und dürfen die Gruppen des anderen aufrufen. Darum bekommt dieser mit `--listen` eine Adresse.",
 					},
 				],
 				test: [
-					{ title: "Die Einladungen auflisten", text: "Drücke Strg+C in Terminal 2, um `invite confirm` zu beenden. Die Liste zeigt, wer die Einladung eingelöst hat." },
-					{ title: "Knoten A als Knoten B aufrufen", text: "In Terminal 3: `--as node-b` ruft mit der Identität von Knoten B und dem Token aus `node-b/held/`. Die Peer-ID von Knoten A steht oben nach `from`." },
-					{ title: "Sie widerrufen", text: "Das Token von Knoten B gilt sofort nicht mehr: Derselbe Aufruf aus Terminal 3 scheitert jetzt." },
+					{ title: "Die Einladungen auflisten", text: "Die Liste zeigt, wer welche Einladung eingelöst hat." },
+					{
+						title: "Den Service vom Laptop aus aufrufen",
+						text: "In Terminal 3: `--as laptop` ruft mit der Identität des Laptops und dem Token aus `laptop/held/`. Die Peer-ID des Services steht oben nach `from`.",
+					},
+					{ title: "Sie widerrufen", text: "Das Token des Laptops gilt sofort nicht mehr: Derselbe Aufruf aus Terminal 3 scheitert jetzt." },
 				],
 			},
 			"several-services": {
@@ -597,14 +597,23 @@ export const de: Dict = {
 				intro: "Knoten können ihre Last melden. Ein verteilter Aufruf wählt einen Anbieter nach Last und danach, was der Aufruf braucht (must, should, important), und lässt sich auf Gruppen und Zonen wie `zone:ch` beschränken.",
 				needs: ["Den Befehl `alligator`.", "Node.js 24.12 oder neuer und die TypeScript-Bibliothek."],
 				steps: [
-					{ title: "Projekt und Root anlegen", text: "" },
+					{
+						title: "Einen Service und einen Root anlegen",
+						text: "Das Programm, das `alligator new service` schreibt, startet einen Knoten. Hier läuft es dreimal, jedes Mal mit anderen Einstellungen; der vorbereitete Ordner `node` bleibt ungenutzt.",
+					},
 					{ title: "Drei Knoten anlegen", text: "Derselbe Root, derselbe App-Key, je ein Ordner und ein Port." },
 					{
 						title: "Lastmeldungen einschalten",
 						text: "Trage `\"load\": true` in `a/node.json`, `b/node.json` und `c/node.json` ein. Ohne das meldet ein Knoten nichts.",
 					},
-					{ title: "Die Methode schreiben", text: "Dieselbe Methode auf jedem Knoten; sie antwortet mit dem Namen des Ordners ihres Knotens." },
-					{ title: "Die drei Knoten starten", text: "Je ein Terminal, alle im Ordner `lb`." },
+					{
+						title: "Die Methode schreiben",
+						text: "Ersetze den Inhalt von `methods.ts`. Die Methode ist auf jedem Knoten dieselbe; sie antwortet mit dem Namen des Ordners ihres Knotens.",
+					},
+					{
+						title: "Die drei Knoten starten",
+						text: "Je ein Terminal, alle im Ordner `lb`. `alligator run` startet einen Service mit dem einen Ordner, in dem seine Einstellungen liegen. Für mehrere Knoten startest du das Programm selbst und gibst ihm den Pfad der jeweiligen `node.json`.",
+					},
 					{
 						title: "Die Rangfolge ansehen",
 						text: "In einem vierten Terminal. `--candidates` zeigt, in welcher Reihenfolge die Knoten gewählt würden, und warum: Kosten, freier Anteil, offene Aufrufe, CPU, RAM, Bandbreite, Gruppen. Peer-IDs sind auf die ersten und letzten sechs Zeichen gekürzt; offene Aufrufe zählen nur laufende Aufrufe der Anwendung, nicht diese Abfrage.",
@@ -640,12 +649,12 @@ export const de: Dict = {
 						text: "Die Bibliothek wird ohne Bundler zu einfachem JavaScript; die Seite ist das Beispiel aus dem Repository.",
 					},
 					{
-						title: "Den Knoten einrichten",
-						text: "In einem eigenen Ordner, damit der Webserver nie `node.seed` oder den Root ausliefert. `/ws` ist die WebSocket-Adresse.",
+						title: "Den Knoten anlegen",
+						text: "Ein Service in einem eigenen Ordner, damit der Webserver nie `node.seed` oder den Root ausliefert. Die Methoden kommen aus dem Beispiel des Repositorys.",
 					},
 					{
-						title: "Den Origin der Seite erlauben",
-						text: "Trage `ws.origins` in `node/node.json` ein; ohne das lehnt der Knoten jeden Browser ab.",
+						title: "Root, Adressen und Origin eintragen",
+						text: "In `web-node/node/node.json`: `roots` bekommt die ID, die `root init` gerade gezeigt hat. `listen` bekommt zwei Adressen, die mit `/ws` ist für Browser. `ws.origins` erlaubt die Seite; ohne das lehnt der Knoten jeden Browser ab.",
 					},
 					{ title: "Den Knoten starten", text: "" },
 					{ title: "Die Seite ausliefern", text: "In einem zweiten Terminal. Nur auf 127.0.0.1." },

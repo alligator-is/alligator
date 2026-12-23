@@ -1,14 +1,12 @@
 import { test } from "node:test"
 import assert from "node:assert/strict"
-import { engineFields, nodeName, stateIntent } from "./run-forms.ts"
+import { takesProgram, nodeName, stateIntent } from "./run-forms.ts"
 import { createRunService, TRAY_KEYS } from "./run-service.ts"
 import { createI18nService } from "./i18n-service.ts"
 import type { Invoke, RunNode } from "../core/identities.ts"
 
-test("fields per engine, node name, state colour", () => {
-	assert.deepEqual(engineFields("rust"), { program: false, modules: false })
-	assert.deepEqual(engineFields("go"), { program: true, modules: false })
-	assert.deepEqual(engineFields("node"), { program: true, modules: true })
+test("own program per engine, node name, state colour", () => {
+	assert.deepEqual((["rust", "go", "node"] as const).map(takesProgram), [false, true, true])
 	assert.equal(nodeName("C:\\nodes\\chat\\node.json"), "chat")
 	assert.equal(nodeName("/srv/a/node.json"), "a")
 	assert.equal(nodeName("node.json"), "node.json")
@@ -21,7 +19,7 @@ test("run service: start selects the node, tray texts follow the language", asyn
 	const calls: [string, unknown][] = []
 	let list: RunNode[] = []
 	const node = (id: number, state: RunNode["state"]): RunNode => ({
-		id, path: `C:\\n${id}\\node.json`, engine: "rust", program: null, modules: [], state, peer: "p", addresses: [], local: null, discovery: [], methods: 0,
+		id, path: `C:\\n${id}\\node.json`, engine: "rust", program: null, state, peer: "p", addresses: [], local: null, discovery: [], methods: 0,
 		exit: null, error: null, sinceMs: 0, lines: 0,
 	})
 	const invoke: Invoke = async <T>(cmd: string, args?: Record<string, unknown>) => {
@@ -67,7 +65,7 @@ test("run service: start selects the node, tray texts follow the language", asyn
 test("node rows: started nodes joined with their local connection, others after; auto connect and disconnect", async () => {
 	const { nodeRows, toConnect, toDisconnect } = await import("./node-rows.ts")
 	const r = (id: number, path: string, state: RunNode["state"], local: string | null = "pipe"): RunNode => ({
-		id, path, engine: "rust", program: null, modules: [], state, peer: null, addresses: [], local, discovery: [], methods: 0, exit: null, error: null, sinceMs: 0, lines: 0,
+		id, path, engine: "rust", program: null, state, peer: null, addresses: [], local, discovery: [], methods: 0, exit: null, error: null, sinceMs: 0, lines: 0,
 	})
 	const c = (id: number, kind: "local" | "network", to: string) => ({ id, peer: `p${id}`, kind, to, status: {}, methods: undefined })
 	const run = [r(2, "C:\\a\\node.json", "running"), r(1, "C:\\b\\node.json", "stopped")]
@@ -102,10 +100,12 @@ test("LAN switch: listen hosts and mdns together", async () => {
 	const { lanOf, withLan } = await import("./lan.ts")
 	assert.equal(lanOf({ listen: ["/ip4/127.0.0.1/tcp/4100"] }), false)
 	assert.equal(lanOf({ listen: ["/ip4/127.0.0.1/tcp/4100", "/ip4/0.0.0.0/udp/4100/quic-v1"] }), true)
-	assert.equal(lanOf({}), true, "no listen: all interfaces")
+	assert.equal(lanOf({}), false, "no listen: only calls others")
+	assert.equal(lanOf({ listen: [] }), false)
 	assert.deepEqual(withLan({ appKey: "k", listen: ["/ip4/127.0.0.1/tcp/4101", "/ip6/::1/tcp/4101"], mdns: false }, true),
 		{ appKey: "k", listen: ["/ip4/0.0.0.0/tcp/4101", "/ip6/::/tcp/4101"], mdns: true })
 	assert.deepEqual(withLan({ listen: ["/ip4/192.168.1.5/tcp/4100", "/ip4/0.0.0.0/tcp/4100"] }, false), { listen: ["/ip4/127.0.0.1/tcp/4100"], mdns: false })
-	assert.deepEqual(withLan({}, false), { listen: ["/ip4/127.0.0.1/tcp/4100"], mdns: false })
+	assert.deepEqual(withLan({ listen: [] }, true), { listen: ["/ip4/0.0.0.0/tcp/4100"], mdns: true })
+	assert.deepEqual(withLan({ listen: [] }, false), { listen: [], mdns: false })
 	assert.deepEqual(withLan({ listen: ["/dns4/x/tcp/1"] }, true), { listen: ["/dns4/x/tcp/1"], mdns: true })
 })

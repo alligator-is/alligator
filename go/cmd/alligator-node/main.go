@@ -1,15 +1,14 @@
-// alligator-node is the Go engine of `alligator run --engine go` (PLANUNG 10.7), the
+// alligator-node is the Go engine of `alligator run node.json --engine go` (PLANUNG 10.7), the
 // counterpart of js/src/bin/node.ts:
 //
 //	alligator-node [node.json]
 //
 // runs a node from its configuration (default node.json) with the admin API. The first line
 // on stdout is JSON for the caller: {"peer", "addresses", "webSockets", "local", "discovery", "methods"},
-// with "newKey": true if the seed file was missing and has just been created;
-// errors in handlers go to stderr as "handler <method>: <text>". SIGINT/SIGTERM close
-// connections and listeners and exit with 0; start errors exit with 2.
+// with "newKey": true if the seed file was missing and has just been created. SIGINT/SIGTERM
+// close connections and listeners and exit with 0; start errors exit with 2.
 //
-// There are no modules in Go: own methods mean an own program that calls alligator.RunNode.
+// It has no own methods: those need an own program that calls alligator.RunNode.
 package main
 
 import (
@@ -30,29 +29,18 @@ func fail(text string) {
 }
 
 func main() {
-	config := ""
-	for _, a := range os.Args[1:] {
-		switch {
-		case a == "--module":
-			fail("--module: no modules in Go; own methods need an own program with alligator.RunNode")
-		case config == "":
-			config = a
-		default:
-			fail("unexpected argument: " + a)
-		}
+	config := "node.json"
+	if len(os.Args) > 1 {
+		config = os.Args[1]
 	}
-	if config == "" {
-		config = "node.json"
+	if len(os.Args) > 2 {
+		fail("unexpected argument: " + os.Args[2])
 	}
 	path, err := filepath.Abs(config)
 	if err != nil {
 		fail(err.Error())
 	}
-	n, err := alligator.RunNode(path, alligator.RunOptions{
-		OnHandlerError: func(method string, err error) {
-			fmt.Fprintf(os.Stderr, "handler %s: %v\n", method, err)
-		},
-	})
+	n, err := alligator.RunNode(path, alligator.RunOptions{})
 	if err != nil {
 		fail(err.Error())
 	}

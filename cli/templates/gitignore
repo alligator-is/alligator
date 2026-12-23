@@ -3,6 +3,7 @@
 *.root
 *.token
 admin.target.json
+admin.keys.json
 SETTINGS/**/*.key
 .env
 .env.*

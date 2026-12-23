@@ -31,7 +31,7 @@ use crate::json_edit::{set_element, set_in};
 use crate::new::{
     DEV, FIRST_PORT, Network, need_project, networks, project_name, used_ports, user_dir,
 };
-use crate::node_target::peer_arg;
+use crate::node_target::{PeerArg, peer_arg};
 use crate::roots::{MAX_DAYS, expires_arg, fmt_date, iss, open_root_file};
 use crate::ticket::{profile_name, profile_of};
 use crate::{Io, p, to_hex};
@@ -365,7 +365,11 @@ pub fn network_add(a: &Args, io: &mut Io) -> R<()> {
     let net = other_network(&nets, a)?;
     settings(net, service)?;
     net_peers(net)?;
-    let (peer_id, mut addrs) = peer_arg(peer, io)?;
+    let PeerArg {
+        id: peer_id,
+        mut addrs,
+        ..
+    } = peer_arg(peer, io)?;
     check_profile(net, service, &peer_id)?;
     for x in many(a, "addr") {
         if !addrs.contains(&x) {

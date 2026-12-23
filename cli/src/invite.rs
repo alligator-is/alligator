@@ -317,7 +317,7 @@ fn revoke(a: &Args, io: &mut Io) -> R<()> {
     let mut args = vec![t(&id)];
     let peer = one(a, "peer")?;
     if let Some(p) = &peer {
-        args.push(Value::Bytes(peer_arg(p, io)?.0.0));
+        args.push(Value::Bytes(peer_arg(p, io)?.id.0));
     }
     // --peer names the redeeming peer here, not a target over the network
     let mut rest = a.clone();
@@ -518,7 +518,7 @@ fn lost(a: &Args, io: &mut Io) -> R<()> {
     let [peer] = a.positional.as_slice() else {
         return Err(fail("usageInvite", p!()));
     };
-    let id = peer_arg(peer, io)?.0;
+    let id = peer_arg(peer, io)?.id;
     let shown = peer_id_text(&id);
     let tgt = invite_target(a, io, None)?;
     let yes = flag(a, "yes");

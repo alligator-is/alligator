@@ -290,8 +290,8 @@ Phase 3b (Admin-API, Schritte in PLANUNG.md, Abschnitt 5b):
 - Ausgaben prüfen: Ergebnis und Stream-Items gegen `result`/`item` aus `$describe`, beim
   Aufgerufenen immer, beim Aufrufer mit `validate`; Lastverteilung nur auf Wunsch; `runNode`
   startet einen Knoten aus `node.json`. PLANUNG.md, Abschnitt 57; SPEC 0.51.
-- Ein Befehl `alligator` statt `alligator-admin`, neu `alligator run [node.json]
-  [--module datei.ts]` startet einen Knoten. PLANUNG.md, Abschnitt 58; SPEC 0.52.
+- Ein Befehl `alligator` statt `alligator-admin`, neu `alligator run [node.json]`
+  startet einen Knoten. PLANUNG.md, Abschnitt 58; SPEC 0.52.
 - `alligator` in Rust (ersetzt die TS-Fassung, Ordner `admin/` entfernt):
   `cargo build --bin alligator` in `rust/`. `alligator run [node.json] [--engine
   rust|node|go]` startet einen Knoten im Prozess, in Node.js mit TS-Modulen oder in Go
@@ -603,3 +603,9 @@ Phase 3b (Admin-API, Schritte in PLANUNG.md, Abschnitt 5b):
   ergänzt dann Namen und Argumente und meldet Fehler. `--check` sagt, ob die Datei noch passt.
   Ergänzt ein Service später Felder oder Methoden, laufen Programme mit der älteren Datei weiter.
   `node interop/types.ts` baut und prüft das in allen drei Sprachen. SPEC 0.114.
+- `alligator run` für alle Sprachen (PN1, Schritt 7): `alligator run <service>` baut einen Service in
+  TypeScript, Go oder Rust und startet ihn einmal; alles nach `--` geht an das Programm.
+  `alligator run node.json` startet weiter einen Knoten ohne eigene Methoden, Module lädt der Befehl
+  nicht mehr. `node init --invite` trägt ohne `--listen` keine Adresse ein, `node call` merkt sich
+  den statischen Schlüssel des Knotens und wiederholt einen Aufruf nach `421` einmal. Die
+  Anleitungen der Website nutzen jetzt `new`, `dev` und `run`. SPEC 0.115.

@@ -1,26 +1,28 @@
-//! `alligator dev [name]… [--network dev]` (PLANUNG PN1): builds the services of a project (or
-//! the one in this folder) with the tools of their language, starts them with their settings
-//! of a network and shows their output with the name in front. After a change of the code or the
-//! settings a service is built and started again; if the build fails, the old one keeps running.
+//! `alligator dev [name]… [--network dev] [-- args…]` (PLANUNG PN1): builds the services of a
+//! project (or the one in this folder) with the tools of their language, starts them with their
+//! settings of a network and shows their output with the name in front. After a change of the
+//! code or the settings a service is built and started again; if the build fails, the old one
+//! keeps running. With exactly one service, everything after `--` goes to its program.
 
 use std::collections::hash_map::DefaultHasher;
 use std::hash::{Hash, Hasher};
-use std::io::{BufRead, BufReader, Read, Write};
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::process::{Child, Command, Stdio};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU8, Ordering};
 use std::time::{Duration, Instant};
 
 use alligator::engine::end_with_this_process;
-use serde_json::Value as J;
 
 use crate::Io;
 use crate::args::{Args, one};
-use crate::i18n::{Lang, R, fail, msg, text};
-use crate::new::{DEV, folders, project_dir};
-use crate::new_files::{Code, code_name};
+use crate::i18n::{R, error_text, fail, msg, text};
+use crate::new::project_dir;
+use crate::new_files::code_name;
 use crate::p;
+use crate::service::{
+    Show, Unit, build, code_of, line, pass_on, prepare, say, service_names, unit,
+};
 
 /// How often the files are looked at; a change counts once two looks see the same.
 const TICK: Duration = Duration::from_millis(300);
@@ -28,11 +30,17 @@ const TICK: Duration = Duration::from_millis(300);
 const STOP: Duration = Duration::from_secs(5);
 /// Folders that are no source code.
 const SKIP_DIRS: &[&str] = &["target", "node_modules", "dist"];
-/// Files the build itself writes.
-const SKIP_FILES: &[&str] = &["Cargo.lock", "go.sum", "package-lock.json"];
+/// Files that the build writes, and `alligator node …` when it is called in the folder of the
+/// service.
+const SKIP_FILES: &[&str] = &[
+    "Cargo.lock",
+    "go.sum",
+    "package-lock.json",
+    "admin.seed",
+    "admin.target.json",
+    "admin.keys.json",
+];
 const SETTINGS: &[&str] = &["node.json", "access.datalog"];
-/// Notes in `node_modules` that the packages of `package.json` are there.
-const INSTALLED: &str = "node_modules/.alligator-dev";
 
 /// States of the stop flag. Ctrl+C reaches the services too, SIGTERM only this process.
 const RUN: u8 = 0;
@@ -40,131 +48,29 @@ const CTRL_C: u8 = 1;
 #[cfg(unix)]
 const TERM: u8 = 2;
 
-/// One service: its code and its settings in the chosen network.
-#[derive(Clone, Debug)]
-struct Unit {
-    name: String,
-    dir: PathBuf,
-    code: Code,
-    node_json: PathBuf,
-    /// Folder for the built programs, outside the source code.
-    out: PathBuf,
-}
-
-/// The language of the code in `dir`, from its package file.
-fn code_of(dir: &Path) -> Option<Code> {
-    [
-        ("Cargo.toml", Code::Rust),
-        ("package.json", Code::Ts),
-        ("go.mod", Code::Go),
-    ]
-    .into_iter()
-    .find(|(f, _)| dir.join(f).is_file())
-    .map(|(_, c)| c)
-}
-
-fn unit(name: &str, dir: PathBuf, node_json: PathBuf, out: PathBuf) -> R<Unit> {
-    let code = code_of(&dir)
-        .ok_or_else(|| fail("devNoCode", p!("name" => name, "path" => dir.display())))?;
-    if !node_json.is_file() {
-        return Err(fail(
-            "devNoSettings",
-            p!("name" => name, "path" => node_json.display()),
-        ));
-    }
-    Ok(Unit {
-        name: name.into(),
-        dir,
-        code,
-        node_json,
-        out,
-    })
-}
-
 /// The services to run: those named, otherwise all of the project; without a project the
-/// one in this folder or the named folders below it.
+/// one in this folder.
 fn units(a: &Args, io: &Io) -> R<Vec<Unit>> {
     let network = one(a, "network")?;
-    let Some(p) = project_dir(io) else {
-        if network.is_some() {
-            return Err(fail("newNoProject", p!()));
-        }
-        let alone = |name: &str, dir: PathBuf| {
-            let (settings, out) = (dir.join("node/node.json"), dir.join("target/dev"));
-            unit(name, dir, settings, out)
-        };
-        if a.positional.is_empty() {
-            if code_of(&io.cwd).is_none() {
-                return Err(fail("newNoProject", p!()));
-            }
-            let name = io.cwd.file_name().map(|n| n.to_string_lossy().into_owned());
-            return Ok(vec![alone(&name.unwrap_or_default(), io.cwd.clone())?]);
-        }
-        return (a.positional.iter())
-            .map(|n| alone(n, io.path(n)))
-            .collect();
-    };
-    let settings = p.join("networks").join(network.unwrap_or(DEV.into()));
-    if !settings.is_dir() {
-        return Err(fail("devNoNetwork", p!("path" => settings.display())));
-    }
-    let names = if a.positional.is_empty() {
-        folders(&p.join("services"))
-    } else {
+    let names = if !a.positional.is_empty() {
         a.positional.clone()
+    } else if project_dir(io).is_some() {
+        service_names(io)
+    } else if code_of(&io.cwd).is_some() {
+        vec![".".into()]
+    } else {
+        return Err(fail("newNoProject", p!()));
     };
-    if names.is_empty() {
-        return Err(fail("devNoServices", p!()));
+    let mut units = (names.iter())
+        .map(|n| unit(n, network.as_deref(), io))
+        .collect::<R<Vec<_>>>()?;
+    match units.as_mut_slice() {
+        [] => return Err(fail("devNoServices", p!())),
+        [u] => u.args = a.after.clone(),
+        _ if a.after.is_empty() => {}
+        _ => return Err(fail("argsOneService", p!())),
     }
-    let app = |n: &&String| p.join("apps").join(n).is_dir() && !p.join("services").join(n).is_dir();
-    if let Some(n) = names.iter().find(app) {
-        return Err(fail(
-            "devIsApp",
-            p!("name" => n, "path" => format!("apps/{n}")),
-        ));
-    }
-    (names.iter())
-        .map(|n| {
-            let node_json = settings.join(n).join("node.json");
-            unit(
-                n,
-                p.join("services").join(n),
-                node_json,
-                p.join("target/dev"),
-            )
-        })
-        .collect()
-}
-
-/// Output of all services, one line at a time with the name in front.
-#[derive(Clone)]
-struct Show {
-    name: String,
-    width: usize,
-    lang: Lang,
-}
-
-fn line(s: &Show, t: &str) {
-    let mut o = std::io::stdout().lock();
-    let _ = writeln!(o, "{:<w$} | {t}", s.name, w = s.width);
-    let _ = o.flush();
-}
-
-fn say(s: &Show, key: &'static str, params: crate::i18n::Params) {
-    line(s, &msg(s.lang, key, &params));
-}
-
-/// Shows everything from `r` until it ends.
-fn pass_on(r: impl Read + Send + 'static, s: &Show) -> std::thread::JoinHandle<()> {
-    let s = s.clone();
-    std::thread::spawn(move || {
-        let mut r = BufReader::new(r);
-        let mut buf = Vec::new();
-        while matches!(r.read_until(b'\n', &mut buf), Ok(n) if n > 0) {
-            line(&s, String::from_utf8_lossy(&buf).trim_end());
-            buf.clear();
-        }
-    })
+    Ok(units)
 }
 
 /// A value that changes with the names, sizes and times of the files.
@@ -199,129 +105,12 @@ fn stamp(u: &Unit) -> u64 {
     h.finish()
 }
 
-/// `true` if `file` is missing or older than `than`.
-fn older(file: &Path, than: &Path) -> bool {
-    let time = |p: &Path| p.metadata().and_then(|m| m.modified()).ok();
-    match (time(file), time(than)) {
-        (Some(a), Some(b)) => a < b,
-        (a, _) => a.is_none(),
-    }
-}
-
-fn tool(program: &str, args: &[&str], u: &Unit) -> Command {
-    // npm is a .cmd on Windows, which only cmd starts
-    let mut c = if cfg!(windows) && program == "npm" {
-        let mut c = Command::new("cmd");
-        c.args(["/c", "npm"]);
-        c
-    } else {
-        Command::new(program)
-    };
-    c.args(args).current_dir(&u.dir).stdin(Stdio::null());
-    c
-}
-
-/// Runs a build tool, shows what it says on stderr and returns its stdout; `Err`: it failed.
-fn run_tool(program: &str, args: &[&str], u: &Unit, s: &Show) -> Result<String, String> {
-    let mut c = tool(program, args, u)
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .map_err(|e| {
-            msg(
-                s.lang,
-                "devToolMissing",
-                &p!("program" => program, "text" => e),
-            )
-        })?;
-    let _ = end_with_this_process(&c);
-    let shown = c.stderr.take().map(|e| pass_on(e, s));
-    let mut out = String::new();
-    if let Some(mut o) = c.stdout.take() {
-        let _ = o.read_to_string(&mut out);
-    }
-    let status = c.wait().map_err(|e| e.to_string())?;
-    let _ = shown.map(|t| t.join());
-    if status.success() {
-        return Ok(out);
-    }
-    // npm and go say some errors on stdout
-    if program != "cargo" {
-        out.lines().for_each(|l| line(s, l));
-    }
-    Err(msg(s.lang, "devBuildFailed", &p!()))
-}
-
-/// What has to happen once before the build: packages of npm, `go.sum`.
-fn prepare(u: &Unit, s: &Show) -> Result<(), String> {
-    match u.code {
-        Code::Ts => {
-            let done = u.dir.join(INSTALLED);
-            if older(&done, &u.dir.join("package.json")) {
-                say(s, "devInstall", p!("command" => "npm install"));
-                run_tool("npm", &["install", "--no-audit", "--no-fund"], u, s)?;
-                // without packages npm makes no folder
-                let _ = std::fs::create_dir_all(u.dir.join("node_modules"));
-                std::fs::write(&done, "").map_err(|e| e.to_string())?;
-            }
-        }
-        Code::Go if !u.dir.join("go.sum").exists() => {
-            say(s, "devInstall", p!("command" => "go mod tidy"));
-            run_tool("go", &["mod", "tidy"], u, s)?;
-        }
-        Code::Go | Code::Rust => {}
-    }
-    Ok(())
-}
-
-/// The program in the output of `cargo build --message-format=json…`.
-fn cargo_program(out: &str) -> Option<PathBuf> {
-    out.lines()
-        .filter_map(|l| serde_json::from_str::<J>(l).ok())
-        .filter(|j| j["reason"] == "compiler-artifact")
-        .filter(|j| j["target"]["kind"][0] == "bin")
-        .filter_map(|j| j["executable"].as_str().map(PathBuf::from))
-        .next_back()
-}
-
-/// Builds the service; the command that starts it. The program goes to one of two names
-/// (`slot`), because a running one cannot be overwritten on Windows.
-fn build(u: &Unit, slot: u8, s: &Show) -> Result<Command, String> {
-    let suffix = std::env::consts::EXE_SUFFIX;
-    let program = u.out.join(format!("{}-{slot}{suffix}", u.name));
-    let mut c = match u.code {
-        Code::Ts => {
-            let main = ["main.ts", "main.js", "src/main.ts", "index.ts", "index.js"]
-                .into_iter()
-                .find(|f| u.dir.join(f).is_file())
-                .ok_or_else(|| msg(s.lang, "devNoMain", &p!()))?;
-            tool("node", &[main], u)
-        }
-        Code::Go => {
-            std::fs::create_dir_all(&u.out).map_err(|e| e.to_string())?;
-            let path = program.display().to_string();
-            run_tool("go", &["build", "-o", &path, "."], u, s)?;
-            tool(&path, &[], u)
-        }
-        Code::Rust => {
-            let args = ["build", "--message-format=json-render-diagnostics"];
-            let out = run_tool("cargo", &args, u, s)?;
-            let built = cargo_program(&out).ok_or_else(|| msg(s.lang, "devNoMain", &p!()))?;
-            std::fs::create_dir_all(&u.out).map_err(|e| e.to_string())?;
-            std::fs::copy(&built, &program).map_err(|e| e.to_string())?;
-            tool(&program.display().to_string(), &[], u)
-        }
-    };
-    c.arg(&u.node_json);
-    Ok(c)
-}
-
-fn start(mut c: Command, s: &Show) -> Result<Child, String> {
+fn start(mut c: Command, s: &Show) -> R<Child> {
     let mut child = c
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()
-        .map_err(|e| e.to_string())?;
+        .map_err(text)?;
     let _ = end_with_this_process(&child);
     if let Some(o) = child.stdout.take() {
         pass_on(o, s);
@@ -362,6 +151,7 @@ fn stop_child(c: &mut Child) {
 fn supervise(u: &Unit, s: &Show, stop: &AtomicU8) {
     let mut child: Option<Child> = None;
     let (mut built, mut last) = (None, None);
+    // the program has two names in turn: a running one cannot be overwritten on Windows
     let mut slot = 0;
     while stop.load(Ordering::SeqCst) == RUN {
         let now = Some(stamp(u));
@@ -374,7 +164,7 @@ fn supervise(u: &Unit, s: &Show, stop: &AtomicU8) {
             let ready = prepare(u, s);
             // before the build: what changes during it counts as the next change
             built = Some(stamp(u));
-            let ready = ready.and_then(|()| build(u, slot, s));
+            let ready = ready.and_then(|()| build(u, &format!("dev/{}-{slot}", u.name), false, s));
             if stop.load(Ordering::SeqCst) != RUN {
                 break;
             }
@@ -390,10 +180,13 @@ fn supervise(u: &Unit, s: &Show, stop: &AtomicU8) {
                     slot = 1 - slot;
                 }
                 Err(e) => {
-                    line(s, &e);
-                    if child.is_some() {
-                        say(s, "devOldRuns", p!());
-                    }
+                    line(s, &error_text(s.lang, &e));
+                    let next = if child.is_some() {
+                        "devOldRuns"
+                    } else {
+                        "devWaits"
+                    };
+                    say(s, next, p!());
                 }
             }
         }
@@ -458,8 +251,7 @@ pub fn dev_cmd(a: &Args, io: &mut Io) -> R<()> {
     std::thread::scope(|scope| {
         for u in &units {
             let s = Show {
-                name: u.name.clone(),
-                width,
+                label: Some(format!("{:<width$}", u.name)),
                 lang,
             };
             let stop = &stop;
@@ -473,16 +265,7 @@ pub fn dev_cmd(a: &Args, io: &mut Io) -> R<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn program_of_cargo() {
-        let out = r#"{"reason":"compiler-artifact","target":{"kind":["lib"]},"executable":null}
-not json
-{"reason":"compiler-artifact","target":{"kind":["bin"]},"executable":"/t/debug/images"}
-{"reason":"build-finished","success":true}"#;
-        assert_eq!(cargo_program(out), Some(PathBuf::from("/t/debug/images")));
-        assert_eq!(cargo_program(""), None);
-    }
+    use crate::new_files::Code;
 
     #[test]
     fn a_stamp_changes_with_code_and_settings_only() {
@@ -496,13 +279,15 @@ not json
         };
         write("go.mod", "module x\n");
         write("node/node.json", "{}");
-        let u = unit(
-            "x",
-            dir.clone(),
-            dir.join("node/node.json"),
-            dir.join("target/dev"),
-        )
-        .unwrap();
+        let u = Unit {
+            name: "x".into(),
+            code: code_of(&dir).unwrap(),
+            node_json: dir.join("node/node.json"),
+            out: dir.join("target"),
+            dir: dir.clone(),
+            network: None,
+            args: Vec::new(),
+        };
         assert_eq!(u.code, Code::Go);
         let mut last = stamp(&u);
         let mut changed = |what: &str, want: bool| {
@@ -520,11 +305,14 @@ not json
             "target/dev/x",
             "node_modules/a/b.js",
             "node/node.seed",
+            "admin.seed",
+            "admin.target.json",
+            "admin.keys.json",
             ".git/x",
         ] {
             write(f, "x");
         }
-        changed("files of the build or of the node", false);
+        changed("files of the build, of the node or of the command", false);
         write("node/node.json", "{}");
         changed("the same settings written again", false);
         write("node/access.datalog", "// x");

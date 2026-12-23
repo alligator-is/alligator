@@ -51,7 +51,6 @@ fn nodes_marked_for_autostart() {
         path: "C:\\b\\node.json".into(),
         engine: Some("node".into()),
         program: Some("x.ts".into()),
-        modules: vec!["m.ts".into()],
     };
     nodes_set(&f, a.clone(), true).unwrap();
     nodes_set(&f, b.clone(), true).unwrap();

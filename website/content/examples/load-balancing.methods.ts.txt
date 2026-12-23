@@ -1,9 +1,8 @@
 // The same method on every node: answers with the name of the node's folder (a, b, c).
-// Loaded by: alligator run a/node.json --module work.ts
 import { basename, dirname, resolve } from "node:path"
 import type { ServiceMethod } from "alligator"
 
-// The engine is started as: node <engine> <path of node.json> --module work.ts
+// The program is started as: node main.ts <path of node.json>
 const name = basename(dirname(resolve(process.argv[2] ?? "node.json")))
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
 

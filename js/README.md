@@ -15,7 +15,7 @@ The package ships JavaScript with type declarations (`.d.ts`):
 |---|---|
 | `alligator` | the library for Node.js |
 | `alligator/browser` | the part for browsers: identities, WebSocket connections, calls |
-| `alligator/bin/node` | the Node.js engine of `alligator run --module` |
+| `alligator/bin/node` | the Node.js engine of `alligator run node.json --engine node` |
 
 A node loads its keys, addresses and trusted roots from `node.json` (created with the command
 [`alligator`](https://crates.io/crates/alligator-is-cli)) and offers its own methods next to the

@@ -7,7 +7,7 @@
  * Per profile (pq, then classic), in a fresh temp folder:
  * 1. Access → Manage master keys: a new root file.
  * 2. Nodes → New: three nodes with this root on 127.0.0.1 (the app writes `"mdns": false` for them);
- *    TS (module `hello`) and Go stopped and started again with their engine; each connects by itself.
+ *    TS (own program with `hello`) and Go stopped and started again with their engine; each connects by itself.
  * 3. Managing over the local transport (details in the middle): roots, a config change; streams with
  *    files on TS; the QR ticket.
  * 4. Access: per node a group "verwalten" (prefix `admin.`) and a permission signed by hand for this app
@@ -29,10 +29,10 @@ import assert from "node:assert/strict"
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
+import { pathToFileURL } from "node:url"
 import { act, APP, appReady, appRunning, build, detectLang, exe, freePorts, head, helpShot, page, q, repo, restoreScheme, saveScheme, send, sleep, startApp, step, stepNo, stopApp, t, workspace } from "./app-driver.ts"
 
 const GO_ENGINE = join(repo, "go", "bin", `alligator-node${exe}`)
-const TS_ENGINE = join(repo, "js", "src", "bin", "node.ts")
 const PASSPHRASE = "abnahme-passphrase-5.6"
 const APP_KEY = "abnahme"
 
@@ -44,7 +44,9 @@ type Lang = "ts" | "go" | "rust"
 const LANGS: Lang[] = ["ts", "go", "rust"]
 type NodeInfo = { lang: Lang, dir: string, json: string, peer: string, addr: string, ticket: string }
 
-const MODULE = `export const methods = [
+/** An own program with own methods, as in a service from `alligator new`. */
+const PROGRAM = `import { runNode } from ${JSON.stringify(pathToFileURL(join(repo, "js", "src", "main.ts")).href)}
+const methods = [
 	{
 		name: "hello",
 		id: 8,
@@ -74,6 +76,8 @@ const MODULE = `export const methods = [
 		},
 	},
 ]
+const node = await runNode(process.argv[2], { methods })
+console.log("Node " + node.peer + " is running.")
 `
 
 /** Fills the argument form of the selected method (one field per element, `data-arg`). */
@@ -100,7 +104,7 @@ async function acceptance(profile: "pq" | "classic", base: string): Promise<void
 	const dir = join(base, profile)
 	mkdirSync(dir, { recursive: true })
 	const rootFile = join(dir, "netz.root")
-	writeFileSync(join(dir, "hello.ts"), MODULE)
+	writeFileSync(join(dir, "hello.ts"), PROGRAM)
 	const ports = await freePorts(LANGS.length)
 
 	// 1. a fresh root, in "Access" → "Manage master keys"
@@ -165,8 +169,7 @@ async function acceptance(profile: "pq" | "classic", base: string): Promise<void
 				await pane(t("nodes.startOne"), t("run.path"))
 				await page(`A.set(${q(t("run.path"))}, ${q(json)})`)
 				await page(`A.radio(${q(ENGINE_LABEL[lang])})`)
-				await page(`A.set(${q(t("run.program"))}, ${q(lang === "ts" ? TS_ENGINE : GO_ENGINE)})`)
-				if (lang === "ts") await page(`A.set(${q(t("run.modules"))}, ${q(join(dir, "hello.ts"))})`)
+				await page(`A.set(${q(t("run.program"))}, ${q(lang === "ts" ? join(dir, "hello.ts") : GO_ENGINE)})`)
 				await act(`A.clickLast(${q(t("run.start"))})`, t("run.started"))
 				// the stopped run is gone from the list
 				await page(`(async () => { const b = [...document.querySelectorAll("button[aria-label]")].find((b) => A.visible(b) && b.getAttribute("aria-label") === ${q(t("run.forget"))}); b?.click(); return true })()`)
@@ -485,7 +488,7 @@ if (appRunning()) {
 	process.exit(2)
 }
 if (!argv.includes("--no-build")) build()
-for (const f of [APP, GO_ENGINE, TS_ENGINE]) assert.ok(existsSync(f), `missing ${f}`)
+for (const f of [APP, GO_ENGINE]) assert.ok(existsSync(f), `missing ${f}`)
 const base = mkdtempSync(join(tmpdir(), "alligator-acceptance-"))
 // the app registers the scheme `alligator` for itself; put back what was there
 const scheme = saveScheme(base)

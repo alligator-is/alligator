@@ -1,5 +1,5 @@
 //! Splits the command line: positional arguments and options (`--name value`, repeatable,
-//! `--switch`); durations and dates.
+//! `--switch`), and what comes after `--`; durations and dates.
 
 use crate::i18n::{R, fail};
 use crate::p;
@@ -10,6 +10,8 @@ pub struct Args {
     pub positional: Vec<String>,
     pub options: Vec<(String, String)>,
     pub flags: Vec<String>,
+    /// Everything after `--`, unchanged: for the program that `run` or `dev` starts.
+    pub after: Vec<String>,
 }
 
 /// Options without a value.
@@ -52,7 +54,6 @@ const OPTIONS: &[&str] = &[
     "lang",
     "listen",
     "local",
-    "module",
     "network",
     "node",
     "only",
@@ -103,8 +104,20 @@ pub fn msys_mangled(s: &str) -> bool {
     drive_path(s) || s.split_once('=').is_some_and(|(_, v)| drive_path(v))
 }
 
+/// The arguments for `alligator` itself, and those after `--`, which are not for it.
+pub fn split_dashes(argv: &[String]) -> (&[String], &[String]) {
+    match argv.iter().position(|a| a == "--") {
+        Some(i) => (&argv[..i], &argv[i + 1..]),
+        None => (argv, &[]),
+    }
+}
+
 pub fn parse_args(argv: &[String]) -> R<Args> {
-    let mut out = Args::default();
+    let (argv, after) = split_dashes(argv);
+    let mut out = Args {
+        after: after.to_vec(),
+        ..Args::default()
+    };
     let mut i = 0;
     if let Some(m) = argv.iter().find(|a| msys_mangled(a)) {
         return Err(fail("gitBashPath", p!("s" => m)));
@@ -234,7 +247,30 @@ mod tests {
         assert_eq!(err_en(e), "unknown option --bis (list with --help)");
         let e = parse_args(&argv(&["root", "--out"])).unwrap_err();
         assert_eq!(err_en(e), "--out needs a value");
-        assert!(parse_args(&argv(&["--"])).is_err());
+    }
+
+    #[test]
+    fn after_two_dashes_everything_stays_as_it_is() {
+        let given = argv(&[
+            "run",
+            "greeter",
+            "--network",
+            "prod",
+            "--",
+            "--size",
+            "5",
+            "--",
+            "--version",
+            "C:/x/ip4/y",
+        ]);
+        let a = parse_args(&given).unwrap();
+        assert_eq!(a.positional, ["run", "greeter"]);
+        assert_eq!(one(&a, "network").unwrap().as_deref(), Some("prod"));
+        assert_eq!(a.after, ["--size", "5", "--", "--version", "C:/x/ip4/y"]);
+        assert!(parse_args(&argv(&["run", "--"])).unwrap().after.is_empty());
+        // `--` is no value
+        let e = parse_args(&argv(&["run", "--network", "--", "x"])).unwrap_err();
+        assert_eq!(err_en(e), "--network needs a value");
     }
 
     #[test]

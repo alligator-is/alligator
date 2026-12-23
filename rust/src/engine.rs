@@ -1,4 +1,4 @@
-//! Engines that run a node (PLANUNG 10.7, `alligator run --engine`), shared by the command
+//! Engines that run a node (PLANUNG 10.7, `alligator run node.json --engine`), shared by the command
 //! and the desktop app: where the Node.js engine is, and the JSON line every engine prints
 //! when it runs (`{"peer","addresses","local","discovery","methods"}`, with `"newKey": true`
 //! after creating a missing seed file).

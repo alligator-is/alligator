@@ -8,6 +8,7 @@ mod dev;
 mod i18n;
 mod invite;
 mod json_edit;
+mod known_keys;
 mod messages;
 mod new;
 mod new_app;
@@ -21,6 +22,7 @@ mod passphrase;
 mod release;
 mod roots;
 mod run;
+mod service;
 mod ticket;
 mod time;
 mod types;
@@ -121,9 +123,10 @@ pub fn write_new(path: &Path, data: &[u8], secret: bool) -> R<()> {
 fn main() {
     let argv: Vec<String> = std::env::args().skip(1).collect();
     // --lang also for the prompts; cli::run checks the value
-    let given = argv.iter().enumerate().find_map(|(i, x)| {
+    let own = args::split_dashes(&argv).0;
+    let given = own.iter().enumerate().find_map(|(i, x)| {
         if x == "--lang" {
-            argv.get(i + 1).cloned()
+            own.get(i + 1).cloned()
         } else {
             x.strip_prefix("--lang=").map(str::to_string)
         }

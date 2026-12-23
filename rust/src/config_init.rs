@@ -15,8 +15,8 @@ pub struct NodeInit {
     pub app_key: Option<String>,
     /// `pq` (default) or `classic`.
     pub profile: Option<String>,
-    /// Empty: `/ip4/0.0.0.0/tcp/4100`.
-    pub listen: Vec<String>,
+    /// `None`: `/ip4/0.0.0.0/tcp/4100`; empty: the node only calls others and listens nowhere.
+    pub listen: Option<Vec<String>>,
     pub roots: Vec<String>,
 }
 
@@ -26,11 +26,7 @@ pub const NODE_FILES: [&str; 3] = ["node.seed", "node.json", "access.datalog"];
 /// Text of a new `node.json` (keys in a fixed order, two spaces, like
 /// `JSON.stringify(x, null, 2)`), checked with [`check_node_config`].
 pub fn node_init_json(init: &NodeInit) -> Result<String, Vec<ConfigIssue>> {
-    let listen = if init.listen.is_empty() {
-        vec!["/ip4/0.0.0.0/tcp/4100".to_string()]
-    } else {
-        init.listen.clone()
-    };
+    let listen = (init.listen.clone()).unwrap_or(vec!["/ip4/0.0.0.0/tcp/4100".to_string()]);
     let mut fields: Vec<(&str, J)> = vec![("v", json!(1)), ("seed", json!(NODE_FILES[0]))];
     if let Some(k) = &init.app_key {
         fields.push(("appKey", json!(k)));

@@ -3,9 +3,9 @@
  */
 import type { RunNode } from "../core/identities.ts"
 
-/** Which fields an engine needs: own program (`node`, `go`), modules (`node` only). */
-export function engineFields(engine: "rust" | "node" | "go"): { program: boolean, modules: boolean } {
-	return { program: engine !== "rust", modules: engine === "node" }
+/** Whether an engine can run an own program (`node`, `go`); `rust` runs in the app. */
+export function takesProgram(engine: "rust" | "node" | "go"): boolean {
+	return engine !== "rust"
 }
 
 /** Name of a node: its folder, else the file. */

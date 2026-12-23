@@ -1,7 +1,8 @@
 //! Starting nodes from the app (PLANUNG 61, step 5.4), without Tauri (testable): like
-//! `alligator run --engine rust|node|go`. `rust` runs in this process with `run_node`; `node`
-//! and `go` run as child processes without a console window, their first line is the JSON line
-//! of every engine (`alligator::engine`). Output lines are kept (the last [`MAX_LINES`]); all
+//! `alligator run node.json --engine rust|node|go`. `rust` runs in this process with `run_node`;
+//! `node` and `go` run as child processes without a console window. They say with the JSON line
+//! of every engine (`alligator::engine`) that their node runs; an own program with own methods
+//! need not, then its node is asked (`own_program`). Output lines are kept (the last [`MAX_LINES`]); all
 //! nodes stop when the app ends. Also reading, checking and writing `node.json` and creating a
 //! new node like `alligator node init`.
 
@@ -10,7 +11,7 @@ use std::io::{BufRead, BufReader};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use alligator::config::{
     NODE_FILES, NodeInit, check_node_config, load_node_config, node_config_schema, node_init_json,
@@ -22,11 +23,17 @@ use alligator::run::{RunOptions, RunningNode, close_node, run_node, stop_node};
 use serde_json::{Value as J, json};
 
 use crate::admin::{AppError, app_error, write_secret};
+use crate::own_program::answering_node;
 
 /// Output lines kept per node.
 pub const MAX_LINES: usize = 1000;
-/// How long an engine may take to print its first line.
+/// How long an engine may take until its node runs.
 pub const START_TIMEOUT: Duration = Duration::from_secs(30);
+/// How often the node of an own program is asked whether it runs, and how long it may take to
+/// answer: before the start (does it run already?) and after it.
+const ASK_EVERY: Duration = Duration::from_millis(300);
+const ANSWER_BEFORE: Duration = Duration::from_millis(300);
+const ANSWER: Duration = Duration::from_secs(5);
 /// Largest `node.json` the editor reads.
 const MAX_CONFIG_BYTES: u64 = 1 << 20;
 
@@ -41,7 +48,6 @@ struct NodeRun {
     engine: String,
     /// As given at the start (for "start with the app").
     program: Option<String>,
-    modules: Vec<String>,
     /// starting, running, stopped (by the app), ended (by itself), failed
     state: &'static str,
     started: Option<Started>,
@@ -116,12 +122,10 @@ pub struct StartInput {
     /// `rust` (default), `node` or `go`.
     #[serde(default)]
     pub engine: Option<String>,
-    /// Own program instead of the engine's (`node`, `go`).
+    /// Own program instead of the engine's, e.g. of a service with own methods: a script for
+    /// `node`, any built program for `go`.
     #[serde(default)]
     pub program: Option<String>,
-    /// Modules with functions and streams (`node` only).
-    #[serde(default)]
-    pub modules: Vec<String>,
 }
 
 fn info(id: u32, n: &NodeRun) -> J {
@@ -131,7 +135,6 @@ fn info(id: u32, n: &NodeRun) -> J {
         "path": n.path.display().to_string(),
         "engine": n.engine,
         "program": n.program,
-        "modules": n.modules,
         "state": n.state,
         "peer": n.started.as_ref().map(|_| s.peer.clone()),
         // TCP and WebSocket listeners in one list (WS.6)
@@ -227,12 +230,6 @@ pub async fn node_start(r: &Runner, input: StartInput) -> Result<String, AppErro
     {
         return Err(app_error("nodeConfig", &[("text", &e.to_string())]));
     }
-    let modules: Vec<String> = input
-        .modules
-        .iter()
-        .map(|m| m.trim().to_string())
-        .filter(|m| !m.is_empty())
-        .collect();
     let program = input
         .program
         .as_deref()
@@ -240,19 +237,20 @@ pub async fn node_start(r: &Runner, input: StartInput) -> Result<String, AppErro
         .filter(|p| !p.is_empty());
     match engine.as_str() {
         "rust" if program.is_some() => return Err(app_error("programNotRust", &[])),
-        "rust" | "go" if !modules.is_empty() => return Err(app_error("modulesNodeOnly", &[])),
         "rust" | "node" | "go" => {}
         _ => return Err(app_error("engineUnknown", &[("engine", &engine)])),
+    }
+    let twice = || app_error("alreadyRunning", &[("path", &path.display().to_string())]);
+    // started elsewhere, e.g. in a terminal: its answer would count as that of the new program
+    if program.is_some() && answering_node(&path, ANSWER_BEFORE).await.is_some() {
+        return Err(twice());
     }
     let id = {
         let mut g = r.nodes.lock().unwrap();
         if g.values()
             .any(|n| n.path == path && (n.state == "running" || n.state == "starting"))
         {
-            return Err(app_error(
-                "alreadyRunning",
-                &[("path", &path.display().to_string())],
-            ));
+            return Err(twice());
         }
         let mut next = r.next.lock().unwrap();
         let id = *next;
@@ -263,7 +261,6 @@ pub async fn node_start(r: &Runner, input: StartInput) -> Result<String, AppErro
                 path: path.clone(),
                 engine: engine.clone(),
                 program: program.map(str::to_string),
-                modules: modules.clone(),
                 state: "starting",
                 started: None,
                 exit: None,
@@ -283,7 +280,7 @@ pub async fn node_start(r: &Runner, input: StartInput) -> Result<String, AppErro
         let r2 = r.clone();
         let p2 = path.clone();
         let program = program.map(str::to_string);
-        tokio::task::spawn_blocking(move || start_child(&r2, id, &p2, &engine, program, &modules))
+        tokio::task::spawn_blocking(move || start_child(&r2, id, &p2, &engine, program))
             .await
             .map_err(|e| app_error("engineStart", &[("program", "?"), ("text", &e.to_string())]))
             .and_then(|x| x)
@@ -340,8 +337,8 @@ fn start_child(
     path: &Path,
     engine: &str,
     program: Option<String>,
-    modules: &[String],
 ) -> Result<(), AppError> {
+    let own = program.is_some();
     let dir = path
         .parent()
         .filter(|d| !d.as_os_str().is_empty())
@@ -357,10 +354,6 @@ fn start_child(
         (program.unwrap_or_else(|| "alligator-node".into()), vec![])
     };
     args.push(path.display().to_string());
-    for m in modules {
-        args.push("--module".into());
-        args.push(m.clone());
-    }
     let mut cmd = Command::new(&prog);
     cmd.args(&args)
         .current_dir(&dir)
@@ -389,22 +382,21 @@ fn start_child(
             push_line(&r_err, id, line);
         }
     });
-    // stdout: the first line says the node runs, the rest goes into the output
+    // stdout: the start line says the node runs, all other lines go into the output
     let (tx, rx) = std::sync::mpsc::channel::<Option<Started>>();
     let r_out = r.clone();
     std::thread::spawn(move || {
-        let mut lines = BufReader::new(stdout).lines().map_while(Result::ok);
-        let first = lines.next();
-        let started = first.as_deref().and_then(parse_started);
-        if started.is_none()
-            && let Some(l) = first
-        {
-            push_line(&r_out, id, l);
+        let mut started = false;
+        for line in BufReader::new(stdout).lines().map_while(Result::ok) {
+            match parse_started(&line) {
+                Some(s) if !started => {
+                    started = true;
+                    let _ = tx.send(Some(s));
+                }
+                _ => push_line(&r_out, id, line),
+            }
         }
-        let _ = tx.send(started);
-        for line in lines {
-            push_line(&r_out, id, line);
-        }
+        let _ = tx.send(None);
     });
     // watch for the end of the process
     let r_wait = r.clone();
@@ -428,41 +420,53 @@ fn start_child(
             }
         }
     });
-    match rx.recv_timeout(START_TIMEOUT) {
-        Ok(Some(started)) => {
-            set_state(r, id, |n| {
-                n.state = "running";
-                n.started = Some(started);
-            });
-            Ok(())
-        }
-        Ok(None) | Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => {
-            // ended without the line: wait a moment for the exit code and the last lines
-            let code = wait_exit(&child, Duration::from_secs(2));
-            Err(app_error(
-                "engineFailed",
-                &[
-                    ("program", &prog),
-                    ("code", &code.map_or("?".into(), |c| c.to_string())),
-                ],
-            ))
-        }
-        Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {
-            let _ = child.lock().unwrap().kill();
-            Err(app_error(
-                "engineTimeout",
-                &[
-                    ("program", &prog),
-                    ("s", &START_TIMEOUT.as_secs().to_string()),
-                ],
-            ))
+    let runs = |started: Started| {
+        set_state(r, id, |n| {
+            n.state = "running";
+            n.started = Some(started);
+        });
+        Ok(())
+    };
+    use std::sync::mpsc::RecvTimeoutError;
+    let until = Instant::now() + START_TIMEOUT;
+    loop {
+        match rx.recv_timeout(ASK_EVERY) {
+            Ok(Some(started)) => return runs(started),
+            Ok(None) | Err(RecvTimeoutError::Disconnected) => {
+                // ended without the line: wait a moment for the exit code and the last lines
+                let code = wait_exit(&child, Duration::from_secs(2));
+                return Err(app_error(
+                    "engineFailed",
+                    &[
+                        ("program", &prog),
+                        ("code", &code.map_or("?".into(), |c| c.to_string())),
+                    ],
+                ));
+            }
+            Err(RecvTimeoutError::Timeout) if Instant::now() >= until => {
+                let _ = child.lock().unwrap().kill();
+                return Err(app_error(
+                    "engineTimeout",
+                    &[
+                        ("program", &prog),
+                        ("s", &START_TIMEOUT.as_secs().to_string()),
+                    ],
+                ));
+            }
+            Err(RecvTimeoutError::Timeout) if own => {
+                let ask = answering_node(path, ANSWER);
+                if let Some(started) = tokio::runtime::Handle::current().block_on(ask) {
+                    return runs(started);
+                }
+            }
+            Err(RecvTimeoutError::Timeout) => {}
         }
     }
 }
 
 fn wait_exit(child: &Arc<Mutex<Child>>, max: Duration) -> Option<i32> {
-    let until = std::time::Instant::now() + max;
-    while std::time::Instant::now() < until {
+    let until = Instant::now() + max;
+    while Instant::now() < until {
         if let Ok(Some(s)) = child.lock().unwrap().try_wait() {
             return s.code();
         }
@@ -628,15 +632,17 @@ pub fn node_init(input: &InitInput) -> Result<String, AppError> {
         Some((_, p)) => Some(p.to_string()),
         None => input.profile.clone(),
     };
+    let listen: Vec<String> = input
+        .listen
+        .iter()
+        .map(|l| l.trim().to_string())
+        .filter(|l| !l.is_empty())
+        .collect();
     let text = node_init_json(&NodeInit {
         app_key: (!app_key.is_empty()).then(|| app_key.to_string()),
         profile,
-        listen: input
-            .listen
-            .iter()
-            .map(|l| l.trim().to_string())
-            .filter(|l| !l.is_empty())
-            .collect(),
+        // like the command: an invited node listens only where it is told to (PLANUNG PN2)
+        listen: (from_invite.is_some() || !listen.is_empty()).then_some(listen),
         roots: input
             .roots
             .iter()

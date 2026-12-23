@@ -8,7 +8,7 @@ dist-browser-test/
 /js/dist/
 # Bibliothek der Browser-Beispielseite (npm run build:browser -- --out ../examples/browser/lib)
 /examples/browser/lib/
-# Knoten der Browser-Beispielseite (README dort, Schritt 2): Seed, Root, Tokens, Audit
+# früherer Ort des Knotens der Browser-Beispielseite: Seed, Root, Tokens, Audit
 /examples/browser/node/
 /ui/dist/
 # Bilder der Anleitungen: von der Abnahme erzeugt (ACCEPTANCE_HELP_SHOTS=1), nicht eingecheckt

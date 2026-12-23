@@ -13,47 +13,47 @@ ist `js/src/browser.ts`; sie wird ohne Bundler nur durch Entfernen der Typen zu 
    npm run build:browser -- --out ../examples/browser/lib
    ```
 
-   `npm run build` übersetzt das npm-Paket nach `js/dist/`; das braucht der Knoten in
+   `npm run build` übersetzt das npm-Paket nach `js/dist/`; das braucht der Service in
    Schritt 2. `build:browser` legt `lib/alligator/*.js`, die gebrauchten Dateien der
    `@noble`-Pakete unter `lib/vendor/` und `lib/importmap.json` an. Die Import-Map steht in
    `index.html` schon inline (Browser laden sie nicht aus einer Datei); `lib/` wird nicht
    eingecheckt.
 
-2. Knoten in einem eigenen Ordner anlegen, nicht im Ordner der Seite (sonst liefert der
-   Webserver `node.seed` und den Root mit aus). Der Ordner braucht die Bibliothek, damit
-   `--module` läuft:
+2. Knoten in einem eigenen Ordner außerhalb des Repositorys anlegen, nie im Ordner der Seite
+   (sonst liefert der Webserver `node.seed` und den Root mit aus). `/pfad/zu/alligator` ist der
+   Ordner des Repositorys:
 
    ```
-   mkdir node && cd node
-   npm init -y
-   npm pkg set type=module
-   npm install ../../../js
-   cp ../methods.ts .
+   alligator new service web-node --lang ts --lib /pfad/zu/alligator --app-key my-net
+   cp /pfad/zu/alligator/examples/browser/methods.ts web-node/
+   cd web-node
    alligator root init --file my-net.root
-   alligator node init --app-key my-net --listen /ip4/127.0.0.1/tcp/4100 --listen /ip4/127.0.0.1/tcp/4101/ws --root my-net.root.id
    ```
 
-   In `node.json` den Origin der Seite erlauben, sonst lehnt der Knoten jeden Browser ab
+   In `node/node.json` den Root eintragen (die ID, die `root init` gezeigt hat), eine
+   WebSocket-Adresse dazu und den Origin der Seite; ohne ihn lehnt der Knoten jeden Browser ab
    (leer = kein Browser, 11.4):
 
    ```json
+   "roots": ["bq…"],
+   "listen": ["/ip4/127.0.0.1/tcp/4100", "/ip4/127.0.0.1/tcp/4101/ws"],
    "ws": { "origins": ["http://localhost:8080"] }
    ```
 
    Starten mit den Beispielmethoden `echo` und `count` (Source mit einem Item alle 100 ms):
 
    ```
-   alligator run node.json --module methods.ts
+   alligator run
    ```
 
 3. Seite ausliefern, z. B. `python -m http.server 8080 --bind 127.0.0.1` in diesem Ordner, und
    genau `http://localhost:8080/` öffnen (`http://127.0.0.1:8080/` ist ein anderer Origin und
    wird abgelehnt). Die Seite zeigt ihre Peer-ID.
 
-4. Ticket und Token erzeugen (im Ordner `node`) und in die Seite kopieren:
+4. Ticket und Token erzeugen (im Ordner `web-node`) und in die Seite kopieren:
 
    ```
-   alligator ticket create node.json --addr /ip4/127.0.0.1/tcp/4101/ws
+   alligator ticket create node/node.json --addr /ip4/127.0.0.1/tcp/4101/ws
    alligator token issue <peer-id der Seite> --right echo --right count --expires 1d --file my-net.root
    ```
 

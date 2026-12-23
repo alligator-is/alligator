@@ -5448,7 +5448,7 @@ Dabei gefunden:
 - **Aus dem Klon:** Wer das Paket vor der ersten Veröffentlichung aus dem Klon verknüpft (`npm install /pfad/zu/alligator/js`), baut einmal mit `npm run build` und nach jedem `git pull` wieder. Die Anleitungen der Website nennen das (`needs.ts`, Browser-Beispiel).
 - **CLI-Tests:** Sie lösen `alligator/bin/node` aus `js/` auf und brauchen deshalb `js/dist/`. `ci.yml` baut es im Rust-Teil.
 
-### PN1 Projekte schnell anlegen: `alligator new`, `dev`, `types` (2026-12-23; Schritte 1 bis 6 erledigt)
+### PN1 Projekte schnell anlegen: `alligator new`, `dev`, `types` (2026-12-23; Schritte 1 bis 7 erledigt)
 
 **Wunsch des Nutzers:** Ein Programmierer soll eine RPC-API einfach erstellen, testen und
 betreiben können. Eine Firma schreibt ihre API in Rust, eine andere in TypeScript oder Go,
@@ -5526,6 +5526,7 @@ my-stack/                    alligator new project my-stack
 | `alligator new service <name> [--lang ts\|rust\|go]` | Legt einen Service an: Beispielmethode mit Test, Knoten mit freiem Port und `invite.groups`, `access.datalog`, `Dockerfile`. Ohne `--lang` fragt er nach der Sprache. |
 | `alligator new app <name> [--lang ts\|rust\|go]` | Legt eine App an: Schlüssel beim ersten Start, Einladung annehmen, ein Aufruf und eine eigene Methode als Beispiel, `access.datalog` ohne Rechte. |
 | `alligator dev [name]… [--network dev]` | Erkennt die Sprache an der Paketdatei, baut, startet und startet nach jeder Änderung neu. Im Projekt-Ordner ohne Namen startet er alle Services zusammen, mit dem Namen vor jeder Zeile. Das Netz `dev` lauscht nur auf `127.0.0.1` (PN6). |
+| `alligator run <service> [--network dev] [-- argumente…]` | Baut einen Service einmal und startet ihn, in allen drei Sprachen gleich und ohne Neustart bei Änderungen (PN14). `alligator run node.json` startet einen Knoten ohne eigene Methoden. |
 | `alligator allow <aufrufer> <service> [--network dev]` | Erlaubt einem Service, einen anderen aufzurufen, und trägt dessen Peer-ID und Adresse beim Aufrufer ein (PF2, PF5, PF8). |
 | `alligator deny <aufrufer> <service> [--network dev]` | Geplant (SA6): nimmt `allow` zurück. |
 | `alligator allow ls [service] [--network dev]` | Geplant (SA7): zeigt, wer wen aufrufen darf und bis wann. |
@@ -5578,19 +5579,19 @@ unter Linux.
 
 | Nr. | Befund | Vorschlag |
 |---|---|---|
-| PN2 | `node init --invite` trägt `/ip4/0.0.0.0/tcp/4100` ein, auch bei einem Knoten, der nur aufruft. | Ohne `--listen` keine Adresse eintragen. |
+| PN2 | `node init --invite` trägt `/ip4/0.0.0.0/tcp/4100` ein, auch bei einem Knoten, der nur aufruft. | Erledigt 2026-12-23: Ohne `--listen` steht `"listen": []` in `node.json`: Der Knoten ruft nur auf und lauscht nirgends. |
 | PN3 | `node connect` braucht `admin.status`; wer nur eine API aufrufen darf, bekommt 403 und muss `--peer`, `--token` und `--app-key` bei jedem Aufruf angeben. | Erledigt 2026-12-23: `node connect` merkt sich das Ziel auch ohne dieses Recht und sagt es; danach reicht `node call <methode>`. |
 | PN4 | Ein Knoten hat genau einen `appKey`. Wer in zwei Netzen aufruft, braucht zwei Identitäten. | In den Anleitungen sagen; `new` fragt nach dem Namen des Netzes oder nimmt ihn aus der Einladung. |
 | PN5 | `cargo new` kann im Unterordner ein eigenes Git-Repository anlegen; der Code landet dann nicht im äußeren. | Vorlage selbst schreiben, nicht `cargo new` aufrufen. |
 | PN6 | Im Container muss `listen` auf `0.0.0.0` stehen, auf dem eigenen Rechner reicht `127.0.0.1`; beides aus derselben `node.json` geht nicht. | Gelöst: Jedes Netz hat seine Adresse zum Lauschen in `net.json`, `dev` 127.0.0.1, jedes andere 0.0.0.0. |
 | PN7 | **Mehrere Instanzen eines Service** auf eigenen Servern brauchen je einen eigenen Ordner `node/` mit eigenem Schlüssel; mit demselben hält ein Aufrufer, der beide direkt erreicht, sie für einen Knoten (5.2). Hinter einer gemeinsamen Adresse (Kubernetes, Fassung A oben) geht ein gemeinsamer Schlüssel. | Ein Befehl für weitere Knoten-Ordner eines Service; Vorlagen für A und B in der Anleitung. |
-| PN8 | **Grenzen pro IP hinter Proxy oder Kubernetes-Service:** Alle Aufrufer kommen dort oft von einer Adresse. `keyFetchesPerIp` (10 pro Minute) ließ im Test genau 10 Aufrufe zu, danach schloss der Knoten ohne Antwort (Audit `rejected`, `keyFetch`); `alligator node call` ruft den statischen Schlüssel bei jedem Aufruf neu ab und meldet nur „gescheitert: Handshake“. | Der Befehl merkt sich den Schlüssel; Anleitung: Ticket mit `--static-ek` oder höhere `limits` hinter einem Proxy; prüfen, ob der Knoten die echte Adresse erfahren kann (wie `ws.trustedProxies`). |
-| PN9 | **Herunterskalieren:** Ohne Wartezeit bekam 1 von 40 Aufrufen `421`, weil Kubernetes kurz noch an stoppende Instanzen verteilt (die Bibliotheken wiederholen `421` von selbst, der Befehl nicht); mit `preStop` und 8 s Wartezeit 0 von 40. | `preStop` in die Vorlage; der Befehl wiederholt `421` einmal wie `nodeCall`. |
+| PN8 | **Grenzen pro IP hinter Proxy oder Kubernetes-Service:** Alle Aufrufer kommen dort oft von einer Adresse. `keyFetchesPerIp` (10 pro Minute) ließ im Test genau 10 Aufrufe zu, danach schloss der Knoten ohne Antwort (Audit `rejected`, `keyFetch`); `alligator node call` ruft den statischen Schlüssel bei jedem Aufruf neu ab und meldet nur „gescheitert: Handshake“. | Erledigt 2026-12-23: Der Befehl merkt sich den statischen Schlüssel je Peer in `admin.keys.json` (er ist öffentlich, sein Hash steckt in der Peer-ID, er ändert sich also nie) und fragt nur beim ersten Aufruf danach. Scheitert der Handshake, nennt die Meldung die wahrscheinlichen Gründe. Offen, nicht Teil von Schritt 7: Anleitung: Ticket mit `--static-ek` oder höhere `limits` hinter einem Proxy; prüfen, ob der Knoten die echte Adresse erfahren kann (wie `ws.trustedProxies`). |
+| PN9 | **Herunterskalieren:** Ohne Wartezeit bekam 1 von 40 Aufrufen `421`, weil Kubernetes kurz noch an stoppende Instanzen verteilt (die Bibliotheken wiederholen `421` von selbst, der Befehl nicht); mit `preStop` und 8 s Wartezeit 0 von 40. | `preStop` steht in der Kubernetes-Anleitung. Erledigt 2026-12-23: Der Befehl wiederholt einen Aufruf nach `421` einmal über eine neue Verbindung, wie `nodeCall`. |
 | PN10 | **Doppelter Name oder doppelte Nummer:** Zwei Methoden eines Service mit gleichem Namen oder gleicher ID lehnten alle drei Sprachen beim Start ab, aber nur mit „invalid manifest“ (Rust: `Invalid`). Zwischen Services ist beides unabhängig. | Erledigt 2026-12-23: Die Meldung nennt beide Methoden und die Nummer, in TS, Go und Rust mit demselben Text; ebenso bei einer reservierten ID oder einem Namen mit `$`. |
 | PN11 | **Zweimal derselbe Knoten auf einem Rechner:** Der zweite Start scheitert am lokalen Transport (11.1, „Doppelstart“), unter Windows auch aus einem eigenen Ordner, meldete aber nur „Zugriff verweigert“. | Erledigt 2026-12-23: Alle drei Sprachen melden, dass der Knoten schon läuft und was ein zweiter Prozess mit demselben Schlüssel braucht (eigener Ordner und `"local": false`); Tests in allen drei, auch unter Linux gelaufen (TypeScript, Go). |
 | PN12 | **Zwei Aufrufer mit demselben Schlüssel:** Rufen zwei Prozesse mit derselben Peer-ID abwechselnd denselben Knoten auf, baut dieser immer die ältere Verbindung ab (5.2). Gemessen am 2026-12-23 in TypeScript, je 30 Aufrufe: mit eigenen Schlüsseln 30 und 30 gelungen, mit demselben Schlüssel 9 und 30; der Rest scheiterte an Wartezeit und `dialsPerIp`-Grenze. | Der gemeinsame Schlüssel (Variante A) nur für Services, die selbst nichts aufrufen; sonst Variante B mit eigenem Schlüssel je Instanz. Steht seit 2026-12-23 in der Kubernetes-Anleitung. |
 | PN13 | **`.gitignore` eines neuen Projekts:** Sie hielt Schlüssel, Tokens und die Ordner des Knotens heraus, aber keine `.env`-Dateien, TLS-Schlüssel, `dist/`, `bin/` und Dateien des Editors. | Erledigt 2026-12-23: Vorlage `cli/templates/gitignore` ergänzt; die Ordner stehen mit ganzem Pfad da, damit `src/bin/` oder ein eigener Ordner `tokens/` im Code bleibt. `.dockerignore` hält `.env` aus dem Image. Ein Test fragt Git selbst (`git check-ignore`). |
-| PN14 | **`alligator run` ist je Sprache verschieden:** Eigene Methoden lädt es nur für TypeScript mit `--module`; Rust und Go brauchen ein eigenes Programm. | Entschieden vom Nutzer 2026-12-23: `alligator run <service> [--network n]` baut und startet einen Service in allen drei Sprachen gleich, einmal und ohne Neustart bei Änderungen. `--module` fällt ganz weg (im Befehl, in `alligator/bin/node`, in der App und in den Anleitungen); veröffentlicht ist noch nichts. `alligator run node.json` startet weiter einen Knoten ohne eigene Methoden. Alles nach `--` geht unverändert an das Programm, hinter dem Pfad der `node.json` (`alligator run greeter -- --size 5`, ebenso `alligator dev greeter -- …` mit genau einem Service); Umgebungsvariablen erbt es wie bisher. Einen eigenen Startbefehl gibt es nicht: Das Programm lässt sich auch ohne `alligator` starten. |
+| PN14 | **`alligator run` ist je Sprache verschieden:** Eigene Methoden lädt es nur für TypeScript mit `--module`; Rust und Go brauchen ein eigenes Programm. | Erledigt 2026-12-23 (Schritt 7). Entschieden vom Nutzer 2026-12-23: `alligator run <service> [--network n]` baut und startet einen Service in allen drei Sprachen gleich, einmal und ohne Neustart bei Änderungen. `--module` fällt ganz weg (im Befehl, in `alligator/bin/node`, in der App und in den Anleitungen); veröffentlicht ist noch nichts. `alligator run node.json` startet weiter einen Knoten ohne eigene Methoden. Alles nach `--` geht unverändert an das Programm, hinter dem Pfad der `node.json` (`alligator run greeter -- --size 5`, ebenso `alligator dev greeter -- …` mit genau einem Service); Umgebungsvariablen erbt es wie bisher. Einen eigenen Startbefehl gibt es nicht: Das Programm lässt sich auch ohne `alligator` starten. |
 | PN20 | **Ältere Datei aus `alligator types`:** Bekam die Antwort eines Service ein neues Feld, scheiterte jedes Programm mit einer älteren Datei an `unknown`, in allen drei Sprachen. Von Hand geschriebene Aufrufe hatten das nicht, weil die Bibliothek beim Aufrufer nichts prüft. | Erledigt 2026-12-23, vom Nutzer entschieden („Zuerst beheben“): Beim Lesen übergeht der erzeugte Code unbekannte Felder und zusätzliche Elemente am Ende eines Tupels, auf jeder Ebene; in einer `union` gewinnt die Form, bei der am wenigsten wegfällt, also zuerst die genau passende. Der Service prüft weiter streng, Protokoll und `vectors/schema.json` sind unverändert, die Bibliotheken auch. Bleibender Unterschied: `min`, `max` und erlaubte Zahlen prüft nur TypeScript; unterscheiden sich zwei Formen einer `union` nur darin, können Go und Rust eine andere Form nehmen. Tabelle der verträglichen Änderungen nach „Erledigt PN1 Schritt 6“. |
 | PN21 | **Veraltete Datei fällt erst spät auf:** Ändert sich ein Service, muss man `alligator types` in jedem Aufrufer von Hand neu ausführen oder `--check` in der CI haben. | Offen: `alligator dev` könnte die Datei selbst neu schreiben, wenn sich ein Service ändert. Dafür müsste das Projekt festhalten, welcher Aufrufer welche Datei von welchem Service hat. |
 
@@ -5828,3 +5829,37 @@ der dritte Service läuft in einer neueren Fassung als seine Dateien (PN20). `ts
 stellen (z. B. `bilder.resize2` neben `bilder.resize`) und die alte erst entfernen, wenn alle
 Aufrufer aktualisiert sind. Bei verträglichen Änderungen zuerst den Service aktualisieren, dann die
 Aufrufer: Einer neueren Datei kann bei einem älteren Service ein Pflichtfeld fehlen.
+
+Erledigt PN1 Schritt 7 (2026-12-23, SPEC 0.115): `alligator run` für alle Sprachen, `--module` ist
+weg. (1) `alligator run <service> [--network n] [-- …]` baut einmal und startet
+(`cli/src/service.rs`, gemeinsam mit `dev`). Unter Linux und macOS nimmt das Programm den Platz des
+Befehls ein (`exec`), Signale und Exit-Code sind also seine eigenen; unter Windows wartet der
+Befehl, das Programm bekommt Strg+C selbst, ein zweites Strg+C beendet es hart. (2) **Regel, wenn
+beides passt: Der Code geht vor.** Ein Service des Projekts oder ein Ordner mit Paketdatei wird
+gebaut, auch wenn darin eine `node.json` liegt. Eine Datei `node.json` oder ein Ordner nur mit
+einer `node.json` startet einen Knoten ohne eigene Methoden. (3) **Rust baut `run` mit
+`--release`:** Was `run` startet, ist zum Benutzen da, wie das Image aus dem Dockerfile. Gemessen auf diesem
+Rechner, je zweimal 45 neue Aufrufer im Profil `pq` über `127.0.0.1`, Mittelwert (Median) für den
+ganzen Aufbau samt dem Anteil des Aufrufers in TypeScript: 33 ms mit `--release`, 80 ms ohne; das
+Programm ist 14 statt 26 MB groß. Dafür dauert der erste Bau einige Minuten. Für schnelles Bauen
+beim Schreiben gibt es `dev`. (4) Die Programme von `run` liegen in
+`target/run`, eins je Service und Netz; so laufen `dev` und `run` nebeneinander. (5) Alles nach
+`--` geht unverändert an das Programm, bei `run` und bei `dev` mit genau einem Service. (6) Die App
+startet eigene Programme weiter: Statt `--module` trägt man das Programm ein; ob der Knoten läuft,
+fragt sie ihn selbst über den lokalen Transport, denn ein Programm schreibt keine Startzeile.
+(7) Website: Die Anleitungen Methoden in TypeScript, Streams, Einladungen, Lastverteilung und
+Browser gehen jetzt mit `alligator new service`, `dev` und `run`; jeder Befehl lief wirklich, auf
+`127.0.0.1`. (8) PN2, PN8 und PN9 sind im Befehl erledigt, mit Tests (`cli/tests/cli.rs`,
+`remote_call.rs`, `run.rs`). Geprüft: `interop/new.ts` startet jeden Service auch mit `run`, in
+allen drei Sprachen; unter Windows Strg+C und Exit-Code von Hand; unter Linux (Container, Go und
+TypeScript) SIGTERM mit Exit-Code 0, 1 bei einem gescheiterten Programm, Argumente nach `--` und kein
+Prozess, der übrig bleibt; die Abnahme der App im Profil `pq` (33 Schritte). Nicht geprüft: macOS
+und ein Rust-Service unter Linux.
+
+| Nr. | Befund aus Schritt 7 | Stand |
+|---|---|---|
+| PN15 | **`dev` startete neu nach `node connect`:** Liegt das Ziel (`admin.target.json`, `admin.seed`, `admin.keys.json`) im Ordner eines einzelnen Service, hielt `dev` das für eine Änderung am Code. | Behoben: Diese Dateien zählen nicht mehr. |
+| PN16 | **Gemerkte Schlüssel und das Ziel in Git:** `admin.keys.json` ist neu und nennt, mit wem man spricht. | Steht in der `.gitignore` neuer Projekte. |
+| PN17 | **App, „im lokalen Netz erreichbar“:** Ein Knoten ohne `listen` galt in der App als im Netz erreichbar, und das Ausschalten trug ihm eine Adresse ein. | Behoben (`ui/src/services/lan.ts`), mit Test. |
+| PN18 | **Browser-Beispiel:** Der Webserver der Anleitung lieferte den Ordner mit `node/node.seed` und dem Root mit aus. | Behoben: Der Service liegt jetzt neben dem Ordner der Seite, nicht darin. |
+| PN19 | **Die App baut keine Services:** Sie startet ein fertiges Programm, aber keinen Service-Ordner wie `alligator run <service>`. | Offen, Entscheidung des Nutzers. |

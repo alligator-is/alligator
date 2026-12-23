@@ -1,4 +1,4 @@
-# Alligator v2 – Protokoll-Spezifikation (Entwurf 0.114)
+# Alligator v2 – Protokoll-Spezifikation (Entwurf 0.115)
 
 Ziel: sicheres Peer-to-Peer-RPC mit **minimalem Traffic**, nativ implementierbar in
 Rust, Go und JS/TS ohne FFI. Nachfolger von Alligator 1.x (secret-handshake +
@@ -2324,24 +2324,24 @@ deshalb nur eine Übergangsoption.
 Verwaltet wird ein Netz mit dem Befehl `alligator` (ein Programm in Rust, seit 0.53;
 Befehlszeile und später die Desktop-Oberfläche, siehe `PLANUNG.md`; Ausgaben deutsch
 oder englisch nach Systemsprache, `--lang de|en`). Derselbe Befehl startet auch
-Knoten: `alligator run [node.json] [--engine rust|node|go] [--program datei]
-[--module datei.ts]…` mit Admin-API. `rust` (Standard) betreibt den Knoten im Prozess,
-`node` in Node.js mit den Funktionen und Streams der Module (jedes exportiert
-`methods`; `--module` wählt `node` von selbst), `go` mit dem Programm `alligator-node`
-oder einem eigenen Programm, das die Bibliothek nutzt. Jede Engine meldet sich mit
+Knoten, eigene Services (`alligator run <service>`, siehe unten) und Knoten ohne eigene
+Methoden: `alligator run [node.json] [--engine rust|node|go] [--program datei]` mit
+Admin-API. `rust` (Standard) betreibt den Knoten im Prozess, `node` in Node.js, `go` mit
+dem Programm `alligator-node`; `--program` nimmt für `node` und `go` ein anderes Programm,
+das die Bibliothek nutzt. Jede Engine meldet sich mit
 einer JSON-Zeile auf stdout (`peer`, `addresses`, `webSockets`, `local`, `discovery`,
 `methods`; `webSockets` seit 0.90: die URLs der WebSocket-Listener nach 3.1; seit 0.110
 `"newKey": true`, wenn der Knoten gerade seinen Seed angelegt hat, 11.4).
 Alle übrigen Zeilen der Engine, vor und nach der Start-Zeile, gibt `alligator run`
 unverändert weiter (seit 0.106; vorher ging die Standardausgabe nach der Start-Zeile
 verloren). Ohne Start-Zeile nach 15 s sagt der Befehl, worauf er wartet, und wartet
-weiter. Der Starttext nennt die Herkunft der eigenen Methoden (Module oder das
-Programm). Strg+C beendet die Engine sauber (sie bekommt es selbst) und der Befehl
+weiter. Hat das Programm eigene Methoden, nennt der Starttext ihre Zahl. Strg+C beendet die Engine sauber (sie bekommt es selbst) und der Befehl
 meldet „Knoten beendet“; ein zweites Strg+C beendet sie sofort.
 `alligator ui` startet die Desktop-App (`alligator-ui` neben dem Befehl, Tauri, seit 0.55);
 sie kann seit 0.57 auch signieren (Root-Datei, Tokens, Widerrufe, Tickets mit QR-Code)
-und seit 0.58 Knoten starten wie `alligator run` (dieselben Engines und dieselbe
-Start-Zeile), neue anlegen wie `alligator node init` und `node.json` bearbeiten. Von der
+und seit 0.58 Knoten starten wie `alligator run node.json` (dieselben Engines und dieselbe
+Start-Zeile; seit 0.115 auch ein eigenes Programm ohne Start-Zeile, etwa eines aus
+`alligator new`: Ob es läuft, fragt die App seinen Knoten über den lokalen Transport), neue anlegen wie `alligator node init` und `node.json` bearbeiten. Von der
 App gestartete Knoten laufen weiter, wenn das Fenster zu ist (Symbol im Infobereich), und
 enden mit der App. Seit 0.59 gibt es sie als Installer mit signierten Updates (11.5).
 Ein Ticket aus `node.json` nimmt ohne angegebene Adressen die Listen-Adressen außer
@@ -2395,6 +2395,15 @@ erste: Eine Form, die genau passt, geht also immer vor. Alles andere bleibt ein 
 Stelle nennt (`result.width: missing`). Das gilt nur für den Aufrufer: Argumente und Items des
 Eingabe-Streams prüft der Knoten streng nach 7.2.
 
+`alligator run <service> [--network dev] [-- argumente…]` (seit 0.115) baut einen Service und
+startet ihn einmal, in jeder Sprache gleich: Rust mit `--release`, die Ausgabe des Programms
+unverändert, sein Exit-Code ist der des Befehls. Strg+C und SIGTERM beenden es sauber. `<service>`
+ist ein Service des Projekts oder ein Ordner mit einer Paketdatei, seine Einstellungen liegen dann
+in `node/`. **Code geht vor**: Liegt in dem Ordner auch eine `node.json`, startet trotzdem der
+Service; den Knoten ohne eigene Methoden startet die Datei selbst (`alligator run ordner/node.json`).
+Was nach `--` steht, bekommt das Programm unverändert hinter dem Pfad der `node.json`; ebenso bei
+`alligator dev` mit genau einem Service und bei `--program`.
+
 Die Befehlszeile erreicht einen laufenden Knoten über die Admin-API (`alligator
 node …`, informativ):
 - **Ziel lokal**: `node.json` genügt; daraus folgen Peer-ID, App-Key, Profil und die
@@ -2404,7 +2413,17 @@ node …`, informativ):
   wie `node.seed` nie einchecken); dieselbe Identität SOLL er auch lokal nehmen, damit
   das Audit-Log ihn wiedererkennt.
 - Das gemerkte Ziel (`admin.target.json`) enthält nur Pfade und öffentliche Angaben,
-  keine Schlüssel.
+  keine geheimen Schlüssel.
+- **Statische Schlüssel** (seit 0.115): Im Profil `pq` merkt sich der Befehl den statischen
+  Schlüssel jedes Knotens, den er über das Netz erreicht hat (4.1), in `admin.keys.json` neben
+  `admin.target.json`, höchstens 100. Sonst holte ihn jeder Aufruf neu, und `keyFetchesPerIp`
+  (9.2) wies bald alle ab. Der Schlüssel ist öffentlich und gehört fest zur Peer-ID (1); ein
+  Eintrag, der nicht zu ihr passt, zählt nicht. Kommt schon beim Holen keine Antwort, sagt der
+  Befehl das und nennt die möglichen Gründe; welcher es war, kann er nicht wissen.
+- **Wiederholen** (seit 0.115): `node call` wiederholt einen Aufruf nach `421` einmal über eine
+  neue Verbindung wie `nodeCall` (13.1), Streams nicht.
+- **Neuer Knoten aus einer Einladung** (seit 0.115): `node init --invite` trägt ohne `--listen`
+  keine Adresse zum Lauschen ein; ein solcher Knoten ruft nur andere auf.
 - **Ziel ohne Angabe** (seit 0.104): erst die Optionen, dann das gemerkte Ziel, dann die
   `node.json` im Arbeitsordner; `--node` nimmt auch einen Ordner (dessen `node.json`).
   Wo Peer-ID und Adresse verlangt sind, genügt ein Ticket (2): `--peer alg1…` (Text oder
@@ -4901,8 +4920,8 @@ Im Code geprüft (`alligator` in Rust, 2026-12-21):
   an deren Liste an; Datalog-Texte von Rechten und Einschränkungen sind Zeichen für
   Zeichen gleich (`vectors/rootfile.json`). Der QR-Code ist Modul für Modul gleich wie in
   TS, auch Maske und Terminal-Ausgabe (`vectors/qr.json`, 10 Fälle bis Version 40).
-- `alligator run --engine rust|node|go`: Rust im Prozess (`run_node`), Node.js mit
-  TS-Modulen über `@alligator/core/bin/node`, Go über `alligator-node` (`RunNode`);
+- `alligator run --engine rust|node|go`: Rust im Prozess (`run_node`), Node.js
+  über `@alligator/core/bin/node`, Go über `alligator-node` (`RunNode`);
   alle drei getestet mit `node status`, `node methods`, `node call` (Schema-Fehler → 400).
 - Tests: Rust 168 (davon Befehl 11 und 12 Einheitentests), Go (mit `RunNode`), TS 165;
   sprachübergreifend `interop/admin.ts`: `alligator node …` gegen Knoten in TS, Go und
@@ -4915,9 +4934,9 @@ Im Code geprüft (`alligator` in Rust, 2026-12-21):
 
 Im Code geprüft (Befehl `alligator`, 2026-12-21):
 - `alligator-admin` heißt jetzt `alligator` (Paket und Programm), mit dem neuen Befehl
-  `alligator run [node.json] [--module datei.ts]…`: Knoten aus `node.json` über `runNode`
+  `alligator run [node.json]`: Knoten aus `node.json` über `runNode`
   (TS) mit Admin-API auf allen `listen`-Adressen, lokalem Transport, mDNS und pkarr wie
-  konfiguriert, dazu die Methoden der Module. Ausgabe: Peer-ID, Adressen, lokaler Pfad,
+  konfiguriert, dazu eigene Methoden aus Modulen (bis 0.114). Ausgabe: Peer-ID, Adressen, lokaler Pfad,
   Suche; Fehler in Handlern gehen nach stderr; Strg+C bzw. SIGTERM schließt Verbindungen
   und Listener.
 - Getestet im Prozess (Modul mit Schema, `node status|methods|call` gegen den Knoten,
@@ -5449,6 +5468,20 @@ present-args    = [[* token-ref]]
 ```
 
 ## Anhang D: Änderungen
+
+### 0.114 → 0.115 (`alligator run` für alle Sprachen, PLANUNG PN1 Schritt 7)
+
+Nur der Befehl und die App; das Protokoll ändert sich nicht.
+
+- **11**: `alligator run <service> [--network n] [-- argumente…]` baut und startet einen Service in
+  Rust, TypeScript und Go gleich, einmal und mit seinem Exit-Code. Code geht vor `node.json`.
+  Argumente nach `--` auch bei `alligator dev` mit genau einem Service.
+- **11**: `--module` entfällt, im Befehl, in `alligator/bin/node` und in der App: Eigene Methoden
+  hat ein eigenes Programm, in jeder Sprache. Die App nimmt dafür jedes Programm mit der
+  Bibliothek, auch ohne Start-Zeile.
+- **11**: Der Befehl merkt sich statische Schlüssel in `admin.keys.json` (PN8), wiederholt einen
+  Aufruf nach `421` einmal (PN9) und trägt bei `node init --invite` ohne `--listen` keine Adresse
+  zum Lauschen ein (PN2).
 
 ### 0.113 → 0.114 (Typen aus einem laufenden Knoten, PLANUNG PN1)
 

@@ -156,7 +156,7 @@ fn token_issue(a: &Args, io: &mut Io) -> R<()> {
     let Some(peer) = a.positional.first() else {
         return Err(fail("holderMissing", p!()));
     };
-    let holder = crate::node_target::peer_arg(peer, io)?.0;
+    let holder = crate::node_target::peer_arg(peer, io)?.id;
     let expires = expires_arg(a, io.now_ms())?;
     let (root, _) = open_root(a, io)?;
     let t = issue_token(

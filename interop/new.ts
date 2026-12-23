@@ -3,7 +3,9 @@
  * TypeScript and Go, created with the library of this repository (`--lib`). Every service is
  * formatted, built and passes its own tests; then all three run in the network `dev`, create
  * their key at the first start, answer a local call and a call over TCP from an invited node,
- * and stop cleanly with SIGTERM (not on Windows, which has no SIGTERM). Git would take no key.
+ * and stop cleanly with SIGTERM (not on Windows, which has no SIGTERM). The second start is
+ * `alligator run <service>`, the same for all three: it builds, shows the output unchanged and
+ * ends with the exit code of the program. Git would take no key.
  * At the end `alligator dev` runs all of them together: code that does not build leaves the old
  * version running, the repaired one replaces it. Then the services call each other, each in another
  * language, after `alligator allow` and not without it (`new-allow.ts`).
@@ -81,17 +83,26 @@ async function build(l: Lang): Promise<void> {
 
 type Started = { child: ChildProcess; peer: string; addr: string; newKey: boolean };
 
-/** Starts a service with its node.json and waits for the line with its address. */
-function start(l: Lang): Promise<Started> {
+/** The program of a service, started with its node.json. */
+function own(l: Lang): Promise<Started> {
 	const node = join(settings(l), "node.json");
 	const [cmd, args]: [string, string[]] = l === "ts" ? [process.execPath, ["main.ts", node]] : [l === "go" ? join(service(l), `service${exe}`) : join(target, "debug", `svc-rust${exe}`), [node]];
-	const child = spawn(cmd, args, { cwd: service(l), env, stdio: ["ignore", "pipe", "inherit"] });
+	return started(l, spawn(cmd, args, { cwd: service(l), env, stdio: ["ignore", "pipe", "inherit"] }), 20);
+}
+
+/** `alligator run`; what the build tools say is on stderr and only shown if it fails. */
+const run = (l: Lang) => spawn(alligatorBin, ["run", `svc-${l}`, "--network", "dev"], { cwd: project, env, stdio: ["ignore", "pipe", "pipe"] });
+
+/** Waits for the line with the address of a service. */
+function started(l: Lang, child: ChildProcess, seconds: number): Promise<Started> {
 	running.add(child);
 	child.on("exit", () => running.delete(child));
 	return new Promise((done, fail) => {
 		const s: Started = { child, peer: "", addr: "", newKey: false };
-		const timer = setTimeout(() => fail(new Error(`${l}: no start line after 20 s`)), 20_000);
-		child.on("exit", (code) => fail(new Error(`${l}: ended with ${code}`)));
+		const timer = setTimeout(() => fail(new Error(`${l}: no start line after ${seconds} s`)), seconds * 1000);
+		let said = "";
+		child.stderr?.on("data", (b) => (said = (said + b).slice(-4000)));
+		child.on("close", (code) => fail(new Error(`${l}: ended with ${code}\n${said}`)));
 		createInterface({ input: child.stdout! }).on("line", (line) => {
 			if (line.startsWith("New key created")) s.newKey = true;
 			s.peer = /^Node (\S+) is running/.exec(line)?.[1] ?? s.peer;
@@ -124,7 +135,7 @@ async function check(l: Lang): Promise<string> {
 	// a free port instead of 4100…: other nodes may run on this computer
 	const file = join(settings(l), "node.json");
 	writeFileSync(file, readFileSync(file, "utf8").replace(/\/tcp\/\d+/, "/tcp/0"));
-	const first = await start(l);
+	const first = await own(l);
 	equal(`${l}: new key at the first start`, first.newKey, true);
 	const node = `networks/dev/${name}`;
 	equal(`${l}: local call`, (await alligator("node", "call", `${name}.hello`, "Anna", "--node", node)).trim(), '"Hello, Anna!"');
@@ -141,10 +152,20 @@ async function check(l: Lang): Promise<string> {
 	equal(`${l}: other methods over TCP`, refused, "403");
 	const code = await stop(first);
 	if (process.platform !== "win32") equal(`${l}: exit code after SIGTERM`, code, 0);
-	const second = await start(l);
+	// a release build of the Rust service takes a while the first time
+	const second = await started(l, run(l), 600);
 	equal(`${l}: new key at the second start`, second.newKey, false);
 	equal(`${l}: peer ID after a restart`, second.peer, first.peer);
-	await stop(second);
+	equal(`${l}: call after alligator run`, (await alligator("node", "call", `${name}.hello`, "Eva", "--node", node)).trim(), '"Hello, Eva!"');
+	const codeOfRun = await stop(second);
+	if (process.platform !== "win32") equal(`${l}: exit code of alligator run after SIGTERM`, codeOfRun, 0);
+	const good = readFileSync(file, "utf8");
+	writeFileSync(file, good.replace('"closed"', '"no such mode"'));
+	const failing = run(l);
+	failing.stderr!.resume();
+	const failed = await new Promise((done) => failing.on("exit", done));
+	equal(`${l}: exit code of alligator run when the program fails`, failed, 1);
+	writeFileSync(file, good);
 	return `${l.padEnd(4)}  ok   built and tested in ${(built / 1000).toFixed(0)} s, in all ${((Date.now() - t0) / 1000).toFixed(0)} s`;
 }
 

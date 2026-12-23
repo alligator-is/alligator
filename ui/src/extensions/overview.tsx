@@ -652,7 +652,7 @@ function LoadSwitch({ nodes }: { nodes: NodeEntry[] }) {
 			const r = started.find((x) => x.state === "running" && samePath(x.path, n.to))
 			if (r) {
 				await run.stop(r.id)
-				await run.start({ path: r.path, engine: r.engine, ...(r.program ? { program: r.program } : {}), ...(r.modules.length ? { modules: r.modules } : {}) })
+				await run.start({ path: r.path, engine: r.engine, ...(r.program ? { program: r.program } : {}) })
 				notifications?.notify({ intent: "success", title: t("overview.loadOnRestarted") })
 			} else notifications?.notify({ intent: "info", title: t("overview.loadOnLater") })
 		} catch { /* reported by the services */ } finally { setBusy(undefined) }
