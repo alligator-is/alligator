@@ -592,3 +592,9 @@ Phase 3b (Admin-API, Schritte in PLANUNG.md, Abschnitt 5b):
   kommt aus dem Eintrag. Derselbe Befehl verlängert das Token. Für Services auf Servern merkt sich
   `alligator network add` Peer-ID und Adresse in `net.json`. Neue Anleitung „Mehrere Services in
   einem Projekt“ auf der Website. Konfig-Vektoren jetzt 175 Fälle. SPEC 0.112.
+- Apps anlegen (PN1, Schritt 5): `alligator new app` legt ein Programm für die Rechner der Benutzer
+  an, in Rust, TypeScript oder Go. Beim ersten Start entstehen Schlüssel und Einstellungen im
+  Datenordner des Benutzers, und die App kommt mit einer Einladung ins Netz; danach startet sie
+  ohne. Sie öffnet keinen Port und bleibt mit dem Service verbunden, der sie eingeladen hat. Ihre
+  eigenen Methoden darf zuerst niemand aufrufen. `node interop/new-app.ts` prüft je Sprache eine
+  App. SPEC 0.113.

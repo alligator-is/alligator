@@ -33,7 +33,7 @@ Cargo-Workspace und `target/` liegen im Wurzelordner.
 | App bauen | `cd ui && node node_modules/@tauri-apps/cli/tauri.js build --debug --no-bundle` → `target/debug/alligator-ui.exe` |
 | Abnahme der App | `cd ui && npm run acceptance` (`-- --no-build --profile pq`); die App darf dabei nicht laufen |
 | Website | `cd website && npm ci && npm run build` → `website/out/`; Vorschau `npm run serve` |
-| Interop | `node interop/run.ts` (baut die Treiber selbst); Teile einzeln, z. B. `node interop/websocket.ts`; `node interop/new.ts [--only rust,ts,go]`: Services aus `alligator new` |
+| Interop | `node interop/run.ts` (baut die Treiber selbst); Teile einzeln, z. B. `node interop/websocket.ts`; `node interop/new.ts [--only rust,ts,go]`: Services aus `alligator new`; `node interop/new-app.ts [--only rust,ts,go]`: Apps aus `alligator new app` |
 
 - In einem neuen Worktree fehlen die npm-Pakete: zuerst `npm ci` in `js/` und `ui/`, dann
   `npm run build` in `js/` (das Paket exportiert `js/dist/`; die CLI-Tests lösen `alligator/bin/node` dort auf).

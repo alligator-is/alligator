@@ -1,4 +1,4 @@
-//! `alligator new project|network|service` (PLANUNG PN1). A project keeps the code of its
+//! `alligator new project|network|service` (PLANUNG PN1); `new app` is in `new_app.rs`. A project keeps the code of its
 //! services (`services/<name>`) apart from their settings per network
 //! (`networks/<network>/<name>`). A node creates its key itself at its first start
 //! (SPEC 11.4); the root of each network lies outside the project, in the user's folder.
@@ -15,6 +15,7 @@ use serde_json::{Value as J, json};
 use crate::args::{Args, flag, many, one};
 use crate::cli::with_invite_groups;
 use crate::i18n::{R, fail, msg, text};
+use crate::new_app::new_app;
 use crate::new_files::{
     Code, RELEASED, ServiceFiles, code_name, parse_code, write_cargo_config, write_gitignore,
     write_project, write_service,
@@ -29,7 +30,7 @@ pub(crate) const DEV: &str = "dev";
 const LISTEN_DEV: &str = "127.0.0.1";
 const LISTEN: &str = "0.0.0.0";
 /// The group that may call the methods of a service; nobody is in it at first.
-const GROUP: &str = "users";
+pub(crate) const GROUP: &str = "users";
 pub(crate) const FIRST_PORT: u16 = 4100;
 const MAX_NAME: usize = 40;
 /// Internal option: the programming language, from `--lang`.
@@ -160,7 +161,7 @@ fn suggest_name(s: &str) -> Option<String> {
 }
 
 /// The one name after `new <kind>`.
-fn name_arg(a: &Args) -> R<String> {
+pub(crate) fn name_arg(a: &Args) -> R<String> {
     let [name] = a.positional.as_slice() else {
         return Err(fail("newNameMissing", p!()));
     };
@@ -447,7 +448,7 @@ fn new_network(a: &Args, io: &mut Io) -> R<()> {
     Ok(())
 }
 
-fn must_be_new(dir: &Path) -> R<()> {
+pub(crate) fn must_be_new(dir: &Path) -> R<()> {
     if dir.exists() {
         return Err(fail("exists", p!("path" => dir.display())));
     }
@@ -455,7 +456,7 @@ fn must_be_new(dir: &Path) -> R<()> {
 }
 
 /// The programming language from `--lang`, otherwise a question in the terminal.
-fn code_arg(a: &Args, io: &mut Io) -> R<Code> {
+pub(crate) fn code_arg(a: &Args, io: &mut Io) -> R<Code> {
     let unknown = |s: &str| fail("newCodeUnknown", p!("lang" => s));
     if let Some(s) = one(a, CODE)? {
         return parse_code(&s).ok_or_else(|| unknown(&s));
@@ -471,7 +472,7 @@ fn code_arg(a: &Args, io: &mut Io) -> R<Code> {
 }
 
 /// The checkout from `--lib`: it has the library of this language.
-fn lib_arg(a: &Args, code: Code, io: &Io) -> R<Option<PathBuf>> {
+pub(crate) fn lib_arg(a: &Args, code: Code, io: &Io) -> R<Option<PathBuf>> {
     let Some(l) = one(a, "lib")? else {
         return Ok(None);
     };
@@ -622,6 +623,11 @@ fn report_service(name: &str, code: Code, node_json: &str, project: bool, lib: b
         &p!("name" => name, "code" => code_name(code), "dir" => dir, "node" => node,
             "start" => start, "test" => test),
     ));
+    tool_hints(code, lib, io);
+}
+
+/// What is still missing on this computer, for a service and for an app.
+pub(crate) fn tool_hints(code: Code, lib: bool, io: &mut Io) {
     if let Some(hint) = tool_hint(code, io) {
         io.err(&hint);
     }
@@ -635,6 +641,7 @@ pub fn new_command(cmd: &str) -> Option<fn(&Args, &mut Io) -> R<()>> {
         "project" => Some(new_project),
         "network" => Some(new_network),
         "service" => Some(new_service),
+        "app" => Some(new_app),
         _ => None,
     }
 }

@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Alligator v2</title>
-<meta name="claude:search" content="Zusammenfassung der Protokoll-Spezifikation Alligator v2, Entwurf 0.112: ein sicheres Peer-to-Peer-RPC-Protokoll mit Noise-Handshake, ML-KEM gegen Quantencomputer, CBOR-Frames, Biscuit-Berechtigungen und dem Verwaltungswerkzeug alligator-admin. Die Seite liest sich wie ein Fachartikel mit Ablaufdiagramm des Verbindungsaufbaus, Byte-Balken und kompakten Tabellen. Auch: Protokoll-Übersicht, Spec-Zusammenfassung, Whitepaper.">
+<meta name="claude:search" content="Zusammenfassung der Protokoll-Spezifikation Alligator v2, Entwurf 0.113: ein sicheres Peer-to-Peer-RPC-Protokoll mit Noise-Handshake, ML-KEM gegen Quantencomputer, CBOR-Frames, Biscuit-Berechtigungen und dem Verwaltungswerkzeug alligator-admin. Die Seite liest sich wie ein Fachartikel mit Ablaufdiagramm des Verbindungsaufbaus, Byte-Balken und kompakten Tabellen. Auch: Protokoll-Übersicht, Spec-Zusammenfassung, Whitepaper.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Spectral:wght@500;600&display=swap" rel="stylesheet">
@@ -85,7 +85,7 @@ footer{color:var(--mute);font-size:14px}
 
 <header class="band">
 <div class="wrap">
-<p class="meta">Protokoll-Spezifikation · Entwurf 0.112 · Stand 23. Dezember 2026 · Zusammenfassung von SPEC.md</p>
+<p class="meta">Protokoll-Spezifikation · Entwurf 0.113 · Stand 23. Dezember 2026 · Zusammenfassung von SPEC.md</p>
 <h1>Alligator v2</h1>
 <p class="lead">Ein sicheres Peer-to-Peer-RPC-Protokoll: Knoten bieten APIs an, und Berechtigungen legen fest, wer sie aufrufen darf. Es ist der Nachfolger von Alligator 1.x, wird nativ in Rust, Go und JS/TS umgesetzt und spart Traffic, wo es geht. Gegen Quantencomputer ist es standardmäßig hybrid geschützt, und Metadaten werden standardmäßig verschleiert.</p>
 
@@ -485,7 +485,7 @@ alligator token revoke &lt;datei&gt;</code></pre>
 <p style="font-size:15px">Bündelung bei 100 gleichzeitigen Aufrufen: TypeScript 1 Nachricht pro Richtung, Rust 1–2, Go 5–21. Im Profil <code>pq</code> prüfen 5 Testvektoren (<code>vectors/noise-ik-pq.json</code>) jede Sprache bytegleich, als Initiator und als Responder.</p>
 </div>
 <div>
-<h3>Was die Umsetzung gezeigt hat <span class="tag">in SPEC 0.11 bis 0.112</span></h3>
+<h3>Was die Umsetzung gezeigt hat <span class="tag">in SPEC 0.11 bis 0.113</span></h3>
 <ul style="font-size:15px">
 <li><b>Wertemodell</b> (5.4): JS kennt nur <code>number</code>. Deshalb wird 1.0 als Ganzzahl codiert, Frame-Felder gehen höchstens bis 2<sup>53</sup> − 1, und der Decoder lehnt jede nicht kanonische Form ab. Jede Sprache hat einen eigenen kleinen CBOR-Codec.</li>
 <li><b>HELLO</b>: Mit Padding sind es 498 statt 496 Byte, gemessen bestätigt.</li>
@@ -579,6 +579,7 @@ alligator token revoke &lt;datei&gt;</code></pre>
 <li><b>Projekte anlegen</b> (0.110): <code>alligator new project</code>, <code>new network</code> und <code>new service</code> legen einen Ordner mit Services in Rust, TypeScript oder Go an, Code und Einstellungen je Netz getrennt. Fehlt einem Knoten seine Seed-Datei, legt er sie beim Start selbst an und sagt es; so liegt kein Schlüssel im Projekt. <code>alligator dev</code> baut und startet alle Services und startet sie nach jeder Änderung neu.</li>
 <li><b>Verbindungen sauber beenden</b> (0.111): Mit <code>$goaway</code> sagt eine Seite an, dass sie auf einer Verbindung keine Aufrufe mehr annimmt. Laufende enden normal, neue bekommen <code>421</code>, und ihr Handler lief sicher nicht; <code>nodeCall</code> wiederholt sie einmal über eine andere Verbindung. Bestehen zwischen zwei Peers mehrere Verbindungen, geht eine direkte vor eine über ein Relay.</li>
 <li><b>Services rufen einander auf</b> (0.112): <code>alligator allow bilder splat</code> stellt <code>bilder</code> ein Token aus, das nur für die Methoden von <code>splat</code> gilt, und trägt den Namen mit Peer-ID und Adresse unter <code>peers</code> in <code>node.json</code> ein. Der Code braucht dann nur den Namen (<code>namedPeer</code>). Ein Name gibt noch kein Recht: Ohne Token lehnt der andere Service ab.</li>
+<li><b>Apps anlegen</b> (0.113): <code>alligator new app</code> legt ein Programm für die Rechner der Benutzer an, in Rust, TypeScript oder Go. Jede Installation ist ein Knoten mit eigenem Schlüssel im Datenordner des Benutzers. Sie kommt mit einer Einladung ins Netz und startet danach ohne sie, öffnet keinen Port und hält die Verbindung zum Service, der sie eingeladen hat. Ihre Methoden darf zuerst niemand aufrufen.</li>
 </ul>
 </div>
 </div>
@@ -620,7 +621,7 @@ alligator token revoke &lt;datei&gt;</code></pre>
 </ul>
 </div></section>
 
-<footer class="band"><div class="wrap">Zusammenfassung von <code>alligator/spec/SPEC.md</code>, Entwurf 0.112. Verbindlich ist die Spezifikation selbst. Gemessen sind die Größen der Handshakes in beiden Profilen (<code>classic</code> 222 bzw. 498 Byte; <code>pq</code> 4720 bzw. 4994 Byte, erster Kontakt 9632 Byte, 5906 Byte im Unit-Test) und <code>echo("hi")</code> mit 26/24 bzw. 82/82 Byte, in allen 9 Sprachkombinationen, dazu 100 × „hi“ in einem Stream mit 6 Nachrichten und 709 Byte, ein Biscuit-Token mit 319–321 Byte und seine Textform mit 521 bzw. 8948 Zeichen; die übrigen Zahlen sind berechnet.</div></footer>
+<footer class="band"><div class="wrap">Zusammenfassung von <code>alligator/spec/SPEC.md</code>, Entwurf 0.113. Verbindlich ist die Spezifikation selbst. Gemessen sind die Größen der Handshakes in beiden Profilen (<code>classic</code> 222 bzw. 498 Byte; <code>pq</code> 4720 bzw. 4994 Byte, erster Kontakt 9632 Byte, 5906 Byte im Unit-Test) und <code>echo("hi")</code> mit 26/24 bzw. 82/82 Byte, in allen 9 Sprachkombinationen, dazu 100 × „hi“ in einem Stream mit 6 Nachrichten und 709 Byte, ein Biscuit-Token mit 319–321 Byte und seine Textform mit 521 bzw. 8948 Zeichen; die übrigen Zahlen sind berechnet.</div></footer>
 
 </body>
 </html>

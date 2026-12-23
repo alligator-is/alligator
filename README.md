@@ -45,7 +45,7 @@ Nothing is published as a package yet.
 - **Privacy:** a pseudonymous audit log with short retention, plus export and deletion per peer
   (GDPR, Swiss DSG).
 - **Command and app:**
-  - the command `alligator` creates projects and services in Rust, TypeScript or Go
+  - the command `alligator` creates projects, services and apps in Rust, TypeScript or Go
     (`alligator new`), builds and runs them while you work
     (`alligator dev`), lets them call each other (`alligator allow`), starts nodes (engine `rust`, `node` or `go`), manages them, and issues
     roots, tokens and tickets;
@@ -88,7 +88,8 @@ The state machine of a call has its own model outside the three implementations:
 
 Interop runs each language as client against each as server, in both profiles:
 `node interop/run.ts`. Add `--classic` or `--pq` for only one profile. `node interop/new.ts` creates,
-builds and calls a service per language with `alligator new`.
+builds and calls a service per language with `alligator new`, `node interop/new-app.ts` does the
+same with an app that joins with an invitation.
 
 Acceptance of the app (it clicks through the real app): `cd ui && npm run acceptance`.
 

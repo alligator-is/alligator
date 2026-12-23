@@ -10,6 +10,7 @@ mod invite;
 mod json_edit;
 mod messages;
 mod new;
+mod new_app;
 mod new_files;
 mod node;
 mod node_access;

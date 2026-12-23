@@ -13,6 +13,7 @@ The network `dev` runs only on this computer. Create one for real use with
 
 ```
 alligator new service images --lang rust     # or ts, go
+alligator new app shop --lang ts             # program for the users' computers
 alligator dev                                # start all services, again after each change
 alligator node call images.hello Anna --node networks/dev/images
 ```

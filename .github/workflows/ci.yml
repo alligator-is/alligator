@@ -185,3 +185,4 @@ jobs:
       - run: node interop/run.ts
       # Projects as `alligator new` creates them: built, tested and called in each language (PN1).
       - run: node interop/new.ts
+      - run: node interop/new-app.ts

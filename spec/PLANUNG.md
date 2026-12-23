@@ -5437,7 +5437,7 @@ Dabei gefunden:
 - **Aus dem Klon:** Wer das Paket vor der ersten Veröffentlichung aus dem Klon verknüpft (`npm install /pfad/zu/alligator/js`), baut einmal mit `npm run build` und nach jedem `git pull` wieder. Die Anleitungen der Website nennen das (`needs.ts`, Browser-Beispiel).
 - **CLI-Tests:** Sie lösen `alligator/bin/node` aus `js/` auf und brauchen deshalb `js/dist/`. `ci.yml` baut es im Rust-Teil.
 
-### PN1 Projekte schnell anlegen: `alligator new`, `dev`, `types` (2026-12-23; Schritte 1 bis 4 erledigt)
+### PN1 Projekte schnell anlegen: `alligator new`, `dev`, `types` (2026-12-23; Schritte 1 bis 5 erledigt)
 
 **Wunsch des Nutzers:** Ein Programmierer soll eine RPC-API einfach erstellen, testen und
 betreiben können. Eine Firma schreibt ihre API in Rust, eine andere in TypeScript oder Go,
@@ -5691,3 +5691,48 @@ Dabei aufgefallen, offen:
 | SA5 | Ein Name steht für genau einen Knoten. Mehrere Instanzen mit eigenem Schlüssel (Variante B, PN7) brauchen je einen Namen und ein eigenes `allow`. | Mit PN7 lösen: ein Name für mehrere Peers, verteilt nach 13.5. |
 | SA6 | **`allow` lässt sich nicht zurücknehmen** (Frage des Nutzers, 2026-12-23). Das Token gilt bis zum Ablauf, höchstens 90 Tage; wer es löschen will, muss die Datei in `held/` suchen. Beim Verlängern löscht `allow` das alte Token nur, und niemand merkt sich dessen Revocation-ID: Eine Kopie davon ließe sich später nicht mehr widerrufen. | `alligator deny <aufrufer> <service>`: löscht das Token beim Aufrufer, entfernt den Eintrag unter `peers` (nicht, wenn er schon vor `allow` da war) und widerruft mit dem Root alle noch gültigen Tokens dieses Paars. Dafür merkt sich `allow` neben dem Root je Token Aufrufer, Service, Ablauf und Revocation-ID, nie das Token selbst. Den Widerruf muss der aufgerufene Service bekommen: in `dev` von selbst, sonst nennt der Befehl `alligator node revocations put`. `deny` ist kein Verbot auf Dauer: Rechte aus anderen Tokens, Gruppen oder `access.datalog` bleiben, und der Befehl sagt das. |
 | SA7 | **Keine Übersicht, wer wen aufrufen darf** (Frage des Nutzers, 2026-12-23). `node tokens ls`, `node groups ls` und `node roots ls` zeigen nur einen Knoten, und nur wenn er läuft. | `alligator allow ls`: liest das Projekt ohne laufenden Knoten und zeigt je Netz Aufrufer, Service, erlaubte Methoden, Ablauf und Zustand (gültig, läuft bald ab, abgelaufen, widerrufen). Darunter je Service, was seine `access.datalog` Gruppen und einzelnen Peers erlaubt, und dass Rechte aus Einladungen nur der laufende Knoten kennt (`alligator invite ls`). `alligator allow` ohne Namen zeigt dieselbe Liste. Tokens nie ganz ausgeben. Zusammen mit SA6 bauen, weil beide dieselbe Liste der ausgestellten Tokens brauchen. |
+
+Erledigt PN1 Schritt 5 (2026-12-23, SPEC 0.113): `alligator new app` (`cli/src/new_app.rs`, Vorlagen
+in `cli/templates/app/`), ein Programm für die Konsole ohne Fenster in Rust, TypeScript und Go. Je
+Sprache vier Dateien: `main` (Datenordner, Einladung, Aufruf), `app` (beitreten, starten,
+aufrufen), `methods` (eine eigene Methode) und Tests im selben Prozess ohne Netz.
+
+So arbeitet die Vorlage: (1) **Datenordner:** Windows `%LOCALAPPDATA%\<app>`, macOS
+`~/Library/Application Support/<app>`, Linux `$XDG_DATA_HOME/<app>` oder `~/.local/share/<app>`;
+`--data <ordner>` nimmt einen anderen, z. B. für eine zweite Installation zum Testen. Windows nicht
+im wandernden Profil (`%APPDATA%`), sonst hätten zwei Rechner denselben Schlüssel (PN12).
+(2) **Erster Start:** Die Einladung steht auf der Befehlszeile, oder die App fragt danach. Sie muss mit
+`--net` ausgestellt sein, weil die App den `appKey` daraus nimmt; sonst sagt sie es. Sie zeigt die
+Vergleichszahl für `--confirm`. `node.json` entsteht erst, wenn die Einladung angenommen ist; bricht der
+erste Start ab, beginnt der nächste von vorn. (3) **Danach** steht der Service als Ticket in
+`connect.keep`. Die App hält die Verbindung zu ihm und braucht keinen offenen Port (kein `listen`),
+und der Service kann sie über dieselbe Verbindung zurückrufen. (4) **Rechte:** `access.datalog`
+erlaubt niemandem etwas. Eine Zeile mit `group_prefix` steht als Kommentar bereit; der Service kommt mit
+`invite create --mutual` in die Gruppe `services`. (5) Die App ruft `<service>.hello` des ersten Service
+im Projekt auf, ohne Projekt `images.hello`.
+
+Abweichungen vom Plan: (1) **`alligator dev` startet keine Apps**; nennt man eine, sagt der Befehl,
+wie man sie startet. Eine App braucht eine Einladung und einen eigenen Datenordner; `dev` müsste beides
+von selbst anlegen, sonst arbeiteten der Versuch und eine echte Installation auf demselben Rechner im
+selben Ordner. Electron und Tauri bringen zudem ihren eigenen Startbefehl mit. Offen: ob
+`alligator dev <app>` das später tun soll. (2) `new app` nimmt `--app-key`, `--profile` und `--root`
+nicht an: Das alles kommt aus der Einladung.
+
+| Nr. | Befund | Vorschlag |
+|---|---|---|
+| NA1 | **Adressen aus `connect.keep` gelten nur für die Schleife der dauerhaften Peers.** `nodeConnect` und `nodeCall` kennen sie nicht: In Rust endete ein Aufruf gleich nach `run_node` mit 503 „no address known for the peer“; in TS und Go ging er nur, weil die Schleife schon wählte. | Die Vorlagen geben die Adressen des Tickets bei jedem Aufruf mit. Besser: Der Manager nimmt die Tickets aus `connect.keep` als Quelle für Adressen, in allen drei Sprachen, mit Test; danach die Vorlagen kürzen. |
+| NA2 | **Neue Adresse des Service:** Die App kennt nur die Adressen aus der Einladung. Zieht der Service um, findet sie ihn nur über pkarr, `$lookup` oder mDNS; ist davon nichts eingerichtet, braucht sie eine neue Einladung. | In der Anleitung sagen: Einladungen mit einem DNS-Namen (`--addr /dns/…`) ausstellen. |
+| NA3 | **Viele Apps hinter einer Adresse** (Firma, Mobilfunk): `keyFetchesPerIp` (10 pro Minute, PN8) begrenzt auch sie, wenn viele zugleich starten. Nicht gemessen. | Den statischen Schlüssel im Ticket mitgeben (wie `--static-ek`) oder im Datenordner merken. |
+
+Geprüft: `cli/tests/new_app.rs` (3 Tests) und `interop/new-app.ts` (in der CI): je Sprache anlegen, bauen,
+testen, ohne Einladung starten (Exit 1), mit Einladung beitreten, den Service aus `alligator dev`
+aufrufen, Neustart ohne Einladung mit derselben Peer-ID, dieselbe Einladung ein zweites Mal
+(abgelehnt), Rückruf mit `--mutual` und `--confirm` (gleiche Vergleichszahl auf beiden Seiten; 403, nach dem
+Freischalten erlaubt), nichts Geheimes in Git. Die Tests der Vorlagen für Go und TypeScript liefen auch
+in Linux-Containern. Nicht ausprobiert: Rust unter Linux, macOS, Electron und Tauri, eine App hinter einem
+echten Router oder über ein Relay.
+
+Eine Anleitung auf der Website braucht: einen Service mit Adresse im Internet (Docker-Anleitung),
+`invite create` mit `--net` und wie die Einladung zum Benutzer kommt, das Einpacken in ein Programm zum
+Installieren (`go build`, `cargo build --release`; für TypeScript Electron), ein Beispiel mit Fenster
+(Tauri oder Electron, der Knoten im Hintergrundteil) und den Rückruf mit `--mutual` und `--confirm`.

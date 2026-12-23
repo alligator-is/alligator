@@ -1,4 +1,4 @@
-# Alligator v2 – Protokoll-Spezifikation (Entwurf 0.112)
+# Alligator v2 – Protokoll-Spezifikation (Entwurf 0.113)
 
 Ziel: sicheres Peer-to-Peer-RPC mit **minimalem Traffic**, nativ implementierbar in
 Rust, Go und JS/TS ohne FFI. Nachfolger von Alligator 1.x (secret-handshake +
@@ -2358,6 +2358,12 @@ je Netz ein `net.json` mit `appKey`, Profil, Roots und der Adresse zum Lauschen.
 Netzes liegt außerhalb des Projekts, in `.alligator` im Benutzerordner (`ALLIGATOR_HOME`).
 `project.json` und `net.json` liest nur der Befehl; ein Knoten braucht zur Laufzeit nur seinen
 Ordner mit `node.json`.
+`alligator new app <name>` (seit 0.113) legt unter `apps/<name>` ein Programm für die Rechner der
+Benutzer an: je Installation ein Knoten mit eigenem Schlüssel. Beim ersten Start legt es
+`node.json`, `access.datalog` und den Seed im Datenordner des Benutzers an und nimmt eine
+Einladung an (2); danach startet es ohne sie. Es lauscht nicht (kein `listen`), hält die
+Verbindung zum einladenden Service (`connect.keep` mit einem Ticket) und erlaubt zuerst
+niemandem, seine Methoden aufzurufen. Im Projekt stehen dafür keine Einstellungen.
 `alligator dev [name]… [--network dev]` (seit 0.110) baut und startet die Services eines Projekts
 mit dem Werkzeug ihrer Sprache (erkannt an `Cargo.toml`, `package.json` oder `go.mod`) und den
 Einstellungen aus diesem Netz, zeigt ihre Ausgabe mit dem Namen davor und baut und startet einen
@@ -5426,6 +5432,11 @@ present-args    = [[* token-ref]]
 ```
 
 ## Anhang D: Änderungen
+
+### 0.112 → 0.113 (Apps anlegen, PLANUNG PN1)
+
+- **11**: `alligator new app` legt ein Programm für die Rechner der Benutzer an. Am Protokoll und
+  an den Bibliotheken ändert sich nichts.
 
 ### 0.111 → 0.112 (Services rufen einander auf, PLANUNG PN1 Schritt 4)
 
