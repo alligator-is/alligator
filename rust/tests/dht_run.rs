@@ -166,6 +166,65 @@ async fn eleven_nodes_find_each_other() {
     all.iter().for_each(|r| close_dht_run(r));
 }
 
+/// The 12 nearest to the target know and name only each other; the honest ones are farther away
+/// than all of them.
+#[tokio::test]
+async fn attackers_keep_one_path_for_themselves_not_three() {
+    let now = u64::from(DAY) * 24 * HOUR + 12 * HOUR;
+    let at_noon = |o: DhtServiceOptions| DhtServiceOptions {
+        now: Some(Arc::new(move || now)),
+        ..o
+    };
+    let k_net = net_key("dht-test");
+    let own = [addr(99, 4100)];
+    let entry = create_dht_entry(&id_of(99), &k_net, &own, 3600, now, DAY, &random()).unwrap();
+    let target = dht_target(&entry.blind_key);
+    let id = |n: u8| dht_node_id(&k_net, &peer(n));
+    let mut sorted: Vec<u8> = (1..=40).collect();
+    sorted.sort_by(|a, b| dht_compare_distance(&target, &id(*a), &id(*b)));
+    let server = |n: &u8| start_dht(at_noon(service(*n))).unwrap();
+    let evil: Vec<_> = sorted[..12].iter().map(server).collect();
+    let [keeper, between, one, two] = [12, 37, 38, 39].map(|i| server(&sorted[i]));
+    let knows = |s: &Arc<DhtService>, x: &DhtService| {
+        let contact = DhtContact {
+            peer_id: x.options.identity.peer_id.clone(),
+            ip: LOOP,
+            port: x.port,
+        };
+        dht_hint(s, &contact);
+    };
+    for s in &evil {
+        evil.iter()
+            .filter(|x| x.port != s.port)
+            .for_each(|x| knows(s, x));
+    }
+    for s in [&one, &two, &keeper] {
+        knows(s, &between);
+    }
+    let count = |s: &Arc<DhtService>| dht_status(s).contacts;
+    let done = || async { count(&between) == 3 && evil.iter().all(|s| count(s) == 11) };
+    until("they know each other", done).await;
+    let publisher = start_dht(at_noon(client(50))).unwrap();
+    let a = dht_ask(&publisher, &address(&keeper), DhtQuery::Store(entry)).await;
+    assert_eq!(a.unwrap().reply, DhtReply::Stored("ok"));
+    for (n, paths, want) in [(51, 1, "none".to_string()), (52, 3, text(99, 4100))] {
+        let o = DhtServiceOptions {
+            paths,
+            ..at_noon(client(n))
+        };
+        let s = start_dht(o).unwrap();
+        for x in [&evil[11], &one, &two] {
+            knows(&s, x);
+        }
+        until("start contacts", || async { count(&s) == 3 }).await;
+        let found = record_text(dht_lookup(&s, &peer(99), None).await);
+        assert_eq!(found, want, "{paths} paths");
+        close_dht(&s);
+    }
+    let all = [&keeper, &between, &one, &two, &publisher];
+    all.into_iter().chain(&evil).for_each(|s| close_dht(s));
+}
+
 #[tokio::test]
 async fn one_server_and_one_client() {
     let a = start(service(1), publishes(1, vec![]));

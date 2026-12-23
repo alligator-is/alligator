@@ -42,7 +42,7 @@ async function takePlace(s: DhtService, signal?: AbortSignal): Promise<(() => vo
 }
 
 /**
- * One search: the up to 8 nearest servers to `target` that have answered, nearest first. With
+ * One search: the nearest servers to `target` that have answered, up to 8 per path, nearest first. With
  * `take` it asks for the entry of the target: it gets every one found and says whether it is
  * valid. An invalid one counts as no answer. The search goes on to its end, because a nearer
  * server may have a later entry; `signal` ends it early.
@@ -52,7 +52,7 @@ export async function dhtFind(s: DhtService, target: Uint8Array, o: { take?: (e:
 	if (!free) return [];
 	const bucket = dhtCommonBits(s.table.self, target);
 	s.searches.buckets.set(bucket, s.clock());
-	const q = createDhtSearch(target, s.table.self, dhtNearest(s.table, target, DHT_BUCKET_SIZE));
+	const q = createDhtSearch(target, s.table.self, dhtNearest(s.table, target, DHT_BUCKET_SIZE), s.options.paths);
 	const query = { kind: o.take ? ("find_value" as const) : ("find_node" as const), target };
 	const valid = (r: DhtReply) => !("entry" in r) || o.take!(r.entry);
 	const over = AbortSignal.any([AbortSignal.timeout(DHT_SEARCH_MS), ...(o.signal ? [o.signal] : [])]);
@@ -67,8 +67,8 @@ export async function dhtFind(s: DhtService, target: Uint8Array, o: { take?: (e:
 				for (const n of dhtSearchNext(q))
 					void dhtAsk(s, n, query, valid)
 						.then(
-							(a) => dhtSearchAnswered(q, n.id, "contacts" in a.reply ? a.reply.contacts.flatMap((c) => dhtUsable(s.table, dhtNodeAt(s, c.peerId, c.ip, c.port, null)) ?? []) : []),
-							() => dhtSearchFailed(q, n.id),
+							(a) => dhtSearchAnswered(q, n, "contacts" in a.reply ? a.reply.contacts.flatMap((c) => dhtUsable(s.table, dhtNodeAt(s, c.peerId, c.ip, c.port, null)) ?? []) : []),
+							() => dhtSearchFailed(q, n),
 						)
 						.then(step);
 			};

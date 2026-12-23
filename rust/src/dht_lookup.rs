@@ -33,8 +33,8 @@ pub type DhtTake = Arc<dyn Fn(&DhtEntry) -> bool + Send + Sync>;
 /// Gets a record at once that is later than those before.
 pub type DhtFound = Arc<dyn Fn(&[u8]) + Send + Sync>;
 
-/// One search: the up to 8 nearest servers to `target` that have answered, nearest first. With
-/// `take` it asks for the entry of the target; an invalid one counts as no answer. The search goes
+/// One search: the nearest servers to `target` that have answered, up to 8 per path, nearest
+/// first. With `take` it asks for the entry of the target; an invalid one counts as no answer. The search goes
 /// on to its end, because a nearer server may have a later entry; dropping the future ends it
 /// early.
 pub async fn dht_find(
@@ -52,11 +52,11 @@ pub async fn dht_find(
         let bucket = dht_common_bits(&st.table.self_id, target);
         st.searched.insert(bucket, at);
         let start = dht_nearest(&st.table, target, DHT_BUCKET_SIZE);
-        create_dht_search(target, &st.table.self_id, start)
+        create_dht_search(target, &st.table.self_id, start, s.options.paths)
     };
     // the answers come here; a request goes on after the end of the search, for the table
     let (tx, mut results) = mpsc::unbounded_channel();
-    while !dht_search_done(&mut q) {
+    while !dht_search_done(&q) {
         for n in dht_search_next(&mut q) {
             let (s, tx, take) = (s.clone(), tx.clone(), take.clone());
             let query = match take {
@@ -69,15 +69,15 @@ pub async fn dht_find(
                     _ => true,
                 };
                 let r = dht_ask_valid(&s, &address_of(&n), query, valid).await;
-                let _ = tx.send((n.id, r));
+                let _ = tx.send((n, r));
             });
         }
-        let Ok(Some((id, r))) = tokio::time::timeout_at(end, results.recv()).await else {
+        let Ok(Some((n, r))) = tokio::time::timeout_at(end, results.recv()).await else {
             break;
         };
         match r.map(|a| a.reply) {
             Err(_) if lock(s).closed => break,
-            Err(_) => dht_search_failed(&mut q, &id),
+            Err(_) => dht_search_failed(&mut q, &n),
             Ok(DhtReply::Nodes(list) | DhtReply::NotFound(list)) => {
                 let st = lock(s);
                 let named = list.iter().map(|c| {
@@ -86,9 +86,9 @@ pub async fn dht_find(
                 });
                 let named = named.flatten().collect();
                 drop(st);
-                dht_search_answered(&mut q, &id, named);
+                dht_search_answered(&mut q, &n, named);
             }
-            Ok(_) => dht_search_answered(&mut q, &id, Vec::new()),
+            Ok(_) => dht_search_answered(&mut q, &n, Vec::new()),
         }
     }
     dht_search_found(&q)

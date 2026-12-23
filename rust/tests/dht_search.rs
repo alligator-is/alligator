@@ -19,35 +19,48 @@ fn unhex(v: &J) -> Vec<u8> {
     hex::decode(v.as_str().unwrap()).unwrap()
 }
 
-fn nodes(ids: &J) -> Vec<DhtNode> {
-    let node = |v: &J| DhtNode {
-        id: unhex(v),
-        peer_id: PeerId(unhex(v)),
+/// `<id>` has port 4100, or `<id>@<port>`.
+fn node(v: &J) -> DhtNode {
+    let text = v.as_str().unwrap();
+    let (id, port) = text.split_once('@').unwrap_or((text, "4100"));
+    let id = hex::decode(id).unwrap();
+    DhtNode {
+        id: id.clone(),
+        peer_id: PeerId(id),
         ip: IpAddr::from([203, 0, 113, 1]),
-        port: 4100,
+        port: port.parse().unwrap(),
         tcp_port: None,
-    };
+    }
+}
+
+fn nodes(ids: &J) -> Vec<DhtNode> {
     ids.as_array()
         .map_or(vec![], |l| l.iter().map(node).collect())
 }
 
 fn ids(nodes: &[DhtNode]) -> J {
-    nodes.iter().map(|n| json!(hex::encode(&n.id))).collect()
+    let text = |n: &DhtNode| match n.port {
+        4100 => hex::encode(&n.id),
+        port => format!("{}@{port}", hex::encode(&n.id)),
+    };
+    nodes.iter().map(|n| json!(text(n))).collect()
 }
 
 #[test]
 fn order_and_end_of_a_search() {
     let v = vectors();
-    for c in list(&v["searches"]) {
-        let mut s = create_dht_search(&unhex(&c["target"]), &unhex(&c["self"]), nodes(&c["start"]));
+    for c in list(&v["searches"]).iter().chain(list(&v["pathSearches"])) {
+        let paths = c["paths"].as_u64().unwrap_or(1) as usize;
+        let start = nodes(&c["start"]);
+        let mut s = create_dht_search(&unhex(&c["target"]), &unhex(&c["self"]), start, paths);
         for (i, st) in list(&c["steps"]).iter().enumerate() {
             match st["event"].as_str().unwrap() {
-                "answered" => dht_search_answered(&mut s, &unhex(&st["id"]), nodes(&st["named"])),
-                "failed" => dht_search_failed(&mut s, &unhex(&st["id"])),
+                "answered" => dht_search_answered(&mut s, &node(&st["id"]), nodes(&st["named"])),
+                "failed" => dht_search_failed(&mut s, &node(&st["id"])),
                 _ => {}
             }
             let ask = ids(&dht_search_next(&mut s));
-            let got = json!([ask, dht_search_done(&mut s)]);
+            let got = json!([ask, dht_search_done(&s)]);
             assert_eq!(
                 got,
                 json!([st["ask"], st["done"]]),

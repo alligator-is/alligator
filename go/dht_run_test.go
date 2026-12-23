@@ -536,3 +536,65 @@ func TestDHTOwnAddrs(t *testing.T) {
 		t.Errorf("public network: %v", texts(got))
 	}
 }
+
+func TestDHTPathsAgainstAttackers(t *testing.T) {
+	const now = uint64(dhtTestDay)*24*dhtTestHour + 12*dhtTestHour
+	options := func(change func(*DHTServiceOptions)) func(*DHTServiceOptions) {
+		return func(o *DHTServiceOptions) {
+			o.Now = func() time.Time { return time.UnixMilli(int64(now)) }
+			o.RequestsPerIP = 1_000_000
+			if change != nil {
+				change(o)
+			}
+		}
+	}
+	wanted := dhtTestID(t, 99)
+	entry, err := CreateDHTEntry(wanted, dhtTestNet, [][]byte{dhtTestAddr(t, 99, 4100)}, 3600, now, dhtTestDay, dhtRandom(12))
+	if err != nil {
+		t.Fatal(err)
+	}
+	target := DHTTarget(entry.BlindKey)
+	id := func(n byte) []byte { return DHTNodeID(dhtTestNet, dhtTestID(t, n).PeerID) }
+	var sorted []byte
+	for n := byte(1); n <= 40; n++ {
+		sorted = append(sorted, n)
+	}
+	slices.SortFunc(sorted, func(a, b byte) int { return DHTCompareDistance(target, id(a), id(b)) })
+	// the 12 nearest know and name only each other; the honest ones are farther away than all of them
+	var evil []*DHTService
+	for _, n := range sorted[:12] {
+		evil = append(evil, dhtStart(t, n, options(nil)))
+	}
+	keeper, between := dhtStart(t, sorted[12], options(nil)), dhtStart(t, sorted[37], options(nil))
+	one, two := dhtStart(t, sorted[38], options(nil)), dhtStart(t, sorted[39], options(nil))
+	for _, s := range evil {
+		for _, x := range evil {
+			if x != s {
+				DHTHint(s, dhtContactOf(x))
+			}
+		}
+	}
+	for _, s := range []*DHTService{one, two, keeper} {
+		DHTHint(s, dhtContactOf(between))
+	}
+	dhtUntil(t, "they know each other", func() bool {
+		return dhtCount(between) == 3 && !slices.ContainsFunc(evil, func(s *DHTService) bool { return dhtCount(s) != 11 })
+	})
+	if r := dhtAskOK(t, dhtStart(t, 50, options(dhtClient)), dhtAt(keeper), DHTQuery{Kind: DHTStoreCall, Entry: &entry}); r.Result != DHTStoreOK {
+		t.Fatal(r.Result)
+	}
+	search := func(n byte, paths int) string {
+		s := dhtStart(t, n, options(func(o *DHTServiceOptions) { dhtClient(o); o.Paths = paths }))
+		for _, x := range []*DHTService{evil[11], one, two} {
+			DHTHint(s, dhtContactOf(x))
+		}
+		dhtUntil(t, "start contacts", func() bool { return dhtCount(s) == 3 })
+		return dhtRecordText(t, DHTLookup(context.Background(), s, wanted.PeerID, nil))
+	}
+	if got := search(51, 1); got != "none" {
+		t.Errorf("one path: %s", got)
+	}
+	if got := search(52, 3); got != dhtTestText(99, 4100) {
+		t.Errorf("three paths: %s", got)
+	}
+}

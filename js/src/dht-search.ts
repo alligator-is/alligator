@@ -1,86 +1,138 @@
 /**
- * Order and end of a search in the DHT (SPEC 2.4, PLANUNG DH16) as functions without network,
- * clock and randomness: they keep the list of the servers a search knows and say whom to ask
+ * Order and end of a search in the DHT (SPEC 2.4, PLANUNG DH14, DH16) as functions without network,
+ * clock and randomness: they keep the lists of the servers a search knows and say whom to ask
  * next. Sending and deadlines belong to the caller (`dht-lookup.ts`).
  *
- * - In play are always the `DHT_SEARCH_WIDTH` nearest servers that have not failed. Those not
- *   asked yet are asked, nearest first, with at most `DHT_ALPHA` open requests.
- * - The search ends when all servers in play have answered: nobody has named a nearer one.
- * - Each server is asked at most once, under the address the search heard first.
+ * - A search has 1 to 4 paths (`"paths"`). The start contacts go to them in turn, the nearest
+ *   first. Each path knows only them and whom its own servers have named, and no server is asked
+ *   by two paths: whoever leads one path astray does not reach the others.
+ * - In play on a path are always the `DHT_SEARCH_WIDTH` nearest servers that have not failed and
+ *   that no other path has asked. Those not asked yet are asked, nearest first, with at most
+ *   `DHT_ALPHA` open requests per path.
+ * - A path ends when all servers in play have answered: nobody has named a nearer one. The search
+ *   ends with its last path.
+ * - A path asks each server at most once, under the address it heard first. The same server under
+ *   another address counts as another one until it has answered: otherwise a path of attackers
+ *   could take an honest server away from the others by naming a wrong address for it.
  *
  * Same in Go (`dht_search.go`) and Rust (`dht_search.rs`), checked with vectors/dht-search.json.
  */
 import { equalBytes } from "./bytes.ts";
 import { dhtCompareDistance, type DhtNode } from "./dht-table.ts";
 
-/** Open requests of one search (α). */
+/** Open requests of one path (α). */
 export const DHT_ALPHA = 3;
-/** A search looks for this many nearest servers; so many store an entry too. */
+/** A path looks for this many nearest servers; so many store an entry too. */
 export const DHT_SEARCH_WIDTH = 8;
-/** Requests of one search at most, against servers that always name nearer ones. */
+/** Requests of one search at most, against servers that always name nearer ones; each path has the same share. */
 export const DHT_SEARCH_REQUESTS = 100;
 
 type State = "new" | "asked" | "answered" | "failed";
+type Known = { node: DhtNode; state: State };
 
-/** A search: its target, the own node ID, and the known servers, nearest first. */
-export type DhtSearch = { target: Uint8Array; self: Uint8Array; servers: { node: DhtNode; state: State }[]; requests: number };
+/** One path of a search: the servers it knows, nearest first, and how many it has asked. */
+export type DhtPath = { servers: Known[]; requests: number };
 
-/** Starts a search with contacts from the table. */
-export function createDhtSearch(target: Uint8Array, self: Uint8Array, start: DhtNode[]): DhtSearch {
-	const s: DhtSearch = { target, self, servers: [], requests: 0 };
-	add(s, start);
+/** A search: its target, the own node ID and its paths. */
+export type DhtSearch = { target: Uint8Array; self: Uint8Array; paths: DhtPath[] };
+
+/** Starts a search with contacts from the table on so many paths. */
+export function createDhtSearch(target: Uint8Array, self: Uint8Array, start: DhtNode[], paths = 1): DhtSearch {
+	const s: DhtSearch = { target, self, paths: Array.from({ length: paths }, () => ({ servers: [], requests: 0 })) };
+	const all: DhtPath = { servers: [], requests: 0 };
+	add(s, all, start);
+	all.servers.forEach((x, i) => s.paths[i % paths]!.servers.push(x));
 	return s;
 }
 
-/** Takes named servers into the list, without the node itself and those already known. */
-function add(s: DhtSearch, nodes: DhtNode[]): void {
+const has = (p: DhtPath, id: Uint8Array) => p.servers.find((x) => equalBytes(x.node.id, id));
+const same = (a: DhtNode, b: DhtNode) => equalBytes(a.id, b.id) && equalBytes(a.ip, b.ip) && a.port === b.port;
+
+/** Has a path asked this server, at this address or with an answer at another? */
+const taken = (s: DhtSearch, n: DhtNode) =>
+	s.paths.some((p) => {
+		const x = has(p, n.id);
+		return x !== undefined && (x.state === "answered" || (x.state !== "new" && same(x.node, n)));
+	});
+
+/** Takes named servers into the list of a path, without the node itself, those it knows and those another path has asked. */
+function add(s: DhtSearch, p: DhtPath, nodes: DhtNode[]): void {
 	for (const node of nodes) {
-		if (equalBytes(node.id, s.self) || s.servers.some((x) => equalBytes(x.node.id, node.id))) continue;
-		const at = s.servers.findIndex((x) => dhtCompareDistance(s.target, node.id, x.node.id) < 0);
-		s.servers.splice(at < 0 ? s.servers.length : at, 0, { node, state: "new" });
+		if (equalBytes(node.id, s.self) || has(p, node.id) || taken(s, node)) continue;
+		const at = p.servers.findIndex((x) => dhtCompareDistance(s.target, node.id, x.node.id) < 0);
+		p.servers.splice(at < 0 ? p.servers.length : at, 0, { node, state: "new" });
 	}
 }
 
-const inPlay = (s: DhtSearch) => s.servers.filter((x) => x.state !== "failed").slice(0, DHT_SEARCH_WIDTH);
-const openRequests = (s: DhtSearch) => s.servers.filter((x) => x.state === "asked").length;
+const inPlay = (p: DhtPath) => p.servers.filter((x) => x.state !== "failed").slice(0, DHT_SEARCH_WIDTH);
+const openRequests = (p: DhtPath) => p.servers.filter((x) => x.state === "asked").length;
+const spent = (s: DhtSearch, p: DhtPath) => p.requests >= Math.floor(DHT_SEARCH_REQUESTS / s.paths.length);
 
-/** Whom to ask now; they count as asked from here on. */
+/** Whom to ask now, one per path in turn; they count as asked from here on. */
 export function dhtSearchNext(s: DhtSearch): DhtNode[] {
-	const free = Math.min(DHT_ALPHA - openRequests(s), DHT_SEARCH_REQUESTS - s.requests);
-	const next = inPlay(s)
-		.filter((x) => x.state === "new")
-		.slice(0, Math.max(free, 0));
-	for (const x of next) x.state = "asked";
-	s.requests += next.length;
-	return next.map((x) => x.node);
+	const out: DhtNode[] = [];
+	for (let before = -1; before < out.length; ) {
+		before = out.length;
+		for (const p of s.paths) {
+			if (openRequests(p) >= DHT_ALPHA || spent(s, p)) continue;
+			const x = inPlay(p).find((y) => y.state === "new");
+			if (!x) continue;
+			x.state = "asked";
+			p.requests++;
+			// from now on it belongs to this path alone
+			for (const q of s.paths) if (q !== p) q.servers = q.servers.filter((y) => !same(y.node, x.node));
+			out.push(x.node);
+		}
+	}
+	return out;
 }
 
-/** A server that was asked has answered and named others. */
-export function dhtSearchAnswered(s: DhtSearch, id: Uint8Array, named: DhtNode[]): void {
-	const x = s.servers.find((y) => equalBytes(y.node.id, id));
-	if (x?.state !== "asked") return;
-	x.state = "answered";
-	add(s, named);
+/** The path that waits for the answer of this server, with its place in the list. */
+function waiting(s: DhtSearch, node: DhtNode): { p: DhtPath; x: Known } | undefined {
+	for (const p of s.paths) {
+		const x = p.servers.find((y) => y.state === "asked" && same(y.node, node));
+		if (x) return { p, x };
+	}
+	return undefined;
+}
+
+/**
+ * A server that was asked has answered and named others: they are news only for its path. If it
+ * has answered another path before, from another address, it counts as failed here.
+ */
+export function dhtSearchAnswered(s: DhtSearch, node: DhtNode, named: DhtNode[]): void {
+	const w = waiting(s, node);
+	if (!w) return;
+	const others = s.paths.filter((q) => q !== w.p);
+	if (others.some((q) => has(q, node.id)?.state === "answered")) {
+		w.x.state = "failed";
+		return;
+	}
+	w.x.state = "answered";
+	for (const q of others) q.servers = q.servers.filter((y) => y.state !== "new" || !equalBytes(y.node.id, node.id));
+	add(s, w.p, named);
 }
 
 /** A server that was asked has not answered, or not validly. */
-export function dhtSearchFailed(s: DhtSearch, id: Uint8Array): void {
-	const x = s.servers.find((y) => equalBytes(y.node.id, id));
-	if (x?.state === "asked") x.state = "failed";
+export function dhtSearchFailed(s: DhtSearch, node: DhtNode): void {
+	const w = waiting(s, node);
+	if (w) w.x.state = "failed";
 }
 
 /** Is the search over? An open request to a server that is no longer in play does not count. */
 export function dhtSearchDone(s: DhtSearch): boolean {
-	if (inPlay(s).every((x) => x.state === "answered")) return true;
-	return s.requests >= DHT_SEARCH_REQUESTS && openRequests(s) === 0;
+	return s.paths.every((p) => inPlay(p).every((x) => x.state === "answered") || (spent(s, p) && openRequests(p) === 0));
 }
 
-/** The nearest servers that have answered, nearest first. */
+/**
+ * The servers that have answered, of each path the 8 nearest; nearest first. All of them store an
+ * entry: with the 8 nearest over all paths, a path of attackers could take every place.
+ */
 export function dhtSearchFound(s: DhtSearch): DhtNode[] {
-	return s.servers
-		.filter((x) => x.state === "answered")
-		.slice(0, DHT_SEARCH_WIDTH)
-		.map((x) => x.node);
+	return s.paths
+		.flatMap((p) => p.servers.filter((x) => x.state === "answered").slice(0, DHT_SEARCH_WIDTH))
+		.map((x) => x.node)
+		.sort((a, b) => dhtCompareDistance(s.target, a.id, b.id));
 }
 
 /** A target in the range of a bucket: `bucket` bits like the own ID, the next one different, the rest from `random`. */

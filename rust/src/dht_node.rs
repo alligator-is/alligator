@@ -113,6 +113,7 @@ pub(crate) fn start_node_dht(
         tcp_port,
         lan,
         per_subnet: d.per_subnet.into(),
+        paths: d.paths.into(),
         limits: DhtGuardLimits {
             requests_per_ip: of("dhtRequestsPerIp"),
             stores_per_ip: of("dhtStoresPerIp"),

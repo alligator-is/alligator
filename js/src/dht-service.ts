@@ -63,6 +63,8 @@ export type DhtServiceOptions = {
 	scope: "public" | "lan";
 	/** Public contacts per /24 or /48 and bucket; 0: no limit. */
 	perSubnet: number;
+	/** Separate paths of every search, 1 to 4 (`dht-search.ts`); missing: 1. */
+	paths?: number;
 	/** Requests per IP and second, `store` per IP and minute, entries in total. */
 	limits?: { requestsPerIp?: number; storesPerIp?: number; entries?: number };
 	/** Tests: Unix time in ms. */

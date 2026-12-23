@@ -7,10 +7,11 @@ import { test, type TestContext } from "node:test";
 import { parseAddressRecord } from "./addrrecord.ts";
 import { toHex } from "./bytes.ts";
 import { decodeDhtCache } from "./dht-cache.ts";
-import { createDhtEntry, dhtBlindKey, dhtTarget } from "./dht-entry.ts";
+import { createDhtEntry, dhtBlindKey, dhtNodeId, dhtTarget } from "./dht-entry.ts";
 import { dhtLookup, dhtFind } from "./dht-lookup.ts";
 import { closeDhtRun, DHT_GROWN_MS, dhtForgetPeer, dhtRunStatus, dhtWake, startDhtRun, type DhtRun, type DhtRunOptions } from "./dht-run.ts";
-import { closeDht, dhtAsk, dhtHint, startDht, type DhtService, type DhtServiceOptions } from "./dht-service.ts";
+import { closeDht, dhtAsk, dhtContactCount, dhtHint, startDht, type DhtService, type DhtServiceOptions } from "./dht-service.ts";
+import { dhtCompareDistance } from "./dht-table.ts";
 import { createIdentity, peerIdText } from "./identity.ts";
 import { ipBytes, netKey } from "./mdns.ts";
 import { multiaddrText, parseMultiaddr } from "./multiaddr.ts";
@@ -227,4 +228,29 @@ test("a bucket without a search for an hour gets a request at its first contact 
 	ms++;
 	await until("asked again", () => seen() === ms);
 	dhtWake(b);
+});
+
+test("attackers near the target keep one path for themselves, not three (DH14)", async (t) => {
+	const now = 20_834 * DAY + 12 * 3_600_000;
+	const o = { now: () => now, limits: { requestsPerIp: 1_000_000 } };
+	const entry = createDhtEntry(idOf(99), kNet, [addrOf(99)], 3600, now, 20_834, nonce());
+	const target = dhtTarget(entry.blindKey);
+	const idAt = (n: number) => dhtNodeId(kNet, idOf(n).peerId);
+	const sorted = Array.from({ length: 40 }, (_, i) => i + 1).sort((a, b) => dhtCompareDistance(target, idAt(a), idAt(b)));
+	const start = (list: number[]) => Promise.all(list.map((n) => service(t, n, o)));
+	// the 12 nearest know and name only each other; the honest ones are farther away than all of them
+	const evil = await start(sorted.slice(0, 12));
+	const [keeper, between, one, two] = (await start([sorted[12]!, ...sorted.slice(-3)])) as [DhtService, DhtService, DhtService, DhtService];
+	for (const s of evil) for (const x of evil) if (x !== s) dhtHint(s, at(x));
+	for (const s of [one, two, keeper]) dhtHint(s, at(between));
+	await until("they know each other", () => evil.every((s) => dhtContactCount(s) === 11) && dhtContactCount(between) === 3);
+	assert.deepEqual((await dhtAsk(await service(t, 50, { ...o, server: () => false }), at(keeper), { kind: "store", entry })).reply, { kind: "store", result: "ok" });
+	const search = async (n: number, paths: number) => {
+		const s = await service(t, n, { ...o, paths, server: () => false });
+		for (const x of [evil[11]!, one, two]) dhtHint(s, at(x));
+		await until("start contacts", () => dhtContactCount(s) === 3);
+		return read(await dhtLookup(s, idOf(99).peerId));
+	};
+	assert.equal(await search(51, 1), "none");
+	assert.equal(await search(52, 3), "/ip4/192.0.2.99/tcp/4100");
 });

@@ -85,6 +85,8 @@ pub struct DhtServiceOptions {
     pub lan: bool,
     /// Public contacts per /24 or /48 and bucket; 0 = no limit.
     pub per_subnet: usize,
+    /// Separate paths of every search, 1 to 4 (`dht_search`).
+    pub paths: usize,
     /// Requests per IP and second, `store` per IP and minute.
     pub limits: DhtGuardLimits,
     /// Entries for others in total; 0 = none.
@@ -109,6 +111,7 @@ pub fn dht_service_options(identity: Identity, k_net: Vec<u8>) -> DhtServiceOpti
         tcp_port: None,
         lan: false,
         per_subnet: crate::dht_table::DHT_PER_SUBNET,
+        paths: 1,
         limits: DhtGuardLimits::default(),
         entries: DHT_MAX_STORED,
         now: None,

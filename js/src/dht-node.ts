@@ -66,6 +66,7 @@ export async function startNodeDht(c: NodeConfigFile, identity: Identity, bound:
 		tcpPort: bound[0]?.port ?? null,
 		scope: d.scope,
 		perSubnet: d.perSubnet,
+		paths: d.paths,
 		limits: { requestsPerIp: c.limits.dhtRequestsPerIp, storesPerIp: c.limits.dhtStoresPerIp, entries: c.limits.dhtEntries },
 		...(o.now ? { now: o.now } : {}),
 		...(o.timeoutMs ? { timeoutMs: o.timeoutMs } : {}),

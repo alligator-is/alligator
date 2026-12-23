@@ -79,6 +79,8 @@ type DHTServiceOptions struct {
 	LAN bool
 	// PerSubnet: public contacts per /24 or /48 and bucket; 0 = no limit.
 	PerSubnet int
+	// Paths: separate paths of every search, 1 to 4 (dht_search.go); 0 = 1.
+	Paths int
 	// RequestsPerIP and second, StoresPerIP and minute; 0 = default.
 	RequestsPerIP, StoresPerIP int
 	// Entries for others in total; nil = default, 0 = none.

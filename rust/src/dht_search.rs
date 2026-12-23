@@ -1,21 +1,29 @@
-//! Order and end of a search in the DHT (SPEC 2.4, PLANUNG DH16) as functions without network,
-//! clock and randomness: they keep the list of the servers a search knows and say whom to ask
-//! next. Sending and deadlines belong to the caller (`dht_lookup`).
+//! Order and end of a search in the DHT (SPEC 2.4, PLANUNG DH14, DH16) as functions without
+//! network, clock and randomness: they keep the lists of the servers a search knows and say whom
+//! to ask next. Sending and deadlines belong to the caller (`dht_lookup`).
 //!
-//! - In play are always the `DHT_SEARCH_WIDTH` nearest servers that have not failed. Those not
-//!   asked yet are asked, nearest first, with at most `DHT_ALPHA` open requests.
-//! - The search ends when all servers in play have answered: nobody has named a nearer one.
-//! - Each server is asked at most once, under the address the search heard first.
+//! - A search has 1 to 4 paths (`"paths"`). The start contacts go to them in turn, the nearest
+//!   first. Each path knows only them and whom its own servers have named, and no server is asked
+//!   by two paths: whoever leads one path astray does not reach the others.
+//! - In play on a path are always the `DHT_SEARCH_WIDTH` nearest servers that have not failed and
+//!   that no other path has asked. Those not asked yet are asked, nearest first, with at most
+//!   `DHT_ALPHA` open requests per path.
+//! - A path ends when all servers in play have answered: nobody has named a nearer one. The search
+//!   ends with its last path.
+//! - A path asks each server at most once, under the address it heard first. The same server under
+//!   another address counts as another one until it has answered: otherwise a path of attackers
+//!   could take an honest server away from the others by naming a wrong address for it.
 //!
 //! Same as `js/src/dht-search.ts` and `go/dht_search.go`, checked with vectors/dht-search.json.
 
 use crate::dht_table::{DhtNode, dht_compare_distance};
 
-/// Open requests of one search (α).
+/// Open requests of one path (α).
 pub const DHT_ALPHA: usize = 3;
-/// A search looks for this many nearest servers; so many store an entry too.
+/// A path looks for this many nearest servers; so many store an entry too.
 pub const DHT_SEARCH_WIDTH: usize = 8;
-/// Requests of one search at most, against servers that always name nearer ones.
+/// Requests of one search at most, against servers that always name nearer ones; each path has the
+/// same share.
 pub const DHT_SEARCH_REQUESTS: usize = 100;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -26,95 +34,175 @@ enum State {
     Failed,
 }
 
-/// A search: its target, the own node ID, and the known servers, nearest first.
-#[derive(Clone, Debug)]
-pub struct DhtSearch {
-    pub target: Vec<u8>,
-    pub self_id: Vec<u8>,
+/// One path of a search: the servers it knows, nearest first, and how many it has asked.
+#[derive(Clone, Debug, Default)]
+struct Path {
     servers: Vec<(DhtNode, State)>,
     requests: usize,
 }
 
-/// Starts a search with contacts from the table.
-pub fn create_dht_search(target: &[u8], self_id: &[u8], start: Vec<DhtNode>) -> DhtSearch {
+/// A search: its target, the own node ID and its paths.
+#[derive(Clone, Debug)]
+pub struct DhtSearch {
+    pub target: Vec<u8>,
+    pub self_id: Vec<u8>,
+    paths: Vec<Path>,
+}
+
+/// Starts a search with contacts from the table on so many paths (at least one).
+pub fn create_dht_search(
+    target: &[u8],
+    self_id: &[u8],
+    start: Vec<DhtNode>,
+    paths: usize,
+) -> DhtSearch {
     let mut s = DhtSearch {
         target: target.to_vec(),
         self_id: self_id.to_vec(),
-        servers: Vec::new(),
-        requests: 0,
+        paths: vec![Path::default()],
     };
-    add(&mut s, start);
+    add(&mut s, 0, start);
+    let all = std::mem::take(&mut s.paths[0].servers);
+    s.paths.resize(paths.max(1), Path::default());
+    let n = s.paths.len();
+    for (i, x) in all.into_iter().enumerate() {
+        s.paths[i % n].servers.push(x);
+    }
     s
 }
 
-/// Takes named servers into the list, without the node itself and those already known.
-fn add(s: &mut DhtSearch, nodes: Vec<DhtNode>) {
+fn state_in(p: &Path, id: &[u8]) -> Option<State> {
+    p.servers.iter().find(|x| x.0.id == id).map(|x| x.1)
+}
+
+fn same(a: &DhtNode, b: &DhtNode) -> bool {
+    a.id == b.id && a.ip == b.ip && a.port == b.port
+}
+
+/// Has a path asked this server, at this address or with an answer at another?
+fn taken(s: &DhtSearch, n: &DhtNode) -> bool {
+    let mut all = s.paths.iter().flat_map(|p| &p.servers);
+    all.any(|(x, state)| match state {
+        State::New => false,
+        State::Answered => x.id == n.id,
+        State::Asked | State::Failed => same(x, n),
+    })
+}
+
+/// Takes named servers into the list of a path, without the node itself, those it knows and those
+/// another path has asked.
+fn add(s: &mut DhtSearch, path: usize, nodes: Vec<DhtNode>) {
     for n in nodes {
-        if n.id == s.self_id || s.servers.iter().any(|(x, _)| x.id == n.id) {
+        let known = state_in(&s.paths[path], &n.id).is_some();
+        if n.id == s.self_id || known || taken(s, &n) {
             continue;
         }
         let nearer = |x: &DhtNode| dht_compare_distance(&s.target, &n.id, &x.id).is_lt();
-        let at = s.servers.iter().position(|(x, _)| nearer(x));
-        s.servers
-            .insert(at.unwrap_or(s.servers.len()), (n, State::New));
+        let servers = &mut s.paths[path].servers;
+        let at = servers.iter().position(|(x, _)| nearer(x));
+        servers.insert(at.unwrap_or(servers.len()), (n, State::New));
     }
 }
 
-/// The nearest servers that have not failed.
-fn in_play(s: &mut DhtSearch) -> impl Iterator<Item = &mut (DhtNode, State)> {
-    let alive = s.servers.iter_mut().filter(|x| x.1 != State::Failed);
+/// The nearest servers of a path that have not failed.
+fn in_play(p: &Path) -> impl Iterator<Item = &(DhtNode, State)> {
+    let alive = p.servers.iter().filter(|x| x.1 != State::Failed);
     alive.take(DHT_SEARCH_WIDTH)
 }
 
-fn open_requests(s: &DhtSearch) -> usize {
-    s.servers.iter().filter(|x| x.1 == State::Asked).count()
+fn open_requests(p: &Path) -> usize {
+    p.servers.iter().filter(|x| x.1 == State::Asked).count()
 }
 
-/// Whom to ask now; they count as asked from here on.
+fn spent(s: &DhtSearch, p: &Path) -> bool {
+    p.requests >= DHT_SEARCH_REQUESTS / s.paths.len()
+}
+
+/// The next server a path may ask now.
+fn path_next(s: &mut DhtSearch, path: usize) -> Option<DhtNode> {
+    let p = &s.paths[path];
+    if open_requests(p) >= DHT_ALPHA || spent(s, p) {
+        return None;
+    }
+    let node = in_play(p).find(|x| x.1 == State::New)?.0.clone();
+    for (i, p) in s.paths.iter_mut().enumerate() {
+        if i != path {
+            p.servers.retain(|x| !same(&x.0, &node)); // from now on it belongs to this path alone
+            continue;
+        }
+        p.requests += 1;
+        for x in p.servers.iter_mut().filter(|x| x.0.id == node.id) {
+            x.1 = State::Asked;
+        }
+    }
+    Some(node)
+}
+
+/// Whom to ask now, one per path in turn; they count as asked from here on.
 pub fn dht_search_next(s: &mut DhtSearch) -> Vec<DhtNode> {
-    let free = DHT_ALPHA.saturating_sub(open_requests(s));
-    let free = free.min(DHT_SEARCH_REQUESTS - s.requests);
     let mut out = Vec::new();
-    for x in in_play(s).filter(|x| x.1 == State::New).take(free) {
-        x.1 = State::Asked;
-        out.push(x.0.clone());
+    loop {
+        let before = out.len();
+        for path in 0..s.paths.len() {
+            out.extend(path_next(s, path));
+        }
+        if out.len() == before {
+            return out;
+        }
     }
-    s.requests += out.len();
-    out
 }
 
-fn asked<'a>(s: &'a mut DhtSearch, id: &[u8]) -> Option<&'a mut State> {
-    let mut all = s.servers.iter_mut();
-    let x = all.find(|x| x.0.id == id && x.1 == State::Asked)?;
-    Some(&mut x.1)
+/// The path that waits for the answer of this server, and its place there.
+fn waiting(s: &DhtSearch, n: &DhtNode) -> Option<(usize, usize)> {
+    let at = |p: &Path| (p.servers.iter()).position(|x| x.1 == State::Asked && same(&x.0, n));
+    let mut all = s.paths.iter().enumerate();
+    all.find_map(|(i, p)| Some((i, at(p)?)))
 }
 
-/// A server that was asked has answered and named others.
-pub fn dht_search_answered(s: &mut DhtSearch, id: &[u8], named: Vec<DhtNode>) {
-    if let Some(state) = asked(s, id) {
-        *state = State::Answered;
-        add(s, named);
+/// A server that was asked has answered and named others: they are news only for its path. If it
+/// has answered another path before, from another address, it counts as failed here.
+pub fn dht_search_answered(s: &mut DhtSearch, node: &DhtNode, named: Vec<DhtNode>) {
+    let Some((path, at)) = waiting(s, node) else {
+        return;
+    };
+    let before = |p: &Path| state_in(p, &node.id) == Some(State::Answered);
+    if s.paths.iter().any(before) {
+        s.paths[path].servers[at].1 = State::Failed;
+        return;
     }
+    s.paths[path].servers[at].1 = State::Answered;
+    for (i, p) in s.paths.iter_mut().enumerate() {
+        let keep = |x: &(DhtNode, State)| i == path || x.1 != State::New || x.0.id != node.id;
+        p.servers.retain(keep);
+    }
+    add(s, path, named);
 }
 
 /// A server that was asked has not answered, or not validly.
-pub fn dht_search_failed(s: &mut DhtSearch, id: &[u8]) {
-    if let Some(state) = asked(s, id) {
-        *state = State::Failed;
+pub fn dht_search_failed(s: &mut DhtSearch, node: &DhtNode) {
+    if let Some((path, at)) = waiting(s, node) {
+        s.paths[path].servers[at].1 = State::Failed;
     }
 }
 
 /// Is the search over? An open request to a server that is no longer in play does not count.
-pub fn dht_search_done(s: &mut DhtSearch) -> bool {
-    in_play(s).all(|x| x.1 == State::Answered)
-        || (s.requests >= DHT_SEARCH_REQUESTS && open_requests(s) == 0)
+pub fn dht_search_done(s: &DhtSearch) -> bool {
+    s.paths.iter().all(|p| {
+        in_play(p).all(|x| x.1 == State::Answered) || (spent(s, p) && open_requests(p) == 0)
+    })
 }
 
-/// The nearest servers that have answered, nearest first.
+/// The servers that have answered, of each path the 8 nearest; nearest first. All of them store an
+/// entry: with the 8 nearest over all paths, a path of attackers could take every place.
 pub fn dht_search_found(s: &DhtSearch) -> Vec<DhtNode> {
-    let answered = s.servers.iter().filter(|x| x.1 == State::Answered);
-    let nodes = answered.map(|x| x.0.clone());
-    nodes.take(DHT_SEARCH_WIDTH).collect()
+    let answered = |p: &Path| {
+        let found = p.servers.iter().filter(|x| x.1 == State::Answered);
+        let nodes = found.take(DHT_SEARCH_WIDTH).map(|x| x.0.clone());
+        nodes.collect::<Vec<_>>()
+    };
+    let mut out: Vec<_> = s.paths.iter().flat_map(answered).collect();
+    out.sort_by(|a, b| dht_compare_distance(&s.target, &a.id, &b.id));
+    out
 }
 
 /// A target in the range of a bucket: `bucket` bits like the own ID, the next one different, the

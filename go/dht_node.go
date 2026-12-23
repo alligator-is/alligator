@@ -95,6 +95,7 @@ func startNodeDHT(c *NodeConfigFile, id Identity, bound []netip.AddrPort, reach 
 		TCPPort:       tcpPort,
 		LAN:           d.Scope == "lan",
 		PerSubnet:     d.PerSubnet,
+		Paths:         d.Paths,
 		RequestsPerIP: int(c.Limits.DHTRequestsPerIP),
 		StoresPerIP:   int(c.Limits.DHTStoresPerIP),
 		Entries:       &entries,
