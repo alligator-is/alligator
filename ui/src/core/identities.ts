@@ -439,6 +439,10 @@ export type PickKind = "folder" | "open" | "save"
 /** File types of a path chooser: a name and the extensions without dot, e.g. `["JSON", ["json"]]`. */
 export type PathFilter = [string, string[]]
 
+/** Apps that open the code of a node. */
+export type CodeApp = "vscode" | "claude"
+export type CodeInfo = { folder: string | null, apps: CodeApp[] }
+
 export interface IRunService {
 	/** The started nodes, newest first (refreshed regularly). */
 	readonly nodes: ReadonlyStore<RunNode[]>
@@ -466,10 +470,10 @@ export interface IRunService {
 	pickPath(kind: PickKind, start?: string, filter?: PathFilter): Promise<string | undefined>
 	/** A free folder `Documents/Alligator/<name>` (or `<name>-2` …); undefined without the Rust part. */
 	suggestDir(name: string): Promise<string | undefined>
-	/** The folder with the code of the node, if it has any and VS Code is installed (never an error). */
-	codeFolder(path: string, program?: string): Promise<string | undefined>
-	/** Opens that folder in VS Code. */
-	openCode(path: string, program?: string): Promise<void>
+	/** The folder with the code of the node and the apps installed here that can open it (never an error). */
+	codeInfo(path: string, program?: string): Promise<CodeInfo>
+	/** Opens that folder in `app`. */
+	openCode(path: string, app: CodeApp, program?: string): Promise<void>
 	/** Copies every file of folder `from` into `to` (missing or empty) and compares the copies. */
 	copyFolder(from: string, to: string): Promise<RootBackup>
 	/** Nodes that start with the app (by path of `node.json`). */

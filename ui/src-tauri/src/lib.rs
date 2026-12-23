@@ -406,15 +406,15 @@ fn config_schema() -> String {
     runner::config_schema()
 }
 
-/// The folder "Open in VS Code" opens for this node, if there is one.
-#[tauri::command]
+/// The folder with the code of this node, if there is one, and the apps that can open it.
+#[tauri::command(async)]
 fn editor_info(path: String, program: Option<String>) -> String {
     editor::editor_info(&path, program.as_deref())
 }
 
-#[tauri::command]
-fn editor_open(path: String, program: Option<String>) -> Result<(), AppError> {
-    editor::editor_open(&path, program.as_deref())
+#[tauri::command(async)]
+fn editor_open(path: String, program: Option<String>, app: String) -> Result<(), AppError> {
+    editor::editor_open(&path, program.as_deref(), &app)
 }
 
 /// The app's config folder (update settings, nodes that start with the app).

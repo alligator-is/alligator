@@ -1,8 +1,8 @@
-//! The folder with the code of a node (PLANUNG PN22); VS Code itself is not started here.
+//! The folder with the code of a node (PLANUNG PN22); neither VS Code nor Claude is started here.
 
 use std::path::{Path, PathBuf};
 
-use alligator_ui::editor::{code_folder, editor_open};
+use alligator_ui::editor::{claude_link, code_folder, editor_info, editor_open};
 
 fn temp(name: &str) -> PathBuf {
     let d = std::env::temp_dir().join(format!("alligator-editor-{name}-{}", std::process::id()));
@@ -83,7 +83,31 @@ fn nodes_without_code_have_no_folder() {
     // a node.json that is not there, and what the UI gets for a node without code
     assert_eq!(folder(&home.join("gone").join("node.json"), None), None);
     let plain = file(d.join("plain").join("node").join("node.json"));
-    let e = editor_open(plain.to_str().unwrap(), None).unwrap_err();
-    assert_eq!(e.code, "editorNoCode");
+    let plain = plain.to_str().unwrap();
+    for app in ["vscode", "claude"] {
+        let e = editor_open(plain, None, app).unwrap_err();
+        assert_eq!(e.code, "editorNoCode");
+    }
+    let info: serde_json::Value = serde_json::from_str(&editor_info(plain, None)).unwrap();
+    assert_eq!(info, serde_json::json!({ "folder": null, "apps": [] }));
     let _ = std::fs::remove_dir_all(&d);
+}
+
+#[test]
+fn link_to_claude() {
+    let link =
+        |folder: &str, schemes: &[&str]| claude_link(Path::new(folder), |s| schemes.contains(&s));
+    let both = ["claude", "claude-cli"];
+    assert_eq!(
+        link(r"C:\my code\käse&q=x", &both).unwrap(),
+        "claude://code/new?folder=C%3A%5Cmy%20code%5Ck%C3%A4se%26q%3Dx",
+        "nothing in a folder's name becomes a part of the link"
+    );
+    assert_eq!(
+        link("/srv/cam", &["claude-cli"]).unwrap(),
+        "claude-cli://open?cwd=%2Fsrv%2Fcam",
+        "without the desktop app"
+    );
+    assert_eq!(link("/srv/cam", &[]), None, "Claude is not installed");
+    assert_eq!(link(r"\\server\share\cam", &both), None, "network folder");
 }

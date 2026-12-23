@@ -18,7 +18,7 @@ import { clock } from "../services/overview.ts"
 import { IdText, useIdMask } from "./node-view.tsx"
 import { MethodDetail } from "./methods-panel.tsx"
 import { StatusTable } from "./status-view.tsx"
-import { EditorButton } from "./editor-button.tsx"
+import { EditorButtons } from "./editor-button.tsx"
 import { LiveChart, nodeSeries, Tile, Tiles, useOpenCalls } from "./overview.tsx"
 import { NodeLoadView } from "./candidates.tsx"
 import { Details } from "./details.tsx"
@@ -88,7 +88,7 @@ function NetworkCenter() {
 				<IdText id={node.peer} keep={12} peer />
 				<Badge appearance="tint" color={node.problem === undefined ? "success" : "danger"}>{t(node.problem === undefined ? "overview.state.ok" : "overview.state.noAnswer")}</Badge>
 				<span style={{ flexGrow: 1 }} />
-				<EditorButton node={node} />
+				<EditorButtons node={node} />
 				<Button size="small" icon={<QrCodeRegular />} onClick={() => ticketDialog.set(true)}>{t("center.qrTicket")}</Button>
 				<Caption1 className={styles.hint} style={{ wordBreak: "break-all", flexBasis: "100%" }}>{mask(node.to)}</Caption1>
 			</div>

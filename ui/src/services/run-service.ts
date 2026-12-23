@@ -2,7 +2,7 @@ import { defineService, type IDisposable } from "../core/service-container.ts"
 import { createStore } from "../core/store.ts"
 import {
 	I18nServiceIdentity, NotificationServiceIdentity, RunServiceIdentity, SettingsServiceIdentity,
-	type AppError, type FoundUpdate, type II18nService, type INotificationService, type IRunService, type ISettingsService, type Invoke, type RunNode,
+	type AppError, type CodeInfo, type FoundUpdate, type II18nService, type INotificationService, type IRunService, type ISettingsService, type Invoke, type RunNode,
 	type StartInput, type RootBackup,
 } from "../core/identities.ts"
 import { errorText } from "./network-service.ts"
@@ -85,12 +85,12 @@ export function createRunService(
 			if (!invoke) return undefined
 			return (await invoke<string | null>("suggest_dir", { name }).catch(() => null)) ?? undefined
 		},
-		async codeFolder(path, program) {
-			if (!invoke) return undefined
-			const info = await run<{ folder: string | null } | undefined>("center.openCodeFailed", "editor_info", { path, program: program ?? null }, false, true).catch(() => undefined)
-			return info?.folder ?? undefined
+		async codeInfo(path, program) {
+			const none: CodeInfo = { folder: null, apps: [] }
+			if (!invoke) return none
+			return await run<CodeInfo | undefined>("center.openCodeFailed", "editor_info", { path, program: program ?? null }, false, true).catch(() => none) ?? none
 		},
-		openCode: (path, program) => run("center.openCodeFailed", "editor_open", { path, program: program ?? null }),
+		openCode: (path, app, program) => run("center.openCodeFailed", "editor_open", { path, program: program ?? null, app }),
 		async pickPath(kind, start, filter) {
 			if (!invoke) return undefined
 			// a plain path, not JSON

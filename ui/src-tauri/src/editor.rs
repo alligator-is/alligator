@@ -1,5 +1,5 @@
-//! "Open in VS Code" (PLANUNG PN22): the folder with the code of a node, and starting the editor
-//! there. The folder is always worked out here from the node, never given by the UI. Nodes
+//! "Open in VS Code" and "Open in Claude" (PLANUNG PN22): the folder with the code of a node, and
+//! opening it there. The folder is always worked out here from the node, never given by the UI. Nodes
 //! without code of their own have none: their folder holds only settings and keys.
 
 use std::path::{Path, PathBuf};
@@ -93,28 +93,159 @@ fn folder_of(node_json: &str, program: Option<&str>) -> Option<PathBuf> {
     )
 }
 
-/// `{ "folder": … }`: what [`editor_open`] would open; `null` without VS Code or own code.
-pub fn editor_info(node_json: &str, program: Option<&str>) -> String {
-    let folder = vs_code().and_then(|_| folder_of(node_json, program));
-    json!({ "folder": folder.map(|f| f.display().to_string()) }).to_string()
+/// `text` for a value in a link: everything but letters, digits and `-._~` as `%XX`.
+fn link_value(text: &str) -> String {
+    text.bytes()
+        .map(|b| match b {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'.' | b'_' | b'~' => {
+                char::from(b).to_string()
+            }
+            _ => format!("%{b:02X}"),
+        })
+        .collect()
 }
 
-/// Opens the folder with the code of this node in VS Code.
-pub fn editor_open(node_json: &str, program: Option<&str>) -> Result<(), AppError> {
+/// The link that opens `folder` in Claude: in its desktop app, else in Claude Code in a terminal.
+/// `handled` says whether a scheme has a program here. Both only fill in the folder; Claude asks
+/// before it uses one that came with a link. Network folders are not accepted there.
+pub fn claude_link(folder: &Path, handled: impl Fn(&str) -> bool) -> Option<String> {
+    let folder = folder.to_str().filter(|f| !f.starts_with(r"\\"))?;
+    let value = link_value(folder);
+    if handled("claude") {
+        Some(format!("claude://code/new?folder={value}"))
+    } else if handled("claude-cli") {
+        Some(format!("claude-cli://open?cwd={value}"))
+    } else {
+        None
+    }
+}
+
+/// `{ "folder": …, "apps": [ "vscode", "claude" ] }`: what [`editor_open`] can open and with what;
+/// without own code `null` and no apps.
+pub fn editor_info(node_json: &str, program: Option<&str>) -> String {
+    let folder = folder_of(node_json, program);
+    let mut apps = vec![];
+    if let Some(f) = &folder {
+        if vs_code().is_some() {
+            apps.push("vscode");
+        }
+        if claude_link(f, sys::handled).is_some() {
+            apps.push("claude");
+        }
+    }
+    json!({ "folder": folder.map(|f| f.display().to_string()), "apps": apps }).to_string()
+}
+
+/// Opens the folder with the code of this node in `app` (`vscode` or `claude`).
+pub fn editor_open(node_json: &str, program: Option<&str>, app: &str) -> Result<(), AppError> {
     let folder = folder_of(node_json, program).ok_or_else(|| app_error("editorNoCode", &[]))?;
-    let code = vs_code().ok_or_else(|| app_error("editorMissing", &[]))?;
-    let mut cmd = Command::new(code);
-    cmd.arg(&folder)
-        // set in terminals inside VS Code: its program would then run as plain Node.js
-        .env_remove("ELECTRON_RUN_AS_NODE")
-        .stdin(Stdio::null())
+    let (name, cmd) = match app {
+        "vscode" => {
+            let cmd = vs_code().map(|code| {
+                let mut cmd = Command::new(code);
+                // set in terminals inside VS Code: its program would then run as plain Node.js
+                cmd.arg(&folder).env_remove("ELECTRON_RUN_AS_NODE");
+                cmd
+            });
+            ("VS Code", cmd)
+        }
+        "claude" => {
+            let link = claude_link(&folder, sys::handled);
+            ("Claude", link.map(|l| sys::open_link(&l)))
+        }
+        _ => return Err(app_error("invalidArg", &[("text", app)])),
+    };
+    let mut cmd = cmd.ok_or_else(|| app_error("editorMissing", &[("app", name)]))?;
+    cmd.stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null());
     no_console_window(&mut cmd);
     let mut child = cmd
         .spawn()
-        .map_err(|e| app_error("editorStart", &[("text", &e.to_string())]))?;
+        .map_err(|e| app_error("editorStart", &[("app", name), ("text", &e.to_string())]))?;
     // waited for, so that it does not stay behind as a zombie
     std::thread::spawn(move || child.wait());
     Ok(())
+}
+
+#[cfg(windows)]
+mod sys {
+    use std::process::Command;
+
+    #[link(name = "shlwapi")]
+    unsafe extern "system" {
+        fn AssocQueryStringW(
+            flags: u32,
+            what: u32,
+            assoc: *const u16,
+            extra: *const u16,
+            out: *mut u16,
+            len: *mut u32,
+        ) -> i32;
+    }
+
+    const ASSOCF_IS_PROTOCOL: u32 = 0x1000;
+    const ASSOCSTR_FRIENDLYAPPNAME: u32 = 4;
+
+    /// Whether a program is there for links of this scheme, also one from the Microsoft Store
+    /// (it is not in the registry like others).
+    pub(super) fn handled(scheme: &str) -> bool {
+        let scheme: Vec<u16> = scheme.encode_utf16().chain(std::iter::once(0)).collect();
+        let mut buf = [0u16; 512];
+        let mut len = buf.len() as u32;
+        // SAFETY: NUL-terminated string, no extra, `buf` holds `len` characters.
+        let r = unsafe {
+            AssocQueryStringW(
+                ASSOCF_IS_PROTOCOL,
+                ASSOCSTR_FRIENDLYAPPNAME,
+                scheme.as_ptr(),
+                std::ptr::null(),
+                buf.as_mut_ptr(),
+                &mut len,
+            )
+        };
+        r == 0
+    }
+
+    pub(super) fn open_link(link: &str) -> Command {
+        let mut cmd = Command::new("rundll32.exe");
+        cmd.args(["url.dll,FileProtocolHandler", link]);
+        cmd
+    }
+}
+
+/// macOS and Linux. Not yet tried there.
+#[cfg(not(windows))]
+mod sys {
+    use std::path::{Path, PathBuf};
+    use std::process::{Command, Stdio};
+
+    pub(super) fn handled(scheme: &str) -> bool {
+        if cfg!(target_os = "macos") {
+            let home = std::env::home_dir().unwrap_or_default();
+            let places: Vec<PathBuf> = match scheme {
+                "claude" => vec![
+                    Path::new("/Applications/Claude.app").into(),
+                    home.join("Applications/Claude.app"),
+                ],
+                _ => vec![home.join("Applications/Claude Code URL Handler.app")],
+            };
+            return places.iter().any(|p| p.exists());
+        }
+        Command::new("xdg-mime")
+            .args(["query", "default", &format!("x-scheme-handler/{scheme}")])
+            .stdin(Stdio::null())
+            .output()
+            .is_ok_and(|o| o.status.success() && !o.stdout.trim_ascii().is_empty())
+    }
+
+    pub(super) fn open_link(link: &str) -> Command {
+        let mut cmd = Command::new(if cfg!(target_os = "macos") {
+            "open"
+        } else {
+            "xdg-open"
+        });
+        cmd.arg(link);
+        cmd
+    }
 }

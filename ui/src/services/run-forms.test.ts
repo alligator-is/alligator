@@ -38,7 +38,7 @@ test("run service: start selects the node, tray texts follow the language", asyn
 		}
 		if (cmd === "config_read") return "{\n}" as T
 		if (cmd === "pick_path") return (args?.kind === "folder" ? "C:\\Users\\x\\mein-netz" : null) as T
-		if (cmd === "editor_info") return JSON.stringify({ folder: args?.program ? "C:\\code" : null }) as T
+		if (cmd === "editor_info") return JSON.stringify(args?.program ? { folder: "C:\\code", apps: ["vscode", "claude"] } : { folder: null, apps: [] }) as T
 		if (cmd === "copy_folder") return JSON.stringify({ dir: args?.to, files: ["a.root"] }) as T
 		return undefined as T
 	}
@@ -60,10 +60,10 @@ test("run service: start selects the node, tray texts follow the language", asyn
 		assert.equal(await s.pickPath("folder"), "C:\\Users\\x\\mein-netz", "a plain path, not parsed")
 		assert.equal(await s.pickPath("open", "C:\\a", ["JSON", ["json"]]), undefined, "cancelled")
 		assert.deepEqual(calls.findLast(([c]) => c === "pick_path")?.[1], { kind: "open", start: "C:\\a", filter: ["JSON", ["json"]] })
-		assert.equal(await s.codeFolder("C:\\n\\node.json"), undefined, "no code of its own")
-		assert.equal(await s.codeFolder("C:\\n\\node.json", "C:\\code\\main.ts"), "C:\\code")
-		await s.openCode("C:\\n\\node.json")
-		assert.deepEqual(calls.findLast(([c]) => c === "editor_open")?.[1], { path: "C:\\n\\node.json", program: null })
+		assert.deepEqual(await s.codeInfo("C:\\n\\node.json"), { folder: null, apps: [] }, "no code of its own")
+		assert.deepEqual(await s.codeInfo("C:\\n\\node.json", "C:\\code\\main.ts"), { folder: "C:\\code", apps: ["vscode", "claude"] })
+		await s.openCode("C:\\n\\node.json", "claude")
+		assert.deepEqual(calls.findLast(([c]) => c === "editor_open")?.[1], { path: "C:\\n\\node.json", program: null, app: "claude" })
 		assert.deepEqual(await s.copyFolder("C:\\a", "E:\\b"), { dir: "E:\\b", files: ["a.root"] })
 	} finally {
 		s.dispose()
