@@ -30,10 +30,11 @@ const access = `// Who may call the methods of this app? At first nobody. To all
 // group_prefix("` + group + `", "my-app.");
 `
 
-// app is the running app; service is the one that invited it: its peer ID and addresses.
+// app is the running app; service is the one that invited it. The node knows its addresses from
+// node.json.
 type app struct {
 	node    *alligator.RunningNode
-	service alligator.Ticket
+	service alligator.PeerID
 }
 
 // dataDir is the folder for the data of this user: settings, key and rights of this
@@ -161,20 +162,21 @@ func startApp(dir string) (*app, error) {
 	return &app{node, service}, nil
 }
 
-// keptService is the ticket of the service in node.json.
-func keptService(file string) (alligator.Ticket, error) {
+// keptService is the peer ID of the service in node.json.
+func keptService(file string) (alligator.PeerID, error) {
 	loaded, err := alligator.LoadNodeConfig(file)
 	if err != nil {
-		return alligator.Ticket{}, err
+		return "", err
 	}
 	c := loaded.Config.Connect
 	if len(c.Keep) == 0 {
-		return alligator.Ticket{}, errors.New(file + " names no service: start with an invitation")
+		return "", errors.New(file + " names no service: start with an invitation")
 	}
-	return alligator.ParseTicket(c.Keep[0])
+	ticket, err := alligator.ParseTicket(c.Keep[0])
+	return ticket.PeerID, err
 }
 
 // callService calls a method of the service by its name.
 func callService(ctx context.Context, a *app, method string, args ...any) (any, error) {
-	return alligator.NodeCall(ctx, a.node, a.service.PeerID, method, args, alligator.ConnectOptions{Addrs: a.service.Addrs})
+	return alligator.NodeCall(ctx, a.node, a.service, method, args, alligator.ConnectOptions{})
 }

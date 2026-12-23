@@ -73,49 +73,53 @@ pub(crate) fn check_own(peers: &BTreeMap<String, String>, own: &PeerId) -> Resul
     }
 }
 
-/// The peer IDs of `peers` by name; the addresses of their tickets become hints of every
-/// connection to them. Once, before the manager is used.
-pub(crate) fn name_peers(
-    m: &Manager,
-    peers: &BTreeMap<String, String>,
-) -> BTreeMap<String, PeerId> {
-    let mut names = BTreeMap::new();
-    let mut hints: HashMap<PeerId, Vec<Vec<u8>>> = HashMap::new();
-    for (name, s) in peers {
-        let Some(peer) = keep_peer(s) else { continue };
-        let known = hints.entry(peer.clone()).or_default();
-        for a in keep_hints(s) {
-            if !known.contains(&a) {
-                known.push(a);
-            }
-        }
-        names.insert(name.clone(), peer);
-    }
-    let _ = m.named.set(hints);
-    names
+/// The peer IDs of `peers` by name.
+pub(crate) fn peer_names(peers: &BTreeMap<String, String>) -> BTreeMap<String, PeerId> {
+    peers
+        .iter()
+        .filter_map(|(name, s)| Some((name.clone(), keep_peer(s)?)))
+        .collect()
 }
 
-/// The given hints and after them those from `peers` in node.json, each once.
-pub(crate) fn with_named(m: &Manager, peer: &PeerId, hints: &[Vec<u8>]) -> Vec<Vec<u8>> {
-    let mut out = hints.to_vec();
-    for a in m
-        .named
-        .get()
-        .and_then(|n| n.get(peer))
-        .into_iter()
-        .flatten()
-    {
-        if !hints.contains(a) {
-            out.push(a.clone());
+/// Makes the addresses of the tickets in node.json hints of every connection to their peers:
+/// first those of kept peers (13.1), then those of other nodes by name (11.4). Once, before the
+/// manager is used.
+pub(crate) fn manager_tickets(m: &Manager, keep: &[String], peers: &BTreeMap<String, String>) {
+    let mut tickets: HashMap<PeerId, Vec<Vec<u8>>> = HashMap::new();
+    for s in keep.iter().chain(peers.values()) {
+        if let Some(peer) = keep_peer(s) {
+            add_new(tickets.entry(peer).or_default(), &keep_hints(s));
         }
+    }
+    let _ = m.tickets.set(tickets);
+}
+
+/// The given hints and after them those from the tickets in node.json, each once.
+pub(crate) fn with_tickets(m: &Manager, peer: &PeerId, hints: &[Vec<u8>]) -> Vec<Vec<u8>> {
+    let mut out = hints.to_vec();
+    if let Some(more) = m.tickets.get().and_then(|t| t.get(peer)) {
+        add_new(&mut out, more);
     }
     out
 }
 
-/// `o` with the hints from `peers` in node.json.
-pub(crate) fn options_with_named(m: &Manager, peer: &PeerId, o: &ConnectOptions) -> ConnectOptions {
+/// Adds the addresses of `more` that `list` does not have.
+fn add_new(list: &mut Vec<Vec<u8>>, more: &[Vec<u8>]) {
+    for a in more {
+        if !list.contains(a) {
+            list.push(a.clone());
+        }
+    }
+}
+
+/// `o` with the hints from the tickets in node.json.
+pub(crate) fn options_with_tickets(
+    m: &Manager,
+    peer: &PeerId,
+    o: &ConnectOptions,
+) -> ConnectOptions {
     ConnectOptions {
-        addrs: with_named(m, peer, &o.addrs),
+        addrs: with_tickets(m, peer, &o.addrs),
         timeout: o.timeout,
     }
 }

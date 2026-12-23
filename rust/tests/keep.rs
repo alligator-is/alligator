@@ -266,6 +266,26 @@ async fn kept_connection_is_back_after_the_other_side_restarts() {
     assert_eq!(r, text("back"));
 }
 
+/// A call finds a kept peer by the addresses of its ticket, right after the start and while the
+/// loop of the kept peers waits (NA1).
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_call_uses_the_ticket_in_keep() {
+    let a = node("call-a", 2, json!({}), RunOptions::default()).await;
+    let connect = json!({"keep": [ticket(&a.n)], "pkarr": false, "lookup": false});
+    let opts = RunOptions {
+        random: Some(Arc::new(|| 0.5)),
+        ..Default::default()
+    };
+    let b = node("call-b", 3, json!({"connect": connect}), opts).await;
+    let o = ConnectOptions::default();
+    let call = async |x: &str| node_call(&b.n, &a.n.peer_id, "echo", vec![text(x)], &o).await;
+    assert_eq!(call("start").await.unwrap(), text("start"));
+    until("held", 8000, || held(live(&a.n, &b.n.peer_id))).await;
+    // lost without $goaway: the loop dials again only after 1 s, a call does not wait for it
+    close_rpc(&live(&b.n, &a.n.peer_id).unwrap());
+    assert_eq!(call("lost").await.unwrap(), text("lost"));
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn hold_limits_and_goaway() {
     let a = node(

@@ -20,7 +20,7 @@ func dialsWithin(d time.Duration, now func() time.Time) int {
 		dials.Add(1)
 		return nil, errors.New("not there")
 	}, managerOptions{random: func() float64 { return 0.5 }, now: now})
-	managerKeep(m, PeerID(peerOf(2)), nil)
+	managerKeep(m, PeerID(peerOf(2)))
 	time.Sleep(d)
 	managerClose(m)
 	return int(dials.Load())

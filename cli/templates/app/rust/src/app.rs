@@ -28,8 +28,8 @@ pub type Outcome<T> = Result<T, Box<dyn Error>>;
 
 pub struct App {
     pub node: RunningNode,
-    /// The service that invited this app: its peer ID and addresses.
-    pub service: Ticket,
+    /// The service that invited this app; the node knows its addresses from node.json.
+    pub service: PeerId,
 }
 
 /// The folder for the data of this user: settings, key and rights of this installation.
@@ -135,17 +135,14 @@ pub async fn start_app(dir: &Path) -> Outcome<App> {
     let node = run_node(&file, options).await?;
     let connect = load_node_config(&file)?.config.connect;
     let kept = connect.and_then(|c| c.keep.first().cloned());
-    let service = parse_ticket(&kept.unwrap_or_default())?;
+    let service = parse_ticket(&kept.unwrap_or_default())?.peer_id;
     Ok(App { node, service })
 }
 
 /// Calls a method of the service by its name.
 pub async fn call_service(a: &App, method: &str, args: Vec<Value>) -> Result<Value, CallError> {
-    let to = ConnectOptions {
-        addrs: a.service.addrs.clone(),
-        timeout: None,
-    };
-    node_call(&a.node, &a.service.peer_id, method, args, &to).await
+    let options = ConnectOptions::default();
+    node_call(&a.node, &a.service, method, args, &options).await
 }
 
 #[cfg(test)]

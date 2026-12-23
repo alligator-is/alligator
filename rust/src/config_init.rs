@@ -140,7 +140,7 @@ pub fn node_config_schema() -> J {
         "properties": {"pkarr": {"type": "boolean", "default": true, "description": "ask the relays in pkarr"},
             "lookup": {"type": "boolean", "default": true, "description": "ask up to 3 connected peers with $lookup"},
             "punch": {"type": "boolean", "default": true, "description": "try a direct connection by hole punching when one runs over a relay (only with nat.punch); after a failure again in 30 min, doubled up to 24 h"},
-            "keep": {"type": "array", "items": {"type": "string", "minLength": 1}, "maxItems": MAX_KEEP, "uniqueItems": true, "default": [], "description": "peers kept connected all the time, each a peer ID or a ticket alg1… (its addresses are tried first); not the own peer ID"}}});
+            "keep": {"type": "array", "items": {"type": "string", "minLength": 1}, "maxItems": MAX_KEEP, "uniqueItems": true, "default": [], "description": "peers kept connected all the time, each a peer ID or a ticket alg1… (its addresses are used for every connection to it); not the own peer ID"}}});
     let peers_schema = json!({"type": "object", "maxProperties": MAX_NAMED_PEERS, "propertyNames": {"pattern": "^[A-Za-z0-9._-]{1,64}$"}, "additionalProperties": {"type": "string", "minLength": 1}, "default": {},
         "description": "other nodes by name, each a peer ID or a ticket alg1… (its addresses are used for every connection to it); entered by alligator allow, read with named_peer; not the own peer ID"});
     // added on their own: one json! with all keys exceeds the macro recursion limit

@@ -4,7 +4,7 @@ import { existsSync } from "node:fs"
 import { mkdir, rm, writeFile } from "node:fs/promises"
 import { homedir } from "node:os"
 import { join } from "node:path"
-import { acceptInvite, inviteSas, inviteSasText, isCallError, loadNodeConfig, nodeCall, parseInvite, parseTicket, peerIdProfile, runNode, ticketText, type Invite, type RunningNode, type Ticket, type Value } from "alligator"
+import { acceptInvite, inviteSas, inviteSasText, isCallError, loadNodeConfig, nodeCall, parseInvite, parseTicket, peerIdProfile, runNode, ticketText, type Invite, type PeerId, type RunningNode, type Value } from "alligator"
 import { methods } from "./methods.ts"
 
 const NAME = "my-app"
@@ -23,8 +23,8 @@ const ACCESS = `// Who may call the methods of this app? At first nobody. To all
 
 export type App = {
 	node: RunningNode
-	/** The service that invited this app: its peer ID and addresses. */
-	service: Ticket
+	/** The service that invited this app; the node knows its addresses from node.json. */
+	service: PeerId
 }
 
 /** The folder for the data of this user: settings, key and rights of this installation. */
@@ -86,10 +86,10 @@ export async function startApp(dir: string): Promise<App> {
 	const node = await runNode(file, { methods })
 	const { connect } = (await loadNodeConfig(file)).config
 	const ticket = (connect && connect.keep[0]) || ""
-	return { node, service: parseTicket(ticket) }
+	return { node, service: parseTicket(ticket).peerId }
 }
 
 /** Calls a method of the service by its name. */
 export function callService(a: App, method: string, ...args: Value[]): Promise<Value> {
-	return nodeCall(a.node, a.service.peerId, method, args, { addrs: a.service.addrs })
+	return nodeCall(a.node, a.service, method, args)
 }

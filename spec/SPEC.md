@@ -1,4 +1,4 @@
-# Alligator v2 – Protokoll-Spezifikation (Entwurf 0.114)
+# Alligator v2 – Protokoll-Spezifikation (Entwurf 0.118)
 
 Ziel: sicheres Peer-to-Peer-RPC mit **minimalem Traffic**, nativ implementierbar in
 Rust, Go und JS/TS ohne FFI. Nachfolger von Alligator 1.x (secret-handshake +
@@ -2712,7 +2712,7 @@ bleibt die Prüfung nach diesem Abschnitt.
 | `listen` | nein | `[]` | Multiaddr-Text `/ip4/…`, `/ip6/…`, `/dns/…`, `/dns4/…` oder `/dns6/…`, gefolgt von `/tcp/<port>`; seit 0.87 danach optional `/ws` oder `/tls/ws` und dann optional `/http-path/<pfad>` (3.1). Ein Eintrag mit `/tls/ws` (auch als `/wss` geschrieben) braucht `ws.tls` (sonst `conflict` an diesem Eintrag). `/ip4/0.0.0.0/…` lauscht nur über IPv4, `/ip6/::/…` nur über IPv6 (seit 0.79, PLANUNG J1); für beide Familien zwei Einträge, gern mit demselben Port |
 | `announce` | nein | `null` | Adressen des eigenen Records (2): Liste von Multiaddr-Texten (Teilmenge aus 2), höchstens 16, keine doppelt; `null` = die öffentlichen aus `listen`. In `admin.config.get`, nicht in `.set` |
 | `mdns` | nein | aus | mDNS im LAN (2, seit 0.100): `true` = `{"answer": true, "ask": true}`, `false` oder fehlt = beides aus, oder ein Objekt mit `answer` (auf Fragen nach der verdeckten ID antworten) und `ask` (selbst fragen, wenn eine Verbindung gebraucht wird; nach einer Suche ohne Antwort 10 min keine weitere nach demselben Peer, nach einem Netzwechsel, 13.1, wieder sofort); fehlende Teile `false`. Fehler `mdns` `type`, `mdns.<k>` `unknown`/`type`; `ask` mit `metadata: 2` ist ein Fehler `conflict` an `mdns`. `admin.config.get` zeigt immer das Objekt; nicht in `.set` |
-| `connect` | nein | an | Verbindungsmanager (13.1, seit 0.100): `true` oder fehlt = `{"pkarr": true, "lookup": true, "punch": true, "keep": []}`, `false` = Manager sucht nichts, wählt nur Hinweise der Anwendung (seit 0.102; Wartezeiten und Grenzen gelten weiter), oder ein Objekt mit `pkarr` (bei den Relays unter `pkarr` nachsehen, nie in Stufe 2), `lookup` (`$lookup` bei bis zu drei verbundenen Peers, Relays zuerst), `punch` (Hole Punching von selbst, seit 0.108; wirkt nur mit `"nat": {"punch": true}`) und `keep` (dauerhafte Peers, seit 0.102: höchstens 16, je eine Peer-ID in Textform oder ein Ticket `alg1…`, keine Peer-ID doppelt, nicht die eigene); fehlende Teile wie bei `true`. Fehler wie bei `nat`; `keep` keine Liste oder Eintrag kein Text `type`, ungültig `format`, doppelt `duplicate`, mehr als 16 `range`, die eigene Peer-ID beim Start. `admin.config.get` zeigt das Objekt oder `false`; nicht in `.set` |
+| `connect` | nein | an | Verbindungsmanager (13.1, seit 0.100): `true` oder fehlt = `{"pkarr": true, "lookup": true, "punch": true, "keep": []}`, `false` = Manager sucht nichts, wählt nur Hinweise der Anwendung (seit 0.102; Wartezeiten und Grenzen gelten weiter), oder ein Objekt mit `pkarr` (bei den Relays unter `pkarr` nachsehen, nie in Stufe 2), `lookup` (`$lookup` bei bis zu drei verbundenen Peers, Relays zuerst), `punch` (Hole Punching von selbst, seit 0.108; wirkt nur mit `"nat": {"punch": true}`) und `keep` (dauerhafte Peers, seit 0.102: höchstens 16, je eine Peer-ID in Textform oder ein Ticket `alg1…`, dessen Adressen Hinweise für jede Verbindung zu diesem Peer sind (seit 0.118), keine Peer-ID doppelt, nicht die eigene); fehlende Teile wie bei `true`. Fehler wie bei `nat`; `keep` keine Liste oder Eintrag kein Text `type`, ungültig `format`, doppelt `duplicate`, mehr als 16 `range`, die eigene Peer-ID beim Start. `admin.config.get` zeigt das Objekt oder `false`; nicht in `.set` |
 | `peers` | nein | `{}` | Andere Knoten beim Namen (seit 0.112, PLANUNG PF5): Objekt von einem Namen auf eine Peer-ID in Textform oder ein Ticket `alg1…` (2), höchstens 64 Einträge. Ein Name hat 1 bis 64 Zeichen aus `A–Z a–z 0–9 - _ .`; zwei Namen dürfen denselben Peer meinen. Die Bibliothek liefert die Peer-ID zu einem Namen (13.1, `namedPeer`); die Adressen eines Tickets sind Hinweise für jede Verbindung zu diesem Peer. Ein Eintrag gibt keine Rechte. Fehler: `peers` kein Objekt `type`, mehr als 64 `range`; `peers.<name>` ungültiger Name `format`, kein Text `type`, weder Peer-ID noch Ticket `format`; die eigene Peer-ID beim Start. In `admin.config.get`, nicht in `.set` |
 | `pkarr` | nein | `[]` | Höchstens 8 URLs von pkarr-Relays (`http://` oder `https://`, dann ein Host; höchstens 256 Zeichen, sichtbares ASCII ohne `?` und `#`); leer = pkarr aus (2, 14.2). Mit `metadata: 2` ein Fehler (`conflict`). In `admin.config.get`, nicht in `.set` |
 | `roots` | nein | `[]` | Root-IDs in Textform (8.11) oder Objekte `{"id", "scope"}` mit Bereich (8.12, seit 0.96; die Form `{"id", "groups"}` aus 0.82 ist ein Fehler `unknown`), keine ID doppelt, auch nicht in beiden Formen; im Profil `pq` keine aus `classic`. Fehler mit Pfad: `roots[i]` `type`; `roots[i].id` `missing`/`format`/`profile`/`duplicate`; `roots[i].scope` `type`; unbekannter Schlüssel `roots[i].x` bzw. `roots[i].scope.x` `unknown`; `roots[i].scope.prefixes[j]` bzw. `…groups[j]` `format`/`duplicate`, mehr als 32 `range` |
@@ -3017,8 +3017,10 @@ angenommene, liegen in einem Pool je Peer-ID; welche davon bevorzugt wird, sagt 
   abläuft oder wenn eine Grenze für Verbindungen erreicht ist (`limit`, 9.2).
 - **Quellen** (seit 0.100). Alle beginnen sofort und warten nicht aufeinander; jede Adresse
   kommt in den laufenden Wettlauf, sobald sie da ist:
-  1. Hinweise: Adressen, die die Anwendung angibt, oder die aus einem Ticket unter
-     `connect.keep`; dahinter die aus Tickets unter `peers` (11.4, seit 0.112),
+  1. Hinweise: Adressen, die die Anwendung angibt; dahinter die aus den Tickets in
+     `node.json` (11.4), zuerst die unter `connect.keep`, dann die unter `peers` (seit 0.112).
+     Seit 0.118 gelten auch die aus `connect.keep` für jede Verbindung zu diesem Peer, nicht
+     nur, wenn der Manager sie von selbst aufbaut,
   2. das Adressbuch (2),
   3. mDNS, nur mit `mdns.ask` (11.4), höchstens 3 s; sparsam nach 2,
   4. pkarr bei den Relays aus `pkarr`, nur mit `connect.pkarr` und nicht in Metadaten-Stufe 2,
@@ -5449,6 +5451,17 @@ present-args    = [[* token-ref]]
 ```
 
 ## Anhang D: Änderungen
+
+### 0.117 → 0.118 (Adressen dauerhafter Peers, PLANUNG NA1)
+
+Am Protokoll ändert sich nichts.
+
+- **13.1, 11.4**: Die Adressen aus Tickets unter `connect.keep` sind Hinweise für jede Verbindung
+  zu diesem Peer, wie seit 0.112 die unter `peers`. Bisher kannte sie nur der Manager, wenn er
+  einen dauerhaften Peer von selbst aufbaute; `nodeConnect` und `nodeCall` konnten gleich nach
+  dem Start oder nach einem Verlust mit „keine Adresse“ enden. Die Reihenfolge: Adressen der
+  Anwendung, `connect.keep`, `peers`.
+- **11**: Die Vorlagen von `alligator new app` geben beim Aufruf keine Adressen mehr mit.
 
 ### 0.113 → 0.114 (Typen aus einem laufenden Knoten, PLANUNG PN1)
 

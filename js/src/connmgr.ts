@@ -73,8 +73,8 @@ export type Manager = {
 	search: boolean;
 	/** kept peers by peer ID (hex), in the order of `connect.keep` (VM9) */
 	keep: Map<string, Kept>;
-	/** addresses by peer ID (hex) from the tickets under `peers` in node.json (11.4) */
-	named: Map<string, Uint8Array[]>;
+	/** addresses by peer ID (hex) from the tickets in node.json: `connect.keep` (VM9), `peers` (11.4) */
+	tickets: Map<string, Uint8Array[]>;
 	/**
 	 * Hole punching over a relayed connection (`nodeHolePunch`); missing without
 	 * `"nat": {"punch": true}` and `"connect": {"punch": true}` (VM7).
@@ -88,7 +88,7 @@ export type Manager = {
 };
 
 /**
- * A kept peer (VM9): its hints (from a ticket), the hold on its preferred connection (VM10)
+ * A kept peer (VM9): its hints (from tickets), the hold on its preferred connection (VM10)
  * and a pending new setup after a loss.
  */
 export type Kept = { peer: PeerId; hints: Uint8Array[]; hold?: Hold; retry?: ReturnType<typeof setTimeout>; lost?: boolean };
@@ -117,7 +117,7 @@ export function createManager(self: PeerId, dial: Manager["dial"], o: ManagerOpt
 		punching: new Map(),
 		punchTimers: new Map(),
 		keep: new Map(),
-		named: new Map(),
+		tickets: new Map(),
 	};
 }
 
@@ -293,28 +293,36 @@ function keepRenew(m: Manager, k: Kept): void {
  * no source knows an address.
  */
 export async function managerConnect(m: Manager, peer: PeerId, o: ConnectOptions = {}): Promise<RpcConn> {
-	return connectWith(m, peer, { ...o, addrs: withNamed(m, peer, o.addrs) }, { search: m.search, slot: true });
+	return connectWith(m, peer, { ...o, addrs: withTickets(m, peer, o.addrs) }, { search: m.search, slot: true });
 }
 
-/** Adds the addresses of a ticket under `peers` (11.4): hints of every connection to `peer`. */
-export function managerName(m: Manager, peer: PeerId, addrs: Uint8Array[]): void {
-	m.named.set(toHex(peer), withNamed(m, peer, addrs));
+/**
+ * Adds the addresses of a ticket in node.json (`connect.keep`, `peers`) after those already
+ * there: hints of every connection to `peer`.
+ */
+export function managerTicket(m: Manager, peer: PeerId, addrs: Uint8Array[]): void {
+	m.tickets.set(toHex(peer), addNew(m.tickets.get(toHex(peer)) ?? [], addrs));
 }
 
-/** The given hints and after them those from `peers` in node.json (11.4), each once. */
-function withNamed(m: Manager, peer: PeerId, hints: Uint8Array[] = []): Uint8Array[] {
-	const seen = new Set(hints.map(toHex));
-	return [...hints, ...(m.named.get(toHex(peer)) ?? []).filter((a) => !seen.has(toHex(a)))];
+/** The given hints and after them those from the tickets in node.json, each once. */
+function withTickets(m: Manager, peer: PeerId, hints: Uint8Array[] = []): Uint8Array[] {
+	return addNew(hints, m.tickets.get(toHex(peer)) ?? []);
+}
+
+/** `list` and after it the addresses of `more` that it does not have. */
+function addNew(list: Uint8Array[], more: Uint8Array[]): Uint8Array[] {
+	const seen = new Set(list.map(toHex));
+	return [...list, ...more.filter((a) => !seen.has(toHex(a)))];
 }
 
 /**
  * Keeps `peer` connected (VM9): sets it up now and holds it; after a loss again, without
- * anyone asking. `hints` are dialed first (addresses of a ticket).
+ * anyone asking. Its hints are the addresses of its tickets (`managerTicket`).
  */
-export function managerKeep(m: Manager, peer: PeerId, hints: Uint8Array[] = []): void {
+export function managerKeep(m: Manager, peer: PeerId): void {
 	const key = toHex(peer);
 	if (m.keep.has(key)) return;
-	const k: Kept = { peer, hints: withNamed(m, peer, hints) };
+	const k: Kept = { peer, hints: withTickets(m, peer) };
 	m.keep.set(key, k);
 	keepTick(m, k);
 }

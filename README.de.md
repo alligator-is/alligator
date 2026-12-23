@@ -603,3 +603,7 @@ Phase 3b (Admin-API, Schritte in PLANUNG.md, Abschnitt 5b):
   ergänzt dann Namen und Argumente und meldet Fehler. `--check` sagt, ob die Datei noch passt.
   Ergänzt ein Service später Felder oder Methoden, laufen Programme mit der älteren Datei weiter.
   `node interop/types.ts` baut und prüft das in allen drei Sprachen. SPEC 0.114.
+- Aufrufe an dauerhafte Peers (NA1): Die Adressen eines Tickets unter `connect.keep` gelten jetzt für
+  jede Verbindung zu diesem Peer, wie die unter `peers`. Bisher scheiterte ein Aufruf gleich nach
+  dem Start oder nach einem Verlust der Verbindung mit „keine Adresse“. In allen drei Sprachen, mit
+  Test; die Vorlagen von `alligator new app` sind damit kürzer. SPEC 0.118.
