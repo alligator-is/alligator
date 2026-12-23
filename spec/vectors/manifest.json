@@ -236,6 +236,14 @@
       "reason": "kind as float"
     },
     {
+      "hex": "8183616108f98000",
+      "reason": "kind as float -0.0"
+    },
+    {
+      "hex": "81836161f9800000",
+      "reason": "ID as float -0.0"
+    },
+    {
       "hex": "818361611b002000000000000000",
       "reason": "ID 2^53"
     },

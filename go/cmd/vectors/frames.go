@@ -67,6 +67,10 @@ func toTyped(v any) typed {
 	panic("toTyped: unknown type")
 }
 
+// negZero is the float -0.0 (f9 80 00): in canonical CBOR the only whole float below 2^64, and
+// never an integer (SPEC 5.4). JS has one type for both and must tell them apart itself.
+var negZero = math.Copysign(0, -1)
+
 type hexVec struct {
 	Hex    string `json:"hex"`
 	Reason string `json:"reason"`
@@ -169,6 +173,8 @@ func framesVectors() framesFile {
 		{"a1410101", "bytes as key"},
 		{"a1f601", "null as key"},
 		{"a18101", "array as key"},
+		{"a1f9800001", "float -0.0 as key"},
+		{"a1fa5f80000001", "float 2^64 as key"},
 		{"8301", "truncated array"},
 		{"6568", "truncated text"},
 		{"9b00000000ffffffff", "array length larger than the data"},
@@ -233,6 +239,16 @@ func framesVectors() framesFile {
 		{"8401622d310880", "ID as text"},
 		{"840120" + "0880", "negative ID"},
 		{"8401f93e000880", "ID as float"},
+		{"83f980000580", "type as float -0.0 (not NOTIFY)"},
+		{"8300f9800080", "NOTIFY: method as float -0.0"},
+		{"8401f980000880", "CALL: ID as float -0.0"},
+		{"840105f9800080", "CALL: method as float -0.0"},
+		{"8302f9800001", "ITEM: ID as float -0.0"},
+		{"8203f98000", "DONE: ID as float -0.0"},
+		{"8304f980001901f3", "ERROR: ID as float -0.0"},
+		{"830405f98000", "ERROR: code as float -0.0"},
+		{"8305f9800008", "CREDIT: ID as float -0.0"},
+		{"830503f98000", "CREDIT: n as float -0.0"},
 		{"83008005", "NOTIFY with swapped method and args"},
 		{"820205", "ITEM without value"},
 		{"8403050101", "DONE with 4 elements"},

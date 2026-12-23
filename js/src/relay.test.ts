@@ -92,6 +92,7 @@ test("a call through the relay (R3–R8)", async (t) => {
 	assert.equal(await streamCode(aRel, "node.relay.connect", [createIdentity(seed(33), "classic").peerId]), 503, "no reservation");
 	assert.equal(await streamCode(aRel, "node.relay.connect", [createIdentity(seed(32), "classic").peerId]), 400, "not to oneself");
 	assert.equal(await streamCode(bRel, "node.relay.accept", [999n]), 404, "unknown conn-id");
+	assert.equal(await streamCode(bRel, "node.relay.accept", [-0]), 400, "a float, no conn-id");
 	const cRel = await dial(t, r, 33, ["admin.status"]);
 	assert.equal(await streamCode(cRel, "node.relay.connect", [b]), 403, "needs a right");
 

@@ -15,6 +15,16 @@ export type MapKey = string | number | bigint;
 /** A value of the value model (SPEC 5.4) as it is encoded in canonical CBOR. */
 export type Value = null | boolean | number | bigint | Uint8Array | string | Value[] | Map<MapKey, Value> | { [key: string]: Value };
 
+/**
+ * An integer of the value model (−2^63 … 2^64 − 1), not a float: JS has one type for both, Go
+ * and Rust keep them apart. `-0` and whole numbers from 2^64 on are floats (SPEC 5.4).
+ */
+export const isInt = (v: unknown): v is number | bigint =>
+	typeof v === "bigint" || (typeof v === "number" && Number.isInteger(v) && !Object.is(v, -0) && v >= -9223372036854775808 && v < 18446744073709551616);
+
+/** An unsigned integer up to 2^53 − 1, as Appendix C wants for IDs, times and sizes; the float `-0` is none. */
+export const isUint = (v: unknown): v is number => typeof v === "number" && Number.isSafeInteger(v) && v >= 0 && !Object.is(v, -0);
+
 /** Maximum nesting depth of a frame (the frame array counts as 1). */
 export const MAX_DEPTH = 40;
 const U64_MAX = (1n << 64n) - 1n;
@@ -69,9 +79,7 @@ function halfFromFloat32Bits(bits: number): number | undefined {
 }
 
 function encodeNumber(x: number): Uint8Array {
-	if (Number.isInteger(x) && !Object.is(x, -0) && x >= -9223372036854775808 && x < 18446744073709551616) {
-		return encodeInt(BigInt(x));
-	}
+	if (isInt(x)) return encodeInt(BigInt(x));
 	if (Number.isNaN(x)) return Uint8Array.of(0xf9, 0x7e, 0x00);
 	if (Math.fround(x) === x) {
 		const f = new DataView(new ArrayBuffer(4));
@@ -98,8 +106,7 @@ function isPlainObject(v: object): v is { [key: string]: Value } {
 
 function encodeMap(entries: Array<[MapKey, Value]>, depth: number): Uint8Array {
 	const enc = entries.map(([k, v]) => {
-		if (typeof k === "number" && !Number.isInteger(k)) throw valueError();
-		if (typeof k !== "string" && typeof k !== "number" && typeof k !== "bigint") throw valueError();
+		if (typeof k !== "string" && !isInt(k)) throw valueError();
 		return [encodeAt(k, depth + 1), encodeAt(v, depth + 1)] as const;
 	});
 	enc.sort((a, b) => compareBytes(a[0], b[0]));
@@ -201,7 +208,7 @@ function decodeAt(r: Reader, depth: number): Value {
 			const seen = new Set<string>();
 			for (let i = 0n; i < n; i++) {
 				const k = decodeAt(r, depth + 1);
-				if (typeof k !== "string" && typeof k !== "number" && typeof k !== "bigint") throw cborError();
+				if (typeof k !== "string" && !isInt(k)) throw cborError();
 				const id = typeof k === "string" ? "s" + k : "i" + String(k);
 				if (seen.has(id)) throw cborError();
 				seen.add(id);

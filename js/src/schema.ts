@@ -12,7 +12,7 @@
  * hint for tools (SPEC 0.62), the node does not check it.
  */
 import { compareBytes } from "./bytes.ts";
-import { encodeValue, type Value } from "./cbor.ts";
+import { encodeValue, isInt, type Value } from "./cbor.ts";
 import { parsePeerId } from "./identity.ts";
 
 /** Position in a value: field names and array or tuple indexes from the outside in. */
@@ -40,10 +40,6 @@ function entries(v: Map<string | number | bigint, Value> | Obj): Array<[string |
 
 function sameValue(a: Value, b: Value): boolean {
 	return compareBytes(encodeValue(a), encodeValue(b)) === 0;
-}
-
-function isInt(v: Value): v is number | bigint {
-	return typeof v === "bigint" || (typeof v === "number" && Number.isInteger(v) && !Object.is(v, -0));
 }
 
 /** Length or value against which `min`/`max` are measured; `undefined` = no limit. */
@@ -266,8 +262,7 @@ export function describeFault(d: Value): string | undefined {
 	// maximum duration of the handler in seconds (SPEC 4, 7.2), 0 = none
 	const t = get(d, "timeoutS");
 	if (t !== undefined) {
-		const whole = (typeof t === "number" && Number.isInteger(t)) || typeof t === "bigint";
-		if (!whole || Number(t) < 0 || Number(t) > 86_400) return "timeoutS: range";
+		if (!isInt(t) || t < 0 || t > 86_400) return "timeoutS: range";
 	}
 	for (const k of ["args", "item", "input", "result"]) {
 		const s = get(d, k);

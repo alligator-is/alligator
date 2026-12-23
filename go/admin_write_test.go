@@ -3,6 +3,7 @@ package alligator
 import (
 	"bytes"
 	"context"
+	"math"
 	"net"
 	"os"
 	"path/filepath"
@@ -220,7 +221,7 @@ func TestAdminWritePersists(t *testing.T) {
 	if c := callCode(admin, "admin.config.set", map[any]any{"limits": map[any]any{"admissionS": uint64(99)}}); c != CodeBadRequest {
 		t.Fatal(c)
 	}
-	for _, set := range []map[any]any{{"seed": "other.seed"}, {"peers": map[any]any{}}} {
+	for _, set := range []map[any]any{{"seed": "other.seed"}, {"peers": map[any]any{}}, {"metadata": math.Copysign(0, -1)}} {
 		if c := callCode(admin, "admin.config.set", set); c != CodeBadRequest {
 			t.Fatal(set, c)
 		}

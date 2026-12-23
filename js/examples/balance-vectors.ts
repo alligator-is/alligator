@@ -246,12 +246,14 @@ const parse: Array<[string, "load" | "hw" | "needs", Value]> = [
 	["load cpu over 100", "load", L(101, 1024, 300, 2, 64)],
 	["load ram missing", "load", { cpu: 50, net: 1, open: 0, max: 1 }],
 	["load negative open", "load", L(50, 1024, 300, -1, 64)],
+	["load open as float -0.0", "load", L(50, 1024, 300, -0, 64)],
 	["load key of a later version is read over", "load", L(50, 1024, 300, 0, 64, { temp: 60 })],
 	["hw key of a later version is read over", "hw", { cpu: { cores: 2, score: 100, smt: true }, disk: 512 }],
 	["load fraction", "load", L(50.5, 1024, 300, 0, 64)],
 	["hw score not power of two times 25", "hw", { cpu: { cores: 8, score: 150 } }],
 	["hw score 25", "hw", { cpu: { cores: 1, score: 25 } }],
 	["hw gpu without api", "hw", { gpu: [{ vram: 1024, score: 100 }] }],
+	["hw ram as float -0.0", "hw", { ram: -0 }],
 	["hw net needs both", "hw", { net: { up: 10 } }],
 	["needs full", "needs", { must: { cpu: { cores: 2, score: 100, free: 10 }, ram: 512, gpu: { vram: 1, score: 50, api: ["webgpu"], free: 5 }, net: { up: 1, down: 2 } }, should: { ram: 1024 }, important: ["gpu", "ram"] }],
 	["needs empty", "needs", {}],
@@ -322,10 +324,12 @@ const durations = [100, 200, 50, 400, 100, 100].map((ms) => {
 	return { ms, mean: round(m.ms), count: m.count };
 });
 
+// JSON.stringify writes -0 as 0, but here it must stay a float (SPEC 5.4)
+const negZero = (_: string, x: unknown) => (Object.is(x, -0) ? "<-0.0>" : x);
 const json = JSON.stringify({
 	about: "SPEC 13.5, PLANUNG 65 (L1–L7) and step 4e.6 (GZ7–GZ10): choice of a provider on the caller. Peer IDs as hex; groups of a provider are the proven ones, sorted; baseline is the default of the balancer; f, d and cost rounded to 6 places (compare with tolerance 1e-6).",
 	constants: { loadStaleMs: 30000, failsToPause: 3, pauseMs: 30000, avoid429Ms: 5000, measuredFrom: 5, ewmaWeight: 0.2, maxRetries: 2 },
 	choice: choiceCases, parse: parseCases, health: healthCases, retry, durations,
-}, null, "\t");
+}, negZero, "\t").replaceAll('"<-0.0>"', "-0.0");
 writeFileSync(process.argv[2] ?? "../spec/vectors/balance.json", json + "\n");
 console.log(`balance: ${choiceCases.length} choices, ${parseCases.length} readings, ${healthCases.length} failure runs, ${retry.length} retry answers`);

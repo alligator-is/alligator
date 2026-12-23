@@ -2,7 +2,7 @@
  * Access in the call layer (SPEC 7.1, 8.5, 8.7, 8.8, 8.10): the node parts, admission and
  * tokens, `$token`, `$present`, `$invite`, `$lookup`, revocations and the audit log.
  */
-import type { Value } from "./cbor.ts";
+import { isUint, type Value } from "./cbor.ts";
 import type { PeerId } from "./identity.ts";
 import { FIRST_APP_METHOD_ID, KIND, METHOD } from "./manifest.ts";
 import { CODE } from "./callstate.ts";
@@ -335,7 +335,7 @@ export const MAX_REVOCATIONS_PER_POLL = 10_000;
 /** `$revocations(root-id, since)`: entries with `seq > since` as items, result the highest `seq` (`null`: root unknown). */
 export async function revocationsAnswer(c: RpcConn, args: Value[], out: (v: Value) => Promise<void>): Promise<Value> {
 	const [rootId, since] = args;
-	if (args.length !== 2 || !(rootId instanceof Uint8Array) || typeof since !== "number" || !Number.isSafeInteger(since) || since < 0) throw callError(CODE.badRequest, "[root-id, since] expected");
+	if (args.length !== 2 || !(rootId instanceof Uint8Array) || !isUint(since)) throw callError(CODE.badRequest, "[root-id, since] expected");
 	const r = part("revocations").revocationsSince(c.revocations!, rootId, since);
 	for (const e of r.entries) await out(e);
 	return r.maxSeq;

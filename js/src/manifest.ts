@@ -1,7 +1,7 @@
 /** Manifest (SPEC 7): `[* [name, id, kind]]`, sorted bytewise by the UTF-8 of the name. */
 import { blake2s } from "@noble/hashes/blake2.js";
 import { equalBytes, toHex } from "./bytes.ts";
-import { decodeValue, encodeValue, type Value } from "./cbor.ts";
+import { decodeValue, encodeValue, isUint, type Value } from "./cbor.ts";
 import { alligatorError } from "./errors.ts";
 import { HASH_SIZE } from "./hello.ts";
 import type { PeerId } from "./identity.ts";
@@ -46,10 +46,10 @@ function methodsFault(methods: Method[]): string | undefined {
 	for (const { name, id, kind } of methods) {
 		if (typeof name !== "string" || name === "" || name.startsWith("$") || !name.isWellFormed()) return `method name ${JSON.stringify(name)}: not empty and without $ in front`;
 		if (names.has(name)) return `two methods are called "${name}"; every name may be used once`;
-		if (!Number.isSafeInteger(id) || isProtocolId(id)) return `method "${name}": ID ${id} is not allowed; use ${FIRST_APP_METHOD_ID} or higher`;
+		if (!isUint(id) || isProtocolId(id)) return `method "${name}": ID ${id} is not allowed; use ${FIRST_APP_METHOD_ID} or higher`;
 		const other = ids.get(id);
 		if (other !== undefined) return `methods "${other}" and "${name}" have the same ID ${id}; every ID may be used once`;
-		if (!Number.isInteger(kind) || kind < 0 || kind > KIND.notify) return `method "${name}": unknown kind ${kind}`;
+		if (!isUint(kind) || kind > KIND.notify) return `method "${name}": unknown kind ${kind}`;
 		names.add(name);
 		ids.set(id, name);
 	}

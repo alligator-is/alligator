@@ -53,6 +53,7 @@ test("vectors: pseudonyms, IP addresses, entries", () => {
 	}
 	assert.equal(auditEntryFromValue([1, "unknown", null, null, ""]), undefined);
 	assert.equal(auditEntryFromValue([1, "conn", new Uint8Array(15), null, ""]), undefined);
+	assert.equal(auditEntryFromValue([-0, "conn", null, null, ""]), undefined, "time as float -0.0");
 });
 
 function runSteps(log: AuditLog, clock: { now: number }): void {

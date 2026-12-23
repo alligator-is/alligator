@@ -12,7 +12,7 @@ import { appendFileSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSyn
 import { join } from "node:path";
 import { randomBytes } from "node:crypto";
 import { blake2s } from "@noble/hashes/blake2.js";
-import { decodeSequencePrefix, decodeValue, encodeValue, type Value } from "./cbor.ts";
+import { decodeSequencePrefix, decodeValue, encodeValue, isUint, type Value } from "./cbor.ts";
 import { installRpcParts } from "./rpc.ts";
 
 /** One day in milliseconds. */
@@ -139,7 +139,7 @@ const KINDS = new Set(["forbidden", "token", "conn", "rejected", "invite", "drop
 export function auditEntryFromValue(v: Value): AuditEntry | undefined {
 	if (!Array.isArray(v) || v.length !== 5) return undefined;
 	const [time, kind, peer, ip, detail] = v;
-	if (typeof time !== "number" || !Number.isSafeInteger(time) || time < 0 || typeof kind !== "string" || !KINDS.has(kind)) return undefined;
+	if (!isUint(time) || typeof kind !== "string" || !KINDS.has(kind)) return undefined;
 	if (!(peer === null || (peer instanceof Uint8Array && peer.length === 16)) || !(ip === null || typeof ip === "string") || typeof detail !== "string") return undefined;
 	return { time, kind: kind as AuditKind, peer, ip, detail };
 }
@@ -159,7 +159,7 @@ function loadKeys(dir: string): Array<{ start: number; key: Uint8Array }> {
 	try {
 		const v = decodeValue(readFileSync(join(dir, "keys")));
 		if (!Array.isArray(v)) return [];
-		return v.flatMap((k) => (Array.isArray(k) && typeof k[0] === "number" && k[1] instanceof Uint8Array && k[1].length === 32 ? [{ start: k[0], key: k[1] }] : []));
+		return v.flatMap((k) => (Array.isArray(k) && isUint(k[0]) && k[1] instanceof Uint8Array && k[1].length === 32 ? [{ start: k[0], key: k[1] }] : []));
 	} catch {
 		return [];
 	}

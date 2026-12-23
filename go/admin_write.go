@@ -280,6 +280,8 @@ func jsonOf(v any) (any, error) {
 		return out, nil
 	case []byte:
 		return nil, badRequest("bytes are not allowed")
+	case float64:
+		return nil, badRequest("floats are not allowed")
 	default:
 		return x, nil
 	}

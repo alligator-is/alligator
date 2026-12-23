@@ -408,6 +408,7 @@ async fn changes_take_effect_immediately_and_persist() {
     for set in [
         map("seed", t("other.seed")),
         map("peers", Value::Map(vec![])),
+        map("metadata", Value::Float(-0.0)),
     ] {
         assert_eq!(
             code(&admin, "admin.config.set", vec![set]).await,

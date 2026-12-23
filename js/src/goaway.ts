@@ -3,7 +3,7 @@
  * open calls of a connection, and its clean end.
  */
 import type { Frame } from "./frames.ts";
-import type { Value } from "./cbor.ts";
+import { isInt, type Value } from "./cbor.ts";
 import { METHOD } from "./manifest.ts";
 import { mayInitiate } from "./secure.ts";
 import { utf8Length } from "./bytes.ts";
@@ -143,7 +143,7 @@ export function onGoaway(c: RpcConn, args: Value[]): void {
 	if (c.goawayRecv !== undefined) return;
 	const r = args[0];
 	const first = c.goawaySent === undefined;
-	c.goawayRecv = typeof r === "number" ? r : typeof r === "bigint" ? Number(r) : GOAWAY.end;
+	c.goawayRecv = isInt(r) && r >= 0 ? Number(r) : GOAWAY.end;
 	if (first) {
 		c.setAway();
 		c.onGoingAway?.();

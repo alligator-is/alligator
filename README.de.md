@@ -636,3 +636,6 @@ Phase 3b (Admin-API, Schritte in PLANUNG.md, Abschnitt 5b):
   verloren, die noch über das Relay liefen (alle drei Sprachen). Gemessen vom Lesen der Einladung
   bis zum ersten erlaubten Aufruf: direkt 4–65 ms (`pq` 6–116 ms), über das Relay
   9–89 ms (`pq` 13–156 ms); ohne die Laufzeit echter Netze. SPEC 0.116.
+- Gleitkommazahl statt Ganzzahl (GK): TypeScript nahm an vielen Stellen die Gleitkommazahl `-0.0` an, wo
+  das Protokoll eine Ganzzahl verlangt, Go an zwei; Rust lehnte sie ab. Jetzt entscheiden alle drei
+  Sprachen gleich, geprüft mit neuen gemeinsamen Vektoren in acht Dateien. SPEC 0.124.

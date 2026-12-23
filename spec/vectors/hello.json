@@ -306,6 +306,16 @@
     },
     {
       "initiator": true,
+      "hex": "83f980005822ed0103a107bff3ce10be1d70dd18e74bc09967e4d6309ba50d5f1ddc8664125531b8507814f3509f174d6d47bf1793fc7137dc",
+      "reason": "features as float -0.0"
+    },
+    {
+      "initiator": true,
+      "hex": "83fa5f8000005822ed0103a107bff3ce10be1d70dd18e74bc09967e4d6309ba50d5f1ddc8664125531b8507814f3509f174d6d47bf1793fc7137dc",
+      "reason": "features as float 2^64"
+    },
+    {
+      "initiator": true,
       "hex": "8318005822ed0103a107bff3ce10be1d70dd18e74bc09967e4d6309ba50d5f1ddc8664125531b8507814f3509f174d6d47bf1793fc7137dc",
       "reason": "features not shortest"
     },
@@ -393,6 +403,16 @@
       "initiator": false,
       "hex": "83005822ed0103a107bff3ce10be1d70dd18e74bc09967e4d6309ba50d5f1ddc8664125531b8507814f3509f174d6d47bf1793fc7137dc",
       "reason": "HELLO_R with peer ID"
+    },
+    {
+      "initiator": false,
+      "hex": "82f98000507814f3509f174d6d47bf1793fc7137dc",
+      "reason": "HELLO_R with features as float -0.0"
+    },
+    {
+      "initiator": false,
+      "hex": "82fa5f800000507814f3509f174d6d47bf1793fc7137dc",
+      "reason": "HELLO_R with features as float 2^64"
     },
     {
       "initiator": false,

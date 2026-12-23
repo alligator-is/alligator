@@ -223,13 +223,16 @@ async fn status_peers_and_log() {
     };
     assert_eq!((&e[1], &e[4]), (&t("forbidden"), &t("secret")));
     assert_eq!(stream_result(&log).await, Ok(Value::Int(1)));
-    let bad = open_stream_name(&c, "admin.log", vec![Value::Int(-1), Value::Bool(false)])
-        .await
-        .unwrap();
-    assert_eq!(
-        stream_result(&bad).await.err().map(|e| e.code),
-        Some(CODE_BAD_REQUEST)
-    );
+    // negative, and a float instead of a uint (SPEC 5.4)
+    for since in [Value::Int(-1), Value::Float(-0.0)] {
+        let bad = open_stream_name(&c, "admin.log", vec![since, Value::Bool(false)])
+            .await
+            .unwrap();
+        assert_eq!(
+            stream_result(&bad).await.err().map(|e| e.code),
+            Some(CODE_BAD_REQUEST)
+        );
+    }
     let other = dial(&n, &S3, vec![token(&S3, r#"right("echo");"#)]).await;
     let r = invoke_name(&other, "admin.status", vec![]).await;
     assert_eq!(r.err().map(|e| e.code), Some(CODE_FORBIDDEN));

@@ -56,7 +56,16 @@ func TestSchemaWellformedVectors(t *testing.T) {
 		}
 	}
 	for _, d := range v.Describes {
-		if got := DescribeFault(d.Describe); got != str(d.Fault) {
+		// through CBOR: whole numbers of the JSON become integers, -0.0 stays a float
+		b, err := EncodeValue(d.Describe)
+		if err != nil {
+			t.Fatal(d.Name, err)
+		}
+		v, err := DecodeValue(b)
+		if err != nil {
+			t.Fatal(d.Name, err)
+		}
+		if got := DescribeFault(v); got != str(d.Fault) {
 			t.Errorf("%s: %q, expected %q", d.Name, got, str(d.Fault))
 		}
 	}

@@ -1635,6 +1635,28 @@ Folgen:
 Was in die SPEC müsste: W1–W8 als neuer Abschnitt 5.4 „Werte und Codierung“, Hinweis zu
 `float` in 7.2, Zeile CBOR in A.3 („eigener Codec nach 5.4“).
 
+### GK Gleitkommazahl statt Ganzzahl (erledigt 2026-12-23, SPEC 0.124)
+
+Anlass: Beim Bau der Formate der DHT (4d.1) fiel auf, dass TypeScript die Gleitkommazahl `-0`
+(`f98000`) für die Ganzzahl 0 hielt. Go und Rust unterscheiden die Typen, JS hat nur `number`, und
+`Number.isSafeInteger(-0)` ist wahr. Gefährlich war das nach heutigem Stand nicht, aber alle drei
+Sprachen sollen dieselben Bytes annehmen.
+
+**Erledigt:** `isInt` und `isUint` in `js/src/cbor.ts` sind jetzt die einzige Prüfung auf Ganzzahlen in
+CBOR-Werten; alle Dekoder in `js/src` nutzen sie statt eigener Kopien. Neue Regel W9 in SPEC 5.4.
+Gemeinsame Vektoren in acht Dateien; der alte TypeScript-Code scheitert an jeder davon.
+
+| Nr. | Befund | Stand |
+|---|---|---|
+| GK1 | **TypeScript nahm `-0` als Ganzzahl an**: Frames (ID, Methode, Code, `n`, Typ), HELLO, Adress-Record, Einladung und ihre Records, Manifest (`kind`), Widerruf, Protokolleintrag, `load` und `hw`, `timeoutS`, Argumente von `admin.log`, `$revocations` und `node.relay.accept`. | Behoben, mit Vektoren oder Tests. |
+| GK2 | **Dasselbe mit ganzen Gleitkommazahlen ab 2^64**: TypeScript nahm sie als `features` im HELLO, als Schlüssel einer Map und für `int`/`uint` in Schemas (7.2) an. Unter 2^64 kann das nicht vorkommen, weil W3 dort die Ganzzahl verlangt. | Behoben, mit Vektoren. |
+| GK3 | **Auch Go nahm `-0` an**, in `load` und `hw` (13.5) und in jedem Wert von `admin.config.set`; TypeScript ebenso, Rust lehnte es ab. | Behoben: `400` mit „floats are not allowed“ in allen drei Sprachen. |
+| GK4 | **Grund von `$goaway`**: Negative Zahlen und Brüche übernahm TypeScript, Go und Rust werten sie als 0. | Behoben, mit Test. |
+| GK5 | Die Fälle zu `admin.config.set` in `schema.json` enthielten noch das Schema ohne `invite`, weil die Datei danach nicht neu erzeugt wurde. Kein Test bemerkt das, denn die Fälle bringen ihr Schema mit. | Neu erzeugt. |
+
+In `node.json` ist `-0` weiter gleich 0, in allen drei Sprachen: JSON kennt nur eine Art Zahl.
+Ausnahme ist `hw`, dort lehnen jetzt alle drei `-0` ab.
+
 ## 14. Befunde aus Schritt 1.5: HELLO – ✅ übernommen in SPEC 0.11
 
 | Nr. | Befund | Umgesetzt im Code | Was in die SPEC müsste |

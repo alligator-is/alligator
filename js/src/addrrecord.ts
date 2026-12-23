@@ -6,7 +6,7 @@
  */
 import { ed25519 } from "@noble/curves/ed25519.js";
 import { equalBytes, toHex } from "./bytes.ts";
-import { decodeValue, encodeValue, type Value } from "./cbor.ts";
+import { decodeValue, encodeValue, isUint, type Value } from "./cbor.ts";
 import { alligatorError } from "./errors.ts";
 import { parsePeerId, peerIdEd25519, verifyEd25519, verifyStaticKey, type Identity, type PeerId } from "./identity.ts";
 import { multiaddrComponents } from "./multiaddr.ts";
@@ -49,7 +49,6 @@ export function createAddressRecord(id: Identity, addrs: Uint8Array[], ttl: numb
 	return rec;
 }
 
-const uint = (x: Value | undefined): x is number => typeof x === "number" && Number.isSafeInteger(x) && x >= 0;
 const isEmptyMap = (x: Value | undefined) => (x instanceof Map ? x.size === 0 : typeof x === "object" && x !== null && !Array.isArray(x) && !(x instanceof Uint8Array) && Object.keys(x).length === 0);
 
 /**
@@ -76,7 +75,7 @@ export function parseAddressRecord(rec: Uint8Array): AddressRecord {
 	}
 	if (!Array.isArray(p) || (p.length !== 4 && p.length !== 5)) throw bad();
 	const [pid, seq, list, ttl, ek] = p;
-	if (!(pid instanceof Uint8Array) || !uint(seq) || !Array.isArray(list) || !uint(ttl) || ttl < 1 || ttl > MAX_RECORD_TTL || list.length > MAX_RECORD_ADDRS) throw bad();
+	if (!(pid instanceof Uint8Array) || !isUint(seq) || !Array.isArray(list) || !isUint(ttl) || ttl < 1 || ttl > MAX_RECORD_TTL || list.length > MAX_RECORD_ADDRS) throw bad();
 	// decodeValue reads integers as floats (e.g. 1.0) as numbers; the encoding must match exactly.
 	if (!equalBytes(encodeValue(p), payload)) throw bad();
 	let peerId: PeerId;

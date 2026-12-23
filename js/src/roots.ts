@@ -13,7 +13,7 @@ import { randomBytes } from "@noble/hashes/utils.js";
 import { ml_dsa65 } from "@noble/post-quantum/ml-dsa.js";
 import { loadBiscuit, tokenPrecheck } from "./biscuit.ts";
 import { base32Decode, base32Encode, concatBytes, equalBytes, startsWith, toHex } from "./bytes.ts";
-import { decodeValue, encodeValue, type Value } from "./cbor.ts";
+import { decodeValue, encodeValue, isUint, type Value } from "./cbor.ts";
 import { alligatorError } from "./errors.ts";
 import { checkEd25519Key, noiseHkdf, verifyEd25519, PEER_ID_LENGTH, PREFIX_CLASSIC, type PeerId, type Profile, parsePeerId } from "./identity.ts";
 
@@ -282,7 +282,7 @@ export function decryptRootFile(file: Uint8Array, passphrase: string): Root {
 	if (get("v") !== 1 || !Array.isArray(kdf) || !(nonce instanceof Uint8Array) || !(ct instanceof Uint8Array)) throw bad("structure");
 	const [alg, salt, m, t, p] = kdf;
 	if (alg !== "argon2id" || !(salt instanceof Uint8Array) || salt.length !== 16 || nonce.length !== 24) throw bad("KDF");
-	if (typeof m !== "number" || typeof t !== "number" || typeof p !== "number" || m > MAX_KDF.mKiB || t > MAX_KDF.t || p > MAX_KDF.p) throw bad("KDF parameters");
+	if (!isUint(m) || !isUint(t) || !isUint(p) || m > MAX_KDF.mKiB || t > MAX_KDF.t || p > MAX_KDF.p) throw bad("KDF parameters");
 	const key = argon2id(text(passphrase), salt, { m, t, p, dkLen: 32 });
 	let plain: Uint8Array;
 	try {
@@ -386,8 +386,7 @@ export function parseRevocationPayload(payload: Uint8Array): Revocation | undefi
 	}
 	if (!Array.isArray(p) || p.length !== 4) return undefined;
 	const [rid, seq, revocationId, until] = p;
-	const uint = (x: Value | undefined): x is number => typeof x === "number" && Number.isSafeInteger(x) && x >= 0;
-	if (!(rid instanceof Uint8Array) || !uint(seq) || !(revocationId instanceof Uint8Array) || revocationId.length !== 64 || !uint(until)) return undefined;
+	if (!(rid instanceof Uint8Array) || !isUint(seq) || !(revocationId instanceof Uint8Array) || revocationId.length !== 64 || !isUint(until)) return undefined;
 	// decodeValue reads integers as floats (e.g. 1.0) as numbers; the encoding must match exactly.
 	if (!equalBytes(encodeValue([rid, seq, revocationId, until]), payload)) return undefined;
 	return { rootId: rid, seq, revocationId, until };

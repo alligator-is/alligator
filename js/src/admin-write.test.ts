@@ -160,7 +160,7 @@ test("changes take effect immediately and persist after restart", async (t) => {
 	// Configuration: only allowed keys, check per 11.4
 	assert.equal(await invokeName(admin, "admin.config.set", [{ limits: { admissionS: 2 }, mode: "closed" }]), null);
 	assert.equal(await code(admin, "admin.config.set", [{ limits: { admissionS: 99 } }]), CODE.badRequest);
-	for (const set of [{ seed: "other.seed" }, { peers: {} }] as { [k: string]: Value }[]) assert.equal(await code(admin, "admin.config.set", [set]), CODE.badRequest);
+	for (const set of [{ seed: "other.seed" }, { peers: {} }, { metadata: -0 }] as { [k: string]: Value }[]) assert.equal(await code(admin, "admin.config.set", [set]), CODE.badRequest);
 	const cfg = (await invokeName(admin, "admin.config.get", [])) as { [k: string]: Value };
 	assert.equal((cfg.limits as { [k: string]: Value }).admissionS, 2);
 	assert.equal((cfg.limits as { [k: string]: Value }).connections, 1024, "with default values");

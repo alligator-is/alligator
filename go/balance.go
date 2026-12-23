@@ -230,7 +230,8 @@ func balUint(v any, what string, max uint64) (uint64, error) {
 		}
 		n = uint64(x)
 	case float64:
-		if x < 0 || x != math.Trunc(x) || x > 9007199254740991 {
+		// Signbit: also the float -0, which is no integer (SPEC 5.4)
+		if math.Signbit(x) || x != math.Trunc(x) || x > 9007199254740991 {
 			return 0, balBad("%s: whole number 0–%d expected", what, max)
 		}
 		n = uint64(x)

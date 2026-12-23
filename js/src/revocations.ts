@@ -19,7 +19,7 @@
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { equalBytes, toHex } from "./bytes.ts";
-import { decodeValue, encodeValue, type Value } from "./cbor.ts";
+import { decodeValue, encodeValue, isUint, type Value } from "./cbor.ts";
 import { blake2s } from "@noble/hashes/blake2.js";
 import { revocationEntryPayload, rootIdProfile, verifyRevocation, type Revocation } from "./roots.ts";
 import { installRpcParts } from "./rpc.ts";
@@ -170,8 +170,8 @@ function loadRoot(dir: string, root: RevocationRoot, now: Date): void {
 		return; // missing or broken: start empty
 	}
 	// [maxSeq, [* entry], gapless]; without gapless (older files) catch-up starts at 0
-	if (!Array.isArray(v) || (v.length !== 2 && v.length !== 3) || typeof v[0] !== "number" || !Array.isArray(v[1])) return;
-	const gapless = typeof v[2] === "number" && v[2] <= v[0] ? v[2] : 0;
+	if (!Array.isArray(v) || (v.length !== 2 && v.length !== 3) || !isUint(v[0]) || !Array.isArray(v[1])) return;
+	const gapless = isUint(v[2]) && v[2] <= v[0] ? v[2] : 0;
 	if (waitsForKey(root)) {
 		root.pending = { entries: v[1].filter((e): e is Uint8Array => e instanceof Uint8Array), maxSeq: v[0], gapless };
 		return;

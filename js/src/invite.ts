@@ -7,7 +7,7 @@
 import { blake2s } from "@noble/hashes/blake2.js";
 import { MAX_RECORD_ADDRS, MAX_RECORD_LEN } from "./addrrecord.ts";
 import { base32Decode, base32Encode, equalBytes, toHex } from "./bytes.ts";
-import { decodeValue, encodeValue, type Value } from "./cbor.ts";
+import { decodeValue, encodeValue, isUint, type Value } from "./cbor.ts";
 import { alligatorError, isAlligatorError } from "./errors.ts";
 import { parsePeerId, type PeerId } from "./identity.ts";
 import { multiaddrComponents } from "./multiaddr.ts";
@@ -115,8 +115,6 @@ function inviteFromLink(s: string): string | undefined {
 	return s.slice(s.lastIndexOf("/") + 1);
 }
 
-const uint = (v: Value | undefined) => (typeof v === "number" && Number.isSafeInteger(v) && v >= 0 ? v : undefined);
-
 /**
  * Reads an invite strictly, also from a link (EL6, EL8): prefix, base32 without padding and
  * with zero fill bits, deterministic CBOR, a ticket of exactly peer ID and at most 16 valid
@@ -134,10 +132,8 @@ export function parseInvite(s: string): Invite {
 		throw bad();
 	}
 	if (!Array.isArray(v) || (v.length !== 4 && v.length !== 5) || !equalBytes(encodeValue(v), raw)) throw bad();
-	const [tk, code, e, f, net] = v;
-	const expires = uint(e);
-	const flags = uint(f);
-	if (!Array.isArray(tk) || tk.length !== 2 || !(code instanceof Uint8Array) || code.length !== INVITE_CODE_LEN || expires === undefined || flags === undefined) throw bad();
+	const [tk, code, expires, flags, net] = v;
+	if (!Array.isArray(tk) || tk.length !== 2 || !(code instanceof Uint8Array) || code.length !== INVITE_CODE_LEN || !isUint(expires) || !isUint(flags)) throw bad();
 	const [pid, list] = tk;
 	if (!(pid instanceof Uint8Array) || !Array.isArray(list) || list.length > MAX_RECORD_ADDRS) throw bad();
 	let peerId: PeerId;
