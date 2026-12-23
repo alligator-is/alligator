@@ -43,3 +43,4 @@ export * from "./ticket.ts";
 export * from "./invite.ts";
 export * from "./invites.ts";
 export * from "./run.ts";
+export type { ConnectOptions } from "./connmgr.ts";
