@@ -101,6 +101,9 @@ const nodeCases: Array<[string, unknown]> = [
 	["connect not a bool or object", { ...min, connect: "ja" }],
 	// kept peers (PLANUNG VM9): peer ID or ticket, at most 16, no peer twice
 	["connect keep", { ...min, connect: { keep: [keepId(8), keepTicket] } }],
+	// hole punching by itself (PLANUNG VM7)
+	["connect punch off", { ...min, connect: { punch: false } }],
+	["connect punch wrong", { ...min, connect: { punch: "nein" } }],
 	["connect keep empty", { ...min, connect: { keep: [] } }],
 	["connect keep not a list", { ...min, connect: { keep: keepId(8) } }],
 	["connect keep entries wrong", { ...min, connect: { keep: [8, "kein-peer", "alg1xyz", ""] } }],

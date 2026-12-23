@@ -9,7 +9,8 @@
  * and answers `backoff` without network traffic until then, unless there are new hints
  * (4f.4, VM8). Kept peers (4f.5, VM9, VM10) are set up at once, held with `node.conn.hold`
  * and set up again after a loss: after 1 s ±20 %, after `$goaway` at once, after a failure
- * when the waiting time is over.
+ * when the waiting time is over. Over a relay the initiator starts hole punching by itself
+ * (4f.6, VM7); after a failure it waits 30 min, doubled up to 24 h (`punch-wait.ts`).
  *
  * Same in Go (`connmgr.go`) and Rust (`connmgr.rs`).
  */
@@ -21,10 +22,11 @@ import { openHold, type Hold } from "./hold.ts";
 import { alligatorError, isAlligatorError } from "./errors.ts";
 import type { PeerId } from "./identity.ts";
 import { createPool, poolAdd, poolAll, poolConns, poolPeek, relayedConn, type Pool } from "./pool.ts";
-import { GOAWAY, goawayRpc, goingAway, invokeName, isCallError, type RpcConn } from "./rpc.ts";
+import { punchAllowed, punchFailed, punchNetChanged, punchSucceeded, type PunchWait } from "./punch-wait.ts";
+import { GOAWAY, goawayRpc, goingAway, invokeName, isCallError, remoteManifest, type RpcConn } from "./rpc.ts";
 
 /** State of a peer as `onPeer` reports it (PLANUNG, states of the connection manager). */
-export type PeerState = "idle" | "connecting" | "direct" | "relayed" | "backoff" | "closing";
+export type PeerState = "idle" | "connecting" | "direct" | "relayed" | "punching" | "backoff" | "closing";
 
 /** Options of `nodeConnect` and `nodeCall`. */
 export type ConnectOptions = {
@@ -63,6 +65,16 @@ export type Manager = {
 	search: boolean;
 	/** kept peers by peer ID (hex), in the order of `connect.keep` (VM9) */
 	keep: Map<string, Kept>;
+	/**
+	 * Hole punching over a relayed connection (`nodeHolePunch`); missing without
+	 * `"nat": {"punch": true}` and `"connect": {"punch": true}` (VM7).
+	 */
+	punch?: (relayed: RpcConn, signal: AbortSignal) => Promise<RpcConn>;
+	/** waiting times of hole punching per peer (hex) after failures (VM7) */
+	punchWaits: Map<string, PunchWait>;
+	/** running hole punchings per peer (hex) and the timers of kept peers for the next one */
+	punching: Map<string, AbortController>;
+	punchTimers: Map<string, ReturnType<typeof setTimeout>>;
 };
 
 /**
@@ -74,7 +86,7 @@ export type Kept = { peer: PeerId; hints: Uint8Array[]; hold?: Hold; retry?: Ret
 /** Waiting time of a peer (VM8): failures in a row, until when, and what was known then. */
 export type Backoff = { failures: number; until: number; hints: Set<string>; seq?: number; timer?: ReturnType<typeof setTimeout> };
 
-export type ManagerOptions = { onPeer?: Manager["onPeer"]; now?: () => number; random?: () => number; seqOf?: Manager["seqOf"]; search?: boolean };
+export type ManagerOptions = { onPeer?: Manager["onPeer"]; now?: () => number; random?: () => number; seqOf?: Manager["seqOf"]; search?: boolean; punch?: Manager["punch"] };
 
 export function createManager(self: PeerId, dial: Manager["dial"], o: ManagerOptions = {}): Manager {
 	const pool = createPool(self, () => Promise.reject(alligatorError("unreachable", "no address")));
@@ -89,6 +101,10 @@ export function createManager(self: PeerId, dial: Manager["dial"], o: ManagerOpt
 		random: o.random ?? Math.random,
 		seqOf: o.seqOf ?? (() => undefined),
 		search: o.search ?? true,
+		...(o.punch ? { punch: o.punch } : {}),
+		punchWaits: new Map(),
+		punching: new Map(),
+		punchTimers: new Map(),
 		keep: new Map(),
 	};
 }
@@ -130,7 +146,7 @@ function newHints(m: Manager, peer: PeerId, b: Backoff, hints: Uint8Array[]): bo
 /** The state of a peer from the pool. */
 export function peerState(m: Manager, peer: PeerId): PeerState {
 	const best = poolPeek(m.pool, peer);
-	if (best) return relayedConn(best) ? "relayed" : "direct";
+	if (best) return !relayedConn(best) ? "direct" : m.punching.has(toHex(peer)) ? "punching" : "relayed";
 	if (m.pool.dialing.has(toHex(peer))) return "connecting";
 	if (poolConns(m.pool, peer).length) return "closing";
 	return waiting(m, toHex(peer)) ? "backoff" : "idle";
@@ -157,6 +173,60 @@ export function managerAdd(m: Manager, c: RpcConn): void {
 	poolAdd(m.pool, c);
 	report(m, peer);
 	void c.done.then(() => report(m, peer));
+	if (relayedConn(c)) queueMicrotask(() => autoPunch(m, peer));
+}
+
+/**
+ * Hole punching by itself (VM7): the preferred connection runs over a relay, this node is
+ * its initiator (only A starts, 13.4), punching is on and the other side offers
+ * `node.nat.punch`, and no waiting time runs. Success: the direct connection is preferred and
+ * the relayed one goes away (`$goaway` 4, by the pool). Failure: 30 min, doubled up to 24 h;
+ * a kept peer then tries again by itself, others at their next relayed connection.
+ */
+export function autoPunch(m: Manager, peer: PeerId): void {
+	const key = toHex(peer);
+	const best = poolPeek(m.pool, peer);
+	if (!m.punch || m.pool.closed || m.punching.has(key) || !best || !relayedConn(best) || !best.sc.initiator) return;
+	if (!punchAllowed(m.punchWaits, key, m.now())) return;
+	const punch = m.punch;
+	const ac = new AbortController();
+	m.punching.set(key, ac);
+	report(m, peer);
+	void (async () => {
+		try {
+			const manifest = await remoteManifest(best, ac.signal);
+			if (!manifest.some((x) => x.name === "node.nat.punch")) return; // not offered: no failure
+			await punch(best, ac.signal);
+			punchSucceeded(m.punchWaits, key);
+		} catch {
+			if (ac.signal.aborted || m.pool.closed || best.closed) return;
+			const delay = punchFailed(m.punchWaits, key, m.now());
+			// a kept peer that stays relayed tries again by itself once the waiting time is over
+			if (m.keep.has(key)) {
+				clearTimeout(m.punchTimers.get(key));
+				const t = setTimeout(() => {
+					m.punchTimers.delete(key);
+					autoPunch(m, peer);
+				}, delay);
+				t.unref?.();
+				m.punchTimers.set(key, t);
+			}
+		} finally {
+			m.punching.delete(key);
+			report(m, peer);
+		}
+	})();
+}
+
+/**
+ * The node's addresses changed (VM14): waiting times of hole punching end, relayed
+ * connections try again at once.
+ */
+export function managerNetChanged(m: Manager): void {
+	punchNetChanged(m.punchWaits);
+	for (const t of m.punchTimers.values()) clearTimeout(t);
+	m.punchTimers.clear();
+	for (const c of poolAll(m.pool)) if (c.peer && relayedConn(c)) autoPunch(m, c.peer);
 }
 
 /**
@@ -327,5 +397,7 @@ export async function managerClose(m: Manager): Promise<void> {
 		clearTimeout(k.retry);
 		k.hold?.end();
 	}
+	for (const t of m.punchTimers.values()) clearTimeout(t);
+	for (const ac of m.punching.values()) ac.abort();
 	await Promise.all(poolAll(m.pool).map((c) => goawayRpc(c, GOAWAY.end, { maxWaitMs: CLOSE_NODE_WAIT_MS })));
 }

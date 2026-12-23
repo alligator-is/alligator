@@ -374,8 +374,8 @@ function mdnsConfig(v: unknown, add: (path: string, code: IssueCode, message: st
 	return off;
 }
 
-/** The parts of `"connect"` handled so far (PLANUNG 71; `punch` follows in 4f.6). */
-export const CONNECT_KEYS = ["pkarr", "lookup", "keep"] as const;
+/** The parts of `"connect"` (PLANUNG 71). */
+export const CONNECT_KEYS = ["pkarr", "lookup", "punch", "keep"] as const;
 /** At most this many kept peers (PLANUNG VM9). */
 export const MAX_KEEP = 16;
 
@@ -384,7 +384,7 @@ export const MAX_KEEP = 16;
  * `false` stays `false`: the manager is off (VM19).
  */
 function connectConfig(v: unknown, add: (path: string, code: IssueCode, message: string) => unknown): ConnectConfig | false {
-	const on: ConnectConfig = { pkarr: true, lookup: true, keep: [] };
+	const on: ConnectConfig = { pkarr: true, lookup: true, punch: true, keep: [] };
 	if (v === undefined || v === true) return on;
 	if (v === false) return false;
 	if (typeof v !== "object" || v === null || Array.isArray(v)) {
@@ -395,7 +395,7 @@ function connectConfig(v: unknown, add: (path: string, code: IssueCode, message:
 		if (!(CONNECT_KEYS as readonly string[]).includes(k)) add(`connect.${k}`, "unknown", `unknown key "${k}"`);
 		else if (k === "keep") on.keep = keepList(x, add);
 		else if (typeof x !== "boolean") add(`connect.${k}`, "type", `"connect.${k}" must be true or false`);
-		else on[k as "pkarr" | "lookup"] = x;
+		else on[k as "pkarr" | "lookup" | "punch"] = x;
 	}
 	return on;
 }

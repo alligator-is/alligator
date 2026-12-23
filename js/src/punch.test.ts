@@ -40,7 +40,8 @@ async function overRelay(t: T): Promise<{ a: Awaited<ReturnType<typeof node>>; r
 	const r = await node(t, { relay: { serve: true } }, 40);
 	const relayAddr = `/ip4/127.0.0.1/tcp/${r.addresses[0]!.split(":")[1]}/alg-relay/${r.peer}`;
 	const b = await node(t, { relay: { use: [relayAddr] } }, 41, [await token(41, ["node.relay.reserve", "node.relay.accept"])]);
-	const a = await node(t, {}, 42, [await token(42, ["node.relay.connect", "echo"])]);
+	// hole punching by hand here (nodeHolePunch), not by the manager (VM7)
+	const a = await node(t, { connect: { punch: false } }, 42, [await token(42, ["node.relay.connect", "echo"])]);
 	let relayed: RpcConn | undefined;
 	for (let i = 0; i < 100 && !relayed; i++) relayed = await nodeDial(a, b.peerId, [parseMultiaddr(relayAddr)]).catch(() => new Promise<undefined>((res) => setTimeout(() => res(undefined), 50)));
 	assert.ok(relayed, "over the relay");
