@@ -160,7 +160,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Rust stable
         run: |
-          rustup toolchain install stable --profile minimal
+          rustup toolchain install stable --profile minimal --component rustfmt
           rustup default stable
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
@@ -185,3 +185,5 @@ jobs:
       - run: node interop/run.ts
       # Projects as `alligator new` creates them: built, tested and called in each language (PN1).
       - run: node interop/new.ts
+      # Files of `alligator types`: formatted, built and used for calls in each language (PN1).
+      - run: node interop/types.ts

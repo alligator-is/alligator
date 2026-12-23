@@ -14,7 +14,7 @@ Biscuit-Tokens bestimmen, wer was aufrufen darf. Es gibt drei native Umsetzungen
 | `js/` | TypeScript-Bibliothek, npm-Paket `alligator`, Tests als `*.test.ts` neben dem Code |
 | `go/` | Go-Modul `alligator.is/go` (Paket `alligator`), Programme in `go/cmd/` (u. a. `alligator-node`) |
 | `rust/` | Rust-Bibliothek, Crate `alligator-is` (im Code `alligator`), Tests in `rust/tests/` |
-| `cli/` | Befehl `alligator`, Crate `alligator-is-cli`, Texte de/en in `cli/src/messages.rs`; `cli/templates/`: was `alligator new` schreibt (echter Code mit dem Namen `my-service`) |
+| `cli/` | Befehl `alligator`, Crate `alligator-is-cli`, Texte de/en in `cli/src/messages.rs`; `cli/templates/`: was `alligator new` schreibt (echter Code mit dem Namen `my-service`), `types/` darin: Hilfscode von `alligator types` |
 | `ui/` | Desktop-App: React in `ui/src/`, Rust-Teil in `ui/src-tauri/` (Crate `alligator-ui`) |
 | `interop/` | Prüfungen über alle drei Sprachen |
 | `examples/` | Beispiele (Knoten, Browser) |
@@ -33,7 +33,7 @@ Cargo-Workspace und `target/` liegen im Wurzelordner.
 | App bauen | `cd ui && node node_modules/@tauri-apps/cli/tauri.js build --debug --no-bundle` → `target/debug/alligator-ui.exe` |
 | Abnahme der App | `cd ui && npm run acceptance` (`-- --no-build --profile pq`); die App darf dabei nicht laufen |
 | Website | `cd website && npm ci && npm run build` → `website/out/`; Vorschau `npm run serve` |
-| Interop | `node interop/run.ts` (baut die Treiber selbst); Teile einzeln, z. B. `node interop/websocket.ts`; `node interop/new.ts [--only rust,ts,go]`: Services aus `alligator new` |
+| Interop | `node interop/run.ts` (baut die Treiber selbst); Teile einzeln, z. B. `node interop/websocket.ts`; `node interop/new.ts [--only rust,ts,go]`: Services aus `alligator new`; `node interop/types.ts [--only …]`: Dateien von `alligator types` |
 
 - In einem neuen Worktree fehlen die npm-Pakete: zuerst `npm ci` in `js/` und `ui/`, dann
   `npm run build` in `js/` (das Paket exportiert `js/dist/`; die CLI-Tests lösen `alligator/bin/node` dort auf).
