@@ -20,7 +20,7 @@ import { socketMultiaddr } from "./nat.ts";
 import type { HandshakeConfig } from "./noise.ts";
 import { probeConn } from "./pool.ts";
 import { isRelayed, relayVia, type RelayVia } from "./relay.ts";
-import { callError, closeRpc, closeRpcGracefully, invokeName, notifyName, serveRpc, type RpcConn, type ServiceMethod } from "./rpc.ts";
+import { callError, closeRpc, GOAWAY, goawayRpc, invokeName, notifyName, serveRpc, type RpcConn, type ServiceMethod } from "./rpc.ts";
 import { connectHelloOnce, type SecureConn } from "./transport.ts";
 
 /** Default IDs (SPEC 7.1). */
@@ -337,7 +337,7 @@ export function punchMethods(p: PunchCtx): ServiceMethod[] {
 
 /**
  * A tries a direct connection to the peer of `relayed` (P5–P8, X1–X6), at most 3 times. On
- * success it returns the direct connection and closes the relayed one gracefully.
+ * success it returns the direct connection; the relayed one ends once no call is open on it.
  */
 export async function punchConn(p: PunchCtx, relayed: RpcConn, signal?: AbortSignal): Promise<RpcConn> {
 	if (!p.listen.length || !p.adopt || !relayed.peer) throw alligatorError("punch", "hole punching not ready");
@@ -351,7 +351,8 @@ export async function punchConn(p: PunchCtx, relayed: RpcConn, signal?: AbortSig
 		if (!targets) break;
 		const c = await punchOnce(p, relayed, peer, x, targets, rtt, signal);
 		if (c) {
-			void closeRpcGracefully(relayed, 5_000);
+			// calls still running over the relay finish first (5.2, 13.4)
+			void goawayRpc(relayed, GOAWAY.direct);
 			return c;
 		}
 		signal?.throwIfAborted();

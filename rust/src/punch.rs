@@ -10,8 +10,9 @@ use crate::limits::{NodeShared, serve_conn};
 use crate::multiaddr::{DialTarget, dial_target};
 use crate::nat::{is_nat_method, socket_multiaddr};
 use crate::rpc::{
-    CODE_BAD_REQUEST, CODE_FORBIDDEN, CODE_TOO_MANY, Call, CallError, RpcConfig, RpcConn,
-    ServiceMethod, call_error, close_rpc_gracefully, handler, notify_handler, remote_addr,
+    CODE_BAD_REQUEST, CODE_FORBIDDEN, CODE_TOO_MANY, Call, CallError, DEFAULT_DRAIN_GRACE,
+    GOAWAY_DIRECT, RpcConfig, RpcConn, ServiceMethod, call_error, goaway_rpc, handler,
+    notify_handler, remote_addr,
 };
 use crate::transport::{BoxStream, TransportError, connect_hello_with, tune_tcp};
 use crate::{HandshakeConfig, Hello, NodeSetup, Service};
@@ -497,12 +498,9 @@ pub async fn hole_punch(ctx: &PunchCtx, relayed: &RpcConn) -> Result<RpcConn, Pu
         };
         if let Some(sc) = won {
             // later winners are closed when their task's sender is gone
-            // the pool drains the relayed one with reason 4 (VM6b)
             let conn = crate::run::adopt(node, sc);
-            let relayed = relayed.clone();
-            tokio::spawn(
-                async move { close_rpc_gracefully(&relayed, Duration::from_secs(5)).await },
-            );
+            // calls still running over the relay finish first (5.2, 13.4)
+            goaway_rpc(relayed, GOAWAY_DIRECT, DEFAULT_DRAIN_GRACE, None);
             return Ok(conn);
         }
     }

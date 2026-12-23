@@ -2,19 +2,21 @@
 // runs a complete connection over the items of two duplex calls.
 import assert from "node:assert/strict";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { tokenRefsOf } from "./access.ts";
 import type { TokenBundle } from "./authorizer.ts";
-import { createIdentity, peerIdText } from "./identity.ts";
+import { createIdentity, peerIdText, type PeerId } from "./identity.ts";
 import { serveNode } from "./limits.ts";
 import { multiaddrText, parseMultiaddr, relayBase } from "./multiaddr.ts";
 import { connectAddrsWith } from "./dial.ts";
 import { heldDir, saveHeld } from "./node.ts";
-import { relayConnect, relayListen } from "./relay.ts";
+import { createKeyCache } from "./pq.ts";
+import { relayConnect, relayListen, relayMethods } from "./relay.ts";
 import { createRoot, issueToken, rootIdText } from "./roots.ts";
-import { closeRpc, closeRpcGracefully, createService, invokeName, isCallError, openStreamName, serveRpc, streamRecv, type RpcConn } from "./rpc.ts";
+import { closeRpc, closeRpcGracefully, createService, invokeName, isCallError, openStreamName, serveRpc, streamRecv, type RpcConn, type ServiceMethod } from "./rpc.ts";
 import { nodeDial, runNode } from "./run.ts";
 import { connectHello, type SecureConn } from "./transport.ts";
 
@@ -98,6 +100,36 @@ test("a call through the relay (R3–R8)", async (t) => {
 	again.catch(() => {});
 	await listening;
 	server.close();
+});
+
+// The first connection in profile pq only fetches the static key: its end must not overtake
+// HELLO_R with the key (found in 4c.9 in Go).
+test("first contact in profile pq through the relay (4.1)", async (t) => {
+	const ac = new AbortController();
+	t.after(() => ac.abort());
+	const hs = (own: number, remote?: PeerId) => ({ profile: "pq" as const, appKey: "test", seed: seed(own), keys: createKeyCache(), ...(remote && { remote }) });
+	const pqPeer = (own: number) => createIdentity(seed(own), "pq").peerId;
+	const serve = (own: number, methods: ServiceMethod[]) => {
+		const server = serveNode(createService(methods), { accept: { handshake: hs(own), failureDelayMs: 0 } });
+		t.after(() => void server.close());
+		return server;
+	};
+	const relay = serve(0x30, relayMethods()); // without checking rights
+	await new Promise<void>((res) => relay.listen(0, "127.0.0.1", res));
+	const port = (relay.address() as AddressInfo).port;
+	const dialRelay = async (own: number) => {
+		const c = serveRpc(await connectHello({ host: "127.0.0.1", port }, hs(own, pqPeer(0x30)), { features: 0n, tokenRefs: [] }), undefined, {});
+		t.after(() => closeRpc(c));
+		return c;
+	};
+	const bRel = await dialRelay(0x31);
+	await new Promise<void>((reserved, failed) => relayListen(bRel, serve(0x31, []), ac.signal, reserved).catch(failed));
+	const aRel = await dialRelay(0x32);
+	for (let i = 0; i < 5; i++) {
+		// each time with an empty key cache
+		const sc = await relayConnect(aRel, hs(0x32, pqPeer(0x31)), { features: 0n, tokenRefs: [] });
+		sc.socket.destroy();
+	}
 });
 
 test("without serve the relay methods are missing (R1)", async (t) => {

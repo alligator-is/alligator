@@ -422,6 +422,9 @@ func AcceptHelloFor(conn net.Conn, cfg AcceptConfig, local Hello, check func(Hel
 	if hc.Profile == ProfilePQ {
 		if pq == nil {
 			// Only exchange of a static key: no frames, close immediately (4.1).
+			if rc, ok := sc.Conn.(*relayConn); ok {
+				rc.closeAfterSending(HandshakeTimeout / 2)
+			}
 			sc.Conn.Close()
 			return nil, ErrHandshake
 		}

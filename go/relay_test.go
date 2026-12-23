@@ -105,6 +105,61 @@ func TestCallThroughTheRelay(t *testing.T) {
 	}
 }
 
+// First contact in profile pq over a relay (4.1, 13.3): the first connection only fetches the
+// static key. Its end must not overtake HELLO_R with the key (found in 4c.9: a hard close sent
+// CANCEL at once, and the relay dropped what it had not passed on yet).
+func TestKeyFetchThroughTheRelay(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+	defer cancel()
+	hc := func(seed byte, remote PeerID) HandshakeConfig {
+		return HandshakeConfig{Profile: ProfilePQ, AppKey: "test", Seed: seedOf(seed), Remote: remote, Keys: NewKeyCache(0)}
+	}
+	pqPeer := func(seed byte) PeerID {
+		id, err := NewIdentity(seedOf(seed), ProfilePQ)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return id.PeerID
+	}
+	serve := func(ln net.Listener, seed byte, methods []ServiceMethod) {
+		svc, err := NewService(methods)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { ln.Close() })
+		go ServeListener(ctx, ln, svc, NodeConfig{Accept: AcceptConfig{Handshake: hc(seed, ""), FailureDelay: -1}})
+	}
+	tcp, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	serve(tcp, 30, RelayMethods()) // the relay, without checking rights
+	dial := func(seed byte) *RPCConn {
+		sc, err := DialHello(ctx, "tcp", tcp.Addr().String(), hc(seed, pqPeer(30)), Hello{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		c := ServeRPC(sc, nil, RPCConfig{})
+		t.Cleanup(func() { CloseRPC(c) })
+		return c
+	}
+	reserved := make(chan struct{})
+	ln, err := RelayListen(ctx, dial(31), func() { close(reserved) })
+	if err != nil {
+		t.Fatal(err)
+	}
+	serve(ln, 31, nil)
+	<-reserved
+	aRel := dial(32)
+	for i := range 5 { // each time with an empty key cache
+		sc, err := RelayConnect(ctx, aRel, hc(32, pqPeer(31)), Hello{})
+		if err != nil {
+			t.Fatalf("first contact %d: %v", i, err)
+		}
+		sc.Conn.Close()
+	}
+}
+
 func TestRelayOffByDefault(t *testing.T) {
 	_, dial := loadNode(t, "")
 	c := dial(31, `right("node.relay.reserve");`)
@@ -192,6 +247,7 @@ func heldNode(t *testing.T, extra string, seed byte, code string) *RunningNode {
 	}
 	n, err := RunNode(filepath.Join(dir, "node.json"), RunOptions{Methods: []ServiceMethod{
 		{Name: "echo", ID: 8, Handler: func(_ context.Context, c Request) (any, error) { return c.Args[0], nil }},
+		{Name: "slow", ID: 9, Handler: func(context.Context, Request) (any, error) { time.Sleep(time.Second); return "done", nil }},
 	}})
 	if err != nil {
 		t.Fatal(err)
@@ -208,7 +264,7 @@ func TestHolePunchGivesADirectConnection(t *testing.T) {
 	r, _ := loadNode(t, `, "relay": {"serve": true}`)
 	relayAddr := "/ip4/127.0.0.1/tcp/" + r.Addresses[0][strings.LastIndex(r.Addresses[0], ":")+1:] + "/alg-relay/" + r.Peer
 	b := heldNode(t, `, "relay": {"use": ["`+relayAddr+`"]}`, 31, `right("node.relay.reserve"); right("node.relay.accept");`)
-	code := `right("node.relay.connect"); right("echo");`
+	code := `right("node.relay.connect"); right("echo"); right("slow");`
 	// hole punching by hand here (HolePunch), not by the manager (VM7)
 	a := heldNode(t, `, "connect": {"punch": false}`, 32, code)
 	// A dials as a node, with its own tokens from held/ (D4)
@@ -253,6 +309,10 @@ func TestHolePunchGivesADirectConnection(t *testing.T) {
 	case <-time.After(5 * time.Second):
 		t.Fatal("B did not dial after node.nat.sync")
 	}
+	// a call that runs over the relay meanwhile still gets its answer (13.4; finding of 4c.9)
+	slow := make(chan error, 1)
+	go func() { _, err := InvokeName(ctx, relayed, "slow", nil); slow <- err }()
+	time.Sleep(50 * time.Millisecond)
 	direct, err := HolePunch(ctx, a, relayed)
 	if err != nil {
 		t.Fatal("hole punch:", err)
@@ -262,6 +322,9 @@ func TestHolePunchGivesADirectConnection(t *testing.T) {
 	}
 	if v, err := InvokeName(ctx, direct, "echo", []any{"direct"}); err != nil || v != "direct" {
 		t.Fatal("echo:", v, err)
+	}
+	if err := <-slow; err != nil {
+		t.Fatal("the call over the relay:", err)
 	}
 	select { // the relayed connection is closed gently (P7): at once, nothing is open on it
 	case <-RPCDone(relayed):
