@@ -227,6 +227,53 @@ async fn closed_mode_defers_present_admits() {
     assert_eq!(call.await.unwrap(), Ok(Value::Text("later".into())));
 }
 
+/// `$goaway` loses no deferred call (6.6, 8.10).
+#[tokio::test]
+async fn goaway_loses_no_deferred_call() {
+    let svc = service();
+    let a = access(false, None, Duration::from_secs(2));
+    let (addr, mut conns) = start_with(a.clone(), svc.clone()).await;
+    let call = |c: &RpcConn, arg: &str| {
+        let (c, args) = (c.clone(), vec![Value::Text(arg.into())]);
+        tokio::spawn(async move { invoke(&c, 8, args).await })
+    };
+    async fn until(what: &str, cond: impl Fn() -> bool) {
+        for _ in 0..600 {
+            if cond() {
+                return;
+            }
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+        panic!("{what}: not in time");
+    }
+    let duplicate = |c: &RpcConn| goaway_rpc(c, GOAWAY_DUPLICATE, DEFAULT_DRAIN_GRACE, None);
+    // the own $goaway: the call did not run and may be repeated elsewhere
+    let c = dial(&addr, &svc, vec![], vec![]).await;
+    let refused = call(&c, "a");
+    let server = conns.recv().await.unwrap();
+    until("call waits", || open_calls(&server) == 1).await;
+    duplicate(&server);
+    assert_eq!(code(refused.await.unwrap()), CODE_GOING_AWAY);
+    rpc_done(&server).await;
+    // the $goaway of the caller: its call still runs
+    let c = dial(&addr, &svc, vec![], vec![]).await;
+    let answer = call(&c, "b");
+    let server = conns.recv().await.unwrap();
+    until("call waits", || open_calls(&server) == 1).await;
+    duplicate(&c);
+    until("$goaway", || goaway_received(&server).is_some()).await;
+    let peer = id(&S1);
+    let added = add_token(
+        &mut a.authorizer.lock().unwrap(),
+        &peer.0,
+        &token(&peer, &["echo"]),
+    );
+    assert_eq!(added, AddResult::Ok);
+    admit_if_tokens(&server);
+    assert_eq!(answer.await.unwrap(), Ok(Value::Text("b".into())));
+    rpc_done(&c).await;
+}
+
 /// What arrives for a deferred call is kept, a cancelled one never runs (6.2, 8.10).
 #[tokio::test]
 async fn stream_of_a_deferred_call_is_kept() {

@@ -53,6 +53,16 @@ pub(crate) fn hold_frame(
     Ok(None)
 }
 
+/// Takes all calls off the waiting ones whose turn has not come and gives their IDs.
+pub(crate) fn take_all_waiting(c: &RpcConn, st: &mut State) -> Vec<u64> {
+    let waiting = st.pending.iter().filter(|w| !w.started);
+    let ids: Vec<u64> = waiting.map(|w| w.id).collect();
+    for id in &ids {
+        take_waiting(c, st, *id);
+    }
+    ids
+}
+
 /// Takes a call off the waiting ones, frees its bytes in the budget and gives what arrived for it.
 pub(crate) fn take_waiting(c: &RpcConn, st: &mut State, id: u64) -> Vec<Frame> {
     let Some(i) = st.pending.iter().position(|w| w.id == id) else {

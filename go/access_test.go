@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/ed25519"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"iter"
 	"os"
@@ -153,6 +154,50 @@ func TestAccessClosedModeDefersCalls(t *testing.T) {
 	if v := <-res; v != "later" {
 		t.Fatal(v)
 	}
+}
+
+// $goaway loses no deferred call (6.6, 8.10).
+func TestAccessGoawayKeepsDeferredCalls(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	svc := accessService(t)
+	a := newAccess(t, false, "", 2*time.Second)
+	n := startNode(t, svc, RPCConfig{Access: a}, Limits{})
+	call := func(c *RPCConn, arg string) chan any {
+		res := make(chan any, 1)
+		go func() {
+			v, err := Invoke(ctx, c, 8, []any{arg})
+			if err != nil {
+				v = err
+			}
+			res <- v
+		}()
+		return res
+	}
+	// the own $goaway: the call did not run and may be repeated elsewhere
+	c := dialAccess(t, n, svc, nil, nil)
+	res, server := call(c, "a"), <-n.conns
+	waitUntil(t, "call waits", func() bool { return OpenCalls(server) == 1 })
+	GoawayRPC(server, GoawayDuplicate, 0, 0)
+	var ce *CallError
+	if err, _ := (<-res).(error); !errors.As(err, &ce) || ce.Code != CodeGoingAway {
+		t.Fatal(err)
+	}
+	<-RPCDone(server)
+	// the $goaway of the caller: its call still runs
+	c = dialAccess(t, n, svc, nil, nil)
+	res, server = call(c, "b"), <-n.conns
+	waitUntil(t, "call waits", func() bool { return OpenCalls(server) == 1 })
+	GoawayRPC(c, GoawayDuplicate, 0, 0)
+	waitUntil(t, "$goaway arrived", func() bool { _, ok := GoawayReceived(server); return ok })
+	if r := AddToken(a.Authorizer, clientID(t), accessToken(t, clientID(t), "echo")); r != "ok" {
+		t.Fatal(r)
+	}
+	admitIfTokens(server)
+	if v := <-res; v != "b" {
+		t.Fatal(v)
+	}
+	<-RPCDone(c)
 }
 
 // What arrives for a deferred call is kept, a cancelled one never runs (6.2, 8.10).

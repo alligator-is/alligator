@@ -19,7 +19,7 @@ const (
 )
 
 // SendGoaway sends $goaway once (NOTIFY to ID 2^20). From now on CALLs of the other side get
-// 421 and no new own calls start. The responder sends it only once the initiator is live (B7).
+// 421, also those that wait for the admission, and no new own calls start. The responder sends it only once the initiator is live (B7).
 func SendGoaway(c *RPCConn, reason uint64) {
 	c.mu.Lock()
 	if c.goawaySent || Closed(c) {
@@ -31,8 +31,12 @@ func SendGoaway(c *RPCConn, reason uint64) {
 		goneAway(c)
 	}
 	hook := goingAwayHook(c, !c.goawayRecv)
+	waiting := takeWaiting(c)
 	c.mu.Unlock()
 	hook()
+	for _, w := range waiting {
+		sendError(c, w.call.ID, CodeGoingAway) // did not run: may go elsewhere (VM11)
+	}
 	f := Frame{Type: FrameNotify, Method: MethodGoaway, Args: []any{reason}}
 	if MayInitiate(c.SC) {
 		send(c, f)
@@ -126,7 +130,7 @@ func goingAwayHook(c *RPCConn, first bool) func() {
 // quietToClose: nothing open and (the other side's $goaway is there or nothing came or
 // went for grace); c.mu is locked.
 func quietToClose(c *RPCConn, grace time.Duration) bool {
-	return len(c.in) == 0 && len(c.out) == 0 && c.notes == 0 && (c.goawayRecv || time.Since(c.last) >= grace)
+	return openCalls(c) == 0 && (c.goawayRecv || time.Since(c.last) >= grace)
 }
 
 // startClosing watches a connection that goes away and closes it gracefully as soon as
@@ -142,7 +146,7 @@ func startClosing(c *RPCConn, grace, maxWait time.Duration) {
 	}
 	if c.watching && maxWait <= 0 {
 		// already watched: after $goaway on both sides with nothing open, at once
-		now := c.goawaySent && c.goawayRecv && len(c.in) == 0 && len(c.out) == 0 && c.notes == 0
+		now := c.goawaySent && c.goawayRecv && openCalls(c) == 0
 		c.mu.Unlock()
 		if now {
 			go CloseRPCGracefully(c, DefaultDrainGrace)
@@ -238,7 +242,6 @@ func BufferedBytes(c *RPCConn) int {
 // calls closes (SPEC 5.2).
 const DefaultDrainGrace = 2 * time.Second
 
-// OpenCalls counts open calls in both directions, NOTIFY handlers included.
 // LoadCalls counts the open incoming calls of the application, for open in node.load.* (13.5,
 // PLANUNG BA7): without protocol methods, admin.… and node.…, without own calls and notify
 // handlers.
@@ -254,10 +257,17 @@ func LoadCalls(c *RPCConn) int {
 	return n
 }
 
+// OpenCalls counts open calls in both directions, NOTIFY handlers and calls that wait for the
+// admission (8.10) included.
 func OpenCalls(c *RPCConn) int {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	return len(c.in) + len(c.out) + c.notes
+	return openCalls(c)
+}
+
+// openCalls is OpenCalls while c.mu is locked.
+func openCalls(c *RPCConn) int {
+	return len(c.in) + len(c.out) + c.notes + len(c.pending)
 }
 
 // Draining says whether the connection is being drained.

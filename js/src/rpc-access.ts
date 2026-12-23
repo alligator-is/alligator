@@ -18,7 +18,7 @@ import type * as LookupFns from "./lookup.ts";
 import { type RpcConn, closeRpc } from "./rpc.ts";
 import { callError, isCallError, type ServiceMethod } from "./rpc-service.ts";
 import { sendFrame } from "./rpc-calls.ts";
-import { releaseBytes } from "./goaway.ts";
+import { refuseWaiting, releaseBytes } from "./goaway.ts";
 import { handleCall, handleFrame } from "./rpc-inbound.ts";
 import { invoke } from "./rpc-outbound.ts";
 import { openStream, streamResult, streamCancel, items } from "./stream.ts";
@@ -162,12 +162,7 @@ export function startAccess(c: RpcConn): void {
 function refuse(c: RpcConn): void {
 	if (c.admitted || c.closed) return;
 	c.refused = true;
-	const pending = c.pending;
-	c.pending = [];
-	for (const p of pending) {
-		releaseBytes(c, p, p.held);
-		sendFrame(c, { type: "error", id: p.id, code: CODE.forbidden });
-	}
+	refuseWaiting(c, CODE.forbidden);
 }
 
 /** Admit: process deferred CALLs now. */

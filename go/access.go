@@ -355,12 +355,9 @@ func refuse(c *RPCConn) {
 		return
 	}
 	c.refused = true
-	pending := c.pending
-	for _, w := range pending {
-		dropWaiting(c, w)
-	}
+	waiting := takeWaiting(c)
 	c.mu.Unlock()
-	for _, w := range pending {
+	for _, w := range waiting {
 		sendError(c, w.call.ID, CodeForbidden)
 	}
 }
