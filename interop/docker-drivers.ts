@@ -1,6 +1,6 @@
 /**
- * What the Docker environments (docker-nat.ts, docker-ws.ts) share: the drivers in Go and Rust,
- * built for Linux.
+ * What docker-nat.ts, docker-ws.ts and k8s-mdns.ts share: the drivers in Go and Rust, built for
+ * Linux.
  */
 import { spawn, type SpawnOptions } from "node:child_process";
 import { chmodSync } from "node:fs";
