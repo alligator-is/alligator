@@ -5408,6 +5408,9 @@ meinefirma/                  alligator new project meinefirma
   Fernsteuerung. Dafür reicht das Vorhandene: Verbindung ohne offenen Port (13.3, 13.4),
   Gegen-Token mit `invite create --mutual` und Bestätigung mit `--confirm` (2). In der Vorlage
   darf zuerst niemand etwas aufrufen; bei heiklen Methoden fragt die App den Benutzer jedes Mal.
+- **Methoden getrennt vom Start:** Die Vorlagen legen die Methoden in eine eigene Datei (z. B.
+  `methods.ts`, `src/methods.rs`, `methods.go`), der Start des Knotens in eine andere. So kann eine
+  App dieselben Methoden wie ein Service der gleichen Sprache anbieten, ohne Code zu verdoppeln.
 
 **Befehle:**
 
