@@ -569,4 +569,4 @@ Phase 3b (Admin-API, Schritte in PLANUNG.md, Abschnitt 5b):
   Quellen, Wettlauf und Zustände des Managers. Dabei behoben: `limits.dials` gilt auch mit
   `"connect": false`; ein pausierter Anbieter der Lastverteilung blieb nach einem abgebrochenen
   Testaufruf für immer pausiert; `admin.config.get` zeigt auch `nat`, `portMapping` und `relay`.
-  Konfig-Vektoren jetzt 164 Fälle. Offen: Abnahme in Docker (4f.8). SPEC 0.110.
+  Konfig-Vektoren jetzt 164 Fälle. Offen: Abnahme in Docker (4f.8). SPEC 0.111.

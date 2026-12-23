@@ -4542,7 +4542,7 @@ Knoten liest jetzt auch in Tests alle 30 s die echten Schnittstellen; alle Läuf
 (10) Siehe CI13: Wartezeiten nehmen jetzt eine monotone Uhr, auch die Sperrzeit des
 Netzwechsels.
 
-Erledigt 4f.9 (2026-12-23, SPEC 0.110): Verbindungsmanager in der SPEC. Verglichen wurde jede
+Erledigt 4f.9 (2026-12-23, SPEC 0.111): Verbindungsmanager in der SPEC. Verglichen wurde jede
 Aussage mit dem Code in TS, Go und Rust; maßgeblich war der Code. Neu geschrieben sind 5.2, der
 Teil `$goaway` in 6.6 und in 13.1 Funktionen, Ablauf, Quellen, Wettlauf und Zustände; nachgezogen
 2, 5, 6.4, 7.1, 9.2, 11.4, 13.2 bis 13.5, A.2, A.5 und die Anhänge B und C. 14.2 stimmte schon.

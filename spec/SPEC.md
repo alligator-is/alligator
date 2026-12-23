@@ -1,4 +1,4 @@
-# Alligator v2 – Protokoll-Spezifikation (Entwurf 0.110)
+# Alligator v2 – Protokoll-Spezifikation (Entwurf 0.111)
 
 Ziel: sicheres Peer-to-Peer-RPC mit **minimalem Traffic**, nativ implementierbar in
 Rust, Go und JS/TS ohne FFI. Nachfolger von Alligator 1.x (secret-handshake +
@@ -908,7 +908,7 @@ ohne Absprache, der Reihe nach:
 - Verbindungen über den lokalen Transport (11.1) stehen außerhalb dieser Regel: Sie werden
   nicht abgebaut und verdrängen keine andere. Bevorzugt wird eine nur, wenn es keine über das
   Netz gibt.
-- **Abbau** (seit 0.110): Die Seite sendet `$goaway` (6.6), mit Grund 4, wenn eine Verbindung
+- **Abbau** (seit 0.111): Die Seite sendet `$goaway` (6.6), mit Grund 4, wenn eine Verbindung
   über ein Relay einer direkten weicht, sonst mit Grund 2. Laufende Aufrufe enden normal.
   Haben beide Seiten `$goaway` gesagt und ist kein Aufruf mehr offen, schließt die Verbindung
   sofort; kommt von der Gegenseite kein `$goaway`, erst nach 2 s ohne offene Aufrufe und ohne
@@ -1191,7 +1191,7 @@ ERROR [4,5,499]          ──────────▶
 | 400  | Protokollverletzung im Aufruf / ungültige Argumente |
 | 403  | keine Berechtigung                        |
 | 404  | unbekannte Methode                        |
-| 421  | nicht angenommen: Der Aufgerufene hat auf dieser Verbindung schon `$goaway` gesagt (6.6). Der Handler lief nicht; der Aufruf darf auf einer anderen Verbindung oder bei einem anderen Anbieter wiederholt werden, auch wenn er nicht idempotent ist. Auch lokal für neue eigene Aufrufe nach einem `$goaway` (seit 0.110) |
+| 421  | nicht angenommen: Der Aufgerufene hat auf dieser Verbindung schon `$goaway` gesagt (6.6). Der Handler lief nicht; der Aufruf darf auf einer anderen Verbindung oder bei einem anderen Anbieter wiederholt werden, auch wenn er nicht idempotent ist. Auch lokal für neue eigene Aufrufe nach einem `$goaway` (seit 0.111) |
 | 429  | zu viele offene Aufrufe (Abschnitt 6.5)   |
 | 499  | vom Aufrufer abgebrochen                  |
 | 500  | Fehler im Handler                         |
@@ -1249,7 +1249,7 @@ darum auch sanft schließen können (`closeRpcGracefully` / `CloseRPCGracefully`
    Daten, die unterwegs sind.
 3. Kommt das Ende nicht bis zur Frist, schließt sie hart.
 
-**`$goaway`** (seit 0.110; ID 2^20, 7.1): Vor dem sanften Schließen sagt eine Seite an, dass
+**`$goaway`** (seit 0.111; ID 2^20, 7.1): Vor dem sanften Schließen sagt eine Seite an, dass
 sie auf dieser Verbindung keine Aufrufe mehr annimmt. So geht kein Aufruf verloren, der gerade
 unterwegs ist. Es ist ein `NOTIFY` mit einem Grund, höchstens eines je Richtung:
 
@@ -1347,7 +1347,7 @@ eines Dienstes ab, und ein Aufruf einer solchen ID ohne definierte Methode gibt 
 | 5  | `$present`    | 0    | `[[* token-ref]]`           | `null` (nach der Prüfung)        | immer        |
 | 6  | `$ping`       | 0    | `[]`                        | `null` (4)                       | immer        |
 | 7  | `$invite`     | 0    | `[code: bstr .size 16, ? back: [root-id, token-result]]` (`back` seit 0.85) | `[root-id, token-result]` (2, seit 0.84) | immer², nur über das Netz und nur mit `invite` (11.4) |
-| 2^20 | `$goaway`   | 4    | `[grund: uint]` (6.6)       | – (keine Antwort)                | immer (seit 0.110) |
+| 2^20 | `$goaway`   | 4    | `[grund: uint]` (6.6)       | – (keine Antwort)                | immer (seit 0.111) |
 
 ¹ Im geschlossenen Modus (Abschnitt 8.10) erst, wenn der Peer zugelassen ist.
 ² Auch vor der Zulassung, mit eigenen Bremsen (9.2).
@@ -1380,7 +1380,7 @@ eines Dienstes ab, und ein Aufruf einer solchen ID ohne definierte Methode gibt 
   `back must be a token-result`), `back rejected: <grund>`; jede Ablehnung `403` `invite`;
   die Bremsen `429` `too many invite attempts`. `back` ist das Gegen-Token (2, PLANUNG
   EL15, IC1); ohne Bit `mutual` übergeht A es. `token-result` wie bei `$token` (8.11).
-- `$goaway` (seit 0.110, 6.6, PLANUNG VM11) verarbeitet ein Knoten immer, auch vor der
+- `$goaway` (seit 0.111, 6.6, PLANUNG VM11) verarbeitet ein Knoten immer, auch vor der
   Zulassung und ohne Prüfung der Rechte. Ein zweites auf derselben Verbindung übergeht er. Als
   `CALL` gibt die ID wie jede ohne Methode dieser Art `ERROR 404`.
 - `$describe` liefert die Beschreibungen, die nicht ins Manifest gehören (Abschnitt 7),
@@ -3344,7 +3344,7 @@ zentralen Load-Balancer.
   Watch. Die Dauer bis `DONE` misst er nur bei kind 0. Kein passender Anbieter: `503`
   (mit verlangten Gruppen nennt die Meldung sie). Weitere Optionen des Verteilers (0.95):
   `must` (Vorgabe für jeden seiner Aufrufe) und `trustGroupsFrom` (siehe Gruppen und
-  Zonen unten). `closeBalancer` (seit 0.110 sanft) schließt nur die Verbindungen, die der
+  Zonen unten). `closeBalancer` (seit 0.111 sanft) schließt nur die Verbindungen, die der
   Verteiler selbst gewählt hat: `$goaway` mit Grund 0, höchstens 2 s für laufende Aufrufe,
   dann sanft (6.6); es kehrt zurück, wenn sie zu sind. Verbindungen der Anwendung oder des
   Knotens bleiben offen.
@@ -3624,7 +3624,7 @@ zentralen Load-Balancer.
   getestet; scheitert dieser, wieder 30 s, gelingt er, zählt der Anbieter wieder normal.
   Während des Testaufrufs gilt er weiter als pausiert. Nach `429` wird er 5 s gemieden.
   `421` (6.4) sagt nichts über den Anbieter, nur über die Verbindung: Es zählt weder als Fehler
-  noch als Erfolg (seit 0.110). Endet der Testaufruf ohne Aussage über den Anbieter (`421`,
+  noch als Erfolg (seit 0.111). Endet der Testaufruf ohne Aussage über den Anbieter (`421`,
   Abbruch durch den Aufrufer, `notify` ohne Antwort), ist der nächste Aufruf der Testaufruf.
   Jeder andere Ausgang setzt die Zählung der Fehler zurück.
 - **Wiederholen bei einem anderen Anbieter**: wenn der Aufruf sicher nicht ausgeführt
@@ -3841,7 +3841,7 @@ Die Admin-API (11.1) hat dafür zwei Methoden:
    Unabhängig davon **Phase 4f, Verbindungsmanager** (13.1, PLANUNG „Phase 4f“; 4f.1 ✅ `$goaway` und
    `421`, 4f.2 ✅ Pool im Knoten, 4f.3 ✅ 0.100 Adressen finden, 4f.4 ✅ 0.101 Wartezeit und
    Grenzen, 4f.5 ✅ 0.102 Dauerhafte Peers, 4f.6 ✅ 0.108 Direkt statt Relay, 4f.7 ✅ 0.109
-   Netzwechsel, 4f.8 Abnahme in Docker, 4f.9 ✅ 0.110 Übernahme in diese Spezifikation).
+   Netzwechsel, 4f.8 Abnahme in Docker, 4f.9 ✅ 0.111 Übernahme in diese Spezifikation).
 5. **Oberfläche `alligator ui`** als Desktop-App mit **Tauri** (Rust) und **React**: Netz,
    Peers und Tokens, Gruppen, Knoten, Methoden aufrufen, Knoten starten. Die App bindet
    die Rust-Bibliothek direkt ein (Root-Datei, Tokens, Widerrufe, Tickets, Admin-Client,
@@ -5083,7 +5083,7 @@ Im Code geprüft (nach der Abnahme Phase 3b, 2026-12-21):
 - Die Befehlszeile nimmt lokal `admin.seed`, wenn es die Datei gibt (11): `admin.peers`
   zeigt lokal dieselbe Peer-ID wie über das Netz.
 
-Im Code geprüft (Phase 4f, Verbindungsmanager, 0.110, 2026-12-23):
+Im Code geprüft (Phase 4f, Verbindungsmanager, 0.111, 2026-12-23):
 - `$goaway` und `421` in allen drei Sprachen: Ein `CALL`, der das `$goaway` kreuzt, bekommt
   `421`, und der Handler lief nicht; laufende Aufrufe enden normal; Leerlauf und sanftes
   Schließen senden den richtigen Grund.
@@ -5179,7 +5179,7 @@ Noch offen:
 - Konfiguration (`vectors/config.json`, erstellt): 24 Fälle für `node.json` mit
   vollständigem Ergebnis bzw. allen Fehlern (Pfad, Code), 14 Texte für `access.datalog`
   mit Facts und kanonischem Text bzw. Zeile des Fehlers (11.4, 8.4). Seit 0.82 auch Roots
-  mit Bereich, seit 0.83 `invite`, seit 0.100 `mdns` und `connect` (0.110: 164 Fälle für
+  mit Bereich, seit 0.83 `invite`, seit 0.100 `mdns` und `connect` (0.111: 164 Fälle für
   `node.json`).
 - Schemas (`vectors/schema.json`, erstellt): 60 Fälle (Schema als JSON, Wert als
   CBOR-Hex) mit erstem Verstoß (Pfad, Grund, Meldung) und die Beschreibungen der
@@ -5295,7 +5295,7 @@ node-config = {"profile": "pq" / "classic", "mode": "closed" / "open", "listen":
                                                           ; seit 0.100, keep und false seit 0.102
                "pkarr": [0*8 tstr], "load": bool, "hw": hw / null,
                "nat": {"observe": bool, "dialback": bool, "punch": bool},
-               "portMapping": bool, "relay": {"serve": bool, "use": [0*4 tstr]},   ; diese drei hier seit 0.110
+               "portMapping": bool, "relay": {"serve": bool, "use": [0*4 tstr]},   ; diese drei hier seit 0.111
                "ws": {"origins": [* tstr], "trustedProxies": [* tstr],
                       "tls": {"cert": tstr, "key": tstr} / null},
                "proxy": tstr / false / null,
@@ -5337,7 +5337,7 @@ privacy-delete = {"deleted": {"tokens": uint, "keys": uint, "invites": uint},   
 
 ; Protokoll-Methoden (Abschnitt 7.1)
 goaway-args    = [? reason: uint]          ; $goaway (6.6), NOTIFY an 2^20; 0 Ende, 1 Leerlauf, 2 doppelt,
-                                           ; 3 Grenze, 4 direkt; fehlend oder unbekannt wie 0; seit 0.110
+                                           ; 3 Grenze, 4 direkt; fehlend oder unbekannt wie 0; seit 0.111
 describe-result = {* tstr => description}
 description    = {? "desc" => tstr, ? "usage" => tstr, ? "args" => schema,
                    ? "item" => schema, ? "input" => schema, ? "result" => schema,
@@ -5385,7 +5385,7 @@ present-args    = [[* token-ref]]
 
 ## Anhang D: Änderungen
 
-### 0.109 → 0.110 (Verbindungsmanager in der Spezifikation, PLANUNG 4f.9)
+### 0.110 → 0.111 (Verbindungsmanager in der Spezifikation, PLANUNG 4f.9)
 
 Beschreibt, was der Code in TS, Go und Rust seit den Schritten 4f.1 bis 4f.7 tut:
 
