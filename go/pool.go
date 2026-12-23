@@ -186,10 +186,6 @@ func settle(p *Pool, key string) {
 
 // PoolAdd adds a connection (own or accepted).
 func PoolAdd(p *Pool, c *RPCConn) {
-	if c.SC.Initiator {
-		// the one in use: the other side may count it from now on, and send too (B7, PLANUNG VM21)
-		send(c, Frame{Type: FramePad})
-	}
 	key := string(c.Peer)
 	p.mu.Lock()
 	if p.closed {
@@ -198,6 +194,11 @@ func PoolAdd(p *Pool, c *RPCConn) {
 		return
 	}
 	p.conns[key] = append(p.conns[key], c)
+	if c.SC.Initiator {
+		// the one in use: the other side may count it from now on, and send too (B7, PLANUNG
+		// VM21). Only now that it is in the pool: the other side may drain an older one at once.
+		send(c, Frame{Type: FramePad})
+	}
 	settle(p, key)
 	p.mu.Unlock()
 	again := func() {

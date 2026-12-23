@@ -258,6 +258,27 @@ func TestPoolNewOneCountsWithFirstMessage(t *testing.T) {
 	mustCall(t, mustPoolGet(t, b.pool, a.id), a.name)
 }
 
+// The other side hears of the connection only once it is in the own pool: it may drain the older
+// one at once, and then nothing must be missing here (PLANUNG 4f.8).
+func TestPoolAddTellsAfterwards(t *testing.T) {
+	a, b := twoPoolNodes(t)
+	c := rawDial(t, a, b, 0)
+	waitFor(t, "b sees it", func() bool { return len(PoolConns(b.pool, a.id)) == 1 })
+	in := PoolConns(b.pool, a.id)[0]
+	a.pool.mu.Lock()
+	added := make(chan struct{})
+	go func() { PoolAdd(a.pool, c); close(added) }()
+	select {
+	case <-in.live:
+		a.pool.mu.Unlock()
+		t.Fatal("b was told before the connection was in the pool of a")
+	case <-time.After(150 * time.Millisecond):
+	}
+	a.pool.mu.Unlock()
+	<-added
+	waitFor(t, "b counts it", func() bool { return PoolPeek(b.pool, a.id) == in })
+}
+
 // A much newer connection replaces the old one, whoever dialed it (SPEC 5.2, PLANUNG 4f.8).
 func TestPoolMuchNewerReplaces(t *testing.T) {
 	a, b := twoPoolNodes(t)
