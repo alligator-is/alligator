@@ -810,6 +810,10 @@ peer-id = varint(Multicodec „ed25519+mlkem768“, Private-Use-Code 0x300001, 4
 - Textform: 110 Zeichen. Damit ist die ID **kein DNS-Label mehr** (≤ 63 Zeichen). Das
   schadet nicht: pkarr verwendet den Ed25519-Schlüssel und mDNS die verdeckte ID (M6).
 - Im Profil `classic` bleibt die 34-Byte-ID.
+- **Keine Registrierung** (entschieden vom Nutzer 2026-12-23): `0x300001` (Peer-ID),
+  `0x300002` (Root-ID) und `0x300003` (`alg-relay`) bleiben dauerhaft im Private-Use-Bereich,
+  den die Tabelle nie vergibt. Alligator-Knoten sprechen nur miteinander und prüfen das Präfix
+  selbst; eine Registrierung brächte nur, dass fremde Multiformats-Werkzeuge die IDs erkennen.
 
 **Handshake** (erweitert SPEC 4.1)
 ```
@@ -1335,7 +1339,7 @@ A ◀════ innere Alligator-v2-Verbindung: Noise IK, pq, Padding, Ende-zu
   dieser Verbindung TCP-Keepalives, z. B. alle 60–120 s: etwa 80–160 KB pro Tag, nur
   für Knoten hinter NAT und nur zum Relay.
 - Adresse im Record: Relay-Adresse plus Relay-Peer-ID plus Ziel. Dafür braucht es
-  einen eigenen Multiaddr-Code (wie bei den Multicodec-Codes zu registrieren), weil
+  einen eigenen Multiaddr-Code (Private-Use wie die Multicodec-Codes), weil
   `/p2p-circuit` an libp2p-Peer-IDs hängt.
 
 ### 10.4 Hole Punching (wie DCUtR)

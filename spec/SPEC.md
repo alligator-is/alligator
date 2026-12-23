@@ -54,8 +54,8 @@ Kompatibilität mit den bisherigen Alligator-Schlüsseln und -Adressen ist **kei
   | `classic` | `0xED 0x01` (Multicodec ed25519-pub) ‖ Ed25519-Public-Key | 34 Byte |
   | `pq` | `0x81 0x80 0xC0 0x01` (varint, Multicodec `0x300001`) ‖ Ed25519-Public-Key ‖ BLAKE2s-256(ML-KEM-`ek`) | 68 Byte |
 
-  - Der Code `0x300001` liegt im Private-Use-Bereich der Multicodec-Tabelle. Eine
-    Registrierung ist zu beantragen; bis dahin gilt dieser Wert.
+  - Der Code `0x300001` liegt im Private-Use-Bereich der Multicodec-Tabelle und gilt
+    dauerhaft.
   - Der Hash bindet den ML-KEM-Schlüssel an die Peer-ID. Wer einen statischen
     Schlüssel erhält, MUSS ihn gegen den Hash prüfen.
   - Andere Präfixe MÜSSEN abgelehnt werden, solange kein weiteres Verfahren
@@ -1940,7 +1940,7 @@ Angreifer einfach den Ed25519-Root-Schlüssel berechnen und sich ein Token für 
 eigene Peer-ID ausstellen. Deshalb sind Roots im Profil `pq` hybrid.
 
 - **Root-ID** (68 Byte) = `0x82 0x80 0xC0 0x01` (varint, Multicodec `0x300002`,
-  Private-Use, Registrierung zu beantragen) ‖ Ed25519-Public-Key ‖
+  Private-Use) ‖ Ed25519-Public-Key ‖
   BLAKE2s-256(ML-DSA-65-Public-Key). Die Root-Liste eines Knotens enthält Root-IDs.
 - **Siegel**: Der Root signiert jedes Token zusätzlich mit ML-DSA-65 (FIPS 204, reine
   Variante, mit Kontext):
@@ -3204,8 +3204,8 @@ A ◀═══════ innere Alligator-v2-Verbindung, Ende-zu-Ende verschl�
   (empfohlen alle 60–120 s), damit die NAT-Zuordnung nicht verfällt. Das kostet etwa
   80–160 KB pro Tag, nur für diese Verbindung.
 - **Relay-Adresse** im Adress-Record: `<Multiaddr des Relays>/alg-relay/<Peer-ID des
-  Relays>`, mit dem Multiaddr-Protokollcode `0x300003` (Private-Use, Registrierung zu
-  beantragen). Das Ziel ist die Peer-ID des Records.
+  Relays>`, mit dem Multiaddr-Protokollcode `0x300003` (Private-Use). Das Ziel
+  ist die Peer-ID des Records.
 - Mehraufwand pro innerem Paket: etwa 25 Byte (Item-Kopf und äußerer Rahmen).
 
 **Relays benutzen** (seit 0.74, PLANUNG U1–U8):
@@ -5142,13 +5142,11 @@ Noch offen:
   geschrieben (kein Linux-Ziel installiert); gelaufen ist nur die Named Pipe. In CI unter
   Linux laufen lassen.
 - Rate-Limit für `$revocations` (8.8, KANN) zusammen mit den übrigen Rate-Limits.
-- Multicodec: Registrierung von `0x300001`/`0x300002` bzw. endgültigen Codes beantragen.
 - CEL: Bibliotheken in allen drei Sprachen vergleichen (gleiche Ergebnisse, Kostengrenze,
   Umgang mit Bytes und CBOR-Werten). Für die Engine in JS zuerst.
 - Graph-Editor: Drawflow, Rete.js, LiteGraph.js ohne Build-Schritt ausprobieren.
 - Hole Punching: Erfolgsquote mit TCP außerhalb der Testumgebung (echte Router,
   Mobilfunk), auch für den reinen Wähl-Modus in TS (seit 0.77).
-- Multiaddr-Code `0x300003` (`alg-relay`) registrieren.
 - YubiKey: ob sich Biscuit-Blöcke mit einem Ed25519-Schlüssel auf dem YubiKey
   signieren lassen.
 
@@ -5434,6 +5432,8 @@ Beschreibt, was der Code in TS, Go und Rust seit den Schritten 4f.1 bis 4f.7 tut
 - **11.4, Anhang C**: `admin.config.get` nennt jetzt auch `nat`, `portMapping` und `relay`, wie
   11.4 es schon verlangte; `node-config` vollständig.
 - **13.2**: Früherer Name der Methoden berichtigt (`nat.*`, `relay.*`).
+- **1, 8.11, 13.3, A.5**: Die Codes `0x300001` bis `0x300003` aus dem Private-Use-Bereich gelten
+  dauerhaft; eine Registrierung ist nicht mehr vorgesehen.
 - `vectors/config.json` jetzt 164 Fälle (neu: Ränder von `mdns`, `connect` und den Grenzen),
   `vectors/balance.json` 7 Abläufe für Ausfälle und 40 Antworten zum Wiederholen (`421`).
 
