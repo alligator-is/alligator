@@ -46,6 +46,12 @@ export type NodeLimits = {
 	keyFetchesPerIp: number;
 	/** Open `node.conn.hold` in the node (PLANUNG VM10); 0 = none. */
 	holds: number;
+	/** Requests to the own DHT per IP (IPv6 /64) and second (2.3, PLANUNG DH16). */
+	dhtRequestsPerIp: number;
+	/** Entries that one IP may bring to the own DHT per minute (DH16). */
+	dhtStoresPerIp: number;
+	/** Entries the node keeps for others in the own DHT (2.2, DH16); 0 = none. */
+	dhtEntries: number;
 };
 
 /** A checked `node.json` (SPEC 11.4) with all default values filled in. */
@@ -108,8 +114,8 @@ export type NodeConfigFile = {
 	/** pkarr relays (SPEC 2): publish the encrypted ticket there; `[]` = off (default, 14.2). */
 	pkarr: string[];
 	/**
-	 * The own DHT (SPEC 2.1, PLANUNG DH1), off by default. So far the key is only read and checked;
-	 * the node does not open a DHT yet.
+	 * The own DHT (SPEC 2.1–2.3, PLANUNG DH1), off by default. So far the node answers and checks
+	 * others; it does not search or publish yet (4d.4).
 	 */
 	dht: DhtConfig;
 	/** Offer `node.load.get` and `node.load.watch` (13.5, 14.2); default `false`. */
@@ -182,6 +188,9 @@ export const LIMIT_RANGES: Record<keyof NodeLimits, [number, number, number]> = 
 	dialsPerIp: [10, 1, 1000],
 	keyFetchesPerIp: [10, 1, 10_000],
 	holds: [256, 0, 65_536],
+	dhtRequestsPerIp: [50, 1, 10_000],
+	dhtStoresPerIp: [30, 1, 10_000],
+	dhtEntries: [10_000, 0, 1_000_000],
 };
 
 /** Default limits: the recommendations from SPEC 9.2. */

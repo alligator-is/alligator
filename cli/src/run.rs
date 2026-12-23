@@ -64,6 +64,13 @@ fn report(io: &mut Io, s: &Started, from: Source) {
     for d in &s.discovery {
         io.out(&msg(io.lang, "runDiscovery", &p!("what" => d)));
     }
+    if let (Some(port), Some(taken)) = (s.dht_port, s.dht_port_taken) {
+        io.err(&msg(
+            io.lang,
+            "runDhtPort",
+            &p!("port" => port, "taken" => taken),
+        ));
+    }
     let line = match from {
         Source::Program(prog) if s.methods > 0 => msg(
             io.lang,
@@ -266,6 +273,8 @@ fn run_rust(path: &Path, io: &mut Io) -> R<()> {
                 discovery: n.discovery.clone(),
                 methods: 0,
                 new_key: n.new_key,
+                dht_port: n.dht_port,
+                dht_port_taken: n.dht_port_taken,
             },
             Source::Node,
         );

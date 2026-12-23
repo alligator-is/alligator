@@ -68,8 +68,9 @@
  * Then interop/balance.ts: a caller in each language distributes calls over providers in all
  * three languages (PLANUNG 4e.4), interop/invite.ts: a node in each language accepts an
  * invitation of a peer in each language (PLANUNG 4c.4), interop/devices.ts: own devices
- * with three real nodes (PLANUNG 4c.6b), and last interop/websocket.ts: WebSocket between
- * all three languages, directly and over a relay (PLANUNG WS.6).
+ * with three real nodes (PLANUNG 4c.6b), interop/websocket.ts: WebSocket between
+ * all three languages, directly and over a relay (PLANUNG WS.6), and last interop/dht.ts:
+ * the UDP service of the own DHT, each language asks each (PLANUNG 4d.3).
  *
  * Run from the project directory:
  *
@@ -109,6 +110,7 @@ function build(): void {
 		["go", ["build", "-o", `bin/peer${exe}`, "./cmd/peer"], "go"],
 		["go", ["build", "-o", `bin/alligator-node${exe}`, "./cmd/alligator-node"], "go"],
 		["go", ["build", "-o", `bin/nattest${exe}`, "./cmd/nattest"], "go"],
+		["go", ["build", "-o", `bin/dhttest${exe}`, "./cmd/dhttest"], "go"],
 		["cargo", ["build", "--quiet", "--bins"], ""],
 	];
 	for (const [cmd, args, cwd] of steps) {
@@ -873,4 +875,10 @@ const devicesFailed = devicesRun.status !== 0;
 console.log("");
 const wsRun = spawnSync(process.execPath, [root + "interop/websocket.ts", "--no-build"], { cwd: root, stdio: "inherit" });
 const wsFailed = wsRun.status !== 0;
-process.exit(!adminFailed && !balanceFailed && scopeFailed === 0 && !inviteFailed && !wsFailed && !devicesFailed && failed.length === 0 && rawFailed.length === 0 && accessFailed.length === 0 && revokeFailed.length === 0 && auditFailed.length === 0 && acceptFailed === 0 && configFailed === 0 && lookupFailed === 0 && mdnsFailed === 0 && pkarrFailed === 0 ? 0 : 1);
+
+// UDP service of the own DHT across languages (interop/dht.ts, PLANUNG 4d.3)
+console.log("");
+const dhtRun = spawnSync(process.execPath, [root + "interop/dht.ts", "--no-build"], { cwd: root, stdio: "inherit" });
+const dhtFailed = dhtRun.status !== 0;
+
+process.exit(!adminFailed && !balanceFailed && scopeFailed === 0 && !inviteFailed && !wsFailed && !devicesFailed && !dhtFailed && failed.length === 0 && rawFailed.length === 0 && accessFailed.length === 0 && revokeFailed.length === 0 && auditFailed.length === 0 && acceptFailed === 0 && configFailed === 0 && lookupFailed === 0 && mdnsFailed === 0 && pkarrFailed === 0 ? 0 : 1);

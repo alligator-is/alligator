@@ -45,7 +45,10 @@
           "dials": 8,
           "dialsPerIp": 10,
           "keyFetchesPerIp": 10,
-          "holds": 256
+          "holds": 256,
+          "dhtRequestsPerIp": 50,
+          "dhtStoresPerIp": 30,
+          "dhtEntries": 10000
         },
         "metadata": 1,
         "local": null,
@@ -172,7 +175,10 @@
           "dials": 8,
           "dialsPerIp": 10,
           "keyFetchesPerIp": 10,
-          "holds": 256
+          "holds": 256,
+          "dhtRequestsPerIp": 50,
+          "dhtStoresPerIp": 30,
+          "dhtEntries": 10000
         },
         "metadata": 0,
         "local": "admin.sock",
@@ -270,7 +276,10 @@
           "dials": 8,
           "dialsPerIp": 10,
           "keyFetchesPerIp": 10,
-          "holds": 256
+          "holds": 256,
+          "dhtRequestsPerIp": 50,
+          "dhtStoresPerIp": 30,
+          "dhtEntries": 10000
         },
         "metadata": 1,
         "local": null,
@@ -362,7 +371,10 @@
           "dials": 8,
           "dialsPerIp": 10,
           "keyFetchesPerIp": 10,
-          "holds": 256
+          "holds": 256,
+          "dhtRequestsPerIp": 50,
+          "dhtStoresPerIp": 30,
+          "dhtEntries": 10000
         },
         "metadata": 1,
         "local": null,
@@ -445,7 +457,10 @@
           "dials": 8,
           "dialsPerIp": 10,
           "keyFetchesPerIp": 10,
-          "holds": 256
+          "holds": 256,
+          "dhtRequestsPerIp": 50,
+          "dhtStoresPerIp": 30,
+          "dhtEntries": 10000
         },
         "metadata": 1,
         "local": null,
@@ -533,7 +548,10 @@
           "dials": 8,
           "dialsPerIp": 10,
           "keyFetchesPerIp": 10,
-          "holds": 256
+          "holds": 256,
+          "dhtRequestsPerIp": 50,
+          "dhtStoresPerIp": 30,
+          "dhtEntries": 10000
         },
         "metadata": 1,
         "local": null,
@@ -627,7 +645,10 @@
           "dials": 8,
           "dialsPerIp": 10,
           "keyFetchesPerIp": 10,
-          "holds": 256
+          "holds": 256,
+          "dhtRequestsPerIp": 50,
+          "dhtStoresPerIp": 30,
+          "dhtEntries": 10000
         },
         "metadata": 1,
         "local": null,
@@ -881,7 +902,10 @@
           "dials": 8,
           "dialsPerIp": 10,
           "keyFetchesPerIp": 10,
-          "holds": 256
+          "holds": 256,
+          "dhtRequestsPerIp": 50,
+          "dhtStoresPerIp": 30,
+          "dhtEntries": 10000
         },
         "metadata": 1,
         "local": null,
@@ -969,7 +993,10 @@
           "dials": 8,
           "dialsPerIp": 10,
           "keyFetchesPerIp": 10,
-          "holds": 256
+          "holds": 256,
+          "dhtRequestsPerIp": 50,
+          "dhtStoresPerIp": 30,
+          "dhtEntries": 10000
         },
         "metadata": 1,
         "local": null,
@@ -1279,7 +1306,10 @@
           "dials": 8,
           "dialsPerIp": 10,
           "keyFetchesPerIp": 10,
-          "holds": 256
+          "holds": 256,
+          "dhtRequestsPerIp": 50,
+          "dhtStoresPerIp": 30,
+          "dhtEntries": 10000
         },
         "metadata": 1,
         "local": null,
@@ -1377,7 +1407,10 @@
           "dials": 8,
           "dialsPerIp": 10,
           "keyFetchesPerIp": 10,
-          "holds": 256
+          "holds": 256,
+          "dhtRequestsPerIp": 50,
+          "dhtStoresPerIp": 30,
+          "dhtEntries": 10000
         },
         "metadata": 1,
         "local": null,
@@ -1470,7 +1503,10 @@
           "dials": 8,
           "dialsPerIp": 10,
           "keyFetchesPerIp": 10,
-          "holds": 256
+          "holds": 256,
+          "dhtRequestsPerIp": 50,
+          "dhtStoresPerIp": 30,
+          "dhtEntries": 10000
         },
         "metadata": 1,
         "local": null,
@@ -1733,7 +1769,10 @@
           "dials": 1,
           "dialsPerIp": 1000,
           "keyFetchesPerIp": 10000,
-          "holds": 256
+          "holds": 256,
+          "dhtRequestsPerIp": 50,
+          "dhtStoresPerIp": 30,
+          "dhtEntries": 10000
         },
         "metadata": 1,
         "local": null,
@@ -1879,7 +1918,10 @@
           "dials": 256,
           "dialsPerIp": 1,
           "keyFetchesPerIp": 1,
-          "holds": 256
+          "holds": 256,
+          "dhtRequestsPerIp": 50,
+          "dhtStoresPerIp": 30,
+          "dhtEntries": 10000
         },
         "metadata": 1,
         "local": null,
@@ -2042,7 +2084,10 @@
           "dials": 8,
           "dialsPerIp": 10,
           "keyFetchesPerIp": 10,
-          "holds": 256
+          "holds": 256,
+          "dhtRequestsPerIp": 50,
+          "dhtStoresPerIp": 30,
+          "dhtEntries": 10000
         },
         "metadata": 1,
         "local": null,
@@ -2141,7 +2186,10 @@
           "dials": 8,
           "dialsPerIp": 10,
           "keyFetchesPerIp": 10,
-          "holds": 256
+          "holds": 256,
+          "dhtRequestsPerIp": 50,
+          "dhtStoresPerIp": 30,
+          "dhtEntries": 10000
         },
         "metadata": 1,
         "local": null,
@@ -2248,7 +2296,10 @@
           "dials": 8,
           "dialsPerIp": 10,
           "keyFetchesPerIp": 10,
-          "holds": 256
+          "holds": 256,
+          "dhtRequestsPerIp": 50,
+          "dhtStoresPerIp": 30,
+          "dhtEntries": 10000
         },
         "metadata": 1,
         "local": null,
@@ -2352,7 +2403,10 @@
           "dials": 8,
           "dialsPerIp": 10,
           "keyFetchesPerIp": 10,
-          "holds": 256
+          "holds": 256,
+          "dhtRequestsPerIp": 50,
+          "dhtStoresPerIp": 30,
+          "dhtEntries": 10000
         },
         "metadata": 1,
         "local": null,
@@ -2459,7 +2513,10 @@
           "dials": 8,
           "dialsPerIp": 10,
           "keyFetchesPerIp": 10,
-          "holds": 256
+          "holds": 256,
+          "dhtRequestsPerIp": 50,
+          "dhtStoresPerIp": 30,
+          "dhtEntries": 10000
         },
         "metadata": 1,
         "local": null,
@@ -2800,7 +2857,10 @@
           "dials": 8,
           "dialsPerIp": 10,
           "keyFetchesPerIp": 10,
-          "holds": 256
+          "holds": 256,
+          "dhtRequestsPerIp": 50,
+          "dhtStoresPerIp": 30,
+          "dhtEntries": 10000
         },
         "metadata": 1,
         "local": null,
@@ -2890,7 +2950,10 @@
           "dials": 8,
           "dialsPerIp": 10,
           "keyFetchesPerIp": 10,
-          "holds": 256
+          "holds": 256,
+          "dhtRequestsPerIp": 50,
+          "dhtStoresPerIp": 30,
+          "dhtEntries": 10000
         },
         "metadata": 1,
         "local": null,
@@ -2978,7 +3041,10 @@
           "dials": 8,
           "dialsPerIp": 10,
           "keyFetchesPerIp": 10,
-          "holds": 256
+          "holds": 256,
+          "dhtRequestsPerIp": 50,
+          "dhtStoresPerIp": 30,
+          "dhtEntries": 10000
         },
         "metadata": 1,
         "local": null,
@@ -3073,7 +3139,10 @@
           "dials": 8,
           "dialsPerIp": 10,
           "keyFetchesPerIp": 10,
-          "holds": 256
+          "holds": 256,
+          "dhtRequestsPerIp": 50,
+          "dhtStoresPerIp": 30,
+          "dhtEntries": 10000
         },
         "metadata": 1,
         "local": null,
@@ -3226,7 +3295,10 @@
           "dials": 8,
           "dialsPerIp": 10,
           "keyFetchesPerIp": 10,
-          "holds": 256
+          "holds": 256,
+          "dhtRequestsPerIp": 50,
+          "dhtStoresPerIp": 30,
+          "dhtEntries": 10000
         },
         "metadata": 1,
         "local": null,
@@ -3314,7 +3386,10 @@
           "dials": 8,
           "dialsPerIp": 10,
           "keyFetchesPerIp": 10,
-          "holds": 256
+          "holds": 256,
+          "dhtRequestsPerIp": 50,
+          "dhtStoresPerIp": 30,
+          "dhtEntries": 10000
         },
         "metadata": 1,
         "local": null,
@@ -3404,7 +3479,10 @@
           "dials": 8,
           "dialsPerIp": 10,
           "keyFetchesPerIp": 10,
-          "holds": 256
+          "holds": 256,
+          "dhtRequestsPerIp": 50,
+          "dhtStoresPerIp": 30,
+          "dhtEntries": 10000
         },
         "metadata": 1,
         "local": null,
@@ -3494,7 +3572,10 @@
           "dials": 8,
           "dialsPerIp": 10,
           "keyFetchesPerIp": 10,
-          "holds": 256
+          "holds": 256,
+          "dhtRequestsPerIp": 50,
+          "dhtStoresPerIp": 30,
+          "dhtEntries": 10000
         },
         "metadata": 1,
         "local": null,
@@ -3585,7 +3666,10 @@
           "dials": 8,
           "dialsPerIp": 10,
           "keyFetchesPerIp": 10,
-          "holds": 256
+          "holds": 256,
+          "dhtRequestsPerIp": 50,
+          "dhtStoresPerIp": 30,
+          "dhtEntries": 10000
         },
         "metadata": 1,
         "local": null,
@@ -3749,7 +3833,10 @@
           "dials": 8,
           "dialsPerIp": 10,
           "keyFetchesPerIp": 10,
-          "holds": 256
+          "holds": 256,
+          "dhtRequestsPerIp": 50,
+          "dhtStoresPerIp": 30,
+          "dhtEntries": 10000
         },
         "metadata": 2,
         "local": null,
@@ -3837,7 +3924,10 @@
           "dials": 8,
           "dialsPerIp": 10,
           "keyFetchesPerIp": 10,
-          "holds": 256
+          "holds": 256,
+          "dhtRequestsPerIp": 50,
+          "dhtStoresPerIp": 30,
+          "dhtEntries": 10000
         },
         "metadata": 1,
         "local": null,
@@ -3940,7 +4030,10 @@
           "dials": 8,
           "dialsPerIp": 10,
           "keyFetchesPerIp": 10,
-          "holds": 256
+          "holds": 256,
+          "dhtRequestsPerIp": 50,
+          "dhtStoresPerIp": 30,
+          "dhtEntries": 10000
         },
         "metadata": 1,
         "local": null,
@@ -4023,7 +4116,10 @@
           "dials": 8,
           "dialsPerIp": 10,
           "keyFetchesPerIp": 10,
-          "holds": 256
+          "holds": 256,
+          "dhtRequestsPerIp": 50,
+          "dhtStoresPerIp": 30,
+          "dhtEntries": 10000
         },
         "metadata": 1,
         "local": null,
@@ -4113,7 +4209,10 @@
           "dials": 8,
           "dialsPerIp": 10,
           "keyFetchesPerIp": 10,
-          "holds": 256
+          "holds": 256,
+          "dhtRequestsPerIp": 50,
+          "dhtStoresPerIp": 30,
+          "dhtEntries": 10000
         },
         "metadata": 1,
         "local": null,
@@ -4204,7 +4303,10 @@
           "dials": 8,
           "dialsPerIp": 10,
           "keyFetchesPerIp": 10,
-          "holds": 256
+          "holds": 256,
+          "dhtRequestsPerIp": 50,
+          "dhtStoresPerIp": 30,
+          "dhtEntries": 10000
         },
         "metadata": 1,
         "local": null,
@@ -4329,7 +4431,10 @@
           "dials": 8,
           "dialsPerIp": 10,
           "keyFetchesPerIp": 10,
-          "holds": 256
+          "holds": 256,
+          "dhtRequestsPerIp": 50,
+          "dhtStoresPerIp": 30,
+          "dhtEntries": 10000
         },
         "metadata": 1,
         "local": null,
@@ -4452,7 +4557,10 @@
           "dials": 8,
           "dialsPerIp": 10,
           "keyFetchesPerIp": 10,
-          "holds": 256
+          "holds": 256,
+          "dhtRequestsPerIp": 50,
+          "dhtStoresPerIp": 30,
+          "dhtEntries": 10000
         },
         "metadata": 2,
         "local": null,
@@ -4545,7 +4653,10 @@
           "dials": 8,
           "dialsPerIp": 10,
           "keyFetchesPerIp": 10,
-          "holds": 256
+          "holds": 256,
+          "dhtRequestsPerIp": 50,
+          "dhtStoresPerIp": 30,
+          "dhtEntries": 10000
         },
         "metadata": 1,
         "local": null,
@@ -4638,7 +4749,10 @@
           "dials": 8,
           "dialsPerIp": 10,
           "keyFetchesPerIp": 10,
-          "holds": 256
+          "holds": 256,
+          "dhtRequestsPerIp": 50,
+          "dhtStoresPerIp": 30,
+          "dhtEntries": 10000
         },
         "metadata": 1,
         "local": null,
@@ -4745,7 +4859,10 @@
           "dials": 8,
           "dialsPerIp": 10,
           "keyFetchesPerIp": 10,
-          "holds": 256
+          "holds": 256,
+          "dhtRequestsPerIp": 50,
+          "dhtStoresPerIp": 30,
+          "dhtEntries": 10000
         },
         "metadata": 1,
         "local": null,
@@ -4979,7 +5096,10 @@
           "dials": 8,
           "dialsPerIp": 10,
           "keyFetchesPerIp": 10,
-          "holds": 256
+          "holds": 256,
+          "dhtRequestsPerIp": 50,
+          "dhtStoresPerIp": 30,
+          "dhtEntries": 10000
         },
         "metadata": 1,
         "local": null,
@@ -5107,7 +5227,10 @@
           "dials": 8,
           "dialsPerIp": 10,
           "keyFetchesPerIp": 10,
-          "holds": 256
+          "holds": 256,
+          "dhtRequestsPerIp": 50,
+          "dhtStoresPerIp": 30,
+          "dhtEntries": 10000
         },
         "metadata": 1,
         "local": null,
@@ -5198,7 +5321,10 @@
           "dials": 8,
           "dialsPerIp": 10,
           "keyFetchesPerIp": 10,
-          "holds": 256
+          "holds": 256,
+          "dhtRequestsPerIp": 50,
+          "dhtStoresPerIp": 30,
+          "dhtEntries": 10000
         },
         "metadata": 1,
         "local": null,
@@ -5394,7 +5520,10 @@
           "dials": 8,
           "dialsPerIp": 10,
           "keyFetchesPerIp": 10,
-          "holds": 256
+          "holds": 256,
+          "dhtRequestsPerIp": 50,
+          "dhtStoresPerIp": 30,
+          "dhtEntries": 10000
         },
         "metadata": 1,
         "local": null,
@@ -5487,7 +5616,10 @@
           "dials": 8,
           "dialsPerIp": 10,
           "keyFetchesPerIp": 10,
-          "holds": 256
+          "holds": 256,
+          "dhtRequestsPerIp": 50,
+          "dhtStoresPerIp": 30,
+          "dhtEntries": 10000
         },
         "metadata": 1,
         "local": null,
@@ -5573,7 +5705,10 @@
           "dials": 8,
           "dialsPerIp": 10,
           "keyFetchesPerIp": 10,
-          "holds": 256
+          "holds": 256,
+          "dhtRequestsPerIp": 50,
+          "dhtStoresPerIp": 30,
+          "dhtEntries": 10000
         },
         "metadata": 1,
         "local": null,
@@ -5810,7 +5945,10 @@
           "dials": 8,
           "dialsPerIp": 10,
           "keyFetchesPerIp": 10,
-          "holds": 256
+          "holds": 256,
+          "dhtRequestsPerIp": 50,
+          "dhtStoresPerIp": 30,
+          "dhtEntries": 10000
         },
         "metadata": 1,
         "local": null,
@@ -5965,7 +6103,10 @@
           "dials": 8,
           "dialsPerIp": 10,
           "keyFetchesPerIp": 10,
-          "holds": 0
+          "holds": 0,
+          "dhtRequestsPerIp": 50,
+          "dhtStoresPerIp": 30,
+          "dhtEntries": 10000
         },
         "metadata": 1,
         "local": null,
@@ -6072,7 +6213,10 @@
           "dials": 8,
           "dialsPerIp": 10,
           "keyFetchesPerIp": 10,
-          "holds": 65536
+          "holds": 65536,
+          "dhtRequestsPerIp": 50,
+          "dhtStoresPerIp": 30,
+          "dhtEntries": 10000
         },
         "metadata": 1,
         "local": null,
@@ -6152,6 +6296,250 @@
       "issues": [
         [
           "limits.holds",
+          "range"
+        ]
+      ]
+    },
+    {
+      "name": "DHT limits",
+      "input": {
+        "v": 1,
+        "seed": "node.seed",
+        "appKey": "mein-netz",
+        "limits": {
+          "dhtRequestsPerIp": 1,
+          "dhtStoresPerIp": 10000,
+          "dhtEntries": 0
+        }
+      },
+      "config": {
+        "v": 1,
+        "seed": "node.seed",
+        "appKey": "mein-netz",
+        "profile": "pq",
+        "listen": [],
+        "announce": null,
+        "roots": [],
+        "mode": "closed",
+        "access": null,
+        "limits": {
+          "connections": 1024,
+          "connectionsPerPeer": 4,
+          "connectionsPerIp": 16,
+          "handshakes": 64,
+          "handshakeRate": 10,
+          "idleTimeoutS": 300,
+          "handlerTimeoutS": 300,
+          "inboundCalls": 64,
+          "bufferedBytes": 8388608,
+          "tokensPerPeer": 8,
+          "tokenSize": 4096,
+          "tokenBlocks": 8,
+          "datalogFacts": 1000,
+          "datalogIterations": 100,
+          "datalogTimeMs": 5,
+          "admissionS": 10,
+          "dials": 8,
+          "dialsPerIp": 10,
+          "keyFetchesPerIp": 10,
+          "holds": 256,
+          "dhtRequestsPerIp": 1,
+          "dhtStoresPerIp": 10000,
+          "dhtEntries": 0
+        },
+        "metadata": 1,
+        "local": null,
+        "adminRemote": false,
+        "trustGroupsFrom": null,
+        "mdns": {
+          "answer": false,
+          "ask": false
+        },
+        "connect": {
+          "pkarr": true,
+          "lookup": true,
+          "punch": true,
+          "keep": []
+        },
+        "peers": {},
+        "pkarr": [],
+        "dht": {
+          "on": false,
+          "mode": "auto",
+          "port": null,
+          "bootstrap": [],
+          "scope": "public",
+          "verify": false,
+          "paths": 1,
+          "perSubnet": 2
+        },
+        "load": false,
+        "nat": {
+          "observe": true,
+          "dialback": true,
+          "punch": true
+        },
+        "portMapping": false,
+        "relay": {
+          "serve": false,
+          "guests": false,
+          "use": []
+        },
+        "hw": null,
+        "invite": null,
+        "ws": {
+          "origins": [],
+          "trustedProxies": [],
+          "tls": null
+        },
+        "proxy": null
+      }
+    },
+    {
+      "name": "DHT limits at the other end",
+      "input": {
+        "v": 1,
+        "seed": "node.seed",
+        "appKey": "mein-netz",
+        "limits": {
+          "dhtRequestsPerIp": 10000,
+          "dhtStoresPerIp": 1,
+          "dhtEntries": 1000000
+        }
+      },
+      "config": {
+        "v": 1,
+        "seed": "node.seed",
+        "appKey": "mein-netz",
+        "profile": "pq",
+        "listen": [],
+        "announce": null,
+        "roots": [],
+        "mode": "closed",
+        "access": null,
+        "limits": {
+          "connections": 1024,
+          "connectionsPerPeer": 4,
+          "connectionsPerIp": 16,
+          "handshakes": 64,
+          "handshakeRate": 10,
+          "idleTimeoutS": 300,
+          "handlerTimeoutS": 300,
+          "inboundCalls": 64,
+          "bufferedBytes": 8388608,
+          "tokensPerPeer": 8,
+          "tokenSize": 4096,
+          "tokenBlocks": 8,
+          "datalogFacts": 1000,
+          "datalogIterations": 100,
+          "datalogTimeMs": 5,
+          "admissionS": 10,
+          "dials": 8,
+          "dialsPerIp": 10,
+          "keyFetchesPerIp": 10,
+          "holds": 256,
+          "dhtRequestsPerIp": 10000,
+          "dhtStoresPerIp": 1,
+          "dhtEntries": 1000000
+        },
+        "metadata": 1,
+        "local": null,
+        "adminRemote": false,
+        "trustGroupsFrom": null,
+        "mdns": {
+          "answer": false,
+          "ask": false
+        },
+        "connect": {
+          "pkarr": true,
+          "lookup": true,
+          "punch": true,
+          "keep": []
+        },
+        "peers": {},
+        "pkarr": [],
+        "dht": {
+          "on": false,
+          "mode": "auto",
+          "port": null,
+          "bootstrap": [],
+          "scope": "public",
+          "verify": false,
+          "paths": 1,
+          "perSubnet": 2
+        },
+        "load": false,
+        "nat": {
+          "observe": true,
+          "dialback": true,
+          "punch": true
+        },
+        "portMapping": false,
+        "relay": {
+          "serve": false,
+          "guests": false,
+          "use": []
+        },
+        "hw": null,
+        "invite": null,
+        "ws": {
+          "origins": [],
+          "trustedProxies": [],
+          "tls": null
+        },
+        "proxy": null
+      }
+    },
+    {
+      "name": "DHT limits out of range",
+      "input": {
+        "v": 1,
+        "seed": "node.seed",
+        "appKey": "mein-netz",
+        "limits": {
+          "dhtRequestsPerIp": 0,
+          "dhtStoresPerIp": 0,
+          "dhtEntries": 1000001
+        }
+      },
+      "issues": [
+        [
+          "limits.dhtEntries",
+          "range"
+        ],
+        [
+          "limits.dhtRequestsPerIp",
+          "range"
+        ],
+        [
+          "limits.dhtStoresPerIp",
+          "range"
+        ]
+      ]
+    },
+    {
+      "name": "DHT limits wrong",
+      "input": {
+        "v": 1,
+        "seed": "node.seed",
+        "appKey": "mein-netz",
+        "limits": {
+          "dhtRequestsPerIp": 10001,
+          "dhtStoresPerIp": 10001,
+          "dhtEntries": -1
+        }
+      },
+      "issues": [
+        [
+          "limits.dhtEntries",
+          "range"
+        ],
+        [
+          "limits.dhtRequestsPerIp",
+          "range"
+        ],
+        [
+          "limits.dhtStoresPerIp",
           "range"
         ]
       ]
@@ -6318,7 +6706,10 @@
           "dials": 8,
           "dialsPerIp": 10,
           "keyFetchesPerIp": 10,
-          "holds": 256
+          "holds": 256,
+          "dhtRequestsPerIp": 50,
+          "dhtStoresPerIp": 30,
+          "dhtEntries": 10000
         },
         "metadata": 2,
         "local": null,
@@ -6406,7 +6797,10 @@
           "dials": 8,
           "dialsPerIp": 10,
           "keyFetchesPerIp": 10,
-          "holds": 256
+          "holds": 256,
+          "dhtRequestsPerIp": 50,
+          "dhtStoresPerIp": 30,
+          "dhtEntries": 10000
         },
         "metadata": 1,
         "local": null,
@@ -6494,7 +6888,10 @@
           "dials": 8,
           "dialsPerIp": 10,
           "keyFetchesPerIp": 10,
-          "holds": 256
+          "holds": 256,
+          "dhtRequestsPerIp": 50,
+          "dhtStoresPerIp": 30,
+          "dhtEntries": 10000
         },
         "metadata": 1,
         "local": null,
@@ -6582,7 +6979,10 @@
           "dials": 8,
           "dialsPerIp": 10,
           "keyFetchesPerIp": 10,
-          "holds": 256
+          "holds": 256,
+          "dhtRequestsPerIp": 50,
+          "dhtStoresPerIp": 30,
+          "dhtEntries": 10000
         },
         "metadata": 1,
         "local": null,
@@ -6682,7 +7082,10 @@
           "dials": 8,
           "dialsPerIp": 10,
           "keyFetchesPerIp": 10,
-          "holds": 256
+          "holds": 256,
+          "dhtRequestsPerIp": 50,
+          "dhtStoresPerIp": 30,
+          "dhtEntries": 10000
         },
         "metadata": 1,
         "local": null,
@@ -6780,7 +7183,10 @@
           "dials": 8,
           "dialsPerIp": 10,
           "keyFetchesPerIp": 10,
-          "holds": 256
+          "holds": 256,
+          "dhtRequestsPerIp": 50,
+          "dhtStoresPerIp": 30,
+          "dhtEntries": 10000
         },
         "metadata": 1,
         "local": null,
@@ -6871,7 +7277,10 @@
           "dials": 8,
           "dialsPerIp": 10,
           "keyFetchesPerIp": 10,
-          "holds": 256
+          "holds": 256,
+          "dhtRequestsPerIp": 50,
+          "dhtStoresPerIp": 30,
+          "dhtEntries": 10000
         },
         "metadata": 1,
         "local": null,
@@ -6978,7 +7387,10 @@
           "dials": 8,
           "dialsPerIp": 10,
           "keyFetchesPerIp": 10,
-          "holds": 256
+          "holds": 256,
+          "dhtRequestsPerIp": 50,
+          "dhtStoresPerIp": 30,
+          "dhtEntries": 10000
         },
         "metadata": 1,
         "local": null,
@@ -7084,7 +7496,10 @@
           "dials": 8,
           "dialsPerIp": 10,
           "keyFetchesPerIp": 10,
-          "holds": 256
+          "holds": 256,
+          "dhtRequestsPerIp": 50,
+          "dhtStoresPerIp": 30,
+          "dhtEntries": 10000
         },
         "metadata": 2,
         "local": null,
@@ -7558,7 +7973,10 @@
           "dials": 8,
           "dialsPerIp": 10,
           "keyFetchesPerIp": 10,
-          "holds": 256
+          "holds": 256,
+          "dhtRequestsPerIp": 50,
+          "dhtStoresPerIp": 30,
+          "dhtEntries": 10000
         },
         "metadata": 0,
         "local": null,
@@ -7691,7 +8109,10 @@
           "dials": 8,
           "dialsPerIp": 10,
           "keyFetchesPerIp": 10,
-          "holds": 256
+          "holds": 256,
+          "dhtRequestsPerIp": 50,
+          "dhtStoresPerIp": 30,
+          "dhtEntries": 10000
         },
         "metadata": 1,
         "local": false,
@@ -7779,7 +8200,10 @@
           "dials": 8,
           "dialsPerIp": 10,
           "keyFetchesPerIp": 10,
-          "holds": 256
+          "holds": 256,
+          "dhtRequestsPerIp": 50,
+          "dhtStoresPerIp": 30,
+          "dhtEntries": 10000
         },
         "metadata": 1,
         "local": null,
@@ -7933,7 +8357,10 @@
           "dials": 8,
           "dialsPerIp": 10,
           "keyFetchesPerIp": 10,
-          "holds": 256
+          "holds": 256,
+          "dhtRequestsPerIp": 50,
+          "dhtStoresPerIp": 30,
+          "dhtEntries": 10000
         },
         "metadata": 1,
         "local": null,
@@ -8042,7 +8469,10 @@
           "dials": 8,
           "dialsPerIp": 10,
           "keyFetchesPerIp": 10,
-          "holds": 256
+          "holds": 256,
+          "dhtRequestsPerIp": 50,
+          "dhtStoresPerIp": 30,
+          "dhtEntries": 10000
         },
         "metadata": 1,
         "local": null,
@@ -8145,7 +8575,10 @@
           "dials": 8,
           "dialsPerIp": 10,
           "keyFetchesPerIp": 10,
-          "holds": 256
+          "holds": 256,
+          "dhtRequestsPerIp": 50,
+          "dhtStoresPerIp": 30,
+          "dhtEntries": 10000
         },
         "metadata": 1,
         "local": null,
@@ -8250,7 +8683,10 @@
           "dials": 8,
           "dialsPerIp": 10,
           "keyFetchesPerIp": 10,
-          "holds": 256
+          "holds": 256,
+          "dhtRequestsPerIp": 50,
+          "dhtStoresPerIp": 30,
+          "dhtEntries": 10000
         },
         "metadata": 1,
         "local": null,
@@ -8342,7 +8778,10 @@
           "dials": 8,
           "dialsPerIp": 10,
           "keyFetchesPerIp": 10,
-          "holds": 256
+          "holds": 256,
+          "dhtRequestsPerIp": 50,
+          "dhtStoresPerIp": 30,
+          "dhtEntries": 10000
         },
         "metadata": 1,
         "local": null,
@@ -8469,7 +8908,10 @@
           "dials": 8,
           "dialsPerIp": 10,
           "keyFetchesPerIp": 10,
-          "holds": 256
+          "holds": 256,
+          "dhtRequestsPerIp": 50,
+          "dhtStoresPerIp": 30,
+          "dhtEntries": 10000
         },
         "metadata": 1,
         "local": null,
@@ -8574,7 +9016,10 @@
           "dials": 8,
           "dialsPerIp": 10,
           "keyFetchesPerIp": 10,
-          "holds": 256
+          "holds": 256,
+          "dhtRequestsPerIp": 50,
+          "dhtStoresPerIp": 30,
+          "dhtEntries": 10000
         },
         "metadata": 1,
         "local": null,
@@ -8683,7 +9128,10 @@
           "dials": 8,
           "dialsPerIp": 10,
           "keyFetchesPerIp": 10,
-          "holds": 256
+          "holds": 256,
+          "dhtRequestsPerIp": 50,
+          "dhtStoresPerIp": 30,
+          "dhtEntries": 10000
         },
         "metadata": 1,
         "local": null,
@@ -8773,7 +9221,10 @@
           "dials": 8,
           "dialsPerIp": 10,
           "keyFetchesPerIp": 10,
-          "holds": 256
+          "holds": 256,
+          "dhtRequestsPerIp": 50,
+          "dhtStoresPerIp": 30,
+          "dhtEntries": 10000
         },
         "metadata": 1,
         "local": null,
@@ -8902,7 +9353,10 @@
           "dials": 8,
           "dialsPerIp": 10,
           "keyFetchesPerIp": 10,
-          "holds": 256
+          "holds": 256,
+          "dhtRequestsPerIp": 50,
+          "dhtStoresPerIp": 30,
+          "dhtEntries": 10000
         },
         "metadata": 1,
         "local": null,
@@ -9206,7 +9660,10 @@
           "dials": 8,
           "dialsPerIp": 10,
           "keyFetchesPerIp": 10,
-          "holds": 256
+          "holds": 256,
+          "dhtRequestsPerIp": 50,
+          "dhtStoresPerIp": 30,
+          "dhtEntries": 10000
         },
         "metadata": 1,
         "local": null,
@@ -9374,7 +9831,10 @@
           "dials": 8,
           "dialsPerIp": 10,
           "keyFetchesPerIp": 10,
-          "holds": 256
+          "holds": 256,
+          "dhtRequestsPerIp": 50,
+          "dhtStoresPerIp": 30,
+          "dhtEntries": 10000
         },
         "metadata": 1,
         "local": null,
@@ -9479,7 +9939,10 @@
           "dials": 8,
           "dialsPerIp": 10,
           "keyFetchesPerIp": 10,
-          "holds": 256
+          "holds": 256,
+          "dhtRequestsPerIp": 50,
+          "dhtStoresPerIp": 30,
+          "dhtEntries": 10000
         },
         "metadata": 1,
         "local": null,
@@ -9569,7 +10032,10 @@
           "dials": 8,
           "dialsPerIp": 10,
           "keyFetchesPerIp": 10,
-          "holds": 256
+          "holds": 256,
+          "dhtRequestsPerIp": 50,
+          "dhtStoresPerIp": 30,
+          "dhtEntries": 10000
         },
         "metadata": 1,
         "local": null,
@@ -9657,7 +10123,10 @@
           "dials": 8,
           "dialsPerIp": 10,
           "keyFetchesPerIp": 10,
-          "holds": 256
+          "holds": 256,
+          "dhtRequestsPerIp": 50,
+          "dhtStoresPerIp": 30,
+          "dhtEntries": 10000
         },
         "metadata": 1,
         "local": null,
@@ -10136,7 +10605,10 @@
           "dials": 8,
           "dialsPerIp": 10,
           "keyFetchesPerIp": 10,
-          "holds": 256
+          "holds": 256,
+          "dhtRequestsPerIp": 50,
+          "dhtStoresPerIp": 30,
+          "dhtEntries": 10000
         },
         "metadata": 1,
         "local": null,
@@ -10224,7 +10696,10 @@
           "dials": 8,
           "dialsPerIp": 10,
           "keyFetchesPerIp": 10,
-          "holds": 256
+          "holds": 256,
+          "dhtRequestsPerIp": 50,
+          "dhtStoresPerIp": 30,
+          "dhtEntries": 10000
         },
         "metadata": 1,
         "local": null,
@@ -10312,7 +10787,10 @@
           "dials": 8,
           "dialsPerIp": 10,
           "keyFetchesPerIp": 10,
-          "holds": 256
+          "holds": 256,
+          "dhtRequestsPerIp": 50,
+          "dhtStoresPerIp": 30,
+          "dhtEntries": 10000
         },
         "metadata": 1,
         "local": null,
@@ -10400,7 +10878,10 @@
           "dials": 8,
           "dialsPerIp": 10,
           "keyFetchesPerIp": 10,
-          "holds": 256
+          "holds": 256,
+          "dhtRequestsPerIp": 50,
+          "dhtStoresPerIp": 30,
+          "dhtEntries": 10000
         },
         "metadata": 1,
         "local": null,
@@ -10568,7 +11049,10 @@
           "dials": 8,
           "dialsPerIp": 10,
           "keyFetchesPerIp": 10,
-          "holds": 256
+          "holds": 256,
+          "dhtRequestsPerIp": 50,
+          "dhtStoresPerIp": 30,
+          "dhtEntries": 10000
         },
         "metadata": 1,
         "local": null,

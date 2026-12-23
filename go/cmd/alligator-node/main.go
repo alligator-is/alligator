@@ -5,8 +5,10 @@
 //
 // runs a node from its configuration (default node.json) with the admin API. The first line
 // on stdout is JSON for the caller: {"peer", "addresses", "webSockets", "local", "discovery", "methods"},
-// with "newKey": true if the seed file was missing and has just been created. SIGINT/SIGTERM
-// close connections and listeners and exit with 0; start errors exit with 2.
+// with "newKey": true if the seed file was missing and has just been created, and with the own
+// DHT (SPEC 2.3) "dhtPort", its UDP port, and "dhtPortTaken", the one it should have had, if that
+// was not available. SIGINT/SIGTERM close connections and listeners and exit with 0; start
+// errors exit with 2.
 //
 // It has no own methods: those need an own program that calls alligator.RunNode.
 package main
@@ -59,7 +61,9 @@ func main() {
 		Discovery  []string `json:"discovery"`
 		Methods    int      `json:"methods"`
 		NewKey     bool     `json:"newKey,omitempty"`
-	}{n.Peer, n.Addresses, n.WebSockets, local, n.Discovery, 0, n.NewKey})
+		DHTPort    int      `json:"dhtPort,omitempty"`
+		DHTTaken   int      `json:"dhtPortTaken,omitempty"`
+	}{n.Peer, n.Addresses, n.WebSockets, local, n.Discovery, 0, n.NewKey, n.DHTPort, n.DHTPortTaken})
 	if err != nil {
 		fail(err.Error())
 	}

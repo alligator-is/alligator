@@ -1063,6 +1063,11 @@ pub const MESSAGES: &[(&str, &str, &str)] = &[
         "  discovery    {what}",
     ),
     (
+        "runDhtPort",
+        "  DHT: UDP-Port {taken} ist nicht frei, sie läuft auf {port}. Für Knoten außerhalb: diesen Port freigeben oder \"dht.port\" setzen.",
+        "  DHT: UDP port {taken} is not available, it runs on {port}. For nodes outside: open this port or set \"dht.port\".",
+    ),
+    (
         "runProgram",
         "Funktionen und Streams aus {program}: {n}; beenden mit Strg+C",
         "functions and streams from {program}: {n}; stop with Ctrl+C",

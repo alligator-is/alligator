@@ -37,6 +37,8 @@ import { tokenRefsOf } from "./access.ts";
 import { NAT_IDS, natMethods } from "./nat.ts";
 import { createPunch, punchConn, punchMethods, punchTake } from "./punch.ts";
 import { relayMethods } from "./relay.ts";
+import { closeDht } from "./dht-service.ts";
+import { startNodeDht } from "./dht-node.ts";
 import { startPortMap } from "./portmap.ts";
 import { monotonicNow } from "./clock.ts";
 import { startNetWatch } from "./netchange.ts";
@@ -107,10 +109,14 @@ export type RunningNode = {
 	webSockets: string[];
 	/** Path of the local transport, if on (11.1). */
 	local?: string;
-	/** What is running besides TCP: `mdns`, `pkarr`. */
+	/** What is running besides TCP: `mdns`, `pkarr`, `dht`. */
 	discovery: string[];
 	/** UDP port of the mDNS answers, if on. */
 	mdnsPort?: number;
+	/** UDP port of the own DHT, if on (2.3). */
+	dhtPort?: number;
+	/** The UDP port the DHT should have had, if it was not available; worth a line in the log. */
+	dhtPortTaken?: number;
 	/** Stops listening and discovery and closes all open connections. */
 	close(): Promise<void>;
 	/** The node dials itself; see `nodeDial`. */
@@ -417,6 +423,12 @@ export async function runNode(path: string, opts: RunOptions = {}): Promise<Runn
 		// relays (13.3, PLANUNG U1–U6): a reservation at each, not while public
 		admin.relays = c.relay.use.map((address) => ({ address, reserved: false }));
 		const discovery: string[] = [];
+		// own DHT (2.3): with "dht": false no UDP socket
+		const dht = await startNodeDht(c, id, bound, () => admin.reach.state);
+		if (dht) {
+			stops.push(() => closeDht(dht));
+			discovery.push("dht");
+		}
 		let mdnsPort: number | undefined;
 		if (c.mdns.answer && first) {
 			const at = first;
@@ -547,7 +559,7 @@ export async function runNode(path: string, opts: RunOptions = {}): Promise<Runn
 			const r = putAddressRecord(setup.lookup.book, rec, now());
 			return r.result;
 		};
-		return { addRecord, peerId: id.peerId, peer: peerIdText(id.peerId), newKey: loaded.newKey, addresses, webSockets, local, discovery, ...(mdnsPort !== undefined ? { mdnsPort } : {}), close, dial, holePunch, reach, acceptInvite, renewInvites, syncInvites: syncNow, connect: connectTo, call, named, conns };
+		return { addRecord, peerId: id.peerId, peer: peerIdText(id.peerId), newKey: loaded.newKey, addresses, webSockets, local, discovery, ...(mdnsPort !== undefined ? { mdnsPort } : {}), ...(dht ? { dhtPort: dht.port } : {}), ...(dht?.portTaken !== undefined ? { dhtPortTaken: dht.portTaken } : {}), close, dial, holePunch, reach, acceptInvite, renewInvites, syncInvites: syncNow, connect: connectTo, call, named, conns };
 	} catch (e) {
 		await close();
 		throw e;

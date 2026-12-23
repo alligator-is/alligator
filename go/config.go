@@ -38,6 +38,12 @@ type NodeLimits struct {
 	KeyFetchesPerIP int64 `json:"keyFetchesPerIp"`
 	// Holds: open node.conn.hold in the node (PLANUNG VM10); 0 = none.
 	Holds int64 `json:"holds"`
+	// DHTRequestsPerIP: requests to the own DHT per IP (IPv6 /64) and second (2.3, PLANUNG DH16).
+	DHTRequestsPerIP int64 `json:"dhtRequestsPerIp"`
+	// DHTStoresPerIP: entries that one IP may bring to the own DHT per minute (DH16).
+	DHTStoresPerIP int64 `json:"dhtStoresPerIp"`
+	// DHTEntries: entries the node keeps for others in the own DHT (2.2, DH16); 0 = none.
+	DHTEntries int64 `json:"dhtEntries"`
 }
 
 // RootScope is what tokens of a root may do on this node (PLANUNG BR2): method prefixes and
@@ -239,8 +245,8 @@ type NodeConfigFile struct {
 	Peers map[string]string `json:"peers"`
 	// Pkarr: pkarr relays (SPEC 2); empty = off (default, 14.2).
 	Pkarr []string `json:"pkarr"`
-	// DHT: the own DHT (SPEC 2.1, PLANUNG DH1), off by default. So far the key is only read and
-	// checked; the node does not open a DHT yet.
+	// DHT: the own DHT (SPEC 2.1–2.3, PLANUNG DH1), off by default. So far the node answers and
+	// checks others; it does not search or publish yet (4d.4).
 	DHT DHTConfig `json:"dht"`
 	// Load: offer node.load.get and node.load.watch (13.5, 14.2); default false.
 	Load bool `json:"load"`
@@ -330,6 +336,9 @@ var limitRanges = []limitRange{
 	{"dialsPerIp", 10, 1, 1000, func(l *NodeLimits) *int64 { return &l.DialsPerIP }},
 	{"keyFetchesPerIp", 10, 1, 10_000, func(l *NodeLimits) *int64 { return &l.KeyFetchesPerIP }},
 	{"holds", DefaultHolds, 0, 65_536, func(l *NodeLimits) *int64 { return &l.Holds }},
+	{"dhtRequestsPerIp", DHTRequestsPerIP, 1, 10_000, func(l *NodeLimits) *int64 { return &l.DHTRequestsPerIP }},
+	{"dhtStoresPerIp", DHTStoresPerIP, 1, 10_000, func(l *NodeLimits) *int64 { return &l.DHTStoresPerIP }},
+	{"dhtEntries", DHTMaxStored, 0, 1_000_000, func(l *NodeLimits) *int64 { return &l.DHTEntries }},
 }
 
 // DefaultNodeLimits are the recommendations from SPEC 9.2.

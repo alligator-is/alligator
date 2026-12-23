@@ -322,6 +322,8 @@ async fn start_rust(r: &Runner, id: u32, path: &Path) -> Result<(), AppError> {
         discovery: n.discovery.clone(),
         methods: 0,
         new_key: n.new_key,
+        dht_port: n.dht_port,
+        dht_port_taken: n.dht_port_taken,
     };
     set_state(r, id, |x| {
         x.state = "running";

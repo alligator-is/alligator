@@ -1,4 +1,4 @@
-# Alligator v2 – Protokoll-Spezifikation (Entwurf 0.125)
+# Alligator v2 – Protokoll-Spezifikation (Entwurf 0.126)
 
 Ziel: sicheres Peer-to-Peer-RPC mit **minimalem Traffic**, nativ implementierbar in
 Rust, Go und JS/TS ohne FFI. Nachfolger von Alligator 1.x (secret-handshake +
@@ -532,9 +532,10 @@ Kompatibilität mit den bisherigen Alligator-Schlüsseln und -Adressen ist **kei
 
 Die eigene DHT ist eine Kademlia-DHT nur für die Knoten eines `appKey`, standardmäßig aus (`dht`,
 11.4). Sie speichert nur Adress-Records, verschlüsselt und unter einem Schlüssel, der täglich
-wechselt. **Umgesetzt sind bisher nur die Formate dieses Abschnitts und Tabelle und Speicher (2.2)**;
-UDP-Dienst und Suche folgen (Phase 4d, A.2). Kein Knoten sendet oder beantwortet also schon Pakete der DHT, auch nicht mit `dht`
-in `node.json`. Vektoren: `vectors/dht.json` und `vectors/dht-blind.json`.
+wechselt. **Umgesetzt sind bisher** die Formate dieses Abschnitts, Tabelle und Speicher (2.2) und der
+UDP-Dienst (2.3). Suche, Veröffentlichen und Startkontakte folgen (Phase 4d, A.2): Bis dahin lernt
+ein Knoten andere nur kennen, wenn sie ihn fragen oder die Anwendung sie nennt. Vektoren:
+`vectors/dht.json` und `vectors/dht-blind.json`.
 
 - **Schlüssel und Orte** (`Tag = floor(Unix-Zeit / 86400)`; `A` der Ed25519-Schlüssel aus der
   Peer-ID, L die Ordnung der Basisgruppe):
@@ -612,10 +613,9 @@ in `node.json`. Vektoren: `vectors/dht.json` und `vectors/dht-blind.json`.
 
 Die eigene DHT (Phase 4d, A.2; standardmäßig aus) verbindet nur Knoten mit demselben `appKey`. Ihre
 Server merken sich andere Server (`contact`) in einer Routing-Tabelle und speichern für andere
-Adress-Records als Einträge unter einem Ziel (`target`). **Ein Knoten startet die DHT noch nicht**:
-Umgesetzt sind neben den Formaten (2.1) Tabelle und Speicher als reine Funktionen, der Netzdienst
-folgt. Die Vektoren
-(`vectors/dht-table.json`) legen jedes Verhalten hier genau fest.
+Adress-Records als Einträge unter einem Ziel (`target`). Tabelle und Speicher sind reine Funktionen
+ohne Netz, der Dienst (2.3) benutzt sie. Die Vektoren (`vectors/dht-table.json`) legen jedes
+Verhalten hier genau fest.
 
 **Aufbau der Tabelle**: Knoten-IDs und Ziele haben 256 Bit, ihr Abstand ist XOR. Ein Bucket enthält
 die Knoten, die mit der eigenen ID genau gleich viele führende Bits gemeinsam haben, höchstens 20
@@ -672,6 +672,75 @@ der Server in dieser Reihenfolge; die Signatur kommt zuletzt, weil sie am meiste
   einem Rücksprung der Uhr mehr als 26 h voraus liegt. Voll bleibt voll: Kein Eintrag verdrängt
   einen anderen.
 - Ein Server gibt Einträge nicht von sich aus weiter; der Besitzer veröffentlicht neu.
+
+### 2.3 DHT: UDP-Dienst (seit 0.126)
+
+Mit `dht` in `node.json` (11.4) öffnet der Knoten einen UDP-Port für die eigene DHT; ohne `dht`
+öffnet er keinen und sendet kein Paket. Der Dienst endet mit dem Knoten. Eine Anfrage bekommt
+höchstens eine Antwort, einen Handshake gibt es nicht, und kein Paket wird wiederholt.
+
+**Rolle**:
+- Ein **Server** beantwortet Anfragen, speichert Einträge (2.2) und nennt sich in seinen Anfragen.
+  Ein **Client** fragt nur: Er beantwortet nichts, nennt sich nicht und speichert nichts.
+- `"mode": "auto"`: Server, solange die Erreichbarkeit (13.2) `public` ist, mit `"scope": "lan"`
+  immer; sonst Client. Wird ein Server zum Client, vergisst er die Einträge für andere, spätestens
+  nach einer Minute. Seine Kontakte behält er.
+
+**Port und Adressen**:
+- Der Dienst lauscht auf denselben IPs wie die TCP-Adressen aus `listen` (ohne WebSocket), auf allen
+  mit derselben Portnummer; steht dort keine, auf allen Adressen des Rechners. Sockets für IPv6
+  nehmen nur IPv6 an.
+- `client` nimmt einen beliebigen Port. `server` und `auto` nehmen `dht.port`, bei `null` die Nummer
+  der ersten TCP-Adresse. `auto` behält ihn in beiden Rollen, damit ein Wechsel der Rolle keinen Port
+  öffnen oder schließen muss.
+- Ist der Port bei `null` für UDP nicht zu haben, nimmt der Knoten irgendeinen und meldet das
+  (`dhtPortTaken`, 11). Das kommt vor: TCP und UDP haben getrennte Ports, und Windows sperrt für beide
+  verschiedene Bereiche. Ein ausdrücklich gesetzter Port, der nicht zu haben ist, ist ein Fehler beim
+  Start.
+- `"mode": "server"` ohne `dht.port` und ohne TCP-Adresse in `listen` ist ein Fehler beim Start.
+  `auto` bleibt dann Client.
+
+**Anfragen annehmen** (nur als Server). Der Knoten prüft in dieser Reihenfolge; was scheitert,
+bekommt keine Antwort. Die Schritte 2 bis 5 legen die Vektoren `vectors/dht-guard.json` genau fest.
+
+1. Paket und Nachricht sind gültig (2.1), also mit dem Schlüssel des Netzes verschlüsselt.
+2. `t` weicht höchstens 60 s von der eigenen Uhr ab.
+3. Das Paket war noch nicht da: Der Knoten merkt sich die Nonce jeder angenommenen Anfrage, solange
+   deren `t` im Zeitfenster liegt.
+4. Von dieser Quelle (IPv4-Adresse bzw. IPv6-/64) kamen in dieser Sekunde noch keine 50 Anfragen.
+   Antworten auf eigene Anfragen zählen nicht mit.
+5. Es sind noch keine 100 000 Nonces gemerkt.
+
+- Danach antwortet der Knoten, mit Signatur, an die Adresse, von der die Anfrage kam. Eine Antwort ist
+  höchstens dreimal so groß wie die Anfrage (2.1).
+- `find_node` und `find_value` nennen die bis zu 8 Kontakte der Tabelle, die dem Ziel am nächsten
+  sind, den nächsten zuerst. Darunter kann der Fragende selbst sein.
+- Ab dem 31. `store` einer Quelle in einer Minute ist das Ergebnis `full`, ohne weitere Prüfung.
+  Schwiege der Knoten, zählte das beim Fragenden als Fehlversuch.
+- Nennt sich der Fragende als Server, ist er ein Kandidat (2.2), unter der Adresse, von der das Paket
+  kam.
+
+**Fragen**:
+- Eine Anfrage wartet 2 s. Es zählt nur eine Antwort mit derselben `txid` von genau der Adresse, an
+  die sie ging. Die erste solche entscheidet: Passt der Typ, die erwartete Peer-ID oder die Signatur
+  nicht, gilt die Anfrage als unbeantwortet. So kostet jede Anfrage höchstens eine Prüfung einer
+  Signatur.
+- Jede gültige Antwort zählt als Antwort im Sinn von 2.2, nicht nur die auf `ping`. Den TCP-Port nennt
+  nur `ping`; ohne Angabe bleibt der bekannte.
+- Kontakte aus Antworten sind Kandidaten und bekommen einen `ping`. Je Knoten (ID und Adresse) ist
+  höchstens ein `ping` offen, und der Knoten sendet höchstens 20 `ping` pro Sekunde. Was darüber
+  hinausgeht, fällt aus; der Nächste, der den Kandidaten nennt, gibt neuen Anlass.
+- Für Zieladressen einer Familie, auf der der Knoten nicht lauscht, gibt es keine Anfrage; das zählt
+  nicht als Fehlversuch.
+
+**Robustheit**: Kein Paket und kein Fehler beim Lesen oder Senden beendet den Dienst. Windows meldet
+beim Lesen, dass ein früheres Paket auf einen geschlossenen Port traf (10054) oder dass eines größer
+als der Puffer war (10040); beides betrifft nur dieses Paket. Der Puffer MUSS größer als 1232 Byte
+sein. Grenzen und Fristen laufen nach einer Uhr, die nie zurückspringt; `t` und die Zeiten der
+Einträge nach der Systemuhr.
+
+`"verify": true` ist bis Schritt 4d.5 ein Fehler beim Start, denn ohne die Prüfung nähme der Knoten
+auch Kontakte ohne Token. `bootstrap` und `paths` haben noch keine Wirkung.
 
 ## 3. Transport-Framing
 
@@ -2336,6 +2405,10 @@ Jeder Knoten MUSS die folgenden Ressourcen begrenzen. Die Werte sind Empfehlunge
 | Relay: eine Verbindung eines Gastes (seit 0.125) | 256 KiB in beiden Richtungen zusammen, 180 s ab der Annahme durch das Ziel | beide Aufrufe mit `ERROR 429` `guest limit` beenden |
 | DHT: Kontakte je Bucket (2.2, seit 0.122) | 20, dazu 4 Ersatzkandidaten; 2 pro /24 (IPv4) bzw. /48 (IPv6) | nicht aufnehmen, nicht fragen |
 | DHT: gespeicherte Einträge (2.2, seit 0.122) | 10 000, davon 256 pro IPv4-Adresse bzw. IPv6-/64 | Ergebnis `full` |
+| DHT: Anfragen pro IPv4-Adresse bzw. IPv6-/64 (2.3, seit 0.126) | 50 pro Sekunde | verwerfen, ohne Antwort |
+| DHT: `store` pro IPv4-Adresse bzw. IPv6-/64 (2.3, seit 0.126) | 30 pro Minute | Ergebnis `full` |
+| DHT: Nonces gegen Wiederholung (2.3, seit 0.126) | 100 000 | neue Anfragen verwerfen, ohne Antwort |
+| DHT: eigene `ping` (2.3, seit 0.126) | 20 pro Sekunde, je Knoten einer offen | `ping` auslassen |
 | Relay: Datenrate pro Verbindung | 1 MB/s | nicht mehr lesen (Gegendruck) |
 | Relay: Dauer einer Reservierung | 1 h, dann erneuern | Aufruf mit `DONE` beenden |
 | Verbindungsversuche des Verbindungsmanagers pro Ziel-IP (IPv6 je /64, ein DNS-Name für sich; Hinweise der Anwendung mitgezählt; über ein Relay zählt die IP des Relays, wenn er es dafür erst wählt) | 10 pro Minute | Versuch auslassen |
@@ -2515,7 +2588,8 @@ dem Programm `alligator-node`; `--program` nimmt für `node` und `go` ein andere
 das die Bibliothek nutzt. Jede Engine meldet sich mit
 einer JSON-Zeile auf stdout (`peer`, `addresses`, `webSockets`, `local`, `discovery`,
 `methods`; `webSockets` seit 0.90: die URLs der WebSocket-Listener nach 3.1; seit 0.110
-`"newKey": true`, wenn der Knoten gerade seinen Seed angelegt hat, 11.4).
+`"newKey": true`, wenn der Knoten gerade seinen Seed angelegt hat, 11.4; seit 0.126 mit der eigenen
+DHT `dhtPort`, ihr UDP-Port, und `dhtPortTaken`, der gewünschte, wenn er nicht zu haben war, 2.3).
 Alle übrigen Zeilen der Engine, vor und nach der Start-Zeile, gibt `alligator run`
 unverändert weiter (seit 0.106; vorher ging die Standardausgabe nach der Start-Zeile
 verloren). Ohne Start-Zeile nach 15 s sagt der Befehl, worauf er wartet, und wartet
@@ -2935,7 +3009,7 @@ bleibt die Prüfung nach diesem Abschnitt.
 | `connect` | nein | an | Verbindungsmanager (13.1, seit 0.100): `true` oder fehlt = `{"pkarr": true, "lookup": true, "punch": true, "keep": []}`, `false` = Manager sucht nichts, wählt nur Hinweise der Anwendung (seit 0.102; Wartezeiten und Grenzen gelten weiter), oder ein Objekt mit `pkarr` (bei den Relays unter `pkarr` nachsehen, nie in Stufe 2), `lookup` (`$lookup` bei bis zu drei verbundenen Peers, Relays zuerst), `punch` (Hole Punching von selbst, seit 0.108; wirkt nur mit `"nat": {"punch": true}`) und `keep` (dauerhafte Peers, seit 0.102: höchstens 16, je eine Peer-ID in Textform oder ein Ticket `alg1…`, dessen Adressen Hinweise für jede Verbindung zu diesem Peer sind (seit 0.118), keine Peer-ID doppelt, nicht die eigene); fehlende Teile wie bei `true`. Fehler wie bei `nat`; `keep` keine Liste oder Eintrag kein Text `type`, ungültig `format`, doppelt `duplicate`, mehr als 16 `range`, die eigene Peer-ID beim Start. `admin.config.get` zeigt das Objekt oder `false`; nicht in `.set` |
 | `peers` | nein | `{}` | Andere Knoten beim Namen (seit 0.112, PLANUNG PF5): Objekt von einem Namen auf eine Peer-ID in Textform oder ein Ticket `alg1…` (2), höchstens 64 Einträge. Ein Name hat 1 bis 64 Zeichen aus `A–Z a–z 0–9 - _ .`; zwei Namen dürfen denselben Peer meinen. Die Bibliothek liefert die Peer-ID zu einem Namen (13.1, `namedPeer`); die Adressen eines Tickets sind Hinweise für jede Verbindung zu diesem Peer. Ein Eintrag gibt keine Rechte. Fehler: `peers` kein Objekt `type`, mehr als 64 `range`; `peers.<name>` ungültiger Name `format`, kein Text `type`, weder Peer-ID noch Ticket `format`; die eigene Peer-ID beim Start. In `admin.config.get`, nicht in `.set` |
 | `pkarr` | nein | `[]` | Höchstens 8 URLs von pkarr-Relays (`http://` oder `https://`, dann ein Host; höchstens 256 Zeichen, sichtbares ASCII ohne `?` und `#`); leer = pkarr aus (2, 14.2). Mit `metadata: 2` ein Fehler (`conflict`). In `admin.config.get`, nicht in `.set` |
-| `dht` | nein | `false` | Eigene DHT (2.1, seit 0.121). **Der Schlüssel wird bisher nur gelesen und geprüft, er startet noch nichts** (Phase 4d). `false` = aus, `true` = an mit allen Standardwerten, oder ein Objekt (auch `{}`) = an mit `mode` (`auto`, `server` oder `client`, Standard `auto`: Server, solange der Knoten von außen erreichbar ist), `port` (UDP-Port eines Servers, 1–65535, oder `null` = die Nummer der ersten TCP-Adresse aus `listen`, Standard), `bootstrap` (höchstens 16 Startkontakte `<ip4\|ip6\|dns\|dns4\|dns6>/udp/<port>`, optional mit `/alg-dht/<peer-id>`, Port nicht 0, keiner doppelt; Standard `[]`), `scope` (`public`, Standard, oder `lan` für Netze, die ganz privat sind), `verify` (nur Kontakte mit Token, Standard `false`), `paths` (getrennte Wege je Suche, 1–4, Standard 1) und `perSubnet` (Kontakte je /24 bzw. /48 und Bucket, 0–20, 0 = ohne Grenze, Standard 2). Fehler: `dht` `type` (auch bei `null`); `dht.<k>` `unknown`, `type`, `range`, bei `mode` und `scope` `format`; `dht.bootstrap` `type`/`range`, `dht.bootstrap[i]` `type`/`format`/`duplicate`. Eingeschaltet mit `metadata: 2` ein Fehler `conflict` an `dht`. `admin.config.get` zeigt immer das Objekt mit allen Werten und dazu `on`; in `node.json` gibt es `on` nicht. Nicht in `.set` |
+| `dht` | nein | `false` | Eigene DHT (2.1–2.3, seit 0.121). Seit 0.126 öffnet der Knoten damit seinen UDP-Port und antwortet; er sucht und veröffentlicht noch nicht (Phase 4d), `bootstrap` und `paths` haben also noch keine Wirkung, und `"verify": true` ist ein Fehler beim Start. `false` = aus, `true` = an mit allen Standardwerten, oder ein Objekt (auch `{}`) = an mit `mode` (`auto`, `server` oder `client`, Standard `auto`: Server, solange der Knoten von außen erreichbar ist), `port` (UDP-Port eines Servers, 1–65535, oder `null` = die Nummer der ersten TCP-Adresse aus `listen`, Standard; Regeln in 2.3), `bootstrap` (höchstens 16 Startkontakte `<ip4\|ip6\|dns\|dns4\|dns6>/udp/<port>`, optional mit `/alg-dht/<peer-id>`, Port nicht 0, keiner doppelt; Standard `[]`), `scope` (`public`, Standard, oder `lan` für Netze, die ganz privat sind), `verify` (nur Kontakte mit Token, Standard `false`), `paths` (getrennte Wege je Suche, 1–4, Standard 1) und `perSubnet` (Kontakte je /24 bzw. /48 und Bucket, 0–20, 0 = ohne Grenze, Standard 2). Fehler: `dht` `type` (auch bei `null`); `dht.<k>` `unknown`, `type`, `range`, bei `mode` und `scope` `format`; `dht.bootstrap` `type`/`range`, `dht.bootstrap[i]` `type`/`format`/`duplicate`. Eingeschaltet mit `metadata: 2` ein Fehler `conflict` an `dht`. `admin.config.get` zeigt immer das Objekt mit allen Werten und dazu `on`; in `node.json` gibt es `on` nicht. Nicht in `.set` |
 | `roots` | nein | `[]` | Root-IDs in Textform (8.11) oder Objekte `{"id", "scope"}` mit Bereich (8.12, seit 0.96; die Form `{"id", "groups"}` aus 0.82 ist ein Fehler `unknown`), keine ID doppelt, auch nicht in beiden Formen; im Profil `pq` keine aus `classic`. Fehler mit Pfad: `roots[i]` `type`; `roots[i].id` `missing`/`format`/`profile`/`duplicate`; `roots[i].scope` `type`; unbekannter Schlüssel `roots[i].x` bzw. `roots[i].scope.x` `unknown`; `roots[i].scope.prefixes[j]` bzw. `…groups[j]` `format`/`duplicate`, mehr als 32 `range` |
 | `mode` | nein | `closed` | `closed` oder `open` (8.10) |
 | `metadata` | nein | `1` | Metadaten-Stufe 0–2 (5.3); Bits 0–1 der Features im HELLO |
@@ -2965,6 +3039,8 @@ bleibt die Prüfung nach diesem Abschnitt.
 | `admissionS` | 10 | 1–60 (Frist bis zur Zulassung, 8.10) | | `handlerTimeoutS` | 300 | 0–86 400 (0 = nie; Höchstdauer, 4) |
 | `dials` | 8 | 1–256 (gleichzeitige Verbindungsversuche, 13.1; seit 0.101) | | `dialsPerIp` | 10 | 1–1000 (Versuche pro Minute und Ziel-IP; seit 0.101) |
 | `keyFetchesPerIp` | 10 | 1–10 000 (Abrufe statischer Schlüssel pro Minute und IP, 4.1; seit 0.101) | | `holds` | 256 | 0–65 536 (offene `node.conn.hold` im Knoten, 13.1; 0 = keiner; seit 0.102) |
+| `dhtRequestsPerIp` | 50 | 1–10 000 (Anfragen an die eigene DHT pro Sekunde und IP, 2.3; seit 0.126) | | `dhtStoresPerIp` | 30 | 1–10 000 (`store` pro Minute und IP, 2.3; seit 0.126) |
+| `dhtEntries` | 10 000 | 0–1 000 000 (Einträge für andere, 2.2; 0 = keine; seit 0.126) | | | | |
 
 - **Streng**: Unbekannte Schlüssel, auch in `limits`, sind Fehler; so fallen Tippfehler
   auf. Fehlende Werte bekommen den Standard.
@@ -4085,8 +4161,8 @@ Die Admin-API (11.1) hat dafür zwei Methoden:
    Einladungs-Root nur mit den Rechten der Einladung (PLANUNG 10.7).
    Danach **Phase 4d, eigene DHT** nur für das eigene Netz (verdeckte Schlüssel,
    verschlüsselte Records, UDP ohne Handshake, standardmäßig aus; PLANUNG 20.3 und 69;
-   4d.0 und 4d.1 ✅ 0.121 Schlüssel und Formate; 4d.2 ✅ 0.122 Tabelle und Speicher, noch
-   ohne Netz).
+   4d.0 und 4d.1 ✅ 0.121 Schlüssel und Formate; 4d.2 ✅ 0.122 Tabelle und Speicher;
+   4d.3 ✅ 0.126 UDP-Dienst, noch ohne Suche).
    Unabhängig davon **Phase 4f, Verbindungsmanager** (13.1, PLANUNG „Phase 4f“; 4f.1 ✅ `$goaway` und
    `421`, 4f.2 ✅ Pool im Knoten, 4f.3 ✅ 0.100 Adressen finden, 4f.4 ✅ 0.101 Wartezeit und
    Grenzen, 4f.5 ✅ 0.102 Dauerhafte Peers, 4f.6 ✅ 0.108 Direkt statt Relay, 4f.7 ✅ 0.109
@@ -5417,7 +5493,18 @@ Im Code geprüft (Phase 4f, Schritt 4f.8, 0.120, 2026-12-23), in der Docker-Test
 Im Code geprüft (Phase 4d, Schritt 4d.2, 0.122, 2026-12-23; PLANUNG 69):
 - Routing-Tabelle und Speicher der DHT (2.2) in allen drei Sprachen gegen 49 Folgen von Ereignissen
   (`vectors/dht-table.json`), darunter drei lange Zufallsfolgen und IDs mit 160 und 256 Bit.
-- Noch ohne Netz: Der Knoten startet die DHT nicht.
+
+Im Code geprüft (Phase 4d, Schritt 4d.3, 0.126, 2026-12-23; PLANUNG 69), nur auf `127.0.0.1` unter
+Windows 11:
+- UDP-Dienst der DHT (2.3) in allen drei Sprachen: Zeitfenster, Wiederholung und Grenzen gegen 10
+  Folgen von Ereignissen (`vectors/dht-guard.json`); je Sprache drei Knoten, die einander finden;
+  Rollenwechsel; falsche, fremde und wiederholte Pakete; geschlossener Port und zu großes Paket.
+- `interop/dht.ts`: Jede Sprache fragt Knoten aus `node.json` in jeder Sprache (9 Kombinationen) mit
+  `ping`, `store`, `find_value` und `find_node` und liest die Einträge aller drei. Gemessen: Anfrage
+  und Antwort 256/256 (`ping`), 416/1232 (`find_node`, `find_value`) und 1232/256 Byte (`store`). Ohne
+  `dht` hat der Prozess keinen UDP-Socket, mit `dht` einen.
+- Nicht geprüft: Linux und macOS, IPv6 zwischen zwei Rechnern, `0.0.0.0` und die Frage der Firewall
+  dabei.
 
 Noch offen:
 - Verbindungsmanager: die Reihenfolge der Klassen und Hole Punching im echten Internet.
@@ -5479,6 +5566,10 @@ Noch offen:
   Ereignissen (Kandidat, Antwort, Fehlversuch, Entfernen, Suche der nächsten Kontakte, `store`,
   Lesen, Aufräumen) mit dem nächsten Kontakt für `ping`, dem Ergebnis und dem Zustand danach (2.2).
   Die Erwartungen berechnet ein eigenes Modell (`vectors/dht-table.py`).
+- Annahme von Anfragen der DHT (`vectors/dht-guard.json`, erstellt, seit 0.126): 10 Folgen mit 467
+  Ereignissen (Anfrage, `store`, eigener `ping`) mit der Entscheidung und der Zahl der gemerkten
+  Nonces (2.3), auch mit verstellter Uhr. Die Erwartungen berechnet ein eigenes Modell
+  (`vectors/dht-guard.py`).
 - Profil `pq` (`vectors/noise-ik-pq.json`, erstellt): vollständiger Handshake mit festen
   Ephemeral-Keys und festem ML-KEM-Zufall, mit HELLOs, `h`, `k1`, `k2`, `ss-e`, `ss-r`,
   `ss-i`, `k1'` und `k2'`, für fünf Fälle: beide Schlüssel bekannt, erster Kontakt mit
@@ -5508,7 +5599,7 @@ Noch offen:
   vollständigem Ergebnis bzw. allen Fehlern (Pfad, Code), 14 Texte für `access.datalog`
   mit Facts und kanonischem Text bzw. Zeile des Fehlers (11.4, 8.4). Seit 0.82 auch Roots
   mit Bereich, seit 0.83 `invite`, seit 0.100 `mdns` und `connect`, seit 0.112 `peers`,
-  seit 0.121 `dht`, seit 0.125 `relay.guests` (202 Fälle für `node.json`).
+  seit 0.121 `dht`, seit 0.125 `relay.guests`, seit 0.126 die Grenzen der DHT (206 Fälle für `node.json`).
 - Schemas (`vectors/schema.json`, erstellt): 60 Fälle (Schema als JSON, Wert als
   CBOR-Hex) mit erstem Verstoß (Pfad, Grund, Meldung) und die Beschreibungen der
   23 Admin-Methoden (7.2, 9.3, 11.1).
@@ -5729,6 +5820,19 @@ present-args    = [[* token-ref]]
 ```
 
 ## Anhang D: Änderungen
+
+### 0.125 → 0.126 (UDP-Dienst der DHT, PLANUNG 4d.3)
+
+- **2.3** (neu): Ein Knoten mit `dht` öffnet einen UDP-Port, fragt und antwortet: Rolle, Port und
+  Adressen, Reihenfolge der Prüfungen einer Anfrage, Regeln für eigene Anfragen, Verhalten bei
+  Fehlern. Es fehlen noch Suche, Veröffentlichen und Startkontakte.
+- **2.1, 2.2**: Die Sätze, dass noch kein Knoten die DHT startet, sind weg.
+- **9.2, 11.4**: Grenzen für Anfragen, `store`, Nonces und eigene `ping`; neu in `limits`:
+  `dhtRequestsPerIp`, `dhtStoresPerIp` und `dhtEntries`. `"verify": true` ist bis 4d.5 ein Fehler
+  beim Start.
+- **11**: `dhtPort` und `dhtPortTaken` in der Start-Zeile der Engines; `discovery` nennt `dht`.
+- **A.2, A.5, Anhang B**: Schritt 4d.3, Prüfung, `vectors/dht-guard.json`, vier neue Fälle in
+  `vectors/config.json`.
 
 ### 0.124 → 0.125 (Gäste am Relay, PLANUNG 4c.10)
 
