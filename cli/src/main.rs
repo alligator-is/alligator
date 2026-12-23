@@ -23,6 +23,7 @@ mod roots;
 mod run;
 mod ticket;
 mod time;
+mod types;
 mod ui;
 
 use std::io::Write;

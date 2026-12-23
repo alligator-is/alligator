@@ -106,10 +106,13 @@ const RESERVED: &[&str] = &[
     "yield",
 ];
 
-/// `--lang rust|ts|go` of `new` is the programming language, `--lang de|en` stays the
+/// `--lang rust|ts|go` of `new` and `types` is the programming language, `--lang de|en` stays the
 /// language of the output, so both can be given.
 pub fn take_code_lang(a: &mut Args) {
-    if a.positional.first().is_none_or(|g| g != "new") {
+    if a.positional
+        .first()
+        .is_none_or(|g| g != "new" && g != "types")
+    {
         return;
     }
     for (name, value) in &mut a.options {

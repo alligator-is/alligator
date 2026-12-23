@@ -11,6 +11,7 @@ use crate::node::node_command;
 use crate::roots::{MAX_DAYS, root_command};
 use crate::run::run_cmd;
 use crate::ticket::{ticket_create, ticket_show};
+use crate::types::types_cmd;
 use crate::{Io, p, to_hex, write_new};
 
 /// `"invite"` with the groups this node may give out itself (SPEC 11.4), for
@@ -199,6 +200,11 @@ fn dispatch(argv: &[String], io: &mut Io) -> R<i32> {
         crate::allow::allow_cmd(&a, io)?;
         return Ok(0);
     }
+    if group == "types" && !flag(&a, "help") {
+        a.positional.remove(0);
+        types_cmd(&a, io)?;
+        return Ok(0);
+    }
     if group == "ui" && !flag(&a, "help") {
         a.positional.remove(0);
         crate::ui::ui_cmd(&a, io)?;
@@ -213,8 +219,11 @@ fn dispatch(argv: &[String], io: &mut Io) -> R<i32> {
         }
         _ => {
             io.out(&msg(io.lang, "help", &p!("days" => MAX_DAYS)));
-            let known =
-                f.is_some() || matches!(group.as_str(), "" | "allow" | "dev" | "run" | "ui");
+            let known = f.is_some()
+                || matches!(
+                    group.as_str(),
+                    "" | "allow" | "dev" | "run" | "types" | "ui"
+                );
             Ok(if known { 0 } else { 2 })
         }
     }

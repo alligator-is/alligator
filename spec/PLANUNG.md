@@ -5437,7 +5437,7 @@ Dabei gefunden:
 - **Aus dem Klon:** Wer das Paket vor der ersten Veröffentlichung aus dem Klon verknüpft (`npm install /pfad/zu/alligator/js`), baut einmal mit `npm run build` und nach jedem `git pull` wieder. Die Anleitungen der Website nennen das (`needs.ts`, Browser-Beispiel).
 - **CLI-Tests:** Sie lösen `alligator/bin/node` aus `js/` auf und brauchen deshalb `js/dist/`. `ci.yml` baut es im Rust-Teil.
 
-### PN1 Projekte schnell anlegen: `alligator new`, `dev`, `types` (2026-12-23; Schritte 1 bis 5 erledigt)
+### PN1 Projekte schnell anlegen: `alligator new`, `dev`, `types` (2026-12-23; Schritte 1 bis 6 erledigt)
 
 **Wunsch des Nutzers:** Ein Programmierer soll eine RPC-API einfach erstellen, testen und
 betreiben können. Eine Firma schreibt ihre API in Rust, eine andere in TypeScript oder Go,
@@ -5519,7 +5519,7 @@ my-stack/                    alligator new project my-stack
 | `alligator deny <aufrufer> <service> [--network dev]` | Geplant (SA6): nimmt `allow` zurück. |
 | `alligator allow ls [service] [--network dev]` | Geplant (SA7): zeigt, wer wen aufrufen darf und bis wann. |
 | `alligator network add <service> <peer-id\|ticket> [--addr …]… [--network prod]` | Trägt in `net.json` ein, wer und wo ein Service auf einem Server ist (PF8). |
-| `alligator types <ticket\|einladung> --lang …` | Fragt den laufenden Knoten nach `$describe` (7.2) und erzeugt Typen und Aufrufe für die eigene Sprache. Kein zentrales Verzeichnis nötig. |
+| `alligator types [node.json\|ordner\|ticket] --lang … [--out datei] [--prefix p.]` | Fragt den laufenden Knoten nach `$describe` (7.2) und erzeugt Typen und Aufrufe für die eigene Sprache. Kein zentrales Verzeichnis nötig. |
 
 **Autoscaling in Kubernetes** (im lokalen Cluster ausprobiert, ein Go-Service, Anzahl von Hand
 geändert, weil dort die Messwerte für den Autoscaler fehlen):
@@ -5580,6 +5580,8 @@ unter Linux.
 | PN12 | **Zwei Aufrufer mit demselben Schlüssel:** Rufen zwei Prozesse mit derselben Peer-ID abwechselnd denselben Knoten auf, baut dieser immer die ältere Verbindung ab (5.2). Gemessen am 2026-12-23 in TypeScript, je 30 Aufrufe: mit eigenen Schlüsseln 30 und 30 gelungen, mit demselben Schlüssel 9 und 30; der Rest scheiterte an Wartezeit und `dialsPerIp`-Grenze. | Der gemeinsame Schlüssel (Variante A) nur für Services, die selbst nichts aufrufen; sonst Variante B mit eigenem Schlüssel je Instanz. Steht seit 2026-12-23 in der Kubernetes-Anleitung. |
 | PN13 | **`.gitignore` eines neuen Projekts:** Sie hielt Schlüssel, Tokens und die Ordner des Knotens heraus, aber keine `.env`-Dateien, TLS-Schlüssel, `dist/`, `bin/` und Dateien des Editors. | Erledigt 2026-12-23: Vorlage `cli/templates/gitignore` ergänzt; die Ordner stehen mit ganzem Pfad da, damit `src/bin/` oder ein eigener Ordner `tokens/` im Code bleibt. `.dockerignore` hält `.env` aus dem Image. Ein Test fragt Git selbst (`git check-ignore`). |
 | PN14 | **`alligator run` ist je Sprache verschieden:** Eigene Methoden lädt es nur für TypeScript mit `--module`; Rust und Go brauchen ein eigenes Programm. | Entschieden vom Nutzer 2026-12-23: `alligator run <service> [--network n]` baut und startet einen Service in allen drei Sprachen gleich, einmal und ohne Neustart bei Änderungen. `--module` fällt ganz weg (im Befehl, in `alligator/bin/node`, in der App und in den Anleitungen); veröffentlicht ist noch nichts. `alligator run node.json` startet weiter einen Knoten ohne eigene Methoden. Alles nach `--` geht unverändert an das Programm, hinter dem Pfad der `node.json` (`alligator run greeter -- --size 5`, ebenso `alligator dev greeter -- …` mit genau einem Service); Umgebungsvariablen erbt es wie bisher. Einen eigenen Startbefehl gibt es nicht: Das Programm lässt sich auch ohne `alligator` starten. |
+| PN20 | **Ältere Datei aus `alligator types`:** Bekam die Antwort eines Service ein neues Feld, scheiterte jedes Programm mit einer älteren Datei an `unknown`, in allen drei Sprachen. Von Hand geschriebene Aufrufe hatten das nicht, weil die Bibliothek beim Aufrufer nichts prüft. | Erledigt 2026-12-23, vom Nutzer entschieden („Zuerst beheben“): Beim Lesen übergeht der erzeugte Code unbekannte Felder und zusätzliche Elemente am Ende eines Tupels, auf jeder Ebene; in einer `union` gewinnt die Form, bei der am wenigsten wegfällt, also zuerst die genau passende. Der Service prüft weiter streng, Protokoll und `vectors/schema.json` sind unverändert, die Bibliotheken auch. Bleibender Unterschied: `min`, `max` und erlaubte Zahlen prüft nur TypeScript; unterscheiden sich zwei Formen einer `union` nur darin, können Go und Rust eine andere Form nehmen. Tabelle der verträglichen Änderungen nach „Erledigt PN1 Schritt 6“. |
+| PN21 | **Veraltete Datei fällt erst spät auf:** Ändert sich ein Service, muss man `alligator types` in jedem Aufrufer von Hand neu ausführen oder `--check` in der CI haben. | Offen: `alligator dev` könnte die Datei selbst neu schreiben, wenn sich ein Service ändert. Dafür müsste das Projekt festhalten, welcher Aufrufer welche Datei von welchem Service hat. |
 
 **Reihenfolge:** `new project`, `new network` und `new service` für alle drei Sprachen, dann
 `dev`, `allow`, `new app` und `types`. Die Vorlagen stecken
@@ -5736,3 +5738,82 @@ Eine Anleitung auf der Website braucht: einen Service mit Adresse im Internet (D
 `invite create` mit `--net` und wie die Einladung zum Benutzer kommt, das Einpacken in ein Programm zum
 Installieren (`go build`, `cargo build --release`; für TypeScript Electron), ein Beispiel mit Fenster
 (Tauri oder Electron, der Knoten im Hintergrundteil) und den Rückruf mit `--mutual` und `--confirm`.
+
+Erledigt PN1 Schritt 6 (2026-12-23, SPEC 0.114): `alligator types [ziel] --lang ts|go|rust
+[--out datei] [--prefix p.] [--all] [--check]` (`cli/src/types.rs`, je Sprache eine Datei unter
+`cli/src/types/`, Hilfscode in `cli/templates/types/`). (1) Das Ziel ist dasselbe wie bei
+`node methods`, auch ohne Option wie bei `node connect`. **Abweichung vom Plan:** Eine Einladung
+ist kein Ziel. `$describe` antwortet erst nach der Aufnahme, und die gibt es nur gegen Einlösen;
+das verbraucht die Einladung und gehört zu `alligator invite accept`. Der Befehl sagt das. (2) Je
+Methode eine Funktion mit den Parametern von `nodeCall`: Knoten, Peer, die Argumente, Optionen
+(bei `sink` davor der Eingang). `source` und `duplex` geben einen Stream mit typisierten Items
+zurück. `admin.*` und `node.*` nur mit `--all` oder wenn `--prefix` sie nennt; `$…` nie, dafür
+hat die Bibliothek Funktionen. (3) Abbildung der Formen:
+
+| Schema (SPEC 7.2) | TypeScript | Go | Rust |
+|---|---|---|---|
+| `str`, `bool`, `bytes` | `string`, `boolean`, `Uint8Array` | `string`, `bool`, `[]byte` | `String`, `bool`, `Vec<u8>`; als Argument `&str`, `&[u8]` |
+| `uint`, `int` mit `min` ≥ 0 | `number \| bigint`; nur `number`, wenn `min` und `max` sicher sind | `uint64` | `u64` |
+| `int` | wie oben | `int64` | `i64` |
+| `float` | `number` | `float64` | `f64` |
+| `null` | `null`; als Ergebnis `void` | `struct{}`; als Ergebnis nur `error` | `()` |
+| `any`, unbekannte oder kaputte Form | `alligator.Value` | `any` | `alligator::Value` |
+| `peer-id` | `alligator.PeerId` | `alligator.PeerID` | `PeerId` |
+| `array` | `Array<T>` | `[]T` | `Vec<T>` |
+| `map` | `Map<alligator.MapKey, T>` | `map[any]T` | `BTreeMap<MapKey, T>` |
+| `struct` | Objekt-Typ | `struct` | `struct` |
+| `tuple` | Tupel mit Namen | `struct` | Tupel-`struct` |
+| `enum` aus Texten | `"a" \| "b"` | Typ mit Konstanten | `enum` |
+| `enum` aus Zahlen | `1 \| 2` | `uint64` oder `int64` | `u64` oder `i64` |
+| `union` | `A \| B` | Interface, das nur die Formen erfüllen | `enum` |
+| `union` mit `null` | `T \| null` | `*T` oder `nil` | `Option<T>` |
+| `opt` | `?` | `*T` oder `nil` | `Option<T>` |
+
+Dasselbe Schema ist überall derselbe Typ, so passt das Ergebnis einer Methode in die nächste. (4)
+**Namen:** Aus dem Namen im Protokoll bleiben nur ASCII-Buchstaben und Ziffern, geschrieben wie in
+der Sprache üblich (`heldFor`, `HeldFor`, `held_for`), höchstens 60 Zeichen. Mit `--prefix` fällt
+der Teil bis zum letzten Trennzeichen weg. Eine Ziffer am Anfang bekommt ein `x` davor, ein
+reserviertes Wort ein `_` dahinter, ein leerer Name heißt `method<ID>`. Bei gleichen Namen behält
+die Methode mit der kleinsten ID ihren, die anderen bekommen `_<ID>`; so ändert eine neue Methode
+die Namen der alten nicht. Ein Argument heißt wie seine Beschreibung, wenn diese höchstens drei
+Wörter und 24 Zeichen hat, sonst `arg1`, `arg2` … Weglassen lassen sich Argumente nur am Ende
+(7.2); fehlt eines dazwischen, geht dort `null` mit, und der Knoten entscheidet. (5) **Fremde Texte:** Eine Beschreibung wird zu
+einer sichtbaren Zeile mit höchstens 500 Zeichen, ohne Steuerzeichen, Zeichen ohne Breite und
+Umkehrungen der Schreibrichtung. In Literalen stehen nur druckbares ASCII und lateinische
+Buchstaben, alles andere als Escape. In TypeScript verlieren `*/` und `@ts-` ihre Wirkung, in Go
+steht der Name vor dem Text, in Rust ist Markdown maskiert: Sonst führte `cargo test` einen
+Codeblock aus der Beschreibung aus. (6) Der Wert eines Knotens wird geprüft, bevor er den Typ
+bekommt; ein Fehler nennt die Stelle (`result.width: type`). `min`, `max` und Listen erlaubter
+Zahlen prüft nur TypeScript, weil es dafür die Prüfung der Bibliothek nimmt. Was der Service seit
+der Datei ergänzt hat, übergeht sie (PN20, Tabelle unten). (7) Die ersten zwei
+Zeilen sagen, dass die Datei erzeugt ist, von welchem Knoten (gekürzt) und mit welchem
+Manifest-Hash. `--check` vergleicht ohne die zweite Zeile, denn jeder Rechner hat in `dev` seine
+eigene Peer-ID, und endet mit 1, wenn die Datei veraltet ist. `--out` ersetzt nur eine Datei, die
+dieser Befehl geschrieben hat. (8) Neu in der npm-Bibliothek ist nur der Export des Typs
+`ConnectOptions`; Go und Rust hatten ihn schon. Prüfung: `node interop/types.ts` baut die Dateien
+für drei Services in je ein kleines Programm in TypeScript, Go und Rust und ruft auf: alle Formen,
+`source`, `sink`, `duplex`, `notify`, dazu zwölf Methoden mit feindlichen Namen und Texten;
+der dritte Service läuft in einer neueren Fassung als seine Dateien (PN20). `tsc --strict`,
+`gofmt`, `go vet` und `rustfmt` nehmen die Dateien, wie sie sind.
+
+**Was ältere Programme vertragen, wenn sich ein Service ändert** (PN20, Frage des Nutzers
+2026-12-23). „Älter“ heißt: gebaut mit einer Datei aus `alligator types` von vor der Änderung.
+
+| Änderung am Service | Älteres Programm |
+|---|---|
+| neue Methode | läuft weiter |
+| neues Argument am Ende mit `opt`, neues Feld mit `opt` in einem Argument | läuft weiter |
+| neues Feld in Ergebnis oder Item, neues Element am Ende eines Tupels dort | läuft weiter, sieht es nicht |
+| neues Feld in einer Form einer `union` | läuft weiter; passt der Wert damit genau auf eine andere Form, bekommt es diese |
+| Feld mit `opt` aus Ergebnis oder Item entfernt | läuft weiter, das Feld fehlt |
+| neuer Text in einem `enum`, neue Form in einer `union` | läuft, bis ein solcher Wert kommt: `result: enum`, `result: type` |
+| Pflichtfeld aus Ergebnis oder Item entfernt oder umbenannt | Fehler `result.name: missing` |
+| Typ eines Feldes in Ergebnis oder Item geändert | Fehler `result.at.city: type` |
+| neues Pflichtargument, neues Pflichtfeld in einem Argument | Fehler 400 vom Service, `args[1]: missing` |
+| Feld aus einem Argument entfernt | Fehler 400 vom Service, `args[0].x: unknown`, wenn das Programm es sendet |
+| Methode entfernt oder umbenannt | Fehler 404 |
+
+**Regel:** Für eine Änderung, die ältere Programme nicht vertragen, eine neue Methode neben die alte
+stellen (z. B. `bilder.resize2` neben `bilder.resize`) und die alte erst entfernen, wenn alle
+Aufrufer aktualisiert sind. Bei verträglichen Änderungen zuerst den Service aktualisieren, dann die
+Aufrufer: Einer neueren Datei kann bei einem älteren Service ein Pflichtfeld fehlen.

@@ -304,7 +304,7 @@ pub(crate) fn balance_cmd(a: &Args, io: &mut Io, m: &str, args: Vec<Value>) -> R
 }
 
 /// Shortened peer ID for tables: the first and last 6 characters, like the app.
-fn short_peer(id: &[u8]) -> String {
+pub(crate) fn short_peer(id: &[u8]) -> String {
     let t = peer_id_text(&alligator::identity::PeerId(id.to_vec()));
     let n = t.chars().count();
     if n <= 13 {

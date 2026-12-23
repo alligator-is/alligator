@@ -598,3 +598,8 @@ Phase 3b (Admin-API, Schritte in PLANUNG.md, Abschnitt 5b):
   ohne. Sie öffnet keinen Port und bleibt mit dem Service verbunden, der sie eingeladen hat. Ihre
   eigenen Methoden darf zuerst niemand aufrufen. `node interop/new-app.ts` prüft je Sprache eine
   App. SPEC 0.113.
+- `alligator types` (PN1, Schritt 6) fragt einen laufenden Knoten nach seinen Methoden und schreibt
+  eine Quelldatei mit Typen und Funktionen zum Aufrufen, für TypeScript, Go oder Rust. Der Editor
+  ergänzt dann Namen und Argumente und meldet Fehler. `--check` sagt, ob die Datei noch passt.
+  Ergänzt ein Service später Felder oder Methoden, laufen Programme mit der älteren Datei weiter.
+  `node interop/types.ts` baut und prüft das in allen drei Sprachen. SPEC 0.114.
