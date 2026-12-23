@@ -614,3 +614,5 @@ Phase 3b (Admin-API, Schritte in PLANUNG.md, Abschnitt 5b):
   Aufrufer auf. `allow` merkt sich dafür neben dem Root Ablauf und Revocation-ID jedes Tokens, nie das
   Token. `alligator allow ls` zeigt je Netz, wer wen aufrufen darf und bis wann, dazu die Rechte der
   Gruppen. SPEC 0.117.
+- Workflows gestrichen: Der Entwurf (Abschnitt 12 der SPEC) war nie umgesetzt. Ein Ablauf über mehrere
+  Services ist gewöhnlicher Code in einem Service. SPEC 0.119.

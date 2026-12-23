@@ -16,7 +16,7 @@ Dieses Dokument enthält:
 - **Abschnitt 12:** was ich von dir brauche
 
 Reihenfolge der Phasen: 1 → **1b (`pq` mit PQ-Authentisierung)** → 2 → **2b (Metadaten-Stufe 2)**
-→ 3 → **3b (`alligator-admin`, Admin-API; Schritte in 5b)** → 3c (Workflows, offen) und 4 mit Verbindungsmanager und Lastverteilung (parallel möglich)
+→ 3 → **3b (`alligator-admin`, Admin-API; Schritte in 5b)** → 4 mit Verbindungsmanager und Lastverteilung
 → **4b (NAT: Relay, Hole Punching)** → 5 → 6 → 7.
 Alle Phasen in JS, Go und Rust.
 
@@ -363,8 +363,8 @@ Phase 3“; Befunde in Abschnitt 37):
 ## 5b. Phase 3b im Detail: Admin-API und `alligator-admin node …`
 
 Umfang nach 9.6: die Admin-API aus SPEC 11.1 in allen drei Knoten, die Befehle
-`alligator-admin node …` und Schemas in `$describe` (SPEC 7.2). Workflows (`admin.flows.*`)
-gehören zu Phase 3c, die Oberfläche zu Phase 5.
+`alligator-admin node …` und Schemas in `$describe` (SPEC 7.2). Die Oberfläche
+gehört zu Phase 5.
 
 ### 5b.1 Schritte
 
@@ -1032,12 +1032,9 @@ ui/                 Tauri-App (Stand 0.53; vorher admin/ mit cli/ und ui/)
 **Eingebaute Erweiterungen** (jede abschaltbar, wie `excludeBuiltIns`):
 Netz und Roots · Peers und Tokens · Gruppen · Knoten (Status, Verbindungen, Log) ·
 Methoden (Aufruf mit Formularen aus den Schemas von `$describe`) · Widerrufe ·
-Verbindungen und Last (13) · Datenschutz (Auskunft, Löschung, Verzeichnis; 14) ·
-**Flows** (Graph-Editor, nur wenn Workflows kommen: als Erweiterung bleibt die Frage
-offen, ohne den Rest zu blockieren).
+Verbindungen und Last (13) · Datenschutz (Auskunft, Löschung, Verzeichnis; 14).
 
-**Workspaces**: „Netz“ und „Methoden“ als Layout-Workspaces; „Flows“ als Tool-Workspace
-der Flow-Erweiterung.
+**Workspaces**: „Netz“ und „Methoden“ als Layout-Workspaces.
 
 **Eigene Erweiterungen** kommen über die Liste `services` oder
 `container.addServices(...)`, z. B. Ansichten für die Methoden eines bestimmten Netzes.
@@ -1089,20 +1086,20 @@ gemeinsames Paket für die Shell lohnt sich erst, wenn beide sich bewährt haben
    XChaCha20-Poly1305). Optional liegt der Ed25519-Teil auf einem YubiKey; der
    ML-DSA-Teil bleibt in der Datei.
 
-### 9.5 Workflows: Funktionen im Graph verbinden und als neue Funktion anbieten – offen
+### 9.5 Workflows: Funktionen im Graph verbinden und als neue Funktion anbieten – verworfen
 
-**Status:** als Entwurf in SPEC 0.6 Abschnitt 12, als optional markiert. Ob ein
-Flow-System sinnvoll ist, ist noch nicht entschieden. Es blockiert nichts: Workflows
-ändern das Wire-Format nicht.
+**Status:** verworfen, Entscheidung des Nutzers vom 2026-12-23. Vor SPEC 0.119 stand der Entwurf dort als
+Abschnitt 12 (optional), seit 0.119 nicht mehr. Umgesetzt war nichts. Der Text unten bleibt, falls
+die Frage wiederkommt.
 
-**Wofür es sich lohnen könnte** (Frage des Nutzers, 2026-12-23): vor allem für viele Geräte (IoT), die
-oft offline sind. Beispiel: ein Firmware-Update auf 200 Geräte verteilen, auf jedes warten, prüfen, bei
-Fehlern zurückrollen. Der Ablauf liefe auf einem Service, nicht auf den Geräten. Für Messwerte, einen
-Schaltbefehl oder einen Service, der den nächsten aufruft, reichen Aufrufe und Streams.
-**Der Entwurf kann genau das noch nicht:** Ein Lauf endet mit dem Aufruf, höchstens 60 s, und übersteht
-keinen Neustart („Nicht in der ersten Version“, unten). Für IoT müsste ein gespeicherter Zustand in die
-erste Version, dazu Warten auf ein Gerät, bis es wieder verbunden ist, und Wiederholen je Gerät. Ohne
-das bringt ein Flow gegenüber etwas Code im Service wenig. Offen, bis es so einen Ablauf wirklich gibt.
+**Gründe:** (1) Der Entwurf verbindet Methoden ohne Code zu einem Graph. Diesen Code schreibt heute eine
+KI schnell als normale Methode in einem Service; dort lässt er sich testen und liegt in Git. (2) Wo sich
+ein Ablauf eher lohnt, kann ihn der Entwurf nicht: viele Geräte (IoT), die oft offline sind, z. B. ein
+Firmware-Update auf 200 Geräte verteilen, auf jedes warten, prüfen, bei Fehlern zurückrollen. Ein Lauf
+endet mit dem Aufruf, höchstens 60 s, und übersteht keinen Neustart.
+**Stattdessen:** Der Ablauf ist Code in einem Service, der sich seinen Stand selbst merkt (Datei oder
+Datenbank). Kommt die Frage wieder, dann mit gespeichertem Zustand, Warten auf ein Gerät und
+Wiederholen je Gerät von Anfang an.
 
 **Geht das? Ja, und ohne Änderung am Wire-Protokoll.** Ein Workflow („Flow“) ist für
 seine Aufrufer eine ganz normale Methode. Ein Knoten mit Flow-Engine (der **Flow-Host**)
@@ -1214,11 +1211,11 @@ Kästen stehen in einem eigenen Feld, das nicht zum Hash gehört.
 - **Neue Phase 3b**: Admin-API in allen drei Knoten-Implementierungen,
   `node …`-Befehle, Schemas in `$describe`; Interop: der Admin (JS) gegen Knoten in
   JS, Go und Rust.
-- **Phase 3c (offen)**: Flow-Engine (JS), Flow-Format, `admin.flows.*`, Flows als
+- **Phase 3c (verworfen, 9.5)**: Flow-Engine (JS), Flow-Format, `admin.flows.*`, Flows als
   Datei mit der Befehlszeile bereitstellen (`alligator-admin flow deploy <datei>`).
 - **Phase 5** (seit 0.53 als Tauri-App, Abschnitt 59): Oberfläche `alligator ui` nach dem Vorbild der
   Shell (9.3b) mit den eingebauten Erweiterungen; Flows mit Graph-Editor, Katalog,
-  Testlauf und Beobachtung als eigene Erweiterung, falls Workflows kommen.
+  Testlauf und Beobachtung als eigene Erweiterung (verworfen, 9.5).
 
 **Abnahme**: Mit einem frischen Root und drei frischen Knoten (JS, Go, Rust) lässt
 sich nur mit `alligator-admin` ein Netz einrichten, ein Token ausstellen, ein Aufruf
@@ -1405,7 +1402,7 @@ der ausfallen könnte.
   Methoden mit `"idempotent": true`. Höchstens 2 Wiederholungen innerhalb einer
   Gesamtfrist.
 - Rechte: Der Aufrufer braucht ein Token, das bei allen Anbietern gilt, z. B. von
-  einem Root, dem alle vertrauen. Bei Workflows (SPEC 12, falls sie kommen) kann ein
+  einem Root, dem alle vertrauen. Bei Workflows (verworfen, 9.5) könnte ein
   Schritt dieselbe Auswahl verwenden statt der festen Reihenfolge.
 
 **Nur auf Wunsch, beides möglich** (entschieden 2026-12-21): Der Normalfall ist der
@@ -1605,8 +1602,7 @@ Testumgebung: lokaler Kubernetes-Cluster in Docker Desktop (Kontext `docker-desk
 kind, 1 Knoten, Kubernetes 1.36.1), eingerichtet 2026-12-20. Gedacht für Interop-Tests
 mit Peers in Containern und später für Netztests (Phase 4, 4b).
 
-3. Workflows (9.5): Ist ein Flow-System sinnvoll? Der Admin selbst ist in SPEC 0.6
-   übernommen; Workflows sind dort als optionaler Entwurf markiert.
+3. ✅ Workflows (9.5): verworfen (2026-12-23). Der Admin selbst ist in SPEC 0.6 übernommen.
 
 ## 13. CBOR-Wertemodell (aus Schritt 1.4) – ✅ übernommen in SPEC 0.11 (Abschnitt 5.4)
 
