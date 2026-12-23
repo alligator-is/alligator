@@ -32,7 +32,7 @@ import {
 } from "./config.ts";
 import { isRelayUrl, isOrigin, isTrustedProxy, isProxyUrl, isObject, isListenAddr, isWsListen, checkInt } from "./config-values.ts";
 
-const TOP_KEYS = ["v", "seed", "appKey", "profile", "listen", "announce", "mdns", "connect", "pkarr", "roots", "mode", "metadata", "local", "access", "limits", "adminRemote", "trustGroupsFrom", "load", "nat", "portMapping", "relay", "hw", "invite", "ws", "proxy"];
+const TOP_KEYS = ["v", "seed", "appKey", "profile", "listen", "announce", "mdns", "connect", "peers", "pkarr", "roots", "mode", "metadata", "local", "access", "limits", "adminRemote", "trustGroupsFrom", "load", "nat", "portMapping", "relay", "hw", "invite", "ws", "proxy"];
 
 /** Known keys of `hw` (13.5); others are `unknown` in node.json, where typing errors should show. */
 const HW_KEYS = { top: ["cpu", "ram", "gpu", "net"], cpu: ["cores", "score"], gpu: ["vram", "score", "api"], net: ["up", "down"] };
@@ -243,6 +243,7 @@ export function checkNodeConfig(raw: unknown): { config?: NodeConfigFile; issues
 	const mdns = mdnsConfig(raw.mdns, add);
 	if (metadata === 2 && mdns.ask) add("mdns", "conflict", "in metadata level 2 the node does not ask via mDNS (SPEC 5.3)");
 	const connect = connectConfig(raw.connect, add);
+	const peers = namedPeers(raw.peers, add);
 	const seenRelay = new Set<string>();
 	const pkarr = list("pkarr", (s, path) => {
 		if (!isRelayUrl(s)) {
@@ -351,7 +352,7 @@ export function checkNodeConfig(raw: unknown): { config?: NodeConfigFile; issues
 
 	issues.sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
 	if (issues.length) return { issues };
-	return { config: { v: 1, seed: seed!, appKey: appKey!, profile, listen, announce, roots, mode, access, limits, metadata, local, adminRemote, trustGroupsFrom, mdns, connect, pkarr, load, nat, portMapping, relay, hw, invite, ws, proxy }, issues };
+	return { config: { v: 1, seed: seed!, appKey: appKey!, profile, listen, announce, roots, mode, access, limits, metadata, local, adminRemote, trustGroupsFrom, mdns, connect, peers, pkarr, load, nat, portMapping, relay, hw, invite, ws, proxy }, issues };
 }
 
 /** The parts of `"mdns"` (PLANUNG VM22). */
@@ -400,9 +401,42 @@ function connectConfig(v: unknown, add: (path: string, code: IssueCode, message:
 	return on;
 }
 
-/** The peer ID of an entry of `connect.keep`: peer ID in text form or ticket (VM9). */
+/** The peer ID of an entry of `connect.keep` or `peers`: peer ID in text form or ticket (VM9). */
 export function keepPeer(s: string): Uint8Array {
 	return s.startsWith(TICKET_PREFIX) ? parseTicket(s).peerId : parsePeerIdText(s);
+}
+
+/** The hints of an entry of `connect.keep` or `peers`: the addresses of a ticket, none for a peer ID. */
+export function keepHints(s: string): Uint8Array[] {
+	return s.startsWith(TICKET_PREFIX) ? parseTicket(s).addrs : [];
+}
+
+/** At most this many entries in `peers` (11.4). */
+export const MAX_NAMED_PEERS = 64;
+/** Names in `peers`: 1 to 64 of these characters. */
+export const PEER_NAME_PATTERN = /^[A-Za-z0-9._-]{1,64}$/;
+
+/** `peers` (11.4): name → peer ID or ticket. Two names may mean the same peer. */
+function namedPeers(x: unknown, add: (path: string, code: IssueCode, message: string) => unknown): Record<string, string> {
+	if (x === undefined) return {};
+	if (!isObject(x)) {
+		add("peers", "type", "\"peers\" must be an object");
+		return {};
+	}
+	const all = Object.entries(x);
+	const good = all.filter(([name, v]) => {
+		const path = `peers.${name}`;
+		if (!PEER_NAME_PATTERN.test(name)) return void add(path, "format", "a name has 1 to 64 characters A–Z a–z 0–9 - _ .");
+		if (typeof v !== "string") return void add(path, "type", "must be a peer ID or a ticket");
+		try {
+			return keepPeer(v);
+		} catch {
+			return void add(path, "format", `not a peer ID or ticket: ${v.slice(0, 16)}…`);
+		}
+	});
+	if (all.length > MAX_NAMED_PEERS) add("peers", "range", `at most ${MAX_NAMED_PEERS} peers`);
+	// fromEntries: a name like __proto__ stays an entry
+	return Object.fromEntries(good) as Record<string, string>;
 }
 
 /** `connect.keep`: at most 16, each a peer ID or a ticket, no peer ID twice (VM9). */

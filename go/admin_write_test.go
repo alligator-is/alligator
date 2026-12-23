@@ -220,8 +220,10 @@ func TestAdminWritePersists(t *testing.T) {
 	if c := callCode(admin, "admin.config.set", map[any]any{"limits": map[any]any{"admissionS": uint64(99)}}); c != CodeBadRequest {
 		t.Fatal(c)
 	}
-	if c := callCode(admin, "admin.config.set", map[any]any{"seed": "other.seed"}); c != CodeBadRequest {
-		t.Fatal(c)
+	for _, set := range []map[any]any{{"seed": "other.seed"}, {"peers": map[any]any{}}} {
+		if c := callCode(admin, "admin.config.set", set); c != CodeBadRequest {
+			t.Fatal(set, c)
+		}
 	}
 	cfg := must(t, admin, "admin.config.get").(map[any]any)
 	limits := cfg["limits"].(map[any]any)

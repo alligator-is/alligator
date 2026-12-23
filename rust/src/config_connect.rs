@@ -13,7 +13,7 @@ pub const CONNECT_KEYS: [&str; 4] = ["pkarr", "lookup", "punch", "keep"];
 /// At most this many kept peers (PLANUNG VM9).
 pub const MAX_KEEP: usize = 16;
 
-/// The peer ID of an entry of `connect.keep`: peer ID in text form or ticket (VM9).
+/// The peer ID of an entry of `connect.keep` or `peers`: peer ID in text form or ticket (VM9).
 pub fn keep_peer(s: &str) -> Option<PeerId> {
     if s.starts_with(TICKET_PREFIX) {
         parse_ticket(s).ok().map(|t| t.peer_id)
@@ -22,7 +22,8 @@ pub fn keep_peer(s: &str) -> Option<PeerId> {
     }
 }
 
-/// The hints of an entry of `connect.keep`: the addresses of a ticket, none for a peer ID.
+/// The hints of an entry of `connect.keep` or `peers`: the addresses of a ticket, none for a
+/// peer ID.
 pub fn keep_hints(s: &str) -> Vec<Vec<u8>> {
     if s.starts_with(TICKET_PREFIX) {
         parse_ticket(s).map(|t| t.addrs).unwrap_or_default()

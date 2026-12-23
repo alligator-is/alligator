@@ -59,6 +59,7 @@ pub mod netchange;
 pub mod netwatch;
 pub mod node;
 pub mod noise;
+pub mod peers;
 pub mod pkarr;
 pub mod pool;
 pub mod portmap;

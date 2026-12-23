@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/hex"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -250,10 +251,16 @@ func NodeFromConfig(n *LoadedNode, now time.Time) (*NodeSetup, error) {
 	if err != nil {
 		return nil, err
 	}
-	// not the own peer ID in connect.keep (PLANUNG VM9); the checker alone does not know it
+	// not the own peer ID in connect.keep (PLANUNG VM9) or peers; the checker alone does not
+	// know it
 	for i, k := range c.Connect.Keep {
 		if p, err := KeepPeer(k); err == nil && p == id.PeerID {
 			return nil, fmt.Errorf("connect.keep[%d]: the own peer ID (format)", i)
+		}
+	}
+	for _, name := range slices.Sorted(maps.Keys(c.Peers)) {
+		if p, err := KeepPeer(c.Peers[name]); err == nil && p == id.PeerID {
+			return nil, fmt.Errorf("peers.%s: the own peer ID (format)", name)
 		}
 	}
 	az, err := NewAuthorizer(AuthorizerOptions{Profile: profile, Node: []byte(id.PeerID), Roots: n.Roots, Access: n.Access,

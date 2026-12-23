@@ -52,8 +52,8 @@ pub(crate) fn manager_keep(m: &Arc<Manager>, peer: PeerId, hints: Vec<Vec<u8>>) 
             return;
         }
         let k = Arc::new(Kept {
+            hints: crate::peers::with_named(m, &peer, &hints),
             peer,
-            hints,
             state: Mutex::default(),
         });
         g.push(k.clone());

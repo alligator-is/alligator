@@ -61,6 +61,7 @@
           "punch": true,
           "keep": []
         },
+        "peers": {},
         "pkarr": [],
         "load": false,
         "nat": {
@@ -176,6 +177,7 @@
           "punch": true,
           "keep": []
         },
+        "peers": {},
         "pkarr": [
           "https://relay.example.org",
           "http://127.0.0.1:6881/"
@@ -262,6 +264,7 @@
           "punch": true,
           "keep": []
         },
+        "peers": {},
         "pkarr": [],
         "load": false,
         "nat": {
@@ -342,6 +345,7 @@
           "punch": true,
           "keep": []
         },
+        "peers": {},
         "pkarr": [],
         "load": false,
         "nat": {
@@ -413,6 +417,7 @@
           "punch": true,
           "keep": []
         },
+        "peers": {},
         "pkarr": [],
         "load": false,
         "nat": {
@@ -489,6 +494,7 @@
           "punch": true,
           "keep": []
         },
+        "peers": {},
         "pkarr": [],
         "load": false,
         "nat": {
@@ -571,6 +577,7 @@
           "punch": true,
           "keep": []
         },
+        "peers": {},
         "pkarr": [],
         "load": false,
         "nat": {
@@ -813,6 +820,7 @@
           "punch": true,
           "keep": []
         },
+        "peers": {},
         "pkarr": [],
         "load": false,
         "nat": {
@@ -889,6 +897,7 @@
           "punch": true,
           "keep": []
         },
+        "peers": {},
         "pkarr": [],
         "load": false,
         "nat": {
@@ -1187,6 +1196,7 @@
           "punch": true,
           "keep": []
         },
+        "peers": {},
         "pkarr": [],
         "load": false,
         "nat": {
@@ -1273,6 +1283,7 @@
           "punch": true,
           "keep": []
         },
+        "peers": {},
         "pkarr": [],
         "load": false,
         "nat": {
@@ -1354,6 +1365,7 @@
           "punch": true,
           "keep": []
         },
+        "peers": {},
         "pkarr": [],
         "load": false,
         "nat": {
@@ -1605,6 +1617,7 @@
           "punch": true,
           "keep": []
         },
+        "peers": {},
         "pkarr": [],
         "load": false,
         "nat": {
@@ -1739,6 +1752,7 @@
           "punch": true,
           "keep": []
         },
+        "peers": {},
         "pkarr": [],
         "load": false,
         "nat": {
@@ -1890,6 +1904,7 @@
           "punch": true,
           "keep": []
         },
+        "peers": {},
         "pkarr": [],
         "load": false,
         "nat": {
@@ -1977,6 +1992,7 @@
           "punch": true,
           "keep": []
         },
+        "peers": {},
         "pkarr": [],
         "load": false,
         "nat": {
@@ -2072,6 +2088,7 @@
           "punch": true,
           "keep": []
         },
+        "peers": {},
         "pkarr": [],
         "load": false,
         "nat": {
@@ -2164,6 +2181,7 @@
           "punch": true,
           "keep": []
         },
+        "peers": {},
         "pkarr": [],
         "load": false,
         "nat": {
@@ -2259,6 +2277,7 @@
           "punch": true,
           "keep": []
         },
+        "peers": {},
         "pkarr": [],
         "load": false,
         "nat": {
@@ -2590,6 +2609,7 @@
           "punch": true,
           "keep": []
         },
+        "peers": {},
         "pkarr": [],
         "load": false,
         "nat": {
@@ -2666,6 +2686,7 @@
           "punch": true,
           "keep": []
         },
+        "peers": {},
         "pkarr": [],
         "load": false,
         "nat": {
@@ -2742,6 +2763,7 @@
           "punch": true,
           "keep": []
         },
+        "peers": {},
         "pkarr": [],
         "load": false,
         "nat": {
@@ -2827,6 +2849,7 @@
           "punch": true,
           "keep": []
         },
+        "peers": {},
         "pkarr": [],
         "load": false,
         "nat": {
@@ -2966,6 +2989,7 @@
           "punch": true,
           "keep": []
         },
+        "peers": {},
         "pkarr": [],
         "load": false,
         "nat": {
@@ -3042,6 +3066,7 @@
           "punch": true,
           "keep": []
         },
+        "peers": {},
         "pkarr": [],
         "load": false,
         "nat": {
@@ -3120,6 +3145,7 @@
           "punch": true,
           "keep": []
         },
+        "peers": {},
         "pkarr": [],
         "load": false,
         "nat": {
@@ -3198,6 +3224,7 @@
           "punch": true,
           "keep": []
         },
+        "peers": {},
         "pkarr": [],
         "load": false,
         "nat": {
@@ -3277,6 +3304,7 @@
           "punch": true,
           "keep": []
         },
+        "peers": {},
         "pkarr": [],
         "load": false,
         "nat": {
@@ -3429,6 +3457,7 @@
           "punch": true,
           "keep": []
         },
+        "peers": {},
         "pkarr": [],
         "load": false,
         "nat": {
@@ -3505,6 +3534,7 @@
           "punch": true,
           "keep": []
         },
+        "peers": {},
         "pkarr": [],
         "load": false,
         "nat": {
@@ -3591,6 +3621,7 @@
           "ask": false
         },
         "connect": false,
+        "peers": {},
         "pkarr": [],
         "load": false,
         "nat": {
@@ -3667,6 +3698,7 @@
           "punch": true,
           "keep": []
         },
+        "peers": {},
         "pkarr": [],
         "load": false,
         "nat": {
@@ -3745,6 +3777,7 @@
           "punch": true,
           "keep": []
         },
+        "peers": {},
         "pkarr": [],
         "load": false,
         "nat": {
@@ -3824,6 +3857,7 @@
           "punch": true,
           "keep": []
         },
+        "peers": {},
         "pkarr": [],
         "load": false,
         "nat": {
@@ -3937,6 +3971,7 @@
           "punch": true,
           "keep": []
         },
+        "peers": {},
         "pkarr": [],
         "load": false,
         "nat": {
@@ -4048,6 +4083,7 @@
           "punch": true,
           "keep": []
         },
+        "peers": {},
         "pkarr": [],
         "load": false,
         "nat": {
@@ -4132,6 +4168,7 @@
             "alg1qjmcf3ibrkdv77y6wocfcv32zvnp5zafivswrxl4rhqjbbr2avl3y6xut4lycsaeyaaaebqgcaca"
           ]
         },
+        "peers": {},
         "pkarr": [],
         "load": false,
         "nat": {
@@ -4210,6 +4247,7 @@
           "punch": false,
           "keep": []
         },
+        "peers": {},
         "pkarr": [],
         "load": false,
         "nat": {
@@ -4305,6 +4343,7 @@
           "punch": true,
           "keep": []
         },
+        "peers": {},
         "pkarr": [],
         "load": false,
         "nat": {
@@ -4544,6 +4583,7 @@
             "b5uaxj6c43i2ndqt4iyquqrzr5ekxtq6zy3h4bwklfankchurmicyvki"
           ]
         },
+        "peers": {},
         "pkarr": [],
         "load": false,
         "nat": {
@@ -4585,6 +4625,799 @@
           "duplicate"
         ]
       ]
+    },
+    {
+      "name": "peers",
+      "input": {
+        "v": 1,
+        "seed": "node.seed",
+        "appKey": "mein-netz",
+        "peers": {
+          "splat": "alg1qjmcf3ibrkdv77y6wocfcv32zvnp5zafivswrxl4rhqjbbr2avl3y6xut4lycsaeyaaaebqgcaca",
+          "a.b_C-9": "b5uarhghwfrwrurl4kg5gus27hw6s62p4vezbmimnzcmx4qll2f6zhsq"
+        }
+      },
+      "config": {
+        "v": 1,
+        "seed": "node.seed",
+        "appKey": "mein-netz",
+        "profile": "pq",
+        "listen": [],
+        "announce": null,
+        "roots": [],
+        "mode": "closed",
+        "access": null,
+        "limits": {
+          "connections": 1024,
+          "connectionsPerPeer": 4,
+          "connectionsPerIp": 16,
+          "handshakes": 64,
+          "handshakeRate": 10,
+          "idleTimeoutS": 300,
+          "handlerTimeoutS": 300,
+          "inboundCalls": 64,
+          "bufferedBytes": 8388608,
+          "tokensPerPeer": 8,
+          "tokenSize": 4096,
+          "tokenBlocks": 8,
+          "datalogFacts": 1000,
+          "datalogIterations": 100,
+          "datalogTimeMs": 5,
+          "admissionS": 10,
+          "dials": 8,
+          "dialsPerIp": 10,
+          "keyFetchesPerIp": 10,
+          "holds": 256
+        },
+        "metadata": 1,
+        "local": null,
+        "adminRemote": false,
+        "trustGroupsFrom": null,
+        "mdns": {
+          "answer": false,
+          "ask": false
+        },
+        "connect": {
+          "pkarr": true,
+          "lookup": true,
+          "punch": true,
+          "keep": []
+        },
+        "peers": {
+          "splat": "alg1qjmcf3ibrkdv77y6wocfcv32zvnp5zafivswrxl4rhqjbbr2avl3y6xut4lycsaeyaaaebqgcaca",
+          "a.b_C-9": "b5uarhghwfrwrurl4kg5gus27hw6s62p4vezbmimnzcmx4qll2f6zhsq"
+        },
+        "pkarr": [],
+        "load": false,
+        "nat": {
+          "observe": true,
+          "dialback": true,
+          "punch": true
+        },
+        "portMapping": false,
+        "relay": {
+          "serve": false,
+          "use": []
+        },
+        "hw": null,
+        "invite": null,
+        "ws": {
+          "origins": [],
+          "trustedProxies": [],
+          "tls": null
+        },
+        "proxy": null
+      }
+    },
+    {
+      "name": "peers empty",
+      "input": {
+        "v": 1,
+        "seed": "node.seed",
+        "appKey": "mein-netz",
+        "peers": {}
+      },
+      "config": {
+        "v": 1,
+        "seed": "node.seed",
+        "appKey": "mein-netz",
+        "profile": "pq",
+        "listen": [],
+        "announce": null,
+        "roots": [],
+        "mode": "closed",
+        "access": null,
+        "limits": {
+          "connections": 1024,
+          "connectionsPerPeer": 4,
+          "connectionsPerIp": 16,
+          "handshakes": 64,
+          "handshakeRate": 10,
+          "idleTimeoutS": 300,
+          "handlerTimeoutS": 300,
+          "inboundCalls": 64,
+          "bufferedBytes": 8388608,
+          "tokensPerPeer": 8,
+          "tokenSize": 4096,
+          "tokenBlocks": 8,
+          "datalogFacts": 1000,
+          "datalogIterations": 100,
+          "datalogTimeMs": 5,
+          "admissionS": 10,
+          "dials": 8,
+          "dialsPerIp": 10,
+          "keyFetchesPerIp": 10,
+          "holds": 256
+        },
+        "metadata": 1,
+        "local": null,
+        "adminRemote": false,
+        "trustGroupsFrom": null,
+        "mdns": {
+          "answer": false,
+          "ask": false
+        },
+        "connect": {
+          "pkarr": true,
+          "lookup": true,
+          "punch": true,
+          "keep": []
+        },
+        "peers": {},
+        "pkarr": [],
+        "load": false,
+        "nat": {
+          "observe": true,
+          "dialback": true,
+          "punch": true
+        },
+        "portMapping": false,
+        "relay": {
+          "serve": false,
+          "use": []
+        },
+        "hw": null,
+        "invite": null,
+        "ws": {
+          "origins": [],
+          "trustedProxies": [],
+          "tls": null
+        },
+        "proxy": null
+      }
+    },
+    {
+      "name": "peers null",
+      "input": {
+        "v": 1,
+        "seed": "node.seed",
+        "appKey": "mein-netz",
+        "peers": null
+      },
+      "issues": [
+        [
+          "peers",
+          "type"
+        ]
+      ]
+    },
+    {
+      "name": "peers as list",
+      "input": {
+        "v": 1,
+        "seed": "node.seed",
+        "appKey": "mein-netz",
+        "peers": [
+          "b5uarhghwfrwrurl4kg5gus27hw6s62p4vezbmimnzcmx4qll2f6zhsq"
+        ]
+      },
+      "issues": [
+        [
+          "peers",
+          "type"
+        ]
+      ]
+    },
+    {
+      "name": "peers entries wrong",
+      "input": {
+        "v": 1,
+        "seed": "node.seed",
+        "appKey": "mein-netz",
+        "peers": {
+          "a": 8,
+          "b": "kein-peer",
+          "c": "alg1xyz",
+          "d": "",
+          "e": null
+        }
+      },
+      "issues": [
+        [
+          "peers.a",
+          "type"
+        ],
+        [
+          "peers.b",
+          "format"
+        ],
+        [
+          "peers.c",
+          "format"
+        ],
+        [
+          "peers.d",
+          "format"
+        ],
+        [
+          "peers.e",
+          "type"
+        ]
+      ]
+    },
+    {
+      "name": "peers names wrong",
+      "input": {
+        "v": 1,
+        "seed": "node.seed",
+        "appKey": "mein-netz",
+        "peers": {
+          "": "b5uarhghwfrwrurl4kg5gus27hw6s62p4vezbmimnzcmx4qll2f6zhsq",
+          "a b": "b5uarhghwfrwrurl4kg5gus27hw6s62p4vezbmimnzcmx4qll2f6zhsq",
+          "grün": "b5uarhghwfrwrurl4kg5gus27hw6s62p4vezbmimnzcmx4qll2f6zhsq",
+          "a/b": 8,
+          "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx": "b5uarhghwfrwrurl4kg5gus27hw6s62p4vezbmimnzcmx4qll2f6zhsq"
+        }
+      },
+      "issues": [
+        [
+          "peers.",
+          "format"
+        ],
+        [
+          "peers.a b",
+          "format"
+        ],
+        [
+          "peers.a/b",
+          "format"
+        ],
+        [
+          "peers.grün",
+          "format"
+        ],
+        [
+          "peers.xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+          "format"
+        ]
+      ]
+    },
+    {
+      "name": "peers with the longest name",
+      "input": {
+        "v": 1,
+        "seed": "node.seed",
+        "appKey": "mein-netz",
+        "peers": {
+          "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx": "b5uarhghwfrwrurl4kg5gus27hw6s62p4vezbmimnzcmx4qll2f6zhsq"
+        }
+      },
+      "config": {
+        "v": 1,
+        "seed": "node.seed",
+        "appKey": "mein-netz",
+        "profile": "pq",
+        "listen": [],
+        "announce": null,
+        "roots": [],
+        "mode": "closed",
+        "access": null,
+        "limits": {
+          "connections": 1024,
+          "connectionsPerPeer": 4,
+          "connectionsPerIp": 16,
+          "handshakes": 64,
+          "handshakeRate": 10,
+          "idleTimeoutS": 300,
+          "handlerTimeoutS": 300,
+          "inboundCalls": 64,
+          "bufferedBytes": 8388608,
+          "tokensPerPeer": 8,
+          "tokenSize": 4096,
+          "tokenBlocks": 8,
+          "datalogFacts": 1000,
+          "datalogIterations": 100,
+          "datalogTimeMs": 5,
+          "admissionS": 10,
+          "dials": 8,
+          "dialsPerIp": 10,
+          "keyFetchesPerIp": 10,
+          "holds": 256
+        },
+        "metadata": 1,
+        "local": null,
+        "adminRemote": false,
+        "trustGroupsFrom": null,
+        "mdns": {
+          "answer": false,
+          "ask": false
+        },
+        "connect": {
+          "pkarr": true,
+          "lookup": true,
+          "punch": true,
+          "keep": []
+        },
+        "peers": {
+          "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx": "b5uarhghwfrwrurl4kg5gus27hw6s62p4vezbmimnzcmx4qll2f6zhsq"
+        },
+        "pkarr": [],
+        "load": false,
+        "nat": {
+          "observe": true,
+          "dialback": true,
+          "punch": true
+        },
+        "portMapping": false,
+        "relay": {
+          "serve": false,
+          "use": []
+        },
+        "hw": null,
+        "invite": null,
+        "ws": {
+          "origins": [],
+          "trustedProxies": [],
+          "tls": null
+        },
+        "proxy": null
+      }
+    },
+    {
+      "name": "peers two names for one peer",
+      "input": {
+        "v": 1,
+        "seed": "node.seed",
+        "appKey": "mein-netz",
+        "peers": {
+          "a": "b5uayvb2774plhbcrk55m2wx64qcukzli3v6ityeqqy5akv54pl2j6fy",
+          "b": "alg1qjmcf3ibrkdv77y6wocfcv32zvnp5zafivswrxl4rhqjbbr2avl3y6xut4lycsaeyaaaebqgcaca"
+        }
+      },
+      "config": {
+        "v": 1,
+        "seed": "node.seed",
+        "appKey": "mein-netz",
+        "profile": "pq",
+        "listen": [],
+        "announce": null,
+        "roots": [],
+        "mode": "closed",
+        "access": null,
+        "limits": {
+          "connections": 1024,
+          "connectionsPerPeer": 4,
+          "connectionsPerIp": 16,
+          "handshakes": 64,
+          "handshakeRate": 10,
+          "idleTimeoutS": 300,
+          "handlerTimeoutS": 300,
+          "inboundCalls": 64,
+          "bufferedBytes": 8388608,
+          "tokensPerPeer": 8,
+          "tokenSize": 4096,
+          "tokenBlocks": 8,
+          "datalogFacts": 1000,
+          "datalogIterations": 100,
+          "datalogTimeMs": 5,
+          "admissionS": 10,
+          "dials": 8,
+          "dialsPerIp": 10,
+          "keyFetchesPerIp": 10,
+          "holds": 256
+        },
+        "metadata": 1,
+        "local": null,
+        "adminRemote": false,
+        "trustGroupsFrom": null,
+        "mdns": {
+          "answer": false,
+          "ask": false
+        },
+        "connect": {
+          "pkarr": true,
+          "lookup": true,
+          "punch": true,
+          "keep": []
+        },
+        "peers": {
+          "a": "b5uayvb2774plhbcrk55m2wx64qcukzli3v6ityeqqy5akv54pl2j6fy",
+          "b": "alg1qjmcf3ibrkdv77y6wocfcv32zvnp5zafivswrxl4rhqjbbr2avl3y6xut4lycsaeyaaaebqgcaca"
+        },
+        "pkarr": [],
+        "load": false,
+        "nat": {
+          "observe": true,
+          "dialback": true,
+          "punch": true
+        },
+        "portMapping": false,
+        "relay": {
+          "serve": false,
+          "use": []
+        },
+        "hw": null,
+        "invite": null,
+        "ws": {
+          "origins": [],
+          "trustedProxies": [],
+          "tls": null
+        },
+        "proxy": null
+      }
+    },
+    {
+      "name": "peers names that JavaScript objects have",
+      "json": "{\"v\": 1, \"seed\": \"node.seed\", \"appKey\": \"mein-netz\", \"peers\": {\"__proto__\": \"b5uarhghwfrwrurl4kg5gus27hw6s62p4vezbmimnzcmx4qll2f6zhsq\", \"constructor\": \"b5ua72fzehbnkbr23mt5xrtlaf6q5tep55p3wwe6fr3lqf2wigxu7mga\"}}",
+      "config": {
+        "v": 1,
+        "seed": "node.seed",
+        "appKey": "mein-netz",
+        "profile": "pq",
+        "listen": [],
+        "announce": null,
+        "roots": [],
+        "mode": "closed",
+        "access": null,
+        "limits": {
+          "connections": 1024,
+          "connectionsPerPeer": 4,
+          "connectionsPerIp": 16,
+          "handshakes": 64,
+          "handshakeRate": 10,
+          "idleTimeoutS": 300,
+          "handlerTimeoutS": 300,
+          "inboundCalls": 64,
+          "bufferedBytes": 8388608,
+          "tokensPerPeer": 8,
+          "tokenSize": 4096,
+          "tokenBlocks": 8,
+          "datalogFacts": 1000,
+          "datalogIterations": 100,
+          "datalogTimeMs": 5,
+          "admissionS": 10,
+          "dials": 8,
+          "dialsPerIp": 10,
+          "keyFetchesPerIp": 10,
+          "holds": 256
+        },
+        "metadata": 1,
+        "local": null,
+        "adminRemote": false,
+        "trustGroupsFrom": null,
+        "mdns": {
+          "answer": false,
+          "ask": false
+        },
+        "connect": {
+          "pkarr": true,
+          "lookup": true,
+          "punch": true,
+          "keep": []
+        },
+        "peers": {
+          "__proto__": "b5uarhghwfrwrurl4kg5gus27hw6s62p4vezbmimnzcmx4qll2f6zhsq",
+          "constructor": "b5ua72fzehbnkbr23mt5xrtlaf6q5tep55p3wwe6fr3lqf2wigxu7mga"
+        },
+        "pkarr": [],
+        "load": false,
+        "nat": {
+          "observe": true,
+          "dialback": true,
+          "punch": true
+        },
+        "portMapping": false,
+        "relay": {
+          "serve": false,
+          "use": []
+        },
+        "hw": null,
+        "invite": null,
+        "ws": {
+          "origins": [],
+          "trustedProxies": [],
+          "tls": null
+        },
+        "proxy": null
+      }
+    },
+    {
+      "name": "peers too many",
+      "input": {
+        "v": 1,
+        "seed": "node.seed",
+        "appKey": "mein-netz",
+        "peers": {
+          "p0": "b5uarhghwfrwrurl4kg5gus27hw6s62p4vezbmimnzcmx4qll2f6zhsq",
+          "p1": "b5uarhghwfrwrurl4kg5gus27hw6s62p4vezbmimnzcmx4qll2f6zhsq",
+          "p2": "b5uarhghwfrwrurl4kg5gus27hw6s62p4vezbmimnzcmx4qll2f6zhsq",
+          "p3": "b5uarhghwfrwrurl4kg5gus27hw6s62p4vezbmimnzcmx4qll2f6zhsq",
+          "p4": "b5uarhghwfrwrurl4kg5gus27hw6s62p4vezbmimnzcmx4qll2f6zhsq",
+          "p5": "b5uarhghwfrwrurl4kg5gus27hw6s62p4vezbmimnzcmx4qll2f6zhsq",
+          "p6": "b5uarhghwfrwrurl4kg5gus27hw6s62p4vezbmimnzcmx4qll2f6zhsq",
+          "p7": "b5uarhghwfrwrurl4kg5gus27hw6s62p4vezbmimnzcmx4qll2f6zhsq",
+          "p8": "b5uarhghwfrwrurl4kg5gus27hw6s62p4vezbmimnzcmx4qll2f6zhsq",
+          "p9": "b5uarhghwfrwrurl4kg5gus27hw6s62p4vezbmimnzcmx4qll2f6zhsq",
+          "p10": "b5uarhghwfrwrurl4kg5gus27hw6s62p4vezbmimnzcmx4qll2f6zhsq",
+          "p11": "b5uarhghwfrwrurl4kg5gus27hw6s62p4vezbmimnzcmx4qll2f6zhsq",
+          "p12": "b5uarhghwfrwrurl4kg5gus27hw6s62p4vezbmimnzcmx4qll2f6zhsq",
+          "p13": "b5uarhghwfrwrurl4kg5gus27hw6s62p4vezbmimnzcmx4qll2f6zhsq",
+          "p14": "b5uarhghwfrwrurl4kg5gus27hw6s62p4vezbmimnzcmx4qll2f6zhsq",
+          "p15": "b5uarhghwfrwrurl4kg5gus27hw6s62p4vezbmimnzcmx4qll2f6zhsq",
+          "p16": "b5uarhghwfrwrurl4kg5gus27hw6s62p4vezbmimnzcmx4qll2f6zhsq",
+          "p17": "b5uarhghwfrwrurl4kg5gus27hw6s62p4vezbmimnzcmx4qll2f6zhsq",
+          "p18": "b5uarhghwfrwrurl4kg5gus27hw6s62p4vezbmimnzcmx4qll2f6zhsq",
+          "p19": "b5uarhghwfrwrurl4kg5gus27hw6s62p4vezbmimnzcmx4qll2f6zhsq",
+          "p20": "b5uarhghwfrwrurl4kg5gus27hw6s62p4vezbmimnzcmx4qll2f6zhsq",
+          "p21": "b5uarhghwfrwrurl4kg5gus27hw6s62p4vezbmimnzcmx4qll2f6zhsq",
+          "p22": "b5uarhghwfrwrurl4kg5gus27hw6s62p4vezbmimnzcmx4qll2f6zhsq",
+          "p23": "b5uarhghwfrwrurl4kg5gus27hw6s62p4vezbmimnzcmx4qll2f6zhsq",
+          "p24": "b5uarhghwfrwrurl4kg5gus27hw6s62p4vezbmimnzcmx4qll2f6zhsq",
+          "p25": "b5uarhghwfrwrurl4kg5gus27hw6s62p4vezbmimnzcmx4qll2f6zhsq",
+          "p26": "b5uarhghwfrwrurl4kg5gus27hw6s62p4vezbmimnzcmx4qll2f6zhsq",
+          "p27": "b5uarhghwfrwrurl4kg5gus27hw6s62p4vezbmimnzcmx4qll2f6zhsq",
+          "p28": "b5uarhghwfrwrurl4kg5gus27hw6s62p4vezbmimnzcmx4qll2f6zhsq",
+          "p29": "b5uarhghwfrwrurl4kg5gus27hw6s62p4vezbmimnzcmx4qll2f6zhsq",
+          "p30": "b5uarhghwfrwrurl4kg5gus27hw6s62p4vezbmimnzcmx4qll2f6zhsq",
+          "p31": "b5uarhghwfrwrurl4kg5gus27hw6s62p4vezbmimnzcmx4qll2f6zhsq",
+          "p32": "b5uarhghwfrwrurl4kg5gus27hw6s62p4vezbmimnzcmx4qll2f6zhsq",
+          "p33": "b5uarhghwfrwrurl4kg5gus27hw6s62p4vezbmimnzcmx4qll2f6zhsq",
+          "p34": "b5uarhghwfrwrurl4kg5gus27hw6s62p4vezbmimnzcmx4qll2f6zhsq",
+          "p35": "b5uarhghwfrwrurl4kg5gus27hw6s62p4vezbmimnzcmx4qll2f6zhsq",
+          "p36": "b5uarhghwfrwrurl4kg5gus27hw6s62p4vezbmimnzcmx4qll2f6zhsq",
+          "p37": "b5uarhghwfrwrurl4kg5gus27hw6s62p4vezbmimnzcmx4qll2f6zhsq",
+          "p38": "b5uarhghwfrwrurl4kg5gus27hw6s62p4vezbmimnzcmx4qll2f6zhsq",
+          "p39": "b5uarhghwfrwrurl4kg5gus27hw6s62p4vezbmimnzcmx4qll2f6zhsq",
+          "p40": "b5uarhghwfrwrurl4kg5gus27hw6s62p4vezbmimnzcmx4qll2f6zhsq",
+          "p41": "b5uarhghwfrwrurl4kg5gus27hw6s62p4vezbmimnzcmx4qll2f6zhsq",
+          "p42": "b5uarhghwfrwrurl4kg5gus27hw6s62p4vezbmimnzcmx4qll2f6zhsq",
+          "p43": "b5uarhghwfrwrurl4kg5gus27hw6s62p4vezbmimnzcmx4qll2f6zhsq",
+          "p44": "b5uarhghwfrwrurl4kg5gus27hw6s62p4vezbmimnzcmx4qll2f6zhsq",
+          "p45": "b5uarhghwfrwrurl4kg5gus27hw6s62p4vezbmimnzcmx4qll2f6zhsq",
+          "p46": "b5uarhghwfrwrurl4kg5gus27hw6s62p4vezbmimnzcmx4qll2f6zhsq",
+          "p47": "b5uarhghwfrwrurl4kg5gus27hw6s62p4vezbmimnzcmx4qll2f6zhsq",
+          "p48": "b5uarhghwfrwrurl4kg5gus27hw6s62p4vezbmimnzcmx4qll2f6zhsq",
+          "p49": "b5uarhghwfrwrurl4kg5gus27hw6s62p4vezbmimnzcmx4qll2f6zhsq",
+          "p50": "b5uarhghwfrwrurl4kg5gus27hw6s62p4vezbmimnzcmx4qll2f6zhsq",
+          "p51": "b5uarhghwfrwrurl4kg5gus27hw6s62p4vezbmimnzcmx4qll2f6zhsq",
+          "p52": "b5uarhghwfrwrurl4kg5gus27hw6s62p4vezbmimnzcmx4qll2f6zhsq",
+          "p53": "b5uarhghwfrwrurl4kg5gus27hw6s62p4vezbmimnzcmx4qll2f6zhsq",
+          "p54": "b5uarhghwfrwrurl4kg5gus27hw6s62p4vezbmimnzcmx4qll2f6zhsq",
+          "p55": "b5uarhghwfrwrurl4kg5gus27hw6s62p4vezbmimnzcmx4qll2f6zhsq",
+          "p56": "b5uarhghwfrwrurl4kg5gus27hw6s62p4vezbmimnzcmx4qll2f6zhsq",
+          "p57": "b5uarhghwfrwrurl4kg5gus27hw6s62p4vezbmimnzcmx4qll2f6zhsq",
+          "p58": "b5uarhghwfrwrurl4kg5gus27hw6s62p4vezbmimnzcmx4qll2f6zhsq",
+          "p59": "b5uarhghwfrwrurl4kg5gus27hw6s62p4vezbmimnzcmx4qll2f6zhsq",
+          "p60": "b5uarhghwfrwrurl4kg5gus27hw6s62p4vezbmimnzcmx4qll2f6zhsq",
+          "p61": "b5uarhghwfrwrurl4kg5gus27hw6s62p4vezbmimnzcmx4qll2f6zhsq",
+          "p62": "b5uarhghwfrwrurl4kg5gus27hw6s62p4vezbmimnzcmx4qll2f6zhsq",
+          "p63": "b5uarhghwfrwrurl4kg5gus27hw6s62p4vezbmimnzcmx4qll2f6zhsq",
+          "p64": "b5uarhghwfrwrurl4kg5gus27hw6s62p4vezbmimnzcmx4qll2f6zhsq"
+        }
+      },
+      "issues": [
+        [
+          "peers",
+          "range"
+        ]
+      ]
+    },
+    {
+      "name": "peers sixty-four",
+      "input": {
+        "v": 1,
+        "seed": "node.seed",
+        "appKey": "mein-netz",
+        "peers": {
+          "p0": "b5uarhghwfrwrurl4kg5gus27hw6s62p4vezbmimnzcmx4qll2f6zhsq",
+          "p1": "b5uarhghwfrwrurl4kg5gus27hw6s62p4vezbmimnzcmx4qll2f6zhsq",
+          "p2": "b5uarhghwfrwrurl4kg5gus27hw6s62p4vezbmimnzcmx4qll2f6zhsq",
+          "p3": "b5uarhghwfrwrurl4kg5gus27hw6s62p4vezbmimnzcmx4qll2f6zhsq",
+          "p4": "b5uarhghwfrwrurl4kg5gus27hw6s62p4vezbmimnzcmx4qll2f6zhsq",
+          "p5": "b5uarhghwfrwrurl4kg5gus27hw6s62p4vezbmimnzcmx4qll2f6zhsq",
+          "p6": "b5uarhghwfrwrurl4kg5gus27hw6s62p4vezbmimnzcmx4qll2f6zhsq",
+          "p7": "b5uarhghwfrwrurl4kg5gus27hw6s62p4vezbmimnzcmx4qll2f6zhsq",
+          "p8": "b5uarhghwfrwrurl4kg5gus27hw6s62p4vezbmimnzcmx4qll2f6zhsq",
+          "p9": "b5uarhghwfrwrurl4kg5gus27hw6s62p4vezbmimnzcmx4qll2f6zhsq",
+          "p10": "b5uarhghwfrwrurl4kg5gus27hw6s62p4vezbmimnzcmx4qll2f6zhsq",
+          "p11": "b5uarhghwfrwrurl4kg5gus27hw6s62p4vezbmimnzcmx4qll2f6zhsq",
+          "p12": "b5uarhghwfrwrurl4kg5gus27hw6s62p4vezbmimnzcmx4qll2f6zhsq",
+          "p13": "b5uarhghwfrwrurl4kg5gus27hw6s62p4vezbmimnzcmx4qll2f6zhsq",
+          "p14": "b5uarhghwfrwrurl4kg5gus27hw6s62p4vezbmimnzcmx4qll2f6zhsq",
+          "p15": "b5uarhghwfrwrurl4kg5gus27hw6s62p4vezbmimnzcmx4qll2f6zhsq",
+          "p16": "b5uarhghwfrwrurl4kg5gus27hw6s62p4vezbmimnzcmx4qll2f6zhsq",
+          "p17": "b5uarhghwfrwrurl4kg5gus27hw6s62p4vezbmimnzcmx4qll2f6zhsq",
+          "p18": "b5uarhghwfrwrurl4kg5gus27hw6s62p4vezbmimnzcmx4qll2f6zhsq",
+          "p19": "b5uarhghwfrwrurl4kg5gus27hw6s62p4vezbmimnzcmx4qll2f6zhsq",
+          "p20": "b5uarhghwfrwrurl4kg5gus27hw6s62p4vezbmimnzcmx4qll2f6zhsq",
+          "p21": "b5uarhghwfrwrurl4kg5gus27hw6s62p4vezbmimnzcmx4qll2f6zhsq",
+          "p22": "b5uarhghwfrwrurl4kg5gus27hw6s62p4vezbmimnzcmx4qll2f6zhsq",
+          "p23": "b5uarhghwfrwrurl4kg5gus27hw6s62p4vezbmimnzcmx4qll2f6zhsq",
+          "p24": "b5uarhghwfrwrurl4kg5gus27hw6s62p4vezbmimnzcmx4qll2f6zhsq",
+          "p25": "b5uarhghwfrwrurl4kg5gus27hw6s62p4vezbmimnzcmx4qll2f6zhsq",
+          "p26": "b5uarhghwfrwrurl4kg5gus27hw6s62p4vezbmimnzcmx4qll2f6zhsq",
+          "p27": "b5uarhghwfrwrurl4kg5gus27hw6s62p4vezbmimnzcmx4qll2f6zhsq",
+          "p28": "b5uarhghwfrwrurl4kg5gus27hw6s62p4vezbmimnzcmx4qll2f6zhsq",
+          "p29": "b5uarhghwfrwrurl4kg5gus27hw6s62p4vezbmimnzcmx4qll2f6zhsq",
+          "p30": "b5uarhghwfrwrurl4kg5gus27hw6s62p4vezbmimnzcmx4qll2f6zhsq",
+          "p31": "b5uarhghwfrwrurl4kg5gus27hw6s62p4vezbmimnzcmx4qll2f6zhsq",
+          "p32": "b5uarhghwfrwrurl4kg5gus27hw6s62p4vezbmimnzcmx4qll2f6zhsq",
+          "p33": "b5uarhghwfrwrurl4kg5gus27hw6s62p4vezbmimnzcmx4qll2f6zhsq",
+          "p34": "b5uarhghwfrwrurl4kg5gus27hw6s62p4vezbmimnzcmx4qll2f6zhsq",
+          "p35": "b5uarhghwfrwrurl4kg5gus27hw6s62p4vezbmimnzcmx4qll2f6zhsq",
+          "p36": "b5uarhghwfrwrurl4kg5gus27hw6s62p4vezbmimnzcmx4qll2f6zhsq",
+          "p37": "b5uarhghwfrwrurl4kg5gus27hw6s62p4vezbmimnzcmx4qll2f6zhsq",
+          "p38": "b5uarhghwfrwrurl4kg5gus27hw6s62p4vezbmimnzcmx4qll2f6zhsq",
+          "p39": "b5uarhghwfrwrurl4kg5gus27hw6s62p4vezbmimnzcmx4qll2f6zhsq",
+          "p40": "b5uarhghwfrwrurl4kg5gus27hw6s62p4vezbmimnzcmx4qll2f6zhsq",
+          "p41": "b5uarhghwfrwrurl4kg5gus27hw6s62p4vezbmimnzcmx4qll2f6zhsq",
+          "p42": "b5uarhghwfrwrurl4kg5gus27hw6s62p4vezbmimnzcmx4qll2f6zhsq",
+          "p43": "b5uarhghwfrwrurl4kg5gus27hw6s62p4vezbmimnzcmx4qll2f6zhsq",
+          "p44": "b5uarhghwfrwrurl4kg5gus27hw6s62p4vezbmimnzcmx4qll2f6zhsq",
+          "p45": "b5uarhghwfrwrurl4kg5gus27hw6s62p4vezbmimnzcmx4qll2f6zhsq",
+          "p46": "b5uarhghwfrwrurl4kg5gus27hw6s62p4vezbmimnzcmx4qll2f6zhsq",
+          "p47": "b5uarhghwfrwrurl4kg5gus27hw6s62p4vezbmimnzcmx4qll2f6zhsq",
+          "p48": "b5uarhghwfrwrurl4kg5gus27hw6s62p4vezbmimnzcmx4qll2f6zhsq",
+          "p49": "b5uarhghwfrwrurl4kg5gus27hw6s62p4vezbmimnzcmx4qll2f6zhsq",
+          "p50": "b5uarhghwfrwrurl4kg5gus27hw6s62p4vezbmimnzcmx4qll2f6zhsq",
+          "p51": "b5uarhghwfrwrurl4kg5gus27hw6s62p4vezbmimnzcmx4qll2f6zhsq",
+          "p52": "b5uarhghwfrwrurl4kg5gus27hw6s62p4vezbmimnzcmx4qll2f6zhsq",
+          "p53": "b5uarhghwfrwrurl4kg5gus27hw6s62p4vezbmimnzcmx4qll2f6zhsq",
+          "p54": "b5uarhghwfrwrurl4kg5gus27hw6s62p4vezbmimnzcmx4qll2f6zhsq",
+          "p55": "b5uarhghwfrwrurl4kg5gus27hw6s62p4vezbmimnzcmx4qll2f6zhsq",
+          "p56": "b5uarhghwfrwrurl4kg5gus27hw6s62p4vezbmimnzcmx4qll2f6zhsq",
+          "p57": "b5uarhghwfrwrurl4kg5gus27hw6s62p4vezbmimnzcmx4qll2f6zhsq",
+          "p58": "b5uarhghwfrwrurl4kg5gus27hw6s62p4vezbmimnzcmx4qll2f6zhsq",
+          "p59": "b5uarhghwfrwrurl4kg5gus27hw6s62p4vezbmimnzcmx4qll2f6zhsq",
+          "p60": "b5uarhghwfrwrurl4kg5gus27hw6s62p4vezbmimnzcmx4qll2f6zhsq",
+          "p61": "b5uarhghwfrwrurl4kg5gus27hw6s62p4vezbmimnzcmx4qll2f6zhsq",
+          "p62": "b5uarhghwfrwrurl4kg5gus27hw6s62p4vezbmimnzcmx4qll2f6zhsq",
+          "p63": "b5uarhghwfrwrurl4kg5gus27hw6s62p4vezbmimnzcmx4qll2f6zhsq"
+        }
+      },
+      "config": {
+        "v": 1,
+        "seed": "node.seed",
+        "appKey": "mein-netz",
+        "profile": "pq",
+        "listen": [],
+        "announce": null,
+        "roots": [],
+        "mode": "closed",
+        "access": null,
+        "limits": {
+          "connections": 1024,
+          "connectionsPerPeer": 4,
+          "connectionsPerIp": 16,
+          "handshakes": 64,
+          "handshakeRate": 10,
+          "idleTimeoutS": 300,
+          "handlerTimeoutS": 300,
+          "inboundCalls": 64,
+          "bufferedBytes": 8388608,
+          "tokensPerPeer": 8,
+          "tokenSize": 4096,
+          "tokenBlocks": 8,
+          "datalogFacts": 1000,
+          "datalogIterations": 100,
+          "datalogTimeMs": 5,
+          "admissionS": 10,
+          "dials": 8,
+          "dialsPerIp": 10,
+          "keyFetchesPerIp": 10,
+          "holds": 256
+        },
+        "metadata": 1,
+        "local": null,
+        "adminRemote": false,
+        "trustGroupsFrom": null,
+        "mdns": {
+          "answer": false,
+          "ask": false
+        },
+        "connect": {
+          "pkarr": true,
+          "lookup": true,
+          "punch": true,
+          "keep": []
+        },
+        "peers": {
+          "p0": "b5uarhghwfrwrurl4kg5gus27hw6s62p4vezbmimnzcmx4qll2f6zhsq",
+          "p1": "b5uarhghwfrwrurl4kg5gus27hw6s62p4vezbmimnzcmx4qll2f6zhsq",
+          "p2": "b5uarhghwfrwrurl4kg5gus27hw6s62p4vezbmimnzcmx4qll2f6zhsq",
+          "p3": "b5uarhghwfrwrurl4kg5gus27hw6s62p4vezbmimnzcmx4qll2f6zhsq",
+          "p4": "b5uarhghwfrwrurl4kg5gus27hw6s62p4vezbmimnzcmx4qll2f6zhsq",
+          "p5": "b5uarhghwfrwrurl4kg5gus27hw6s62p4vezbmimnzcmx4qll2f6zhsq",
+          "p6": "b5uarhghwfrwrurl4kg5gus27hw6s62p4vezbmimnzcmx4qll2f6zhsq",
+          "p7": "b5uarhghwfrwrurl4kg5gus27hw6s62p4vezbmimnzcmx4qll2f6zhsq",
+          "p8": "b5uarhghwfrwrurl4kg5gus27hw6s62p4vezbmimnzcmx4qll2f6zhsq",
+          "p9": "b5uarhghwfrwrurl4kg5gus27hw6s62p4vezbmimnzcmx4qll2f6zhsq",
+          "p10": "b5uarhghwfrwrurl4kg5gus27hw6s62p4vezbmimnzcmx4qll2f6zhsq",
+          "p11": "b5uarhghwfrwrurl4kg5gus27hw6s62p4vezbmimnzcmx4qll2f6zhsq",
+          "p12": "b5uarhghwfrwrurl4kg5gus27hw6s62p4vezbmimnzcmx4qll2f6zhsq",
+          "p13": "b5uarhghwfrwrurl4kg5gus27hw6s62p4vezbmimnzcmx4qll2f6zhsq",
+          "p14": "b5uarhghwfrwrurl4kg5gus27hw6s62p4vezbmimnzcmx4qll2f6zhsq",
+          "p15": "b5uarhghwfrwrurl4kg5gus27hw6s62p4vezbmimnzcmx4qll2f6zhsq",
+          "p16": "b5uarhghwfrwrurl4kg5gus27hw6s62p4vezbmimnzcmx4qll2f6zhsq",
+          "p17": "b5uarhghwfrwrurl4kg5gus27hw6s62p4vezbmimnzcmx4qll2f6zhsq",
+          "p18": "b5uarhghwfrwrurl4kg5gus27hw6s62p4vezbmimnzcmx4qll2f6zhsq",
+          "p19": "b5uarhghwfrwrurl4kg5gus27hw6s62p4vezbmimnzcmx4qll2f6zhsq",
+          "p20": "b5uarhghwfrwrurl4kg5gus27hw6s62p4vezbmimnzcmx4qll2f6zhsq",
+          "p21": "b5uarhghwfrwrurl4kg5gus27hw6s62p4vezbmimnzcmx4qll2f6zhsq",
+          "p22": "b5uarhghwfrwrurl4kg5gus27hw6s62p4vezbmimnzcmx4qll2f6zhsq",
+          "p23": "b5uarhghwfrwrurl4kg5gus27hw6s62p4vezbmimnzcmx4qll2f6zhsq",
+          "p24": "b5uarhghwfrwrurl4kg5gus27hw6s62p4vezbmimnzcmx4qll2f6zhsq",
+          "p25": "b5uarhghwfrwrurl4kg5gus27hw6s62p4vezbmimnzcmx4qll2f6zhsq",
+          "p26": "b5uarhghwfrwrurl4kg5gus27hw6s62p4vezbmimnzcmx4qll2f6zhsq",
+          "p27": "b5uarhghwfrwrurl4kg5gus27hw6s62p4vezbmimnzcmx4qll2f6zhsq",
+          "p28": "b5uarhghwfrwrurl4kg5gus27hw6s62p4vezbmimnzcmx4qll2f6zhsq",
+          "p29": "b5uarhghwfrwrurl4kg5gus27hw6s62p4vezbmimnzcmx4qll2f6zhsq",
+          "p30": "b5uarhghwfrwrurl4kg5gus27hw6s62p4vezbmimnzcmx4qll2f6zhsq",
+          "p31": "b5uarhghwfrwrurl4kg5gus27hw6s62p4vezbmimnzcmx4qll2f6zhsq",
+          "p32": "b5uarhghwfrwrurl4kg5gus27hw6s62p4vezbmimnzcmx4qll2f6zhsq",
+          "p33": "b5uarhghwfrwrurl4kg5gus27hw6s62p4vezbmimnzcmx4qll2f6zhsq",
+          "p34": "b5uarhghwfrwrurl4kg5gus27hw6s62p4vezbmimnzcmx4qll2f6zhsq",
+          "p35": "b5uarhghwfrwrurl4kg5gus27hw6s62p4vezbmimnzcmx4qll2f6zhsq",
+          "p36": "b5uarhghwfrwrurl4kg5gus27hw6s62p4vezbmimnzcmx4qll2f6zhsq",
+          "p37": "b5uarhghwfrwrurl4kg5gus27hw6s62p4vezbmimnzcmx4qll2f6zhsq",
+          "p38": "b5uarhghwfrwrurl4kg5gus27hw6s62p4vezbmimnzcmx4qll2f6zhsq",
+          "p39": "b5uarhghwfrwrurl4kg5gus27hw6s62p4vezbmimnzcmx4qll2f6zhsq",
+          "p40": "b5uarhghwfrwrurl4kg5gus27hw6s62p4vezbmimnzcmx4qll2f6zhsq",
+          "p41": "b5uarhghwfrwrurl4kg5gus27hw6s62p4vezbmimnzcmx4qll2f6zhsq",
+          "p42": "b5uarhghwfrwrurl4kg5gus27hw6s62p4vezbmimnzcmx4qll2f6zhsq",
+          "p43": "b5uarhghwfrwrurl4kg5gus27hw6s62p4vezbmimnzcmx4qll2f6zhsq",
+          "p44": "b5uarhghwfrwrurl4kg5gus27hw6s62p4vezbmimnzcmx4qll2f6zhsq",
+          "p45": "b5uarhghwfrwrurl4kg5gus27hw6s62p4vezbmimnzcmx4qll2f6zhsq",
+          "p46": "b5uarhghwfrwrurl4kg5gus27hw6s62p4vezbmimnzcmx4qll2f6zhsq",
+          "p47": "b5uarhghwfrwrurl4kg5gus27hw6s62p4vezbmimnzcmx4qll2f6zhsq",
+          "p48": "b5uarhghwfrwrurl4kg5gus27hw6s62p4vezbmimnzcmx4qll2f6zhsq",
+          "p49": "b5uarhghwfrwrurl4kg5gus27hw6s62p4vezbmimnzcmx4qll2f6zhsq",
+          "p50": "b5uarhghwfrwrurl4kg5gus27hw6s62p4vezbmimnzcmx4qll2f6zhsq",
+          "p51": "b5uarhghwfrwrurl4kg5gus27hw6s62p4vezbmimnzcmx4qll2f6zhsq",
+          "p52": "b5uarhghwfrwrurl4kg5gus27hw6s62p4vezbmimnzcmx4qll2f6zhsq",
+          "p53": "b5uarhghwfrwrurl4kg5gus27hw6s62p4vezbmimnzcmx4qll2f6zhsq",
+          "p54": "b5uarhghwfrwrurl4kg5gus27hw6s62p4vezbmimnzcmx4qll2f6zhsq",
+          "p55": "b5uarhghwfrwrurl4kg5gus27hw6s62p4vezbmimnzcmx4qll2f6zhsq",
+          "p56": "b5uarhghwfrwrurl4kg5gus27hw6s62p4vezbmimnzcmx4qll2f6zhsq",
+          "p57": "b5uarhghwfrwrurl4kg5gus27hw6s62p4vezbmimnzcmx4qll2f6zhsq",
+          "p58": "b5uarhghwfrwrurl4kg5gus27hw6s62p4vezbmimnzcmx4qll2f6zhsq",
+          "p59": "b5uarhghwfrwrurl4kg5gus27hw6s62p4vezbmimnzcmx4qll2f6zhsq",
+          "p60": "b5uarhghwfrwrurl4kg5gus27hw6s62p4vezbmimnzcmx4qll2f6zhsq",
+          "p61": "b5uarhghwfrwrurl4kg5gus27hw6s62p4vezbmimnzcmx4qll2f6zhsq",
+          "p62": "b5uarhghwfrwrurl4kg5gus27hw6s62p4vezbmimnzcmx4qll2f6zhsq",
+          "p63": "b5uarhghwfrwrurl4kg5gus27hw6s62p4vezbmimnzcmx4qll2f6zhsq"
+        },
+        "pkarr": [],
+        "load": false,
+        "nat": {
+          "observe": true,
+          "dialback": true,
+          "punch": true
+        },
+        "portMapping": false,
+        "relay": {
+          "serve": false,
+          "use": []
+        },
+        "hw": null,
+        "invite": null,
+        "ws": {
+          "origins": [],
+          "trustedProxies": [],
+          "tls": null
+        },
+        "proxy": null
+      }
     },
     {
       "name": "holds",
@@ -4642,6 +5475,7 @@
           "punch": true,
           "keep": []
         },
+        "peers": {},
         "pkarr": [],
         "load": false,
         "nat": {
@@ -4737,6 +5571,7 @@
           "punch": true,
           "keep": []
         },
+        "peers": {},
         "pkarr": [],
         "load": false,
         "nat": {
@@ -4971,6 +5806,7 @@
           "punch": true,
           "keep": []
         },
+        "peers": {},
         "pkarr": [],
         "load": false,
         "nat": {
@@ -5047,6 +5883,7 @@
           "punch": true,
           "keep": []
         },
+        "peers": {},
         "pkarr": [],
         "load": false,
         "nat": {
@@ -5168,6 +6005,7 @@
           "punch": true,
           "keep": []
         },
+        "peers": {},
         "pkarr": [],
         "load": false,
         "nat": {
@@ -5244,6 +6082,7 @@
           "punch": true,
           "keep": []
         },
+        "peers": {},
         "pkarr": [],
         "load": false,
         "nat": {
@@ -5386,6 +6225,7 @@
           "punch": true,
           "keep": []
         },
+        "peers": {},
         "pkarr": [],
         "load": true,
         "nat": {
@@ -5483,6 +6323,7 @@
           "punch": true,
           "keep": []
         },
+        "peers": {},
         "pkarr": [],
         "load": false,
         "nat": {
@@ -5574,6 +6415,7 @@
           "punch": true,
           "keep": []
         },
+        "peers": {},
         "pkarr": [],
         "load": false,
         "nat": {
@@ -5667,6 +6509,7 @@
           "punch": true,
           "keep": []
         },
+        "peers": {},
         "pkarr": [],
         "load": false,
         "nat": {
@@ -5747,6 +6590,7 @@
           "punch": true,
           "keep": []
         },
+        "peers": {},
         "pkarr": [],
         "load": false,
         "nat": {
@@ -5862,6 +6706,7 @@
           "punch": true,
           "keep": []
         },
+        "peers": {},
         "pkarr": [],
         "load": false,
         "nat": {
@@ -5955,6 +6800,7 @@
           "punch": true,
           "keep": []
         },
+        "peers": {},
         "pkarr": [],
         "load": false,
         "nat": {
@@ -6055,6 +6901,7 @@
           "punch": true,
           "keep": []
         },
+        "peers": {},
         "pkarr": [],
         "load": false,
         "nat": {
@@ -6347,6 +7194,7 @@
           "punch": true,
           "keep": []
         },
+        "peers": {},
         "pkarr": [],
         "load": false,
         "nat": {
@@ -6503,6 +7351,7 @@
           "punch": true,
           "keep": []
         },
+        "peers": {},
         "pkarr": [],
         "load": false,
         "nat": {
@@ -6596,6 +7445,7 @@
           "punch": true,
           "keep": []
         },
+        "peers": {},
         "pkarr": [],
         "load": false,
         "nat": {
@@ -6674,6 +7524,7 @@
           "punch": true,
           "keep": []
         },
+        "peers": {},
         "pkarr": [],
         "load": false,
         "nat": {
@@ -6750,6 +7601,7 @@
           "punch": true,
           "keep": []
         },
+        "peers": {},
         "pkarr": [],
         "load": false,
         "nat": {
@@ -7217,6 +8069,7 @@
           "punch": true,
           "keep": []
         },
+        "peers": {},
         "pkarr": [],
         "load": false,
         "nat": {
@@ -7293,6 +8146,7 @@
           "punch": true,
           "keep": []
         },
+        "peers": {},
         "pkarr": [],
         "load": false,
         "nat": {
@@ -7369,6 +8223,7 @@
           "punch": true,
           "keep": []
         },
+        "peers": {},
         "pkarr": [],
         "load": false,
         "nat": {
@@ -7445,6 +8300,7 @@
           "punch": true,
           "keep": []
         },
+        "peers": {},
         "pkarr": [],
         "load": false,
         "nat": {
@@ -7601,6 +8457,7 @@
           "punch": true,
           "keep": []
         },
+        "peers": {},
         "pkarr": [],
         "load": false,
         "nat": {

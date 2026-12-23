@@ -14,9 +14,8 @@ import { dirname, resolve } from "node:path";
 import { ADMIN_WRITE_IDS, adminMethods, adminWriteMethods, createAdmin, trackConn } from "./admin.ts";
 import { heldGroups } from "./authorizer.ts";
 import { loadNodeConfig } from "./config.ts";
-import { keepPeer } from "./config-check.ts";
+import { keepHints, keepPeer } from "./config-check.ts";
 import { createHolds, holdMethods } from "./hold.ts";
-import { parseTicket, TICKET_PREFIX } from "./ticket.ts";
 import { alligatorError } from "./errors.ts";
 import { peerIdText, type PeerId } from "./identity.ts";
 import { countOwnConn, createGate, ownConnAllowed, serveNode } from "./limits.ts";
@@ -47,7 +46,7 @@ import { acceptInviteWith, ADMIN_INVITE_IDS, adminInviteMethods, confirmInvite, 
 import { createService, loadCalls, remoteManifest, serveRpc, type RpcConn, type ServiceMethod } from "./rpc.ts";
 import type { Value } from "./cbor.ts";
 import { localConn, poolConns, poolPeek } from "./pool.ts";
-import { createManager, managerAdd, managerCall, managerClose, managerConnect, managerKeep, managerKept, managerKeepStatus, managerRelay, type ConnectOptions, type DialHow, type PeerState } from "./connmgr.ts";
+import { createManager, managerAdd, managerCall, managerClose, managerConnect, managerKeep, managerKept, managerKeepStatus, managerName, managerRelay, type ConnectOptions, type DialHow, type PeerState } from "./connmgr.ts";
 
 /**
  * What `runNode` adds to the configuration in node.json: the node's own methods, hooks for
@@ -132,6 +131,8 @@ export type RunningNode = {
 	connect(peer: PeerId, opts?: ConnectOptions): Promise<RpcConn>;
 	/** A call at the peer; see `nodeCall`. */
 	call(peer: PeerId, name: string, args?: Value[], opts?: ConnectOptions): Promise<Value>;
+	/** The peer ID of a name under `peers` in node.json; see `namedPeer`. */
+	named(name: string): PeerId;
 	/** The open connections to the peer, also those being closed; see `nodeConns`. */
 	conns(peer: PeerId): RpcConn[];
 	/** Takes a signed address record into the address book; see `nodeAddRecord`. */
@@ -164,6 +165,17 @@ export function nodeConnect(n: RunningNode, peer: PeerId, opts?: ConnectOptions)
 /** `nodeConnect` and a call by name; once more on `421` (the handler did not run, VM16). */
 export function nodeCall(n: RunningNode, peer: PeerId, name: string, args: Value[] = [], opts?: ConnectOptions): Promise<Value> {
 	return n.call(peer, name, args, opts);
+}
+
+/**
+ * The peer ID of a name under `peers` in node.json (11.4), where `alligator allow` enters the
+ * services this node may call; the addresses of a ticket there are hints of every connection to
+ * it. Fails with the code `config` if the name is missing.
+ *
+ *   await nodeCall(n, namedPeer(n, "images"), "images.resize", [800]);
+ */
+export function namedPeer(n: RunningNode, name: string): PeerId {
+	return n.named(name);
 }
 
 /**
@@ -293,6 +305,14 @@ export async function runNode(path: string, opts: RunOptions = {}): Promise<Runn
 		// hole punching by itself over a relay (VM7): "nat" and "connect" both allow it
 		...(c.nat.punch && connect?.punch ? { punch: (r: RpcConn, s: AbortSignal) => punchConn(punch, r, s) } : {}),
 	});
+	// other nodes by name (11.4): the addresses of a ticket are hints of every connection
+	const names = new Map(Object.entries(c.peers).map(([name, s]) => [name, keepPeer(s)]));
+	for (const name of [...names.keys()].sort()) managerName(mgr, names.get(name)!, keepHints(c.peers[name]!));
+	const named = (name: string) => {
+		const peer = names.get(name);
+		if (!peer) throw alligatorError("config", `no peer "${name}" under "peers" in node.json (alligator allow enters it)`);
+		return peer;
+	};
 	// kept peers (VM18): `keep` in admin.peers, their state in admin.status
 	admin.kept = (peer) => managerKept(mgr, peer);
 	if (connect?.keep.length) admin.keep = () => managerKeepStatus(mgr).map((k) => ({ peer: peerIdText(k.peer), state: k.state, ...(k.retryInS !== undefined ? { retryInS: k.retryInS } : {}) }));
@@ -510,7 +530,7 @@ export async function runNode(path: string, opts: RunOptions = {}): Promise<Runn
 		netConn = net.conn;
 		stops.push(net.stop);
 		// kept peers (VM9): set up now and held; a ticket's addresses are hints
-		for (const k of connect?.keep ?? []) managerKeep(mgr, keepPeer(k), k.startsWith(TICKET_PREFIX) ? parseTicket(k).addrs : []);
+		for (const k of connect?.keep ?? []) managerKeep(mgr, keepPeer(k), keepHints(k));
 		const connectTo = (peer: PeerId, o?: ConnectOptions) => managerConnect(mgr, peer, o);
 		const call = (peer: PeerId, name: string, args: Value[] = [], o?: ConnectOptions) => managerCall(mgr, peer, name, args, o);
 		const conns = (peer: PeerId) => poolConns(mgr.pool, peer);
@@ -518,7 +538,7 @@ export async function runNode(path: string, opts: RunOptions = {}): Promise<Runn
 			const r = putAddressRecord(setup.lookup.book, rec, now());
 			return r.result;
 		};
-		return { addRecord, peerId: id.peerId, peer: peerIdText(id.peerId), newKey: loaded.newKey, addresses, webSockets, local, discovery, ...(mdnsPort !== undefined ? { mdnsPort } : {}), close, dial, holePunch, reach, acceptInvite, renewInvites, syncInvites: syncNow, connect: connectTo, call, conns };
+		return { addRecord, peerId: id.peerId, peer: peerIdText(id.peerId), newKey: loaded.newKey, addresses, webSockets, local, discovery, ...(mdnsPort !== undefined ? { mdnsPort } : {}), close, dial, holePunch, reach, acceptInvite, renewInvites, syncInvites: syncNow, connect: connectTo, call, named, conns };
 	} catch (e) {
 		await close();
 		throw e;

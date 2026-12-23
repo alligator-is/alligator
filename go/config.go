@@ -234,6 +234,9 @@ type NodeConfigFile struct {
 	// In node.json true, false or an object; missing entries have their default. false (Off,
 	// kept as false): the manager searches nothing and dials only the application's hints.
 	Connect ConnectConfig `json:"connect"`
+	// Peers: other nodes by name (11.4), each a peer ID in text form (11.2) or a ticket alg1…
+	// (2) whose addresses are hints of every connection to it; NamedPeer returns the peer ID.
+	Peers map[string]string `json:"peers"`
 	// Pkarr: pkarr relays (SPEC 2); empty = off (default, 14.2).
 	Pkarr []string `json:"pkarr"`
 	// Load: offer node.load.get and node.load.watch (13.5, 14.2); default false.
@@ -340,7 +343,7 @@ const MaxPkarrRelays = 8
 // MaxAnnounce is the largest number of addresses in announce (as in the record, SPEC 2).
 const MaxAnnounce = 16
 
-var topKeys = []string{"v", "seed", "appKey", "profile", "listen", "announce", "mdns", "connect", "pkarr", "roots", "mode", "metadata", "local", "access", "limits", "adminRemote", "trustGroupsFrom", "load", "nat", "portMapping", "relay", "hw", "invite", "ws", "proxy"}
+var topKeys = []string{"v", "seed", "appKey", "profile", "listen", "announce", "mdns", "connect", "peers", "pkarr", "roots", "mode", "metadata", "local", "access", "limits", "adminRemote", "trustGroupsFrom", "load", "nat", "portMapping", "relay", "hw", "invite", "ws", "proxy"}
 
 // NatConfig: Observe offers node.nat.observed, Dialback node.nat.dialback, Punch
 // node.nat.punch and node.nat.sync and allows HolePunch (PLANUNG Y2). In node.json true,

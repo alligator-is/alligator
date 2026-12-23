@@ -312,6 +312,7 @@ pub fn check_node_config(raw: &J) -> Result<NodeConfigFile, Vec<ConfigIssue>> {
         );
     }
     let connect = crate::config_connect::connect_config(obj.get("connect"), &mut add);
+    let peers = crate::peers::peers_config(obj.get("peers"), &mut add);
     let load = match obj.get("load") {
         None => false,
         Some(J::Bool(b)) => *b,
@@ -768,6 +769,7 @@ pub fn check_node_config(raw: &J) -> Result<NodeConfigFile, Vec<ConfigIssue>> {
         trust_groups_from,
         mdns,
         connect,
+        peers,
         pkarr,
         load,
         nat,

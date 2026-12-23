@@ -103,6 +103,8 @@ func CheckNodeConfig(raw any) (*NodeConfigFile, []ConfigIssue) {
 	}
 	connectRaw, connectPresent := obj["connect"]
 	connect := parseConnect(connectRaw, connectPresent, add)
+	peersRaw, peersPresent := obj["peers"]
+	peers := parsePeers(peersRaw, peersPresent, add)
 	load := false
 	if v, present := obj["load"]; present {
 		if b, ok := v.(bool); ok {
@@ -406,7 +408,7 @@ func CheckNodeConfig(raw any) (*NodeConfigFile, []ConfigIssue) {
 	if len(issues) > 0 {
 		return nil, issues
 	}
-	return &NodeConfigFile{V: 1, Seed: seed, AppKey: appKey, Profile: profile, Listen: listen, Announce: announce, Roots: roots, Mode: mode, Access: access, Limits: limits, Metadata: metadata, Local: local, AdminRemote: adminRemote, TrustGroupsFrom: trustGroupsFrom, MDNS: mdns, Connect: connect, Pkarr: pkarr, Load: load, Nat: nat, PortMapping: portMapping, Relay: relay, Hw: hw, Invite: invite, WS: ws, Proxy: proxy}, nil
+	return &NodeConfigFile{V: 1, Seed: seed, AppKey: appKey, Profile: profile, Listen: listen, Announce: announce, Roots: roots, Mode: mode, Access: access, Limits: limits, Metadata: metadata, Local: local, AdminRemote: adminRemote, TrustGroupsFrom: trustGroupsFrom, MDNS: mdns, Connect: connect, Peers: peers, Pkarr: pkarr, Load: load, Nat: nat, PortMapping: portMapping, Relay: relay, Hw: hw, Invite: invite, WS: ws, Proxy: proxy}, nil
 }
 
 // parseMDNS reads "mdns": true (both), false or an object; missing entries and the
@@ -478,7 +480,8 @@ func parseConnect(v any, present bool, add func(path, code, msg string)) Connect
 	return c
 }
 
-// KeepPeer is the peer ID of an entry of connect.keep: peer ID in text form or ticket (VM9).
+// KeepPeer is the peer ID of an entry of connect.keep or peers: peer ID in text form or ticket
+// (VM9).
 func KeepPeer(s string) (PeerID, error) {
 	if strings.HasPrefix(s, TicketPrefix) {
 		t, err := ParseTicket(s)

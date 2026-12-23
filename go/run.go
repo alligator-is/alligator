@@ -111,8 +111,9 @@ type RunningNode struct {
 	serving   sync.WaitGroup
 	mu        sync.Mutex
 	closed    bool
-	mgr       *manager    // all connections of the node in one pool (VM1)
-	net       *netWatcher // network change (VM14); set once it runs, under mu
+	mgr       *manager          // all connections of the node in one pool (VM1)
+	names     map[string]PeerID // "peers" in node.json (11.4), for NamedPeer
+	net       *netWatcher       // network change (VM14); set once it runs, under mu
 	find      nodeFinder
 	// own dialing: concurrent attempts and attempts per target IP (VM17)
 	dialLimits *DialLimits
@@ -228,6 +229,7 @@ func RunNode(path string, opts RunOptions) (*RunningNode, error) {
 	n.mgr = newManager(id.PeerID, func(ctx context.Context, peer PeerID, hints [][]byte, how dialHow) (*RPCConn, error) {
 		return nodeFind(ctx, n, peer, hints, how)
 	}, mo)
+	n.names = namePeers(n.mgr, c.Peers)
 	// kept peers (VM18): keep in admin.peers, their state in admin.status
 	admin.Kept = func(peer PeerID) bool { return managerKept(n.mgr, peer) }
 	if len(c.Connect.Keep) > 0 {
@@ -293,12 +295,7 @@ func RunNode(path string, opts RunOptions) (*RunningNode, error) {
 	// kept peers (VM9): set up now and held; a ticket's addresses are hints
 	for _, k := range c.Connect.Keep {
 		peer, _ := KeepPeer(k)
-		var hints [][]byte
-		if strings.HasPrefix(k, TicketPrefix) {
-			t, _ := ParseTicket(k)
-			hints = t.Addrs
-		}
-		managerKeep(n.mgr, peer, hints)
+		managerKeep(n.mgr, peer, KeepHints(k))
 	}
 	go func() { // renew tokens of invitations (EL17)
 		t := time.NewTicker(InviteRenewCheck)

@@ -113,6 +113,8 @@ pub struct RunningNode {
     tasks: Vec<JoinHandle<()>>,
     mdns: Option<MdnsResponder>,
     mgr: Arc<Manager>,
+    /// `peers` in node.json (11.4), for `named_peer`
+    pub(crate) names: std::collections::BTreeMap<String, PeerId>,
     punch: Option<Arc<crate::punch::PunchCtx>>,
     parts: Option<Arc<crate::punch::NodeParts>>,
     mapper: Option<Arc<crate::portmap::PortMapper>>,
@@ -544,6 +546,7 @@ pub async fn run_node(path: &Path, opts: RunOptions) -> Result<RunningNode, Stri
         mdns_port: None,
         mdns: None,
         mgr: mgr.clone(),
+        names: crate::peers::name_peers(&mgr, &c.peers),
         punch: punch.clone(),
         parts: None,
         mapper: None,
