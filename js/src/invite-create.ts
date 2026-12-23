@@ -141,8 +141,8 @@ export function inviteCandidates(s: AdminState): Uint8Array[] {
 			}
 		}
 	}
-	out.push(...s.reach.addrs);
-	for (const a of s.listen) if (!out.some((x) => equalBytes(x, a))) out.push(a);
+	// behind a NAT the record names the relays too: every address only once
+	for (const a of [...s.reach.addrs, ...s.listen]) if (!out.some((x) => equalBytes(x, a))) out.push(a);
 	return out;
 }
 

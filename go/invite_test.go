@@ -180,13 +180,24 @@ func TestInviteCandidatesWithListen(t *testing.T) {
 	s.SetListen(ListenMultiaddrs(bound))
 	rec, _ := ParseMultiaddr("/ip4/203.0.113.5/tcp/4001")
 	s.SetReach(ReachPublic, [][]byte{rec})
-	var got []string
-	for _, b := range s.InviteCandidates() {
-		txt, _ := MultiaddrText(b)
-		got = append(got, txt)
+	texts := func() (got []string) {
+		for _, b := range s.InviteCandidates() {
+			txt, _ := MultiaddrText(b)
+			got = append(got, txt)
+		}
+		return got
 	}
 	want := []string{"/ip4/203.0.113.5/tcp/4001", "/ip4/127.0.0.1/tcp/4100", "/ip6/fe80::1/tcp/4103"}
-	if !slices.Equal(got, want) {
+	if got := texts(); !slices.Equal(got, want) {
+		t.Fatal(got)
+	}
+	// behind a NAT the own record names the relay too (13.3): it comes only once (4c.9)
+	relay := "/ip4/203.0.113.10/tcp/4100/alg-relay/" + PeerIDText(PeerID(peerOf(2)))
+	s.SetRelays([]string{relay})
+	s.SetReserved(0, true)
+	ra, _ := ParseMultiaddr(relay)
+	s.SetReach(ReachPrivate, [][]byte{rec, ra})
+	if got := texts(); !slices.Equal(got, append([]string{relay}, want...)) {
 		t.Fatal(got)
 	}
 }

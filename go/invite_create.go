@@ -147,8 +147,8 @@ func (s *AdminState) InviteCandidates() [][]byte {
 			}
 		}
 	}
-	out = append(out, s.addrs...)
-	for _, a := range s.listen {
+	// behind a NAT the record names the relays too: every address only once
+	for _, a := range slices.Concat(s.addrs, s.listen) {
 		if !slices.ContainsFunc(out, func(x []byte) bool { return bytes.Equal(x, a) }) {
 			out = append(out, a)
 		}

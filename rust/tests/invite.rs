@@ -302,16 +302,32 @@ fn invite_candidates_with_listen() {
         "public",
         vec![parse_multiaddr("/ip4/203.0.113.5/tcp/4001").unwrap()],
     );
-    let got: Vec<String> = invite_candidates(&admin)
-        .iter()
-        .map(|b| multiaddr_text(b).unwrap())
-        .collect();
-    assert_eq!(
-        got,
-        [
-            "/ip4/203.0.113.5/tcp/4001",
-            "/ip4/127.0.0.1/tcp/4100",
-            "/ip6/fe80::1/tcp/4103"
-        ]
+    let texts = || -> Vec<String> {
+        invite_candidates(&admin)
+            .iter()
+            .map(|b| multiaddr_text(b).unwrap())
+            .collect()
+    };
+    let direct = [
+        "/ip4/203.0.113.5/tcp/4001",
+        "/ip4/127.0.0.1/tcp/4100",
+        "/ip6/fe80::1/tcp/4103",
+    ];
+    assert_eq!(texts(), direct);
+    // behind a NAT the own record names the relay too (13.3): it comes only once (4c.9)
+    let relay = format!(
+        "/ip4/203.0.113.10/tcp/4100/alg-relay/{}",
+        peer_id_text(&admin.peer_id)
     );
+    *admin.relays.lock().unwrap() = vec![(relay.clone(), true)];
+    *admin.reach.lock().unwrap() = (
+        "private",
+        vec![
+            parse_multiaddr(direct[0]).unwrap(),
+            parse_multiaddr(&relay).unwrap(),
+        ],
+    );
+    let mut want = vec![relay.as_str()];
+    want.extend(direct);
+    assert_eq!(texts(), want);
 }
