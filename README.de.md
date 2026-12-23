@@ -622,3 +622,7 @@ Phase 3b (Admin-API, Schritte in PLANUNG.md, Abschnitt 5b):
   allen drei Sprachen: keine Verbindung nach gleichzeitigem Wählen, verdrängte Reservierungen,
   eine tote direkte Verbindung blockierte neue, Wählen ohne Pause, unnötige Abfragen der Widerrufe
   im Leerlauf. SPEC 0.120.
+- Aufrufe an dauerhafte Peers (NA1): Die Adressen eines Tickets unter `connect.keep` gelten jetzt für
+  jede Verbindung zu diesem Peer, wie die unter `peers`. Bisher scheiterte ein Aufruf gleich nach
+  dem Start oder nach einem Verlust der Verbindung mit „keine Adresse“. In allen drei Sprachen, mit
+  Test; die Vorlagen von `alligator new app` sind damit kürzer. SPEC 0.118.

@@ -172,6 +172,24 @@ func TestKeptDuplicateWaits(t *testing.T) {
 	waitLong(t, "back", 8*time.Second, func() bool { return heldConn(liveConn(a, b.PeerID)) })
 }
 
+// A call finds a kept peer by the addresses of its ticket, right after the start and while the
+// loop of the kept peers waits (NA1).
+func TestCallUsesTheTicketInKeep(t *testing.T) {
+	ctx := context.Background()
+	a := findNode(t, 2, nil, `right("echo");`, RunOptions{})
+	b := findNode(t, 3, map[string]any{"connect": map[string]any{"keep": []string{ticketOf(t, a)}, "pkarr": false, "lookup": false}}, `right("echo");`,
+		RunOptions{Random: func() float64 { return 0.5 }})
+	if v, err := NodeCall(ctx, b, a.PeerID, "echo", []any{"start"}, ConnectOptions{}); err != nil || v != "start" {
+		t.Fatal(v, err)
+	}
+	waitLong(t, "held", 8*time.Second, func() bool { return heldConn(liveConn(a, b.PeerID)) })
+	// lost without $goaway: the loop dials again only after 1 s, a call does not wait for it
+	CloseRPC(liveConn(b, a.PeerID))
+	if v, err := NodeCall(ctx, b, a.PeerID, "echo", []any{"lost"}, ConnectOptions{}); err != nil || v != "lost" {
+		t.Fatal(v, err)
+	}
+}
+
 func TestHoldLimits(t *testing.T) {
 	ctx := context.Background()
 	a := findNode(t, 2, map[string]any{"limits": keepLimits(map[string]any{"holds": 1})}, `right("echo");`, RunOptions{})

@@ -92,7 +92,8 @@ export type NodeConfigFile = {
 	mdns: MdnsConfig;
 	/**
 	 * The connection manager (PLANUNG VM4, VM9, VM19): `pkarr` looks at the relays in `pkarr`,
-	 * `lookup` asks connected peers with `$lookup`, `keep` lists the peers held all the time.
+	 * `lookup` asks connected peers with `$lookup`, `keep` lists the peers held all the time;
+	 * the addresses of a ticket there are hints of every connection to its peer.
 	 * In `node.json` `true`, `false` or an object; missing entries have their default.
 	 * `false` (kept as `false`): the manager searches nothing and dials only the application's
 	 * hints.

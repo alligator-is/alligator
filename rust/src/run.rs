@@ -494,6 +494,7 @@ pub async fn run_node(path: &Path, opts: RunOptions) -> Result<RunningNode, Stri
     // kept peers (VM18): `keep` in admin.peers, their state in admin.status
     let keep = c.connect.as_ref().map(|k| k.keep.clone());
     keep_admin(&admin, &mgr, keep.as_ref().is_some_and(|k| !k.is_empty()));
+    crate::peers::manager_tickets(&mgr, keep.as_deref().unwrap_or_default(), &c.peers);
     // own dialing: concurrent attempts and attempts per target IP (VM17)
     let dial_limits = crate::dial_limits::create_dial_limits(
         crate::config::limit(&c.limits, "dials") as usize,
@@ -545,7 +546,7 @@ pub async fn run_node(path: &Path, opts: RunOptions) -> Result<RunningNode, Stri
         mdns_port: None,
         mdns: None,
         mgr: mgr.clone(),
-        names: crate::peers::name_peers(&mgr, &c.peers),
+        names: crate::peers::peer_names(&c.peers),
         punch: punch.clone(),
         parts: None,
         mapper: None,
@@ -755,7 +756,7 @@ pub async fn run_node(path: &Path, opts: RunOptions) -> Result<RunningNode, Stri
         let net = crate::netchange::start_net_watch(net_parts, net_opts);
         let _ = mgr.net_conn.set(crate::netchange::net_watch_hook(&net));
         n.net = Some(net);
-        // kept peers (VM9): set up now and held; a ticket's addresses are hints
+        // kept peers (VM9): set up now and held
         manager_keep_all(&mgr, keep.as_deref().unwrap_or_default());
         Ok(())
     }

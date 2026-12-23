@@ -65,28 +65,44 @@ func parsePeers(v any, present bool, add func(path, code, msg string)) map[strin
 	return out
 }
 
-// namePeers returns the peer IDs of "peers" by name and adds the addresses of their tickets as
-// hints of every connection to them. Before the manager is used.
-func namePeers(m *manager, peers map[string]string) map[string]PeerID {
+// peerNames are the peer IDs of "peers" by name.
+func peerNames(peers map[string]string) map[string]PeerID {
 	names := map[string]PeerID{}
-	for _, name := range slices.Sorted(maps.Keys(peers)) {
-		peer, _ := KeepPeer(peers[name])
-		names[name] = peer
-		m.named[peer] = withNamed(m, peer, KeepHints(peers[name]))
+	for name, s := range peers {
+		names[name], _ = KeepPeer(s)
 	}
 	return names
 }
 
-// withNamed: the given hints and after them those from "peers" in node.json, each once.
-func withNamed(m *manager, peer PeerID, hints [][]byte) [][]byte {
-	seen := map[string]bool{}
-	for _, h := range hints {
-		seen[string(h)] = true
+// managerTickets makes the addresses of the tickets in node.json hints of every connection to
+// their peers: first those of kept peers (13.1), then those of other nodes by name (11.4).
+// Before the manager is used.
+func managerTickets(m *manager, keep []string, peers map[string]string) {
+	list := slices.Clone(keep)
+	for _, name := range slices.Sorted(maps.Keys(peers)) {
+		list = append(list, peers[name])
 	}
-	out := slices.Clone(hints)
-	for _, h := range m.named[peer] {
-		if !seen[string(h)] {
-			out = append(out, h)
+	for _, s := range list {
+		peer, _ := KeepPeer(s)
+		m.tickets[peer] = addNew(m.tickets[peer], KeepHints(s))
+	}
+}
+
+// withTickets: the given hints and after them those from the tickets in node.json, each once.
+func withTickets(m *manager, peer PeerID, hints [][]byte) [][]byte {
+	return addNew(hints, m.tickets[peer])
+}
+
+// addNew: list and after it the addresses of more that it does not have.
+func addNew(list, more [][]byte) [][]byte {
+	seen := map[string]bool{}
+	for _, a := range list {
+		seen[string(a)] = true
+	}
+	out := slices.Clone(list)
+	for _, a := range more {
+		if !seen[string(a)] {
+			out = append(out, a)
 		}
 	}
 	return out

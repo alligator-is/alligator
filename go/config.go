@@ -362,8 +362,9 @@ type MDNSConfig struct {
 
 // ConnectConfig is "connect" in node.json (PLANUNG 71, configuration): sources of the
 // connection manager, automatic hole punching (Punch, VM7; only with "nat": {"punch": true})
-// and the kept peers (VM9), each a peer ID in text form (11.2) or a ticket alg1… (2). Off is
-// "connect": false (VM19): no source, no kept peer; checked it stays false.
+// and the kept peers (VM9), each a peer ID in text form (11.2) or a ticket alg1… (2) whose
+// addresses are hints of every connection to it. Off is "connect": false (VM19): no source, no
+// kept peer; checked it stays false.
 type ConnectConfig struct {
 	Off    bool
 	Pkarr  bool

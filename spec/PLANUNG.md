@@ -5920,7 +5920,7 @@ nicht an: Das alles kommt aus der Einladung.
 
 | Nr. | Befund | Vorschlag |
 |---|---|---|
-| NA1 | **Adressen aus `connect.keep` gelten nur für die Schleife der dauerhaften Peers.** `nodeConnect` und `nodeCall` kennen sie nicht: In Rust endete ein Aufruf gleich nach `run_node` mit 503 „no address known for the peer“; in TS und Go ging er nur, weil die Schleife schon wählte. | Die Vorlagen geben die Adressen des Tickets bei jedem Aufruf mit. Besser: Der Manager nimmt die Tickets aus `connect.keep` als Quelle für Adressen, in allen drei Sprachen, mit Test; danach die Vorlagen kürzen. |
+| NA1 | **Adressen aus `connect.keep` gelten nur für die Schleife der dauerhaften Peers.** `nodeConnect` und `nodeCall` kennen sie nicht: In Rust endete ein Aufruf gleich nach `run_node` mit 503 „no address known for the peer“; in TS und Go ging er nur, weil die Schleife schon wählte. | Die Vorlagen geben die Adressen des Tickets bei jedem Aufruf mit. Besser: Der Manager nimmt die Tickets aus `connect.keep` als Quelle für Adressen, in allen drei Sprachen, mit Test; danach die Vorlagen kürzen. **Erledigt 2026-12-23 (SPEC 0.118), siehe unten.** |
 | NA2 | **Neue Adresse des Service:** Die App kennt nur die Adressen aus der Einladung. Zieht der Service um, findet sie ihn nur über pkarr, `$lookup` oder mDNS; ist davon nichts eingerichtet, braucht sie eine neue Einladung. | In der Anleitung sagen: Einladungen mit einem DNS-Namen (`--addr /dns/…`) ausstellen. |
 | NA3 | **Viele Apps hinter einer Adresse** (Firma, Mobilfunk): `keyFetchesPerIp` (10 pro Minute, PN8) begrenzt auch sie, wenn viele zugleich starten. Nicht gemessen. | Den statischen Schlüssel im Ticket mitgeben (wie `--static-ek`) oder im Datenordner merken. |
 
@@ -5936,6 +5936,23 @@ Eine Anleitung auf der Website braucht: einen Service mit Adresse im Internet (D
 `invite create` mit `--net` und wie die Einladung zum Benutzer kommt, das Einpacken in ein Programm zum
 Installieren (`go build`, `cargo build --release`; für TypeScript Electron), ein Beispiel mit Fenster
 (Tauri oder Electron, der Knoten im Hintergrundteil) und den Rückruf mit `--mutual` und `--confirm`.
+
+Erledigt NA1 (2026-12-23, SPEC 0.118; 0.115 bis 0.117 haben andere Branches): `peers` (0.112) hatte
+schon einen Weg für bekannte Adressen in den Verbindungsmanager gebracht. Die Tickets aus
+`connect.keep` nehmen jetzt denselben (`managerTicket` in `js/src/connmgr.ts`, `managerTickets` in
+`go/peers.go`, `manager_tickets` in `rust/src/peers.rs`): Der Knoten trägt beim Start die Adressen
+aller Tickets aus `node.json` je Peer ein, zuerst die aus `connect.keep`, dann die aus `peers` nach
+Namen, jede einmal; `nodeConnect` und `nodeCall` hängen sie an die Adressen der Anwendung an. Eine
+eigene Quelle in `discover.ts` brauchte es nicht: Hinweise werden nicht gefiltert, Adressen aus
+Quellen schon, und ein Ticket mit einer LAN-Adresse muss gelten.
+
+Der Fehler war größer als im Befund: Gleich nach dem Start traf er auch Go, nicht nur Rust. Und
+war die Verbindung zu einem dauerhaften Peer gerade verloren gegangen, endete ein Aufruf auch in TS
+und Go mit „no address known for the peer“: Die Schleife wartet dann 1 s, und in dieser Zeit wählte
+niemand. Der neue Test je Sprache prüft beides (`js/src/keep.test.ts`, `go/keep_test.go`,
+`rust/tests/keep.rs`) und scheiterte vor der Änderung in allen dreien.
+`callService` in den Vorlagen gibt keine Adressen mehr mit; `App.service` ist dort nur noch die
+Peer-ID.
 
 Erledigt PN1 Schritt 6 (2026-12-23, SPEC 0.114): `alligator types [ziel] --lang ts|go|rust
 [--out datei] [--prefix p.] [--all] [--check]` (`cli/src/types.rs`, je Sprache eine Datei unter

@@ -105,8 +105,9 @@ type manager struct {
 	kmu       sync.Mutex
 	keep      map[PeerID]*kept
 	keepOrder []*kept
-	// named: addresses from the tickets under "peers" in node.json (11.4); set before use
-	named map[PeerID][][]byte
+	// tickets: addresses from the tickets in node.json, connect.keep (VM9) and peers (11.4); set
+	// before use
+	tickets map[PeerID][][]byte
 
 	// punch: hole punching over a relayed connection (HolePunch); nil without
 	// "nat": {"punch": true} and "connect": {"punch": true} (VM7)
@@ -146,7 +147,7 @@ type managerOptions struct {
 func newManager(self PeerID, dial managerDial, o managerOptions) *manager {
 	noDial := func(context.Context, PeerID) (*RPCConn, error) { return nil, ErrNoAddress }
 	m := &manager{pool: NewPool(self, noDial, 0), dial: dial, onPeer: o.onPeer, states: map[PeerID]string{}, outer: map[*RPCConn]*outerConn{},
-		backoff: map[PeerID]*backoffEntry{}, now: o.now, random: o.random, seqOf: o.seqOf, search: !o.noSearch, keep: map[PeerID]*kept{}, named: map[PeerID][][]byte{},
+		backoff: map[PeerID]*backoffEntry{}, now: o.now, random: o.random, seqOf: o.seqOf, search: !o.noSearch, keep: map[PeerID]*kept{}, tickets: map[PeerID][][]byte{},
 		punch: o.punch, punchWaits: map[PeerID]PunchWait{}, punching: map[PeerID]context.CancelFunc{}, punchTimers: map[PeerID]*time.Timer{}}
 	if m.now == nil {
 		m.now = time.Now
@@ -320,7 +321,7 @@ func managerAdd(m *manager, c *RPCConn) {
 // for a setup already running or collects addresses and dials once (VM3). Fails with
 // ErrNoAddress when no source knows an address.
 func managerConnect(ctx context.Context, m *manager, peer PeerID, o ConnectOptions) (*RPCConn, error) {
-	o.Addrs = withNamed(m, peer, o.Addrs)
+	o.Addrs = withTickets(m, peer, o.Addrs)
 	return connectWith(ctx, m, peer, o, dialHow{search: m.search, slot: true})
 }
 

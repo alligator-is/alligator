@@ -15,7 +15,7 @@ use crate::identity::PeerId;
 use crate::pool::pool_peek;
 use crate::rpc::{GOAWAY_END, GOAWAY_LIMIT, goaway_reason, going_away, rpc_closed};
 
-/// A kept peer (VM9): its hints (from a ticket), the hold on its preferred connection (VM10)
+/// A kept peer (VM9): its hints (from tickets), the hold on its preferred connection (VM10)
 /// and a pending new setup after a loss.
 pub struct Kept {
     pub peer: PeerId,
@@ -44,15 +44,16 @@ pub struct KeptStatus {
 }
 
 /// Keeps `peer` connected (VM9): sets it up now and holds it; after a loss again, without
-/// anyone asking. `hints` are dialed first (addresses of a ticket). Needs a Tokio runtime.
-pub(crate) fn manager_keep(m: &Arc<Manager>, peer: PeerId, hints: Vec<Vec<u8>>) {
+/// anyone asking. Its hints are the addresses of its tickets (`manager_tickets`). Needs a Tokio
+/// runtime.
+pub(crate) fn manager_keep(m: &Arc<Manager>, peer: PeerId) {
     let k = {
         let mut g = m.keep.lock().unwrap();
         if g.iter().any(|k| k.peer == peer) {
             return;
         }
         let k = Arc::new(Kept {
-            hints: crate::peers::with_named(m, &peer, &hints),
+            hints: crate::peers::with_tickets(m, &peer, &[]),
             peer,
             state: Mutex::default(),
         });
@@ -62,12 +63,11 @@ pub(crate) fn manager_keep(m: &Arc<Manager>, peer: PeerId, hints: Vec<Vec<u8>>) 
     keep_tick(m, &k);
 }
 
-/// Keeps the peers of `connect.keep` (VM9), each a peer ID or a ticket whose addresses are
-/// hints.
+/// Keeps the peers of `connect.keep` (VM9), each a peer ID or a ticket.
 pub(crate) fn manager_keep_all(m: &Arc<Manager>, keep: &[String]) {
     for k in keep {
         if let Some(peer) = crate::config::keep_peer(k) {
-            manager_keep(m, peer, crate::config::keep_hints(k));
+            manager_keep(m, peer);
         }
     }
 }

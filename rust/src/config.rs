@@ -79,9 +79,9 @@ pub struct MdnsConfig {
 /// `"connect"` (PLANUNG 71, VM4, VM7, VM9): where the connection manager looks for a peer's
 /// addresses, `pkarr` at the relays in `pkarr`, `lookup` with `$lookup` at connected peers,
 /// whether it starts hole punching by itself over a relay (`punch`, only with `"nat":
-/// {"punch": true}`), and the peers it keeps connected all the time, each a peer ID in text form (11.2) or a
-/// ticket `alg1…` (2). In `node.json` `true`, `false` or an object; missing entries have
-/// their default.
+/// {"punch": true}`), and the peers it keeps connected all the time, each a peer ID in text form
+/// (11.2) or a ticket `alg1…` (2) whose addresses are hints of every connection to it. In
+/// `node.json` `true`, `false` or an object; missing entries have their default.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ConnectConfig {
     pub pkarr: bool,

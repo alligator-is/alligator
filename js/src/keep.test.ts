@@ -10,7 +10,7 @@ import { createIdentity, peerIdText, type PeerId } from "./identity.ts";
 import { parseMultiaddr } from "./multiaddr.ts";
 import { heldDir, saveHeld } from "./node.ts";
 import { createRoot, issueToken, rootIdText } from "./roots.ts";
-import { goingAway, goawayRpc, GOAWAY, type RpcConn } from "./rpc.ts";
+import { closeRpc, goingAway, goawayRpc, GOAWAY, type RpcConn } from "./rpc.ts";
 import { nodeCall, nodeConnect, nodeConns, runNode, type RunningNode, type RunOptions } from "./run.ts";
 import { openStreamName, streamRecv } from "./stream.ts";
 import { ticketText } from "./ticket.ts";
@@ -105,6 +105,17 @@ test("a kept peer that takes every connection for a duplicate is dialed once a s
 	}
 	assert.ok(refused >= 2 && refused <= 4, `${refused} connections in 2.5 s`);
 	await until("back", () => held(live(a, b.peerId)));
+});
+
+test("a call finds a kept peer by the addresses of its ticket, right after the start and while the loop waits (NA1)", async (t) => {
+	const a = await node(t, 2);
+	const ticket = ticketText({ peerId: a.peerId, addrs: [addrOf(a)] });
+	const b = await node(t, 3, { connect: { keep: [ticket], pkarr: false, lookup: false } }, { random: () => 0.5 });
+	assert.equal(await nodeCall(b, a.peerId, "echo", ["start"]), "start");
+	await until("held", () => held(live(a, b.peerId)));
+	// lost without $goaway: the loop dials again only after 1 s, a call does not wait for it
+	closeRpc(live(b, a.peerId)!);
+	assert.equal(await nodeCall(b, a.peerId, "echo", ["lost"]), "lost");
 });
 
 test("node.conn.hold: one per connection, limits.holds, ends with $goaway (VM10)", async (t) => {

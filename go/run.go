@@ -229,7 +229,8 @@ func RunNode(path string, opts RunOptions) (*RunningNode, error) {
 	n.mgr = newManager(id.PeerID, func(ctx context.Context, peer PeerID, hints [][]byte, how dialHow) (*RPCConn, error) {
 		return nodeFind(ctx, n, peer, hints, how)
 	}, mo)
-	n.names = namePeers(n.mgr, c.Peers)
+	managerTickets(n.mgr, c.Connect.Keep, c.Peers)
+	n.names = peerNames(c.Peers)
 	// kept peers (VM18): keep in admin.peers, their state in admin.status
 	admin.Kept = func(peer PeerID) bool { return managerKept(n.mgr, peer) }
 	if len(c.Connect.Keep) > 0 {
@@ -292,10 +293,10 @@ func RunNode(path string, opts RunOptions) (*RunningNode, error) {
 		n.net = &w
 	}
 	n.mu.Unlock()
-	// kept peers (VM9): set up now and held; a ticket's addresses are hints
+	// kept peers (VM9): set up now and held
 	for _, k := range c.Connect.Keep {
 		peer, _ := KeepPeer(k)
-		managerKeep(n.mgr, peer, KeepHints(k))
+		managerKeep(n.mgr, peer)
 	}
 	go func() { // renew tokens of invitations (EL17)
 		t := time.NewTicker(InviteRenewCheck)

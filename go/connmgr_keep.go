@@ -13,7 +13,7 @@ import (
 	"time"
 )
 
-// kept is a kept peer (VM9): its hints (from a ticket), the hold on its preferred connection
+// kept is a kept peer (VM9): its hints (from tickets), the hold on its preferred connection
 // (VM10) and a pending new setup after a loss. All fields belong to manager.kmu.
 type kept struct {
 	peer       PeerID
@@ -33,14 +33,14 @@ type keepStatus struct {
 }
 
 // managerKeep keeps peer connected (VM9): sets it up now and holds it; after a loss again,
-// without anyone asking. hints are dialed first (addresses of a ticket).
-func managerKeep(m *manager, peer PeerID, hints [][]byte) {
+// without anyone asking. Its hints are the addresses of its tickets (managerTickets).
+func managerKeep(m *manager, peer PeerID) {
 	m.kmu.Lock()
 	if m.keep[peer] != nil {
 		m.kmu.Unlock()
 		return
 	}
-	k := &kept{peer: peer, hints: withNamed(m, peer, hints)}
+	k := &kept{peer: peer, hints: withTickets(m, peer, nil)}
 	m.keep[peer] = k
 	m.keepOrder = append(m.keepOrder, k)
 	m.kmu.Unlock()
