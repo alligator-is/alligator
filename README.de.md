@@ -679,3 +679,11 @@ Phase 3b (Admin-API, Schritte in PLANUNG.md, Abschnitt 5b):
   neben dem App-Key (`--net`, `--device`) meist kein Platz für die Adresse des Relays. Der Knoten nennt
   jetzt, was er weggelassen hat, und Befehl und App sagen, was das heißt und was hilft. Eigene Geräte
   lassen sich über ein Relay noch nicht hinzufügen. SPEC 0.127.
+- Eigene DHT, Suchen und Veröffentlichen (Schritt 4d.4): Mit `"dht": true` in `node.json` findet ein
+  Knoten jeden anderen seines Netzes nur mit der Peer-ID, ohne Relay und ohne gemeinsame Bekannte. Er
+  legt seine Adressen verschlüsselt bei den 8 nächsten Servern ab, jeden Tag unter einem anderen
+  Schlüssel. Als Einstieg genügt eine Verbindung zu einem Server, ein Eintrag unter `bootstrap` oder
+  die Datei `dht.cache` vom letzten Mal. `alligator node dht lookup <peer-id>` sucht von Hand,
+  `alligator node status` und die App zeigen Rolle und Kontakte. `interop/dht.ts` prüft 12 Knoten in
+  drei Sprachen auf Loopback, auch über Mitternacht. Schutz mit Tokens und die Abnahme in Docker
+  folgen (4d.5, 4d.6). SPEC 0.128.

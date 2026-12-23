@@ -28,7 +28,8 @@ Nothing is published as a package yet.
 - **Finding each other:**
   - addresses and identities: multiaddrs, signed address records, tickets `alg1…`, `$lookup`;
   - in the LAN: mDNS with a daily changing hidden ID (off by default);
-  - over the internet: optional pkarr, only with your own relays;
+  - over the internet: the network's own DHT with encrypted entries under daily changing keys, or
+    pkarr with your own relays (both off by default);
   - through NAT and firewalls: relays, hole punching, UPnP port mapping, IPv6 and WebSocket
     (`/ws`, `/tls/ws` behind a reverse proxy, also from browsers).
 - **Invitations:** `ali1…` (also as a QR code or `alligator://invite/…` link). Each holds a
@@ -121,7 +122,7 @@ Acceptance of the app (it clicks through the real app): `cd ui && npm run accept
 | 4 | multiaddrs, address records, tickets, `$lookup`, mDNS, pkarr | done |
 | 4b | NAT: observed address, reachability, relays, hole punching, port mapping, IPv6, WebSocket | done |
 | 4c | invitations: format, create, redeem, confirm, mutual, renew, own devices | done |
-| 4d | own DHT | in progress: keys, formats, routing table, store and UDP service done; nodes answer, but do not search or publish yet |
+| 4d | own DHT | in progress: with `"dht": true` nodes publish their addresses and find each other by peer ID alone, off by default; protection with tokens and acceptance in Docker and Kubernetes still to do |
 | 4e | load balancing, load reports, groups and zones | done |
 | 4f | connection manager: `$goaway`, node pool, finding addresses, lasting peers | `$goaway`, node pool, finding addresses, waiting time and limits, lasting peers, direct instead of relay, network change, specification done; acceptance open |
 | 5 | desktop app, installer, signed updates, acceptance in the real app | done |
