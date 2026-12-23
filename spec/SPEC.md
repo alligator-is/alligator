@@ -1,4 +1,4 @@
-# Alligator v2 – Protokoll-Spezifikation (Entwurf 0.119)
+# Alligator v2 – Protokoll-Spezifikation (Entwurf 0.120)
 
 Ziel: sicheres Peer-to-Peer-RPC mit **minimalem Traffic**, nativ implementierbar in
 Rust, Go und JS/TS ohne FFI. Nachfolger von Alligator 1.x (secret-handshake +
@@ -668,7 +668,10 @@ Prologue : "alligator/2" ‖ 0x00 ‖ UTF-8(profil) ‖ 0x00 ‖ UTF-8(appKey)
   aus eigener und gewünschter Stufe an. `HELLO_R` trägt die **angewandte** Stufe;
   meldet der Responder eine kleinere Stufe, als der Initiator wünscht, ist das ein
   Verbindungsfehler (5.1). Unterstützt ein Knoten die gewünschte Stufe nicht, scheitert
-  der Handshake; bis Stufe 2 umgesetzt ist, SOLL ein Knoten sie nicht anbieten. Die Bits
+  der Handshake; bis Stufe 2 umgesetzt ist, SOLL ein Knoten sie nicht anbieten.
+  **Bit 2** (seit 0.120) gilt nur in `HELLO_I` und ohne Gegenstück in `HELLO_R`: Der Initiator
+  stellt nur eine Frage (z. B. die Probe in 13.4) und schließt wieder; die Verbindung nimmt an
+  der Auswahl in 5.2 nicht teil. Wer das Bit nicht kennt, behandelt sie wie jede andere. Die Bits
   sind verschlüsselt und kosten kein zusätzliches Byte. Weitere Bits sind nicht
   definiert. Die Protokollversion selbst steht im Prologue: Eine andere Version
   scheitert bereits an der 1. Nachricht.
@@ -906,11 +909,24 @@ angewählt haben oder ein direkter Weg später gelingt), wird eine davon **bevor
 Aufrufe gehen nur noch über sie, die anderen werden abgebaut. Beide Seiten bestimmen sie
 ohne Absprache, der Reihe nach:
 
-1. Eine direkte Verbindung geht vor eine über ein Relay (13.3). Beide Seiten wissen, ob ihre
-   Verbindung über ein Relay läuft.
-2. Sonst geht die Verbindung vor, deren Initiator die bytewise kleinere Peer-ID hat.
-3. Haben beide denselben Initiator (z. B. ein Neuaufbau nach einem Netzwechsel), geht die
+1. Eine Verbindung, die mehr als 20 s jünger ist, geht vor (seit 0.120), gleich über welchen Weg
+   und von welchem Initiator. Zugleich gewählte liegen höchstens 15 s auseinander (Frist des
+   Aufbaus, 13.1); wer später noch einmal wählt, hat die alte verloren.
+2. Sonst geht eine direkte Verbindung vor eine über ein Relay (13.3). Beide Seiten wissen, ob
+   ihre Verbindung über ein Relay läuft.
+3. Sonst geht die Verbindung vor, deren Initiator die bytewise kleinere Peer-ID hat.
+4. Haben beide denselben Initiator (z. B. ein Neuaufbau nach einem Netzwechsel), geht die
    neuere vor.
+
+- **Erst ab der ersten Nachricht** (seit 0.120): Eine angenommene Verbindung zählt erst, wenn die
+  erste Transport-Nachricht ihres Initiators da ist. Er wählt oft mehrere Adressen zugleich,
+  behält eine und schließt die übrigen wortlos; vorher weiß der Responder nicht, welche. Bis
+  dahin baut er ihretwegen keine andere ab. Der Initiator MUSS deshalb über die Verbindung, die er
+  behält, sofort etwas senden, und zwar erst, wenn sie bei ihm selbst zählt: Sonst kann die
+  Gegenseite die bisherige schon abbauen, und er hat kurz keine. Hat er nichts zu sagen, reicht
+  ein leerer `PAD` (6.1).
+- Eine Verbindung, die nur eine Frage stellt (`features` Bit 2, Abschnitt 4), ist nie die
+  bevorzugte und verdrängt keine andere.
 
 - Eine Verbindung, auf der eine Seite schon `$goaway` gesagt hat (6.6), ist nie die
   bevorzugte.
@@ -931,7 +947,7 @@ ohne Absprache, der Reihe nach:
   auf.
 - Sehen beide Seiten ausnahmsweise verschiedene Verbindungen als bevorzugt (z. B. zwei fast
   gleichzeitige vom selben Initiator), kann jede die andere abbauen. Dann entsteht beim
-  nächsten Bedarf eine neue, bei dauerhaften Peers sofort (13.1).
+  nächsten Bedarf eine neue, bei dauerhaften Peers nach etwa 1 s (13.1).
 - Wie ein Peer erreicht wird, regelt der Verbindungsmanager (13.1). Ein Pool ohne ihn bekommt
   dafür eine Wählfunktion der Anwendung. Gleichzeitige Anfragen zum selben Peer SOLLEN nur
   einmal wählen.
@@ -1105,6 +1121,9 @@ ERROR  = [4, id, code, ? message]
 CREDIT = [5, id, n]
 PAD    = [6, bytes]          ; wird ignoriert (Abschnitt 5.3)
 ```
+
+- Ein leerer `PAD` ist auch die erste Nachricht über eine selbst gewählte Verbindung (5.2,
+  seit 0.120), in jeder Metadaten-Stufe.
 
 - `method` ist die numerische Methoden-ID aus dem Manifest des Aufgerufenen.
   IDs < 24 kosten 1 Byte.
@@ -1854,7 +1873,9 @@ spätere Version geplant.
   nicht erneut. Gefragt wird ab der lückenlosen `seq` (`since`), so kommen fehlende
   Einträge nach. Ergebnis `null` oder ein
   Fehler zählen nicht als Abfrage (eine andere Verbindung darf gleich fragen),
-  `ERROR 404` schon. Eine Abfrage nimmt höchstens 10 000 Einträge an (9.2).
+  `ERROR 404` schon. Nach `null` fragt er dieselbe Verbindung nach diesem Root erst nach dem
+  Intervall wieder (seit 0.120), sonst kostete ein Root, den die Gegenseite nicht kennt, jede
+  Minute Nachrichten. Eine Abfrage nimmt höchstens 10 000 Einträge an (9.2).
 - Ein Knoten kann Widerrufe zurückhalten. Der Widerruf ist deshalb eine Ergänzung,
   kein Ersatz für kurze Laufzeiten: Tokens SOLLEN höchstens 90 Tage gültig sein.
 
@@ -2989,8 +3010,9 @@ angenommene, liegen in einem Pool je Peer-ID; welche davon bevorzugt wird, sagt 
   Verbindung zu diesem Relay, auch die der Reservierung (13.3). Muss er eine eigens dafür
   öffnen, schließt er sie sanft (`$goaway`, Grund 0), sobald die letzte innere Verbindung
   darüber endet.
-- **Erste Nachricht**: Auf jeder selbst gewählten Verbindung ruft der Knoten gleich nach dem
-  Handshake `$manifest` auf. Er braucht es für Aufrufe nach Namen ohnehin, und ein Responder
+- **Erste Nachricht**: Über jede selbst gewählte Verbindung, die er behält, sendet der Knoten
+  gleich nach dem Handshake einen leeren `PAD` (5.2, seit 0.120) und ruft `$manifest` auf, wenn er
+  das Manifest noch nicht hat. Er braucht es für Aufrufe nach Namen ohnehin, und ein Responder
   im geschlossenen Modus darf danach senden und Tokens abholen, statt die Verbindung nach der
   Frist zu trennen (4, 8.10).
 - **Zustände** eines Peers, wie `onPeer` und `admin.status` (`keep`, Anhang C) sie nennen:
@@ -3021,8 +3043,9 @@ angenommene, liegen in einem Pool je Peer-ID; welche davon bevorzugt wird, sagt 
   nach `"idempotent": true` in `$describe` (7.2).
 - **Dauerhafte Peers** (seit 0.102): Die Peers aus `connect.keep` (11.4, Peer-ID oder
   Ticket, dessen Adressen Hinweise sind) baut der Manager beim Start auf und hält sie. Endet
-  die Verbindung ohne `$goaway` oder nach dem Leerlauf (Grund 1), baut er sie nach 1 s ±20 %
-  neu auf, nach `$goaway` aus einem anderen Grund sofort. `$goaway` wegen einer Grenze
+  die Verbindung und gibt es keine andere, baut er sie nach 1 s ±20 % neu auf, nur nach dem Ende
+  des anderen Knotens (`$goaway`, Grund 0) sofort (seit 0.120; vorher auch nach Grund 2 und 4
+  sofort, dann wählte er ohne Pause, wenn die Gegenseite jede neue für doppelt hielt). `$goaway` wegen einer Grenze
   (Grund 3) zählt wie ein gescheiterter Aufbau; danach baut er neu auf, sobald die Wartezeit
   um ist. Niemand muss fragen. Relays
   aus `relay.use` hält der Knoten, solange er bei ihnen reserviert (13.3); die Verbindung
@@ -3045,7 +3068,8 @@ angenommene, liegen in einem Pool je Peer-ID; welche davon bevorzugt wird, sagt 
   bevorzugte Verbindung zu einem Peer eine über ein Relay, ist der Knoten auf ihr der
   Initiator und bietet die Gegenseite `node.nat.punch` an, startet der Manager von selbst
   Hole Punching (13.4), sofern `"nat": {"punch": true}` und `"connect": {"punch": true}`
-  gelten. Nur der Initiator löst aus, damit nicht beide zugleich punchen. Scheitert es (3
+  gelten. Nur der Initiator löst aus, damit nicht beide zugleich punchen. Fällt die
+  Verbindung über das Relay währenddessen weg, zählt der Versuch nicht. Scheitert es (3
   Versuche), wartet der Knoten bei diesem Peer 30 min, nach jedem weiteren Fehlschlag doppelt
   so lang bis höchstens 24 h, ohne Zufall. Ein dauerhafter Peer, der über das Relay verbunden
   bleibt, versucht es nach Ablauf von selbst, andere bei ihrer nächsten Verbindung über ein
@@ -3279,6 +3303,8 @@ wählt sie von einem eigenen freien Port X ohne Listener, je Versuch einem neuen
   Probe-Verbindung zu einem Helfer auf: zum Relay der Verbindung, sonst zu einem Peer, den
   sie selbst über TCP angewählt hat (höchstens 3, Frist 2 s). Sie ruft dort
   `node.nat.observed` und schließt die Probe; die Antwort ist die öffentliche Adresse von X.
+  Die Probe setzt `features` Bit 2 (4, seit 0.120), sonst verdrängte sie beim Relay die Verbindung
+  mit der Reservierung (5.2).
 - Kandidaten: zuerst die öffentliche Adresse von X, dann die beobachteten öffentlichen IPs
   mit X (viele NATs behalten den Port), die Schnittstellen mit X, danach die Adressen zum
   Lauschen wie oben; Regeln wie oben, höchstens 8.
@@ -3845,7 +3871,7 @@ Die Admin-API (11.1) hat dafür zwei Methoden:
    Unabhängig davon **Phase 4f, Verbindungsmanager** (13.1, PLANUNG „Phase 4f“; 4f.1 ✅ `$goaway` und
    `421`, 4f.2 ✅ Pool im Knoten, 4f.3 ✅ 0.100 Adressen finden, 4f.4 ✅ 0.101 Wartezeit und
    Grenzen, 4f.5 ✅ 0.102 Dauerhafte Peers, 4f.6 ✅ 0.108 Direkt statt Relay, 4f.7 ✅ 0.109
-   Netzwechsel, 4f.8 Abnahme in Docker, 4f.9 ✅ 0.111 Übernahme in diese Spezifikation).
+   Netzwechsel, 4f.8 ✅ 0.120 Abnahme in Docker, 4f.9 ✅ 0.111 Übernahme in diese Spezifikation).
 5. **Oberfläche `alligator ui`** als Desktop-App mit **Tauri** (Rust) und **React**: Netz,
    Peers und Tokens, Gruppen, Knoten, Methoden aufrufen, Knoten starten. Die App bindet
    die Rust-Bibliothek direkt ein (Root-Datei, Tokens, Widerrufe, Tickets, Admin-Client,
@@ -5098,9 +5124,20 @@ Im Code geprüft (Phase 4f, Verbindungsmanager, 0.111, 2026-12-23):
   Aufruf der Testaufruf (`vectors/balance.json`, 7 Abläufe für Ausfälle).
 - `admin.config.get` zeigt alle Schlüssel aus 11.4 außer `v`, `seed` und `appKey`.
 
+Im Code geprüft (Phase 4f, Schritt 4f.8, 0.120, 2026-12-23), in der Docker-Testumgebung mit echtem NAT
+(`node interop/docker-nat.ts`, 46 Szenarien, dazu `idle` für 10 min Leerlauf; PLANUNG 71):
+- Finden nur mit der Peer-ID (`$lookup`) in allen 9 Sprachpaaren: über das Relay verbunden, dann
+  ohne Zutun direkt. Alle Netze liegen in einem Container, also ohne Laufzeit im Netz: im Median 6
+  bis 181 ms bis `relayed`, 12 bis 254 ms bis `direct`.
+- Symmetrisches NAT: bleibt `relayed`, Aufrufe gehen vor, während und nach dem Hole Punching.
+- Relay 6 s weg: dauerhafte Peers und Reservierungen sind 0 bis 11 s nach dem Neustart wieder da.
+- LAN: mit `mdns` direkt und nie über das Relay, ohne den Schlüssel kein UDP-Paket.
+- Neue IP: bemerkt nach 59 s, alle Verbindungen nach 83 bis 84 s wieder da.
+- Leerlauf, 10 min: je gehaltene Verbindung nur das Keepalive von TCP (40 bis 80 Pakete, 2 bis 4 KB).
+  Zum Relay kommt `$ping` wegen der offenen Reservierung dazu (8 bis 11 KB).
+
 Noch offen:
-- Verbindungsmanager: Abnahme zwischen den Sprachen in Docker (4f.8), auch die Reihenfolge der
-  Klassen im echten Netz.
+- Verbindungsmanager: die Reihenfolge der Klassen und Hole Punching im echten Internet.
 - `$goaway` mit Grund 3 verstehen alle Bibliotheken, aber noch keine sendet ihn: Über einer
   Grenze schließt ein Knoten die neue Verbindung noch ohne `$goaway` (9.2).
 - Ein `CALL`, den ein Knoten bis zur Zulassung zurückstellt (8.10), zählt beim Abbau noch nicht
@@ -5206,7 +5243,8 @@ multiaddr      = bstr                     ; binäre Multiaddr
 token-ref      = hash16
 manifest-hash  = hash16
 
-features = uint                           ; Bits 0–1: Metadaten-Stufe 0–2 (3 ungültig), sonst 0
+features = uint                           ; Bits 0–1: Metadaten-Stufe 0–2 (3 ungültig); Bit 2, nur
+                                          ; in HELLO_I: stellt nur eine Frage (5.2); sonst 0
 pad      = bstr
 
 hello-i = hello-i-classic / hello-i-pq
@@ -5374,6 +5412,20 @@ present-args    = [[* token-ref]]
 ```
 
 ## Anhang D: Änderungen
+
+### 0.119 → 0.120 (Abnahme des Verbindungsmanagers in Docker, PLANUNG 4f.8)
+
+- **4**: `features` Bit 2, nur in `HELLO_I`: Diese Verbindung stellt nur eine Frage.
+- **5.2**: Eine angenommene Verbindung zählt erst ab der ersten Nachricht ihres Initiators; vorher
+  blieb nach gleichzeitigem Wählen manchmal keine übrig. Eine mehr als 20 s jüngere geht vor;
+  vorher schlug eine tote direkte Verbindung jede neue, bis das Keepalive sie beendete.
+  Verbindungen mit Bit 2 nehmen nicht teil.
+- **6.1, 13.1**: leerer `PAD` als erste Nachricht über jede selbst gewählte Verbindung.
+- **8.8**: Nach `null` fragt ein Knoten dieselbe Verbindung erst nach dem Intervall wieder.
+- **13.1**: Dauerhafte Peers nach 1 s ±20 % neu, sofort nur nach Grund 0. Hole Punching gilt nicht
+  als gescheitert, wenn die Verbindung über das Relay währenddessen endet.
+- **13.4**: Die Probe im reinen Wähl-Modus setzt Bit 2.
+- **A.5**: Ergebnisse und Zeiten.
 
 ### 0.118 → 0.119 (keine Workflows, Entscheidung des Nutzers)
 

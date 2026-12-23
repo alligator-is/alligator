@@ -4660,12 +4660,12 @@ jetzt, bis A und B mit dem Relay verbunden sind, und meldet den Grund, wenn das 
 Pool, `keep`, Hole Punching, `$goaway` und Netzwechsel scheiterte; sein Name ging verloren. 66
 weitere Läufe dieser Gruppe und 900 von `TestPoolSimultaneousDial` waren grün.
 
-Gehört in die SPEC (4f.9): 4 (`features`, Bit 2, nur im HELLO_I), 5.2 (erste Nachricht; mehr als
+In der SPEC seit 0.120: 4 (`features`, Bit 2, nur im HELLO_I), 5.2 (erste Nachricht; mehr als
 20 s jünger; Fragen konkurrieren nicht), 6.1 (leerer `PAD` als erste Nachricht über eine eigene
 Verbindung, erst wenn sie im eigenen Pool steht), 8.8 (`null` gilt je Verbindung für das
 Intervall), 13.1 (dauerhafte Peers: 1 s ±20 % außer nach Grund 0), 13.4 (Probe mit Bit 2; kein
-Fehlschlag, wenn die Relay-Verbindung wegfällt), A.5 (Zeiten und Leerlauf), dazu die
-Entscheidung zu den Befunden 8 bis 11 und 15.
+Fehlschlag, wenn die Relay-Verbindung wegfällt), A.5 (Zeiten und Leerlauf). Offen ist die
+Entscheidung zu den Befunden 8 bis 11 und 15 (OF9).
 
 Nicht geprüft: echtes Internet und echte Router (nur `iptables`), QUIC und WebSocket hinter NAT,
 der Netzwechsel ohne vorherige Adresse (Kabel ab, später neues Netz), mehr als zwei Knoten im
