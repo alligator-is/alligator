@@ -24,11 +24,19 @@ func managerNetChanged(m *manager) []string {
 		return nil
 	}
 	m.bmu.Lock()
-	for _, b := range m.backoff {
+	var waited []PeerID
+	for peer, b := range m.backoff {
 		b.timer.Stop()
+		waited = append(waited, peer)
 	}
 	clear(m.backoff)
 	m.bmu.Unlock()
+	// a peer reported in backoff is idle now (kept ones go on below)
+	for _, peer := range waited {
+		if !managerKept(m, peer) {
+			report(m, peer)
+		}
+	}
 	m.kmu.Lock()
 	ks := slices.Clone(m.keepOrder)
 	m.kmu.Unlock()

@@ -383,7 +383,8 @@ func startRunNode(ctx context.Context, n *RunningNode, loaded *LoadedNode, serve
 	c := loaded.Config
 	setup := n.Setup
 	id := setup.Identity
-	parts := netParts{mgr: n.mgr, lookup: setup.Lookup, admin: n.Admin, now: n.find.now}
+	// mdnsQuiet only with mdns.ask (VM22)
+	parts := netParts{mgr: n.mgr, lookup: setup.Lookup, admin: n.Admin, now: n.find.now, mdnsQuiet: n.find.mdns}
 	local, err := ConfigLocalPath(c.Local, id.PeerID, filepath.Dir(loaded.Path))
 	if err != nil {
 		return parts, err

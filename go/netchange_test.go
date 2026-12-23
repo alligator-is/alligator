@@ -5,9 +5,11 @@ package alligator
 
 import (
 	"context"
+	"errors"
 	"slices"
 	"strconv"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -99,6 +101,70 @@ func TestNetWatchRules(t *testing.T) {
 	if l, err := InterfaceAddrs(); err == nil && (slices.Contains(l, "127.0.0.1") || slices.Contains(l, "::1") || !slices.Equal(l, NormAddrs(l))) {
 		t.Fatal("interfaces:", l)
 	}
+}
+
+// A network change ends every waiting time, reports the peer idle and asks mDNS again (VM8,
+// VM14, VM22).
+func TestNetChangeEndsWaitingTimes(t *testing.T) {
+	ctx := context.Background()
+	var mu sync.Mutex
+	var states []string
+	var dials atomic.Int32
+	notThere := errors.New("not there")
+	mgr := newManager(PeerID(peerOf(1)), func(context.Context, PeerID, [][]byte, bool) (*RPCConn, error) {
+		dials.Add(1)
+		return nil, notThere
+	}, managerOptions{onPeer: func(_ PeerID, s string) {
+		mu.Lock()
+		defer mu.Unlock()
+		states = append(states, s)
+	}})
+	b := PeerID(peerOf(2))
+	if _, err := managerConnect(ctx, mgr, b, ConnectOptions{}); !errors.Is(err, notThere) {
+		t.Fatal("first:", err)
+	}
+	var be *BackoffError
+	if _, err := managerConnect(ctx, mgr, b, ConnectOptions{}); !errors.As(err, &be) {
+		t.Fatal("second:", err)
+	}
+	if dials.Load() != 1 {
+		t.Fatal("waits without traffic:", dials.Load())
+	}
+	id, _ := NewIdentity(seedOf(1), ProfileClassic)
+	lookup := NewLookup(id, NewAddressBook(0), nil, 0)
+	_, seq0, _ := OwnRecord(lookup, nowMs())
+	admin := NewAdmin(id.PeerID, ProfileClassic, 0, nil, time.Now())
+	rechecks := 0
+	quiet := &MDNSSearch{quiet: map[PeerID]time.Time{"b": time.Now()}}
+	done := nodeNetChanged(netParts{mgr: mgr, lookup: lookup, admin: admin, now: time.Now, recheck: func() { rechecks++ }, mdnsQuiet: quiet})
+	if !slices.Equal(done, []string{"record", "reach", "mdns"}) {
+		t.Fatal("no kept peers, no punching, no pkarr, no relays:", done)
+	}
+	if _, seq, _ := OwnRecord(lookup, nowMs()); seq <= seq0 {
+		t.Fatal("not a higher seq")
+	}
+	if rechecks != 1 {
+		t.Fatal("rechecks:", rechecks)
+	}
+	quiet.mu.Lock()
+	left := len(quiet.quiet)
+	quiet.mu.Unlock()
+	if left != 0 {
+		t.Fatal("mDNS does not ask again at once")
+	}
+	mu.Lock()
+	last := states[len(states)-1]
+	mu.Unlock()
+	if last != PeerIdle {
+		t.Fatal("still reported in backoff:", last)
+	}
+	if _, err := managerConnect(ctx, mgr, b, ConnectOptions{}); !errors.Is(err, notThere) {
+		t.Fatal("third:", err)
+	}
+	if dials.Load() != 2 {
+		t.Fatal("not dialed again at once:", dials.Load())
+	}
+	managerClose(mgr)
 }
 
 // netTest is an injected list of interfaces and what OnNetChange reported.

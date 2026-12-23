@@ -4,8 +4,9 @@ package alligator
 // higher seq, a new check of the reachability at once (E1, its deadline back), pkarr
 // published again, the relays that wait for a reservation at once, the kept peers set up anew
 // next to their open connections (5.2 keeps the newer one), waiting times back (VM8) and hole
-// punching again (VM7). mDNS answers read the interfaces each time. What is switched off stays
-// quiet. Open connections stay as long as they live.
+// punching again (VM7). mDNS answers read the interfaces each time; peers asked by mDNS without
+// an answer are asked again at once (VM22). What is switched off stays quiet. Open connections
+// stay as long as they live.
 //
 // Same in TS (netchange.ts) and Rust (netchange.rs).
 
@@ -27,6 +28,9 @@ type netParts struct {
 	pkarr func() error
 	// mdns: mDNS answers on (they read the interfaces with each answer)
 	mdns bool
+	// mdnsQuiet: the mDNS questions with the peers asked without an answer (VM22, only with
+	// mdns.ask); asked again at once after a change
+	mdnsQuiet *MDNSSearch
 	// wakeRelays ends the waiting for reservations at relays (only with relay.use)
 	wakeRelays func()
 }
@@ -46,7 +50,12 @@ func nodeNetChanged(p netParts) []string {
 		go p.pkarr()
 		done = append(done, "pkarr")
 	}
-	if p.mdns {
+	if q := p.mdnsQuiet; q != nil {
+		q.mu.Lock()
+		clear(q.quiet)
+		q.mu.Unlock()
+	}
+	if p.mdns || p.mdnsQuiet != nil {
 		done = append(done, "mdns")
 	}
 	if p.wakeRelays != nil {
