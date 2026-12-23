@@ -103,6 +103,29 @@ async fn run_node_twice_says_why() {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
+/// Same as in js/src/local.test.ts: a path that does not fit into a Unix socket address says so
+/// (PLANUNG CI16).
+#[tokio::test]
+async fn local_path_too_long() {
+    assert_eq!(
+        ["windows", "linux", "macos"].map(alligator::local::socket_path_max),
+        [0, 107, 103]
+    );
+    if cfg!(windows) {
+        return;
+    }
+    let base = std::env::temp_dir().join(format!("alg-long-{}", std::process::id()));
+    let dir = base.join("n".repeat(110));
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("node.seed"), format!("{}\n", "07".repeat(32))).unwrap();
+    let cfg = r#"{"v": 1, "seed": "node.seed", "appKey": "long-rust", "profile": "classic", "listen": ["/ip4/127.0.0.1/tcp/0"], "mdns": false}"#;
+    std::fs::write(dir.join("node.json"), cfg).unwrap();
+    let r = alligator::run::run_node(&dir.join("node.json"), Default::default()).await;
+    std::fs::remove_dir_all(&base).unwrap();
+    let e = r.err().unwrap();
+    assert!(e.contains("the path is too long"), "{e}");
+}
+
 /// Same as in js/src/run.test.ts: a missing seed file is created at the first start, and only then.
 #[tokio::test(flavor = "multi_thread")]
 async fn run_node_creates_a_missing_seed() {

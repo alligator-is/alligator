@@ -9,6 +9,7 @@ import (
 	"context"
 	"fmt"
 	"net"
+	"runtime"
 )
 
 // LocalPipePrefix is the beginning of the names of the named pipes on Windows.
@@ -36,11 +37,26 @@ func ServeLocal(ctx context.Context, ln net.Listener, svc *Service, cfg NodeConf
 	return ServeListener(ctx, ln, svc, cfg)
 }
 
-// localFault says why listening on the local transport failed; a taken address in plain
-// words (11.1).
+// socketPathMax is how many bytes the path of a Unix socket may have; 0 = no limit (named pipes
+// on Windows).
+func socketPathMax(goos string) int {
+	switch goos {
+	case "windows":
+		return 0
+	case "linux":
+		return 107
+	}
+	return 103 // macOS, BSD
+}
+
+// localFault says why listening on the local transport failed; a taken address and a path that
+// is too long in plain words (11.1).
 func localFault(path string, err error) error {
 	if localTaken(err) {
 		return fmt.Errorf("local transport %s: already in use. Is this node already running? A second process with the same key needs its own folder and \"local\": false", path)
+	}
+	if max := socketPathMax(runtime.GOOS); max > 0 && len(path) > max {
+		return fmt.Errorf("local transport %s: the path is too long (%d characters, at most %d here). Set \"local\" in node.json to a shorter path", path, len(path), max)
 	}
 	return fmt.Errorf("local transport %s: %w", path, err)
 }

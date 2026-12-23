@@ -66,7 +66,14 @@ fn error(d: &Dir, args: &[&str]) -> String {
 fn project() -> (Dir, PathBuf) {
     let mut b = [0u8; 4];
     getrandom::fill(&mut b).unwrap();
-    let d = std::env::temp_dir().join(format!("al-allow-{}", hex::encode(b)));
+    // The usual folder under macOS is so long that the socket of a node in a project does not
+    // fit (103 characters, PLANUNG CI16).
+    let base = if cfg!(target_os = "macos") {
+        PathBuf::from("/tmp")
+    } else {
+        std::env::temp_dir()
+    };
+    let d = base.join(format!("al-allow-{}", hex::encode(b)));
     std::fs::create_dir_all(d.join("work")).unwrap();
     let d = Dir(d);
     ok(&d, "", &["new", "project", "stack"]);

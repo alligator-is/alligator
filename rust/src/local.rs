@@ -53,12 +53,29 @@ pub fn config_local_path(
     }
 }
 
-/// Why listening on the local transport failed; a taken address in plain words (11.1).
-/// Windows reports a named pipe that exists already as "access denied".
-pub(crate) fn local_fault(e: &std::io::Error) -> String {
+/// How many bytes the path of a Unix socket may have; 0 = no limit (named pipes on Windows).
+/// `os` as in `std::env::consts::OS`.
+pub fn socket_path_max(os: &str) -> usize {
+    match os {
+        "windows" => 0,
+        "linux" => 107,
+        _ => 103, // macOS, BSD
+    }
+}
+
+/// Why listening on the local transport failed; a taken address and a path that is too long in
+/// plain words (11.1). Windows reports a named pipe that exists already as "access denied".
+pub(crate) fn local_fault(path: &str, e: &std::io::Error) -> String {
     use std::io::ErrorKind::{AddrInUse, PermissionDenied};
     if e.kind() == AddrInUse || (cfg!(windows) && e.kind() == PermissionDenied) {
         return "already in use. Is this node already running? A second process with the same key needs its own folder and \"local\": false".into();
+    }
+    let max = socket_path_max(std::env::consts::OS);
+    if max > 0 && path.len() > max {
+        return format!(
+            "the path is too long ({} characters, at most {max} here). Set \"local\" in node.json to a shorter path",
+            path.len()
+        );
     }
     e.to_string()
 }
