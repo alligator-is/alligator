@@ -12,13 +12,15 @@ use std::collections::HashMap;
 use std::future::Future;
 use std::pin::Pin;
 use std::sync::{Arc, Weak};
+use std::time::Duration;
 
-use crate::connmgr::{Manager, manager_kept, report};
+use crate::connmgr::{Manager, report};
+use crate::connmgr_keep::manager_kept;
 use crate::identity::PeerId;
 use crate::pool::{pool_all, pool_peek};
 use crate::punch::{PunchCtx, PunchError, hole_punch};
 use crate::punch_wait::{
-    PunchWaits, punch_allowed, punch_failed, punch_net_changed, punch_succeeded,
+    PunchWaits, punch_failed, punch_net_changed, punch_retry_in, punch_succeeded,
 };
 use crate::rpc::{RpcConn, remote_manifest, rpc_closed, rpc_relayed};
 
@@ -93,7 +95,17 @@ pub fn auto_punch(m: &Arc<Manager>, peer: &PeerId) {
     let now = (m.now)();
     {
         let mut g = m.punching.lock().unwrap();
-        if g.running.contains_key(peer) || !punch_allowed(&g.waits, peer, now) {
+        if g.running.contains_key(peer) {
+            return;
+        }
+        let left = punch_retry_in(&g.waits, peer, now);
+        if !left.is_zero() {
+            drop(g);
+            // a kept peer tries once the waiting time is over, also after a timer that came
+            // early by the clock (CI13)
+            if manager_kept(m, peer) {
+                punch_later(m, peer, left);
+            }
             return;
         }
         let (m2, peer2) = (m.clone(), peer.clone());
@@ -117,36 +129,45 @@ pub fn auto_punch(m: &Arc<Manager>, peer: &PeerId) {
             let delay = punch_failed(&mut m2.punching.lock().unwrap().waits, &peer2, (m2.now)());
             // a kept peer that stays relayed tries again by itself once the waiting time is over
             if manager_kept(&m2, &peer2) {
-                let (w, p) = (Arc::downgrade(&m2), peer2.clone());
-                let t = tokio::spawn(async move {
-                    tokio::time::sleep(delay).await;
-                    if let Some(m) = w.upgrade() {
-                        {
-                            let mut g = m.punching.lock().unwrap();
-                            if g.timers
-                                .get(&p)
-                                .is_some_and(|t| t.id() == tokio::task::id())
-                            {
-                                g.timers.remove(&p);
-                            }
-                        }
-                        auto_punch(&m, &p);
-                    }
-                });
-                if let Some(old) = m2
-                    .punching
-                    .lock()
-                    .unwrap()
-                    .timers
-                    .insert(peer2.clone(), t.abort_handle())
-                {
-                    old.abort();
-                }
+                punch_later(&m2, &peer2, delay);
             }
         });
         g.running.insert(peer.clone(), task.abort_handle());
     }
     report(m, peer);
+}
+
+/// The next hole punching of a kept peer after `d` (and 1 ms); replaces an earlier timer.
+/// Needs a Tokio runtime.
+fn punch_later(m: &Arc<Manager>, peer: &PeerId, d: Duration) {
+    if m.pool.state.lock().unwrap().closed {
+        return;
+    }
+    let (w, p) = (Arc::downgrade(m), peer.clone());
+    let t = tokio::spawn(async move {
+        tokio::time::sleep(d + Duration::from_millis(1)).await;
+        if let Some(m) = w.upgrade() {
+            {
+                let mut g = m.punching.lock().unwrap();
+                if g.timers
+                    .get(&p)
+                    .is_some_and(|t| t.id() == tokio::task::id())
+                {
+                    g.timers.remove(&p);
+                }
+            }
+            auto_punch(&m, &p);
+        }
+    });
+    let old = m
+        .punching
+        .lock()
+        .unwrap()
+        .timers
+        .insert(peer.clone(), t.abort_handle());
+    if let Some(old) = old {
+        old.abort();
+    }
 }
 
 /// A network change (VM14, `manager_net_changed`): waiting times of hole punching end,

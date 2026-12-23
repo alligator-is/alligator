@@ -33,7 +33,7 @@ pub struct NetParts {
     pub mgr: Arc<Manager>,
     pub lookup: Arc<Lookup>,
     pub admin: Arc<AdminState>,
-    /// clock in ms (the one of the connection manager)
+    /// clock in ms for the own record (the system clock or the one of `RunOptions`)
     pub now: Clock,
     /// makes the check of the reachability due at once and runs it (E1)
     pub reach: NetHook,
@@ -83,13 +83,15 @@ type ReadFn = Arc<dyn Fn() -> Option<Vec<String>> + Send + Sync>;
 /// Reports a network change the node acted on with the parts reached.
 pub type OnNetChange = Arc<dyn Fn(Vec<String>) + Send + Sync>;
 
-/// Settings of `start_net_watch`; `interfaces` and `tick` for tests.
+/// Settings of `start_net_watch`; `interfaces`, `tick` and `clock` for tests.
 #[derive(Clone, Default)]
 pub struct NetWatchOptions {
     /// the addresses of the own interfaces; default `interface_addrs`
     pub interfaces: Option<Arc<dyn Fn() -> Vec<String> + Send + Sync>>,
     /// how often it reads them; default `NET_TICK` (30 s)
     pub tick: Option<Duration>,
+    /// clock in ms of the hold-off and of lost connections; default monotonic (CI13)
+    pub clock: Option<Clock>,
     /// gets the parts reached of each change the node acted on
     pub on_change: Option<OnNetChange>,
 }
@@ -97,6 +99,7 @@ pub struct NetWatchOptions {
 struct NetShared {
     parts: NetParts,
     read: ReadFn,
+    clock: Clock,
     on_change: Option<OnNetChange>,
     /// the watch and the number of open direct connections over the network
     state: Mutex<(NetWatch, usize)>,
@@ -120,7 +123,7 @@ fn net_tick(s: &NetShared) {
         let mut g = s.state.lock().unwrap();
         // not readable: no change
         let list = read.unwrap_or_else(|| g.0.last.clone());
-        net_check(&mut g.0, &list, (s.parts.now)())
+        net_check(&mut g.0, &list, (s.clock)())
     };
     if act {
         let done = node_net_changed(&s.parts);
@@ -141,6 +144,9 @@ pub fn start_net_watch(p: NetParts, o: NetWatchOptions) -> NetWatcher {
     let shared = Arc::new(NetShared {
         parts: p,
         read,
+        clock: o
+            .clock
+            .unwrap_or_else(|| Arc::new(crate::clock::monotonic_now)),
         on_change: o.on_change,
         state: Mutex::new((create_net_watch(&first), 0)),
         stopped: AtomicBool::new(false),
@@ -186,7 +192,7 @@ fn watch_conn(w: &Weak<NetShared>, c: &RpcConn) {
                 return;
             }
             let open = g.1;
-            net_lost(&mut g.0, (s.parts.now)(), open)
+            net_lost(&mut g.0, (s.clock)(), open)
         };
         if lost {
             net_tick(&s);

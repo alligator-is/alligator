@@ -8,9 +8,8 @@ use std::sync::Arc;
 
 use tokio::sync::watch;
 
-use crate::connmgr::{
-    CONNECT_TIMEOUT, ConnectError, Kept, Manager, keep_tick, manager_kept, report,
-};
+use crate::connmgr::{CONNECT_TIMEOUT, ConnectError, Manager, report};
+use crate::connmgr_keep::{Kept, keep_tick, manager_kept};
 use crate::connmgr_punch::punch_net_renew;
 use crate::identity::PeerId;
 use crate::pool::{PoolError, preferred};

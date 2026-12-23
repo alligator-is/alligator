@@ -19,9 +19,10 @@ use crate::admin::{ADMIN_IDS, admin_methods, create_admin, track_conn};
 use crate::admin_write::{ADMIN_WRITE_IDS, admin_write_methods};
 use crate::config::load_node_config;
 use crate::connmgr::{
-    ConnectError, ConnectOptions, Manager, ManagerOptions, keep_admin, manager_add, manager_close,
-    manager_close_wait, manager_keep_all, manager_set_dial, new_manager,
+    ConnectError, ConnectOptions, Manager, ManagerOptions, manager_add, manager_close,
+    manager_close_wait, manager_set_dial, new_manager,
 };
+use crate::connmgr_keep::{keep_admin, manager_keep_all};
 use crate::hello::Hello;
 use crate::identity::{PeerId, peer_id_text};
 use crate::limits::{NodeConfig, serve_listener_shared, start_node};
@@ -50,8 +51,8 @@ pub struct RunOptions {
     pub ws_timers: crate::websocket::WsTimers,
     /// Reports the state of a peer when it changes (connection manager, PLANUNG VM2).
     pub on_peer: Option<crate::connmgr::OnPeer>,
-    /// Clock of the connection manager in ms (PLANUNG VM20): waiting times, limits per IP,
-    /// quiet time of mDNS; default the system clock.
+    /// Clock in ms (PLANUNG VM20): waiting times, limits per IP, quiet time of mDNS, records;
+    /// default the system clock, for waiting times and limits a monotonic one (CI13).
     pub now: Option<crate::discover::Clock>,
     /// Random numbers in [0, 1) of the connection manager (VM20), e.g. for the ±20 % of the
     /// waiting times; default the system's random source.
@@ -386,11 +387,15 @@ pub async fn run_node(path: &Path, opts: RunOptions) -> Result<RunningNode, Stri
     }
     let opts_ws_timers = opts.ws_timers;
     let find = Arc::new(crate::discover::node_find_settings(&c, &opts));
+    // waiting times and limits monotonic (CI13); records keep the system clock (`find.now`)
+    let clock: crate::discover::Clock =
+        (opts.now.clone()).unwrap_or_else(|| Arc::new(crate::clock::monotonic_now));
     let mdns_bind = opts.mdns_test.as_ref().and_then(|m| m.bind);
     let mut methods = opts.methods;
     let net_opts = crate::netchange::NetWatchOptions {
         interfaces: opts.interfaces,
         tick: opts.net_tick,
+        clock: Some(clock.clone()),
         on_change: opts.on_net_change,
     };
     // asked again at once after a network change (VM22), only with mdns.ask
@@ -467,7 +472,7 @@ pub async fn run_node(path: &Path, opts: RunOptions) -> Result<RunningNode, Stri
         id.peer_id.clone(),
         ManagerOptions {
             on_peer: opts.on_peer,
-            now: Some(find.now.clone()),
+            now: Some(clock.clone()),
             random: Some(random.clone()),
             seq_of: Some({
                 let (setup, now) = (setup.clone(), find.now.clone());
@@ -489,7 +494,7 @@ pub async fn run_node(path: &Path, opts: RunOptions) -> Result<RunningNode, Stri
     let dial_limits = crate::dial_limits::create_dial_limits(
         crate::config::limit(&c.limits, "dials") as usize,
         crate::config::limit(&c.limits, "dialsPerIp") as usize,
-        find.now.clone(),
+        clock,
     );
     let rpc = {
         let (setup, hook, skip) = (setup.clone(), opts.on_handler_error, opts.skip_output_check);
