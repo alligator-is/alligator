@@ -4426,6 +4426,52 @@ Längere von beiden. (12) Rust: `ServiceMethod` bekam kein Feld `quiet` (96 Stel
 kennt die stillen Methoden über ihren Namen. Die Beschreibung von `connect` im JSON-Schema
 nannte für `false` noch das Adressbuch, was nie stimmte; korrigiert.
 
+Erledigt 4f.6 (2026-12-23, SPEC 0.108): Direkt statt Relay in TS, Go und Rust (`punch-wait.ts`,
+`punch_wait.go`, `punch_wait.rs`; `connmgr.ts`, `connmgr_punch.go`, `connmgr_punch.rs`). VM6a:
+Gewinnt im Rennen ein Weg über ein Relay, laufen die schon gestarteten direkten Versuche bis zu
+ihrer Handshake-Frist weiter (Option `late` von `raceFound`); ein später Erfolg geht in den
+Pool, der ihn nach 5.2 bevorzugt und die Verbindung über das Relay mit `$goaway` 4 abbaut.
+SPEC 2 hat dafür den Satz mit der Ausnahme. VM7: Kommt eine Verbindung über ein Relay in den
+Pool, prüft der Manager (`autoPunch`), ob sie die bevorzugte ist, der Knoten ihr
+Noise-Initiator ist, `"nat": {"punch": true}` und `"connect": {"punch": true}` gelten, kein
+Hole Punching zu dem Peer läuft und keine Wartezeit; dann holt er das Manifest und startet
+`nodeHolePunch`, wenn es `node.nat.punch` enthält (fehlt die Methode, ist das kein Fehlschlag).
+Solange es läuft, meldet `onPeer` den Zustand `punching`. Nach einem Fehlschlag wartet der
+Knoten je Peer 30 min, 1 h, 2 h … 24 h, ohne Zufall; ein Erfolg setzt zurück. Ein dauerhafter
+Peer versucht es nach Ablauf von selbst (Timer), andere bei ihrer nächsten Verbindung über ein
+Relay. `managerNetChanged` beendet alle Wartezeiten und versucht es bei jeder Verbindung über
+ein Relay sofort neu; aufgerufen wird es ab 4f.7 (VM14). `connect.punch` in `node.json`,
+`admin.config.get` und im JSON-Schema der App; Konfig-Vektoren jetzt 152 Fälle.
+Neue Tests: TS 4 (`punch-auto.test.ts` 3, `discover.test.ts` 1), Go 4 (`punch_auto_test.go` 3,
+`discover_test.go` 1), Rust 4 (`tests/punch_auto.rs` 3, `tests/discover.rs` 1): Ziel nur mit
+Relay-Adresse und lauschendem Port, der Manager endet ohne Zutun der Anwendung `direct` und die
+Verbindung über das Relay ist weg; der Initiator meldet `punching` genau einmal, das Ziel nie;
+mit `"connect": {"punch": false}` bleibt es `relayed`; mit eingesetzter Uhr die Wartezeiten 30
+min bis 24 h, nach einem Netzwechsel sofort erlaubt und wieder 30 min, nach einem Erfolg wieder
+30 min; ein direkter Versuch, der nach dem Relay-Gewinner gelingt, wird noch übergeben.
+
+Befunde: (1) Tests, die selbst `nodeHolePunch` aufrufen oder Verbindungen über ein Relay
+prüfen, kreuzten sich mit dem Hole Punching des Managers (in Go: „B did not dial after
+node.nat.sync“). Sie setzen jetzt `"connect": {"punch": false}`. Ruft eine Anwendung
+`nodeHolePunch` selbst auf, während der Manager punchen darf, sind beide nicht abgestimmt;
+der zweite Versuch läuft in das Limit von `node.nat.punch` oder kreuzt sich. Offen, ggf. mit
+4f.9. (2) „Nur der Initiator löst aus“ prüfen die Tests über die Zustände (der Initiator punchte
+einmal, das Ziel nie), nicht über einen Zähler von `node.nat.punch` beim Ziel: Der Zähler ist
+innen im Punch-Kontext. Beides ist gleichwertig, solange der erste Versuch gelingt. (3) Die
+Wartezeiten mit eingesetzter Uhr und der Netzwechsel sind an den Funktionen der Wartezeit
+geprüft, nicht an einem Knoten mit gesperrtem direktem Weg; auf Loopback lässt sich der
+direkte Weg nicht sperren, ohne das Lauschen abzuschalten, das das Relay braucht. Der Weg vom
+Netzwechsel zum neuen Versuch folgt mit 4f.7. (4) Go: Der Setup-Kontext endet direkt nach dem
+Wählen; späte direkte Versuche behalten darum nur dessen Frist (ohne Frist `ConnectTimeout`,
+15 s). `RaceFound` ohne Frist begrenzt direkte Versuche damit jetzt auf 15 s. (5) Rust: Späte
+direkte Versuche laufen in einer eigenen Task bis zu ihrer Handshake-Frist und lassen sich
+nicht früher abbrechen; `race_found` braucht dafür `Send + 'static`. (6) Rust und Go brauchen
+für das Hole Punching des Managers einen TCP-Listener (den Punch-Kontext); in TS scheitert
+`punchConn` ohne ihn ebenso. (7) Bei Erfolg schließt `punchConn` die Verbindung über das Relay
+selbst, und der Pool baut sie zusätzlich mit `$goaway` 4 ab; doppelt, aber harmlos. (8)
+`connmgr.rs` hat 793 Zeilen, `run.rs` 797; neuer Code kommt in eigene Dateien. (9) Go `-race`
+lief lokal nicht (kein gcc); CI prüft es.
+
 ### Entschiedene Fragen
 
 Beantwortet am 2026-12-22 (Wunsch: „Offene Fragen jetzt beantworten“), nach dem Vorschlag;

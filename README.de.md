@@ -550,3 +550,9 @@ Phase 3b (Admin-API, Schritte in PLANUNG.md, Abschnitt 5b):
 - Website-Anleitungen (BA2–BA8): rufen im Knotenordner ohne `--node node.json`, zeigen die
   Erklärungen zu 403, 404 und 504, die ausgerichtete Kandidaten-Tabelle mit gekürzten Peer-IDs
   und `0/64` offenen Aufrufen.
+- Direkt statt Relay (Schritt 4f.6): Gewinnt beim Aufbau ein Weg über ein Relay, laufen die
+  schon gestarteten direkten Versuche weiter; gelingt einer, wird er bevorzugt und die
+  Verbindung über das Relay endet mit `$goaway` (Grund 4). Über ein Relay startet der
+  Initiator Hole Punching von selbst (neuer Zustand `punching`), abschaltbar mit
+  `"connect": {"punch": false}`. Nach einem Fehlschlag wartet er je Peer 30 min, verdoppelt bis
+  24 h; dauerhafte Peers versuchen es danach von selbst. SPEC 0.108.
