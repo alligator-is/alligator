@@ -425,6 +425,18 @@ async function acceptance(profile: "pq" | "classic", base: string): Promise<void
 		await helpShot(profile, "load", `document.querySelector("[data-overview-load]")`)
 	})
 
+	await step("Knoten und Zugang: Die Mitte scrollt mit dem Mausrad bis ganz unten", async () => {
+		for (const key of ["workspace.network", "workspace.access"]) {
+			await workspace(key)
+			const at = await page<{ x: number, y: number, more: number }>(`A.until(() => {
+				const c = document.querySelector("[data-center-scroll]"), r = c?.getBoundingClientRect(), more = c ? c.scrollHeight - c.clientHeight : 0
+				return more > 50 && { x: r.x + r.width / 2, y: r.y + 20, more }
+			}, "longer than the area: ${key}")`)
+			await send("Input.dispatchMouseEvent", { type: "mouseWheel", x: at.x, y: at.y, deltaX: 0, deltaY: at.more + 2000 })
+			await page(`A.until(() => { const c = document.querySelector("[data-center-scroll]"); return c.scrollTop > 0 && c.scrollTop + c.clientHeight >= c.scrollHeight - 2 }, "scrolled to the end: ${key}", 5000)`)
+		}
+	})
+
 	// 7. tidy up
 	await step("Hilfe: „?“ bei Gruppen öffnet die Anleitung, Suche, „Hingehen“; Meine Knoten ohne doppelte Zeilen", async () => {
 		// every node is one row, even when the app reaches it here and over the network

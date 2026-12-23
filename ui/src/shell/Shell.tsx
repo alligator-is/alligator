@@ -60,6 +60,8 @@ const useStyles = makeStyles({
 	resizing: { userSelect: "none" },
 	// isolation: z-indexes inside the central area stay below docks and fullscreen layers
 	center: { gridArea: "center", position: "relative", overflow: "hidden", minWidth: 0, minHeight: 0, isolation: "isolate" },
+	// pages in the middle are as high as they need; overlays lie over the whole area and scroll by themselves
+	centerScroll: { height: "100%", overflowX: "hidden", overflowY: "auto" },
 	centerHeadless: { gridArea: "1 / 1 / -1 / -1" },
 	// the way back from the hidden UI: quiet until hovered or focused
 	restore: {
@@ -371,7 +373,10 @@ export default function Shell({ shell, className, style }: { shell: IShellServic
 					<DockArea dock="bottom" shell={shell} styles={styles} onResizing={setResizing} />
 				</>}
 				<div className={mergeClasses(styles.center, noDocks && styles.centerHeadless)}>
-					{central.filter((c) => !c.workspaces || c.workspaces.includes(activeWorkspace)).map(({ key, component: Component }) => <Component key={key} />)}
+					{/* key: another workspace starts at the top */}
+					<div key={activeWorkspace} className={styles.centerScroll} data-center-scroll="">
+						{central.filter((c) => !c.workspaces || c.workspaces.includes(activeWorkspace)).map(({ key, component: Component }) => <Component key={key} />)}
+					</div>
 					<div className={styles.overlays}>
 						{overlays.map(({ key, component: Component }) => <Component key={key} />)}
 					</div>
