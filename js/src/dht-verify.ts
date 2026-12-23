@@ -134,6 +134,13 @@ export function dhtGrant(s: DhtService, peerId: PeerId, grant: DhtGrant): void {
 	}
 }
 
+/** Forgets that a peer is verified, with its tokens, and its failed checks (14.4). */
+export function dhtVerifyForget(s: DhtService, peerId: PeerId): void {
+	const peer = toHex(peerId);
+	s.verify?.peers.delete(peer);
+	for (const key of s.verify?.checks.failed.keys() ?? []) if (key.startsWith(`${peer} `)) s.verify!.checks.failed.delete(key);
+}
+
 /** Does this contact pause after a failed check? Then it gets no `ping` either. */
 export const dhtPaused = (s: DhtService, node: DhtNode): boolean => s.verify !== undefined && !dhtVerified(s, node.peerId) && dhtCheckPaused(s.verify.checks, checkKey(node), s.clock());
 

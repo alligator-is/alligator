@@ -3,6 +3,10 @@
 //! go/authorizer.go (vectors/authorizer.json).
 //! In profile `pq` every token needs a valid seal (ML-DSA-65, 8.11).
 
+#[path = "token_grant.rs"]
+mod token_grant;
+pub use token_grant::*;
+
 use crate::biscuit::{
     TokenError, TokenLimits, token_groups, token_holders, token_precheck, token_symbols,
 };
@@ -127,6 +131,7 @@ pub fn scope_rules(scope: &RootScope, method: &str) -> (bool, bool) {
     (direct, !admin && !scope.groups.is_empty())
 }
 
+#[derive(Clone)]
 struct StoredToken {
     token_ref: Vec<u8>,
     root: Vec<u8>,
@@ -159,6 +164,8 @@ pub struct Authorizer {
     cache: HashMap<(Vec<u8>, String), (bool, i64)>,
     /// Groups per peer, 60 s like decisions (PLANUNG GZ5).
     group_cache: HashMap<Vec<u8>, (Vec<GroupEntry>, i64)>,
+    /// See `authorizer_version`.
+    version: u64,
 }
 
 /// Error on creation: a root ID is invalid.
@@ -200,6 +207,7 @@ pub fn new_authorizer(
         peers: HashMap::new(),
         cache: HashMap::new(),
         group_cache: HashMap::new(),
+        version: 0,
     })
 }
 
@@ -517,6 +525,7 @@ fn clear_peer_cache(az: &mut Authorizer, peer: &[u8]) {
 }
 
 fn clear_caches(az: &mut Authorizer) {
+    az.version += 1;
     az.cache.clear();
     az.group_cache.clear();
 }
@@ -693,6 +702,29 @@ fn run_once(az: &Authorizer, t: &StoredToken, code: &str, extra: u64) -> Option<
     }
 }
 
+/// What one token says about a call.
+fn evaluate(az: &Authorizer, t: &StoredToken, c: &CallFacts) -> Outcome {
+    let takeover = is_takeover_method(c.method);
+    let root = az.roots.iter().find(|r| r.id == t.root);
+    let facts = call_facts(az, c).filter(|_| !takeover || az.admin_remote);
+    let (Some(root), Some(facts)) = (root, facts) else {
+        return Outcome::Deny;
+    };
+    // PLANUNG ZB1: a restricted root grants direct rights only within its prefixes and group
+    // rights only outside admin.*; never the takeover methods.
+    let policies = match &root.scope {
+        Some((s, p)) => match scope_rules(s, c.method) {
+            (true, true) => &p[2],
+            (false, true) => &p[1],
+            (true, false) => &p[0],
+            (false, false) => return Outcome::Deny,
+        },
+        None if takeover => STRICT_POLICIES,
+        None => POLICIES,
+    };
+    run(az, t, &format!("{facts}\n{}\n{policies}", az.local), 0)
+}
+
 /// Decides a call (8.5). Without a token nothing is allowed.
 pub fn authorize(az: &mut Authorizer, c: &CallFacts) -> Decision {
     let key = (c.peer.to_vec(), c.method.to_string());
@@ -706,38 +738,14 @@ pub fn authorize(az: &mut Authorizer, c: &CallFacts) -> Decision {
     }
     let list = az.peers.get(c.peer).map(Vec::as_slice).unwrap_or(&[]);
     let (mut allow, mut limited) = (false, false);
-    let takeover = is_takeover_method(c.method);
-    let policies = if takeover { STRICT_POLICIES } else { POLICIES };
-    if let Some(facts) = call_facts(az, c).filter(|_| !takeover || az.admin_remote) {
-        let code = format!("{facts}\n{}\n{policies}", az.local);
-        for t in list {
-            // PLANUNG ZB1: a restricted root grants direct rights only within its prefixes and
-            // group rights only outside admin.*; never the takeover methods.
-            let scope = az
-                .roots
-                .iter()
-                .find(|r| r.id == t.root)
-                .and_then(|r| r.scope.as_ref());
-            let outcome = match scope {
-                Some((s, p)) => {
-                    let policies = match scope_rules(s, c.method) {
-                        (true, true) => &p[2],
-                        (false, true) => &p[1],
-                        (true, false) => &p[0],
-                        (false, false) => continue,
-                    };
-                    run(az, t, &format!("{facts}\n{}\n{policies}", az.local), 0)
-                }
-                None => run(az, t, &code, 0),
-            };
-            match outcome {
-                Outcome::Allow => {
-                    allow = true;
-                    break;
-                }
-                Outcome::Limit => limited = true,
-                Outcome::Deny => {}
+    for t in list {
+        match evaluate(az, t, c) {
+            Outcome::Allow => {
+                allow = true;
+                break;
             }
+            Outcome::Limit => limited = true,
+            Outcome::Deny => {}
         }
     }
     // Do not cache: tokens with `arg` (8.5) and denials due to a run limit.

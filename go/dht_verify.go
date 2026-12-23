@@ -14,6 +14,7 @@ package alligator
 import (
 	"context"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 	"time"
@@ -204,6 +205,17 @@ func dhtGrant(s *DHTService, peer PeerID, grant DHTGrant) {
 			dhtPing(s, &n)
 		}
 	}
+}
+
+// dhtVerifyForget forgets that a peer is verified, with its tokens, and its failed checks (14.4).
+// The caller holds mu.
+func dhtVerifyForget(s *DHTService, peer PeerID) {
+	if s.verify == nil {
+		return
+	}
+	delete(s.verify.peers, peer)
+	prefix := fmt.Sprintf("%x ", []byte(peer))
+	maps.DeleteFunc(s.verify.checks.failed, func(key string, _ dhtCheckFails) bool { return strings.HasPrefix(key, prefix) })
 }
 
 // dhtPaused: does this contact pause after a failed check? Then it gets no ping either. The caller

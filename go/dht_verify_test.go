@@ -265,6 +265,12 @@ func TestDHTVerifiedEnds(t *testing.T) {
 	wantEqual(t, "the last ms", DHTStatusOf(a).Verified, 1)
 	c.pass(1)
 	wantEqual(t, "its token has ended", fmt.Sprintln(DHTStatusOf(a).Verified, dhtEnded(a)), "0 [2 3]\n")
+	// a deletion (14.4) forgets that it was verified too
+	r.end(c.now().Add(time.Minute))
+	DHTHint(a, dhtContactOf(d))
+	dhtUntil(t, "once more", func() bool { return dhtKnown(a) == "[3]" })
+	wantEqual(t, "forgotten", DHTForget(a, d.Options.Identity.PeerID), true)
+	wantEqual(t, "not in the table, not verified", fmt.Sprint(dhtKnown(a), dhtVerifiedNow(a, d.Options.Identity.PeerID)), "[]false")
 }
 
 func TestDHTVerifyRenew(t *testing.T) {
@@ -371,13 +377,13 @@ func TestDHTVerifyNodes(t *testing.T) {
 	b := dhtVerifyNode(t, 2, dhtVerifyServer(a), dhtJoinRight)
 	c := dhtVerifyNode(t, 3, dhtVerifyServer(a), dhtJoinRight)
 	dhtVerifyNode(t, 4, dhtVerifyServer(a, b), `right_prefix("other.");`)
-	open := dhtVerifyServer(a, b)
-	open["verify"] = false
-	e := dhtVerifyNode(t, 5, open, "")
 	three := []*RunningNode{a, b, c}
 	dhtUntil(t, "the three know each other", func() bool {
 		return !slices.ContainsFunc(three, func(n *RunningNode) bool { return dhtNodeContacts(n) != 2 })
 	})
+	open := dhtVerifyServer(a, b)
+	open["verify"] = false
+	e := dhtVerifyNode(t, 5, open, "")
 	dhtUntil(t, "all are published", func() bool {
 		return !slices.ContainsFunc([]byte{1, 2, 3, 5}, func(n byte) bool { return dhtNodeLookup(t, c, PeerID(peerOf(n))) == "none" })
 	})

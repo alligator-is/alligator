@@ -7,7 +7,7 @@
 //! - A server signs its answers, names itself in its requests and stores entries. A client only
 //!   asks: it answers nothing, names nothing and stores nothing.
 //! - Whoever is named, by itself or by another, gets a `ping` first and comes into the table
-//!   only with its signed answer.
+//!   only with its signed answer; with `verify` it must also be verified (`dht_verify`).
 //!
 //! Searches are in `dht_lookup`, publishing and start contacts in `dht_run`. Same behaviour as
 //! `js/src/dht-service.ts` and `go/dht_service.go`.
@@ -43,6 +43,10 @@ use crate::dht_store::{
 use crate::dht_table::{
     DhtNode, DhtTable, DhtTableOptions, create_dht_table, dht_answered, dht_candidate,
     dht_closer_count, dht_failed, dht_nearest, dht_remove,
+};
+use crate::dht_verify::{
+    DhtVerify, DhtVerifyOptions, create_dht_verify, dht_check, dht_paused, dht_prune,
+    dht_start_check, dht_verified, dht_verified_count, dht_verify_forget,
 };
 use crate::discover::Clock;
 use crate::identity::{Identity, PeerId};
@@ -87,6 +91,8 @@ pub struct DhtServiceOptions {
     pub per_subnet: usize,
     /// Separate paths of every search, 1 to 4 (`dht_search`).
     pub paths: usize,
+    /// Take only contacts that have shown a token (`dht_verify`); `None`: everyone.
+    pub verify: Option<DhtVerifyOptions>,
     /// Requests per IP and second, `store` per IP and minute.
     pub limits: DhtGuardLimits,
     /// Entries for others in total; 0 = none.
@@ -112,6 +118,7 @@ pub fn dht_service_options(identity: Identity, k_net: Vec<u8>) -> DhtServiceOpti
         lan: false,
         per_subnet: crate::dht_table::DHT_PER_SUBNET,
         paths: 1,
+        verify: None,
         limits: DhtGuardLimits::default(),
         entries: DHT_MAX_STORED,
         now: None,
@@ -191,6 +198,8 @@ pub(crate) struct State {
     open: HashMap<[u8; 8], Open>,
     /// Nodes with an open `ping`.
     pings: HashSet<(Vec<u8>, SocketAddr)>,
+    /// Who has shown a token, only with `verify`.
+    pub(crate) verify: Option<DhtVerify>,
     pub(crate) closed: bool,
 }
 
@@ -299,6 +308,7 @@ pub fn start_dht(o: DhtServiceOptions) -> Result<Arc<DhtService>, String> {
             guard: create_dht_guard(o.limits),
             open: HashMap::new(),
             pings: HashSet::new(),
+            verify: o.verify.as_ref().map(create_dht_verify),
             closed: false,
             client_since: None,
             asked: HashMap::new(),
@@ -322,6 +332,7 @@ pub fn close_dht(s: &DhtService) {
     s.searches.close();
     let mut st = lock(s);
     st.closed = true;
+    st.verify = None; // ends its checks
     st.sockets.clear();
     for t in st.tasks.drain(..) {
         t.abort();
@@ -390,6 +401,8 @@ pub struct DhtStatus {
     pub port: u16,
     /// Contacts in the table.
     pub contacts: usize,
+    /// Of these, how many are verified; `None` without `verify`.
+    pub verified: Option<usize>,
     /// Entries for others.
     pub stored: usize,
     /// Unsolicited requests of the last hour. With a server that number stays 0 if a firewall
@@ -397,8 +410,10 @@ pub struct DhtStatus {
     pub inbound: usize,
 }
 
-/// Role, UDP port, contacts in the table, entries for others and unsolicited requests.
-pub fn dht_status(s: &DhtService) -> DhtStatus {
+/// Role, UDP port, contacts in the table, how many of them are verified, entries for others and
+/// unsolicited requests. With `verify` inside a tokio runtime.
+pub fn dht_status(s: &Arc<DhtService>) -> DhtStatus {
+    dht_prune(s);
     let (server, at) = (is_server(s), clock(s));
     let mut st = lock(s);
     drop_old_inbound(&mut st, at);
@@ -406,6 +421,7 @@ pub fn dht_status(s: &DhtService) -> DhtStatus {
         server,
         port: s.port,
         contacts: contact_count(&st.table),
+        verified: dht_verified_count(&st),
         stored: st.store.entries.len(),
         inbound: st.inbound.values().sum(),
     }
@@ -528,8 +544,22 @@ fn settle(s: &Arc<DhtService>, to: &DhtAddress, r: &Outcome) {
                 _ => None, // keeps the known one
             };
             let node = node_of(s, &a.peer_id, addr, tcp_port);
-            let next = dht_answered(&mut lock(s).table, &node, now(s));
-            ping(s, next);
+            dht_prune(s);
+            let next = {
+                let mut st = lock(s);
+                if !dht_verified(&st, &a.peer_id) {
+                    // it does not count, nor does whom it names; if the table has use for it, it is
+                    // checked
+                    let room = dht_candidate(&st.table, &node).is_some();
+                    drop(st);
+                    if room && matches!(a.reply, DhtReply::Pong { .. }) {
+                        dht_start_check(s, &node);
+                    }
+                    return;
+                }
+                dht_answered(&mut st.table, &node, now(s))
+            };
+            dht_ping(s, next);
             if let DhtReply::Nodes(list) | DhtReply::NotFound(list) = &a.reply {
                 for c in list {
                     dht_hint(s, c);
@@ -539,7 +569,7 @@ fn settle(s: &Arc<DhtService>, to: &DhtAddress, r: &Outcome) {
         (Err(DhtAskError::Timeout | DhtAskError::Answer), Some(peer)) => {
             let node = node_of(s, peer, addr, None);
             let next = dht_failed(&mut lock(s).table, &node);
-            ping(s, next);
+            dht_ping(s, next);
         }
         _ => {}
     }
@@ -547,13 +577,14 @@ fn settle(s: &Arc<DhtService>, to: &DhtAddress, r: &Outcome) {
 
 /// Asks a node that the table wants to know about, if it has no open `ping` and the limit allows
 /// it. Does not wait for the answer.
-fn ping(s: &Arc<DhtService>, node: Option<DhtNode>) {
+pub(crate) fn dht_ping(s: &Arc<DhtService>, node: Option<DhtNode>) {
     let Some(node) = node else { return };
-    let key = (node.id, SocketAddr::new(node.ip, node.port));
+    let key = (node.id.clone(), SocketAddr::new(node.ip, node.port));
     {
         let at = clock(s);
         let mut st = lock(s);
         if st.closed
+            || dht_paused(&st, &node, at)
             || socket_for(&st, node.ip).is_none()
             || st.pings.contains(&key)
             || !dht_admit_ping(&mut st.guard, at)
@@ -580,7 +611,25 @@ fn ping(s: &Arc<DhtService>, node: Option<DhtNode>) {
 pub fn dht_hint(s: &Arc<DhtService>, c: &DhtContact) {
     let node = node_of(s, &c.peer_id, SocketAddr::new(c.ip, c.port), None);
     let next = dht_candidate(&lock(s).table, &node);
-    ping(s, next);
+    dht_ping(s, next);
+}
+
+/// Asks a node that someone waits for (a start contact, a server that a search has heard of) with
+/// `ping` and, with `verify`, checks it. The peer ID if it may be a contact.
+pub(crate) async fn dht_reach(s: &Arc<DhtService>, to: &DhtAddress) -> Option<PeerId> {
+    let addr = SocketAddr::new(to.ip.to_canonical(), to.port);
+    if let Some(peer) = &to.peer_id {
+        let node = node_of(s, peer, addr, None);
+        if dht_paused(&lock(s), &node, clock(s)) {
+            return None;
+        }
+    }
+    let a = dht_ask(s, to, DhtQuery::Ping).await.ok()?;
+    let DhtReply::Pong { tcp_port, .. } = a.reply else {
+        return None;
+    };
+    let node = node_of(s, &a.peer_id, addr, tcp_port);
+    dht_check(s, &node).await.then_some(a.peer_id)
 }
 
 /// Asks the node at an address and returns its signed answer. The table learns from it: who
@@ -614,7 +663,9 @@ pub(crate) async fn dht_ask_valid(
 pub fn dht_forget(s: &Arc<DhtService>, peer_id: &PeerId) -> bool {
     let id = dht_node_id(&s.options.k_net, peer_id);
     let (known, next) = {
-        let table = &mut lock(s).table;
+        let mut st = lock(s);
+        dht_verify_forget(&mut st, peer_id);
+        let table = &mut st.table;
         let mut all = table.buckets.iter();
         let known = all.any(|b| {
             let mut both = b.contacts.iter().chain(&b.replacements);
@@ -622,7 +673,7 @@ pub fn dht_forget(s: &Arc<DhtService>, peer_id: &PeerId) -> bool {
         });
         (known, dht_remove(table, &id))
     };
-    ping(s, next);
+    dht_ping(s, next);
     known
 }
 
@@ -653,7 +704,7 @@ async fn read_loop(s: Arc<DhtService>, socket: Arc<UdpSocket>) {
                 };
                 let _ = socket.send_to(&answer, from).await;
                 let next = named.and_then(|n| dht_candidate(&lock(&s).table, &n));
-                ping(&s, next);
+                dht_ping(&s, next);
             }
             Err(_) => {
                 errors += 1;
@@ -666,7 +717,11 @@ async fn read_loop(s: Arc<DhtService>, socket: Arc<UdpSocket>) {
 }
 
 /// Handles one packet; the packet to send back and the server that has named itself, if any.
-fn receive(s: &DhtService, packet: &[u8], from: SocketAddr) -> Option<(Vec<u8>, Option<DhtNode>)> {
+fn receive(
+    s: &Arc<DhtService>,
+    packet: &[u8],
+    from: SocketAddr,
+) -> Option<(Vec<u8>, Option<DhtNode>)> {
     let server = is_server(s);
     if (!server && lock(s).open.is_empty()) || from.port() == 0 {
         return None; // a client without a question: nothing to read
@@ -684,6 +739,7 @@ fn receive(s: &DhtService, packet: &[u8], from: SocketAddr) -> Option<(Vec<u8>, 
     let source = ip_key(addr.ip());
     let nonce = packet.first_chunk::<12>()?;
     let (now_ms, clock_ms) = (now(s), clock(s));
+    dht_prune(s);
     let reply = {
         let mut st = lock(s);
         let verdict = dht_admit(&mut st.guard, &source, nonce, r.t, now_ms / 1000, clock_ms);

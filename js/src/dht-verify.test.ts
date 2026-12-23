@@ -12,7 +12,7 @@ import { createDhtJoin, dhtJoinMethod, type DhtJoinOptions, DHT_JOIN } from "./d
 import { dhtFind, dhtLookup } from "./dht-lookup.ts";
 import { DHT_RENEW_MS } from "./dht-check.ts";
 import { closeDhtRun, dhtRunStatus, startDhtRun, type DhtRun, type DhtRunOptions } from "./dht-run.ts";
-import { closeDht, dhtAsk, dhtHint, dhtNodeAt, dhtStatus, startDht, type DhtService, type DhtServiceOptions } from "./dht-service.ts";
+import { closeDht, dhtAsk, dhtForget, dhtHint, dhtNodeAt, dhtStatus, startDht, type DhtService, type DhtServiceOptions } from "./dht-service.ts";
 import { dhtCheck, dhtGrant, dhtRenew, DHT_VERIFIED_MS } from "./dht-verify.ts";
 import { createIdentity, type PeerId } from "./identity.ts";
 import { ipBytes, netKey } from "./mdns.ts";
@@ -146,6 +146,12 @@ test("verified ends with the token, after a day, and at once with a revocation",
 	assert.equal(dhtStatus(a).verified, 1);
 	pass(1);
 	assert.deepEqual([dhtStatus(a).verified, [...a.verify!.ended].sort()], [0, peers(2, 3)]);
+	// a deletion (14.4) forgets that it was verified too
+	net.until = now + 60_000;
+	dhtHint(a, at(c));
+	await until("once more", () => known(a).length === 1);
+	assert.equal(dhtForget(a, idOf(3).peerId), true);
+	assert.deepEqual([known(a), a.verify!.peers.size], [[], 0]);
 });
 
 test("before the time is over a contact is checked again and stays", async (t) => {
@@ -230,8 +236,8 @@ test("nodes with a token find each other, one without comes into no table", asyn
 	const b = await node(t, 2, { ...verify, bootstrap: contact(a) });
 	const c = await node(t, 3, { ...verify, bootstrap: contact(a) });
 	const bad = await node(t, 4, { ...verify, bootstrap: contact(a, b) }, { prefixes: ["other."] });
-	const open = await node(t, 5, { mode: "server", bootstrap: contact(a, b) }, { prefixes: [] }); // without "verify"
 	await until("the three know each other", () => [a, b, c].every((m) => contacts(m) === 2));
+	const open = await node(t, 5, { mode: "server", bootstrap: contact(a, b) }, { prefixes: [] }); // without "verify"
 	await until("all but one are published", async () => (await Promise.all([1, 2, 3, 5].map((n) => nodeDhtLookup(c.n, idOf(n).peerId)))).every((r) => r !== null));
 	await until("the open one knows the three", () => contacts(open) >= 3);
 	await sleep(300);

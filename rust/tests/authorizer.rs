@@ -299,3 +299,92 @@ fn seal_like_js() {
         "key does not match the hash"
     );
 }
+
+/// A right that outlives the connection: until its last token ends, or it is taken away (2.3).
+#[test]
+fn token_grants() {
+    use biscuit_auth::{Algorithm, Biscuit, PrivateKey, builder::BlockBuilder};
+    let key = PrivateKey::from_bytes(&[7; 32], Algorithm::Ed25519).unwrap();
+    let mut root = vec![0xed, 0x01];
+    root.extend(key.public().to_bytes());
+    let id = |n: u8| {
+        create_identity(&[n; 32], Profile::Classic)
+            .unwrap()
+            .peer_id
+            .0
+    };
+    let (p1, start) = (id(1), 1_798_761_600);
+    let bundle = |t: &Biscuit| TokenBundle {
+        token: t.to_vec().unwrap(),
+        seal: None,
+        root_pq_key: None,
+    };
+    let ends = |s: i64| format!("check if time($t), $t < {};", datalog_time(start + s));
+    let token = |prefix: &str, s: i64| {
+        let holder = hex::encode(&p1);
+        let code = format!(
+            "holder(hex:{holder}); right_prefix(\"{prefix}\"); {}",
+            ends(s)
+        );
+        Biscuit::builder()
+            .code(code.as_str())
+            .unwrap()
+            .build(&key)
+            .unwrap()
+    };
+    let fresh = |tokens: &[&Biscuit]| {
+        let limits = AuthorizerLimits {
+            time_ms: 1000,
+            ..DEFAULT_AUTHORIZER_LIMITS
+        };
+        let roots = [root.clone()];
+        let mut az = new_authorizer(Profile::Classic, &id(2), &roots, &[], limits, &[]).unwrap();
+        for t in tokens {
+            assert_eq!(add_token(&mut az, &p1, &bundle(t)), AddResult::Ok);
+        }
+        az
+    };
+    let grant = |az: &Authorizer, s: i64| token_grant(az, &p1, "node.dht.join", start, s);
+    let until = |az: &Authorizer, s: i64| grant(az, s).map(|g| g.until - start);
+    let (short, long, other) = (
+        token("node.", 100),
+        token("node.dht.", 5000),
+        token("admin.", 9000),
+    );
+    assert_eq!(until(&fresh(&[]), 90_000), None);
+    assert_eq!(until(&fresh(&[&other]), 90_000), None);
+    assert_eq!(until(&fresh(&[&short]), 90_000), Some(100));
+    let mut az = fresh(&[&short, &long, &other]);
+    assert_eq!(until(&az, 60), Some(60), "not further than asked for");
+    let g = grant(&az, 90_000).unwrap();
+    assert_eq!(g.until, start + 5000);
+    // an added block may end it earlier
+    let block = BlockBuilder::new().code(ends(700).as_str()).unwrap();
+    let cut = long.append(block).unwrap();
+    assert_eq!(until(&fresh(&[&cut]), 90_000), Some(700));
+    // it does not need the connection, but follows the rules
+    let before = authorizer_version(&az);
+    remove_peer(&mut az, &p1);
+    assert_eq!(
+        (until(&az, 90_000), authorizer_version(&az)),
+        (None, before)
+    );
+    assert!(token_grant_holds(&az, &g, start + 4999));
+    assert!(!token_grant_holds(&az, &g, start + 5000));
+    let scope = RootScope {
+        prefixes: vec!["admin.".into()],
+        groups: vec![],
+    };
+    assert!(set_root_scope(&mut az, &root, Some(&scope)));
+    assert!(authorizer_version(&az) > before && !token_grant_holds(&az, &g, start));
+    set_root_scope(&mut az, &root, None);
+    assert!(token_grant_holds(&az, &g, start));
+    revoke(&mut az, &[long.revocation_identifiers()[0].clone()]);
+    assert!(
+        token_grant_holds(&az, &g, start + 99),
+        "the other token still gives it"
+    );
+    assert!(!token_grant_holds(&az, &g, start + 100));
+    remove_root(&mut az, &root);
+    assert!(!token_grant_holds(&az, &g, start));
+}

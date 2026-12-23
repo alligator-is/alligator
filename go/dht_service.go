@@ -627,6 +627,7 @@ func DHTForget(s *DHTService, peer PeerID) bool {
 	if b := dhtBucketOf(s.table, id); b != nil {
 		known = dhtIndexOf(b.Contacts, id) >= 0 || dhtIndexOf(b.Replacements, id) >= 0
 	}
+	dhtVerifyForget(s, peer)
 	next := DHTRemove(s.table, id)
 	s.mu.Unlock()
 	dhtPing(s, next)

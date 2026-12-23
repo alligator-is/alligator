@@ -21,7 +21,7 @@ import { decodeDhtEntry, dhtNodeId, dhtPacketKey, dhtTarget, encodeDhtEntry, ver
 import { createDhtAnswer, decodeDhtMessage, DHT_MAX_CONTACTS, encodeDhtAnswer, encodeDhtRequest, openDhtPacket, sealDhtPacket, verifyDhtAnswer, type DhtAnswer, type DhtContact, type DhtMessage, type DhtQuery, type DhtReply, type DhtRequest } from "./dht-message.ts";
 import { createDhtStore, DHT_MAX_STORED, DHT_MAX_STORED_PER_IP, dhtStoreGet, dhtStorePut, dhtStoreSweep, type DhtStore, type DhtStoreResult } from "./dht-store.ts";
 import { createDhtTable, dhtAnswered, dhtCandidate, dhtCanonicalIp, dhtCloserCount, dhtFailed, dhtNearest, dhtRemove, type DhtNode, type DhtTable } from "./dht-table.ts";
-import { closeDhtVerify, createDhtVerify, dhtCheck, dhtPaused, dhtPrune, dhtVerified, dhtVerifiedCount, type DhtVerify, type DhtVerifyOptions } from "./dht-verify.ts";
+import { closeDhtVerify, createDhtVerify, dhtCheck, dhtPaused, dhtPrune, dhtVerified, dhtVerifiedCount, type DhtVerify, dhtVerifyForget, type DhtVerifyOptions } from "./dht-verify.ts";
 import { alligatorError, type AlligatorError } from "./errors.ts";
 import type { Identity, PeerId } from "./identity.ts";
 import { ipKey } from "./limits.ts";
@@ -386,6 +386,7 @@ export async function dhtAsk(s: DhtService, to: DhtAddress, query: DhtQuery, val
 export function dhtForget(s: DhtService, peerId: PeerId): boolean {
 	const id = dhtNodeId(s.options.kNet, peerId);
 	const known = s.table.buckets.some((b) => [...b.contacts, ...b.replacements].some((c) => equalBytes(c.node.id, id)));
+	dhtVerifyForget(s, peerId);
 	dhtPing(s, dhtRemove(s.table, id));
 	return known;
 }

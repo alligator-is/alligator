@@ -18,9 +18,11 @@ use crate::dht_search::{
     dht_search_next,
 };
 use crate::dht_service::{
-    DhtService, address_of, clock, dht_ask_valid, is_server, kept, lock, node_of, now,
+    DhtAskError, DhtService, address_of, clock, dht_ask_valid, dht_reach, is_server, kept, lock,
+    node_of, now,
 };
 use crate::dht_table::{DHT_BUCKET_SIZE, DhtNode, dht_common_bits, dht_nearest, dht_usable};
+use crate::dht_verify::{dht_prune, dht_verified_now};
 use crate::identity::PeerId;
 
 /// Own searches at the same time; more wait.
@@ -34,9 +36,9 @@ pub type DhtTake = Arc<dyn Fn(&DhtEntry) -> bool + Send + Sync>;
 pub type DhtFound = Arc<dyn Fn(&[u8]) + Send + Sync>;
 
 /// One search: the nearest servers to `target` that have answered, up to 8 per path, nearest
-/// first. With `take` it asks for the entry of the target; an invalid one counts as no answer. The search goes
-/// on to its end, because a nearer server may have a later entry; dropping the future ends it
-/// early.
+/// first. With `take` it asks for the entry of the target; an invalid one counts as no answer. The
+/// search goes on to its end, because a nearer server may have a later entry; dropping the future
+/// ends it early.
 pub async fn dht_find(
     s: &Arc<DhtService>,
     target: &[u8; 32],
@@ -46,6 +48,7 @@ pub async fn dht_find(
         return Vec::new(); // closed
     };
     let end = Instant::now() + DHT_SEARCH_TIME;
+    dht_prune(s);
     let mut q = {
         let at = clock(s);
         let mut st = lock(s);
@@ -64,11 +67,20 @@ pub async fn dht_find(
                 None => DhtQuery::FindNode(*target),
             };
             tokio::spawn(async move {
-                let valid = |r: &DhtReply| match (r, &take) {
-                    (DhtReply::Found(e), Some(take)) => take(e),
-                    _ => true,
+                // with `verify` only the answers of verified servers count
+                let valid = |r: &DhtReply| {
+                    dht_verified_now(&s, &n.peer_id)
+                        && match (r, &take) {
+                            (DhtReply::Found(e), Some(take)) => take(e),
+                            _ => true,
+                        }
                 };
-                let r = dht_ask_valid(&s, &address_of(&n), query, valid).await;
+                let to = address_of(&n);
+                let known = dht_verified_now(&s, &n.peer_id) || dht_reach(&s, &to).await.is_some();
+                let r = match known {
+                    true => dht_ask_valid(&s, &to, query, valid).await,
+                    false => Err(DhtAskError::Answer),
+                };
                 let _ = tx.send((n, r));
             });
         }

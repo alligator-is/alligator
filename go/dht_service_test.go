@@ -218,7 +218,7 @@ func TestDHTClient(t *testing.T) {
 	}
 	// a short time as client, e.g. after a network change (DU10): nothing goes out, nothing is lost
 	server.Store(false)
-	if st := DHTStatusOf(a); st != (DHTStatus{Port: a.Port, Contacts: 1, Stored: 1}) {
+	if st := DHTStatusOf(a); st != (DHTStatus{Port: a.Port, Contacts: 1, Verified: -1, Stored: 1}) {
 		t.Errorf("%+v", st)
 	}
 	get := DHTQuery{Kind: DHTFindValue, Target: target}
