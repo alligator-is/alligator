@@ -735,3 +735,13 @@ Phase 3b (Admin-API, Schritte in PLANUNG.md, Abschnitt 5b):
   Drittel der Server war 90 min abgeschnitten und findet danach innerhalb einer Stunde alle wieder. Ein Gast
   ohne Rechte, der ein Relay mehrmals hintereinander fragt, kommt wieder durch: Seine alten Verbindungen
   blieben bis zu 10 s hängen, und nach vieren war Schluss. SPEC 0.135.
+- Eigene DHT, Abnahme in Kubernetes (Schritt 4d.7): 27 Pods in drei Sprachen starten zugleich, kennen nur
+  den Namen eines Service und finden einander nach wenigen Sekunden, nur mit der Peer-ID:
+  `node interop/k8s-dht.ts`, im lokalen Cluster, von außen ist nichts erreichbar. Kommt ein Pod mit neuer IP
+  zurück, finden ihn alle nach 8 bis 17 s. Dabei gefunden und behoben: Wurden alle Server nacheinander
+  ersetzt, wie bei jedem Update, war ein Client bis zu 45 min lang unauffindbar. Jetzt sieht jeder Knoten alle
+  paar Minuten nach, ob sein Eintrag noch da ist, und legt ihn sonst neu ab; ein stiller Client fehlt noch
+  höchstens etwa 6 min, einer, der gerade sucht, fast gar nicht. Und starteten viele Server mit `verify`
+  zugleich, kannten sich danach manchmal zwei bis zu einer Stunde lang nicht. Ein Knoten im Ruhezustand
+  braucht rund 120 KB je Stunde als Server und rund 55 KB als Client. Die Anleitung „Kubernetes“ auf der
+  Website zeigt genau die geprüften Einstellungen. Es fehlt noch die Mainline-DHT (4d.8). SPEC 0.QQQ.

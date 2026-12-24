@@ -3955,18 +3955,22 @@ mit seinen nächsten Anfragen als Server. Neue eigene Adresse (13.1): neu veröf
 Tabelle kommt; bis dahin bleibt er Kandidat. Vor dem Ablauf prüft der Knoten den Kontakt neu
 (SPEC 2.3), danach, sobald er ihn das nächste Mal braucht.
 
-### Kosten (Schätzung; gemessen mit 21 Servern in 4d.6, siehe dort; mehr in 4d.7)
+### Kosten (Schätzung; gemessen mit 21 Servern in 4d.6 und 4d.7, siehe dort)
 
 - Je Anfrage und Antwort 416 + 1232 = 1648 Byte (`find_*`), 256 + 256 (`ping`), 1232 + 256
   (`store`).
-- **Suche**: bei 20 Knoten 3–6 Anfragen ≈ 5–10 KB (gemessen 8–9 und 14–16 KB, DX5); bei 10 000 Knoten etwa 10–15 ≈ 16–25 KB.
+- **Suche**: bei 20 Knoten 3–6 Anfragen ≈ 5–10 KB (gemessen 8–9 und 13–16 KB, DX5); bei 10 000 Knoten etwa 10–15 ≈ 16–25 KB.
   Das ist mehr als die 13 KB der Skizze (20.3), weil die Anfragen auf M aufgefüllt werden
   (Verstärkungsschutz und gleiche Größen). Mit `paths` 3 etwa das Dreifache.
 - **Grundverkehr** pro Knoten (10 000 Knoten): Veröffentlichen ≈ 1,3 × (Suche 20 KB + 8 ×
   1,5 KB) ≈ 40 KB/h, Auffrischen ≈ 10 Buckets × 1,6 KB ≈ 16 KB/h, Antworten an andere etwa
   ebenso viel wie eigene Anfragen: zusammen etwa **100–150 KB/h** für einen Server, etwa
-  40 KB/h für einen Client. Bei 20 Knoten unter 30 KB/h (gemessen 55–81 für einen Server, 32–38 für
+  40 KB/h für einen Client. Bei 20 Knoten unter 30 KB/h (gemessen in 4d.6 55–81 für einen Server, 32–38 für
   einen Client).
+- **Nachsehen** (KU1, seit 4d.7): 12 Anfragen je Stunde, 20 KB für den Besitzer und ebenso viel verteilt auf
+  die Server, unabhängig von der Größe des Netzes. Ein Server sieht so rund 40 KB/h mehr. Gemessen in 4d.7
+  mit allem: 117–122 KB/h für einen Server, rund 54 für einen Client. Für 10 000 Knoten heißt das geschätzt
+  **140–190 KB/h** für einen Server und etwa 60 für einen Client.
 - Mit `verify`: einmal je Kontakt ein Handshake (`pq` 4,7–9,6 KB) plus zwei Aufrufe, alle
   24 h; bei etwa 180 Kontakten (10 000 Knoten) ≈ 1,7 MB pro Tag ≈ 70 KB/h (gemessen in `pq` 41–48 KB
   je Paar, also rund 8 MB pro Tag, DX6).
@@ -4009,7 +4013,7 @@ Tabelle kommt; bis dahin bleibt er Kandidat. Vor dem Ablauf prüft der Knoten de
 | 4d.4 Suche, Veröffentlichen, Bootstrap ✅ | Iterative Suche (α, Ende, gestern/heute), Veröffentlichen mit Tageswechsel, Auffrischen, `dht.cache`, Bootstrap DH17 mit `node.dht.info` (90), Rollenwechsel nach 13.2, Discovery-Schritt DH15 im Verbindungsmanager, `admin.status` und `admin.dht.lookup` (92), Befehl `alligator node dht lookup`, App-Kachel (DH19). | Loopback mit 12 Knoten gemischt (je 4 TS, Go, Rust): jeder findet jeden nur mit der Peer-ID; Neustart eines Knotens nur mit `dht.cache`; Tageswechsel mit verstellter Uhr (Test-Uhr); `metadata: 2` gibt `conflict`. |
 | 4d.5 Schutz (Option) ✅ | `verify` mit `node.dht.join` (91) nach DH14, Widerruf entfernt die Prüfung, `paths` 1–4. | Loopback: Knoten ohne Token kommen in keine Tabelle (auch nicht über Antworten anderer); Widerruf wirkt; Suche mit `paths` 3 findet den Record, obwohl ein Pfad nur Angreifer trifft (Test-Angreifer antwortet mit falschen Kontakten). |
 | 4d.6 Docker-Netz ✅ | `interop/dht-net.ts` nach dem Vorbild von `interop/nat-net.ts` (ein Container, Network-Namespaces): drei öffentliche Netze (`192.0.2.0/24`, `198.51.100.0/24`, `203.0.113.0/24`) mit je 7 Servern (TS, Go, Rust gemischt), ein Relay, zwei Clients hinter NAT (`eim` und `sym`), ein Angreifer. Szenarien: (1) jeder Server findet jeden; (2) Client A findet Client B nur mit der Peer-ID über die DHT, verbindet über das Relay und bei `eim` per Hole Punching direkt, bei `sym` bleibt es beim Relay; (3) Knoten mit falschem `appKey`: keine Antworten, keine Suche; (4) Eclipse-Versuch: Angreifer mit `appKey` und 30 Knoten aus einer /24 mit Knoten-IDs nahe am Ziel von heute: mit Grundschutz bleibt der Record auffindbar (Vielfalt, LRU), mit `verify` kommt er in keine Tabelle; (5) Neustart nur mit `dht.cache`. | Tabelle der Szenarien wie in 4b.6, alle grün; Bytes pro Suche und Grundverkehr pro Knoten je Rolle gemessen. |
-| 4d.7 Kubernetes und Abnahme | Mindestens 20 Pods (alle drei Sprachen) mit `"scope": "lan"`, Bootstrap über einen Headless-Service (`/dns/<service>/udp/<port>`, DH17), ohne Multicast. Abnahme aus Abschnitt 10: jeder findet jeden nur mit der Peer-ID; ohne `appKey` keine Suche; Bytes pro Suche und Grundverkehr pro Knoten über eine Stunde. | Ergebnisse in SPEC A.5; Vergleich mit der Schätzung oben. |
+| 4d.7 Kubernetes und Abnahme ✅ | Mindestens 20 Pods (alle drei Sprachen) mit `"scope": "lan"`, Bootstrap über einen Headless-Service (`/dns/<service>/udp/<port>`, DH17), ohne Multicast. Abnahme aus Abschnitt 10: jeder findet jeden nur mit der Peer-ID; ohne `appKey` keine Suche; Bytes pro Suche und Grundverkehr pro Knoten über eine Stunde. | Ergebnisse in SPEC A.5; Vergleich mit der Schätzung oben. |
 | 4d.8 Mainline-DHT (optional) | Schlüssel `mainline` (DH21), verdeckter Schlüssel und BEP-44-Eintrag (DH22), KRPC-Client nur lesend und schreibend ohne Server (DH23), Ablauf und Grenzen (DH24); nach 4d.4, weil es Blinding (4d.0) und die Suche (4d.2, 4d.4) wiederverwendet. | `vectors/mainline.json` (`m-key`, BEP-44-Signatur, bencode der vier Anfragen und Antworten, gültige und ungültige Einträge), alle drei Sprachen byte-gleich. Tests nie gegen die echte Mainline-DHT (wie P8): ein **lokales Mainline-Testnetz** im Docker-Netz aus 4d.6 (etwa 10 Knoten, z. B. die Rust-Bibliothek `mainline` im Testnetz-Modus nur als Gegenstelle im Test, zu prüfen); Go veröffentlicht, TS und Rust finden, alle Kombinationen; Mainline aus: kein UDP-Paket nach außen (gemessen). Ein Versuch gegen die echte Mainline-DHT nur von Hand, auf ausdrücklichen Wunsch, mit Wegwerf-`appKey` und Wegwerf-Seed. |
 
 Jeder Schritt endet wie bisher mit Befunden, die in SPEC übernommen werden. Änderungen in
@@ -4098,7 +4102,7 @@ Befunde (Präfix DT):
 
 Für die nächsten Schritte:
 
-- **4d.3**: Zu einem Kontakt soll höchstens ein `ping` offen sein. Mehrere Antworten nennen oft zugleich denselben Kandidaten, und die Tabelle merkt sich offene Fragen nicht. Auch die 20 `ping` pro Sekunde (DH16) gehören in den UDP-Dienst; fällt dadurch ein `ping` aus, geht in der Tabelle nichts verloren.
+- **4d.3**: Zu einem Kontakt soll höchstens ein `ping` offen sein. Mehrere Antworten nennen oft zugleich denselben Kandidaten, und die Tabelle merkt sich offene Fragen nicht. Auch die 20 `ping` pro Sekunde (DH16) gehören in den UDP-Dienst; fällt dadurch ein `ping` aus, geht in der Tabelle nichts verloren. (Nachtrag 4d.7: Ein neuer Server fehlt dann aber bis zu eine Stunde, KU8.)
 - **4d.3**: Antworten auf `find_*` enthalten keinen TCP-Port (DH10). Ein unbekannter Port (`null`) lässt den bekannten stehen.
 - **4d.4**: Beim Auffrischen den Kontakt fragen, der im Bucket an erster Stelle steht (am längsten ohne Antwort). Sonst fallen tote Kontakte in vollen Buckets kaum auf, weil dort niemand Neues mehr gefragt wird (DT3).
 - **4d.5**: Mit `verify` ruft der Knoten `dhtAnswered` erst nach der Prüfung auf; ein Feld „geprüft bis“ kommt dann dazu.
@@ -4272,11 +4276,79 @@ Hinweise für die nächsten Schritte:
 - **4d.7**: DX2 und DV14 machen den gleichzeitigen Start schnell; ein Headless-Service darf trotzdem erst Adressen nennen, wenn Pods laufen. In einem Pod-Netz ist die Adresse `lan`, dort zählt `perSubnet` nicht: Der Schutz aus DX1 und DX4 wirkt nur zwischen öffentlichen Adressen. Mit `verify` und Profil `pq` kosten 20 Pods beim Start rund 190 Prüfungen zu 45 KB, also 9 MB (DX6). Speicher: 20 Pods in allen Sprachen brauchen etwa 1,5 GB. Trennt eine Störung zwei Zonen, finden sie seit 0.135 innerhalb einer Stunde wieder zusammen, sofern `bootstrap` oder `dht.cache` Adressen beider Seiten nennt (DX19). `dht-measure.ts` zählt Bytes mit `iptables` im Namespace; in einem Pod geht das nur mit `NET_ADMIN`, sonst die Zähler der Schnittstelle nehmen.
 - **4d.8**: Das Netz eignet sich für das lokale Mainline-Testnetz: `openDhtWorld` und `addHost` geben eigene Hosts mit öffentlichen Adressen, `--network none` schließt Pakete nach außen aus, `countUdp` zählt sie je Host (für „Mainline aus: kein UDP-Paket“).
 
+Erledigt 4d.7 (2026-12-24, SPEC 0.QQQ): Die eigene DHT läuft in Kubernetes, ein Befehl: `node interop/k8s-dht.ts` (rund 5 min, dazu der Bau der Treiber). 21 Server und 6 Clients in TS, Go und Rust, je ein Pod, kennen nur den Namen eines Headless-Service. Neu: `interop/k8s-dht.ts` (Abnahme), `k8s-world.ts` (Namespace, Pods), `k8s-control.ts` (Helfer im Cluster), `k8s-pod.sh` (läuft im Pod), `k8s-measure.ts` (Messung). Die Pods entstehen aus derselben YAML-Datei, die die Anleitung der Website zeigt; der Lauf ändert nur Namen, Anzahl und Programm. Nach außen ist nichts erreichbar (nur Headless-Services, kein NodePort, kein `hostNetwork`). Schlüssel, Tokens und `appKey` entstehen bei jedem Lauf, liegen nur in Secrets des eigenen Namespace `alligator-dht` und gehen mit ihm. Hängt der Lauf, bricht er nach 20 min ab und räumt trotzdem auf.
+
+Die Abnahme aus Abschnitt 10, alle Zeilen grün in zwei Läufen nacheinander (289 und 324 s, je 21 Punkte; Docker Desktop, ein Kubernetes-Knoten). Zwei volle Läufe davor waren in einem Punkt rot, siehe KU8. Zwei Werte mit „/“ sind Lauf 1 und Lauf 2:
+
+| Punkt | Ergebnis |
+|---|---|
+| (1) Alle starten zugleich | Alle 27 Pods bereit 8,2 / 7,2 s nach dem Anlegen, 3,8 / 3,2 s nach dem Start des letzten Programms. Eine Suche dauert im Median 66 / 65 ms, höchstens 295 / 251 ms. |
+| (1) Jeder findet und ruft jeden nur mit der Peer-ID | 702 von 702 Suchen gelingen sofort, 702 von 702 Aufrufen ebenso, keiner mit `421`, `502` oder `403`. |
+| (2) Anderer oder kein `appKey` | Mit dem richtigen antworten 21 von 21 Servern, Clients nie; mit einem anderen oder leeren keiner. Drei fremde Knoten schicken 9 Pakete und bekommen keines zurück; sie finden niemanden, niemand findet sie. Ohne `appKey` startet kein Programm. |
+| (3) Drei Pods gelöscht, mit neuer IP zurück | Die neuen Pods laufen nach 1,5–3,2 s. Nach 16,7 / 8,4 s findet jeder die neue Adresse, bis 18,3 / 14,4 s nennt noch jemand die alte. Danach 702 von 702 Suchen, alle Aufrufe gelingen. |
+| (3) Alle Server nacheinander ersetzt (`rollout restart`) | Dauer 27,8 / 29,2 s. Unmittelbar danach gelingen 529 / 467 von 624 Suchen. Wieder auffindbar sind Clients, die gerade suchen, sofort / nach 0,4 min, Server nach höchstens 1,3 min, stille Clients nach 0,4 / 3,8–5,3 min (gestellte Uhr); dann 702 von 702 Suchen und Aufrufe. In Echtzeit gemessen (`--real`, einmal): stille Clients nach 3,9, 4,7 und 5,5 min, ein Server nach 0,9 min, alle anderen sofort. Vor KU1: alle drei Clients nach 90 s noch verloren, längstens 45 min. |
+| (4) Readiness, sechs Einstellungen | siehe unten; zwei davon blockieren sich selbst (KU3). |
+| (5) Mit `verify` und Profil `pq` | Alle 21 Server bereit nach 6,5 / 5,5 s. `verified` 19 nach 2,0–4,3 s (Median 3,1) / 1,8–3,1 s (2,7) ab dem eigenen Start, alle 20 nach 2,0–4,3 (3,2) / 1,8–3,3 s (3,0). 420 von 420 Suchen und Aufrufe. Drei ersetzte Pods findet jeder nach 10,7 / 10,5 s; sie haben alle anderen nach 2,2–4,2 / 2,2–8,3 s geprüft. |
+| (6) Zwei Netze werden eins | Zweimal 9 Server mit demselben `appKey`, die nichts voneinander wissen: innen 72 von 72, hinüber 0 von 81. Nennt ein Name im Headless-Service beide Seiten, findet nach 60,8 / 60,8 min (gestellte Uhr) jeder jeden, 306 von 306. Das ist DX19, wie dort höchstens eine Stunde. |
+
+Readiness (je 3 Pods in Go; „Probe DHT“: bereit erst mit Kontakten in der DHT):
+
+| Probe | `publishNotReadyAddresses` | Start | Ergebnis |
+|---|---|---|---|
+| TCP (Anleitung) | `true` | `Parallel` | nach 4 s bereit |
+| TCP | `true` | `OrderedReady` | nach 6–7 s |
+| TCP | `false` | `Parallel` | geht, aber erst nach 11–12 s: Bis eine Adresse im Namen steht, findet niemand jemanden |
+| DHT | `true` | `Parallel` | nach 8–9 s |
+| DHT | `true` | `OrderedReady` | **blockiert sich**: Der erste Pod wartet auf Kontakte, der zweite auf den ersten |
+| DHT | `false` | `Parallel` | **blockiert sich**: Der Name nennt nur bereite Pods, bereit wird nur, wer andere kennt. `publishNotReadyAddresses: true` löst es, nach 8 s sind alle bereit |
+
+Gemessen über eine Stunde (`node interop/k8s-dht.ts idle`, einmal; 21 Server und 3 Clients, niemand sucht; IP-Bytes im Netz des Pods mit IPv4- und UDP-Köpfen und DNS, ohne `NET_ADMIN`; die Treiber schauen alle 100 ms statt 5 s nach, ob etwas fällig ist):
+
+| Größe | Gemessen in 4d.7 | 4d.6 (Docker) | Schätzung |
+|---|---|---|---|
+| eine Suche, 1 Pfad | 8 Anfragen, 13,3 KB, von jedem Client und Server und in jeder Sprache gleich | 8–9, 14–16 KB (DX5) | 3–6, 5–10 KB |
+| Grundverkehr eines Servers in einer Stunde | 74–136 KB, Median TS 117, Go 122, Rust 119; gesendet und empfangen etwa gleich viel | 55–81 KB | unter 30 KB |
+| Grundverkehr eines Clients in derselben Stunde | TS 68,5, Go 66,9, Rust 68,5 KB; davon rund 14 KB, weil der Service auch die Clients nennt (KU9), sonst also rund 54 KB | 32–38 KB | unter 30 KB |
+| `verify`, `pq` | im Cluster nicht in Bytes gemessen | 41–48 KB je Paar (DX6) | 5–10 KB |
+| Speicher (RSS) | TS 113–115, Go 16–18, Rust 8 MB | 106–139, 15–17, 21–22 MB | – |
+
+Nach der Stunde findet wieder jeder jeden (552 von 552). Woher der Verkehr kommt, zeigen die Zehn-Minuten-Werte und derselbe Ablauf mit gestellter Uhr:
+
+| Anteil je Stunde | Client | Server |
+|---|---|---|
+| Nachsehen alle 4–6 min (KU1) | 20 KB (12-mal 1,7 KB) | 20 KB, dazu rund 23 KB Antworten für andere |
+| Einmal Veröffentlichen | 25 KB | rund 60 KB samt den Antworten und dem Speichern für andere |
+| Stündliche Runde: Startkontakte (DX19), Buckets auffrischen, DNS | 8–10 KB, dazu 14 KB, wenn der Service den Client nennt | 13–24 KB |
+
+Der Unterschied zu 4d.6 ist damit erklärt: Dort gab es weder das Nachsehen noch die stündliche Frage an die Startkontakte. Veröffentlicht wird alle 45 min, im Mittel also 1,3-mal je Stunde; auf Dauer sind es rund 140 KB je Stunde für einen Server (gut 3 MB am Tag) und rund 60 KB für einen Client.
+
+Befunde (Präfix KU):
+
+| Nr. | Befund | Folge |
+|---|---|---|
+| KU1 | **Einträge gehen bei einem Rollout verloren**: Server halten Einträge nur im Speicher und geben sie an niemanden weiter (DH9, DH13). `kubectl rollout restart` ersetzt alle Server in rund 25 s; danach hat keiner mehr den Eintrag eines Clients, und dieser veröffentlicht erst nach bis zu 45 min neu. Gemessen: 483 von 552 Paaren, verloren genau die drei Clients. Ersetzte Server trifft es auch, wenn sie früh dran waren. | Behoben in allen drei Sprachen (SPEC 2.4 „Nachsehen“): Der Besitzer fragt alle 4–6 min einen der Server mit seinem Eintrag und veröffentlicht neu, wenn weniger als die Hälfte ihn noch hat; nach einem Zeichen (einer antwortet nicht, hat eine neue Adresse oder ist kein Kontakt mehr) binnen 10 s, frühestens 60 s nach dem Veröffentlichen. Kein neues Nachrichtenformat. |
+| KU1, die Zeiten | Alle 5 min nachsehen kostet 20 KB je Stunde (12 × 1,7 KB, gemessen) und lässt einen stillen Knoten höchstens etwa 6 min unauffindbar. Ein Server beantwortet dazu die Fragen der anderen; für ihn sind es rund 43 KB. Alle 10 min: die Hälfte, bis 12 min. Alle 2 min: 50 bzw. rund 107 KB, bis 2,4 min. Ein Knoten, der selbst sucht oder aufruft, merkt es ohnehin am Zeichen. | 5 min ± 20 %. Fehlt der Eintrag zweimal hintereinander, verdoppelt sich die Zeit, damit Server, die ihn wegwerfen, den Knoten nicht dauernd veröffentlichen lassen. Beim ersten Mal noch nicht: Ein Rollout, in dessen Mitte er nachsieht, nimmt ihm den Eintrag leicht zweimal. |
+| KU1, verworfen | Server geben Einträge weiter (widerspricht DH9: Dann bekäme jeder Neue am Ziel alle Einträge, und jeder Server müsste Fremdes senden). Beim Beenden übergeben (hilft nicht bei Absturz, und beim Rollout geht auch der Empfänger bald). Der Suchende legt den Fund bei den Servern ab, denen er fehlt (hilft nur, solange ihn noch jemand hat, und verrät den Suchenden). Alle 5 min veröffentlichen (26 KB je Mal statt 1,65). Nur `ping` (sagt nichts über den Eintrag: Ein neu gestarteter Server antwortet). | – |
+| KU2 | **Eine tote Tabelle**: Sucht ein stiller Client nach dem Rollout zum ersten Mal, sind alle seine Kontakte weg. Jede Anfrage wartet 2 s, die Suche endet nach 10 s ohne Ergebnis, und jeder Kontakt fällt erst nach drei Versuchen heraus. Die Startkontakte fragte er erst, wenn keiner mehr übrig war. | Behoben (SPEC 2.4 „Niemand antwortet mehr“): Schweigen 8 Kontakte hintereinander und antworten andere Startkontakte, beginnt der Knoten mit diesen von vorn. Der Name des Service wird dabei neu aufgelöst. Fällt nur das eigene Netz aus, bleibt die Tabelle. |
+| KU3 | **Readiness kann sich selbst blockieren** (Tabelle oben), aber nur, wenn die Probe Kontakte in der DHT verlangt. | Die Anleitung nimmt eine TCP-Probe, `publishNotReadyAddresses: true` und `podManagementPolicy: Parallel` und sagt, warum. |
+| KU4 | **Eine Probe kostet mehr als die DHT**: `tcpSocket` alle 5 s sind 267 KB je Stunde und Pod, mehr als doppelt so viel wie die DHT eines Servers. | Festgehalten. Sie bleibt auf der Maschine des Pods (kubelet). Die Messung läuft ohne Probe. |
+| KU5 | **`100.64.0.0/10` zählt als `public`** (2, CGNAT). Manche Cluster geben Pods Adressen daraus. Dort gilt `perSubnet` 2, also höchstens zwei Kontakte je /24 und Bucket. | Nicht geändert, hier nicht geprüft. In so einem Cluster `"perSubnet": 0` setzen. |
+| KU6 | **Suchen während eines Rollouts dauern**: Solange die meisten bekannten Adressen tot sind, brauchen sie 2–10 s, und manche nennen noch die alte Adresse. | So lassen; `connect` wählt schon mit dem ersten gültigen Record, und danach ist alles wieder unter 0,3 s. |
+| KU7 | **Auskunft und Löschung**: Der Knoten merkt sich jetzt, wer seinen Eintrag hat, also Peer-ID und Adresse. Der Test, der neue Speicher sucht, fand davon nur die Hälfte. | `admin.privacy.export` nennt diese Server, `admin.privacy.delete` vergisst sie (SPEC 14.1, 14.3, 14.4), in allen drei Sprachen mit Test. |
+| KU8 | **Zwei Server kennen sich nicht**: Starten 21 Server zugleich mit `verify`, will jeder binnen etwa 2 s rund 40 `ping` senden, 20 an Genannte und 20 an frisch Geprüfte. Erlaubt sind 20 pro Sekunde (DH16). Der Rest fiel aus, und SPEC 2.3 verließ sich darauf, dass bald wieder jemand den Server nennt. Im ruhigen Netz geschieht das erst mit der stündlichen Suche. In 15 von 30 Starts fehlte so mindestens ein Paar, auch schon vor KU1; der Punkt „jeder hat alle anderen geprüft“ war deshalb in zwei vollen Läufen rot. Suchen und Aufrufe gelangen trotzdem alle. | Behoben in allen drei Sprachen mit Test (SPEC 2.3): Ein `ping` über der Grenze wartet, und die Schleife sendet ihn, sobald wieder einer erlaubt ist, höchstens 64 Knoten. An den 20 pro Sekunde ändert sich nichts. Danach fehlte in 20 von 20 Starts keiner. Die Schleife schaut alle 5 s nach, in den Treibern alle 100 ms; im Betrieb dauert es also einige Sekunden länger als hier gemessen. |
+| KU9 | **Nennt der Service auch Clients**, fragt jeder Knoten auch sie als Startkontakt, beim Start und dann jede Stunde (DX19). Ein Client lauscht nicht auf dem Port und antwortet mit „Port nicht erreichbar“ (ICMP). Bei 24 Knoten sind das rund 14 KB je Stunde und Client; mit gestellter Uhr und einem Service, der nur Server nennt, fallen sie weg. | Kein Fehler. Der Headless-Service soll nur Server nennen; so ist es in der Anleitung, dort sind alle Pods Server. Der Lauf selbst bleibt beim schwereren Fall. |
+
+Nicht geprüft: mehrere Kubernetes-Knoten (alles lief auf einer Maschine), ein anderes Pod-Netz als das von Docker Desktop, Netzregeln (NetworkPolicy), IPv6 im Cluster, echte Störungen zwischen Zonen (die getrennten Teile wussten nur nichts voneinander), mehr als 27 Pods. Dass höchstens 4 Prüfungen zugleich laufen (DW8), war im Cluster nicht zu sehen; das prüfen nur `vectors/dht-check.json` und die Tests je Sprache.
+
+Hinweise für den nächsten Schritt:
+
+- **4d.8**: „Nachsehen“ (KU1) gehört nur zur eigenen DHT. In der Mainline halten Knoten Einträge rund 2 h und verlieren sie auch; ob der Besitzer dort nachsieht oder nur öfter veröffentlicht, dort entscheiden (DH24). Ein Testnetz dafür braucht kein Kubernetes; das Docker-Netz aus 4d.6 reicht. In einem Cluster, der Pakete nach außen verbietet, muss `mainline` ohne Fehler aus bleiben können.
+
 ### Offene Fragen – Vorschläge übernommen (2026-12-21, „weiter“)
 
 Die Vorschläge gelten als entschieden und stehen schon in den Festlegungen (DH2, DH3, DH7, DH19,
 DH21, DH23). Offen bleibt nur, was erst die Umsetzung zeigt: DQ1 beim Zusammenführen, DQ2 nach
-dem Spike 4d.0, DQ5 nach der Messung in 4d.6 und 4d.7, und für 4d.8 eine Rückfrage vor dem
+dem Spike 4d.0, DQ5 nach der Messung in 4d.6 und 4d.7 (jetzt entschieden), und für 4d.8 eine Rückfrage vor dem
 Herunterladen der Test-Gegenstelle (Rust `mainline` steht nicht in A.3).
 
 | Nr. | Frage | Vorschlag (übernommen) |
@@ -4285,7 +4357,7 @@ Herunterladen der Test-Gegenstelle (Rust `mainline` steht nicht in A.3).
 | DQ2 | Blinding (DH7) ist eigene Kryptografie in drei Sprachen. Rückfall, wenn 4d.0 scheitert? | Rückfall wie in der Skizze 20.3: Eintrag mit dem echten Schlüssel signiert, aber Peer-ID nur verschlüsselt; Server prüfen dann nur Größe und Ablauf und halten bis zu 4 Einträge je Ziel, der Suchende prüft. Schwächer: Wer die Peer-ID kennt, kann Einträge verdrängen. Empfehlung: Blinding, weil es Speichern prüfbar macht und Server nichts über den Besitzer lernen. **Erledigt mit 4d.0 (2026-12-23):** Das Blinding geht in allen drei Sprachen, der Rückfall entfällt. |
 | DQ3 | Soll `"mode": "auto"` einen öffentlichen Knoten wirklich zum Server machen (seine IP wird allen Teilnehmern bekannt)? | Ja, weil die DHT ohne Server nicht funktioniert und ein öffentlicher Knoten seine IP ohnehin im Record zeigt. Wer das nicht will, setzt `client`. |
 | DQ4 | UDP-Erreichbarkeit wird nicht eigens geprüft (13.2 prüft TCP). Ein Server hinter einer Firewall, die UDP sperrt, wird von anderen nie aufgenommen, hält sich aber für Server. | So lassen (die Aufnahme erst nach eigener Probe, DH11, heilt das von selbst); in `admin.status` zusätzlich zählen, wie viele unaufgeforderte Anfragen kamen, damit man es sieht. |
-| DQ5 | Reichen 8 Kontakte pro Antwort und 8 Speicherorte bei `k = 20`? | Ja für den Anfang (BEP 5 nimmt 8, libp2p 20); 4d.6 und 4d.7 messen, ob Suchen scheitern. 4d.6: Mit 21 Servern scheitert keine (DX12). |
+| DQ5 | Reichen 8 Kontakte pro Antwort und 8 Speicherorte bei `k = 20`? | Ja für den Anfang (BEP 5 nimmt 8, libp2p 20); 4d.6 und 4d.7 messen, ob Suchen scheitern. 4d.6: Mit 21 Servern scheitert keine (DX12). 4d.7: Auch in Kubernetes keine, solange die Server bleiben. Werden alle ersetzt, hälfe auch kein größeres `k`; das löst KU1. **Entschieden: so lassen**, neu fragen erst bei Hunderten von Servern. |
 | DQ6 | Anbieter-Einträge („wer bietet Methode X an“) für die Lastverteilung (13.5)? | Nicht in 4d. Später möglich mit demselben Format (Ziel aus `k_net` und Methodenname), aber das verrät allen Teilnehmern, welche Methoden es gibt. Erst bei Bedarf. |
 | DQ7 | QUIC (Phase 7) braucht ohnehin UDP. Soll die DHT später denselben Port teilen? | Ja, dann über ein Unterscheidungsbyte vor dem Paket (QUIC setzt das oberste Bit des ersten Bytes, die DHT nicht). Jetzt nur den Port nicht anders belegen als nötig (`"port": null`). |
 | DQ8 | Soll ein Knoten im Profil `pq` die DHT-Signaturen hybrid machen (ML-DSA)? | Nein: Die Peer-ID enthält keinen ML-DSA-Schlüssel, und Fälschen führt nur zu einem gescheiterten Handshake (Noise `pq` prüft). Wie beim Adress-Record (2). |
@@ -6255,7 +6327,7 @@ geändert, weil dort die Messwerte für den Autoscaler fehlen):
 | Aufbau | Deployment, `node.seed` als Secret, davor ein Kubernetes-Service | StatefulSet mit einem Volume je Instanz; der Schlüssel entsteht beim ersten Start |
 | Nach außen | ein Knoten mit einer Peer-ID und einer Adresse | je Instanz eine Peer-ID; nach 3 → 1 → 3 dieselben wie vorher |
 | Verteilung | je Verbindung durch Kubernetes: 16 Aufrufe auf 4 Instanzen 5/5/4/2 | je Aufruf durch die Lastverteilung (13.5) |
-| Neue Instanz finden | nicht nötig | der Aufrufer muss sie kennen; von selbst erst mit der DHT (4d.7) |
+| Neue Instanz finden | nicht nötig | der Aufrufer muss sie kennen; oder er findet sie über die eigene DHT (✅ 4d.7, Anleitung „Kubernetes“) |
 | Grenzen | Ein Aufrufer mit einer Verbindung bleibt bei einer Instanz. Einladungen und Änderungen über die Admin-API gelten nur in der Instanz, die sie bekam; Konfiguration und Widerrufe kommen über ConfigMap an alle. | Der Autoscaler legt je Instanz ein Volume an; Entfernen gibt es nicht frei. |
 
 Vorschlag: A für Services ohne eigenen Zustand (Bilder verkleinern, umwandeln, rechnen), B, wenn
