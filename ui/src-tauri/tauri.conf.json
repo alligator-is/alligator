@@ -11,7 +11,7 @@
 	},
 	"app": {
 		"windows": [
-			{ "label": "main", "title": "Alligator", "width": 1280, "height": 820, "minWidth": 800, "minHeight": 520, "theme": "Light", "backgroundColor": "#ffffff", "visible": false }
+			{ "label": "main", "create": false, "title": "Alligator", "width": 1280, "height": 820, "minWidth": 800, "minHeight": 520, "theme": "Light", "backgroundColor": "#ffffff", "visible": false }
 		],
 		"security": {
 			"csp": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src ipc: http://ipc.localhost",

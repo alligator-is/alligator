@@ -593,6 +593,12 @@ pub fn run() {
             runner::set_on_change(&runner, move || tray::update_tray(&handle));
             app.manage(runner);
             app.manage(tray::default_texts());
+            // the window only now ("create": false): a second start that hands over its link must
+            // not open a web view, the running app stopped answering then (RF21)
+            let windows = app.config().app.windows.clone();
+            for w in windows.iter().filter(|w| !w.create) {
+                tauri::WebviewWindowBuilder::from_config(app.handle(), w)?.build()?;
+            }
             tray::create_tray(app.handle())?;
             // started by the system at login: only the tray icon, no window
             let hidden = std::env::args().any(|a| a == autostart::AUTOSTART_ARG);

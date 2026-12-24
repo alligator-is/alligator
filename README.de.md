@@ -707,3 +707,5 @@ Phase 3b (Admin-API, Schritte in PLANUNG.md, Abschnitt 5b):
   der Widerrufe. Die Löschung entfernt Adress-Record, gescheiterte Verbindungen und Prüfungen; was am
   Betreiber hängt, zählt sie nur, denn sonst wäre etwa ein verloren gemeldetes Gerät wieder zugelassen. Ein
   Test je Sprache erinnert daran, wenn ein neuer Speicher dazukommt. SPEC 0.130.
+- Erledigt: Die App bleibt nicht mehr stehen, wenn ein Link `alligator://invite/…` sie ein zweites Mal
+  startet (RF21): Der zweite Start gibt nur noch den Link weiter und öffnet kein eigenes Fenster.
