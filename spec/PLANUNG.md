@@ -6825,7 +6825,7 @@ weil danach Projekte mit erratbaren Schlüsseln entstünden):
 | AK.3 | App: `appKeyFile` lesen, Form nach AK2, Warnung nach AK8, Texte in allen fünf Dateien | Abnahme der App; ein Knoten aus einem Projekt startet in der App |
 | AK.4 | Anleitungen und Website: Projekt, Docker, Kubernetes (`app.key` kommt mit dem Ordner ins Secret), mehrere Services | Jeder Befehl wirklich gelaufen |
 
-### SG Grafiken in der Spezifikation (2026-12-24, SPEC 0.138 bis 0.140)
+### SG Grafiken in der Spezifikation (2026-12-24, SPEC 0.138 bis 0.141)
 
 **Wunsch des Nutzers:** „kann man die spezifikation noch schönner machen z.b mit diagrammen“, „auch mit
 css“, „protokol wie viel bites das braucht header und so“; für Relay, Padding, Rechte und den Vergleich mit 1.x:
@@ -6855,7 +6855,13 @@ Die Übersetzungen bekommen Balken und Skizzen mit ihrer nächsten Nachführung.
 **Farben im CDDL (Anhang C):** Die Website färbt den Block beim Bauen, und jede verwendete Regel ist ein Link
 zu ihrer Definition (`website/lib/cddl.ts`, ohne neues Paket). Der Text bleibt Buchstabe für Buchstabe gleich.
 
-**Offen** (Wunsch des Nutzers 2026-12-24: „kann man die text felder mit code und so mit syntax hilighting
-anzeigen lassen“): Farben auch für die übrigen Codeblöcke, beim Bauen der Website, ohne JavaScript im
-Browser. Entweder mit einer Bibliothek (neues Paket, braucht das Okay des Nutzers) oder wie beim CDDL mit
-einem kleinen eigenen Highlighter (Datalog, JSON, Pseudocode). Der Nutzer entscheidet noch.
+**Legende zum CDDL (Anhang C, SPEC 0.141):** Auf die Frage des Nutzers, ob jemand das CDDL lesen kann („nein
+ob jemand das lessen kann ?“, dann „Ja, Legende dazu“), steht vor dem Block eine Tabelle mit den
+Schreibweisen, die er verwendet. Sie ist informativ; die Übersetzungen bekommen sie mit ihrer nächsten
+Nachführung.
+
+**Farben für die übrigen Codeblöcke** (Wunsch des Nutzers 2026-12-24: „Syntax-Highlighting ohne Paket machen“, „auch
+erste schritte und so sollten syntaxhilighting haben“): Die Website färbt beim Bauen, ohne neues Paket und ohne
+JavaScript im Browser: in der Spezifikation Datalog, Definitionen, Formeln und JSON (`website/lib/highlight.ts`), auf der
+Startseite, in den Anleitungen und auf den API-Seiten TypeScript, Go, Rust, Shell, YAML, JSON und Datalog
+(`website/lib/code.ts`). Ausgaben, Dateibäume und Adressen bleiben schlicht.

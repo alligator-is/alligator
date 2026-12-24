@@ -763,3 +763,5 @@ Phase 3b (Admin-API, Schritte in PLANUNG.md, Abschnitt 5b):
   kostet das Token je Verbindung nur 17 Byte. SPEC 0.140.
 - Erledigt: Der Vergleich mit 1.x hat Balken: Handshake von 1.x, `classic` und `pq` nebeneinander und die
   Zusatzkosten für drei Nachrichten, 102 Byte in 1.x gegen 18 Byte gebündelt in v2. SPEC 0.140.
+- Erledigt: Anhang C hat eine Legende: was `?`, `*`, `/`, `=>`, `tstr`, `bstr` und die übrigen
+  Schreibweisen der CDDL bedeuten, damit man die Formate auch ohne RFC 8610 lesen kann. SPEC 0.141.
