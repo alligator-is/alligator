@@ -302,6 +302,7 @@ fn mainline_value(m: &crate::mainline_node::NodeMainline) -> Value {
         (text("contacts"), int(x.run.contacts)),
         (text("published"), int(x.run.published)),
         (text("weak-key"), Value::Bool(x.weak_key)),
+        (text("too-large"), Value::Bool(x.run.too_large)),
     ])
 }
 

@@ -18,7 +18,7 @@ use crate::transport::{BoxStream, TransportError, connect_hello_with, tune_tcp};
 use crate::{HandshakeConfig, Hello, NodeSetup, Service};
 use std::collections::HashMap;
 use std::net::{IpAddr, SocketAddr};
-use std::sync::{Arc, Mutex, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock, Weak};
 use std::time::{Duration, Instant};
 use tokio::net::{TcpListener, TcpSocket, TcpStream};
 use tokio::sync::mpsc;
@@ -49,7 +49,8 @@ pub struct PunchCtx {
     pub listen: Mutex<Vec<SocketAddr>>,
     /// public IPs others saw (13.2), e.g. from the relay
     pub observed: Mutex<Vec<IpAddr>>,
-    pub node: OnceLock<Arc<NodeParts>>,
+    /// weak: the node's methods hold this, and the parts hold them
+    pub node: OnceLock<Weak<NodeParts>>,
     state: Mutex<PunchState>,
 }
 
@@ -301,7 +302,7 @@ async fn punch(ctx: Arc<PunchCtx>, call: Call) -> Result<Value, CallError> {
     }
     // B also needs its public IP (D5): ask briefly if none is known yet
     if ctx.observed.lock().unwrap().is_empty()
-        && let Some(node) = ctx.node.get()
+        && let Some(node) = ctx.node.get().and_then(Weak::upgrade)
     {
         let conns = admin_conns(&node.admin);
         let _ = tokio::time::timeout(Duration::from_secs(2), refresh_observed(&ctx, &conns)).await;
@@ -325,7 +326,7 @@ async fn sync(ctx: Arc<PunchCtx>, call: Call) -> Result<Value, CallError> {
             _ => None,
         }
     };
-    let (Some(targets), Some(node)) = (pending, ctx.node.get()) else {
+    let (Some(targets), Some(node)) = (pending, ctx.node.get().and_then(Weak::upgrade)) else {
         return Ok(Value::Null);
     };
     let listen = ctx.listen.lock().unwrap().clone();
@@ -429,7 +430,8 @@ impl Drop for WaitGuard {
 /// relay), at most 3 times. On success it returns the direct connection and closes the
 /// relayed one gracefully.
 pub async fn hole_punch(ctx: &PunchCtx, relayed: &RpcConn) -> Result<RpcConn, PunchError> {
-    let node = ctx.node.get().ok_or(PunchError::NotReady)?;
+    let node = ctx.node.get().and_then(Weak::upgrade);
+    let node = node.ok_or(PunchError::NotReady)?;
     let listen = ctx.listen.lock().unwrap().clone();
     if listen.is_empty() {
         return Err(PunchError::NotReady);
@@ -488,7 +490,7 @@ pub async fn hole_punch(ctx: &PunchCtx, relayed: &RpcConn) -> Result<RpcConn, Pu
                     Some(s) => {
                         handshakes += 1;
                         let (won_tx, peer, node_hs, hello) =
-                            (won_tx.clone(), peer.clone(), node.setup.handshake, own_hello(node, &peer));
+                            (won_tx.clone(), peer.clone(), node.setup.handshake, own_hello(&node, &peer));
                         tokio::spawn(async move {
                             let r = initiate(s, &node_hs, &peer, &hello).await;
                             let _ = won_tx.send(r);
@@ -507,7 +509,7 @@ pub async fn hole_punch(ctx: &PunchCtx, relayed: &RpcConn) -> Result<RpcConn, Pu
         };
         if let Some(sc) = won {
             // later winners are closed when their task's sender is gone
-            let conn = crate::run::adopt(node, sc);
+            let conn = crate::run::adopt(&node, sc);
             // calls still running over the relay finish first (5.2, 13.4)
             goaway_rpc(relayed, GOAWAY_DIRECT, DEFAULT_DRAIN_GRACE, None);
             return Ok(conn);

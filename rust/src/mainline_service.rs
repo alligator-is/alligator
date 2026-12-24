@@ -26,7 +26,7 @@ use crate::dht_table::{
 };
 use crate::discover::Clock;
 use crate::identity::PeerId;
-use crate::lookup::{SCOPE_LOOPBACK, ip_scope};
+use crate::lookup::{SCOPE_LOOPBACK, SCOPE_PUBLIC, ip_scope};
 use crate::mainline_lookup::MAINLINE_SEARCHES;
 use crate::mainline_message::{
     MainlineId, MainlineQuery, MainlineReply, decode_mainline_answer, encode_mainline_query,
@@ -40,7 +40,7 @@ pub const MAINLINE_RATE: usize = 20;
 /// What `start_mainline` needs.
 #[derive(Clone, Default)]
 pub struct MainlineServiceOptions {
-    /// IPs the node listens on over TCP; they decide where the socket is (`mainline_ip`).
+    /// IPs the node listens on over TCP and WebSocket; they decide where the socket is (`mainline_ip`).
     pub ips: Vec<IpAddr>,
     /// UDP port; 0: any.
     pub port: u16,
@@ -67,6 +67,8 @@ struct Open {
 }
 
 pub(crate) struct State {
+    /// `None` once the client is closed: then the port is free.
+    socket: Option<Arc<UdpSocket>>,
     task: Option<JoinHandle<()>>,
     pub(crate) table: DhtTable,
     open: HashMap<[u8; 4], Open>,
@@ -86,7 +88,6 @@ pub struct MainlineService {
     pub port: u16,
     /// The socket is on 127.0.0.1. No packet leaves the machine, and no name is looked up.
     pub loopback: bool,
-    socket: UdpSocket,
     state: Mutex<State>,
     /// Places for own searches.
     pub(crate) searches: Semaphore,
@@ -137,11 +138,12 @@ pub fn start_mainline(o: MainlineServiceOptions) -> Result<Arc<MainlineService>,
     let socket = bind(ip, o.port).map_err(bad)?;
     let port = socket.local_addr().map_err(bad)?.port();
     let loopback = ip_scope(ip) == SCOPE_LOOPBACK;
+    let socket = Arc::new(socket);
     let s = Arc::new(MainlineService {
         port,
         loopback,
-        socket,
         state: Mutex::new(State {
+            socket: Some(socket.clone()),
             task: None,
             table: mainline_table(loopback),
             open: HashMap::new(),
@@ -153,20 +155,26 @@ pub fn start_mainline(o: MainlineServiceOptions) -> Result<Arc<MainlineService>,
         searches: Semaphore::new(MAINLINE_SEARCHES),
         options: o,
     });
-    lock(&s).task = Some(tokio::spawn(read_loop(s.clone())));
+    lock(&s).task = Some(tokio::spawn(read_loop(s.clone(), socket)));
     Ok(s)
 }
 
-/// Stops reading; open requests end without an answer. Calling it more than once does nothing.
-/// The socket is closed with the last user of the service.
+/// Closes the socket, whoever still has the service; open requests end without an answer. Calling
+/// it more than once does nothing.
 pub fn close_mainline(s: &MainlineService) {
     s.searches.close();
     let mut st = lock(s);
     st.closed = true;
+    st.socket = None;
     st.open.clear();
-    if let Some(t) = st.task.take() {
+    if let Some(t) = &st.task {
         t.abort();
     }
+}
+
+/// Is the port free after `close_mainline`? The ended task lets go of the socket a moment later.
+pub(crate) fn mainline_ended(s: &MainlineService) -> bool {
+    lock(s).task.as_ref().is_none_or(JoinHandle::is_finished)
 }
 
 /// Unix time in ms.
@@ -184,10 +192,10 @@ pub(crate) fn clock(s: &MainlineService) -> u64 {
 }
 
 /// Reads until `close_mainline`. Errors belong to single packets, as in `dht_service`.
-async fn read_loop(s: Arc<MainlineService>) {
+async fn read_loop(s: Arc<MainlineService>, socket: Arc<UdpSocket>) {
     let mut buf = vec![0u8; BENCODE_MAX + 1]; // a longer packet does not count
     loop {
-        match s.socket.recv_from(&mut buf).await {
+        match socket.recv_from(&mut buf).await {
             Ok((n, SocketAddr::V4(from))) => receive(&s, &buf[..n], from),
             Ok(_) => {}
             Err(_) => tokio::time::sleep(Duration::from_millis(1)).await,
@@ -256,6 +264,17 @@ impl Drop for Waiting<'_> {
     }
 }
 
+/// May a request go to this address? The last check before the socket, wherever the address comes
+/// from: a node on loopback asks only loopback, every other one only public addresses.
+fn may_ask(loopback: bool, ip: Ipv4Addr) -> bool {
+    let only = if loopback {
+        SCOPE_LOOPBACK
+    } else {
+        SCOPE_PUBLIC
+    };
+    ip_scope(ip.into()) == only
+}
+
 /// Sends a request showing the ID `id` and waits for the answer. `None`: no answer in time, an
 /// error, or not from the node that was meant. The table learns how a request ended.
 pub async fn mainline_ask(
@@ -276,22 +295,22 @@ pub(crate) async fn mainline_ask_for(
     q: &MainlineQuery,
     wanted: &Weak<()>,
 ) -> Option<MainlineReply> {
-    if !turn(s, wanted).await {
+    if !may_ask(s.loopback, to.ip) || !turn(s, wanted).await {
         return None;
     }
     let addr = SocketAddrV4::new(to.ip, to.port);
     let txid = random();
     let (done, answer) = oneshot::channel();
-    {
+    let socket = {
         let mut st = lock(s);
-        if st.closed {
-            return None;
-        }
+        let socket = st.socket.clone()?; // closed
         st.open.insert(txid, Open { addr, done });
-    }
+        socket
+    };
     let _waiting = Waiting(s, txid);
     let packet = encode_mainline_query(&txid, id, q);
-    let _ = s.socket.send_to(&packet, addr).await; // not sent counts like no answer
+    let _ = socket.send_to(&packet, addr).await; // not sent counts like no answer
+    drop(socket);
     let deadline = s.options.timeout.unwrap_or(MAINLINE_TIMEOUT);
     let reply = tokio::time::timeout(deadline, answer).await;
     let reply = reply.ok().and_then(Result::ok).flatten();
@@ -367,6 +386,54 @@ mod tests {
         for i in MAINLINE_RATE..at.len() {
             assert!(at[i] - at[i - MAINLINE_RATE] >= 1000);
         }
+    }
+
+    #[tokio::test]
+    async fn only_addresses_of_the_own_side_are_asked() {
+        for (loopback, ip, ok) in [
+            (true, [127, 0, 0, 1], true),
+            (true, [203, 0, 113, 9], false),
+            (true, [192, 168, 1, 5], false),
+            (false, [203, 0, 113, 9], true),
+            (false, [127, 0, 0, 1], false),
+            (false, [192, 168, 1, 5], false),
+        ] {
+            assert_eq!(may_ask(loopback, ip.into()), ok, "{loopback} {ip:?}");
+        }
+        let o = MainlineServiceOptions {
+            ips: vec![Ipv4Addr::LOCALHOST.into()],
+            timeout: Some(Duration::from_millis(50)),
+            ..Default::default()
+        };
+        let s = start_mainline(o).unwrap();
+        for (ip, sent) in [([203, 0, 113, 9], 0), ([127, 0, 0, 1], 1)] {
+            let to = MainlineAddress {
+                ip: ip.into(),
+                port: 9,
+                id: None,
+            };
+            let r = mainline_ask(&s, &to, &mainline_random_id(), &MainlineQuery::Ping).await;
+            assert!(r.is_none());
+            assert_eq!(lock(&s).sent.len(), sent, "{ip:?}");
+        }
+        close_mainline(&s);
+    }
+
+    /// Also while somebody still has the service.
+    #[tokio::test]
+    async fn the_port_is_free_after_closing() {
+        let mut o = MainlineServiceOptions {
+            ips: vec![Ipv4Addr::LOCALHOST.into()],
+            ..Default::default()
+        };
+        let s = start_mainline(o.clone()).unwrap();
+        o.port = s.port;
+        assert!(start_mainline(o.clone()).is_err(), "taken");
+        close_mainline(&s);
+        while !mainline_ended(&s) {
+            tokio::time::sleep(Duration::from_millis(1)).await;
+        }
+        close_mainline(&start_mainline(o).unwrap());
     }
 
     #[test]

@@ -2,7 +2,7 @@
 //! node.json means for the client in `mainline_service` and the loop in `mainline_run`. Part of
 //! `run`. Same rules as `js/src/mainline-node.ts` and `go/mainline_node.go`.
 
-use std::net::SocketAddr;
+use std::net::IpAddr;
 use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
@@ -65,13 +65,13 @@ pub(crate) struct NodeMainlineOptions<'a> {
     pub test: MainlineTest,
 }
 
-/// Starts Mainline for the node: `bound` are its TCP addresses, `announce` those of its record;
-/// only public ones go out. `None` with `"mainline": false`: then there is no UDP socket and no
-/// name is looked up.
+/// Starts Mainline for the node: `ips` are those of all its listeners, also of WebSocket,
+/// `announce` the addresses of its record; only public ones go out. `None` with
+/// `"mainline": false`: then there is no UDP socket and no name is looked up.
 pub(crate) fn start_node_mainline(
     c: &NodeConfigFile,
     identity: &Identity,
-    bound: &[SocketAddr],
+    ips: &[IpAddr],
     o: NodeMainlineOptions,
 ) -> Result<Option<Arc<NodeMainline>>, String> {
     let m = &c.mainline;
@@ -80,7 +80,7 @@ pub(crate) fn start_node_mainline(
     }
     let own = create_identity(&identity.seed, identity.profile).map_err(|e| e.to_string())?;
     let service = start_mainline(MainlineServiceOptions {
-        ips: bound.iter().map(SocketAddr::ip).collect(),
+        ips: ips.to_vec(),
         port: m.port.unwrap_or(0),
         now: o.now,
         clock: o.test.clock,

@@ -7,7 +7,7 @@
 //! search for the own entry anyway, the nodes keep it for two hours, and it goes out every hour.
 
 use std::collections::{BTreeMap, VecDeque};
-use std::net::{IpAddr, Ipv4Addr};
+use std::net::IpAddr;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
@@ -28,7 +28,7 @@ use crate::dial_limits::Random;
 use crate::identity::{Identity, PeerId};
 use crate::mainline_cache::load_mainline_cache;
 use crate::mainline_entry::{
-    create_mainline_entry, mainline_key, mainline_target, open_mainline_entry,
+    create_mainline_entry, mainline_fits, mainline_key, mainline_target, open_mainline_entry,
 };
 use crate::mainline_lookup::{MainlineTake, mainline_find};
 use crate::mainline_message::MainlineQuery;
@@ -42,6 +42,8 @@ pub const MAINLINE_PUBLISH_MS: u64 = 3_600_000;
 /// Without a search for this long there is one for a random target, so that the contacts stay
 /// fresh.
 pub const MAINLINE_REFRESH_MS: u64 = 3_600_000;
+/// How long the names of the start contacts may take, all together.
+pub const MAINLINE_DNS: Duration = Duration::from_secs(5);
 
 /// What `start_mainline_run` needs besides the client.
 pub struct MainlineRunOptions {
@@ -69,6 +71,8 @@ struct RunState {
     seqs: BTreeMap<u32, u64>,
     /// The addresses in the last own entry.
     addrs: Vec<Vec<u8>>,
+    /// They fit into no entry: nothing goes out until they change.
+    too_large: bool,
     /// Contacts from `mainline.cache`, the ID in `peer_id`.
     cached: Vec<DhtCached>,
     /// Attempts in a row without a contact, and when the next one is due (clock).
@@ -108,6 +112,7 @@ pub fn start_mainline_run(
             published: 0,
             seqs: BTreeMap::new(),
             addrs: Vec::new(),
+            too_large: false,
             cached,
             fails: 0,
             retry: at,
@@ -156,6 +161,8 @@ pub struct MainlineRunStatus {
     pub contacts: usize,
     /// Nodes that took the last own entry.
     pub published: usize,
+    /// The own addresses fit into no entry, so nothing goes out.
+    pub too_large: bool,
 }
 
 /// State for `admin.status` (DH24).
@@ -166,6 +173,7 @@ pub fn mainline_run_status(r: &MainlineRun) -> MainlineRunStatus {
         state: st.state,
         contacts,
         published: st.published,
+        too_large: st.too_large,
     }
 }
 
@@ -228,29 +236,52 @@ async fn tick(r: &MainlineRun) {
     }
 }
 
-/// The IPv4 addresses of a start contact. On loopback no name is looked up.
-async fn resolve(s: &MainlineService, text: &str) -> Vec<MainlineAddress> {
-    let Some((host, port)) = text.rsplit_once(':') else {
-        return Vec::new();
-    };
-    let Ok(port) = port.parse::<u16>() else {
-        return Vec::new();
-    };
-    let at = |ip: Ipv4Addr| MainlineAddress { ip, port, id: None };
-    if let Ok(ip) = host.parse() {
-        return vec![at(ip)];
+/// Asks the system, for IPv4 and IPv6: the standard library cannot ask only for IPv4 (ML19).
+async fn system_lookup(host: String) -> Vec<IpAddr> {
+    let all = tokio::net::lookup_host((host.as_str(), 0)).await;
+    all.map_or_else(|_| Vec::new(), |all| all.map(|a| a.ip()).collect())
+}
+
+/// The IPv4 addresses of the start contacts, in their order. All names are looked up at the same
+/// time; one without an answer after `timeout` is left out. On loopback no name is looked up.
+async fn resolve<F>(
+    loopback: bool,
+    contacts: &[String],
+    lookup: impl Fn(String) -> F,
+    timeout: Duration,
+) -> Vec<MainlineAddress>
+where
+    F: Future<Output = Vec<IpAddr>> + Send + 'static,
+{
+    let mut found = vec![Vec::new(); contacts.len()];
+    let mut names = JoinSet::new();
+    for (i, text) in contacts.iter().enumerate() {
+        let Some((host, port)) = text.rsplit_once(':') else {
+            continue;
+        };
+        let Ok(port) = port.parse::<u16>() else {
+            continue;
+        };
+        let v4 = move |ip: &IpAddr| match *ip {
+            IpAddr::V4(ip) => Some(MainlineAddress { ip, port, id: None }),
+            IpAddr::V6(_) => None,
+        };
+        if let Ok(ip) = host.parse() {
+            found[i].extend(v4(&ip));
+        } else if !loopback {
+            let ips = tokio::time::timeout(timeout, lookup(host.into()));
+            names.spawn(async move {
+                let ips = ips.await.unwrap_or_default();
+                (i, ips.iter().filter_map(v4).collect())
+            });
+        }
     }
-    if s.loopback {
-        return Vec::new();
+    while let Some(done) = names.join_next().await {
+        if let Ok((i, list)) = done {
+            found[i] = list;
+        }
     }
-    let Ok(all) = tokio::net::lookup_host((host, port)).await else {
-        return Vec::new();
-    };
-    let v4 = |ip: IpAddr| match ip {
-        IpAddr::V4(ip) => Some(at(ip)),
-        IpAddr::V6(_) => None,
-    };
-    all.filter_map(|a| v4(a.ip())).collect()
+    found.concat()
 }
 
 /// Asks the start contacts until enough have answered: those of `mainline.cache`, then those of
@@ -267,11 +298,14 @@ async fn ask_start(r: &MainlineRun) {
     };
     let answers = ask_some(s, cached.iter().filter_map(of).collect(), 0).await;
     if answers < DHT_START_CONTACTS {
-        let mut list = VecDeque::new();
-        for b in &r.options.bootstrap {
-            list.extend(resolve(s, b).await);
-        }
-        ask_some(s, list, answers).await;
+        let list = resolve(
+            s.loopback,
+            &r.options.bootstrap,
+            system_lookup,
+            MAINLINE_DNS,
+        )
+        .await;
+        ask_some(s, list.into(), answers).await;
     }
 }
 
@@ -314,9 +348,10 @@ async fn publish(r: &MainlineRun) {
         let mut st = lock(r);
         if addrs != st.addrs {
             st.addrs = addrs.clone();
+            st.too_large = !addrs.is_empty() && !mainline_fits(&id.peer_id, k_net, &addrs);
             dht_schedule_changed(&mut st.schedule, at, dice(r));
         }
-        if addrs.is_empty() {
+        if addrs.is_empty() || st.too_large {
             st.published = 0;
             return;
         }
@@ -387,5 +422,41 @@ fn save(r: &MainlineRun, st: &mut RunState) {
     st.cached = dht_cache_merge(&contacts, &st.cached, now(s));
     if let Some(f) = &r.options.cache {
         let _ = save_dht_cache(f, &st.cached);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const TIMEOUT: Duration = Duration::from_millis(200);
+
+    async fn lookup(host: String) -> Vec<IpAddr> {
+        match host.as_str() {
+            "good" => ["192.0.2.1", "2001:db8::1", "192.0.2.2"]
+                .map(|ip| ip.parse().unwrap())
+                .to_vec(),
+            "bad" => Vec::new(),
+            _ => std::future::pending().await,
+        }
+    }
+
+    async fn find(loopback: bool, contacts: &[&str]) -> Vec<String> {
+        let contacts: Vec<String> = contacts.iter().map(|c| c.to_string()).collect();
+        let list = resolve(loopback, &contacts, lookup, TIMEOUT).await;
+        let text = |a: &MainlineAddress| format!("{}:{}", a.ip, a.port);
+        list.iter().map(text).collect()
+    }
+
+    /// All at once, and one without an answer does not hold up the others.
+    #[tokio::test]
+    async fn names_of_start_contacts() {
+        let start = std::time::Instant::now();
+        let all = ["slow:1", "192.0.2.9:5", "slower:2", "bad:3", "good:4"];
+        let found = find(false, &all).await;
+        assert_eq!(found, ["192.0.2.9:5", "192.0.2.1:4", "192.0.2.2:4"]);
+        assert!(start.elapsed() < TIMEOUT * 19 / 10, "one after the other");
+        let found = find(true, &["127.0.0.1:5", "good:4"]).await;
+        assert_eq!(found, ["127.0.0.1:5"], "on loopback nobody asks for a name");
     }
 }

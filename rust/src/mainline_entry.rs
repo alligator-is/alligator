@@ -54,8 +54,15 @@ pub(crate) fn fill_mainline_packet(packet: &[u8]) -> Result<Vec<u8>, String> {
     Ok(out)
 }
 
+/// Do these addresses fit into an entry? Its size depends on nothing but them, so that nobody has
+/// to search first.
+pub fn mainline_fits(peer: &PeerId, k_net: &[u8], addrs: &[Vec<u8>]) -> bool {
+    let packet = pkarr_packet(&z32_encode(&[0; 32]), peer, k_net, addrs, &[0; 12]);
+    packet.and_then(|p| fill_mainline_packet(&p)).is_ok()
+}
+
 /// The own entry for a day. `seq` is the time in µs as with pkarr, `nonce` 12 random bytes; the
-/// caller picks only public addresses. Fails if there are too many.
+/// caller picks only public addresses. Fails if they do not fit (`mainline_fits`).
 pub fn create_mainline_entry(
     id: &Identity,
     k_net: &[u8],

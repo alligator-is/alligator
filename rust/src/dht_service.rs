@@ -342,12 +342,15 @@ pub fn close_dht(s: &DhtService) {
     st.closed = true;
     st.verify = None; // ends its checks
     st.sockets.clear();
-    for t in st.tasks.drain(..) {
-        t.abort();
-    }
+    st.tasks.iter().for_each(JoinHandle::abort);
     for (_, o) in st.open.drain() {
         let _ = o.done.send(Err(DhtAskError::Closed));
     }
+}
+
+/// Are the ports free after `close_dht`? The ended tasks let go of the sockets a moment later.
+pub(crate) fn dht_ended(s: &DhtService) -> bool {
+    lock(s).tasks.iter().all(JoinHandle::is_finished)
 }
 
 pub(crate) fn lock(s: &DhtService) -> MutexGuard<'_, State> {
