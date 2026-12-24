@@ -341,14 +341,18 @@ func (relayAddr) String() string  { return "relay" }
 
 // relayConn is a byte stream over the items of an own duplex call (R7).
 type relayConn struct {
-	s      *Stream
-	recv   chan []byte
-	rest   []byte
-	mu     sync.Mutex
-	rdl    time.Time
-	wdl    time.Time
-	sent   bool // own end sent (empty item)
-	got    bool // end of the other side received
+	s    *Stream
+	recv chan []byte
+	rest []byte
+	mu   sync.Mutex
+	rdl  time.Time
+	wdl  time.Time
+	sent bool // own end sent (empty item)
+	got  bool // end of the other side received
+	// setup: of a connection being set up, whose reason relayConnectThen waits for (RF6) as long
+	// as nothing was heard from the other side; it ends the call then
+	setup  bool
+	heard  bool
 	closed chan struct{}
 	once   sync.Once
 	// onEnd runs once the connection is closed and nothing comes in anymore
@@ -363,6 +367,11 @@ func newRelayConn(s *Stream) *relayConn {
 		defer close(c.recv)
 		for {
 			v, err := StreamRecv(context.Background(), s)
+			if err == nil {
+				c.mu.Lock()
+				c.heard = true
+				c.mu.Unlock()
+			}
 			b, ok := v.([]byte)
 			if err != nil || !ok || len(b) == 0 {
 				if err == nil && ok {
@@ -479,9 +488,9 @@ func (c *relayConn) Close() error {
 	c.once.Do(func() {
 		close(c.closed)
 		c.mu.Lock()
-		both := c.sent && c.got
+		keep := c.sent && c.got || c.setup && !c.heard
 		c.mu.Unlock()
-		if !both {
+		if !keep {
 			StreamCancel(c.s) // hard end: the relay ends the other side too
 		}
 		if c.onEnd != nil {
@@ -571,13 +580,16 @@ func relayConnectThen(ctx context.Context, relay *RPCConn, cfg HandshakeConfig, 
 		active++
 		mu.Unlock()
 		c.onEnd = release
+		c.mu.Lock()
+		c.setup = true
+		c.mu.Unlock()
 		return c, nil
 	}, cfg, local)
 	if err != nil {
-		// if the relay did not connect, the error says why (RF6)
+		// if the relay did not connect, the error says why (RF6), perhaps a moment later
 		at := err
 		if last != nil {
-			at = streamError(last)
+			at = lateError(ctx, last)
 		}
 		if why := relayRefusal(relay, at); why != nil {
 			err = why

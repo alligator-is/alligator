@@ -9,7 +9,7 @@
 import { concatBytes } from "./bytes.ts";
 import { byteSocket } from "./bytesocket.ts";
 import { alligatorError } from "./errors.ts";
-import { openRelayed, relayRefusal, watchRelaying, type Relaying } from "./guests.ts";
+import { lateRefusal, openRelayed, watchRelaying, type Relaying } from "./guests.ts";
 import type { Hello } from "./hello.ts";
 import { createIdentity, parsePeerIdText, peerIdProfile, peerIdText, type PeerId, type Profile } from "./identity.ts";
 import { isWebSocket, parseMultiaddr, relayBase, webSocketTarget, HAPPY_EYEBALLS_MS } from "./multiaddr.ts";
@@ -232,10 +232,11 @@ export function browserWsOpener(url: string): Opener {
 /** Largest item of a relayed stream (as relay.ts, 13.3). */
 const RELAY_CHUNK = 16 * 1024;
 
-/** Bytes over the items of an own duplex call through a relay (R7), as `relaySocket` without Node. */
+/** Bytes over the items of an own duplex call through a relay (R7), as `relaySocket` with `setup` without Node. */
 function streamSocket(opened: Promise<Stream>, onEnd: () => void) {
 	let sent = false;
 	let got = false;
+	let heard = false;
 	let chain = Promise.resolve();
 	let paused = false;
 	let more: (() => void) | undefined;
@@ -271,7 +272,7 @@ function streamSocket(opened: Promise<Stream>, onEnd: () => void) {
 			chain.catch(() => {});
 		},
 		destroy() {
-			if (!(sent && got)) opened.then(streamCancel, () => {});
+			if (!(sent && got) && heard) opened.then(streamCancel, () => {}); // otherwise `lateRefusal` does
 			done();
 		},
 		pause() {
@@ -287,7 +288,9 @@ function streamSocket(opened: Promise<Stream>, onEnd: () => void) {
 		const s = await opened;
 		for (;;) {
 			const r = await streamRecv(s);
-			if (r.done || !(r.value instanceof Uint8Array)) break;
+			if (r.done) break;
+			heard = true;
+			if (!(r.value instanceof Uint8Array)) break;
 			if (r.value.length === 0) {
 				got = true;
 				await finish();
@@ -388,7 +391,7 @@ async function viaRelay(base: Uint8Array, relay: PeerId, cfg: HandshakeConfig, l
 		if (active === 0) closeRpc(rc);
 		return sc;
 	} catch (e) {
-		const why = relayRefusal(rc, last);
+		const why = await lateRefusal(rc, last, signal);
 		closeRpc(rc);
 		throw why ?? e;
 	}

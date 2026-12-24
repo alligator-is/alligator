@@ -10,23 +10,25 @@
 use crate::Hello;
 use crate::cbor::Value;
 use crate::guests::{
-    GUEST_LIMITS, GuestBook, GuestLimits, NO_RESERVATION, NOT_ACCEPTED, Relaying, guest_attempt,
-    guest_book, guest_enter, guest_leave, open_relayed, relay_refusal, sweep_guests,
+    GUEST_LIMITS, GuestBook, GuestLimits, NO_RESERVATION, NOT_ACCEPTED, RELAY_REASON_WAIT,
+    Relaying, guest_attempt, guest_book, guest_enter, guest_leave, open_relayed, relay_refusal,
+    sweep_guests,
 };
 use crate::identity::{PeerId, parse_peer_id};
 use crate::limits::{NodeShared, serve_conn_relayed};
 use crate::manifest::{KIND_DUPLEX, KIND_OUTPUT};
 use crate::noise::HandshakeConfig;
 use crate::rpc::{
-    CODE_BAD_REQUEST, CODE_NOT_FOUND, CODE_TOO_MANY, CODE_UNREACHABLE, Call, CallError, Input,
-    Output, RpcConn, ServiceMethod, Stream, call_error, close_rpc, input_next, open_stream_name,
-    output_send, stream_close_send, stream_handler, stream_recv, stream_send,
+    CODE_BAD_REQUEST, CODE_NOT_FOUND, CODE_TOO_MANY, CODE_UNREACHABLE, Call, CallError, EntryRef,
+    Input, Output, RpcConn, ServiceMethod, Stream, call_error, close_rpc, input_next,
+    open_stream_name, output_send, stream_close_send, stream_handler, stream_recv, stream_send,
 };
 use crate::rpc_access::rest_admission;
+use crate::rpc_outbound::cancel_entry;
 use crate::schema::json_value;
 use crate::transport::{BoxStream, SecureConn, TransportError, connect_hello_with};
 use std::collections::HashMap;
-use std::sync::atomic::{AtomicI64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicI64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -372,6 +374,11 @@ pub(crate) fn relay_methods_of(state: Arc<Mutex<RelayState>>) -> Vec<ServiceMeth
 
 /// A byte stream over the items of an own duplex call (R7), for a handshake on it.
 pub fn relay_stream(s: Stream) -> BoxStream {
+    relay_stream_heard(s, Arc::default())
+}
+
+/// `relay_stream`; `heard` is set with the first item of the other side.
+fn relay_stream_heard(s: Stream, heard: Arc<AtomicBool>) -> BoxStream {
     let (app, pumps) = tokio::io::duplex(4 * RELAY_CHUNK);
     let (mut rd, mut wr) = tokio::io::split(pumps);
     let s = Arc::new(s);
@@ -398,7 +405,11 @@ pub fn relay_stream(s: Stream) -> BoxStream {
     });
     let inb = tokio::spawn(async move {
         loop {
-            match stream_recv(&s2).await {
+            let item = stream_recv(&s2).await;
+            if matches!(item, Ok(Some(_))) {
+                heard.store(true, Ordering::Relaxed);
+            }
+            match item {
                 Ok(Some(Value::Bytes(b))) if !b.is_empty() => {
                     if wr.write_all(&b).await.is_err() {
                         break;
@@ -442,6 +453,14 @@ pub async fn relay_connect_owned(
 type EndFuture =
     std::pin::Pin<Box<dyn std::future::Future<Output = Result<Value, CallError>> + Send>>;
 
+/// The call of one attempt to connect through a relay.
+struct Attempt {
+    entry: EntryRef,
+    end: EndFuture,
+    /// anything came from the target
+    heard: Arc<AtomicBool>,
+}
+
 /// `relay_connect`; `after` runs once when the attempt failed or its inner connection has
 /// ended (PLANUNG U7, VM6c).
 pub async fn relay_connect_then(
@@ -451,9 +470,9 @@ pub async fn relay_connect_then(
     after: Option<Box<dyn FnOnce() + Send>>,
 ) -> Result<SecureConn, TransportError> {
     let target = cfg.remote.ok_or(TransportError::Handshake)?.clone();
-    // of the last attempt: how opening went, and its end
+    // the last attempt, and how opening it went
     let open = Arc::new(Mutex::new(Relaying::Opening));
-    let last: Arc<Mutex<Option<EndFuture>>> = Arc::default();
+    let last: Arc<Mutex<Option<Attempt>>> = Arc::default();
     let r = connect_hello_with(
         || {
             let (relay, target) = (relay.clone(), target.clone());
@@ -470,39 +489,43 @@ pub async fn relay_connect_then(
                     }
                 };
                 *open.lock().unwrap() = Relaying::Open;
-                *last.lock().unwrap() = Some(Box::pin(crate::rpc::stream_end(&s)));
-                Ok((relay_stream(s), None))
+                let heard = Arc::<AtomicBool>::default();
+                *last.lock().unwrap() = Some(Attempt {
+                    entry: s.e.clone(),
+                    end: Box::pin(crate::rpc::stream_end(&s)),
+                    heard: heard.clone(),
+                });
+                Ok((relay_stream_heard(s, heard), None))
             }
         },
         cfg,
         hello,
     )
     .await;
-    let mut end = last.lock().unwrap().take();
+    let mut last = last.lock().unwrap().take();
     let r = match r {
         Ok(sc) => Ok(sc),
         Err(e) => {
-            // if the relay did not connect, the error says why (RF6)
-            if let Some(end) = end.as_mut()
-                && let Some(Err(e)) = std::future::poll_fn(|cx| {
-                    std::task::Poll::Ready(match end.as_mut().poll(cx) {
-                        std::task::Poll::Ready(r) => Some(r),
-                        std::task::Poll::Pending => None,
-                    })
-                })
-                .await
-            {
-                *open.lock().unwrap() = Relaying::Failed(e);
+            // if the relay did not connect, the error says why (RF6), perhaps a moment later
+            if let Some(a) = last.as_mut() {
+                let wait = match a.heard.load(Ordering::Relaxed) {
+                    true => Duration::ZERO,
+                    false => RELAY_REASON_WAIT,
+                };
+                if let Ok(Err(e)) = tokio::time::timeout(wait, &mut a.end).await {
+                    *open.lock().unwrap() = Relaying::Failed(e);
+                }
+                cancel_entry(relay, &a.entry); // hard end: the relay ends the other side too
             }
             let why = relay_refusal(relay, &open.lock().unwrap());
             Err(why.map_or(e, TransportError::Relay))
         }
     };
     if let Some(after) = after {
-        match (&r, end) {
-            (Ok(_), Some(end)) => {
+        match (&r, last) {
+            (Ok(_), Some(a)) => {
                 tokio::spawn(async move {
-                    let _ = end.await;
+                    let _ = a.end.await;
                     after();
                 });
             }
