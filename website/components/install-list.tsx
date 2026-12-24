@@ -9,7 +9,7 @@ export function InstallList({ lang }: { lang: string }) {
 		<ul className="install">
 			{INSTALL.map((i) => (
 				<li key={i.id}>
-					<CodeBlock label={t.install[i.id].label} code={i.command} copy={t.code.copy} copied={t.code.copied} />
+					<CodeBlock label={t.install[i.id].label} code={i.command} lang="shell" copy={t.code.copy} copied={t.code.copied} />
 					<p className="install-note">{t.install[i.id].note}</p>
 				</li>
 			))}

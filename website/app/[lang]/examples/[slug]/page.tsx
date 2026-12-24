@@ -3,6 +3,7 @@ import type { Metadata } from "next"
 import Link from "next/link"
 import { notFound } from "next/navigation"
 import { CodeBlock } from "@/components/code-block"
+import { langOf } from "@/lib/code"
 import { InlineCode } from "@/components/inline-code"
 import { alternates, dict, fill } from "@/lib/i18n"
 import { BEFORE_RELEASE, EXAMPLES, findExample, GITIGNORE, type Code, type Step } from "@/lib/examples"
@@ -53,7 +54,7 @@ export default async function ExamplePage({ params }: Props) {
 					<InlineCode text={words.text} />
 				</p>
 			)}
-			{s.code?.map((c, i) => <CodeBlock key={i} label={label(c)} code={c.text} {...copy} />)}
+			{s.code?.map((c, i) => <CodeBlock key={i} label={label(c)} code={c.text} lang={c.file ? langOf(c.file) : "shell"} {...copy} />)}
 			{s.output && <CodeBlock label={t.output} code={s.output} {...copy} />}
 		</section>
 	)
@@ -86,7 +87,7 @@ export default async function ExamplePage({ params }: Props) {
 							<p>
 								<InlineCode text={t.needs[n]} />
 							</p>
-							{code && <CodeBlock label="Shell" code={code} {...copy} />}
+							{code && <CodeBlock label="Shell" lang="shell" code={code} {...copy} />}
 						</div>
 					)
 				})}
