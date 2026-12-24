@@ -6292,7 +6292,7 @@ Entscheid des Nutzers: ein Repository (Monorepo), daraus mehrere Pakete. Bis der
     - Post-Quanten: der hybride Handshake mit ML-KEM-768 (SPEC 4.1) und die Siegel der Roots mit ML-DSA-65;
     - Noise: die eigene Umsetzung in TypeScript, dazu der Zugriff auf die Split-Schlüssel in Rust (`snow`, `risky-raw-split`).
     - Vorschlag, noch nicht entschieden: auch die verdeckten Schlüssel der DHT (4d.0), weil das ebenfalls eigener Kryptocode ist.
-    - Entschieden 2026-12-24 vom Nutzer: Eine Alpha darf vorher erscheinen (PUB2). Die Bedingung gilt ab der Beta. Keine eigene Seite für Prüfer im Repository.
+    - Entschieden 2026-12-24 vom Nutzer: Eine Alpha darf vorher erscheinen (PUB2). Die Bedingung gilt ab der Beta. Für Prüfer gibt es die Seite `spec/REVIEW.md` (Englisch): was geschützt ist und was nicht, wo man zuerst liest, zehn Fragen.
     - Offen: wer prüft, Kosten und Termin.
   - Abläufe für Prüfen und Veröffentlichen über GitHub Actions (CI1); mit Trusted Publishing braucht es für npm und crates.io kein Token auf dem Rechner.
 
@@ -7151,7 +7151,8 @@ Alpha, nach LF und vor NR1, weil die Bibliotheken eine Funktion verlieren (`invi
 - **Fällt weg:** die Zahl in den drei Sprachen, in Admin-Antworten und Auskunft, in Befehl, App, Vorlagen, Beispiel, Website,
   Vektoren und SPEC 2; in der App auch der Schalter zum Bestätigen.
 - **Neu:** Beim Erstellen steht, wie man eine Einladung weitergibt: als QR-Code vom Bildschirm oder über einen Messenger mit
-  Ende-zu-Ende-Verschlüsselung, bei Servern über SSH. SPEC 2 sagt offen, dass der Schutz am Weg der Einladung hängt.
+  Ende-zu-Ende-Verschlüsselung, bei Servern über SSH. SPEC 2 und `spec/REVIEW.md` („What it does not protect“)
+  sagen offen, dass der Schutz am Weg der Einladung hängt.
 - **Prüfung:** Tests in TS, Go und Rust, Vektoren, Interop mit einem Knoten der alten Fassung, `node scripts/invite-check.ts`.
 
 ### SG Grafiken in der Spezifikation (2026-12-24, SPEC 0.138 bis 0.141)

@@ -10,7 +10,7 @@ who may call what. There are three native implementations (TypeScript, Go, Rust)
 
 | Folder | Content |
 |---|---|
-| `spec/` | `SPEC.md` (specification), `SPEC.en.md`, `SPEC.fr.md`, `SPEC.it.md`, `SPEC.es.md` (translations), `PLANUNG.md` (plan, findings, decisions), `uebersicht.html`, `vectors/` (test vectors) |
+| `spec/` | `SPEC.md` (specification), `SPEC.en.md`, `SPEC.fr.md`, `SPEC.it.md`, `SPEC.es.md` (translations), `PLANUNG.md` (plan, findings, decisions), `REVIEW.md` (page for reviewers, English), `uebersicht.html`, `vectors/` (test vectors) |
 | `js/` | TypeScript library, npm package `alligator`, tests as `*.test.ts` next to the code |
 | `go/` | Go module `alligator.is/go` (package `alligator`), programs in `go/cmd/` (e.g. `alligator-node`) |
 | `rust/` | Rust library, crate `alligator-is` (in code `alligator`), tests in `rust/tests/` |

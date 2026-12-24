@@ -10,7 +10,7 @@ Biscuit-Tokens bestimmen, wer was aufrufen darf. Es gibt drei native Umsetzungen
 
 | Ordner | Inhalt |
 |---|---|
-| `spec/` | `SPEC.md` (Spezifikation), `SPEC.en.md`, `SPEC.fr.md`, `SPEC.it.md`, `SPEC.es.md` (Übersetzungen), `PLANUNG.md` (Plan, Befunde, Entscheide), `uebersicht.html`, `vectors/` (Testvektoren) |
+| `spec/` | `SPEC.md` (Spezifikation), `SPEC.en.md`, `SPEC.fr.md`, `SPEC.it.md`, `SPEC.es.md` (Übersetzungen), `PLANUNG.md` (Plan, Befunde, Entscheide), `REVIEW.md` (Seite für Prüfer, Englisch), `uebersicht.html`, `vectors/` (Testvektoren) |
 | `js/` | TypeScript-Bibliothek, npm-Paket `alligator`, Tests als `*.test.ts` neben dem Code |
 | `go/` | Go-Modul `alligator.is/go` (Paket `alligator`), Programme in `go/cmd/` (u. a. `alligator-node`) |
 | `rust/` | Rust-Bibliothek, Crate `alligator-is` (im Code `alligator`), Tests in `rust/tests/` |

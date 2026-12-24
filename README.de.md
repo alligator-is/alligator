@@ -791,3 +791,6 @@ Phase 3b (Admin-API, Schritte in PLANUNG.md, Abschnitt 5b):
   Signatur des letzten: Wer ein Token hatte, konnte einen unsignierten Block davorsetzen. Dazu 17 neue
   Vektoren, zwei Abläufe mit echten Signaturen und ein Fuzz-Ziel, das unser Lesen mit der Bibliothek
   vergleicht. Echte Tokens sind nicht betroffen, alte und neue Knoten verstehen sich. SPEC 0.145.
+- Neu: `spec/REVIEW.md` (Englisch) für Leute, die Alligator prüfen wollen: was geschützt ist und was nicht, wo
+  man zuerst liest, welche Bibliotheken wir nutzen, wie getestet wird und zehn Fragen. `SECURITY.md` nennt den
+  Weg, eine Schwachstelle vertraulich zu melden.
