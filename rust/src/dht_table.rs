@@ -139,6 +139,25 @@ pub fn dht_usable(t: &DhtTable, node: &DhtNode) -> Option<DhtNode> {
     allowed.then_some(n)
 }
 
+/// The node in the table, not as replacement, if it is there under this address.
+pub(crate) fn dht_contact_of<'a>(t: &'a DhtTable, node: &DhtNode) -> Option<&'a DhtTableContact> {
+    let b = t.buckets.get(dht_common_bits(&t.self_id, &node.id))?;
+    let c = &b.contacts[index_of(&b.contacts, &node.id)?];
+    same_address(&c.node, &canonical(node)).then_some(c)
+}
+
+/// Drops all contacts but those that `keep` names, whatever they have answered before. Who has
+/// answered at another address, and replacements, take their place.
+pub(crate) fn dht_drop_contacts(t: &mut DhtTable, keep: impl Fn(&DhtNode) -> bool) {
+    let all = t.buckets.iter().flat_map(|b| &b.contacts);
+    let gone: Vec<DhtNode> = all.map(|c| c.node.clone()).filter(|n| !keep(n)).collect();
+    for n in gone {
+        for _ in 0..DHT_MAX_FAILS {
+            dht_failed(t, &n);
+        }
+    }
+}
+
 /// The /24 (IPv4) or /48 (IPv6) of a public address, for `per_subnet`; `None`: not limited.
 pub(crate) fn dht_subnet(ip: IpAddr) -> Option<Vec<u8>> {
     if ip_scope(ip) != SCOPE_PUBLIC {

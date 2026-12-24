@@ -199,6 +199,7 @@ const STORES: Record<string, string> = {
 	"dht-service.open": "own requests, at most seconds",
 	"dht-service.pings": "own requests, at most seconds",
 	"dht-service.asked": "addresses asked, without a peer ID, 5 min",
+	"dht-service.silent": "IDs of contacts, deleted with the contact",
 	"dht-store.entries": "entries for others: the node cannot tell whose they are",
 	"dht-store.sources": COUNT,
 	"dht-verify.peers": "dht-verify; its tokens are under tokens until the connection ends",

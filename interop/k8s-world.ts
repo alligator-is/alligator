@@ -169,6 +169,8 @@ export type SetOptions = {
 	/** Another `dht` in node.json, another `appKey`. */
 	dht?: Json | false;
 	appKey?: string;
+	/** More labels of the pods, for another Service. */
+	labels?: Record<string, string>;
 };
 
 /** The Service of the guide with this name for the pods of a world. */
@@ -197,7 +199,7 @@ export async function setOf(w: World, name: string, o: SetOptions): Promise<Json
 	delete s.spec.volumeClaimTemplates;
 	Object.assign(s.spec, { serviceName: w.service, replicas: o.replicas, selector: { matchLabels: labels } });
 	if (o.parallel === false) delete s.spec.podManagementPolicy;
-	s.spec.template.metadata = { labels };
+	s.spec.template.metadata = { labels: { ...labels, ...o.labels } };
 	const pod = s.spec.template.spec as Json;
 	const [first, main] = [pod.initContainers[0], pod.containers[0]] as [Json, Json];
 	const work = { name: "work", mountPath: "/work" };
@@ -331,6 +333,9 @@ export async function everyone(w: World, from: Node[], to: Node[], command: "loo
 }
 export const complete = (f: Found) => f.found === f.asked;
 export const short = (f: Found) => ({ found: `${f.found}/${f.asked}`, medianMs: f.medianMs, maxMs: f.maxMs, ...(f.wrong.length ? { wrong: f.wrong.slice(0, 5) } : {}) });
+
+/** Puts the clocks of all nodes forward, to `ms` from the real time: waiting times end so much earlier. */
+export const later = (w: World, ms: number) => Promise.all(w.nodes.map((n) => ask(w, n, `later ${Math.round(ms)}`)));
 
 /** Counters of a pod since it exists (k8s-pod.sh); reading them causes no traffic there. */
 export type Bytes = { ipIn: number; ipOut: number; udpIn: number; udpOut: number; tcpIn: number; tcpOut: number; ethIn: number; ethOut: number };

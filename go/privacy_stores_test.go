@@ -285,6 +285,7 @@ var knownStores = map[string]string{
 	"dht_service.open":      "own requests, at most seconds",
 	"dht_service.pings":     "own requests, at most seconds",
 	"dht_service.asked":     "addresses asked, without a peer ID, 5 min",
+	"dht_service.silent":    "IDs of contacts, deleted with the contact",
 	"dht_store.Entries":     "entries for others: the node cannot tell whose they are",
 	"dht_store.Sources":     storeCount,
 	"dht_verify.peers":      "dht-verify; its tokens are under tokens until the connection ends",

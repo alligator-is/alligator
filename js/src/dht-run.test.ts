@@ -5,11 +5,12 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test, type TestContext } from "node:test";
 import { parseAddressRecord } from "./addrrecord.ts";
-import { toHex } from "./bytes.ts";
+import { equalBytes, toHex } from "./bytes.ts";
 import { decodeDhtCache } from "./dht-cache.ts";
 import { createDhtEntry, dhtBlindKey, dhtNodeId, dhtTarget } from "./dht-entry.ts";
+import { dhtLookMs } from "./dht-kept.ts";
 import { dhtLookup, dhtFind } from "./dht-lookup.ts";
-import { closeDhtRun, DHT_GROWN_MS, dhtFewMs, dhtForgetPeer, dhtRunStatus, dhtWake, startDhtRun, type DhtRun, type DhtRunOptions } from "./dht-run.ts";
+import { closeDhtRun, DHT_GROWN_MS, dhtFewMs, dhtForgetPeer, dhtKnownPeer, dhtRunStatus, dhtWake, startDhtRun, type DhtRun, type DhtRunOptions } from "./dht-run.ts";
 import { closeDht, dhtAsk, dhtContactCount, dhtForget, dhtHint, dhtReach, startDht, type DhtService, type DhtServiceOptions } from "./dht-service.ts";
 import { dhtCompareDistance } from "./dht-table.ts";
 import { createIdentity, peerIdText } from "./identity.ts";
@@ -114,7 +115,7 @@ test("who has lost the others asks its start contacts again, not only the contac
 
 test("with enough contacts it asks the lost ones after an hour, so that two parts of a network meet again (DX19)", async (t) => {
 	let ms = 0;
-	const c = await run(t, 1, {}, { clock: () => ms });
+	const c = await run(t, 1, { addrs: () => [] }, { clock: () => ms }); // without an entry it asks nobody about it
 	const others = await Promise.all([2, 3, 4, 5, 6, 7, 8, 9, 10].map((n) => service(t, n)));
 	for (const s of others) await dhtReach(c.service, at(s));
 	await until("ready", () => dhtRunStatus(c).state === "ready" && dhtRunStatus(c).contacts === 9);
@@ -126,6 +127,77 @@ test("with enough contacts it asks the lost ones after an hour, so that two part
 	assert.equal(dhtRunStatus(c).contacts, 8);
 	ms++;
 	await until("it knows the lost one again", () => dhtRunStatus(c).contacts === 9);
+});
+
+/** C publishes at A and B, which ask nobody by themselves; with `random` 0 it looks after 4 min. It starts at noon (DX3). */
+async function owner(t: TestContext, clock: () => number, timeoutMs?: number) {
+	const now = () => 20_834 * DAY + 12 * 3_600_000 + clock();
+	const [a, b] = [await service(t, 1, { now }), await service(t, 2, { now })];
+	const bootstrap = [a, b].map((s) => `/ip4/127.0.0.1/udp/${s.port}`);
+	const c = await run(t, 3, { bootstrap, random: () => 0 }, { clock, now, server: () => false, ...(timeoutMs ? { timeoutMs } : {}) });
+	await until("published", () => c.published === 2 && c.placed.size === 1);
+	return { a, b, c, bootstrap };
+}
+
+test("servers that have lost its entry: the owner notices and publishes again (KU1)", async (t) => {
+	let ms = 0;
+	const { a, b, c } = await owner(t, () => ms);
+	const seq = c.seq;
+	for (const s of [a, b]) s.store.entries.clear(); // as after a restart
+	ms = 239_999;
+	await sleep(150);
+	assert.equal(a.store.entries.size, 0, "not before its time");
+	ms++;
+	await until("published again", () => a.store.entries.size === 1 && b.store.entries.size === 1);
+	await until("noted", () => c.placed.get(20_834)!.seq > seq);
+	assert.deepEqual([c.losses, c.look], [1, 240_000 + 240_000], "as soon again after the first loss");
+	const [first] = c.placed.get(20_834)!.takers;
+	const [empty, full] = equalBytes(first!.peerId, a.options.identity.peerId) ? [a, b] : [b, a];
+	empty.store.entries.clear();
+	ms = c.look;
+	await until("looked", () => c.losses === 0);
+	assert.deepEqual([empty.store.entries.size, full.store.entries.size], [0, 1], "one of two is enough");
+	assert.deepEqual([0, 1, 2, 9].map((n) => dhtLookMs(n, 0.5) / 60_000), [5, 5, 10, 45], "from the second on twice as long");
+});
+
+test("a server with its entry is to be forgotten (14.4)", async (t) => {
+	const { a, c } = await owner(t, () => 0);
+	const peer = a.options.identity.peerId;
+	dhtForget(c.service, peer); // no contact any more, only a server with the entry
+	c.cached = [];
+	assert.equal(dhtKnownPeer(c, peer)?.port, a.port);
+	assert.equal(dhtForgetPeer(c, peer), true);
+	assert.equal(dhtKnownPeer(c, peer), undefined);
+	assert.equal(dhtForgetPeer(c, peer), false);
+});
+
+test("a server with its entry that does not answer: the owner looks soon (KU1)", async (t) => {
+	let ms = 0;
+	const { a, b, c } = await owner(t, () => ms, 200);
+	b.store.entries.clear();
+	const at4 = at(a);
+	await closeDht(a);
+	await assert.rejects(dhtAsk(c.service, at4, { kind: "ping" }), { code: "dht-timeout" });
+	await until("noted", () => c.look === 60_000);
+	assert.equal(b.store.entries.size, 0, "a minute after the entry went out at the earliest");
+	ms = 60_000;
+	await until("published again", () => b.store.entries.size === 1);
+});
+
+test("all contacts are gone, the name of the start contacts leads to others: the node begins anew (KU2)", async (t) => {
+	let ms = 0;
+	const { a, b, c, bootstrap } = await owner(t, () => ms, 200);
+	await Promise.all([a, b].map(closeDht));
+	assert.equal(await find(c, 1), "none");
+	await until("tried", () => c.fails === 1);
+	assert.deepEqual([dhtRunStatus(c).state, dhtRunStatus(c).contacts], ["ready", 2], "it may be the own network");
+	const now = c.service.now;
+	const again = [await service(t, 1, { now }), await service(t, 4, { now })]; // one with the same key as before
+	bootstrap.splice(0, 2, ...again.map((s) => `/ip4/127.0.0.1/udp/${s.port}`));
+	ms = 5_000;
+	await until("published there", () => again.every((s) => s.store.entries.size === 1));
+	await until("only they are contacts", () => dhtRunStatus(c).contacts === 2 && c.placed.get(20_834)!.takers.length === 2);
+	assert.equal(dhtRunStatus(c).state, "ready");
 });
 
 test("new addresses go out at once, the later entry wins", async (t) => {

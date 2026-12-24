@@ -523,6 +523,10 @@ const STORES: &[(&str, &str)] = &[
         "addresses asked, without a peer ID, 5 min",
     ),
     (
+        "dht_service.silent",
+        "IDs of contacts, deleted with the contact",
+    ),
+    (
         "dht_store.entries",
         "entries for others: the node cannot tell whose they are",
     ),

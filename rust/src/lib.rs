@@ -32,6 +32,7 @@ pub mod dht_check;
 pub mod dht_entry;
 pub mod dht_guard;
 pub mod dht_join;
+pub mod dht_kept;
 pub mod dht_lookup;
 pub mod dht_message;
 pub mod dht_node;

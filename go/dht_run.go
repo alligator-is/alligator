@@ -1,14 +1,14 @@
 package alligator
 
 // What a node does in the DHT by itself (SPEC 2.4, PLANUNG DH13, DH17, DH19): finds its first
-// contacts, publishes its entries, asks quiet buckets, keeps dht.cache. One loop does one thing
-// after the other every DHTTick, or at once when it is woken. Same behaviour as
+// contacts, publishes its entries and looks after them, asks quiet buckets, keeps dht.cache. One loop
+// does one thing after the other every DHTTick, or at once when it is woken. Same behaviour as
 // js/src/dht-run.ts and rust/src/dht_run.rs.
 
 import (
 	"bytes"
 	"context"
-	"fmt"
+	"maps"
 	"math/rand/v2"
 	"net"
 	"slices"
@@ -73,26 +73,29 @@ type DHTRun struct {
 	mu        sync.Mutex // for everything below; never taken while Service.mu is held
 	state     string
 	schedule  DHTSchedule
-	published int         // servers that took the last entry
-	seq       uint64      // of the last own entry
-	addrs     [][]byte    // in the last own entry
-	known     int         // contacts in the table when a server last took an entry; 0 = none yet
-	sent      uint64      // when that was
-	cached    []DHTCached // contacts from dht.cache
-	fails     int         // attempts in a row without a contact
-	retry     int64       // when the next one is due (clock)
-	few       int         // searches for the own ID since the state is ready, because there are few contacts
-	more      int64       // when the next one is due (clock)
-	asked     int64       // when the start contacts were last asked (clock)
-	server    bool        // the role at the last tick
-	saved     int64       // when dht.cache was written last (clock)
+	published int                   // servers that took the last entry
+	seq       uint64                // of the last own entry
+	addrs     [][]byte              // in the last own entry
+	known     int                   // contacts in the table when a server last took an entry; 0 = none yet
+	sent      uint64                // when that was
+	cached    []DHTCached           // contacts from dht.cache
+	fails     int                   // attempts in a row without a contact
+	retry     int64                 // when the next one is due (clock)
+	few       int                   // searches for the own ID since the state is ready, because there are few contacts
+	more      int64                 // when the next one is due (clock)
+	asked     int64                 // when the start contacts were last asked (clock)
+	placed    map[uint32]*dhtPlaced // the own entries per day as they went out
+	look      int64                 // when one of those servers is asked for today's next (clock)
+	losses    int                   // how often in a row it was gone
+	server    bool                  // the role at the last tick
+	saved     int64                 // when dht.cache was written last (clock)
 }
 
 // StartDHTRun starts the loop for a running service.
 func StartDHTRun(s *DHTService, o DHTRunOptions) *DHTRun {
 	ctx, cancel := context.WithCancel(context.Background())
 	r := &DHTRun{Service: s, Options: o, cancel: cancel, wake: make(chan struct{}, 1), done: make(chan struct{}),
-		state: DHTStarting, schedule: DHTSchedule{}, retry: dhtClock(s), saved: dhtClock(s), asked: dhtClock(s) - DHTRefresh.Milliseconds()}
+		state: DHTStarting, schedule: DHTSchedule{}, retry: dhtClock(s), saved: dhtClock(s), asked: dhtClock(s) - DHTRefresh.Milliseconds(), placed: map[uint32]*dhtPlaced{}}
 	if o.Cache != "" {
 		r.cached = LoadDHTCache(o.Cache, dhtNowMs(s))
 	}
@@ -152,24 +155,38 @@ func DHTRunStatusOf(r *DHTRun) DHTRunStatus {
 	return DHTRunStatus{DHTStatus: s, State: r.state, Published: r.published}
 }
 
-// DHTForgetPeer forgets the contact with this peer ID, in the table and in dht.cache, and its
-// checks (14.4). True if there was any of it.
+// DHTForgetPeer forgets the contact with this peer ID, in the table, in dht.cache and as server with
+// the own entry, and its checks (14.4). True if there was any of it.
 func DHTForgetPeer(r *DHTRun, peer PeerID) bool {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	n := len(r.cached)
 	r.cached = slices.DeleteFunc(r.cached, func(c DHTCached) bool { return c.PeerID == peer })
-	known := DHTForget(r.Service, peer) || len(r.cached) < n
+	took := false
+	for day, p := range r.placed {
+		others := dhtWithout(p, peer)
+		took = took || others == nil || len(others.takers) < len(p.takers)
+		if r.placed[day] = others; others == nil {
+			delete(r.placed, day)
+		}
+	}
+	known := DHTForget(r.Service, peer) || len(r.cached) < n || took
 	dhtSave(r)
 	return known
 }
 
 // DHTKnownPeer returns the contact with this peer ID in the table or in dht.cache (14.4),
-// replacements included.
+// replacements included, or that of a server with the own entry.
 func DHTKnownPeer(r *DHTRun, peer PeerID) (DHTCached, bool) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	for _, c := range append(DHTCacheMerge(dhtContacts(r), r.cached, dhtNowMs(r.Service)), dhtInTable(r, true)...) {
+	all := append(DHTCacheMerge(dhtContacts(r), r.cached, dhtNowMs(r.Service)), dhtInTable(r, true)...)
+	for _, p := range r.placed {
+		for _, n := range p.takers {
+			all = append(all, DHTCached{PeerID: n.PeerID, IP: n.IP, Port: n.Port, Seen: p.seq})
+		}
+	}
+	for _, c := range all {
 		if c.PeerID == peer {
 			return c, true
 		}
@@ -196,6 +213,13 @@ func dhtTick(ctx context.Context, r *DHTRun) bool {
 	r.mu.Lock()
 	turned := server && !r.server // others learn of a new server by its requests
 	r.server = server
+	ready := r.state == DHTReady
+	r.mu.Unlock()
+	if ready {
+		dhtLookAfter(ctx, r)
+		dhtNobodyAnswers(ctx, r)
+	}
+	r.mu.Lock()
 	contacts := dhtCount(s)
 	if contacts == 0 && r.state == DHTReady {
 		r.state, r.retry = DHTAlone, dhtClock(s)
@@ -224,7 +248,10 @@ func dhtTick(ctx context.Context, r *DHTRun) bool {
 	// after a disturbance two parts of a network would stay apart: each names only its own
 	ask := few || !fresh && contacts > 0 && dhtClock(s)-r.asked >= DHTRefresh.Milliseconds()
 	r.mu.Unlock()
-	news := ask && dhtAskStart(ctx, r)
+	news := false
+	if ask {
+		_, news = dhtAskStart(ctx, r)
+	}
 	if fresh || few || news || contacts > 0 && turned {
 		DHTFind(ctx, s, s.table.Self, nil)
 	}
@@ -233,7 +260,7 @@ func dhtTick(ctx context.Context, r *DHTRun) bool {
 		clear(s.searched) // now every bucket with a contact
 		s.mu.Unlock()
 		r.mu.Lock()
-		r.state, r.fails = DHTReady, 0
+		r.state, r.fails, r.retry = DHTReady, 0, dhtClock(s)
 		r.few, r.more = 0, dhtClock(s)+DHTFewWait(0).Milliseconds()
 		DHTScheduleChanged(r.schedule, dhtNowMs(s), dhtDice(r))
 		r.mu.Unlock()
@@ -275,10 +302,74 @@ func dhtResolve(ctx context.Context, b DHTBootstrap) []net.IP {
 	return ips
 }
 
+// dhtLookAfter looks after today's entry if it is time or there is a sign; it goes out again if it is
+// gone.
+func dhtLookAfter(ctx context.Context, r *DHTRun) {
+	s := r.Service
+	r.mu.Lock()
+	today := DHTDay(dhtNowMs(s))
+	maps.DeleteFunc(r.placed, func(day uint32, _ *dhtPlaced) bool { return day < today || day > today+1 })
+	p := r.placed[today]
+	look := p != nil && r.schedule[today].Fails == 0 // after a failure publishing has its own waiting time
+	if look && dhtSign(s, p) {
+		r.look = min(r.look, dhtSignAt(p, r.losses, dhtClock(s), dhtDice(r)))
+	}
+	look = look && dhtClock(s) >= r.look
+	r.mu.Unlock()
+	if !look {
+		return
+	}
+	kept := dhtStillKept(ctx, s, p, dhtDice(r))
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.losses++
+	if kept {
+		r.losses = 0
+	} else {
+		DHTScheduleChanged(r.schedule, dhtNowMs(s), dhtDice(r))
+	}
+	r.look = dhtClock(s) + DHTLookWait(r.losses, dhtDice(r)).Milliseconds()
+}
+
+// dhtNobodyAnswers: many contacts in a row have not answered, and nobody else has. If start contacts at
+// other addresses do, it is not the own network: the contacts are gone, and the node begins anew with
+// those.
+func dhtNobodyAnswers(ctx context.Context, r *DHTRun) {
+	s := r.Service
+	contacts := dhtCount(s)
+	s.mu.Lock()
+	silent := len(s.silent)
+	s.mu.Unlock()
+	r.mu.Lock()
+	if silent == 0 {
+		r.fails, r.retry = 0, dhtClock(s)
+	}
+	due := contacts > 0 && silent >= min(DHTStartContacts, contacts) && dhtClock(s) >= r.retry
+	if due {
+		dhtSave(r) // they stay start contacts
+	}
+	r.mu.Unlock()
+	if !due {
+		return
+	}
+	places, _ := dhtAskStart(ctx, r)
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if len(places) == 0 {
+		r.fails++
+		r.retry = dhtClock(s) + DHTStartRetry(r.fails).Milliseconds()
+		return
+	}
+	s.mu.Lock()
+	dhtDropContacts(s.table, func(n DHTNode) bool { return places[dhtAddressKey(n.IP, n.Port)] })
+	s.mu.Unlock()
+	r.state = DHTAlone // from here on as after the start
+}
+
 // dhtAskStart asks the start contacts that are not in the table, first those of dht.cache, until
-// enough have answered. True: the table has grown.
-func dhtAskStart(ctx context.Context, r *DHTRun) bool {
-	place := func(ip net.IP, port uint16) string { return fmt.Sprintf("%s %d", ip, port) }
+// enough have answered. Returns the addresses that have, and whether the table has grown.
+func dhtAskStart(ctx context.Context, r *DHTRun) (map[string]bool, bool) {
+	place := func(ip net.IP, port uint16) string { return dhtAddressKey(dhtCanonicalIP(ip), port) }
 	known := map[string]bool{}
 	for _, c := range dhtContacts(r) {
 		known[place(c.IP, c.Port)] = true
@@ -305,11 +396,11 @@ func dhtAskStart(ctx context.Context, r *DHTRun) bool {
 	}
 	list = slices.DeleteFunc(list, func(c DHTAddress) bool { return known[place(c.IP, c.Port)] })
 	var mu sync.Mutex
-	answers := 0
+	places := map[string]bool{}
 	next := func() (DHTAddress, bool) {
 		mu.Lock()
 		defer mu.Unlock()
-		if len(list) == 0 || answers >= DHTStartContacts || ctx.Err() != nil {
+		if len(list) == 0 || len(places) >= DHTStartContacts || ctx.Err() != nil {
 			return DHTAddress{}, false
 		}
 		to := list[0]
@@ -323,14 +414,14 @@ func dhtAskStart(ctx context.Context, r *DHTRun) bool {
 				peer, ok := dhtReach(ctx, r.Service, to)
 				if ok && peer != r.Service.Options.Identity.PeerID { // a name may lead to the node itself
 					mu.Lock()
-					answers++
+					places[place(to.IP, to.Port)] = true
 					mu.Unlock()
 				}
 			}
 		})
 	}
 	workers.Wait()
-	return dhtCount(r.Service) > len(known)
+	return places, dhtCount(r.Service) > len(known)
 }
 
 // dhtPublish publishes the entry of one day if it is due.
@@ -366,7 +457,8 @@ func dhtPublish(ctx context.Context, r *DHTRun) {
 	if !due {
 		return
 	}
-	took := 0
+	var takers []DHTNode
+	target := []byte(nil)
 	entry, err := CreateDHTEntry(s.Options.Identity, s.Options.KNet, addrs, OwnRecordTTL, seq, day, dhtRandom(12))
 	if err == nil {
 		// a server keeps its own entry like one of another; it does not ask itself
@@ -375,14 +467,15 @@ func dhtPublish(ctx context.Context, r *DHTRun) {
 			dhtKeep(s, entry, net.IP{127, 0, 0, 1})
 			s.mu.Unlock()
 		}
+		target = DHTTarget(entry.BlindKey)
 		var mu sync.Mutex
 		var stores sync.WaitGroup
-		for _, n := range DHTFind(ctx, s, DHTTarget(entry.BlindKey), nil) {
+		for _, n := range DHTFind(ctx, s, target, nil) {
 			stores.Go(func() {
 				a, err := DHTAsk(ctx, s, DHTAddress{IP: n.IP, Port: n.Port, PeerID: n.PeerID}, DHTQuery{Kind: DHTStoreCall, Entry: &entry})
 				if err == nil && (a.Reply.Result == DHTStoreOK || a.Reply.Result == DHTStoreKnown) {
 					mu.Lock()
-					took++
+					takers = append(takers, n)
 					mu.Unlock()
 				}
 			})
@@ -391,11 +484,15 @@ func dhtPublish(ctx context.Context, r *DHTRun) {
 	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	r.published = took
-	if took > 0 {
+	r.published = len(takers)
+	if len(takers) > 0 {
 		r.known, r.sent = contacts, dhtNowMs(s)
+		r.placed[day] = dhtPlace(s, day, target, seq, takers)
+		if day == DHTDay(dhtNowMs(s)) {
+			r.look = dhtClock(s) + DHTLookWait(r.losses, dhtDice(r)).Milliseconds()
+		}
 	}
-	DHTScheduleDone(r.schedule, day, dhtNowMs(s), took > 0)
+	DHTScheduleDone(r.schedule, day, dhtNowMs(s), len(takers) > 0)
 }
 
 // dhtRefresh asks one bucket that had no search for an hour: a random target in it, at its first

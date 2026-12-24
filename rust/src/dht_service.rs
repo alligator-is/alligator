@@ -42,7 +42,7 @@ use crate::dht_store::{
 };
 use crate::dht_table::{
     DhtNode, DhtTable, DhtTableOptions, create_dht_table, dht_answered, dht_candidate,
-    dht_closer_count, dht_failed, dht_nearest, dht_remove,
+    dht_closer_count, dht_contact_of, dht_failed, dht_nearest, dht_remove,
 };
 use crate::dht_verify::{
     DhtVerify, DhtVerifyOptions, create_dht_verify, dht_check, dht_paused, dht_prune,
@@ -194,6 +194,8 @@ pub(crate) struct State {
     inbound: HashMap<u64, usize>,
     /// Time of the last search per bucket (clock).
     pub(crate) searched: HashMap<usize, u64>,
+    /// Contacts (ID) that did not answer since somebody who counts last did.
+    pub(crate) silent: HashSet<Vec<u8>>,
     guard: DhtGuard,
     open: HashMap<[u8; 8], Open>,
     /// Nodes with an open `ping`.
@@ -314,6 +316,7 @@ pub fn start_dht(o: DhtServiceOptions) -> Result<Arc<DhtService>, String> {
             asked: HashMap::new(),
             inbound: HashMap::new(),
             searched: HashMap::new(),
+            silent: HashSet::new(),
         }),
         searches: Semaphore::new(DHT_SEARCHES),
         options: o,
@@ -557,6 +560,7 @@ fn settle(s: &Arc<DhtService>, to: &DhtAddress, r: &Outcome) {
                     }
                     return;
                 }
+                st.silent.clear();
                 dht_answered(&mut st.table, &node, now(s))
             };
             dht_ping(s, next);
@@ -566,9 +570,16 @@ fn settle(s: &Arc<DhtService>, to: &DhtAddress, r: &Outcome) {
                 }
             }
         }
-        (Err(DhtAskError::Timeout | DhtAskError::Answer), Some(peer)) => {
+        (Err(why @ (DhtAskError::Timeout | DhtAskError::Answer)), Some(peer)) => {
             let node = node_of(s, peer, addr, None);
-            let next = dht_failed(&mut lock(s).table, &node);
+            let next = {
+                let mut st = lock(s);
+                let timeout = matches!(why, DhtAskError::Timeout);
+                if timeout && dht_contact_of(&st.table, &node).is_some() {
+                    st.silent.insert(node.id.clone());
+                }
+                dht_failed(&mut st.table, &node)
+            };
             dht_ping(s, next);
         }
         _ => {}
@@ -665,6 +676,7 @@ pub fn dht_forget(s: &Arc<DhtService>, peer_id: &PeerId) -> bool {
     let (known, next) = {
         let mut st = lock(s);
         let checked = dht_verify_forget(&mut st, peer_id);
+        st.silent.remove(id.as_slice());
         let table = &mut st.table;
         let mut all = table.buckets.iter();
         let known = all.any(|b| {

@@ -35,6 +35,7 @@ The Cargo workspace and `target/` are in the root folder.
 | Website | `cd website && npm ci && npm run build` → `website/out/`; preview `npm run serve` |
 | Interop | `node interop/run.ts` (builds the drivers itself); single parts, e.g. `node interop/websocket.ts`; `node interop/new.ts [--only rust,ts,go]`: services from `alligator new`; `node interop/new-app.ts [--only rust,ts,go]`: apps from `alligator new app`; `node interop/types.ts [--only …]`: files of `alligator types` |
 | Docker networks | `node interop/docker-nat.ts` (real NATs), `… invite` (invitations), `… dht` (own DHT, about 6 minutes; `dht measure [<part>]`, `dht idle`): one container each, nothing leaves it |
+| Kubernetes | `node interop/k8s-dht.ts` (own DHT, 27 pods in the cluster of Docker Desktop, about 9 minutes; `only <text>`, `idle [<minutes>]`): everything in the namespace `alligator-dht`, which is removed again |
 
 - A new worktree has no npm packages: run `npm ci` in `js/` and `ui/` first, then `npm run build`
   in `js/` (the package exports `js/dist/`; the CLI tests resolve `alligator/bin/node` there).

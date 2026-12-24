@@ -345,7 +345,8 @@ func TestDHTAsksStartContactsAgain(t *testing.T) {
 // With enough contacts it asks the lost ones after an hour, so that two parts of a network meet again.
 func TestDHTAsksLostContactsHourly(t *testing.T) {
 	var ms atomic.Int64
-	c := dhtLoop(t, 1, DHTRunOptions{}, func(o *DHTServiceOptions) { o.Clock = ms.Load })
+	nothing := DHTRunOptions{Addrs: func() [][]byte { return nil }} // without an entry it asks nobody about it
+	c := dhtLoop(t, 1, nothing, func(o *DHTServiceOptions) { o.Clock = ms.Load })
 	contacts := func() int { return DHTStatusOf(c.Service).Contacts }
 	for n := byte(2); n <= 10; n++ {
 		dhtReach(context.Background(), c.Service, dhtAt(dhtStart(t, n, nil)))

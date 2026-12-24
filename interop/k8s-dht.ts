@@ -1,29 +1,35 @@
 /**
- * Acceptance of the own DHT in Kubernetes (PLANUNG 69 step 4d.7, 10): 21 servers and 3 clients in
+ * Acceptance of the own DHT in Kubernetes (PLANUNG 69 step 4d.7, 10): 21 servers and 6 clients in
  * TS, Go and Rust, one pod each, that know nothing but the name of a headless Service. No multicast,
  * nothing reachable from outside.
  *
  *   node interop/k8s-dht.ts [only <text>]       the scenarios below; several texts with |
  *   node interop/k8s-dht.ts idle [<minutes>]    bytes per search, then of each node by itself, 60 minutes
  *                                               (k8s-measure.ts)
+ *   node interop/k8s-dht.ts only rollout --real
+ *                                               puts no clock forward: the real time until all are found
  *   node interop/k8s-dht.ts [only <text>] --debug
  *                                               leaves the namespace there for steps by hand
  *
  *   1 start      all pods start at once: each finds and calls each other one only with its peer ID
  *   2 appKey     nodes with another `appKey` get no answer and find nobody; without one no node starts
- *   3 replace    three pods are deleted and come back with a new IP; then all servers, one after the other
+ *   3 replace    three pods are deleted and come back with a new IP; then all servers, one after the
+ *                other: the entries of the clients are gone with them, and each notices that by itself
  *   4 readiness  which settings of the Service and the readiness probe let a network start, and which block it
  *   5 verify     the network of 1 with `"verify"`: until everybody has checked everybody, and again after 3
+ *   6 parts      two networks of 9 servers with one `appKey` that know nothing of each other become one,
+ *                once the name of a Service leads to both
  *
  * Needs Docker Desktop with its Kubernetes (context `docker-desktop`, or KUBE_CONTEXT) and the image
  * node:24-alpine there. Everything is in the namespace `alligator-dht`, which is made and removed
- * again, also if something hangs. About 1.6 GB of memory.
+ * again, also if something hangs. About 1.8 GB of memory.
  */
 import { createRoot } from "../js/src/roots.ts";
-import { address, ask, closeCluster, closeWorld, complete, create, eachOf, everyone, kube, LANGS, locate, NAMESPACE, openCluster, openWorld, podsOf, PORT, reached, serviceOf, setOf, short, sleep, statusOf, timesOf, type Cluster, type Node, type World } from "./k8s-world.ts";
+import { address, ask, closeCluster, closeWorld, complete, create, eachOf, everyone, kube, LANGS, later, locate, NAMESPACE, openCluster, openWorld, podsOf, PORT, reached, serviceOf, setOf, short, sleep, statusOf, timesOf, type Cluster, type Found, type Node, type World } from "./k8s-world.ts";
 
-/** Servers per language. */
+/** Servers and clients per language. */
 const PER_LANG = 7;
+const CLIENTS = 2;
 
 let failed = 0;
 let rows = 0;
@@ -49,7 +55,7 @@ async function startAll(w: World, withClients: boolean): Promise<number> {
 	const objects = [serviceOf(w)];
 	for (const lang of LANGS) {
 		objects.push(...(await setOf(w, `${w.service}-${lang}`, { lang, replicas: PER_LANG })));
-		if (withClients) objects.push(...(await setOf(w, `${w.service}-${lang}-client`, { lang, replicas: 1, client: true })));
+		if (withClients) objects.push(...(await setOf(w, `${w.service}-${lang}-client`, { lang, replicas: CLIENTS, client: true })));
 	}
 	const t0 = await w.cluster.uptime();
 	await create(objects);
@@ -193,10 +199,18 @@ async function replace(w: World): Promise<void> {
 	if (checked) reportChecked(`${what}, the three new pods`, await checked, times.map((t) => t.running));
 }
 
-/** `kubectl rollout restart` of all servers, while the clients go on searching. */
+/** No node is lost for longer: looks are 4 to 6 min apart, and publishing takes its time. */
+const FOUND_AGAIN_MIN = 8;
+
+/**
+ * `kubectl rollout restart` of all servers. Half of the clients go on searching, the others are
+ * silent: they notice only by their own question now and then that their entry is gone.
+ */
 async function rollout(w: World): Promise<void> {
 	const sets = [...new Set(servers(w).map((n) => n.set))].map((s) => `statefulset/${s}`);
 	const old = new Map(servers(w).map((n) => [n.pod, n.uid]));
+	const silent = clients(w).filter((n) => n.pod.endsWith("-1"));
+	const others = w.nodes.filter((n) => !silent.includes(n));
 	const t0 = Date.now();
 	await kube(["rollout", "restart", ...sets]);
 	let over = false;
@@ -208,7 +222,7 @@ async function rollout(w: World): Promise<void> {
 	const answers = { right: 0, before: 0, none: 0 };
 	const ms: number[] = [];
 	await Promise.all(
-		clients(w).map(async (c) => {
+		clients(w).filter((n) => !silent.includes(n)).map(async (c) => {
 			for (let i = 0; !over; i++) {
 				const n = servers(w)[i % servers(w).length]!;
 				const r = await ask(w, c, `lookup ${n.peer}`);
@@ -220,19 +234,40 @@ async function rollout(w: World): Promise<void> {
 	);
 	await Promise.all([done, watch]);
 	await update(w);
-	const tookS = s1((Date.now() - t0) / 1000);
+	const end = Date.now();
 	const times = await timesOf(w, servers(w));
-	const once = await everyone(w, w.nodes, w.nodes);
-	const lost = [...new Set(once.wrong.map((x) => x.split(" → ")[1]!.split(":")[0]!))];
-	const { f, ms: healedMs } = await untilAllFound(w, w.nodes, w.nodes);
+
+	// who is found by the others, and since when; the silent ones search only when all are
+	const minutes = new Map<Node, number>();
+	const began = Date.now();
+	let ahead = 0;
+	const passed = () => (Date.now() - end + ahead) / 60_000;
+	const { once, f } = await (async () => {
+		let first: Found | undefined;
+		for (;;) {
+			const at = passed();
+			const f = await everyone(w, others, w.nodes);
+			first ??= f;
+			const wrong = new Set(f.wrong.map((x) => x.split(" → ")[1]!.split(":")[0]!));
+			for (const n of w.nodes)
+				if (wrong.has(n.pod)) minutes.delete(n);
+				else if (!minutes.has(n)) minutes.set(n, at);
+			if (complete(f) || at > FOUND_AGAIN_MIN) return { once: first, f };
+			await sleep(1000);
+			if (!real) await later(w, (ahead += 15_000));
+		}
+	})();
+	const all = await everyone(w, w.nodes, w.nodes);
 	const calls = await everyone(w, w.nodes, w.nodes, "call");
-	report(complete(f) && complete(calls) && servers(w).every((n) => n.uid !== old.get(n.pod)), "3 replace: all servers, one after the other (rollout restart)", {
-		tookS,
-		clientsMeanwhile: { ...answers, medianMs: ms.sort((a, b) => a - b)[ms.length >> 1], maxMs: ms.at(-1) },
+	const after = (list: Node[]) => list.map((n) => (minutes.has(n) ? s1(minutes.get(n)!) : "never"));
+	report([f, all, calls].every(complete) && servers(w).every((n) => n.uid !== old.get(n.pod)), "3 replace: all servers, one after the other (rollout restart)", {
+		tookS: s1((end - t0) / 1000),
+		searchingMeanwhile: { ...answers, medianMs: ms.sort((a, b) => a - b)[ms.length >> 1], maxMs: ms.at(-1) },
 		readyAfterOwnStartS: spread(times.map((t) => t.ready - t.running)),
 		atOnce: short(once),
-		lost,
-		later: { ...short(f), afterMs: healedMs },
+		foundAfterMin: { servers: Math.max(...servers(w).map((n) => minutes.get(n) ?? Number.POSITIVE_INFINITY)).toFixed(1), searching: after(clients(w).filter((n) => !silent.includes(n))), silent: after(silent) },
+		clock: real ? "real" : `real time ${Math.round((Date.now() - began) / 1000)} s`,
+		thenEverybody: short(all),
 		calls: short(calls),
 		contacts: spread(await contactsOf(w, w.nodes)),
 	});
@@ -291,6 +326,57 @@ async function readiness(cluster: Cluster): Promise<void> {
 	);
 }
 
+// --- 6 parts -------------------------------------------------------------------------------------
+
+/** Each side has 8 contacts and looks for no more; only the hourly question to the start contacts is left. */
+const SIDE = { ts: 1, go: 4, rust: 4 } as const;
+
+async function parts(cluster: Cluster): Promise<void> {
+	const east = openWorld(cluster, "east");
+	const west: World = { ...openWorld(cluster, "west"), appKey: east.appKey };
+	const both: World = { ...east, service: "both", nodes: [] };
+	try {
+		const objects = [];
+		for (const w of [east, west]) {
+			const dht = { scope: "lan", bootstrap: [w.service, "both"].map((name) => `/dns/${name}/udp/${PORT}`) };
+			objects.push(serviceOf(w));
+			for (const lang of LANGS) objects.push(...(await setOf(w, `${w.service}-${lang}`, { lang, replicas: SIDE[lang], dht, labels: { network: "both" } })));
+		}
+		await create(objects);
+		await Promise.all([east, west].map((w) => locate(w, w.nodes)));
+		await Promise.all([east, west].map((w) => timesOf(w, w.nodes)));
+		both.nodes = [...east.nodes, ...west.nodes];
+		await reached("each side knows itself", 90_000, async () => (await contactsOf(both, both.nodes)).every((n) => n === 8), 1000);
+		const alone = await Promise.all([everyone(both, east.nodes, east.nodes), everyone(both, west.nodes, west.nodes), everyone(both, east.nodes, west.nodes), everyone(both, west.nodes, east.nodes)]);
+
+		const service = serviceOf(both);
+		service.spec.selector = { network: "both" };
+		await create([service]);
+		const began = Date.now();
+		let ahead = 0;
+		let f: Found;
+		const passed = () => s1((Date.now() - began + ahead) / 60_000);
+		do {
+			await later(both, (ahead += 300_000));
+			await sleep(3000);
+			f = await everyone(both, both.nodes, both.nodes);
+		} while (!complete(f) && passed() < 75);
+		const calls = await everyone(both, both.nodes, both.nodes, "call");
+		report(alone.slice(0, 2).every(complete) && alone.slice(2).every((x) => x.found === 0) && complete(f) && complete(calls) && passed() < 75, "6 parts: two networks become one once a name leads to both", {
+			before: { within: alone.slice(0, 2).map((x) => `${x.found}/${x.asked}`), across: alone.slice(2).map((x) => `${x.found}/${x.asked}`) },
+			oneNetworkAfterMin: passed(),
+			everybody: short(f),
+			calls: short(calls),
+			contacts: spread(await contactsOf(both, both.nodes)),
+		});
+	} catch (e) {
+		report(false, "6 parts", { error: e instanceof Error ? e.stack : String(e) });
+	}
+	if (debug) return;
+	await kube(["delete", "service", "both", "--ignore-not-found"]);
+	await Promise.all([east, west].map(closeWorld));
+}
+
 // -------------------------------------------------------------------------------------------------
 
 /** Nothing leads into the cluster, and no program has ended by itself. */
@@ -303,7 +389,8 @@ async function clean(w: World, what: string): Promise<void> {
 
 /** For single steps by hand: the namespace stays, remove it with `kubectl delete namespace`. */
 const debug = process.argv.includes("--debug");
-const args = process.argv.slice(2).filter((a) => a !== "--debug");
+const real = process.argv.includes("--real");
+const args = process.argv.slice(2).filter((a) => !a.startsWith("--"));
 const idleMinutes = args[0] === "idle" ? Number(args[1] ?? 60) : undefined;
 const limit = idleMinutes === undefined ? 20 : idleMinutes + 20;
 let cluster: Cluster | undefined;
@@ -342,6 +429,7 @@ try {
 		await inWorld(openWorld(cluster, "peers"), [["1 start", start], ["2 appKey", strangers], ["3 replace pods", replace], ["3 replace rollout", rollout]]);
 		if (wants("4 readiness")) await readiness(cluster);
 		await inWorld(openWorld(cluster, "verify", createRoot(crypto.getRandomValues(new Uint8Array(32)), "pq")), [["5 verify", start], ["5 verify replace", replace]]);
+		if (wants("6 parts")) await parts(cluster);
 		console.log(`${failed ? `${failed} of ${rows} failed` : `all ${rows} ok`} in ${Math.round((Date.now() - t0) / 1000)} s`);
 		if (rows === 0) failed = 1;
 	}

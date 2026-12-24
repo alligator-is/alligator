@@ -149,6 +149,7 @@ type DHTService struct {
 	asked       map[string]int64 // addresses the node has asked, with the time (clock)
 	inbound     map[int64]int    // unsolicited requests per minute of the clock, of the last hour
 	searched    map[int]int64    // time of the last search per bucket (clock)
+	silent      map[string]bool  // contacts (ID) that did not answer since somebody who counts last did
 
 	verify *dhtVerify // who has shown a token; nil without Options.Verify
 
@@ -262,6 +263,7 @@ func StartDHT(o DHTServiceOptions) (*DHTService, error) {
 		asked:       map[string]int64{},
 		inbound:     map[int64]int{},
 		searched:    map[int]int64{},
+		silent:      map[string]bool{},
 		searches:    make(chan struct{}, DHTSearches),
 	}
 	if o.Verify != nil {
@@ -510,8 +512,12 @@ func dhtExchange(ctx context.Context, s *DHTService, to DHTAddress, q DHTQuery) 
 func dhtSettle(s *DHTService, to DHTAddress, a DHTAnswer, err error) {
 	if err != nil {
 		if to.PeerID != "" && (err == ErrDHTTimeout || err == ErrDHTAnswer) {
+			node := dhtNodeOf(s, to.PeerID, to.IP, to.Port, 0)
 			s.mu.Lock()
-			next := DHTFailed(s.table, dhtNodeOf(s, to.PeerID, to.IP, to.Port, 0))
+			if err == ErrDHTTimeout && dhtIsContact(s.table, node) {
+				s.silent[string(node.ID)] = true
+			}
+			next := DHTFailed(s.table, node)
 			s.mu.Unlock()
 			dhtPing(s, next)
 		}
@@ -530,6 +536,7 @@ func dhtSettle(s *DHTService, to DHTAddress, a DHTAnswer, err error) {
 		}
 		return
 	}
+	clear(s.silent)
 	next := DHTAnswered(s.table, node, dhtNowMs(s))
 	s.mu.Unlock()
 	dhtPing(s, next)
@@ -630,6 +637,7 @@ func DHTForget(s *DHTService, peer PeerID) bool {
 		known = dhtIndexOf(b.Contacts, id) >= 0 || dhtIndexOf(b.Replacements, id) >= 0
 	}
 	checked := dhtVerifyForget(s, peer)
+	delete(s.silent, string(id))
 	next := DHTRemove(s.table, id)
 	s.mu.Unlock()
 	dhtPing(s, next)
