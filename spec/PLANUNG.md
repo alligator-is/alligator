@@ -5996,6 +5996,17 @@ QUIC-Stream hält ein verlorenes Paket alles dahinter auf, hier käme einfach da
 | Pakete von außen | Keine neuen nötig: UDP und ChaCha20-Poly1305 sind in allen drei Sprachen schon da. |
 | Browser | Können kein UDP. Mit WebTransport (Phase 7) gäbe es dort QUIC-Datagramme. |
 
+**Beides mit einem Protokoll** (Wunsch des Nutzers 2026-12-24: zuverlässig und schnell über UDP, „müste beides können“):
+
+| Weg | Bewertung |
+|---|---|
+| **QUIC** (Phase 7) | **Vorschlag.** Streams für alles, was ankommen muss, Datagramme (RFC 9221) für den neuesten Wert, beides über einen UDP-Port. Mit QU1 (b) nur einmal verschlüsselt, und im Browser geht dasselbe mit WebTransport. |
+| TCP und dieser Kanal | Kann zusammen auch beides und käme ohne QUIC aus. Zwei Wege durch das NAT statt einem. |
+| Eigenes zuverlässiges Protokoll über UDP | Nicht: Wiederholen, Reihenfolge und vor allem die Anpassung an volle Leitungen müssten in drei Sprachen neu entstehen und geprüft werden. Genau das ist QUIC schon. |
+
+Programme sehen davon nur zwei Arten: Aufrufe und Streams wie heute, dazu Datagramme an einem Aufruf. Was darunter
+läuft, entscheidet die Verbindung.
+
 **Vor einer Entscheidung klären:**
 
 - Reichen Datagramme in QUIC (RFC 9221)? Die gibt es mit Phase 7 ohnehin, dann aber mit TLS und nicht in jeder Sprache
