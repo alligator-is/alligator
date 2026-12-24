@@ -324,6 +324,46 @@ func TestDHTRetryAndNewServer(t *testing.T) {
 	dhtUntil(t, "A knows the new server", func() bool { return DHTStatusOf(a).Contacts == 1 })
 }
 
+// Who has lost the others asks its start contacts again, not only the contacts it still has (DX19).
+func TestDHTAsksStartContactsAgain(t *testing.T) {
+	var ms atomic.Int64
+	clock := func(o *DHTServiceOptions) { o.Clock = ms.Load }
+	contacts := func(r *DHTRun) int { return DHTStatusOf(r.Service).Contacts }
+	a, d := dhtStart(t, 1, nil), dhtStart(t, 2, nil) // they ask nobody by themselves
+	c := dhtLoop(t, 3, DHTRunOptions{Bootstrap: []string{fmt.Sprintf("/ip4/127.0.0.1/udp/%d", a.Port)}}, clock)
+	dhtUntil(t, "C is ready", func() bool { return dhtPublished(c) == 1 })
+	dhtReach(context.Background(), c.Service, dhtAt(d))
+	DHTForget(c.Service, a.Options.Identity.PeerID)
+	ms.Store(4_999)
+	time.Sleep(150 * time.Millisecond)
+	wantEqual(t, "D knows nobody else", contacts(c), 1)
+	ms.Store(5_000)
+	dhtUntil(t, "C knows A again", func() bool { return contacts(c) == 2 })
+}
+
+// With enough contacts it asks the lost ones after an hour, so that two parts of a network meet again.
+func TestDHTAsksLostContactsHourly(t *testing.T) {
+	var ms atomic.Int64
+	c := dhtLoop(t, 1, DHTRunOptions{}, func(o *DHTServiceOptions) { o.Clock = ms.Load })
+	contacts := func() int { return DHTStatusOf(c.Service).Contacts }
+	for n := byte(2); n <= 10; n++ {
+		dhtReach(context.Background(), c.Service, dhtAt(dhtStart(t, n, nil)))
+	}
+	dhtUntil(t, "ready", func() bool { return dhtState(c) == DHTReady && contacts() == 9 })
+	ms.Store(600_000) // now dht.cache is written
+	dhtUntil(t, "remembered", func() bool {
+		c.mu.Lock()
+		defer c.mu.Unlock()
+		return c.saved == 600_000
+	})
+	DHTForget(c.Service, dhtTestID(t, 2).PeerID)
+	ms.Store(3_599_999)
+	time.Sleep(150 * time.Millisecond)
+	wantEqual(t, "contacts", contacts(), 8)
+	ms.Store(3_600_000)
+	dhtUntil(t, "it knows the lost one again", func() bool { return contacts() == 9 })
+}
+
 func TestDHTForeignEntry(t *testing.T) {
 	a, b := dhtStart(t, 1, nil), dhtStart(t, 2, func(o *DHTServiceOptions) { o.Timeout = 500 * time.Millisecond })
 	other, target := dhtTestEntry(t, 9)

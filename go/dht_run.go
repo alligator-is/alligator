@@ -8,6 +8,7 @@ package alligator
 import (
 	"bytes"
 	"context"
+	"fmt"
 	"math/rand/v2"
 	"net"
 	"slices"
@@ -82,6 +83,7 @@ type DHTRun struct {
 	retry     int64       // when the next one is due (clock)
 	few       int         // searches for the own ID since the state is ready, because there are few contacts
 	more      int64       // when the next one is due (clock)
+	asked     int64       // when the start contacts were last asked (clock)
 	server    bool        // the role at the last tick
 	saved     int64       // when dht.cache was written last (clock)
 }
@@ -90,7 +92,7 @@ type DHTRun struct {
 func StartDHTRun(s *DHTService, o DHTRunOptions) *DHTRun {
 	ctx, cancel := context.WithCancel(context.Background())
 	r := &DHTRun{Service: s, Options: o, cancel: cancel, wake: make(chan struct{}, 1), done: make(chan struct{}),
-		state: DHTStarting, schedule: DHTSchedule{}, retry: dhtClock(s), saved: dhtClock(s)}
+		state: DHTStarting, schedule: DHTSchedule{}, retry: dhtClock(s), saved: dhtClock(s), asked: dhtClock(s) - DHTRefresh.Milliseconds()}
 	if o.Cache != "" {
 		r.cached = LoadDHTCache(o.Cache, dhtNowMs(s))
 	}
@@ -219,8 +221,11 @@ func dhtTick(ctx context.Context, r *DHTRun) bool {
 		r.few++
 		r.more = dhtClock(s) + DHTFewWait(r.few).Milliseconds()
 	}
+	// after a disturbance two parts of a network would stay apart: each names only its own
+	ask := few || !fresh && contacts > 0 && dhtClock(s)-r.asked >= DHTRefresh.Milliseconds()
 	r.mu.Unlock()
-	if fresh || few || contacts > 0 && turned {
+	news := ask && dhtAskStart(ctx, r)
+	if fresh || few || news || contacts > 0 && turned {
 		DHTFind(ctx, s, s.table.Self, nil)
 	}
 	if fresh {
@@ -270,10 +275,17 @@ func dhtResolve(ctx context.Context, b DHTBootstrap) []net.IP {
 	return ips
 }
 
-// dhtAskStart asks the start contacts, first those of dht.cache, until enough have answered.
-func dhtAskStart(ctx context.Context, r *DHTRun) {
+// dhtAskStart asks the start contacts that are not in the table, first those of dht.cache, until
+// enough have answered. True: the table has grown.
+func dhtAskStart(ctx context.Context, r *DHTRun) bool {
+	place := func(ip net.IP, port uint16) string { return fmt.Sprintf("%s %d", ip, port) }
+	known := map[string]bool{}
+	for _, c := range dhtContacts(r) {
+		known[place(c.IP, c.Port)] = true
+	}
 	var list []DHTAddress
 	r.mu.Lock()
+	r.asked = dhtClock(r.Service)
 	for _, c := range r.cached {
 		list = append(list, DHTAddress{IP: c.IP, Port: c.Port, PeerID: c.PeerID})
 	}
@@ -291,6 +303,7 @@ func dhtAskStart(ctx context.Context, r *DHTRun) {
 			list = append(list, DHTAddress{IP: ip, Port: b.Port, PeerID: b.PeerID})
 		}
 	}
+	list = slices.DeleteFunc(list, func(c DHTAddress) bool { return known[place(c.IP, c.Port)] })
 	var mu sync.Mutex
 	answers := 0
 	next := func() (DHTAddress, bool) {
@@ -317,6 +330,7 @@ func dhtAskStart(ctx context.Context, r *DHTRun) {
 		})
 	}
 	workers.Wait()
+	return dhtCount(r.Service) > len(known)
 }
 
 // dhtPublish publishes the entry of one day if it is due.
