@@ -4,7 +4,7 @@ use crate::cbor::Value;
 use crate::frames::Frame;
 use crate::manifest::METHOD_GOAWAY;
 use crate::rpc::{
-    CODE_GOING_AWAY, EntryData, RpcConn, State, close_rpc_gracefully, send_error, send_frame,
+    CODE_GOING_AWAY, EntryData, RpcConn, State, close_rpc_gracefully, send_all, send_frame,
 };
 use crate::rpc_outbound::wait_live;
 use crate::waiting::take_all_waiting;
@@ -125,16 +125,14 @@ pub fn send_goaway(c: &RpcConn, reason: u64) {
         st.goaway_sent = true;
         st.goaway_sent_reason = Some(reason);
         let first = st.goaway_recv.is_none();
-        let waiting = take_all_waiting(c, &mut st);
+        let waiting = take_all_waiting(c, &mut st, CODE_GOING_AWAY); // did not run: may go elsewhere (VM11)
         drop(st);
         if first {
             going_away_hook(c);
         }
         waiting
     };
-    for id in waiting {
-        send_error(c, id, CODE_GOING_AWAY); // did not run: may go elsewhere (VM11)
-    }
+    send_all(c, &waiting);
     let f = Frame::Notify {
         method: METHOD_GOAWAY,
         args: vec![Value::Int(reason as i128)],
@@ -202,7 +200,22 @@ pub(crate) fn on_goaway(c: &RpcConn, args: &[Value]) {
             going_away_hook(c);
         }
     }
+    refuse_hopeless(c);
     start_closing(c, DEFAULT_DRAIN_GRACE, None);
+}
+
+/// The other side has said `$goaway` and nothing runs anymore that could admit it (8.10): its
+/// waiting calls get 421 now. Otherwise they would keep the connection open until the admission
+/// deadline.
+pub(crate) fn refuse_hopeless(c: &RpcConn) {
+    let waiting = {
+        let mut st = c.state.lock().unwrap();
+        if st.goaway_recv.is_none() || st.admitted || st.admitting > 0 {
+            return;
+        }
+        take_all_waiting(c, &mut st, CODE_GOING_AWAY)
+    };
+    send_all(c, &waiting);
 }
 
 /// Calls the hook of the connection manager once one side has said `$goaway`.
@@ -241,7 +254,7 @@ fn start_closing(c: &RpcConn, grace: Duration, max_wait: Option<Duration>) {
         }
         if st.watching && max_wait.is_none() {
             // already watched: after $goaway on both sides with nothing open, at once
-            let now = st.goaway_sent && st.goaway_recv.is_some() && open_in(&st) == 0;
+            let now = st.goaway_sent && st.goaway_recv.is_some() && open_in(&st) + st.unsent == 0;
             drop(st);
             if now {
                 let c = c.clone();
@@ -264,8 +277,8 @@ fn start_closing(c: &RpcConn, grace: Duration, max_wait: Option<Duration>) {
                 if st.closed {
                     return;
                 }
-                let quiet =
-                    open_in(&st) == 0 && (st.goaway_recv.is_some() || st.last.elapsed() >= grace);
+                let quiet = open_in(&st) + st.unsent == 0
+                    && (st.goaway_recv.is_some() || st.last.elapsed() >= grace);
                 quiet || max_wait.is_some_and(|m| start.elapsed() >= m)
             };
             if close {
@@ -274,4 +287,67 @@ fn start_closing(c: &RpcConn, grace: Duration, max_wait: Option<Duration>) {
             }
         }
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::frames::{decode_frames, encode_frames};
+    use crate::hello::Hello;
+    use crate::identity::{Profile, create_identity};
+    use crate::noise::HandshakeConfig;
+    use crate::rpc::{RpcConfig, rpc_closed, send_all, serve_rpc};
+    use crate::transport::{AcceptOptions, accept_hello, connect_hello, recv, send};
+
+    // DX18: the connection closes only once the answer of a finished call is queued, otherwise the
+    // caller gets 502.
+    #[tokio::test]
+    async fn waits_for_an_answer_on_its_way() {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let server = create_identity(&[2; 32], Profile::Classic).unwrap().peer_id;
+        let cfg = |seed, remote| HandshakeConfig {
+            profile: Profile::Classic,
+            app_key: "test",
+            seed,
+            remote,
+            ephemeral: None,
+            keys: None,
+            kem_random: None,
+        };
+        let (own, other, hello) = (
+            cfg(&[2; 32], None),
+            cfg(&[1; 32], Some(&server)),
+            Hello::default(),
+        );
+        let opts = AcceptOptions::default();
+        let accept = async {
+            let (stream, _) = listener.accept().await.unwrap();
+            accept_hello(stream, &own, &opts, &hello, |_| Ok(())).await
+        };
+        let (accepted, dialed) = tokio::join!(accept, connect_hello(addr, &other, &hello));
+        let mut sc = dialed.unwrap();
+        let s = serve_rpc(accepted.unwrap(), None, RpcConfig::default());
+        s.state.lock().unwrap().unsent += 1; // the step of a call is done, its answer not queued yet
+        let bye = Frame::Notify {
+            method: METHOD_GOAWAY,
+            args: vec![Value::Int(GOAWAY_DUPLICATE as i128)],
+        };
+        send(&mut sc, &encode_frames(&[bye]).unwrap())
+            .await
+            .unwrap();
+        goaway_rpc(&s, GOAWAY_DUPLICATE, Duration::from_millis(40), None);
+        tokio::time::sleep(Duration::from_millis(300)).await; // the watch has looked several times
+        assert!(goaway_received(&s).is_some() && !rpc_closed(&s));
+        let answer = Frame::Done {
+            id: 1,
+            result: None,
+        };
+        send_all(&s, std::slice::from_ref(&answer));
+        let mut got = Vec::new();
+        while let Ok(Ok(b)) = tokio::time::timeout(Duration::from_secs(3), recv(&mut sc)).await {
+            got.extend(decode_frames(&b).unwrap());
+        }
+        assert_eq!(got.last(), Some(&answer), "{got:?}");
+    }
 }

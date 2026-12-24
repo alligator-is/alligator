@@ -7,12 +7,21 @@ import (
 	"context"
 )
 
+// notSent says why a CALL or NOTIFY cannot go out on a closed connection: 421 if it ended with
+// $goaway, since it surely did not run and may go elsewhere (VM11). Not with c.mu held.
+func notSent(c *RPCConn) error {
+	if GoingAway(c) {
+		return NewCallError(CodeGoingAway, "connection going away")
+	}
+	return NewCallError(CodeConnectionLost, "")
+}
+
 // waitLive waits until the responder may send (B7) and checks the size of the frame.
 func waitLive(ctx context.Context, c *RPCConn, f Frame) error {
 	select {
 	case <-c.live:
 	case <-c.done:
-		return NewCallError(CodeConnectionLost, "")
+		return notSent(c)
 	case <-ctx.Done():
 		return ctx.Err()
 	}
@@ -57,11 +66,13 @@ func openCallWith(ctx context.Context, c *RPCConn, method uint64, kind uint8, ar
 		select {
 		case c.slots <- struct{}{}:
 		case <-c.done:
-			return nil, NewCallError(CodeConnectionLost, "")
+			return nil, notSent(c)
 		case <-ctx.Done():
 			return nil, ctx.Err()
 		}
 	}
+	c.opening.RLock()
+	defer c.opening.RUnlock()
 	c.mu.Lock()
 	select {
 	case <-c.done:
@@ -69,7 +80,7 @@ func openCallWith(ctx context.Context, c *RPCConn, method uint64, kind uint8, ar
 			<-c.slots
 		}
 		c.mu.Unlock()
-		return nil, NewCallError(CodeConnectionLost, "")
+		return nil, notSent(c)
 	default:
 	}
 	if slot && (c.goawaySent || c.goawayRecv) { // not sent (VM11); the $ping still goes

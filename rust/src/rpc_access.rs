@@ -8,6 +8,7 @@ use crate::authorizer::{
     tokens_per_peer,
 };
 use crate::cbor::Value;
+use crate::goaway::refuse_hopeless;
 use crate::manifest::{FIRST_APP_METHOD_ID, KIND_CALL, METHOD_PRESENT, METHOD_TOKEN};
 use crate::manifest::{KIND_OUTPUT, METHOD_REVOCATIONS};
 use crate::revocations::{
@@ -16,7 +17,7 @@ use crate::revocations::{
 };
 use crate::rpc::{
     CODE_BAD_REQUEST, CODE_FORBIDDEN, CODE_NOT_FOUND, INVITE_REST_MAX, InviteQuery, RpcConn,
-    close_rpc, rpc_closed, send_error,
+    close_rpc, rpc_closed, send_all,
 };
 use crate::rpc_inbound::handle_call;
 use crate::rpc_outbound::invoke;
@@ -173,6 +174,7 @@ pub(crate) fn start_access(c: &RpcConn) {
         });
     }
     let c2 = c.clone();
+    let admitting = admitting(c);
     tokio::spawn(async move {
         load_tokens(&c2, refs).await;
         c2.state.lock().unwrap().hello_load = false;
@@ -181,7 +183,24 @@ pub(crate) fn start_access(c: &RpcConn) {
             admit(&c2);
         }
         flush_pending(&c2);
+        drop(admitting);
     });
+}
+
+/// Something runs that may admit the peer. Until this is dropped, the waiting calls of a peer that
+/// goes away stay.
+struct Admitting(RpcConn);
+
+impl Drop for Admitting {
+    fn drop(&mut self) {
+        self.0.state.lock().unwrap().admitting -= 1;
+        refuse_hopeless(&self.0);
+    }
+}
+
+fn admitting(c: &RpcConn) -> Admitting {
+    c.state.lock().unwrap().admitting += 1;
+    Admitting(c.clone())
 }
 
 /// The source whose limits a guest of this relay counts for (13.3, RF2), if the method is open to
@@ -245,6 +264,7 @@ fn resume_admission(c: &RpcConn) {
 /// `$invite` (ID 7, PLANUNG EL9–EL12): redeem; the token counts as presented.
 pub(crate) async fn invite_answer(c: &RpcConn, args: Vec<Value>) -> Result<Value, CallError> {
     let _rest = rest_admission(c, INVITE_REST_MAX);
+    let _admitting = admitting(c);
     let (Some(hook), Some(from), Some(peer)) = (&c.invite, &c.invite_from, &c.peer) else {
         return Err(call_error(CODE_NOT_FOUND, None));
     };
@@ -277,11 +297,9 @@ fn refuse(c: &RpcConn) {
             return;
         }
         st.refused = true;
-        take_all_waiting(c, &mut st)
+        take_all_waiting(c, &mut st, CODE_FORBIDDEN)
     };
-    for id in pending {
-        send_error(c, id, CODE_FORBIDDEN);
-    }
+    send_all(c, &pending);
 }
 
 /// Admits the peer of `c` if the authorizer has a token of it, e.g. one the node added
@@ -348,11 +366,8 @@ async fn load_tokens(c: &RpcConn, mut refs: Vec<Vec<u8>>) {
             let b = match stored {
                 Some(b) => b,
                 None => {
-                    let Ok(v) = invoke(&c, METHOD_TOKEN, vec![Value::Bytes(r.clone())]).await
-                    else {
-                        return;
-                    };
-                    let Some(b) = bundle_from_value(&v) else {
+                    let asked = invoke(&c, METHOD_TOKEN, vec![Value::Bytes(r.clone())]).await;
+                    let Some(b) = asked.ok().as_ref().and_then(bundle_from_value) else {
                         return;
                     };
                     b
@@ -450,6 +465,7 @@ pub(crate) async fn present_answer(c: &RpcConn, args: &[Value]) -> Result<Value,
     if c.access.is_none() {
         return Ok(Value::Null);
     }
+    let _admitting = admitting(c);
     load_tokens(c, refs).await;
     if has_tokens(c) {
         admit(c);

@@ -11,6 +11,7 @@
  *           revoke <peer> <hex>
  *                           passes a signed revocation on to the peer (admin.revocations.put)
  *           clock <ms>      shifts the clock of the node to this many ms from the real time
+ *           later <ms>      the same, and its waiting times are over so much earlier (only forward)
  *     dhttest ask <appKey> <n> <ip>:<port> <peer> [<peer>]…
  *         a server of the DHT on 127.0.0.1 (seed: 32 times the byte n) asks the node at this
  *         address: ping, store of its own entry (address /ip4/192.0.2.<n>/tcp/4100) twice and once
@@ -27,6 +28,7 @@
 import { createInterface } from "node:readline";
 import { parseAddressRecord } from "../addrrecord.ts";
 import { equalBytes, fromHex } from "../bytes.ts";
+import { monotonicNow } from "../clock.ts";
 import { createDhtEntry, dhtBlindKey, dhtNodeId, dhtTarget, openDhtEntry, type DhtEntry } from "../dht-entry.ts";
 import { dhtAsk, dhtStatus, startDht, closeDht } from "../dht-service.ts";
 import { dhtLookup } from "../dht-lookup.ts";
@@ -38,13 +40,15 @@ import { nodeCall, nodeDhtLookup, nodeDhtStatus, runNode } from "../run.ts";
 
 async function serve(path: string): Promise<void> {
 	let offset = 0;
-	const n = await runNode(path, { now: () => Date.now() + offset, dialLoopback: true, dhtTest: { tickMs: 100 } });
+	let ahead = 0;
+	const n = await runNode(path, { now: () => Date.now() + offset, dialLoopback: true, dhtTest: { tickMs: 100, clock: () => monotonicNow() + ahead } });
 	const print = (line: string) => process.stdout.write(line + "\n");
 	const command = async ([name, arg = "", hex = ""]: string[]): Promise<string> => {
 		if (name === "lookup") return recordText(await nodeDhtLookup(n, parsePeerIdText(arg)));
 		if (name === "call") return JSON.stringify(await nodeCall(n, parsePeerIdText(arg), "node.dht.info"));
 		if (name === "revoke") return await nodeCall(n, parsePeerIdText(arg), "admin.revocations.put", [fromHex(hex)]), "ok";
 		if (name === "clock") return (offset = Number(arg)), "ok";
+		if (name === "later") return (offset = ahead = Number(arg)), "ok";
 		const s = nodeDhtStatus(n);
 		return s ? `${s.state} contacts=${s.contacts} stored=${s.stored} published=${s.published}${s.verified === null ? "" : ` verified=${s.verified}`}` : "off";
 	};

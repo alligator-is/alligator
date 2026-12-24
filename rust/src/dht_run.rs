@@ -3,7 +3,7 @@
 //! after the other every `DHT_TICK`, or at once when it is woken. Same behaviour as
 //! `js/src/dht-run.ts` and `go/dht_run.go`.
 
-use std::collections::VecDeque;
+use std::collections::{HashSet, VecDeque};
 use std::net::{IpAddr, Ipv4Addr};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, MutexGuard};
@@ -105,6 +105,8 @@ struct RunState {
     /// the next one is due (clock).
     few: u32,
     more: u64,
+    /// When the start contacts were last asked (clock).
+    asked: Option<u64>,
     /// The role at the last tick.
     server: bool,
     /// When `dht.cache` was written last (clock).
@@ -145,6 +147,7 @@ pub fn start_dht_run(service: Arc<DhtService>, options: DhtRunOptions) -> Arc<Dh
             retry: at,
             few: 0,
             more: 0,
+            asked: None,
             server: false,
             saved: at,
         }),
@@ -269,7 +272,7 @@ async fn tick(r: &DhtRun) -> bool {
     }
     let known = count(s);
     let contacts = known > 0;
-    let (fresh, few) = {
+    let (fresh, few, ask) = {
         let mut st = lock(r);
         if !contacts {
             st.state = DHT_ALONE;
@@ -281,9 +284,12 @@ async fn tick(r: &DhtRun) -> bool {
             st.few += 1;
             st.more = clock(s) + dht_few_ms(st.few);
         }
-        (fresh, few)
+        // after a disturbance two parts of a network would stay apart: each names only its own
+        let due = (st.asked).is_none_or(|at| clock(s).saturating_sub(at) >= DHT_REFRESH_MS);
+        (fresh, few, few || (!fresh && contacts && due))
     };
-    if fresh || few || (contacts && turned) {
+    let news = ask && ask_start(r).await;
+    if fresh || few || news || (contacts && turned) {
         let own = crate::dht_entry::dht_node_id(&s.options.k_net, &s.options.identity.peer_id);
         dht_find(s, &own, None).await;
     }
@@ -320,9 +326,15 @@ async fn resolve(b: &DhtBootstrap) -> Vec<IpAddr> {
     all.map(|a| a.ip()).filter(wanted).collect()
 }
 
-/// Asks the start contacts, first those of `dht.cache`, until enough have answered.
-async fn ask_start(r: &DhtRun) {
-    let cached = lock(r).cached.clone();
+/// Asks the start contacts that are not in the table, first those of `dht.cache`, until enough have
+/// answered. True: the table has grown.
+async fn ask_start(r: &DhtRun) -> bool {
+    let known: HashSet<_> = (contacts(r).iter()).map(|c| (c.ip, c.port)).collect();
+    let cached = {
+        let mut st = lock(r);
+        st.asked = Some(clock(&r.service));
+        st.cached.clone()
+    };
     let mut list: VecDeque<DhtAddress> = cached
         .into_iter()
         .map(|c| DhtAddress {
@@ -343,6 +355,7 @@ async fn ask_start(r: &DhtRun) {
         };
         list.extend(resolve(&b).await.into_iter().map(at));
     }
+    list.retain(|to| !known.contains(&(to.ip, to.port)));
     let mut asks = JoinSet::new();
     let mut answers = 0;
     loop {
@@ -356,7 +369,7 @@ async fn ask_start(r: &DhtRun) {
             });
         }
         let Some(answered) = asks.join_next().await else {
-            return;
+            return count(&r.service) > known.len();
         };
         answers += usize::from(answered.unwrap_or(false));
     }

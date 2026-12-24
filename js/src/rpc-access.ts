@@ -18,7 +18,7 @@ import type * as LookupFns from "./lookup.ts";
 import { type RpcConn, closeRpc } from "./rpc.ts";
 import { callError, isCallError, type ServiceMethod } from "./rpc-service.ts";
 import { sendFrame } from "./rpc-calls.ts";
-import { refuseWaiting, releaseBytes } from "./goaway.ts";
+import { refuseHopeless, refuseWaiting, releaseBytes } from "./goaway.ts";
 import { handleCall, handleFrame } from "./rpc-inbound.ts";
 import { invoke } from "./rpc-outbound.ts";
 import { openStream, streamResult, streamCancel, items } from "./stream.ts";
@@ -147,12 +147,24 @@ export function startAccess(c: RpcConn): void {
 		}, a.admissionMs);
 		c.admitTimer.unref?.();
 	}
-	c.helloTokens = loadTokens(c, refs).then(() => {
+	c.helloTokens = whileAdmitting(c, async () => {
+		await loadTokens(c, refs);
 		c.helloLoading = false;
 		if (admissible(a, c.peer!)) admit(c);
 		if (c.admitted && c.admitTimer) clearTimeout(c.admitTimer);
 		flushPending(c);
 	});
+}
+
+/** Runs `f`, which may admit the peer: until its end the waiting calls of a peer that goes away stay. */
+async function whileAdmitting<T>(c: RpcConn, f: () => Promise<T>): Promise<T> {
+	c.admitting++;
+	try {
+		return await f();
+	} finally {
+		c.admitting--;
+		refuseHopeless(c);
+	}
 }
 
 /**
@@ -232,7 +244,7 @@ export async function whileResting<T>(c: RpcConn, ms: number, f: () => Promise<T
 
 /** `$invite` (ID 7, PLANUNG EL9–EL12): redeem; the token counts as presented. */
 export function inviteAnswer(c: RpcConn, args: Value[], signal?: AbortSignal): Promise<Value> {
-	return whileResting(c, INVITE_REST_MS, async () => {
+	const redeem = async () => {
 		const r = await c.invite!({ peer: c.peer!, from: inviteFrom(c)!, args, signal });
 		const a = c.access;
 		if (a && !c.closed) {
@@ -241,7 +253,8 @@ export function inviteAnswer(c: RpcConn, args: Value[], signal?: AbortSignal): P
 			if (admissible(a, c.peer!)) admit(c);
 		}
 		return r.value;
-	});
+	};
+	return whileResting(c, INVITE_REST_MS, () => whileAdmitting(c, redeem));
 }
 
 /**
@@ -316,9 +329,12 @@ export function tokenAnswer(c: RpcConn, args: Value[]): Value {
 export async function presentAnswer(c: RpcConn, args: Value[]): Promise<Value> {
 	const refs = args[0];
 	if (args.length !== 1 || !Array.isArray(refs) || !refs.every((r) => r instanceof Uint8Array && r.length === 16)) throw callError(CODE.badRequest, "list of token-refs expected");
-	if (!c.access || !c.peer) return null;
-	await loadTokens(c, refs as Uint8Array[]);
-	if (admissible(c.access, c.peer)) admit(c);
+	const { access, peer } = c;
+	if (!access || !peer) return null;
+	await whileAdmitting(c, async () => {
+		await loadTokens(c, refs as Uint8Array[]);
+		if (admissible(access, peer)) admit(c);
+	});
 	return null;
 }
 

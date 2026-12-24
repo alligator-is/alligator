@@ -10,7 +10,7 @@ import { decodeDhtCache } from "./dht-cache.ts";
 import { createDhtEntry, dhtBlindKey, dhtNodeId, dhtTarget } from "./dht-entry.ts";
 import { dhtLookup, dhtFind } from "./dht-lookup.ts";
 import { closeDhtRun, DHT_GROWN_MS, dhtFewMs, dhtForgetPeer, dhtRunStatus, dhtWake, startDhtRun, type DhtRun, type DhtRunOptions } from "./dht-run.ts";
-import { closeDht, dhtAsk, dhtContactCount, dhtHint, startDht, type DhtService, type DhtServiceOptions } from "./dht-service.ts";
+import { closeDht, dhtAsk, dhtContactCount, dhtForget, dhtHint, dhtReach, startDht, type DhtService, type DhtServiceOptions } from "./dht-service.ts";
 import { dhtCompareDistance } from "./dht-table.ts";
 import { createIdentity, peerIdText } from "./identity.ts";
 import { ipBytes, netKey } from "./mdns.ts";
@@ -95,6 +95,36 @@ test("who starts while its start contact is alone knows the others soon", async 
 	await closeDhtRun(a);
 	assert.equal(await find(c, 4), "/ip4/192.0.2.4/tcp/4100", "without A");
 	assert.deepEqual([0, 1, 2, 9, 10, 1000].map(dhtFewMs), [5000, 10_000, 20_000, 2_560_000, 3_600_000, 3_600_000]);
+});
+
+test("who has lost the others asks its start contacts again, not only the contacts it still has (DX19)", async (t) => {
+	let ms = 0;
+	const [a, d] = [await service(t, 1), await service(t, 2)]; // they ask nobody by themselves
+	const c = await run(t, 3, { bootstrap: [`/ip4/127.0.0.1/udp/${a.port}`] }, { clock: () => ms });
+	await until("C is ready", () => c.published === 1);
+	await dhtReach(c.service, at(d));
+	dhtForget(c.service, idOf(1).peerId);
+	ms = 4999;
+	await sleep(150);
+	assert.equal(dhtRunStatus(c).contacts, 1, "D knows nobody else");
+	ms++;
+	await until("C knows A again", () => dhtRunStatus(c).contacts === 2);
+});
+
+test("with enough contacts it asks the lost ones after an hour, so that two parts of a network meet again (DX19)", async (t) => {
+	let ms = 0;
+	const c = await run(t, 1, {}, { clock: () => ms });
+	const others = await Promise.all([2, 3, 4, 5, 6, 7, 8, 9, 10].map((n) => service(t, n)));
+	for (const s of others) await dhtReach(c.service, at(s));
+	await until("ready", () => dhtRunStatus(c).state === "ready" && dhtRunStatus(c).contacts === 9);
+	ms = 600_000; // now dht.cache is written
+	await until("remembered", () => c.saved === ms);
+	dhtForget(c.service, idOf(2).peerId);
+	ms = 3_599_999;
+	await sleep(150);
+	assert.equal(dhtRunStatus(c).contacts, 8);
+	ms++;
+	await until("it knows the lost one again", () => dhtRunStatus(c).contacts === 9);
 });
 
 test("new addresses go out at once, the later entry wins", async (t) => {

@@ -157,6 +157,7 @@ func handleCall(c *RPCConn, f Frame, held []Frame) bool {
 	if ((!c.admitted && guest == "") || c.helloLoad) && !tokenMethod && f.Method != MethodPing {
 		c.pending = append(c.pending, &waitingCall{call: f})
 		c.mu.Unlock()
+		refuseHopeless(c)
 		return true
 	}
 	var m ServiceMethod
@@ -313,12 +314,12 @@ func runHandler(c *RPCConn, e *callEntry, ctx context.Context, m ServiceMethod, 
 	c.mu.Lock()
 	r := stepEntry(c, e, CallEvent{Type: EvFail, N: code})
 	c.mu.Unlock()
-	for _, f := range r.Send {
+	for i, f := range r.Send {
 		if f.Type == FrameError && msg != "" {
-			f.Message, f.HasMessage = msg, true
+			r.Send[i].Message, r.Send[i].HasMessage = msg, true
 		}
-		send(c, f)
 	}
+	sendAll(c, r.Send)
 }
 
 // handleNotify starts the handler of a method with kind 4. Everything else is silently

@@ -161,12 +161,13 @@ func TestAccessGoawayKeepsDeferredCalls(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	svc := accessService(t)
-	a := newAccess(t, false, "", 2*time.Second)
-	n := startNode(t, svc, RPCConfig{Access: a}, Limits{})
-	call := func(c *RPCConn, arg string) chan any {
+	redeemed := make(chan TokenBundle)
+	invite := func(context.Context, InviteQuery) (any, TokenBundle, error) { return "welcome", <-redeemed, nil }
+	n := startNode(t, svc, RPCConfig{Access: newAccess(t, false, "", 2*time.Second), Invite: invite}, Limits{})
+	call := func(c *RPCConn, method uint64, args ...any) chan any {
 		res := make(chan any, 1)
 		go func() {
-			v, err := Invoke(ctx, c, 8, []any{arg})
+			v, err := Invoke(ctx, c, method, args)
 			if err != nil {
 				v = err
 			}
@@ -176,7 +177,7 @@ func TestAccessGoawayKeepsDeferredCalls(t *testing.T) {
 	}
 	// the own $goaway: the call did not run and may be repeated elsewhere
 	c := dialAccess(t, n, svc, nil, nil)
-	res, server := call(c, "a"), <-n.conns
+	res, server := call(c, 8, "a"), <-n.conns
 	waitUntil(t, "call waits", func() bool { return OpenCalls(server) == 1 })
 	GoawayRPC(server, GoawayDuplicate, 0, 0)
 	var ce *CallError
@@ -184,20 +185,118 @@ func TestAccessGoawayKeepsDeferredCalls(t *testing.T) {
 		t.Fatal(err)
 	}
 	<-RPCDone(server)
-	// the $goaway of the caller: its call still runs
+	// the $goaway of the caller while its $invite runs: its call still runs
 	c = dialAccess(t, n, svc, nil, nil)
-	res, server = call(c, "b"), <-n.conns
-	waitUntil(t, "call waits", func() bool { return OpenCalls(server) == 1 })
+	invited := call(c, MethodInvite)
+	res, server = call(c, 8, "b"), <-n.conns
+	waitUntil(t, "call waits", func() bool { return OpenCalls(server) == 2 })
 	GoawayRPC(c, GoawayDuplicate, 0, 0)
 	waitUntil(t, "$goaway arrived", func() bool { _, ok := GoawayReceived(server); return ok })
-	if r := AddToken(a.Authorizer, clientID(t), accessToken(t, clientID(t), "echo")); r != "ok" {
-		t.Fatal(r)
-	}
-	admitIfTokens(server)
-	if v := <-res; v != "b" {
-		t.Fatal(v)
+	redeemed <- accessToken(t, clientID(t), "echo")
+	if v, w := <-invited, <-res; v != "welcome" || w != "b" {
+		t.Fatal(v, w)
 	}
 	<-RPCDone(c)
+}
+
+// A stranger that goes away does not stay until the deadline (6.6, 8.10, DX20).
+func TestAccessGoawayOfAStranger(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 4*time.Second) // all six before the first deadline
+	defer cancel()
+	svc := accessService(t)
+	n := startNode(t, svc, RPCConfig{Access: newAccess(t, false, "", 5*time.Second)}, Limits{})
+	for range 6 {
+		c := dialAccess(t, n, svc, nil, nil)
+		res := make(chan error, 1)
+		go func() {
+			_, err := Invoke(ctx, c, 8, []any{"a"})
+			res <- err
+		}()
+		server := <-n.conns
+		waitUntil(t, "call waits", func() bool { return OpenCalls(server) == 1 })
+		GoawayRPC(c, GoawayEnd, 0, 0)
+		var ce *CallError
+		if err := <-res; !errors.As(err, &ce) || ce.Code != CodeGoingAway {
+			t.Fatal(err)
+		}
+		for _, x := range []*RPCConn{c, server} {
+			select {
+			case <-RPCDone(x):
+			case <-ctx.Done():
+				t.Fatal("still open")
+			}
+		}
+	}
+}
+
+// $goaway while the tokens are fetched (6.6, 8.10, DX18): without them the caller will not be
+// admitted, so its call gets 421 at once instead of the end of the deadline. If the token is on
+// its way, the call runs.
+func TestAccessGoawayWhileTokensAreFetched(t *testing.T) {
+	svc := accessService(t)
+	n := startNode(t, svc, RPCConfig{Access: newAccess(t, false, "", 5*time.Second)}, Limits{})
+	hc, _ := cfgs(t)
+	tok := accessToken(t, clientID(t), "echo")
+	refs := [][]byte{TokenRef(tok.Token)}
+	call := Frame{Type: FrameCall, ID: 1, Method: 8, Args: []any{"a"}}
+	goaway := Frame{Type: FrameNotify, Method: MethodGoaway, Args: []any{uint64(GoawayDuplicate)}}
+	// the answer to call 1; a call of the node ($token) is answered with the frames of onCall
+	answer := func(refs [][]byte, first []Frame, onCall func(id uint64) []Frame) Frame {
+		sc, err := DialHello(context.Background(), "tcp", n.addr, hc, Hello{ManifestHash: svc.ManifestHash, TokenRefs: refs})
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer sc.Conn.Close()
+		say := func(fs ...Frame) {
+			b, err := EncodeFrames(fs...)
+			if err == nil {
+				err = Send(sc, b)
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+		}
+		say(first...)
+		sc.Conn.SetReadDeadline(time.Now().Add(3 * time.Second))
+		for {
+			msg, err := Recv(sc)
+			if err != nil {
+				t.Fatal("no answer to the waiting call: ", err)
+			}
+			fs, err := DecodeFrames(msg)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, f := range fs {
+				if f.Type == FrameCall {
+					say(onCall(f.ID)...)
+				} else if f.ID == 1 && f.Type != FrameNotify {
+					return f
+				}
+			}
+		}
+	}
+	refused := func(f Frame) {
+		t.Helper()
+		if f.Type != FrameError || f.Code != CodeGoingAway {
+			t.Fatalf("answer %+v", f)
+		}
+	}
+	refused(answer(refs, []Frame{call, goaway}, func(uint64) []Frame { return nil })) // before the node has asked for the token
+	refused(answer(refs, []Frame{call}, func(id uint64) []Frame { return []Frame{goaway, {Type: FrameError, ID: id, Code: CodeGoingAway}} }))
+	// the call comes after the $goaway, and a call of the node keeps the connection open
+	for range 2 {
+		<-n.conns
+	}
+	go func() { Invoke(context.Background(), <-n.conns, 8, nil) }()
+	refused(answer(nil, []Frame{{Type: FrameCall, ID: 3, Method: MethodPing}}, func(uint64) []Frame { return []Frame{goaway, call} }))
+	// the token is on its way: the call runs
+	f := answer(refs, []Frame{call}, func(id uint64) []Frame {
+		return []Frame{goaway, {Type: FrameDone, ID: id, Value: BundleValue(tok), HasValue: true}}
+	})
+	if f.Type != FrameDone || f.Value != "a" {
+		t.Fatalf("answer %+v", f)
+	}
 }
 
 // What arrives for a deferred call is kept, a cancelled one never runs (6.2, 8.10).

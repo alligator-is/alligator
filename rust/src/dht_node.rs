@@ -51,11 +51,13 @@ pub const DHT_CACHE_FILE: &str = "dht.cache";
 /// Deadline for `node.dht.info` of a connected peer.
 const INFO_TIMEOUT: Duration = Duration::from_secs(10);
 
-/// Tests of the DHT in a node: other times than `DHT_TICK` and `DHT_TIMEOUT`.
-#[derive(Clone, Copy, Debug, Default)]
+/// Tests of the DHT in a node: other times than `DHT_TICK` and `DHT_TIMEOUT`, another clock for
+/// its waiting times (ms, never set back).
+#[derive(Clone, Default)]
 pub struct DhtTest {
     pub tick: Option<Duration>,
     pub timeout: Option<Duration>,
+    pub clock: Option<Clock>,
 }
 
 /// What `start_node_dht` needs from the node besides its configuration.
@@ -124,6 +126,7 @@ pub(crate) fn start_node_dht(
         entries: of("dhtEntries"),
         now: o.now,
         timeout: o.test.timeout,
+        clock: o.test.clock,
         ..dht_service_options(own, net_key(&c.app_key))
     })?;
     let (announce, bound) = (o.announce, if lan { bound.to_vec() } else { Vec::new() });

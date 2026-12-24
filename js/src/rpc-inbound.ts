@@ -13,7 +13,7 @@ import { type RpcConn, closeRpc } from "./rpc.ts";
 import { callError, isCallError, type Call, type ServiceMethod } from "./rpc-service.ts";
 import { type CallEntry, stepEntry, sendFrame } from "./rpc-calls.ts";
 import { type Stream, streamSend, items } from "./stream.ts";
-import { onGoaway } from "./goaway.ts";
+import { onGoaway, refuseHopeless } from "./goaway.ts";
 import { holdFrame } from "./waiting.ts";
 import { inviteFrom, guestFrom, allowed, countsAsLoad, isLoadName, isFreeName, loadAllowed, inviteAnswer, tokenAnswer, presentAnswer, lookupHandler, revocationsAnswer, auditConn } from "./rpc-access.ts";
 
@@ -116,6 +116,7 @@ export function handleCall(c: RpcConn, id: number, method: number, args: Value[]
 	}
 	if (((!c.admitted && guest === undefined) || c.helloLoading) && !early) {
 		c.pending.push({ id, method, args, frames: [], held: 0 });
+		refuseHopeless(c);
 		return true;
 	}
 	let m: ServiceMethod | undefined;

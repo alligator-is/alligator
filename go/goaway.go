@@ -31,21 +31,23 @@ func SendGoaway(c *RPCConn, reason uint64) {
 		goneAway(c)
 	}
 	hook := goingAwayHook(c, !c.goawayRecv)
-	waiting := takeWaiting(c)
+	waiting := takeWaiting(c, CodeGoingAway) // did not run: may go elsewhere (VM11)
 	c.mu.Unlock()
 	hook()
-	for _, w := range waiting {
-		sendError(c, w.call.ID, CodeGoingAway) // did not run: may go elsewhere (VM11)
+	sendAll(c, waiting)
+	say := func() {
+		c.opening.Lock() // CALLs that began before are queued now
+		defer c.opening.Unlock()
+		send(c, Frame{Type: FrameNotify, Method: MethodGoaway, Args: []any{reason}})
 	}
-	f := Frame{Type: FrameNotify, Method: MethodGoaway, Args: []any{reason}}
 	if MayInitiate(c.SC) {
-		send(c, f)
+		say()
 		return
 	}
 	go func() {
 		select {
 		case <-c.live:
-			send(c, f)
+			say()
 		case <-c.done:
 		}
 	}()
@@ -109,7 +111,21 @@ func onGoaway(c *RPCConn, args []any) {
 	hook := goingAwayHook(c, !c.goawaySent)
 	c.mu.Unlock()
 	hook()
+	refuseHopeless(c)
 	startClosing(c, 0, 0)
+}
+
+// refuseHopeless: the other side has said $goaway and nothing runs anymore that could admit it
+// (8.10), so its waiting calls get 421 now. Otherwise they would keep the connection open until the
+// admission deadline.
+func refuseHopeless(c *RPCConn) {
+	c.mu.Lock()
+	var waiting []Frame
+	if c.goawayRecv && !c.admitted && c.admitting == 0 {
+		waiting = takeWaiting(c, CodeGoingAway)
+	}
+	c.mu.Unlock()
+	sendAll(c, waiting)
 }
 
 // goneAway: the first $goaway of either side (c.mu is locked). The connection counts as
@@ -130,7 +146,7 @@ func goingAwayHook(c *RPCConn, first bool) func() {
 // quietToClose: nothing open and (the other side's $goaway is there or nothing came or
 // went for grace); c.mu is locked.
 func quietToClose(c *RPCConn, grace time.Duration) bool {
-	return openCalls(c) == 0 && (c.goawayRecv || time.Since(c.last) >= grace)
+	return openCalls(c)+c.unsent == 0 && (c.goawayRecv || time.Since(c.last) >= grace)
 }
 
 // startClosing watches a connection that goes away and closes it gracefully as soon as
@@ -146,7 +162,7 @@ func startClosing(c *RPCConn, grace, maxWait time.Duration) {
 	}
 	if c.watching && maxWait <= 0 {
 		// already watched: after $goaway on both sides with nothing open, at once
-		now := c.goawaySent && c.goawayRecv && openCalls(c) == 0
+		now := c.goawaySent && c.goawayRecv && openCalls(c)+c.unsent == 0
 		c.mu.Unlock()
 		if now {
 			go CloseRPCGracefully(c, DefaultDrainGrace)

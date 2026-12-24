@@ -333,7 +333,9 @@ func startAccess(c *RPCConn) {
 			flushPending(c)
 		})
 	}
+	done := admitting(c)
 	go func() {
+		defer done()
 		loadTokens(context.Background(), c, refs)
 		c.mu.Lock()
 		c.helloLoad = false
@@ -346,6 +348,20 @@ func startAccess(c *RPCConn) {
 	}()
 }
 
+// admitting: something begins that may admit the peer. Until the function returned is called, the
+// waiting calls of a peer that goes away stay.
+func admitting(c *RPCConn) (done func()) {
+	c.mu.Lock()
+	c.admitting++
+	c.mu.Unlock()
+	return func() {
+		c.mu.Lock()
+		c.admitting--
+		c.mu.Unlock()
+		refuseHopeless(c)
+	}
+}
+
 // refuse: own outgoing connection after the deadline without admission (8.10). It stays
 // open; deferred and later CALLs of the peer get 403 until it presents a token.
 func refuse(c *RPCConn) {
@@ -355,11 +371,9 @@ func refuse(c *RPCConn) {
 		return
 	}
 	c.refused = true
-	waiting := takeWaiting(c)
+	waiting := takeWaiting(c, CodeForbidden)
 	c.mu.Unlock()
-	for _, w := range waiting {
-		sendError(c, w.call.ID, CodeForbidden)
-	}
+	sendAll(c, waiting)
 }
 
 // admitIfTokens admits the peer of c if the authorizer has a token of it, e.g. one the node
@@ -521,6 +535,7 @@ func presentAnswer(ctx context.Context, c *RPCConn, args []any) (any, error) {
 	if a == nil {
 		return nil, nil
 	}
+	defer admitting(c)()
 	loadTokens(ctx, c, refs)
 	if admissible(a, []byte(c.Peer)) {
 		admit(c)
@@ -662,6 +677,7 @@ func resumeAdmission(c *RPCConn) {
 func inviteAnswer(ctx context.Context, c *RPCConn, args []any) (any, error) {
 	restAdmission(c, InviteRestMax)
 	defer restDone(c)
+	defer admitting(c)()
 	v, b, err := c.cfg.Invite(ctx, InviteQuery{Peer: c.Peer, From: inviteFrom(c), Args: args})
 	if err != nil {
 		return nil, err

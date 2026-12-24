@@ -37,8 +37,8 @@ export const DHT_INFO_DESCRIBE = {
 	result: { t: "tuple", elems: [{ t: "uint" }, { t: "bool" }] },
 };
 
-/** Tests of the DHT in a node: another clock, other times. */
-export type DhtTest = Pick<DhtRunOptions, "tickMs"> & Pick<DhtServiceOptions, "timeoutMs">;
+/** Tests of the DHT in a node: other times, another clock for its waiting times. */
+export type DhtTest = Pick<DhtRunOptions, "tickMs"> & Pick<DhtServiceOptions, "timeoutMs" | "clock">;
 
 /**
  * Starts the DHT of the node: `bound` are its TCP addresses (not WebSocket), `reach` its
@@ -72,6 +72,7 @@ export async function startNodeDht(c: NodeConfigFile, identity: Identity, bound:
 		limits: { requestsPerIp: c.limits.dhtRequestsPerIp, storesPerIp: c.limits.dhtStoresPerIp, entries: c.limits.dhtEntries },
 		...(o.now ? { now: o.now } : {}),
 		...(o.timeoutMs ? { timeoutMs: o.timeoutMs } : {}),
+		...(o.clock ? { clock: o.clock } : {}),
 	});
 	return startDhtRun(service, {
 		addrs: () => dhtOwnAddrs(o.announce(), d.scope === "lan" ? bound : []),

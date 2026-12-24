@@ -728,3 +728,10 @@ Phase 3b (Admin-API, Schritte in PLANUNG.md, Abschnitt 5b):
   und über die ganze Tabelle. Ab vier Netzen hilft nur `verify`. Startet ein Netz auf einmal, sind alle nach
   wenigen Sekunden verbunden statt nach einer Minute. Findet ein Knoten niemanden, weisen
   `alligator node status` und die App jetzt auch auf die Uhr hin. Kubernetes folgt (4d.7). SPEC 0.134.
+- Erledigt: Rufen sich zwei Knoten im selben Augenblick auf, endete rund einer von 100 Aufrufen mit `502`
+  („Verbindung verloren“) oder hing 10 s, weil eine der zwei Verbindungen wieder schließt. Jetzt läuft der
+  Aufruf über die andere. Und wer in der eigenen DHT Kontakte verloren hat, fragt seine Startkontakte
+  wieder: Vorher blieben zwei Teile eines Netzes nach einer Störung getrennt. Im Docker-Netz geprüft: Ein
+  Drittel der Server war 90 min abgeschnitten und findet danach innerhalb einer Stunde alle wieder. Ein Gast
+  ohne Rechte, der ein Relay mehrmals hintereinander fragt, kommt wieder durch: Seine alten Verbindungen
+  blieben bis zu 10 s hängen, und nach vieren war Schluss. SPEC 0.135.

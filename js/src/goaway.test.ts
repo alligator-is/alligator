@@ -121,6 +121,13 @@ test("$goaway: idle timeout and graceful close tell the other side", async (t) =
 	await closeRpcGracefully(d);
 	await waitFor("server side closed", () => n.conns[1]!.closed);
 	assert.equal(n.conns[1]!.goawayRecv, GOAWAY.end);
+
+	// a call that comes too late did not run: 421, it may go elsewhere (DX18); 502 only without $goaway
+	for (const x of [c, d]) await assert.rejects(invokeName(x, "seen", ["late"]), (e) => codeOf(e) === CODE.goingAway);
+	const lost = await connect(n.port, k.service);
+	closeRpc(lost);
+	await assert.rejects(invokeName(lost, "seen", ["late"]), (e) => codeOf(e) === CODE.connectionLost);
+	assert.deepEqual(k.seen, [1, 2]);
 });
 
 test("$goaway: a peer that ignores it is closed after the quiet time", async (t) => {

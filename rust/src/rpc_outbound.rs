@@ -13,7 +13,7 @@ use crate::manifest::{
 };
 use crate::rpc::{
     CODE_BAD_REQUEST, CODE_CANCELED, CODE_CONNECTION_LOST, CODE_GOING_AWAY, CODE_NOT_FOUND,
-    EntryRef, RpcConn, close_rpc, rpc_closed, send_frame, step_entry,
+    EntryRef, RpcConn, close_rpc, queue_failed, queue_frame, rpc_closed, send_frame, step_entry,
 };
 use crate::rpc_inbound::new_entry;
 use crate::rpc_service::{CallError, call_error};
@@ -21,13 +21,22 @@ use crate::stream::described_schema;
 use crate::transport::MAX_PLAINTEXT;
 use std::sync::Arc;
 
+/// Why a CALL or NOTIFY cannot go out on a closed connection: 421 if it ended with `$goaway`, since
+/// it surely did not run and may go elsewhere (VM11).
+fn not_sent(c: &RpcConn) -> CallError {
+    if going_away(c) {
+        return call_error(CODE_GOING_AWAY, Some("connection going away"));
+    }
+    call_error(CODE_CONNECTION_LOST, None)
+}
+
 /// Waits until the responder may send (B7).
 pub(crate) async fn wait_live(c: &RpcConn) -> Result<(), CallError> {
     let mut live = c.live.subscribe();
     let mut done = c.done.subscribe();
     tokio::select! {
         _ = live.wait_for(|l| *l) => Ok(()),
-        _ = done.wait_for(|d| *d) => Err(call_error(CODE_CONNECTION_LOST, None)),
+        _ = done.wait_for(|d| *d) => Err(not_sent(c)),
     }
 }
 
@@ -40,11 +49,8 @@ pub async fn notify_id(c: &RpcConn, method: u64, args: Vec<Value>) -> Result<(),
         return Err(call_error(CODE_BAD_REQUEST, Some("NOTIFY not encodable")));
     }
     wait_live(c).await?;
-    if rpc_closed(c) {
-        return Err(call_error(CODE_CONNECTION_LOST, None));
-    }
-    if going_away(c) {
-        return Err(call_error(CODE_GOING_AWAY, Some("connection going away")));
+    if going_away(c) || rpc_closed(c) {
+        return Err(not_sent(c));
     }
     send_frame(c, &f);
     Ok(())
@@ -71,7 +77,6 @@ pub(crate) async fn open_call_with(
     slot: bool,
     quiet: bool,
 ) -> Result<EntryRef, CallError> {
-    let lost = || call_error(CODE_CONNECTION_LOST, None);
     wait_live(c).await?;
     let probe = Frame::Call {
         id: crate::frames::MAX_FRAME_UINT,
@@ -90,16 +95,18 @@ pub(crate) async fn open_call_with(
     let slot = if slot {
         let mut done = c.done.subscribe();
         Some(tokio::select! {
-            p = c.slots.clone().acquire_owned() => p.map_err(|_| lost())?,
-            _ = done.wait_for(|d| *d) => return Err(lost()),
+            p = c.slots.clone().acquire_owned() => p.map_err(|_| not_sent(c))?,
+            _ = done.wait_for(|d| *d) => return Err(not_sent(c)),
         })
     } else {
         None
     };
-    let e = {
+    // The CALL is queued with the state locked: the own $goaway never overtakes it.
+    let (e, sent) = {
         let mut st = c.state.lock().unwrap();
         if st.closed {
-            return Err(lost());
+            drop(st);
+            return Err(not_sent(c));
         }
         if slot.is_some() && (st.goaway_sent || st.goaway_recv.is_some()) {
             // not sent (VM11); the $ping still goes
@@ -112,16 +119,12 @@ pub(crate) async fn open_call_with(
         let e = new_entry(id, false, kind, slot, None);
         e.data.lock().unwrap().quiet = quiet;
         st.out.insert(id, e.clone());
-        e
+        let sent = queue_frame(c, &mut st, &Frame::Call { id, method, args });
+        (e, sent)
     };
-    send_frame(
-        c,
-        &Frame::Call {
-            id: e.id,
-            method,
-            args,
-        },
-    );
+    if !sent {
+        queue_failed(c);
+    }
     Ok(e)
 }
 

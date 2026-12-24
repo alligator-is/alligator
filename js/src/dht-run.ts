@@ -75,6 +75,8 @@ export type DhtRun = {
 	/** Searches for the own ID since the state is `ready`, because there are few contacts, and when the next one is due (clock). */
 	few: number;
 	more: number;
+	/** When the start contacts were last asked (clock). */
+	asked: number;
 	/** The role at the last tick. */
 	server: boolean;
 	/** When `dht.cache` was written last (clock). */
@@ -101,6 +103,7 @@ export function startDhtRun(service: DhtService, options: DhtRunOptions): DhtRun
 		retry: service.clock(),
 		few: 0,
 		more: 0,
+		asked: -Infinity,
 		server: false,
 		saved: service.clock(),
 		again: false,
@@ -204,10 +207,13 @@ async function tick(r: DhtRun): Promise<void> {
 			s.searches.buckets.clear(); // now every bucket with a contact
 			dhtScheduleChanged(r.schedule, s.now(), random(r));
 		}
-	} else if (dhtContactCount(s) < DHT_START_CONTACTS && s.clock() >= r.more) {
+	} else {
 		// the start contact may have been alone at the first search
-		r.more = s.clock() + dhtFewMs(++r.few);
-		await dhtFind(s, s.table.self);
+		const few = dhtContactCount(s) < DHT_START_CONTACTS && s.clock() >= r.more;
+		if (few) r.more = s.clock() + dhtFewMs(++r.few);
+		// after a disturbance two parts of a network would stay apart: each names only its own
+		const news = (few || s.clock() - r.asked >= DHT_REFRESH_MS) && (await askStart(r));
+		if (few || news) await dhtFind(s, s.table.self);
 	}
 	await publish(r);
 	await refresh(r);
@@ -224,13 +230,20 @@ async function resolve(b: DhtBootstrap): Promise<string[]> {
 	return (await dnsLookup(b.host, { all: true, family }).catch(() => [])).map((a) => a.address);
 }
 
-/** Asks the start contacts, first those of `dht.cache`, until enough have answered. */
-async function askStart(r: DhtRun): Promise<void> {
-	const list: DhtAddress[] = r.cached.map((c) => ({ ip: c.ip, port: c.port, peerId: c.peerId }));
+/**
+ * Asks the start contacts that are not in the table, first those of `dht.cache`, until enough have
+ * answered. True: the table has grown.
+ */
+async function askStart(r: DhtRun): Promise<boolean> {
+	r.asked = r.service.clock();
+	const place = (c: DhtAddress) => `${toHex(c.ip)} ${c.port}`;
+	const known = new Set(contacts(r).map(place));
+	let list: DhtAddress[] = r.cached.map((c) => ({ ip: c.ip, port: c.port, peerId: c.peerId }));
 	for (const text of r.options.bootstrap ?? []) {
 		const b = dhtBootstrapTarget(parseMultiaddr(text));
 		for (const ip of await resolve(b)) list.push({ ip: ipBytes(ip)!, port: b.port, ...(b.peerId ? { peerId: b.peerId } : {}) });
 	}
+	list = list.filter((c) => !known.has(place(c)));
 	const own = r.service.options.identity.peerId;
 	let answers = 0;
 	const worker = async () => {
@@ -240,6 +253,7 @@ async function askStart(r: DhtRun): Promise<void> {
 		}
 	};
 	await Promise.all(Array.from({ length: DHT_START_CONTACTS }, worker));
+	return dhtContactCount(r.service) > known.size;
 }
 
 const sameList = (a: Uint8Array[], b: Uint8Array[]) => a.length === b.length && a.every((x, i) => equalBytes(x, b[i]!));

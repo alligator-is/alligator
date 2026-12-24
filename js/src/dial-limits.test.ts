@@ -133,10 +133,11 @@ for (const connect of [true, false]) {
 		const hole = await listener(t, true);
 		const first = new AbortController();
 		const all = Array.from({ length: 9 }, (_, i) => nodeConnect(a, peerOf(40 + i), { addrs: [hole.addr], ...(i === 0 ? { signal: first.signal } : {}) }).catch(() => undefined));
-		await sleep(400);
+		for (let i = 0; i < 500 && hole.count() < 8; i++) await sleep(10);
+		await sleep(200);
 		assert.equal(hole.count(), 8, "eight run, the ninth waits");
 		first.abort();
-		for (let i = 0; i < 100 && hole.count() < 9; i++) await sleep(10);
+		for (let i = 0; i < 500 && hole.count() < 9; i++) await sleep(10);
 		assert.equal(hole.count(), 9, "the ninth starts once a place is free");
 		await a.close();
 		await Promise.all(all);

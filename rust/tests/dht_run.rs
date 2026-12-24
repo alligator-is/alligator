@@ -508,6 +508,73 @@ async fn without_a_contact_again_after_5_seconds() {
     close_dht(&a);
 }
 
+/// Who has lost the others asks its start contacts again, not only the contacts it still has (DX19).
+#[tokio::test]
+async fn who_has_lost_the_others_asks_its_start_contacts() {
+    let ms = Arc::new(AtomicU64::new(0));
+    let clock = ms.clone();
+    let clocked = |n| DhtServiceOptions {
+        clock: Some(Arc::new(move || clock.load(SeqCst))),
+        ..service(n)
+    };
+    // they ask nobody by themselves
+    let (a, d) = (
+        start_dht(service(1)).unwrap(),
+        start_dht(service(2)).unwrap(),
+    );
+    let at = format!("/ip4/127.0.0.1/udp/{}", a.port);
+    let c = start(clocked(3), publishes(3, vec![at]));
+    until("C is ready", || async { dht_run_status(&c).published == 1 }).await;
+    dht_ask(&c.service, &address(&d), DhtQuery::Ping)
+        .await
+        .unwrap();
+    dht_forget(&c.service, &peer(1));
+    let contacts = || dht_status(&c.service).contacts;
+    ms.store(4_999, SeqCst);
+    sleep(150).await;
+    assert_eq!(contacts(), 1, "D knows nobody else");
+    ms.store(5_000, SeqCst);
+    until("C knows A again", || async { contacts() == 2 }).await;
+    close_dht_run(&c);
+    [a, d].iter().for_each(|s| close_dht(s));
+}
+
+/// With enough contacts it asks the lost ones after an hour, so that two parts of a network meet
+/// again.
+#[tokio::test]
+async fn lost_contacts_are_asked_every_hour() {
+    let ms = Arc::new(AtomicU64::new(0));
+    let clock = ms.clone();
+    let s = DhtServiceOptions {
+        clock: Some(Arc::new(move || clock.load(SeqCst))),
+        ..service(1)
+    };
+    let c = start(s, publishes(1, vec![]));
+    let contacts = || dht_status(&c.service).contacts;
+    let mut others = Vec::new();
+    for n in 2..=10 {
+        let s = start_dht(service(n)).unwrap();
+        dht_ask(&c.service, &address(&s), DhtQuery::Ping)
+            .await
+            .unwrap();
+        others.push(s);
+    }
+    until("ready", || async {
+        state(&c).0 == DHT_READY && contacts() == 9
+    })
+    .await;
+    ms.store(600_000, SeqCst); // now dht.cache is written
+    sleep(300).await;
+    dht_forget(&c.service, &peer(2));
+    ms.store(HOUR - 1, SeqCst);
+    sleep(150).await;
+    assert_eq!(contacts(), 8);
+    ms.store(HOUR, SeqCst);
+    until("it knows the lost one again", || async { contacts() == 9 }).await;
+    close_dht_run(&c);
+    others.iter().for_each(|s| close_dht(s));
+}
+
 #[tokio::test]
 async fn a_foreign_entry_counts_as_no_answer() {
     let a = start_dht(service(1)).unwrap();
@@ -645,7 +712,7 @@ async fn node(n: u8, dht: J) -> Node {
         dial_loopback: true,
         dht_test: DhtTest {
             tick: Some(TICK),
-            timeout: None,
+            ..Default::default()
         },
         ..Default::default()
     };

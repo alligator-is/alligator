@@ -214,6 +214,8 @@ export type RpcConn = {
 	invite?: InviteHook;
 	/** running calls (`$invite`, guests of a relay) during which the admission deadline rests (EL12, RF2) */
 	resting: number;
+	/** What runs and may still admit the peer: loading the tokens of its HELLO, `$present`, `$invite`. */
+	admitting: number;
 	/** end of the admission deadline (ms) and what happens then; for the pause (EL12) */
 	admitDeadline?: number;
 	admitExpire?: () => void;
@@ -279,6 +281,7 @@ export function serveRpc(sc: SecureConn, service: Service | undefined, cfg: RpcC
 		lookup: cfg.lookup,
 		invite: cfg.invite,
 		resting: 0,
+		admitting: 0,
 	};
 	if (mayInitiate(sc)) c.setLive();
 	if (c.lookup && c.peer) {

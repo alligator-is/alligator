@@ -36,9 +36,11 @@ var dhtInfoDescribe = map[string]any{
 	"result": map[string]any{"t": "tuple", "elems": []any{map[string]any{"t": "uint"}, map[string]any{"t": "bool"}}},
 }
 
-// DHTTest is for tests of the DHT in a node: other times. 0 = the usual ones.
+// DHTTest is for tests of the DHT in a node: other times, another clock for its waiting times (ms,
+// never set back). 0 and nil = the usual ones.
 type DHTTest struct {
 	Tick, Timeout time.Duration
+	Clock         func() int64
 }
 
 type dhtNodeOptions struct {
@@ -105,6 +107,7 @@ func startNodeDHT(c *NodeConfigFile, id Identity, bound []netip.AddrPort, reach 
 		Entries:       &entries,
 		Now:           o.now,
 		Timeout:       o.Timeout,
+		Clock:         o.Clock,
 	})
 	if err != nil {
 		return nil, err

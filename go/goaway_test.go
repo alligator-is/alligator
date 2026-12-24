@@ -4,6 +4,7 @@ package alligator
 
 import (
 	"context"
+	"slices"
 	"testing"
 	"time"
 )
@@ -159,6 +160,17 @@ func TestGoawayIdleAndGracefulClose(t *testing.T) {
 	if r, ok := GoawayReceived(s); !ok || r != GoawayEnd {
 		t.Fatalf("reason %d %v", r, ok)
 	}
+
+	// a call that comes too late did not run: 421, it may go elsewhere (DX18); 502 only without $goaway
+	lost := dialNode(t, n, svc, RPCConfig{})
+	CloseRPC(lost)
+	waitDone(t, "not closed", lost)
+	for x, want := range map[*RPCConn]uint64{c: CodeGoingAway, d: CodeGoingAway, lost: CodeConnectionLost} {
+		if _, err := Invoke(ctx, x, 31, []any{"late"}); code(err) != want {
+			t.Fatalf("late call: %v, want %d", err, want)
+		}
+	}
+	expectNothing(t, got)
 }
 
 func TestCloseBalancerWaitsForRunningCall(t *testing.T) {
@@ -207,4 +219,49 @@ func TestCloseBalancerWaitsForRunningCall(t *testing.T) {
 	if r, ok := GoawayReceived(s); !ok || r != GoawayEnd {
 		t.Fatalf("reason %d %v", r, ok)
 	}
+}
+
+// The own $goaway overtakes no CALL that is just being opened, and the connection closes only once
+// the answer of a finished call is queued (DX18): otherwise the caller gets 502.
+func TestGoawayWaitsForFramesOnTheirWay(t *testing.T) {
+	svc := goawayService(t, make(chan any, 10), make(chan struct{}))
+	n := startNode(t, svc, RPCConfig{}, Limits{})
+	hc, _ := cfgs(t)
+	sc, err := DialHello(context.Background(), "tcp", n.addr, hc, Hello{ManifestHash: svc.ManifestHash})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer sc.Conn.Close()
+	s := <-n.conns
+	s.mu.Lock()
+	s.unsent++ // the step of a call is done, its answer not queued yet
+	s.mu.Unlock()
+	s.opening.RLock() // an own CALL has its ID and is not queued yet
+	bye, _ := EncodeFrames(Frame{Type: FrameNotify, Method: MethodGoaway, Args: []any{uint64(GoawayDuplicate)}})
+	if err := Send(sc, bye); err != nil {
+		t.Fatal(err)
+	}
+	waitUntil(t, "$goaway arrived", func() bool { _, ok := GoawayReceived(s); return ok })
+	go GoawayRPC(s, GoawayDuplicate, 0, 0)
+	time.Sleep(50 * time.Millisecond)
+	send(s, Frame{Type: FrameCall, ID: 0, Method: 31, Args: []any{"a"}})
+	s.opening.RUnlock()
+	time.Sleep(DefaultDrainGrace/4 + 100*time.Millisecond) // the watch has looked at least once
+	sendAll(s, []Frame{{Type: FrameDone, ID: 1}})
+	sc.Conn.SetReadDeadline(time.Now().Add(3 * time.Second))
+	var types []int
+	for {
+		msg, err := Recv(sc)
+		if err != nil {
+			break // closed after the last frame
+		}
+		fs, _ := DecodeFrames(msg)
+		for _, f := range fs {
+			types = append(types, int(f.Type))
+		}
+	}
+	if want := []int{int(FrameCall), int(FrameNotify), int(FrameDone)}; !slices.Equal(types, want) {
+		t.Fatalf("frames %v, want %v", types, want)
+	}
+	waitDone(t, "not closed", s)
 }

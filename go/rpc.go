@@ -149,6 +149,10 @@ type RPCConn struct {
 	svc *Service
 	cfg RPCConfig
 	mu  sync.Mutex
+	// opening is held for reading from the check that an own call may start until its CALL is
+	// queued: the own $goaway waits for it and so never overtakes a CALL. Taken before mu.
+	opening sync.RWMutex
+	unsent  int // frames of finished steps that are not queued yet; the connection stays open for them
 	// lookupConn is the registration with cfg.Lookup for the single hop (lookup.go)
 	lookupConn  *LookupConn
 	out         map[uint64]*callEntry // own calls, until the ID is free
@@ -191,6 +195,7 @@ type RPCConn struct {
 	helloLoad  bool                   // tokens from the HELLO are still being loaded (8.7); under mu
 	helloToks  chan struct{}          // closed once the tokens from the HELLO are loaded (or failed)
 	admitTimer *time.Timer
+	admitting  int // what runs and may still admit the peer: loading the tokens of its HELLO, $present, $invite; under mu
 	// admission deadline and its rest while calls run ($invite, guests of a relay; EL12, RF2);
 	// under mu
 	admitDeadline time.Time
@@ -405,14 +410,21 @@ func stepEntry(c *RPCConn, e *callEntry, ev CallEvent) CallStep {
 		close(e.changed)
 		e.changed = make(chan struct{})
 	}
+	c.unsent += len(r.Send)
 	return r
 }
 
-// sendAll sends the frames of a step (without c.mu locked).
+// sendAll sends the frames of steps (without c.mu locked).
 func sendAll(c *RPCConn, fs []Frame) {
+	if len(fs) == 0 {
+		return
+	}
 	for _, f := range fs {
 		send(c, f)
 	}
+	c.mu.Lock()
+	c.unsent -= len(fs)
+	c.mu.Unlock()
 }
 
 // send queues a frame for the writer. Frames that accumulate until then go out
