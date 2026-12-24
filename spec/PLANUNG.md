@@ -6865,3 +6865,9 @@ erste schritte und so sollten syntaxhilighting haben“): Die Website färbt bei
 JavaScript im Browser: in der Spezifikation Datalog, Definitionen, Formeln und JSON (`website/lib/highlight.ts`), auf der
 Startseite, in den Anleitungen und auf den API-Seiten TypeScript, Go, Rust, Shell, YAML, JSON und Datalog
 (`website/lib/code.ts`). Ausgaben, Dateibäume und Adressen bleiben schlicht.
+
+**Anleitungen, die sich selbst erklären** (Wunsch des Nutzers 2026-12-24, nur Website): Die Übersicht hat vier Gruppen, jede
+Anleitung beginnt mit „Am Ende hast du“ und einer Skizze, wer mit wem spricht (gezeichnet wie in der Spezifikation), 16
+Begriffe lassen sich dort aufklappen, wo sie zuerst vorkommen, jedes Terminal hat seine Farbe, und am Ende geht es zur
+nächsten Anleitung. Alles steht als Daten in `website/lib/examples.ts` und `website/lib/i18n/`, damit TX.1 es in die
+Textseiten unter `docs/` übernehmen kann.
