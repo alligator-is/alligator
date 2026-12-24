@@ -172,7 +172,8 @@ test("an entry goes out again with new addresses and after an hour, that of tomo
 	await wait(200);
 	assert.ok(seqs(today).every((x) => x === first), "nothing before it is due");
 	addrs.push("/ip4/203.0.113.7/tcp/4101");
-	await until("new addresses", () => seqs(today).every((x) => x > first));
+	// The next time is set only after the last answer; a clock moved before that would put it off by an hour.
+	await until("new addresses", () => seqs(today).every((x) => x > first) && a.schedule.get(today)!.due > start + passed());
 	const second = Math.max(...seqs(today));
 	ahead = 3_600_000;
 	await until("an hour later", () => seqs(today).every((x) => x > second));

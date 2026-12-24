@@ -236,6 +236,8 @@ async fn an_entry_goes_out_again_and_that_of_tomorrow_before_midnight() {
     assert_eq!(last(), first, "nothing before it is due");
     *list.lock().unwrap() = addrs(&[AT, AT2]);
     until("new addresses", || newer(first)).await;
+    // The next time is set only after the last answer; a clock moved before that would put it off by an hour.
+    sleep(300).await;
     let second = last();
     ahead.store(HOUR, SeqCst);
     until("an hour later", || newer(second)).await;

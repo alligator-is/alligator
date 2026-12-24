@@ -366,6 +366,12 @@ func TestMainlinePublishAgain(t *testing.T) {
 	both := []string{mainlineTestAt, "/ip4/203.0.113.7/tcp/4101"}
 	addrs.Store(&both)
 	dhtUntil(t, "new addresses", newer(first))
+	// The next time is set only after the last answer; a clock moved before that would put it off by an hour.
+	dhtUntil(t, "the next time set", func() bool {
+		a.mu.Lock()
+		defer a.mu.Unlock()
+		return a.schedule[today].Due > uint64(start+passed())
+	})
 	second := slices.Max(w.seqs(target))
 	ahead.Store(3_600_000)
 	dhtUntil(t, "an hour later", newer(second))
