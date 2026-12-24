@@ -6292,7 +6292,7 @@ Entscheid des Nutzers: ein Repository (Monorepo), daraus mehrere Pakete. Bis der
     - Post-Quanten: der hybride Handshake mit ML-KEM-768 (SPEC 4.1) und die Siegel der Roots mit ML-DSA-65;
     - Noise: die eigene Umsetzung in TypeScript, dazu der Zugriff auf die Split-Schlüssel in Rust (`snow`, `risky-raw-split`).
     - Vorschlag, noch nicht entschieden: auch die verdeckten Schlüssel der DHT (4d.0), weil das ebenfalls eigener Kryptocode ist.
-    - Entschieden 2026-12-24 vom Nutzer: Eine Alpha darf vorher erscheinen, mit deutlichem Hinweis (PUB2). Die Bedingung gilt ab der Beta.
+    - Entschieden 2026-12-24 vom Nutzer: Eine Alpha darf vorher erscheinen (PUB2). Die Bedingung gilt ab der Beta. Keine eigene Seite für Prüfer im Repository.
     - Offen: wer prüft, Kosten und Termin.
   - Abläufe für Prüfen und Veröffentlichen über GitHub Actions (CI1); mit Trusted Publishing braucht es für npm und crates.io kein Token auf dem Rechner.
 
