@@ -786,3 +786,8 @@ Phase 3b (Admin-API, Schritte in PLANUNG.md, Abschnitt 5b):
   woher sie kommt. Bei einem Schlüssel, den man erraten kann, warnt er. Die App startet solche Knoten und
   warnt genauso, und die Anleitungen der Website arbeiten mit der Datei.
   SPEC 0.144.
+- Erledigt: Die Prüfung eines Tokens vor der Biscuit-Bibliothek lehnt doppelte Felder ab, in allen drei
+  Sprachen. Vorher las der Knoten Holder, Gruppen und Symbole aus dem ersten Feld, die Bibliothek prüfte die
+  Signatur des letzten: Wer ein Token hatte, konnte einen unsignierten Block davorsetzen. Dazu 17 neue
+  Vektoren, zwei Abläufe mit echten Signaturen und ein Fuzz-Ziel, das unser Lesen mit der Bibliothek
+  vergleicht. Echte Tokens sind nicht betroffen, alte und neue Knoten verstehen sich. SPEC 0.145.

@@ -154,6 +154,24 @@
     },
     "s_fake": {
       "token": "12b3020ac8010a06686f6c6465720a0661646d696e730a0b73636f70655f67726f75700a0d616c6c6f7765645f67726f75700a0c73636f70655f7072656669780a000a0870726566697865730a01671803222b0a2908800812242a22ed01ed4928c628d1c2c6eae90338905995612959273a5c63f93636c14614ac8737d122090a07080f1203188108220a0a080882081203188108220a0a080883081203188108220a0a080884081203188508220a0a0808860812031885082a130a0808830812030887081207080f120308870812240800122077805cdff3347373bb32127e64a4908d07fe52cccc6d1ddc2c2191b953c5f2ba1a408c98c1c65606a4a7d8dbbe1eb7239b5ef792bcbf0bc316d8facad2749c2a9e469e8c17ce810f284c01e749c2d09c330782fe6cba32e87d009525a49fc9cef20222220a205d565ef2cdc3e34d415528e10421fae47bb5e95fe40b379d726e70eb4771bb93"
+    },
+    "u_p2": {
+      "token": "12b2010a480a06686f6c6465720a046563686f1803222b0a2908800812242a22ed018139770ea87d175f56a35466c34c7ecccb8d8a91b4ee37a25df60f5b8fc9b39422090a0708041203188108122408001220302fa773a43f2b13da1ce0fa2380db31721feb29634610fb73d09d53eff7d3251a4003a6710c664efc3a5750c528ce8972e2f3d4d51953c7407d12dff7c0a15bae3c56df87e3df1b4c1a479a13cd3576deb91e81952625d869c5b1795c263fe1320122220a2077f9fdd7d44fce777748c47228b9188665259dbb7aa5574dab6f6705768b500b"
+    },
+    "u_group": {
+      "token": "12b4010a4a0a06686f6c6465720a066775657374731803222b0a2908800812242a22ed018a88e3dd7409f195fd52db2d3cba5d72ca6709bf1d94121bf3748801b40f6f5c22090a07080f12031881081224080012200f05d7f57ae203a00ceb9fdbe202185ec467d3d16df91bfcdec477182f0189b31a40b623409d82cc908a82f98361ae0e6285937292d91a36a0ab5f6844168f15b14a493a1552f11fe7c2bfba264733daf3cdbaf35e5712f52f2992a297b605908b0b22220a2015c05b7c794e4bd51ca7b7013a414b083005e24529d686769fe73b26a6655637"
+    },
+    "u_arg": {
+      "token": "12d0010a660a06686f6c6465720a046563686f0a036172670a01611803222b0a2908800812242a22ed018a88e3dd7409f195fd52db2d3cba5d72ca6709bf1d94121bf3748801b40f6f5c22090a070804120318810832140a120a02081b120c088208120210001203188308122408001220632e7bb1fc605b25eab87d1b53e769f5dcf35a19d520ecd9e76ca2cc5e7bed4a1a4021127ae2640c664ce3495ec45d3e03cd899d6c5c82933c22212fb7e97327bcba6303490ebc32c6b994f6231e46fdf3d864f7c204cc0e77fa35a03c997866150022220a20c66ef2af5074ac9ebaba603c4319a5a183c171bad1a7dc95a7b9f113be7631f5"
+    },
+    "u_p2_front": {
+      "token": "12fc010a480a06686f6c6465720a046563686f1803222b0a2908800812242a22ed018a88e3dd7409f195fd52db2d3cba5d72ca6709bf1d94121bf3748801b40f6f5c22090a07080412031881080a480a06686f6c6465720a046563686f1803222b0a2908800812242a22ed018139770ea87d175f56a35466c34c7ecccb8d8a91b4ee37a25df60f5b8fc9b39422090a0708041203188108122408001220302fa773a43f2b13da1ce0fa2380db31721feb29634610fb73d09d53eff7d3251a4003a6710c664efc3a5750c528ce8972e2f3d4d51953c7407d12dff7c0a15bae3c56df87e3df1b4c1a479a13cd3576deb91e81952625d869c5b1795c263fe1320122220a2077f9fdd7d44fce777748c47228b9188665259dbb7aa5574dab6f6705768b500b"
+    },
+    "u_group_front": {
+      "token": "1281020a4b0a06686f6c6465720a077a6f6e653a63681803222b0a2908800812242a22ed018a88e3dd7409f195fd52db2d3cba5d72ca6709bf1d94121bf3748801b40f6f5c22090a07080f12031881080a4a0a06686f6c6465720a066775657374731803222b0a2908800812242a22ed018a88e3dd7409f195fd52db2d3cba5d72ca6709bf1d94121bf3748801b40f6f5c22090a07080f12031881081224080012200f05d7f57ae203a00ceb9fdbe202185ec467d3d16df91bfcdec477182f0189b31a40b623409d82cc908a82f98361ae0e6285937292d91a36a0ab5f6844168f15b14a493a1552f11fe7c2bfba264733daf3cdbaf35e5712f52f2992a297b605908b0b22220a2015c05b7c794e4bd51ca7b7013a414b083005e24529d686769fe73b26a6655637"
+    },
+    "u_arg_front": {
+      "token": "129a020a480a06686f6c6465720a046563686f1803222b0a2908800812242a22ed018a88e3dd7409f195fd52db2d3cba5d72ca6709bf1d94121bf3748801b40f6f5c22090a07080412031881080a660a06686f6c6465720a046563686f0a036172670a01611803222b0a2908800812242a22ed018a88e3dd7409f195fd52db2d3cba5d72ca6709bf1d94121bf3748801b40f6f5c22090a070804120318810832140a120a02081b120c088208120210001203188308122408001220632e7bb1fc605b25eab87d1b53e769f5dcf35a19d520ecd9e76ca2cc5e7bed4a1a4021127ae2640c664ce3495ec45d3e03cd899d6c5c82933c22212fb7e97327bcba6303490ebc32c6b994f6231e46fdf3d864f7c204cc0e77fa35a03c997866150022220a20c66ef2af5074ac9ebaba603c4319a5a183c171bad1a7dc95a7b9f113be7631f5"
     }
   },
   "scenarios": [
@@ -2120,6 +2138,129 @@
             "kind": 0,
             "args": "80",
             "time": "2027-01-01T00:00:00Z"
+          },
+          "expect": {
+            "allow": false,
+            "cached": false
+          }
+        }
+      ]
+    },
+    {
+      "name": "Unsigned block in front: holder and groups (8.2)",
+      "profile": "classic",
+      "roots": [
+        "ed01ea4a6c63e29c520abef5507b132ec5f9954776aebebe7b92421eea691446d22c"
+      ],
+      "tokensPerPeer": 8,
+      "steps": [
+        {
+          "add": {
+            "peer": "P1",
+            "token": "u_p2"
+          },
+          "expect": "holder"
+        },
+        {
+          "add": {
+            "peer": "P1",
+            "token": "u_p2_front"
+          },
+          "expect": "precheck:format"
+        },
+        {
+          "add": {
+            "peer": "P1",
+            "token": "u_group_front"
+          },
+          "expect": "precheck:format"
+        },
+        {
+          "groups": {
+            "peer": "P1",
+            "time": "2027-01-01T00:00:00Z"
+          },
+          "expect": {
+            "groups": [],
+            "cached": false
+          }
+        },
+        {
+          "add": {
+            "peer": "P1",
+            "token": "u_group"
+          },
+          "expect": "ok"
+        },
+        {
+          "groups": {
+            "peer": "P1",
+            "time": "2027-01-01T00:01:01Z"
+          },
+          "expect": {
+            "groups": [
+              "guests"
+            ],
+            "cached": false
+          }
+        }
+      ]
+    },
+    {
+      "name": "Unsigned block in front: check on an argument (8.2)",
+      "profile": "classic",
+      "roots": [
+        "ed01ea4a6c63e29c520abef5507b132ec5f9954776aebebe7b92421eea691446d22c"
+      ],
+      "tokensPerPeer": 8,
+      "steps": [
+        {
+          "add": {
+            "peer": "P1",
+            "token": "u_arg_front"
+          },
+          "expect": "precheck:format"
+        },
+        {
+          "call": {
+            "peer": "P1",
+            "method": "echo",
+            "kind": 0,
+            "args": "816161",
+            "time": "2027-01-01T00:00:00Z"
+          },
+          "expect": {
+            "allow": false,
+            "cached": false
+          }
+        },
+        {
+          "add": {
+            "peer": "P1",
+            "token": "u_arg"
+          },
+          "expect": "ok"
+        },
+        {
+          "call": {
+            "peer": "P1",
+            "method": "echo",
+            "kind": 0,
+            "args": "816161",
+            "time": "2027-01-01T00:01:01Z"
+          },
+          "expect": {
+            "allow": true,
+            "cached": false
+          }
+        },
+        {
+          "call": {
+            "peer": "P1",
+            "method": "echo",
+            "kind": 0,
+            "args": "816162",
+            "time": "2027-01-01T00:01:01Z"
           },
           "expect": {
             "allow": false,

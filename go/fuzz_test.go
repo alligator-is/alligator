@@ -16,11 +16,14 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/eclipse-biscuit/biscuit-go/v2/pb"
 	"golang.org/x/crypto/chacha20poly1305"
+	"google.golang.org/protobuf/proto"
 )
 
 // vectorHex returns all hex fields field of the lists lists from a vector file.
@@ -179,6 +182,81 @@ func FuzzPeerID(f *testing.F) {
 		q, err := ParsePeerIDText(PeerIDText(p))
 		if err != nil || q != p {
 			t.Fatalf("text form does not come back: %x %v", b, err)
+		}
+	})
+}
+
+// FuzzToken: our own readers of a token (SPEC 8.2) against the protobuf library that biscuit-go
+// uses. What the precheck accepts, both read the same way: holders, groups, symbols and signatures.
+func FuzzToken(f *testing.F) {
+	for _, b := range vectorHex(f, "token-precheck.json", "token", "precheck") {
+		f.Add(b)
+	}
+	f.Fuzz(func(t *testing.T, b []byte) {
+		if _, err := TokenPrecheck(b, DefaultTokenLimits); err != nil {
+			return
+		}
+		var top pb.Biscuit
+		var blk pb.Block
+		if proto.Unmarshal(b, &top) != nil || proto.Unmarshal(top.Authority.Block, &blk) != nil {
+			return // e.g. a required field is missing: the library refuses the token
+		}
+		symbol := func(n uint64) string {
+			if n < uint64(len(defaultSymbols)) {
+				return defaultSymbols[n]
+			}
+			if n >= symbolOffset && n-symbolOffset < uint64(len(blk.Symbols)) {
+				return blk.Symbols[n-symbolOffset]
+			}
+			return ""
+		}
+		var holders [][]byte
+		groups := []string{}
+		for _, fact := range blk.FactsV2 {
+			p := fact.Predicate
+			if len(p.Terms) != 1 {
+				continue
+			}
+			switch term := p.Terms[0].Content.(type) {
+			case *pb.TermV2_Bytes:
+				if p.GetName() == uint64(symbolOffset+slices.Index(blk.Symbols, "holder")) && slices.Contains(blk.Symbols, "holder") {
+					holders = append(holders, term.Bytes)
+				}
+			case *pb.TermV2_String_:
+				if s := symbol(term.String_); symbol(p.GetName()) == "group" && s != "" && !slices.Contains(groups, s) {
+					groups = append(groups, s)
+				}
+			}
+		}
+		slices.Sort(groups)
+		if got, err := TokenHolders(b); err != nil || !slices.EqualFunc(got, holders, bytes.Equal) {
+			t.Fatalf("holders %x, library %x, %v: %x", got, holders, err, b)
+		}
+		if got, err := TokenGroups(b); err != nil || !slices.Equal(slices.DeleteFunc(got, func(s string) bool { return s == "" }), groups) {
+			t.Fatalf("groups %q, library %q, %v: %x", got, groups, err, b)
+		}
+		var symbols []string
+		var signatures [][]byte
+		for _, s := range append([]*pb.SignedBlock{top.Authority}, top.Blocks...) {
+			var blk pb.Block
+			if proto.Unmarshal(s.Block, &blk) != nil {
+				return
+			}
+			if blk.GetVersion() != BlockVersion {
+				t.Fatalf("version %d accepted: %x", blk.GetVersion(), b)
+			}
+			symbols = append(symbols, blk.Symbols...)
+			signatures = append(signatures, s.Signature)
+		}
+		if got, err := TokenRevocationIDs(b); err != nil || !slices.EqualFunc(got, signatures, bytes.Equal) {
+			t.Fatalf("signatures %x, library %x, %v: %x", got, signatures, err, b)
+		}
+		// The order of the blocks may differ from the order in the token; only the set counts.
+		got, err := TokenSymbols(b)
+		slices.Sort(got)
+		slices.Sort(symbols)
+		if err == nil && !slices.Equal(got, symbols) {
+			t.Fatalf("symbols %q, library %q: %x", got, symbols, b)
 		}
 	})
 }

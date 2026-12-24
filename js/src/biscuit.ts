@@ -28,6 +28,8 @@ function protoFields(buf: Uint8Array): Field[] {
 			// int64 comes with up to 10 bytes; large values are only approximate here (enough for checking).
 			if (i >= buf.length || shift > 63) throw bad();
 			const b = buf[i++]!;
+			// The tenth byte holds only the highest bit; the libraries refuse more as well.
+			if (shift === 63 && b > 1) throw bad();
 			v += (b & 0x7f) * 2 ** shift;
 			if (b < 0x80) return v;
 		}
@@ -76,6 +78,19 @@ const V30: Record<string, Record<number, Rule>> = {
 	Binary: { 1: [0, 16] },
 };
 const ONE_OF = new Set(["Term", "SetTerm", "Op"]);
+/**
+ * Fields that may occur more than once. Every other field occurs at most once: of a repeated one
+ * the libraries use the last, and a reader that uses the first would see content that nobody signed.
+ */
+const V30_REPEATED: Record<string, number[]> = {
+	Biscuit: [3],
+	Block: [1, 4, 5, 6],
+	Rule: [2, 3],
+	Check: [1],
+	Predicate: [2],
+	Set: [1],
+	Expression: [1],
+};
 
 function checkV30(buf: Uint8Array, type: string): void {
 	const rules = V30[type]!;
@@ -86,10 +101,13 @@ function checkV30(buf: Uint8Array, type: string): void {
 		const kinds = new Set(fields.map((f) => protoFields(f.bytes ?? new Uint8Array()).map((x) => x.no).join()));
 		if (fields.length === 0 || kinds.size !== 1) throw alligatorError("token-version", "set empty or with mixed types");
 	}
+	const seen = new Set<number>();
 	for (const f of fields) {
 		const rule = rules[f.no];
 		if (!rule) throw alligatorError("token-version", `${type}: field ${f.no} is not part of Datalog v3.0`);
 		if (rule[0] !== f.wire) throw alligatorError("token-format", `${type}: field ${f.no} with wrong type`);
+		if (seen.has(f.no) && !V30_REPEATED[type]?.includes(f.no)) throw alligatorError("token-format", `${type}: field ${f.no} more than once`);
+		seen.add(f.no);
 		const sub = rule[1];
 		if (typeof sub === "number" && f.varint! > sub) throw alligatorError("token-version", `${type}: value ${f.varint} is not part of Datalog v3.0`);
 		if (typeof sub === "string") checkV30(f.bytes!, sub);

@@ -30,7 +30,7 @@ var (
 	// ErrTokenVersion: a block version other than BlockVersion, or content outside Datalog v3.0.
 	ErrTokenVersion = errors.New("token-version")
 	// ErrTokenFormat: not a well-formed token (broken protobuf, not exactly one authority block, a
-	// field of the wrong type).
+	// field of the wrong type, or one that is not a list more than once).
 	ErrTokenFormat = errors.New("token-format")
 )
 
@@ -54,6 +54,10 @@ func protoFields(buf []byte) ([]protoField, error) {
 			}
 			b := buf[i]
 			i++
+			// The tenth byte holds only the highest bit; the libraries refuse more as well.
+			if shift == 63 && b > 1 {
+				return 0, ErrTokenFormat
+			}
 			v |= uint64(b&0x7f) << shift
 			if b < 0x80 {
 				return v, nil
@@ -133,6 +137,18 @@ var (
 		"Unary":       {1: {0, "", 2}},
 		"Binary":      {1: {0, "", 16}},
 	}
+	// v30Repeated are the fields that may occur more than once. Every other field occurs at most
+	// once: of a repeated one the libraries use the last, and a reader that uses the first would see
+	// content that nobody signed.
+	v30Repeated = map[string][]uint64{
+		"Biscuit":    {3},
+		"Block":      {1, 4, 5, 6},
+		"Rule":       {2, 3},
+		"Check":      {1},
+		"Predicate":  {2},
+		"Set":        {1},
+		"Expression": {1},
+	}
 )
 
 func checkV30(buf []byte, typ string) error {
@@ -162,6 +178,7 @@ func checkV30(buf []byte, typ string) error {
 			return fmt.Errorf("%w: set empty or with mixed types", ErrTokenVersion)
 		}
 	}
+	seen := map[uint64]bool{}
 	for _, f := range fields {
 		r, ok := rules[f.no]
 		if !ok {
@@ -170,6 +187,10 @@ func checkV30(buf []byte, typ string) error {
 		if r.wire != f.wire {
 			return fmt.Errorf("%w: %s: field %d with wrong type", ErrTokenFormat, typ, f.no)
 		}
+		if seen[f.no] && !slices.Contains(v30Repeated[typ], f.no) {
+			return fmt.Errorf("%w: %s: field %d more than once", ErrTokenFormat, typ, f.no)
+		}
+		seen[f.no] = true
 		if r.max >= 0 && f.varint > uint64(r.max) {
 			return fmt.Errorf("%w: %s: value %d does not belong to Datalog v3.0", ErrTokenVersion, typ, f.varint)
 		}
