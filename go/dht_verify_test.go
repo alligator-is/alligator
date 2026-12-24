@@ -351,6 +351,26 @@ func TestDHTVerifyPause(t *testing.T) {
 	wantEqual(t, "without a TCP port there is no check", dhtCheck(ctx, a, other, false), false)
 }
 
+// The source of a failed check is forgotten an hour later, the contact is not (14.3).
+func TestDHTVerifySourceForgotten(t *testing.T) {
+	r := dhtNewRules(1)
+	c := &dhtTestClock{start: time.Now()}
+	a, b := dhtVerifying(t, r, 1, c.use), dhtVerifying(t, r, 2, nil)
+	node := dhtNodeOf(a, b.Options.Identity.PeerID, dhtLoopback, b.Port, 4100)
+	wantEqual(t, "no token", dhtCheck(context.Background(), a, node, false), false)
+	kept := func() string {
+		a.mu.Lock()
+		defer a.mu.Unlock()
+		return fmt.Sprint(len(a.verify.checks.sources), len(a.verify.checks.failed))
+	}
+	c.pass(DHTCheckSource.Milliseconds() - 1)
+	dhtRenew(a)
+	wantEqual(t, "it still counts", kept(), "1 1")
+	c.pass(1)
+	dhtRenew(a)
+	wantEqual(t, "the next pause of the contact doubles", kept(), "0 1")
+}
+
 // ---- nodes ----
 
 func dhtVerifyNode(t *testing.T, seed byte, dht any, code string) *RunningNode {

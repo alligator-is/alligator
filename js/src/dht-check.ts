@@ -130,6 +130,11 @@ export function dhtCheckForget(c: DhtChecks, key: string): void {
 	c.failed.delete(key);
 }
 
+/** Forgets the sources whose failed checks count no more (14.3); nothing else changes by it. */
+export function dhtCheckSweep(c: DhtChecks, clockMs: number): void {
+	for (const [source, s] of c.sources) if (clockMs - s.at >= DHT_CHECK_SOURCE_MS) c.sources.delete(source);
+}
+
 /** Is it time to check a contact again that was verified at `from` and is so up to `until` (ms of one clock)? */
 export const dhtRenewDue = (from: number, until: number, now: number): boolean =>
 	now - from >= DHT_RENEW_MIN_MS && until - now <= Math.min(DHT_RENEW_MS, Math.floor((until - from) / 2));

@@ -11,7 +11,7 @@
  * - It ends with the token, after `DHT_VERIFIED_MS` at the latest, and at once with a revocation.
  */
 import { fromHex, toHex } from "./bytes.ts";
-import { createDhtChecks, dhtCheckDone, dhtCheckForget, dhtCheckNext, dhtCheckPaused, dhtCheckWant, dhtRenewDue, type DhtChecks } from "./dht-check.ts";
+import { createDhtChecks, dhtCheckDone, dhtCheckForget, dhtCheckNext, dhtCheckPaused, dhtCheckSweep, dhtCheckWant, dhtRenewDue, type DhtChecks } from "./dht-check.ts";
 import { dhtNodeId } from "./dht-entry.ts";
 import { dhtNodeAt, dhtPing, ipText, type DhtService } from "./dht-service.ts";
 import { dhtAnswered, dhtRemove, dhtUsable, type DhtNode } from "./dht-table.ts";
@@ -222,11 +222,15 @@ async function run(s: DhtService, v: DhtVerify, key: string, c: Check): Promise<
 	if (!s.closed) next(s, v);
 }
 
-/** Checks one contact again whose time is running out (one at a time, from the loop). */
+/**
+ * From the loop: checks one contact again whose time is running out (one at a time), and forgets
+ * sources whose failed checks count no more.
+ */
 export function dhtRenew(s: DhtService): void {
 	const v = s.verify;
 	if (!v) return;
 	dhtPrune(s);
+	dhtCheckSweep(v.checks, s.clock());
 	for (const b of s.table.buckets) {
 		for (const { node } of b.contacts) {
 			const p = v.peers.get(toHex(node.peerId));

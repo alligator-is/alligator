@@ -372,13 +372,17 @@ func dhtRunCheck(s *DHTService, v *dhtVerify, key string, c *dhtOpenCheck) {
 	dhtRunChecks(s)
 }
 
-// dhtRenew checks one contact again whose time is running out (one at a time, from the loop).
+// dhtRenew, from the loop, checks one contact again whose time is running out (one at a time), and
+// forgets sources whose failed checks count no more.
 func dhtRenew(s *DHTService) {
 	v := s.verify
 	if v == nil {
 		return
 	}
 	dhtPrune(s)
+	s.mu.Lock()
+	DHTCheckSweep(v.checks, dhtClock(s))
+	s.mu.Unlock()
 	if node := dhtRenewNext(s, v); node != nil {
 		dhtWantCheck(s, *node, true, true)
 	}

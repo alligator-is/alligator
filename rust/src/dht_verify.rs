@@ -21,7 +21,7 @@ use tokio::task::JoinSet;
 
 use crate::dht_check::{
     DhtChecks, create_dht_checks, dht_check_done, dht_check_forget, dht_check_next,
-    dht_check_paused, dht_check_want, dht_renew_due,
+    dht_check_paused, dht_check_sweep, dht_check_want, dht_renew_due,
 };
 use crate::dht_entry::dht_node_id;
 use crate::dht_service::{DhtService, State, clock, dht_ping, lock, node_of, now};
@@ -368,13 +368,16 @@ async fn run_check(
     run_checks(&s);
 }
 
-/// Checks one contact again whose time is running out (one at a time, from the loop).
+/// From the loop: checks one contact again whose time is running out (one at a time), and forgets
+/// sources whose failed checks count no more.
 pub(crate) fn dht_renew(s: &Arc<DhtService>) {
     dht_prune(s);
     let (now_ms, clock_ms) = (now(s), clock(s));
     let due = {
-        let st = lock(s);
-        let Some(v) = &st.verify else { return };
+        let mut guard = lock(s);
+        let st = &mut *guard;
+        let Some(v) = &mut st.verify else { return };
+        dht_check_sweep(&mut v.checks, clock_ms);
         let due = |n: &&DhtNode| {
             let Some(p) = v.peers.get(&n.peer_id) else {
                 return false;
@@ -414,6 +417,38 @@ mod tests {
                 b"k".to_vec(),
             )
         }
+    }
+
+    /// The source of a failed check is forgotten an hour later, the contact is not (14.3).
+    #[tokio::test]
+    async fn the_source_of_a_failed_check_is_forgotten() {
+        let ms = Arc::new(AtomicU64::new(0));
+        let at = ms.clone();
+        let a = start_dht(DhtServiceOptions {
+            clock: Some(Arc::new(move || at.load(Ordering::SeqCst))),
+            verify: Some(DhtVerifyOptions {
+                join: Arc::new(|_| Box::pin(async { Ok(false) })),
+                version: Arc::new(|| 0),
+            }),
+            ..options(3)
+        })
+        .unwrap();
+        let peer = options(4).identity.peer_id.clone();
+        let at = SocketAddr::new(Ipv4Addr::LOCALHOST.into(), 9);
+        let node = node_of(&a, &peer, at, Some(4100));
+        assert!(!dht_check(&a, &node).await, "no token");
+        let kept = || {
+            let st = lock(&a);
+            let c = &st.verify.as_ref().unwrap().checks;
+            (c.sources.len(), c.failed.len())
+        };
+        ms.store(crate::dht_check::DHT_CHECK_SOURCE_MS - 1, Ordering::SeqCst);
+        dht_renew(&a);
+        assert_eq!(kept(), (1, 1), "it still counts");
+        ms.fetch_add(1, Ordering::SeqCst);
+        dht_renew(&a);
+        assert_eq!(kept(), (0, 1), "the next pause of the contact doubles");
+        close_dht(&a);
     }
 
     /// A contact is checked again before its day is over, and only once.

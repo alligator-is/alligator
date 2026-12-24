@@ -707,3 +707,5 @@ Phase 3b (Admin-API, Schritte in PLANUNG.md, Abschnitt 5b):
   der Widerrufe. Die Löschung entfernt Adress-Record, gescheiterte Verbindungen und Prüfungen; was am
   Betreiber hängt, zählt sie nur, denn sonst wäre etwa ein verloren gemeldetes Gerät wieder zugelassen. Ein
   Test je Sprache erinnert daran, wenn ein neuer Speicher dazukommt. SPEC 0.130.
+- Erledigt: Mit `"dht": {"verify": true}` vergisst ein Knoten nach einer Stunde, an welchen
+  IP-Adressen Prüfungen gescheitert sind (PV23). Vorher blieb das oft bis zum Neustart im Speicher. SPEC 0.QQQ.

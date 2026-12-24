@@ -1,4 +1,4 @@
-# Alligator v2 – Protokoll-Spezifikation (Entwurf 0.130)
+# Alligator v2 – Protokoll-Spezifikation (Entwurf 0.QQQ)
 
 Ziel: sicheres Peer-to-Peer-RPC mit **minimalem Traffic**, nativ implementierbar in
 Rust, Go und JS/TS ohne FFI. Nachfolger von Alligator 1.x (secret-handshake +
@@ -4171,6 +4171,7 @@ technische Einordnung, keine Rechtsberatung.
 | DHT: Kontakte (seit 0.128) | Peer-ID, IP-Adresse und Port der Server, die der Knoten kennt; jeder Teilnehmer des Netzes erfährt sie | Tabelle, `dht.cache` (2.2, 2.4) |
 | DHT: Einträge für andere (seit 0.128) | Adress-Records, verschlüsselt und unter täglich wechselnden Schlüsseln; lesbar nur, wer `appKey` und Peer-ID kennt. Dazu die IP-Adresse, von der ein Eintrag kam, für die Grenzen je Adresse | Speicher der Server (2.1, 2.2) |
 | DHT: Anfragen (seit 0.128) | IP-Adresse des Fragenden und verdecktes Ziel; ein Server nennt dazu seine Peer-ID, ein Client nicht | jeder gefragte Server, ohne Protokoll (2.3) |
+| DHT: Prüfungen mit `verify` (seit 0.129) | geprüfte Peers: Peer-ID, Tokens, Ende; gescheiterte Prüfungen: Peer-ID und Adresse, dazu je IP-Adresse (IPv6 als /64) Zahl und Zeit | nur im Arbeitsspeicher (2.3) |
 | Relay | wer mit wem wann verbunden ist | Relay (13.3) |
 | Lastmeldungen | Auslastung und Ausstattung eines Geräts (grobe Klassen, keine Modellnamen) | `node.load.*` (13.5) |
 | Inhalte der Aufrufe | beliebig, Sache der Anwendung | unterwegs immer verschlüsselt |
@@ -4214,7 +4215,7 @@ konfiguriert werden:
 | DHT: Kontakte | `dht.cache` 7 Tage nach der letzten Antwort; in der Tabelle, solange sie antworten (2.2, 2.4) |
 | DHT: Einträge für andere | bis zu ihrem Ablauf, normal 1 h, höchstens 26 h; nur im Arbeitsspeicher (2.2) |
 | DHT: Anfragen | keine Protokolle; Zähler je IP-Adresse für die Grenzen höchstens 1 min (2.3) |
-| DHT: geprüfte Peers mit `verify` (seit 0.129) | Peer-ID und Tokens höchstens 24 h, gescheiterte Prüfungen (Peer-ID, Adresse) bis zur nächsten gelungenen, höchstens 10 000; nur im Arbeitsspeicher (2.3) |
+| DHT: geprüfte Peers mit `verify` (seit 0.129) | Peer-ID und Tokens höchstens 24 h, gescheiterte Prüfungen (Peer-ID, Adresse) bis zur nächsten gelungenen, höchstens 10 000; ihre Zahl je IP-Adresse bis 1 h nach der letzten (seit 0.QQQ); nur im Arbeitsspeicher (2.3) |
 | Cache statischer ML-KEM-Schlüssel | 90 Tage nach der letzten Verbindung |
 | Widerrufe | bis zum Feld `until` des Eintrags (8.8) |
 | Relay | keine Verbindungsprotokolle, nur Zähler ohne Peer-IDs |
@@ -4737,6 +4738,9 @@ Im Code geprüft (PLANUNG RF26, 2026-12-24), in allen drei Sprachen gleich
 - Ein Test liest den Quelltext: Jede Stelle, die Dateien schreibt, und jede Tabelle nach Peer-ID,
   Bytes oder Text muss mit einer Begründung in seiner Liste stehen. Er sieht nur Felder und
   benannte Typen, keine Tabellen, die eine Funktion für sich hält.
+- Gescheiterte Prüfungen der DHT je IP-Adresse sind 1 h nach der letzten vergessen, der Kontakt mit
+  seiner Pause nicht (seit 0.QQQ). `vectors/dht-check.json` gibt mit und ohne dieses Vergessen dieselben
+  Antworten.
 
 Im Code geprüft (Abnahme Phase 3b, 2026-12-21, Profil `classic`,
 `admin/src/abnahme.test.ts`):
@@ -6111,6 +6115,14 @@ present-args    = [[* token-ref]]
 ```
 
 ## Anhang D: Änderungen
+
+### 0.130 → 0.QQQ (Gescheiterte Prüfungen der DHT je IP-Adresse, PLANUNG PV23)
+
+- **14.1, 14.3**: Was `verify` (2.3) über Peers und IP-Adressen behält, steht jetzt auch in 14.1. Die Zahl
+  gescheiterter Prüfungen je IP-Adresse geht 1 h nach der letzten weg, denn dann zählt sie nicht mehr.
+  Vorher blieb sie bis zum Neustart oder bis 10 000 zusammenkamen. An der Reihenfolge der Prüfungen
+  ändert das nichts.
+- **A.5**: Prüfung.
 
 ### 0.129 → 0.130 (Auskunft und Löschung vollständig, PLANUNG RF26)
 
