@@ -2,8 +2,8 @@
 
 English: [README.md](README.md) · Deutsch: [README.de.md](README.de.md) · Italiano: [README.it.md](README.it.md) · Español: [README.es.md](README.es.md)
 
-RPC pair à pair sécurisé : des nœuds proposent des API, et des droits (jetons Biscuit)
-décident qui peut les appeler. Chiffré de bout en bout, hybride contre les ordinateurs
+RPC pair à pair chiffré : des nœuds proposent des API, et des droits (jetons Biscuit)
+décident qui peut les appeler. Le chiffrement va de bout en bout, hybride contre les ordinateurs
 quantiques, avec peu de trafic. Implémenté nativement en TypeScript, Go et Rust, sans FFI.
 
 Le protocole est une version préliminaire. Aucun paquet n'est encore publié.

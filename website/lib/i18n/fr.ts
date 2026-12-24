@@ -6,11 +6,11 @@ export const fr: Dict = {
 	preview: "Aperçu : ce site n’est pas encore publié.",
 	code: { copy: "Copier", copied: "Copié" },
 	home: {
-		title: "Alligator – RPC pair à pair sécurisé",
+		title: "Alligator – RPC pair à pair chiffré",
 		description:
-			"Alligator v2 : RPC pair à pair sécurisé. Les nœuds offrent des méthodes, des jetons Biscuit décident qui peut appeler quoi ; Noise et ML-KEM ; natif en TypeScript, Go et Rust.",
+			"Alligator v2 : RPC pair à pair chiffré. Les nœuds offrent des méthodes, des jetons Biscuit décident qui peut appeler quoi ; Noise et ML-KEM ; natif en TypeScript, Go et Rust.",
 		kicker: "Alligator v2 · version préliminaire {version}",
-		h1: "RPC pair à pair sécurisé",
+		h1: "RPC pair à pair chiffré",
 		lead: "Les nœuds offrent des méthodes, et des jetons Biscuit décident qui peut appeler quoi. Les connexions sont chiffrées avec Noise et, par défaut, aussi avec ML-KEM, résistant aux ordinateurs quantiques. Natif en TypeScript, Go et Rust, sans FFI, avec la commande {cmd} et une application de bureau.",
 		start: "Commencer",
 		readSpec: "Lire la spécification",

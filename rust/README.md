@@ -1,6 +1,6 @@
 # alligator-is
 
-Rust library of [Alligator v2](https://alligator.is), a secure peer-to-peer RPC protocol: nodes
+Rust library of [Alligator v2](https://alligator.is), an encrypted peer-to-peer RPC protocol: nodes
 offer methods, and Biscuit tokens decide who may call what. Connections use Noise IK with
 ML-KEM (post-quantum hybrid by default); calls can stream in either direction with credits,
 cancel and timeouts.

@@ -2,8 +2,8 @@
 
 English: [README.md](README.md) · Deutsch: [README.de.md](README.de.md) · Français: [README.fr.md](README.fr.md) · Italiano: [README.it.md](README.it.md)
 
-RPC peer-to-peer seguro: los nodos ofrecen API, y los derechos (tokens Biscuit) deciden
-quién puede llamarlas. Cifrado de extremo a extremo, híbrido frente a los ordenadores
+RPC peer-to-peer cifrado: los nodos ofrecen API, y los derechos (tokens Biscuit) deciden
+quién puede llamarlas. El cifrado es de extremo a extremo, híbrido frente a los ordenadores
 cuánticos, con poco tráfico. Implementado de forma nativa en TypeScript, Go y Rust, sin FFI.
 
 El protocolo es un borrador. Todavía no hay ningún paquete publicado.

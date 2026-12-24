@@ -1,7 +1,7 @@
 <!-- Translation of spec/SPEC.md, draft 0.111, git blob bf37452c9f56bb1db8db00e8bddfd41b35706235. The German original applies. To see what changed in it since: git diff bf37452c9f56bb1db8db00e8bddfd41b35706235 HEAD:spec/SPEC.md -->
 # Alligator v2 – Spécification du protocole (version préliminaire 0.111)
 
-Objectif : un RPC pair à pair sûr avec un **trafic minimal**, implémentable nativement en
+Objectif : un RPC pair à pair chiffré avec un **trafic minimal**, implémentable nativement en
 Rust, Go et JS/TS sans FFI. Successeur d’Alligator 1.x (secret-handshake +
 box-stream + muxrpc + msgpack).
 

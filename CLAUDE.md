@@ -2,7 +2,7 @@
 
 A German version for reading is `CLAUDE.de.md`. When you change one, change the other the same way.
 
-Alligator v2 is a secure peer-to-peer RPC protocol. Nodes offer methods; Biscuit tokens decide
+Alligator v2 is an encrypted peer-to-peer RPC protocol. Nodes offer methods; Biscuit tokens decide
 who may call what. There are three native implementations (TypeScript, Go, Rust), the command
 `alligator` (Rust) and a desktop app (Tauri + React).
 
