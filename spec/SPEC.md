@@ -1,4 +1,4 @@
-# Alligator v2 – Protokoll-Spezifikation (Entwurf 0.137)
+# Alligator v2 – Protokoll-Spezifikation (Entwurf 0.138)
 
 Ziel: sicheres Peer-to-Peer-RPC mit **minimalem Traffic**, nativ implementierbar in
 Rust, Go und JS/TS ohne FFI. Nachfolger von Alligator 1.x (secret-handshake +
@@ -52,6 +52,11 @@ Kompatibilität mit den bisherigen Alligator-Schlüsseln und -Adressen ist **kei
   |---|---|---|
   | `classic` | `0xED 0x01` (Multicodec ed25519-pub) ‖ Ed25519-Public-Key | 34 Byte |
   | `pq` | `0x81 0x80 0xC0 0x01` (varint, Multicodec `0x300001`) ‖ Ed25519-Public-Key ‖ BLAKE2s-256(ML-KEM-`ek`) | 68 Byte |
+
+  ```
+  Peer-ID classic (34 Byte) | Präfix (0xED 0x01): 2 | Ed25519-Public-Key: 32
+  Peer-ID pq (68 Byte) | Präfix (0x81 0x80 0xC0 0x01): 4 | Ed25519-Public-Key: 32 | BLAKE2s-256(ML-KEM-ek): 32
+  ```
 
   - Der Code `0x300001` liegt im Private-Use-Bereich der Multicodec-Tabelle und gilt
     dauerhaft.
@@ -1235,6 +1240,13 @@ HELLO_R = [features, manifest-hash, [* token-ref],
 | Erster Kontakt, `ek-r` aus Record/Ticket, `static-ek-i` mitgesendet | 3651 | 2251 | **5906 Byte** |
 | Erster Kontakt ohne `ek-r`: Abruf und Neuaufbau (2 RTT mehr) | | | **9632 Byte** |
 
+Im Vergleich mit `classic` (Abschnitt 4), beide statischen Schlüssel bekannt, ohne Tokens:
+
+```
+classic (222 Byte) | Nachricht 1: 151 | Nachricht 2: 67 | Längenpräfixe: 4
+pq (4720 Byte) | Nachricht 1: 2465 | Nachricht 2: 2251 | Längenpräfixe: 4
+```
+
 **Warum so**: Noise-HFS ist in den verbreiteten Bibliotheken nicht verfügbar (Go
 `flynn/noise`) oder nur mit dem alten Kyber (Rust `snow`). Diese Lösung funktioniert
 mit jeder Noise-Bibliothek, die die Split-Schlüssel und `h` herausgibt. Der klassische
@@ -1262,7 +1274,12 @@ und braucht bei Peers keine PQ-Signaturen.
   nacheinander sendet und dabei jeweils nur auf das Senden wartet: Solange Credits da
   sind und nichts vom Netz kommt, gehen sie zusammen hinaus. In JavaScript reicht
   dafür ein Microtask nicht (zwischen zwei `await` liegen nur Microtasks); geleert wird
-  z. B. mit `setImmediate`.
+  z. B. mit `setImmediate`. Über TCP und ohne Padding (Metadaten-Stufe 0, 5.3):
+
+  ```
+  echo("hi") allein (26 Byte) | Länge: 2 | CALL: 8 | MAC: 16
+  drei Aufrufe gebündelt (42 Byte) | Länge: 2 | CALL: 8 | CALL: 8 | CALL: 8 | MAC: 16
+  ```
 - Es gibt **kein Keepalive bzw. Ping im Protokoll**. Lebendigkeit ergibt sich aus dem
   Transport (TCP-/QUIC-Keepalive, Idle-Timeout). Ein Leerlauf erzeugt 0 Byte.
   Verbindungen SOLLEN nach einem Idle-Timeout geschlossen und bei Bedarf neu
@@ -1593,7 +1610,12 @@ PAD    = [6, bytes]          ; wird ignoriert (Abschnitt 5.3)
   Streams.
 - Der genaue Zustandsautomat beider Seiten steht in Anhang E.
 
-Beispiel `echo("hi")`: `CALL [1,5,8,["hi"]]` = 8 Byte, `DONE [3,5,"hi"]` = 6 Byte.
+Beispiel `echo("hi")`: `CALL [1,5,8,["hi"]]` = 8 Byte, `DONE [3,5,"hi"]` = 6 Byte. In CBOR:
+
+```
+CALL [1,5,8,["hi"]] (8 Byte) | Array-Kopf: 1 | Typ (1): 1 | ID (5): 1 | Methode (8): 1 | Argumente (["hi"]): 4
+DONE [3,5,"hi"] (6 Byte) | Array-Kopf: 1 | Typ (3): 1 | ID (5): 1 | Ergebnis ("hi"): 3
+```
 
 Ablauf eines Abbruchs:
 
