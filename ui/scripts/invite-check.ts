@@ -24,7 +24,7 @@ import { spawn } from "node:child_process"
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { act, APP, appReady, appRunning, build, detectLang, freePorts, head, helpShot, page, q, restoreScheme, saveScheme, send, sleep, startApp, step, stepNo, stopApp, t, workspace } from "./app-driver.ts"
+import { act, APP, appReady, appRunning, build, freePorts, head, helpShot, page, q, restoreScheme, saveScheme, send, setLook, sleep, startApp, step, stepNo, stopApp, t, workspace } from "./app-driver.ts"
 
 const argv = process.argv.slice(2)
 const SHOTS = process.env.INVITE_SHOTS ?? ""
@@ -246,7 +246,7 @@ let failed = false
 try {
 	await startApp(join(base, "webview"))
 	await appReady()
-	await detectLang()
+	await setLook()
 	await check(base)
 	console.log(`\nEinladungen in der App geprüft (${stepNo} Schritte)`)
 } catch (e) {

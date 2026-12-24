@@ -9,7 +9,7 @@ export const LANG_NAMES: Record<string, string> = {
 
 /** Texts of the help pages that the app does not have. */
 type SiteTexts = {
-	/** Placeholder where a screenshot of the app will go. */
+	/** Placeholder where a picture of the app will go, as long as a guide has none. */
 	screenshot: string
 	/** A step that leads to a workspace of the app; `{name}` is its name. */
 	inApp: string

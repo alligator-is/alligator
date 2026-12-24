@@ -2,7 +2,7 @@
  * Driving the real app for the acceptance scripts (`acceptance.ts`, `invite-check.ts`): build, start with a
  * DevTools port on 127.0.0.1 (WebView2), run code in the page with helpers that find fields by label and
  * buttons by text like a person would, wait for messages, steps with a screenshot on failure, pictures for
- * the help guides.
+ * the help guides (in the app and on the website).
  */
 import { spawn, spawnSync, execFileSync, type ChildProcess } from "node:child_process"
 import { mkdirSync, openSync, rmSync, writeFileSync } from "node:fs"
@@ -239,12 +239,16 @@ export async function act(code: string, success: string | string[], failures = F
 }
 
 /**
- * ACCEPTANCE_HELP_SHOTS=1: pictures for the guides of the help workspace (pq only), into ui/public/help
- * (not checked in; the next build takes them). `selector`: a part of the page, else the whole window.
+ * ACCEPTANCE_HELP_SHOTS: pictures for the guides (pq only). `1`: one per guide for the help workspace of the
+ * app, as PNG into ui/public/help (not checked in; the next build takes them). A folder: for the website
+ * (`scripts/help-shots.ts`), as WebP, also pictures of single steps (`start-3`: guide start, step 3).
+ * `selector`: a part of the page, else the whole window.
  */
-const HELP_DIR = process.env.ACCEPTANCE_HELP_SHOTS ? join(ui, "public", "help") : ""
+const SHOTS = process.env.ACCEPTANCE_HELP_SHOTS ?? ""
+const HELP_DIR = SHOTS === "1" ? join(ui, "public", "help") : SHOTS
 export async function helpShot(profile: string, id: string, selector?: string): Promise<void> {
-	if (!HELP_DIR || profile !== "pq") return
+	const web = SHOTS !== "1"
+	if (!HELP_DIR || profile !== "pq" || (!web && id.includes("-"))) return
 	await sleep(400)
 	const clip = selector ? await page<{ x: number, y: number, width: number, height: number }>(`(async () => {
 		const e = ${selector}
@@ -253,13 +257,15 @@ export async function helpShot(profile: string, id: string, selector?: string): 
 		const r = e.getBoundingClientRect()
 		return { x: Math.max(0, r.x - 8), y: Math.max(0, r.y - 8), width: Math.min(innerWidth, r.width + 16), height: Math.min(innerHeight, r.height + 16) }
 	})()`) : undefined
-	// messages of earlier steps would cover the picture: hidden while it is taken
-	await page(`(() => { const s = document.createElement("style"); s.id = "__noToasts"; s.textContent = ".fui-Toast, .fui-Toaster, [data-toaster] { visibility: hidden !important }"; document.head.append(s); return 1 })()`)
+	// messages of earlier steps would cover the picture, and the mouse over the window would light up what
+	// is below it: both off while it is taken
+	await page(`(() => { const s = document.createElement("style"); s.id = "__noToasts"; s.textContent = ".fui-Toast, .fui-Toaster, [data-toaster] { visibility: hidden !important } *, *::before, *::after { pointer-events: none !important }"; document.head.append(s); return 1 })()`)
 	await sleep(150)
-	const r = await send("Page.captureScreenshot", { format: "png", ...(clip ? { clip: { ...clip, scale: 1 } } : {}) })
+	const r = await send("Page.captureScreenshot", { format: web ? "webp" : "png", ...(web ? { quality: 85 } : {}), ...(clip ? { clip: { ...clip, scale: 1 } } : {}) })
 	await page(`(document.getElementById("__noToasts")?.remove(), 1)`)
+	if (!r.result) throw new Error(`picture ${id}: ${r.error?.message}`)
 	mkdirSync(HELP_DIR, { recursive: true })
-	writeFileSync(join(HELP_DIR, `${id}.png`), Buffer.from(r.result.data, "base64"))
+	writeFileSync(join(HELP_DIR, `${id}.${web ? "webp" : "png"}`), Buffer.from(r.result.data, "base64"))
 }
 
 export let stepNo = 0
@@ -303,6 +309,51 @@ export async function appReady(): Promise<void> {
 /** The language the app shows (German unless only English texts are there). */
 export async function detectLang(): Promise<void> {
 	L = (await page<boolean>(`A.text().includes(${q(TEXTS.en["workspace.network"])}) && !A.text().includes(${q(TEXTS.de["workspace.network"])})`)) ? TEXTS.en : TEXTS.de
+}
+
+/**
+ * The app's language and look for a run: ACCEPTANCE_LANG (de, en, fr, it, es), ACCEPTANCE_DARK=1 and
+ * ACCEPTANCE_HIDE_IDS=1 (IDs masked on the screen: pictures show no peer ID, also not the app's own, which
+ * comes from the user's app data folder); without them light, IDs shown and the language as the system has
+ * it (`detectLang`). The app keeps them in its settings (localStorage of the run's WebView folder, prefix
+ * `alligator:`) and reads them when it starts: set for each run, so one run's choice does not stay for the
+ * next, and the page loaded again when they change.
+ */
+export async function setLook(): Promise<void> {
+	const lang = process.env.ACCEPTANCE_LANG as keyof typeof TEXTS | undefined
+	if (lang && !TEXTS[lang]) throw new Error(`ACCEPTANCE_LANG: the app has no texts in ${lang}`)
+	const want: Record<string, string | null> = {
+		"alligator:lang": lang ? JSON.stringify(lang) : null,
+		"alligator:dark": process.env.ACCEPTANCE_DARK === "1" ? "true" : null,
+		"alligator:hideIds": process.env.ACCEPTANCE_HIDE_IDS === "1" ? "true" : null,
+	}
+	const changed = await page<boolean>(`(() => {
+		const want = ${JSON.stringify(want)}
+		let changed = false
+		for (const [k, v] of Object.entries(want)) {
+			if (localStorage.getItem(k) === v) continue
+			if (v === null) localStorage.removeItem(k)
+			else localStorage.setItem(k, v)
+			changed = true
+		}
+		return changed
+	})()`)
+	if (changed) {
+		await page(`(() => {
+			window.__beforeLook = true
+			location.reload()
+			return true
+		})()`)
+		// the old page answers until the new one replaces it
+		const end = Date.now() + 30_000
+		while (await page<boolean>("!!window.__beforeLook").catch(() => true)) {
+			if (Date.now() > end) throw new Error("the app did not load again with the new settings")
+			await sleep(200)
+		}
+		await appReady()
+	}
+	if (lang) L = TEXTS[lang]
+	else await detectLang()
 }
 
 const SCHEME_KEY = "HKCU\\Software\\Classes\\alligator"

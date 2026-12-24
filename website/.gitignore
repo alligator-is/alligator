@@ -5,6 +5,8 @@ published/
 # copies of spec/SPEC.md, the app's help texts and its icon, made by scripts/sync.ts
 .generated/
 /public/brand/
+# pictures of the app, taken by ui/scripts/help-shots.ts; generated pictures stay out of the repository
+/public/shots/
 next-env.d.ts
 *.tsbuildinfo
 .env*.local
