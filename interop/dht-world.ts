@@ -42,14 +42,18 @@ export type DhtWorld = World & { servers: Server[]; root?: Root };
 
 const random = (n: number) => crypto.getRandomValues(new Uint8Array(n));
 
-/** Creates the router and its three nets. `root`: every server gets a token of it and `"verify"`. */
+/**
+ * Creates the router and its three nets. `root`: every server gets a token of it and `"verify"`.
+ * The bridges have a MAC address of their own: otherwise it is the lowest of their ports, changes
+ * when a host is added, and the others lose the router until they ask for it again (ML10).
+ */
 export async function openDhtWorld(id: string, root?: Root): Promise<DhtWorld> {
 	const w: DhtWorld = { kind: "eim", id, dir: `${TMP}/${id}`, namespaces: ["core"], procs: [], drivers: [], servers: [], ...(root ? { root } : {}) };
 	mkdirSync(w.dir, { recursive: true });
 	const core = ns(w, "core");
 	await sh(`${netns(core)}ip netns exec ${core} sysctl -qw net.ipv4.ip_forward=1 net.ipv4.conf.all.rp_filter=0 net.ipv4.conf.default.rp_filter=0
 ip netns exec ${core} sysctl -qw net.bridge.bridge-nf-call-iptables=0 2>/dev/null || true
-${NETS.map((net, i) => `ip -n ${core} link add n${i} type bridge; ip -n ${core} addr add ${net}.254/24 dev n${i}; ip -n ${core} link set n${i} up`).join("\n")}`);
+${NETS.map((net, i) => `ip -n ${core} link add n${i} type bridge; ip -n ${core} link set n${i} address 02:00:00:00:00:0${i + 1}; ip -n ${core} addr add ${net}.254/24 dev n${i}; ip -n ${core} link set n${i} up`).join("\n")}`);
 	return w;
 }
 

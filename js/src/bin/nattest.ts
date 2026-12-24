@@ -31,7 +31,9 @@
 import { createInterface } from "node:readline";
 import { source } from "../api.ts";
 import { equalBytes } from "../bytes.ts";
+import { loadNodeConfig } from "../config-load.ts";
 import { parsePeerIdText, peerIdText } from "../identity.ts";
+import { mainlineTestOnly } from "../mainline-node.ts";
 import { parseMultiaddr } from "../multiaddr.ts";
 import { relayedConn } from "../pool.ts";
 import { closeRpcGracefully, invokeName, remoteManifest, type RpcConn } from "../rpc.ts";
@@ -164,6 +166,7 @@ if (args[0] !== "run" || args.length < 2) {
 const idle = Number(process.env.ALLIGATOR_WS_IDLE_MS ?? 0);
 const watching = args.includes("watch") || args.includes("find");
 const commands: string[] = [];
+mainlineTestOnly((await loadNodeConfig(args[1]!)).config);
 const n = await runNode(args[1]!, {
 	methods: [{ name: "echo", id: 8, handler: (c) => c.args[0] ?? null }],
 	...(watching ? { onPeer: (peer, state) => emit({ state, peer: peerIdText(peer), at: Date.now() }), onNetChange: (parts) => emit({ state: parts.join("+"), peer: "net", at: Date.now() }) } : {}),

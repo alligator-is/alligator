@@ -5,13 +5,17 @@
  *         runs the node (dials loopback, looks every 100 ms what the DHT has to do), prints
  *         {"peer", "dhtPort"} and one line for each line of stdin, whose end stops it:
  *           lookup <peer>   the addresses found in the DHT, joined by "+", or "none"
- *           call <peer>     node.dht.info of the peer, connected only with its peer ID
+ *           call <peer> [<method>]
+ *                           node.dht.info of the peer, connected only with its peer ID
  *           status          state, contacts, entries for others and servers with the own entry,
  *                           with "verify" also the verified contacts
  *           revoke <peer> <hex>
  *                           passes a signed revocation on to the peer (admin.revocations.put)
+ *           mlookup <peer>  the addresses found in the Mainline DHT (2.5), or "none"
+ *           mstatus         its state, contacts and nodes with the own entry
  *           clock <ms>      shifts the clock of the node to this many ms from the real time
  *           later <ms>      the same, and its waiting times are over so much earlier (only forward)
+ *         It does not start with the public start contacts of the Mainline DHT.
  *     dhttest ask <appKey> <n> <ip>:<port> <peer> [<peer>]…
  *         a server of the DHT on 127.0.0.1 (seed: 32 times the byte n) asks the node at this
  *         address: ping, store of its own entry (address /ip4/192.0.2.<n>/tcp/4100) twice and once
@@ -29,23 +33,32 @@ import { createInterface } from "node:readline";
 import { parseAddressRecord } from "../addrrecord.ts";
 import { equalBytes, fromHex } from "../bytes.ts";
 import { monotonicNow } from "../clock.ts";
+import { loadNodeConfig } from "../config-load.ts";
 import { createDhtEntry, dhtBlindKey, dhtNodeId, dhtTarget, openDhtEntry, type DhtEntry } from "../dht-entry.ts";
 import { dhtAsk, dhtStatus, startDht, closeDht } from "../dht-service.ts";
 import { dhtLookup } from "../dht-lookup.ts";
 import type { DhtQuery, DhtReply } from "../dht-message.ts";
 import { createIdentity, parsePeerIdText, type PeerId } from "../identity.ts";
+import { mainlineTestOnly } from "../mainline-node.ts";
 import { ipBytes, netKey } from "../mdns.ts";
 import { multiaddrText, parseMultiaddr } from "../multiaddr.ts";
-import { nodeCall, nodeDhtLookup, nodeDhtStatus, runNode } from "../run.ts";
+import { nodeCall, nodeDhtLookup, nodeDhtStatus, nodeMainlineLookup, nodeMainlineStatus, runNode } from "../run.ts";
 
 async function serve(path: string): Promise<void> {
 	let offset = 0;
 	let ahead = 0;
-	const n = await runNode(path, { now: () => Date.now() + offset, dialLoopback: true, dhtTest: { tickMs: 100, clock: () => monotonicNow() + ahead } });
+	const test = { tickMs: 100, clock: () => monotonicNow() + ahead };
+	mainlineTestOnly((await loadNodeConfig(path)).config);
+	const n = await runNode(path, { now: () => Date.now() + offset, dialLoopback: true, dhtTest: test, mainlineTest: test });
 	const print = (line: string) => process.stdout.write(line + "\n");
 	const command = async ([name, arg = "", hex = ""]: string[]): Promise<string> => {
 		if (name === "lookup") return recordText(await nodeDhtLookup(n, parsePeerIdText(arg)));
-		if (name === "call") return JSON.stringify(await nodeCall(n, parsePeerIdText(arg), "node.dht.info"));
+		if (name === "call") return JSON.stringify(await nodeCall(n, parsePeerIdText(arg), hex || "node.dht.info"));
+		if (name === "mlookup") return (await nodeMainlineLookup(n, parsePeerIdText(arg)))?.map(multiaddrText).join("+") ?? "none";
+		if (name === "mstatus") {
+			const m = nodeMainlineStatus(n);
+			return m ? `${m.state} contacts=${m.contacts} published=${m.published}` : "off";
+		}
 		if (name === "revoke") return await nodeCall(n, parsePeerIdText(arg), "admin.revocations.put", [fromHex(hex)]), "ok";
 		if (name === "clock") return (offset = Number(arg)), "ok";
 		if (name === "later") return (offset = ahead = Number(arg)), "ok";

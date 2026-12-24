@@ -4,13 +4,17 @@
 //!       runs the node (dials loopback, looks every 100 ms what the DHT has to do), prints
 //!       {"peer", "dhtPort"} and one line for each line of stdin, whose end stops it:
 //!         lookup <peer>   the addresses found in the DHT, joined by "+", or "none"
-//!         call <peer>     node.dht.info of the peer, connected only with its peer ID
+//!         call <peer> [<method>]
+//!                         node.dht.info of the peer, connected only with its peer ID
 //!         status          state, contacts, entries for others and servers with the own entry,
 //!                         with "verify" also the verified contacts
 //!         revoke <peer> <hex>
 //!                         passes a signed revocation on to the peer (admin.revocations.put)
+//!         mlookup <peer>  the addresses found in the Mainline DHT (2.5), or "none"
+//!         mstatus         its state, contacts and nodes with the own entry
 //!         clock <ms>      shifts the clock of the node to this many ms from the real time
 //!         later <ms>      the same, and its waiting times are over so much earlier (only forward)
+//!       It does not start with the public start contacts of the Mainline DHT.
 //!   dhttest ask <appKey> <n> <ip>:<port> <peer> [<peer>]...
 //!       a server of the DHT on 127.0.0.1 (seed: 32 times the byte n) asks the node at this
 //!       address: ping, store of its own entry (address /ip4/192.0.2.<n>/tcp/4100) twice and once
@@ -46,17 +50,25 @@ async fn serve(path: &str) -> R<()> {
     let offset = Arc::new(AtomicI64::new(0));
     let ahead = Arc::new(AtomicI64::new(0));
     let (shift, passed, start) = (offset.clone(), ahead.clone(), Instant::now());
+    let tick = Some(Duration::from_millis(100));
+    let clock: Clock = Arc::new(move || {
+        (start.elapsed().as_millis() as u64).saturating_add_signed(passed.load(SeqCst))
+    });
+    mainline_test_only(&load_node_config(path.as_ref())?.config)?;
     let opts = RunOptions {
         now: Some(Arc::new(move || {
             now_ms().saturating_add_signed(shift.load(SeqCst))
         })),
         dial_loopback: true,
         dht_test: DhtTest {
-            tick: Some(Duration::from_millis(100)),
+            tick,
             timeout: None,
-            clock: Some(Arc::new(move || {
-                (start.elapsed().as_millis() as u64).saturating_add_signed(passed.load(SeqCst))
-            })),
+            clock: Some(clock.clone()),
+        },
+        mainline_test: MainlineTest {
+            tick,
+            timeout: None,
+            clock: Some(clock),
         },
         ..RunOptions::default()
     };
@@ -91,8 +103,9 @@ async fn command(
             None => "none".into(),
         },
         "call" => {
-            let (peer, o) = (parse_peer_id_text(arg)?, ConnectOptions::default());
-            match node_call(n, &peer, "node.dht.info", vec![], &o).await? {
+            let (peer, method) = arg.split_once(' ').unwrap_or((arg, "node.dht.info"));
+            let (peer, o) = (parse_peer_id_text(peer)?, ConnectOptions::default());
+            match node_call(n, &peer, method, vec![], &o).await? {
                 Value::Array(v) => match v.as_slice() {
                     [Value::Int(port), Value::Bool(server)] => format!("[{port},{server}]"),
                     v => format!("{v:?}"),
@@ -100,6 +113,14 @@ async fn command(
                 v => format!("{v:?}"),
             }
         }
+        "mlookup" => match node_mainline_lookup(n, &parse_peer_id_text(arg)?).await? {
+            Some(addrs) => addrs_text(&addrs)?,
+            None => "none".into(),
+        },
+        "mstatus" => node_mainline_status(n).map_or("off".into(), |s| {
+            let (contacts, published) = (s.run.contacts, s.run.published);
+            format!("{} contacts={contacts} published={published}", s.run.state)
+        }),
         "revoke" => {
             let (peer, entry) = arg.split_once(' ').ok_or("no entry")?;
             let args = vec![Value::Bytes(hex_decode(entry)?)];
@@ -134,7 +155,10 @@ fn hex_decode(s: &str) -> R<Vec<u8>> {
 }
 
 fn record_text(record: &[u8]) -> R<String> {
-    let addrs = parse_address_record(record)?.addrs;
+    addrs_text(&parse_address_record(record)?.addrs)
+}
+
+fn addrs_text(addrs: &[Vec<u8>]) -> R<String> {
     let texts: Result<Vec<String>, _> = addrs.iter().map(|b| multiaddr_text(b)).collect();
     Ok(texts?.join("+"))
 }
