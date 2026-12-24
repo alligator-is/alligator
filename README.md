@@ -9,6 +9,8 @@ Implemented natively in TypeScript, Go and Rust, without FFI.
 The protocol is a draft ([spec/SPEC.md](spec/SPEC.md), in German; translations in `spec/`).
 Nothing is published as a package yet.
 
+To fix or extend something, see [CONTRIBUTING.md](CONTRIBUTING.md).
+
 ## What it does
 
 - **Connections:** Noise IK with a fixed-size HELLO. Two profiles:
