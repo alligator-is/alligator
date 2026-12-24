@@ -20,7 +20,14 @@ impl Drop for Dir {
 fn temp_dir() -> Dir {
     let mut b = [0u8; 4];
     getrandom::fill(&mut b).unwrap();
-    let d = std::env::temp_dir().join(format!("al-key-{}", hex::encode(b)));
+    // The usual folder under macOS is so long that the socket of a node in a project does not
+    // fit (103 characters, PLANUNG CI16).
+    let base = if cfg!(unix) {
+        PathBuf::from("/tmp")
+    } else {
+        std::env::temp_dir()
+    };
+    let d = base.join(format!("al-key-{}", hex::encode(b)));
     std::fs::create_dir_all(d.join("work")).unwrap();
     Dir(d)
 }

@@ -8,7 +8,14 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 fn temp_dir(name: &str) -> PathBuf {
-    let d = std::env::temp_dir().join(format!("alligator-ui-{name}-{}", std::process::id()));
+    // The usual folder under macOS is so long that the socket of a node in a project does not
+    // fit (103 characters, PLANUNG CI16).
+    let base = if cfg!(unix) {
+        PathBuf::from("/tmp")
+    } else {
+        std::env::temp_dir()
+    };
+    let d = base.join(format!("alligator-ui-{name}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&d);
     std::fs::create_dir_all(&d).unwrap();
     d
