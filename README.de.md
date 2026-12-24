@@ -775,4 +775,7 @@ Phase 3b (Admin-API, Schritte in PLANUNG.md, Abschnitt 5b):
 - Schritt AK, zufälliger App-Key (2026-12-24): Der `appKey` trennt Netze und verdeckt die Knoten, aber nur,
   wenn ihn niemand errät. Er kann jetzt in einer eigenen Datei stehen (`appKeyFile` in `node.json`), die
   nicht in Git gehört. Ein Knoten legt sie nie selbst an: Ein neuer Schlüssel wäre ein neues Netz.
+  `alligator new …` und `node init` machen einen zufälligen, in `app.key`; der Befehl zeigt nur den Pfad.
+  Fehlt die Datei nach `git clone`, entsteht für `dev` ein neuer, für jedes andere Netz sagt der Befehl,
+  woher sie kommt. Bei einem Schlüssel, den man erraten kann, warnt er.
   SPEC 0.QQQ.

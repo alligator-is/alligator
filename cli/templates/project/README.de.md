@@ -26,7 +26,11 @@ alligator node call images.hello Anna --node networks/dev/images
 - Der Root jedes Netzes liegt außerhalb dieses Ordners, in `.alligator` in deinem
   Benutzerordner. Er ist mit deiner Passphrase verschlüsselt; wer beides hat, kann alle Rechte
   vergeben. Mach davon eine Sicherung.
-- Beides gehört nicht in Git; die Schlüsseldateien hält `.gitignore` heraus.
+- Der `appKey` jedes Netzes steht in `networks/<netz>/app.key`, dazu eine Kopie im Ordner jedes
+  Service. Nur wer ihn kennt, findet die Knoten dieses Netzes. Sichere ihn zusammen mit dem Root.
+- Nichts davon gehört in Git; `.gitignore` hält diese Dateien heraus. Nach `git clone` legt
+  `alligator dev` für das Netz `dev` einen neuen `appKey` an; für jedes andere Netz bekommst du
+  `app.key` von jemandem aus dem Team oder aus der Sicherung.
 
 ## Auf einem Server
 

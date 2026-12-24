@@ -940,7 +940,9 @@ mindestens einem Kontakt; `alone`, wenn niemand antwortet. So sieht es auch aus,
 als 60 s falsch geht (2.3): Die anderen verwerfen dann jede Anfrage. `published` ist die Zahl der anderen Server,
 die den letzten Eintrag genommen haben. `inbound` zählt die Anfragen der letzten Stunde von Adressen,
 die der Knoten in den 5 min davor nicht selbst gefragt hat. Bleibt sie bei einem Server mit Kontakten
-bei 0, ist sein UDP-Port von außen wohl gesperrt.
+bei 0, ist sein UDP-Port von außen wohl gesperrt. `weak-key` (seit 0.QQQ) sagt wie bei der
+Mainline-DHT (2.5), dass der `appKey` weniger als 20 Zeichen hat: `k_dht` hängt nur von ihm ab, und wer
+ein Paket mitliest, probiert kurze Schlüssel beliebig schnell durch, ohne einen Knoten zu fragen.
 
 ### 2.5 Mainline-DHT (seit 0.142)
 
@@ -3013,10 +3015,29 @@ Rust gleich verwalten kann.
 `alligator new project|network|service <name>` (seit 0.110) legt Projekte an: Code je Service
 unter `services/<name>` (Rust, TypeScript oder Go), die Einstellungen je Netz getrennt davon
 unter `networks/<netz>/<service>` (`node.json` und `access.datalog` nach 11.4, ohne Seed) und
-je Netz ein `net.json` mit `appKey`, Profil, Roots und der Adresse zum Lauschen. Der Root jedes
+je Netz ein `net.json` mit Profil, Roots und der Adresse zum Lauschen. Der Root jedes
 Netzes liegt außerhalb des Projekts, in `.alligator` im Benutzerordner (`ALLIGATOR_HOME`).
 `project.json` und `net.json` liest nur der Befehl; ein Knoten braucht zur Laufzeit nur seinen
 Ordner mit `node.json`.
+
+**Der `appKey` eines neuen Netzes ist zufällig** (seit 0.QQQ): 16 Byte in base32 wie bei der Peer-ID
+(1), klein, 26 Zeichen. In einem Projekt steht er in `networks/<netz>/app.key`, und jeder Service hat
+eine Kopie neben seiner `node.json`, die sie als `appKeyFile` nennt (11.4): Auf einen Server kommt nur
+dieser Ordner. Keine dieser Dateien gehört in Git; wer `new network` aufruft, SOLL sie zusammen mit dem
+Root sichern. `node init` ohne `--app-key`, `--app-key-file` und `--invite` macht genauso ein neues Netz,
+mit `app.key` neben `node.json`, und sagt das. Der Befehl zeigt den `appKey` nie, nur den Pfad.
+- **Fehlt `app.key`** beim Start mit `dev` oder `run`, z. B. nach `git clone`, kommt die Kopie aus dem
+  Netz und umgekehrt. Hat sie niemand auf diesem Rechner, entsteht für `dev` ein neuer Schlüssel; für
+  jedes andere Netz ist es ein Fehler, der sagt, woher die Datei kommt (Team oder Sicherung). Ein neuer
+  Schlüssel wäre dort unbemerkt ein zweites Netz.
+- **Erratbar** ist ein `appKey` mit weniger als 20 Zeichen oder mit dem Namen des Projekts, des Netzes
+  oder eines Service darin (ab 3 Zeichen, ohne Groß und Klein; ein Schlüssel in der zufälligen Form von
+  oben zählt nicht, dort ist es Zufall). Der Befehl warnt beim Anlegen, bei `node check` und, wenn `dht`
+  oder `mainline` an ist, beim Start und in `node status`. Ein Fehler ist es nicht: Tests und Netze nur
+  auf einem Rechner brauchen kein Geheimnis.
+- Ein Projekt von vor 0.QQQ hat den `appKey` in `net.json` und in jeder `node.json`; das gilt weiter,
+  auch für neue Services darin.
+
 `alligator new app <name>` (seit 0.113) legt unter `apps/<name>` ein Programm für die Rechner der
 Benutzer an: je Installation ein Knoten mit eigenem Schlüssel. Beim ersten Start legt es
 `node.json`, `access.datalog` und den Seed im Datenordner des Benutzers an und nimmt eine
@@ -6010,7 +6031,7 @@ Im Code geprüft (Phase 4f, Verbindungsmanager, 0.111, 2026-12-23):
   einen, auch wenn `dials` 1 ist.
 - Verteiler: Nach einem Testaufruf ohne Aussage (`421`, Abbruch, `notify`) ist der nächste
   Aufruf der Testaufruf (`vectors/balance.json`, 7 Abläufe für Ausfälle).
-- `admin.config.get` zeigt alle Schlüssel aus 11.4 außer `v`, `seed` und `appKey`.
+- `admin.config.get` zeigt alle Schlüssel aus 11.4 außer `v`, `seed`, `appKey` und `appKeyFile`.
 
 Im Code geprüft (Phase 4f, Schritt 4f.8, 0.120, 2026-12-23), in der Docker-Testumgebung mit echtem NAT
 (`node interop/docker-nat.ts`, 46 Szenarien, dazu `idle` für 10 min Leerlauf; PLANUNG 71):
@@ -6414,8 +6435,9 @@ admin-status = {"version": tstr, "profile": "pq" / "classic", "metadata-level": 
                                                ; retryInS nur im Zustand "backoff"
                 ? "dht": {"mode": "server" / "client", "state": "starting" / "ready" / "alone",
                           "contacts": uint, "verified": uint / null, "stored": uint,
-                          "published": uint, "inbound": uint},   ; 2.4, nur mit dht, seit 0.128;
+                          "published": uint, "inbound": uint,    ; 2.4, nur mit dht, seit 0.128;
                                                ; verified: geprüfte Kontakte (2.3), null ohne "verify"
+                          ? "weak-key": bool},                   ; wie in mainline-status, seit 0.QQQ
                 ? "mainline": mainline-status}                   ; 2.5, nur mit mainline, seit 0.142
 mainline-status = {"state": "starting" / "ready" / "alone", "contacts": uint,
                 "published": uint, "weak-key": bool,   ; weak-key: appKey hat weniger als 20 Zeichen

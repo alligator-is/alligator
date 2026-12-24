@@ -248,7 +248,9 @@ fn lookup_and_status() {
         of_b,
         [
             "client, connected, contacts: 1",
-            "servers with the own entry: 1"
+            "servers with the own entry: 1",
+            // appKey "test" (PLANUNG AK8)
+            "warning: the appKey has fewer than 20 characters and can be guessed. Then strangers see too which nodes there are and when they run; they cannot call anything. On one computer alone it is enough."
         ]
     );
     let of_a = status(dir, "de", "a");

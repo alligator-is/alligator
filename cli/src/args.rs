@@ -44,6 +44,7 @@ const OPTIONS: &[&str] = &[
     "addr",
     "as",
     "app-key",
+    "app-key-file",
     "block",
     "dir",
     "engine",

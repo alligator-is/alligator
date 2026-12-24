@@ -27,6 +27,7 @@ use crate::allow_log::{
     write_allowed,
 };
 use crate::allow_ls::allow_ls;
+use crate::app_key::ready_app_key;
 use crate::args::{Args, many, one};
 use crate::i18n::{R, fail, msg, text};
 use crate::json_edit::{set_element, set_in};
@@ -223,6 +224,12 @@ pub fn allow_cmd(a: &Args, io: &mut Io) -> R<()> {
     let net = find_network(&nets, &one(a, "network")?.unwrap_or(DEV.into()))?;
     let (from, to) = (settings(net, caller)?, settings(net, service)?);
     let known = net_peers(net)?;
+    if net.name == DEV {
+        // `peer_of` reads the whole node; after `git clone` its app.key is missing
+        for s in [&from, &to] {
+            ready_app_key(&s.path, io)?;
+        }
+    }
     let (holder, peer) = (peer_of(net, &from, &known)?, peer_of(net, &to, &known)?);
     if holder == peer {
         return Err(fail("allowSamePeer", p!("a" => caller, "b" => service)));

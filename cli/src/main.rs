@@ -4,6 +4,7 @@
 mod allow;
 mod allow_log;
 mod allow_ls;
+mod app_key;
 mod args;
 mod cli;
 mod deny;

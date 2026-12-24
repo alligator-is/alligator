@@ -885,9 +885,10 @@ fn accept(a: &Args, io: &mut Io) -> R<()> {
 }
 
 /// `node init --invite`: appKey and profile from the invitation (SPEC 2: `net`, profile
-/// from the peer ID); `--app-key` and `--profile` would contradict it.
+/// from the peer ID); `--app-key`, `--app-key-file` and `--profile` would contradict it.
 pub fn init_from_invite(a: &Args, io: &Io, s: &str) -> R<(String, Invite, String, String)> {
-    if one(a, "app-key")?.is_some() || one(a, "profile")?.is_some() {
+    let given = ["app-key", "app-key-file", "profile"];
+    if given.iter().any(|o| !many(a, o).is_empty()) {
         return Err(fail("inviteInitConflict", p!()));
     }
     let (text, inv) = invite_arg(s, io)?;

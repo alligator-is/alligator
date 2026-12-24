@@ -15,6 +15,7 @@ import { ADMIN_WRITE_IDS, adminMethods, adminWriteMethods, createAdmin, trackCon
 import { heldGroups } from "./authorizer.ts";
 import { FEATURE_GUESTS } from "./hello.ts";
 import { loadNodeConfig } from "./config.ts";
+import { isWeakAppKey } from "./config-mainline.ts";
 import { keepHints, keepPeer } from "./config-check.ts";
 import { createHolds, holdMethods } from "./hold.ts";
 import { alligatorError } from "./errors.ts";
@@ -520,6 +521,7 @@ export async function runNode(path: string, opts: RunOptions = {}): Promise<Runn
 		if (run) {
 			stops.push(() => closeDhtRun(run));
 			admin.dht = run;
+			admin.weakKey = isWeakAppKey(c.appKey);
 			discovery.push("dht");
 			for (const conn of admin.conns.keys()) meet(conn);
 		}

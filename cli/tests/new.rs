@@ -97,6 +97,7 @@ fn project_with_services_and_networks() {
         [
             ".gitignore",
             "README.md",
+            "networks/dev/app.key",
             "networks/dev/net.json",
             "project.json"
         ]
@@ -107,10 +108,8 @@ fn project_with_services_and_networks() {
     let dev = json(&p.join("networks/dev/net.json"));
     assert_eq!(dev["roots"][0], id.trim());
     assert!(parse_root_id_text(id.trim()).is_some());
-    assert_eq!(
-        (dev["appKey"].as_str(), dev["profile"].as_str()),
-        (Some("my-stack-dev"), Some("pq"))
-    );
+    assert_eq!(dev["profile"], "pq");
+    assert!(dev.get("appKey").is_none(), "it is in app.key");
 
     // from a folder inside the project as well
     ok(
@@ -139,7 +138,7 @@ fn project_with_services_and_networks() {
     );
     assert_eq!(
         out,
-        "Network prod created (appKey all): networks/prod\nservices in it: images, splat, text\n"
+        "Network prod created: networks/prod\nservices in it: images, splat, text\n"
     );
     // a service after the second network gets its settings in both
     ok(
@@ -228,7 +227,9 @@ fn service_without_a_project() {
     assert!(out.contains("--node images/node"), "{out}");
     let dir = d.0.join("work/images");
     let j = json(&dir.join("node/node.json"));
-    assert_eq!(j["appKey"], "media");
+    assert_eq!(j["appKeyFile"], "app.key");
+    let key = std::fs::read_to_string(dir.join("node/app.key")).unwrap();
+    assert_eq!(key, "media\n");
     assert_eq!(j["listen"][0], "/ip4/0.0.0.0/tcp/4100");
     assert_eq!(j["invite"]["groups"][0], "users");
     let ignore = std::fs::read_to_string(dir.join(".gitignore")).unwrap();
@@ -241,6 +242,7 @@ fn service_without_a_project() {
             "node/dht.cache",
             "node/mainline.cache",
             "node/tls.key",
+            "node/app.key",
             ".env",
             "bin/x",
         ],
@@ -352,7 +354,7 @@ fn errors_change_nothing() {
         "a",
         &["new", "service", "x", "--lang", "go", "--app-key", "k"],
     );
-    assert!(e.contains("net.json"), "{e}");
+    assert!(e.contains("app.key"), "{e}");
     ok(&d, "a", &["new", "service", "x", "--lang", "go"]);
     let e = error(&d, "a", &["new", "service", "x", "--lang", "ts"]);
     assert!(e.contains("already exists"), "{e}");

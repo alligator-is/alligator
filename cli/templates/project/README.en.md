@@ -24,7 +24,12 @@ alligator node call images.hello Anna --node networks/dev/images
   folder on the server (in Docker as a volume), otherwise the service gets a new peer ID.
 - The root of each network is outside this folder, in `.alligator` in your user folder. It is
   encrypted with your passphrase; whoever has both can grant all rights. Back it up.
-- Neither belongs in Git; `.gitignore` takes care of the key files.
+- The `appKey` of each network is in `networks/<network>/app.key`, with a copy in the folder of
+  each service. Only those who know it find the nodes of this network. Back it up together with
+  the root.
+- None of this belongs in Git; `.gitignore` keeps these files out. After `git clone`,
+  `alligator dev` makes a new `appKey` for the network `dev`; for any other network you get
+  `app.key` from somebody of the team or from the backup.
 
 ## On a server
 

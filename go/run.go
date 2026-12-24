@@ -554,6 +554,7 @@ func startRunNode(ctx context.Context, n *RunningNode, loaded *LoadedNode, opts 
 		}
 		n.Admin.mu.Lock()
 		n.Admin.dht = n.dht
+		n.Admin.weakKey = IsWeakAppKey(c.AppKey)
 		n.Admin.mu.Unlock()
 		for _, conn := range n.Admin.Conns() {
 			go dhtMeetConn(ctx, n.dht, conn)

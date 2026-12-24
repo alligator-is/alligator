@@ -58,6 +58,7 @@ type AdminState struct {
 
 	mu       sync.Mutex
 	dht      *DHTRun       // the own DHT, only with "dht" on (PLANUNG DH19); see adminDHT
+	weakKey  bool          // appKey is short enough to guess (IsWeakAppKey), in admin.status next to the DHT (PLANUNG AK8)
 	mainline *nodeMainline // the Mainline DHT, only with "mainline" on (DH24); see adminMainline
 	manager  *manager      // the connection manager of a running node, for admin.privacy.*; see adminManager
 	reach    string        // reachability (13.2, E5); "" = unknown
@@ -199,6 +200,7 @@ func AdminStatus(s *AdminState, now time.Time) map[string]any {
 			"published": uint64(d.Published),
 			"inbound":   uint64(d.Inbound),
 			"verified":  nil,
+			"weak-key":  adminWeakKey(s),
 		}
 		if d.Verified >= 0 {
 			st["dht"].(map[string]any)["verified"] = uint64(d.Verified)
@@ -209,6 +211,13 @@ func AdminStatus(s *AdminState, now time.Time) map[string]any {
 		st["mainline"] = map[string]any{"state": x.State, "contacts": uint64(x.Contacts), "published": uint64(x.Published), "weak-key": x.WeakKey, "too-large": x.TooLarge}
 	}
 	return st
+}
+
+// adminWeakKey: can the appKey of the node be guessed (PLANUNG AK8)?
+func adminWeakKey(s *AdminState) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.weakKey
 }
 
 // adminDHT is the own DHT of the node; nil = off or not started yet.

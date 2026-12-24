@@ -6995,6 +6995,23 @@ Kombinationen), dazu je Sprache ein anderer Schlüssel in der Datei, der keine V
 | AK11 | **Unsichtbare Zeichen**: `echo "…" > app.key` schreibt in der alten PowerShell UTF-16, manche Editoren setzen ein BOM oder lassen ein Leerzeichen am Ende stehen. Der Knoten liefe damit, aber in einem anderen Netz, und fände niemanden. | Strenger als beim Seed: nur UTF-8 in einer Zeile, ohne Steuerzeichen, BOM und Leerzeichen am Rand; sonst `format`. Ein Zeilenende am Schluss zählt nicht. |
 | AK12 | Wie sich die Datei beim ersten Start verhält, stand nicht im Plan. Den Seed legt ein Knoten an, wenn er fehlt (0.110). | Den `appKey` nie: Es entstünde unbemerkt ein zweites Netz (wie AK5). Fehlt die Datei, legt er auch den Seed nicht an, wie bei jedem anderen Fehler. |
 
+Erledigt AK.2 (2026-12-24, SPEC 0.QQQ): `new project`, `new network`, `new service` ohne Projekt und
+`node init` machen einen zufälligen `appKey` (AK1, AK2). Er steht nur noch in `app.key`, dazu eine Kopie
+je Service (AK4), und der Befehl nennt nur den Pfad (AK7). Neu ist `--app-key-file`, überall, wo es
+`--app-key` gibt. Fehlt die Datei, verhält sich der Befehl wie in AK5; `new network` sagt, was zu sichern
+ist (AK6). Die Warnung (AK8) kommt beim Anlegen, bei `node check` und mit `dht` oder `mainline` beim Start
+und in `node status`. Der Knoten selbst meldet `weak-key` jetzt auch bei `dht` (TS, Go und Rust).
+`interop/new.ts` prüft dazu einen echten `git clone`: `dev` läuft dort mit einem neuen Schlüssel, `prod`
+nennt den Fehler, und in keiner Datei, die Git nimmt, steht ein Schlüssel.
+
+| Nr. | Befund | Lösung |
+|---|---|---|
+| AK13 | **Namen durch Zufall**: Ein zufälliger Schlüssel enthält etwa einmal in 1400 Netzen „dev“ oder einen anderen kurzen Namen. Die Warnung wäre dann falsch. | Schlüssel in der Form von AK2 (26 Zeichen base32 mit mindestens einer Ziffer) sind ausgenommen, Namen unter 3 Zeichen zählen nie. |
+| AK14 | **`node init`** stand in AK1, aber nicht, wohin der Schlüssel kommt. | Der zufällige und der aus `--app-key-file` stehen in `app.key` neben `node.json`. Ein Wert aus `--app-key` oder aus einer Einladung bleibt in `node.json` wie bisher. |
+| AK15 | **Neuer Service nach `git clone`**: Wer den Schlüssel von `prod` nicht hat, soll trotzdem einen Service anlegen können. | Die Einstellungen für `prod` entstehen ohne `app.key`, mit einem Hinweis, wohin die Datei gehört. |
+| AK16 | **Nur eine der Dateien fehlt** oder eine Kopie hat einen anderen Inhalt, z. B. weil jemand nur die Vorlage getauscht hat. | Fehlt eine, kommt sie aus der anderen: Es ist dasselbe Netz. Sind sie verschieden, startet der Service mit seiner Kopie, und der Befehl warnt. |
+| AK17 | **Der Knoten kennt keine Namen** von Projekt, Netz und Service; auf einem Server liegt nur sein Ordner. | Er prüft nur die Länge. Die Namen prüft der Befehl, aus dem Pfad `networks/<netz>/<service>/node.json`. |
+
 ### MB Beschreibungen der Methoden in mehreren Sprachen (geplant 2026-12-24, noch nicht umgesetzt)
 
 **Wunsch des Nutzers 2026-12-24:** „könnte man die descripe von den methoden auch übersetzen und in den sprachen
