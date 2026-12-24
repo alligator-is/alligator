@@ -10,7 +10,7 @@ import { decodeDhtCache } from "./dht-cache.ts";
 import { createDhtEntry, dhtBlindKey, dhtNodeId, dhtTarget } from "./dht-entry.ts";
 import { dhtLookup, dhtFind } from "./dht-lookup.ts";
 import { closeDhtRun, DHT_GROWN_MS, dhtForgetPeer, dhtRunStatus, dhtWake, startDhtRun, type DhtRun, type DhtRunOptions } from "./dht-run.ts";
-import { closeDht, dhtAsk, dhtContactCount, dhtHint, startDht, type DhtService, type DhtServiceOptions } from "./dht-service.ts";
+import { closeDht, dhtAsk, dhtContactCount, dhtHint, dhtReach, startDht, type DhtService, type DhtServiceOptions } from "./dht-service.ts";
 import { dhtCompareDistance } from "./dht-table.ts";
 import { createIdentity, peerIdText } from "./identity.ts";
 import { ipBytes, netKey } from "./mdns.ts";
@@ -183,6 +183,31 @@ test("without an answer it tries again after 5, 10, 20 s … 10 min (DX2); a new
 	await until("A knows the new server", () => a.table.buckets.flatMap((x) => x.contacts).length === 1);
 });
 
+test("a node that came before its start contact knew others looks again after 5, 10, 20 s … (DX16)", async (t) => {
+	let ms = 0;
+	const a = await run(t, 1);
+	const b = await run(t, 2, { bootstrap: startAt(a) }, { clock: () => ms });
+	await until("published", () => b.published === 1 && a.published === 1);
+	await sleep(200);
+	assert.equal(dhtRunStatus(b).contacts, 1);
+	const c = await service(t, 3); // asks nobody by itself: only A knows it
+	await dhtReach(a.service, at(c));
+	ms = 4_999;
+	await sleep(200);
+	assert.deepEqual([dhtRunStatus(b).contacts, b.fails], [1, 0], "before 5 s");
+	ms = 5_000;
+	await until("B knows C", () => dhtRunStatus(b).contacts === 2);
+	for (const [i, wait] of [10, 20, 40, 80, 160, 320].entries()) {
+		await until("the search is over", () => b.fails === i + 1);
+		await sleep(60);
+		ms += wait * 1000;
+	}
+	await until("seven times", () => b.fails === 7);
+	ms += 700_000;
+	await sleep(200);
+	assert.equal(b.fails, 7, "then no more");
+});
+
 test("an entry that is not the peer's counts as no answer", async (t) => {
 	const [a, b] = [await service(t, 1), await service(t, 2, { timeoutMs: 500 })];
 	const now = Date.now();
@@ -252,8 +277,10 @@ test("attackers near the target keep one path for themselves, not three (DH14)",
 	assert.deepEqual((await dhtAsk(await service(t, 50, { ...o, server: () => false }), at(keeper), { kind: "store", entry })).reply, { kind: "store", result: "ok" });
 	const search = async (n: number, paths: number) => {
 		const s = await service(t, n, { ...o, paths, server: () => false });
-		for (const x of [evil[11]!, one, two]) dhtHint(s, at(x));
-		await until("start contacts", () => dhtContactCount(s) === 3);
+		// with one path three attackers are nearer than the honest ones, who are therefore never asked
+		const start = [...(paths === 1 ? evil.slice(9, 11) : []), evil[11]!, one, two];
+		for (const x of start) dhtHint(s, at(x));
+		await until("start contacts", () => dhtContactCount(s) === start.length);
 		return read(await dhtLookup(s, idOf(99).peerId));
 	};
 	assert.equal(await search(51, 1), "none");

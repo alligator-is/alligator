@@ -24,6 +24,9 @@ const (
 	DHTCacheEvery = 10 * time.Minute
 	// DHTStartContacts: start contacts asked at the same time; as many answers are enough.
 	DHTStartContacts = 8
+	// DHTLooks is how often a new node that knows fewer than DHTSearchWidth servers looks for its
+	// own ID again.
+	DHTLooks = 7
 	// DHTGrown: with twice as many contacts as last time an entry goes out again, at the earliest
 	// after this.
 	DHTGrown = time.Minute
@@ -69,7 +72,7 @@ type DHTRun struct {
 	known     int         // contacts in the table when a server last took an entry; 0 = none yet
 	sent      uint64      // when that was
 	cached    []DHTCached // contacts from dht.cache
-	fails     int         // attempts in a row without a contact
+	fails     int         // attempts in a row without a contact; once ready: searches for more
 	retry     int64       // when the next one is due (clock)
 	server    bool        // the role at the last tick
 	saved     int64       // when dht.cache was written last (clock)
@@ -184,7 +187,7 @@ func dhtTick(ctx context.Context, r *DHTRun) bool {
 	r.server = server
 	contacts := dhtCount(s)
 	if contacts == 0 && r.state == DHTReady {
-		r.state, r.retry = DHTAlone, dhtClock(s)
+		r.state, r.fails, r.retry = DHTAlone, 0, dhtClock(s)
 	}
 	start := contacts == 0 && dhtClock(s) >= r.retry
 	r.mu.Unlock()
@@ -201,16 +204,27 @@ func dhtTick(ctx context.Context, r *DHTRun) bool {
 		r.state = DHTAlone
 	}
 	fresh := contacts > 0 && r.state != DHTReady
+	// a start contact that knew nobody yet could name nobody: it is asked again
+	look := r.state == DHTReady && contacts < DHTSearchWidth && r.fails < DHTLooks && dhtClock(s) >= r.retry
 	r.mu.Unlock()
-	if fresh || contacts > 0 && turned {
+	if fresh || look || contacts > 0 && turned {
 		DHTFind(ctx, s, s.table.Self, nil)
+		r.mu.Lock()
+		if look {
+			r.fails++
+		}
+		if fresh {
+			r.fails = 0
+		}
+		r.retry = dhtClock(s) + DHTStartRetry(r.fails+1).Milliseconds()
+		r.mu.Unlock()
 	}
 	if fresh {
 		s.mu.Lock()
 		clear(s.searched) // now every bucket with a contact
 		s.mu.Unlock()
 		r.mu.Lock()
-		r.state, r.fails = DHTReady, 0
+		r.state = DHTReady
 		DHTScheduleChanged(r.schedule, dhtNowMs(s), dhtDice(r))
 		r.mu.Unlock()
 	}

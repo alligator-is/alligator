@@ -20,7 +20,7 @@ use crate::dht_message::{DhtQuery, DhtReply};
 use crate::dht_schedule::{
     DhtSchedule, dht_schedule_changed, dht_schedule_done, dht_schedule_due, dht_start_retry_ms,
 };
-use crate::dht_search::dht_bucket_target;
+use crate::dht_search::{DHT_SEARCH_WIDTH, dht_bucket_target};
 use crate::dht_service::{
     DhtAddress, DhtService, DhtStatus, address_of, clock, close_dht, contact_count, dht_ask,
     dht_forget, dht_reach, dht_status, is_server, keep, lock as lock_service, now, random,
@@ -37,6 +37,8 @@ pub const DHT_TICK: Duration = Duration::from_secs(5);
 pub const DHT_REFRESH_MS: u64 = 3_600_000;
 /// How often `dht.cache` is written.
 pub const DHT_CACHE_EVERY_MS: u64 = 600_000;
+/// So often a new node that knows fewer than `DHT_SEARCH_WIDTH` servers looks for its own ID again.
+pub const DHT_LOOKS: u32 = 7;
 /// With twice as many contacts as last time an entry goes out again, at the earliest after this.
 pub const DHT_GROWN_MS: u64 = 60_000;
 /// Start contacts asked at the same time; as many answers are enough.
@@ -89,7 +91,8 @@ struct RunState {
     sent: u64,
     /// Contacts from `dht.cache`.
     cached: Vec<DhtCached>,
-    /// Attempts in a row without a contact, and when the next one is due (clock).
+    /// Attempts in a row without a contact, once ready the searches for more, and when the next
+    /// one is due (clock).
     fails: u32,
     retry: u64,
     /// The role at the last tick.
@@ -235,7 +238,7 @@ async fn tick(r: &DhtRun) -> bool {
         st.server = server;
         let none = count(s) == 0;
         if none && st.state == DHT_READY {
-            (st.state, st.retry) = (DHT_ALONE, clock(s));
+            (st.state, st.fails, st.retry) = (DHT_ALONE, 0, clock(s));
         }
         (turned, none && clock(s) >= st.retry)
     };
@@ -245,22 +248,28 @@ async fn tick(r: &DhtRun) -> bool {
         st.fails += 1;
         st.retry = clock(s) + dht_start_retry_ms(st.fails);
     }
-    let contacts = count(s) > 0;
-    let fresh = {
+    let contacts = count(s);
+    let (fresh, look) = {
         let mut st = lock(r);
-        if !contacts {
+        if contacts == 0 {
             st.state = DHT_ALONE;
         }
-        contacts && st.state != DHT_READY
+        let ready = st.state == DHT_READY;
+        // a start contact that knew nobody yet could name nobody: it is asked again
+        let few = contacts < DHT_SEARCH_WIDTH && st.fails < DHT_LOOKS;
+        (contacts > 0 && !ready, ready && few && clock(s) >= st.retry)
     };
-    if fresh || (contacts && turned) {
+    if fresh || look || (contacts > 0 && turned) {
         let own = crate::dht_entry::dht_node_id(&s.options.k_net, &s.options.identity.peer_id);
         dht_find(s, &own, None).await;
+        let mut st = lock(r);
+        st.fails = if fresh { 0 } else { st.fails + u32::from(look) };
+        st.retry = clock(s) + dht_start_retry_ms(st.fails + 1);
     }
     if fresh {
         lock_service(s).searched.clear(); // now every bucket with a contact
         let mut st = lock(r);
-        (st.state, st.fails) = (DHT_READY, 0);
+        st.state = DHT_READY;
         dht_schedule_changed(&mut st.schedule, now(s), dice(r));
     }
     publish(r).await;

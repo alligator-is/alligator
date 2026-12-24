@@ -12,7 +12,7 @@ import { type DhtCached, dhtCacheMerge, loadDhtCache, saveDhtCache } from "./dht
 import { createDhtEntry, dhtTarget } from "./dht-entry.ts";
 import { dhtFind } from "./dht-lookup.ts";
 import { dhtScheduleChanged, dhtScheduleDone, dhtScheduleDue, type DhtSchedule, dhtStartRetryMs } from "./dht-schedule.ts";
-import { dhtBucketTarget } from "./dht-search.ts";
+import { DHT_SEARCH_WIDTH, dhtBucketTarget } from "./dht-search.ts";
 import { closeDht, dhtAsk, dhtContactCount, dhtForget, dhtIsServer, dhtKeep, dhtReach, dhtStatus, type DhtAddress, type DhtService } from "./dht-service.ts";
 import { dhtPrune, dhtRenew } from "./dht-verify.ts";
 import type { PeerId } from "./identity.ts";
@@ -28,6 +28,8 @@ export const DHT_REFRESH_MS = 3_600_000;
 export const DHT_CACHE_MS = 600_000;
 /** Start contacts asked at the same time; as many answers are enough. */
 export const DHT_START_CONTACTS = 8;
+/** So often a new node that knows fewer than `DHT_SEARCH_WIDTH` servers looks for its own ID again. */
+export const DHT_LOOKS = 7;
 /** With twice as many contacts as last time an entry goes out again, at the earliest after this. */
 export const DHT_GROWN_MS = 60_000;
 
@@ -64,7 +66,7 @@ export type DhtRun = {
 	sent: number;
 	/** Contacts from `dht.cache`. */
 	cached: DhtCached[];
-	/** Attempts in a row without a contact, and when the next one is due (clock). */
+	/** Attempts in a row without a contact, once `ready` the searches for more, and when the next one is due (clock). */
 	fails: number;
 	retry: number;
 	/** The role at the last tick. */
@@ -174,6 +176,7 @@ async function tick(r: DhtRun): Promise<void> {
 	if (dhtContactCount(s) === 0) {
 		if (r.state === "ready") {
 			r.state = "alone";
+			r.fails = 0;
 			r.retry = s.clock();
 		}
 		if (s.clock() >= r.retry) {
@@ -182,15 +185,20 @@ async function tick(r: DhtRun): Promise<void> {
 			r.retry = s.clock() + dhtStartRetryMs(r.fails);
 		}
 	}
-	if (dhtContactCount(s) === 0) r.state = "alone";
-	else if (r.state !== "ready" || turned) {
+	const n = dhtContactCount(s);
+	// a start contact that knew nobody yet could name nobody: it is asked again
+	const look = r.state === "ready" && n < DHT_SEARCH_WIDTH && r.fails < DHT_LOOKS && s.clock() >= r.retry;
+	if (n === 0) r.state = "alone";
+	else if (r.state !== "ready" || turned || look) {
 		await dhtFind(s, s.table.self);
+		if (look) r.fails++;
 		if (r.state !== "ready") {
 			r.state = "ready";
 			r.fails = 0;
 			s.searches.buckets.clear(); // now every bucket with a contact
 			dhtScheduleChanged(r.schedule, s.now(), random(r));
 		}
+		r.retry = s.clock() + dhtStartRetryMs(r.fails + 1);
 	}
 	await publish(r);
 	await refresh(r);

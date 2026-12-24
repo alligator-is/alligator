@@ -294,6 +294,34 @@ func TestDHTRetryAndNewServer(t *testing.T) {
 	dhtUntil(t, "A knows the new server", func() bool { return DHTStatusOf(a).Contacts == 1 })
 }
 
+// A node that came before its start contact knew others looks again after 5, 10, 20 s … (DX16).
+func TestDHTLooksAgain(t *testing.T) {
+	var ms atomic.Int64
+	a := dhtLoop(t, 1, DHTRunOptions{}, nil)
+	b := dhtLoop(t, 2, DHTRunOptions{Bootstrap: dhtStartAt(a, true)}, func(o *DHTServiceOptions) { o.Clock = ms.Load })
+	contacts := func() int { return DHTStatusOf(b.Service).Contacts }
+	dhtUntil(t, "ready", func() bool { return dhtState(b) == DHTReady })
+	time.Sleep(300 * time.Millisecond)
+	wantEqual(t, "contacts", contacts(), 1)
+	c := dhtStart(t, 3, nil) // asks nobody by itself: only A knows it
+	if _, ok := dhtReach(context.Background(), a.Service, dhtAt(c)); !ok {
+		t.Fatal("C does not answer")
+	}
+	ms.Store(4_999)
+	time.Sleep(200 * time.Millisecond)
+	wantEqual(t, "before 5 s", []any{contacts(), dhtFails(b)}, []any{1, 0})
+	ms.Store(5_000)
+	dhtUntil(t, "B knows C", func() bool { return contacts() == 2 })
+	for i, wait := range []int64{10, 20, 40, 80, 160, 320} {
+		dhtUntil(t, "the search is over", func() bool { return dhtFails(b) == i+1 })
+		ms.Add(wait * 1000)
+	}
+	dhtUntil(t, "seven times", func() bool { return dhtFails(b) == DHTLooks })
+	ms.Add(700_000)
+	time.Sleep(200 * time.Millisecond)
+	wantEqual(t, "then no more", dhtFails(b), DHTLooks)
+}
+
 func TestDHTForeignEntry(t *testing.T) {
 	a, b := dhtStart(t, 1, nil), dhtStart(t, 2, func(o *DHTServiceOptions) { o.Timeout = 500 * time.Millisecond })
 	other, target := dhtTestEntry(t, 9)
@@ -590,10 +618,14 @@ func TestDHTPathsAgainstAttackers(t *testing.T) {
 	}
 	search := func(n byte, paths int) string {
 		s := dhtStart(t, n, options(func(o *DHTServiceOptions) { dhtClient(o); o.Paths = paths }))
-		for _, x := range []*DHTService{evil[11], one, two} {
+		start := []*DHTService{evil[11], one, two}
+		if paths == 1 { // three attackers are nearer than the honest ones, who are therefore never asked
+			start = append(start, evil[9:11]...)
+		}
+		for _, x := range start {
 			DHTHint(s, dhtContactOf(x))
 		}
-		dhtUntil(t, "start contacts", func() bool { return dhtCount(s) == 3 })
+		dhtUntil(t, "start contacts", func() bool { return dhtCount(s) == len(start) })
 		return dhtRecordText(t, DHTLookup(context.Background(), s, wanted.PeerID, nil))
 	}
 	if got := search(51, 1); got != "none" {

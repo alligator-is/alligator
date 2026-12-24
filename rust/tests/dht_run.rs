@@ -213,10 +213,13 @@ async fn attackers_keep_one_path_for_themselves_not_three() {
             ..at_noon(client(n))
         };
         let s = start_dht(o).unwrap();
-        for x in [&evil[11], &one, &two] {
-            knows(&s, x);
-        }
-        until("start contacts", || async { count(&s) == 3 }).await;
+        // with one path three attackers are nearer than the honest ones, who are therefore never
+        // asked
+        let near = if paths == 1 { 9..12 } else { 11..12 };
+        let start: Vec<_> = evil[near].iter().chain([&one, &two]).collect();
+        start.iter().for_each(|x| knows(&s, x));
+        let known = || async { count(&s) == start.len() };
+        until("start contacts", known).await;
         let found = record_text(dht_lookup(&s, &peer(99), None).await);
         assert_eq!(found, want, "{paths} paths");
         close_dht(&s);
@@ -449,6 +452,34 @@ async fn without_a_contact_again_after_5_seconds() {
     close_dht(&a);
 }
 
+/// A node that came before its start contact knew others looks again after 5 s (DX16).
+#[tokio::test]
+async fn with_one_contact_it_looks_again() {
+    let ms = Arc::new(AtomicU64::new(0));
+    let a = start(service(1), publishes(1, vec![]));
+    let clock = ms.clone();
+    let s = DhtServiceOptions {
+        clock: Some(Arc::new(move || clock.load(SeqCst))),
+        ..service(2)
+    };
+    let b = start(s, publishes(2, start_at(&a, true)));
+    until("ready", || async { state(&b).0 == DHT_READY }).await;
+    sleep(300).await;
+    let contacts = || dht_status(&b.service).contacts;
+    assert_eq!(contacts(), 1);
+    let c = start_dht(service(3)).unwrap(); // asks nobody by itself: only A knows it
+    let ping = DhtQuery::Ping;
+    dht_ask(&a.service, &address(&c), ping).await.unwrap();
+    ms.store(4_999, SeqCst);
+    sleep(200).await;
+    assert_eq!(contacts(), 1, "before 5 s");
+    ms.store(5_000, SeqCst);
+    until("B knows C", || async { contacts() == 2 }).await;
+    close_dht_run(&b);
+    close_dht_run(&a);
+    close_dht(&c);
+}
+
 #[tokio::test]
 async fn a_foreign_entry_counts_as_no_answer() {
     let a = start_dht(service(1)).unwrap();
@@ -481,13 +512,15 @@ async fn a_quiet_bucket_is_asked_after_an_hour() {
     sleep(200).await;
     let asked = || dht_run_status(&a).service.inbound;
     let before = asked();
+    // one request in between: with a single contact B looks for its own ID again (DX16)
     ms.store(HOUR - 1, SeqCst);
+    until("looked again", || async { asked() == before + 1 }).await;
     sleep(200).await;
-    assert_eq!(asked(), before, "before an hour");
+    assert_eq!(asked(), before + 1, "before an hour");
     ms.store(HOUR, SeqCst);
-    until("asked again (DT3)", || async { asked() == before + 1 }).await;
+    until("asked again (DT3)", || async { asked() == before + 2 }).await;
     sleep(200).await;
-    assert_eq!(asked(), before + 1, "once");
+    assert_eq!(asked(), before + 2, "once");
     [a, b].iter().for_each(|r| close_dht_run(r));
 }
 

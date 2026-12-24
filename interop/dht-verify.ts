@@ -87,9 +87,9 @@ export async function verify(): Promise<void> {
 				}
 			return errors.join("; ");
 		};
-		await sleep(1000); // the others have asked all of them by now
-		const strangerCounts = (await counts(strangers)).filter((s) => !/^contacts=(9|1\d)$/.test(s));
-		report("only the nine with a token know and name each other  ", [await wrong(nine, 8), await named(nine, strangers), ...strangerCounts].filter(Boolean).join("; "));
+		// whoever asked the first node before it had checked anybody looks again after 5 s
+		await reached("the others know the nine", async () => (await counts(strangers)).filter((s) => !/^contacts=(9|1\d)$/.test(s)).join("; "));
+		report("only the nine with a token know and name each other  ", [await wrong(nine, 8), await named(nine, strangers)].filter(Boolean).join("; "));
 
 		const [rest, revoked] = [of("stays", "ends"), of("revoked")];
 		const entries = await Promise.all(revoked.map(async (m, i) => signRevocation(root, i + 1, (await inspectToken(m.token, root.rootId)).blocks[0]!.revocationId, 0)));

@@ -90,8 +90,11 @@ function udpSockets(pid: number): number | undefined {
 	return undefined;
 }
 
-/** Its entry is at the 8 nearest servers; one says no (`far`) if the node itself is nearer. */
-const NEAREST = /^ready contacts=11 .*published=[78]$/;
+/**
+ * Of the 8 nearest the last one may refuse: it knows 8 nearer ones, with the owner. A node that first
+ * published when it knew 6 others keeps that entry for its 45 minutes: 11 are not twice as many.
+ */
+const NEAREST = /^ready contacts=11 .*published=[5-8]$/;
 
 /** The searches of twelve nodes, four per language. */
 async function twelve(): Promise<void> {
@@ -128,8 +131,8 @@ async function twelve(): Promise<void> {
 		writeFileSync(m.node.path, JSON.stringify({ ...c, dht: { mode: "server" } }));
 		m.node = await serve(m.lang, m.node.path, m.node.address);
 	}
-	// a server that still counts the other two among the nearest says no as well
-	await reached("ready with dht.cache", all.slice(-3), /^ready contacts=11 .*published=[5-8]$/);
+	// whatever they have published: an entry from the clock a minute ahead is later than their new one
+	await reached("ready with dht.cache", all.slice(-3), /^ready contacts=11 /);
 	report("the same after three have started again only with dht.cache  ", await everyone(all, "lookup"));
 
 	// from 23:59 to midnight: tomorrow's entries go out at a random time before it
