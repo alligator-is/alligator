@@ -6031,6 +6031,31 @@ Entscheid des Nutzers: ein Repository (Monorepo), daraus mehrere Pakete. Bis der
     - Offen: wer prüft, Kosten und Termin; ob die Bedingung schon für Vorabversionen (`2.0.0-alpha.1`, `--tag next`) gilt oder erst für 2.0.0.
   - Abläufe für Prüfen und Veröffentlichen über GitHub Actions (CI1); mit Trusted Publishing braucht es für npm und crates.io kein Token auf dem Rechner.
 
+### PUB2 Erste Vorabversion (geplant 2026-12-24, noch nicht umgesetzt)
+
+**Entscheid des Nutzers 2026-12-24:** Die Veröffentlichung wird vorbereitet, sobald AK auf GitHub ist. Zuerst erscheint eine Vorabversion. Die Website bleibt dabei, wie sie ist: `/` zeigt „In Bearbeitung“ mit dem Link zur Vorschau, alles mit `noindex` (CI1.4), bis die Adresse fürs Impressum da ist.
+
+Geprüft 2026-12-24: Das reicht für die Pakete. Die Links aus den READMEs auf npm und crates.io (`/en/start/`, `/en/examples/…`, `/en/api/`) und das `go-import` unter `/go/` antworten schon.
+
+**Vorschlag für die Stufen** (offen, bis der Nutzer zustimmt):
+
+| Stufe | Version (npm, Crates / Go) | Bedeutung |
+|---|---|---|
+| Alpha | `2.0.0-alpha.1` / `go/v0.1.0-alpha.1` | Zum Ausprobieren. Format und API dürfen sich noch ändern, noch nicht extern geprüft. Das steht deutlich in jeder README, auf der Seite des Pakets und in der Anleitung. |
+| Beta | `2.0.0-beta.1` / `go/v0.1.0-beta.1` | Nach der externen Prüfung (PUB1). Das Format auf der Leitung steht fest, es kommen nur noch Korrekturen. |
+| Fertig | `2.0.0` / `go/v0.1.0` | `latest` auf npm, Website mit Impressum. |
+
+Offen: ob die Alpha schon vor der externen Prüfung erscheinen darf (Frage aus PUB1).
+
+**Vorbereiten** (ohne etwas zu veröffentlichen):
+
+1. LZ2: Lizenzen der Abhängigkeiten erzeugen und beilegen.
+2. `"private": true` in `js/` entfernen, Versionen setzen, `RELEASED` in `cli/src/new_files.rs` auf `true`.
+3. Hinweis zur Stufe in `js/`, `rust/`, `cli/`, `go/` und `README.md`.
+4. Befehle zum Installieren in READMEs, Vorlagen und Anleitungen: Auf npm zeigt `latest` bis 2.0.0 auf das alte 1.2.2, ein bloßes `npm install alligator` holt also den Vorgänger. Es muss `alligator@next` heißen. Bei `cargo install` und `go get` ebenso die Version nennen und nachprüfen.
+5. Probelauf: `npm publish --dry-run`, `npm run check:pack`, `cargo publish --workspace --dry-run`, `interop/new.ts` mit den gepackten Paketen statt mit der Arbeitskopie.
+6. Liste für den Nutzer: Konten, Zwei-Faktor, erste Version jeder Crate von Hand, Trusted Publishing, Umgebung `release` in GitHub. Veröffentlichen tut nur der Nutzer; eine veröffentlichte Nummer lässt sich nicht noch einmal vergeben.
+
 ### CI1 GitHub Actions: prüfen und veröffentlichen (geplant 2026-12-22)
 
 Auftrag: Prüfen und Veröffentlichen laufen über GitHub Actions (Vorschlag vom 2026-12-22 zu PUB1, „alles an einem Ort“: ein Tag, und alles Weitere läuft von selbst). Nur Planung; die Abläufe laufen erst nach dem ersten Push. Die Dateien lassen sich vorher lokal schreiben. Heute gibt es nur `.github/workflows/pages.yml` (Website).
