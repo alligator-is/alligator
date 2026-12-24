@@ -1,4 +1,4 @@
-# Alligator v2 – Protokoll-Spezifikation (Entwurf 0.135)
+# Alligator v2 – Protokoll-Spezifikation (Entwurf 0.QQQ)
 
 Ziel: sicheres Peer-to-Peer-RPC mit **minimalem Traffic**, nativ implementierbar in
 Rust, Go und JS/TS ohne FFI. Nachfolger von Alligator 1.x (secret-handshake +
@@ -837,7 +837,9 @@ trifft, lenkt so nicht die ganze Suche um:
   der 8.
 - Das Ergebnis sind die Funde aller Pfade zusammen. Beim Suchen gilt der Eintrag mit der höchsten
   `seq`; beim Veröffentlichen geht `store` an alle 8 jedes Pfads, also an bis zu 32 Server.
-- Das hilft gegen einzelne böswillige Server auf dem Weg. Gegen viele nahe am Ziel hilft nur `verify`.
+- Das hilft gegen einzelne böswillige Server auf dem Weg. Gegen viele nahe am Ziel aus mehreren Netzen
+  findet eine Suche mit 3 Pfaden noch, was ehrliche Server schon haben, längstens 1 h. Neue Einträge kommen
+  dann nicht mehr zu ihnen; dagegen hilft nur `verify`.
 
 **Einen Peer suchen**:
 - Der Knoten sucht mit `find_value` unter dem Ziel von heute (UTC), in der ersten Stunde des Tages
@@ -884,8 +886,8 @@ sucht mit `find_node` 8 Server nahe am Ziel und schickt jedem `store`:
   10, 20, 40 … s, später alle 60 min. Bei der ersten Suche war der Startkontakt vielleicht selbst noch
   allein. Von allein erführe der Knoten davon nichts: Ein Server, der einen gesuchten Eintrag hat, nennt
   keine weiteren Server. Fiele der Startkontakt dann aus, wäre er abgeschnitten. Er fragt dabei auch
-  die Startkontakte aus `dht.cache` und `bootstrap`, die in seiner Tabelle fehlen (seit 0.135).
-- **Verlorene Kontakte** (seit 0.135): Auch mit genug Kontakten fragt er alle 60 min die Startkontakte,
+  die Startkontakte aus `dht.cache` und `bootstrap`, die in seiner Tabelle fehlen (seit 0.QQQ).
+- **Verlorene Kontakte** (seit 0.QQQ): Auch mit genug Kontakten fragt er alle 60 min die Startkontakte,
   die in seiner Tabelle fehlen, und sucht dann seine eigene ID. Sonst blieben zwei Teile eines Netzes nach
   einer Störung für immer getrennt, denn jeder Teil nennt nur seine eigenen Knoten.
 - **Auffrischen**: Ein Bucket, in dem 1 h lang keine Suche lag, bekommt eine Anfrage (`find_node`,
@@ -1608,7 +1610,7 @@ ERROR [4,5,499]          ──────────▶
 | 400  | Protokollverletzung im Aufruf / ungültige Argumente |
 | 403  | keine Berechtigung                        |
 | 404  | unbekannte Methode                        |
-| 421  | nicht angenommen: Der Aufgerufene hat auf dieser Verbindung schon `$goaway` gesagt (6.6). Der Handler lief nicht; der Aufruf darf auf einer anderen Verbindung oder bei einem anderen Anbieter wiederholt werden, auch wenn er nicht idempotent ist. Auch lokal für neue eigene Aufrufe nach einem `$goaway` (seit 0.111), auch wenn die Verbindung inzwischen zu ist (seit 0.135) |
+| 421  | nicht angenommen: Der Aufgerufene hat auf dieser Verbindung schon `$goaway` gesagt (6.6). Der Handler lief nicht; der Aufruf darf auf einer anderen Verbindung oder bei einem anderen Anbieter wiederholt werden, auch wenn er nicht idempotent ist. Auch lokal für neue eigene Aufrufe nach einem `$goaway` (seit 0.111), auch wenn die Verbindung inzwischen zu ist (seit 0.QQQ) |
 | 429  | zu viele offene Aufrufe (Abschnitt 6.5)   |
 | 499  | vom Aufrufer abgebrochen                  |
 | 500  | Fehler im Handler                         |
@@ -1690,8 +1692,8 @@ unterwegs ist. Es ist ein `NOTIFY` mit einem Grund, höchstens eines je Richtung
 - In beiden Fällen beginnt sie auf dieser Verbindung nichts Neues: Eigene neue Aufrufe enden
   lokal mit `421`, auch solche, die noch auf einen freien Platz warten (6.5). Nur der eigene
   `$ping` (5) geht weiter. Das gilt auch, wenn die Verbindung nach dem `$goaway` schon zu ist (seit
-  0.135): Der Aufruf ging nie hinaus und darf woanders laufen. `502` heißt, dass er vielleicht lief.
-- **Reihenfolge** (seit 0.135): Das eigene `$goaway` geht erst hinaus, wenn alle eigenen `CALL`s
+  0.QQQ): Der Aufruf ging nie hinaus und darf woanders laufen. `502` heißt, dass er vielleicht lief.
+- **Reihenfolge** (seit 0.QQQ): Das eigene `$goaway` geht erst hinaus, wenn alle eigenen `CALL`s
   gesendet sind, die davor begannen. Sonst hielte die Gegenseite die Verbindung für fertig.
 - **Schließen**: Ist nichts mehr offen (Aufrufe beider Richtungen, auch zurückgestellte, und
   laufende `NOTIFY`-Handler), sind alle Antworten auf dem Weg und ist das `$goaway` der Gegenseite da,
@@ -2352,7 +2354,7 @@ Beschreibungen ausspähen kann.
   die ersten Items sofort senden (6.3) und weiß nicht, dass der Aufruf wartet. Bis dahin zählt es
   gegen das Byte-Budget (6.5). Bricht er ab (`ERROR`), antwortet der Knoten gleich mit `ERROR 499`
   (6.2), und der Aufruf läuft nie.
-- **Tokens nicht mehr zu holen** (seit 0.135): Hat der Peer schon `$goaway` gesagt, endet `$token` mit
+- **Tokens nicht mehr zu holen** (seit 0.QQQ): Hat der Peer schon `$goaway` gesagt, endet `$token` mit
   `421`. Ist er dann nicht zugelassen, sagt auch der Knoten `$goaway`, und die zurückgestellten Aufrufe
   bekommen sofort `ERROR 421` (6.6). Vorher warteten sie bis zum Ende der Frist und endeten mit `502`.
 - Zurückgestellte Aufrufe zählen gegen die offenen eingehenden Aufrufe (6.5, sonst
@@ -5847,7 +5849,7 @@ mit eigenen Netzen, Routern und NATs (`node interop/docker-nat.ts dht`): 21 Serv
 - Hinter einem NAT starten 30 Clients zugleich und sind sofort auffindbar, mit den Grenzen je IP aus 9.2.
 - Nicht geprüft: macOS, das echte Internet, IPv6 zwischen Rechnern, mehr als 21 Server.
 
-Im Code geprüft (0.135, 2026-12-24; PLANUNG DX18, DX19), in TypeScript, Go und Rust:
+Im Code geprüft (0.QQQ, 2026-12-24; PLANUNG DX18, DX19), in TypeScript, Go und Rust:
 - Ein Knoten mit wenigen Kontakten fragt auch Startkontakte, die er verloren hat; einer mit genug Kontakten
   tut es nach 1 h.
 - Ein Aufruf auf einer Verbindung, die mit `$goaway` endete, bekommt `421`, nach einem Abbruch `502`.
@@ -5856,6 +5858,10 @@ Im Code geprüft (0.135, 2026-12-24; PLANUNG DX18, DX19), in TypeScript, Go und 
   überholt keinen `CALL`.
 - Go: 12 Paare von Knoten rufen einander immer im selben Augenblick auf und trennen danach, 23 040 Aufrufe.
   Vorher endete rund 1 von 100 mit `502`, und einzelne hingen 10 s. Jetzt keiner; 11 endeten mit `421`.
+- Im Netz von 4d.6, mit gestellten Uhren: Ein /24 mit 7 von 21 Servern ist 90 min abgeschnitten, beide Teile
+  arbeiten für sich weiter. Wieder verbunden, findet innerhalb einer Stunde jeder jeden.
+- Ebenda: Angreifer aus vier /24 stehen im Weg. Einen Eintrag von vorher finden mit einem Pfad nur die
+  Server, die ihn selbst speichern (240 von 600 Suchen), mit 3 Pfaden alle (600 von 600).
 
 Noch offen:
 - Verbindungsmanager: die Reihenfolge der Klassen und Hole Punching im echten Internet.
@@ -6204,9 +6210,9 @@ present-args    = [[* token-ref]]
 
 ## Anhang D: Änderungen
 
-### 0.134 → 0.135 (Aufrufe beim Abbau einer Verbindung, verlorene Kontakte der DHT, PLANUNG DX18, DX19)
+### 0.134 → 0.QQQ (Aufrufe beim Abbau einer Verbindung, verlorene Kontakte der DHT, PLANUNG DX18, DX19)
 
-Formate und Zeiten auf der Leitung bleiben gleich; Knoten mit 0.134 und 0.135 verstehen sich.
+Formate und Zeiten auf der Leitung bleiben gleich; Knoten mit 0.134 und 0.QQQ verstehen sich.
 
 - **6.4, 6.6**: Ein Aufruf, der nach einem `$goaway` nicht mehr hinausging, endet mit `421`, auch wenn die
   Verbindung schon zu ist. Vorher `502`, und `nodeCall` wiederholte ihn nicht.
@@ -6216,6 +6222,7 @@ Formate und Zeiten auf der Leitung bleiben gleich; Knoten mit 0.134 und 0.135 ve
   Aufrufe sofort `421` statt nach bis zu 10 s `502`.
 - **2.4**: Wer Kontakte verloren hat, fragt seine Startkontakte wieder, mit wenigen Kontakten bei jeder
   weiteren Suche, sonst einmal je Stunde. Vorher blieben zwei Teile eines Netzes getrennt.
+- **2.4**: Genauer gesagt, was `paths` gegen Angreifer aus mehreren Netzen leistet.
 - **A.5**: Prüfung.
 
 ### 0.133 → 0.134 (Die DHT in einem Netz mit Routern und NATs, PLANUNG 4d.6)

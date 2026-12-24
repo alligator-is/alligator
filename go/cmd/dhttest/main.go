@@ -11,6 +11,7 @@
 //	      revoke <peer> <hex>
 //	                      passes a signed revocation on to the peer (admin.revocations.put)
 //	      clock <ms>      shifts the clock of the node to this many ms from the real time
+//	      later <ms>      the same, and its waiting times are over so much earlier (only forward)
 //	dhttest ask <appKey> <n> <ip>:<port> <peer> [<peer>]…
 //	    a server of the DHT on 127.0.0.1 (seed: 32 times the byte n) asks the node at this
 //	    address: ping, store of its own entry (address /ip4/192.0.2.<n>/tcp/4100) twice and once
@@ -70,11 +71,15 @@ func check(err error) {
 }
 
 func serve(path string) {
-	var offset atomic.Int64
+	var offset, ahead atomic.Int64
+	start := time.Now()
 	n, err := alligator.RunNode(path, alligator.RunOptions{
 		Now:          func() time.Time { return time.Now().Add(time.Duration(offset.Load()) * time.Millisecond) },
 		DialLoopback: true,
-		DHTTest:      alligator.DHTTest{Tick: 100 * time.Millisecond},
+		DHTTest: alligator.DHTTest{
+			Tick:  100 * time.Millisecond,
+			Clock: func() int64 { return time.Since(start).Milliseconds() + ahead.Load() },
+		},
 	})
 	check(err)
 	command := func(name, arg string) (string, error) {
@@ -105,9 +110,12 @@ func serve(path string) {
 				_, err = alligator.NodeCall(context.Background(), n, id, "admin.revocations.put", []any{b}, alligator.ConnectOptions{})
 			}
 			return "ok", err
-		case "clock":
+		case "clock", "later":
 			ms, err := strconv.ParseInt(arg, 10, 64)
 			offset.Store(ms)
+			if name == "later" {
+				ahead.Store(ms)
+			}
 			return "ok", err
 		}
 		s, ok := alligator.NodeDHTStatus(n)

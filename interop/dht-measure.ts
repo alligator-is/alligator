@@ -6,7 +6,9 @@
  *
  *   search     requests and bytes of a search with 1 and 3 paths, of a start and of publishing; memory
  *   subnets    from how many attackers in how many /24 an entry gets lost, with 1 and 3 paths (DW3)
- *   spread     the same with more attackers, aimed at the buckets of every server (DX4)
+ *   rate       how often a search succeeds with 1 and 3 paths while attackers stand in the way: an
+ *              entry from before the attack and one published during it, 3 attacks each with 100 searches
+ *   spread     the same as subnets with more attackers, aimed at the buckets of every server (DX4)
  *   nat        many nodes behind one NAT: limits per IP (DV10)
  *   addresses  a server with two IPs on 0.0.0.0 (DU7)
  *   replay     a recorded packet at all servers, with the sender address of a victim (DU14)
@@ -18,7 +20,7 @@
  */
 import { createIdentity, peerIdText, type Profile } from "../js/src/identity.ts";
 import { createRoot } from "../js/src/roots.ts";
-import { addHost, addNat, APP_KEY, countUdp, createServer, everyoneFinds, HOUR, inTables, LANGS, NETS, noonOfTomorrow, openDhtWorld, PORT, reached, ready, removeHosts, setClocks, short, startAttack, startContacts, startServer, startServers, statusOf, stopServer, takeUdp, untilAllFound, type DhtWorld, type Server, type Udp } from "./dht-world.ts";
+import { addHost, addNat, APP_KEY, countUdp, createServer, easyTarget, everyoneFinds, HOUR, inTables, LANGS, NETS, noonOfTomorrow, openDhtWorld, PORT, reached, ready, removeHosts, setClocks, short, startAttack, startContacts, startServer, startServers, statusOf, stopServer, takeUdp, untilAllFound, type DhtWorld, type Server, type Udp } from "./dht-world.ts";
 import { closeWorld, kill, ns, nsh, rules, sh, sleep, work, type Json } from "./nat-world.ts";
 
 const random = (n: number) => crypto.getRandomValues(new Uint8Array(n));
@@ -94,11 +96,11 @@ async function memory(): Promise<Json> {
 
 // --- attackers in several subnets ----------------------------------------------------------------
 
-const subnets = (paths: number, count: number, nets: number, spread = false) => async (w: DhtWorld): Promise<void> => {
+const subnets = (paths: number, count: number, nets: number, spread = false, rounds = 1) => async (w: DhtWorld): Promise<void> => {
 	await startServers(w, 7, { paths });
 	await ready(w.servers);
 	const noon = noonOfTomorrow();
-	const wanted = w.servers[4]!;
+	const wanted = easyTarget(w, Date.now() + noon);
 	const others = w.servers.filter((s) => s !== wanted);
 	await setClocks(w.servers, noon);
 	await untilAllFound(w.servers, w.servers, 60_000);
@@ -106,15 +108,21 @@ const subnets = (paths: number, count: number, nets: number, spread = false) => 
 	await a.command(`clock ${noon}`);
 	await a.command("go");
 	await sleep(12_000);
+	const known = await repeated(others, wanted, rounds);
 	const later = noon + HOUR + 60_000; // the entries from before are over
 	await Promise.all([setClocks(w.servers, later), a.command(`clock ${later}`)]);
 	await sleep(8000);
 	const { stores } = await a.command("stats");
-	const fresh = await everyoneFinds(others, [wanted]);
+	const fresh = await repeated(others, wanted, rounds);
 	const rest = await everyoneFinds(w.servers, others);
 	const tables = await inTables(a);
-	print(`subnets: ${paths} path${paths > 1 ? "s" : ""}, ${count} attackers in ${nets} × /24${spread ? ", spread on the buckets of all servers" : ""}`, { found: `${fresh.found}/${fresh.asked}`, medianMs: fresh.medianMs, published: (await statusOf(wanted)).published, storesAtAttackers: stores, namedNearest: tables, otherEntries: `${rest.found}/${rest.asked}` });
+	print(`subnets: ${paths} path${paths > 1 ? "s" : ""}, ${count} attackers in ${nets} × /24${spread ? ", spread on the buckets of all servers" : ""}`, { fromBefore: `${known.found}/${known.asked}`, found: `${fresh.found}/${fresh.asked}`, medianMs: fresh.medianMs, published: (await statusOf(wanted)).published, storesAtAttackers: stores, namedNearest: tables, otherEntries: `${rest.found}/${rest.asked}` });
 };
+async function repeated(from: Server[], wanted: Server, rounds: number): Promise<{ asked: number; found: number; medianMs: number }> {
+	const all = [];
+	for (let i = 0; i < rounds; i++) all.push(await everyoneFinds(from, [wanted]));
+	return { asked: sum(all.map((f) => f.asked)), found: sum(all.map((f) => f.found)), medianMs: all[0]!.medianMs };
+}
 /** Attackers and their /24. */
 const SUBNETS = [[30, 1], [30, 2], [30, 3], [30, 4], [30, 8], [12, 4], [12, 8]] as const;
 
@@ -205,7 +213,7 @@ async function flood(w: DhtWorld): Promise<void> {
 	await startServers(w);
 	await ready(w.servers);
 	for (const [i, tcp] of (["hold", "close"] as const).entries()) {
-		const wanted = w.servers[4]!;
+		const wanted = easyTarget(w, Date.now());
 		const a = await startAttack(w, wanted, Date.now(), { tcp });
 		await a.command("go");
 		await a.command("stats");
@@ -309,6 +317,7 @@ type Part = [string, (w: DhtWorld) => Promise<void>, Profile?];
 const PARTS: Part[] = [
 	["search", search],
 	...[1, 3].flatMap((paths) => SUBNETS.map(([count, nets]): Part => [`subnets ${paths} ${count}x${nets}`, subnets(paths, count, nets)])),
+	...[1, 2, 3].flatMap((run) => [1, 3].flatMap((paths) => [[12, 4], [30, 4], [30, 3]].map(([count, nets]): Part => [`rate ${paths} ${count}x${nets} ${run}`, subnets(paths, count!, nets!, false, 5)]))),
 	...[1, 2, 4].map((nets): Part => [`spread ${nets}`, subnets(1, 30, nets, true)]),
 	...[2, 10, 30, 90].map((n): Part => [`nat ${n}`, nat(n)]),
 	["addresses", addresses],

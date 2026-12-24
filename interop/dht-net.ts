@@ -9,6 +9,8 @@
  *   2 clients  A finds B, both behind a NAT, only with its peer ID in the DHT: over the relay, then
  *              directly by hole punching (`eim`), or for good over the relay (`sym`)
  *   3 appKey   nodes with another `appKey` get not a single packet back and find nobody
+ *   6 split    one /24 is cut off until neither side knows the other, then connected again: everybody
+ *              finds everybody again within an hour (the clocks are put forward)
  *   4 eclipse  30 attackers from one /24, all nearer to the target of a peer than any server. In the
  *              normal network, where about a hundred more aim at the buckets of all servers, the entry
  *              of the peer stays findable, also one published during the attack; with `"verify"` none of
@@ -21,9 +23,9 @@
  * As root, with NET_ADMIN. It ends by itself if something hangs.
  */
 import { createRoot } from "../js/src/roots.ts";
-import { addHost, addNat, APP_KEY, changeConfig, complete, countUdp, createServer, everyoneFinds, HOUR, inTables, LANGS, NETS, noonOfTomorrow, openDhtWorld, reached, ready, removeHosts, setClocks, short, startAttack, startContacts, startServer, startServers, statusOf, stopServer, takeUdp, untilAllFound, type DhtWorld, type Server } from "./dht-world.ts";
+import { addHost, addNat, APP_KEY, changeConfig, complete, countUdp, createServer, easyTarget, everyoneFinds, HOUR, inTables, LANGS, NETS, noonOfTomorrow, openDhtWorld, reached, ready, removeHosts, setClocks, short, startAttack, startContacts, startServer, startServers, statusOf, stopServer, takeUdp, untilAllFound, type DhtWorld, type Server } from "./dht-world.ts";
 import { after, conns, echo, names, of, single, state } from "./nat-find.ts";
-import { closeWorld, command, first, kill, prepare, sh, sleep, start, work, type Driver, type Engine, type Json, type Kind } from "./nat-world.ts";
+import { closeWorld, command, first, kill, nsh, prepare, sh, sleep, start, work, type Driver, type Engine, type Json, type Kind } from "./nat-world.ts";
 
 let failed = 0;
 let rows = 0;
@@ -160,6 +162,45 @@ async function strangers(w: DhtWorld): Promise<void> {
 	await removeHosts(w, ["x"]);
 }
 
+// --- 6 a network in two parts --------------------------------------------------------------------
+
+const MINUTE = 60_000;
+/** Minutes that pass at once for all servers, while they are apart and afterwards. */
+const [APART, AGAIN] = [15, 5];
+
+/** Cuts the first /24 off for `minutes`, then waits until everybody finds everybody again. */
+const split = (minutes: number) => async (w: DhtWorld): Promise<void> => {
+	const small = w.servers.filter((s) => s.ip.startsWith(`${NETS[0]}.`));
+	const large = w.servers.filter((s) => !small.includes(s));
+	const forward = (how: "-I" | "-D") => nsh(w, "core", ["-i", "-o"].map((side) => `iptables ${how} FORWARD ${side} n0 -j DROP`).join("\n"));
+	const pass = async (n: number) => {
+		passed += n * MINUTE;
+		await Promise.all(w.servers.map((s) => s.send(`later ${passed}`)));
+		await sleep(3000); // for what is due now
+	};
+	const parts = async () => ({ small: spread(await contactsOf(small)), large: spread(await contactsOf(large)) });
+	await forward("-I");
+	for (let n = 0; n < minutes; n += APART) {
+		await pass(APART);
+		await Promise.all([everyoneFinds(small, small), everyoneFinds(large, large)]);
+	}
+	const across = await everyoneFinds(small, large);
+	const inside = await Promise.all([everyoneFinds(small, small), everyoneFinds(large, large)]);
+	const contacts = await parts();
+	await forward("-D");
+	const t = Date.now();
+	let after = 0;
+	let f = await everyoneFinds(w.servers, w.servers);
+	const atOnce = short(f).found;
+	while (!complete(f) && after < 60) {
+		await pass(AGAIN);
+		after += AGAIN;
+		f = await everyoneFinds(w.servers, w.servers);
+	}
+	report(complete(f) && inside.every(complete), `6 split: a /24 cut off for ${minutes} minutes finds the others again`, { apart: { contacts, acrossFound: `${across.found}/${across.asked}`, inside: inside.map((x) => `${x.found}/${x.asked}`) }, atOnce, ...short(f), minutesByClock: after, tookMs: Date.now() - t, contacts: await parts() });
+};
+let passed = 0;
+
 // --- 4 eclipse -----------------------------------------------------------------------------------
 
 /**
@@ -170,9 +211,9 @@ const MOST_NAMED = 4;
 
 async function eclipse(w: DhtWorld, verify: boolean): Promise<void> {
 	const name = `4 eclipse ${verify ? 'with "verify"' : "with the normal protection"}`;
-	const wanted = w.servers[4]!;
-	const others = w.servers.filter((s) => s !== wanted);
 	const noon = noonOfTomorrow(); // everyone publishes anew
+	const wanted = easyTarget(w, Date.now() + noon);
+	const others = w.servers.filter((s) => s !== wanted);
 	await setClocks(w.servers, noon);
 	const start = await untilAllFound(w.servers, w.servers, 90_000);
 	if (!complete(start)) return report(false, `${name}: before the attack`, short(start));
@@ -201,7 +242,7 @@ async function eclipse(w: DhtWorld, verify: boolean): Promise<void> {
 
 const args = process.argv.slice(3);
 const measuring = args[0] === "measure" || args[0] === "idle";
-const limit = args[0] === "idle" ? Number(args[1] ?? 60) + 20 : 25;
+const limit = args[0] === "idle" ? Number(args[1] ?? 60) + 20 : measuring ? 60 : 25;
 setTimeout(() => {
 	console.log(`FAIL: not over after ${limit} minutes`);
 	process.exit(1);
@@ -227,9 +268,9 @@ if (measuring) {
 			await closeWorld(w);
 		}
 	};
-	await inWorld("w1", undefined, [["1 start", startAll], ["5 cache", cache], ["2 clients", clients], ["3 appKey", strangers], ["4 eclipse", (w) => eclipse(w, false)]]);
+	await inWorld("w1", undefined, [["1 start", startAll], ["5 cache", cache], ["2 clients", clients], ["3 appKey", strangers], ["6 split 15", split(15)], ["6 split 90", split(90)], ["4 eclipse", (w) => eclipse(w, false)]]);
 	await inWorld("w2", createRoot(crypto.getRandomValues(new Uint8Array(32)), "classic"), [["1 start", startAll], ["4 eclipse verify", (w) => eclipse(w, true)]]);
 	console.log(`${failed ? `${failed} von ${rows} fehlgeschlagen` : `alle ${rows} ok`} in ${Math.round((Date.now() - t0) / 1000)} s`);
 	if (rows === 0) failed = 1;
 }
-process.exit(failed ? 1 : 0);
+process.exit(failed ? 1 : process.exitCode); // measurements set it

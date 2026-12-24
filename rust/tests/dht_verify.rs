@@ -409,7 +409,7 @@ async fn node(n: u8, dht: J, code: &str) -> Node {
         dial_loopback: true,
         dht_test: DhtTest {
             tick: Some(Duration::from_millis(50)),
-            timeout: None,
+            ..Default::default()
         },
         ..Default::default()
     };

@@ -16,7 +16,10 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import { createInterface } from "node:readline";
 import { toHex } from "../js/src/bytes.ts";
+import { dhtBlindKey, dhtNodeId, dhtTarget } from "../js/src/dht-entry.ts";
+import { dhtCommonBits } from "../js/src/dht-table.ts";
 import { createIdentity, peerIdText, type Identity } from "../js/src/identity.ts";
+import { netKey } from "../js/src/mdns.ts";
 import { heldDir, saveHeld } from "../js/src/node.ts";
 import { issueToken, rootIdText, type Root } from "../js/src/roots.ts";
 import type { Config } from "./dht-attack.ts";
@@ -248,6 +251,20 @@ export async function takeUdp(w: DhtWorld, name: string): Promise<Udp> {
 /** `count` attackers with one IP each: from the /24 of the second net, or from so many `subnets` elsewhere; `spread`: more of them for the buckets of each server; `at`: a single one there, next to a server. */
 export type AttackOptions = { count?: number; subnets?: number; tcp?: Config["tcp"]; spread?: boolean; at?: { host: string; ip: string; port: number } };
 export type Attack = { command: (line: string) => Promise<Json>; bits: number; stop: () => Promise<void> };
+
+/**
+ * The server of the first net to attack: no server is very near to the target of its entry on this
+ * day. Otherwise the attackers would now and then need minutes to find enough IDs that are nearer.
+ */
+export function easyTarget(w: DhtWorld, now: number): Server {
+	const kNet = netKey(APP_KEY);
+	const nodes = w.servers.map((s) => dhtNodeId(kNet, s.id.peerId));
+	const nearest = (s: Server) => {
+		const target = dhtTarget(dhtBlindKey(kNet, s.id.peerId, Math.floor(now / DAY)));
+		return Math.max(...nodes.map((node) => dhtCommonBits(target, node)));
+	};
+	return w.servers.filter((s) => s.ip.startsWith(`${NETS[0]}.`)).reduce((a, b) => (nearest(b) < nearest(a) ? b : a));
+}
 
 /** Starts the attackers against the entry of `wanted`; with `go` they send. */
 export async function startAttack(w: DhtWorld, wanted: Server, now: number, { count = 30, subnets = 0, tcp = "none", spread = false, at }: AttackOptions = {}): Promise<Attack> {

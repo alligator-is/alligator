@@ -731,4 +731,5 @@ Phase 3b (Admin-API, Schritte in PLANUNG.md, Abschnitt 5b):
 - Erledigt: Rufen sich zwei Knoten im selben Augenblick auf, endete rund einer von 100 Aufrufen mit `502`
   („Verbindung verloren“) oder hing 10 s, weil eine der zwei Verbindungen wieder schließt. Jetzt läuft der
   Aufruf über die andere. Und wer in der eigenen DHT Kontakte verloren hat, fragt seine Startkontakte
-  wieder: Vorher blieben zwei Teile eines Netzes nach einer Störung getrennt. SPEC 0.135.
+  wieder: Vorher blieben zwei Teile eines Netzes nach einer Störung getrennt. Im Docker-Netz geprüft: Ein
+  Drittel der Server war 90 min abgeschnitten und findet danach innerhalb einer Stunde alle wieder. SPEC 0.QQQ.

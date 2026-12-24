@@ -10,6 +10,7 @@
 //!         revoke <peer> <hex>
 //!                         passes a signed revocation on to the peer (admin.revocations.put)
 //!         clock <ms>      shifts the clock of the node to this many ms from the real time
+//!         later <ms>      the same, and its waiting times are over so much earlier (only forward)
 //!   dhttest ask <appKey> <n> <ip>:<port> <peer> [<peer>]...
 //!       a server of the DHT on 127.0.0.1 (seed: 32 times the byte n) asks the node at this
 //!       address: ping, store of its own entry (address /ip4/192.0.2.<n>/tcp/4100) twice and once
@@ -29,7 +30,7 @@ use alligator::*;
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicI64, Ordering::SeqCst};
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 type R<T> = Result<T, Box<dyn std::error::Error>>;
 
@@ -43,7 +44,8 @@ fn now_ms() -> u64 {
 
 async fn serve(path: &str) -> R<()> {
     let offset = Arc::new(AtomicI64::new(0));
-    let shift = offset.clone();
+    let ahead = Arc::new(AtomicI64::new(0));
+    let (shift, passed, start) = (offset.clone(), ahead.clone(), Instant::now());
     let opts = RunOptions {
         now: Some(Arc::new(move || {
             now_ms().saturating_add_signed(shift.load(SeqCst))
@@ -52,6 +54,9 @@ async fn serve(path: &str) -> R<()> {
         dht_test: DhtTest {
             tick: Some(Duration::from_millis(100)),
             timeout: None,
+            clock: Some(Arc::new(move || {
+                (start.elapsed().as_millis() as u64).saturating_add_signed(passed.load(SeqCst))
+            })),
         },
         ..RunOptions::default()
     };
@@ -66,14 +71,20 @@ async fn serve(path: &str) -> R<()> {
     });
     while let Some(line) = lines.recv().await {
         let (name, arg) = line.split_once(' ').unwrap_or((&line, ""));
-        let out = command(&n, &offset, name, arg).await;
+        let out = command(&n, &offset, &ahead, name, arg).await;
         println!("{}", out.unwrap_or_else(|e| format!("error {e}")));
     }
     stop_node(&n).await;
     Ok(())
 }
 
-async fn command(n: &RunningNode, offset: &AtomicI64, name: &str, arg: &str) -> R<String> {
+async fn command(
+    n: &RunningNode,
+    offset: &AtomicI64,
+    ahead: &AtomicI64,
+    name: &str,
+    arg: &str,
+) -> R<String> {
     Ok(match name {
         "lookup" => match node_dht_lookup(n, &parse_peer_id_text(arg)?).await? {
             Some(record) => record_text(&record)?,
@@ -96,8 +107,12 @@ async fn command(n: &RunningNode, offset: &AtomicI64, name: &str, arg: &str) -> 
             node_call(n, &peer, "admin.revocations.put", args, &o).await?;
             "ok".into()
         }
-        "clock" => {
-            offset.store(arg.parse()?, SeqCst);
+        "clock" | "later" => {
+            let ms = arg.parse()?;
+            offset.store(ms, SeqCst);
+            if name == "later" {
+                ahead.store(ms, SeqCst);
+            }
             "ok".into()
         }
         _ => node_dht_status(n).map_or("off".into(), |s| {
