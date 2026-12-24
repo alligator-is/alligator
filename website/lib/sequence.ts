@@ -8,27 +8,37 @@
  *
  * The first line names the two sides. Each further line is one frame: to the right with the
  * frame before the arrow, to the left with the frame after it, and a note in parentheses at the
- * end, which belongs to the side that receives the frame.
+ * end, which belongs to the side that receives the frame. Besides the frames of section 6 the
+ * handshake messages `HELLO_I` and `HELLO_R` (section 4) count as frames. A line such as
+ * `┄┄┄ neue Verbindung ┄┄┄` marks a break between the frames before and after it.
  */
 
-/** One frame of a sketch. */
-type Step = { toRight: boolean; kind: string; rest: string; note?: string }
+/** One frame of a sketch, or a break between frames. */
+type Step = { toRight: boolean; kind: string; rest: string; note?: string } | { break: string }
 
 const RIGHT = /^(\S.*?)\s+─+▶\s*(?:\((.*)\))?$/
 const LEFT = /^\s*◀─+\s+(\S.*?)(?:\s+\((.*)\))?$/
-const FRAME = /^([A-Z]+)\s*(.*)$/
-/** Frame kinds with a colour of their own (SPEC 6.1). */
-const KINDS = new Set(["NOTIFY", "CALL", "ITEM", "DONE", "ERROR", "CREDIT", "PAD"])
+const BREAK = /^\s*┄+\s*(.*?)\s*┄+\s*$/
+const FRAME = /^([A-Z_]+)\s*(.*)$/
+/** Frame kinds (SPEC 6.1) and handshake messages (SPEC 4), each with a colour of its own. */
+const KINDS = new Set(["NOTIFY", "CALL", "ITEM", "DONE", "ERROR", "CREDIT", "PAD", "HELLO_I", "HELLO_R"])
 
 const escape = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;")
+/** A frame breaks only between its words, never at a hyphen such as in `kem-ct-r`. */
+const words = (s: string) => s.split(" ").map((w) => `<span class="seq-word">${escape(w)}</span>`).join(" ")
 
 /** The two sides and the frames of a sketch, or nothing if the text is not one. */
 function parse(text: string): { sides: [string, string]; steps: Step[] } | undefined {
 	const [head, ...lines] = text.trimEnd().split("\n")
 	const sides = head?.trim().split(/\s{2,}/)
-	if (sides?.length !== 2 || /[─▶◀│]/.test(head!) || !lines.length) return undefined
+	if (sides?.length !== 2 || /[─▶◀│┄]/.test(head!) || !lines.length) return undefined
 	const steps: Step[] = []
 	for (const line of lines) {
+		const pause = BREAK.exec(line)
+		if (pause) {
+			steps.push({ break: pause[1]! })
+			continue
+		}
 		const right = RIGHT.exec(line)
 		const left = right ? undefined : LEFT.exec(line)
 		const match = right ?? left
@@ -44,9 +54,11 @@ export function sequenceHtml(text: string): string | undefined {
 	const sketch = parse(text)
 	if (!sketch) return undefined
 	const [a, b] = sketch.sides.map(escape) as [string, string]
-	const rows = sketch.steps.map(({ toRight, kind, rest, note }) => {
+	const rows = sketch.steps.map((step) => {
+		if ("break" in step) return `<div></div><div class="seq-lane seq-break"><span>${escape(step.break)}</span></div><div></div>`
+		const { toRight, kind, rest, note } = step
 		const said = note ? `<span class="seq-note-text">${escape(note)}</span>` : ""
-		const frame = `<span class="seq-frame seq-${kind.toLowerCase()}"><b>${kind}</b>${rest ? ` ${escape(rest)}` : ""}</span>`
+		const frame = `<span class="seq-frame seq-${kind.toLowerCase().replace("_", "-")}"><b>${kind}</b>${rest ? ` ${words(rest)}` : ""}</span>`
 		const lane = `<div class="seq-lane ${toRight ? "seq-to-right" : "seq-to-left"}"><span class="visually-hidden">${toRight ? `${a} → ${b}` : `${b} → ${a}`}: </span>${frame}</div>`
 		return `<div class="seq-note seq-left">${toRight ? "" : said}</div>${lane}<div class="seq-note seq-right">${toRight ? said : ""}</div>`
 	})

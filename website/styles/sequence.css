@@ -22,7 +22,8 @@
 	background: var(--raised);
 	border: 1px solid var(--border-strong);
 	border-radius: var(--radius);
-	overflow-wrap: anywhere;
+	hyphens: auto;
+	overflow-wrap: break-word;
 }
 
 /* The lane between the two sides: their dotted lines and the arrow of the frame. */
@@ -83,7 +84,11 @@
 	color: var(--text);
 	background: var(--raised);
 	border: 1px solid var(--border-strong);
-	border-radius: 999px;
+	border-radius: 0.9rem;
+	text-align: center;
+}
+
+.seq-word {
 	white-space: nowrap;
 }
 
@@ -108,6 +113,35 @@
 	color: #8ab4f8;
 }
 
+.seq-hello-i b,
+.seq-hello-r b {
+	color: #d9b45a;
+}
+
+/* A break between two parts of a sketch, such as a new connection. */
+.seq-break {
+	min-height: 2.4rem;
+	font-size: 0.8rem;
+	font-style: italic;
+	color: var(--muted);
+}
+
+.seq-break::before {
+	border-top: 1.5px dashed var(--border-strong);
+}
+
+.seq-break::after {
+	content: none;
+}
+
+.seq-break span {
+	position: relative;
+	z-index: 1;
+	padding: 0 0.5rem;
+	text-align: center;
+	background: var(--sunken);
+}
+
 .seq-note {
 	display: flex;
 	align-items: center;
@@ -124,4 +158,43 @@
 
 .seq-right {
 	padding-left: 0.6rem;
+}
+
+/* On a phone the sides and notes get narrower, so the frames keep their room. */
+@media (max-width: 40rem) {
+	.seq {
+		padding: 0.75rem 0.5rem;
+	}
+
+	/* The sides are as wide as their names at least, which stay on one line. */
+	.seq-grid {
+		grid-template-columns: minmax(min-content, 1fr) minmax(8.5rem, 2.6fr) minmax(min-content, 1fr);
+	}
+
+	.seq-side {
+		padding: 0.3rem 0.35rem;
+		font-size: 0.8rem;
+		white-space: nowrap;
+	}
+
+	.seq-lane {
+		padding: 0.2rem 0.5rem;
+	}
+
+	.seq-frame {
+		padding: 0.15em 0.55em;
+		font-size: 0.75rem;
+	}
+
+	.seq-note {
+		font-size: 0.72rem;
+	}
+
+	.seq-left {
+		padding-right: 0.35rem;
+	}
+
+	.seq-right {
+		padding-left: 0.35rem;
+	}
 }
