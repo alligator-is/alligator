@@ -13,7 +13,7 @@
 //! Audit log (PLANUNG 3.6): The server with `--audit <dir>` writes its audit log there.
 //!
 //! Phase 3 acceptance (PLANUNG 5.3): The server with `--access <datalog>` takes these local
-//! group rights and additionally offers `kontakte.put` (30) and `lb.addrs` (31). The
+//! group rights and additionally offers `contacts.put` (30) and `lb.addrs` (31). The
 //! client with `--token` and `--example` checks the example from SPEC 8.9 ("ok example"),
 //! with `--measure` only echo("hi") cold and warm with the token in HELLO ("ok token"). With
 //! `--closed` (with or without `--token`) it expects the server to send no manifest and
@@ -21,7 +21,7 @@
 //!
 //! Node from node.json (PLANUNG 3b.0): The server with `--config` takes roots, mode,
 //! `access.datalog`, limits and the stores next to the file (`node_from_config`); if
-//! the config has local group rights, it also offers `kontakte.put` and `lb.addrs`.
+//! the config has local group rights, it also offers `contacts.put` and `lb.addrs`.
 //!
 //! Admin API (PLANUNG 3b.1): The server with `--config` offers `admin.status`, `admin.peers`
 //! and `admin.log`. The client with `--token` and `--admin` calls all three and prints
@@ -160,7 +160,7 @@ fn service() -> Arc<Service> {
     }
     if WITH_EXAMPLE.load(Ordering::Relaxed) {
         methods.push(ServiceMethod {
-            name: "kontakte.put".into(),
+            name: "contacts.put".into(),
             id: 30,
             describe: None,
             handler: handler(|_c: Call| async move { Ok(Value::Null) }),

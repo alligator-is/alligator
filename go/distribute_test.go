@@ -172,9 +172,9 @@ func TestBalancedCallRoundRobinAndLoad(t *testing.T) {
 	if _, err := BalancedCall(ctx, b, "nothing", nil, BalanceOptions{}); callCodeOf(err) != 503 {
 		t.Fatal("unknown:", err)
 	}
-	k1, _ := BalancedCall(ctx, b, "work", nil, BalanceOptions{Mode: "key", Key: "kunde-17"})
+	k1, _ := BalancedCall(ctx, b, "work", nil, BalanceOptions{Mode: "key", Key: "customer-17"})
 	for i := 0; i < 4; i++ {
-		if v, _ := BalancedCall(ctx, b, "work", nil, BalanceOptions{Mode: "key", Key: "kunde-17"}); v != k1 {
+		if v, _ := BalancedCall(ctx, b, "work", nil, BalanceOptions{Mode: "key", Key: "customer-17"}); v != k1 {
 			t.Fatal("key:", v, k1)
 		}
 	}

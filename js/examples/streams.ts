@@ -68,7 +68,7 @@ const service = createService([
 
 const conns: RpcConn[] = [];
 const server = serveNode(service, {
-	accept: { handshake: { profile: "pq", appKey: "beispiel", seed: seed(2) } },
+	accept: { handshake: { profile: "pq", appKey: "example", seed: seed(2) } },
 	rpc: { onHandlerError: (m, e) => console.error(`Handler ${m}:`, e) },
 	onConn: (c) => conns.push(c),
 });
@@ -77,7 +77,7 @@ const port = (server.address() as AddressInfo).port;
 
 // Caller: knows the provider's peer ID.
 const remote = createIdentity(seed(2), "pq").peerId;
-const sc = await connectHello({ host: "127.0.0.1", port }, { profile: "pq", appKey: "beispiel", seed: seed(1), remote }, { features: 0n, tokenRefs: [] } /* without offer: hash of the empty manifest (SPEC 7) */);
+const sc = await connectHello({ host: "127.0.0.1", port }, { profile: "pq", appKey: "example", seed: seed(1), remote }, { features: 0n, tokenRefs: [] } /* without offer: hash of the empty manifest (SPEC 7) */);
 const conn = serveRpc(sc, undefined);
 
 console.log("call add(2, 3) =", await call(conn, "add", [2, 3]));

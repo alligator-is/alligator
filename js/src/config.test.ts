@@ -58,11 +58,11 @@ test("loading from the file system: paths relative to the file, all errors at on
 	t.after(() => rmSync(dir, { recursive: true, force: true }));
 	const w = (name: string, s: string) => writeFileSync(join(dir, name), s);
 	w("node.seed", "07".repeat(32) + "\n");
-	w("access.datalog", 'group_prefix("admins", "kontakte.");');
-	w("node.json", JSON.stringify({ v: 1, seed: "node.seed", appKey: "netz", access: "access.datalog", listen: ["/ip4/127.0.0.1/tcp/0"] }));
+	w("access.datalog", 'group_prefix("admins", "contacts.");');
+	w("node.json", JSON.stringify({ v: 1, seed: "node.seed", appKey: "network", access: "access.datalog", listen: ["/ip4/127.0.0.1/tcp/0"] }));
 	const n = await loadNodeConfig(join(dir, "node.json"));
 	assert.equal(n.seed[0], 7);
-	assert.deepEqual(n.access, [{ kind: "group_prefix", group: "admins", value: "kontakte." }]);
+	assert.deepEqual(n.access, [{ kind: "group_prefix", group: "admins", value: "contacts." }]);
 	assert.equal(n.config.limits.datalogTimeMs, 5);
 	w("node.seed", "too short");
 	w("access.datalog", 'right("x");');

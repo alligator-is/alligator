@@ -87,13 +87,13 @@ test("admin inputs like alligator node …", () => {
 })
 
 test("scopes of roots (PLANUNG BR11): column, editing, unrestricted", () => {
-	assert.deepEqual(rootInfos([{ id: "ed01a" }, { id: "ed01b", scope: { prefixes: ["rechnen."], groups: [] } }, { x: 1 }, "bad"]),
-		[{ id: "ed01a" }, { id: "ed01b", scope: { prefixes: ["rechnen."], groups: [] } }])
+	assert.deepEqual(rootInfos([{ id: "ed01a" }, { id: "ed01b", scope: { prefixes: ["compute."], groups: [] } }, { x: 1 }, "bad"]),
+		[{ id: "ed01a" }, { id: "ed01b", scope: { prefixes: ["compute."], groups: [] } }])
 	assert.deepEqual(rootInfos({}), [])
-	assert.equal(scopeText(true, "rechnen.", "org:x"), "null")
-	assert.equal(scopeText(false, "rechnen., kontakte.", " org:x "), '{"prefixes":["rechnen.","kontakte."],"groups":["org:x"]}')
+	assert.equal(scopeText(true, "compute.", "org:x"), "null")
+	assert.equal(scopeText(false, "compute., contacts.", " org:x "), '{"prefixes":["compute.","contacts."],"groups":["org:x"]}')
 	assert.equal(scopeText(false, '""', ""), '{"prefixes":[""],"groups":[]}')
 	assert.equal(scopeText(false, "", ""), '{"prefixes":[],"groups":[]}', "restricted with nothing: no rights")
-	assert.deepEqual(scopeLine({ prefixes: ["rechnen."], groups: [] }), ["rechnen.*", "-"])
+	assert.deepEqual(scopeLine({ prefixes: ["compute."], groups: [] }), ["compute.*", "-"])
 	assert.deepEqual(scopeLine({ prefixes: [], groups: ["org:x", "zone:ch"] }), ["-", "org:x zone:ch"])
 })

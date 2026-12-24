@@ -10,7 +10,7 @@
  *    TS (own program with `hello`) and Go stopped and started again with their engine; each connects by itself.
  * 3. Managing over the local transport (details in the middle): roots, a config change; streams with
  *    files on TS; the QR ticket.
- * 4. Access: per node a group "verwalten" (prefix `admin.`) and a permission signed by hand for this app
+ * 4. Access: per node a group "admins" (prefix `admin.`) and a permission signed by hand for this app
  *    with it (and `hello` on TS), copied from the dialog (More ways to invite → sign by hand; invitations
  *    `ali1…` between two nodes are checked by `invite-check.ts`).
  * 5. Connect a device (Advanced): without permission refused; with the connection code connected, `admin.status`
@@ -104,7 +104,7 @@ async function acceptance(profile: "pq" | "classic", base: string): Promise<void
 	console.log(`\nProfil ${profile}`)
 	const dir = join(base, profile)
 	mkdirSync(dir, { recursive: true })
-	const rootFile = join(dir, "netz.root")
+	const rootFile = join(dir, "network.root")
 	writeFileSync(join(dir, "hello.ts"), PROGRAM)
 	const ports = await freePorts(LANGS.length)
 
@@ -125,7 +125,7 @@ async function acceptance(profile: "pq" | "classic", base: string): Promise<void
 
 	/** The row of a node in the panel "Nodes": on this computer (`here`, by folder) or over the network (by peer). */
 	const row = (n: { lang: Lang, peer?: string }, where: "here" | "network") => where === "here"
-		? `A.until(() => [...document.querySelectorAll("[role=option][data-node]")].find((o) => A.visible(o) && o.innerText.includes(${q(`knoten-${n.lang}`)}) && o.innerText.includes(${q(t("run.state.running"))})), "row knoten-${n.lang}", 60000)`
+		? `A.until(() => [...document.querySelectorAll("[role=option][data-node]")].find((o) => A.visible(o) && o.innerText.includes(${q(`node-${n.lang}`)}) && o.innerText.includes(${q(t("run.state.running"))})), "row node-${n.lang}", 60000)`
 		// the node is one row; its connection over the network is the button "over the network" in it
 		: `A.until(() => [...document.querySelectorAll("[role=option][data-node]")].filter((o) => A.visible(o) && o.querySelector(${q(`[data-id="${n.peer}"]`)})).map((o) => o.querySelector("[data-way-kind=network]")).find(Boolean), "network way of ${n.lang}", 30000)`
 	/** Selects a node in "Nodes" (and waits until the middle shows it). */
@@ -146,7 +146,7 @@ async function acceptance(profile: "pq" | "classic", base: string): Promise<void
 	// 2. three nodes: created (they start with Rust), TS and Go then started again with their engine
 	const nodes: NodeInfo[] = []
 	for (const [i, lang] of LANGS.entries()) {
-		const nodeDir = join(dir, `knoten-${lang}`)
+		const nodeDir = join(dir, `node-${lang}`)
 		const json = join(nodeDir, "node.json")
 		const addr = `/ip4/127.0.0.1/tcp/${ports[i]}`
 		await step(`Knoten ${lang}: neu anlegen und starten (nur 127.0.0.1, dann ohne mDNS)`, async () => {
@@ -177,7 +177,7 @@ async function acceptance(profile: "pq" | "classic", base: string): Promise<void
 			})
 		}
 		const peer = await step(`Knoten ${lang}: läuft und ist von selbst verbunden`, async () => {
-			const id = await page<string>(`(async () => { const o = await ${row({ lang }, "here")}; return A.until(() => o.querySelector("[data-id]")?.dataset.id, "peer of knoten-${lang}") })()`)
+			const id = await page<string>(`(async () => { const o = await ${row({ lang }, "here")}; return A.until(() => o.querySelector("[data-id]")?.dataset.id, "peer of node-${lang}") })()`)
 			await select({ lang, peer: id }, "here")
 			return id
 		})
@@ -293,18 +293,18 @@ async function acceptance(profile: "pq" | "classic", base: string): Promise<void
 		await page(`A.click(${q(t("settings.close"))})`)
 	})
 
-	// 4. per node a group "verwalten" (prefix admin.) and an invitation for this app (that group, hello on TS)
+	// 4. per node a group "admins" (prefix admin.) and an invitation for this app (that group, hello on TS)
 	for (const n of nodes) {
-		n.ticket = await step(`Knoten ${n.lang}: Gruppe „verwalten“ (admin.) und Einladung für diese App`, async () => {
+		n.ticket = await step(`Knoten ${n.lang}: Gruppe „admins“ (admin.) und Einladung für diese App`, async () => {
 			await select(n, "here")
 			await workspace("workspace.access")
 			await page(`A.until(() => document.querySelector("[data-access-section=groups]"), "groups section")`)
 			// groups belong to the network: the first node's step saves it on all connected nodes
 			if (n !== nodes[0]) {
-				await page(`A.until(() => document.querySelector('[data-access-section=groups] [data-group="verwalten"]')?.innerText.includes("admin.*"), "group from the first node")`)
+				await page(`A.until(() => document.querySelector('[data-access-section=groups] [data-group="admins"]')?.innerText.includes("admin.*"), "group from the first node")`)
 			} else {
 				await page(`A.click(${q(t("groups.new"))}, document.querySelector("[data-access-section=groups]"))`)
-				await page(`A.set(${q(t("groups.name"))}, "verwalten")`)
+				await page(`A.set(${q(t("groups.name"))}, "admins")`)
 				// the rights field: type an area, take the suggestion
 				await page(`(() => {
 					const el = document.querySelector("[data-rights-input]")
@@ -315,7 +315,7 @@ async function acceptance(profile: "pq" | "classic", base: string): Promise<void
 				await page(`A.until(() => [...document.querySelectorAll('[data-right="admin.*"]')].find(A.visible), "suggestion admin.*").then((o) => o.click())`)
 				await page(`A.until(() => document.querySelector("[data-rights-picker]")?.innerText.includes("admin.*"), "chip admin.*")`)
 				await act(`A.click(${q(t("groups.save"))})`, t("groups.saved"))
-				await page(`A.until(() => document.querySelector("[data-access-section=groups]")?.innerText.includes("verwalten"), "group in the list")`)
+				await page(`A.until(() => document.querySelector("[data-access-section=groups]")?.innerText.includes("admins"), "group in the list")`)
 				// saved on all connected nodes: no "missing on …"
 				await sleep(500)
 				assert.equal(await page<number>(`document.querySelectorAll("[data-group-uneven]").length`), 0, "group the same on all nodes")
@@ -330,7 +330,7 @@ async function acceptance(profile: "pq" | "classic", base: string): Promise<void
 			assert.ok((await page<string>(`document.querySelector("[data-invite-entry]").innerText`)).includes(t("access.entryOnlyHere").slice(0, 30)), "loopback warning")
 			await page(`A.click(${q(t("access.myDevices"))})`)
 			await page(`A.click(${q(t("access.thisApp"))})`)
-			await page(`A.check("verwalten")`)
+			await page(`A.check("admins")`)
 			if (n.lang === "ts") await page(`A.check("hello")`)
 			if (n === nodes[0]) await helpShot(profile, "manual", `[...document.querySelectorAll("[role=dialog]")].find(A.visible)`)
 			await act(`A.click(${q(t("signing.sign"))})`, head("access.invited"))
@@ -347,7 +347,7 @@ async function acceptance(profile: "pq" | "classic", base: string): Promise<void
 		})
 	}
 
-	await step("Berechtigung prüfen: Einladung einfügen, gültig, für diese App, Gruppe „verwalten“", async () => {
+	await step("Berechtigung prüfen: Einladung einfügen, gültig, für diese App, Gruppe „admins“", async () => {
 		const token = nodes[0]!.ticket.split(" ")[1]!
 		await workspace("workspace.access")
 		await page(`A.details(${q(t("details.inspect"))})`)
@@ -361,7 +361,7 @@ async function acceptance(profile: "pq" | "classic", base: string): Promise<void
 		assert.equal(state, "valid")
 		const result = await page<string>(`document.querySelector("[data-token-result]").innerText`)
 		assert.ok(result.includes(t("access.thisApp")), "holder is this app")
-		assert.ok(result.includes("verwalten"), "group in the result")
+		assert.ok(result.includes("admins"), "group in the result")
 		assert.ok(result.includes(t("tokenCheck.ownRoot")), "own master key")
 		await helpShot(profile, "check", `document.querySelector("[data-token-check]")`)
 		// ACCEPTANCE_SHOTS=<folder>: a picture of the result for the docs

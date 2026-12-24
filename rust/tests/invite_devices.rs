@@ -65,7 +65,7 @@ fn node_dir(name: &str, b: u8, profile: &str) -> Node {
     .unwrap();
     std::fs::write(
         dir.join("access.datalog"),
-        "group_right(\"gaeste\", \"echo\");\n",
+        "group_right(\"visitors\", \"echo\");\n",
     )
     .unwrap();
     let local = if cfg!(windows) {
@@ -79,7 +79,7 @@ fn node_dir(name: &str, b: u8, profile: &str) -> Node {
     std::fs::write(
         dir.join("node.json"),
         format!(
-            r#"{{"v": 1, "seed": "node.seed", "appKey": "test", "profile": "{profile}", "listen": ["/ip4/127.0.0.1/tcp/0"], "mdns": false, "access": "access.datalog", "invite": {{"groups": ["gaeste"]}}, "local": {}, "limits": {{"datalogTimeMs": 1000, "admissionS": 1}}}}"#,
+            r#"{{"v": 1, "seed": "node.seed", "appKey": "test", "profile": "{profile}", "listen": ["/ip4/127.0.0.1/tcp/0"], "mdns": false, "access": "access.datalog", "invite": {{"groups": ["visitors"]}}, "local": {}, "limits": {{"datalogTimeMs": 1000, "admissionS": 1}}}}"#,
             serde_json::Value::String(local.clone())
         ),
     )
@@ -114,7 +114,7 @@ fn ma_of(n: &RunningNode) -> Vec<u8> {
 
 fn invite_text(d: &Node, n: &RunningNode, c: InviteCreate) -> String {
     let cfg = InviteConfig {
-        groups: vec!["gaeste".into()],
+        groups: vec!["visitors".into()],
         confirm: false,
     };
     let host = InviteHost {
@@ -124,7 +124,7 @@ fn invite_text(d: &Node, n: &RunningNode, c: InviteCreate) -> String {
         app_key: "test",
     };
     let c = InviteCreate {
-        groups: vec!["gaeste".into()],
+        groups: vec!["visitors".into()],
         ..c
     };
     create_invite(&host, &[ma_of(n)], &c, now_s(), None)
@@ -235,14 +235,14 @@ async fn own_devices_h_l_contact_b() {
         assert_eq!(
             roots(&hd.dir),
             format!(
-                r#"[{{"id":"{}","scope":{{"groups":["gaeste"],"prefixes":[]}}}}]"#,
+                r#"[{{"id":"{}","scope":{{"groups":["visitors"],"prefixes":[]}}}}]"#,
                 root_id_text(&l_root)
             )
         );
         assert_eq!(
             roots(&ld.dir),
             format!(
-                r#"[{{"id":"{}","scope":{{"groups":["gaeste"],"prefixes":[]}}}}]"#,
+                r#"[{{"id":"{}","scope":{{"groups":["visitors"],"prefixes":[]}}}}]"#,
                 root_id_text(&h_root)
             )
         );
@@ -270,7 +270,7 @@ async fn own_devices_h_l_contact_b() {
                 .unwrap()
                 .anywhere
         );
-        let acc_b = accept_invite(&b, &text_b, Some(vec!["gaeste".into()]))
+        let acc_b = accept_invite(&b, &text_b, Some(vec!["visitors".into()]))
             .await
             .unwrap();
         assert_eq!(acc_b.devices, vec![l.peer_id.clone()]);

@@ -32,7 +32,7 @@ const via = (n: RunningNode, peer: PeerId) => (nodeConns(n, peer).some((c) => !r
 
 /** chat.send at the peer over the preferred connection. */
 async function send(n: RunningNode, peer: PeerId): Promise<void> {
-	if ((await nodeCall(n, peer, "chat.send", ["hallo"])) !== "hallo") throw new Error("wrong answer");
+	if ((await nodeCall(n, peer, "chat.send", ["hello"])) !== "hello") throw new Error("wrong answer");
 }
 
 let accepted = 0;

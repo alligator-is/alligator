@@ -13,7 +13,7 @@ export function joinPath(dir: string, name: string): string {
 export function firstNetworkPlan(dir: string, profile: "pq" | "classic") {
 	return {
 		root: joinPath(dir, profile === "pq" ? "root-pq.root" : "root-classic.root"),
-		node: joinPath(dir, "knoten-1"),
+		node: joinPath(dir, "node-1"),
 		listen: ["/ip4/127.0.0.1/tcp/4100"],
 	}
 }

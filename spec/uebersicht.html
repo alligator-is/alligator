@@ -320,8 +320,8 @@ right("echo");
 check if time($t), $t &lt; 2027-06-30T00:00:00Z;
 
 // lokal auf Knoten N
-group_prefix("admins", "kontakte.");</code></pre>
-<p style="font-size:15px">A darf bei N <code>echo</code> und alles unter <code>kontakte.</code> aufrufen, bis Ende Juni 2027.</p>
+group_prefix("admins", "contacts.");</code></pre>
+<p style="font-size:15px">A darf bei N <code>echo</code> und alles unter <code>contacts.</code> aufrufen, bis Ende Juni 2027.</p>
 <h3>Hybride Roots gegen Quantencomputer</h3>
 <p style="font-size:15px">Im Profil <code>pq</code> hat ein Root zusätzlich einen ML-DSA-65-Schlüssel und versieht jedes Token mit einem <b>Siegel</b> (3309 Byte) über die Signatur des Authority-Blocks. Es wird einmal pro Token übertragen und kostet im Handshake 0 Byte. Ohne gültiges Siegel gewährt ein Token keine Rechte.</p>
 </div>
@@ -444,7 +444,7 @@ f    = Engpass der Ressourcen in important (cpu, gpu, ram, net)</code></pre>
 </ul>
 <pre><code>alligator root init --pq
 alligator token issue &lt;peer-id&gt; --group admins --expires 90d
-alligator node groups set admins --prefix kontakte.
+alligator node groups set admins --prefix contacts.
 alligator token revoke &lt;datei&gt;</code></pre>
 </div>
 <div>

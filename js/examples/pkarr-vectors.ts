@@ -44,7 +44,7 @@ const identity = (
 		[S1, "classic", APP],
 		[S1, "pq", APP],
 		[S2, "classic", APP],
-		[S2, "classic", "anderes"],
+		[S2, "classic", "other"],
 	] as const
 ).map(([seed, profile, appKey]) => {
 	const p = idOf(seed, profile).peerId;
@@ -99,7 +99,7 @@ const flip = (b: Uint8Array, i: number) => {
 type OpenCase = { what: string; payload: Uint8Array; seed: string; profile: Profile; appKey: string; nowUs: number };
 const openCases: OpenCase[] = [
 	...createCases.map((c) => ({ what: c.what, payload: fromHex(c.payload), seed: c.seed, profile: c.profile, appKey: c.appKey, nowUs: NOW })),
-	{ what: "wrong appKey", payload: good, seed: S2, profile: "classic", appKey: "anderes", nowUs: NOW },
+	{ what: "wrong appKey", payload: good, seed: S2, profile: "classic", appKey: "other", nowUs: NOW },
 	{ what: "other peer", payload: good, seed: S1, profile: "classic", appKey: APP, nowUs: NOW },
 	{ what: "signature modified", payload: flip(good, 5), seed: S2, profile: "classic", appKey: APP, nowUs: NOW },
 	{ what: "timestamp modified", payload: flip(good, 71), seed: S2, profile: "classic", appKey: APP, nowUs: NOW },
@@ -109,7 +109,7 @@ const openCases: OpenCase[] = [
 	{ what: "too short", payload: good.subarray(0, 83), seed: S2, profile: "classic", appKey: APP, nowUs: NOW },
 	{ what: "too long", payload: signed(S2, TS, new Uint8Array(1001)), seed: S2, profile: "classic", appKey: APP, nowUs: NOW },
 	{ what: "not DNS", payload: signed(S2, TS, new Uint8Array(20)), seed: S2, profile: "classic", appKey: APP, nowUs: NOW },
-	{ what: "TXT under another name", payload: signed(S2, TS, txt(`_andere.${pkarrName(id2.peerId)}`, str(sealedText(encodeValue([id2.peerId, []]))))), seed: S2, profile: "classic", appKey: APP, nowUs: NOW },
+	{ what: "TXT under another name", payload: signed(S2, TS, txt(`_other.${pkarrName(id2.peerId)}`, str(sealedText(encodeValue([id2.peerId, []]))))), seed: S2, profile: "classic", appKey: APP, nowUs: NOW },
 	{ what: "TXT with class 0x8001", payload: signed(S2, TS, txt(name2, str(sealedText(encodeValue([id2.peerId, []]))), 0x8001)), seed: S2, profile: "classic", appKey: APP, nowUs: NOW },
 	{ what: "name in upper case", payload: signed(S2, TS, txt(name2.toUpperCase(), str(sealedText(encodeValue([id2.peerId, []]))))), seed: S2, profile: "classic", appKey: APP, nowUs: NOW },
 	{ what: "TXT length too large", payload: signed(S2, TS, txt(name2, concatBytes(Uint8Array.of(9), enc.encode("abc")))), seed: S2, profile: "classic", appKey: APP, nowUs: NOW },

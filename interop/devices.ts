@@ -78,16 +78,16 @@ process.on("exit", () => {
 
 type Node = { lang: Lang; dir: string; local: string; seed: Uint8Array; child?: ChildProcess; peer: string; addr: string };
 
-/** A node folder with a fresh seed, `invite` and `load`; group gaeste may call node.load.get. */
+/** A node folder with a fresh seed, `invite` and `load`; group visitors may call node.load.get. */
 function nodeDir(base: string, name: string, lang: Lang, profile: Profile): Node {
 	const dir = join(base, name);
 	mkdirSync(dir, { recursive: true });
 	const seed = randomBytes(32);
 	writeFileSync(join(dir, "node.seed"), toHex(seed) + "\n");
-	writeFileSync(join(dir, "access.datalog"), 'group_right("gaeste", "node.load.get");\n');
+	writeFileSync(join(dir, "access.datalog"), 'group_right("visitors", "node.load.get");\n');
 	const local = process.platform === "win32" ? `${LOCAL_PIPE_PREFIX}dev-${name}-${randomBytes(6).toString("hex")}` : join(dir, "node.sock");
 	// pq: every new test client needs up to three handshakes (4.1)
-	const cfg = { v: 1, seed: "node.seed", appKey: APP_KEY, profile, mdns: false, access: "access.datalog", listen: ["/ip4/127.0.0.1/tcp/0"], local, invite: { groups: ["gaeste"] }, load: true, limits: { connectionsPerPeer: 8, handshakeRate: 100, admissionS: 2 } };
+	const cfg = { v: 1, seed: "node.seed", appKey: APP_KEY, profile, mdns: false, access: "access.datalog", listen: ["/ip4/127.0.0.1/tcp/0"], local, invite: { groups: ["visitors"] }, load: true, limits: { connectionsPerPeer: 8, handshakeRate: 100, admissionS: 2 } };
 	writeFileSync(join(dir, "node.json"), JSON.stringify(cfg, null, 2) + "\n");
 	return { lang, dir, local, seed, peer: "", addr: "" };
 }
@@ -166,7 +166,7 @@ async function rotation(hl: Lang, ll: Lang, bl: Lang, profile: Profile): Promise
 		const [adminH, adminL, adminB] = [await admin(h), await admin(l), await admin(b)];
 		// the invite text with the node's TCP listener (no own record in the test)
 		const create = async (adm: RpcConn, n: Node, o: Record<string, Value>) => {
-			const v = await invokeName(adm, "admin.invites.create", [{ groups: ["gaeste"], ...o }]);
+			const v = await invokeName(adm, "admin.invites.create", [{ groups: ["visitors"], ...o }]);
 			const [host, port] = n.addr.split(":");
 			return { id: get(v, "id") as string, text: inviteText({ ...parseInvite(get(v, "text") as string), addrs: [parseMultiaddr(`/ip4/${host}/tcp/${port}`)] }) };
 		};
@@ -184,7 +184,7 @@ async function rotation(hl: Lang, ll: Lang, bl: Lang, profile: Profile): Promise
 		checks++;
 
 		// H invites B (mutual, 1 h); B's .from names L; B's identity calls at H and at L
-		const accB = await invokeName(adminB, "admin.invites.accept", [(await create(adminH, h, { mutual: true, validS: 3600 })).text, ["gaeste"]]);
+		const accB = await invokeName(adminB, "admin.invites.accept", [(await create(adminH, h, { mutual: true, validS: 3600 })).text, ["visitors"]]);
 		assert.equal(get(accB, "back"), true);
 		const bRef = get(accB, "ref") as Uint8Array;
 		const from = loadHeldFrom(join(b.dir, "held"), bRef)!;

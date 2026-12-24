@@ -48,7 +48,7 @@ func TestNoProxyMatch(t *testing.T) {
 func TestProxyFor(t *testing.T) {
 	t.Setenv("HTTPS_PROXY", "http://proxy.example:3128")
 	t.Setenv("HTTP_PROXY", "plain.example")
-	t.Setenv("NO_PROXY", "intern.example")
+	t.Setenv("NO_PROXY", "internal.example")
 	for _, c := range []struct {
 		setting any
 		host    string
@@ -57,12 +57,12 @@ func TestProxyFor(t *testing.T) {
 	}{
 		{nil, "node.example", false, "proxy.example:3128"},
 		{nil, "node.example", true, "plain.example:80"},
-		{nil, "a.intern.example", false, ""},
+		{nil, "a.internal.example", false, ""},
 		{nil, "127.0.0.1", false, ""},
 		{nil, "localhost", false, ""},
 		{nil, "::1", false, ""},
 		{false, "node.example", false, ""},
-		{"http://10.0.0.1:8080", "a.intern.example", false, "10.0.0.1:8080"},
+		{"http://10.0.0.1:8080", "a.internal.example", false, "10.0.0.1:8080"},
 		{"http://10.0.0.1:8080", "127.0.0.1", false, ""},
 	} {
 		if got := ProxyFor(c.setting, c.host, 443, c.plainWS); got != c.want {

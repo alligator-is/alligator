@@ -164,7 +164,7 @@ async fn export_and_deletion() {
             describe: None,
         },
         ServiceMethod {
-            name: "kontakte.put".into(),
+            name: "contacts.put".into(),
             id: 9,
             handler: handler(|_c: Call| async move { Ok(Value::Null) }),
             describe: None,
@@ -223,7 +223,7 @@ async fn export_and_deletion() {
     let ty = token(&S5, r#"right("lb.addrs");"#);
     let x = dial(&S5, vec![tx.clone(), ty.clone()]).await;
     assert_eq!(code(&x, "echo", vec![t("hi")]).await, 0);
-    assert_eq!(code(&x, "kontakte.put", vec![]).await, CODE_FORBIDDEN);
+    assert_eq!(code(&x, "contacts.put", vec![]).await, CODE_FORBIDDEN);
     let adm = dial(&S4, vec![token(&S4, r#"right_prefix("admin.");"#)]).await;
     let p5 = Value::Bytes(id(&S5).0);
 
@@ -268,7 +268,7 @@ async fn export_and_deletion() {
     let log = arr(get(&e, "log")).clone();
     assert!(log.iter().any(|v| {
         let a = arr(v);
-        a[1] == t("forbidden") && a[4] == t("kontakte.put")
+        a[1] == t("forbidden") && a[4] == t("contacts.put")
     }));
     let last = log.iter().map(|v| num(&arr(v)[0])).max().unwrap();
     assert_eq!(arr(get(&e, "connections")).len(), 1);

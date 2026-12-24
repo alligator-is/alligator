@@ -35,15 +35,15 @@ const nowS = () => Math.floor(Date.now() / 1000);
 const fail = (e: unknown) => (isCallError(e) ? (e.callMessage ? `${e.callCode} ${e.callMessage}` : `${e.callCode}`) : String(e));
 const methods: ServiceMethod[] = [
 	{ name: "echo", id: 8, handler: (c) => c.args[0] ?? null },
-	{ name: "geheim", id: 9, handler: () => "geheim" },
+	{ name: "secret", id: 9, handler: () => "secret" },
 ];
 
-/** A node folder: A with `invite` (group gaeste may call echo), B without. */
+/** A node folder: A with `invite` (group visitors may call echo), B without. */
 function nodeDir(t: T, b: number, profile: Profile, json: Record<string, unknown> = {}): string {
 	const dir = mkdtempSync(join(tmpdir(), "alligator-redeem-"));
 	t.after(() => rmSync(dir, { recursive: true, force: true }));
 	writeFileSync(join(dir, "node.seed"), toHex(seed(b)) + "\n");
-	writeFileSync(join(dir, "access.datalog"), 'group_right("gaeste", "echo");\n');
+	writeFileSync(join(dir, "access.datalog"), 'group_right("visitors", "echo");\n');
 	writeFileSync(
 		join(dir, "node.json"),
 		JSON.stringify({ v: 1, seed: "node.seed", appKey: "test", profile, listen: ["/ip4/127.0.0.1/tcp/0"], mdns: false, local: false, access: "access.datalog", limits: { datalogTimeMs: 1000 }, ...json }),
@@ -53,7 +53,7 @@ function nodeDir(t: T, b: number, profile: Profile, json: Record<string, unknown
 
 /** Writes an invitation into A's folder (as admin.invites.create does) and returns its text. */
 function invite(dir: string, peer: Uint8Array, addr: string, o: { uses?: number; expiresS?: number; groups?: string[] } = {}, at = nowS()): string {
-	return createInvite(dir, { groups: ["gaeste"], confirm: false }, peer, "test", [parseMultiaddr(`/ip4/127.0.0.1/tcp/${addr.split(":").at(-1)}`)], { groups: o.groups ?? ["gaeste"], uses: o.uses, expiresS: o.expiresS }, at).text;
+	return createInvite(dir, { groups: ["visitors"], confirm: false }, peer, "test", [parseMultiaddr(`/ip4/127.0.0.1/tcp/${addr.split(":").at(-1)}`)], { groups: o.groups ?? ["visitors"], uses: o.uses, expiresS: o.expiresS }, at).text;
 }
 
 /** A raw client with its own identity: connection without tokens. */
@@ -72,7 +72,7 @@ const redeem = (c: RpcConn, code: Uint8Array) =>
 
 for (const profile of ["classic", "pq"] as const) {
 	test(`${profile}: accept an invitation, call the group, redeem again, refusals and brake (EL9–EL11, EL16)`, async (t) => {
-		const aDir = nodeDir(t, 1, profile, { invite: { groups: ["gaeste"] } });
+		const aDir = nodeDir(t, 1, profile, { invite: { groups: ["visitors"] } });
 		const bDir = nodeDir(t, 2, profile);
 		const a = await runNode(join(aDir, "node.json"), { methods });
 		t.after(() => void a.close());
@@ -86,7 +86,7 @@ for (const profile of ["classic", "pq"] as const) {
 		const r = await acceptInvite(b, text);
 		assert.deepEqual(r.peer, a.peerId);
 		assert.equal(await invokeName(r.conn, "echo", ["hi"]), "hi", "admitted at once (EL12)");
-		await assert.rejects(invokeName(r.conn, "geheim", []), (e) => isCallError(e) && e.callCode === CODE.forbidden);
+		await assert.rejects(invokeName(r.conn, "secret", []), (e) => isCallError(e) && e.callCode === CODE.forbidden);
 		const ref = toHex(r.ref);
 		assert.ok(existsSync(join(bDir, "held", ref)));
 		assert.match(readFileSync(join(bDir, "held", `${ref}.root`), "utf8"), /^b[a-z2-7]+\n$/);
@@ -123,7 +123,7 @@ for (const profile of ["classic", "pq"] as const) {
 }
 
 test("two redemptions at the same time with uses 1: exactly one wins (EL10)", async (t) => {
-	const aDir = nodeDir(t, 1, "classic", { invite: { groups: ["gaeste"] } });
+	const aDir = nodeDir(t, 1, "classic", { invite: { groups: ["visitors"] } });
 	const a = await runNode(join(aDir, "node.json"), { methods });
 	t.after(() => void a.close());
 	const inv = parseInvite(invite(aDir, a.peerId, a.addresses[0]!));
@@ -163,7 +163,7 @@ async function serveA(t: T, dir: string) {
 const adminCall = (ms: ServiceMethod[], name: string, args: Value[]) => ms.find((m) => m.name === name)!.handler!({ args } as never, new AbortController().signal);
 
 test("admission rests during $invite, the code is in no HELLO, audit, revoke and privacy (EL12, EL18, EL19)", async (t) => {
-	const dir = nodeDir(t, 1, "classic", { invite: { groups: ["gaeste"] }, limits: { datalogTimeMs: 1000, admissionS: 1 } });
+	const dir = nodeDir(t, 1, "classic", { invite: { groups: ["visitors"] }, limits: { datalogTimeMs: 1000, admissionS: 1 } });
 	const s = await serveA(t, dir);
 	const real = s.n.rpc.invite!;
 	s.n.rpc.invite = async (q) => {
@@ -176,7 +176,7 @@ test("admission rests during $invite, the code is in no HELLO, audit, revoke and
 	assert.equal(await redeem(c, inv.code), "ok");
 	assert.ok(!c.closed);
 	assert.equal(await invokeName(c, "echo", [7]), 7);
-	await assert.rejects(invokeName(c, "geheim", []), (e) => isCallError(e) && e.callCode === CODE.forbidden);
+	await assert.rejects(invokeName(c, "secret", []), (e) => isCallError(e) && e.callCode === CODE.forbidden);
 
 	// the code is in none of the two HELLO payloads
 	const has = (b: Uint8Array) => Buffer.from(b).includes(Buffer.from(inv.code));
@@ -223,7 +223,7 @@ test("without invite and over the local transport $invite is 404 (EL9)", async (
 	const c = await raw(t, off.addr, "classic", off.n.identity.peerId, 3);
 	assert.equal(await redeem(c, randomBytes(16)), `${CODE.notFound}`);
 
-	const on = await serveA(t, nodeDir(t, 2, "classic", { invite: { groups: ["gaeste"] } }));
+	const on = await serveA(t, nodeDir(t, 2, "classic", { invite: { groups: ["visitors"] } }));
 	const path = process.platform === "win32" ? `${LOCAL_PIPE_PREFIX}redeem-${randomBytes(8).toString("hex")}` : join(mkdtempSync(join(tmpdir(), "alligator-redeem-sock-")), "node.sock");
 	on.servers.push(await serveLocal(on.service, on.cfg, path));
 	const l = await raw(t, { path }, "classic", on.n.identity.peerId, 3);
@@ -231,12 +231,12 @@ test("without invite and over the local transport $invite is 404 (EL9)", async (
 });
 
 test("admin.tokens.put with root-id keeps a token of a foreign root with .root; remove deletes both (EL16)", async (t) => {
-	const a = await nodeFromConfig(await loadNodeConfig(join(nodeDir(t, 1, "pq", { invite: { groups: ["gaeste"] } }), "node.json")));
+	const a = await nodeFromConfig(await loadNodeConfig(join(nodeDir(t, 1, "pq", { invite: { groups: ["visitors"] } }), "node.json")));
 	const bDir = nodeDir(t, 2, "pq");
 	const b = await nodeFromConfig(await loadNodeConfig(join(bDir, "node.json")));
 	const ms = adminWriteMethods(b);
 	const rootId = a.inviteRoot!.rootId;
-	const issue = async (holder: Uint8Array) => tokenText(await issueInviteToken(a.inviteRoot!, { holder, groups: ["gaeste"], node: a.identity.peerId, validS: 3600 }, nowS()), { withKey: true });
+	const issue = async (holder: Uint8Array) => tokenText(await issueInviteToken(a.inviteRoot!, { holder, groups: ["visitors"], node: a.identity.peerId, validS: 3600 }, nowS()), { withKey: true });
 	const good = await issue(b.identity.peerId);
 	const err = (f: () => unknown) => Promise.resolve().then(f).then(() => "ok", fail);
 	assert.equal(await err(() => adminCall(ms, "admin.tokens.put", [good])), `${CODE.badRequest} token rejected: root`);

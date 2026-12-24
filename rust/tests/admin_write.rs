@@ -130,7 +130,7 @@ async fn start(dir: &Path) -> Node {
             describe: None,
         },
         ServiceMethod {
-            name: "kontakte.put".into(),
+            name: "contacts.put".into(),
             id: 9,
             handler: handler(|_c: Call| async move { Ok(Value::Null) }),
             describe: None,
@@ -297,22 +297,22 @@ async fn changes_take_effect_immediately_and_persist() {
     let admin = dial(&n, &S1, vec![admin_token]).await;
 
     let member = dial(&n, &S3, vec![token(&S3, r#"group("ops");"#)]).await;
-    assert_eq!(code(&member, "kontakte.put", vec![]).await, CODE_FORBIDDEN);
+    assert_eq!(code(&member, "contacts.put", vec![]).await, CODE_FORBIDDEN);
     must(
         &admin,
         "admin.groups.set",
-        vec![t("ops"), arr(vec![t("echo")]), arr(vec![t("kontakte.")])],
+        vec![t("ops"), arr(vec![t("echo")]), arr(vec![t("contacts.")])],
     )
     .await;
     assert_eq!(
-        code(&member, "kontakte.put", vec![]).await,
+        code(&member, "contacts.put", vec![]).await,
         0,
         "group does not take effect immediately"
     );
     let groups = arr(vec![arr(vec![
         t("ops"),
         arr(vec![t("echo")]),
-        arr(vec![t("kontakte.")]),
+        arr(vec![t("contacts.")]),
     ])]);
     assert_eq!(must(&admin, "admin.groups.ls", vec![]).await, groups);
     assert_eq!(
@@ -491,7 +491,7 @@ async fn changes_take_effect_immediately_and_persist() {
     let cv = dial(&again, &S5, vec![victim]).await;
     assert_eq!(code(&cv, "echo", vec![t("c")]).await, CODE_CONNECTION_LOST);
     let m2 = dial(&again, &S3, vec![token(&S3, r#"group("ops");"#)]).await;
-    assert_eq!(code(&m2, "kontakte.put", vec![]).await, 0);
+    assert_eq!(code(&m2, "contacts.put", vec![]).await, 0);
     must(&a2, "admin.tokens.remove", vec![b(token_ref(&own.token))]).await;
     assert_eq!(must(&a2, "admin.tokens.ls", vec![]).await, arr(vec![]));
     must(&a2, "admin.groups.remove", vec![t("ops")]).await;
@@ -540,13 +540,13 @@ async fn root_scopes() {
         vec![token_for(
             &ROOT9,
             &id(&S4).0,
-            r#"right("echo"); right("kontakte.put");"#,
+            r#"right("echo"); right("contacts.put");"#,
         )],
     )
     .await;
     assert_eq!(code(&nine, "echo", vec![t("x")]).await, 0);
     assert_eq!(
-        code(&nine, "kontakte.put", vec![]).await,
+        code(&nine, "contacts.put", vec![]).await,
         403,
         "outside the scope"
     );
@@ -578,7 +578,7 @@ async fn root_scopes() {
         vec![b(r9.clone()), Value::Null],
     )
     .await;
-    assert_eq!(code(&nine, "kontakte.put", vec![]).await, 0);
+    assert_eq!(code(&nine, "contacts.put", vec![]).await, 0);
     must(
         &admin,
         "admin.roots.add",
@@ -586,7 +586,7 @@ async fn root_scopes() {
     )
     .await;
     assert_eq!(
-        code(&nine, "kontakte.put", vec![]).await,
+        code(&nine, "contacts.put", vec![]).await,
         0,
         "add keeps an existing root"
     );
@@ -663,7 +663,7 @@ async fn root_only_groups() {
     )
     .await;
     for (name, methods, prefixes) in [
-        ("ops", vec![t("echo")], vec![t("kontakte.")]),
+        ("ops", vec![t("echo")], vec![t("contacts.")]),
         ("adm", vec![], vec![t("admin.")]),
         ("other", vec![t("echo")], vec![]),
     ] {
@@ -714,7 +714,7 @@ async fn root_only_groups() {
         decoded(&["ops", "adm"])
     );
 
-    // ops grants echo and kontakte.*; adm maps to admin., which group rights never reach
+    // ops grants echo and contacts.*; adm maps to admin., which group rights never reach
     let member = dial(
         &n,
         &S4,
@@ -726,7 +726,7 @@ async fn root_only_groups() {
     )
     .await;
     assert_eq!(code(&member, "echo", vec![t("x")]).await, 0);
-    assert_eq!(code(&member, "kontakte.put", vec![]).await, 0);
+    assert_eq!(code(&member, "contacts.put", vec![]).await, 0);
     assert_eq!(
         code(&member, "admin.groups.ls", vec![]).await,
         CODE_FORBIDDEN
@@ -755,7 +755,7 @@ async fn root_only_groups() {
         vec![r9(), groups(vec![t("other")])],
     )
     .await;
-    assert_eq!(code(&member, "kontakte.put", vec![]).await, CODE_FORBIDDEN);
+    assert_eq!(code(&member, "contacts.put", vec![]).await, CODE_FORBIDDEN);
     assert_eq!(code(&member, "echo", vec![t("z")]).await, 0);
     let cfg = load_node_config(&d.0.join("node.json")).unwrap();
     assert_eq!(
@@ -795,7 +795,7 @@ async fn root_only_groups() {
         )],
     )
     .await;
-    assert_eq!(code(&m2, "kontakte.put", vec![]).await, CODE_FORBIDDEN);
+    assert_eq!(code(&m2, "contacts.put", vec![]).await, CODE_FORBIDDEN);
     assert_eq!(code(&m2, "echo", vec![t("w")]).await, 0);
     must(&a2, "admin.roots.remove", vec![r9()]).await;
     assert_eq!(
@@ -964,7 +964,7 @@ async fn invites_at_a() {
     must(
         &a2,
         "admin.groups.set",
-        vec![t("other"), arr(vec![]), arr(vec![t("kontakte.")])],
+        vec![t("other"), arr(vec![]), arr(vec![t("contacts.")])],
     )
     .await;
     let now = (now_ms() / 1000) as u64;
@@ -982,7 +982,7 @@ async fn invites_at_a() {
     .unwrap();
     let bc = dial(&again, &S4, vec![tb.clone()]).await;
     assert_eq!(code(&bc, "echo", vec![t("x")]).await, 0);
-    assert_eq!(code(&bc, "kontakte.put", vec![]).await, CODE_FORBIDDEN);
+    assert_eq!(code(&bc, "contacts.put", vec![]).await, CODE_FORBIDDEN);
     // Node check: a token for another node grants nothing here
     let other = issue_invite_token(
         ir,

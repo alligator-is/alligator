@@ -44,7 +44,7 @@ fn target_name(t: &Target) -> String {
     }
 }
 
-/// Root ID in text form or from a file (`datei.id`).
+/// Root ID in text form or from a file (`root.id`).
 fn root_id_of(io: &Io, r: &str) -> R<Vec<u8>> {
     let p = io.path(r);
     let s = if p.is_file() {

@@ -275,8 +275,8 @@ Compatibility with the previous Alligator keys and addresses is **not** a goal.
     to 1, at most 16 addresses and each a valid multiaddr according to the subset above,
     `static-ek` only in profile `pq` and matching the peer ID. Without `static-ek` the
     CBOR bytes are at most 1024 bytes long (with `static-ek` minus 1187, as for the record).
-  - Size (seed 1, one IPv4 and one DNS address): `classic` 118 characters, `pq` 172,
-    `pq` with `static-ek` 2 072; the peer ID alone 65 or 119.
+  - Size (seed 1, one IPv4 and one DNS address): `classic` 115 characters, `pq` 169,
+    `pq` with `static-ek` 2 068; the peer ID alone 65 or 120.
   - **QR code**: the ticket SHOULD be encoded in upper-case letters in alphanumeric mode
     (`ALG1`, A–Z, 2–7; 5.5 instead of 8 bits per character) and without `static-ek`. Then
     version 5 or 7 suffices (error correction M); with `static-ek` it would be version 31. The
@@ -1404,12 +1404,12 @@ started, and a call of such an ID without a defined method yields `ERROR
   `nodes.liste`, are free.
   A **gateway** that forwards methods of other nodes passes on their application methods
   under the same name; `admin.*` and `node.*` of another node only under a prefix of its
-  own such as `lager-1/node.load.get`, because under the bare name the gateway itself
+  own such as `storage-1/node.load.get`, because under the bare name the gateway itself
   always answers (e.g. with its own load). If application methods of the same name on two
   bundled nodes do different things, it also passes them on with a prefix; if they do the
   same thing, under one name and distributed (13.5).
   **A name is no proof of origin** (0.65): every node can offer a method
-  `lager-1/node.load.get` or `bild.rendern`. Who answers is established only by the peer
+  `storage-1/node.load.get` or `image.render`. Who answers is established only by the peer
   ID (Noise, 4); which node a caller trusts is governed by roots and tokens (8, 8.10). In
   load balancing the caller therefore chooses only among providers that it admits: a
   fixed list, or groups under `must` that are attested by a token of one of its own roots
@@ -1590,7 +1590,7 @@ databases any more.
 |----------------------------|--------------------------------------------------------|
 | `holder(hex:…)`            | **Required.** Peer ID (34 or 68 bytes, section 1) to which the token is bound |
 | `right("echo")`            | allows exactly this method                             |
-| `right_prefix("kontakte.")` | allows all methods with this prefix (`""` = all)      |
+| `right_prefix("contacts.")` | allows all methods with this prefix (`""` = all)      |
 | `group("admins")`          | membership in a group (rights see 8.4)                 |
 
 Expiry as a check in the authority block:
@@ -1733,13 +1733,13 @@ needs only read access:
 
 ```
 check if method($m), {"echo", "lb.addrs"}.contains($m)
-      or method("kontakte.put"), arg(0, $k), {hex:…, hex:…}.contains($k);
+      or method("contacts.put"), arg(0, $k), {hex:…, hex:…}.contains($k);
 check if time($t), $t < 2026-12-21T00:00:00Z;
 ```
 
 Several `check if` all apply simultaneously. Alternatives are written with `or` within
 one check. In the example, `echo` and `lb.addrs` are allowed, as well as
-`kontakte.put` with one of the two keys, and that only until 2026-12-21.
+`contacts.put` with one of the two keys, and that only until 2026-12-21.
 Sets are written with `{…}`, not with `[…]` (8.2).
 
 The token remains bound to the same holder. **Passing it on to another
@@ -1874,13 +1874,13 @@ check if time($t), $t < 2027-06-30T00:00:00Z;
 Node N configures locally:
 
 ```
-group_prefix("admins", "kontakte.");
+group_prefix("admins", "contacts.");
 group_right("admins", "lb.addrs");
 ```
 
-A calls `kontakte.put` on N. N then sets `peer(hex:ed017a3f…c901)`,
-`method("kontakte.put")` and `time(…)`. The 4th policy applies: A has `holder` and
-`group("admins")`, and `"kontakte.put"` starts with `"kontakte."`. The expiry check is
+A calls `contacts.put` on N. N then sets `peer(hex:ed017a3f…c901)`,
+`method("contacts.put")` and `time(…)`. The 4th policy applies: A has `holder` and
+`group("admins")`, and `"contacts.put"` starts with `"contacts."`. The expiry check is
 satisfied, so the call is **allowed**.
 
 ### 8.10 Closed mode (default)
@@ -1993,7 +1993,7 @@ own peer ID. Therefore roots in the profile `pq` are hybrid.
 
 A node MAY give a root that it trusts a **scope**: which methods
 its tokens allow directly and which groups they attest. This way a
-data center can grant only `rechnen.*` and attest its servers as `zone:ch`, a
+data center can grant only `compute.*` and attest its servers as `zone:ch`, a
 partner only members of `org:partner`. The scope is purely local: tokens, protocol
 and protocol version stay as they are, and different nodes may restrict the same root
 differently. Since 0.96 this also unifies the roots with a scope from 0.82 (the
@@ -2065,12 +2065,12 @@ Example (node of a clinic):
 ```json
 "roots": [
   "ed01…eigener",
-  {"id": "ed01…rz", "scope": {"prefixes": ["rechnen."], "groups": ["zone:ch"]}},
+  {"id": "ed01…rz", "scope": {"prefixes": ["compute."], "groups": ["zone:ch"]}},
   {"id": "ed01…partner", "scope": {"prefixes": [], "groups": ["org:partner"]}}
 ]
 ```
 
-A token of the data center with `right_prefix("")` directly allows only `rechnen.*`; a
+A token of the data center with `right_prefix("")` directly allows only `compute.*`; a
 token of the partner with `group("admins")` achieves nothing, with `group("zone:ch")` it
 attests no zone, with `group("org:partner")` it gets the rights that `access.datalog`
 gives `org:partner`, except `admin.*`; neither of the two reaches `admin.roots.*` or
@@ -2658,7 +2658,7 @@ according to this section remains authoritative.
 {
   "v": 1,
   "seed": "node.seed",
-  "appKey": "mein-netz",
+  "appKey": "my-network",
   "profile": "pq",
   "listen": ["/ip4/0.0.0.0/tcp/4100"],
   "roots": ["bqkam…"],
@@ -3510,7 +3510,7 @@ balancer.
   unknown resources in `important` are skipped, unknown keys at the
   top level are ignored. A wrong type for a known key remains an
   error. This way, for example, groups can be added as a need without a new protocol version. The application MAY
-  override the needs on the call (e.g. `call("bild.rendern", args, {important: ["gpu"]})`).
+  override the needs on the call (e.g. `call("image.render", args, {important: ["gpu"]})`).
   The form from 0.8, `{? "cpu": 0..100, ? "ram": MB, ? "net": KB/s}`, remains valid and
   means the same as `{"should": {"cpu": {"free": …}, "ram": …, "net": {"up": …}}}`.
 
@@ -3518,11 +3518,11 @@ balancer.
 
   | Peer type | Example method | `needs` |
   |---|---|---|
-  | Graphics / AI | `bild.rendern` | `{"must": {"gpu": {"vram": 8192, "api": ["cuda", "vulkan"]}}, "important": ["gpu"]}` |
-  | Compute | `video.kodieren` | `{"should": {"cpu": {"cores": 8}}, "important": ["cpu"]}` |
-  | Memory / cache | `cache.suchen` | `{"must": {"ram": 16384}, "important": ["ram"]}` |
-  | Network / files | `datei.hochladen` | `{"should": {"net": {"up": 10000}}, "important": ["net"]}` |
-  | All together | `simulation.starten` | `{"must": {"gpu": {"vram": 4096}, "ram": 32768}, "important": ["gpu", "cpu", "ram"]}` |
+  | Graphics / AI | `image.render` | `{"must": {"gpu": {"vram": 8192, "api": ["cuda", "vulkan"]}}, "important": ["gpu"]}` |
+  | Compute | `video.encode` | `{"should": {"cpu": {"cores": 8}}, "important": ["cpu"]}` |
+  | Memory / cache | `cache.find` | `{"must": {"ram": 16384}, "important": ["ram"]}` |
+  | Network / files | `file.upload` | `{"should": {"net": {"up": 10000}}, "important": ["net"]}` |
+  | All together | `simulation.start` | `{"must": {"gpu": {"vram": 4096}, "ram": 32768}, "important": ["gpu", "cpu", "ram"]}` |
   | Small and fast | `status` | no `needs` |
 
 - **Groups and zones** (0.95, PLANUNG 4e.6): A balanced call MAY go only to providers
@@ -4115,8 +4115,8 @@ Verified in code (phase 3, step 3.6, 2026-12-20):
 
 Acceptance of phase 3 (PLANUNG 5.3, 2026-12-20, profile `classic`, `interop/run.ts`):
 - Example from 8.9 in all 9 combinations: token with `group("admins")`, `right("echo")`
-  and expiry, at the node `group_prefix("admins", "kontakte.")` and
-  `group_right("admins", "lb.addrs")`; `kontakte.put`, `lb.addrs` and `echo` allowed,
+  and expiry, at the node `group_prefix("admins", "contacts.")` and
+  `group_right("admins", "lb.addrs")`; `contacts.put`, `lb.addrs` and `echo` allowed,
   `callback` 403.
 - Token with `!=` (block version 6): every server rejects it with `precheck:version`
   (8.2), gives no manifest and closes after the deadline; the same entry in the audit log of
@@ -4347,7 +4347,7 @@ A and B already hold their reservation at R; profile `classic`; one run per scen
 Verified in code (phase 4c, step 4c.6b, 0.94, 2026-12-22), in TS, Go and Rust each with
 own tests (`invite-devices.test.ts`, `invite_devices_test.go`,
 `rust/tests/invite_devices.rs`) and crosswise, per profile with three nodes H, L and B:
-- H invites L with `device`: both have the other's root with scope `gaeste` in
+- H invites L with `device`: both have the other's root with scope `visitors` in
   `roots` and the other device in `invites/devices`; `admin.invites.devices` shows it.
 - H invites B (`mutual`, 1 h): `anywhere` is set without being specified, B gets `devices`
   with L and writes it into `.from`; B calls L with H's token as well.
@@ -4376,7 +4376,7 @@ and crosswise:
   also with `token-ref`; a wrong argument `400` `[? token-ref]`; B does not renew yet.
 - With A's redemption in the last third (15 of 60 minutes left) and B's clock 45 minutes
   ahead, B renews on its own over the open connection: the old token together with `.root`
-  and `.from` is gone from `held/`, the new one has the group `gaeste` and a lifetime of a good
+  and `.from` is gone from `held/`, the new one has the group `visitors` and a lifetime of a good
   hour, the record at A has two tokens. Right afterwards no second attempt.
   Over a new connection with the new token, echo works.
 - A foreign token (other root, admitted at A): `403` `no redemption`.
@@ -4611,7 +4611,7 @@ Verified in code (scope per root, 0.96, 2026-12-22):
   notice; the running app has not been checked by hand.
 - Interop: servers in TS, Go and Rust with a partner root with scope as the only root,
   example from 8.9 from every client: with all prefixes and the group allowed, without
-  `echo`, `echo` fails, without the group `kontakte.put` fails, identical in all nine
+  `echo`, `echo` fails, without the group `contacts.put` fails, identical in all nine
   pairs (`interop/run.ts`); balanced call `zone:ch` in all three languages: a
   foreign root with scope `zone:us` does not attest `zone:ch`, with `zone:ch` it does
   (`interop/balance.ts`).
@@ -6566,7 +6566,7 @@ Describes what the code in TS, Go and Rust has done since steps 4f.1 to 4f.7:
   tokens. Full access for one's own devices via a token with one's own key as
   root (expiry, revocation, PQ seal). Without a token, only calls over the local
   transport are permitted. Policy `friend`, fact `friend` and `admin.friends.*` are dropped.
-- The examples (8.3, 8.6, 8.9) use `kontakte.` instead of `friends.` as the method prefix.
+- The examples (8.3, 8.6, 8.9) use `contacts.` instead of `friends.` as the method prefix.
 - **Relay, NAT traversal and load balancing** (3, Appendix A) become building blocks of our
   own.
 

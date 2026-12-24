@@ -24,7 +24,7 @@ const argv = process.argv.slice(2)
 const dialog = `[...document.querySelectorAll("[role=dialog]")].find(A.visible)`
 
 async function check(base: string): Promise<void> {
-	const dir = join(base, "netz")
+	const dir = join(base, "network")
 
 	await step("Leere Übersicht bietet „Erstes Netz einrichten“", async () => {
 		await workspace("workspace.overview")

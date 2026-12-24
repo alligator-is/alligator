@@ -33,7 +33,7 @@ func TestInviteRenew(t *testing.T) {
 			if strings.HasPrefix(os.Getenv("OS"), "Windows") {
 				local = fmt.Sprintf(`\\.\pipe\alligator-renew-%s-%d`, profile, time.Now().UnixNano())
 			}
-			aDir := redeemDir(t, 1, profile, map[string]any{"invite": map[string]any{"groups": []string{"gaeste"}}, "roots": []string{RootIDText(other.ID)}, "local": local})
+			aDir := redeemDir(t, 1, profile, map[string]any{"invite": map[string]any{"groups": []string{"visitors"}}, "roots": []string{RootIDText(other.ID)}, "local": local})
 			bDir := redeemDir(t, 2, profile, nil)
 			a := runOrFail(t, aDir, RunOptions{Methods: redeemMethods})
 			b := runOrFail(t, bDir, RunOptions{})
@@ -93,7 +93,7 @@ func TestInviteRenew(t *testing.T) {
 				}
 			}
 			tok, _ := biscuit.Unmarshal(held[0].Token)
-			if !strings.Contains(tok.String(), `group("gaeste")`) {
+			if !strings.Contains(tok.String(), `group("visitors")`) {
 				t.Fatal(tok.String())
 			}
 			if exp, ok := tokenExpiry(held[0].Token); !ok || exp.Before(time.Now().Add(58*time.Minute)) {
@@ -119,7 +119,7 @@ func TestInviteRenew(t *testing.T) {
 
 			// a foreign token (another root, admitted): 403
 			c, _ := NewIdentity(seedOf(3), prof)
-			code, err := InviteTokenCode(InviteGrant{Holder: []byte(c.PeerID), Groups: []string{"gaeste"}, ValidS: 3600}, time.Now())
+			code, err := InviteTokenCode(InviteGrant{Holder: []byte(c.PeerID), Groups: []string{"visitors"}, ValidS: 3600}, time.Now())
 			if err != nil {
 				t.Fatal(err)
 			}

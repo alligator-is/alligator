@@ -866,7 +866,7 @@ function Join({ initial, onClose }: { initial?: string, onClose: () => void }) {
 							</Field>
 							{ok ? <InspectView info={ok} /> : null}
 							<Field label={t("wizard.dir")} required>
-								<PathInput kind="folder" value={dir} placeholder={"C:\\…\\netz"} onChange={(_, d) => setDir(d.value)} onPick={setDir} />
+								<PathInput kind="folder" value={dir} placeholder={"C:\\…\\network"} onChange={(_, d) => setDir(d.value)} onPick={setDir} />
 							</Field>
 							{ok?.device ? (
 								<Field label={t("join.deviceGroups")} hint={t("join.deviceGroupsHint")}>

@@ -18,14 +18,14 @@
 // Audit log (PLANUNG 3.6): the server with -audit <dir> writes its audit log there.
 //
 // Acceptance phase 3 (PLANUNG 5.3): the server with -access <datalog> takes these local
-// group rights and additionally offers kontakte.put (30) and lb.addrs (31). The client with
+// group rights and additionally offers contacts.put (30) and lb.addrs (31). The client with
 // -token and -example checks the example from SPEC 8.9 ("ok example"), with -measure only
 // echo("hi") cold and warm with the token in the HELLO ("ok token"). With -closed (with or without
 // -token) it expects the server to give no manifest and to close ("ok closed <ms>").
 //
 // Node from node.json (PLANUNG 3b.0): the server with -config takes roots, mode,
 // access.datalog, limits and the stores next to the file (NodeFromConfig); if the
-// configuration has local group rights, it also offers kontakte.put and lb.addrs.
+// configuration has local group rights, it also offers contacts.put and lb.addrs.
 //
 // Admin API (PLANUNG 3b.1): the server with -config offers admin.status, admin.peers and
 // admin.log. The client with -token and -admin calls all three and prints a line

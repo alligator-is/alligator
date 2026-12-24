@@ -130,8 +130,8 @@ test("balancedCall: round robin reaches every provider, load comes from node.loa
 	// unknown method: no provider
 	assert.equal(await code(balancedCall(b, "nothing")), 503);
 	// fixed by key: the same key lands at the same provider
-	const k1 = await balancedCall(b, "work", [], { mode: "key", key: "kunde-17" });
-	for (let i = 0; i < 4; i++) assert.equal(await balancedCall(b, "work", [], { mode: "key", key: "kunde-17" }), k1);
+	const k1 = await balancedCall(b, "work", [], { mode: "key", key: "customer-17" });
+	for (let i = 0; i < 4; i++) assert.equal(await balancedCall(b, "work", [], { mode: "key", key: "customer-17" }), k1);
 });
 
 test("balancedCall: 429 is retried elsewhere and avoided; 500 is not retried and pauses after 3", async (t) => {

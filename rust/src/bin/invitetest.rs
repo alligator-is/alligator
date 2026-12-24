@@ -48,7 +48,7 @@ fn failed(e: &CallError, t: Instant) -> serde_json::Value {
 
 /// chat.send at the peer over the preferred connection.
 async fn send(n: &RunningNode, peer: &PeerId) -> Result<(), CallError> {
-    let text = Value::Text("hallo".into());
+    let text = Value::Text("hello".into());
     let v = node_call(
         n,
         peer,

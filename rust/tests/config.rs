@@ -108,7 +108,7 @@ fn load_from_the_file_system() {
     std::fs::create_dir_all(&dir).unwrap();
     let w = |n: &str, s: &str| std::fs::write(dir.join(n), s).unwrap();
     w("node.seed", &format!("{}\n", "07".repeat(32)));
-    w("access.datalog", r#"group_prefix("admins", "kontakte.");"#);
+    w("access.datalog", r#"group_prefix("admins", "contacts.");"#);
     w(
         "node.json",
         r#"{"v": 1, "seed": "node.seed", "appKey": "net", "access": "access.datalog"}"#,

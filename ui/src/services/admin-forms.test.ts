@@ -30,21 +30,21 @@ test("groups: suggestions while typing", () => {
 
 test("groups: rights apart and names", () => {
 	assert.deepEqual(splitRights([{ kind: "method", value: "hello" }, { kind: "prefix", value: "admin." }]), { rights: ["hello"], prefixes: ["admin."] })
-	assert.ok(validGroupName("verwalten"))
+	assert.ok(validGroupName("operators"))
 	assert.ok(validGroupName("zone:eu"))
-	assert.ok(!validGroupName("zwei wörter"))
+	assert.ok(!validGroupName("two words"))
 	assert.ok(!validGroupName(""))
 })
 
 test("groups: one list for the network, missing and different ones marked", () => {
 	const g = (name: string, rights: string[], prefixes: string[] = []) => ({ name, rights, prefixes })
 	const merged = mergeGroups({
-		1: [g("verwalten", [], ["admin."]), g("lesen", ["a", "b"])],
-		2: [g("verwalten", [], ["admin."]), g("lesen", ["b", "a"])],
-		3: [g("verwalten", ["x"], [])],
+		1: [g("operators", [], ["admin."]), g("auditors", ["a", "b"])],
+		2: [g("operators", [], ["admin."]), g("auditors", ["b", "a"])],
+		3: [g("operators", ["x"], [])],
 	})
-	assert.deepEqual(merged.map((m) => m.name), ["lesen", "verwalten"])
-	assert.deepEqual(merged[0], { name: "lesen", rights: ["a", "b"], prefixes: [], on: [1, 2], missing: [3], differs: [] })
-	assert.deepEqual(merged[1], { name: "verwalten", rights: [], prefixes: ["admin."], on: [1, 2, 3], missing: [], differs: [3] })
+	assert.deepEqual(merged.map((m) => m.name), ["auditors", "operators"])
+	assert.deepEqual(merged[0], { name: "auditors", rights: ["a", "b"], prefixes: [], on: [1, 2], missing: [3], differs: [] })
+	assert.deepEqual(merged[1], { name: "operators", rights: [], prefixes: ["admin."], on: [1, 2, 3], missing: [], differs: [3] })
 	assert.deepEqual(mergeGroups({}), [])
 })

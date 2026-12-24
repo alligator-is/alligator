@@ -123,7 +123,7 @@ test("first network: paths with the folder's separator", async () => {
 	const { firstNetworkPlan, joinPath } = await import("./first-network.ts")
 	assert.equal(joinPath("C:\\netz\\", "a"), "C:\\netz\\a")
 	assert.equal(joinPath("/home/x/netz", "a"), "/home/x/netz/a")
-	assert.deepEqual(firstNetworkPlan("C:\\n", "classic"), { root: "C:\\n\\root-classic.root", node: "C:\\n\\knoten-1", listen: ["/ip4/127.0.0.1/tcp/4100"] })
+	assert.deepEqual(firstNetworkPlan("C:\\n", "classic"), { root: "C:\\n\\root-classic.root", node: "C:\\n\\node-1", listen: ["/ip4/127.0.0.1/tcp/4100"] })
 })
 
 test("passphrase: 5 groups of 5 without look-alikes, unbiased, long enough", async () => {

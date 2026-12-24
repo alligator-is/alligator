@@ -38,7 +38,7 @@ function nodeDir(t: T, b: number, profile: Profile, json: Record<string, unknown
 	const dir = mkdtempSync(join(tmpdir(), "alligator-renew-"));
 	t.after(() => rmSync(dir, { recursive: true, force: true }));
 	writeFileSync(join(dir, "node.seed"), toHex(seed(b)) + "\n");
-	writeFileSync(join(dir, "access.datalog"), 'group_right("gaeste", "echo");\n');
+	writeFileSync(join(dir, "access.datalog"), 'group_right("visitors", "echo");\n');
 	const cfg = { v: 1, seed: "node.seed", appKey: "test", profile, listen: ["/ip4/127.0.0.1/tcp/0"], mdns: false, local: false, access: "access.datalog", limits: { datalogTimeMs: 1000 }, ...json };
 	writeFileSync(join(dir, "node.json"), JSON.stringify(cfg));
 	return dir;
@@ -48,7 +48,7 @@ for (const profile of ["classic", "pq"] as const) {
 	test(`${profile}: renew only in the last third, same groups, B by itself, revocation hits both (EL17)`, async (t) => {
 		const other = createRoot(seed(7), profile);
 		const local = process.platform === "win32" ? `${LOCAL_PIPE_PREFIX}renew-${randomBytes(6).toString("hex")}` : undefined;
-		const aDir = nodeDir(t, 1, profile, { invite: { groups: ["gaeste"] }, roots: [rootIdText(other.rootId)], local: local ?? "node.sock" });
+		const aDir = nodeDir(t, 1, profile, { invite: { groups: ["visitors"] }, roots: [rootIdText(other.rootId)], local: local ?? "node.sock" });
 		const bDir = nodeDir(t, 2, profile);
 		const a = await runNode(join(aDir, "node.json"), { methods });
 		t.after(() => void a.close());
@@ -56,7 +56,7 @@ for (const profile of ["classic", "pq"] as const) {
 		t.after(() => void b.close());
 		const port = a.addresses[0]!.split(":").at(-1);
 		const ma = parseMultiaddr(`/ip4/127.0.0.1/tcp/${port}`);
-		const { text } = createInvite(aDir, { groups: ["gaeste"], confirm: false }, a.peerId, "test", [ma], { groups: ["gaeste"], validS: 3600 }, Math.floor(Date.now() / 1000));
+		const { text } = createInvite(aDir, { groups: ["visitors"], confirm: false }, a.peerId, "test", [ma], { groups: ["visitors"], validS: 3600 }, Math.floor(Date.now() / 1000));
 		const acc = await b.acceptInvite(text);
 		const oldRef = toHex(acc.ref);
 		assert.match(readFileSync(join(bDir, "held", `${oldRef}.from`), "utf8"), /^\S+ \d+\n$/);
@@ -80,7 +80,7 @@ for (const profile of ["classic", "pq"] as const) {
 		assert.ok(!existsSync(join(bDir, "held", oldRef)) && !existsSync(join(bDir, "held", `${oldRef}.root`)) && !existsSync(join(bDir, "held", `${oldRef}.from`)), "the old token left held/");
 		assert.ok(existsSync(join(bDir, "held", `${newRef}.root`)) && existsSync(join(bDir, "held", `${newRef}.from`)));
 		const info = await inspectToken(held[0]!.token, acc.rootId);
-		assert.match(info.blocks[0]!.code, /group\("gaeste"\)/);
+		assert.match(info.blocks[0]!.code, /group\("visitors"\)/);
 		assert.ok(tokenExpiry(info)!.getTime() > Date.now() + 3_500_000, "a new expiry");
 		const rec = loadInviteRecords(aDir)[0]!;
 		assert.equal(rec.redeemed[0]!.tokens.length, 2, "old and new in the record");
@@ -93,7 +93,7 @@ for (const profile of ["classic", "pq"] as const) {
 
 		// a foreign token (another root, admitted): 403
 		const c = createIdentity(seed(3), profile);
-		const tok = await issueToken(other, { holder: c.peerId, groups: ["gaeste"], expires: new Date(Date.now() + 3_600_000) });
+		const tok = await issueToken(other, { holder: c.peerId, groups: ["visitors"], expires: new Date(Date.now() + 3_600_000) });
 		const sc = await connectHello({ host: "127.0.0.1", port: Number(port) }, { profile, appKey: "test", seed: seed(3), remote: a.peerId }, { features: 0n, tokenRefs: tokenRefsOf([tok]) });
 		const cc = serveRpc(sc, createService([]), { tokens: [tok] });
 		t.after(() => closeRpc(cc));

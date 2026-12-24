@@ -66,26 +66,26 @@ test("root ID in both profiles, text form round trip", () => {
 
 test("issue, check, restrict a token (classic)", async () => {
 	const root = createRoot(seed, "classic");
-	const t = await issueToken(root, { holder, rights: ["echo"], prefixes: ["kontakte."], groups: ["admins"], expires });
+	const t = await issueToken(root, { holder, rights: ["echo"], prefixes: ["contacts."], groups: ["admins"], expires });
 	assert.equal(t.seal, undefined);
 	assert.ok(t.token.length > 250 && t.token.length < 400, `${t.token.length} bytes`);
 	const ed = root.ed25519Public;
 	assert.equal(await allowed(t.token, ed, holder, "echo"), true);
-	assert.equal(await allowed(t.token, ed, holder, "kontakte.list"), true);
+	assert.equal(await allowed(t.token, ed, holder, "contacts.list"), true);
 	assert.equal(await allowed(t.token, ed, holder, "status"), true, "via the group");
 	assert.equal(await allowed(t.token, ed, holder, "foreign"), false);
 	assert.equal(await allowed(t.token, ed, other, "echo"), false, "other peer");
 	assert.equal(await allowed(t.token, ed, holder, "echo", "2027-03-02T00:00:00Z"), false, "expired");
 
-	const a = await attenuateToken(t.token, root.rootId, { only: ["kontakte."], expires: new Date("2027-02-01T00:00:00Z") });
-	assert.equal(await allowed(a, ed, holder, "kontakte.list"), true);
+	const a = await attenuateToken(t.token, root.rootId, { only: ["contacts."], expires: new Date("2027-02-01T00:00:00Z") });
+	assert.equal(await allowed(a, ed, holder, "contacts.list"), true);
 	assert.equal(await allowed(a, ed, holder, "echo"), false);
-	assert.equal(await allowed(a, ed, holder, "kontakte.list", "2027-02-02T00:00:00Z"), false, "shorter expiry");
+	assert.equal(await allowed(a, ed, holder, "contacts.list", "2027-02-02T00:00:00Z"), false, "shorter expiry");
 
 	const info = await inspectToken(a, root.rootId);
 	assert.deepEqual(info.blocks.map((b) => b.version), [3, 3]);
 	assert.equal(info.blocks[0]!.revocationId.length, 64);
-	assert.match(info.blocks[0]!.code, /right_prefix\("kontakte\."\)/);
+	assert.match(info.blocks[0]!.code, /right_prefix\("contacts\."\)/);
 	assert.deepEqual(tokenExpiry(info), expires);
 	await assert.rejects(inspectToken(t.token, createRoot(new Uint8Array(32).fill(9), "classic").rootId), "wrong root");
 });
@@ -126,7 +126,7 @@ test("names without quotes; empty tokens rejected", () => {
 	assert.throws(() => grantCode({ holder, rights: ['a"); right_prefix("'] }), (e) => isAlligatorError(e, "token-name"));
 	assert.throws(() => grantCode({ holder, rights: ["a\\b"] }), (e) => isAlligatorError(e, "token-name"));
 	assert.throws(() => grantCode({ holder }), (e) => isAlligatorError(e, "token-empty"));
-	assert.equal(restrictionCode({ only: ["echo", "kontakte."] }), 'check if method("echo") or method($m), $m.starts_with("kontakte.");');
+	assert.equal(restrictionCode({ only: ["echo", "contacts."] }), 'check if method("echo") or method($m), $m.starts_with("contacts.");');
 });
 
 test("key file: encrypted, wrong passphrase fails (11.3)", () => {

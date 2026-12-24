@@ -26,12 +26,12 @@ const other = "ed01bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
 
 const authority = `holder(hex:` + peer + `);
 right("echo");
-right_prefix("kontakte.");
+right_prefix("contacts.");
 group("admins");
 check if time($t), $t < 2027-06-30T00:00:00Z;`
 
-const attenuation = `check if method($m), $m.starts_with("kontakte.");`
-const v31 = `check if method($m), $m != "kontakte.geheim";`
+const attenuation = `check if method($m), $m.starts_with("contacts.");`
+const v31 = `check if method($m), $m != "contacts.secret";`
 
 func bombAuthority() string {
 	var b strings.Builder
@@ -47,12 +47,12 @@ type tcase struct{ name, peer, method, time string }
 
 var cases = []tcase{
 	{"echo", peer, "echo", "2026-12-20T12:00:00Z"},
-	{"kontakte.list", peer, "kontakte.list", "2026-12-20T12:00:00Z"},
+	{"contacts.list", peer, "contacts.list", "2026-12-20T12:00:00Z"},
 	{"status-group", peer, "status", "2026-12-20T12:00:00Z"},
-	{"foreign", peer, "fremd", "2026-12-20T12:00:00Z"},
+	{"foreign", peer, "foreign", "2026-12-20T12:00:00Z"},
 	{"other-peer", other, "echo", "2026-12-20T12:00:00Z"},
-	{"expired", peer, "kontakte.list", "2027-07-01T00:00:00Z"},
-	{"secret", peer, "kontakte.geheim", "2026-12-20T12:00:00Z"},
+	{"expired", peer, "contacts.list", "2027-07-01T00:00:00Z"},
+	{"secret", peer, "contacts.secret", "2026-12-20T12:00:00Z"},
 }
 
 func authorizerCode(c tcase) string {

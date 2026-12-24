@@ -326,7 +326,7 @@ mod tests {
         let e = env(&[
             ("HTTPS_PROXY", "http://proxy.example:3128"),
             ("HTTP_PROXY", "plain.example"),
-            ("NO_PROXY", "intern.example"),
+            ("NO_PROXY", "internal.example"),
         ]);
         assert_eq!(
             proxy_for_with(&None, "node.example", 443, false, &e).as_deref(),
@@ -337,7 +337,7 @@ mod tests {
             Some("plain.example:80")
         );
         assert_eq!(
-            proxy_for_with(&None, "a.intern.example", 443, false, &e),
+            proxy_for_with(&None, "a.internal.example", 443, false, &e),
             None
         );
         assert_eq!(proxy_for_with(&None, "127.0.0.1", 443, false, &e), None);

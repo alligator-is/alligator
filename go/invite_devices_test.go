@@ -19,7 +19,7 @@ import (
 )
 
 func devicesDir(t *testing.T, b byte, profile string) string {
-	return redeemDir(t, b, profile, map[string]any{"invite": map[string]any{"groups": []string{"gaeste"}},
+	return redeemDir(t, b, profile, map[string]any{"invite": map[string]any{"groups": []string{"visitors"}},
 		"limits": map[string]any{"datalogTimeMs": 1000, "admissionS": 1}})
 }
 
@@ -91,10 +91,10 @@ func TestInviteDevices(t *testing.T) {
 			if d := LoadInviteDevices(lDir).Devices; len(d) != 1 || !bytes.Equal(d[0].Peer, []byte(h.PeerID)) || !bytes.Equal(d[0].RootID, hRoot.ID) {
 				t.Fatal("L's devices", d)
 			}
-			if got := roots(hDir); got != `[{"id":"`+RootIDText(lRoot.ID)+`","scope":{"groups":["gaeste"],"prefixes":[]}}]` {
+			if got := roots(hDir); got != `[{"id":"`+RootIDText(lRoot.ID)+`","scope":{"groups":["visitors"],"prefixes":[]}}]` {
 				t.Fatal(got)
 			}
-			if got := roots(lDir); got != `[{"id":"`+RootIDText(hRoot.ID)+`","scope":{"groups":["gaeste"],"prefixes":[]}}]` {
+			if got := roots(lDir); got != `[{"id":"`+RootIDText(hRoot.ID)+`","scope":{"groups":["visitors"],"prefixes":[]}}]` {
 				t.Fatal(got)
 			}
 			if v, err := call(l, "admin.invites.devices"); err != nil || len(v.([]any)) != 1 || v.([]any)[0].(map[string]any)["lost"] != false {
@@ -106,7 +106,7 @@ func TestInviteDevices(t *testing.T) {
 			if i := slices.IndexFunc(LoadInviteRecords(hDir), func(r InviteRecord) bool { return r.ValidS == 3600 }); i < 0 || !LoadInviteRecords(hDir)[i].Anywhere {
 				t.Fatal("anywhere by default with own devices")
 			}
-			accB, err := AcceptInvite(ctx, b, textB, []string{"gaeste"})
+			accB, err := AcceptInvite(ctx, b, textB, []string{"visitors"})
 			if err != nil || len(accB.Devices) != 1 || accB.Devices[0] != l.PeerID {
 				t.Fatal(accB.Devices, err)
 			}

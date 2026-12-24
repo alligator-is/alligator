@@ -41,7 +41,7 @@ test("admin.privacy.export and .delete (14.4)", async (t) => {
 	const admin = createAdmin({ peerId: n.identity.peerId, profile: "classic", level: 0, audit: n.rpc.audit });
 	const service = createService([
 		{ name: "echo", id: 8, handler: (c) => c.args[0] ?? null },
-		{ name: "kontakte.put", id: 9, handler: () => null },
+		{ name: "contacts.put", id: 9, handler: () => null },
 		...adminMethods(admin),
 		...adminWriteMethods(n),
 		...adminPrivacyMethods(n, admin),
@@ -79,7 +79,7 @@ test("admin.privacy.export and .delete (14.4)", async (t) => {
 	const ty = await issueToken(root, { holder: peerOf(5), rights: ["lb.addrs"], expires: EXP });
 	const x = await dial(5, [tx, ty]);
 	assert.equal(await code(x, "echo", ["hi"]), 0);
-	assert.equal(await code(x, "kontakte.put", []), 403);
+	assert.equal(await code(x, "contacts.put", []), 403);
 	const adm = await dial(4, [await issueToken(root, { holder: peerOf(4), prefixes: ["admin."], expires: EXP })]);
 
 	// Access
@@ -91,7 +91,7 @@ test("admin.privacy.export and .delete (14.4)", async (t) => {
 	const pseudonym = toHex(auditPseudonym(n.rpc.audit!.keys.at(-1)!.key, peerOf(5)));
 	assert.ok(log.length >= 1);
 	assert.ok(log.every((x) => toHex(x[2] as Uint8Array) === pseudonym));
-	assert.ok(log.some((x) => x[1] === "forbidden" && x[4] === "kontakte.put"));
+	assert.ok(log.some((x) => x[1] === "forbidden" && x[4] === "contacts.put"));
 	assert.equal((e.connections as Value[]).length, 1);
 	assert.deepEqual(e.keys, []);
 	const before = readdirSync(join(dir, "tokens")).length; // with the admin's token

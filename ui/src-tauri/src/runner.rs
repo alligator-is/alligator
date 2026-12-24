@@ -210,7 +210,7 @@ pub fn running_names(r: &Runner) -> Vec<(u32, String)> {
     v
 }
 
-/// The folder of a node; for `kamera/node/node.json` (`alligator new service`) the service.
+/// The folder of a node; for `camera/node/node.json` (`alligator new service`) the service.
 fn node_name(path: &Path, engine: &str) -> String {
     let name = |d: Option<&Path>| Some(d?.file_name()?.to_string_lossy().to_string());
     let dir = name(path.parent())
@@ -735,8 +735,8 @@ mod tests {
         let name = |parts: &[&str]| node_name(&parts.iter().collect::<PathBuf>(), "rust");
         assert_eq!(name(&["nodes", "chat", "node.json"]), "chat (rust)");
         assert_eq!(
-            name(&["code", "kamera", "node", "node.json"]),
-            "kamera (rust)"
+            name(&["code", "camera", "node", "node.json"]),
+            "camera (rust)"
         );
         assert_eq!(name(&["node", "node.json"]), "node (rust)");
         assert_eq!(name(&["node.json"]), "node.json (rust)");

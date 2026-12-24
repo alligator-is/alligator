@@ -12,7 +12,7 @@ import { ES } from "../texts/es.ts"
 import { FR } from "../texts/fr.ts"
 import { IT } from "../texts/it.ts"
 
-const config = { groups: ["chat", "gaeste"], confirm: true }
+const config = { groups: ["chat", "visitors"], confirm: true }
 
 test("invitations: the form sends only what it chose, within the node's groups", () => {
 	const f = defaultForm(config)
@@ -31,9 +31,9 @@ test("invitations: the form sends only what it chose, within the node's groups",
 		{ groups: ["chat"], uses: 1, expiresS: 86_400, validS: 7_776_000, confirm: true, mutual: true, net: true, anywhere: true })
 	// an own device: the node sets mutual, net and anywhere itself
 	const d = defaultForm(config, true)
-	assert.deepEqual(d.groups, ["chat", "gaeste"])
+	assert.deepEqual(d.groups, ["chat", "visitors"])
 	assert.deepEqual(createArg({ ...d, mutual: true, net: true }),
-		{ groups: ["chat", "gaeste"], uses: 1, expiresS: 900, validS: 7_776_000, confirm: true, device: true })
+		{ groups: ["chat", "visitors"], uses: 1, expiresS: 900, validS: 7_776_000, confirm: true, device: true })
 })
 
 test("invitations: link, QR text and what looks like an invitation", () => {
@@ -129,7 +129,7 @@ test("invitations: why accepting failed", () => {
 })
 
 test("invitations: invite for node.json", () => {
-	assert.deepEqual(inviteConfig([" gaeste", "chat", "chat", ""], false), { groups: ["chat", "gaeste"], confirm: false })
+	assert.deepEqual(inviteConfig([" visitors", "chat", "chat", ""], false), { groups: ["chat", "visitors"], confirm: false })
 })
 
 test("invitations: the service reads in the Rust part and takes links", async () => {

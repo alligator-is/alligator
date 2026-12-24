@@ -37,7 +37,7 @@
  *
  * Phase 3 acceptance (PLANUNG 5.3, profile classic): per combination the example from SPEC 8.9
  * (token with group("admins") and right("echo"), at the server group_prefix/group_right,
- * kontakte.put and lb.addrs allowed, callback 403); a token with `!=` (Datalog v3.1) is
+ * contacts.put and lb.addrs allowed, callback 403); a token with `!=` (Datalog v3.1) is
  * rejected by every server, closed without manifest and written to the audit log with
  * the same result; a warm connection with a token costs at most 18 bytes more in the
  * handshake and no extra message. Per server: without a token with the default deadline
@@ -61,7 +61,7 @@
  * only root is a partner root with a scope; every client presents the example token of 8.9 from
  * this root. With all needed prefixes and the group "admins" the example passes; without "echo"
  * among the prefixes echo fails (403), without the group in the scope the group right for
- * kontakte.put does not count. The same line in all languages.
+ * contacts.put does not count. The same line in all languages.
  *
  * At the end interop/admin.ts: the command `alligator` (Rust binary) against fresh nodes in
  * all three languages and the Phase 3b acceptance.
@@ -453,7 +453,7 @@ for (const prof of profiles) {
 	// An attenuation does not change block 0: the seal stays valid (8.11).
 	const v31: IssuedToken = { ...plain, token: await attenuateRaw(plain.token, adminRoot.rootId, 'check if method($m), $m != "callback";') };
 	if (!(() => { try { tokenPrecheck(v31.token); return false; } catch { return true; } })()) throw new Error("token with != passes the precheck");
-	const accessText = 'group_prefix("admins", "kontakte.");\ngroup_right("admins", "lb.addrs");';
+	const accessText = 'group_prefix("admins", "contacts.");\ngroup_right("admins", "lb.addrs");';
 	for (const server of langs) {
 		const auditDir = mkdtempSync(join(tmpdir(), `alligator-accept-${server}-`));
 		const s = await startServer(server, prof, 0, ["--root", toHex(adminRoot.rootId), "--admission-ms", "300", "--access", accessText, "--audit", auditDir]);
@@ -515,7 +515,7 @@ for (const prof of profiles) {
 	for (const server of langs) {
 		const dir = mkdtempSync(join(tmpdir(), `alligator-config-${server}-`));
 		writeFileSync(join(dir, "node.seed"), SERVER_SEED + "\n");
-		writeFileSync(join(dir, "access.datalog"), 'group_prefix("admins", "kontakte.");\ngroup_right("admins", "lb.addrs");\n');
+		writeFileSync(join(dir, "access.datalog"), 'group_prefix("admins", "contacts.");\ngroup_right("admins", "lb.addrs");\n');
 		// handshakeRate high: the clients come here in quick succession from 127.0.0.1, in
 		// profile pq with several handshakes per run; the limit of 10/s (9.2) is meant for
 		// protection, not for this test (otherwise it fails depending on the position of the second window).
@@ -573,7 +573,7 @@ for (const prof of profiles) {
 			saved.limits?.admissionS === 2 &&
 			saved.adminRemote === true &&
 			access.includes('group_right("ops", "echo");') &&
-			access.includes('group_prefix("ops", "kontakte.");');
+			access.includes('group_prefix("ops", "contacts.");');
 		writeLines.push(...write);
 		cells.push({ ok: writeOk, text: writeOk ? "ok" : "ERROR", detail: `${write.join(" | ")}; node.json limits ${JSON.stringify(saved.limits)}; access.datalog ${JSON.stringify(access)}` });
 		const first = locals[0] ?? local[0] ?? "";
@@ -586,21 +586,21 @@ for (const prof of profiles) {
 }
 
 // Scope per root (PLANUNG BR1–BR9): a partner root restricted to prefixes and groups.
-const SCOPE_LINE = "wide=ok noEcho=echo noGroup=kontakte.put";
+const SCOPE_LINE = "wide=ok noEcho=echo noGroup=contacts.put";
 const scopeLines: string[] = [];
 {
 	const partner = createRoot(fromHex("0a".repeat(32)), "classic");
 	const holder = createIdentity(fromHex(CLIENT_SEED), "classic").peerId;
 	const example = await issueToken(partner, { holder, groups: ["admins"], rights: ["echo"], expires: new Date(Date.now() + 30 * 86_400_000) });
 	const variants: Array<[string, { prefixes: string[]; groups: string[] }]> = [
-		["wide", { prefixes: ["kontakte.", "lb.", "echo"], groups: ["admins"] }],
-		["noEcho", { prefixes: ["kontakte.", "lb."], groups: ["admins"] }],
-		["noGroup", { prefixes: ["kontakte.", "lb.", "echo"], groups: [] }],
+		["wide", { prefixes: ["contacts.", "lb.", "echo"], groups: ["admins"] }],
+		["noEcho", { prefixes: ["contacts.", "lb."], groups: ["admins"] }],
+		["noGroup", { prefixes: ["contacts.", "lb.", "echo"], groups: [] }],
 	];
 	for (const server of langs) {
 		const dir = mkdtempSync(join(tmpdir(), `alligator-scope-${server}-`));
 		writeFileSync(join(dir, "node.seed"), SERVER_SEED + "\n");
-		writeFileSync(join(dir, "access.datalog"), 'group_prefix("admins", "kontakte.");\ngroup_right("admins", "lb.addrs");\n');
+		writeFileSync(join(dir, "access.datalog"), 'group_prefix("admins", "contacts.");\ngroup_right("admins", "lb.addrs");\n');
 		const parts: string[][] = langs.map(() => []);
 		try {
 			for (const [name, scope] of variants) {
@@ -610,7 +610,7 @@ const scopeLines: string[] = [];
 				try {
 					for (const [i, client] of langs.entries()) {
 						const r = await runClient(client, s.port, ["--remote", s.peerId, "--profile", "classic", "--token", tokArg(example), "--example"]);
-						// the first failing method, the same in all languages ("echo: …", "kontakte.put: …")
+						// the first failing method, the same in all languages ("echo: …", "contacts.put: …")
 						parts[i]!.push(`${name}=${r.out === "ok example" ? "ok" : (/^([a-z.]+)/.exec(r.out)?.[1] ?? r.out)}`);
 					}
 				} finally {

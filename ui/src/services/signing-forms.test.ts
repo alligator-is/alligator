@@ -46,8 +46,8 @@ test("signing service: commands, unlocked roots, errors reported", async () => {
 		const t = await s.issue({ root: "k.root", holder: "p", rights: ["echo"], prefixes: [], groups: [], expiresMs: 5 })
 		assert.equal(t.token, "tok")
 		assert.deepEqual(calls.find(([c]) => c === "token_issue")?.[1], { input: { root: "k.root", holder: "p", rights: ["echo"], prefixes: [], groups: [], expiresMs: 5 } })
-		assert.deepEqual(await s.backup("k.root", "E:\\sicherung"), { dir: "E:\\sicherung", files: ["k.root", "k.root.id"] })
-		assert.deepEqual(calls.find(([c]) => c === "root_backup")?.[1], { path: "k.root", dir: "E:\\sicherung" })
+		assert.deepEqual(await s.backup("k.root", "E:\\backup"), { dir: "E:\\backup", files: ["k.root", "k.root.id"] })
+		assert.deepEqual(calls.find(([c]) => c === "root_backup")?.[1], { path: "k.root", dir: "E:\\backup" })
 		unlocked = []
 		await s.lock("k.root")
 		assert.deepEqual(s.roots.get(), [])

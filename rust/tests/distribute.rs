@@ -284,7 +284,7 @@ async fn round_robin_load_must_and_key() {
     );
     let key = BalanceOptions {
         mode: Some("key".into()),
-        key: Some("kunde-17".into()),
+        key: Some("customer-17".into()),
         ..Default::default()
     };
     let k1 = balanced_call(&b, "work", vec![], &key).await.unwrap();

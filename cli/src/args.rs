@@ -335,10 +335,10 @@ mod tests {
             parse_expiry("2027-03-01T12:00:00Z", now).unwrap(),
             1_803_859_200_000 + 43_200_000
         );
-        let e = parse_expiry("morgen", now).unwrap_err();
+        let e = parse_expiry("tomorrow", now).unwrap_err();
         assert_eq!(
             err_en(e),
-            "cannot read expiry: morgen (e.g. 90d, 12h or 2027-03-01)"
+            "cannot read expiry: tomorrow (e.g. 90d, 12h or 2027-03-01)"
         );
     }
 }

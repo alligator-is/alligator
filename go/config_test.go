@@ -158,8 +158,8 @@ func TestLoadNodeConfig(t *testing.T) {
 		}
 	}
 	write("node.seed", strings.Repeat("07", 32)+"\n")
-	write("access.datalog", `group_prefix("admins", "kontakte.");`)
-	write("node.json", `{"v": 1, "seed": "node.seed", "appKey": "netz", "access": "access.datalog", "listen": ["/ip4/127.0.0.1/tcp/0"]}`)
+	write("access.datalog", `group_prefix("admins", "contacts.");`)
+	write("node.json", `{"v": 1, "seed": "node.seed", "appKey": "network", "access": "access.datalog", "listen": ["/ip4/127.0.0.1/tcp/0"]}`)
 	n, err := LoadNodeConfig(filepath.Join(dir, "node.json"))
 	if err != nil {
 		t.Fatal(err)
