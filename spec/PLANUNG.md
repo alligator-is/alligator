@@ -6876,14 +6876,26 @@ Einträge, 7 Tage bis zur gekürzten IP-Adresse.
 
 **Reihenfolge:** nach MB und vor NR1. Nicht zugleich mit AK: Beide ändern `node.json` und `vectors/config.json`.
 
-**Zwei Befunde dabei, noch nicht entschieden:**
+**Zwei Befunde dabei**, vom Nutzer am 2026-12-24 beide zum Einplanen angenommen:
 
-- **LF8:** Das Log enthält nur Abgelehntes, Fehler und Einladungen (9.3), keine gelungenen Verbindungen und Aufrufe.
-  Wer nachweisen muss, wer wann zugegriffen hat, findet das dort nicht. Die Tabelle in 14.1 sagt „wer wann welche
-  Methode aufgerufen hat“ und verspricht damit zu viel. Vorschlag: den Satz in LF.1 berichtigen, und
-  Verbindungen und Aufrufe nur auf ausdrücklichen Wunsch mitschreiben (Standard aus, weil es mehr Personendaten sind).
-- **LF9:** `alligator privacy report` steht in 14.5 (D7), ist aber noch in keinem Programm gebaut. Vorschlag: mit LF.2
-  bauen, denn die Übersicht nennt genau diese Fristen.
+- **LF8 Zugriffe:** Das Log enthält nur Abgelehntes, Fehler und Einladungen (9.3), keine gelungenen Verbindungen und
+  Aufrufe. Wer nachweisen muss, wer wann zugegriffen hat, findet das dort nicht. Die Tabelle in 14.1 sagt „wer wann
+  welche Methode aufgerufen hat“ und verspricht damit zu viel; LF.1 berichtigt den Satz.
+- **LF9 Übersicht:** `alligator privacy report` steht in 14.5 (D7), ist aber noch in keinem Programm gebaut.
+
+| Nr. | Festlegung |
+|---|---|
+| LF10 | **`log.access`** in `node.json`: `false` (Standard, 14.2) oder `true`. Es sind mehr Personendaten, darum nur auf ausdrücklichen Wunsch. Ändern wie LF3 nur am Knoten selbst, denn sonst ließe es sich aus der Ferne abschalten. |
+| LF11 | **Zwei neue Arten** in `audit-entry`: `open` (Verbindung zugelassen, mit Pseudonym und IP-Adresse) und `call` (App-Methode angenommen, mit Pseudonym und Name der Methode, auch bei NOTIFY). Nie Argumente, Ergebnisse oder Inhalte. Methoden mit `$` und `node.` kommen nicht hinein, `admin.` schon. |
+| LF12 | **Eigene Grenzen:** `open` und `call` zählen getrennt von den Einträgen zur Sicherheit, mit eigener Rate und eigenen 16 MB am Tag (LF5). Sonst könnte jemand mit vielen erlaubten Aufrufen die Meldungen über abgelehnte verdrängen. |
+| LF13 | **Sonst wie das übrige Log:** Pseudonyme, Fristen (LF1), Lesen mit `admin.log`, Auskunft mit `admin.privacy.export`. `admin.privacy.delete` nennt Zahl und Frist, löscht sie aber nicht (PV6). Programme, die eine Art nicht kennen, zeigen sie mit ihrem Namen an. |
+| LF14 | **`alligator privacy report [<ordner>…]`** liest `node.json` ohne laufenden Knoten, bei einem Projekt alle Knoten darin. Je Knoten: welche Daten, wo sie liegen, wie lange, an wen (Relays, pkarr, Server der eigenen und der Mainline DHT). Text auf Deutsch oder Englisch, mit `--json` für Programme. Nie `appKey`, Schlüssel, Tokens oder ganze Tickets. |
+| LF15 | **Grundlage, kein fertiges Dokument:** Zweck, Rechtsgrund und Verantwortliche kennt nur der Betreiber. Die Übersicht lässt dafür benannte Lücken (Art. 30 DSGVO, Art. 12 DSG). |
+
+| Schritt | Inhalt | Prüfung |
+|---|---|---|
+| LF.3 | LF10 bis LF13 in SPEC 9.3, 11.4, 14.1 und 14.2, in TS, Go und Rust; Schalter in der App | `vectors/audit.json` mit den neuen Arten; aus ist aus (kein Eintrag); viele Aufrufe verdrängen kein `forbidden`; kein Argument im Log |
+| LF.4 | LF14 und LF15 im Befehl, dazu die Anleitung zum Datenschutz | Übersicht eines Knotens mit allem an und eines mit Standardwerten; ein Test ist rot, wenn 14.1 oder 14.3 eine Zeile hat, die in der Übersicht fehlt; Suche nach Geheimnissen in der Ausgabe |
 
 ### SG Grafiken in der Spezifikation (2026-12-24, SPEC 0.138 bis 0.141)
 
