@@ -701,3 +701,12 @@ Phase 3b (Admin-API, Schritte in PLANUNG.md, Abschnitt 5b):
   `"paths": 3` läuft jede Suche auf drei getrennten Pfaden, damit ein Angreifer nicht die ganze Suche
   umlenkt. `alligator node status` und die App zeigen geprüfte Kontakte. Geprüft mit 12 Servern in drei
   Sprachen und 12 Angreifern auf Loopback. Die Abnahme in Docker folgt (4d.6). SPEC 0.129.
+- Eigene DHT, Abnahme in Docker (Schritt 4d.6): 21 Server in drei Sprachen, ein Relay, zwei Clients
+  hinter je einem NAT und über 100 Angreifer laufen in einem Netz mit Routern, alles in einem Container:
+  `node interop/docker-nat.ts dht`. Jeder findet jeden nur mit der Peer-ID, auch durch NATs, dann direkt
+  oder über das Relay. Eine Suche kostet rund 15 KB. Dabei gefunden und behoben: Jemand mit einem einzigen
+  /24-Netz konnte einen neuen Eintrag verschwinden lassen; die Grenze je Netz gilt jetzt auch in der Suche
+  und über die ganze Tabelle. Ab vier Netzen hilft nur `verify`. Startet ein Netz auf einmal, sind alle nach
+  wenigen Sekunden verbunden statt nach einer Minute, auch wenn der Startkontakt selbst noch niemanden
+  kennt. Findet ein Knoten niemanden, weisen `alligator node status` und die App jetzt auch auf die Uhr
+  hin. Kubernetes folgt (4d.7). SPEC 0.130.
