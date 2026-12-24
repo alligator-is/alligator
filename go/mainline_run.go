@@ -27,6 +27,8 @@ const (
 	// MainlineRefresh: without a search for this long there is one for a random target, so that the
 	// contacts stay fresh.
 	MainlineRefresh = time.Hour
+	// MainlineDNS is how long the names of the start contacts may take, all together.
+	MainlineDNS = 5 * time.Second
 )
 
 // MainlineRunOptions is what StartMainlineRun needs besides the client.
@@ -60,6 +62,7 @@ type MainlineRun struct {
 	published int               // nodes that took the last entry
 	seqs      map[uint32]uint64 // Seq of the last own entry per day
 	addrs     [][]byte          // in the last own entry
+	tooLarge  bool              // they fit into no entry: nothing goes out until they change
 	cached    []DHTCached       // contacts from mainline.cache, the ID in PeerID
 	fails     int               // attempts in a row without a contact
 	retry     int64             // when the next one is due (clock)
@@ -119,6 +122,8 @@ type MainlineRunStatus struct {
 	State     string // DHTStarting, DHTReady or DHTAlone
 	Contacts  int
 	Published int // nodes that took the last own entry
+	// TooLarge: the own addresses fit into no entry, so nothing goes out.
+	TooLarge bool
 }
 
 // MainlineRunStatusOf returns the state for admin.status.
@@ -126,7 +131,7 @@ func MainlineRunStatusOf(r *MainlineRun) MainlineRunStatus {
 	n := MainlineContactCount(r.Service)
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	return MainlineRunStatus{State: r.state, Contacts: n, Published: r.published}
+	return MainlineRunStatus{State: r.state, Contacts: n, Published: r.published, TooLarge: r.tooLarge}
 }
 
 // mainlineSilent: has the last search reached nobody?
@@ -199,24 +204,36 @@ func mainlineDice(r *MainlineRun) float64 {
 	return rand.Float64()
 }
 
-// mainlineResolve returns the IPv4 addresses of a start contact. On loopback no name is looked up.
-func mainlineResolve(ctx context.Context, s *MainlineService, text string) []MainlineAddress {
-	at := strings.LastIndexByte(text, ':')
-	port, err := strconv.ParseUint(text[at+1:], 10, 16)
-	if at < 0 || err != nil {
-		return nil
+// mainlineResolve returns the IPv4 addresses of the start contacts, in their order. All names are
+// looked up at the same time; one without an answer after timeout is left out. On loopback no name
+// is looked up.
+func mainlineResolve(ctx context.Context, loopback bool, contacts []string, lookup func(ctx context.Context, network, host string) ([]net.IP, error), timeout time.Duration) []MainlineAddress {
+	ctx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+	found := make([][]MainlineAddress, len(contacts))
+	var all sync.WaitGroup
+	for i, text := range contacts {
+		at := strings.LastIndexByte(text, ':')
+		port, err := strconv.ParseUint(text[at+1:], 10, 16)
+		if at < 0 || err != nil {
+			continue
+		}
+		add := func(ips ...net.IP) {
+			for _, ip := range ips {
+				found[i] = append(found[i], MainlineAddress{IP: dhtCanonicalIP(ip), Port: uint16(port)})
+			}
+		}
+		if ip := net.ParseIP(text[:at]); ip != nil {
+			add(ip)
+		} else if !loopback {
+			all.Go(func() {
+				ips, _ := lookup(ctx, "ip4", text[:at])
+				add(ips...)
+			})
+		}
 	}
-	var ips []net.IP
-	if ip := net.ParseIP(text[:at]); ip != nil {
-		ips = []net.IP{ip}
-	} else if !s.Loopback {
-		ips, _ = net.DefaultResolver.LookupIP(ctx, "ip4", text[:at])
-	}
-	var out []MainlineAddress
-	for _, ip := range ips {
-		out = append(out, MainlineAddress{IP: dhtCanonicalIP(ip), Port: uint16(port)})
-	}
-	return out
+	all.Wait()
+	return slices.Concat(found...)
 }
 
 // mainlineAskStart asks the start contacts until enough have answered: those of mainline.cache, then
@@ -268,11 +285,7 @@ func mainlineAskStart(ctx context.Context, r *MainlineRun) {
 	r.mu.Unlock()
 	ask(list)
 	if answers < DHTStartContacts {
-		list = nil
-		for _, b := range r.Options.Bootstrap {
-			list = append(list, mainlineResolve(ctx, s, b)...)
-		}
-		ask(list)
+		ask(mainlineResolve(ctx, s.Loopback, r.Options.Bootstrap, net.DefaultResolver.LookupIP, MainlineDNS))
 	}
 }
 
@@ -286,9 +299,10 @@ func mainlinePublish(ctx context.Context, r *MainlineRun) {
 	now := mainlineNowMs(s)
 	if !slices.EqualFunc(addrs, r.addrs, bytes.Equal) {
 		r.addrs = addrs
+		r.tooLarge = len(addrs) > 0 && !MainlineFits(id.PeerID, kNet, addrs)
 		DHTScheduleChanged(r.schedule, now, mainlineDice(r))
 	}
-	if len(addrs) == 0 {
+	if len(addrs) == 0 || r.tooLarge {
 		r.published = 0
 		r.mu.Unlock()
 		return

@@ -58,8 +58,18 @@ func fillMainlinePacket(packet []byte) ([]byte, error) {
 	return out, nil
 }
 
+// MainlineFits: do these addresses fit into an entry? Its size depends on nothing but them, so that
+// nobody has to search first.
+func MainlineFits(peer PeerID, kNet []byte, addrs [][]byte) bool {
+	packet, err := pkarrPacket(Z32Encode(make([]byte, 32)), peer, kNet, addrs, make([]byte, 12))
+	if err == nil {
+		_, err = fillMainlinePacket(packet)
+	}
+	return err == nil
+}
+
 // CreateMainlineEntry returns the own entry for a day. seq is the time in µs as with pkarr, nonce
-// 12 random bytes; the caller picks only public addresses. ErrMainlineSize if there are too many.
+// 12 random bytes; the caller picks only public addresses. ErrMainlineSize if they do not fit (MainlineFits).
 func CreateMainlineEntry(id Identity, kNet []byte, addrs [][]byte, seq uint64, day uint32, nonce []byte) (MainlineEntry, error) {
 	key, err := NewBlindedKey(id.Seed[:], MainlineBlindFactor(kNet, id.PeerID, day))
 	if err != nil {

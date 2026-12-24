@@ -581,7 +581,7 @@ func TestMainlineNodes(t *testing.T) {
 	wantEqual(t, "a connection only with the peer ID", call("echo", "hello"), any("hello"))
 	status := strMap(strMap(call("admin.status"))["mainline"])
 	delete(status, "contacts")
-	wantEqual(t, "admin.status", status, map[string]any{"state": "ready", "published": uint64(8), "weak-key": true})
+	wantEqual(t, "admin.status", status, map[string]any{"state": "ready", "published": uint64(8), "weak-key": true, "too-large": false})
 	wantEqual(t, "admin.config.get", strMap(strMap(call("admin.config.get"))["mainline"]), map[string]any{"on": true, "bootstrap": []any{w.bootstrap[0]}, "port": nil})
 
 	off, _, dirOff := mainlineNodeOK(t, 3, nil)
@@ -607,6 +607,66 @@ func TestMainlineNodes(t *testing.T) {
 			t.Errorf("mainline.cache: %v, want %v", err, want)
 		}
 	}
+}
+
+// A node that listens only with WebSocket on loopback stays there: it asks these start contacts and
+// publishes a private address only if it knows that it is on loopback.
+func TestMainlineOnlyWebSocket(t *testing.T) {
+	t.Parallel()
+	w := mainlineNetwork(t, 10)
+	a, _, _ := mainlineNodeOK(t, 1, map[string]any{"mainline": map[string]any{"bootstrap": w.bootstrap}, "listen": []string{"/ip4/127.0.0.1/tcp/0/ws"}})
+	dhtUntil(t, "published", func() bool { s, _ := NodeMainlineStatus(a); return s.Published == 8 })
+}
+
+// On loopback no packet goes to another address, whoever names it: mainline.cache, node.json or an
+// answer.
+func TestMainlineLoopbackAsksOnlyLoopback(t *testing.T) {
+	t.Parallel()
+	w := mainlineNetwork(t, 3)
+	far := net.IP{203, 0, 113, 9}
+	named := append(append(bytes.Repeat([]byte{5}, 20), far...), 26, 225)
+	for _, f := range w.nodes {
+		f.answer = func(q string, r map[string]any) any {
+			if list, ok := r["nodes"].([]byte); ok {
+				r["nodes"] = append(slices.Clone(named), list...)
+			}
+			return r
+		}
+	}
+	cache := filepath.Join(t.TempDir(), MainlineCacheFile)
+	if err := SaveDHTCache(cache, []DHTCached{{PeerID: PeerID(bytes.Repeat([]byte{6}, 20)), IP: far, Port: 6881, Seen: uint64(time.Now().UnixMilli())}}); err != nil {
+		t.Fatal(err)
+	}
+	start := time.Now()
+	slow := func() int64 { return time.Since(start).Milliseconds() / 10 } // the times of the requests stay for 10 s
+	r := mainlineClient(t, 1, append([]string{"203.0.113.9:6881"}, w.bootstrap...), mainlineClientOptions{addrs: mainlineAt(mainlineTestAt), clock: slow, cache: cache})
+	dhtUntil(t, "published", func() bool { return MainlineRunStatusOf(r).Published == 3 })
+	r.Service.mu.Lock()
+	sent := len(r.Service.sent)
+	r.Service.mu.Unlock()
+	wantEqual(t, "requests", sent, w.count("ping")+w.count("find_node")+w.count("get")+w.count("put"))
+}
+
+// Addresses that fit into no entry: no search, the status says why, and others go out again.
+func TestMainlineTooLarge(t *testing.T) {
+	t.Parallel()
+	w := mainlineNetwork(t, 10)
+	var large atomic.Bool
+	large.Store(true)
+	r := mainlineClient(t, 1, w.bootstrap, mainlineClientOptions{addrs: func() []string {
+		if large.Load() {
+			return mainlineLongAddrs()
+		}
+		return []string{mainlineTestAt}
+	}})
+	mainlineReady(t, r)
+	time.Sleep(time.Second) // longer than the first waiting time of the schedule in this test
+	wantEqual(t, "searches", w.count("get"), 0)
+	s := MainlineRunStatusOf(r)
+	wantEqual(t, "status", s, MainlineRunStatus{State: DHTReady, Contacts: s.Contacts, TooLarge: true})
+	large.Store(false)
+	mainlinePublished(t, r)
+	wantEqual(t, "too large", MainlineRunStatusOf(r).TooLarge, false)
 }
 
 func TestMainlineNobodyThere(t *testing.T) {

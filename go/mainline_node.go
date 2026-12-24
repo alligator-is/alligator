@@ -9,7 +9,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"net/netip"
 	"os"
 	"path/filepath"
 	"slices"
@@ -51,17 +50,13 @@ type mainlineNodeOptions struct {
 	MainlineTest
 }
 
-// startNodeMainline starts Mainline for the node: bound are its TCP addresses, announce those of its
-// record; only public ones go out. nil with "mainline": false: then there is no UDP socket and no
-// name is looked up.
-func startNodeMainline(c *NodeConfigFile, id Identity, bound []netip.AddrPort, o mainlineNodeOptions) (*nodeMainline, error) {
+// startNodeMainline starts Mainline for the node: ips are those of all its listeners, also of
+// WebSocket, announce the addresses of its record; only public ones go out. nil with
+// "mainline": false: then there is no UDP socket and no name is looked up.
+func startNodeMainline(c *NodeConfigFile, id Identity, ips []string, o mainlineNodeOptions) (*nodeMainline, error) {
 	m := c.Mainline
 	if !m.On {
 		return nil, nil
-	}
-	var ips []string
-	for _, a := range bound {
-		ips = append(ips, a.Addr().String())
 	}
 	port := 0
 	if m.Port != nil {

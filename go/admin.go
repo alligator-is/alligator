@@ -206,7 +206,7 @@ func AdminStatus(s *AdminState, now time.Time) map[string]any {
 	}
 	if m := adminMainline(s); m != nil {
 		x := mainlineStatusOf(m)
-		st["mainline"] = map[string]any{"state": x.State, "contacts": uint64(x.Contacts), "published": uint64(x.Published), "weak-key": x.WeakKey}
+		st["mainline"] = map[string]any{"state": x.State, "contacts": uint64(x.Contacts), "published": uint64(x.Published), "weak-key": x.WeakKey, "too-large": x.TooLarge}
 	}
 	return st
 }

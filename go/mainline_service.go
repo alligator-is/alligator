@@ -34,7 +34,7 @@ const (
 
 // MainlineServiceOptions is what StartMainline needs.
 type MainlineServiceOptions struct {
-	// IPs the node listens on over TCP; they decide where the socket is (MainlineIP).
+	// IPs the node listens on over TCP and WebSocket; they decide where the socket is (MainlineIP).
 	IPs []string
 	// Port: UDP port; 0 = any.
 	Port uint16
@@ -239,12 +239,21 @@ func mainlineTurn(ctx context.Context, s *MainlineService) bool {
 	}
 }
 
+// mainlineMayAsk: may a request go to this address? The last check before the socket, wherever the
+// address comes from: a node on loopback asks only loopback, every other one only public addresses.
+func mainlineMayAsk(loopback bool, ip net.IP) bool {
+	if loopback {
+		return ipScope(ip) == ScopeLoopback
+	}
+	return ipScope(ip) == ScopePublic
+}
+
 // MainlineAsk sends a request showing the ID id and waits for the answer. False: none in time, an
 // error, or not from the node that was meant. ctx ends only the waiting for a turn; the table
 // learns how a request ended.
 func MainlineAsk(ctx context.Context, s *MainlineService, to MainlineAddress, id []byte, q MainlineQuery) (MainlineAnswer, bool) {
 	ip, ok := netip.AddrFromSlice(dhtCanonicalIP(to.IP))
-	if !ok || !mainlineTurn(ctx, s) {
+	if !ok || !mainlineMayAsk(s.Loopback, dhtCanonicalIP(to.IP)) || !mainlineTurn(ctx, s) {
 		return MainlineAnswer{}, false
 	}
 	txid := dhtRandom(4)

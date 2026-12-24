@@ -52,25 +52,22 @@ type dhtNodeOptions struct {
 	DHTTest
 }
 
-// startNodeDHT starts the DHT of the node: bound are its TCP addresses (not WebSocket), reach its
-// reachability (13.2), announce the addresses of its record. nil with "dht": false: then there is
-// no UDP socket and nothing is published.
+// startNodeDHT starts the DHT of the node: bound are its TCP addresses (not WebSocket), they give
+// the port; ips those of all its listeners, there it listens too; reach its reachability (13.2),
+// announce the addresses of its record. nil with "dht": false: then there is no UDP socket and
+// nothing is published.
 //
 //   - client: any port. server and auto: port, by default the number of the first TCP address; if
 //     that one is not available for UDP, any (PortTaken).
 //   - auto is server while the node is reachable from outside, with "scope": "lan" always. It
 //     keeps its port in both roles. Without a port it stays client.
 //   - o.verify counts only with "verify": true.
-func startNodeDHT(c *NodeConfigFile, id Identity, bound []netip.AddrPort, reach func() string, o dhtNodeOptions) (*DHTRun, error) {
+func startNodeDHT(c *NodeConfigFile, id Identity, bound []netip.AddrPort, ips []string, reach func() string, o dhtNodeOptions) (*DHTRun, error) {
 	d := c.DHT
 	if !d.On {
 		return nil, nil
 	}
 	var tcpPort uint16
-	var ips []string
-	for _, a := range bound {
-		ips = append(ips, a.Addr().String())
-	}
 	if len(bound) > 0 {
 		tcpPort = bound[0].Port()
 	}

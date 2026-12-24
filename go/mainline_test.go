@@ -5,16 +5,19 @@ package alligator
 
 import (
 	"bytes"
+	"context"
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net"
 	"os"
 	"reflect"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 )
 
 type mainlineVecItem struct {
@@ -363,4 +366,51 @@ func TestMainlineCacheVectors(t *testing.T) {
 			t.Error(x.What)
 		}
 	}
+}
+
+// mainlineLongAddrs are more than fit into an entry.
+func mainlineLongAddrs() (out []string) {
+	for i := range 8 {
+		out = append(out, fmt.Sprintf("/dns/%sn%d.example/tcp/443/tls/ws", strings.Repeat(strings.Repeat("x", 60)+".", 3), i))
+	}
+	return out
+}
+
+func TestMainlineFits(t *testing.T) {
+	peer := dhtTestID(t, 1).PeerID
+	var long [][]byte
+	for _, a := range mainlineLongAddrs() {
+		long = append(long, mustMA(t, a))
+	}
+	wantEqual(t, "eight long ones", MainlineFits(peer, dhtTestNet, long), false)
+	wantEqual(t, "two short ones", MainlineFits(peer, dhtTestNet, [][]byte{mustMA(t, mainlineTestAt), mustMA(t, mainlineTestAt)}), true)
+}
+
+// Names of start contacts: only IPv4, all at once, and one without an answer does not hold up the
+// others.
+func TestMainlineResolve(t *testing.T) {
+	lookup := func(ctx context.Context, network, host string) ([]net.IP, error) {
+		switch {
+		case network != "ip4":
+			t.Error("asked for", network)
+		case host == "good":
+			return []net.IP{net.ParseIP("192.0.2.1"), net.ParseIP("192.0.2.2")}, nil
+		case host == "bad":
+			return nil, errors.New("no such name")
+		}
+		<-ctx.Done()
+		return nil, ctx.Err()
+	}
+	resolve := func(loopback bool, contacts ...string) (out []string) {
+		for _, a := range mainlineResolve(context.Background(), loopback, contacts, lookup, 200*time.Millisecond) {
+			out = append(out, fmt.Sprintf("%s:%d", a.IP, a.Port))
+		}
+		return out
+	}
+	start := time.Now()
+	wantEqual(t, "found", resolve(false, "slow:1", "192.0.2.9:5", "slower:2", "bad:3", "good:4"), []string{"192.0.2.9:5", "192.0.2.1:4", "192.0.2.2:4"})
+	if d := time.Since(start); d > 390*time.Millisecond {
+		t.Error("one after the other:", d)
+	}
+	wantEqual(t, "on loopback nobody asks for a name", resolve(true, "127.0.0.1:5", "good:4"), []string{"127.0.0.1:5"})
 }
