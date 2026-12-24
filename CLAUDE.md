@@ -68,9 +68,11 @@ The Cargo workspace and `target/` are in the root folder.
 
 ## Way of working
 
-- Adopt findings right away: after each step bump the SPEC version, add the change to
-  appendix D, update PLANUNG ("Erledigt …", findings with ids like `EL26`, `OF1`),
-  the progress log in `README.de.md` ("Stand") and `uebersicht.html`. `README.md` (English)
+- Adopt findings right away: after each step bump the SPEC version, update PLANUNG
+  ("Erledigt …", findings with ids like `EL26`, `OF1`), the progress log in `README.de.md`
+  ("Stand") and `uebersicht.html`. The commit message names the new draft and says whether
+  nodes of the old and the new draft still understand each other; `SPEC.md` keeps no list of
+  the drafts (appendix D only says so; a short list per version starts with 1.0). `README.md` (English)
   only gets a change when a feature or a phase's state in its lists changes.
 - One local commit after each finished step. No remote, no push, nothing on GitHub.
 - Line endings: `.gitattributes` keeps everything LF, also with `core.autocrlf=true`. A worktree

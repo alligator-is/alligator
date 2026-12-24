@@ -20,7 +20,11 @@ Reihenfolge der Phasen: 1 → **1b (`pq` mit PQ-Authentisierung)** → 2 → **2
 → **4b (NAT: Relay, Hole Punching)** → 5 → 6 → 7.
 Alle Phasen in JS, Go und Rust.
 
-**Status:** Alle Befunde sind in die SPEC übernommen (siehe deren Anhang D):
+**Anhang D der SPEC** (die Liste aller Entwürfe, zuletzt rund 1.500 Zeilen) ist seit 0.137
+gestrichen, Entscheidung des Nutzers vom 2026-12-24: Was sich je Entwurf ändert, steht in der
+Git-Historie von `SPEC.md`, die Begründung hier. Ab 1.0 kommt in Anhang D eine kurze Liste je Version.
+
+**Status:** Alle Befunde sind in die SPEC übernommen (siehe die Git-Historie von `SPEC.md`):
 B1–B8, L12, L13 in 0.3; L1–L3, L5–L11, L14, S1–S12, `pq` als Standard (Q1), der
 Stufenplan für Signaturen (Q2/Q3) und der Zustandsautomat (Anhang E) in 0.4.
 L4 ist durch `$present` (B6) gelöst. Dieses Dokument bleibt als Begründung und als
