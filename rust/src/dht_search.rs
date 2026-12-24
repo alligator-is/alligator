@@ -45,13 +45,14 @@ struct Path {
     requests: usize,
 }
 
-/// A search: its target, the own node ID, how many servers of one subnet come first (0: all) and
-/// its paths.
+/// A search: its target, the own node ID, how many servers of one subnet come first (0: all), how
+/// many requests it may cost (Mainline sets another number) and its paths.
 #[derive(Clone, Debug)]
 pub struct DhtSearch {
     pub target: Vec<u8>,
     pub self_id: Vec<u8>,
     pub per_subnet: usize,
+    pub max_requests: usize,
     paths: Vec<Path>,
 }
 
@@ -67,6 +68,7 @@ pub fn create_dht_search(
         target: target.to_vec(),
         self_id: self_id.to_vec(),
         per_subnet,
+        max_requests: DHT_SEARCH_REQUESTS,
         paths: vec![Path::default()],
     };
     add(&mut s, 0, start);
@@ -152,7 +154,7 @@ fn open_requests(p: &Path) -> usize {
 }
 
 fn spent(s: &DhtSearch, p: &Path) -> bool {
-    p.requests >= DHT_SEARCH_REQUESTS / s.paths.len()
+    p.requests >= s.max_requests / s.paths.len()
 }
 
 /// The next server a path may ask now.

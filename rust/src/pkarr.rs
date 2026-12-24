@@ -1,6 +1,7 @@
 //! pkarr (SPEC 2, PLANUNG 4.7), without a pkarr library: the encrypted ticket in a
-//! signed DNS packet, via HTTP relay (`PUT`/`GET /<z32>`). Same as js/src/pkarr.ts and
-//! go/pkarr.go, checked with vectors/pkarr.json.
+//! signed DNS packet, via HTTP relay (`PUT`/`GET /<z32>`). With `"mainline"` the node itself
+//! writes such a packet into the Mainline DHT, under a key of the day (`mainline_entry`). Same as
+//! js/src/pkarr.ts and go/pkarr.go, checked with vectors/pkarr.json.
 //!
 //! The HTTP client is small and our own (HTTP/1.1, `Connection: close`); until TLS arrives
 //! in Phase 5, only `http://`.
@@ -88,18 +89,18 @@ fn aead(k_net: &[u8], p: &PeerId) -> ChaCha20Poly1305 {
         .expect("32 bytes")
 }
 
-/// Payload for the relay: `signature ‖ uint64be(µs) ‖ packet` with the ticket from peer ID and
-/// `addrs` (without `static-ek`; the caller picks only public addresses).
-pub fn create_pkarr(
-    id: &Identity,
+/// DNS packet with the ticket from peer ID and `addrs` in a TXT record `_alligator.<name>`; `name`
+/// is the z-base32 of the key that signs the packet.
+pub(crate) fn pkarr_packet(
+    name: &str,
+    peer: &PeerId,
     k_net: &[u8],
     addrs: &[Vec<u8>],
-    timestamp_us: u64,
     nonce: &[u8],
 ) -> Result<Vec<u8>, String> {
     let nonce: [u8; 12] = nonce.try_into().map_err(|_| "nonce: 12 bytes")?;
     let t = ticket_text(&Ticket {
-        peer_id: id.peer_id.clone(),
+        peer_id: peer.clone(),
         addrs: addrs.to_vec(),
         static_ek: None,
     })
@@ -107,7 +108,7 @@ pub fn create_pkarr(
     let plain = base32_decode(&t[TICKET_PREFIX.len()..]).expect("own ticket");
     let mut sealed = nonce.to_vec();
     sealed.extend(
-        aead(k_net, &id.peer_id)
+        aead(k_net, peer)
             .encrypt(&nonce.into(), plain.as_slice())
             .map_err(|_| "encrypt")?,
     );
@@ -117,12 +118,12 @@ pub fn create_pkarr(
         data.push(chunk.len() as u8);
         data.extend_from_slice(chunk);
     }
-    let packet = encode_dns(&DnsMessage {
+    encode_dns(&DnsMessage {
         id: 0,
         flags: 0x8400,
         questions: vec![],
         answers: vec![DnsRecord {
-            name: format!("_alligator.{}", pkarr_name(&id.peer_id)),
+            name: format!("_alligator.{name}"),
             typ: DNS_TYPE_TXT,
             cls: 1,
             ttl: PKARR_TTL,
@@ -131,7 +132,19 @@ pub fn create_pkarr(
         }],
         authorities: vec![],
         additionals: vec![],
-    })?;
+    })
+}
+
+/// Payload for the relay: `signature ‖ uint64be(µs) ‖ packet` with the ticket from peer ID and
+/// `addrs` (without `static-ek`; the caller picks only public addresses).
+pub fn create_pkarr(
+    id: &Identity,
+    k_net: &[u8],
+    addrs: &[Vec<u8>],
+    timestamp_us: u64,
+    nonce: &[u8],
+) -> Result<Vec<u8>, String> {
+    let packet = pkarr_packet(&pkarr_name(&id.peer_id), &id.peer_id, k_net, addrs, nonce)?;
     if packet.len() > PKARR_MAX_PACKET {
         return Err(format!("pkarr packet too large ({} bytes)", packet.len()));
     }
@@ -175,8 +188,18 @@ pub fn open_pkarr(
     if ts > now_us.saturating_add(PKARR_MAX_FUTURE_US) {
         return Err("future");
     }
+    open_pkarr_packet(packet, &pkarr_name(peer), peer, k_net).map(|addrs| (addrs, ts))
+}
+
+/// Opens the DNS packet of `pkarr_packet`: the checks of `open_pkarr` from `dns` on.
+pub(crate) fn open_pkarr_packet(
+    packet: &[u8],
+    name: &str,
+    peer: &PeerId,
+    k_net: &[u8],
+) -> Result<Vec<Vec<u8>>, &'static str> {
     let m = decode_dns(packet).ok_or("dns")?;
-    let name = format!("_alligator.{}", pkarr_name(peer));
+    let name = format!("_alligator.{name}");
     let r = m
         .answers
         .iter()
@@ -207,7 +230,7 @@ pub fn open_pkarr(
     if t.peer_id != *peer || t.static_ek.is_some() {
         return Err("ticket");
     }
-    Ok((t.addrs, ts))
+    Ok(t.addrs)
 }
 
 /// Republish after ¾ of the TTL (45 min), as for the own record.

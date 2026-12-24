@@ -8,6 +8,7 @@ use crate::config_check::check_node_config;
 use crate::config_dht::{
     DHT_MODES, DHT_SCOPES, MAX_DHT_BOOTSTRAP, MAX_DHT_PATHS, MAX_DHT_PER_SUBNET,
 };
+use crate::config_mainline::{MAINLINE_BOOTSTRAP, MAX_MAINLINE_BOOTSTRAP};
 use crate::peers::MAX_NAMED_PEERS;
 use serde_json::{Map, Value as J, json};
 
@@ -95,7 +96,7 @@ pub fn node_config_schema() -> J {
         "profile": {"enum": ["pq", "classic"], "default": "pq", "description": "pq: X25519 + ML-KEM-768 and ML-DSA seals; classic: X25519 and Ed25519 only"},
         "listen": strings("addresses to listen on, e.g. /ip4/127.0.0.1/tcp/4100"),
         "announce": {"type": ["array", "null"], "items": {"type": "string"}, "maxItems": MAX_ANNOUNCE, "description": "addresses of the own record; null = the public ones from listen"},
-        "pkarr": {"type": "array", "items": {"type": "string", "pattern": "^https?://"}, "maxItems": MAX_PKARR_RELAYS, "description": "own pkarr relays (never the Mainline DHT); empty = off"},
+        "pkarr": {"type": "array", "items": {"type": "string", "pattern": "^https?://"}, "maxItems": MAX_PKARR_RELAYS, "description": "own pkarr relays; empty = off"},
         "roots": {"type": "array", "description": "root IDs whose tokens the node accepts; with a scope only these method prefixes and groups count",
             "items": {"anyOf": [{"type": "string"}, {"type": "object", "required": ["id"], "additionalProperties": false, "properties": {
                 "id": {"type": "string"},
@@ -137,13 +138,13 @@ pub fn node_config_schema() -> J {
         "properties": {"answer": {"type": "boolean", "default": false, "description": "answer mDNS queries for the own blinded ID"},
             "ask": {"type": "boolean", "default": false, "description": "search peers via mDNS (not in metadata level 2); no new search for the same peer for 10 min after one without answer"}}});
     let connect_schema = json!({"type": ["boolean", "object"], "default": true, "additionalProperties": false, "description": "the connection manager: true (all sources), false (no search, only the addresses the application gives) or each part on its own",
-        "properties": {"pkarr": {"type": "boolean", "default": true, "description": "ask the relays in pkarr"},
+        "properties": {"pkarr": {"type": "boolean", "default": true, "description": "ask the relays in pkarr and, with mainline, the Mainline DHT"},
             "lookup": {"type": "boolean", "default": true, "description": "ask up to 3 connected peers with $lookup"},
             "punch": {"type": "boolean", "default": true, "description": "try a direct connection by hole punching when one runs over a relay (only with nat.punch); after a failure again in 30 min, doubled up to 24 h"},
             "keep": {"type": "array", "items": {"type": "string", "minLength": 1}, "maxItems": MAX_KEEP, "uniqueItems": true, "default": [], "description": "peers kept connected all the time, each a peer ID or a ticket alg1… (its addresses are used for every connection to it); not the own peer ID"}}});
     let peers_schema = json!({"type": "object", "maxProperties": MAX_NAMED_PEERS, "propertyNames": {"pattern": "^[A-Za-z0-9._-]{1,64}$"}, "additionalProperties": {"type": "string", "minLength": 1}, "default": {},
         "description": "other nodes by name, each a peer ID or a ticket alg1… (its addresses are used for every connection to it); entered by alligator allow, read with named_peer; not the own peer ID"});
-    let dht_schema = json!({"type": ["boolean", "object"], "default": false, "additionalProperties": false, "description": "the own DHT of the network: true (all defaults), false or an object, which means on; not with metadata 2. So far the node answers other nodes on its UDP port; it does not search or publish yet",
+    let dht_schema = json!({"type": ["boolean", "object"], "default": false, "additionalProperties": false, "description": "the own DHT of the network: true (all defaults), false or an object, which means on; not with metadata 2",
         "properties": {"mode": {"enum": DHT_MODES, "default": "auto", "description": "auto: server while reachable from outside, otherwise client"},
             "port": {"type": ["integer", "null"], "minimum": 1, "maximum": 65535, "default": null, "description": "UDP port of a server; null = the number of the first TCP address in listen"},
             "bootstrap": {"type": "array", "items": {"type": "string", "pattern": "/udp/"}, "maxItems": MAX_DHT_BOOTSTRAP, "uniqueItems": true, "default": [], "description": "start contacts: /ip4/<ip>/udp/<port>, optionally /alg-dht/<peer-id>"},
@@ -151,12 +152,16 @@ pub fn node_config_schema() -> J {
             "verify": {"type": "boolean", "default": false, "description": "only contacts that have shown a valid token"},
             "paths": {"type": "integer", "minimum": 1, "maximum": MAX_DHT_PATHS, "default": 1, "description": "separate paths of every search"},
             "perSubnet": {"type": "integer", "minimum": 0, "maximum": MAX_DHT_PER_SUBNET, "default": 2, "description": "contacts per /24 (IPv4) or /48 (IPv6) and bucket; 0 = no limit"}}});
+    let mainline_schema = json!({"type": ["boolean", "object"], "default": false, "additionalProperties": false, "description": "the public Mainline DHT, only as a client: true (all defaults), false or an object, which means on; not with metadata 2. The node publishes its addresses there, encrypted and under a key that only those can calculate who know appKey and peer ID; strangers all over the world see its IP",
+        "properties": {"port": {"type": ["integer", "null"], "minimum": 1, "maximum": 65535, "default": null, "description": "own UDP port; null = any"},
+            "bootstrap": {"type": "array", "items": {"type": "string", "pattern": ":[0-9]{1,5}$"}, "maxItems": MAX_MAINLINE_BOOTSTRAP, "uniqueItems": true, "default": MAINLINE_BOOTSTRAP, "description": "start contacts <host>:<port>, with a DNS name or an IPv4 address"}}});
     // added on their own: one json! with all keys exceeds the macro recursion limit
     if let Some(o) = properties.as_object_mut() {
         o.insert("mdns".into(), mdns_schema);
         o.insert("connect".into(), connect_schema);
         o.insert("peers".into(), peers_schema);
         o.insert("dht".into(), dht_schema);
+        o.insert("mainline".into(), mainline_schema);
         o.insert("ws".into(), ws_schema);
         o.insert("proxy".into(), proxy_schema);
     }

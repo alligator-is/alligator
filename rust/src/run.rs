@@ -74,6 +74,8 @@ pub struct RunOptions {
     pub on_net_change: Option<crate::netchange::OnNetChange>,
     /// Tests only: other times of the own DHT; its clock is `now`.
     pub dht_test: crate::dht_node::DhtTest,
+    /// Tests only: other times of the Mainline DHT; its clock is `now`.
+    pub mainline_test: crate::mainline_node::MainlineTest,
 }
 
 /// mDNS by unicast for tests: `bind` for answering (the port is in `mdns_port`), `to` for
@@ -108,7 +110,7 @@ pub struct RunningNode {
     pub web_sockets: Vec<String>,
     /// Path of the local transport, if on (11.1).
     pub local: Option<String>,
-    /// What runs besides TCP: `mdns`, `pkarr`, `dht`.
+    /// What runs besides TCP: `mdns`, `pkarr`, `dht`, `mainline`.
     pub discovery: Vec<String>,
     /// UDP port of the mDNS answers, if on.
     pub mdns_port: Option<u16>,
@@ -119,6 +121,7 @@ pub struct RunningNode {
     tasks: Vec<JoinHandle<()>>,
     mdns: Option<MdnsResponder>,
     dht: Option<Arc<crate::dht_run::DhtRun>>,
+    pub(crate) mainline: Option<Arc<crate::mainline_node::NodeMainline>>,
     mgr: Arc<Manager>,
     /// `peers` in node.json (11.4), for `named_peer`
     pub(crate) names: std::collections::BTreeMap<String, PeerId>,
@@ -639,6 +642,7 @@ pub async fn run_node(path: &Path, opts: RunOptions) -> Result<RunningNode, Stri
         dht_port_taken: None,
         mdns: None,
         dht: None,
+        mainline: None,
         mgr: mgr.clone(),
         names: crate::peers::peer_names(&c.peers),
         punch: punch.clone(),
@@ -830,6 +834,20 @@ pub async fn run_node(path: &Path, opts: RunOptions) -> Result<RunningNode, Stri
             let conns = admin.conns.lock().unwrap();
             conns.conns.iter().for_each(|x| meet(&admin, &x.conn));
         }
+        // Mainline DHT (2.5): with "mainline": false no UDP socket and no DNS question
+        let lookup = setup.lookup.clone();
+        let mainline = crate::mainline_node::NodeMainlineOptions {
+            path,
+            announce: Arc::new(move || announce(&lookup)),
+            now: opts.now.clone(),
+            random: random.clone(),
+            test: opts.mainline_test,
+        };
+        n.mainline = crate::mainline_node::start_node_mainline(&c, id, &bound, mainline)?;
+        if let Some(m) = &n.mainline {
+            n.discovery.push("mainline".into());
+            let _ = admin.mainline.set(m.clone());
+        }
         if let Some(m) = &record.mapper {
             n.mapper = Some(m.clone());
             let ports = ports.clone();
@@ -935,6 +953,9 @@ fn close_node_conns(n: &RunningNode) -> Vec<RpcConn> {
     }
     if let Some(d) = &n.dht {
         crate::dht_run::close_dht_run(d);
+    }
+    if let Some(m) = &n.mainline {
+        crate::mainline_run::close_mainline_run(&m.run);
     }
     manager_close(&n.mgr)
 }

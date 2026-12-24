@@ -84,6 +84,8 @@ pub const RELAY_AFTER_DIRECT: Duration = Duration::from_millis(500);
 pub const SOURCE_TIMEOUT: Duration = Duration::from_secs(5);
 /// Deadline of the search in the own DHT (DH15).
 pub const DHT_SOURCE_TIMEOUT: Duration = Duration::from_secs(10);
+/// Deadline of the search in the Mainline DHT (DH24).
+pub const MAINLINE_SOURCE_TIMEOUT: Duration = Duration::from_secs(15);
 /// After an mDNS search without answer, no further one for the same peer this long (VM22).
 pub const MDNS_QUIET: Duration = Duration::from_secs(10 * 60);
 /// `$lookup` at most at this many connected peers (VM4).
@@ -380,6 +382,8 @@ pub struct SourceDeps {
     pub mdns: Option<MdnsAsk>,
     /// Only with `connect.pkarr` and relays in `pkarr`.
     pub pkarr: Option<PkarrAsk>,
+    /// Only with `connect.pkarr` and `"mainline"` on (PLANUNG DH24).
+    pub mainline: Option<MainlineAsk>,
     /// Connections for `$lookup`, in their order (relays, then the oldest); only with
     /// `connect.lookup`.
     pub lookup: Vec<RpcConn>,
@@ -394,8 +398,18 @@ pub type DhtAsk = Arc<
         + Sync,
 >;
 
-/// The sources after the hints (VM4): address book, mDNS, pkarr per relay, `$lookup` per peer,
-/// own DHT.
+/// Searches in the Mainline DHT; the callback gets the addresses of each better entry at once.
+pub type MainlineAsk = Arc<
+    dyn Fn(
+            PeerId,
+            crate::mainline_lookup::MainlineFound,
+        ) -> Pin<Box<dyn Future<Output = ()> + Send>>
+        + Send
+        + Sync,
+>;
+
+/// The sources after the hints (VM4): address book, mDNS, pkarr per relay, Mainline DHT, `$lookup`
+/// per peer, own DHT.
 pub fn addr_sources(d: SourceDeps) -> Vec<AddrSource> {
     let mut sources: Vec<AddrSource> = Vec::new();
     {
@@ -470,6 +484,18 @@ pub fn addr_sources(d: SourceDeps) -> Vec<AddrSource> {
             })
         }));
     }
+    if let Some(ask) = d.mainline {
+        let foreign = d.foreign.clone();
+        sources.push(Box::new(move |peer, more| {
+            let foreign = foreign.clone();
+            let found = Arc::new(move |addrs: &[Vec<u8>]| more(foreign(addrs)));
+            let search = ask(peer.clone(), found);
+            Box::pin(async move {
+                let _ = tokio::time::timeout(MAINLINE_SOURCE_TIMEOUT, search).await;
+                vec![]
+            })
+        }));
+    }
     for c in d.lookup.into_iter().take(LOOKUP_PEERS) {
         let (book, now, foreign) = (d.book.clone(), d.now.clone(), d.foreign.clone());
         sources.push(Box::new(move |peer, _| {
@@ -529,6 +555,8 @@ pub(crate) struct NodeFind {
     pub(crate) mdns_timeout: Option<Duration>,
     /// the relays in `pkarr` with `connect.pkarr`, not in metadata level 2
     pub(crate) pkarr: Vec<String>,
+    /// `connect.pkarr`: also look in the Mainline DHT, if it is on
+    pub(crate) mainline: bool,
     /// `connect.lookup`
     pub(crate) lookup: bool,
     /// the relays of `"relay": {"use"}`, asked first
@@ -562,6 +590,7 @@ pub(crate) fn node_find_settings(
         } else {
             Vec::new()
         },
+        mainline: c.connect.as_ref().is_some_and(|k| k.pkarr),
         lookup: c.connect.as_ref().is_some_and(|k| k.lookup),
         relay_peers: c
             .relay_use
@@ -665,6 +694,18 @@ pub(crate) async fn node_find(
             pkarr: (!f.pkarr.is_empty()).then(|| PkarrAsk {
                 relays: f.pkarr.clone(),
                 k_net: f.k_net.clone(),
+            }),
+            mainline: p.admin.mainline.get().filter(|_| f.mainline).map(|m| {
+                let r = m.run.clone();
+                let ask: MainlineAsk = Arc::new(move |peer, found| {
+                    let r = r.clone();
+                    Box::pin(async move {
+                        let (s, k_net) = (&r.service, &r.options.k_net);
+                        let found = Some(found);
+                        crate::mainline_lookup::mainline_lookup(s, k_net, &peer, found).await;
+                    })
+                });
+                ask
             }),
             lookup: if f.lookup {
                 lookup_conns(p, &peer, &f.relay_peers)

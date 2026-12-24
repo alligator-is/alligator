@@ -241,7 +241,7 @@ pub fn dht_listen_ips(ips: impl IntoIterator<Item = IpAddr>) -> Vec<IpAddr> {
     list.iter().filter(|ip| !covered(ip)).copied().collect()
 }
 
-fn bind(ip: IpAddr, port: u16) -> std::io::Result<UdpSocket> {
+pub(crate) fn bind(ip: IpAddr, port: u16) -> std::io::Result<UdpSocket> {
     use socket2::{Domain, Protocol, Socket, Type};
     let addr = SocketAddr::new(ip, port);
     let s = Socket::new(Domain::for_address(addr), Type::DGRAM, Some(Protocol::UDP))?;

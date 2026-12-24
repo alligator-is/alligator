@@ -512,6 +512,7 @@ const STORES: &[(&str, &str)] = &[
     ("connmgr.tickets", "from peers and connect.keep: config"),
     ("connmgr_punch.running", CONN),
     ("connmgr_punch.timers", "timers of kept peers: config"),
+    ("bencode.BencodeDict", "one packet"),
     ("dht_check.failed", "dht-verify"),
     ("dht_check.sources", COUNT),
     ("dht_guard.counts", COUNT),
@@ -570,6 +571,7 @@ const STORES: &[(&str, &str)] = &[
     ("limits.rate", COUNT),
     ("limits.key_fetches", COUNT),
     ("lookup.conns", CONN),
+    ("mainline_service.open", "own requests, at most seconds"),
     ("manifest.entries", CONN),
     (
         "nat.last",
