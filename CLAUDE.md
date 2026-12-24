@@ -87,7 +87,9 @@ The Cargo workspace and `target/` are in the root folder.
 - Names of private projects, local paths, passwords, seeds, tokens. Before each commit,
   search the added lines of the diff for them.
 - No `*.seed`, `*.root`, revocation or token files, no generated pictures
-  (`ui/public/help/`), no binaries.
+  (`ui/public/help/`), no binaries. One exception, decided by the user: the pictures of the
+  app for the guides of the website (`website/public/shots/`, WebP, taken by
+  `ui/scripts/help-shots.ts`); take them again only when the app changes visibly.
 - No comments like "taken from …".
 
 ## Security in the app

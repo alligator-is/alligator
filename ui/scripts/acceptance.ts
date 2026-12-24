@@ -21,6 +21,7 @@
  *   npm run acceptance                              (builds app, command and Go engine first)
  *   npm run acceptance -- --no-build --profile pq
  *   ACCEPTANCE_HELP_SHOTS=1 npm run acceptance   (pictures for the help guides into ui/public/help, then build again)
+ *   ACCEPTANCE_LANG=fr ACCEPTANCE_DARK=1 npm run acceptance   (the app in French and dark)
  *
  * The app must not be running (WebView2 would reuse its browser process without the DevTools port).
  * Nodes listen only on 127.0.0.1.
@@ -30,7 +31,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { pathToFileURL } from "node:url"
-import { act, APP, appReady, appRunning, build, detectLang, exe, freePorts, head, helpShot, page, q, repo, restoreScheme, saveScheme, send, sleep, startApp, step, stepNo, stopApp, t, workspace } from "./app-driver.ts"
+import { act, APP, appReady, appRunning, build, exe, freePorts, head, helpShot, page, q, repo, restoreScheme, saveScheme, send, setLook, sleep, startApp, step, stepNo, stopApp, t, workspace } from "./app-driver.ts"
 
 const GO_ENGINE = join(repo, "go", "bin", `alligator-node${exe}`)
 const PASSPHRASE = "abnahme-passphrase-5.6"
@@ -262,6 +263,7 @@ async function acceptance(profile: "pq" | "classic", base: string): Promise<void
 		await select(ts, "here")
 		await chooseMethod("upload")
 		await page(`A.until(() => document.querySelector("[data-stream=upload]"), "stream form")`)
+		await helpShot(profile, "own")
 		await page(`A.set(${q(t("stream.inFile"))}, ${q(inFile)})`)
 		let from = await page<number>("A.mark()")
 		await page(`A.click(${q(t("methods.start"))}, document.querySelector("[data-stream=upload]"))`)
@@ -460,7 +462,6 @@ async function acceptance(profile: "pq" | "classic", base: string): Promise<void
 		assert.equal(rows, 6, "one line per connection")
 		const bar = await page<string>(`document.querySelector("[data-status=nodes]").innerText`)
 		assert.ok(bar.includes(t("statusbar.nodes", { n: 6, r: 3 })), `status bar: ${bar}`)
-		await helpShot(profile, "start")
 	})
 
 	await step("Protokoll: App und Knoten zusammen, Filter nach Warnungen", async () => {
@@ -507,7 +508,7 @@ async function acceptance(profile: "pq" | "classic", base: string): Promise<void
 		await workspace("workspace.access")
 		await page(`A.until(() => document.querySelector("[data-help=groups]"), "? at groups").then((b) => b.click())`)
 		await page(`A.until(() => document.querySelector("[data-help-guide=groups]"), "guide on groups")`)
-		await page(`(() => { const el = document.querySelector("[data-help-view] nav input"); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(el, "einladung"); el.dispatchEvent(new Event("input", { bubbles: true })) })()`)
+		await page(`(() => { const el = document.querySelector("[data-help-view] nav input"); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(el, ${q(t("help.invite.title"))}); el.dispatchEvent(new Event("input", { bubbles: true })) })()`)
 		await page(`A.until(() => document.querySelector("[data-help-item=invite]") && !document.querySelector("[data-help-item=load]"), "search finds the invite guide only among related")`)
 		await page(`document.querySelector("[data-help-item=invite]").click()`)
 		await page(`A.until(() => document.querySelector("[data-help-guide=invite]"), "guide on inviting")`)
@@ -568,7 +569,7 @@ let failed = false
 try {
 	await startApp()
 	await appReady()
-	await detectLang()
+	await setLook()
 	for (const p of profiles) await acceptance(p, base)
 	console.log(`\nAbnahme der App bestanden (${profiles.join(", ")}, ${stepNo} Schritte)`)
 } catch (e) {

@@ -293,8 +293,15 @@ pre code {
 
 .shot img {
 	display: block;
+	max-width: 100%;
+	height: auto;
 	border: 1px solid var(--border);
 	border-radius: var(--radius-lg);
+}
+
+/* A step's picture sits below its text, inside the step. */
+.steps > li > .shot {
+	margin: 0.75rem 0 1.25rem;
 }
 
 .steps {

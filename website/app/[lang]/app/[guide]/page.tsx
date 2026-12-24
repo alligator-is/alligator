@@ -24,7 +24,7 @@ export async function generateMetadata({ params }: Params): Promise<Metadata> {
 	}
 }
 
-/** One guide: intro, room for a screenshot, the steps, a tip and related guides. */
+/** One guide: intro, a picture of the app, the steps (some with their own picture), a tip and related guides. */
 export default async function GuidePage({ params }: Params) {
 	const { lang, guide: id } = await params
 	const guide = findGuide(id)
@@ -41,7 +41,7 @@ export default async function GuidePage({ params }: Params) {
 			</p>
 			<h1>{title}</h1>
 			<p className="lead">{t(`help.${id}.intro`)}</p>
-			<Screenshot lang={lang} title={title} />
+			<Screenshot lang={lang} name={id} alt={title} placeholder />
 			<ol className="steps">
 				{guide.steps.map((target, i) => (
 					<li key={i}>
@@ -52,6 +52,7 @@ export default async function GuidePage({ params }: Params) {
 								{siteText(lang, "inApp", { name: t(`workspace.${target}`) })}
 							</span>
 						)}
+						<Screenshot lang={lang} name={`${id}-${i + 1}`} alt={t(`help.${id}.${i + 1}`)} />
 					</li>
 				))}
 			</ol>
