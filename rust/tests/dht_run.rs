@@ -506,7 +506,9 @@ async fn without_a_contact_again_after_a_minute() {
 #[tokio::test]
 async fn a_foreign_entry_counts_as_no_answer() {
     let a = start_dht(service(1)).unwrap();
-    let b = start_dht(service(2)).unwrap();
+    // B is a client: A would ping a server, B might then ping A before the answer to store is in
+    // its table, and a late pong between two searches rightly sets the failed attempts to 0
+    let b = start_dht(client(2)).unwrap();
     let (now, k) = (now_ms(), net_key("dht-test"));
     let own = [addr(9, 4100)];
     let e = create_dht_entry(&id_of(9), &k, &own, 3600, now, dht_day(now), &random()).unwrap();
