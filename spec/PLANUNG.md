@@ -6330,7 +6330,7 @@ Entscheid des Nutzers: ein Repository (Monorepo), daraus mehrere Pakete. Bis der
 
 **Vorbereiten** (ohne etwas zu veröffentlichen):
 
-1. MB und LF (unten), NR1 (oben), dann Anleitungen als Textseiten (TX.1 bis TX.4, oben).
+1. MB, LF und VZ (unten), NR1 (oben), dann Anleitungen als Textseiten (TX.1 bis TX.4, oben).
 2. LZ2: Lizenzen der Abhängigkeiten erzeugen und beilegen.
 3. `"private": true` in `js/` entfernen, Versionen setzen, `RELEASED` in `cli/src/new_files.rs` auf `true`.
 4. Hinweis zur Stufe in `js/`, `rust/`, `cli/`, `go/` und `README.md`.
