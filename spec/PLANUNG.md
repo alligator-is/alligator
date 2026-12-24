@@ -6809,7 +6809,7 @@ weil danach Projekte mit erratbaren Schlüsseln entstünden):
 | AK.3 | App: `appKeyFile` lesen, Form nach AK2, Warnung nach AK8, Texte in allen fünf Dateien | Abnahme der App; ein Knoten aus einem Projekt startet in der App |
 | AK.4 | Anleitungen und Website: Projekt, Docker, Kubernetes (`app.key` kommt mit dem Ordner ins Secret), mehrere Services | Jeder Befehl wirklich gelaufen |
 
-### SG Grafiken in der Spezifikation (2026-12-24, SPEC 0.138)
+### SG Grafiken in der Spezifikation (2026-12-24, SPEC 0.138 und 0.139)
 
 **Wunsch des Nutzers:** „kann man die spezifikation noch schönner machen z.b mit diagrammen“, „auch mit
 css“, „protokol wie viel bites das braucht header und so“.
@@ -6817,12 +6817,15 @@ css“, „protokol wie viel bites das braucht header und so“.
 **Erledigt:** Die Website zeichnet zwei Arten von Textblöcken aus `SPEC.md` mit HTML und CSS; auf GitHub
 bleiben sie Text:
 
-- Ablauf zwischen zwei Seiten (`website/lib/sequence.ts`): bisher der Abbruch in 6.2.
+- Ablauf zwischen zwei Seiten (`website/lib/sequence.ts`): der Abbruch in 6.2, der Handshake bis zum
+  ersten Aufruf (4) und der erste Kontakt im Profil `pq` mit Abruf und Neuaufbau (4.1, SPEC 0.139). Dafür
+  kennt die Zeichnung auch `HELLO_I`, `HELLO_R` und eine Zeile `┄┄┄ … ┄┄┄` als Bruch, etwa für eine neue
+  Verbindung.
 - Byte-Aufbau als Balken, so breit wie die Bytes (`website/lib/bytes.ts`): Peer-ID (1), Handshake `classic`
   und `pq` (4.1), Paket mit einem oder drei Frames (5), CBOR von `CALL` und `DONE` (6.2). Alle Zahlen
   standen schon im Text.
 
 Die Übersetzungen bekommen die Balken mit ihrer nächsten Nachführung.
 
-**Möglich als Nächstes** (noch nicht ausgewählt): Größen des Paddings (5.3), Ablauf des Handshakes (4),
-Relay mit drei Beteiligten (13.3), Kette der Rechte (8), Vergleich mit 1.x (10).
+**Möglich als Nächstes** (noch nicht ausgewählt): Größen des Paddings (5.3), Relay mit drei Beteiligten
+(13.3), Kette der Rechte (8), Vergleich mit 1.x (10).

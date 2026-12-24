@@ -1,4 +1,4 @@
-# Alligator v2 – Protokoll-Spezifikation (Entwurf 0.138)
+# Alligator v2 – Protokoll-Spezifikation (Entwurf 0.139)
 
 Ziel: sicheres Peer-to-Peer-RPC mit **minimalem Traffic**, nativ implementierbar in
 Rust, Go und JS/TS ohne FFI. Nachfolger von Alligator 1.x (secret-handshake +
@@ -1071,6 +1071,16 @@ Prologue : "alligator/2" ‖ 0x00 ‖ UTF-8(profil) ‖ 0x00 ‖ UTF-8(appKey)
   <- e, ee, se      + HELLO_R   (2. Nachricht)
 ```
 
+Als Ablauf bis zum ersten Aufruf:
+
+```
+Initiator                                  Responder
+HELLO_I e, es, s, ss     ──────────▶  (prüft die Peer-ID)
+                         ◀──────────  HELLO_R e, ee, se   (Verbindung steht nach 1 Round Trip)
+CALL [1,5,8,["hi"]]      ──────────▶  (weiß erst jetzt, dass der Initiator live ist)
+                         ◀──────────  DONE [3,5,"hi"]
+```
+
 - Der `appKey` trennt Netze voneinander. Ein falscher `appKey` oder ein anderes Profil
   lässt bereits die erste Nachricht scheitern.
 - Nach 1 Round Trip sind beide Seiten authentifiziert, und es gibt Forward Secrecy.
@@ -1212,6 +1222,19 @@ HELLO_R = [features, manifest-hash, [* token-ref],
 - Pro Verbindungswunsch baut der Initiator höchstens **zweimal** neu auf (Abruf von
   `ek-r`, dann `static-ek-i`). Verlangt der Responder danach noch einen Neuaufbau, ist
   das ein Verbindungsfehler (5.1).
+
+Erster Kontakt, keine Seite kennt den statischen Schlüssel der anderen (in den HELLOs nur die
+ML-KEM-Felder; zusammen 9632 Byte, siehe Größe unten):
+
+```
+Initiator                                          Responder
+HELLO_I kem-ek, kem-ct-r = null        ──────────▶  (nur Abruf des Schlüssels)
+                                       ◀──────────  HELLO_R kem-ct, static-ek-r   (prüft static-ek-r gegen die Peer-ID und speichert ihn)
+                       ┄┄┄ Responder schließt, Initiator baut neu auf ┄┄┄
+HELLO_I kem-ek, kem-ct-r, static-ek-i  ──────────▶  (prüft static-ek-i gegen die Peer-ID)
+                                       ◀──────────  HELLO_R kem-ct, kem-ct-i
+CALL [1,5,8,["hi"]]                    ──────────▶
+```
 
 **Sicherheit**
 

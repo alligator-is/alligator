@@ -752,3 +752,5 @@ Phase 3b (Admin-API, Schritte in PLANUNG.md, Abschnitt 5b):
 - Erledigt: Die Spezifikation hat auf der Website Grafiken. Der Ablauf eines Abbruchs ist gezeichnet statt
   als Text, und der Byte-Aufbau von Peer-ID, Handshake, Paket und Frames erscheint als Balken, so breit wie
   die Bytes. Auf GitHub bleibt es Text. SPEC 0.138.
+- Erledigt: Auch der Handshake ist gezeichnet, einmal bis zum ersten Aufruf und einmal der erste Kontakt
+  im Profil `pq`, bei dem der Schlüssel erst abgerufen und die Verbindung neu aufgebaut wird. SPEC 0.139.
