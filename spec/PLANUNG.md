@@ -6323,7 +6323,7 @@ Entscheid des Nutzers: ein Repository (Monorepo), daraus mehrere Pakete. Bis der
 
 **Entscheid des Nutzers 2026-12-24:** Die Alpha darf vor der externen Prüfung erscheinen, Beta und 2.0.0 erst danach. Später am selben Tag: Der Hinweis auf die fehlende Prüfung entfällt, ebenso eine `SECURITY.md`; es heißt nur, dass Alligator noch in Entwicklung ist. Eine Prüfung wird aber auch nirgends behauptet, und Alligator heißt „verschlüsselt“, nicht „sicher“.
 
-**Abschnitte der SPEC neu nummerieren** (NR1, vom Nutzer angenommen 2026-12-24): Abschnitt 12 ist seit 0.119 leer und nur noch Platzhalter. Er fällt weg, 13 (Verbindungsaufbau) wird 12, 14 (Datenschutz) wird 13. Einmal, nach 4d.8, AK, MB und LF und vor den Textseiten: Dann arbeitet keine andere Sitzung an denselben Dateien, und nach der ersten Veröffentlichung verweisen schon andere auf die Nummern.
+**Abschnitte der SPEC neu nummerieren** (NR1, vom Nutzer angenommen 2026-12-24): Abschnitt 12 ist seit 0.119 leer und nur noch Platzhalter. Er fällt weg, 13 (Verbindungsaufbau) wird 12, 14 (Datenschutz) wird 13. Einmal, nach 4d.8, AK, MB, LF und VZ und vor den Textseiten: Dann arbeitet keine andere Sitzung an denselben Dateien, und nach der ersten Veröffentlichung verweisen schon andere auf die Nummern.
 - **Umfang** (gezählt 2026-12-24): rund 175 Stellen in `SPEC.md`, 247 in `PLANUNG.md`, 111 Zeilen in 83 Dateien mit Code und Kommentaren, dazu die vier Übersetzungen (rund 200 je Datei), `README.de.md`, `uebersicht.html` und die Anker der Website (`specAnchor`).
 - **Vorgehen:** ein Skript, nicht von Hand, und jede geänderte Zeile durchsehen. `13.3` kann auch eine Versionsnummer oder ein eigener Abschnitt dieses Plans sein; hier ändern sich nur Verweise auf die SPEC. Alte Commit-Nachrichten bleiben, wie sie sind.
 - **Prüfung:** Ein kleiner Test findet jeden Verweis auf einen Abschnitt in SPEC, Übersetzungen und Code und ist rot, wenn es den Abschnitt nicht gibt. Danach alle Tests und der Bau der Website. Am Protokoll ändert sich nichts.
@@ -7137,6 +7137,12 @@ Einträge, 7 Tage bis zur gekürzten IP-Adresse.
 |---|---|---|
 | LF.3 | LF10 bis LF13 in SPEC 9.3, 11.4, 14.1 und 14.2, in TS, Go und Rust; Schalter in der App | `vectors/audit.json` mit den neuen Arten; aus ist aus (kein Eintrag); viele Aufrufe verdrängen kein `forbidden`; kein Argument im Log |
 | LF.4 | LF14 und LF15 im Befehl, dazu die Anleitung zum Datenschutz | Übersicht eines Knotens mit allem an und eines mit Standardwerten; ein Test ist rot, wenn 14.1 oder 14.3 eine Zeile hat, die in der Übersicht fehlt; Suche nach Geheimnissen in der Ausgabe |
+
+### VZ Vergleichszahl der Einladungen überarbeiten (angenommen 2026-12-24, noch nicht umgesetzt)
+
+**Entscheid des Nutzers 2026-12-24:** vor der Alpha, nach LF und vor NR1. Es ändert das Einlösen einer Einladung (2);
+nach der ersten Veröffentlichung müssten alte und neue Knoten damit zurechtkommen. In TS, Go und Rust zusammen, mit
+Vektoren, Interop und `node scripts/invite-check.ts` in der App. Bei den sechs Ziffern bleibt es für den Benutzer.
 
 ### SG Grafiken in der Spezifikation (2026-12-24, SPEC 0.138 bis 0.141)
 
