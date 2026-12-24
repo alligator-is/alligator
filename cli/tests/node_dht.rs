@@ -160,6 +160,7 @@ fn lookup_and_status() {
         of_a[2].starts_with("gespeicherte Einträge: 1, Anfragen von außen"),
         "{of_a:?}"
     );
+    assert!(of_a[3].contains("die Uhr prüfen"), "{of_a:?}");
 
     let (code, _, err) = run(dir, "en", &["node", "dht", "find", &a, "--node", "a"]);
     assert_eq!(code, 1);

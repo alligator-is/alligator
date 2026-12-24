@@ -500,6 +500,9 @@ fn dht_lines(lang: crate::i18n::Lang, e: &Value) -> Vec<String> {
         let n = p!("stored" => number("stored"), "inbound" => number("inbound"));
         out.push(msg(lang, "dhtServes", &n));
     }
+    if word("state") == "alone" {
+        out.push(msg(lang, "dhtAloneCheck", &p!())); // a wrong clock looks the same (DV13)
+    }
     out
 }
 
