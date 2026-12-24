@@ -703,11 +703,12 @@ höchstens eine Antwort, einen Handshake gibt es nicht, und kein Paket wird wied
   (13.2), und danach ist er meist wieder Server. Seine Kontakte behält er.
 
 **Port und Adressen**:
-- Der Dienst lauscht auf denselben IPs wie die TCP-Adressen aus `listen` (ohne WebSocket), auf allen
-  mit derselben Portnummer; steht dort keine, auf allen Adressen des Rechners. Sockets für IPv6
-  nehmen nur IPv6 an.
+- Der Dienst lauscht auf denselben IPs wie die Adressen aus `listen`, seit 0.QQQ auch die mit
+  WebSocket, auf allen mit derselben Portnummer; steht dort keine, auf allen Adressen des Rechners.
+  Ein Knoten, der nur auf Loopback lauscht, bleibt also auch hier dort. Sockets für IPv6 nehmen nur
+  IPv6 an.
 - `client` nimmt einen beliebigen Port. `server` und `auto` nehmen `dht.port`, bei `null` die Nummer
-  der ersten TCP-Adresse. `auto` behält ihn in beiden Rollen, damit ein Wechsel der Rolle keinen Port
+  der ersten TCP-Adresse (WebSocket zählt dafür nicht). `auto` behält ihn in beiden Rollen, damit ein Wechsel der Rolle keinen Port
   öffnen oder schließen muss.
 - Ist der Port bei `null` für UDP nicht zu haben, nimmt der Knoten irgendeinen und meldet das
   (`dhtPortTaken`, 11). Das kommt vor: TCP und UDP haben getrennte Ports, und Windows sperrt für beide
@@ -970,8 +971,9 @@ ziel  = SHA-1(m-key)             ; 20 Byte
 - **Feste Größen**: Ein Knoten füllt das Paket auf genau 512 Byte auf, passt es nicht, auf 995. Dazu hängt er
   unter „Additional“ einen TXT-Eintrag mit leerem Namen an (Klasse IN, TTL 0, nur Nullbytes, in Zeichenketten zu
   höchstens 255 Byte), den Leser übergehen. Sonst verriete die Länge, welche Einträge zweier Tage zusammengehören. 995
-  Byte sind mit der Länge davor 999: BEP 44 verlangt von `v` weniger als 1000. Mehr Adressen, als in 995 Byte
-  passen, sind ein Fehler; bei höchstens 16 kommt das nur mit sehr langen Namen vor.
+  Byte sind mit der Länge davor 999: BEP 44 verlangt von `v` weniger als 1000. Passen die Adressen auch in 995 Byte
+  nicht, veröffentlicht der Knoten nichts und sucht auch nicht danach, bis sie sich ändern; `admin.status` sagt es
+  (`too-large`). Bei höchstens 16 Adressen kommt das nur mit sehr langen Namen vor.
 - **Lesen**, in dieser Reihenfolge, jeder Fehler verwirft den Eintrag: `k` ist der erwartete `m-key`; Signatur; Zeit
   (höchstens 5 min in der Zukunft); dann DNS, TXT, Entschlüsseln und Ticket wie bei pkarr. Das Ticket MUSS die
   gesuchte Peer-ID nennen. Das Paket darf 12 bis 996 Byte lang sein, aufgefüllt oder nicht.
@@ -990,10 +992,11 @@ Knoten dort `alone`.
 - **Alles aus diesem Netz ist fremd**. Pakete über 1500 Byte werden verworfen. Beim Lesen von bencode gelten
   höchstens 8 Ebenen, Zahlen von höchstens 16 Ziffern bis ±(2^53 − 1), jede in ihrer einzigen Form, kein doppelter
   Schlüssel, nichts hinter dem Wert; die Reihenfolge der Schlüssel ist egal. Aus einer Antwort zählen höchstens 8 Knoten
-  (`nodes`, je 26 Byte) und ein `token` mit 1 bis 128 Byte. Steht `v` darin, müssen `k` (32 Byte), `sig` (64) und
-  `seq` (nicht negativ) dabei sein. Eine Antwort, die davon abweicht, gilt als Fehler des Gefragten, ebenso `y` = `e`.
+  (`nodes`, je 26 Byte). Ein `token` gilt nur mit 1 bis 128 Byte; ein anderes wird übergangen, der Rest der Antwort
+  zählt. Steht `v` darin, müssen `k` (32 Byte), `sig` (64) und `seq` (nicht negativ) dabei sein. Eine Antwort, die sonst
+  davon abweicht, gilt als Fehler des Gefragten, ebenso `y` = `e`.
 - Kontakte kommen nur mit eigener Antwort in die Tabelle (Regeln aus 2.2 mit IDs von 20 Byte), und gefragt werden nur
-  Adressen aus dem Bereich `public`.
+  Adressen aus dem Bereich `public`. Das prüft der Knoten vor jeder einzelnen Anfrage, woher die Adresse auch kommt.
 
 **Suche**: wie in 2.4 mit einem Pfad, 3 offenen Anfragen und der Vielfalt je /24, aber mit höchstens 200 Anfragen
 und 15 s, höchstens 4 zugleich, und zusammen gehen höchstens 20 Anfragen pro Sekunde hinaus. Weitere warten.
@@ -1009,16 +1012,18 @@ und 15 s, höchstens 4 zugleich, und zusammen gehen höchstens 20 Anfragen pro S
   braucht, und jedes Veröffentlichen beginnt ohnehin mit der Suche danach.
 
 **Startkontakte**: erst die aus `mainline.cache` (11.4), dann, wenn noch keine 8 geantwortet haben, die aus
-`mainline.bootstrap`. Nur dafür stellt der Knoten DNS-Fragen. Antwortet niemand, versucht er es nach 5, 10, 20 … s, dann alle
+`mainline.bootstrap`. Nur dafür stellt der Knoten DNS-Fragen, für alle Namen zugleich und mit einer Frist von 5 s; von den
+Antworten nimmt er die IPv4-Adressen. Antwortet niemand, versucht er es nach 5, 10, 20 … s, dann alle
 10 min wieder. Bleibt eine ganze Suche ohne jede Antwort, leert er seine Tabelle und beginnt von vorn. War 60 min lang keine
 Suche, sucht er ein zufälliges Ziel, damit die Kontakte frisch bleiben.
 
-**Nur auf diesem Rechner**: Lauscht der Knoten nur auf Loopback, geschieht das auch hier. Dann stellt er keine
-DNS-Fragen, fragt nur Loopback-Adressen und veröffentlicht alles aus `announce`.
+**Nur auf diesem Rechner**: Lauscht der Knoten nur auf Loopback, geschieht das auch hier; alle Adressen aus `listen`
+zählen, auch die mit WebSocket. Dann stellt er keine DNS-Fragen, fragt nur Loopback-Adressen, auch wenn `bootstrap`,
+`mainline.cache` oder eine Antwort andere nennt, und veröffentlicht alles aus `announce`.
 
 **Zustand** in `admin.status` (Anhang C, `mainline-status`): `starting`, `ready` und `alone` wie in 2.4; `published`
-ist die Zahl der Knoten, die den letzten Eintrag genommen haben. Ist UDP nach außen gesperrt, steht dort `alone`,
-alles andere läuft weiter.
+ist die Zahl der Knoten, die den letzten Eintrag genommen haben, `too-large` sagt, dass die eigenen Adressen in keinen
+passen. Ist UDP nach außen gesperrt, steht dort `alone`, alles andere läuft weiter.
 
 ## 3. Transport-Framing
 
@@ -6290,7 +6295,8 @@ admin-status = {"version": tstr, "profile": "pq" / "classic", "metadata-level": 
                                                ; verified: geprüfte Kontakte (2.3), null ohne "verify"
                 ? "mainline": mainline-status}                   ; 2.5, nur mit mainline, seit 0.QQQ
 mainline-status = {"state": "starting" / "ready" / "alone", "contacts": uint,
-                "published": uint, "weak-key": bool}   ; weak-key: appKey hat weniger als 20 Zeichen
+                "published": uint, "weak-key": bool,   ; weak-key: appKey hat weniger als 20 Zeichen
+                "too-large": bool}     ; die eigenen Adressen passen in keinen Eintrag
 peer-state   = "idle" / "connecting" / "direct" / "relayed" / "punching" / "backoff" / "closing"   ; 13.1
 peer-info    = {"peer-id": bstr, "address": tstr, "since": uint, "direction": "in" / "out",
                 "open-calls": uint, ? "end": uint,     ; Zeiten in ms; "end" nur mit live
