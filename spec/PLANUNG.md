@@ -6040,7 +6040,14 @@ Entscheid des Nutzers: ein Repository (Monorepo), daraus mehrere Pakete. Bis der
 
 **Entscheid des Nutzers 2026-12-24:** Erst einmal gibt es keine eigene Website, also auch keinen Adressdienst. Der Ordner `website/` bleibt im Repository, online bleiben nur die drei Seiten oben.
 
-Vorschlag, noch nicht entschieden: Die Anleitungen (Einstieg und 11 Beispiele) stehen heute nur in `website/lib/` und `website/content/` und sind auf GitHub nicht als Text lesbar. Ein Skript könnte sie als Markdown nach `docs/` schreiben, aus denselben Quellen wie die Website; die READMEs verweisen dann dorthin. Sinnvoll vor der Alpha.
+**Anleitungen als Textseiten** (vom Nutzer angenommen 2026-12-24, vor der Alpha, nach AK, weil AK.4 die Anleitungen ändert): Der Einstieg und die 11 Anleitungen stehen heute nur im Code der Website und sind auf GitHub nicht als Text lesbar.
+
+| Schritt | Inhalt | Prüfung |
+|---|---|---|
+| TX.1 | `website/scripts/docs.ts` schreibt `docs/en/` und `docs/de/` als Markdown: `start.md` und je Anleitung eine Datei, dazu ein Verzeichnis. Quellen sind dieselben wie für die Website (`website/lib/start.ts`, `lib/examples.ts`, `lib/i18n/`, `content/`), nichts wird doppelt gepflegt. Weitere Sprachen später, wenn jemand sie braucht. | Jeder Schritt, jede Datei und jede Ausgabe einer Anleitung steht auch in der Textseite; Links zeigen auf Dateien im Repository, keiner auf Seiten der Website |
+| TX.2 | `docs/` kommt mit ins Repository. `--check` meldet, wenn eine Seite nicht mehr zu den Quellen passt; `ci.yml` ruft das auf. | Text in `lib/i18n/en.ts` geändert, ohne `docs/` neu zu erzeugen: `--check` ist rot |
+| TX.3 | Die READMEs verweisen auf `docs/`: `README.md`, `js/`, `rust/`, `cli/` auf Englisch, `README.de.md` auf Deutsch. Die Zeile „Step-by-step tutorials will follow on the website“ fällt weg. | Auf GitHub angesehen, alle Links gehen |
+| TX.4 | Lizenz: `docs/` steht wie die übrige Dokumentation unter CC BY 4.0, in `README.md` ergänzt. | – |
 
 **Stufen** (vom Nutzer angenommen 2026-12-24):
 
@@ -6054,12 +6061,13 @@ Vorschlag, noch nicht entschieden: Die Anleitungen (Einstieg und 11 Beispiele) s
 
 **Vorbereiten** (ohne etwas zu veröffentlichen):
 
-1. LZ2: Lizenzen der Abhängigkeiten erzeugen und beilegen.
-2. `"private": true` in `js/` entfernen, Versionen setzen, `RELEASED` in `cli/src/new_files.rs` auf `true`.
-3. Hinweis zur Stufe in `js/`, `rust/`, `cli/`, `go/` und `README.md`.
-4. Befehle zum Installieren in READMEs, Vorlagen und Anleitungen: Auf npm zeigt `latest` bis 2.0.0 auf das alte 1.2.2, ein bloßes `npm install alligator` holt also den Vorgänger. Es muss `alligator@next` heißen. Bei `cargo install` und `go get` ebenso die Version nennen und nachprüfen.
-5. Probelauf: `npm publish --dry-run`, `npm run check:pack`, `cargo publish --workspace --dry-run`, `interop/new.ts` mit den gepackten Paketen statt mit der Arbeitskopie.
-6. Liste für den Nutzer: Konten, Zwei-Faktor, erste Version jeder Crate von Hand, Trusted Publishing, Umgebung `release` in GitHub. Veröffentlichen tut nur der Nutzer; eine veröffentlichte Nummer lässt sich nicht noch einmal vergeben.
+1. Anleitungen als Textseiten (TX.1 bis TX.4, oben).
+2. LZ2: Lizenzen der Abhängigkeiten erzeugen und beilegen.
+3. `"private": true` in `js/` entfernen, Versionen setzen, `RELEASED` in `cli/src/new_files.rs` auf `true`.
+4. Hinweis zur Stufe in `js/`, `rust/`, `cli/`, `go/` und `README.md`.
+5. Befehle zum Installieren in READMEs, Vorlagen und Anleitungen: Auf npm zeigt `latest` bis 2.0.0 auf das alte 1.2.2, ein bloßes `npm install alligator` holt also den Vorgänger. Es muss `alligator@next` heißen. Bei `cargo install` und `go get` ebenso die Version nennen und nachprüfen.
+6. Probelauf: `npm publish --dry-run`, `npm run check:pack`, `cargo publish --workspace --dry-run`, `interop/new.ts` mit den gepackten Paketen statt mit der Arbeitskopie.
+7. Liste für den Nutzer: Konten, Zwei-Faktor, erste Version jeder Crate von Hand, Trusted Publishing, Umgebung `release` in GitHub. Veröffentlichen tut nur der Nutzer; eine veröffentlichte Nummer lässt sich nicht noch einmal vergeben.
 
 ### CI1 GitHub Actions: prüfen und veröffentlichen (geplant 2026-12-22)
 
