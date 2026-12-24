@@ -1,4 +1,4 @@
-# Alligator v2 – Protokoll-Spezifikation (Entwurf 0.139)
+# Alligator v2 – Protokoll-Spezifikation (Entwurf 0.140)
 
 Ziel: sicheres Peer-to-Peer-RPC mit **minimalem Traffic**, nativ implementierbar in
 Rust, Go und JS/TS ohne FFI. Nachfolger von Alligator 1.x (secret-handshake +
@@ -1437,6 +1437,19 @@ einzelnen `PAD` verwenden, wenn er genau passt, sonst zuerst einen leeren (3 Byt
 dann einen mit dem Rest; der Inhalt sind Null-Bytes. Empfänger akzeptieren jede
 Aufteilung und jeden Inhalt. Die `PAD`-Frames stehen am Ende der Nachricht.
 
+Zwei Beispiele über TCP, ohne und mit Padding. Kleine Nachrichten wachsen auf 64 Byte Klartext,
+größere nur um wenige Prozent:
+
+```
+echo("hi") in Stufe 0 (26 Byte) | Länge: 2 | CALL: 8 | MAC: 16
+echo("hi") in Stufe 1 (82 Byte) | Länge: 2 | CALL: 8 | PAD: 56 | MAC: 16
+```
+
+```
+1000 Byte Frames in Stufe 0 (1018 Byte) | Länge: 2 | Frames: 1000 | MAC: 16
+1000 Byte Frames in Stufe 1 (1042 Byte) | Länge: 2 | Frames: 1000 | PAD: 24 | MAC: 16
+```
+
 **Stufe 2**: Jede Seite sendet im festen Takt `T` genau eine Noise-Nachricht mit `S` Byte
 Klartext, auch ohne Daten. Frames warten auf den nächsten Takt. Der Klartext hat in
 dieser Stufe ein eigenes Format:
@@ -2367,6 +2380,22 @@ A ruft `kontakte.put` bei N auf. Daraufhin setzt N `peer(hex:ed017a3f…c901)`,
 `group("admins")`, und `"kontakte.put"` beginnt mit `"kontakte."`. Der Ablauf-Check ist
 erfüllt, also ist der Aufruf **erlaubt**.
 
+Als Ablauf, wenn A zum ersten Mal mit N verbunden ist (Übertragung nach 8.7):
+
+```
+Root                                 A                                    N
+│── Root steht in der Liste der Roots ───────────────────────────────────▶│  (vertraut dem Root, Konfiguration)
+│── Token für A ────────────────────▶│                                    │  (offline, z. B. mit einer Einladung)
+│                                    │── HELLO_I mit token-ref ──────────▶│  (kennt das Token noch nicht)
+│                                    │◀──────────────────────── HELLO_R ──│
+│                                    │── CALL kontakte.put […] ──────────▶│  (stellt den Aufruf zurück, bis das Token geprüft ist)
+│                                    │◀──────── CALL $token [token-ref] ──│
+│                                    │── DONE Token ─────────────────────▶│  (prüft Root, Widerruf, Siegel und holder)
+│                                    │◀───────────────────────── DONE … ──│  (erlaubt über group_prefix("admins", "kontakte."))
+                                  ┄┄┄ nächste Verbindung ┄┄┄
+│                                    │── HELLO_I mit token-ref ──────────▶│  (kennt das Token schon: 17 Byte statt des Tokens)
+```
+
 ### 8.10 Geschlossener Modus (Standard)
 
 Im geschlossenen Modus beantwortet ein Knoten nur Peers, die er **zugelassen** hat.
@@ -2834,6 +2863,20 @@ deshalb nur eine Übergangsoption.
 Alligator v2 ist mit 1.x nicht kompatibel. Alligator 1.x (zuletzt Version 1.2.2) wird nicht mehr
 unterstützt: Seine Versionen sind auf npm als veraltet markiert, sein Repository ist archiviert.
 Die Pakete von v2 beginnen deshalb mit 2.0.0.
+
+Handshake und Zusatzkosten im Vergleich. Bei 1.x kommt zum Handshake noch das ganze Manifest
+dazu, bei jeder Verbindung; seine Größe hängt von den Methoden ab und fehlt darum hier:
+
+```
+1.x: SHS (~320 Byte, ohne Manifest) | SHS: 320
+v2 classic (222 Byte) | Nachricht 1: 151 | Nachricht 2: 67 | Längenpräfixe: 4
+v2 pq (4720 Byte) | Nachricht 1: 2465 | Nachricht 2: 2251 | Längenpräfixe: 4
+```
+
+```
+1.x: drei Nachrichten in drei Chunks (102 Byte) | Box-Stream: 34 | Box-Stream: 34 | Box-Stream: 34
+v2: drei Nachrichten in einem Paket (18 Byte) | Länge: 2 | MAC: 16
+```
 
 ## 11. Verwaltung
 
@@ -3709,9 +3752,14 @@ Ein öffentlich erreichbarer Knoten KANN als Relay dienen, wenn in `node.json`
 | `node.relay.accept` | 3 | `[conn-id]` | wie `node.relay.connect` |
 
 ```
-A ──relay.connect(B)──▶ Relay ──Item [conn-id, A]──▶ B   (B hält relay.reserve offen)
-                        Relay ◀──relay.accept(conn-id)── B
-A ◀═══════ innere Alligator-v2-Verbindung, Ende-zu-Ende verschlüsselt ═══════▶ B
+A                                   Relay                                   B
+│                                     │◀───────── CALL node.relay.reserve ──│  (Reservierung für B, der Aufruf bleibt offen)
+│                                     │── ITEM [0, B] ─────────────────────▶│  (Reservierung bestätigt)
+│── CALL node.relay.connect [B] ─────▶│                                     │  (sucht die Reservierung von B)
+│                                     │── ITEM [7, A] ─────────────────────▶│  (Wunsch von A, conn-id 7)
+│                                     │◀────── CALL node.relay.accept [7] ──│  (verbindet beide Aufrufe)
+│── ITEM bstr ───────────────────────▶│── ITEM bstr ───────────────────────▶│  (unverändert weitergereicht)
+│◀═════════════ innere Verbindung, Ende-zu-Ende verschlüsselt ═════════════▶│
 ```
 
 - Das Relay verbindet die beiden Duplex-Aufrufe und reicht die Items unverändert weiter.

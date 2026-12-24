@@ -7,11 +7,16 @@
 	border-radius: var(--radius);
 }
 
+/* A column for notes, one lane between each two sides (--lanes), a column for notes. */
 .seq-grid {
 	display: grid;
-	grid-template-columns: minmax(4.5rem, 1fr) minmax(10rem, 2.2fr) minmax(4.5rem, 1fr);
+	grid-template-columns: minmax(4.5rem, 1fr) repeat(var(--lanes, 1), minmax(10rem, 2.2fr)) minmax(4.5rem, 1fr);
 	max-width: 46rem;
 	margin: 0 auto;
+}
+
+.seq-wide .seq-grid {
+	max-width: 64rem;
 }
 
 .seq-side {
@@ -45,11 +50,41 @@
 	border-top: 1.5px solid var(--muted);
 }
 
-.seq-lane::after {
+.seq-lane::after,
+.seq-tip {
 	content: "";
 	position: absolute;
 	top: calc(50% - 5px);
 	border: 5px solid transparent;
+}
+
+/* Two lanes side by side share the lifeline between them. */
+.seq-lane + .seq-lane {
+	border-inline-start: 0;
+}
+
+/* The lifeline of a side that an arrow or a break passes. */
+.seq-mid {
+	position: absolute;
+	top: 0;
+	bottom: 0;
+	border-left: 1.5px dotted var(--border-strong);
+}
+
+/* A side between two others, on its lifeline. */
+.seq-inner {
+	position: absolute;
+	top: 0;
+	right: 0;
+	z-index: 2;
+	transform: translateX(50%);
+	white-space: nowrap;
+}
+
+/* A lane without an arrow in this row, maybe with a note. */
+.seq-idle::before,
+.seq-idle::after {
+	content: none;
 }
 
 /* Above the first frame and below the last the dotted lines go on a little, without an arrow. */
@@ -69,10 +104,23 @@
 	border-left: 9px solid var(--muted);
 }
 
-.seq-to-left::after {
+.seq-to-left::after,
+.seq-tip {
 	left: 0;
 	border-left: 0;
 	border-right: 9px solid var(--muted);
+}
+
+/* A connection in both directions, such as the inner connection through a relay. */
+.seq-both::before {
+	top: calc(50% - 2px);
+	border-top: 4px double var(--muted);
+}
+
+.seq-both::after {
+	right: 0;
+	border-right: 0;
+	border-left: 9px solid var(--muted);
 }
 
 .seq-frame {
@@ -89,7 +137,20 @@
 }
 
 .seq-word {
-	white-space: nowrap;
+	display: inline-block;
+	max-width: 100%;
+	overflow-wrap: anywhere;
+}
+
+.seq-plain {
+	font-family: inherit;
+}
+
+.seq-caption {
+	position: absolute;
+	top: calc(50% + 0.95rem);
+	font-size: 0.75rem;
+	color: var(--muted);
 }
 
 .seq-frame b {
@@ -168,7 +229,16 @@
 
 	/* The sides are as wide as their names at least, which stay on one line. */
 	.seq-grid {
-		grid-template-columns: minmax(min-content, 1fr) minmax(8.5rem, 2.6fr) minmax(min-content, 1fr);
+		grid-template-columns: minmax(min-content, 1fr) repeat(var(--lanes, 1), minmax(8.5rem, 2.6fr)) minmax(min-content, 1fr);
+	}
+
+	/* With more than two sides the drawing keeps its width and scrolls sideways. */
+	.seq-wide {
+		overflow-x: auto;
+	}
+
+	.seq-wide .seq-grid {
+		min-width: 36rem;
 	}
 
 	.seq-side {
