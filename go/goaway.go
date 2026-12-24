@@ -111,7 +111,21 @@ func onGoaway(c *RPCConn, args []any) {
 	hook := goingAwayHook(c, !c.goawaySent)
 	c.mu.Unlock()
 	hook()
+	refuseHopeless(c)
 	startClosing(c, 0, 0)
+}
+
+// refuseHopeless: the other side has said $goaway and nothing runs anymore that could admit it
+// (8.10), so its waiting calls get 421 now. Otherwise they would keep the connection open until the
+// admission deadline.
+func refuseHopeless(c *RPCConn) {
+	c.mu.Lock()
+	var waiting []Frame
+	if c.goawayRecv && !c.admitted && c.admitting == 0 {
+		waiting = takeWaiting(c, CodeGoingAway)
+	}
+	c.mu.Unlock()
+	sendAll(c, waiting)
 }
 
 // goneAway: the first $goaway of either side (c.mu is locked). The connection counts as

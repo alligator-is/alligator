@@ -59,6 +59,14 @@ export function refuseWaiting(c: RpcConn, code: number): void {
 	}
 }
 
+/**
+ * The other side has said `$goaway` and nothing runs anymore that could admit it (8.10): its waiting
+ * calls get 421 now. Otherwise they would keep the connection open until the admission deadline.
+ */
+export function refuseHopeless(c: RpcConn): void {
+	if (c.goawayRecv !== undefined && !c.admitted && c.admitting === 0) refuseWaiting(c, CODE.goingAway);
+}
+
 /** Bytes of ITEMs not yet taken on the connection (SPEC 6.5). */
 export function bufferedBytes(c: RpcConn): number {
 	return c.buffered;
@@ -164,6 +172,7 @@ export function onGoaway(c: RpcConn, args: Value[]): void {
 		c.onGoingAway?.();
 	}
 	for (const w of c.waiters.splice(0)) w(); // calls waiting for a slot fail with 421
+	refuseHopeless(c);
 	startClosing(c, DEFAULT_DRAIN_GRACE_MS);
 }
 

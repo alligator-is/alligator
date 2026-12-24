@@ -3,7 +3,7 @@
 use crate::callstate::{CallEvent, call_active, new_call_state};
 use crate::cbor::Value;
 use crate::frames::{Frame, decode_frames, encode_frames};
-use crate::goaway::on_goaway;
+use crate::goaway::{on_goaway, refuse_hopeless};
 use crate::manifest::{
     FIRST_APP_METHOD_ID, KIND_INPUT, KIND_NOTIFY, METHOD_DESCRIBE, METHOD_MANIFEST, METHOD_PRESENT,
     METHOD_TOKEN,
@@ -229,6 +229,8 @@ pub(crate) fn handle_call(
                 held: 0,
                 started: false,
             });
+            drop(st);
+            refuse_hopeless(c);
             return true;
         }
         full

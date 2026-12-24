@@ -15,7 +15,6 @@ import (
 	"container/list"
 	"context"
 	"encoding/hex"
-	"errors"
 	"net"
 	"os"
 	"path/filepath"
@@ -23,7 +22,6 @@ import (
 	"slices"
 	"sort"
 	"sync"
-	"sync/atomic"
 	"time"
 )
 
@@ -335,20 +333,33 @@ func startAccess(c *RPCConn) {
 			flushPending(c)
 		})
 	}
+	done := admitting(c)
 	go func() {
-		away := loadTokens(context.Background(), c, refs)
+		defer done()
+		loadTokens(context.Background(), c, refs)
 		c.mu.Lock()
 		c.helloLoad = false
 		c.mu.Unlock()
 		close(c.helloToks)
 		if admissible(a, peer) {
 			admit(c)
-		} else if away {
-			// it goes away and its tokens can no longer be fetched: its waiting calls get 421 now
-			SendGoaway(c, GoawayEnd)
 		}
 		flushPending(c)
 	}()
+}
+
+// admitting: something begins that may admit the peer. Until the function returned is called, the
+// waiting calls of a peer that goes away stay.
+func admitting(c *RPCConn) (done func()) {
+	c.mu.Lock()
+	c.admitting++
+	c.mu.Unlock()
+	return func() {
+		c.mu.Lock()
+		c.admitting--
+		c.mu.Unlock()
+		refuseHopeless(c)
+	}
 }
 
 // refuse: own outgoing connection after the deadline without admission (8.10). It stays
@@ -419,13 +430,12 @@ func flushPending(c *RPCConn) {
 
 // loadTokens loads tokens for the refs: from the store or with $token from the peer (hash
 // checked, 8.7), then AddToken. At most TokensPerPeer refs; errors of single tokens
-// do not count. True: $token ended with 421, one side goes away.
-func loadTokens(ctx context.Context, c *RPCConn, refs [][]byte) bool {
+// do not count.
+func loadTokens(ctx context.Context, c *RPCConn, refs [][]byte) {
 	a := c.cfg.Access
 	if n := a.Authorizer.limits.TokensPerPeer; len(refs) > n {
 		refs = refs[:n]
 	}
-	var away atomic.Bool
 	var wg sync.WaitGroup
 	for _, ref := range refs {
 		if len(ref) != 16 {
@@ -439,10 +449,6 @@ func loadTokens(ctx context.Context, c *RPCConn, refs [][]byte) bool {
 			if !ok {
 				v, err := Invoke(ctx, c, MethodToken, []any{ref})
 				if err != nil {
-					var ce *CallError
-					if errors.As(err, &ce) && ce.Code == CodeGoingAway {
-						away.Store(true)
-					}
 					return
 				}
 				if b, ok = BundleFromValue(v); !ok {
@@ -469,7 +475,6 @@ func loadTokens(ctx context.Context, c *RPCConn, refs [][]byte) bool {
 		}()
 	}
 	wg.Wait()
-	return away.Load()
 }
 
 // learnPQKeys: if the authorizer knows a new ML-DSA key, the revocation
@@ -530,6 +535,7 @@ func presentAnswer(ctx context.Context, c *RPCConn, args []any) (any, error) {
 	if a == nil {
 		return nil, nil
 	}
+	defer admitting(c)()
 	loadTokens(ctx, c, refs)
 	if admissible(a, []byte(c.Peer)) {
 		admit(c)
@@ -671,6 +677,7 @@ func resumeAdmission(c *RPCConn) {
 func inviteAnswer(ctx context.Context, c *RPCConn, args []any) (any, error) {
 	restAdmission(c, InviteRestMax)
 	defer restDone(c)
+	defer admitting(c)()
 	v, b, err := c.cfg.Invite(ctx, InviteQuery{Peer: c.Peer, From: inviteFrom(c), Args: args})
 	if err != nil {
 		return nil, err

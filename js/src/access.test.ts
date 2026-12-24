@@ -5,16 +5,17 @@ import { join } from "node:path";
 import type { AddressInfo } from "node:net";
 import { test } from "node:test";
 import { createAccess, createTokenStore, storeGet, storePut, tokenRefsOf, type Access } from "./access.ts";
-import { addToken, createAuthorizer, peerTokenCount, revoke, tokenRef, type TokenBundle } from "./authorizer.ts";
+import { createAuthorizer, peerTokenCount, revoke, tokenRef, type TokenBundle } from "./authorizer.ts";
 import { toHex } from "./bytes.ts";
+import type { Value } from "./cbor.ts";
 import { decodeFrames, encodeFrames, type Frame } from "./frames.ts";
 import { createIdentity } from "./identity.ts";
 import { serveNode } from "./limits.ts";
 import { KIND, METHOD } from "./manifest.ts";
 import type { HandshakeConfig } from "./noise.ts";
 import { createRoot, inspectToken, issueToken } from "./roots.ts";
-import { admitIfTokens } from "./rpc-access.ts";
-import { bufferedBytes, closeRpc, CODE, createService, describe, GOAWAY, goawayRpc, invoke, invokeName, openCalls, isCallError, openStream, presentTokens, serveRpc, streamCancel, streamCloseSend, streamResult, streamSend, type RpcConn, type ServiceMethod } from "./rpc.ts";
+import { bufferedBytes, closeRpc, CODE, createService, describe, GOAWAY, goawayRpc, invoke, invokeName, openCalls, isCallError, openStream, presentTokens, serveRpc, streamCancel, streamCloseSend, streamResult, streamSend, type InviteHook, type RpcConn, type ServiceMethod } from "./rpc.ts";
+import { bundleValue } from "./token.ts";
 import { connectHello, recv, send, type AcceptOptions } from "./transport.ts";
 
 type T = { after: (f: () => void) => void };
@@ -37,8 +38,8 @@ async function access(o: { mode?: "closed" | "open"; dir?: string; admissionMs?:
 	return createAccess(az, { mode: o.mode, store: createTokenStore(o.dir), admissionMs: o.admissionMs ?? 2000 });
 }
 
-async function start(t: T, a: Access, conns: RpcConn[] = [], svc = service): Promise<number> {
-	const node = serveNode(svc, { accept: acceptOpts, rpc: { access: a }, onConn: (c) => conns.push(c) });
+async function start(t: T, a: Access, conns: RpcConn[] = [], svc = service, invite?: InviteHook): Promise<number> {
+	const node = serveNode(svc, { accept: acceptOpts, rpc: { access: a, ...(invite ? { invite } : {}) }, onConn: (c) => conns.push(c) });
 	await new Promise<void>((r) => node.listen(0, "127.0.0.1", r));
 	t.after(() => {
 		for (const c of conns) closeRpc(c);
@@ -90,49 +91,80 @@ test("access: closed mode defers calls, $present admits", async (t) => {
 	assert.equal(await p, "later");
 });
 
+async function until(cond: () => boolean): Promise<void> {
+	for (const end = Date.now() + 3000; !cond(); ) {
+		assert.ok(Date.now() < end, "not in time");
+		await new Promise((r) => setTimeout(r, 5));
+	}
+}
+
 test("access: $goaway loses no deferred call (6.6, 8.10)", async (t) => {
-	const a = await access();
 	const conns: RpcConn[] = [];
-	const port = await start(t, a, conns);
-	const until = async (cond: () => boolean) => {
-		for (const end = Date.now() + 3000; !cond(); ) {
-			assert.ok(Date.now() < end, "not in time");
-			await new Promise((r) => setTimeout(r, 5));
-		}
-	};
+	let redeemed = (_: { value: Value; bundle: TokenBundle }) => {};
+	const port = await start(t, await access(), conns, service, () => new Promise((r) => (redeemed = r)));
 	// the own $goaway: the call did not run and may be repeated elsewhere
 	const c = await dial(t, port, []);
 	const refused = assert.rejects(invoke(c, 8, ["a"]), (e) => codeOf(e) === CODE.goingAway);
 	await until(() => conns.length === 1 && openCalls(conns[0]!) === 1);
 	await goawayRpc(conns[0]!, GOAWAY.duplicate);
 	await refused;
-	// the $goaway of the caller: its call still runs
+	// the $goaway of the caller while its $invite runs: its call still runs
 	const c2 = await dial(t, port, []);
+	const invited = invoke(c2, METHOD.invite, []);
 	const answer = invoke(c2, 8, ["b"]);
-	await until(() => conns.length === 2 && openCalls(conns[1]!) === 1);
+	await until(() => conns.length === 2 && openCalls(conns[1]!) === 2);
 	const done = goawayRpc(c2, GOAWAY.duplicate);
 	await until(() => conns[1]!.goawayRecv !== undefined);
-	assert.equal(addToken(a.authorizer, client, await echoToken()), "ok");
-	admitIfTokens(conns[1]!);
-	assert.equal(await answer, "b");
+	redeemed({ value: "welcome", bundle: await echoToken() });
+	assert.deepEqual(await Promise.all([invited, answer]), ["welcome", "b"]);
 	await done;
 });
 
-test("access: $goaway before the tokens were fetched: a waiting call gets 421 at once (DX18)", async (t) => {
-	// `$token` is answered with 421: the caller will not be admitted here, so it need not wait for the deadline
-	const port = await start(t, await access({ admissionMs: 5000 }));
-	const sc = await connectHello({ host: "127.0.0.1", port }, clientCfg, { features: 0n, manifestHash: service.manifestHash, tokenRefs: tokenRefsOf([await echoToken()]) });
-	t.after(() => sc.socket.destroy());
-	const say = (...fs: Frame[]) => send(sc, encodeFrames(fs));
-	say({ type: "call", id: 1, method: 8, args: ["a"] }, { type: "notify", method: METHOD.goaway, args: [GOAWAY.duplicate] });
-	const late = setTimeout(() => sc.socket.destroy(), 3000);
-	t.after(() => clearTimeout(late));
-	for (;;) {
-		for (const f of decodeFrames(await recv(sc))) {
-			if (f.type === "call") say({ type: "error", id: f.id, code: CODE.goingAway }); // $token
-			else if (f.type !== "notify" && f.type !== "pad" && f.id === 1) return assert.deepEqual(f, { type: "error", id: 1, code: CODE.goingAway });
-		}
+test("access: a stranger that goes away does not stay until the deadline (6.6, 8.10, DX20)", async (t) => {
+	const conns: RpcConn[] = [];
+	const port = await start(t, await access({ admissionMs: 5000 }), conns);
+	const t0 = Date.now();
+	for (let i = 1; i <= 6; i++) {
+		const c = await dial(t, port, []);
+		const refused = assert.rejects(invoke(c, 8, ["a"]), (e) => codeOf(e) === CODE.goingAway);
+		await until(() => conns.length === i && openCalls(conns[i - 1]!) === 1);
+		await goawayRpc(c, GOAWAY.end);
+		await refused;
+		await until(() => conns.every((s) => s.closed));
 	}
+	assert.ok(Date.now() - t0 < 4000, "all six before the first deadline");
+});
+
+test("access: $goaway while the tokens are fetched (6.6, 8.10, DX18)", async (t) => {
+	const conns: RpcConn[] = [];
+	const port = await start(t, await access({ admissionMs: 5000 }), conns);
+	const token = await echoToken();
+	const call: Frame = { type: "call", id: 1, method: 8, args: ["a"] };
+	const goaway: Frame = { type: "notify", method: METHOD.goaway, args: [GOAWAY.duplicate] };
+	/** The answer to call 1; a call of the node (`$token`) is answered with the frames of `onCall`. */
+	const answer = async (first: Frame[], onCall: (id: number) => Frame[], refs = tokenRefsOf([token])): Promise<Frame> => {
+		const sc = await connectHello({ host: "127.0.0.1", port }, clientCfg, { features: 0n, manifestHash: service.manifestHash, tokenRefs: refs });
+		t.after(() => sc.socket.destroy());
+		const say = (fs: Frame[]) => send(sc, encodeFrames(fs));
+		say(first);
+		const late = setTimeout(() => sc.socket.destroy(), 3000);
+		t.after(() => clearTimeout(late));
+		for (;;) {
+			for (const f of decodeFrames(await recv(sc))) {
+				if (f.type === "call") say(onCall(f.id));
+				else if (f.type !== "notify" && f.type !== "pad" && f.id === 1) return f;
+			}
+		}
+	};
+	// before the node has asked for the token: it will not be admitted, so its call need not wait for the deadline
+	const refused = { type: "error", id: 1, code: CODE.goingAway };
+	assert.deepEqual(await answer([call, goaway], () => []), refused);
+	assert.deepEqual(await answer([call], (id) => [goaway, { type: "error", id, code: CODE.goingAway }]), refused);
+	// the call comes after the $goaway, and a call of the node keeps the connection open
+	void until(() => conns.length === 3).then(() => invoke(conns[2]!, 8, [])).catch(() => {});
+	assert.deepEqual(await answer([{ type: "call", id: 3, method: METHOD.ping, args: [] }], () => [goaway, call], []), refused);
+	// the token is on its way: the call runs
+	assert.deepEqual(await answer([call], (id) => [goaway, { type: "done", id, result: bundleValue(token) }]), { type: "done", id: 1, result: "a" });
 });
 
 test("access: what arrives for a deferred call is kept, a cancelled one never runs (6.2, 8.10)", async (t) => {

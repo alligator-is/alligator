@@ -97,6 +97,14 @@ async fn start_with(
     a: Arc<Access>,
     svc: Arc<Service>,
 ) -> (String, mpsc::UnboundedReceiver<RpcConn>) {
+    start_inviting(a, svc, None).await
+}
+
+async fn start_inviting(
+    a: Arc<Access>,
+    svc: Arc<Service>,
+    invite: Option<InviteHook>,
+) -> (String, mpsc::UnboundedReceiver<RpcConn>) {
     let ln = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = ln.local_addr().unwrap().to_string();
     let (tx, rx) = mpsc::unbounded_channel::<RpcConn>();
@@ -118,6 +126,7 @@ async fn start_with(
         limits: DEFAULT_LIMITS,
         rpc: Arc::new(move || RpcConfig {
             access: Some(a.clone()),
+            invite: invite.clone(),
             ..RpcConfig::default()
         }),
         on_conn: Some(Arc::new(move |c| {
@@ -227,59 +236,156 @@ async fn closed_mode_defers_present_admits() {
     assert_eq!(call.await.unwrap(), Ok(Value::Text("later".into())));
 }
 
+async fn until(what: &str, cond: impl Fn() -> bool) {
+    for _ in 0..600 {
+        if cond() {
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
+    panic!("{what}: not in time");
+}
+
+fn spawn_invoke(
+    c: &RpcConn,
+    method: u64,
+    args: Vec<Value>,
+) -> tokio::task::JoinHandle<Result<Value, CallError>> {
+    let c = c.clone();
+    tokio::spawn(async move { invoke(&c, method, args).await })
+}
+
+fn text(s: &str) -> Value {
+    Value::Text(s.into())
+}
+
 /// `$goaway` loses no deferred call (6.6, 8.10).
 #[tokio::test]
 async fn goaway_loses_no_deferred_call() {
     let svc = service();
+    let redeemed = Arc::new(tokio::sync::Notify::new());
+    let wait = redeemed.clone();
+    let invite: InviteHook = Arc::new(move |_| {
+        let wait = wait.clone();
+        Box::pin(async move {
+            wait.notified().await;
+            Ok((text("welcome"), token(&id(&S1), &["echo"])))
+        })
+    });
     let a = access(false, None, Duration::from_secs(2));
-    let (addr, mut conns) = start_with(a.clone(), svc.clone()).await;
-    let call = |c: &RpcConn, arg: &str| {
-        let (c, args) = (c.clone(), vec![Value::Text(arg.into())]);
-        tokio::spawn(async move { invoke(&c, 8, args).await })
-    };
-    async fn until(what: &str, cond: impl Fn() -> bool) {
-        for _ in 0..600 {
-            if cond() {
-                return;
-            }
-            tokio::time::sleep(Duration::from_millis(5)).await;
-        }
-        panic!("{what}: not in time");
-    }
+    let (addr, mut conns) = start_inviting(a, svc.clone(), Some(invite)).await;
     let duplicate = |c: &RpcConn| goaway_rpc(c, GOAWAY_DUPLICATE, DEFAULT_DRAIN_GRACE, None);
     // the own $goaway: the call did not run and may be repeated elsewhere
     let c = dial(&addr, &svc, vec![], vec![]).await;
-    let refused = call(&c, "a");
+    let refused = spawn_invoke(&c, 8, vec![text("a")]);
     let server = conns.recv().await.unwrap();
     until("call waits", || open_calls(&server) == 1).await;
     duplicate(&server);
     assert_eq!(code(refused.await.unwrap()), CODE_GOING_AWAY);
     rpc_done(&server).await;
-    // the $goaway of the caller: its call still runs
+    // the $goaway of the caller while its $invite runs: its call still runs
     let c = dial(&addr, &svc, vec![], vec![]).await;
-    let answer = call(&c, "b");
+    let invited = spawn_invoke(&c, METHOD_INVITE, vec![]);
+    let answer = spawn_invoke(&c, 8, vec![text("b")]);
     let server = conns.recv().await.unwrap();
-    until("call waits", || open_calls(&server) == 1).await;
+    until("call waits", || open_calls(&server) == 2).await;
     duplicate(&c);
     until("$goaway", || goaway_received(&server).is_some()).await;
-    let peer = id(&S1);
-    let added = add_token(
-        &mut a.authorizer.lock().unwrap(),
-        &peer.0,
-        &token(&peer, &["echo"]),
-    );
-    assert_eq!(added, AddResult::Ok);
-    admit_if_tokens(&server);
-    assert_eq!(answer.await.unwrap(), Ok(Value::Text("b".into())));
+    redeemed.notify_one();
+    assert_eq!(invited.await.unwrap(), Ok(text("welcome")));
+    assert_eq!(answer.await.unwrap(), Ok(text("b")));
     rpc_done(&c).await;
 }
 
-/// Whoever says `$goaway` before its tokens were fetched answers `$token` with 421: it will not be
-/// admitted here, so its waiting call gets 421 at once instead of the end of the deadline (DX18).
+/// A stranger that goes away does not stay until the deadline (6.6, 8.10, DX20).
 #[tokio::test]
-async fn goaway_before_the_tokens_were_fetched() {
+async fn a_stranger_that_goes_away_does_not_stay() {
     let svc = service();
-    let addr = start(access(false, None, Duration::from_secs(5)), svc.clone()).await;
+    let a = access(false, None, Duration::from_secs(5));
+    let (addr, mut conns) = start_with(a, svc.clone()).await;
+    let all = async {
+        for _ in 0..6 {
+            let c = dial(&addr, &svc, vec![], vec![]).await;
+            let refused = spawn_invoke(&c, 8, vec![text("a")]);
+            let server = conns.recv().await.unwrap();
+            until("call waits", || open_calls(&server) == 1).await;
+            goaway_rpc(&c, GOAWAY_END, DEFAULT_DRAIN_GRACE, None);
+            assert_eq!(code(refused.await.unwrap()), CODE_GOING_AWAY);
+            rpc_done(&c).await;
+            rpc_done(&server).await;
+        }
+    };
+    let in_time = tokio::time::timeout(Duration::from_secs(4), all).await;
+    in_time.expect("all six before the first deadline");
+}
+
+/// `$goaway` while the tokens are fetched (6.6, 8.10, DX18): without them the caller will not be
+/// admitted, so its call gets 421 at once instead of the end of the deadline. If the token is on
+/// its way, the call runs.
+#[tokio::test]
+async fn goaway_while_the_tokens_are_fetched() {
+    let svc = service();
+    let a = access(false, None, Duration::from_secs(5));
+    let (addr, mut conns) = start_with(a, svc.clone()).await;
+    let tok = token(&id(&S1), &["echo"]);
+    let refs = || vec![token_ref(&tok.token)];
+    let goaway = || Frame::Notify {
+        method: METHOD_GOAWAY,
+        args: vec![Value::Int(GOAWAY_DUPLICATE as i128)],
+    };
+    let away = |id| Frame::Error {
+        id,
+        code: CODE_GOING_AWAY,
+        message: None,
+    };
+    let done = |id, result| Frame::Done {
+        id,
+        result: Some(result),
+    };
+    let call = Frame::Call {
+        id: 1,
+        method: 8,
+        args: vec![text("a")],
+    };
+    // before the node has asked for the token
+    let first = vec![call.clone(), goaway()];
+    assert_eq!(
+        answer(&addr, &svc, refs(), first, |_| vec![]).await,
+        away(1)
+    );
+    let refused = answer(&addr, &svc, refs(), vec![call.clone()], |id| {
+        vec![goaway(), away(id)]
+    });
+    assert_eq!(refused.await, away(1));
+    // the call comes after the $goaway, and a call of the node keeps the connection open
+    for _ in 0..2 {
+        conns.recv().await.unwrap();
+    }
+    tokio::spawn(async move { invoke(&conns.recv().await.unwrap(), 8, vec![]).await });
+    let ping = Frame::Call {
+        id: 3,
+        method: METHOD_PING,
+        args: vec![],
+    };
+    let late = answer(&addr, &svc, vec![], vec![ping], |_| {
+        vec![goaway(), call.clone()]
+    });
+    assert_eq!(late.await, away(1));
+    // the token is on its way: the call runs
+    let runs = answer(&addr, &svc, refs(), vec![call.clone()], |id| {
+        vec![goaway(), done(id, bundle_value(&tok))]
+    });
+    assert_eq!(runs.await, done(1, text("a")));
+}
+
+/// The answer to call 1; a call of the node (`$token`) is answered with the frames of `on_call`.
+async fn answer(
+    addr: &str,
+    svc: &Arc<Service>,
+    refs: Vec<Vec<u8>>,
+    first: Vec<Frame>,
+    on_call: impl Fn(u64) -> Vec<Frame>,
+) -> Frame {
     let sid = id(&S2);
     let cfg = HandshakeConfig {
         profile: Profile::Classic,
@@ -292,43 +398,24 @@ async fn goaway_before_the_tokens_were_fetched() {
     };
     let hello = Hello {
         manifest_hash: svc.manifest_hash.clone(),
-        token_refs: vec![token_ref(&token(&id(&S1), &["echo"]).token)],
+        token_refs: refs,
         ..Hello::default()
     };
-    let mut sc = connect_hello(&addr, &cfg, &hello).await.unwrap();
-    let first = [
-        Frame::Call {
-            id: 1,
-            method: 8,
-            args: vec![Value::Text("a".into())],
-        },
-        Frame::Notify {
-            method: METHOD_GOAWAY,
-            args: vec![Value::Int(GOAWAY_DUPLICATE as i128)],
-        },
-    ];
+    let mut sc = connect_hello(addr, &cfg, &hello).await.unwrap();
     send(&mut sc, &encode_frames(&first).unwrap())
         .await
         .unwrap();
-    let away = |id| Frame::Error {
-        id,
-        code: CODE_GOING_AWAY,
-        message: None,
-    };
     let end = tokio::time::Instant::now() + Duration::from_secs(3);
     loop {
         let msg = tokio::time::timeout_at(end, recv(&mut sc)).await;
         let msg = msg.expect("no answer to the waiting call").unwrap();
         for f in decode_frames(&msg).unwrap() {
             match f {
-                // $token
                 Frame::Call { id, .. } => {
-                    let b = encode_frames(&[away(id)]).unwrap();
+                    let b = encode_frames(&on_call(id)).unwrap();
                     send(&mut sc, &b).await.unwrap();
                 }
-                Frame::Error { id: 1, .. } | Frame::Done { id: 1, .. } => {
-                    return assert_eq!(f, away(1));
-                }
+                Frame::Error { id: 1, .. } | Frame::Done { id: 1, .. } => return f,
                 _ => {}
             }
         }

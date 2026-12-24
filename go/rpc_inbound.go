@@ -157,6 +157,7 @@ func handleCall(c *RPCConn, f Frame, held []Frame) bool {
 	if ((!c.admitted && guest == "") || c.helloLoad) && !tokenMethod && f.Method != MethodPing {
 		c.pending = append(c.pending, &waitingCall{call: f})
 		c.mu.Unlock()
+		refuseHopeless(c)
 		return true
 	}
 	var m ServiceMethod

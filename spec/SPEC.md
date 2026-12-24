@@ -1688,7 +1688,8 @@ unterwegs ist. Es ist ein `NOTIFY` mit einem Grund, höchstens eines je Richtung
   Richtungen gehen normal zu Ende. Zurückgestellte Aufrufe (8.7, 8.10) liefen noch nicht: Sie
   bekommen mit dem eigenen `$goaway` sofort `ERROR 421` (seit 0.129).
 - **Nach dem `$goaway` der Gegenseite** bedient sie deren Aufrufe weiter, bis sie selbst
-  `$goaway` sagt.
+  `$goaway` sagt. Zurückgestellte bekommen `ERROR 421`, wenn die Gegenseite nicht mehr zugelassen werden
+  kann (8.10, seit 0.QQQ).
 - In beiden Fällen beginnt sie auf dieser Verbindung nichts Neues: Eigene neue Aufrufe enden
   lokal mit `421`, auch solche, die noch auf einen freien Platz warten (6.5). Nur der eigene
   `$ping` (5) geht weiter. Das gilt auch, wenn die Verbindung nach dem `$goaway` schon zu ist (seit
@@ -2354,9 +2355,11 @@ Beschreibungen ausspähen kann.
   die ersten Items sofort senden (6.3) und weiß nicht, dass der Aufruf wartet. Bis dahin zählt es
   gegen das Byte-Budget (6.5). Bricht er ab (`ERROR`), antwortet der Knoten gleich mit `ERROR 499`
   (6.2), und der Aufruf läuft nie.
-- **Tokens nicht mehr zu holen** (seit 0.QQQ): Hat der Peer schon `$goaway` gesagt, endet `$token` mit
-  `421`. Ist er dann nicht zugelassen, sagt auch der Knoten `$goaway`, und die zurückgestellten Aufrufe
-  bekommen sofort `ERROR 421` (6.6). Vorher warteten sie bis zum Ende der Frist und endeten mit `502`.
+- **Ein Peer geht, bevor er zugelassen ist** (seit 0.QQQ): Hat er `$goaway` gesagt (6.6) und läuft nichts
+  mehr, das ihn noch zulassen könnte, bekommen seine zurückgestellten Aufrufe sofort `ERROR 421`. Zulassen
+  können ihn das Laden der Tokens aus dem HELLO, `$present` und `$invite`; so lange warten die Aufrufe
+  weiter. Sonst hielten sie die Verbindung bis zum Ende der Frist offen: Ein Fremder, der ein paar Mal
+  hintereinander ein Relay fragt, käme an die Grenze von 4 Verbindungen je Peer (9.2).
 - Zurückgestellte Aufrufe zählen gegen die offenen eingehenden Aufrufe (6.5, sonst
   `ERROR 429`) und gegen die Regel, dass eine ID nicht doppelt aktiv sein darf (5.1).
   Nach der Zulassung bearbeitet der Knoten sie in der Reihenfolge des Eingangs. Ein
@@ -5849,11 +5852,14 @@ mit eigenen Netzen, Routern und NATs (`node interop/docker-nat.ts dht`): 21 Serv
 - Hinter einem NAT starten 30 Clients zugleich und sind sofort auffindbar, mit den Grenzen je IP aus 9.2.
 - Nicht geprüft: macOS, das echte Internet, IPv6 zwischen Rechnern, mehr als 21 Server.
 
-Im Code geprüft (0.QQQ, 2026-12-24; PLANUNG DX18, DX19), in TypeScript, Go und Rust:
+Im Code geprüft (0.QQQ, 2026-12-24; PLANUNG DX18, DX19, DX20), in TypeScript, Go und Rust:
 - Ein Knoten mit wenigen Kontakten fragt auch Startkontakte, die er verloren hat; einer mit genug Kontakten
   tut es nach 1 h.
 - Ein Aufruf auf einer Verbindung, die mit `$goaway` endete, bekommt `421`, nach einem Abbruch `502`.
-- Wer `$goaway` sagt, bevor sein Token geholt ist, bekommt für wartende Aufrufe sofort `421`.
+- Wer `$goaway` sagt, bevor er zugelassen ist, bekommt für wartende Aufrufe sofort `421`; ist sein Token noch
+  unterwegs oder läuft sein `$invite`, laufen sie danach. Ein Fremder fragt sechsmal hintereinander, und
+  beim Knoten bleibt keine Verbindung offen.
+- Einladungen in Docker (`node interop/docker-nat.ts invite`), wieder alle 69 Szenarien.
 - Go, Rust: Die Verbindung wartet auf eine Antwort, die noch nicht gesendet ist; Go: Das eigene `$goaway`
   überholt keinen `CALL`.
 - Go: 12 Paare von Knoten rufen einander immer im selben Augenblick auf und trennen danach, 23 040 Aufrufe.
@@ -6210,7 +6216,7 @@ present-args    = [[* token-ref]]
 
 ## Anhang D: Änderungen
 
-### 0.134 → 0.QQQ (Aufrufe beim Abbau einer Verbindung, verlorene Kontakte der DHT, PLANUNG DX18, DX19)
+### 0.134 → 0.QQQ (Aufrufe beim Abbau einer Verbindung, verlorene Kontakte der DHT, PLANUNG DX18, DX19, DX20)
 
 Formate und Zeiten auf der Leitung bleiben gleich; Knoten mit 0.134 und 0.QQQ verstehen sich.
 
@@ -6218,8 +6224,9 @@ Formate und Zeiten auf der Leitung bleiben gleich; Knoten mit 0.134 und 0.QQQ ve
   Verbindung schon zu ist. Vorher `502`, und `nodeCall` wiederholte ihn nicht.
 - **6.6**: Das eigene `$goaway` überholt keinen eigenen `CALL`, und die Verbindung schließt erst, wenn alle
   Antworten unterwegs sind. Betraf Go und Rust.
-- **8.10**: Ist das Token eines Peers nach seinem `$goaway` nicht mehr zu holen, bekommen seine wartenden
-  Aufrufe sofort `421` statt nach bis zu 10 s `502`.
+- **6.6, 8.10**: Geht ein Peer mit `$goaway`, bevor er zugelassen ist, bekommen seine wartenden Aufrufe sofort
+  `421` statt nach bis zu 10 s `502`, sobald ihn nichts mehr zulassen kann. Vorher hielten sie die Verbindung
+  offen; nach vier Versuchen kam ein Gast nicht mehr zum Relay (seit 0.129; PLANUNG DX20).
 - **2.4**: Wer Kontakte verloren hat, fragt seine Startkontakte wieder, mit wenigen Kontakten bei jeder
   weiteren Suche, sonst einmal je Stunde. Vorher blieben zwei Teile eines Netzes getrennt.
 - **2.4**: Genauer gesagt, was `paths` gegen Angreifer aus mehreren Netzen leistet.

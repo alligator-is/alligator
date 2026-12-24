@@ -399,6 +399,12 @@ function guest(nets: Record<string, Net>, profile: Profile, a: Engine, b: Engine
 	};
 }
 
+/**
+ * Between the attempts of the guests in `limits`: they share an address, and with 10 handshakes per
+ * second (9.2; in `pq` two per connection) the relay would refuse fast ones before it knows who they are.
+ */
+const APART_MS = 300;
+
 /** The limits of the guests at a relay (RF3, RF4, RF8); peers with the right never notice them. */
 function limits(nets: Record<string, Net>, profile: Profile, a: Engine, b: Engine, r: Engine): Scenario {
 	return {
@@ -407,6 +413,7 @@ function limits(nets: Record<string, Net>, profile: Profile, a: Engine, b: Engin
 		run: async (w) => {
 			const net = nets[profile]!;
 			const c: Checks = { failed: [], count: 0 };
+			const accept = async (d: Driver, text: string) => (await sleep(APART_MS), command(d, `accept ${text}`, 40_000));
 			await startRelay(w, profile, r, true);
 			const h = await startHost(w, net, profile, a);
 			try {
@@ -432,6 +439,7 @@ function limits(nets: Record<string, Net>, profile: Profile, a: Engine, b: Engin
 					calls++;
 				}
 				check(c, `ends after ${GUEST_LIMITS.bytes} bytes`, x.ok === false && x.code === 502 && calls === Math.ceil(GUEST_LIMITS.bytes / (2 * big)), { ...x, calls });
+				await sleep(APART_MS);
 				const back = await command(guests[0]!, `call ${h.peer} chat.send`);
 				check(c, "a new connection", back.ok === true && back.via === "relay", back);
 

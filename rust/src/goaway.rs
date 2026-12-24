@@ -200,7 +200,22 @@ pub(crate) fn on_goaway(c: &RpcConn, args: &[Value]) {
             going_away_hook(c);
         }
     }
+    refuse_hopeless(c);
     start_closing(c, DEFAULT_DRAIN_GRACE, None);
+}
+
+/// The other side has said `$goaway` and nothing runs anymore that could admit it (8.10): its
+/// waiting calls get 421 now. Otherwise they would keep the connection open until the admission
+/// deadline.
+pub(crate) fn refuse_hopeless(c: &RpcConn) {
+    let waiting = {
+        let mut st = c.state.lock().unwrap();
+        if st.goaway_recv.is_none() || st.admitted || st.admitting > 0 {
+            return;
+        }
+        take_all_waiting(c, &mut st, CODE_GOING_AWAY)
+    };
+    send_all(c, &waiting);
 }
 
 /// Calls the hook of the connection manager once one side has said `$goaway`.

@@ -261,6 +261,8 @@ pub(crate) struct State {
     pub(crate) hello_load: bool,
     /// end of the admission deadline (8.10)
     pub(crate) admit_deadline: Option<Instant>,
+    /// What runs and may still admit the peer: loading the tokens of its HELLO, `$present`, `$invite`.
+    pub(crate) admitting: u32,
     /// running `$invite` calls; meanwhile the deadline rests with what was left, at most
     /// until the second instant (EL12)
     /// calls during which the admission deadline rests ($invite, guests of a relay; EL12, RF2)
@@ -395,6 +397,7 @@ pub fn serve_rpc(conn: SecureConn, service: Option<Arc<Service>>, cfg: RpcConfig
             pending: Vec::new(),
             hello_load: false,
             admit_deadline: None,
+            admitting: 0,
             rest_calls: 0,
             resting: None,
         }),
