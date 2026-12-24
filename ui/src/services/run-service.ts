@@ -77,6 +77,7 @@ export function createRunService(
 		refresh,
 		init: (input) => run("run.initFailed", "node_init", { input }, true),
 		readConfig: (path, quiet) => run("run.readFailed", "config_read", { path }, true, quiet),
+		appKey: (path) => run("run.readFailed", "app_key_read", { path }, true),
 		checkConfig: (text) => run("run.checkFailed", "config_check", { text }),
 		writeConfig: (path, text) => run("run.writeFailed", "config_write", { path, text }),
 		configSchema: () => run("run.schemaFailed", "config_schema"),

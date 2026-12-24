@@ -8,10 +8,14 @@ use std::io::{BufRead, IsTerminal, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
+use alligator::app_key::{APP_KEY_FILE, new_app_key};
 use alligator::config::{NODE_FILES, NodeInit, node_init_json};
 use alligator::identity::Profile;
 use serde_json::{Value as J, json};
 
+use crate::app_key::{
+    app_key_arg, check_app_key, network_app_key, weak_app_key_text, write_app_key,
+};
 use crate::args::{Args, flag, many, one};
 use crate::cli::with_invite_groups;
 use crate::i18n::{R, fail, msg, text};
@@ -182,7 +186,9 @@ pub(crate) fn name_arg(a: &Args) -> R<String> {
 pub(crate) struct Network {
     pub(crate) name: String,
     pub(crate) dir: PathBuf,
-    app_key: String,
+    /// Only in projects from before `app.key` (PLANUNG AK9): the key is in `net.json` and in every
+    /// `node.json`. `None`: it is in `app.key`.
+    app_key: Option<String>,
     pub(crate) profile: String,
     pub(crate) roots: Vec<String>,
     /// IP address the services listen on.
@@ -234,7 +240,10 @@ fn read_network(dir: &Path, name: &str) -> R<Network> {
         Some(Network {
             name: name.into(),
             dir: dir.into(),
-            app_key: s("appKey")?,
+            app_key: match j.get("appKey") {
+                Some(_) => Some(s("appKey")?),
+                None => None,
+            },
             profile: s("profile")?,
             roots: (j.get("roots")?.as_array()?.iter())
                 .map(|r| r.as_str().map(str::to_string))
@@ -256,7 +265,8 @@ pub(crate) fn networks(project: &Path) -> R<Vec<Network>> {
     Ok(v)
 }
 
-fn write_network(n: &Network) -> R<()> {
+/// Writes `net.json` and the key of a new network.
+fn write_network(n: &Network, key: &str) -> R<()> {
     // by hand for a fixed order of the keys
     let roots: Vec<String> = n
         .roots
@@ -264,20 +274,20 @@ fn write_network(n: &Network) -> R<()> {
         .map(|r| format!("\n    {}", json!(r)))
         .collect();
     let t = format!(
-        "{{\n  \"v\": 1,\n  \"appKey\": {},\n  \"profile\": {},\n  \"listen\": {},\n  \"roots\": [{}\n  ]\n}}\n",
-        json!(n.app_key),
+        "{{\n  \"v\": 1,\n  \"profile\": {},\n  \"listen\": {},\n  \"roots\": [{}\n  ]\n}}\n",
         json!(n.profile),
         json!(n.listen),
         roots.join(",")
     );
-    std::fs::create_dir_all(&n.dir).map_err(text)?;
+    write_app_key(&n.dir.join(APP_KEY_FILE), key)?;
     write_new(&n.dir.join("net.json"), t.as_bytes(), false)
 }
 
 /// The text of a `node.json` of this network; errors name what is wrong.
 fn node_json(n: &Network, port: u16) -> R<String> {
     let init = NodeInit {
-        app_key: Some(n.app_key.clone()),
+        app_key: n.app_key.clone(),
+        app_key_file: n.app_key.is_none().then(|| APP_KEY_FILE.into()),
         profile: Some(n.profile.clone()),
         listen: Some(vec![format!("/ip4/{}/tcp/{port}", n.listen)]),
         roots: n.roots.clone(),
@@ -291,10 +301,21 @@ fn node_json(n: &Network, port: u16) -> R<String> {
     Ok(with_invite_groups(&t, &[GROUP.into()]))
 }
 
-/// The settings of a service in a network: `node.json` and `access.datalog`, no key.
-fn write_settings(dir: &Path, n: &Network, service: &str, port: u16, io: &Io) -> R<()> {
+/// The settings of a service in a network: `node.json`, `access.datalog` and its copy of the key of
+/// the network, but not its own key. `key` is `None` if this computer does not have it.
+fn write_settings(
+    dir: &Path,
+    n: &Network,
+    service: &str,
+    port: u16,
+    key: Option<&str>,
+    io: &Io,
+) -> R<()> {
     let json_text = node_json(n, port)?;
     std::fs::create_dir_all(dir).map_err(text)?;
+    if let Some(k) = key {
+        write_app_key(&dir.join(APP_KEY_FILE), k)?;
+    }
     write_new(&dir.join(NODE_FILES[1]), json_text.as_bytes(), false)?;
     let access = msg(
         io.lang,
@@ -348,8 +369,8 @@ pub(crate) fn user_dir() -> R<PathBuf> {
 }
 
 /// The roots of a new network: those from `--root`, otherwise a new one in the user's folder.
-/// `check` runs before a root is created.
-fn new_roots(a: &Args, project: &str, net: &mut Network, io: &mut Io) -> R<()> {
+/// Returns the file of a new one.
+fn new_roots(a: &Args, project: &str, net: &mut Network, io: &mut Io) -> R<Option<PathBuf>> {
     let given = many(a, "root");
     for r in &given {
         let file = io.path(r);
@@ -360,10 +381,10 @@ fn new_roots(a: &Args, project: &str, net: &mut Network, io: &mut Io) -> R<()> {
             r.clone()
         });
     }
-    // appKey, profile and roots are checked before anything is written
+    // profile and roots are checked before anything is written
     node_json(net, FIRST_PORT)?;
     if !given.is_empty() {
-        return Ok(());
+        return Ok(None);
     }
     let dir = user_dir()?;
     let file = dir.join(format!("{project}-{}.root", net.name));
@@ -380,7 +401,21 @@ fn new_roots(a: &Args, project: &str, net: &mut Network, io: &mut Io) -> R<()> {
         _ => Profile::Pq,
     };
     net.roots.push(create_root_file(&file, profile, io)?);
-    Ok(())
+    Ok(Some(file))
+}
+
+/// The key of a new network: a given one, otherwise a random one (PLANUNG AK1).
+fn new_key(a: &Args, io: &Io) -> R<String> {
+    let key = app_key_arg(a, io)?.unwrap_or_else(new_app_key);
+    check_app_key(&key)?;
+    Ok(key)
+}
+
+/// Warns if the key can be guessed, e.g. from one of these names.
+fn warn_weak(key: &str, names: &[String], io: &mut Io) {
+    if let Some(t) = weak_app_key_text(key, names, io.lang) {
+        io.err(&t);
+    }
 }
 
 fn profile_arg(a: &Args) -> R<String> {
@@ -395,17 +430,25 @@ fn profile_arg(a: &Args) -> R<String> {
     })
 }
 
-fn new_network_of(a: &Args, project: &str, dir: &Path, name: &str, io: &mut Io) -> R<Network> {
+/// A network that is not written yet, its key and the file of its new root.
+struct NewNetwork {
+    net: Network,
+    key: String,
+    root: Option<PathBuf>,
+}
+
+fn new_network_of(a: &Args, project: &str, dir: &Path, name: &str, io: &mut Io) -> R<NewNetwork> {
+    let key = new_key(a, io)?;
     let mut net = Network {
         name: name.into(),
         dir: dir.join("networks").join(name),
-        app_key: one(a, "app-key")?.unwrap_or(format!("{project}-{name}")),
+        app_key: None,
         profile: profile_arg(a)?,
         roots: Vec::new(),
         listen: if name == DEV { LISTEN_DEV } else { LISTEN }.into(),
     };
-    new_roots(a, project, &mut net, io)?;
-    Ok(net)
+    let root = new_roots(a, project, &mut net, io)?;
+    Ok(NewNetwork { net, key, root })
 }
 
 fn new_project(a: &Args, io: &mut Io) -> R<()> {
@@ -415,9 +458,10 @@ fn new_project(a: &Args, io: &mut Io) -> R<()> {
     }
     let dir = io.path(&name);
     must_be_new(&dir)?;
-    let net = new_network_of(a, &name, &dir, DEV, io)?;
+    let NewNetwork { net, key, .. } = new_network_of(a, &name, &dir, DEV, io)?;
     write_project(&dir, &name, io.lang)?;
-    write_network(&net)?;
+    write_network(&net, &key)?;
+    warn_weak(&key, &[name.clone(), DEV.into()], io);
     io.out(&msg(io.lang, "newProject", &p!("name" => name)));
     Ok(())
 }
@@ -427,8 +471,9 @@ fn new_network(a: &Args, io: &mut Io) -> R<()> {
     let project = need_project(io)?;
     let others = networks(&project)?;
     must_be_new(&project.join("networks").join(&name))?;
-    let net = new_network_of(a, &project_name(&project)?, &project, &name, io)?;
-    write_network(&net)?;
+    let project_name = project_name(&project)?;
+    let NewNetwork { net, key, root } = new_network_of(a, &project_name, &project, &name, io)?;
+    write_network(&net, &key)?;
     let services = folders(&project.join("services"));
     for s in &services {
         // the same port as in the other networks
@@ -437,7 +482,7 @@ fn new_network(a: &Args, io: &mut Io) -> R<()> {
             Some(p) => p,
             None => free_port(&networks(&project)?)?,
         };
-        write_settings(&net.dir.join(s), &net, s, port, io)?;
+        write_settings(&net.dir.join(s), &net, s, port, Some(&key), io)?;
     }
     let list = if services.is_empty() {
         "-".into()
@@ -447,8 +492,20 @@ fn new_network(a: &Args, io: &mut Io) -> R<()> {
     io.out(&msg(
         io.lang,
         "newNetwork",
-        &p!("name" => name, "appKey" => net.app_key, "services" => list),
+        &p!("name" => name, "services" => list),
     ));
+    // whoever loses one of them has to set up the network again (PLANUNG AK6)
+    let file = format!("networks/{name}/{APP_KEY_FILE}");
+    io.err(&match root {
+        Some(r) => msg(
+            io.lang,
+            "newNetworkBackup",
+            &p!("appKey" => file, "root" => r.display()),
+        ),
+        None => msg(io.lang, "newNetworkBackupKey", &p!("appKey" => file)),
+    });
+    let names = [project_name, name].into_iter().chain(services);
+    warn_weak(&key, &names.collect::<Vec<_>>(), io);
     Ok(())
 }
 
@@ -551,7 +608,7 @@ fn new_service(a: &Args, io: &mut Io) -> R<()> {
     for n in &nets {
         must_be_new(&n.dir.join(&name))?;
     }
-    if project.is_some() && one(a, "app-key")?.is_some() {
+    if project.is_some() && app_key_arg(a, io)?.is_some() {
         return Err(fail("newAppKeyInNet", p!()));
     }
     let code = code_arg(a, io)?;
@@ -575,14 +632,24 @@ fn new_service(a: &Args, io: &mut Io) -> R<()> {
             write_cargo_config(p)?;
         }
         for n in &nets {
-            write_settings(&n.dir.join(&name), n, &name, port, io)?;
+            let key = match &n.app_key {
+                Some(_) => None, // it is in node.json
+                None => network_app_key(&n.dir, &n.name, io)?,
+            };
+            write_settings(&n.dir.join(&name), n, &name, port, key.as_deref(), io)?;
+            if n.app_key.is_none() && key.is_none() {
+                let (net, dir) = (&n.dir, n.dir.join(&name));
+                let paths = p!("network" => n.name, "path" => net.join(APP_KEY_FILE).display(), "dir" => dir.display());
+                io.err(&msg(io.lang, "newNoAppKey", &paths));
+            }
         }
     } else {
-        // a service on its own: its settings in node/, a network with its name
+        // a service on its own: its settings in node/, a network of its own
+        let key = new_key(a, io)?;
         let net = Network {
             name: String::new(),
             dir: dir.clone(),
-            app_key: one(a, "app-key")?.unwrap_or(name.clone()),
+            app_key: None,
             profile: profile_arg(a)?,
             roots: many(a, "root"),
             listen: LISTEN.into(),
@@ -590,7 +657,8 @@ fn new_service(a: &Args, io: &mut Io) -> R<()> {
         self::node_json(&net, port)?;
         write_service(&dir, &files)?;
         write_gitignore(&dir, false)?;
-        write_settings(&dir.join("node"), &net, &name, port, io)?;
+        write_settings(&dir.join("node"), &net, &name, port, Some(&key), io)?;
+        warn_weak(&key, std::slice::from_ref(&name), io);
     }
     report_service(
         &name,

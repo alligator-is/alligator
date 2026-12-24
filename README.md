@@ -6,6 +6,8 @@ Encrypted peer-to-peer RPC: nodes offer APIs, and rights (Biscuit tokens) decide
 call them. The encryption is end to end and hybrid against quantum computers, with little
 traffic. Implemented natively in TypeScript, Go and Rust, without FFI.
 
+Alligator is still in development, so there may be bugs.
+
 The protocol is a draft ([spec/SPEC.md](spec/SPEC.md), in German; translations in `spec/`).
 Nothing is published as a package yet.
 

@@ -85,6 +85,9 @@ pub struct AdminState {
     pub keep: Mutex<Option<KeepFn>>,
     /// The own DHT, only with `"dht"` on, set once it runs (PLANUNG DH19).
     pub dht: OnceLock<Arc<crate::dht_run::DhtRun>>,
+    /// `appKey` is short enough to guess (`is_weak_app_key`), in admin.status next to the DHT
+    /// (PLANUNG AK8).
+    pub weak_key: OnceLock<bool>,
     /// The Mainline DHT, only with `"mainline"` on, set once it runs (DH24).
     pub mainline: OnceLock<Arc<crate::mainline_node::NodeMainline>>,
     /// The connection manager of a running node, for `admin.privacy.*`.
@@ -125,6 +128,7 @@ pub fn create_admin(
         kept: Mutex::new(None),
         keep: Mutex::new(None),
         dht: OnceLock::new(),
+        weak_key: OnceLock::new(),
         mainline: OnceLock::new(),
         manager: OnceLock::new(),
     })
@@ -270,14 +274,17 @@ pub fn admin_status(s: &AdminState) -> Value {
                 Value::Array(k.iter().map(kept_value).collect()),
             )
         }))
-        .chain(s.dht.get().map(|r| (text("dht"), dht_value(r))))
+        .chain((s.dht.get()).map(|r| {
+            let weak = s.weak_key.get().copied().unwrap_or(false);
+            (text("dht"), dht_value(r, weak))
+        }))
         .chain((s.mainline.get()).map(|m| (text("mainline"), mainline_value(m))))
         .collect(),
     )
 }
 
 /// The own DHT in admin.status (DH19).
-fn dht_value(r: &crate::dht_run::DhtRun) -> Value {
+fn dht_value(r: &crate::dht_run::DhtRun, weak_key: bool) -> Value {
     let d = crate::dht_run::dht_run_status(r);
     let int = |n: usize| Value::Int(n as i128);
     let verified = d.service.verified.map_or(Value::Null, int);
@@ -290,6 +297,7 @@ fn dht_value(r: &crate::dht_run::DhtRun) -> Value {
         (text("published"), int(d.published)),
         (text("inbound"), int(d.service.inbound)),
         (text("verified"), verified),
+        (text("weak-key"), Value::Bool(weak_key)),
     ])
 }
 

@@ -17,7 +17,8 @@ import {
 	type ICommandService, type IShellService,
 } from "../core/identities.ts"
 import { createStore } from "../core/store.ts"
-import { firstNetworkPlan, joinPath, randomAppKey } from "../services/first-network.ts"
+import { randomAppKey } from "../services/app-key.ts"
+import { firstNetworkPlan, joinPath } from "../services/first-network.ts"
 import { LAST_ROOT_KEY } from "../services/signing-forms.ts"
 import { withLan } from "../services/lan.ts"
 import { errorText } from "../services/network-service.ts"

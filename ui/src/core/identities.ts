@@ -411,6 +411,8 @@ export type RunNode = {
 	exit: number | null, error: AppError | null, sinceMs: number,
 	/** UDP port of the DHT, if it is on; the wanted one when it was not to be had (SPEC 2.3). */
 	dhtPort: number | null, dhtPortTaken: number | null,
+	/** With a DHT on: a name in the app key by which it can be guessed, that of the project, the network or the service (PLANUNG AK8). */
+	appKeyName: string | null,
 	/** Number of output lines so far (numbered from 0). */
 	lines: number,
 }
@@ -429,6 +431,8 @@ export type FoundUpdate = { version: string, date: number, notes: string, size: 
 /** A new node like `alligator node init`. */
 export type InitInput = {
 	dir: string, appKey: string, profile: "pq" | "classic", listen: string[], roots: string[], accessTemplate: string,
+	/** With an empty `appKey`: a `node.json` of the same network; the Rust part takes the key from there, the UI does not see it. */
+	appKeyFrom?: string,
 	/** An invitation with `net`: app key and profile come from it in the Rust part (`appKey`, `profile` ignored). */
 	invite?: string,
 }
@@ -459,6 +463,8 @@ export interface IRunService {
 	init(input: InitInput): Promise<string>
 	/** `quiet`: errors only rethrown (automatic loading, e.g. a remembered path that is gone). */
 	readConfig(path: string, quiet?: boolean): Promise<string>
+	/** The app key of a node, also from its `appKeyFile`: for an invitation text, which contains it. */
+	appKey(path: string): Promise<string>
 	checkConfig(text: string): Promise<ConfigIssue[]>
 	writeConfig(path: string, text: string): Promise<void>
 	/** JSON Schema of `node.json` (from the Rust rules). */

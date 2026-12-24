@@ -31,7 +31,7 @@ fn new_node(dir: &Path) -> String {
         listen: vec!["/ip4/127.0.0.1/tcp/0".into()],
         roots: vec![],
         access_template: "// groups\n".into(),
-        invite: None,
+        ..Default::default()
     })
     .unwrap();
     let text = config_read(&path).unwrap();
@@ -95,7 +95,7 @@ async fn init_check_and_run() {
     );
     assert_eq!(config_write(&path, "{}").unwrap_err().code, "configInvalid");
     let schema = json(&config_schema());
-    assert_eq!(schema["properties"].as_object().unwrap().len(), 28);
+    assert_eq!(schema["properties"].as_object().unwrap().len(), 29);
     assert_eq!(
         schema["properties"]["limits"]["properties"]["connections"]["maximum"],
         1_000_000
@@ -376,4 +376,59 @@ async fn stop_with_a_connection_outside_a_runtime() {
     stopped.unwrap().unwrap();
     assert_eq!(running_count(&r), 0);
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// A node from a project of `alligator new project` (PLANUNG AK): its `appKey` is in `app.key` next
+/// to `node.json`. It starts here; without the file the app says which one is missing and makes none.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_node_from_a_project_with_its_app_key_in_a_file() {
+    let project = temp_dir("project");
+    let dir = project.join("networks").join("prod").join("greeter");
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(project.join("project.json"), r#"{"name": "my-stack"}"#).unwrap();
+    let path = new_node(&dir);
+    let mut c = json(&config_read(&path).unwrap());
+    c.as_object_mut().unwrap().remove("appKey");
+    c["appKeyFile"] = "app.key".into();
+    c["dht"] = serde_json::json!({"mode": "server", "scope": "lan"});
+    config_write(&path, &c.to_string()).unwrap();
+
+    let r = create_runner();
+    let start = || StartInput {
+        path: path.clone(),
+        ..Default::default()
+    };
+    // as after `git clone`
+    let e = node_start(&r, start()).await.unwrap_err();
+    let file = dir.join("app.key");
+    assert_eq!(e.code, "appKeyFileMissing");
+    assert_eq!(e.params["path"], file.display().to_string());
+    assert!(!file.exists());
+    assert_eq!(app_key_read(&path).unwrap_err().code, "fileUnreadable");
+
+    // a key with the name of the network in it: the node runs, and the app can warn
+    std::fs::write(&file, "the-key-of-prod-in-my-tests\n").unwrap();
+    assert_eq!(app_key_read(&path).unwrap(), "the-key-of-prod-in-my-tests");
+    let n = json(&node_start(&r, start()).await.unwrap());
+    assert_eq!(n["state"], "running", "{n}");
+    assert_eq!(n["appKeyName"], "prod");
+    node_stop(&r, n["id"].as_u64().unwrap() as u32).unwrap();
+
+    // a random one: no warning
+    let key = alligator::app_key::new_app_key();
+    std::fs::write(&file, format!("{key}\n")).unwrap();
+    let n = json(&node_start(&r, start()).await.unwrap());
+    assert_eq!(n["state"], "running", "{n}");
+    assert_eq!(n["appKeyName"], J::Null);
+    node_stop(&r, n["id"].as_u64().unwrap() as u32).unwrap();
+
+    // a second node of the same network gets the key without the UI seeing it
+    let second = node_init(&InitInput {
+        dir: project.join("second").display().to_string(),
+        app_key_from: Some(path.clone()),
+        ..Default::default()
+    })
+    .unwrap();
+    assert!(app_key_read(&second).unwrap() == key);
+    let _ = std::fs::remove_dir_all(&project);
 }

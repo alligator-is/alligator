@@ -26,6 +26,7 @@ use alligator::engine::{Started, end_with_this_process, parse_started, resolve_n
 use alligator::run::{RunOptions, run_node};
 
 use crate::Io;
+use crate::app_key::{ready_app_key, warn_weak_with_dht};
 use crate::args::{Args, one};
 use crate::i18n::{R, fail, msg, text};
 use crate::new::project_dir;
@@ -148,6 +149,8 @@ pub fn run_cmd(a: &Args, io: &mut Io) -> R<i32> {
         }
         What::Service(mut u) => {
             u.args = a.after.clone();
+            ready_app_key(&u.node_json, io)?;
+            warn_weak_with_dht(&u.node_json, io);
             return run_service(&u, io);
         }
         What::Node(path) => path,
@@ -155,6 +158,8 @@ pub fn run_cmd(a: &Args, io: &mut Io) -> R<i32> {
     if program.is_none() && !a.after.is_empty() {
         return Err(fail("argsNoProgram", p!()));
     }
+    ready_app_key(&path, io)?;
+    warn_weak_with_dht(&path, io);
     let args = |first: Vec<String>| {
         let mut all = first;
         all.push(path.display().to_string());

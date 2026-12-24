@@ -88,7 +88,7 @@ test("a connection only with the peer ID, over the DHT (DH15)", async (t) => {
 
 	const status = (await nodeCall(c.n, peerOf(1), "admin.status")) as Obj;
 	const { inbound, ...dht } = status.dht as Obj;
-	assert.deepEqual(dht, { mode: "server", state: "alone", contacts: 0, verified: null, stored: 3, published: 0 });
+	assert.deepEqual(dht, { mode: "server", state: "alone", contacts: 0, verified: null, stored: 3, published: 0, "weak-key": true });
 	assert.ok((inbound as number) > 0);
 	assert.deepEqual(addrs(await nodeCall(c.n, peerOf(1), "admin.dht.lookup", [peerOf(2)])), [`/ip4/127.0.0.1/tcp/${b.port}`]);
 	assert.equal(await nodeCall(c.n, peerOf(1), "admin.dht.lookup", [peerOf(9)]), null);

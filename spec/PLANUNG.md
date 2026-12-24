@@ -6040,6 +6040,36 @@ zugleich über dieselbe Verbindung. „Zuverlässig“ ist wie heute, „schnell
 
 Neue Pakete (QUIC in Go und Rust) erst nach Rückfrage beim Nutzer (A.3).
 
+### GS Gruppenschlüssel, der sich selbst erneuert (angenommen 2026-12-24, eigene Phase nach der Alpha)
+
+**Entscheid des Nutzers 2026-12-24:** Er wird gebaut, nach der ersten Alpha. In AK stand er zuerst als zu
+aufwendig unter den Alternativen. Verbreitet sich aber eine App mit vielen Benutzern, z. B. eine für
+Teams, kommen und gehen dort ständig Leute, und niemand wechselt den `appKey` jedes Mal von Hand auf
+allen Geräten.
+
+**Was er bringt:** Wer gegangen ist oder sein Gerät verloren hat, findet die Knoten von selbst nicht mehr
+und sieht nicht mehr, wann sie laufen. Aufrufen kann er schon heute nichts mehr, sobald sein Token
+widerrufen ist. Bis dahin hilft ein eigenes Netz je Firma oder Team: Ein Wechsel trifft dann nur wenige
+Geräte.
+
+**Baut auf** AK (`appKeyFile`: der Schlüssel steht in einer eigenen Datei) und OF4 (alter und neuer
+Schlüssel gelten eine Zeit lang nebeneinander).
+
+**Vor dem Bau zu entscheiden** (mit dem Nutzer, erst nach der Alpha):
+
+| Nr. | Frage |
+|---|---|
+| GS1 | Wer darf erneuern: nur der Root, eine Gruppe oder jedes eigene Gerät? |
+| GS2 | Wann: nur wenn jemand ausgeschlossen wird, oder auch in festen Abständen? |
+| GS3 | Wie lange gilt der alte Schlüssel daneben weiter? |
+| GS4 | Wie kommt ein Gerät wieder hinein, das länger weg war als diese Zeit? |
+| GS5 | Welcher Schlüssel gilt, wenn zwei zugleich erneuern oder das Netz gerade geteilt ist? |
+| GS6 | Eigenes Verfahren oder ein vorhandenes für Gruppen (z. B. MLS, RFC 9420)? Neue Pakete nur nach Rückfrage (A.3). |
+
+**Umfang (grobe Schätzung):** 5 bis 6 Schritte: Regeln in der SPEC, TS, Go und Rust mit Vektoren, Befehl,
+App, Tests mit Geräten, die lange weg waren. Vor der Freigabe eine Prüfung von außen, wie bei Biscuit,
+Post-Quanten und Noise.
+
 ### OF Offene Punkte ohne eigenen Abschnitt (2026-12-22)
 
 | Nr. | Punkt | Vorschlag |
@@ -6053,6 +6083,7 @@ Neue Pakete (QUIC in Go und Rust) erst nach Rückfrage beim Nutzer (A.3).
 | OF7 | **WebSocket und Proxy nur in `node.json`**: `ws.origins`, `ws.trustedProxies`, `ws.tls` und `proxy` lassen sich in der App nicht einstellen. | Abschnitt „Erreichbarkeit“ in den Knoten-Einstellungen; Zertifikat über den Dateidialog, Prüfung wie beim Start. |
 | OF8 | **Schnittstellen in Rust ohne Paket** (4f.7): Der Netzwechsel liest in Rust nur die Quelladressen, die das System für LAN (mDNS-Gruppe) und Internet über IPv4 und IPv6 wählt; TS und Go lesen alle Schnittstellen. Ein Wechsel auf einer Schnittstelle ohne Standardweg (zweite Netzkarte, Docker-Brücke) bleibt in Rust unbemerkt; mDNS-Antworten in Rust melden ebenso nur diese Adressen. | Reicht für den Netzwechsel (neues WLAN, neue IP, Netz weg, VPN). Wenn mehr gewünscht ist: `if-addrs` (klein, nur Adressen) in A.3 aufnehmen und in `netwatch.rs` und `local_ips` nutzen. Entscheidung des Nutzers. |
 | OF9 | **Falsches 403 unter Last** (SPEC 9.2, A.5): Dauert die Prüfung der Rechte zweimal länger als `datalogTimeMs` (5 ms Wanduhr-Zeit), lehnt der Knoten mit `403` ab. Der Aufrufer sieht ein fehlendes Recht, wo der Rechner nur ausgelastet war, z. B. in `alligator dev`, während ein Service baut. In den Tests kam es 2026-12-23 einmal vor und ließ sich nicht wiederholen; 4f.8 sah es auch einmal und maß mit gedrosselter CPU 85 ms statt höchstens 1 ms (4f.8, Befund 15). | Statt `403` einen Code, der zum Wiederholen einlädt (`429` oder `503`), dazu ein eigener Grund im Audit-Log; das ändert SPEC 8.5 und alle drei Sprachen. Oder nur in `dev` eine größere Grenze eintragen. |
+| OF10 | **Gruppenschlüssel für große Netze** (2026-12-24): In einer verbreiteten App, z. B. einer für Teams, kommen und gehen ständig Leute; niemand wechselt den `appKey` dann jedes Mal von Hand (OF4). | **Entschieden**: eigene Phase nach der Alpha, siehe GS. |
 
 ### PM Port-Mapping in TS und Go ohne Paket (erledigt 2026-12-23, SPEC 0.123)
 
@@ -6407,6 +6438,7 @@ Dabei gefunden:
 | BA11 | **Dateien des Knotens:** Neben `node.json` legt der Knoten `audit/`, `held/`, `revocations/`, `roots/` und `tokens/` an, ohne es zu sagen. | `node init` schreibt eine `.gitignore` mit Schlüsseln, Tokens und diesen Ordnern. |
 | BA12 | **`examples/node/README.md`** ist deutsch und veraltet (`peer.ts --check`, `beispiel-netz`, `leser`). | Englisch neu schreiben und auf die Anleitungen der Website verweisen. |
 | BA13 | **Vertippte Peer-ID:** Befehl und App sagten nur „Argument nicht lesbar“, „weder Peer-ID noch Ticket“ oder „Verbindung gescheitert: Connection“. Der Fehler „Schlüssel passt nicht zur Peer-ID“ ging in allen drei Sprachen im Handshake verloren; bei mehreren Adressen überschrieb ihn der letzte Fehlversuch. | **Erledigt 2026-12-23** (Wunsch des Nutzers): eigener Fehler bis zum Aufrufer (`static-key-hash`, `ErrStaticKeyHash`, `TransportError::StaticKeyHash`), er geht anderen Fehlversuchen vor, der Befehl wiederholt dann nicht. Meldungen: „Peer-ID ungültig – vertippt oder unvollständig?“ und „Der Knoten an … passt nicht zu dieser Peer-ID – stimmt sie?“, in der App in allen Sprachen; Ticket und Einladung ebenso „vertippt oder unvollständig?“. Rest: Ein Tippfehler im Ed25519-Teil, der trotzdem gültig ist (1 von 16), scheitert im Handshake wie ein falscher App-Key; die Meldung nennt darum, was zu prüfen ist. Beim Annehmen einer Einladung bleibt „nicht erreichbar“: Sie wird gescannt oder kopiert, nicht getippt. |
+| BA14 | **`node config get` zeigte den Zustand statt der Einstellung:** Bei `dht` und `mainline` stand der Text aus `node status` („Client, sucht das Netz“), auch wenn beide aus sind. Die Ausgabe hielt jedes Feld mit diesem Namen für den Zustand. | **Erledigt 2026-12-24:** Nur `node status` und `node connect` geben den Zustand in Worten aus (`print_status`), `config get` zeigt jede Einstellung, wie sie ist (`print_map`), z. B. `{"on":false,…}`. `keep` und `addresses` waren nicht betroffen: `admin.config.get` hat sie nicht auf der obersten Ebene. Test `config_get_shows_the_settings`. |
 
 **Erledigt BA1 (2026-12-23, SPEC 0.103):** `npm run build` übersetzt `js/src` mit `tsc` nach `js/dist/` (`js/tsconfig.build.json`, ab den Einstiegen `main.ts`, `browser.ts` und `bin/node.ts`): JavaScript mit `.d.ts`, relative Importe auf `.js` umgeschrieben. `exports` zeigt mit `types` und `default` auf diese Dateien, neu auch `alligator/browser`. `files` nimmt nur `dist/**/*.js`, `dist/**/*.d.ts`, die neue `js/README.md` (englisch, für npm) und die Lizenzen: 162 Dateien, 278 KB gepackt. `"private": true` bleibt.
 - **Bauen:** `prepack` baut vor `npm pack` und `npm publish` von selbst. Nicht `prepare`: npm 12 meldet ein `prepare` beim Installieren aus einer Datei als blockiertes Installationsskript. `js/dist/` ist nicht eingecheckt. Entwickeln, Tests und Beispiele laufen weiter aus `src/` ohne Build-Schritt.
@@ -6901,7 +6933,7 @@ einmal. Nötig sind ein Feld für den Ordner des Service, ein Zustand „baut“
 beim Start, die Texte in allen fünf Dateien und der Befehl `alligator` neben der App. Es lohnt sich,
 sobald Leute ohne Terminal Services aus ihrem Code starten sollen.
 
-### AK Zufälliger App-Key (geplant 2026-12-23, noch nicht umgesetzt)
+### AK Zufälliger App-Key (geplant 2026-12-23, SPEC 0.144)
 
 **Anlass:** Der Nutzer fragte, ob es Besseres gibt als den `appKey`. Der `appKey` bleibt: Er trennt
 Netze (Prologue, SPEC 4) und verdeckt die Knoten in mDNS, pkarr und DHT (`k_net`, SPEC 2). Wer etwas
@@ -6920,7 +6952,7 @@ Abschnitt 69). Methoden aufrufen kann er nicht.
 | Möglichkeit | Warum nicht (allein) |
 |---|---|
 | Nur Ausweise je Gerät, kein gemeinsamer Schlüssel | Die Ausweise gibt es schon (Tokens, geschlossener Modus). Ohne gemeinsamen Schlüssel müsste ein Knoten Fremden antworten, und mDNS, pkarr und DHT hätten nichts, womit sie die Peer-ID verdecken. |
-| Gruppenschlüssel, der sich selbst erneuert (wie in Gruppenchats) | Ausgeschlossene Geräte verlören ihn von selbst. Dafür braucht es eine Reihenfolge der Änderungen für alle und einen Weg für Geräte, die lange offline waren. Zu viel Aufwand für diesen Nutzen; OF4 (von Hand gewechselt, mit Übergangszeit) reicht zuerst. |
+| Gruppenschlüssel, der sich selbst erneuert (wie in Gruppenchats) | Ausgeschlossene Geräte verlören ihn von selbst. Dafür braucht es eine Reihenfolge der Änderungen für alle und einen Weg für Geräte, die lange offline waren. Zu viel Aufwand für diesen Nutzen; OF4 (von Hand gewechselt, mit Übergangszeit) reicht zuerst. Für große Netze kommt er nach der Alpha als eigene Phase (GS). |
 
 **Festlegungen (Vorschlag vom Nutzer angenommen 2026-12-23):**
 
@@ -6951,6 +6983,59 @@ weil danach Projekte mit erratbaren Schlüsseln entstünden):
 | AK.2 | Befehl: AK1, AK2, AK4 bis AK8, Vorlagen, Texte de und en | Zwei `new network` geben verschiedene Schlüssel; kein Schlüssel in den Dateien, die Git aufnimmt (`interop/new.ts` prüft das schon für Seeds); `git clone` ohne `app.key`: `dev` läuft, `prod` nennt den Fehler; ein altes Projekt läuft unverändert |
 | AK.3 | App: `appKeyFile` lesen, Form nach AK2, Warnung nach AK8, Texte in allen fünf Dateien | Abnahme der App; ein Knoten aus einem Projekt startet in der App |
 | AK.4 | Anleitungen und Website: Projekt, Docker, Kubernetes (`app.key` kommt mit dem Ordner ins Secret), mehrere Services | Jeder Befehl wirklich gelaufen |
+
+Erledigt AK.1 (2026-12-24, SPEC 0.144): `appKeyFile` in `node.json`, in TS, Go und Rust gleich. Nach dem
+Laden steht der Schlüssel wie bisher in `config.appKey`; Handshake, mDNS, pkarr, DHT, Mainline und
+Einladungen mussten nicht geändert werden. Vektoren: 7 neue Fälle für `node.json` (jetzt 235) und 18
+Inhalte der Datei, die jede Sprache wirklich aus dem Dateisystem lädt. Neu ist `interop/app-key.ts`, auch
+am Ende von `interop/run.ts`: jede Sprache als Server und als Client, je einmal mit Wert und mit Datei (36
+Kombinationen), dazu je Sprache ein anderer Schlüssel in der Datei, der keine Verbindung bekommt.
+
+| Nr. | Befund | Lösung |
+|---|---|---|
+| AK11 | **Unsichtbare Zeichen**: `echo "…" > app.key` schreibt in der alten PowerShell UTF-16, manche Editoren setzen ein BOM oder lassen ein Leerzeichen am Ende stehen. Der Knoten liefe damit, aber in einem anderen Netz, und fände niemanden. | Strenger als beim Seed: nur UTF-8 in einer Zeile, ohne Steuerzeichen, BOM und Leerzeichen am Rand; sonst `format`. Ein Zeilenende am Schluss zählt nicht. |
+| AK12 | Wie sich die Datei beim ersten Start verhält, stand nicht im Plan. Den Seed legt ein Knoten an, wenn er fehlt (0.110). | Den `appKey` nie: Es entstünde unbemerkt ein zweites Netz (wie AK5). Fehlt die Datei, legt er auch den Seed nicht an, wie bei jedem anderen Fehler. |
+
+Erledigt AK.2 (2026-12-24, SPEC 0.144): `new project`, `new network`, `new service` ohne Projekt und
+`node init` machen einen zufälligen `appKey` (AK1, AK2). Er steht nur noch in `app.key`, dazu eine Kopie
+je Service (AK4), und der Befehl nennt nur den Pfad (AK7). Neu ist `--app-key-file`, überall, wo es
+`--app-key` gibt. Fehlt die Datei, verhält sich der Befehl wie in AK5; `new network` sagt, was zu sichern
+ist (AK6). Die Warnung (AK8) kommt beim Anlegen, bei `node check` und mit `dht` oder `mainline` beim Start
+und in `node status`. Der Knoten selbst meldet `weak-key` jetzt auch bei `dht` (TS, Go und Rust).
+`interop/new.ts` prüft dazu einen echten `git clone`: `dev` läuft dort mit einem neuen Schlüssel, `prod`
+nennt den Fehler, und in keiner Datei, die Git nimmt, steht ein Schlüssel.
+
+| Nr. | Befund | Lösung |
+|---|---|---|
+| AK13 | **Namen durch Zufall**: Ein zufälliger Schlüssel enthält etwa einmal in 1400 Netzen „dev“ oder einen anderen kurzen Namen. Die Warnung wäre dann falsch. | Schlüssel in der Form von AK2 (26 Zeichen base32 mit mindestens einer Ziffer) sind ausgenommen, Namen unter 3 Zeichen zählen nie. |
+| AK14 | **`node init`** stand in AK1, aber nicht, wohin der Schlüssel kommt. | Der zufällige und der aus `--app-key-file` stehen in `app.key` neben `node.json`. Ein Wert aus `--app-key` oder aus einer Einladung bleibt in `node.json` wie bisher. |
+| AK15 | **Neuer Service nach `git clone`**: Wer den Schlüssel von `prod` nicht hat, soll trotzdem einen Service anlegen können. | Die Einstellungen für `prod` entstehen ohne `app.key`, mit einem Hinweis, wohin die Datei gehört. |
+| AK16 | **Nur eine der Dateien fehlt** oder eine Kopie hat einen anderen Inhalt, z. B. weil jemand nur die Vorlage getauscht hat. | Fehlt eine, kommt sie aus der anderen: Es ist dasselbe Netz. Sind sie verschieden, startet der Service mit seiner Kopie, und der Befehl warnt. |
+| AK17 | **Der Knoten kennt keine Namen** von Projekt, Netz und Service; auf einem Server liegt nur sein Ordner. | Er prüft nur die Länge. Die Namen prüft der Befehl, aus dem Pfad `networks/<netz>/<service>/node.json`. |
+
+Erledigt AK.3 (2026-12-24, SPEC 0.144): Ein Knoten aus einem Projekt startet in der App, auch wenn sein
+`appKey` in `app.key` steht; fehlt die Datei, nennt die App sie und legt keine an. Neue Schlüssel haben die
+Form von AK2. Die Warnung (AK8) kommt unter dem Eingabefeld für einen neuen Knoten, in der Übersicht und in
+der Zentrale beim Knoten. Texte in allen fünf Dateien.
+
+| Nr. | Befund | Lösung |
+|---|---|---|
+| AK18 | **Zweiter Knoten im selben Netz**: Das Formular übernimmt den `appKey` eines laufenden Knotens aus dessen `node.json`. Mit `appKeyFile` steht er dort nicht, das Feld bliebe leer. | Die Oberfläche nennt nur den Knoten (`appKeyFrom`), der Rust-Teil holt den Schlüssel. Im leeren Feld steht „wie bei Knoten …“. |
+| AK19 | **Verbindungscode von Hand** (der Text mit Ticket, Token und `appKey`): Er las den Schlüssel ebenso aus `node.json`. | Der Rust-Teil gibt den Schlüssel für diesen Text heraus (`app_key_read`), auch aus `app.key`. |
+| AK20 | **Dieselben Regeln** für „zufällig“ und „erratbar“ brauchen jetzt der Befehl und die App. | Sie stehen einmal in der Rust-Bibliothek (`alligator::app_key`). Die Oberfläche hat eine kleine eigene Fassung für die Warnung beim Tippen. |
+
+Erledigt AK.4 (2026-12-24, SPEC 0.144): Die Anleitungen der Website arbeiten mit `app.key`, in allen fünf
+Sprachen: erster Knoten, Lastverteilung, Einladungen, Docker und Kubernetes. Bei mehreren Services ändert
+sich kein Befehl. Nur die Browser-Seite behält `--app-key my-net`, denn dort trägt man ihn von Hand ein;
+der Text sagt, warum der Befehl warnt. Jeder geänderte Befehl ist wirklich gelaufen, Docker mit dem Image
+eines Go-Service, Kubernetes im Cluster von Docker Desktop in einem eigenen Namensraum. Abweichungen vom
+Text: andere Ports, nur auf 127.0.0.1, `port-forward` statt Load-Balancer, und die Go-Bibliothek aus diesem
+Stand (AK21). Gemessen im Profil `pq` mit einer IPv4-Adresse: eine Einladung hat ohne `appKey` 172 Zeichen,
+mit dem zufälligen 217, wie geplant.
+
+| Nr. | Befund | Lösung |
+|---|---|---|
+| AK21 | **Neuer Befehl, alte Bibliothek**: Ein Service mit einer älteren Bibliothek startet nicht, sie kennt `appKeyFile` nicht (`unknown key "appKeyFile"`). Das trifft bis zur Alpha jeden, der den Befehl aus diesem Stand mit einem schon veröffentlichten Go-Modul nutzt. | Befehl und Bibliotheken kommen zusammen heraus. Wer mischen muss, trägt in `node.json` statt `appKeyFile` den Schlüssel als `appKey` ein. |
 
 ### MB Beschreibungen der Methoden in mehreren Sprachen (geplant 2026-12-24, noch nicht umgesetzt)
 

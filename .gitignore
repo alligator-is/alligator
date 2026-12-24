@@ -35,3 +35,5 @@ Thumbs.db
 # Geheimnisse: Seeds und Root-Schlüsseldateien nie einchecken
 *.seed
 *.root
+# der geheime appKey eines Netzes (appKeyFile, PLANUNG AK3)
+app.key

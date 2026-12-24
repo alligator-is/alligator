@@ -198,8 +198,8 @@ function InviteDialog({ open, prefill, onClose }: { open: boolean, prefill?: Pre
 			})
 			if (name.trim()) nicknames?.set(holder.trim(), name.trim())
 			const ticket = await signing.createTicket(node!.to, entryAddrs, false)
-			const config = JSON.parse(await run!.readConfig(node!.to)) as { appKey?: string }
-			setInvite({ text: invitationText({ ticket: ticket.ticket, token: token.token, appKey: config.appKey ?? "" }), warning: ticket.warning })
+			const appKey = await run!.appKey(node!.to)
+			setInvite({ text: invitationText({ ticket: ticket.ticket, token: token.token, appKey }), warning: ticket.warning })
 			notifications?.notify({ intent: "success", title: t("access.invited", { name: name.trim() || idLabel(holder.trim(), hidden, names) }) })
 		} catch {
 			// reported by the services

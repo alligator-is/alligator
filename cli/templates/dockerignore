@@ -6,5 +6,6 @@ node
 *.seed
 *.root
 *.token
+*.key
 .env
 .env.*

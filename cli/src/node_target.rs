@@ -19,6 +19,7 @@ use alligator::rpc::RpcConn;
 use alligator::ticket::{TICKET_PREFIX, parse_ticket};
 use serde_json::Value as J;
 
+use crate::app_key::app_key_arg;
 use crate::args::{Args, many, one};
 use crate::i18n::{Fail, R, fail, msg, text};
 use crate::known_keys::{has_key, load_key, save_key};
@@ -303,7 +304,7 @@ pub(crate) fn network_target(a: &Args, io: &Io) -> R<Option<Target>> {
             parse_multiaddr(m).map_err(text)?;
         }
     }
-    let app_key = match (one(a, "app-key")?, &node) {
+    let app_key = match (app_key_arg(a, io)?, &node) {
         (Some(k), _) => k,
         (None, Some(n)) => n.config.app_key.clone(),
         (None, None) => return Err(fail("appKeyMissing", p!())),

@@ -13,6 +13,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"unicode/utf8"
 )
 
 // LoadedNode is a loaded and checked configuration.
@@ -58,7 +59,23 @@ func ParseSeedFile(text []byte) ([]byte, bool) {
 	return b, err == nil
 }
 
-// LoadNodeConfig loads node.json together with seed and access.datalog; paths relative to the file.
+// ParseAppKeyFile reads an app key file (appKeyFile): the key in one line, UTF-8 and 1 to 256 bytes.
+// One line end at the end does not belong to it. Control characters, and at the edges a space or a
+// byte order mark, are errors: nobody sees them, and the node would silently be in another network.
+func ParseAppKeyFile(content []byte) (string, bool) {
+	if s, ok := bytes.CutSuffix(content, []byte("\n")); ok {
+		content = bytes.TrimSuffix(s, []byte("\r"))
+	}
+	t := string(content)
+	control := strings.ContainsFunc(t, func(r rune) bool { return r < 0x20 || r == 0x7f })
+	if t == "" || len(t) > maxAppKey || !utf8.ValidString(t) || control || strings.Trim(t, " ") != t || strings.HasPrefix(t, "\ufeff") {
+		return "", false
+	}
+	return t, true
+}
+
+// LoadNodeConfig loads node.json together with seed, app key file and access.datalog; paths relative
+// to the file. A missing app key file is never created: a new key is another network.
 func LoadNodeConfig(path string) (*LoadedNode, error) { return loadNodeConfig(path, false) }
 
 // createSeedFile creates a seed file (0600) and never overwrites one: if another start was
@@ -122,6 +139,18 @@ func loadNodeConfig(path string, createSeed bool) (*LoadedNode, error) {
 		more = append(more, badSeed)
 	} else {
 		seed = s
+	}
+	if cfg.AppKeyFile != nil {
+		file := rel(*cfg.AppKeyFile)
+		if b, err := os.ReadFile(file); errors.Is(err, fs.ErrNotExist) {
+			more = append(more, ConfigIssue{"appKeyFile", "missing", "app key file missing: " + file + " (copy it from another node of this network; a new key would be another network)"})
+		} else if err != nil {
+			more = append(more, ConfigIssue{"appKeyFile", "missing", "app key file not readable: " + file})
+		} else if key, ok := ParseAppKeyFile(b); !ok {
+			more = append(more, ConfigIssue{"appKeyFile", "format", "app key file must contain the app key in one line: UTF-8, 1 to 256 bytes, no space before or after it"})
+		} else {
+			cfg.AppKey = key
+		}
 	}
 	access := []AccessFact{}
 	if cfg.Access != nil {

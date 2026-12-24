@@ -206,11 +206,15 @@ func checkRootGroups(v any, present bool, path string, add func(path, code, msg 
 
 // NodeConfigFile is a checked node.json with all default values.
 type NodeConfigFile struct {
-	V       int      `json:"v"`
-	Seed    string   `json:"seed"`
-	AppKey  string   `json:"appKey"`
-	Profile string   `json:"profile"`
-	Listen  []string `json:"listen"`
+	V    int    `json:"v"`
+	Seed string `json:"seed"`
+	// AppKey is the key of the network (4). With AppKeyFile it is empty after CheckNodeConfig, which
+	// reads no file; LoadNodeConfig puts it in.
+	AppKey string `json:"appKey"`
+	// AppKeyFile is the path of a file with the appKey; nil = it is in AppKey.
+	AppKeyFile *string  `json:"appKeyFile"`
+	Profile    string   `json:"profile"`
+	Listen     []string `json:"listen"`
 	// Announce: addresses of the own record (SPEC 2, 11.4), at most 16; nil = the
 	// public addresses from listen.
 	Announce []string `json:"announce"`
@@ -359,7 +363,7 @@ const MaxPkarrRelays = 8
 // MaxAnnounce is the largest number of addresses in announce (as in the record, SPEC 2).
 const MaxAnnounce = 16
 
-var topKeys = []string{"v", "seed", "appKey", "profile", "listen", "announce", "mdns", "connect", "peers", "pkarr", "dht", "mainline", "roots", "mode", "metadata", "local", "access", "limits", "adminRemote", "trustGroupsFrom", "load", "nat", "portMapping", "relay", "hw", "invite", "ws", "proxy"}
+var topKeys = []string{"v", "seed", "appKey", "appKeyFile", "profile", "listen", "announce", "mdns", "connect", "peers", "pkarr", "dht", "mainline", "roots", "mode", "metadata", "local", "access", "limits", "adminRemote", "trustGroupsFrom", "load", "nat", "portMapping", "relay", "hw", "invite", "ws", "proxy"}
 
 // NatConfig: Observe offers node.nat.observed, Dialback node.nat.dialback, Punch
 // node.nat.punch and node.nat.sync and allows HolePunch (PLANUNG Y2). In node.json true,

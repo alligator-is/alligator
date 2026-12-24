@@ -392,6 +392,11 @@ fn config_read(path: String) -> Result<String, AppError> {
 }
 
 #[tauri::command]
+fn app_key_read(path: String) -> Result<String, AppError> {
+    runner::app_key_read(&path)
+}
+
+#[tauri::command]
 fn config_check(text: String) -> String {
     runner::config_check(&text)
 }
@@ -670,6 +675,7 @@ pub fn run() {
             node_forget,
             node_init,
             config_read,
+            app_key_read,
             config_check,
             config_write,
             config_schema,

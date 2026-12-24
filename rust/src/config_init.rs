@@ -17,6 +17,8 @@ use serde_json::{Map, Value as J, json};
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct NodeInit {
     pub app_key: Option<String>,
+    /// Path of a file with the app key, relative to `node.json`; instead of `app_key`.
+    pub app_key_file: Option<String>,
     /// `pq` (default) or `classic`.
     pub profile: Option<String>,
     /// `None`: `/ip4/0.0.0.0/tcp/4100`; empty: the node only calls others and listens nowhere.
@@ -34,6 +36,9 @@ pub fn node_init_json(init: &NodeInit) -> Result<String, Vec<ConfigIssue>> {
     let mut fields: Vec<(&str, J)> = vec![("v", json!(1)), ("seed", json!(NODE_FILES[0]))];
     if let Some(k) = &init.app_key {
         fields.push(("appKey", json!(k)));
+    }
+    if let Some(f) = &init.app_key_file {
+        fields.push(("appKeyFile", json!(f)));
     }
     fields.extend([
         (
@@ -93,6 +98,7 @@ pub fn node_config_schema() -> J {
         "v": {"const": 1, "description": "file version"},
         "seed": {"type": "string", "minLength": 1, "description": "path of the seed file (32 bytes hex), relative to node.json; never check it in"},
         "appKey": {"type": "string", "minLength": 1, "maxLength": 256, "description": "key of the application; only nodes with the same appKey talk to each other"},
+        "appKeyFile": {"type": "string", "minLength": 1, "description": "path of a file with the appKey in one line, relative to node.json, instead of appKey; never check it in"},
         "profile": {"enum": ["pq", "classic"], "default": "pq", "description": "pq: X25519 + ML-KEM-768 and ML-DSA seals; classic: X25519 and Ed25519 only"},
         "listen": strings("addresses to listen on, e.g. /ip4/127.0.0.1/tcp/4100"),
         "announce": {"type": ["array", "null"], "items": {"type": "string"}, "maxItems": MAX_ANNOUNCE, "description": "addresses of the own record; null = the public ones from listen"},
@@ -173,7 +179,8 @@ pub fn node_config_schema() -> J {
         "$schema": "http://json-schema.org/draft-07/schema#",
         "title": "node.json",
         "type": "object",
-        "required": ["v", "seed", "appKey"],
+        "required": ["v", "seed"],
+        "oneOf": [{"required": ["appKey"]}, {"required": ["appKeyFile"]}],
         "properties": properties,
         "additionalProperties": false,
     })

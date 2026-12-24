@@ -251,7 +251,7 @@ fn another_network_needs_the_peer_ids_from_its_servers() {
     let out = ok(&d, "stack", &add);
     assert!(out.contains(&addrs.join(", ")), "{out}");
     let new = json(&net.join("net.json"));
-    for k in ["v", "appKey", "profile", "listen", "roots"] {
+    for k in ["v", "profile", "listen", "roots"] {
         assert_eq!(new[k], old[k], "{k}");
     }
     assert_eq!(new["peers"]["images"], old["peers"]["images"]);

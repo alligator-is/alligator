@@ -87,16 +87,17 @@ export const BEFORE_RELEASE: Partial<Record<Need, string>> = {
 }
 
 /** What a tutorial folder must never check in: keys, tokens and what a node keeps next to node.json. */
-export const GITIGNORE = lines("*.seed", "*.root", "*.token", "audit/", "held/", "revocations/", "roots/", "tokens/", "node_modules/", "target/")
+export const GITIGNORE = lines("*.seed", "*.root", "*.key", "*.token", "audit/", "held/", "revocations/", "roots/", "tokens/", "node_modules/", "target/")
 
 const ROOT_AND_NODE = lines(
 	"alligator root init --file my-net.root",
-	"alligator node init --app-key my-net --listen /ip4/127.0.0.1/tcp/4100 --root my-net.root.id",
+	"alligator node init --listen /ip4/127.0.0.1/tcp/4100 --root my-net.root.id",
 )
 const ROOT_AND_NODE_OUT = lines(
 	"root created (profile pq): …/my-net.root",
 	"bq…",
-	"node created in … (never check in node.seed)",
+	"node created in … (never check in node.seed and app.key)",
+	"This made a new network, its appKey is in …/app.key. …",
 	"config ok: profile=pq mode=closed roots=1 facts=0 listen=/ip4/127.0.0.1/tcp/4100",
 )
 /** A TypeScript service on its own; its settings are in `node/`. */
@@ -153,9 +154,10 @@ export const EXAMPLES: Example[] = [
 				output: lines("root created (profile pq): …/first-node/my-net.root", "bq…"),
 			},
 			{
-				code: [{ terminal: 1, text: "alligator node init --app-key my-net --listen /ip4/127.0.0.1/tcp/4100 --root my-net.root.id" }],
+				code: [{ terminal: 1, text: "alligator node init --listen /ip4/127.0.0.1/tcp/4100 --root my-net.root.id" }],
 				output: lines(
-					"node created in …/first-node (never check in node.seed)",
+					"node created in …/first-node (never check in node.seed and app.key)",
+					"This made a new network, its appKey is in …/first-node/app.key. …",
 					"config ok: profile=pq mode=closed roots=1 facts=0 listen=/ip4/127.0.0.1/tcp/4100",
 				),
 			},
@@ -167,7 +169,7 @@ export const EXAMPLES: Example[] = [
 							"{",
 							'  "v": 1,',
 							'  "seed": "node.seed",',
-							'  "appKey": "my-net",',
+							'  "appKeyFile": "app.key",',
 							'  "profile": "pq",',
 							'  "listen": ["/ip4/127.0.0.1/tcp/4100"],',
 							'  "roots": ["bq…"],',
@@ -220,12 +222,12 @@ export const EXAMPLES: Example[] = [
 		],
 		test: [
 			{
-				code: [{ terminal: 3, text: "alligator node status --peer <peer-id> --addr 127.0.0.1:4100 --token my-net.token --app-key my-net" }],
+				code: [{ terminal: 3, text: "alligator node status --peer <peer-id> --addr 127.0.0.1:4100 --token my-net.token --app-key-file ../first-node/app.key" }],
 				output: lines("connections     1", "peer-id         <peer-id>", "…"),
 			},
 			{
 				code: [
-					{ terminal: 3, text: "alligator node call admin.config.get --peer <peer-id> --addr 127.0.0.1:4100 --token my-net.token --app-key my-net" },
+					{ terminal: 3, text: "alligator node call admin.config.get --peer <peer-id> --addr 127.0.0.1:4100 --token my-net.token --app-key-file ../first-node/app.key" },
 					{ terminal: 2, text: "alligator node log --since 1h" },
 				],
 				output: lines("error: admin.config.get: 403 – not allowed: none of your tokens grants this method", "", "…Z forbidden peer=1b24… admin.config.get", "1 entries"),
@@ -532,7 +534,7 @@ export const EXAMPLES: Example[] = [
 			{
 				code: [{ terminal: 3, text: "alligator node init --invite ali1… --dir laptop" }],
 				output: lines(
-					"node created in …/laptop (never check in node.seed)",
+					"node created in …/laptop (never check in node.seed and app.key)",
 					"…",
 					"The inviting node confirms each redemption: comparison number 178 482, it must be the same there (at most 2 minutes)",
 					"invitation accepted; the token is in held/",
@@ -557,7 +559,7 @@ export const EXAMPLES: Example[] = [
 			},
 			{
 				code: [
-					{ terminal: 3, text: "alligator node init --app-key my-stack-dev --listen /ip4/0.0.0.0/tcp/4200 --root $HOME/.alligator/my-stack-dev.root.id --dir relay" },
+					{ terminal: 3, text: "alligator node init --app-key-file my-stack/networks/dev/app.key --listen /ip4/0.0.0.0/tcp/4200 --root $HOME/.alligator/my-stack-dev.root.id --dir relay" },
 					{ file: "relay/node.json", text: lines("{", "  …", '  "relay": { "serve": true, "guests": true }', "}") },
 					{ terminal: 3, text: "alligator run relay/node.json" },
 				],
@@ -578,7 +580,7 @@ export const EXAMPLES: Example[] = [
 			{
 				code: [
 					{ terminal: 2, text: "alligator invite create --group users --label tablet" },
-					{ terminal: 3, text: lines("alligator node init --app-key my-stack-dev --dir tablet", "alligator invite accept ali1… tablet/node.json") },
+					{ terminal: 3, text: lines("alligator node init --app-key-file my-stack/networks/dev/app.key --dir tablet", "alligator invite accept ali1… tablet/node.json") },
 				],
 				output: lines("…", "invitation accepted; the token is in held/"),
 			},
@@ -741,7 +743,15 @@ export const EXAMPLES: Example[] = [
 		steps: [
 			{
 				code: [{ terminal: 1, text: lines("cd my-stack", "alligator new network prod") }],
-				output: lines("root created (profile pq): …/.alligator/my-stack-prod.root", "Network prod created (appKey my-stack-prod): networks/prod", "services in it: greeter"),
+				output: lines(
+					"root created (profile pq): …/.alligator/my-stack-prod.root",
+					"Network prod created: networks/prod",
+					"services in it: greeter",
+					"",
+					"Please back up both together, they are not in Git:",
+					"  networks/prod/app.key   the appKey: without it no new node finds the others",
+					"  …/.alligator/my-stack-prod.root   the root: without it nobody can grant rights any more",
+				),
 			},
 			{ code: [{ terminal: 1, text: "docker build -t greeter services/greeter" }] },
 			{
@@ -770,7 +780,7 @@ export const EXAMPLES: Example[] = [
 				code: [
 					{
 						terminal: 2,
-						text: "alligator node connect <peer-id> --addr 127.0.0.1:4100 --token greeter.token --app-key my-stack-prod",
+						text: "alligator node connect <peer-id> --addr 127.0.0.1:4100 --token greeter.token --app-key-file app.key",
 					},
 				],
 				output: lines(
@@ -872,7 +882,7 @@ export const EXAMPLES: Example[] = [
 					{
 						terminal: 1,
 						text: lines(
-							"kubectl create secret generic greeter-peers --from-file=networks/prod/greeter/node.json --from-file=networks/prod/greeter/access.datalog",
+							"kubectl create secret generic greeter-peers --from-file=networks/prod/greeter/node.json --from-file=networks/prod/greeter/app.key --from-file=networks/prod/greeter/access.datalog",
 							"kubectl apply -f peers.yaml",
 							"kubectl rollout status statefulset/greeter-peers",
 							"kubectl logs greeter-peers-0",
@@ -898,7 +908,7 @@ export const EXAMPLES: Example[] = [
 						terminal: 2,
 						text: lines(
 							"cd caller",
-							"alligator node connect <peer-id> --addr 203.0.113.7:4100 --token greeter.token --app-key my-stack-prod",
+							"alligator node connect <peer-id> --addr 203.0.113.7:4100 --token greeter.token --app-key-file app.key",
 							"alligator node call greeter.hello Anna",
 						),
 					},
@@ -942,9 +952,9 @@ export const EXAMPLES: Example[] = [
 					{
 						terminal: 1,
 						text: lines(
-							"alligator node init --app-key my-net --listen /ip4/127.0.0.1/tcp/4101 --root my-net.root.id --dir a",
-							"alligator node init --app-key my-net --listen /ip4/127.0.0.1/tcp/4102 --root my-net.root.id --dir b",
-							"alligator node init --app-key my-net --listen /ip4/127.0.0.1/tcp/4103 --root my-net.root.id --dir c",
+							"alligator node init --listen /ip4/127.0.0.1/tcp/4101 --root my-net.root.id --dir a",
+							"alligator node init --app-key-file a/app.key --listen /ip4/127.0.0.1/tcp/4102 --root my-net.root.id --dir b",
+							"alligator node init --app-key-file a/app.key --listen /ip4/127.0.0.1/tcp/4103 --root my-net.root.id --dir c",
 						),
 					},
 				],

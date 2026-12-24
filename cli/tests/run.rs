@@ -146,11 +146,15 @@ fn code_comes_before_a_node_json() {
     runs(&dir.join("alone"), &["run"], &last4(dir), "[]");
     let r = alligator(&dir.join("alone"), &["run", "node.json"]);
     assert_eq!((r.code, r.out.as_str()), (1, ""), "{}", r.err);
-    assert!(r.err.contains("\"appKey\" is missing"), "{}", r.err);
+    assert!(
+        r.err.contains("\"appKey\" or \"appKeyFile\" is missing"),
+        "{}",
+        r.err
+    );
     // without code in it, a folder with a node.json is a node
     let r = alligator(dir, &["run", "networks/dev/one"]);
     assert!(
-        r.code == 1 && r.err.contains("\"appKey\" is missing"),
+        r.code == 1 && r.err.contains("\"appKey\" or \"appKeyFile\" is missing"),
         "{}",
         r.err
     );

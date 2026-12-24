@@ -154,7 +154,7 @@ fn write_app(dir: &Path, a: &App, lang: Lang) -> R<()> {
 pub fn new_app(a: &Args, io: &mut Io) -> R<()> {
     let name = name_arg(a)?;
     // the network, its profile and its roots come with the invitation
-    let given = ["app-key", "profile", "root", "network"]
+    let given = ["app-key", "app-key-file", "profile", "root", "network"]
         .into_iter()
         .find(|o| !many(a, o).is_empty())
         .or_else(|| ["classic", "pq"].into_iter().find(|f| flag(a, f)));

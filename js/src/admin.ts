@@ -71,6 +71,8 @@ export type AdminState = {
 	kept?: (peer: Uint8Array) => boolean;
 	/** The own DHT, only with `"dht"` on (PLANUNG DH19). */
 	dht?: DhtRun;
+	/** `appKey` is short enough to guess (`isWeakAppKey`), in admin.status next to the DHT (PLANUNG AK8). */
+	weakKey?: boolean;
 	/** The Mainline DHT, only with `"mainline"` on (DH24). */
 	mainline?: NodeMainline;
 	/** The connection manager of a running node: its failed attempts per peer (14.4). */
@@ -139,7 +141,7 @@ export function adminStatus(s: AdminState): Value {
 		addresses: addrTexts(s.reach.addrs),
 		...(s.groups ? { groups: s.groups() } : {}),
 		...(s.keep ? { keep: s.keep() } : {}),
-		...(s.dht ? { dht: dhtRunStatus(s.dht) } : {}),
+		...(s.dht ? { dht: { ...dhtRunStatus(s.dht), "weak-key": s.weakKey ?? false } } : {}),
 		...(s.mainline ? { mainline: mainlineValue(s.mainline) } : {}),
 	};
 }

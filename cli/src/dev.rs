@@ -12,9 +12,11 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicU8, Ordering};
 use std::time::{Duration, Instant};
 
+use alligator::app_key::APP_KEY_FILE;
 use alligator::engine::end_with_this_process;
 
 use crate::Io;
+use crate::app_key::{ready_app_key, warn_weak_with_dht};
 use crate::args::{Args, one};
 use crate::i18n::{R, error_text, fail, msg, text};
 use crate::new::project_dir;
@@ -40,7 +42,7 @@ const SKIP_FILES: &[&str] = &[
     "admin.target.json",
     "admin.keys.json",
 ];
-const SETTINGS: &[&str] = &["node.json", "access.datalog"];
+const SETTINGS: &[&str] = &["node.json", "access.datalog", APP_KEY_FILE];
 
 /// States of the stop flag. Ctrl+C reaches the services too, SIGTERM only this process.
 const RUN: u8 = 0;
@@ -244,6 +246,11 @@ fn stop_flag() -> R<Arc<AtomicU8>> {
 
 pub fn dev_cmd(a: &Args, io: &mut Io) -> R<()> {
     let units = units(a, io)?;
+    // before the first start, so that a new key is the same for all
+    for u in &units {
+        ready_app_key(&u.node_json, io)?;
+        warn_weak_with_dht(&u.node_json, io);
+    }
     let stop = stop_flag()?;
     let width = units.iter().map(|u| u.name.len()).max().unwrap_or(0);
     io.err(&msg(io.lang, "devStart", &p!("n" => units.len())));

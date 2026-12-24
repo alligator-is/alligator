@@ -2,6 +2,7 @@ package alligator
 
 import (
 	"bytes"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"os"
@@ -19,6 +20,14 @@ type configVectors struct {
 		Config json.RawMessage `json:"config"`
 		Issues [][2]string     `json:"issues"`
 	} `json:"node"`
+	AppKeyFile []struct {
+		Name    string     `json:"name"`
+		Text    string     `json:"text"`
+		Hex     string     `json:"hex"`
+		Missing bool       `json:"missing"`
+		Key     string     `json:"key"`
+		Issue   *[2]string `json:"issue"`
+	} `json:"appKeyFile"`
 	Access []struct {
 		Name      string      `json:"name"`
 		Input     string      `json:"input"`
@@ -86,6 +95,57 @@ func TestConfigVectors(t *testing.T) {
 		}
 		if len(got) != len(c.Facts) || (len(got) > 0 && !reflect.DeepEqual(got, c.Facts)) || AccessCode(facts) != c.Code {
 			t.Errorf("%s: %v %q", c.Name, got, AccessCode(facts))
+		}
+	}
+}
+
+func TestAppKeyFileVectors(t *testing.T) {
+	var v configVectors
+	readJSON(t, "../spec/vectors/config.json", &v)
+	if len(v.AppKeyFile) == 0 {
+		t.Fatal("no vectors")
+	}
+	dir := t.TempDir()
+	write := func(name string, b []byte) {
+		if err := os.WriteFile(filepath.Join(dir, name), b, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.Mkdir(filepath.Join(dir, "net"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	path, file := filepath.Join(dir, "node.json"), filepath.Join("net", "app.key")
+	write("node.json", []byte(`{"v": 1, "seed": "node.seed", "appKeyFile": "net/app.key"}`))
+	write("node.seed", []byte(strings.Repeat("07", 32)))
+	for _, c := range v.AppKeyFile {
+		if c.Missing {
+			os.Remove(filepath.Join(dir, file))
+		} else if c.Hex != "" {
+			b, _ := hex.DecodeString(c.Hex)
+			write(file, b)
+		} else {
+			write(file, []byte(c.Text))
+		}
+		n, err := LoadNodeConfig(path)
+		if c.Issue != nil {
+			var ce *ConfigError
+			if !errors.As(err, &ce) || len(ce.Issues) != 1 || ce.Issues[0].Path != c.Issue[0] || ce.Issues[0].Code != c.Issue[1] {
+				t.Errorf("%s: %v, expected %v", c.Name, err, *c.Issue)
+			}
+		} else if err != nil || n.Config.AppKey != c.Key || *n.Config.AppKeyFile != "net/app.key" {
+			t.Errorf("%s: %v", c.Name, err)
+		}
+	}
+	// a start creates a missing seed, but never an app key: the first would be a new network
+	os.Remove(filepath.Join(dir, "node.seed"))
+	os.Remove(filepath.Join(dir, file))
+	var ce *ConfigError
+	if _, err := loadNodeConfig(path, true); !errors.As(err, &ce) || len(ce.Issues) != 1 || ce.Issues[0].Path != "appKeyFile" {
+		t.Errorf("%v", err)
+	}
+	for _, name := range []string{"node.seed", file} {
+		if _, err := os.Stat(filepath.Join(dir, name)); err == nil {
+			t.Errorf("%s was created", name)
 		}
 	}
 }

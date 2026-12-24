@@ -6,6 +6,7 @@ pub mod admin;
 pub mod admin_client;
 pub mod admin_write;
 pub mod api;
+pub mod app_key;
 pub mod audit;
 pub mod authorizer;
 pub mod balance;

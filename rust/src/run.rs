@@ -836,6 +836,8 @@ pub async fn run_node(path: &Path, opts: RunOptions) -> Result<RunningNode, Stri
                 udp.push(d.port);
             }
             let _ = admin.dht.set(r.clone());
+            let weak = crate::config_mainline::is_weak_app_key(&c.app_key);
+            let _ = admin.weak_key.set(weak);
             let conns = admin.conns.lock().unwrap();
             conns.conns.iter().for_each(|x| meet(&admin, &x.conn));
         }
