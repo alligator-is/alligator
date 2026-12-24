@@ -6814,7 +6814,7 @@ weil danach Projekte mit erratbaren Schlüsseln entstünden):
 | AK.3 | App: `appKeyFile` lesen, Form nach AK2, Warnung nach AK8, Texte in allen fünf Dateien | Abnahme der App; ein Knoten aus einem Projekt startet in der App |
 | AK.4 | Anleitungen und Website: Projekt, Docker, Kubernetes (`app.key` kommt mit dem Ordner ins Secret), mehrere Services | Jeder Befehl wirklich gelaufen |
 
-### SG Grafiken in der Spezifikation (2026-12-24, SPEC 0.138 bis 0.140)
+### SG Grafiken in der Spezifikation (2026-12-24, SPEC 0.138 bis 0.QQQ)
 
 **Wunsch des Nutzers:** „kann man die spezifikation noch schönner machen z.b mit diagrammen“, „auch mit
 css“, „protokol wie viel bites das braucht header und so“; für Relay, Padding, Rechte und den Vergleich mit 1.x:
@@ -6843,6 +6843,11 @@ Die Übersetzungen bekommen Balken und Skizzen mit ihrer nächsten Nachführung.
 
 **Farben im CDDL (Anhang C):** Die Website färbt den Block beim Bauen, und jede verwendete Regel ist ein Link
 zu ihrer Definition (`website/lib/cddl.ts`, ohne neues Paket). Der Text bleibt Buchstabe für Buchstabe gleich.
+
+**Legende zum CDDL (Anhang C, SPEC 0.QQQ):** Auf die Frage des Nutzers, ob jemand das CDDL lesen kann („nein
+ob jemand das lessen kann ?“, dann „Ja, Legende dazu“), steht vor dem Block eine Tabelle mit den
+Schreibweisen, die er verwendet. Sie ist informativ; die Übersetzungen bekommen sie mit ihrer nächsten
+Nachführung.
 
 **Offen** (Wunsch des Nutzers 2026-12-24: „kann man die text felder mit code und so mit syntax hilighting
 anzeigen lassen“): Farben auch für die übrigen Codeblöcke, beim Bauen der Website, ohne JavaScript im

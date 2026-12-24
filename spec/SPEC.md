@@ -1,4 +1,4 @@
-# Alligator v2 – Protokoll-Spezifikation (Entwurf 0.140)
+# Alligator v2 – Protokoll-Spezifikation (Entwurf 0.QQQ)
 
 Ziel: sicheres Peer-to-Peer-RPC mit **minimalem Traffic**, nativ implementierbar in
 Rust, Go und JS/TS ohne FFI. Nachfolger von Alligator 1.x (secret-handshake +
@@ -6140,6 +6140,28 @@ Noch offen:
 - Zustandsautomat (Anhang E): Folgen von Ereignissen mit erwarteten Zuständen und Frames.
 
 ## Anhang C: CDDL
+
+Zum Lesen (informativ): CDDL (RFC 8610) beschreibt, wie die CBOR-Daten aufgebaut sind. Verbindlich ist
+der Block darunter; die Tabelle erklärt nur die Schreibweisen, die in ihm vorkommen.
+
+| Schreibweise | Bedeutung |
+|---|---|
+| `name = …` | Regel: `name` steht überall für das, was rechts steht |
+| `a / b` | `a` oder `b` |
+| `[a, b]` | Array mit diesen Elementen in dieser Reihenfolge |
+| `[0, id: u53]` | `id:` benennt ein Element nur zum Lesen; übertragen wird allein der Wert |
+| `{"desc": a}`, `{"desc" => a}` | Map mit dem Text-Schlüssel `"desc"` und einem Wert der Art `a` |
+| `{* tstr => a}` | Map mit beliebigen Text-Schlüsseln, jeder mit einem Wert der Art `a` |
+| `? a` | `a` darf fehlen |
+| `* a`, `+ a` | `a` beliebig oft (auch keinmal), mindestens einmal |
+| `0*8 a`, `1*4 a` | `a` höchstens 8-mal, ein- bis viermal |
+| `"pq"`, `0` | genau dieser Text, genau diese Zahl |
+| `uint`, `int`, `float` | ganze Zahl ohne Vorzeichen, ganze Zahl, Gleitkommazahl |
+| `0..100` | ganze Zahl von 0 bis 100 |
+| `tstr`, `bstr` | Text (UTF-8), Bytes |
+| `bstr .size 16` | genau 16 Bytes; `tstr .size (0..64)`: Text mit höchstens 64 Byte |
+| `bool`, `null`, `any` | `true` oder `false`, kein Wert, ein beliebiger Wert |
+| `; …` | Kommentar bis zum Ende der Zeile |
 
 ```cddl
 peer-id        = peer-id-classic / peer-id-pq
