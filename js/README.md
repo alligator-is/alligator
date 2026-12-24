@@ -42,13 +42,12 @@ console.log(`Node ${node.peer} is running. Stop it with Ctrl+C.`);
 process.once("SIGINT", () => void node.close().then(() => process.exit(0)));
 ```
 
-Step-by-step tutorials with complete programs and tests:
+Examples in the repository, with notes in German:
 
-- [Get started](https://alligator.is/en/start/)
-- [Methods in TypeScript](https://alligator.is/en/examples/methods-typescript/)
-- [Streams](https://alligator.is/en/examples/streams/)
-- [In the browser over WebSocket](https://alligator.is/en/examples/browser/)
-- [API reference](https://alligator.is/en/api/)
+- [In the browser over WebSocket](https://github.com/alligator-is/alligator/tree/master/examples/browser)
+- [A chat with mutual invitations](https://github.com/alligator-is/alligator/tree/master/examples/invite-chat)
+
+Step-by-step tutorials will follow on the website.
 
 The same protocol is implemented in Go (`alligator.is/go`) and Rust (crate `alligator-is`);
 all three talk to each other. The specification is in the

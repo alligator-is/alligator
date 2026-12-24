@@ -6036,7 +6036,7 @@ Entscheid des Nutzers: ein Repository (Monorepo), daraus mehrere Pakete. Bis der
 
 **Entscheid des Nutzers 2026-12-24:** Die Veröffentlichung wird vorbereitet, sobald AK auf GitHub ist. Zuerst erscheint eine Vorabversion. Die Website bleibt dabei, wie sie ist: `/` zeigt nur „In Bearbeitung“ und den Link zu GitHub, die Vorschau liegt unverlinkt unter `/preview/`, alles mit `noindex` (CI1.4), bis die Adresse fürs Impressum da ist.
 
-Geprüft 2026-12-24: Das reicht für die Pakete. Die Links aus den READMEs auf npm und crates.io (`/en/start/`, `/en/examples/…`, `/en/api/`) und das `go-import` unter `/go/` antworten schon. Wer einem dieser Links folgt, landet also auf den Seiten der Vorschau, ohne über `/` zu gehen.
+Entscheid des Nutzers 2026-12-24: Die Vorschau bleibt online, wird aber vorerst nirgends verlinkt. Die READMEs (`js/`, `rust/`, `cli/`, `README.fr.md`, `README.it.md`, `README.es.md`) verwiesen auf ihre Seiten (`/en/start/`, `/en/api/` …) und zeigen seitdem ins Repository; Links auf die Startseite `https://alligator.is` bleiben. Geschützt ist die Vorschau damit nicht: Wer eine Adresse kennt, kann sie öffnen, und der Quelltext der Website liegt im Repository. Sobald die Adresse fürs Impressum da ist, kommen die Links zurück. Das `go-import` unter `/go/` antwortet schon.
 
 **Stufen** (vom Nutzer angenommen 2026-12-24):
 

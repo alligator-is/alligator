@@ -53,7 +53,7 @@ Cargo-Workspace und `target/` liegen im Wurzelordner.
 - Kleine Dateien; neue Dateien möglichst unter 800 Zeilen.
 - Code, Bezeichner, Kommentare und Commit-Nachrichten auf Englisch. `SPEC.md`, `PLANUNG.md`,
   `README.de.md` und `uebersicht.html` bleiben deutsch; `README.md` ist englisch. `README.fr.md`,
-  `README.it.md`, `README.es.md` sind kurze Zusammenfassungen, die auf die Website verweisen; sie
+  `README.it.md`, `README.es.md` sind kurze Zusammenfassungen (ohne Links auf Seiten der Website, solange sie eine Vorschau ist); sie
   ändern sich nur, wenn sich Links, Ordner oder Lizenz ändern.
   `SPEC.<lang>.md` (en, fr, it, es) sind Übersetzungen von `SPEC.md`, das gilt: sie werden nicht
   bei jedem Schritt nachgezogen. Die erste Zeile jeder Übersetzung nennt den Stand von `SPEC.md`, aus dem sie entstand; hat sich

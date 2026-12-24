@@ -13,15 +13,10 @@ Este archivo es un breve resumen. La documentación completa del repositorio est
 
 ## En español
 
-- [Sitio web](https://alligator.is/es/)
-- [Primeros pasos](https://alligator.is/es/start/): un primer nodo y una primera llamada en
-  TypeScript, Go y Rust.
-- [Especificación](https://alligator.is/es/spec/), también en el repositorio:
-  [spec/SPEC.es.md](spec/SPEC.es.md). Es una traducción; si hay diferencias, prevalece el
-  original alemán [spec/SPEC.md](spec/SPEC.md).
-- [Referencia de la API](https://alligator.is/es/api/) de las tres bibliotecas: traducción de
-  los comentarios del código; si hay diferencias, prevalece el original inglés.
-- [Aplicación de escritorio](https://alligator.is/es/app/): guías paso a paso de la aplicación.
+- Especificación: [spec/SPEC.es.md](spec/SPEC.es.md). Es una traducción; si hay diferencias,
+  prevalece el original alemán [spec/SPEC.md](spec/SPEC.md).
+- El sitio web está en construcción. Las guías y la referencia de la API aparecerán allí más
+  adelante.
 
 Las traducciones todavía no han sido revisadas por hablantes nativos.
 

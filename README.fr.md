@@ -13,15 +13,9 @@ Ce fichier est un court résumé. La documentation complète du dépôt est en a
 
 ## En français
 
-- [Site web](https://alligator.is/fr/)
-- [Premiers pas](https://alligator.is/fr/start/) : un premier nœud et un premier appel en
-  TypeScript, Go et Rust.
-- [Spécification](https://alligator.is/fr/spec/), aussi dans le dépôt :
-  [spec/SPEC.fr.md](spec/SPEC.fr.md). C'est une traduction ; en cas de divergence, l'original
-  allemand [spec/SPEC.md](spec/SPEC.md) fait foi.
-- [Référence de l'API](https://alligator.is/fr/api/) des trois bibliothèques : traduction des
-  commentaires du code ; en cas de divergence, l'original anglais fait foi.
-- [Application de bureau](https://alligator.is/fr/app/) : guides pas à pas de l'application.
+- Spécification : [spec/SPEC.fr.md](spec/SPEC.fr.md). C'est une traduction ; en cas de
+  divergence, l'original allemand [spec/SPEC.md](spec/SPEC.md) fait foi.
+- Le site web est en construction. Les guides et la référence de l'API y paraîtront plus tard.
 
 Les traductions n'ont pas encore été relues par des locuteurs natifs.
 

@@ -38,11 +38,9 @@ alligator node methods --node node.json
 (asked in the terminal or taken from `ALLIGATOR_PASSPHRASE`); never check in `*.root`,
 `node.seed` or token files.
 
-Step-by-step tutorials:
-
-- [Your first node](https://alligator.is/en/examples/first-node/)
-- [Invitations](https://alligator.is/en/examples/invitations/)
-- [Load balancing](https://alligator.is/en/examples/load-balancing/)
+Step-by-step tutorials will follow on the website. Until then the
+[specification](https://github.com/alligator-is/alligator/blob/master/spec/SPEC.en.md) (English translation) describes nodes, rights
+and invitations.
 
 The library behind it is [`alligator-is`](https://crates.io/crates/alligator-is).
 

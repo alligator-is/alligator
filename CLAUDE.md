@@ -53,7 +53,7 @@ The Cargo workspace and `target/` are in the root folder.
 - Small files; new files preferably under 800 lines.
 - Code, identifiers, comments and commit messages in English. `SPEC.md`, `PLANUNG.md`,
   `README.de.md` and `uebersicht.html` stay German; `README.md` is English. `README.fr.md`,
-  `README.it.md`, `README.es.md` are short summaries that point to the website; they change only
+  `README.it.md`, `README.es.md` are short summaries (no links to pages of the website while it is a preview); they change only
   when the links, folders or license change.
   `SPEC.<lang>.md` (en, fr, it, es) are translations of `SPEC.md`, which applies: they are not
   updated with every step. The first line of each names the version of `SPEC.md` it was made from; once `SPEC.md` has changed
