@@ -6136,9 +6136,14 @@ Entscheid des Nutzers: ein Repository (Monorepo), daraus mehrere Pakete. Bis der
 
 **Entscheid des Nutzers 2026-12-24:** Die Alpha darf vor der externen Prüfung erscheinen, mit dem Hinweis „nicht extern geprüft, nicht für den echten Betrieb“. Beta und 2.0.0 erst danach.
 
+**Abschnitte der SPEC neu nummerieren** (NR1, vom Nutzer angenommen 2026-12-24): Abschnitt 12 ist seit 0.119 leer und nur noch Platzhalter. Er fällt weg, 13 (Verbindungsaufbau) wird 12, 14 (Datenschutz) wird 13. Einmal, nach 4d.8 und AK und vor den Textseiten: Dann arbeitet keine andere Sitzung an denselben Dateien, und nach der ersten Veröffentlichung verweisen schon andere auf die Nummern.
+- **Umfang** (gezählt 2026-12-24): rund 175 Stellen in `SPEC.md`, 247 in `PLANUNG.md`, 111 Zeilen in 83 Dateien mit Code und Kommentaren, dazu die vier Übersetzungen (rund 200 je Datei), `README.de.md`, `uebersicht.html` und die Anker der Website (`specAnchor`).
+- **Vorgehen:** ein Skript, nicht von Hand, und jede geänderte Zeile durchsehen. `13.3` kann auch eine Versionsnummer oder ein eigener Abschnitt dieses Plans sein; hier ändern sich nur Verweise auf die SPEC. Alte Commit-Nachrichten bleiben, wie sie sind.
+- **Prüfung:** Ein kleiner Test findet jeden Verweis auf einen Abschnitt in SPEC, Übersetzungen und Code und ist rot, wenn es den Abschnitt nicht gibt. Danach alle Tests und der Bau der Website. Am Protokoll ändert sich nichts.
+
 **Vorbereiten** (ohne etwas zu veröffentlichen):
 
-1. Anleitungen als Textseiten (TX.1 bis TX.4, oben).
+1. NR1 (oben), dann Anleitungen als Textseiten (TX.1 bis TX.4, oben).
 2. LZ2: Lizenzen der Abhängigkeiten erzeugen und beilegen.
 3. `"private": true` in `js/` entfernen, Versionen setzen, `RELEASED` in `cli/src/new_files.rs` auf `true`.
 4. Hinweis zur Stufe in `js/`, `rust/`, `cli/`, `go/` und `README.md`.
