@@ -3,6 +3,7 @@
     "Configuration of a node (PLANUNG 3.2).",
     "node: input is the content of node.json (or json: the text of the file); expected is either config (complete, with defaults)",
     "or issues: [path, code], sorted by path. Codes: missing, type, range, format, unknown, duplicate, profile, conflict.",
+    "appKeyFile: content of the file under appKeyFile as text or hex, or missing: true; expected is either key (the appKey) or issue [path, code].",
     "access: input is the text of access.datalog; expected is facts [kind, group, value] and code (canonical)",
     "or error_line (line of the first error, from 1).",
     "Generated with node examples/config-vectors.ts."
@@ -19,6 +20,7 @@
         "v": 1,
         "seed": "node.seed",
         "appKey": "mein-netz",
+        "appKeyFile": null,
         "profile": "pq",
         "listen": [],
         "announce": null,
@@ -148,6 +150,7 @@
         "v": 1,
         "seed": "node.seed",
         "appKey": "mein-netz",
+        "appKeyFile": null,
         "profile": "pq",
         "listen": [
           "/ip4/0.0.0.0/tcp/4100",
@@ -265,6 +268,7 @@
         "v": 1,
         "seed": "node.seed",
         "appKey": "mein-netz",
+        "appKeyFile": null,
         "profile": "classic",
         "listen": [],
         "announce": null,
@@ -370,6 +374,7 @@
         "v": 1,
         "seed": "node.seed",
         "appKey": "mein-netz",
+        "appKeyFile": null,
         "profile": "pq",
         "listen": [],
         "announce": null,
@@ -467,6 +472,7 @@
         "v": 1,
         "seed": "node.seed",
         "appKey": "mein-netz",
+        "appKeyFile": null,
         "profile": "pq",
         "listen": [],
         "announce": null,
@@ -567,6 +573,7 @@
         "v": 1,
         "seed": "node.seed",
         "appKey": "mein-netz",
+        "appKeyFile": null,
         "profile": "pq",
         "listen": [],
         "announce": null,
@@ -670,6 +677,7 @@
         "v": 1,
         "seed": "node.seed",
         "appKey": "mein-netz",
+        "appKeyFile": null,
         "profile": "pq",
         "listen": [
           "/ip6/::ffff:10.0.0.1/tcp/0",
@@ -883,6 +891,198 @@
       ]
     },
     {
+      "name": "appKeyFile instead of appKey (AK3)",
+      "input": {
+        "v": 1,
+        "seed": "node.seed",
+        "appKeyFile": "app.key"
+      },
+      "config": {
+        "v": 1,
+        "seed": "node.seed",
+        "appKey": "",
+        "appKeyFile": "app.key",
+        "profile": "pq",
+        "listen": [],
+        "announce": null,
+        "roots": [],
+        "mode": "closed",
+        "access": null,
+        "limits": {
+          "connections": 1024,
+          "connectionsPerPeer": 4,
+          "connectionsPerIp": 16,
+          "handshakes": 64,
+          "handshakeRate": 10,
+          "idleTimeoutS": 300,
+          "handlerTimeoutS": 300,
+          "inboundCalls": 64,
+          "bufferedBytes": 8388608,
+          "tokensPerPeer": 8,
+          "tokenSize": 4096,
+          "tokenBlocks": 8,
+          "datalogFacts": 1000,
+          "datalogIterations": 100,
+          "datalogTimeMs": 5,
+          "admissionS": 10,
+          "dials": 8,
+          "dialsPerIp": 10,
+          "keyFetchesPerIp": 10,
+          "holds": 256,
+          "dhtRequestsPerIp": 50,
+          "dhtStoresPerIp": 30,
+          "dhtEntries": 10000
+        },
+        "metadata": 1,
+        "local": null,
+        "adminRemote": false,
+        "trustGroupsFrom": null,
+        "mdns": {
+          "answer": false,
+          "ask": false
+        },
+        "connect": {
+          "pkarr": true,
+          "lookup": true,
+          "punch": true,
+          "keep": []
+        },
+        "peers": {},
+        "pkarr": [],
+        "dht": {
+          "on": false,
+          "mode": "auto",
+          "port": null,
+          "bootstrap": [],
+          "scope": "public",
+          "verify": false,
+          "paths": 1,
+          "perSubnet": 2
+        },
+        "mainline": {
+          "on": false,
+          "bootstrap": [
+            "router.bittorrent.com:6881",
+            "dht.transmissionbt.com:6881",
+            "dht.libtorrent.org:25401"
+          ],
+          "port": null
+        },
+        "load": false,
+        "nat": {
+          "observe": true,
+          "dialback": true,
+          "punch": true
+        },
+        "portMapping": false,
+        "relay": {
+          "serve": false,
+          "guests": false,
+          "use": []
+        },
+        "hw": null,
+        "invite": null,
+        "ws": {
+          "origins": [],
+          "trustedProxies": [],
+          "tls": null
+        },
+        "proxy": null
+      }
+    },
+    {
+      "name": "appKeyFile and appKey",
+      "input": {
+        "v": 1,
+        "seed": "node.seed",
+        "appKey": "mein-netz",
+        "appKeyFile": "app.key"
+      },
+      "issues": [
+        [
+          "appKeyFile",
+          "conflict"
+        ]
+      ]
+    },
+    {
+      "name": "neither appKey nor appKeyFile",
+      "input": {
+        "v": 1,
+        "seed": "node.seed"
+      },
+      "issues": [
+        [
+          "appKey",
+          "missing"
+        ]
+      ]
+    },
+    {
+      "name": "appKeyFile empty",
+      "input": {
+        "v": 1,
+        "seed": "node.seed",
+        "appKeyFile": ""
+      },
+      "issues": [
+        [
+          "appKeyFile",
+          "format"
+        ]
+      ]
+    },
+    {
+      "name": "appKeyFile not a string",
+      "input": {
+        "v": 1,
+        "seed": "node.seed",
+        "appKeyFile": [
+          "app.key"
+        ]
+      },
+      "issues": [
+        [
+          "appKeyFile",
+          "type"
+        ]
+      ]
+    },
+    {
+      "name": "appKeyFile null",
+      "input": {
+        "v": 1,
+        "seed": "node.seed",
+        "appKey": "mein-netz",
+        "appKeyFile": null
+      },
+      "issues": [
+        [
+          "appKeyFile",
+          "type"
+        ]
+      ]
+    },
+    {
+      "name": "appKeyFile and an empty appKey",
+      "input": {
+        "v": 1,
+        "seed": "node.seed",
+        "appKey": "",
+        "appKeyFile": "app.key"
+      },
+      "issues": [
+        [
+          "appKey",
+          "format"
+        ],
+        [
+          "appKeyFile",
+          "conflict"
+        ]
+      ]
+    },
+    {
       "name": "wrong profile",
       "input": {
         "v": 1,
@@ -939,6 +1139,7 @@
         "v": 1,
         "seed": "node.seed",
         "appKey": "mein-netz",
+        "appKeyFile": null,
         "profile": "pq",
         "listen": [],
         "announce": null,
@@ -1039,6 +1240,7 @@
         "v": 1,
         "seed": "node.seed",
         "appKey": "mein-netz",
+        "appKeyFile": null,
         "profile": "pq",
         "listen": [],
         "announce": [],
@@ -1361,6 +1563,7 @@
         "v": 1,
         "seed": "node.seed",
         "appKey": "mein-netz",
+        "appKeyFile": null,
         "profile": "pq",
         "listen": [],
         "announce": null,
@@ -1471,6 +1674,7 @@
         "v": 1,
         "seed": "node.seed",
         "appKey": "mein-netz",
+        "appKeyFile": null,
         "profile": "pq",
         "listen": [],
         "announce": null,
@@ -1576,6 +1780,7 @@
         "v": 1,
         "seed": "node.seed",
         "appKey": "mein-netz",
+        "appKeyFile": null,
         "profile": "pq",
         "listen": [],
         "announce": null,
@@ -1851,6 +2056,7 @@
         "v": 1,
         "seed": "node.seed",
         "appKey": "mein-netz",
+        "appKeyFile": null,
         "profile": "pq",
         "listen": [],
         "announce": null,
@@ -2009,6 +2215,7 @@
         "v": 1,
         "seed": "node.seed",
         "appKey": "mein-netz",
+        "appKeyFile": null,
         "profile": "pq",
         "listen": [],
         "announce": null,
@@ -2169,6 +2376,7 @@
         "v": 1,
         "seed": "node.seed",
         "appKey": "mein-netz",
+        "appKeyFile": null,
         "profile": "pq",
         "listen": [],
         "announce": null,
@@ -2292,6 +2500,7 @@
         "v": 1,
         "seed": "node.seed",
         "appKey": "mein-netz",
+        "appKeyFile": null,
         "profile": "pq",
         "listen": [],
         "announce": null,
@@ -2404,6 +2613,7 @@
         "v": 1,
         "seed": "node.seed",
         "appKey": "mein-netz",
+        "appKeyFile": null,
         "profile": "pq",
         "listen": [],
         "announce": null,
@@ -2522,6 +2732,7 @@
         "v": 1,
         "seed": "node.seed",
         "appKey": "mein-netz",
+        "appKeyFile": null,
         "profile": "pq",
         "listen": [],
         "announce": null,
@@ -2639,6 +2850,7 @@
         "v": 1,
         "seed": "node.seed",
         "appKey": "mein-netz",
+        "appKeyFile": null,
         "profile": "pq",
         "listen": [],
         "announce": null,
@@ -2999,6 +3211,7 @@
         "v": 1,
         "seed": "node.seed",
         "appKey": "mein-netz",
+        "appKeyFile": null,
         "profile": "pq",
         "listen": [],
         "announce": null,
@@ -3104,6 +3317,7 @@
         "v": 1,
         "seed": "node.seed",
         "appKey": "mein-netz",
+        "appKeyFile": null,
         "profile": "pq",
         "listen": [],
         "announce": null,
@@ -3204,6 +3418,7 @@
         "v": 1,
         "seed": "node.seed",
         "appKey": "mein-netz",
+        "appKeyFile": null,
         "profile": "pq",
         "listen": [],
         "announce": null,
@@ -3309,6 +3524,7 @@
         "v": 1,
         "seed": "node.seed",
         "appKey": "mein-netz",
+        "appKeyFile": null,
         "profile": "pq",
         "listen": [],
         "announce": null,
@@ -3476,6 +3692,7 @@
         "v": 1,
         "seed": "node.seed",
         "appKey": "mein-netz",
+        "appKeyFile": null,
         "profile": "pq",
         "listen": [],
         "announce": null,
@@ -3576,6 +3793,7 @@
         "v": 1,
         "seed": "node.seed",
         "appKey": "mein-netz",
+        "appKeyFile": null,
         "profile": "pq",
         "listen": [],
         "announce": null,
@@ -3678,6 +3896,7 @@
         "v": 1,
         "seed": "node.seed",
         "appKey": "mein-netz",
+        "appKeyFile": null,
         "profile": "pq",
         "listen": [],
         "announce": null,
@@ -3780,6 +3999,7 @@
         "v": 1,
         "seed": "node.seed",
         "appKey": "mein-netz",
+        "appKeyFile": null,
         "profile": "pq",
         "listen": [],
         "announce": null,
@@ -3883,6 +4103,7 @@
         "v": 1,
         "seed": "node.seed",
         "appKey": "mein-netz",
+        "appKeyFile": null,
         "profile": "pq",
         "listen": [],
         "announce": null,
@@ -4059,6 +4280,7 @@
         "v": 1,
         "seed": "node.seed",
         "appKey": "mein-netz",
+        "appKeyFile": null,
         "profile": "pq",
         "listen": [],
         "announce": null,
@@ -4159,6 +4381,7 @@
         "v": 1,
         "seed": "node.seed",
         "appKey": "mein-netz",
+        "appKeyFile": null,
         "profile": "pq",
         "listen": [],
         "announce": null,
@@ -4274,6 +4497,7 @@
         "v": 1,
         "seed": "node.seed",
         "appKey": "mein-netz",
+        "appKeyFile": null,
         "profile": "pq",
         "listen": [],
         "announce": null,
@@ -4369,6 +4593,7 @@
         "v": 1,
         "seed": "node.seed",
         "appKey": "mein-netz",
+        "appKeyFile": null,
         "profile": "pq",
         "listen": [],
         "announce": null,
@@ -4471,6 +4696,7 @@
         "v": 1,
         "seed": "node.seed",
         "appKey": "mein-netz",
+        "appKeyFile": null,
         "profile": "pq",
         "listen": [],
         "announce": null,
@@ -4574,6 +4800,7 @@
         "v": 1,
         "seed": "node.seed",
         "appKey": "mein-netz",
+        "appKeyFile": null,
         "profile": "pq",
         "listen": [],
         "announce": null,
@@ -4711,6 +4938,7 @@
         "v": 1,
         "seed": "node.seed",
         "appKey": "mein-netz",
+        "appKeyFile": null,
         "profile": "pq",
         "listen": [],
         "announce": null,
@@ -4846,6 +5074,7 @@
         "v": 1,
         "seed": "node.seed",
         "appKey": "mein-netz",
+        "appKeyFile": null,
         "profile": "pq",
         "listen": [],
         "announce": null,
@@ -4951,6 +5180,7 @@
         "v": 1,
         "seed": "node.seed",
         "appKey": "mein-netz",
+        "appKeyFile": null,
         "profile": "pq",
         "listen": [],
         "announce": null,
@@ -5056,6 +5286,7 @@
         "v": 1,
         "seed": "node.seed",
         "appKey": "mein-netz",
+        "appKeyFile": null,
         "profile": "pq",
         "listen": [],
         "announce": null,
@@ -5175,6 +5406,7 @@
         "v": 1,
         "seed": "node.seed",
         "appKey": "mein-netz",
+        "appKeyFile": null,
         "profile": "pq",
         "listen": [],
         "announce": null,
@@ -5421,6 +5653,7 @@
         "v": 1,
         "seed": "node.seed",
         "appKey": "mein-netz",
+        "appKeyFile": null,
         "profile": "pq",
         "listen": [],
         "announce": null,
@@ -5561,6 +5794,7 @@
         "v": 1,
         "seed": "node.seed",
         "appKey": "mein-netz",
+        "appKeyFile": null,
         "profile": "pq",
         "listen": [],
         "announce": null,
@@ -5664,6 +5898,7 @@
         "v": 1,
         "seed": "node.seed",
         "appKey": "mein-netz",
+        "appKeyFile": null,
         "profile": "pq",
         "listen": [],
         "announce": null,
@@ -5872,6 +6107,7 @@
         "v": 1,
         "seed": "node.seed",
         "appKey": "mein-netz",
+        "appKeyFile": null,
         "profile": "pq",
         "listen": [],
         "announce": null,
@@ -5977,6 +6213,7 @@
         "v": 1,
         "seed": "node.seed",
         "appKey": "mein-netz",
+        "appKeyFile": null,
         "profile": "pq",
         "listen": [],
         "announce": null,
@@ -6075,6 +6312,7 @@
         "v": 1,
         "seed": "node.seed",
         "appKey": "mein-netz",
+        "appKeyFile": null,
         "profile": "pq",
         "listen": [],
         "announce": null,
@@ -6324,6 +6562,7 @@
         "v": 1,
         "seed": "node.seed",
         "appKey": "mein-netz",
+        "appKeyFile": null,
         "profile": "pq",
         "listen": [],
         "announce": null,
@@ -6491,6 +6730,7 @@
         "v": 1,
         "seed": "node.seed",
         "appKey": "mein-netz",
+        "appKeyFile": null,
         "profile": "pq",
         "listen": [],
         "announce": null,
@@ -6610,6 +6850,7 @@
         "v": 1,
         "seed": "node.seed",
         "appKey": "mein-netz",
+        "appKeyFile": null,
         "profile": "pq",
         "listen": [],
         "announce": null,
@@ -6748,6 +6989,7 @@
         "v": 1,
         "seed": "node.seed",
         "appKey": "mein-netz",
+        "appKeyFile": null,
         "profile": "pq",
         "listen": [],
         "announce": null,
@@ -6852,6 +7094,7 @@
         "v": 1,
         "seed": "node.seed",
         "appKey": "mein-netz",
+        "appKeyFile": null,
         "profile": "pq",
         "listen": [],
         "announce": null,
@@ -7130,6 +7373,7 @@
         "v": 1,
         "seed": "node.seed",
         "appKey": "mein-netz",
+        "appKeyFile": null,
         "profile": "pq",
         "listen": [],
         "announce": null,
@@ -7230,6 +7474,7 @@
         "v": 1,
         "seed": "node.seed",
         "appKey": "mein-netz",
+        "appKeyFile": null,
         "profile": "pq",
         "listen": [],
         "announce": null,
@@ -7330,6 +7575,7 @@
         "v": 1,
         "seed": "node.seed",
         "appKey": "mein-netz",
+        "appKeyFile": null,
         "profile": "pq",
         "listen": [],
         "announce": null,
@@ -7430,6 +7676,7 @@
         "v": 1,
         "seed": "node.seed",
         "appKey": "mein-netz",
+        "appKeyFile": null,
         "profile": "pq",
         "listen": [],
         "announce": null,
@@ -7542,6 +7789,7 @@
         "v": 1,
         "seed": "node.seed",
         "appKey": "mein-netz",
+        "appKeyFile": null,
         "profile": "pq",
         "listen": [],
         "announce": null,
@@ -7652,6 +7900,7 @@
         "v": 1,
         "seed": "node.seed",
         "appKey": "mein-netz",
+        "appKeyFile": null,
         "profile": "pq",
         "listen": [],
         "announce": null,
@@ -7755,6 +8004,7 @@
         "v": 1,
         "seed": "node.seed",
         "appKey": "mein-netz",
+        "appKeyFile": null,
         "profile": "pq",
         "listen": [],
         "announce": null,
@@ -7874,6 +8124,7 @@
         "v": 1,
         "seed": "node.seed",
         "appKey": "mein-netz",
+        "appKeyFile": null,
         "profile": "pq",
         "listen": [],
         "announce": null,
@@ -7992,6 +8243,7 @@
         "v": 1,
         "seed": "node.seed",
         "appKey": "mein-netz",
+        "appKeyFile": null,
         "profile": "pq",
         "listen": [],
         "announce": null,
@@ -8455,6 +8707,7 @@
         "v": 1,
         "seed": "node.seed",
         "appKey": "mein-netz",
+        "appKeyFile": null,
         "profile": "pq",
         "listen": [],
         "announce": null,
@@ -8555,6 +8808,7 @@
         "v": 1,
         "seed": "node.seed",
         "appKey": "mein-netz",
+        "appKeyFile": null,
         "profile": "pq",
         "listen": [],
         "announce": null,
@@ -8655,6 +8909,7 @@
         "v": 1,
         "seed": "node.seed",
         "appKey": "mein-netz",
+        "appKeyFile": null,
         "profile": "pq",
         "listen": [],
         "announce": null,
@@ -8762,6 +9017,7 @@
         "v": 1,
         "seed": "node.seed",
         "appKey": "mein-netz",
+        "appKeyFile": null,
         "profile": "pq",
         "listen": [],
         "announce": null,
@@ -8865,6 +9121,7 @@
         "v": 1,
         "seed": "node.seed",
         "appKey": "mein-netz",
+        "appKeyFile": null,
         "profile": "pq",
         "listen": [],
         "announce": null,
@@ -8972,6 +9229,7 @@
         "v": 1,
         "seed": "node.seed",
         "appKey": "mein-netz",
+        "appKeyFile": null,
         "profile": "pq",
         "listen": [],
         "announce": null,
@@ -9108,6 +9366,7 @@
         "v": 1,
         "seed": "node.seed",
         "appKey": "mein-netz",
+        "appKeyFile": null,
         "profile": "pq",
         "listen": [],
         "announce": null,
@@ -9211,6 +9470,7 @@
         "v": 1,
         "seed": "node.seed",
         "appKey": "mein-netz",
+        "appKeyFile": null,
         "profile": "pq",
         "listen": [],
         "announce": null,
@@ -9637,6 +9897,7 @@
         "v": 1,
         "seed": "node.seed",
         "appKey": "mein-netz",
+        "appKeyFile": null,
         "profile": "pq",
         "listen": [],
         "announce": null,
@@ -9782,6 +10043,7 @@
         "v": 1,
         "seed": "node.seed",
         "appKey": "mein-netz",
+        "appKeyFile": null,
         "profile": "pq",
         "listen": [],
         "announce": null,
@@ -9882,6 +10144,7 @@
         "v": 1,
         "seed": "node.seed",
         "appKey": "mein-netz",
+        "appKeyFile": null,
         "profile": "pq",
         "listen": [],
         "announce": null,
@@ -10048,6 +10311,7 @@
         "v": 1,
         "seed": "node.seed",
         "appKey": "mein-netz",
+        "appKeyFile": null,
         "profile": "pq",
         "listen": [],
         "announce": null,
@@ -10169,6 +10433,7 @@
         "v": 1,
         "seed": "node.seed",
         "appKey": "mein-netz",
+        "appKeyFile": null,
         "profile": "pq",
         "listen": [],
         "announce": null,
@@ -10284,6 +10549,7 @@
         "v": 1,
         "seed": "node.seed",
         "appKey": "mein-netz",
+        "appKeyFile": null,
         "profile": "pq",
         "listen": [],
         "announce": null,
@@ -10401,6 +10667,7 @@
         "v": 1,
         "seed": "node.seed",
         "appKey": "mein-netz",
+        "appKeyFile": null,
         "profile": "pq",
         "listen": [],
         "announce": null,
@@ -10505,6 +10772,7 @@
         "v": 1,
         "seed": "node.seed",
         "appKey": "mein-netz",
+        "appKeyFile": null,
         "profile": "pq",
         "listen": [],
         "announce": null,
@@ -10644,6 +10912,7 @@
         "v": 1,
         "seed": "node.seed",
         "appKey": "mein-netz",
+        "appKeyFile": null,
         "profile": "pq",
         "listen": [],
         "announce": null,
@@ -10761,6 +11030,7 @@
         "v": 1,
         "seed": "node.seed",
         "appKey": "mein-netz",
+        "appKeyFile": null,
         "profile": "pq",
         "listen": [],
         "announce": null,
@@ -10882,6 +11152,7 @@
         "v": 1,
         "seed": "node.seed",
         "appKey": "mein-netz",
+        "appKeyFile": null,
         "profile": "pq",
         "listen": [],
         "announce": null,
@@ -10984,6 +11255,7 @@
         "v": 1,
         "seed": "node.seed",
         "appKey": "mein-netz",
+        "appKeyFile": null,
         "profile": "pq",
         "listen": [],
         "announce": null,
@@ -11125,6 +11397,7 @@
         "v": 1,
         "seed": "node.seed",
         "appKey": "mein-netz",
+        "appKeyFile": null,
         "profile": "pq",
         "listen": [],
         "announce": null,
@@ -11436,6 +11709,7 @@
         "v": 1,
         "seed": "node.seed",
         "appKey": "mein-netz",
+        "appKeyFile": null,
         "profile": "pq",
         "listen": [
           "/ip4/0.0.0.0/tcp/4100",
@@ -11621,6 +11895,7 @@
         "v": 1,
         "seed": "node.seed",
         "appKey": "mein-netz",
+        "appKeyFile": null,
         "profile": "pq",
         "listen": [],
         "announce": null,
@@ -11738,6 +12013,7 @@
         "v": 1,
         "seed": "node.seed",
         "appKey": "mein-netz",
+        "appKeyFile": null,
         "profile": "pq",
         "listen": [],
         "announce": null,
@@ -11840,6 +12116,7 @@
         "v": 1,
         "seed": "node.seed",
         "appKey": "mein-netz",
+        "appKeyFile": null,
         "profile": "pq",
         "listen": [],
         "announce": null,
@@ -11940,6 +12217,7 @@
         "v": 1,
         "seed": "node.seed",
         "appKey": "mein-netz",
+        "appKeyFile": null,
         "profile": "pq",
         "listen": [],
         "announce": null,
@@ -12431,6 +12709,7 @@
         "v": 1,
         "seed": "node.seed",
         "appKey": "mein-netz",
+        "appKeyFile": null,
         "profile": "pq",
         "listen": [],
         "announce": null,
@@ -12531,6 +12810,7 @@
         "v": 1,
         "seed": "node.seed",
         "appKey": "mein-netz",
+        "appKeyFile": null,
         "profile": "pq",
         "listen": [],
         "announce": null,
@@ -12631,6 +12911,7 @@
         "v": 1,
         "seed": "node.seed",
         "appKey": "mein-netz",
+        "appKeyFile": null,
         "profile": "pq",
         "listen": [],
         "announce": null,
@@ -12731,6 +13012,7 @@
         "v": 1,
         "seed": "node.seed",
         "appKey": "mein-netz",
+        "appKeyFile": null,
         "profile": "pq",
         "listen": [],
         "announce": null,
@@ -12911,6 +13193,7 @@
         "v": 1,
         "seed": "node.seed",
         "appKey": "mein-netz",
+        "appKeyFile": null,
         "profile": "pq",
         "listen": [],
         "announce": null,
@@ -13001,6 +13284,137 @@
         },
         "proxy": null
       }
+    }
+  ],
+  "appKeyFile": [
+    {
+      "name": "no line end",
+      "text": "k7m2x5qa3vtd6hn4wpzc2ryjbe",
+      "key": "k7m2x5qa3vtd6hn4wpzc2ryjbe"
+    },
+    {
+      "name": "line end at the end",
+      "text": "k7m2x5qa3vtd6hn4wpzc2ryjbe\n",
+      "key": "k7m2x5qa3vtd6hn4wpzc2ryjbe"
+    },
+    {
+      "name": "line end of Windows",
+      "text": "k7m2x5qa3vtd6hn4wpzc2ryjbe\r\n",
+      "key": "k7m2x5qa3vtd6hn4wpzc2ryjbe"
+    },
+    {
+      "name": "a chosen key with a space and an umlaut",
+      "text": "mein grünes netz\n",
+      "key": "mein grünes netz"
+    },
+    {
+      "name": "256 bytes",
+      "text": "ääääääääääääääääääääääääääääääääääääääääääääääääääääääääääääääääääääääääääääääääääääääääääääääääääääääääääääääääääääääääääääääää",
+      "key": "ääääääääääääääääääääääääääääääääääääääääääääääääääääääääääääääääääääääääääääääääääääääääääääääääääääääääääääääääääääääääääääääää"
+    },
+    {
+      "name": "257 bytes",
+      "text": "ääääääääääääääääääääääääääääääääääääääääääääääääääääääääääääääääääääääääääääääääääääääääääääääääääääääääääääääääääääääääääääääääx",
+      "issue": [
+        "appKeyFile",
+        "format"
+      ]
+    },
+    {
+      "name": "file missing",
+      "missing": true,
+      "issue": [
+        "appKeyFile",
+        "missing"
+      ]
+    },
+    {
+      "name": "file empty",
+      "text": "",
+      "issue": [
+        "appKeyFile",
+        "format"
+      ]
+    },
+    {
+      "name": "only a line end",
+      "text": "\n",
+      "issue": [
+        "appKeyFile",
+        "format"
+      ]
+    },
+    {
+      "name": "two line ends",
+      "text": "k7m2x5qa3vtd6hn4wpzc2ryjbe\n\n",
+      "issue": [
+        "appKeyFile",
+        "format"
+      ]
+    },
+    {
+      "name": "two lines",
+      "text": "k7m2x5qa3vtd6hn4wpzc2ryjbe\nk7m2x5qa3vtd6hn4wpzc2ryjbe\n",
+      "issue": [
+        "appKeyFile",
+        "format"
+      ]
+    },
+    {
+      "name": "carriage return without a line feed",
+      "text": "k7m2x5qa3vtd6hn4wpzc2ryjbe\r",
+      "issue": [
+        "appKeyFile",
+        "format"
+      ]
+    },
+    {
+      "name": "space at the end",
+      "text": "k7m2x5qa3vtd6hn4wpzc2ryjbe \n",
+      "issue": [
+        "appKeyFile",
+        "format"
+      ]
+    },
+    {
+      "name": "space at the start",
+      "text": " k7m2x5qa3vtd6hn4wpzc2ryjbe",
+      "issue": [
+        "appKeyFile",
+        "format"
+      ]
+    },
+    {
+      "name": "tab inside",
+      "text": "my\tnet",
+      "issue": [
+        "appKeyFile",
+        "format"
+      ]
+    },
+    {
+      "name": "byte order mark",
+      "hex": "efbbbf6b376d32783571613376746436686e3477707a633272796a6265",
+      "issue": [
+        "appKeyFile",
+        "format"
+      ]
+    },
+    {
+      "name": "not UTF-8",
+      "hex": "ff66",
+      "issue": [
+        "appKeyFile",
+        "format"
+      ]
+    },
+    {
+      "name": "UTF-16 as written by the old PowerShell",
+      "hex": "fffe6e00650074000d000a00",
+      "issue": [
+        "appKeyFile",
+        "format"
+      ]
     }
   ],
   "access": [

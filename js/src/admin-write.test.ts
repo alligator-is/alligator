@@ -167,9 +167,9 @@ test("changes take effect immediately and persist after restart", async (t) => {
 	assert.deepEqual(cfg.roots, [rootIdText(root.rootId), rootIdText(root9.rootId)]);
 	assert.equal(cfg.access, "access.datalog");
 	assert.equal(cfg.adminRemote, true);
-	// every key of 11.4 except v, seed or appKey, also with its default (4f.9)
+	// every key of 11.4 except v, seed, appKey and appKeyFile, also with its default (4f.9)
 	const all = checkNodeConfig(JSON.parse(readFileSync(join(dir, "node.json"), "utf8"))).config!;
-	assert.deepEqual(Object.keys(cfg).sort(), Object.keys(all).filter((k) => !["v", "seed", "appKey"].includes(k)).sort());
+	assert.deepEqual(Object.keys(cfg).sort(), Object.keys(all).filter((k) => !["v", "seed", "appKey", "appKeyFile"].includes(k)).sort());
 	assert.deepEqual([{ ...(cfg.nat as object) }, cfg.portMapping, { ...(cfg.relay as object) }], [{ observe: true, dialback: true, punch: true }, false, { serve: false, guests: false, use: [] }]);
 	// invite like limits: the given keys change, the others stay (PLANUNG BA8)
 	assert.equal(await invokeName(admin, "admin.config.set", [{ invite: { groups: ["friends"] } }]), null);

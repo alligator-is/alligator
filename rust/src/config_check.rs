@@ -181,6 +181,9 @@ fn ws_config(v: Option<&J>, add: &mut AddIssue) -> WsConfig {
     ws
 }
 
+/// An `appKey` has at most this many bytes (4).
+pub(crate) const MAX_APP_KEY: usize = 256;
+
 /// Validates a parsed `node.json`.
 pub fn check_node_config(raw: &J) -> Result<NodeConfigFile, Vec<ConfigIssue>> {
     let mut issues: Vec<ConfigIssue> = Vec::new();
@@ -231,16 +234,36 @@ pub fn check_node_config(raw: &J) -> Result<NodeConfigFile, Vec<ConfigIssue>> {
     if seed.as_deref() == Some("") {
         add("seed", "format", "path of the seed file is empty".into());
     }
-    let app_key = str_field("appKey", true, &mut add);
+    // exactly one of appKey and appKeyFile (PLANUNG AK3)
+    let app_key = str_field("appKey", false, &mut add);
     if app_key
         .as_ref()
-        .is_some_and(|a| a.is_empty() || a.len() > 256)
+        .is_some_and(|a| a.is_empty() || a.len() > MAX_APP_KEY)
     {
         add(
             "appKey",
             "format",
             "appKey must be 1 to 256 bytes long".into(),
         );
+    }
+    let app_key_file = str_field("appKeyFile", false, &mut add);
+    match (obj.get("appKey"), obj.get("appKeyFile"), &app_key_file) {
+        (None, None, _) => add(
+            "appKey",
+            "missing",
+            "\"appKey\" or \"appKeyFile\" is missing".into(),
+        ),
+        (_, _, Some(f)) if f.is_empty() => add(
+            "appKeyFile",
+            "format",
+            "path of the app key file is empty".into(),
+        ),
+        (Some(_), _, Some(_)) => add(
+            "appKeyFile",
+            "conflict",
+            "only one of \"appKey\" and \"appKeyFile\"".into(),
+        ),
+        _ => {}
     }
     let mut profile = "pq".to_string();
     if let Some(p) = str_field("profile", false, &mut add) {
@@ -779,6 +802,7 @@ pub fn check_node_config(raw: &J) -> Result<NodeConfigFile, Vec<ConfigIssue>> {
     Ok(NodeConfigFile {
         seed: seed.unwrap_or_default(),
         app_key: app_key.unwrap_or_default(),
+        app_key_file,
         profile,
         listen,
         announce,

@@ -6901,7 +6901,7 @@ einmal. Nötig sind ein Feld für den Ordner des Service, ein Zustand „baut“
 beim Start, die Texte in allen fünf Dateien und der Befehl `alligator` neben der App. Es lohnt sich,
 sobald Leute ohne Terminal Services aus ihrem Code starten sollen.
 
-### AK Zufälliger App-Key (geplant 2026-12-23, noch nicht umgesetzt)
+### AK Zufälliger App-Key (geplant 2026-12-23, SPEC 0.QQQ)
 
 **Anlass:** Der Nutzer fragte, ob es Besseres gibt als den `appKey`. Der `appKey` bleibt: Er trennt
 Netze (Prologue, SPEC 4) und verdeckt die Knoten in mDNS, pkarr und DHT (`k_net`, SPEC 2). Wer etwas
@@ -6951,6 +6951,18 @@ weil danach Projekte mit erratbaren Schlüsseln entstünden):
 | AK.2 | Befehl: AK1, AK2, AK4 bis AK8, Vorlagen, Texte de und en | Zwei `new network` geben verschiedene Schlüssel; kein Schlüssel in den Dateien, die Git aufnimmt (`interop/new.ts` prüft das schon für Seeds); `git clone` ohne `app.key`: `dev` läuft, `prod` nennt den Fehler; ein altes Projekt läuft unverändert |
 | AK.3 | App: `appKeyFile` lesen, Form nach AK2, Warnung nach AK8, Texte in allen fünf Dateien | Abnahme der App; ein Knoten aus einem Projekt startet in der App |
 | AK.4 | Anleitungen und Website: Projekt, Docker, Kubernetes (`app.key` kommt mit dem Ordner ins Secret), mehrere Services | Jeder Befehl wirklich gelaufen |
+
+Erledigt AK.1 (2026-12-24, SPEC 0.QQQ): `appKeyFile` in `node.json`, in TS, Go und Rust gleich. Nach dem
+Laden steht der Schlüssel wie bisher in `config.appKey`; Handshake, mDNS, pkarr, DHT, Mainline und
+Einladungen mussten nicht geändert werden. Vektoren: 7 neue Fälle für `node.json` (jetzt 235) und 18
+Inhalte der Datei, die jede Sprache wirklich aus dem Dateisystem lädt. Neu ist `interop/app-key.ts`, auch
+am Ende von `interop/run.ts`: jede Sprache als Server und als Client, je einmal mit Wert und mit Datei (36
+Kombinationen), dazu je Sprache ein anderer Schlüssel in der Datei, der keine Verbindung bekommt.
+
+| Nr. | Befund | Lösung |
+|---|---|---|
+| AK11 | **Unsichtbare Zeichen**: `echo "…" > app.key` schreibt in der alten PowerShell UTF-16, manche Editoren setzen ein BOM oder lassen ein Leerzeichen am Ende stehen. Der Knoten liefe damit, aber in einem anderen Netz, und fände niemanden. | Strenger als beim Seed: nur UTF-8 in einer Zeile, ohne Steuerzeichen, BOM und Leerzeichen am Rand; sonst `format`. Ein Zeilenende am Schluss zählt nicht. |
+| AK12 | Wie sich die Datei beim ersten Start verhält, stand nicht im Plan. Den Seed legt ein Knoten an, wenn er fehlt (0.110). | Den `appKey` nie: Es entstünde unbemerkt ein zweites Netz (wie AK5). Fehlt die Datei, legt er auch den Seed nicht an, wie bei jedem anderen Fehler. |
 
 ### MB Beschreibungen der Methoden in mehreren Sprachen (geplant 2026-12-24, noch nicht umgesetzt)
 

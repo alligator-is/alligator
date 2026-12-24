@@ -66,6 +66,7 @@ fn node_init(a: &Args, io: &mut Io) -> R<()> {
     let listen = many(a, "listen");
     let init = NodeInit {
         app_key,
+        app_key_file: None,
         profile,
         // an invited node often only calls: it listens only where it is told to (PLANUNG PN2)
         listen: (invite.is_some() || !listen.is_empty()).then_some(listen),

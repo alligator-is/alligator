@@ -31,6 +31,58 @@ fn node_json_per_the_vectors() {
 }
 
 #[test]
+fn app_key_file_per_the_vectors() {
+    let dir = std::env::temp_dir().join(format!("alligator-appkey-{}", std::process::id()));
+    std::fs::create_dir_all(dir.join("net")).unwrap();
+    let (path, file, seed) = (
+        dir.join("node.json"),
+        dir.join("net").join("app.key"),
+        dir.join("node.seed"),
+    );
+    let text = r#"{"v": 1, "seed": "node.seed", "appKeyFile": "net/app.key"}"#;
+    std::fs::write(&path, text).unwrap();
+    std::fs::write(&seed, "07".repeat(32)).unwrap();
+    for c in vectors()["appKeyFile"].as_array().unwrap() {
+        let name = c["name"].as_str().unwrap();
+        if c["missing"] == true {
+            let _ = std::fs::remove_file(&file);
+        } else if let Some(h) = c["hex"].as_str() {
+            let b: Vec<u8> = (0..h.len() / 2)
+                .map(|i| u8::from_str_radix(&h[2 * i..2 * i + 2], 16).unwrap())
+                .collect();
+            std::fs::write(&file, b).unwrap();
+        } else {
+            std::fs::write(&file, c["text"].as_str().unwrap()).unwrap();
+        }
+        match load_node_config(&path) {
+            Ok(n) => {
+                assert_eq!(c["key"], n.config.app_key.as_str(), "{name}");
+                let f = n.config.app_key_file.as_deref();
+                assert_eq!(f, Some("net/app.key"), "{name}");
+            }
+            Err(e) => {
+                let x = &e.issues[0];
+                assert_eq!(
+                    (e.issues.len(), &c["issue"]),
+                    (1, &serde_json::json!([x.path, x.code])),
+                    "{name}"
+                );
+            }
+        }
+    }
+    // a start creates a missing seed, but never an app key: the first would be a new network
+    std::fs::remove_file(&seed).unwrap();
+    let _ = std::fs::remove_file(&file);
+    let e = load_node_config_with(&path, true).unwrap_err();
+    assert_eq!(
+        (e.issues.len(), e.issues[0].path.as_str()),
+        (1, "appKeyFile")
+    );
+    assert!(!file.exists() && !seed.exists());
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
 fn access_datalog_per_the_vectors() {
     for c in vectors()["access"].as_array().unwrap() {
         let name = c["name"].as_str().unwrap();

@@ -646,6 +646,7 @@ pub fn node_init(input: &InitInput) -> Result<String, AppError> {
         .collect();
     let text = node_init_json(&NodeInit {
         app_key: (!app_key.is_empty()).then(|| app_key.to_string()),
+        app_key_file: None,
         profile,
         // like the command: an invited node listens only where it is told to (PLANUNG PN2)
         listen: (from_invite.is_some() || !listen.is_empty()).then_some(listen),

@@ -2,7 +2,7 @@
 
 use crate::config::{ConfigIssue, NodeConfigFile, RootScope};
 use crate::config_access::{AccessFact, parse_access};
-use crate::config_check::check_node_config;
+use crate::config_check::{MAX_APP_KEY, check_node_config};
 use crate::roots::parse_root_id_text;
 use serde_json::Value as J;
 use std::io::{ErrorKind, Write};
@@ -51,6 +51,23 @@ pub fn parse_seed_file(text: &str) -> Option<[u8; 32]> {
     hex_decode(t)?.try_into().ok()
 }
 
+/// App key file (`appKeyFile`): the key in one line, UTF-8 and 1 to 256 bytes. One line end at the
+/// end does not belong to it. Control characters, and at the edges a space or a byte order mark, are
+/// errors: nobody sees them, and the node would silently be in another network.
+pub fn parse_app_key_file(content: &[u8]) -> Option<String> {
+    let t = std::str::from_utf8(content).ok()?;
+    let t = match t.strip_suffix('\n') {
+        Some(s) => s.strip_suffix('\r').unwrap_or(s),
+        None => t,
+    };
+    let bad = t.is_empty()
+        || t.len() > MAX_APP_KEY
+        || t.chars().any(|c| c.is_ascii_control())
+        || t.starts_with([' ', '\u{feff}'])
+        || t.ends_with(' ');
+    (!bad).then(|| t.to_string())
+}
+
 fn hex_decode(s: &str) -> Option<Vec<u8>> {
     let b = s.as_bytes();
     if !b.len().is_multiple_of(2) {
@@ -87,7 +104,8 @@ fn create_seed_file(path: &Path) -> std::io::Result<(Option<[u8; 32]>, bool)> {
     }
 }
 
-/// Loads `node.json` together with the seed and `access.datalog`; paths relative to the file.
+/// Loads `node.json` together with the seed, the app key file and `access.datalog`; paths relative to
+/// the file. A missing app key file is never created: a new key is another network.
 pub fn load_node_config(path: &Path) -> Result<LoadedNode, ConfigError> {
     load_node_config_with(path, false)
 }
@@ -113,7 +131,7 @@ pub fn load_node_config_with(path: &Path, create_seed: bool) -> Result<LoadedNod
         .map_err(|_| err(vec![issue("", "missing", "file not readable".into())]))?;
     let raw: J = serde_json::from_str(&text)
         .map_err(|e| err(vec![issue("", "format", format!("not valid JSON ({e})"))]))?;
-    let config = check_node_config(&raw).map_err(err)?;
+    let mut config = check_node_config(&raw).map_err(err)?;
     let mut more = Vec::new();
     let mut seed = None;
     let mut new_key = false;
@@ -142,6 +160,30 @@ pub fn load_node_config_with(path: &Path, create_seed: bool) -> Result<LoadedNod
             Some(s) => seed = Some(s),
             None => more.push(bad_seed()),
         },
+    }
+    if let Some(f) = &config.app_key_file {
+        let file = rel(f);
+        match std::fs::read(&file) {
+            Err(e) => {
+                let text = if e.kind() == ErrorKind::NotFound {
+                    format!(
+                        "app key file missing: {} (copy it from another node of this network; a new key would be another network)",
+                        file.display()
+                    )
+                } else {
+                    format!("app key file not readable: {}", file.display())
+                };
+                more.push(issue("appKeyFile", "missing", text));
+            }
+            Ok(b) => match parse_app_key_file(&b) {
+                Some(k) => config.app_key = k,
+                None => more.push(issue(
+                    "appKeyFile",
+                    "format",
+                    "app key file must contain the app key in one line: UTF-8, 1 to 256 bytes, no space before or after it".into(),
+                )),
+            },
+        }
     }
     let mut access = Vec::new();
     if let Some(a) = &config.access {

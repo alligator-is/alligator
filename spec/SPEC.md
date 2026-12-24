@@ -1,4 +1,4 @@
-# Alligator v2 – Protokoll-Spezifikation (Entwurf 0.142)
+# Alligator v2 – Protokoll-Spezifikation (Entwurf 0.QQQ)
 
 Ziel: sicheres Peer-to-Peer-RPC mit **minimalem Traffic**, nativ implementierbar in
 Rust, Go und JS/TS ohne FFI. Nachfolger von Alligator 1.x (secret-handshake +
@@ -3270,7 +3270,7 @@ geprüft wird die ganze `node.json` danach (11.4).
   `metadata`, `adminRemote` und `trustGroupsFrom` (11.4); jeder andere Schlüssel gibt
   `ERROR 400`. `trustGroupsFrom` wirkt sofort und leert den Zwischenspeicher der Gruppen
   (13.5).
-  `seed`, `appKey` und `profile` gehören zur Identität, `roots` und `access` haben
+  `seed`, `appKey`, `appKeyFile` und `profile` gehören zur Identität, `roots` und `access` haben
   eigene Methoden. `limits` wird mit den bisherigen Grenzen zusammengeführt. Die neue
   Datei wird nach 11.4 geprüft; mit einem Fehler bleibt sie unverändert, und die
   Antwort ist `ERROR 400` mit allen Befunden. Die Änderung wirkt erst nach einem
@@ -3409,7 +3409,8 @@ bleibt die Prüfung nach diesem Abschnitt.
 |---|---|---|---|
 | `v` | ja | – | genau 1 |
 | `seed` | ja | – | Pfad der Seed-Datei |
-| `appKey` | ja | – | 1 bis 256 Byte UTF-8 (4) |
+| `appKey` | ja, oder `appKeyFile` | – | 1 bis 256 Byte UTF-8 (4) |
+| `appKeyFile` | statt `appKey` | – | Pfad einer Datei mit dem `appKey` (seit 0.QQQ, PLANUNG AK3), damit er nicht in `node.json` steht. Genau einer von beiden: beide zusammen `conflict` an `appKeyFile`, keiner `missing` an `appKey`. Leerer Pfad oder unbrauchbarer Inhalt `format`, Datei nicht da oder nicht lesbar `missing`. Weder in `admin.config.get` noch in `.set` |
 | `profile` | nein | `pq` | `pq` oder `classic` |
 | `listen` | nein | `[]` | Multiaddr-Text `/ip4/…`, `/ip6/…`, `/dns/…`, `/dns4/…` oder `/dns6/…`, gefolgt von `/tcp/<port>`; seit 0.87 danach optional `/ws` oder `/tls/ws` und dann optional `/http-path/<pfad>` (3.1). Ein Eintrag mit `/tls/ws` (auch als `/wss` geschrieben) braucht `ws.tls` (sonst `conflict` an diesem Eintrag). `/ip4/0.0.0.0/…` lauscht nur über IPv4, `/ip6/::/…` nur über IPv6 (seit 0.79, PLANUNG J1); für beide Familien zwei Einträge, gern mit demselben Port |
 | `announce` | nein | `null` | Adressen des eigenen Records (2): Liste von Multiaddr-Texten (Teilmenge aus 2), höchstens 16, keine doppelt; `null` = die öffentlichen aus `listen`. In `admin.config.get`, nicht in `.set` |
@@ -3458,10 +3459,16 @@ bleibt die Prüfung nach diesem Abschnitt.
 - **Adressen**: IPv4 nur in Punktschreibweise ohne führende Nullen, IPv6 nach RFC 4291
   ohne Zone (`%eth0` hängt vom Rechner ab), DNS-Namen aus Labels mit `A–Z a–z 0–9 -`.
   Port 0–65 535 ohne führende Nullen; 0 heißt „vom System gewählt“.
-- **Pfade** (`seed`, `access`, `ws.tls.cert`, `ws.tls.key`) gelten relativ zum Ordner von `node.json`.
+- **Pfade** (`seed`, `appKeyFile`, `access`, `ws.tls.cert`, `ws.tls.key`) gelten relativ zum Ordner von `node.json`.
 - **Seed-Datei**: genau 64 Hex-Zeichen, Leerraum am Ende erlaubt. Werkzeuge legen sie mit
   den Rechten `0600` an und überschreiben nie eine vorhandene. Unter Unix SOLL ein
   Knoten beim Start warnen, wenn andere Benutzer sie lesen dürfen.
+- **App-Key-Datei** (`appKeyFile`, seit 0.QQQ): der `appKey` in einer Zeile, UTF-8, 1 bis 256 Byte. Ein
+  Zeilenende am Schluss (`\n` oder `\r\n`) gehört nicht dazu. Ein Fehler (`format`) sind Steuerzeichen
+  (also auch eine zweite Zeile), ein Leerzeichen am Anfang oder Ende und ein BOM: Man sieht sie nicht,
+  und der Knoten wäre unbemerkt in einem anderen Netz. Fehlt die Datei, legt ein Knoten sie NIE selbst
+  an, auch nicht beim ersten Start: Ein neuer Schlüssel wäre ein neues Netz. Der `appKey` gilt als
+  geheim (2); Werkzeuge legen die Datei mit den Rechten `0600` an und nennen nur ihren Pfad.
 - **Schlüssel beim ersten Start** (seit 0.110): Fehlt die Seed-Datei beim Start eines Knotens und
   ist alles andere fehlerfrei, legt er sie mit einem zufälligen Seed an (`0600`, nie über eine
   vorhandene; ist ein zweiter Start schneller, gilt dessen Seed) und meldet das der Anwendung
@@ -6258,7 +6265,8 @@ Noch offen:
   vollständigem Ergebnis bzw. allen Fehlern (Pfad, Code), 14 Texte für `access.datalog`
   mit Facts und kanonischem Text bzw. Zeile des Fehlers (11.4, 8.4). Seit 0.82 auch Roots
   mit Bereich, seit 0.83 `invite`, seit 0.100 `mdns` und `connect`, seit 0.112 `peers`,
-  seit 0.121 `dht`, seit 0.125 `relay.guests`, seit 0.126 die Grenzen der DHT, seit 0.142 `mainline` (228 Fälle für `node.json`).
+  seit 0.121 `dht`, seit 0.125 `relay.guests`, seit 0.126 die Grenzen der DHT, seit 0.142 `mainline`,
+  seit 0.QQQ `appKeyFile` (235 Fälle für `node.json`, dazu 18 Inhalte der App-Key-Datei).
 - Mainline-DHT (`vectors/mainline.json`, erstellt, seit 0.142): die Beispiele aus BEP 44 mit Ziel und Signatur,
   gültiges und ungültiges bencode, die 4 Anfragen und 41 Antworten (gültig, abgelehnt, keine), 6 Tagesschlüssel mit
   Ziel, 5 erzeugte Einträge (beide Profile, ohne Adresse, größte `seq`, 16 Adressen in der zweiten Größe) und 19 gelesene
@@ -6422,6 +6430,7 @@ group       = [name: tstr, methods: [* tstr], prefixes: [* tstr]]
 root-scope  = {"prefixes": [* tstr], "groups": [* tstr]}  ; 8.12, seit 0.96 (0.82–0.95: {"id", "groups"})
 root-info   = {"id": root-id, ? "scope": root-scope}    ; admin.roots.info
 node-config = {"profile": "pq" / "classic", "mode": "closed" / "open", "listen": [* tstr],
+                                                          ; ohne v, seed, appKey, appKeyFile
                "announce": [0*16 tstr] / null, "local": tstr / false / null,
                "roots": [* (tstr / {"id": tstr, "scope": root-scope})],  ; Objekt seit 0.96
                "access": tstr / null, "limits": {* tstr => uint},

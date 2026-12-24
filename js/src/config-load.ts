@@ -9,7 +9,7 @@ import { fromHex, toHex } from "./bytes.ts";
 import { alligatorError } from "./errors.ts";
 import { parseRootIdText } from "./roots.ts";
 import { type NodeConfigFile, type ConfigIssue, type RootScope, rootEntryId } from "./config.ts";
-import { checkNodeConfig } from "./config-check.ts";
+import { checkNodeConfig, MAX_APP_KEY, utf8Length } from "./config-check.ts";
 import { type AccessFact, parseAccess } from "./config-access.ts";
 
 // ---------------------------------------------------------------------------
@@ -47,6 +47,21 @@ export function parseSeedFile(text: string): Uint8Array | undefined {
 	return /^[0-9a-fA-F]{64}$/.test(t) ? fromHex(t.toLowerCase()) : undefined;
 }
 
+/**
+ * App key file (`appKeyFile`): the key in one line, UTF-8 and 1 to 256 bytes. One line end at the end
+ * does not belong to it. Control characters, and at the edges a space or a byte order mark, are errors:
+ * nobody sees them, and the node would silently be in another network.
+ */
+export function parseAppKeyFile(content: Uint8Array): string | undefined {
+	let t: string;
+	try {
+		t = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(content).replace(/\r?\n$/, "");
+	} catch {
+		return undefined;
+	}
+	return t === "" || utf8Length(t) > MAX_APP_KEY || /[\u0000-\u001f\u007f]|^[ \ufeff]| $/.test(t) ? undefined : t;
+}
+
 /** Creates a seed file (0600) and never overwrites one: if another start was faster, its seed counts. */
 async function createSeedFile(path: string): Promise<{ seed: Uint8Array | undefined; created: boolean }> {
 	const seed = new Uint8Array(randomBytes(32));
@@ -60,8 +75,8 @@ async function createSeedFile(path: string): Promise<{ seed: Uint8Array | undefi
 }
 
 /**
- * Loads `node.json` together with seed and `access.datalog` and checks everything; paths
- * relative to the file. `createSeed` (`runNode`): a missing seed file is created once
+ * Loads `node.json` together with seed, app key file and `access.datalog` and checks everything;
+ * paths relative to the file. A missing app key file is never created: a new key is another network. `createSeed` (`runNode`): a missing seed file is created once
  * everything else is valid; `newKey` then says so.
  */
 export async function loadNodeConfig(path: string, opts: { createSeed?: boolean } = {}): Promise<LoadedNode> {
@@ -86,6 +101,16 @@ export async function loadNodeConfig(path: string, opts: { createSeed?: boolean 
 		const missing = (e as NodeJS.ErrnoException).code === "ENOENT";
 		newKey = missing && opts.createSeed === true;
 		if (!newKey) more.push({ path: "seed", code: "missing", message: missing ? `seed file missing: ${rel(config.seed)} (the node creates it at its first start)` : `seed file not readable: ${rel(config.seed)}` });
+	}
+	if (config.appKeyFile !== null) {
+		try {
+			const key = parseAppKeyFile(await readFile(rel(config.appKeyFile)));
+			if (key !== undefined) config.appKey = key;
+			else more.push({ path: "appKeyFile", code: "format", message: "app key file must contain the app key in one line: UTF-8, 1 to 256 bytes, no space before or after it" });
+		} catch (e) {
+			const missing = (e as NodeJS.ErrnoException).code === "ENOENT";
+			more.push({ path: "appKeyFile", code: "missing", message: missing ? `app key file missing: ${rel(config.appKeyFile)} (copy it from another node of this network; a new key would be another network)` : `app key file not readable: ${rel(config.appKeyFile)}` });
+		}
 	}
 	let access: AccessFact[] = [];
 	if (config.access !== null) {

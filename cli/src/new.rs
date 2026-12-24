@@ -278,6 +278,7 @@ fn write_network(n: &Network) -> R<()> {
 fn node_json(n: &Network, port: u16) -> R<String> {
     let init = NodeInit {
         app_key: Some(n.app_key.clone()),
+        app_key_file: None,
         profile: Some(n.profile.clone()),
         listen: Some(vec![format!("/ip4/{}/tcp/{port}", n.listen)]),
         roots: n.roots.clone(),

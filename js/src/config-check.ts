@@ -34,12 +34,15 @@ import {
 } from "./config.ts";
 import { isRelayUrl, isOrigin, isTrustedProxy, isProxyUrl, isObject, isListenAddr, isWsListen, checkInt } from "./config-values.ts";
 
-const TOP_KEYS = ["v", "seed", "appKey", "profile", "listen", "announce", "mdns", "connect", "peers", "pkarr", "dht", "mainline", "roots", "mode", "metadata", "local", "access", "limits", "adminRemote", "trustGroupsFrom", "load", "nat", "portMapping", "relay", "hw", "invite", "ws", "proxy"];
+const TOP_KEYS = ["v", "seed", "appKey", "appKeyFile", "profile", "listen", "announce", "mdns", "connect", "peers", "pkarr", "dht", "mainline", "roots", "mode", "metadata", "local", "access", "limits", "adminRemote", "trustGroupsFrom", "load", "nat", "portMapping", "relay", "hw", "invite", "ws", "proxy"];
 
 /** Known keys of `hw` (13.5); others are `unknown` in node.json, where typing errors should show. */
 const HW_KEYS = { top: ["cpu", "ram", "gpu", "net"], cpu: ["cores", "score"], gpu: ["vram", "score", "api"], net: ["up", "down"] };
 
-const utf8Length = (s: string) => new TextEncoder().encode(s).length;
+/** An `appKey` has at most this many bytes (4). */
+export const MAX_APP_KEY = 256;
+
+export const utf8Length = (s: string) => new TextEncoder().encode(s).length;
 
 /** Checks the groups of `invite.groups`: 1 to 16 distinct names (8.3); `undefined` on an error. */
 function checkRootGroups(v: unknown, path: string, add: (path: string, code: IssueCode, message: string) => void): string[] | undefined {
@@ -102,8 +105,13 @@ export function checkNodeConfig(raw: unknown): { config?: NodeConfigFile; issues
 	const seed = str("seed", true);
 	if (seed === "") add("seed", "format", "path of the seed file is empty");
 
-	const appKey = str("appKey", true);
-	if (appKey !== undefined && (appKey.length === 0 || utf8Length(appKey) > 256)) add("appKey", "format", "appKey must be 1 to 256 bytes long");
+	// exactly one of appKey and appKeyFile (PLANUNG AK3)
+	const appKey = str("appKey", false);
+	if (appKey !== undefined && (appKey.length === 0 || utf8Length(appKey) > MAX_APP_KEY)) add("appKey", "format", "appKey must be 1 to 256 bytes long");
+	const appKeyFile = str("appKeyFile", false);
+	if (raw.appKey === undefined && raw.appKeyFile === undefined) add("appKey", "missing", "\"appKey\" or \"appKeyFile\" is missing");
+	else if (appKeyFile === "") add("appKeyFile", "format", "path of the app key file is empty");
+	else if (appKeyFile !== undefined && raw.appKey !== undefined) add("appKeyFile", "conflict", "only one of \"appKey\" and \"appKeyFile\"");
 
 	const profileRaw = str("profile", false);
 	let profile: Profile = "pq";
@@ -360,7 +368,7 @@ export function checkNodeConfig(raw: unknown): { config?: NodeConfigFile; issues
 
 	issues.sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
 	if (issues.length) return { issues };
-	return { config: { v: 1, seed: seed!, appKey: appKey!, profile, listen, announce, roots, mode, access, limits, metadata, local, adminRemote, trustGroupsFrom, mdns, connect, peers, pkarr, dht, mainline, load, nat, portMapping, relay, hw, invite, ws, proxy }, issues };
+	return { config: { v: 1, seed: seed!, appKey: appKey ?? "", appKeyFile: appKeyFile ?? null, profile, listen, announce, roots, mode, access, limits, metadata, local, adminRemote, trustGroupsFrom, mdns, connect, peers, pkarr, dht, mainline, load, nat, portMapping, relay, hw, invite, ws, proxy }, issues };
 }
 
 /** The parts of `"mdns"` (PLANUNG VM22). */

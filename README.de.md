@@ -772,3 +772,7 @@ Phase 3b (Admin-API, Schritte in PLANUNG.md, Abschnitt 5b):
   Schlüssel des Eintrags wechselt jeden Tag, seine Länge verrät nichts. Geprüft in einem Container ohne Netz,
   gegen einen eigenen Testserver, auch mit lügenden Knoten, und gegen eine fremde Bibliothek; nie gegen das
   echte Netz. Damit ist Phase 4d fertig. SPEC 0.142.
+- Schritt AK, zufälliger App-Key (2026-12-24): Der `appKey` trennt Netze und verdeckt die Knoten, aber nur,
+  wenn ihn niemand errät. Er kann jetzt in einer eigenen Datei stehen (`appKeyFile` in `node.json`), die
+  nicht in Git gehört. Ein Knoten legt sie nie selbst an: Ein neuer Schlüssel wäre ein neues Netz.
+  SPEC 0.QQQ.
