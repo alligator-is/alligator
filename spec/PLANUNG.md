@@ -7139,11 +7139,20 @@ Einträge, 7 Tage bis zur gekürzten IP-Adresse.
 | LF.3 | LF10 bis LF13 in SPEC 9.3, 11.4, 14.1 und 14.2, in TS, Go und Rust; Schalter in der App | `vectors/audit.json` mit den neuen Arten; aus ist aus (kein Eintrag); viele Aufrufe verdrängen kein `forbidden`; kein Argument im Log |
 | LF.4 | LF14 und LF15 im Befehl, dazu die Anleitung zum Datenschutz | Übersicht eines Knotens mit allem an und eines mit Standardwerten; ein Test ist rot, wenn 14.1 oder 14.3 eine Zeile hat, die in der Übersicht fehlt; Suche nach Geheimnissen in der Ausgabe |
 
-### VZ Vergleichszahl der Einladungen überarbeiten (angenommen 2026-12-24, noch nicht umgesetzt)
+### VZ Vergleichszahl der Einladungen entfernen (angenommen 2026-12-24, noch nicht umgesetzt)
 
-**Entscheid des Nutzers 2026-12-24:** vor der Alpha, nach LF und vor NR1. Es ändert das Einlösen einer Einladung (2);
-nach der ersten Veröffentlichung müssten alte und neue Knoten damit zurechtkommen. In TS, Go und Rust zusammen, mit
-Vektoren, Interop und `node scripts/invite-check.ts` in der App. Bei den sechs Ziffern bleibt es für den Benutzer.
+**Entscheid des Nutzers 2026-12-24:** Die sechs Ziffern fallen ganz weg, auch bei eigenen Geräten (zuerst sollten sie nur
+überarbeitet werden). Niemand vergleicht sie wirklich, und ein Knoten auf einem Server hat keinen Bildschirm dafür. Vor der
+Alpha, nach LF und vor NR1, weil die Bibliotheken eine Funktion verlieren (`inviteSas` / `InviteSAS` / `invite_sas`).
+
+- **Bleibt:** `$invite` auf der Leitung genau wie heute; alte und neue Knoten lösen weiter gegenseitig ein. Das Feld im
+  gespeicherten Datensatz bleibt an seiner Stelle und ist immer 0, damit vorhandene Einladungen und Tokens lesbar und
+  widerrufbar bleiben. `--confirm` und `invite.confirm` bleiben ohne Zahl; der Einladende sieht die Peer-ID.
+- **Fällt weg:** die Zahl in den drei Sprachen, in Admin-Antworten und Auskunft, in Befehl, App, Vorlagen, Beispiel, Website,
+  Vektoren und SPEC 2; in der App auch der Schalter zum Bestätigen.
+- **Neu:** Beim Erstellen steht, wie man eine Einladung weitergibt: als QR-Code vom Bildschirm oder über einen Messenger mit
+  Ende-zu-Ende-Verschlüsselung, bei Servern über SSH. SPEC 2 sagt offen, dass der Schutz am Weg der Einladung hängt.
+- **Prüfung:** Tests in TS, Go und Rust, Vektoren, Interop mit einem Knoten der alten Fassung, `node scripts/invite-check.ts`.
 
 ### SG Grafiken in der Spezifikation (2026-12-24, SPEC 0.138 bis 0.141)
 
