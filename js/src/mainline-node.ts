@@ -30,8 +30,8 @@ export type MainlineStatus = MainlineRunStatus & { weakKey: boolean };
 export const mainlineStatus = (m: NodeMainline): MainlineStatus => ({ ...mainlineRunStatus(m.run), weakKey: m.weakKey });
 
 /**
- * Starts Mainline for the node: `ips` are those it listens on over TCP, `announce` the addresses
- * of its record; only public ones go out. Undefined with `"mainline": false`: then there is no
+ * Starts Mainline for the node: `ips` are those of all its listeners, also of WebSocket, `announce`
+ * the addresses of its record; only public ones go out. Undefined with `"mainline": false`: then there is no
  * UDP socket and no name is looked up.
  */
 export async function startNodeMainline(c: NodeConfigFile, identity: Identity, ips: string[], o: { path: string; announce: () => Uint8Array[]; now?: () => number; random?: () => number } & MainlineTest): Promise<NodeMainline | undefined> {

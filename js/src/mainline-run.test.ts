@@ -15,14 +15,15 @@ import type { Value } from "./cbor.ts";
 import { monotonicNow } from "./clock.ts";
 import { checkNodeConfig } from "./config-check.ts";
 import { MAINLINE_BOOTSTRAP } from "./config-mainline.ts";
+import { saveDhtCache } from "./dht-cache.ts";
 import { dhtCompareDistance } from "./dht-table.ts";
-import { createIdentity, type Identity } from "./identity.ts";
+import { createIdentity, type Identity, type PeerId } from "./identity.ts";
 import { loadMainlineCache } from "./mainline-cache.ts";
-import { createMainlineEntry, mainlineKey, mainlineTarget } from "./mainline-entry.ts";
+import { createMainlineEntry, mainlineFits, mainlineKey, mainlineTarget } from "./mainline-entry.ts";
 import { mainlineLookup } from "./mainline-lookup.ts";
 import { MAINLINE_CACHE_FILE, mainlineOwnAddrs, mainlineTestOnly } from "./mainline-node.ts";
-import { closeMainlineRun, type MainlineRun, mainlineRunStatus, startMainlineRun } from "./mainline-run.ts";
-import { closeMainline, MAINLINE_RATE, mainlineAsk, mainlineIp, mainlineRandomId, mainlineWait, startMainline } from "./mainline-service.ts";
+import { closeMainlineRun, mainlineResolve, type MainlineRun, mainlineRunStatus, startMainlineRun } from "./mainline-run.ts";
+import { closeMainline, MAINLINE_RATE, type MainlineAddress, mainlineAsk, mainlineIp, mainlineRandomId, mainlineWait, startMainline } from "./mainline-service.ts";
 import { netKey } from "./mdns.ts";
 import { multiaddrText, parseMultiaddr } from "./multiaddr.ts";
 import { heldDir, saveHeld } from "./node.ts";
@@ -313,7 +314,7 @@ test("nodes: a connection only with the peer ID; off means off", async (t) => {
 	assert.deepEqual(texts(await nodeMainlineLookup(b.n, a.n.peerId)), [a.at]);
 	assert.equal(await nodeCall(b.n, a.n.peerId, "echo", ["hello"]), "hello");
 	const status = (await nodeCall(b.n, a.n.peerId, "admin.status")) as { [k: string]: Value };
-	assert.deepEqual({ ...(status.mainline as object), contacts: 0 }, { state: "ready", contacts: 0, published: 8, "weak-key": true });
+	assert.deepEqual({ ...(status.mainline as object), contacts: 0 }, { state: "ready", contacts: 0, published: 8, "weak-key": true, "too-large": false });
 	const config = (await nodeCall(b.n, a.n.peerId, "admin.config.get")) as { [k: string]: Value };
 	assert.deepEqual({ ...(config.mainline as object) }, { on: true, bootstrap: net.bootstrap, port: null });
 
@@ -330,6 +331,70 @@ test("nodes: a connection only with the peer ID; off means off", async (t) => {
 	await off.n.close();
 	await a.n.close();
 	assert.deepEqual([a, off].map((x) => existsSync(join(x.dir, MAINLINE_CACHE_FILE))), [true, false]);
+});
+
+test("a node that listens only with WebSocket on loopback stays there", async (t) => {
+	const net = await network(t, 10);
+	const a = await node(t, 1, { mainline: { bootstrap: net.bootstrap }, listen: ["/ip4/127.0.0.1/tcp/0/ws"] });
+	// it asks these start contacts and publishes a private address only if it knows that it is on loopback
+	await until("published", () => nodeMainlineStatus(a.n)!.published === 8);
+});
+
+test("on loopback no packet goes to another address, whoever names it", async (t) => {
+	const net = await network(t, 3);
+	const far = new Uint8Array([203, 0, 113, 9]);
+	const named = new Uint8Array([...randomBytes(20), ...far, 26, 225]);
+	for (const f of net.nodes) f.answer = (q, r) => (q === "ping" ? r : r.set("nodes", new Uint8Array([...named, ...(r.get("nodes") as Uint8Array)])));
+	const dir = mkdtempSync(join(tmpdir(), "alligator-mainline-"));
+	t.after(() => rmSync(dir, { recursive: true, force: true }));
+	const cache = join(dir, MAINLINE_CACHE_FILE);
+	saveDhtCache(cache, [{ peerId: new Uint8Array(randomBytes(20)) as PeerId, ip: far, port: 6881, seen: Date.now() }]);
+	const service = await startMainline({ ips: ["127.0.0.1"], port: null, timeoutMs: 300 });
+	const send = service.socket.send.bind(service.socket) as (...a: unknown[]) => void;
+	const to = new Set<unknown>();
+	service.socket.send = ((b: unknown, port: unknown, ip: unknown, done: unknown) => {
+		to.add(ip);
+		if (ip === "127.0.0.1") send(b, port, ip, done);
+	}) as Socket["send"];
+	const r = startMainlineRun(service, { identity: identity(1), kNet, bootstrap: ["203.0.113.9:6881", ...net.bootstrap], addrs: () => [parseMultiaddr(ADDR)], tickMs: 50, cache });
+	t.after(() => closeMainlineRun(r));
+	await until("published", () => r.published === 3);
+	assert.deepEqual([...to], ["127.0.0.1"]);
+});
+
+test("addresses that fit into no entry: no search, the status says why, and others go out again", async (t) => {
+	const net = await network(t, 10);
+	const long = (n: number) => `/dns/${`${"x".repeat(60)}.`.repeat(3)}n${n}.example/tcp/443/tls/ws`;
+	let addrs = Array.from({ length: 8 }, (_, i) => long(i));
+	assert.equal(mainlineFits(identity(1).peerId, kNet, addrs.map(parseMultiaddr)), false);
+	assert.equal(mainlineFits(identity(1).peerId, kNet, [ADDR, ADDR].map(parseMultiaddr)), true);
+	const service = await startMainline({ ips: ["127.0.0.1"], port: null, timeoutMs: 300 });
+	const r = startMainlineRun(service, { identity: identity(1), kNet, bootstrap: net.bootstrap, addrs: () => addrs.map(parseMultiaddr), tickMs: 20, random: () => 0 });
+	t.after(() => closeMainlineRun(r));
+	await until("ready", () => r.state === "ready");
+	await wait(300);
+	assert.equal(net.nodes.flatMap((n) => n.asked).filter((x) => x.q === "get").length, 0);
+	assert.deepEqual({ ...mainlineRunStatus(r), contacts: 0 }, { state: "ready", contacts: 0, published: 0, tooLarge: true });
+	addrs = [ADDR];
+	await until("published", () => r.published === 8);
+	assert.equal(mainlineRunStatus(r).tooLarge, false);
+});
+
+test("names of start contacts: all at once, and one without an answer does not hold up the others", async () => {
+	const never = new Promise<string[]>(() => {});
+	const lookup = async (host: string) => (host === "good" ? ["192.0.2.1", "192.0.2.2"] : host === "bad" ? Promise.reject(new Error("no such name")) : never);
+	const texts = (l: MainlineAddress[]) => l.map((a) => `${a.ip.join(".")}:${a.port}`);
+	const t0 = monotonicNow();
+	assert.deepEqual(texts(await mainlineResolve(false, ["slow:1", "192.0.2.9:5", "slower:2", "bad:3", "good:4"], lookup, 200)), ["192.0.2.9:5", "192.0.2.1:4", "192.0.2.2:4"]);
+	assert.ok(monotonicNow() - t0 < 390, "both wait at the same time");
+	assert.deepEqual(texts(await mainlineResolve(true, ["127.0.0.1:5", "good:4"], lookup, 200)), ["127.0.0.1:5"], "on loopback nobody asks for a name");
+});
+
+test("closed in the moment a request goes out: it ends without an answer", async () => {
+	const s = await startMainline({ ips: ["127.0.0.1"], port: null });
+	const asked = mainlineAsk(s, { ip: new Uint8Array([127, 0, 0, 1]), port: 9 }, mainlineRandomId(), { kind: "ping" });
+	await closeMainline(s);
+	assert.equal(await asked, undefined);
 });
 
 test("nobody there: the node runs as usual; a port that is taken is an error", async (t) => {

@@ -46,9 +46,19 @@ export function fillMainlinePacket(packet: Uint8Array): Uint8Array {
 	return out;
 }
 
+/** Do these addresses fit into an entry? Its size depends on nothing but them, so that nobody has to search first. */
+export function mainlineFits(peer: PeerId, kNet: Uint8Array, addrs: Uint8Array[]): boolean {
+	try {
+		fillMainlinePacket(pkarrPacket(z32Encode(new Uint8Array(32)), peer, kNet, addrs, new Uint8Array(12)));
+		return true;
+	} catch {
+		return false;
+	}
+}
+
 /**
  * The own entry for a day. `seq` is the time in µs as with pkarr, `nonce` 12 random bytes; the
- * caller picks only public addresses. Fails with the code `mainline` if there are too many.
+ * caller picks only public addresses. Fails with the code `mainline` if they do not fit (`mainlineFits`).
  */
 export function createMainlineEntry(id: Identity, kNet: Uint8Array, addrs: Uint8Array[], seq: number, day: number, nonce: Uint8Array): MainlineEntry {
 	const key = createBlindedKey(id.seed, mainlineBlindFactor(kNet, id.peerId, day));

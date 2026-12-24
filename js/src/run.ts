@@ -466,10 +466,13 @@ export async function runNode(path: string, opts: RunOptions = {}): Promise<Runn
 		admin.reach = { state: "unknown", addrs: base };
 		const record: OwnRecord = { admin, lookup: setup.lookup, base, direct: base, fixed: !!c.announce, relays: c.relay.use.map(parseMultiaddr) };
 		// only the TCP listeners: WebSocket listeners come last and are not mapped (WS.2)
-		const bound = servers.slice(0, servers.length - webSockets.length).flatMap((s) => {
-			const a = s.address();
+		const all = servers.flatMap((s) => {
+			const a = s.address(); // of the local transport a text
 			return a && typeof a === "object" ? [{ host: a.address, port: a.port }] : [];
 		});
+		const bound = all.slice(0, all.length - webSockets.length);
+		// where the UDP sockets are: with WebSocket, so that a node only on loopback stays there (ML13)
+		const ips = all.map((a) => a.host);
 		admin.listen = listenMultiaddrs(bound);
 		// port mapping only for IPv4 (PLANUNG J4)
 		const ports = [...new Set(bound.filter((a) => !a.host.includes(":")).map((a) => a.port))];
@@ -507,6 +510,7 @@ export async function runNode(path: string, opts: RunOptions = {}): Promise<Runn
 		// own DHT (2.3, 2.4): with "dht": false no UDP socket
 		const run = (dht = await startNodeDht(c, id, bound, () => admin.reach.state, {
 			path,
+			ips,
 			announce: () => setup.lookup.announce,
 			verify: { join: (node, signal) => dhtJoin(join, node, signal), version: () => setup.authorizer.version },
 			...(opts.now ? { now: opts.now } : {}),
@@ -520,7 +524,7 @@ export async function runNode(path: string, opts: RunOptions = {}): Promise<Runn
 			for (const conn of admin.conns.keys()) meet(conn);
 		}
 		// Mainline DHT (2.5): with "mainline": false no UDP socket and no DNS question
-		const mainline = await startNodeMainline(c, id, bound.map((b) => b.host), {
+		const mainline = await startNodeMainline(c, id, ips, {
 			path,
 			announce: () => setup.lookup.announce,
 			...(opts.now ? { now: opts.now } : {}),

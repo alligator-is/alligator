@@ -16,7 +16,7 @@ import { dhtScheduleChanged, dhtScheduleDone, dhtScheduleDue, type DhtSchedule, 
 import { dhtUsable } from "./dht-table.ts";
 import type { Identity } from "./identity.ts";
 import { loadMainlineCache } from "./mainline-cache.ts";
-import { createMainlineEntry, mainlineKey, mainlineTarget, openMainlineEntry } from "./mainline-entry.ts";
+import { createMainlineEntry, mainlineFits, mainlineKey, mainlineTarget, openMainlineEntry } from "./mainline-entry.ts";
 import { mainlineFind } from "./mainline-lookup.ts";
 import { closeMainline, type MainlineAddress, mainlineAsk, mainlineContactCount, mainlineNode, mainlineRandomId, type MainlineService, mainlineTable } from "./mainline-service.ts";
 import { ipBytes } from "./mdns.ts";
@@ -25,6 +25,8 @@ import { ipBytes } from "./mdns.ts";
 export const MAINLINE_PUBLISH_MS = 3_600_000;
 /** Without a search for this long there is one for a random target, so that the contacts stay fresh. */
 export const MAINLINE_REFRESH_MS = 3_600_000;
+/** How long the names of the start contacts may take, all together. */
+export const MAINLINE_DNS_MS = 5000;
 
 export type MainlineRunOptions = {
 	identity: Identity;
@@ -53,6 +55,8 @@ export type MainlineRun = {
 	seqs: Map<number, number>;
 	/** The addresses in the last own entry. */
 	addrs: Uint8Array[];
+	/** They fit into no entry: nothing goes out until they change. */
+	tooLarge: boolean;
 	/** Contacts from `mainline.cache`, the ID in `peerId`. */
 	cached: DhtCached[];
 	/** Attempts in a row without a contact, and when the next one is due (clock). */
@@ -75,6 +79,7 @@ export function startMainlineRun(service: MainlineService, options: MainlineRunO
 		published: 0,
 		seqs: new Map(),
 		addrs: [],
+		tooLarge: false,
 		cached: options.cache ? loadMainlineCache(options.cache, service.now()) : [],
 		fails: 0,
 		retry: service.clock(),
@@ -110,10 +115,13 @@ export function mainlineWake(r: MainlineRun): void {
 		});
 }
 
-/** State for `admin.status` (DH24): `published` are the nodes that took the last own entry. */
-export type MainlineRunStatus = { state: DhtState; contacts: number; published: number };
+/**
+ * State for `admin.status` (DH24): `published` are the nodes that took the last own entry;
+ * `tooLarge`: the own addresses fit into no entry, so nothing goes out.
+ */
+export type MainlineRunStatus = { state: DhtState; contacts: number; published: number; tooLarge: boolean };
 
-export const mainlineRunStatus = (r: MainlineRun): MainlineRunStatus => ({ state: r.state, contacts: mainlineContactCount(r.service), published: r.published });
+export const mainlineRunStatus = (r: MainlineRun): MainlineRunStatus => ({ state: r.state, contacts: mainlineContactCount(r.service), published: r.published, tooLarge: r.tooLarge });
 
 async function tick(r: MainlineRun): Promise<void> {
 	const s = r.service;
@@ -146,12 +154,26 @@ async function tick(r: MainlineRun): Promise<void> {
 
 const random = (r: MainlineRun) => (r.options.random ?? Math.random)();
 
-/** The IPv4 addresses of a start contact. On loopback no name is looked up. */
-async function resolve(s: MainlineService, text: string): Promise<MainlineAddress[]> {
-	const at = text.lastIndexOf(":");
-	const [host, port] = [text.slice(0, at), Number(text.slice(at + 1))];
-	const ips = isIP(host) ? [host] : s.loopback ? [] : (await dnsLookup(host, { all: true, family: 4 }).catch(() => [])).map((a) => a.address);
-	return ips.map((ip) => ({ ip: ipBytes(ip)!, port }));
+const systemLookup = async (host: string) => (await dnsLookup(host, { all: true, family: 4 })).map((a) => a.address);
+
+/**
+ * The IPv4 addresses of the start contacts, in their order. All names are looked up at the same
+ * time; one without an answer after `timeoutMs` is left out. On loopback no name is looked up.
+ */
+export async function mainlineResolve(loopback: boolean, contacts: string[], lookup: (host: string) => Promise<string[]> = systemLookup, timeoutMs: number = MAINLINE_DNS_MS): Promise<MainlineAddress[]> {
+	let timer: NodeJS.Timeout | undefined;
+	const late = new Promise<string[]>((r) => (timer = setTimeout(() => r([]), timeoutMs)));
+	const one = async (text: string): Promise<MainlineAddress[]> => {
+		const at = text.lastIndexOf(":");
+		const [host, port] = [text.slice(0, at), Number(text.slice(at + 1))];
+		const ips = isIP(host) ? [host] : loopback ? [] : await Promise.race([lookup(host).catch(() => []), late]);
+		return ips.map((ip) => ({ ip: ipBytes(ip)!, port }));
+	};
+	try {
+		return (await Promise.all(contacts.map(one))).flat();
+	} finally {
+		clearTimeout(timer);
+	}
 }
 
 /** Asks the start contacts until enough have answered: those of `mainline.cache`, then those of node.json. */
@@ -168,7 +190,7 @@ async function askStart(r: MainlineRun): Promise<void> {
 		await Promise.all(Array.from({ length: DHT_START_CONTACTS }, worker));
 	};
 	await ask(r.cached.map((c) => ({ ip: c.ip, port: c.port, id: c.peerId })));
-	if (answers < DHT_START_CONTACTS) await ask((await Promise.all(r.options.bootstrap.map((b) => resolve(s, b)))).flat());
+	if (answers < DHT_START_CONTACTS) await ask(await mainlineResolve(s.loopback, r.options.bootstrap));
 }
 
 const sameList = (a: Uint8Array[], b: Uint8Array[]) => a.length === b.length && a.every((x, i) => equalBytes(x, b[i]!));
@@ -180,9 +202,10 @@ async function publish(r: MainlineRun): Promise<void> {
 	const addrs = r.options.addrs();
 	if (!sameList(addrs, r.addrs)) {
 		r.addrs = addrs;
+		r.tooLarge = addrs.length > 0 && !mainlineFits(identity.peerId, kNet, addrs);
 		dhtScheduleChanged(r.schedule, s.now(), random(r));
 	}
-	if (addrs.length === 0) {
+	if (addrs.length === 0 || r.tooLarge) {
 		r.published = 0;
 		return;
 	}

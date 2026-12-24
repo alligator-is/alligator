@@ -146,8 +146,8 @@ export function adminStatus(s: AdminState): Value {
 
 /** `mainline-status` (Appendix C). */
 function mainlineValue(m: NodeMainline): Value {
-	const { weakKey, ...rest } = mainlineStatus(m);
-	return { ...rest, "weak-key": weakKey };
+	const { weakKey, tooLarge, ...rest } = mainlineStatus(m);
+	return { ...rest, "weak-key": weakKey, "too-large": tooLarge };
 }
 
 /** Item of admin.peers; `end` only in the live stream, when the connection is closed. */

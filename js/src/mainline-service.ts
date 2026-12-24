@@ -29,7 +29,7 @@ export const MAINLINE_RATE = 20;
 
 /** What `startMainline` needs. */
 export type MainlineServiceOptions = {
-	/** The IPs the node listens on over TCP; they decide where the socket is (`mainlineIp`). */
+	/** The IPs the node listens on over TCP and WebSocket; they decide where the socket is (`mainlineIp`). */
 	ips: string[];
 	/** UDP port; null: any. */
 	port: number | null;
@@ -166,6 +166,12 @@ async function turn(s: MainlineService, signal?: AbortSignal): Promise<boolean> 
 	}
 }
 
+/**
+ * May a request go to this address? The last check before the socket, wherever the address comes
+ * from: a node on loopback asks only loopback, every other one only public addresses.
+ */
+export const mainlineMayAsk = (loopback: boolean, ip: Uint8Array): boolean => ipScope(ip) === (loopback ? "loopback" : "public");
+
 /** The node that an answer names, or the table has, in the form of `dht-table.ts`. */
 export const mainlineNode = (id: Uint8Array, ip: Uint8Array, port: number): DhtNode => ({ id, peerId: new Uint8Array(0), ip, port, tcpPort: null });
 
@@ -174,7 +180,8 @@ export const mainlineNode = (id: Uint8Array, ip: Uint8Array, port: number): DhtN
  * or not from the node that was meant. The table learns how it ended.
  */
 export async function mainlineAsk(s: MainlineService, to: MainlineAddress, id: Uint8Array, query: MainlineQuery, signal?: AbortSignal): Promise<MainlineAnswer | undefined> {
-	if (!(await turn(s, signal))) return undefined;
+	if (!mainlineMayAsk(s.loopback, to.ip)) return undefined;
+	if (!(await turn(s, signal)) || s.closed) return undefined; // closed while `turn` returned
 	const txid = random(4);
 	const key = toHex(txid);
 	const ip = ipText(to.ip);

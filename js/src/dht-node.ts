@@ -41,9 +41,10 @@ export const DHT_INFO_DESCRIBE = {
 export type DhtTest = Pick<DhtRunOptions, "tickMs"> & Pick<DhtServiceOptions, "timeoutMs" | "clock">;
 
 /**
- * Starts the DHT of the node: `bound` are its TCP addresses (not WebSocket), `reach` its
- * reachability (13.2), `announce` the addresses of its record. Undefined with `"dht": false`:
- * then there is no UDP socket and nothing is published.
+ * Starts the DHT of the node: `bound` are its TCP addresses (not WebSocket), they give the port;
+ * `ips` those of all its listeners, there it listens too; `reach` its reachability (13.2),
+ * `announce` the addresses of its record. Undefined with `"dht": false`: then there is no UDP
+ * socket and nothing is published.
  *
  * - `client`: any port. `server` and `auto`: `port`, by default the number of the first TCP
  *   address; if that one is not available for UDP, any (`portTaken`).
@@ -51,7 +52,7 @@ export type DhtTest = Pick<DhtRunOptions, "tickMs"> & Pick<DhtServiceOptions, "t
  *   keeps its port in both roles. Without a port it stays client.
  * - `verify` counts only with `"verify": true`.
  */
-export async function startNodeDht(c: NodeConfigFile, identity: Identity, bound: { host: string; port: number }[], reach: () => string, o: { path: string; announce: () => Uint8Array[]; verify: DhtVerifyOptions; now?: () => number; random?: () => number } & DhtTest): Promise<DhtRun | undefined> {
+export async function startNodeDht(c: NodeConfigFile, identity: Identity, bound: { host: string; port: number }[], reach: () => string, o: { path: string; ips: string[]; announce: () => Uint8Array[]; verify: DhtVerifyOptions; now?: () => number; random?: () => number } & DhtTest): Promise<DhtRun | undefined> {
 	const d = c.dht;
 	if (!d.on) return undefined;
 	const port = d.mode === "client" ? 0 : (d.port ?? bound[0]?.port ?? 0);
@@ -60,7 +61,7 @@ export async function startNodeDht(c: NodeConfigFile, identity: Identity, bound:
 	const service = await startDht({
 		identity,
 		kNet: netKey(c.appKey),
-		ips: dhtListenIps(bound.map((b) => b.host)),
+		ips: dhtListenIps(o.ips),
 		port,
 		orAnyPort: d.port === null,
 		server: () => port !== 0 && (always || reach() === "public"),
