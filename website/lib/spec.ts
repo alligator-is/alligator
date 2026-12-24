@@ -1,6 +1,7 @@
 import { existsSync, readFileSync } from "node:fs"
 import { join } from "node:path"
 import { Marked, type Token, type Tokens } from "marked"
+import { sequenceHtml } from "./sequence"
 import { createSlugger } from "./slug"
 
 /** A section of the specification: a heading of level 2 or 3 and the text up to the next one. */
@@ -62,6 +63,10 @@ function createMarked(id: (text: string) => string): Marked {
 			// Headings below level 3 inside a section get anchors too.
 			heading(token) {
 				return `<h${token.depth} id="${id(plain(token.tokens))}">${this.parser.parseInline(token.tokens)}</h${token.depth}>\n`
+			},
+			// A sequence sketch (lib/sequence.ts) becomes a drawing; other code stays a code block.
+			code(token) {
+				return (!token.lang && sequenceHtml(token.text)) || false
 			},
 			// The specification has no HTML of its own: show `<…>` as text.
 			html(token) {
