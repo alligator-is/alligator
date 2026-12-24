@@ -111,13 +111,13 @@ downloads.
 
 | Path | Content |
 |---|---|
-| `app/` | routes: `[lang]/` (start page, `spec/`, `api/[code]/[module]/`, `start/`, `app/`, `app/[guide]/`, `examples/`, `examples/[slug]/`, `downloads/`), `(root)/` (`/`, `/go/`), `(legal)/` (Impressum, privacy), `global-not-found.tsx` (404); each group has its own root layout |
+| `app/` | routes: `[lang]/` (start page, `spec/`, `api/[code]/[module]/`, `start/`, `app/`, `app/[guide]/`, `examples/`, `examples/[slug]/`, `downloads/`), `(start)/` (`/`, `/go/`), `(root)/` (`/preview/`), `(legal)/` (Impressum, privacy), `global-not-found.tsx` (404); each group has its own root layout |
 | `components/` | frame (`site-frame.tsx`), header with language menu, footer, code block, search, contents, Fluent provider |
 | `lib/` | texts per language (`i18n/`), loading the sources (`spec.ts`, `help.ts`, `api.ts`, `api-i18n.ts`), data of the pages (`examples.ts`, `install.ts`, `start.ts`, `site.ts`, `legal.ts` for the Impressum), the look (`look.ts`, `theme.ts`) |
 | `content/` | the project files of the page "Get started" |
 | `translations/` | the translated comments of the API reference |
 | `styles/` | plain CSS: base, frame (header, language menu, footer), blocks, prose, specification |
-| `scripts/` | `sync.ts` with `sync-*.ts` (sources) and `api-*.ts` (reading the API, leaving out the planning, keys and tool of the translations), `flatten-segments.ts` (fixes a Windows export), `serve.ts` (serve `out/` locally) |
+| `scripts/` | `sync.ts` with `sync-*.ts` (sources) and `api-*.ts` (reading the API, leaving out the planning, keys and tool of the translations), `flatten-segments.ts` (fixes a Windows export), `published.ts` (what goes online), `serve.ts` (serve `out/` locally) |
 | `public/` | `CNAME`; `brand/` (logo and favicons, copied by `npm run sync`) |
 
 ## Impressum
@@ -133,16 +133,21 @@ footer; without them both paths show the page "Not found", and the site is only 
 
 ## Preview
 
-Until name and address are set (`preview()` in `lib/legal.ts`), the site is built as a preview:
+Until name and address are set (`preview()` in `lib/legal.ts`), the site is only a preview and
+stays offline. `npm run published` (`scripts/published.ts`) puts what goes online into
+`published/`: `/`, `/go/` (for `go get`) and the 404 page, without scripts, with the few files
+they need. It fails when one of them names another page of the site. With name and address set it
+copies the whole export.
 
-- `/` stands alone, without header and footer, and only says that the site is being built, with
-  a link to the repository (`app/(start)/`);
-- the site is reached through `/preview/`, which picks the language like `/` does later;
+- `/`, `/go/` and the 404 page stand alone, without header and footer (`components/bare-frame.tsx`);
+  `/` only says that the site is being built, with a link to the repository;
+- the rest is built into `out/` as well, to look at it locally: `npm run build`, `npm run serve`,
+  then `http://127.0.0.1:3211/preview/`, which picks the language like `/` does later;
 - every page carries `<meta name="robots" content="noindex, nofollow">`, and a bar above the
   header says that the site is not published yet.
 
-Once the address is set, `/` picks the language again, the bar and the `noindex` are gone, and
-`/preview/` stays as a second way in that is never indexed.
+Once the address is set, the whole site goes online, `/` picks the language again, the bar and
+the `noindex` are gone, and `/preview/` stays as a second way in that is never indexed.
 
 ## Look
 
@@ -175,10 +180,10 @@ public.
 ## Publishing
 
 `.github/workflows/pages.yml` (in the root of the repository) builds `website/` and publishes
-`website/out/` with GitHub Pages (`configure-pages`, `upload-pages-artifact`, `deploy-pages`) on
-pushes to `master` that change the site or its sources, or when started by hand. It runs only
-when the repository variable `WEBSITE_PUBLISH` is `true`; without it both jobs are skipped, so a
-push publishes nothing.
+`website/published/` (see Preview) with GitHub Pages (`configure-pages`, `upload-pages-artifact`,
+`deploy-pages`) on pushes to `master` that change the site or its sources, or when started by
+hand. It runs only when the repository variable `WEBSITE_PUBLISH` is `true`; without it both jobs
+are skipped, so a push publishes nothing.
 
 To publish: in the repository settings, Pages needs "GitHub Actions" as source and `alligator.is`
 as custom domain (a domain can be the custom domain of only one repository at a time), then set

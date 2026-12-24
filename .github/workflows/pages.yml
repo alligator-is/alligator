@@ -4,8 +4,8 @@
 #
 # Nothing is published until the repository variable WEBSITE_PUBLISH is "true"
 # (Settings → Secrets and variables → Actions → Variables); without it both jobs are skipped.
-# Without the IMPRESSUM_* variables below the site is built as a preview: "/" only says that
-# the site is being built, the site itself is reached through /preview/ and is not indexed.
+# Without the IMPRESSUM_* variables below the site is only a preview: then only "/" (it says that
+# the site is being built), "/go/" (for `go get`) and the 404 page are published, never the rest.
 name: Website
 
 on:
@@ -39,8 +39,17 @@ jobs:
     defaults:
       run:
         working-directory: website
+    # Impressum and privacy page are built only when these repository variables are set
+    # (Settings → Secrets and variables → Actions → Variables), with an address for the
+    # site such as a c/o address of an address service, never a private home address.
+    # Without them the site has no Impressum and no privacy page and is only a preview.
     env:
       NEXT_TELEMETRY_DISABLED: "1"
+      IMPRESSUM_NAME: ${{ vars.IMPRESSUM_NAME }}
+      IMPRESSUM_STREET: ${{ vars.IMPRESSUM_STREET }}
+      IMPRESSUM_PLACE: ${{ vars.IMPRESSUM_PLACE }}
+      IMPRESSUM_COUNTRY: ${{ vars.IMPRESSUM_COUNTRY }}
+      IMPRESSUM_EMAIL: ${{ vars.IMPRESSUM_EMAIL }}
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
@@ -50,20 +59,12 @@ jobs:
           cache-dependency-path: website/package-lock.json
       - uses: actions/configure-pages@983d7736d9b0ae728b81ab479565c72886d7745b # v5.0.0
       - run: npm ci
-      # Impressum and privacy page are built only when these repository variables are set
-      # (Settings → Secrets and variables → Actions → Variables), with an address for the
-      # site such as a c/o address of an address service, never a private home address.
-      # Without them the site has no Impressum and no privacy page and is only a preview.
       - run: npm run build
-        env:
-          IMPRESSUM_NAME: ${{ vars.IMPRESSUM_NAME }}
-          IMPRESSUM_STREET: ${{ vars.IMPRESSUM_STREET }}
-          IMPRESSUM_PLACE: ${{ vars.IMPRESSUM_PLACE }}
-          IMPRESSUM_COUNTRY: ${{ vars.IMPRESSUM_COUNTRY }}
-          IMPRESSUM_EMAIL: ${{ vars.IMPRESSUM_EMAIL }}
+      # The whole site with an Impressum, only the start page without it.
+      - run: npm run published
       - uses: actions/upload-pages-artifact@7b1f4a764d45c48632c6b24a0339c27f5614fb0b # v4.0.0
         with:
-          path: website/out
+          path: website/published
 
   deploy:
     needs: build

@@ -12,6 +12,7 @@
     "sync": "node --env-file-if-exists=.env.local scripts/sync.ts",
     "dev": "npm run sync && next dev --hostname 127.0.0.1 --port 3210",
     "build": "npm run sync && next build && node scripts/flatten-segments.ts",
+    "published": "node --env-file-if-exists=.env.local scripts/published.ts",
     "serve": "node scripts/serve.ts out 127.0.0.1 3211",
     "check": "npm run sync && tsc --noEmit"
   },

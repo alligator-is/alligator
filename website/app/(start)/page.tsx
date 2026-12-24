@@ -8,10 +8,10 @@ import { GO_IMPORT, REPO } from "@/lib/site"
 export const metadata: Metadata = {
 	title: { absolute: dict(FALLBACK).home.title },
 	description: dict(FALLBACK).home.description,
-	alternates: {
-		canonical: "/",
-		languages: { ...Object.fromEntries(LANGS.map((l) => [l, `/${l}/`])), "x-default": "/" },
-	},
+	/** The pages of the languages are offline while the site is only a preview. */
+	alternates: preview()
+		? { canonical: "/" }
+		: { canonical: "/", languages: { ...Object.fromEntries(LANGS.map((l) => [l, `/${l}/`])), "x-default": "/" } },
 	other: { "go-import": GO_IMPORT },
 }
 

@@ -28,8 +28,9 @@ export const GITHUB_PRIVACY = "https://docs.github.com/de/site-policy/privacy-po
 
 /**
  * Until the site has its Impressum it is only a preview: the start address `/` says that the
- * site is being built, the site is reached through `/preview/`, every page asks search engines
- * not to index it, and a bar on each page says that it is a preview.
+ * site is being built, and only `/`, `/go/` and the 404 page go online (`scripts/published.ts`).
+ * The rest is built too, to look at it locally through `/preview/`; every page asks search
+ * engines not to index it, and a bar on each page says that it is a preview.
  */
 export function preview(): boolean {
 	return !legalPages()
