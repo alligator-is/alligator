@@ -404,3 +404,21 @@ async fn at_most_ten_fetches_of_the_static_key_per_ip_and_minute() {
     want.push(false);
     assert_eq!(got, want);
 }
+
+// PV19: counters per target IP go once they limit nothing any more (SPEC 14.3).
+#[test]
+fn sweep_of_the_attempts_per_target_ip() {
+    let time = Arc::new(AtomicU64::new(1_000_000));
+    let clock = time.clone();
+    let d = create_dial_limits(8, 1, Arc::new(move || clock.load(Ordering::SeqCst)));
+    let (old, new) = (ma("/ip4/192.0.2.1/tcp/1"), ma("/ip4/192.0.2.2/tcp/1"));
+    assert!(take_dial_ip(&d, &old));
+    time.fetch_add(30_000, Ordering::SeqCst);
+    assert!(take_dial_ip(&d, &new));
+    time.fetch_add(30_000, Ordering::SeqCst);
+    sweep_dial_limits(&d);
+    let left: Vec<_> = d.state.lock().unwrap().per_ip.keys().cloned().collect();
+    assert_eq!(left, [dial_ip_key(&new).unwrap()]);
+    assert!(!take_dial_ip(&d, &new), "still limited");
+    assert!(take_dial_ip(&d, &old));
+}

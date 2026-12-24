@@ -2,6 +2,7 @@ package alligator
 
 import (
 	"context"
+	"maps"
 	"net"
 	"slices"
 	"sync"
@@ -51,6 +52,12 @@ const (
 	KeyFetchesPerIP = 10
 	// KeyFetchWindow is the window of KeyFetchesPerIP: one minute.
 	KeyFetchWindow = time.Minute
+	// CounterSweep is how often counters per IP that limit nothing any more are removed (14.3,
+	// PLANUNG PV19).
+	CounterSweep = time.Minute
+
+	// handshakeRateWindow is the window of limits.handshakeRate (9.2).
+	handshakeRateWindow = time.Second
 )
 
 // Admission is an admitted connection; ReleaseConn frees it.
@@ -64,6 +71,48 @@ type Admission struct {
 // NewGate creates a counter for the limits.
 func NewGate(l Limits) *Gate {
 	return &Gate{limits: l, perIP: map[string]int{}, perPeer: map[PeerID]int{}, rate: map[string]*rateWindow{}, keyFetches: map[string][]time.Time{}, now: time.Now}
+}
+
+// SweepGate removes the counters per IP that limit nothing any more, because their window is
+// over (14.3): handshakes per second and fetches of the static key. Whoever is limited now stays
+// limited.
+func SweepGate(g *Gate) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	sweepGate(g, g.now())
+}
+
+// sweepGate is SweepGate under g.mu.
+func sweepGate(g *Gate, now time.Time) {
+	maps.DeleteFunc(g.rate, func(_ string, w *rateWindow) bool { return now.Sub(w.start) >= handshakeRateWindow })
+	maps.DeleteFunc(g.keyFetches, func(_ string, ts []time.Time) bool { return allOlder(ts, now, KeyFetchWindow) })
+}
+
+// allOlder: is every time in ts at least window ago?
+func allOlder(ts []time.Time, now time.Time, window time.Duration) bool {
+	return !slices.ContainsFunc(ts, func(t time.Time) bool { return now.Sub(t) < window })
+}
+
+// counterSweep calls sweep once a minute (CounterSweep) until ctx ends, so that no counter
+// keeps an IP address until the restart (14.3).
+func counterSweep(ctx context.Context, sweep func()) {
+	t := time.NewTicker(CounterSweep)
+	defer t.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+			sweep()
+		}
+	}
+}
+
+// sweepListener sweeps the counters of a listener until the returned function is called.
+func sweepListener(ctx context.Context, g *Gate) context.CancelFunc {
+	ctx, cancel := context.WithCancel(ctx)
+	go counterSweep(ctx, func() { SweepGate(g) })
+	return cancel
 }
 
 // ipKey: IPv4 address or the /64 prefix of an IPv6 address.
@@ -109,13 +158,9 @@ func AdmitConn(g *Gate, remote net.Addr) (*Admission, bool) {
 	}
 	now := g.now()
 	w := g.rate[ip]
-	if w == nil || now.Sub(w.start) >= time.Second {
-		if len(g.rate) > 10000 {
-			for k, x := range g.rate {
-				if now.Sub(x.start) >= time.Second {
-					delete(g.rate, k)
-				}
-			}
+	if w == nil || now.Sub(w.start) >= handshakeRateWindow {
+		if len(g.rate) > 10_000 {
+			sweepGate(g, now)
 		}
 		w = &rateWindow{start: now}
 		g.rate[ip] = w
@@ -182,11 +227,7 @@ func AdmitKeyFetch(g *Gate, a *Admission) bool {
 	}
 	g.keyFetches[a.ip] = recent
 	if len(g.keyFetches) > 10_000 {
-		for k, ts := range g.keyFetches {
-			if !slices.ContainsFunc(ts, func(t time.Time) bool { return now.Sub(t) < KeyFetchWindow }) {
-				delete(g.keyFetches, k)
-			}
-		}
+		sweepGate(g, now)
 	}
 	return ok
 }
@@ -302,6 +343,7 @@ func serveListenerWith(ctx context.Context, ln net.Listener, s *tcpServer) error
 		<-ctx.Done()
 		ln.Close()
 	}()
+	defer sweepListener(ctx, s.g)()
 	port := 0
 	if t, ok := ln.Addr().(*net.TCPAddr); ok {
 		port = t.Port

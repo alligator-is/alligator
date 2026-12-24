@@ -174,6 +174,21 @@ pub fn dial_ip_key(addr: &[u8]) -> Option<Vec<u8>> {
     }
 }
 
+/// Removes the counters per target IP that limit nothing any more, because their last attempt is
+/// over a minute old (14.3). Whoever is limited now stays limited.
+pub fn sweep_dial_limits(d: &DialLimits) {
+    sweep_state(&mut d.state.lock().unwrap(), (d.now)());
+}
+
+fn sweep_state(st: &mut DialState, now: u64) {
+    st.per_ip.retain(|_, ts| ts.iter().any(|t| fresh(*t, now)));
+}
+
+/// Does an attempt at `t` still count for `limits.dialsPerIp`?
+fn fresh(t: u64, now: u64) -> bool {
+    now.saturating_sub(t) < DIALS_PER_IP_WINDOW.as_millis() as u64
+}
+
 /// Counts an attempt at the target IP of `addr`; false when there were already
 /// `limits.dialsPerIp` in the last minute (the address is skipped, VM17).
 pub fn take_dial_ip(d: &DialLimits, addr: &[u8]) -> bool {
@@ -181,17 +196,15 @@ pub fn take_dial_ip(d: &DialLimits, addr: &[u8]) -> bool {
         return true;
     };
     let now = (d.now)();
-    let window = DIALS_PER_IP_WINDOW.as_millis() as u64;
-    let fresh = |t: &u64| now.saturating_sub(*t) < window;
     let mut st = d.state.lock().unwrap();
     let recent = st.per_ip.entry(k).or_default();
-    recent.retain(fresh);
+    recent.retain(|t| fresh(*t, now));
     if recent.len() >= d.dials_per_ip {
         return false;
     }
     recent.push(now);
     if st.per_ip.len() > 10_000 {
-        st.per_ip.retain(|_, ts| ts.iter().any(fresh));
+        sweep_state(&mut st, now);
     }
     true
 }

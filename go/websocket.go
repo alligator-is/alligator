@@ -633,6 +633,7 @@ func ServeWS(ctx context.Context, ln net.Listener, svc *Service, cfg NodeConfig,
 		<-ctx.Done()
 		ln.Close()
 	}()
+	defer sweepListener(ctx, s.g)()
 	for {
 		conn, err := ln.Accept()
 		if err != nil {

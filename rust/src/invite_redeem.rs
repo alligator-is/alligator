@@ -108,6 +108,7 @@ pub struct InviteShared {
     pub(crate) lock: Arc<Mutex<()>>,
     pub(crate) app_key: String,
     pub(crate) waiting: Arc<InviteWaiting>,
+    pub(crate) brake: Arc<Mutex<InviteBrake>>,
     /// `invite.groups` (empty without `invite`)
     pub(crate) groups: Vec<String>,
 }
@@ -126,6 +127,7 @@ pub fn invite_shared(n: &NodeSetup) -> InviteShared {
         lock: n.invite_lock.clone(),
         app_key: n.handshake.app_key.to_string(),
         waiting: n.invite_waiting.clone(),
+        brake: n.invite_brake.clone(),
         groups: n
             .invite
             .as_ref()
@@ -137,9 +139,25 @@ pub fn invite_shared(n: &NodeSetup) -> InviteShared {
 /// Failed attempts per source; the share of the node (key "") and one of its own per relay
 /// (RF5).
 #[derive(Default)]
-struct Brake {
+pub(crate) struct InviteBrake {
     fails: HashMap<String, (Instant, u32)>,
     shares: HashMap<String, Share>,
+}
+
+/// Removes what brakes nothing any more (14.3): failed attempts whose window is over and shares
+/// without a running redemption whose minute is over. Whoever is braked now stays braked.
+pub(crate) fn sweep_invite_brake(b: &Mutex<InviteBrake>, now: Instant) {
+    let mut b = b.lock().unwrap();
+    b.fails
+        .retain(|_, (start, _)| now.duration_since(*start) < INVITE_WINDOW);
+    b.shares
+        .retain(|_, s| s.running > 0 || !minute_over(s, now));
+}
+
+/// Is the minute of `s` over, so that its attempts no longer count?
+fn minute_over(s: &Share, now: Instant) -> bool {
+    s.minute
+        .is_none_or(|m| now.duration_since(m) >= std::time::Duration::from_secs(60))
 }
 
 /// Redemptions running and attempts in this minute.
@@ -166,10 +184,9 @@ pub fn create_invite_hook(n: &NodeSetup) -> InviteHook {
 /// Like `create_invite_hook` with another wait for the confirmation (tests).
 pub fn create_invite_hook_with(n: &NodeSetup, wait: std::time::Duration) -> InviteHook {
     let x = invite_shared(n);
-    let brake = Arc::new(Mutex::new(Brake::default()));
     Arc::new(move |q: InviteQuery| {
-        let (x, brake) = (x.clone(), brake.clone());
-        Box::pin(async move { redeem(&x, &brake, &q, wait).await })
+        let x = x.clone();
+        Box::pin(async move { redeem(&x, &q, wait).await })
     })
 }
 
@@ -199,7 +216,7 @@ fn redeemable(x: &InviteShared, code: &[u8], peer: &PeerId) -> bool {
 }
 
 /// Ends a running redemption in the brake, also when the call is aborted.
-struct Running<'a>(&'a Mutex<Brake>, String);
+struct Running<'a>(&'a Mutex<InviteBrake>, String);
 
 impl Drop for Running<'_> {
     fn drop(&mut self) {
@@ -216,10 +233,10 @@ enum Step {
 
 async fn redeem(
     x: &InviteShared,
-    brake: &Mutex<Brake>,
     q: &InviteQuery,
     wait: std::time::Duration,
 ) -> Result<(Value, TokenBundle), CallError> {
+    let brake: &Mutex<InviteBrake> = &x.brake;
     let (code, back) = invite_args(&q.args)?;
     let log = |d: &str| {
         audit(
@@ -251,9 +268,7 @@ async fn redeem(
         }
         let failed = b.fails.get(&q.from).map_or(0, |f| f.1);
         let s = b.shares.entry(key.clone()).or_default();
-        if s.minute
-            .is_none_or(|m| t.duration_since(m) >= std::time::Duration::from_secs(60))
-        {
+        if minute_over(s, t) {
             s.minute = Some(t);
             s.count = 0;
         }
@@ -502,4 +517,48 @@ pub fn forget_invite_redemptions(x: &InviteShared, peer: &[u8]) -> Result<u64, C
         store_invite_record(&x.dir, &r)?;
     }
     Ok(found)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::time::Duration;
+
+    // PV19: what brakes nothing any more goes, whoever is braked stays braked.
+    #[test]
+    fn sweep_of_the_brake() {
+        let start = Instant::now();
+        let at = |s: u64| start + Duration::from_secs(s);
+        let share = |minute: u64, running: usize| Share {
+            running,
+            minute: Some(at(minute)),
+            count: 1,
+        };
+        let mut b = InviteBrake::default();
+        for (from, s, n) in [("old", 0, 1), ("new", 300, INVITE_FAILURES)] {
+            b.fails.insert(from.into(), (at(s), n));
+        }
+        for (key, s) in [("", share(0, 0)), ("r1", share(0, 1)), ("r2", share(30, 0))] {
+            b.shares.insert(key.into(), s);
+        }
+        let b = Mutex::new(b);
+        let left = || {
+            let b = b.lock().unwrap();
+            let mut fails: Vec<_> = b.fails.iter().map(|(k, f)| (k.clone(), f.1)).collect();
+            let mut shares: Vec<_> = b.shares.keys().cloned().collect();
+            fails.sort();
+            shares.sort();
+            (fails, shares)
+        };
+        sweep_invite_brake(&b, at(60));
+        let (fails, shares) = left();
+        assert_eq!(fails.len(), 2, "the window still runs");
+        assert_eq!(shares, ["r1", "r2"], "a running redemption keeps its share");
+        sweep_invite_brake(&b, at(600));
+        let (fails, shares) = left();
+        assert_eq!(fails, [("new".to_string(), INVITE_FAILURES)]);
+        assert_eq!(shares, ["r1"]);
+        sweep_invite_brake(&b, at(900));
+        assert!(left().0.is_empty());
+    }
 }

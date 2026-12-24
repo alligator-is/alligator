@@ -1,4 +1,4 @@
-# Alligator v2 – Protokoll-Spezifikation (Entwurf 0.129)
+# Alligator v2 – Protokoll-Spezifikation (Entwurf 0.MMM)
 
 Ziel: sicheres Peer-to-Peer-RPC mit **minimalem Traffic**, nativ implementierbar in
 Rust, Go und JS/TS ohne FFI. Nachfolger von Alligator 1.x (secret-handshake +
@@ -2562,6 +2562,9 @@ Jeder Knoten MUSS die folgenden Ressourcen begrenzen. Die Werte sind Empfehlunge
 | Verbindungsversuche des Verbindungsmanagers pro Ziel-IP (IPv6 je /64, ein DNS-Name für sich; Hinweise der Anwendung mitgezählt; über ein Relay zählt die IP des Relays, wenn er es dafür erst wählt) | 10 pro Minute | Versuch auslassen |
 | offene `node.conn.hold` (13.1) | 1 pro Verbindung, 256 im Knoten | `ERROR 429` |
 
+Zähler je IP-Adresse behält ein Knoten nur, solange sie etwas begrenzen; die Fristen stehen in 14.3
+(seit 0.MMM).
+
 Zur Datalog-Auswertung: Die Bibliotheken zählen für die Facts-Grenze alle Facts der
 Auswertung, auch die lokalen (8.4, bis 10 000) und die des Aufrufs, prüfen sie aber nur,
 wenn neue Facts entstehen. Ein Knoten übergibt der Bibliothek darum
@@ -4163,6 +4166,7 @@ technische Einordnung, keine Rechtsberatung.
 | Audit-Log | wer wann welche Methode aufgerufen hat | jeder Knoten (9.3) |
 | Widerrufe | indirekt einem Holder zuordenbar | alle Knoten (8.8) |
 | Adress-Records | Peer-ID, IP-Adressen, Zeitpunkte | Cache, `$lookup`, pkarr |
+| Zähler für Grenzen (seit 0.MMM genannt) | IP-Adresse (IPv6 als /64) und Zeitpunkte: wer sich verbindet, statische Schlüssel abruft oder bei `$invite` einen falschen Code schickt (über ein Relay dessen Peer-ID), und wohin der Knoten selbst wählt (auch DNS-Name) | jeder Knoten, nur im Arbeitsspeicher (9.2) |
 | DHT: Kontakte (seit 0.128) | Peer-ID, IP-Adresse und Port der Server, die der Knoten kennt; jeder Teilnehmer des Netzes erfährt sie | Tabelle, `dht.cache` (2.2, 2.4) |
 | DHT: Einträge für andere (seit 0.128) | Adress-Records, verschlüsselt und unter täglich wechselnden Schlüsseln; lesbar nur, wer `appKey` und Peer-ID kennt | Speicher der Server (2.1, 2.2) |
 | DHT: Anfragen (seit 0.128) | IP-Adresse des Fragenden und verdecktes Ziel; ein Server nennt dazu seine Peer-ID, ein Client nicht | jeder gefragte Server, ohne Protokoll (2.3) |
@@ -4200,6 +4204,7 @@ konfiguriert werden:
 | Audit-Log | 30 Tage; IP-Adressen darin nach 7 Tagen gekürzt (IPv4 auf /24, IPv6 auf /48) |
 | Token-Cache | bis zum Ablauf des Tokens |
 | Adress-Records | bis zu ihrem Ablauf (2) |
+| Zähler für Grenzen (9.2, seit 0.MMM) | solange sie etwas begrenzen, danach höchstens 1 min. Begrenzt wird bei neuen Handshakes 1 s, bei Abrufen statischer Schlüssel und eigenen Verbindungsversuchen (auch für Prüfungen der DHT, 2.3) 1 min ab dem letzten gezählten Versuch, bei falschen Codes für `$invite` 10 min ab dem ersten; nur im Arbeitsspeicher |
 | DHT: Kontakte | `dht.cache` 7 Tage nach der letzten Antwort; in der Tabelle, solange sie antworten (2.2, 2.4) |
 | DHT: Einträge für andere | bis zu ihrem Ablauf, normal 1 h, höchstens 26 h; nur im Arbeitsspeicher (2.2) |
 | DHT: Anfragen | keine Protokolle; Zähler je IP-Adresse für die Grenzen höchstens 1 min (2.3) |
@@ -4228,6 +4233,9 @@ konfiguriert werden:
   mindestens täglich, auch wenn nichts Neues geschrieben wird; die Bibliotheken prüfen
   stündlich, ob das letzte Aufräumen 24 h her ist). Ein Betreiber KANN sie verkürzen,
   Verlängerungen MÜSSEN ausdrücklich konfiguriert werden.
+- **Zähler für Grenzen** (seit 0.MMM): Ein laufender Knoten MUSS mindestens einmal pro Minute die
+  Einträge entfernen, die nichts mehr begrenzen, auch wenn sich niemand mehr meldet. An den Grenzen
+  ändert das nichts: Wer gerade gebremst ist, bleibt es.
 
 ### 14.4 Auskunft und Löschung
 
@@ -5716,7 +5724,17 @@ Windows 11:
 - Nicht geprüft: Linux und macOS, zwei Rechner, Prüfungen durch einen NAT, viele Angreifer mit echten
   Adressen (4d.6).
 
+Im Code geprüft (Zähler je IP-Adresse, 0.MMM, 2026-12-24; PLANUNG PV19), in allen drei Sprachen
+(`counter-sweep.test.ts`, `counter_sweep_test.go`, in Rust in `limits.rs`, `invite_redeem.rs` und
+`tests/dial_limits.rs`), mit gestellter Uhr:
+- Handshakes pro Sekunde, Abrufe statischer Schlüssel, eigene Versuche je Ziel-IP und falsche Codes:
+  Ein abgelaufener Eintrag ist nach dem Aufräumen weg, ein noch wirksamer bleibt.
+- Das Aufräumen läuft mit dem Listener bzw. dem Knoten und endet mit ihm.
+
 Noch offen:
+- Zähler für Gäste am Relay (13.3) und für Anfragen an die DHT (2.3) leert ein Knoten erst beim
+  nächsten Versuch bzw. bei der nächsten Anfrage: Kommt keine mehr, bleiben die letzten IP-Adressen
+  bis zum Neustart (PLANUNG PV21).
 - Verbindungsmanager: die Reihenfolge der Klassen und Hole Punching im echten Internet.
 - `$goaway` mit Grund 3 verstehen alle Bibliotheken, aber noch keine sendet ihn: Über einer
   Grenze schließt ein Knoten die neue Verbindung noch ohne `$goaway` (9.2).
@@ -6046,6 +6064,15 @@ present-args    = [[* token-ref]]
 ```
 
 ## Anhang D: Änderungen
+
+### 0.129 → 0.MMM (Zähler je IP-Adresse laufen ab, PLANUNG PV19)
+
+Einige Zähler behielten IP-Adressen bis zum Neustart. Jetzt entfernt der Knoten sie einmal pro Minute,
+sobald sie nichts mehr begrenzen. Die Grenzen bleiben gleich, und am Protokoll ändert sich nichts.
+
+- **14.1, 14.3**: Zähler für Grenzen mit Daten und Fristen; Aufräumen mindestens einmal pro Minute.
+- **9.2**: Verweis auf diese Fristen.
+- **A.5**: Prüfung; offen sind die Zähler für Gäste am Relay und für Anfragen an die DHT.
 
 ### 0.128 → 0.129 (Schutz der DHT: geprüfte Kontakte und getrennte Pfade, PLANUNG 4d.5)
 

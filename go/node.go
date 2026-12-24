@@ -47,6 +47,8 @@ type NodeSetup struct {
 	InviteRoot *RootKey
 	// waiting: redemptions waiting for confirmation (EL14); hook and admin API share them.
 	waiting *inviteWaiting
+	// brake of $invite (EL11); a running node removes from it what is over (14.3)
+	brake *inviteBrake
 
 	mu     sync.Mutex
 	access []AccessFact
@@ -364,6 +366,7 @@ func NodeFromConfig(n *LoadedNode, now time.Time) (*NodeSetup, error) {
 	lookup := NewLookup(id, NewAddressBook(0), announce, 0)
 	setup := &NodeSetup{
 		waiting:    newInviteWaiting(),
+		brake:      newInviteBrake(),
 		Invite:     c.Invite,
 		InviteRoot: inviteRoot,
 		Identity:   id,

@@ -13,7 +13,7 @@ import { readFileSync } from "node:fs";
 import { BlockList, connect as netConnect, createServer, isIP, isIPv4, type Server, type Socket } from "node:net";
 import { connect as tlsConnect, createServer as createTlsServer, getCACertificates } from "node:tls";
 import { alligatorError } from "./errors.ts";
-import { admitOrClose, createGate, DEFAULT_LIMITS, releaseConn, serveAdmitted, type NodeConfig } from "./limits.ts";
+import { admitOrClose, createGate, DEFAULT_LIMITS, releaseConn, serveAdmitted, sweepListener, type NodeConfig } from "./limits.ts";
 import { messageSocket, type MessageAddress, type MessageEvents, type MessageLink } from "./message.ts";
 import type { WsTarget } from "./multiaddr.ts";
 import { connectProxy, proxyFor, type ProxySetting } from "./proxy.ts";
@@ -441,11 +441,16 @@ export function serveWs(service: Service, cfg: NodeConfig, o: WsServeOptions = {
 			serveAdmitted(service, cfg, g, ms, a, ip, Math.max(1, timeout - (Date.now() - start)));
 		});
 	};
-	if (!o.tls) return createServer(handle);
+	if (!o.tls) {
+		const plain = createServer(handle);
+		sweepListener(plain, g);
+		return plain;
+	}
 	const files = o.tls;
 	const read = () => ({ cert: readFileSync(files.cert), key: readFileSync(files.key) });
 	let seen = read();
 	const server = createTlsServer({ ...seen, ALPNProtocols: ["http/1.1"], minVersion: "TLSv1.2" }, handle);
+	sweepListener(server, g);
 	// new certificate (e.g. renewed) without restart (WS17): checked at every connection before
 	// its TLS handshake, as in Go and Rust; a pair that does not load (yet) keeps the old one
 	// (PLANUNG WSB11). A change is a change of the content, not of the modification time: a copy

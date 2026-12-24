@@ -701,3 +701,7 @@ Phase 3b (Admin-API, Schritte in PLANUNG.md, Abschnitt 5b):
   `"paths": 3` läuft jede Suche auf drei getrennten Pfaden, damit ein Angreifer nicht die ganze Suche
   umlenkt. `alligator node status` und die App zeigen geprüfte Kontakte. Geprüft mit 12 Servern in drei
   Sprachen und 12 Angreifern auf Loopback. Die Abnahme in Docker folgt (4d.6). SPEC 0.129.
+- Erledigt: IP-Adressen in Zählern bleiben nicht mehr bis zum Neustart im Arbeitsspeicher (PV19). Ein Knoten
+  zählt je Adresse neue Verbindungen, Abrufe statischer Schlüssel, eigene Versuche und falsche
+  Einladungs-Codes. Einmal pro Minute entfernt er jetzt, was nichts mehr begrenzt; wer gerade gebremst ist,
+  bleibt gebremst. Die Fristen stehen in SPEC 14.3. SPEC 0.MMM.

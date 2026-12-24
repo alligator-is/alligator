@@ -3709,6 +3709,29 @@ Wann gewarnt wird: wenn ein Relay weggelassen wurde und keines in der Einladung 
 Adresse hineinpasste. Steht ein Relay darin und fehlen nur direkte Adressen oder ein zweites Relay, bleibt
 es still: In `pq` ist das der Normalfall, und das andere Gerät kommt trotzdem durch.
 
+Erledigt PV19 (2026-12-24, SPEC 0.MMM; Befund aus RF26, Abschnitt 44): Zähler je IP-Adresse bleiben nicht
+mehr bis zum Neustart im Arbeitsspeicher. Einmal pro Minute entfernt der Knoten, was nichts mehr begrenzt,
+in TS, Go und Rust gleich (`sweepGate`, `sweepDialLimits`, `sweepInviteBrake`). Die Zähler für eingehende
+Verbindungen räumt jeder Listener selbst auf, also auch bei Knoten ohne `node.json`; den Rest räumt der
+laufende Knoten auf. Die Prüfung vorab ergab:
+
+| Zähler | Bisher | Eintrag weg nach |
+|---|---|---|
+| `limits.rate` (Handshakes pro Sekunde) | wie in PV19 beschrieben | 1 s, dazu höchstens 1 min |
+| `limits.keyFetches` (Abruf statischer Schlüssel) | wie beschrieben | 1 min, dazu höchstens 1 min |
+| eigene Versuche je Ziel-IP | wie beschrieben, aber es gibt zwei davon: eine zweite Tabelle für die Prüfungen der DHT (4d.5) | 1 min, dazu höchstens 1 min |
+| falsche Einladungs-Codes | anders als beschrieben: gar kein Aufräumen, auch nicht ab 10 000 Einträgen. Ebenso die Anteile je Relay (mit dessen Peer-ID) | 10 min, dazu höchstens 1 min; Anteile 1 min, dazu höchstens 1 min |
+
+Die Schwelle von 10 000 Einträgen bleibt für den Fall, dass innerhalb einer Minute sehr viele Adressen
+kommen. Die Bremse für Einladungen gehört jetzt zum Knoten (`NodeSetup`) statt zu ihrem Handler, damit der
+Knoten sie aufräumen kann.
+
+Offen PV21 (gefunden dabei, 2026-12-24): Drei weitere Zähler räumen nur auf, wenn wieder jemand kommt. Die
+Versuche von Gästen am Relay (`guests`, je IP-Adresse) und die Anfragen an die DHT (`dht-guard`, je
+IP-Adresse) leert erst der nächste Versuch bzw. die nächste Anfrage; SPEC 14.3 nennt für die DHT aber
+höchstens 1 min. Die Aufrufe von `node.nat.punch` (`punch.calls`) bleiben je Peer-ID, bis derselbe Peer
+wiederkommt. **Vorschlag**: beim selben Aufräumen mitnehmen.
+
 ## 69. Phase 4d: Eigene DHT (SPEC 2, 13.1; Skizze in 20.3)
 
 Wunsch (2026-12-21): Eine eigene Kademlia-ähnliche DHT **nur für das eigene Netz** (gleicher

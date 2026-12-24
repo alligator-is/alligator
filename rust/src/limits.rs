@@ -56,6 +56,10 @@ pub struct GateState {
 pub const KEY_FETCHES_PER_IP: usize = 10;
 /// Window of `key_fetches_per_ip`: one minute.
 pub const KEY_FETCH_WINDOW: Duration = Duration::from_secs(60);
+/// Window of `handshake_rate` (9.2).
+const HANDSHAKE_RATE_WINDOW: Duration = Duration::from_secs(1);
+/// How often counters per IP that limit nothing any more are removed (14.3, PLANUNG PV19).
+pub const COUNTER_SWEEP: Duration = Duration::from_secs(60);
 
 /// Applies [`Limits`] to incoming connections; shared by all connections of a listener.
 pub struct Gate {
@@ -84,6 +88,36 @@ pub fn create_gate(limits: Limits) -> Gate {
             rate: HashMap::new(),
             key_fetches: HashMap::new(),
         }),
+    }
+}
+
+/// Removes the counters per IP that limit nothing any more, because their window is over (14.3):
+/// handshakes per second and fetches of the static key. Whoever is limited now stays limited.
+pub fn sweep_gate(g: &Gate, now: Instant) {
+    sweep_state(&mut g.state.lock().unwrap(), now);
+}
+
+fn sweep_state(st: &mut GateState, now: Instant) {
+    st.rate
+        .retain(|_, (start, _)| now.duration_since(*start) < HANDSHAKE_RATE_WINDOW);
+    st.key_fetches
+        .retain(|_, ts| ts.iter().any(|t| now.duration_since(*t) < KEY_FETCH_WINDOW));
+}
+
+/// Calls `sweep` again and again after `every`, normally [`COUNTER_SWEEP`], so that no counter
+/// keeps an IP address until the restart (14.3). Ends when the future is dropped.
+pub(crate) async fn counter_sweep(every: Duration, sweep: impl Fn()) {
+    loop {
+        tokio::time::sleep(every).await;
+        sweep();
+    }
+}
+
+/// Sweeps the counters of a listener as long as `accept` runs.
+pub(crate) async fn with_sweep(gate: &Gate, every: Duration, accept: impl Future<Output = ()>) {
+    tokio::select! {
+        () = accept => {}
+        () = counter_sweep(every, || sweep_gate(gate, Instant::now())) => {}
     }
 }
 
@@ -117,13 +151,11 @@ pub fn admit_conn(g: &Gate, ip: IpAddr, now: Instant) -> Option<Admission> {
         });
     }
     let key = ip_key(ip);
-    let second = Duration::from_secs(1);
     if st.rate.len() > 10_000 {
-        st.rate
-            .retain(|_, (start, _)| now.duration_since(*start) < second);
+        sweep_state(&mut st, now);
     }
     let w = st.rate.entry(key.clone()).or_insert((now, 0));
-    if now.duration_since(w.0) >= second {
+    if now.duration_since(w.0) >= HANDSHAKE_RATE_WINDOW {
         *w = (now, 0);
     }
     let rate_full = w.1 >= g.limits.handshake_rate;
@@ -182,16 +214,15 @@ pub fn admit_key_fetch(g: &Gate, ip: &[u8], now: Instant) -> bool {
     if ip.is_empty() {
         return true;
     }
-    let fresh = |t: &Instant| now.duration_since(*t) < KEY_FETCH_WINDOW;
     let mut st = g.state.lock().unwrap();
     let recent = st.key_fetches.entry(ip.to_vec()).or_default();
-    recent.retain(fresh);
+    recent.retain(|t| now.duration_since(*t) < KEY_FETCH_WINDOW);
     let ok = recent.len() < g.limits.key_fetches_per_ip;
     if ok {
         recent.push(now);
     }
     if st.key_fetches.len() > 10_000 {
-        st.key_fetches.retain(|_, ts| ts.iter().any(fresh));
+        sweep_state(&mut st, now);
     }
     ok
 }
@@ -281,16 +312,19 @@ pub async fn serve_listener(ln: TcpListener, service: Arc<Service>, cfg: NodeCon
 /// waits for goes to it (13.4, P6).
 pub async fn serve_listener_shared(ln: TcpListener, node: NodeShared) {
     let port = ln.local_addr().map(|a| a.port()).unwrap_or(0);
-    loop {
-        let Ok((stream, addr)) = ln.accept().await else {
-            tokio::time::sleep(Duration::from_millis(10)).await;
-            continue;
-        };
-        crate::transport::tune_tcp(&stream);
-        if let Some(stream) = crate::punch::punch_take(port, addr, stream) {
-            serve_conn(&node, Box::new(stream), Some(addr));
+    with_sweep(&node.gate, COUNTER_SWEEP, async {
+        loop {
+            let Ok((stream, addr)) = ln.accept().await else {
+                tokio::time::sleep(Duration::from_millis(10)).await;
+                continue;
+            };
+            crate::transport::tune_tcp(&stream);
+            if let Some(stream) = crate::punch::punch_take(port, addr, stream) {
+                serve_conn(&node, Box::new(stream), Some(addr));
+            }
         }
-    }
+    })
+    .await
 }
 
 /// What all connections of a listener share: limits, settings, own HELLO.
@@ -496,4 +530,81 @@ pub fn serve_admitted(
         rpc_done(&c).await;
         release_conn(&g, &mut a);
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const OLD: IpAddr = IpAddr::V4(std::net::Ipv4Addr::new(192, 0, 2, 1));
+    const NEW: IpAddr = IpAddr::V4(std::net::Ipv4Addr::new(192, 0, 2, 2));
+
+    fn rates(g: &Gate) -> Vec<Vec<u8>> {
+        g.state.lock().unwrap().rate.keys().cloned().collect()
+    }
+
+    fn fetches(g: &Gate) -> Vec<Vec<u8>> {
+        g.state
+            .lock()
+            .unwrap()
+            .key_fetches
+            .keys()
+            .cloned()
+            .collect()
+    }
+
+    // PV19: what limits nothing any more goes, whoever is limited stays limited.
+    #[test]
+    fn sweep_of_the_gate() {
+        let g = create_gate(Limits {
+            handshake_rate: 1,
+            key_fetches_per_ip: 1,
+            ..DEFAULT_LIMITS
+        });
+        let (old, new) = (ip_key(OLD), ip_key(NEW));
+        let start = Instant::now();
+        let at = |ms: u64| start + Duration::from_millis(ms);
+        assert!(admit_conn(&g, OLD, at(0)).is_some());
+        assert!(admit_conn(&g, NEW, at(500)).is_some());
+        sweep_gate(&g, at(1_000));
+        assert_eq!(rates(&g), std::slice::from_ref(&new));
+        assert!(admit_conn(&g, NEW, at(1_000)).is_none(), "still limited");
+        assert!(admit_conn(&g, OLD, at(1_000)).is_some());
+
+        assert!(admit_key_fetch(&g, &old, at(1_000)));
+        assert!(admit_key_fetch(&g, &new, at(31_000)));
+        sweep_gate(&g, at(61_000));
+        assert_eq!(fetches(&g), std::slice::from_ref(&new));
+        assert!(!admit_key_fetch(&g, &new, at(61_000)), "still limited");
+        sweep_gate(&g, at(91_000));
+        assert!(rates(&g).is_empty() && fetches(&g).is_empty());
+        let open = g.state.lock().unwrap().per_ip.get(&old).copied();
+        assert_eq!(open, Some(2), "open connections still count");
+    }
+
+    // The sweep runs with the listener and ends with it.
+    #[tokio::test]
+    async fn a_listener_sweeps() {
+        let g = Arc::new(create_gate(DEFAULT_LIMITS));
+        let past = Instant::now()
+            .checked_sub(Duration::from_secs(5))
+            .expect("the clock runs for 5 s");
+        let shared = g.clone();
+        let listener = tokio::spawn(async move {
+            with_sweep(&shared, Duration::from_millis(5), std::future::pending()).await
+        });
+        assert!(admit_conn(&g, OLD, past).is_some());
+        for _ in 0..1_000 {
+            if rates(&g).is_empty() {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+        assert!(rates(&g).is_empty(), "not swept");
+        listener.abort();
+        assert!(listener.await.unwrap_err().is_cancelled());
+        assert!(admit_conn(&g, OLD, past).is_some());
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        assert_eq!(rates(&g).len(), 1, "the sweep goes on after the listener");
+    }
 }

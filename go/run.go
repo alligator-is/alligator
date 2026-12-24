@@ -126,8 +126,9 @@ type RunningNode struct {
 	names     map[string]PeerID // "peers" in node.json (11.4), for NamedPeer
 	net       *netWatcher       // network change (VM14); set once it runs, under mu
 	find      nodeFinder
-	// own dialing: concurrent attempts and attempts per target IP (VM17)
-	dialLimits *DialLimits
+	// own dialing: concurrent attempts and attempts per target IP (VM17); checkLimits for the
+	// checks of the DHT (2.3)
+	dialLimits, checkLimits *DialLimits
 	// renewing of invitation tokens (EL17): one run at a time, last attempt per token
 	renewMu       sync.Mutex
 	renewAttempts map[string]time.Time
@@ -213,7 +214,8 @@ func RunNode(path string, opts RunOptions) (*RunningNode, error) {
 		methods = append(methods, DHTMethods(func() *DHTRun { return adminDHT(admin) }, DefaultDHTIDs)...)
 	}
 	// "verify": the contacts of the DHT show each other a token (2.3)
-	join := newNodeDHTJoin(func() *RunningNode { return self }, setup, func() *DHTRun { return adminDHT(admin) }, int(c.Limits.DialsPerIP))
+	checkLimits := NewDialLimits(DHTChecksAtOnce, int(c.Limits.DialsPerIP), nil)
+	join := newNodeDHTJoin(func() *RunningNode { return self }, setup, func() *DHTRun { return adminDHT(admin) }, checkLimits)
 	if c.DHT.On && c.DHT.Verify {
 		methods = append(methods, DHTJoinMethod(join, DefaultDHTIDs.Join))
 	}
@@ -274,7 +276,7 @@ func RunNode(path string, opts RunOptions) (*RunningNode, error) {
 			return out
 		}
 	}
-	n.dialLimits = NewDialLimits(int(c.Limits.Dials), int(c.Limits.DialsPerIP), now)
+	n.dialLimits, n.checkLimits = NewDialLimits(int(c.Limits.Dials), int(c.Limits.DialsPerIP), now), checkLimits
 	rpc := func() RPCConfig {
 		r := NodeRPC(setup) // own tokens from held/ change at run time (admin.tokens.*)
 		r.OnHandlerError = opts.OnHandlerError
@@ -330,6 +332,7 @@ func RunNode(path string, opts RunOptions) (*RunningNode, error) {
 		peer, _ := KeepPeer(k)
 		managerKeep(n.mgr, peer)
 	}
+	go counterSweep(ctx, func() { sweepNode(n) })
 	go func() { // renew tokens of invitations (EL17)
 		t := time.NewTicker(InviteRenewCheck)
 		defer t.Stop()
@@ -344,6 +347,14 @@ func RunNode(path string, opts RunOptions) (*RunningNode, error) {
 		}
 	}()
 	return n, nil
+}
+
+// sweepNode removes the counters per IP of a running node that limit nothing any more (14.3);
+// those of its gate go with its listeners (sweepListener).
+func sweepNode(n *RunningNode) {
+	SweepDialLimits(n.dialLimits)
+	SweepDialLimits(n.checkLimits)
+	sweepInviteBrake(n.Setup.brake, time.Now())
 }
 
 // NodeDial: the node dials peer itself (13.1, PLANUNG D4), with its own identity and its own

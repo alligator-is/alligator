@@ -135,9 +135,8 @@ func DHTJoinMethod(j *DHTJoin, id uint64) ServiceMethod {
 // newNodeDHTJoin is node.dht.join of a running node. A check goes only to the address of the
 // contact, with attempts per IP of its own, so that contacts nobody knows cannot use up those of
 // the application; the connection closes again soon if nobody else uses it. n returns the node, which
-// is there before the first call.
-func newNodeDHTJoin(n func() *RunningNode, setup *NodeSetup, run func() *DHTRun, dialsPerIP int) *DHTJoin {
-	limits := NewDialLimits(DHTChecksAtOnce, dialsPerIP, nil)
+// is there before the first call; limits are those of the checks.
+func newNodeDHTJoin(n func() *RunningNode, setup *NodeSetup, run func() *DHTRun, limits *DialLimits) *DHTJoin {
 	return NewDHTJoin(DHTJoinOptions{
 		Authorizer: setup.Authorizer,
 		Run:        run,

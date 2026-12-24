@@ -39,6 +39,10 @@ export type Gate = {
 
 /** Window of `limits.keyFetchesPerIp`: fetches of the static key (4.1) per IP and minute (9.2, PLANUNG Q9). */
 export const KEY_FETCH_WINDOW_MS = 60_000;
+/** Window of `limits.handshakeRate`: handshakes per IP and second (9.2). */
+const HANDSHAKE_RATE_WINDOW_MS = 1000;
+/** How often counters per IP that limit nothing any more are removed (14.3, PLANUNG PV19). */
+export const COUNTER_SWEEP_MS = 60_000;
 
 /**
  * An admitted connection: its IP key, the peer ID (hex) once known, whether its handshake is
@@ -60,6 +64,36 @@ export function ipKey(address: string): string {
 	const t = tail ? tail.split(":") : [];
 	const groups = address.includes("::") ? [...h, ...Array(8 - h.length - t.length).fill("0"), ...t] : h;
 	return groups.slice(0, 4).map((g) => parseInt(g, 16).toString(16)).join(":") + "::/64";
+}
+
+/**
+ * Removes the counters per IP that limit nothing any more, because their window is over (14.3):
+ * handshakes per second and fetches of the static key. Whoever is limited now stays limited.
+ */
+export function sweepGate(g: Gate): void {
+	const now = g.now();
+	for (const [k, w] of g.rate) if (now - w.start >= HANDSHAKE_RATE_WINDOW_MS) g.rate.delete(k);
+	for (const [k, ts] of g.keyFetches) if (ts.every((t) => now - t >= KEY_FETCH_WINDOW_MS)) g.keyFetches.delete(k);
+}
+
+/**
+ * Calls `sweep` once a minute (`COUNTER_SWEEP_MS`), so that no counter keeps an IP address until
+ * the restart (14.3). Does not keep the process alive; the returned function stops the timer.
+ */
+export function startCounterSweep(sweep: () => void): () => void {
+	const t = setInterval(sweep, COUNTER_SWEEP_MS);
+	t.unref();
+	return () => clearInterval(t);
+}
+
+/** Sweeps the counters of a listener while it listens. */
+export function sweepListener(server: Server, g: Gate): void {
+	let stop = () => {};
+	server.on("listening", () => {
+		stop();
+		stop = startCounterSweep(() => sweepGate(g));
+	});
+	server.on("close", () => stop());
 }
 
 const inc = (m: Map<string, number>, k: string) => m.set(k, (m.get(k) ?? 0) + 1);
@@ -85,8 +119,8 @@ export function admitConn(g: Gate, address: string): Admission | undefined {
 	}
 	const now = g.now();
 	let w = g.rate.get(ip);
-	if (!w || now - w.start >= 1000) {
-		if (g.rate.size > 10_000) for (const [k, x] of g.rate) if (now - x.start >= 1000) g.rate.delete(k);
+	if (!w || now - w.start >= HANDSHAKE_RATE_WINDOW_MS) {
+		if (g.rate.size > 10_000) sweepGate(g);
 		w = { start: now, n: 0 };
 		g.rate.set(ip, w);
 	}
@@ -129,7 +163,7 @@ export function admitKeyFetch(g: Gate, ip: string): boolean {
 	const ok = recent.length < g.limits.keyFetchesPerIp;
 	if (ok) recent.push(now);
 	g.keyFetches.set(ip, recent);
-	if (g.keyFetches.size > 10_000) for (const [k, ts] of g.keyFetches) if (ts.every((t) => now - t >= KEY_FETCH_WINDOW_MS)) g.keyFetches.delete(k);
+	if (g.keyFetches.size > 10_000) sweepGate(g);
 	return ok;
 }
 
@@ -238,10 +272,12 @@ export function admitOrClose(cfg: NodeConfig, g: Gate, socket: Socket, address: 
  */
 export function serveNode(service: Service, cfg: NodeConfig): Server {
 	const g = cfg.gate ?? createGate(cfg.limits ?? DEFAULT_LIMITS);
-	return createServer((socket: Socket) => {
+	const server = createServer((socket: Socket) => {
 		if (cfg.take?.(socket)) return;
 		const address = socket.remoteAddress ?? "";
 		const a = admitOrClose(cfg, g, socket, address);
 		if (a) serveAdmitted(service, cfg, g, socket, a, address);
 	});
+	sweepListener(server, g);
+	return server;
 }

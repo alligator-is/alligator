@@ -19,8 +19,8 @@ import { keepHints, keepPeer } from "./config-check.ts";
 import { createHolds, holdMethods } from "./hold.ts";
 import { alligatorError } from "./errors.ts";
 import { peerIdText, type PeerId } from "./identity.ts";
-import { countOwnConn, createGate, ownConnAllowed, serveNode } from "./limits.ts";
-import { acquireDial, createDialLimits, takeDialIp } from "./dial-limits.ts";
+import { countOwnConn, createGate, ownConnAllowed, serveNode, startCounterSweep } from "./limits.ts";
+import { acquireDial, createDialLimits, sweepDialLimits, takeDialIp } from "./dial-limits.ts";
 import { getAddressRecord, putAddressRecord } from "./addrrecord.ts";
 import { serveWs, type WsTimers } from "./websocket.ts";
 import { configLocalPath, localFault, serveLocal } from "./local.ts";
@@ -50,7 +50,7 @@ import { startNetWatch } from "./netchange.ts";
 import { reachRecord, startReach } from "./reach.ts";
 import { publishRecord, startRelays, type OwnRecord, type RelayLoops } from "./relayuse.ts";
 import { adminPrivacyMethods } from "./privacy.ts";
-import { acceptInviteWith, ADMIN_INVITE_IDS, adminInviteMethods, confirmInvite, heldFor, INVITE_RENEW_CHECK_MS, listenMultiaddrs, renewHeldInvites, syncInvites, type InviteAccepted, type InviteAcceptOptions, type InvitePending } from "./invites.ts";
+import { acceptInviteWith, ADMIN_INVITE_IDS, adminInviteMethods, confirmInvite, heldFor, INVITE_RENEW_CHECK_MS, listenMultiaddrs, renewHeldInvites, sweepInviteBrake, syncInvites, type InviteAccepted, type InviteAcceptOptions, type InvitePending } from "./invites.ts";
 import { createService, loadCalls, remoteManifest, serveRpc, type RpcConn, type ServiceMethod } from "./rpc.ts";
 import type { Value } from "./cbor.ts";
 import { localConn, poolConns, poolPeek } from "./pool.ts";
@@ -460,6 +460,11 @@ export async function runNode(path: string, opts: RunOptions = {}): Promise<Runn
 		// a check of the DHT: only this address, with attempts per IP of its own, so that contacts nobody
 		// knows cannot use up those of the application; closed again soon if nobody else uses it
 		const checkLimits = createDialLimits(DHT_CHECKS, c.limits.dialsPerIp, clock);
+		// counters per IP go once they limit nothing any more (14.3); those of the gate with its listeners
+		stops.push(startCounterSweep(() => {
+			for (const d of [dialLimits, checkLimits]) sweepDialLimits(d);
+			sweepInviteBrake(setup.inviteBrake);
+		}));
 		dialCheck = async (node, signal) => {
 			const peer = node.peerId;
 			const at = socketMultiaddr(ipText(node.ip), node.tcpPort!);
