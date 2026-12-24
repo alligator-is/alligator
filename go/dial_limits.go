@@ -10,6 +10,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"math"
 	"net"
 	"slices"
@@ -39,12 +40,22 @@ var ErrLimit = errors.New("alligator: limit")
 // BackoffError is the error backoff with the time left until the next attempt.
 type BackoffError struct {
 	RetryIn time.Duration
+	// Reason: why a relay did not connect at the last attempt (13.3), e.g. ErrRelayAbsent; nil
+	// if no relay was in the way.
+	Reason error
 }
 
-// Error names ErrBackoff and the seconds until the next attempt.
+// Error names ErrBackoff, the reason and the seconds until the next attempt.
 func (e *BackoffError) Error() string {
-	return fmt.Sprintf("%v: the last setup failed; next attempt in %d s", ErrBackoff, int64(math.Ceil(e.RetryIn.Seconds())))
+	why := ""
+	if e.Reason != nil {
+		why = fmt.Sprintf(" (%v)", e.Reason)
+	}
+	return fmt.Sprintf("%v: the last setup failed%s; next attempt in %d s", ErrBackoff, why, int64(math.Ceil(e.RetryIn.Seconds())))
 }
+
+// Unwrap makes errors.Is find the reason of the relay.
+func (e *BackoffError) Unwrap() error { return e.Reason }
 
 // Is makes errors.Is(err, ErrBackoff) true.
 func (e *BackoffError) Is(target error) bool { return target == ErrBackoff }
@@ -159,6 +170,19 @@ func DialIPKey(addr []byte) (string, bool) {
 	return "", false
 }
 
+// SweepDialLimits removes the counters per target IP that limit nothing any more, because their
+// last attempt is over a minute old (14.3). Whoever is limited now stays limited.
+func SweepDialLimits(d *DialLimits) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	sweepDialLimits(d, d.Now())
+}
+
+// sweepDialLimits is SweepDialLimits under d.mu.
+func sweepDialLimits(d *DialLimits, now time.Time) {
+	maps.DeleteFunc(d.perIP, func(_ string, ts []time.Time) bool { return allOlder(ts, now, DialsPerIPWindow) })
+}
+
 // TakeDialIP counts an attempt at the target IP of addr; false when there were already
 // limits.dialsPerIp in the last minute (the address is skipped, VM17).
 func TakeDialIP(d *DialLimits, addr []byte) bool {
@@ -176,11 +200,7 @@ func TakeDialIP(d *DialLimits, addr []byte) bool {
 	}
 	d.perIP[k] = append(recent, now)
 	if len(d.perIP) > 10_000 {
-		for x, ts := range d.perIP {
-			if !slices.ContainsFunc(ts, func(t time.Time) bool { return now.Sub(t) < DialsPerIPWindow }) {
-				delete(d.perIP, x)
-			}
-		}
+		sweepDialLimits(d, now)
 	}
 	return true
 }

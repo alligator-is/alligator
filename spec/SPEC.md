@@ -1,4 +1,4 @@
-# Alligator v2 – Protokoll-Spezifikation (Entwurf 0.132)
+# Alligator v2 – Protokoll-Spezifikation (Entwurf 0.134)
 
 Ziel: sicheres Peer-to-Peer-RPC mit **minimalem Traffic**, nativ implementierbar in
 Rust, Go und JS/TS ohne FFI. Nachfolger von Alligator 1.x (secret-handshake +
@@ -639,7 +639,7 @@ keine Ersatzkandidaten.
   selbst nur auf Loopback lauscht. IPv4 in IPv6 (`::ffff:a.b.c.d`) zählt überall als IPv4.
 - **Vielfalt**: Je Bucket höchstens `perSubnet` (Standard 2, 0 = keine Grenze) Knoten aus einem /24
   (IPv4) bzw. /48 (IPv6), Kontakte und Ersatzkandidaten zusammen, gezählt nur im Bereich `public`.
-  Dieselbe Grenze gilt seit 0.132 auch über alle Buckets hinweg, wenn der Knoten die nächsten Kontakte
+  Dieselbe Grenze gilt seit 0.134 auch über alle Buckets hinweg, wenn der Knoten die nächsten Kontakte
   zu einem Ziel bestimmt: Aus einem solchen Netz stehen zuerst nur die `perSubnet` nächsten, weitere
   hinter allen anderen. Nahe an der eigenen ID gibt es viele Buckets, und ein einziges Netz könnte sonst
   in jedem zwei Plätze haben.
@@ -670,7 +670,7 @@ der Server in dieser Reihenfolge; die Signatur kommt zuletzt, weil sie am meiste
 |---|---|
 | `exp` ist vorbei | `expired` |
 | `seq` mehr als 5 min oder `exp` mehr als 26 h in der Zukunft | `future` |
-| mehr als 7 eigene Kontakte sind dem Ziel näher als der Server selbst; aus einem /24 bzw. /48 zählen höchstens `perSubnet` (seit 0.132) | `far` |
+| mehr als 7 eigene Kontakte sind dem Ziel näher als der Server selbst; aus einem /24 bzw. /48 zählen höchstens `perSubnet` (seit 0.134) | `far` |
 | genau dieser Eintrag ist schon da | `known` |
 | `seq` ist nicht größer als die gespeicherte | `old` |
 | neues Ziel, aber schon 10 000 Einträge oder 256 von dieser Quelle (IPv4-Adresse bzw. IPv6-/64) | `full` |
@@ -810,7 +810,7 @@ Suche, die Zeiten zum Veröffentlichen und die Form von `dht.cache` sind reine F
 - Sie beginnt mit den bis zu 20 nächsten Kontakten der eigenen Tabelle. Jede Antwort nennt weitere.
 - **Im Spiel** sind immer die 8 nächsten bekannten Server, die nicht ausgefallen sind. Wer davon noch
   nicht gefragt ist, wird gefragt, der nächste zuerst, mit höchstens 3 offenen Anfragen (α).
-- **Vielfalt** (seit 0.132): Unter diesen 8 stehen aus einem /24 (IPv4) bzw. /48 (IPv6) im Bereich
+- **Vielfalt** (seit 0.134): Unter diesen 8 stehen aus einem /24 (IPv4) bzw. /48 (IPv6) im Bereich
   `public` zuerst nur die `perSubnet` nächsten (2.2, Standard 2). Weitere aus demselben Netz kommen erst
   hinter allen anderen dran, also wenn es sonst keine 8 gibt. Von denen im Spiel wird zuerst gefragt,
   aus wessen Netz diese Suche bisher am wenigsten Server gefragt hat, danach der nächste. Dieselbe Regel
@@ -2583,6 +2583,9 @@ Jeder Knoten MUSS die folgenden Ressourcen begrenzen. Die Werte sind Empfehlunge
 | Verbindungsversuche des Verbindungsmanagers pro Ziel-IP (IPv6 je /64, ein DNS-Name für sich; Hinweise der Anwendung mitgezählt; über ein Relay zählt die IP des Relays, wenn er es dafür erst wählt) | 10 pro Minute | Versuch auslassen |
 | offene `node.conn.hold` (13.1) | 1 pro Verbindung, 256 im Knoten | `ERROR 429` |
 
+Zähler je IP-Adresse behält ein Knoten nur, solange sie etwas begrenzen; die Fristen stehen in 14.3
+(seit 0.132).
+
 Zur Datalog-Auswertung: Die Bibliotheken zählen für die Facts-Grenze alle Facts der
 Auswertung, auch die lokalen (8.4, bis 10 000) und die des Aufrufs, prüfen sie aber nur,
 wenn neue Facts entstehen. Ein Knoten übergibt der Bibliothek darum
@@ -3462,7 +3465,8 @@ angenommene, liegen in einem Pool je Peer-ID; welche davon bevorzugt wird, sagt 
   exponentiell (1 s, 2 s, 4 s … höchstens 5 min) mit ±20 % Zufall. Nach einem Erfolg
   beginnt sie wieder bei 1 s. Sie beginnt nach einem gescheiterten Aufbau, nicht nach dem
   Ende einer Verbindung. Solange sie läuft, wählt der Manager diesen Peer nicht: Ein
-  Bedarf bekommt sofort den Fehler `backoff` mit der Restzeit, ohne Netzverkehr. Neue
+  Bedarf bekommt sofort den Fehler `backoff` mit der Restzeit, ohne Netzverkehr; hat beim letzten
+  Versuch ein Relay nicht verbunden, nennt der Fehler auch dessen Grund (13.3, seit 0.133). Neue
   Hinweise heben sie auf (seit 0.101): eine Adresse der Anwendung, die beim letzten
   Versuch nicht dabei war, ein Record des Peers mit höherer `seq` oder ein Netzwechsel
   (seit 0.109). Auch jede Verbindung zu diesem Peer beendet sie, gleich welche Seite gewählt
@@ -3720,6 +3724,10 @@ Wählenden, warum. Die Texte sind in allen Implementierungen gleich, und das Ann
 
 Von mehreren gescheiterten Adressen zählt zuerst ein falscher statischer Schlüssel (4.1), dann ein
 solcher Grund, dann alles andere.
+
+Der Grund gilt, bis der nächste Versuch läuft (seit 0.133): Wer es während der Wartezeit nach dem
+gescheiterten Aufbau (13.1) noch einmal versucht, bekommt denselben Grund, auch beim Annehmen einer
+Einladung. Scheitert der nächste Versuch an etwas anderem, ist er weg.
 
 ### 13.4 Hole Punching
 
@@ -4189,6 +4197,7 @@ technische Einordnung, keine Rechtsberatung.
 | Herkunft eigener Tokens (seit 0.86) | Peer-ID des einladenden Knotens und seiner Geräte, Zeit | `held/<token-ref>.from` (11.4) |
 | Einstellungen | Peer-IDs, Namen und Tickets mit Adressen, die der Betreiber einträgt | `node.json`: `peers`, `connect.keep`, `relay.use`, `dht.bootstrap`, `roots`, `trustGroupsFrom` (11.4) |
 | Gescheiterte Verbindungen | Peer-ID, versuchte Adressen, Zahl der Fehlschläge | Verbindungsmanager, nur im Arbeitsspeicher (13.1, 13.4) |
+| Zähler für Grenzen (seit 0.132 genannt) | IP-Adresse (IPv6 als /64) und Zeitpunkte: wer sich verbindet, statische Schlüssel abruft, die DHT fragt, als Gast über das Relay will oder bei `$invite` einen falschen Code schickt (über ein Relay dessen Peer-ID), und wohin der Knoten selbst wählt (auch DNS-Name). Mit Peer-ID, IP-Adresse und Port: wer `node.nat.dialback` oder `node.nat.punch` aufruft | jeder Knoten, nur im Arbeitsspeicher (9.2) |
 | DHT: Kontakte (seit 0.128) | Peer-ID, IP-Adresse und Port der Server, die der Knoten kennt; jeder Teilnehmer des Netzes erfährt sie | Tabelle, `dht.cache` (2.2, 2.4) |
 | DHT: Einträge für andere (seit 0.128) | Adress-Records, verschlüsselt und unter täglich wechselnden Schlüsseln; lesbar nur, wer `appKey` und Peer-ID kennt. Dazu die IP-Adresse, von der ein Eintrag kam, für die Grenzen je Adresse | Speicher der Server (2.1, 2.2) |
 | DHT: Anfragen (seit 0.128) | IP-Adresse des Fragenden und verdecktes Ziel; ein Server nennt dazu seine Peer-ID, ein Client nicht | jeder gefragte Server, ohne Protokoll (2.3) |
@@ -4233,9 +4242,10 @@ konfiguriert werden:
 | Herkunft eigener Tokens | so lange wie das Token in `held/` |
 | Einstellungen in `node.json` | bis der Betreiber sie ändert |
 | Gescheiterte Verbindungen | bis zur nächsten gelungenen Verbindung oder zum Neustart; nur im Arbeitsspeicher |
+| Zähler für Grenzen (9.2, seit 0.132) | solange sie etwas begrenzen, danach höchstens 1 min; nur im Arbeitsspeicher. Begrenzt wird 1 s bei neuen Handshakes und Anfragen an die DHT (2.3); 1 min bei `store` in der DHT und Versuchen von Gästen am Relay (13.3); 1 min ab dem letzten gezählten Versuch bei Abrufen statischer Schlüssel, eigenen Verbindungsversuchen (auch für Prüfungen der DHT, 2.3), `node.nat.dialback` und `node.nat.punch`; 10 min ab dem ersten falschen Code bei `$invite`. Die Kandidaten aus `node.nat.punch` gelten 10 s (13.4) |
 | DHT: Kontakte | `dht.cache` 7 Tage nach der letzten Antwort; in der Tabelle, solange sie antworten (2.2, 2.4) |
 | DHT: Einträge für andere | bis zu ihrem Ablauf, normal 1 h, höchstens 26 h; nur im Arbeitsspeicher (2.2) |
-| DHT: Anfragen | keine Protokolle; Zähler je IP-Adresse für die Grenzen höchstens 1 min (2.3) |
+| DHT: Anfragen | keine Protokolle; Zähler je IP-Adresse wie „Zähler für Grenzen“ (2.3) |
 | DHT: geprüfte Peers mit `verify` (seit 0.129) | Peer-ID und Tokens höchstens 24 h, gescheiterte Prüfungen (Peer-ID, Adresse) bis zur nächsten gelungenen, höchstens 10 000; ihre Zahl je IP-Adresse bis 1 h nach der letzten (seit 0.131); nur im Arbeitsspeicher (2.3) |
 | Cache statischer ML-KEM-Schlüssel | 90 Tage nach der letzten Verbindung |
 | Widerrufe | bis zum Feld `until` des Eintrags (8.8) |
@@ -4261,6 +4271,9 @@ konfiguriert werden:
   mindestens täglich, auch wenn nichts Neues geschrieben wird; die Bibliotheken prüfen
   stündlich, ob das letzte Aufräumen 24 h her ist). Ein Betreiber KANN sie verkürzen,
   Verlängerungen MÜSSEN ausdrücklich konfiguriert werden.
+- **Zähler für Grenzen** (seit 0.132): Ein laufender Knoten MUSS mindestens einmal pro Minute die
+  Einträge entfernen, die nichts mehr begrenzen, auch wenn sich niemand mehr meldet. An den Grenzen
+  ändert das nichts: Wer gerade gebremst ist, bleibt es.
 
 ### 14.4 Auskunft und Löschung
 
@@ -4409,7 +4422,7 @@ Die Admin-API (11.1) hat dafür zwei Methoden:
    verschlüsselte Records, UDP ohne Handshake, standardmäßig aus; PLANUNG 20.3 und 69;
    4d.0 und 4d.1 ✅ 0.121 Schlüssel und Formate; 4d.2 ✅ 0.122 Tabelle und Speicher;
    4d.3 ✅ 0.126 UDP-Dienst; 4d.4 ✅ 0.128 Suche, Veröffentlichen, Startkontakte; 4d.5 ✅ 0.129
-   Schutz mit Tokens und getrennte Pfade; 4d.6 ✅ 0.132 Abnahme in Docker; es fehlen die Abnahme in
+   Schutz mit Tokens und getrennte Pfade; 4d.6 ✅ 0.134 Abnahme in Docker; es fehlen die Abnahme in
    Kubernetes und die Mainline-DHT, 4d.7 und 4d.8).
    Unabhängig davon **Phase 4f, Verbindungsmanager** (13.1, PLANUNG „Phase 4f“; 4f.1 ✅ `$goaway` und
    `421`, 4f.2 ✅ Pool im Knoten, 4f.3 ✅ 0.100 Adressen finden, 4f.4 ✅ 0.101 Wartezeit und
@@ -4920,6 +4933,10 @@ beiden Profilen. Das Relay läuft dabei in Go, Rust und TS:
   Gastes, nach 180 s ebenso; ein neuer Aufruf baut sie wieder auf.
 - Fünf Fehlversuche eines Gastes (verbraucht, falsch, abgelaufen) sperren über das Relay nur weitere
   falsche Codes. Über eine direkte Adresse sperren sie auch einen gültigen.
+
+Im Code geprüft (PLANUNG RF17, 2026-12-24), in allen drei Sprachen gleich, nur auf `127.0.0.1`
+(`guests.test.ts`, `guests_test.go`, `guests.rs`): Wer eine Einladung zweimal gleich nacheinander
+annimmt, bekommt beide Male den Grund des Relays, mit und ohne `guests`.
 
 Im Code geprüft (Phase 4c, Schritt 4c.9, 0.116, 2026-12-23), Abnahme von Phase 4c in der
 Docker-Umgebung aus 4b.6 (`node interop/docker-nat.ts invite`, PLANUNG „Erledigt 4c.9“): 54
@@ -5794,7 +5811,15 @@ Windows 11:
 - Nicht geprüft: Linux und macOS, zwei Rechner, Prüfungen durch einen NAT, viele Angreifer mit echten
   Adressen (4d.6).
 
-Im Code geprüft (Phase 4d, Schritt 4d.6, 0.132, 2026-12-24; PLANUNG 69), in einem Container unter Linux
+Im Code geprüft (Zähler je IP-Adresse, 0.132, 2026-12-24; PLANUNG PV19, PV24), in allen drei Sprachen
+(`counter-sweep.test.ts`, `counter_sweep_test.go`, in Rust in den Modulen und in
+`tests/dial_limits.rs`), mit gestellter Uhr:
+- Handshakes pro Sekunde, Abrufe statischer Schlüssel, eigene Versuche je Ziel-IP, falsche Codes,
+  Versuche von Gästen, Anfragen und `store` der DHT, `node.nat.dialback`, `node.nat.punch`: Ein
+  abgelaufener Eintrag ist nach dem Aufräumen weg, ein noch wirksamer bleibt.
+- Das Aufräumen läuft mit dem Listener bzw. dem Knoten und endet mit ihm.
+
+Im Code geprüft (Phase 4d, Schritt 4d.6, 0.134, 2026-12-24; PLANUNG 69), in einem Container unter Linux
 mit eigenen Netzen, Routern und NATs (`node interop/docker-nat.ts dht`): 21 Server in drei öffentlichen
 /24 (je 7 in TypeScript, Go und Rust), ein Relay, zwei Clients hinter je einem NAT, Angreifer:
 - Alle Server starten zugleich und finden nach rund 7 s jeden anderen (420 Paare), rufen ihn nur mit
@@ -5869,7 +5894,7 @@ Noch offen:
 - Tabelle und Speicher der DHT (`vectors/dht-table.json`, erstellt, seit 0.122): 56 Folgen von
   Ereignissen (Kandidat, Antwort, Fehlversuch, Entfernen, Suche der nächsten Kontakte, `store`,
   Lesen, Aufräumen) mit dem nächsten Kontakt für `ping`, dem Ergebnis und dem Zustand danach (2.2);
-  sieben davon seit 0.132 mit vielen nahen Kontakten aus wenigen Netzen.
+  sieben davon seit 0.134 mit vielen nahen Kontakten aus wenigen Netzen.
   Die Erwartungen berechnet ein eigenes Modell (`vectors/dht-table.py`).
 - Annahme von Anfragen der DHT (`vectors/dht-guard.json`, erstellt, seit 0.126): 10 Folgen mit 467
   Ereignissen (Anfrage, `store`, eigener `ping`) mit der Entscheidung und der Zahl der gemerkten
@@ -5878,7 +5903,7 @@ Noch offen:
 - Suchen und Veröffentlichen in der DHT (`vectors/dht-search.json`, erstellt, seit 0.128): 12 Suchen
   Schritt für Schritt (wer wird gefragt, Ende, Ergebnis), 20 Ziele in einem Bucket, 8 Zeitpläne zum
   Veröffentlichen, 6 Zeiten mit den Tagen einer Suche, 6 Inhalte von `dht.cache` und 12 kaputte (2.4,
-  11.4); seit 0.129 dazu 22 Suchen auf getrennten Pfaden, seit 0.132 dazu 15 mit Servern aus mehreren
+  11.4); seit 0.129 dazu 22 Suchen auf getrennten Pfaden, seit 0.134 dazu 15 mit Servern aus mehreren
   Netzen und 10 Wartezeiten ohne Startkontakt. Die Erwartungen berechnet ein eigenes Modell
   (`vectors/dht-search.py`).
 - Prüfungen von Kontakten der DHT (`vectors/dht-check.json`, erstellt, seit 0.129): 15 Folgen mit 1203
@@ -6159,9 +6184,9 @@ present-args    = [[* token-ref]]
 
 ## Anhang D: Änderungen
 
-### 0.131 → 0.132 (Die DHT in einem Netz mit Routern und NATs, PLANUNG 4d.6)
+### 0.133 → 0.134 (Die DHT in einem Netz mit Routern und NATs, PLANUNG 4d.6)
 
-Formate und Zeiten auf der Leitung bleiben gleich; Knoten mit 0.131 und 0.132 verstehen sich.
+Formate und Zeiten auf der Leitung bleiben gleich; Knoten mit 0.133 und 0.134 verstehen sich.
 
 - **2.4**: Die Vielfalt (`perSubnet`) gilt auch in der Suche: wer im Spiel ist, wer zuerst gefragt wird
   und wer einen Eintrag bekommt. Vorher bekam jemand mit einem einzigen /24 alle 8 Plätze.
@@ -6171,6 +6196,24 @@ Formate und Zeiten auf der Leitung bleiben gleich; Knoten mit 0.131 und 0.132 ve
 - **2.4**: Ohne Startkontakt versucht es der Knoten nach 5 s wieder statt nach 1 min. `alone` ist auch
   das Zeichen für eine falsche Uhr; der Befehl und die App weisen darauf hin.
 - **A.2, A.5, Anhang B**: Schritt 4d.6, Prüfung und Messwerte, Vektoren für beide Regeln.
+
+### 0.132 → 0.133 (Grund des Relays auch während der Wartezeit, PLANUNG RF17)
+
+- **13.1, 13.3**: Während der Wartezeit nach einem gescheiterten Aufbau nennt der Fehler `backoff` auch,
+  warum das Relay nicht verbunden hat, und `admin.invites.accept` gibt diesen Grund weiter. Vorher
+  hieß es beim zweiten Versuch `inviting node unreachable`. Betraf alle drei Sprachen.
+- **A.5**: Prüfung.
+
+### 0.131 → 0.132 (Zähler je IP-Adresse laufen ab, PLANUNG PV19, PV24)
+
+Einige Zähler behielten IP-Adressen bis zum Neustart. Jetzt entfernt der Knoten sie einmal pro Minute,
+sobald sie nichts mehr begrenzen. Die Grenzen bleiben gleich, und am Protokoll ändert sich nichts.
+
+- **14.1, 14.3**: Zähler für Grenzen mit Daten und Fristen; Aufräumen mindestens einmal pro Minute.
+  Für die Zähler der DHT gilt dieselbe Regel. Vorher stand dort höchstens 1 min, das hielt der Code
+  aber nicht ein, wenn keine Anfrage mehr kam.
+- **9.2**: Verweis auf diese Fristen.
+- **A.5**: Prüfung.
 
 ### 0.130 → 0.131 (DHT: gescheiterte Prüfungen je IP-Adresse, wenige Kontakte, PLANUNG PV23, DV14)
 

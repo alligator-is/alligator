@@ -3,7 +3,9 @@
 //! of TCP. TLS (`/tls/ws`) with `rustls` (crypto from `ring`), checked against the
 //! certificate store of the system (WS16) and reloaded on change when listening (WS17).
 
-use crate::limits::{NodeShared, admit_or_close, invite_key, release, serve_admitted};
+use crate::limits::{
+    COUNTER_SWEEP, NodeShared, admit_or_close, invite_key, release, serve_admitted, with_sweep,
+};
 use crate::message::{MessageRead, MessageWrite, message_stream};
 use crate::multiaddr::WsTarget;
 use crate::transport::{BoxStream, MAX_NOISE_MESSAGE, TransportError};
@@ -831,14 +833,17 @@ async fn refuse(mut s: Io, status: u16) {
 /// task is aborted.
 pub async fn serve_ws(ln: TcpListener, node: NodeShared, o: WsServeOptions) {
     let o = Arc::new(o);
-    loop {
-        let Ok((stream, addr)) = ln.accept().await else {
-            tokio::time::sleep(Duration::from_millis(10)).await;
-            continue;
-        };
-        crate::transport::tune_tcp(&stream);
-        serve_ws_conn(&node, stream, addr, o.clone());
-    }
+    with_sweep(&node.gate, COUNTER_SWEEP, async {
+        loop {
+            let Ok((stream, addr)) = ln.accept().await else {
+                tokio::time::sleep(Duration::from_millis(10)).await;
+                continue;
+            };
+            crate::transport::tune_tcp(&stream);
+            serve_ws_conn(&node, stream, addr, o.clone());
+        }
+    })
+    .await
 }
 
 fn serve_ws_conn(node: &NodeShared, stream: TcpStream, addr: SocketAddr, o: Arc<WsServeOptions>) {

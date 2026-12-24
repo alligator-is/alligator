@@ -365,6 +365,7 @@ func dhtSweep(s *DHTService) {
 	defer s.mu.Unlock()
 	DHTStoreSweep(s.store, dhtNowMs(s))
 	now := dhtClock(s)
+	DHTGuardSweep(s.guard, now)
 	maps.DeleteFunc(s.asked, func(_ string, at int64) bool { return now-at >= DHTSolicited.Milliseconds() })
 	dhtDropOldInbound(s)
 }

@@ -48,9 +48,23 @@ export const INVITE_REFUSED = "invite";
 export const INVITE_TOO_MANY = "too many invite attempts";
 
 /** Redemptions running and attempts in this minute. */
-type Share = { running: number; minute: { start: number; n: number } };
+export type InviteShare = { running: number; minute: { start: number; n: number } };
 /** Failed attempts per source; the share of the node and one of its own per relay (RF5). */
-type Brake = { fails: Map<string, { start: number; n: number }>; shares: Map<string, Share> };
+export type InviteBrake = { fails: Map<string, { start: number; n: number }>; shares: Map<string, InviteShare> };
+
+/** The empty brake of a node. */
+export function createInviteBrake(): InviteBrake {
+	return { fails: new Map(), shares: new Map() };
+}
+
+/**
+ * Removes what brakes nothing any more (14.3): failed attempts whose window is over and shares
+ * without a running redemption whose minute is over. Whoever is braked now stays braked.
+ */
+export function sweepInviteBrake(b: InviteBrake, now = Date.now()): void {
+	for (const [k, f] of b.fails) if (now - f.start >= INVITE_LIMITS.windowMs) b.fails.delete(k);
+	for (const [k, s] of b.shares) if (s.running === 0 && now - s.minute.start >= 60_000) b.shares.delete(k);
+}
 
 /** The counter-token of `back` (EL15, PLANUNG IC1): root ID of B's invitation root and token. */
 export type InviteBack = { rootId: Uint8Array; bundle: TokenBundle };
@@ -105,7 +119,7 @@ export function createInviteHook(n: NodeSetup, o: InviteHookOptions = {}): Invit
 	const now = o.now ?? Date.now;
 	const confirmMs = o.confirmMs ?? INVITE_CONFIRM_MS;
 	const dir = dirname(n.path);
-	const brake: Brake = { fails: new Map(), shares: new Map() };
+	const brake = n.inviteBrake;
 	const locked = <T>(id: string, f: () => Promise<T>): Promise<T> => inviteLocked(n.inviteWaiting, id, f);
 	const log = (peer: PeerId, detail: string) => {
 		if (n.rpc.audit) audit(n.rpc.audit, "invite", { peer, detail });

@@ -179,7 +179,8 @@ async fn a_start_contact_that_is_alone() {
     let c = start(with_clock, publishes(2, start_at(&a, true)));
     until("C is ready", || async { state(&c).1 == 1 }).await;
     let [b, d] = [3, 4].map(|n| start(service(n), publishes(n, start_at(&a, true))));
-    let known = |r: &Arc<DhtRun>| contacts(r) == 2 && state(r).1 == 2;
+    // who published when it knew only one of the others does so again after a minute
+    let known = |r: &Arc<DhtRun>| contacts(r) == 2 && state(r).1 > 0;
     until("the servers know each other", || async {
         [&a, &b, &d].into_iter().all(known)
     })
@@ -577,7 +578,9 @@ async fn lost_contacts_are_asked_every_hour() {
 #[tokio::test]
 async fn a_foreign_entry_counts_as_no_answer() {
     let a = start_dht(service(1)).unwrap();
-    let b = start_dht(service(2)).unwrap();
+    // B is a client: A would ping a server, B might then ping A before the answer to store is in
+    // its table, and a late pong between two searches rightly sets the failed attempts to 0
+    let b = start_dht(client(2)).unwrap();
     let (now, k) = (now_ms(), net_key("dht-test"));
     let own = [addr(9, 4100)];
     let e = create_dht_entry(&id_of(9), &k, &own, 3600, now, dht_day(now), &random()).unwrap();

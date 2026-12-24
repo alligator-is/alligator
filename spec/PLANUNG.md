@@ -2573,11 +2573,12 @@ oder länger im Speicher hält.
 | PV16 | **DHT-Einträge für andere** kann der Knoten keinem Peer zuordnen. Neben jedem steht aber die IP-Adresse, von der er kam (IPv4 oder /64), für die Grenze je Adresse, bis der Eintrag abläuft (höchstens 26 h). Das stand nirgends. | in 14.1 genannt | SPEC 14.1 |
 | PV17 | **Erinnerung an neue Speicher**: Ein Test je Sprache liest den Quelltext. Jede Stelle, die Dateien schreibt, und jede Tabelle nach Peer-ID, Bytes oder Text steht dort mit Begründung; kommt eine dazu, ist er rot und sagt, was zu tun ist. | Grenze: Er sieht Felder und benannte Typen, keine Tabellen innerhalb einer Funktion | SPEC 14.4, A.5 |
 | PV18 | **Außerhalb des Knotens**: Dateien von Befehl und App (Liste der Knoten, `.allowed`, das Verzeichnis des Admins) erreicht die Admin-API nicht. | gehört zu PV8 (über alle Knoten) | – |
-| PV19 | **Zähler je IP-Adresse bleiben oft bis zum Neustart**: `limits.rate`, `limits.keyFetches`, die Grenze eigener Verbindungen je Ziel-IP und falsche Einladungs-Codes räumen erst ab 10 000 Einträgen oder beim nächsten Mal derselben Adresse auf. 14.3 nennt für die DHT 1 min, für diese keine Frist. | Offen. **Vorschlag**: einmal pro Minute aufräumen, in TS, Go und Rust; Frist in 14.3 | SPEC 14.3 |
+| PV19 | **Zähler je IP-Adresse bleiben oft bis zum Neustart**: `limits.rate`, `limits.keyFetches`, die Grenze eigener Verbindungen je Ziel-IP und falsche Einladungs-Codes räumen erst ab 10 000 Einträgen oder beim nächsten Mal derselben Adresse auf. 14.3 nennt für die DHT 1 min, für diese keine Frist. | Erledigt 2026-12-24 in SPEC 0.132, siehe „Erledigt PV19“ in Abschnitt 68 | SPEC 14.3 |
 | PV20 | **Prüfungen der DHT fehlten**: 4d.5 (0.129) und RF26 entstanden zur selben Zeit. Beim Zusammenführen meldeten die neuen Tests fünf Tabellen von `verify`; zwei davon gehören zu einem Peer (geprüft bis wann, Adressen gescheiterter Prüfungen). Dazu fehlte in `dht` der Kontakt, der bei einem vollen Bucket nur Ersatzkandidat ist, obwohl die Löschung ihn schon entfernte. | neues Feld `dht-verify`; Ersatzkandidaten unter `dht` | SPEC 14.4, Anhang C |
 | PV21 | **Der Erinnerungstest war in Rust und Go zu eng**: Er fand nur Tabellen, deren Schlüssel Text, Bytes oder Peer-ID heißt, nicht die mit eigenem Typnamen (`HashMap<Key, …>`) oder Platzhalter (`HashMap<K, …>`). | Er meldet jetzt jede Tabelle, deren Schlüssel keine Zahl ist. | `rust/tests/privacy_stores.rs`, `go/privacy_stores_test.go` |
 | PV22 | **Anzeige in Befehl und App**: Peer-IDs unter `to`, `about`, `devices` und `lost` standen als `hex:…` da, und „IDs verdecken“ in der App ließ ein Ticket `alg1…` lesbar, das jetzt unter `config` vorkommt. | beides behoben, mit Test | – |
 | PV23 | **Quellen gescheiterter Prüfungen der DHT** (`dht-check.sources`): Je IP-Adresse (IPv6 als /64) merkt sich ein Knoten mit `verify`, wie viele Prüfungen gescheitert sind. Das zählt nur 1 h, blieb aber bis zum Neustart oder bis 10 000 Einträge zusammenkamen. In 14.1 und 14.3 stand es nicht. | Erledigt 2026-12-24 in SPEC 0.131: Die Schleife der DHT (alle 5 s) vergisst sie nach 1 h, in TS, Go und Rust. Die Vektoren geben mit und ohne Vergessen dieselben Antworten. Gescheiterte Prüfungen je **Kontakt** bleiben: Nach ihrer Zahl verdoppelt sich die Pause (2.3); sie stehen in der Auskunft, und die Löschung nimmt sie weg. | SPEC 14.1, 14.3 |
+| PV24 | **Weitere Zähler räumten nur auf, wenn wieder jemand kam**: Gäste am Relay, Anfragen und `store` der DHT, `node.nat.punch` mit den Adressen der Gegenseite, `node.nat.dialback`. | Erledigt 2026-12-24 in SPEC 0.132, siehe „Erledigt PV24“ in Abschnitt 68 | SPEC 14.1, 14.3 |
 
 ## 45. Befunde aus der Abnahme von Phase 3b – ✅ übernommen in SPEC 0.37 (11.1 `roots.remove` 400 vor 404, „Gleiche Antworten“ mit den zustandsabhängigen Feldern; A3b3 stand schon in 8.10; A.5: A3b4 und A3b5 offen; A3b6 umgesetzt 2026-12-21, in SPEC 0.38)
 
@@ -3725,7 +3726,7 @@ Befunde:
 | RF14 | **Daten eines wartenden Aufrufs gingen verloren**: Bis die Tokens geladen sind, stellt ein Knoten Aufrufe zurück (8.10). Was der Aufrufer dazu schon schickte, verwarf er als „unbekannte ID“, ebenso einen Abbruch; der Aufruf lief später trotzdem. Alle drei Sprachen. Das betraf jeden Stream, der gleich nach dem Verbinden begann, z. B. mit einem Manifest aus dem Cache. Aufgefallen ist es erst hier: Ein Peer mit Recht kam an einem Relay mit Gästen manchmal nicht durch und wartete 10 s. | behoben, Test je Sprache; SPEC 8.10 |
 | RF15 | **Rust: Die Frist ruhte nach einem abgebrochenen `$invite` weiter**, bis zu 120 s statt bis zum Ende des Aufrufs. | behoben |
 | RF16 | **B vergisst die Adresse des Einladenden**: Endet die Verbindung, scheitert der nächste Aufruf mit „keine Adresse“, wenn die Anwendung die Adressen aus der Einladung nicht selbst mitgibt (wie `examples/invite-chat`). Bei Gästen fällt das auf, weil ihre Verbindung nach 3 min endet. Auch das Erneuern (EL17) wartet nur auf eine offene Verbindung. Vorschlag: Beim Annehmen die Adressen in `held/<ref>.from` merken und als Hinweise für diesen Peer benutzen, wie die unter `peers`. | Vorschlag |
-| RF17 | **Der Grund nur beim ersten Versuch**: Wer es gleich nach einem Fehlschlag noch einmal versucht, bekommt während der Wartezeit des Verbindungsmanagers (VM8, ab 1 s) den allgemeinen Text statt des Grundes. | Vorschlag: den letzten Grund wiederholen |
+| RF17 | **Der Grund nur beim ersten Versuch**: Wer es gleich nach einem Fehlschlag noch einmal versucht, bekommt während der Wartezeit des Verbindungsmanagers (VM8, ab 1 s, nach vielen Fehlschlägen bis 5 min) den allgemeinen Text statt des Grundes. Daran scheiterte manchmal auch der Rust-Test `redeem_over_a_relay`: Er versuchte es nach 1,1 s wieder, die Wartezeit dauert aber bis 1,2 s (±20 %). Mit ausgegebenem Fehler waren 11 von 32 Läufen rot, alle mit `backoff`. Die Tests in TS und Go warteten gleich lang. | Erledigt 2026-12-24 in SPEC 0.133 (13.1, 13.3), in TS, Go und Rust: Der Verbindungsmanager merkt sich den Grund des letzten Versuchs, `backoff` nennt ihn, und das Annehmen einer Einladung gibt ihn weiter. Die Tests lösen jetzt zweimal gleich nacheinander ein und verlangen beide Male den Grund |
 | RF18 | **Der Befehl verlor den Grund**: `invite accept` und `node init --invite` bei angehaltenem Knoten meldeten immer „nicht erreichbar“, weil der Befehl selbst wählt und den Fehler falsch in Text umwandelte. Aufgefallen beim Durchspielen der Anleitung. | behoben, Test in `cli/tests/cli.rs` |
 | RF19 | **Mit App-Key passt keine Relay-Adresse in eine `pq`-Einladung**: Peer-ID, Code und Relay-Adresse brauchen schon 291 der 300 Zeichen. Mit `--net` oder `--device` wird die Adresse übersprungen (Abschnitt 2), und niemand erfährt es; hinter einem Router ist die Einladung dann nutzlos. Die Anleitung lässt `--net` darum weg und gibt den App-Key bei `node init` an. Für `--device` gibt es über ein Relay noch keinen Weg. | Warnung erledigt 2026-12-23, SPEC 0.127 (vom Nutzer entschieden); die Grenze von 300 Zeichen bleibt. Offen: ein Weg für `--device` über ein Relay, z. B. eine höhere Grenze für solche Einladungen (QR Version 11) |
 | RF20 | **Langer DNS-Name fehlt ohne Warnung**: Passt eine angekündigte Adresse mit langem DNS-Namen (`announce`) nicht in die Einladung, die kurze Adresse aus `listen` (LAN oder `127.0.0.1`) aber schon, warnen Befehl und App nicht: Eine direkte Adresse steht ja darin. Von außen kommt das andere Gerät damit nicht durch. Aufgefallen beim Ansehen der Warnung zu RF19 in der App; selten, denn in `pq` mit App-Key ist Platz für rund 60 Bytes Adresse. | Offen. Vorschlag: auch warnen, wenn eine öffentliche Adresse fehlt und nur private oder Loopback-Adressen in der Einladung stehen |
@@ -3745,6 +3746,42 @@ und was hilft. Ohne den Schlüssel, also bei älteren Knoten, bleibt alles wie b
 Wann gewarnt wird: wenn ein Relay weggelassen wurde und keines in der Einladung steht, oder wenn gar keine
 Adresse hineinpasste. Steht ein Relay darin und fehlen nur direkte Adressen oder ein zweites Relay, bleibt
 es still: In `pq` ist das der Normalfall, und das andere Gerät kommt trotzdem durch.
+
+Erledigt PV19 (2026-12-24, SPEC 0.132; Befund aus RF26, Abschnitt 44): Zähler je IP-Adresse bleiben nicht
+mehr bis zum Neustart im Arbeitsspeicher. Einmal pro Minute entfernt der Knoten, was nichts mehr begrenzt,
+in TS, Go und Rust gleich (`sweepGate`, `sweepDialLimits`, `sweepInviteBrake`). Die Zähler für eingehende
+Verbindungen räumt jeder Listener selbst auf, also auch bei Knoten ohne `node.json`; den Rest räumt der
+laufende Knoten auf. Die Prüfung vorab ergab:
+
+| Zähler | Bisher | Eintrag weg nach |
+|---|---|---|
+| `limits.rate` (Handshakes pro Sekunde) | wie in PV19 beschrieben | 1 s, dazu höchstens 1 min |
+| `limits.keyFetches` (Abruf statischer Schlüssel) | wie beschrieben | 1 min, dazu höchstens 1 min |
+| eigene Versuche je Ziel-IP | wie beschrieben, aber es gibt zwei davon: eine zweite Tabelle für die Prüfungen der DHT (4d.5) | 1 min, dazu höchstens 1 min |
+| falsche Einladungs-Codes | anders als beschrieben: gar kein Aufräumen, auch nicht ab 10 000 Einträgen. Ebenso die Anteile je Relay (mit dessen Peer-ID) | 10 min, dazu höchstens 1 min; Anteile 1 min, dazu höchstens 1 min |
+
+Die Schwelle von 10 000 Einträgen bleibt für den Fall, dass innerhalb einer Minute sehr viele Adressen
+kommen. Die Bremse für Einladungen gehört jetzt zum Knoten (`NodeSetup`) statt zu ihrem Handler, damit der
+Knoten sie aufräumen kann.
+
+Erledigt PV24 (2026-12-24, SPEC 0.132; gefunden bei PV19): Weitere Zähler räumten nur auf, wenn wieder
+jemand kam. Jetzt gehen sie beim selben Aufräumen mit, in TS, Go und Rust gleich:
+
+| Zähler | Bisher | Eintrag weg nach |
+|---|---|---|
+| Versuche von Gästen am Relay (`sweepGuests`) | beim nächsten Versuch eines Gastes | 1 min, dazu höchstens 1 min |
+| Anfragen an die DHT und `store` (`dhtGuardSweep`) | bei der nächsten Anfrage | 1 s bzw. 1 min, dazu höchstens 1 min |
+| `node.nat.punch` (`sweepPunch`), je Peer-ID | wenn derselbe Peer wiederkommt | 1 min, dazu höchstens 1 min |
+| Kandidaten aus `node.nat.punch`, mit den IP-Adressen der Gegenseite | beim nächsten Aufruf | 10 s, dazu höchstens 1 min |
+| `node.nat.dialback` (`sweepDialbacks`), je Peer-ID mit IP-Adresse und Port | beim nächsten Aufruf | 1 min, dazu höchstens 1 min |
+
+Die letzten beiden standen nicht im Befund und kamen beim Umsetzen dazu. Die DHT räumt ihr Dienst selbst
+auf (er läuft dafür schon einmal pro Minute), den Rest der laufende Knoten.
+
+- SPEC 14.3 nannte für die DHT höchstens 1 min. Jetzt gilt dort die Regel aller Zähler, bei `store` also
+  höchstens 2 min. Genau 1 min bräuchte einen eigenen Timer am Ende jedes Fensters.
+- Gescheiterte Prüfungen der DHT (`dht-check`) bleiben, wie SPEC 14.3 es beschreibt: bis zur nächsten
+  gelungenen, höchstens 10 000. Ihre Zahl je IP-Adresse geht nach 1 h weg (PV23).
 
 ## 69. Phase 4d: Eigene DHT (SPEC 2, 13.1; Skizze in 20.3)
 
@@ -4153,7 +4190,7 @@ Hinweise für die nächsten Schritte:
 - **4d.7**: Starten 20 Pods zugleich mit `verify`, prüft jeder 19 andere, höchstens 4 zugleich. Zeit bis `verified` 19 messen.
 - **4d.8**: `verify` gilt nur für die eigene DHT; in der Mainline gibt es keine Peers mit Tokens. Die Pfade in `dht-search` hängen nicht an der Länge der IDs und gehen dort auch.
 
-Erledigt 4d.6 (2026-12-24, SPEC 0.132): Die eigene DHT läuft in einem Netz mit Routern und NATs, ein Befehl: `node interop/docker-nat.ts dht` (rund 4 min, dazu der Bau der Treiber). Ein Container ohne eigenes Netz, darin Network-Namespaces: ein Router, drei öffentliche /24 mit je 7 Servern (TS, Go, Rust reihum), Relay, zwei Clients hinter NAT, Angreifer. Neu: `interop/dht-world.ts` (Netz und Server), `dht-net.ts` (Szenarien), `dht-attack.ts` (Angreifer), `dht-measure.ts` und `dht-replay.ts` (Messungen). Drei Fehler gefunden und in allen drei Sprachen behoben: Die Vielfalt je /24 galt nicht in der Suche (DX1), nur je Bucket und nicht über die ganze Tabelle (DX4), und ein Netz, das auf einmal startet, blieb zum Teil eine Minute lang allein (DX2). Ein vierter (Startkontakt zu früh gefragt) war inzwischen schon in 0.131 behoben (DV14, DX16). `vectors/dht-search.json` hat dafür 15 Suchen mit Adressen und 10 Wartezeiten mehr, `vectors/dht-table.json` 7 Folgen; die unabhängigen Modelle rechnen sie nach, die alten Vektoren sind unverändert. `alligator node status` und die App nennen bei `alone` auch die Uhr (DV13). Täglich in `nightly.yml`.
+Erledigt 4d.6 (2026-12-24, SPEC 0.134): Die eigene DHT läuft in einem Netz mit Routern und NATs, ein Befehl: `node interop/docker-nat.ts dht` (rund 4 min, dazu der Bau der Treiber). Ein Container ohne eigenes Netz, darin Network-Namespaces: ein Router, drei öffentliche /24 mit je 7 Servern (TS, Go, Rust reihum), Relay, zwei Clients hinter NAT, Angreifer. Neu: `interop/dht-world.ts` (Netz und Server), `dht-net.ts` (Szenarien), `dht-attack.ts` (Angreifer), `dht-measure.ts` und `dht-replay.ts` (Messungen). Drei Fehler gefunden und in allen drei Sprachen behoben: Die Vielfalt je /24 galt nicht in der Suche (DX1), nur je Bucket und nicht über die ganze Tabelle (DX4), und ein Netz, das auf einmal startet, blieb zum Teil eine Minute lang allein (DX2). Ein vierter (Startkontakt zu früh gefragt) war inzwischen schon in 0.131 behoben (DV14, DX16). `vectors/dht-search.json` hat dafür 15 Suchen mit Adressen und 10 Wartezeiten mehr, `vectors/dht-table.json` 7 Folgen; die unabhängigen Modelle rechnen sie nach, die alten Vektoren sind unverändert. `alligator node status` und die App nennen bei `alone` auch die Uhr (DV13). Täglich in `nightly.yml`.
 
 Szenarien, alle grün in zwei Läufen nacheinander (241 und 232 s; je 17 Zeilen, auf dem Entwicklungsrechner):
 
@@ -6050,7 +6087,10 @@ Erster Lauf auf GitHub (2026-12-22, nach dem ersten Push von `master`): TS und A
   Plan des Knotens. (5) `guests`, Einladung über ein Relay: 1,1 s zwischen zwei Versuchen, die Wartezeit ist aber 1 s ±20 %
   und verdoppelt sich (VM8); 6 von 40 rot, danach 0 von 60. (6) Go, 100 Aufrufe auf einmal: auf GitHub 51 und 57
   Nachrichten statt höchstens 50. Vor und nach 4d.5 gleich (je 960 Läufe, höchstens 31 und 33); jetzt zählt der beste von
-  fünf Versuchen.
+  fünf Versuchen. (7) `pool`, offener Aufruf beim Abbau: Der Test gab dem Aufruf 20 ms bis zur Gegenseite. Kommt er
+  später an, schließt sie die alte Verbindung zu Recht (mit 0 ms jedes Mal rot). Jetzt wartet er, bis der Aufruf läuft.
+  (8) `dht-run`, Startkontakt allein: wie (2); kam einer der beiden neuen Server zuerst an, waren es erst nach einer
+  Minute zwei Speicherorte. Nacheinander gestartet 5 von 5 rot, mit der neuen Bedingung 10 von 10 grün.
 
 ### AT1 Große Dateien aufgeteilt (erledigt 2026-12-22)
 

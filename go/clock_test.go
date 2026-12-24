@@ -63,7 +63,7 @@ func TestDefaultClocksAreMonotonic(t *testing.T) {
 	defer managerClose(m)
 	mono("the manager's clock", m.now())
 	peer := PeerID(peerOf(2))
-	failed(m, peer, nil)
+	failed(m, peer, nil, nil)
 	m.bmu.Lock()
 	until := m.backoff[peer].until
 	m.bmu.Unlock()

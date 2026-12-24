@@ -13,7 +13,7 @@ type T = { after: (f: () => void) => void };
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 /** A node: service, listener and pool; `who` answers with its name. */
-type Node = { name: string; seed: Uint8Array; id: PeerId; port: number; pool: Pool; service: Service; dials: number; release: () => void };
+type Node = { name: string; seed: Uint8Array; id: PeerId; port: number; pool: Pool; service: Service; dials: number; slow: number; release: () => void };
 
 async function startNode(t: T, name: string, seedByte: number): Promise<Node> {
 	const seed = new Uint8Array(32).fill(seedByte);
@@ -21,9 +21,9 @@ async function startNode(t: T, name: string, seedByte: number): Promise<Node> {
 	const released = new Promise<void>((r) => (release = r));
 	const service = createService([
 		{ name: "who", id: 8, handler: () => name },
-		{ name: "slow", id: 9, handler: async () => (await released, "done") },
+		{ name: "slow", id: 9, handler: async () => (node.slow++, await released, "done") },
 	]);
-	const node = { name, seed, id: createIdentity(seed, "classic").peerId, port: 0, service, dials: 0, release } as Node;
+	const node = { name, seed, id: createIdentity(seed, "classic").peerId, port: 0, service, dials: 0, slow: 0, release } as Node;
 	node.pool = createPool(node.id, async () => {
 		throw new Error("dial not set");
 	}, { drainGraceMs: 50 });
@@ -89,7 +89,7 @@ test("drain: open call on the old connection runs to completion", async (t) => {
 	const old = await poolGet(b.pool, a.id);
 	assert.equal(old.sc.initiator, true);
 	const pending = call(old, "slow");
-	await sleep(20);
+	await waitFor("the call at a", () => a.slow === 1);
 	// a now dials itself (e.g. because it did not know the old one yet): the preferred
 	// connection; the old one is drained.
 	const keep = await a.pool.dial(b.id);

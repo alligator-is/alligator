@@ -176,7 +176,7 @@ async fn given_addresses_come_first_the_stored_ones_after_them() {
     // both count for the waiting time: no new address, no new attempt
     for o in [&none, &dead] {
         let e = node_connect(&a.n, &gone, o).await.err();
-        assert!(matches!(e, Some(ConnectError::Backoff(_))), "{e:?}");
+        assert!(matches!(e, Some(ConnectError::Backoff(..))), "{e:?}");
     }
 }
 

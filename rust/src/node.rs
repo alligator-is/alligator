@@ -64,6 +64,8 @@ pub struct NodeSetup {
     pub invite_lock: Arc<Mutex<()>>,
     /// Redemptions waiting for confirmation (EL14); the hook and the admin API share them.
     pub invite_waiting: Arc<crate::invites::InviteWaiting>,
+    /// Brake of `$invite` (EL11); a running node removes from it what is over (14.3).
+    pub(crate) invite_brake: Arc<Mutex<crate::invite_redeem::InviteBrake>>,
 }
 
 /// Local group rights and own tokens as holder (`held/`); the tokens go via
@@ -350,6 +352,7 @@ pub fn node_from_config(n: &LoadedNode, now_ms: i64) -> Result<NodeSetup, String
         invite_hook: None,
         invite_lock: Arc::new(Mutex::new(())),
         invite_waiting: Arc::default(),
+        invite_brake: Arc::default(),
         invite: c.invite.clone(),
         invite_root,
         identity,

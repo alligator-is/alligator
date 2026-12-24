@@ -167,7 +167,7 @@ fn hints(addrs: &[&Vec<u8>]) -> ConnectOptions {
 
 fn backoff_of(r: Result<RpcConn, ConnectError>) -> u128 {
     match r {
-        Err(ConnectError::Backoff(d)) => d.as_millis(),
+        Err(ConnectError::Backoff(d, None)) => d.as_millis(),
         Err(e) => panic!("expected backoff, got {e:?}"),
         Ok(_) => panic!("expected backoff, got a connection"),
     }
@@ -193,6 +193,17 @@ fn waiting_times_double_up_to_300_s_with_20_percent() {
         let hi = backoff_delay(n, &|| 0.999999).as_millis() as f64;
         assert!(hi <= base * 1.2 && hi > base * 1.19, "{n}: {hi}");
     }
+}
+
+// The error repeats what a relay said at the last attempt (RF17).
+#[test]
+fn backoff_names_the_reason_of_the_relay() {
+    let text = |why| ConnectError::Backoff(Duration::from_millis(1500), why).to_string();
+    assert_eq!(text(None), "the last setup failed; next attempt in 2 s");
+    assert_eq!(
+        text(Some(RelayRefusal::Absent)),
+        "the last setup failed (peer not at the relay); next attempt in 2 s"
+    );
 }
 
 #[tokio::test]
@@ -402,4 +413,22 @@ async fn at_most_ten_fetches_of_the_static_key_per_ip_and_minute() {
     let mut want = vec![true; 10];
     want.push(false);
     assert_eq!(got, want);
+}
+
+// PV19: counters per target IP go once they limit nothing any more (SPEC 14.3).
+#[test]
+fn sweep_of_the_attempts_per_target_ip() {
+    let time = Arc::new(AtomicU64::new(1_000_000));
+    let clock = time.clone();
+    let d = create_dial_limits(8, 1, Arc::new(move || clock.load(Ordering::SeqCst)));
+    let (old, new) = (ma("/ip4/192.0.2.1/tcp/1"), ma("/ip4/192.0.2.2/tcp/1"));
+    assert!(take_dial_ip(&d, &old));
+    time.fetch_add(30_000, Ordering::SeqCst);
+    assert!(take_dial_ip(&d, &new));
+    time.fetch_add(30_000, Ordering::SeqCst);
+    sweep_dial_limits(&d);
+    let left: Vec<_> = d.state.lock().unwrap().per_ip.keys().cloned().collect();
+    assert_eq!(left, [dial_ip_key(&new).unwrap()]);
+    assert!(!take_dial_ip(&d, &new), "still limited");
+    assert!(take_dial_ip(&d, &old));
 }

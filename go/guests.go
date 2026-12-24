@@ -49,7 +49,8 @@ var (
 	ErrRelayAbsent = errors.New("peer not at the relay")
 )
 
-// relayReason is the reason in err if a relay did not connect, otherwise nil.
+// relayReason is the reason in err if a relay did not connect, otherwise nil; also in a
+// *BackoffError, which repeats that of the last attempt (RF17).
 func relayReason(err error) error {
 	for _, e := range []error{ErrRelayGuests, ErrRelayBusy, ErrRelayAbsent} {
 		if errors.Is(err, e) {
@@ -159,6 +160,16 @@ func (b *guestBook) attempt(source string, now time.Time) bool {
 	}
 	b.tries[source]++
 	return true
+}
+
+// sweepGuests removes the attempts of the guests once their minute is over (14.3). Whoever is
+// limited now stays limited.
+func sweepGuests(b *guestBook, now time.Time) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if now.Sub(b.start) >= time.Minute {
+		clear(b.tries)
+	}
 }
 
 // enter takes a place for a connection of source to target; gives how to leave it, nil without a

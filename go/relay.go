@@ -310,6 +310,8 @@ func RelayMethods() []ServiceMethod {
 type RelayOptions struct {
 	Guests bool
 	Limits GuestLimits
+	// book: the counters of the guests, for a node that removes from them what is over (14.3)
+	book *guestBook
 }
 
 // RelayMethodsWith is RelayMethods with settings.
@@ -317,7 +319,10 @@ func RelayMethodsWith(o RelayOptions) []ServiceMethod {
 	if o.Limits == (GuestLimits{}) {
 		o.Limits = DefaultGuestLimits
 	}
-	st := &relayState{guests: newGuestBook(o.Limits), reservations: map[PeerID]relayReservation{}, pending: map[uint64]relayPending{}}
+	if o.book == nil {
+		o.book = newGuestBook(o.Limits)
+	}
+	st := &relayState{guests: o.book, reservations: map[PeerID]relayReservation{}, pending: map[uint64]relayPending{}}
 	return []ServiceMethod{
 		{Name: "node.relay.reserve", ID: RelayIDs.Reserve, Kind: KindOutput, Describe: relayDescribe["node.relay.reserve"],
 			Stream: func(ctx context.Context, r Request, _ iter.Seq2[any, error], out func(any) error) (any, error) {

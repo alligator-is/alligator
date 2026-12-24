@@ -140,8 +140,9 @@ func TestDHTStartContactAlone(t *testing.T) {
 	contacts := func(r *DHTRun) int { return DHTRunStatusOf(r).Contacts }
 	dhtUntil(t, "C is ready", func() bool { return dhtPublished(c) == 1 })
 	b, d := dhtLoop(t, 3, at, nil), dhtLoop(t, 4, at, nil)
+	// who published when it knew only one of the others does so again after a minute
 	dhtUntil(t, "the servers know each other", func() bool {
-		return !slices.ContainsFunc([]*DHTRun{a, b, d}, func(r *DHTRun) bool { return contacts(r) != 2 || dhtPublished(r) != 2 })
+		return !slices.ContainsFunc([]*DHTRun{a, b, d}, func(r *DHTRun) bool { return contacts(r) != 2 || dhtPublished(r) == 0 })
 	})
 	wantEqual(t, "C finds B at A", dhtFindText(t, c, 3), dhtTestText(3, 4100))
 	wantEqual(t, "A has the entry itself and names nobody", contacts(c), 1)
@@ -365,7 +366,12 @@ func TestDHTAsksLostContactsHourly(t *testing.T) {
 }
 
 func TestDHTForeignEntry(t *testing.T) {
-	a, b := dhtStart(t, 1, nil), dhtStart(t, 2, func(o *DHTServiceOptions) { o.Timeout = 500 * time.Millisecond })
+	// B is a client: A would ping a server, B might then ping A before the answer to store is in
+	// its table, and a late pong between two searches rightly sets the failed attempts to 0
+	a, b := dhtStart(t, 1, nil), dhtStart(t, 2, func(o *DHTServiceOptions) {
+		o.Timeout = 500 * time.Millisecond
+		dhtClient(o)
+	})
 	other, target := dhtTestEntry(t, 9)
 	dhtAskOK(t, b, dhtAt(a), DHTQuery{Kind: DHTStoreCall, Entry: other})
 	wantEqual(t, "contacts", DHTStatusOf(b).Contacts, 1)

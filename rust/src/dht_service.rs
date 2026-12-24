@@ -28,7 +28,7 @@ use crate::dht_entry::{
 };
 use crate::dht_guard::{
     DhtGuard, DhtGuardLimits, DhtVerdict, create_dht_guard, dht_admit, dht_admit_ping,
-    dht_admit_store,
+    dht_admit_store, dht_guard_sweep,
 };
 use crate::dht_lookup::DHT_SEARCHES;
 use crate::dht_message::{
@@ -680,14 +680,19 @@ pub fn dht_forget(s: &Arc<DhtService>, peer_id: &PeerId) -> bool {
 async fn sweep_loop(s: Arc<DhtService>) {
     loop {
         tokio::time::sleep(DHT_SWEEP).await;
-        is_server(&s);
-        let (now, at) = (now(&s), clock(&s));
-        let mut st = lock(&s);
-        dht_store_sweep(&mut st.store, now);
-        let recent = |t: &u64| at.saturating_sub(*t) < DHT_SOLICITED_MS;
-        st.asked.retain(|_, t| recent(t));
-        drop_old_inbound(&mut st, at);
+        sweep(&s);
     }
+}
+
+fn sweep(s: &DhtService) {
+    is_server(s);
+    let (now, at) = (now(s), clock(s));
+    let mut st = lock(s);
+    dht_store_sweep(&mut st.store, now);
+    dht_guard_sweep(&mut st.guard, at);
+    let recent = |t: &u64| at.saturating_sub(*t) < DHT_SOLICITED_MS;
+    st.asked.retain(|_, t| recent(t));
+    drop_old_inbound(&mut st, at);
 }
 
 /// Reads until `close_dht`. Errors belong to single packets: Windows reports that an earlier
@@ -847,4 +852,38 @@ fn kept_at(st: &mut State, target: &[u8], now_ms: u64) -> Option<DhtEntry> {
 pub(crate) fn kept(s: &DhtService, target: &[u8]) -> Option<DhtEntry> {
     let at = now(s);
     kept_at(&mut lock(s), target, at)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::dht_guard::counted_ips;
+    use std::sync::atomic::{AtomicU64, Ordering};
+
+    // PV24: the service removes counters per IP whose window is over (14.3).
+    #[tokio::test]
+    async fn the_service_sweeps_its_guard() {
+        let time = Arc::new(AtomicU64::new(100_000));
+        let at = time.clone();
+        let id = crate::create_identity(&[1; 32], crate::Profile::Classic).unwrap();
+        let s = start_dht(DhtServiceOptions {
+            ips: vec![IpAddr::from([127, 0, 0, 1])],
+            clock: Some(Arc::new(move || at.load(Ordering::SeqCst))),
+            limits: DhtGuardLimits {
+                stores_per_ip: 1,
+                ..Default::default()
+            },
+            ..dht_service_options(id, b"test".to_vec())
+        })
+        .unwrap();
+        let store = || dht_admit_store(&mut lock(&s).guard, b"old", time.load(Ordering::SeqCst));
+        assert!(store());
+        sweep(&s);
+        assert_eq!(counted_ips(&lock(&s).guard), 1);
+        assert!(!store(), "still limited");
+        time.fetch_add(60_000, Ordering::SeqCst);
+        sweep(&s);
+        assert_eq!(counted_ips(&lock(&s).guard), 0);
+        close_dht(&s);
+    }
 }

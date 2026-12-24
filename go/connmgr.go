@@ -123,14 +123,15 @@ type manager struct {
 	punchClosed bool
 }
 
-// backoffEntry is the waiting time of a peer (VM8): failures in a row, until when, and what
-// was known then.
+// backoffEntry is the waiting time of a peer (VM8): failures in a row, until when, what was
+// known then, and what a relay said at the last attempt (RF17).
 type backoffEntry struct {
 	failures int
 	until    time.Time
 	hints    map[string]bool
 	seq      uint64
 	hasSeq   bool
+	reason   error
 	timer    *time.Timer
 }
 
@@ -173,13 +174,14 @@ func waitingFor(m *manager, peer PeerID) *backoffEntry {
 	return nil
 }
 
-// failed: after a failed setup wait twice as long as last time (VM8).
-func failed(m *manager, peer PeerID, hints [][]byte) {
+// failed: after a failed setup wait twice as long as last time (VM8); reason: what a relay
+// said, or nil (RF17).
+func failed(m *manager, peer PeerID, hints [][]byte, reason error) {
 	seq, hasSeq := m.seqOf(peer)
 	m.bmu.Lock()
 	defer m.bmu.Unlock()
 	old := m.backoff[peer]
-	b := &backoffEntry{failures: 1, hints: map[string]bool{}, seq: seq, hasSeq: hasSeq}
+	b := &backoffEntry{failures: 1, hints: map[string]bool{}, seq: seq, hasSeq: hasSeq, reason: reason}
 	if old != nil {
 		old.timer.Stop()
 		b.failures = old.failures + 1
@@ -387,7 +389,7 @@ func connectWith(ctx context.Context, m *manager, peer PeerID, o ConnectOptions,
 			if b := waitingFor(m, peer); b != nil {
 				if !newHints(m, peer, b, o.Addrs) {
 					p.mu.Unlock()
-					return nil, &BackoffError{RetryIn: b.until.Sub(m.now())}
+					return nil, &BackoffError{RetryIn: b.until.Sub(m.now()), Reason: b.reason}
 				}
 				succeeded(m, peer) // new hints: back to 1 s
 			}
@@ -409,7 +411,7 @@ func connectWith(ctx context.Context, m *manager, peer PeerID, o ConnectOptions,
 			p.mu.Unlock()
 			// cancelled by the caller: no failure of the peer
 			if err != nil && ctx.Err() == nil && !closed && !errors.Is(err, ErrLimit) {
-				failed(m, peer, o.Addrs)
+				failed(m, peer, o.Addrs, relayReason(err))
 			}
 			p.mu.Lock()
 			delete(p.dialing, key)

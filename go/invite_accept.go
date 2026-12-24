@@ -138,7 +138,7 @@ func acceptInviteWith(ctx context.Context, dial InviteDial, n *NodeSetup, text s
 	if err != nil {
 		text := "inviting node unreachable"
 		if why := relayReason(err); why != nil {
-			text = why.Error() // only the relay was in the way (RF6)
+			text = why.Error() // only the relay was in the way (RF6), now or at the last attempt (RF17)
 		}
 		return InviteAccepted{}, NewCallError(CodeUnreachable, text)
 	}

@@ -9,7 +9,8 @@
  * the limits the relay counts for guests. Nothing from Node, the browser uses it too.
  */
 import type { Value } from "./cbor.ts";
-import { alligatorError, RELAY_ERROR, type AlligatorError } from "./errors.ts";
+import type { BackoffError } from "./dial-limits.ts";
+import { alligatorError, isAlligatorError, RELAY_ERROR, type AlligatorError } from "./errors.ts";
 import { FEATURE_GUESTS } from "./hello.ts";
 import type { PeerId } from "./identity.ts";
 import { KIND } from "./manifest.ts";
@@ -44,6 +45,15 @@ export const RELAY_REFUSED = {
 	/** the peer holds no reservation there, or did not take the wish */
 	absent: "peer not at the relay",
 } as const;
+
+/**
+ * The reason of a relay in the error of a failed setup (RF6), `undefined` if none was in the way.
+ * During the waiting time after it (13.1) `backoff` repeats the reason of the last attempt (RF17).
+ */
+export function relayReason(e: unknown): string | undefined {
+	if (isAlligatorError(e, RELAY_ERROR)) return e.message;
+	return isAlligatorError(e, "backoff") ? (e as BackoffError).reason : undefined;
+}
 
 /** How an own `node.relay.connect` went so far: the call once it is open, or why it did not open. */
 export type Relaying = { stream?: Stream; error?: unknown };
@@ -104,6 +114,11 @@ export function guestAttempt(b: GuestBook, source: string, now: number): boolean
 	if (n >= b.limits.perMinute) return false;
 	b.minute.n.set(source, n + 1);
 	return true;
+}
+
+/** Removes the attempts of the guests once their minute is over (14.3). Whoever is limited now stays limited. */
+export function sweepGuests(b: GuestBook, now = Date.now()): void {
+	if (now - b.minute.start >= 60_000) b.minute.n.clear();
 }
 
 /** Takes a place for a connection of `source` to `target`; gives how to leave it, `undefined` without a free one. */

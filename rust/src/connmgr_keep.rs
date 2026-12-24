@@ -145,7 +145,7 @@ pub(crate) fn keep_tick(m: &Arc<Manager>, k: &Arc<Kept>) {
         .map(|h| goaway_reason(&h.conn));
     if let Some(reason) = ended {
         if reason == Some(GOAWAY_LIMIT) {
-            failed(m, &k.peer, &k.hints);
+            failed(m, &k.peer, &k.hints, None);
         } else {
             g.lost = reason != Some(GOAWAY_END);
         }

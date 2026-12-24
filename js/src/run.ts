@@ -19,8 +19,8 @@ import { keepHints, keepPeer } from "./config-check.ts";
 import { createHolds, holdMethods } from "./hold.ts";
 import { alligatorError } from "./errors.ts";
 import { peerIdText, type PeerId } from "./identity.ts";
-import { countOwnConn, createGate, ownConnAllowed, serveNode } from "./limits.ts";
-import { acquireDial, createDialLimits, takeDialIp } from "./dial-limits.ts";
+import { countOwnConn, createGate, ownConnAllowed, serveNode, startCounterSweep } from "./limits.ts";
+import { acquireDial, createDialLimits, sweepDialLimits, takeDialIp } from "./dial-limits.ts";
 import { getAddressRecord, putAddressRecord } from "./addrrecord.ts";
 import { serveWs, type WsTimers } from "./websocket.ts";
 import { configLocalPath, localFault, serveLocal } from "./local.ts";
@@ -34,8 +34,9 @@ import { addrSources, raceFound } from "./discover.ts";
 import { addrScope, dialableForeignAddrs } from "./lookup.ts";
 import { toHex } from "./bytes.ts";
 import { tokenRefsOf } from "./access.ts";
-import { NAT_IDS, natMethods, socketMultiaddr } from "./nat.ts";
-import { createPunch, punchConn, punchMethods, punchTake } from "./punch.ts";
+import { createDialbacks, NAT_IDS, natMethods, socketMultiaddr, sweepDialbacks } from "./nat.ts";
+import { createPunch, punchConn, punchMethods, punchTake, sweepPunch } from "./punch.ts";
+import { createGuestBook, sweepGuests } from "./guests.ts";
 import { relayMethods } from "./relay.ts";
 import { closeDhtRun, dhtRunStatus, type DhtRun, type DhtRunStatus } from "./dht-run.ts";
 import { dhtLookup } from "./dht-lookup.ts";
@@ -50,7 +51,7 @@ import { startNetWatch } from "./netchange.ts";
 import { reachRecord, startReach } from "./reach.ts";
 import { publishRecord, startRelays, type OwnRecord, type RelayLoops } from "./relayuse.ts";
 import { adminPrivacyMethods } from "./privacy.ts";
-import { acceptInviteWith, ADMIN_INVITE_IDS, adminInviteMethods, confirmInvite, heldFor, INVITE_RENEW_CHECK_MS, listenMultiaddrs, renewHeldInvites, syncInvites, type InviteAccepted, type InviteAcceptOptions, type InvitePending } from "./invites.ts";
+import { acceptInviteWith, ADMIN_INVITE_IDS, adminInviteMethods, confirmInvite, heldFor, INVITE_RENEW_CHECK_MS, listenMultiaddrs, renewHeldInvites, sweepInviteBrake, syncInvites, type InviteAccepted, type InviteAcceptOptions, type InvitePending } from "./invites.ts";
 import { createService, loadCalls, remoteManifest, serveRpc, type RpcConn, type ServiceMethod } from "./rpc.ts";
 import type { Value } from "./cbor.ts";
 import { localConn, poolConns, poolPeek } from "./pool.ts";
@@ -322,6 +323,9 @@ export async function runNode(path: string, opts: RunOptions = {}): Promise<Runn
 	});
 	let dialCheck = (_node: DhtNode, _signal: AbortSignal): Promise<RpcConn> => Promise.reject(new Error("not started"));
 	const meet = (conn: RpcConn) => void (dht && dhtMeetConn(dht, conn));
+	// what the relay and the dialbacks count, so that the node can remove what is over (14.3)
+	const guests = createGuestBook();
+	const dialbacks = createDialbacks();
 	const punch = createPunch({ hs: setup.handshake, hello, tokens: tokensFor, conns: () => [...admin.conns.keys()] });
 	const service = createService([
 		...(opts.methods ?? []),
@@ -330,11 +334,11 @@ export async function runNode(path: string, opts: RunOptions = {}): Promise<Runn
 		...adminPrivacyMethods(setup, admin),
 		...adminInviteMethods(setup, admin, ADMIN_INVITE_IDS, (p, a, s) => connectVia(p, a, s)),
 		...load,
-		...(c.relay.serve ? relayMethods({ guests: c.relay.guests }) : []),
+		...(c.relay.serve ? relayMethods({ guests: c.relay.guests, book: guests }) : []),
 		// reachability help and hole punching, each only if switched on (13.2, 13.4, Y2);
 		// punching also needs a TCP address to listen on (P1)
 		// a guest of the relay asks for its own address before it punches (RF2)
-		...natMethods(setup.handshake)
+		...natMethods(setup.handshake, dialbacks)
 			.filter((m) => (m.name === "node.nat.observed" ? c.nat.observe : c.nat.dialback))
 			.map((m) => (c.relay.guests && m.name === "node.nat.observed" ? { ...m, guests: true } : m)),
 		...(c.nat.punch && setup.listen.length > 0 ? punchMethods(punch) : []),
@@ -461,6 +465,15 @@ export async function runNode(path: string, opts: RunOptions = {}): Promise<Runn
 		// a check of the DHT: only this address, with attempts per IP of its own, so that contacts nobody
 		// knows cannot use up those of the application; closed again soon if nobody else uses it
 		const checkLimits = createDialLimits(DHT_CHECKS, c.limits.dialsPerIp, clock);
+		// counters per IP go once they limit nothing any more (14.3); those of the gate go with its
+		// listeners, those of the DHT with its service
+		stops.push(startCounterSweep(() => {
+			for (const d of [dialLimits, checkLimits]) sweepDialLimits(d);
+			sweepInviteBrake(setup.inviteBrake);
+			sweepGuests(guests);
+			sweepDialbacks(dialbacks);
+			sweepPunch(punch);
+		}));
 		dialCheck = async (node, signal) => {
 			const peer = node.peerId;
 			const at = socketMultiaddr(ipText(node.ip), node.tcpPort!);

@@ -33,6 +33,8 @@ struct Node {
     svc: Arc<Service>,
     pool: Pool,
     dials: Arc<AtomicU64>,
+    /// Calls of `slow` that have arrived.
+    slow: Arc<AtomicU64>,
     release: Arc<Notify>,
 }
 
@@ -43,6 +45,8 @@ async fn start_node(
 ) -> Node {
     let release = Arc::new(Notify::new());
     let r = release.clone();
+    let slow = Arc::new(AtomicU64::new(0));
+    let arrived = slow.clone();
     let svc = create_service(vec![
         ServiceMethod {
             name: "who".into(),
@@ -56,6 +60,7 @@ async fn start_node(
             describe: None,
             handler: handler(move |_c: Call| {
                 let r = r.clone();
+                arrived.fetch_add(1, Ordering::SeqCst);
                 async move {
                     r.notified().await;
                     Ok(Value::Text("done".into()))
@@ -91,6 +96,7 @@ async fn start_node(
         svc,
         pool,
         dials: Arc::new(AtomicU64::new(0)),
+        slow,
         release,
     }
 }
@@ -180,7 +186,7 @@ async fn draining_lets_open_call_finish() {
     assert!(old.initiator);
     let o = old.clone();
     let pending = tokio::spawn(async move { call(&o, "slow", vec![]).await });
-    tokio::time::sleep(Duration::from_millis(20)).await;
+    wait_for("the call at a", || a.slow.load(Ordering::SeqCst) == 1).await;
     // a dials itself (e.g. because it did not know the old one yet): the preferred one.
     let dial = a.pool.clone();
     let keep = {

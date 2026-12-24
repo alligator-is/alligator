@@ -305,6 +305,7 @@ var knownStores = map[string]string{
 	"limits.keyFetches":      storeCount,
 	"lookup.conns":           storeConn,
 	"manifest.entries":       storeConn,
+	"nat.last":               "addresses of a caller that were dialed back, for a limit of 1 min",
 	"pool.conns":             storeConn,
 	"pool.dialing":           "a running setup, at most 15 s",
 	"pq.keys":                "keys",

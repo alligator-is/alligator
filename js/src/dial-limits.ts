@@ -29,12 +29,17 @@ export function backoffDelay(failures: number, random: () => number): number {
 	return withJitter(base, random);
 }
 
-/** The error `backoff` with the time left until the next attempt. */
-export type BackoffError = AlligatorError & { retryInMs: number };
+/**
+ * The error `backoff` with the time left until the next attempt. `reason`: why a relay did not
+ * connect at the last one (13.3), if it was in the way.
+ */
+export type BackoffError = AlligatorError & { retryInMs: number; reason?: string };
 
-/** Creates the error `backoff` for a peer that waits `retryInMs` before the next attempt. */
-export function backoffError(retryInMs: number): BackoffError {
-	return Object.assign(alligatorError("backoff", `the last setup failed; next attempt in ${Math.ceil(retryInMs / 1000)} s`), { retryInMs });
+/** Creates the error `backoff` for a peer that waits `retryInMs` before the next attempt; `reason` as in {@link BackoffError}. */
+export function backoffError(retryInMs: number, reason?: string): BackoffError {
+	const why = reason === undefined ? "" : ` (${reason})`;
+	const e = alligatorError("backoff", `the last setup failed${why}; next attempt in ${Math.ceil(retryInMs / 1000)} s`);
+	return Object.assign(e, { retryInMs, ...(reason === undefined ? {} : { reason }) });
 }
 
 /** Concurrent attempts and attempts per target IP of a node (VM17). */
@@ -100,6 +105,15 @@ export function dialIpKey(addr: Uint8Array): string | undefined {
 }
 
 /**
+ * Removes the counters per target IP that limit nothing any more, because their last attempt is
+ * over a minute old (14.3). Whoever is limited now stays limited.
+ */
+export function sweepDialLimits(d: DialLimits): void {
+	const now = d.now();
+	for (const [k, ts] of d.perIp) if (ts.every((t) => now - t >= DIALS_PER_IP_WINDOW_MS)) d.perIp.delete(k);
+}
+
+/**
  * Counts an attempt at the target IP of `addr`; false when there were already
  * `limits.dialsPerIp` in the last minute (the address is skipped, VM17).
  */
@@ -114,6 +128,6 @@ export function takeDialIp(d: DialLimits, addr: Uint8Array): boolean {
 	}
 	recent.push(now);
 	d.perIp.set(k, recent);
-	if (d.perIp.size > 10_000) for (const [x, ts] of d.perIp) if (ts.every((t) => now - t >= DIALS_PER_IP_WINDOW_MS)) d.perIp.delete(x);
+	if (d.perIp.size > 10_000) sweepDialLimits(d);
 	return true;
 }
