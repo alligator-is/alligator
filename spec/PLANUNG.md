@@ -6842,7 +6842,7 @@ anbieten?“ Angenommen am selben Tag, beide Teile. Nach AK und vor NR1, weil es
 | MB5 | **Ältere Knoten** antworten auf Argumente mit `400`. Wer fragt, fragt dann noch einmal mit `[]`. |
 | MB6 | **Datenschutz:** Die Sprache geht nur mit, wenn ein Mensch die Methoden ansieht (App, `alligator node methods`), nie beim Verteiler und nie bei `alligator types`. |
 | MB7 | **Grenzen:** Sprachangabe höchstens 35 Byte, sonst `400`; eine unbekannte gibt den Standardtext, keinen Fehler. `describeFault` prüft die Maps beim Start. |
-| MB8 | **Nicht übersetzt:** Namen der Methoden und Felder (an ihnen hängen Aufrufe und Rechte) und Fehlermeldungen. |
+| MB8 | **Nicht übersetzt:** Namen der Methoden und Felder (an ihnen hängen Aufrufe und Rechte) und Fehlermeldungen. Auch keinen eigenen Titel für die Anzeige (`title`, vorgeschlagen und vom Nutzer am 2026-12-24 abgelehnt: „Nur Beschreibung“). |
 
 | Schritt | Inhalt | Prüfung |
 |---|---|---|
