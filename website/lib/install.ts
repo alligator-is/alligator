@@ -1,4 +1,4 @@
-/** How to get each part once it is published (SPEC appendix D, 0.97 → 0.98: package names); labels and notes are in `lib/i18n`. */
+/** How to get each part once it is published (package names: spec/PLANUNG.md, PUB1); labels and notes are in `lib/i18n`. */
 export type Install = { id: "npm" | "go" | "rust" | "cli"; command: string }
 
 export const INSTALL: Install[] = [

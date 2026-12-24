@@ -746,3 +746,6 @@ Phase 3b (Admin-API, Schritte in PLANUNG.md, Abschnitt 5b):
   alte Adresse eines umgezogenen Pods, scheiterte er; jetzt probiert er die neue mit. Ein Knoten im Ruhezustand
   braucht rund 120 KB je Stunde als Server und rund 55 KB als Client. Die Anleitung „Kubernetes“ auf der
   Website zeigt genau die geprüften Einstellungen. Es fehlt noch die Mainline-DHT (4d.8). SPEC 0.136.
+- Erledigt: Anhang D der Spezifikation, die Liste aller Entwürfe mit rund 1.500 Zeilen, ist gestrichen.
+  Was sich je Entwurf ändert, steht in der Git-Historie; ab Version 2.0.0 kommt dort eine kurze Liste je
+  Version hin. SPEC 0.137.

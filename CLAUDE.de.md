@@ -68,9 +68,11 @@ Cargo-Workspace und `target/` liegen im Wurzelordner.
 
 ## Arbeitsweise
 
-- Befunde gleich übernehmen: Nach jedem Schritt SPEC-Version erhöhen, Änderung in
-  Anhang D eintragen, PLANUNG („Erledigt …“, Befunde mit Kürzel wie `EL26`, `OF1`),
-  das Protokoll in `README.de.md` („Stand“) und `uebersicht.html` nachziehen. `README.md`
+- Befunde gleich übernehmen: Nach jedem Schritt SPEC-Version erhöhen, PLANUNG („Erledigt …“,
+  Befunde mit Kürzel wie `EL26`, `OF1`), das Protokoll in `README.de.md` („Stand“) und
+  `uebersicht.html` nachziehen. Die Commit-Nachricht nennt den neuen Entwurf und sagt, ob sich
+  Knoten des alten und des neuen Entwurfs noch verstehen; `SPEC.md` führt keine Liste der
+  Entwürfe (Anhang D sagt nur das; eine kurze Liste je Version beginnt mit 2.0.0). `README.md`
   (englisch) ändert sich nur, wenn sich eine Funktion oder der Stand einer Phase in ihren
   Listen ändert.
 - Nach jedem fertigen Schritt ein lokaler Commit. Kein Remote, kein Push, nichts auf GitHub.
