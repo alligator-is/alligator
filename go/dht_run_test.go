@@ -160,7 +160,7 @@ func TestDHTNewAddresses(t *testing.T) {
 
 func TestDHTGrown(t *testing.T) {
 	var now atomic.Int64
-	now.Store(time.Now().UnixMilli())
+	now.Store(dhtTestDay*dhtDayMs + 12*dhtTestHour) // noon: in the last hour of a day the entry of tomorrow goes out too (DX3)
 	clock := func(o *DHTServiceOptions) { o.Now = func() time.Time { return time.UnixMilli(now.Load()) } }
 	a := dhtLoop(t, 1, DHTRunOptions{}, clock)
 	b := dhtLoop(t, 2, DHTRunOptions{Bootstrap: dhtStartAt(a, true)}, clock)
@@ -277,11 +277,16 @@ func TestDHTRetryAndNewServer(t *testing.T) {
 		o.Clock, o.Timeout, o.Server = ms.Load, 100*time.Millisecond, server.Load
 	})
 	dhtUntil(t, "alone", func() bool { return dhtFails(b) == 1 })
-	a := dhtStart(t, 1, func(o *DHTServiceOptions) { o.Port = late.Port })
-	ms.Store(59_999)
+	ms.Store(4_999)
 	time.Sleep(200 * time.Millisecond)
-	wantEqual(t, "before a minute", []any{dhtFails(b), dhtState(b)}, []any{1, DHTAlone})
-	ms.Store(60_000)
+	wantEqual(t, "before 5 s", []any{dhtFails(b), dhtState(b)}, []any{1, DHTAlone})
+	ms.Store(5_000)
+	dhtUntil(t, "tried twice", func() bool { return dhtFails(b) == 2 })
+	a := dhtStart(t, 1, func(o *DHTServiceOptions) { o.Port = late.Port })
+	ms.Store(14_999)
+	time.Sleep(200 * time.Millisecond)
+	wantEqual(t, "now 10 s", []any{dhtFails(b), dhtState(b)}, []any{2, DHTAlone})
+	ms.Store(15_000)
 	dhtUntil(t, "ready", func() bool { return dhtState(b) == DHTReady })
 	time.Sleep(100 * time.Millisecond)
 	wantEqual(t, "a client names itself nowhere", DHTStatusOf(a).Contacts, 0)

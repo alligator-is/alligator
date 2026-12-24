@@ -151,25 +151,47 @@ func dhtUsable(t *DHTTable, node DHTNode) (DHTNode, bool) {
 	return DHTNode{}, false
 }
 
-// dhtSameSubnet: same /24 (IPv4) or /48 (IPv6)?
-func dhtSameSubnet(a, b net.IP) bool {
-	n := 6
-	if len(a) == net.IPv4len {
-		n = 3
+// dhtSubnet returns the /24 (IPv4) or /48 (IPv6) of a public address, for PerSubnet; "": not
+// limited.
+func dhtSubnet(ip net.IP) string {
+	switch {
+	case ipScope(ip) != ScopePublic:
+		return ""
+	case len(ip) == net.IPv4len:
+		return string(ip[:3])
 	}
-	return len(a) == len(b) && bytes.Equal(a[:n], b[:n])
+	return string(ip[:6])
+}
+
+// dhtSpread splits a list, nearest first: rest are those beyond perSubnet of one public subnet
+// (0: nobody).
+func dhtSpread[T any](list []T, ip func(T) net.IP, perSubnet int) (first, rest []T) {
+	counts := map[string]int{}
+	for _, x := range list {
+		subnet := ""
+		if perSubnet > 0 {
+			subnet = dhtSubnet(ip(x))
+		}
+		if counts[subnet]++; subnet == "" || counts[subnet] <= perSubnet {
+			first = append(first, x)
+		} else {
+			rest = append(rest, x)
+		}
+	}
+	return first, rest
 }
 
 // dhtSubnetHasRoom: is there room for the address of n under PerSubnet? The node's own ID
 // does not count.
 func dhtSubnetHasRoom(t *DHTTable, b *DHTBucket, n DHTNode) bool {
-	if t.PerSubnet == 0 || ipScope(n.IP) != ScopePublic {
+	subnet := dhtSubnet(n.IP)
+	if t.PerSubnet == 0 || subnet == "" {
 		return true
 	}
 	count := 0
 	for _, list := range [][]DHTTableContact{b.Contacts, b.Replacements} {
 		for _, c := range list {
-			if dhtSameSubnet(c.Node.IP, n.IP) && !bytes.Equal(c.Node.ID, n.ID) {
+			if dhtSubnet(c.Node.IP) == subnet && !bytes.Equal(c.Node.ID, n.ID) {
 				count++
 			}
 		}
@@ -323,9 +345,8 @@ func DHTRemove(t *DHTTable, id []byte) *DHTNode {
 	return dhtMoveUp(t, b, nil)
 }
 
-// DHTNearest returns the up to n contacts closest to target, closest first; replacements do
-// not count.
-func DHTNearest(t *DHTTable, target []byte, n int) []DHTNode {
+// dhtByDistance returns all contacts, closest to target first; replacements do not count.
+func dhtByDistance(t *DHTTable, target []byte) []DHTNode {
 	var all []DHTNode
 	for _, b := range t.Buckets {
 		for _, c := range b.Contacts {
@@ -333,19 +354,28 @@ func DHTNearest(t *DHTTable, target []byte, n int) []DHTNode {
 		}
 	}
 	slices.SortFunc(all, func(a, b DHTNode) int { return DHTCompareDistance(target, a.ID, b.ID) })
+	return all
+}
+
+func dhtNodeIP(n DHTNode) net.IP { return n.IP }
+
+// DHTNearest returns the up to n contacts closest to target, closest first, but those beyond
+// PerSubnet of one public subnet only after all others: PerSubnet holds per bucket, and near the
+// own ID one subnet could fill many of them.
+func DHTNearest(t *DHTTable, target []byte, n int) []DHTNode {
+	first, rest := dhtSpread(dhtByDistance(t, target), dhtNodeIP, t.PerSubnet)
+	all := append(first, rest...)
 	return all[:min(n, len(all))]
 }
 
-// DHTCloserCount says how many contacts are closer to target than the node itself (for
-// "far", dht_store.go).
+// DHTCloserCount says how many contacts are closer to target than the node itself, of one public
+// subnet at most PerSubnet (for "far", dht_store.go).
 func DHTCloserCount(t *DHTTable, target []byte) int {
-	n := 0
-	for _, b := range t.Buckets {
-		for _, c := range b.Contacts {
-			if DHTCompareDistance(target, c.Node.ID, t.Self) < 0 {
-				n++
-			}
-		}
+	all := dhtByDistance(t, target)
+	far := slices.IndexFunc(all, func(n DHTNode) bool { return DHTCompareDistance(target, n.ID, t.Self) >= 0 })
+	if far >= 0 {
+		all = all[:far]
 	}
-	return n
+	first, _ := dhtSpread(all, dhtNodeIP, t.PerSubnet)
+	return len(first)
 }

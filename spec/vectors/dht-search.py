@@ -1,7 +1,7 @@
 """Independent model of the search in the DHT, the times of publishing and dht.cache (SPEC 2.4,
-PLANUNG 69: DH13, DH14, DH16, DH17, DB11), separate from Go, TS and Rust. Generates
+PLANUNG 69: DB11, DH13, DH14, DH16, DH17, DX1, DX2), separate from Go, TS and Rust. Generates
 vectors/dht-search.json: python vectors/dht-search.py vectors/dht-search.json"""
-import json, random, sys
+import collections, functools, ipaddress, json, random, sys
 
 ALPHA, WIDTH, MAX_REQUESTS = 3, 8, 100
 MIN, HOUR, DAY = 60_000, 3_600_000, 86_400_000
@@ -293,6 +293,133 @@ def path_searches():
     return out
 
 
+# --- at most `limit` servers of one subnet, as long as there are others --------------------------------
+#
+# A server is (ID, IP text), as text "<id> <ip>".
+
+@functools.cache
+def subnet(ip):
+    """/24 or /48 of a public address; None: no limit."""
+    a = ipaddress.ip_address(ip)
+    if ip.startswith(("10.", "127.", "fd")):
+        return None
+    return ipaddress.ip_network((a, 24 if a.version == 4 else 48), strict=False)
+
+
+class Spread(Paths):
+    def __init__(self, target, me, start, n, limit):
+        super().__init__(target, me, start, n)
+        self.limit = limit
+
+    def net(self, n):
+        return subnet(n[1]) if self.limit else None
+
+    def eight(self, servers):
+        """The nearest 8, but whoever has `limit` nearer ones in its subnet stands behind all who have not."""
+        nets = collections.defaultdict(list)
+        for n in servers:
+            nets[self.net(n) or n].append(n[0] ^ self.target)
+        bound = {k: sorted(v)[self.limit - 1 : self.limit] for k, v in nets.items()}  # the last one in front, if there are so many
+
+        def late(n):
+            last = bound[self.net(n) or n]
+            return self.net(n) is not None and bool(last) and n[0] ^ self.target > last[0]
+
+        return sorted(servers, key=lambda n: (late(n), n[0] ^ self.target))[:WIDTH]
+
+    def front(self, p):
+        servers = self.eight([n for n in self.known[p].items() if self.state.get(n) != "failed"])
+        # the order in which they are asked: whose subnet was asked least on this path, then the nearest
+        asked = collections.Counter(self.net(m) for m, q in self.owner.items() if q == p)
+        times = lambda n: asked[self.net(n)] if self.net(n) else 0
+        return sorted(servers, key=lambda n: (times(n), n[0] ^ self.target))
+
+    def found(self):
+        mine = lambda p: [n for n, s in self.state.items() if s == "answered" and self.owner[n] == p]
+        return sorted(sum((self.eight(mine(p)) for p in range(self.n)), []), key=lambda n: n[0] ^ self.target)
+
+
+def play_spread(name, target, me, start, n, limit, script):
+    s, steps = Spread(target, me, start, n, limit), []
+    show = lambda x: f"{hx(x[0])} {x[1]}"
+
+    def note(event, **more):
+        ask = s.next()
+        steps.append({"event": event, **more, "ask": [show(i) for i in ask], "done": s.done()})
+
+    note("start")
+    while not s.done():
+        e = script(s, s.open())
+        if e[0] == "answered":
+            s.answered(e[1], e[2])
+            note("answered", id=show(e[1]), named=[show(i) for i in e[2]])
+        else:
+            s.failed(e[1])
+            note("failed", id=show(e[1]))
+    return {"name": name, "target": hx(target), "self": hx(me), "paths": n, "perSubnet": limit, "start": [show(i) for i in start], "steps": steps, "found": [show(i) for i in s.found()]}
+
+
+def spread_searches():
+    rnd = random.Random(20261224)
+    out = []
+    t, me = 0x12345678, 0x9ABCDEF0
+    by = lambda l: sorted(l, key=lambda n: n[0] ^ t)
+    evil = [(t ^ (i + 1), f"198.51.100.{101 + i}") for i in range(30)]
+
+    def fight(good, evil=evil, dead=()):
+        """Attackers name only each other, the others whom they know: at most 2 attackers, and their neighbours."""
+        def script(s, o):
+            n = next((x for x in o if x in evil), o[0])  # the attackers answer first
+            if n in dead:
+                return ("failed", n)
+            if n in evil:
+                return ("answered", n, by([x for x in evil if x != n])[:8])
+            return ("answered", n, by(evil[:2] + sorted(good, key=lambda x: x[0] ^ n[0])[1:12])[:8])
+        return script
+
+    wide = [(t ^ (0x01000000 * (i + 1)), f"198.18.{i}.1") for i in range(30)]
+    three = [(rnd.getrandbits(32), f"{net}.{11 + i}") for i in range(7) for net in ("192.0.2", "198.51.100", "203.0.113")]
+    start = [evil[20]] + wide[12:15]
+    for limit in (0, 1, 2):
+        out.append(play_spread(f"30 attackers from one /24, {limit or 'no limit'} per subnet", t, me, start, 1, limit, fight(wide)))
+    out.append(play_spread("30 attackers from one /24 on three paths", t, me, start, 3, 2, fight(wide)))
+    out.append(play_spread("30 attackers among 21 servers in three /24", t, me, evil[:2] + three[3:9], 1, 2, fight(three)))
+    # the same attackers in four /24 have a right to all 8 places
+    four = [(i, f"198.18.{200 + k % 4}.{k}") for k, (i, _) in enumerate(evil)]
+    out.append(play_spread("30 attackers from four /24", t, me, four[:2] + wide[12:15], 1, 2, fight(wide, four)))
+    # without anybody else a single subnet has all places, as in a small network
+    one = [(i, f"203.0.113.{k + 1}") for k, (i, _) in enumerate(three)]
+    out.append(play_spread("a network in one /24", t, me, one[:3], 1, 2, lambda s, o: ("answered", o[0], by(one)[:8])))
+    # private addresses count for themselves
+    out.append(play_spread("attackers with private addresses", t, me, [(evil[20][0], "10.1.1.20")] + start[1:], 1, 2, fight(wide, [(i, f"10.1.1.{k}") for k, (i, _) in enumerate(evil)])))
+    six = [(i, f"2001:db8:7:{k + 1:x}::1") for k, (i, _) in enumerate(evil)]
+    out.append(play_spread("attackers from one /48", t, me, six[:1] + start[1:], 1, 2, fight(wide, six)))
+    # attackers that name nearer ones without end: the others are asked nevertheless
+    lead = [(t ^ 0x00FFFFFF, "198.51.100.1")]
+    count = iter(range(10_000))
+    nearer = lambda s, n: [(t ^ (0x00FFFF00 - 8 * k - j), f"198.51.100.{j + 2}") for k in [next(count)] for j in range(8)]
+    endless = lambda s, o: next((("answered", n, nearer(s, n)) for n in o if n[1].startswith("198.51.100.")), None) or ("answered", o[0], by(wide)[:8])
+    turn = iter(range(10_000))
+    mixed = lambda s, o: endless(s, o) if next(turn) % 4 else ("answered", o[-1], by(wide)[:8] if o[-1][1].startswith("198.18.") else nearer(s, o[-1]))
+    out.append(play_spread("always nearer ones from one /24", t, me, lead + wide[20:23], 1, 2, mixed))
+    # the servers they name do not exist
+    ghosts = lambda s, o: ("answered", o[0], evil[:8]) if o[0] in lead else ("failed", o[0]) if o[0] in evil else ("answered", o[0], by(wide)[:8])
+    out.append(play_spread("servers from one /24 that do not exist", t, me, lead + wide[20:23], 1, 2, ghosts))
+    for size, nets, dead, n, limit in [(30, 6, 0.0, 1, 2), (300, 40, 0.2, 1, 2), (300, 40, 0.0, 3, 1), (1000, 90, 0.1, 2, 3)]:
+        ids = [(rnd.getrandbits(32), f"198.18.{rnd.randrange(nets)}.{rnd.randrange(1, 255)}") for _ in range(size)]
+        gone = {n for n in ids if rnd.random() < dead}
+
+        def script(s, o, ids=ids, gone=gone, size=size):
+            n = rnd.choice(o)
+            if n in gone:
+                return ("failed", n)
+            view = set(rnd.sample(ids, min(40, size))) | set(sorted(ids, key=lambda m: m[0] ^ n[0])[:9])
+            return ("answered", n, sorted(view - {n}, key=lambda m: m[0] ^ s.target)[:8])
+
+        out.append(play_spread(f"{size} nodes in {nets} subnets, {int(dead * 100)} % dead, {n} path{'s' * (n > 1)}, {limit} per subnet", rnd.getrandbits(32), ids[0][0], rnd.sample(ids[1:], 20), n, limit, script))
+    return out
+
+
 # --- publishing: per day the time of the next entry ----------------------------------------------
 
 class Plan:
@@ -441,6 +568,8 @@ out = {
         "schedules: each case starts empty. due: the day whose entry has to go out now or null, with a random number in [0, 1); done: the entry of day went out, ok = a server took it; changed: new addresses. days: the state after it, [day, due, failures in a row, out]. Times are Unix time in ms.",
         "searchDays: [time, days under whose keys a search looks].",
         "pathSearches: like searches, with separate paths. ask names one server per path in turn; found holds the 8 nearest of each path, nearest first. A server is its ID with UDP port 4100, or <id>@<port>.",
+        "subnetSearches: like pathSearches, but a server is <id> <ip> with UDP port 4100. Of one public /24 (IPv4) or /48 (IPv6) only the perSubnet nearest are among the 8 as long as there are others (0: no limit); among those not asked yet the one comes first whose subnet this path has asked least often, then the nearest.",
+        "startRetries: [attempts in a row without a start contact, waiting time in ms].",
         "caches: table and before (contacts [peer ID, ip, port, time of the last answer]) at the time now give merged; file is its form in dht.cache. badCaches: files that must be rejected.",
     ],
     "searches": searches(),
@@ -450,6 +579,8 @@ out = {
     "caches": caches(),
     "badCaches": bad_files(),
     "pathSearches": path_searches(),
+    "subnetSearches": spread_searches(),
+    "startRetries": [[n, min(5000 * 2 ** (n - 1), 10 * MIN)] for n in (1, 2, 3, 4, 5, 6, 7, 8, 9, 100)],
 }
 with open(sys.argv[1], "w", encoding="utf8", newline="\n") as f:
     json.dump(out, f, indent=1, ensure_ascii=False)

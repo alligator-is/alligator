@@ -54,7 +54,7 @@ export async function dhtFind(s: DhtService, target: Uint8Array, o: { take?: (e:
 	dhtPrune(s);
 	const bucket = dhtCommonBits(s.table.self, target);
 	s.searches.buckets.set(bucket, s.clock());
-	const q = createDhtSearch(target, s.table.self, dhtNearest(s.table, target, DHT_BUCKET_SIZE), s.options.paths);
+	const q = createDhtSearch(target, s.table.self, dhtNearest(s.table, target, DHT_BUCKET_SIZE), s.options.paths, s.options.perSubnet);
 	const query = { kind: o.take ? ("find_value" as const) : ("find_node" as const), target };
 	const valid = (r: DhtReply) => !("entry" in r) || o.take!(r.entry);
 	// with `verify` only the answers of verified servers count

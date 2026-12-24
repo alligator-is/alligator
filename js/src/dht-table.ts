@@ -12,7 +12,7 @@
  *
  * Same in Go (`dht_table.go`) and Rust (`dht_table.rs`), checked with vectors/dht-table.json.
  */
-import { equalBytes } from "./bytes.ts";
+import { equalBytes, toHex } from "./bytes.ts";
 import { ipScope } from "./lookup.ts";
 
 /** Contacts per bucket (k). */
@@ -114,16 +114,29 @@ export function dhtUsable(t: DhtTable, node: DhtNode): DhtNode | undefined {
 	return scope === "public" || (scope === "lan" && t.lan) || (scope === "loopback" && t.loopback) ? n : undefined;
 }
 
-/** Same /24 (IPv4) or /48 (IPv6)? */
-function sameSubnet(a: Uint8Array, b: Uint8Array): boolean {
-	const n = a.length === 4 ? 3 : 6;
-	return a.length === b.length && equalBytes(a.subarray(0, n), b.subarray(0, n));
+/** The /24 (IPv4) or /48 (IPv6) of a public address, for `perSubnet`; undefined: not limited. */
+export function dhtSubnet(ip: Uint8Array): string | undefined {
+	return ipScope(ip) === "public" ? toHex(ip.subarray(0, ip.length === 4 ? 3 : 6)) : undefined;
+}
+
+/** Splits a list, nearest first: `rest` are those beyond `perSubnet` of one public subnet (0: nobody). */
+export function dhtSpread<T>(list: T[], ip: (x: T) => Uint8Array, perSubnet: number): { first: T[]; rest: T[] } {
+	const counts = new Map<string, number>();
+	const out: { first: T[]; rest: T[] } = { first: [], rest: [] };
+	for (const x of list) {
+		const subnet = perSubnet > 0 ? dhtSubnet(ip(x)) : undefined;
+		const n = subnet === undefined ? 0 : (counts.get(subnet) ?? 0);
+		if (subnet !== undefined) counts.set(subnet, n + 1);
+		(subnet === undefined || n < perSubnet ? out.first : out.rest).push(x);
+	}
+	return out;
 }
 
 /** Is there room for the address of `n` under `perSubnet`? The node's own ID does not count. */
 function subnetHasRoom(t: DhtTable, b: DhtBucket, n: DhtNode): boolean {
-	if (t.perSubnet === 0 || ipScope(n.ip) !== "public") return true;
-	const inSubnet = (c: DhtTableContact) => sameSubnet(c.node.ip, n.ip) && !equalBytes(c.node.id, n.id);
+	const subnet = dhtSubnet(n.ip);
+	if (t.perSubnet === 0 || subnet === undefined) return true;
+	const inSubnet = (c: DhtTableContact) => dhtSubnet(c.node.ip) === subnet && !equalBytes(c.node.id, n.id);
 	return b.contacts.filter(inSubnet).length + b.replacements.filter(inSubnet).length < t.perSubnet;
 }
 
@@ -226,15 +239,20 @@ export function dhtRemove(t: DhtTable, id: Uint8Array): DhtNode | undefined {
 	return moveUp(t, b);
 }
 
-/** The up to `n` contacts closest to `target`, closest first; replacements do not count. */
+const contactsByDistance = (t: DhtTable, target: Uint8Array) => t.buckets.flatMap((b) => b.contacts.map((c) => c.node)).sort((a, b) => dhtCompareDistance(target, a.id, b.id));
+
+/**
+ * The up to `n` contacts closest to `target`, closest first, but those beyond `perSubnet` of one
+ * public subnet only after all others: `perSubnet` holds per bucket, and near the own ID one subnet
+ * could fill many of them.
+ */
 export function dhtNearest(t: DhtTable, target: Uint8Array, n: number): DhtNode[] {
-	const all = t.buckets.flatMap((b) => b.contacts.map((c) => c.node));
-	return all.sort((a, b) => dhtCompareDistance(target, a.id, b.id)).slice(0, n);
+	const { first, rest } = dhtSpread(contactsByDistance(t, target), (x) => x.ip, t.perSubnet);
+	return [...first, ...rest].slice(0, n);
 }
 
-/** How many contacts are closer to `target` than the node itself (for `far`, dht-store.ts). */
+/** How many contacts are closer to `target` than the node itself, of one public subnet at most `perSubnet` (for `far`, dht-store.ts). */
 export function dhtCloserCount(t: DhtTable, target: Uint8Array): number {
-	let n = 0;
-	for (const b of t.buckets) for (const c of b.contacts) if (dhtCompareDistance(target, c.node.id, t.self) < 0) n++;
-	return n;
+	const closer = contactsByDistance(t, target).filter((x) => dhtCompareDistance(target, x.id, t.self) < 0);
+	return dhtSpread(closer, (x) => x.ip, t.perSubnet).first.length;
 }

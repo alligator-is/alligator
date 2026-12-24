@@ -14,9 +14,11 @@
 
 /** An entry goes out again after ¾ of its `ttl`. */
 export const DHT_PUBLISH_MS = 2_700_000;
-/** First and longest waiting time after a failure, of publishing and of the start contacts. */
+/** First and longest waiting time after a failure of publishing. */
 export const DHT_RETRY_MIN_MS = 60_000;
 export const DHT_RETRY_MAX_MS = 600_000;
+/** First waiting time when no start contact has answered: in a network that starts all at once, they may only be a little late. */
+export const DHT_START_RETRY_MS = 5_000;
 const DAY_MS = 86_400_000;
 /** The entry of tomorrow goes out in the last hour of a day; yesterday is searched in the first one. */
 export const DHT_DAY_OVERLAP_MS = 3_600_000;
@@ -26,6 +28,9 @@ export type DhtSchedule = Map<number, { due: number; fails: number; out: boolean
 
 /** Waiting time after `fails` failures in a row (from 1): 1, 2, 4, 8, 10, 10 … min. */
 export const dhtRetryMs = (fails: number): number => Math.min(DHT_RETRY_MIN_MS * 2 ** Math.min(fails - 1, 10), DHT_RETRY_MAX_MS);
+
+/** Waiting time after `fails` attempts in a row without a start contact (from 1): 5, 10, 20, 40 s … 10 min. */
+export const dhtStartRetryMs = (fails: number): number => Math.min(DHT_START_RETRY_MS * 2 ** Math.min(fails - 1, 10), DHT_RETRY_MAX_MS);
 
 /** Day of the DHT: `floor(Unix time / 86400)`. */
 export const dhtDay = (nowMs: number): number => Math.floor(nowMs / DAY_MS);

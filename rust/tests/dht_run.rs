@@ -280,7 +280,8 @@ async fn new_addresses_and_the_latest_record() {
 
 #[tokio::test]
 async fn a_network_that_grows_quickly() {
-    let now = Arc::new(AtomicU64::new(now_ms()));
+    // noon: in the last hour of a day the entry of tomorrow goes out too (DX3)
+    let now = Arc::new(AtomicU64::new(u64::from(DAY) * 24 * HOUR + 12 * HOUR));
     let clocked = |n: u8| {
         let now = now.clone();
         DhtServiceOptions {
@@ -406,7 +407,7 @@ async fn a_restart_only_with_dht_cache() {
 }
 
 #[tokio::test]
-async fn without_a_contact_again_after_a_minute() {
+async fn without_a_contact_again_after_5_seconds() {
     let (ms, server) = (
         Arc::new(AtomicU64::new(0)),
         Arc::new(AtomicBool::new(false)),
@@ -434,10 +435,10 @@ async fn without_a_contact_again_after_a_minute() {
         sleep(20).await;
     }
     let a = a.expect("the port is free again");
-    ms.store(59_999, SeqCst);
+    ms.store(4_999, SeqCst);
     sleep(200).await;
-    assert_eq!(state(&b).0, DHT_ALONE, "before a minute");
-    ms.store(60_000, SeqCst);
+    assert_eq!(state(&b).0, DHT_ALONE, "before 5 s");
+    ms.store(5_000, SeqCst);
     until("ready", || async { state(&b).0 == DHT_READY }).await;
     sleep(100).await;
     assert_eq!(dht_status(&a).contacts, 0, "a client names itself nowhere");

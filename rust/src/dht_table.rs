@@ -13,6 +13,7 @@
 //! Same as js/src/dht-table.ts and go/dht_table.go, checked with vectors/dht-table.json.
 
 use std::cmp::Ordering;
+use std::collections::HashMap;
 use std::net::IpAddr;
 
 use crate::identity::PeerId;
@@ -138,23 +139,44 @@ pub fn dht_usable(t: &DhtTable, node: &DhtNode) -> Option<DhtNode> {
     allowed.then_some(n)
 }
 
-/// Same /24 (IPv4) or /48 (IPv6)?
-fn same_subnet(a: IpAddr, b: IpAddr) -> bool {
-    match (a, b) {
-        (IpAddr::V4(a), IpAddr::V4(b)) => a.octets()[..3] == b.octets()[..3],
-        (IpAddr::V6(a), IpAddr::V6(b)) => a.octets()[..6] == b.octets()[..6],
-        _ => false,
+/// The /24 (IPv4) or /48 (IPv6) of a public address, for `per_subnet`; `None`: not limited.
+pub(crate) fn dht_subnet(ip: IpAddr) -> Option<Vec<u8>> {
+    if ip_scope(ip) != SCOPE_PUBLIC {
+        return None;
     }
+    Some(match ip {
+        IpAddr::V4(a) => a.octets()[..3].to_vec(),
+        IpAddr::V6(a) => a.octets()[..6].to_vec(),
+    })
+}
+
+/// Splits a list, nearest first: the second part are those beyond `per_subnet` of one public subnet
+/// (0: nobody).
+pub(crate) fn dht_spread<T>(
+    list: impl IntoIterator<Item = T>,
+    ip: impl Fn(&T) -> IpAddr,
+    per_subnet: usize,
+) -> (Vec<T>, Vec<T>) {
+    let mut counts: HashMap<Vec<u8>, usize> = HashMap::new();
+    list.into_iter().partition(|x| {
+        let subnet = dht_subnet(ip(x)).filter(|_| per_subnet > 0);
+        subnet.is_none_or(|subnet| {
+            let n = counts.entry(subnet).or_default();
+            *n += 1;
+            *n <= per_subnet
+        })
+    })
 }
 
 /// Is there room for the address of `n` under `per_subnet`? The node's own ID does not
 /// count.
 fn subnet_has_room(per_subnet: usize, b: &DhtBucket, n: &DhtNode) -> bool {
-    if per_subnet == 0 || ip_scope(n.ip) != SCOPE_PUBLIC {
+    let subnet = dht_subnet(n.ip);
+    if per_subnet == 0 || subnet.is_none() {
         return true;
     }
     let all = b.contacts.iter().chain(&b.replacements);
-    let others = all.filter(|c| same_subnet(c.node.ip, n.ip) && c.node.id != n.id);
+    let others = all.filter(|c| dht_subnet(c.node.ip) == subnet && c.node.id != n.id);
     others.count() < per_subnet
 }
 
@@ -269,18 +291,27 @@ pub fn dht_remove(t: &mut DhtTable, id: &[u8]) -> Option<DhtNode> {
     move_up(t.options.per_subnet, b, None)
 }
 
-/// The up to `n` contacts closest to `target`, closest first; replacements do not count.
-pub fn dht_nearest(t: &DhtTable, target: &[u8], n: usize) -> Vec<DhtNode> {
+/// All contacts, closest to `target` first; replacements do not count.
+fn by_distance<'a>(t: &'a DhtTable, target: &[u8]) -> Vec<&'a DhtNode> {
     let contacts = t.buckets.iter().flat_map(|b| &b.contacts);
     let mut all: Vec<&DhtNode> = contacts.map(|c| &c.node).collect();
     all.sort_by(|a, b| dht_compare_distance(target, &a.id, &b.id));
-    all.into_iter().take(n).cloned().collect()
+    all
 }
 
-/// How many contacts are closer to `target` than the node itself (for `Far`, dht_store.rs).
+/// The up to `n` contacts closest to `target`, closest first, but those beyond `per_subnet` of one
+/// public subnet only after all others: `per_subnet` holds per bucket, and near the own ID one
+/// subnet could fill many of them.
+pub fn dht_nearest(t: &DhtTable, target: &[u8], n: usize) -> Vec<DhtNode> {
+    let all = by_distance(t, target);
+    let (first, rest) = dht_spread(all, |x| x.ip, t.options.per_subnet);
+    first.into_iter().chain(rest).take(n).cloned().collect()
+}
+
+/// How many contacts are closer to `target` than the node itself, of one public subnet at most
+/// `per_subnet` (for `Far`, dht_store.rs).
 pub fn dht_closer_count(t: &DhtTable, target: &[u8]) -> usize {
-    let contacts = t.buckets.iter().flat_map(|b| &b.contacts);
-    contacts
-        .filter(|c| dht_compare_distance(target, &c.node.id, &t.self_id).is_lt())
-        .count()
+    let mut all = by_distance(t, target);
+    all.retain(|x| dht_compare_distance(target, &x.id, &t.self_id).is_lt());
+    dht_spread(all, |x| x.ip, t.options.per_subnet).0.len()
 }

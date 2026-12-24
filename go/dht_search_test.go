@@ -6,6 +6,7 @@ package alligator
 import (
 	"bytes"
 	"encoding/hex"
+	"net"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -27,8 +28,19 @@ type dhtSearchVectors struct {
 			Done       bool
 		}
 	}
-	Buckets   [][]any
-	Schedules []struct {
+	SubnetSearches []struct {
+		Name, Target, Self string
+		Paths, PerSubnet   int
+		Start, Found       []string
+		Steps              []struct {
+			Event, ID  string
+			Named, Ask []string
+			Done       bool
+		}
+	}
+	StartRetries [][2]int
+	Buckets      [][]any
+	Schedules    []struct {
 		Name  string
 		Steps []struct {
 			Event  string
@@ -89,7 +101,7 @@ func TestDHTSearchVectors(t *testing.T) {
 		t.Fatal("no vectors")
 	}
 	for _, c := range append(v.Searches, v.PathSearches...) {
-		s := NewDHTSearch(unhexT(t, c.Target), unhexT(t, c.Self), nodes(c.Start), c.Paths)
+		s := NewDHTSearch(unhexT(t, c.Target), unhexT(t, c.Self), nodes(c.Start), c.Paths, 0)
 		for i, st := range c.Steps {
 			switch st.Event {
 			case "answered":
@@ -110,6 +122,54 @@ func TestDHTSearchVectors(t *testing.T) {
 		got := DHTBucketTarget(self, bucket, unhexT(t, b[2].(string)))
 		if hex.EncodeToString(got) != b[3] || DHTCommonBits(self, got) != bucket {
 			t.Errorf("target in bucket %d: %x, want %v", bucket, got, b[3])
+		}
+	}
+}
+
+// Few of one subnet: attackers with many IDs near the target do not take every place (DX1).
+func TestDHTSubnetVectors(t *testing.T) {
+	node := func(text string) DHTNode { // "<id> <ip>"
+		id, ip, _ := strings.Cut(text, " ")
+		addr := net.ParseIP(ip)
+		if v4 := addr.To4(); v4 != nil {
+			addr = v4
+		}
+		b := unhexT(t, id)
+		return DHTNode{ID: b, PeerID: PeerID(b), IP: addr, Port: 4100}
+	}
+	nodes := func(texts []string) []DHTNode {
+		var out []DHTNode
+		for _, x := range texts {
+			out = append(out, node(x))
+		}
+		return out
+	}
+	texts := func(nodes []DHTNode) []string {
+		out := []string{}
+		for _, n := range nodes {
+			out = append(out, hex.EncodeToString(n.ID)+" "+n.IP.String())
+		}
+		return out
+	}
+	v := dhtSearchVector(t)
+	if len(v.SubnetSearches) == 0 {
+		t.Fatal("no vectors")
+	}
+	for _, c := range v.SubnetSearches {
+		s := NewDHTSearch(unhexT(t, c.Target), unhexT(t, c.Self), nodes(c.Start), c.Paths, c.PerSubnet)
+		for i, st := range c.Steps {
+			switch st.Event {
+			case "answered":
+				DHTSearchAnswered(s, node(st.ID), nodes(st.Named))
+			case "failed":
+				DHTSearchFailed(s, node(st.ID))
+			}
+			if ask, done := texts(DHTSearchNext(s)), DHTSearchDone(s); !slices.Equal(ask, st.Ask) || done != st.Done {
+				t.Errorf("%s, step %d: ask %v, done %v; want %v, %v", c.Name, i, ask, done, st.Ask, st.Done)
+			}
+		}
+		if found := texts(DHTSearchFound(s)); !slices.Equal(found, c.Found) {
+			t.Errorf("%s: found %v, want %v", c.Name, found, c.Found)
 		}
 	}
 }
@@ -156,6 +216,9 @@ func TestDHTScheduleVectors(t *testing.T) {
 		waits = append(waits, DHTRetry(n)/time.Minute)
 	}
 	wantEqual(t, "waiting times", waits, []time.Duration{1, 2, 4, 8, 10, 10, 10})
+	for _, x := range v.StartRetries {
+		wantEqual(t, "waiting time without a start contact", DHTStartRetry(x[0]).Milliseconds(), int64(x[1]))
+	}
 }
 
 func TestDHTCacheVectors(t *testing.T) {

@@ -17,10 +17,12 @@ import "time"
 const (
 	// DHTPublishEvery: an entry goes out again after ¾ of its ttl.
 	DHTPublishEvery = 45 * time.Minute
-	// DHTRetryMin and DHTRetryMax: first and longest waiting time after a failure, of publishing
-	// and of the start contacts.
+	// DHTRetryMin and DHTRetryMax: first and longest waiting time after a failure of publishing.
 	DHTRetryMin = time.Minute
 	DHTRetryMax = 10 * time.Minute
+	// DHTStartRetryMin: first waiting time when no start contact has answered: in a network that
+	// starts all at once, they may only be a little late.
+	DHTStartRetryMin = 5 * time.Second
 	// DHTDayOverlap: the entry of tomorrow goes out in the last hour of a day; yesterday is
 	// searched in the first one.
 	DHTDayOverlap = time.Hour
@@ -41,6 +43,12 @@ type DHTSchedule map[uint32]DHTPlanned
 // DHTRetry is the waiting time after fails failures in a row (from 1): 1, 2, 4, 8, 10, 10 … min.
 func DHTRetry(fails int) time.Duration {
 	return min(DHTRetryMin<<min(max(fails-1, 0), 10), DHTRetryMax)
+}
+
+// DHTStartRetry is the waiting time after fails attempts in a row without a start contact (from
+// 1): 5, 10, 20, 40 s … 10 min.
+func DHTStartRetry(fails int) time.Duration {
+	return min(DHTStartRetryMin<<min(max(fails-1, 0), 10), DHTRetryMax)
 }
 
 // DHTDay is the day of the DHT: floor(Unix time / 86400).

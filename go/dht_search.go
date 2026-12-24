@@ -10,6 +10,9 @@ package alligator
 //   - In play on a path are always the DHTSearchWidth nearest servers that have not failed and
 //     that no other path has asked. Those not asked yet are asked, nearest first, with at most
 //     DHTAlpha open requests per path.
+//   - Of one public /24 (IPv4) or /48 (IPv6) only the perSubnet nearest are among them as long as
+//     there are servers from elsewhere, and whoever is from a subnet asked less often comes first.
+//     Otherwise attackers with many IDs near the target, but few networks, would take every place.
 //   - A path ends when all servers in play have answered: nobody has named a nearer one. The
 //     search ends with its last path.
 //   - A path asks each server at most once, under the address it heard first. The same server
@@ -20,6 +23,7 @@ package alligator
 
 import (
 	"bytes"
+	"net"
 	"slices"
 )
 
@@ -53,15 +57,17 @@ type dhtPath struct {
 	requests int
 }
 
-// DHTSearch is a search: its target, the own node ID and its paths.
+// DHTSearch is a search: its target, the own node ID, how many servers of one subnet come first
+// (0: all) and its paths.
 type DHTSearch struct {
 	Target, Self []byte
+	PerSubnet    int
 	paths        []*dhtPath
 }
 
 // NewDHTSearch starts a search with contacts from the table on so many paths (at least one).
-func NewDHTSearch(target, self []byte, start []DHTNode, paths int) *DHTSearch {
-	s := &DHTSearch{Target: target, Self: self}
+func NewDHTSearch(target, self []byte, start []DHTNode, paths, perSubnet int) *DHTSearch {
+	s := &DHTSearch{Target: target, Self: self, PerSubnet: perSubnet}
 	for range max(paths, 1) {
 		s.paths = append(s.paths, &dhtPath{})
 	}
@@ -118,15 +124,53 @@ func dhtSearchDrop(s *DHTSearch, p *dhtPath, drop func(dhtSearchServer) bool) {
 	}
 }
 
-// dhtInPlay returns the indexes of the nearest servers of a path that have not failed.
-func dhtInPlay(p *dhtPath) []int {
-	var out []int
+// dhtSubnetOf returns the subnet whose servers are limited; "": this one counts for itself.
+func dhtSubnetOf(s *DHTSearch, n DHTNode) string {
+	if s.PerSubnet == 0 {
+		return ""
+	}
+	return dhtSubnet(n.IP)
+}
+
+// dhtBest returns the indexes of the first DHTSearchWidth servers of a path that take part,
+// nearest first: those beyond PerSubnet of a subnet come after all others.
+func dhtBest(s *DHTSearch, p *dhtPath, takes func(dhtSearchState) bool) []int {
+	var all []int
 	for i, x := range p.servers {
-		if x.state != dhtServerFailed && len(out) < DHTSearchWidth {
-			out = append(out, i)
+		if takes(x.state) {
+			all = append(all, i)
 		}
 	}
-	return out
+	first, rest := dhtSpread(all, func(i int) net.IP { return p.servers[i].node.IP }, s.PerSubnet)
+	all = append(first, rest...)
+	return all[:min(len(all), DHTSearchWidth)]
+}
+
+func dhtInPlay(s *DHTSearch, p *dhtPath) []int {
+	return dhtBest(s, p, func(x dhtSearchState) bool { return x != dhtServerFailed })
+}
+
+// dhtChoose returns the index of the server a path asks next, or -1: from the subnet it has asked
+// least often, then the nearest.
+func dhtChoose(s *DHTSearch, p *dhtPath) int {
+	asked := map[string]int{}
+	for _, x := range p.servers {
+		if subnet := dhtSubnetOf(s, x.node); subnet != "" && x.state != dhtServerNew {
+			asked[subnet]++
+		}
+	}
+	times := func(i int) int { return asked[dhtSubnetOf(s, p.servers[i].node)] }
+	next := -1
+	for _, i := range dhtInPlay(s, p) {
+		if p.servers[i].state != dhtServerNew {
+			continue
+		}
+		// a lower index is nearer
+		if next < 0 || times(i) < times(next) || times(i) == times(next) && i < next {
+			next = i
+		}
+	}
+	return next
 }
 
 func dhtOpenRequests(p *dhtPath) int {
@@ -148,18 +192,16 @@ func dhtPathNext(s *DHTSearch, p *dhtPath) (DHTNode, bool) {
 	if dhtOpenRequests(p) >= DHTAlpha || dhtPathSpent(s, p) {
 		return DHTNode{}, false
 	}
-	for _, i := range dhtInPlay(p) {
-		if p.servers[i].state != dhtServerNew {
-			continue
-		}
-		p.servers[i].state = dhtServerAsked
-		p.requests++
-		n := p.servers[i].node
-		// from now on it belongs to this path alone
-		dhtSearchDrop(s, p, func(x dhtSearchServer) bool { return dhtSameServer(x.node, n) })
-		return n, true
+	i := dhtChoose(s, p)
+	if i < 0 {
+		return DHTNode{}, false
 	}
-	return DHTNode{}, false
+	p.servers[i].state = dhtServerAsked
+	p.requests++
+	n := p.servers[i].node
+	// from now on it belongs to this path alone
+	dhtSearchDrop(s, p, func(x dhtSearchServer) bool { return dhtSameServer(x.node, n) })
+	return n, true
 }
 
 // DHTSearchNext returns whom to ask now, one per path in turn; they count as asked from here on.
@@ -219,23 +261,19 @@ func DHTSearchFailed(s *DHTSearch, n DHTNode) {
 // not count.
 func DHTSearchDone(s *DHTSearch) bool {
 	return !slices.ContainsFunc(s.paths, func(p *dhtPath) bool {
-		waits := slices.ContainsFunc(dhtInPlay(p), func(i int) bool { return p.servers[i].state != dhtServerAnswered })
+		waits := slices.ContainsFunc(dhtInPlay(s, p), func(i int) bool { return p.servers[i].state != dhtServerAnswered })
 		return waits && (!dhtPathSpent(s, p) || dhtOpenRequests(p) > 0)
 	})
 }
 
-// DHTSearchFound returns the servers that have answered, of each path the 8 nearest; nearest
-// first. All of them store an entry: with the 8 nearest over all paths, a path of attackers could
-// take every place.
+// DHTSearchFound returns the servers that have answered, of each path the 8 nearest (with the same
+// rule for subnets); nearest first. All of them store an entry: with the 8 nearest over all paths,
+// a path of attackers could take every place.
 func DHTSearchFound(s *DHTSearch) []DHTNode {
 	var out []DHTNode
 	for _, p := range s.paths {
-		n := 0
-		for _, x := range p.servers {
-			if x.state == dhtServerAnswered && n < DHTSearchWidth {
-				out = append(out, x.node)
-				n++
-			}
+		for _, i := range dhtBest(s, p, func(x dhtSearchState) bool { return x == dhtServerAnswered }) {
+			out = append(out, p.servers[i].node)
 		}
 	}
 	slices.SortFunc(out, func(a, b DHTNode) int { return DHTCompareDistance(s.Target, a.ID, b.ID) })

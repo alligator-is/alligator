@@ -14,9 +14,12 @@ use std::collections::BTreeMap;
 
 /// An entry goes out again after ¾ of its `ttl`.
 pub const DHT_PUBLISH_MS: u64 = 45 * 60_000;
-/// First and longest waiting time after a failure, of publishing and of the start contacts.
+/// First and longest waiting time after a failure of publishing.
 pub const DHT_RETRY_MIN_MS: u64 = 60_000;
 pub const DHT_RETRY_MAX_MS: u64 = 600_000;
+/// First waiting time when no start contact has answered: in a network that starts all at once,
+/// they may only be a little late.
+pub const DHT_START_RETRY_MS: u64 = 5_000;
 /// The entry of tomorrow goes out in the last hour of a day; yesterday is searched in the first
 /// one.
 pub const DHT_DAY_OVERLAP_MS: u64 = 3_600_000;
@@ -37,6 +40,12 @@ pub type DhtSchedule = BTreeMap<u32, DhtPlanned>;
 /// Waiting time after `fails` failures in a row (from 1): 1, 2, 4, 8, 10, 10 … min.
 pub fn dht_retry_ms(fails: u32) -> u64 {
     (DHT_RETRY_MIN_MS << fails.saturating_sub(1).min(10)).min(DHT_RETRY_MAX_MS)
+}
+
+/// Waiting time after `fails` attempts in a row without a start contact (from 1): 5, 10, 20, 40 s
+/// … 10 min.
+pub fn dht_start_retry_ms(fails: u32) -> u64 {
+    (DHT_START_RETRY_MS << fails.saturating_sub(1).min(10)).min(DHT_RETRY_MAX_MS)
 }
 
 /// The day of the DHT: `floor(Unix time / 86400)`.

@@ -18,7 +18,7 @@ use crate::dht_entry::{create_dht_entry, dht_target};
 use crate::dht_lookup::dht_find;
 use crate::dht_message::{DhtQuery, DhtReply};
 use crate::dht_schedule::{
-    DhtSchedule, dht_retry_ms, dht_schedule_changed, dht_schedule_done, dht_schedule_due,
+    DhtSchedule, dht_schedule_changed, dht_schedule_done, dht_schedule_due, dht_start_retry_ms,
 };
 use crate::dht_search::dht_bucket_target;
 use crate::dht_service::{
@@ -243,7 +243,7 @@ async fn tick(r: &DhtRun) -> bool {
         ask_start(r).await;
         let mut st = lock(r);
         st.fails += 1;
-        st.retry = clock(s) + dht_retry_ms(st.fails);
+        st.retry = clock(s) + dht_start_retry_ms(st.fails);
     }
     let contacts = count(s) > 0;
     let fresh = {
