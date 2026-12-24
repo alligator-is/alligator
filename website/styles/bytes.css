@@ -1,0 +1,85 @@
+/* Byte layouts of the specification (lib/bytes.ts): one bar per row, parts as wide as their bytes. */
+.bytes {
+	display: grid;
+	gap: 1.1rem;
+	margin: 1.4em 0;
+	padding: 1rem 1.1rem;
+	background: var(--sunken);
+	border: 1px solid var(--border);
+	border-radius: var(--radius);
+}
+
+.bytes-label {
+	margin-bottom: 0.35rem;
+	font-size: 0.875rem;
+	font-weight: 650;
+	color: var(--strong);
+}
+
+.bytes-bar {
+	display: flex;
+	gap: 2px;
+	min-width: 0.5rem;
+	height: 1.6rem;
+	overflow: hidden;
+	border-radius: 6px;
+}
+
+.bytes-part {
+	flex-basis: 0;
+	min-width: 3px;
+}
+
+.bytes .bytes-legend {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 0.2rem 1.1rem;
+	margin: 0.45rem 0 0;
+	padding: 0;
+	list-style: none;
+	font-size: 0.8rem;
+	color: var(--muted);
+}
+
+.bytes .bytes-legend li {
+	display: flex;
+	align-items: center;
+	gap: 0.4rem;
+	margin: 0;
+}
+
+.bytes-legend b {
+	font-family: var(--mono);
+	font-weight: 600;
+	color: var(--text);
+}
+
+.bytes-swatch {
+	width: 0.7rem;
+	height: 0.7rem;
+	border-radius: 3px;
+}
+
+.bytes-tone-0 {
+	background: #a3e05a;
+}
+
+.bytes-tone-1 {
+	background: #5fbfa0;
+}
+
+.bytes-tone-2 {
+	background: #7ea6e0;
+}
+
+.bytes-tone-3 {
+	background: #d9b45a;
+}
+
+.bytes-tone-4 {
+	background: #8a9b90;
+}
+
+.bytes-tone-5 {
+	background: #c98bd0;
+}
