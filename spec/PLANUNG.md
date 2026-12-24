@@ -6234,6 +6234,17 @@ Erster Lauf auf GitHub (2026-12-22, nach dem ersten Push von `master`): TS und A
   (11) `dht-run`, der Client kennt alle Server (auf GitHub unter macOS rot): Lernt er sie nicht gleich am Anfang kennen,
   sucht er nach 5 s noch einmal (2.4), der Go-Test wartete nur 4 s. Mit fester Reihenfolge 12 von 12 rot, mit 20 s wie
   in Rust 12 von 12 grün.
+- **CI19 Zwei Läufe auf GitHub rot, beide Male nur der Test (2026-12-24):** b5e603a und 7bc4b16 änderten nur Texte und
+  Website. (1) `dht_kept` in Rust: Der Test startete die Server neu, sobald der Knoten veröffentlicht hatte, dessen Runde
+  lief aber noch. Bleibt dabei eine Anfrage ohne Antwort, ist das ein Zeichen (KU1), und der Knoten sieht zu Recht früher
+  nach. Mit Absicht abgeschnitten 6 von 6 rot, nach einer abgewarteten Runde 0 von 6; der Test wartet jetzt. Go und
+  TypeScript leeren nur den Speicher und haben das Problem nicht. (2) `TestIGDControl` in Go unter Windows: `fmt.Sprint`
+  mit einem leeren `*url.URL` greift auf `nil` zu; `fmt` fängt das still ab. Windows legt den Bericht darüber auf den Stack
+  der Goroutine (hier rund 6 KB frei). Auf dem Rechner der CI ragte er darüber hinaus, vermutlich wegen großer
+  Vektorregister, und Go 1.27 bricht dann mit `exception dispatched below goroutine stack bottom` ab. Mit einer Go-Laufzeit,
+  die jeden solchen Zugriff mitschreibt, war es die einzige Stelle in allen Go-Tests; jetzt keine mehr. Dasselbe könnte
+  einem Dienst passieren, dessen Methode unter Windows auf `nil` zugreift: Statt `ERROR 500` endet dann der ganze Prozess.
+  Das liegt an der Go-Laufzeit, der Knoten kann es nicht abfangen.
 
 ### AT1 Große Dateien aufgeteilt (erledigt 2026-12-22)
 

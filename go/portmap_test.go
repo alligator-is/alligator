@@ -544,7 +544,13 @@ func TestIGDControl(t *testing.T) {
 	check := func(services, base, service, control string) {
 		t.Helper()
 		u, s, ok := igdControl(igdDescription(services, base), at)
-		if got := fmt.Sprint(u); ok != (service != "") || s != service || (ok && got != control) {
+		// Printing a nil *url.URL faults, and fmt hides it; on Windows with large vector registers the
+		// report of the fault may not fit on the stack of a goroutine, and the runtime gives up.
+		got := ""
+		if u != nil {
+			got = u.String()
+		}
+		if ok != (service != "") || s != service || got != control {
 			t.Errorf("%s %s: got %v %s %s", services, base, ok, s, got)
 		}
 	}

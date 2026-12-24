@@ -110,13 +110,21 @@ async fn owner(timeout: Option<Duration>, more: &[u16]) -> Owner {
     };
     let c = start_dht_run(start_dht(service).unwrap(), options);
     until("published", || dht_run_status(&c).published == 2).await;
-    Owner {
+    let o = Owner {
         a,
         b,
         c,
         ms,
         rounds,
-    }
+    };
+    settled(&o).await;
+    o
+}
+
+/// Waits until the round that has published is over. A server that goes away before does not answer
+/// its last request, and that is a sign: the owner looks sooner.
+async fn settled(o: &Owner) {
+    set(o, o.ms.load(SeqCst)).await;
 }
 
 /// Sets the clock and waits until the loop has done a whole round with it.
@@ -139,6 +147,7 @@ async fn servers_that_have_lost_its_entry() {
         assert_eq!((stored(&o.a), stored(&o.b)), (0, 0), "not before {at}");
         o.ms.store(at, SeqCst);
         until("published again", || (stored(&o.a), stored(&o.b)) == (1, 1)).await;
+        settled(&o).await;
     }
     restart(&mut o.a, 1, &ms).await;
     at += 960_000;
