@@ -761,3 +761,5 @@ Phase 3b (Admin-API, Schritte in PLANUNG.md, Abschnitt 5b):
 - Erledigt: Die Kette der Rechte ist gezeichnet: N vertraut dem Root, der Root stellt A ein Token aus, A
   nennt N beim ersten Kontakt nur die Referenz, N holt das Token, prüft es und lässt den Aufruf zu; danach
   kostet das Token je Verbindung nur 17 Byte. SPEC 0.QQQ.
+- Erledigt: Der Vergleich mit 1.x hat Balken: Handshake von 1.x, `classic` und `pq` nebeneinander und die
+  Zusatzkosten für drei Nachrichten, 102 Byte in 1.x gegen 18 Byte gebündelt in v2. SPEC 0.QQQ.

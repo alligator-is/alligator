@@ -2864,6 +2864,20 @@ Alligator v2 ist mit 1.x nicht kompatibel. Alligator 1.x (zuletzt Version 1.2.2)
 unterstützt: Seine Versionen sind auf npm als veraltet markiert, sein Repository ist archiviert.
 Die Pakete von v2 beginnen deshalb mit 2.0.0.
 
+Handshake und Zusatzkosten im Vergleich. Bei 1.x kommt zum Handshake noch das ganze Manifest
+dazu, bei jeder Verbindung; seine Größe hängt von den Methoden ab und fehlt darum hier:
+
+```
+1.x: SHS (~320 Byte, ohne Manifest) | SHS: 320
+v2 classic (222 Byte) | Nachricht 1: 151 | Nachricht 2: 67 | Längenpräfixe: 4
+v2 pq (4720 Byte) | Nachricht 1: 2465 | Nachricht 2: 2251 | Längenpräfixe: 4
+```
+
+```
+1.x: drei Nachrichten in drei Chunks (102 Byte) | Box-Stream: 34 | Box-Stream: 34 | Box-Stream: 34
+v2: drei Nachrichten in einem Paket (18 Byte) | Länge: 2 | MAC: 16
+```
+
 ## 11. Verwaltung
 
 Verwaltet wird ein Netz mit dem Befehl `alligator` (ein Programm in Rust, seit 0.53;

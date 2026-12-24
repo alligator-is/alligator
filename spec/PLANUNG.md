@@ -6812,7 +6812,8 @@ weil danach Projekte mit erratbaren Schlüsseln entstünden):
 ### SG Grafiken in der Spezifikation (2026-12-24, SPEC 0.138 bis 0.QQQ)
 
 **Wunsch des Nutzers:** „kann man die spezifikation noch schönner machen z.b mit diagrammen“, „auch mit
-css“, „protokol wie viel bites das braucht header und so“.
+css“, „protokol wie viel bites das braucht header und so“; für Relay, Padding, Rechte und den Vergleich mit 1.x:
+„alles machen“.
 
 **Erledigt:** Die Website zeichnet zwei Arten von Textblöcken aus `SPEC.md` mit HTML und CSS; auf GitHub
 bleiben sie Text:
@@ -6830,5 +6831,12 @@ bleiben sie Text:
   `PAD`, nachgerechnet mit Padmé aus 5.3.
 - Kette der Rechte (8.9, SPEC 0.QQQ): Root, Holder A und Knoten N auf ihren Lebenslinien, vom Token über
   `token-ref` im HELLO und `$token` bis zum erlaubten Aufruf, danach nur noch die Referenz.
+- Vergleich mit 1.x als Balken (10, SPEC 0.QQQ): Handshake (SHS ~320 Byte ohne Manifest, 222 und
+  4720 Byte) und Zusatzkosten für drei Nachrichten (3 × 34 Byte gegen 18 Byte).
 
-Die Übersetzungen bekommen die Balken mit ihrer nächsten Nachführung.
+Die Übersetzungen bekommen Balken und Skizzen mit ihrer nächsten Nachführung.
+
+**Offen** (Wunsch des Nutzers 2026-12-24: „kann man die text felder mit code und so mit syntax hilighting
+anzeigen lassen“): Farben für die Codeblöcke, beim Bauen der Website, ohne JavaScript im Browser. Entweder
+mit einer Bibliothek (neues Paket, braucht das Okay des Nutzers) oder mit einem kleinen eigenen Highlighter
+für die Formate der Spezifikation (Datalog, CDDL, JSON, Pseudocode). Der Nutzer entscheidet noch.
