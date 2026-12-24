@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Alligator v2</title>
-<meta name="claude:search" content="Zusammenfassung der Protokoll-Spezifikation Alligator v2, Entwurf 0.134: ein sicheres Peer-to-Peer-RPC-Protokoll mit Noise-Handshake, ML-KEM gegen Quantencomputer, CBOR-Frames, Biscuit-Berechtigungen und dem Verwaltungswerkzeug alligator-admin. Die Seite liest sich wie ein Fachartikel mit Ablaufdiagramm des Verbindungsaufbaus, Byte-Balken und kompakten Tabellen. Auch: Protokoll-Übersicht, Spec-Zusammenfassung, Whitepaper.">
+<meta name="claude:search" content="Zusammenfassung der Protokoll-Spezifikation Alligator v2, Entwurf 0.135: ein sicheres Peer-to-Peer-RPC-Protokoll mit Noise-Handshake, ML-KEM gegen Quantencomputer, CBOR-Frames, Biscuit-Berechtigungen und dem Verwaltungswerkzeug alligator-admin. Die Seite liest sich wie ein Fachartikel mit Ablaufdiagramm des Verbindungsaufbaus, Byte-Balken und kompakten Tabellen. Auch: Protokoll-Übersicht, Spec-Zusammenfassung, Whitepaper.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Spectral:wght@500;600&display=swap" rel="stylesheet">
@@ -85,7 +85,7 @@ footer{color:var(--mute);font-size:14px}
 
 <header class="band">
 <div class="wrap">
-<p class="meta">Protokoll-Spezifikation · Entwurf 0.134 · Stand 24. Dezember 2026 · Zusammenfassung von SPEC.md</p>
+<p class="meta">Protokoll-Spezifikation · Entwurf 0.135 · Stand 24. Dezember 2026 · Zusammenfassung von SPEC.md</p>
 <h1>Alligator v2</h1>
 <p class="lead">Ein sicheres Peer-to-Peer-RPC-Protokoll: Knoten bieten APIs an, und Berechtigungen legen fest, wer sie aufrufen darf. Es ist der Nachfolger von Alligator 1.x, wird nativ in Rust, Go und JS/TS umgesetzt und spart Traffic, wo es geht. Gegen Quantencomputer ist es standardmäßig hybrid geschützt, und Metadaten werden standardmäßig verschleiert.</p>
 
@@ -484,7 +484,7 @@ alligator token revoke &lt;datei&gt;</code></pre>
 <p style="font-size:15px">Bündelung bei 100 gleichzeitigen Aufrufen: TypeScript 1 Nachricht pro Richtung, Rust 1–2, Go 5–21. Im Profil <code>pq</code> prüfen 5 Testvektoren (<code>vectors/noise-ik-pq.json</code>) jede Sprache bytegleich, als Initiator und als Responder.</p>
 </div>
 <div>
-<h3>Was die Umsetzung gezeigt hat <span class="tag">in SPEC 0.11 bis 0.134</span></h3>
+<h3>Was die Umsetzung gezeigt hat <span class="tag">in SPEC 0.11 bis 0.135</span></h3>
 <ul style="font-size:15px">
 <li><b>Wertemodell</b> (5.4): JS kennt nur <code>number</code>. Deshalb wird 1.0 als Ganzzahl codiert, Frame-Felder gehen höchstens bis 2<sup>53</sup> − 1, und der Decoder lehnt jede nicht kanonische Form ab. Jede Sprache hat einen eigenen kleinen CBOR-Codec.</li>
 <li><b>HELLO</b>: Mit Padding sind es 498 statt 496 Byte, gemessen bestätigt.</li>
@@ -601,6 +601,7 @@ alligator token revoke &lt;datei&gt;</code></pre>
 <li><b>Eigene DHT, Start zur falschen Zeit</b> (0.131): Startete ein Knoten, solange sein Startkontakt noch allein war, kannte er eine Stunde lang nur diesen einen Server; fiel der aus, war ein Client abgeschnitten. Mit weniger als 8 Kontakten sucht er jetzt nach 5, 10, 20 … Sekunden noch einmal.</li>
 <li><b>Zähler je IP-Adresse laufen ab</b> (0.132): Für seine Grenzen merkt sich ein Knoten IP-Adressen, etwa wer sich zu oft verbindet, als Gast über sein Relay will, die DHT fragt oder falsche Einladungs-Codes schickt. Manche blieben bis zum Neustart im Arbeitsspeicher. Jetzt räumt er einmal pro Minute auf, was nichts mehr begrenzt. Die Grenzen selbst bleiben gleich: Wer gerade gebremst ist, bleibt gebremst.</li>
 <li><b>Eigene DHT in einem Netz mit NATs</b> (0.134): 21 Server in drei Sprachen, ein Relay, zwei Clients hinter je einem NAT und Angreifer in einem Container. Jeder findet jeden nur mit der Peer-ID; Clients verbinden sich über das Relay und, wenn der NAT es zulässt, danach direkt. Eine Suche kostet rund 15 KB. Dabei gefunden: Jemand mit einem einzigen /24-Netz konnte einen neuen Eintrag verschwinden lassen, weil die Grenze je Netz nicht in der Suche galt und in der Tabelle nur je Bucket. Jetzt halten 21 Server auch Angreifer aus drei /24 aus; ab vier hilft nur <code>verify</code>. Ein Knoten ohne Kontakt versucht es nach 5 Sekunden wieder statt nach einer Minute, damit ein Netz, das auf einmal startet, sofort zusammenfindet.</li>
+<li><b>Aufrufe im selben Augenblick</b> (0.135): Wählen zwei Knoten einander zugleich an, bleibt nur eine Verbindung, die andere schließt. Rund einer von 100 Aufrufen ging dabei verloren oder hing 10 s; jetzt läuft er über die andere Verbindung (0 von 23 040). In der eigenen DHT fragt ein Knoten, der Kontakte verloren hat, wieder seine Startkontakte; vorher konnten zwei Teile eines Netzes getrennt bleiben.</li>
 </ul>
 </div>
 </div>
@@ -642,7 +643,7 @@ alligator token revoke &lt;datei&gt;</code></pre>
 </ul>
 </div></section>
 
-<footer class="band"><div class="wrap">Zusammenfassung von <code>alligator/spec/SPEC.md</code>, Entwurf 0.134. Verbindlich ist die Spezifikation selbst. Gemessen sind die Größen der Handshakes in beiden Profilen (<code>classic</code> 222 bzw. 498 Byte; <code>pq</code> 4720 bzw. 4994 Byte, erster Kontakt 9632 Byte, 5906 Byte im Unit-Test) und <code>echo("hi")</code> mit 26/24 bzw. 82/82 Byte, in allen 9 Sprachkombinationen, dazu 100 × „hi“ in einem Stream mit 6 Nachrichten und 709 Byte, ein Biscuit-Token mit 319–321 Byte und seine Textform mit 521 bzw. 8948 Zeichen; die übrigen Zahlen sind berechnet.</div></footer>
+<footer class="band"><div class="wrap">Zusammenfassung von <code>alligator/spec/SPEC.md</code>, Entwurf 0.135. Verbindlich ist die Spezifikation selbst. Gemessen sind die Größen der Handshakes in beiden Profilen (<code>classic</code> 222 bzw. 498 Byte; <code>pq</code> 4720 bzw. 4994 Byte, erster Kontakt 9632 Byte, 5906 Byte im Unit-Test) und <code>echo("hi")</code> mit 26/24 bzw. 82/82 Byte, in allen 9 Sprachkombinationen, dazu 100 × „hi“ in einem Stream mit 6 Nachrichten und 709 Byte, ein Biscuit-Token mit 319–321 Byte und seine Textform mit 521 bzw. 8948 Zeichen; die übrigen Zahlen sind berechnet.</div></footer>
 
 </body>
 </html>
