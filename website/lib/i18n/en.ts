@@ -205,7 +205,7 @@ export const en = {
 			method: { name: "Method", text: "A function a node offers over the network, with a name such as `admin.status` or `greeter.hello`. Tokens decide who may call it." },
 			root: { name: "Root", text: "Your master key, encrypted with a passphrase. It signs tokens, and nodes that trust it accept them. It stays with you and never has to go onto a server." },
 			token: { name: "Token", text: "A permission signed by the root: which peer ID may call which methods, and for how long. Kept as a file by whoever calls, or as text `alt1…`." },
-			appKey: { name: "App key", text: "Keeps your network apart from others: only nodes with the same app key talk to each other; a token alone is not enough." },
+			appKey: { name: "App key", text: "Keeps your network apart from others: only nodes with the same app key talk to each other; a token alone is not enough. It is random and in `app.key`." },
 			peerId: { name: "Peer ID", text: "The identifier of a node or device, computed from its secret key. Rights always belong to a peer ID; a new key is a new peer ID." },
 			ticket: { name: "Ticket", text: "A text `alg1…` or QR code with the peer ID and addresses of a node: who it is and where to reach it. It holds no rights." },
 			multiaddr: { name: "Multiaddr", text: "An address written as a path: `/ip4/127.0.0.1/tcp/4100` is the IP address 127.0.0.1 with TCP port 4100. A `/ws` at the end means WebSocket." },
@@ -224,7 +224,7 @@ export const en = {
 		steps: "Step by step",
 		test: "Test it",
 		stop: "Stop and clean up",
-		stopText: "Press Ctrl+C in each terminal that runs a node. The folders hold secrets: `node.seed`, `*.root`, `admin.seed` and the token files, and next to each node.json the folders the node creates (`audit/`, `held/`, `revocations/`, `roots/`, `tokens/`). Never check them in; a `.gitignore` for the project:",
+		stopText: "Press Ctrl+C in each terminal that runs a node. The folders hold secrets: `node.seed`, `app.key`, `*.root`, `admin.seed` and the token files, and next to each node.json the folders the node creates (`audit/`, `held/`, `revocations/`, `roots/`, `tokens/`). Never check them in; a `.gitignore` for the project:",
 		output: "Output",
 		terminal: "Terminal {n}",
 		readOn: "Read on",
@@ -245,7 +245,7 @@ export const en = {
 					},
 					{
 						title: "Set up the node",
-						text: "`node init` writes `node.seed` (the node's secret key), `node.json` (its settings) and `access.datalog` (rights of groups). The app key separates your network from others: only nodes with the same app key can talk to each other.",
+						text: "`node init` writes `node.seed` (the node's secret key), `node.json` (its settings), `access.datalog` (rights of groups) and `app.key`. That file holds a random app key. It separates your network from others: only nodes with the same app key can talk to each other. Keep it secret, and give it to further nodes of your network with `--app-key-file`.",
 					},
 					{
 						title: "Look at node.json and check it",
@@ -275,7 +275,7 @@ export const en = {
 				test: [
 					{
 						title: "Call the node from the second device",
-						text: "Over the network, with the peer ID and address from the ticket, the token and the app key:",
+						text: "Over the network, with the peer ID and address from the ticket, the token and the app key. On a real second computer you copy `app.key` there for this.",
 					},
 					{
 						title: "A method without a right is refused",
@@ -485,7 +485,7 @@ export const en = {
 					},
 					{
 						title: "Behind a router: a relay",
-						text: "If the other device cannot reach your service because it is behind a router, a relay helps: a node on a computer with a public address through which both connect. `serve` turns it on. With `guests`, devices without a right at the relay may connect for a short time too; then the invitation is all they need. Each such connection ends after 3 minutes or 256 KiB, and the relay then also carries traffic of strangers. Without `guests` every device needs a token there, otherwise accepting says that the relay lets no guests through.",
+						text: "If the other device cannot reach your service because it is behind a router, a relay helps: a node on a computer with a public address through which both connect. `serve` turns it on. The relay belongs to the same network, so it gets the file `app.key`. With `guests`, devices without a right at the relay may connect for a short time too; then the invitation is all they need. Each such connection ends after 3 minutes or 256 KiB, and the relay then also carries traffic of strangers. Without `guests` every device needs a token there, otherwise accepting says that the relay lets no guests through.",
 					},
 					{
 						title: "Register the service",
@@ -493,7 +493,7 @@ export const en = {
 					},
 					{
 						title: "Invite over the relay",
-						text: "New invitations now contain the address of the relay. Leave out `--net` and `--device` here: an invitation has at most 300 characters, and with the app key there is no room left for this address in the profile `pq`. That is why the other device gets the app key with `node init` and accepts afterwards.",
+						text: "New invitations now contain the address of the relay. Leave out `--net` and `--device` here: an invitation has at most 300 characters, and with the app key there is no room left for this address in the profile `pq`. That is why the other device gets the app key with `node init` and accepts afterwards. It needs the file `app.key` for this; send it only in a safe way.",
 					},
 				],
 				test: [
@@ -589,7 +589,7 @@ export const en = {
 				steps: [
 					{
 						title: "Create a network for the server",
-						text: "The network `dev` is only for your computer. For real use you create one of its own, with its own root and passphrase. Your service gets its settings there right away; in it, the service listens on all addresses instead of only 127.0.0.1.",
+						text: "The network `dev` is only for your computer. For real use you create one of its own, with its own root and passphrase. Your service gets its settings there right away; in it, the service listens on all addresses instead of only 127.0.0.1. The app key of the network is random and in `app.key`. Git does not take this file: back it up together with the root.",
 					},
 					{
 						title: "Build the image",
@@ -609,7 +609,7 @@ export const en = {
 					},
 					{
 						title: "Connect",
-						text: "Copy `greeter.token` into the caller's folder. The peer ID is in the output of the container. `node connect` remembers both, after that the name of the method is enough.",
+						text: "Copy `greeter.token` and `networks/prod/app.key` into the caller's folder. The peer ID is in the output of the container. `node connect` remembers all of it, after that the name of the method is enough.",
 					},
 					{
 						title: "With Docker Compose",
@@ -617,7 +617,7 @@ export const en = {
 					},
 					{
 						title: "On the real server",
-						text: "Two things go there: the image (for example through a registry) and the folder `networks/prod/greeter`. Open port 4100 in the firewall and connect to the address of the server instead of 127.0.0.1. The root stays with you.",
+						text: "Two things go there: the image (for example through a registry) and the folder `networks/prod/greeter`, which also holds the app key. Open port 4100 in the firewall and connect to the address of the server instead of 127.0.0.1. The root stays with you.",
 					},
 				],
 				test: [
@@ -643,7 +643,7 @@ export const en = {
 				notes: ["one address, one peer ID", "", "next connection", "may land at another instance", "same key, same answer"],
 				intro: "All instances share one key. From outside they are therefore a single node with one peer ID and one address, and Kubernetes may start and stop instances as it likes. This suits services that store nothing themselves, for example for converting or computing.",
 				needs: [
-					"The tutorial “A service in Docker”: the network `prod`, the key in `networks/prod/greeter` and the caller's token.",
+					"The tutorial “A service in Docker”: the network `prod`, the key in `networks/prod/greeter` and the caller's folder with token and app key.",
 					"A Kubernetes cluster of version 1.30 or newer and `kubectl`. The cluster in Docker Desktop is enough to try it.",
 				],
 				steps: [
@@ -657,7 +657,7 @@ export const en = {
 					},
 					{
 						title: "Store the settings and the key",
-						text: "The secret holds `node.json`, `access.datalog` and `node.seed`. If you change a file later, create it again and restart the instances with `kubectl rollout restart deployment/greeter`.",
+						text: "The secret holds `node.json`, `access.datalog`, `app.key` and `node.seed`. If you change a file later, create it again and restart the instances with `kubectl rollout restart deployment/greeter`.",
 					},
 					{
 						title: "Write the description",
@@ -681,7 +681,7 @@ export const en = {
 					},
 					{
 						title: "Start the instances",
-						text: "Leave `node.seed` out of this secret, otherwise all of them would have the same key. Let the readiness probe check only the port, not the DHT, and keep `publishNotReadyAddresses: true` and `podManagementPolicy: Parallel`: otherwise the instances wait for each other at the first start, in the worst case forever. With a token for `admin.`, `alligator node dht lookup <peer-id>` shows you which address the DHT names.",
+						text: "Leave `node.seed` out of this secret, otherwise all of them would have the same key. `app.key` belongs in it, because all of them are in the same network. Let the readiness probe check only the port, not the DHT, and keep `publishNotReadyAddresses: true` and `podManagementPolicy: Parallel`: otherwise the instances wait for each other at the first start, in the worst case forever. With a token for `admin.`, `alligator node dht lookup <peer-id>` shows you which address the DHT names.",
 					},
 					{
 						title: "Good to know",
@@ -691,7 +691,7 @@ export const en = {
 				test: [
 					{
 						title: "Call it",
-						text: "With the token from the Docker tutorial. The peer ID is the same as there.",
+						text: "With the token and the app key from the Docker tutorial. The peer ID is the same as there.",
 					},
 					{
 						title: "Scale by hand",
@@ -720,7 +720,7 @@ export const en = {
 						title: "Create a service and a root",
 						text: "The program that `alligator new service` writes starts one node. Here it runs three times, each time with other settings; the prepared folder `node` stays unused.",
 					},
-					{ title: "Create three nodes", text: "Same root, same app key, one folder and port each." },
+					{ title: "Create three nodes", text: "Same root, one folder and port each. The first node makes a random app key; the others get it from its file `a/app.key`." },
 					{
 						title: "Switch on load reports",
 						text: "Add `\"load\": true` to `a/node.json`, `b/node.json` and `c/node.json`. Without it a node reports nothing.",
@@ -772,7 +772,7 @@ export const en = {
 					},
 					{
 						title: "Create the node",
-						text: "A service in its own folder, so that the web server never serves `node.seed` or the root. The methods come from the example of the repository.",
+						text: "A service in its own folder, so that the web server never serves `node.seed` or the root. The methods come from the example of the repository. `my-net` is the app key already filled in on the page. The command warns that it can be guessed; to try things on your computer it is enough.",
 					},
 					{
 						title: "Set root, addresses and origin",

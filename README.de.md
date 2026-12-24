@@ -777,5 +777,6 @@ Phase 3b (Admin-API, Schritte in PLANUNG.md, Abschnitt 5b):
   nicht in Git gehört. Ein Knoten legt sie nie selbst an: Ein neuer Schlüssel wäre ein neues Netz.
   `alligator new …` und `node init` machen einen zufälligen, in `app.key`; der Befehl zeigt nur den Pfad.
   Fehlt die Datei nach `git clone`, entsteht für `dev` ein neuer, für jedes andere Netz sagt der Befehl,
-  woher sie kommt. Bei einem Schlüssel, den man erraten kann, warnt er.
+  woher sie kommt. Bei einem Schlüssel, den man erraten kann, warnt er. Die App startet solche Knoten und
+  warnt genauso, und die Anleitungen der Website arbeiten mit der Datei.
   SPEC 0.QQQ.

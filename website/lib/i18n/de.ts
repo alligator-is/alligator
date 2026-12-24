@@ -205,7 +205,7 @@ export const de: Dict = {
 			method: { name: "Methode", text: "Eine Funktion, die ein Knoten über das Netz anbietet, mit einem Namen wie `admin.status` oder `greeter.hello`. Wer sie aufrufen darf, entscheiden Tokens." },
 			root: { name: "Root", text: "Dein Hauptschlüssel, verschlüsselt mit einer Passphrase. Er unterschreibt Tokens, und Knoten, die ihm vertrauen, nehmen sie an. Er bleibt bei dir und muss nie auf einen Server." },
 			token: { name: "Token", text: "Eine vom Root unterschriebene Erlaubnis: welche Peer-ID welche Methoden aufrufen darf und wie lange. Liegt als Datei bei dem, der aufruft, oder als Text `alt1…`." },
-			appKey: { name: "App-Key", text: "Trennt dein Netz von anderen: Nur Knoten mit demselben App-Key sprechen miteinander, ein Token allein reicht nicht." },
+			appKey: { name: "App-Key", text: "Trennt dein Netz von anderen: Nur Knoten mit demselben App-Key sprechen miteinander, ein Token allein reicht nicht. Er ist zufällig und steht in `app.key`." },
 			peerId: { name: "Peer-ID", text: "Die Kennung eines Knotens oder Geräts, berechnet aus seinem geheimen Schlüssel. Rechte gehören immer zu einer Peer-ID; ein neuer Schlüssel ist eine neue Peer-ID." },
 			ticket: { name: "Ticket", text: "Ein Text `alg1…` oder QR-Code mit Peer-ID und Adressen eines Knotens: wer er ist und wo er erreichbar ist. Rechte enthält es keine." },
 			multiaddr: { name: "Multiaddr", text: "Eine Adresse als Pfad: `/ip4/127.0.0.1/tcp/4100` ist die IP-Adresse 127.0.0.1 mit dem TCP-Port 4100. Ein `/ws` am Ende heißt WebSocket." },
@@ -224,7 +224,7 @@ export const de: Dict = {
 		steps: "Schritt für Schritt",
 		test: "Ausprobieren",
 		stop: "Beenden und aufräumen",
-		stopText: "Drücke Strg+C in jedem Terminal, in dem ein Knoten läuft. Die Ordner enthalten Geheimnisse: `node.seed`, `*.root`, `admin.seed` und die Token-Dateien, dazu neben jeder node.json die Ordner, die der Knoten anlegt (`audit/`, `held/`, `revocations/`, `roots/`, `tokens/`). Checke sie nie ein; eine `.gitignore` für das Projekt:",
+		stopText: "Drücke Strg+C in jedem Terminal, in dem ein Knoten läuft. Die Ordner enthalten Geheimnisse: `node.seed`, `app.key`, `*.root`, `admin.seed` und die Token-Dateien, dazu neben jeder node.json die Ordner, die der Knoten anlegt (`audit/`, `held/`, `revocations/`, `roots/`, `tokens/`). Checke sie nie ein; eine `.gitignore` für das Projekt:",
 		output: "Ausgabe",
 		terminal: "Terminal {n}",
 		readOn: "Weiterlesen",
@@ -252,7 +252,7 @@ export const de: Dict = {
 					},
 					{
 						title: "Den Knoten einrichten",
-						text: "`node init` schreibt `node.seed` (den geheimen Schlüssel des Knotens), `node.json` (seine Einstellungen) und `access.datalog` (Rechte von Gruppen). Der App-Key trennt dein Netz von anderen: Nur Knoten mit demselben App-Key können miteinander sprechen.",
+						text: "`node init` schreibt `node.seed` (den geheimen Schlüssel des Knotens), `node.json` (seine Einstellungen), `access.datalog` (Rechte von Gruppen) und `app.key`. Darin steht ein zufälliger App-Key. Er trennt dein Netz von anderen: Nur Knoten mit demselben App-Key können miteinander sprechen. Halte ihn geheim, und gib ihn weiteren Knoten deines Netzes mit `--app-key-file` mit.",
 					},
 					{
 						title: "node.json ansehen und prüfen",
@@ -282,7 +282,7 @@ export const de: Dict = {
 				test: [
 					{
 						title: "Den Knoten vom zweiten Gerät aus aufrufen",
-						text: "Über das Netz, mit Peer-ID und Adresse aus dem Ticket, dem Token und dem App-Key:",
+						text: "Über das Netz, mit Peer-ID und Adresse aus dem Ticket, dem Token und dem App-Key. Auf einem echten zweiten Computer kopierst du dafür `app.key` dorthin.",
 					},
 					{
 						title: "Eine Methode ohne Recht wird abgelehnt",
@@ -495,7 +495,7 @@ export const de: Dict = {
 					},
 					{
 						title: "Hinter einem Router: ein Relay",
-						text: "Erreicht das andere Gerät deinen Service nicht, weil er hinter einem Router steht, hilft ein Relay: ein Knoten auf einem Rechner mit öffentlicher Adresse, über den beide verbinden. `serve` schaltet es ein. Mit `guests` dürfen auch Geräte ohne Recht am Relay kurz verbinden; dann genügt ihnen die Einladung. Jede solche Verbindung endet nach 3 Minuten oder 256 KiB, und das Relay trägt dann auch Verkehr von Unbekannten. Ohne `guests` braucht jedes Gerät dort ein Token, sonst meldet das Annehmen, dass das Relay keine Gäste durchlässt.",
+						text: "Erreicht das andere Gerät deinen Service nicht, weil er hinter einem Router steht, hilft ein Relay: ein Knoten auf einem Rechner mit öffentlicher Adresse, über den beide verbinden. `serve` schaltet es ein. Das Relay gehört zum selben Netz, darum bekommt es die Datei `app.key`. Mit `guests` dürfen auch Geräte ohne Recht am Relay kurz verbinden; dann genügt ihnen die Einladung. Jede solche Verbindung endet nach 3 Minuten oder 256 KiB, und das Relay trägt dann auch Verkehr von Unbekannten. Ohne `guests` braucht jedes Gerät dort ein Token, sonst meldet das Annehmen, dass das Relay keine Gäste durchlässt.",
 					},
 					{
 						title: "Den Service anmelden",
@@ -503,7 +503,7 @@ export const de: Dict = {
 					},
 					{
 						title: "Über das Relay einladen",
-						text: "Neue Einladungen enthalten jetzt die Adresse des Relays. Lass dabei `--net` und `--device` weg: Eine Einladung hat höchstens 300 Zeichen, und mit dem App-Key ist im Profil `pq` kein Platz mehr für diese Adresse. Das andere Gerät bekommt den App-Key darum bei `node init` und nimmt danach an.",
+						text: "Neue Einladungen enthalten jetzt die Adresse des Relays. Lass dabei `--net` und `--device` weg: Eine Einladung hat höchstens 300 Zeichen, und mit dem App-Key ist im Profil `pq` kein Platz mehr für diese Adresse. Das andere Gerät bekommt den App-Key darum bei `node init` und nimmt danach an. Dafür braucht es die Datei `app.key`; schicke sie nur auf einem sicheren Weg.",
 					},
 				],
 				test: [
@@ -599,7 +599,7 @@ export const de: Dict = {
 				steps: [
 					{
 						title: "Ein Netz für den Server anlegen",
-						text: "Das Netz `dev` ist nur für deinen Rechner. Für den echten Betrieb legst du ein eigenes an, mit eigenem Root und eigener Passphrase. Dein Service bekommt darin gleich seine Einstellungen; er lauscht dort auf allen Adressen statt nur auf 127.0.0.1.",
+						text: "Das Netz `dev` ist nur für deinen Rechner. Für den echten Betrieb legst du ein eigenes an, mit eigenem Root und eigener Passphrase. Dein Service bekommt darin gleich seine Einstellungen; er lauscht dort auf allen Adressen statt nur auf 127.0.0.1. Der App-Key des Netzes ist zufällig und steht in `app.key`. Git nimmt diese Datei nicht: Sichere sie zusammen mit dem Root.",
 					},
 					{
 						title: "Das Image bauen",
@@ -619,7 +619,7 @@ export const de: Dict = {
 					},
 					{
 						title: "Verbinden",
-						text: "Kopiere `greeter.token` in den Ordner des Aufrufers. Die Peer-ID steht in der Ausgabe des Containers. `node connect` merkt sich beides, danach genügt der Name der Methode.",
+						text: "Kopiere `greeter.token` und `networks/prod/app.key` in den Ordner des Aufrufers. Die Peer-ID steht in der Ausgabe des Containers. `node connect` merkt sich alles, danach genügt der Name der Methode.",
 					},
 					{
 						title: "Mit Docker Compose",
@@ -627,7 +627,7 @@ export const de: Dict = {
 					},
 					{
 						title: "Auf den echten Server",
-						text: "Dorthin bringst du das Image (zum Beispiel über eine Registry) und den Ordner `networks/prod/greeter`. Öffne den Port 4100 in der Firewall und verbinde dich mit der Adresse des Servers statt mit 127.0.0.1. Der Root bleibt bei dir.",
+						text: "Dorthin bringst du das Image (zum Beispiel über eine Registry) und den Ordner `networks/prod/greeter`; darin liegt auch der App-Key. Öffne den Port 4100 in der Firewall und verbinde dich mit der Adresse des Servers statt mit 127.0.0.1. Der Root bleibt bei dir.",
 					},
 				],
 				test: [
@@ -653,7 +653,7 @@ export const de: Dict = {
 				notes: ["eine Adresse, eine Peer-ID", "", "nächste Verbindung", "landet vielleicht bei einer anderen Instanz", "derselbe Schlüssel, dieselbe Antwort"],
 				intro: "Alle Instanzen teilen sich einen Schlüssel. Nach außen sind sie dadurch ein einziger Knoten mit einer Peer-ID und einer Adresse, und Kubernetes darf Instanzen starten und beenden, wie es will. Das passt für Services, die nichts bei sich speichern, zum Beispiel zum Umwandeln oder Rechnen.",
 				needs: [
-					"Die Anleitung „Ein Service in Docker“: das Netz `prod`, den Schlüssel in `networks/prod/greeter` und das Token des Aufrufers.",
+					"Die Anleitung „Ein Service in Docker“: das Netz `prod`, den Schlüssel in `networks/prod/greeter` und den Ordner des Aufrufers mit Token und App-Key.",
 					"Einen Kubernetes-Cluster ab Version 1.30 und `kubectl`. Zum Ausprobieren reicht der Cluster in Docker Desktop.",
 				],
 				steps: [
@@ -667,7 +667,7 @@ export const de: Dict = {
 					},
 					{
 						title: "Einstellungen und Schlüssel hinterlegen",
-						text: "Das Secret enthält `node.json`, `access.datalog` und `node.seed`. Änderst du später eine Datei, legst du es neu an und startest die Instanzen mit `kubectl rollout restart deployment/greeter` neu.",
+						text: "Das Secret enthält `node.json`, `access.datalog`, `app.key` und `node.seed`. Änderst du später eine Datei, legst du es neu an und startest die Instanzen mit `kubectl rollout restart deployment/greeter` neu.",
 					},
 					{
 						title: "Die Beschreibung schreiben",
@@ -691,7 +691,7 @@ export const de: Dict = {
 					},
 					{
 						title: "Die Instanzen starten",
-						text: "Nimm `node.seed` nicht in dieses Secret, sonst hätten alle denselben Schlüssel. Prüfe für die Bereitschaft nur den Port, nicht die DHT, und lass `publishNotReadyAddresses: true` und `podManagementPolicy: Parallel` stehen: Sonst warten die Instanzen beim ersten Start aufeinander, im schlimmsten Fall für immer. Mit einem Token für `admin.` zeigt dir `alligator node dht lookup <peer-id>`, welche Adresse die DHT nennt.",
+						text: "Nimm `node.seed` nicht in dieses Secret, sonst hätten alle denselben Schlüssel. `app.key` gehört hinein, denn alle sind im selben Netz. Prüfe für die Bereitschaft nur den Port, nicht die DHT, und lass `publishNotReadyAddresses: true` und `podManagementPolicy: Parallel` stehen: Sonst warten die Instanzen beim ersten Start aufeinander, im schlimmsten Fall für immer. Mit einem Token für `admin.` zeigt dir `alligator node dht lookup <peer-id>`, welche Adresse die DHT nennt.",
 					},
 					{
 						title: "Gut zu wissen",
@@ -701,7 +701,7 @@ export const de: Dict = {
 				test: [
 					{
 						title: "Aufrufen",
-						text: "Mit dem Token aus der Docker-Anleitung. Die Peer-ID ist dieselbe wie dort.",
+						text: "Mit dem Token und dem App-Key aus der Docker-Anleitung. Die Peer-ID ist dieselbe wie dort.",
 					},
 					{
 						title: "Von Hand skalieren",
@@ -730,7 +730,7 @@ export const de: Dict = {
 						title: "Einen Service und einen Root anlegen",
 						text: "Das Programm, das `alligator new service` schreibt, startet einen Knoten. Hier läuft es dreimal, jedes Mal mit anderen Einstellungen; der vorbereitete Ordner `node` bleibt ungenutzt.",
 					},
-					{ title: "Drei Knoten anlegen", text: "Derselbe Root, derselbe App-Key, je ein Ordner und ein Port." },
+					{ title: "Drei Knoten anlegen", text: "Derselbe Root, je ein Ordner und ein Port. Der erste Knoten macht einen zufälligen App-Key; die anderen bekommen ihn aus seiner Datei `a/app.key`." },
 					{
 						title: "Lastmeldungen einschalten",
 						text: "Trage `\"load\": true` in `a/node.json`, `b/node.json` und `c/node.json` ein. Ohne das meldet ein Knoten nichts.",
@@ -782,7 +782,7 @@ export const de: Dict = {
 					},
 					{
 						title: "Den Knoten anlegen",
-						text: "Ein Service in einem eigenen Ordner, damit der Webserver nie `node.seed` oder den Root ausliefert. Die Methoden kommen aus dem Beispiel des Repositorys.",
+						text: "Ein Service in einem eigenen Ordner, damit der Webserver nie `node.seed` oder den Root ausliefert. Die Methoden kommen aus dem Beispiel des Repositorys. `my-net` ist der App-Key, der in der Seite schon eingetragen ist. Der Befehl warnt, dass man ihn erraten kann; zum Ausprobieren auf deinem Computer genügt er.",
 					},
 					{
 						title: "Root, Adressen und Origin eintragen",

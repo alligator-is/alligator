@@ -7023,6 +7023,19 @@ der Zentrale beim Knoten. Texte in allen fünf Dateien.
 | AK19 | **Verbindungscode von Hand** (der Text mit Ticket, Token und `appKey`): Er las den Schlüssel ebenso aus `node.json`. | Der Rust-Teil gibt den Schlüssel für diesen Text heraus (`app_key_read`), auch aus `app.key`. |
 | AK20 | **Dieselben Regeln** für „zufällig“ und „erratbar“ brauchen jetzt der Befehl und die App. | Sie stehen einmal in der Rust-Bibliothek (`alligator::app_key`). Die Oberfläche hat eine kleine eigene Fassung für die Warnung beim Tippen. |
 
+Erledigt AK.4 (2026-12-24, SPEC 0.QQQ): Die Anleitungen der Website arbeiten mit `app.key`, in allen fünf
+Sprachen: erster Knoten, Lastverteilung, Einladungen, Docker und Kubernetes. Bei mehreren Services ändert
+sich kein Befehl. Nur die Browser-Seite behält `--app-key my-net`, denn dort trägt man ihn von Hand ein;
+der Text sagt, warum der Befehl warnt. Jeder geänderte Befehl ist wirklich gelaufen, Docker mit dem Image
+eines Go-Service, Kubernetes im Cluster von Docker Desktop in einem eigenen Namensraum. Abweichungen vom
+Text: andere Ports, nur auf 127.0.0.1, `port-forward` statt Load-Balancer, und die Go-Bibliothek aus diesem
+Stand (AK21). Gemessen im Profil `pq` mit einer IPv4-Adresse: eine Einladung hat ohne `appKey` 172 Zeichen,
+mit dem zufälligen 217, wie geplant.
+
+| Nr. | Befund | Lösung |
+|---|---|---|
+| AK21 | **Neuer Befehl, alte Bibliothek**: Ein Service mit einer älteren Bibliothek startet nicht, sie kennt `appKeyFile` nicht (`unknown key "appKeyFile"`). Das trifft bis zur Alpha jeden, der den Befehl aus diesem Stand mit einem schon veröffentlichten Go-Modul nutzt. | Befehl und Bibliotheken kommen zusammen heraus. Wer mischen muss, trägt in `node.json` statt `appKeyFile` den Schlüssel als `appKey` ein. |
+
 ### MB Beschreibungen der Methoden in mehreren Sprachen (geplant 2026-12-24, noch nicht umgesetzt)
 
 **Wunsch des Nutzers 2026-12-24:** „könnte man die descripe von den methoden auch übersetzen und in den sprachen
