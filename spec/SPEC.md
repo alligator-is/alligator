@@ -2786,6 +2786,10 @@ deshalb nur eine Übergangsoption.
 | Erreichbarkeit            | nicht Teil von Alligator 1.x                  | automatischer Aufbau, Relay, Hole Punching, Lastverteilung |
 | Schutz vor Überlastung    | keiner                                        | Grenzen für Verbindungen, Aufrufe, Bytes, Tokens |
 
+Alligator v2 ist mit 1.x nicht kompatibel. Alligator 1.x (zuletzt Version 1.2.2) wird nicht mehr
+unterstützt: Seine Versionen sind auf npm als veraltet markiert, sein Repository ist archiviert.
+Die Pakete von v2 beginnen deshalb mit 2.0.0.
+
 ## 11. Verwaltung
 
 Verwaltet wird ein Netz mit dem Befehl `alligator` (ein Programm in Rust, seit 0.53;
@@ -6272,15 +6276,15 @@ present-args    = [[* token-ref]]
 
 ## Anhang D: Änderungen
 
-Bis zur Version 1.0 führt die Spezifikation keine Liste der einzelnen Entwürfe. Was sich von
+Bis zur ersten Version 2.0.0 führt die Spezifikation keine Liste der einzelnen Entwürfe. Was sich von
 einem Entwurf zum nächsten geändert hat, steht in der Git-Historie dieser Datei
 (`git log -- spec/SPEC.md`): Jeder Entwurf hat dort einen Commit, der ihn nennt und sagt, ob sich
 Knoten des alten und des neuen Entwurfs noch verstehen. Die frühere Liste bis Entwurf 0.136 ist
 dort ebenfalls erhalten. Die Begründungen stehen in `PLANUNG.md`.
 
-Ab Version 1.0 steht hier je Version eine kurze Liste: zuerst, ob sich Knoten der alten und der
+Ab Version 2.0.0 steht hier je Version eine kurze Liste: zuerst, ob sich Knoten der alten und der
 neuen Version verstehen, dann was neu, geändert, entfernt oder behoben ist, mit Verweis auf den
-Abschnitt.
+Abschnitt. Die Versionen 1.x gehören zum Vorgänger, der nicht mehr unterstützt wird (Abschnitt 10).
 
 ## Anhang E: Zustandsautomat eines Aufrufs
 
