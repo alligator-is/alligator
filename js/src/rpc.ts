@@ -24,7 +24,7 @@ import { part, startAccess, startRevocationPoll } from "./rpc-access.ts";
 import type { WaitingCall } from "./waiting.ts";
 export { type CallError, callError, isCallError, type Call, type Handler, type StreamHandler, type ServiceMethod, type Service, createService } from "./rpc-service.ts";
 export { truncateUtf8 } from "./rpc-inbound.ts";
-export { notifyId, notifyName, invoke, remoteManifest, invokeName, describe, remoteDescription, sameValue } from "./rpc-outbound.ts";
+export { notifyId, notifyName, invoke, remoteManifest, invokeName, describe, describeIn, remoteDescription, sameValue } from "./rpc-outbound.ts";
 export { type Stream, openStream, openStreamName, streamSend, streamCloseSend, streamRecv, streamResult, checkResult, validateStream, describedSchema, streamCancel, streamEnded, items, streamBuffered } from "./stream.ts";
 export { DEFAULT_DRAIN_GRACE_MS, valueSize, bufferedBytes, openCalls, loadCalls, drainRpc, GOAWAY, sendGoaway, goawayRpc, goingAway } from "./goaway.ts";
 export { type RpcParts, installRpcParts, admitIfTokens, INVITE_REST_MS, lookupPeer, presentTokens, MAX_REVOCATIONS_PER_POLL, pollRevocations } from "./rpc-access.ts";

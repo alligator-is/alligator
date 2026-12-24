@@ -26,6 +26,7 @@ export * from "./audit.ts";
 export * from "./node.ts";
 export * from "./local.ts";
 export * from "./schema.ts";
+export { describeLang, descriptionsIn, LANG_MAX, pickText } from "./describe-text.ts";
 export * from "./balance.ts";
 export * from "./load.ts";
 export * from "./distribute.ts";

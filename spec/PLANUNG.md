@@ -7104,6 +7104,22 @@ genau: Er ist rot, wenn ein Text fehlt, und auch, wenn einer übrig ist.
 | MB10 | **Beschriftung der Argumente** (`since`, `live`, `peer-id`, `root-id`): Auch sie stehen als `desc` in den Schemas. | Sie bleiben, denn es sind Namen (MB8). Übersetzt wird bei eingebauten Methoden nur das `desc` der Methode; `usage` hat keine. |
 | MB11 | **Der Test der App braucht `js/`** mit seinen Paketen, der Job `app` auf GitHub hatte sie nicht. | `npm ci` läuft dort jetzt auch in `js/`. |
 
+Erledigt MB.2 (2026-12-24, SPEC 0.QQQ): `desc` und `usage` dürfen in TS, Go und Rust eine Map Sprache → Text sein,
+`$describe [sprache]` gibt je Stelle einen Text (7.2). Neu in den Bibliotheken: `describeIn` / `DescribeIn` /
+`describe_in` fragt in einer Sprache, `pickText`, `descriptionsIn` und `describeLang` rechnen dasselbe ohne Knoten.
+Vektoren in `schema.json`: `texts`, `answers`, `asks` und falsche Maps in `wellformed` und `describes`; die alten
+Fälle behielten ihre Bytes. `interop/describe.ts` (läuft am Ende von `interop/run.ts`) prüft alle neun
+Kombinationen, einen nachgestellten Knoten ohne MB und den Verteiler, der weiter `[]` schickt. Einmal von Hand
+liefen auch echte Knoten mit 0.145 (TS und Go) gegen die neuen, in beide Richtungen: Sie verstehen sich.
+
+| Nr. | Befund | Lösung |
+|---|---|---|
+| MB12 | **`en` ist dasselbe wie `[]`**: Der Standardtext ist `en`, wenn es ihn gibt. | Für Englisch senden die Bibliotheken `[]`. Das verrät weniger und spart bei älteren Knoten die zweite Frage. |
+| MB13 | **Groß und klein**: BCP 47 unterscheidet nicht, die Regeln der drei Sprachen für Kleinbuchstaben aber weichen ab (das Kelvin-Zeichen `K` wird zu `k`). | Verglichen wird ohne Groß und Klein, aber nur in ASCII. Zwei Schlüssel, die danach gleich sind (`de`, `DE`), lehnt die Prüfung ab. |
+| MB14 | **Mehr als eine Region**: `zh-Hant-TW` hat drei Teile, MB4 nannte nur Sprache und Region. | Der letzte Teil fällt weg, bis ein Text passt: `zh-Hant`, dann `zh`. Nie zu einer anderen Region. |
+| MB15 | **Ein Feld darf `desc` heißen**, und in `enum` darf eine Map stehen. Wer jede Map unter `desc` ersetzt, zerstört das Schema. | Ersetzt wird nur, wo 7.2 einen Text vorsieht. Zwei Vektoren prüfen es. |
+| MB16 | **`desc` der Methode war ungeprüft**: Eine Zahl oder eine Liste statt eines Textes ging bisher ohne Fehler hinaus (nur im Schema war es ein Fehler). | `describeFault` prüft jetzt auch `desc` und `usage`. Ein Dienst mit so einem `desc` startet nicht mehr, die Meldung nennt die Stelle. |
+
 ### LF Aufbewahrung der Logs einstellen (geplant 2026-12-24, noch nicht umgesetzt)
 
 **Anlass:** Frage des Nutzers 2026-12-24, ob Alligator für Firmen in China passt. Dort müssen Firmen Logs länger

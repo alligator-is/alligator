@@ -54,6 +54,11 @@
  * publishes the addresses of its record before the "listening" line (` pkarr=<n>` at the
  * end of the line). The client with `--pkarr-find <peer-id> --pkarr-relay <url>` fetches and
  * opens the entry, dials and calls echo.
+ *
+ * Languages of `$describe` (PLANUNG MB.2): `echo` has its text in English, German and French.
+ * The client with `--describe <languages>` (comma-separated, an empty one asks with `[]`) prints the
+ * text of echo in each, then the codes for three wrong arguments:
+ * "ok describe -=…; de=…; bad=400,400,400".
  */
 import { createHash } from "node:crypto";
 import type { AddressInfo } from "node:net";
@@ -65,7 +70,9 @@ import { encodeValue, type Value } from "../cbor.ts";
 import { EMPTY_MANIFEST_HASH, HASH_SIZE } from "../hello.ts";
 import { createIdentity, parsePeerIdText, peerIdText, type Profile } from "../identity.ts";
 import { DEFAULT_LIMITS, serveNode } from "../limits.ts";
-import { callError, closeRpc, CODE, createService, describe, invoke, invokeName, isCallError, openStreamName, remoteManifest, sameValue, sentStats, serveRpc, streamRecv, streamResult, type RpcConn } from "../rpc.ts";
+import { METHOD } from "../manifest.ts";
+import type { HandshakeConfig } from "../noise.ts";
+import { callError, closeRpc, CODE, createService, describe, describeIn, invoke, invokeName, isCallError, openStreamName, remoteManifest, sameValue, sentStats, serveRpc, streamRecv, streamResult, type RpcConn } from "../rpc.ts";
 import { connectHello, type Address } from "../transport.ts";
 import { configLocalPath, serveLocal } from "../local.ts";
 import { createAccess, tokenRefsOf } from "../access.ts";
@@ -137,6 +144,7 @@ const { values: a } = parseArgs({
 		calls: { type: "string", default: "9" },
 		held: { type: "string" },
 		group: { type: "string" },
+		describe: { type: "string" },
 		"scoped-root": { type: "string" },
 	},
 });
@@ -199,7 +207,7 @@ const service = createService([
 	{
 		name: "echo",
 		id: 8,
-		describe: { desc: "returns the argument" },
+		describe: { desc: { en: "returns the argument", de: "gibt das Argument zurück", fr: "renvoie l'argument" } },
 		handler: (c) => {
 			if (c.args.length !== 1) throw callError(CODE.badRequest, "one argument");
 			return c.args[0]!;
@@ -309,6 +317,10 @@ if (listenAt) {
 	const remote = parsePeerIdText(a.remote ?? "");
 	if (a.find) {
 		console.log(await findClient(hostPort(a.connect), { ...cfg, remote }, parsePeerIdText(a.find), a["dial-loopback"]!));
+		process.exit(0);
+	}
+	if (a.describe !== undefined) {
+		console.log(await describeClient(hostPort(a.connect), { ...cfg, remote }, a.describe.split(",")));
 		process.exit(0);
 	}
 	if (a.closed) {
@@ -670,4 +682,19 @@ async function balanceClient(list: string, calls: number): Promise<string> {
 	const states = providers.map((p) => `${peerIdText(p.peer)}:${providerState(b, p.peer)}`).sort();
 	await closeBalancer(b);
 	return `balance ok=${ok} answered=${[...names].sort().join(",")} states=${states.join(",")}`;
+}
+
+/** Texts of echo in the given languages and the answers to wrong arguments (PLANUNG MB.2). */
+async function describeClient(at: { host: string; port: number }, hs: HandshakeConfig, langs: string[]): Promise<string> {
+	const sc = await connectHello(at, hs, { features: 0n, tokenRefs: [] }).catch((e: Error) => fail(`Handshake: ${e.message}`));
+	const c = serveRpc(sc, undefined, {});
+	const out: string[] = [];
+	for (const lang of langs) {
+		const d = (await describeIn(c, lang).catch((e: Error) => fail(`$describe: ${e.message}`))) as { echo?: { desc?: Value } };
+		out.push(`${lang || "-"}=${d.echo?.desc}`);
+	}
+	const code = (args: Value[]) => invoke(c, METHOD.describe, args).then(() => 0, (e) => (isCallError(e) ? e.callCode : -1));
+	const bad = [await code(["a".repeat(36)]), await code(["de", "fr"]), await code([1])];
+	closeRpc(c);
+	return `ok describe ${out.join("; ")}; bad=${bad.join(",")}`;
 }

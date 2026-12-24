@@ -1,4 +1,4 @@
-# Alligator v2 – Protokoll-Spezifikation (Entwurf 0.145)
+# Alligator v2 – Protokoll-Spezifikation (Entwurf 0.QQQ)
 
 Ziel: verschlüsseltes Peer-to-Peer-RPC mit **minimalem Traffic**, nativ implementierbar in
 Rust, Go und JS/TS ohne FFI. Nachfolger von Alligator 1.x (secret-handshake +
@@ -1942,7 +1942,7 @@ eines Dienstes ab, und ein Aufruf einer solchen ID ohne definierte Methode gibt 
 | 1  | `$token`      | 0    | `[token-ref]`               | `[token-bytes, ? seal, ? root-pq-key]` (Abschnitt 8.11) | immer        |
 | 2  | `$lookup`     | 0    | `[peer-id]`                 | `[* address-record]`             | wie Anwendungsmethoden (Abschnitt 8) |
 | 3  | `$revocations`| 2    | `[root-id, since: uint]` | Items: Einträge mit `seq > since`, aufsteigend; Ergebnis: höchste `seq`, `null` bei unbekanntem Root (8.8) | immer¹ (mit Rate-Limit) |
-| 4  | `$describe`   | 0    | `[]`                        | Map: Name → Beschreibung (7.2)   | immer¹       |
+| 4  | `$describe`   | 0    | `[? sprache: tstr]` (`sprache` seit 0.QQQ) | Map: Name → Beschreibung (7.2)   | immer¹       |
 | 5  | `$present`    | 0    | `[[* token-ref]]`           | `null` (nach der Prüfung)        | immer        |
 | 6  | `$ping`       | 0    | `[]`                        | `null` (4)                       | immer        |
 | 7  | `$invite`     | 0    | `[code: bstr .size 16, ? back: [root-id, token-result]]` (`back` seit 0.85) | `[root-id, token-result]` (2, seit 0.84) | immer², nur über das Netz und nur mit `invite` (11.4) |
@@ -1952,8 +1952,9 @@ eines Dienstes ab, und ein Aufruf einer solchen ID ohne definierte Methode gibt 
 ² Auch vor der Zulassung, mit eigenen Bremsen (9.2).
 
 - Ein Aufruf einer reservierten ID ohne definierte (oder noch nicht umgesetzte) Methode
-  wird mit `ERROR 404` beantwortet. `$manifest` und `$describe` mit Argumenten ≠ `[]`
-  werden mit `ERROR 400` beantwortet.
+  wird mit `ERROR 404` beantwortet. `$manifest` mit Argumenten ≠ `[]` wird mit `ERROR 400`
+  beantwortet, ebenso `$describe` mit etwas anderem als `[]` oder einem Text von höchstens
+  35 Byte.
 - `$token` mit etwas anderem als genau einer `bstr` von 16 Byte und `$present` mit etwas
   anderem als einer Liste solcher `bstr` werden mit `ERROR 400` beantwortet. Kennt der
   Knoten die Referenz bei `$token` nicht als eigenes Token, antwortet er mit `ERROR 404`.
@@ -1983,7 +1984,8 @@ eines Dienstes ab, und ein Aufruf einer solchen ID ohne definierte Methode gibt 
   Zulassung und ohne Prüfung der Rechte. Ein zweites auf derselben Verbindung übergeht er. Als
   `CALL` gibt die ID wie jede ohne Methode dieser Art `ERROR 404`.
 - `$describe` liefert die Beschreibungen, die nicht ins Manifest gehören (Abschnitt 7),
-  z. B. für eine CLI oder den Admin. Ein Knoten DARF eine leere Map liefern.
+  z. B. für eine CLI oder den Admin. Ein Knoten DARF eine leere Map liefern. Mit einer Sprache
+  kommen `desc` und `usage` in dieser Sprache, soweit es sie gibt (7.2, seit 0.QQQ).
 - **Präfixe des Knotens** (0.64): Namen, die mit `admin.` oder `node.` beginnen,
   gehören dem Knoten selbst: `admin.` für die Verwaltung (11.1), `node.` für Funktionen
   des Knotens, die berechtigte Peers nutzen (`node.load.*`, 13.5; `node.nat.*` und
@@ -2084,6 +2086,39 @@ medientyp = tstr   ; RFC 6838 in Kleinbuchstaben, Untertyp darf "*" sein: "image
   z. B. `args.elems[1]: opt`.
 - Dasselbe Schema prüft der Knoten vor dem Handler (Abschnitt 9.3). Werkzeuge wie der
   Admin erzeugen daraus Formulare.
+
+**Texte in mehreren Sprachen** (seit 0.QQQ, PLANUNG MB): `desc` und `usage` einer Methode und jedes
+`desc` in ihren Schemas DÜRFEN beim Anlegen des Dienstes statt eines Textes eine Map Sprache → Text
+sein. Übertragen wird nie die Map: Der Knoten setzt an jeder Stelle einen Text ein, die Antwort hat
+also immer das Format oben. Namen von Methoden und Feldern, Werte aus `enum` und Fehlermeldungen
+werden nicht übersetzt.
+
+```
+text = tstr / {+ sprache => tstr}     ; nur im Dienst, z. B. {"en": "greets", "de": "begrüßt"}
+sprache = tstr .size (1..35)          ; BCP 47: "de", "de-CH", "zh-Hant"
+```
+
+- **Frage**: `$describe [sprache]`. `[]` und eine leere Sprache geben den **Standardtext**.
+- **Auswahl** (normativ, `vectors/schema.json`, `texts` und `answers`), für jeden Text einzeln:
+  1. ein Text ohne Map gilt für jede Sprache;
+  2. die genaue Sprache;
+  3. die Sprache ohne ihren letzten Teil, so oft es geht: `zh-Hant-TW`, `zh-Hant`, `zh`;
+  4. der Standardtext: `en`, sonst die erste Sprache im Alphabet (bytewise, klein geschrieben).
+
+  Groß und klein zählt dabei nicht (nur ASCII). Eine andere Region derselben Sprache gilt nicht: Aus
+  `de` wird nie `de-CH`. Eine unbekannte Sprache ist kein Fehler.
+- **Grenze**: Die Sprache der Frage hat höchstens 35 Byte (`asks` in den Vektoren). Ist sie länger, kein
+  Text oder kommen mehr Argumente, antwortet der Knoten mit `ERROR 400` ohne Meldung. Ihre Form prüft er sonst nicht.
+- **Ältere Knoten** antworten auf jedes Argument mit `ERROR 400`. Der Fragende fragt dann noch einmal
+  mit `[]`. Weil `en` dasselbe gibt wie `[]`, SOLL er für Englisch gleich `[]` senden.
+- **Prüfung beim Anlegen**: Die Map ist nicht leer (sonst `value`). Ihre Schlüssel haben die Form
+  `[A-Za-z]{2,8}(-[A-Za-z0-9]{1,8})*` und höchstens 35 Byte, und keiner kommt doppelt vor, wenn groß
+  und klein nicht zählt (sonst `key`). Ihre Werte sind Texte (sonst `value`). Die Sprache steht im
+  Pfad: `desc.de: value`. In der Beschreibung prüft die Bibliothek erst `timeoutS`, dann `desc` und
+  `usage`, dann die Schemas.
+- **Datenschutz**: Die Sprache sagt etwas über den Menschen, der fragt (14.1). Ein Programm DARF sie nur
+  senden, wenn ein Mensch die Beschreibungen ansieht (App, `alligator node methods`). Der Verteiler (13.5)
+  und `alligator types` (11) fragen immer mit `[]`.
 
 ## 8. Berechtigungen: Biscuit-Tokens
 
@@ -3084,7 +3119,8 @@ laufenden Knoten nach `$manifest` und `$describe` (7) und schreibt eine Quelldat
 je Methode einer Funktion, die sie aufruft. Ein zentrales Verzeichnis braucht es dafür nicht. Das
 Ziel ist dasselbe wie bei `alligator node …` (unten); eine Einladung allein genügt nicht, weil
 `$describe` erst nach der Aufnahme antwortet (7.1). Die Datei nennt den Knoten (gekürzt) und den
-Hash seines Manifests; derselbe Knoten ergibt dieselbe Datei. Unbekannte Formen eines Schemas (7.2)
+Hash seines Manifests; derselbe Knoten ergibt dieselbe Datei, darum fragt der Befehl nie in einer
+Sprache (7.2) und nimmt die Standardtexte. Unbekannte Formen eines Schemas (7.2)
 werden zum allgemeinen Wert. Namen und Beschreibungen sind Daten eines fremden Knotens: Ein
 Werkzeug, das daraus Code erzeugt, MUSS dafür sorgen, dass sie weder einen Kommentar noch ein
 Zeichenketten-Literal beenden, und SOLL empfangene Werte gegen das Schema prüfen, bevor sie den
@@ -3142,7 +3178,8 @@ node …`, informativ):
   die `$describe` als Multiaddr beschreibt (z. B. `node.nat.observed`), als Text.
   `node methods --own` zeigt nur die Methoden ohne `admin.` und `node.`. `node call`
   ruft die Protokoll-Methoden `$manifest`, `$lookup`, `$describe` und `$ping` über ihre
-  feste ID (7.3). `node status` zeigt die DHT in Worten (seit 0.128): Rolle, Zustand, Kontakte, bei
+  feste ID (7.3). `node methods` fragt den Knoten in der Sprache des Befehls (7.2, seit 0.QQQ); für die
+  eingebauten Methoden haben Befehl und App eigene Texte. `node status` zeigt die DHT in Worten (seit 0.128): Rolle, Zustand, Kontakte, bei
   wie vielen Servern der eigene Eintrag liegt; mit `verify` sagt es, dass die Kontakte geprüft sind
   (seit 0.129). Die Tabelle von `--candidates` hat ausgerichtete Spalten und gekürzte
   Peer-IDs (6 Zeichen … 6 Zeichen, wie die App). Beschreibungen eingebauter Methoden
@@ -4484,6 +4521,7 @@ technische Einordnung, keine Rechtsberatung.
 | Mainline-DHT: Kontakte (seit 0.142) | IP-Adressen und Ports fremder Knoten mit ihrer zufälligen ID; keine Peer-IDs | Tabelle und `mainline.cache` (2.5, 11.4) |
 | Relay | wer mit wem wann verbunden ist | Relay (13.3) |
 | Lastmeldungen | Auslastung und Ausstattung eines Geräts (grobe Klassen, keine Modellnamen) | `node.load.*` (13.5) |
+| Sprache bei `$describe` (seit 0.QQQ) | Sprache des Menschen, der die Methoden ansieht, z. B. `de-CH` | nur beim gefragten Knoten, der sie nicht speichert (7.2) |
 | Inhalte der Aufrufe | beliebig, Sache der Anwendung | unterwegs immer verschlüsselt |
 
 ### 14.2 Voreinstellungen
@@ -4508,6 +4546,7 @@ konfiguriert werden:
   Eigene, schmale Zonen-Tokens (8.4) verraten nur die Zone. Ein Gateway, das weiterreicht,
   muss eine Zone selbst einhalten; ein Root gibt ihm das Zonen-Token nur dann;
 - pseudonyme Logs (14.3);
+- `$describe` ohne Sprache, außer ein Mensch sieht die Methoden an (7.2, seit 0.QQQ);
 - die Admin-API (11.1) nur für Tokens, die ihre Methoden nennen; `admin.peers` zeigt
   Peer-IDs und IP-Adressen, nicht pseudonym.
 
@@ -6308,7 +6347,8 @@ Noch offen:
   Modell in Python (`vectors/mainline.py`).
 - Schemas (`vectors/schema.json`, erstellt): 76 Fälle (Schema als JSON, Wert als
   CBOR-Hex) mit erstem Verstoß (Pfad, Grund, Meldung) und die Beschreibungen der
-  30 Admin-Methoden (7.2, 9.3, 11.1).
+  30 Admin-Methoden (7.2, 9.3, 11.1). Seit 0.QQQ dazu Texte in mehreren Sprachen (7.2): `texts` (Wahl
+  eines Textes), `answers` (ganze Antworten) und `asks` (Argumente von `$describe`).
 - Datenschutz: Widerrufseintrag mit `until`.
 - Audit-Log (`vectors/audit.json`, erstellt): `log-key`, Pseudonyme zweier Peers, 23
   Adressen (15 gültig mit Schreibweise und Kürzung, 8 ungültig), 6 Einträge als CBOR
@@ -6541,7 +6581,8 @@ privacy-delete = {"deleted": {"tokens": uint, "keys": uint, "invites": uint,   ;
 ; Protokoll-Methoden (Abschnitt 7.1)
 goaway-args    = [? reason: uint]          ; $goaway (6.6), NOTIFY an 2^20; 0 Ende, 1 Leerlauf, 2 doppelt,
                                            ; 3 Grenze, 4 direkt; fehlend oder unbekannt wie 0; seit 0.111
-describe-result = {* tstr => description}
+describe-args   = [? language: tstr .size (0..35)]   ; seit 0.QQQ; leer = Standardtext (7.2)
+describe-result = {* tstr => description}            ; hier ist jeder Text ein tstr, nie eine Map
 description    = {? "desc" => tstr, ? "usage" => tstr, ? "args" => schema,
                    ? "item" => schema, ? "input" => schema, ? "result" => schema,
                    ? "idempotent" => bool,

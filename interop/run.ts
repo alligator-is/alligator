@@ -70,8 +70,8 @@
  * invitation of a peer in each language (PLANUNG 4c.4), interop/devices.ts: own devices
  * with three real nodes (PLANUNG 4c.6b), interop/websocket.ts: WebSocket between
  * all three languages, directly and over a relay (PLANUNG WS.6), interop/dht.ts: the UDP service
- * of the own DHT, each language asks each (PLANUNG 4d.3), and last interop/app-key.ts: the app key
- * from a file (PLANUNG AK.1).
+ * of the own DHT, each language asks each (PLANUNG 4d.3), interop/app-key.ts: the app key
+ * from a file (PLANUNG AK.1), and last interop/describe.ts: languages of $describe (PLANUNG MB.2).
  *
  * Run from the project directory:
  *
@@ -887,4 +887,9 @@ console.log("");
 const appKeyRun = spawnSync(process.execPath, [root + "interop/app-key.ts", "--no-build"], { cwd: root, stdio: "inherit" });
 const appKeyFailed = appKeyRun.status !== 0;
 
-process.exit(!adminFailed && !balanceFailed && scopeFailed === 0 && !inviteFailed && !wsFailed && !devicesFailed && !dhtFailed && !appKeyFailed && failed.length === 0 && rawFailed.length === 0 && accessFailed.length === 0 && revokeFailed.length === 0 && auditFailed.length === 0 && acceptFailed === 0 && configFailed === 0 && lookupFailed === 0 && mdnsFailed === 0 && pkarrFailed === 0 ? 0 : 1);
+// Languages of $describe across languages (interop/describe.ts, PLANUNG MB.2)
+console.log("");
+const describeRun = spawnSync(process.execPath, [root + "interop/describe.ts", "--no-build"], { cwd: root, stdio: "inherit" });
+const describeFailed = describeRun.status !== 0;
+
+process.exit(!adminFailed && !balanceFailed && scopeFailed === 0 && !inviteFailed && !wsFailed && !devicesFailed && !dhtFailed && !appKeyFailed && !describeFailed && failed.length === 0 && rawFailed.length === 0 && accessFailed.length === 0 && revokeFailed.length === 0 && auditFailed.length === 0 && acceptFailed === 0 && configFailed === 0 && lookupFailed === 0 && mdnsFailed === 0 && pkarrFailed === 0 ? 0 : 1);

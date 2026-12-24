@@ -794,3 +794,7 @@ Phase 3b (Admin-API, Schritte in PLANUNG.md, Abschnitt 5b):
 - Schritt MB, Beschreibungen in mehreren Sprachen, erster Teil (2026-12-24): Die App und
   `alligator node methods` zeigen die 46 eingebauten Methoden in ihrer Sprache. Kennen sie eine nicht, gilt der
   Text des Knotens. Tests vergleichen die Texte mit den Namen eines Knotens, bei dem alles eingeschaltet ist.
+- Schritt MB, zweiter Teil (2026-12-24): Eigene Methoden dürfen `desc` und `usage` in mehreren Sprachen angeben,
+  in TS, Go und Rust gleich. `$describe` nimmt dafür eine Sprache und antwortet mit einem Text je Stelle; fehlt
+  sie, kommt Englisch. Vektoren, Interop über alle neun Kombinationen und eine Probe gegen echte Knoten mit 0.145:
+  alte und neue verstehen sich, alte geben den Standardtext. SPEC 0.QQQ.

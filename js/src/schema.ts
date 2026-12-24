@@ -13,6 +13,7 @@
  */
 import { compareBytes } from "./bytes.ts";
 import { encodeValue, isInt, type Value } from "./cbor.ts";
+import { isLang, lowerLang } from "./describe-text.ts";
 import { parsePeerId } from "./identity.ts";
 
 /** Position in a value: field names and array or tuple indexes from the outside in. */
@@ -200,9 +201,11 @@ export function schemaFault(schema: Value, path: SchemaPath = []): SchemaFault |
 			case "max":
 				if (typeof v !== "number" && typeof v !== "bigint") return { path: p, reason: "value" };
 				break;
-			case "desc":
-				if (typeof v !== "string") return { path: p, reason: "value" };
+			case "desc": {
+				const f = textFault(v, p);
+				if (f) return f;
 				break;
+			}
 			case "enum":
 				if (!Array.isArray(v)) return { path: p, reason: "value" };
 				break;
@@ -253,9 +256,27 @@ export function schemaFault(schema: Value, path: SchemaPath = []): SchemaFault |
 }
 
 /**
- * Checks the description of a method for `$describe` (7.2): `args` (a tuple), `item`,
- * `input` and `result` must be valid schemas. Returns the first error as text,
- * e.g. `args.elems[1]: opt`.
+ * Error in a `desc` or `usage` (7.2): neither a text nor a map with at least one language, or a
+ * language without a text (`value`); a key that is no language, or twice if case does not count (`key`).
+ */
+function textFault(text: Value, path: SchemaPath): SchemaFault | undefined {
+	if (typeof text === "string") return undefined;
+	const langs = isMap(text) ? entries(text) : [];
+	if (langs.length === 0) return { path, reason: "value" };
+	const seen = new Set<string>();
+	for (const [k, v] of langs) {
+		if (typeof k !== "string") return { path, reason: "key" };
+		if (!isLang(k) || seen.has(lowerLang(k))) return { path: [...path, k], reason: "key" };
+		seen.add(lowerLang(k));
+		if (typeof v !== "string") return { path: [...path, k], reason: "value" };
+	}
+	return undefined;
+}
+
+/**
+ * Checks the description of a method for `$describe` (7.2): `desc` and `usage` must be a text or a
+ * map language → text, `args` (a tuple), `item`, `input` and `result` valid schemas. Returns the
+ * first error as text, e.g. `args.elems[1]: opt` or `desc.de: value`.
  */
 export function describeFault(d: Value): string | undefined {
 	if (!isMap(d)) return "description: schema";
@@ -263,6 +284,11 @@ export function describeFault(d: Value): string | undefined {
 	const t = get(d, "timeoutS");
 	if (t !== undefined) {
 		if (!isInt(t) || t < 0 || t > 86_400) return "timeoutS: range";
+	}
+	for (const k of ["desc", "usage"]) {
+		const text = get(d, k);
+		const f = text === undefined ? undefined : textFault(text, []);
+		if (f) return `${schemaPathText(k, f.path)}: ${f.reason}`;
 	}
 	for (const k of ["args", "item", "input", "result"]) {
 		const s = get(d, k);

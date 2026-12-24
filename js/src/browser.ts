@@ -33,6 +33,7 @@ export {
 	closeRpcGracefully,
 	createService,
 	describe,
+	describeIn,
 	invokeName,
 	isCallError,
 	items,

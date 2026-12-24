@@ -5,6 +5,7 @@ package alligator
 
 import (
 	"context"
+	"errors"
 )
 
 // notSent says why a CALL or NOTIFY cannot go out on a closed connection: 421 if it ended with
@@ -187,9 +188,25 @@ func InvokeName(ctx context.Context, c *RPCConn, name string, args []any) (any, 
 	return Invoke(ctx, c, m.ID, args)
 }
 
-// Describe calls $describe of the other side.
+// Describe calls $describe of the other side: every description in its standard text.
 func Describe(ctx context.Context, c *RPCConn) (any, error) {
 	return Invoke(ctx, c, MethodDescribe, nil)
+}
+
+// DescribeIn is like Describe, with the texts in lang (e.g. de or de-CH) where the other side has
+// them. Only for people who look at the methods: the language says something about them (SPEC
+// 14.2). "en" and "" ask without a language, which gives the same texts. An older node
+// refuses a language with 400: then the standard texts.
+func DescribeIn(ctx context.Context, c *RPCConn, lang string) (any, error) {
+	if lang == "" || lowerLang(lang) == standardLang {
+		return Describe(ctx, c)
+	}
+	v, err := Invoke(ctx, c, MethodDescribe, []any{lang})
+	var ce *CallError
+	if errors.As(err, &ce) && ce.Code == CodeBadRequest {
+		return Describe(ctx, c)
+	}
+	return v, err
 }
 
 // remoteDescription is the description of one method of the other side, from $describe

@@ -8,6 +8,7 @@
 //! schema and value together. Reasons: `type`, `enum`, `min`, `max`, `missing`, `unknown`.
 
 use crate::cbor::{Value, encode_value};
+use crate::describe_text::is_lang;
 use crate::identity::parse_peer_id;
 
 /// A step in the path: index (array, tuple) or key (map, struct).
@@ -323,9 +324,13 @@ fn fault_at(schema: &Value, path: &[PathStep]) -> Option<SchemaError> {
             "t" => {}
             "opt" if !matches!(v, Value::Bool(_)) => return err(&p, "value"),
             "min" | "max" if num(v).is_none() => return err(&p, "value"),
-            "desc" if !matches!(v, Value::Text(_)) => return err(&p, "value"),
+            "desc" => {
+                if let Some(f) = text_fault(v, &p) {
+                    return Some(f);
+                }
+            }
             "enum" if !matches!(v, Value::Array(_)) => return err(&p, "value"),
-            "opt" | "min" | "max" | "desc" | "enum" => {}
+            "opt" | "min" | "max" | "enum" => {}
             "media" => {
                 if t != "bytes" {
                     return err(&p, "key");
@@ -402,9 +407,33 @@ fn fault_at(schema: &Value, path: &[PathStep]) -> Option<SchemaError> {
     None
 }
 
-/// Checks the description of a method for `$describe` (7.2): `args` (a tuple), `item`,
-/// `input` and `result` must be valid schemas. Result: the first error as text,
-/// e.g. `args.elems[1]: opt`.
+/// Error in a `desc` or `usage` (7.2): neither a text nor a map with at least one language, or a
+/// language without a text (`value`); a key that is no language, or twice if case does not count
+/// (`key`).
+fn text_fault(text: &Value, path: &[PathStep]) -> Option<SchemaError> {
+    let langs = match text {
+        Value::Text(_) => return None,
+        Value::Map(m) if !m.is_empty() => w5(m),
+        _ => return err(path, "value"),
+    };
+    let mut seen = std::collections::HashSet::new();
+    for (k, v) in langs {
+        let Value::Text(lang) = k else {
+            return err(path, "key");
+        };
+        if !is_lang(lang) || !seen.insert(lang.to_ascii_lowercase()) {
+            return err(&with(path, key(lang)), "key");
+        }
+        if !matches!(v, Value::Text(_)) {
+            return err(&with(path, key(lang)), "value");
+        }
+    }
+    None
+}
+
+/// Checks the description of a method for `$describe` (7.2): `desc` and `usage` must be a text or
+/// a map language → text, `args` (a tuple), `item`, `input` and `result` valid schemas. Result:
+/// the first error as text, e.g. `args.elems[1]: opt` or `desc.de: value`.
 pub fn describe_fault(d: &Value) -> Option<String> {
     if !matches!(d, Value::Map(_)) {
         return Some("description: schema".into());
@@ -414,6 +443,11 @@ pub fn describe_fault(d: &Value) -> Option<String> {
         && !matches!(t, Value::Int(n) if (0..=86_400).contains(n))
     {
         return Some("timeoutS: range".into());
+    }
+    for k in ["desc", "usage"] {
+        if let Some(f) = get(d, k).and_then(|text| text_fault(text, &[])) {
+            return Some(format!("{}: {}", schema_path_text(k, &f.path), f.reason));
+        }
     }
     for k in ["args", "item", "input", "result"] {
         let Some(s) = get(d, k) else { continue };

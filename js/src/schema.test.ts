@@ -47,6 +47,7 @@ test("vectors: errors in the schema itself and in descriptions (7.2)", () => {
 });
 
 test("service with broken schema cannot be created (7.2)", () => {
+	assert.throws(() => createService([{ name: "x", id: 8, describe: { desc: { de: 1 } }, handler: () => null }]), /method x: schema desc\.de: value/);
 	assert.throws(() => createService([{ name: "x", id: 8, describe: { args: { t: "tuple", elems: [{ t: "number" }] } }, handler: () => null }]), /method x: schema args\.elems\[0\]\.t: t/);
 	assert.throws(() => createService([{ name: "x", id: 8, describe: { args: { t: "array" } }, handler: () => null }]), /args\.t: t/);
 });
