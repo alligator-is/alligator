@@ -749,3 +749,10 @@ Phase 3b (Admin-API, Schritte in PLANUNG.md, Abschnitt 5b):
 - Erledigt: Anhang D der Spezifikation, die Liste aller Entwürfe mit rund 1.500 Zeilen, ist gestrichen.
   Was sich je Entwurf ändert, steht in der Git-Historie; ab Version 2.0.0 kommt dort eine kurze Liste je
   Version hin. SPEC 0.137.
+- Schritt 4d.8, Mainline-DHT (2026-12-24): Mit `"mainline": true` in `node.json` legt ein Knoten seine
+  Adressen verschlüsselt im öffentlichen Netz von BitTorrent ab und findet andere nur mit der Peer-ID, ohne
+  einen einzigen eigenen Server. **Standardmäßig aus**, denn fremde Knoten weltweit sehen dabei seine IP; Befehl
+  und App sagen das und warnen, wenn der `appKey` kurz ist. Der Knoten fragt nur, er beantwortet und speichert dort nichts. Der
+  Schlüssel des Eintrags wechselt jeden Tag, seine Länge verrät nichts. Geprüft in einem Container ohne Netz,
+  gegen einen eigenen Testserver, auch mit lügenden Knoten, und gegen eine fremde Bibliothek; nie gegen das
+  echte Netz. Damit ist Phase 4d fertig. SPEC 0.QQQ.

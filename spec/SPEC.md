@@ -1,4 +1,4 @@
-# Alligator v2 – Protokoll-Spezifikation (Entwurf 0.137)
+# Alligator v2 – Protokoll-Spezifikation (Entwurf 0.QQQ)
 
 Ziel: sicheres Peer-to-Peer-RPC mit **minimalem Traffic**, nativ implementierbar in
 Rust, Go und JS/TS ohne FFI. Nachfolger von Alligator 1.x (secret-handshake +
@@ -518,7 +518,8 @@ Kompatibilität mit den bisherigen Alligator-Schlüsseln und -Adressen ist **kei
        Mikrosekunden.
      - **Relays nur selbst betrieben** (entschieden 2026-12-21): Ein Relay gehört zum
        eigenen Netz, speichert die Einträge selbst und gibt sie an keinen anderen Dienst
-       weiter. Für die weltweite Suche ist die eigene DHT vorgesehen (2.1, Phase 4d in A.2).
+       weiter. Für die weltweite Suche gibt es die eigene DHT (2.1) und, nur auf Wunsch, die
+       öffentliche Mainline-DHT (2.5).
      - **Relay** (HTTP wie bei pkarr): `PUT /<z32>` mit
        `signatur (64) ‖ uint64be(t) ‖ paket`, Antwort 2xx (409: älter als bekannt);
        `GET /<z32>` gibt dieselbe Nutzlast oder 404. Die Relays stehen in `pkarr` (11.4).
@@ -535,6 +536,8 @@ Kompatibilität mit den bisherigen Alligator-Schlüsseln und -Adressen ist **kei
   4. Methode `$lookup` bei verbundenen Peers, Relays zuerst (7.1, 13.1).
   5. die eigene DHT (2.1–2.4, seit 0.128; standardmäßig aus, 14.2): findet einen Peer desselben
      Netzes nur mit seiner Peer-ID, ohne Relay und ohne gemeinsame Bekannte.
+  6. die öffentliche Mainline-DHT (2.5, seit 0.QQQ; standardmäßig aus, 14.2): dasselbe ohne einen
+     einzigen eigenen Server, dafür sehen fremde Knoten weltweit die IP.
 
 ### 2.1 DHT: Schlüssel und Formate (seit 0.121)
 
@@ -932,6 +935,90 @@ als 60 s falsch geht (2.3): Die anderen verwerfen dann jede Anfrage. `published`
 die den letzten Eintrag genommen haben. `inbound` zählt die Anfragen der letzten Stunde von Adressen,
 die der Knoten in den 5 min davor nicht selbst gefragt hat. Bleibt sie bei einem Server mit Kontakten
 bei 0, ist sein UDP-Port von außen wohl gesperrt.
+
+### 2.5 Mainline-DHT (seit 0.QQQ)
+
+Die Mainline-DHT ist das öffentliche Netz von BitTorrent (BEP 5). Ein Knoten mit `mainline` (11.4,
+**standardmäßig aus**, 14.2) legt dort seine Adressen ab, verschlüsselt und unter einem Schlüssel, der jeden
+Tag wechselt, und findet andere Peers seines Netzes nur mit ihrer Peer-ID. Dafür braucht es keinen eigenen
+Server, nur einen erreichbaren Startkontakt. Der Knoten ist dort **nur Client**: Er fragt, beantwortet nichts und
+speichert nichts für andere. Mit der eigenen DHT (2.1–2.4) teilt er nur die Regeln für Tabelle und Suche; Schlüssel,
+UDP-Port und Kontakte sind andere, und jede der beiden läuft ohne die andere. Form und Regeln unten prüft
+`vectors/mainline.json`.
+
+**Was Fremde sehen**. Jeder gefragte Knoten sieht die IP des Fragenden und ein Ziel, mit dem er nichts anfangen
+kann. Wer einen Eintrag speichert oder zufällig danach fragt, sieht dazu den Schlüssel des Tages, die Zeit und
+am Namen `_alligator.`, dass es einer von Alligator ist. Peer-ID und Adressen liest nur, wer `appKey` **und** Peer-ID
+kennt; er sieht damit auch, wann der Knoten läuft. Zwei Tage desselben Peers verbindet nur die IP, von der
+die Einträge kommen. Ist `appKey` kurz oder öffentlich (z. B. Teil einer App), schützt nur noch die Peer-ID:
+Der Knoten warnt bei weniger als 20 Zeichen (`weak-key` in `admin.status`); dass ein langer öffentlich ist,
+kann er nicht wissen.
+
+**Schlüssel** des Tages `tag` (Tage seit 1970 in UTC), gebildet wie `blind-key` in 2.1, aber mit einem anderen
+Label. So lässt sich ein Eintrag hier nicht mit einem in der eigenen DHT verbinden:
+
+```
+h_m   = clamp(BLAKE2s-256(key = k_net, "mainline blind" ‖ peer-id ‖ uint32be(tag)))
+m-key = [h_m]·A                  ; A = Ed25519-Schlüssel aus der Peer-ID; unterschreiben wie in 2.1
+ziel  = SHA-1(m-key)             ; 20 Byte
+```
+
+**Eintrag**: ein veränderlicher nach BEP 44, ohne `salt` und `cas`.
+- `k` = `m-key`, `seq` = Zeit in Mikrosekunden, `sig` wie bei pkarr (2) mit dem Schlüssel des Tages.
+- `v` = das Paket von pkarr (2) mit dem Namen `_alligator.<z32(m-key)>`, darin das verschlüsselte Ticket mit denselben
+  Adressen wie im eigenen Record, also nur `public`, auch die über Relays.
+- **Feste Größen**: Ein Knoten füllt das Paket auf genau 512 Byte auf, passt es nicht, auf 995. Dazu hängt er
+  unter „Additional“ einen TXT-Eintrag mit leerem Namen an (Klasse IN, TTL 0, nur Nullbytes, in Zeichenketten zu
+  höchstens 255 Byte), den Leser übergehen. Sonst verriete die Länge, welche Einträge zweier Tage zusammengehören. 995
+  Byte sind mit der Länge davor 999: BEP 44 verlangt von `v` weniger als 1000. Mehr Adressen, als in 995 Byte
+  passen, sind ein Fehler; bei höchstens 16 kommt das nur mit sehr langen Namen vor.
+- **Lesen**, in dieser Reihenfolge, jeder Fehler verwirft den Eintrag: `k` ist der erwartete `m-key`; Signatur; Zeit
+  (höchstens 5 min in der Zukunft); dann DNS, TXT, Entschlüsseln und Ticket wie bei pkarr. Das Ticket MUSS die
+  gesuchte Peer-ID nennen. Das Paket darf 12 bis 996 Byte lang sein, aufgefüllt oder nicht.
+
+**Nachrichten**: `ping` und `find_node` (BEP 5), `get` und `put` (BEP 44), über UDP und **nur über IPv4**, denn die
+IPv6-Hälfte der Mainline-DHT ist ein eigenes Netz. In einem Eintrag dürfen IPv6-Adressen stehen. Ohne IPv4 bleibt der
+Knoten dort `alone`.
+- Jede Anfrage trägt `ro: 1` (BEP 43): Der Knoten antwortet nicht und gehört in keine Tabelle. Kommt doch eine Anfrage,
+  verwirft er sie.
+- `put` nennt zusätzlich `target` (das Ziel), das BEP 44 dort nicht hat: Die Bibliothek `mainline`, auf der viele Knoten
+  laufen, verwirft es sonst ohne Antwort. Die anderen übergehen das Feld.
+- **Eigene ID**: für jede Suche und jeden `ping` eine neue zufällige, für `put` die der Suche davor. Sonst wäre der
+  Knoten an ihr über Netzwechsel hinweg wiederzuerkennen.
+- Eine Antwort zählt nur von der gefragten IP und dem gefragten Port, mit derselben Transaktions-ID (4 zufällige Byte)
+  und binnen 1,5 s. War die ID des Gefragten bekannt, muss er sie nennen.
+- **Alles aus diesem Netz ist fremd**. Pakete über 1500 Byte werden verworfen. Beim Lesen von bencode gelten
+  höchstens 8 Ebenen, Zahlen von höchstens 16 Ziffern bis ±(2^53 − 1), jede in ihrer einzigen Form, kein doppelter
+  Schlüssel, nichts hinter dem Wert; die Reihenfolge der Schlüssel ist egal. Aus einer Antwort zählen höchstens 8 Knoten
+  (`nodes`, je 26 Byte) und ein `token` mit 1 bis 128 Byte. Steht `v` darin, müssen `k` (32 Byte), `sig` (64) und
+  `seq` (nicht negativ) dabei sein. Eine Antwort, die davon abweicht, gilt als Fehler des Gefragten, ebenso `y` = `e`.
+- Kontakte kommen nur mit eigener Antwort in die Tabelle (Regeln aus 2.2 mit IDs von 20 Byte), und gefragt werden nur
+  Adressen aus dem Bereich `public`.
+
+**Suche**: wie in 2.4 mit einem Pfad, 3 offenen Anfragen und der Vielfalt je /24, aber mit höchstens 200 Anfragen
+und 15 s, höchstens 4 zugleich, und zusammen gehen höchstens 20 Anfragen pro Sekunde hinaus. Weitere warten.
+- **Einen Peer suchen**: `get` unter dem Ziel von heute, in der ersten Stunde des Tages zugleich unter dem von gestern.
+  Wer einen ungültigen Eintrag liefert, gilt als ausgefallen. Es gilt der mit der höchsten `seq`. Der erste gültige
+  genügt zum Wählen, jeder spätere kommt in den laufenden Wettlauf dazu (13.1).
+- **Veröffentlichen**: erst `get` auf das eigene Ziel, dann `put` mit dem `token` jedes der bis zu 8 gefundenen Knoten.
+  `seq` ist die Zeit, aber immer höher als jede eigene, die dabei auftaucht; so gewinnt der neue Eintrag auch nach
+  einem Neustart mit falscher Uhr. Das geschieht nach dem Start, bei neuen Adressen und alle 60 min; mit dem
+  Tageswechsel und den Wartezeiten nach einem Fehlschlag wie in 2.4. Knoten dort halten einen Eintrag etwa 2 h.
+- **Nicht nachgesehen**: Anders als in 2.4 prüft der Knoten dazwischen nicht, ob sein Eintrag noch da ist. Die 8 Knoten
+  gehören Fremden und fallen nicht gemeinsam aus, sie halten ihn doppelt so lange, wie er bis zum nächsten Mal
+  braucht, und jedes Veröffentlichen beginnt ohnehin mit der Suche danach.
+
+**Startkontakte**: erst die aus `mainline.cache` (11.4), dann, wenn noch keine 8 geantwortet haben, die aus
+`mainline.bootstrap`. Nur dafür stellt der Knoten DNS-Fragen. Antwortet niemand, versucht er es nach 5, 10, 20 … s, dann alle
+10 min wieder. Bleibt eine ganze Suche ohne jede Antwort, leert er seine Tabelle und beginnt von vorn. War 60 min lang keine
+Suche, sucht er ein zufälliges Ziel, damit die Kontakte frisch bleiben.
+
+**Nur auf diesem Rechner**: Lauscht der Knoten nur auf Loopback, geschieht das auch hier. Dann stellt er keine
+DNS-Fragen, fragt nur Loopback-Adressen und veröffentlicht alles aus `announce`.
+
+**Zustand** in `admin.status` (Anhang C, `mainline-status`): `starting`, `ready` und `alone` wie in 2.4; `published`
+ist die Zahl der Knoten, die den letzten Eintrag genommen haben. Ist UDP nach außen gesperrt, steht dort `alone`,
+alles andere läuft weiter.
 
 ## 3. Transport-Framing
 
@@ -1416,7 +1503,7 @@ gilt für noch unvollständige Frames mit. `PAD`-Frames sind nicht nötig.
   Takt sind erlaubt. Das Volumen großer Übertragungen ist dann sichtbar.
 - Verbindungen zu konfigurierten Peers bleiben dauerhaft offen (kein Idle-Timeout),
   damit Auf- und Abbau keine Aktivität verraten.
-- pkarr und die eigene DHT sind ausgeschaltet (2, 2.1).
+- pkarr, die eigene DHT und die Mainline-DHT sind ausgeschaltet (2, 2.1, 2.5).
 
 **Tarnung** (unabhängig von der Stufe): Über `/tls/ws` auf Port 443 (3.1) sieht eine
 Verbindung aus wie normales HTTPS. Sonst ist das Protokoll an den Handshake-Größen
@@ -2550,6 +2637,7 @@ Die Spezifikation soll gegen folgende Angreifer schützen:
 | Dieb eines Knoten- oder Root-Schlüssels | gibt sich als Knoten aus bzw. stellt Tokens aus | Widerruf, kurze Laufzeiten, Ablauf im Ernstfall (9.4) |
 | Böswilliger Teilnehmer an Discovery | liefert falsche, alte oder zu große Records | Signatur, `seq`, Grenzen, Regeln zum Wählen (2) |
 | Böswilliger Teilnehmer an der eigenen DHT | will Suchen umlenken, Tabellen füllen oder Verbindungen auslösen | signierte Antworten und Einträge, Grenzen je Netz (2.2) und Suche; auf Wunsch nur Kontakte mit Token und getrennte Pfade (`verify` 2.3, `paths` 2.4) |
+| Fremder in der Mainline-DHT (2.5, seit 0.QQQ) | sieht IP und Ziel jeder Anfrage; will Einträge fälschen, Suchen umlenken oder den Client mit Paketen treffen | Schlüssel des Tages, verschlüsseltes Ticket, Signatur, feste Längen; nur Client; Grenzen beim Lesen und je Suche; standardmäßig aus |
 | Angriff auf die Lieferkette | manipulierte Abhängigkeit | Vorgaben für Implementierungen (9.3) |
 
 **Nicht-Ziele** (Restrisiken):
@@ -2557,6 +2645,8 @@ Die Spezifikation soll gegen folgende Angreifer schützen:
   Stufe 2 auch die Aktivität, aber nicht die IP-Adressen der Gesprächspartner. Ein
   Relay (13.3) verbirgt die IP-Adressen voreinander, sieht aber selbst, wer mit wem
   verbunden ist. Vollständig verbirgt das nur ein Anonymisierungsnetz.
+- **Mainline-DHT** (2.5): Wer dort genug Knoten nahe an einem Ziel betreibt, kann einen Eintrag verschwinden lassen,
+  aber keinen fälschen. Einen Schutz wie `verify` gibt es in einem öffentlichen Netz nicht.
 - **Eingeschränkte Token-Kopien gegen Quantencomputer**: siehe Restrisiko in 8.11.
 - **Konstante Laufzeit in JS**: JavaScript garantiert keine konstante Laufzeit.
 - **Kompromittierter Knoten mit gültigem Token**: Er wirkt bis zum Widerruf bzw. Ablauf.
@@ -2616,6 +2706,10 @@ Jeder Knoten MUSS die folgenden Ressourcen begrenzen. Die Werte sind Empfehlunge
 | DHT: Prüfungen mit `node.dht.join` (2.3, seit 0.129) | 4 zugleich, davon 3 für Kontakte, auf die niemand wartet, und eine je IPv4-Adresse bzw. IPv6-/64; 10 s je Prüfung | warten, höchstens 64; darüber fällt einer der Quelle mit den meisten weg |
 | DHT: nach einer gescheiterten Prüfung (2.3, seit 0.129) | Pause 1, 2, 4 … höchstens 60 min je Kontakt; höchstens 10 000 gemerkt | nicht prüfen, kein `ping`; darüber alle vergessen |
 | DHT: `dht.cache` (2.4, seit 0.128) | 64 Kontakte, 7 Tage | die ältesten weglassen |
+| Mainline: Anfragen (2.5, seit 0.QQQ) | 20 pro Sekunde insgesamt, 1,5 s je Antwort | warten; danach gilt der Gefragte als ausgefallen |
+| Mainline: eigene Suchen (2.5, seit 0.QQQ) | 4 zugleich; je 3 offene Anfragen, 200 Anfragen, 15 s | warten; danach gilt, was da ist |
+| Mainline: eine Antwort (2.5, seit 0.QQQ) | 1500 Byte, 8 Ebenen, 8 Knoten, `token` 128 Byte, `v` 996 Byte | verwerfen |
+| Mainline: `mainline.cache` (2.5, seit 0.QQQ) | 64 Kontakte, 7 Tage | die ältesten weglassen |
 | Relay: Datenrate pro Verbindung | 1 MB/s | nicht mehr lesen (Gegendruck) |
 | Relay: Dauer einer Reservierung | 1 h, dann erneuern | Aufruf mit `DONE` beenden |
 | Verbindungsversuche des Verbindungsmanagers pro Ziel-IP (IPv6 je /64, ein DNS-Name für sich; Hinweise der Anwendung mitgezählt; über ein Relay zählt die IP des Relays, wenn er es dafür erst wählt) | 10 pro Minute | Versuch auslassen |
@@ -3227,10 +3321,11 @@ bleibt die Prüfung nach diesem Abschnitt.
 | `listen` | nein | `[]` | Multiaddr-Text `/ip4/…`, `/ip6/…`, `/dns/…`, `/dns4/…` oder `/dns6/…`, gefolgt von `/tcp/<port>`; seit 0.87 danach optional `/ws` oder `/tls/ws` und dann optional `/http-path/<pfad>` (3.1). Ein Eintrag mit `/tls/ws` (auch als `/wss` geschrieben) braucht `ws.tls` (sonst `conflict` an diesem Eintrag). `/ip4/0.0.0.0/…` lauscht nur über IPv4, `/ip6/::/…` nur über IPv6 (seit 0.79, PLANUNG J1); für beide Familien zwei Einträge, gern mit demselben Port |
 | `announce` | nein | `null` | Adressen des eigenen Records (2): Liste von Multiaddr-Texten (Teilmenge aus 2), höchstens 16, keine doppelt; `null` = die öffentlichen aus `listen`. In `admin.config.get`, nicht in `.set` |
 | `mdns` | nein | aus | mDNS im LAN (2, seit 0.100): `true` = `{"answer": true, "ask": true}`, `false` oder fehlt = beides aus, oder ein Objekt mit `answer` (auf Fragen nach der verdeckten ID antworten) und `ask` (selbst fragen, wenn eine Verbindung gebraucht wird; nach einer Suche ohne Antwort 10 min keine weitere nach demselben Peer, nach einem Netzwechsel, 13.1, wieder sofort); fehlende Teile `false`. Fehler `mdns` `type`, `mdns.<k>` `unknown`/`type`; `ask` mit `metadata: 2` ist ein Fehler `conflict` an `mdns`. `admin.config.get` zeigt immer das Objekt; nicht in `.set` |
-| `connect` | nein | an | Verbindungsmanager (13.1, seit 0.100): `true` oder fehlt = `{"pkarr": true, "lookup": true, "punch": true, "keep": []}`, `false` = Manager sucht nichts, wählt nur Hinweise der Anwendung (seit 0.102; Wartezeiten und Grenzen gelten weiter), oder ein Objekt mit `pkarr` (bei den Relays unter `pkarr` nachsehen, nie in Stufe 2), `lookup` (`$lookup` bei bis zu drei verbundenen Peers, Relays zuerst), `punch` (Hole Punching von selbst, seit 0.108; wirkt nur mit `"nat": {"punch": true}`) und `keep` (dauerhafte Peers, seit 0.102: höchstens 16, je eine Peer-ID in Textform oder ein Ticket `alg1…`, dessen Adressen Hinweise für jede Verbindung zu diesem Peer sind (seit 0.118), keine Peer-ID doppelt, nicht die eigene); fehlende Teile wie bei `true`. Fehler wie bei `nat`; `keep` keine Liste oder Eintrag kein Text `type`, ungültig `format`, doppelt `duplicate`, mehr als 16 `range`, die eigene Peer-ID beim Start. `admin.config.get` zeigt das Objekt oder `false`; nicht in `.set` |
+| `connect` | nein | an | Verbindungsmanager (13.1, seit 0.100): `true` oder fehlt = `{"pkarr": true, "lookup": true, "punch": true, "keep": []}`, `false` = Manager sucht nichts, wählt nur Hinweise der Anwendung (seit 0.102; Wartezeiten und Grenzen gelten weiter), oder ein Objekt mit `pkarr` (bei den Relays unter `pkarr` nachsehen, seit 0.QQQ mit `mainline` auch in der Mainline-DHT, nie in Stufe 2), `lookup` (`$lookup` bei bis zu drei verbundenen Peers, Relays zuerst), `punch` (Hole Punching von selbst, seit 0.108; wirkt nur mit `"nat": {"punch": true}`) und `keep` (dauerhafte Peers, seit 0.102: höchstens 16, je eine Peer-ID in Textform oder ein Ticket `alg1…`, dessen Adressen Hinweise für jede Verbindung zu diesem Peer sind (seit 0.118), keine Peer-ID doppelt, nicht die eigene); fehlende Teile wie bei `true`. Fehler wie bei `nat`; `keep` keine Liste oder Eintrag kein Text `type`, ungültig `format`, doppelt `duplicate`, mehr als 16 `range`, die eigene Peer-ID beim Start. `admin.config.get` zeigt das Objekt oder `false`; nicht in `.set` |
 | `peers` | nein | `{}` | Andere Knoten beim Namen (seit 0.112, PLANUNG PF5): Objekt von einem Namen auf eine Peer-ID in Textform oder ein Ticket `alg1…` (2), höchstens 64 Einträge. Ein Name hat 1 bis 64 Zeichen aus `A–Z a–z 0–9 - _ .`; zwei Namen dürfen denselben Peer meinen. Die Bibliothek liefert die Peer-ID zu einem Namen (13.1, `namedPeer`); die Adressen eines Tickets sind Hinweise für jede Verbindung zu diesem Peer. Ein Eintrag gibt keine Rechte. Fehler: `peers` kein Objekt `type`, mehr als 64 `range`; `peers.<name>` ungültiger Name `format`, kein Text `type`, weder Peer-ID noch Ticket `format`; die eigene Peer-ID beim Start. In `admin.config.get`, nicht in `.set` |
 | `pkarr` | nein | `[]` | Höchstens 8 URLs von pkarr-Relays (`http://` oder `https://`, dann ein Host; höchstens 256 Zeichen, sichtbares ASCII ohne `?` und `#`); leer = pkarr aus (2, 14.2). Mit `metadata: 2` ein Fehler (`conflict`). In `admin.config.get`, nicht in `.set` |
 | `dht` | nein | `false` | Eigene DHT (2.1–2.4, seit 0.121). Der Knoten öffnet damit einen UDP-Port (seit 0.126), veröffentlicht seine Adressen und findet andere nur mit der Peer-ID (seit 0.128). `false` = aus, `true` = an mit allen Standardwerten, oder ein Objekt (auch `{}`) = an mit `mode` (`auto`, `server` oder `client`, Standard `auto`: Server, solange der Knoten von außen erreichbar ist), `port` (UDP-Port eines Servers, 1–65535, oder `null` = die Nummer der ersten TCP-Adresse aus `listen`, Standard; Regeln in 2.3), `bootstrap` (höchstens 16 Startkontakte `<ip4\|ip6\|dns\|dns4\|dns6>/udp/<port>`, optional mit `/alg-dht/<peer-id>`, Port nicht 0, keiner doppelt; Standard `[]`), `scope` (`public`, Standard, oder `lan` für Netze, die ganz privat sind), `verify` (nur Kontakte, die ein Token mit dem Recht auf `node.dht.join` zeigen, Standard `false`; 2.3, wirkt seit 0.129), `paths` (getrennte Pfade je Suche, 1–4, Standard 1; 2.4, wirkt seit 0.129) und `perSubnet` (Kontakte je /24 bzw. /48 und Bucket, 0–20, 0 = ohne Grenze, Standard 2). Fehler: `dht` `type` (auch bei `null`); `dht.<k>` `unknown`, `type`, `range`, bei `mode` und `scope` `format`; `dht.bootstrap` `type`/`range`, `dht.bootstrap[i]` `type`/`format`/`duplicate`. Eingeschaltet mit `metadata: 2` ein Fehler `conflict` an `dht`. `admin.config.get` zeigt immer das Objekt mit allen Werten und dazu `on`; in `node.json` gibt es `on` nicht. Nicht in `.set` |
+| `mainline` | nein | `false` | Öffentliche Mainline-DHT, nur als Client (2.5, seit 0.QQQ), unabhängig von `dht` und `pkarr`. Fremde Knoten weltweit sehen damit die IP des Knotens. `false` = aus, `true` = an mit allen Standardwerten, oder ein Objekt (auch `{}`) = an mit `port` (eigener UDP-Port, 1–65535, oder `null` = irgendeiner, Standard; ist er nicht frei, startet der Knoten nicht) und `bootstrap` (höchstens 8 Startkontakte `<host>:<port>` mit DNS-Name oder IPv4-Adresse, Port nicht 0, keiner doppelt; `[]` = nur `mainline.cache`; Standard `router.bittorrent.com:6881`, `dht.transmissionbt.com:6881`, `dht.libtorrent.org:25401`). Fehler: `mainline` `type` (auch bei `null`); `mainline.<k>` `unknown`, `type`, `range`; `mainline.bootstrap` `type`/`range`, `mainline.bootstrap[i]` `type`/`format`/`duplicate`. Eingeschaltet mit `metadata: 2` ein Fehler `conflict` an `mainline`. `admin.config.get` zeigt immer das Objekt mit allen Werten und dazu `on`. Nicht in `.set` |
 | `roots` | nein | `[]` | Root-IDs in Textform (8.11) oder Objekte `{"id", "scope"}` mit Bereich (8.12, seit 0.96; die Form `{"id", "groups"}` aus 0.82 ist ein Fehler `unknown`), keine ID doppelt, auch nicht in beiden Formen; im Profil `pq` keine aus `classic`. Fehler mit Pfad: `roots[i]` `type`; `roots[i].id` `missing`/`format`/`profile`/`duplicate`; `roots[i].scope` `type`; unbekannter Schlüssel `roots[i].x` bzw. `roots[i].scope.x` `unknown`; `roots[i].scope.prefixes[j]` bzw. `…groups[j]` `format`/`duplicate`, mehr als 32 `range` |
 | `mode` | nein | `closed` | `closed` oder `open` (8.10) |
 | `metadata` | nein | `1` | Metadaten-Stufe 0–2 (5.3); Bits 0–1 der Features im HELLO |
@@ -3316,6 +3411,8 @@ bleibt die Prüfung nach diesem Abschnitt.
   Knoten schreibt sie alle 10 min und beim Beenden, wie die übrigen Dateien erst daneben und dann
   umbenannt, nur für seinen Benutzer lesbar. Ohne Kontakte gibt es keine Datei. Eine kaputte gilt als
   leer; der Knoten startet trotzdem. Man kann sie jederzeit löschen.
+- **Kontakte in Mainline** (2.5, seit 0.QQQ): Datei `mainline.cache` neben `node.json`, nur mit `mainline`. Inhalt
+  `mainline-cache` (Anhang C), sonst alles wie bei `dht.cache`: 64 Kontakte, 7 Tage, alle 10 min und beim Beenden.
 - **Audit-Log** (SOLL, 9.3): Unterordner `audit/` neben `node.json`. Pro Tag (UTC) eine
   Datei `JJJJ-MM-TT` mit den Einträgen als CBOR-Folge (`audit-entry` hintereinander),
   angehängt. Die log-keys (14.3) liegen in `audit/keys` als CBOR
@@ -3460,7 +3557,9 @@ angenommene, liegen in einem Pool je Peer-ID; welche davon bevorzugt wird, sagt 
   2. das Adressbuch (2),
   3. mDNS, nur mit `mdns.ask` (11.4), höchstens 3 s; sparsam nach 2,
   4. pkarr bei den Relays aus `pkarr`, nur mit `connect.pkarr` und nicht in Metadaten-Stufe 2,
-     höchstens 5 s je Relay,
+     höchstens 5 s je Relay; zugleich, als eigene Quelle, die Mainline-DHT (2.5), nur mit `mainline` und
+     `connect.pkarr` (seit 0.QQQ), höchstens 15 s. Jeder Eintrag mit höherer `seq` als die davor kommt sofort in den
+     laufenden Wettlauf, keiner ins Adressbuch,
   5. `$lookup` (7.1), nur mit `connect.lookup`, bei bis zu 3 verbundenen Peers: zuerst die
      Relays aus `relay.use`, dann die ältesten Verbindungen, nie über den lokalen Transport,
      höchstens 5 s je Peer. Ein gefundener Record kommt ins Adressbuch,
@@ -3469,7 +3568,7 @@ angenommene, liegen in einem Pool je Peer-ID; welche davon bevorzugt wird, sagt 
      den laufenden Wettlauf (seit 0.136). Der Aufbau scheitert also erst, wenn auch die Suche zu Ende
      ist. Einen eigenen Schalter unter `connect` gibt es nicht.
 
-  Adressen aus Adressbuch, pkarr, `$lookup` und DHT werden wie fremde gefiltert (2), Hinweise nicht.
+  Adressen aus Adressbuch, pkarr, Mainline-DHT, `$lookup` und DHT werden wie fremde gefiltert (2), Hinweise nicht.
 - **Wettlauf** (seit 0.100, „Happy Eyeballs“ nach 2 mit Nachschub): Noch nicht gestartete
   Adressen warten in fünf Klassen; die kleinere kommt zuerst:
 
@@ -4245,6 +4344,8 @@ technische Einordnung, keine Rechtsberatung.
 | DHT: Einträge für andere (seit 0.128) | Adress-Records, verschlüsselt und unter täglich wechselnden Schlüsseln; lesbar nur, wer `appKey` und Peer-ID kennt. Dazu die IP-Adresse, von der ein Eintrag kam, für die Grenzen je Adresse | Speicher der Server (2.1, 2.2) |
 | DHT: Anfragen (seit 0.128) | IP-Adresse des Fragenden und verdecktes Ziel; ein Server nennt dazu seine Peer-ID, ein Client nicht | jeder gefragte Server, ohne Protokoll (2.3) |
 | DHT: Prüfungen mit `verify` (seit 0.129) | geprüfte Peers: Peer-ID, Tokens, Ende; gescheiterte Prüfungen: Peer-ID und Adresse, dazu je IP-Adresse (IPv6 als /64) Zahl und Zeit | nur im Arbeitsspeicher (2.3) |
+| Mainline-DHT (seit 0.QQQ) | IP-Adresse des Knotens, Ziel jeder Anfrage; im Eintrag die eigenen Adressen, verschlüsselt und unter täglich wechselnden Schlüsseln, lesbar nur, wer `appKey` und Peer-ID kennt | jeder gefragte Knoten, **fremd und weltweit** (2.5) |
+| Mainline-DHT: Kontakte (seit 0.QQQ) | IP-Adressen und Ports fremder Knoten mit ihrer zufälligen ID; keine Peer-IDs | Tabelle und `mainline.cache` (2.5, 11.4) |
 | Relay | wer mit wem wann verbunden ist | Relay (13.3) |
 | Lastmeldungen | Auslastung und Ausstattung eines Geräts (grobe Klassen, keine Modellnamen) | `node.load.*` (13.5) |
 | Inhalte der Aufrufe | beliebig, Sache der Anwendung | unterwegs immer verschlüsselt |
@@ -4257,6 +4358,8 @@ konfiguriert werden:
 - geschlossener Modus (8.10), Metadaten-Stufe 1 (5.3), Profil `pq`;
 - **pkarr aus** und **eigene DHT aus** (2, 2.1): Der Knoten legt seinen Record von selbst
   weder bei einem Relay noch in einer DHT ab;
+- **Mainline-DHT aus** (2.5, seit 0.QQQ): Ohne `mainline` geht dafür kein UDP-Paket und keine DNS-Frage hinaus. Befehl
+  und App sagen, solange sie an ist, dass Fremde weltweit die IP des Knotens sehen, und warnen bei kurzem `appKey`;
 - **mDNS aus** (seit 0.100): weder antworten noch fragen, bis `mdns` es einschaltet (11.4);
   eine Frage verrät im LAN, nach wem gesucht wird, eine Antwort, dass der Knoten da ist;
 - **Relays nur aus einer konfigurierten Liste** (13.3), kein automatisch gefundenes
@@ -4290,6 +4393,7 @@ konfiguriert werden:
 | DHT: Einträge für andere | bis zu ihrem Ablauf, normal 1 h, höchstens 26 h; nur im Arbeitsspeicher (2.2) |
 | DHT: Anfragen | keine Protokolle; Zähler je IP-Adresse wie „Zähler für Grenzen“ (2.3) |
 | DHT: geprüfte Peers mit `verify` (seit 0.129) | Peer-ID und Tokens höchstens 24 h, gescheiterte Prüfungen (Peer-ID, Adresse) bis zur nächsten gelungenen, höchstens 10 000; ihre Zahl je IP-Adresse bis 1 h nach der letzten (seit 0.131); nur im Arbeitsspeicher (2.3) |
+| Mainline-DHT (seit 0.QQQ) | Kontakte: `mainline.cache` 7 Tage nach der letzten Antwort, in der Tabelle, solange sie antworten. Den eigenen Eintrag halten fremde Knoten etwa 2 h nach dem letzten Veröffentlichen; zurückholen lässt er sich nicht (2.5) |
 | Cache statischer ML-KEM-Schlüssel | 90 Tage nach der letzten Verbindung |
 | Widerrufe | bis zum Feld `until` des Eintrags (8.8) |
 | Relay | keine Verbindungsprotokolle, nur Zähler ohne Peer-IDs |
@@ -4380,6 +4484,9 @@ Die Admin-API (11.1) hat dafür zwei Methoden:
   meldet; wer das nicht will, schaltet dort `dht` aus. Einträge, die der Knoten für andere speichert,
   nennt die Auskunft nicht: Er weiß nicht, wem sie gehören, und kann sie nicht lesen. Sie laufen von
   selbst ab (14.3).
+- **Mainline-DHT** (seit 0.QQQ): Beide Methoden nennen und löschen dort nichts. Die Kontakte sind fremde Knoten mit
+  zufälligen IDs; zu einer Peer-ID gehört keiner. Die Adressen eines gefundenen Peers behält der Knoten nur für den
+  einen Verbindungsaufbau.
 - **Löschen ist kein Widerruf**: Wer ein Token noch hat, legt es bei der nächsten
   Verbindung wieder vor, und der Knoten speichert es neu. Den Zugang beendet ein Widerruf
   (8.8); Auskunft und Löschung betreffen nur gespeicherte Daten.
@@ -4393,14 +4500,14 @@ Die Admin-API (11.1) hat dafür zwei Methoden:
 
 - **Verzeichnis der Verarbeitungen**: `alligator privacy report` erstellt aus der
   Konfiguration der Knoten eine Übersicht: welche Daten, auf welchen Knoten, wie lange,
-  an wen (Relays, pkarr, Server der DHT). Sie dient als Grundlage für das Verzeichnis nach Art. 30
+  an wen (Relays, pkarr, Server der DHT, mit `mainline` fremde Knoten weltweit). Sie dient als Grundlage für das Verzeichnis nach Art. 30
   DSGVO bzw. Art. 12 DSG.
 - **Datenschutzverletzungen**: Zum Ernstfall (9.4) gehört die Prüfung, ob Personendaten
   betroffen sind. Eine Meldung an die Aufsichtsbehörde ist nach DSGVO innerhalb von
   72 h fällig (Art. 33), nach DSG so rasch als möglich (Art. 24). Der Admin listet dafür
   betroffene Peers und Zeiträume aus den Logs.
-- **Ausland**: Relays und pkarr-Relays können im Ausland stehen; die pkarr-DHT ist
-  weltweit. Ein Betreiber wählt Relays deshalb bewusst (14.2) und dokumentiert das im
+- **Ausland**: Relays und pkarr-Relays können im Ausland stehen; die Mainline-DHT (2.5) ist
+  weltweit, und wer dort die IP-Adressen sieht, lässt sich nicht auswählen. Ein Betreiber wählt Relays deshalb bewusst (14.2) und dokumentiert das im
   Verzeichnis. Auch die eigene DHT (2.1) gehört hinein: Jeder Server des Netzes sieht die IP-Adressen
   der Fragenden, und ein Netz kann Server in mehreren Ländern haben.
 
@@ -4467,7 +4574,7 @@ Die Admin-API (11.1) hat dafür zwei Methoden:
    4d.0 und 4d.1 ✅ 0.121 Schlüssel und Formate; 4d.2 ✅ 0.122 Tabelle und Speicher;
    4d.3 ✅ 0.126 UDP-Dienst; 4d.4 ✅ 0.128 Suche, Veröffentlichen, Startkontakte; 4d.5 ✅ 0.129
    Schutz mit Tokens und getrennte Pfade; 4d.6 ✅ 0.134 Abnahme in Docker; 4d.7 ✅ 0.136
-   Abnahme in Kubernetes; es fehlt die Mainline-DHT, 4d.8).
+   Abnahme in Kubernetes; 4d.8 ✅ 0.QQQ Mainline-DHT als Client, standardmäßig aus).
    Unabhängig davon **Phase 4f, Verbindungsmanager** (13.1, PLANUNG „Phase 4f“; 4f.1 ✅ `$goaway` und
    `421`, 4f.2 ✅ Pool im Knoten, 4f.3 ✅ 0.100 Adressen finden, 4f.4 ✅ 0.101 Wartezeit und
    Grenzen, 4f.5 ✅ 0.102 Dauerhafte Peers, 4f.6 ✅ 0.108 Direkt statt Relay, 4f.7 ✅ 0.109
@@ -4513,6 +4620,7 @@ Verwendet (mit „später“: nur vorgesehen):
 | mDNS | **eigene Umsetzung nach 2** (keine Bibliothek, entschieden 2026-12-21) | eigene Umsetzung; `socket2` für `SO_REUSEADDR` (schon über `tokio` im Lockfile) | eigene Umsetzung (`node:dgram`) |
 | pkarr (optional) | **eigene Umsetzung nach 2** (keine Bibliothek, entschieden 2026-12-21; nur Relay-Client, keine eigene DHT), `net/http` | eigene Umsetzung mit eigenem HTTP/1.1-Client (nur `http://`, bis TLS in Phase 5); `chacha20poly1305` (schon über `snow` im Lockfile) | eigene Umsetzung, `fetch`; dazu ein Relay im Speicher (`servePkarrRelay`) für Tests und eigene Netze |
 | Eigene DHT (2.1, seit 0.121) | **eigene Umsetzung** (keine Bibliothek): Tagesschlüssel mit `filippo.io/edwards25519`, Pakete mit `golang.org/x/crypto/chacha20poly1305` | eigene Umsetzung: `curve25519-dalek` und `ed25519-dalek` mit dem Feature `hazmat` (Signieren mit eigenem Skalar), `chacha20poly1305` | eigene Umsetzung: `@noble/curves`, `@noble/ciphers` |
+| Mainline-DHT (2.5, seit 0.QQQ) | **eigene Umsetzung** (keine Bibliothek, nur Client) mit den Bausteinen der eigenen DHT; SHA-1 aus `crypto/sha1` | eigene Umsetzung; `sha1` 0.11 wie bei WebSocket. Nur für die Abnahme in Docker die Bibliothek `mainline` 8.0.1 (MIT), in einem Programm außerhalb des Workspace | eigene Umsetzung; SHA-1 aus `node:crypto` |
 | Async | – | `tokio` | – |
 | Biscuit | `github.com/eclipse-biscuit/biscuit-go/v2` v2.2.3 (nur Datalog v3.0) | `biscuit-auth` 7.0.0 | `@biscuit-auth/biscuit-wasm` 0.7.0 (WASM) |
 | ML-KEM (pq) | `crypto/mlkem` (Standardbibliothek ab Go 1.24; `mlkemtest` für Vektoren ab 1.26; `NewDecapsulationKey768(seed)` für die Ableitung aus `d ‖ z`) | `ml-kem` | `@noble/post-quantum` (`ml_kem768.keygen(seed)`) |
@@ -5929,7 +6037,28 @@ Im Code geprüft (Phase 4d, Schritt 4d.7, 0.136, 2026-12-24; PLANUNG 69), in Kub
 - Nicht geprüft: mehrere Kubernetes-Knoten, andere Pod-Netze, NetworkPolicy, IPv6 im Cluster, mehr als 27 Pods;
   dass höchstens 4 Prüfungen zugleich laufen, zeigen nur Vektoren und Tests, nicht der Cluster.
 
+Im Code geprüft (Phase 4d, Schritt 4d.8, 0.QQQ, 2026-12-24; PLANUNG 69):
+- Mainline-DHT (2.5) in allen drei Sprachen gegen `vectors/mainline.json`: Beispiele aus BEP 44, bencode,
+  Anfragen und Antworten, Tagesschlüssel, Einträge, Längen und `mainline.cache`; dazu Fuzzing der Antworten.
+  Unit-Tests nur auf `127.0.0.1`.
+- `interop/docker-nat.ts mainline`: 6 Knoten (TypeScript, Go, Rust) in drei öffentlichen Netzen eines Containers
+  ohne Netz nach außen, dazu 12 Knoten eines eigenen Testservers und 12 der Bibliothek `mainline` 8.0.1; in zwei
+  Läufen nacheinander grün. Jeder findet jeden nur mit der Peer-ID, auch über die Knoten der Bibliothek. Ein
+  ehrlicher von acht Knoten genügt, auch wenn die anderen sieben falsch signieren, alte Einträge oder fremde Schlüssel
+  liefern, schweigen oder unlesbar antworten.
+- Ohne `mainline` geht kein UDP-Paket und keine DNS-Frage hinaus. Ist die Mainline-DHT gesperrt, läuft der Knoten
+  weiter und ist rund 5 s nach dem Freigeben wieder dabei.
+- Mit verstellter Uhr: erneuert nach 60 min, ein gestoppter Knoten ist nach 2 h weg, und über Mitternacht hinweg
+  findet jeder jeden.
+- Nicht geprüft: das öffentliche Netz (siehe „Noch offen“), NAT zwischen Knoten und Mainline-DHT, Firewalls unter
+  Windows und macOS, ein Netz mit Tausenden Knoten.
+
 Noch offen:
+- Mainline-DHT: gegen das öffentliche Netz ist sie nie gelaufen, nur gegen den eigenen Testserver und die Bibliothek
+  `mainline` im Container. Offen ist, wie viele der Knoten dort veränderliche Einträge nehmen, wie lange sie sie
+  halten und ob die Standard-Startkontakte antworten.
+- Mainline-DHT: eine an die eigene IP gebundene ID (BEP 42). Knoten, die sie verlangen, nehmen `put` von einer
+  zufälligen ID womöglich nicht an.
 - Verbindungsmanager: die Reihenfolge der Klassen und Hole Punching im echten Internet.
 - `$goaway` mit Grund 3 verstehen alle Bibliotheken, aber noch keine sendet ihn: Über einer
   Grenze schließt ein Knoten die neue Verbindung noch ohne `$goaway` (9.2).
@@ -6031,7 +6160,12 @@ Noch offen:
   vollständigem Ergebnis bzw. allen Fehlern (Pfad, Code), 14 Texte für `access.datalog`
   mit Facts und kanonischem Text bzw. Zeile des Fehlers (11.4, 8.4). Seit 0.82 auch Roots
   mit Bereich, seit 0.83 `invite`, seit 0.100 `mdns` und `connect`, seit 0.112 `peers`,
-  seit 0.121 `dht`, seit 0.125 `relay.guests`, seit 0.126 die Grenzen der DHT (206 Fälle für `node.json`).
+  seit 0.121 `dht`, seit 0.125 `relay.guests`, seit 0.126 die Grenzen der DHT, seit 0.QQQ `mainline` (228 Fälle für `node.json`).
+- Mainline-DHT (`vectors/mainline.json`, erstellt, seit 0.QQQ): die Beispiele aus BEP 44 mit Ziel und Signatur,
+  gültiges und ungültiges bencode, die 4 Anfragen und 41 Antworten (gültig, abgelehnt, keine), 6 Tagesschlüssel mit
+  Ziel, 5 erzeugte Einträge (beide Profile, ohne Adresse, größte `seq`, 16 Adressen in der zweiten Größe) und 19 gelesene
+  mit dem ersten Fehler (auch 996 Byte, das Längste), 24 Längen vor und nach dem Auffüllen, `mainline.cache` (2.5). Die Erwartungen berechnet ein eigenes
+  Modell in Python (`vectors/mainline.py`).
 - Schemas (`vectors/schema.json`, erstellt): 76 Fälle (Schema als JSON, Wert als
   CBOR-Hex) mit erstem Verstoß (Pfad, Grund, Meldung) und die Beschreibungen der
   30 Admin-Methoden (7.2, 9.3, 11.1).
@@ -6110,6 +6244,9 @@ dht-sender   = [peer-id, port / null]                   ; TCP-Port; nur ein Serv
 dht-txid     = bstr .size 8
 dht-cache    = [0*64 [peer-id, ip-bytes, port, seen: u53]]   ; Datei dht.cache (2.4, 11.4); seen: letzte
                                                         ; Antwort, Unix-Zeit in ms; seit 0.128
+mainline-cache = [0*64 [mainline-id, ip-bytes, port, seen: u53]]   ; Datei mainline.cache (2.5, 11.4), nur IPv4;
+                                                        ; seen wie in dht-cache; seit 0.QQQ
+mainline-id  = bstr .size 20                            ; ID eines Knotens der Mainline-DHT
 dht-info     = [port, server: bool]                     ; Ergebnis von node.dht.info (90), UDP-Port, seit 0.128
 hash32       = bstr .size 32
 ip-bytes     = bstr .size 4 / bstr .size 16             ; IPv4 immer 4 Byte
@@ -6149,8 +6286,11 @@ admin-status = {"version": tstr, "profile": "pq" / "classic", "metadata-level": 
                                                ; retryInS nur im Zustand "backoff"
                 ? "dht": {"mode": "server" / "client", "state": "starting" / "ready" / "alone",
                           "contacts": uint, "verified": uint / null, "stored": uint,
-                          "published": uint, "inbound": uint}}   ; 2.4, nur mit dht, seit 0.128;
+                          "published": uint, "inbound": uint},   ; 2.4, nur mit dht, seit 0.128;
                                                ; verified: geprüfte Kontakte (2.3), null ohne "verify"
+                ? "mainline": mainline-status}                   ; 2.5, nur mit mainline, seit 0.QQQ
+mainline-status = {"state": "starting" / "ready" / "alone", "contacts": uint,
+                "published": uint, "weak-key": bool}   ; weak-key: appKey hat weniger als 20 Zeichen
 peer-state   = "idle" / "connecting" / "direct" / "relayed" / "punching" / "backoff" / "closing"   ; 13.1
 peer-info    = {"peer-id": bstr, "address": tstr, "since": uint, "direction": "in" / "out",
                 "open-calls": uint, ? "end": uint,     ; Zeiten in ms; "end" nur mit live
@@ -6174,6 +6314,7 @@ node-config = {"profile": "pq" / "classic", "mode": "closed" / "open", "listen":
                "dht": {"on": bool, "mode": "auto" / "server" / "client", "port": port / null,
                        "bootstrap": [0*16 tstr], "scope": "public" / "lan", "verify": bool,
                        "paths": 1..4, "perSubnet": 0..20},   ; seit 0.121
+               "mainline": {"on": bool, "bootstrap": [0*8 tstr], "port": port / null},   ; 2.5, seit 0.QQQ
                "nat": {"observe": bool, "dialback": bool, "punch": bool},
                "portMapping": bool, "relay": {"serve": bool, "guests": bool, "use": [0*4 tstr]},
                                                           ; diese drei hier seit 0.111, guests seit 0.125
