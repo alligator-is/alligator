@@ -1,8 +1,10 @@
 package alligator
 
 // pkarr (SPEC 2, PLANUNG 4.7), without a library: the encrypted ticket in a
-// signed DNS packet, via HTTP relay (PUT/GET /<z32>). Same behaviour as
-// js/src/pkarr.ts and rust/src/pkarr.rs (vectors/pkarr.json).
+// signed DNS packet, via HTTP relay (PUT/GET /<z32>). With "mainline" the node
+// itself writes such a packet into the Mainline DHT, under a key of the day
+// (mainline_entry.go). Same behaviour as js/src/pkarr.ts and rust/src/pkarr.rs
+// (vectors/pkarr.json).
 
 import (
 	"bytes"
@@ -115,18 +117,18 @@ func base32Strict(s string) ([]byte, bool) {
 	return b, true
 }
 
-// CreatePkarr creates the payload for the relay: signature ‖ uint64be(µs) ‖ packet, with the
-// ticket from peer ID and addrs (without static-ek; the caller picks only public addresses).
-func CreatePkarr(id *Identity, kNet []byte, addrs [][]byte, timestampUs uint64, nonce []byte) ([]byte, error) {
+// pkarrPacket is the DNS packet with the ticket from peer ID and addrs in a TXT record
+// _alligator.<name>; name is the z-base32 of the key that signs the packet.
+func pkarrPacket(name string, peer PeerID, kNet []byte, addrs [][]byte, nonce []byte) ([]byte, error) {
 	if len(nonce) != chacha20poly1305.NonceSize {
 		return nil, errors.New("alligator: nonce must be 12 bytes")
 	}
-	t, err := TicketText(Ticket{PeerID: id.PeerID, Addrs: addrs})
+	t, err := TicketText(Ticket{PeerID: peer, Addrs: addrs})
 	if err != nil {
 		return nil, err
 	}
 	plain, _ := base32Strict(t[len(TicketPrefix):])
-	aead, _ := chacha20poly1305.New(PkarrKey(kNet, id.PeerID))
+	aead, _ := chacha20poly1305.New(PkarrKey(kNet, peer))
 	sealed := aead.Seal(append([]byte{}, nonce...), nonce, plain, nil)
 	text := []byte(base32Lower(sealed))
 	var data []byte
@@ -134,7 +136,13 @@ func CreatePkarr(id *Identity, kNet []byte, addrs [][]byte, timestampUs uint64, 
 		chunk := text[i:min(i+255, len(text))]
 		data = append(append(data, byte(len(chunk))), chunk...)
 	}
-	packet, err := EncodeDNS(DNSMessage{Flags: 0x8400, Answers: []DNSRecord{{Name: "_alligator." + PkarrName(id.PeerID), Type: DNSTypeTXT, Cls: dnsClassIN, TTL: PkarrTTL, Data: data}}})
+	return EncodeDNS(DNSMessage{Flags: 0x8400, Answers: []DNSRecord{{Name: "_alligator." + name, Type: DNSTypeTXT, Cls: dnsClassIN, TTL: PkarrTTL, Data: data}}})
+}
+
+// CreatePkarr creates the payload for the relay: signature ‖ uint64be(µs) ‖ packet, with the
+// ticket from peer ID and addrs (without static-ek; the caller picks only public addresses).
+func CreatePkarr(id *Identity, kNet []byte, addrs [][]byte, timestampUs uint64, nonce []byte) ([]byte, error) {
+	packet, err := pkarrPacket(PkarrName(id.PeerID), id.PeerID, kNet, addrs, nonce)
 	if err != nil {
 		return nil, err
 	}
@@ -170,45 +178,53 @@ func OpenPkarr(payload []byte, peer PeerID, kNet []byte, nowUs uint64) ([][]byte
 	if ts > nowUs+PkarrMaxFutureUs {
 		return nil, 0, "future"
 	}
+	addrs, e := openPkarrPacket(packet, PkarrName(peer), peer, kNet)
+	if e != "" {
+		return nil, 0, e
+	}
+	return addrs, ts, ""
+}
+
+// openPkarrPacket opens the DNS packet of pkarrPacket: the checks of OpenPkarr from dns on.
+func openPkarrPacket(packet []byte, name string, peer PeerID, kNet []byte) ([][]byte, string) {
 	m, ok := DecodeDNS(packet)
 	if !ok {
-		return nil, 0, "dns"
+		return nil, "dns"
 	}
-	name := "_alligator." + PkarrName(peer)
 	var rec *DNSRecord
 	for i := range m.Answers {
 		x := &m.Answers[i]
-		if x.Type == DNSTypeTXT && x.Cls == dnsClassIN && SameName(x.Name, name) {
+		if x.Type == DNSTypeTXT && x.Cls == dnsClassIN && SameName(x.Name, "_alligator."+name) {
 			rec = x
 			break
 		}
 	}
 	if rec == nil {
-		return nil, 0, "txt"
+		return nil, "txt"
 	}
 	var text []byte
 	for i := 0; i < len(rec.Data); {
 		n := int(rec.Data[i])
 		if i+1+n > len(rec.Data) {
-			return nil, 0, "txt"
+			return nil, "txt"
 		}
 		text = append(text, rec.Data[i+1:i+1+n]...)
 		i += 1 + n
 	}
 	sealed, ok := base32Strict(string(text))
 	if !ok || len(sealed) < 12+16 {
-		return nil, 0, "decrypt"
+		return nil, "decrypt"
 	}
 	aead, _ := chacha20poly1305.New(PkarrKey(kNet, peer))
 	plain, err := aead.Open(nil, sealed[:12], sealed[12:], nil)
 	if err != nil {
-		return nil, 0, "decrypt"
+		return nil, "decrypt"
 	}
 	t, err := ParseTicket(TicketPrefix + base32Lower(plain))
 	if err != nil || t.PeerID != peer || t.StaticEK != nil {
-		return nil, 0, "ticket"
+		return nil, "ticket"
 	}
-	return t.Addrs, ts, ""
+	return t.Addrs, ""
 }
 
 func pkarrURL(relay string, peer PeerID) string {

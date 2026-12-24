@@ -58,6 +58,7 @@ type AdminState struct {
 
 	mu       sync.Mutex
 	dht      *DHTRun       // the own DHT, only with "dht" on (PLANUNG DH19); see adminDHT
+	mainline *nodeMainline // the Mainline DHT, only with "mainline" on (DH24); see adminMainline
 	manager  *manager      // the connection manager of a running node, for admin.privacy.*; see adminManager
 	reach    string        // reachability (13.2, E5); "" = unknown
 	addrs    [][]byte      // addresses of the own record
@@ -203,6 +204,10 @@ func AdminStatus(s *AdminState, now time.Time) map[string]any {
 			st["dht"].(map[string]any)["verified"] = uint64(d.Verified)
 		}
 	}
+	if m := adminMainline(s); m != nil {
+		x := mainlineStatusOf(m)
+		st["mainline"] = map[string]any{"state": x.State, "contacts": uint64(x.Contacts), "published": uint64(x.Published), "weak-key": x.WeakKey}
+	}
 	return st
 }
 
@@ -211,6 +216,13 @@ func adminDHT(s *AdminState) *DHTRun {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.dht
+}
+
+// adminMainline is the Mainline DHT of the node; nil = off or not started yet.
+func adminMainline(s *AdminState) *nodeMainline {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.mainline
 }
 
 // adminManager is the connection manager of the node; nil = none.

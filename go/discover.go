@@ -49,6 +49,8 @@ const (
 	SourceTimeout = 5 * time.Second
 	// DHTSourceTimeout is the deadline of the search in the own DHT (DH15).
 	DHTSourceTimeout = 10 * time.Second
+	// MainlineSourceTimeout is the deadline of the search in the Mainline DHT (DH24).
+	MainlineSourceTimeout = 15 * time.Second
 	// MDNSQuiet: after an mDNS search without answer, no further one for the same peer this
 	// long (VM22).
 	MDNSQuiet = 10 * time.Minute
@@ -349,6 +351,9 @@ type SourceDeps struct {
 	Foreign func([][]byte) [][]byte
 	// MDNS questions, only with ask (VM22); nil = none.
 	MDNS *MDNSSearch
+	// Mainline searches in the Mainline DHT, only with connect.pkarr and "mainline" on (PLANUNG
+	// DH24), until ctx ends; found gets the addresses of each better entry at once.
+	Mainline func(ctx context.Context, peer PeerID, found func(addrs [][]byte))
 	// Pkarr relays; nil = none.
 	Pkarr *PkarrSearch
 	// Lookup connections for $lookup, in their order (relays, then the oldest); only with
@@ -364,7 +369,7 @@ func withinSource(ctx context.Context) (context.Context, context.CancelFunc) {
 }
 
 // AddrSources are the sources after the hints (VM4): address book, mDNS, pkarr per relay,
-// $lookup per peer, own DHT.
+// Mainline DHT, $lookup per peer, own DHT.
 func AddrSources(d SourceDeps) []AddrSource {
 	nowMs := func() uint64 { return uint64(d.Now().UnixMilli()) }
 	sources := []AddrSource{func(_ context.Context, peer PeerID, _ func([][]byte)) [][]byte {
@@ -414,6 +419,14 @@ func AddrSources(d SourceDeps) []AddrSource {
 				return d.Foreign(addrs)
 			})
 		}
+	}
+	if d.Mainline != nil {
+		sources = append(sources, func(ctx context.Context, peer PeerID, more func([][]byte)) [][]byte {
+			ctx, cancel := context.WithTimeout(ctx, MainlineSourceTimeout)
+			defer cancel()
+			d.Mainline(ctx, peer, func(addrs [][]byte) { more(d.Foreign(addrs)) })
+			return nil
+		})
 	}
 	lookup := d.Lookup
 	if len(lookup) > LookupPeers {

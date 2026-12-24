@@ -58,6 +58,8 @@ type RunOptions struct {
 	MDNSTest *MDNSTest
 	// DHTTest: tests only, other times of the own DHT; its clock is Now.
 	DHTTest DHTTest
+	// MainlineTest: tests only, other times of the Mainline DHT; its clock is Now.
+	MainlineTest MainlineTest
 	// PingAfter: tests only, $ping after this long without a message while calls are open
 	// (0 = 30 s, SPEC 4).
 	PingAfter time.Duration
@@ -94,7 +96,8 @@ type RunningNode struct {
 	WebSockets []string
 	// Local is the path of the local transport (11.1); "" = off.
 	Local string
-	// Discovery is what runs besides TCP: "mdns", "pkarr", "dht".
+	// Discovery is what runs besides TCP: "mdns", "pkarr", "dht",
+	// "mainline".
 	Discovery []string
 	// MDNSPort is the UDP port of the mDNS answers; 0 = off.
 	MDNSPort int
@@ -114,9 +117,10 @@ type RunningNode struct {
 	nc        NodeConfig
 	listeners []net.Listener
 	mdns      *MDNSResponder
-	dht       *DHTRun     // with "dht" (2.3, 2.4)
-	join      *DHTJoin    // node.dht.join, with "verify" (2.3)
-	mapper    *portMapper // with "portMapping" (D7)
+	dht       *DHTRun       // with "dht" (2.3, 2.4)
+	mainline  *nodeMainline // with "mainline" (2.5)
+	join      *DHTJoin      // node.dht.join, with "verify" (2.3)
+	mapper    *portMapper   // with "portMapping" (D7)
 	punch     *punchCtx
 	wsTimers  WSTimers
 	serving   sync.WaitGroup
@@ -550,6 +554,17 @@ func startRunNode(ctx context.Context, n *RunningNode, loaded *LoadedNode, opts 
 			go dhtMeetConn(ctx, n.dht, conn)
 		}
 	}
+	// Mainline DHT (2.5): with "mainline": false no UDP socket and no DNS question
+	if n.mainline, err = startNodeMainline(&c, id, bound, mainlineNodeOptions{path: loaded.Path,
+		announce: func() [][]byte { return Announce(setup.Lookup) }, now: opts.Now, random: opts.Random, MainlineTest: opts.MainlineTest}); err != nil {
+		return parts, err
+	}
+	if n.mainline != nil {
+		n.Discovery = append(n.Discovery, "mainline")
+		n.Admin.mu.Lock()
+		n.Admin.mainline = n.mainline
+		n.Admin.mu.Unlock()
+	}
 	if c.PortMapping { // forwarding at the router (13.2, D7), only on request; for the DHT its UDP port too
 		rec.mapper = &portMapper{done: make(chan struct{})}
 		n.mapper = rec.mapper
@@ -666,6 +681,9 @@ func CloseNode(n *RunningNode) {
 	}
 	if n.dht != nil {
 		CloseDHTRun(n.dht)
+	}
+	if n.mainline != nil {
+		CloseMainlineRun(n.mainline.run)
 	}
 	n.serving.Wait()
 	managerClose(n.mgr)  // gently: $goaway, at most 2 s for open calls
