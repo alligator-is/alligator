@@ -2,6 +2,8 @@
 //! i18n.test.ts and start.test.ts): every test works in its own temporary directory and
 //! creates its own nodes; started nodes listen only on 127.0.0.1 without mDNS.
 
+mod common;
+
 use std::io::{BufRead, BufReader, Read};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
@@ -40,14 +42,13 @@ impl Drop for Dir {
     }
 }
 
-/// Short names: on macOS the temp folder is long (/private/var/folders/…), and a Unix socket
-/// path may have at most 103 bytes.
+/// A short folder: a Unix socket path may have at most 103 bytes under macOS.
 fn temp_dir(prefix: &str) -> Dir {
     let mut b = [0u8; 4];
     getrandom::fill(&mut b).expect("random");
     let name: String = b.iter().map(|x| format!("{x:02x}")).collect();
     let short = prefix.strip_prefix("alligator-").unwrap_or(prefix);
-    let p = std::env::temp_dir().join(format!("al-{short}-{name}"));
+    let p = common::base().join(format!("al-{short}-{name}"));
     std::fs::create_dir_all(&p).expect("temp dir");
     Dir(p)
 }
