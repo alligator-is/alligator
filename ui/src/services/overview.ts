@@ -3,6 +3,7 @@
  * the numbers at the top and where the network graph puts its points. Everything here works headless.
  */
 import type { IssuedEntry, NodeEntry, RootInfo, RunNode, MetricSample } from "../core/identities.ts"
+import { mainlineWeakKey } from "./mainline.ts"
 
 /** A root about to lock itself is shown from this many seconds on. */
 export const ROOT_SOON_S = 120
@@ -12,7 +13,7 @@ export const TOKEN_SOON_MS = 7 * 24 * 3600_000
 /** A warning: a text key with its values, and what it is about (to open it). */
 export type Warning = { level: "error" | "warning", key: string, params: Record<string, string | number>, about?: { node?: number, run?: number } }
 
-/** Warnings from the state of the app: failed nodes, nodes that don't answer, a DHT on another port, roots about to lock, tokens running out. */
+/** Warnings from the state of the app: failed nodes, nodes that don't answer, a DHT on another port, Mainline with a short app key, roots about to lock, tokens running out. */
 export function warnings(input: { nodes: NodeEntry[], run: RunNode[], roots: RootInfo[], issued: IssuedEntry[], now: number }): Warning[] {
 	const out: Warning[] = []
 	for (const n of input.run) {
@@ -23,6 +24,7 @@ export function warnings(input: { nodes: NodeEntry[], run: RunNode[], roots: Roo
 		}
 	}
 	for (const n of input.nodes) {
+		if (mainlineWeakKey((n.status as { mainline?: unknown } | undefined)?.mainline)) out.push({ level: "warning", key: "overview.warn.mainlineKey", params: { to: n.to }, about: { node: n.id } })
 		if (n.problem === undefined) continue
 		// 403: the node answers, but no longer lets this app in (e.g. token revoked, R8)
 		const p = n.problem as { code?: unknown, params?: { code?: unknown } }

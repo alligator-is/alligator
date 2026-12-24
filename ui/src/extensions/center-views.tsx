@@ -5,7 +5,7 @@
  */
 import { useEffect, useRef, useState } from "react"
 import { Badge, Body1, Button, Caption1, makeStyles, Subtitle1, tokens } from "@fluentui/react-components"
-import { ChevronDownRegular, ChevronRightRegular, DismissRegular, QrCodeRegular } from "@fluentui/react-icons"
+import { ChevronDownRegular, ChevronRightRegular, DismissRegular, InfoRegular, QrCodeRegular, WarningRegular } from "@fluentui/react-icons"
 import { defineService } from "../core/service-container.ts"
 import {
 	MetricsServiceIdentity, NetworkServiceIdentity, RunServiceIdentity, SelectionServiceIdentity, ShellServiceIdentity,
@@ -15,6 +15,7 @@ import { useOptionalService, useService, useStore } from "../shell/use-store.ts"
 import { useText } from "../shell/Shell.tsx"
 import { createStore } from "../core/store.ts"
 import { dhtTile } from "../services/dht.ts"
+import { mainlineNotes, mainlineTile } from "../services/mainline.ts"
 import { clock } from "../services/overview.ts"
 import { samePath } from "../services/node-rows.ts"
 import { nodeName, stateIntent } from "../services/run-forms.ts"
@@ -46,6 +47,7 @@ const useStyles = makeStyles({
 	wide: { maxWidth: "1200px", width: "100%", boxSizing: "border-box", minWidth: 0 },
 	head: { display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap" },
 	hint: { color: tokens.colorNeutralForeground3 },
+	note: { display: "flex", alignItems: "flex-start", gap: "6px", marginTop: "6px" },
 	card: {
 		padding: "10px 12px", borderRadius: tokens.borderRadiusLarge, backgroundColor: tokens.colorNeutralBackground1,
 		border: `1px solid ${tokens.colorNeutralStroke2}`, display: "flex", flexDirection: "column", gap: "6px",
@@ -107,6 +109,7 @@ function NetworkCenter() {
 	const method = node.methods?.find((m) => m.name === selected)
 	const status = node.status as Record<string, unknown>
 	const dht = dhtTile(status.dht)
+	const mainline = mainlineTile(status.mainline)
 	const { series, spanS } = nodeSeries(t, list, calls.values)
 	return (
 		<div className={styles.page} data-center="network">
@@ -151,7 +154,16 @@ function NetworkCenter() {
 							hint={t("center.tile.keepHint")} />
 					) : null}
 					{dht ? <Tile label={t("center.tile.dht")} value={t(dht.value)} hint={t(dht.hint, dht.params)} level={dht.level} /> : null}
+					{mainline ? <Tile label={t("center.tile.mainline")} value={t(mainline.value)} hint={t(mainline.hint, mainline.params)} level={mainline.level} /> : null}
 				</Tiles>
+				{mainlineNotes(status.mainline).map((n) => (
+					<div key={n.key} className={styles.note} data-note={n.key}>
+						{n.level === "warning"
+							? <WarningRegular style={{ color: tokens.colorPaletteYellowForeground2, flexShrink: 0, marginTop: 2 }} />
+							: <InfoRegular style={{ flexShrink: 0, marginTop: 2 }} />}
+						<Caption1>{t(n.key)}</Caption1>
+					</div>
+				))}
 			</div>
 			<div className={`${styles.pair} ${styles.wide}`}>
 				<LiveChart title={t("center.live")} series={series} spanS={spanS} height={110} />
