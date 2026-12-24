@@ -15,6 +15,11 @@
 	margin: 0 auto;
 }
 
+/* With more than two sides the drawing keeps its width and scrolls sideways where it does not fit. */
+.seq-wide {
+	overflow-x: auto;
+}
+
 .seq-wide .seq-grid {
 	max-width: 64rem;
 }
@@ -221,8 +226,8 @@
 	padding-left: 0.6rem;
 }
 
-/* On a phone the sides and notes get narrower, so the frames keep their room. */
-@media (max-width: 40rem) {
+/* On a phone or in a narrow window the sides and notes get narrower, so the frames keep their room. */
+@media (max-width: 48rem) {
 	.seq {
 		padding: 0.75rem 0.5rem;
 	}
@@ -232,13 +237,8 @@
 		grid-template-columns: minmax(min-content, 1fr) repeat(var(--lanes, 1), minmax(8.5rem, 2.6fr)) minmax(min-content, 1fr);
 	}
 
-	/* With more than two sides the drawing keeps its width and scrolls sideways. */
-	.seq-wide {
-		overflow-x: auto;
-	}
-
 	.seq-wide .seq-grid {
-		min-width: 36rem;
+		min-width: 34rem;
 	}
 
 	.seq-side {

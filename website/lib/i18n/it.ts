@@ -183,7 +183,46 @@ export const it: Dict = {
 			go: "Go 1.27 o più recente. `go get alligator.is/go` funziona già: prende il modulo dal repository.",
 			rust: "Rust 1.89 o più recente. Prima della prima versione `cargo add` prende il crate dal repository.",
 		},
-		terminals: "I comandi girano in un terminale; l’etichetta di ogni blocco dice in quale (il terminale 1 esegue il nodo, il terminale 2 gli parla). Su Windows usa PowerShell; in Git Bash esegui prima `export MSYS_NO_PATHCONV=1`, altrimenti trasforma indirizzi come `/ip4/…` in percorsi di file. `root init` chiede una passphrase che cifra la chiave del root; gli script possono metterla in `ALLIGATOR_PASSPHRASE`. Il comando parla tedesco sui sistemi tedeschi e inglese ovunque altrove; gli output mostrati qui sono in inglese.",
+		groups: {
+			start: { title: "Per iniziare", text: "Senza scrivere codice, solo con il comando `alligator`: qui conosci nodi, root e token. Inizia da qui." },
+			languages: { title: "I tuoi metodi", text: "Gli stessi due metodi in tre linguaggi. Scegli quello che conosci; ne basta uno." },
+			more: { title: "Andare oltre", text: "Stream, inviti, più servizi, bilanciamento del carico e browser. Ogni tutorial dice in alto su cosa si basa." },
+			run: { title: "In produzione", text: "Portare un servizio su un server: prima con Docker, poi in più istanze con Kubernetes." },
+		},
+		stepCount: "{n} passi",
+		goal: "Alla fine hai",
+		sketchTitle: "Chi parla con chi",
+		sketchText: "Ciò che succede in questo tutorial, dall’alto in basso. Le parole colorate in maiuscolo sono messaggi del protocollo: CALL chiama un metodo, NOTIFY anche, ma senza risposta, ITEM è una parte di uno stream, DONE il risultato, ERROR un errore con il suo codice. Tutto il resto non è un messaggio del protocollo: file, testi e comandi che passi, digiti o confronti, una pagina dal server web o la connessione stessa.",
+		tipsTitle: "Buono a sapersi",
+		tips: [
+			"Ogni blocco dice in quale terminale gira, e ogni terminale ha il suo colore: il terminale 1 di solito esegue il nodo, il terminale 2 gli parla. I blocchi «Output» mostrano cosa dovrebbe comparire; non li digiti.",
+			"Dove c’è `<peer-id>` o `…`, metti i tuoi valori: sul tuo computer peer ID, ticket e token sono diversi.",
+			"Su Windows usa PowerShell. In Git Bash esegui prima `export MSYS_NO_PATHCONV=1`, altrimenti trasforma indirizzi come `/ip4/…` in percorsi di file.",
+			"`root init` chiede una passphrase che cifra la chiave del root; gli script possono metterla in `ALLIGATOR_PASSPHRASE`.",
+			"Il comando parla tedesco sui sistemi tedeschi e inglese ovunque altrove; gli output mostrati qui sono in inglese.",
+		],
+		termsLabel: "Termini: {terms}",
+		terms: {
+			node: { name: "Nodo", text: "Un programma che offre metodi e accetta chiamate: sul tuo computer, su un server o su un altro dispositivo. Ogni nodo ha la sua chiave segreta (`node.seed`)." },
+			method: { name: "Metodo", text: "Una funzione che un nodo offre in rete, con un nome come `admin.status` o `greeter.hello`. Chi può chiamarla lo decidono i token." },
+			root: { name: "Root", text: "La tua chiave principale, cifrata con una passphrase. Firma i token, e i nodi che si fidano di lei li accettano. Resta da te e non deve mai finire su un server." },
+			token: { name: "Token", text: "Un permesso firmato dal root: quale peer ID può chiamare quali metodi e per quanto tempo. Lo tiene come file chi chiama, oppure come testo `alt1…`." },
+			appKey: { name: "App key", text: "Separa la tua rete dalle altre: solo i nodi con la stessa app key si parlano; un token da solo non basta." },
+			peerId: { name: "Peer ID", text: "L’identificativo di un nodo o di un dispositivo, calcolato dalla sua chiave segreta. I diritti appartengono sempre a un peer ID; una nuova chiave è un nuovo peer ID." },
+			ticket: { name: "Ticket", text: "Un testo `alg1…` o un codice QR con il peer ID e gli indirizzi di un nodo: chi è e dove raggiungerlo. Non contiene diritti." },
+			multiaddr: { name: "Multiaddr", text: "Un indirizzo scritto come percorso: `/ip4/127.0.0.1/tcp/4100` è l’indirizzo IP 127.0.0.1 con la porta TCP 4100. Un `/ws` alla fine significa WebSocket." },
+			group: { name: "Gruppo", text: "Un nome per più diritti, per esempio `users`. Un token nomina solo il gruppo; cosa permette è scritto presso il nodo, in `access.datalog`." },
+			invitation: { name: "Invito", text: "Un testo `ali1…`, un codice QR o un link con un codice monouso. Chi lo riscatta riceve un token per i gruppi dell’invito, senza che tu copi file." },
+			relay: { name: "Relay", text: "Un nodo con un indirizzo pubblico attraverso cui si collegano due dispositivi che non si raggiungono direttamente, per esempio dietro router. Il relay non può leggere nulla: la connessione resta cifrata end-to-end." },
+			service: { name: "Servizio", text: "Il tuo programma, creato con `alligator new service`: avvia un nodo con i tuoi metodi. Le sue impostazioni stanno in una cartella propria." },
+			network: { name: "Rete", text: "I nodi che si fidano dello stesso root e condividono la stessa app key. `alligator new` crea la rete `dev` per il tuo computer; per i server ne crei una tua, per esempio `prod`." },
+			stream: { name: "Stream", text: "Una chiamata in cui tra richiesta e risultato scorrono elementi: dal nodo a te (source), da te al nodo (sink) o in entrambe le direzioni (duplex)." },
+			schema: { name: "Schema", text: "La descrizione degli argomenti e del risultato di un metodo. Il nodo controlla ogni chiamata in base a esso e rifiuta quelle sbagliate con 400 prima che parta il tuo codice." },
+			errorCode: { name: "Codice di errore", text: "Un numero come in HTTP: 400 argomenti sbagliati, 403 non permesso, 404 metodo sconosciuto, 499 annullato, 504 nessuna risposta in tempo. Da 1000 in su sono i tuoi." },
+		},
+		prev: "Tutorial precedente",
+		next: "Tutorial successivo",
+		pagerLabel: "Altri tutorial",
 		steps: "Passo per passo",
 		test: "Provalo",
 		stop: "Fermare e pulire",
@@ -196,6 +235,16 @@ export const it: Dict = {
 			"first-node": {
 				title: "Il tuo primo nodo",
 				summary: "Creare un root e un nodo, avviarlo e lasciare che un secondo dispositivo lo chiami.",
+				goal: "Un nodo in funzione che fa entrare solo peer con un token del tuo root, e un secondo dispositivo che può chiamare esattamente un metodo.",
+				sides: ["Root", "Nodo", "Secondo dispositivo"],
+				notes: [
+					"in node.json: il nodo si fida di lui",
+					"può chiamare admin.status per 7 giorni",
+					"con token e app key",
+					"permesso",
+					"",
+					"non nel token: rifiutato",
+				],
 				intro: "Un nodo offre metodi ai suoi peer. Il root è la tua chiave principale: i nodi si fidano di lui, e i token che firma decidono chi può chiamare cosa. Qui crei entrambi con il comando alligator, avvii il nodo, lo esamini e fai entrare un secondo dispositivo.",
 				needs: ["Il comando `alligator`, nient’altro: questo nodo ha solo i suoi metodi integrati."],
 				steps: [
@@ -209,7 +258,7 @@ export const it: Dict = {
 					},
 					{
 						title: "Guardare node.json e verificarlo",
-						text: "`mode: closed` fa entrare solo i peer con un token valido di uno dei `roots`. `listen` contiene gli indirizzi come multiaddr; 127.0.0.1 tiene il nodo su questo computer. `node check` segnala tutti gli errori in una volta.",
+						text: "`mode: closed` fa entrare solo i peer con un token valido di uno dei `roots`. `listen` dice dove ascolta il nodo; 127.0.0.1 significa: solo per questo computer. `node check` segnala tutti gli errori in una volta.",
 					},
 					{
 						title: "Avviare il nodo",
@@ -246,6 +295,17 @@ export const it: Dict = {
 			"methods-typescript": {
 				title: "Metodi in TypeScript",
 				summary: "Scrivere metodi e uno stream in TypeScript, farli offrire da un nodo, chiamarli e testarli.",
+				goal: "Un servizio in TypeScript con un metodo e uno stream, che chiami dalla riga di comando e verifichi con un test automatico.",
+				sides: ["Comando alligator", "Il tuo servizio"],
+				notes: [
+					"",
+					"una chiamata, una risposta",
+					"",
+					"una source: elementi …",
+					"… poi il risultato",
+					"",
+					"non corrisponde allo schema: il tuo codice non parte nemmeno",
+				],
 				intro: "I metodi sono semplici funzioni con un nome, un numero e una descrizione dei loro argomenti. `alligator new service` scrive un programma che avvia un nodo con i tuoi metodi; Node.js esegue i file TypeScript così come sono, non serve nessun passo di build.",
 				needs: ["Il comando `alligator`.", "Node.js 24.12 o più recente e la libreria TypeScript."],
 				steps: [
@@ -284,6 +344,9 @@ export const it: Dict = {
 			"methods-go": {
 				title: "Metodi in Go",
 				summary: "Un nodo in Go con metodi e codici di errore propri, chiamato dal comando e testato con go test.",
+				goal: "Un programma Go che, come nodo, offre due metodi con un proprio codice di errore, chiamati dalla riga di comando e testati con `go test`.",
+				sides: ["Comando alligator", "Il tuo programma Go"],
+				notes: ["", "", "", "il tuo codice di errore", "", "dallo schema, prima che parta il tuo handler"],
 				intro: "In Go il tuo programma è il nodo: carica node.json e offre una lista di metodi, ognuno un handler che riceve un contesto e la richiesta.",
 				needs: ["Il comando `alligator`.", "Go 1.27 o più recente."],
 				steps: [
@@ -310,6 +373,9 @@ export const it: Dict = {
 			"methods-rust": {
 				title: "Metodi in Rust",
 				summary: "Un nodo in Rust su Tokio con metodi e codici di errore propri, chiamato dal comando e testato con cargo test.",
+				goal: "Un programma Rust che, come nodo, offre due metodi con un proprio codice di errore, chiamati dalla riga di comando e testati con `cargo test`.",
+				sides: ["Comando alligator", "Il tuo programma Rust"],
+				notes: ["", "", "", "il tuo codice di errore", "", "dallo schema, prima che parta il tuo handler"],
 				intro: "In Rust il tuo programma è il nodo: il crate alligator-is (nel codice `alligator`) carica node.json e offre i tuoi metodi con handler asincroni.",
 				needs: ["Il comando `alligator`.", "Rust 1.89 o più recente."],
 				steps: [
@@ -339,7 +405,22 @@ export const it: Dict = {
 			streams: {
 				title: "Stream",
 				summary: "Chiamata, notify, source, sink e duplex: un metodo per tipo, chiamato dalla riga di comando, con annullamento, timeout e crediti.",
-				intro: "Ogni chiamata ha argomenti e un risultato e, se serve, un flusso di elementi in entrata, in uscita o in entrambe le direzioni. I crediti impediscono a un mittente veloce di sommergere un ricevente lento; una chiamata si può annullare e ha un timeout.",
+				goal: "Un metodo per ogni tipo (chiamata, notify, source, sink, duplex), e un’idea di come agiscono annullamento, timeout e crediti.",
+				sides: ["Comando alligator", "Il tuo servizio"],
+				notes: [
+					"notify: nessuna risposta",
+					"",
+					"source: il nodo invia …",
+					"… poi il risultato",
+					"",
+					"sink: invii tu …",
+					"… il nodo risponde alla fine",
+					"",
+					"duplex: inviano entrambi",
+					"",
+					"Ctrl+C annulla la chiamata",
+				],
+				intro: "Ogni chiamata ha argomenti e un risultato. Uno stream invia elementi nel mezzo: dal nodo a te, da te al nodo o in entrambe le direzioni. I crediti impediscono a un mittente veloce di sommergere un ricevente lento; ogni chiamata si può annullare e ha un timeout.",
 				needs: ["Il comando `alligator`.", "Node.js 24.12 o più recente e la libreria TypeScript."],
 				steps: [
 					{
@@ -385,6 +466,18 @@ export const it: Dict = {
 			invitations: {
 				title: "Inviti",
 				summary: "Dare diritti a un altro dispositivo con un invito invece di copiare token, confermarlo con un numero e revocarlo.",
+				goal: "Un portatile che può chiamare il tuo servizio senza che tu abbia copiato un file, un invito che funziona anche dietro router tramite un relay, e la sua revoca.",
+				sides: ["Tu (terminale 2)", "Servizio greeter", "Portatile (terminale 3)"],
+				notes: [
+					"invito con un codice monouso",
+					"come testo, codice QR o link",
+					"riscatta l’invito",
+					"entrambi mostrano lo stesso numero",
+					"il numero corrisponde",
+					"token per il gruppo users",
+					"permesso tramite il gruppo users",
+					"",
+				],
 				intro: "Un invito (`ali1…`, anche come QR code o link `alligator://invite/…`) contiene un codice monouso. Il dispositivo che lo riscatta riceve i diritti dei gruppi scelti; con `--confirm` entrambe le parti mostrano un numero da confrontare.",
 				needs: ["Il comando `alligator`.", "Il progetto `my-stack` di «Primi passi» con il servizio `greeter`, in uno dei tre linguaggi."],
 				steps: [
@@ -435,6 +528,9 @@ export const it: Dict = {
 			"several-services": {
 				title: "Più servizi in un progetto",
 				summary: "Permettere a un servizio di chiamarne un altro: autorizzarlo con un comando, chiamarlo per nome, togliere il permesso.",
+				goal: "Due servizi di cui esattamente uno può chiamare l’altro, per nome e con un token che puoi rinnovare e ritirare.",
+				sides: ["Tu", "guests", "greeter"],
+				notes: ["token: guests può chiamare greeter.*", "", "per nome, con il token", "", "", "", "non nell’altra direzione"],
 				intro: "I servizi di un progetto non possono chiamarsi a vicenda senza permesso. Autorizzi ogni coppia con un comando. Se qualcuno si introduce in un servizio, raggiunge così solo i servizi che questo poteva chiamare. Qui un nuovo servizio `guests` interroga il `greeter` di «Primi passi».",
 				needs: [
 					"Il comando `alligator` e il progetto `my-stack` di «Primi passi» con il servizio `greeter`, in qualsiasi linguaggio.",
@@ -501,6 +597,9 @@ export const it: Dict = {
 			docker: {
 				title: "Un servizio in Docker",
 				summary: "Costruire un servizio come container, avviarlo e permettere a un altro computer di chiamarlo.",
+				goal: "Un servizio come container Docker la cui chiave resta fuori dall’immagine, e un altro computer che può chiamare esattamente i suoi metodi.",
+				sides: ["Root prod", "Chiamante", "Container greeter"],
+				notes: ["può chiamare greeter.*, al massimo 90 giorni", "tramite la porta 4100", "", "", "non nel token"],
 				intro: "Per funzionare un servizio ha bisogno di due cose: il suo programma e la cartella con le sue impostazioni. Il programma va in un’immagine Docker, la cartella viene montata dall’esterno. Così nell’immagine non c’è mai una chiave e puoi usare la stessa immagine in ogni rete.",
 				needs: [
 					"Il comando `alligator` e Docker.",
@@ -559,6 +658,9 @@ export const it: Dict = {
 			kubernetes: {
 				title: "Più istanze in Kubernetes",
 				summary: "Usare un servizio in più copie dietro un unico indirizzo e scalarlo automaticamente.",
+				goal: "Un servizio in più istanze dietro un indirizzo, che cresce con il carico e riceve una nuova versione senza interruzioni.",
+				sides: ["Chiamante", "Load balancer", "Istanza 1", "Istanza 2"],
+				notes: ["un indirizzo, un peer ID", "", "connessione successiva", "può arrivare a un’altra istanza", "stessa chiave, stessa risposta"],
 				intro: "Tutte le istanze condividono una sola chiave. Dall’esterno sono quindi un unico nodo con un Peer ID e un indirizzo, e Kubernetes può avviare e fermare istanze come vuole. Va bene per servizi che non salvano nulla al loro interno, per esempio per convertire o calcolare.",
 				needs: [
 					"Il tutorial «Un servizio in Docker»: la rete `prod`, la chiave in `networks/prod/greeter` e il token di chi chiama.",
@@ -628,7 +730,10 @@ export const it: Dict = {
 			"load-balancing": {
 				title: "Bilanciamento del carico",
 				summary: "Tre nodi offrono lo stesso metodo; le chiamate vanno a quello con più spazio, a un gruppo o a una zona.",
-				intro: "I nodi possono comunicare il loro carico. Una chiamata distribuita sceglie un fornitore in base al carico e a ciò che la chiamata richiede (must, should, important), e si può limitare a gruppi e zone come `zone:ch`.",
+				goal: "Tre nodi con lo stesso metodo, e chiamate che vanno al meno carico, si limitano a una zona e sopravvivono alla caduta di un nodo.",
+				sides: ["Chiamante", "a", "b", "c"],
+				notes: ["a ha più spazio", "", "con --group zone:de: solo c", "", "a cade", "b subentra", ""],
+				intro: "I nodi possono comunicare quanto sono occupati. Una chiamata che più nodi potrebbero prendere va allora a quello con più spazio. Puoi dire cosa serve alla chiamata, per esempio una GPU, e limitarla a un gruppo di nodi, per esempio una zona come `zone:ch`.",
 				needs: ["Il comando `alligator`.", "Node.js 24.12 o più recente e la libreria TypeScript."],
 				steps: [
 					{
@@ -658,7 +763,7 @@ export const it: Dict = {
 					},
 					{
 						title: "Dire cosa serve alla chiamata",
-						text: "`must` esclude nodi, `should` li ordina, `important` pesa ciò che conta. Qui nessun nodo ha una GPU, quindi la chiamata viene rifiutata.",
+						text: "`must` dice cosa deve avere un nodo, `should` cosa sarebbe meglio e `important` cosa conta di più nel confronto. Qui nessun nodo ha una GPU, quindi nessun fornitore va bene (503).",
 					},
 					{
 						title: "Limitare la scelta a una zona",
@@ -675,7 +780,10 @@ export const it: Dict = {
 			browser: {
 				title: "Nel browser via WebSocket",
 				summary: "Una pagina web statica si connette a un nodo e chiama i suoi metodi, stream compresi.",
-				intro: "La libreria TypeScript funziona anche nei browser. Una pagina si connette via WebSocket con un ticket e un token; non tiene nessuna chiave di root. Un nodo dietro https ha bisogno di `/tls/ws` o di un reverse proxy con TLS.",
+				goal: "Una pagina web che si collega al tuo nodo via WebSocket, chiama i suoi metodi e annulla uno stream, senza mai vedere una chiave di root.",
+				sides: ["Server web", "Pagina nel browser", "Nodo"],
+				notes: ["solo la pagina, nessuna chiave", "con ticket e token", "", "", "", "", "Cancel lo ferma"],
+				intro: "La libreria TypeScript funziona anche nei browser. Una pagina si connette via WebSocket con un ticket e un token; non tiene mai una chiave di root. Se la pagina è servita in https, anche il nodo deve essere raggiungibile in modo cifrato: a un indirizzo con `/tls/ws` o dietro un reverse proxy con TLS.",
 				needs: ["Il comando `alligator`.", "Node.js 24.12 o più recente, git, Python (o un altro server web statico) e un browser."],
 				steps: [
 					{

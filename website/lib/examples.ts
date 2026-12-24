@@ -22,9 +22,47 @@ export type Step = { code?: Code[]; output?: string }
 /** What a tutorial needs installed; each brings its "before the first release" commands. */
 export type Need = "cli" | "ts" | "go" | "rust"
 
+/** Where a tutorial stands on the overview, in this order. */
+export const GROUPS = ["start", "languages", "more", "run"] as const
+export type Group = (typeof GROUPS)[number]
+
+/** Words a tutorial explains where they first come up; their texts are in `lib/i18n` (`examples.terms`). */
+export const TERMS = [
+	"node",
+	"method",
+	"root",
+	"token",
+	"appKey",
+	"peerId",
+	"ticket",
+	"multiaddr",
+	"group",
+	"invitation",
+	"relay",
+	"service",
+	"network",
+	"stream",
+	"schema",
+	"errorCode",
+] as const
+export type Term = (typeof TERMS)[number]
+
+/**
+ * One arrow of a tutorial's sketch: from side, to side, label (a frame or a name, the same in every
+ * language), "both" for a connection both ways; or a break. The sides and the note of each line are
+ * in `lib/i18n` (`sides`, `notes`).
+ */
+export type Line = [from: number, to: number, label: string, both?: "both"] | "break"
+
 export type Example = {
 	slug: string
 	needs: Need[]
+	group: Group
+	/** Further tools the tutorial needs, shown on the overview. */
+	tools?: string[]
+	/** Per place the terms it explains: `intro`, `step-<n>` or `test-<n>`. */
+	terms: Record<string, Term[]>
+	sketch: Line[]
 	steps: Step[]
 	/** Steps that show it works. */
 	test: Step[]
@@ -84,12 +122,31 @@ const ADDER_ERRORS: Step = {
 	],
 	output: lines("error: div: 1000 division by zero", "error: add: 400 args[1]: type", "error: mul: 404 mul – the node does not offer this method (list with “node methods”)"),
 }
+/** The sketch of the two methods in Go and Rust. */
+const ADDER_SKETCH: Line[] = [
+	[0, 1, "CALL add [2, 3]"],
+	[1, 0, "DONE 5"],
+	[0, 1, "CALL div [1, 0]"],
+	[1, 0, "ERROR 1000"],
+	[0, 1, 'CALL add [2, "x"]'],
+	[1, 0, "ERROR 400"],
+]
 const BALANCE = "alligator node call work --balance --node a/node.json --node b/node.json --node c/node.json"
 
 export const EXAMPLES: Example[] = [
 	{
 		slug: "first-node",
 		needs: ["cli"],
+		group: "start",
+		terms: { intro: ["node", "method", "root", "token"], "step-3": ["multiaddr"], "step-6": ["peerId"], "step-8": ["ticket"], "test-2": ["errorCode"] },
+		sketch: [
+			[0, 1, "my-net.root.id"],
+			[0, 2, "my-net.token"],
+			[2, 1, "CALL admin.status"],
+			[1, 2, "DONE …"],
+			[2, 1, "CALL admin.config.get"],
+			[1, 2, "ERROR 403"],
+		],
 		steps: [
 			{
 				code: [{ terminal: 1, text: lines("mkdir first-node", "cd first-node", "alligator root init --file my-net.root") }],
@@ -180,6 +237,17 @@ export const EXAMPLES: Example[] = [
 	{
 		slug: "methods-typescript",
 		needs: ["cli", "ts"],
+		group: "languages",
+		terms: { intro: ["method", "schema"], "step-1": ["service", "node"], "step-2": ["stream"], "test-1": ["errorCode"] },
+		sketch: [
+			[0, 1, 'CALL echo ["hello"]'],
+			[1, 0, 'DONE "hello"'],
+			[0, 1, "CALL count [5]"],
+			[1, 0, "ITEM 1 … ITEM 5"],
+			[1, 0, 'DONE "5 counted"'],
+			[0, 1, "CALL echo [42]"],
+			[1, 0, "ERROR 400"],
+		],
 		steps: [
 			{ code: [{ terminal: 1, text: TS_SERVICE("my-node") }], output: TS_SERVICE_OUT("my-node") },
 			{ code: [{ file: "my-node/methods.ts", text: exampleFile("methods-typescript", "methods.ts") }] },
@@ -232,6 +300,9 @@ export const EXAMPLES: Example[] = [
 	{
 		slug: "methods-go",
 		needs: ["cli", "go"],
+		group: "languages",
+		terms: { intro: ["node", "method"], "step-2": ["root"], "step-3": ["schema"], "step-6": ["errorCode"] },
+		sketch: ADDER_SKETCH,
 		steps: [
 			{
 				code: [{ terminal: 1, text: lines("mkdir adder", "cd adder", "go mod init example.com/adder", "go get alligator.is/go") }],
@@ -269,6 +340,9 @@ export const EXAMPLES: Example[] = [
 	{
 		slug: "methods-rust",
 		needs: ["cli", "rust"],
+		group: "languages",
+		terms: { intro: ["node", "method"], "step-2": ["root"], "step-3": ["schema"], "step-6": ["errorCode"] },
+		sketch: ADDER_SKETCH,
 		steps: [
 			{
 				code: [
@@ -316,6 +390,21 @@ export const EXAMPLES: Example[] = [
 	{
 		slug: "streams",
 		needs: ["cli", "ts"],
+		group: "more",
+		terms: { intro: ["stream"], "step-2": ["service"], "step-9": ["errorCode"] },
+		sketch: [
+			[0, 1, 'NOTIFY log ["hello without reply"]'],
+			[0, 1, "CALL count [5]"],
+			[1, 0, "ITEM 1 … ITEM 5"],
+			[1, 0, 'DONE "5 counted"'],
+			[0, 1, "CALL sum"],
+			[0, 1, "ITEM 1 … ITEM 100"],
+			[1, 0, "DONE 5050"],
+			[0, 1, "CALL upper"],
+			[0, 1, 'ITEM "core"'],
+			[1, 0, 'ITEM "CORE"'],
+			[0, 1, "ERROR 499"],
+		],
 		steps: [
 			{
 				code: [{ terminal: 1, text: lines("cd /path/to/alligator/js", "node examples/streams.ts") }],
@@ -398,6 +487,18 @@ export const EXAMPLES: Example[] = [
 	{
 		slug: "invitations",
 		needs: ["cli"],
+		group: "more",
+		terms: { intro: ["invitation"], "step-1": ["group", "service", "root"], "step-5": ["appKey"], "step-8": ["relay"] },
+		sketch: [
+			[0, 1, "invite create"],
+			[0, 2, "ali1…"],
+			[2, 1, "node init --invite"],
+			[0, 2, "178 482", "both"],
+			[0, 1, "y"],
+			[1, 2, "DONE token"],
+			[2, 1, 'CALL greeter.hello ["Anna"]'],
+			[1, 2, 'DONE "Hello, Anna!"'],
+		],
 		steps: [
 			{
 				code: [
@@ -511,6 +612,17 @@ export const EXAMPLES: Example[] = [
 	{
 		slug: "several-services",
 		needs: ["cli", "ts"],
+		group: "more",
+		terms: { intro: ["service"], "step-2": ["network", "token"], "step-3": ["peerId"] },
+		sketch: [
+			[0, 1, "allow guests greeter"],
+			[0, 1, 'CALL guests.welcome ["Anna"]'],
+			[1, 2, 'CALL greeter.hello ["Anna"]'],
+			[2, 1, 'DONE "Hello, Anna!"'],
+			[1, 0, 'DONE "Hello, Anna! Come in."'],
+			[2, 1, 'CALL guests.hello ["Ben"]'],
+			[1, 2, "ERROR 403"],
+		],
 		steps: [
 			{
 				code: [{ terminal: 1, text: lines("cd my-stack", "alligator new service guests --lang ts") }],
@@ -616,6 +728,16 @@ export const EXAMPLES: Example[] = [
 	{
 		slug: "docker",
 		needs: ["cli"],
+		group: "run",
+		tools: ["Docker"],
+		terms: { intro: ["service"], "step-1": ["network", "root"], "step-3": ["peerId"], "step-5": ["token"] },
+		sketch: [
+			[0, 1, "greeter.token"],
+			[1, 2, 'CALL greeter.hello ["Anna"]'],
+			[2, 1, 'DONE "Hello, Anna!"'],
+			[1, 2, "CALL admin.status"],
+			[2, 1, "ERROR 403"],
+		],
 		steps: [
 			{
 				code: [{ terminal: 1, text: lines("cd my-stack", "alligator new network prod") }],
@@ -688,6 +810,16 @@ export const EXAMPLES: Example[] = [
 	{
 		slug: "kubernetes",
 		needs: ["cli"],
+		group: "run",
+		tools: ["Docker", "Kubernetes"],
+		terms: { intro: ["node", "peerId"] },
+		sketch: [
+			[0, 2, 'CALL greeter.hello ["Anna"]'],
+			[2, 0, 'DONE "Hello, Anna!"'],
+			"break",
+			[0, 3, 'CALL greeter.hello ["Ben"]'],
+			[3, 0, 'DONE "Hello, Ben!"'],
+		],
 		steps: [
 			{
 				code: [
@@ -792,6 +924,17 @@ export const EXAMPLES: Example[] = [
 	{
 		slug: "load-balancing",
 		needs: ["cli", "ts"],
+		group: "more",
+		terms: { intro: ["node", "group"], "step-1": ["service", "root"], "step-2": ["appKey"], "step-9": ["token"] },
+		sketch: [
+			[0, 1, "CALL work"],
+			[1, 0, 'DONE "answered by a"'],
+			[0, 3, "CALL work"],
+			[3, 0, 'DONE "answered by c"'],
+			"break",
+			[0, 2, "CALL work"],
+			[2, 0, 'DONE "answered by b"'],
+		],
 		steps: [
 			{ code: [{ terminal: 1, text: lines(TS_SERVICE("lb"), "cd lb", "npm install", "alligator root init --file my-net.root") }] },
 			{
@@ -880,6 +1023,17 @@ export const EXAMPLES: Example[] = [
 	{
 		slug: "browser",
 		needs: ["cli", "ts"],
+		group: "more",
+		terms: { intro: ["ticket", "token"], "step-3": ["root", "multiaddr"] },
+		sketch: [
+			[0, 1, "index.html, app.js"],
+			[1, 2, "WebSocket", "both"],
+			[1, 2, 'CALL echo ["hello"]'],
+			[2, 1, 'DONE "hello"'],
+			[1, 2, "CALL count [20]"],
+			[2, 1, "ITEM 1 … ITEM 3"],
+			[1, 2, "ERROR 499"],
+		],
 		steps: [
 			{
 				code: [
@@ -950,4 +1104,9 @@ export const EXAMPLES: Example[] = [
 
 export function findExample(slug: string): Example | undefined {
 	return EXAMPLES.find((e) => e.slug === slug)
+}
+
+/** The tutorials in the order of the overview, group by group; "previous" and "next" follow it. */
+export function inOrder(): Example[] {
+	return GROUPS.flatMap((g) => EXAMPLES.filter((e) => e.group === g))
 }

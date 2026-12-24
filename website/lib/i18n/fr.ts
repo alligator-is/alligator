@@ -183,7 +183,46 @@ export const fr: Dict = {
 			go: "Go 1.27 ou plus récent. `go get alligator.is/go` fonctionne déjà : il prend le module dans le dépôt.",
 			rust: "Rust 1.89 ou plus récent. Avant la première version, `cargo add` prend la crate dans le dépôt.",
 		},
-		terminals: "Les commandes s’exécutent dans un terminal ; l’étiquette de chaque bloc dit lequel (le terminal 1 exécute le nœud, le terminal 2 lui parle). Sous Windows, utilisez PowerShell ; dans Git Bash, lancez d’abord `export MSYS_NO_PATHCONV=1`, sinon il transforme les adresses comme `/ip4/…` en chemins de fichiers. `root init` demande une phrase secrète qui chiffre la clé du root ; les scripts peuvent la mettre dans `ALLIGATOR_PASSPHRASE`. La commande parle allemand sur les systèmes allemands et anglais partout ailleurs ; les sorties montrées ici sont en anglais.",
+		groups: {
+			start: { title: "Pour commencer", text: "Sans écrire de code, rien qu’avec la commande `alligator` : vous découvrez ici les nœuds, le root et les jetons. Commencez ici." },
+			languages: { title: "Vos propres méthodes", text: "Les deux mêmes méthodes dans trois langages. Prenez celui que vous connaissez ; un seul suffit." },
+			more: { title: "Aller plus loin", text: "Streams, invitations, plusieurs services, répartition de charge et navigateur. Chaque tutoriel indique en haut sur quoi il s’appuie." },
+			run: { title: "Exploiter", text: "Mettre un service sur un serveur : d’abord avec Docker, puis en plusieurs instances avec Kubernetes." },
+		},
+		stepCount: "{n} étapes",
+		goal: "À la fin, vous avez",
+		sketchTitle: "Qui parle à qui",
+		sketchText: "Ce qui se passe dans ce tutoriel, de haut en bas. Les mots en couleur et en majuscules sont des messages du protocole : CALL appelle une méthode, NOTIFY aussi mais sans réponse, ITEM est une partie d’un stream, DONE le résultat, ERROR une erreur avec son code. Tout le reste n’est pas un message du protocole : fichiers, textes et commandes que vous transmettez, tapez ou comparez, une page du serveur web ou la connexion elle-même.",
+		tipsTitle: "Bon à savoir",
+		tips: [
+			"Chaque bloc indique dans quel terminal il s’exécute, et chaque terminal a sa couleur : le terminal 1 exécute en général le nœud, le terminal 2 lui parle. Les blocs « Sortie » montrent ce qui devrait s’afficher ; vous ne les tapez pas.",
+			"Là où figure `<peer-id>` ou `…`, mettez vos propres valeurs : sur votre ordinateur, les ID de pair, tickets et jetons sont différents.",
+			"Sous Windows, utilisez PowerShell. Dans Git Bash, lancez d’abord `export MSYS_NO_PATHCONV=1`, sinon il transforme les adresses comme `/ip4/…` en chemins de fichiers.",
+			"`root init` demande une phrase secrète qui chiffre la clé du root ; les scripts peuvent la mettre dans `ALLIGATOR_PASSPHRASE`.",
+			"La commande parle allemand sur les systèmes allemands et anglais partout ailleurs ; les sorties montrées ici sont en anglais.",
+		],
+		termsLabel: "Termes : {terms}",
+		terms: {
+			node: { name: "Nœud", text: "Un programme qui offre des méthodes et accepte des appels : sur votre ordinateur, un serveur ou un autre appareil. Chaque nœud a sa propre clé secrète (`node.seed`)." },
+			method: { name: "Méthode", text: "Une fonction qu’un nœud offre sur le réseau, avec un nom comme `admin.status` ou `greeter.hello`. Les jetons décident qui peut l’appeler." },
+			root: { name: "Root", text: "Votre clé maîtresse, chiffrée par une phrase secrète. Elle signe les jetons, et les nœuds qui lui font confiance les acceptent. Elle reste chez vous et n’a jamais à aller sur un serveur." },
+			token: { name: "Jeton", text: "Une autorisation signée par le root : quel ID de pair peut appeler quelles méthodes, et pendant combien de temps. Gardé en fichier par celui qui appelle, ou en texte `alt1…`." },
+			appKey: { name: "Clé d’application", text: "Sépare votre réseau des autres : seuls les nœuds qui ont la même clé d’application se parlent ; un jeton seul ne suffit pas." },
+			peerId: { name: "ID de pair", text: "L’identifiant d’un nœud ou d’un appareil, calculé à partir de sa clé secrète. Les droits appartiennent toujours à un ID de pair ; une nouvelle clé, c’est un nouvel ID de pair." },
+			ticket: { name: "Ticket", text: "Un texte `alg1…` ou un code QR avec l’ID de pair et les adresses d’un nœud : qui il est et où le joindre. Il ne contient aucun droit." },
+			multiaddr: { name: "Multiaddr", text: "Une adresse écrite comme un chemin : `/ip4/127.0.0.1/tcp/4100` est l’adresse IP 127.0.0.1 avec le port TCP 4100. Un `/ws` à la fin signifie WebSocket." },
+			group: { name: "Groupe", text: "Un nom pour plusieurs droits, par exemple `users`. Un jeton ne nomme que le groupe ; ce qu’il permet est écrit chez le nœud, dans `access.datalog`." },
+			invitation: { name: "Invitation", text: "Un texte `ali1…`, un code QR ou un lien avec un code à usage unique. Qui l’utilise reçoit un jeton pour les groupes de l’invitation, sans que vous copiiez de fichier." },
+			relay: { name: "Relais", text: "Un nœud avec une adresse publique par lequel se connectent deux appareils qui ne peuvent pas se joindre directement, par exemple derrière des routeurs. Le relais ne peut rien lire : la connexion reste chiffrée de bout en bout." },
+			service: { name: "Service", text: "Votre programme, créé avec `alligator new service` : il démarre un nœud avec vos méthodes. Ses réglages sont dans un dossier à part." },
+			network: { name: "Réseau", text: "Les nœuds qui font confiance au même root et partagent la même clé d’application. `alligator new` crée le réseau `dev` pour votre ordinateur ; pour des serveurs, vous créez le vôtre, par exemple `prod`." },
+			stream: { name: "Stream", text: "Un appel où des éléments circulent entre la requête et le résultat : du nœud vers vous (source), de vous vers le nœud (sink) ou dans les deux sens (duplex)." },
+			schema: { name: "Schéma", text: "La description des arguments et du résultat d’une méthode. Le nœud vérifie chaque appel par rapport à lui et refuse les appels erronés avec 400 avant que votre code ne s’exécute." },
+			errorCode: { name: "Code d’erreur", text: "Un nombre comme en HTTP : 400 arguments erronés, 403 non autorisé, 404 méthode inconnue, 499 annulé, 504 pas de réponse à temps. À partir de 1000, ce sont les vôtres." },
+		},
+		prev: "Tutoriel précédent",
+		next: "Tutoriel suivant",
+		pagerLabel: "Autres tutoriels",
 		steps: "Pas à pas",
 		test: "Essayer",
 		stop: "Arrêter et nettoyer",
@@ -196,6 +235,16 @@ export const fr: Dict = {
 			"first-node": {
 				title: "Votre premier nœud",
 				summary: "Créer un root et un nœud, le démarrer et laisser un deuxième appareil l’appeler.",
+				goal: "Un nœud en marche qui ne laisse entrer que les pairs avec un jeton de votre root, et un deuxième appareil qui peut appeler exactement une méthode.",
+				sides: ["Root", "Nœud", "Deuxième appareil"],
+				notes: [
+					"dans node.json : le nœud lui fait confiance",
+					"peut appeler admin.status pendant 7 jours",
+					"avec jeton et clé d’application",
+					"autorisé",
+					"",
+					"absent du jeton : refusé",
+				],
 				intro: "Un nœud offre des méthodes à ses pairs. Le root est votre clé maîtresse : les nœuds lui font confiance, et les jetons qu’il signe décident qui peut appeler quoi. Ici, vous créez les deux avec la commande alligator, démarrez le nœud, l’examinez et laissez entrer un deuxième appareil.",
 				needs: ["La commande `alligator`, rien d’autre : ce nœud n’a que ses méthodes intégrées."],
 				steps: [
@@ -209,7 +258,7 @@ export const fr: Dict = {
 					},
 					{
 						title: "Regarder node.json et le vérifier",
-						text: "`mode: closed` ne laisse entrer que les pairs qui ont un jeton valide d’un des `roots`. `listen` contient les adresses sous forme de multiaddr ; 127.0.0.1 garde le nœud sur cet ordinateur. `node check` signale toutes les erreurs d’un coup.",
+						text: "`mode: closed` ne laisse entrer que les pairs qui ont un jeton valide d’un des `roots`. `listen` dit où le nœud écoute ; 127.0.0.1 signifie : seulement pour cet ordinateur. `node check` signale toutes les erreurs d’un coup.",
 					},
 					{
 						title: "Démarrer le nœud",
@@ -246,6 +295,17 @@ export const fr: Dict = {
 			"methods-typescript": {
 				title: "Méthodes en TypeScript",
 				summary: "Écrire des méthodes et un flux en TypeScript, les faire offrir par un nœud, les appeler et les tester.",
+				goal: "Un service en TypeScript avec une méthode et un stream, que vous appelez en ligne de commande et vérifiez avec un test automatique.",
+				sides: ["Commande alligator", "Votre service"],
+				notes: [
+					"",
+					"un appel, une réponse",
+					"",
+					"une source : des éléments …",
+					"… puis le résultat",
+					"",
+					"ne correspond pas au schéma : votre code ne s’exécute même pas",
+				],
 				intro: "Les méthodes sont de simples fonctions avec un nom, un numéro et une description de leurs arguments. `alligator new service` écrit un programme qui démarre un nœud avec vos méthodes ; Node.js exécute les fichiers TypeScript tels quels, aucune étape de build n’est nécessaire.",
 				needs: ["La commande `alligator`.", "Node.js 24.12 ou plus récent et la bibliothèque TypeScript."],
 				steps: [
@@ -284,6 +344,9 @@ export const fr: Dict = {
 			"methods-go": {
 				title: "Méthodes en Go",
 				summary: "Un nœud en Go avec vos propres méthodes et codes d’erreur, appelé par la commande et testé avec go test.",
+				goal: "Un programme Go qui, en tant que nœud, offre deux méthodes avec son propre code d’erreur, appelées en ligne de commande et testées avec `go test`.",
+				sides: ["Commande alligator", "Votre programme Go"],
+				notes: ["", "", "", "votre propre code d’erreur", "", "du schéma, avant que votre handler ne s’exécute"],
 				intro: "En Go, votre programme est le nœud : il charge node.json et offre une liste de méthodes, chacune un handler qui reçoit un contexte et la requête.",
 				needs: ["La commande `alligator`.", "Go 1.27 ou plus récent."],
 				steps: [
@@ -310,6 +373,9 @@ export const fr: Dict = {
 			"methods-rust": {
 				title: "Méthodes en Rust",
 				summary: "Un nœud en Rust sur Tokio avec vos propres méthodes et codes d’erreur, appelé par la commande et testé avec cargo test.",
+				goal: "Un programme Rust qui, en tant que nœud, offre deux méthodes avec son propre code d’erreur, appelées en ligne de commande et testées avec `cargo test`.",
+				sides: ["Commande alligator", "Votre programme Rust"],
+				notes: ["", "", "", "votre propre code d’erreur", "", "du schéma, avant que votre handler ne s’exécute"],
 				intro: "En Rust, votre programme est le nœud : la crate alligator-is (`alligator` dans le code) charge node.json et offre vos méthodes avec des handlers asynchrones.",
 				needs: ["La commande `alligator`.", "Rust 1.89 ou plus récent."],
 				steps: [
@@ -339,7 +405,22 @@ export const fr: Dict = {
 			streams: {
 				title: "Flux",
 				summary: "Appel, notify, source, sink et duplex : une méthode de chaque sorte, appelée depuis la ligne de commande, avec annulation, délai et crédits.",
-				intro: "Chaque appel a des arguments et un résultat, et éventuellement un flux d’éléments entrant, sortant, ou les deux. Les crédits empêchent un émetteur rapide de submerger un récepteur lent ; un appel peut être annulé et a un délai.",
+				goal: "Une méthode de chaque sorte (appel, notify, source, sink, duplex), et une idée de l’effet de l’annulation, du délai et des crédits.",
+				sides: ["Commande alligator", "Votre service"],
+				notes: [
+					"notify : pas de réponse",
+					"",
+					"source : le nœud envoie …",
+					"… puis le résultat",
+					"",
+					"sink : vous envoyez …",
+					"… le nœud répond à la fin",
+					"",
+					"duplex : les deux envoient",
+					"",
+					"Ctrl+C annule l’appel",
+				],
+				intro: "Chaque appel a des arguments et un résultat. Un stream envoie des éléments entre les deux : du nœud vers vous, de vous vers le nœud, ou dans les deux sens. Les crédits empêchent un émetteur rapide de submerger un récepteur lent ; chaque appel peut être annulé et a un délai.",
 				needs: ["La commande `alligator`.", "Node.js 24.12 ou plus récent et la bibliothèque TypeScript."],
 				steps: [
 					{
@@ -385,6 +466,18 @@ export const fr: Dict = {
 			invitations: {
 				title: "Invitations",
 				summary: "Donner des droits à un autre appareil par une invitation au lieu de copier des jetons, la confirmer par un nombre et la révoquer.",
+				goal: "Un portable qui peut appeler votre service sans que vous ayez copié de fichier, une invitation qui fonctionne aussi derrière des routeurs grâce à un relais, et sa révocation.",
+				sides: ["Vous (terminal 2)", "Service greeter", "Portable (terminal 3)"],
+				notes: [
+					"invitation avec un code à usage unique",
+					"en texte, code QR ou lien",
+					"utilise l’invitation",
+					"les deux affichent le même nombre",
+					"le nombre correspond",
+					"jeton pour le groupe users",
+					"autorisé par le groupe users",
+					"",
+				],
 				intro: "Une invitation (`ali1…`, aussi en QR code ou en lien `alligator://invite/…`) contient un code à usage unique. L’appareil qui l’utilise reçoit les droits des groupes choisis ; avec `--confirm`, les deux côtés affichent un nombre à comparer.",
 				needs: ["La commande `alligator`.", "Le projet `my-stack` de « Premiers pas » avec le service `greeter`, dans l’un des trois langages."],
 				steps: [
@@ -438,6 +531,9 @@ export const fr: Dict = {
 			"several-services": {
 				title: "Plusieurs services dans un projet",
 				summary: "Laisser un service en appeler un autre : l’autoriser avec une commande, l’appeler par son nom, retirer l’autorisation.",
+				goal: "Deux services dont exactement un peut appeler l’autre, par son nom et avec un jeton que vous pouvez renouveler et reprendre.",
+				sides: ["Vous", "guests", "greeter"],
+				notes: ["jeton : guests peut appeler greeter.*", "", "par son nom, avec le jeton", "", "", "", "pas dans l’autre sens"],
 				intro: "Les services d’un projet ne peuvent pas s’appeler sans autorisation. Vous autorisez chaque paire avec une commande. Si quelqu’un s’introduit dans un service, il n’atteint ainsi que les services que celui-ci pouvait appeler. Ici, un nouveau service `guests` interroge le `greeter` de « Premiers pas ».",
 				needs: [
 					"La commande `alligator` et le projet `my-stack` de « Premiers pas » avec le service `greeter`, dans n’importe quel langage.",
@@ -504,6 +600,9 @@ export const fr: Dict = {
 			docker: {
 				title: "Un service dans Docker",
 				summary: "Construire un service sous forme de conteneur, le démarrer et autoriser un autre ordinateur à l’appeler.",
+				goal: "Un service en conteneur Docker dont la clé reste hors de l’image, et un autre ordinateur qui peut appeler exactement ses méthodes.",
+				sides: ["Root prod", "Appelant", "Conteneur greeter"],
+				notes: ["peut appeler greeter.*, 90 jours au plus", "par le port 4100", "", "", "absent du jeton"],
 				intro: "Pour fonctionner, un service a besoin de deux choses : son programme et le dossier de ses réglages. Le programme va dans une image Docker, le dossier est monté de l’extérieur. Ainsi, aucune clé ne se trouve dans l’image, et vous pouvez utiliser la même image dans chaque réseau.",
 				needs: [
 					"La commande `alligator` et Docker.",
@@ -562,6 +661,9 @@ export const fr: Dict = {
 			kubernetes: {
 				title: "Plusieurs instances dans Kubernetes",
 				summary: "Exploiter un service en plusieurs exemplaires derrière une seule adresse et l’adapter automatiquement à la charge.",
+				goal: "Un service en plusieurs instances derrière une adresse, qui grandit avec la charge et reçoit une nouvelle version sans interruption.",
+				sides: ["Appelant", "Load balancer", "Instance 1", "Instance 2"],
+				notes: ["une adresse, un ID de pair", "", "connexion suivante", "peut arriver à une autre instance", "même clé, même réponse"],
 				intro: "Toutes les instances partagent une seule clé. De l’extérieur, elles forment donc un seul nœud avec un identifiant de pair et une adresse, et Kubernetes peut démarrer et arrêter des instances comme il veut. Cela convient aux services qui ne stockent rien eux-mêmes, par exemple pour convertir ou calculer.",
 				needs: [
 					"Le tutoriel « Un service dans Docker » : le réseau `prod`, la clé dans `networks/prod/greeter` et le token de l’appelant.",
@@ -631,7 +733,10 @@ export const fr: Dict = {
 			"load-balancing": {
 				title: "Répartition de charge",
 				summary: "Trois nœuds offrent la même méthode ; les appels vont à celui qui a le plus de place, à un groupe ou à une zone.",
-				intro: "Les nœuds peuvent annoncer leur charge. Un appel réparti choisit un fournisseur selon la charge et selon ce dont l’appel a besoin (must, should, important), et peut être limité à des groupes et à des zones comme `zone:ch`.",
+				goal: "Trois nœuds avec la même méthode, et des appels qui vont au moins chargé, se limitent à une zone et survivent à la panne d’un nœud.",
+				sides: ["Appelant", "a", "b", "c"],
+				notes: ["a a le plus de place", "", "avec --group zone:de : seulement c", "", "a tombe en panne", "b prend le relais", ""],
+				intro: "Les nœuds peuvent annoncer à quel point ils sont occupés. Un appel que plusieurs nœuds pourraient prendre va alors à celui qui a le plus de place. Vous pouvez dire ce dont l’appel a besoin, par exemple un GPU, et le limiter à un groupe de nœuds, par exemple une zone comme `zone:ch`.",
 				needs: ["La commande `alligator`.", "Node.js 24.12 ou plus récent et la bibliothèque TypeScript."],
 				steps: [
 					{
@@ -661,7 +766,7 @@ export const fr: Dict = {
 					},
 					{
 						title: "Dire ce dont l’appel a besoin",
-						text: "`must` écarte des nœuds, `should` les classe, `important` pondère ce qui compte. Ici aucun nœud n’a de GPU, donc l’appel est refusé.",
+						text: "`must` dit ce qu’un nœud doit avoir, `should` ce qui serait mieux, et `important` ce qui compte le plus dans la comparaison. Ici aucun nœud n’a de GPU, donc aucun fournisseur ne convient (503).",
 					},
 					{
 						title: "Limiter le choix à une zone",
@@ -678,7 +783,10 @@ export const fr: Dict = {
 			browser: {
 				title: "Dans le navigateur via WebSocket",
 				summary: "Une page web statique se connecte à un nœud et appelle ses méthodes, flux compris.",
-				intro: "La bibliothèque TypeScript fonctionne aussi dans les navigateurs. Une page se connecte via WebSocket avec un ticket et un jeton ; elle ne détient aucune clé de root. Un nœud derrière https a besoin de `/tls/ws` ou d’un reverse proxy avec TLS.",
+				goal: "Une page web qui se connecte à votre nœud via WebSocket, appelle ses méthodes et annule un stream, sans jamais voir de clé de root.",
+				sides: ["Serveur web", "Page dans le navigateur", "Nœud"],
+				notes: ["seulement la page, aucune clé", "avec ticket et jeton", "", "", "", "", "Cancel l’arrête"],
+				intro: "La bibliothèque TypeScript fonctionne aussi dans les navigateurs. Une page se connecte via WebSocket avec un ticket et un jeton ; elle ne détient jamais de clé de root. Si la page est servie en https, le nœud doit lui aussi être joignable de façon chiffrée : à une adresse avec `/tls/ws` ou derrière un reverse proxy avec TLS.",
 				needs: ["La commande `alligator`.", "Node.js 24.12 ou plus récent, git, Python (ou un autre serveur web statique) et un navigateur."],
 				steps: [
 					{

@@ -1,0 +1,193 @@
+/* The tutorials (lib/examples.ts, app/[lang]/examples/). */
+/* The overview of the tutorials: groups of tiles, each tile with what it needs and how long it is. */
+.tile-group h2 {
+	margin-bottom: 0.25rem;
+}
+
+/* auto-fill: a group with one tutorial keeps a tile of the usual width. */
+.tile-group .tiles {
+	grid-template-columns: repeat(auto-fill, minmax(15rem, 1fr));
+}
+
+.tile-group-text {
+	color: var(--muted);
+	margin: 0;
+	max-width: 46em;
+}
+
+.tiles .tile-meta {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 0.35em;
+	margin-top: auto;
+	padding-top: 0.5em;
+	font-size: 0.78rem;
+	color: var(--muted);
+}
+
+.tile-need {
+	border: 1px solid var(--border-strong);
+	border-radius: 999px;
+	padding: 0 0.6em;
+	line-height: 1.6;
+	white-space: nowrap;
+}
+
+.tiles .tile-steps {
+	margin-left: auto;
+	white-space: nowrap;
+}
+
+/* Terminals in their colours, the same on every page; output quieter and without a copy button. */
+.code-term-1 {
+	--term: #a3e05a;
+}
+
+.code-term-2 {
+	--term: #8ab4f8;
+}
+
+.code-term-3 {
+	--term: #f0c674;
+}
+
+.code-term-4 {
+	--term: #d7aefb;
+}
+
+.code-term {
+	border-left: 3px solid var(--term);
+}
+
+.code-term .code-head > span::before {
+	content: "";
+	display: inline-block;
+	width: 0.6em;
+	height: 0.6em;
+	margin-right: 0.5em;
+	border-radius: 50%;
+	background: var(--term);
+}
+
+.code-output {
+	background: var(--sunken);
+	border-style: dashed;
+}
+
+.code-output .code-head {
+	min-height: 2.1rem;
+	box-sizing: border-box;
+	border-bottom-style: dashed;
+}
+
+.code-output pre {
+	color: var(--muted);
+}
+
+/* A tutorial: what you have at the end, terms to unfold, tips, the tutorials before and after. */
+.note.goal {
+	border-color: var(--accent);
+	background: var(--accent-soft);
+}
+
+.sketch-text {
+	color: var(--muted);
+	margin-bottom: 0;
+}
+
+.terms {
+	margin: 0.75rem 0 1rem;
+	font-size: 0.925rem;
+}
+
+.terms summary {
+	display: inline-flex;
+	align-items: center;
+	gap: 0.45em;
+	cursor: pointer;
+	color: var(--accent);
+	font-weight: 600;
+}
+
+.terms summary svg {
+	flex: none;
+}
+
+.terms dl {
+	margin: 0.5rem 0 0;
+	padding: 0.6rem 1rem;
+	border-left: 2px solid var(--accent);
+	background: var(--raised);
+	border-radius: 0 var(--radius) var(--radius) 0;
+}
+
+.terms dl > div + div {
+	margin-top: 0.5rem;
+}
+
+.terms dt {
+	font-weight: 650;
+	color: var(--strong);
+}
+
+.terms dd {
+	margin: 0;
+	color: var(--muted);
+}
+
+.tips ul {
+	margin: 0;
+	padding-left: 1.2em;
+}
+
+.tips li + li {
+	margin-top: 0.35em;
+}
+
+.pager {
+	display: grid;
+	grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr));
+	gap: 1rem;
+	margin: 2.5rem 0 0;
+}
+
+.pager a {
+	display: flex;
+	flex-direction: column;
+	gap: 0.2em;
+	border: 1px solid var(--border);
+	border-radius: var(--radius-lg);
+	background: var(--raised);
+	padding: 0.8rem 1.1rem;
+	text-decoration: none;
+	color: var(--text);
+}
+
+.pager a:hover {
+	border-color: var(--accent);
+	background: var(--raised-hover);
+}
+
+.pager .pager-next {
+	grid-column: -2;
+	text-align: right;
+	align-items: flex-end;
+}
+
+.pager-way {
+	display: inline-flex;
+	align-items: center;
+	gap: 0.35em;
+	font-size: 0.8rem;
+	color: var(--muted);
+}
+
+.pager-title {
+	font-weight: 650;
+	color: var(--strong);
+}
+
+.tips code {
+	white-space: nowrap;
+}
