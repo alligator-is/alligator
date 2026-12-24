@@ -1,0 +1,54 @@
+/* The CDDL block of the specification (lib/cddl.ts). Every colour has at least 4.5:1 on --raised. */
+.cddl-rule {
+	color: var(--accent);
+	font-weight: 650;
+	/* after a click on a link to it: with the line above in view */
+	scroll-margin-top: 1.5rem;
+}
+
+.cddl-rule:target {
+	background: var(--accent);
+	color: var(--on-accent);
+	border-radius: 3px;
+	box-shadow: 0 0 0 0.2em var(--accent);
+}
+
+.prose .cddl-ref {
+	color: #6fd6a8;
+	text-decoration-color: rgba(111, 214, 168, 0.35);
+}
+
+.prose .cddl-ref:hover {
+	color: var(--accent-hover);
+	text-decoration-color: currentColor;
+}
+
+.cddl-type {
+	color: #8ab4f8;
+}
+
+.cddl-text {
+	color: #f0c674;
+}
+
+.cddl-number {
+	color: #d7aefb;
+}
+
+.cddl-occur {
+	color: #f28b82;
+}
+
+.cddl-member {
+	color: var(--strong);
+}
+
+.cddl-comment {
+	color: var(--muted);
+}
+
+/* A comment on a line of its own introduces what follows. */
+.cddl-head {
+	color: var(--muted);
+	font-weight: 650;
+}
