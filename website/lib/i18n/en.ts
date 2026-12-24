@@ -190,7 +190,7 @@ export const en = {
 		stepCount: "{n} steps",
 		goal: "At the end you have",
 		sketchTitle: "Who talks to whom",
-		sketchText: "What goes over the network in this tutorial, from top to bottom. The names in the boxes are the protocol's messages: CALL calls a method, NOTIFY does too but gets no answer, ITEM is one part of a stream, DONE the result, ERROR an error with its code.",
+		sketchText: "What happens in this tutorial, from top to bottom. Coloured words in capitals are messages of the protocol: CALL calls a method, NOTIFY does too but gets no answer, ITEM is one part of a stream, DONE the result, ERROR an error with its code. Everything else is not a protocol message: files, texts and commands that you pass on, type in or compare, a page from the web server, or the connection itself.",
 		tipsTitle: "Good to know",
 		tips: [
 			"Each block says which terminal it runs in, and each terminal has its colour: Terminal 1 usually runs the node, Terminal 2 talks to it. Blocks labelled “Output” show what should appear; you don't type them.",

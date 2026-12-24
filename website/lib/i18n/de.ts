@@ -190,7 +190,7 @@ export const de: Dict = {
 		stepCount: "{n} Schritte",
 		goal: "Am Ende hast du",
 		sketchTitle: "Wer mit wem spricht",
-		sketchText: "Was in dieser Anleitung über das Netz geht, von oben nach unten. Die Namen in den Kästchen sind die Nachrichten des Protokolls: CALL ruft eine Methode auf, NOTIFY ebenso, aber ohne Antwort, ITEM ist ein Teil eines Streams, DONE das Ergebnis, ERROR ein Fehler mit seinem Code.",
+		sketchText: "Was in dieser Anleitung passiert, von oben nach unten. Farbige Wörter in Großbuchstaben sind Nachrichten des Protokolls: CALL ruft eine Methode auf, NOTIFY ebenso, aber ohne Antwort, ITEM ist ein Teil eines Streams, DONE das Ergebnis, ERROR ein Fehler mit seinem Code. Alles andere ist keine Nachricht des Protokolls: Dateien, Texte und Befehle, die du weitergibst, eintippst oder vergleichst, eine Seite vom Webserver oder die Verbindung selbst.",
 		tipsTitle: "Gut zu wissen",
 		tips: [
 			"Jeder Block sagt, in welchem Terminal er läuft, und jedes Terminal hat seine Farbe: Terminal 1 führt meist den Knoten aus, Terminal 2 spricht mit ihm. Blöcke „Ausgabe“ zeigen, was erscheinen sollte; die tippst du nicht ab.",

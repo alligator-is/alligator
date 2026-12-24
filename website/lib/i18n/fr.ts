@@ -192,7 +192,7 @@ export const fr: Dict = {
 		stepCount: "{n} étapes",
 		goal: "À la fin, vous avez",
 		sketchTitle: "Qui parle à qui",
-		sketchText: "Ce qui passe par le réseau dans ce tutoriel, de haut en bas. Les noms dans les cases sont les messages du protocole : CALL appelle une méthode, NOTIFY aussi mais sans réponse, ITEM est une partie d’un stream, DONE le résultat, ERROR une erreur avec son code.",
+		sketchText: "Ce qui se passe dans ce tutoriel, de haut en bas. Les mots en couleur et en majuscules sont des messages du protocole : CALL appelle une méthode, NOTIFY aussi mais sans réponse, ITEM est une partie d’un stream, DONE le résultat, ERROR une erreur avec son code. Tout le reste n’est pas un message du protocole : fichiers, textes et commandes que vous transmettez, tapez ou comparez, une page du serveur web ou la connexion elle-même.",
 		tipsTitle: "Bon à savoir",
 		tips: [
 			"Chaque bloc indique dans quel terminal il s’exécute, et chaque terminal a sa couleur : le terminal 1 exécute en général le nœud, le terminal 2 lui parle. Les blocs « Sortie » montrent ce qui devrait s’afficher ; vous ne les tapez pas.",
