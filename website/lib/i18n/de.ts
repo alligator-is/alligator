@@ -592,8 +592,16 @@ export const de: Dict = {
 						text: "Kubernetes tauscht die Instanzen nacheinander aus, der Service bleibt dabei erreichbar.",
 					},
 					{
+						title: "Jede Instanz mit eigenem Schlüssel",
+						text: "Sollen sich die Instanzen gegenseitig aufrufen oder eigene Daten behalten, dann nimm statt `greeter.yaml` dieses StatefulSet. Jede Instanz macht sich beim ersten Start einen eigenen Schlüssel und behält ihn in ihrem Volume. `dht` schaltet die DHT ein, ein gemeinsames Adressbuch der Instanzen: Damit finden sie einander über die Peer-ID, auch wenn sich ihre IP ändert. Die ersten Kontakte nennt ihnen der Name `greeter-peers`.",
+					},
+					{
+						title: "Die Instanzen starten",
+						text: "Nimm `node.seed` nicht in dieses Secret, sonst hätten alle denselben Schlüssel. Prüfe für die Bereitschaft nur den Port, nicht die DHT, und lass `publishNotReadyAddresses: true` und `podManagementPolicy: Parallel` stehen: Sonst warten die Instanzen beim ersten Start aufeinander, im schlimmsten Fall für immer. Mit einem Token für `admin.` zeigt dir `alligator node dht lookup <peer-id>`, welche Adresse die DHT nennt.",
+					},
+					{
 						title: "Gut zu wissen",
-						text: "Eine Verbindung bleibt bei ihrer Instanz; verteilt wird erst bei der nächsten. Einladungen und Änderungen über `alligator node …` gelten nur in der Instanz, die sie bekommt: Nimm hier Tokens vom Root und ändere die Dateien. Braucht jede Instanz eigene Daten, dann nimm ein StatefulSet mit einem Volume je Instanz; jede hat dann einen eigenen Schlüssel und eine eigene Peer-ID. Das gilt auch, wenn dein Service selbst andere Knoten aufruft: Zwei Aufrufer mit demselben Schlüssel verdrängen sich dort gegenseitig, und Aufrufe scheitern.",
+						text: "Eine Verbindung bleibt bei ihrer Instanz; verteilt wird erst bei der nächsten. Einladungen und Änderungen über `alligator node …` gelten nur in der Instanz, die sie bekommt: Nimm hier Tokens vom Root und ändere die Dateien. Braucht jede Instanz eigene Daten, dann nimm das StatefulSet von oben; jede hat dann einen eigenen Schlüssel und eine eigene Peer-ID. Das gilt auch, wenn dein Service selbst andere Knoten aufruft: Zwei Aufrufer mit demselben Schlüssel verdrängen sich dort gegenseitig, und Aufrufe scheitern.",
 					},
 				],
 				test: [
@@ -608,6 +616,10 @@ export const de: Dict = {
 					{
 						title: "Aufräumen",
 						text: "Damit verschwinden die Instanzen, die Adresse und das Secret. Der Schlüssel in `networks/prod/greeter` bleibt.",
+					},
+					{
+						title: "Das StatefulSet aufräumen",
+						text: "Nur nötig, wenn du es gestartet hast. Die Volumes löschst du einzeln, und mit ihnen verschwinden die Schlüssel der Instanzen.",
 					},
 				],
 			},

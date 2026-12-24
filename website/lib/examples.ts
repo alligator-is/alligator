@@ -726,6 +726,37 @@ export const EXAMPLES: Example[] = [
 				],
 				output: "deployment.apps/greeter image updated",
 			},
+			{
+				code: [
+					{
+						file: "networks/prod/greeter/node.json",
+						text: lines("{", "  …", '  "access": "access.datalog",', '  "dht": { "scope": "lan", "bootstrap": ["/dns/greeter-peers/udp/4100"] },', "  …", "}"),
+					},
+					{ file: "peers.yaml", text: exampleFile("kubernetes", "peers.yaml") },
+				],
+			},
+			{
+				code: [
+					{
+						terminal: 1,
+						text: lines(
+							"kubectl create secret generic greeter-peers --from-file=networks/prod/greeter/node.json --from-file=networks/prod/greeter/access.datalog",
+							"kubectl apply -f peers.yaml",
+							"kubectl rollout status statefulset/greeter-peers",
+							"kubectl logs greeter-peers-0",
+						),
+					},
+				],
+				output: lines(
+					"secret/greeter-peers created",
+					"service/greeter-peers created",
+					"statefulset.apps/greeter-peers created",
+					"partitioned roll out complete: 3 new pods have been updated...",
+					"New key created, this node has a new peer ID.",
+					"Node <peer-id> is running. Stop it with Ctrl+C.",
+					"Listening on 0.0.0.0:4100",
+				),
+			},
 			{},
 		],
 		test: [
@@ -753,9 +784,10 @@ export const EXAMPLES: Example[] = [
 				),
 			},
 			{ code: [{ terminal: 1, text: lines("kubectl delete -f autoscale.yaml -f greeter.yaml", "kubectl delete secret greeter") }] },
+			{ code: [{ terminal: 1, text: lines("kubectl delete -f peers.yaml", "kubectl delete secret greeter-peers", "kubectl delete pvc -l app=greeter-peers") }] },
 		],
-		spec: ["9.2", "11.4", "13.5"],
-		files: ["cli/templates/go/Dockerfile"],
+		spec: ["2", "9.2", "11.4", "13.5"],
+		files: ["cli/templates/go/Dockerfile", "interop/k8s-dht.ts"],
 	},
 	{
 		slug: "load-balancing",

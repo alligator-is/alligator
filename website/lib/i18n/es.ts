@@ -594,8 +594,16 @@ export const es: Dict = {
 						text: "Kubernetes sustituye las instancias una tras otra y el servicio sigue accesible.",
 					},
 					{
+						title: "Cada instancia con su propia clave",
+						text: "Si las instancias deben llamarse entre sí o guardar datos propios, usa este StatefulSet en lugar de `greeter.yaml`. Cada instancia crea su propia clave en el primer inicio y la guarda en su volumen. `dht` activa la DHT, una agenda común de las instancias: así se encuentran por el Peer-ID, aunque cambie su IP. El nombre `greeter-peers` les da los primeros contactos.",
+					},
+					{
+						title: "Iniciar las instancias",
+						text: "No pongas `node.seed` en este secret; si no, todas tendrían la misma clave. Para saber si una instancia está lista comprueba solo el puerto, no la DHT, y deja `publishNotReadyAddresses: true` y `podManagementPolicy: Parallel`: si no, las instancias se esperan unas a otras en el primer inicio, en el peor de los casos para siempre. Con un token para `admin.`, `alligator node dht lookup <peer-id>` te muestra qué dirección indica la DHT.",
+					},
+					{
 						title: "Conviene saber",
-						text: "Una conexión se queda en su instancia; solo se reparte la siguiente. Las invitaciones y los cambios con `alligator node …` valen solo en la instancia que los recibe: usa aquí tokens del root y cambia los archivos. Si cada instancia necesita sus propios datos, usa un StatefulSet con un volumen por instancia; cada una tiene entonces su propia clave y su propio Peer-ID. Lo mismo vale si tu servicio llama a otros nodos: dos clientes con la misma clave se desplazan allí mutuamente y hay llamadas que fallan.",
+						text: "Una conexión se queda en su instancia; solo se reparte la siguiente. Las invitaciones y los cambios con `alligator node …` valen solo en la instancia que los recibe: usa aquí tokens del root y cambia los archivos. Si cada instancia necesita sus propios datos, usa el StatefulSet de arriba; cada una tiene entonces su propia clave y su propio Peer-ID. Lo mismo vale si tu servicio llama a otros nodos: dos clientes con la misma clave se desplazan allí mutuamente y hay llamadas que fallan.",
 					},
 				],
 				test: [
@@ -610,6 +618,10 @@ export const es: Dict = {
 					{
 						title: "Limpiar",
 						text: "Así desaparecen las instancias, la dirección y el secret. La clave en `networks/prod/greeter` se queda.",
+					},
+					{
+						title: "Quitar el StatefulSet",
+						text: "Solo hace falta si lo has iniciado. Los volúmenes se borran aparte, y con ellos desaparecen las claves de las instancias.",
 					},
 				],
 			},

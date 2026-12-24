@@ -1,0 +1,58 @@
+# The name greeter-peers leads to the addresses of all instances.
+apiVersion: v1
+kind: Service
+metadata:
+  name: greeter-peers
+spec:
+  clusterIP: None
+  # Name instances that are not ready yet too: at the start none is.
+  publishNotReadyAddresses: true
+  selector: { app: greeter-peers }
+  ports:
+    - { name: dht, port: 4100, protocol: UDP }
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: greeter-peers
+spec:
+  serviceName: greeter-peers
+  replicas: 3
+  # Start all at once, not one after the other.
+  podManagementPolicy: Parallel
+  selector:
+    matchLabels: { app: greeter-peers }
+  template:
+    metadata:
+      labels: { app: greeter-peers }
+    spec:
+      securityContext: { runAsUser: 1000, runAsGroup: 1000, fsGroup: 1000 }
+      # Each instance makes its own key at its first start and keeps it in its volume.
+      initContainers:
+        - name: settings
+          image: greeter:1
+          command: ["sh", "-c", "cp /settings/* /node/"]
+          volumeMounts:
+            - { name: settings, mountPath: /settings }
+            - { name: node, mountPath: /node }
+      containers:
+        - name: greeter
+          image: greeter:1
+          ports:
+            - { containerPort: 4100 }
+            - { containerPort: 4100, protocol: UDP }
+          readinessProbe:
+            tcpSocket: { port: 4100 }
+            periodSeconds: 5
+          resources:
+            requests: { cpu: 100m, memory: 64Mi }
+          volumeMounts:
+            - { name: node, mountPath: /node }
+      volumes:
+        - name: settings
+          secret: { secretName: greeter-peers }
+  volumeClaimTemplates:
+    - metadata: { name: node }
+      spec:
+        accessModes: [ReadWriteOnce]
+        resources: { requests: { storage: 100Mi } }

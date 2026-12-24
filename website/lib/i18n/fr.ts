@@ -597,8 +597,16 @@ export const fr: Dict = {
 						text: "Kubernetes remplace les instances l’une après l’autre, et le service reste joignable.",
 					},
 					{
+						title: "Une clé propre à chaque instance",
+						text: "Si les instances doivent s’appeler entre elles ou garder leurs propres données, prenez ce StatefulSet à la place de `greeter.yaml`. Chaque instance crée sa propre clé au premier démarrage et la garde dans son volume. `dht` active la DHT, un carnet d’adresses commun aux instances : elles se trouvent ainsi par l’identifiant de pair, même si leur IP change. Le nom `greeter-peers` leur donne leurs premiers contacts.",
+					},
+					{
+						title: "Démarrer les instances",
+						text: "Ne mettez pas `node.seed` dans ce secret, sinon toutes auraient la même clé. Pour savoir si une instance est prête, ne contrôlez que le port, pas la DHT, et gardez `publishNotReadyAddresses: true` et `podManagementPolicy: Parallel` : sinon les instances s’attendent mutuellement au premier démarrage, dans le pire des cas pour toujours. Avec un token pour `admin.`, `alligator node dht lookup <peer-id>` montre l’adresse que donne la DHT.",
+					},
+					{
 						title: "Bon à savoir",
-						text: "Une connexion reste sur son instance ; seule la suivante est répartie. Les invitations et les modifications par `alligator node …` ne valent que dans l’instance qui les reçoit : utilisez ici des tokens du root et modifiez les fichiers. Si chaque instance a besoin de ses propres données, prenez un StatefulSet avec un volume par instance ; chacune a alors sa propre clé et son propre identifiant de pair. C’est aussi le cas si votre service appelle lui-même d’autres nœuds : deux appelants avec la même clé s’y évincent mutuellement, et des appels échouent.",
+						text: "Une connexion reste sur son instance ; seule la suivante est répartie. Les invitations et les modifications par `alligator node …` ne valent que dans l’instance qui les reçoit : utilisez ici des tokens du root et modifiez les fichiers. Si chaque instance a besoin de ses propres données, prenez le StatefulSet ci-dessus ; chacune a alors sa propre clé et son propre identifiant de pair. C’est aussi le cas si votre service appelle lui-même d’autres nœuds : deux appelants avec la même clé s’y évincent mutuellement, et des appels échouent.",
 					},
 				],
 				test: [
@@ -613,6 +621,10 @@ export const fr: Dict = {
 					{
 						title: "Nettoyer",
 						text: "Cela supprime les instances, l’adresse et le secret. La clé dans `networks/prod/greeter` reste.",
+					},
+					{
+						title: "Nettoyer le StatefulSet",
+						text: "Utile seulement si vous l’avez démarré. Les volumes se suppriment à part, et les clés des instances disparaissent avec eux.",
 					},
 				],
 			},
