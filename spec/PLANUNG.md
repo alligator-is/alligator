@@ -6093,6 +6093,7 @@ Ein Duplex-Stream (kind 3) kann das schon tragen; es fehlen die Methode und der 
 | PW4 | Eine offene Weiterleitung kann Tage laufen. Was geschieht, wenn das Token abläuft oder widerrufen wird? | Vor dem Bau zu entscheiden; Vorschlag: Sie endet dann. |
 | PW5 | Grenzen: Jede Verbindung belegt einen der 64 offenen Aufrufe je Verbindung (9.2). | Eigene Grenze je Ziel, Leerlauf-Frist; beim Bau messen. |
 | PW6 | UDP (Spiele, DNS) | Erst mit QUIC (QU3). |
+| PW7 | **SSH braucht keinen Port beim Aufrufer**, denn es kann seine Verbindung über einen Befehl führen (`ProxyCommand`). `node call` taugt dafür nicht: Es liest die Eingabe Zeile für Zeile. | `alligator node forward ssh --to <ticket> --stdio`: rohe Bytes von der Standardeingabe und zurück. Dann entfällt PW3, und in `~/.ssh/config` genügt eine Zeile. |
 
 **Umfang (grobe Schätzung):** 3 Schritte: Regeln in der SPEC mit TS, Go und Rust; Befehl und App; Anleitung.
 Tests: alle Sprachpaare, direkt und über ein Relay, Halbschluss, große Datenmengen, falscher Name, fehlendes
