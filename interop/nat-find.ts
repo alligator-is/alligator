@@ -11,17 +11,18 @@ export type Init = { peers: Record<string, string>; relay: string; tickets: Reco
 /** A and B with a reservation at R hold it after this time (AM4). */
 const SETTLE_MS = 3_000;
 
-const of = (d: Driver, peer: string, since = 0) => d.states.filter((s) => s.peer === peer && s.at >= since);
-const names = (l: StateLine[]) => l.map((s) => s.state).join(" ");
+/** The states of the peer that the driver has reported since then. */
+export const of = (d: Driver, peer: string, since = 0) => d.states.filter((s) => s.peer === peer && s.at >= since);
+export const names = (l: StateLine[]) => l.map((s) => s.state).join(" ");
 /** Waits for a state of the peer at or after `since`. */
-const state = (d: Driver, peer: string, want: string, ms: number, since = 0) => until(d, `state ${want}`, ms, () => of(d, peer, since).find((s) => s.state === want));
+export const state = (d: Driver, peer: string, want: string, ms: number, since = 0) => until(d, `state ${want}`, ms, () => of(d, peer, since).find((s) => s.state === want));
 /** The next state `want` after the line `l`, also in the same millisecond. */
-const after = (d: Driver, l: StateLine, want: string, ms: number) => until(d, `state ${want}`, ms, () => of(d, l.peer).slice(of(d, l.peer).indexOf(l) + 1).find((s) => s.state === want));
+export const after = (d: Driver, l: StateLine, want: string, ms: number) => until(d, `state ${want}`, ms, () => of(d, l.peer).slice(of(d, l.peer).indexOf(l) + 1).find((s) => s.state === want));
 /** The last reported state of the peer. */
 const now = (d: Driver, peer: string) => of(d, peer).at(-1)?.state ?? "idle";
 type Conns = { at: number; conns: Array<{ via: string; addr: string | null }> };
-const conns = async (d: Driver, peer: string) => (await command(d, `conns ${peer}`)) as Conns;
-const echo = async (d: Driver, peer: string) => {
+export const conns = async (d: Driver, peer: string) => (await command(d, `conns ${peer}`)) as Conns;
+export const echo = async (d: Driver, peer: string) => {
 	const r = await command(d, `echo ${peer}`);
 	if (r.echo !== true) console.error(`     echo ${d.name} → ${peer.slice(0, 9)}: ${JSON.stringify(r)}`);
 	return r.echo === true;
@@ -37,7 +38,7 @@ async function poll<T>(what: string, ms: number, every: number, get: () => Promi
 	}
 }
 /** Waits until one connection to the peer is left; returns it and when. */
-const single = (d: Driver, peer: string) =>
+export const single = (d: Driver, peer: string) =>
 	poll("single connection", 10_000, 10, async () => {
 		const c = await conns(d, peer);
 		return c.conns.length === 1 ? { at: c.at, ...c.conns[0]! } : undefined;

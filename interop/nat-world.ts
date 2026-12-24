@@ -13,7 +13,7 @@ import { createInterface } from "node:readline";
 
 export const work = process.argv[2] ?? "/work";
 /** Node folders of `nattest init` and one copy per world; not on the mounted folder. */
-const TMP = "/tmp/alligator-nat";
+export const TMP = "/tmp/alligator-nat";
 export const NODES = `${TMP}/nodes`;
 export const RELAY_IP = "203.0.113.10";
 
@@ -25,9 +25,9 @@ export type V6 = "fw" | "open" | "drop";
 export type WorldOptions = { kind: Kind; upnp?: boolean; v6?: V6; lan?: boolean };
 
 export type Engine = "go" | "rust" | "ts";
-/** The drivers: nattest for dialing and the connection manager, invitetest for invitations (4c.9). */
-export type DriverName = "nattest" | "invitetest";
-const program = (driver: DriverName, engine: Engine) => (engine === "ts" ? ["node", `${work}/js/src/bin/${driver}.ts`] : [`${work}/${driver}-${engine}`]);
+/** The drivers: nattest for dialing and the connection manager, invitetest for invitations (4c.9), dhttest for the own DHT (4d.6). */
+export type DriverName = "nattest" | "invitetest" | "dhttest";
+export const program = (driver: DriverName, engine: Engine) => (engine === "ts" ? ["node", `${work}/js/src/bin/${driver}.ts`] : [`${work}/${driver}-${engine}`]);
 
 /** A network of its own with its drivers. */
 export type World = WorldOptions & { id: string; dir: string; namespaces: string[]; procs: ChildProcess[]; drivers: Driver[] };
@@ -55,7 +55,7 @@ let pairs = 0;
 
 /** A veth pair: end a in namespace nsA ("" = here), end b in nsB; created under temporary
  * names, because the container itself already has an eth0. */
-function veth(a: string, nsA: string, b: string, nsB: string): string {
+export function veth(a: string, nsA: string, b: string, nsB: string): string {
 	const n = ++pairs;
 	return `ip link add tmpa${n} type veth peer name tmpb${n}
 ${nsA ? `ip link set tmpa${n} netns ${nsA}; ip -n ${nsA} link set tmpa${n} name ${a}` : `ip link set tmpa${n} name ${a}`}
@@ -64,7 +64,7 @@ ip link set tmpb${n} netns ${nsB}; ip -n ${nsB} link set tmpb${n} name ${b}
 }
 
 /** A new namespace with IPv6 switched on (R, H1 and H2 always listen on :: too, J8). */
-const netns = (n: string) => `ip netns add ${n}
+export const netns = (n: string) => `ip netns add ${n}
 ip netns exec ${n} sysctl -qw net.ipv6.conf.all.disable_ipv6=0 net.ipv6.conf.default.disable_ipv6=0
 ip -n ${n} link set lo up
 `;
