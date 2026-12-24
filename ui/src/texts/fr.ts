@@ -698,6 +698,7 @@ export const FR: Record<string, string> = {
 	"center.tile.mainlineNobody": "aucun contact de départ ne répond : l'UDP est-il ouvert vers l'extérieur ?",
 	"center.mainline.seen": "La DHT publique Mainline est activée : des nœuds inconnus du monde entier voient l'IP de ce nœud. Qui connaît la clé d'application et l'ID de pair y trouve ses adresses.",
 	"center.mainline.weakKey": "La clé d'application de ce nœud a moins de 20 caractères et peut être devinée : l'ID de pair suffit alors pour trouver le nœud dans la DHT Mainline et voir quand il fonctionne. Une clé longue mais publique, par exemple dans une application, ne protège pas mieux.",
+	"center.mainline.tooLarge": "Les adresses de ce nœud sont trop longues ensemble pour une entrée dans la DHT Mainline : personne ne l'y trouve. Il en faut moins ou de plus courtes sous « announce » ou « relay.use » dans node.json.",
 	"reach.public": "joignable directement",
 	"reach.private": "derrière un NAT",
 	"reach.unknown": "pas encore connu",

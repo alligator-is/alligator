@@ -698,6 +698,7 @@ export const EN: Record<string, string> = {
 	"center.tile.mainlineNobody": "no start contact answers: is UDP open to the outside?",
 	"center.mainline.seen": "The public Mainline DHT is on: strangers all over the world see the IP of this node. Whoever knows the app key and the peer ID finds its addresses there.",
 	"center.mainline.weakKey": "The app key of this node has fewer than 20 characters and can be guessed: then the peer ID is enough to find the node in the Mainline DHT and to see when it runs. A long one that is public, for example in an app, protects no better.",
+	"center.mainline.tooLarge": "The own addresses together are too long for an entry in the Mainline DHT, so nobody finds this node there. Fewer or shorter ones under “announce” or “relay.use” in node.json help.",
 	"reach.public": "reachable directly",
 	"reach.private": "behind NAT",
 	"reach.unknown": "not known yet",

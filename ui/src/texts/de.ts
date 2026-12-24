@@ -698,6 +698,7 @@ export const DE: Record<string, string> = {
 	"center.tile.mainlineNobody": "kein Startkontakt antwortet: Ist UDP nach außen offen?",
 	"center.mainline.seen": "Die öffentliche Mainline-DHT ist an: Fremde Knoten weltweit sehen die IP dieses Knotens. Wer den App-Key und die Peer-ID kennt, findet dort seine Adressen.",
 	"center.mainline.weakKey": "Der App-Key dieses Knotens hat weniger als 20 Zeichen und lässt sich erraten: Dann genügt die Peer-ID, um den Knoten in der Mainline-DHT zu finden und zu sehen, wann er läuft. Ein langer, der öffentlich ist, zum Beispiel in einer App, schützt nicht besser.",
+	"center.mainline.tooLarge": "Die eigenen Adressen sind zusammen zu lang für einen Eintrag in der Mainline-DHT, deshalb findet dort niemand diesen Knoten. Weniger oder kürzere unter „announce“ oder „relay.use“ in node.json helfen.",
 	"reach.public": "direkt erreichbar",
 	"reach.private": "hinter NAT",
 	"reach.unknown": "noch unbekannt",

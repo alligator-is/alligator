@@ -508,7 +508,7 @@ fn dht_lines(lang: crate::i18n::Lang, e: &Value) -> Vec<String> {
 }
 
 /// The Mainline DHT of admin.status in plain words (SPEC 2.5): also what strangers see, and whether
-/// `appKey` protects too little (PLANUNG DQ11).
+/// `appKey` protects too little (PLANUNG DQ11) or the addresses fit into no entry (ML15).
 fn mainline_lines(lang: crate::i18n::Lang, e: &Value) -> Vec<String> {
     let number = |k: &str| match get(e, k) {
         Some(Value::Int(n)) => *n,
@@ -526,6 +526,9 @@ fn mainline_lines(lang: crate::i18n::Lang, e: &Value) -> Vec<String> {
     ];
     if matches!(get(e, "weak-key"), Some(Value::Bool(true))) {
         out.push(msg(lang, "mainlineWeakKey", &p!()));
+    }
+    if matches!(get(e, "too-large"), Some(Value::Bool(true))) {
+        out.push(msg(lang, "mainlineTooLarge", &p!()));
     }
     out
 }

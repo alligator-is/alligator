@@ -698,6 +698,7 @@ export const IT: Record<string, string> = {
 	"center.tile.mainlineNobody": "nessun contatto iniziale risponde: UDP è aperto verso l'esterno?",
 	"center.mainline.seen": "La DHT pubblica Mainline è attiva: nodi sconosciuti in tutto il mondo vedono l'IP di questo nodo. Chi conosce la chiave dell'app e l'ID peer vi trova i suoi indirizzi.",
 	"center.mainline.weakKey": "La chiave dell'app di questo nodo ha meno di 20 caratteri e si può indovinare: allora basta l'ID peer per trovare il nodo nella DHT Mainline e vedere quando è in funzione. Una chiave lunga ma pubblica, per esempio in un'app, non protegge meglio.",
+	"center.mainline.tooLarge": "Gli indirizzi di questo nodo insieme sono troppo lunghi per una voce nella DHT Mainline: lì nessuno lo trova. Servono meno indirizzi o più corti in «announce» o «relay.use» in node.json.",
 	"reach.public": "raggiungibile direttamente",
 	"reach.private": "dietro NAT",
 	"reach.unknown": "non ancora noto",

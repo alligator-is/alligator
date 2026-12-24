@@ -192,6 +192,23 @@ fn mainline_in_status() {
     };
     assert!(of_b[0].starts_with("allein: kein Startkontakt antwortet"));
     assert_eq!(of_b.len(), 3, "{of_b:?}");
+
+    // the own addresses are too long for an entry
+    let part = format!("{}.", "x".repeat(60)).repeat(3);
+    let long = |i| format!("/dns/{part}n{i}.example/tcp/443/tls/ws");
+    let mut c = settings(mainline_node(), "nobody can guess this one 7f3a");
+    c["announce"] = (0..8).map(long).collect();
+    let _c = start(dir, "c", c);
+    let end = Instant::now() + Duration::from_secs(20);
+    let of_c = loop {
+        let s = status_of("mainline", dir, "en", "c");
+        if s.len() > 3 || Instant::now() > end {
+            break s;
+        }
+        std::thread::sleep(Duration::from_millis(200));
+    };
+    assert_eq!(of_c[1], "nodes with the own entry: 0");
+    assert!(of_c[3].starts_with("warning: the own addresses together are too long"));
 }
 
 #[test]

@@ -988,6 +988,11 @@ pub const MESSAGES: &[(&str, &str, &str)] = &[
         "warning: \"appKey\" has fewer than 20 characters and can be guessed, then the peer ID is enough; a long one that is public protects no better",
     ),
     (
+        "mainlineTooLarge",
+        "Warnung: Die eigenen Adressen sind zusammen zu lang für einen Eintrag, deshalb steht dort keiner (weniger oder kürzere in „announce“ oder „relay.use“)",
+        "warning: the own addresses together are too long for an entry, so there is none (fewer or shorter ones in \"announce\" or \"relay.use\")",
+    ),
+    (
         "methodCount",
         "{n} Funktionen und Streams (ob du sie aufrufen darfst, entscheidet der Knoten)",
         "{n} functions and streams (whether you may call them is decided by the node)",
