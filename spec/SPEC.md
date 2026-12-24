@@ -2380,6 +2380,22 @@ A ruft `kontakte.put` bei N auf. Daraufhin setzt N `peer(hex:ed017a3f…c901)`,
 `group("admins")`, und `"kontakte.put"` beginnt mit `"kontakte."`. Der Ablauf-Check ist
 erfüllt, also ist der Aufruf **erlaubt**.
 
+Als Ablauf, wenn A zum ersten Mal mit N verbunden ist (Übertragung nach 8.7):
+
+```
+Root                                 A                                    N
+│── Root steht in der Liste der Roots ───────────────────────────────────▶│  (vertraut dem Root, Konfiguration)
+│── Token für A ────────────────────▶│                                    │  (offline, z. B. mit einer Einladung)
+│                                    │── HELLO_I mit token-ref ──────────▶│  (kennt das Token noch nicht)
+│                                    │◀──────────────────────── HELLO_R ──│
+│                                    │── CALL kontakte.put […] ──────────▶│  (stellt den Aufruf zurück, bis das Token geprüft ist)
+│                                    │◀──────── CALL $token [token-ref] ──│
+│                                    │── DONE Token ─────────────────────▶│  (prüft Root, Widerruf, Siegel und holder)
+│                                    │◀───────────────────────── DONE … ──│  (erlaubt über group_prefix("admins", "kontakte."))
+                                  ┄┄┄ nächste Verbindung ┄┄┄
+│                                    │── HELLO_I mit token-ref ──────────▶│  (kennt das Token schon: 17 Byte statt des Tokens)
+```
+
 ### 8.10 Geschlossener Modus (Standard)
 
 Im geschlossenen Modus beantwortet ein Knoten nur Peers, die er **zugelassen** hat.

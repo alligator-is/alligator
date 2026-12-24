@@ -758,3 +758,6 @@ Phase 3b (Admin-API, Schritte in PLANUNG.md, Abschnitt 5b):
   und die innere Verbindung, die das Relay nur weiterreicht. SPEC 0.QQQ.
 - Erledigt: Das Padding ist als Balken gezeichnet: `echo("hi")` wächst von 26 auf 82 Byte, eine
   Nachricht mit 1000 Byte Frames nur von 1018 auf 1042 Byte. SPEC 0.QQQ.
+- Erledigt: Die Kette der Rechte ist gezeichnet: N vertraut dem Root, der Root stellt A ein Token aus, A
+  nennt N beim ersten Kontakt nur die Referenz, N holt das Token, prüft es und lässt den Aufruf zu; danach
+  kostet das Token je Verbindung nur 17 Byte. SPEC 0.QQQ.

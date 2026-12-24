@@ -6828,5 +6828,7 @@ bleiben sie Text:
   Reservierung, Verbindungswunsch, Annehmen und der inneren Verbindung `◀═══ … ═══▶`.
 - Padding in Stufe 1 als Balken (5.3, SPEC 0.QQQ): `echo("hi")` und 1000 Byte Frames, je ohne und mit
   `PAD`, nachgerechnet mit Padmé aus 5.3.
+- Kette der Rechte (8.9, SPEC 0.QQQ): Root, Holder A und Knoten N auf ihren Lebenslinien, vom Token über
+  `token-ref` im HELLO und `$token` bis zum erlaubten Aufruf, danach nur noch die Referenz.
 
 Die Übersetzungen bekommen die Balken mit ihrer nächsten Nachführung.
