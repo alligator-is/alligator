@@ -7114,3 +7114,15 @@ Vektoren heißen englisch, wie `greeter.add` in den Anleitungen der Website.
 - Die Bilder der App unter `website/public/shots/` zeigen noch die alten Namen (`verwalten`, `knoten-ts` …); ob
   sie neu aufgenommen werden, entscheidet der Nutzer.
 - Auf dem Draht ändert sich nichts.
+
+### TP Token-Prüfung: doppelte Felder (2026-12-24, SPEC 0.QQQ)
+
+Gefunden beim Durchlesen des Codes für eine Prüfung durch Fachleute, danach vom Nutzer beauftragt („Lücke beheben“).
+
+| Nr. | Befund | Lösung |
+|---|---|---|
+| TP1 | **Eigenes Lesen und Bibliothek nahmen verschiedene Bytes**: Kommt `block` in einem SignedBlock zweimal vor, nimmt Protobuf das letzte Feld, unser Code nahm das erste. Ein unsignierter Block vor dem signierten ließ die Signatur gültig, änderte aber, was der Knoten selbst liest: Ein fremdes Token galt als eigenes (der Peer kam in den geschlossenen Modus hinein, Aufrufe blieben verboten), der Besitzer konnte sich Gruppen geben (13.5), und ein Token mit `arg` landete im Cache der Entscheidungen, sodass bis zu 60 s lang ein anderes Argument durchging. In TS, Go und Rust gleich, in beiden Profilen. | Vorprüfung (8.2): Jedes Feld, das keine Liste ist, höchstens einmal, auf jeder Ebene; sonst `token-format`. |
+| TP2 | **Varints mit mehr als 64 Bit**: Go und Rust ließen die überzähligen Bits fallen, TS rechnete mit ihnen. Ohne Folge, weil die Bibliotheken solche Tokens ablehnen, aber die Vorprüfung entschied nicht in jeder Sprache gleich. | Das zehnte Byte ist höchstens 1, sonst `token-format`. |
+| TP3 | **Die Vektoren hatten nur ein doppeltes Feld ganz außen** (zwei Authority-Blöcke), und Tokens wurden nicht gefuzzt. | 17 neue Fälle in `token-precheck.json` (jedes einzelne Feld doppelt, alle Listen mehrfach, Varint an der Grenze), zwei Abläufe mit echten Signaturen in `authorizer.json` (`--unsigned`), Fuzz-Ziel `FuzzToken` gegen die Protobuf-Bibliothek, auch in `nightly.yml`. Ohne die Regel schlagen alle drei an. |
+
+Kein ehrliches Token hat ein doppeltes Feld; Knoten der Entwürfe vor und nach diesem Schritt verstehen sich.

@@ -776,3 +776,8 @@ Phase 3b (Admin-API, Schritte in PLANUNG.md, Abschnitt 5b):
   Anleitungen, etwa `contacts.put`, `image.render`, die Gruppe `visitors`, der App-Key `my-network` und der
   Host `node.example.org`. Die Vektoren sind neu erzeugt; das Ticket im Beispiel ist dadurch 3 Zeichen
   kürzer. Auf dem Draht ändert sich nichts. SPEC 0.143.
+- Erledigt: Die Prüfung eines Tokens vor der Biscuit-Bibliothek lehnt doppelte Felder ab, in allen drei
+  Sprachen. Vorher las der Knoten Holder, Gruppen und Symbole aus dem ersten Feld, die Bibliothek prüfte die
+  Signatur des letzten: Wer ein Token hatte, konnte einen unsignierten Block davorsetzen. Dazu 17 neue
+  Vektoren, zwei Abläufe mit echten Signaturen und ein Fuzz-Ziel, das unser Lesen mit der Bibliothek
+  vergleicht. Echte Tokens sind nicht betroffen, alte und neue Knoten verstehen sich. SPEC 0.QQQ.

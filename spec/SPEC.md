@@ -1,4 +1,4 @@
-# Alligator v2 – Protokoll-Spezifikation (Entwurf 0.143)
+# Alligator v2 – Protokoll-Spezifikation (Entwurf 0.QQQ)
 
 Ziel: verschlüsseltes Peer-to-Peer-RPC mit **minimalem Traffic**, nativ implementierbar in
 Rust, Go und JS/TS ohne FFI. Nachfolger von Alligator 1.x (secret-handshake +
@@ -2137,10 +2137,12 @@ Gruppen- oder Identitätsdatenbanken mehr.
   geprüft (Positivliste unten).
 - **Vorprüfung** (vor der Bibliothek, in allen Implementierungen gleich): Ein Token wird
   ignoriert, wenn es größer als 4 KB ist, mehr als 8 Blöcke hat, ein Block nicht
-  Version 3 hat oder ein Protobuf-Feld nicht zu Datalog v3.0 gehört (Grenzen in 9.2).
+  Version 3 hat, ein Protobuf-Feld nicht zu Datalog v3.0 gehört oder ein einzelnes Feld
+  doppelt vorkommt (Grenzen in 9.2).
   Erst danach sieht die Biscuit-Bibliothek das Token und prüft die Signaturen.
   Die Positivliste entspricht dem Schema von `biscuit-go` v2.2.3. Varints haben
-  höchstens 10 Byte (negative Integer brauchen alle 10):
+  höchstens 10 Byte (negative Integer brauchen alle 10) und höchstens 64 Bit, das zehnte
+  Byte ist also höchstens 1:
 
   | Nachricht | erlaubte Felder (Nummer, Typ) |
   |---|---|
@@ -2165,6 +2167,14 @@ Gruppen- oder Identitätsdatenbanken mehr.
   würde so ein `check all` (v3.1, Feld `kind` im Check) als `check if` lesen und
   Signaturen Dritter (Feld 4 im SignedBlock) übergehen; leere oder gemischte Mengen
   lehnt es ab, biscuit-auth nicht.
+- **Kein Feld doppelt** (seit 0.QQQ): Mehrfach vorkommen dürfen nur die Listen, also
+  `blocks` im Biscuit, `symbols`, Facts, Rules und Checks im Block, Rumpf und Ausdrücke
+  einer Rule, die Abfragen eines Checks, die Terme eines Prädikats, die Elemente einer
+  Menge und die Operationen eines Ausdrucks. Jedes andere Feld steht auf jeder Ebene
+  höchstens einmal, sonst `token-format`. Grund: Von einem doppelten Feld nimmt Protobuf
+  das letzte, und bei `block` ist nur dieses signiert. Ein Authorizer, der Holder, Gruppen
+  oder Symbole selbst aus dem Protobuf liest und dabei das erste nimmt, würde einem Inhalt
+  glauben, den niemand signiert hat.
 - Wer Tokens ausstellt oder einschränkt, MUSS danach dieselbe Prüfung auf das Ergebnis
   anwenden, denn nicht jeder Parser lehnt Sprachmittel nach v3.0 schon beim Schreiben ab.
 - Tokens werden binär (Protobuf) übertragen, nicht base64.
@@ -4802,7 +4812,9 @@ Im Code geprüft (Phase 2, 2026-12-20):
   Automat, seit 0.88 Multiaddr, seit 0.121 in allen drei Sprachen) und seit 0.121 in drei
   Zielen für die DHT (Nachricht, Eintrag, Inhalt eines Pakets). Alle drei Sprachen
   entscheiden die 1201 Eingaben aus dem Go-Korpus gleich (`vectors/fuzz-corpus.json`; fehlt für ein Ziel der
-  lokale Korpus, behält `go run ./cmd/fuzzcorpus` dessen bisherige Einträge).
+  lokale Korpus, behält `go run ./cmd/fuzzcorpus` dessen bisherige Einträge). Seit 0.QQQ vergleicht
+  ein Ziel für Tokens (`FuzzToken`, nur Go) das eigene Lesen (8.2) mit der Protobuf-Bibliothek:
+  Was die Vorprüfung annimmt, lesen beide gleich (Holder, Gruppen, Symbole, Signaturen, Version).
 - Für eine spätere CI unter Linux: Race-Detektor (Go), `cargo-fuzz` für Rust, nachts
   10 min pro Fuzz-Ziel und Sprache, danach `vectors/fuzz-corpus.json` neu erzeugen
   (`go run ./cmd/fuzzcorpus`).
@@ -6241,7 +6253,8 @@ Noch offen:
 - Root-ID, ML-DSA-65-Siegel und Widerruf mit zwei Signaturen.
 - Token-Text (`alt1…`), Schlüsseldatei des Roots mit fester Passphrase und festem Salt.
 - Biscuit (erstellt): Vorprüfung nach 8.2 mit der Positivliste für v3.0
-  (`vectors/token-precheck.json`, 25 Fälle); Tokens und Widerruf (Profil `classic`) aus
+  (`vectors/token-precheck.json`, 42 Fälle, davon 14 mit einem doppelten Feld); Tokens und
+  Widerruf (Profil `classic`) aus
   `alligator` mit Entscheidungen nach 8.5 (`vectors/tokens.json`).
 - Authorizer (`vectors/authorizer.json`, erstellt): Abläufe aus Vorlegen, Aufrufen und
   Widerrufen mit erwartetem Ergebnis und Herkunft aus dem Cache, beide Profile; Facts

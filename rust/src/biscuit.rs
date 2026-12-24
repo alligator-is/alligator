@@ -65,6 +65,10 @@ fn proto_fields(buf: &[u8]) -> Result<Vec<Field<'_>>, TokenError> {
             }
             let b = buf[*i];
             *i += 1;
+            // The tenth byte holds only the highest bit; the libraries refuse more as well.
+            if shift == 63 && b > 1 {
+                return Err(TokenError::Format);
+            }
             v |= u64::from(b & 0x7f) << shift;
             if b < 0x80 {
                 return Ok(v);
@@ -221,6 +225,23 @@ fn v30_rule(m: Msg, no: u64) -> Option<Rule> {
     })
 }
 
+/// Fields that may occur more than once. Every other field occurs at most once: of a repeated one
+/// the libraries use the last, and a reader that uses the first would see content that nobody
+/// signed.
+fn v30_repeated(m: Msg, no: u64) -> bool {
+    use Msg as M;
+    matches!(
+        (m, no),
+        (M::Biscuit, 3)
+            | (M::Block, 1 | 4 | 5 | 6)
+            | (M::Rule, 2 | 3)
+            | (M::Check, 1)
+            | (M::Predicate, 2)
+            | (M::Set, 1)
+            | (M::Expression, 1)
+    )
+}
+
 fn check_v30(buf: &[u8], m: Msg) -> Result<(), TokenError> {
     let fields = proto_fields(buf)?;
     if matches!(m, Msg::Term | Msg::SetTerm | Msg::Op) && fields.len() != 1 {
@@ -243,8 +264,17 @@ fn check_v30(buf: &[u8], m: Msg) -> Result<(), TokenError> {
             return Err(TokenError::Version);
         }
     }
+    let mut seen = Vec::new();
     for f in &fields {
-        let rule = v30_rule(m, f.no()).ok_or(TokenError::Version)?;
+        let no = f.no();
+        let rule = v30_rule(m, no).ok_or(TokenError::Version)?;
+        let once = !v30_repeated(m, no);
+        if once && seen.contains(&no) {
+            return Err(TokenError::Format);
+        }
+        if once {
+            seen.push(no);
+        }
         match (rule, f) {
             (Rule::Varint, Field::Varint(..)) | (Rule::Bytes, Field::Bytes(..)) => {}
             (Rule::VarintMax(max), Field::Varint(_, v)) => {

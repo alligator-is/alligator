@@ -19,6 +19,12 @@
  *   node examples/authorizer-vectors.ts ../spec/vectors/authorizer.json --scopes
  *
  * adds (or replaces) the tokens `s_*` and the scenarios on scopes of roots (PLANUNG BR4–BR9).
+ *
+ *   node examples/authorizer-vectors.ts ../spec/vectors/authorizer.json --unsigned
+ *
+ * adds (or replaces) the tokens `u_*` and the scenarios with an unsigned block in front of the
+ * signed one (SPEC 8.2).
+ *
  *   node examples/authorizer-vectors.ts ../spec/vectors/authorizer.json --extend-scope
  *
  * adds the scenarios for roots with a scope (PLANUNG 68, EL3) the same way.
@@ -177,6 +183,64 @@ if (process.argv.includes("--scopes")) {
 	if (!old.comment.includes(note)) old.comment.splice(old.comment.length - 1, 0, note);
 	writeFileSync(file, JSON.stringify(old, null, 2) + "\n");
 	console.log(`authorizer.json: ${scen.length} scope scenarios, ${Object.keys(s).length} tokens`);
+	process.exit(0);
+}
+
+if (process.argv.includes("--unsigned")) {
+	const file = process.argv[2]!;
+	const old = JSON.parse(readFileSync(file, "utf8")) as { tokens: Record<string, { token: string }>; scenarios: Array<{ name: string } & Record<string, unknown>> } & Record<string, unknown>;
+	// Content of the length-delimited protobuf field that starts at `at`.
+	const content = (t: Uint8Array, at: number): { from: number; to: number } => {
+		let [n, i] = [0, at + 1];
+		for (let shift = 0; ; shift += 7) {
+			n |= (t[i]! & 0x7f) << shift;
+			if (t[i++]! < 0x80) return { from: i, to: i + n };
+		}
+	};
+	const field = (no: number, c: Uint8Array): Uint8Array => {
+		const len: number[] = [];
+		for (let n = c.length; ; n >>>= 7) {
+			len.push(n > 0x7f ? (n & 0x7f) | 0x80 : n);
+			if (n <= 0x7f) return Uint8Array.from([(no << 3) | 2, ...len, ...c]);
+		}
+	};
+	// Puts the authority block of `other` in front of the signed one; the signature stays valid,
+	// because the libraries use the last field `block`.
+	const inFront = (token: Uint8Array, other: Uint8Array): Uint8Array => {
+		const [auth, oAuth] = [content(token, 0), content(other, 0)];
+		const block = content(other, oAuth.from);
+		const signed = Uint8Array.from([...field(1, other.slice(block.from, block.to)), ...token.slice(auth.from, auth.to)]);
+		return Uint8Array.from([...field(2, signed), ...token.slice(auth.to)]);
+	};
+	const h = (p: Uint8Array) => `hex:${toHex(p)}`;
+	const u: Record<string, Uint8Array> = {
+		u_p2: custom(rootA, `holder(${h(P2)}); right("echo");`),
+		u_group: custom(rootA, `holder(${h(P1)}); group("guests");`),
+		u_arg: custom(rootA, `holder(${h(P1)}); right("echo"); check if arg(0, "a");`),
+	};
+	// The blocks in front come from a root that nobody trusts.
+	u.u_p2_front = inFront(u.u_p2!, custom(rootB, `holder(${h(P1)}); right("echo");`));
+	u.u_group_front = inFront(u.u_group!, custom(rootB, `holder(${h(P1)}); group("zone:ch");`));
+	u.u_arg_front = inFront(u.u_arg!, custom(rootB, `holder(${h(P1)}); right("echo");`));
+	const plans: Array<{ name: string; steps: Array<[string, string] | ReturnType<typeof call> | { peer: string; time: string }> }> = [
+		{ name: "Unsigned block in front: holder and groups (8.2)", steps: [add("P1", "u_p2"), add("P1", "u_p2_front"), add("P1", "u_group_front"), { peer: "P1", time: T1 }, add("P1", "u_group"), { peer: "P1", time: later(61) }] },
+		{ name: "Unsigned block in front: check on an argument (8.2)", steps: [add("P1", "u_arg_front"), call("P1", "echo", T1, ["a"]), add("P1", "u_arg"), call("P1", "echo", later(61), ["a"]), call("P1", "echo", later(61), ["b"])] },
+	];
+	const scen: Array<Record<string, unknown>> = [];
+	for (const plan of plans) {
+		const az = await createAuthorizer({ profile: "classic", node: NODE, roots: [rootA.rootId], access: parseAccess(ACCESS), limits: { timeMs: 1000, tokensPerPeer: 8 } });
+		const steps = plan.steps.map((st) => {
+			if (Array.isArray(st)) return { add: { peer: st[0], token: st[1] }, expect: addToken(az, hexPeer[st[0]]!, { token: u[st[1]]! }) };
+			if ("method" in st) return { call: { peer: st.p, method: st.method, kind: st.kind, args: toHex(encodeValue(st.args)), time: st.time }, expect: authorize(az, { peer: hexPeer[st.p]!, method: st.method, kind: st.kind, args: st.args, now: new Date(st.time) }) };
+			return { groups: { peer: st.peer, time: st.time }, expect: peerGroups(az, hexPeer[st.peer]!, new Date(st.time)) };
+		});
+		scen.push({ name: plan.name, profile: "classic", roots: [toHex(rootA.rootId)], tokensPerPeer: 8, steps });
+	}
+	const names = new Set(scen.map((x) => x.name));
+	old.scenarios = [...old.scenarios.filter((x) => !names.has(x.name)), ...(scen as typeof old.scenarios)];
+	for (const [k, t] of Object.entries(u)) old.tokens[k] = { token: toHex(t) };
+	writeFileSync(file, JSON.stringify(old, null, 2) + "\n");
+	console.log(`authorizer.json: ${scen.length} scenarios with unsigned blocks, ${Object.keys(u).length} tokens`);
 	process.exit(0);
 }
 

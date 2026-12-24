@@ -5,6 +5,7 @@ package main
 // intended, because the precheck does not verify signatures.
 
 import (
+	"bytes"
 	"crypto/ed25519"
 	"fmt"
 	mrand "math/rand/v2"
@@ -13,6 +14,7 @@ import (
 	"github.com/eclipse-biscuit/biscuit-go/v2"
 	"github.com/eclipse-biscuit/biscuit-go/v2/parser"
 	"github.com/eclipse-biscuit/biscuit-go/v2/pb"
+	"google.golang.org/protobuf/encoding/protowire"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/reflect/protoreflect"
 )
@@ -101,6 +103,93 @@ func withBlockBytes(token []byte, index int, extra string) []byte {
 	return editSigned(token, index, func(s *pb.SignedBlock) { s.Block = append(s.Block, unhex(extra)...) })
 }
 
+// editRaw applies f to the bytes of a nested message without decoding the others, so that fields
+// can occur twice. path names the fields from the outside to the inside; of several fields with
+// the same number the first one counts that has the rest of the path. ok is false without a match.
+func editRaw(msg []byte, path []protowire.Number, f func(raw []byte) []byte) (out []byte, ok bool) {
+	if len(path) == 0 {
+		return f(msg), true
+	}
+	for i := 0; i < len(msg); {
+		no, typ, n := protowire.ConsumeField(msg[i:])
+		if n < 0 {
+			panic(protowire.ParseError(n))
+		}
+		if no == path[0] && typ == protowire.BytesType {
+			_, _, tag := protowire.ConsumeTag(msg[i:])
+			inner, _ := protowire.ConsumeBytes(msg[i+tag:])
+			if changed, ok := editRaw(inner, path[1:], f); ok {
+				out = append(out, msg[:i]...)
+				out = protowire.AppendBytes(protowire.AppendTag(out, no, typ), changed)
+				return append(out, msg[i+n:]...), true
+			}
+		}
+		i += n
+	}
+	return nil, false
+}
+
+// withExtra puts raw protobuf bytes before and after the content of a nested message.
+func withExtra(token []byte, before, after []byte, path ...protowire.Number) string {
+	out, ok := editRaw(token, path, func(raw []byte) []byte {
+		return append(append(append([]byte(nil), before...), raw...), after...)
+	})
+	if !ok {
+		panic(fmt.Sprint("withExtra: no field ", path))
+	}
+	return h(out)
+}
+
+// repeatVectors: every field that is not a list occurs at most once, at every level (SPEC 8.2).
+func repeatVectors(one, two []byte) []precheckVec {
+	// The unsigned block names another holder; the libraries read the last block, the signed one.
+	var front []byte
+	editRaw(one, []protowire.Number{2, 1}, func(raw []byte) []byte {
+		other := bytes.Replace(raw, unhex(vecHolder)[2:], bytes.Repeat([]byte{0xbb}, 32), 1)
+		front = protowire.AppendBytes(protowire.AppendTag(nil, 1, protowire.BytesType), other)
+		return raw
+	})
+	twice := func(name string, extra string, path ...protowire.Number) precheckVec {
+		return precheckVec{Name: name + " twice", Token: withExtra(two, nil, unhex(extra), path...), Error: "format"}
+	}
+	lists := tokenFrom(`holder(hex:` + vecHolder + `); right("echo"); limit(0); limit(2);
+		both($x, $y) <- limit($x), limit($y), $x < 1, $y > 1;
+		check if limit($x), limit($y), $x < 1, [1, 2].contains($y) or right("status");
+		check if right("echo");`)
+	return []precheckVec{
+		{Name: "every list with more than one element", Token: h(lists), Versions: []int{3}},
+		{Name: "unsigned block in front of the signed one", Token: withExtra(one, front, nil, 2), Error: "format"},
+		{Name: "unsigned block in front, second block", Token: withExtra(two, front, nil, 3), Error: "format"},
+		twice("root key ID", "08010801"),
+		twice("proof", "2200"),
+		twice("next key", "1200", 2),
+		twice("signature", "1a00", 2),
+		twice("algorithm", "0800", 2, 2),
+		twice("key", "1200", 2, 2),
+		twice("context", "12001200", 2, 1),
+		{Name: "version 3, then version 4", Token: withExtra(one, nil, unhex("1804"), 2, 1), Error: "format"},
+		twice("predicate of a fact", "0a020800", 2, 1, 4),
+		twice("name of a predicate", "0800", 2, 1, 4, 1),
+		twice("head of a rule", "0a020800", 3, 1, 6, 1),
+		twice("kind of an operation", "0806", 3, 1, 6, 1, 3, 1, 3),
+		{Name: "varint with more than 64 bits", Token: withExtra(one, unhex("08ffffffffffffffffff02"), nil), Error: "format"},
+		{Name: "varint with 64 bits (limit)", Token: withExtra(one, unhex("08ffffffffffffffffff01"), nil), Versions: []int{3}},
+	}
+}
+
+// tokenFrom: a token with only an authority block.
+func tokenFrom(code string) []byte {
+	b := biscuit.NewBuilder(ed25519.NewKeyFromSeed(bytes.Repeat([]byte{7}, 32)), biscuit.WithRNG(blockKeys))
+	blk, err := parser.FromStringBlock(code)
+	must(err)
+	must(b.AddBlock(blk))
+	t, err := b.Build()
+	must(err)
+	data, err := t.Serialize()
+	must(err)
+	return data
+}
+
 // padded fills the context field of the authority until the token has exactly total bytes.
 func padded(token []byte, total int) []byte {
 	for n := total - len(token) - 16; n < total; n++ {
@@ -158,10 +247,12 @@ func tokenVectors() tokensFile {
 		{Name: "unknown wire type", Token: "13", Error: "format"},
 		{Name: "varint too long", Token: "08ffffffffffffffffffff01", Error: "format"},
 	}
+	vecs = append(vecs, repeatVectors(one, two)...)
 	return tokensFile{
 		Comment: []string{
 			"Precheck of Biscuit tokens (SPEC 8.2): size ≤ max_size, blocks ≤ max_blocks, every block version = 3,",
 			"and every protobuf field belongs to Datalog v3.0 (schema of biscuit-go v2.2.3); otherwise error version.",
+			"A field that is not a list occurs at most once, at every level; otherwise error format.",
 			"versions: expected versions (authority first); error: size, blocks, version or format.",
 			"Signatures are not verified; the modified tokens deliberately have invalid signatures.",
 			"Generated with go run ./cmd/vectors (biscuit-go, root seed 32 × 0x07).",

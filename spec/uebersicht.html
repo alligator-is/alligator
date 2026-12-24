@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Alligator v2</title>
-<meta name="claude:search" content="Zusammenfassung der Protokoll-Spezifikation Alligator v2, Entwurf 0.143: ein verschlüsseltes Peer-to-Peer-RPC-Protokoll mit Noise-Handshake, ML-KEM gegen Quantencomputer, CBOR-Frames, Biscuit-Berechtigungen und dem Verwaltungswerkzeug alligator-admin. Die Seite liest sich wie ein Fachartikel mit Ablaufdiagramm des Verbindungsaufbaus, Byte-Balken und kompakten Tabellen. Auch: Protokoll-Übersicht, Spec-Zusammenfassung, Whitepaper.">
+<meta name="claude:search" content="Zusammenfassung der Protokoll-Spezifikation Alligator v2, Entwurf 0.QQQ: ein verschlüsseltes Peer-to-Peer-RPC-Protokoll mit Noise-Handshake, ML-KEM gegen Quantencomputer, CBOR-Frames, Biscuit-Berechtigungen und dem Verwaltungswerkzeug alligator-admin. Die Seite liest sich wie ein Fachartikel mit Ablaufdiagramm des Verbindungsaufbaus, Byte-Balken und kompakten Tabellen. Auch: Protokoll-Übersicht, Spec-Zusammenfassung, Whitepaper.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Spectral:wght@500;600&display=swap" rel="stylesheet">
@@ -85,7 +85,7 @@ footer{color:var(--mute);font-size:14px}
 
 <header class="band">
 <div class="wrap">
-<p class="meta">Protokoll-Spezifikation · Entwurf 0.143 · Stand 24. Dezember 2026 · Zusammenfassung von SPEC.md</p>
+<p class="meta">Protokoll-Spezifikation · Entwurf 0.QQQ · Stand 24. Dezember 2026 · Zusammenfassung von SPEC.md</p>
 <h1>Alligator v2</h1>
 <p class="lead">Ein verschlüsseltes Peer-to-Peer-RPC-Protokoll: Knoten bieten APIs an, und Berechtigungen legen fest, wer sie aufrufen darf. Es ist der Nachfolger von Alligator 1.x, wird nativ in Rust, Go und JS/TS umgesetzt und spart Traffic, wo es geht. Gegen Quantencomputer ist es standardmäßig hybrid geschützt, und Metadaten werden standardmäßig verschleiert.</p>
 
@@ -484,7 +484,7 @@ alligator token revoke &lt;datei&gt;</code></pre>
 <p style="font-size:15px">Bündelung bei 100 gleichzeitigen Aufrufen: TypeScript 1 Nachricht pro Richtung, Rust 1–2, Go 5–21. Im Profil <code>pq</code> prüfen 5 Testvektoren (<code>vectors/noise-ik-pq.json</code>) jede Sprache bytegleich, als Initiator und als Responder.</p>
 </div>
 <div>
-<h3>Was die Umsetzung gezeigt hat <span class="tag">in SPEC 0.11 bis 0.143</span></h3>
+<h3>Was die Umsetzung gezeigt hat <span class="tag">in SPEC 0.11 bis 0.QQQ</span></h3>
 <ul style="font-size:15px">
 <li><b>Wertemodell</b> (5.4): JS kennt nur <code>number</code>. Deshalb wird 1.0 als Ganzzahl codiert, Frame-Felder gehen höchstens bis 2<sup>53</sup> − 1, und der Decoder lehnt jede nicht kanonische Form ab. Jede Sprache hat einen eigenen kleinen CBOR-Codec.</li>
 <li><b>HELLO</b>: Mit Padding sind es 498 statt 496 Byte, gemessen bestätigt.</li>
@@ -506,7 +506,7 @@ alligator token revoke &lt;datei&gt;</code></pre>
 <li><b>Biscuit über drei Sprachen</b> (0.22): Tokens aus Go, Rust und JS werden überall gleich entschieden, aber nur, wenn jeder Knoten die Blockversion selbst prüft: Rust und JS würden ein Token mit <code>!=</code> (Version 6) gelten lassen, Go nicht. Darum gibt es eine Vorprüfung vor der Bibliothek (Größe, Blöcke, Version). Ein Token hat rund 320 Byte; in JS dauert die erste Prüfung 20 ms, darum wärmt ein Knoten den Authorizer beim Start auf.</li>
 <li><b>Werkzeug für Roots</b> (0.23): <code>alligator-admin</code> stellt Tokens aus, schränkt sie ein und widerruft sie; Go und Rust entscheiden diese Tokens wie TypeScript. Namen in Tokens sind auf Buchstaben, Ziffern und <code>_ . : / -</code> beschränkt, weil die Platzhalter von <code>biscuit-wasm</code> bei Bytes abstürzen. Im Profil <code>pq</code> ist ein Token als Text knapp 9000 Zeichen lang, ohne den Root-Schlüssel, den der Empfänger meist schon hat, 5800. Für Widerrufe ist der COSE-Header festgelegt (ML-DSA-65: −49).</li>
 <li><b>Konfiguration</b> (0.24): Jeder Knoten liest <code>node.json</code> und <code>access.datalog</code> nach SPEC 11.4 und 8.4; TypeScript, Go und Rust entscheiden 38 gemeinsame Fälle gleich, auch die Fehler. Namen sind nur noch ASCII, weil „Buchstabe“ in Rust etwas anderes heißt als in JS und Go. Ein Knoten im Profil <code>pq</code> lehnt klassische Roots gleich beim Einrichten ab.</li>
-<li><b>Authorizer</b> (0.25): TypeScript, Go und Rust entscheiden 76 gemeinsame Schritte gleich. Dafür prüft die Vorprüfung jetzt jedes Protobuf-Feld gegen Datalog v3.0, weil die Rust-Bibliothek <code>[…]</code> als Array in Blöcke mit Version 3 schreibt; Mengen heißen darum <code>{…}</code>. Die zusätzliche Schrittgrenze von biscuit-auth ist aus, die Facts-Grenze zählt nur Facts aus Tokens, und eine Ablehnung wegen einer Laufgrenze kommt nie in den Cache. Go prüft das PQ-Siegel mit <code>crypto/mldsa</code> aus der Standardbibliothek.</li>
+<li><b>Authorizer</b> (0.25): TypeScript, Go und Rust entscheiden 76 gemeinsame Schritte gleich. Dafür prüft die Vorprüfung jetzt jedes Protobuf-Feld gegen Datalog v3.0, weil die Rust-Bibliothek <code>[…]</code> als Array in Blöcke mit Version 3 schreibt; Mengen heißen darum <code>{…}</code>. Die zusätzliche Schrittgrenze von biscuit-auth ist aus, die Facts-Grenze zählt nur Facts aus Tokens, und eine Ablehnung wegen einer Laufgrenze kommt nie in den Cache. Go prüft das PQ-Siegel mit <code>crypto/mldsa</code> aus der Standardbibliothek. Seit 0.QQQ darf ein Feld, das keine Liste ist, nur einmal vorkommen: Sonst liest der Knoten einen unsignierten Block, während die Bibliothek den signierten prüft.</li>
 <li><b>Tokens übertragen</b> (0.26): Die Tokens aus dem HELLO kommen aus dem Speicher <code>tokens/</code> oder einmal mit <code>$token</code>; ab der zweiten Verbindung kostet ein Recht nur noch 17 Byte. Ein Token zählt nur, wenn sein <code>holder</code> der Vorlegende ist, sonst könnte ein Peer mit fremden Tokens Plätze belegen und als zugelassen gelten. Zugelassen ist der Peer, nicht die Verbindung; zurückgestellte Aufrufe zählen gegen die Grenzen. Im Test: Token vom Admin, jede Sprache als Client und als Server (9/9).</li>
 <li><b>Widerruf</b> (0.27): Einträge werden streng geprüft (genaue Codierung, leere Header, Reihenfolge der Signaturen) und pro Root in <code>revocations/</code> gespeichert. Jeder Knoten fragt jeden Root höchstens einmal pro Intervall ab, nicht pro Verbindung; ein unbekannter Root ergibt <code>null</code>. Ein widerrufenes Token gibt sofort 403, die Verbindung bleibt offen. Dabei gefunden: Die Frist der Zulassung trennte in Rust auch schon zugelassene Peers. Im Test: jede Sprache als Client und als Server (9/9).</li>
 <li><b>Audit-Log</b> (0.28): Jeder Knoten protokolliert 403, ungültige Tokens, Verbindungsfehler und abgewiesene Verbindungen als kurze CBOR-Einträge in Tagesdateien. Peer-IDs stehen nur als Pseudonym darin (BLAKE2s mit einem Schlüssel, der alle 30 Tage wechselt), IP-Adressen nur bei Ereignissen der Verbindung; nach 7 Tagen gekürzt, nach 30 Tagen gelöscht, höchstens 100 Einträge pro Sekunde. Alle drei Sprachen schreiben dieselben Bytes; im Test liest TypeScript die Dateien jedes Servers (3/3). Dabei gefunden: Ein Interop-Test scheiterte an der Handshake-Rate, ein Eintrag <code>rejected rate</code> hätte es sofort gezeigt.</li>
@@ -645,7 +645,7 @@ alligator token revoke &lt;datei&gt;</code></pre>
 </ul>
 </div></section>
 
-<footer class="band"><div class="wrap">Zusammenfassung von <code>alligator/spec/SPEC.md</code>, Entwurf 0.143. Verbindlich ist die Spezifikation selbst. Gemessen sind die Größen der Handshakes in beiden Profilen (<code>classic</code> 222 bzw. 498 Byte; <code>pq</code> 4720 bzw. 4994 Byte, erster Kontakt 9632 Byte, 5906 Byte im Unit-Test) und <code>echo("hi")</code> mit 26/24 bzw. 82/82 Byte, in allen 9 Sprachkombinationen, dazu 100 × „hi“ in einem Stream mit 6 Nachrichten und 709 Byte, ein Biscuit-Token mit 319–321 Byte und seine Textform mit 521 bzw. 8948 Zeichen; die übrigen Zahlen sind berechnet.</div></footer>
+<footer class="band"><div class="wrap">Zusammenfassung von <code>alligator/spec/SPEC.md</code>, Entwurf 0.QQQ. Verbindlich ist die Spezifikation selbst. Gemessen sind die Größen der Handshakes in beiden Profilen (<code>classic</code> 222 bzw. 498 Byte; <code>pq</code> 4720 bzw. 4994 Byte, erster Kontakt 9632 Byte, 5906 Byte im Unit-Test) und <code>echo("hi")</code> mit 26/24 bzw. 82/82 Byte, in allen 9 Sprachkombinationen, dazu 100 × „hi“ in einem Stream mit 6 Nachrichten und 709 Byte, ein Biscuit-Token mit 319–321 Byte und seine Textform mit 521 bzw. 8948 Zeichen; die übrigen Zahlen sind berechnet.</div></footer>
 
 </body>
 </html>
