@@ -7065,6 +7065,7 @@ mit dem zufälligen 217, wie geplant.
 | Nr. | Befund | Lösung |
 |---|---|---|
 | AK21 | **Neuer Befehl, alte Bibliothek**: Ein Service mit einer älteren Bibliothek startet nicht, sie kennt `appKeyFile` nicht (`unknown key "appKeyFile"`). Das trifft bis zur Alpha jeden, der den Befehl aus diesem Stand mit einem schon veröffentlichten Go-Modul nutzt. | Befehl und Bibliotheken kommen zusammen heraus. Wer mischen muss, trägt in `node.json` statt `appKeyFile` den Schlüssel als `appKey` ein. |
+| AK22 | **Drei neue Tests nur auf macOS rot** (GitHub, 690c348): wie CI16. Der Ordner für Temporäres ist dort so lang, dass `node.sock` in einem Projekt über 103 Bytes liegt (116 und 107). Hier fiel es nicht auf, Windows nimmt eine Pipe. | Die Tests in `cli/tests/app_key.rs` und `ui/src-tauri/tests/runner.rs` arbeiten unter macOS und Linux in `/tmp`. Die beiden Tests des Befehls im Linux-Container mit einem so langen `TMPDIR`: vorher rot, jetzt grün. Der Test der App ist nur gerechnet (72 Bytes) und unter Windows gelaufen; macOS zeigt der nächste Lauf auf GitHub. Am Programm ändert sich nichts. |
 
 ### MB Beschreibungen der Methoden in mehreren Sprachen (geplant 2026-12-24, noch nicht umgesetzt)
 
