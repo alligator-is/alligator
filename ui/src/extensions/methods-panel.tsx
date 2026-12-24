@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react"
+import { useEffect, useMemo, useState } from "react"
 import {
 	Badge, Body1, Button, Caption1, Field, Input, makeStyles, Switch, Text, tokens,
 } from "@fluentui/react-components"
@@ -6,7 +6,7 @@ import { BookQuestionMarkRegular, BracesRegular, ChevronDownRegular, ChevronRigh
 import { defineService } from "../core/service-container.ts"
 import {
 	I18nServiceIdentity, NetworkServiceIdentity, NotificationServiceIdentity, SelectionServiceIdentity, ShellServiceIdentity,
-	type MethodInfo,
+	type MethodInfo, type NodeEntry,
 } from "../core/identities.ts"
 import { errorText } from "../services/network-service.ts"
 import { useOptionalService, useService, useStore } from "../shell/use-store.ts"
@@ -166,6 +166,18 @@ export function MethodDetail({ id, method }: { id: number, method: MethodInfo })
 	)
 }
 
+/**
+ * For views that show the methods of `node`: their texts in the language of the app, again when the
+ * language changes. Not before, so a node no one looks at does not learn the language (SPEC 7.2).
+ */
+export function useMethodTexts(node: NodeEntry | undefined) {
+	const network = useService(NetworkServiceIdentity)
+	const lang = useStore(useService(I18nServiceIdentity).lang)
+	const id = node?.id
+	const loaded = node?.methods !== undefined
+	useEffect(() => { if (id !== undefined && loaded) void network.showMethods(id) }, [network, id, loaded, lang])
+}
+
 /** Panel "Methods": methods of the selected node from `$describe`, with calls. */
 export function MethodsPanel() {
 	const styles = useStyles()
@@ -178,6 +190,7 @@ export function MethodsPanel() {
 	const selected = useStore(selection.method)
 	const [filter, setFilter] = useState("")
 	const node = nodes.find((n) => n.id === id)
+	useMethodTexts(node)
 	const methods = filterMethods(node?.methods ?? [], filter, t)
 	const [builtIn, setBuiltIn] = useState(false)
 	if (!node) return <div className={styles.root}><Caption1 className={styles.hint}>{t("methods.none")}</Caption1></div>

@@ -31,7 +31,8 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { pathToFileURL } from "node:url"
-import { act, APP, appReady, appRunning, build, exe, freePorts, head, helpShot, page, q, repo, restoreScheme, saveScheme, send, setLook, sleep, startApp, step, stepNo, stopApp, t, workspace } from "./app-driver.ts"
+import { act, APP, appReady, appRunning, build, exe, freePorts, head, helpShot, L, page, q, repo, restoreScheme, saveScheme, send, setLook, sleep, startApp, step, stepNo, stopApp, t, workspace } from "./app-driver.ts"
+import { TEXTS } from "../src/texts.ts"
 
 const GO_ENGINE = join(repo, "go", "bin", `alligator-node${exe}`)
 const PASSPHRASE = "abnahme-passphrase-5.6"
@@ -51,7 +52,7 @@ const methods = [
 	{
 		name: "hello",
 		id: 8,
-		describe: { desc: "greets", args: { t: "tuple", elems: [{ t: "str" }] }, result: { t: "str" } },
+		describe: { desc: { en: "greets", de: "begrüßt" }, args: { t: "tuple", elems: [{ t: "str" }] }, result: { t: "str" } },
 		handler: (c) => "hi " + c.args[0],
 	},
 	{
@@ -263,6 +264,9 @@ async function acceptance(profile: "pq" | "classic", base: string): Promise<void
 		await select(ts, "here")
 		await chooseMethod("upload")
 		await page(`A.until(() => document.querySelector("[data-stream=upload]"), "stream form")`)
+		// the node has the description of hello in English and German (SPEC 7.2); the app asks in its language
+		const greets = L === TEXTS.de ? "begrüßt" : "greets"
+		await page(`A.until(() => [...document.querySelectorAll("[role=listbox] [role=option]")].some((o) => A.visible(o) && A.norm(o.innerText).startsWith("hello ") && o.innerText.includes(${q(greets)})), "hello: ${greets}")`)
 		await helpShot(profile, "own")
 		await page(`A.set(${q(t("stream.inFile"))}, ${q(inFile)})`)
 		let from = await page<number>("A.mark()")

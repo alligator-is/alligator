@@ -220,8 +220,11 @@ export interface IConnectionService {
 	disconnect(id: number): Promise<void>
 	/** Calls a method with JSON arguments; the result as JSON (bytes as `hex:…`, keys in their order). */
 	call(id: number, method: string, args: unknown[]): Promise<unknown>
-	/** Methods of the node (`$manifest`, `$describe`): kind, description and schemas, sorted by name. */
-	describe(id: number): Promise<MethodInfo[]>
+	/**
+	 * Methods of the node (`$manifest`, `$describe`): kind, description and schemas, sorted by name. The
+	 * texts in `lang` where the node has them; without `lang` nothing about the language is sent.
+	 */
+	describe(id: number, lang?: string): Promise<MethodInfo[]>
 	/** Candidates of a distributed call over all connected nodes, ranked like the choice (SPEC 13.5). */
 	candidates(method: string, kind: number, needs?: string): Promise<CandidateList>
 	/** A distributed call over all connected nodes; names the node that answered. */
@@ -277,6 +280,8 @@ export type MethodInfo = {
 export type NodeEntry = ConnectionInfo & {
 	/** Methods from `$manifest` and `$describe`, loaded after connecting. */
 	methods: MethodInfo[] | undefined
+	/** The language `methods` were asked for in; `undefined`: without one (the node's standard texts). */
+	methodsLang?: string
 	/** Why the last quiet status check failed (cleared by the next good one). */
 	problem?: unknown
 }
@@ -291,6 +296,11 @@ export interface INetworkService {
 	disconnect(id: number): Promise<void>
 	/** Loads `admin.status` again; `quiet`: a failure is only noted in `problem` (regular checks). */
 	refresh(id: number, quiet?: boolean): Promise<void>
+	/**
+	 * Someone looks at the methods of a node: loads their texts in the language of the app, unless they
+	 * are. Only then the node learns the language (SPEC 7.2). Failures are only noted, the old texts stay.
+	 */
+	showMethods(id: number): Promise<void>
 	/** Calls a method on a node. */
 	call(id: number, method: string, args: unknown[]): Promise<unknown>
 	/** Candidates of a distributed call over all connected nodes (errors rethrown, not reported). */

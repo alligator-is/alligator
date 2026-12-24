@@ -14,12 +14,15 @@ export function errorText(e: unknown, i18n: II18nService | undefined): string {
 
 /**
  * The nodes the app is connected to, as a store. Connecting loads `$describe` right away, so the method
- * views have what they need; errors are reported as notifications and rethrown to the caller.
+ * views have what they need, but without a language: the app also connects when nobody looks (at the
+ * start, retries). Errors are reported as notifications and rethrown to the caller.
  */
 export function createNetworkService(
 	connection: IConnectionService, notifications: INotificationService | undefined, i18n: II18nService | undefined,
 ): INetworkService {
 	const nodes = createStore<NodeEntry[]>([])
+	/** Node → language its methods are being asked for in. */
+	const asking = new Map<number, string>()
 	const update = (id: number, change: (node: NodeEntry) => NodeEntry) =>
 		nodes.set((list) => list.map((node) => node.id === id ? change(node) : node))
 	const report = (titleKey: string, e: unknown) => {
@@ -80,6 +83,22 @@ export function createNetworkService(
 				update(id, (node) => ({ ...node, problem: e }))
 				if (!quiet) report("network.refreshFailed", e)
 				throw e
+			}
+		},
+		async showMethods(id) {
+			const lang = i18n?.lang.get()
+			const node = nodes.get().find((n) => n.id === id)
+			// without a language the node sends English where it has it (SPEC 7.2)
+			if (!lang || !node?.methods?.length || (node.methodsLang ?? "en") === lang || asking.get(id) === lang) return
+			asking.set(id, lang)
+			try {
+				const methods = await connection.describe(id, lang)
+				// an answer in a language the user has left meanwhile does not count
+				if (i18n?.lang.get() === lang) update(id, (n) => ({ ...n, methods, methodsLang: lang }))
+			} catch (e) {
+				notifications?.record({ intent: "warning", title: i18n?.t("network.describeFailed") ?? "network.describeFailed", body: errorText(e, i18n) })
+			} finally {
+				if (asking.get(id) === lang) asking.delete(id)
 			}
 		},
 		call: (id, method, args) => connection.call(id, method, args),

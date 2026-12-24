@@ -12,8 +12,9 @@ pub fn methods() -> Vec<ServiceMethod> {
         ServiceMethod {
             name: "my-service.hello".into(),
             id: 8,
+            // "desc": one text for all, or one per language; without a match the caller gets "en"
             describe: Some(json_to_value(&json!({
-                "desc": "greets",
+                "desc": {"en": "greets", "de": "begrüßt"},
                 "args": one("str"),
                 "result": {"t": "str"}
             }))),

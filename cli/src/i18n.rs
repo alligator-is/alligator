@@ -11,6 +11,14 @@ pub enum Lang {
     En,
 }
 
+/// The language as `$describe` takes it (BCP 47, SPEC 7.2).
+pub fn lang_code(lang: Lang) -> &'static str {
+    match lang {
+        Lang::De => "de",
+        Lang::En => "en",
+    }
+}
+
 /// Parameters of a message: `{name}` → value.
 pub type Params = Vec<(&'static str, String)>;
 

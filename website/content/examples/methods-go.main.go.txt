@@ -23,9 +23,13 @@ var uint2 = map[string]any{"t": "tuple", "elems": []any{
 func methods() []alligator.ServiceMethod {
 	return []alligator.ServiceMethod{
 		{
-			Name:     "add",
-			ID:       8,
-			Describe: map[string]any{"desc": "adds two numbers", "args": uint2, "result": map[string]any{"t": "uint"}},
+			Name: "add",
+			ID:   8,
+			Describe: map[string]any{
+				"desc":   map[string]string{"en": "adds two numbers", "de": "addiert zwei Zahlen"},
+				"args":   uint2,
+				"result": map[string]any{"t": "uint"},
+			},
 			Handler: func(_ context.Context, r alligator.Request) (any, error) {
 				return r.Args[0].(uint64) + r.Args[1].(uint64), nil
 			},

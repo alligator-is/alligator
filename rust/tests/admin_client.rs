@@ -5,7 +5,7 @@ use alligator::admin_client::*;
 use alligator::cbor::Value;
 use alligator::identity::{Profile, create_identity, parse_peer_id_text, peer_id_text};
 use alligator::multiaddr::parse_multiaddr;
-use alligator::rpc::{close_rpc, invoke_name};
+use alligator::rpc::{Call, ServiceMethod, close_rpc, handler, invoke_name};
 use alligator::run::{RunOptions, close_node, run_node};
 use alligator::ticket::{Ticket, ticket_text};
 use std::path::PathBuf;
@@ -98,9 +98,19 @@ async fn connects_over_tcp_and_local_transport() {
         r#"{"v": 1, "seed": "node.seed", "appKey": "admin-client-test", "profile": "classic", "listen": ["/ip4/127.0.0.1/tcp/0"], "mdns": false}"#,
     )
     .unwrap();
-    let n = run_node(&dir.join("node.json"), RunOptions::default())
-        .await
-        .unwrap();
+    let hello = ServiceMethod {
+        name: "hello".into(),
+        id: 8,
+        describe: Some(json_to_value(&serde_json::json!({
+            "desc": {"en": "greets", "de": "begrüßt"},
+        }))),
+        handler: handler(|_: Call| async { Ok(Value::Null) }),
+    };
+    let options = RunOptions {
+        methods: vec![hello],
+        ..RunOptions::default()
+    };
+    let n = run_node(&dir.join("node.json"), options).await.unwrap();
     let seed = [9u8; 32];
 
     // local transport: admin rights without a token (SPEC 11.1)
@@ -118,7 +128,7 @@ async fn connects_over_tcp_and_local_transport() {
         Some("\"classic\"".into())
     );
     let methods: serde_json::Value =
-        serde_json::from_str(&describe_methods(&c).await.unwrap()).unwrap();
+        serde_json::from_str(&describe_methods(&c, "de").await.unwrap()).unwrap();
     let list = methods.as_array().unwrap();
     let status_entry = list.iter().find(|m| m["name"] == "admin.status").unwrap();
     assert_eq!(status_entry["kind"], 0);
@@ -127,6 +137,10 @@ async fn connects_over_tcp_and_local_transport() {
     let mut sorted = names.clone();
     sorted.sort();
     assert_eq!(names, sorted);
+    // own methods in the language asked for, without one in English (SPEC 7.2)
+    assert!(list.iter().any(|m| m["desc"] == "begrüßt"));
+    let methods = describe_methods(&c, "").await.unwrap();
+    assert!(methods.contains("\"greets\"") && !methods.contains("begrüßt"));
     close_rpc(&c);
 
     // over TCP: the handshake works, but a closed node (default mode) without roots admits

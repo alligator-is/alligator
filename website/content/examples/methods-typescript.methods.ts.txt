@@ -7,7 +7,7 @@ export const methods: ServiceMethod[] = [
 		name: "echo",
 		id: 8, // 0–7 belong to the protocol; your own methods start at 8
 		describe: {
-			desc: "returns the text it gets",
+			desc: { en: "returns the text it gets", de: "gibt den Text zurück" },
 			args: { t: "tuple", elems: [{ t: "str" }] },
 			result: { t: "str" },
 		},

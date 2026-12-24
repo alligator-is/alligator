@@ -1120,7 +1120,11 @@ fn targets_tickets_and_plain_errors() {
 const HELLO: &str = r#"[{
 	name: "hello",
 	id: 8,
-	describe: { desc: "greets", args: { t: "tuple", elems: [{ t: "str" }] }, result: { t: "str" } },
+	describe: {
+		desc: { en: "greets", de: "begrüßt" },
+		args: { t: "tuple", elems: [{ t: "str", desc: { en: "name", de: "Name" } }] },
+		result: { t: "str" },
+	},
 	handler: (c) => "hi " + c.args[0],
 }]"#;
 
@@ -1196,13 +1200,18 @@ fn run_node_engine_and_an_own_program() {
     let peer = node.started();
     assert_eq!(status_value(dir, "peer-id"), peer);
     let target = ["--node", "n/node.json"];
-    let methods = ok(dir, "en", &[&["node", "methods"][..], &target].concat());
-    assert!(
-        methods
-            .lines()
-            .any(|l| l.split_whitespace().collect::<Vec<_>>() == ["hello", "call", "greets"]),
-        "{methods}"
-    );
+    // own methods in the language of the command, also inside the schemas (SPEC 7.2)
+    for (lang, text, name) in [("en", "greets", "\"name\""), ("de", "begrüßt", "\"Name\"")] {
+        let list = [&["node", "methods", "--own", "--schema"][..], &target];
+        let methods = ok(dir, lang, &list.concat());
+        let mut lines = methods.lines();
+        let first: Vec<_> = lines.next().unwrap_or("").split_whitespace().collect();
+        assert_eq!(first, ["hello", "call", text], "{methods}");
+        assert!(
+            lines.any(|l| l.contains("args") && l.contains(name)),
+            "{methods}"
+        );
+    }
     assert_eq!(
         ok(
             dir,

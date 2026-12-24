@@ -11,7 +11,7 @@ import { join } from "node:path"
 import { TEXTS } from "../texts.ts"
 import type { MethodInfo } from "../core/identities.ts"
 import { createI18nService } from "./i18n-service.ts"
-import { filterMethods, methodDesc } from "./method-text.ts"
+import { filterMethods, methodDesc, plainTexts } from "./method-text.ts"
 
 /** Everything that adds built-in methods to a node, only on 127.0.0.1. */
 const EVERYTHING = {
@@ -74,4 +74,21 @@ test("the filter looks at the name and at the description shown", () => {
 	assert.deepEqual(names("node state"), [])
 	assert.deepEqual(names("greet"), ["hello"])
 	assert.deepEqual(names("admin."), ["admin.log", "admin.status"])
+})
+
+test("a map language → text from an older library does not reach the views; everything else stays", () => {
+	const map = { en: "greets", de: "begrüßt" }
+	const elems = [{ t: "str", desc: map }, { t: "struct", fields: { desc: { t: "str", desc: "a field" }, x: { t: "array", items: { t: "uint", desc: map } } } }]
+	const got = plainTexts([
+		{ name: "hello", kind: 0, desc: map, usage: map, args: { t: "tuple", elems }, result: { t: "any", enum: [{ desc: map }] } } as unknown as MethodInfo,
+		{ name: "count", kind: 2, desc: "counts", usage: "count 5" },
+	])
+	assert.deepEqual(got, [
+		{
+			name: "hello", kind: 0,
+			args: { t: "tuple", elems: [{ t: "str" }, { t: "struct", fields: { desc: { t: "str", desc: "a field" }, x: { t: "array", items: { t: "uint" } } } }] },
+			result: { t: "any", enum: [{ desc: map }] },
+		},
+		{ name: "count", kind: 2, desc: "counts", usage: "count 5" },
+	])
 })

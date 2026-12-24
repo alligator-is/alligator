@@ -7067,7 +7067,7 @@ mit dem zufälligen 217, wie geplant.
 | AK21 | **Neuer Befehl, alte Bibliothek**: Ein Service mit einer älteren Bibliothek startet nicht, sie kennt `appKeyFile` nicht (`unknown key "appKeyFile"`). Das trifft bis zur Alpha jeden, der den Befehl aus diesem Stand mit einem schon veröffentlichten Go-Modul nutzt. | Befehl und Bibliotheken kommen zusammen heraus. Wer mischen muss, trägt in `node.json` statt `appKeyFile` den Schlüssel als `appKey` ein. |
 | AK22 | **Drei neue Tests nur auf macOS rot** (GitHub, 690c348): wie CI16. Der Ordner für Temporäres ist dort so lang, dass `node.sock` in einem Projekt über 103 Bytes liegt (116 und 107). Hier fiel es nicht auf, Windows nimmt eine Pipe. | Die Tests in `cli/tests/app_key.rs` und `ui/src-tauri/tests/runner.rs` arbeiten unter macOS und Linux in `/tmp`. Die beiden Tests des Befehls im Linux-Container mit einem so langen `TMPDIR`: vorher rot, jetzt grün. Der Test der App ist nur gerechnet (72 Bytes) und unter Windows gelaufen; macOS zeigt der nächste Lauf auf GitHub. Am Programm ändert sich nichts. |
 
-### MB Beschreibungen der Methoden in mehreren Sprachen (geplant 2026-12-24, in Arbeit)
+### MB Beschreibungen der Methoden in mehreren Sprachen (umgesetzt 2026-12-24, SPEC 0.QQQ)
 
 **Wunsch des Nutzers 2026-12-24:** „könnte man die descripe von den methoden auch übersetzen und in den sprachen
 anbieten?“ Angenommen am selben Tag, beide Teile. Nach AK und vor NR1, weil es das Protokoll ändert.
@@ -7119,6 +7119,20 @@ liefen auch echte Knoten mit 0.145 (TS und Go) gegen die neuen, in beide Richtun
 | MB14 | **Mehr als eine Region**: `zh-Hant-TW` hat drei Teile, MB4 nannte nur Sprache und Region. | Der letzte Teil fällt weg, bis ein Text passt: `zh-Hant`, dann `zh`. Nie zu einer anderen Region. |
 | MB15 | **Ein Feld darf `desc` heißen**, und in `enum` darf eine Map stehen. Wer jede Map unter `desc` ersetzt, zerstört das Schema. | Ersetzt wird nur, wo 7.2 einen Text vorsieht. Zwei Vektoren prüfen es. |
 | MB16 | **`desc` der Methode war ungeprüft**: Eine Zahl oder eine Liste statt eines Textes ging bisher ohne Fehler hinaus (nur im Schema war es ein Fehler). | `describeFault` prüft jetzt auch `desc` und `usage`. Ein Dienst mit so einem `desc` startet nicht mehr, die Meldung nennt die Stelle. |
+
+Erledigt MB.3 (2026-12-24, SPEC 0.QQQ): `alligator node methods` fragt in der Sprache des Befehls, die App in ihrer.
+Ein Wechsel der Sprache fragt die offenen Methoden neu, über dieselbe Verbindung. Der Verteiler und
+`alligator types` fragen weiter mit `[]`; die Datei von `types` ist unter `ALLIGATOR_LANG=de` und `en` dieselbe (Test).
+In den Vorlagen von `alligator new service` hat `hello` einen Text auf Englisch und Deutsch, in den drei
+Anleitungen der Website zu eigenen Methoden je eine Methode, mit einem Satz dazu in allen fünf Sprachen.
+
+| Nr. | Befund | Lösung |
+|---|---|---|
+| MB17 | **Die App verbindet sich auch, wenn niemand hinsieht** (beim Start, neuer Versuch nach einem Abbruch), und lädt dabei `$describe`. Mit Sprache wüsste sie jeder gemerkte Knoten, gegen MB6. | Beim Verbinden fragt sie mit `[]`. Erst die Methodenliste und das Formular einer Methode fragen in der Sprache der App. |
+| MB18 | **Die Antwort kann zu spät kommen**: Wechselt man die Sprache, während der Knoten noch antwortet, käme der alte Text zuletzt an. | Eine Antwort in einer Sprache, die nicht mehr eingestellt ist, zählt nicht. Schlägt die Frage fehl, bleiben die alten Texte, und es steht nur im Protokoll der App. |
+| MB19 | **`types` nennt Argumente nach ihrem `desc`**: In einer Sprache gefragt hießen sie je nach Rechner anders. `node call` erkennt eine Multiaddr ebenfalls am Text. | Beide nehmen immer den Standardtext. |
+| MB20 | **Nummern von Entwürfen in Kommentaren**: Die Übersetzungen der API auf der Website hängen am englischen Text des Kommentars. Wird beim Zusammenführen aus dem Platzhalter eine Nummer, passt keine mehr. | In den Kommentaren der Bibliotheken steht keine Nummer mehr für diesen Schritt. |
+| MB21 | **Neue Schreibweise, alte Bibliothek**: Vor diesem Schritt prüfte keine Bibliothek das `desc` einer Methode. Ein Service mit einer älteren schickt die Map deshalb unverändert, und die Ansicht der App stürzt an einem `desc` ab, das kein Text ist. | Die App lässt nach dem Empfang jedes `desc` und `usage` weg, das kein Text ist, auch in den Schemas (Test). Der Befehl tat das schon. |
 
 ### LF Aufbewahrung der Logs einstellen (geplant 2026-12-24, noch nicht umgesetzt)
 

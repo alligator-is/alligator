@@ -798,3 +798,6 @@ Phase 3b (Admin-API, Schritte in PLANUNG.md, Abschnitt 5b):
   in TS, Go und Rust gleich. `$describe` nimmt dafür eine Sprache und antwortet mit einem Text je Stelle; fehlt
   sie, kommt Englisch. Vektoren, Interop über alle neun Kombinationen und eine Probe gegen echte Knoten mit 0.145:
   alte und neue verstehen sich, alte geben den Standardtext. SPEC 0.QQQ.
+- Schritt MB, dritter Teil (2026-12-24): App und `alligator node methods` fragen in ihrer Sprache nach den Texten,
+  die App erst, wenn jemand die Methoden ansieht. Verteiler und `alligator types` fragen weiter ohne Sprache.
+  Beispiele stehen in den Vorlagen von `alligator new` und in den Anleitungen der Website. SPEC 0.QQQ.

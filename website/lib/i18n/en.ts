@@ -298,7 +298,7 @@ export const en = {
 					},
 					{
 						title: "Write the methods",
-						text: "Replace the content of `methods.ts`. `echo` is a call: one answer per call. `count` is a source: it sends items, then a result. IDs 0 to 7 belong to the protocol. `describe` tells callers the arguments and results; the node checks every call against it before your handler runs.",
+						text: "Replace the content of `methods.ts`. `echo` is a call: one answer per call. `count` is a source: it sends items, then a result. IDs 0 to 7 belong to the protocol. `describe` tells callers the arguments and results; the node checks every call against it before your handler runs. `desc` is one text, or one per language: whoever looks at the methods gets the one in their language, otherwise the English one.",
 					},
 					{
 						title: "Start the service",
@@ -337,7 +337,7 @@ export const en = {
 					{ title: "Create a root and a node", text: "The same as in the first node: a root, and a node that trusts it." },
 					{
 						title: "Write the program",
-						text: "`add` and `div` take two unsigned numbers; the schema in `Describe` makes the node refuse anything else before the handler runs. `div` returns its own error with code 1000. `RunNode` starts the node from node.json with your methods.",
+						text: "`add` and `div` take two unsigned numbers; the schema in `Describe` makes the node refuse anything else before the handler runs. `div` returns its own error with code 1000. `RunNode` starts the node from node.json with your methods. `desc` is one text, or one per language: whoever looks at the methods gets the one in their language, otherwise the English one.",
 					},
 					{ title: "Run it", text: "The program prints its peer ID and addresses and runs until Ctrl+C." },
 					{ title: "Call the methods", text: "In a second terminal in the same folder, through the local pipe or socket." },
@@ -369,7 +369,7 @@ export const en = {
 					{ title: "Create a root and a node", text: "The same as in the first node: a root, and a node that trusts it." },
 					{
 						title: "Write the program",
-						text: "`add` and `div` take two unsigned numbers; the schema in `describe` makes the node refuse anything else before the handler runs. `div` returns its own error with code 1000. `run_node` starts the node from node.json with your methods.",
+						text: "`add` and `div` take two unsigned numbers; the schema in `describe` makes the node refuse anything else before the handler runs. `div` returns its own error with code 1000. `run_node` starts the node from node.json with your methods. `desc` is one text, or one per language: whoever looks at the methods gets the one in their language, otherwise the English one.",
 					},
 					{ title: "Run it", text: "The first build takes a few minutes. The program prints its peer ID and addresses and runs until Ctrl+C." },
 					{ title: "Call the methods", text: "In a second terminal in the same folder, through the local pipe or socket." },
