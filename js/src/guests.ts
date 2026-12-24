@@ -13,7 +13,7 @@ import { alligatorError, RELAY_ERROR, type AlligatorError } from "./errors.ts";
 import { FEATURE_GUESTS } from "./hello.ts";
 import type { PeerId } from "./identity.ts";
 import { KIND } from "./manifest.ts";
-import { CODE, invoke, invokeName, isCallError, openStream, openStreamName, type RpcConn, type Stream } from "./rpc.ts";
+import { CODE, invoke, invokeName, isCallError, openStream, openStreamName, streamCancel, streamEnded, streamResult, type RpcConn, type Stream } from "./rpc.ts";
 
 /** Default IDs (SPEC 7.1; 61 and 62 are for `node.nat.punch` and `node.nat.sync`). */
 export const RELAY_IDS = { reserve: 63, connect: 64, accept: 65 } as const;
@@ -46,10 +46,11 @@ export const RELAY_REFUSED = {
 } as const;
 
 /** How an own `node.relay.connect` went so far: the call once it is open, or why it did not open. */
-export type Relaying = { stream?: Stream; error?: unknown };
+export type Relaying = { opened?: Promise<Stream>; stream?: Stream; error?: unknown };
 
 /** Notes in `r` what becomes of `opened`. */
 export function watchRelaying(r: Relaying, opened: Promise<Stream>): Promise<Stream> {
+	r.opened = opened;
 	opened.then(
 		(s) => (r.stream = s),
 		(e: unknown) => (r.error = e),
@@ -70,6 +71,30 @@ export function relayRefusal(relay: RpcConn, r: Relaying): AlligatorError | unde
 	if (isCallError(e, CODE.unreachable)) return e.callMessage === "no reservation" || e.callMessage === "not accepted" ? because(RELAY_REFUSED.absent) : undefined;
 	const silent = e === undefined ? !r.stream : isCallError(e, CODE.connectionLost);
 	return silent && !takesGuests(relay) ? because(RELAY_REFUSED.guests) : undefined;
+}
+
+/**
+ * How long a caller whose handshake failed waits for the end of its `node.relay.connect`, which
+ * says why (RF6). The relay gives the target as long as a handshake may take, so `not accepted`
+ * comes just after the own deadline. Not once something came from the target: then the relay did
+ * connect, and its socket has cancelled the call.
+ */
+export const RELAY_REASON_MS = 500;
+
+/**
+ * {@link relayRefusal} after a failed setup, waiting at most {@link RELAY_REASON_MS} for the end of
+ * the call; `signal` ends the wait. Then the call is cancelled if it still runs.
+ */
+export async function lateRefusal(relay: RpcConn, r: Relaying, signal?: AbortSignal): Promise<AlligatorError | undefined> {
+	if (r.stream && !streamEnded(r.stream)) {
+		const expired = new AbortController();
+		const timer = setTimeout(() => expired.abort(), RELAY_REASON_MS);
+		await streamResult(r.stream, signal ? AbortSignal.any([signal, expired.signal]) : expired.signal).catch(() => {});
+		clearTimeout(timer);
+	}
+	const why = relayRefusal(relay, r);
+	r.opened?.then(streamCancel, () => {}); // also one that opens only now
+	return why;
 }
 
 /** Limits for the guests of a relay (SPEC 9.2, RF3, RF4). Fixed; tests set lower ones. */

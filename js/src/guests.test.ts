@@ -13,7 +13,7 @@ import type { TokenBundle } from "./authorizer.ts";
 import type { Value } from "./cbor.ts";
 import { loadNodeConfig } from "./config.ts";
 import { isAlligatorError, RELAY_ERROR } from "./errors.ts";
-import { askObserved, createGuestBook, GUEST_LIMITS, guestAttempt, guestEnter, openRelayed, RELAY_IDS, RELAY_REFUSED, takesGuests, type GuestLimits } from "./guests.ts";
+import { askObserved, createGuestBook, GUEST_LIMITS, guestAttempt, guestEnter, openRelayed, RELAY_IDS, RELAY_REASON_MS, RELAY_REFUSED, takesGuests, type GuestLimits } from "./guests.ts";
 import { FEATURE_GUESTS } from "./hello.ts";
 import { createIdentity, type PeerId } from "./identity.ts";
 import { parseInvite } from "./invite.ts";
@@ -23,9 +23,9 @@ import { parseMultiaddr } from "./multiaddr.ts";
 import { heldDir, nodeFromConfig, saveHeld } from "./node.ts";
 import { relayConnect, relayListen, relayMethods } from "./relay.ts";
 import { createRoot, issueToken, rootIdText } from "./roots.ts";
-import { closeRpc, createService, invokeName, isCallError, openStream, serveRpc, streamRecv, type RpcConn, type ServiceMethod } from "./rpc.ts";
+import { callError, closeRpc, createService, invokeName, isCallError, openStream, serveRpc, streamRecv, type RpcConn, type ServiceMethod } from "./rpc.ts";
 import { acceptInvite, runNode, type RunningNode } from "./run.ts";
-import { connectHello } from "./transport.ts";
+import { connectHello, HANDSHAKE_TIMEOUT_MS } from "./transport.ts";
 
 type T = { after: (f: () => void | Promise<void>) => void };
 const seed = (b: number) => new Uint8Array(32).fill(b);
@@ -152,6 +152,63 @@ test("a guest connection ends after its bytes and its time (RF3)", async (t) => 
 	const start = Date.now();
 	assert.equal(await ended(c, () => outcome(again.done)), "429 guest limit", "time");
 	assert.ok(Date.now() - start < 4_000);
+});
+
+// The relay gives the target as long as a handshake may take, so its reason comes just after the
+// own deadline. The timers run by hand; nothing really waits.
+test("a relay gives its reason just after the deadline, or none (RF6)", async (t) => {
+	let answer = () => {}; // ends the call at the relay
+	let item: Uint8Array | undefined; // what comes from the target at once
+	let aborted: AbortSignal;
+	let called = () => {};
+	const connect: ServiceMethod = {
+		name: "node.relay.connect",
+		id: RELAY_IDS.connect,
+		kind: 3,
+		stream: async (_c, _in, out, signal) => {
+			aborted = signal;
+			const end = new Promise<void>((resolve) => ((answer = resolve), signal.addEventListener("abort", () => resolve())));
+			if (item) await out(item);
+			called();
+			await end;
+			throw callError(503, "not accepted");
+		},
+	};
+	const server = serveNode(createService([connect]), { accept: { handshake: { profile: "classic", appKey: "test", seed: seed(20) }, failureDelayMs: 0 }, hello: { features: FEATURE_GUESTS, tokenRefs: [] } });
+	await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
+	t.after(() => void server.close());
+	const c = await dial(t, (server.address() as AddressInfo).port, peer(20), 32);
+	t.mock.timers.enable({ apis: ["setTimeout"] });
+	const turns = async (n = 20) => {
+		for (let i = 0; i < n; i++) await new Promise((r) => setImmediate(r));
+	};
+	/** Starts a setup; `done` is set once it has failed. */
+	const start = async () => {
+		const asked = new Promise<void>((r) => (called = r));
+		const s = { done: false, text: outcome(relayConnect(c, { profile: "classic", appKey: "test", seed: seed(32), remote: peer(31) }, { features: 0n, tokenRefs: [] })) };
+		void s.text.then(() => (s.done = true));
+		await asked;
+		return s;
+	};
+	const late = await start();
+	t.mock.timers.tick(HANDSHAKE_TIMEOUT_MS);
+	await turns();
+	assert.ok(!late.done, "still waits for the reason");
+	answer();
+	assert.equal(await late.text, `${RELAY_ERROR}: ${RELAY_REFUSED.absent}`);
+	const never = await start();
+	t.mock.timers.tick(HANDSHAKE_TIMEOUT_MS);
+	await turns();
+	t.mock.timers.tick(RELAY_REASON_MS - 1);
+	await turns();
+	assert.ok(!never.done && !aborted!.aborted);
+	t.mock.timers.tick(1);
+	assert.equal(await never.text, "handshake: handshake failed");
+	while (!aborted!.aborted) await turns(1); // the call does not stay open at the relay
+	item = Uint8Array.of(0, 1, 255);
+	const nonsense = await start();
+	assert.match(await nonsense.text, /^handshake: /, "something came from the target: no waiting");
+	while (!aborted!.aborted) await turns(1);
 });
 
 test("places for guests per source, per target and in all (RF4)", () => {

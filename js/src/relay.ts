@@ -13,7 +13,7 @@ import { Duplex } from "node:stream";
 import { CODE } from "./callstate.ts";
 import { isUint, type Value } from "./cbor.ts";
 import type { Hello } from "./hello.ts";
-import { createGuestBook, guestAttempt, guestEnter, openRelayed, RELAY_IDS, relayRefusal, watchRelaying, type GuestLimits, type Relaying } from "./guests.ts";
+import { createGuestBook, guestAttempt, guestEnter, lateRefusal, openRelayed, RELAY_IDS, watchRelaying, type GuestLimits, type Relaying } from "./guests.ts";
 import { parsePeerId, type PeerId } from "./identity.ts";
 import { KIND } from "./manifest.ts";
 import type { HandshakeConfig } from "./noise.ts";
@@ -220,9 +220,12 @@ export function relayMethods(o: RelayOptions = {}): ServiceMethod[] {
  * A byte stream over the items of an own duplex call (R7), shaped like a socket without
  * address (R8). `opened` is the call, still being opened.
  */
-export function relaySocket(opened: Promise<Stream>, onEnd?: () => void, via?: RelayVia): Socket {
+export function relaySocket(opened: Promise<Stream>, onEnd?: () => void, via?: RelayVia, setup = false): Socket {
 	let sent = false; // own end sent (empty item)
 	let got = false; // end of the other side received
+	// anything received; with `setup` (of a connection being set up) `lateRefusal` cancels the call
+	// until then, because the reason of the relay may still come (RF6)
+	let heard = false;
 	let more: (() => void) | undefined;
 	const finish = async (): Promise<void> => {
 		if (sent && got) {
@@ -254,7 +257,7 @@ export function relaySocket(opened: Promise<Stream>, onEnd?: () => void, via?: R
 		},
 		destroy(err, cb) {
 			// hard end: the relay ends the other side too
-			if (!(sent && got)) opened.then(streamCancel, () => {});
+			if (!(sent && got) && (heard || !setup)) opened.then(streamCancel, () => {});
 			onEnd?.();
 			cb(err);
 		},
@@ -263,7 +266,9 @@ export function relaySocket(opened: Promise<Stream>, onEnd?: () => void, via?: R
 		const s = await opened;
 		for (;;) {
 			const r = await streamRecv(s);
-			if (r.done || !(r.value instanceof Uint8Array)) break;
+			if (r.done) break;
+			heard = true;
+			if (!(r.value instanceof Uint8Array)) break;
 			if (r.value.length === 0) {
 				got = true;
 				await finish();
@@ -288,9 +293,9 @@ export async function relayConnect(relay: RpcConn, cfg: HandshakeConfig, local: 
 	if (!target) throw callError(CODE.badRequest, "no target");
 	let last: Relaying = {};
 	try {
-		return await connectHello({ open: () => relaySocket(watchRelaying((last = {}), openRelayed(relay, target)), undefined, via ?? relayViaOf(relay)) }, cfg, local, undefined, signal);
+		return await connectHello({ open: () => relaySocket(watchRelaying((last = {}), openRelayed(relay, target)), undefined, via ?? relayViaOf(relay), true) }, cfg, local, undefined, signal);
 	} catch (e) {
-		throw relayRefusal(relay, last) ?? e;
+		throw (await lateRefusal(relay, last, signal)) ?? e;
 	}
 }
 
@@ -326,6 +331,7 @@ export async function relayConnectOwned(relay: RpcConn, cfg: HandshakeConfig, lo
 							if (!ended) (ended = true), release();
 						},
 						via,
+						true,
 					);
 				},
 			},
@@ -338,7 +344,7 @@ export async function relayConnectOwned(relay: RpcConn, cfg: HandshakeConfig, lo
 		if (active === 0) closeRpc(relay);
 		return sc;
 	} catch (e) {
-		const why = relayRefusal(relay, last);
+		const why = await lateRefusal(relay, last, signal);
 		closeRpc(relay);
 		throw why ?? e;
 	}

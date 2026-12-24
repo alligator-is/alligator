@@ -9,10 +9,12 @@ import (
 	"context"
 	"crypto/rand"
 	"errors"
+	"iter"
 	"net"
 	"path/filepath"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 )
 
@@ -239,6 +241,73 @@ func TestGuestLimitsOfAConnection(t *testing.T) {
 	}
 	if d := time.Since(start); d < time.Second || d > 4*time.Second {
 		t.Fatal(d)
+	}
+}
+
+// The relay gives the target as long as a handshake may take, so its reason comes just after the
+// own deadline (RF6). With the clock of the bubble; nothing really waits.
+func TestLateReasonOfARelay(t *testing.T) {
+	for name, x := range map[string]struct {
+		item  []byte        // what comes from the target at once
+		after time.Duration // when the relay ends the call
+		want  error
+		took  time.Duration
+	}{
+		"in time":                   {nil, 9 * time.Second, ErrRelayAbsent, 9 * time.Second},
+		"just after the deadline":   {nil, HandshakeTimeout + 300*time.Millisecond, ErrRelayAbsent, HandshakeTimeout + 300*time.Millisecond},
+		"not at all":                {nil, time.Hour, ErrHandshake, HandshakeTimeout + relayReasonWait},
+		"the target gives nonsense": {[]byte{0, 1, 255}, 300 * time.Millisecond, ErrHandshake, 0},
+	} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				ended := make(chan struct{})
+				svc, err := NewService([]ServiceMethod{{Name: "node.relay.connect", ID: RelayIDs.Connect, Kind: KindDuplex, Stream: func(ctx context.Context, _ Request, _ iter.Seq2[any, error], out func(any) error) (any, error) {
+					defer close(ended)
+					if x.item != nil {
+						out(x.item)
+					}
+					select {
+					case <-time.After(x.after):
+						return nil, NewCallError(CodeUnreachable, relayNotAccepted)
+					case <-ctx.Done():
+						return nil, ctx.Err()
+					}
+				}}})
+				if err != nil {
+					t.Fatal(err)
+				}
+				a, b := net.Pipe()
+				hc := func(seed byte, remote PeerID) HandshakeConfig {
+					return HandshakeConfig{Profile: ProfileClassic, AppKey: "test", Seed: seedOf(seed), Remote: remote}
+				}
+				relay := make(chan *RPCConn, 1)
+				go func() {
+					sc, err := AcceptHello(b, AcceptConfig{Handshake: hc(20, ""), FailureDelay: -1}, Hello{Features: FeatureGuests}, nil)
+					if err != nil {
+						t.Error(err)
+						close(relay)
+						return
+					}
+					relay <- ServeRPC(sc, svc, RPCConfig{})
+				}()
+				sc, err := InitiateHello(t.Context(), a, hc(32, PeerID(peerOf(20))), Hello{})
+				if err != nil {
+					t.Fatal(err)
+				}
+				c, r := ServeRPC(sc, nil, RPCConfig{}), <-relay
+				start := time.Now()
+				_, err = RelayConnect(t.Context(), c, hc(32, PeerID(peerOf(31))), Hello{})
+				if took := time.Since(start); !errors.Is(err, x.want) || took != x.took {
+					t.Errorf("%v after %v, want %v after %v", err, took, x.want, x.took)
+				}
+				<-ended // also a call without an answer does not stay open at the relay
+				if d := time.Since(start) - x.took; d != 0 {
+					t.Errorf("the call ran on for %v", d)
+				}
+				CloseRPC(c)
+				CloseRPC(r)
+			})
+		})
 	}
 }
 
