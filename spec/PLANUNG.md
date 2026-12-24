@@ -6136,14 +6136,14 @@ Entscheid des Nutzers: ein Repository (Monorepo), daraus mehrere Pakete. Bis der
 
 **Entscheid des Nutzers 2026-12-24:** Die Alpha darf vor der externen Prüfung erscheinen, mit dem Hinweis „nicht extern geprüft, nicht für den echten Betrieb“. Beta und 2.0.0 erst danach.
 
-**Abschnitte der SPEC neu nummerieren** (NR1, vom Nutzer angenommen 2026-12-24): Abschnitt 12 ist seit 0.119 leer und nur noch Platzhalter. Er fällt weg, 13 (Verbindungsaufbau) wird 12, 14 (Datenschutz) wird 13. Einmal, nach 4d.8 und AK und vor den Textseiten: Dann arbeitet keine andere Sitzung an denselben Dateien, und nach der ersten Veröffentlichung verweisen schon andere auf die Nummern.
+**Abschnitte der SPEC neu nummerieren** (NR1, vom Nutzer angenommen 2026-12-24): Abschnitt 12 ist seit 0.119 leer und nur noch Platzhalter. Er fällt weg, 13 (Verbindungsaufbau) wird 12, 14 (Datenschutz) wird 13. Einmal, nach 4d.8, AK und MB und vor den Textseiten: Dann arbeitet keine andere Sitzung an denselben Dateien, und nach der ersten Veröffentlichung verweisen schon andere auf die Nummern.
 - **Umfang** (gezählt 2026-12-24): rund 175 Stellen in `SPEC.md`, 247 in `PLANUNG.md`, 111 Zeilen in 83 Dateien mit Code und Kommentaren, dazu die vier Übersetzungen (rund 200 je Datei), `README.de.md`, `uebersicht.html` und die Anker der Website (`specAnchor`).
 - **Vorgehen:** ein Skript, nicht von Hand, und jede geänderte Zeile durchsehen. `13.3` kann auch eine Versionsnummer oder ein eigener Abschnitt dieses Plans sein; hier ändern sich nur Verweise auf die SPEC. Alte Commit-Nachrichten bleiben, wie sie sind.
 - **Prüfung:** Ein kleiner Test findet jeden Verweis auf einen Abschnitt in SPEC, Übersetzungen und Code und ist rot, wenn es den Abschnitt nicht gibt. Danach alle Tests und der Bau der Website. Am Protokoll ändert sich nichts.
 
 **Vorbereiten** (ohne etwas zu veröffentlichen):
 
-1. NR1 (oben), dann Anleitungen als Textseiten (TX.1 bis TX.4, oben).
+1. MB (unten), NR1 (oben), dann Anleitungen als Textseiten (TX.1 bis TX.4, oben).
 2. LZ2: Lizenzen der Abhängigkeiten erzeugen und beilegen.
 3. `"private": true` in `js/` entfernen, Versionen setzen, `RELEASED` in `cli/src/new_files.rs` auf `true`.
 4. Hinweis zur Stufe in `js/`, `rust/`, `cli/`, `go/` und `README.md`.
@@ -6824,6 +6824,31 @@ weil danach Projekte mit erratbaren Schlüsseln entstünden):
 | AK.2 | Befehl: AK1, AK2, AK4 bis AK8, Vorlagen, Texte de und en | Zwei `new network` geben verschiedene Schlüssel; kein Schlüssel in den Dateien, die Git aufnimmt (`interop/new.ts` prüft das schon für Seeds); `git clone` ohne `app.key`: `dev` läuft, `prod` nennt den Fehler; ein altes Projekt läuft unverändert |
 | AK.3 | App: `appKeyFile` lesen, Form nach AK2, Warnung nach AK8, Texte in allen fünf Dateien | Abnahme der App; ein Knoten aus einem Projekt startet in der App |
 | AK.4 | Anleitungen und Website: Projekt, Docker, Kubernetes (`app.key` kommt mit dem Ordner ins Secret), mehrere Services | Jeder Befehl wirklich gelaufen |
+
+### MB Beschreibungen der Methoden in mehreren Sprachen (geplant 2026-12-24, noch nicht umgesetzt)
+
+**Wunsch des Nutzers 2026-12-24:** „könnte man die descripe von den methoden auch übersetzen und in den sprachen
+anbieten?“ Angenommen am selben Tag, beide Teile. Nach AK und vor NR1, weil es das Protokoll ändert.
+
+**Heute:** `desc` und `usage` in `$describe` (7.2) sind je ein Text. Die 39 Texte der eingebauten Methoden in
+`js/src/admin.ts` sind englisch, auch in der deutschen App.
+
+| Nr. | Festlegung |
+|---|---|
+| MB1 | **Eingebaute Methoden** (`admin.`, `node.`) übersetzen App und Befehl selbst, wie ihre übrigen Texte. Die Namen sind dem Knoten vorbehalten (7.1), eine eigene Methode kann sie nicht tragen. Fehlt ein Text (neuerer Knoten), gilt der des Knotens. Kein neues Format. |
+| MB2 | **Eigene Methoden:** `desc` und `usage` dürfen in der Bibliothek ein Text sein (wie heute) oder eine Map Sprache → Text, auch das `desc` in Schemas: `desc: { en: "greets", de: "begrüßt" }`. In TS, Go und Rust gleich. |
+| MB3 | **Auf der Leitung** fragt `$describe [sprache]` nach einer Sprache (BCP 47, z. B. `de` oder `de-CH`), `$describe []` bleibt wie heute. Die Antwort hat das heutige Format mit einem Text je Stelle, in der Sprache, die der Knoten dafür hat. So wird sie nicht mit jeder Sprache größer: Der Verteiler (13.5) fragt `$describe` je Verbindung ab. |
+| MB4 | **Wahl** je Text: die genaue Sprache, dann ohne Region (`de-CH` → `de`), dann der Standardtext: `en`, sonst die erste Sprache nach Alphabet. Gleich in allen drei Sprachen, mit Vektoren. |
+| MB5 | **Ältere Knoten** antworten auf Argumente mit `400`. Wer fragt, fragt dann noch einmal mit `[]`. |
+| MB6 | **Datenschutz:** Die Sprache geht nur mit, wenn ein Mensch die Methoden ansieht (App, `alligator node methods`), nie beim Verteiler und nie bei `alligator types`. |
+| MB7 | **Grenzen:** Sprachangabe höchstens 35 Byte, sonst `400`; eine unbekannte gibt den Standardtext, keinen Fehler. `describeFault` prüft die Maps beim Start. |
+| MB8 | **Nicht übersetzt:** Namen der Methoden und Felder (an ihnen hängen Aufrufe und Rechte) und Fehlermeldungen. |
+
+| Schritt | Inhalt | Prüfung |
+|---|---|---|
+| MB.1 | MB1: Texte in allen fünf Dateien der App und in `cli/src/messages.rs` (de, en) | Ein Test holt die Namen aus `$describe` eines Knotens und ist rot, wenn einer eingebauten Methode ein Text fehlt; Abnahme der App auf Deutsch und Französisch |
+| MB.2 | MB2 bis MB5, MB7 in SPEC 7.2, TS, Go und Rust | Vektoren für die Wahl der Sprache und für falsche Maps; Interop über alle neun Kombinationen, auch gegen einen Knoten ohne MB |
+| MB.3 | App und `alligator node methods` fragen in ihrer Sprache (MB6); Beispiel in den Vorlagen von `alligator new` und in den Anleitungen zu eigenen Methoden | Wechsel der Sprache in der App zeigt die anderen Texte ohne neue Verbindung; der Verteiler schickt weiter `[]` |
 
 ### SG Grafiken in der Spezifikation (2026-12-24, SPEC 0.138 bis 0.141)
 
