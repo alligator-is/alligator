@@ -3,6 +3,7 @@ import { join } from "node:path"
 import { Marked, type Token, type Tokens } from "marked"
 import { bytesHtml } from "./bytes"
 import { cddlHtml } from "./cddl"
+import { highlightHtml } from "./highlight"
 import { sequenceHtml } from "./sequence"
 import { createSlugger } from "./slug"
 
@@ -67,10 +68,12 @@ function createMarked(id: (text: string) => string): Marked {
 				return `<h${token.depth} id="${id(plain(token.tokens))}">${this.parser.parseInline(token.tokens)}</h${token.depth}>\n`
 			},
 			// CDDL gets colours and links (lib/cddl.ts), a sequence sketch (lib/sequence.ts) or a byte
-			// layout (lib/bytes.ts) becomes a drawing; other code stays a code block.
+			// layout (lib/bytes.ts) becomes a drawing, rules, definitions and JSON get colours
+			// (lib/highlight.ts); other code stays a plain code block.
 			code(token) {
 				if (token.lang === "cddl") return cddlHtml(token.text)
-				return (!token.lang && (sequenceHtml(token.text) ?? bytesHtml(token.text))) || false
+				const drawn = token.lang ? undefined : (sequenceHtml(token.text) ?? bytesHtml(token.text))
+				return drawn ?? highlightHtml(token.text, token.lang) ?? false
 			},
 			// The specification has no HTML of its own: show `<…>` as text.
 			html(token) {

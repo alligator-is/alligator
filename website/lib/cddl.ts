@@ -11,7 +11,7 @@
  */
 
 /** Types and controls that CDDL brings along (RFC 8610, appendix D). */
-const BUILT_IN = new Set(["any", "bool", "bstr", "bytes", "false", "float", "int", "nil", "nint", "null", "text", "true", "tstr", "uint", "undefined"])
+export const BUILT_IN = new Set(["any", "bool", "bstr", "bytes", "false", "float", "int", "nil", "nint", "null", "text", "true", "tstr", "uint", "undefined"])
 
 const RULE = /^([A-Za-z][\w-]*)(?=\s*=(?!>))/gm
 /** The next piece of a line; what matches nothing here stays as it is. */

@@ -1,0 +1,40 @@
+/* The other code blocks of the specification (lib/highlight.ts), in the colours of styles/cddl.css.
+   Every colour has at least 4.5:1 on --raised. */
+.hl-def {
+	color: var(--accent);
+	font-weight: 650;
+}
+
+.hl-call {
+	color: #6fd6a8;
+}
+
+.hl-type,
+.hl-var {
+	color: #8ab4f8;
+}
+
+.hl-text {
+	color: #f0c674;
+}
+
+.hl-number {
+	color: #d7aefb;
+}
+
+.hl-occur,
+.hl-keyword {
+	color: #f28b82;
+}
+
+.hl-keyword {
+	font-weight: 650;
+}
+
+.hl-member {
+	color: var(--strong);
+}
+
+.hl-comment {
+	color: var(--muted);
+}
