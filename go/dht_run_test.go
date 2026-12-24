@@ -290,7 +290,12 @@ func TestDHTRetryAndNewServer(t *testing.T) {
 }
 
 func TestDHTForeignEntry(t *testing.T) {
-	a, b := dhtStart(t, 1, nil), dhtStart(t, 2, func(o *DHTServiceOptions) { o.Timeout = 500 * time.Millisecond })
+	// B is a client: A would ping a server, B might then ping A before the answer to store is in
+	// its table, and a late pong between two searches rightly sets the failed attempts to 0
+	a, b := dhtStart(t, 1, nil), dhtStart(t, 2, func(o *DHTServiceOptions) {
+		o.Timeout = 500 * time.Millisecond
+		dhtClient(o)
+	})
 	other, target := dhtTestEntry(t, 9)
 	dhtAskOK(t, b, dhtAt(a), DHTQuery{Kind: DHTStoreCall, Entry: other})
 	wantEqual(t, "contacts", DHTStatusOf(b).Contacts, 1)
