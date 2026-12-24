@@ -17,10 +17,12 @@ export const DHT_SEARCHES = 8;
 /** Deadline of one search, without the time it waited. */
 export const DHT_SEARCH_MS = 10_000;
 
-/** Waits for one of the `DHT_SEARCHES` places; the result gives it back. False: `signal` came first. */
-async function takePlace(s: DhtService, signal?: AbortSignal): Promise<(() => void) | undefined> {
-	const q = s.searches;
-	while (q.running >= DHT_SEARCHES) {
+/** Running searches, and who waits for a place. */
+export type SearchPlaces = { running: number; waiting: (() => void)[] };
+
+/** Waits for one of `max` places; the result gives it back. Undefined: `signal` came first. */
+export async function takeSearchPlace(q: SearchPlaces, max: number, signal?: AbortSignal): Promise<(() => void) | undefined> {
+	while (q.running >= max) {
 		await new Promise<void>((resolve) => {
 			const go = () => {
 				signal?.removeEventListener("abort", go);
@@ -31,7 +33,7 @@ async function takePlace(s: DhtService, signal?: AbortSignal): Promise<(() => vo
 			signal?.addEventListener("abort", go, { once: true });
 		});
 		if (signal?.aborted) {
-			if (q.running < DHT_SEARCHES) q.waiting[0]?.(); // the place was perhaps meant for this one
+			if (q.running < max) q.waiting[0]?.(); // the place was perhaps meant for this one
 			return undefined;
 		}
 	}
@@ -49,7 +51,7 @@ async function takePlace(s: DhtService, signal?: AbortSignal): Promise<(() => vo
  * server may have a later entry; `signal` ends it early.
  */
 export async function dhtFind(s: DhtService, target: Uint8Array, o: { take?: (e: DhtEntry) => boolean; signal?: AbortSignal } = {}): Promise<DhtNode[]> {
-	const free = await takePlace(s, o.signal);
+	const free = await takeSearchPlace(s.searches, DHT_SEARCHES, o.signal);
 	if (!free) return [];
 	dhtPrune(s);
 	const bucket = dhtCommonBits(s.table.self, target);

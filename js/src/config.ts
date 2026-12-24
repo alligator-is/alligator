@@ -9,6 +9,7 @@ import type { Hw } from "./balance.ts";
 import type { Profile } from "./identity.ts";
 import { NAME_PATTERN } from "./roots.ts";
 import type { DhtConfig } from "./config-dht.ts";
+import type { MainlineConfig } from "./config-mainline.ts";
 import { isObject } from "./config-values.ts";
 export { isRelayUrl, isOrigin, isTrustedProxy, isProxyUrl, isListenAddr, isWsListen, listenHostPort, configSummary } from "./config-values.ts";
 export { checkNodeConfig, NAT_KEYS, MAX_RELAY_USE } from "./config-check.ts";
@@ -118,6 +119,8 @@ export type NodeConfigFile = {
 	 * and publishes the own addresses, encrypted.
 	 */
 	dht: DhtConfig;
+	/** Mainline DHT (2.5); off without `"mainline"`. */
+	mainline: MainlineConfig;
 	/** Offer `node.load.get` and `node.load.watch` (13.5, 14.2); default `false`. */
 	load: boolean;
 	/**

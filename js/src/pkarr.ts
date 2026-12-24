@@ -1,7 +1,8 @@
 /**
  * pkarr (SPEC 2, PLANUNG 4.7), without a library: a node puts its ticket encrypted into
- * a signed DNS packet and hands it to a pkarr relay (HTTP), which writes it into the Mainline DHT.
- * It is found under the z-base32-encoded Ed25519 key of its peer ID.
+ * a signed DNS packet and hands it to a pkarr relay (HTTP), which may write it into the Mainline DHT.
+ * It is found under the z-base32-encoded Ed25519 key of its peer ID. With `"mainline"` the node
+ * itself writes such a packet there, under a key of the day (`mainline-entry.ts`).
  *
  * - Packet: TXT `_alligator.<z32>` with `base32(nonce ‖ ChaCha20-Poly1305(k, nonce, ticket))`,
  *   `k = BLAKE2s-256(key = k_net, "pkarr" ‖ peer-id)`; the ticket without `static-ek`.
@@ -95,16 +96,23 @@ function txtData(s: string): Uint8Array {
 }
 
 /**
+ * The DNS packet with the ticket from peer ID and `addrs` in a TXT record `_alligator.<name>`;
+ * `name` is the z-base32 of the key that signs the packet.
+ */
+export function pkarrPacket(name: string, peer: PeerId, kNet: Uint8Array, addrs: Uint8Array[], nonce: Uint8Array): Uint8Array {
+	if (nonce.length !== 12) throw new Error("nonce: 12 bytes");
+	const plain = base32Decode(ticketText({ peerId: peer, addrs }).slice(TICKET_PREFIX.length))!;
+	const sealed = concatBytes(nonce, chacha20poly1305(pkarrKey(kNet, peer), nonce).encrypt(plain));
+	return encodeDns({ id: 0, flags: 0x8400, questions: [], answers: [{ name: `_alligator.${name}`, type: DNS_TYPE.txt, cls: 1, ttl: PKARR_TTL, data: txtData(base32Encode(sealed)) }], authorities: [], additionals: [] });
+}
+
+/**
  * Payload for the relay: `signature ‖ uint64be(µs) ‖ packet` with the ticket from peer ID and
  * `addrs` (without `static-ek`; the caller picks only public addresses, SPEC 2). Throws
  * if the packet gets too large.
  */
 export function createPkarr(id: Identity, kNet: Uint8Array, addrs: Uint8Array[], timestampUs: number, nonce: Uint8Array): Uint8Array {
-	if (nonce.length !== 12) throw new Error("nonce: 12 bytes");
-	const plain = base32Decode(ticketText({ peerId: id.peerId, addrs }).slice(TICKET_PREFIX.length))!;
-	const sealed = concatBytes(nonce, chacha20poly1305(pkarrKey(kNet, id.peerId), nonce).encrypt(plain));
-	const name = `_alligator.${pkarrName(id.peerId)}`;
-	const packet = encodeDns({ id: 0, flags: 0x8400, questions: [], answers: [{ name, type: DNS_TYPE.txt, cls: 1, ttl: PKARR_TTL, data: txtData(base32Encode(sealed)) }], authorities: [], additionals: [] });
+	const packet = pkarrPacket(pkarrName(id.peerId), id.peerId, kNet, addrs, nonce);
 	if (packet.length > PKARR_MAX_PACKET) throw new Error(`pkarr packet too large (${packet.length} bytes)`);
 	return concatBytes(ed25519.sign(pkarrSignable(timestampUs, packet), id.seed), u64be(timestampUs), packet);
 }
@@ -136,10 +144,15 @@ export function openPkarr(payload: Uint8Array, peer: PeerId, kNet: Uint8Array, n
 	const v = verifyPkarr(payload, peerIdEd25519(peer));
 	if ("error" in v) return v;
 	if (v.timestampUs > nowUs + PKARR_MAX_FUTURE_US) return { error: "future" };
-	const m = decodeDns(v.packet);
+	const r = openPkarrPacket(v.packet, pkarrName(peer), peer, kNet);
+	return "error" in r ? r : { ...r, timestampUs: v.timestampUs };
+}
+
+/** Opens the DNS packet of `pkarrPacket`: the checks of `openPkarr` from DNS on. */
+export function openPkarrPacket(packet: Uint8Array, name: string, peer: PeerId, kNet: Uint8Array): { addrs: Uint8Array[] } | { error: "dns" | "txt" | "decrypt" | "ticket" } {
+	const m = decodeDns(packet);
 	if (!m) return { error: "dns" };
-	const name = `_alligator.${pkarrName(peer)}`;
-	const r = m.answers.find((x) => x.type === DNS_TYPE.txt && x.cls === 1 && sameName(x.name, name));
+	const r = m.answers.find((x) => x.type === DNS_TYPE.txt && x.cls === 1 && sameName(x.name, `_alligator.${name}`));
 	if (!r) return { error: "txt" };
 	let text = "";
 	for (let i = 0; i < r.data.length; ) {
@@ -163,7 +176,7 @@ export function openPkarr(payload: Uint8Array, peer: PeerId, kNet: Uint8Array, n
 		return { error: "ticket" };
 	}
 	if (!equalBytes(t.peerId, peer) || t.staticEk) return { error: "ticket" };
-	return { addrs: t.addrs, timestampUs: v.timestampUs };
+	return { addrs: t.addrs };
 }
 
 const relayUrl = (relay: string, peer: PeerId) => `${relay.replace(/\/+$/, "")}/${pkarrName(peer)}`;

@@ -1,5 +1,5 @@
 /**
- * Ed25519 key blinding for the own DHT (SPEC 2.1, PLANUNG DH7): a key pair that changes every day,
+ * Ed25519 key blinding for the own DHT (SPEC 2.1, PLANUNG DH7) and for the Mainline DHT (2.5): a key pair that changes every day,
  * whose public half anybody computes from peer ID and network key, and whose private half only
  * the owner of the seed. The model is the key blinding of Tor onion services v3 (rend-spec,
  * appendix A). Same behaviour as go/dht_blind.go and rust/src/dht_blind.rs
@@ -26,7 +26,6 @@ export type BlindedKey = {
 };
 
 const utf8 = new TextEncoder();
-const DHT_BLIND_LABEL = utf8.encode("dht blind");
 const BLIND_PREFIX_LABEL = utf8.encode("alligator/2 blind prefix");
 const { Fn, BASE } = ed25519.Point;
 
@@ -47,15 +46,20 @@ function factorScalar(h: Uint8Array): bigint {
 	return scalarOf(clampScalar(h));
 }
 
+function blindFactor(label: string, kNet: Uint8Array, peer: PeerId, day: number): Uint8Array {
+	const d = new Uint8Array(4);
+	new DataView(d.buffer).setUint32(0, day);
+	return clampScalar(blake2s(concatBytes(utf8.encode(label), peer, d), { key: kNet }));
+}
+
 /**
  * `h = clamp(BLAKE2s-256(key = k_net, "dht blind" ‖ peer-id ‖ uint32be(day)))` with
  * `day = floor(Unix time / 86400)` as for mDNS (`mdnsDay`).
  */
-export function dhtBlindFactor(kNet: Uint8Array, peer: PeerId, day: number): Uint8Array {
-	const d = new Uint8Array(4);
-	new DataView(d.buffer).setUint32(0, day);
-	return clampScalar(blake2s(concatBytes(DHT_BLIND_LABEL, peer, d), { key: kNet }));
-}
+export const dhtBlindFactor = (kNet: Uint8Array, peer: PeerId, day: number): Uint8Array => blindFactor("dht blind", kNet, peer, day);
+
+/** The same with `"mainline blind"`: nobody sees that a key in Mainline and one in the own DHT belong together. */
+export const mainlineBlindFactor = (kNet: Uint8Array, peer: PeerId, day: number): Uint8Array => blindFactor("mainline blind", kNet, peer, day);
 
 /**
  * `[h]A` for an Ed25519 public key A. Throws for a key that SPEC 1 rejects: with a torsion

@@ -4,7 +4,7 @@
  *
  * Sources start at once and do not wait for each other: hints of the application, the
  * address book, mDNS (only with `"mdns": {"ask": true}`, quiet for 10 min after a search
- * without answer), pkarr (relays in `pkarr`, 5 s), `$lookup` at up to 3 connected peers
+ * without answer), pkarr (relays in `pkarr`, 5 s), the Mainline DHT (15 s), `$lookup` at up to 3 connected peers
  * (relays first, then the oldest connections; 5 s). Each source is a function
  * `(peer, signal) → addresses`; what it returns joins the running race at once.
  *
@@ -39,6 +39,8 @@ export const RELAY_AFTER_DIRECT_MS = 500;
 export const SOURCE_TIMEOUT_MS = 5_000;
 /** Deadline of the search in the own DHT (DH15). */
 export const DHT_SOURCE_TIMEOUT_MS = 10_000;
+/** Deadline of the search in the Mainline DHT (DH24). */
+export const MAINLINE_SOURCE_TIMEOUT_MS = 15_000;
 /** After an mDNS search without answer, no further one for the same peer this long (VM22). */
 export const MDNS_QUIET_MS = 10 * 60_000;
 /** `$lookup` at most at this many connected peers (VM4). */
@@ -246,6 +248,8 @@ export type SourceDeps = {
 	mdns?: { kNet: Uint8Array; quiet: Map<string, number>; to?: { host: string; port: number }; timeoutMs?: number };
 	/** pkarr relays with the network key, only with `connect.pkarr` and relays in `pkarr`. */
 	pkarr?: { relays: string[]; kNet: Uint8Array };
+	/** Search in the Mainline DHT, only with `connect.pkarr` and `"mainline"` on (DH24); `found` gets the addresses of each better entry at once. */
+	mainline?: (peer: PeerId, o: { found: (addrs: Uint8Array[]) => void; signal: AbortSignal }) => Promise<unknown>;
 	/** Connections for `$lookup`, in their order (relays, then the oldest); only with `connect.lookup`. */
 	lookup?: RpcConn[];
 	/** Search in the own DHT, only with `"dht"` on (PLANUNG DH15); `found` gets each better record at once. */
@@ -254,7 +258,7 @@ export type SourceDeps = {
 
 const within = (signal: AbortSignal, ms: number) => AbortSignal.any([signal, AbortSignal.timeout(ms)]);
 
-/** The sources after the hints (VM4): address book, mDNS, pkarr per relay, `$lookup` per peer, own DHT. */
+/** The sources after the hints (VM4): address book, mDNS, pkarr per relay, Mainline DHT, `$lookup` per peer, own DHT. */
 export function addrSources(d: SourceDeps): AddrSource[] {
 	const sources: AddrSource[] = [async (peer) => d.foreign(getAddressRecord(d.book, peer, d.now())?.record.addrs ?? [])];
 	const m = d.mdns;
@@ -276,6 +280,12 @@ export function addrSources(d: SourceDeps): AddrSource[] {
 			return "addrs" in r ? d.foreign(r.addrs) : [];
 		});
 	}
+	const mainline = d.mainline;
+	if (mainline)
+		sources.push(async (peer, signal, more) => {
+			await mainline(peer, { found: (addrs) => more(d.foreign(addrs)), signal: within(signal, MAINLINE_SOURCE_TIMEOUT_MS) });
+			return [];
+		});
 	for (const c of (d.lookup ?? []).slice(0, LOOKUP_PEERS))
 		sources.push(async (peer, signal) => {
 			const recs = await lookupPeer(c, peer, within(signal, SOURCE_TIMEOUT_MS));

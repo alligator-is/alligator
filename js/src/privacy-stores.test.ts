@@ -223,6 +223,7 @@ const STORES: Record<string, string> = {
 	"limits.rate": COUNT,
 	"limits.keyFetches": COUNT,
 	"lookup.conns": CONN,
+	"mainline-service.open": "own requests to nodes of Mainline, at most seconds, without a peer ID",
 	"manifest.entries": CONN,
 	"nat.last": "addresses of a caller that were dialed back, for a limit of 1 min",
 	"netchange.mdnsQuiet": "the same as discover.quiet",
