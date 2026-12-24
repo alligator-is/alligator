@@ -106,7 +106,7 @@ func keepTick(m *manager, k *kept) {
 	if k.hold != nil && (Closed(k.hold.Conn) || GoingAway(k.hold.Conn)) {
 		reason, away := goawayReason(k.hold.Conn)
 		if away && reason == GoawayLimit {
-			failed(m, k.peer, k.hints)
+			failed(m, k.peer, k.hints, nil)
 		} else {
 			k.lost = !away || reason != GoawayEnd
 		}

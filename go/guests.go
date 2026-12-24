@@ -49,7 +49,8 @@ var (
 	ErrRelayAbsent = errors.New("peer not at the relay")
 )
 
-// relayReason is the reason in err if a relay did not connect, otherwise nil.
+// relayReason is the reason in err if a relay did not connect, otherwise nil; also in a
+// *BackoffError, which repeats that of the last attempt (RF17).
 func relayReason(err error) error {
 	for _, e := range []error{ErrRelayGuests, ErrRelayBusy, ErrRelayAbsent} {
 		if errors.Is(err, e) {

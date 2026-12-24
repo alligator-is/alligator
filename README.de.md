@@ -718,3 +718,5 @@ Phase 3b (Admin-API, Schritte in PLANUNG.md, Abschnitt 5b):
   Knoten zählt je Adresse zum Beispiel neue Verbindungen, falsche Einladungs-Codes, Gäste am Relay und
   Anfragen an die DHT. Einmal pro Minute entfernt er jetzt, was nichts mehr begrenzt; wer gerade gebremst
   ist, bleibt gebremst. Die Fristen stehen in SPEC 14.3. SPEC 0.132.
+- Erledigt: Wer eine Einladung gleich nach einem Fehlschlag noch einmal annimmt, erfährt wieder den Grund
+  des Relays statt nur „nicht erreichbar“ (RF17). SPEC 0.133.

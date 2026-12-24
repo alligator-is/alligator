@@ -178,11 +178,12 @@ test("redeeming over a relay, with and without guests (RF1, RF6)", async (t) => 
 		const a = await node(t, 21, { relay: { use: [relayText(r)] }, invite }, [await token(21, ["node.relay.reserve", "node.relay.accept"])]);
 		const b = await node(t, 22, {});
 		const text = (to = a.peerId) => createInvite(a.dir, { groups: ["chat"], confirm: false }, to, "test", [parseMultiaddr(relayText(r))], { groups: ["chat"] }, Math.floor(Date.now() / 1000)).text;
+		// the second time within the waiting time after the first (VM8): the same reason (RF17)
 		if (!guests) {
-			assert.equal(await outcome(acceptInvite(b, text())), `503 ${RELAY_REFUSED.guests}`);
+			for (const at of ["dialed", "waiting"]) assert.equal(await outcome(acceptInvite(b, text())), `503 ${RELAY_REFUSED.guests}`, at);
 			continue;
 		}
-		assert.equal(await outcome(acceptInvite(b, text(peer(40)))), `503 ${RELAY_REFUSED.absent}`, "nobody with this peer ID is there");
+		for (const at of ["dialed", "waiting"]) assert.equal(await outcome(acceptInvite(b, text(peer(40)))), `503 ${RELAY_REFUSED.absent}`, `nobody with this peer ID is there, ${at}`);
 		let got: Awaited<ReturnType<typeof acceptInvite>> | undefined;
 		for (let i = 0; i < 4 && !got; i++) {
 			// until A holds its reservation

@@ -302,14 +302,19 @@ func TestRedeemOverARelay(t *testing.T) {
 			got, err := AcceptInvite(ctx, b, text, nil)
 			return got, errText(err)
 		}
+		// the second time within the waiting time after the first (VM8): the same reason (RF17)
 		if !guests {
-			if _, got := accept(a.PeerID); got != "503 "+ErrRelayGuests.Error() {
-				t.Fatal(got)
+			for _, at := range []string{"dialed", "waiting"} {
+				if _, got := accept(a.PeerID); got != "503 "+ErrRelayGuests.Error() {
+					t.Fatal(at, got)
+				}
 			}
 			continue
 		}
-		if _, got := accept(PeerID(peerOf(40))); got != "503 "+ErrRelayAbsent.Error() {
-			t.Fatal("nobody with this peer ID is there:", got)
+		for _, at := range []string{"dialed", "waiting"} {
+			if _, got := accept(PeerID(peerOf(40))); got != "503 "+ErrRelayAbsent.Error() {
+				t.Fatal("nobody with this peer ID is there:", at, got)
+			}
 		}
 		for i := 0; ; i++ { // until A holds its reservation
 			got, text := accept(a.PeerID)
