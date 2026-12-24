@@ -66,13 +66,16 @@ type MainlineAnswer struct {
 }
 
 // EncodeMainlineQuery encodes a request: id is the ID of the node, txid comes back in the answer.
+// A put also names the target, which follows from the key: BEP 44 does not have it there, but the
+// library mainline, which many nodes use, drops a put without it. The others ignore it.
 func EncodeMainlineQuery(txid, id []byte, q MainlineQuery) []byte {
 	a := map[string]any{"id": id}
 	if q.Target != nil {
 		a["target"] = q.Target
 	}
 	if e := q.Entry; e != nil {
-		a["token"], a["k"], a["seq"], a["sig"], a["v"] = q.Token, e.K, int64(e.Seq), e.Sig, e.V
+		a["target"], a["token"] = MainlineTarget(e.K), q.Token
+		a["k"], a["seq"], a["sig"], a["v"] = e.K, int64(e.Seq), e.Sig, e.V
 	}
 	return EncodeBencode(map[string]any{"a": a, "q": []byte(q.Kind), "ro": int64(1), "t": txid, "y": []byte("q")})
 }

@@ -253,7 +253,8 @@ def requests():
         {"kind": "ping", **base, "hex": ask(b"ping", {})},
         {"kind": "find_node", **base, "target": target.hex(), "hex": ask(b"find_node", {b"target": target})},
         {"kind": "get", **base, "target": target.hex(), "hex": ask(b"get", {b"target": target})},
-        {"kind": "put", **base, "token": token.hex(), "item": shown_item(item), "hex": ask(b"put", {b"token": token, **{k.encode(): x for k, x in item.items()}})},
+        # BEP 44 has no `target` here, but the library `mainline` drops a `put` without it
+        {"kind": "put", **base, "token": token.hex(), "item": shown_item(item), "hex": ask(b"put", {b"target": hashlib.sha1(item["k"]).digest(), b"token": token, **{k.encode(): x for k, x in item.items()}})},
     ]
     # without `ro` and with the IDs of BEP 5 the first two are its examples
     plain = ben({b"t": b"aa", b"y": b"q", b"q": b"ping", b"a": {b"id": b"abcdefghij0123456789"}})

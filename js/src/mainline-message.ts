@@ -5,6 +5,7 @@
  * (`mainline_message.rs`), checked with vectors/mainline.json.
  */
 import { type Bencode, byteText, decodeBencode, encodeBencode } from "./bencode.ts";
+import { mainlineTarget } from "./mainline-entry.ts";
 
 /** Length of an ID and of a target in Mainline. */
 export const MAINLINE_ID_LENGTH = 20;
@@ -30,9 +31,13 @@ export type MainlineAnswer = { txid: Uint8Array; id: Uint8Array; nodes: Mainline
 const utf8 = new TextEncoder();
 const dict = (o: Record<string, Bencode>) => new Map(Object.entries(o));
 
-/** A request: `id` is the ID of the node, `txid` comes back in the answer. */
+/**
+ * A request: `id` is the ID of the node, `txid` comes back in the answer. `put` also names the
+ * target, which follows from the key: BEP 44 does not have it there, but the library `mainline`,
+ * which many nodes use, drops a `put` without it. The others ignore it.
+ */
 export function encodeMainlineQuery(txid: Uint8Array, id: Uint8Array, q: MainlineQuery): Uint8Array {
-	const a = dict({ id, ...("target" in q ? { target: q.target } : {}), ...(q.kind === "put" ? { token: q.token, ...q.entry } : {}) });
+	const a = dict({ id, ...("target" in q ? { target: q.target } : {}), ...(q.kind === "put" ? { target: mainlineTarget(q.entry.k), token: q.token, ...q.entry } : {}) });
 	return encodeBencode(dict({ a, q: utf8.encode(q.kind), ro: 1, t: txid, y: utf8.encode("q") }));
 }
 

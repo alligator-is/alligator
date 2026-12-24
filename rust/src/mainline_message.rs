@@ -6,6 +6,7 @@
 use std::net::Ipv4Addr;
 
 use crate::bencode::{Bencode, BencodeDict, decode_bencode, encode_bencode};
+use crate::mainline_entry::mainline_target;
 
 /// Longest `v` of an entry that is read: with its length in front these are 1000 bytes, the most
 /// that BEP 44 allows.
@@ -74,7 +75,9 @@ fn bytes(b: &[u8]) -> Bencode {
     Bencode::Bytes(b.to_vec())
 }
 
-/// Encodes a request: `id` is the ID of the node, `txid` comes back in the answer.
+/// Encodes a request: `id` is the ID of the node, `txid` comes back in the answer. `Put` also names
+/// the target, which follows from the key: BEP 44 does not have it there, but the library
+/// `mainline`, which many nodes use, drops a `put` without it. The others ignore it.
 pub fn encode_mainline_query(txid: &[u8], id: &MainlineId, q: &MainlineQuery) -> Vec<u8> {
     let mut a = vec![("id", bytes(id))];
     let kind = match q {
@@ -88,6 +91,7 @@ pub fn encode_mainline_query(txid: &[u8], id: &MainlineId, q: &MainlineQuery) ->
             "get"
         }
         MainlineQuery::Put { token, entry } => {
+            a.push(("target", bytes(&mainline_target(&entry.k))));
             a.push(("token", bytes(token)));
             a.push(("k", bytes(&entry.k)));
             a.push(("seq", Bencode::Int(entry.seq as i64)));
