@@ -179,7 +179,8 @@ async fn a_start_contact_that_is_alone() {
     let c = start(with_clock, publishes(2, start_at(&a, true)));
     until("C is ready", || async { state(&c).1 == 1 }).await;
     let [b, d] = [3, 4].map(|n| start(service(n), publishes(n, start_at(&a, true))));
-    let known = |r: &Arc<DhtRun>| contacts(r) == 2 && state(r).1 == 2;
+    // who published when it knew only one of the others does so again after a minute
+    let known = |r: &Arc<DhtRun>| contacts(r) == 2 && state(r).1 > 0;
     until("the servers know each other", || async {
         [&a, &b, &d].into_iter().all(known)
     })

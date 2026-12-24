@@ -6089,6 +6089,8 @@ Erster Lauf auf GitHub (2026-12-22, nach dem ersten Push von `master`): TS und A
   Nachrichten statt höchstens 50. Vor und nach 4d.5 gleich (je 960 Läufe, höchstens 31 und 33); jetzt zählt der beste von
   fünf Versuchen. (7) `pool`, offener Aufruf beim Abbau: Der Test gab dem Aufruf 20 ms bis zur Gegenseite. Kommt er
   später an, schließt sie die alte Verbindung zu Recht (mit 0 ms jedes Mal rot). Jetzt wartet er, bis der Aufruf läuft.
+  (8) `dht-run`, Startkontakt allein: wie (2); kam einer der beiden neuen Server zuerst an, waren es erst nach einer
+  Minute zwei Speicherorte. Nacheinander gestartet 5 von 5 rot, mit der neuen Bedingung 10 von 10 grün.
 
 ### AT1 Große Dateien aufgeteilt (erledigt 2026-12-22)
 

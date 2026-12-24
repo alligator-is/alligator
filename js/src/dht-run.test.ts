@@ -83,7 +83,8 @@ test("who starts while its start contact is alone knows the others soon", async 
 	const c = await run(t, 2, { bootstrap: startAt(a) }, { server: () => false, clock: () => ms });
 	await until("C is ready", () => c.published === 1);
 	const [b, d] = [await run(t, 3, { bootstrap: startAt(a) }), await run(t, 4, { bootstrap: startAt(a) })];
-	await until("the servers know each other", () => [a, b, d].every((r) => dhtRunStatus(r).contacts === 2 && r.published === 2));
+	// who published when it knew only one of the others does so again after a minute
+	await until("the servers know each other", () => [a, b, d].every((r) => dhtRunStatus(r).contacts === 2 && r.published > 0));
 	assert.equal(await find(c, 3), "/ip4/192.0.2.3/tcp/4100");
 	assert.equal(dhtRunStatus(c).contacts, 1, "A has the entry itself and names nobody");
 	ms = 4999;
