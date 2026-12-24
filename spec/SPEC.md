@@ -1,4 +1,4 @@
-# Alligator v2 – Protokoll-Spezifikation (Entwurf 0.139)
+# Alligator v2 – Protokoll-Spezifikation (Entwurf 0.QQQ)
 
 Ziel: sicheres Peer-to-Peer-RPC mit **minimalem Traffic**, nativ implementierbar in
 Rust, Go und JS/TS ohne FFI. Nachfolger von Alligator 1.x (secret-handshake +
@@ -3709,9 +3709,14 @@ Ein öffentlich erreichbarer Knoten KANN als Relay dienen, wenn in `node.json`
 | `node.relay.accept` | 3 | `[conn-id]` | wie `node.relay.connect` |
 
 ```
-A ──relay.connect(B)──▶ Relay ──Item [conn-id, A]──▶ B   (B hält relay.reserve offen)
-                        Relay ◀──relay.accept(conn-id)── B
-A ◀═══════ innere Alligator-v2-Verbindung, Ende-zu-Ende verschlüsselt ═══════▶ B
+A                                   Relay                                   B
+│                                     │◀───────── CALL node.relay.reserve ──│  (Reservierung für B, der Aufruf bleibt offen)
+│                                     │── ITEM [0, B] ─────────────────────▶│  (Reservierung bestätigt)
+│── CALL node.relay.connect [B] ─────▶│                                     │  (sucht die Reservierung von B)
+│                                     │── ITEM [7, A] ─────────────────────▶│  (Wunsch von A, conn-id 7)
+│                                     │◀────── CALL node.relay.accept [7] ──│  (verbindet beide Aufrufe)
+│── ITEM bstr ───────────────────────▶│── ITEM bstr ───────────────────────▶│  (unverändert weitergereicht)
+│◀═════════════ innere Verbindung, Ende-zu-Ende verschlüsselt ═════════════▶│
 ```
 
 - Das Relay verbindet die beiden Duplex-Aufrufe und reicht die Items unverändert weiter.
