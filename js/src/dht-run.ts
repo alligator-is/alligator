@@ -29,6 +29,10 @@ export const DHT_REFRESH_MS = 3_600_000;
 export const DHT_CACHE_MS = 600_000;
 /** Start contacts asked at the same time; as many answers are enough. */
 export const DHT_START_CONTACTS = 8;
+/** With fewer contacts than `DHT_START_CONTACTS` a node looks for its own ID again, first after this. */
+export const DHT_FEW_MS = 5_000;
+/** Waiting time after `searches` further ones: 5, 10, 20 … s, at most as long as for a quiet bucket. */
+export const dhtFewMs = (searches: number): number => Math.min(DHT_FEW_MS * 2 ** Math.min(searches, 20), DHT_REFRESH_MS);
 /** With twice as many contacts as last time an entry goes out again, at the earliest after this. */
 export const DHT_GROWN_MS = 60_000;
 
@@ -68,6 +72,9 @@ export type DhtRun = {
 	/** Attempts in a row without a contact, and when the next one is due (clock). */
 	fails: number;
 	retry: number;
+	/** Searches for the own ID since the state is `ready`, because there are few contacts, and when the next one is due (clock). */
+	few: number;
+	more: number;
 	/** The role at the last tick. */
 	server: boolean;
 	/** When `dht.cache` was written last (clock). */
@@ -92,6 +99,8 @@ export function startDhtRun(service: DhtService, options: DhtRunOptions): DhtRun
 		cached: options.cache ? loadDhtCache(options.cache, service.now()) : [],
 		fails: 0,
 		retry: service.clock(),
+		few: 0,
+		more: 0,
 		server: false,
 		saved: service.clock(),
 		again: false,
@@ -190,9 +199,15 @@ async function tick(r: DhtRun): Promise<void> {
 		if (r.state !== "ready") {
 			r.state = "ready";
 			r.fails = 0;
+			r.few = 0;
+			r.more = s.clock() + dhtFewMs(0);
 			s.searches.buckets.clear(); // now every bucket with a contact
 			dhtScheduleChanged(r.schedule, s.now(), random(r));
 		}
+	} else if (dhtContactCount(s) < DHT_START_CONTACTS && s.clock() >= r.more) {
+		// the start contact may have been alone at the first search
+		r.more = s.clock() + dhtFewMs(++r.few);
+		await dhtFind(s, s.table.self);
 	}
 	await publish(r);
 	await refresh(r);

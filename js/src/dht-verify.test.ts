@@ -10,7 +10,7 @@ import type { Value } from "./cbor.ts";
 import { createDhtEntry, dhtBlindKey, dhtNodeId, dhtTarget } from "./dht-entry.ts";
 import { createDhtJoin, dhtJoinMethod, type DhtJoinOptions, DHT_JOIN } from "./dht-join.ts";
 import { dhtFind, dhtLookup } from "./dht-lookup.ts";
-import { DHT_RENEW_MS } from "./dht-check.ts";
+import { DHT_CHECK_SOURCE_MS, DHT_RENEW_MS } from "./dht-check.ts";
 import { closeDhtRun, dhtRunStatus, startDhtRun, type DhtRun, type DhtRunOptions } from "./dht-run.ts";
 import { closeDht, dhtAsk, dhtForget, dhtHint, dhtNodeAt, dhtStatus, startDht, type DhtService, type DhtServiceOptions } from "./dht-service.ts";
 import { dhtCheck, dhtGrant, dhtRenew, dhtVerifyKnown, DHT_VERIFIED_MS } from "./dht-verify.ts";
@@ -205,6 +205,21 @@ test("a check that fails waits a minute, unless the other side shows its token",
 	assert.equal(await dhtCheck(a, { ...node, tcpPort: null }, { urgent: true }), true, "verified is the peer");
 	const other = dhtNodeAt(a, idOf(3).peerId, LOOP, 9, null);
 	assert.equal(await dhtCheck(a, other, { urgent: true }), false, "without a TCP port there is no check");
+});
+
+test("the source of a failed check is forgotten an hour later, the contact is not", async (t) => {
+	const net = network(1);
+	let ms = 0;
+	const a = await service(t, net, 1, { clock: () => ms });
+	const b = await service(t, net, 2);
+	assert.equal(await dhtCheck(a, dhtNodeAt(a, idOf(2).peerId, LOOP, b.port, 4100), { urgent: true }), false);
+	const kept = () => [a.verify!.checks.sources.size, a.verify!.checks.failed.size];
+	ms = DHT_CHECK_SOURCE_MS - 1;
+	dhtRenew(a);
+	assert.deepEqual(kept(), [1, 1], "it still counts");
+	ms++;
+	dhtRenew(a);
+	assert.deepEqual(kept(), [0, 1], "the next pause of the contact doubles (14.3)");
 });
 
 // ---- nodes ----

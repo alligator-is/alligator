@@ -166,6 +166,39 @@ async fn eleven_nodes_find_each_other() {
     all.iter().for_each(|r| close_dht_run(r));
 }
 
+/// Who starts while its start contact is alone knows the others soon.
+#[tokio::test]
+async fn a_start_contact_that_is_alone() {
+    let ms = Arc::new(AtomicU64::new(0));
+    let at = ms.clone();
+    let a = start(service(1), publishes(1, vec![]));
+    let with_clock = DhtServiceOptions {
+        clock: Some(Arc::new(move || at.load(SeqCst))),
+        ..client(2)
+    };
+    let c = start(with_clock, publishes(2, start_at(&a, true)));
+    until("C is ready", || async { state(&c).1 == 1 }).await;
+    let [b, d] = [3, 4].map(|n| start(service(n), publishes(n, start_at(&a, true))));
+    let known = |r: &Arc<DhtRun>| contacts(r) == 2 && state(r).1 == 2;
+    until("the servers know each other", || async {
+        [&a, &b, &d].into_iter().all(known)
+    })
+    .await;
+    assert_eq!(find(&c, 3).await, text(3, 4100));
+    let why = "A has the entry itself and names nobody";
+    assert_eq!(contacts(&c), 1, "{why}");
+    ms.store(4999, SeqCst);
+    sleep(150).await;
+    assert_eq!(contacts(&c), 1, "not yet");
+    ms.store(5000, SeqCst);
+    until("C has searched again", || async { contacts(&c) == 3 }).await;
+    close_dht_run(&a);
+    assert_eq!(find(&c, 4).await, text(4, 4100), "without A");
+    let waits = [0, 1, 2, 9, 10, 1000].map(dht_few_ms);
+    assert_eq!(waits, [5000, 10_000, 20_000, 2_560_000, HOUR, HOUR]);
+    [&b, &c, &d].into_iter().for_each(|r| close_dht_run(r));
+}
+
 /// The 12 nearest to the target know and name only each other; the honest ones are farther away
 /// than all of them.
 #[tokio::test]
@@ -501,8 +534,10 @@ async fn a_quiet_bucket_is_asked_after_an_hour() {
     until("ready", || async { state(&b) == (DHT_READY, 1) }).await;
     sleep(200).await;
     let asked = || dht_run_status(&a).service.inbound;
-    let before = asked();
+    let before = asked() + 1;
     ms.store(HOUR - 1, SeqCst);
+    // with one contact it looks for its own ID, the next time after 10 s
+    until("asked for its own ID", || async { asked() == before }).await;
     sleep(200).await;
     assert_eq!(asked(), before, "before an hour");
     ms.store(HOUR, SeqCst);

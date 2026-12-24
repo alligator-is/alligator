@@ -87,8 +87,10 @@ export async function verify(): Promise<void> {
 				}
 			return errors.join("; ");
 		};
-		await sleep(1000); // the others have asked all of them by now
-		const strangerCounts = (await counts(strangers)).filter((s) => !/^contacts=(9|1\d)$/.test(s));
+		await sleep(1000); // long enough for a stranger to come into a table, if one could
+		// who started while the first one was alone searches again after 5 s (2.4)
+		let strangerCounts: string[] = [];
+		await until("the others know the nine", async () => (strangerCounts = (await counts(strangers)).filter((s) => !/^contacts=(9|1\d)$/.test(s))).length === 0).catch(() => {});
 		report("only the nine with a token know and name each other  ", [await wrong(nine, 8), await named(nine, strangers), ...strangerCounts].filter(Boolean).join("; "));
 
 		const [rest, revoked] = [of("stays", "ends"), of("revoked")];

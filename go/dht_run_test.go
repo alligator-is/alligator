@@ -128,6 +128,35 @@ func TestDHTOneServer(t *testing.T) {
 	wantEqual(t, "state", []any{dhtState(a), dhtPublished(a)}, []any{DHTAlone, 0})
 }
 
+// Who starts while its start contact is alone knows the others soon.
+func TestDHTStartContactAlone(t *testing.T) {
+	var ms atomic.Int64
+	a := dhtLoop(t, 1, DHTRunOptions{}, nil)
+	at := DHTRunOptions{Bootstrap: dhtStartAt(a, true)}
+	c := dhtLoop(t, 2, at, func(o *DHTServiceOptions) {
+		dhtClient(o)
+		o.Clock = ms.Load
+	})
+	contacts := func(r *DHTRun) int { return DHTRunStatusOf(r).Contacts }
+	dhtUntil(t, "C is ready", func() bool { return dhtPublished(c) == 1 })
+	b, d := dhtLoop(t, 3, at, nil), dhtLoop(t, 4, at, nil)
+	dhtUntil(t, "the servers know each other", func() bool {
+		return !slices.ContainsFunc([]*DHTRun{a, b, d}, func(r *DHTRun) bool { return contacts(r) != 2 || dhtPublished(r) != 2 })
+	})
+	wantEqual(t, "C finds B at A", dhtFindText(t, c, 3), dhtTestText(3, 4100))
+	wantEqual(t, "A has the entry itself and names nobody", contacts(c), 1)
+	ms.Store(4999)
+	time.Sleep(150 * time.Millisecond)
+	wantEqual(t, "not yet", contacts(c), 1)
+	ms.Store(5000)
+	dhtUntil(t, "C has searched again", func() bool { return contacts(c) == 3 })
+	CloseDHTRun(a)
+	wantEqual(t, "without A", dhtFindText(t, c, 4), dhtTestText(4, 4100))
+	for i, want := range map[int]time.Duration{0: 5 * time.Second, 1: 10 * time.Second, 9: 2560 * time.Second, 10: time.Hour, 1000: time.Hour} {
+		wantEqual(t, fmt.Sprint("waiting time after ", i), DHTFewWait(i), want)
+	}
+}
+
 func TestDHTNewAddresses(t *testing.T) {
 	a := dhtLoop(t, 1, DHTRunOptions{}, nil)
 	b := dhtLoop(t, 2, DHTRunOptions{Bootstrap: dhtStartAt(a, true)}, nil)

@@ -9,7 +9,7 @@ import { toHex } from "./bytes.ts";
 import { decodeDhtCache } from "./dht-cache.ts";
 import { createDhtEntry, dhtBlindKey, dhtNodeId, dhtTarget } from "./dht-entry.ts";
 import { dhtLookup, dhtFind } from "./dht-lookup.ts";
-import { closeDhtRun, DHT_GROWN_MS, dhtForgetPeer, dhtRunStatus, dhtWake, startDhtRun, type DhtRun, type DhtRunOptions } from "./dht-run.ts";
+import { closeDhtRun, DHT_GROWN_MS, dhtFewMs, dhtForgetPeer, dhtRunStatus, dhtWake, startDhtRun, type DhtRun, type DhtRunOptions } from "./dht-run.ts";
 import { closeDht, dhtAsk, dhtContactCount, dhtHint, startDht, type DhtService, type DhtServiceOptions } from "./dht-service.ts";
 import { dhtCompareDistance } from "./dht-table.ts";
 import { createIdentity, peerIdText } from "./identity.ts";
@@ -75,6 +75,25 @@ test("one server is enough: it keeps its own entry and reads its own store", asy
 	assert.equal(await find(c, 1), "/ip4/192.0.2.1/tcp/4100");
 	assert.equal(await find(c, 2), "/ip4/192.0.2.2/tcp/4100");
 	assert.deepEqual([dhtRunStatus(a).state, dhtRunStatus(a).published], ["alone", 0]);
+});
+
+test("who starts while its start contact is alone knows the others soon", async (t) => {
+	let ms = 0;
+	const a = await run(t, 1);
+	const c = await run(t, 2, { bootstrap: startAt(a) }, { server: () => false, clock: () => ms });
+	await until("C is ready", () => c.published === 1);
+	const [b, d] = [await run(t, 3, { bootstrap: startAt(a) }), await run(t, 4, { bootstrap: startAt(a) })];
+	await until("the servers know each other", () => [a, b, d].every((r) => dhtRunStatus(r).contacts === 2 && r.published === 2));
+	assert.equal(await find(c, 3), "/ip4/192.0.2.3/tcp/4100");
+	assert.equal(dhtRunStatus(c).contacts, 1, "A has the entry itself and names nobody");
+	ms = 4999;
+	await sleep(150);
+	assert.equal(dhtRunStatus(c).contacts, 1);
+	ms++;
+	await until("C has searched again", () => dhtRunStatus(c).contacts === 3);
+	await closeDhtRun(a);
+	assert.equal(await find(c, 4), "/ip4/192.0.2.4/tcp/4100", "without A");
+	assert.deepEqual([0, 1, 2, 9, 10, 1000].map(dhtFewMs), [5000, 10_000, 20_000, 2_560_000, 3_600_000, 3_600_000]);
 });
 
 test("new addresses go out at once, the later entry wins", async (t) => {

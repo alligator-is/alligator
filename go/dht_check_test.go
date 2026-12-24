@@ -29,10 +29,16 @@ func TestDHTCheckVectors(t *testing.T) {
 	if err := json.Unmarshal(b, &v); err != nil || len(v.Cases) == 0 || len(v.Renewals) == 0 {
 		t.Fatalf("%d cases, %d renewals, %v", len(v.Cases), len(v.Renewals), err)
 	}
-	for _, c := range v.Cases {
+	// every second time the sources that count no more are forgotten before each step (14.3); the
+	// answers stay the same
+	for n := range 2 * len(v.Cases) {
+		c, sweep := v.Cases[n/2], n%2 == 1
 		s := NewDHTChecks()
 		for i, st := range c.Steps {
-			at := fmt.Sprintf("%s, step %d", c.Name, i)
+			at := fmt.Sprintf("%s, step %d, sweep %v", c.Name, i, sweep)
+			if sweep {
+				DHTCheckSweep(s, st.Clock)
+			}
 			switch st.Event {
 			case "want":
 				wanted, dropped := DHTCheckWant(s, st.Key, st.Source, st.Urgent, st.Clock)
