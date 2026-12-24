@@ -207,15 +207,44 @@ func dhtGrant(s *DHTService, peer PeerID, grant DHTGrant) {
 	}
 }
 
-// dhtVerifyForget forgets that a peer is verified, with its tokens, and its failed checks (14.4).
-// The caller holds mu.
-func dhtVerifyForget(s *DHTService, peer PeerID) {
+// dhtVerifyKnown is what is kept of the checks of a peer (14.4): until when it is verified (Unix
+// time in ms, nil if it is not), and where a check has failed. False if there is nothing. Call it
+// without holding mu.
+func dhtVerifyKnown(s *DHTService, peer PeerID) (until any, failed []DHTNode, ok bool) {
 	if s.verify == nil {
-		return
+		return nil, nil, false
 	}
-	delete(s.verify.peers, peer)
+	dhtPrune(s)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if p, there := s.verify.peers[peer]; there {
+		day := dhtNow(s).Add(DHTVerified - time.Duration(dhtClock(s)-p.at)*time.Millisecond)
+		if p.Until.Before(day) {
+			day = p.Until
+		}
+		until = uint64(day.UnixMilli())
+	}
 	prefix := fmt.Sprintf("%x ", []byte(peer))
-	maps.DeleteFunc(s.verify.checks.failed, func(key string, _ dhtCheckFails) bool { return strings.HasPrefix(key, prefix) })
+	for key := range s.verify.checks.failed {
+		if strings.HasPrefix(key, prefix) {
+			failed = append(failed, *dhtCheckNode(s, key))
+		}
+	}
+	return until, failed, until != nil || len(failed) > 0
+}
+
+// dhtVerifyForget forgets that a peer is verified, with its tokens, and its failed checks (14.4).
+// True if there was any of it. The caller holds mu.
+func dhtVerifyForget(s *DHTService, peer PeerID) bool {
+	if s.verify == nil {
+		return false
+	}
+	v := s.verify
+	n := len(v.peers) + len(v.checks.failed)
+	delete(v.peers, peer)
+	prefix := fmt.Sprintf("%x ", []byte(peer))
+	maps.DeleteFunc(v.checks.failed, func(key string, _ dhtCheckFails) bool { return strings.HasPrefix(key, prefix) })
+	return len(v.peers)+len(v.checks.failed) < n
 }
 
 // dhtPaused: does this contact pause after a failed check? Then it gets no ping either. The caller
@@ -343,13 +372,17 @@ func dhtRunCheck(s *DHTService, v *dhtVerify, key string, c *dhtOpenCheck) {
 	dhtRunChecks(s)
 }
 
-// dhtRenew checks one contact again whose time is running out (one at a time, from the loop).
+// dhtRenew, from the loop, checks one contact again whose time is running out (one at a time), and
+// forgets sources whose failed checks count no more.
 func dhtRenew(s *DHTService) {
 	v := s.verify
 	if v == nil {
 		return
 	}
 	dhtPrune(s)
+	s.mu.Lock()
+	DHTCheckSweep(v.checks, dhtClock(s))
+	s.mu.Unlock()
 	if node := dhtRenewNext(s, v); node != nil {
 		dhtWantCheck(s, *node, true, true)
 	}

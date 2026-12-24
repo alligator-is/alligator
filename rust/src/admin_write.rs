@@ -126,7 +126,7 @@ fn read_raw(path: &Path) -> Result<J, CallError> {
     serde_json::from_slice(&data).map_err(|_| internal("node.json invalid"))
 }
 
-fn read_config(path: &Path) -> Result<NodeConfigFile, CallError> {
+pub(crate) fn read_config(path: &Path) -> Result<NodeConfigFile, CallError> {
     check_node_config(&read_raw(path)?).map_err(|_| internal("node.json invalid"))
 }
 

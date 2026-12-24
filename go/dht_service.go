@@ -619,7 +619,8 @@ func dhtAskValid(ctx context.Context, s *DHTService, to DHTAddress, q DHTQuery, 
 	return a, err
 }
 
-// DHTForget removes the contact with this peer ID from the table (14.4); true if there was one.
+// DHTForget removes the contact with this peer ID from the table, and what "verify" keeps about it
+// (14.4); true if there was any of it.
 func DHTForget(s *DHTService, peer PeerID) bool {
 	id := DHTNodeID(s.Options.KNet, peer)
 	s.mu.Lock()
@@ -627,11 +628,11 @@ func DHTForget(s *DHTService, peer PeerID) bool {
 	if b := dhtBucketOf(s.table, id); b != nil {
 		known = dhtIndexOf(b.Contacts, id) >= 0 || dhtIndexOf(b.Replacements, id) >= 0
 	}
-	dhtVerifyForget(s, peer)
+	checked := dhtVerifyForget(s, peer)
 	next := DHTRemove(s.table, id)
 	s.mu.Unlock()
 	dhtPing(s, next)
-	return known
+	return known || checked
 }
 
 // dhtRead reads until the socket is closed. Errors belong to single packets: Windows reports

@@ -692,7 +692,7 @@ Phase 3b (Admin-API, Schritte in PLANUNG.md, Abschnitt 5b):
   Claude, wenn sie installiert sind (PN22).
 - Erledigt: Die Einstellungen eines Knotens sind in der App ein Formular mit Schaltern und Schiebereglern
   statt einer Textliste, mit Neustart auf Wunsch (RF24). Die Auskunft über ein Gerät lässt sich als Datei
-  speichern (RF25); was ihr noch fehlt, steht in RF26.
+  speichern (RF25).
 - Eigene DHT, Schutz (Schritt 4d.5), beides nur auf Wunsch: Mit `"dht": {"verify": true}` nimmt ein
   Knoten nur Kontakte, die ihm über eine direkte Verbindung ein Token mit dem Recht `node.dht.join`
   gezeigt haben. Wer keines hat, kommt in keine Tabelle, auch nicht über Antworten anderer; läuft ein
@@ -701,12 +701,24 @@ Phase 3b (Admin-API, Schritte in PLANUNG.md, Abschnitt 5b):
   `"paths": 3` läuft jede Suche auf drei getrennten Pfaden, damit ein Angreifer nicht die ganze Suche
   umlenkt. `alligator node status` und die App zeigen geprüfte Kontakte. Geprüft mit 12 Servern in drei
   Sprachen und 12 Angreifern auf Loopback. Die Abnahme in Docker folgt (4d.6). SPEC 0.129.
+- Erledigt: Auskunft und Löschung zu einer Peer-ID sind vollständig (RF26). Die Auskunft nennt jetzt auch
+  eigene Geräte mit wartenden Meldungen, von wem eigene Tokens kamen, Einträge in `node.json`, den
+  Adress-Record, gescheiterte Verbindungen mit den versuchten Adressen, die Prüfungen der DHT und die Zahl
+  der Widerrufe. Die Löschung entfernt Adress-Record, gescheiterte Verbindungen und Prüfungen; was am
+  Betreiber hängt, zählt sie nur, denn sonst wäre etwa ein verloren gemeldetes Gerät wieder zugelassen. Ein
+  Test je Sprache erinnert daran, wenn ein neuer Speicher dazukommt. SPEC 0.130.
+- Erledigt: Die App bleibt nicht mehr stehen, wenn ein Link `alligator://invite/…` sie ein zweites Mal
+  startet (RF21): Der zweite Start gibt nur noch den Link weiter und öffnet kein eigenes Fenster.
+- Erledigt: Mit `"dht": {"verify": true}` vergisst ein Knoten nach einer Stunde, an welchen
+  IP-Adressen Prüfungen gescheitert sind (PV23). Vorher blieb das oft bis zum Neustart im Speicher. SPEC 0.131.
+- Erledigt: Ein Knoten, der die eigene DHT startet, solange sein Startkontakt noch allein ist, lernt die
+  anderen jetzt nach 5 s kennen (DV14). Vorher kannte ein Client eine Stunde lang nur diesen einen Server
+  und war abgeschnitten, wenn der ausfiel. SPEC 0.131.
 - Eigene DHT, Abnahme in Docker (Schritt 4d.6): 21 Server in drei Sprachen, ein Relay, zwei Clients
   hinter je einem NAT und über 100 Angreifer laufen in einem Netz mit Routern, alles in einem Container:
   `node interop/docker-nat.ts dht`. Jeder findet jeden nur mit der Peer-ID, auch durch NATs, dann direkt
   oder über das Relay. Eine Suche kostet rund 15 KB. Dabei gefunden und behoben: Jemand mit einem einzigen
   /24-Netz konnte einen neuen Eintrag verschwinden lassen; die Grenze je Netz gilt jetzt auch in der Suche
   und über die ganze Tabelle. Ab vier Netzen hilft nur `verify`. Startet ein Netz auf einmal, sind alle nach
-  wenigen Sekunden verbunden statt nach einer Minute, auch wenn der Startkontakt selbst noch niemanden
-  kennt. Findet ein Knoten niemanden, weisen `alligator node status` und die App jetzt auch auf die Uhr
-  hin. Kubernetes folgt (4d.7). SPEC 0.130.
+  wenigen Sekunden verbunden statt nach einer Minute. Findet ein Knoten niemanden, weisen
+  `alligator node status` und die App jetzt auch auf die Uhr hin. Kubernetes folgt (4d.7). SPEC 0.132.

@@ -12,8 +12,9 @@ import { type DhtCached, dhtCacheMerge, loadDhtCache, saveDhtCache } from "./dht
 import { createDhtEntry, dhtTarget } from "./dht-entry.ts";
 import { dhtFind } from "./dht-lookup.ts";
 import { dhtScheduleChanged, dhtScheduleDone, dhtScheduleDue, type DhtSchedule, dhtStartRetryMs } from "./dht-schedule.ts";
-import { DHT_SEARCH_WIDTH, dhtBucketTarget } from "./dht-search.ts";
+import { dhtBucketTarget } from "./dht-search.ts";
 import { closeDht, dhtAsk, dhtContactCount, dhtForget, dhtIsServer, dhtKeep, dhtReach, dhtStatus, type DhtAddress, type DhtService } from "./dht-service.ts";
+import type { DhtTableContact } from "./dht-table.ts";
 import { dhtPrune, dhtRenew } from "./dht-verify.ts";
 import type { PeerId } from "./identity.ts";
 import { OWN_RECORD_TTL_S } from "./lookup.ts";
@@ -28,8 +29,10 @@ export const DHT_REFRESH_MS = 3_600_000;
 export const DHT_CACHE_MS = 600_000;
 /** Start contacts asked at the same time; as many answers are enough. */
 export const DHT_START_CONTACTS = 8;
-/** So often a new node that knows fewer than `DHT_SEARCH_WIDTH` servers looks for its own ID again. */
-export const DHT_LOOKS = 7;
+/** With fewer contacts than `DHT_START_CONTACTS` a node looks for its own ID again, first after this. */
+export const DHT_FEW_MS = 5_000;
+/** Waiting time after `searches` further ones: 5, 10, 20 … s, at most as long as for a quiet bucket. */
+export const dhtFewMs = (searches: number): number => Math.min(DHT_FEW_MS * 2 ** Math.min(searches, 20), DHT_REFRESH_MS);
 /** With twice as many contacts as last time an entry goes out again, at the earliest after this. */
 export const DHT_GROWN_MS = 60_000;
 
@@ -66,9 +69,12 @@ export type DhtRun = {
 	sent: number;
 	/** Contacts from `dht.cache`. */
 	cached: DhtCached[];
-	/** Attempts in a row without a contact, once `ready` the searches for more, and when the next one is due (clock). */
+	/** Attempts in a row without a contact, and when the next one is due (clock). */
 	fails: number;
 	retry: number;
+	/** Searches for the own ID since the state is `ready`, because there are few contacts, and when the next one is due (clock). */
+	few: number;
+	more: number;
 	/** The role at the last tick. */
 	server: boolean;
 	/** When `dht.cache` was written last (clock). */
@@ -93,6 +99,8 @@ export function startDhtRun(service: DhtService, options: DhtRunOptions): DhtRun
 		cached: options.cache ? loadDhtCache(options.cache, service.now()) : [],
 		fails: 0,
 		retry: service.clock(),
+		few: 0,
+		more: 0,
 		server: false,
 		saved: service.clock(),
 		again: false,
@@ -146,7 +154,7 @@ export function dhtRunStatus(r: DhtRun): DhtRunStatus {
 	return { mode: s.server ? "server" : "client", state: r.state, contacts: s.contacts, verified: s.verified, stored: s.stored, published: r.published, inbound: s.inbound };
 }
 
-/** Forgets the contact with this peer ID, in the table and in `dht.cache` (14.4). True if there was one. */
+/** Forgets the contact with this peer ID, in the table and in `dht.cache`, and its checks (14.4). True if there was any of it. */
 export function dhtForgetPeer(r: DhtRun, peer: PeerId): boolean {
 	const cached = r.cached.some((c) => equalBytes(c.peerId, peer));
 	r.cached = r.cached.filter((c) => !equalBytes(c.peerId, peer));
@@ -155,9 +163,10 @@ export function dhtForgetPeer(r: DhtRun, peer: PeerId): boolean {
 	return known || cached;
 }
 
-/** The address of `dht.cache` or the table for a peer (14.4). */
+/** The address of `dht.cache` or the table for a peer (14.4), replacements included. */
 export function dhtKnownPeer(r: DhtRun, peer: PeerId): { ip: Uint8Array; port: number; seen: number } | undefined {
-	const c = dhtCacheMerge(contacts(r), r.cached, r.service.now()).find((x) => equalBytes(x.peerId, peer));
+	const table = r.service.table.buckets.flatMap((b) => [...b.contacts, ...b.replacements].map(cachedOf));
+	const c = [...dhtCacheMerge(contacts(r), r.cached, r.service.now()), ...table].find((x) => equalBytes(x.peerId, peer));
 	return c && { ip: c.ip, port: c.port, seen: c.seen };
 }
 
@@ -176,7 +185,6 @@ async function tick(r: DhtRun): Promise<void> {
 	if (dhtContactCount(s) === 0) {
 		if (r.state === "ready") {
 			r.state = "alone";
-			r.fails = 0;
 			r.retry = s.clock();
 		}
 		if (s.clock() >= r.retry) {
@@ -185,20 +193,21 @@ async function tick(r: DhtRun): Promise<void> {
 			r.retry = s.clock() + dhtStartRetryMs(r.fails);
 		}
 	}
-	const n = dhtContactCount(s);
-	// a start contact that knew nobody yet could name nobody: it is asked again
-	const look = r.state === "ready" && n < DHT_SEARCH_WIDTH && r.fails < DHT_LOOKS && s.clock() >= r.retry;
-	if (n === 0) r.state = "alone";
-	else if (r.state !== "ready" || turned || look) {
+	if (dhtContactCount(s) === 0) r.state = "alone";
+	else if (r.state !== "ready" || turned) {
 		await dhtFind(s, s.table.self);
-		if (look) r.fails++;
 		if (r.state !== "ready") {
 			r.state = "ready";
 			r.fails = 0;
+			r.few = 0;
+			r.more = s.clock() + dhtFewMs(0);
 			s.searches.buckets.clear(); // now every bucket with a contact
 			dhtScheduleChanged(r.schedule, s.now(), random(r));
 		}
-		r.retry = s.clock() + dhtStartRetryMs(r.fails + 1);
+	} else if (dhtContactCount(s) < DHT_START_CONTACTS && s.clock() >= r.more) {
+		// the start contact may have been alone at the first search
+		r.more = s.clock() + dhtFewMs(++r.few);
+		await dhtFind(s, s.table.self);
 	}
 	await publish(r);
 	await refresh(r);
@@ -278,8 +287,8 @@ async function refresh(r: DhtRun): Promise<void> {
 	r.again = true;
 }
 
-const contacts = (r: DhtRun): DhtCached[] =>
-	r.service.table.buckets.flatMap((b) => b.contacts.map((c) => ({ peerId: c.node.peerId, ip: c.node.ip, port: c.node.port, seen: c.lastSeen })));
+const cachedOf = (c: DhtTableContact): DhtCached => ({ peerId: c.node.peerId, ip: c.node.ip, port: c.node.port, seen: c.lastSeen });
+const contacts = (r: DhtRun): DhtCached[] => r.service.table.buckets.flatMap((b) => b.contacts.map(cachedOf));
 
 /** With `verify`: whoever has no right any more is no start contact either. True: `dht.cache` had one of them. */
 function dropEnded(r: DhtRun): boolean {

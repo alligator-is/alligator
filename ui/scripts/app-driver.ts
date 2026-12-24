@@ -292,6 +292,8 @@ export async function appReady(): Promise<void> {
 			await page("true")
 			return
 		} catch (e) {
+			// `cargo test -p alligator-ui` replaces the program by one that wants the development server
+			if (await page<boolean>(`location.protocol === "chrome-error:"`).catch(() => false)) throw new Error("this alligator-ui looks for the development server: build the app again (without --no-build)")
 			if (i >= 5 || !String((e as Error).message).includes("context")) throw e
 			await sleep(1000)
 		}

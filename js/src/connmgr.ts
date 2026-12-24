@@ -155,6 +155,29 @@ function succeeded(m: Manager, key: string): void {
 	m.backoff.delete(key);
 }
 
+/** What the node keeps about failed setups with a peer (VM8) and failed hole punchings (VM7), each in a row. */
+export type Attempts = { dial: number; punch: number; addrs: Uint8Array[] };
+
+/** Failed attempts with a peer and the addresses tried, for access (14.4); `undefined` without any. */
+export function managerAttempts(m: Manager, peer: PeerId): Attempts | undefined {
+	const b = m.backoff.get(toHex(peer));
+	const w = m.punchWaits.get(toHex(peer));
+	return b || w ? { dial: b?.failures ?? 0, punch: w?.failures ?? 0, addrs: [...(b?.hints ?? [])].sort().map(fromHex) } : undefined;
+}
+
+/**
+ * Forgets the failed attempts with a peer (deletion, 14.4); `false` without any. The next one
+ * waits as after a first failure; a kept peer is set up again at once.
+ */
+export function managerForget(m: Manager, peer: PeerId): boolean {
+	const key = toHex(peer);
+	if (!managerAttempts(m, peer)) return false;
+	succeeded(m, key);
+	punchSucceeded(m.punchWaits, key);
+	report(m, peer);
+	return true;
+}
+
 /** New hints lift a running waiting time: an address not known before or a newer record (VM8). */
 function newHints(m: Manager, peer: PeerId, b: Backoff, hints: Uint8Array[]): boolean {
 	if (hints.some((a) => !b.hints.has(toHex(a)))) return true;

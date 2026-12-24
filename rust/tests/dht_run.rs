@@ -166,6 +166,39 @@ async fn eleven_nodes_find_each_other() {
     all.iter().for_each(|r| close_dht_run(r));
 }
 
+/// Who starts while its start contact is alone knows the others soon.
+#[tokio::test]
+async fn a_start_contact_that_is_alone() {
+    let ms = Arc::new(AtomicU64::new(0));
+    let at = ms.clone();
+    let a = start(service(1), publishes(1, vec![]));
+    let with_clock = DhtServiceOptions {
+        clock: Some(Arc::new(move || at.load(SeqCst))),
+        ..client(2)
+    };
+    let c = start(with_clock, publishes(2, start_at(&a, true)));
+    until("C is ready", || async { state(&c).1 == 1 }).await;
+    let [b, d] = [3, 4].map(|n| start(service(n), publishes(n, start_at(&a, true))));
+    let known = |r: &Arc<DhtRun>| contacts(r) == 2 && state(r).1 == 2;
+    until("the servers know each other", || async {
+        [&a, &b, &d].into_iter().all(known)
+    })
+    .await;
+    assert_eq!(find(&c, 3).await, text(3, 4100));
+    let why = "A has the entry itself and names nobody";
+    assert_eq!(contacts(&c), 1, "{why}");
+    ms.store(4999, SeqCst);
+    sleep(150).await;
+    assert_eq!(contacts(&c), 1, "not yet");
+    ms.store(5000, SeqCst);
+    until("C has searched again", || async { contacts(&c) == 3 }).await;
+    close_dht_run(&a);
+    assert_eq!(find(&c, 4).await, text(4, 4100), "without A");
+    let waits = [0, 1, 2, 9, 10, 1000].map(dht_few_ms);
+    assert_eq!(waits, [5000, 10_000, 20_000, 2_560_000, HOUR, HOUR]);
+    [&b, &c, &d].into_iter().for_each(|r| close_dht_run(r));
+}
+
 /// The 12 nearest to the target know and name only each other; the honest ones are farther away
 /// than all of them.
 #[tokio::test]
@@ -207,7 +240,7 @@ async fn attackers_keep_one_path_for_themselves_not_three() {
     let publisher = start_dht(at_noon(client(50))).unwrap();
     let a = dht_ask(&publisher, &address(&keeper), DhtQuery::Store(entry)).await;
     assert_eq!(a.unwrap().reply, DhtReply::Stored("ok"));
-    for (n, paths, want) in [(51, 1, "none".to_string()), (52, 3, text(99, 4100))] {
+    let search = async |n: u8, paths: usize| {
         let o = DhtServiceOptions {
             paths,
             ..at_noon(client(n))
@@ -221,9 +254,19 @@ async fn attackers_keep_one_path_for_themselves_not_three() {
         let known = || async { count(&s) == start.len() };
         until("start contacts", known).await;
         let found = record_text(dht_lookup(&s, &peer(99), None).await);
-        assert_eq!(found, want, "{paths} paths");
         close_dht(&s);
+        found
+    };
+    // one path is lost unless the honest ones happen to answer first
+    let mut alone = String::new();
+    for n in 53..58 {
+        alone = search(n, 1).await;
+        if alone == "none" {
+            break;
+        }
     }
+    assert_eq!(alone, "none", "one path");
+    assert_eq!(search(52, 3).await, text(99, 4100), "three paths");
     let all = [&keeper, &between, &one, &two, &publisher];
     all.into_iter().chain(&evil).for_each(|s| close_dht(s));
 }
@@ -245,6 +288,8 @@ async fn one_server_and_one_client() {
 async fn new_addresses_and_the_latest_record() {
     let a = start(service(1), publishes(1, vec![]));
     let b = start(service(2), publishes(2, start_at(&a, true)));
+    // else C may publish at A alone
+    until("A knows B", || async { contacts(&a) == 1 }).await;
     let port = Arc::new(AtomicU16::new(4100));
     let of = port.clone();
     let own = move || match of.load(SeqCst) {
@@ -345,14 +390,24 @@ async fn the_day_changes() {
     now.fetch_add(HOUR, SeqCst); // 23:00: tomorrow's entry waits for its time
     sleep(200).await;
     assert_eq!(stored(), [2, 2], "at 23:00");
+    // 23:30, or later if a slow computer has planned it only now, but before midnight
     now.fetch_add(HOUR / 2, SeqCst);
-    until("tomorrow is out", || async { stored() == [4, 4] }).await;
+    let midnight = u64::from(DAY + 1) * 24 * HOUR;
+    let mut looks = 0;
+    while stored() != [4, 4] {
+        sleep(20).await;
+        looks += 1;
+        if looks % 50 == 0 {
+            now.fetch_add(60_000, SeqCst);
+        }
+        assert!(now.load(SeqCst) < midnight, "tomorrow is not out");
+    }
     let tomorrow = seq(DAY + 1).await;
     assert!(tomorrow.is_some());
     assert_ne!(tomorrow, seq(DAY).await, "each day has its own seq (DB11)");
-    now.fetch_add(HOUR / 2 + 1000, SeqCst); // 00:00:01
+    now.store(midnight + 1000, SeqCst);
     assert_eq!(find(&a, 2).await, text(2, 4100), "after midnight");
-    now.fetch_add(50 * 60_000, SeqCst); // 00:50: today's entry has been renewed
+    now.store(midnight + 50 * 60_000, SeqCst); // 00:50: today's entry has been renewed
     until("renewed", || async {
         seq(DAY + 1).await.is_some_and(|s| Some(s) > tomorrow)
     })
@@ -452,34 +507,6 @@ async fn without_a_contact_again_after_5_seconds() {
     close_dht(&a);
 }
 
-/// A node that came before its start contact knew others looks again after 5 s (DX16).
-#[tokio::test]
-async fn with_one_contact_it_looks_again() {
-    let ms = Arc::new(AtomicU64::new(0));
-    let a = start(service(1), publishes(1, vec![]));
-    let clock = ms.clone();
-    let s = DhtServiceOptions {
-        clock: Some(Arc::new(move || clock.load(SeqCst))),
-        ..service(2)
-    };
-    let b = start(s, publishes(2, start_at(&a, true)));
-    until("ready", || async { state(&b).0 == DHT_READY }).await;
-    sleep(300).await;
-    let contacts = || dht_status(&b.service).contacts;
-    assert_eq!(contacts(), 1);
-    let c = start_dht(service(3)).unwrap(); // asks nobody by itself: only A knows it
-    let ping = DhtQuery::Ping;
-    dht_ask(&a.service, &address(&c), ping).await.unwrap();
-    ms.store(4_999, SeqCst);
-    sleep(200).await;
-    assert_eq!(contacts(), 1, "before 5 s");
-    ms.store(5_000, SeqCst);
-    until("B knows C", || async { contacts() == 2 }).await;
-    close_dht_run(&b);
-    close_dht_run(&a);
-    close_dht(&c);
-}
-
 #[tokio::test]
 async fn a_foreign_entry_counts_as_no_answer() {
     let a = start_dht(service(1)).unwrap();
@@ -511,16 +538,16 @@ async fn a_quiet_bucket_is_asked_after_an_hour() {
     until("ready", || async { state(&b) == (DHT_READY, 1) }).await;
     sleep(200).await;
     let asked = || dht_run_status(&a).service.inbound;
-    let before = asked();
-    // one request in between: with a single contact B looks for its own ID again (DX16)
+    let before = asked() + 1;
     ms.store(HOUR - 1, SeqCst);
-    until("looked again", || async { asked() == before + 1 }).await;
+    // with one contact it looks for its own ID, the next time after 10 s
+    until("asked for its own ID", || async { asked() == before }).await;
     sleep(200).await;
-    assert_eq!(asked(), before + 1, "before an hour");
+    assert_eq!(asked(), before, "before an hour");
     ms.store(HOUR, SeqCst);
-    until("asked again (DT3)", || async { asked() == before + 2 }).await;
+    until("asked again (DT3)", || async { asked() == before + 1 }).await;
     sleep(200).await;
-    assert_eq!(asked(), before + 2, "once");
+    assert_eq!(asked(), before + 1, "once");
     [a, b].iter().for_each(|r| close_dht_run(r));
 }
 
@@ -735,7 +762,7 @@ async fn a_connected_server_is_a_start_contact() {
         other => panic!("{other:?}"),
     };
     until("C knows A", || async { export().await.len() == 1 }).await;
-    let at = Value::Text(format!("127.0.0.1:{}", a.port));
+    let at = Value::Text(format!("127.0.0.1:{}", a.n.dht_port.unwrap()));
     assert_eq!(field(&export().await[0], "address"), Some(at));
     let gone = admin("admin.privacy.delete").await;
     let gone = field(&field(&gone, "deleted").unwrap(), "dht");

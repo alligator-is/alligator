@@ -20,11 +20,12 @@ use crate::dht_message::{DhtQuery, DhtReply};
 use crate::dht_schedule::{
     DhtSchedule, dht_schedule_changed, dht_schedule_done, dht_schedule_due, dht_start_retry_ms,
 };
-use crate::dht_search::{DHT_SEARCH_WIDTH, dht_bucket_target};
+use crate::dht_search::dht_bucket_target;
 use crate::dht_service::{
     DhtAddress, DhtService, DhtStatus, address_of, clock, close_dht, contact_count, dht_ask,
     dht_forget, dht_reach, dht_status, is_server, keep, lock as lock_service, now, random,
 };
+use crate::dht_table::DhtTableContact;
 use crate::dht_verify::{dht_prune, dht_renew};
 use crate::dial_limits::{Random, system_random};
 use crate::identity::PeerId;
@@ -37,12 +38,18 @@ pub const DHT_TICK: Duration = Duration::from_secs(5);
 pub const DHT_REFRESH_MS: u64 = 3_600_000;
 /// How often `dht.cache` is written.
 pub const DHT_CACHE_EVERY_MS: u64 = 600_000;
-/// So often a new node that knows fewer than `DHT_SEARCH_WIDTH` servers looks for its own ID again.
-pub const DHT_LOOKS: u32 = 7;
 /// With twice as many contacts as last time an entry goes out again, at the earliest after this.
 pub const DHT_GROWN_MS: u64 = 60_000;
 /// Start contacts asked at the same time; as many answers are enough.
 pub const DHT_START_CONTACTS: usize = 8;
+/// With fewer contacts than `DHT_START_CONTACTS` a node looks for its own ID again, first after this.
+pub const DHT_FEW_MS: u64 = 5_000;
+
+/// Waiting time after this many further searches: 5, 10, 20 … s, at most as long as for a quiet
+/// bucket.
+pub fn dht_few_ms(searches: u32) -> u64 {
+    (DHT_FEW_MS << searches.min(20)).min(DHT_REFRESH_MS)
+}
 
 /// No attempt to reach the network is over yet.
 pub const DHT_STARTING: &str = "starting";
@@ -91,10 +98,13 @@ struct RunState {
     sent: u64,
     /// Contacts from `dht.cache`.
     cached: Vec<DhtCached>,
-    /// Attempts in a row without a contact, once ready the searches for more, and when the next
-    /// one is due (clock).
+    /// Attempts in a row without a contact, and when the next one is due (clock).
     fails: u32,
     retry: u64,
+    /// Searches for the own ID since the state is `ready`, because there are few contacts, and when
+    /// the next one is due (clock).
+    few: u32,
+    more: u64,
     /// The role at the last tick.
     server: bool,
     /// When `dht.cache` was written last (clock).
@@ -133,6 +143,8 @@ pub fn start_dht_run(service: Arc<DhtService>, options: DhtRunOptions) -> Arc<Dh
             cached,
             fails: 0,
             retry: at,
+            few: 0,
+            more: 0,
             server: false,
             saved: at,
         }),
@@ -205,9 +217,16 @@ pub fn dht_forget_peer(r: &DhtRun, peer: &PeerId) -> bool {
     known || cached
 }
 
-/// The contact with this peer ID in the table or in `dht.cache` (14.4).
+/// The contact with this peer ID in the table or in `dht.cache` (14.4), replacements included.
 pub fn dht_known_peer(r: &DhtRun, peer: &PeerId) -> Option<DhtCached> {
-    let all = dht_cache_merge(&contacts(r), &lock(r).cached, now(&r.service));
+    let mut all = dht_cache_merge(&contacts(r), &lock(r).cached, now(&r.service));
+    let st = lock_service(&r.service);
+    let table = st.table.buckets.iter();
+    all.extend(
+        table
+            .flat_map(|b| b.contacts.iter().chain(&b.replacements))
+            .map(cached_of),
+    );
     all.into_iter().find(|c| c.peer_id == *peer)
 }
 
@@ -238,7 +257,7 @@ async fn tick(r: &DhtRun) -> bool {
         st.server = server;
         let none = count(s) == 0;
         if none && st.state == DHT_READY {
-            (st.state, st.fails, st.retry) = (DHT_ALONE, 0, clock(s));
+            (st.state, st.retry) = (DHT_ALONE, clock(s));
         }
         (turned, none && clock(s) >= st.retry)
     };
@@ -248,28 +267,31 @@ async fn tick(r: &DhtRun) -> bool {
         st.fails += 1;
         st.retry = clock(s) + dht_start_retry_ms(st.fails);
     }
-    let contacts = count(s);
-    let (fresh, look) = {
+    let known = count(s);
+    let contacts = known > 0;
+    let (fresh, few) = {
         let mut st = lock(r);
-        if contacts == 0 {
+        if !contacts {
             st.state = DHT_ALONE;
         }
-        let ready = st.state == DHT_READY;
-        // a start contact that knew nobody yet could name nobody: it is asked again
-        let few = contacts < DHT_SEARCH_WIDTH && st.fails < DHT_LOOKS;
-        (contacts > 0 && !ready, ready && few && clock(s) >= st.retry)
+        let fresh = contacts && st.state != DHT_READY;
+        // the start contact may have been alone at the first search
+        let few = !fresh && contacts && known < DHT_START_CONTACTS && clock(s) >= st.more;
+        if few {
+            st.few += 1;
+            st.more = clock(s) + dht_few_ms(st.few);
+        }
+        (fresh, few)
     };
-    if fresh || look || (contacts > 0 && turned) {
+    if fresh || few || (contacts && turned) {
         let own = crate::dht_entry::dht_node_id(&s.options.k_net, &s.options.identity.peer_id);
         dht_find(s, &own, None).await;
-        let mut st = lock(r);
-        st.fails = if fresh { 0 } else { st.fails + u32::from(look) };
-        st.retry = clock(s) + dht_start_retry_ms(st.fails + 1);
     }
     if fresh {
         lock_service(s).searched.clear(); // now every bucket with a contact
         let mut st = lock(r);
-        st.state = DHT_READY;
+        (st.state, st.fails) = (DHT_READY, 0);
+        (st.few, st.more) = (0, clock(s) + dht_few_ms(0));
         dht_schedule_changed(&mut st.schedule, now(s), dice(r));
     }
     publish(r).await;
@@ -430,16 +452,19 @@ async fn refresh(r: &DhtRun) -> bool {
     true
 }
 
-fn contacts(r: &DhtRun) -> Vec<DhtCached> {
-    let st = lock_service(&r.service);
-    let all = st.table.buckets.iter().flat_map(|b| &b.contacts);
-    all.map(|c| DhtCached {
+fn cached_of(c: &DhtTableContact) -> DhtCached {
+    DhtCached {
         peer_id: c.node.peer_id.clone(),
         ip: c.node.ip,
         port: c.node.port,
         seen: c.last_seen,
-    })
-    .collect()
+    }
+}
+
+fn contacts(r: &DhtRun) -> Vec<DhtCached> {
+    let st = lock_service(&r.service);
+    let all = st.table.buckets.iter().flat_map(|b| &b.contacts);
+    all.map(cached_of).collect()
 }
 
 /// With `verify`: whoever has no right any more is no start contact either. True: `dht.cache` had

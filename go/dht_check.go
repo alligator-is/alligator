@@ -15,6 +15,7 @@ package alligator
 // as js/src/dht-check.ts and rust/src/dht_check.rs, checked with vectors/dht-check.json.
 
 import (
+	"maps"
 	"slices"
 	"time"
 )
@@ -194,6 +195,12 @@ func DHTCheckDone(c *DHTChecks, key string, ok bool, clockMs int64) {
 func DHTCheckForget(c *DHTChecks, key string) {
 	c.waiting = slices.DeleteFunc(c.waiting, func(e *dhtCheckEntry) bool { return e.key == key })
 	delete(c.failed, key)
+}
+
+// DHTCheckSweep forgets the sources whose failed checks count no more (14.3); nothing else changes
+// by it.
+func DHTCheckSweep(c *DHTChecks, clockMs int64) {
+	maps.DeleteFunc(c.sources, func(_ string, s dhtSourceFails) bool { return clockMs-s.at >= DHTCheckSource.Milliseconds() })
 }
 
 // DHTRenewDue: is it time to check a contact again that was verified at from and is so up to until

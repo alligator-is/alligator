@@ -382,13 +382,13 @@ export async function dhtAsk(s: DhtService, to: DhtAddress, query: DhtQuery, val
 	return r;
 }
 
-/** Removes the contact with this peer ID from the table (14.4); true if there was one. */
+/** Removes the contact with this peer ID from the table, and what `verify` keeps about it (14.4); true if there was any of it. */
 export function dhtForget(s: DhtService, peerId: PeerId): boolean {
 	const id = dhtNodeId(s.options.kNet, peerId);
 	const known = s.table.buckets.some((b) => [...b.contacts, ...b.replacements].some((c) => equalBytes(c.node.id, id)));
-	dhtVerifyForget(s, peerId);
+	const checked = dhtVerifyForget(s, peerId);
 	dhtPing(s, dhtRemove(s.table, id));
-	return known;
+	return known || checked;
 }
 
 function askError(code: DhtAskError): AlligatorError {

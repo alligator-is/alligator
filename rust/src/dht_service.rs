@@ -658,20 +658,20 @@ pub(crate) async fn dht_ask_valid(
     r
 }
 
-/// Removes the contact with this peer ID from the table (14.4); true if there was one. Inside a
-/// tokio runtime.
+/// Removes the contact with this peer ID from the table, and what `"verify"` keeps about it
+/// (14.4); true if there was any of it. Inside a tokio runtime.
 pub fn dht_forget(s: &Arc<DhtService>, peer_id: &PeerId) -> bool {
     let id = dht_node_id(&s.options.k_net, peer_id);
     let (known, next) = {
         let mut st = lock(s);
-        dht_verify_forget(&mut st, peer_id);
+        let checked = dht_verify_forget(&mut st, peer_id);
         let table = &mut st.table;
         let mut all = table.buckets.iter();
         let known = all.any(|b| {
             let mut both = b.contacts.iter().chain(&b.replacements);
             both.any(|c| c.node.id == id)
         });
-        (known, dht_remove(table, &id))
+        (known || checked, dht_remove(table, &id))
     };
     dht_ping(s, next);
     known

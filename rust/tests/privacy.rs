@@ -239,7 +239,21 @@ async fn export_and_deletion() {
     keys.sort();
     assert_eq!(
         keys,
-        ["connections", "invites", "keys", "log", "peer-id", "tokens"]
+        [
+            "attempts",
+            "config",
+            "connections",
+            "devices",
+            "from",
+            "invites",
+            "keys",
+            "log",
+            "peer-id",
+            "records",
+            "reports",
+            "revocations",
+            "tokens"
+        ]
     );
     let mut refs = vec![token_ref(&tx.token), token_ref(&ty.token)];
     refs.sort();

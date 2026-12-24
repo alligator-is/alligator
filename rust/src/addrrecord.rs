@@ -277,3 +277,8 @@ pub fn get_address_record(
     }
     Some((rec.clone(), r.clone()))
 }
+
+/// Removes the record of a peer (deletion, 14.4); `false` if there was none.
+pub fn forget_address_record(b: &mut AddressBook, peer: &PeerId) -> bool {
+    b.entries.remove(&peer.0).is_some()
+}

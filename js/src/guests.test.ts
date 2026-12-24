@@ -184,11 +184,11 @@ test("redeeming over a relay, with and without guests (RF1, RF6)", async (t) => 
 		}
 		assert.equal(await outcome(acceptInvite(b, text(peer(40)))), `503 ${RELAY_REFUSED.absent}`, "nobody with this peer ID is there");
 		let got: Awaited<ReturnType<typeof acceptInvite>> | undefined;
-		for (let i = 0; i < 9 && !got; i++) {
+		for (let i = 0; i < 4 && !got; i++) {
 			// until A holds its reservation
 			got = await acceptInvite(b, text()).catch(async (e) => {
 				assert.equal(fail(e), `503 ${RELAY_REFUSED.absent}`);
-				await sleep(1_100); // longer than the waiting time after a failed setup (VM8)
+				await sleep(1_250 * 2 ** i); // the waiting time after a failed setup is 1, 2, 4 … s, ±20 % (VM8)
 				return undefined;
 			});
 		}

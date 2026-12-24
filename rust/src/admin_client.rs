@@ -251,7 +251,10 @@ pub async fn connect_admin_with(
     Err(last)
 }
 
-/// Value as plain JSON: bytes as `hex:…`, peer IDs (keys `peer-id`, `peer`) in text form.
+/// Keys under which bytes are a peer ID, also in a list (SPEC 11.1, 14.4).
+const PEER_KEYS: [&str; 6] = ["peer-id", "peer", "to", "about", "devices", "lost"];
+
+/// Value as plain JSON: bytes as `hex:…`, peer IDs (under `PEER_KEYS`) in text form.
 /// Object keys end up sorted (serde_json); [`json_text`] keeps their order.
 pub fn plain_json(v: &Value, key: Option<&str>) -> J {
     match v {
@@ -267,14 +270,14 @@ pub fn plain_json(v: &Value, key: Option<&str>) -> J {
         Value::Float(f) => serde_json::Number::from_f64(*f).map_or(J::Null, J::Number),
         Value::Text(s) => J::String(s.clone()),
         Value::Bytes(b) => {
-            if matches!(key, Some("peer-id" | "peer"))
+            if key.is_some_and(|k| PEER_KEYS.contains(&k))
                 && let Ok(p) = parse_peer_id(b)
             {
                 return J::String(peer_id_text(&p));
             }
             J::String(format!("hex:{}", hex(b)))
         }
-        Value::Array(a) => J::Array(a.iter().map(|x| plain_json(x, None)).collect()),
+        Value::Array(a) => J::Array(a.iter().map(|x| plain_json(x, key)).collect()),
         Value::Map(m) => {
             let mut o = serde_json::Map::new();
             for (k, x) in m {
@@ -318,7 +321,7 @@ pub fn json_text_at(v: &Value, key: Option<&str>) -> String {
         Value::Array(a) => format!(
             "[{}]",
             a.iter()
-                .map(|x| json_text_at(x, None))
+                .map(|x| json_text_at(x, key))
                 .collect::<Vec<_>>()
                 .join(",")
         ),

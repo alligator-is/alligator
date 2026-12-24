@@ -2,7 +2,7 @@
 
 use alligator::{
     DhtChecks, create_dht_checks, dht_check_done, dht_check_forget, dht_check_next,
-    dht_check_paused, dht_check_want, dht_renew_due,
+    dht_check_paused, dht_check_sweep, dht_check_want, dht_renew_due,
 };
 use serde_json::{Value, json};
 
@@ -12,16 +12,29 @@ fn vectors() -> Value {
 
 #[test]
 fn whom_to_check_next() {
+    replay(false);
+}
+
+#[test]
+fn forgetting_old_sources_changes_no_answer() {
+    replay(true);
+}
+
+/// `sweep`: before each step the sources that count no more are forgotten (14.3).
+fn replay(sweep: bool) {
     let v = vectors();
     let cases = v["cases"].as_array().unwrap();
     assert!(!cases.is_empty());
     for c in cases {
         let mut s: DhtChecks<String, String> = create_dht_checks();
         for (i, st) in c["steps"].as_array().unwrap().iter().enumerate() {
-            let at = format!("{}, step {i}", c["name"]);
+            let at = format!("{}, step {i}, sweep {sweep}", c["name"]);
             let text = |name: &str| st[name].as_str().unwrap_or_default().to_string();
             let yes = |name: &str| st[name].as_bool().unwrap();
             let clock = st["clock"].as_u64().unwrap_or(0);
+            if sweep {
+                dht_check_sweep(&mut s, clock);
+            }
             match st["event"].as_str().unwrap() {
                 "want" => {
                     let (key, source) = (text("key"), text("source"));
