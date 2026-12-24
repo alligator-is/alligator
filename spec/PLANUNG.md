@@ -6336,7 +6336,7 @@ Entscheid des Nutzers: ein Repository (Monorepo), daraus mehrere Pakete. Bis der
 4. Hinweis zur Stufe in `js/`, `rust/`, `cli/`, `go/` und `README.md`.
 5. Befehle zum Installieren in READMEs, Vorlagen und Anleitungen: Auf npm zeigt `latest` bis 2.0.0 auf das alte 1.2.2, ein bloßes `npm install alligator` holt also den Vorgänger. Es muss `alligator@next` heißen. Bei `cargo install` und `go get` ebenso die Version nennen und nachprüfen.
 6. Probelauf: `npm publish --dry-run`, `npm run check:pack`, `cargo publish --workspace --dry-run`, `interop/new.ts` mit den gepackten Paketen statt mit der Arbeitskopie.
-7. Liste für den Nutzer: Konten, Zwei-Faktor, erste Version jeder Crate von Hand, Trusted Publishing, Umgebung `release` in GitHub, dort auch „Private vulnerability reporting“ einschalten (sonst führt der Link in `SECURITY.md` ins Leere). Veröffentlichen tut nur der Nutzer; eine veröffentlichte Nummer lässt sich nicht noch einmal vergeben.
+7. Liste für den Nutzer: Konten, Zwei-Faktor, erste Version jeder Crate von Hand, Trusted Publishing, Umgebung `release` in GitHub. „Private vulnerability reporting“ ist dort seit 2026-12-25 an, der Link in `SECURITY.md` braucht es. Veröffentlichen tut nur der Nutzer; eine veröffentlichte Nummer lässt sich nicht noch einmal vergeben.
 
 ### CI1 GitHub Actions: prüfen und veröffentlichen (geplant 2026-12-22)
 
