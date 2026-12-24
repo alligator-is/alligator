@@ -6038,6 +6038,10 @@ Entscheid des Nutzers: ein Repository (Monorepo), daraus mehrere Pakete. Bis der
 
 **Entscheid des Nutzers 2026-12-24:** Veröffentlicht werden nur `/` (wie bisher), `/go/` für `go get` und die Fehlerseite; alles andere bleibt offline, bis es eine c/o-Adresse eines Adressdienstes fürs Impressum gibt. GitHub Pages kennt kein Passwort, und eine unverlinkte Seite kann jeder öffnen, der die Adresse kennt. Umgesetzt: `npm run published` (`website/scripts/published.ts`) legt genau diese Seiten ohne Skripte nach `website/published/`, `pages.yml` veröffentlicht nur diesen Ordner und bricht ab, wenn eine der Seiten auf eine andere verweist. Die Vorschau gibt es nur noch auf dem eigenen Rechner (`npm run build`, `npm run serve`, `/preview/`). Der Quelltext der Website liegt weiter offen im Repository. Die READMEs (`js/`, `rust/`, `cli/`, `README.fr.md`, `README.it.md`, `README.es.md`) verwiesen auf Seiten der Vorschau (`/en/start/`, `/en/api/` …) und zeigen jetzt ins Repository; Links auf die Startseite `https://alligator.is` bleiben. Mit der Adresse geht die ganze Website von selbst online: `IMPRESSUM_STREET` nimmt die Zeile „c/o …, Straße Nr.“ auf, eingetragen nur als Repository-Variable. Die Links in den READMEs kommen dann von Hand zurück.
 
+**Entscheid des Nutzers 2026-12-24:** Erst einmal gibt es keine eigene Website, also auch keinen Adressdienst. Der Ordner `website/` bleibt im Repository, online bleiben nur die drei Seiten oben.
+
+Vorschlag, noch nicht entschieden: Die Anleitungen (Einstieg und 11 Beispiele) stehen heute nur in `website/lib/` und `website/content/` und sind auf GitHub nicht als Text lesbar. Ein Skript könnte sie als Markdown nach `docs/` schreiben, aus denselben Quellen wie die Website; die READMEs verweisen dann dorthin. Sinnvoll vor der Alpha.
+
 **Stufen** (vom Nutzer angenommen 2026-12-24):
 
 | Stufe | Version (npm, Crates / Go) | Bedeutung |
