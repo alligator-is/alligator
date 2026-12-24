@@ -756,3 +756,5 @@ Phase 3b (Admin-API, Schritte in PLANUNG.md, Abschnitt 5b):
   im Profil `pq`, bei dem der Schlüssel erst abgerufen und die Verbindung neu aufgebaut wird. SPEC 0.139.
 - Erledigt: Das Relay ist gezeichnet, mit drei Beteiligten: Reservierung, Verbindungswunsch, Annehmen
   und die innere Verbindung, die das Relay nur weiterreicht. SPEC 0.QQQ.
+- Erledigt: Das Padding ist als Balken gezeichnet: `echo("hi")` wächst von 26 auf 82 Byte, eine
+  Nachricht mit 1000 Byte Frames nur von 1018 auf 1042 Byte. SPEC 0.QQQ.

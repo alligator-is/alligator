@@ -1437,6 +1437,19 @@ einzelnen `PAD` verwenden, wenn er genau passt, sonst zuerst einen leeren (3 Byt
 dann einen mit dem Rest; der Inhalt sind Null-Bytes. Empfänger akzeptieren jede
 Aufteilung und jeden Inhalt. Die `PAD`-Frames stehen am Ende der Nachricht.
 
+Zwei Beispiele über TCP, ohne und mit Padding. Kleine Nachrichten wachsen auf 64 Byte Klartext,
+größere nur um wenige Prozent:
+
+```
+echo("hi") in Stufe 0 (26 Byte) | Länge: 2 | CALL: 8 | MAC: 16
+echo("hi") in Stufe 1 (82 Byte) | Länge: 2 | CALL: 8 | PAD: 56 | MAC: 16
+```
+
+```
+1000 Byte Frames in Stufe 0 (1018 Byte) | Länge: 2 | Frames: 1000 | MAC: 16
+1000 Byte Frames in Stufe 1 (1042 Byte) | Länge: 2 | Frames: 1000 | PAD: 24 | MAC: 16
+```
+
 **Stufe 2**: Jede Seite sendet im festen Takt `T` genau eine Noise-Nachricht mit `S` Byte
 Klartext, auch ohne Daten. Frames warten auf den nächsten Takt. Der Klartext hat in
 dieser Stufe ein eigenes Format:

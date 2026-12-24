@@ -6826,5 +6826,7 @@ bleiben sie Text:
   standen schon im Text.
 - Ablauf mit drei bis vier Seiten und ihren Lebenslinien `│` (SPEC 0.QQQ): das Relay in 13.3 mit
   Reservierung, Verbindungswunsch, Annehmen und der inneren Verbindung `◀═══ … ═══▶`.
+- Padding in Stufe 1 als Balken (5.3, SPEC 0.QQQ): `echo("hi")` und 1000 Byte Frames, je ohne und mit
+  `PAD`, nachgerechnet mit Padmé aus 5.3.
 
 Die Übersetzungen bekommen die Balken mit ihrer nächsten Nachführung.
