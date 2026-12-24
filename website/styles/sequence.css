@@ -1,0 +1,127 @@
+/* Sequence sketches of the specification (lib/sequence.ts): two sides, one row per frame. */
+.seq {
+	margin: 1.4em 0;
+	padding: 1rem;
+	background: var(--sunken);
+	border: 1px solid var(--border);
+	border-radius: var(--radius);
+}
+
+.seq-grid {
+	display: grid;
+	grid-template-columns: minmax(4.5rem, 1fr) minmax(10rem, 2.2fr) minmax(4.5rem, 1fr);
+	max-width: 46rem;
+	margin: 0 auto;
+}
+
+.seq-side {
+	padding: 0.35rem 0.5rem;
+	text-align: center;
+	font-weight: 650;
+	color: var(--strong);
+	background: var(--raised);
+	border: 1px solid var(--border-strong);
+	border-radius: var(--radius);
+	overflow-wrap: anywhere;
+}
+
+/* The lane between the two sides: their dotted lines and the arrow of the frame. */
+.seq-lane {
+	position: relative;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	min-height: 3rem;
+	padding: 0.2rem 0.9rem;
+	border-inline: 1.5px dotted var(--border-strong);
+}
+
+.seq-lane::before {
+	content: "";
+	position: absolute;
+	inset-inline: 0;
+	top: 50%;
+	border-top: 1.5px solid var(--muted);
+}
+
+.seq-lane::after {
+	content: "";
+	position: absolute;
+	top: calc(50% - 5px);
+	border: 5px solid transparent;
+}
+
+/* Above the first frame and below the last the dotted lines go on a little, without an arrow. */
+.seq-start,
+.seq-end {
+	min-height: 0.8rem;
+}
+
+.seq-start::before,
+.seq-end::before {
+	content: none;
+}
+
+.seq-to-right::after {
+	right: 0;
+	border-right: 0;
+	border-left: 9px solid var(--muted);
+}
+
+.seq-to-left::after {
+	left: 0;
+	border-left: 0;
+	border-right: 9px solid var(--muted);
+}
+
+.seq-frame {
+	position: relative;
+	z-index: 1;
+	padding: 0.15em 0.75em;
+	font-family: var(--mono);
+	font-size: 0.8rem;
+	color: var(--text);
+	background: var(--raised);
+	border: 1px solid var(--border-strong);
+	border-radius: 999px;
+	white-space: nowrap;
+}
+
+.seq-frame b {
+	font-weight: 600;
+	color: var(--muted);
+}
+
+.seq-call b {
+	color: var(--accent);
+}
+
+.seq-done b {
+	color: #6fd6a8;
+}
+
+.seq-error b {
+	color: #f28b82;
+}
+
+.seq-notify b {
+	color: #8ab4f8;
+}
+
+.seq-note {
+	display: flex;
+	align-items: center;
+	font-size: 0.8rem;
+	line-height: 1.35;
+	color: var(--muted);
+}
+
+.seq-left {
+	justify-content: flex-end;
+	padding-right: 0.6rem;
+	text-align: right;
+}
+
+.seq-right {
+	padding-left: 0.6rem;
+}
