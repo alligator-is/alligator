@@ -29,12 +29,17 @@ export function backoffDelay(failures: number, random: () => number): number {
 	return withJitter(base, random);
 }
 
-/** The error `backoff` with the time left until the next attempt. */
-export type BackoffError = AlligatorError & { retryInMs: number };
+/**
+ * The error `backoff` with the time left until the next attempt. `reason`: why a relay did not
+ * connect at the last one (13.3), if it was in the way.
+ */
+export type BackoffError = AlligatorError & { retryInMs: number; reason?: string };
 
-/** Creates the error `backoff` for a peer that waits `retryInMs` before the next attempt. */
-export function backoffError(retryInMs: number): BackoffError {
-	return Object.assign(alligatorError("backoff", `the last setup failed; next attempt in ${Math.ceil(retryInMs / 1000)} s`), { retryInMs });
+/** Creates the error `backoff` for a peer that waits `retryInMs` before the next attempt; `reason` as in {@link BackoffError}. */
+export function backoffError(retryInMs: number, reason?: string): BackoffError {
+	const why = reason === undefined ? "" : ` (${reason})`;
+	const e = alligatorError("backoff", `the last setup failed${why}; next attempt in ${Math.ceil(retryInMs / 1000)} s`);
+	return Object.assign(e, { retryInMs, ...(reason === undefined ? {} : { reason }) });
 }
 
 /** Concurrent attempts and attempts per target IP of a node (VM17). */

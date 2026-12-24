@@ -96,6 +96,21 @@ func TestBackoffDelays(t *testing.T) {
 	}
 }
 
+// The error repeats what a relay said at the last attempt (RF17).
+func TestBackoffErrorNamesTheRelaysReason(t *testing.T) {
+	plain := &BackoffError{RetryIn: 1500 * time.Millisecond}
+	if got := plain.Error(); got != "alligator: backoff: the last setup failed; next attempt in 2 s" || relayReason(plain) != nil {
+		t.Fatal(got)
+	}
+	told := &BackoffError{RetryIn: 1500 * time.Millisecond, Reason: ErrRelayAbsent}
+	if got := told.Error(); got != "alligator: backoff: the last setup failed (peer not at the relay); next attempt in 2 s" {
+		t.Fatal(got)
+	}
+	if relayReason(told) != ErrRelayAbsent || !errors.Is(told, ErrBackoff) {
+		t.Fatal(relayReason(told))
+	}
+}
+
 func TestBackoffWithoutTrafficDoubledLiftedByHints(t *testing.T) {
 	ctx := context.Background()
 	clock := newTestClock()

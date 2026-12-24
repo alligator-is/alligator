@@ -1,4 +1,4 @@
-# Alligator v2 – Protokoll-Spezifikation (Entwurf 0.129)
+# Alligator v2 – Protokoll-Spezifikation (Entwurf 0.NNN)
 
 Ziel: sicheres Peer-to-Peer-RPC mit **minimalem Traffic**, nativ implementierbar in
 Rust, Go und JS/TS ohne FFI. Nachfolger von Alligator 1.x (secret-handshake +
@@ -3441,7 +3441,8 @@ angenommene, liegen in einem Pool je Peer-ID; welche davon bevorzugt wird, sagt 
   exponentiell (1 s, 2 s, 4 s … höchstens 5 min) mit ±20 % Zufall. Nach einem Erfolg
   beginnt sie wieder bei 1 s. Sie beginnt nach einem gescheiterten Aufbau, nicht nach dem
   Ende einer Verbindung. Solange sie läuft, wählt der Manager diesen Peer nicht: Ein
-  Bedarf bekommt sofort den Fehler `backoff` mit der Restzeit, ohne Netzverkehr. Neue
+  Bedarf bekommt sofort den Fehler `backoff` mit der Restzeit, ohne Netzverkehr; hat beim letzten
+  Versuch ein Relay nicht verbunden, nennt der Fehler auch dessen Grund (13.3, seit 0.NNN). Neue
   Hinweise heben sie auf (seit 0.101): eine Adresse der Anwendung, die beim letzten
   Versuch nicht dabei war, ein Record des Peers mit höherer `seq` oder ein Netzwechsel
   (seit 0.109). Auch jede Verbindung zu diesem Peer beendet sie, gleich welche Seite gewählt
@@ -3699,6 +3700,10 @@ Wählenden, warum. Die Texte sind in allen Implementierungen gleich, und das Ann
 
 Von mehreren gescheiterten Adressen zählt zuerst ein falscher statischer Schlüssel (4.1), dann ein
 solcher Grund, dann alles andere.
+
+Der Grund gilt, bis der nächste Versuch läuft (seit 0.NNN): Wer es während der Wartezeit nach dem
+gescheiterten Aufbau (13.1) noch einmal versucht, bekommt denselben Grund, auch beim Annehmen einer
+Einladung. Scheitert der nächste Versuch an etwas anderem, ist er weg.
 
 ### 13.4 Hole Punching
 
@@ -4844,6 +4849,10 @@ beiden Profilen. Das Relay läuft dabei in Go, Rust und TS:
   Gastes, nach 180 s ebenso; ein neuer Aufruf baut sie wieder auf.
 - Fünf Fehlversuche eines Gastes (verbraucht, falsch, abgelaufen) sperren über das Relay nur weitere
   falsche Codes. Über eine direkte Adresse sperren sie auch einen gültigen.
+
+Im Code geprüft (PLANUNG RF17, 2026-12-24), in allen drei Sprachen gleich, nur auf `127.0.0.1`
+(`guests.test.ts`, `guests_test.go`, `guests.rs`): Wer eine Einladung zweimal gleich nacheinander
+annimmt, bekommt beide Male den Grund des Relays, mit und ohne `guests`.
 
 Im Code geprüft (Phase 4c, Schritt 4c.9, 0.116, 2026-12-23), Abnahme von Phase 4c in der
 Docker-Umgebung aus 4b.6 (`node interop/docker-nat.ts invite`, PLANUNG „Erledigt 4c.9“): 54
@@ -6046,6 +6055,13 @@ present-args    = [[* token-ref]]
 ```
 
 ## Anhang D: Änderungen
+
+### 0.129 → 0.NNN (Grund des Relays auch während der Wartezeit, PLANUNG RF17)
+
+- **13.1, 13.3**: Während der Wartezeit nach einem gescheiterten Aufbau nennt der Fehler `backoff` auch,
+  warum das Relay nicht verbunden hat, und `admin.invites.accept` gibt diesen Grund weiter. Vorher
+  hieß es beim zweiten Versuch `inviting node unreachable`. Betraf alle drei Sprachen.
+- **A.5**: Prüfung.
 
 ### 0.128 → 0.129 (Schutz der DHT: geprüfte Kontakte und getrennte Pfade, PLANUNG 4d.5)
 

@@ -191,11 +191,9 @@ pub async fn accept_invite_with(
         .await
         .map_err(|e| {
             // if only the relay was in the way, B learns the reason (RF6)
-            let known = crate::guests::relay_reason(&e);
-            let text = if known {
-                &e
-            } else {
-                "inviting node unreachable"
+            let text = match crate::guests::relay_reason(&e) {
+                Some(_) => &e,
+                None => "inviting node unreachable",
             };
             call_error(CODE_UNREACHABLE, Some(text))
         })?;

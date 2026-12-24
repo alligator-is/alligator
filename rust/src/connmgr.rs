@@ -27,6 +27,7 @@ use crate::connmgr_keep::keep_tick;
 use crate::connmgr_punch::{auto_punch, punch_close, punch_running};
 use crate::dial_limits::{Random, backoff_delay, system_random};
 use crate::discover::Clock;
+use crate::guests::{RelayRefusal, relay_reason};
 use crate::hold::hold_end;
 use crate::identity::PeerId;
 use crate::pool::{Pool, PoolError, dial_fn, new_pool, pool_all, pool_conns, pool_peek, preferred};
@@ -68,8 +69,9 @@ pub enum ConnectError {
     NoAddress,
     /// no connection within the deadline
     Timeout,
-    /// the last setup failed; the time left until the next attempt (VM8)
-    Backoff(Duration),
+    /// the last setup failed; the time left until the next attempt (VM8), and why a relay did
+    /// not connect at the last one (13.3), if it was in the way
+    Backoff(Duration, Option<RelayRefusal>),
     /// a limit of the node's own connections or attempts (VM17)
     Limit(&'static str),
     Dial(Arc<dyn std::error::Error + Send + Sync>),
@@ -81,11 +83,13 @@ impl std::fmt::Display for ConnectError {
             ConnectError::Closed => write!(f, "node closed"),
             ConnectError::NoAddress => write!(f, "no address known for the peer"),
             ConnectError::Timeout => write!(f, "no connection to the peer in time"),
-            ConnectError::Backoff(d) => write!(
-                f,
-                "the last setup failed; next attempt in {} s",
-                d.as_millis().div_ceil(1000)
-            ),
+            ConnectError::Backoff(d, why) => {
+                write!(f, "the last setup failed")?;
+                if let Some(why) = why {
+                    write!(f, " ({why})")?;
+                }
+                write!(f, "; next attempt in {} s", d.as_millis().div_ceil(1000))
+            }
             ConnectError::Limit(m) => write!(f, "{m}"),
             ConnectError::Dial(e) => write!(f, "{e}"),
         }
@@ -133,6 +137,8 @@ pub struct Backoff {
     pub until: u64,
     pub hints: HashSet<Vec<u8>>,
     pub seq: Option<u64>,
+    /// what a relay said at the last attempt (RF17)
+    pub reason: Option<RelayRefusal>,
     /// reports `idle` once the waiting time is over
     pub timer: Option<tokio::task::AbortHandle>,
 }
@@ -228,8 +234,14 @@ pub(crate) fn waiting(m: &Manager, peer: &PeerId) -> Option<Duration> {
         .map(|b| Duration::from_millis(b.until - now))
 }
 
-/// After a failed setup: wait twice as long as last time (VM8).
-pub(crate) fn failed(m: &Arc<Manager>, peer: &PeerId, hints: &[Vec<u8>]) {
+/// After a failed setup: wait twice as long as last time (VM8); `reason`: what a relay said
+/// (RF17).
+pub(crate) fn failed(
+    m: &Arc<Manager>,
+    peer: &PeerId,
+    hints: &[Vec<u8>],
+    reason: Option<RelayRefusal>,
+) {
     let seq = (m.seq_of)(peer);
     let now = (m.now)();
     let mut g = m.backoff.lock().unwrap();
@@ -276,6 +288,7 @@ pub(crate) fn failed(m: &Arc<Manager>, peer: &PeerId, hints: &[Vec<u8>]) {
             until: now + delay.as_millis() as u64,
             hints: known,
             seq,
+            reason,
             timer,
         },
     );
@@ -472,9 +485,8 @@ pub(crate) async fn connect_with(
                         // during a waiting time: an error at once, without network traffic
                         // (VM3, VM8)
                         if !new_hints(b, &o.addrs, seq) {
-                            return Err(ConnectError::Backoff(Duration::from_millis(
-                                b.until - now,
-                            )));
+                            let left = Duration::from_millis(b.until - now);
+                            return Err(ConnectError::Backoff(left, b.reason));
                         }
                         // new hints: back to 1 s
                         if let Some(t) = g.remove(peer).and_then(|b| b.timer) {
@@ -503,7 +515,7 @@ pub(crate) async fn connect_with(
             if let Err(e) = &r {
                 let closed = m.pool.state.lock().unwrap().closed;
                 if !closed && !matches!(e, ConnectError::Limit(_) | ConnectError::Closed) {
-                    failed(m, peer, &o.addrs);
+                    failed(m, peer, &o.addrs, relay_reason(&e.to_string()));
                 }
             }
             drop(guard);

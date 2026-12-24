@@ -219,7 +219,11 @@ fn dial_partser(p: Arc<crate::punch::NodeParts>) -> crate::invites::InviteDial {
             };
             crate::connmgr::manager_connect(&p.mgr, &peer, &o)
                 .await
-                .map_err(|e| e.to_string())
+                .map_err(|e| match e {
+                    // during the waiting time the reason of the last attempt (RF17)
+                    ConnectError::Backoff(_, Some(why)) => why.to_string(),
+                    e => e.to_string(),
+                })
         })
     })
 }

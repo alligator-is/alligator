@@ -371,9 +371,12 @@ async fn redeem_over_a_relay() {
             accept_invite(&b, &new_invite(&a_dir, to, &relay, None), None).await
         };
         let absent = format!("503 {}", RelayRefusal::Absent);
+        // the second time within the waiting time after the first (VM8): the same reason (RF17)
         if guests {
-            let got = text_of(accept(peer(40)).await);
-            assert_eq!(got, absent, "nobody with this peer ID is there");
+            for at in ["dialed", "waiting"] {
+                let got = text_of(accept(peer(40)).await);
+                assert_eq!(got, absent, "nobody with this peer ID is there, {at}");
+            }
             let mut left = 9;
             let got = loop {
                 // until A holds its reservation
@@ -383,13 +386,15 @@ async fn redeem_over_a_relay() {
                 }
                 left -= 1;
                 assert!(left > 0, "A holds no reservation");
-                // longer than the waiting time after a failed setup (VM8)
+                // the waiting time after a failed setup may still run (VM8, ±20 %)
                 tokio::time::sleep(Duration::from_millis(1100)).await;
             };
             assert_eq!(echoes(&got.conn, Value::Text("hi".into())).await, "ok");
         } else {
-            let got = text_of(accept(&a.peer_id).await);
-            assert_eq!(got, format!("503 {}", RelayRefusal::Guests));
+            for at in ["dialed", "waiting"] {
+                let got = text_of(accept(&a.peer_id).await);
+                assert_eq!(got, format!("503 {}", RelayRefusal::Guests), "{at}");
+            }
         }
         for n in [&b, &a, &r] {
             close_node(n);

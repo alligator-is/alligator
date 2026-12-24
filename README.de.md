@@ -701,3 +701,5 @@ Phase 3b (Admin-API, Schritte in PLANUNG.md, Abschnitt 5b):
   `"paths": 3` läuft jede Suche auf drei getrennten Pfaden, damit ein Angreifer nicht die ganze Suche
   umlenkt. `alligator node status` und die App zeigen geprüfte Kontakte. Geprüft mit 12 Servern in drei
   Sprachen und 12 Angreifern auf Loopback. Die Abnahme in Docker folgt (4d.6). SPEC 0.129.
+- Erledigt: Wer eine Einladung gleich nach einem Fehlschlag noch einmal annimmt, erfährt wieder den Grund
+  des Relays statt nur „nicht erreichbar“ (RF17). SPEC 0.NNN.

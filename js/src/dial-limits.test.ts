@@ -8,8 +8,9 @@ import { test } from "node:test";
 import { createAddressRecord } from "./addrrecord.ts";
 import type { TokenBundle } from "./authorizer.ts";
 import type { PeerState } from "./connmgr.ts";
-import { BACKOFF_MAX_MS, backoffDelay, type BackoffError } from "./dial-limits.ts";
+import { BACKOFF_MAX_MS, backoffDelay, backoffError, type BackoffError } from "./dial-limits.ts";
 import { isAlligatorError } from "./errors.ts";
+import { RELAY_REFUSED, relayReason } from "./guests.ts";
 import { createIdentity, type PeerId } from "./identity.ts";
 import { parseMultiaddr } from "./multiaddr.ts";
 import { heldDir, saveHeld } from "./node.ts";
@@ -68,6 +69,16 @@ test("waiting times 1, 2, 4 … 300 s with ±20 % (VM8)", () => {
 		assert.equal(backoffDelay(n, () => 0), base * 0.8);
 		assert.ok(backoffDelay(n, () => 0.999999) <= base * 1.2 && backoffDelay(n, () => 0.999999) > base * 1.19);
 	}
+});
+
+test("the error repeats what a relay said at the last attempt (RF17)", () => {
+	const plain = backoffError(1500);
+	assert.equal(plain.message, "the last setup failed; next attempt in 2 s");
+	assert.equal(relayReason(plain), undefined);
+	const told = backoffError(1500, RELAY_REFUSED.absent);
+	assert.equal(told.message, "the last setup failed (peer not at the relay); next attempt in 2 s");
+	assert.equal(relayReason(told), RELAY_REFUSED.absent);
+	assert.ok(isAlligatorError(told, "backoff"));
 });
 
 test("backoff without network traffic; doubled; new hints lift it (VM3, VM8)", async (t) => {

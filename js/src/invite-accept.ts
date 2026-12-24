@@ -10,7 +10,7 @@ import { addToken, checkForeignToken, type TokenBundle } from "./authorizer.ts";
 import { equalBytes } from "./bytes.ts";
 import { CODE } from "./callstate.ts";
 import type { Value } from "./cbor.ts";
-import { isAlligatorError, RELAY_ERROR } from "./errors.ts";
+import { relayReason } from "./guests.ts";
 import type { PeerId } from "./identity.ts";
 import { INVITE_CODE_LEN, INVITE_DEVICE, INVITE_MUTUAL, INVITE_VALID_S, inviteCodeHash, inviteSas, parseInvite, type Invite, MAX_INVITE_GROUPS } from "./invite.ts";
 import { METHOD } from "./manifest.ts";
@@ -113,8 +113,8 @@ export async function acceptInviteWith(o: InviteAcceptor, text: string, opts: In
 	try {
 		conn = await o.dial(inv.peerId, inv.addrs, signal);
 	} catch (e) {
-		// if only the relay was in the way, its reason (RF6)
-		throw callError(CODE.unreachable, isAlligatorError(e, RELAY_ERROR) ? e.message : "inviting node unreachable");
+		// if only the relay was in the way, its reason (RF6), also during the waiting time after it (RF17)
+		throw callError(CODE.unreachable, relayReason(e) ?? "inviting node unreachable");
 	}
 	const nowS = Math.floor(Date.now() / 1000);
 	const back = groups && inv.flags & INVITE_MUTUAL ? await backToken(n, inv.peerId, groups, sas, nowS, device) : undefined;

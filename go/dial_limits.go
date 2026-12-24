@@ -39,12 +39,22 @@ var ErrLimit = errors.New("alligator: limit")
 // BackoffError is the error backoff with the time left until the next attempt.
 type BackoffError struct {
 	RetryIn time.Duration
+	// Reason: why a relay did not connect at the last attempt (13.3), e.g. ErrRelayAbsent; nil
+	// if no relay was in the way.
+	Reason error
 }
 
-// Error names ErrBackoff and the seconds until the next attempt.
+// Error names ErrBackoff, the reason and the seconds until the next attempt.
 func (e *BackoffError) Error() string {
-	return fmt.Sprintf("%v: the last setup failed; next attempt in %d s", ErrBackoff, int64(math.Ceil(e.RetryIn.Seconds())))
+	why := ""
+	if e.Reason != nil {
+		why = fmt.Sprintf(" (%v)", e.Reason)
+	}
+	return fmt.Sprintf("%v: the last setup failed%s; next attempt in %d s", ErrBackoff, why, int64(math.Ceil(e.RetryIn.Seconds())))
 }
+
+// Unwrap makes errors.Is find the reason of the relay.
+func (e *BackoffError) Unwrap() error { return e.Reason }
 
 // Is makes errors.Is(err, ErrBackoff) true.
 func (e *BackoffError) Is(target error) bool { return target == ErrBackoff }

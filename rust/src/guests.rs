@@ -71,15 +71,15 @@ impl std::fmt::Display for RelayRefusal {
     }
 }
 
-/// Is this text of a failed connection the reason of a relay (RF6)?
-pub(crate) fn relay_reason(text: &str) -> bool {
+/// The reason of a relay in this text of a failed connection (RF6), `None` if none was in the way.
+pub(crate) fn relay_reason(text: &str) -> Option<RelayRefusal> {
     [
         RelayRefusal::Guests,
         RelayRefusal::Busy,
         RelayRefusal::Absent,
     ]
-    .iter()
-    .any(|r| r.to_string() == text)
+    .into_iter()
+    .find(|r| r.to_string() == text)
 }
 
 /// What a caller knows about its `node.relay.connect` when the setup failed.

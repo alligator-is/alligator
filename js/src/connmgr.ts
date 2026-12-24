@@ -20,6 +20,7 @@ import type { Value } from "./cbor.ts";
 import { backoffDelay, backoffError, BACKOFF_MIN_MS, withJitter } from "./dial-limits.ts";
 import { openHold, type Hold } from "./hold.ts";
 import { alligatorError, isAlligatorError } from "./errors.ts";
+import { relayReason } from "./guests.ts";
 import type { PeerId } from "./identity.ts";
 import { createPool, poolAdd, poolAll, poolConns, poolPeek, probeConn, relayedConn, type Pool } from "./pool.ts";
 import { monotonicNow } from "./clock.ts";
@@ -93,8 +94,11 @@ export type Manager = {
  */
 export type Kept = { peer: PeerId; hints: Uint8Array[]; hold?: Hold; retry?: ReturnType<typeof setTimeout>; lost?: boolean };
 
-/** Waiting time of a peer (VM8): failures in a row, until when, and what was known then. */
-export type Backoff = { failures: number; until: number; hints: Set<string>; seq?: number; timer?: ReturnType<typeof setTimeout> };
+/**
+ * Waiting time of a peer (VM8): failures in a row, until when, what was known then, and what a
+ * relay said at the last attempt (RF17).
+ */
+export type Backoff = { failures: number; until: number; hints: Set<string>; seq?: number; reason?: string; timer?: ReturnType<typeof setTimeout> };
 
 export type ManagerOptions = { onPeer?: Manager["onPeer"]; now?: () => number; random?: () => number; seqOf?: Manager["seqOf"]; search?: boolean; punch?: Manager["punch"] };
 
@@ -127,15 +131,15 @@ function waiting(m: Manager, key: string): Backoff | undefined {
 	return b && m.now() < b.until ? b : undefined;
 }
 
-/** After a failed setup: wait twice as long as last time (VM8). */
-function failed(m: Manager, peer: PeerId, hints: Uint8Array[]): void {
+/** After a failed setup: wait twice as long as last time (VM8); `reason`: what a relay said (RF17). */
+function failed(m: Manager, peer: PeerId, hints: Uint8Array[], reason?: string): void {
 	const key = toHex(peer);
 	const old = m.backoff.get(key);
 	clearTimeout(old?.timer);
 	const failures = (old?.failures ?? 0) + 1;
 	const delay = backoffDelay(failures, m.random);
 	const seq = m.seqOf(peer);
-	const b: Backoff = { failures, until: m.now() + delay, hints: new Set([...(old?.hints ?? []), ...hints.map(toHex)]), ...(seq !== undefined ? { seq } : {}) };
+	const b: Backoff = { failures, until: m.now() + delay, hints: new Set([...(old?.hints ?? []), ...hints.map(toHex)]), ...(seq !== undefined ? { seq } : {}), ...(reason !== undefined ? { reason } : {}) };
 	// report idle once the waiting time is over (without kept peers nothing else happens); a
 	// timer that comes before it by the clock (set back, CI13) waits for the rest
 	const fire = () => {
@@ -402,14 +406,14 @@ async function connectWith(m: Manager, peer: PeerId, o: ConnectOptions, how: Dia
 		const hints = o.addrs ?? [];
 		const b = waiting(m, key);
 		// during a waiting time: an error at once, without network traffic (VM3, VM8)
-		if (b && !newHints(m, peer, b, hints)) throw backoffError(b.until - m.now());
+		if (b && !newHints(m, peer, b, hints)) throw backoffError(b.until - m.now(), b.reason);
 		if (b) succeeded(m, key); // new hints: back to 1 s
 		const signal = AbortSignal.any([AbortSignal.timeout(o.timeoutMs ?? CONNECT_TIMEOUT_MS), ...(o.signal ? [o.signal] : [])]);
 		p = m.dial(peer, hints, signal, how).then(
 			(c) => c,
 			(e: unknown) => {
 				// aborted by the caller: no failure of the peer
-				if (!o.signal?.aborted && !m.pool.closed && !isAlligatorError(e, "limit")) failed(m, peer, hints);
+				if (!o.signal?.aborted && !m.pool.closed && !isAlligatorError(e, "limit")) failed(m, peer, hints, relayReason(e));
 				throw e;
 			},
 		).finally(() => {

@@ -280,7 +280,7 @@ async fn net_change_ends_waiting_reports_idle_and_asks_mdns_again() {
     no_address(node_connect(&a.n, &x, &o).await);
     assert_eq!(asked.load(Ordering::SeqCst), 1);
     let r = node_connect(&a.n, &x, &o).await;
-    assert!(matches!(r, Err(ConnectError::Backoff(_))), "{:?}", r.err());
+    assert!(matches!(r, Err(ConnectError::Backoff(..))), "{:?}", r.err());
     assert_eq!(asked.load(Ordering::SeqCst), 1, "waits without traffic");
     assert_eq!(states.lock().unwrap().last().unwrap(), PEER_BACKOFF);
     // a network change
