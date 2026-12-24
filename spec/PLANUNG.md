@@ -6040,6 +6040,36 @@ zugleich über dieselbe Verbindung. „Zuverlässig“ ist wie heute, „schnell
 
 Neue Pakete (QUIC in Go und Rust) erst nach Rückfrage beim Nutzer (A.3).
 
+### GS Gruppenschlüssel, der sich selbst erneuert (angenommen 2026-12-24, eigene Phase nach der Alpha)
+
+**Entscheid des Nutzers 2026-12-24:** Er wird gebaut, nach der ersten Alpha. In AK stand er zuerst als zu
+aufwendig unter den Alternativen. Verbreitet sich aber eine App mit vielen Benutzern, z. B. eine für
+Teams, kommen und gehen dort ständig Leute, und niemand wechselt den `appKey` jedes Mal von Hand auf
+allen Geräten.
+
+**Was er bringt:** Wer gegangen ist oder sein Gerät verloren hat, findet die Knoten von selbst nicht mehr
+und sieht nicht mehr, wann sie laufen. Aufrufen kann er schon heute nichts mehr, sobald sein Token
+widerrufen ist. Bis dahin hilft ein eigenes Netz je Firma oder Team: Ein Wechsel trifft dann nur wenige
+Geräte.
+
+**Baut auf** AK (`appKeyFile`: der Schlüssel steht in einer eigenen Datei) und OF4 (alter und neuer
+Schlüssel gelten eine Zeit lang nebeneinander).
+
+**Vor dem Bau zu entscheiden** (mit dem Nutzer, erst nach der Alpha):
+
+| Nr. | Frage |
+|---|---|
+| GS1 | Wer darf erneuern: nur der Root, eine Gruppe oder jedes eigene Gerät? |
+| GS2 | Wann: nur wenn jemand ausgeschlossen wird, oder auch in festen Abständen? |
+| GS3 | Wie lange gilt der alte Schlüssel daneben weiter? |
+| GS4 | Wie kommt ein Gerät wieder hinein, das länger weg war als diese Zeit? |
+| GS5 | Welcher Schlüssel gilt, wenn zwei zugleich erneuern oder das Netz gerade geteilt ist? |
+| GS6 | Eigenes Verfahren oder ein vorhandenes für Gruppen (z. B. MLS, RFC 9420)? Neue Pakete nur nach Rückfrage (A.3). |
+
+**Umfang (grobe Schätzung):** 5 bis 6 Schritte: Regeln in der SPEC, TS, Go und Rust mit Vektoren, Befehl,
+App, Tests mit Geräten, die lange weg waren. Vor der Freigabe eine Prüfung von außen, wie bei Biscuit,
+Post-Quanten und Noise.
+
 ### OF Offene Punkte ohne eigenen Abschnitt (2026-12-22)
 
 | Nr. | Punkt | Vorschlag |
@@ -6053,6 +6083,7 @@ Neue Pakete (QUIC in Go und Rust) erst nach Rückfrage beim Nutzer (A.3).
 | OF7 | **WebSocket und Proxy nur in `node.json`**: `ws.origins`, `ws.trustedProxies`, `ws.tls` und `proxy` lassen sich in der App nicht einstellen. | Abschnitt „Erreichbarkeit“ in den Knoten-Einstellungen; Zertifikat über den Dateidialog, Prüfung wie beim Start. |
 | OF8 | **Schnittstellen in Rust ohne Paket** (4f.7): Der Netzwechsel liest in Rust nur die Quelladressen, die das System für LAN (mDNS-Gruppe) und Internet über IPv4 und IPv6 wählt; TS und Go lesen alle Schnittstellen. Ein Wechsel auf einer Schnittstelle ohne Standardweg (zweite Netzkarte, Docker-Brücke) bleibt in Rust unbemerkt; mDNS-Antworten in Rust melden ebenso nur diese Adressen. | Reicht für den Netzwechsel (neues WLAN, neue IP, Netz weg, VPN). Wenn mehr gewünscht ist: `if-addrs` (klein, nur Adressen) in A.3 aufnehmen und in `netwatch.rs` und `local_ips` nutzen. Entscheidung des Nutzers. |
 | OF9 | **Falsches 403 unter Last** (SPEC 9.2, A.5): Dauert die Prüfung der Rechte zweimal länger als `datalogTimeMs` (5 ms Wanduhr-Zeit), lehnt der Knoten mit `403` ab. Der Aufrufer sieht ein fehlendes Recht, wo der Rechner nur ausgelastet war, z. B. in `alligator dev`, während ein Service baut. In den Tests kam es 2026-12-23 einmal vor und ließ sich nicht wiederholen; 4f.8 sah es auch einmal und maß mit gedrosselter CPU 85 ms statt höchstens 1 ms (4f.8, Befund 15). | Statt `403` einen Code, der zum Wiederholen einlädt (`429` oder `503`), dazu ein eigener Grund im Audit-Log; das ändert SPEC 8.5 und alle drei Sprachen. Oder nur in `dev` eine größere Grenze eintragen. |
+| OF10 | **Gruppenschlüssel für große Netze** (2026-12-24): In einer verbreiteten App, z. B. einer für Teams, kommen und gehen ständig Leute; niemand wechselt den `appKey` dann jedes Mal von Hand (OF4). | **Entschieden**: eigene Phase nach der Alpha, siehe GS. |
 
 ### PM Port-Mapping in TS und Go ohne Paket (erledigt 2026-12-23, SPEC 0.123)
 
@@ -6920,7 +6951,7 @@ Abschnitt 69). Methoden aufrufen kann er nicht.
 | Möglichkeit | Warum nicht (allein) |
 |---|---|
 | Nur Ausweise je Gerät, kein gemeinsamer Schlüssel | Die Ausweise gibt es schon (Tokens, geschlossener Modus). Ohne gemeinsamen Schlüssel müsste ein Knoten Fremden antworten, und mDNS, pkarr und DHT hätten nichts, womit sie die Peer-ID verdecken. |
-| Gruppenschlüssel, der sich selbst erneuert (wie in Gruppenchats) | Ausgeschlossene Geräte verlören ihn von selbst. Dafür braucht es eine Reihenfolge der Änderungen für alle und einen Weg für Geräte, die lange offline waren. Zu viel Aufwand für diesen Nutzen; OF4 (von Hand gewechselt, mit Übergangszeit) reicht zuerst. |
+| Gruppenschlüssel, der sich selbst erneuert (wie in Gruppenchats) | Ausgeschlossene Geräte verlören ihn von selbst. Dafür braucht es eine Reihenfolge der Änderungen für alle und einen Weg für Geräte, die lange offline waren. Zu viel Aufwand für diesen Nutzen; OF4 (von Hand gewechselt, mit Übergangszeit) reicht zuerst. Für große Netze kommt er nach der Alpha als eigene Phase (GS). |
 
 **Festlegungen (Vorschlag vom Nutzer angenommen 2026-12-23):**
 
