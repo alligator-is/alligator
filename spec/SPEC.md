@@ -1,4 +1,4 @@
-# Alligator v2 – Protokoll-Spezifikation (Entwurf 0.137)
+# Alligator v2 – Protokoll-Spezifikation (Entwurf 0.139)
 
 Ziel: sicheres Peer-to-Peer-RPC mit **minimalem Traffic**, nativ implementierbar in
 Rust, Go und JS/TS ohne FFI. Nachfolger von Alligator 1.x (secret-handshake +
@@ -52,6 +52,11 @@ Kompatibilität mit den bisherigen Alligator-Schlüsseln und -Adressen ist **kei
   |---|---|---|
   | `classic` | `0xED 0x01` (Multicodec ed25519-pub) ‖ Ed25519-Public-Key | 34 Byte |
   | `pq` | `0x81 0x80 0xC0 0x01` (varint, Multicodec `0x300001`) ‖ Ed25519-Public-Key ‖ BLAKE2s-256(ML-KEM-`ek`) | 68 Byte |
+
+  ```
+  Peer-ID classic (34 Byte) | Präfix (0xED 0x01): 2 | Ed25519-Public-Key: 32
+  Peer-ID pq (68 Byte) | Präfix (0x81 0x80 0xC0 0x01): 4 | Ed25519-Public-Key: 32 | BLAKE2s-256(ML-KEM-ek): 32
+  ```
 
   - Der Code `0x300001` liegt im Private-Use-Bereich der Multicodec-Tabelle und gilt
     dauerhaft.
@@ -1066,6 +1071,16 @@ Prologue : "alligator/2" ‖ 0x00 ‖ UTF-8(profil) ‖ 0x00 ‖ UTF-8(appKey)
   <- e, ee, se      + HELLO_R   (2. Nachricht)
 ```
 
+Als Ablauf bis zum ersten Aufruf:
+
+```
+Initiator                                  Responder
+HELLO_I e, es, s, ss     ──────────▶  (prüft die Peer-ID)
+                         ◀──────────  HELLO_R e, ee, se   (Verbindung steht nach 1 Round Trip)
+CALL [1,5,8,["hi"]]      ──────────▶  (weiß erst jetzt, dass der Initiator live ist)
+                         ◀──────────  DONE [3,5,"hi"]
+```
+
 - Der `appKey` trennt Netze voneinander. Ein falscher `appKey` oder ein anderes Profil
   lässt bereits die erste Nachricht scheitern.
 - Nach 1 Round Trip sind beide Seiten authentifiziert, und es gibt Forward Secrecy.
@@ -1208,6 +1223,19 @@ HELLO_R = [features, manifest-hash, [* token-ref],
   `ek-r`, dann `static-ek-i`). Verlangt der Responder danach noch einen Neuaufbau, ist
   das ein Verbindungsfehler (5.1).
 
+Erster Kontakt, keine Seite kennt den statischen Schlüssel der anderen (in den HELLOs nur die
+ML-KEM-Felder; zusammen 9632 Byte, siehe Größe unten):
+
+```
+Initiator                                          Responder
+HELLO_I kem-ek, kem-ct-r = null        ──────────▶  (nur Abruf des Schlüssels)
+                                       ◀──────────  HELLO_R kem-ct, static-ek-r   (prüft static-ek-r gegen die Peer-ID und speichert ihn)
+                       ┄┄┄ Responder schließt, Initiator baut neu auf ┄┄┄
+HELLO_I kem-ek, kem-ct-r, static-ek-i  ──────────▶  (prüft static-ek-i gegen die Peer-ID)
+                                       ◀──────────  HELLO_R kem-ct, kem-ct-i
+CALL [1,5,8,["hi"]]                    ──────────▶
+```
+
 **Sicherheit**
 
 - **Responder authentisiert**: Die Transport-Schlüssel hängen an `ss-r`, und `ss-r`
@@ -1234,6 +1262,13 @@ HELLO_R = [features, manifest-hash, [* token-ref],
 | Beide statischen Schlüssel bekannt (Normalfall) | 2465 | 2251 | **4720 Byte** |
 | Erster Kontakt, `ek-r` aus Record/Ticket, `static-ek-i` mitgesendet | 3651 | 2251 | **5906 Byte** |
 | Erster Kontakt ohne `ek-r`: Abruf und Neuaufbau (2 RTT mehr) | | | **9632 Byte** |
+
+Im Vergleich mit `classic` (Abschnitt 4), beide statischen Schlüssel bekannt, ohne Tokens:
+
+```
+classic (222 Byte) | Nachricht 1: 151 | Nachricht 2: 67 | Längenpräfixe: 4
+pq (4720 Byte) | Nachricht 1: 2465 | Nachricht 2: 2251 | Längenpräfixe: 4
+```
 
 **Warum so**: Noise-HFS ist in den verbreiteten Bibliotheken nicht verfügbar (Go
 `flynn/noise`) oder nur mit dem alten Kyber (Rust `snow`). Diese Lösung funktioniert
@@ -1262,7 +1297,12 @@ und braucht bei Peers keine PQ-Signaturen.
   nacheinander sendet und dabei jeweils nur auf das Senden wartet: Solange Credits da
   sind und nichts vom Netz kommt, gehen sie zusammen hinaus. In JavaScript reicht
   dafür ein Microtask nicht (zwischen zwei `await` liegen nur Microtasks); geleert wird
-  z. B. mit `setImmediate`.
+  z. B. mit `setImmediate`. Über TCP und ohne Padding (Metadaten-Stufe 0, 5.3):
+
+  ```
+  echo("hi") allein (26 Byte) | Länge: 2 | CALL: 8 | MAC: 16
+  drei Aufrufe gebündelt (42 Byte) | Länge: 2 | CALL: 8 | CALL: 8 | CALL: 8 | MAC: 16
+  ```
 - Es gibt **kein Keepalive bzw. Ping im Protokoll**. Lebendigkeit ergibt sich aus dem
   Transport (TCP-/QUIC-Keepalive, Idle-Timeout). Ein Leerlauf erzeugt 0 Byte.
   Verbindungen SOLLEN nach einem Idle-Timeout geschlossen und bei Bedarf neu
@@ -1593,7 +1633,12 @@ PAD    = [6, bytes]          ; wird ignoriert (Abschnitt 5.3)
   Streams.
 - Der genaue Zustandsautomat beider Seiten steht in Anhang E.
 
-Beispiel `echo("hi")`: `CALL [1,5,8,["hi"]]` = 8 Byte, `DONE [3,5,"hi"]` = 6 Byte.
+Beispiel `echo("hi")`: `CALL [1,5,8,["hi"]]` = 8 Byte, `DONE [3,5,"hi"]` = 6 Byte. In CBOR:
+
+```
+CALL [1,5,8,["hi"]] (8 Byte) | Array-Kopf: 1 | Typ (1): 1 | ID (5): 1 | Methode (8): 1 | Argumente (["hi"]): 4
+DONE [3,5,"hi"] (6 Byte) | Array-Kopf: 1 | Typ (3): 1 | ID (5): 1 | Ergebnis ("hi"): 3
+```
 
 Ablauf eines Abbruchs:
 

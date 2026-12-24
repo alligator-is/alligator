@@ -749,3 +749,8 @@ Phase 3b (Admin-API, Schritte in PLANUNG.md, Abschnitt 5b):
 - Erledigt: Anhang D der Spezifikation, die Liste aller Entwürfe mit rund 1.500 Zeilen, ist gestrichen.
   Was sich je Entwurf ändert, steht in der Git-Historie; ab Version 2.0.0 kommt dort eine kurze Liste je
   Version hin. SPEC 0.137.
+- Erledigt: Die Spezifikation hat auf der Website Grafiken. Der Ablauf eines Abbruchs ist gezeichnet statt
+  als Text, und der Byte-Aufbau von Peer-ID, Handshake, Paket und Frames erscheint als Balken, so breit wie
+  die Bytes. Auf GitHub bleibt es Text. SPEC 0.138.
+- Erledigt: Auch der Handshake ist gezeichnet, einmal bis zum ersten Aufruf und einmal der erste Kontakt
+  im Profil `pq`, bei dem der Schlüssel erst abgerufen und die Verbindung neu aufgebaut wird. SPEC 0.139.

@@ -1,6 +1,7 @@
 import { existsSync, readFileSync } from "node:fs"
 import { join } from "node:path"
 import { Marked, type Token, type Tokens } from "marked"
+import { bytesHtml } from "./bytes"
 import { sequenceHtml } from "./sequence"
 import { createSlugger } from "./slug"
 
@@ -64,9 +65,10 @@ function createMarked(id: (text: string) => string): Marked {
 			heading(token) {
 				return `<h${token.depth} id="${id(plain(token.tokens))}">${this.parser.parseInline(token.tokens)}</h${token.depth}>\n`
 			},
-			// A sequence sketch (lib/sequence.ts) becomes a drawing; other code stays a code block.
+			// A sequence sketch (lib/sequence.ts) or a byte layout (lib/bytes.ts) becomes a drawing;
+			// other code stays a code block.
 			code(token) {
-				return (!token.lang && sequenceHtml(token.text)) || false
+				return (!token.lang && (sequenceHtml(token.text) ?? bytesHtml(token.text))) || false
 			},
 			// The specification has no HTML of its own: show `<…>` as text.
 			html(token) {
