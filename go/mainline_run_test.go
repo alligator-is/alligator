@@ -625,14 +625,16 @@ func TestMainlineLoopbackAsksOnlyLoopback(t *testing.T) {
 	w := mainlineNetwork(t, 3)
 	far := net.IP{203, 0, 113, 9}
 	named := append(append(bytes.Repeat([]byte{5}, 20), far...), 26, 225)
-	for _, f := range w.nodes {
-		f.answer = func(q string, r map[string]any) any {
-			if list, ok := r["nodes"].([]byte); ok {
-				r["nodes"] = append(slices.Clone(named), list...)
+	w.with(func() {
+		for _, f := range w.nodes {
+			f.answer = func(q string, r map[string]any) any {
+				if list, ok := r["nodes"].([]byte); ok {
+					r["nodes"] = append(slices.Clone(named), list...)
+				}
+				return r
 			}
-			return r
 		}
-	}
+	})
 	cache := filepath.Join(t.TempDir(), MainlineCacheFile)
 	if err := SaveDHTCache(cache, []DHTCached{{PeerID: PeerID(bytes.Repeat([]byte{6}, 20)), IP: far, Port: 6881, Seen: uint64(time.Now().UnixMilli())}}); err != nil {
 		t.Fatal(err)
