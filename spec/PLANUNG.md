@@ -6033,9 +6033,9 @@ Entscheid des Nutzers: ein Repository (Monorepo), daraus mehrere Pakete. Bis der
 
 ### PUB2 Erste Vorabversion (geplant 2026-12-24, noch nicht umgesetzt)
 
-**Entscheid des Nutzers 2026-12-24:** Die Veröffentlichung wird vorbereitet, sobald AK auf GitHub ist. Zuerst erscheint eine Vorabversion. Die Website bleibt dabei, wie sie ist: `/` zeigt „In Bearbeitung“ mit dem Link zur Vorschau, alles mit `noindex` (CI1.4), bis die Adresse fürs Impressum da ist.
+**Entscheid des Nutzers 2026-12-24:** Die Veröffentlichung wird vorbereitet, sobald AK auf GitHub ist. Zuerst erscheint eine Vorabversion. Die Website bleibt dabei, wie sie ist: `/` zeigt nur „In Bearbeitung“ und den Link zu GitHub, die Vorschau liegt unverlinkt unter `/preview/`, alles mit `noindex` (CI1.4), bis die Adresse fürs Impressum da ist.
 
-Geprüft 2026-12-24: Das reicht für die Pakete. Die Links aus den READMEs auf npm und crates.io (`/en/start/`, `/en/examples/…`, `/en/api/`) und das `go-import` unter `/go/` antworten schon.
+Geprüft 2026-12-24: Das reicht für die Pakete. Die Links aus den READMEs auf npm und crates.io (`/en/start/`, `/en/examples/…`, `/en/api/`) und das `go-import` unter `/go/` antworten schon. Wer einem dieser Links folgt, landet also auf den Seiten der Vorschau, ohne über `/` zu gehen.
 
 **Vorschlag für die Stufen** (offen, bis der Nutzer zustimmt):
 
