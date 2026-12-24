@@ -87,6 +87,10 @@ A person reads every change before it becomes a pull request and can explain it.
 in cryptography (handshake, keys, seals) and in rights (tokens, groups, revocation): a mistake there
 can pass every test.
 
+## A vulnerability
+
+Please do not open an issue or a pull request for it, see [SECURITY.md](SECURITY.md).
+
 ## Pull request
 
 One topic per pull request, against `master`. Say what changes, why, and which tests you ran. For

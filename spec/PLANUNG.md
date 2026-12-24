@@ -6321,7 +6321,7 @@ Entscheid des Nutzers: ein Repository (Monorepo), daraus mehrere Pakete. Bis der
 | Beta | `2.0.0-beta.1` / `go/v0.1.0-beta.1` | Nach der externen Prüfung (PUB1). Das Format auf der Leitung steht fest, es kommen nur noch Korrekturen. |
 | Fertig | `2.0.0` / `go/v0.1.0` | `latest` auf npm, Website mit Impressum. |
 
-**Entscheid des Nutzers 2026-12-24:** Die Alpha darf vor der externen Prüfung erscheinen, Beta und 2.0.0 erst danach. Später am selben Tag: Der Hinweis auf die fehlende Prüfung entfällt, ebenso eine `SECURITY.md`; es heißt nur, dass Alligator noch in Entwicklung ist. Eine Prüfung wird aber auch nirgends behauptet, und Alligator heißt „verschlüsselt“, nicht „sicher“.
+**Entscheid des Nutzers 2026-12-24:** Die Alpha darf vor der externen Prüfung erscheinen, Beta und 2.0.0 erst danach. Später am selben Tag: Der Hinweis auf die fehlende Prüfung entfällt; es heißt nur, dass Alligator noch in Entwicklung ist. Eine `SECURITY.md` gibt es doch, aber kurz: Sie nennt nur den Weg, eine Schwachstelle vertraulich über GitHub zu melden. Eine Prüfung wird aber auch nirgends behauptet, und Alligator heißt „verschlüsselt“, nicht „sicher“.
 
 **Abschnitte der SPEC neu nummerieren** (NR1, vom Nutzer angenommen 2026-12-24): Abschnitt 12 ist seit 0.119 leer und nur noch Platzhalter. Er fällt weg, 13 (Verbindungsaufbau) wird 12, 14 (Datenschutz) wird 13. Einmal, nach 4d.8, AK, MB, LF und VZ und vor den Textseiten: Dann arbeitet keine andere Sitzung an denselben Dateien, und nach der ersten Veröffentlichung verweisen schon andere auf die Nummern.
 - **Umfang** (gezählt 2026-12-24): rund 175 Stellen in `SPEC.md`, 247 in `PLANUNG.md`, 111 Zeilen in 83 Dateien mit Code und Kommentaren, dazu die vier Übersetzungen (rund 200 je Datei), `README.de.md`, `uebersicht.html` und die Anker der Website (`specAnchor`).
@@ -6336,7 +6336,7 @@ Entscheid des Nutzers: ein Repository (Monorepo), daraus mehrere Pakete. Bis der
 4. Hinweis zur Stufe in `js/`, `rust/`, `cli/`, `go/` und `README.md`.
 5. Befehle zum Installieren in READMEs, Vorlagen und Anleitungen: Auf npm zeigt `latest` bis 2.0.0 auf das alte 1.2.2, ein bloßes `npm install alligator` holt also den Vorgänger. Es muss `alligator@next` heißen. Bei `cargo install` und `go get` ebenso die Version nennen und nachprüfen.
 6. Probelauf: `npm publish --dry-run`, `npm run check:pack`, `cargo publish --workspace --dry-run`, `interop/new.ts` mit den gepackten Paketen statt mit der Arbeitskopie.
-7. Liste für den Nutzer: Konten, Zwei-Faktor, erste Version jeder Crate von Hand, Trusted Publishing, Umgebung `release` in GitHub. Veröffentlichen tut nur der Nutzer; eine veröffentlichte Nummer lässt sich nicht noch einmal vergeben.
+7. Liste für den Nutzer: Konten, Zwei-Faktor, erste Version jeder Crate von Hand, Trusted Publishing, Umgebung `release` in GitHub, dort auch „Private vulnerability reporting“ einschalten (sonst führt der Link in `SECURITY.md` ins Leere). Veröffentlichen tut nur der Nutzer; eine veröffentlichte Nummer lässt sich nicht noch einmal vergeben.
 
 ### CI1 GitHub Actions: prüfen und veröffentlichen (geplant 2026-12-22)
 
