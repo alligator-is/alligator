@@ -25,8 +25,8 @@
 import { spawn, spawnSync } from "node:child_process";
 import { cpSync, mkdirSync, mkdtempSync, readdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join, sep } from "node:path";
-import { buildDrivers, root, sh } from "./docker-drivers.ts";
+import { join } from "node:path";
+import { buildDrivers, copyLibrary, root, sh } from "./docker-drivers.ts";
 
 const IMAGE = "alligator-nat";
 
@@ -47,12 +47,7 @@ try {
 		buildDrivers(stage, MODES[mode].drivers, release),
 		sh("docker", ["build", "-q", "-t", IMAGE, "-"], { input: "FROM node:24-alpine\nRUN apk add --no-cache iproute2 iptables iptables-legacy ip6tables miniupnpd\n" }),
 	]);
-	mkdirSync(join(stage, "js"));
-	// dereference: in a worktree js/node_modules may be a link to the main checkout; without the
-	// packages only needed for checking
-	const unused = ["typescript", "@typescript", "@types"].map((p) => join(root, "js", "node_modules", p) + sep);
-	for (const p of ["src", "node_modules", "package.json"])
-		cpSync(join(root, "js", p), join(stage, "js", p), { recursive: true, dereference: true, filter: (f) => !unused.some((u) => (f + sep).startsWith(u)) });
+	copyLibrary(stage);
 	// next to js/ as in the repository: nat-invite.ts imports the library
 	mkdirSync(join(stage, "interop"));
 	const scripts = readdirSync(join(root, "interop")).filter((f) => /^(nat|dht)-.*\.ts$/.test(f));
