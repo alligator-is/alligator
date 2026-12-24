@@ -19,14 +19,14 @@ test("token view: peer ID text form from hex", () => {
 
 test("token view: authority and attenuations in plain terms", () => {
 	const v = tokenView([
-		block("authority", `holder(hex:666f6f);\nright("hello");\nright_prefix("admin.");\ngroup("verwalten");\ncheck if time($t), $t < 2027-01-31T00:00:00Z;\n`),
+		block("authority", `holder(hex:666f6f);\nright("hello");\nright_prefix("admin.");\ngroup("admins");\ncheck if time($t), $t < 2027-01-31T00:00:00Z;\n`),
 		block("attenuation", `check if method($m), {"hello", "admin.status"}.contains($m);\ncheck if time($t), $t < 2027-01-10T00:00:00Z;\n`),
 		block("attenuation", `check if node($n), {hex:666f6f}.contains($n);\ncheck if arg(0, $a), $a == "x";\n`),
 	])
 	assert.equal(v.holder, "bmzxw6")
 	assert.deepEqual(v.rights, ["hello"])
 	assert.deepEqual(v.prefixes, ["admin."])
-	assert.deepEqual(v.groups, ["verwalten"])
+	assert.deepEqual(v.groups, ["admins"])
 	assert.equal(v.untilMs, Date.parse("2027-01-31T00:00:00Z"))
 	assert.deepEqual(v.restrictions[0], [{ kind: "methods", methods: ["hello", "admin.status"] }, { kind: "until", ms: Date.parse("2027-01-10T00:00:00Z") }])
 	assert.deepEqual(v.restrictions[1], [{ kind: "nodes", peers: ["bmzxw6"] }, { kind: "other", text: `check if arg(0, $a), $a == "x";` }])

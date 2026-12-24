@@ -1,6 +1,6 @@
 /**
  * Redeeming invitations across languages (PLANUNG steps 4c.4 and 4c.5, EL9–EL16): A is the peer
- * of one language with `--config` (group gaeste may call echo, `invite` on), B is a real
+ * of one language with `--config` (group visitors may call echo, `invite` on), B is a real
  * node of another language (TS `js/src/bin/node.ts`, Go `go/bin/alligator-node`, Rust
  * `alligator run`). Over the local transport A creates the invitation
  * (`admin.invites.create`) and B accepts it (`admin.invites.accept`); then TypeScript takes
@@ -120,7 +120,7 @@ function nodeDir(dir: string, profile: Profile, extra: Record<string, unknown>):
 	mkdirSync(dir, { recursive: true });
 	const seed = randomBytes(32);
 	writeFileSync(join(dir, "node.seed"), toHex(seed) + "\n");
-	writeFileSync(join(dir, "access.datalog"), 'group_right("gaeste", "echo");\n');
+	writeFileSync(join(dir, "access.datalog"), 'group_right("visitors", "echo");\n');
 	const cfg = { v: 1, seed: "node.seed", appKey: APP_KEY, profile, mdns: false, access: "access.datalog", ...extra };
 	writeFileSync(join(dir, "node.json"), JSON.stringify(cfg, null, 2) + "\n");
 	return seed;
@@ -155,7 +155,7 @@ async function pair(a: Lang, b: Lang, profile: Profile): Promise<number> {
 		const aDir = join(dir, "a");
 		// every accept of B dials anew and leaves its connection open (IE11): more than 4 per peer;
 		// in profile pq each new test client needs up to three handshakes (4.1): more than 10/s
-		const aSeed = nodeDir(aDir, profile, { invite: { groups: ["gaeste"] }, limits: { connectionsPerPeer: 8, handshakeRate: 100 } });
+		const aSeed = nodeDir(aDir, profile, { invite: { groups: ["visitors"] }, limits: { connectionsPerPeer: 8, handshakeRate: 100 } });
 		const aLocal = localPath(aDir, `inv-a-${a}`);
 		const [peerBin, peerBase] = PEERS[a];
 		const pa = await start(peerBin, [...peerBase, "--config", join(aDir, "node.json"), "--local", aLocal, "--listen", "127.0.0.1:0", "--tokens", "0", "--level", "0"], `peer ${a}`);
@@ -165,10 +165,10 @@ async function pair(a: Lang, b: Lang, profile: Profile): Promise<number> {
 		// B: the node with node.json (listens too, dials A itself)
 		const bDir = join(dir, "b");
 		const bLocal = localPath(bDir, `inv-b-${b}`);
-		const bSeed = nodeDir(bDir, profile, { listen: ["/ip4/127.0.0.1/tcp/0"], local: bLocal, invite: { groups: ["gaeste"] }, load: true });
-		// group gaeste may call node.load.get at B (for A with B's counter-token; a root with a
+		const bSeed = nodeDir(bDir, profile, { listen: ["/ip4/127.0.0.1/tcp/0"], local: bLocal, invite: { groups: ["visitors"] }, load: true });
+		// group visitors may call node.load.get at B (for A with B's counter-token; a root with a
 		// scope never grants admin.*, EL3)
-		writeFileSync(join(bDir, "access.datalog"), 'group_right("gaeste", "echo");\ngroup_right("gaeste", "node.load.get");\n');
+		writeFileSync(join(bDir, "access.datalog"), 'group_right("visitors", "echo");\ngroup_right("visitors", "node.load.get");\n');
 		const [nodeBin, nodeBase] = NODES[b];
 		const nb = await start(nodeBin, [...nodeBase, join(bDir, "node.json"), ...(b === "rust" ? ["--lang", "en"] : [])], `node ${b}`, b === "rust" ? 2 : 1);
 		children.push(nb.child);
@@ -178,7 +178,7 @@ async function pair(a: Lang, b: Lang, profile: Profile): Promise<number> {
 		// A creates the invitation (the text carries A's TCP address from the peer's listener)
 		const adminA = await client({ path: aLocal }, profile, aPeer!);
 		conns.push(adminA);
-		const created = await invokeName(adminA, "admin.invites.create", [{ groups: ["gaeste"] }]);
+		const created = await invokeName(adminA, "admin.invites.create", [{ groups: ["visitors"] }]);
 		assert.match(get(created, "text") as string, /^ali1/);
 		// the peers have no own record (no addresses in the invite): the listener of A goes in,
 		// the code stays the same
@@ -208,7 +208,7 @@ async function pair(a: Lang, b: Lang, profile: Profile): Promise<number> {
 		checks++;
 
 		// B again: the same token; back-groups without the bit mutual: nothing goes back
-		const again = await invokeName(adminB, "admin.invites.accept", [text, ["gaeste"]]);
+		const again = await invokeName(adminB, "admin.invites.accept", [text, ["visitors"]]);
 		assert.equal(toHex(get(again, "ref") as Uint8Array), ref);
 		assert.equal(get(again, "back"), false, `${a}→${b}: back without mutual`);
 		checks++;
@@ -228,7 +228,7 @@ async function pair(a: Lang, b: Lang, profile: Profile): Promise<number> {
 		checks++;
 
 		const withAddr = (t: string) => inviteText({ ...parseInvite(t), addrs: [parseMultiaddr(`/ip4/${host}/tcp/${port}`)] });
-		const create = async (o: Record<string, Value>) => withAddr(get(await invokeName(adminA, "admin.invites.create", [{ groups: ["gaeste"], ...o }]), "text") as string);
+		const create = async (o: Record<string, Value>) => withAddr(get(await invokeName(adminA, "admin.invites.create", [{ groups: ["visitors"], ...o }]), "text") as string);
 		const waiting = async () => {
 			for (let i = 0; i < 200; i++) {
 				const st = await openStreamName(adminA, "admin.invites.pending", [false]);
@@ -242,7 +242,7 @@ async function pair(a: Lang, b: Lang, profile: Profile): Promise<number> {
 
 		// confirm and mutual: A sees B with the same number, confirms; B's counter-token goes back
 		const text2 = await create({ confirm: true, mutual: true, label: "interop" });
-		const accepting = invokeName(adminB, "admin.invites.accept", [text2, ["gaeste"]]);
+		const accepting = invokeName(adminB, "admin.invites.accept", [text2, ["visitors"]]);
 		const [p] = await waiting();
 		assert.equal(toHex(get(p!, "peer") as Uint8Array), toHex(parsePeerIdText(bPeer)), `${a}→${b}: pending peer`);
 		assert.equal(get(p!, "label"), "interop");
@@ -264,7 +264,7 @@ async function pair(a: Lang, b: Lang, profile: Profile): Promise<number> {
 		// back with a wrong holder (B's own peer ID instead of A's): 400, nothing used
 		const text4 = parseInvite(await create({ mutual: true }));
 		const rootB = loadInviteRoot(bDir, profile);
-		const wrong = await issueInviteToken(rootB, { holder: parsePeerIdText(bPeer), groups: ["gaeste"], node: parsePeerIdText(bPeer), validS: 3600 }, Math.floor(Date.now() / 1000));
+		const wrong = await issueInviteToken(rootB, { holder: parsePeerIdText(bPeer), groups: ["visitors"], node: parsePeerIdText(bPeer), validS: 3600 }, Math.floor(Date.now() / 1000));
 		const bundle = { token: wrong.token, ...(wrong.seal ? { seal: wrong.seal, rootPqKey: rootB.mldsa!.publicKey } : {}) };
 		const d = await client(aAddr!, profile, aPeer!);
 		conns.push(d);

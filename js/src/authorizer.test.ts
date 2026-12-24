@@ -72,7 +72,7 @@ test("own key as root (8.1, K8)", async () => {
 	const pq = await createAuthorizer({ profile: "pq", node: fromHex(v.node), roots: [] });
 	assert.equal(toHex(addOwnRoot(pq, seed)), v.scenarios.find((s) => s.profile === "pq")!.roots[0]);
 	assert.equal(addToken(pq, p1, bundle("pq_without_key")), "ok");
-	assert.equal(authorize(pq, { peer: p1, method: "kontakte.list", kind: 0, now: new Date("2027-01-01T00:00:00Z") }).allow, true);
+	assert.equal(authorize(pq, { peer: p1, method: "contacts.list", kind: 0, now: new Date("2027-01-01T00:00:00Z") }).allow, true);
 });
 
 test("revocation forgotten after until (8.8)", async () => {

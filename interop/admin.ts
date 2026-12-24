@@ -177,20 +177,20 @@ async function nodeChecks(lang: Lang): Promise<number> {
 		const me = await ok("node", "whoami", "--profile", "classic");
 		await ok("token", "issue", me, "--prefix", "admin.", "--expires", "1d", "--out", "admin.token");
 		// fresh node with this root (closed, adminRemote false)
-		await nodeInit(ok, dir, "test", "knoten");
-		const local = localPath(dir, "knoten", "admin-test");
-		n = await startNode(lang, join(dir, "knoten", "node.json"), local);
+		await nodeInit(ok, dir, "test", "node");
+		const local = localPath(dir, "node", "admin-test");
+		n = await startNode(lang, join(dir, "node", "node.json"), local);
 		const lines: string[] = [];
 
 		// local: everything without a token
-		const status = await ok("node", "connect", "--node", "knoten/node.json", "--local", local);
+		const status = await ok("node", "connect", "--node", "node/node.json", "--local", local);
 		assert.match(status, /profile\s+classic/);
 		assert.match(status, new RegExp(`peer-id\\s+${n.peer}`));
 		assert.deepEqual(JSON.parse(readFileSync(join(dir, "admin.target.json"), "utf8")).kind, "local");
 		check();
 		assert.equal(await ok("node", "roots", "ls"), rootId);
 		check();
-		await ok("node", "groups", "set", "ops", "--right", "echo", "--prefix", "kontakte.");
+		await ok("node", "groups", "set", "ops", "--right", "echo", "--prefix", "contacts.");
 		lines.push(await ok("node", "groups", "ls"));
 		await ok("node", "config", "set", "limits.admissionS=3", "mode=closed");
 		const cfg = await ok("node", "config", "get");
@@ -225,13 +225,13 @@ async function nodeChecks(lang: Lang): Promise<number> {
 		lines.push(bad.err);
 		check();
 		// token for the node as holder, store it; revoke a second one
-		await ok("token", "issue", n.peer, "--right", "echo", "--expires", "1d", "--out", "knoten.token");
-		const ref = await ok("node", "tokens", "put", "knoten.token");
+		await ok("token", "issue", n.peer, "--right", "echo", "--expires", "1d", "--out", "node.token");
+		const ref = await ok("node", "tokens", "put", "node.token");
 		assert.equal(await ok("node", "tokens", "ls"), ref);
 		check();
-		await ok("token", "issue", n.peer, "--right", "lb.addrs", "--expires", "1d", "--out", "weg.token");
-		await ok("token", "revoke", "weg.token", "--out", "weg.rev");
-		await ok("node", "revocations", "put", "weg.rev");
+		await ok("token", "issue", n.peer, "--right", "lb.addrs", "--expires", "1d", "--out", "gone.token");
+		await ok("token", "revoke", "gone.token", "--out", "gone.rev");
+		await ok("node", "revocations", "put", "gone.rev");
 		check();
 
 		// over the network with token right_prefix("admin.")
@@ -241,7 +241,7 @@ async function nodeChecks(lang: Lang): Promise<number> {
 		check();
 		const peers = await ok("node", "peers");
 		// local with the same identity as over the network (admin.seed)
-		const localPeers = await ok("node", "peers", "--node", "knoten/node.json", "--local", local);
+		const localPeers = await ok("node", "peers", "--node", "node/node.json", "--local", local);
 		assert.match(localPeers, new RegExp(`^${me} in local `, "m"));
 		// since as a date since BA4 (SPEC 0.104), e.g. seit=2026-12-23T01:24:38.055Z
 		assert.match(peers, new RegExp(`${me} in 127\\.0\\.0\\.1:\\d+ seit=\\d{4}-\\d\\d-\\d\\dT\\S+Z offen=1`));
@@ -343,7 +343,7 @@ const FORBIDDEN = "Fehler: echo: 403 – nicht erlaubt: keines deiner Tokens gew
 
 async function acceptance(): Promise<{ checks: number; lines: number }> {
 	let checks = 0;
-	const dir = mkdtempSync(join(tmpdir(), "alligator-abnahme-3b-"));
+	const dir = mkdtempSync(join(tmpdir(), "alligator-acceptance-3b-"));
 	const { cmd, ok } = commands(dir);
 	const nodes: Array<Node & { lang: Lang; local: string }> = [];
 	try {
@@ -352,12 +352,12 @@ async function acceptance(): Promise<{ checks: number; lines: number }> {
 		const me = await ok("node", "whoami", "--profile", "classic");
 		await ok("token", "issue", me, "--prefix", "admin.", "--expires", "1d", "--out", "admin.token");
 		for (const lang of langs) {
-			await nodeInit(ok, dir, "abnahme", `knoten-${lang}`);
-			const local = localPath(dir, `knoten-${lang}`, `abnahme-${lang}`);
-			nodes.push({ lang, ...(await startNode(lang, join(dir, `knoten-${lang}`, "node.json"), local)), local });
+			await nodeInit(ok, dir, "acceptance", `node-${lang}`);
+			const local = localPath(dir, `node-${lang}`, `acceptance-${lang}`);
+			nodes.push({ lang, ...(await startNode(lang, join(dir, `node-${lang}`, "node.json"), local)), local });
 		}
-		const net = (n: (typeof nodes)[number], ...tokens: string[]) => ["--peer", n.peer, "--addr", n.addr, ...tokens.flatMap((f) => ["--token", f]), "--app-key", "abnahme", "--profile", "classic"];
-		const localArgs = (n: (typeof nodes)[number]) => ["--node", `knoten-${n.lang}/node.json`, "--local", n.local];
+		const net = (n: (typeof nodes)[number], ...tokens: string[]) => ["--peer", n.peer, "--addr", n.addr, ...tokens.flatMap((f) => ["--token", f]), "--app-key", "acceptance", "--profile", "classic"];
+		const localArgs = (n: (typeof nodes)[number]) => ["--node", `node-${n.lang}/node.json`, "--local", n.local];
 
 		// 1. Issue a token, call allowed, revoke, then 403
 		for (const n of nodes) {
@@ -404,7 +404,7 @@ async function acceptance(): Promise<{ checks: number; lines: number }> {
 			["admin.roots.add", [rootBytes]],
 			["admin.roots.remove", [createRoot(new Uint8Array(32).fill(3), "classic").rootId]],
 			["admin.roots.remove", [new Uint8Array(34).fill(0xed)]],
-			["admin.groups.set", ["ops", ["echo"], ["kontakte."]]],
+			["admin.groups.set", ["ops", ["echo"], ["contacts."]]],
 			["admin.groups.ls", []],
 			["admin.groups.remove", ["gibt-es-nicht"]],
 			["admin.tokens.ls", []],
@@ -429,7 +429,7 @@ async function acceptance(): Promise<{ checks: number; lines: number }> {
 		});
 		const results: Partial<Record<Lang, string[]>> = {};
 		for (const n of nodes) {
-			const sc = await connectHello({ path: n.local }, { profile: "classic", appKey: "abnahme", seed: SEED, remote: parsePeerIdText(n.peer) }, { features: 0n, manifestHash: CLIENT.manifestHash, tokenRefs: [] });
+			const sc = await connectHello({ path: n.local }, { profile: "classic", appKey: "acceptance", seed: SEED, remote: parsePeerIdText(n.peer) }, { features: 0n, manifestHash: CLIENT.manifestHash, tokenRefs: [] });
 			const c = serveRpc(sc, CLIENT, {});
 			try {
 				const lines: string[] = [];

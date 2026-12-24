@@ -253,7 +253,7 @@ func TestInvitesAdmin(t *testing.T) {
 
 	// Tokens of the invitation root are valid in the scope of invite.groups only (EL3)
 	must(t, a2, "admin.groups.set", "chat", []any{"echo"}, []any{})
-	must(t, a2, "admin.groups.set", "other", []any{}, []any{"kontakte."})
+	must(t, a2, "admin.groups.set", "other", []any{}, []any{"contacts."})
 	tb, err := IssueInviteToken(again.n.InviteRoot, InviteGrant{Holder: peerOf(4), Groups: []string{"chat", "other"}, Node: []byte(again.n.Identity.PeerID), ValidS: 3600}, time.Now())
 	if err != nil {
 		t.Fatal(err)
@@ -262,7 +262,7 @@ func TestInvitesAdmin(t *testing.T) {
 	if c := callCode(b, "echo", "x"); c != 0 {
 		t.Fatal(c)
 	}
-	if c := callCode(b, "kontakte.put"); c != CodeForbidden {
+	if c := callCode(b, "contacts.put"); c != CodeForbidden {
 		t.Fatal(c)
 	}
 	// node check: a token for another node grants nothing here

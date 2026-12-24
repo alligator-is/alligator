@@ -77,7 +77,7 @@ function custom(root: typeof rootA, code: string, blocks: string[] = []): Uint8A
 const precheck = JSON.parse(readFileSync(new URL("../../spec/vectors/token-precheck.json", import.meta.url), "utf8")) as { precheck: Array<{ name: string; token: string }> };
 const pv = (name: string) => fromHex(precheck.precheck.find((x) => x.name === name)!.token);
 
-const basis = (await issueToken(rootA, { holder: P1, rights: ["echo"], prefixes: ["kontakte."], groups: ["admins"], expires: EXP })).token;
+const basis = (await issueToken(rootA, { holder: P1, rights: ["echo"], prefixes: ["contacts."], groups: ["admins"], expires: EXP })).token;
 const tokens: Record<string, TokenBundle> = {
 	basis: { token: basis },
 	second: { token: (await issueToken(rootA, { holder: P1, rights: ["lb.addrs"], expires: EXP })).token },
@@ -85,8 +85,8 @@ const tokens: Record<string, TokenBundle> = {
 	foreign_root: { token: (await issueToken(rootB, { holder: P1, rights: ["echo"], expires: EXP })).token },
 	expired: { token: (await issueToken(rootA, { holder: P1, rights: ["echo"], expires: new Date("2026-06-01T00:00:00Z") })).token },
 	att86: {
-		token: custom(rootA, `holder(hex:${toHex(P1)}); right("echo"); right_prefix("kontakte."); check if time($t), $t < 2027-03-01T00:00:00Z;`, [
-			`check if method($m), {"echo", "lb.addrs"}.contains($m) or method("kontakte.put"), arg(0, $k), {hex:aa01, hex:bb02}.contains($k);
+		token: custom(rootA, `holder(hex:${toHex(P1)}); right("echo"); right_prefix("contacts."); check if time($t), $t < 2027-03-01T00:00:00Z;`, [
+			`check if method($m), {"echo", "lb.addrs"}.contains($m) or method("contacts.put"), arg(0, $k), {hex:aa01, hex:bb02}.contains($k);
 check if time($t), $t < 2027-01-15T00:00:00Z;`,
 		]),
 	},
@@ -101,7 +101,7 @@ check if time($t), $t < 2027-01-15T00:00:00Z;`,
 	garbage: { token: fromHex("deadbeef") },
 };
 const pq1 = await issueToken(rootQ, { holder: P1, rights: ["echo"], expires: EXP }, { deterministic: true });
-const pq2 = await issueToken(rootQ, { holder: P1, rights: ["kontakte.list"], expires: EXP }, { deterministic: true });
+const pq2 = await issueToken(rootQ, { holder: P1, rights: ["contacts.list"], expires: EXP }, { deterministic: true });
 const pq3 = await issueToken(rootQ, { holder: P1, rights: ["status"], expires: EXP }, { deterministic: true });
 Object.assign(tokens, {
 	pq_basis: pq1,
@@ -135,20 +135,20 @@ if (process.argv.includes("--scopes")) {
 		// also allowed_group from the earlier form of scopes (PLANUNG ZB1): a token cannot bring it.
 		s_fake: custom(rootB, `holder(${h(P3)}); group("admins"); scope_group("admins"); allowed_group("admins"); allowed_group($g) <- group($g); scope_prefix(""); prefixes("");`),
 	};
-	const access = `${ACCESS}\ngroup_right("org:x", "rechnen.start");\ngroup_right("org:x", "echo");`;
-	const narrow: RootScope = { prefixes: ["rechnen.", "admin."], groups: ["org:x"] };
+	const access = `${ACCESS}\ngroup_right("org:x", "compute.start");\ngroup_right("org:x", "echo");`;
+	const narrow: RootScope = { prefixes: ["compute.", "admin."], groups: ["org:x"] };
 	type SStep = [string, string] | ReturnType<typeof call> | { scope: RootScope | null } | { peer: string; time: string };
 	const splans: Array<{ name: string; steps: SStep[] }> = [
 		{
 			name: "Scope of a root (BR4–BR9)",
 			steps: [
-				add("P1", "s_all"), call("P1", "rechnen.start"), call("P1", "echo"), call("P1", "status"), call("P1", "admin.status"), call("P1", "admin.roots.add"), call("P1", "admin.config.set"),
-				add("P2", "s_group"), call("P2", "rechnen.start"), call("P2", "admin.status"), call("P2", "echo"), { peer: "P2", time: T1 },
+				add("P1", "s_all"), call("P1", "compute.start"), call("P1", "echo"), call("P1", "status"), call("P1", "admin.status"), call("P1", "admin.roots.add"), call("P1", "admin.config.set"),
+				add("P2", "s_group"), call("P2", "compute.start"), call("P2", "admin.status"), call("P2", "echo"), { peer: "P2", time: T1 },
 				add("P3", "s_fake"), call("P3", "admin.status"), call("P3", "status"),
 				add("P1", "basis"), call("P1", "echo", later(61)), call("P1", "status", later(61)),
 				{ scope: null }, call("P2", "admin.status"), call("P1", "admin.roots.add"), { peer: "P2", time: T1 },
-				{ scope: { prefixes: [], groups: [] } }, call("P2", "rechnen.start"), call("P3", "admin.status"), { peer: "P2", time: T1 },
-				{ scope: { prefixes: [""], groups: ["admins"] } }, call("P2", "admin.status"), call("P2", "rechnen.start"), call("P1", "admin.roots.add"), { peer: "P2", time: T1 },
+				{ scope: { prefixes: [], groups: [] } }, call("P2", "compute.start"), call("P3", "admin.status"), { peer: "P2", time: T1 },
+				{ scope: { prefixes: [""], groups: ["admins"] } }, call("P2", "admin.status"), call("P2", "compute.start"), call("P1", "admin.roots.add"), { peer: "P2", time: T1 },
 			],
 		},
 	];
@@ -358,10 +358,10 @@ const plans: Array<{ name: string; profile: Profile; roots: typeof rootA[]; toke
 		roots: [rootA],
 		steps: [
 			add("P1", "basis"), add("P1", "basis"), add("P2", "p2"), add("P1", "foreign_root"), add("P1", "expired"),
-			call("P1", "echo"), call("P1", "kontakte.list"), call("P1", "status"), call("P1", "admin.users"), call("P1", "fremd"),
-			call("P1", "Kontakte.list"), call("P1", "kontakte list"), call("P2", "echo"), call("P2", "kontakte.list"), call("P3", "echo"),
+			call("P1", "echo"), call("P1", "contacts.list"), call("P1", "status"), call("P1", "admin.users"), call("P1", "foreign"),
+			call("P1", "Contacts.list"), call("P1", "contacts list"), call("P2", "echo"), call("P2", "contacts.list"), call("P3", "echo"),
 			call("P1", "echo", later(30)), call("P1", "echo", later(61)),
-			add("P2", "basis"), call("P2", "kontakte.list", later(120)),
+			add("P2", "basis"), call("P2", "contacts.list", later(120)),
 			// 8.5: A decision is valid for up to 60 s, even beyond the token's expiry.
 			call("P1", "echo", "2027-02-28T23:59:59Z"), call("P1", "echo", "2027-03-01T00:00:30Z"), call("P1", "echo", "2027-03-01T00:01:00Z"),
 		],
@@ -371,7 +371,7 @@ const plans: Array<{ name: string; profile: Profile; roots: typeof rootA[]; toke
 		profile: "classic",
 		roots: [rootA],
 		tokensPerPeer: 3,
-		steps: [add("P1", "expired"), add("P1", "second"), call("P1", "echo"), add("P1", "basis"), add("P1", "p2"), call("P1", "echo", later(61)), call("P1", "lb.addrs"), call("P1", "kontakte.list")],
+		steps: [add("P1", "expired"), add("P1", "second"), call("P1", "echo"), add("P1", "basis"), add("P1", "p2"), call("P1", "echo", later(61)), call("P1", "lb.addrs"), call("P1", "contacts.list")],
 	},
 	{
 		name: "Attenuation from 8.6 with arg (no cache)",
@@ -379,8 +379,8 @@ const plans: Array<{ name: string; profile: Profile; roots: typeof rootA[]; toke
 		roots: [rootA],
 		steps: [
 			add("P1", "att86"), call("P1", "echo"), call("P1", "echo"),
-			call("P1", "kontakte.put", T1, [fromHex("aa01"), "x"]), call("P1", "kontakte.put", T1, [fromHex("cccc")]), call("P1", "kontakte.put", T1, []),
-			call("P1", "kontakte.put", T1, ["aa01"]), call("P1", "kontakte.list"), call("P1", "lb.addrs"), call("P1", "echo", "2027-01-16T00:00:00Z"),
+			call("P1", "contacts.put", T1, [fromHex("aa01"), "x"]), call("P1", "contacts.put", T1, [fromHex("cccc")]), call("P1", "contacts.put", T1, []),
+			call("P1", "contacts.put", T1, ["aa01"]), call("P1", "contacts.list"), call("P1", "lb.addrs"), call("P1", "echo", "2027-01-16T00:00:00Z"),
 		],
 	},
 	{
@@ -416,7 +416,7 @@ const plans: Array<{ name: string; profile: Profile; roots: typeof rootA[]; toke
 		roots: [rootQ],
 		steps: [
 			add("P1", "pq_without_key"), add("P1", "pq_basis"), add("P1", "pq_without_key"), add("P1", "pq_without_seal"), add("P1", "pq_wrong_seal"), add("P1", "basis"),
-			call("P1", "echo"), call("P1", "kontakte.list"), call("P1", "status"),
+			call("P1", "echo"), call("P1", "contacts.list"), call("P1", "status"),
 		],
 	},
 ];
@@ -442,7 +442,7 @@ for (const plan of plans) {
 // Facts of a call (8.3) as text.
 const azF = await createAuthorizer({ profile: "classic", node: NODE, roots: [rootA.rootId] });
 const factCases: Array<[string, string, number, Value[], string]> = [
-	["types", "kontakte.put", 0, ["hi", 5, -7, true, false, fromHex("00ff"), 1.5, null, ["x"], 'a"b', "grüße", "", 9223372036854775808n, -9223372036854775808n, -9223372036854775807n, "a\\b", "z\n"], "2027-01-01T00:00:00.789Z"],
+	["types", "contacts.put", 0, ["hi", 5, -7, true, false, fromHex("00ff"), 1.5, null, ["x"], 'a"b', "grüße", "", 9223372036854775808n, -9223372036854775808n, -9223372036854775807n, "a\\b", "z\n"], "2027-01-01T00:00:00.789Z"],
 	["more than 16 arguments", "echo", 2, Array.from({ length: 20 }, (_, i) => i), "2027-01-01T12:34:56Z"],
 	["method name with space", "a b", 0, [], "2027-01-01T00:00:00Z"],
 	["empty method name", "", 0, [], "2027-01-01T00:00:00Z"],

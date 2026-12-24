@@ -25,7 +25,7 @@ const codeOf = (e: unknown) => (isCallError(e) ? e.callCode : undefined);
 
 const service = createService([
 	{ name: "echo", id: 8, handler: (c) => c.args[0] ?? null },
-	{ name: "kontakte.put", id: 9, handler: () => null },
+	{ name: "contacts.put", id: 9, handler: () => null },
 	{ name: "secret", id: 10, handler: () => "secret" },
 ]);
 
@@ -59,12 +59,12 @@ async function dial(t: T, s: { port: number; peerId: Uint8Array }, tokens: Token
 }
 
 test("node from node.json: roots, groups, stores next to the file (3b.0)", async (t) => {
-	const dir = nodeDir(t, { roots: [rootIdText(root.rootId)] }, 'group_prefix("admins", "kontakte.");\n');
+	const dir = nodeDir(t, { roots: [rootIdText(root.rootId)] }, 'group_prefix("admins", "contacts.");\n');
 	const s = await start(t, dir);
 	const tok = (await issueToken(root, { holder: client, groups: ["admins"], rights: ["echo"], expires: EXP })) as TokenBundle;
 	const c = await dial(t, s, [tok]);
 	assert.equal(await invokeName(c, "echo", ["hi"]), "hi");
-	assert.equal(await invokeName(c, "kontakte.put", ["k"]), null);
+	assert.equal(await invokeName(c, "contacts.put", ["k"]), null);
 	await assert.rejects(invokeName(c, "secret"), (e) => codeOf(e) === CODE.forbidden);
 	assert.deepEqual(readdirSync(join(dir, "tokens")), [toHex(tokenRef(tok.token))]);
 	assert.ok(existsSync(join(dir, "audit", "keys")));

@@ -33,21 +33,21 @@ const OTHER = "ed01bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
 
 const AUTHORITY = `holder(hex:${PEER});
 right("echo");
-right_prefix("kontakte.");
+right_prefix("contacts.");
 group("admins");
 check if time($t), $t < 2027-06-30T00:00:00Z;`;
-const ATTENUATION = `check if method($m), $m.starts_with("kontakte.");`;
-const V31 = `check if method($m), $m != "kontakte.geheim";`;
+const ATTENUATION = `check if method($m), $m.starts_with("contacts.");`;
+const V31 = `check if method($m), $m != "contacts.secret";`;
 const BOMB = `holder(hex:${PEER}); right("echo");\n${Array.from({ length: 40 }, (_, i) => `a(${i});`).join("\n")}\np($x, $y, $z) <- a($x), a($y), a($z);`;
 
 const CASES: Array<[string, string, string, string]> = [
 	["echo", PEER, "echo", "2026-12-20T12:00:00Z"],
-	["kontakte.list", PEER, "kontakte.list", "2026-12-20T12:00:00Z"],
+	["contacts.list", PEER, "contacts.list", "2026-12-20T12:00:00Z"],
 	["status-group", PEER, "status", "2026-12-20T12:00:00Z"],
-	["fremd", PEER, "fremd", "2026-12-20T12:00:00Z"],
+	["foreign", PEER, "foreign", "2026-12-20T12:00:00Z"],
 	["other-peer", OTHER, "echo", "2026-12-20T12:00:00Z"],
-	["expired", PEER, "kontakte.list", "2027-07-01T00:00:00Z"],
-	["secret", PEER, "kontakte.geheim", "2026-12-20T12:00:00Z"],
+	["expired", PEER, "contacts.list", "2027-07-01T00:00:00Z"],
+	["secret", PEER, "contacts.secret", "2026-12-20T12:00:00Z"],
 ];
 
 const authorizerCode = (peer: string, method: string, time: string) => `peer(hex:${peer}); method("${method}"); time(${time});

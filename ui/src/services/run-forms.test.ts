@@ -10,7 +10,7 @@ test("own program per engine, node name, state colour", () => {
 	assert.equal(nodeName("C:\\nodes\\chat\\node.json"), "chat")
 	assert.equal(nodeName("/srv/a/node.json"), "a")
 	assert.equal(nodeName("node.json"), "node.json")
-	assert.equal(nodeName("C:\\code\\kamera\\node\\node.json"), "kamera", "a service from `alligator new service`")
+	assert.equal(nodeName("C:\\code\\camera\\node\\node.json"), "camera", "a service from `alligator new service`")
 	assert.equal(nodeName("node/node.json"), "node")
 	assert.equal(nodeName("C:\\node\\node.json"), "node")
 	assert.equal(stateIntent("running"), "success")
@@ -37,7 +37,7 @@ test("run service: start selects the node, tray texts follow the language", asyn
 			return undefined as T
 		}
 		if (cmd === "config_read") return "{\n}" as T
-		if (cmd === "pick_path") return (args?.kind === "folder" ? "C:\\Users\\x\\mein-netz" : null) as T
+		if (cmd === "pick_path") return (args?.kind === "folder" ? "C:\\Users\\x\\my-network" : null) as T
 		if (cmd === "editor_info") return JSON.stringify(args?.program ? { folder: "C:\\code", apps: ["vscode", "claude"] } : { folder: null, apps: [] }) as T
 		if (cmd === "copy_folder") return JSON.stringify({ dir: args?.to, files: ["a.root"] }) as T
 		return undefined as T
@@ -57,7 +57,7 @@ test("run service: start selects the node, tray texts follow the language", asyn
 		await s.stop(2)
 		assert.equal(s.nodes.get()[0]?.state, "stopped")
 		assert.equal(await s.readConfig("x"), "{\n}", "read as text, not parsed")
-		assert.equal(await s.pickPath("folder"), "C:\\Users\\x\\mein-netz", "a plain path, not parsed")
+		assert.equal(await s.pickPath("folder"), "C:\\Users\\x\\my-network", "a plain path, not parsed")
 		assert.equal(await s.pickPath("open", "C:\\a", ["JSON", ["json"]]), undefined, "cancelled")
 		assert.deepEqual(calls.findLast(([c]) => c === "pick_path")?.[1], { kind: "open", start: "C:\\a", filter: ["JSON", ["json"]] })
 		assert.deepEqual(await s.codeInfo("C:\\n\\node.json"), { folder: null, apps: [] }, "no code of its own")

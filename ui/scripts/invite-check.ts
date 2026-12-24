@@ -103,7 +103,7 @@ async function selectNode(folder: string): Promise<void> {
 
 async function check(base: string): Promise<void> {
 	const [portA] = await freePorts(1)
-	const dirA = join(base, "knoten-a"), dirB = join(base, "knoten-b")
+	const dirA = join(base, "node-a"), dirB = join(base, "node-b")
 
 	await step("Knoten A anlegen und starten (Rust, nur 127.0.0.1, ohne mDNS)", async () => {
 		await workspace("workspace.network")
@@ -120,7 +120,7 @@ async function check(base: string): Promise<void> {
 		// a node only on this computer has no public address for its record, so none for invitations
 		// (EL7): announced by hand like an admin would for two nodes on one computer; read at the restart
 		writeFileSync(join(dirA, "node.json"), JSON.stringify({ ...config, announce: [`/ip4/127.0.0.1/tcp/${portA}`] }, null, "\t") + "\n")
-		await selectNode("knoten-a")
+		await selectNode("node-a")
 	})
 
 	await step("Jemanden einladen bei A: Einladungen aus → einschalten (Gruppe chat, mit Bestätigung), Knoten neu gestartet", async () => {
@@ -162,14 +162,14 @@ async function check(base: string): Promise<void> {
 	})
 
 	await step("Einladung 2 (gegenseitig) bei A", async () => {
-		await selectNode("knoten-a")
+		await selectNode("node-a")
 		const link = await invite({ label: "Link", mutual: true })
 		writeFileSync(join(base, "link2.txt"), link)
 	})
 
 	await step("Link an einen zweiten Start der App: übergeben, B nimmt an, Zahl bestätigt, kein Gegen-Token", async () => {
 		const link = readFileSync(join(base, "link2.txt"), "utf8")
-		await selectNode("knoten-b")
+		await selectNode("node-b")
 		const second = spawn(APP, [link], { stdio: "ignore", env: { ...process.env, WEBVIEW2_USER_DATA_FOLDER: join(base, "webview-second") } })
 		const code = await new Promise<number | null>((res) => second.once("exit", res))
 		assert.equal(code, 0, "the second start hands the link over and ends")
@@ -195,7 +195,7 @@ async function check(base: string): Promise<void> {
 		const item = (label: string) => `[...document.querySelectorAll("[data-access-section=invites] [data-invite]")].find((e) => e.innerText.includes(${q(label)}))`
 		await page(`A.until(() => ${item("Bea")}?.querySelector("[data-redemption]") && ${item("Link")}?.querySelector("[data-redemption]"), "both redeemed", 30000).then(() => true)`)
 		await page(`(${item("Bea")}.scrollIntoView(), 1)`)
-		await shot("liste")
+		await shot("list")
 		await page(`A.click(${q(t("inv.revoke"))}, ${item("Link")})`)
 		await act(`A.click(${q(t("view.sure"))}, ${item("Link")})`, head("inv.revoked"))
 		// a used-up invitation without redemptions is gone at the node by itself; else "Löschen"
@@ -210,7 +210,7 @@ async function check(base: string): Promise<void> {
 	})
 
 	await step("Eigenes Gerät hinzufügen: alle Gruppen, 15 min, Hinweis zum Root-Tausch", async () => {
-		await selectNode("knoten-a")
+		await selectNode("node-a")
 		await workspace("workspace.access")
 		await page(`A.click(${q(t("access.moreInvite"))})`)
 		await page(`A.click(${q(t("inv.deviceTitle"))})`)
@@ -226,7 +226,7 @@ async function check(base: string): Promise<void> {
 		await workspace("workspace.network")
 		await page(`A.panel(${q(t("nodes.title"))})`)
 		await page(`(async () => { for (let i = 0; i < 20; i++) { const b = [...document.querySelectorAll("button[aria-label]")].find((b) => A.visible(b) && b.getAttribute("aria-label") === ${q(t("nodes.disconnect"))}); if (!b) break; b.click(); await A.sleep(300) } })()`)
-		for (const folder of ["knoten-a", "knoten-b"]) {
+		for (const folder of ["node-a", "node-b"]) {
 			await act(`(async () => { const o = await A.until(() => [...document.querySelectorAll("[role=option][data-node]")].find((o) => A.visible(o) && o.innerText.includes(${q(folder)}) && o.innerText.includes(${q(t("run.state.running"))})), "row ${folder}"); await A.click(${q(t("run.stop"))}, o) })()`, t("run.stopped"))
 		}
 	})

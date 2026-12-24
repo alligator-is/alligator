@@ -82,7 +82,7 @@ func ticketVectors() ticketFile {
 		f.Valid = append(f.Valid, tkValid{name, h(seed), profile, addrs, ek, h([]byte(id.PeerID)), s})
 		return s
 	}
-	a := add("classic, two addresses", c1, s1, "classic", []string{"/ip4/203.0.113.7/tcp/4100", "/dns/knoten.example.org/tcp/443"}, false)
+	a := add("classic, two addresses", c1, s1, "classic", []string{"/ip4/203.0.113.7/tcp/4100", "/dns/node.example.org/tcp/443"}, false)
 	add("classic, peer ID only", c1, s1, "classic", []string{}, false)
 	add("classic, 16 addresses", c1, s1, "classic", sixteen, false)
 	add("classic, relay address", c1, s1, "classic", []string{"/ip4/192.0.2.1/tcp/4100/alg-relay/" + alligator.PeerIDText(c9.PeerID)}, false)

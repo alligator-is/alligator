@@ -129,10 +129,10 @@ mod tests {
     #[test]
     fn copies_a_network_folder_and_refuses_to_overwrite() {
         let src = temp("src");
-        std::fs::create_dir_all(src.join("knoten-1/held")).unwrap();
+        std::fs::create_dir_all(src.join("node-1/held")).unwrap();
         std::fs::write(src.join("root-pq.root"), b"enc").unwrap();
-        std::fs::write(src.join("knoten-1/node.json"), b"{}").unwrap();
-        std::fs::write(src.join("knoten-1/held/t.token"), b"t").unwrap();
+        std::fs::write(src.join("node-1/node.json"), b"{}").unwrap();
+        std::fs::write(src.join("node-1/held/t.token"), b"t").unwrap();
         let to = temp("to");
         let out: J = serde_json::from_str(
             &copy_folder(src.to_str().unwrap(), to.to_str().unwrap()).unwrap(),
@@ -140,13 +140,9 @@ mod tests {
         .unwrap();
         assert_eq!(
             out["files"],
-            json!([
-                "knoten-1/held/t.token",
-                "knoten-1/node.json",
-                "root-pq.root"
-            ])
+            json!(["node-1/held/t.token", "node-1/node.json", "root-pq.root"])
         );
-        assert_eq!(std::fs::read(to.join("knoten-1/node.json")).unwrap(), b"{}");
+        assert_eq!(std::fs::read(to.join("node-1/node.json")).unwrap(), b"{}");
         let again = copy_folder(src.to_str().unwrap(), to.to_str().unwrap()).unwrap_err();
         assert_eq!(again.code, "folderNotEmpty");
         let inside =

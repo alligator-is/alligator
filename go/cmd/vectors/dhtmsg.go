@@ -327,7 +327,7 @@ func dhtBadPackets(kDHT []byte, requests, answers map[string][]byte) []dhtBadVec
 		{"nonce changed", flip(0)},
 		{"ciphertext changed", flip(12)},
 		{"tag changed", flip(255)},
-		{"other appKey", seal(alligator.DHTPacketKey(alligator.NetKey("anderes-netz")), plain(ping, len(ping), 256), aad)},
+		{"other appKey", seal(alligator.DHTPacketKey(alligator.NetKey("other-network")), plain(ping, len(ping), 256), aad)},
 		{"without additional data", seal(kDHT, plain(ping, len(ping), 256), nil)},
 		{"length 0", seal(kDHT, plain(ping, 0, 256), aad)},
 		{"length larger than the packet", seal(kDHT, plain(ping, 227, 256), aad)},

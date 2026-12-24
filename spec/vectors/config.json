@@ -13,12 +13,12 @@
       "input": {
         "v": 1,
         "seed": "node.seed",
-        "appKey": "mein-netz"
+        "appKey": "my-network"
       },
       "config": {
         "v": 1,
         "seed": "node.seed",
-        "appKey": "mein-netz",
+        "appKey": "my-network",
         "profile": "pq",
         "listen": [],
         "announce": null,
@@ -112,12 +112,12 @@
       "input": {
         "v": 1,
         "seed": "node.seed",
-        "appKey": "mein-netz",
+        "appKey": "my-network",
         "profile": "pq",
         "listen": [
           "/ip4/0.0.0.0/tcp/4100",
           "/ip6/::/tcp/4100",
-          "/dns4/knoten.example.org/tcp/443"
+          "/dns4/node.example.org/tcp/443"
         ],
         "roots": [
           "bqkamaapkjjwghyu4kifl55kqpmjs5rpzsvdxnlv6xz5zeqq65jurirwsfqr2eaqsfgixxa4o4whhgwlntyhjwmmzrbrskfljqmupxkedb6drg",
@@ -140,22 +140,22 @@
           "http://127.0.0.1:6881/"
         ],
         "announce": [
-          "/dns4/knoten.example.org/tcp/443",
+          "/dns4/node.example.org/tcp/443",
           "/ip6/2001:db8::1/tcp/4100"
         ]
       },
       "config": {
         "v": 1,
         "seed": "node.seed",
-        "appKey": "mein-netz",
+        "appKey": "my-network",
         "profile": "pq",
         "listen": [
           "/ip4/0.0.0.0/tcp/4100",
           "/ip6/::/tcp/4100",
-          "/dns4/knoten.example.org/tcp/443"
+          "/dns4/node.example.org/tcp/443"
         ],
         "announce": [
-          "/dns4/knoten.example.org/tcp/443",
+          "/dns4/node.example.org/tcp/443",
           "/ip6/2001:db8::1/tcp/4100"
         ],
         "roots": [
@@ -254,7 +254,7 @@
       "input": {
         "v": 1,
         "seed": "node.seed",
-        "appKey": "mein-netz",
+        "appKey": "my-network",
         "profile": "classic",
         "roots": [
           "b5ua6ustmmprjyuqkx32va6ytf3c7tfkho2xl5pt3sjbb52tjcrdnela",
@@ -264,7 +264,7 @@
       "config": {
         "v": 1,
         "seed": "node.seed",
-        "appKey": "mein-netz",
+        "appKey": "my-network",
         "profile": "classic",
         "listen": [],
         "announce": null,
@@ -361,7 +361,7 @@
       "input": {
         "v": 1,
         "seed": "node.seed",
-        "appKey": "mein-netz",
+        "appKey": "my-network",
         "roots": [
           "BQKAMAAPKJJWGHYU4KIFL55KQPMJS5RPZSVDXNLV6XZ5ZEQQ65JURIRWSFQR2EAQSFGIXXA4O4WHHGWLNTYHJWMMZRBRSKFLJQMUPXKEDB6DRG"
         ]
@@ -369,7 +369,7 @@
       "config": {
         "v": 1,
         "seed": "node.seed",
-        "appKey": "mein-netz",
+        "appKey": "my-network",
         "profile": "pq",
         "listen": [],
         "announce": null,
@@ -462,11 +462,11 @@
     },
     {
       "name": "1.0 and 1e3 are integers",
-      "json": "{\"v\": 1.0, \"seed\": \"node.seed\", \"appKey\": \"mein-netz\", \"limits\": {\"connections\": 1e3, \"handshakes\": 6.4e1}}",
+      "json": "{\"v\": 1.0, \"seed\": \"node.seed\", \"appKey\": \"my-network\", \"limits\": {\"connections\": 1e3, \"handshakes\": 6.4e1}}",
       "config": {
         "v": 1,
         "seed": "node.seed",
-        "appKey": "mein-netz",
+        "appKey": "my-network",
         "profile": "pq",
         "listen": [],
         "announce": null,
@@ -560,13 +560,13 @@
       "input": {
         "v": 1,
         "seed": "node.seed",
-        "appKey": "mein-netz",
+        "appKey": "my-network",
         "access": null
       },
       "config": {
         "v": 1,
         "seed": "node.seed",
-        "appKey": "mein-netz",
+        "appKey": "my-network",
         "profile": "pq",
         "listen": [],
         "announce": null,
@@ -660,7 +660,7 @@
       "input": {
         "v": 1,
         "seed": "node.seed",
-        "appKey": "mein-netz",
+        "appKey": "my-network",
         "listen": [
           "/ip6/::ffff:10.0.0.1/tcp/0",
           "/ip6/fe80:0:0:0:0:0:0:1/tcp/65535"
@@ -669,7 +669,7 @@
       "config": {
         "v": 1,
         "seed": "node.seed",
-        "appKey": "mein-netz",
+        "appKey": "my-network",
         "profile": "pq",
         "listen": [
           "/ip6/::ffff:10.0.0.1/tcp/0",
@@ -797,7 +797,7 @@
       "input": {
         "v": 2,
         "seed": "node.seed",
-        "appKey": "mein-netz"
+        "appKey": "my-network"
       },
       "issues": [
         [
@@ -811,7 +811,7 @@
       "input": {
         "v": "1",
         "seed": "node.seed",
-        "appKey": "mein-netz"
+        "appKey": "my-network"
       },
       "issues": [
         [
@@ -825,7 +825,7 @@
       "input": {
         "v": 1,
         "seed": "node.seed",
-        "appKey": "mein-netz",
+        "appKey": "my-network",
         "friends": [],
         "limit": {}
       },
@@ -845,7 +845,7 @@
       "input": {
         "v": 1,
         "seed": "",
-        "appKey": "mein-netz"
+        "appKey": "my-network"
       },
       "issues": [
         [
@@ -887,7 +887,7 @@
       "input": {
         "v": 1,
         "seed": "node.seed",
-        "appKey": "mein-netz",
+        "appKey": "my-network",
         "profile": "PQ"
       },
       "issues": [
@@ -902,8 +902,8 @@
       "input": {
         "v": 1,
         "seed": "node.seed",
-        "appKey": "mein-netz",
-        "mode": "offen"
+        "appKey": "my-network",
+        "mode": "public"
       },
       "issues": [
         [
@@ -917,7 +917,7 @@
       "input": {
         "v": 1,
         "seed": "node.seed",
-        "appKey": "mein-netz",
+        "appKey": "my-network",
         "listen": "/ip4/0.0.0.0/tcp/1"
       },
       "issues": [
@@ -932,13 +932,13 @@
       "input": {
         "v": 1,
         "seed": "node.seed",
-        "appKey": "mein-netz",
+        "appKey": "my-network",
         "announce": null
       },
       "config": {
         "v": 1,
         "seed": "node.seed",
-        "appKey": "mein-netz",
+        "appKey": "my-network",
         "profile": "pq",
         "listen": [],
         "announce": null,
@@ -1032,13 +1032,13 @@
       "input": {
         "v": 1,
         "seed": "node.seed",
-        "appKey": "mein-netz",
+        "appKey": "my-network",
         "announce": []
       },
       "config": {
         "v": 1,
         "seed": "node.seed",
-        "appKey": "mein-netz",
+        "appKey": "my-network",
         "profile": "pq",
         "listen": [],
         "announce": [],
@@ -1132,7 +1132,7 @@
       "input": {
         "v": 1,
         "seed": "node.seed",
-        "appKey": "mein-netz",
+        "appKey": "my-network",
         "announce": "/ip4/1.2.3.4/tcp/1"
       },
       "issues": [
@@ -1147,7 +1147,7 @@
       "input": {
         "v": 1,
         "seed": "node.seed",
-        "appKey": "mein-netz",
+        "appKey": "my-network",
         "announce": [
           "/ip4/1.2.3.4/tcp/1",
           "/ip4/1.2.3.4/tcp/1",
@@ -1176,7 +1176,7 @@
       "input": {
         "v": 1,
         "seed": "node.seed",
-        "appKey": "mein-netz",
+        "appKey": "my-network",
         "announce": [
           "/ip4/1.2.3.4/tcp/1",
           "/ip4/1.2.3.4/tcp/2",
@@ -1209,7 +1209,7 @@
       "input": {
         "v": 1,
         "seed": "node.seed",
-        "appKey": "mein-netz",
+        "appKey": "my-network",
         "listen": [
           "/ip4/1.2.3/tcp/1",
           "/ip4/01.2.3.4/tcp/1",
@@ -1271,7 +1271,7 @@
       "input": {
         "v": 1,
         "seed": "node.seed",
-        "appKey": "mein-netz",
+        "appKey": "my-network",
         "roots": [
           "bxyz",
           "bqkamaapkjjwghyu4kifl55kqpmjs5rpzsvdxnlv6xz5zeqq65jurirwsfqr2eaqsfgixxa4o4whhgwlntyhjwmmzrbrskfljqmupxkedb6drg",
@@ -1304,7 +1304,7 @@
       "input": {
         "v": 1,
         "seed": "node.seed",
-        "appKey": "mein-netz",
+        "appKey": "my-network",
         "roots": [
           {
             "id": "bqkamaap5c4sdqwvay5nwj63yzvqc7iozsh66x53lcpcy5vyc5ledl2pwdc4ik5uv5lxvh5mjiiwp35ixojhhasogapzkv647ysfv67u6yz62e",
@@ -1326,7 +1326,7 @@
       "input": {
         "v": 1,
         "seed": "node.seed",
-        "appKey": "mein-netz",
+        "appKey": "my-network",
         "roots": {
           "id": "bqkamaapkjjwghyu4kifl55kqpmjs5rpzsvdxnlv6xz5zeqq65jurirwsfqr2eaqsfgixxa4o4whhgwlntyhjwmmzrbrskfljqmupxkedb6drg",
           "scope": {
@@ -1348,7 +1348,7 @@
       "input": {
         "v": 1,
         "seed": "node.seed",
-        "appKey": "mein-netz",
+        "appKey": "my-network",
         "invite": {
           "groups": [
             "chat",
@@ -1360,7 +1360,7 @@
       "config": {
         "v": 1,
         "seed": "node.seed",
-        "appKey": "mein-netz",
+        "appKey": "my-network",
         "profile": "pq",
         "listen": [],
         "announce": null,
@@ -1460,7 +1460,7 @@
       "input": {
         "v": 1,
         "seed": "node.seed",
-        "appKey": "mein-netz",
+        "appKey": "my-network",
         "invite": {
           "groups": [
             "chat"
@@ -1470,7 +1470,7 @@
       "config": {
         "v": 1,
         "seed": "node.seed",
-        "appKey": "mein-netz",
+        "appKey": "my-network",
         "profile": "pq",
         "listen": [],
         "announce": null,
@@ -1569,13 +1569,13 @@
       "input": {
         "v": 1,
         "seed": "node.seed",
-        "appKey": "mein-netz",
+        "appKey": "my-network",
         "invite": null
       },
       "config": {
         "v": 1,
         "seed": "node.seed",
-        "appKey": "mein-netz",
+        "appKey": "my-network",
         "profile": "pq",
         "listen": [],
         "announce": null,
@@ -1669,7 +1669,7 @@
       "input": {
         "v": 1,
         "seed": "node.seed",
-        "appKey": "mein-netz",
+        "appKey": "my-network",
         "invite": {
           "groups": [
             "a",
@@ -1709,7 +1709,7 @@
       "input": {
         "v": 1,
         "seed": "node.seed",
-        "appKey": "mein-netz",
+        "appKey": "my-network",
         "invite": {
           "confirm": false
         }
@@ -1726,7 +1726,7 @@
       "input": {
         "v": 1,
         "seed": "node.seed",
-        "appKey": "mein-netz",
+        "appKey": "my-network",
         "invite": {
           "groups": [
             "g0",
@@ -1761,7 +1761,7 @@
       "input": {
         "v": 1,
         "seed": "node.seed",
-        "appKey": "mein-netz",
+        "appKey": "my-network",
         "invite": [
           "chat"
         ]
@@ -1778,7 +1778,7 @@
       "input": {
         "v": 1,
         "seed": "node.seed",
-        "appKey": "mein-netz",
+        "appKey": "my-network",
         "limits": {
           "tokenSize": 100,
           "tokenBlocks": 2.5,
@@ -1825,7 +1825,7 @@
       "input": {
         "v": 1,
         "seed": "node.seed",
-        "appKey": "mein-netz",
+        "appKey": "my-network",
         "limits": []
       },
       "issues": [
@@ -1840,7 +1840,7 @@
       "input": {
         "v": 1,
         "seed": "node.seed",
-        "appKey": "mein-netz",
+        "appKey": "my-network",
         "limits": {
           "dials": 1,
           "dialsPerIp": 1000,
@@ -1850,7 +1850,7 @@
       "config": {
         "v": 1,
         "seed": "node.seed",
-        "appKey": "mein-netz",
+        "appKey": "my-network",
         "profile": "pq",
         "listen": [],
         "announce": null,
@@ -1944,7 +1944,7 @@
       "input": {
         "v": 1,
         "seed": "node.seed",
-        "appKey": "mein-netz",
+        "appKey": "my-network",
         "limits": {
           "dials": 0,
           "dialsPerIp": 1001,
@@ -1971,7 +1971,7 @@
       "input": {
         "v": 1,
         "seed": "node.seed",
-        "appKey": "mein-netz",
+        "appKey": "my-network",
         "limits": {
           "dials": 257,
           "dialsPerIp": "10",
@@ -1998,7 +1998,7 @@
       "input": {
         "v": 1,
         "seed": "node.seed",
-        "appKey": "mein-netz",
+        "appKey": "my-network",
         "limits": {
           "dials": 256,
           "dialsPerIp": 1,
@@ -2008,7 +2008,7 @@
       "config": {
         "v": 1,
         "seed": "node.seed",
-        "appKey": "mein-netz",
+        "appKey": "my-network",
         "profile": "pq",
         "listen": [],
         "announce": null,
@@ -2102,7 +2102,7 @@
       "input": {
         "v": 1,
         "seed": "node.seed",
-        "appKey": "mein-netz",
+        "appKey": "my-network",
         "access": 5
       },
       "issues": [
@@ -2117,7 +2117,7 @@
       "input": {
         "v": 1,
         "seed": "node.seed",
-        "appKey": "mein-netz",
+        "appKey": "my-network",
         "access": ""
       },
       "issues": [
@@ -2132,7 +2132,7 @@
       "input": {
         "v": 1,
         "seed": "node.seed",
-        "appKey": "mein-netz",
+        "appKey": "my-network",
         "adminRemote": "ja"
       },
       "issues": [
@@ -2147,14 +2147,14 @@
       "input": {
         "v": 1,
         "seed": "node.seed",
-        "appKey": "mein-netz",
+        "appKey": "my-network",
         "roots": [
           "bqkamaapkjjwghyu4kifl55kqpmjs5rpzsvdxnlv6xz5zeqq65jurirwsfqr2eaqsfgixxa4o4whhgwlntyhjwmmzrbrskfljqmupxkedb6drg",
           {
             "id": "BQKAMAAP5C4SDQWVAY5NWJ63YZVQC7IOZSH66X53LCPCY5VYC5LEDL2PWDC4IK5UV5LXVH5MJIIWP35IXOJHHASOGAPZKV647YSFV67U6YZ62E",
             "scope": {
               "prefixes": [
-                "rechnen.",
+                "compute.",
                 "admin.status"
               ],
               "groups": [
@@ -2168,7 +2168,7 @@
       "config": {
         "v": 1,
         "seed": "node.seed",
-        "appKey": "mein-netz",
+        "appKey": "my-network",
         "profile": "pq",
         "listen": [],
         "announce": null,
@@ -2178,7 +2178,7 @@
             "id": "bqkamaap5c4sdqwvay5nwj63yzvqc7iozsh66x53lcpcy5vyc5ledl2pwdc4ik5uv5lxvh5mjiiwp35ixojhhasogapzkv647ysfv67u6yz62e",
             "scope": {
               "prefixes": [
-                "rechnen.",
+                "compute.",
                 "admin.status"
               ],
               "groups": [
@@ -2277,7 +2277,7 @@
       "input": {
         "v": 1,
         "seed": "node.seed",
-        "appKey": "mein-netz",
+        "appKey": "my-network",
         "roots": [
           {
             "id": "bqkamaapkjjwghyu4kifl55kqpmjs5rpzsvdxnlv6xz5zeqq65jurirwsfqr2eaqsfgixxa4o4whhgwlntyhjwmmzrbrskfljqmupxkedb6drg"
@@ -2291,7 +2291,7 @@
       "config": {
         "v": 1,
         "seed": "node.seed",
-        "appKey": "mein-netz",
+        "appKey": "my-network",
         "profile": "pq",
         "listen": [],
         "announce": null,
@@ -2388,7 +2388,7 @@
       "input": {
         "v": 1,
         "seed": "node.seed",
-        "appKey": "mein-netz",
+        "appKey": "my-network",
         "roots": [
           {
             "id": "bqkamaapkjjwghyu4kifl55kqpmjs5rpzsvdxnlv6xz5zeqq65jurirwsfqr2eaqsfgixxa4o4whhgwlntyhjwmmzrbrskfljqmupxkedb6drg",
@@ -2403,7 +2403,7 @@
       "config": {
         "v": 1,
         "seed": "node.seed",
-        "appKey": "mein-netz",
+        "appKey": "my-network",
         "profile": "pq",
         "listen": [],
         "announce": null,
@@ -2507,7 +2507,7 @@
       "input": {
         "v": 1,
         "seed": "node.seed",
-        "appKey": "mein-netz",
+        "appKey": "my-network",
         "roots": [
           {
             "id": "bqkamaapkjjwghyu4kifl55kqpmjs5rpzsvdxnlv6xz5zeqq65jurirwsfqr2eaqsfgixxa4o4whhgwlntyhjwmmzrbrskfljqmupxkedb6drg",
@@ -2521,7 +2521,7 @@
       "config": {
         "v": 1,
         "seed": "node.seed",
-        "appKey": "mein-netz",
+        "appKey": "my-network",
         "profile": "pq",
         "listen": [],
         "announce": null,
@@ -2623,7 +2623,7 @@
       "input": {
         "v": 1,
         "seed": "node.seed",
-        "appKey": "mein-netz",
+        "appKey": "my-network",
         "roots": [
           {
             "id": "bqkamaapkjjwghyu4kifl55kqpmjs5rpzsvdxnlv6xz5zeqq65jurirwsfqr2eaqsfgixxa4o4whhgwlntyhjwmmzrbrskfljqmupxkedb6drg",
@@ -2638,7 +2638,7 @@
       "config": {
         "v": 1,
         "seed": "node.seed",
-        "appKey": "mein-netz",
+        "appKey": "my-network",
         "profile": "pq",
         "listen": [],
         "announce": null,
@@ -2742,7 +2742,7 @@
       "input": {
         "v": 1,
         "seed": "node.seed",
-        "appKey": "mein-netz",
+        "appKey": "my-network",
         "roots": [
           "bqkamaapkjjwghyu4kifl55kqpmjs5rpzsvdxnlv6xz5zeqq65jurirwsfqr2eaqsfgixxa4o4whhgwlntyhjwmmzrbrskfljqmupxkedb6drg",
           {
@@ -2767,7 +2767,7 @@
       "input": {
         "v": 1,
         "seed": "node.seed",
-        "appKey": "mein-netz",
+        "appKey": "my-network",
         "roots": [
           {
             "id": "bqkamaapkjjwghyu4kifl55kqpmjs5rpzsvdxnlv6xz5zeqq65jurirwsfqr2eaqsfgixxa4o4whhgwlntyhjwmmzrbrskfljqmupxkedb6drg",
@@ -2797,7 +2797,7 @@
       "input": {
         "v": 1,
         "seed": "node.seed",
-        "appKey": "mein-netz",
+        "appKey": "my-network",
         "roots": [
           {
             "id": "bqkamaapkjjwghyu4kifl55kqpmjs5rpzsvdxnlv6xz5zeqq65jurirwsfqr2eaqsfgixxa4o4whhgwlntyhjwmmzrbrskfljqmupxkedb6drg",
@@ -2845,7 +2845,7 @@
       "input": {
         "v": 1,
         "seed": "node.seed",
-        "appKey": "mein-netz",
+        "appKey": "my-network",
         "roots": [
           {
             "id": "bqkamaapkjjwghyu4kifl55kqpmjs5rpzsvdxnlv6xz5zeqq65jurirwsfqr2eaqsfgixxa4o4whhgwlntyhjwmmzrbrskfljqmupxkedb6drg",
@@ -2902,7 +2902,7 @@
       "input": {
         "v": 1,
         "seed": "node.seed",
-        "appKey": "mein-netz",
+        "appKey": "my-network",
         "roots": [
           5,
           {
@@ -2944,7 +2944,7 @@
       "input": {
         "v": 1,
         "seed": "node.seed",
-        "appKey": "mein-netz",
+        "appKey": "my-network",
         "roots": [
           {
             "scope": {
@@ -2986,7 +2986,7 @@
       "input": {
         "v": 1,
         "seed": "node.seed",
-        "appKey": "mein-netz",
+        "appKey": "my-network",
         "roots": [
           "bqkamaapkjjwghyu4kifl55kqpmjs5rpzsvdxnlv6xz5zeqq65jurirwsfqr2eaqsfgixxa4o4whhgwlntyhjwmmzrbrskfljqmupxkedb6drg",
           "bqkamaap5c4sdqwvay5nwj63yzvqc7iozsh66x53lcpcy5vyc5ledl2pwdc4ik5uv5lxvh5mjiiwp35ixojhhasogapzkv647ysfv67u6yz62e"
@@ -2998,7 +2998,7 @@
       "config": {
         "v": 1,
         "seed": "node.seed",
-        "appKey": "mein-netz",
+        "appKey": "my-network",
         "profile": "pq",
         "listen": [],
         "announce": null,
@@ -3097,13 +3097,13 @@
       "input": {
         "v": 1,
         "seed": "node.seed",
-        "appKey": "mein-netz",
+        "appKey": "my-network",
         "trustGroupsFrom": []
       },
       "config": {
         "v": 1,
         "seed": "node.seed",
-        "appKey": "mein-netz",
+        "appKey": "my-network",
         "profile": "pq",
         "listen": [],
         "announce": null,
@@ -3197,13 +3197,13 @@
       "input": {
         "v": 1,
         "seed": "node.seed",
-        "appKey": "mein-netz",
+        "appKey": "my-network",
         "trustGroupsFrom": null
       },
       "config": {
         "v": 1,
         "seed": "node.seed",
-        "appKey": "mein-netz",
+        "appKey": "my-network",
         "profile": "pq",
         "listen": [],
         "announce": null,
@@ -3297,7 +3297,7 @@
       "input": {
         "v": 1,
         "seed": "node.seed",
-        "appKey": "mein-netz",
+        "appKey": "my-network",
         "roots": [
           "bqkamaapkjjwghyu4kifl55kqpmjs5rpzsvdxnlv6xz5zeqq65jurirwsfqr2eaqsfgixxa4o4whhgwlntyhjwmmzrbrskfljqmupxkedb6drg"
         ],
@@ -3308,7 +3308,7 @@
       "config": {
         "v": 1,
         "seed": "node.seed",
-        "appKey": "mein-netz",
+        "appKey": "my-network",
         "profile": "pq",
         "listen": [],
         "announce": null,
@@ -3406,7 +3406,7 @@
       "input": {
         "v": 1,
         "seed": "node.seed",
-        "appKey": "mein-netz",
+        "appKey": "my-network",
         "trustGroupsFrom": "bqkamaapkjjwghyu4kifl55kqpmjs5rpzsvdxnlv6xz5zeqq65jurirwsfqr2eaqsfgixxa4o4whhgwlntyhjwmmzrbrskfljqmupxkedb6drg"
       },
       "issues": [
@@ -3421,7 +3421,7 @@
       "input": {
         "v": 1,
         "seed": "node.seed",
-        "appKey": "mein-netz",
+        "appKey": "my-network",
         "trustGroupsFrom": [
           "bxyz",
           "bqkamaapkjjwghyu4kifl55kqpmjs5rpzsvdxnlv6xz5zeqq65jurirwsfqr2eaqsfgixxa4o4whhgwlntyhjwmmzrbrskfljqmupxkedb6drg",
@@ -3454,7 +3454,7 @@
       "input": {
         "v": 1,
         "seed": "node.seed",
-        "appKey": "mein-netz",
+        "appKey": "my-network",
         "mdns": 1
       },
       "issues": [
@@ -3469,13 +3469,13 @@
       "input": {
         "v": 1,
         "seed": "node.seed",
-        "appKey": "mein-netz",
+        "appKey": "my-network",
         "mdns": true
       },
       "config": {
         "v": 1,
         "seed": "node.seed",
-        "appKey": "mein-netz",
+        "appKey": "my-network",
         "profile": "pq",
         "listen": [],
         "announce": null,
@@ -3569,13 +3569,13 @@
       "input": {
         "v": 1,
         "seed": "node.seed",
-        "appKey": "mein-netz",
+        "appKey": "my-network",
         "mdns": false
       },
       "config": {
         "v": 1,
         "seed": "node.seed",
-        "appKey": "mein-netz",
+        "appKey": "my-network",
         "profile": "pq",
         "listen": [],
         "announce": null,
@@ -3669,7 +3669,7 @@
       "input": {
         "v": 1,
         "seed": "node.seed",
-        "appKey": "mein-netz",
+        "appKey": "my-network",
         "mdns": {
           "answer": true
         }
@@ -3677,7 +3677,7 @@
       "config": {
         "v": 1,
         "seed": "node.seed",
-        "appKey": "mein-netz",
+        "appKey": "my-network",
         "profile": "pq",
         "listen": [],
         "announce": null,
@@ -3771,7 +3771,7 @@
       "input": {
         "v": 1,
         "seed": "node.seed",
-        "appKey": "mein-netz",
+        "appKey": "my-network",
         "mdns": {
           "ask": true
         }
@@ -3779,7 +3779,7 @@
       "config": {
         "v": 1,
         "seed": "node.seed",
-        "appKey": "mein-netz",
+        "appKey": "my-network",
         "profile": "pq",
         "listen": [],
         "announce": null,
@@ -3873,7 +3873,7 @@
       "input": {
         "v": 1,
         "seed": "node.seed",
-        "appKey": "mein-netz",
+        "appKey": "my-network",
         "mdns": {
           "answer": true,
           "ask": false
@@ -3882,7 +3882,7 @@
       "config": {
         "v": 1,
         "seed": "node.seed",
-        "appKey": "mein-netz",
+        "appKey": "my-network",
         "profile": "pq",
         "listen": [],
         "announce": null,
@@ -3976,7 +3976,7 @@
       "input": {
         "v": 1,
         "seed": "node.seed",
-        "appKey": "mein-netz",
+        "appKey": "my-network",
         "mdns": {
           "ask": "ja",
           "announce": true
@@ -3998,7 +3998,7 @@
       "input": {
         "v": 1,
         "seed": "node.seed",
-        "appKey": "mein-netz",
+        "appKey": "my-network",
         "mdns": [
           true
         ]
@@ -4015,7 +4015,7 @@
       "input": {
         "v": 1,
         "seed": "node.seed",
-        "appKey": "mein-netz",
+        "appKey": "my-network",
         "metadata": 2,
         "mdns": {
           "ask": true
@@ -4033,7 +4033,7 @@
       "input": {
         "v": 1,
         "seed": "node.seed",
-        "appKey": "mein-netz",
+        "appKey": "my-network",
         "metadata": 2,
         "mdns": true
       },
@@ -4049,7 +4049,7 @@
       "input": {
         "v": 1,
         "seed": "node.seed",
-        "appKey": "mein-netz",
+        "appKey": "my-network",
         "metadata": 2,
         "mdns": {
           "answer": true
@@ -4058,7 +4058,7 @@
       "config": {
         "v": 1,
         "seed": "node.seed",
-        "appKey": "mein-netz",
+        "appKey": "my-network",
         "profile": "pq",
         "listen": [],
         "announce": null,
@@ -4152,13 +4152,13 @@
       "input": {
         "v": 1,
         "seed": "node.seed",
-        "appKey": "mein-netz",
+        "appKey": "my-network",
         "mdns": {}
       },
       "config": {
         "v": 1,
         "seed": "node.seed",
-        "appKey": "mein-netz",
+        "appKey": "my-network",
         "profile": "pq",
         "listen": [],
         "announce": null,
@@ -4252,7 +4252,7 @@
       "input": {
         "v": 1,
         "seed": "node.seed",
-        "appKey": "mein-netz",
+        "appKey": "my-network",
         "mdns": null
       },
       "issues": [
@@ -4267,13 +4267,13 @@
       "input": {
         "v": 1,
         "seed": "node.seed",
-        "appKey": "mein-netz",
+        "appKey": "my-network",
         "connect": false
       },
       "config": {
         "v": 1,
         "seed": "node.seed",
-        "appKey": "mein-netz",
+        "appKey": "my-network",
         "profile": "pq",
         "listen": [],
         "announce": null,
@@ -4362,13 +4362,13 @@
       "input": {
         "v": 1,
         "seed": "node.seed",
-        "appKey": "mein-netz",
+        "appKey": "my-network",
         "connect": true
       },
       "config": {
         "v": 1,
         "seed": "node.seed",
-        "appKey": "mein-netz",
+        "appKey": "my-network",
         "profile": "pq",
         "listen": [],
         "announce": null,
@@ -4462,7 +4462,7 @@
       "input": {
         "v": 1,
         "seed": "node.seed",
-        "appKey": "mein-netz",
+        "appKey": "my-network",
         "connect": {
           "pkarr": false
         }
@@ -4470,7 +4470,7 @@
       "config": {
         "v": 1,
         "seed": "node.seed",
-        "appKey": "mein-netz",
+        "appKey": "my-network",
         "profile": "pq",
         "listen": [],
         "announce": null,
@@ -4564,7 +4564,7 @@
       "input": {
         "v": 1,
         "seed": "node.seed",
-        "appKey": "mein-netz",
+        "appKey": "my-network",
         "connect": {
           "pkarr": false,
           "lookup": false
@@ -4573,7 +4573,7 @@
       "config": {
         "v": 1,
         "seed": "node.seed",
-        "appKey": "mein-netz",
+        "appKey": "my-network",
         "profile": "pq",
         "listen": [],
         "announce": null,
@@ -4667,7 +4667,7 @@
       "input": {
         "v": 1,
         "seed": "node.seed",
-        "appKey": "mein-netz",
+        "appKey": "my-network",
         "connect": {
           "lookup": 1,
           "dht": true
@@ -4689,7 +4689,7 @@
       "input": {
         "v": 1,
         "seed": "node.seed",
-        "appKey": "mein-netz",
+        "appKey": "my-network",
         "connect": "ja"
       },
       "issues": [
@@ -4704,13 +4704,13 @@
       "input": {
         "v": 1,
         "seed": "node.seed",
-        "appKey": "mein-netz",
+        "appKey": "my-network",
         "connect": {}
       },
       "config": {
         "v": 1,
         "seed": "node.seed",
-        "appKey": "mein-netz",
+        "appKey": "my-network",
         "profile": "pq",
         "listen": [],
         "announce": null,
@@ -4804,7 +4804,7 @@
       "input": {
         "v": 1,
         "seed": "node.seed",
-        "appKey": "mein-netz",
+        "appKey": "my-network",
         "connect": null
       },
       "issues": [
@@ -4819,7 +4819,7 @@
       "input": {
         "v": 1,
         "seed": "node.seed",
-        "appKey": "mein-netz",
+        "appKey": "my-network",
         "connect": [
           true
         ]
@@ -4836,7 +4836,7 @@
       "input": {
         "v": 1,
         "seed": "node.seed",
-        "appKey": "mein-netz",
+        "appKey": "my-network",
         "metadata": 2,
         "connect": {
           "lookup": false
@@ -4845,7 +4845,7 @@
       "config": {
         "v": 1,
         "seed": "node.seed",
-        "appKey": "mein-netz",
+        "appKey": "my-network",
         "profile": "pq",
         "listen": [],
         "announce": null,
@@ -4939,7 +4939,7 @@
       "input": {
         "v": 1,
         "seed": "node.seed",
-        "appKey": "mein-netz",
+        "appKey": "my-network",
         "connect": {
           "keep": [
             "b5uarhghwfrwrurl4kg5gus27hw6s62p4vezbmimnzcmx4qll2f6zhsq",
@@ -4950,7 +4950,7 @@
       "config": {
         "v": 1,
         "seed": "node.seed",
-        "appKey": "mein-netz",
+        "appKey": "my-network",
         "profile": "pq",
         "listen": [],
         "announce": null,
@@ -5047,7 +5047,7 @@
       "input": {
         "v": 1,
         "seed": "node.seed",
-        "appKey": "mein-netz",
+        "appKey": "my-network",
         "connect": {
           "punch": false
         }
@@ -5055,7 +5055,7 @@
       "config": {
         "v": 1,
         "seed": "node.seed",
-        "appKey": "mein-netz",
+        "appKey": "my-network",
         "profile": "pq",
         "listen": [],
         "announce": null,
@@ -5149,7 +5149,7 @@
       "input": {
         "v": 1,
         "seed": "node.seed",
-        "appKey": "mein-netz",
+        "appKey": "my-network",
         "connect": {
           "punch": "nein"
         }
@@ -5166,7 +5166,7 @@
       "input": {
         "v": 1,
         "seed": "node.seed",
-        "appKey": "mein-netz",
+        "appKey": "my-network",
         "connect": {
           "keep": []
         }
@@ -5174,7 +5174,7 @@
       "config": {
         "v": 1,
         "seed": "node.seed",
-        "appKey": "mein-netz",
+        "appKey": "my-network",
         "profile": "pq",
         "listen": [],
         "announce": null,
@@ -5268,7 +5268,7 @@
       "input": {
         "v": 1,
         "seed": "node.seed",
-        "appKey": "mein-netz",
+        "appKey": "my-network",
         "connect": {
           "keep": "b5uarhghwfrwrurl4kg5gus27hw6s62p4vezbmimnzcmx4qll2f6zhsq"
         }
@@ -5285,11 +5285,11 @@
       "input": {
         "v": 1,
         "seed": "node.seed",
-        "appKey": "mein-netz",
+        "appKey": "my-network",
         "connect": {
           "keep": [
             8,
-            "kein-peer",
+            "no-peer",
             "alg1xyz",
             ""
           ]
@@ -5319,7 +5319,7 @@
       "input": {
         "v": 1,
         "seed": "node.seed",
-        "appKey": "mein-netz",
+        "appKey": "my-network",
         "connect": {
           "keep": [
             "b5uarhghwfrwrurl4kg5gus27hw6s62p4vezbmimnzcmx4qll2f6zhsq",
@@ -5340,7 +5340,7 @@
       "input": {
         "v": 1,
         "seed": "node.seed",
-        "appKey": "mein-netz",
+        "appKey": "my-network",
         "connect": {
           "keep": [
             "alg1qjmcf3ibrkdv77y6wocfcv32zvnp5zafivswrxl4rhqjbbr2avl3y6xut4lycsaeyaaaebqgcaca",
@@ -5360,7 +5360,7 @@
       "input": {
         "v": 1,
         "seed": "node.seed",
-        "appKey": "mein-netz",
+        "appKey": "my-network",
         "connect": {
           "keep": [
             "b5uasbaul6xc33swlnbeggm3meax3kwm5usf6kwlgcv2cc4dqlpwkt5y",
@@ -5395,7 +5395,7 @@
       "input": {
         "v": 1,
         "seed": "node.seed",
-        "appKey": "mein-netz",
+        "appKey": "my-network",
         "connect": {
           "keep": [
             "b5uasbaul6xc33swlnbeggm3meax3kwm5usf6kwlgcv2cc4dqlpwkt5y",
@@ -5420,7 +5420,7 @@
       "config": {
         "v": 1,
         "seed": "node.seed",
-        "appKey": "mein-netz",
+        "appKey": "my-network",
         "profile": "pq",
         "listen": [],
         "announce": null,
@@ -5531,7 +5531,7 @@
       "input": {
         "v": 1,
         "seed": "node.seed",
-        "appKey": "mein-netz",
+        "appKey": "my-network",
         "connect": {
           "keep": [
             "B5UARHGHWFRWRURL4KG5GUS27HW6S62P4VEZBMIMNZCMX4QLL2F6ZHSQ",
@@ -5551,7 +5551,7 @@
       "input": {
         "v": 1,
         "seed": "node.seed",
-        "appKey": "mein-netz",
+        "appKey": "my-network",
         "peers": {
           "splat": "alg1qjmcf3ibrkdv77y6wocfcv32zvnp5zafivswrxl4rhqjbbr2avl3y6xut4lycsaeyaaaebqgcaca",
           "a.b_C-9": "b5uarhghwfrwrurl4kg5gus27hw6s62p4vezbmimnzcmx4qll2f6zhsq"
@@ -5560,7 +5560,7 @@
       "config": {
         "v": 1,
         "seed": "node.seed",
-        "appKey": "mein-netz",
+        "appKey": "my-network",
         "profile": "pq",
         "listen": [],
         "announce": null,
@@ -5657,13 +5657,13 @@
       "input": {
         "v": 1,
         "seed": "node.seed",
-        "appKey": "mein-netz",
+        "appKey": "my-network",
         "peers": {}
       },
       "config": {
         "v": 1,
         "seed": "node.seed",
-        "appKey": "mein-netz",
+        "appKey": "my-network",
         "profile": "pq",
         "listen": [],
         "announce": null,
@@ -5757,7 +5757,7 @@
       "input": {
         "v": 1,
         "seed": "node.seed",
-        "appKey": "mein-netz",
+        "appKey": "my-network",
         "peers": null
       },
       "issues": [
@@ -5772,7 +5772,7 @@
       "input": {
         "v": 1,
         "seed": "node.seed",
-        "appKey": "mein-netz",
+        "appKey": "my-network",
         "peers": [
           "b5uarhghwfrwrurl4kg5gus27hw6s62p4vezbmimnzcmx4qll2f6zhsq"
         ]
@@ -5789,10 +5789,10 @@
       "input": {
         "v": 1,
         "seed": "node.seed",
-        "appKey": "mein-netz",
+        "appKey": "my-network",
         "peers": {
           "a": 8,
-          "b": "kein-peer",
+          "b": "no-peer",
           "c": "alg1xyz",
           "d": "",
           "e": null
@@ -5826,7 +5826,7 @@
       "input": {
         "v": 1,
         "seed": "node.seed",
-        "appKey": "mein-netz",
+        "appKey": "my-network",
         "peers": {
           "": "b5uarhghwfrwrurl4kg5gus27hw6s62p4vezbmimnzcmx4qll2f6zhsq",
           "a b": "b5uarhghwfrwrurl4kg5gus27hw6s62p4vezbmimnzcmx4qll2f6zhsq",
@@ -5863,7 +5863,7 @@
       "input": {
         "v": 1,
         "seed": "node.seed",
-        "appKey": "mein-netz",
+        "appKey": "my-network",
         "peers": {
           "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx": "b5uarhghwfrwrurl4kg5gus27hw6s62p4vezbmimnzcmx4qll2f6zhsq"
         }
@@ -5871,7 +5871,7 @@
       "config": {
         "v": 1,
         "seed": "node.seed",
-        "appKey": "mein-netz",
+        "appKey": "my-network",
         "profile": "pq",
         "listen": [],
         "announce": null,
@@ -5967,7 +5967,7 @@
       "input": {
         "v": 1,
         "seed": "node.seed",
-        "appKey": "mein-netz",
+        "appKey": "my-network",
         "peers": {
           "a": "b5uayvb2774plhbcrk55m2wx64qcukzli3v6ityeqqy5akv54pl2j6fy",
           "b": "alg1qjmcf3ibrkdv77y6wocfcv32zvnp5zafivswrxl4rhqjbbr2avl3y6xut4lycsaeyaaaebqgcaca"
@@ -5976,7 +5976,7 @@
       "config": {
         "v": 1,
         "seed": "node.seed",
-        "appKey": "mein-netz",
+        "appKey": "my-network",
         "profile": "pq",
         "listen": [],
         "announce": null,
@@ -6070,11 +6070,11 @@
     },
     {
       "name": "peers names that JavaScript objects have",
-      "json": "{\"v\": 1, \"seed\": \"node.seed\", \"appKey\": \"mein-netz\", \"peers\": {\"__proto__\": \"b5uarhghwfrwrurl4kg5gus27hw6s62p4vezbmimnzcmx4qll2f6zhsq\", \"constructor\": \"b5ua72fzehbnkbr23mt5xrtlaf6q5tep55p3wwe6fr3lqf2wigxu7mga\"}}",
+      "json": "{\"v\": 1, \"seed\": \"node.seed\", \"appKey\": \"my-network\", \"peers\": {\"__proto__\": \"b5uarhghwfrwrurl4kg5gus27hw6s62p4vezbmimnzcmx4qll2f6zhsq\", \"constructor\": \"b5ua72fzehbnkbr23mt5xrtlaf6q5tep55p3wwe6fr3lqf2wigxu7mga\"}}",
       "config": {
         "v": 1,
         "seed": "node.seed",
-        "appKey": "mein-netz",
+        "appKey": "my-network",
         "profile": "pq",
         "listen": [],
         "announce": null,
@@ -6171,7 +6171,7 @@
       "input": {
         "v": 1,
         "seed": "node.seed",
-        "appKey": "mein-netz",
+        "appKey": "my-network",
         "peers": {
           "p0": "b5uarhghwfrwrurl4kg5gus27hw6s62p4vezbmimnzcmx4qll2f6zhsq",
           "p1": "b5uarhghwfrwrurl4kg5gus27hw6s62p4vezbmimnzcmx4qll2f6zhsq",
@@ -6252,7 +6252,7 @@
       "input": {
         "v": 1,
         "seed": "node.seed",
-        "appKey": "mein-netz",
+        "appKey": "my-network",
         "peers": {
           "p0": "b5uarhghwfrwrurl4kg5gus27hw6s62p4vezbmimnzcmx4qll2f6zhsq",
           "p1": "b5uarhghwfrwrurl4kg5gus27hw6s62p4vezbmimnzcmx4qll2f6zhsq",
@@ -6323,7 +6323,7 @@
       "config": {
         "v": 1,
         "seed": "node.seed",
-        "appKey": "mein-netz",
+        "appKey": "my-network",
         "profile": "pq",
         "listen": [],
         "announce": null,
@@ -6482,7 +6482,7 @@
       "input": {
         "v": 1,
         "seed": "node.seed",
-        "appKey": "mein-netz",
+        "appKey": "my-network",
         "limits": {
           "holds": 0
         }
@@ -6490,7 +6490,7 @@
       "config": {
         "v": 1,
         "seed": "node.seed",
-        "appKey": "mein-netz",
+        "appKey": "my-network",
         "profile": "pq",
         "listen": [],
         "announce": null,
@@ -6584,7 +6584,7 @@
       "input": {
         "v": 1,
         "seed": "node.seed",
-        "appKey": "mein-netz",
+        "appKey": "my-network",
         "limits": {
           "holds": 65537
         }
@@ -6601,7 +6601,7 @@
       "input": {
         "v": 1,
         "seed": "node.seed",
-        "appKey": "mein-netz",
+        "appKey": "my-network",
         "limits": {
           "holds": 65536
         }
@@ -6609,7 +6609,7 @@
       "config": {
         "v": 1,
         "seed": "node.seed",
-        "appKey": "mein-netz",
+        "appKey": "my-network",
         "profile": "pq",
         "listen": [],
         "announce": null,
@@ -6703,7 +6703,7 @@
       "input": {
         "v": 1,
         "seed": "node.seed",
-        "appKey": "mein-netz",
+        "appKey": "my-network",
         "limits": {
           "holds": true
         }
@@ -6720,7 +6720,7 @@
       "input": {
         "v": 1,
         "seed": "node.seed",
-        "appKey": "mein-netz",
+        "appKey": "my-network",
         "limits": {
           "holds": -1
         }
@@ -6737,7 +6737,7 @@
       "input": {
         "v": 1,
         "seed": "node.seed",
-        "appKey": "mein-netz",
+        "appKey": "my-network",
         "limits": {
           "dhtRequestsPerIp": 1,
           "dhtStoresPerIp": 10000,
@@ -6747,7 +6747,7 @@
       "config": {
         "v": 1,
         "seed": "node.seed",
-        "appKey": "mein-netz",
+        "appKey": "my-network",
         "profile": "pq",
         "listen": [],
         "announce": null,
@@ -6841,7 +6841,7 @@
       "input": {
         "v": 1,
         "seed": "node.seed",
-        "appKey": "mein-netz",
+        "appKey": "my-network",
         "limits": {
           "dhtRequestsPerIp": 10000,
           "dhtStoresPerIp": 1,
@@ -6851,7 +6851,7 @@
       "config": {
         "v": 1,
         "seed": "node.seed",
-        "appKey": "mein-netz",
+        "appKey": "my-network",
         "profile": "pq",
         "listen": [],
         "announce": null,
@@ -6945,7 +6945,7 @@
       "input": {
         "v": 1,
         "seed": "node.seed",
-        "appKey": "mein-netz",
+        "appKey": "my-network",
         "limits": {
           "dhtRequestsPerIp": 0,
           "dhtStoresPerIp": 0,
@@ -6972,7 +6972,7 @@
       "input": {
         "v": 1,
         "seed": "node.seed",
-        "appKey": "mein-netz",
+        "appKey": "my-network",
         "limits": {
           "dhtRequestsPerIp": 10001,
           "dhtStoresPerIp": 10001,
@@ -6999,7 +6999,7 @@
       "input": {
         "v": 1,
         "seed": "node.seed",
-        "appKey": "mein-netz",
+        "appKey": "my-network",
         "pkarr": true
       },
       "issues": [
@@ -7014,7 +7014,7 @@
       "input": {
         "v": 1,
         "seed": "node.seed",
-        "appKey": "mein-netz",
+        "appKey": "my-network",
         "pkarr": [
           "ftp://relay.example.org",
           "relay.example.org",
@@ -7061,7 +7061,7 @@
       "input": {
         "v": 1,
         "seed": "node.seed",
-        "appKey": "mein-netz",
+        "appKey": "my-network",
         "pkarr": [
           "https://relay.example.org",
           "https://relay.example.org"
@@ -7079,7 +7079,7 @@
       "input": {
         "v": 1,
         "seed": "node.seed",
-        "appKey": "mein-netz",
+        "appKey": "my-network",
         "pkarr": [
           "https://r0.example.org",
           "https://r1.example.org",
@@ -7104,7 +7104,7 @@
       "input": {
         "v": 1,
         "seed": "node.seed",
-        "appKey": "mein-netz",
+        "appKey": "my-network",
         "metadata": 2,
         "pkarr": [
           "https://relay.example.org"
@@ -7122,14 +7122,14 @@
       "input": {
         "v": 1,
         "seed": "node.seed",
-        "appKey": "mein-netz",
+        "appKey": "my-network",
         "metadata": 2,
         "pkarr": []
       },
       "config": {
         "v": 1,
         "seed": "node.seed",
-        "appKey": "mein-netz",
+        "appKey": "my-network",
         "profile": "pq",
         "listen": [],
         "announce": null,
@@ -7223,13 +7223,13 @@
       "input": {
         "v": 1,
         "seed": "node.seed",
-        "appKey": "mein-netz",
+        "appKey": "my-network",
         "dht": false
       },
       "config": {
         "v": 1,
         "seed": "node.seed",
-        "appKey": "mein-netz",
+        "appKey": "my-network",
         "profile": "pq",
         "listen": [],
         "announce": null,
@@ -7323,13 +7323,13 @@
       "input": {
         "v": 1,
         "seed": "node.seed",
-        "appKey": "mein-netz",
+        "appKey": "my-network",
         "dht": true
       },
       "config": {
         "v": 1,
         "seed": "node.seed",
-        "appKey": "mein-netz",
+        "appKey": "my-network",
         "profile": "pq",
         "listen": [],
         "announce": null,
@@ -7423,13 +7423,13 @@
       "input": {
         "v": 1,
         "seed": "node.seed",
-        "appKey": "mein-netz",
+        "appKey": "my-network",
         "dht": {}
       },
       "config": {
         "v": 1,
         "seed": "node.seed",
-        "appKey": "mein-netz",
+        "appKey": "my-network",
         "profile": "pq",
         "listen": [],
         "announce": null,
@@ -7523,7 +7523,7 @@
       "input": {
         "v": 1,
         "seed": "node.seed",
-        "appKey": "mein-netz",
+        "appKey": "my-network",
         "dht": {
           "mode": "server",
           "port": 4101,
@@ -7541,7 +7541,7 @@
       "config": {
         "v": 1,
         "seed": "node.seed",
-        "appKey": "mein-netz",
+        "appKey": "my-network",
         "profile": "pq",
         "listen": [],
         "announce": null,
@@ -7639,7 +7639,7 @@
       "input": {
         "v": 1,
         "seed": "node.seed",
-        "appKey": "mein-netz",
+        "appKey": "my-network",
         "dht": {
           "mode": "client",
           "port": 65535,
@@ -7651,7 +7651,7 @@
       "config": {
         "v": 1,
         "seed": "node.seed",
-        "appKey": "mein-netz",
+        "appKey": "my-network",
         "profile": "pq",
         "listen": [],
         "announce": null,
@@ -7745,7 +7745,7 @@
       "input": {
         "v": 1,
         "seed": "node.seed",
-        "appKey": "mein-netz",
+        "appKey": "my-network",
         "dht": {
           "port": null,
           "bootstrap": []
@@ -7754,7 +7754,7 @@
       "config": {
         "v": 1,
         "seed": "node.seed",
-        "appKey": "mein-netz",
+        "appKey": "my-network",
         "profile": "pq",
         "listen": [],
         "announce": null,
@@ -7848,7 +7848,7 @@
       "input": {
         "v": 1,
         "seed": "node.seed",
-        "appKey": "mein-netz",
+        "appKey": "my-network",
         "dht": {
           "bootstrap": [
             "/ip4/203.0.113.7/udp/4100",
@@ -7873,7 +7873,7 @@
       "config": {
         "v": 1,
         "seed": "node.seed",
-        "appKey": "mein-netz",
+        "appKey": "my-network",
         "profile": "pq",
         "listen": [],
         "announce": null,
@@ -7984,14 +7984,14 @@
       "input": {
         "v": 1,
         "seed": "node.seed",
-        "appKey": "mein-netz",
+        "appKey": "my-network",
         "metadata": 2,
         "dht": false
       },
       "config": {
         "v": 1,
         "seed": "node.seed",
-        "appKey": "mein-netz",
+        "appKey": "my-network",
         "profile": "pq",
         "listen": [],
         "announce": null,
@@ -8085,7 +8085,7 @@
       "input": {
         "v": 1,
         "seed": "node.seed",
-        "appKey": "mein-netz",
+        "appKey": "my-network",
         "metadata": 2,
         "dht": true
       },
@@ -8101,7 +8101,7 @@
       "input": {
         "v": 1,
         "seed": "node.seed",
-        "appKey": "mein-netz",
+        "appKey": "my-network",
         "metadata": 2,
         "dht": {
           "mode": "client"
@@ -8119,7 +8119,7 @@
       "input": {
         "v": 1,
         "seed": "node.seed",
-        "appKey": "mein-netz",
+        "appKey": "my-network",
         "dht": null
       },
       "issues": [
@@ -8134,7 +8134,7 @@
       "input": {
         "v": 1,
         "seed": "node.seed",
-        "appKey": "mein-netz",
+        "appKey": "my-network",
         "dht": "on"
       },
       "issues": [
@@ -8149,7 +8149,7 @@
       "input": {
         "v": 1,
         "seed": "node.seed",
-        "appKey": "mein-netz",
+        "appKey": "my-network",
         "dht": []
       },
       "issues": [
@@ -8164,7 +8164,7 @@
       "input": {
         "v": 1,
         "seed": "node.seed",
-        "appKey": "mein-netz",
+        "appKey": "my-network",
         "dht": 1
       },
       "issues": [
@@ -8179,7 +8179,7 @@
       "input": {
         "v": 1,
         "seed": "node.seed",
-        "appKey": "mein-netz",
+        "appKey": "my-network",
         "dht": {
           "on": true,
           "k": 20,
@@ -8206,7 +8206,7 @@
       "input": {
         "v": 1,
         "seed": "node.seed",
-        "appKey": "mein-netz",
+        "appKey": "my-network",
         "dht": {
           "mode": 1,
           "port": "4100",
@@ -8253,7 +8253,7 @@
       "input": {
         "v": 1,
         "seed": "node.seed",
-        "appKey": "mein-netz",
+        "appKey": "my-network",
         "dht": {
           "mode": "Server",
           "scope": "private"
@@ -8275,7 +8275,7 @@
       "input": {
         "v": 1,
         "seed": "node.seed",
-        "appKey": "mein-netz",
+        "appKey": "my-network",
         "dht": {
           "port": 0,
           "paths": 0,
@@ -8302,7 +8302,7 @@
       "input": {
         "v": 1,
         "seed": "node.seed",
-        "appKey": "mein-netz",
+        "appKey": "my-network",
         "dht": {
           "port": 65536,
           "paths": 5,
@@ -8329,7 +8329,7 @@
       "input": {
         "v": 1,
         "seed": "node.seed",
-        "appKey": "mein-netz",
+        "appKey": "my-network",
         "dht": {
           "bootstrap": [
             "/ip4/203.0.113.7/tcp/4100",
@@ -8393,7 +8393,7 @@
       "input": {
         "v": 1,
         "seed": "node.seed",
-        "appKey": "mein-netz",
+        "appKey": "my-network",
         "dht": {
           "bootstrap": [
             "/ip6/2001:db8::7/udp/4100",
@@ -8413,7 +8413,7 @@
       "input": {
         "v": 1,
         "seed": "node.seed",
-        "appKey": "mein-netz",
+        "appKey": "my-network",
         "dht": {
           "bootstrap": [
             "/ip4/203.0.113.7/udp/4100",
@@ -8448,13 +8448,13 @@
       "input": {
         "v": 1,
         "seed": "node.seed",
-        "appKey": "mein-netz",
+        "appKey": "my-network",
         "mainline": false
       },
       "config": {
         "v": 1,
         "seed": "node.seed",
-        "appKey": "mein-netz",
+        "appKey": "my-network",
         "profile": "pq",
         "listen": [],
         "announce": null,
@@ -8548,13 +8548,13 @@
       "input": {
         "v": 1,
         "seed": "node.seed",
-        "appKey": "mein-netz",
+        "appKey": "my-network",
         "mainline": true
       },
       "config": {
         "v": 1,
         "seed": "node.seed",
-        "appKey": "mein-netz",
+        "appKey": "my-network",
         "profile": "pq",
         "listen": [],
         "announce": null,
@@ -8648,13 +8648,13 @@
       "input": {
         "v": 1,
         "seed": "node.seed",
-        "appKey": "mein-netz",
+        "appKey": "my-network",
         "mainline": {}
       },
       "config": {
         "v": 1,
         "seed": "node.seed",
-        "appKey": "mein-netz",
+        "appKey": "my-network",
         "profile": "pq",
         "listen": [],
         "announce": null,
@@ -8748,7 +8748,7 @@
       "input": {
         "v": 1,
         "seed": "node.seed",
-        "appKey": "mein-netz",
+        "appKey": "my-network",
         "mainline": {
           "bootstrap": [
             "dht.example.org:6881",
@@ -8761,7 +8761,7 @@
       "config": {
         "v": 1,
         "seed": "node.seed",
-        "appKey": "mein-netz",
+        "appKey": "my-network",
         "profile": "pq",
         "listen": [],
         "announce": null,
@@ -8855,7 +8855,7 @@
       "input": {
         "v": 1,
         "seed": "node.seed",
-        "appKey": "mein-netz",
+        "appKey": "my-network",
         "mainline": {
           "port": null,
           "bootstrap": []
@@ -8864,7 +8864,7 @@
       "config": {
         "v": 1,
         "seed": "node.seed",
-        "appKey": "mein-netz",
+        "appKey": "my-network",
         "profile": "pq",
         "listen": [],
         "announce": null,
@@ -8954,7 +8954,7 @@
       "input": {
         "v": 1,
         "seed": "node.seed",
-        "appKey": "mein-netz",
+        "appKey": "my-network",
         "mainline": {
           "bootstrap": [
             "203.0.113.7:6881",
@@ -8971,7 +8971,7 @@
       "config": {
         "v": 1,
         "seed": "node.seed",
-        "appKey": "mein-netz",
+        "appKey": "my-network",
         "profile": "pq",
         "listen": [],
         "announce": null,
@@ -9070,7 +9070,7 @@
       "input": {
         "v": 1,
         "seed": "node.seed",
-        "appKey": "mein-netz",
+        "appKey": "my-network",
         "mainline": {
           "bootstrap": [
             "203.0.113.7:6881",
@@ -9097,7 +9097,7 @@
       "input": {
         "v": 1,
         "seed": "node.seed",
-        "appKey": "mein-netz",
+        "appKey": "my-network",
         "mainline": true,
         "pkarr": [
           "https://relay.example.org"
@@ -9107,7 +9107,7 @@
       "config": {
         "v": 1,
         "seed": "node.seed",
-        "appKey": "mein-netz",
+        "appKey": "my-network",
         "profile": "pq",
         "listen": [],
         "announce": null,
@@ -9203,14 +9203,14 @@
       "input": {
         "v": 1,
         "seed": "node.seed",
-        "appKey": "mein-netz",
+        "appKey": "my-network",
         "metadata": 2,
         "mainline": false
       },
       "config": {
         "v": 1,
         "seed": "node.seed",
-        "appKey": "mein-netz",
+        "appKey": "my-network",
         "profile": "pq",
         "listen": [],
         "announce": null,
@@ -9304,7 +9304,7 @@
       "input": {
         "v": 1,
         "seed": "node.seed",
-        "appKey": "mein-netz",
+        "appKey": "my-network",
         "metadata": 2,
         "mainline": true
       },
@@ -9320,7 +9320,7 @@
       "input": {
         "v": 1,
         "seed": "node.seed",
-        "appKey": "mein-netz",
+        "appKey": "my-network",
         "metadata": 2,
         "mainline": {
           "port": 6881
@@ -9338,7 +9338,7 @@
       "input": {
         "v": 1,
         "seed": "node.seed",
-        "appKey": "mein-netz",
+        "appKey": "my-network",
         "mainline": null
       },
       "issues": [
@@ -9353,7 +9353,7 @@
       "input": {
         "v": 1,
         "seed": "node.seed",
-        "appKey": "mein-netz",
+        "appKey": "my-network",
         "mainline": "on"
       },
       "issues": [
@@ -9368,7 +9368,7 @@
       "input": {
         "v": 1,
         "seed": "node.seed",
-        "appKey": "mein-netz",
+        "appKey": "my-network",
         "mainline": []
       },
       "issues": [
@@ -9383,7 +9383,7 @@
       "input": {
         "v": 1,
         "seed": "node.seed",
-        "appKey": "mein-netz",
+        "appKey": "my-network",
         "mainline": 1
       },
       "issues": [
@@ -9398,7 +9398,7 @@
       "input": {
         "v": 1,
         "seed": "node.seed",
-        "appKey": "mein-netz",
+        "appKey": "my-network",
         "mainline": {
           "on": true,
           "Port": 1,
@@ -9425,7 +9425,7 @@
       "input": {
         "v": 1,
         "seed": "node.seed",
-        "appKey": "mein-netz",
+        "appKey": "my-network",
         "mainline": {
           "bootstrap": "dht.example.org:6881",
           "port": "6881"
@@ -9447,7 +9447,7 @@
       "input": {
         "v": 1,
         "seed": "node.seed",
-        "appKey": "mein-netz",
+        "appKey": "my-network",
         "mainline": {
           "port": 0
         }
@@ -9464,7 +9464,7 @@
       "input": {
         "v": 1,
         "seed": "node.seed",
-        "appKey": "mein-netz",
+        "appKey": "my-network",
         "mainline": {
           "port": 65536
         }
@@ -9481,7 +9481,7 @@
       "input": {
         "v": 1,
         "seed": "node.seed",
-        "appKey": "mein-netz",
+        "appKey": "my-network",
         "mainline": {
           "port": 1.5
         }
@@ -9498,7 +9498,7 @@
       "input": {
         "v": 1,
         "seed": "node.seed",
-        "appKey": "mein-netz",
+        "appKey": "my-network",
         "mainline": {
           "bootstrap": [
             "dht.example.org",
@@ -9586,7 +9586,7 @@
       "input": {
         "v": 1,
         "seed": "node.seed",
-        "appKey": "mein-netz",
+        "appKey": "my-network",
         "mainline": {
           "bootstrap": [
             "dht.example.org:6881",
@@ -9607,7 +9607,7 @@
       "input": {
         "v": 1,
         "seed": "node.seed",
-        "appKey": "mein-netz",
+        "appKey": "my-network",
         "announce": [
           "/ip4/203.0.113.7/udp/4100",
           "/ip4/203.0.113.7/udp/4100/alg-dht/b5uarhghwfrwrurl4kg5gus27hw6s62p4vezbmimnzcmx4qll2f6zhsq"
@@ -9630,13 +9630,13 @@
       "input": {
         "v": 1,
         "seed": "node.seed",
-        "appKey": "mein-netz",
+        "appKey": "my-network",
         "metadata": 0
       },
       "config": {
         "v": 1,
         "seed": "node.seed",
-        "appKey": "mein-netz",
+        "appKey": "my-network",
         "profile": "pq",
         "listen": [],
         "announce": null,
@@ -9730,7 +9730,7 @@
       "input": {
         "v": 1,
         "seed": "node.seed",
-        "appKey": "mein-netz",
+        "appKey": "my-network",
         "metadata": 3
       },
       "issues": [
@@ -9745,7 +9745,7 @@
       "input": {
         "v": 1,
         "seed": "node.seed",
-        "appKey": "mein-netz",
+        "appKey": "my-network",
         "metadata": 1.5
       },
       "issues": [
@@ -9760,7 +9760,7 @@
       "input": {
         "v": 1,
         "seed": "node.seed",
-        "appKey": "mein-netz",
+        "appKey": "my-network",
         "metadata": "1"
       },
       "issues": [
@@ -9775,13 +9775,13 @@
       "input": {
         "v": 1,
         "seed": "node.seed",
-        "appKey": "mein-netz",
+        "appKey": "my-network",
         "local": false
       },
       "config": {
         "v": 1,
         "seed": "node.seed",
-        "appKey": "mein-netz",
+        "appKey": "my-network",
         "profile": "pq",
         "listen": [],
         "announce": null,
@@ -9875,13 +9875,13 @@
       "input": {
         "v": 1,
         "seed": "node.seed",
-        "appKey": "mein-netz",
+        "appKey": "my-network",
         "local": null
       },
       "config": {
         "v": 1,
         "seed": "node.seed",
-        "appKey": "mein-netz",
+        "appKey": "my-network",
         "profile": "pq",
         "listen": [],
         "announce": null,
@@ -9975,7 +9975,7 @@
       "input": {
         "v": 1,
         "seed": "node.seed",
-        "appKey": "mein-netz",
+        "appKey": "my-network",
         "local": true
       },
       "issues": [
@@ -9990,7 +9990,7 @@
       "input": {
         "v": 1,
         "seed": "node.seed",
-        "appKey": "mein-netz",
+        "appKey": "my-network",
         "local": ""
       },
       "issues": [
@@ -10005,7 +10005,7 @@
       "input": {
         "v": 1,
         "seed": "node.seed",
-        "appKey": "mein-netz",
+        "appKey": "my-network",
         "local": 4100
       },
       "issues": [
@@ -10020,7 +10020,7 @@
       "input": {
         "v": 1,
         "seed": "node.seed",
-        "appKey": "mein-netz",
+        "appKey": "my-network",
         "load": true,
         "hw": {
           "cpu": {
@@ -10047,7 +10047,7 @@
       "config": {
         "v": 1,
         "seed": "node.seed",
-        "appKey": "mein-netz",
+        "appKey": "my-network",
         "profile": "pq",
         "listen": [],
         "announce": null,
@@ -10161,14 +10161,14 @@
       "input": {
         "v": 1,
         "seed": "node.seed",
-        "appKey": "mein-netz",
+        "appKey": "my-network",
         "load": false,
         "hw": null
       },
       "config": {
         "v": 1,
         "seed": "node.seed",
-        "appKey": "mein-netz",
+        "appKey": "my-network",
         "profile": "pq",
         "listen": [],
         "announce": null,
@@ -10262,7 +10262,7 @@
       "input": {
         "v": 1,
         "seed": "node.seed",
-        "appKey": "mein-netz",
+        "appKey": "my-network",
         "load": "ja"
       },
       "issues": [
@@ -10277,13 +10277,13 @@
       "input": {
         "v": 1,
         "seed": "node.seed",
-        "appKey": "mein-netz",
+        "appKey": "my-network",
         "nat": false
       },
       "config": {
         "v": 1,
         "seed": "node.seed",
-        "appKey": "mein-netz",
+        "appKey": "my-network",
         "profile": "pq",
         "listen": [],
         "announce": null,
@@ -10377,7 +10377,7 @@
       "input": {
         "v": 1,
         "seed": "node.seed",
-        "appKey": "mein-netz",
+        "appKey": "my-network",
         "nat": 1
       },
       "issues": [
@@ -10392,7 +10392,7 @@
       "input": {
         "v": 1,
         "seed": "node.seed",
-        "appKey": "mein-netz",
+        "appKey": "my-network",
         "nat": {
           "punch": false
         }
@@ -10400,7 +10400,7 @@
       "config": {
         "v": 1,
         "seed": "node.seed",
-        "appKey": "mein-netz",
+        "appKey": "my-network",
         "profile": "pq",
         "listen": [],
         "announce": null,
@@ -10494,7 +10494,7 @@
       "input": {
         "v": 1,
         "seed": "node.seed",
-        "appKey": "mein-netz",
+        "appKey": "my-network",
         "nat": {
           "observe": false,
           "dialback": true,
@@ -10504,7 +10504,7 @@
       "config": {
         "v": 1,
         "seed": "node.seed",
-        "appKey": "mein-netz",
+        "appKey": "my-network",
         "profile": "pq",
         "listen": [],
         "announce": null,
@@ -10598,7 +10598,7 @@
       "input": {
         "v": 1,
         "seed": "node.seed",
-        "appKey": "mein-netz",
+        "appKey": "my-network",
         "nat": {
           "punch": "nein",
           "upnp": true
@@ -10620,7 +10620,7 @@
       "input": {
         "v": 1,
         "seed": "node.seed",
-        "appKey": "mein-netz",
+        "appKey": "my-network",
         "nat": [
           true
         ]
@@ -10637,13 +10637,13 @@
       "input": {
         "v": 1,
         "seed": "node.seed",
-        "appKey": "mein-netz",
+        "appKey": "my-network",
         "portMapping": true
       },
       "config": {
         "v": 1,
         "seed": "node.seed",
-        "appKey": "mein-netz",
+        "appKey": "my-network",
         "profile": "pq",
         "listen": [],
         "announce": null,
@@ -10737,7 +10737,7 @@
       "input": {
         "v": 1,
         "seed": "node.seed",
-        "appKey": "mein-netz",
+        "appKey": "my-network",
         "portMapping": "yes"
       },
       "issues": [
@@ -10752,7 +10752,7 @@
       "input": {
         "v": 1,
         "seed": "node.seed",
-        "appKey": "mein-netz",
+        "appKey": "my-network",
         "relay": {
           "serve": true
         }
@@ -10760,7 +10760,7 @@
       "config": {
         "v": 1,
         "seed": "node.seed",
-        "appKey": "mein-netz",
+        "appKey": "my-network",
         "profile": "pq",
         "listen": [],
         "announce": null,
@@ -10854,7 +10854,7 @@
       "input": {
         "v": 1,
         "seed": "node.seed",
-        "appKey": "mein-netz",
+        "appKey": "my-network",
         "relay": {
           "serve": "ja",
           "use": []
@@ -10872,7 +10872,7 @@
       "input": {
         "v": 1,
         "seed": "node.seed",
-        "appKey": "mein-netz",
+        "appKey": "my-network",
         "relay": {
           "serve": true,
           "guests": true
@@ -10881,7 +10881,7 @@
       "config": {
         "v": 1,
         "seed": "node.seed",
-        "appKey": "mein-netz",
+        "appKey": "my-network",
         "profile": "pq",
         "listen": [],
         "announce": null,
@@ -10975,7 +10975,7 @@
       "input": {
         "v": 1,
         "seed": "node.seed",
-        "appKey": "mein-netz",
+        "appKey": "my-network",
         "relay": {
           "guests": false
         }
@@ -10983,7 +10983,7 @@
       "config": {
         "v": 1,
         "seed": "node.seed",
-        "appKey": "mein-netz",
+        "appKey": "my-network",
         "profile": "pq",
         "listen": [],
         "announce": null,
@@ -11077,7 +11077,7 @@
       "input": {
         "v": 1,
         "seed": "node.seed",
-        "appKey": "mein-netz",
+        "appKey": "my-network",
         "relay": {
           "guests": true
         }
@@ -11094,7 +11094,7 @@
       "input": {
         "v": 1,
         "seed": "node.seed",
-        "appKey": "mein-netz",
+        "appKey": "my-network",
         "relay": {
           "serve": true,
           "guests": 1
@@ -11112,7 +11112,7 @@
       "input": {
         "v": 1,
         "seed": "node.seed",
-        "appKey": "mein-netz",
+        "appKey": "my-network",
         "relay": {
           "serve": true,
           "use": [
@@ -11124,7 +11124,7 @@
       "config": {
         "v": 1,
         "seed": "node.seed",
-        "appKey": "mein-netz",
+        "appKey": "my-network",
         "profile": "pq",
         "listen": [],
         "announce": null,
@@ -11221,7 +11221,7 @@
       "input": {
         "v": 1,
         "seed": "node.seed",
-        "appKey": "mein-netz",
+        "appKey": "my-network",
         "relay": {
           "use": [
             "/dns4/relay.example.org/tcp/443/alg-relay/b5uaw46q43uu3bn4p2e5pjrkzr7x7j3zks4lg4pfg6lspx7gnqbifx4i",
@@ -11260,7 +11260,7 @@
       "input": {
         "v": 1,
         "seed": "node.seed",
-        "appKey": "mein-netz",
+        "appKey": "my-network",
         "relay": {
           "use": [
             "/dns4/relay.example.org/tcp/443/alg-relay/b5uaw46q43uu3bn4p2e5pjrkzr7x7j3zks4lg4pfg6lspx7gnqbifx4i",
@@ -11283,7 +11283,7 @@
       "input": {
         "v": 1,
         "seed": "node.seed",
-        "appKey": "mein-netz",
+        "appKey": "my-network",
         "relay": {
           "use": "/dns4/relay.example.org/tcp/443/alg-relay/b5uaw46q43uu3bn4p2e5pjrkzr7x7j3zks4lg4pfg6lspx7gnqbifx4i"
         }
@@ -11300,7 +11300,7 @@
       "input": {
         "v": 1,
         "seed": "node.seed",
-        "appKey": "mein-netz",
+        "appKey": "my-network",
         "hw": [
           1
         ]
@@ -11317,7 +11317,7 @@
       "input": {
         "v": 1,
         "seed": "node.seed",
-        "appKey": "mein-netz",
+        "appKey": "my-network",
         "hw": {
           "cpu": {
             "cores": 4,
@@ -11329,7 +11329,7 @@
               "vram": 1,
               "score": 100,
               "api": [],
-              "modell": "x"
+              "model": "x"
             }
           ],
           "net": {
@@ -11349,7 +11349,7 @@
           "unknown"
         ],
         [
-          "hw.gpu[0].modell",
+          "hw.gpu[0].model",
           "unknown"
         ],
         [
@@ -11363,7 +11363,7 @@
       "input": {
         "v": 1,
         "seed": "node.seed",
-        "appKey": "mein-netz",
+        "appKey": "my-network",
         "hw": {
           "cpu": {
             "score": 150
@@ -11382,7 +11382,7 @@
       "input": {
         "v": 1,
         "seed": "node.seed",
-        "appKey": "mein-netz",
+        "appKey": "my-network",
         "hw": {
           "net": {
             "up": 1000
@@ -11401,7 +11401,7 @@
       "input": {
         "v": 1,
         "seed": "node.seed",
-        "appKey": "mein-netz",
+        "appKey": "my-network",
         "hw": {
           "ram": -1
         }
@@ -11418,12 +11418,12 @@
       "input": {
         "v": 1,
         "seed": "node.seed",
-        "appKey": "mein-netz",
+        "appKey": "my-network",
         "listen": [
           "/ip4/0.0.0.0/tcp/4100",
           "/ip4/0.0.0.0/tcp/4101/ws",
           "/ip6/::/tcp/443/tls/ws/http-path/alligator",
-          "/dns/knoten.example.org/tcp/8443/wss"
+          "/dns/node.example.org/tcp/8443/wss"
         ],
         "ws": {
           "tls": {
@@ -11435,13 +11435,13 @@
       "config": {
         "v": 1,
         "seed": "node.seed",
-        "appKey": "mein-netz",
+        "appKey": "my-network",
         "profile": "pq",
         "listen": [
           "/ip4/0.0.0.0/tcp/4100",
           "/ip4/0.0.0.0/tcp/4101/ws",
           "/ip6/::/tcp/443/tls/ws/http-path/alligator",
-          "/dns/knoten.example.org/tcp/8443/wss"
+          "/dns/node.example.org/tcp/8443/wss"
         ],
         "announce": null,
         "roots": [],
@@ -11537,7 +11537,7 @@
       "input": {
         "v": 1,
         "seed": "node.seed",
-        "appKey": "mein-netz",
+        "appKey": "my-network",
         "listen": [
           "/ip4/0.0.0.0/tcp/80/ws",
           "/ip4/0.0.0.0/tcp/443/tls/ws",
@@ -11560,7 +11560,7 @@
       "input": {
         "v": 1,
         "seed": "node.seed",
-        "appKey": "mein-netz",
+        "appKey": "my-network",
         "listen": [
           "/ip4/0.0.0.0/tcp/1/tls",
           "/ip4/0.0.0.0/ws",
@@ -11597,7 +11597,7 @@
       "input": {
         "v": 1,
         "seed": "node.seed",
-        "appKey": "mein-netz",
+        "appKey": "my-network",
         "ws": {
           "origins": [
             "https://app.example.org",
@@ -11620,7 +11620,7 @@
       "config": {
         "v": 1,
         "seed": "node.seed",
-        "appKey": "mein-netz",
+        "appKey": "my-network",
         "profile": "pq",
         "listen": [],
         "announce": null,
@@ -11727,7 +11727,7 @@
       "input": {
         "v": 1,
         "seed": "node.seed",
-        "appKey": "mein-netz",
+        "appKey": "my-network",
         "ws": {
           "origins": [
             "*"
@@ -11737,7 +11737,7 @@
       "config": {
         "v": 1,
         "seed": "node.seed",
-        "appKey": "mein-netz",
+        "appKey": "my-network",
         "profile": "pq",
         "listen": [],
         "announce": null,
@@ -11833,13 +11833,13 @@
       "input": {
         "v": 1,
         "seed": "node.seed",
-        "appKey": "mein-netz",
+        "appKey": "my-network",
         "ws": null
       },
       "config": {
         "v": 1,
         "seed": "node.seed",
-        "appKey": "mein-netz",
+        "appKey": "my-network",
         "profile": "pq",
         "listen": [],
         "announce": null,
@@ -11933,13 +11933,13 @@
       "input": {
         "v": 1,
         "seed": "node.seed",
-        "appKey": "mein-netz",
+        "appKey": "my-network",
         "ws": {}
       },
       "config": {
         "v": 1,
         "seed": "node.seed",
-        "appKey": "mein-netz",
+        "appKey": "my-network",
         "profile": "pq",
         "listen": [],
         "announce": null,
@@ -12033,7 +12033,7 @@
       "input": {
         "v": 1,
         "seed": "node.seed",
-        "appKey": "mein-netz",
+        "appKey": "my-network",
         "ws": [
           "*"
         ]
@@ -12050,7 +12050,7 @@
       "input": {
         "v": 1,
         "seed": "node.seed",
-        "appKey": "mein-netz",
+        "appKey": "my-network",
         "ws": {
           "origin": []
         }
@@ -12067,7 +12067,7 @@
       "input": {
         "v": 1,
         "seed": "node.seed",
-        "appKey": "mein-netz",
+        "appKey": "my-network",
         "ws": {
           "origins": [
             "https://app.example.org/",
@@ -12141,7 +12141,7 @@
       "input": {
         "v": 1,
         "seed": "node.seed",
-        "appKey": "mein-netz",
+        "appKey": "my-network",
         "ws": {
           "origins": [
             "https://app.example.org",
@@ -12161,7 +12161,7 @@
       "input": {
         "v": 1,
         "seed": "node.seed",
-        "appKey": "mein-netz",
+        "appKey": "my-network",
         "ws": {
           "origins": [
             "https://a0.example.org",
@@ -12244,7 +12244,7 @@
       "input": {
         "v": 1,
         "seed": "node.seed",
-        "appKey": "mein-netz",
+        "appKey": "my-network",
         "ws": {
           "origins": "*"
         }
@@ -12261,7 +12261,7 @@
       "input": {
         "v": 1,
         "seed": "node.seed",
-        "appKey": "mein-netz",
+        "appKey": "my-network",
         "ws": {
           "trustedProxies": [
             "10.0.0.0/33",
@@ -12320,7 +12320,7 @@
       "input": {
         "v": 1,
         "seed": "node.seed",
-        "appKey": "mein-netz",
+        "appKey": "my-network",
         "ws": {
           "trustedProxies": [
             "10.0.0.0",
@@ -12359,7 +12359,7 @@
       "input": {
         "v": 1,
         "seed": "node.seed",
-        "appKey": "mein-netz",
+        "appKey": "my-network",
         "ws": {
           "tls": {
             "cert": "",
@@ -12387,7 +12387,7 @@
       "input": {
         "v": 1,
         "seed": "node.seed",
-        "appKey": "mein-netz",
+        "appKey": "my-network",
         "ws": {
           "tls": "cert.pem"
         }
@@ -12404,7 +12404,7 @@
       "input": {
         "v": 1,
         "seed": "node.seed",
-        "appKey": "mein-netz",
+        "appKey": "my-network",
         "ws": {
           "tls": {
             "cert": "c.pem",
@@ -12424,13 +12424,13 @@
       "input": {
         "v": 1,
         "seed": "node.seed",
-        "appKey": "mein-netz",
+        "appKey": "my-network",
         "proxy": "http://proxy.example.org:3128"
       },
       "config": {
         "v": 1,
         "seed": "node.seed",
-        "appKey": "mein-netz",
+        "appKey": "my-network",
         "profile": "pq",
         "listen": [],
         "announce": null,
@@ -12524,13 +12524,13 @@
       "input": {
         "v": 1,
         "seed": "node.seed",
-        "appKey": "mein-netz",
+        "appKey": "my-network",
         "proxy": "http://[2001:db8::1]:8080"
       },
       "config": {
         "v": 1,
         "seed": "node.seed",
-        "appKey": "mein-netz",
+        "appKey": "my-network",
         "profile": "pq",
         "listen": [],
         "announce": null,
@@ -12624,13 +12624,13 @@
       "input": {
         "v": 1,
         "seed": "node.seed",
-        "appKey": "mein-netz",
+        "appKey": "my-network",
         "proxy": false
       },
       "config": {
         "v": 1,
         "seed": "node.seed",
-        "appKey": "mein-netz",
+        "appKey": "my-network",
         "profile": "pq",
         "listen": [],
         "announce": null,
@@ -12724,13 +12724,13 @@
       "input": {
         "v": 1,
         "seed": "node.seed",
-        "appKey": "mein-netz",
+        "appKey": "my-network",
         "proxy": null
       },
       "config": {
         "v": 1,
         "seed": "node.seed",
-        "appKey": "mein-netz",
+        "appKey": "my-network",
         "profile": "pq",
         "listen": [],
         "announce": null,
@@ -12824,7 +12824,7 @@
       "input": {
         "v": 1,
         "seed": "node.seed",
-        "appKey": "mein-netz",
+        "appKey": "my-network",
         "proxy": true
       },
       "issues": [
@@ -12839,7 +12839,7 @@
       "input": {
         "v": 1,
         "seed": "node.seed",
-        "appKey": "mein-netz",
+        "appKey": "my-network",
         "proxy": "https://proxy.example.org:3128"
       },
       "issues": [
@@ -12854,7 +12854,7 @@
       "input": {
         "v": 1,
         "seed": "node.seed",
-        "appKey": "mein-netz",
+        "appKey": "my-network",
         "proxy": "http://proxy.example.org"
       },
       "issues": [
@@ -12869,7 +12869,7 @@
       "input": {
         "v": 1,
         "seed": "node.seed",
-        "appKey": "mein-netz",
+        "appKey": "my-network",
         "proxy": "http://proxy.example.org:3128/"
       },
       "issues": [
@@ -12884,7 +12884,7 @@
       "input": {
         "v": 1,
         "seed": "node.seed",
-        "appKey": "mein-netz",
+        "appKey": "my-network",
         "proxy": "http://user:pw@proxy.example.org:3128"
       },
       "issues": [
@@ -12899,7 +12899,7 @@
       "input": {
         "v": 1,
         "seed": "node.seed",
-        "appKey": "mein-netz",
+        "appKey": "my-network",
         "relay": {
           "use": [
             "/dns/relay.example.org/tcp/443/tls/ws/alg-relay/b5uaw46q43uu3bn4p2e5pjrkzr7x7j3zks4lg4pfg6lspx7gnqbifx4i",
@@ -12910,7 +12910,7 @@
       "config": {
         "v": 1,
         "seed": "node.seed",
-        "appKey": "mein-netz",
+        "appKey": "my-network",
         "profile": "pq",
         "listen": [],
         "announce": null,
@@ -13012,12 +13012,12 @@
     },
     {
       "name": "example from SPEC 8.9",
-      "input": "group_prefix(\"admins\", \"kontakte.\");\ngroup_right(\"admins\", \"lb.addrs\");\n",
+      "input": "group_prefix(\"admins\", \"contacts.\");\ngroup_right(\"admins\", \"lb.addrs\");\n",
       "facts": [
         [
           "group_prefix",
           "admins",
-          "kontakte."
+          "contacts."
         ],
         [
           "group_right",
@@ -13025,11 +13025,11 @@
           "lb.addrs"
         ]
       ],
-      "code": "group_prefix(\"admins\", \"kontakte.\");\ngroup_right(\"admins\", \"lb.addrs\");"
+      "code": "group_prefix(\"admins\", \"contacts.\");\ngroup_right(\"admins\", \"lb.addrs\");"
     },
     {
       "name": "comments and whitespace",
-      "input": "// Admins\r\n  group_right ( \"admins\" ,\"echo\" ) ; // Echo\n\n\tgroup_prefix(\"alle\", \"\");",
+      "input": "// Admins\r\n  group_right ( \"admins\" ,\"echo\" ) ; // Echo\n\n\tgroup_prefix(\"all\", \"\");",
       "facts": [
         [
           "group_right",
@@ -13038,11 +13038,11 @@
         ],
         [
           "group_prefix",
-          "alle",
+          "all",
           ""
         ]
       ],
-      "code": "group_right(\"admins\", \"echo\");\ngroup_prefix(\"alle\", \"\");"
+      "code": "group_right(\"admins\", \"echo\");\ngroup_prefix(\"all\", \"\");"
     },
     {
       "name": "slash and colon in the name",

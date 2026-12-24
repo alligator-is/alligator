@@ -1267,11 +1267,11 @@
     },
     {
      "event": "recv_done",
-     "arg": "fertig",
+     "arg": "finished",
      "send": [],
      "app": [
       "result",
-      "fertig"
+      "finished"
      ],
      "local": null,
      "state": "closed",

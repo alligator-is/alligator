@@ -12,11 +12,11 @@
       "profile": "classic",
       "addrs": [
         "/ip4/203.0.113.7/tcp/4100",
-        "/dns/knoten.example.org/tcp/443"
+        "/dns/node.example.org/tcp/443"
       ],
       "static_ek": false,
       "peer_id": "ed018a88e3dd7409f195fd52db2d3cba5d72ca6709bf1d94121bf3748801b40f6f5c",
-      "text": "alg1qjmcf3ibrkeohxlubhyzl7ks3mwtzos5olfgocn7dwkbeg7toseadnapn5oiesaezmahcbygcacfonisnnxg65dfnyxgk6dbnvygyzjon5zgobqbxm"
+      "text": "alg1qjmcf3ibrkeohxlubhyzl7ks3mwtzos5olfgocn7dwkbeg7toseadnapn5oiesaezmahcbygcacfkniqnzxwizjomv4gc3lqnrss433sm4dadoy"
     },
     {
       "name": "classic, peer ID only",
@@ -101,18 +101,18 @@
   "aliases": [
     {
       "name": "upper case (for QR in alphanumeric mode)",
-      "text": "ALG1QJMCF3IBRKEOHXLUBHYZL7KS3MWTZOS5OLFGOCN7DWKBEG7TOSEADNAPN5OIESAEZMAHCBYGCACFONISNNXG65DFNYXGK6DBNVYGYZJON5ZGOBQBXM",
-      "is": "alg1qjmcf3ibrkeohxlubhyzl7ks3mwtzos5olfgocn7dwkbeg7toseadnapn5oiesaezmahcbygcacfonisnnxg65dfnyxgk6dbnvygyzjon5zgobqbxm"
+      "text": "ALG1QJMCF3IBRKEOHXLUBHYZL7KS3MWTZOS5OLFGOCN7DWKBEG7TOSEADNAPN5OIESAEZMAHCBYGCACFKNIQNZXWIZJOMV4GC3LQNRSS433SM4DADOY",
+      "is": "alg1qjmcf3ibrkeohxlubhyzl7ks3mwtzos5olfgocn7dwkbeg7toseadnapn5oiesaezmahcbygcacfkniqnzxwizjomv4gc3lqnrss433sm4dadoy"
     },
     {
       "name": "mixed",
-      "text": "ALG1qjmcf3ibrkeohxlubhyzl7ks3mwtzos5olfgocn7dwkbeg7toseadnapn5oiesaezmahcbygcacfonisnnxg65dfnyxgk6dbnvygyzjon5zgobqbxm",
-      "is": "alg1qjmcf3ibrkeohxlubhyzl7ks3mwtzos5olfgocn7dwkbeg7toseadnapn5oiesaezmahcbygcacfonisnnxg65dfnyxgk6dbnvygyzjon5zgobqbxm"
+      "text": "ALG1qjmcf3ibrkeohxlubhyzl7ks3mwtzos5olfgocn7dwkbeg7toseadnapn5oiesaezmahcbygcacfkniqnzxwizjomv4gc3lqnrss433sm4dadoy",
+      "is": "alg1qjmcf3ibrkeohxlubhyzl7ks3mwtzos5olfgocn7dwkbeg7toseadnapn5oiesaezmahcbygcacfkniqnzxwizjomv4gc3lqnrss433sm4dadoy"
     },
     {
       "name": "outer whitespace",
-      "text": "  alg1qjmcf3ibrkeohxlubhyzl7ks3mwtzos5olfgocn7dwkbeg7toseadnapn5oiesaezmahcbygcacfonisnnxg65dfnyxgk6dbnvygyzjon5zgobqbxm\r\n",
-      "is": "alg1qjmcf3ibrkeohxlubhyzl7ks3mwtzos5olfgocn7dwkbeg7toseadnapn5oiesaezmahcbygcacfonisnnxg65dfnyxgk6dbnvygyzjon5zgobqbxm"
+      "text": "  alg1qjmcf3ibrkeohxlubhyzl7ks3mwtzos5olfgocn7dwkbeg7toseadnapn5oiesaezmahcbygcacfkniqnzxwizjomv4gc3lqnrss433sm4dadoy\r\n",
+      "is": "alg1qjmcf3ibrkeohxlubhyzl7ks3mwtzos5olfgocn7dwkbeg7toseadnapn5oiesaezmahcbygcacfkniqnzxwizjomv4gc3lqnrss433sm4dadoy"
     }
   ],
   "invalid": [

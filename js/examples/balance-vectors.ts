@@ -259,7 +259,7 @@ const parse: Array<[string, "load" | "hw" | "needs", Value]> = [
 	["needs empty", "needs", {}],
 	["needs resource of a later version is skipped", "needs", { important: ["disk", "gpu"] }],
 	["needs key of a later version is noted", "needs", { must: { zone: ["ch", "eu"], cpu: { cores: 2, avx: true } }, should: { disk: 5 }, later: 1 }],
-	["needs known key with wrong type", "needs", { must: { ram: "viel" } }],
+	["needs known key with wrong type", "needs", { must: { ram: "lots" } }],
 	["needs form of 0.8", "needs", { cpu: 30, net: 500 }],
 	["needs free over 100", "needs", { must: { cpu: { free: 101 } } }],
 	["needs groups, duplicates dropped", "needs", { must: { groups: ["zone:ch", "zone:eu", "zone:ch"] } }],

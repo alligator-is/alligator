@@ -16,13 +16,13 @@ import (
 	alligator "alligator.is/go"
 )
 
-// exampleMethods: kontakte.put and lb.addrs from SPEC 8.9, only for the server with -access.
+// exampleMethods: contacts.put and lb.addrs from SPEC 8.9, only for the server with -access.
 func exampleMethods() []alligator.ServiceMethod {
 	if !withExample {
 		return nil
 	}
 	return []alligator.ServiceMethod{
-		{Name: "kontakte.put", ID: 30, Handler: func(context.Context, alligator.Request) (any, error) { return nil, nil }},
+		{Name: "contacts.put", ID: 30, Handler: func(context.Context, alligator.Request) (any, error) { return nil, nil }},
 		{Name: "lb.addrs", ID: 31, Handler: func(context.Context, alligator.Request) (any, error) { return []any{}, nil }},
 	}
 }
@@ -63,7 +63,7 @@ func adminWriteClient(addr string, cfg alligator.HandshakeConfig, tok alligator.
 	out := []string{
 		"roots=" + run("admin.roots.ls", nil, count),
 		"config.set=" + run("admin.config.set", []any{map[any]any{"limits": map[any]any{"admissionS": uint64(2)}}}, nil),
-		"groups.set=" + run("admin.groups.set", []any{"ops", []any{"echo"}, []any{"kontakte."}}, nil),
+		"groups.set=" + run("admin.groups.set", []any{"ops", []any{"echo"}, []any{"contacts."}}, nil),
 		"groups=" + run("admin.groups.ls", nil, count),
 		"config=" + run("admin.config.get", nil, func(v any) string {
 			m := v.(map[any]any)
@@ -196,8 +196,8 @@ func exampleClient(addr string, cfg alligator.HandshakeConfig, tok alligator.Tok
 	defer cancel()
 	c := openWith(ctx, addr, cfg, []alligator.TokenBundle{tok})
 	defer alligator.CloseRPC(c)
-	if v, err := alligator.InvokeName(ctx, c, "kontakte.put", []any{"k", "v"}); err != nil || v != nil {
-		fail(fmt.Sprint("kontakte.put: ", v, err))
+	if v, err := alligator.InvokeName(ctx, c, "contacts.put", []any{"k", "v"}); err != nil || v != nil {
+		fail(fmt.Sprint("contacts.put: ", v, err))
 	}
 	if v, err := alligator.InvokeName(ctx, c, "lb.addrs", nil); err != nil {
 		fail(fmt.Sprint("lb.addrs: ", v, err))

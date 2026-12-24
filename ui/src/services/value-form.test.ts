@@ -64,7 +64,7 @@ test("file formats: by the first bytes, else type or name", () => {
 	assert.deepEqual(checkMedia(["image/*"], { name: "a.png", head: png }), { ok: true, found: "image/png" })
 	// a zip named .png is not an image
 	assert.deepEqual(checkMedia(["image/*"], { name: "a.png", head: zip }), { ok: false, found: "application/zip" })
-	assert.deepEqual(checkMedia(["text/csv"], { name: "liste.csv", head: new Uint8Array([0x61]) }), { ok: true, found: "text/csv" })
+	assert.deepEqual(checkMedia(["text/csv"], { name: "list.csv", head: new Uint8Array([0x61]) }), { ok: true, found: "text/csv" })
 	assert.deepEqual(checkMedia(["image/png"], { name: "x", head: new Uint8Array([1]) }), { ok: false, found: undefined })
 	assert.deepEqual(checkMedia([], { name: "x", head: new Uint8Array() }), { ok: true })
 	assert.equal(acceptOf(["application/zip"]), "application/zip,.zip")

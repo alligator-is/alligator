@@ -199,7 +199,7 @@ fn flow(profile: &str) {
             "--right",
             "echo",
             "--prefix",
-            "kontakte.",
+            "contacts.",
             "--group",
             "admins",
             "--expires",
@@ -217,7 +217,7 @@ fn flow(profile: &str) {
         end + 30 * DAY_S,
         "expiry of a.token",
     );
-    assert!(shown.contains("right_prefix(\"kontakte.\")"), "{shown}");
+    assert!(shown.contains("right_prefix(\"contacts.\")"), "{shown}");
     if profile == "pq" {
         assert!(shown.lines().any(|l| l == "siegel   gültig"), "{shown}");
     } else {
@@ -232,7 +232,7 @@ fn flow(profile: &str) {
             "attenuate",
             "a.token",
             "--only",
-            "kontakte.",
+            "contacts.",
             "--expires",
             "1d",
             "--out",
@@ -245,7 +245,7 @@ fn flow(profile: &str) {
         "{shown_b}"
     );
     assert!(
-        shown_b.contains("check if method($m), $m.starts_with(\"kontakte.\")"),
+        shown_b.contains("check if method($m), $m.starts_with(\"contacts.\")"),
         "{shown_b}"
     );
 
@@ -478,7 +478,7 @@ fn ticket(profile: &str) {
             "--addr",
             "/ip4/203.0.113.7/tcp/4100",
             "--addr",
-            "/dns/knoten.example.org/tcp/443",
+            "/dns/node.example.org/tcp/443",
             "--out",
             "t.txt",
         ],
@@ -508,7 +508,7 @@ fn ticket(profile: &str) {
         lines[2..],
         [
             "adresse  /ip4/203.0.113.7/tcp/4100",
-            "adresse  /dns/knoten.example.org/tcp/443"
+            "adresse  /dns/node.example.org/tcp/443"
         ]
     );
 
@@ -1383,7 +1383,7 @@ fn node_call_balance_over_two_nodes() {
         &[
             &["node", "call", "who", "--balance"][..],
             &both,
-            &["--mode", "key", "--key", "kunde-17", "--repeat", "3"],
+            &["--mode", "key", "--key", "customer-17", "--repeat", "3"],
         ]
         .concat(),
     );
@@ -1697,7 +1697,7 @@ fn node_call_balance_with_groups() {
         dir,
         "en",
         &[
-            &["node", "roots", "scope", &other, "--prefix", "rechnen."][..],
+            &["node", "roots", "scope", &other, "--prefix", "compute."][..],
             &ch,
         ]
         .concat(),
@@ -1705,7 +1705,7 @@ fn node_call_balance_with_groups() {
     let ls = ok(dir, "en", &[&["node", "roots", "ls"][..], &ch].concat());
     assert!(
         ls.lines()
-            .any(|l| l == format!("{other}  prefixes=rechnen. groups=-")),
+            .any(|l| l == format!("{other}  prefixes=compute. groups=-")),
         "{ls}"
     );
     ok(
@@ -2045,10 +2045,10 @@ fn run_rejects_wrong_engine_options() {
 fn ui_command_names_the_missing_app() {
     let d = temp_dir("alligator-is-cli");
     let dir = d.0.as_path();
-    let r = cmd(dir, "de", &["ui", "--program", "fehlt.exe"]);
+    let r = cmd(dir, "de", &["ui", "--program", "missing.exe"]);
     assert_eq!(r.code, 1);
     assert!(
-        r.err.contains("Die Oberfläche") && r.err.contains("fehlt.exe"),
+        r.err.contains("Die Oberfläche") && r.err.contains("missing.exe"),
         "{}",
         r.err
     );

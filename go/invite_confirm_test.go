@@ -16,7 +16,7 @@ import (
 )
 
 func confirmDir(t *testing.T, b byte, profile string) string {
-	return redeemDir(t, b, profile, map[string]any{"invite": map[string]any{"groups": []string{"gaeste"}}})
+	return redeemDir(t, b, profile, map[string]any{"invite": map[string]any{"groups": []string{"visitors"}}})
 }
 
 func inviteTextOf(t *testing.T, dir string, peer PeerID, addr string, c InviteCreate) (Invite, string) {
@@ -174,7 +174,7 @@ func TestInviteMutual(t *testing.T) {
 			b := runOrFail(t, bDir, RunOptions{Methods: redeemMethods})
 			ctx := context.Background()
 			_, text := inviteTextOf(t, aDir, a.PeerID, a.Addresses[0], InviteCreate{Mutual: true})
-			acc, err := AcceptInvite(ctx, b, text, []string{"gaeste"})
+			acc, err := AcceptInvite(ctx, b, text, []string{"visitors"})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -194,14 +194,14 @@ func TestInviteMutual(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if v, err := InvokeName(ctx, conn, "echo", []any{"zurück"}); err != nil || v != "zurück" {
+			if v, err := InvokeName(ctx, conn, "echo", []any{"back"}); err != nil || v != "back" {
 				t.Fatal(v, err)
 			}
-			if _, err := InvokeName(ctx, conn, "geheim", nil); errText(err) != "403" {
+			if _, err := InvokeName(ctx, conn, "secret", nil); errText(err) != "403" {
 				t.Fatal(errText(err))
 			}
 			// accepting again uses the same counter-token
-			if _, err := AcceptInvite(ctx, b, text, []string{"gaeste"}); err != nil {
+			if _, err := AcceptInvite(ctx, b, text, []string{"visitors"}); err != nil {
 				t.Fatal(err)
 			}
 			if len(LoadInviteRecords(bDir)) != 1 {
@@ -209,7 +209,7 @@ func TestInviteMutual(t *testing.T) {
 			}
 			// without the bit mutual: nothing goes back
 			_, plain := inviteTextOf(t, aDir, a.PeerID, a.Addresses[0], InviteCreate{})
-			q, err := AcceptInvite(ctx, b, plain, []string{"gaeste"})
+			q, err := AcceptInvite(ctx, b, plain, []string{"visitors"})
 			if err != nil || q.Back || len(LoadInviteRecords(bDir)) != 1 {
 				t.Fatal(err, q.Back)
 			}
@@ -223,7 +223,7 @@ func TestInviteMutual(t *testing.T) {
 				t.Fatal(err)
 			}
 			os.RemoveAll(filepath.Join(bDir, InviteDir))
-			if _, err := AcceptInvite(ctx, b, used, []string{"gaeste"}); errText(err) != "403 invite" {
+			if _, err := AcceptInvite(ctx, b, used, []string{"visitors"}); errText(err) != "403 invite" {
 				t.Fatal(errText(err))
 			}
 			if len(LoadInviteRecords(bDir)) != 0 {
@@ -247,7 +247,7 @@ func TestInviteBackHolder(t *testing.T) {
 	inv := redeemInvite(t, aDir, a.PeerID, a.Addresses[0], InviteCreate{Mutual: true}, time.Now())
 	c := rawClient(t, "tcp", a.Addresses[0], ProfileClassic, a.PeerID, 2)
 	issue := func(holder PeerID) any {
-		b, err := IssueInviteToken(nb.InviteRoot, InviteGrant{Holder: []byte(holder), Groups: []string{"gaeste"}, Node: []byte(nb.Identity.PeerID), ValidS: 3600}, time.Now())
+		b, err := IssueInviteToken(nb.InviteRoot, InviteGrant{Holder: []byte(holder), Groups: []string{"visitors"}, Node: []byte(nb.Identity.PeerID), ValidS: 3600}, time.Now())
 		if err != nil {
 			t.Fatal(err)
 		}

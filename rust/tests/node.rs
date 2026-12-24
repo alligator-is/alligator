@@ -95,15 +95,15 @@ fn service() -> Arc<Service> {
             describe: None,
         },
         ServiceMethod {
-            name: "kontakte.put".into(),
+            name: "contacts.put".into(),
             id: 9,
             handler: handler(|_c: Call| async move { Ok(Value::Null) }),
             describe: None,
         },
         ServiceMethod {
-            name: "geheim".into(),
+            name: "secret".into(),
             id: 10,
-            handler: handler(|_c: Call| async move { Ok(Value::Text("geheim".into())) }),
+            handler: handler(|_c: Call| async move { Ok(Value::Text("secret".into())) }),
             describe: None,
         },
     ])
@@ -178,17 +178,17 @@ async fn roots_groups_and_storage() {
     let dir = node_dir(
         "groups",
         &roots,
-        Some("group_prefix(\"admins\", \"kontakte.\");\n"),
+        Some("group_prefix(\"admins\", \"contacts.\");\n"),
     );
     let (addr, server) = start(&dir).await;
     let (tok, _) = token(&ROOT, r#"group("admins"); right("echo");"#);
     let c = dial(&addr, server, &S1, vec![tok.clone()]).await;
     assert_eq!(invoke_name(&c, "echo", vec![t("hi")]).await, Ok(t("hi")));
     assert_eq!(
-        invoke_name(&c, "kontakte.put", vec![t("k")]).await,
+        invoke_name(&c, "contacts.put", vec![t("k")]).await,
         Ok(Value::Null)
     );
-    let r = invoke_name(&c, "geheim", vec![]).await;
+    let r = invoke_name(&c, "secret", vec![]).await;
     assert_eq!(r.err().map(|e| e.code), Some(CODE_FORBIDDEN));
     let files: Vec<String> = std::fs::read_dir(dir.join("tokens"))
         .unwrap()

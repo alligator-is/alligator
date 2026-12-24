@@ -7075,3 +7075,42 @@ Textseiten unter `docs/` übernehmen kann.
 zusammen 2,4 MB, aufgenommen in der echten App von `ui/scripts/help-shots.ts` (erstes Netz, Abnahme, Einladungen; dunkel,
 IDs verdeckt, eigener kurzer Ordner statt dem des Nutzers). Sichtbare Passphrasen und QR-Codes gehören zu Testknoten, die
 danach gelöscht sind. Jede neue Aufnahme vergrößert die Geschichte: nur, wenn sich die App sichtbar ändert.
+
+### EN Englische Namen in Beispielen (2026-12-24, SPEC 0.143)
+
+Wunsch des Nutzers („ist glaube schlauer die auf english zu lassen oder?“, „also alle wo so sind“, zuletzt
+„englische Beispielnamen machen“): Methoden, Gruppen, Präfixe, Ordner, Hosts und App-Keys in Beispielen, Tests und
+Vektoren heißen englisch, wie `greeter.add` in den Anleitungen der Website.
+
+- `kontakte.*` → `contacts.*`, `rechnen.` → `compute.`, `bild.rendern` → `image.render` und die übrigen der
+  Tabelle in 13.5 (`video.encode`, `cache.find`, `file.upload`, `simulation.start`), `lager-1` → `storage-1`,
+  Gruppe `leser` → `readers`, Methoden `geheim` → `secret` und `fremd` → `foreign`, `knoten.example.org` →
+  `node.example.org`, `intern.example` → `internal.example`, `kunde-17` → `customer-17`, App-Key `beispiel` →
+  `example`, Ordner `knoten-…` → `node-…` in `interop/admin.ts` und den Skripten der App, Gruppe `verwalten`
+  → `admins` in den Skripten und Tests der App.
+- App-Key `mein-netz` → `my-network` (Vektoren von `config` und der DHT, Beispiel für `node.json` in 11.4,
+  Einladung mit Label `Anna, phone 📱`), `anderes-netz` und `anderes` → `other-network` und `other`, Service
+  `kamera` → `camera`, Inhalte der Beispiele wie `erster Aufruf` → `first call` (Noise) und `kein Platz` → `no room`
+  (Frames), ungültige Werte wie `offen` → `public` oder `half-open`.
+- Die Gruppe `gaeste` heißt `visitors`, nicht `guests`: In denselben Tests kommen Gäste eines Relays vor.
+- Neu erzeugt: `authorizer.json` und `tokens.json` (Biscuit-Signaturen sind zufällig, darum neue Bytes),
+  `config.json`, `lookup.json`, `schema.json`, `balance.json`, `mdns.json`, `pkarr.json`, `call-states.json`,
+  aus Go `address-record.json`, `dht.json`, `frames.json`, `invite.json`, `noise-ik.json`, `ticket.json`. Für
+  `rootfile.json` gibt es keinen Generator mehr: Grants, Restrictions und das Token sind mit `js/src/roots.ts` neu
+  gesetzt, die verschlüsselten Root-Dateien unverändert. `dht-*.json` und `mainline.json` ergeben ihre
+  Python-Skripte unverändert.
+- Ticket in 2 (Seed 1, IPv4 und DNS): `classic` 115 statt 118 Zeichen, `pq` 169 statt 172, mit `static-ek`
+  2 068 statt 2 072. Die Übersetzungen haben die neuen Namen und Größen, ihre erste Zeile bleibt.
+  Dabei gefunden: Ein Ticket nur mit der Peer-ID hat in `pq` 120 Zeichen (72 Byte), nicht 119; in SPEC 2 und den
+  Übersetzungen berichtigt.
+- Der Ordner, den die App für das erste Netz anlegt, heißt `node-1` statt `knoten-1` („knoten-1 auch englisch
+  machen“); bestehende Netze behalten ihren Ordner, die App kennt ihn über den gespeicherten Pfad. Die Platzhalter,
+  die im Code stehen und darum in jeder Sprache gleich sind, ebenso: `my-network`, `my-node`, `network`,
+  `file.bin`, `export.json`. Der vorgeschlagene Name des Netzordners bleibt je Sprache übersetzt (`mein-netz`,
+  `my-network` …).
+- Bleibt deutsch: Texte der App und des Befehls, die Prosa der SPEC und alte Einträge dieser Datei. Ebenso, mit
+  Grund: die deutschen Namen der Fälle in `go/cmd/vectors/pq.go` (sie ergeben die festen Seeds), `Grüezi – ein
+  Ticket` in `qr.json` (kein Generator mehr) und Namen mit Umlaut, die gerade das prüfen (`grün`, `größe`).
+- Die Bilder der App unter `website/public/shots/` zeigen noch die alten Namen (`verwalten`, `knoten-ts` …); ob
+  sie neu aufgenommen werden, entscheidet der Nutzer.
+- Auf dem Draht ändert sich nichts.

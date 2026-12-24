@@ -129,7 +129,7 @@ func noiseVectors(ids []alligator.Identity) noiseFile {
 			Messages:         []noiseMsg{{h(helloI), h(m1)}, {h(helloR), h(m2)}},
 			WrongAppKeyFails: p.appKey + "x", WrongProfilePrefix: "pq",
 		}
-		transportPayloads := [][]byte{[]byte("erster Aufruf"), []byte("Antwort"), {}, bytes.Repeat([]byte{0xab}, 300)}
+		transportPayloads := [][]byte{[]byte("first call"), []byte("answer"), {}, bytes.Repeat([]byte{0xab}, 300)}
 		for i, pl := range transportPayloads {
 			from, to := ti, tr
 			if i%2 == 1 {

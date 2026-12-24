@@ -358,11 +358,11 @@ func TestRedeemOverARelay(t *testing.T) {
 	for _, guests := range []bool{true, false} {
 		r := guestRelay(t, "closed", guests)
 		relay := "/ip4/127.0.0.1/tcp/" + r.Addresses[0][strings.LastIndex(r.Addresses[0], ":")+1:] + "/alg-relay/" + PeerIDText(r.PeerID)
-		dir := guestDir(t, 21, map[string]any{"relay": map[string]any{"use": []string{relay}}, "invite": map[string]any{"groups": []string{"gaeste"}}}, `right("node.relay.reserve"); right("node.relay.accept");`)
+		dir := guestDir(t, 21, map[string]any{"relay": map[string]any{"use": []string{relay}}, "invite": map[string]any{"groups": []string{"visitors"}}}, `right("node.relay.reserve"); right("node.relay.accept");`)
 		a := runOrFail(t, dir, RunOptions{Methods: guestEcho})
 		b := runOrFail(t, guestDir(t, 22, nil, ""), RunOptions{})
 		accept := func(to PeerID) (InviteAccepted, string) {
-			_, text, err := CreateInvite(dir, &InviteConfig{Groups: []string{"gaeste"}}, to, "test", [][]byte{mustMa(t, relay)}, InviteCreate{Groups: []string{"gaeste"}}, time.Now(), nil)
+			_, text, err := CreateInvite(dir, &InviteConfig{Groups: []string{"visitors"}}, to, "test", [][]byte{mustMa(t, relay)}, InviteCreate{Groups: []string{"visitors"}}, time.Now(), nil)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -402,7 +402,7 @@ func TestRedeemOverARelay(t *testing.T) {
 }
 
 func TestInviteBrakeOverARelay(t *testing.T) {
-	dir := guestDir(t, 1, map[string]any{"invite": map[string]any{"groups": []string{"gaeste"}}}, "")
+	dir := guestDir(t, 1, map[string]any{"invite": map[string]any{"groups": []string{"visitors"}}}, "")
 	loaded, err := LoadNodeConfig(filepath.Join(dir, "node.json"))
 	if err != nil {
 		t.Fatal(err)

@@ -55,7 +55,7 @@ func nodeService(t *testing.T) *Service {
 	t.Helper()
 	svc, err := NewService([]ServiceMethod{
 		{Name: "echo", ID: 8, Handler: func(_ context.Context, c Request) (any, error) { return c.Args[0], nil }},
-		{Name: "kontakte.put", ID: 9, Handler: func(context.Context, Request) (any, error) { return nil, nil }},
+		{Name: "contacts.put", ID: 9, Handler: func(context.Context, Request) (any, error) { return nil, nil }},
 		{Name: "secret", ID: 10, Handler: func(context.Context, Request) (any, error) { return "secret", nil }},
 	})
 	if err != nil {
@@ -101,7 +101,7 @@ func dialSeed(t *testing.T, tn *testNode, svc *Service, seed []byte, tokens []To
 func TestNodeFromConfig(t *testing.T) {
 	ctx := context.Background()
 	rootID, _, _ := OwnRootID(seedOf(7), ProfileClassic)
-	dir := nodeDir(t, `, "roots": ["`+RootIDText(rootID)+`"]`, "group_prefix(\"admins\", \"kontakte.\");\n")
+	dir := nodeDir(t, `, "roots": ["`+RootIDText(rootID)+`"]`, "group_prefix(\"admins\", \"contacts.\");\n")
 	svc := nodeService(t)
 	tn := startConfigNode(t, dir, svc)
 	tok := nodeToken(t, seedOf(7), clientID(t), `group("admins"); right("echo");`)
@@ -109,7 +109,7 @@ func TestNodeFromConfig(t *testing.T) {
 	if v, err := InvokeName(ctx, c, "echo", []any{"hi"}); err != nil || v != "hi" {
 		t.Fatal(v, err)
 	}
-	if v, err := InvokeName(ctx, c, "kontakte.put", []any{"k"}); err != nil || v != nil {
+	if v, err := InvokeName(ctx, c, "contacts.put", []any{"k"}); err != nil || v != nil {
 		t.Fatal(v, err)
 	}
 	if _, err := InvokeName(ctx, c, "secret", nil); code(err) != CodeForbidden {

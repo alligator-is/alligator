@@ -131,7 +131,7 @@ pub(crate) async fn admin_write_client(
             vec![
                 text("ops"),
                 arr(vec![text("echo")]),
-                arr(vec![text("kontakte.")]),
+                arr(vec![text("contacts.")]),
             ],
             zero,
         ),
@@ -253,9 +253,9 @@ pub(crate) async fn example_client(
     tok: TokenBundle,
 ) {
     let c = open_with(addr, cfg, remote, vec![tok]).await;
-    let r = invoke_name(&c, "kontakte.put", vec![text("k"), text("v")]).await;
+    let r = invoke_name(&c, "contacts.put", vec![text("k"), text("v")]).await;
     if r != Ok(Value::Null) {
-        fail(&format!("kontakte.put: {r:?}"));
+        fail(&format!("contacts.put: {r:?}"));
     }
     let r = invoke_name(&c, "lb.addrs", vec![]).await;
     if !matches!(r, Ok(Value::Array(_))) {

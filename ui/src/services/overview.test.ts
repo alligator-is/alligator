@@ -108,7 +108,7 @@ test("first network: paths with the folder's separator, a fresh app key", async 
 	const { firstNetworkPlan, joinPath, randomAppKey } = await import("./first-network.ts")
 	assert.equal(joinPath("C:\\netz\\", "a"), "C:\\netz\\a")
 	assert.equal(joinPath("/home/x/netz", "a"), "/home/x/netz/a")
-	assert.deepEqual(firstNetworkPlan("C:\\n", "classic"), { root: "C:\\n\\root-classic.root", node: "C:\\n\\knoten-1", listen: ["/ip4/127.0.0.1/tcp/4100"] })
+	assert.deepEqual(firstNetworkPlan("C:\\n", "classic"), { root: "C:\\n\\root-classic.root", node: "C:\\n\\node-1", listen: ["/ip4/127.0.0.1/tcp/4100"] })
 	assert.equal(randomAppKey((b) => b.fill(171)), "ab".repeat(16))
 	assert.match(randomAppKey(), /^[0-9a-f]{32}$/)
 })

@@ -44,7 +44,7 @@ fn token(root: u8, holder: &PeerId) -> TokenBundle {
     .unwrap()
 }
 
-/// A node folder: group gaeste may call echo, metadata level 1; `extra` goes into node.json.
+/// A node folder: group visitors may call echo, metadata level 1; `extra` goes into node.json.
 fn node_dir(name: &str, b: u8, extra: &str) -> PathBuf {
     let dir = std::env::temp_dir().join(format!(
         "alligator-heldfor-{name}-{b}-{}",
@@ -59,7 +59,7 @@ fn node_dir(name: &str, b: u8, extra: &str) -> PathBuf {
     .unwrap();
     std::fs::write(
         dir.join("access.datalog"),
-        "group_right(\"gaeste\", \"echo\");\n",
+        "group_right(\"visitors\", \"echo\");\n",
     )
     .unwrap();
     std::fs::write(
@@ -201,7 +201,7 @@ fn rpc_own_tokens_per_peer() {
     assert_eq!(refs(&own_tokens(&cfg, None)), refs(&[a, b]));
 }
 
-const INVITE: &str = r#", "invite": {"groups": ["gaeste"]}"#;
+const INVITE: &str = r#", "invite": {"groups": ["visitors"]}"#;
 
 fn methods() -> Vec<ServiceMethod> {
     vec![ServiceMethod {
@@ -234,7 +234,7 @@ fn tcp_ma(addr: &str) -> Vec<u8> {
 /// Writes an invitation into A's folder (as admin.invites.create does).
 fn new_invite(dir: &Path, peer: &PeerId, addr: &str) -> String {
     let cfg = InviteConfig {
-        groups: vec!["gaeste".into()],
+        groups: vec!["visitors".into()],
         confirm: false,
     };
     let host = InviteHost {
@@ -244,7 +244,7 @@ fn new_invite(dir: &Path, peer: &PeerId, addr: &str) -> String {
         app_key: "test",
     };
     let c = InviteCreate {
-        groups: vec!["gaeste".into()],
+        groups: vec!["visitors".into()],
         ..InviteCreate::default()
     };
     let (_, text) = create_invite(&host, &[tcp_ma(addr)], &c, now_s(), None).unwrap();

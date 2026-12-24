@@ -59,8 +59,8 @@ func via(n *alligator.RunningNode, peer alligator.PeerID) string {
 
 // send calls chat.send at the peer over the preferred connection.
 func send(ctx context.Context, n *alligator.RunningNode, peer alligator.PeerID) error {
-	v, err := alligator.NodeCall(ctx, n, peer, "chat.send", []any{"hallo"}, alligator.ConnectOptions{})
-	if err == nil && v != "hallo" {
+	v, err := alligator.NodeCall(ctx, n, peer, "chat.send", []any{"hello"}, alligator.ConnectOptions{})
+	if err == nil && v != "hello" {
 		err = errors.New("wrong answer")
 	}
 	return err

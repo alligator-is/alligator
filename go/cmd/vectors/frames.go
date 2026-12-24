@@ -133,7 +133,7 @@ func framesVectors() framesFile {
 		{"1e300", 1e300}, {"2^64", 18446744073709551616.0}, {"smallest f16 subnormal", math.Ldexp(1, -24)},
 		{"largest f16", 65504.5 - 0.5 + 0.25}, {"Infinity", math.Inf(1)}, {"-Infinity", math.Inf(-1)}, {"NaN", math.NaN()},
 		{"empty bytes", []byte{}}, {"Bytes", []byte{1, 2, 3}}, {"empty text", ""}, {"Text", "hi"}, {"Unicode", "Grüße 🐊"},
-		{"empty array", []any{}}, {"Array", []any{uint64(1), "zwei", []any{nil}}},
+		{"empty array", []any{}}, {"Array", []any{uint64(1), "two", []any{nil}}},
 		{"empty map", map[any]any{}},
 		{"map, sorted", map[any]any{"b": uint64(1), "a": uint64(2), uint64(10): true, int64(-1): false, "aa": nil}},
 		{"32 levels", nested(31)},
@@ -214,7 +214,7 @@ func framesVectors() framesFile {
 	fr("DONE without result", alligator.Frame{Type: alligator.FrameDone, ID: 7})
 	fr("DONE with null", alligator.Frame{Type: alligator.FrameDone, ID: 7, Value: nil, HasValue: true})
 	fr("ERROR", alligator.Frame{Type: alligator.FrameError, ID: 9, Code: 499})
-	fr("ERROR with text", alligator.Frame{Type: alligator.FrameError, ID: 9, Code: 1001, Message: "kein Platz", HasMessage: true})
+	fr("ERROR with text", alligator.Frame{Type: alligator.FrameError, ID: 9, Code: 1001, Message: "no room", HasMessage: true})
 	fr("CREDIT", alligator.Frame{Type: alligator.FrameCredit, ID: 3, N: 8})
 	fr("PAD", alligator.Frame{Type: alligator.FramePad, Pad: make([]byte, 30)})
 	fr("empty sequence")

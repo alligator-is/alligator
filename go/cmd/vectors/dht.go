@@ -83,7 +83,7 @@ type dhtFile struct {
 }
 
 const (
-	dhtAppKey = "mein-netz"
+	dhtAppKey = "my-network"
 	dhtDay    = uint32(20810)
 	dhtNoon   = uint64(dhtDay)*86_400_000 + 43_200_000
 	dhtHour   = uint64(3_600_000)
@@ -130,7 +130,7 @@ func dhtDerivedVectors(pq, classic alligator.Identity) []dhtDerived {
 		{"profile pq", dhtAppKey, pq, dhtDay},
 		{"profile classic", dhtAppKey, classic, dhtDay},
 		{"next day", dhtAppKey, pq, dhtDay + 1},
-		{"other network", "anderes-netz", pq, dhtDay},
+		{"other network", "other-network", pq, dhtDay},
 		{"appKey with umlauts", "Grüße", classic, 0},
 		{"largest day", dhtAppKey, classic, 1<<32 - 1},
 	} {
@@ -277,7 +277,7 @@ func dhtOpenVectors(pq, classic alligator.Identity) []dhtOpenVec {
 		{"seq more than 5 min ahead", ok, dhtAppKey, pq.PeerID, dhtDay, dhtNoon - 300_001, "future"},
 		{"entry of today, searched for tomorrow", ok, dhtAppKey, pq.PeerID, dhtDay + 1, dhtNoon, "key"},
 		{"entry of another peer", ok, dhtAppKey, classic.PeerID, dhtDay, dhtNoon, "key"},
-		{"other appKey", ok, "anderes-netz", pq.PeerID, dhtDay, dhtNoon, "key"},
+		{"other appKey", ok, "other-network", pq.PeerID, dhtDay, dhtNoon, "key"},
 		{"blind-key replaced", wrongKey, dhtAppKey, pq.PeerID, dhtDay, dhtNoon, "key"},
 		{"blind-key replaced, searched for its peer", wrongKey, dhtAppKey, classic.PeerID, dhtDay, dhtNoon, "signature"},
 		{"signature changed", wrongSig, dhtAppKey, pq.PeerID, dhtDay, dhtNoon, "signature"},

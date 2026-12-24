@@ -28,17 +28,17 @@ fn methods() -> Vec<ServiceMethod> {
             describe: None,
         },
         ServiceMethod {
-            name: "geheim".into(),
+            name: "secret".into(),
             id: 9,
-            handler: handler(|_c: Call| async move { Ok(t("geheim")) }),
+            handler: handler(|_c: Call| async move { Ok(t("secret")) }),
             describe: None,
         },
     ]
 }
 
-const INVITE: &str = r#", "invite": {"groups": ["gaeste"]}"#;
+const INVITE: &str = r#", "invite": {"groups": ["visitors"]}"#;
 
-/// A node folder: group gaeste may call echo; `extra` is appended to node.json.
+/// A node folder: group visitors may call echo; `extra` is appended to node.json.
 fn node_dir(name: &str, b: u8, profile: &str, extra: &str) -> PathBuf {
     let dir = std::env::temp_dir().join(format!(
         "alligator-redeem-{name}-{b}-{}",
@@ -53,7 +53,7 @@ fn node_dir(name: &str, b: u8, profile: &str, extra: &str) -> PathBuf {
     .unwrap();
     std::fs::write(
         dir.join("access.datalog"),
-        "group_right(\"gaeste\", \"echo\");\n",
+        "group_right(\"visitors\", \"echo\");\n",
     )
     .unwrap();
     let limits = if extra.contains("\"limits\"") {
@@ -82,7 +82,7 @@ fn now_s() -> u64 {
 fn new_invite(dir: &Path, peer: &PeerId, addr: &str, c: InviteCreate, at: u64) -> Invite {
     let port = addr.rsplit(':').next().unwrap();
     let cfg = InviteConfig {
-        groups: vec!["gaeste".into()],
+        groups: vec!["visitors".into()],
         confirm: false,
     };
     let host = InviteHost {
@@ -93,7 +93,7 @@ fn new_invite(dir: &Path, peer: &PeerId, addr: &str, c: InviteCreate, at: u64) -
     };
     let ma = parse_multiaddr(&format!("/ip4/127.0.0.1/tcp/{port}")).unwrap();
     let c = InviteCreate {
-        groups: vec!["gaeste".into()],
+        groups: vec!["visitors".into()],
         ..c
     };
     let (_, text) = create_invite(&host, &[ma], &c, at, None).unwrap();
@@ -175,7 +175,7 @@ async fn redeem_classic_and_pq() {
             "{name}: admitted at once (EL12)"
         );
         assert_eq!(
-            code_of(invoke_name(&acc.conn, "geheim", vec![]).await),
+            code_of(invoke_name(&acc.conn, "secret", vec![]).await),
             CODE_FORBIDDEN
         );
         let r = hex::encode(&acc.token_ref);
@@ -349,7 +349,7 @@ async fn redeem_admission() {
         "adm",
         1,
         "classic",
-        r#", "invite": {"groups": ["gaeste"]}, "limits": {"datalogTimeMs": 1000, "admissionS": 1}"#,
+        r#", "invite": {"groups": ["visitors"]}, "limits": {"datalogTimeMs": 1000, "admissionS": 1}"#,
     );
     let s = serve_a("adm", &dir, |n| {
         let real = n.invite_hook.clone().unwrap();
@@ -372,7 +372,7 @@ async fn redeem_admission() {
         Ok(Value::Int(7))
     );
     assert_eq!(
-        code_of(invoke_name(&c, "geheim", vec![]).await),
+        code_of(invoke_name(&c, "secret", vec![]).await),
         CODE_FORBIDDEN
     );
 
@@ -490,7 +490,7 @@ async fn tokens_put_foreign_root() {
     let issue = |holder: &PeerId| {
         let g = InviteGrant {
             holder: holder.0.clone(),
-            groups: vec!["gaeste".into()],
+            groups: vec!["visitors".into()],
             node: Some(a.identity.peer_id.0.clone()),
             valid_s: 3600,
         };
@@ -726,8 +726,8 @@ async fn mutual_back_token() {
             now_s(),
         ))
         .unwrap();
-        let gaeste = || Some(vec!["gaeste".to_string()]);
-        let acc = accept_invite(&b, &text, gaeste()).await.unwrap();
+        let visitors = || Some(vec!["visitors".to_string()]);
+        let acc = accept_invite(&b, &text, visitors()).await.unwrap();
         assert!(acc.back, "{name}");
         let recs = load_invite_records(&b_dir);
         assert_eq!(recs.len(), 1);
@@ -747,16 +747,16 @@ async fn mutual_back_token() {
             .await
             .unwrap();
         assert_eq!(
-            invoke_name(&conn, "echo", vec![t("zurück")]).await,
-            Ok(t("zurück")),
+            invoke_name(&conn, "echo", vec![t("back")]).await,
+            Ok(t("back")),
             "{name}"
         );
         assert_eq!(
-            code_of(invoke_name(&conn, "geheim", vec![]).await),
+            code_of(invoke_name(&conn, "secret", vec![]).await),
             CODE_FORBIDDEN
         );
         // accepting again uses the same counter-token
-        accept_invite(&b, &text, gaeste()).await.unwrap();
+        accept_invite(&b, &text, visitors()).await.unwrap();
         assert_eq!(load_invite_records(&b_dir).len(), 1);
         // without the bit mutual: nothing goes back
         let plain = invite_text(&new_invite(
@@ -767,7 +767,7 @@ async fn mutual_back_token() {
             now_s(),
         ))
         .unwrap();
-        let q = accept_invite(&b, &plain, gaeste()).await.unwrap();
+        let q = accept_invite(&b, &plain, visitors()).await.unwrap();
         assert!(!q.back);
         assert_eq!(load_invite_records(&b_dir).len(), 1);
         let r = accept_invite(&b, &plain, Some(vec!["admins".into()])).await;
@@ -780,7 +780,7 @@ async fn mutual_back_token() {
         let c = run(&node_dir("mc", 3, name, INVITE), vec![]).await;
         accept_invite(&c, &used, None).await.unwrap();
         let _ = std::fs::remove_dir_all(b_dir.join(INVITE_DIR));
-        let r = accept_invite(&b, &used, gaeste()).await;
+        let r = accept_invite(&b, &used, visitors()).await;
         assert_eq!(text_of(r.map(|_| Value::Null)), refused());
         assert!(
             load_invite_records(&b_dir).is_empty(),
@@ -813,7 +813,7 @@ async fn back_with_wrong_holder() {
     let issue = |holder: &PeerId| {
         let g = InviteGrant {
             holder: holder.0.clone(),
-            groups: vec!["gaeste".into()],
+            groups: vec!["visitors".into()],
             node: Some(nb.identity.peer_id.0.clone()),
             valid_s: 3600,
         };

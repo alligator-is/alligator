@@ -44,7 +44,7 @@ const scopes: Array<[string, string]> = [
 	"/ip6/::ffff:127.0.0.1/tcp/1",
 	"/ip6/::ffff:192.168.0.1/tcp/1",
 	"/ip6/::ffff:8.8.8.8/tcp/1",
-	"/dns/knoten.example.org/tcp/443",
+	"/dns/node.example.org/tcp/443",
 	"/dns4/localhost/tcp/1",
 	"/dns6/a.b.LOCALHOST/tcp/1",
 	"/dns/drucker.local/tcp/1",
@@ -55,7 +55,7 @@ const scopes: Array<[string, string]> = [
 
 const id = createIdentity(new Uint8Array(32).fill(1), "classic");
 const a1 = ["/ip4/203.0.113.7/tcp/4100"];
-const a2 = ["/ip4/203.0.113.7/tcp/4100", "/dns/knoten.example.org/tcp/443"];
+const a2 = ["/ip4/203.0.113.7/tcp/4100", "/dns/node.example.org/tcp/443"];
 const l = createLookup(id, createAddressBook(), a1.map(parseMultiaddr), { ttlS: 4 });
 const steps: Array<{ now: number; announce?: string[]; seq: number }> = [];
 const step = (now: number, announce?: string[]) => {

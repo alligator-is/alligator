@@ -33,16 +33,16 @@ const fail = (e: unknown) => (isCallError(e) ? (e.callMessage ? `${e.callCode} $
 const refused = `${CODE.forbidden} ${INVITE_REFUSED}`;
 const methods: ServiceMethod[] = [
 	{ name: "echo", id: 8, handler: (c) => c.args[0] ?? null },
-	{ name: "geheim", id: 9, handler: () => "geheim" },
+	{ name: "secret", id: 9, handler: () => "secret" },
 ];
 
-/** A node folder with `invite` (group gaeste may call echo). */
+/** A node folder with `invite` (group visitors may call echo). */
 function nodeDir(t: T, b: number, profile: Profile = "classic"): string {
 	const dir = mkdtempSync(join(tmpdir(), "alligator-confirm-"));
 	t.after(() => rmSync(dir, { recursive: true, force: true }));
 	writeFileSync(join(dir, "node.seed"), toHex(seed(b)) + "\n");
-	writeFileSync(join(dir, "access.datalog"), 'group_right("gaeste", "echo");\n');
-	const json = { v: 1, seed: "node.seed", appKey: "test", profile, listen: ["/ip4/127.0.0.1/tcp/0"], mdns: false, local: false, access: "access.datalog", limits: { datalogTimeMs: 1000 }, invite: { groups: ["gaeste"] } };
+	writeFileSync(join(dir, "access.datalog"), 'group_right("visitors", "echo");\n');
+	const json = { v: 1, seed: "node.seed", appKey: "test", profile, listen: ["/ip4/127.0.0.1/tcp/0"], mdns: false, local: false, access: "access.datalog", limits: { datalogTimeMs: 1000 }, invite: { groups: ["visitors"] } };
 	writeFileSync(join(dir, "node.json"), JSON.stringify(json));
 	return dir;
 }
@@ -50,7 +50,7 @@ function nodeDir(t: T, b: number, profile: Profile = "classic"): string {
 /** Writes an invitation into A's folder (as admin.invites.create does) and returns its text. */
 function invite(dir: string, peer: Uint8Array, addr: string, o: { confirm?: boolean; mutual?: boolean; label?: string; uses?: number } = {}): string {
 	const ma = parseMultiaddr(`/ip4/127.0.0.1/tcp/${addr.split(":").at(-1)}`);
-	return createInvite(dir, { groups: ["gaeste"], confirm: false }, peer, "test", [ma], { groups: ["gaeste"], ...o }, nowS()).text;
+	return createInvite(dir, { groups: ["visitors"], confirm: false }, peer, "test", [ma], { groups: ["visitors"], ...o }, nowS()).text;
 }
 
 async function raw(t: T, address: Address, remote: Uint8Array, s: number): Promise<RpcConn> {
@@ -88,7 +88,7 @@ test("confirmation by onInvite: both sides show the same number, no gives 403 (E
 	assert.equal(seen[0]!.sas, r.sas, "the same comparison number at A and B");
 	assert.equal(r.sas, inviteSas(inv.code, a.peerId, b.peerId));
 	assert.deepEqual(seen[0]!.peer, b.peerId);
-	assert.deepEqual(seen[0]!.groups, ["gaeste"]);
+	assert.deepEqual(seen[0]!.groups, ["visitors"]);
 	assert.equal(await invokeName(r.conn, "echo", ["hi"]), "hi");
 	// B again: no second question
 	await acceptInvite(b, text);
@@ -162,7 +162,7 @@ test("mutual: with back A may call the group at B; without the bit back is ignor
 		t.after(() => void b.close());
 
 		const text = invite(aDir, a.peerId, a.addresses[0]!, { mutual: true });
-		const r = await acceptInvite(b, text, { backGroups: ["gaeste"] });
+		const r = await acceptInvite(b, text, { backGroups: ["visitors"] });
 		assert.equal(r.back, true);
 		// B keeps the counter-token in a record of its own; A has it in held/ with .root
 		const backRec = loadInviteRecords(bDir);
@@ -174,15 +174,15 @@ test("mutual: with back A may call the group at B; without the bit back is ignor
 		const addrB = b.addresses[0]!.split(":");
 		// the preferred connection: B is connected to A since the redemption, a second one would go away as a duplicate (5.2)
 		const conn = await a.connect(b.peerId, { addrs: [parseMultiaddr(`/ip4/${addrB[0]}/tcp/${addrB[1]}`)] });
-		assert.equal(await invokeName(conn, "echo", ["zurück"]), "zurück", profile);
-		assert.equal(await outcome(invokeName(conn, "geheim", [])), `${CODE.forbidden}`);
+		assert.equal(await invokeName(conn, "echo", ["back"]), "back", profile);
+		assert.equal(await outcome(invokeName(conn, "secret", [])), `${CODE.forbidden}`);
 		// accepting again uses the same counter-token
-		await acceptInvite(b, text, { backGroups: ["gaeste"] });
+		await acceptInvite(b, text, { backGroups: ["visitors"] });
 		assert.equal(loadInviteRecords(bDir).length, 1);
 
 		// without the bit mutual: nothing goes back
 		const plain = invite(aDir, a.peerId, a.addresses[0]!);
-		const q = await acceptInvite(b, plain, { backGroups: ["gaeste"] });
+		const q = await acceptInvite(b, plain, { backGroups: ["visitors"] });
 		assert.equal(q.back, false);
 		assert.equal(loadInviteRecords(bDir).length, 1);
 		// groups outside the own invite.groups
@@ -194,7 +194,7 @@ test("mutual: with back A may call the group at B; without the bit back is ignor
 		await acceptInvite(c, used);
 		const before = loadInviteRecords(bDir).length;
 		rmSync(join(bDir, INVITE_DIR), { recursive: true, force: true });
-		assert.equal(await outcome(acceptInvite(b, used, { backGroups: ["gaeste"] })), refused);
+		assert.equal(await outcome(acceptInvite(b, used, { backGroups: ["visitors"] })), refused);
 		assert.ok(before >= 1);
 		assert.ok(!existsSync(join(bDir, INVITE_DIR)) || loadInviteRecords(bDir).length === 0, "revoked counter-token: record gone");
 	}
@@ -209,7 +209,7 @@ test("back with a wrong holder is refused with 400, the invitation stays (EL15)"
 	const inv = parseInvite(invite(aDir, a.peerId, a.addresses[0]!, { mutual: true }));
 	const port = Number(a.addresses[0]!.split(":").at(-1));
 	const c = await raw(t, { host: "127.0.0.1", port }, a.peerId, 2);
-	const issue = async (holder: Uint8Array) => bundleValue(await issueInviteToken(nb.inviteRoot!, { holder, groups: ["gaeste"], node: nb.identity.peerId, validS: 3600 }, nowS()));
+	const issue = async (holder: Uint8Array) => bundleValue(await issueInviteToken(nb.inviteRoot!, { holder, groups: ["visitors"], node: nb.identity.peerId, validS: 3600 }, nowS()));
 	const wrong = [nb.inviteRoot!.rootId, await issue(nb.identity.peerId)];
 	assert.equal(await outcome(invoke(c, METHOD.invite, [inv.code, wrong])), `${CODE.badRequest} back rejected: holder`);
 	assert.equal(await outcome(invoke(c, METHOD.invite, [inv.code, [new Uint8Array(3), await issue(a.peerId)]])), `${CODE.badRequest} back rejected: root`);
