@@ -186,6 +186,16 @@ pub(crate) fn guest_attempt(b: &mut GuestBook, source: &str, now: Instant) -> bo
     true
 }
 
+/// Removes the attempts of the guests once their minute is over (14.3). Whoever is limited now
+/// stays limited.
+pub(crate) fn sweep_guests(b: &mut GuestBook, now: Instant) {
+    if b.minute
+        .is_some_and(|m| now.duration_since(m) >= Duration::from_secs(60))
+    {
+        b.tries.clear();
+    }
+}
+
 /// Takes a place for a connection of `source` to `target`; false without a free one. Given back
 /// with [`guest_leave`].
 pub(crate) fn guest_enter(b: &mut GuestBook, source: &str, target: &PeerId) -> bool {
@@ -221,6 +231,27 @@ pub(crate) fn guest_leave(b: &mut GuestBook, source: &str, target: &PeerId) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    // PV24: attempts go with their minute, whoever is limited stays limited.
+    #[test]
+    fn sweep_of_the_guests() {
+        let mut b = guest_book(GuestLimits {
+            per_minute: 1,
+            ..GUEST_LIMITS
+        });
+        let start = Instant::now();
+        let at = |s: u64| start + Duration::from_secs(s);
+        assert!(guest_attempt(&mut b, "old", at(0)));
+        assert!(guest_attempt(&mut b, "new", at(30)));
+        assert!(guest_enter(&mut b, "new", &PeerId(b"target".to_vec())));
+        sweep_guests(&mut b, at(59));
+        assert_eq!(b.tries.len(), 2, "the minute still runs");
+        assert!(!guest_attempt(&mut b, "old", at(59)), "still limited");
+        sweep_guests(&mut b, at(60));
+        assert!(b.tries.is_empty());
+        assert_eq!((b.total, b.from.len()), (1, 1), "open ones still count");
+        assert!(guest_attempt(&mut b, "old", at(60)));
+    }
 
     // RF4: attempts per minute; places per source, per target and in all.
     #[test]

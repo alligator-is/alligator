@@ -33,7 +33,7 @@ func natListener(t *testing.T, client byte) int {
 func TestNatObservedAndDialback(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
-	_, dial := loadNode(t, "")
+	n, dial := loadNode(t, "")
 	// admitted, but without a right for any application method
 	c := dial(3, `right("admin.status");`)
 	if code := callCode(c, "echo", "x"); code != CodeForbidden {
@@ -74,6 +74,12 @@ func TestNatObservedAndDialback(t *testing.T) {
 	// another caller: there listens the identity of 3, not of 4 → false
 	if v, err := InvokeName(ctx, dial(4, `right("admin.status");`), "node.nat.dialback", []any{target}); err != nil || v != false {
 		t.Fatal("dialback to a foreign identity:", v, err)
+	}
+	// the node counts them where it also removes them (14.3)
+	n.dialbacks.mu.Lock()
+	defer n.dialbacks.mu.Unlock()
+	if len(n.dialbacks.last) != 2 {
+		t.Fatal("counted elsewhere:", n.dialbacks.last)
 	}
 }
 

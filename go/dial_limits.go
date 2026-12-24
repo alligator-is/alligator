@@ -10,6 +10,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"math"
 	"net"
 	"slices"
@@ -159,6 +160,19 @@ func DialIPKey(addr []byte) (string, bool) {
 	return "", false
 }
 
+// SweepDialLimits removes the counters per target IP that limit nothing any more, because their
+// last attempt is over a minute old (14.3). Whoever is limited now stays limited.
+func SweepDialLimits(d *DialLimits) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	sweepDialLimits(d, d.Now())
+}
+
+// sweepDialLimits is SweepDialLimits under d.mu.
+func sweepDialLimits(d *DialLimits, now time.Time) {
+	maps.DeleteFunc(d.perIP, func(_ string, ts []time.Time) bool { return allOlder(ts, now, DialsPerIPWindow) })
+}
+
 // TakeDialIP counts an attempt at the target IP of addr; false when there were already
 // limits.dialsPerIp in the last minute (the address is skipped, VM17).
 func TakeDialIP(d *DialLimits, addr []byte) bool {
@@ -176,11 +190,7 @@ func TakeDialIP(d *DialLimits, addr []byte) bool {
 	}
 	d.perIP[k] = append(recent, now)
 	if len(d.perIP) > 10_000 {
-		for x, ts := range d.perIP {
-			if !slices.ContainsFunc(ts, func(t time.Time) bool { return now.Sub(t) < DialsPerIPWindow }) {
-				delete(d.perIP, x)
-			}
-		}
+		sweepDialLimits(d, now)
 	}
 	return true
 }

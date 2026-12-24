@@ -126,8 +126,12 @@ type RunningNode struct {
 	names     map[string]PeerID // "peers" in node.json (11.4), for NamedPeer
 	net       *netWatcher       // network change (VM14); set once it runs, under mu
 	find      nodeFinder
-	// own dialing: concurrent attempts and attempts per target IP (VM17)
-	dialLimits *DialLimits
+	// own dialing: concurrent attempts and attempts per target IP (VM17); checkLimits for the
+	// checks of the DHT (2.3)
+	dialLimits, checkLimits *DialLimits
+	// what the relay counts for its guests, and the dialbacks for others (13.2, 13.3)
+	guests    *guestBook
+	dialbacks *dialbacks
 	// renewing of invitation tokens (EL17): one run at a time, last attempt per token
 	renewMu       sync.Mutex
 	renewAttempts map[string]time.Time
@@ -196,11 +200,12 @@ func RunNode(path string, opts RunOptions) (*RunningNode, error) {
 	if c.Load { // load reports only on request of the node (13.5, 14.2)
 		methods = append(methods, LoadMethods(NewLoadMeter(c.Hw, uint64(c.Limits.InboundCalls), admin.OpenIncoming))...)
 	}
+	guests, dialbacks := newGuestBook(DefaultGuestLimits), newDialbacks()
 	if c.Relay.Serve { // relay for others, only on request (13.3, 14.2)
-		methods = append(methods, RelayMethodsWith(RelayOptions{Guests: c.Relay.Guests})...)
+		methods = append(methods, RelayMethodsWith(RelayOptions{Guests: c.Relay.Guests, book: guests})...)
 	}
 	// reachability help for other nodes, each part only if switched on (13.2, PLANUNG Y2)
-	for _, m := range NatMethods(setup.Handshake) {
+	for _, m := range natMethods(setup.Handshake, dialbacks) {
 		if m.Name == "node.nat.observed" && c.Nat.Observe || m.Name == "node.nat.dialback" && c.Nat.Dialback {
 			// a guest of the relay asks for its own address before it punches (RF2)
 			m.Guests = c.Relay.Guests && m.Name == "node.nat.observed"
@@ -213,13 +218,14 @@ func RunNode(path string, opts RunOptions) (*RunningNode, error) {
 		methods = append(methods, DHTMethods(func() *DHTRun { return adminDHT(admin) }, DefaultDHTIDs)...)
 	}
 	// "verify": the contacts of the DHT show each other a token (2.3)
-	join := newNodeDHTJoin(func() *RunningNode { return self }, setup, func() *DHTRun { return adminDHT(admin) }, int(c.Limits.DialsPerIP))
+	checkLimits := NewDialLimits(DHTChecksAtOnce, int(c.Limits.DialsPerIP), nil)
+	join := newNodeDHTJoin(func() *RunningNode { return self }, setup, func() *DHTRun { return adminDHT(admin) }, checkLimits)
 	if c.DHT.On && c.DHT.Verify {
 		methods = append(methods, DHTJoinMethod(join, DefaultDHTIDs.Join))
 	}
 	var punch *punchCtx
 	if c.Nat.Punch && len(setup.Listen) > 0 { // hole punching over a relay (13.4, P1)
-		punch = &punchCtx{calls: map[PeerID][]time.Time{}, pending: map[PeerID]punchPending{}}
+		punch = newPunchCtx()
 		methods = append(methods, punchMethods(punch)...)
 	}
 	svc, err := NewService(methods)
@@ -240,6 +246,8 @@ func RunNode(path string, opts RunOptions) (*RunningNode, error) {
 		ctx:        ctx,
 		cancel:     cancel,
 		punch:      punch,
+		guests:     guests,
+		dialbacks:  dialbacks,
 		wsTimers:   opts.WSTimers,
 		join:       join,
 		find:       newNodeFinder(c, opts),
@@ -277,7 +285,7 @@ func RunNode(path string, opts RunOptions) (*RunningNode, error) {
 			return out
 		}
 	}
-	n.dialLimits = NewDialLimits(int(c.Limits.Dials), int(c.Limits.DialsPerIP), now)
+	n.dialLimits, n.checkLimits = NewDialLimits(int(c.Limits.Dials), int(c.Limits.DialsPerIP), now), checkLimits
 	rpc := func() RPCConfig {
 		r := NodeRPC(setup) // own tokens from held/ change at run time (admin.tokens.*)
 		r.OnHandlerError = opts.OnHandlerError
@@ -333,6 +341,7 @@ func RunNode(path string, opts RunOptions) (*RunningNode, error) {
 		peer, _ := KeepPeer(k)
 		managerKeep(n.mgr, peer)
 	}
+	go counterSweep(ctx, func() { sweepNode(n) })
 	go func() { // renew tokens of invitations (EL17)
 		t := time.NewTicker(InviteRenewCheck)
 		defer t.Stop()
@@ -347,6 +356,20 @@ func RunNode(path string, opts RunOptions) (*RunningNode, error) {
 		}
 	}()
 	return n, nil
+}
+
+// sweepNode removes the counters per IP of a running node that limit nothing any more (14.3);
+// those of its gate go with its listeners (sweepListener), those of the DHT with its service.
+func sweepNode(n *RunningNode) {
+	now := time.Now()
+	SweepDialLimits(n.dialLimits)
+	SweepDialLimits(n.checkLimits)
+	sweepInviteBrake(n.Setup.brake, now)
+	sweepGuests(n.guests, now)
+	sweepDialbacks(n.dialbacks, now)
+	if n.punch != nil {
+		sweepPunch(n.punch, now)
+	}
 }
 
 // NodeDial: the node dials peer itself (13.1, PLANUNG D4), with its own identity and its own

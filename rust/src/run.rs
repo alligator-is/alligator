@@ -497,15 +497,18 @@ pub async fn run_node(path: &Path, opts: RunOptions) -> Result<RunningNode, Stri
         );
         methods.extend(crate::load::load_methods(Arc::new(meter)));
     }
+    // what the relay and the dialbacks count, so that the node can remove what is over (14.3)
+    let relay = crate::relay::relay_state(crate::guests::GUEST_LIMITS);
+    let dialbacks = Arc::new(Mutex::new(crate::nat::Dialbacks::default()));
     if c.relay_serve {
         // relay for others, only on request (13.3, 14.2)
-        methods.extend(crate::relay::relay_methods());
+        methods.extend(crate::relay::relay_methods_of(relay.clone()));
     }
     let punch = (c.nat.punch && !setup.listen.is_empty())
         .then(|| Arc::new(crate::punch::PunchCtx::default()));
     // reachability help for other nodes, each part only if switched on (13.2, PLANUNG Y2)
     methods.extend(
-        crate::nat::nat_methods(setup.handshake)
+        crate::nat::nat_methods_of(setup.handshake, dialbacks.clone())
             .into_iter()
             .filter(|m| match m.name.as_str() {
                 "node.nat.observed" => c.nat.observe,
@@ -524,11 +527,16 @@ pub async fn run_node(path: &Path, opts: RunOptions) -> Result<RunningNode, Stri
     // "verify": the contacts of the DHT show each other a token (2.3)
     let join_parts = Arc::new(std::sync::OnceLock::new());
     let dials_per_ip = crate::config::limit(&c.limits, "dialsPerIp") as usize;
+    let check_limits = crate::dial_limits::create_dial_limits(
+        crate::dht_check::DHT_CHECKS,
+        dials_per_ip,
+        Arc::new(crate::clock::monotonic_now),
+    );
     let join = crate::dht_join::node_dht_join(
         setup.access.clone(),
         run.clone(),
         join_parts.clone(),
-        dials_per_ip,
+        check_limits.clone(),
     );
     if c.dht.on {
         let ids = crate::dht_node::DHT_IDS;
@@ -729,6 +737,24 @@ pub async fn run_node(path: &Path, opts: RunOptions) -> Result<RunningNode, Stri
         let _ = parts_cell.set(parts.clone());
         let _ = join_parts.set(Arc::downgrade(&parts));
         n.parts = Some(parts.clone());
+        // counters per IP go once they limit nothing any more (14.3); those of the gate go with
+        // its listeners, those of the DHT with its service
+        let (brake, punch) = (setup.invite_brake.clone(), punch.clone());
+        n.tasks.push(tokio::spawn(crate::limits::counter_sweep(
+            crate::limits::COUNTER_SWEEP,
+            move || {
+                let now = std::time::Instant::now();
+                for d in [&dial_limits, &check_limits] {
+                    crate::dial_limits::sweep_dial_limits(d);
+                }
+                crate::invite_redeem::sweep_invite_brake(&brake, now);
+                crate::relay::sweep_relay(&relay, now);
+                crate::nat::sweep_dialbacks(&dialbacks, now);
+                if let Some(p) = &punch {
+                    crate::punch::sweep_punch(p, now);
+                }
+            },
+        )));
         // renew tokens of invitations (EL17)
         let attempts = n.renew_attempts.clone();
         n.tasks.push(tokio::spawn(async move {

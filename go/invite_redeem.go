@@ -9,6 +9,7 @@ import (
 	"crypto/subtle"
 	"encoding/hex"
 	"errors"
+	"maps"
 	"os"
 	"path/filepath"
 	"strings"
@@ -78,6 +79,20 @@ type inviteBrake struct {
 	shares map[string]*inviteShare
 }
 
+func newInviteBrake() *inviteBrake {
+	return &inviteBrake{fails: map[string]*inviteFails{}, shares: map[string]*inviteShare{}}
+}
+
+// sweepInviteBrake removes what brakes nothing any more (14.3): failed attempts whose window is
+// over and shares without a running redemption whose minute is over. Whoever is braked now stays
+// braked.
+func sweepInviteBrake(b *inviteBrake, now time.Time) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	maps.DeleteFunc(b.fails, func(_ string, f *inviteFails) bool { return now.Sub(f.start) >= InviteWindow })
+	maps.DeleteFunc(b.shares, func(_ string, s *inviteShare) bool { return s.running == 0 && now.Sub(s.minute) >= time.Minute })
+}
+
 // inviteShare: redemptions running and attempts in this minute.
 type inviteShare struct {
 	running int
@@ -131,7 +146,7 @@ func NewInviteHook(n *NodeSetup, now func() time.Time) InviteHook {
 
 func newInviteHook(n *NodeSetup, now func() time.Time, confirmWait time.Duration) InviteHook {
 	dir := filepath.Dir(n.Path)
-	br := &inviteBrake{fails: map[string]*inviteFails{}, shares: map[string]*inviteShare{}}
+	br := n.brake
 	log := func(peer PeerID, detail string) {
 		if n.RPC.Audit != nil {
 			Audit(n.RPC.Audit, "invite", []byte(peer), "", detail, now())

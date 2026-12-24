@@ -100,6 +100,15 @@ export function dialIpKey(addr: Uint8Array): string | undefined {
 }
 
 /**
+ * Removes the counters per target IP that limit nothing any more, because their last attempt is
+ * over a minute old (14.3). Whoever is limited now stays limited.
+ */
+export function sweepDialLimits(d: DialLimits): void {
+	const now = d.now();
+	for (const [k, ts] of d.perIp) if (ts.every((t) => now - t >= DIALS_PER_IP_WINDOW_MS)) d.perIp.delete(k);
+}
+
+/**
  * Counts an attempt at the target IP of `addr`; false when there were already
  * `limits.dialsPerIp` in the last minute (the address is skipped, VM17).
  */
@@ -114,6 +123,6 @@ export function takeDialIp(d: DialLimits, addr: Uint8Array): boolean {
 	}
 	recent.push(now);
 	d.perIp.set(k, recent);
-	if (d.perIp.size > 10_000) for (const [x, ts] of d.perIp) if (ts.every((t) => now - t >= DIALS_PER_IP_WINDOW_MS)) d.perIp.delete(x);
+	if (d.perIp.size > 10_000) sweepDialLimits(d);
 	return true;
 }

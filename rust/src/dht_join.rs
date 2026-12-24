@@ -17,12 +17,11 @@ use std::time::Duration;
 use crate::access::Access;
 use crate::authorizer::{authorizer_version, peer_token_count, token_grant, token_grant_holds};
 use crate::cbor::Value;
-use crate::dht_check::DHT_CHECKS;
 use crate::dht_node::DhtOf;
 use crate::dht_service::{lock, now};
 use crate::dht_table::DhtNode;
 use crate::dht_verify::{DhtGrant, DhtVerifyOptions, dht_grant};
-use crate::dial_limits::{create_dial_limits, take_dial_ip};
+use crate::dial_limits::{DialLimits, take_dial_ip};
 use crate::goaway::rpc_draining;
 use crate::identity::PeerId;
 use crate::limits::own_conn_allowed;
@@ -195,17 +194,15 @@ pub fn dht_join_method(j: Arc<DhtJoin>, id: u64) -> ServiceMethod {
     }
 }
 
-/// `node.dht.join` of a running node; `parts` once they are there. A check goes only to the address
+/// `node.dht.join` of a running node; `parts` once they are there, `limits` those of the checks. A check goes only to the address
 /// of the contact, with attempts per IP of its own, so that contacts nobody knows cannot use up
 /// those of the application; the connection closes again soon if nobody else uses it.
 pub(crate) fn node_dht_join(
     access: Arc<Access>,
     run: DhtOf,
     parts: Arc<OnceLock<Weak<NodeParts>>>,
-    dials_per_ip: usize,
+    limits: Arc<DialLimits>,
 ) -> Arc<DhtJoin> {
-    let clock = Arc::new(crate::clock::monotonic_now);
-    let limits = create_dial_limits(DHT_CHECKS, dials_per_ip, clock);
     let of = parts.clone();
     create_dht_join(DhtJoinOptions {
         access,

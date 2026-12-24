@@ -222,6 +222,7 @@ const STORES: Record<string, string> = {
 	"limits.keyFetches": COUNT,
 	"lookup.conns": CONN,
 	"manifest.entries": CONN,
+	"nat.last": "addresses of a caller that were dialed back, for a limit of 1 min",
 	"netchange.mdnsQuiet": "the same as discover.quiet",
 	"pool.conns": CONN,
 	"pool.dialing": "a running setup, at most 15 s",

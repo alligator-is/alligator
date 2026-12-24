@@ -13,7 +13,7 @@ import { Duplex } from "node:stream";
 import { CODE } from "./callstate.ts";
 import { isUint, type Value } from "./cbor.ts";
 import type { Hello } from "./hello.ts";
-import { createGuestBook, guestAttempt, guestEnter, openRelayed, RELAY_IDS, relayRefusal, watchRelaying, type GuestLimits, type Relaying } from "./guests.ts";
+import { createGuestBook, guestAttempt, guestEnter, openRelayed, RELAY_IDS, relayRefusal, watchRelaying, type GuestBook, type GuestLimits, type Relaying } from "./guests.ts";
 import { parsePeerId, type PeerId } from "./identity.ts";
 import { KIND } from "./manifest.ts";
 import type { HandshakeConfig } from "./noise.ts";
@@ -73,12 +73,15 @@ async function pump(from: AsyncIterator<Value>, to: (v: Value) => Promise<void>,
 	}
 }
 
-/** Settings of {@link relayMethods}: with `guests` peers without a right may connect too (RF1); limits only for tests. */
-export type RelayOptions = { guests?: boolean; limits?: Partial<GuestLimits> };
+/**
+ * Settings of {@link relayMethods}: with `guests` peers without a right may connect too (RF1); limits only for tests.
+ * `book`: the counters of the guests, for a node that removes from them what is over (14.3).
+ */
+export type RelayOptions = { guests?: boolean; limits?: Partial<GuestLimits>; book?: GuestBook };
 
 /** `node.relay.reserve`, `node.relay.connect` and `node.relay.accept` (R1) for a node with `"relay": {"serve": true}`. */
 export function relayMethods(o: RelayOptions = {}): ServiceMethod[] {
-	const book = createGuestBook(o.limits);
+	const book = o.book ?? createGuestBook(o.limits);
 	const reservations = new Map<string, Reservation>();
 	const pending = new Map<number, Pending>();
 	let next = 0;

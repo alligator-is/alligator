@@ -161,6 +161,16 @@ func (b *guestBook) attempt(source string, now time.Time) bool {
 	return true
 }
 
+// sweepGuests removes the attempts of the guests once their minute is over (14.3). Whoever is
+// limited now stays limited.
+func sweepGuests(b *guestBook, now time.Time) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if now.Sub(b.start) >= time.Minute {
+		clear(b.tries)
+	}
+}
+
 // enter takes a place for a connection of source to target; gives how to leave it, nil without a
 // free one.
 func (b *guestBook) enter(source string, target PeerID) func() {

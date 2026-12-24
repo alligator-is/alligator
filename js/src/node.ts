@@ -15,7 +15,7 @@ import { equalBytes, fromHex, toHex } from "./bytes.ts";
 import { keepPeer } from "./config-check.ts";
 import { decodeValue, encodeValue } from "./cbor.ts";
 import { type AccessFact, type InviteConfig, isWsListen, listenHostPort, type LoadedNode } from "./config.ts";
-import { createInviteHook, createInviteWaiting, heldFor, type InviteWaiting, loadInviteRoot, refreshKnownPeers } from "./invites.ts";
+import { createInviteBrake, createInviteHook, createInviteWaiting, heldFor, type InviteBrake, type InviteWaiting, loadInviteRoot, refreshKnownPeers } from "./invites.ts";
 import { parseRootIdText, type Root, rootIdText } from "./roots.ts";
 import { createIdentity, type Identity, parsePeerIdText, peerIdText } from "./identity.ts";
 import type { Limits } from "./limits.ts";
@@ -57,6 +57,8 @@ export type NodeSetup = {
 	inviteRoot: Root | null;
 	/** Redemptions waiting for confirmation (EL14); the hook and the admin API share them. */
 	inviteWaiting: InviteWaiting;
+	/** Brake of `$invite` (EL11); a running node removes from it what is over (14.3). */
+	inviteBrake: InviteBrake;
 };
 
 /** Folder of the own tokens next to node.json. */
@@ -237,6 +239,7 @@ export async function nodeFromConfig(n: LoadedNode): Promise<NodeSetup> {
 		invite: c.invite,
 		inviteRoot,
 		inviteWaiting: createInviteWaiting(),
+		inviteBrake: createInviteBrake(),
 	};
 	// $invite only on nodes with invite (PLANUNG EL9)
 	if (c.invite && inviteRoot) setup.rpc.invite = createInviteHook(setup);

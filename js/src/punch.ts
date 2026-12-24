@@ -70,6 +70,19 @@ export function createPunch(o: { hs: HandshakeConfig; hello: (peer: Uint8Array) 
 	return { ...o, listen: [], observed: [], calls: new Map(), pending: new Map(), running: 0, waiters: new Map() };
 }
 
+/**
+ * Removes what limits nothing any more (14.3): calls of `node.nat.punch` over a minute old and the
+ * candidates of the other side for which `node.nat.sync` comes too late (P4).
+ */
+export function sweepPunch(p: PunchCtx, now = Date.now()): void {
+	for (const [k, ts] of p.calls) {
+		const kept = ts.filter((t) => now - t < 60_000);
+		if (kept.length) p.calls.set(k, kept);
+		else p.calls.delete(k);
+	}
+	for (const [k, v] of p.pending) if (now - v.at >= PUNCH_SYNC_WINDOW_MS) p.pending.delete(k);
+}
+
 const ipOf = (h: string) => canonicalIp(h) ?? h;
 const is4 = (h: string) => !ipOf(h).includes(":");
 const key = (port: number, t: Target) => `${port} ${ipOf(t.host)} ${t.port}`;
@@ -295,13 +308,10 @@ export function punchMethods(p: PunchCtx): ServiceMethod[] {
 				if (!p.listen.length || !call.peer) throw callError(CODE.notFound, "no hole punching");
 				const peer = Buffer.from(call.peer).toString("hex");
 				const now = Date.now();
-				const kept = (p.calls.get(peer) ?? []).filter((t) => now - t < 60_000);
-				if (kept.length >= PUNCH_PER_CALLER || p.running >= PUNCH_PARALLEL) {
-					p.calls.set(peer, kept);
-					throw callError(CODE.tooMany, "node.nat.punch");
-				}
-				p.calls.set(peer, [...kept, now]);
-				for (const [k, v] of p.pending) if (now - v.at >= PUNCH_SYNC_WINDOW_MS) p.pending.delete(k);
+				sweepPunch(p, now);
+				const mine = p.calls.get(peer) ?? [];
+				if (mine.length >= PUNCH_PER_CALLER || p.running >= PUNCH_PARALLEL) throw callError(CODE.tooMany, "node.nat.punch");
+				p.calls.set(peer, [...mine, now]);
 				const { x, own } = await prepare(p, call.conn);
 				p.pending.set(peer, { targets, at: Date.now(), conn: call.conn, x });
 				return own;

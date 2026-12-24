@@ -38,7 +38,7 @@ impl Default for DhtGuardLimits {
     }
 }
 
-/// Counts per key in a fixed window, one for all keys, so that it needs no cleaning up.
+/// Counts per key in a fixed window, one for all keys.
 #[derive(Clone, Debug, Default)]
 struct Window {
     start: u64,
@@ -73,9 +73,17 @@ pub fn create_dht_guard(limits: DhtGuardLimits) -> DhtGuard {
     }
 }
 
+/// Windows of the requests and `store` per IP.
+const REQUESTS_MS: u64 = 1000;
+const STORES_MS: u64 = 60_000;
+
+fn over(w: &Window, length_ms: u64, clock_ms: u64) -> bool {
+    clock_ms.saturating_sub(w.start) >= length_ms
+}
+
 /// Counts `key` in the window; false when it had its `max` already.
 fn take(w: &mut Window, key: &[u8], max: usize, length_ms: u64, clock_ms: u64) -> bool {
-    if clock_ms.saturating_sub(w.start) >= length_ms {
+    if over(w, length_ms, clock_ms) {
         w.start = clock_ms;
         w.counts.clear();
     }
@@ -83,6 +91,23 @@ fn take(w: &mut Window, key: &[u8], max: usize, length_ms: u64, clock_ms: u64) -
     let ok = *n < max;
     *n += usize::from(ok);
     ok
+}
+
+/// Removes the counters per IP that limit nothing any more, because their window is over (14.3).
+/// Whoever is limited now stays limited.
+pub fn dht_guard_sweep(g: &mut DhtGuard, clock_ms: u64) {
+    if over(&g.requests, REQUESTS_MS, clock_ms) {
+        g.requests.counts.clear();
+    }
+    if over(&g.stores, STORES_MS, clock_ms) {
+        g.stores.counts.clear();
+    }
+}
+
+/// How many counters per IP there are.
+#[cfg(test)]
+pub(crate) fn counted_ips(g: &DhtGuard) -> usize {
+    g.requests.counts.len() + g.stores.counts.len()
 }
 
 /// Nonces of requests that are outside the window by now cannot come back.
@@ -145,7 +170,7 @@ pub fn dht_admit(
         &mut g.requests,
         ip,
         g.limits.requests_per_ip,
-        1000,
+        REQUESTS_MS,
         clock_ms,
     ) {
         return DhtVerdict::Rate;
@@ -160,10 +185,45 @@ pub fn dht_admit(
 
 /// May this IP store one more entry in this minute? Otherwise the answer is `full`.
 pub fn dht_admit_store(g: &mut DhtGuard, ip: &[u8], clock_ms: u64) -> bool {
-    take(&mut g.stores, ip, g.limits.stores_per_ip, 60_000, clock_ms)
+    take(
+        &mut g.stores,
+        ip,
+        g.limits.stores_per_ip,
+        STORES_MS,
+        clock_ms,
+    )
 }
 
 /// May the node send one more `ping` in this second?
 pub fn dht_admit_ping(g: &mut DhtGuard, clock_ms: u64) -> bool {
     take(&mut g.pinged, &[], g.limits.pings, 1000, clock_ms)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // PV24: counters go with their window, whoever is limited stays limited.
+    #[test]
+    fn sweep_of_the_guard() {
+        let mut g = create_dht_guard(DhtGuardLimits {
+            requests_per_ip: 1,
+            stores_per_ip: 1,
+            ..Default::default()
+        });
+        let ask = |g: &mut DhtGuard, nonce: u8, clock: u64| {
+            dht_admit(g, b"old", &[nonce; 12], 1000, 1000, clock)
+        };
+        assert_eq!(ask(&mut g, 1, 100_000), DhtVerdict::Ok);
+        assert!(dht_admit_store(&mut g, b"old", 100_000));
+        dht_guard_sweep(&mut g, 100_999);
+        assert_eq!(g.requests.counts.len(), 1, "the second still runs");
+        assert_eq!(ask(&mut g, 2, 100_999), DhtVerdict::Rate);
+        dht_guard_sweep(&mut g, 101_000);
+        assert_eq!((g.requests.counts.len(), g.stores.counts.len()), (0, 1));
+        assert!(!dht_admit_store(&mut g, b"old", 159_999), "still limited");
+        dht_guard_sweep(&mut g, 160_000);
+        assert!(g.stores.counts.is_empty());
+        assert!(dht_admit_store(&mut g, b"old", 160_000));
+    }
 }

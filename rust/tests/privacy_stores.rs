@@ -563,7 +563,10 @@ const STORES: &[(&str, &str)] = &[
     ("limits.key_fetches", COUNT),
     ("lookup.conns", CONN),
     ("manifest.entries", CONN),
-    ("nat.last", "times of checks per peer, for a limit"),
+    (
+        "nat.last",
+        "addresses of a caller that were dialed back, for a limit of 1 min",
+    ),
     ("netchange.mdns_quiet", "the same as discover.quiet"),
     ("pool.conns", CONN),
     ("pool.dialing", "a running setup, at most 15 s"),

@@ -16,7 +16,7 @@
 import { createSocket, type RemoteInfo, type Socket } from "node:dgram";
 import { equalBytes, toHex } from "./bytes.ts";
 import { monotonicNow } from "./clock.ts";
-import { createDhtGuard, dhtAdmit, dhtAdmitPing, dhtAdmitStore, type DhtGuard } from "./dht-guard.ts";
+import { createDhtGuard, dhtAdmit, dhtAdmitPing, dhtAdmitStore, type DhtGuard, dhtGuardSweep } from "./dht-guard.ts";
 import { decodeDhtEntry, dhtNodeId, dhtPacketKey, dhtTarget, encodeDhtEntry, verifyDhtEntry, type DhtEntry } from "./dht-entry.ts";
 import { createDhtAnswer, decodeDhtMessage, DHT_MAX_CONTACTS, encodeDhtAnswer, encodeDhtRequest, openDhtPacket, sealDhtPacket, verifyDhtAnswer, type DhtAnswer, type DhtContact, type DhtMessage, type DhtQuery, type DhtReply, type DhtRequest } from "./dht-message.ts";
 import { createDhtStore, DHT_MAX_STORED, DHT_MAX_STORED_PER_IP, dhtStoreGet, dhtStorePut, dhtStoreSweep, type DhtStore, type DhtStoreResult } from "./dht-store.ts";
@@ -252,6 +252,7 @@ export function dhtIsServer(s: DhtService): boolean {
 function sweep(s: DhtService): void {
 	dhtIsServer(s);
 	dhtStoreSweep(s.store, s.now());
+	dhtGuardSweep(s.guard, s.clock());
 	for (const [key, at] of s.asked) if (s.clock() - at >= DHT_SOLICITED_MS) s.asked.delete(key);
 	dropOldInbound(s);
 }
