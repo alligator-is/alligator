@@ -968,6 +968,31 @@ pub const MESSAGES: &[(&str, &str, &str)] = &[
         "stored entries: {stored}, requests from outside in the last hour: {inbound}",
     ),
     (
+        "mainlineAlone",
+        "allein: kein Startkontakt antwortet („mainline.bootstrap“ und UDP nach außen prüfen)",
+        "alone: no start contact answers (check \"mainline.bootstrap\" and UDP to the outside)",
+    ),
+    (
+        "mainlinePublished",
+        "Knoten mit dem eigenen Eintrag: {n}",
+        "nodes with the own entry: {n}",
+    ),
+    (
+        "mainlineSeen",
+        "fremde Knoten weltweit sehen die IP dieses Knotens; wer „appKey“ und Peer-ID kennt, findet dort seine Adressen",
+        "strangers all over the world see the IP of this node; whoever knows \"appKey\" and the peer ID finds its addresses there",
+    ),
+    (
+        "mainlineWeakKey",
+        "Warnung: „appKey“ hat weniger als 20 Zeichen und lässt sich erraten, dann genügt die Peer-ID; ein langer, der öffentlich ist, schützt nicht besser",
+        "warning: \"appKey\" has fewer than 20 characters and can be guessed, then the peer ID is enough; a long one that is public protects no better",
+    ),
+    (
+        "mainlineTooLarge",
+        "Warnung: Die eigenen Adressen sind zusammen zu lang für einen Eintrag, deshalb steht dort keiner (weniger oder kürzere in „announce“ oder „relay.use“)",
+        "warning: the own addresses together are too long for an entry, so there is none (fewer or shorter ones in \"announce\" or \"relay.use\")",
+    ),
+    (
         "methodCount",
         "{n} Funktionen und Streams (ob du sie aufrufen darfst, entscheidet der Knoten)",
         "{n} functions and streams (whether you may call them is decided by the node)",
@@ -1115,6 +1140,11 @@ pub const MESSAGES: &[(&str, &str, &str)] = &[
         "runDiscovery",
         "  Suche        {what}",
         "  discovery    {what}",
+    ),
+    (
+        "runMainline",
+        "  Mainline-DHT an: Fremde Knoten weltweit sehen die IP dieses Knotens. Mehr: alligator node status",
+        "  Mainline DHT on: strangers all over the world see the IP of this node. More: alligator node status",
     ),
     (
         "runDhtPort",

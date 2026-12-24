@@ -530,6 +530,15 @@ func TestDHTDiscovery(t *testing.T) {
 	wantEqual(t, "node.dht.info of a client", ask(c, b.PeerID, DHTInfoName), []any{uint64(b.DHTPort), false})
 }
 
+// A node that listens only with WebSocket on loopback has its DHT there too (ML13): only then it asks
+// a contact there.
+func TestDHTOnlyWebSocket(t *testing.T) {
+	a, port := dhtTestNode(t, 1, map[string]any{"mode": "server"})
+	b := findNode(t, 2, map[string]any{"listen": []string{"/ip4/127.0.0.1/tcp/0/ws"}, "announce": []string{"/ip4/127.0.0.1/tcp/1"}, "connect": map[string]any{"lookup": false},
+		"dht": map[string]any{"mode": "client", "bootstrap": []string{fmt.Sprintf("/ip4/127.0.0.1/udp/%d", port)}}}, "", RunOptions{DHTTest: DHTTest{Tick: 50 * time.Millisecond}})
+	dhtUntil(t, "B is published", func() bool { return dhtNodeLookup(t, a, b.PeerID) != "none" })
+}
+
 func dhtIsCode(err error, code uint64) bool {
 	ce, ok := err.(*CallError)
 	return ok && uint64(ce.Code) == code

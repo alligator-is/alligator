@@ -45,6 +45,9 @@ import { DHT_CHECKS } from "./dht-check.ts";
 import { createDhtJoin, DHT_CHECK_IDLE_MS, dhtJoin, dhtJoinMethod } from "./dht-join.ts";
 import { ipText } from "./dht-service.ts";
 import type { DhtNode } from "./dht-table.ts";
+import { mainlineLookup } from "./mainline-lookup.ts";
+import { mainlineStatus, type MainlineStatus, type MainlineTest, startNodeMainline } from "./mainline-node.ts";
+import { closeMainlineRun } from "./mainline-run.ts";
 import { startPortMap } from "./portmap.ts";
 import { monotonicNow } from "./clock.ts";
 import { startNetWatch } from "./netchange.ts";
@@ -96,6 +99,8 @@ export type RunOptions = {
 	mdnsTest?: { bind?: { host: string; port: number }; to?: { host: string; port: number }; timeoutMs?: number };
 	/** Tests only: other times of the own DHT; its clock is `now`. */
 	dhtTest?: DhtTest;
+	/** Tests only: other times of the Mainline DHT; its clock is `now`. */
+	mainlineTest?: MainlineTest;
 	/** Tests only: the addresses of the own interfaces instead of the real ones (network change, PLANUNG VM14). */
 	interfaces?: () => string[];
 	/** Tests only: read the interfaces after this many ms instead of 30 s (VM14). */
@@ -117,7 +122,7 @@ export type RunningNode = {
 	webSockets: string[];
 	/** Path of the local transport, if on (11.1). */
 	local?: string;
-	/** What is running besides TCP: `mdns`, `pkarr`, `dht`. */
+	/** What is running besides TCP: `mdns`, `pkarr`, `dht`, `mainline`. */
 	discovery: string[];
 	/** UDP port of the mDNS answers, if on. */
 	mdnsPort?: number;
@@ -156,6 +161,10 @@ export type RunningNode = {
 	dhtLookup(peer: PeerId): Promise<Uint8Array | null>;
 	/** State of the own DHT; see `nodeDhtStatus`. */
 	dhtStatus(): DhtRunStatus | null;
+	/** Looks for the addresses of a peer in the Mainline DHT; see `nodeMainlineLookup`. */
+	mainlineLookup(peer: PeerId): Promise<Uint8Array[] | null>;
+	/** State of the Mainline DHT; see `nodeMainlineStatus`. */
+	mainlineStatus(): MainlineStatus | null;
 };
 
 /**
@@ -170,6 +179,21 @@ export function nodeDhtLookup(n: RunningNode, peer: PeerId): Promise<Uint8Array 
 /** State of the own DHT as in `admin.status` (2.4); null: `"dht"` is off in node.json. */
 export function nodeDhtStatus(n: RunningNode): DhtRunStatus | null {
 	return n.dhtStatus();
+}
+
+/**
+ * Looks for the addresses of `peer` in the Mainline DHT (2.5) and nowhere else, at most 15 s; null:
+ * not found. They come from others: whoever uses them drops those that do not belong into a public
+ * network. Fails with the code `config` if `"mainline"` is off in node.json. To connect you do not
+ * need it: `nodeConnect` asks there by itself.
+ */
+export function nodeMainlineLookup(n: RunningNode, peer: PeerId): Promise<Uint8Array[] | null> {
+	return n.mainlineLookup(peer);
+}
+
+/** State of the Mainline DHT as in `admin.status` (2.5); null: `"mainline"` is off in node.json. */
+export function nodeMainlineStatus(n: RunningNode): MainlineStatus | null {
+	return n.mainlineStatus();
 }
 
 /**
@@ -442,10 +466,13 @@ export async function runNode(path: string, opts: RunOptions = {}): Promise<Runn
 		admin.reach = { state: "unknown", addrs: base };
 		const record: OwnRecord = { admin, lookup: setup.lookup, base, direct: base, fixed: !!c.announce, relays: c.relay.use.map(parseMultiaddr) };
 		// only the TCP listeners: WebSocket listeners come last and are not mapped (WS.2)
-		const bound = servers.slice(0, servers.length - webSockets.length).flatMap((s) => {
-			const a = s.address();
+		const all = servers.flatMap((s) => {
+			const a = s.address(); // of the local transport a text
 			return a && typeof a === "object" ? [{ host: a.address, port: a.port }] : [];
 		});
+		const bound = all.slice(0, all.length - webSockets.length);
+		// where the UDP sockets are: with WebSocket, so that a node only on loopback stays there (ML13)
+		const ips = all.map((a) => a.host);
 		admin.listen = listenMultiaddrs(bound);
 		// port mapping only for IPv4 (PLANUNG J4)
 		const ports = [...new Set(bound.filter((a) => !a.host.includes(":")).map((a) => a.port))];
@@ -483,6 +510,7 @@ export async function runNode(path: string, opts: RunOptions = {}): Promise<Runn
 		// own DHT (2.3, 2.4): with "dht": false no UDP socket
 		const run = (dht = await startNodeDht(c, id, bound, () => admin.reach.state, {
 			path,
+			ips,
 			announce: () => setup.lookup.announce,
 			verify: { join: (node, signal) => dhtJoin(join, node, signal), version: () => setup.authorizer.version },
 			...(opts.now ? { now: opts.now } : {}),
@@ -494,6 +522,19 @@ export async function runNode(path: string, opts: RunOptions = {}): Promise<Runn
 			admin.dht = run;
 			discovery.push("dht");
 			for (const conn of admin.conns.keys()) meet(conn);
+		}
+		// Mainline DHT (2.5): with "mainline": false no UDP socket and no DNS question
+		const mainline = await startNodeMainline(c, id, ips, {
+			path,
+			announce: () => setup.lookup.announce,
+			...(opts.now ? { now: opts.now } : {}),
+			...(opts.random ? { random: opts.random } : {}),
+			...opts.mainlineTest,
+		});
+		if (mainline) {
+			stops.push(() => closeMainlineRun(mainline.run));
+			admin.mainline = mainline;
+			discovery.push("mainline");
 		}
 		// port mapping (13.2, D7): only with "portMapping"; for the DHT its UDP port too
 		const udp = run && c.dht.mode !== "client" && (ports.length > 0 || bound.length === 0) ? [run.service.port] : [];
@@ -566,6 +607,7 @@ export async function runNode(path: string, opts: RunOptions = {}): Promise<Runn
 						foreign,
 						...(c.mdns.ask ? { mdns: { kNet, quiet, ...(opts.mdnsTest?.to ? { to: opts.mdnsTest.to } : {}), ...(opts.mdnsTest?.timeoutMs ? { timeoutMs: opts.mdnsTest.timeoutMs } : {}) } } : {}),
 						...(connect?.pkarr && c.metadata !== 2 && c.pkarr.length > 0 ? { pkarr: { relays: c.pkarr, kNet } } : {}),
+						...(connect?.pkarr && mainline ? { mainline: (p, o) => mainlineLookup(mainline.run.service, kNet, p, o) } : {}),
 						...(connect?.lookup ? { lookup: lookupConns(peer) } : {}),
 						...(run ? { dht: (p, o) => dhtLookup(run.service, p, o) } : {}),
 					})
@@ -639,7 +681,12 @@ export async function runNode(path: string, opts: RunOptions = {}): Promise<Runn
 			return dhtLookup(run.service, peer);
 		};
 		const statusDht = () => (run ? dhtRunStatus(run) : null);
-		return { addRecord, dhtLookup: lookupDht, dhtStatus: statusDht, peerId: id.peerId, peer: peerIdText(id.peerId), newKey: loaded.newKey, addresses, webSockets, local, discovery, ...(mdnsPort !== undefined ? { mdnsPort } : {}), ...(run ? { dhtPort: run.service.port } : {}), ...(run?.service.portTaken !== undefined ? { dhtPortTaken: run.service.portTaken } : {}), close, dial, holePunch, reach, acceptInvite, renewInvites, syncInvites: syncNow, connect: connectTo, call, named, conns };
+		const lookupMainline = async (peer: PeerId) => {
+			if (!mainline) throw alligatorError("config", '"mainline" is off in node.json');
+			return mainlineLookup(mainline.run.service, kNet, peer);
+		};
+		const statusMainline = () => (mainline ? mainlineStatus(mainline) : null);
+		return { addRecord, dhtLookup: lookupDht, dhtStatus: statusDht, mainlineLookup: lookupMainline, mainlineStatus: statusMainline, peerId: id.peerId, peer: peerIdText(id.peerId), newKey: loaded.newKey, addresses, webSockets, local, discovery, ...(mdnsPort !== undefined ? { mdnsPort } : {}), ...(run ? { dhtPort: run.service.port } : {}), ...(run?.service.portTaken !== undefined ? { dhtPortTaken: run.service.portTaken } : {}), close, dial, holePunch, reach, acceptInvite, renewInvites, syncInvites: syncNow, connect: connectTo, call, named, conns };
 	} catch (e) {
 		await close();
 		throw e;

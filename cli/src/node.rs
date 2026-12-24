@@ -140,6 +140,7 @@ fn print_map(io: &mut Io, v: &Value) {
                     vec![msg(lang, "noPublicAddress", &p!())]
                 }
                 ("dht", Value::Map(_)) => dht_lines(lang, x),
+                ("mainline", Value::Map(_)) => mainline_lines(lang, x),
                 _ => vec![match plain(x, Some(&k)) {
                     J::String(s) => s,
                     _ => json_line(x, Some(&k)),
@@ -502,6 +503,32 @@ fn dht_lines(lang: crate::i18n::Lang, e: &Value) -> Vec<String> {
     }
     if word("state") == "alone" {
         out.push(msg(lang, "dhtAloneCheck", &p!())); // a wrong clock looks the same (DV13)
+    }
+    out
+}
+
+/// The Mainline DHT of admin.status in plain words (SPEC 2.5): also what strangers see, and whether
+/// `appKey` protects too little (PLANUNG DQ11) or the addresses fit into no entry (ML15).
+fn mainline_lines(lang: crate::i18n::Lang, e: &Value) -> Vec<String> {
+    let number = |k: &str| match get(e, k) {
+        Some(Value::Int(n)) => *n,
+        _ => 0,
+    };
+    let state = match get(e, "state") {
+        Some(Value::Text(t)) if t == "ready" => "dhtReady",
+        Some(Value::Text(t)) if t == "alone" => "mainlineAlone",
+        _ => "dhtStarting",
+    };
+    let mut out = vec![
+        msg(lang, state, &p!("contacts" => number("contacts"))),
+        msg(lang, "mainlinePublished", &p!("n" => number("published"))),
+        msg(lang, "mainlineSeen", &p!()),
+    ];
+    if matches!(get(e, "weak-key"), Some(Value::Bool(true))) {
+        out.push(msg(lang, "mainlineWeakKey", &p!()));
+    }
+    if matches!(get(e, "too-large"), Some(Value::Bool(true))) {
+        out.push(msg(lang, "mainlineTooLarge", &p!()));
     }
     out
 }

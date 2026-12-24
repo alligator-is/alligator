@@ -276,8 +276,13 @@ async fn run(args: &[String]) -> i32 {
         );
     });
     let mut commands = Vec::new();
+    let path = Path::new(&args[0]);
+    if let Err(e) = mainline_test_only(path) {
+        eprintln!("nattest: {e}");
+        return 2;
+    }
     let n = match run_node(
-        Path::new(&args[0]),
+        path,
         RunOptions {
             methods: vec![echo],
             on_peer: watching.then_some(print_state),

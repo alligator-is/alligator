@@ -71,6 +71,12 @@ export function isProxyUrl(s: string): boolean {
 	return !!hp && isUrlHost(hp.host) && hp.port !== undefined && isUrlPort(hp.port);
 }
 
+/** Start contact of the Mainline DHT: `host:port` with a DNS name or an IPv4 address. */
+export function isHostPort(s: string): boolean {
+	const hp = hostPort(s);
+	return !!hp && !hp.host.startsWith("[") && isUrlHost(hp.host) && hp.port !== undefined && isUrlPort(hp.port);
+}
+
 export const isObject = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 
 /**

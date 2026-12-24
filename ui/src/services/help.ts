@@ -29,7 +29,7 @@ export const GUIDES: Guide[] = [
 	{ id: "log", steps: ["log", undefined, undefined], related: ["try", "load"] },
 ]
 
-export const TERMS = ["node", "root", "token", "group", "peer", "appKey", "address", "invitation", "profile"]
+export const TERMS = ["node", "root", "token", "group", "peer", "appKey", "address", "invitation", "profile", "mainline"]
 
 /** The key of the glossary in the list of guides. */
 export const TERMS_ID = "terms"

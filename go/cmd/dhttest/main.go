@@ -5,13 +5,17 @@
 //	    runs the node (dials loopback, looks every 100 ms what the DHT has to do), prints
 //	    {"peer", "dhtPort"} and one line for each line of stdin, whose end stops it:
 //	      lookup <peer>   the addresses found in the DHT, joined by "+", or "none"
-//	      call <peer>     node.dht.info of the peer, connected only with its peer ID
+//	      call <peer> [<method>]
+//	                      node.dht.info of the peer, connected only with its peer ID
 //	      status          state, contacts, entries for others and servers with the own entry,
 //	                      with "verify" also the verified contacts
 //	      revoke <peer> <hex>
 //	                      passes a signed revocation on to the peer (admin.revocations.put)
+//	      mlookup <peer>  the addresses found in the Mainline DHT (2.5), or "none"
+//	      mstatus         its state, contacts and nodes with the own entry
 //	      clock <ms>      shifts the clock of the node to this many ms from the real time
 //	      later <ms>      the same, and its waiting times are over so much earlier (only forward)
+//	    It does not start with the public start contacts of the Mainline DHT.
 //	dhttest ask <appKey> <n> <ip>:<port> <peer> [<peer>]…
 //	    a server of the DHT on 127.0.0.1 (seed: 32 times the byte n) asks the node at this
 //	    address: ping, store of its own entry (address /ip4/192.0.2.<n>/tcp/4100) twice and once
@@ -73,32 +77,49 @@ func check(err error) {
 func serve(path string) {
 	var offset, ahead atomic.Int64
 	start := time.Now()
+	clock := func() int64 { return time.Since(start).Milliseconds() + ahead.Load() }
+	check(alligator.MainlineTestOnly(path))
 	n, err := alligator.RunNode(path, alligator.RunOptions{
 		Now:          func() time.Time { return time.Now().Add(time.Duration(offset.Load()) * time.Millisecond) },
 		DialLoopback: true,
-		DHTTest: alligator.DHTTest{
-			Tick:  100 * time.Millisecond,
-			Clock: func() int64 { return time.Since(start).Milliseconds() + ahead.Load() },
-		},
+		DHTTest:      alligator.DHTTest{Tick: 100 * time.Millisecond, Clock: clock},
+		MainlineTest: alligator.MainlineTest{Tick: 100 * time.Millisecond, Clock: clock},
 	})
 	check(err)
 	command := func(name, arg string) (string, error) {
 		switch name {
-		case "lookup", "call":
+		case "lookup", "call", "mlookup":
+			arg, method, _ := strings.Cut(arg, " ")
 			peer, err := alligator.ParsePeerIDText(arg)
 			if err != nil {
 				return "", err
 			}
 			if name == "call" {
-				v, err := alligator.NodeCall(context.Background(), n, peer, "node.dht.info", []any{}, alligator.ConnectOptions{})
+				if method == "" {
+					method = "node.dht.info"
+				}
+				v, err := alligator.NodeCall(context.Background(), n, peer, method, []any{}, alligator.ConnectOptions{})
 				b, _ := json.Marshal(v)
 				return string(b), err
+			}
+			if name == "mlookup" {
+				addrs, err := alligator.NodeMainlineLookup(context.Background(), n, peer)
+				if err != nil || addrs == nil {
+					return "none", err
+				}
+				return addrsText(addrs), nil
 			}
 			record, err := alligator.NodeDHTLookup(context.Background(), n, peer)
 			if err != nil || record == nil {
 				return "none", err
 			}
 			return recordText(record), nil
+		case "mstatus":
+			m, ok := alligator.NodeMainlineStatus(n)
+			if !ok {
+				return "off", nil
+			}
+			return fmt.Sprintf("%s contacts=%d published=%d", m.State, m.Contacts, m.Published), nil
 		case "revoke":
 			peer, entry, _ := strings.Cut(arg, " ")
 			id, err := alligator.ParsePeerIDText(peer)
@@ -144,8 +165,12 @@ func serve(path string) {
 func recordText(record []byte) string {
 	r, err := alligator.ParseAddressRecord(record)
 	check(err)
+	return addrsText(r.Addrs)
+}
+
+func addrsText(addrs [][]byte) string {
 	var texts []string
-	for _, a := range r.Addrs {
+	for _, a := range addrs {
 		t, err := alligator.MultiaddrText(a)
 		check(err)
 		texts = append(texts, t)

@@ -118,6 +118,11 @@ func CheckNodeConfig(raw any) (*NodeConfigFile, []ConfigIssue) {
 	if metadata == 2 && dht.On {
 		add("dht", "conflict", "in metadata level 2 the DHT is off (SPEC 5.3)")
 	}
+	mainlineRaw, mainlinePresent := obj["mainline"]
+	mainline := parseMainline(mainlineRaw, mainlinePresent, add)
+	if metadata == 2 && mainline.On {
+		add("mainline", "conflict", "in metadata level 2 the Mainline DHT is off (SPEC 5.3)")
+	}
 	natRaw, natPresent := obj["nat"]
 	nat := parseNat(natRaw, natPresent, add)
 	ws := parseWS(obj["ws"], add)
@@ -422,7 +427,7 @@ func CheckNodeConfig(raw any) (*NodeConfigFile, []ConfigIssue) {
 	if len(issues) > 0 {
 		return nil, issues
 	}
-	return &NodeConfigFile{V: 1, Seed: seed, AppKey: appKey, Profile: profile, Listen: listen, Announce: announce, Roots: roots, Mode: mode, Access: access, Limits: limits, Metadata: metadata, Local: local, AdminRemote: adminRemote, TrustGroupsFrom: trustGroupsFrom, MDNS: mdns, Connect: connect, Peers: peers, Pkarr: pkarr, DHT: dht, Load: load, Nat: nat, PortMapping: portMapping, Relay: relay, Hw: hw, Invite: invite, WS: ws, Proxy: proxy}, nil
+	return &NodeConfigFile{V: 1, Seed: seed, AppKey: appKey, Profile: profile, Listen: listen, Announce: announce, Roots: roots, Mode: mode, Access: access, Limits: limits, Metadata: metadata, Local: local, AdminRemote: adminRemote, TrustGroupsFrom: trustGroupsFrom, MDNS: mdns, Connect: connect, Peers: peers, Pkarr: pkarr, DHT: dht, Mainline: mainline, Load: load, Nat: nat, PortMapping: portMapping, Relay: relay, Hw: hw, Invite: invite, WS: ws, Proxy: proxy}, nil
 }
 
 // parseMDNS reads "mdns": true (both), false or an object; missing entries and the

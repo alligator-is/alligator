@@ -145,6 +145,10 @@ async fn run(path: &Path) -> i32 {
         methods,
         ..RunOptions::default()
     };
+    if let Err(e) = mainline_test_only(path) {
+        eprintln!("invitetest: {e}");
+        return 2;
+    }
     let n = match run_node(path, options).await {
         Ok(n) => n,
         Err(e) => {

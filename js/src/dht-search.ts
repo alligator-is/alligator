@@ -36,12 +36,12 @@ type Known = { node: DhtNode; state: State };
 /** One path of a search: the servers it knows, nearest first, and how many it has asked. */
 export type DhtPath = { servers: Known[]; requests: number };
 
-/** A search: its target, the own node ID, its paths and how many servers of one subnet come first (0: all). */
-export type DhtSearch = { target: Uint8Array; self: Uint8Array; perSubnet: number; paths: DhtPath[] };
+/** A search: its target, the own node ID, its paths, how many servers of one subnet come first (0: all) and how many requests it may cost (Mainline sets another number). */
+export type DhtSearch = { target: Uint8Array; self: Uint8Array; perSubnet: number; maxRequests: number; paths: DhtPath[] };
 
 /** Starts a search with contacts from the table on so many paths. */
 export function createDhtSearch(target: Uint8Array, self: Uint8Array, start: DhtNode[], paths = 1, perSubnet = 0): DhtSearch {
-	const s: DhtSearch = { target, self, perSubnet, paths: Array.from({ length: paths }, () => ({ servers: [], requests: 0 })) };
+	const s: DhtSearch = { target, self, perSubnet, maxRequests: DHT_SEARCH_REQUESTS, paths: Array.from({ length: paths }, () => ({ servers: [], requests: 0 })) };
 	const all: DhtPath = { servers: [], requests: 0 };
 	add(s, all, start);
 	all.servers.forEach((x, i) => s.paths[i % paths]!.servers.push(x));
@@ -93,7 +93,7 @@ function choose(s: DhtSearch, p: DhtPath): Known | undefined {
 }
 
 const openRequests = (p: DhtPath) => p.servers.filter((x) => x.state === "asked").length;
-const spent = (s: DhtSearch, p: DhtPath) => p.requests >= Math.floor(DHT_SEARCH_REQUESTS / s.paths.length);
+const spent = (s: DhtSearch, p: DhtPath) => p.requests >= Math.floor(s.maxRequests / s.paths.length);
 
 /** Whom to ask now, one per path in turn; they count as asked from here on. */
 export function dhtSearchNext(s: DhtSearch): DhtNode[] {

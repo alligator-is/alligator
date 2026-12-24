@@ -12,11 +12,12 @@ import (
 
 // nodeFinder is what a node needs for finding addresses; set once at the start.
 type nodeFinder struct {
-	now     func() time.Time
-	foreign func([][]byte) [][]byte
-	mdns    *MDNSSearch  // nil without mdns.ask
-	pkarr   *PkarrSearch // nil without connect.pkarr, relays in pkarr or at metadata level 2
-	lookup  bool
+	now      func() time.Time
+	foreign  func([][]byte) [][]byte
+	mdns     *MDNSSearch  // nil without mdns.ask
+	pkarr    *PkarrSearch // nil without connect.pkarr, relays in pkarr or at metadata level 2
+	mainline bool         // connect.pkarr: also look in the Mainline DHT, if it is on
+	lookup   bool
 	// relays from relay.use: asked first with $lookup
 	relays   []PeerID
 	mdnsBind string
@@ -54,6 +55,7 @@ func newNodeFinder(c NodeConfigFile, opts RunOptions) nodeFinder {
 			f.mdns.To, f.mdns.Timeout = t.To, t.Timeout
 		}
 	}
+	f.mainline = c.Connect.Pkarr
 	if c.Connect.Pkarr && c.Metadata != 2 && len(c.Pkarr) > 0 {
 		f.pkarr = &PkarrSearch{Relays: c.Pkarr, KNet: kNet}
 	}
@@ -103,6 +105,11 @@ func nodeFind(ctx context.Context, n *RunningNode, peer PeerID, hints [][]byte, 
 		d := SourceDeps{Book: n.Setup.Lookup.Book, Now: f.now, Foreign: f.foreign, MDNS: f.mdns, Pkarr: f.pkarr}
 		if f.lookup {
 			d.Lookup = lookupConns(n, peer)
+		}
+		if m := adminMainline(n.Admin); m != nil && f.mainline {
+			d.Mainline = func(ctx context.Context, peer PeerID, found func([][]byte)) {
+				MainlineLookup(ctx, m.run.Service, m.run.Options.KNet, peer, found)
+			}
 		}
 		if r := adminDHT(n.Admin); r != nil {
 			d.DHT = func(ctx context.Context, peer PeerID, found func([]byte)) { DHTLookup(ctx, r.Service, peer, found) }

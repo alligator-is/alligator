@@ -8,6 +8,7 @@
  *   serveNode(service, { …, onConn: (c) => trackConn(admin, c, "in") });
  */
 import { dhtRunStatus, type DhtRun } from "./dht-run.ts";
+import { mainlineStatus, type NodeMainline } from "./mainline-node.ts";
 import { isRelayed } from "./relay.ts";
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -70,6 +71,8 @@ export type AdminState = {
 	kept?: (peer: Uint8Array) => boolean;
 	/** The own DHT, only with `"dht"` on (PLANUNG DH19). */
 	dht?: DhtRun;
+	/** The Mainline DHT, only with `"mainline"` on (DH24). */
+	mainline?: NodeMainline;
 	/** The connection manager of a running node: its failed attempts per peer (14.4). */
 	manager?: Manager;
 	/** The kept peers and their state, only with `connect.keep` (VM18, in admin.status). */
@@ -137,7 +140,14 @@ export function adminStatus(s: AdminState): Value {
 		...(s.groups ? { groups: s.groups() } : {}),
 		...(s.keep ? { keep: s.keep() } : {}),
 		...(s.dht ? { dht: dhtRunStatus(s.dht) } : {}),
+		...(s.mainline ? { mainline: mainlineValue(s.mainline) } : {}),
 	};
+}
+
+/** `mainline-status` (Appendix C). */
+function mainlineValue(m: NodeMainline): Value {
+	const { weakKey, tooLarge, ...rest } = mainlineStatus(m);
+	return { ...rest, "weak-key": weakKey, "too-large": tooLarge };
 }
 
 /** Item of admin.peers; `end` only in the live stream, when the connection is closed. */
@@ -461,6 +471,7 @@ export function configValue(c: NodeConfigFile): Value {
 		peers: { ...c.peers },
 		pkarr: c.pkarr,
 		dht: { ...c.dht },
+		mainline: { ...c.mainline },
 		load: c.load,
 		nat: { ...c.nat },
 		portMapping: c.portMapping,

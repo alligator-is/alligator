@@ -74,6 +74,8 @@ pub struct RunOptions {
     pub on_net_change: Option<crate::netchange::OnNetChange>,
     /// Tests only: other times of the own DHT; its clock is `now`.
     pub dht_test: crate::dht_node::DhtTest,
+    /// Tests only: other times of the Mainline DHT; its clock is `now`.
+    pub mainline_test: crate::mainline_node::MainlineTest,
 }
 
 /// mDNS by unicast for tests: `bind` for answering (the port is in `mdns_port`), `to` for
@@ -108,7 +110,7 @@ pub struct RunningNode {
     pub web_sockets: Vec<String>,
     /// Path of the local transport, if on (11.1).
     pub local: Option<String>,
-    /// What runs besides TCP: `mdns`, `pkarr`, `dht`.
+    /// What runs besides TCP: `mdns`, `pkarr`, `dht`, `mainline`.
     pub discovery: Vec<String>,
     /// UDP port of the mDNS answers, if on.
     pub mdns_port: Option<u16>,
@@ -119,6 +121,7 @@ pub struct RunningNode {
     tasks: Vec<JoinHandle<()>>,
     mdns: Option<MdnsResponder>,
     dht: Option<Arc<crate::dht_run::DhtRun>>,
+    pub(crate) mainline: Option<Arc<crate::mainline_node::NodeMainline>>,
     mgr: Arc<Manager>,
     /// `peers` in node.json (11.4), for `named_peer`
     pub(crate) names: std::collections::BTreeMap<String, PeerId>,
@@ -465,10 +468,12 @@ pub async fn run_node(path: &Path, opts: RunOptions) -> Result<RunningNode, Stri
     methods.extend(admin_write_methods(&setup, ADMIN_WRITE_IDS));
     methods.extend(admin_privacy_methods(&setup, &admin, ADMIN_PRIVACY_IDS));
     // .accept dials with the node's parts, which exist only after the service (D4)
-    let parts_cell: Arc<std::sync::OnceLock<Arc<crate::punch::NodeParts>>> = Arc::default();
+    // weak: the parts hold the service with its methods (ML14)
+    let parts_cell: Arc<std::sync::OnceLock<std::sync::Weak<crate::punch::NodeParts>>> =
+        Arc::default();
     let cell = parts_cell.clone();
     let dial: crate::invites::InviteDial = Arc::new(move |peer, addrs| {
-        let p = cell.get().cloned();
+        let p = cell.get().and_then(std::sync::Weak::upgrade);
         Box::pin(async move {
             let p = p.ok_or("node not started")?;
             dial_partser(p)(peer, addrs).await
@@ -529,7 +534,6 @@ pub async fn run_node(path: &Path, opts: RunOptions) -> Result<RunningNode, Stri
     let a = Arc::downgrade(&admin);
     let run: crate::dht_node::DhtOf = Arc::new(move || a.upgrade()?.dht.get().cloned());
     // "verify": the contacts of the DHT show each other a token (2.3)
-    let join_parts = Arc::new(std::sync::OnceLock::new());
     let dials_per_ip = crate::config::limit(&c.limits, "dialsPerIp") as usize;
     let check_limits = crate::dial_limits::create_dial_limits(
         crate::dht_check::DHT_CHECKS,
@@ -539,7 +543,7 @@ pub async fn run_node(path: &Path, opts: RunOptions) -> Result<RunningNode, Stri
     let join = crate::dht_join::node_dht_join(
         setup.access.clone(),
         run.clone(),
-        join_parts.clone(),
+        parts_cell.clone(),
         check_limits.clone(),
     );
     if c.dht.on {
@@ -639,6 +643,7 @@ pub async fn run_node(path: &Path, opts: RunOptions) -> Result<RunningNode, Stri
         dht_port_taken: None,
         mdns: None,
         dht: None,
+        mainline: None,
         mgr: mgr.clone(),
         names: crate::peers::peer_names(&c.peers),
         punch: punch.clone(),
@@ -658,6 +663,9 @@ pub async fn run_node(path: &Path, opts: RunOptions) -> Result<RunningNode, Stri
             n.local = Some(p);
         }
         let mut first = None;
+        // where the UDP sockets are: with WebSocket, so that a node only on loopback stays there
+        // (ML13)
+        let mut ips = Vec::new();
         // one gate for all TCP listeners and the connections of the hole punching (P6)
         let tcp = start_node(svc.clone(), node_cfg());
         for addr in &setup.listen {
@@ -666,6 +674,7 @@ pub async fn run_node(path: &Path, opts: RunOptions) -> Result<RunningNode, Stri
                 .map_err(|e| format!("listen {addr}: {e}"))?;
             let bound = ln.local_addr().map_err(|e| e.to_string())?;
             first.get_or_insert(bound);
+            ips.push(bound.ip());
             n.addresses.push(bound.to_string());
             if let Some(p) = &punch {
                 p.listen.lock().unwrap().push(bound);
@@ -690,6 +699,7 @@ pub async fn run_node(path: &Path, opts: RunOptions) -> Result<RunningNode, Stri
                     .await
                     .map_err(|e| format!("listen {}: {e}", t.url))?;
                 let bound = ln.local_addr().map_err(|e| e.to_string())?;
+                ips.push(bound.ip());
                 let o = crate::websocket::WsServeOptions {
                     path: (t.path != "/").then(|| t.path.clone()),
                     origins: c.ws.origins.clone(),
@@ -736,10 +746,9 @@ pub async fn run_node(path: &Path, opts: RunOptions) -> Result<RunningNode, Stri
             );
         }
         if let Some(p) = &punch {
-            let _ = p.node.set(parts.clone());
+            let _ = p.node.set(Arc::downgrade(&parts));
         }
-        let _ = parts_cell.set(parts.clone());
-        let _ = join_parts.set(Arc::downgrade(&parts));
+        let _ = parts_cell.set(Arc::downgrade(&parts));
         n.parts = Some(parts.clone());
         // counters per IP go once they limit nothing any more (14.3); those of the gate go with
         // its listeners, those of the DHT with its service
@@ -816,7 +825,7 @@ pub async fn run_node(path: &Path, opts: RunOptions) -> Result<RunningNode, Stri
             random: random.clone(),
             test: opts.dht_test,
         };
-        n.dht = crate::dht_node::start_node_dht(&c, id, &bound, dht)?;
+        n.dht = crate::dht_node::start_node_dht(&c, id, &bound, &ips, dht)?;
         let mut udp = Vec::new();
         if let Some(r) = &n.dht {
             let d = &r.service;
@@ -829,6 +838,20 @@ pub async fn run_node(path: &Path, opts: RunOptions) -> Result<RunningNode, Stri
             let _ = admin.dht.set(r.clone());
             let conns = admin.conns.lock().unwrap();
             conns.conns.iter().for_each(|x| meet(&admin, &x.conn));
+        }
+        // Mainline DHT (2.5): with "mainline": false no UDP socket and no DNS question
+        let lookup = setup.lookup.clone();
+        let mainline = crate::mainline_node::NodeMainlineOptions {
+            path,
+            announce: Arc::new(move || announce(&lookup)),
+            now: opts.now.clone(),
+            random: random.clone(),
+            test: opts.mainline_test,
+        };
+        n.mainline = crate::mainline_node::start_node_mainline(&c, id, &ips, mainline)?;
+        if let Some(m) = &n.mainline {
+            n.discovery.push("mainline".into());
+            let _ = admin.mainline.set(m.clone());
         }
         if let Some(m) = &record.mapper {
             n.mapper = Some(m.clone());
@@ -936,13 +959,29 @@ fn close_node_conns(n: &RunningNode) -> Vec<RpcConn> {
     if let Some(d) = &n.dht {
         crate::dht_run::close_dht_run(d);
     }
+    if let Some(m) = &n.mainline {
+        crate::mainline_run::close_mainline_run(&m.run);
+    }
     manager_close(&n.mgr)
 }
 
-/// Like `close_node`, waits until the connections are closed, then deletes the forwardings
-/// of `"portMapping"` at the router (D7).
+/// Like `close_node`, waits until the connections are closed and the ports free, then deletes the
+/// forwardings of `"portMapping"` at the router (D7).
 pub async fn stop_node(n: &RunningNode) {
     manager_close_wait(close_node_conns(n)).await;
+    // ended tasks let go of their sockets a moment later (ML14)
+    let ended = || {
+        n.tasks.iter().all(|t| t.is_finished())
+            && (n.dht.as_ref()).is_none_or(|d| crate::dht_service::dht_ended(&d.service))
+            && (n.mainline.as_ref())
+                .is_none_or(|m| crate::mainline_service::mainline_ended(&m.run.service))
+    };
+    let _ = tokio::time::timeout(crate::connmgr::CLOSE_NODE_WAIT, async {
+        while !ended() {
+            tokio::time::sleep(std::time::Duration::from_millis(1)).await;
+        }
+    })
+    .await;
     if let Some(m) = &n.mapper {
         crate::portmap::port_map_release(m).await;
     }

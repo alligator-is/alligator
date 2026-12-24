@@ -41,10 +41,29 @@ export function copyLibrary(out: string): void {
  */
 export async function buildDrivers(out: string, names: string[], release = false): Promise<void> {
 	const go = { cwd: root + "go", env: { ...process.env, GOOS: "linux", GOARCH: "amd64", CGO_ENABLED: "0" } };
-	await Promise.all([
-		...names.map((n) => sh("go", ["build", "-o", join(out, `${n}-go`), `./cmd/${n}`], go)),
-		sh("docker", ["run", "--rm", "-e", "CARGO_BUILD_JOBS=2", "-v", `${root.replace(/[\\/]$/, "")}:/src:ro`, "-v", `${join(homedir(), ".cargo", "registry")}:/host-cargo:ro`, "-v", "alligator-rust-target:/target", "-v", `${out}:/out`, "rust:1-alpine", "sh", "-ec", rustScript(names, release)]),
-	]);
+	await Promise.all([...names.map((n) => sh("go", ["build", "-o", join(out, `${n}-go`), `./cmd/${n}`], go)), rustBuild(out, rustScript(names, release))]);
+}
+
+/** Runs a script that builds something in the Rust image; its result goes to /out. */
+const rustBuild = (out: string, script: string) =>
+	sh("docker", ["run", "--rm", "-e", "CARGO_BUILD_JOBS=2", "-v", `${root.replace(/[\\/]$/, "")}:/src:ro`, "-v", `${join(homedir(), ".cargo", "registry")}:/host-cargo:ro`, "-v", "alligator-rust-target:/target", "-v", `${out}:/out`, "rust:1-alpine", "sh", "-ec", script]);
+
+/**
+ * Builds interop/mainline-peer into the folder `out`: a program of its own with the library
+ * `mainline`, which only this test uses. Its crates come from crates.io, as Cargo.lock names them.
+ */
+export async function buildMainlinePeer(out: string): Promise<void> {
+	await sh("cargo", ["fetch", "--quiet", "--locked", "--manifest-path", join(root, "interop", "mainline-peer", "Cargo.toml")]);
+	await rustBuild(
+		out,
+		`mkdir -p /usr/local/cargo/registry
+cp -r /host-cargo/cache /host-cargo/index /usr/local/cargo/registry/
+exec 9>/target/drivers.lock
+flock 9
+cd /src/interop/mainline-peer
+cargo build --quiet --offline --locked --target-dir /target/mainline-peer-build
+strip -o /out/mainline-peer /target/mainline-peer-build/debug/mainline-peer`,
+	);
 }
 
 /**

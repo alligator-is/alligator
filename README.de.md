@@ -765,3 +765,10 @@ Phase 3b (Admin-API, Schritte in PLANUNG.md, Abschnitt 5b):
   Zusatzkosten für drei Nachrichten, 102 Byte in 1.x gegen 18 Byte gebündelt in v2. SPEC 0.140.
 - Erledigt: Anhang C hat eine Legende: was `?`, `*`, `/`, `=>`, `tstr`, `bstr` und die übrigen
   Schreibweisen der CDDL bedeuten, damit man die Formate auch ohne RFC 8610 lesen kann. SPEC 0.141.
+- Schritt 4d.8, Mainline-DHT (2026-12-24): Mit `"mainline": true` in `node.json` legt ein Knoten seine
+  Adressen verschlüsselt im öffentlichen Netz von BitTorrent ab und findet andere nur mit der Peer-ID, ohne
+  einen einzigen eigenen Server. **Standardmäßig aus**, denn fremde Knoten weltweit sehen dabei seine IP; Befehl
+  und App sagen das und warnen, wenn der `appKey` kurz ist. Der Knoten fragt nur, er beantwortet und speichert dort nichts. Der
+  Schlüssel des Eintrags wechselt jeden Tag, seine Länge verrät nichts. Geprüft in einem Container ohne Netz,
+  gegen einen eigenen Testserver, auch mit lügenden Knoten, und gegen eine fremde Bibliothek; nie gegen das
+  echte Netz. Damit ist Phase 4d fertig. SPEC 0.142.

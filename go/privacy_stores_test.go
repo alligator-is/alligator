@@ -306,6 +306,7 @@ var knownStores = map[string]string{
 	"limits.rate":            storeCount,
 	"limits.keyFetches":      storeCount,
 	"lookup.conns":           storeConn,
+	"mainline_service.open":  "own requests, at most seconds",
 	"manifest.entries":       storeConn,
 	"nat.last":               "addresses of a caller that were dialed back, for a limit of 1 min",
 	"pool.conns":             storeConn,

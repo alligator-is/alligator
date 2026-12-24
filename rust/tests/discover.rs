@@ -336,6 +336,7 @@ async fn a_later_dht_record_joins_the_race() {
             foreign: Arc::new(|a| a.to_vec()),
             mdns: None,
             pkarr: None,
+            mainline: None,
             lookup: vec![],
             dht: Some(dht),
         });

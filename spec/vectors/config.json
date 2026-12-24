@@ -76,6 +76,15 @@
           "paths": 1,
           "perSubnet": 2
         },
+        "mainline": {
+          "on": false,
+          "bootstrap": [
+            "router.bittorrent.com:6881",
+            "dht.transmissionbt.com:6881",
+            "dht.libtorrent.org:25401"
+          ],
+          "port": null
+        },
         "load": false,
         "nat": {
           "observe": true,
@@ -209,6 +218,15 @@
           "paths": 1,
           "perSubnet": 2
         },
+        "mainline": {
+          "on": false,
+          "bootstrap": [
+            "router.bittorrent.com:6881",
+            "dht.transmissionbt.com:6881",
+            "dht.libtorrent.org:25401"
+          ],
+          "port": null
+        },
         "load": false,
         "nat": {
           "observe": true,
@@ -307,6 +325,15 @@
           "paths": 1,
           "perSubnet": 2
         },
+        "mainline": {
+          "on": false,
+          "bootstrap": [
+            "router.bittorrent.com:6881",
+            "dht.transmissionbt.com:6881",
+            "dht.libtorrent.org:25401"
+          ],
+          "port": null
+        },
         "load": false,
         "nat": {
           "observe": true,
@@ -402,6 +429,15 @@
           "paths": 1,
           "perSubnet": 2
         },
+        "mainline": {
+          "on": false,
+          "bootstrap": [
+            "router.bittorrent.com:6881",
+            "dht.transmissionbt.com:6881",
+            "dht.libtorrent.org:25401"
+          ],
+          "port": null
+        },
         "load": false,
         "nat": {
           "observe": true,
@@ -487,6 +523,15 @@
           "verify": false,
           "paths": 1,
           "perSubnet": 2
+        },
+        "mainline": {
+          "on": false,
+          "bootstrap": [
+            "router.bittorrent.com:6881",
+            "dht.transmissionbt.com:6881",
+            "dht.libtorrent.org:25401"
+          ],
+          "port": null
         },
         "load": false,
         "nat": {
@@ -578,6 +623,15 @@
           "verify": false,
           "paths": 1,
           "perSubnet": 2
+        },
+        "mainline": {
+          "on": false,
+          "bootstrap": [
+            "router.bittorrent.com:6881",
+            "dht.transmissionbt.com:6881",
+            "dht.libtorrent.org:25401"
+          ],
+          "port": null
         },
         "load": false,
         "nat": {
@@ -675,6 +729,15 @@
           "verify": false,
           "paths": 1,
           "perSubnet": 2
+        },
+        "mainline": {
+          "on": false,
+          "bootstrap": [
+            "router.bittorrent.com:6881",
+            "dht.transmissionbt.com:6881",
+            "dht.libtorrent.org:25401"
+          ],
+          "port": null
         },
         "load": false,
         "nat": {
@@ -933,6 +996,15 @@
           "paths": 1,
           "perSubnet": 2
         },
+        "mainline": {
+          "on": false,
+          "bootstrap": [
+            "router.bittorrent.com:6881",
+            "dht.transmissionbt.com:6881",
+            "dht.libtorrent.org:25401"
+          ],
+          "port": null
+        },
         "load": false,
         "nat": {
           "observe": true,
@@ -1023,6 +1095,15 @@
           "verify": false,
           "paths": 1,
           "perSubnet": 2
+        },
+        "mainline": {
+          "on": false,
+          "bootstrap": [
+            "router.bittorrent.com:6881",
+            "dht.transmissionbt.com:6881",
+            "dht.libtorrent.org:25401"
+          ],
+          "port": null
         },
         "load": false,
         "nat": {
@@ -1337,6 +1418,15 @@
           "paths": 1,
           "perSubnet": 2
         },
+        "mainline": {
+          "on": false,
+          "bootstrap": [
+            "router.bittorrent.com:6881",
+            "dht.transmissionbt.com:6881",
+            "dht.libtorrent.org:25401"
+          ],
+          "port": null
+        },
         "load": false,
         "nat": {
           "observe": true,
@@ -1438,6 +1528,15 @@
           "paths": 1,
           "perSubnet": 2
         },
+        "mainline": {
+          "on": false,
+          "bootstrap": [
+            "router.bittorrent.com:6881",
+            "dht.transmissionbt.com:6881",
+            "dht.libtorrent.org:25401"
+          ],
+          "port": null
+        },
         "load": false,
         "nat": {
           "observe": true,
@@ -1533,6 +1632,15 @@
           "verify": false,
           "paths": 1,
           "perSubnet": 2
+        },
+        "mainline": {
+          "on": false,
+          "bootstrap": [
+            "router.bittorrent.com:6881",
+            "dht.transmissionbt.com:6881",
+            "dht.libtorrent.org:25401"
+          ],
+          "port": null
         },
         "load": false,
         "nat": {
@@ -1800,6 +1908,15 @@
           "paths": 1,
           "perSubnet": 2
         },
+        "mainline": {
+          "on": false,
+          "bootstrap": [
+            "router.bittorrent.com:6881",
+            "dht.transmissionbt.com:6881",
+            "dht.libtorrent.org:25401"
+          ],
+          "port": null
+        },
         "load": false,
         "nat": {
           "observe": true,
@@ -1948,6 +2065,15 @@
           "verify": false,
           "paths": 1,
           "perSubnet": 2
+        },
+        "mainline": {
+          "on": false,
+          "bootstrap": [
+            "router.bittorrent.com:6881",
+            "dht.transmissionbt.com:6881",
+            "dht.libtorrent.org:25401"
+          ],
+          "port": null
         },
         "load": false,
         "nat": {
@@ -2115,6 +2241,15 @@
           "paths": 1,
           "perSubnet": 2
         },
+        "mainline": {
+          "on": false,
+          "bootstrap": [
+            "router.bittorrent.com:6881",
+            "dht.transmissionbt.com:6881",
+            "dht.libtorrent.org:25401"
+          ],
+          "port": null
+        },
         "load": false,
         "nat": {
           "observe": true,
@@ -2216,6 +2351,15 @@
           "verify": false,
           "paths": 1,
           "perSubnet": 2
+        },
+        "mainline": {
+          "on": false,
+          "bootstrap": [
+            "router.bittorrent.com:6881",
+            "dht.transmissionbt.com:6881",
+            "dht.libtorrent.org:25401"
+          ],
+          "port": null
         },
         "load": false,
         "nat": {
@@ -2327,6 +2471,15 @@
           "paths": 1,
           "perSubnet": 2
         },
+        "mainline": {
+          "on": false,
+          "bootstrap": [
+            "router.bittorrent.com:6881",
+            "dht.transmissionbt.com:6881",
+            "dht.libtorrent.org:25401"
+          ],
+          "port": null
+        },
         "load": false,
         "nat": {
           "observe": true,
@@ -2433,6 +2586,15 @@
           "verify": false,
           "paths": 1,
           "perSubnet": 2
+        },
+        "mainline": {
+          "on": false,
+          "bootstrap": [
+            "router.bittorrent.com:6881",
+            "dht.transmissionbt.com:6881",
+            "dht.libtorrent.org:25401"
+          ],
+          "port": null
         },
         "load": false,
         "nat": {
@@ -2543,6 +2705,15 @@
           "verify": false,
           "paths": 1,
           "perSubnet": 2
+        },
+        "mainline": {
+          "on": false,
+          "bootstrap": [
+            "router.bittorrent.com:6881",
+            "dht.transmissionbt.com:6881",
+            "dht.libtorrent.org:25401"
+          ],
+          "port": null
         },
         "load": false,
         "nat": {
@@ -2890,6 +3061,15 @@
           "paths": 1,
           "perSubnet": 2
         },
+        "mainline": {
+          "on": false,
+          "bootstrap": [
+            "router.bittorrent.com:6881",
+            "dht.transmissionbt.com:6881",
+            "dht.libtorrent.org:25401"
+          ],
+          "port": null
+        },
         "load": false,
         "nat": {
           "observe": true,
@@ -2981,6 +3161,15 @@
           "paths": 1,
           "perSubnet": 2
         },
+        "mainline": {
+          "on": false,
+          "bootstrap": [
+            "router.bittorrent.com:6881",
+            "dht.transmissionbt.com:6881",
+            "dht.libtorrent.org:25401"
+          ],
+          "port": null
+        },
         "load": false,
         "nat": {
           "observe": true,
@@ -3071,6 +3260,15 @@
           "verify": false,
           "paths": 1,
           "perSubnet": 2
+        },
+        "mainline": {
+          "on": false,
+          "bootstrap": [
+            "router.bittorrent.com:6881",
+            "dht.transmissionbt.com:6881",
+            "dht.libtorrent.org:25401"
+          ],
+          "port": null
         },
         "load": false,
         "nat": {
@@ -3171,6 +3369,15 @@
           "verify": false,
           "paths": 1,
           "perSubnet": 2
+        },
+        "mainline": {
+          "on": false,
+          "bootstrap": [
+            "router.bittorrent.com:6881",
+            "dht.transmissionbt.com:6881",
+            "dht.libtorrent.org:25401"
+          ],
+          "port": null
         },
         "load": false,
         "nat": {
@@ -3326,6 +3533,15 @@
           "paths": 1,
           "perSubnet": 2
         },
+        "mainline": {
+          "on": false,
+          "bootstrap": [
+            "router.bittorrent.com:6881",
+            "dht.transmissionbt.com:6881",
+            "dht.libtorrent.org:25401"
+          ],
+          "port": null
+        },
         "load": false,
         "nat": {
           "observe": true,
@@ -3416,6 +3632,15 @@
           "verify": false,
           "paths": 1,
           "perSubnet": 2
+        },
+        "mainline": {
+          "on": false,
+          "bootstrap": [
+            "router.bittorrent.com:6881",
+            "dht.transmissionbt.com:6881",
+            "dht.libtorrent.org:25401"
+          ],
+          "port": null
         },
         "load": false,
         "nat": {
@@ -3510,6 +3735,15 @@
           "paths": 1,
           "perSubnet": 2
         },
+        "mainline": {
+          "on": false,
+          "bootstrap": [
+            "router.bittorrent.com:6881",
+            "dht.transmissionbt.com:6881",
+            "dht.libtorrent.org:25401"
+          ],
+          "port": null
+        },
         "load": false,
         "nat": {
           "observe": true,
@@ -3602,6 +3836,15 @@
           "verify": false,
           "paths": 1,
           "perSubnet": 2
+        },
+        "mainline": {
+          "on": false,
+          "bootstrap": [
+            "router.bittorrent.com:6881",
+            "dht.transmissionbt.com:6881",
+            "dht.libtorrent.org:25401"
+          ],
+          "port": null
         },
         "load": false,
         "nat": {
@@ -3696,6 +3939,15 @@
           "verify": false,
           "paths": 1,
           "perSubnet": 2
+        },
+        "mainline": {
+          "on": false,
+          "bootstrap": [
+            "router.bittorrent.com:6881",
+            "dht.transmissionbt.com:6881",
+            "dht.libtorrent.org:25401"
+          ],
+          "port": null
         },
         "load": false,
         "nat": {
@@ -3864,6 +4116,15 @@
           "paths": 1,
           "perSubnet": 2
         },
+        "mainline": {
+          "on": false,
+          "bootstrap": [
+            "router.bittorrent.com:6881",
+            "dht.transmissionbt.com:6881",
+            "dht.libtorrent.org:25401"
+          ],
+          "port": null
+        },
         "load": false,
         "nat": {
           "observe": true,
@@ -3954,6 +4215,15 @@
           "verify": false,
           "paths": 1,
           "perSubnet": 2
+        },
+        "mainline": {
+          "on": false,
+          "bootstrap": [
+            "router.bittorrent.com:6881",
+            "dht.transmissionbt.com:6881",
+            "dht.libtorrent.org:25401"
+          ],
+          "port": null
         },
         "load": false,
         "nat": {
@@ -4056,6 +4326,15 @@
           "paths": 1,
           "perSubnet": 2
         },
+        "mainline": {
+          "on": false,
+          "bootstrap": [
+            "router.bittorrent.com:6881",
+            "dht.transmissionbt.com:6881",
+            "dht.libtorrent.org:25401"
+          ],
+          "port": null
+        },
         "load": false,
         "nat": {
           "observe": true,
@@ -4146,6 +4425,15 @@
           "verify": false,
           "paths": 1,
           "perSubnet": 2
+        },
+        "mainline": {
+          "on": false,
+          "bootstrap": [
+            "router.bittorrent.com:6881",
+            "dht.transmissionbt.com:6881",
+            "dht.libtorrent.org:25401"
+          ],
+          "port": null
         },
         "load": false,
         "nat": {
@@ -4240,6 +4528,15 @@
           "paths": 1,
           "perSubnet": 2
         },
+        "mainline": {
+          "on": false,
+          "bootstrap": [
+            "router.bittorrent.com:6881",
+            "dht.transmissionbt.com:6881",
+            "dht.libtorrent.org:25401"
+          ],
+          "port": null
+        },
         "load": false,
         "nat": {
           "observe": true,
@@ -4333,6 +4630,15 @@
           "verify": false,
           "paths": 1,
           "perSubnet": 2
+        },
+        "mainline": {
+          "on": false,
+          "bootstrap": [
+            "router.bittorrent.com:6881",
+            "dht.transmissionbt.com:6881",
+            "dht.libtorrent.org:25401"
+          ],
+          "port": null
         },
         "load": false,
         "nat": {
@@ -4462,6 +4768,15 @@
           "paths": 1,
           "perSubnet": 2
         },
+        "mainline": {
+          "on": false,
+          "bootstrap": [
+            "router.bittorrent.com:6881",
+            "dht.transmissionbt.com:6881",
+            "dht.libtorrent.org:25401"
+          ],
+          "port": null
+        },
         "load": false,
         "nat": {
           "observe": true,
@@ -4588,6 +4903,15 @@
           "paths": 1,
           "perSubnet": 2
         },
+        "mainline": {
+          "on": false,
+          "bootstrap": [
+            "router.bittorrent.com:6881",
+            "dht.transmissionbt.com:6881",
+            "dht.libtorrent.org:25401"
+          ],
+          "port": null
+        },
         "load": false,
         "nat": {
           "observe": true,
@@ -4687,6 +5011,15 @@
           "paths": 1,
           "perSubnet": 2
         },
+        "mainline": {
+          "on": false,
+          "bootstrap": [
+            "router.bittorrent.com:6881",
+            "dht.transmissionbt.com:6881",
+            "dht.libtorrent.org:25401"
+          ],
+          "port": null
+        },
         "load": false,
         "nat": {
           "observe": true,
@@ -4779,6 +5112,15 @@
           "verify": false,
           "paths": 1,
           "perSubnet": 2
+        },
+        "mainline": {
+          "on": false,
+          "bootstrap": [
+            "router.bittorrent.com:6881",
+            "dht.transmissionbt.com:6881",
+            "dht.libtorrent.org:25401"
+          ],
+          "port": null
         },
         "load": false,
         "nat": {
@@ -4889,6 +5231,15 @@
           "verify": false,
           "paths": 1,
           "perSubnet": 2
+        },
+        "mainline": {
+          "on": false,
+          "bootstrap": [
+            "router.bittorrent.com:6881",
+            "dht.transmissionbt.com:6881",
+            "dht.libtorrent.org:25401"
+          ],
+          "port": null
         },
         "load": false,
         "nat": {
@@ -5144,6 +5495,15 @@
           "paths": 1,
           "perSubnet": 2
         },
+        "mainline": {
+          "on": false,
+          "bootstrap": [
+            "router.bittorrent.com:6881",
+            "dht.transmissionbt.com:6881",
+            "dht.libtorrent.org:25401"
+          ],
+          "port": null
+        },
         "load": false,
         "nat": {
           "observe": true,
@@ -5261,6 +5621,15 @@
           "paths": 1,
           "perSubnet": 2
         },
+        "mainline": {
+          "on": false,
+          "bootstrap": [
+            "router.bittorrent.com:6881",
+            "dht.transmissionbt.com:6881",
+            "dht.libtorrent.org:25401"
+          ],
+          "port": null
+        },
         "load": false,
         "nat": {
           "observe": true,
@@ -5351,6 +5720,15 @@
           "verify": false,
           "paths": 1,
           "perSubnet": 2
+        },
+        "mainline": {
+          "on": false,
+          "bootstrap": [
+            "router.bittorrent.com:6881",
+            "dht.transmissionbt.com:6881",
+            "dht.libtorrent.org:25401"
+          ],
+          "port": null
         },
         "load": false,
         "nat": {
@@ -5553,6 +5931,15 @@
           "paths": 1,
           "perSubnet": 2
         },
+        "mainline": {
+          "on": false,
+          "bootstrap": [
+            "router.bittorrent.com:6881",
+            "dht.transmissionbt.com:6881",
+            "dht.libtorrent.org:25401"
+          ],
+          "port": null
+        },
         "load": false,
         "nat": {
           "observe": true,
@@ -5650,6 +6037,15 @@
           "paths": 1,
           "perSubnet": 2
         },
+        "mainline": {
+          "on": false,
+          "bootstrap": [
+            "router.bittorrent.com:6881",
+            "dht.transmissionbt.com:6881",
+            "dht.libtorrent.org:25401"
+          ],
+          "port": null
+        },
         "load": false,
         "nat": {
           "observe": true,
@@ -5738,6 +6134,15 @@
           "verify": false,
           "paths": 1,
           "perSubnet": 2
+        },
+        "mainline": {
+          "on": false,
+          "bootstrap": [
+            "router.bittorrent.com:6881",
+            "dht.transmissionbt.com:6881",
+            "dht.libtorrent.org:25401"
+          ],
+          "port": null
         },
         "load": false,
         "nat": {
@@ -6041,6 +6446,15 @@
           "paths": 1,
           "perSubnet": 2
         },
+        "mainline": {
+          "on": false,
+          "bootstrap": [
+            "router.bittorrent.com:6881",
+            "dht.transmissionbt.com:6881",
+            "dht.libtorrent.org:25401"
+          ],
+          "port": null
+        },
         "load": false,
         "nat": {
           "observe": true,
@@ -6133,6 +6547,15 @@
           "verify": false,
           "paths": 1,
           "perSubnet": 2
+        },
+        "mainline": {
+          "on": false,
+          "bootstrap": [
+            "router.bittorrent.com:6881",
+            "dht.transmissionbt.com:6881",
+            "dht.libtorrent.org:25401"
+          ],
+          "port": null
         },
         "load": false,
         "nat": {
@@ -6243,6 +6666,15 @@
           "verify": false,
           "paths": 1,
           "perSubnet": 2
+        },
+        "mainline": {
+          "on": false,
+          "bootstrap": [
+            "router.bittorrent.com:6881",
+            "dht.transmissionbt.com:6881",
+            "dht.libtorrent.org:25401"
+          ],
+          "port": null
         },
         "load": false,
         "nat": {
@@ -6373,6 +6805,15 @@
           "paths": 1,
           "perSubnet": 2
         },
+        "mainline": {
+          "on": false,
+          "bootstrap": [
+            "router.bittorrent.com:6881",
+            "dht.transmissionbt.com:6881",
+            "dht.libtorrent.org:25401"
+          ],
+          "port": null
+        },
         "load": false,
         "nat": {
           "observe": true,
@@ -6467,6 +6908,15 @@
           "verify": false,
           "paths": 1,
           "perSubnet": 2
+        },
+        "mainline": {
+          "on": false,
+          "bootstrap": [
+            "router.bittorrent.com:6881",
+            "dht.transmissionbt.com:6881",
+            "dht.libtorrent.org:25401"
+          ],
+          "port": null
         },
         "load": false,
         "nat": {
@@ -6737,6 +7187,15 @@
           "paths": 1,
           "perSubnet": 2
         },
+        "mainline": {
+          "on": false,
+          "bootstrap": [
+            "router.bittorrent.com:6881",
+            "dht.transmissionbt.com:6881",
+            "dht.libtorrent.org:25401"
+          ],
+          "port": null
+        },
         "load": false,
         "nat": {
           "observe": true,
@@ -6827,6 +7286,15 @@
           "verify": false,
           "paths": 1,
           "perSubnet": 2
+        },
+        "mainline": {
+          "on": false,
+          "bootstrap": [
+            "router.bittorrent.com:6881",
+            "dht.transmissionbt.com:6881",
+            "dht.libtorrent.org:25401"
+          ],
+          "port": null
         },
         "load": false,
         "nat": {
@@ -6919,6 +7387,15 @@
           "paths": 1,
           "perSubnet": 2
         },
+        "mainline": {
+          "on": false,
+          "bootstrap": [
+            "router.bittorrent.com:6881",
+            "dht.transmissionbt.com:6881",
+            "dht.libtorrent.org:25401"
+          ],
+          "port": null
+        },
         "load": false,
         "nat": {
           "observe": true,
@@ -7009,6 +7486,15 @@
           "verify": false,
           "paths": 1,
           "perSubnet": 2
+        },
+        "mainline": {
+          "on": false,
+          "bootstrap": [
+            "router.bittorrent.com:6881",
+            "dht.transmissionbt.com:6881",
+            "dht.libtorrent.org:25401"
+          ],
+          "port": null
         },
         "load": false,
         "nat": {
@@ -7117,6 +7603,15 @@
           "paths": 4,
           "perSubnet": 0
         },
+        "mainline": {
+          "on": false,
+          "bootstrap": [
+            "router.bittorrent.com:6881",
+            "dht.transmissionbt.com:6881",
+            "dht.libtorrent.org:25401"
+          ],
+          "port": null
+        },
         "load": false,
         "nat": {
           "observe": true,
@@ -7214,6 +7709,15 @@
           "paths": 1,
           "perSubnet": 20
         },
+        "mainline": {
+          "on": false,
+          "bootstrap": [
+            "router.bittorrent.com:6881",
+            "dht.transmissionbt.com:6881",
+            "dht.libtorrent.org:25401"
+          ],
+          "port": null
+        },
         "load": false,
         "nat": {
           "observe": true,
@@ -7307,6 +7811,15 @@
           "verify": false,
           "paths": 1,
           "perSubnet": 2
+        },
+        "mainline": {
+          "on": false,
+          "bootstrap": [
+            "router.bittorrent.com:6881",
+            "dht.transmissionbt.com:6881",
+            "dht.libtorrent.org:25401"
+          ],
+          "port": null
         },
         "load": false,
         "nat": {
@@ -7435,6 +7948,15 @@
           "paths": 1,
           "perSubnet": 2
         },
+        "mainline": {
+          "on": false,
+          "bootstrap": [
+            "router.bittorrent.com:6881",
+            "dht.transmissionbt.com:6881",
+            "dht.libtorrent.org:25401"
+          ],
+          "port": null
+        },
         "load": false,
         "nat": {
           "observe": true,
@@ -7526,6 +8048,15 @@
           "verify": false,
           "paths": 1,
           "perSubnet": 2
+        },
+        "mainline": {
+          "on": false,
+          "bootstrap": [
+            "router.bittorrent.com:6881",
+            "dht.transmissionbt.com:6881",
+            "dht.libtorrent.org:25401"
+          ],
+          "port": null
         },
         "load": false,
         "nat": {
@@ -7913,6 +8444,1165 @@
       ]
     },
     {
+      "name": "mainline off",
+      "input": {
+        "v": 1,
+        "seed": "node.seed",
+        "appKey": "mein-netz",
+        "mainline": false
+      },
+      "config": {
+        "v": 1,
+        "seed": "node.seed",
+        "appKey": "mein-netz",
+        "profile": "pq",
+        "listen": [],
+        "announce": null,
+        "roots": [],
+        "mode": "closed",
+        "access": null,
+        "limits": {
+          "connections": 1024,
+          "connectionsPerPeer": 4,
+          "connectionsPerIp": 16,
+          "handshakes": 64,
+          "handshakeRate": 10,
+          "idleTimeoutS": 300,
+          "handlerTimeoutS": 300,
+          "inboundCalls": 64,
+          "bufferedBytes": 8388608,
+          "tokensPerPeer": 8,
+          "tokenSize": 4096,
+          "tokenBlocks": 8,
+          "datalogFacts": 1000,
+          "datalogIterations": 100,
+          "datalogTimeMs": 5,
+          "admissionS": 10,
+          "dials": 8,
+          "dialsPerIp": 10,
+          "keyFetchesPerIp": 10,
+          "holds": 256,
+          "dhtRequestsPerIp": 50,
+          "dhtStoresPerIp": 30,
+          "dhtEntries": 10000
+        },
+        "metadata": 1,
+        "local": null,
+        "adminRemote": false,
+        "trustGroupsFrom": null,
+        "mdns": {
+          "answer": false,
+          "ask": false
+        },
+        "connect": {
+          "pkarr": true,
+          "lookup": true,
+          "punch": true,
+          "keep": []
+        },
+        "peers": {},
+        "pkarr": [],
+        "dht": {
+          "on": false,
+          "mode": "auto",
+          "port": null,
+          "bootstrap": [],
+          "scope": "public",
+          "verify": false,
+          "paths": 1,
+          "perSubnet": 2
+        },
+        "mainline": {
+          "on": false,
+          "bootstrap": [
+            "router.bittorrent.com:6881",
+            "dht.transmissionbt.com:6881",
+            "dht.libtorrent.org:25401"
+          ],
+          "port": null
+        },
+        "load": false,
+        "nat": {
+          "observe": true,
+          "dialback": true,
+          "punch": true
+        },
+        "portMapping": false,
+        "relay": {
+          "serve": false,
+          "guests": false,
+          "use": []
+        },
+        "hw": null,
+        "invite": null,
+        "ws": {
+          "origins": [],
+          "trustedProxies": [],
+          "tls": null
+        },
+        "proxy": null
+      }
+    },
+    {
+      "name": "mainline on",
+      "input": {
+        "v": 1,
+        "seed": "node.seed",
+        "appKey": "mein-netz",
+        "mainline": true
+      },
+      "config": {
+        "v": 1,
+        "seed": "node.seed",
+        "appKey": "mein-netz",
+        "profile": "pq",
+        "listen": [],
+        "announce": null,
+        "roots": [],
+        "mode": "closed",
+        "access": null,
+        "limits": {
+          "connections": 1024,
+          "connectionsPerPeer": 4,
+          "connectionsPerIp": 16,
+          "handshakes": 64,
+          "handshakeRate": 10,
+          "idleTimeoutS": 300,
+          "handlerTimeoutS": 300,
+          "inboundCalls": 64,
+          "bufferedBytes": 8388608,
+          "tokensPerPeer": 8,
+          "tokenSize": 4096,
+          "tokenBlocks": 8,
+          "datalogFacts": 1000,
+          "datalogIterations": 100,
+          "datalogTimeMs": 5,
+          "admissionS": 10,
+          "dials": 8,
+          "dialsPerIp": 10,
+          "keyFetchesPerIp": 10,
+          "holds": 256,
+          "dhtRequestsPerIp": 50,
+          "dhtStoresPerIp": 30,
+          "dhtEntries": 10000
+        },
+        "metadata": 1,
+        "local": null,
+        "adminRemote": false,
+        "trustGroupsFrom": null,
+        "mdns": {
+          "answer": false,
+          "ask": false
+        },
+        "connect": {
+          "pkarr": true,
+          "lookup": true,
+          "punch": true,
+          "keep": []
+        },
+        "peers": {},
+        "pkarr": [],
+        "dht": {
+          "on": false,
+          "mode": "auto",
+          "port": null,
+          "bootstrap": [],
+          "scope": "public",
+          "verify": false,
+          "paths": 1,
+          "perSubnet": 2
+        },
+        "mainline": {
+          "on": true,
+          "bootstrap": [
+            "router.bittorrent.com:6881",
+            "dht.transmissionbt.com:6881",
+            "dht.libtorrent.org:25401"
+          ],
+          "port": null
+        },
+        "load": false,
+        "nat": {
+          "observe": true,
+          "dialback": true,
+          "punch": true
+        },
+        "portMapping": false,
+        "relay": {
+          "serve": false,
+          "guests": false,
+          "use": []
+        },
+        "hw": null,
+        "invite": null,
+        "ws": {
+          "origins": [],
+          "trustedProxies": [],
+          "tls": null
+        },
+        "proxy": null
+      }
+    },
+    {
+      "name": "mainline empty object means on",
+      "input": {
+        "v": 1,
+        "seed": "node.seed",
+        "appKey": "mein-netz",
+        "mainline": {}
+      },
+      "config": {
+        "v": 1,
+        "seed": "node.seed",
+        "appKey": "mein-netz",
+        "profile": "pq",
+        "listen": [],
+        "announce": null,
+        "roots": [],
+        "mode": "closed",
+        "access": null,
+        "limits": {
+          "connections": 1024,
+          "connectionsPerPeer": 4,
+          "connectionsPerIp": 16,
+          "handshakes": 64,
+          "handshakeRate": 10,
+          "idleTimeoutS": 300,
+          "handlerTimeoutS": 300,
+          "inboundCalls": 64,
+          "bufferedBytes": 8388608,
+          "tokensPerPeer": 8,
+          "tokenSize": 4096,
+          "tokenBlocks": 8,
+          "datalogFacts": 1000,
+          "datalogIterations": 100,
+          "datalogTimeMs": 5,
+          "admissionS": 10,
+          "dials": 8,
+          "dialsPerIp": 10,
+          "keyFetchesPerIp": 10,
+          "holds": 256,
+          "dhtRequestsPerIp": 50,
+          "dhtStoresPerIp": 30,
+          "dhtEntries": 10000
+        },
+        "metadata": 1,
+        "local": null,
+        "adminRemote": false,
+        "trustGroupsFrom": null,
+        "mdns": {
+          "answer": false,
+          "ask": false
+        },
+        "connect": {
+          "pkarr": true,
+          "lookup": true,
+          "punch": true,
+          "keep": []
+        },
+        "peers": {},
+        "pkarr": [],
+        "dht": {
+          "on": false,
+          "mode": "auto",
+          "port": null,
+          "bootstrap": [],
+          "scope": "public",
+          "verify": false,
+          "paths": 1,
+          "perSubnet": 2
+        },
+        "mainline": {
+          "on": true,
+          "bootstrap": [
+            "router.bittorrent.com:6881",
+            "dht.transmissionbt.com:6881",
+            "dht.libtorrent.org:25401"
+          ],
+          "port": null
+        },
+        "load": false,
+        "nat": {
+          "observe": true,
+          "dialback": true,
+          "punch": true
+        },
+        "portMapping": false,
+        "relay": {
+          "serve": false,
+          "guests": false,
+          "use": []
+        },
+        "hw": null,
+        "invite": null,
+        "ws": {
+          "origins": [],
+          "trustedProxies": [],
+          "tls": null
+        },
+        "proxy": null
+      }
+    },
+    {
+      "name": "mainline all entries",
+      "input": {
+        "v": 1,
+        "seed": "node.seed",
+        "appKey": "mein-netz",
+        "mainline": {
+          "bootstrap": [
+            "dht.example.org:6881",
+            "203.0.113.7:1",
+            "localhost:65535"
+          ],
+          "port": 6881
+        }
+      },
+      "config": {
+        "v": 1,
+        "seed": "node.seed",
+        "appKey": "mein-netz",
+        "profile": "pq",
+        "listen": [],
+        "announce": null,
+        "roots": [],
+        "mode": "closed",
+        "access": null,
+        "limits": {
+          "connections": 1024,
+          "connectionsPerPeer": 4,
+          "connectionsPerIp": 16,
+          "handshakes": 64,
+          "handshakeRate": 10,
+          "idleTimeoutS": 300,
+          "handlerTimeoutS": 300,
+          "inboundCalls": 64,
+          "bufferedBytes": 8388608,
+          "tokensPerPeer": 8,
+          "tokenSize": 4096,
+          "tokenBlocks": 8,
+          "datalogFacts": 1000,
+          "datalogIterations": 100,
+          "datalogTimeMs": 5,
+          "admissionS": 10,
+          "dials": 8,
+          "dialsPerIp": 10,
+          "keyFetchesPerIp": 10,
+          "holds": 256,
+          "dhtRequestsPerIp": 50,
+          "dhtStoresPerIp": 30,
+          "dhtEntries": 10000
+        },
+        "metadata": 1,
+        "local": null,
+        "adminRemote": false,
+        "trustGroupsFrom": null,
+        "mdns": {
+          "answer": false,
+          "ask": false
+        },
+        "connect": {
+          "pkarr": true,
+          "lookup": true,
+          "punch": true,
+          "keep": []
+        },
+        "peers": {},
+        "pkarr": [],
+        "dht": {
+          "on": false,
+          "mode": "auto",
+          "port": null,
+          "bootstrap": [],
+          "scope": "public",
+          "verify": false,
+          "paths": 1,
+          "perSubnet": 2
+        },
+        "mainline": {
+          "on": true,
+          "bootstrap": [
+            "dht.example.org:6881",
+            "203.0.113.7:1",
+            "localhost:65535"
+          ],
+          "port": 6881
+        },
+        "load": false,
+        "nat": {
+          "observe": true,
+          "dialback": true,
+          "punch": true
+        },
+        "portMapping": false,
+        "relay": {
+          "serve": false,
+          "guests": false,
+          "use": []
+        },
+        "hw": null,
+        "invite": null,
+        "ws": {
+          "origins": [],
+          "trustedProxies": [],
+          "tls": null
+        },
+        "proxy": null
+      }
+    },
+    {
+      "name": "mainline port null, no start contacts",
+      "input": {
+        "v": 1,
+        "seed": "node.seed",
+        "appKey": "mein-netz",
+        "mainline": {
+          "port": null,
+          "bootstrap": []
+        }
+      },
+      "config": {
+        "v": 1,
+        "seed": "node.seed",
+        "appKey": "mein-netz",
+        "profile": "pq",
+        "listen": [],
+        "announce": null,
+        "roots": [],
+        "mode": "closed",
+        "access": null,
+        "limits": {
+          "connections": 1024,
+          "connectionsPerPeer": 4,
+          "connectionsPerIp": 16,
+          "handshakes": 64,
+          "handshakeRate": 10,
+          "idleTimeoutS": 300,
+          "handlerTimeoutS": 300,
+          "inboundCalls": 64,
+          "bufferedBytes": 8388608,
+          "tokensPerPeer": 8,
+          "tokenSize": 4096,
+          "tokenBlocks": 8,
+          "datalogFacts": 1000,
+          "datalogIterations": 100,
+          "datalogTimeMs": 5,
+          "admissionS": 10,
+          "dials": 8,
+          "dialsPerIp": 10,
+          "keyFetchesPerIp": 10,
+          "holds": 256,
+          "dhtRequestsPerIp": 50,
+          "dhtStoresPerIp": 30,
+          "dhtEntries": 10000
+        },
+        "metadata": 1,
+        "local": null,
+        "adminRemote": false,
+        "trustGroupsFrom": null,
+        "mdns": {
+          "answer": false,
+          "ask": false
+        },
+        "connect": {
+          "pkarr": true,
+          "lookup": true,
+          "punch": true,
+          "keep": []
+        },
+        "peers": {},
+        "pkarr": [],
+        "dht": {
+          "on": false,
+          "mode": "auto",
+          "port": null,
+          "bootstrap": [],
+          "scope": "public",
+          "verify": false,
+          "paths": 1,
+          "perSubnet": 2
+        },
+        "mainline": {
+          "on": true,
+          "bootstrap": [],
+          "port": null
+        },
+        "load": false,
+        "nat": {
+          "observe": true,
+          "dialback": true,
+          "punch": true
+        },
+        "portMapping": false,
+        "relay": {
+          "serve": false,
+          "guests": false,
+          "use": []
+        },
+        "hw": null,
+        "invite": null,
+        "ws": {
+          "origins": [],
+          "trustedProxies": [],
+          "tls": null
+        },
+        "proxy": null
+      }
+    },
+    {
+      "name": "mainline 8 start contacts",
+      "input": {
+        "v": 1,
+        "seed": "node.seed",
+        "appKey": "mein-netz",
+        "mainline": {
+          "bootstrap": [
+            "203.0.113.7:6881",
+            "203.0.113.7:6882",
+            "203.0.113.7:6883",
+            "203.0.113.7:6884",
+            "203.0.113.7:6885",
+            "203.0.113.7:6886",
+            "203.0.113.7:6887",
+            "203.0.113.7:6888"
+          ]
+        }
+      },
+      "config": {
+        "v": 1,
+        "seed": "node.seed",
+        "appKey": "mein-netz",
+        "profile": "pq",
+        "listen": [],
+        "announce": null,
+        "roots": [],
+        "mode": "closed",
+        "access": null,
+        "limits": {
+          "connections": 1024,
+          "connectionsPerPeer": 4,
+          "connectionsPerIp": 16,
+          "handshakes": 64,
+          "handshakeRate": 10,
+          "idleTimeoutS": 300,
+          "handlerTimeoutS": 300,
+          "inboundCalls": 64,
+          "bufferedBytes": 8388608,
+          "tokensPerPeer": 8,
+          "tokenSize": 4096,
+          "tokenBlocks": 8,
+          "datalogFacts": 1000,
+          "datalogIterations": 100,
+          "datalogTimeMs": 5,
+          "admissionS": 10,
+          "dials": 8,
+          "dialsPerIp": 10,
+          "keyFetchesPerIp": 10,
+          "holds": 256,
+          "dhtRequestsPerIp": 50,
+          "dhtStoresPerIp": 30,
+          "dhtEntries": 10000
+        },
+        "metadata": 1,
+        "local": null,
+        "adminRemote": false,
+        "trustGroupsFrom": null,
+        "mdns": {
+          "answer": false,
+          "ask": false
+        },
+        "connect": {
+          "pkarr": true,
+          "lookup": true,
+          "punch": true,
+          "keep": []
+        },
+        "peers": {},
+        "pkarr": [],
+        "dht": {
+          "on": false,
+          "mode": "auto",
+          "port": null,
+          "bootstrap": [],
+          "scope": "public",
+          "verify": false,
+          "paths": 1,
+          "perSubnet": 2
+        },
+        "mainline": {
+          "on": true,
+          "bootstrap": [
+            "203.0.113.7:6881",
+            "203.0.113.7:6882",
+            "203.0.113.7:6883",
+            "203.0.113.7:6884",
+            "203.0.113.7:6885",
+            "203.0.113.7:6886",
+            "203.0.113.7:6887",
+            "203.0.113.7:6888"
+          ],
+          "port": null
+        },
+        "load": false,
+        "nat": {
+          "observe": true,
+          "dialback": true,
+          "punch": true
+        },
+        "portMapping": false,
+        "relay": {
+          "serve": false,
+          "guests": false,
+          "use": []
+        },
+        "hw": null,
+        "invite": null,
+        "ws": {
+          "origins": [],
+          "trustedProxies": [],
+          "tls": null
+        },
+        "proxy": null
+      }
+    },
+    {
+      "name": "mainline 9 start contacts",
+      "input": {
+        "v": 1,
+        "seed": "node.seed",
+        "appKey": "mein-netz",
+        "mainline": {
+          "bootstrap": [
+            "203.0.113.7:6881",
+            "203.0.113.7:6882",
+            "203.0.113.7:6883",
+            "203.0.113.7:6884",
+            "203.0.113.7:6885",
+            "203.0.113.7:6886",
+            "203.0.113.7:6887",
+            "203.0.113.7:6888",
+            "203.0.113.7:6889"
+          ]
+        }
+      },
+      "issues": [
+        [
+          "mainline.bootstrap",
+          "range"
+        ]
+      ]
+    },
+    {
+      "name": "mainline next to pkarr and dht",
+      "input": {
+        "v": 1,
+        "seed": "node.seed",
+        "appKey": "mein-netz",
+        "mainline": true,
+        "pkarr": [
+          "https://relay.example.org"
+        ],
+        "dht": true
+      },
+      "config": {
+        "v": 1,
+        "seed": "node.seed",
+        "appKey": "mein-netz",
+        "profile": "pq",
+        "listen": [],
+        "announce": null,
+        "roots": [],
+        "mode": "closed",
+        "access": null,
+        "limits": {
+          "connections": 1024,
+          "connectionsPerPeer": 4,
+          "connectionsPerIp": 16,
+          "handshakes": 64,
+          "handshakeRate": 10,
+          "idleTimeoutS": 300,
+          "handlerTimeoutS": 300,
+          "inboundCalls": 64,
+          "bufferedBytes": 8388608,
+          "tokensPerPeer": 8,
+          "tokenSize": 4096,
+          "tokenBlocks": 8,
+          "datalogFacts": 1000,
+          "datalogIterations": 100,
+          "datalogTimeMs": 5,
+          "admissionS": 10,
+          "dials": 8,
+          "dialsPerIp": 10,
+          "keyFetchesPerIp": 10,
+          "holds": 256,
+          "dhtRequestsPerIp": 50,
+          "dhtStoresPerIp": 30,
+          "dhtEntries": 10000
+        },
+        "metadata": 1,
+        "local": null,
+        "adminRemote": false,
+        "trustGroupsFrom": null,
+        "mdns": {
+          "answer": false,
+          "ask": false
+        },
+        "connect": {
+          "pkarr": true,
+          "lookup": true,
+          "punch": true,
+          "keep": []
+        },
+        "peers": {},
+        "pkarr": [
+          "https://relay.example.org"
+        ],
+        "dht": {
+          "on": true,
+          "mode": "auto",
+          "port": null,
+          "bootstrap": [],
+          "scope": "public",
+          "verify": false,
+          "paths": 1,
+          "perSubnet": 2
+        },
+        "mainline": {
+          "on": true,
+          "bootstrap": [
+            "router.bittorrent.com:6881",
+            "dht.transmissionbt.com:6881",
+            "dht.libtorrent.org:25401"
+          ],
+          "port": null
+        },
+        "load": false,
+        "nat": {
+          "observe": true,
+          "dialback": true,
+          "punch": true
+        },
+        "portMapping": false,
+        "relay": {
+          "serve": false,
+          "guests": false,
+          "use": []
+        },
+        "hw": null,
+        "invite": null,
+        "ws": {
+          "origins": [],
+          "trustedProxies": [],
+          "tls": null
+        },
+        "proxy": null
+      }
+    },
+    {
+      "name": "mainline off at level 2",
+      "input": {
+        "v": 1,
+        "seed": "node.seed",
+        "appKey": "mein-netz",
+        "metadata": 2,
+        "mainline": false
+      },
+      "config": {
+        "v": 1,
+        "seed": "node.seed",
+        "appKey": "mein-netz",
+        "profile": "pq",
+        "listen": [],
+        "announce": null,
+        "roots": [],
+        "mode": "closed",
+        "access": null,
+        "limits": {
+          "connections": 1024,
+          "connectionsPerPeer": 4,
+          "connectionsPerIp": 16,
+          "handshakes": 64,
+          "handshakeRate": 10,
+          "idleTimeoutS": 300,
+          "handlerTimeoutS": 300,
+          "inboundCalls": 64,
+          "bufferedBytes": 8388608,
+          "tokensPerPeer": 8,
+          "tokenSize": 4096,
+          "tokenBlocks": 8,
+          "datalogFacts": 1000,
+          "datalogIterations": 100,
+          "datalogTimeMs": 5,
+          "admissionS": 10,
+          "dials": 8,
+          "dialsPerIp": 10,
+          "keyFetchesPerIp": 10,
+          "holds": 256,
+          "dhtRequestsPerIp": 50,
+          "dhtStoresPerIp": 30,
+          "dhtEntries": 10000
+        },
+        "metadata": 2,
+        "local": null,
+        "adminRemote": false,
+        "trustGroupsFrom": null,
+        "mdns": {
+          "answer": false,
+          "ask": false
+        },
+        "connect": {
+          "pkarr": true,
+          "lookup": true,
+          "punch": true,
+          "keep": []
+        },
+        "peers": {},
+        "pkarr": [],
+        "dht": {
+          "on": false,
+          "mode": "auto",
+          "port": null,
+          "bootstrap": [],
+          "scope": "public",
+          "verify": false,
+          "paths": 1,
+          "perSubnet": 2
+        },
+        "mainline": {
+          "on": false,
+          "bootstrap": [
+            "router.bittorrent.com:6881",
+            "dht.transmissionbt.com:6881",
+            "dht.libtorrent.org:25401"
+          ],
+          "port": null
+        },
+        "load": false,
+        "nat": {
+          "observe": true,
+          "dialback": true,
+          "punch": true
+        },
+        "portMapping": false,
+        "relay": {
+          "serve": false,
+          "guests": false,
+          "use": []
+        },
+        "hw": null,
+        "invite": null,
+        "ws": {
+          "origins": [],
+          "trustedProxies": [],
+          "tls": null
+        },
+        "proxy": null
+      }
+    },
+    {
+      "name": "mainline on at level 2",
+      "input": {
+        "v": 1,
+        "seed": "node.seed",
+        "appKey": "mein-netz",
+        "metadata": 2,
+        "mainline": true
+      },
+      "issues": [
+        [
+          "mainline",
+          "conflict"
+        ]
+      ]
+    },
+    {
+      "name": "mainline as object at level 2",
+      "input": {
+        "v": 1,
+        "seed": "node.seed",
+        "appKey": "mein-netz",
+        "metadata": 2,
+        "mainline": {
+          "port": 6881
+        }
+      },
+      "issues": [
+        [
+          "mainline",
+          "conflict"
+        ]
+      ]
+    },
+    {
+      "name": "mainline null",
+      "input": {
+        "v": 1,
+        "seed": "node.seed",
+        "appKey": "mein-netz",
+        "mainline": null
+      },
+      "issues": [
+        [
+          "mainline",
+          "type"
+        ]
+      ]
+    },
+    {
+      "name": "mainline as text",
+      "input": {
+        "v": 1,
+        "seed": "node.seed",
+        "appKey": "mein-netz",
+        "mainline": "on"
+      },
+      "issues": [
+        [
+          "mainline",
+          "type"
+        ]
+      ]
+    },
+    {
+      "name": "mainline as list",
+      "input": {
+        "v": 1,
+        "seed": "node.seed",
+        "appKey": "mein-netz",
+        "mainline": []
+      },
+      "issues": [
+        [
+          "mainline",
+          "type"
+        ]
+      ]
+    },
+    {
+      "name": "mainline as number",
+      "input": {
+        "v": 1,
+        "seed": "node.seed",
+        "appKey": "mein-netz",
+        "mainline": 1
+      },
+      "issues": [
+        [
+          "mainline",
+          "type"
+        ]
+      ]
+    },
+    {
+      "name": "mainline unknown entries",
+      "input": {
+        "v": 1,
+        "seed": "node.seed",
+        "appKey": "mein-netz",
+        "mainline": {
+          "on": true,
+          "Port": 1,
+          "mode": "server"
+        }
+      },
+      "issues": [
+        [
+          "mainline.Port",
+          "unknown"
+        ],
+        [
+          "mainline.mode",
+          "unknown"
+        ],
+        [
+          "mainline.on",
+          "unknown"
+        ]
+      ]
+    },
+    {
+      "name": "mainline wrong types",
+      "input": {
+        "v": 1,
+        "seed": "node.seed",
+        "appKey": "mein-netz",
+        "mainline": {
+          "bootstrap": "dht.example.org:6881",
+          "port": "6881"
+        }
+      },
+      "issues": [
+        [
+          "mainline.bootstrap",
+          "type"
+        ],
+        [
+          "mainline.port",
+          "type"
+        ]
+      ]
+    },
+    {
+      "name": "mainline port too small",
+      "input": {
+        "v": 1,
+        "seed": "node.seed",
+        "appKey": "mein-netz",
+        "mainline": {
+          "port": 0
+        }
+      },
+      "issues": [
+        [
+          "mainline.port",
+          "range"
+        ]
+      ]
+    },
+    {
+      "name": "mainline port too large",
+      "input": {
+        "v": 1,
+        "seed": "node.seed",
+        "appKey": "mein-netz",
+        "mainline": {
+          "port": 65536
+        }
+      },
+      "issues": [
+        [
+          "mainline.port",
+          "range"
+        ]
+      ]
+    },
+    {
+      "name": "mainline port not an integer",
+      "input": {
+        "v": 1,
+        "seed": "node.seed",
+        "appKey": "mein-netz",
+        "mainline": {
+          "port": 1.5
+        }
+      },
+      "issues": [
+        [
+          "mainline.port",
+          "type"
+        ]
+      ]
+    },
+    {
+      "name": "mainline start contacts wrong",
+      "input": {
+        "v": 1,
+        "seed": "node.seed",
+        "appKey": "mein-netz",
+        "mainline": {
+          "bootstrap": [
+            "dht.example.org",
+            "dht.example.org:",
+            ":6881",
+            "dht.example.org:0",
+            "dht.example.org:65536",
+            "dht.example.org:06881",
+            "[2001:db8::7]:6881",
+            "2001:db8::7:6881",
+            "203.0.113.256:6881",
+            "/ip4/203.0.113.7/udp/6881",
+            "udp://dht.example.org:6881",
+            "a b:6881",
+            "",
+            7
+          ]
+        }
+      },
+      "issues": [
+        [
+          "mainline.bootstrap",
+          "range"
+        ],
+        [
+          "mainline.bootstrap[0]",
+          "format"
+        ],
+        [
+          "mainline.bootstrap[10]",
+          "format"
+        ],
+        [
+          "mainline.bootstrap[11]",
+          "format"
+        ],
+        [
+          "mainline.bootstrap[12]",
+          "format"
+        ],
+        [
+          "mainline.bootstrap[13]",
+          "type"
+        ],
+        [
+          "mainline.bootstrap[1]",
+          "format"
+        ],
+        [
+          "mainline.bootstrap[2]",
+          "format"
+        ],
+        [
+          "mainline.bootstrap[3]",
+          "format"
+        ],
+        [
+          "mainline.bootstrap[4]",
+          "format"
+        ],
+        [
+          "mainline.bootstrap[5]",
+          "format"
+        ],
+        [
+          "mainline.bootstrap[6]",
+          "format"
+        ],
+        [
+          "mainline.bootstrap[7]",
+          "format"
+        ],
+        [
+          "mainline.bootstrap[8]",
+          "format"
+        ],
+        [
+          "mainline.bootstrap[9]",
+          "format"
+        ]
+      ]
+    },
+    {
+      "name": "mainline start contact twice",
+      "input": {
+        "v": 1,
+        "seed": "node.seed",
+        "appKey": "mein-netz",
+        "mainline": {
+          "bootstrap": [
+            "dht.example.org:6881",
+            "dht.example.org:6882",
+            "dht.example.org:6881"
+          ]
+        }
+      },
+      "issues": [
+        [
+          "mainline.bootstrap[2]",
+          "duplicate"
+        ]
+      ]
+    },
+    {
       "name": "dht start contact in announce",
       "input": {
         "v": 1,
@@ -8003,6 +9693,15 @@
           "verify": false,
           "paths": 1,
           "perSubnet": 2
+        },
+        "mainline": {
+          "on": false,
+          "bootstrap": [
+            "router.bittorrent.com:6881",
+            "dht.transmissionbt.com:6881",
+            "dht.libtorrent.org:25401"
+          ],
+          "port": null
         },
         "load": false,
         "nat": {
@@ -8140,6 +9839,15 @@
           "paths": 1,
           "perSubnet": 2
         },
+        "mainline": {
+          "on": false,
+          "bootstrap": [
+            "router.bittorrent.com:6881",
+            "dht.transmissionbt.com:6881",
+            "dht.libtorrent.org:25401"
+          ],
+          "port": null
+        },
         "load": false,
         "nat": {
           "observe": true,
@@ -8230,6 +9938,15 @@
           "verify": false,
           "paths": 1,
           "perSubnet": 2
+        },
+        "mainline": {
+          "on": false,
+          "bootstrap": [
+            "router.bittorrent.com:6881",
+            "dht.transmissionbt.com:6881",
+            "dht.libtorrent.org:25401"
+          ],
+          "port": null
         },
         "load": false,
         "nat": {
@@ -8388,6 +10105,15 @@
           "paths": 1,
           "perSubnet": 2
         },
+        "mainline": {
+          "on": false,
+          "bootstrap": [
+            "router.bittorrent.com:6881",
+            "dht.transmissionbt.com:6881",
+            "dht.libtorrent.org:25401"
+          ],
+          "port": null
+        },
         "load": true,
         "nat": {
           "observe": true,
@@ -8500,6 +10226,15 @@
           "paths": 1,
           "perSubnet": 2
         },
+        "mainline": {
+          "on": false,
+          "bootstrap": [
+            "router.bittorrent.com:6881",
+            "dht.transmissionbt.com:6881",
+            "dht.libtorrent.org:25401"
+          ],
+          "port": null
+        },
         "load": false,
         "nat": {
           "observe": true,
@@ -8605,6 +10340,15 @@
           "verify": false,
           "paths": 1,
           "perSubnet": 2
+        },
+        "mainline": {
+          "on": false,
+          "bootstrap": [
+            "router.bittorrent.com:6881",
+            "dht.transmissionbt.com:6881",
+            "dht.libtorrent.org:25401"
+          ],
+          "port": null
         },
         "load": false,
         "nat": {
@@ -8714,6 +10458,15 @@
           "paths": 1,
           "perSubnet": 2
         },
+        "mainline": {
+          "on": false,
+          "bootstrap": [
+            "router.bittorrent.com:6881",
+            "dht.transmissionbt.com:6881",
+            "dht.libtorrent.org:25401"
+          ],
+          "port": null
+        },
         "load": false,
         "nat": {
           "observe": true,
@@ -8808,6 +10561,15 @@
           "verify": false,
           "paths": 1,
           "perSubnet": 2
+        },
+        "mainline": {
+          "on": false,
+          "bootstrap": [
+            "router.bittorrent.com:6881",
+            "dht.transmissionbt.com:6881",
+            "dht.libtorrent.org:25401"
+          ],
+          "port": null
         },
         "load": false,
         "nat": {
@@ -8939,6 +10701,15 @@
           "paths": 1,
           "perSubnet": 2
         },
+        "mainline": {
+          "on": false,
+          "bootstrap": [
+            "router.bittorrent.com:6881",
+            "dht.transmissionbt.com:6881",
+            "dht.libtorrent.org:25401"
+          ],
+          "port": null
+        },
         "load": false,
         "nat": {
           "observe": true,
@@ -9046,6 +10817,15 @@
           "verify": false,
           "paths": 1,
           "perSubnet": 2
+        },
+        "mainline": {
+          "on": false,
+          "bootstrap": [
+            "router.bittorrent.com:6881",
+            "dht.transmissionbt.com:6881",
+            "dht.libtorrent.org:25401"
+          ],
+          "port": null
         },
         "load": false,
         "nat": {
@@ -9159,6 +10939,15 @@
           "paths": 1,
           "perSubnet": 2
         },
+        "mainline": {
+          "on": false,
+          "bootstrap": [
+            "router.bittorrent.com:6881",
+            "dht.transmissionbt.com:6881",
+            "dht.libtorrent.org:25401"
+          ],
+          "port": null
+        },
         "load": false,
         "nat": {
           "observe": true,
@@ -9251,6 +11040,15 @@
           "verify": false,
           "paths": 1,
           "perSubnet": 2
+        },
+        "mainline": {
+          "on": false,
+          "bootstrap": [
+            "router.bittorrent.com:6881",
+            "dht.transmissionbt.com:6881",
+            "dht.libtorrent.org:25401"
+          ],
+          "port": null
         },
         "load": false,
         "nat": {
@@ -9383,6 +11181,15 @@
           "verify": false,
           "paths": 1,
           "perSubnet": 2
+        },
+        "mainline": {
+          "on": false,
+          "bootstrap": [
+            "router.bittorrent.com:6881",
+            "dht.transmissionbt.com:6881",
+            "dht.libtorrent.org:25401"
+          ],
+          "port": null
         },
         "load": false,
         "nat": {
@@ -9691,6 +11498,15 @@
           "paths": 1,
           "perSubnet": 2
         },
+        "mainline": {
+          "on": false,
+          "bootstrap": [
+            "router.bittorrent.com:6881",
+            "dht.transmissionbt.com:6881",
+            "dht.libtorrent.org:25401"
+          ],
+          "port": null
+        },
         "load": false,
         "nat": {
           "observe": true,
@@ -9862,6 +11678,15 @@
           "paths": 1,
           "perSubnet": 2
         },
+        "mainline": {
+          "on": false,
+          "bootstrap": [
+            "router.bittorrent.com:6881",
+            "dht.transmissionbt.com:6881",
+            "dht.libtorrent.org:25401"
+          ],
+          "port": null
+        },
         "load": false,
         "nat": {
           "observe": true,
@@ -9970,6 +11795,15 @@
           "paths": 1,
           "perSubnet": 2
         },
+        "mainline": {
+          "on": false,
+          "bootstrap": [
+            "router.bittorrent.com:6881",
+            "dht.transmissionbt.com:6881",
+            "dht.libtorrent.org:25401"
+          ],
+          "port": null
+        },
         "load": false,
         "nat": {
           "observe": true,
@@ -10063,6 +11897,15 @@
           "paths": 1,
           "perSubnet": 2
         },
+        "mainline": {
+          "on": false,
+          "bootstrap": [
+            "router.bittorrent.com:6881",
+            "dht.transmissionbt.com:6881",
+            "dht.libtorrent.org:25401"
+          ],
+          "port": null
+        },
         "load": false,
         "nat": {
           "observe": true,
@@ -10153,6 +11996,15 @@
           "verify": false,
           "paths": 1,
           "perSubnet": 2
+        },
+        "mainline": {
+          "on": false,
+          "bootstrap": [
+            "router.bittorrent.com:6881",
+            "dht.transmissionbt.com:6881",
+            "dht.libtorrent.org:25401"
+          ],
+          "port": null
         },
         "load": false,
         "nat": {
@@ -10636,6 +12488,15 @@
           "paths": 1,
           "perSubnet": 2
         },
+        "mainline": {
+          "on": false,
+          "bootstrap": [
+            "router.bittorrent.com:6881",
+            "dht.transmissionbt.com:6881",
+            "dht.libtorrent.org:25401"
+          ],
+          "port": null
+        },
         "load": false,
         "nat": {
           "observe": true,
@@ -10726,6 +12587,15 @@
           "verify": false,
           "paths": 1,
           "perSubnet": 2
+        },
+        "mainline": {
+          "on": false,
+          "bootstrap": [
+            "router.bittorrent.com:6881",
+            "dht.transmissionbt.com:6881",
+            "dht.libtorrent.org:25401"
+          ],
+          "port": null
         },
         "load": false,
         "nat": {
@@ -10818,6 +12688,15 @@
           "paths": 1,
           "perSubnet": 2
         },
+        "mainline": {
+          "on": false,
+          "bootstrap": [
+            "router.bittorrent.com:6881",
+            "dht.transmissionbt.com:6881",
+            "dht.libtorrent.org:25401"
+          ],
+          "port": null
+        },
         "load": false,
         "nat": {
           "observe": true,
@@ -10908,6 +12787,15 @@
           "verify": false,
           "paths": 1,
           "perSubnet": 2
+        },
+        "mainline": {
+          "on": false,
+          "bootstrap": [
+            "router.bittorrent.com:6881",
+            "dht.transmissionbt.com:6881",
+            "dht.libtorrent.org:25401"
+          ],
+          "port": null
         },
         "load": false,
         "nat": {
@@ -11079,6 +12967,15 @@
           "verify": false,
           "paths": 1,
           "perSubnet": 2
+        },
+        "mainline": {
+          "on": false,
+          "bootstrap": [
+            "router.bittorrent.com:6881",
+            "dht.transmissionbt.com:6881",
+            "dht.libtorrent.org:25401"
+          ],
+          "port": null
         },
         "load": false,
         "nat": {

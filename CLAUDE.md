@@ -34,7 +34,7 @@ The Cargo workspace and `target/` are in the root folder.
 | App acceptance | `cd ui && npm run acceptance` (`-- --no-build --profile pq`); the app must not be running. Invitations `ali1…` have their own script: `node scripts/invite-check.ts` (`--no-build`) |
 | Website | `cd website && npm ci && npm run build` → `website/out/`; preview `npm run serve` |
 | Interop | `node interop/run.ts` (builds the drivers itself); single parts, e.g. `node interop/websocket.ts`; `node interop/new.ts [--only rust,ts,go]`: services from `alligator new`; `node interop/new-app.ts [--only rust,ts,go]`: apps from `alligator new app`; `node interop/types.ts [--only …]`: files of `alligator types` |
-| Docker networks | `node interop/docker-nat.ts` (real NATs), `… invite` (invitations), `… dht` (own DHT, about 6 minutes; `dht measure [<part>]`, `dht idle`): one container each, nothing leaves it |
+| Docker networks | `node interop/docker-nat.ts` (real NATs), `… invite` (invitations), `… dht` (own DHT, about 6 minutes; `dht measure [<part>]`, `dht idle`), `… mainline` (Mainline DHT against an own test server and a library, never the real one; `mainline only <text>`): one container each, nothing leaves it |
 | Kubernetes | `node interop/k8s-dht.ts` (own DHT, 27 pods in the cluster of Docker Desktop, about 5 minutes and before that the build of the drivers; `only <text>`, `idle [<minutes>]`): everything in the namespace `alligator-dht`, which is removed again |
 
 - A new worktree has no npm packages: run `npm ci` in `js/` and `ui/` first, then `npm run build`

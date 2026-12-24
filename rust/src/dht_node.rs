@@ -75,8 +75,9 @@ pub(crate) struct NodeDhtOptions<'a> {
     pub test: DhtTest,
 }
 
-/// Starts the DHT of the node: `bound` are its TCP addresses (not WebSocket). `None` with
-/// `"dht": false`: then there is no UDP socket and nothing is published.
+/// Starts the DHT of the node: `bound` are its TCP addresses (not WebSocket), they give the port;
+/// `ips` those of all its listeners, there it listens too. `None` with `"dht": false`: then there
+/// is no UDP socket and nothing is published.
 ///
 /// - `client`: any port. `server` and `auto`: `port`, by default the number of the first TCP
 ///   address; if that one is not available for UDP, any (`port_taken`).
@@ -86,6 +87,7 @@ pub(crate) fn start_node_dht(
     c: &NodeConfigFile,
     identity: &Identity,
     bound: &[SocketAddr],
+    ips: &[IpAddr],
     o: NodeDhtOptions,
 ) -> Result<Option<Arc<DhtRun>>, String> {
     let d = &c.dht;
@@ -109,7 +111,7 @@ pub(crate) fn start_node_dht(
     let own = create_identity(&identity.seed, identity.profile).map_err(|e| e.to_string())?;
     let reach = o.reach;
     let service = start_dht(DhtServiceOptions {
-        ips: dht_listen_ips(bound.iter().map(SocketAddr::ip)),
+        ips: dht_listen_ips(ips.iter().copied()),
         port,
         or_any_port: d.port.is_none(),
         server: Arc::new(move || port != 0 && (always || reach() == REACH_PUBLIC)),

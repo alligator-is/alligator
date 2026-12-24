@@ -133,6 +133,10 @@ func main() {
 		fmt.Fprintln(os.Stderr, "usage: invitetest run <node.json>")
 		os.Exit(2)
 	}
+	if err := alligator.MainlineTestOnly(os.Args[2]); err != nil {
+		fmt.Fprintln(os.Stderr, "invitetest:", err)
+		os.Exit(2)
+	}
 	n, err := alligator.RunNode(os.Args[2], alligator.RunOptions{Methods: []alligator.ServiceMethod{
 		{Name: "chat.send", ID: 8, Handler: func(_ context.Context, r alligator.Request) (any, error) { return r.Args[0], nil }},
 		{Name: "chat.secret", ID: 9, Handler: func(context.Context, alligator.Request) (any, error) { return nil, nil }},

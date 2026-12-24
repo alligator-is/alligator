@@ -58,6 +58,8 @@ type RunOptions struct {
 	MDNSTest *MDNSTest
 	// DHTTest: tests only, other times of the own DHT; its clock is Now.
 	DHTTest DHTTest
+	// MainlineTest: tests only, other times of the Mainline DHT; its clock is Now.
+	MainlineTest MainlineTest
 	// PingAfter: tests only, $ping after this long without a message while calls are open
 	// (0 = 30 s, SPEC 4).
 	PingAfter time.Duration
@@ -94,7 +96,8 @@ type RunningNode struct {
 	WebSockets []string
 	// Local is the path of the local transport (11.1); "" = off.
 	Local string
-	// Discovery is what runs besides TCP: "mdns", "pkarr", "dht".
+	// Discovery is what runs besides TCP: "mdns", "pkarr", "dht",
+	// "mainline".
 	Discovery []string
 	// MDNSPort is the UDP port of the mDNS answers; 0 = off.
 	MDNSPort int
@@ -114,9 +117,10 @@ type RunningNode struct {
 	nc        NodeConfig
 	listeners []net.Listener
 	mdns      *MDNSResponder
-	dht       *DHTRun     // with "dht" (2.3, 2.4)
-	join      *DHTJoin    // node.dht.join, with "verify" (2.3)
-	mapper    *portMapper // with "portMapping" (D7)
+	dht       *DHTRun       // with "dht" (2.3, 2.4)
+	mainline  *nodeMainline // with "mainline" (2.5)
+	join      *DHTJoin      // node.dht.join, with "verify" (2.3)
+	mapper    *portMapper   // with "portMapping" (D7)
 	punch     *punchCtx
 	wsTimers  WSTimers
 	serving   sync.WaitGroup
@@ -503,20 +507,25 @@ func startRunNode(ctx context.Context, n *RunningNode, loaded *LoadedNode, opts 
 		}
 		n.Addresses = append(n.Addresses, bound.String())
 	}
-	if err := listenWS(ctx, n, loaded, serve); err != nil {
+	ws, err := listenWS(ctx, n, loaded, serve)
+	if err != nil {
 		return parts, err
 	}
 	// reachability (13.2, E1–E5): only with connections, otherwise 0 bytes
 	var bound []netip.AddrPort
+	var ips []string
 	var ports []uint16 // port mapping only for IPv4 (PLANUNG J4)
 	for _, a := range n.Addresses {
 		if ap, err := netip.ParseAddrPort(a); err == nil {
 			bound = append(bound, unmapped(ap))
+			ips = append(ips, ap.Addr().String())
 			if ap.Addr().Unmap().Is4() && !slices.Contains(ports, ap.Port()) {
 				ports = append(ports, ap.Port())
 			}
 		}
 	}
+	// where the UDP sockets are: with WebSocket, so that a node only on loopback stays there (ML13)
+	ips = append(ips, ws...)
 	n.Admin.SetListen(ListenMultiaddrs(bound))
 	base := Announce(setup.Lookup)
 	n.Admin.SetReach(ReachUnknown, base)
@@ -527,7 +536,7 @@ func startRunNode(ctx context.Context, n *RunningNode, loaded *LoadedNode, opts 
 		}
 	}
 	// own DHT (2.3, 2.4): with "dht": false no UDP socket
-	if n.dht, err = startNodeDHT(&c, id, bound, n.Admin.Reach, dhtNodeOptions{path: loaded.Path,
+	if n.dht, err = startNodeDHT(&c, id, bound, ips, n.Admin.Reach, dhtNodeOptions{path: loaded.Path,
 		announce: func() [][]byte { return Announce(setup.Lookup) },
 		verify: DHTVerifyOptions{
 			Join:    func(ctx context.Context, node DHTNode) (bool, error) { return dhtJoin(ctx, n.join, node) },
@@ -549,6 +558,17 @@ func startRunNode(ctx context.Context, n *RunningNode, loaded *LoadedNode, opts 
 		for _, conn := range n.Admin.Conns() {
 			go dhtMeetConn(ctx, n.dht, conn)
 		}
+	}
+	// Mainline DHT (2.5): with "mainline": false no UDP socket and no DNS question
+	if n.mainline, err = startNodeMainline(&c, id, ips, mainlineNodeOptions{path: loaded.Path,
+		announce: func() [][]byte { return Announce(setup.Lookup) }, now: opts.Now, random: opts.Random, MainlineTest: opts.MainlineTest}); err != nil {
+		return parts, err
+	}
+	if n.mainline != nil {
+		n.Discovery = append(n.Discovery, "mainline")
+		n.Admin.mu.Lock()
+		n.Admin.mainline = n.mainline
+		n.Admin.mu.Unlock()
 	}
 	if c.PortMapping { // forwarding at the router (13.2, D7), only on request; for the DHT its UDP port too
 		rec.mapper = &portMapper{done: make(chan struct{})}
@@ -667,6 +687,9 @@ func CloseNode(n *RunningNode) {
 	if n.dht != nil {
 		CloseDHTRun(n.dht)
 	}
+	if n.mainline != nil {
+		CloseMainlineRun(n.mainline.run)
+	}
 	n.serving.Wait()
 	managerClose(n.mgr)  // gently: $goaway, at most 2 s for open calls
 	if n.mapper != nil { // wait until the forwardings are deleted (D7)
@@ -678,14 +701,14 @@ func CloseNode(n *RunningNode) {
 }
 
 // listenWS opens the WebSocket listeners from listen (SPEC 3.1, 11.4).
-func listenWS(ctx context.Context, n *RunningNode, loaded *LoadedNode, serve func(net.Listener, serveFunc)) error {
+func listenWS(ctx context.Context, n *RunningNode, loaded *LoadedNode, serve func(net.Listener, serveFunc)) (ips []string, err error) {
 	c := loaded.Config
 	if len(n.Setup.WSListen) == 0 {
-		return nil
+		return nil, nil
 	}
 	proxies, err := ParseTrustedProxies(c.WS.TrustedProxies)
 	if err != nil {
-		return fmt.Errorf("ws.trustedProxies: %w", err)
+		return nil, fmt.Errorf("ws.trustedProxies: %w", err)
 	}
 	for _, t := range n.Setup.WSListen {
 		o := WSServeOptions{Origins: c.WS.Origins, TrustedProxies: proxies, Timers: n.wsTimers}
@@ -694,22 +717,23 @@ func listenWS(ctx context.Context, n *RunningNode, loaded *LoadedNode, serve fun
 		}
 		if t.TLS {
 			if c.WS.TLS == nil {
-				return fmt.Errorf("listen %s: ws.tls is missing", t.URL)
+				return nil, fmt.Errorf("listen %s: ws.tls is missing", t.URL)
 			}
 			dir := filepath.Dir(loaded.Path)
 			o.TLS = &WSTLSFiles{Cert: resolvePath(dir, c.WS.TLS.Cert), Key: resolvePath(dir, c.WS.TLS.Key)}
 		}
 		ln, err := net.Listen("tcp", t.Address)
 		if err != nil {
-			return fmt.Errorf("listen %s: %w", t.URL, err)
+			return nil, fmt.Errorf("listen %s: %w", t.URL, err)
 		}
 		bound := ln.Addr().(*net.TCPAddr)
 		if o.TLS != nil { // load the certificate now, so that a wrong file stops the start
 			if _, err := tls.LoadX509KeyPair(o.TLS.Cert, o.TLS.Key); err != nil {
 				ln.Close()
-				return fmt.Errorf("ws.tls: %w", err)
+				return nil, fmt.Errorf("ws.tls: %w", err)
 			}
 		}
+		ips = append(ips, bound.IP.String())
 		serve(ln, func(ctx context.Context, ln net.Listener, svc *Service, nc NodeConfig) error {
 			return ServeWS(ctx, ln, svc, nc, o)
 		})
@@ -719,7 +743,7 @@ func listenWS(ctx context.Context, n *RunningNode, loaded *LoadedNode, serve fun
 		}
 		n.WebSockets = append(n.WebSockets, scheme+"://"+net.JoinHostPort(t.Host, strconv.Itoa(bound.Port))+t.Path)
 	}
-	return nil
+	return ips, nil
 }
 
 // resolvePath: p relative to dir, unless absolute.

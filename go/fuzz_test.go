@@ -232,6 +232,32 @@ func FuzzDHTEntry(f *testing.F) {
 	})
 }
 
+// FuzzMainlineAnswer: a packet from the Mainline DHT, sent by anybody. The keys of a dictionary may
+// come in any order, so accepted bytes are not unique; checked is that the result encodes stably.
+func FuzzMainlineAnswer(f *testing.F) {
+	for _, b := range vectorHex(f, "mainline.json", "hex", "requests", "answers") {
+		f.Add(b)
+	}
+	f.Fuzz(func(t *testing.T, b []byte) {
+		a, isAnswer := DecodeMainlineAnswer(b)
+		v, err := DecodeBencode(b)
+		if err != nil {
+			if isAnswer {
+				t.Fatalf("an answer that is not bencoded: %x", b)
+			}
+			return
+		}
+		if len(a.Nodes) > MainlineMaxNodes || len(a.Token) > MainlineMaxToken || (a.Entry != nil && len(a.Entry.V) > MainlineMaxValue) {
+			t.Fatalf("more than allowed: %x", b)
+		}
+		once := EncodeBencode(v)
+		again, err := DecodeBencode(once)
+		if err != nil || len(once) != len(b) || !bytes.Equal(EncodeBencode(again), once) {
+			t.Fatalf("not encoded stably: %x → %x, %v", b, once, err)
+		}
+	})
+}
+
 // FuzzDHTPacket: the input is what a packet carries, filled up with zero bytes to the next size.
 // Without the key nobody gets this far, but the other nodes of the network do. What
 // OpenDHTPacket accepts, SealDHTPacket makes again.

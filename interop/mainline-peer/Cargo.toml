@@ -1,0 +1,15 @@
+# Counterpart for the acceptance of the Mainline DHT (PLANUNG 69 step 4d.8): nodes of the library
+# `mainline`, which others wrote. Only for this test: not in the workspace, no dependency of the
+# library, the command or the app. `node interop/docker-nat.ts mainline` builds and runs it, in a
+# container without a network.
+[workspace]
+
+[package]
+name = "mainline-peer"
+version = "0.0.0"
+edition = "2024"
+publish = false
+license = "MIT OR Apache-2.0"
+
+[dependencies]
+mainline = { version = "=8.0.1", default-features = false, features = ["node"] }

@@ -237,6 +237,30 @@ fn fuzz_dht_message() {
     });
 }
 
+/// Mainline: sent by anybody. The keys of a dictionary may come in any order, so accepted bytes are
+/// not unique; checked is that the result encodes stably.
+#[test]
+fn fuzz_mainline_answer() {
+    let seeds = vector_hex("mainline.json", "hex", &["requests", "answers"]);
+    fuzz("Mainline answer", &seeds, |b, _| {
+        let answer = decode_mainline_answer(b);
+        let Some(v) = decode_bencode(b) else {
+            assert!(answer.is_none(), "an answer that is not bencoded");
+            return None;
+        };
+        let once = encode_bencode(&v);
+        assert_eq!(once.len(), b.len(), "bencode: another length");
+        let again = decode_bencode(&once).expect("bencode: not read again");
+        assert_eq!(encode_bencode(&again), once, "bencode: not encoded stably");
+        if let Some(r) = answer.and_then(|a| a.reply) {
+            assert!(r.nodes.len() <= MAINLINE_MAX_NODES);
+            assert!(r.token.is_none_or(|t| t.len() <= MAINLINE_MAX_TOKEN));
+            assert!(r.entry.is_none_or(|e| e.v.len() <= MAINLINE_MAX_VALUE));
+        }
+        Some(b.to_vec()) // accepted
+    });
+}
+
 #[test]
 fn fuzz_dht_entry() {
     let seeds = vector_hex("dht.json", "hex", &["entries", "opened", "bad_entries"]);

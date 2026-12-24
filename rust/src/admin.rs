@@ -85,6 +85,8 @@ pub struct AdminState {
     pub keep: Mutex<Option<KeepFn>>,
     /// The own DHT, only with `"dht"` on, set once it runs (PLANUNG DH19).
     pub dht: OnceLock<Arc<crate::dht_run::DhtRun>>,
+    /// The Mainline DHT, only with `"mainline"` on, set once it runs (DH24).
+    pub mainline: OnceLock<Arc<crate::mainline_node::NodeMainline>>,
     /// The connection manager of a running node, for `admin.privacy.*`.
     pub(crate) manager: OnceLock<Weak<crate::connmgr::Manager>>,
 }
@@ -123,6 +125,7 @@ pub fn create_admin(
         kept: Mutex::new(None),
         keep: Mutex::new(None),
         dht: OnceLock::new(),
+        mainline: OnceLock::new(),
         manager: OnceLock::new(),
     })
 }
@@ -268,6 +271,7 @@ pub fn admin_status(s: &AdminState) -> Value {
             )
         }))
         .chain(s.dht.get().map(|r| (text("dht"), dht_value(r))))
+        .chain((s.mainline.get()).map(|m| (text("mainline"), mainline_value(m))))
         .collect(),
     )
 }
@@ -286,6 +290,19 @@ fn dht_value(r: &crate::dht_run::DhtRun) -> Value {
         (text("published"), int(d.published)),
         (text("inbound"), int(d.service.inbound)),
         (text("verified"), verified),
+    ])
+}
+
+/// The Mainline DHT in admin.status (DH24).
+fn mainline_value(m: &crate::mainline_node::NodeMainline) -> Value {
+    let x = crate::mainline_node::mainline_status(m);
+    let int = |n: usize| Value::Int(n as i128);
+    Value::Map(vec![
+        (text("state"), text(x.run.state)),
+        (text("contacts"), int(x.run.contacts)),
+        (text("published"), int(x.run.published)),
+        (text("weak-key"), Value::Bool(x.weak_key)),
+        (text("too-large"), Value::Bool(x.run.too_large)),
     ])
 }
 

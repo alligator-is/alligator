@@ -1,7 +1,7 @@
 package alligator
 
-// Ed25519 key blinding for the own DHT (SPEC 2.1, PLANUNG DH7): a key pair that changes every day,
-// whose public half anybody computes from peer ID and network key, and whose private half only
+// Ed25519 key blinding for the own DHT (SPEC 2.1, PLANUNG DH7) and for the Mainline DHT (2.5): a key
+// pair that changes every day, whose public half anybody computes from peer ID and network key, and whose private half only
 // the owner of the seed. The model is the key blinding of Tor onion services v3 (rend-spec,
 // appendix A). Same behaviour as js/src/dht-blind.ts and rust/src/dht_blind.rs
 // (vectors/dht-blind.json).
@@ -16,8 +16,9 @@ import (
 )
 
 const (
-	dhtBlindLabel    = "dht blind"
-	blindPrefixLabel = "alligator/2 blind prefix"
+	dhtBlindLabel      = "dht blind"
+	mainlineBlindLabel = "mainline blind"
+	blindPrefixLabel   = "alligator/2 blind prefix"
 )
 
 // ErrBlindFactor: a blinding factor that is not 32 bytes long.
@@ -56,7 +57,17 @@ func clampScalar(b []byte) []byte {
 // DHTBlindFactor is h = clamp(BLAKE2s-256(key = k_net, "dht blind" ‖ peer-id ‖ uint32be(day)))
 // with day = floor(Unix time / 86400) as for mDNS (MDNSDay).
 func DHTBlindFactor(kNet []byte, peer PeerID, day uint32) []byte {
-	return clampScalar(blake2sKeyed(kNet, []byte(dhtBlindLabel), []byte(peer), binary.BigEndian.AppendUint32(nil, day)))
+	return blindFactor(dhtBlindLabel, kNet, peer, day)
+}
+
+// MainlineBlindFactor is the same with "mainline blind": nobody sees that a key in Mainline and one
+// in the own DHT belong together.
+func MainlineBlindFactor(kNet []byte, peer PeerID, day uint32) []byte {
+	return blindFactor(mainlineBlindLabel, kNet, peer, day)
+}
+
+func blindFactor(label string, kNet []byte, peer PeerID, day uint32) []byte {
+	return clampScalar(blake2sKeyed(kNet, []byte(label), []byte(peer), binary.BigEndian.AppendUint32(nil, day)))
 }
 
 // BlindPublicKey is [h]A for an Ed25519 public key A. A key that SPEC 1 rejects is an error: with

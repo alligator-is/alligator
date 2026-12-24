@@ -109,6 +109,12 @@ fn split_host_port(s: &str) -> Option<(&str, Option<&str>)> {
     }
 }
 
+/// Start contact of the Mainline DHT: `host:port` with a DNS name or an IPv4 address.
+pub(crate) fn is_host_port(s: &str) -> bool {
+    matches!(split_host_port(s), Some((host, Some(port)))
+        if !host.starts_with('[') && is_url_host(host) && is_url_port(port))
+}
+
 /// Origin for `ws.origins`: `http://` or `https://`, a host, optional port, no path (3.1).
 pub fn is_origin(s: &str) -> bool {
     let Some(rest) = s

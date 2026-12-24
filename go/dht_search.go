@@ -58,16 +58,17 @@ type dhtPath struct {
 }
 
 // DHTSearch is a search: its target, the own node ID, how many servers of one subnet come first
-// (0: all) and its paths.
+// (0: all), how many requests it may cost (Mainline sets another number) and its paths.
 type DHTSearch struct {
 	Target, Self []byte
 	PerSubnet    int
+	MaxRequests  int
 	paths        []*dhtPath
 }
 
 // NewDHTSearch starts a search with contacts from the table on so many paths (at least one).
 func NewDHTSearch(target, self []byte, start []DHTNode, paths, perSubnet int) *DHTSearch {
-	s := &DHTSearch{Target: target, Self: self, PerSubnet: perSubnet}
+	s := &DHTSearch{Target: target, Self: self, PerSubnet: perSubnet, MaxRequests: DHTSearchRequests}
 	for range max(paths, 1) {
 		s.paths = append(s.paths, &dhtPath{})
 	}
@@ -184,7 +185,7 @@ func dhtOpenRequests(p *dhtPath) int {
 }
 
 func dhtPathSpent(s *DHTSearch, p *dhtPath) bool {
-	return p.requests >= DHTSearchRequests/len(s.paths)
+	return p.requests >= s.MaxRequests/len(s.paths)
 }
 
 // dhtPathNext takes the next server a path may ask now.

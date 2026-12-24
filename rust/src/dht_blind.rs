@@ -1,5 +1,5 @@
-//! Ed25519 key blinding for the own DHT (SPEC 2.1, PLANUNG DH7): a key pair that changes every
-//! day, whose public half anybody computes from peer ID and network key, and whose private half
+//! Ed25519 key blinding for the own DHT (SPEC 2.1, PLANUNG DH7) and for the Mainline DHT (2.5): a
+//! key pair that changes every day, whose public half anybody computes from peer ID and network key, and whose private half
 //! only the owner of the seed. The model is the key blinding of Tor onion services v3
 //! (rend-spec, appendix A). Same behaviour as go/dht_blind.go and js/src/dht-blind.ts
 //! (vectors/dht-blind.json).
@@ -15,6 +15,7 @@ use ed25519_dalek::hazmat::{ExpandedSecretKey, raw_sign};
 use sha2::{Digest, Sha512};
 
 const DHT_BLIND_LABEL: &[u8] = b"dht blind";
+const MAINLINE_BLIND_LABEL: &[u8] = b"mainline blind";
 const BLIND_PREFIX_LABEL: &[u8] = b"alligator/2 blind prefix";
 
 /// A blinded Ed25519 key pair. `scalar` and `prefix` are as secret as the seed: whoever knows
@@ -44,10 +45,17 @@ fn clamped(b: [u8; 32]) -> Scalar {
 /// `h = clamp(BLAKE2s-256(key = k_net, "dht blind" ‖ peer-id ‖ uint32be(day)))` with
 /// `day = floor(Unix time / 86400)` as for mDNS (`mdns_day`).
 pub fn dht_blind_factor(k_net: &[u8], peer: &PeerId, day: u32) -> [u8; 32] {
-    clamp_integer(blake2s_keyed(
-        k_net,
-        &[DHT_BLIND_LABEL, &peer.0, &day.to_be_bytes()],
-    ))
+    blind_factor(DHT_BLIND_LABEL, k_net, peer, day)
+}
+
+/// The same with `"mainline blind"`: nobody sees that a key in Mainline and one in the own DHT
+/// belong together.
+pub fn mainline_blind_factor(k_net: &[u8], peer: &PeerId, day: u32) -> [u8; 32] {
+    blind_factor(MAINLINE_BLIND_LABEL, k_net, peer, day)
+}
+
+fn blind_factor(label: &[u8], k_net: &[u8], peer: &PeerId, day: u32) -> [u8; 32] {
+    clamp_integer(blake2s_keyed(k_net, &[label, &peer.0, &day.to_be_bytes()]))
 }
 
 /// `[h]A` for an Ed25519 public key A. Fails for a key that SPEC 1 rejects: with a torsion

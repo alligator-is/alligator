@@ -69,6 +69,13 @@ const contactOf = (m: Made) => [`/ip4/127.0.0.1/udp/${m.port}`];
 const addrs = (rec: Value) => (rec instanceof Uint8Array ? parseAddressRecord(rec).addrs.map(multiaddrText) : rec);
 const callCode = (p: Promise<unknown>) => p.then(() => 0, (e) => (isCallError(e) ? e.callCode : -1));
 
+test("a node that listens only with WebSocket on loopback has its DHT there too (ML13)", async (t) => {
+	const a = await node(t, 1, { mode: "server" });
+	// only a node on loopback asks a contact there
+	await node(t, 2, { mode: "client", bootstrap: contactOf(a) }, { listen: ["/ip4/127.0.0.1/tcp/0/ws"] });
+	await until("B is published", async () => (await nodeDhtLookup(a.n, peerOf(2))) !== null);
+});
+
 test("a connection only with the peer ID, over the DHT (DH15)", async (t) => {
 	const a = await node(t, 1, { mode: "server" });
 	const b = await node(t, 2, { mode: "client", bootstrap: contactOf(a) });
