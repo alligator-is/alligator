@@ -199,9 +199,10 @@ async function nodeChecks(lang: Lang): Promise<number> {
 		lines.push(cfg.split("\n").filter((l) => !l.startsWith("seed")).join("\n"));
 		lines.push(await ok("node", "call", "echo", "hi"));
 		const methods = await ok("node", "methods");
-		assert.match(methods, /^admin\.status\s+call\s+node state$/m);
+		// the texts of built-in methods come from the command, those of own ones from the node (MB1, MB3)
+		assert.match(methods, /^admin\.status\s+call\s+Zustand des Knotens$/m);
 		assert.match(methods, /^admin\.log\s+source\b/m);
-		assert.match(methods, /^echo\s+call\b/m);
+		assert.match(methods, /^echo\s+call\s+gibt das Argument zurück$/m);
 		check();
 		const schemas = await ok("node", "methods", "--schema");
 		// the Rust binary prints the keys of JSON objects sorted ("elems" before "t")

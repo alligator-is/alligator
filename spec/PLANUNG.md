@@ -7133,6 +7133,7 @@ Anleitungen der Website zu eigenen Methoden je eine Methode, mit einem Satz dazu
 | MB19 | **`types` nennt Argumente nach ihrem `desc`**: In einer Sprache gefragt hießen sie je nach Rechner anders. `node call` erkennt eine Multiaddr ebenfalls am Text. | Beide nehmen immer den Standardtext. |
 | MB20 | **Nummern von Entwürfen in Kommentaren**: Die Übersetzungen der API auf der Website hängen am englischen Text des Kommentars. Wird beim Zusammenführen aus dem Platzhalter eine Nummer, passt keine mehr. | In den Kommentaren der Bibliotheken steht keine Nummer mehr für diesen Schritt. |
 | MB21 | **Neue Schreibweise, alte Bibliothek**: Vor diesem Schritt prüfte keine Bibliothek das `desc` einer Methode. Ein Service mit einer älteren schickt die Map deshalb unverändert, und die Ansicht der App stürzt an einem `desc` ab, das kein Text ist. | Die App lässt nach dem Empfang jedes `desc` und `usage` weg, das kein Text ist, auch in den Schemas (Test). Der Befehl tat das schon. |
+| MB22 | **Eine Prüfung suchte den englischen Text**: `interop/admin.ts` ruft `alligator` immer mit `--lang de` auf und fand seit MB.1 „node state“ nicht mehr. | Sie erwartet jetzt „Zustand des Knotens“ und bei `echo` den deutschen Text des Knotens. So prüft sie `node methods` gegen TS, Go und Rust. |
 
 ### LF Aufbewahrung der Logs einstellen (geplant 2026-12-24, noch nicht umgesetzt)
 
