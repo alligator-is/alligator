@@ -6136,14 +6136,14 @@ Entscheid des Nutzers: ein Repository (Monorepo), daraus mehrere Pakete. Bis der
 
 **Entscheid des Nutzers 2026-12-24:** Die Alpha darf vor der externen Prüfung erscheinen, mit dem Hinweis „nicht extern geprüft, nicht für den echten Betrieb“. Beta und 2.0.0 erst danach.
 
-**Abschnitte der SPEC neu nummerieren** (NR1, vom Nutzer angenommen 2026-12-24): Abschnitt 12 ist seit 0.119 leer und nur noch Platzhalter. Er fällt weg, 13 (Verbindungsaufbau) wird 12, 14 (Datenschutz) wird 13. Einmal, nach 4d.8, AK und MB und vor den Textseiten: Dann arbeitet keine andere Sitzung an denselben Dateien, und nach der ersten Veröffentlichung verweisen schon andere auf die Nummern.
+**Abschnitte der SPEC neu nummerieren** (NR1, vom Nutzer angenommen 2026-12-24): Abschnitt 12 ist seit 0.119 leer und nur noch Platzhalter. Er fällt weg, 13 (Verbindungsaufbau) wird 12, 14 (Datenschutz) wird 13. Einmal, nach 4d.8, AK, MB und LF und vor den Textseiten: Dann arbeitet keine andere Sitzung an denselben Dateien, und nach der ersten Veröffentlichung verweisen schon andere auf die Nummern.
 - **Umfang** (gezählt 2026-12-24): rund 175 Stellen in `SPEC.md`, 247 in `PLANUNG.md`, 111 Zeilen in 83 Dateien mit Code und Kommentaren, dazu die vier Übersetzungen (rund 200 je Datei), `README.de.md`, `uebersicht.html` und die Anker der Website (`specAnchor`).
 - **Vorgehen:** ein Skript, nicht von Hand, und jede geänderte Zeile durchsehen. `13.3` kann auch eine Versionsnummer oder ein eigener Abschnitt dieses Plans sein; hier ändern sich nur Verweise auf die SPEC. Alte Commit-Nachrichten bleiben, wie sie sind.
 - **Prüfung:** Ein kleiner Test findet jeden Verweis auf einen Abschnitt in SPEC, Übersetzungen und Code und ist rot, wenn es den Abschnitt nicht gibt. Danach alle Tests und der Bau der Website. Am Protokoll ändert sich nichts.
 
 **Vorbereiten** (ohne etwas zu veröffentlichen):
 
-1. MB (unten), NR1 (oben), dann Anleitungen als Textseiten (TX.1 bis TX.4, oben).
+1. MB und LF (unten), NR1 (oben), dann Anleitungen als Textseiten (TX.1 bis TX.4, oben).
 2. LZ2: Lizenzen der Abhängigkeiten erzeugen und beilegen.
 3. `"private": true` in `js/` entfernen, Versionen setzen, `RELEASED` in `cli/src/new_files.rs` auf `true`.
 4. Hinweis zur Stufe in `js/`, `rust/`, `cli/`, `go/` und `README.md`.
@@ -6849,6 +6849,41 @@ anbieten?“ Angenommen am selben Tag, beide Teile. Nach AK und vor NR1, weil es
 | MB.1 | MB1: Texte in allen fünf Dateien der App und in `cli/src/messages.rs` (de, en) | Ein Test holt die Namen aus `$describe` eines Knotens und ist rot, wenn einer eingebauten Methode ein Text fehlt; Abnahme der App auf Deutsch und Französisch |
 | MB.2 | MB2 bis MB5, MB7 in SPEC 7.2, TS, Go und Rust | Vektoren für die Wahl der Sprache und für falsche Maps; Interop über alle neun Kombinationen, auch gegen einen Knoten ohne MB |
 | MB.3 | App und `alligator node methods` fragen in ihrer Sprache (MB6); Beispiel in den Vorlagen von `alligator new` und in den Anleitungen zu eigenen Methoden | Wechsel der Sprache in der App zeigt die anderen Texte ohne neue Verbindung; der Verteiler schickt weiter `[]` |
+
+### LF Aufbewahrung der Logs einstellen (geplant 2026-12-24, noch nicht umgesetzt)
+
+**Anlass:** Frage des Nutzers 2026-12-24, ob Alligator für Firmen in China passt. Dort müssen Firmen Logs länger
+aufheben, nach Fachseiten mindestens sechs Monate (nicht am Gesetzestext geprüft). Auch anderswo ist das oft
+verlangt. Angenommen am selben Tag, vor der Alpha.
+
+**Heute:** 14.3 erlaubt einem Betreiber, die Fristen zu ändern. In TS, Go und Rust sind sie aber fest: 30 Tage für
+Einträge, 7 Tage bis zur gekürzten IP-Adresse.
+
+| Nr. | Festlegung |
+|---|---|
+| LF1 | **`log` in `node.json`** (11.4): `{"keepDays": 30, "ipDays": 7}`. `keepDays` 1–730, `ipDays` 0–730 (0 = schon beim Schreiben gekürzt). Fehlt `ipDays`, gilt 7 oder `keepDays`, wenn das kleiner ist; ein größeres `ipDays` als `keepDays` ist ein Fehler (`conflict`). |
+| LF2 | **Standard bleibt** 30 und 7 Tage. Ohne eigenes Zutun ändert sich nichts (14.2). |
+| LF3 | **Ändern nur am Knoten selbst:** in `node.json` oder mit `admin.config.set` über den lokalen Transport. Über das Netz `403`, auch mit `adminRemote`: Wer einen Knoten aus der Ferne übernimmt, könnte sonst mit `keepDays: 1` seine Spuren löschen. |
+| LF4 | **`log-key`** wechselt weiter alle 30 Tage. Ein alter Schlüssel bleibt, bis sein Nachfolger älter als `keepDays` ist, sonst fände die Auskunft (14.4) die alten Einträge nicht mehr. `log-until` rechnet mit der eingestellten Frist. |
+| LF5 | **Größe:** Heute begrenzt nur die Rate (100 Einträge je Sekunde, 9.2). Ein Eintrag hat 37 bis 72 Byte (gemessen), bei voller Rate wären das gerechnet 320 bis 620 MB am Tag. Darum höchstens 16 MB je Tag, danach nur noch zählen (`dropped`). Alte Einträge verdrängt das nie, sonst könnte ein Angreifer Spuren überschreiben. |
+| LF6 | **Lesen und Aufräumen Tag für Tag:** `readAudit` lädt heute alle Tage auf einmal in den Speicher, das Aufräumen liest täglich jede Datei. Bei zwei Jahren muss beides Datei für Datei gehen, und fertig gekürzte Tage werden nicht mehr gelesen. |
+| LF7 | **Hinweise:** Über 30 Tage sagt die App, dass man dafür einen Grund braucht (DSGVO, DSG). Beim Verkürzen sagt sie vorher, dass ältere Einträge beim nächsten Start gelöscht werden. Verlängern holt nichts zurück. |
+
+| Schritt | Inhalt | Prüfung |
+|---|---|---|
+| LF.1 | LF1 bis LF6 in SPEC 9.3, 11.1, 11.4 und 14.3, in TS, Go und Rust | Konfig-Vektoren (Grenzen, `conflict`, fehlendes `ipDays`); `vectors/audit.json` mit anderer Frist; Auskunft findet Einträge unter dem ältesten Schlüssel; `403` über das Netz |
+| LF.2 | App (zwei Regler, LF7, alle fünf Textdateien) und Anleitung zum Datenschutz | Abnahme der App: Frist ändern, Neustart, Anzeige stimmt |
+
+**Reihenfolge:** nach MB und vor NR1. Nicht zugleich mit AK: Beide ändern `node.json` und `vectors/config.json`.
+
+**Zwei Befunde dabei, noch nicht entschieden:**
+
+- **LF8:** Das Log enthält nur Abgelehntes, Fehler und Einladungen (9.3), keine gelungenen Verbindungen und Aufrufe.
+  Wer nachweisen muss, wer wann zugegriffen hat, findet das dort nicht. Die Tabelle in 14.1 sagt „wer wann welche
+  Methode aufgerufen hat“ und verspricht damit zu viel. Vorschlag: den Satz in LF.1 berichtigen, und
+  Verbindungen und Aufrufe nur auf ausdrücklichen Wunsch mitschreiben (Standard aus, weil es mehr Personendaten sind).
+- **LF9:** `alligator privacy report` steht in 14.5 (D7), ist aber noch in keinem Programm gebaut. Vorschlag: mit LF.2
+  bauen, denn die Übersicht nennt genau diese Fristen.
 
 ### SG Grafiken in der Spezifikation (2026-12-24, SPEC 0.138 bis 0.141)
 
