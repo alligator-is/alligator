@@ -3,7 +3,7 @@
 
 use alligator::admin_client::*;
 use alligator::cbor::Value;
-use alligator::identity::{Profile, parse_peer_id_text, peer_id_text};
+use alligator::identity::{Profile, create_identity, parse_peer_id_text, peer_id_text};
 use alligator::multiaddr::parse_multiaddr;
 use alligator::rpc::{close_rpc, invoke_name};
 use alligator::run::{RunOptions, close_node, run_node};
@@ -62,6 +62,17 @@ fn json_conversions_keep_order() {
         json_text(&v),
         r#"{"z":1,"a":"hex:ab01","big":"1152921504606846976"}"#
     );
+    // peer IDs in text form, also in the lists of the data export (14.4)
+    let id = create_identity(&[5; 32], Profile::Classic).unwrap().peer_id;
+    let peer = || Value::Bytes(id.0.clone());
+    let e = Value::Map(vec![
+        (Value::Text("to".into()), peer()),
+        (Value::Text("lost".into()), Value::Array(vec![peer()])),
+        (Value::Text("ref".into()), peer()),
+    ]);
+    let (text, hex) = (peer_id_text(&id), hex::encode(&id.0));
+    let want = format!(r#"{{"to":"{text}","lost":["{text}"],"ref":"hex:{hex}"}}"#);
+    assert_eq!(json_text(&e), want);
     assert_eq!(key_text(&Value::Int(5)), "5");
     assert_eq!(map_get(&v, "z"), Some(&Value::Int(1)));
     assert_eq!(parse_arg("hex:ab01"), Ok(Value::Bytes(vec![0xab, 0x01])));

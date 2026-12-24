@@ -1,20 +1,29 @@
 package alligator
 
-// Data access and erasure (SPEC 14.4, PLANUNG 3b.6): admin.privacy.export and
+// Data access and erasure (SPEC 14.4, PLANUNG 3b.6, RF26): admin.privacy.export and
 // admin.privacy.delete. A node stores for a peer ID: tokens in the store tokens/
 // (and the same ones in the authorizer), entries in the audit log (as pseudonym, 14.3), the
-// static ML-KEM key in the cache, open connections and, with the DHT on, its address as contact
-// there (2.4). Same in JS (privacy.ts) and Rust (privacy.rs).
+// static ML-KEM key in the cache, open connections, redemptions of invitations, its address
+// record, failed setups and, with the DHT on, its address as contact there (2.4). The operator's
+// own settings name peers too: own devices (invites/devices), the inviting node of own tokens
+// (held/<ref>.from) and node.json. The deletion keeps those and counts them. A new store belongs
+// into both methods (privacy_stores_test.go reminds of it).
+// Same in JS (privacy.ts) and Rust (privacy.rs).
 
 import (
 	"bytes"
 	"context"
 	"encoding/hex"
 	"errors"
+	"fmt"
+	"maps"
 	"net"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
+	"strings"
+	"time"
 )
 
 // AdminPrivacyMethodIDs are the IDs of admin.privacy.export and .delete.
@@ -158,12 +167,164 @@ func connsOf(s *AdminState, peer []byte) []*PeerRecord {
 	return out
 }
 
+// revocationsOf: known revocations of blocks of these tokens.
+func revocationsOf(n *NodeSetup, tokens []heldToken) uint64 {
+	if n.RPC.Revocations == nil {
+		return 0
+	}
+	revoked := map[string]bool{}
+	for _, id := range RevokedIDs(n.RPC.Revocations) {
+		revoked[string(id)] = true
+	}
+	count := uint64(0)
+	for _, t := range tokens {
+		ids, _ := TokenRevocationIDs(t.bundle.Token)
+		for _, id := range ids {
+			if revoked[string(id)] {
+				count++
+			}
+		}
+	}
+	return count
+}
+
+// settingsOf: where the operator's own files name the peer, each as in the export.
+type settingsOf struct {
+	devices, reports, from, config []any
+}
+
+// peerSettings reads invites/devices, held/*.from and node.json.
+func peerSettings(n *NodeSetup, peer []byte) (settingsOf, error) {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	device, reports := devicesOf(n, peer)
+	out := settingsOf{devices: []any{}, reports: reports, from: fromOf(n, peer)}
+	if device != nil {
+		out.devices = append(out.devices, map[string]any{"root": device.RootID, "lost": device.Lost})
+	}
+	var err error
+	out.config, err = configOf(n, peer, device)
+	return out, err
+}
+
+// devicesOf: the peer in invites/devices: its entry as own device, and the waiting messages to
+// it or about it. Under n.mu.
+func devicesOf(n *NodeSetup, peer []byte) (*OwnDevice, []any) {
+	d := LoadInviteDevices(filepath.Dir(n.Path))
+	var device *OwnDevice
+	reports := []any{}
+	add := func(to, about []byte, kind string) {
+		if bytes.Equal(to, peer) || bytes.Equal(about, peer) {
+			reports = append(reports, map[string]any{"to": to, "about": about, "kind": kind})
+		}
+	}
+	for i, x := range d.Devices {
+		if device == nil && bytes.Equal(x.Peer, peer) {
+			device = &d.Devices[i]
+		}
+		for _, t := range x.Todo {
+			kind := "revoke"
+			if t.Op == DeviceOpLost {
+				kind = "lost"
+			}
+			add(x.Peer, t.Peer, kind)
+		}
+	}
+	for _, g := range d.Gone {
+		add(g.Contact, g.Lost, "gone")
+	}
+	return device, reports
+}
+
+// fromOf: every held/<ref>.from that names the peer, ascending by token-ref. Under n.mu.
+func fromOf(n *NodeSetup, peer []byte) []any {
+	dir := HeldDir(n.Path)
+	files, _ := os.ReadDir(dir) // sorted by name; none = no own tokens
+	out := []any{}
+	ids := func(list []PeerID) []any {
+		v := []any{}
+		for _, p := range list {
+			v = append(v, []byte(p))
+		}
+		return v
+	}
+	for _, e := range files {
+		name, ok := strings.CutSuffix(e.Name(), ".from")
+		ref, err := hex.DecodeString(name)
+		if !ok || err != nil || len(ref) != 16 {
+			continue
+		}
+		f, ok := loadHeldFrom(dir, ref)
+		p := PeerID(peer)
+		if ok && (f.Peer == p || slices.Contains(f.Devices, p) || slices.Contains(f.Lost, p)) {
+			out = append(out, map[string]any{"ref": ref, "peer": []byte(f.Peer), "time": f.At, "devices": ids(f.Devices), "lost": ids(f.Lost)})
+		}
+	}
+	return out
+}
+
+// configOf: the entries of node.json that name the peer, with their path as in 11.4: names and
+// tickets, kept peers, relays, start contacts, and roots with its key or the invitation root of
+// its entry as own device. Under n.mu.
+func configOf(n *NodeSetup, peer []byte, device *OwnDevice) ([]any, error) {
+	c, err := readConfig(n.Path)
+	if err != nil {
+		return nil, err
+	}
+	out := []any{}
+	add := func(path, value string, match bool) {
+		if match {
+			out = append(out, map[string]any{"path": path, "value": value})
+		}
+	}
+	root := func(text string) bool {
+		id, err := ParseRootIDText(text)
+		return err == nil && (bytes.Equal(rootIDEd25519(id), PeerIDEd25519(PeerID(peer))) || device != nil && bytes.Equal(id, device.RootID))
+	}
+	keep := func(text string) bool {
+		p, err := KeepPeer(text)
+		return err == nil && string(p) == string(peer)
+	}
+	for i, r := range c.Roots {
+		add(fmt.Sprintf("roots[%d]", i), r.ID, root(r.ID))
+	}
+	for i, r := range c.TrustGroupsFrom {
+		add(fmt.Sprintf("trustGroupsFrom[%d]", i), r, root(r))
+	}
+	for _, name := range slices.Sorted(maps.Keys(c.Peers)) {
+		add("peers."+name, c.Peers[name], keep(c.Peers[name]))
+	}
+	for i, s := range c.Connect.Keep {
+		add(fmt.Sprintf("connect.keep[%d]", i), s, keep(s))
+	}
+	for i, s := range c.Relay.Use {
+		b, _ := ParseMultiaddr(s)
+		_, relay, ok := RelayBase(b)
+		add(fmt.Sprintf("relay.use[%d]", i), s, ok && string(relay) == string(peer))
+	}
+	for i, s := range c.DHT.Bootstrap {
+		b, _ := ParseMultiaddr(s)
+		t, err := DHTBootstrapTarget(b)
+		add(fmt.Sprintf("dht.bootstrap[%d]", i), s, err == nil && string(t.PeerID) == string(peer))
+	}
+	return out, nil
+}
+
 // PrivacyExport: {peer-id, tokens: [* token-bundle], log: [* audit-entry],
 // connections: [* peer-info], keys: [* bstr], invites: [* {id, label, time, until, sas}],
-// ? dht: [? {address, seen}]} (Appendix C, privacy-export; invites since PLANUNG EL19).
-func PrivacyExport(n *NodeSetup, s *AdminState, peer []byte) map[string]any {
+// devices: [? {root, lost}], reports: [* {to, about, kind}], from: [* {ref, peer, time, devices,
+// lost}], config: [* {path, value}], records: [? {addresses, time, until}], attempts: [? {dial,
+// punch, addresses}], revocations, ? dht: [? {address, seen}], ? dht-verify: [? {until, failed}]}
+// (Appendix C, privacy-export;
+// invites since PLANUNG EL19, devices to revocations since RF26).
+func PrivacyExport(n *NodeSetup, s *AdminState, peer []byte) (map[string]any, error) {
+	settings, err := peerSettings(n, peer)
+	if err != nil {
+		return nil, err
+	}
+	held := tokensOf(n, peer)
 	tokens := []any{}
-	for _, t := range tokensOf(n, peer) {
+	for _, t := range held {
 		tokens = append(tokens, BundleValue(t.bundle))
 	}
 	log := []any{}
@@ -181,15 +342,35 @@ func PrivacyExport(n *NodeSetup, s *AdminState, peer []byte) map[string]any {
 	n.mu.Lock()
 	invites := inviteRedemptionsOf(filepath.Dir(n.Path), peer)
 	n.mu.Unlock()
-	out := map[string]any{"peer-id": append([]byte{}, peer...), "tokens": tokens, "log": log, "connections": conns, "keys": keys, "invites": invites}
+	records := []any{}
+	if _, r, ok := GetAddressRecord(n.Lookup.Book, PeerID(peer), uint64(time.Now().UnixMilli())); ok {
+		records = append(records, map[string]any{"addresses": multiaddrTexts(r.Addrs), "time": r.Seq, "until": r.Seq + r.TTL*1000})
+	}
+	tried := []any{}
+	if m := adminManager(s); m != nil {
+		if a, ok := managerAttempts(m, PeerID(peer)); ok {
+			tried = append(tried, map[string]any{"dial": uint64(a.dial), "punch": uint64(a.punch), "addresses": multiaddrTexts(a.addrs)})
+		}
+	}
+	out := map[string]any{"peer-id": append([]byte{}, peer...), "tokens": tokens, "log": log, "connections": conns, "keys": keys, "invites": invites,
+		"devices": settings.devices, "reports": settings.reports, "from": settings.from, "config": settings.config,
+		"records": records, "attempts": tried, "revocations": revocationsOf(n, held)}
 	if r := adminDHT(s); r != nil {
-		contacts := []any{}
+		contacts, checks := []any{}, []any{}
 		if c, ok := DHTKnownPeer(r, PeerID(peer)); ok {
 			contacts = append(contacts, map[string]any{"address": AddressText(&net.TCPAddr{IP: c.IP, Port: int(c.Port)}), "seen": c.Seen})
 		}
-		out["dht"] = contacts
+		if until, nodes, ok := dhtVerifyKnown(r.Service, PeerID(peer)); ok {
+			failed := []any{}
+			for _, n := range nodes {
+				failed = append(failed, AddressText(&net.TCPAddr{IP: n.IP, Port: int(n.Port)}))
+			}
+			slices.SortFunc(failed, func(a, b any) int { return strings.Compare(a.(string), b.(string)) })
+			checks = append(checks, map[string]any{"until": until, "failed": failed})
+		}
+		out["dht"], out["dht-verify"] = contacts, checks
 	}
-	return out
+	return out, nil
 }
 
 func peekStaticKey(c *KeyCache, p PeerID) []byte {
@@ -202,11 +383,21 @@ func peekStaticKey(c *KeyCache, p PeerID) []byte {
 }
 
 // PrivacyDelete: tokens (store and authorizer), the static key, the peer's redemptions of
-// invitations (after revoking their tokens, EL19) and its contact in the DHT go immediately.
-// Until the end of their retention period (14.3) the entries in the audit log and the
-// revocations concerning the peer's tokens stay; open connections stay, without tokens.
+// invitations (after revoking their tokens, EL19), its address record, its failed setups and its
+// contact in the DHT go immediately. Until the end of their retention period (14.3) the entries
+// in the audit log and the revocations concerning the peer's tokens stay; open connections stay,
+// without tokens. Own devices, waiting messages, .from of own tokens and node.json stay too and
+// are only counted: the protection against lost devices and the operator's settings depend on
+// them (RF26). The own address record stays as well, $lookup answers with it.
+// {deleted: {tokens, keys, invites, records, attempts, ? dht}, retained: {log, log-until,
+// revocations, connections, devices, reports, from, config}}.
 func PrivacyDelete(n *NodeSetup, s *AdminState, peer []byte) (map[string]any, error) {
-	// first, so the revocations of their tokens count below
+	// what stays, before anything goes: an unreadable node.json fails here
+	settings, err := peerSettings(n, peer)
+	if err != nil {
+		return nil, err
+	}
+	// then the redemptions, so the revocations of their tokens count below
 	n.mu.Lock()
 	invites, err := forgetInviteRedemptions(n, peer)
 	n.mu.Unlock()
@@ -214,21 +405,7 @@ func PrivacyDelete(n *NodeSetup, s *AdminState, peer []byte) (map[string]any, er
 		return nil, err
 	}
 	tokens := tokensOf(n, peer)
-	revoked := map[string]bool{}
-	if n.RPC.Revocations != nil {
-		for _, id := range RevokedIDs(n.RPC.Revocations) {
-			revoked[string(id)] = true
-		}
-	}
-	revokedCount := uint64(0)
-	for _, t := range tokens {
-		ids, _ := TokenRevocationIDs(t.bundle.Token)
-		for _, id := range ids {
-			if revoked[string(id)] {
-				revokedCount++
-			}
-		}
-	}
+	revokedCount := revocationsOf(n, tokens)
 	deleted := uint64(0)
 	for _, t := range tokens {
 		if StoreRemove(n.RPC.Access.Store, t.ref) {
@@ -242,6 +419,13 @@ func PrivacyDelete(n *NodeSetup, s *AdminState, peer []byte) (map[string]any, er
 	if ForgetStaticKey(KeyCacheOf(n.Handshake), PeerID(peer)) {
 		key = 1
 	}
+	record, tried := uint64(0), uint64(0)
+	if string(peer) != string(n.Identity.PeerID) && ForgetAddressRecord(n.Lookup.Book, PeerID(peer)) {
+		record = 1
+	}
+	if m := adminManager(s); m != nil && managerForget(m, PeerID(peer)) {
+		tried = 1
+	}
 	log := logOf(n, peer)
 	var until any
 	if len(log) > 0 {
@@ -251,7 +435,7 @@ func PrivacyDelete(n *NodeSetup, s *AdminState, peer []byte) (map[string]any, er
 		}
 		until = uint64(last + AuditKeep.Milliseconds())
 	}
-	gone := map[string]any{"tokens": deleted, "keys": key, "invites": uint64(invites)}
+	gone := map[string]any{"tokens": deleted, "keys": key, "invites": uint64(invites), "records": record, "attempts": tried}
 	if r := adminDHT(s); r != nil {
 		gone["dht"] = uint64(0)
 		if DHTForgetPeer(r, PeerID(peer)) {
@@ -265,6 +449,10 @@ func PrivacyDelete(n *NodeSetup, s *AdminState, peer []byte) (map[string]any, er
 			"log-until":   until,
 			"revocations": revokedCount,
 			"connections": uint64(len(connsOf(s, peer))),
+			"devices":     uint64(len(settings.devices)),
+			"reports":     uint64(len(settings.reports)),
+			"from":        uint64(len(settings.from)),
+			"config":      uint64(len(settings.config)),
 		},
 	}, nil
 }
@@ -287,9 +475,7 @@ func AdminPrivacyMethods(n *NodeSetup, s *AdminState, ids AdminPrivacyMethodIDs)
 		}}
 	}
 	return []ServiceMethod{
-		method("admin.privacy.export", ids.Export, func(n *NodeSetup, s *AdminState, p []byte) (map[string]any, error) {
-			return PrivacyExport(n, s, p), nil
-		}),
+		method("admin.privacy.export", ids.Export, PrivacyExport),
 		method("admin.privacy.delete", ids.Delete, PrivacyDelete),
 	}
 }

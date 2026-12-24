@@ -25,6 +25,7 @@ use crate::dht_service::{
     DhtAddress, DhtService, DhtStatus, address_of, clock, close_dht, contact_count, dht_ask,
     dht_forget, dht_reach, dht_status, is_server, keep, lock as lock_service, now, random,
 };
+use crate::dht_table::DhtTableContact;
 use crate::dht_verify::{dht_prune, dht_renew};
 use crate::dial_limits::{Random, system_random};
 use crate::identity::PeerId;
@@ -202,9 +203,16 @@ pub fn dht_forget_peer(r: &DhtRun, peer: &PeerId) -> bool {
     known || cached
 }
 
-/// The contact with this peer ID in the table or in `dht.cache` (14.4).
+/// The contact with this peer ID in the table or in `dht.cache` (14.4), replacements included.
 pub fn dht_known_peer(r: &DhtRun, peer: &PeerId) -> Option<DhtCached> {
-    let all = dht_cache_merge(&contacts(r), &lock(r).cached, now(&r.service));
+    let mut all = dht_cache_merge(&contacts(r), &lock(r).cached, now(&r.service));
+    let st = lock_service(&r.service);
+    let table = st.table.buckets.iter();
+    all.extend(
+        table
+            .flat_map(|b| b.contacts.iter().chain(&b.replacements))
+            .map(cached_of),
+    );
     all.into_iter().find(|c| c.peer_id == *peer)
 }
 
@@ -421,16 +429,19 @@ async fn refresh(r: &DhtRun) -> bool {
     true
 }
 
-fn contacts(r: &DhtRun) -> Vec<DhtCached> {
-    let st = lock_service(&r.service);
-    let all = st.table.buckets.iter().flat_map(|b| &b.contacts);
-    all.map(|c| DhtCached {
+fn cached_of(c: &DhtTableContact) -> DhtCached {
+    DhtCached {
         peer_id: c.node.peer_id.clone(),
         ip: c.node.ip,
         port: c.node.port,
         seen: c.last_seen,
-    })
-    .collect()
+    }
+}
+
+fn contacts(r: &DhtRun) -> Vec<DhtCached> {
+    let st = lock_service(&r.service);
+    let all = st.table.buckets.iter().flat_map(|b| &b.contacts);
+    all.map(cached_of).collect()
 }
 
 /// With `verify`: whoever has no right any more is no start contact either. True: `dht.cache` had

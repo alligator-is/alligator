@@ -24,7 +24,7 @@ use tokio::sync::watch;
 
 use crate::cbor::Value;
 use crate::connmgr_keep::keep_tick;
-use crate::connmgr_punch::{auto_punch, punch_close, punch_running};
+use crate::connmgr_punch::{auto_punch, punch_close, punch_failures, punch_forget, punch_running};
 use crate::dial_limits::{Random, backoff_delay, system_random};
 use crate::discover::Clock;
 use crate::hold::hold_end;
@@ -286,6 +286,43 @@ fn succeeded(m: &Manager, peer: &PeerId) {
     if let Some(t) = m.backoff.lock().unwrap().remove(peer).and_then(|b| b.timer) {
         t.abort();
     }
+}
+
+/// What the node keeps about failed setups with a peer (VM8) and failed hole punchings (VM7),
+/// each in a row.
+pub(crate) struct Attempts {
+    pub(crate) dial: u32,
+    pub(crate) punch: u32,
+    pub(crate) addrs: Vec<Vec<u8>>,
+}
+
+/// Failed attempts with a peer and the addresses tried, for access (14.4); `None` without any.
+pub(crate) fn manager_attempts(m: &Manager, peer: &PeerId) -> Option<Attempts> {
+    let punch = punch_failures(&m.punching.lock().unwrap(), peer);
+    let g = m.backoff.lock().unwrap();
+    let b = g.get(peer);
+    if b.is_none() && punch.is_none() {
+        return None;
+    }
+    let mut addrs: Vec<_> = b.iter().flat_map(|b| b.hints.iter().cloned()).collect();
+    addrs.sort();
+    Some(Attempts {
+        dial: b.map_or(0, |b| b.failures),
+        punch: punch.unwrap_or(0),
+        addrs,
+    })
+}
+
+/// Forgets the failed attempts with a peer (deletion, 14.4); `false` without any. The next one
+/// waits as after a first failure; a kept peer is set up again at once.
+pub(crate) fn manager_forget(m: &Manager, peer: &PeerId) -> bool {
+    if manager_attempts(m, peer).is_none() {
+        return false;
+    }
+    succeeded(m, peer);
+    punch_forget(&mut m.punching.lock().unwrap(), peer);
+    report(m, peer);
+    true
 }
 
 /// New hints lift a running waiting time: an address not known before or a newer record

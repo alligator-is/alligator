@@ -13,7 +13,7 @@ import { dhtFind, dhtLookup } from "./dht-lookup.ts";
 import { DHT_RENEW_MS } from "./dht-check.ts";
 import { closeDhtRun, dhtRunStatus, startDhtRun, type DhtRun, type DhtRunOptions } from "./dht-run.ts";
 import { closeDht, dhtAsk, dhtForget, dhtHint, dhtNodeAt, dhtStatus, startDht, type DhtService, type DhtServiceOptions } from "./dht-service.ts";
-import { dhtCheck, dhtGrant, dhtRenew, DHT_VERIFIED_MS } from "./dht-verify.ts";
+import { dhtCheck, dhtGrant, dhtRenew, dhtVerifyKnown, DHT_VERIFIED_MS } from "./dht-verify.ts";
 import { createIdentity, type PeerId } from "./identity.ts";
 import { ipBytes, netKey } from "./mdns.ts";
 import { parseMultiaddr } from "./multiaddr.ts";
@@ -135,8 +135,11 @@ test("verified ends with the token, after a day, and at once with a revocation",
 	assert.equal(dhtStatus(a).contacts, 2, "nobody has said so yet");
 	net.version++;
 	assert.deepEqual([dhtStatus(a).contacts, known(a), [...a.verify!.ended]], [1, peers(3), peers(2)]);
+	const until24 = now + DHT_VERIFIED_MS;
+	assert.deepEqual([dhtVerifyKnown(a, idOf(2).peerId), dhtVerifyKnown(a, idOf(3).peerId)], [undefined, { until: until24, failed: [] }], "for the access (14.4)");
 	pass(DHT_VERIFIED_MS - 1);
 	assert.equal(dhtStatus(a).verified, 1);
+	assert.equal(dhtVerifyKnown(a, idOf(3).peerId)!.until, until24);
 	pass(1);
 	assert.deepEqual([dhtStatus(a).verified, a.verify!.ended.size], [0, 1], "after a day it is only to be asked again");
 	net.until = now + 60_000;
@@ -150,8 +153,10 @@ test("verified ends with the token, after a day, and at once with a revocation",
 	// a deletion (14.4) forgets that it was verified too
 	net.until = now + 60_000;
 	await until("once more", back);
+	assert.equal(dhtVerifyKnown(a, idOf(3).peerId)!.until, net.until, "its token ends first");
 	assert.equal(dhtForget(a, idOf(3).peerId), true);
-	assert.deepEqual([known(a), a.verify!.peers.size], [[], 0]);
+	assert.deepEqual([known(a), a.verify!.peers.size, dhtVerifyKnown(a, idOf(3).peerId)], [[], 0, undefined]);
+	assert.equal(dhtForget(a, idOf(3).peerId), false);
 });
 
 test("before the time is over a contact is checked again and stays", async (t) => {
@@ -187,6 +192,7 @@ test("a check that fails waits a minute, unless the other side shows its token",
 	net.allowed.add(2);
 	assert.equal(await dhtCheck(a, node, { urgent: true }), false, "pauses");
 	assert.equal(net.calls.length, 1);
+	assert.deepEqual(dhtVerifyKnown(a, node.peerId)?.failed.map((x) => x.port), [b.port], "for the access (14.4)");
 	dhtGrant(a, node.peerId, { until: Infinity, holds: () => true });
 	await until("asked again at once", () => known(a).length === 1);
 	a.verify!.peers.clear();
@@ -303,6 +309,10 @@ test("a revocation ends it at once, an expired token too", async (t) => {
 	await until("A knows both", () => contacts(a) === 2);
 	const admin = await node(t, 4, false, { prefixes: ["admin."] });
 	await nodeConnect(admin.n, idOf(1).peerId, tcp(a));
+	const exported = async (n: number) => ((await nodeCall(admin.n, idOf(1).peerId, "admin.privacy.export", [idOf(n).peerId])) as Record<string, Value>)["dht-verify"];
+	const [{ until: end, failed }] = (await exported(3)) as [{ until: number; failed: Value }];
+	assert.ok(Math.abs(end - soon) <= 1000, "until its token ends");
+	assert.deepEqual([failed, await exported(4)], [[], []]);
 	const id = (await inspectToken(b.bundle.token, root.rootId)).blocks[0]!.revocationId;
 	await nodeCall(admin.n, idOf(1).peerId, "admin.revocations.put", [signRevocation(root, 1, id, 0)]);
 	assert.equal(contacts(a), 1, "at once");

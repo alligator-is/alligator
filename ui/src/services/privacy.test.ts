@@ -8,6 +8,7 @@ const REV = "hex:" + "ab".repeat(32)
 test("IDs in text and values are hidden", () => {
 	assert.equal(maskIds(`peer ${PEER} connected`), "peer •••••• connected")
 	assert.equal(maskIds(`revoked ${REV}`), "revoked ••••••")
+	assert.equal(maskIds(`peers.anna alg1${PEER}`), "peers.anna ••••••")
 	assert.equal(maskIds("admin.status ok 403 /ip4/127.0.0.1/tcp/4100"), "admin.status ok 403 /ip4/127.0.0.1/tcp/4100")
 	assert.deepEqual(maskIdsIn({ "peer-id": PEER, n: 2, list: [PEER, "x"] }), { "peer-id": "••••••", n: 2, list: ["••••••", "x"] })
 	assert.equal(isId(PEER), true)

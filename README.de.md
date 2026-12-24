@@ -692,7 +692,7 @@ Phase 3b (Admin-API, Schritte in PLANUNG.md, Abschnitt 5b):
   Claude, wenn sie installiert sind (PN22).
 - Erledigt: Die Einstellungen eines Knotens sind in der App ein Formular mit Schaltern und Schiebereglern
   statt einer Textliste, mit Neustart auf Wunsch (RF24). Die Auskunft über ein Gerät lässt sich als Datei
-  speichern (RF25); was ihr noch fehlt, steht in RF26.
+  speichern (RF25).
 - Eigene DHT, Schutz (Schritt 4d.5), beides nur auf Wunsch: Mit `"dht": {"verify": true}` nimmt ein
   Knoten nur Kontakte, die ihm über eine direkte Verbindung ein Token mit dem Recht `node.dht.join`
   gezeigt haben. Wer keines hat, kommt in keine Tabelle, auch nicht über Antworten anderer; läuft ein
@@ -701,3 +701,9 @@ Phase 3b (Admin-API, Schritte in PLANUNG.md, Abschnitt 5b):
   `"paths": 3` läuft jede Suche auf drei getrennten Pfaden, damit ein Angreifer nicht die ganze Suche
   umlenkt. `alligator node status` und die App zeigen geprüfte Kontakte. Geprüft mit 12 Servern in drei
   Sprachen und 12 Angreifern auf Loopback. Die Abnahme in Docker folgt (4d.6). SPEC 0.129.
+- Erledigt: Auskunft und Löschung zu einer Peer-ID sind vollständig (RF26). Die Auskunft nennt jetzt auch
+  eigene Geräte mit wartenden Meldungen, von wem eigene Tokens kamen, Einträge in `node.json`, den
+  Adress-Record, gescheiterte Verbindungen mit den versuchten Adressen, die Prüfungen der DHT und die Zahl
+  der Widerrufe. Die Löschung entfernt Adress-Record, gescheiterte Verbindungen und Prüfungen; was am
+  Betreiber hängt, zählt sie nur, denn sonst wäre etwa ein verloren gemeldetes Gerät wieder zugelassen. Ein
+  Test je Sprache erinnert daran, wenn ein neuer Speicher dazukommt. SPEC 0.130.

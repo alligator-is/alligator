@@ -106,6 +106,7 @@ test("a connected server is a start contact, for both sides (DH17)", async (t) =
 	await until("C knows A", async () => ((await admin("admin.privacy.export")).dht as Value[]).length === 1);
 	const [entry] = (await admin("admin.privacy.export")).dht as Obj[];
 	assert.equal(entry!.address, `127.0.0.1:${a.port}`);
+	assert.deepEqual((await admin("admin.privacy.export"))["dht-verify"], [], "nothing is checked without verify");
 	assert.equal(((await admin("admin.privacy.delete")).deleted as Obj).dht, 1);
 	await c.n.close();
 	assert.equal(existsSync(join(c.dir, DHT_CACHE_FILE)), true);

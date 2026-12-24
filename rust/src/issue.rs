@@ -10,7 +10,7 @@ use crate::biscuit::{DEFAULT_TOKEN_LIMITS, token_precheck};
 use crate::cbor::{Value, decode_value, encode_value};
 use crate::config::is_right_name;
 use crate::identity::{PREFIX_CLASSIC, Profile, parse_peer_id};
-use crate::roots::{PREFIX_ROOT_PQ, SEAL_CONTEXT, parse_root_id, root_id_profile};
+use crate::roots::{PREFIX_ROOT_PQ, SEAL_CONTEXT, parse_root_id, root_id_ed25519};
 use biscuit_auth::{Algorithm, Biscuit, BlockBuilder, PrivateKey, PublicKey};
 use blake2::{Blake2s256, Digest};
 use chacha20poly1305::aead::Aead;
@@ -124,11 +124,10 @@ fn mldsa_sign_hedged(xi: &[u8; 32], msg: &[u8], ctx: &[u8]) -> Result<Vec<u8>, I
     Ok(sig.encode().to_vec())
 }
 
-/// Ed25519 key from a (checked) root ID.
-fn root_id_ed25519(root_id: &[u8]) -> Result<PublicKey, IssueError> {
+/// Ed25519 key from a root ID, for the Biscuit library.
+fn root_public_key(root_id: &[u8]) -> Result<PublicKey, IssueError> {
     let id = parse_root_id(root_id).ok_or_else(|| err("root-id", "invalid root ID"))?;
-    let off = if root_id_profile(&id) == "pq" { 4 } else { 2 };
-    PublicKey::from_bytes(&id[off..off + 32], Algorithm::Ed25519).map_err(token_err)
+    PublicKey::from_bytes(root_id_ed25519(&id), Algorithm::Ed25519).map_err(token_err)
 }
 
 // ---------------------------------------------------------------------------
@@ -275,7 +274,7 @@ pub fn attenuate_token(
 ) -> Result<Vec<u8>, IssueError> {
     token_precheck(token, DEFAULT_TOKEN_LIMITS).map_err(token_err)?;
     let code = restriction_code(r)?;
-    let t = Biscuit::from(token, root_id_ed25519(root_id)?).map_err(token_err)?;
+    let t = Biscuit::from(token, root_public_key(root_id)?).map_err(token_err)?;
     let block = BlockBuilder::new().code(code.as_str()).map_err(token_err)?;
     let out = t
         .append(block)
@@ -302,7 +301,7 @@ pub struct TokenInfo {
 /// Reads a token after precheck and signature check against the root ID.
 pub fn inspect_token(token: &[u8], root_id: &[u8]) -> Result<TokenInfo, IssueError> {
     let versions = token_precheck(token, DEFAULT_TOKEN_LIMITS).map_err(token_err)?;
-    let t = Biscuit::from(token, root_id_ed25519(root_id)?).map_err(token_err)?;
+    let t = Biscuit::from(token, root_public_key(root_id)?).map_err(token_err)?;
     let ids = t.revocation_identifiers();
     let mut blocks = Vec::new();
     for (i, version) in versions.into_iter().enumerate() {

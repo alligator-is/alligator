@@ -349,7 +349,10 @@ func TestInviteRedeemAdmission(t *testing.T) {
 
 	// privacy: the redemption is in the export
 	peerC := []byte(peerOf(3))
-	exp := PrivacyExport(s.n, s.admin, peerC)
+	exp, err := PrivacyExport(s.n, s.admin, peerC)
+	if err != nil {
+		t.Fatal(err)
+	}
 	if list := exp["invites"].([]any); len(list) != 1 || list[0].(map[string]any)["id"] != InviteID(inv.Code) {
 		t.Fatal(exp["invites"])
 	}

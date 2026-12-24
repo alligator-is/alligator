@@ -92,10 +92,7 @@ func VerifyRevocation(entry, rootID, rootPQKey []byte) (Revocation, error) {
 		return Revocation{}, ErrRevocation
 	}
 	payload := a[2].([]byte)
-	ed := ed25519.PublicKey(rootID[len(rootID)-32:])
-	if RootIDProfile(rootID) == "pq" {
-		ed = ed25519.PublicKey(rootID[4:36])
-	}
+	ed := rootIDEd25519(rootID)
 	if RootIDProfile(rootID) == "classic" {
 		prot, ok1 := a[0].([]byte)
 		sig, ok2 := a[3].([]byte)

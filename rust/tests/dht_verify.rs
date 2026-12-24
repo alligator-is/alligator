@@ -275,6 +275,12 @@ async fn verified_ends_with_the_token_after_a_day_and_with_a_revocation() {
     assert_eq!(dht_status(&a).contacts, 2, "nobody has said so yet");
     net.version.fetch_add(1, SeqCst);
     assert_eq!(dht_status(&a).contacts, 1);
+    // for the access (14.4)
+    let kept = |n: u8| dht_verify_known(&a, &peer(n));
+    let in_a_day = (a.options.now.as_ref().unwrap())() + DHT_VERIFIED_MS;
+    assert_eq!(kept(2), None);
+    let k = kept(3).unwrap().until.unwrap();
+    assert!(k.abs_diff(in_a_day) < 1000, "{k} {in_a_day}");
     net.passed.fetch_add(DHT_VERIFIED_MS - 1, SeqCst);
     assert_eq!(dht_status(&a).verified, Some(1));
     net.passed.fetch_add(1, SeqCst);
@@ -294,7 +300,14 @@ async fn verified_ends_with_the_token_after_a_day_and_with_a_revocation() {
     // a deletion (14.4) forgets that it was verified too: the table does not take it without a check
     net.until.fetch_add(60_000, SeqCst);
     until("once more", back).await;
+    let (ends, failed) = (Some(net.until.load(SeqCst)), vec![]);
+    let want = DhtVerifyKnown {
+        until: ends,
+        failed,
+    };
+    assert_eq!(kept(3), Some(want), "its token ends first");
     assert!(dht_forget(&a, &peer(3)));
+    assert_eq!(kept(3), None);
     net.calls.lock().unwrap().clear();
     dht_hint(&a, &contact(&c));
     until("after a new check", || async {
@@ -317,6 +330,9 @@ async fn a_check_that_fails_waits_a_minute() {
     dht_hint(&a, &contact(&b));
     sleep(100).await;
     assert_eq!((calls(), dht_status(&a).contacts), (1, 0), "pauses");
+    let known = dht_verify_known(&a, &peer(2)).unwrap(); // for the access (14.4)
+    let ports: Vec<u16> = known.failed.iter().map(|f| f.port()).collect();
+    assert_eq!((known.until, ports), (None, vec![b.port]));
     net.passed.fetch_add(60_000, SeqCst);
     dht_hint(&a, &contact(&b));
     until("after a minute", || async { dht_status(&a).contacts == 1 }).await;
@@ -532,10 +548,34 @@ async fn a_revocation_ends_it_at_once_an_expired_token_too() {
         "{JOIN} check if time($t), $t < {};",
         datalog_time(soon as i64)
     );
-    let _c = node(3, server(&[&a, &b]), &ends).await;
+    let c = node(3, server(&[&a, &b]), &ends).await;
     until("A knows both", || async { contacts(&a) == 2 }).await;
     let admin = node(4, json!(false), "right_prefix(\"admin.\");").await;
     connect(&admin, &a).await;
+    let exported = async |of: &Node| {
+        let (args, o) = (
+            vec![Value::Bytes(of.n.peer_id.0.clone())],
+            ConnectOptions::default(),
+        );
+        let r = node_call(&admin.n, &a.n.peer_id, "admin.privacy.export", args, &o);
+        let Value::Map(list) = r.await.unwrap() else {
+            panic!("no map")
+        };
+        let mut found = list
+            .into_iter()
+            .filter(|(k, _)| *k == Value::Text("dht-verify".into()));
+        found.next().unwrap().1
+    };
+    let ends = Value::Map(vec![
+        (
+            Value::Text("until".into()),
+            Value::Int((soon * 1000).into()),
+        ),
+        (Value::Text("failed".into()), Value::Array(vec![])),
+    ]);
+    let (got, want) = (exported(&c).await, Value::Array(vec![ends]));
+    assert_eq!(encode_value(&got).unwrap(), encode_value(&want).unwrap());
+    assert_eq!(exported(&admin).await, Value::Array(vec![]));
     let root = create_root(&ROOT, Profile::Classic).unwrap();
     let key = PrivateKey::from_bytes(&ROOT, Algorithm::Ed25519).unwrap();
     let token = Biscuit::from(&b.token, key.public()).unwrap();

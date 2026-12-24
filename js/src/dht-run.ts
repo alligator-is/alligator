@@ -14,6 +14,7 @@ import { dhtFind } from "./dht-lookup.ts";
 import { dhtRetryMs, dhtScheduleChanged, dhtScheduleDone, dhtScheduleDue, type DhtSchedule } from "./dht-schedule.ts";
 import { dhtBucketTarget } from "./dht-search.ts";
 import { closeDht, dhtAsk, dhtContactCount, dhtForget, dhtIsServer, dhtKeep, dhtReach, dhtStatus, type DhtAddress, type DhtService } from "./dht-service.ts";
+import type { DhtTableContact } from "./dht-table.ts";
 import { dhtPrune, dhtRenew } from "./dht-verify.ts";
 import type { PeerId } from "./identity.ts";
 import { OWN_RECORD_TTL_S } from "./lookup.ts";
@@ -144,7 +145,7 @@ export function dhtRunStatus(r: DhtRun): DhtRunStatus {
 	return { mode: s.server ? "server" : "client", state: r.state, contacts: s.contacts, verified: s.verified, stored: s.stored, published: r.published, inbound: s.inbound };
 }
 
-/** Forgets the contact with this peer ID, in the table and in `dht.cache` (14.4). True if there was one. */
+/** Forgets the contact with this peer ID, in the table and in `dht.cache`, and its checks (14.4). True if there was any of it. */
 export function dhtForgetPeer(r: DhtRun, peer: PeerId): boolean {
 	const cached = r.cached.some((c) => equalBytes(c.peerId, peer));
 	r.cached = r.cached.filter((c) => !equalBytes(c.peerId, peer));
@@ -153,9 +154,10 @@ export function dhtForgetPeer(r: DhtRun, peer: PeerId): boolean {
 	return known || cached;
 }
 
-/** The address of `dht.cache` or the table for a peer (14.4). */
+/** The address of `dht.cache` or the table for a peer (14.4), replacements included. */
 export function dhtKnownPeer(r: DhtRun, peer: PeerId): { ip: Uint8Array; port: number; seen: number } | undefined {
-	const c = dhtCacheMerge(contacts(r), r.cached, r.service.now()).find((x) => equalBytes(x.peerId, peer));
+	const table = r.service.table.buckets.flatMap((b) => [...b.contacts, ...b.replacements].map(cachedOf));
+	const c = [...dhtCacheMerge(contacts(r), r.cached, r.service.now()), ...table].find((x) => equalBytes(x.peerId, peer));
 	return c && { ip: c.ip, port: c.port, seen: c.seen };
 }
 
@@ -270,8 +272,8 @@ async function refresh(r: DhtRun): Promise<void> {
 	r.again = true;
 }
 
-const contacts = (r: DhtRun): DhtCached[] =>
-	r.service.table.buckets.flatMap((b) => b.contacts.map((c) => ({ peerId: c.node.peerId, ip: c.node.ip, port: c.node.port, seen: c.lastSeen })));
+const cachedOf = (c: DhtTableContact): DhtCached => ({ peerId: c.node.peerId, ip: c.node.ip, port: c.node.port, seen: c.lastSeen });
+const contacts = (r: DhtRun): DhtCached[] => r.service.table.buckets.flatMap((b) => b.contacts.map(cachedOf));
 
 /** With `verify`: whoever has no right any more is no start contact either. True: `dht.cache` had one of them. */
 function dropEnded(r: DhtRun): boolean {

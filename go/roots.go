@@ -5,6 +5,7 @@ package alligator
 
 import (
 	"bytes"
+	"crypto/ed25519"
 	"errors"
 	"strings"
 )
@@ -45,6 +46,14 @@ func ParseRootIDText(s string) ([]byte, error) {
 		return nil, ErrRootID
 	}
 	return ParseRootID(b)
+}
+
+// rootIDEd25519 is the Ed25519 key in a root ID.
+func rootIDEd25519(id []byte) ed25519.PublicKey {
+	if RootIDProfile(id) == "pq" {
+		return ed25519.PublicKey(id[4:36])
+	}
+	return ed25519.PublicKey(id[len(id)-32:])
 }
 
 // RootIDText is the text form of a root ID.

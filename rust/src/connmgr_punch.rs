@@ -47,6 +47,16 @@ pub(crate) fn punch_running(a: &AutoPunch, peer: &PeerId) -> bool {
     a.running.contains_key(peer)
 }
 
+/// Failed hole punchings to the peer in a row; `None` without any.
+pub(crate) fn punch_failures(a: &AutoPunch, peer: &PeerId) -> Option<u32> {
+    a.waits.get(peer).map(|w| w.failures)
+}
+
+/// Forgets the failed hole punchings to the peer (14.4).
+pub(crate) fn punch_forget(a: &mut AutoPunch, peer: &PeerId) {
+    punch_succeeded(&mut a.waits, peer);
+}
+
 /// The punching of the manager with the node's hole punching (`node_hole_punch`); `None`
 /// without `"nat": {"punch": true}` (and a listener) or with `"connect": {"punch": false}`.
 /// Holds the context weakly: it holds the node's parts and with them the manager.

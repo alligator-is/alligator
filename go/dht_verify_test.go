@@ -254,8 +254,16 @@ func TestDHTVerifiedEnds(t *testing.T) {
 	wantEqual(t, "nobody has said so yet", DHTStatusOf(a).Contacts, 2)
 	r.version.Add(1)
 	wantEqual(t, "revoked", fmt.Sprintln(DHTStatusOf(a).Contacts, dhtKnown(a), dhtEnded(a)), "1 [3] [2]\n")
+	kept := func(peer PeerID) string { // for the access (14.4)
+		until, failed, ok := dhtVerifyKnown(a, peer)
+		return fmt.Sprintln(until, failed, ok)
+	}
+	inADay := fmt.Sprintln(c.now().Add(DHTVerified).UnixMilli(), []DHTNode(nil), true)
+	wantEqual(t, "nothing kept", kept(b.Options.Identity.PeerID), fmt.Sprintln(nil, []DHTNode(nil), false))
+	wantEqual(t, "for a day", kept(d.Options.Identity.PeerID), inADay)
 	c.pass(DHTVerified.Milliseconds() - 1)
 	wantEqual(t, "a day, almost", DHTStatusOf(a).Verified, 1)
+	wantEqual(t, "still the same end", kept(d.Options.Identity.PeerID), inADay)
 	c.pass(1)
 	wantEqual(t, "after a day it is only to be asked again", fmt.Sprintln(DHTStatusOf(a).Verified, dhtEnded(a)), "0 [2]\n")
 	r.end(c.now().Add(time.Minute))
@@ -270,9 +278,12 @@ func TestDHTVerifiedEnds(t *testing.T) {
 	c.pass(1)
 	wantEqual(t, "its token has ended", fmt.Sprintln(DHTStatusOf(a).Verified, dhtEnded(a)), "0 [2 3]\n")
 	// a deletion (14.4) forgets that it was verified too
-	r.end(c.now().Add(time.Minute))
+	end := c.now().Add(time.Minute)
+	r.end(end)
 	dhtUntil(t, "once more", back)
+	wantEqual(t, "its token ends first", kept(d.Options.Identity.PeerID), fmt.Sprintln(end.UnixMilli(), []DHTNode(nil), true))
 	wantEqual(t, "forgotten", DHTForget(a, d.Options.Identity.PeerID), true)
+	wantEqual(t, "nothing left", DHTForget(a, d.Options.Identity.PeerID), false)
 	wantEqual(t, "not in the table, not verified", fmt.Sprint(dhtKnown(a), dhtVerifiedNow(a, d.Options.Identity.PeerID)), "[]false")
 }
 
@@ -320,6 +331,9 @@ func TestDHTVerifyPause(t *testing.T) {
 	may(true)
 	wantEqual(t, "pauses", dhtCheck(ctx, a, node, false), false)
 	wantEqual(t, "one call", r.count(all), 1)
+	if until, failed, ok := dhtVerifyKnown(a, node.PeerID); !ok || until != nil || len(failed) != 1 || failed[0].Port != b.Port {
+		t.Error("for the access (14.4):", until, failed, ok)
+	}
 	dhtGrant(a, node.PeerID, DHTGrant{Until: r.until, Holds: func() bool { return true }})
 	dhtUntil(t, "asked again at once", func() bool { return dhtKnown(a) == "[2]" })
 	a.mu.Lock()
@@ -466,10 +480,21 @@ func TestDHTVerifyRevoked(t *testing.T) {
 	a := dhtVerifyNode(t, 1, dhtVerifyServer(), dhtJoinRight)
 	b := dhtVerifyNode(t, 2, dhtVerifyServer(a), dhtJoinRight)
 	soon := time.Now().Add(6 * time.Second).Truncate(time.Second)
-	dhtVerifyNode(t, 3, dhtVerifyServer(a, b), dhtJoinRight+fmt.Sprintf(" check if time($t), $t < %s;", soon.UTC().Format(time.RFC3339)))
+	third := dhtVerifyNode(t, 3, dhtVerifyServer(a, b), dhtJoinRight+fmt.Sprintf(" check if time($t), $t < %s;", soon.UTC().Format(time.RFC3339)))
 	dhtUntil(t, "A knows both", func() bool { return dhtNodeContacts(a) == 2 })
 	admin := dhtVerifyNode(t, 4, false, `right_prefix("admin.");`)
 	dhtConnectTo(t, admin, a)
+	exported := func(peer PeerID) []any {
+		v, err := NodeCall(context.Background(), admin, a.PeerID, "admin.privacy.export", []any{[]byte(peer)}, ConnectOptions{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return v.(map[any]any)["dht-verify"].([]any)
+	}
+	if list := exported(third.PeerID); len(list) != 1 || fmt.Sprint(list[0]) != fmt.Sprint(map[any]any{"until": uint64(soon.UnixMilli()), "failed": []any{}}) {
+		t.Error("until its token ends:", list, soon.UnixMilli())
+	}
+	wantEqual(t, "admin has not shown any", len(exported(admin.PeerID)), 0)
 	tok, err := biscuit.Unmarshal(NodeRPC(b.Setup).Tokens[0].Token)
 	if err != nil {
 		t.Fatal(err)

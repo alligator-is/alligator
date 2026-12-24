@@ -465,6 +465,50 @@ fn scope_or_null(opt: bool) -> serde_json::Value {
     s
 }
 
+/// Result of `admin.privacy.export` (14.4, Appendix C).
+fn privacy_export_schema() -> serde_json::Value {
+    use serde_json::json;
+    let list = |of: serde_json::Value| json!({"t": "array", "items": of});
+    let row = |fields: serde_json::Value| list(json!({"t": "struct", "fields": fields}));
+    let (s, u, b) = (
+        json!({"t": "str"}),
+        json!({"t": "uint"}),
+        json!({"t": "bytes"}),
+    );
+    let mut dht = row(json!({"address": s, "seen": u}));
+    dht["opt"] = json!(true);
+    let until = json!({"t": "union", "elems": [u, {"t": "null"}]});
+    let mut verify = row(json!({"until": until, "failed": list(s.clone())}));
+    verify["opt"] = json!(true);
+    json!({"t": "struct", "fields": {
+        "peer-id": b,
+        "tokens": list(list(b.clone())),
+        "log": list(json!({"t": "array"})),
+        "connections": list(json!({"t": "map"})),
+        "keys": list(b.clone()),
+        "invites": row(json!({"id": s, "label": {"t": "union", "elems": [s, {"t": "null"}]}, "time": u, "until": u, "sas": s})),
+        "devices": row(json!({"root": b, "lost": {"t": "bool"}})),
+        "reports": row(json!({"to": b, "about": b, "kind": {"t": "enum", "enum": ["revoke", "lost", "gone"]}})),
+        "from": row(json!({"ref": b, "peer": b, "time": u, "devices": list(b.clone()), "lost": list(b.clone())})),
+        "config": row(json!({"path": s, "value": s})),
+        "records": row(json!({"addresses": list(s.clone()), "time": u, "until": u})),
+        "attempts": row(json!({"dial": u, "punch": u, "addresses": list(s.clone())})),
+        "revocations": u,
+        "dht": dht,
+        "dht-verify": verify}})
+}
+
+/// Result of `admin.privacy.delete` (14.4, Appendix C).
+fn privacy_delete_schema() -> serde_json::Value {
+    use serde_json::json;
+    let u = json!({"t": "uint"});
+    json!({"t": "struct", "fields": {
+        "deleted": {"t": "struct", "fields": {"tokens": u, "keys": u, "invites": u, "records": u, "attempts": u,
+            "dht": {"t": "uint", "opt": true}}},
+        "retained": {"t": "struct", "fields": {"log": u, "log-until": {"t": "union", "elems": [u, {"t": "null"}]},
+            "revocations": u, "connections": u, "devices": u, "reports": u, "from": u, "config": u}}}})
+}
+
 /// Descriptions and schemas of the admin API for `$describe` (SPEC 7.2, 11.1); same as
 /// `ADMIN_DESCRIBE` in js/src/admin.ts (vectors/schema.json). `None` for a name that is
 /// not an admin method.
@@ -525,11 +569,11 @@ pub fn admin_describe(name: &str) -> Option<Value> {
             "args": tuple(vec![bytes("entry")]), "result": nul}),
         "admin.privacy.export" => {
             json!({"desc": "export: everything the node stores about this peer ID",
-            "args": tuple(vec![bytes("peer-id")]), "result": {"t": "map"}})
+            "args": tuple(vec![bytes("peer-id")]), "result": privacy_export_schema()})
         }
         "admin.privacy.delete" => {
-            json!({"desc": "deletion: what was deleted and what is retained until the end of the period",
-            "args": tuple(vec![bytes("peer-id")]), "result": {"t": "map"}})
+            json!({"desc": "deletion: what was deleted, and how much stays until the end of the period or in the operator's settings",
+            "args": tuple(vec![bytes("peer-id")]), "result": privacy_delete_schema()})
         }
         "admin.dht.lookup" => {
             json!({"desc": "look for the address record of a peer in the DHT, only there",

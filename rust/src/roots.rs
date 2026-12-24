@@ -129,6 +129,12 @@ pub fn root_id_profile(id: &[u8]) -> &'static str {
     }
 }
 
+/// The Ed25519 key in a (checked) root ID.
+pub(crate) fn root_id_ed25519(id: &[u8]) -> &[u8] {
+    let off = if root_id_profile(id) == "pq" { 4 } else { 2 };
+    &id[off..off + 32]
+}
+
 /// Text form of a token (11.2): `alt1` + base32(CBOR `[token, ? seal, ? root-pq-key]`).
 pub fn token_text(b: &crate::authorizer::TokenBundle) -> String {
     let raw = crate::cbor::encode_value(&crate::access::bundle_value(b)).unwrap_or_default();

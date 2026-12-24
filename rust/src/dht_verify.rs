@@ -205,11 +205,38 @@ pub fn dht_grant(s: &Arc<DhtService>, peer: &PeerId, grant: DhtGrant) {
 }
 
 /// Forgets that a peer is verified, with its tokens, and its failed checks (14.4).
-pub(crate) fn dht_verify_forget(st: &mut State, peer: &PeerId) {
-    if let Some(v) = &mut st.verify {
-        v.peers.remove(peer);
-        v.checks.failed.retain(|key, _| key.0 != *peer);
-    }
+/// True if there was any of it.
+pub(crate) fn dht_verify_forget(st: &mut State, peer: &PeerId) -> bool {
+    let Some(v) = &mut st.verify else {
+        return false;
+    };
+    let before = v.checks.failed.len();
+    v.checks.failed.retain(|key, _| key.0 != *peer);
+    v.peers.remove(peer).is_some() || v.checks.failed.len() < before
+}
+
+/// What is kept of the checks of a peer (14.4).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct DhtVerifyKnown {
+    /// Until when it is verified (Unix time in ms); `None`: it is not.
+    pub until: Option<u64>,
+    /// Where a check has failed.
+    pub failed: Vec<SocketAddr>,
+}
+
+/// `None` if there is nothing about this peer.
+pub fn dht_verify_known(s: &Arc<DhtService>, peer: &PeerId) -> Option<DhtVerifyKnown> {
+    dht_prune(s);
+    let (now_ms, clock_ms) = (now(s), clock(s));
+    let st = lock(s);
+    let v = st.verify.as_ref()?;
+    let until = v.peers.get(peer).map(|p| {
+        let day = now_ms + DHT_VERIFIED_MS.saturating_sub(clock_ms.saturating_sub(p.at));
+        p.grant.until.min(day)
+    });
+    let failed = v.checks.failed.keys().filter(|key| key.0 == *peer);
+    let failed: Vec<_> = failed.map(|key| key.1).collect();
+    (until.is_some() || !failed.is_empty()).then_some(DhtVerifyKnown { until, failed })
 }
 
 /// Does this contact pause after a failed check? Then it gets no `ping` either.

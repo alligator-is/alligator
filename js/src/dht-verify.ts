@@ -134,11 +134,26 @@ export function dhtGrant(s: DhtService, peerId: PeerId, grant: DhtGrant): void {
 	}
 }
 
-/** Forgets that a peer is verified, with its tokens, and its failed checks (14.4). */
-export function dhtVerifyForget(s: DhtService, peerId: PeerId): void {
-	const peer = toHex(peerId);
-	s.verify?.peers.delete(peer);
-	for (const key of s.verify?.checks.failed.keys() ?? []) if (key.startsWith(`${peer} `)) s.verify!.checks.failed.delete(key);
+const failedOf = (v: DhtVerify, peerId: PeerId) => [...v.checks.failed.keys()].filter((k) => k.startsWith(`${toHex(peerId)} `));
+
+/** What is kept of the checks of a peer (14.4): until when it is verified (Unix time in ms), and where a check has failed. */
+export function dhtVerifyKnown(s: DhtService, peerId: PeerId): { until: number | null; failed: DhtNode[] } | undefined {
+	const v = s.verify;
+	if (!v) return undefined;
+	dhtPrune(s);
+	const p = v.peers.get(toHex(peerId));
+	const failed = failedOf(v, peerId).map((k) => checkNode(s, k));
+	if (!p && !failed.length) return undefined;
+	return { until: p ? Math.min(p.until, s.now() + DHT_VERIFIED_MS - (s.clock() - p.at)) : null, failed };
+}
+
+/** Forgets that a peer is verified, with its tokens, and its failed checks (14.4). True if there was any of it. */
+export function dhtVerifyForget(s: DhtService, peerId: PeerId): boolean {
+	const v = s.verify;
+	if (!v) return false;
+	const failed = failedOf(v, peerId);
+	for (const key of failed) v.checks.failed.delete(key);
+	return v.peers.delete(toHex(peerId)) || failed.length > 0;
 }
 
 /** Does this contact pause after a failed check? Then it gets no `ping` either. */

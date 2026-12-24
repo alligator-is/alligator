@@ -20,7 +20,9 @@ package alligator
 import (
 	"context"
 	"errors"
+	"maps"
 	"math/rand/v2"
+	"slices"
 	"sync"
 	"time"
 )
@@ -215,6 +217,47 @@ func succeeded(m *manager, peer PeerID) {
 		b.timer.Stop()
 		delete(m.backoff, peer)
 	}
+}
+
+// attempts: what the node keeps about failed setups with a peer (VM8) and failed hole punchings
+// (VM7), each in a row.
+type attempts struct {
+	dial, punch int
+	addrs       [][]byte
+}
+
+// managerAttempts: failed attempts with a peer and the addresses tried, for access (14.4);
+// false without any.
+func managerAttempts(m *manager, peer PeerID) (attempts, bool) {
+	var a attempts
+	m.bmu.Lock()
+	b := m.backoff[peer]
+	if b != nil {
+		a.dial = b.failures
+		for _, h := range slices.Sorted(maps.Keys(b.hints)) {
+			a.addrs = append(a.addrs, []byte(h))
+		}
+	}
+	m.bmu.Unlock()
+	m.pmu.Lock()
+	w, waits := m.punchWaits[peer]
+	a.punch = w.Failures
+	m.pmu.Unlock()
+	return a, b != nil || waits
+}
+
+// managerForget forgets the failed attempts with a peer (deletion, 14.4); false without any.
+// The next one waits as after a first failure; a kept peer is set up again at once.
+func managerForget(m *manager, peer PeerID) bool {
+	if _, ok := managerAttempts(m, peer); !ok {
+		return false
+	}
+	succeeded(m, peer)
+	m.pmu.Lock()
+	PunchSucceeded(m.punchWaits, peer)
+	m.pmu.Unlock()
+	report(m, peer)
+	return true
 }
 
 // newHints: new hints lift a running waiting time, an address not known before or a newer

@@ -139,8 +139,8 @@ func DHTRunStatusOf(r *DHTRun) DHTRunStatus {
 	return DHTRunStatus{DHTStatus: s, State: r.state, Published: r.published}
 }
 
-// DHTForgetPeer forgets the contact with this peer ID, in the table and in dht.cache (14.4).
-// True if there was one.
+// DHTForgetPeer forgets the contact with this peer ID, in the table and in dht.cache, and its
+// checks (14.4). True if there was any of it.
 func DHTForgetPeer(r *DHTRun, peer PeerID) bool {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -151,11 +151,12 @@ func DHTForgetPeer(r *DHTRun, peer PeerID) bool {
 	return known
 }
 
-// DHTKnownPeer returns the contact with this peer ID in the table or in dht.cache (14.4).
+// DHTKnownPeer returns the contact with this peer ID in the table or in dht.cache (14.4),
+// replacements included.
 func DHTKnownPeer(r *DHTRun, peer PeerID) (DHTCached, bool) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	for _, c := range DHTCacheMerge(dhtContacts(r), r.cached, dhtNowMs(r.Service)) {
+	for _, c := range append(DHTCacheMerge(dhtContacts(r), r.cached, dhtNowMs(r.Service)), dhtInTable(r, true)...) {
 		if c.PeerID == peer {
 			return c, true
 		}
@@ -391,14 +392,23 @@ func dhtQuiet(s *DHTService, b DHTBucket, now int64) bool {
 	return !known || now-at >= DHTRefresh.Milliseconds()
 }
 
-func dhtContacts(r *DHTRun) []DHTCached {
+func dhtContacts(r *DHTRun) []DHTCached { return dhtInTable(r, false) }
+
+// dhtInTable returns the contacts of the table; spare: the replacements too.
+func dhtInTable(r *DHTRun, spare bool) []DHTCached {
 	s := r.Service
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	var out []DHTCached
-	for _, b := range s.table.Buckets {
-		for _, c := range b.Contacts {
+	add := func(list []DHTTableContact) {
+		for _, c := range list {
 			out = append(out, DHTCached{PeerID: c.Node.PeerID, IP: c.Node.IP, Port: c.Node.Port, Seen: c.LastSeen})
+		}
+	}
+	for _, b := range s.table.Buckets {
+		add(b.Contacts)
+		if spare {
+			add(b.Replacements)
 		}
 	}
 	return out

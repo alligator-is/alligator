@@ -366,6 +366,7 @@ export async function runNode(path: string, opts: RunOptions = {}): Promise<Runn
 		if (!peer) throw alligatorError("config", `no peer "${name}" under "peers" in node.json (alligator allow enters it)`);
 		return peer;
 	};
+	admin.manager = mgr; // for admin.privacy.*
 	// kept peers (VM18): `keep` in admin.peers, their state in admin.status
 	admin.kept = (peer) => managerKept(mgr, peer);
 	if (connect?.keep.length) admin.keep = () => managerKeepStatus(mgr).map((k) => ({ peer: peerIdText(k.peer), state: k.state, ...(k.retryInS !== undefined ? { retryInS: k.retryInS } : {}) }));
