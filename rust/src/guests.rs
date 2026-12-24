@@ -82,6 +82,12 @@ pub(crate) fn relay_reason(text: &str) -> Option<RelayRefusal> {
     .find(|r| r.to_string() == text)
 }
 
+/// How long a caller whose handshake failed waits for the end of its `node.relay.connect`, which
+/// says why (RF6). The relay gives the target as long as a handshake may take, so `not accepted`
+/// comes just after the own deadline. Not once something came from the target: then the relay did
+/// connect.
+pub(crate) const RELAY_REASON_WAIT: Duration = Duration::from_millis(500);
+
 /// What a caller knows about its `node.relay.connect` when the setup failed.
 pub(crate) enum Relaying {
     /// not open yet

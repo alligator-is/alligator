@@ -88,6 +88,21 @@ func relayRefusal(relay *RPCConn, err error) error {
 	return nil
 }
 
+// relayReasonWait: how long a caller whose handshake failed waits for the end of its
+// node.relay.connect, which says why (RF6). The relay gives the target as long as a handshake may
+// take, so "not accepted" comes just after the own deadline. Not once something came from the
+// target: then the relay did connect.
+const relayReasonWait = 500 * time.Millisecond
+
+// lateError is streamError after at most relayReasonWait for the end of the call; if it does not
+// come, the call is cancelled.
+func lateError(ctx context.Context, s *Stream) error {
+	ctx, cancel := context.WithTimeout(ctx, relayReasonWait)
+	defer cancel()
+	streamFinal(ctx, s)
+	return streamError(s)
+}
+
 // streamError is what an own call has ended with so far; nil while it runs or if it ended well.
 func streamError(s *Stream) error {
 	s.c.mu.Lock()

@@ -318,6 +318,89 @@ async fn limits_of_a_guest_connection() {
     let _ = std::fs::remove_dir_all(dir);
 }
 
+/// Connects over a relay that lets `item` through from the target at once and ends the call with
+/// `not accepted` after this time; gives the error and how long it took.
+async fn late_relay(item: Option<Vec<u8>>, after: Duration) -> (Option<TransportError>, Duration) {
+    let open = Arc::new(()); // one more while a call runs at the relay
+    let open2 = open.clone();
+    let connect = ServiceMethod {
+        name: "node.relay.connect".into(),
+        id: RELAY_CONNECT_ID,
+        describe: None,
+        handler: stream_handler(KIND_DUPLEX, move |_: Call, _i: Input, o: Output| {
+            let (item, open) = (item.clone(), open2.clone());
+            async move {
+                let _open = open;
+                if let Some(b) = item {
+                    output_send(&o, Value::Bytes(b)).await?;
+                }
+                tokio::time::sleep(after).await;
+                Err(call_error(CODE_UNREACHABLE, Some("not accepted")))
+            }
+        }),
+    };
+    let (a, b) = tokio::io::duplex(64 * 1024);
+    let a = Mutex::new(Some(a));
+    let (caller, relay) = (hs(32, Some(peer(20))), hs(20, None));
+    let guests = Hello {
+        features: FEATURE_GUESTS,
+        ..Hello::default()
+    };
+    let (own, opts) = (Hello::default(), AcceptOptions::default());
+    let (c, r) = tokio::join!(
+        connect_hello_with(
+            || {
+                let a: BoxStream = Box::new(a.lock().unwrap().take().unwrap());
+                std::future::ready(Ok((a, None)))
+            },
+            &caller,
+            &own,
+        ),
+        accept_hello_stream(Box::new(b), None, &relay, &opts, &guests, |_| Ok(())),
+    );
+    let svc = create_service(vec![connect]).unwrap();
+    let _r = serve_rpc(r.unwrap(), Some(svc), RpcConfig::default());
+    let c = serve_rpc(c.unwrap(), None, RpcConfig::default());
+    let start = tokio::time::Instant::now();
+    let r = relay_connect(&c, &hs(32, Some(peer(0x31))), &Hello::default()).await;
+    let took = start.elapsed();
+    tokio::time::sleep(Duration::from_millis(50)).await;
+    assert_eq!(Arc::strong_count(&open), 2, "the call does not stay open");
+    (r.err(), took)
+}
+
+// The relay gives the target as long as a handshake may take, so its reason comes just after the
+// own deadline (RF6). The clock of tokio jumps on when all wait; nothing really takes long.
+#[tokio::test(start_paused = true)]
+async fn late_reason_of_a_relay() {
+    let ms = Duration::from_millis;
+    let absent = TransportError::Relay(RelayRefusal::Absent);
+    let nonsense = Some(vec![0, 1, 255]);
+    for (what, item, after, want, took) in [
+        ("in time", None, ms(9_000), &absent, ms(9_000)),
+        ("just after", None, ms(10_300), &absent, ms(10_300)),
+        (
+            "not at all",
+            None,
+            ms(3_600_000),
+            &TransportError::Handshake,
+            ms(10_500),
+        ),
+        (
+            "the target did answer",
+            nonsense,
+            ms(300),
+            &TransportError::Handshake,
+            ms(0),
+        ),
+    ] {
+        let (e, t) = late_relay(item, after).await;
+        assert_eq!(e.as_ref(), Some(want), "{what}");
+        // the timers count in whole milliseconds
+        assert!(t >= took && t < took + ms(20), "{what}: {t:?}");
+    }
+}
+
 fn invite_config() -> InviteConfig {
     InviteConfig {
         groups: vec!["chat".into()],
