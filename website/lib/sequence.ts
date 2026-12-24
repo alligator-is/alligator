@@ -25,10 +25,10 @@
  */
 
 /** A frame or connection from one side to another (indexes into the sides). */
-type Arrow = { from: number; to: number; both: boolean; label: string }
+export type Arrow = { from: number; to: number; both: boolean; label: string }
 /** One line of a sketch: its arrows and note, or a break. */
-type Row = { arrows: Arrow[]; note?: string } | { break: string }
-type Sketch = { sides: string[]; rows: Row[] }
+export type Row = { arrows: Arrow[]; note?: string } | { break: string }
+export type Sketch = { sides: string[]; rows: Row[] }
 
 const RIGHT = /^(\S.*?)\s+─+▶\s*(?:\((.*)\))?$/
 const LEFT = /^\s*◀─+\s+(\S.*?)(?:\s+\((.*)\))?$/
@@ -165,8 +165,11 @@ function rowHtml(row: Row, sides: string[]): string {
 /** A sequence sketch as a figure, or nothing if `text` is not one (it then stays a code block). */
 export function sequenceHtml(text: string): string | undefined {
 	const sketch = parsePair(text) ?? parseLifelines(text)
-	if (!sketch) return undefined
-	const { sides, rows } = sketch
+	return sketch && sketchHtml(sketch)
+}
+
+/** A sketch given as data, e.g. the one of a tutorial, as a figure. */
+export function sketchHtml({ sides, rows }: Sketch): string {
 	const lanes = sides.length - 1
 	// A side between two others stands on its lifeline, the right edge of the lane before it.
 	const inner = (k: number) => (k + 1 < lanes ? `<div class="seq-side seq-inner">${escape(sides[k + 1]!)}</div>` : "")

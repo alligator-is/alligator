@@ -181,7 +181,46 @@ export const de: Dict = {
 			go: "Go 1.27 oder neuer. `go get alligator.is/go` geht schon jetzt: Es holt das Modul aus dem Repository.",
 			rust: "Rust 1.89 oder neuer. Vor der ersten Veröffentlichung holt `cargo add` das Crate aus dem Repository.",
 		},
-		terminals: "Befehle laufen in einem Terminal; die Beschriftung jedes Blocks sagt, in welchem (Terminal 1 führt den Knoten aus, Terminal 2 spricht mit ihm). Unter Windows nimmst du PowerShell; in Git Bash zuerst `export MSYS_NO_PATHCONV=1`, sonst macht es aus Adressen wie `/ip4/…` Dateipfade. `root init` fragt nach einer Passphrase, die den Root-Schlüssel verschlüsselt; Skripte setzen sie in `ALLIGATOR_PASSPHRASE`. Der Befehl antwortet auf deutschen Systemen deutsch, sonst englisch; die Ausgaben hier sind englisch, mit `--lang en` oder `ALLIGATOR_LANG=en` bekommst du dieselben (Rückfragen beantwortest du dann mit `y` statt `j`).",
+		groups: {
+			start: { title: "Einstieg", text: "Ohne eine Zeile Code, nur mit dem Befehl `alligator`: Hier lernst du Knoten, Root und Token kennen. Fang hier an." },
+			languages: { title: "Eigene Methoden", text: "Dieselben zwei Methoden in drei Sprachen. Nimm die, die du kennst; eine reicht." },
+			more: { title: "Mehr können", text: "Streams, Einladungen, mehrere Services, Lastverteilung und der Browser. Jede Anleitung sagt oben, worauf sie aufbaut." },
+			run: { title: "Betreiben", text: "Einen Service auf einen Server bringen: zuerst mit Docker, dann mehrfach mit Kubernetes." },
+		},
+		stepCount: "{n} Schritte",
+		goal: "Am Ende hast du",
+		sketchTitle: "Wer mit wem spricht",
+		sketchText: "Was in dieser Anleitung über das Netz geht, von oben nach unten. Die Namen in den Kästchen sind die Nachrichten des Protokolls: CALL ruft eine Methode auf, NOTIFY ebenso, aber ohne Antwort, ITEM ist ein Teil eines Streams, DONE das Ergebnis, ERROR ein Fehler mit seinem Code.",
+		tipsTitle: "Gut zu wissen",
+		tips: [
+			"Jeder Block sagt, in welchem Terminal er läuft, und jedes Terminal hat seine Farbe: Terminal 1 führt meist den Knoten aus, Terminal 2 spricht mit ihm. Blöcke „Ausgabe“ zeigen, was erscheinen sollte; die tippst du nicht ab.",
+			"Wo `<peer-id>` oder `…` steht, setzt du deine Werte ein: Peer-IDs, Tickets und Tokens sind auf deinem Rechner andere.",
+			"Unter Windows nimmst du PowerShell. In Git Bash zuerst `export MSYS_NO_PATHCONV=1`, sonst macht es aus Adressen wie `/ip4/…` Dateipfade.",
+			"`root init` fragt nach einer Passphrase, die den Root-Schlüssel verschlüsselt; Skripte setzen sie in `ALLIGATOR_PASSPHRASE`.",
+			"Der Befehl antwortet auf deutschen Systemen deutsch, sonst englisch. Die Ausgaben hier sind englisch; mit `--lang en` oder `ALLIGATOR_LANG=en` bekommst du dieselben (Rückfragen beantwortest du dann mit `y` statt `j`).",
+		],
+		termsLabel: "Begriffe: {terms}",
+		terms: {
+			node: { name: "Knoten", text: "Ein Programm, das Methoden anbietet und Aufrufe annimmt: auf deinem Rechner, einem Server oder einem anderen Gerät. Jeder Knoten hat einen eigenen geheimen Schlüssel (`node.seed`)." },
+			method: { name: "Methode", text: "Eine Funktion, die ein Knoten über das Netz anbietet, mit einem Namen wie `admin.status` oder `greeter.hello`. Wer sie aufrufen darf, entscheiden Tokens." },
+			root: { name: "Root", text: "Dein Hauptschlüssel, verschlüsselt mit einer Passphrase. Er unterschreibt Tokens, und Knoten, die ihm vertrauen, nehmen sie an. Er bleibt bei dir und muss nie auf einen Server." },
+			token: { name: "Token", text: "Eine vom Root unterschriebene Erlaubnis: welche Peer-ID welche Methoden aufrufen darf und wie lange. Liegt als Datei bei dem, der aufruft, oder als Text `alt1…`." },
+			appKey: { name: "App-Key", text: "Trennt dein Netz von anderen: Nur Knoten mit demselben App-Key sprechen miteinander, ein Token allein reicht nicht." },
+			peerId: { name: "Peer-ID", text: "Die Kennung eines Knotens oder Geräts, berechnet aus seinem geheimen Schlüssel. Rechte gehören immer zu einer Peer-ID; ein neuer Schlüssel ist eine neue Peer-ID." },
+			ticket: { name: "Ticket", text: "Ein Text `alg1…` oder QR-Code mit Peer-ID und Adressen eines Knotens: wer er ist und wo er erreichbar ist. Rechte enthält es keine." },
+			multiaddr: { name: "Multiaddr", text: "Eine Adresse als Pfad: `/ip4/127.0.0.1/tcp/4100` ist die IP-Adresse 127.0.0.1 mit dem TCP-Port 4100. Ein `/ws` am Ende heißt WebSocket." },
+			group: { name: "Gruppe", text: "Ein Name für mehrere Rechte, zum Beispiel `users`. Ein Token nennt nur die Gruppe; was sie erlaubt, steht beim Knoten in `access.datalog`." },
+			invitation: { name: "Einladung", text: "Ein Text `ali1…`, QR-Code oder Link mit einem Einmal-Code. Wer sie einlöst, bekommt ein Token für die Gruppen der Einladung, ohne dass du Dateien kopierst." },
+			relay: { name: "Relay", text: "Ein Knoten mit öffentlicher Adresse, über den zwei Geräte verbinden, die einander nicht direkt erreichen, etwa hinter Routern. Lesen kann das Relay nichts: Die Verbindung bleibt Ende-zu-Ende verschlüsselt." },
+			service: { name: "Service", text: "Dein Programm, angelegt mit `alligator new service`: Es startet einen Knoten mit deinen Methoden. Seine Einstellungen liegen in einem eigenen Ordner." },
+			network: { name: "Netz", text: "Die Knoten, die demselben Root vertrauen und denselben App-Key haben. `alligator new` legt das Netz `dev` für deinen Rechner an; für Server legst du ein eigenes an, etwa `prod`." },
+			stream: { name: "Stream", text: "Ein Aufruf, bei dem zwischen Anfrage und Ergebnis Items fließen: vom Knoten zu dir (Source), von dir zum Knoten (Sink) oder in beide Richtungen (Duplex)." },
+			schema: { name: "Schema", text: "Die Beschreibung der Argumente und des Ergebnisses einer Methode. Der Knoten prüft jeden Aufruf daran und lehnt falsche mit 400 ab, bevor dein Code läuft." },
+			errorCode: { name: "Fehlercode", text: "Eine Zahl wie bei HTTP: 400 falsche Argumente, 403 nicht erlaubt, 404 unbekannte Methode, 499 abgebrochen, 504 keine Antwort in der Zeit. Ab 1000 sind es deine eigenen." },
+		},
+		prev: "Vorherige Anleitung",
+		next: "Nächste Anleitung",
+		pagerLabel: "Weitere Anleitungen",
 		steps: "Schritt für Schritt",
 		test: "Ausprobieren",
 		stop: "Beenden und aufräumen",
@@ -194,6 +233,16 @@ export const de: Dict = {
 			"first-node": {
 				title: "Dein erster Knoten",
 				summary: "Einen Root und einen Knoten anlegen, ihn starten und ein zweites Gerät darauf zugreifen lassen.",
+				goal: "Einen laufenden Knoten, der nur Peers mit einem Token von deinem Root hereinlässt, und ein zweites Gerät, das genau eine Methode aufrufen darf.",
+				sides: ["Root", "Knoten", "Zweites Gerät"],
+				notes: [
+					"steht in node.json: Der Knoten vertraut ihm",
+					"darf 7 Tage lang admin.status aufrufen",
+					"mit Token und App-Key",
+					"erlaubt",
+					"",
+					"nicht im Token: abgelehnt",
+				],
 				intro: "Ein Knoten bietet seinen Peers Methoden an. Der Root ist dein Hauptschlüssel: Knoten vertrauen ihm, und die Tokens, die er signiert, entscheiden, wer was aufrufen darf. Hier legst du beides mit dem Befehl alligator an, startest den Knoten, schaust ihn an und lässt ein zweites Gerät herein.",
 				needs: ["Den Befehl `alligator`, sonst nichts: Dieser Knoten hat nur seine eingebauten Methoden."],
 				steps: [
@@ -207,7 +256,7 @@ export const de: Dict = {
 					},
 					{
 						title: "node.json ansehen und prüfen",
-						text: "`mode: closed` lässt nur Peers mit einem gültigen Token von einem der `roots` herein. `listen` enthält die Adressen als Multiaddr; 127.0.0.1 hält den Knoten auf diesem Rechner. `node check` meldet alle Fehler auf einmal.",
+						text: "`mode: closed` lässt nur Peers mit einem gültigen Token von einem der `roots` herein. `listen` sagt, wo der Knoten lauscht; 127.0.0.1 heißt: nur für diesen Rechner. `node check` meldet alle Fehler auf einmal.",
 					},
 					{
 						title: "Den Knoten starten",
@@ -244,6 +293,9 @@ export const de: Dict = {
 			"methods-typescript": {
 				title: "Methoden in TypeScript",
 				summary: "Methoden und einen Stream in TypeScript schreiben, von einem Knoten anbieten lassen, aufrufen und testen.",
+				goal: "Einen Service in TypeScript mit einer Methode und einem Stream, den du von der Kommandozeile aufrufst und mit einem automatischen Test prüfst.",
+				sides: ["Befehl alligator", "Dein Service"],
+				notes: ["", "ein Aufruf, eine Antwort", "", "eine Source: Items …", "… dann das Ergebnis", "", "passt nicht zum Schema: Dein Code läuft gar nicht erst"],
 				intro: "Methoden sind einfache Funktionen mit einem Namen, einer Nummer und einer Beschreibung ihrer Argumente. `alligator new service` schreibt ein Programm, das einen Knoten mit deinen Methoden startet; Node.js führt die TypeScript-Dateien direkt aus, ein Build-Schritt ist nicht nötig.",
 				needs: ["Den Befehl `alligator`.", "Node.js 24.12 oder neuer und die TypeScript-Bibliothek."],
 				steps: [
@@ -282,6 +334,9 @@ export const de: Dict = {
 			"methods-go": {
 				title: "Methoden in Go",
 				summary: "Ein Knoten in Go mit eigenen Methoden und Fehlercodes, aufgerufen mit dem Befehl und getestet mit go test.",
+				goal: "Ein Go-Programm, das als Knoten zwei Methoden mit eigenem Fehlercode anbietet, aufgerufen von der Kommandozeile und geprüft mit `go test`.",
+				sides: ["Befehl alligator", "Dein Go-Programm"],
+				notes: ["", "", "", "dein eigener Fehlercode", "", "vom Schema, bevor dein Handler läuft"],
 				intro: "In Go ist dein Programm der Knoten: Es lädt node.json und bietet eine Liste von Methoden an, jede ein Handler, der einen Context und die Anfrage bekommt.",
 				needs: ["Den Befehl `alligator`.", "Go 1.27 oder neuer."],
 				steps: [
@@ -308,6 +363,9 @@ export const de: Dict = {
 			"methods-rust": {
 				title: "Methoden in Rust",
 				summary: "Ein Knoten in Rust auf Tokio mit eigenen Methoden und Fehlercodes, aufgerufen mit dem Befehl und getestet mit cargo test.",
+				goal: "Ein Rust-Programm, das als Knoten zwei Methoden mit eigenem Fehlercode anbietet, aufgerufen von der Kommandozeile und geprüft mit `cargo test`.",
+				sides: ["Befehl alligator", "Dein Rust-Programm"],
+				notes: ["", "", "", "dein eigener Fehlercode", "", "vom Schema, bevor dein Handler läuft"],
 				intro: "In Rust ist dein Programm der Knoten: Das Crate alligator-is (im Code `alligator`) lädt node.json und bietet deine Methoden mit asynchronen Handlern an.",
 				needs: ["Den Befehl `alligator`.", "Rust 1.89 oder neuer."],
 				steps: [
@@ -337,7 +395,22 @@ export const de: Dict = {
 			streams: {
 				title: "Streams",
 				summary: "Aufruf, Notify, Source, Sink und Duplex: je eine Methode jeder Art, aufgerufen von der Kommandozeile, mit Abbruch, Zeitlimit und Credits.",
-				intro: "Jeder Aufruf hat Argumente und ein Ergebnis und optional einen Strom von Items hinein, hinaus oder in beide Richtungen. Credits verhindern, dass ein schneller Sender einen langsamen Empfänger überflutet; ein Aufruf lässt sich abbrechen und hat ein Zeitlimit.",
+				goal: "Je eine Methode jeder Art (Aufruf, Notify, Source, Sink, Duplex) und ein Gefühl dafür, wie Abbruch, Zeitlimit und Credits wirken.",
+				sides: ["Befehl alligator", "Dein Service"],
+				notes: [
+					"Notify: keine Antwort",
+					"",
+					"Source: Der Knoten sendet …",
+					"… dann das Ergebnis",
+					"",
+					"Sink: Du sendest …",
+					"… der Knoten antwortet am Ende",
+					"",
+					"Duplex: Beide senden",
+					"",
+					"Strg+C bricht den Aufruf ab",
+				],
+				intro: "Jeder Aufruf hat Argumente und ein Ergebnis. Ein Stream schickt dazwischen Items: vom Knoten zu dir, von dir zum Knoten oder in beide Richtungen. Credits sorgen dafür, dass ein schneller Sender einen langsamen Empfänger nicht überflutet; jeder Aufruf lässt sich abbrechen und hat ein Zeitlimit.",
 				needs: ["Den Befehl `alligator`.", "Node.js 24.12 oder neuer und die TypeScript-Bibliothek."],
 				steps: [
 					{
@@ -383,6 +456,18 @@ export const de: Dict = {
 			invitations: {
 				title: "Einladungen",
 				summary: "Einem anderen Gerät Rechte mit einer Einladung geben statt Tokens zu kopieren, sie mit einer Zahl bestätigen und widerrufen.",
+				goal: "Einen Laptop, der deinen Service aufrufen darf, ohne dass du eine Datei kopiert hast, eine Einladung, die über ein Relay auch hinter Routern funktioniert, und den Widerruf.",
+				sides: ["Du (Terminal 2)", "Service greeter", "Laptop (Terminal 3)"],
+				notes: [
+					"Einladung mit Einmal-Code",
+					"als Text, QR-Code oder Link",
+					"löst die Einladung ein",
+					"Beide zeigen dieselbe Zahl",
+					"Die Zahl stimmt",
+					"Token für die Gruppe users",
+					"erlaubt über die Gruppe users",
+					"",
+				],
 				intro: "Eine Einladung (`ali1…`, auch als QR-Code oder Link `alligator://invite/…`) enthält einen Einmal-Code. Das Gerät, das sie einlöst, bekommt die Rechte der gewählten Gruppen; mit `--confirm` zeigen beide Seiten eine Zahl zum Vergleichen.",
 				needs: ["Den Befehl `alligator`.", "Das Projekt `my-stack` aus „Erste Schritte“ mit dem Service `greeter`, in einer der drei Sprachen."],
 				steps: [
@@ -433,6 +518,9 @@ export const de: Dict = {
 			"several-services": {
 				title: "Mehrere Services in einem Projekt",
 				summary: "Einen Service einen anderen aufrufen lassen: mit einem Befehl erlauben, beim Namen aufrufen, wieder zurücknehmen.",
+				goal: "Zwei Services, von denen genau einer den anderen aufrufen darf, beim Namen und mit einem Token, das du verlängern und zurücknehmen kannst.",
+				sides: ["Du", "guests", "greeter"],
+				notes: ["Token: guests darf greeter.* aufrufen", "", "beim Namen, mit dem Token", "", "", "", "nicht in die andere Richtung"],
 				intro: "Die Services eines Projekts dürfen einander nicht einfach aufrufen. Du erlaubst jedes Paar mit einem Befehl. Bricht jemand in einen Service ein, kommt er so nur an die Services, die dieser aufrufen durfte. Hier fragt ein neuer Service `guests` den `greeter` aus „Erste Schritte“.",
 				needs: [
 					"Den Befehl `alligator` und das Projekt `my-stack` aus „Erste Schritte“ mit dem Service `greeter`, in einer beliebigen Sprache.",
@@ -499,6 +587,9 @@ export const de: Dict = {
 			docker: {
 				title: "Ein Service in Docker",
 				summary: "Einen Service als Container bauen, starten und einem anderen Rechner den Aufruf erlauben.",
+				goal: "Einen Service als Docker-Container, dessen Schlüssel außerhalb des Images liegt, und einen anderen Rechner, der genau seine Methoden aufrufen darf.",
+				sides: ["Root prod", "Aufrufer", "Container greeter"],
+				notes: ["darf greeter.* aufrufen, höchstens 90 Tage", "über Port 4100", "", "", "nicht im Token"],
 				intro: "Ein Service braucht zum Laufen zwei Dinge: sein Programm und den Ordner mit seinen Einstellungen. Das Programm kommt in ein Docker-Image, den Ordner bindest du von außen ein. So steckt nie ein Schlüssel im Image, und du kannst dasselbe Image in jedem Netz benutzen.",
 				needs: [
 					"Den Befehl `alligator` und Docker.",
@@ -557,6 +648,9 @@ export const de: Dict = {
 			kubernetes: {
 				title: "Mehrere Instanzen in Kubernetes",
 				summary: "Einen Service mehrfach hinter einer Adresse betreiben und automatisch skalieren.",
+				goal: "Einen Service in mehreren Instanzen hinter einer Adresse, der mit der Last wächst und ohne Unterbrechung eine neue Version bekommt.",
+				sides: ["Aufrufer", "Load Balancer", "Instanz 1", "Instanz 2"],
+				notes: ["eine Adresse, eine Peer-ID", "", "nächste Verbindung", "landet vielleicht bei einer anderen Instanz", "derselbe Schlüssel, dieselbe Antwort"],
 				intro: "Alle Instanzen teilen sich einen Schlüssel. Nach außen sind sie dadurch ein einziger Knoten mit einer Peer-ID und einer Adresse, und Kubernetes darf Instanzen starten und beenden, wie es will. Das passt für Services, die nichts bei sich speichern, zum Beispiel zum Umwandeln oder Rechnen.",
 				needs: [
 					"Die Anleitung „Ein Service in Docker“: das Netz `prod`, den Schlüssel in `networks/prod/greeter` und das Token des Aufrufers.",
@@ -626,7 +720,10 @@ export const de: Dict = {
 			"load-balancing": {
 				title: "Lastverteilung",
 				summary: "Drei Knoten bieten dieselbe Methode an; Aufrufe gehen an den mit dem meisten Platz, an eine Gruppe oder an eine Zone.",
-				intro: "Knoten können ihre Last melden. Ein verteilter Aufruf wählt einen Anbieter nach Last und danach, was der Aufruf braucht (must, should, important), und lässt sich auf Gruppen und Zonen wie `zone:ch` beschränken.",
+				goal: "Drei Knoten mit derselben Methode und Aufrufe, die an den freiesten gehen, sich auf eine Zone beschränken lassen und den Ausfall eines Knotens überstehen.",
+				sides: ["Aufrufer", "a", "b", "c"],
+				notes: ["a hat am meisten Platz", "", "mit --group zone:de: nur c", "", "a fällt aus", "b übernimmt", ""],
+				intro: "Knoten können melden, wie ausgelastet sie sind. Ein Aufruf, den mehrere Knoten annehmen könnten, geht dann an den mit dem meisten Platz. Du kannst dazu sagen, was der Aufruf braucht, etwa eine GPU, und ihn auf eine Gruppe von Knoten beschränken, zum Beispiel auf eine Zone wie `zone:ch`.",
 				needs: ["Den Befehl `alligator`.", "Node.js 24.12 oder neuer und die TypeScript-Bibliothek."],
 				steps: [
 					{
@@ -656,7 +753,7 @@ export const de: Dict = {
 					},
 					{
 						title: "Sagen, was der Aufruf braucht",
-						text: "`must` filtert Knoten aus, `should` reiht sie, `important` gewichtet, worauf es ankommt. Hier hat kein Knoten eine GPU, also wird der Aufruf abgelehnt.",
+						text: "`must` nennt, was ein Knoten haben muss, `should`, was besser wäre, und `important`, was beim Vergleich am meisten zählt. Hier hat kein Knoten eine GPU, also findet sich kein Anbieter (503).",
 					},
 					{
 						title: "Die Wahl auf eine Zone beschränken",
@@ -673,7 +770,10 @@ export const de: Dict = {
 			browser: {
 				title: "Im Browser über WebSocket",
 				summary: "Eine statische Webseite verbindet sich mit einem Knoten und ruft seine Methoden auf, auch Streams.",
-				intro: "Die TypeScript-Bibliothek läuft auch im Browser. Eine Seite verbindet sich über WebSocket mit einem Ticket und einem Token; sie hält keinen Root-Schlüssel. Ein Knoten hinter https braucht `/tls/ws` oder einen Reverse Proxy mit TLS.",
+				goal: "Eine Webseite, die sich über WebSocket mit deinem Knoten verbindet, seine Methoden aufruft und einen Stream abbricht, ohne je einen Root-Schlüssel zu sehen.",
+				sides: ["Webserver", "Seite im Browser", "Knoten"],
+				notes: ["nur die Seite, keine Schlüssel", "mit Ticket und Token", "", "", "", "", "Cancel bricht ab"],
+				intro: "Die TypeScript-Bibliothek läuft auch im Browser. Eine Seite verbindet sich über WebSocket mit einem Ticket und einem Token; einen Root-Schlüssel hat sie nie. Liegt die Seite auf https, muss auch der Knoten verschlüsselt erreichbar sein: über eine Adresse mit `/tls/ws` oder hinter einem Reverse Proxy mit TLS.",
 				needs: ["Den Befehl `alligator`.", "Node.js 24.12 oder neuer, git, Python (oder einen anderen statischen Webserver) und einen Browser."],
 				steps: [
 					{

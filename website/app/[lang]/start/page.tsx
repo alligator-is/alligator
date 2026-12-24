@@ -56,7 +56,7 @@ export default async function Start({ params }: Props) {
 
 			<h2>{t.projectTitle}</h2>
 			{p(t.projectText)}
-			<CodeBlock label={terminal(1)} lang="shell" code={STEPS.project} {...copy} />
+			<CodeBlock label={terminal(1)} terminal={1} lang="shell" code={STEPS.project} {...copy} />
 			{p(t.projectRoot)}
 
 			<h2>{t.serviceTitle}</h2>
@@ -69,7 +69,7 @@ export default async function Start({ params }: Props) {
 					name: s.name,
 					panel: (
 						<>
-							<CodeBlock label={terminal(1)} lang="shell" code={s.create} {...copy} />
+							<CodeBlock label={terminal(1)} terminal={1} lang="shell" code={s.create} {...copy} />
 							{s.id === "ts" && (
 								<div className="note">
 									{p(t.tsNotYet)}
@@ -87,19 +87,19 @@ export default async function Start({ params }: Props) {
 
 			<h2>{t.runTitle}</h2>
 			{p(t.runText)}
-			<CodeBlock label={terminal(1)} lang="shell" code={STEPS.run} {...copy} />
-			<CodeBlock label={t.output} code={STEPS.running} {...copy} />
+			<CodeBlock label={terminal(1)} terminal={1} lang="shell" code={STEPS.run} {...copy} />
+			<CodeBlock label={t.output} output code={STEPS.running} {...copy} />
 			{p(t.runKey)}
 
 			<h2>{t.callTitle}</h2>
 			{p(t.callText)}
-			<CodeBlock label={terminal(2)} lang="shell" code={STEPS.call} {...copy} />
-			<CodeBlock label={t.output} code={STEPS.callOutput} {...copy} />
+			<CodeBlock label={terminal(2)} terminal={2} lang="shell" code={STEPS.call} {...copy} />
+			<CodeBlock label={t.output} output code={STEPS.callOutput} {...copy} />
 			{p(t.connectText)}
-			<CodeBlock label={terminal(2)} lang="shell" code={STEPS.connect} {...copy} />
+			<CodeBlock label={terminal(2)} terminal={2} lang="shell" code={STEPS.connect} {...copy} />
 			{p(t.wrongText)}
-			<CodeBlock label={terminal(2)} lang="shell" code={STEPS.wrong} {...copy} />
-			<CodeBlock label={t.output} code={STEPS.wrongOutput} {...copy} />
+			<CodeBlock label={terminal(2)} terminal={2} lang="shell" code={STEPS.wrong} {...copy} />
+			<CodeBlock label={t.output} output code={STEPS.wrongOutput} {...copy} />
 			<h3>{t.appTitle}</h3>
 			<ol>
 				{t.appSteps.map((s) => (
@@ -113,14 +113,14 @@ export default async function Start({ params }: Props) {
 			{p(t.addText)}
 			<Tabs group="code" label={t.language} panels={list.map((s) => ({ id: s.id, name: s.name, panel: <CodeBlock label={s.file} lang={langOf(s.file)} code={s.add} {...copy} /> }))} />
 			{p(t.addSaved)}
-			<CodeBlock label={terminal(1)} lang="shell" code={STEPS.restarted} {...copy} />
-			<CodeBlock label={terminal(2)} lang="shell" code={STEPS.callAdded} {...copy} />
-			<CodeBlock label={t.output} code={STEPS.callAddedOutput} {...copy} />
+			<CodeBlock label={terminal(1)} terminal={1} lang="shell" code={STEPS.restarted} {...copy} />
+			<CodeBlock label={terminal(2)} terminal={2} lang="shell" code={STEPS.callAdded} {...copy} />
+			<CodeBlock label={t.output} output code={STEPS.callAddedOutput} {...copy} />
 			{p(t.idText)}
 
 			<h2>{t.testTitle}</h2>
 			{p(t.testText)}
-			<Tabs group="code" label={t.language} panels={list.map((s) => ({ id: s.id, name: s.name, panel: <CodeBlock label={terminal(2)} lang="shell" code={s.test} {...copy} /> }))} />
+			<Tabs group="code" label={t.language} panels={list.map((s) => ({ id: s.id, name: s.name, panel: <CodeBlock label={terminal(2)} terminal={2} lang="shell" code={s.test} {...copy} /> }))} />
 
 			<h2>{t.nextTitle}</h2>
 			<ul>

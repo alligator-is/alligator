@@ -181,7 +181,46 @@ export const en = {
 			go: "Go 1.27 or newer. `go get alligator.is/go` already works: it takes the module from the repository.",
 			rust: "Rust 1.89 or newer. Before the first release, `cargo add` takes the crate from the repository.",
 		},
-		terminals: "Commands run in a terminal; the label of each block says in which one (Terminal 1 runs the node, Terminal 2 talks to it). On Windows use PowerShell; in Git Bash run `export MSYS_NO_PATHCONV=1` first, otherwise it turns addresses like `/ip4/…` into file paths. `root init` asks for a passphrase that encrypts the root key; scripts can set it in `ALLIGATOR_PASSPHRASE`. The command speaks German on German systems and English everywhere else; the outputs here are English, `--lang en` or `ALLIGATOR_LANG=en` gives the same.",
+		groups: {
+			start: { title: "Getting started", text: "No code, just the command `alligator`: this is where you meet nodes, roots and tokens. Start here." },
+			languages: { title: "Your own methods", text: "The same two methods in three languages. Pick the one you know; one is enough." },
+			more: { title: "Doing more", text: "Streams, invitations, several services, load balancing and the browser. Each tutorial says at the top what it builds on." },
+			run: { title: "Running it", text: "Bring a service to a server: first with Docker, then many times over with Kubernetes." },
+		},
+		stepCount: "{n} steps",
+		goal: "At the end you have",
+		sketchTitle: "Who talks to whom",
+		sketchText: "What goes over the network in this tutorial, from top to bottom. The names in the boxes are the protocol's messages: CALL calls a method, NOTIFY does too but gets no answer, ITEM is one part of a stream, DONE the result, ERROR an error with its code.",
+		tipsTitle: "Good to know",
+		tips: [
+			"Each block says which terminal it runs in, and each terminal has its colour: Terminal 1 usually runs the node, Terminal 2 talks to it. Blocks labelled “Output” show what should appear; you don't type them.",
+			"Where it says `<peer-id>` or `…`, use your own values: peer IDs, tickets and tokens differ on your computer.",
+			"On Windows use PowerShell. In Git Bash run `export MSYS_NO_PATHCONV=1` first, otherwise it turns addresses like `/ip4/…` into file paths.",
+			"`root init` asks for a passphrase that encrypts the root key; scripts can set it in `ALLIGATOR_PASSPHRASE`.",
+			"The command speaks German on German systems and English everywhere else; the outputs here are English, `--lang en` or `ALLIGATOR_LANG=en` gives the same.",
+		],
+		termsLabel: "Terms: {terms}",
+		terms: {
+			node: { name: "Node", text: "A program that offers methods and takes calls: on your computer, a server or another device. Every node has its own secret key (`node.seed`)." },
+			method: { name: "Method", text: "A function a node offers over the network, with a name such as `admin.status` or `greeter.hello`. Tokens decide who may call it." },
+			root: { name: "Root", text: "Your master key, encrypted with a passphrase. It signs tokens, and nodes that trust it accept them. It stays with you and never has to go onto a server." },
+			token: { name: "Token", text: "A permission signed by the root: which peer ID may call which methods, and for how long. Kept as a file by whoever calls, or as text `alt1…`." },
+			appKey: { name: "App key", text: "Keeps your network apart from others: only nodes with the same app key talk to each other; a token alone is not enough." },
+			peerId: { name: "Peer ID", text: "The identifier of a node or device, computed from its secret key. Rights always belong to a peer ID; a new key is a new peer ID." },
+			ticket: { name: "Ticket", text: "A text `alg1…` or QR code with the peer ID and addresses of a node: who it is and where to reach it. It holds no rights." },
+			multiaddr: { name: "Multiaddr", text: "An address written as a path: `/ip4/127.0.0.1/tcp/4100` is the IP address 127.0.0.1 with TCP port 4100. A `/ws` at the end means WebSocket." },
+			group: { name: "Group", text: "A name for several rights, such as `users`. A token only names the group; what it allows is written at the node, in `access.datalog`." },
+			invitation: { name: "Invitation", text: "A text `ali1…`, QR code or link with a one-time code. Whoever redeems it gets a token for the invitation's groups, without you copying any files." },
+			relay: { name: "Relay", text: "A node with a public address through which two devices connect that cannot reach each other directly, for example behind routers. The relay can read nothing: the connection stays end-to-end encrypted." },
+			service: { name: "Service", text: "Your program, created with `alligator new service`: it starts a node with your methods. Its settings are in a folder of their own." },
+			network: { name: "Network", text: "The nodes that trust the same root and share the same app key. `alligator new` creates the network `dev` for your computer; for servers you create your own, such as `prod`." },
+			stream: { name: "Stream", text: "A call in which items flow between request and result: from the node to you (source), from you to the node (sink) or both ways (duplex)." },
+			schema: { name: "Schema", text: "The description of a method's arguments and result. The node checks every call against it and refuses wrong ones with 400 before your code runs." },
+			errorCode: { name: "Error code", text: "A number as in HTTP: 400 wrong arguments, 403 not allowed, 404 unknown method, 499 cancelled, 504 no answer in time. From 1000 on they are your own." },
+		},
+		prev: "Previous tutorial",
+		next: "Next tutorial",
+		pagerLabel: "More tutorials",
 		steps: "Step by step",
 		test: "Test it",
 		stop: "Stop and clean up",
@@ -194,6 +233,9 @@ export const en = {
 			"first-node": {
 				title: "Your first node",
 				summary: "Create a root, set up a node, start it, and let a second device call it.",
+				goal: "A running node that only lets in peers with a token from your root, and a second device that may call exactly one method.",
+				sides: ["Root", "Node", "Second device"],
+				notes: ["in node.json: the node trusts it", "may call admin.status for 7 days", "with token and app key", "allowed", "", "not in the token: refused"],
 				intro: "A node offers methods to its peers. The root is your master key: nodes trust it, and the tokens it signs decide who may call what. Here you set up both with the command alligator, start the node, look at it, and let a second device in.",
 				needs: ["The command `alligator`, nothing else: this node has only its built-in methods."],
 				steps: [
@@ -207,7 +249,7 @@ export const en = {
 					},
 					{
 						title: "Look at node.json and check it",
-						text: "`mode: closed` lets in only peers with a valid token from one of the `roots`. `listen` holds the addresses as multiaddrs; 127.0.0.1 keeps the node on this computer. `node check` reports all errors at once.",
+						text: "`mode: closed` lets in only peers with a valid token from one of the `roots`. `listen` says where the node listens; 127.0.0.1 means: only for this computer. `node check` reports all errors at once.",
 					},
 					{
 						title: "Start the node",
@@ -244,6 +286,9 @@ export const en = {
 			"methods-typescript": {
 				title: "Methods in TypeScript",
 				summary: "Write methods and a stream in TypeScript, let a node offer them, call and test them.",
+				goal: "A TypeScript service with a method and a stream that you call from the command line and check with an automated test.",
+				sides: ["Command alligator", "Your service"],
+				notes: ["", "one call, one answer", "", "a source: items …", "… then the result", "", "does not fit the schema: your code does not even run"],
 				intro: "Methods are plain functions with a name, a number and a description of their arguments. `alligator new service` writes a program that starts a node with your methods; Node.js runs the TypeScript files as they are, no build step is needed.",
 				needs: ["The command `alligator`.", "Node.js 24.12 or newer and the TypeScript library."],
 				steps: [
@@ -282,6 +327,9 @@ export const en = {
 			"methods-go": {
 				title: "Methods in Go",
 				summary: "A node in Go with your own methods and error codes, called by the command and tested with go test.",
+				goal: "A Go program that offers two methods with an error code of its own as a node, called from the command line and tested with `go test`.",
+				sides: ["Command alligator", "Your Go program"],
+				notes: ["", "", "", "your own error code", "", "from the schema, before your handler runs"],
 				intro: "In Go your program is the node: it loads node.json and offers a list of methods, each a handler that takes a context and the request.",
 				needs: ["The command `alligator`.", "Go 1.27 or newer."],
 				steps: [
@@ -308,6 +356,9 @@ export const en = {
 			"methods-rust": {
 				title: "Methods in Rust",
 				summary: "A node in Rust on Tokio with your own methods and error codes, called by the command and tested with cargo test.",
+				goal: "A Rust program that offers two methods with an error code of its own as a node, called from the command line and tested with `cargo test`.",
+				sides: ["Command alligator", "Your Rust program"],
+				notes: ["", "", "", "your own error code", "", "from the schema, before your handler runs"],
 				intro: "In Rust your program is the node: the crate alligator-is (in code `alligator`) loads node.json and offers your methods with async handlers.",
 				needs: ["The command `alligator`.", "Rust 1.89 or newer."],
 				steps: [
@@ -337,7 +388,22 @@ export const en = {
 			streams: {
 				title: "Streams",
 				summary: "Call, notify, source, sink and duplex: one method of each kind, called from the command line, with cancel, timeout and credits.",
-				intro: "Every call has arguments and a result, and optionally a stream of items in or out, or both. Credits keep a fast sender from flooding a slow receiver; a call can be cancelled and has a timeout.",
+				goal: "One method of each kind (call, notify, source, sink, duplex), and a feel for how cancelling, timeouts and credits work.",
+				sides: ["Command alligator", "Your service"],
+				notes: [
+					"notify: no answer",
+					"",
+					"source: the node sends …",
+					"… then the result",
+					"",
+					"sink: you send …",
+					"… the node answers at the end",
+					"",
+					"duplex: both send",
+					"",
+					"Ctrl+C cancels the call",
+				],
+				intro: "Every call has arguments and a result. A stream sends items in between: from the node to you, from you to the node, or both ways. Credits keep a fast sender from flooding a slow receiver; every call can be cancelled and has a timeout.",
 				needs: ["The command `alligator`.", "Node.js 24.12 or newer and the TypeScript library."],
 				steps: [
 					{
@@ -380,6 +446,18 @@ export const en = {
 			invitations: {
 				title: "Invitations",
 				summary: "Give another device rights with an invitation instead of copying tokens, confirm it with a number, and revoke it.",
+				goal: "A laptop that may call your service without you copying a file, an invitation that also works behind routers through a relay, and revoking it.",
+				sides: ["You (Terminal 2)", "Service greeter", "Laptop (Terminal 3)"],
+				notes: [
+					"invitation with a one-time code",
+					"as text, QR code or link",
+					"redeems the invitation",
+					"both show the same number",
+					"the number matches",
+					"token for the group users",
+					"allowed through the group users",
+					"",
+				],
 				intro: "An invitation (`ali1…`, also as QR code or `alligator://invite/…` link) holds a one-time code. The device that redeems it gets the rights of the chosen groups; with `--confirm` both sides show a number to compare.",
 				needs: ["The command `alligator`.", "The project `my-stack` from “Get started” with the service `greeter`, in any of the three languages."],
 				steps: [
@@ -430,6 +508,9 @@ export const en = {
 			"several-services": {
 				title: "Several services in one project",
 				summary: "Let one service call another: allow it with one command, call it by its name, take it back.",
+				goal: "Two services of which exactly one may call the other, by name and with a token you can renew and take back.",
+				sides: ["You", "guests", "greeter"],
+				notes: ["token: guests may call greeter.*", "", "by name, with the token", "", "", "", "not the other way round"],
 				intro: "The services of a project may not simply call each other. You allow each pair with one command. If someone breaks into a service, they reach only the services it was allowed to call. Here a new service `guests` asks the `greeter` from “Get started”.",
 				needs: [
 					"The command `alligator` and the project `my-stack` from “Get started” with the service `greeter`, in any language.",
@@ -496,6 +577,9 @@ export const en = {
 			docker: {
 				title: "A service in Docker",
 				summary: "Build a service as a container, start it and allow another computer to call it.",
+				goal: "A service as a Docker container whose key lives outside the image, and another computer that may call exactly its methods.",
+				sides: ["Root prod", "Caller", "Container greeter"],
+				notes: ["may call greeter.*, at most 90 days", "over port 4100", "", "", "not in the token"],
 				intro: "A service needs two things to run: its program and the folder with its settings. The program goes into a Docker image, the folder is mounted from outside. That way no key is ever in the image, and you can use the same image in every network.",
 				needs: [
 					"The command `alligator` and Docker.",
@@ -554,6 +638,9 @@ export const en = {
 			kubernetes: {
 				title: "Several instances in Kubernetes",
 				summary: "Run a service several times behind one address and scale it automatically.",
+				goal: "A service in several instances behind one address that grows with the load and gets a new version without downtime.",
+				sides: ["Caller", "Load balancer", "Instance 1", "Instance 2"],
+				notes: ["one address, one peer ID", "", "next connection", "may land at another instance", "same key, same answer"],
 				intro: "All instances share one key. From outside they are therefore a single node with one peer ID and one address, and Kubernetes may start and stop instances as it likes. This suits services that store nothing themselves, for example for converting or computing.",
 				needs: [
 					"The tutorial “A service in Docker”: the network `prod`, the key in `networks/prod/greeter` and the caller's token.",
@@ -623,7 +710,10 @@ export const en = {
 			"load-balancing": {
 				title: "Load balancing",
 				summary: "Three nodes offer the same method; calls go to the one with the most room, to a group, or to a zone.",
-				intro: "Nodes can report their load. A distributed call picks a provider by load and by what the call needs (must, should, important), and can be limited to groups and zones such as `zone:ch`.",
+				goal: "Three nodes with the same method, and calls that go to the least busy one, can be limited to a zone and survive a node going down.",
+				sides: ["Caller", "a", "b", "c"],
+				notes: ["a has the most room", "", "with --group zone:de: only c", "", "a goes down", "b takes over", ""],
+				intro: "Nodes can report how busy they are. A call that several nodes could take then goes to the one with the most room. You can say what the call needs, such as a GPU, and limit it to a group of nodes, for example a zone like `zone:ch`.",
 				needs: ["The command `alligator`.", "Node.js 24.12 or newer and the TypeScript library."],
 				steps: [
 					{
@@ -653,7 +743,7 @@ export const en = {
 					},
 					{
 						title: "Say what the call needs",
-						text: "`must` filters nodes out, `should` ranks them, `important` weights what matters. No node here has a GPU, so the call is refused.",
+						text: "`must` names what a node must have, `should` what would be better, and `important` what counts most when comparing. No node here has a GPU, so there is no provider (503).",
 					},
 					{
 						title: "Limit the choice to a zone",
@@ -670,7 +760,10 @@ export const en = {
 			browser: {
 				title: "In the browser over WebSocket",
 				summary: "A static web page connects to a node and calls its methods, streams included.",
-				intro: "The TypeScript library also runs in browsers. A page connects over WebSocket with a ticket and a token; it holds no root key. A node behind https needs `/tls/ws` or a reverse proxy with TLS.",
+				goal: "A web page that connects to your node over WebSocket, calls its methods and cancels a stream, without ever seeing a root key.",
+				sides: ["Web server", "Page in the browser", "Node"],
+				notes: ["only the page, no keys", "with ticket and token", "", "", "", "", "Cancel stops it"],
+				intro: "The TypeScript library also runs in browsers. A page connects over WebSocket with a ticket and a token; it never holds a root key. If the page is served over https, the node must be reachable encrypted as well: at an address with `/tls/ws` or behind a reverse proxy with TLS.",
 				needs: ["The command `alligator`.", "Node.js 24.12 or newer, git, Python (or any static web server) and a browser."],
 				steps: [
 					{
@@ -700,7 +793,7 @@ export const en = {
 			},
 		} as Record<
 			string,
-			{ title: string; summary: string; intro: string; needs: string[]; steps: { title: string; text: string }[]; test: { title: string; text: string }[] }
+			{ title: string; summary: string; intro: string; goal: string; sides: string[]; notes: string[]; needs: string[]; steps: { title: string; text: string }[]; test: { title: string; text: string }[] }
 		>,
 	},
 	footer: {
