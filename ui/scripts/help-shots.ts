@@ -1,8 +1,9 @@
 /**
  * Pictures of the app for the guides on the website, in each language of the site and dark like it: per
  * language `first-network-check.ts`, `acceptance.ts` (profile pq) and `invite-check.ts` with ACCEPTANCE_LANG,
- * ACCEPTANCE_DARK=1, ACCEPTANCE_HIDE_IDS=1 and ACCEPTANCE_HELP_SHOTS=website/public/shots/<lang> (not checked
- * in: the website shows a placeholder without them).
+ * ACCEPTANCE_DARK=1, ACCEPTANCE_HIDE_IDS=1 and ACCEPTANCE_HELP_SHOTS=website/public/shots/<lang>. The pictures
+ * are checked in (the website is built without the app); each new set makes the history bigger, so take
+ * them again only when the app changes visibly.
  *
  *   node scripts/help-shots.ts                    (builds app, command and Go engine first)
  *   node scripts/help-shots.ts --no-build fr it   (only these languages)
