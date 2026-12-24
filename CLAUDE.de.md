@@ -2,7 +2,7 @@
 
 Diese Datei ist zum Lesen. Claude lädt `CLAUDE.md` (englisch); wer die eine ändert, ändert die andere gleich mit.
 
-Alligator v2 ist ein sicheres Peer-to-Peer-RPC-Protokoll. Knoten bieten Methoden an,
+Alligator v2 ist ein verschlüsseltes Peer-to-Peer-RPC-Protokoll. Knoten bieten Methoden an,
 Biscuit-Tokens bestimmen, wer was aufrufen darf. Es gibt drei native Umsetzungen
 (TypeScript, Go, Rust), den Befehl `alligator` (Rust) und eine Desktop-App (Tauri + React).
 

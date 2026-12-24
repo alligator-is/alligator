@@ -2,9 +2,9 @@
 
 Deutsch: [README.de.md](README.de.md) · Français: [README.fr.md](README.fr.md) · Italiano: [README.it.md](README.it.md) · Español: [README.es.md](README.es.md)
 
-Secure peer-to-peer RPC: nodes offer APIs, and rights (Biscuit tokens) decide who may call
-them. End-to-end encrypted, hybrid against quantum computers, with little traffic.
-Implemented natively in TypeScript, Go and Rust, without FFI.
+Encrypted peer-to-peer RPC: nodes offer APIs, and rights (Biscuit tokens) decide who may
+call them. The encryption is end to end and hybrid against quantum computers, with little
+traffic. Implemented natively in TypeScript, Go and Rust, without FFI.
 
 Alligator is still in development, so there may be bugs.
 

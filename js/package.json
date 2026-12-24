@@ -1,7 +1,7 @@
 {
   "name": "alligator",
   "version": "2.0.0-alpha.0",
-  "description": "Alligator v2: secure peer-to-peer RPC",
+  "description": "Alligator v2: encrypted peer-to-peer RPC",
   "license": "MIT OR Apache-2.0",
   "homepage": "https://alligator.is",
   "repository": {

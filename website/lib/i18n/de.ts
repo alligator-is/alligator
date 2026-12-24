@@ -6,11 +6,11 @@ export const de: Dict = {
 	preview: "Vorschau: Diese Website ist noch nicht veröffentlicht.",
 	code: { copy: "Kopieren", copied: "Kopiert" },
 	home: {
-		title: "Alligator – sicheres Peer-to-Peer-RPC",
+		title: "Alligator – verschlüsseltes Peer-to-Peer-RPC",
 		description:
-			"Alligator v2: sicheres Peer-to-Peer-RPC. Knoten bieten Methoden an, Biscuit-Tokens entscheiden, wer was aufrufen darf; Noise und ML-KEM; nativ in TypeScript, Go und Rust.",
+			"Alligator v2: verschlüsseltes Peer-to-Peer-RPC. Knoten bieten Methoden an, Biscuit-Tokens entscheiden, wer was aufrufen darf; Noise und ML-KEM; nativ in TypeScript, Go und Rust.",
 		kicker: "Alligator v2 · Entwurf {version}",
-		h1: "Sicheres Peer-to-Peer-RPC",
+		h1: "Verschlüsseltes Peer-to-Peer-RPC",
 		lead: "Knoten bieten Methoden an, und Biscuit-Tokens entscheiden, wer was aufrufen darf. Verbindungen sind mit Noise verschlüsselt und standardmäßig zusätzlich mit dem Post-Quanten-Verfahren ML-KEM. Nativ in TypeScript, Go und Rust, ohne FFI, mit dem Befehl {cmd} und einer Desktop-App.",
 		start: "Loslegen",
 		readSpec: "Spezifikation lesen",

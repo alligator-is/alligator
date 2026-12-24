@@ -1,6 +1,6 @@
 # Alligator v2 – Protokoll-Spezifikation (Entwurf 0.QQQ)
 
-Ziel: sicheres Peer-to-Peer-RPC mit **minimalem Traffic**, nativ implementierbar in
+Ziel: verschlüsseltes Peer-to-Peer-RPC mit **minimalem Traffic**, nativ implementierbar in
 Rust, Go und JS/TS ohne FFI. Nachfolger von Alligator 1.x (secret-handshake +
 box-stream + muxrpc + msgpack).
 

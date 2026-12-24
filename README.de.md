@@ -2,9 +2,9 @@
 
 English: [README.md](README.md) · Français: [README.fr.md](README.fr.md) · Italiano: [README.it.md](README.it.md) · Español: [README.es.md](README.es.md)
 
-Sicheres P2P-RPC: Knoten bieten APIs an, Rechte (Biscuit-Tokens) entscheiden, wer sie
-aufrufen darf. Ende-zu-Ende verschlüsselt, hybrid gegen Quantencomputer, mit wenig Traffic.
-Umsetzung in TypeScript, Go und Rust.
+Verschlüsseltes P2P-RPC: Knoten bieten APIs an, Rechte (Biscuit-Tokens) entscheiden, wer sie
+aufrufen darf. Die Verschlüsselung gilt Ende zu Ende, hybrid gegen Quantencomputer, mit wenig
+Traffic. Umsetzung in TypeScript, Go und Rust.
 
 Alligator ist noch in Entwicklung, Fehler sind möglich.
 

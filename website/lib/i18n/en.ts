@@ -5,11 +5,11 @@ export const en = {
 	preview: "Preview: this site is not published yet.",
 	code: { copy: "Copy", copied: "Copied" },
 	home: {
-		title: "Alligator – secure peer-to-peer RPC",
+		title: "Alligator – encrypted peer-to-peer RPC",
 		description:
-			"Alligator v2: secure peer-to-peer RPC. Nodes offer methods, Biscuit tokens decide who may call what; Noise and ML-KEM; native in TypeScript, Go and Rust.",
+			"Alligator v2: encrypted peer-to-peer RPC. Nodes offer methods, Biscuit tokens decide who may call what; Noise and ML-KEM; native in TypeScript, Go and Rust.",
 		kicker: "Alligator v2 · draft {version}",
-		h1: "Secure peer-to-peer RPC",
+		h1: "Encrypted peer-to-peer RPC",
 		lead: "Nodes offer methods, and Biscuit tokens decide who may call what. Connections are encrypted with Noise and, by default, also with the post-quantum ML-KEM. Native in TypeScript, Go and Rust, without FFI, with the command {cmd} and a desktop app.",
 		start: "Get started",
 		readSpec: "Read the specification",

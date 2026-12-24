@@ -1,6 +1,6 @@
 # alligator-is-cli
 
-The command `alligator` for [Alligator v2](https://alligator.is), a secure peer-to-peer RPC
+The command `alligator` for [Alligator v2](https://alligator.is), an encrypted peer-to-peer RPC
 protocol. It creates projects and services in Rust, TypeScript or Go, roots, nodes, tokens,
 tickets and invitations, runs nodes and calls their methods.
 
