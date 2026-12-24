@@ -41,7 +41,7 @@ func DHTFind(ctx context.Context, s *DHTService, target []byte, take func(DHTEnt
 	if i := DHTCommonBits(s.table.Self, target); i < len(s.table.Buckets) {
 		s.searched[i] = dhtClock(s)
 	}
-	q := NewDHTSearch(target, s.table.Self, DHTNearest(s.table, target, DHTBucketSize), s.Options.Paths)
+	q := NewDHTSearch(target, s.table.Self, DHTNearest(s.table, target, DHTBucketSize), s.Options.Paths, s.Options.PerSubnet)
 	s.mu.Unlock()
 	query := DHTQuery{Kind: DHTFindNode, Target: target}
 	valid := func(DHTReply) bool { return true }

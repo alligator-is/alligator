@@ -9,6 +9,9 @@
  * - In play on a path are always the `DHT_SEARCH_WIDTH` nearest servers that have not failed and
  *   that no other path has asked. Those not asked yet are asked, nearest first, with at most
  *   `DHT_ALPHA` open requests per path.
+ * - Of one public /24 (IPv4) or /48 (IPv6) only the `perSubnet` nearest are among them as long as there
+ *   are servers from elsewhere, and whoever is from a subnet asked less often comes first. Otherwise
+ *   attackers with many IDs near the target, but few networks, would take every place.
  * - A path ends when all servers in play have answered: nobody has named a nearer one. The search
  *   ends with its last path.
  * - A path asks each server at most once, under the address it heard first. The same server under
@@ -18,7 +21,7 @@
  * Same in Go (`dht_search.go`) and Rust (`dht_search.rs`), checked with vectors/dht-search.json.
  */
 import { equalBytes } from "./bytes.ts";
-import { dhtCompareDistance, type DhtNode } from "./dht-table.ts";
+import { dhtCompareDistance, type DhtNode, dhtSpread, dhtSubnet } from "./dht-table.ts";
 
 /** Open requests of one path (α). */
 export const DHT_ALPHA = 3;
@@ -33,12 +36,12 @@ type Known = { node: DhtNode; state: State };
 /** One path of a search: the servers it knows, nearest first, and how many it has asked. */
 export type DhtPath = { servers: Known[]; requests: number };
 
-/** A search: its target, the own node ID and its paths. */
-export type DhtSearch = { target: Uint8Array; self: Uint8Array; paths: DhtPath[] };
+/** A search: its target, the own node ID, its paths and how many servers of one subnet come first (0: all). */
+export type DhtSearch = { target: Uint8Array; self: Uint8Array; perSubnet: number; paths: DhtPath[] };
 
 /** Starts a search with contacts from the table on so many paths. */
-export function createDhtSearch(target: Uint8Array, self: Uint8Array, start: DhtNode[], paths = 1): DhtSearch {
-	const s: DhtSearch = { target, self, paths: Array.from({ length: paths }, () => ({ servers: [], requests: 0 })) };
+export function createDhtSearch(target: Uint8Array, self: Uint8Array, start: DhtNode[], paths = 1, perSubnet = 0): DhtSearch {
+	const s: DhtSearch = { target, self, perSubnet, paths: Array.from({ length: paths }, () => ({ servers: [], requests: 0 })) };
 	const all: DhtPath = { servers: [], requests: 0 };
 	add(s, all, start);
 	all.servers.forEach((x, i) => s.paths[i % paths]!.servers.push(x));
@@ -64,7 +67,31 @@ function add(s: DhtSearch, p: DhtPath, nodes: DhtNode[]): void {
 	}
 }
 
-const inPlay = (p: DhtPath) => p.servers.filter((x) => x.state !== "failed").slice(0, DHT_SEARCH_WIDTH);
+/** The subnet whose servers are limited; undefined: this one counts for itself. */
+const subnetOf = (s: DhtSearch, n: DhtNode) => (s.perSubnet > 0 ? dhtSubnet(n.ip) : undefined);
+
+/** The first `DHT_SEARCH_WIDTH` of these servers (nearest first): those beyond `perSubnet` of a subnet come after all others. */
+function best(s: DhtSearch, servers: Known[]): Known[] {
+	const { first, rest } = dhtSpread(servers, (x) => x.node.ip, s.perSubnet);
+	return [...first, ...rest].slice(0, DHT_SEARCH_WIDTH);
+}
+
+const inPlay = (s: DhtSearch, p: DhtPath) => best(s, p.servers.filter((x) => x.state !== "failed"));
+
+/** The server a path asks next: from the subnet it has asked least often, then the nearest. */
+function choose(s: DhtSearch, p: DhtPath): Known | undefined {
+	const asked = new Map<string | undefined, number>();
+	for (const x of p.servers) if (x.state !== "new") asked.set(subnetOf(s, x.node), (asked.get(subnetOf(s, x.node)) ?? 0) + 1);
+	const times = (x: Known) => (subnetOf(s, x.node) === undefined ? 0 : (asked.get(subnetOf(s, x.node)) ?? 0));
+	let next: Known | undefined;
+	for (const x of inPlay(s, p)) {
+		if (x.state !== "new") continue;
+		const order = next ? times(x) - times(next) || dhtCompareDistance(s.target, x.node.id, next.node.id) : -1;
+		if (order < 0) next = x;
+	}
+	return next;
+}
+
 const openRequests = (p: DhtPath) => p.servers.filter((x) => x.state === "asked").length;
 const spent = (s: DhtSearch, p: DhtPath) => p.requests >= Math.floor(DHT_SEARCH_REQUESTS / s.paths.length);
 
@@ -75,7 +102,7 @@ export function dhtSearchNext(s: DhtSearch): DhtNode[] {
 		before = out.length;
 		for (const p of s.paths) {
 			if (openRequests(p) >= DHT_ALPHA || spent(s, p)) continue;
-			const x = inPlay(p).find((y) => y.state === "new");
+			const x = choose(s, p);
 			if (!x) continue;
 			x.state = "asked";
 			p.requests++;
@@ -121,16 +148,17 @@ export function dhtSearchFailed(s: DhtSearch, node: DhtNode): void {
 
 /** Is the search over? An open request to a server that is no longer in play does not count. */
 export function dhtSearchDone(s: DhtSearch): boolean {
-	return s.paths.every((p) => inPlay(p).every((x) => x.state === "answered") || (spent(s, p) && openRequests(p) === 0));
+	return s.paths.every((p) => inPlay(s, p).every((x) => x.state === "answered") || (spent(s, p) && openRequests(p) === 0));
 }
 
 /**
- * The servers that have answered, of each path the 8 nearest; nearest first. All of them store an
- * entry: with the 8 nearest over all paths, a path of attackers could take every place.
+ * The servers that have answered, of each path the 8 nearest (with the same rule for subnets);
+ * nearest first. All of them store an entry: with the 8 nearest over all paths, a path of attackers
+ * could take every place.
  */
 export function dhtSearchFound(s: DhtSearch): DhtNode[] {
 	return s.paths
-		.flatMap((p) => p.servers.filter((x) => x.state === "answered").slice(0, DHT_SEARCH_WIDTH))
+		.flatMap((p) => best(s, p.servers.filter((x) => x.state === "answered")))
 		.map((x) => x.node)
 		.sort((a, b) => dhtCompareDistance(s.target, a.id, b.id));
 }

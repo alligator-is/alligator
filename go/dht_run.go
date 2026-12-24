@@ -204,7 +204,7 @@ func dhtTick(ctx context.Context, r *DHTRun) bool {
 		dhtAskStart(ctx, r)
 		r.mu.Lock()
 		r.fails++
-		r.retry = dhtClock(s) + DHTRetry(r.fails).Milliseconds()
+		r.retry = dhtClock(s) + DHTStartRetry(r.fails).Milliseconds()
 		r.mu.Unlock()
 		contacts = dhtCount(s)
 	}

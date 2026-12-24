@@ -11,7 +11,7 @@ import { dhtBootstrapTarget, type DhtBootstrap } from "./config-dht.ts";
 import { type DhtCached, dhtCacheMerge, loadDhtCache, saveDhtCache } from "./dht-cache.ts";
 import { createDhtEntry, dhtTarget } from "./dht-entry.ts";
 import { dhtFind } from "./dht-lookup.ts";
-import { dhtRetryMs, dhtScheduleChanged, dhtScheduleDone, dhtScheduleDue, type DhtSchedule } from "./dht-schedule.ts";
+import { dhtScheduleChanged, dhtScheduleDone, dhtScheduleDue, type DhtSchedule, dhtStartRetryMs } from "./dht-schedule.ts";
 import { dhtBucketTarget } from "./dht-search.ts";
 import { closeDht, dhtAsk, dhtContactCount, dhtForget, dhtIsServer, dhtKeep, dhtReach, dhtStatus, type DhtAddress, type DhtService } from "./dht-service.ts";
 import type { DhtTableContact } from "./dht-table.ts";
@@ -190,7 +190,7 @@ async function tick(r: DhtRun): Promise<void> {
 		if (s.clock() >= r.retry) {
 			await askStart(r);
 			r.fails++;
-			r.retry = s.clock() + dhtRetryMs(r.fails);
+			r.retry = s.clock() + dhtStartRetryMs(r.fails);
 		}
 	}
 	if (dhtContactCount(s) === 0) r.state = "alone";

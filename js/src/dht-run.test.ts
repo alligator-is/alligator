@@ -118,7 +118,7 @@ test("new addresses go out at once, the later entry wins", async (t) => {
 });
 
 test("in a network that grows quickly an entry goes out again after a minute", async (t) => {
-	let now = Date.now();
+	let now = 20_834 * DAY + 12 * 3_600_000; // noon: in the last hour of a day the entry of tomorrow goes out too (DX3)
 	const clock = { now: () => now };
 	const a = await run(t, 1, {}, clock);
 	const b = await run(t, 2, { bootstrap: startAt(a) }, clock);
@@ -177,7 +177,7 @@ test("back again only with dht.cache; a forgotten peer is in it no longer (DH17,
 	assert.equal(dhtForgetPeer(again, idOf(2).peerId), false);
 });
 
-test("without an answer it tries again after 1, 2, 4 … min; a new server announces itself", async (t) => {
+test("without an answer it tries again after 5, 10, 20 s … 10 min (DX2); a new server announces itself", async (t) => {
 	let ms = 0;
 	const late = await service(t, 1);
 	const port = late.port;
@@ -186,11 +186,16 @@ test("without an answer it tries again after 1, 2, 4 … min; a new server annou
 	let server = false;
 	const b = await run(t, 2, { bootstrap: [`/ip4/127.0.0.1/udp/${port}`] }, { clock, timeoutMs: 100, server: () => server });
 	await until("alone", () => b.fails === 1);
-	const a = await service(t, 1, { port });
-	ms = 59_999;
+	ms = 4_999;
 	await sleep(200);
 	assert.deepEqual([b.fails, dhtRunStatus(b).state], [1, "alone"]);
-	ms = 60_000;
+	ms = 5_000;
+	await until("tried twice", () => b.fails === 2);
+	const a = await service(t, 1, { port });
+	ms = 14_999;
+	await sleep(200);
+	assert.deepEqual([b.fails, dhtRunStatus(b).state], [2, "alone"], "now 10 s");
+	ms = 15_000;
 	await until("ready", () => dhtRunStatus(b).state === "ready");
 	await sleep(100);
 	assert.equal(a.table.buckets.flatMap((x) => x.contacts).length, 0, "a client names itself nowhere");
@@ -267,8 +272,10 @@ test("attackers near the target keep one path for themselves, not three (DH14)",
 	assert.deepEqual((await dhtAsk(await service(t, 50, { ...o, server: () => false }), at(keeper), { kind: "store", entry })).reply, { kind: "store", result: "ok" });
 	const search = async (n: number, paths: number) => {
 		const s = await service(t, n, { ...o, paths, server: () => false });
-		for (const x of [evil[11]!, one, two]) dhtHint(s, at(x));
-		await until("start contacts", () => dhtContactCount(s) === 3);
+		// with one path three attackers are nearer than the honest ones, who are therefore never asked
+		const start = [...(paths === 1 ? evil.slice(9, 11) : []), evil[11]!, one, two];
+		for (const x of start) dhtHint(s, at(x));
+		await until("start contacts", () => dhtContactCount(s) === start.length);
 		return read(await dhtLookup(s, idOf(99).peerId));
 	};
 	// one path is lost unless the honest ones happen to answer first

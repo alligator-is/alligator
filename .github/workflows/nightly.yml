@@ -105,6 +105,8 @@ jobs:
       - run: node .github/annotate.mjs node interop/docker-nat.ts
       # Invitations between nodes behind different NATs, all languages, both profiles (4c.9).
       - run: node .github/annotate.mjs node interop/docker-nat.ts invite
+      # The own DHT: 21 servers in three nets, clients behind NATs, attackers (4d.6).
+      - run: node .github/annotate.mjs node interop/docker-nat.ts dht
 
   audit:
     uses: ./.github/workflows/audit.yml

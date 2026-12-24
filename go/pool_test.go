@@ -21,6 +21,7 @@ type poolNode struct {
 	svc     *Service
 	pool    *Pool
 	dials   atomic.Int64
+	slow    atomic.Int64 // calls of `slow` that have arrived
 	release chan struct{}
 }
 
@@ -35,6 +36,7 @@ func startPoolNode(t *testing.T, name string, seedByte byte) *poolNode {
 	n.svc, err = NewService([]ServiceMethod{
 		{Name: "who", ID: 8, Handler: func(context.Context, Request) (any, error) { return n.name, nil }},
 		{Name: "slow", ID: 9, Handler: func(ctx context.Context, _ Request) (any, error) {
+			n.slow.Add(1)
 			select {
 			case <-n.release:
 				return "done", nil
@@ -131,7 +133,7 @@ func TestPoolDrainKeepsOpenCall(t *testing.T) {
 	}
 	pending := make(chan any, 1)
 	go func() { r, _ := Call(ctx, old, "slow"); pending <- r }()
-	time.Sleep(20 * time.Millisecond)
+	waitFor(t, "the call at a", func() bool { return a.slow.Load() == 1 })
 	// a dials itself (e.g. because it did not know the old one yet): the preferred one.
 	keep, err := a.pool.Dial(ctx, b.id)
 	if err != nil {

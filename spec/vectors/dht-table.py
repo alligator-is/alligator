@@ -1,5 +1,5 @@
 """Independent model of the routing table and the store of the DHT (SPEC 2.2, PLANUNG 69: DH9,
-DH11, DH12, DH16), separate from Go, TS and Rust. Generates vectors/dht-table.json:
+DH11, DH12, DH16, DX1, DX4), separate from Go, TS and Rust. Generates vectors/dht-table.json:
 python vectors/dht-table.py vectors/dht-table.json"""
 import ipaddress, json, random, sys
 
@@ -139,11 +139,22 @@ class Table:
         n = self.nodes.pop(i, None)
         return self.refill(self.bucket(i)) if n and n["place"] == "in" else None
 
+    def limited(self, i):
+        """The subnet whose members count only per_subnet times; None: this node counts for itself."""
+        a = self.nodes[i]["addr"][0]
+        return net_of(a, 24, 48) if self.per_subnet and scope(a) == "public" else None
+
     def nearest(self, target, count):
-        return sorted((i for i, n in self.nodes.items() if n["place"] == "in"), key=lambda i: i ^ target)[:count]
+        """Whoever has per_subnet nearer ones in its own subnet stands behind all who have not."""
+        out, late, seen = [], [], []
+        for i in sorted((i for i, n in self.nodes.items() if n["place"] == "in"), key=lambda i: i ^ target):
+            (late if self.limited(i) and seen.count(self.limited(i)) >= self.per_subnet else out).append(i)
+            seen.append(self.limited(i))
+        return (out + late)[:count]
 
     def closer(self, target):
-        return sum(1 for i, n in self.nodes.items() if n["place"] == "in" and i ^ target < self.me ^ target)
+        nets = [self.limited(i) for i, n in self.nodes.items() if n["place"] == "in" and i ^ target < self.me ^ target]
+        return nets.count(None) + sum(min(nets.count(x), self.per_subnet) for x in set(nets) - {None})
 
 
 class Store:
@@ -385,6 +396,22 @@ Case("nearest contacts").nearest("8001").fill(5).fill(3, bucket=1).fill(2, bucke
     .nearest("0000", 100).nearest("ffff", 1).nearest("0040", 0).nearest("4001", 4)
 Case("replacements are not among the nearest").fill().fill(2, first=20).nearest("8014", 3).nearest("8000", 100)
 
+# near ones of one subnet in several buckets: the target 5555 differs from 0000 in the buckets 1, 3, 5 …
+def crowd(c, ip):
+    c.pong("8001", "100.0.1.1").pong("8002", "100.0.2.1")
+    for x, i in enumerate(["4001", "4002", "1001", "1002", "0401", "0402", "0101", "0102", "0041", "0042"]):
+        c.pong(i, ip(x))
+    return c.nearest("5555", 5).nearest("5555", 20).nearest("0000", 8).put("5555", "e1")
+
+
+crowd(Case("ten nearer ones of one /24 count twice"), lambda x: f"192.0.2.{x + 1}")
+crowd(Case("ten nearer ones of one /48 count twice"), lambda x: f"2001:db8:1:{x}::1")
+crowd(Case("ten nearer ones of three /24 count six times"), lambda x: f"192.0.{x % 3}.{x + 1}")
+crowd(Case("ten nearer ones of four /24 count eight times"), lambda x: f"192.0.{x % 4}.{x + 1}")
+crowd(Case("ten nearer ones of one /24, perSubnet 1", per_subnet=1), lambda x: f"192.0.2.{x + 1}")
+crowd(Case("ten nearer ones of one /24, perSubnet 0", per_subnet=0), lambda x: f"192.0.2.{x + 1}")
+crowd(Case("ten nearer ones with private addresses", lan=True), lambda x: f"10.0.0.{x + 1}")
+
 wide = random.Random(4)
 for bits, what in ((160, "160 bits (Mainline)"), (256, "256 bits (own DHT)")):
     me = wide.getrandbits(bits)
@@ -471,11 +498,11 @@ for step in range(300):
 
 
 COMMENT = [
-    "Alligator v2, routing table and store of the DHT (SPEC 2.2; PLANUNG 69: DH9, DH11, DH12, DH16). The expectations come from an independent model (dht-table.py) outside the three implementations.",
+    "Alligator v2, routing table and store of the DHT (SPEC 2.2; PLANUNG 69: DH9, DH11, DH12, DH16, DX1, DX4). The expectations come from an independent model (dht-table.py) outside the three implementations.",
     "Each case starts with an empty table for the node ID self (hex; its length is the length of all IDs) and an empty store with the limits maxStored and maxStoredPerIp. All IDs, targets, IPs and entries are hex, all times Unix time in ms.",
     "A node is [id, ip, port, tcpPort or null]; its peer ID is left out, the table knows nodes only by their ID.",
     "candidate: a node is named as server in a request or an answer. pong: it has answered an own request with a valid signature. fail: it has not answered in time. remove: the node is deleted. After each of them, ping is the node to ask next, or null.",
-    "nearest: the up to n contacts closest to target, closest first; closer: how many contacts are closer to target than self.",
+    "nearest: the up to n contacts closest to target, closest first, but of one public /24 or /48 all beyond perSubnet only after all others; closer: how many contacts are closer to target than self, of one such subnet at most perSubnet (0: no limit for both).",
     "store: closer comes from the table; valid is what the check of the signature would say, checked whether it had to be asked. read: the entry or null. sweep: dropped entries.",
     "table after the step (missing in the long fillings and random walks): [bucket, contacts, replacements] for every bucket that is not empty, both lists in the order of the last answer, oldest first; each contact is [id, ip, port, tcpPort, lastSeen, fails, moved], moved = [ip, port, tcpPort] or null.",
     "store after the step: entries as [target, seq, exp, entry] by target, sources as [key, number] by key (IPv4 address or IPv6 /64).",

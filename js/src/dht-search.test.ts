@@ -7,9 +7,11 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { fromHex, toHex } from "./bytes.ts";
 import { decodeDhtCache, type DhtCached, dhtCacheMerge, encodeDhtCache, loadDhtCache, saveDhtCache } from "./dht-cache.ts";
-import { dhtRetryMs, dhtScheduleChanged, dhtScheduleDone, dhtScheduleDue, type DhtSchedule, dhtSearchDays } from "./dht-schedule.ts";
+import { dhtRetryMs, dhtScheduleChanged, dhtScheduleDone, dhtScheduleDue, type DhtSchedule, dhtSearchDays, dhtStartRetryMs } from "./dht-schedule.ts";
 import { createDhtSearch, dhtBucketTarget, dhtSearchAnswered, dhtSearchDone, dhtSearchFailed, dhtSearchFound, dhtSearchNext } from "./dht-search.ts";
 import { dhtCommonBits, type DhtNode } from "./dht-table.ts";
+import { ipText } from "./dht-service.ts";
+import { ipBytes } from "./mdns.ts";
 
 const v = JSON.parse(readFileSync(new URL("../../spec/vectors/dht-search.json", import.meta.url), "utf8"));
 /** `<id>` has port 4100, or `<id>@<port>`. */
@@ -28,6 +30,23 @@ test("order and end of a search, also on separate paths (vectors)", () => {
 			assert.deepEqual({ ask: ids(dhtSearchNext(s)), done: dhtSearchDone(s) }, { ask: st.ask, done: st.done }, `${c.name}, step ${i}`);
 		});
 		assert.deepEqual(ids(dhtSearchFound(s)), c.found, c.name);
+	}
+});
+
+test("few of one subnet: attackers with many IDs near the target do not take every place (vectors, DX1)", () => {
+	const at = (text: string): DhtNode => {
+		const [id, ip] = text.split(" ");
+		return { ...node(id!), ip: ipBytes(ip!)! };
+	};
+	const texts = (nodes: DhtNode[]) => nodes.map((n) => `${toHex(n.id)} ${ipText(n.ip)}`);
+	for (const c of v.subnetSearches) {
+		const s = createDhtSearch(fromHex(c.target), fromHex(c.self), c.start.map(at), c.paths, c.perSubnet);
+		c.steps.forEach((st: any, i: number) => {
+			if (st.event === "answered") dhtSearchAnswered(s, at(st.id), st.named.map(at));
+			if (st.event === "failed") dhtSearchFailed(s, at(st.id));
+			assert.deepEqual({ ask: texts(dhtSearchNext(s)), done: dhtSearchDone(s) }, { ask: st.ask, done: st.done }, `${c.name}, step ${i}`);
+		});
+		assert.deepEqual(texts(dhtSearchFound(s)), c.found, c.name);
 	}
 });
 
@@ -53,6 +72,7 @@ test("times of publishing (vectors)", () => {
 	}
 	for (const [now, days] of v.searchDays) assert.deepEqual(dhtSearchDays(now), days);
 	assert.deepEqual([1, 2, 3, 4, 5, 6, 100].map((n) => dhtRetryMs(n) / 60_000), [1, 2, 4, 8, 10, 10, 10]);
+	for (const [fails, ms] of v.startRetries) assert.equal(dhtStartRetryMs(fails), ms, `attempt ${fails}`);
 });
 
 const cachedOf = (rows: [string, string, number, number][]): DhtCached[] => rows.map(([peer, ip, port, seen]) => ({ peerId: fromHex(peer), ip: fromHex(ip), port, seen }));

@@ -1,4 +1,4 @@
-# Alligator v2 – Protokoll-Spezifikation (Entwurf 0.133)
+# Alligator v2 – Protokoll-Spezifikation (Entwurf 0.134)
 
 Ziel: sicheres Peer-to-Peer-RPC mit **minimalem Traffic**, nativ implementierbar in
 Rust, Go und JS/TS ohne FFI. Nachfolger von Alligator 1.x (secret-handshake +
@@ -639,6 +639,10 @@ keine Ersatzkandidaten.
   selbst nur auf Loopback lauscht. IPv4 in IPv6 (`::ffff:a.b.c.d`) zählt überall als IPv4.
 - **Vielfalt**: Je Bucket höchstens `perSubnet` (Standard 2, 0 = keine Grenze) Knoten aus einem /24
   (IPv4) bzw. /48 (IPv6), Kontakte und Ersatzkandidaten zusammen, gezählt nur im Bereich `public`.
+  Dieselbe Grenze gilt seit 0.134 auch über alle Buckets hinweg, wenn der Knoten die nächsten Kontakte
+  zu einem Ziel bestimmt: Aus einem solchen Netz stehen zuerst nur die `perSubnet` nächsten, weitere
+  hinter allen anderen. Nahe an der eigenen ID gibt es viele Buckets, und ein einziges Netz könnte sonst
+  in jedem zwei Plätze haben.
 - Ist der Bucket voll, wird der Neue Ersatzkandidat, und der Knoten fragt den Kontakt, der am
   längsten nicht geantwortet hat, mit `ping`. Antwortet dieser, bleibt er. Sind auch die 4 Plätze
   für Ersatzkandidaten belegt, fragt der Knoten Neue gar nicht erst.
@@ -666,7 +670,7 @@ der Server in dieser Reihenfolge; die Signatur kommt zuletzt, weil sie am meiste
 |---|---|
 | `exp` ist vorbei | `expired` |
 | `seq` mehr als 5 min oder `exp` mehr als 26 h in der Zukunft | `future` |
-| mehr als 7 eigene Kontakte sind dem Ziel näher als der Server selbst | `far` |
+| mehr als 7 eigene Kontakte sind dem Ziel näher als der Server selbst; aus einem /24 bzw. /48 zählen höchstens `perSubnet` (seit 0.134) | `far` |
 | genau dieser Eintrag ist schon da | `known` |
 | `seq` ist nicht größer als die gespeicherte | `old` |
 | neues Ziel, aber schon 10 000 Einträge oder 256 von dieser Quelle (IPv4-Adresse bzw. IPv6-/64) | `full` |
@@ -723,7 +727,8 @@ bekommt keine Antwort. Die Schritte 2 bis 5 legen die Vektoren `vectors/dht-guar
 - Danach antwortet der Knoten, mit Signatur, an die Adresse, von der die Anfrage kam. Eine Antwort ist
   höchstens dreimal so groß wie die Anfrage (2.1).
 - `find_node` und `find_value` nennen die bis zu 8 Kontakte der Tabelle, die dem Ziel am nächsten
-  sind, den nächsten zuerst. Darunter kann der Fragende selbst sein.
+  sind, den nächsten zuerst, aus einem /24 bzw. /48 zuerst nur `perSubnet` (2.2). Darunter kann der
+  Fragende selbst sein.
 - Ab dem 31. `store` einer Quelle in einer Minute ist das Ergebnis `full`, ohne weitere Prüfung.
   Schwiege der Knoten, zählte das beim Fragenden als Fehlversuch.
 - Nennt sich der Fragende als Server, ist er ein Kandidat (2.2), unter der Adresse, von der das Paket
@@ -801,10 +806,18 @@ Ein Knoten mit `dht` tut das alles von selbst, als Server und als Client. Reihen
 Suche, die Zeiten zum Veröffentlichen und die Form von `dht.cache` sind reine Funktionen und mit
 `vectors/dht-search.json` genau festgelegt.
 
-**Suche** nach einem Ziel. Sie findet die 8 Server, die ihm am nächsten sind:
+**Suche** nach einem Ziel. Sie findet 8 Server, die ihm nahe sind:
 - Sie beginnt mit den bis zu 20 nächsten Kontakten der eigenen Tabelle. Jede Antwort nennt weitere.
 - **Im Spiel** sind immer die 8 nächsten bekannten Server, die nicht ausgefallen sind. Wer davon noch
   nicht gefragt ist, wird gefragt, der nächste zuerst, mit höchstens 3 offenen Anfragen (α).
+- **Vielfalt** (seit 0.134): Unter diesen 8 stehen aus einem /24 (IPv4) bzw. /48 (IPv6) im Bereich
+  `public` zuerst nur die `perSubnet` nächsten (2.2, Standard 2). Weitere aus demselben Netz kommen erst
+  hinter allen anderen dran, also wenn es sonst keine 8 gibt. Von denen im Spiel wird zuerst gefragt,
+  aus wessen Netz diese Suche bisher am wenigsten Server gefragt hat, danach der nächste. Dieselbe Regel
+  gilt für das Ergebnis, also auch dafür, wer einen Eintrag bekommt. Sonst bekäme jemand mit einem
+  einzigen Netz, aber vielen IDs nahe am Ziel, alle 8 Plätze. `perSubnet` 0 schaltet sie ab.
+  Die Grenze dieses Schutzes ist die Zahl der Netze: Mit `perSubnet` 2 reichen vier fremde /24 für alle
+  8 Plätze, auch bei mehreren Pfaden. Dagegen hilft nur `verify` (2.3).
 - Sie endet, wenn alle im Spiel geantwortet haben: Dann kennt keiner einen näheren. Eine offene Anfrage
   an einen Server, der nicht mehr im Spiel ist, hält sie nicht auf.
 - Jeder Server wird höchstens einmal gefragt, unter der Adresse, die die Suche zuerst gehört hat, und
@@ -818,9 +831,10 @@ trifft, lenkt so nicht die ganze Suche um:
   wen seine eigenen Server nennen. Nennt ein Pfad einen Server, den ein anderer schon gefragt hat,
   übergeht er ihn. Derselbe Server ist er nur mit derselben ID **und** Adresse; sonst könnte ein
   Angreifer einen fremden Server unter falscher Adresse nennen und ihn so den anderen Pfaden wegnehmen.
-- Jeder Pfad hat seine eigenen 8 nächsten Server, seine 3 offenen Anfragen und sein Ende. Die 100
-  Anfragen teilen sich gleich auf (100, 50, 33, 25 je Pfad), damit ein endloser Pfad den anderen nichts
-  wegnimmt. Die 10 s gelten für die ganze Suche, und sie zählt als eine der 8.
+- Jeder Pfad hat seine eigenen 8 Server, seine 3 offenen Anfragen und sein Ende; auch die Vielfalt
+  zählt jeder für sich. Die 100 Anfragen teilen sich gleich auf (100, 50, 33, 25 je Pfad), damit ein
+  endloser Pfad den anderen nichts wegnimmt. Die 10 s gelten für die ganze Suche, und sie zählt als eine
+  der 8.
 - Das Ergebnis sind die Funde aller Pfade zusammen. Beim Suchen gilt der Eintrag mit der höchsten
   `seq`; beim Veröffentlichen geht `store` an alle 8 jedes Pfads, also an bis zu 32 Server.
 - Das hilft gegen einzelne böswillige Server auf dem Weg. Gegen viele nahe am Ziel hilft nur `verify`.
@@ -835,7 +849,7 @@ trifft, lenkt so nicht die ganze Suche um:
   Verbindung, bricht der Knoten die Suche ab.
 
 **Veröffentlichen**. Jeder Knoten legt seinen Record ab, auch ein Client. Dazu baut er einen Eintrag,
-sucht mit `find_node` die 8 nächsten Server zum Ziel und schickt jedem `store`:
+sucht mit `find_node` 8 Server nahe am Ziel und schickt jedem `store`:
 - **Wann**: nach dem Start, sobald der erste Kontakt da ist; nach ¾ der `ttl`, also alle 45 min; und
   sofort, wenn sich seine Adressen ändern (er vergleicht sie alle 5 s).
 - **Tageswechsel**: Ab 23:00 UTC geht auch der Eintrag für morgen hinaus, zu einer zufälligen Zeit vor
@@ -873,8 +887,10 @@ sucht mit `find_node` die 8 nächsten Server zum Ziel und schickt jedem `store`:
 - **Auffrischen**: Ein Bucket, in dem 1 h lang keine Suche lag, bekommt eine Anfrage (`find_node`,
   zufälliges Ziel darin) an seinen ersten Kontakt, also den, der am längsten nicht geantwortet hat. So
   fallen auch in vollen Buckets tote Kontakte auf.
-- **Ohne Kontakt** versucht der Knoten es nach 1, 2, 4, 8, dann alle 10 min wieder, und sofort, wenn ein
-  verbundener Server antwortet.
+- **Ohne Kontakt** versucht der Knoten es nach 5, 10, 20, 40, 80, 160, 320 s, dann alle 10 min wieder
+  (bis 0.131 nach 1, 2, 4, 8 min), und sofort, wenn ein verbundener Server antwortet. Der Anfang ist
+  kurz, weil in einem Netz, das auf einmal startet, die Startkontakte oft nur einen Augenblick später
+  bereit sind.
 - Wird ein Client zum Server, sucht er noch einmal seine eigene ID, damit die anderen ihn aufnehmen.
 
 **`node.dht.info`** (ID 90, kind 0, `[]` → `[port, server]`): der UDP-Port der DHT und ob der Knoten
@@ -882,7 +898,8 @@ gerade Server ist. Jeder zugelassene Peer darf es aufrufen, ohne eigenes Recht (
 `400`; solange die DHT noch startet, kommt `503`; ohne `dht` fehlt die Methode (`404`).
 
 **Zustand** in `admin.status` (Anhang C, `dht`): `starting`, solange der erste Versuch läuft; `ready` mit
-mindestens einem Kontakt; `alone`, wenn niemand antwortet. `published` ist die Zahl der anderen Server,
+mindestens einem Kontakt; `alone`, wenn niemand antwortet. So sieht es auch aus, wenn die eigene Uhr mehr
+als 60 s falsch geht (2.3): Die anderen verwerfen dann jede Anfrage. `published` ist die Zahl der anderen Server,
 die den letzten Eintrag genommen haben. `inbound` zählt die Anfragen der letzten Stunde von Adressen,
 die der Knoten in den 5 min davor nicht selbst gefragt hat. Bleibt sie bei einem Server mit Kontakten
 bei 0, ist sein UDP-Port von außen wohl gesperrt.
@@ -4405,8 +4422,8 @@ Die Admin-API (11.1) hat dafür zwei Methoden:
    verschlüsselte Records, UDP ohne Handshake, standardmäßig aus; PLANUNG 20.3 und 69;
    4d.0 und 4d.1 ✅ 0.121 Schlüssel und Formate; 4d.2 ✅ 0.122 Tabelle und Speicher;
    4d.3 ✅ 0.126 UDP-Dienst; 4d.4 ✅ 0.128 Suche, Veröffentlichen, Startkontakte; 4d.5 ✅ 0.129
-   Schutz mit Tokens und getrennte Pfade; es fehlen die Abnahme in Docker und Kubernetes und die
-   Mainline-DHT, 4d.6–4d.8).
+   Schutz mit Tokens und getrennte Pfade; 4d.6 ✅ 0.134 Abnahme in Docker; es fehlen die Abnahme in
+   Kubernetes und die Mainline-DHT, 4d.7 und 4d.8).
    Unabhängig davon **Phase 4f, Verbindungsmanager** (13.1, PLANUNG „Phase 4f“; 4f.1 ✅ `$goaway` und
    `421`, 4f.2 ✅ Pool im Knoten, 4f.3 ✅ 0.100 Adressen finden, 4f.4 ✅ 0.101 Wartezeit und
    Grenzen, 4f.5 ✅ 0.102 Dauerhafte Peers, 4f.6 ✅ 0.108 Direkt statt Relay, 4f.7 ✅ 0.109
@@ -5802,6 +5819,24 @@ Im Code geprüft (Zähler je IP-Adresse, 0.132, 2026-12-24; PLANUNG PV19, PV24),
   abgelaufener Eintrag ist nach dem Aufräumen weg, ein noch wirksamer bleibt.
 - Das Aufräumen läuft mit dem Listener bzw. dem Knoten und endet mit ihm.
 
+Im Code geprüft (Phase 4d, Schritt 4d.6, 0.134, 2026-12-24; PLANUNG 69), in einem Container unter Linux
+mit eigenen Netzen, Routern und NATs (`node interop/docker-nat.ts dht`): 21 Server in drei öffentlichen
+/24 (je 7 in TypeScript, Go und Rust), ein Relay, zwei Clients hinter je einem NAT, Angreifer:
+- Alle Server starten zugleich und finden nach rund 7 s jeden anderen (420 Paare), rufen ihn nur mit
+  der Peer-ID auf und finden nach einem Neustart nur mit `dht.cache` nach rund 2 s wieder zusammen.
+- Zwei Clients finden sich nur mit der Peer-ID über die DHT, verbinden sich über das Relay und bei
+  endpunktunabhängigem NAT danach direkt; bei symmetrischem NAT bleibt es beim Relay.
+- Knoten mit einem anderen `appKey` bekommen kein einziges Paket zurück.
+- 30 Angreifer aus einem /24, näher am Ziel als jeder Server, dazu rund 100, die auf die Buckets aller
+  Server zielen: Der Eintrag bleibt für alle auffindbar, auch wenn er erst während des Angriffs hinausgeht. Mit
+  `verify` kommt keiner von ihnen in eine Tabelle.
+- Gemessen, mit IP- und UDP-Köpfen: eine Suche 8–9 Anfragen und 14–16 KB, mit 3 Pfaden 18–20 Anfragen
+  und 31–33 KB; ein Eintrag für einen Tag 16 Anfragen und 26 KB; ohne Aufrufe in einer
+  Stunde 55–81 KB je Server und 32–38 KB je Client; eine Prüfung mit `verify` 9–10 KB in `classic`,
+  41–48 KB in `pq`.
+- Hinter einem NAT starten 30 Clients zugleich und sind sofort auffindbar, mit den Grenzen je IP aus 9.2.
+- Nicht geprüft: macOS, das echte Internet, IPv6 zwischen Rechnern, mehr als 21 Server.
+
 Noch offen:
 - Verbindungsmanager: die Reihenfolge der Klassen und Hole Punching im echten Internet.
 - `$goaway` mit Grund 3 verstehen alle Bibliotheken, aber noch keine sendet ihn: Über einer
@@ -5856,9 +5891,10 @@ Noch offen:
   Aufrufer und Aufgerufenen in kind 0 bis 3 mit Frames, Meldung an die Anwendung,
   Zustand und Credits nach jedem Schritt. Die Erwartungen berechnet ein eigenes Modell
   (`vectors/call-states.py`), nicht eine der drei Implementierungen.
-- Tabelle und Speicher der DHT (`vectors/dht-table.json`, erstellt, seit 0.122): 49 Folgen von
+- Tabelle und Speicher der DHT (`vectors/dht-table.json`, erstellt, seit 0.122): 56 Folgen von
   Ereignissen (Kandidat, Antwort, Fehlversuch, Entfernen, Suche der nächsten Kontakte, `store`,
-  Lesen, Aufräumen) mit dem nächsten Kontakt für `ping`, dem Ergebnis und dem Zustand danach (2.2).
+  Lesen, Aufräumen) mit dem nächsten Kontakt für `ping`, dem Ergebnis und dem Zustand danach (2.2);
+  sieben davon seit 0.134 mit vielen nahen Kontakten aus wenigen Netzen.
   Die Erwartungen berechnet ein eigenes Modell (`vectors/dht-table.py`).
 - Annahme von Anfragen der DHT (`vectors/dht-guard.json`, erstellt, seit 0.126): 10 Folgen mit 467
   Ereignissen (Anfrage, `store`, eigener `ping`) mit der Entscheidung und der Zahl der gemerkten
@@ -5867,7 +5903,8 @@ Noch offen:
 - Suchen und Veröffentlichen in der DHT (`vectors/dht-search.json`, erstellt, seit 0.128): 12 Suchen
   Schritt für Schritt (wer wird gefragt, Ende, Ergebnis), 20 Ziele in einem Bucket, 8 Zeitpläne zum
   Veröffentlichen, 6 Zeiten mit den Tagen einer Suche, 6 Inhalte von `dht.cache` und 12 kaputte (2.4,
-  11.4); seit 0.129 dazu 22 Suchen auf getrennten Pfaden. Die Erwartungen berechnet ein eigenes Modell
+  11.4); seit 0.129 dazu 22 Suchen auf getrennten Pfaden, seit 0.134 dazu 15 mit Servern aus mehreren
+  Netzen und 10 Wartezeiten ohne Startkontakt. Die Erwartungen berechnet ein eigenes Modell
   (`vectors/dht-search.py`).
 - Prüfungen von Kontakten der DHT (`vectors/dht-check.json`, erstellt, seit 0.129): 15 Folgen mit 1203
   Ereignissen (gewünscht, an der Reihe, zu Ende, vergessen, Pause), wer als Nächstes geprüft wird, wer
@@ -6146,6 +6183,19 @@ present-args    = [[* token-ref]]
 ```
 
 ## Anhang D: Änderungen
+
+### 0.133 → 0.134 (Die DHT in einem Netz mit Routern und NATs, PLANUNG 4d.6)
+
+Formate und Zeiten auf der Leitung bleiben gleich; Knoten mit 0.133 und 0.134 verstehen sich.
+
+- **2.4**: Die Vielfalt (`perSubnet`) gilt auch in der Suche: wer im Spiel ist, wer zuerst gefragt wird
+  und wer einen Eintrag bekommt. Vorher bekam jemand mit einem einzigen /24 alle 8 Plätze.
+- **2.2, 2.3**: Sie gilt auch über alle Buckets hinweg, wenn ein Server Kontakte nennt oder ein `store`
+  mit `far` ablehnt. Vorher hielten sich alle Server für zu weit weg, wenn ein einziges /24 in vielen
+  Buckets je zwei Plätze hatte.
+- **2.4**: Ohne Startkontakt versucht es der Knoten nach 5 s wieder statt nach 1 min. `alone` ist auch
+  das Zeichen für eine falsche Uhr; der Befehl und die App weisen darauf hin.
+- **A.2, A.5, Anhang B**: Schritt 4d.6, Prüfung und Messwerte, Vektoren für beide Regeln.
 
 ### 0.132 → 0.133 (Grund des Relays auch während der Wartezeit, PLANUNG RF17)
 

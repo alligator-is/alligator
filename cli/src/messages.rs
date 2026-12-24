@@ -953,6 +953,11 @@ pub const MESSAGES: &[(&str, &str, &str)] = &[
         "alone: no other server answers and shows a token with the right to node.dht.join (\"dht.verify\" is on)",
     ),
     (
+        "dhtAloneCheck",
+        "nicht der erste Server? Dann „dht.bootstrap“, UDP, „appKey“ und die Uhr prüfen (sie darf höchstens 60 s falsch gehen)",
+        "not the first server? Then check \"dht.bootstrap\", UDP, \"appKey\" and the clock (it may be wrong by at most 60 s)",
+    ),
+    (
         "dhtPublished",
         "Server mit dem eigenen Eintrag: {n}",
         "servers with the own entry: {n}",

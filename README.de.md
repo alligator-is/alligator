@@ -720,3 +720,11 @@ Phase 3b (Admin-API, Schritte in PLANUNG.md, Abschnitt 5b):
   ist, bleibt gebremst. Die Fristen stehen in SPEC 14.3. SPEC 0.132.
 - Erledigt: Wer eine Einladung gleich nach einem Fehlschlag noch einmal annimmt, erfährt wieder den Grund
   des Relays statt nur „nicht erreichbar“ (RF17). SPEC 0.133.
+- Eigene DHT, Abnahme in Docker (Schritt 4d.6): 21 Server in drei Sprachen, ein Relay, zwei Clients
+  hinter je einem NAT und über 100 Angreifer laufen in einem Netz mit Routern, alles in einem Container:
+  `node interop/docker-nat.ts dht`. Jeder findet jeden nur mit der Peer-ID, auch durch NATs, dann direkt
+  oder über das Relay. Eine Suche kostet rund 15 KB. Dabei gefunden und behoben: Jemand mit einem einzigen
+  /24-Netz konnte einen neuen Eintrag verschwinden lassen; die Grenze je Netz gilt jetzt auch in der Suche
+  und über die ganze Tabelle. Ab vier Netzen hilft nur `verify`. Startet ein Netz auf einmal, sind alle nach
+  wenigen Sekunden verbunden statt nach einer Minute. Findet ein Knoten niemanden, weisen
+  `alligator node status` und die App jetzt auch auf die Uhr hin. Kubernetes folgt (4d.7). SPEC 0.134.

@@ -52,7 +52,7 @@ fn order_and_end_of_a_search() {
     for c in list(&v["searches"]).iter().chain(list(&v["pathSearches"])) {
         let paths = c["paths"].as_u64().unwrap_or(1) as usize;
         let start = nodes(&c["start"]);
-        let mut s = create_dht_search(&unhex(&c["target"]), &unhex(&c["self"]), start, paths);
+        let mut s = create_dht_search(&unhex(&c["target"]), &unhex(&c["self"]), start, paths, 0);
         for (i, st) in list(&c["steps"]).iter().enumerate() {
             match st["event"].as_str().unwrap() {
                 "answered" => dht_search_answered(&mut s, &node(&st["id"]), nodes(&st["named"])),
@@ -75,6 +75,50 @@ fn order_and_end_of_a_search() {
         let got = dht_bucket_target(&own, bucket, &unhex(&b[2]));
         assert_eq!(json!(hex::encode(&got)), b[3], "bucket {bucket}");
         assert_eq!(dht_common_bits(&own, &got), bucket);
+    }
+}
+
+/// `<id> <ip>`, port 4100.
+fn node_at(v: &J) -> DhtNode {
+    let (id, ip) = v.as_str().unwrap().split_once(' ').unwrap();
+    DhtNode {
+        ip: ip.parse().unwrap(),
+        ..node(&json!(id))
+    }
+}
+
+fn nodes_at(v: &J) -> Vec<DhtNode> {
+    v.as_array()
+        .map_or(vec![], |l| l.iter().map(node_at).collect())
+}
+
+fn texts(nodes: &[DhtNode]) -> J {
+    let text = |n: &DhtNode| format!("{} {}", hex::encode(&n.id), n.ip);
+    nodes.iter().map(text).collect()
+}
+
+/// Attackers with many IDs near the target, but few networks, do not take every place (DX1).
+#[test]
+fn few_of_one_subnet() {
+    for c in list(&vectors()["subnetSearches"]) {
+        let size = |key| c[key].as_u64().unwrap() as usize;
+        let (target, own) = (unhex(&c["target"]), unhex(&c["self"]));
+        let start = nodes_at(&c["start"]);
+        let mut s = create_dht_search(&target, &own, start, size("paths"), size("perSubnet"));
+        for (i, st) in list(&c["steps"]).iter().enumerate() {
+            match st["event"].as_str().unwrap() {
+                "answered" => {
+                    dht_search_answered(&mut s, &node_at(&st["id"]), nodes_at(&st["named"]))
+                }
+                "failed" => dht_search_failed(&mut s, &node_at(&st["id"])),
+                _ => {}
+            }
+            let ask = texts(&dht_search_next(&mut s));
+            let got = json!([ask, dht_search_done(&s)]);
+            let want = json!([st["ask"], st["done"]]);
+            assert_eq!(got, want, "{}, step {i}", c["name"]);
+        }
+        assert_eq!(texts(&dht_search_found(&s)), c["found"], "{}", c["name"]);
     }
 }
 
@@ -105,6 +149,10 @@ fn times_of_publishing() {
     }
     let waits = [1, 2, 3, 4, 5, 6, 100].map(|n| dht_retry_ms(n) / 60_000);
     assert_eq!(waits, [1, 2, 4, 8, 10, 10, 10]);
+    for x in list(&v["startRetries"]) {
+        let fails = x[0].as_u64().unwrap() as u32;
+        assert_eq!(json!(dht_start_retry_ms(fails)), x[1], "attempt {fails}");
+    }
 }
 
 fn cached(rows: &J) -> Vec<DhtCached> {

@@ -55,7 +55,8 @@ pub async fn dht_find(
         let bucket = dht_common_bits(&st.table.self_id, target);
         st.searched.insert(bucket, at);
         let start = dht_nearest(&st.table, target, DHT_BUCKET_SIZE);
-        create_dht_search(target, &st.table.self_id, start, s.options.paths)
+        let (paths, per_subnet) = (s.options.paths, s.options.per_subnet);
+        create_dht_search(target, &st.table.self_id, start, paths, per_subnet)
     };
     // the answers come here; a request goes on after the end of the search, for the table
     let (tx, mut results) = mpsc::unbounded_channel();
