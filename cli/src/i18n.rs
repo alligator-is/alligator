@@ -108,6 +108,16 @@ pub fn msg(lang: Lang, key: &str, p: &Params) -> String {
     fill(if lang == Lang::De { e.1 } else { e.2 }, p)
 }
 
+/// Description of a built-in method (`admin.`, `node.`) in a language, the message
+/// `method.<name>` (PLANUNG MB1); `None` for any other method and for one of a newer node.
+/// The names are reserved (SPEC 7.1), so no own method gets such a text.
+pub fn method_text(lang: Lang, name: &str) -> Option<&'static str> {
+    let m = MESSAGES
+        .iter()
+        .find(|m| m.0.strip_prefix("method.") == Some(name))?;
+    Some(if lang == Lang::De { m.1 } else { m.2 })
+}
+
 /// An error of the command: a message translated only on output, or a text from the
 /// library (English) that stays as it is.
 #[derive(Debug)]
@@ -232,6 +242,69 @@ mod tests {
             assert!(!de.is_empty() && !en.is_empty(), "{key}");
             assert_eq!(names(de), names(en), "{key}");
         }
+    }
+
+    /// Names from `$describe` of a node with everything switched on, only on 127.0.0.1.
+    async fn built_in_methods() -> Vec<String> {
+        use alligator::admin_client::{connect_admin, local_target};
+        use alligator::cbor::Value;
+        use alligator::run::{RunOptions, close_node, run_node};
+        let mut b = [0u8; 4];
+        getrandom::fill(&mut b).unwrap();
+        // short under macOS, too, or the socket of the node does not fit (PLANUNG CI16, AK22)
+        let base = if cfg!(unix) {
+            "/tmp".into()
+        } else {
+            std::env::temp_dir()
+        };
+        let dir = base.join(format!("al-texts-{}", hex::encode(b)));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("node.seed"), "07".repeat(32)).unwrap();
+        let config = r#"{"v": 1, "seed": "node.seed", "appKey": "method-texts", "profile": "classic",
+            "listen": ["/ip4/127.0.0.1/tcp/0"], "mdns": false, "load": true, "invite": {"groups": ["g"]},
+            "relay": {"serve": true}, "nat": {"observe": true, "dialback": true, "punch": true},
+            "dht": {"mode": "client", "scope": "lan", "verify": true}}"#;
+        let file = dir.join("node.json");
+        std::fs::write(&file, config).unwrap();
+        let n = run_node(&file, RunOptions::default()).await.unwrap();
+        let local = local_target(&file).unwrap().unwrap();
+        let c = connect_admin(&local, &[9u8; 32], vec![]).await.unwrap();
+        let described = alligator::rpc::describe(&c).await.unwrap();
+        close_node(&n);
+        let _ = std::fs::remove_dir_all(&dir);
+        let Value::Map(m) = described else {
+            panic!("$describe is no map")
+        };
+        let mut names: Vec<String> = m
+            .into_iter()
+            .filter_map(|(k, _)| match k {
+                Value::Text(k) => Some(k),
+                _ => None,
+            })
+            .collect();
+        names.sort();
+        names
+    }
+
+    /// PLANUNG MB1: a new built-in method without a text makes this test fail.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn every_built_in_method_has_a_text_and_no_text_is_left_over() {
+        let names = built_in_methods().await;
+        for name in ["admin.dht.lookup", "node.dht.join", "node.relay.accept"] {
+            assert!(names.iter().any(|n| n == name), "{name}: everything is on");
+        }
+        let mut texts: Vec<&str> = MESSAGES
+            .iter()
+            .filter_map(|m| m.0.strip_prefix("method."))
+            .collect();
+        texts.sort();
+        assert_eq!(texts, names);
+        assert_eq!(
+            method_text(Lang::De, "admin.status"),
+            Some("Zustand des Knotens")
+        );
+        assert_eq!(method_text(Lang::En, "admin.status"), Some("node state"));
+        assert_eq!(method_text(Lang::De, "hello"), None);
     }
 
     #[test]

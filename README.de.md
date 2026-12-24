@@ -791,3 +791,6 @@ Phase 3b (Admin-API, Schritte in PLANUNG.md, Abschnitt 5b):
   Signatur des letzten: Wer ein Token hatte, konnte einen unsignierten Block davorsetzen. Dazu 17 neue
   Vektoren, zwei Abläufe mit echten Signaturen und ein Fuzz-Ziel, das unser Lesen mit der Bibliothek
   vergleicht. Echte Tokens sind nicht betroffen, alte und neue Knoten verstehen sich. SPEC 0.145.
+- Schritt MB, Beschreibungen in mehreren Sprachen, erster Teil (2026-12-24): Die App und
+  `alligator node methods` zeigen die 46 eingebauten Methoden in ihrer Sprache. Kennen sie eine nicht, gilt der
+  Text des Knotens. Tests vergleichen die Texte mit den Namen eines Knotens, bei dem alles eingeschaltet ist.

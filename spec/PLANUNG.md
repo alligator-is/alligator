@@ -7067,7 +7067,7 @@ mit dem zufälligen 217, wie geplant.
 | AK21 | **Neuer Befehl, alte Bibliothek**: Ein Service mit einer älteren Bibliothek startet nicht, sie kennt `appKeyFile` nicht (`unknown key "appKeyFile"`). Das trifft bis zur Alpha jeden, der den Befehl aus diesem Stand mit einem schon veröffentlichten Go-Modul nutzt. | Befehl und Bibliotheken kommen zusammen heraus. Wer mischen muss, trägt in `node.json` statt `appKeyFile` den Schlüssel als `appKey` ein. |
 | AK22 | **Drei neue Tests nur auf macOS rot** (GitHub, 690c348): wie CI16. Der Ordner für Temporäres ist dort so lang, dass `node.sock` in einem Projekt über 103 Bytes liegt (116 und 107). Hier fiel es nicht auf, Windows nimmt eine Pipe. | Die Tests in `cli/tests/app_key.rs` und `ui/src-tauri/tests/runner.rs` arbeiten unter macOS und Linux in `/tmp`. Die beiden Tests des Befehls im Linux-Container mit einem so langen `TMPDIR`: vorher rot, jetzt grün. Der Test der App ist nur gerechnet (72 Bytes) und unter Windows gelaufen; macOS zeigt der nächste Lauf auf GitHub. Am Programm ändert sich nichts. |
 
-### MB Beschreibungen der Methoden in mehreren Sprachen (geplant 2026-12-24, noch nicht umgesetzt)
+### MB Beschreibungen der Methoden in mehreren Sprachen (geplant 2026-12-24, in Arbeit)
 
 **Wunsch des Nutzers 2026-12-24:** „könnte man die descripe von den methoden auch übersetzen und in den sprachen
 anbieten?“ Angenommen am selben Tag, beide Teile. Nach AK und vor NR1, weil es das Protokoll ändert.
@@ -7091,6 +7091,18 @@ anbieten?“ Angenommen am selben Tag, beide Teile. Nach AK und vor NR1, weil es
 | MB.1 | MB1: Texte in allen fünf Dateien der App und in `cli/src/messages.rs` (de, en) | Ein Test holt die Namen aus `$describe` eines Knotens und ist rot, wenn einer eingebauten Methode ein Text fehlt; Abnahme der App auf Deutsch und Französisch |
 | MB.2 | MB2 bis MB5, MB7 in SPEC 7.2, TS, Go und Rust | Vektoren für die Wahl der Sprache und für falsche Maps; Interop über alle neun Kombinationen, auch gegen einen Knoten ohne MB |
 | MB.3 | App und `alligator node methods` fragen in ihrer Sprache (MB6); Beispiel in den Vorlagen von `alligator new` und in den Anleitungen zu eigenen Methoden | Wechsel der Sprache in der App zeigt die anderen Texte ohne neue Verbindung; der Verteiler schickt weiter `[]` |
+
+Erledigt MB.1 (2026-12-24, SPEC unverändert 0.145): Die App und `alligator node methods` zeigen die eingebauten
+Methoden in ihrer Sprache (`method.<name>` in den Texten). Kennt die App oder der Befehl eine Methode nicht, gilt
+der Text des Knotens. Der Filter der App sucht in dem Text, den sie zeigt. Je ein Test in der App (gegen den
+Knoten in TS) und im Befehl (gegen den in Rust) schaltet alles ein, was Methoden bringt, und vergleicht die Namen
+genau: Er ist rot, wenn ein Text fehlt, und auch, wenn einer übrig ist.
+
+| Nr. | Befund | Lösung |
+|---|---|---|
+| MB9 | **Es sind 46 Methoden, nicht 39**: Die Zahl im Plan galt nur für `js/src/admin.ts`. Relay, NAT, Last, Einladungen, DHT und `node.conn.hold` haben ihre Beschreibungen in eigenen Dateien, und manche gibt es nur mit einem Schalter in `node.json`. | Der Test nimmt die Namen aus `$describe` eines Knotens mit `relay`, `nat`, `load`, `invite` und `dht` samt `verify`. |
+| MB10 | **Beschriftung der Argumente** (`since`, `live`, `peer-id`, `root-id`): Auch sie stehen als `desc` in den Schemas. | Sie bleiben, denn es sind Namen (MB8). Übersetzt wird bei eingebauten Methoden nur das `desc` der Methode; `usage` hat keine. |
+| MB11 | **Der Test der App braucht `js/`** mit seinen Paketen, der Job `app` auf GitHub hatte sie nicht. | `npm ci` läuft dort jetzt auch in `js/`. |
 
 ### LF Aufbewahrung der Logs einstellen (geplant 2026-12-24, noch nicht umgesetzt)
 

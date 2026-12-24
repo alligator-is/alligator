@@ -149,8 +149,13 @@ jobs:
         with:
           node-version: 24
           cache: npm
-          cache-dependency-path: ui/package-lock.json
+          cache-dependency-path: |
+            js/package-lock.json
+            ui/package-lock.json
       - run: npm ci
+      # a test asks a node of js/ for its built-in methods (method-text.test.ts)
+      - run: npm ci
+        working-directory: js
       - run: node ../.github/annotate.mjs npm run check
       - run: node ../.github/annotate.mjs npm test
 

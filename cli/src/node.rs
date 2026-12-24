@@ -21,7 +21,7 @@ use serde_json::Value as J;
 
 use crate::app_key::weak_app_key_text;
 use crate::args::{Args, duration_ms, flag, one};
-use crate::i18n::{Fail, R, fail, msg, text};
+use crate::i18n::{Fail, R, fail, method_text, msg, text};
 use crate::node_access::{groups, revocations, roots, tokens};
 use crate::node_balance::balance_cmd;
 use crate::node_stream::{Via, kind_of, run_method, stream_input, until_ctrl_c};
@@ -594,8 +594,9 @@ fn methods(a: &Args, io: &mut Io) -> R<()> {
             .unwrap_or(0);
         for m in &list {
             let d = get(&described, &m.name);
+            // built-in ones in the language of the command, others as the node sends them (MB1)
             let desc = match d.and_then(|d| get(d, "desc")) {
-                Some(Value::Text(t)) => t.as_str(),
+                Some(Value::Text(t)) => method_text(io.lang, &m.name).unwrap_or(t),
                 _ => "",
             };
             let kind = KIND_NAMES

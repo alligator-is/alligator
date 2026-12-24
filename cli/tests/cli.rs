@@ -843,6 +843,9 @@ fn run_rust_engine_starts_answers_and_stops() {
             .any(|l| l.split_whitespace().next() == Some("admin.status")),
         "{methods}"
     );
+    // built-in methods in the language of the command (MB1)
+    let methods = ok(dir, "de", &["node", "methods", "--node", "n/node.json"]);
+    assert!(methods.contains("Zustand des Knotens"), "{methods}");
     // config set: key=value pairs, values as JSON
     let r = cmd(
         dir,
