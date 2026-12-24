@@ -709,3 +709,6 @@ Phase 3b (Admin-API, Schritte in PLANUNG.md, Abschnitt 5b):
   Test je Sprache erinnert daran, wenn ein neuer Speicher dazukommt. SPEC 0.130.
 - Erledigt: Mit `"dht": {"verify": true}` vergisst ein Knoten nach einer Stunde, an welchen
   IP-Adressen Prüfungen gescheitert sind (PV23). Vorher blieb das oft bis zum Neustart im Speicher. SPEC 0.QQQ.
+- Erledigt: Ein Knoten, der die eigene DHT startet, solange sein Startkontakt noch allein ist, lernt die
+  anderen jetzt nach 5 s kennen (DV14). Vorher kannte ein Client eine Stunde lang nur diesen einen Server
+  und war abgeschnitten, wenn der ausfiel. SPEC 0.QQQ.

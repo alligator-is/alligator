@@ -866,6 +866,10 @@ sucht mit `find_node` die 8 nächsten Server zum Ziel und schickt jedem `store`:
   den genannten Port. So genügt eine einzige Verbindung als Einstieg.
 - **Danach** sucht der Knoten seine eigene ID. So lernt er seine Nachbarn kennen, und sie ihn, wenn er
   Server ist. Dann fragt er für jeden Bucket mit Kontakten einmal nach einem zufälligen Ziel darin.
+- **Wenige Kontakte** (seit 0.QQQ): Hat er weniger als 8, sucht er seine eigene ID noch einmal, nach 5,
+  10, 20, 40 … s, später alle 60 min. Bei der ersten Suche war der Startkontakt vielleicht selbst noch
+  allein. Von allein erführe der Knoten davon nichts: Ein Server, der einen gesuchten Eintrag hat, nennt
+  keine weiteren Server. Fiele der Startkontakt dann aus, wäre er abgeschnitten.
 - **Auffrischen**: Ein Bucket, in dem 1 h lang keine Suche lag, bekommt eine Anfrage (`find_node`,
   zufälliges Ziel darin) an seinen ersten Kontakt, also den, der am längsten nicht geantwortet hat. So
   fallen auch in vollen Buckets tote Kontakte auf.
@@ -5755,6 +5759,8 @@ Windows 11:
   und ruft jeden auf, nur mit der Peer-ID (132 Paare). Dasselbe, nachdem je einer pro Sprache nur mit
   `dht.cache` neu gestartet ist, nach Mitternacht und eine Stunde später (gestellte Uhr). `metadata: 2`
   mit `dht` startet in keiner Sprache.
+- Je Sprache ein Client, der startet, solange sein Startkontakt allein ist: 5 s später kennt er auch die
+  beiden Server, die danach kamen, und findet Einträge ohne den Startkontakt (seit 0.QQQ).
 - Nicht geprüft: Linux und macOS, zwei Rechner, echte Router, ein Netz mit mehr als 12 Knoten.
 
 Im Code geprüft (Phase 4d, Schritt 4d.5, 0.129, 2026-12-23; PLANUNG 69), nur auf `127.0.0.1` unter
@@ -6116,8 +6122,10 @@ present-args    = [[* token-ref]]
 
 ## Anhang D: Änderungen
 
-### 0.130 → 0.QQQ (Gescheiterte Prüfungen der DHT je IP-Adresse, PLANUNG PV23)
+### 0.130 → 0.QQQ (DHT: gescheiterte Prüfungen je IP-Adresse, wenige Kontakte, PLANUNG PV23, DV14)
 
+- **2.4**: Ein Knoten mit weniger als 8 Kontakten sucht seine eigene ID noch einmal, nach 5, 10, 20 … s.
+  Wer startete, solange sein Startkontakt allein war, kannte vorher eine Stunde lang nur diesen.
 - **14.1, 14.3**: Was `verify` (2.3) über Peers und IP-Adressen behält, steht jetzt auch in 14.1. Die Zahl
   gescheiterter Prüfungen je IP-Adresse geht 1 h nach der letzten weg, denn dann zählt sie nicht mehr.
   Vorher blieb sie bis zum Neustart oder bis 10 000 zusammenkamen. An der Reihenfolge der Prüfungen

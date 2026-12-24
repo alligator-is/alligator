@@ -24,10 +24,19 @@ const (
 	DHTCacheEvery = 10 * time.Minute
 	// DHTStartContacts: start contacts asked at the same time; as many answers are enough.
 	DHTStartContacts = 8
+	// DHTFew: with fewer contacts than DHTStartContacts a node looks for its own ID again, first
+	// after this.
+	DHTFew = 5 * time.Second
 	// DHTGrown: with twice as many contacts as last time an entry goes out again, at the earliest
 	// after this.
 	DHTGrown = time.Minute
 )
+
+// DHTFewWait is the waiting time after this many further searches: 5, 10, 20 … s, at most as long as
+// for a quiet bucket.
+func DHTFewWait(searches int) time.Duration {
+	return min(DHTFew<<min(searches, 20), DHTRefresh)
+}
 
 // States of the DHT of a node: DHTStarting: no attempt is over yet; DHTReady: has contacts;
 // DHTAlone: nobody has answered.
@@ -71,6 +80,8 @@ type DHTRun struct {
 	cached    []DHTCached // contacts from dht.cache
 	fails     int         // attempts in a row without a contact
 	retry     int64       // when the next one is due (clock)
+	few       int         // searches for the own ID since the state is ready, because there are few contacts
+	more      int64       // when the next one is due (clock)
 	server    bool        // the role at the last tick
 	saved     int64       // when dht.cache was written last (clock)
 }
@@ -202,8 +213,14 @@ func dhtTick(ctx context.Context, r *DHTRun) bool {
 		r.state = DHTAlone
 	}
 	fresh := contacts > 0 && r.state != DHTReady
+	// the start contact may have been alone at the first search
+	few := !fresh && contacts > 0 && contacts < DHTStartContacts && dhtClock(s) >= r.more
+	if few {
+		r.few++
+		r.more = dhtClock(s) + DHTFewWait(r.few).Milliseconds()
+	}
 	r.mu.Unlock()
-	if fresh || contacts > 0 && turned {
+	if fresh || few || contacts > 0 && turned {
 		DHTFind(ctx, s, s.table.Self, nil)
 	}
 	if fresh {
@@ -212,6 +229,7 @@ func dhtTick(ctx context.Context, r *DHTRun) bool {
 		s.mu.Unlock()
 		r.mu.Lock()
 		r.state, r.fails = DHTReady, 0
+		r.few, r.more = 0, dhtClock(s)+DHTFewWait(0).Milliseconds()
 		DHTScheduleChanged(r.schedule, dhtNowMs(s), dhtDice(r))
 		r.mu.Unlock()
 	}
