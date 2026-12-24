@@ -12,6 +12,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { chacha20poly1305 } from "@noble/ciphers/chacha.js";
+import { decodeBencode, encodeBencode } from "./bencode.ts";
 import { concatBytes, fromHex, toHex } from "./bytes.ts";
 import { newCallState, STREAM_WINDOW, stepCall, type CallEvent } from "./callstate.ts";
 import { decodeValue, encodeValue } from "./cbor.ts";
@@ -21,6 +22,7 @@ import { isAlligatorError } from "./errors.ts";
 import { decodeFrames, encodeFrames } from "./frames.ts";
 import { decodeHello, encodeHello } from "./hello.ts";
 import { parsePeerId, parsePeerIdText, peerIdText } from "./identity.ts";
+import { decodeMainlineAnswer, MAINLINE_MAX_NODES, MAINLINE_MAX_TOKEN, MAINLINE_MAX_VALUE } from "./mainline-message.ts";
 import { decodeManifest, encodeManifest } from "./manifest.ts";
 import { multiaddrText, parseMultiaddr } from "./multiaddr.ts";
 
@@ -136,6 +138,16 @@ function encodeDhtMessage(m: DhtMessage): Uint8Array {
 
 const dhtSeeds = vectorHex("dht.json", "hex", "messages", "bad_signatures", "bad_messages");
 fuzz("DHT message", dhtSeeds, (b) => encodeDhtMessage(decodeDhtMessage(b)));
+// Mainline: sent by anybody. The keys of a dictionary may come in any order, so accepted bytes are
+// not unique; checked is that the result encodes stably.
+fuzz("Mainline answer", vectorHex("mainline.json", "hex", "requests", "answers"), (b) => {
+	const a = decodeMainlineAnswer(b);
+	const once = encodeBencode(decodeBencode(b));
+	assert.equal(once.length, b.length, "bencode: another length");
+	assert.equal(toHex(encodeBencode(decodeBencode(once))), toHex(once), "bencode: not encoded stably");
+	if (a && !("refused" in a)) assert.ok(a.nodes.length <= MAINLINE_MAX_NODES && (a.token?.length ?? 0) <= MAINLINE_MAX_TOKEN && (a.entry?.v.length ?? 0) <= MAINLINE_MAX_VALUE, "more than allowed");
+	return b; // accepted
+});
 fuzz("DHT entry", vectorHex("dht.json", "hex", "entries", "opened", "bad_entries"), (b) => encodeDhtEntry(decodeDhtEntry(b)));
 // What a packet carries: length, message and zero bytes up to one of the three sizes. Without the
 // key nobody gets this far, but the other nodes of the network do.
