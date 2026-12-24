@@ -71,6 +71,9 @@ fn report(io: &mut Io, s: &Started, from: Source) {
             &p!("port" => port, "taken" => taken),
         ));
     }
+    if s.discovery.iter().any(|d| d == "mainline") {
+        io.err(&msg(io.lang, "runMainline", &p!()));
+    }
     let line = match from {
         Source::Program(prog) if s.methods > 0 => msg(
             io.lang,

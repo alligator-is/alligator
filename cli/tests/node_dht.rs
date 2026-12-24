@@ -1,5 +1,5 @@
 //! `alligator node dht lookup` and the DHT in `alligator node status` (SPEC 2.4): one server and
-//! one client of the DHT on 127.0.0.1.
+//! one client of the DHT on 127.0.0.1. Also the Mainline DHT there (2.5), with a node of this test.
 
 use std::io::{BufRead, BufReader};
 use std::path::{Path, PathBuf};
@@ -100,12 +100,98 @@ fn temp_dir() -> Dir {
 
 /// The lines about the DHT in `node status`.
 fn status(dir: &Path, lang: &str, at: &str) -> Vec<String> {
+    status_of("dht", dir, lang, at)
+}
+
+/// The lines about this key in `node status`.
+fn status_of(key: &str, dir: &Path, lang: &str, at: &str) -> Vec<String> {
     let (code, out, err) = run(dir, lang, &["node", "status", "--node", at]);
     assert_eq!(code, 0, "{err}");
-    let lines = out.lines().skip_while(|l| !l.starts_with("dht "));
-    let lines = lines.take_while(|l| l.starts_with("dht ") || l.starts_with(' '));
-    let words = |l: &str| l.trim_start_matches("dht").trim().to_string();
+    let first = |l: &str| l.split(' ').next() == Some(key);
+    let lines = out.lines().skip_while(|l| !first(l));
+    let lines = lines.take_while(|l| first(l) || l.starts_with(' '));
+    let words = |l: &str| l.trim_start_matches(key).trim().to_string();
     lines.map(words).collect()
+}
+
+/// A node of the Mainline DHT on 127.0.0.1 that knows no other one and says yes to everything;
+/// returns its port.
+fn mainline_node() -> u16 {
+    use alligator::{Bencode, decode_bencode, encode_bencode};
+    let socket = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
+    let port = socket.local_addr().unwrap().port();
+    let text = |s: &str| Bencode::Bytes(s.as_bytes().to_vec());
+    let dict = |list: Vec<(&str, Bencode)>| {
+        Bencode::Dict(list.into_iter().map(|(k, v)| (k.into(), v)).collect())
+    };
+    std::thread::spawn(move || {
+        let mut buf = [0u8; 2000];
+        while let Ok((n, from)) = socket.recv_from(&mut buf) {
+            let Some(Bencode::Dict(m)) = decode_bencode(&buf[..n]) else {
+                continue;
+            };
+            let id = Bencode::Bytes(vec![7; 20]);
+            let r = dict(vec![("id", id), ("nodes", text("")), ("token", text("x"))]);
+            let out = dict(vec![
+                ("r", r),
+                ("t", m[b"t".as_slice()].clone()),
+                ("y", text("r")),
+            ]);
+            let _ = socket.send_to(&encode_bencode(&out), from);
+        }
+    });
+    port
+}
+
+#[test]
+fn mainline_in_status() {
+    let d = temp_dir();
+    let dir = d.0.as_path();
+    let settings = |port: u16, key: &str| {
+        json!({ "listen": ["/ip4/127.0.0.1/tcp/0"], "announce": ["/ip4/192.0.2.7/tcp/4100"], "appKey": key,
+            "mainline": { "bootstrap": [format!("127.0.0.1:{port}")] } })
+    };
+    // already at the start it says that strangers see the IP
+    create(dir, "a", settings(mainline_node(), "test"));
+    let mut child = command(dir, "en", &["run", "a"])
+        .stdout(Stdio::null())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut lines = BufReader::new(child.stderr.take().unwrap()).lines();
+    let _a = Running(child);
+    let said = lines.find(|l| l.as_ref().unwrap().contains("Mainline DHT on"));
+    assert!(said.unwrap().unwrap().contains("see the IP of this node"));
+
+    let end = Instant::now() + Duration::from_secs(20);
+    let of_a = loop {
+        let s = status_of("mainline", dir, "en", "a");
+        if s[1] != "nodes with the own entry: 0" || Instant::now() > end {
+            break s;
+        }
+        std::thread::sleep(Duration::from_millis(200));
+    };
+    assert_eq!(of_a[0], "connected, contacts: 1");
+    assert_eq!(of_a[1], "nodes with the own entry: 1");
+    assert!(of_a[2].contains("strangers all over the world see the IP"));
+    assert!(of_a[3].starts_with("warning: \"appKey\" has fewer than 20"));
+
+    // nobody answers at this port; and a long key brings no warning
+    let _b = start(
+        dir,
+        "b",
+        settings(free_port(), "nobody can guess this one 7f3a"),
+    );
+    let end = Instant::now() + Duration::from_secs(20);
+    let of_b = loop {
+        let s = status_of("mainline", dir, "de", "b");
+        if s[0].starts_with("allein") || Instant::now() > end {
+            break s;
+        }
+        std::thread::sleep(Duration::from_millis(200));
+    };
+    assert!(of_b[0].starts_with("allein: kein Startkontakt antwortet"));
+    assert_eq!(of_b.len(), 3, "{of_b:?}");
 }
 
 #[test]
