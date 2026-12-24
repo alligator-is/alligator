@@ -1,6 +1,7 @@
 import type { Metadata } from "next"
 import Link from "next/link"
 import { CodeBlock } from "@/components/code-block"
+import { langOf } from "@/lib/code"
 import { Fill } from "@/components/fill"
 import { InlineCode } from "@/components/inline-code"
 import { Tabs } from "@/components/tabs"
@@ -46,16 +47,16 @@ export default async function Start({ params }: Props) {
 			<p>
 				<Fill text={t.installText} values={{ cmd: <code>alligator</code>, downloads: page("downloads", all.nav.downloads) }} />
 			</p>
-			<CodeBlock label="Shell" code={STEPS.cli} {...copy} />
+			<CodeBlock label="Shell" lang="shell" code={STEPS.cli} {...copy} />
 			<div className="note">
 				{p(t.notYet)}
-				<CodeBlock label="Shell" code={STEPS.cliBefore} {...copy} />
+				<CodeBlock label="Shell" lang="shell" code={STEPS.cliBefore} {...copy} />
 			</div>
 			{p(t.tools)}
 
 			<h2>{t.projectTitle}</h2>
 			{p(t.projectText)}
-			<CodeBlock label={terminal(1)} code={STEPS.project} {...copy} />
+			<CodeBlock label={terminal(1)} lang="shell" code={STEPS.project} {...copy} />
 			{p(t.projectRoot)}
 
 			<h2>{t.serviceTitle}</h2>
@@ -68,15 +69,15 @@ export default async function Start({ params }: Props) {
 					name: s.name,
 					panel: (
 						<>
-							<CodeBlock label={terminal(1)} code={s.create} {...copy} />
+							<CodeBlock label={terminal(1)} lang="shell" code={s.create} {...copy} />
 							{s.id === "ts" && (
 								<div className="note">
 									{p(t.tsNotYet)}
-									<CodeBlock label="Shell" code={TS_BEFORE_RELEASE} {...copy} />
+									<CodeBlock label="Shell" lang="shell" code={TS_BEFORE_RELEASE} {...copy} />
 								</div>
 							)}
 							{p(t.codeText)}
-							<CodeBlock label={s.file} code={s.code} {...copy} />
+							<CodeBlock label={s.file} lang={langOf(s.file)} code={s.code} {...copy} />
 						</>
 					),
 				}))}
@@ -86,18 +87,18 @@ export default async function Start({ params }: Props) {
 
 			<h2>{t.runTitle}</h2>
 			{p(t.runText)}
-			<CodeBlock label={terminal(1)} code={STEPS.run} {...copy} />
+			<CodeBlock label={terminal(1)} lang="shell" code={STEPS.run} {...copy} />
 			<CodeBlock label={t.output} code={STEPS.running} {...copy} />
 			{p(t.runKey)}
 
 			<h2>{t.callTitle}</h2>
 			{p(t.callText)}
-			<CodeBlock label={terminal(2)} code={STEPS.call} {...copy} />
+			<CodeBlock label={terminal(2)} lang="shell" code={STEPS.call} {...copy} />
 			<CodeBlock label={t.output} code={STEPS.callOutput} {...copy} />
 			{p(t.connectText)}
-			<CodeBlock label={terminal(2)} code={STEPS.connect} {...copy} />
+			<CodeBlock label={terminal(2)} lang="shell" code={STEPS.connect} {...copy} />
 			{p(t.wrongText)}
-			<CodeBlock label={terminal(2)} code={STEPS.wrong} {...copy} />
+			<CodeBlock label={terminal(2)} lang="shell" code={STEPS.wrong} {...copy} />
 			<CodeBlock label={t.output} code={STEPS.wrongOutput} {...copy} />
 			<h3>{t.appTitle}</h3>
 			<ol>
@@ -110,16 +111,16 @@ export default async function Start({ params }: Props) {
 
 			<h2>{t.addTitle}</h2>
 			{p(t.addText)}
-			<Tabs group="code" label={t.language} panels={list.map((s) => ({ id: s.id, name: s.name, panel: <CodeBlock label={s.file} code={s.add} {...copy} /> }))} />
+			<Tabs group="code" label={t.language} panels={list.map((s) => ({ id: s.id, name: s.name, panel: <CodeBlock label={s.file} lang={langOf(s.file)} code={s.add} {...copy} /> }))} />
 			{p(t.addSaved)}
-			<CodeBlock label={terminal(1)} code={STEPS.restarted} {...copy} />
-			<CodeBlock label={terminal(2)} code={STEPS.callAdded} {...copy} />
+			<CodeBlock label={terminal(1)} lang="shell" code={STEPS.restarted} {...copy} />
+			<CodeBlock label={terminal(2)} lang="shell" code={STEPS.callAdded} {...copy} />
 			<CodeBlock label={t.output} code={STEPS.callAddedOutput} {...copy} />
 			{p(t.idText)}
 
 			<h2>{t.testTitle}</h2>
 			{p(t.testText)}
-			<Tabs group="code" label={t.language} panels={list.map((s) => ({ id: s.id, name: s.name, panel: <CodeBlock label={terminal(2)} code={s.test} {...copy} /> }))} />
+			<Tabs group="code" label={t.language} panels={list.map((s) => ({ id: s.id, name: s.name, panel: <CodeBlock label={terminal(2)} lang="shell" code={s.test} {...copy} /> }))} />
 
 			<h2>{t.nextTitle}</h2>
 			<ul>

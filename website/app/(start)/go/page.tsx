@@ -26,8 +26,8 @@ export default function GoModule() {
 		<>
 			<h1>alligator.is/go</h1>
 			<p className="lead">The Go implementation of Alligator v2. The package is called alligator.</p>
-			<CodeBlock label="Shell" code="go get alligator.is/go" />
-			<CodeBlock label="Go" code={'import "alligator.is/go" // package alligator'} />
+			<CodeBlock label="Shell" lang="shell" code="go get alligator.is/go" />
+			<CodeBlock label="Go" lang="go" code={'import "alligator.is/go" // package alligator'} />
 			<p>Available with the first release.</p>
 		</>
 	)

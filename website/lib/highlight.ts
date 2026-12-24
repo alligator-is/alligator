@@ -11,27 +11,28 @@
  */
 import { BUILT_IN } from "./cddl"
 
-type Kind = "comment" | "text" | "number" | "type" | "member" | "def" | "call" | "occur" | "keyword" | "var"
+export type Kind = "comment" | "text" | "number" | "type" | "member" | "def" | "call" | "occur" | "keyword" | "var"
 type Groups = Record<string, string | undefined>
-/** The kind of a piece, from its groups, the text right after it and whether it starts a line. */
-type KindOf = (g: Groups, s: string, after: string, lineStart: boolean) => Kind | undefined
+/** The kind of a piece, from its groups, the text right after it and the text of its line before it. */
+export type KindOf = (g: Groups, s: string, after: string, before: string) => Kind | undefined
 
-const escape = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;")
+export const escape = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;")
 
-/** The block as HTML: every piece `token` finds gets the class of its kind, the rest stays as it is. */
-function paint(text: string, token: RegExp, kindOf: KindOf): string {
+/** The text as HTML: every piece `token` finds gets the class of its kind, the rest stays as it is. */
+export function paint(text: string, token: RegExp, kindOf: KindOf): string {
 	let html = ""
 	let end = 0
 	for (const m of text.matchAll(token)) {
 		const s = m[0]
 		html += escape(text.slice(end, m.index))
 		end = m.index + s.length
-		const lineStart = /^\s*$/.test(text.slice(text.lastIndexOf("\n", m.index - 1) + 1, m.index))
-		const kind = kindOf(m.groups!, s, text.slice(end, end + 40), lineStart)
+		const kind = kindOf(m.groups!, s, text.slice(end, end + 40), text.slice(text.lastIndexOf("\n", m.index - 1) + 1, m.index))
 		html += kind ? `<span class="hl-${kind}">${escape(s)}</span>` : escape(s)
 	}
-	return `<pre class="hl" tabindex="0"><code>${html}${escape(text.slice(end))}\n</code></pre>\n`
+	return html + escape(text.slice(end))
 }
+
+const pre = (html: string) => `<pre class="hl" tabindex="0"><code>${html}\n</code></pre>\n`
 
 /** Every line of a block of rules is a comment, a rule, its next line (`or …`) or a fact. */
 const DATALOG_LINE = /^\s*(?:\/\/.*|(?:allow|deny|check|reject) if\b.*|or\b.*|[a-z_]+\(.*\);)\s*$/
@@ -56,7 +57,7 @@ const datalogKind: KindOf = (g, s, after) => {
 const DEFINITION =
 	/(?<comment>(?<=\s);(?=\s|$).*)|(?<text>"[^"\n]*")|(?<control>(?<=\s)\.[a-z]+\b)|(?<occur>\?(?=\s)|(?<=[[{(]\s*)[*+](?=[\s[{(])|\*(?=\())|(?<number>\b0x[\dA-Fa-f]+\b|-?\b\d+(?:[.,]\d+)?(?:\.\.\d+)?\b)|(?<name>[\p{L}_][\p{L}\p{N}_-]*(?:\.[\p{L}_][\p{L}\p{N}_-]*)*)/gmu
 
-const definitionKind: KindOf = (g, s, after, lineStart) => {
+const definitionKind: KindOf = (g, s, after, before) => {
 	if (g.comment !== undefined) return "comment"
 	// `"desc":` and `seq:` name a member, `tstr =>` is a type for any name
 	if (g.text !== undefined || g.name !== undefined) {
@@ -68,7 +69,7 @@ const definitionKind: KindOf = (g, s, after, lineStart) => {
 	if (g.number !== undefined) return "number"
 	if (BUILT_IN.has(s)) return "type"
 	if (after.startsWith("(")) return "call"
-	return lineStart && /^\s*=(?!>)/.test(after) ? "def" : undefined
+	return /^\s*$/.test(before) && /^\s*=(?!>)/.test(after) ? "def" : undefined
 }
 
 const JSON_TOKEN = /(?<text>"(?:[^"\\\n]|\\.)*")|(?<number>-?\b\d+(?:\.\d+)?(?:[eE][+-]?\d+)?\b)|(?<word>\b(?:true|false|null)\b)/g
@@ -78,13 +79,17 @@ const jsonKind: KindOf = (g, _s, after) => {
 	return g.number !== undefined ? "number" : "type"
 }
 
+/** Rules in Datalog and JSON as HTML, also for the guides (lib/code.ts). */
+export const datalogHtml = (text: string) => paint(text, DATALOG, datalogKind)
+export const jsonHtml = (text: string) => paint(text, JSON_TOKEN, jsonKind)
+
 /** A code block in colour, or undefined when it is of no kind known here. */
 export function highlightHtml(text: string, lang?: string): string | undefined {
-	if (lang === "json") return paint(text, JSON_TOKEN, jsonKind)
+	if (lang === "json") return pre(jsonHtml(text))
 	if (lang) return undefined
 	const lines = text.split("\n").filter((l) => l.trim())
 	if (lines.length === 0) return undefined
-	if (lines.every((l) => DATALOG_LINE.test(l))) return paint(text, DATALOG, datalogKind)
-	if (/\s=\s/.test(lines[0]!)) return paint(text, DEFINITION, definitionKind)
+	if (lines.every((l) => DATALOG_LINE.test(l))) return pre(datalogHtml(text))
+	if (/\s=\s/.test(lines[0]!)) return pre(paint(text, DEFINITION, definitionKind))
 	return undefined
 }

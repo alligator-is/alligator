@@ -54,8 +54,8 @@ export default async function ApiLibraryPage({ params }: Props) {
 			<h1>{fill(t.library, { name: library.name })}</h1>
 			<ApiNote lang={lang} path={`api/${code}/`} />
 			<div className="api-get">
-				<CodeBlock label={t.install} code={library.package} copy={all.code.copy} copied={all.code.copied} />
-				<CodeBlock label={t.use} code={library.usage} copy={all.code.copy} copied={all.code.copied} />
+				<CodeBlock label={t.install} code={library.package} lang="shell" copy={all.code.copy} copied={all.code.copied} />
+				<CodeBlock label={t.use} code={library.usage} lang={(["ts", "go", "rust"] as const).find((l) => l === code)} copy={all.code.copy} copied={all.code.copied} />
 			</div>
 			<ApiDoc doc={library.doc} lang={lang} />
 			<ApiSearch texts={texts} entries={entries} />
