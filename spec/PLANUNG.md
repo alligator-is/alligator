@@ -5960,7 +5960,7 @@ Andere Protokolle über UDP (Fragen des Nutzers, 2026-12-23; nach Kenntnisstand,
 
 | Protokoll | Bewertung |
 |---|---|
-| UDX (Holepunch) | Mehrere Streams, ohne eigene Verschlüsselung, also mit Noise nur einmal verschlüsselt. Aber kein Standard, nicht im Browser, Bibliothek vor allem in C mit Anbindung für Node.js; für Go und Rust fehlt etwas Erprobtes. |
+| UDX (Holepunch) | Mehrere Streams, ohne eigene Verschlüsselung, also mit Noise nur einmal verschlüsselt. Aber kein Standard, nicht im Browser, Bibliothek vor allem in C mit Anbindung für Node.js. Für Rust gibt es `udx` 0.2.0 (Übertragung der C-Bibliothek, Pflege unklar), für Go nichts gefunden (nachgesehen 2026-12-24). Auch hier hält ein verlorenes Paket seinen Stream auf. |
 | µTP | Für Downloads im Hintergrund gebaut, weicht anderem Verkehr aus; ein Stream je Verbindung, keine Verschlüsselung. |
 | KCP | Wenig Verzögerung: schickt Verlorenes sehr früh noch einmal und braucht dafür mehr Bandbreite. Ein Stream, in der Grundform weder Verschlüsselung noch Verbindungsaufbau, nicht im Browser. Höchstens für Spiele oder Live-Steuerung. |
 | SCTP über DTLS (WebRTC) | Browser können damit direkt miteinander sprechen. Aufwendiger Aufbau (ICE, SDP), wieder doppelt verschlüsselt. Nur erwägen, wenn Browser zu Browser gefragt ist. |
@@ -5976,6 +5976,33 @@ könnte ein Programm beim Start des Knotens einen eigenen Transport anmelden: Na
 wählen, lauschen. Peer-ID, Verschlüsselung, Tokens und Grenzen bleiben gleich. Erst nach QUIC
 entscheiden, weil es die meisten Fälle abdeckt: Dateien und Aufrufe auf getrennten Streams, für
 Live-Daten später Datagramme (RFC 9221).
+
+### QU2 UDP-Kanal für Spiele und Live-Daten (Idee, 2026-12-24, nicht entschieden)
+
+Fragen des Nutzers: ob man Alligator für Spiele nehmen kann und ob es etwas Besseres als QUIC ohne TLS gibt; danach „UDP-Kanal für
+Spiele als Idee im Plan notieren“. **Entscheiden erst nach der Alpha**, zusammen mit Phase 7. Nichts davon steht in der SPEC.
+
+**Zweck:** Position, Bewegung, Sprache oder Fernsteuerung: Es zählt nur der neueste Wert. Über TCP, UDX und einen
+QUIC-Stream hält ein verlorenes Paket alles dahinter auf, hier käme einfach das nächste. Alles, was ankommen muss
+(Punkte, Chat, Käufe), bleibt auf der normalen Verbindung.
+
+| Punkt | Vorschlag |
+|---|---|
+| Aufbau | Zwei Knoten sind schon über Alligator verbunden. Aus dieser Noise-Sitzung leiten beide je Richtung einen eigenen Schlüssel ab; ein zweiter Handshake entfällt, und `pq` schützt den Kanal mit. Er endet mit der Verbindung. |
+| Paket | Kennbyte (getrennt von DHT und QUIC, DQ7), Nummer des Kanals, Zähler, Inhalt mit ChaCha20-Poly1305. Der Zähler steht im Paket, weil Pakete fehlen oder sich überholen dürfen; ein Fenster verwirft Wiederholtes. So macht es WireGuard. Höchstens rund 1200 Byte, nie zerlegt. |
+| Rechte | Ein Kanal gehört zu einem Aufruf einer Methode und endet mit ihm. So entscheiden die Tokens wie überall, und es gibt keinen zweiten Weg hinein. |
+| NAT | Eigenes Hole Punching über UDP, abgesprochen über die bestehende Verbindung. An eine Adresse geht erst etwas, wenn von dort ein echtes Paket kam; sonst ließe sich ein Knoten gegen Dritte benutzen. Geht UDP nicht, laufen die Daten über die normale Verbindung, und das Programm erfährt es. |
+| Grenzen | UDP bremst nicht von selbst: höchstens so viele Pakete und Byte je Sekunde, einstellbar. Standardmäßig aus. |
+| Pakete von außen | Keine neuen nötig: UDP und ChaCha20-Poly1305 sind in allen drei Sprachen schon da. |
+| Browser | Können kein UDP. Mit WebTransport (Phase 7) gäbe es dort QUIC-Datagramme. |
+
+**Vor einer Entscheidung klären:**
+
+- Reichen Datagramme in QUIC (RFC 9221)? Die gibt es mit Phase 7 ohnehin, dann aber mit TLS und nicht in jeder Sprache
+  gleich gut. Die Schnittstelle für Programme so bauen, dass beides darunter passt.
+- Messen: Verzögerung bei 1 % und 5 % Verlust über TCP, über QUIC-Datagramme und über den Kanal, im Docker-Netz.
+- Metadaten: Größe und Takt der Pakete verraten mehr als bei TCP (5.3); auffüllen kostet Bandbreite.
+- Ein eigenes Format mit Verschlüsselung gehört in die externe Prüfung (PUB1).
 
 ### OF Offene Punkte ohne eigenen Abschnitt (2026-12-22)
 
