@@ -282,8 +282,10 @@ func TestAccessGoawayWhileTokensAreFetched(t *testing.T) {
 			t.Fatalf("answer %+v", f)
 		}
 	}
-	refused(answer(refs, []Frame{call, goaway}, func(uint64) []Frame { return nil })) // before the node has asked for the token
-	refused(answer(refs, []Frame{call}, func(id uint64) []Frame { return []Frame{goaway, {Type: FrameError, ID: id, Code: CodeGoingAway}} }))
+	away := func(id uint64) Frame { return Frame{Type: FrameError, ID: id, Code: CodeGoingAway} }
+	// before the node has asked for the token, or just after
+	refused(answer(refs, []Frame{call, goaway}, func(id uint64) []Frame { return []Frame{away(id)} }))
+	refused(answer(refs, []Frame{call}, func(id uint64) []Frame { return []Frame{goaway, away(id)} }))
 	// the call comes after the $goaway, and a call of the node keeps the connection open
 	for range 2 {
 		<-n.conns

@@ -347,12 +347,10 @@ async fn goaway_while_the_tokens_are_fetched() {
         method: 8,
         args: vec![text("a")],
     };
-    // before the node has asked for the token
+    // before the node has asked for the token, or just after
     let first = vec![call.clone(), goaway()];
-    assert_eq!(
-        answer(&addr, &svc, refs(), first, |_| vec![]).await,
-        away(1)
-    );
+    let refused = answer(&addr, &svc, refs(), first, |id| vec![away(id)]);
+    assert_eq!(refused.await, away(1));
     let refused = answer(&addr, &svc, refs(), vec![call.clone()], |id| {
         vec![goaway(), away(id)]
     });

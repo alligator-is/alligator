@@ -25,7 +25,8 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const nonce = () => crypto.getRandomValues(new Uint8Array(12));
 
 async function until(what: string, ok: () => boolean | Promise<boolean>): Promise<void> {
-	for (let i = 0; i < 400; i++) {
+	for (let i = 0; i < 1000; i++) {
+		// 20 s: with few contacts a node looks again only after 5 s
 		if (await ok()) return;
 		await sleep(20);
 	}

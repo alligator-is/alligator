@@ -35,7 +35,7 @@ func dhtTestID(t *testing.T, n byte) Identity {
 
 func dhtUntil(t *testing.T, what string, ok func() bool) {
 	t.Helper()
-	for range 200 {
+	for range 1000 { // 20 s: with few contacts a node looks again only after 5 s
 		if ok() {
 			return
 		}

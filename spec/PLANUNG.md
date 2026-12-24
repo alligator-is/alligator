@@ -6107,6 +6107,12 @@ Erster Lauf auf GitHub (2026-12-22, nach dem ersten Push von `master`): TS und A
   Minute zwei Speicherorte. Nacheinander gestartet 5 von 5 rot, mit der neuen Bedingung 10 von 10 grün.
   (9) `dial-limits`, der neunte Versuch wartet: acht Verbindungen nach festen 400 ms. Unter Last einmal rot (TS); jetzt
   wartet der Test, bis es acht sind, und sieht dann nach, ob es dabei bleibt.
+  (10) `access`, `$goaway` vor dem Token (neu in 0.135, auf GitHub unter Windows rot): Der Test nahm an, der Knoten habe
+  noch nicht nach dem Token gefragt, und antwortete ihm sonst nie. Der Knoten wartete dann zu Recht. Go hier in 70 von
+  600 Läufen rot, mit fester Reihenfolge 5 von 5. Jetzt antwortet der Test wie ein echter Peer mit `421`.
+  (11) `dht-run`, der Client kennt alle Server (auf GitHub unter macOS rot): Lernt er sie nicht gleich am Anfang kennen,
+  sucht er nach 5 s noch einmal (2.4), der Go-Test wartete nur 4 s. Mit fester Reihenfolge 12 von 12 rot, mit 20 s wie
+  in Rust 12 von 12 grün.
 
 ### AT1 Große Dateien aufgeteilt (erledigt 2026-12-22)
 

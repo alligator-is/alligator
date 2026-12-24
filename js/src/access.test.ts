@@ -156,10 +156,11 @@ test("access: $goaway while the tokens are fetched (6.6, 8.10, DX18)", async (t)
 			}
 		}
 	};
-	// before the node has asked for the token: it will not be admitted, so its call need not wait for the deadline
-	const refused = { type: "error", id: 1, code: CODE.goingAway };
-	assert.deepEqual(await answer([call, goaway], () => []), refused);
-	assert.deepEqual(await answer([call], (id) => [goaway, { type: "error", id, code: CODE.goingAway }]), refused);
+	const away = (id: number): Frame => ({ type: "error", id, code: CODE.goingAway });
+	const refused = away(1);
+	// before the node has asked for the token, or just after: it will not be admitted, so its call need not wait for the deadline
+	assert.deepEqual(await answer([call, goaway], (id) => [away(id)]), refused);
+	assert.deepEqual(await answer([call], (id) => [goaway, away(id)]), refused);
 	// the call comes after the $goaway, and a call of the node keeps the connection open
 	void until(() => conns.length === 3).then(() => invoke(conns[2]!, 8, [])).catch(() => {});
 	assert.deepEqual(await answer([{ type: "call", id: 3, method: METHOD.ping, args: [] }], () => [goaway, call], []), refused);
