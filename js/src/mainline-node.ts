@@ -3,7 +3,9 @@
  * node.json means for the client in `mainline-service.ts` and the loop in `mainline-run.ts`. Part of
  * `run.ts`. Same rules as go/mainline_node.go and rust/src/mainline_node.rs.
  */
+import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
+import { checkNodeConfig } from "./config-check.ts";
 import { isWeakAppKey, MAINLINE_BOOTSTRAP } from "./config-mainline.ts";
 import type { NodeConfigFile } from "./config.ts";
 import { alligatorError } from "./errors.ts";
@@ -52,9 +54,11 @@ export async function startNodeMainline(c: NodeConfigFile, identity: Identity, i
 export const mainlineOwnAddrs = (announce: Uint8Array[], loopback: boolean): Uint8Array[] => (loopback ? announce : announce.filter((a) => addrScope(a) === "public"));
 
 /**
- * For the drivers of the tests: fails if `"mainline"` is on with one of the public start contacts,
- * so that no test ever sends a packet to the real network.
+ * For the drivers of the tests, before they start the node.json at `path`: fails if `"mainline"` is on
+ * with one of the public start contacts, so that no test ever sends a packet to the real network.
+ * It reads only the settings, as the seed may not exist yet; whatever else is wrong the start says.
  */
-export function mainlineTestOnly(c: NodeConfigFile): void {
-	if (c.mainline.on && c.mainline.bootstrap.some((b) => MAINLINE_BOOTSTRAP.includes(b))) throw alligatorError("config", 'tests with "mainline" need their own "bootstrap"');
+export function mainlineTestOnly(path: string): void {
+	const c = checkNodeConfig(JSON.parse(readFileSync(path, "utf8"))).config;
+	if (c?.mainline.on && c.mainline.bootstrap.some((b) => MAINLINE_BOOTSTRAP.includes(b))) throw alligatorError("config", 'tests with "mainline" need their own "bootstrap"');
 }

@@ -33,7 +33,6 @@ import { createInterface } from "node:readline";
 import { parseAddressRecord } from "../addrrecord.ts";
 import { equalBytes, fromHex } from "../bytes.ts";
 import { monotonicNow } from "../clock.ts";
-import { loadNodeConfig } from "../config-load.ts";
 import { createDhtEntry, dhtBlindKey, dhtNodeId, dhtTarget, openDhtEntry, type DhtEntry } from "../dht-entry.ts";
 import { dhtAsk, dhtStatus, startDht, closeDht } from "../dht-service.ts";
 import { dhtLookup } from "../dht-lookup.ts";
@@ -48,7 +47,7 @@ async function serve(path: string): Promise<void> {
 	let offset = 0;
 	let ahead = 0;
 	const test = { tickMs: 100, clock: () => monotonicNow() + ahead };
-	mainlineTestOnly((await loadNodeConfig(path)).config);
+	mainlineTestOnly(path);
 	const n = await runNode(path, { now: () => Date.now() + offset, dialLoopback: true, dhtTest: test, mainlineTest: test });
 	const print = (line: string) => process.stdout.write(line + "\n");
 	const command = async ([name, arg = "", hex = ""]: string[]): Promise<string> => {

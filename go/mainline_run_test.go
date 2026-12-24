@@ -641,15 +641,12 @@ func TestMainlineTestOnly(t *testing.T) {
 		`true`: false, `{}`: false, `{"port": 1}`: false, `{"bootstrap": ["127.0.0.1:1", "` + MainlineBootstrap[2] + `"]}`: false,
 		`false`: true, `{"bootstrap": []}`: true, `{"bootstrap": ["127.0.0.1:1"]}`: true,
 	} {
-		var raw any
-		if err := json.Unmarshal([]byte(`{"v": 1, "seed": "node.seed", "appKey": "test", "mainline": `+in+`}`), &raw); err != nil {
+		// without the seed: the node creates it when it starts
+		path := filepath.Join(t.TempDir(), "node.json")
+		if err := os.WriteFile(path, []byte(`{"v": 1, "seed": "node.seed", "appKey": "test", "mainline": `+in+`}`), 0o600); err != nil {
 			t.Fatal(err)
 		}
-		c, issues := CheckNodeConfig(raw)
-		if c == nil {
-			t.Fatal(in, issues)
-		}
-		if err := MainlineTestOnly(c); (err == nil) != ok {
+		if err := MainlineTestOnly(path); (err == nil) != ok {
 			t.Errorf("%s: %v", in, err)
 		}
 	}

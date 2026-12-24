@@ -54,7 +54,7 @@ async fn serve(path: &str) -> R<()> {
     let clock: Clock = Arc::new(move || {
         (start.elapsed().as_millis() as u64).saturating_add_signed(passed.load(SeqCst))
     });
-    mainline_test_only(&load_node_config(path.as_ref())?.config)?;
+    mainline_test_only(path.as_ref())?;
     let opts = RunOptions {
         now: Some(Arc::new(move || {
             now_ms().saturating_add_signed(shift.load(SeqCst))

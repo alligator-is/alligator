@@ -20,7 +20,6 @@
  */
 import { createInterface } from "node:readline";
 import { toHex } from "../bytes.ts";
-import { loadNodeConfig } from "../config-load.ts";
 import { parsePeerIdText, peerIdText, type PeerId } from "../identity.ts";
 import { parseInvite } from "../invite.ts";
 import { mainlineTestOnly } from "../mainline-node.ts";
@@ -74,7 +73,7 @@ if (process.argv.length !== 4 || process.argv[2] !== "run") {
 	process.stderr.write("usage: invitetest run <node.json>\n");
 	process.exit(2);
 }
-mainlineTestOnly((await loadNodeConfig(process.argv[3]!)).config);
+mainlineTestOnly(process.argv[3]!);
 const n = await runNode(process.argv[3]!, {
 	methods: [
 		{ name: "chat.send", id: 8, handler: (c) => c.args[0] ?? null },

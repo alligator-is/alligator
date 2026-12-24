@@ -348,8 +348,14 @@ test("only public addresses go out", () => {
 	assert.deepEqual(mainlineOwnAddrs(all, true), all);
 });
 
-test("the drivers of the tests never start with a public start contact", () => {
-	const check = (mainline: unknown) => mainlineTestOnly(checkNodeConfig({ v: 1, seed: "node.seed", appKey: "test", mainline }).config!);
+test("the drivers of the tests never start with a public start contact", (t) => {
+	const dir = mkdtempSync(join(tmpdir(), "alligator-mainline-"));
+	t.after(() => rmSync(dir, { recursive: true, force: true }));
+	const check = (mainline: unknown) => {
+		// without the seed: the node creates it when it starts
+		writeFileSync(join(dir, "node.json"), JSON.stringify({ v: 1, seed: "node.seed", appKey: "test", mainline }));
+		mainlineTestOnly(join(dir, "node.json"));
+	};
 	for (const x of [true, {}, { port: 1 }, { bootstrap: ["127.0.0.1:1", MAINLINE_BOOTSTRAP[2]] }]) assert.throws(() => check(x), { code: "config" }, JSON.stringify(x));
 	for (const x of [false, { bootstrap: [] }, { bootstrap: ["127.0.0.1:1"] }]) check(x);
 });

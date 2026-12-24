@@ -124,11 +124,6 @@ async fn command(
     }
 }
 
-/// No test talks to the real Mainline DHT.
-fn own_network(path: &Path) -> Result<(), String> {
-    mainline_test_only(&load_node_config(path).map_err(|e| e.to_string())?.config)
-}
-
 async fn run(path: &Path) -> i32 {
     let methods = vec![
         ServiceMethod {
@@ -150,7 +145,7 @@ async fn run(path: &Path) -> i32 {
         methods,
         ..RunOptions::default()
     };
-    if let Err(e) = own_network(path) {
+    if let Err(e) = mainline_test_only(path) {
         eprintln!("invitetest: {e}");
         return 2;
     }

@@ -78,9 +78,7 @@ func serve(path string) {
 	var offset, ahead atomic.Int64
 	start := time.Now()
 	clock := func() int64 { return time.Since(start).Milliseconds() + ahead.Load() }
-	node, err := alligator.LoadNodeConfig(path)
-	check(err)
-	check(alligator.MainlineTestOnly(&node.Config))
+	check(alligator.MainlineTestOnly(path))
 	n, err := alligator.RunNode(path, alligator.RunOptions{
 		Now:          func() time.Time { return time.Now().Add(time.Duration(offset.Load()) * time.Millisecond) },
 		DialLoopback: true,

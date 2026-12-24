@@ -253,11 +253,6 @@ fn ms(t: Instant) -> u64 {
     t.elapsed().as_millis() as u64
 }
 
-/// No test talks to the real Mainline DHT.
-fn own_network(path: &Path) -> Result<(), String> {
-    mainline_test_only(&load_node_config(path).map_err(|e| e.to_string())?.config)
-}
-
 async fn run(args: &[String]) -> i32 {
     let echo = ServiceMethod {
         name: "echo".into(),
@@ -282,7 +277,7 @@ async fn run(args: &[String]) -> i32 {
     });
     let mut commands = Vec::new();
     let path = Path::new(&args[0]);
-    if let Err(e) = own_network(path) {
+    if let Err(e) = mainline_test_only(path) {
         eprintln!("nattest: {e}");
         return 2;
     }

@@ -133,11 +133,7 @@ func main() {
 		fmt.Fprintln(os.Stderr, "usage: invitetest run <node.json>")
 		os.Exit(2)
 	}
-	c, err := alligator.LoadNodeConfig(os.Args[2])
-	if err == nil {
-		err = alligator.MainlineTestOnly(&c.Config)
-	}
-	if err != nil {
+	if err := alligator.MainlineTestOnly(os.Args[2]); err != nil {
 		fmt.Fprintln(os.Stderr, "invitetest:", err)
 		os.Exit(2)
 	}

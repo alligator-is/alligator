@@ -70,11 +70,7 @@ func run(args []string) int {
 		opts.OnPeer, opts.OnNetChange = printState, printNetChange
 	}
 	var commands []string
-	c, err := alligator.LoadNodeConfig(args[0])
-	if err == nil {
-		err = alligator.MainlineTestOnly(&c.Config)
-	}
-	if err != nil {
+	if err := alligator.MainlineTestOnly(args[0]); err != nil {
 		fmt.Fprintln(os.Stderr, "nattest:", err)
 		return 2
 	}

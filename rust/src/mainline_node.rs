@@ -7,7 +7,7 @@ use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
 
-use crate::config::NodeConfigFile;
+use crate::config::{NodeConfigFile, check_node_config};
 use crate::config_mainline::{MAINLINE_BOOTSTRAP, is_weak_app_key};
 use crate::dial_limits::Random;
 use crate::discover::Clock;
@@ -109,9 +109,16 @@ fn own_addrs(mut announce: Vec<Vec<u8>>, loopback: bool) -> Vec<Vec<u8>> {
     announce
 }
 
-/// For the drivers of the tests: an error if `"mainline"` is on with one of the public start
-/// contacts, so that no test ever sends a packet to the real network.
-pub fn mainline_test_only(c: &NodeConfigFile) -> Result<(), String> {
+/// For the drivers of the tests, before they start the node.json at `path`: an error if
+/// `"mainline"` is on with one of the public start contacts, so that no test ever sends a packet
+/// to the real network. It reads only the settings, as the seed may not exist yet; whatever else
+/// is wrong the start says.
+pub fn mainline_test_only(path: &Path) -> Result<(), String> {
+    let text = std::fs::read_to_string(path).map_err(|e| e.to_string())?;
+    let raw = serde_json::from_str(&text).map_err(|e| e.to_string())?;
+    let Ok(c) = check_node_config(&raw) else {
+        return Ok(());
+    };
     let public = |b: &String| MAINLINE_BOOTSTRAP.contains(&b.as_str());
     if c.mainline.on && c.mainline.bootstrap.iter().any(public) {
         return Err("tests with \"mainline\" need their own \"bootstrap\"".into());
@@ -139,9 +146,7 @@ pub fn node_mainline_status(n: &RunningNode) -> Option<MainlineStatus> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::config_check::check_node_config;
     use crate::multiaddr::{multiaddr_text, parse_multiaddr};
-    use serde_json::json;
 
     #[test]
     fn only_public_addresses_go_out() {
@@ -158,25 +163,5 @@ mod tests {
         };
         assert_eq!(of(false), [all[0], all[2]]);
         assert_eq!(of(true), all);
-    }
-
-    #[test]
-    fn test_drivers_never_start_with_a_public_start_contact() {
-        for (mainline, ok) in [
-            (json!(true), false),
-            (json!({}), false),
-            (json!({"port": 1}), false),
-            (
-                json!({"bootstrap": ["127.0.0.1:1", MAINLINE_BOOTSTRAP[2]]}),
-                false,
-            ),
-            (json!(false), true),
-            (json!({"bootstrap": []}), true),
-            (json!({"bootstrap": ["127.0.0.1:1"]}), true),
-        ] {
-            let raw = json!({"v": 1, "seed": "node.seed", "appKey": "test", "mainline": mainline});
-            let c = check_node_config(&raw).unwrap();
-            assert_eq!(mainline_test_only(&c).is_ok(), ok, "{mainline}");
-        }
     }
 }

@@ -5,9 +5,12 @@ package alligator
 // run.go. Same rules as js/src/mainline-node.ts and rust/src/mainline_node.rs.
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"net/netip"
+	"os"
 	"path/filepath"
 	"slices"
 	"time"
@@ -89,10 +92,23 @@ func mainlineOwnAddrs(announce [][]byte, loopback bool) [][]byte {
 	return slices.DeleteFunc(slices.Clone(announce), func(a []byte) bool { return AddrScope(a) != ScopePublic })
 }
 
-// MainlineTestOnly is for the drivers of the tests: an error if "mainline" is on with one of the
-// public start contacts, so that no test ever sends a packet to the real network.
-func MainlineTestOnly(c *NodeConfigFile) error {
-	if c.Mainline.On && slices.ContainsFunc(c.Mainline.Bootstrap, func(b string) bool { return slices.Contains(MainlineBootstrap, b) }) {
+// MainlineTestOnly is for the drivers of the tests, before they start the node.json at path: an error
+// if "mainline" is on with one of the public start contacts, so that no test ever sends a packet to
+// the real network. It reads only the settings, as the seed may not exist yet; whatever else is
+// wrong the start says.
+func MainlineTestOnly(path string) error {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return err
+	}
+	dec := json.NewDecoder(bytes.NewReader(data))
+	dec.UseNumber()
+	var raw any
+	if err := dec.Decode(&raw); err != nil {
+		return err
+	}
+	c, _ := CheckNodeConfig(raw)
+	if c != nil && c.Mainline.On && slices.ContainsFunc(c.Mainline.Bootstrap, func(b string) bool { return slices.Contains(MainlineBootstrap, b) }) {
 		return errors.New(`alligator: tests with "mainline" need their own "bootstrap"`)
 	}
 	return nil

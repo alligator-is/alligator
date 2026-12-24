@@ -743,3 +743,26 @@ async fn nobody_there_and_the_node_runs_as_usual() {
     let e = try_node(3, taken).await.err().unwrap();
     assert!(e.contains("is not available"), "{e}");
 }
+
+#[test]
+fn test_drivers_never_start_with_a_public_start_contact() {
+    let dir = temp_dir();
+    let path = dir.0.join("node.json");
+    for (mainline, ok) in [
+        (json!(true), false),
+        (json!({}), false),
+        (json!({"port": 1}), false),
+        (
+            json!({"bootstrap": ["127.0.0.1:1", MAINLINE_BOOTSTRAP[2]]}),
+            false,
+        ),
+        (json!(false), true),
+        (json!({"bootstrap": []}), true),
+        (json!({"bootstrap": ["127.0.0.1:1"]}), true),
+    ] {
+        // without the seed: the node creates it when it starts
+        let config = json!({"v": 1, "seed": "node.seed", "appKey": "test", "mainline": mainline});
+        std::fs::write(&path, config.to_string()).unwrap();
+        assert_eq!(mainline_test_only(&path).is_ok(), ok, "{mainline}");
+    }
+}
