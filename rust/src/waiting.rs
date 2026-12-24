@@ -23,7 +23,7 @@ pub(crate) struct WaitingCall {
 const FRAME_BYTES: usize = 64;
 
 /// Keeps a frame of the caller for the waiting call `id`. Gives the frame back if none waits,
-/// otherwise what to send after unlocking.
+/// otherwise what to send after unlocking (`send_all`).
 pub(crate) fn hold_frame(
     c: &RpcConn,
     st: &mut State,
@@ -36,6 +36,7 @@ pub(crate) fn hold_frame(
     if matches!(f, Frame::Error { .. }) && !w.started {
         // cancelled by the caller: it never runs, the answer frees the ID (6.2)
         take_waiting(c, st, id);
+        st.unsent += 1;
         return Ok(Some(Frame::Error {
             id,
             code: CODE_CANCELED,
@@ -53,14 +54,21 @@ pub(crate) fn hold_frame(
     Ok(None)
 }
 
-/// Takes all calls off the waiting ones whose turn has not come and gives their IDs.
-pub(crate) fn take_all_waiting(c: &RpcConn, st: &mut State) -> Vec<u64> {
+/// Takes all calls off the waiting ones whose turn has not come. Gives the answers, an ERROR with
+/// `code` each, for `send_all` after unlocking: they never ran.
+pub(crate) fn take_all_waiting(c: &RpcConn, st: &mut State, code: u64) -> Vec<Frame> {
     let waiting = st.pending.iter().filter(|w| !w.started);
     let ids: Vec<u64> = waiting.map(|w| w.id).collect();
     for id in &ids {
         take_waiting(c, st, *id);
     }
-    ids
+    st.unsent += ids.len();
+    let answer = |id| Frame::Error {
+        id,
+        code,
+        message: None,
+    };
+    ids.into_iter().map(answer).collect()
 }
 
 /// Takes a call off the waiting ones, frees its bytes in the budget and gives what arrived for it.

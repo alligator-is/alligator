@@ -8,6 +8,7 @@ use crate::authorizer::{
     tokens_per_peer,
 };
 use crate::cbor::Value;
+use crate::goaway::{GOAWAY_END, send_goaway};
 use crate::manifest::{FIRST_APP_METHOD_ID, KIND_CALL, METHOD_PRESENT, METHOD_TOKEN};
 use crate::manifest::{KIND_OUTPUT, METHOD_REVOCATIONS};
 use crate::revocations::{
@@ -15,8 +16,8 @@ use crate::revocations::{
     learn_root_pq_keys, prune_revocations, revocations_since, revoked_ids,
 };
 use crate::rpc::{
-    CODE_BAD_REQUEST, CODE_FORBIDDEN, CODE_NOT_FOUND, INVITE_REST_MAX, InviteQuery, RpcConn,
-    close_rpc, rpc_closed, send_error,
+    CODE_BAD_REQUEST, CODE_FORBIDDEN, CODE_GOING_AWAY, CODE_NOT_FOUND, INVITE_REST_MAX,
+    InviteQuery, RpcConn, close_rpc, rpc_closed, send_all,
 };
 use crate::rpc_inbound::handle_call;
 use crate::rpc_outbound::invoke;
@@ -174,11 +175,14 @@ pub(crate) fn start_access(c: &RpcConn) {
     }
     let c2 = c.clone();
     tokio::spawn(async move {
-        load_tokens(&c2, refs).await;
+        let away = load_tokens(&c2, refs).await;
         c2.state.lock().unwrap().hello_load = false;
         c2.hello_tokens.send_replace(true);
         if has_tokens(&c2) {
             admit(&c2);
+        } else if away {
+            // it goes away and its tokens can no longer be fetched: its waiting calls get 421 now
+            send_goaway(&c2, GOAWAY_END);
         }
         flush_pending(&c2);
     });
@@ -277,11 +281,9 @@ fn refuse(c: &RpcConn) {
             return;
         }
         st.refused = true;
-        take_all_waiting(c, &mut st)
+        take_all_waiting(c, &mut st, CODE_FORBIDDEN)
     };
-    for id in pending {
-        send_error(c, id, CODE_FORBIDDEN);
-    }
+    send_all(c, &pending);
 }
 
 /// Admits the peer of `c` if the authorizer has a token of it, e.g. one the node added
@@ -334,9 +336,10 @@ fn flush_pending(c: &RpcConn) {
 
 /// Loads tokens for the refs: from the store or with `$token` from the peer (hash checked,
 /// 8.7), then `add_token`. At most `tokens_per_peer` refs; errors of single tokens do not count.
-async fn load_tokens(c: &RpcConn, mut refs: Vec<Vec<u8>>) {
+/// True: `$token` ended with 421, one side goes away.
+async fn load_tokens(c: &RpcConn, mut refs: Vec<Vec<u8>>) -> bool {
     let (Some(a), Some(peer)) = (&c.access, &c.peer) else {
-        return;
+        return false;
     };
     refs.truncate(tokens_per_peer(&a.authorizer.lock().unwrap()));
     let mut set = tokio::task::JoinSet::new();
@@ -348,22 +351,22 @@ async fn load_tokens(c: &RpcConn, mut refs: Vec<Vec<u8>>) {
             let b = match stored {
                 Some(b) => b,
                 None => {
-                    let Ok(v) = invoke(&c, METHOD_TOKEN, vec![Value::Bytes(r.clone())]).await
-                    else {
-                        return;
+                    let v = match invoke(&c, METHOD_TOKEN, vec![Value::Bytes(r.clone())]).await {
+                        Ok(v) => v,
+                        Err(e) => return e.code == CODE_GOING_AWAY,
                     };
                     let Some(b) = bundle_from_value(&v) else {
-                        return;
+                        return false;
                     };
                     b
                 }
             };
             if rpc_closed(&c) {
-                return;
+                return false;
             }
             if token_ref(&b.token) != r {
                 audit_conn(&c, "token", "hash");
-                return;
+                return false;
             }
             let res = add_token(&mut a.authorizer.lock().unwrap(), &peer, &b);
             let code = res.code();
@@ -375,9 +378,14 @@ async fn load_tokens(c: &RpcConn, mut refs: Vec<Vec<u8>>) {
             if code == "ok" && b.root_pq_key.is_some() {
                 learn_pq_keys(&c);
             }
+            false
         });
     }
-    while set.join_next().await.is_some() {}
+    let mut away = false;
+    while let Some(r) = set.join_next().await {
+        away |= r.unwrap_or(false);
+    }
+    away
 }
 
 /// When the authorizer knows a new ML-DSA key, the revocation store uses it to check

@@ -7,14 +7,15 @@ import { test } from "node:test";
 import { createAccess, createTokenStore, storeGet, storePut, tokenRefsOf, type Access } from "./access.ts";
 import { addToken, createAuthorizer, peerTokenCount, revoke, tokenRef, type TokenBundle } from "./authorizer.ts";
 import { toHex } from "./bytes.ts";
+import { decodeFrames, encodeFrames, type Frame } from "./frames.ts";
 import { createIdentity } from "./identity.ts";
 import { serveNode } from "./limits.ts";
-import { KIND } from "./manifest.ts";
+import { KIND, METHOD } from "./manifest.ts";
 import type { HandshakeConfig } from "./noise.ts";
 import { createRoot, inspectToken, issueToken } from "./roots.ts";
 import { admitIfTokens } from "./rpc-access.ts";
 import { bufferedBytes, closeRpc, CODE, createService, describe, GOAWAY, goawayRpc, invoke, invokeName, openCalls, isCallError, openStream, presentTokens, serveRpc, streamCancel, streamCloseSend, streamResult, streamSend, type RpcConn, type ServiceMethod } from "./rpc.ts";
-import { connectHello, type AcceptOptions } from "./transport.ts";
+import { connectHello, recv, send, type AcceptOptions } from "./transport.ts";
 
 type T = { after: (f: () => void) => void };
 const seed = (b: number) => new Uint8Array(32).fill(b);
@@ -115,6 +116,23 @@ test("access: $goaway loses no deferred call (6.6, 8.10)", async (t) => {
 	admitIfTokens(conns[1]!);
 	assert.equal(await answer, "b");
 	await done;
+});
+
+test("access: $goaway before the tokens were fetched: a waiting call gets 421 at once (DX18)", async (t) => {
+	// `$token` is answered with 421: the caller will not be admitted here, so it need not wait for the deadline
+	const port = await start(t, await access({ admissionMs: 5000 }));
+	const sc = await connectHello({ host: "127.0.0.1", port }, clientCfg, { features: 0n, manifestHash: service.manifestHash, tokenRefs: tokenRefsOf([await echoToken()]) });
+	t.after(() => sc.socket.destroy());
+	const say = (...fs: Frame[]) => send(sc, encodeFrames(fs));
+	say({ type: "call", id: 1, method: 8, args: ["a"] }, { type: "notify", method: METHOD.goaway, args: [GOAWAY.duplicate] });
+	const late = setTimeout(() => sc.socket.destroy(), 3000);
+	t.after(() => clearTimeout(late));
+	for (;;) {
+		for (const f of decodeFrames(await recv(sc))) {
+			if (f.type === "call") say({ type: "error", id: f.id, code: CODE.goingAway }); // $token
+			else if (f.type !== "notify" && f.type !== "pad" && f.id === 1) return assert.deepEqual(f, { type: "error", id: 1, code: CODE.goingAway });
+		}
+	}
 });
 
 test("access: what arrives for a deferred call is kept, a cancelled one never runs (6.2, 8.10)", async (t) => {

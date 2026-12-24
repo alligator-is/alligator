@@ -243,6 +243,8 @@ pub(crate) struct State {
     pub(crate) goaway_recv: Option<u64>,
     /// a watch closes the connection once nothing is open
     pub(crate) watching: bool,
+    /// frames of finished steps that are not queued yet; the connection stays open for them
+    pub(crate) unsent: usize,
     pub(crate) last: Instant,
     /// last received message (for `$ping`, PLANUNG LB2)
     pub(crate) last_recv: Instant,
@@ -383,6 +385,7 @@ pub fn serve_rpc(conn: SecureConn, service: Option<Arc<Service>>, cfg: RpcConfig
             goaway_sent_reason: None,
             goaway_recv: None,
             watching: false,
+            unsent: 0,
             last: Instant::now(),
             last_recv: Instant::now(),
             pinging: false,
@@ -563,6 +566,7 @@ pub(crate) fn step_locked(
         }
         d.slot = None;
     }
+    st.unsent += r.send.len();
     r
 }
 
@@ -580,6 +584,9 @@ pub(crate) fn step_done(c: &RpcConn, e: &EntryRef, r: &CallStep, message: Option
             ),
             _ => send_frame(c, f),
         }
+    }
+    if !r.send.is_empty() {
+        c.state.lock().unwrap().unsent -= r.send.len();
     }
     if r.local.is_none() {
         e.changed.send_modify(|v| *v += 1);
@@ -662,26 +669,38 @@ pub(crate) fn send_frame(c: &RpcConn, f: &Frame) {
     if rpc_closed(c) {
         return;
     }
+    let sent = queue_frame(c, &mut c.state.lock().unwrap(), f);
+    if !sent {
+        queue_failed(c);
+    }
+}
+
+/// `send_frame` with the state of the connection locked; `queue_failed` follows after unlocking if
+/// it gives false.
+pub(crate) fn queue_frame(c: &RpcConn, st: &mut State, f: &Frame) -> bool {
     let sent = match encode_frames(std::slice::from_ref(f)) {
         Ok(b) if b.len() <= MAX_PLAINTEXT => c.queue.send(b).is_ok(),
         _ => false,
     };
     if sent {
-        c.state.lock().unwrap().last = Instant::now();
-    } else if !*c.closing.borrow() {
+        st.last = Instant::now();
+    }
+    sent
+}
+
+pub(crate) fn queue_failed(c: &RpcConn) {
+    if !*c.closing.borrow() {
         close_rpc(c); // after a graceful close nothing more goes out
     }
 }
 
-pub(crate) fn send_error(c: &RpcConn, id: u64, code: u64) {
-    send_frame(
-        c,
-        &Frame::Error {
-            id,
-            code,
-            message: None,
-        },
-    );
+/// Sends frames that were counted in `unsent`.
+pub(crate) fn send_all(c: &RpcConn, fs: &[Frame]) {
+    if fs.is_empty() {
+        return;
+    }
+    fs.iter().for_each(|f| send_frame(c, f));
+    c.state.lock().unwrap().unsent -= fs.len();
 }
 
 /// Does the ID belong to the own calls? Initiator odd, responder even (SPEC 6.1).

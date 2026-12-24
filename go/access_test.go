@@ -200,6 +200,51 @@ func TestAccessGoawayKeepsDeferredCalls(t *testing.T) {
 	<-RPCDone(c)
 }
 
+// Whoever says $goaway before its tokens were fetched answers $token with 421: it will not be
+// admitted here, so its waiting call gets 421 at once instead of the end of the deadline (DX18).
+func TestAccessGoawayBeforeTokens(t *testing.T) {
+	svc := accessService(t)
+	n := startNode(t, svc, RPCConfig{Access: newAccess(t, false, "", 5*time.Second)}, Limits{})
+	hc, _ := cfgs(t)
+	tok := accessToken(t, clientID(t), "echo")
+	sc, err := DialHello(context.Background(), "tcp", n.addr, hc, Hello{ManifestHash: svc.ManifestHash, TokenRefs: [][]byte{TokenRef(tok.Token)}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer sc.Conn.Close()
+	say := func(fs ...Frame) {
+		b, err := EncodeFrames(fs...)
+		if err == nil {
+			err = Send(sc, b)
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	say(Frame{Type: FrameCall, ID: 1, Method: 8, Args: []any{"a"}}, Frame{Type: FrameNotify, Method: MethodGoaway, Args: []any{uint64(GoawayDuplicate)}})
+	sc.Conn.SetReadDeadline(time.Now().Add(3 * time.Second))
+	for {
+		msg, err := Recv(sc)
+		if err != nil {
+			t.Fatal("no answer to the waiting call: ", err)
+		}
+		fs, err := DecodeFrames(msg)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, f := range fs {
+			if f.Type == FrameCall { // $token
+				say(Frame{Type: FrameError, ID: f.ID, Code: CodeGoingAway})
+			} else if f.ID == 1 && f.Type != FrameNotify {
+				if f.Type != FrameError || f.Code != CodeGoingAway {
+					t.Fatalf("answer %+v", f)
+				}
+				return
+			}
+		}
+	}
+}
+
 // What arrives for a deferred call is kept, a cancelled one never runs (6.2, 8.10).
 func TestAccessDeferredStream(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)

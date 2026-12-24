@@ -18,7 +18,7 @@ import type * as LookupFns from "./lookup.ts";
 import { type RpcConn, closeRpc } from "./rpc.ts";
 import { callError, isCallError, type ServiceMethod } from "./rpc-service.ts";
 import { sendFrame } from "./rpc-calls.ts";
-import { refuseWaiting, releaseBytes } from "./goaway.ts";
+import { GOAWAY, refuseWaiting, releaseBytes, sendGoaway } from "./goaway.ts";
 import { handleCall, handleFrame } from "./rpc-inbound.ts";
 import { invoke } from "./rpc-outbound.ts";
 import { openStream, streamResult, streamCancel, items } from "./stream.ts";
@@ -147,9 +147,11 @@ export function startAccess(c: RpcConn): void {
 		}, a.admissionMs);
 		c.admitTimer.unref?.();
 	}
-	c.helloTokens = loadTokens(c, refs).then(() => {
+	c.helloTokens = loadTokens(c, refs).then((away) => {
 		c.helloLoading = false;
 		if (admissible(a, c.peer!)) admit(c);
+		// it goes away and its tokens can no longer be fetched: its waiting calls get 421 now
+		else if (away) sendGoaway(c, GOAWAY.end);
 		if (c.admitted && c.admitTimer) clearTimeout(c.admitTimer);
 		flushPending(c);
 	});
@@ -264,9 +266,11 @@ function flushPending(c: RpcConn): void {
 /**
  * Loads tokens for the refs: from the store or with `$token` from the peer (hash checked,
  * 8.7), then `addToken`. At most `tokensPerPeer` refs; errors of single tokens do not count.
+ * True: `$token` ended with 421, one side goes away.
  */
-async function loadTokens(c: RpcConn, refs: Uint8Array[]): Promise<void> {
+async function loadTokens(c: RpcConn, refs: Uint8Array[]): Promise<boolean> {
 	const a = c.access!;
+	let away = false;
 	await Promise.all(
 		refs.slice(0, a.authorizer.limits.tokensPerPeer).map(async (ref) => {
 			if (!(ref instanceof Uint8Array) || ref.length !== 16) return;
@@ -276,7 +280,8 @@ async function loadTokens(c: RpcConn, refs: Uint8Array[]): Promise<void> {
 				try {
 					b = bundleFromValue(await invoke(c, METHOD.token, [ref]));
 					fetched = true;
-				} catch {
+				} catch (e) {
+					if (isCallError(e, CODE.goingAway)) away = true;
 					return;
 				}
 			}
@@ -288,6 +293,7 @@ async function loadTokens(c: RpcConn, refs: Uint8Array[]): Promise<void> {
 			if (res === "ok" && b.rootPqKey) learnPqKeys(c);
 		}),
 	);
+	return away;
 }
 
 /**

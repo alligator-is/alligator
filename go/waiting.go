@@ -34,6 +34,7 @@ func holdFrame(c *RPCConn, w *waitingCall, f Frame) []Frame {
 	if f.Type == FrameError {
 		// cancelled by the caller: it never runs, the answer frees the ID (6.2)
 		dropWaiting(c, w)
+		c.unsent++
 		return []Frame{{Type: FrameError, ID: f.ID, Code: CodeCanceled}}
 	}
 	n := frameBytes
@@ -46,13 +47,16 @@ func holdFrame(c *RPCConn, w *waitingCall, f Frame) []Frame {
 	return nil
 }
 
-// takeWaiting takes all calls off the waiting ones and frees their bytes (c.mu is locked).
-func takeWaiting(c *RPCConn) []*waitingCall {
-	waiting := c.pending
-	for _, w := range waiting {
+// takeWaiting takes all calls off the waiting ones and frees their bytes (c.mu is locked). It
+// returns the answers, an ERROR with code each, for sendAll after unlocking: they never ran.
+func takeWaiting(c *RPCConn, code uint64) []Frame {
+	var answers []Frame
+	for _, w := range c.pending {
+		answers = append(answers, Frame{Type: FrameError, ID: w.call.ID, Code: code})
 		dropWaiting(c, w)
 	}
-	return waiting
+	c.unsent += len(answers)
+	return answers
 }
 
 // dropWaiting takes a call off the waiting ones and frees its bytes in the budget (c.mu is

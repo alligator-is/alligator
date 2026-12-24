@@ -274,6 +274,67 @@ async fn goaway_loses_no_deferred_call() {
     rpc_done(&c).await;
 }
 
+/// Whoever says `$goaway` before its tokens were fetched answers `$token` with 421: it will not be
+/// admitted here, so its waiting call gets 421 at once instead of the end of the deadline (DX18).
+#[tokio::test]
+async fn goaway_before_the_tokens_were_fetched() {
+    let svc = service();
+    let addr = start(access(false, None, Duration::from_secs(5)), svc.clone()).await;
+    let sid = id(&S2);
+    let cfg = HandshakeConfig {
+        profile: Profile::Classic,
+        app_key: "test",
+        seed: &S1,
+        remote: Some(&sid),
+        ephemeral: None,
+        keys: None,
+        kem_random: None,
+    };
+    let hello = Hello {
+        manifest_hash: svc.manifest_hash.clone(),
+        token_refs: vec![token_ref(&token(&id(&S1), &["echo"]).token)],
+        ..Hello::default()
+    };
+    let mut sc = connect_hello(&addr, &cfg, &hello).await.unwrap();
+    let first = [
+        Frame::Call {
+            id: 1,
+            method: 8,
+            args: vec![Value::Text("a".into())],
+        },
+        Frame::Notify {
+            method: METHOD_GOAWAY,
+            args: vec![Value::Int(GOAWAY_DUPLICATE as i128)],
+        },
+    ];
+    send(&mut sc, &encode_frames(&first).unwrap())
+        .await
+        .unwrap();
+    let away = |id| Frame::Error {
+        id,
+        code: CODE_GOING_AWAY,
+        message: None,
+    };
+    let end = tokio::time::Instant::now() + Duration::from_secs(3);
+    loop {
+        let msg = tokio::time::timeout_at(end, recv(&mut sc)).await;
+        let msg = msg.expect("no answer to the waiting call").unwrap();
+        for f in decode_frames(&msg).unwrap() {
+            match f {
+                // $token
+                Frame::Call { id, .. } => {
+                    let b = encode_frames(&[away(id)]).unwrap();
+                    send(&mut sc, &b).await.unwrap();
+                }
+                Frame::Error { id: 1, .. } | Frame::Done { id: 1, .. } => {
+                    return assert_eq!(f, away(1));
+                }
+                _ => {}
+            }
+        }
+    }
+}
+
 /// What arrives for a deferred call is kept, a cancelled one never runs (6.2, 8.10).
 #[tokio::test]
 async fn stream_of_a_deferred_call_is_kept() {

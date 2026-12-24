@@ -15,6 +15,7 @@ import (
 	"container/list"
 	"context"
 	"encoding/hex"
+	"errors"
 	"net"
 	"os"
 	"path/filepath"
@@ -22,6 +23,7 @@ import (
 	"slices"
 	"sort"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -334,13 +336,16 @@ func startAccess(c *RPCConn) {
 		})
 	}
 	go func() {
-		loadTokens(context.Background(), c, refs)
+		away := loadTokens(context.Background(), c, refs)
 		c.mu.Lock()
 		c.helloLoad = false
 		c.mu.Unlock()
 		close(c.helloToks)
 		if admissible(a, peer) {
 			admit(c)
+		} else if away {
+			// it goes away and its tokens can no longer be fetched: its waiting calls get 421 now
+			SendGoaway(c, GoawayEnd)
 		}
 		flushPending(c)
 	}()
@@ -355,11 +360,9 @@ func refuse(c *RPCConn) {
 		return
 	}
 	c.refused = true
-	waiting := takeWaiting(c)
+	waiting := takeWaiting(c, CodeForbidden)
 	c.mu.Unlock()
-	for _, w := range waiting {
-		sendError(c, w.call.ID, CodeForbidden)
-	}
+	sendAll(c, waiting)
 }
 
 // admitIfTokens admits the peer of c if the authorizer has a token of it, e.g. one the node
@@ -416,12 +419,13 @@ func flushPending(c *RPCConn) {
 
 // loadTokens loads tokens for the refs: from the store or with $token from the peer (hash
 // checked, 8.7), then AddToken. At most TokensPerPeer refs; errors of single tokens
-// do not count.
-func loadTokens(ctx context.Context, c *RPCConn, refs [][]byte) {
+// do not count. True: $token ended with 421, one side goes away.
+func loadTokens(ctx context.Context, c *RPCConn, refs [][]byte) bool {
 	a := c.cfg.Access
 	if n := a.Authorizer.limits.TokensPerPeer; len(refs) > n {
 		refs = refs[:n]
 	}
+	var away atomic.Bool
 	var wg sync.WaitGroup
 	for _, ref := range refs {
 		if len(ref) != 16 {
@@ -435,6 +439,10 @@ func loadTokens(ctx context.Context, c *RPCConn, refs [][]byte) {
 			if !ok {
 				v, err := Invoke(ctx, c, MethodToken, []any{ref})
 				if err != nil {
+					var ce *CallError
+					if errors.As(err, &ce) && ce.Code == CodeGoingAway {
+						away.Store(true)
+					}
 					return
 				}
 				if b, ok = BundleFromValue(v); !ok {
@@ -461,6 +469,7 @@ func loadTokens(ctx context.Context, c *RPCConn, refs [][]byte) {
 		}()
 	}
 	wg.Wait()
+	return away.Load()
 }
 
 // learnPQKeys: if the authorizer knows a new ML-DSA key, the revocation

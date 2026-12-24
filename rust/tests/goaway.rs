@@ -259,6 +259,21 @@ async fn idle_and_graceful_close_send_goaway() {
     close_rpc_gracefully(&d, Duration::from_secs(2)).await;
     done("server side not closed", &s).await;
     assert_eq!(goaway_received(&s), Some(GOAWAY_END));
+
+    // a call that comes too late did not run: 421, it may go elsewhere (DX18); 502 only without
+    // $goaway
+    let sc = dial_sc(&srv.addr, svc.manifest_hash.clone()).await;
+    let lost = serve_rpc(sc, Some(svc.clone()), RpcConfig::default());
+    close_rpc(&lost);
+    for (x, want) in [
+        (&c, CODE_GOING_AWAY),
+        (&d, CODE_GOING_AWAY),
+        (&lost, CODE_CONNECTION_LOST),
+    ] {
+        let late = vec![Value::Text("late".into())];
+        assert_eq!(invoke(x, 31, late).await.unwrap_err().code, want);
+    }
+    nothing(&mut seen).await;
 }
 
 #[tokio::test]

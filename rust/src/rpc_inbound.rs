@@ -15,7 +15,7 @@ use crate::noise::decrypt;
 use crate::rpc::{
     CODE_BAD_REQUEST, CODE_CANCELED, CODE_FORBIDDEN, CODE_GOING_AWAY, CODE_INTERNAL,
     CODE_NOT_FOUND, CODE_TIMEOUT, CODE_TOO_MANY, Entry, EntryData, EntryRef, MESSAGE_MAX, RpcConn,
-    close_rpc, own_id, rpc_closed, send_frame, step_done, step_entry, step_locked,
+    close_rpc, own_id, rpc_closed, send_all, send_frame, step_done, step_entry, step_locked,
 };
 use crate::rpc_access::{
     allowed, audit_conn, guest_from, invite_answer, load_allowed, lookup_handler, present_answer,
@@ -109,7 +109,7 @@ fn handle_frame(c: &RpcConn, f: Frame) -> bool {
             }
         }
         Ok((None, _)) => {} // unknown ID: ignore (SPEC 6.2)
-        Err(answer) => answer.iter().for_each(|f| send_frame(c, f)),
+        Err(answer) => send_all(c, answer.as_slice()),
     }
     true
 }

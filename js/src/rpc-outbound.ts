@@ -15,6 +15,15 @@ import { type CallEntry, stepEntry, sendFrame } from "./rpc-calls.ts";
 import { isDescription } from "./stream.ts";
 import { slotsUsed, goingAway } from "./goaway.ts";
 
+/**
+ * Why a CALL or NOTIFY cannot go out any more, if so: after `$goaway` 421, also once the connection
+ * is closed, since it surely did not run and may go elsewhere (VM11).
+ */
+function checkOpen(c: RpcConn): void {
+	if (goingAway(c)) throw callError(CODE.goingAway, "connection going away");
+	if (c.closed) throw callError(CODE.connectionLost);
+}
+
 /** Waits until the responder may send (B7). */
 async function waitLive(c: RpcConn, signal?: AbortSignal): Promise<void> {
 	if (signal?.aborted) throw abortReason(signal);
@@ -33,8 +42,7 @@ async function waitLive(c: RpcConn, signal?: AbortSignal): Promise<void> {
 export async function notifyId(c: RpcConn, method: number, args: Value[] = [], signal?: AbortSignal): Promise<void> {
 	if (encodeFrames([{ type: "notify", method, args }]).length > MAX_PLAINTEXT) throw alligatorError("value", "NOTIFY larger than 65519 bytes");
 	await waitLive(c, signal);
-	if (c.closed) throw callError(CODE.connectionLost);
-	if (goingAway(c)) throw callError(CODE.goingAway, "connection going away");
+	checkOpen(c);
 	sendFrame(c, { type: "notify", method, args });
 }
 
@@ -75,8 +83,7 @@ export async function openCall(c: RpcConn, method: number, kind: number, args: V
 	await waitLive(c, signal);
 	if (encodeFrames([{ type: "call", id: Number.MAX_SAFE_INTEGER, method, args }]).length > MAX_PLAINTEXT) throw alligatorError("value", "call larger than 65519 bytes");
 	while (slotsUsed(c) >= c.maxOutbound && !c.closed && !goingAway(c)) await waitSlot(c, signal, aborted);
-	if (c.closed) throw callError(CODE.connectionLost);
-	if (goingAway(c)) throw callError(CODE.goingAway, "connection going away"); // not sent (VM11)
+	checkOpen(c);
 	let id = c.sc.initiator ? 1 : 0;
 	while (c.out.has(id)) id += 2; // smallest free ID (SPEC 6.1)
 	const e: CallEntry = { id, callee: false, st: newCallState(false, kind, id), items: [], sizes: [], held: 0, inDone: false, waiters: [] };
