@@ -151,6 +151,30 @@ func dhtUsable(t *DHTTable, node DHTNode) (DHTNode, bool) {
 	return DHTNode{}, false
 }
 
+// dhtIsContact: the node is in the table, not only as replacement, under this address.
+func dhtIsContact(t *DHTTable, node DHTNode) bool {
+	b := dhtBucketOf(t, node.ID)
+	if b == nil {
+		return false
+	}
+	i := dhtIndexOf(b.Contacts, node.ID)
+	return i >= 0 && dhtSameAddress(b.Contacts[i].Node, dhtCopyNode(node))
+}
+
+// dhtDropContacts drops all contacts but those that keep names, whatever they have answered before.
+// Who has answered at another address, and replacements, take their place.
+func dhtDropContacts(t *DHTTable, keep func(DHTNode) bool) {
+	for i := range t.Buckets {
+		b := &t.Buckets[i]
+		for _, c := range slices.Clone(b.Contacts) {
+			if !keep(c.Node) {
+				b.Contacts[dhtIndexOf(b.Contacts, c.Node.ID)].Fails = DHTMaxFails - 1
+				DHTFailed(t, c.Node)
+			}
+		}
+	}
+}
+
 // dhtSubnet returns the /24 (IPv4) or /48 (IPv6) of a public address, for PerSubnet; "": not
 // limited.
 func dhtSubnet(ip net.IP) string {

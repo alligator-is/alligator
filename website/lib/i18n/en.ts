@@ -589,8 +589,16 @@ export const en = {
 						text: "Kubernetes replaces the instances one after another, and the service stays reachable.",
 					},
 					{
+						title: "Each instance with its own key",
+						text: "If the instances should call each other or keep data of their own, use this StatefulSet instead of `greeter.yaml`. Each instance makes its own key at its first start and keeps it in its volume. `dht` switches on the DHT, an address book the instances keep together: with it they find each other by peer ID, even when their IP changes. The name `greeter-peers` gives them their first contacts.",
+					},
+					{
+						title: "Start the instances",
+						text: "Leave `node.seed` out of this secret, otherwise all of them would have the same key. Let the readiness probe check only the port, not the DHT, and keep `publishNotReadyAddresses: true` and `podManagementPolicy: Parallel`: otherwise the instances wait for each other at the first start, in the worst case forever. With a token for `admin.`, `alligator node dht lookup <peer-id>` shows you which address the DHT names.",
+					},
+					{
 						title: "Good to know",
-						text: "A connection stays with its instance; only the next one is distributed. Invitations and changes through `alligator node …` apply only in the instance that receives them: use tokens from the root here and change the files. If every instance needs its own data, use a StatefulSet with one volume per instance; each then has its own key and its own peer ID. The same applies if your service calls other nodes itself: two callers with the same key push each other out there, and calls fail.",
+						text: "A connection stays with its instance; only the next one is distributed. Invitations and changes through `alligator node …` apply only in the instance that receives them: use tokens from the root here and change the files. If every instance needs its own data, use the StatefulSet above; each then has its own key and its own peer ID. The same applies if your service calls other nodes itself: two callers with the same key push each other out there, and calls fail.",
 					},
 				],
 				test: [
@@ -605,6 +613,10 @@ export const en = {
 					{
 						title: "Clean up",
 						text: "This removes the instances, the address and the secret. The key in `networks/prod/greeter` stays.",
+					},
+					{
+						title: "Clean up the StatefulSet",
+						text: "Only needed if you started it. You delete the volumes separately, and the keys of the instances go with them.",
 					},
 				],
 			},

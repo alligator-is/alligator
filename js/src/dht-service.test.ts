@@ -9,7 +9,7 @@ import { test, type TestContext } from "node:test";
 import { toHex } from "./bytes.ts";
 import { createDhtEntry, dhtNodeId, dhtPacketKey, dhtTarget, type DhtEntry } from "./dht-entry.ts";
 import { createDhtAnswer, decodeDhtMessage, encodeDhtAnswer, encodeDhtRequest, openDhtPacket, sealDhtPacket, type DhtQuery, type DhtSender } from "./dht-message.ts";
-import { closeDht, DHT_KEEP_STORE_MS, DHT_SOLICITED_MS, dhtAsk, dhtHint, dhtListenIps, dhtStatus, startDht, type DhtService, type DhtServiceOptions } from "./dht-service.ts";
+import { closeDht, DHT_KEEP_STORE_MS, DHT_SOLICITED_MS, DHT_PINGS_LATER, dhtAsk, dhtForget, dhtHint, dhtListenIps, dhtPingLater, dhtStatus, startDht, type DhtService, type DhtServiceOptions } from "./dht-service.ts";
 import { createIdentity, type Identity } from "./identity.ts";
 import { ipBytes, netKey } from "./mdns.ts";
 import { parseMultiaddr } from "./multiaddr.ts";
@@ -212,6 +212,33 @@ test("one open ping per contact, at most 20 per second", async (t) => {
 	for (let n = 60; n < 90; n++) dhtHint(s, { ...one, peerId: idOf(n).peerId });
 	await sleep(400);
 	assert.equal(w.got.length, 20);
+});
+
+test("a ping that the limit puts off waits and goes out later; at most 64 wait", async (t) => {
+	let clock = 10_000;
+	const s = await start(t, 1, { clock: () => clock, timeoutMs: 60_000 });
+	const w = await wire(t);
+	const hint = (n: number) => dhtHint(s, { peerId: idOf(n).peerId, ip: LOOP, port: w.port });
+	const sent = async (n: number) => {
+		await until(`${n} pings`, () => w.got.length >= n);
+		await sleep(200);
+		assert.equal(w.got.length, n);
+	};
+	for (let n = 60; n < 90; n++) hint(n);
+	hint(89); // named again: it still waits once
+	await sent(20);
+	assert.equal(s.later.size, 10);
+	dhtPingLater(s); // the second is not over
+	await sent(20);
+	assert.equal(s.later.size, 10);
+	assert.equal(dhtForget(s, idOf(89).peerId), false);
+	assert.equal(s.later.size, 9, "whoever is deleted waits no longer");
+	clock += 1000;
+	dhtPingLater(s);
+	await sent(29);
+	assert.equal(s.later.size, 0);
+	for (let n = 100; n < 200; n++) hint(n);
+	assert.equal(s.later.size, DHT_PINGS_LATER);
 });
 
 test("only the node that was asked can answer; what is wrong counts as no answer", async (t) => {

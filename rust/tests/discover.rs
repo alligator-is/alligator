@@ -252,7 +252,7 @@ async fn race_with_supply_late_source_joins_relay_waits() {
     let late = ma("/ip4/203.0.113.7/tcp/7");
     let relay = relay_of("/ip4/198.51.100.1/tcp/1", 22);
     let late2 = late.clone();
-    let source: AddrSource = Box::new(move |_| {
+    let source: AddrSource = Box::new(move |_, _| {
         let late = late2.clone();
         Box::pin(async move {
             tokio::time::sleep(Duration::from_millis(100)).await;
@@ -292,7 +292,7 @@ async fn race_with_supply_late_source_joins_relay_waits() {
     // nothing found: NoAddress at once
     let o = FindOptions {
         hints: vec![],
-        sources: vec![Box::new(|_: &PeerId| {
+        sources: vec![Box::new(|_: &PeerId, _: MoreAddrs| {
             Box::pin(async { vec![] }) as SourceFuture
         })],
         attempt: |_: Vec<u8>| async { Ok("fake") },
@@ -306,6 +306,71 @@ async fn race_with_supply_late_source_joins_relay_waits() {
         race_found(&peer_of(9), o).await,
         Err(ConnectError::NoAddress)
     ));
+}
+
+/// The DHT gives the record before the peer moved first; the later one joins the race (KU10).
+#[tokio::test]
+async fn a_later_dht_record_joins_the_race() {
+    let id = || create_identity(&[9; 32], Profile::Classic).unwrap();
+    let now = 1_800_000_000_000;
+    let (old, moved) = (ma("/ip4/203.0.113.1/tcp/1"), ma("/ip4/203.0.113.2/tcp/1"));
+    let record = |a: &[u8], at| create_address_record(&id(), &[a.to_vec()], 3600, at, false);
+    let records = Arc::new([
+        record(&old, now - 1000).unwrap(),
+        record(&moved, now).unwrap(),
+    ]);
+    for refused in [false, true] {
+        let records = records.clone();
+        let dht: DhtAsk = Arc::new(move |_, found| {
+            let records = records.clone();
+            Box::pin(async move {
+                found(&records[0]);
+                tokio::time::sleep(Duration::from_millis(100)).await;
+                found(&records[1]);
+                std::future::pending::<()>().await; // goes on until the race is over
+            })
+        });
+        let sources = addr_sources(SourceDeps {
+            book: create_lookup(id(), create_address_book(0), vec![], 0),
+            now: Arc::new(move || now),
+            foreign: Arc::new(|a| a.to_vec()),
+            mdns: None,
+            pkarr: None,
+            lookup: vec![],
+            dht: Some(dht),
+        });
+        let started: Arc<Mutex<Vec<String>>> = Arc::default();
+        let (s2, m2) = (started.clone(), moved.clone());
+        let o = FindOptions {
+            hints: vec![],
+            sources,
+            attempt: move |a: Vec<u8>| {
+                s2.lock().unwrap().push(multiaddr_text(&a).unwrap());
+                let won = a == m2;
+                async move {
+                    if won {
+                        return Ok("fake");
+                    }
+                    // nobody is there any more; or somebody who refuses, then nothing runs until
+                    // the later record
+                    if !refused {
+                        std::future::pending::<()>().await;
+                    }
+                    Err(DialError::Transport(TransportError::Unreachable))
+                }
+            },
+            open_relay: None,
+            delay: Some(Duration::from_millis(20)),
+            relay_delay: None,
+            on_start: None,
+            late: None,
+        };
+        assert_eq!(race_found(&id().peer_id, o).await.unwrap(), "fake");
+        assert_eq!(
+            *started.lock().unwrap(),
+            texts(&[old.clone(), moved.clone()])
+        );
+    }
 }
 
 #[tokio::test]

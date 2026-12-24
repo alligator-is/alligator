@@ -132,6 +132,25 @@ export function dhtSpread<T>(list: T[], ip: (x: T) => Uint8Array, perSubnet: num
 	return out;
 }
 
+/** Is the node in the table, not only as replacement, under this address? */
+export function dhtIsContact(t: DhtTable, node: DhtNode): boolean {
+	const b = t.buckets[dhtCommonBits(t.self, node.id)];
+	const c = b?.contacts[indexOfId(b.contacts, node.id)];
+	return c !== undefined && sameAddress(c.node, copyNode(node));
+}
+
+/**
+ * Drops all contacts but those that `keep` names, whatever they have answered before. Who has answered
+ * at another address, and replacements, take their place.
+ */
+export function dhtDropContacts(t: DhtTable, keep: (n: DhtNode) => boolean): void {
+	for (const b of t.buckets)
+		for (const c of b.contacts.filter((c) => !keep(c.node))) {
+			c.fails = DHT_MAX_FAILS - 1;
+			dhtFailed(t, c.node);
+		}
+}
+
 /** Is there room for the address of `n` under `perSubnet`? The node's own ID does not count. */
 function subnetHasRoom(t: DhtTable, b: DhtBucket, n: DhtNode): boolean {
 	const subnet = dhtSubnet(n.ip);

@@ -1,4 +1,4 @@
-# Alligator v2 – Protokoll-Spezifikation (Entwurf 0.135)
+# Alligator v2 – Protokoll-Spezifikation (Entwurf 0.136)
 
 Ziel: sicheres Peer-to-Peer-RPC mit **minimalem Traffic**, nativ implementierbar in
 Rust, Go und JS/TS ohne FFI. Nachfolger von Alligator 1.x (secret-handshake +
@@ -743,7 +743,9 @@ bekommt keine Antwort. Die Schritte 2 bis 5 legen die Vektoren `vectors/dht-guar
   nur `ping`; ohne Angabe bleibt der bekannte.
 - Kontakte aus Antworten sind Kandidaten und bekommen einen `ping`. Je Knoten (ID und Adresse) ist
   höchstens ein `ping` offen, und der Knoten sendet höchstens 20 `ping` pro Sekunde. Was darüber
-  hinausgeht, fällt aus; der Nächste, der den Kandidaten nennt, gibt neuen Anlass.
+  hinausgeht, wartet, bis wieder einer erlaubt ist (seit 0.136); höchstens 64 Knoten warten, weitere
+  fallen aus. Sonst kennen sich zwei Server, die zugleich mit vielen anderen starten, bis zur nächsten
+  Suche in ihrem Bucket nicht, also bis zu einer Stunde.
 - Für Zieladressen einer Familie, auf der der Knoten nicht lauscht, gibt es keine Anfrage; das zählt
   nicht als Fehlversuch.
 
@@ -846,9 +848,10 @@ trifft, lenkt so nicht die ganze Suche um:
   zugleich unter dem von gestern. Ein Server sieht vorher in seinem eigenen Speicher nach.
 - Ein Eintrag zählt nur, wenn er nach 2.1 gültig ist. Ein ungültiger gilt als keine Antwort, auch in
   der Tabelle (2.2): Wer nur Falsches liefert, fällt nach 3 Versuchen heraus.
-- Der erste gültige Record genügt zum Wählen (13.1). Die Suche geht trotzdem bis zum Ende weiter, denn
-  ein näherer Server kann einen neueren haben: Es gilt der mit der höchsten `seq`. Steht die
-  Verbindung, bricht der Knoten die Suche ab.
+- Der erste gültige Record genügt, um mit dem Wählen zu beginnen (13.1). Die Suche geht trotzdem bis zum
+  Ende weiter, denn ein näherer Server kann einen neueren haben: Es gilt der mit der höchsten `seq`, und
+  seine Adressen kommen in den laufenden Wettlauf dazu (seit 0.136). Steht die Verbindung, bricht der
+  Knoten die Suche ab.
 
 **Veröffentlichen**. Jeder Knoten legt seinen Record ab, auch ein Client. Dazu baut er einen Eintrag,
 sucht mit `find_node` 8 Server nahe am Ziel und schickt jedem `store`:
@@ -863,6 +866,19 @@ sucht mit `find_node` 8 Server nahe am Ziel und schickt jedem `store`:
   Eintrag, den ein Server genommen hat, geht er noch einmal hinaus, frühestens nach 60 s. Starten viele
   Knoten zugleich, kennt am Anfang keiner die nächsten Server, und die Einträge lägen sonst 45 min
   lang bei den falschen.
+- **Nachsehen** (seit 0.136): Server halten Einträge nur im Speicher und geben sie an niemanden weiter.
+  Werden die 8 ersetzt oder neu gestartet, fände den Knoten sonst bis zu 45 min lang niemand. Darum fragt er
+  alle 4 bis 6 min (zufällig) einen der Server, die den Eintrag von heute genommen haben, mit `find_value`
+  danach. Hat dieser ihn nicht mehr oder antwortet er nicht, fragt der Knoten sofort alle anderen. Haben
+  ihn weniger als die Hälfte, veröffentlicht er neu. Keine Antwort beweist nicht, dass der Eintrag fehlt;
+  einmal zu oft zu veröffentlichen schadet aber nicht.
+  - **Früher bei einem Zeichen**: Antwortet einer dieser Server auf irgendeine Anfrage nicht, hat er eine
+    neue Adresse oder ist er kein Kontakt mehr, sieht der Knoten binnen 10 s nach (zufällig, denn viele
+    merken dasselbe zugleich), frühestens 60 s nach dem Veröffentlichen. Jeder Server zählt nur einmal.
+  - **Mehrmals weg**: Fehlt der Eintrag beim Nachsehen zum zweiten Mal hintereinander, verdoppeln sich beide
+    Zeiten, dann jedes Mal wieder, das Nachsehen bis höchstens 45 min (±20 %). Sonst brächten Server, die ihn
+    wegwerfen, den Knoten dazu, ständig zu veröffentlichen. Ist er einmal noch da, gelten wieder die kurzen
+    Zeiten. Nimmt ihn niemand, gilt nur die Wartezeit von oben.
 - **Adressen** wie im Record für `$lookup` (2), also nur `public`, auch die über Relays; mit
   `"scope": "lan"` dazu die eigenen aus dem Bereich `lan`, ohne `fe80::/10`. Ohne solche Adresse
   veröffentlicht der Knoten nichts.
@@ -890,6 +906,13 @@ sucht mit `find_node` 8 Server nahe am Ziel und schickt jedem `store`:
 - **Verlorene Kontakte** (seit 0.135): Auch mit genug Kontakten fragt er alle 60 min die Startkontakte,
   die in seiner Tabelle fehlen, und sucht dann seine eigene ID. Sonst blieben zwei Teile eines Netzes nach
   einer Störung für immer getrennt, denn jeder Teil nennt nur seine eigenen Knoten.
+- **Niemand antwortet mehr** (seit 0.136): Haben 8 verschiedene Kontakte hintereinander nicht geantwortet
+  (oder alle, wenn es weniger sind) und dazwischen auch sonst niemand (mit `verify`: niemand Geprüftes), fragt der Knoten die Startkontakte,
+  die in seiner Tabelle fehlen; Namen löst er dabei neu auf. Antwortet einer, liegt es nicht am eigenen
+  Netz: Alle Kontakte, die dabei nicht geantwortet haben, fallen heraus, und der Knoten beginnt wie nach dem
+  Start, auch mit dem Veröffentlichen. Antwortet keiner, bleibt die Tabelle, wie sie ist, und er versucht
+  es nach 5, 10, 20 … s, dann alle 10 min wieder. Sonst fragte ein stiller Knoten, dessen Server alle ersetzt
+  sind, bei seinen nächsten Suchen nur tote Adressen, denn jede fällt erst nach 3 Versuchen heraus.
 - **Auffrischen**: Ein Bucket, in dem 1 h lang keine Suche lag, bekommt eine Anfrage (`find_node`,
   zufälliges Ziel darin) an seinen ersten Kontakt, also den, der am längsten nicht geantwortet hat. So
   fallen auch in vollen Buckets tote Kontakte auf.
@@ -2587,7 +2610,7 @@ Jeder Knoten MUSS die folgenden Ressourcen begrenzen. Die Werte sind Empfehlunge
 | DHT: Anfragen pro IPv4-Adresse bzw. IPv6-/64 (2.3, seit 0.126) | 50 pro Sekunde | verwerfen, ohne Antwort |
 | DHT: `store` pro IPv4-Adresse bzw. IPv6-/64 (2.3, seit 0.126) | 30 pro Minute | Ergebnis `full` |
 | DHT: Nonces gegen Wiederholung (2.3, seit 0.126) | 100 000 | neue Anfragen verwerfen, ohne Antwort |
-| DHT: eigene `ping` (2.3, seit 0.126) | 20 pro Sekunde, je Knoten einer offen | `ping` auslassen |
+| DHT: eigene `ping` (2.3, seit 0.126) | 20 pro Sekunde, je Knoten einer offen | warten (seit 0.136); höchstens 64, darüber auslassen |
 | DHT: eigene Suchen (2.4, seit 0.128) | 8 zugleich | warten |
 | DHT: eine Suche (2.4, seit 0.128) | 3 offene Anfragen je Pfad, 100 Anfragen insgesamt (gleich auf die Pfade verteilt, seit 0.129), 10 s | Suche beenden, es gilt, was da ist |
 | DHT: Prüfungen mit `node.dht.join` (2.3, seit 0.129) | 4 zugleich, davon 3 für Kontakte, auf die niemand wartet, und eine je IPv4-Adresse bzw. IPv6-/64; 10 s je Prüfung | warten, höchstens 64; darüber fällt einer der Quelle mit den meisten weg |
@@ -3438,8 +3461,9 @@ angenommene, liegen in einem Pool je Peer-ID; welche davon bevorzugt wird, sagt 
      Relays aus `relay.use`, dann die ältesten Verbindungen, nie über den lokalen Transport,
      höchstens 5 s je Peer. Ein gefundener Record kommt ins Adressbuch,
   6. die eigene DHT (2.4), nur mit `dht` (seit 0.128), höchstens 10 s. Gewählt wird, sobald der erste
-     gültige Record da ist; ein späterer mit höherer `seq` kommt nur noch ins Adressbuch. Einen eigenen
-     Schalter unter `connect` gibt es nicht.
+     gültige Record da ist; ein späterer mit höherer `seq` kommt ins Adressbuch und mit seinen Adressen in
+     den laufenden Wettlauf (seit 0.136). Der Aufbau scheitert also erst, wenn auch die Suche zu Ende
+     ist. Einen eigenen Schalter unter `connect` gibt es nicht.
 
   Adressen aus Adressbuch, pkarr, `$lookup` und DHT werden wie fremde gefiltert (2), Hinweise nicht.
 - **Wettlauf** (seit 0.100, „Happy Eyeballs“ nach 2 mit Nachschub): Noch nicht gestartete
@@ -4213,7 +4237,7 @@ technische Einordnung, keine Rechtsberatung.
 | Einstellungen | Peer-IDs, Namen und Tickets mit Adressen, die der Betreiber einträgt | `node.json`: `peers`, `connect.keep`, `relay.use`, `dht.bootstrap`, `roots`, `trustGroupsFrom` (11.4) |
 | Gescheiterte Verbindungen | Peer-ID, versuchte Adressen, Zahl der Fehlschläge | Verbindungsmanager, nur im Arbeitsspeicher (13.1, 13.4) |
 | Zähler für Grenzen (seit 0.132 genannt) | IP-Adresse (IPv6 als /64) und Zeitpunkte: wer sich verbindet, statische Schlüssel abruft, die DHT fragt, als Gast über das Relay will oder bei `$invite` einen falschen Code schickt (über ein Relay dessen Peer-ID), und wohin der Knoten selbst wählt (auch DNS-Name). Mit Peer-ID, IP-Adresse und Port: wer `node.nat.dialback` oder `node.nat.punch` aufruft | jeder Knoten, nur im Arbeitsspeicher (9.2) |
-| DHT: Kontakte (seit 0.128) | Peer-ID, IP-Adresse und Port der Server, die der Knoten kennt; jeder Teilnehmer des Netzes erfährt sie | Tabelle, `dht.cache` (2.2, 2.4) |
+| DHT: Kontakte (seit 0.128) | Peer-ID, IP-Adresse und Port der Server, die der Knoten kennt; jeder Teilnehmer des Netzes erfährt sie. Seit 0.136 auch, wer davon den eigenen Eintrag genommen hat | Tabelle, `dht.cache`, Arbeitsspeicher (2.2, 2.4) |
 | DHT: Einträge für andere (seit 0.128) | Adress-Records, verschlüsselt und unter täglich wechselnden Schlüsseln; lesbar nur, wer `appKey` und Peer-ID kennt. Dazu die IP-Adresse, von der ein Eintrag kam, für die Grenzen je Adresse | Speicher der Server (2.1, 2.2) |
 | DHT: Anfragen (seit 0.128) | IP-Adresse des Fragenden und verdecktes Ziel; ein Server nennt dazu seine Peer-ID, ein Client nicht | jeder gefragte Server, ohne Protokoll (2.3) |
 | DHT: Prüfungen mit `verify` (seit 0.129) | geprüfte Peers: Peer-ID, Tokens, Ende; gescheiterte Prüfungen: Peer-ID und Adresse, dazu je IP-Adresse (IPv6 als /64) Zahl und Zeit | nur im Arbeitsspeicher (2.3) |
@@ -4258,7 +4282,7 @@ konfiguriert werden:
 | Einstellungen in `node.json` | bis der Betreiber sie ändert |
 | Gescheiterte Verbindungen | bis zur nächsten gelungenen Verbindung oder zum Neustart; nur im Arbeitsspeicher |
 | Zähler für Grenzen (9.2, seit 0.132) | solange sie etwas begrenzen, danach höchstens 1 min; nur im Arbeitsspeicher. Begrenzt wird 1 s bei neuen Handshakes und Anfragen an die DHT (2.3); 1 min bei `store` in der DHT und Versuchen von Gästen am Relay (13.3); 1 min ab dem letzten gezählten Versuch bei Abrufen statischer Schlüssel, eigenen Verbindungsversuchen (auch für Prüfungen der DHT, 2.3), `node.nat.dialback` und `node.nat.punch`; 10 min ab dem ersten falschen Code bei `$invite`. Die Kandidaten aus `node.nat.punch` gelten 10 s (13.4) |
-| DHT: Kontakte | `dht.cache` 7 Tage nach der letzten Antwort; in der Tabelle, solange sie antworten (2.2, 2.4) |
+| DHT: Kontakte | `dht.cache` 7 Tage nach der letzten Antwort; in der Tabelle, solange sie antworten (2.2, 2.4); wer den eigenen Eintrag genommen hat, bis zum nächsten Veröffentlichen, höchstens 25 h |
 | DHT: Einträge für andere | bis zu ihrem Ablauf, normal 1 h, höchstens 26 h; nur im Arbeitsspeicher (2.2) |
 | DHT: Anfragen | keine Protokolle; Zähler je IP-Adresse wie „Zähler für Grenzen“ (2.3) |
 | DHT: geprüfte Peers mit `verify` (seit 0.129) | Peer-ID und Tokens höchstens 24 h, gescheiterte Prüfungen (Peer-ID, Adresse) bis zur nächsten gelungenen, höchstens 10 000; ihre Zahl je IP-Adresse bis 1 h nach der letzten (seit 0.131); nur im Arbeitsspeicher (2.3) |
@@ -4303,7 +4327,7 @@ Die Admin-API (11.1) hat dafür zwei Methoden:
   im Audit-Log, offene Verbindungen (`peer-info`) und der statische ML-KEM-Schlüssel,
   soweit der Knoten sie hat; seit 0.84 die Einlösungen von Einladungen (`invites/`, 2:
   `id`, Notiz, Zeit, Ablauf, Vergleichszahl); seit 0.128 mit `dht` der Kontakt in Tabelle und
-  `dht.cache` (Adresse und Zeit der letzten Antwort). Eine Reservierung am Relay (13.3) lebt nur in
+  `dht.cache` (Adresse und Zeit der letzten Antwort), seit 0.136 auch als Server mit dem eigenen Eintrag. Eine Reservierung am Relay (13.3) lebt nur in
   ihrem offenen Aufruf und steht mit ihrer Verbindung in der Auskunft.
 - **Weitere Teile** (seit 0.130):
 
@@ -4345,8 +4369,9 @@ Die Admin-API (11.1) hat dafür zwei Methoden:
   `admin.tokens.remove`, ein Eintrag in `node.json` in der Datei, ein Root auch durch
   `admin.roots.remove`; ein eigenes Gerät sperrt `admin.invites.lost`, sein Eintrag bleibt.
   Meldungen gehen weg, sobald sie zugestellt oder endgültig abgelehnt sind.
-- **DHT** (seit 0.128): Die Löschung nimmt den Kontakt aus Tabelle und `dht.cache` und vergisst, dass
-  er geprüft ist, mit seinen Tokens dafür, und die gescheiterten Prüfungen (2.3, seit 0.129). `dht` ist
+- **DHT** (seit 0.128): Die Löschung nimmt den Kontakt aus Tabelle, `dht.cache` und den Servern mit dem
+  eigenen Eintrag (2.4, seit 0.136) und vergisst, dass er geprüft ist, mit seinen Tokens dafür, und die
+  gescheiterten Prüfungen (2.3, seit 0.129). `dht` ist
   1, wenn etwas davon da war (seit 0.130). Der Kontakt kann wiederkommen, sobald sein Knoten sich
   meldet; wer das nicht will, schaltet dort `dht` aus. Einträge, die der Knoten für andere speichert,
   nennt die Auskunft nicht: Er weiß nicht, wem sie gehören, und kann sie nicht lesen. Sie laufen von
@@ -4437,8 +4462,8 @@ Die Admin-API (11.1) hat dafür zwei Methoden:
    verschlüsselte Records, UDP ohne Handshake, standardmäßig aus; PLANUNG 20.3 und 69;
    4d.0 und 4d.1 ✅ 0.121 Schlüssel und Formate; 4d.2 ✅ 0.122 Tabelle und Speicher;
    4d.3 ✅ 0.126 UDP-Dienst; 4d.4 ✅ 0.128 Suche, Veröffentlichen, Startkontakte; 4d.5 ✅ 0.129
-   Schutz mit Tokens und getrennte Pfade; 4d.6 ✅ 0.134 Abnahme in Docker; es fehlen die Abnahme in
-   Kubernetes und die Mainline-DHT, 4d.7 und 4d.8).
+   Schutz mit Tokens und getrennte Pfade; 4d.6 ✅ 0.134 Abnahme in Docker; 4d.7 ✅ 0.136
+   Abnahme in Kubernetes; es fehlt die Mainline-DHT, 4d.8).
    Unabhängig davon **Phase 4f, Verbindungsmanager** (13.1, PLANUNG „Phase 4f“; 4f.1 ✅ `$goaway` und
    `421`, 4f.2 ✅ Pool im Knoten, 4f.3 ✅ 0.100 Adressen finden, 4f.4 ✅ 0.101 Wartezeit und
    Grenzen, 4f.5 ✅ 0.102 Dauerhafte Peers, 4f.6 ✅ 0.108 Direkt statt Relay, 4f.7 ✅ 0.109
@@ -5869,6 +5894,37 @@ Im Code geprüft (0.135, 2026-12-24; PLANUNG DX18, DX19, DX20), in TypeScript, G
 - Ebenda: Angreifer aus vier /24 stehen im Weg. Einen Eintrag von vorher finden mit einem Pfad nur die
   Server, die ihn selbst speichern (240 von 600 Suchen), mit 3 Pfaden alle (600 von 600).
 
+Im Code geprüft (Phase 4d, Schritt 4d.7, 0.136, 2026-12-24; PLANUNG 69), in Kubernetes auf einer Maschine
+(Docker Desktop, ein Kubernetes-Knoten), ein Befehl: `node interop/k8s-dht.ts`:
+- 21 Server und 6 Clients in TypeScript, Go und Rust, je ein Pod, `"scope": "lan"`, ohne Multicast; als
+  Startkontakt nur der Name eines Headless-Service (`/dns/<service>/udp/4100`). Alle starten zugleich und sind
+  7 bis 8 s nach dem Anlegen bereit. Danach findet und ruft jeder jeden nur mit der Peer-ID (702 von
+  702).
+- Mit einem anderen oder leeren `appKey` antwortet kein Server; solche Knoten finden niemanden und niemand
+  findet sie. Ohne `appKey` startet kein Knoten.
+- Drei Pods gelöscht und mit neuer IP zurück: Nach 8 bis 17 s findet jeder die neue Adresse, und bald
+  danach nennt niemand mehr die alte.
+- Alle 21 Server nacheinander ersetzt (`rollout restart`, rund 28 s): Clients, die gerade suchen, sind sofort
+  oder nach höchstens 1 min wieder auffindbar, stille nach 4 bis 6 min (2.4, Nachsehen).
+- Bereitschaft (Readiness): Mit einer TCP-Probe startet das Netz mit jeder geprüften Einstellung. Hängt sie an
+  Kontakten in der DHT, blockiert es sich selbst, wenn der Service nur bereite Pods nennt oder die Pods
+  nacheinander starten.
+- Mit `verify` und Profil `pq` hat jeder Server 1,8 bis 4,3 s nach seinem Start alle anderen 20 geprüft.
+- Zwei Netze mit demselben `appKey`, die nichts voneinander wissen, werden innerhalb rund einer Stunde (gestellte
+  Uhr) eins, sobald ein Name in `bootstrap` zu beiden führt.
+- Gemessen (IP-Bytes, 21 Server und 3 Clients): eine Suche 8 Anfragen und 13,3 KB. In einer Stunde, in der
+  niemand sucht, 74–136 KB je Server (Median 117–122) und 67–69 KB je Client, davon rund 14 KB, weil der
+  Service hier auch die Clients nennt; ein Service soll nur Server nennen. Rund 20 KB je Knoten kostet das
+  Nachsehen (2.4).
+- In allen drei Sprachen mit gestellter Uhr: Der Besitzer merkt, dass seine Server den Eintrag verloren haben,
+  dass einer nicht mehr antwortet und dass alle Kontakte weg sind; ein `ping` über der Grenze (9.2) wartet
+  und geht später hinaus. Ohne dieses Warten fehlte in 15 von 30 gemeinsamen Starts von 21 Servern mit
+  `verify` mindestens ein Paar, damit in keinem von 20.
+- In allen drei Sprachen: Nennt die DHT zuerst den Record von vor einem Umzug und danach den neuen, wählt
+  `nodeConnect` beide Adressen und verbindet sich, ob an der alten niemand antwortet oder jemand ablehnt.
+- Nicht geprüft: mehrere Kubernetes-Knoten, andere Pod-Netze, NetworkPolicy, IPv6 im Cluster, mehr als 27 Pods;
+  dass höchstens 4 Prüfungen zugleich laufen, zeigen nur Vektoren und Tests, nicht der Cluster.
+
 Noch offen:
 - Verbindungsmanager: die Reihenfolge der Klassen und Hole Punching im echten Internet.
 - `$goaway` mit Grund 3 verstehen alle Bibliotheken, aber noch keine sendet ihn: Über einer
@@ -6215,6 +6271,24 @@ present-args    = [[* token-ref]]
 ```
 
 ## Anhang D: Änderungen
+
+### 0.135 → 0.136 (Die DHT in Kubernetes, verlorene Einträge, PLANUNG 4d.7)
+
+Formate auf der Leitung bleiben gleich; Knoten mit 0.135 und 0.136 verstehen sich.
+
+- **2.4, Nachsehen**: Der Besitzer fragt alle 4 bis 6 min und bei einem Zeichen früher, ob die Server seinen
+  Eintrag noch haben, und veröffentlicht ihn sonst neu. Vorher fand ihn bis zu 45 min lang niemand, wenn alle
+  Server nacheinander ersetzt wurden (PLANUNG KU1).
+- **2.4, Niemand antwortet mehr**: Sind alle bekannten Server weg, nimmt der Knoten neue Startkontakte und
+  beginnt von vorn. Vorher fragte er erst nach drei Fehlschlägen je Kontakt andere (PLANUNG KU2).
+- **2.3, 9.2**: Ein `ping` über 20 pro Sekunde fällt nicht mehr aus, sondern wartet; höchstens 64. Vorher
+  kannten sich nach einem gemeinsamen Start mit `verify` oft zwei Server nicht (PLANUNG KU8).
+- **2.4, 13.1**: Findet die Suche nach dem ersten Record einen neueren, kommen dessen Adressen in den
+  laufenden Wettlauf. Vorher kamen sie nur ins Adressbuch: War der erste Record veraltet, wählte der
+  Knoten nur die alte Adresse und scheiterte nach 10 s (PLANUNG KU10).
+- **14.1, 14.3, 14.4**: Der Knoten merkt sich, wer seinen Eintrag genommen hat; Auskunft und Löschung
+  umfassen das.
+- **A.2, A.5**: Schritt 4d.7, Prüfung und Messwerte.
 
 ### 0.134 → 0.135 (Aufrufe beim Abbau einer Verbindung, verlorene Kontakte der DHT, PLANUNG DX18, DX19, DX20)
 

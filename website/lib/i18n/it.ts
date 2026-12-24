@@ -594,8 +594,16 @@ export const it: Dict = {
 						text: "Kubernetes sostituisce le istanze una dopo l’altra e il servizio resta raggiungibile.",
 					},
 					{
+						title: "Ogni istanza con la propria chiave",
+						text: "Se le istanze devono chiamarsi tra loro o tenere dati propri, usa questo StatefulSet al posto di `greeter.yaml`. Al primo avvio ogni istanza crea la propria chiave e la tiene nel suo volume. `dht` attiva la DHT, una rubrica comune delle istanze: così si trovano tramite il Peer ID, anche se cambia il loro IP. Il nome `greeter-peers` dà loro i primi contatti.",
+					},
+					{
+						title: "Avviare le istanze",
+						text: "Non mettere `node.seed` in questo secret, altrimenti tutte avrebbero la stessa chiave. Per sapere se un’istanza è pronta controlla solo la porta, non la DHT, e lascia `publishNotReadyAddresses: true` e `podManagementPolicy: Parallel`: altrimenti al primo avvio le istanze si aspettano a vicenda, nel peggiore dei casi per sempre. Con un token per `admin.`, `alligator node dht lookup <peer-id>` mostra quale indirizzo indica la DHT.",
+					},
+					{
 						title: "Buono a sapersi",
-						text: "Una connessione resta con la sua istanza; solo la successiva viene distribuita. Inviti e modifiche tramite `alligator node …` valgono solo nell’istanza che li riceve: qui usa token del root e modifica i file. Se ogni istanza ha bisogno di dati propri, usa uno StatefulSet con un volume per istanza; ognuna ha allora una chiave e un Peer ID propri. Lo stesso vale se il tuo servizio chiama a sua volta altri nodi: due chiamanti con la stessa chiave lì si scalzano a vicenda e alcune chiamate falliscono.",
+						text: "Una connessione resta con la sua istanza; solo la successiva viene distribuita. Inviti e modifiche tramite `alligator node …` valgono solo nell’istanza che li riceve: qui usa token del root e modifica i file. Se ogni istanza ha bisogno di dati propri, usa lo StatefulSet qui sopra; ognuna ha allora una chiave e un Peer ID propri. Lo stesso vale se il tuo servizio chiama a sua volta altri nodi: due chiamanti con la stessa chiave lì si scalzano a vicenda e alcune chiamate falliscono.",
 					},
 				],
 				test: [
@@ -610,6 +618,10 @@ export const it: Dict = {
 					{
 						title: "Fare pulizia",
 						text: "Così spariscono le istanze, l’indirizzo e il secret. La chiave in `networks/prod/greeter` resta.",
+					},
+					{
+						title: "Togliere lo StatefulSet",
+						text: "Serve solo se lo hai avviato. I volumi si eliminano a parte, e con loro spariscono le chiavi delle istanze.",
 					},
 				],
 			},

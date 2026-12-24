@@ -5,7 +5,8 @@
 //! address book, mDNS (only with `"mdns": {"ask": true}`, quiet for 10 min after a search
 //! without answer), pkarr (relays in `pkarr`, 5 s), `$lookup` at up to 3 connected peers
 //! (relays first, then the oldest connections; 5 s). Each source is a function
-//! `peer → future of addresses`; what it returns joins the running race at once.
+//! `peer → future of addresses`; what it returns, or passes on before its end, joins the
+//! running race at once.
 //!
 //! The race ("race with supply"): addresses not yet started wait in classes, (0) hints of the
 //! application in their order, (1) LAN (also loopback and local paths), (2) other direct
@@ -52,8 +53,10 @@ use crate::transport::SecureConn;
 
 /// What a source returns: addresses, empty on errors; dropping it aborts the source.
 pub type SourceFuture = Pin<Box<dyn Future<Output = Vec<Vec<u8>>> + Send>>;
+/// Passes addresses on at once, before the source is through.
+pub type MoreAddrs = Arc<dyn Fn(Vec<Vec<u8>>) + Send + Sync>;
 /// A source of addresses (VM4).
-pub type AddrSource = Box<dyn Fn(&PeerId) -> SourceFuture + Send + Sync>;
+pub type AddrSource = Box<dyn Fn(&PeerId, MoreAddrs) -> SourceFuture + Send + Sync>;
 /// Tells whether a connection to the relay is open (class 3 instead of 4).
 pub type OpenRelay = Arc<dyn Fn(&PeerId) -> bool + Send + Sync>;
 /// Reports a started address (tests).
@@ -228,7 +231,11 @@ where
     let relay_delay = o.relay_delay.unwrap_or(RELAY_AFTER_DIRECT);
     let mut q = create_dial_queue(o.open_relay.clone());
     let mut found = queue_add(&mut q, &o.hints, true) > 0;
-    let mut sources: Vec<SourceFuture> = o.sources.iter().map(|s| s(peer)).collect();
+    let (tx, mut supply) = tokio::sync::mpsc::unbounded_channel();
+    let more: MoreAddrs = Arc::new(move |addrs| {
+        let _ = tx.send(addrs);
+    });
+    let mut sources: Vec<SourceFuture> = o.sources.iter().map(|s| s(peer, more.clone())).collect();
     // each with whether it goes over a relay
     let mut running: Vec<(Pin<Box<F>>, bool)> = Vec::new();
     let mut last_start: Option<Instant> = None;
@@ -247,6 +254,12 @@ where
                         }
                     }
                     Poll::Pending => i += 1,
+                }
+            }
+            // after the sources: what one passed on before its end is here
+            while let Poll::Ready(Some(addrs)) = supply.poll_recv(cx) {
+                if queue_add(&mut q, &addrs, false) > 0 {
+                    found = true;
                 }
             }
             let mut i = 0;
@@ -387,7 +400,7 @@ pub fn addr_sources(d: SourceDeps) -> Vec<AddrSource> {
     let mut sources: Vec<AddrSource> = Vec::new();
     {
         let (book, now, foreign) = (d.book.clone(), d.now.clone(), d.foreign.clone());
-        sources.push(Box::new(move |peer| {
+        sources.push(Box::new(move |peer, _| {
             let addrs = get_address_record(&mut book.book.lock().unwrap(), peer, now())
                 .map(|(_, r)| r.addrs)
                 .unwrap_or_default();
@@ -397,7 +410,7 @@ pub fn addr_sources(d: SourceDeps) -> Vec<AddrSource> {
     }
     if let Some(m) = d.mdns {
         let (m, now) = (Arc::new(m), d.now.clone());
-        sources.push(Box::new(move |peer| {
+        sources.push(Box::new(move |peer, _| {
             let (m, now, peer) = (m.clone(), now.clone(), peer.clone());
             Box::pin(async move {
                 let t = now();
@@ -436,7 +449,7 @@ pub fn addr_sources(d: SourceDeps) -> Vec<AddrSource> {
             .map(|p| p.k_net.clone())
             .unwrap_or_default();
         let (now, foreign) = (d.now.clone(), d.foreign.clone());
-        sources.push(Box::new(move |peer| {
+        sources.push(Box::new(move |peer, _| {
             let (relay, k_net, now, foreign, peer) = (
                 relay.clone(),
                 k_net.clone(),
@@ -459,7 +472,7 @@ pub fn addr_sources(d: SourceDeps) -> Vec<AddrSource> {
     }
     for c in d.lookup.into_iter().take(LOOKUP_PEERS) {
         let (book, now, foreign) = (d.book.clone(), d.now.clone(), d.foreign.clone());
-        sources.push(Box::new(move |peer| {
+        sources.push(Box::new(move |peer, _| {
             let (c, book, now, foreign, peer) = (
                 c.clone(),
                 book.clone(),
@@ -482,25 +495,24 @@ pub fn addr_sources(d: SourceDeps) -> Vec<AddrSource> {
     }
     if let Some(ask) = d.dht {
         let (book, now, foreign) = (d.book.clone(), d.now.clone(), d.foreign.clone());
-        // the search goes on after the first record; it ends with the source, so with the race
-        let tasks: Mutex<tokio::task::JoinSet<()>> = Mutex::default();
-        sources.push(Box::new(move |peer| {
+        sources.push(Box::new(move |peer, more| {
             let (book, now, foreign) = (book.clone(), now.clone(), foreign.clone());
-            let (tx, first) = tokio::sync::oneshot::channel();
-            let (tx, of) = (Mutex::new(Some(tx)), peer.clone());
-            // the first valid record is enough to dial; later ones still go into the address book
+            let of = peer.clone();
+            // each better record joins the race: a server may still have the one before the peer
+            // moved (PLANUNG KU10)
             let found = Arc::new(move |record: &[u8]| {
                 let recs = Value::Array(vec![Value::Bytes(record.to_vec())]);
+                // also into the address book
                 let r = take_lookup_result(&mut book.book.lock().unwrap(), &of, &recs, now());
-                if let (Some(r), Some(tx)) = (r, tx.lock().unwrap().take()) {
-                    let _ = tx.send(foreign(&r.addrs));
+                if let Some(r) = r {
+                    more(foreign(&r.addrs));
                 }
             });
             let search = ask(peer.clone(), found);
-            tasks.lock().unwrap().spawn(async move {
+            Box::pin(async move {
                 let _ = tokio::time::timeout(DHT_SOURCE_TIMEOUT, search).await;
-            });
-            Box::pin(async move { first.await.unwrap_or_default() })
+                vec![]
+            })
         }));
     }
     sources

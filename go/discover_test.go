@@ -154,7 +154,7 @@ func TestRaceWithSupply(t *testing.T) {
 	var started []string
 	sc, err := RaceFound(ctx, PeerID(peerOf(9)), FindOptions{
 		Hints: [][]byte{mustMA(t, "/ip4/203.0.113.1/tcp/1"), relay},
-		Sources: []AddrSource{func(ctx context.Context, _ PeerID) [][]byte {
+		Sources: []AddrSource{func(ctx context.Context, _ PeerID, _ func([][]byte)) [][]byte {
 			time.Sleep(100 * time.Millisecond)
 			return [][]byte{late}
 		}},
@@ -185,11 +185,61 @@ func TestRaceWithSupply(t *testing.T) {
 	}
 	// nothing found: unreachable at once
 	_, err = RaceFound(ctx, PeerID(peerOf(9)), FindOptions{
-		Sources: []AddrSource{func(context.Context, PeerID) [][]byte { return nil }},
+		Sources: []AddrSource{func(context.Context, PeerID, func([][]byte)) [][]byte { return nil }},
 		Attempt: func(context.Context, []byte) (*SecureConn, error) { return fake, nil },
 	})
 	if !errors.Is(err, ErrNoAddress) {
 		t.Fatal(err)
+	}
+}
+
+// The DHT gives the record before the peer moved first; the later one joins the race (KU10).
+func TestRaceLaterDHTRecordJoins(t *testing.T) {
+	id, err := NewIdentity(seedOf(9), ProfileClassic)
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now()
+	old, moved := mustMA(t, "/ip4/203.0.113.1/tcp/1"), mustMA(t, "/ip4/203.0.113.2/tcp/1")
+	record := func(a []byte, at time.Time) []byte {
+		r, err := CreateAddressRecord(id, [][]byte{a}, 3600, uint64(at.UnixMilli()), false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return r
+	}
+	fake := &SecureConn{}
+	for _, refused := range []bool{false, true} {
+		var started []string
+		sources := AddrSources(SourceDeps{
+			Book:    NewAddressBook(0),
+			Now:     func() time.Time { return now },
+			Foreign: func(a [][]byte) [][]byte { return a },
+			DHT: func(ctx context.Context, _ PeerID, found func([]byte)) {
+				found(record(old, now.Add(-time.Second)))
+				time.Sleep(100 * time.Millisecond)
+				found(record(moved, now))
+				<-ctx.Done() // the search goes on until the race is over
+			},
+		})
+		sc, err := RaceFound(context.Background(), id.PeerID, FindOptions{
+			Sources: sources,
+			OnStart: func(a []byte) { started = append(started, addrTexts(t, [][]byte{a})[0]) },
+			Attempt: func(ctx context.Context, a []byte) (*SecureConn, error) {
+				if bytes.Equal(a, moved) {
+					return fake, nil
+				}
+				// nobody is there any more; or somebody who refuses, then nothing runs until the later record
+				if !refused {
+					<-ctx.Done()
+				}
+				return nil, errors.New("gone")
+			},
+			Delay: 20 * time.Millisecond,
+		})
+		if err != nil || sc != fake || !slices.Equal(started, addrTexts(t, [][]byte{old, moved})) {
+			t.Fatal(refused, sc, err, started)
+		}
 	}
 }
 

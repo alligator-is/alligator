@@ -122,9 +122,9 @@ Acceptance of the app (it clicks through the real app): `cd ui && npm run accept
 | 4 | multiaddrs, address records, tickets, `$lookup`, mDNS, pkarr | done |
 | 4b | NAT: observed address, reachability, relays, hole punching, port mapping, IPv6, WebSocket | done |
 | 4c | invitations: format, create, redeem, confirm, mutual, renew, own devices | done |
-| 4d | own DHT | in progress: with `"dht": true` nodes publish their addresses and find each other by peer ID alone, off by default; optionally only contacts with a token and separate search paths; accepted in a Docker network with routers and NATs; Kubernetes still to do |
+| 4d | own DHT | in progress: with `"dht": true` nodes publish their addresses and find each other by peer ID alone, off by default; optionally only contacts with a token and separate search paths; accepted in a Docker network with routers and NATs and in Kubernetes; the public Mainline DHT as an opt-in still to do |
 | 4e | load balancing, load reports, groups and zones | done |
-| 4f | connection manager: `$goaway`, node pool, finding addresses, lasting peers | `$goaway`, node pool, finding addresses, waiting time and limits, lasting peers, direct instead of relay, network change, specification done; acceptance open |
+| 4f | connection manager: `$goaway`, node pool, finding addresses, lasting peers | done: also waiting time and limits, direct instead of relay, network change |
 | 5 | desktop app, installer, signed updates, acceptance in the real app | done |
 
 The detailed progress log is in German, in [README.de.md](README.de.md#stand).

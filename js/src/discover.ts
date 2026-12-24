@@ -28,8 +28,8 @@ import { fetchPkarr, openPkarr } from "./pkarr.ts";
 import { lookupPeer, type RpcConn } from "./rpc.ts";
 import { close, tellingError, type SecureConn } from "./secure.ts";
 
-/** A source of addresses (VM4). */
-export type AddrSource = (peer: PeerId, signal: AbortSignal) => Promise<Uint8Array[]>;
+/** A source of addresses (VM4). `more` passes some on at once, before the source is through. */
+export type AddrSource = (peer: PeerId, signal: AbortSignal, more: (addrs: Uint8Array[]) => void) => Promise<Uint8Array[]>;
 
 /** Classes of the race (VM5); a smaller one starts first. */
 export const DIAL_CLASS = { hint: 0, lan: 1, direct: 2, openRelay: 3, relay: 4 } as const;
@@ -219,8 +219,13 @@ export function raceFound(peer: PeerId, o: FindOptions): Promise<SecureConn> {
 			reject(alligatorError("handshake", "connection setup aborted"));
 		});
 		add(o.hints, true);
+		const more = (addrs: Uint8Array[]) => {
+			if (done) return;
+			add(addrs, false);
+			pump();
+		};
 		for (const s of o.sources)
-			s(peer, ac.signal)
+			s(peer, ac.signal, more)
 				.then((addrs) => !done && add(addrs, false))
 				.catch(() => {})
 				.finally(() => {
@@ -279,19 +284,14 @@ export function addrSources(d: SourceDeps): AddrSource[] {
 		});
 	const dht = d.dht;
 	if (dht)
-		sources.push(async (peer, signal) => {
-			let first: (addrs: Uint8Array[]) => void = () => {};
-			const addrs = new Promise<Uint8Array[]>((resolve) => (first = resolve));
-			// the first valid record is enough to dial; later ones still go into the address book
+		sources.push(async (peer, signal, more) => {
+			// each better record joins the race: a server may still have the one before the peer moved (PLANUNG KU10)
 			const found = (record: Uint8Array) => {
-				const r = takeLookupResult(d.book, peer, [record], d.now());
-				if (r) first(d.foreign(r.addrs));
+				const r = takeLookupResult(d.book, peer, [record], d.now()); // also into the address book
+				if (r) more(d.foreign(r.addrs));
 			};
-			dht(peer, { found, signal: within(signal, DHT_SOURCE_TIMEOUT_MS) }).then(
-				() => first([]),
-				() => first([]),
-			);
-			return addrs;
+			await dht(peer, { found, signal: within(signal, DHT_SOURCE_TIMEOUT_MS) });
+			return [];
 		});
 	return sources;
 }

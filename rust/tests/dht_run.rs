@@ -91,6 +91,14 @@ fn publishes(n: u8, bootstrap: Vec<String>) -> DhtRunOptions {
     }
 }
 
+/// The same without an address: it publishes nothing and asks nobody about its entry.
+fn silent(n: u8, bootstrap: Vec<String>) -> DhtRunOptions {
+    DhtRunOptions {
+        addrs: Arc::new(Vec::new),
+        ..publishes(n, bootstrap)
+    }
+}
+
 fn start(s: DhtServiceOptions, o: DhtRunOptions) -> Arc<DhtRun> {
     start_dht_run(start_dht(s).unwrap(), o)
 }
@@ -549,7 +557,7 @@ async fn lost_contacts_are_asked_every_hour() {
         clock: Some(Arc::new(move || clock.load(SeqCst))),
         ..service(1)
     };
-    let c = start(s, publishes(1, vec![]));
+    let c = start(s, silent(1, vec![]));
     let contacts = || dht_status(&c.service).contacts;
     let mut others = Vec::new();
     for n in 2..=10 {
@@ -608,10 +616,14 @@ async fn a_quiet_bucket_is_asked_after_an_hour() {
     until("ready", || async { state(&b) == (DHT_READY, 1) }).await;
     sleep(200).await;
     let asked = || dht_run_status(&a).service.inbound;
-    let before = asked() + 1;
+    let before = asked() + 2;
     ms.store(HOUR - 1, SeqCst);
-    // with one contact it looks for its own ID, the next time after 10 s
-    until("asked for its own ID", || async { asked() == before }).await;
+    // whether A still has its entry; and with one contact it looks for its own ID, the next time
+    // after 10 s
+    until("asked for its entry and its own ID", || async {
+        asked() == before
+    })
+    .await;
     sleep(200).await;
     assert_eq!(asked(), before, "before an hour");
     ms.store(HOUR, SeqCst);

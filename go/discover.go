@@ -24,8 +24,9 @@ import (
 	"time"
 )
 
-// AddrSource is a source of addresses (VM4).
-type AddrSource func(ctx context.Context, peer PeerID) [][]byte
+// AddrSource is a source of addresses (VM4). more passes some on at once, before the source is
+// through.
+type AddrSource func(ctx context.Context, peer PeerID, more func([][]byte)) [][]byte
 
 // Classes of the race (VM5); a smaller one starts first.
 const (
@@ -202,9 +203,19 @@ func RaceFound(ctx context.Context, peer PeerID, o FindOptions) (*SecureConn, er
 	q := NewDialQueue(o.OpenRelay)
 	found := QueueAdd(q, o.Hints, true) > 0
 	pending := len(o.Sources)
-	supply := make(chan [][]byte, len(o.Sources))
+	type supplied struct {
+		addrs [][]byte
+		last  bool // the source is through
+	}
+	supply := make(chan supplied)
+	give := func(s supplied) {
+		select {
+		case supply <- s:
+		case <-ctx.Done(): // the race is over
+		}
+	}
 	for _, s := range o.Sources {
-		go func() { supply <- s(ctx, peer) }()
+		go func() { give(supplied{s(ctx, peer, func(addrs [][]byte) { give(supplied{addrs, false}) }), true}) }()
 	}
 	type result struct {
 		sc    *SecureConn
@@ -293,9 +304,11 @@ func RaceFound(ctx context.Context, peer PeerID, o FindOptions) (*SecureConn, er
 				return r.sc, nil
 			}
 			lastErr = tellingError(lastErr, r.err)
-		case addrs := <-supply:
-			pending--
-			if ctx.Err() == nil && QueueAdd(q, addrs, false) > 0 {
+		case s := <-supply:
+			if s.last {
+				pending--
+			}
+			if ctx.Err() == nil && QueueAdd(q, s.addrs, false) > 0 {
 				found = true
 			}
 		case <-tick:
@@ -354,14 +367,14 @@ func withinSource(ctx context.Context) (context.Context, context.CancelFunc) {
 // $lookup per peer, own DHT.
 func AddrSources(d SourceDeps) []AddrSource {
 	nowMs := func() uint64 { return uint64(d.Now().UnixMilli()) }
-	sources := []AddrSource{func(_ context.Context, peer PeerID) [][]byte {
+	sources := []AddrSource{func(_ context.Context, peer PeerID, _ func([][]byte)) [][]byte {
 		if _, r, ok := GetAddressRecord(d.Book, peer, nowMs()); ok {
 			return d.Foreign(r.Addrs)
 		}
 		return nil
 	}}
 	if m := d.MDNS; m != nil {
-		sources = append(sources, func(ctx context.Context, peer PeerID) [][]byte {
+		sources = append(sources, func(ctx context.Context, peer PeerID, _ func([][]byte)) [][]byte {
 			m.mu.Lock()
 			quiet := d.Now().Before(m.quiet[peer])
 			m.mu.Unlock()
@@ -387,7 +400,7 @@ func AddrSources(d SourceDeps) []AddrSource {
 	}
 	if p := d.Pkarr; p != nil {
 		for _, relay := range p.Relays {
-			sources = append(sources, func(ctx context.Context, peer PeerID) [][]byte {
+			sources = append(sources, func(ctx context.Context, peer PeerID, _ func([][]byte)) [][]byte {
 				ctx, cancel := withinSource(ctx)
 				defer cancel()
 				payload, err := FetchPkarr(ctx, relay, peer)
@@ -407,7 +420,7 @@ func AddrSources(d SourceDeps) []AddrSource {
 		lookup = lookup[:LookupPeers]
 	}
 	for _, c := range lookup {
-		sources = append(sources, func(ctx context.Context, peer PeerID) [][]byte {
+		sources = append(sources, func(ctx context.Context, peer PeerID, _ func([][]byte)) [][]byte {
 			ctx, cancel := withinSource(ctx)
 			defer cancel()
 			recs, err := LookupPeer(ctx, c, peer)
@@ -426,23 +439,17 @@ func AddrSources(d SourceDeps) []AddrSource {
 		})
 	}
 	if d.DHT != nil {
-		sources = append(sources, func(ctx context.Context, peer PeerID) [][]byte {
+		sources = append(sources, func(ctx context.Context, peer PeerID, more func([][]byte)) [][]byte {
 			ctx, cancel := context.WithTimeout(ctx, DHTSourceTimeout)
-			first := make(chan [][]byte, 1)
-			go func() {
-				defer cancel()
-				defer close(first)
-				// the first valid record is enough to dial; later ones still go into the address book
-				d.DHT(ctx, peer, func(record []byte) {
-					if r, ok := TakeLookupResult(d.Book, peer, []any{record}, nowMs()); ok {
-						select {
-						case first <- d.Foreign(r.Addrs):
-						default:
-						}
-					}
-				})
-			}()
-			return <-first
+			defer cancel()
+			// each better record joins the race: a server may still have the one before the peer
+			// moved (PLANUNG KU10)
+			d.DHT(ctx, peer, func(record []byte) {
+				if r, ok := TakeLookupResult(d.Book, peer, []any{record}, nowMs()); ok { // also into the address book
+					more(d.Foreign(r.Addrs))
+				}
+			})
+			return nil
 		})
 	}
 	return sources

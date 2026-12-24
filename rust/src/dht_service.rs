@@ -42,7 +42,7 @@ use crate::dht_store::{
 };
 use crate::dht_table::{
     DhtNode, DhtTable, DhtTableOptions, create_dht_table, dht_answered, dht_candidate,
-    dht_closer_count, dht_failed, dht_nearest, dht_remove,
+    dht_closer_count, dht_contact_of, dht_failed, dht_nearest, dht_remove,
 };
 use crate::dht_verify::{
     DhtVerify, DhtVerifyOptions, create_dht_verify, dht_check, dht_paused, dht_prune,
@@ -63,6 +63,8 @@ pub const DHT_KEEP_STORE_MS: u64 = 600_000;
 /// A request from an address the node itself has asked within this time says nothing about its
 /// firewall.
 pub const DHT_SOLICITED_MS: u64 = 300_000;
+/// So many nodes wait at most for a `ping` that the limit has put off; beyond, it is left out.
+pub const DHT_PINGS_LATER: usize = 64;
 /// Attempts to find one free port for all addresses.
 const PORT_TRIES: usize = 10;
 /// Larger than any packet of the DHT; what is longer is cut or an error, and dropped.
@@ -194,10 +196,14 @@ pub(crate) struct State {
     inbound: HashMap<u64, usize>,
     /// Time of the last search per bucket (clock).
     pub(crate) searched: HashMap<usize, u64>,
+    /// Contacts (ID) that did not answer since somebody who counts last did.
+    pub(crate) silent: HashSet<Vec<u8>>,
     guard: DhtGuard,
     open: HashMap<[u8; 8], Open>,
     /// Nodes with an open `ping`.
     pings: HashSet<(Vec<u8>, SocketAddr)>,
+    /// Nodes whose `ping` the limit has put off, for `dht_ping_later`.
+    pub(crate) later: HashMap<(Vec<u8>, SocketAddr), DhtNode>,
     /// Who has shown a token, only with `verify`.
     pub(crate) verify: Option<DhtVerify>,
     pub(crate) closed: bool,
@@ -308,12 +314,14 @@ pub fn start_dht(o: DhtServiceOptions) -> Result<Arc<DhtService>, String> {
             guard: create_dht_guard(o.limits),
             open: HashMap::new(),
             pings: HashSet::new(),
+            later: HashMap::new(),
             verify: o.verify.as_ref().map(create_dht_verify),
             closed: false,
             client_since: None,
             asked: HashMap::new(),
             inbound: HashMap::new(),
             searched: HashMap::new(),
+            silent: HashSet::new(),
         }),
         searches: Semaphore::new(DHT_SEARCHES),
         options: o,
@@ -557,6 +565,7 @@ fn settle(s: &Arc<DhtService>, to: &DhtAddress, r: &Outcome) {
                     }
                     return;
                 }
+                st.silent.clear();
                 dht_answered(&mut st.table, &node, now(s))
             };
             dht_ping(s, next);
@@ -566,17 +575,24 @@ fn settle(s: &Arc<DhtService>, to: &DhtAddress, r: &Outcome) {
                 }
             }
         }
-        (Err(DhtAskError::Timeout | DhtAskError::Answer), Some(peer)) => {
+        (Err(why @ (DhtAskError::Timeout | DhtAskError::Answer)), Some(peer)) => {
             let node = node_of(s, peer, addr, None);
-            let next = dht_failed(&mut lock(s).table, &node);
+            let next = {
+                let mut st = lock(s);
+                let timeout = matches!(why, DhtAskError::Timeout);
+                if timeout && dht_contact_of(&st.table, &node).is_some() {
+                    st.silent.insert(node.id.clone());
+                }
+                dht_failed(&mut st.table, &node)
+            };
             dht_ping(s, next);
         }
         _ => {}
     }
 }
 
-/// Asks a node that the table wants to know about, if it has no open `ping` and the limit allows
-/// it. Does not wait for the answer.
+/// Asks a node that the table wants to know about, if it has no open `ping`; above the limit it
+/// waits for `dht_ping_later`. Does not wait for the answer.
 pub(crate) fn dht_ping(s: &Arc<DhtService>, node: Option<DhtNode>) {
     let Some(node) = node else { return };
     let key = (node.id.clone(), SocketAddr::new(node.ip, node.port));
@@ -587,10 +603,16 @@ pub(crate) fn dht_ping(s: &Arc<DhtService>, node: Option<DhtNode>) {
             || dht_paused(&st, &node, at)
             || socket_for(&st, node.ip).is_none()
             || st.pings.contains(&key)
-            || !dht_admit_ping(&mut st.guard, at)
         {
             return;
         }
+        if !dht_admit_ping(&mut st.guard, at) {
+            if st.later.len() < DHT_PINGS_LATER {
+                st.later.insert(key, node);
+            }
+            return;
+        }
+        st.later.remove(&key);
         st.pings.insert(key.clone());
     }
     let to = DhtAddress {
@@ -604,6 +626,15 @@ pub(crate) fn dht_ping(s: &Arc<DhtService>, node: Option<DhtNode>) {
         lock(&s).pings.remove(&key); // before the table, which may ask the same node again
         settle(&s, &to, &r);
     });
+}
+
+/// From the loop: asks the nodes whose `ping` the limit has put off. In a quiet network nobody may
+/// name them again before the next search of their bucket, an hour later.
+pub(crate) fn dht_ping_later(s: &Arc<DhtService>) {
+    let nodes = std::mem::take(&mut lock(s).later);
+    for node in nodes.into_values() {
+        dht_ping(s, Some(node));
+    }
 }
 
 /// Someone has named a server. That is only a hint: it gets a `ping` if the table has use for it,
@@ -665,6 +696,8 @@ pub fn dht_forget(s: &Arc<DhtService>, peer_id: &PeerId) -> bool {
     let (known, next) = {
         let mut st = lock(s);
         let checked = dht_verify_forget(&mut st, peer_id);
+        st.silent.remove(id.as_slice());
+        st.later.retain(|_, n| n.id != id);
         let table = &mut st.table;
         let mut all = table.buckets.iter();
         let known = all.any(|b| {
@@ -884,6 +917,46 @@ mod tests {
         time.fetch_add(60_000, Ordering::SeqCst);
         sweep(&s);
         assert_eq!(counted_ips(&lock(&s).guard), 0);
+        close_dht(&s);
+    }
+
+    /// A ping that the limit puts off waits and goes out later; at most 64 wait. `pings` holds
+    /// those that are open, and here nobody answers.
+    #[tokio::test]
+    async fn a_ping_above_the_limit_goes_out_later() {
+        let time = Arc::new(AtomicU64::new(10_000));
+        let at = time.clone();
+        let id = |n: u8| crate::create_identity(&[n; 32], crate::Profile::Classic).unwrap();
+        let ip = IpAddr::from([127, 0, 0, 1]);
+        let silent = std::net::UdpSocket::bind((ip, 0)).unwrap();
+        let port = silent.local_addr().unwrap().port();
+        let s = start_dht(DhtServiceOptions {
+            ips: vec![ip],
+            clock: Some(Arc::new(move || at.load(Ordering::SeqCst))),
+            timeout: Some(Duration::from_secs(60)),
+            ..dht_service_options(id(1), b"test".to_vec())
+        })
+        .unwrap();
+        let hint = |n: u8| {
+            let peer_id = id(n).peer_id;
+            dht_hint(&s, &DhtContact { peer_id, ip, port });
+        };
+        let open_and_later = || {
+            let st = lock(&s);
+            (st.pings.len(), st.later.len())
+        };
+        (60..90).for_each(hint);
+        hint(89); // named again: it still waits once
+        assert_eq!(open_and_later(), (20, 10));
+        dht_ping_later(&s);
+        assert_eq!(open_and_later(), (20, 10), "the second is not over");
+        dht_forget(&s, &id(89).peer_id);
+        assert_eq!(open_and_later(), (20, 9), "deleted: waits no longer");
+        time.fetch_add(1000, Ordering::SeqCst);
+        dht_ping_later(&s);
+        assert_eq!(open_and_later(), (29, 0));
+        (100..200).for_each(hint);
+        assert_eq!(open_and_later(), (40, DHT_PINGS_LATER));
         close_dht(&s);
     }
 }

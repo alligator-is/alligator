@@ -1,10 +1,11 @@
 /**
- * What docker-nat.ts, docker-ws.ts and k8s-mdns.ts share: the drivers in Go and Rust, built for
- * Linux.
+ * What docker-nat.ts, docker-ws.ts, k8s-mdns.ts and k8s-dht.ts share: the drivers in Go and Rust,
+ * built for Linux, and the TypeScript library to copy next to them.
  */
 import { spawn, type SpawnOptions } from "node:child_process";
+import { cpSync } from "node:fs";
 import { homedir } from "node:os";
-import { join } from "node:path";
+import { join, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 
 export const root = fileURLToPath(new URL("..", import.meta.url));
@@ -20,6 +21,16 @@ export function sh(cmd: string, args: string[], opts: SpawnOptions & { input?: s
 		p.once("error", reject);
 		p.once("close", (code) => (code === 0 ? resolve() : reject(new Error(`${cmd} ${args.join(" ")}: ${out}`))));
 	});
+}
+
+/**
+ * Copies js/ into the folder `out`, without the packages only needed for checking. In a worktree
+ * js/node_modules may be a link to the main checkout.
+ */
+export function copyLibrary(out: string): void {
+	const unused = ["typescript", "@typescript", "@types"].map((p) => join(root, "js", "node_modules", p) + sep);
+	for (const p of ["src", "node_modules", "package.json"])
+		cpSync(join(root, "js", p), join(out, "js", p), { recursive: true, dereference: true, filter: (f) => !unused.some((u) => (f + sep).startsWith(u)) });
 }
 
 /**

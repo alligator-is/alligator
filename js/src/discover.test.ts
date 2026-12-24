@@ -10,7 +10,8 @@ import { join } from "node:path";
 import { test } from "node:test";
 import type { TokenBundle } from "./authorizer.ts";
 import { toHex } from "./bytes.ts";
-import { createDialQueue, queueAdd, queueTake, raceFound } from "./discover.ts";
+import { createAddressBook, createAddressRecord } from "./addrrecord.ts";
+import { addrSources, createDialQueue, queueAdd, queueTake, raceFound } from "./discover.ts";
 import { createIdentity, peerIdText, type PeerId } from "./identity.ts";
 import { findMdns, netKey } from "./mdns.ts";
 import { multiaddrText, parseMultiaddr } from "./multiaddr.ts";
@@ -138,6 +139,38 @@ test("race with supply: a late source joins, a relay waits 500 ms after the firs
 	);
 	// nothing found: unreachable at once
 	await assert.rejects(raceFound(peerOf(9), { hints: [], sources: [async () => []], attempt: async () => fake }), /no address known/);
+});
+
+test("DHT: the record before the peer moved comes first, the later one joins the race (KU10)", async () => {
+	const id = createIdentity(seed(9), "classic");
+	const now = Date.now();
+	const [old, moved] = [ma("/ip4/203.0.113.1/tcp/1"), ma("/ip4/203.0.113.2/tcp/1")];
+	const records = [createAddressRecord(id, [old], 3600, now - 1000), createAddressRecord(id, [moved], 3600, now)];
+	const fake = { fake: true } as unknown as SecureConn;
+	for (const refused of [false, true]) {
+		const started: string[] = [];
+		const sources = addrSources({
+			book: createAddressBook(),
+			now: () => now,
+			foreign: (a) => a,
+			dht: async (_, { found, signal }) => {
+				found(records[0]!);
+				await sleep(100);
+				found(records[1]!);
+				// the search goes on until the race is over
+				await new Promise<void>((r) => signal.addEventListener("abort", () => r(), { once: true }));
+			},
+		});
+		const attempt = async (a: Uint8Array, signal: AbortSignal) => {
+			started.push(multiaddrText(a));
+			if (multiaddrText(a) === multiaddrText(moved)) return fake;
+			// nobody is there any more; or somebody who refuses, then nothing runs until the later record
+			if (!refused) await new Promise<void>((r) => signal.addEventListener("abort", () => r(), { once: true }));
+			throw new Error("gone");
+		};
+		assert.equal(await raceFound(id.peerId, { hints: [], sources, attempt, delayMs: 20 }), fake);
+		assert.deepEqual(started, texts([old, moved]));
+	}
 });
 
 test("a direct attempt that succeeds after a relay path won is taken late (VM6a)", async () => {

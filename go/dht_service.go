@@ -15,6 +15,7 @@ package alligator
 // js/src/dht-service.ts and rust/src/dht_service.rs.
 
 import (
+	"bytes"
 	"context"
 	"crypto/rand"
 	"errors"
@@ -40,6 +41,9 @@ const (
 	// DHTSolicited: a request from an address the node itself has asked within this time says
 	// nothing about its firewall.
 	DHTSolicited = 5 * time.Minute
+	// DHTPingsLater: so many nodes wait at most for a ping that the limit has put off; beyond, it is
+	// left out.
+	DHTPingsLater = 64
 	// dhtPortTries: attempts to find one free port for all addresses.
 	dhtPortTries = 10
 	// dhtReadBuffer: larger than any packet of the DHT; what is longer is cut and dropped.
@@ -143,12 +147,14 @@ type DHTService struct {
 	guard  *DHTGuard
 	open   map[string]*dhtOpen
 	pings  map[string]struct{} // nodes with an open ping
+	later  map[string]DHTNode  // nodes whose ping the limit has put off, for dhtPingLater
 	closed bool
 
 	clientSince int64            // since when the node is client (clock), while it still has entries; -1 = server
 	asked       map[string]int64 // addresses the node has asked, with the time (clock)
 	inbound     map[int64]int    // unsolicited requests per minute of the clock, of the last hour
 	searched    map[int]int64    // time of the last search per bucket (clock)
+	silent      map[string]bool  // contacts (ID) that did not answer since somebody who counts last did
 
 	verify *dhtVerify // who has shown a token; nil without Options.Verify
 
@@ -257,11 +263,13 @@ func StartDHT(o DHTServiceOptions) (*DHTService, error) {
 		guard:   NewDHTGuard(limits),
 		open:    map[string]*dhtOpen{},
 		pings:   map[string]struct{}{},
+		later:   map[string]DHTNode{},
 
 		clientSince: -1,
 		asked:       map[string]int64{},
 		inbound:     map[int64]int{},
 		searched:    map[int]int64{},
+		silent:      map[string]bool{},
 		searches:    make(chan struct{}, DHTSearches),
 	}
 	if o.Verify != nil {
@@ -510,8 +518,12 @@ func dhtExchange(ctx context.Context, s *DHTService, to DHTAddress, q DHTQuery) 
 func dhtSettle(s *DHTService, to DHTAddress, a DHTAnswer, err error) {
 	if err != nil {
 		if to.PeerID != "" && (err == ErrDHTTimeout || err == ErrDHTAnswer) {
+			node := dhtNodeOf(s, to.PeerID, to.IP, to.Port, 0)
 			s.mu.Lock()
-			next := DHTFailed(s.table, dhtNodeOf(s, to.PeerID, to.IP, to.Port, 0))
+			if err == ErrDHTTimeout && dhtIsContact(s.table, node) {
+				s.silent[string(node.ID)] = true
+			}
+			next := DHTFailed(s.table, node)
 			s.mu.Unlock()
 			dhtPing(s, next)
 		}
@@ -530,6 +542,7 @@ func dhtSettle(s *DHTService, to DHTAddress, a DHTAnswer, err error) {
 		}
 		return
 	}
+	clear(s.silent)
 	next := DHTAnswered(s.table, node, dhtNowMs(s))
 	s.mu.Unlock()
 	dhtPing(s, next)
@@ -547,10 +560,18 @@ func dhtPing(s *DHTService, node *DHTNode) {
 	key := string(node.ID) + dhtAddressKey(node.IP, node.Port)
 	s.mu.Lock()
 	_, open := s.pings[key]
-	if s.closed || open || dhtPaused(s, *node) || !DHTAdmitPing(s.guard, dhtClock(s)) {
+	if s.closed || open || dhtPaused(s, *node) {
 		s.mu.Unlock()
 		return
 	}
+	if !DHTAdmitPing(s.guard, dhtClock(s)) {
+		if len(s.later) < DHTPingsLater {
+			s.later[key] = *node
+		}
+		s.mu.Unlock()
+		return
+	}
+	delete(s.later, key)
 	s.pings[key] = struct{}{}
 	s.mu.Unlock()
 	dhtGo(s, func() {
@@ -561,6 +582,18 @@ func dhtPing(s *DHTService, node *DHTNode) {
 		s.mu.Unlock()
 		dhtSettle(s, to, a, err)
 	})
+}
+
+// dhtPingLater, from the loop, asks the nodes whose ping the limit has put off. In a quiet network
+// nobody may name them again before the next search of their bucket, an hour later.
+func dhtPingLater(s *DHTService) {
+	s.mu.Lock()
+	nodes := s.later
+	s.later = map[string]DHTNode{}
+	s.mu.Unlock()
+	for _, node := range nodes {
+		dhtPing(s, &node)
+	}
 }
 
 // dhtGo runs f in the background; CloseDHT waits for it. False: the service is closed.
@@ -630,6 +663,8 @@ func DHTForget(s *DHTService, peer PeerID) bool {
 		known = dhtIndexOf(b.Contacts, id) >= 0 || dhtIndexOf(b.Replacements, id) >= 0
 	}
 	checked := dhtVerifyForget(s, peer)
+	delete(s.silent, string(id))
+	maps.DeleteFunc(s.later, func(_ string, n DHTNode) bool { return bytes.Equal(n.ID, id) })
 	next := DHTRemove(s.table, id)
 	s.mu.Unlock()
 	dhtPing(s, next)
