@@ -119,33 +119,49 @@ fn get<'a>(v: &'a Value, key: &str) -> Option<&'a Value> {
     map_get(v, key)
 }
 
-/// Map as lines `key  value`, keys sorted; nested values as JSON in their own order. The
-/// kept peers of admin.status (`keep`, PLANUNG VM18) one per line.
+/// Map as lines `key  value`, keys sorted; nested values as JSON in their own order.
 fn print_map(io: &mut Io, v: &Value) {
+    print_lines(io, v, |k, x| vec![one_line(k, x)]);
+}
+
+/// The result of admin.status like `print_map`, but what is a state there in plain words: the
+/// kept peers (`keep`, PLANUNG VM18) one per line, the addresses and both DHTs. Settings can have
+/// the same names, so this is only for admin.status (PLANUNG BA14).
+fn print_status(io: &mut Io, v: &Value) {
+    let lang = io.lang;
+    print_lines(io, v, |k, x| match (k, x) {
+        ("keep", Value::Array(list)) if !list.is_empty() => {
+            list.iter().map(|e| kept_line(lang, e)).collect()
+        }
+        // no public address known (PLANUNG BA4)
+        ("addresses", Value::Array(list)) if list.is_empty() => {
+            vec![msg(lang, "noPublicAddress", &p!())]
+        }
+        ("dht", Value::Map(_)) => dht_lines(lang, x),
+        ("mainline", Value::Map(_)) => mainline_lines(lang, x),
+        _ => vec![one_line(k, x)],
+    });
+}
+
+/// A value on one line: text as it is, everything else as JSON.
+fn one_line(k: &str, x: &Value) -> String {
+    match plain(x, Some(k)) {
+        J::String(s) => s,
+        _ => json_line(x, Some(k)),
+    }
+}
+
+/// The fields of a map, keys sorted and aligned, each with the lines that `lines` makes of it.
+fn print_lines(io: &mut Io, v: &Value, lines: impl Fn(&str, &Value) -> Vec<String>) {
     let Value::Map(m) = v else {
         io.out(&show(v));
         return;
     };
-    let lang = io.lang;
     let mut rows: Vec<(String, Vec<String>)> = m
         .iter()
         .map(|(k, x)| {
             let k = key_text(k);
-            let lines = match (k.as_str(), x) {
-                ("keep", Value::Array(list)) if !list.is_empty() => {
-                    list.iter().map(|e| kept_line(lang, e)).collect()
-                }
-                // no public address known (PLANUNG BA4)
-                ("addresses", Value::Array(list)) if list.is_empty() => {
-                    vec![msg(lang, "noPublicAddress", &p!())]
-                }
-                ("dht", Value::Map(_)) => dht_lines(lang, x),
-                ("mainline", Value::Map(_)) => mainline_lines(lang, x),
-                _ => vec![match plain(x, Some(&k)) {
-                    J::String(s) => s,
-                    _ => json_line(x, Some(&k)),
-                }],
-            };
+            let lines = lines(&k, x);
             (k, lines)
         })
         .collect();
@@ -225,7 +241,7 @@ fn connect(a: &Args, io: &mut Io) -> R<()> {
                 &p!("kind" => kind, "path" => path.display()),
             ));
             match status {
-                Some(s) => print_map(io, &s),
+                Some(s) => print_status(io, &s),
                 None => io.err(&msg(io.lang, "connectedNoStatus", &p!())),
             }
             Ok(())
@@ -239,7 +255,7 @@ fn connect(a: &Args, io: &mut Io) -> R<()> {
 fn status(a: &Args, io: &mut Io) -> R<()> {
     with_node(a, io, async |c, _, io| {
         let v = invoke(c, "admin.status", vec![]).await?;
-        print_map(io, &v);
+        print_status(io, &v);
         Ok(())
     })
 }
