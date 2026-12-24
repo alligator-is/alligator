@@ -6871,3 +6871,8 @@ Anleitung beginnt mit „Am Ende hast du“ und einer Skizze, wer mit wem sprich
 Begriffe lassen sich dort aufklappen, wo sie zuerst vorkommen, jedes Terminal hat seine Farbe, und am Ende geht es zur
 nächsten Anleitung. Alles steht als Daten in `website/lib/examples.ts` und `website/lib/i18n/`, damit TX.1 es in die
 Textseiten unter `docs/` übernehmen kann.
+
+**Bilder der App in den App-Anleitungen** (Entscheidung des Nutzers 2026-12-24, auch im Repository): 15 Bilder je Sprache,
+zusammen 2,4 MB, aufgenommen in der echten App von `ui/scripts/help-shots.ts` (erstes Netz, Abnahme, Einladungen; dunkel,
+IDs verdeckt, eigener kurzer Ordner statt dem des Nutzers). Sichtbare Passphrasen und QR-Codes gehören zu Testknoten, die
+danach gelöscht sind. Jede neue Aufnahme vergrößert die Geschichte: nur, wenn sich die App sichtbar ändert.

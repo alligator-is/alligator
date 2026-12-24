@@ -88,7 +88,9 @@ Cargo-Workspace und `target/` liegen im Wurzelordner.
 - Namen privater Projekte, lokale Pfade, Passwörter, Seeds, Tokens. Vor jedem Commit die
   hinzugefügten Zeilen des Diffs danach durchsuchen.
 - Keine Dateien `*.seed`, `*.root`, Widerrufs- oder Token-Dateien, keine erzeugten Bilder
-  (`ui/public/help/`), keine Binärdateien.
+  (`ui/public/help/`), keine Binärdateien. Eine Ausnahme, vom Nutzer entschieden: die Bilder der
+  App für die Anleitungen der Website (`website/public/shots/`, WebP, aufgenommen von
+  `ui/scripts/help-shots.ts`); nur neu aufnehmen, wenn sich die App sichtbar ändert.
 - Keine Kommentare der Art „übernommen aus …“.
 
 ## Sicherheit in der App
