@@ -11,7 +11,7 @@ use crate::Hello;
 use crate::cbor::Value;
 use crate::guests::{
     GUEST_LIMITS, GuestBook, GuestLimits, NO_RESERVATION, NOT_ACCEPTED, Relaying, guest_attempt,
-    guest_book, guest_enter, guest_leave, open_relayed, relay_refusal,
+    guest_book, guest_enter, guest_leave, open_relayed, relay_refusal, sweep_guests,
 };
 use crate::identity::{PeerId, parse_peer_id};
 use crate::limits::{NodeShared, serve_conn_relayed};
@@ -66,7 +66,7 @@ struct Pending {
     tx: oneshot::Sender<Handover>,
 }
 
-struct RelayState {
+pub(crate) struct RelayState {
     /// per target: generation and the channel to its `node.relay.reserve`
     reservations: HashMap<PeerId, (u64, mpsc::UnboundedSender<(u64, PeerId)>)>,
     pending: HashMap<u64, Pending>,
@@ -77,6 +77,22 @@ struct RelayState {
 }
 
 type Shared = Arc<Mutex<RelayState>>;
+
+/// The empty state of a relay with these limits for guests.
+pub(crate) fn relay_state(guests: GuestLimits) -> Arc<Mutex<RelayState>> {
+    Arc::new(Mutex::new(RelayState {
+        reservations: HashMap::new(),
+        pending: HashMap::new(),
+        next: 0,
+        connections: 0,
+        guests: guest_book(guests),
+    }))
+}
+
+/// Removes what limits the guests no more (14.3).
+pub(crate) fn sweep_relay(state: &Mutex<RelayState>, now: Instant) {
+    sweep_guests(&mut state.lock().unwrap().guests, now);
+}
 
 /// Removes a reservation when its call ends, unless a newer one replaced it.
 struct ReservationGuard(Shared, PeerId, u64);
@@ -320,13 +336,11 @@ pub fn relay_methods() -> Vec<ServiceMethod> {
 /// `relay_methods` with other limits for guests (tests); guests come in only with
 /// [`create_service_with`](crate::rpc::create_service_with) and [`RELAY_CONNECT_ID`] (RF1).
 pub fn relay_methods_with(guests: GuestLimits) -> Vec<ServiceMethod> {
-    let state: Shared = Arc::new(Mutex::new(RelayState {
-        reservations: HashMap::new(),
-        pending: HashMap::new(),
-        next: 0,
-        connections: 0,
-        guests: guest_book(guests),
-    }));
+    relay_methods_of(relay_state(guests))
+}
+
+/// `relay_methods` with a state of its own, for a node that removes from it what is over (14.3).
+pub(crate) fn relay_methods_of(state: Arc<Mutex<RelayState>>) -> Vec<ServiceMethod> {
     let (s1, s2, s3) = (state.clone(), state.clone(), state);
     vec![
         ServiceMethod {

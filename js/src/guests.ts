@@ -106,6 +106,11 @@ export function guestAttempt(b: GuestBook, source: string, now: number): boolean
 	return true;
 }
 
+/** Removes the attempts of the guests once their minute is over (14.3). Whoever is limited now stays limited. */
+export function sweepGuests(b: GuestBook, now = Date.now()): void {
+	if (now - b.minute.start >= 60_000) b.minute.n.clear();
+}
+
 /** Takes a place for a connection of `source` to `target`; gives how to leave it, `undefined` without a free one. */
 export function guestEnter(b: GuestBook, source: string, target: string): (() => void) | undefined {
 	const [from, to] = [`from ${source}`, `to ${target}`];

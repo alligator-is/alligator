@@ -3726,11 +3726,24 @@ Die Schwelle von 10 000 Einträgen bleibt für den Fall, dass innerhalb einer Mi
 kommen. Die Bremse für Einladungen gehört jetzt zum Knoten (`NodeSetup`) statt zu ihrem Handler, damit der
 Knoten sie aufräumen kann.
 
-Offen PV21 (gefunden dabei, 2026-12-24): Drei weitere Zähler räumen nur auf, wenn wieder jemand kommt. Die
-Versuche von Gästen am Relay (`guests`, je IP-Adresse) und die Anfragen an die DHT (`dht-guard`, je
-IP-Adresse) leert erst der nächste Versuch bzw. die nächste Anfrage; SPEC 14.3 nennt für die DHT aber
-höchstens 1 min. Die Aufrufe von `node.nat.punch` (`punch.calls`) bleiben je Peer-ID, bis derselbe Peer
-wiederkommt. **Vorschlag**: beim selben Aufräumen mitnehmen.
+Erledigt PV21 (2026-12-24, SPEC 0.MMM; gefunden bei PV19): Weitere Zähler räumten nur auf, wenn wieder
+jemand kam. Jetzt gehen sie beim selben Aufräumen mit, in TS, Go und Rust gleich:
+
+| Zähler | Bisher | Eintrag weg nach |
+|---|---|---|
+| Versuche von Gästen am Relay (`sweepGuests`) | beim nächsten Versuch eines Gastes | 1 min, dazu höchstens 1 min |
+| Anfragen an die DHT und `store` (`dhtGuardSweep`) | bei der nächsten Anfrage | 1 s bzw. 1 min, dazu höchstens 1 min |
+| `node.nat.punch` (`sweepPunch`), je Peer-ID | wenn derselbe Peer wiederkommt | 1 min, dazu höchstens 1 min |
+| Kandidaten aus `node.nat.punch`, mit den IP-Adressen der Gegenseite | beim nächsten Aufruf | 10 s, dazu höchstens 1 min |
+| `node.nat.dialback` (`sweepDialbacks`), je Peer-ID mit IP-Adresse und Port | beim nächsten Aufruf | 1 min, dazu höchstens 1 min |
+
+Die letzten beiden standen nicht im Befund und kamen beim Umsetzen dazu. Die DHT räumt ihr Dienst selbst
+auf (er läuft dafür schon einmal pro Minute), den Rest der laufende Knoten.
+
+- SPEC 14.3 nannte für die DHT höchstens 1 min. Jetzt gilt dort die Regel aller Zähler, bei `store` also
+  höchstens 2 min. Genau 1 min bräuchte einen eigenen Timer am Ende jedes Fensters.
+- Gescheiterte Prüfungen der DHT (`dht-check`) bleiben, wie SPEC 14.3 es beschreibt: bis zur nächsten
+  gelungenen, höchstens 10 000.
 
 ## 69. Phase 4d: Eigene DHT (SPEC 2, 13.1; Skizze in 20.3)
 

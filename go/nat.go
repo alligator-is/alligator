@@ -6,8 +6,10 @@ package alligator
 
 import (
 	"context"
+	"maps"
 	"net"
 	"net/netip"
+	"slices"
 	"strconv"
 	"sync"
 	"time"
@@ -67,16 +69,42 @@ var natDescribe = map[string]map[string]any{
 		"result": map[string]any{"t": "bool"}, "timeoutS": uint64(10)},
 }
 
+// dialbacks of a node: per caller the targets of the last minute, and how many run.
+type dialbacks struct {
+	mu      sync.Mutex
+	last    map[PeerID][]dialed
+	running int
+}
+
+type dialed struct {
+	address string
+	at      time.Time
+}
+
+func newDialbacks() *dialbacks { return &dialbacks{last: map[PeerID][]dialed{}} }
+
+// sweepDialbacks removes the dialbacks that limit nothing any more, because they are over a
+// minute old (14.3).
+func sweepDialbacks(d *dialbacks, now time.Time) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	dropDialbacks(d, now)
+}
+
+// dropDialbacks is sweepDialbacks under d.mu.
+func dropDialbacks(d *dialbacks, now time.Time) {
+	for p, v := range d.last {
+		d.last[p] = slices.DeleteFunc(v, func(x dialed) bool { return now.Sub(x.at) >= DialbackGap })
+	}
+	maps.DeleteFunc(d.last, func(_ PeerID, v []dialed) bool { return len(v) == 0 })
+}
+
 // NatMethods: node.nat.observed and node.nat.dialback with the own identity of the node
 // (hs.Remote is set per call).
-func NatMethods(hs HandshakeConfig) []ServiceMethod {
-	var mu sync.Mutex
-	type dialed struct {
-		address string
-		at      time.Time
-	}
-	last := map[PeerID][]dialed{}
-	running := 0
+func NatMethods(hs HandshakeConfig) []ServiceMethod { return natMethods(hs, newDialbacks()) }
+
+// natMethods is NatMethods for a node that removes from d what is over (14.3).
+func natMethods(hs HandshakeConfig, d *dialbacks) []ServiceMethod {
 	// admit checks a dialback (N4, N5) and returns the target.
 	admit := func(r Request) (string, error) {
 		ma, ok := r.Args[0].([]byte)
@@ -93,32 +121,17 @@ func NatMethods(hs HandshakeConfig) []ServiceMethod {
 			return "", NewCallError(CodeForbidden, "not the address of the caller")
 		}
 		_, address, _ := DialTarget(ma)
-		mu.Lock()
-		defer mu.Unlock()
+		d.mu.Lock()
+		defer d.mu.Unlock()
 		now := time.Now()
-		for p, v := range last {
-			kept := v[:0]
-			for _, d := range v {
-				if now.Sub(d.at) < DialbackGap {
-					kept = append(kept, d)
-				}
-			}
-			if len(kept) == 0 {
-				delete(last, p)
-			} else {
-				last[p] = kept
-			}
-		}
-		mine := last[r.Peer]
-		seen := false
-		for _, d := range mine {
-			seen = seen || d.address == address
-		}
-		if seen || len(mine) >= DialbackPerCaller || running >= DialbackParallel {
+		dropDialbacks(d, now)
+		mine := d.last[r.Peer]
+		seen := slices.ContainsFunc(mine, func(x dialed) bool { return x.address == address })
+		if seen || len(mine) >= DialbackPerCaller || d.running >= DialbackParallel {
 			return "", NewCallError(CodeTooMany, "dialback")
 		}
-		last[r.Peer] = append(mine, dialed{address, now})
-		running++
+		d.last[r.Peer] = append(mine, dialed{address, now})
+		d.running++
 		return address, nil
 	}
 	return []ServiceMethod{
@@ -139,7 +152,7 @@ func NatMethods(hs HandshakeConfig) []ServiceMethod {
 			if err != nil {
 				return nil, err
 			}
-			defer func() { mu.Lock(); running--; mu.Unlock() }()
+			defer func() { d.mu.Lock(); d.running--; d.mu.Unlock() }()
 			cfg := hs
 			cfg.Remote = r.Peer
 			ctx, cancel := context.WithTimeout(ctx, DialbackTimeout)

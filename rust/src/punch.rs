@@ -77,6 +77,21 @@ struct PunchState {
     running: usize,
 }
 
+/// Removes what limits nothing any more (14.3): calls of `node.nat.punch` over a minute old and
+/// the candidates of the other side for which `node.nat.sync` comes too late (P4).
+pub(crate) fn sweep_punch(ctx: &PunchCtx, now: Instant) {
+    drop_punch(&mut ctx.state.lock().unwrap(), now);
+}
+
+fn drop_punch(st: &mut PunchState, now: Instant) {
+    for ts in st.calls.values_mut() {
+        ts.retain(|t| now.duration_since(*t) < MINUTE);
+    }
+    st.calls.retain(|_, ts| !ts.is_empty());
+    st.pending
+        .retain(|_, p| now.duration_since(p.1) < PUNCH_SYNC_WINDOW);
+}
+
 /// Connections accepted while A punches: (own port, remote) → the attempt waiting for them (P6).
 type Waiters = HashMap<(u16, SocketAddr), mpsc::UnboundedSender<TcpStream>>;
 fn waiters() -> &'static Mutex<Waiters> {
@@ -275,15 +290,12 @@ async fn punch(ctx: Arc<PunchCtx>, call: Call) -> Result<Value, CallError> {
     {
         let mut st = ctx.state.lock().unwrap();
         let now = Instant::now();
-        let mine = st.calls.entry(peer.clone()).or_default();
-        mine.retain(|t| now.duration_since(*t) < MINUTE);
-        if mine.len() >= PUNCH_PER_CALLER || st.running >= PUNCH_PARALLEL {
+        drop_punch(&mut st, now);
+        let mine = st.calls.get(&peer).map_or(0, Vec::len);
+        if mine >= PUNCH_PER_CALLER || st.running >= PUNCH_PARALLEL {
             return Err(call_error(CODE_TOO_MANY, Some("node.nat.punch")));
         }
-        st.calls.get_mut(&peer).expect("entry").push(now);
-        st.calls.retain(|_, v| !v.is_empty());
-        st.pending
-            .retain(|_, p| now.duration_since(p.1) < PUNCH_SYNC_WINDOW);
+        st.calls.entry(peer.clone()).or_default().push(now);
         st.pending
             .insert(peer, (targets, now, conn_key(&call.conn)));
     }
@@ -558,4 +570,28 @@ async fn initiate(
 /// `is_nat_method`.
 pub fn is_punch_method(name: &str) -> bool {
     is_nat_method(name)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // PV21: a call goes a minute after it, candidates with the time for node.nat.sync.
+    #[test]
+    fn sweep_of_the_punches() {
+        let start = Instant::now();
+        let at = |s: u64| start + Duration::from_secs(s);
+        let ctx = PunchCtx::default();
+        {
+            let mut st = ctx.state.lock().unwrap();
+            st.calls.insert(b"old".to_vec(), vec![at(0)]);
+            st.calls.insert(b"both".to_vec(), vec![at(0), at(30)]);
+            st.pending.insert(b"old".to_vec(), (vec![], at(50), 0));
+            st.pending.insert(b"new".to_vec(), (vec![], at(51), 0));
+        }
+        sweep_punch(&ctx, at(60));
+        let st = ctx.state.lock().unwrap();
+        assert_eq!(st.calls, HashMap::from([(b"both".to_vec(), vec![at(30)])]));
+        assert_eq!(st.pending.keys().collect::<Vec<_>>(), [b"new"]);
+    }
 }

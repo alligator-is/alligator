@@ -52,10 +52,28 @@ const describe = {
 	},
 };
 
-/** `node.nat.observed` and `node.nat.dialback` with the own identity of the node (`hs.remote` is set per call). */
-export function natMethods(hs: HandshakeConfig): ServiceMethod[] {
-	const last = new Map<string, { target: string; at: number }[]>();
-	let running = 0;
+/** Dialbacks of a node: per caller the targets of the last minute, and how many run. */
+export type Dialbacks = { last: Map<string, { target: string; at: number }[]>; running: number };
+
+/** The empty {@link Dialbacks} of a node. */
+export function createDialbacks(): Dialbacks {
+	return { last: new Map(), running: 0 };
+}
+
+/** Removes the dialbacks that limit nothing any more, because they are over a minute old (14.3). */
+export function sweepDialbacks(d: Dialbacks, now = Date.now()): void {
+	for (const [p, v] of d.last) {
+		const kept = v.filter((x) => now - x.at < DIALBACK_GAP_MS);
+		if (kept.length) d.last.set(p, kept);
+		else d.last.delete(p);
+	}
+}
+
+/**
+ * `node.nat.observed` and `node.nat.dialback` with the own identity of the node (`hs.remote` is
+ * set per call); `d` for a node that removes from it what is over (14.3).
+ */
+export function natMethods(hs: HandshakeConfig, d: Dialbacks = createDialbacks()): ServiceMethod[] {
 	/** Checks a dialback (N4, N5) and returns the target. */
 	const admit = (call: Call): { host: string; port: number } => {
 		const [ma] = call.args;
@@ -73,17 +91,13 @@ export function natMethods(hs: HandshakeConfig): ServiceMethod[] {
 		}
 		if (tcpRemote(call.conn)?.ip !== ip) throw callError(CODE.forbidden, "not the address of the caller");
 		const now = Date.now();
-		for (const [p, v] of last) {
-			const kept = v.filter((d) => now - d.at < DIALBACK_GAP_MS);
-			if (kept.length) last.set(p, kept);
-			else last.delete(p);
-		}
+		sweepDialbacks(d, now);
 		const peer = call.peer ? Buffer.from(call.peer).toString("hex") : "";
 		const target = `${ip} ${port}`;
-		const mine = last.get(peer) ?? [];
-		if (mine.length >= DIALBACK_PER_CALLER || mine.some((d) => d.target === target) || running >= DIALBACK_PARALLEL) throw callError(CODE.tooMany, "dialback");
-		last.set(peer, [...mine, { target, at: now }]);
-		running++;
+		const mine = d.last.get(peer) ?? [];
+		if (mine.length >= DIALBACK_PER_CALLER || mine.some((x) => x.target === target) || d.running >= DIALBACK_PARALLEL) throw callError(CODE.tooMany, "dialback");
+		d.last.set(peer, [...mine, { target, at: now }]);
+		d.running++;
 		return { host: ip, port };
 	};
 	return [
@@ -112,7 +126,7 @@ export function natMethods(hs: HandshakeConfig): ServiceMethod[] {
 				} catch {
 					return false;
 				} finally {
-					running--;
+					d.running--;
 				}
 			},
 		},

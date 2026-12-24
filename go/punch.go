@@ -9,8 +9,10 @@ package alligator
 import (
 	"context"
 	"errors"
+	"maps"
 	"net"
 	"net/netip"
+	"slices"
 	"sync"
 	"time"
 )
@@ -55,6 +57,27 @@ type punchPending struct {
 	targets []netip.AddrPort
 	at      time.Time
 	conn    *RPCConn
+}
+
+func newPunchCtx() *punchCtx {
+	return &punchCtx{calls: map[PeerID][]time.Time{}, pending: map[PeerID]punchPending{}}
+}
+
+// sweepPunch removes what limits nothing any more (14.3): calls of node.nat.punch over a minute
+// old and the candidates of the other side for which node.nat.sync comes too late (P4).
+func sweepPunch(p *punchCtx, now time.Time) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	dropPunch(p, now)
+}
+
+// dropPunch is sweepPunch under p.mu.
+func dropPunch(p *punchCtx, now time.Time) {
+	for k, ts := range p.calls {
+		p.calls[k] = slices.DeleteFunc(ts, func(t time.Time) bool { return now.Sub(t) >= time.Minute })
+	}
+	maps.DeleteFunc(p.calls, func(_ PeerID, ts []time.Time) bool { return len(ts) == 0 })
+	maps.DeleteFunc(p.pending, func(_ PeerID, v punchPending) bool { return now.Sub(v.at) >= PunchSyncWindow })
 }
 
 type punchKey struct {
@@ -265,22 +288,11 @@ func punchMethods(p *punchCtx) []ServiceMethod {
 			p.mu.Lock()
 			defer p.mu.Unlock()
 			now := time.Now()
-			kept := p.calls[r.Peer][:0]
-			for _, t := range p.calls[r.Peer] {
-				if now.Sub(t) < time.Minute {
-					kept = append(kept, t)
-				}
-			}
-			if len(kept) >= PunchPerCaller || p.running >= PunchParallel {
-				p.calls[r.Peer] = kept
+			dropPunch(p, now)
+			if len(p.calls[r.Peer]) >= PunchPerCaller || p.running >= PunchParallel {
 				return nil, NewCallError(CodeTooMany, "node.nat.punch")
 			}
-			p.calls[r.Peer] = append(kept, now)
-			for k, v := range p.pending {
-				if now.Sub(v.at) >= PunchSyncWindow {
-					delete(p.pending, k)
-				}
-			}
+			p.calls[r.Peer] = append(p.calls[r.Peer], now)
 			p.pending[r.Peer] = punchPending{targets, now, r.Conn}
 			return addrsValue(PunchCandidates(listen, observed)), nil
 		}},

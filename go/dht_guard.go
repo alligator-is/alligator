@@ -17,6 +17,10 @@ const (
 	DHTStoresPerIP = 30
 	// DHTPingsPerS: own ping to candidates and contacts per second, for the whole node.
 	DHTPingsPerS = 20
+
+	// windows of the requests and store per IP
+	dhtRequestsMs = 1000
+	dhtStoresMs   = 60_000
 )
 
 // DHTVerdict says whether a request is answered (DHTOk) or why it is dropped.
@@ -43,7 +47,7 @@ func DefaultDHTGuardLimits() DHTGuardLimits {
 	return DHTGuardLimits{DHTRequestsPerIP, DHTStoresPerIP, DHTMaxNonces, DHTPingsPerS}
 }
 
-// dhtWindow counts per key in a fixed window, one for all keys, so that it needs no cleaning up.
+// dhtWindow counts per key in a fixed window, one for all keys.
 type dhtWindow struct {
 	start  int64
 	counts map[string]int
@@ -68,9 +72,11 @@ func NewDHTGuard(limits DHTGuardLimits) *DHTGuard {
 	return &DHTGuard{DHTGuardLimits: limits, seen: map[uint64]map[string]struct{}{}, requests: empty(), stores: empty(), pinged: empty()}
 }
 
+func dhtOver(w *dhtWindow, lengthMs, clockMs int64) bool { return clockMs-w.start >= lengthMs }
+
 // dhtTake counts key in the window; false when it had its max already.
 func dhtTake(w *dhtWindow, key string, max int, lengthMs, clockMs int64) bool {
-	if clockMs-w.start >= lengthMs {
+	if dhtOver(w, lengthMs, clockMs) {
 		w.start = clockMs
 		clear(w.counts)
 	}
@@ -79,6 +85,17 @@ func dhtTake(w *dhtWindow, key string, max int, lengthMs, clockMs int64) bool {
 	}
 	w.counts[key]++
 	return true
+}
+
+// DHTGuardSweep removes the counters per IP that limit nothing any more, because their window is
+// over (14.3). Whoever is limited now stays limited.
+func DHTGuardSweep(g *DHTGuard, clockMs int64) {
+	if dhtOver(&g.requests, dhtRequestsMs, clockMs) {
+		clear(g.requests.counts)
+	}
+	if dhtOver(&g.stores, dhtStoresMs, clockMs) {
+		clear(g.stores.counts)
+	}
 }
 
 // dhtClean: nonces of requests that are outside the window by now cannot come back.
@@ -107,7 +124,7 @@ func DHTAdmit(g *DHTGuard, ip, nonce string, t, nowS uint64, clockMs int64) DHTV
 	if _, ok := g.seen[t][nonce]; ok {
 		return DHTReplay
 	}
-	if !dhtTake(&g.requests, ip, g.RequestsPerIP, 1000, clockMs) {
+	if !dhtTake(&g.requests, ip, g.RequestsPerIP, dhtRequestsMs, clockMs) {
 		return DHTRate
 	}
 	if g.Remembered >= g.Nonces {
@@ -123,7 +140,7 @@ func DHTAdmit(g *DHTGuard, ip, nonce string, t, nowS uint64, clockMs int64) DHTV
 
 // DHTAdmitStore: may this IP store one more entry in this minute? Otherwise the answer is full.
 func DHTAdmitStore(g *DHTGuard, ip string, clockMs int64) bool {
-	return dhtTake(&g.stores, ip, g.StoresPerIP, 60_000, clockMs)
+	return dhtTake(&g.stores, ip, g.StoresPerIP, dhtStoresMs, clockMs)
 }
 
 // DHTAdmitPing: may the node send one more ping in this second?

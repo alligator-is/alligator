@@ -17,7 +17,7 @@ export const DHT_STORES_PER_IP = 30;
 /** Own `ping` to candidates and contacts per second, for the whole node. */
 export const DHT_PINGS_PER_S = 20;
 
-/** Counts per key in a fixed window, one for all keys, so that it needs no cleaning up. */
+/** Counts per key in a fixed window, one for all keys. */
 type Window = { start: number; counts: Map<string, number> };
 
 /** Limits of `createDhtGuard`; missing ones have their default. */
@@ -54,9 +54,15 @@ export function createDhtGuard(limits: Partial<DhtGuardLimits> = {}): DhtGuard {
 	};
 }
 
+/** Windows of the requests and `store` per IP. */
+const REQUESTS_MS = 1000;
+const STORES_MS = 60_000;
+
+const over = (w: Window, lengthMs: number, clockMs: number) => clockMs - w.start >= lengthMs;
+
 /** Counts `key` in the window; false when it had its `max` already. */
 function take(w: Window, key: string, max: number, lengthMs: number, clockMs: number): boolean {
-	if (clockMs - w.start >= lengthMs) {
+	if (over(w, lengthMs, clockMs)) {
 		w.start = clockMs;
 		w.counts.clear();
 	}
@@ -64,6 +70,15 @@ function take(w: Window, key: string, max: number, lengthMs: number, clockMs: nu
 	if (n >= max) return false;
 	w.counts.set(key, n + 1);
 	return true;
+}
+
+/**
+ * Removes the counters per IP that limit nothing any more, because their window is over (14.3).
+ * Whoever is limited now stays limited.
+ */
+export function dhtGuardSweep(g: DhtGuard, clockMs: number): void {
+	if (over(g.requests, REQUESTS_MS, clockMs)) g.requests.counts.clear();
+	if (over(g.stores, STORES_MS, clockMs)) g.stores.counts.clear();
 }
 
 /** Nonces of requests that are outside the window by now cannot come back. */
@@ -94,7 +109,7 @@ export function dhtAdmit(g: DhtGuard, ip: string, nonce: string, t: number, nowS
 	clean(g, nowS);
 	let nonces = g.seen.get(t);
 	if (nonces?.has(nonce)) return "replay";
-	if (!take(g.requests, ip, g.requestsPerIp, 1000, clockMs)) return "rate";
+	if (!take(g.requests, ip, g.requestsPerIp, REQUESTS_MS, clockMs)) return "rate";
 	if (g.remembered >= g.nonces) return "full";
 	if (!nonces) g.seen.set(t, (nonces = new Set()));
 	nonces.add(nonce);
@@ -103,7 +118,7 @@ export function dhtAdmit(g: DhtGuard, ip: string, nonce: string, t: number, nowS
 }
 
 /** May this IP store one more entry in this minute? Otherwise the answer is `full`. */
-export const dhtAdmitStore = (g: DhtGuard, ip: string, clockMs: number): boolean => take(g.stores, ip, g.storesPerIp, 60_000, clockMs);
+export const dhtAdmitStore = (g: DhtGuard, ip: string, clockMs: number): boolean => take(g.stores, ip, g.storesPerIp, STORES_MS, clockMs);
 
 /** May the node send one more `ping` in this second? */
 export const dhtAdmitPing = (g: DhtGuard, clockMs: number): boolean => take(g.pinged, "", g.pings, 1000, clockMs);

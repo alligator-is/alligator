@@ -8,9 +8,10 @@ import { join } from "node:path";
 import { test } from "node:test";
 import type { TokenBundle } from "./authorizer.ts";
 import { createIdentity } from "./identity.ts";
+import { COUNTER_SWEEP_MS } from "./limits.ts";
 import { parseMultiaddr } from "./multiaddr.ts";
 import { heldDir, saveHeld } from "./node.ts";
-import { punchCandidates, punchTargets } from "./punch.ts";
+import { PUNCH_SYNC_WINDOW_MS, punchCandidates, punchTargets } from "./punch.ts";
 import { isRelayed } from "./relay.ts";
 import { createRoot, issueToken, rootIdText } from "./roots.ts";
 import { closeRpc, invokeName, isCallError, type RpcConn } from "./rpc.ts";
@@ -66,6 +67,32 @@ test("hole punching from TS: direct connection, the relayed one closes (13.4, X1
 	assert.equal(await invokeName(direct, "echo", ["d"]), "d");
 	assert.equal(await slow, "done");
 	await relayed.done; // closed gracefully (P8)
+});
+
+test("a running node forgets the calls of node.nat.punch after a minute (14.3)", async (t) => {
+	const started = t.mock.method(globalThis, "setInterval");
+	const { a, relayed } = await overRelay(t);
+	const caller = Buffer.from(a.peerId).toString("hex");
+	const timers = started.mock.calls.filter((c) => c.arguments[1] === COUNTER_SWEEP_MS);
+	await invokeName(relayed, "node.nat.punch", [[parseMultiaddr("/ip4/127.0.0.1/tcp/1")]]);
+	const gone: unknown[] = [];
+	const { delete: del } = Map.prototype;
+	t.mock.method(Map.prototype, "delete", function (this: Map<unknown, unknown>, k: unknown) {
+		if (k === caller) gone.push(Array.isArray(this.get(k)) ? "calls" : "candidates");
+		return del.call(this, k);
+	});
+	const sweep = (after: number) => {
+		gone.length = 0;
+		const now = t.mock.method(Date, "now", () => real + after);
+		for (const x of timers) (x.arguments[0] as () => void)();
+		now.mock.restore();
+		return gone;
+	};
+	const real = Date.now();
+	assert.deepEqual(sweep(0), [], "both still count");
+	assert.deepEqual(sweep(PUNCH_SYNC_WINDOW_MS), ["candidates"]);
+	assert.deepEqual(sweep(60_000), ["calls"]);
+	assert.deepEqual(sweep(60_000), []);
 });
 
 test("node.nat.punch only over a relay, with a wrong argument 400 (P1, P3)", async (t) => {

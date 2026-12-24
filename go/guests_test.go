@@ -181,6 +181,12 @@ func TestGuestInOpenMode(t *testing.T) {
 	if _, err := relayTo(c, 32, 31); !errors.Is(err, ErrRelayBusy) {
 		t.Fatal(err)
 	}
+	// the node counts them where it also removes them (14.3)
+	r.guests.mu.Lock()
+	defer r.guests.mu.Unlock()
+	if len(r.guests.tries) != 1 {
+		t.Fatal("counted elsewhere:", r.guests.tries)
+	}
 }
 
 // limitedRelay is a relay with its own limits for guests; gives its address.

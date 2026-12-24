@@ -1,6 +1,6 @@
 package alligator
 
-// Counters per IP address do not stay until the restart (SPEC 14.3, PLANUNG PV19): what limits
+// Counters per IP address do not stay until the restart (SPEC 14.3, PLANUNG PV19, PV21): what limits
 // nothing any more goes, whoever is limited stays limited, and the timer ends with the listener.
 // The same cases in js/src/counter-sweep.test.ts and in the modules of the Rust library.
 
@@ -11,6 +11,7 @@ import (
 	"net"
 	"path/filepath"
 	"slices"
+	"sync/atomic"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -22,7 +23,7 @@ var (
 )
 
 // wantKeys checks the keys of a table of counters.
-func wantKeys[V any](t *testing.T, what string, m map[string]V, want ...string) {
+func wantKeys[K ~string, V any](t *testing.T, what string, m map[K]V, want ...K) {
 	t.Helper()
 	slices.Sort(want)
 	if got := slices.Sorted(maps.Keys(m)); !slices.Equal(got, want) {
@@ -132,6 +133,108 @@ func TestSweepInviteBrake(t *testing.T) {
 	wrong("192.0.2.1", refused)
 }
 
+func TestSweepGuests(t *testing.T) {
+	l := DefaultGuestLimits
+	l.PerMinute = 1
+	b := newGuestBook(l)
+	at := func(s int64) time.Time { return time.Unix(1000+s, 0) }
+	if !b.attempt("old", at(0)) || !b.attempt("new", at(30)) || b.enter("new", "target") == nil {
+		t.Fatal("limited too early")
+	}
+	sweepGuests(b, at(59))
+	wantKeys(t, "the minute still runs", b.tries, "old", "new")
+	if b.attempt("old", at(59)) {
+		t.Fatal("the sweep lifted the limit")
+	}
+	sweepGuests(b, at(60))
+	wantKeys(t, "attempts", b.tries)
+	if b.total != 1 || len(b.open) != 2 {
+		t.Fatal("open connections no longer count")
+	}
+	if !b.attempt("old", at(60)) {
+		t.Fatal("limited after the minute")
+	}
+}
+
+func TestSweepDHTGuard(t *testing.T) {
+	l := DefaultDHTGuardLimits()
+	l.RequestsPerIP, l.StoresPerIP = 1, 1
+	g := NewDHTGuard(l)
+	ask := func(nonce string, clock int64, want DHTVerdict) {
+		t.Helper()
+		if got := DHTAdmit(g, "old", nonce, 1000, 1000, clock); got != want {
+			t.Fatalf("at %d: %s", clock, got)
+		}
+	}
+	ask("a", 100_000, DHTOk)
+	first := DHTAdmitStore(g, "old", 100_000)
+	DHTGuardSweep(g, 100_999)
+	wantKeys(t, "the second still runs", g.requests.counts, "old")
+	ask("b", 100_999, DHTRate)
+	DHTGuardSweep(g, 101_000)
+	wantKeys(t, "requests", g.requests.counts)
+	wantKeys(t, "the minute still runs", g.stores.counts, "old")
+	if !first || DHTAdmitStore(g, "old", 159_999) {
+		t.Fatal("the sweep changed the limit of store")
+	}
+	DHTGuardSweep(g, 160_000)
+	wantKeys(t, "store", g.stores.counts)
+}
+
+// The service of the DHT sweeps with its own timer (DHTSweep).
+func TestDHTSweepsItsGuard(t *testing.T) {
+	var clock atomic.Int64
+	clock.Store(100_000)
+	s := dhtStart(t, 1, func(o *DHTServiceOptions) { o.Clock = clock.Load })
+	count := func() int {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		return len(s.guard.stores.counts)
+	}
+	s.mu.Lock()
+	DHTAdmitStore(s.guard, "old", clock.Load())
+	s.mu.Unlock()
+	dhtSweep(s)
+	if count() != 1 {
+		t.Fatal("swept within the minute")
+	}
+	clock.Add(60_000)
+	dhtSweep(s)
+	if count() != 0 {
+		t.Fatal("not swept after the minute")
+	}
+}
+
+func TestSweepDialbacks(t *testing.T) {
+	at := func(s int64) time.Time { return time.Unix(1000+s, 0) }
+	d := newDialbacks()
+	d.running = 1
+	d.last["old"] = []dialed{{"192.0.2.1:1", at(0)}}
+	d.last["both"] = []dialed{{"192.0.2.1:1", at(0)}, {"192.0.2.1:2", at(30)}}
+	sweepDialbacks(d, at(59))
+	wantKeys(t, "the minute still runs", d.last, "old", "both")
+	sweepDialbacks(d, at(60))
+	wantKeys(t, "dialbacks", d.last, "both")
+	if want := []dialed{{"192.0.2.1:2", at(30)}}; !slices.Equal(d.last["both"], want) || d.running != 1 {
+		t.Fatal(d.last, d.running)
+	}
+}
+
+func TestSweepPunch(t *testing.T) {
+	at := func(s int64) time.Time { return time.Unix(1000+s, 0) }
+	p := newPunchCtx()
+	p.calls["old"] = []time.Time{at(0)}
+	p.calls["both"] = []time.Time{at(0), at(30)}
+	p.pending["old"] = punchPending{at: at(60).Add(-PunchSyncWindow)}
+	p.pending["new"] = punchPending{at: at(61).Add(-PunchSyncWindow)}
+	sweepPunch(p, at(60))
+	wantKeys(t, "calls", p.calls, "both")
+	if !slices.Equal(p.calls["both"], []time.Time{at(30)}) {
+		t.Fatal(p.calls)
+	}
+	wantKeys(t, "candidates", p.pending, "new")
+}
+
 // idleListener is a listener nobody connects to.
 type idleListener struct{ closed chan struct{} }
 
@@ -191,7 +294,15 @@ func TestSweepNode(t *testing.T) {
 		d.perIP[string(sweepNew)] = []time.Time{past}
 	}
 	n.Setup.brake.fails["192.0.2.2"] = &inviteFails{start: past, n: 1}
+	n.guests.attempt("old", past)
+	n.dialbacks.last["old"] = []dialed{{"192.0.2.2:1", past}}
+	n.dialbacks.last["new"] = []dialed{{"192.0.2.1:1", time.Now()}}
+	n.punch.calls["old"] = []time.Time{past}
+	n.punch.calls["new"] = []time.Time{time.Now()}
 	sweepNode(n)
+	wantKeys(t, "guests", n.guests.tries)
+	wantKeys(t, "dialbacks", n.dialbacks.last, "new")
+	wantKeys(t, "calls of node.nat.punch", n.punch.calls, "new")
 	wantKeys(t, "own attempts", n.dialLimits.perIP, string(sweepOld))
 	wantKeys(t, "checks of the DHT", n.checkLimits.perIP, string(sweepOld))
 	wantKeys(t, "wrong codes", n.Setup.brake.fails)

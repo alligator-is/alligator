@@ -1,4 +1,4 @@
-// Counters per IP address do not stay until the restart (SPEC 14.3, PLANUNG PV19): what limits
+// Counters per IP address do not stay until the restart (SPEC 14.3, PLANUNG PV19, PV21): what limits
 // nothing any more goes, whoever is limited stays limited, and the timer ends with the node.
 // The same cases in go/counter_sweep_test.go and in the modules of the Rust library.
 import assert from "node:assert/strict";
@@ -9,14 +9,21 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { loadNodeConfig } from "./config.ts";
+import { createDhtGuard, dhtAdmit, dhtAdmitStore, dhtGuardSweep } from "./dht-guard.ts";
+import { closeDht, DHT_SWEEP_MS, startDht } from "./dht-service.ts";
 import { createDialLimits, sweepDialLimits, takeDialIp } from "./dial-limits.ts";
+import { createGuestBook, GUEST_LIMITS, guestAttempt, guestEnter, openRelayed, sweepGuests } from "./guests.ts";
 import { createIdentity } from "./identity.ts";
 import { createInviteHook, INVITE_LIMITS, INVITE_REFUSED, INVITE_TOO_MANY, sweepInviteBrake } from "./invites.ts";
 import { admitConn, admitKeyFetch, COUNTER_SWEEP_MS, createGate, DEFAULT_LIMITS, serveNode, sweepGate } from "./limits.ts";
+import { netKey } from "./mdns.ts";
 import { parseMultiaddr } from "./multiaddr.ts";
+import { createDialbacks, sweepDialbacks } from "./nat.ts";
 import { nodeFromConfig } from "./node.ts";
-import { createService, isCallError } from "./rpc.ts";
+import { createPunch, PUNCH_SYNC_WINDOW_MS, type PunchCtx, sweepPunch } from "./punch.ts";
+import { closeRpc, createService, invokeName, isCallError, serveRpc, streamRecv } from "./rpc.ts";
 import { nodeConnect, runNode } from "./run.ts";
+import { connectHello } from "./transport.ts";
 import { serveWs } from "./websocket.ts";
 
 type T = { after: (f: () => void | Promise<void>) => void };
@@ -102,6 +109,60 @@ test("wrong codes of invitations", async (t) => {
 	assert.equal(await wrong(OLD), INVITE_REFUSED);
 });
 
+test("attempts of guests at a relay", () => {
+	const b = createGuestBook({ perMinute: 1 });
+	assert.ok(guestAttempt(b, OLD, 1_000_000));
+	assert.ok(guestAttempt(b, NEW, 1_030_000));
+	assert.ok(guestEnter(b, NEW, "target"));
+	sweepGuests(b, 1_059_999);
+	assert.deepEqual([...b.minute.n.keys()], [OLD, NEW], "the minute still runs");
+	assert.equal(guestAttempt(b, OLD, 1_059_999), false, "still limited");
+	sweepGuests(b, 1_060_000);
+	assert.equal(b.minute.n.size, 0);
+	assert.deepEqual([b.total, b.open.size], [1, 2], "open connections still count");
+	assert.ok(guestAttempt(b, OLD, 1_060_000));
+});
+
+test("requests to the DHT and its store", () => {
+	const g = createDhtGuard({ requestsPerIp: 1, storesPerIp: 1 });
+	const ask = (ip: string, clockMs: number) => dhtAdmit(g, ip, `${ip} ${clockMs}`, 1000, 1000, clockMs);
+	assert.equal(ask(OLD, 100_000), "ok");
+	assert.ok(dhtAdmitStore(g, OLD, 100_000));
+	dhtGuardSweep(g, 100_999);
+	assert.deepEqual([...g.requests.counts.keys()], [OLD], "the second still runs");
+	assert.equal(ask(OLD, 100_999), "rate", "still limited");
+	dhtGuardSweep(g, 101_000);
+	assert.deepEqual([g.requests.counts.size, [...g.stores.counts.keys()]], [0, [OLD]]);
+	assert.equal(dhtAdmitStore(g, OLD, 159_999), false, "still limited");
+	dhtGuardSweep(g, 160_000);
+	assert.equal(g.stores.counts.size, 0);
+	assert.ok(dhtAdmitStore(g, OLD, 160_000));
+});
+
+test("dialbacks per caller", () => {
+	const d = createDialbacks();
+	d.running = 1;
+	d.last.set("old", [{ target: `${OLD} 1`, at: 0 }]);
+	d.last.set("both", [{ target: `${OLD} 1`, at: 0 }, { target: `${OLD} 2`, at: 30_000 }]);
+	sweepDialbacks(d, 59_999);
+	assert.deepEqual([...d.last.keys()], ["old", "both"]);
+	sweepDialbacks(d, 60_000);
+	assert.deepEqual([...d.last], [["both", [{ target: `${OLD} 2`, at: 30_000 }]]]);
+	assert.equal(d.running, 1, "a running one still counts");
+});
+
+test("calls of node.nat.punch per caller, and candidates without node.nat.sync", () => {
+	const p = createPunch({} as Parameters<typeof createPunch>[0]);
+	const wish = (at: number) => ({ targets: [{ host: OLD, port: 1 }], at }) as unknown as PunchCtx["pending"] extends Map<string, infer V> ? V : never;
+	p.calls.set("old", [0]);
+	p.calls.set("both", [0, 30_000]);
+	p.pending.set("old", wish(60_000 - PUNCH_SYNC_WINDOW_MS));
+	p.pending.set("new", wish(60_001 - PUNCH_SYNC_WINDOW_MS));
+	sweepPunch(p, 60_000);
+	assert.deepEqual([...p.calls], [["both", [30_000]]]);
+	assert.deepEqual([...p.pending.keys()], ["new"]);
+});
+
 test("a listener sweeps once a minute until it closes", async (t) => {
 	t.mock.timers.enable({ apis: ["setInterval"] });
 	for (const serve of [serveNode, serveWs]) {
@@ -149,4 +210,61 @@ test("a running node sweeps its own attempts until it closes", async (t) => {
 	removed.mock.restore();
 	await n.close();
 	for (const c of timers) assert.ok(stopped.mock.calls.some((x) => x.arguments[0] === c.result), "the timer has ended");
+});
+
+test("the DHT sweeps its counters until it closes", async (t) => {
+	const started = t.mock.method(globalThis, "setInterval");
+	const stopped = t.mock.method(globalThis, "clearInterval");
+	let clock = 10_000;
+	const s = await startDht({ identity: createIdentity(seed(1), "classic"), kNet: netKey("test"), ips: ["127.0.0.1"], port: 0, server: () => true, tcpPort: 4100, scope: "public", perSubnet: 2, clock: () => clock });
+	t.after(() => closeDht(s));
+	const timer = started.mock.calls.find((c) => c.arguments[1] === DHT_SWEEP_MS)!;
+	assert.ok(dhtAdmitStore(s.guard, OLD, clock));
+	(timer.arguments[0] as () => void)();
+	assert.equal(s.guard.stores.counts.size, 1);
+	clock += 60_000;
+	(timer.arguments[0] as () => void)();
+	assert.equal(s.guard.stores.counts.size, 0);
+	await closeDht(s);
+	assert.ok(stopped.mock.calls.some((x) => x.arguments[0] === timer.result), "the timer has ended");
+});
+
+test("a running node sweeps what guests and callers of node.nat.dialback left", async (t) => {
+	const started = t.mock.method(globalThis, "setInterval");
+	const n = await runNode(nodeDir(t, { mode: "open", relay: { serve: true, guests: true } }));
+	t.after(() => n.close());
+	const timers = started.mock.calls.filter((c) => c.arguments[1] === COUNTER_SWEEP_MS);
+	const at = { host: "127.0.0.1", port: Number(n.addresses[0]!.split(":")[1]) };
+	const c = serveRpc(await connectHello(at, { profile: "classic", appKey: "test", seed: seed(3), remote: n.peerId }, { features: 0n, tokenRefs: [] }), undefined, {});
+	t.after(() => closeRpc(c));
+	// one more address than the node itself: nobody listens at the port of a closed listener
+	const closed = serveNode(createService([]), { accept: { handshake: { profile: "classic", appKey: "test", seed: seed(3) } } });
+	await new Promise<void>((r) => closed.listen(0, "127.0.0.1", r));
+	const own = parseMultiaddr(`/ip4/127.0.0.1/tcp/${(closed.address() as AddressInfo).port}`);
+	await new Promise((r) => closed.close(r));
+	assert.equal(await invokeName(c, "node.nat.dialback", [own]), false);
+	const guest = () => openRelayed(c, peer(9)).then((s) => streamRecv(s)).then(() => 0, (e) => (isCallError(e) ? e.callCode : -1));
+	for (let i = 0; i < GUEST_LIMITS.perMinute; i++) assert.equal(await guest(), 503);
+	assert.equal(await guest(), 429);
+	// what the timers remove: callers of dialback by peer ID, guests all at once
+	const gone: unknown[] = [];
+	const { delete: del, clear } = Map.prototype;
+	t.mock.method(Map.prototype, "delete", function (this: Map<unknown, unknown>, k: unknown) {
+		gone.push(k);
+		return del.call(this, k);
+	});
+	t.mock.method(Map.prototype, "clear", function (this: Map<unknown, unknown>) {
+		gone.push(...this.keys());
+		clear.call(this);
+	});
+	const sweep = () => {
+		gone.length = 0;
+		for (const x of timers) (x.arguments[0] as () => void)();
+		return [Buffer.from(peer(3)).toString("hex"), "127.0.0.1"].map((k) => gone.includes(k));
+	};
+	assert.deepEqual(sweep(), [false, false], "both still count");
+	const real = Date.now;
+	t.mock.method(Date, "now", () => real() + 60_000);
+	assert.deepEqual(sweep(), [true, true]);
+	assert.deepEqual(sweep(), [false, false]);
 });

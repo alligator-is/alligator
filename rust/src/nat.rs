@@ -48,10 +48,24 @@ pub fn socket_multiaddr(a: &SocketAddr) -> Vec<u8> {
     parse_multiaddr(&text).expect("valid")
 }
 
-struct Dialbacks {
+/// The dialbacks of a node.
+#[derive(Default)]
+pub(crate) struct Dialbacks {
     /// per caller: target and time of the dialbacks in the last minute
     last: HashMap<Vec<u8>, Vec<(SocketAddr, Instant)>>,
     running: usize,
+}
+
+/// Removes the dialbacks that limit nothing any more, because they are over a minute old (14.3).
+pub(crate) fn sweep_dialbacks(d: &Mutex<Dialbacks>, now: Instant) {
+    drop_dialbacks(&mut d.lock().unwrap(), now);
+}
+
+fn drop_dialbacks(d: &mut Dialbacks, now: Instant) {
+    for v in d.last.values_mut() {
+        v.retain(|(_, t)| now.duration_since(*t) < DIALBACK_GAP);
+    }
+    d.last.retain(|_, v| !v.is_empty());
 }
 
 /// Frees the place of a running dialback.
@@ -102,10 +116,7 @@ fn admit(call: &Call, state: &Arc<Mutex<Dialbacks>>) -> Result<(SocketAddr, Runn
     let peer = call.peer.as_ref().map(|p| p.0.clone()).unwrap_or_default();
     let mut s = state.lock().unwrap();
     let now = Instant::now();
-    for v in s.last.values_mut() {
-        v.retain(|(_, t)| now.duration_since(*t) < DIALBACK_GAP);
-    }
-    s.last.retain(|_, v| !v.is_empty());
+    drop_dialbacks(&mut s, now);
     let target = SocketAddr::new(ip, port);
     let mine = s.last.get(&peer).map_or(&[][..], |v| v.as_slice());
     if mine.len() >= DIALBACK_PER_CALLER
@@ -160,10 +171,14 @@ fn describe(name: &str) -> Value {
 /// `node.nat.observed` and `node.nat.dialback` with the own identity of the node
 /// (`hs.remote` is set per call).
 pub fn nat_methods(hs: HandshakeConfig<'static>) -> Vec<ServiceMethod> {
-    let state = Arc::new(Mutex::new(Dialbacks {
-        last: HashMap::new(),
-        running: 0,
-    }));
+    nat_methods_of(hs, Arc::default())
+}
+
+/// `nat_methods` for a node that removes from `state` what is over (14.3).
+pub(crate) fn nat_methods_of(
+    hs: HandshakeConfig<'static>,
+    state: Arc<Mutex<Dialbacks>>,
+) -> Vec<ServiceMethod> {
     vec![
         ServiceMethod {
             name: "node.nat.observed".into(),
@@ -178,4 +193,30 @@ pub fn nat_methods(hs: HandshakeConfig<'static>) -> Vec<ServiceMethod> {
             handler: handler(move |call: Call| dialback(call, hs, state.clone())),
         },
     ]
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // PV21: a dialback goes a minute after it, a newer one of the same caller stays.
+    #[test]
+    fn sweep_of_the_dialbacks() {
+        let start = Instant::now();
+        let at = |s: u64| start + Duration::from_secs(s);
+        let to = |port: u16| SocketAddr::from(([192, 0, 2, 1], port));
+        let d = Mutex::new(Dialbacks {
+            last: HashMap::from([
+                (b"old".to_vec(), vec![(to(1), at(0))]),
+                (b"both".to_vec(), vec![(to(1), at(0)), (to(2), at(30))]),
+            ]),
+            running: 1,
+        });
+        sweep_dialbacks(&d, at(59));
+        assert_eq!(d.lock().unwrap().last.len(), 2, "the minute still runs");
+        sweep_dialbacks(&d, at(60));
+        let d = d.lock().unwrap();
+        let both = HashMap::from([(b"both".to_vec(), vec![(to(2), at(30))])]);
+        assert_eq!((&d.last, d.running), (&both, 1));
+    }
 }
