@@ -198,6 +198,7 @@ const STORES: Record<string, string> = {
 	"dht-guard.counts": COUNT,
 	"dht-service.open": "own requests, at most seconds",
 	"dht-service.pings": "own requests, at most seconds",
+	"dht-service.later": "own requests that wait for seconds, deleted with the contact",
 	"dht-service.asked": "addresses asked, without a peer ID, 5 min",
 	"dht-service.silent": "IDs of contacts, deleted with the contact",
 	"dht-store.entries": "entries for others: the node cannot tell whose they are",

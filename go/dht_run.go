@@ -267,6 +267,7 @@ func dhtTick(ctx context.Context, r *DHTRun) bool {
 	}
 	dhtPublish(ctx, r)
 	again := dhtRefresh(ctx, r)
+	dhtPingLater(s)
 	dhtRenew(s)
 	r.mu.Lock()
 	if dhtDropEnded(r) || dhtClock(s)-r.saved >= DHTCacheEvery.Milliseconds() {

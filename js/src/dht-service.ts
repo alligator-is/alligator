@@ -105,6 +105,8 @@ export type DhtService = {
 	open: Map<string, Open>;
 	/** Nodes with an open `ping`. */
 	pings: Set<string>;
+	/** Nodes whose `ping` the limit has put off, for `dhtPingLater`. */
+	later: Map<string, DhtNode>;
 	/** Addresses the node has asked, with the time (clock). */
 	asked: Map<string, number>;
 	/** Unsolicited requests per minute of the clock, of the last hour. */
@@ -209,6 +211,7 @@ export async function startDht(o: DhtServiceOptions): Promise<DhtService> {
 		sockets,
 		open: new Map(),
 		pings: new Set(),
+		later: new Map(),
 		asked: new Map(),
 		inbound: new Map(),
 		searches: { running: 0, waiting: [], buckets: new Map() },
@@ -346,16 +349,34 @@ function settle(s: DhtService, to: DhtAddress, r: Outcome): void {
 	if ("contacts" in r.reply) for (const c of r.reply.contacts) dhtHint(s, c);
 }
 
-/** Asks a node that the table wants to know about, if it has no open `ping` and the limit allows it. */
+/** So many nodes wait at most for a `ping` that the limit has put off; beyond, it is left out. */
+export const DHT_PINGS_LATER = 64;
+
+/** Asks a node that the table wants to know about, if it has no open `ping`; above the limit it waits for `dhtPingLater`. */
 export function dhtPing(s: DhtService, node: DhtNode | undefined): void {
 	if (!node || s.closed || !socketFor(s, node.ip) || dhtPaused(s, node)) return;
 	const key = `${toHex(node.id)} ${addressKey(node.ip, node.port)}`;
-	if (s.pings.has(key) || !dhtAdmitPing(s.guard, s.clock())) return;
+	if (s.pings.has(key)) return;
+	if (!dhtAdmitPing(s.guard, s.clock())) {
+		if (s.later.size < DHT_PINGS_LATER) s.later.set(key, node);
+		return;
+	}
+	s.later.delete(key);
 	s.pings.add(key);
 	void send(s, node, { kind: "ping" }).then((r) => {
 		s.pings.delete(key); // before the table, which may ask the same node again
 		settle(s, node, r);
 	});
+}
+
+/**
+ * From the loop: asks the nodes whose `ping` the limit has put off. In a quiet network nobody may
+ * name them again before the next search of their bucket, an hour later.
+ */
+export function dhtPingLater(s: DhtService): void {
+	const nodes = [...s.later.values()];
+	s.later.clear();
+	for (const node of nodes) dhtPing(s, node);
 }
 
 /**
@@ -397,6 +418,7 @@ export function dhtForget(s: DhtService, peerId: PeerId): boolean {
 	const known = s.table.buckets.some((b) => [...b.contacts, ...b.replacements].some((c) => equalBytes(c.node.id, id)));
 	const checked = dhtVerifyForget(s, peerId);
 	s.silent.delete(toHex(id));
+	for (const [key, node] of s.later) if (equalBytes(node.id, id)) s.later.delete(key);
 	dhtPing(s, dhtRemove(s.table, id));
 	return known || checked;
 }

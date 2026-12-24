@@ -519,6 +519,10 @@ const STORES: &[(&str, &str)] = &[
     ("dht_service.open", "own requests, at most seconds"),
     ("dht_service.pings", "own requests, at most seconds"),
     (
+        "dht_service.later",
+        "own requests that wait for seconds, deleted with the contact",
+    ),
+    (
         "dht_service.asked",
         "addresses asked, without a peer ID, 5 min",
     ),

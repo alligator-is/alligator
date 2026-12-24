@@ -27,7 +27,8 @@ use crate::dht_schedule::{
 use crate::dht_search::dht_bucket_target;
 use crate::dht_service::{
     DhtAddress, DhtService, DhtStatus, address_of, clock, close_dht, contact_count, dht_ask,
-    dht_forget, dht_reach, dht_status, is_server, keep, lock as lock_service, now, random,
+    dht_forget, dht_ping_later, dht_reach, dht_status, is_server, keep, lock as lock_service, now,
+    random,
 };
 use crate::dht_table::{DhtNode, DhtTableContact, dht_drop_contacts};
 use crate::dht_verify::{dht_prune, dht_renew};
@@ -405,6 +406,7 @@ async fn tick(r: &DhtRun) -> bool {
     }
     publish(r).await;
     let again = refresh(r).await;
+    dht_ping_later(s);
     dht_renew(s);
     let mut st = lock(r);
     if drop_ended(r, &mut st) || clock(s).saturating_sub(st.saved) >= DHT_CACHE_EVERY_MS {

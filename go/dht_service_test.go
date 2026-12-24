@@ -341,6 +341,41 @@ func TestDHTPings(t *testing.T) {
 	}
 }
 
+func TestDHTPingsLater(t *testing.T) {
+	var clock atomic.Int64
+	clock.Store(10_000)
+	s := dhtStart(t, 1, func(o *DHTServiceOptions) { o.Clock, o.Timeout = clock.Load, time.Minute })
+	w := dhtNewWire(t, 0)
+	hint := func(from, to int) {
+		for n := from; n < to; n++ {
+			DHTHint(s, DHTContact{PeerID: dhtTestID(t, byte(n)).PeerID, IP: dhtLoopback, Port: w.port})
+		}
+	}
+	check := func(what string, sent, later int) {
+		t.Helper()
+		dhtUntil(t, what, func() bool { return len(w.got()) >= sent })
+		time.Sleep(200 * time.Millisecond)
+		s.mu.Lock()
+		waiting := len(s.later)
+		s.mu.Unlock()
+		if n := len(w.got()); n != sent || waiting != later {
+			t.Errorf("%s: %d pings sent and %d wait, want %d and %d", what, n, waiting, sent, later)
+		}
+	}
+	hint(60, 90)
+	hint(89, 90) // named again: it still waits once
+	check("the limit", 20, 10)
+	dhtPingLater(s)
+	check("the second is not over", 20, 10)
+	DHTForget(s, dhtTestID(t, 89).PeerID)
+	check("whoever is deleted waits no longer", 20, 9)
+	clock.Add(1000)
+	dhtPingLater(s)
+	check("the next second", 29, 0)
+	hint(100, 200)
+	check("at most 64 wait", 40, DHTPingsLater)
+}
+
 func TestDHTAnswerChecks(t *testing.T) {
 	s := dhtStart(t, 1, func(o *DHTServiceOptions) { o.Timeout = 500 * time.Millisecond })
 	w, other := dhtNewWire(t, 0), dhtNewWire(t, 0)

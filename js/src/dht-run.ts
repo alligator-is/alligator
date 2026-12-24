@@ -14,7 +14,7 @@ import { dhtLookMs, type DhtPlaced, dhtPlaced, dhtPlacedWithout, dhtSign, dhtSig
 import { dhtFind } from "./dht-lookup.ts";
 import { dhtDay, dhtScheduleChanged, dhtScheduleDone, dhtScheduleDue, type DhtSchedule, dhtStartRetryMs } from "./dht-schedule.ts";
 import { dhtBucketTarget } from "./dht-search.ts";
-import { closeDht, dhtAsk, dhtContactCount, dhtForget, dhtIsServer, dhtKeep, dhtReach, dhtStatus, type DhtAddress, type DhtService } from "./dht-service.ts";
+import { closeDht, dhtAsk, dhtContactCount, dhtForget, dhtIsServer, dhtKeep, dhtPingLater, dhtReach, dhtStatus, type DhtAddress, type DhtService } from "./dht-service.ts";
 import { dhtDropContacts, type DhtTableContact } from "./dht-table.ts";
 import { dhtPrune, dhtRenew } from "./dht-verify.ts";
 import type { PeerId } from "./identity.ts";
@@ -235,6 +235,7 @@ async function tick(r: DhtRun): Promise<void> {
 	}
 	await publish(r);
 	await refresh(r);
+	dhtPingLater(s);
 	dhtRenew(s);
 	if (dropEnded(r) || s.clock() - r.saved >= DHT_CACHE_MS) save(r);
 }
