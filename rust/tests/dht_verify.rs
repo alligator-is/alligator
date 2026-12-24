@@ -281,16 +281,19 @@ async fn verified_ends_with_the_token_after_a_day_and_with_a_revocation() {
     assert_eq!(dht_status(&a).verified, Some(0), "after a day");
     let now = (a.options.now.as_ref().unwrap())();
     net.until.store(now + 60_000, SeqCst);
-    dht_hint(&a, &contact(&c));
-    until("again", || async { dht_status(&a).contacts == 1 }).await;
+    // a ping under way when the clock jumps is out of date, so it asks until one arrives
+    let back = || async {
+        dht_hint(&a, &contact(&c));
+        dht_status(&a).contacts == 1
+    };
+    until("again", back).await;
     net.passed.fetch_add(59_999, SeqCst);
     assert_eq!(dht_status(&a).verified, Some(1));
     net.passed.fetch_add(1, SeqCst);
     assert_eq!(dht_status(&a).verified, Some(0), "its token has ended");
     // a deletion (14.4) forgets that it was verified too: the table does not take it without a check
     net.until.fetch_add(60_000, SeqCst);
-    dht_hint(&a, &contact(&c));
-    until("once more", || async { dht_status(&a).contacts == 1 }).await;
+    until("once more", back).await;
     assert!(dht_forget(&a, &peer(3)));
     net.calls.lock().unwrap().clear();
     dht_hint(&a, &contact(&c));

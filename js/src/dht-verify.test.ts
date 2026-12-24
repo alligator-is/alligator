@@ -140,16 +140,16 @@ test("verified ends with the token, after a day, and at once with a revocation",
 	pass(1);
 	assert.deepEqual([dhtStatus(a).verified, a.verify!.ended.size], [0, 1], "after a day it is only to be asked again");
 	net.until = now + 60_000;
-	dhtHint(a, at(c));
-	await until("again", () => known(a).length === 1);
+	// a ping under way when the clock jumps is out of date, so it asks until one arrives
+	const back = () => (dhtHint(a, at(c)), known(a).length === 1);
+	await until("again", back);
 	pass(59_999);
 	assert.equal(dhtStatus(a).verified, 1);
 	pass(1);
 	assert.deepEqual([dhtStatus(a).verified, [...a.verify!.ended].sort()], [0, peers(2, 3)]);
 	// a deletion (14.4) forgets that it was verified too
 	net.until = now + 60_000;
-	dhtHint(a, at(c));
-	await until("once more", () => known(a).length === 1);
+	await until("once more", back);
 	assert.equal(dhtForget(a, idOf(3).peerId), true);
 	assert.deepEqual([known(a), a.verify!.peers.size], [[], 0]);
 });

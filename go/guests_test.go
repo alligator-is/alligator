@@ -313,10 +313,10 @@ func TestRedeemOverARelay(t *testing.T) {
 				}
 				break
 			}
-			if text != "503 "+ErrRelayAbsent.Error() || i > 8 {
+			if text != "503 "+ErrRelayAbsent.Error() || i > 2 {
 				t.Fatal(text)
 			}
-			time.Sleep(1100 * time.Millisecond) // longer than the waiting time after a failed setup (VM8)
+			time.Sleep(1250 * time.Millisecond << i) // the waiting time after a failed setup is 1, 2, 4 … s, ±20 % (VM8)
 		}
 	}
 }

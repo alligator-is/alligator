@@ -259,16 +259,19 @@ func TestDHTVerifiedEnds(t *testing.T) {
 	c.pass(1)
 	wantEqual(t, "after a day it is only to be asked again", fmt.Sprintln(DHTStatusOf(a).Verified, dhtEnded(a)), "0 [2]\n")
 	r.end(c.now().Add(time.Minute))
-	DHTHint(a, dhtContactOf(d))
-	dhtUntil(t, "again", func() bool { return dhtKnown(a) == "[3]" })
+	// a ping under way when the clock jumps is out of date, so it asks until one arrives
+	back := func() bool {
+		DHTHint(a, dhtContactOf(d))
+		return dhtKnown(a) == "[3]"
+	}
+	dhtUntil(t, "again", back)
 	c.pass(59_999)
 	wantEqual(t, "the last ms", DHTStatusOf(a).Verified, 1)
 	c.pass(1)
 	wantEqual(t, "its token has ended", fmt.Sprintln(DHTStatusOf(a).Verified, dhtEnded(a)), "0 [2 3]\n")
 	// a deletion (14.4) forgets that it was verified too
 	r.end(c.now().Add(time.Minute))
-	DHTHint(a, dhtContactOf(d))
-	dhtUntil(t, "once more", func() bool { return dhtKnown(a) == "[3]" })
+	dhtUntil(t, "once more", back)
 	wantEqual(t, "forgotten", DHTForget(a, d.Options.Identity.PeerID), true)
 	wantEqual(t, "not in the table, not verified", fmt.Sprint(dhtKnown(a), dhtVerifiedNow(a, d.Options.Identity.PeerID)), "[]false")
 }

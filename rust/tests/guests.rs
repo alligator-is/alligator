@@ -374,17 +374,17 @@ async fn redeem_over_a_relay() {
         if guests {
             let got = text_of(accept(peer(40)).await);
             assert_eq!(got, absent, "nobody with this peer ID is there");
-            let mut left = 9;
+            let mut wait = Duration::from_millis(1250);
             let got = loop {
                 // until A holds its reservation
                 match accept(&a.peer_id).await {
                     Ok(got) => break got,
                     e => assert_eq!(text_of(e), absent),
                 }
-                left -= 1;
-                assert!(left > 0, "A holds no reservation");
-                // longer than the waiting time after a failed setup (VM8)
-                tokio::time::sleep(Duration::from_millis(1100)).await;
+                assert!(wait < Duration::from_secs(10), "A holds no reservation");
+                // the waiting time after a failed setup is 1, 2, 4 … s, ±20 % (VM8)
+                tokio::time::sleep(wait).await;
+                wait *= 2;
             };
             assert_eq!(echoes(&got.conn, Value::Text("hi".into())).await, "ok");
         } else {

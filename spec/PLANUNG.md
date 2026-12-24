@@ -5932,6 +5932,18 @@ Erster Lauf auf GitHub (2026-12-22, nach dem ersten Push von `master`): TS und A
   dritten `deny` noch nicht zurück, und unter Last dauerte das länger als die 2 s, die `deny` auf ihn wartet. Dann
   meldet es richtig, dass er den Widerruf beim nächsten Start liest. Jetzt wartet die Prüfung nach jedem `deny` auf den
   Neustart.
+- **CI18 Tests, die mit dem Rechner um die Wette liefen (2026-12-24):** Für 4c5af7f (4d.5) waren sechs Läufe auf GitHub
+  rot, auf dem eigenen Rechner alles grün. Der Code war in keinem Fall falsch, nur die Tests:
+  (1) `dht-verify`: Die Uhr sprang einen Tag weiter, während ein `ping` unterwegs war; der gilt dann als veraltet
+  (2.1, 60 s). In 200 zufälligen Reihenfolgen 29-mal rot, danach nie. Der Test fragt jetzt nach, bis einer ankommt.
+  (2) `dht-run`, neue Adressen: C veröffentlichte manchmal nur bei A, weil A den Knoten B noch nicht kannte, und dann erst
+  nach einer Minute wieder. (3) `dht-run` und `interop/dht-verify.ts`, Angreifer: Auch mit einem Pfad findet die Suche den
+  Eintrag, wenn die ehrlichen Server zuerst antworten (2 von 40). Verloren geht er ohne `paths` also meist, nicht
+  immer. Die Prüfung sucht jetzt bis zu fünfmal. (4) `dht-run` in Rust, Tageswechsel: Der Test wartete 200 ms statt auf den
+  Plan des Knotens. (5) `guests`, Einladung über ein Relay: 1,1 s zwischen zwei Versuchen, die Wartezeit ist aber 1 s ±20 %
+  und verdoppelt sich (VM8); 6 von 40 rot, danach 0 von 60. (6) Go, 100 Aufrufe auf einmal: auf GitHub 51 und 57
+  Nachrichten statt höchstens 50. Vor und nach 4d.5 gleich (je 960 Läufe, höchstens 31 und 33); jetzt zählt der beste von
+  fünf Versuchen.
 
 ### AT1 Große Dateien aufgeteilt (erledigt 2026-12-22)
 

@@ -207,7 +207,7 @@ async fn attackers_keep_one_path_for_themselves_not_three() {
     let publisher = start_dht(at_noon(client(50))).unwrap();
     let a = dht_ask(&publisher, &address(&keeper), DhtQuery::Store(entry)).await;
     assert_eq!(a.unwrap().reply, DhtReply::Stored("ok"));
-    for (n, paths, want) in [(51, 1, "none".to_string()), (52, 3, text(99, 4100))] {
+    let search = async |n: u8, paths: usize| {
         let o = DhtServiceOptions {
             paths,
             ..at_noon(client(n))
@@ -218,9 +218,19 @@ async fn attackers_keep_one_path_for_themselves_not_three() {
         }
         until("start contacts", || async { count(&s) == 3 }).await;
         let found = record_text(dht_lookup(&s, &peer(99), None).await);
-        assert_eq!(found, want, "{paths} paths");
         close_dht(&s);
+        found
+    };
+    // one path is lost unless the honest ones happen to answer first
+    let mut alone = String::new();
+    for n in 53..58 {
+        alone = search(n, 1).await;
+        if alone == "none" {
+            break;
+        }
     }
+    assert_eq!(alone, "none", "one path");
+    assert_eq!(search(52, 3).await, text(99, 4100), "three paths");
     let all = [&keeper, &between, &one, &two, &publisher];
     all.into_iter().chain(&evil).for_each(|s| close_dht(s));
 }
@@ -242,6 +252,8 @@ async fn one_server_and_one_client() {
 async fn new_addresses_and_the_latest_record() {
     let a = start(service(1), publishes(1, vec![]));
     let b = start(service(2), publishes(2, start_at(&a, true)));
+    // else C may publish at A alone
+    until("A knows B", || async { contacts(&a) == 1 }).await;
     let port = Arc::new(AtomicU16::new(4100));
     let of = port.clone();
     let own = move || match of.load(SeqCst) {
@@ -341,14 +353,24 @@ async fn the_day_changes() {
     now.fetch_add(HOUR, SeqCst); // 23:00: tomorrow's entry waits for its time
     sleep(200).await;
     assert_eq!(stored(), [2, 2], "at 23:00");
+    // 23:30, or later if a slow computer has planned it only now, but before midnight
     now.fetch_add(HOUR / 2, SeqCst);
-    until("tomorrow is out", || async { stored() == [4, 4] }).await;
+    let midnight = u64::from(DAY + 1) * 24 * HOUR;
+    let mut looks = 0;
+    while stored() != [4, 4] {
+        sleep(20).await;
+        looks += 1;
+        if looks % 50 == 0 {
+            now.fetch_add(60_000, SeqCst);
+        }
+        assert!(now.load(SeqCst) < midnight, "tomorrow is not out");
+    }
     let tomorrow = seq(DAY + 1).await;
     assert!(tomorrow.is_some());
     assert_ne!(tomorrow, seq(DAY).await, "each day has its own seq (DB11)");
-    now.fetch_add(HOUR / 2 + 1000, SeqCst); // 00:00:01
+    now.store(midnight + 1000, SeqCst);
     assert_eq!(find(&a, 2).await, text(2, 4100), "after midnight");
-    now.fetch_add(50 * 60_000, SeqCst); // 00:50: today's entry has been renewed
+    now.store(midnight + 50 * 60_000, SeqCst); // 00:50: today's entry has been renewed
     until("renewed", || async {
         seq(DAY + 1).await.is_some_and(|s| Some(s) > tomorrow)
     })
@@ -701,7 +723,7 @@ async fn a_connected_server_is_a_start_contact() {
         other => panic!("{other:?}"),
     };
     until("C knows A", || async { export().await.len() == 1 }).await;
-    let at = Value::Text(format!("127.0.0.1:{}", a.port));
+    let at = Value::Text(format!("127.0.0.1:{}", a.n.dht_port.unwrap()));
     assert_eq!(field(&export().await[0], "address"), Some(at));
     let gone = admin("admin.privacy.delete").await;
     let gone = field(&field(&gone, "deleted").unwrap(), "dht");

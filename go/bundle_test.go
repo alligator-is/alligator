@@ -96,19 +96,37 @@ func TestBundling100Calls(t *testing.T) {
 		t.Fatal(err)
 	}
 	s := <-n.conns
+	// The race detector slows every goroutine down, so fewer calls meet in one message;
+	// still clearly fewer than 100.
+	limit := uint64(50)
+	if raceOn {
+		limit = 80
+	}
+	// On a busy computer the calls come one after the other now and then; it counts that they can meet.
+	var sent, answered uint64
+	for range 5 {
+		sent, answered = messagesFor100Calls(t, c, s)
+		if sent <= limit && answered <= limit {
+			return
+		}
+	}
+	t.Fatalf("bundled too little: %d and %d messages", sent, answered)
+}
+
+// messagesFor100Calls makes 100 simultaneous calls and counts the Noise messages of each side.
+func messagesFor100Calls(t *testing.T, c, s *RPCConn) (sent, answered uint64) {
+	t.Helper()
 	m0, f0 := SentStats(c)
 	sm0, sf0 := SentStats(s)
 	var wg sync.WaitGroup
 	start := make(chan struct{})
 	for i := range 100 {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
+		wg.Go(func() {
 			<-start
 			if v, err := Invoke(context.Background(), c, 8, []any{int64(i)}); err != nil || v != uint64(i) {
 				t.Errorf("call %d: %v %v", i, v, err)
 			}
-		}()
+		})
 	}
 	close(start)
 	wg.Wait()
@@ -118,15 +136,7 @@ func TestBundling100Calls(t *testing.T) {
 		t.Fatalf("Frames: %d", f1-f0)
 	}
 	t.Logf("client: 100 CALL in %d messages; server: %d DONE in %d messages", m1-m0, sf1-sf0, sm1-sm0)
-	// The race detector slows every goroutine down, so fewer calls meet in one message;
-	// still clearly fewer than 100.
-	limit := uint64(50)
-	if raceOn {
-		limit = 80
-	}
-	if m1-m0 > limit || sm1-sm0 > limit {
-		t.Fatalf("bundled too little: %d and %d messages", m1-m0, sm1-sm0)
-	}
+	return m1 - m0, sm1 - sm0
 }
 
 // On the wire the messages in level 1 have the sizes according to Padmé.
