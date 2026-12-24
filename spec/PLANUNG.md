@@ -6070,6 +6070,34 @@ Schlüssel gelten eine Zeit lang nebeneinander).
 App, Tests mit Geräten, die lange weg waren. Vor der Freigabe eine Prüfung von außen, wie bei Biscuit,
 Post-Quanten und Noise.
 
+### PW Port-Weiterleitung für fremde Programme (angenommen 2026-12-24, nach der Alpha)
+
+**Wozu:** Programme, die Alligator nicht kennen (SSH, eine Datenbank, ein Webserver im Heimnetz), über eine
+Alligator-Verbindung erreichen: verschlüsselt, durch NAT und Relay, und nur für Peers mit dem Recht dazu.
+Ein Duplex-Stream (kind 3) kann das schon tragen; es fehlen die Methode und der Befehl.
+
+**Vorschlag:**
+- **Anbieten:** In `node.json` stehen benannte Ziele, z. B. `"forward": {"ssh": "127.0.0.1:22"}`. Ohne Eintrag ist
+  nichts offen.
+- **Methode:** `node.forward.open`, kind 3, Argument `[name]`. Die Items sind Bytes wie beim Relay: höchstens
+  16 KiB, ein leeres Item beendet eine Richtung.
+- **Aufrufen:** `alligator node forward ssh --to <ticket> --listen 127.0.0.1:2222`, danach `ssh -p 2222 …`. Eine
+  TCP-Verbindung ist ein Aufruf.
+- **Rechte:** wie bei jeder Methode, je Name einschränkbar (`check if arg(0, "ssh")`).
+
+| Nr. | Punkt | Vorschlag |
+|---|---|---|
+| PW1 | **Wer wählt das Ziel?** Dürfte der Aufrufer eine Adresse nennen, käme er in das ganze Netz hinter dem Knoten. | Nur Namen aus `node.json`, nie eine Adresse vom Aufrufer. |
+| PW2 | **Das Ziel sieht nur 127.0.0.1.** Viele Programme verlangen von dort kein Passwort. | In der Anleitung sagen; `node check` weist darauf hin. Das Recht für das Ziel ersetzt sein Passwort nicht. |
+| PW3 | **Wer darf den Port beim Aufrufer nutzen?** Jedes Programm auf dessen Rechner. | Nur auf 127.0.0.1 lauschen; eine andere Adresse nur ausdrücklich, mit Warnung. |
+| PW4 | Eine offene Weiterleitung kann Tage laufen. Was geschieht, wenn das Token abläuft oder widerrufen wird? | Vor dem Bau zu entscheiden; Vorschlag: Sie endet dann. |
+| PW5 | Grenzen: Jede Verbindung belegt einen der 64 offenen Aufrufe je Verbindung (9.2). | Eigene Grenze je Ziel, Leerlauf-Frist; beim Bau messen. |
+| PW6 | UDP (Spiele, DNS) | Erst mit QUIC (QU3). |
+
+**Umfang (grobe Schätzung):** 3 Schritte: Regeln in der SPEC mit TS, Go und Rust; Befehl und App; Anleitung.
+Tests: alle Sprachpaare, direkt und über ein Relay, Halbschluss, große Datenmengen, falscher Name, fehlendes
+Recht.
+
 ### OF Offene Punkte ohne eigenen Abschnitt (2026-12-22)
 
 | Nr. | Punkt | Vorschlag |
