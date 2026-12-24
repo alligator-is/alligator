@@ -1,7 +1,9 @@
 //! Dispatch of the commands and `node init|check` (PLANUNG 9.3; SPEC 11).
 
-use alligator::config::{NodeInit, config_summary, load_node_config, node_init_json};
+use alligator::app_key::{APP_KEY_FILE, names_of, new_app_key};
+use alligator::config::{LoadedNode, NodeInit, config_summary, load_node_config, node_init_json};
 
+use crate::app_key::{app_key_arg, node_files_with_key, weak_app_key_text, write_app_key};
 use crate::args::{Args, flag, many, one, parse_args, split_dashes};
 use crate::dev::dev_cmd;
 use crate::i18n::{Lang, R, error_text, fail, msg, text};
@@ -33,13 +35,19 @@ fn node_init(a: &Args, io: &mut Io) -> R<()> {
         None => None,
     };
     let dir = io.path(&one(a, "dir")?.unwrap_or(".".into()));
-    let files: Vec<_> = alligator::config::NODE_FILES
-        .iter()
-        .map(|f| dir.join(f))
-        .collect();
+    // without a given key this is a new network with a random one, in a file of its own (PLANUNG AK1)
+    let from_file = one(a, "app-key-file")?.map(|f| io.path(&f));
+    let given = app_key_arg(a, io)?;
+    let new_key = (invite.is_none() && given.is_none()).then(new_app_key);
+    let key_file = match &given {
+        Some(k) if from_file.is_some() => Some(k.clone()),
+        _ => new_key.clone(),
+    };
+    let files = node_files_with_key(&dir, key_file.is_some());
     let there: Vec<String> = files
         .iter()
-        .filter(|f| f.exists())
+        // --app-key-file may be the app.key that is already here
+        .filter(|f| f.exists() && from_file.as_ref() != Some(f))
         .map(|f| f.display().to_string())
         .collect();
     if !there.is_empty() {
@@ -61,11 +69,12 @@ fn node_init(a: &Args, io: &mut Io) -> R<()> {
         .collect();
     let (app_key, profile) = match &invite {
         Some((_, _, net, profile)) => (Some(net.clone()), Some(profile.clone())),
-        None => (one(a, "app-key")?, one(a, "profile")?),
+        None => (given.filter(|_| from_file.is_none()), one(a, "profile")?),
     };
     let listen = many(a, "listen");
     let init = NodeInit {
         app_key,
+        app_key_file: key_file.is_some().then(|| APP_KEY_FILE.into()),
         profile,
         // an invited node often only calls: it listens only where it is told to (PLANUNG PN2)
         listen: (invite.is_some() || !listen.is_empty()).then_some(listen),
@@ -94,19 +103,35 @@ fn node_init(a: &Args, io: &mut Io) -> R<()> {
         msg(io.lang, "accessTemplate", &p!()).as_bytes(),
         false,
     )?;
+    if let Some(k) = key_file.filter(|_| !files[3].exists()) {
+        write_app_key(&files[3], &k)?;
+    }
     io.err(&msg(io.lang, "nodeCreated", &p!("dir" => dir.display())));
+    if new_key.is_some() {
+        let path = p!("path" => files[3].display());
+        io.err(&msg(io.lang, "nodeNewNetwork", &path));
+    }
     let loaded = load_node_config(&files[1]).map_err(text)?;
     io.out(&config_summary(&loaded));
+    warn_weak(&loaded, io);
     if let Some((text, inv, _, _)) = &invite {
         accept_new_node(a, io, &files[1], text, inv)?;
     }
     Ok(())
 }
 
+/// Warns if the `appKey` of this node can be guessed (PLANUNG AK8).
+fn warn_weak(n: &LoadedNode, io: &mut Io) {
+    if let Some(t) = weak_app_key_text(&n.config.app_key, &names_of(&n.path), io.lang) {
+        io.err(&t);
+    }
+}
+
 fn node_check(a: &Args, io: &mut Io) -> R<()> {
     let path = io.path(a.positional.first().map_or("node.json", |s| s));
     let loaded = load_node_config(&path).map_err(text)?;
     io.out(&config_summary(&loaded));
+    warn_weak(&loaded, io);
     // trustGroupsFrom (4e.6, PLANUNG GZ6): entries outside roots count nothing (typo?);
     // several unrestricted roots without it all confirm groups (BR9).
     let c = &loaded.config;

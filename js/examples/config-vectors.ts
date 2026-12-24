@@ -5,8 +5,10 @@
  *
  *   node examples/config-vectors.ts ../spec/vectors/config.json
  */
-import { writeFileSync } from "node:fs";
-import { accessCode, checkNodeConfig, createIdentity, createRoot, parseAccess, parseMultiaddr, peerIdText, rootIdText, ticketText } from "../src/main.ts";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { accessCode, checkNodeConfig, type ConfigError, createIdentity, createRoot, loadNodeConfig, parseAccess, parseMultiaddr, peerIdText, rootIdText, ticketText } from "../src/main.ts";
 
 const pq7 = rootIdText(createRoot(new Uint8Array(32).fill(7), "pq").rootId);
 const pq9 = rootIdText(createRoot(new Uint8Array(32).fill(9), "pq").rootId);
@@ -38,6 +40,13 @@ const nodeCases: Array<[string, unknown]> = [
 	["empty seed path", { ...min, seed: "" }],
 	["appKey empty", { ...min, appKey: "" }],
 	["appKey too long", { ...min, appKey: "ä".repeat(129) }],
+	["appKeyFile instead of appKey (AK3)", { v: 1, seed: "node.seed", appKeyFile: "app.key" }],
+	["appKeyFile and appKey", { ...min, appKeyFile: "app.key" }],
+	["neither appKey nor appKeyFile", { v: 1, seed: "node.seed" }],
+	["appKeyFile empty", { v: 1, seed: "node.seed", appKeyFile: "" }],
+	["appKeyFile not a string", { v: 1, seed: "node.seed", appKeyFile: ["app.key"] }],
+	["appKeyFile null", { ...min, appKeyFile: null }],
+	["appKeyFile and an empty appKey", { ...min, appKey: "", appKeyFile: "app.key" }],
 	["wrong profile", { ...min, profile: "PQ" }],
 	["wrong mode", { ...min, mode: "public" }],
 	["listen not an array", { ...min, listen: "/ip4/0.0.0.0/tcp/1" }],
@@ -259,6 +268,41 @@ const nodeCases: Array<[string, unknown]> = [
 	["relay use over WebSocket", { ...min, relay: { use: [`/dns/relay.example.org/tcp/443/tls/ws/alg-relay/${relayId}`, `/ip4/192.0.2.7/tcp/80/ws/http-path/relay/alg-relay/${relayId}`] } }],
 ];
 
+// Content of the file under "appKeyFile" (AK3): text, or bytes as hex; undefined = there is no file.
+const KEY = "k7m2x5qa3vtd6hn4wpzc2ryjbe"; // the form of AK2, 26 characters of base32
+const keyFileCases: Array<[string, { text: string } | { hex: string } | undefined]> = [
+	["no line end", { text: KEY }],
+	["line end at the end", { text: `${KEY}\n` }],
+	["line end of Windows", { text: `${KEY}\r\n` }],
+	["a chosen key with a space and an accented letter", { text: "my café network\n" }],
+	["256 bytes", { text: "ä".repeat(128) }],
+	["257 bytes", { text: `${"ä".repeat(128)}x` }],
+	["file missing", undefined],
+	["file empty", { text: "" }],
+	["only a line end", { text: "\n" }],
+	["two line ends", { text: `${KEY}\n\n` }],
+	["two lines", { text: `${KEY}\n${KEY}\n` }],
+	["carriage return without a line feed", { text: `${KEY}\r` }],
+	["space at the end", { text: `${KEY} \n` }],
+	["space at the start", { text: ` ${KEY}` }],
+	["tab inside", { text: "my\tnet" }],
+	["byte order mark", { hex: `efbbbf${Buffer.from(KEY).toString("hex")}` }],
+	["not UTF-8", { hex: "ff66" }],
+	["UTF-16 as written by the old PowerShell", { hex: `fffe${Buffer.from("net\r\n", "utf16le").toString("hex")}` }],
+];
+
+const keyDir = mkdtempSync(join(tmpdir(), "alligator-vectors-"));
+const keyFiles: object[] = [];
+for (const [name, file] of keyFileCases) {
+	writeFileSync(join(keyDir, "node.json"), JSON.stringify({ v: 1, seed: "node.seed", appKeyFile: "app.key" }));
+	writeFileSync(join(keyDir, "node.seed"), "07".repeat(32));
+	rmSync(join(keyDir, "app.key"), { force: true });
+	if (file) writeFileSync(join(keyDir, "app.key"), "hex" in file ? Buffer.from(file.hex, "hex") : file.text);
+	const r = await loadNodeConfig(join(keyDir, "node.json")).then((n) => ({ key: n.config.appKey }), (e: ConfigError) => ({ issue: [e.issues[0]!.path, e.issues[0]!.code] }));
+	keyFiles.push({ name, ...(file ?? { missing: true }), ...r });
+}
+rmSync(keyDir, { recursive: true });
+
 const accessCases: Array<[string, string]> = [
 	["empty", ""],
 	["example from SPEC 8.9", 'group_prefix("admins", "contacts.");\ngroup_right("admins", "lb.addrs");\n'],
@@ -281,6 +325,7 @@ const out = {
 		"Configuration of a node (PLANUNG 3.2).",
 		"node: input is the content of node.json (or json: the text of the file); expected is either config (complete, with defaults)",
 		"or issues: [path, code], sorted by path. Codes: missing, type, range, format, unknown, duplicate, profile, conflict.",
+		"appKeyFile: content of the file under appKeyFile as text or hex, or missing: true; expected is either key (the appKey) or issue [path, code].",
 		"access: input is the text of access.datalog; expected is facts [kind, group, value] and code (canonical)",
 		"or error_line (line of the first error, from 1).",
 		"Generated with node examples/config-vectors.ts.",
@@ -293,6 +338,7 @@ const out = {
 		const head = json === undefined ? { name, input } : { name, json };
 		return r.config ? { ...head, config: r.config } : { ...head, issues: r.issues.map((x) => [x.path, x.code]) };
 	}),
+	appKeyFile: keyFiles,
 	access: accessCases.map(([name, input]) => {
 		try {
 			const facts = parseAccess(input);
@@ -303,4 +349,4 @@ const out = {
 	}),
 };
 writeFileSync(process.argv[2] ?? "../spec/vectors/config.json", JSON.stringify(out, null, 2) + "\n");
-console.log(`config.json: ${nodeCases.length} configurations, ${accessCases.length} access texts`);
+console.log(`config.json: ${nodeCases.length} configurations, ${keyFiles.length} app key files, ${accessCases.length} access texts`);

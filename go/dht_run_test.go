@@ -520,7 +520,7 @@ func TestDHTDiscovery(t *testing.T) {
 		t.Error("no request counted")
 	}
 	delete(dht, "inbound")
-	wantEqual(t, "admin.status (DH19)", dht, map[any]any{"mode": "server", "state": "alone", "contacts": uint64(0), "verified": nil, "stored": uint64(3), "published": uint64(0)})
+	wantEqual(t, "admin.status (DH19)", dht, map[any]any{"mode": "server", "state": "alone", "contacts": uint64(0), "verified": nil, "stored": uint64(3), "published": uint64(0), "weak-key": true})
 	wantEqual(t, "admin.dht.lookup", dhtRecordText(t, ask(c, a.PeerID, "admin.dht.lookup", []byte(b.PeerID)).([]byte)), at)
 	wantEqual(t, "admin.dht.lookup, unknown", ask(c, a.PeerID, "admin.dht.lookup", []byte(dhtTestID(t, 9).PeerID)), nil)
 	if _, err := NodeCall(ctx, c, a.PeerID, "admin.dht.lookup", []any{[]byte{1}}, ConnectOptions{}); !dhtIsCode(err, 400) {

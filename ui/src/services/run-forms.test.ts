@@ -23,7 +23,7 @@ test("run service: start selects the node, tray texts follow the language", asyn
 	let list: RunNode[] = []
 	const node = (id: number, state: RunNode["state"]): RunNode => ({
 		id, path: `C:\\n${id}\\node.json`, engine: "rust", program: null, state, peer: "p", addresses: [], local: null, discovery: [], methods: 0,
-		exit: null, error: null, sinceMs: 0, dhtPort: null, dhtPortTaken: null, lines: 0,
+		exit: null, error: null, sinceMs: 0, dhtPort: null, dhtPortTaken: null, appKeyName: null, lines: 0,
 	})
 	const invoke: Invoke = async <T>(cmd: string, args?: Record<string, unknown>) => {
 		calls.push([cmd, args])
@@ -73,7 +73,7 @@ test("run service: start selects the node, tray texts follow the language", asyn
 test("node rows: started nodes joined with their local connection, others after; auto connect and disconnect", async () => {
 	const { newestRuns, nodeRows, toConnect, toDisconnect } = await import("./node-rows.ts")
 	const r = (id: number, path: string, state: RunNode["state"], local: string | null = "pipe"): RunNode => ({
-		id, path, engine: "rust", program: null, state, peer: null, addresses: [], local, discovery: [], methods: 0, exit: null, error: null, sinceMs: 0, dhtPort: null, dhtPortTaken: null, lines: 0,
+		id, path, engine: "rust", program: null, state, peer: null, addresses: [], local, discovery: [], methods: 0, exit: null, error: null, sinceMs: 0, dhtPort: null, dhtPortTaken: null, appKeyName: null, lines: 0,
 	})
 	const c = (id: number, kind: "local" | "network", to: string) => ({ id, peer: `p${id}`, kind, to, status: {}, methods: undefined })
 	const run = [r(2, "C:\\a\\node.json", "running"), r(1, "C:\\b\\node.json", "stopped")]

@@ -13,6 +13,7 @@ use std::process::{Child, Command, Stdio};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+use alligator::app_key::{Weak, names_of, settings_with_key, weak_app_key};
 use alligator::config::{
     NODE_FILES, NodeInit, check_node_config, load_node_config, node_config_schema, node_init_json,
 };
@@ -51,6 +52,8 @@ struct NodeRun {
     /// starting, running, stopped (by the app), ended (by itself), failed
     state: &'static str,
     started: Option<Started>,
+    /// With a DHT on: a name in the `appKey` by which it can be guessed (PLANUNG AK8).
+    key_name: Option<String>,
     exit: Option<i32>,
     error: Option<AppError>,
     since_ms: i64,
@@ -144,6 +147,7 @@ fn info(id: u32, n: &NodeRun) -> J {
         "methods": s.methods,
         "dhtPort": s.dht_port,
         "dhtPortTaken": s.dht_port_taken,
+        "appKeyName": n.key_name,
         "exit": n.exit,
         "error": n.error.as_ref().map(|e| json!({"code": e.code, "params": e.params})),
         "sinceMs": n.since_ms,
@@ -232,6 +236,12 @@ pub async fn node_start(r: &Runner, input: StartInput) -> Result<String, AppErro
     if let Err(e) = load_node_config(&path)
         && !matches!(e.issues.as_slice(), [x] if x.path == "seed" && x.code == "missing")
     {
+        // not in Git: after `git clone` it is missing (PLANUNG AK5)
+        if (e.issues.iter()).any(|x| x.path == "appKeyFile" && x.code == "missing") {
+            let file = app_key_file(&path).unwrap_or_default();
+            let file = file.display().to_string();
+            return Err(app_error("appKeyFileMissing", &[("path", &file)]));
+        }
         return Err(app_error("nodeConfig", &[("text", &e.to_string())]));
     }
     let program = input
@@ -267,6 +277,7 @@ pub async fn node_start(r: &Runner, input: StartInput) -> Result<String, AppErro
                 program: program.map(str::to_string),
                 state: "starting",
                 started: None,
+                key_name: key_name(&path),
                 exit: None,
                 error: None,
                 since_ms: now_ms(),
@@ -548,6 +559,37 @@ fn file_error(p: &Path, e: std::io::Error) -> AppError {
     )
 }
 
+/// The file that `appKeyFile` in a `node.json` names.
+fn app_key_file(node_json: &Path) -> Option<PathBuf> {
+    let j: J = serde_json::from_str(&std::fs::read_to_string(node_json).ok()?).ok()?;
+    Some(node_json.with_file_name(j.get("appKeyFile")?.as_str()?))
+}
+
+/// The `appKey` of a node, also from its `appKeyFile`: for an invitation text, which contains it,
+/// and for a second node of the same network.
+pub fn app_key_read(path: &str) -> Result<String, AppError> {
+    let p = Path::new(path.trim());
+    if let Some(c) = settings_with_key(p) {
+        return Ok(c.app_key);
+    }
+    let file = app_key_file(p).unwrap_or_else(|| p.into());
+    let text = "no valid appKey";
+    Err(app_error(
+        "fileUnreadable",
+        &[("path", &file.display().to_string()), ("text", text)],
+    ))
+}
+
+/// The name that makes the `appKey` of a node with a DHT easy to guess: that of its project, its
+/// network or its service. A short key the node reports itself (`weak-key` in admin.status).
+fn key_name(path: &Path) -> Option<String> {
+    let c = settings_with_key(path).filter(|c| c.dht.on || c.mainline.on)?;
+    match weak_app_key(&c.app_key, &names_of(path))? {
+        Weak::Name(n) => Some(n),
+        Weak::Short => None,
+    }
+}
+
 /// Findings of a `node.json` text: `[{path, code, message}]`, empty if it is valid. A JSON
 /// syntax error is one finding with code `json` and its line and column.
 pub fn config_check(text: &str) -> String {
@@ -594,6 +636,10 @@ pub struct InitInput {
     pub dir: String,
     #[serde(rename = "appKey")]
     pub app_key: String,
+    /// With an empty `appKey`: a `node.json` of the same network whose key the new node gets, so
+    /// that the UI does not see it.
+    #[serde(rename = "appKeyFrom", default)]
+    pub app_key_from: Option<String>,
     #[serde(default)]
     pub profile: Option<String>,
     #[serde(default)]
@@ -630,9 +676,10 @@ pub fn node_init(input: &InitInput) -> Result<String, AppError> {
         Some(t) if !t.is_empty() => Some(crate::invites::invite_net(t)?),
         _ => None,
     };
-    let app_key = match &from_invite {
-        Some((net, _)) => net.as_str(),
-        None => input.app_key.trim(),
+    let app_key = match (&from_invite, input.app_key.trim(), &input.app_key_from) {
+        (Some((net, _)), _, _) => net.clone(),
+        (None, "", Some(node)) => app_key_read(node)?,
+        (None, k, _) => k.to_string(),
     };
     let profile = match &from_invite {
         Some((_, p)) => Some(p.to_string()),
@@ -645,7 +692,8 @@ pub fn node_init(input: &InitInput) -> Result<String, AppError> {
         .filter(|l| !l.is_empty())
         .collect();
     let text = node_init_json(&NodeInit {
-        app_key: (!app_key.is_empty()).then(|| app_key.to_string()),
+        app_key: (!app_key.is_empty()).then_some(app_key),
+        app_key_file: None,
         profile,
         // like the command: an invited node listens only where it is told to (PLANUNG PN2)
         listen: (from_invite.is_some() || !listen.is_empty()).then_some(listen),

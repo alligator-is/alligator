@@ -30,6 +30,9 @@ ist `js/src/browser.ts`; sie wird ohne Bundler nur durch Entfernen der Typen zu 
    alligator root init --file my-net.root
    ```
 
+   `my-net` steht in der Seite schon als App-Key. Der Befehl warnt, dass man ihn erraten kann; zum
+   Ausprobieren auf dem eigenen Rechner genügt er.
+
    In `node/node.json` den Root eintragen (die ID, die `root init` gezeigt hat), eine
    WebSocket-Adresse dazu und den Origin der Seite; ohne ihn lehnt der Knoten jeden Browser ab
    (leer = kein Browser, 11.4):

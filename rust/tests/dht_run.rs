@@ -793,6 +793,7 @@ async fn a_call_only_with_the_peer_id() {
         (t("stored"), Value::Int(3)),
         (t("published"), Value::Int(0)),
         (t("verified"), Value::Null),
+        (t("weak-key"), Value::Bool(true)),
     ];
     let sorted = |v: Vec<(Value, Value)>| {
         let mut v: Vec<String> = v.iter().map(|x| format!("{x:?}")).collect();

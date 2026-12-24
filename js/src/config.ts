@@ -14,7 +14,7 @@ import { isObject } from "./config-values.ts";
 export { isRelayUrl, isOrigin, isTrustedProxy, isProxyUrl, isListenAddr, isWsListen, listenHostPort, configSummary } from "./config-values.ts";
 export { checkNodeConfig, NAT_KEYS, MAX_RELAY_USE } from "./config-check.ts";
 export { type AccessFact, MAX_ACCESS_FACTS, parseAccess, accessCode } from "./config-access.ts";
-export { type LoadedNode, type ConfigError, parseSeedFile, loadNodeConfig } from "./config-load.ts";
+export { type LoadedNode, type ConfigError, parseSeedFile, parseAppKeyFile, loadNodeConfig } from "./config-load.ts";
 
 /**
  * Configurable limits of a node (`limits` in node.json, SPEC 9.2, 11.4); each has a default,
@@ -60,7 +60,13 @@ export type NodeConfigFile = {
 	v: 1;
 	/** Path of the seed file, relative to the configuration. */
 	seed: string;
+	/**
+	 * Key of the network (4). With `appKeyFile` it is empty after `checkNodeConfig`, which reads no
+	 * file; `loadNodeConfig` puts it in.
+	 */
 	appKey: string;
+	/** Path of a file with the `appKey`, relative to the configuration; `null` = it is in `appKey`. */
+	appKeyFile: string | null;
 	profile: Profile;
 	/** Multiaddr text, e.g. `/ip4/0.0.0.0/tcp/4100` or `/ip4/0.0.0.0/tcp/443/tls/ws` (3.1). */
 	listen: string[];

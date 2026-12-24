@@ -419,9 +419,10 @@ fn node_init_and_node_check() {
         "{}",
         r.err
     );
+    // without an appKey: a new network with a random one (more in app_key.rs)
     let r = cmd(dir, "de", &["node", "init", "--dir", "leer"]);
-    assert_eq!(r.code, 1, "appKey missing");
-    assert!(r.last_err().contains("appKey"), "{}", r.err);
+    assert_eq!(r.code, 0, "{}", r.err);
+    assert!(r.err.contains("neues Netz entstanden"), "{}", r.err);
     let root_id = std::fs::read_to_string(dir.join("root.root.id")).unwrap();
     let r = cmd(
         dir,
@@ -2873,7 +2874,7 @@ fn node_init_with_invite_devices_and_lost() {
     let r = init(&["--invite", &plain, "--app-key", "k", "--dir", "x"]);
     assert_eq!(
         r.last_err(),
-        "error: with --invite the appKey and profile come from the invitation: leave out --app-key and --profile"
+        "error: with --invite the appKey and profile come from the invitation: leave out --app-key, --app-key-file and --profile"
     );
     assert!(!dir.join("x").exists());
 

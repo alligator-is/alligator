@@ -9,14 +9,16 @@
  * At the end `alligator dev` runs all of them together: code that does not build leaves the old
  * version running, the repaired one replaces it. Then the services call each other, each in another
  * language, after `alligator allow` and neither without it nor after `alligator deny`
- * (`new-allow.ts`).
+ * (`new-allow.ts`). Each network has a random `appKey` of its own in `app.key`, which Git does not
+ * take: in a clone `alligator dev` makes a new one, for `prod` the command says where it comes from
+ * (PLANUNG AK).
  *
  *   node interop/new.ts [--only rust,ts,go]
  *
  * Needs `npm ci` in js/, and the npm registry or npm's cache. Listens on 127.0.0.1 only.
  */
 import { spawn, spawnSync, type ChildProcess } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
@@ -209,6 +211,54 @@ async function checkDev(): Promise<string> {
 	return `dev   ok   ${langs.length} services together, in ${((Date.now() - t0) / 1000).toFixed(0)} s`;
 }
 
+/** The key in `app.key` of a network or a service. */
+const appKey = (...path: string[]) => readFileSync(join(...path, "app.key"), "utf8").trim();
+
+/** The random keys: one per network, the same for all its services. */
+function checkKeys(): string[] {
+	const nets = ["dev", "prod"].map((n) => join(project, "networks", n));
+	const keys = nets.map((n) => appKey(n));
+	for (const [i, n] of nets.entries()) {
+		equal("form of a random appKey", /^[a-z2-7]{26}$/.test(keys[i]!), true);
+		for (const l of langs) equal(`${l}: the appKey of its network`, appKey(n, `svc-${l}`) === keys[i], true);
+	}
+	equal("two networks with the same appKey", keys[0] === keys[1], false);
+	return keys;
+}
+
+/** The project on another computer, from Git: `app.key` is missing there. */
+async function checkClone(keys: string[]): Promise<string> {
+	const t0 = Date.now();
+	const author = ["-c", "user.name=check", "-c", "user.email=check@example.org"];
+	await sh(project, "git", ...author, "commit", "--quiet", "-m", "check");
+	const clone = join(tmp, "clone");
+	await sh(tmp, "git", "clone", "--quiet", project, clone);
+	const l = (["go", "ts", "rust"] as Lang[]).find((x) => langs.includes(x))!;
+	const nets = join(clone, "networks");
+	equal("app.key in a clone", existsSync(join(nets, "dev", "app.key")), false);
+	const refused = await sh(clone, alligatorBin, "run", `svc-${l}`, "--network", "prod").then(
+		() => "started",
+		(e: Error) => (/app\.key is missing.*backup/.test(e.message) ? "app.key is missing" : e.message),
+	);
+	equal("prod in a clone", refused, "app.key is missing");
+	equal("prod in a clone: no new app.key", existsSync(join(nets, "prod", "app.key")), false);
+	const child = spawn(alligatorBin, ["dev", `svc-${l}`], { cwd: clone, env, stdio: ["ignore", "pipe", "inherit"] });
+	running.add(child);
+	child.on("exit", () => running.delete(child));
+	await new Promise<void>((done, fail) => {
+		const timer = setTimeout(() => fail(new Error("dev in a clone: not started after 300 s")), 300_000);
+		createInterface({ input: child.stdout! }).on("line", (x) => {
+			if (x.includes("Listening on 127.0.0.1:")) (clearTimeout(timer), done());
+		});
+	});
+	const call = await sh(clone, alligatorBin, "node", "call", `svc-${l}.hello`, "Anna", "--node", `networks/dev/svc-${l}`);
+	equal("dev in a clone: call", /, Anna!"$/.test(call.trim()), true);
+	await stop({ child, peer: "", addr: "", newKey: false });
+	equal("dev in a clone: a new appKey", keys.includes(appKey(nets, "dev")), false);
+	equal("dev in a clone: the service has it too", appKey(nets, "dev", `svc-${l}`) === appKey(nets, "dev"), true);
+	return `clone ok   dev runs with a new appKey, prod asks for it, in ${((Date.now() - t0) / 1000).toFixed(0)} s`;
+}
+
 for (const [cmd, args, cwd] of [["cargo", ["build", "--quiet", "-p", "alligator-is-cli"], root], ["npm", ["run", "build", "--silent"], join(root, "js")]] as const) {
 	const r = spawnSync(...program(cmd, args), { cwd, stdio: "inherit" });
 	if (r.status !== 0) throw new Error(`build failed: ${cmd} ${args.join(" ")}`);
@@ -216,6 +266,7 @@ for (const [cmd, args, cwd] of [["cargo", ["build", "--quiet", "-p", "alligator-
 await sh(tmp, alligatorBin, "new", "project", "my-stack");
 for (const l of langs) await alligator("new", "service", `svc-${l}`, "--lang", l, "--lib", root);
 await alligator("new", "network", "prod");
+const keys = checkKeys();
 const results = await Promise.allSettled(langs.map(check));
 let failed = false;
 for (const [i, r] of results.entries()) {
@@ -237,7 +288,10 @@ if (!failed && langs.length > 1) {
 await sh(project, "git", "init", "--quiet");
 await sh(project, "git", "add", "--all");
 const files = (await sh(project, "git", "ls-files")).split("\n");
-const secret = files.filter((f) => /\.(seed|root)$|\/(held|tokens|invites|audit|revocations)\//.test(f));
+const secret = files.filter((f) => /\.(seed|root|key)$|\/(held|tokens|invites|audit|revocations)\//.test(f));
 equal("keys or data of a node in Git", secret.join(" "), "");
+const shown = files.filter((f) => f && keys.some((k) => readFileSync(join(project, f), "utf8").includes(k)));
+equal("files in Git with an appKey in them", shown.join(" "), "");
 console.log(`git   ok   ${files.length - 1} files, no key`);
+if (!failed) console.log(await checkClone(keys));
 process.exit(failed ? 1 : 0);

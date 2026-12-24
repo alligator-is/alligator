@@ -14,6 +14,7 @@ import {
 import { useOptionalService, useService, useStore } from "../shell/use-store.ts"
 import { useText } from "../shell/Shell.tsx"
 import { createStore } from "../core/store.ts"
+import { dhtWeakKey } from "../services/app-key.ts"
 import { dhtTile } from "../services/dht.ts"
 import { mainlineNotes, mainlineTile } from "../services/mainline.ts"
 import { clock } from "../services/overview.ts"
@@ -156,7 +157,7 @@ function NetworkCenter() {
 					{dht ? <Tile label={t("center.tile.dht")} value={t(dht.value)} hint={t(dht.hint, dht.params)} level={dht.level} /> : null}
 					{mainline ? <Tile label={t("center.tile.mainline")} value={t(mainline.value)} hint={t(mainline.hint, mainline.params)} level={mainline.level} /> : null}
 				</Tiles>
-				{mainlineNotes(status.mainline).map((n) => (
+				{[...(dhtWeakKey(status.dht) ? [{ key: "center.dht.weakKey", level: "warning" as const }] : []), ...mainlineNotes(status.mainline)].map((n) => (
 					<div key={n.key} className={styles.note} data-note={n.key}>
 						{n.level === "warning"
 							? <WarningRegular style={{ color: tokens.colorPaletteYellowForeground2, flexShrink: 0, marginTop: 2 }} />

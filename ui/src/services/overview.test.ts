@@ -36,6 +36,21 @@ test("warning: the DHT runs on another port than wanted", () => {
 	assert.deepEqual(w, [{ level: "warning", key: "overview.warn.dhtPort", params: { path: "n1", port: 4101, taken: 4100 }, about: { run: 1 } }])
 })
 
+test("warnings: a DHT with an app key that can be guessed, by its length or by a name in it", () => {
+	const named = (id: number, state: RunNode["state"], appKeyName: string | null) => ({ ...run(id, state), appKeyName })
+	const dht = (id: number, status: unknown) => ({ ...node(id, `p${id}`, "local"), status }) as NodeEntry
+	const weak = { "weak-key": true }
+	const w = warnings({
+		nodes: [dht(1, { dht: weak }), dht(2, { dht: { "weak-key": false } }), dht(3, { dht: weak, mainline: weak }), dht(4, {})],
+		run: [named(1, "running", "prod"), named(2, "running", null), named(3, "stopped", "prod")], roots: [], issued: [], now: 0,
+	})
+	assert.deepEqual(w, [
+		{ level: "warning", key: "overview.warn.keyName", params: { path: "n1", name: "prod" }, about: { run: 1 } },
+		{ level: "warning", key: "overview.warn.dhtKey", params: { to: "to1" }, about: { node: 1 } },
+		{ level: "warning", key: "overview.warn.mainlineKey", params: { to: "to3" }, about: { node: 3 } },
+	])
+})
+
 test("counts", () => {
 	const c = counts({ nodes: [node(1, "a", "local"), node(2, "b", "network")], run: [run(1, "running"), run(2, "stopped")], roots: [], issued: [entry("x", 10), entry("y", 1e15), entry("z", 1e15, 1)], now: 100 })
 	assert.deepEqual(c, { connected: 2, local: 1, network: 1, running: 1, started: 2, roots: 0, tokensActive: 1, tokensRevoked: 1 })
@@ -104,13 +119,11 @@ test("nicknames: set, cut, remove, kept in the settings", () => {
 	assert.deepEqual(createNicknameService(settings).names.get(), { p1: "Laptop" })
 })
 
-test("first network: paths with the folder's separator, a fresh app key", async () => {
-	const { firstNetworkPlan, joinPath, randomAppKey } = await import("./first-network.ts")
+test("first network: paths with the folder's separator", async () => {
+	const { firstNetworkPlan, joinPath } = await import("./first-network.ts")
 	assert.equal(joinPath("C:\\netz\\", "a"), "C:\\netz\\a")
 	assert.equal(joinPath("/home/x/netz", "a"), "/home/x/netz/a")
 	assert.deepEqual(firstNetworkPlan("C:\\n", "classic"), { root: "C:\\n\\root-classic.root", node: "C:\\n\\node-1", listen: ["/ip4/127.0.0.1/tcp/4100"] })
-	assert.equal(randomAppKey((b) => b.fill(171)), "ab".repeat(16))
-	assert.match(randomAppKey(), /^[0-9a-f]{32}$/)
 })
 
 test("passphrase: 5 groups of 5 without look-alikes, unbiased, long enough", async () => {

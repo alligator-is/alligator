@@ -6,6 +6,8 @@ Verschlüsseltes P2P-RPC: Knoten bieten APIs an, Rechte (Biscuit-Tokens) entsche
 aufrufen darf. Die Verschlüsselung gilt Ende zu Ende, hybrid gegen Quantencomputer, mit wenig
 Traffic. Umsetzung in TypeScript, Go und Rust.
 
+Alligator ist noch in Entwicklung, Fehler sind möglich.
+
 - `spec/SPEC.md` – Spezifikation (Entwurf); `spec/SPEC.en.md`, `.fr.md`, `.it.md`, `.es.md` sind Übersetzungen
 - `spec/PLANUNG.md` – Umsetzungsplan, Entscheidungen, Vorschläge
 - `spec/uebersicht.html` – Zusammenfassung zum Lesen
@@ -776,3 +778,11 @@ Phase 3b (Admin-API, Schritte in PLANUNG.md, Abschnitt 5b):
   Anleitungen, etwa `contacts.put`, `image.render`, die Gruppe `visitors`, der App-Key `my-network` und der
   Host `node.example.org`. Die Vektoren sind neu erzeugt; das Ticket im Beispiel ist dadurch 3 Zeichen
   kürzer. Auf dem Draht ändert sich nichts. SPEC 0.143.
+- Schritt AK, zufälliger App-Key (2026-12-24): Der `appKey` trennt Netze und verdeckt die Knoten, aber nur,
+  wenn ihn niemand errät. Er kann jetzt in einer eigenen Datei stehen (`appKeyFile` in `node.json`), die
+  nicht in Git gehört. Ein Knoten legt sie nie selbst an: Ein neuer Schlüssel wäre ein neues Netz.
+  `alligator new …` und `node init` machen einen zufälligen, in `app.key`; der Befehl zeigt nur den Pfad.
+  Fehlt die Datei nach `git clone`, entsteht für `dev` ein neuer, für jedes andere Netz sagt der Befehl,
+  woher sie kommt. Bei einem Schlüssel, den man erraten kann, warnt er. Die App startet solche Knoten und
+  warnt genauso, und die Anleitungen der Website arbeiten mit der Datei.
+  SPEC 0.144.

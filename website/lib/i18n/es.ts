@@ -207,7 +207,7 @@ export const es: Dict = {
 			method: { name: "Método", text: "Una función que un nodo ofrece por la red, con un nombre como `admin.status` o `greeter.hello`. Los tokens deciden quién puede llamarla." },
 			root: { name: "Root", text: "Tu clave maestra, cifrada con una frase de contraseña. Firma tokens, y los nodos que confían en ella los aceptan. Se queda contigo y nunca tiene que ir a un servidor." },
 			token: { name: "Token", text: "Un permiso firmado por el root: qué ID de par puede llamar a qué métodos y durante cuánto tiempo. Lo guarda como archivo quien llama, o como texto `alt1…`." },
-			appKey: { name: "App key", text: "Separa tu red de las demás: solo los nodos con la misma app key hablan entre sí; un token solo no basta." },
+			appKey: { name: "App key", text: "Separa tu red de las demás: solo los nodos con la misma app key hablan entre sí; un token solo no basta. Es aleatoria y está en `app.key`." },
 			peerId: { name: "ID de par", text: "El identificador de un nodo o dispositivo, calculado a partir de su clave secreta. Los derechos siempre pertenecen a un ID de par; una clave nueva es un ID de par nuevo." },
 			ticket: { name: "Ticket", text: "Un texto `alg1…` o código QR con el ID de par y las direcciones de un nodo: quién es y dónde encontrarlo. No contiene derechos." },
 			multiaddr: { name: "Multiaddr", text: "Una dirección escrita como ruta: `/ip4/127.0.0.1/tcp/4100` es la dirección IP 127.0.0.1 con el puerto TCP 4100. Un `/ws` al final significa WebSocket." },
@@ -226,7 +226,7 @@ export const es: Dict = {
 		steps: "Paso a paso",
 		test: "Pruébalo",
 		stop: "Detener y limpiar",
-		stopText: "Pulsa Ctrl+C en cada terminal que ejecuta un nodo. Las carpetas contienen secretos: `node.seed`, `*.root`, `admin.seed` y los archivos de tokens, y junto a cada node.json las carpetas que crea el nodo (`audit/`, `held/`, `revocations/`, `roots/`, `tokens/`). Nunca los subas al repositorio; un `.gitignore` para el proyecto:",
+		stopText: "Pulsa Ctrl+C en cada terminal que ejecuta un nodo. Las carpetas contienen secretos: `node.seed`, `app.key`, `*.root`, `admin.seed` y los archivos de tokens, y junto a cada node.json las carpetas que crea el nodo (`audit/`, `held/`, `revocations/`, `roots/`, `tokens/`). Nunca los subas al repositorio; un `.gitignore` para el proyecto:",
 		output: "Salida",
 		terminal: "Terminal {n}",
 		readOn: "Para saber más",
@@ -254,7 +254,7 @@ export const es: Dict = {
 					},
 					{
 						title: "Crear el nodo",
-						text: "`node init` escribe `node.seed` (la clave secreta del nodo), `node.json` (su configuración) y `access.datalog` (los derechos de los grupos). La app key separa tu red de las demás: solo los nodos con la misma app key pueden hablar entre sí.",
+						text: "`node init` escribe `node.seed` (la clave secreta del nodo), `node.json` (su configuración), `access.datalog` (los derechos de los grupos) y `app.key`. Este archivo contiene una app key aleatoria. Separa tu red de las demás: solo los nodos con la misma app key pueden hablar entre sí. Mantenla en secreto y dásela a los demás nodos de tu red con `--app-key-file`.",
 					},
 					{
 						title: "Ver node.json y comprobarlo",
@@ -284,7 +284,7 @@ export const es: Dict = {
 				test: [
 					{
 						title: "Llamar al nodo desde el segundo dispositivo",
-						text: "Por la red, con el ID de par y la dirección del ticket, el token y la app key:",
+						text: "Por la red, con el ID de par y la dirección del ticket, el token y la app key. En un segundo ordenador de verdad copias allí `app.key`.",
 					},
 					{
 						title: "Un método sin derecho se rechaza",
@@ -505,7 +505,7 @@ export const es: Dict = {
 					},
 					{
 						title: "Detrás de un router: un relay",
-						text: "Si el otro dispositivo no llega a tu servicio porque está detrás de un router, ayuda un relay: un nodo en un ordenador con dirección pública a través del cual ambos se conectan. `serve` lo activa. Con `guests` también pueden conectarse por poco tiempo los dispositivos sin derecho en el relay; entonces les basta la invitación. Cada conexión de este tipo termina tras 3 minutos o 256 KiB, y el relay transporta entonces también tráfico de desconocidos. Sin `guests` cada dispositivo necesita un token en el relay; si no, al aceptar se indica que el relay no deja pasar invitados.",
+						text: "Si el otro dispositivo no llega a tu servicio porque está detrás de un router, ayuda un relay: un nodo en un ordenador con dirección pública a través del cual ambos se conectan. `serve` lo activa. El relay pertenece a la misma red, por eso recibe el archivo `app.key`. Con `guests` también pueden conectarse por poco tiempo los dispositivos sin derecho en el relay; entonces les basta la invitación. Cada conexión de este tipo termina tras 3 minutos o 256 KiB, y el relay transporta entonces también tráfico de desconocidos. Sin `guests` cada dispositivo necesita un token en el relay; si no, al aceptar se indica que el relay no deja pasar invitados.",
 					},
 					{
 						title: "Registrar el servicio",
@@ -513,7 +513,7 @@ export const es: Dict = {
 					},
 					{
 						title: "Invitar a través del relay",
-						text: "Las invitaciones nuevas contienen ahora la dirección del relay. Omite aquí `--net` y `--device`: una invitación tiene como máximo 300 caracteres, y con la app key no queda sitio para esta dirección en el perfil `pq`. Por eso el otro dispositivo recibe la app key con `node init` y acepta después.",
+						text: "Las invitaciones nuevas contienen ahora la dirección del relay. Omite aquí `--net` y `--device`: una invitación tiene como máximo 300 caracteres, y con la app key no queda sitio para esta dirección en el perfil `pq`. Por eso el otro dispositivo recibe la app key con `node init` y acepta después. Para ello necesita el archivo `app.key`; envíalo solo por una vía segura.",
 					},
 				],
 				test: [
@@ -609,7 +609,7 @@ export const es: Dict = {
 				steps: [
 					{
 						title: "Crear una red para el servidor",
-						text: "La red `dev` es solo para tu equipo. Para el uso real creas otra, con su propio root y su propia frase de contraseña. Tu servicio recibe en ella enseguida sus ajustes; allí escucha en todas las direcciones y no solo en 127.0.0.1.",
+						text: "La red `dev` es solo para tu equipo. Para el uso real creas otra, con su propio root y su propia frase de contraseña. Tu servicio recibe en ella enseguida sus ajustes; allí escucha en todas las direcciones y no solo en 127.0.0.1. La app key de la red es aleatoria y está en `app.key`. Git no guarda este archivo: haz una copia de seguridad junto con el root.",
 					},
 					{
 						title: "Crear la imagen",
@@ -629,7 +629,7 @@ export const es: Dict = {
 					},
 					{
 						title: "Conectar",
-						text: "Copia `greeter.token` en la carpeta de quien llama. El Peer-ID está en la salida del contenedor. `node connect` recuerda ambos; después basta con el nombre del método.",
+						text: "Copia `greeter.token` y `networks/prod/app.key` en la carpeta de quien llama. El Peer-ID está en la salida del contenedor. `node connect` lo recuerda todo; después basta con el nombre del método.",
 					},
 					{
 						title: "Con Docker Compose",
@@ -637,7 +637,7 @@ export const es: Dict = {
 					},
 					{
 						title: "En el servidor real",
-						text: "Allí llevas la imagen (por ejemplo, mediante un registro) y la carpeta `networks/prod/greeter`. Abre el puerto 4100 en el cortafuegos y conéctate a la dirección del servidor en lugar de 127.0.0.1. El root se queda contigo.",
+						text: "Allí llevas la imagen (por ejemplo, mediante un registro) y la carpeta `networks/prod/greeter`, que también contiene la app key. Abre el puerto 4100 en el cortafuegos y conéctate a la dirección del servidor en lugar de 127.0.0.1. El root se queda contigo.",
 					},
 				],
 				test: [
@@ -663,7 +663,7 @@ export const es: Dict = {
 				notes: ["una dirección, un ID de par", "", "siguiente conexión", "puede llegar a otra instancia", "misma clave, misma respuesta"],
 				intro: "Todas las instancias comparten una clave. Desde fuera son, por tanto, un único nodo con un Peer-ID y una dirección, y Kubernetes puede iniciar y detener instancias como quiera. Esto va bien para servicios que no guardan nada, por ejemplo para convertir o calcular.",
 				needs: [
-					"El tutorial «Un servicio en Docker»: la red `prod`, la clave en `networks/prod/greeter` y el token de quien llama.",
+					"El tutorial «Un servicio en Docker»: la red `prod`, la clave en `networks/prod/greeter` y la carpeta de quien llama con el token y la app key.",
 					"Un clúster de Kubernetes de la versión 1.30 o posterior y `kubectl`. Para probar basta con el clúster de Docker Desktop.",
 				],
 				steps: [
@@ -677,7 +677,7 @@ export const es: Dict = {
 					},
 					{
 						title: "Guardar los ajustes y la clave",
-						text: "El secret contiene `node.json`, `access.datalog` y `node.seed`. Si más tarde cambias un archivo, vuelve a crearlo y reinicia las instancias con `kubectl rollout restart deployment/greeter`.",
+						text: "El secret contiene `node.json`, `access.datalog`, `app.key` y `node.seed`. Si más tarde cambias un archivo, vuelve a crearlo y reinicia las instancias con `kubectl rollout restart deployment/greeter`.",
 					},
 					{
 						title: "Escribir la descripción",
@@ -701,7 +701,7 @@ export const es: Dict = {
 					},
 					{
 						title: "Iniciar las instancias",
-						text: "No pongas `node.seed` en este secret; si no, todas tendrían la misma clave. Para saber si una instancia está lista comprueba solo el puerto, no la DHT, y deja `publishNotReadyAddresses: true` y `podManagementPolicy: Parallel`: si no, las instancias se esperan unas a otras en el primer inicio, en el peor de los casos para siempre. Con un token para `admin.`, `alligator node dht lookup <peer-id>` te muestra qué dirección indica la DHT.",
+						text: "No pongas `node.seed` en este secret; si no, todas tendrían la misma clave. `app.key` sí va en él, porque todas están en la misma red. Para saber si una instancia está lista comprueba solo el puerto, no la DHT, y deja `publishNotReadyAddresses: true` y `podManagementPolicy: Parallel`: si no, las instancias se esperan unas a otras en el primer inicio, en el peor de los casos para siempre. Con un token para `admin.`, `alligator node dht lookup <peer-id>` te muestra qué dirección indica la DHT.",
 					},
 					{
 						title: "Conviene saber",
@@ -711,7 +711,7 @@ export const es: Dict = {
 				test: [
 					{
 						title: "Llamar",
-						text: "Con el token del tutorial de Docker. El Peer-ID es el mismo que allí.",
+						text: "Con el token y la app key del tutorial de Docker. El Peer-ID es el mismo que allí.",
 					},
 					{
 						title: "Escalar a mano",
@@ -740,7 +740,7 @@ export const es: Dict = {
 						title: "Crear un servicio y un root",
 						text: "El programa que escribe `alligator new service` arranca un nodo. Aquí se ejecuta tres veces, cada vez con otros ajustes; la carpeta preparada `node` queda sin usar.",
 					},
-					{ title: "Crear tres nodos", text: "Mismo root, misma app key, una carpeta y un puerto cada uno." },
+					{ title: "Crear tres nodos", text: "Mismo root, una carpeta y un puerto cada uno. El primer nodo crea una app key aleatoria; los demás la reciben de su archivo `a/app.key`." },
 					{
 						title: "Activar los informes de carga",
 						text: "Añade `\"load\": true` en `a/node.json`, `b/node.json` y `c/node.json`. Sin eso, un nodo no informa de nada.",
@@ -792,7 +792,7 @@ export const es: Dict = {
 					},
 					{
 						title: "Crear el nodo",
-						text: "Un servicio en su propia carpeta, para que el servidor web nunca sirva `node.seed` ni el root. Los métodos vienen del ejemplo del repositorio.",
+						text: "Un servicio en su propia carpeta, para que el servidor web nunca sirva `node.seed` ni el root. Los métodos vienen del ejemplo del repositorio. `my-net` es la app key que ya está puesta en la página. El comando avisa de que se puede adivinar; para probar en tu ordenador basta.",
 					},
 					{
 						title: "Poner root, direcciones y origen",

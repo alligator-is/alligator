@@ -264,7 +264,11 @@ pub(crate) fn check_root_groups(
 #[derive(Debug, Clone, PartialEq)]
 pub struct NodeConfigFile {
     pub seed: String,
+    /// Key of the network (4). With `app_key_file` it is empty after `check_node_config`, which reads
+    /// no file; `load_node_config` puts it in.
     pub app_key: String,
+    /// Path of a file with the `appKey`; `None` = it is in `app_key`.
+    pub app_key_file: Option<String>,
     pub profile: String,
     pub listen: Vec<String>,
     /// Addresses of the own record (SPEC 2, 11.4), at most 16; `None` = the
@@ -381,7 +385,7 @@ impl NodeConfigFile {
             .zip(self.limits)
             .map(|(l, v)| (l.0.to_string(), json!(v)))
             .collect();
-        json!({"v": 1, "seed": self.seed, "appKey": self.app_key, "profile": self.profile,
+        json!({"v": 1, "seed": self.seed, "appKey": self.app_key, "appKeyFile": self.app_key_file, "profile": self.profile,
             "listen": self.listen, "announce": self.announce, "roots": self.roots.iter().map(RootEntry::to_json).collect::<Vec<_>>(), "mode": self.mode,
             "access": self.access, "limits": limits, "metadata": self.metadata,
             "local": match &self.local { None => J::Null, Some(None) => J::Bool(false),
@@ -422,10 +426,11 @@ pub(crate) const HW_CPU: [&str; 2] = ["cores", "score"];
 pub(crate) const HW_GPU: [&str; 3] = ["vram", "score", "api"];
 pub(crate) const HW_NET: [&str; 2] = ["up", "down"];
 
-pub(crate) const TOP_KEYS: [&str; 28] = [
+pub(crate) const TOP_KEYS: [&str; 29] = [
     "v",
     "seed",
     "appKey",
+    "appKeyFile",
     "profile",
     "listen",
     "announce",

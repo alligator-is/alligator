@@ -29,14 +29,15 @@ A node without own code:
 
 ```sh
 alligator root init --file my-net.root
-alligator node init --app-key my-net --listen /ip4/127.0.0.1/tcp/4100 --root my-net.root.id
+alligator node init --listen /ip4/127.0.0.1/tcp/4100 --root my-net.root.id     # a new network
 alligator run node.json
 alligator node methods --node node.json
 ```
 
 `alligator` without arguments lists all commands. The root key is encrypted with a passphrase
 (asked in the terminal or taken from `ALLIGATOR_PASSPHRASE`); never check in `*.root`,
-`node.seed` or token files.
+`app.key`, `node.seed` or token files. `app.key` holds the random `appKey` of the network: more nodes
+join it with `node init --app-key-file app.key`. Back it up together with the root.
 
 Step-by-step tutorials will follow on the website. Until then the
 [specification](https://github.com/alligator-is/alligator/blob/master/spec/SPEC.en.md) (English translation) describes nodes, rights

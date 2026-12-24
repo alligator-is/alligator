@@ -11,6 +11,9 @@ import (
 	"strings"
 )
 
+// maxAppKey: an appKey has at most this many bytes (4).
+const maxAppKey = 256
+
 // CheckNodeConfig checks a parsed node.json (json.Decoder with UseNumber).
 func CheckNodeConfig(raw any) (*NodeConfigFile, []ConfigIssue) {
 	var issues []ConfigIssue
@@ -49,9 +52,22 @@ func CheckNodeConfig(raw any) (*NodeConfigFile, []ConfigIssue) {
 	if okSeed && seed == "" {
 		add("seed", "format", "path of the seed file is empty")
 	}
-	appKey, okApp := str("appKey", true)
-	if okApp && (len(appKey) == 0 || len(appKey) > 256) {
+	// exactly one of appKey and appKeyFile (PLANUNG AK3)
+	appKey, okApp := str("appKey", false)
+	if okApp && (len(appKey) == 0 || len(appKey) > maxAppKey) {
 		add("appKey", "format", "appKey must be 1 to 256 bytes long")
+	}
+	var appKeyFile *string
+	keyFile, okFile := str("appKeyFile", false)
+	_, hasKey := obj["appKey"]
+	if _, hasFile := obj["appKeyFile"]; !hasKey && !hasFile {
+		add("appKey", "missing", "\"appKey\" or \"appKeyFile\" missing")
+	} else if okFile && keyFile == "" {
+		add("appKeyFile", "format", "path of the app key file is empty")
+	} else if okFile && hasKey {
+		add("appKeyFile", "conflict", "only one of \"appKey\" and \"appKeyFile\"")
+	} else if okFile {
+		appKeyFile = &keyFile
 	}
 	profile := "pq"
 	if p, ok := str("profile", false); ok {
@@ -427,7 +443,7 @@ func CheckNodeConfig(raw any) (*NodeConfigFile, []ConfigIssue) {
 	if len(issues) > 0 {
 		return nil, issues
 	}
-	return &NodeConfigFile{V: 1, Seed: seed, AppKey: appKey, Profile: profile, Listen: listen, Announce: announce, Roots: roots, Mode: mode, Access: access, Limits: limits, Metadata: metadata, Local: local, AdminRemote: adminRemote, TrustGroupsFrom: trustGroupsFrom, MDNS: mdns, Connect: connect, Peers: peers, Pkarr: pkarr, DHT: dht, Mainline: mainline, Load: load, Nat: nat, PortMapping: portMapping, Relay: relay, Hw: hw, Invite: invite, WS: ws, Proxy: proxy}, nil
+	return &NodeConfigFile{V: 1, Seed: seed, AppKey: appKey, AppKeyFile: appKeyFile, Profile: profile, Listen: listen, Announce: announce, Roots: roots, Mode: mode, Access: access, Limits: limits, Metadata: metadata, Local: local, AdminRemote: adminRemote, TrustGroupsFrom: trustGroupsFrom, MDNS: mdns, Connect: connect, Peers: peers, Pkarr: pkarr, DHT: dht, Mainline: mainline, Load: load, Nat: nat, PortMapping: portMapping, Relay: relay, Hw: hw, Invite: invite, WS: ws, Proxy: proxy}, nil
 }
 
 // parseMDNS reads "mdns": true (both), false or an object; missing entries and the

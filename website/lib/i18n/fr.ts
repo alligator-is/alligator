@@ -207,7 +207,7 @@ export const fr: Dict = {
 			method: { name: "Méthode", text: "Une fonction qu’un nœud offre sur le réseau, avec un nom comme `admin.status` ou `greeter.hello`. Les jetons décident qui peut l’appeler." },
 			root: { name: "Root", text: "Votre clé maîtresse, chiffrée par une phrase secrète. Elle signe les jetons, et les nœuds qui lui font confiance les acceptent. Elle reste chez vous et n’a jamais à aller sur un serveur." },
 			token: { name: "Jeton", text: "Une autorisation signée par le root : quel ID de pair peut appeler quelles méthodes, et pendant combien de temps. Gardé en fichier par celui qui appelle, ou en texte `alt1…`." },
-			appKey: { name: "Clé d’application", text: "Sépare votre réseau des autres : seuls les nœuds qui ont la même clé d’application se parlent ; un jeton seul ne suffit pas." },
+			appKey: { name: "Clé d’application", text: "Sépare votre réseau des autres : seuls les nœuds qui ont la même clé d’application se parlent ; un jeton seul ne suffit pas. Elle est aléatoire et se trouve dans `app.key`." },
 			peerId: { name: "ID de pair", text: "L’identifiant d’un nœud ou d’un appareil, calculé à partir de sa clé secrète. Les droits appartiennent toujours à un ID de pair ; une nouvelle clé, c’est un nouvel ID de pair." },
 			ticket: { name: "Ticket", text: "Un texte `alg1…` ou un code QR avec l’ID de pair et les adresses d’un nœud : qui il est et où le joindre. Il ne contient aucun droit." },
 			multiaddr: { name: "Multiaddr", text: "Une adresse écrite comme un chemin : `/ip4/127.0.0.1/tcp/4100` est l’adresse IP 127.0.0.1 avec le port TCP 4100. Un `/ws` à la fin signifie WebSocket." },
@@ -226,7 +226,7 @@ export const fr: Dict = {
 		steps: "Pas à pas",
 		test: "Essayer",
 		stop: "Arrêter et nettoyer",
-		stopText: "Appuyez sur Ctrl+C dans chaque terminal qui exécute un nœud. Les dossiers contiennent des secrets : `node.seed`, `*.root`, `admin.seed` et les fichiers de jetons, ainsi que, à côté de chaque node.json, les dossiers que le nœud crée (`audit/`, `held/`, `revocations/`, `roots/`, `tokens/`). Ne les versionnez jamais ; un `.gitignore` pour le projet :",
+		stopText: "Appuyez sur Ctrl+C dans chaque terminal qui exécute un nœud. Les dossiers contiennent des secrets : `node.seed`, `app.key`, `*.root`, `admin.seed` et les fichiers de jetons, ainsi que, à côté de chaque node.json, les dossiers que le nœud crée (`audit/`, `held/`, `revocations/`, `roots/`, `tokens/`). Ne les versionnez jamais ; un `.gitignore` pour le projet :",
 		output: "Sortie",
 		terminal: "Terminal {n}",
 		readOn: "Pour aller plus loin",
@@ -254,7 +254,7 @@ export const fr: Dict = {
 					},
 					{
 						title: "Créer le nœud",
-						text: "`node init` écrit `node.seed` (la clé secrète du nœud), `node.json` (ses réglages) et `access.datalog` (les droits des groupes). La clé d’application sépare votre réseau des autres : seuls les nœuds avec la même clé d’application peuvent se parler.",
+						text: "`node init` écrit `node.seed` (la clé secrète du nœud), `node.json` (ses réglages), `access.datalog` (les droits des groupes) et `app.key`. Ce fichier contient une clé d’application aléatoire. Elle sépare votre réseau des autres : seuls les nœuds avec la même clé d’application peuvent se parler. Gardez-la secrète et donnez-la aux autres nœuds de votre réseau avec `--app-key-file`.",
 					},
 					{
 						title: "Regarder node.json et le vérifier",
@@ -284,7 +284,7 @@ export const fr: Dict = {
 				test: [
 					{
 						title: "Appeler le nœud depuis le deuxième appareil",
-						text: "Par le réseau, avec l’ID de pair et l’adresse du ticket, le jeton et la clé d’application :",
+						text: "Par le réseau, avec l’ID de pair et l’adresse du ticket, le jeton et la clé d’application. Sur un vrai deuxième ordinateur, vous y copiez pour cela `app.key`.",
 					},
 					{
 						title: "Une méthode sans droit est refusée",
@@ -505,7 +505,7 @@ export const fr: Dict = {
 					},
 					{
 						title: "Derrière un routeur : un relais",
-						text: "Si l’autre appareil n’atteint pas votre service parce qu’il est derrière un routeur, un relais aide : un nœud sur un ordinateur avec une adresse publique, par lequel les deux se connectent. `serve` l’active. Avec `guests`, les appareils sans droit auprès du relais peuvent aussi se connecter brièvement ; l’invitation leur suffit alors. Chaque connexion de ce type se termine après 3 minutes ou 256 Kio, et le relais transporte alors aussi le trafic d’inconnus. Sans `guests`, chaque appareil a besoin d’un jeton auprès du relais, sinon l’acceptation indique que le relais ne laisse pas passer d’invités.",
+						text: "Si l’autre appareil n’atteint pas votre service parce qu’il est derrière un routeur, un relais aide : un nœud sur un ordinateur avec une adresse publique, par lequel les deux se connectent. `serve` l’active. Le relais fait partie du même réseau et reçoit donc le fichier `app.key`. Avec `guests`, les appareils sans droit auprès du relais peuvent aussi se connecter brièvement ; l’invitation leur suffit alors. Chaque connexion de ce type se termine après 3 minutes ou 256 Kio, et le relais transporte alors aussi le trafic d’inconnus. Sans `guests`, chaque appareil a besoin d’un jeton auprès du relais, sinon l’acceptation indique que le relais ne laisse pas passer d’invités.",
 					},
 					{
 						title: "Inscrire le service",
@@ -513,7 +513,7 @@ export const fr: Dict = {
 					},
 					{
 						title: "Inviter par le relais",
-						text: "Les nouvelles invitations contiennent maintenant l’adresse du relais. N’utilisez pas `--net` ni `--device` ici : une invitation a au plus 300 caractères, et avec la clé d’application il ne reste plus de place pour cette adresse dans le profil `pq`. L’autre appareil reçoit donc la clé d’application avec `node init` et accepte ensuite.",
+						text: "Les nouvelles invitations contiennent maintenant l’adresse du relais. N’utilisez pas `--net` ni `--device` ici : une invitation a au plus 300 caractères, et avec la clé d’application il ne reste plus de place pour cette adresse dans le profil `pq`. L’autre appareil reçoit donc la clé d’application avec `node init` et accepte ensuite. Il lui faut pour cela le fichier `app.key` ; ne l’envoyez que par une voie sûre.",
 					},
 				],
 				test: [
@@ -612,7 +612,7 @@ export const fr: Dict = {
 				steps: [
 					{
 						title: "Créer un réseau pour le serveur",
-						text: "Le réseau `dev` ne sert que sur votre ordinateur. Pour l’exploitation réelle, vous en créez un autre, avec son propre root et sa propre phrase secrète. Votre service y reçoit aussitôt ses réglages ; il y écoute sur toutes les adresses, et non plus seulement sur 127.0.0.1.",
+						text: "Le réseau `dev` ne sert que sur votre ordinateur. Pour l’exploitation réelle, vous en créez un autre, avec son propre root et sa propre phrase secrète. Votre service y reçoit aussitôt ses réglages ; il y écoute sur toutes les adresses, et non plus seulement sur 127.0.0.1. La clé d’application du réseau est aléatoire et se trouve dans `app.key`. Git ne prend pas ce fichier : sauvegardez-le avec le root.",
 					},
 					{
 						title: "Construire l’image",
@@ -632,7 +632,7 @@ export const fr: Dict = {
 					},
 					{
 						title: "Se connecter",
-						text: "Copiez `greeter.token` dans le dossier de l’appelant. L’identifiant de pair figure dans la sortie du conteneur. `node connect` retient les deux ; ensuite, le nom de la méthode suffit.",
+						text: "Copiez `greeter.token` et `networks/prod/app.key` dans le dossier de l’appelant. L’identifiant de pair figure dans la sortie du conteneur. `node connect` retient le tout ; ensuite, le nom de la méthode suffit.",
 					},
 					{
 						title: "Avec Docker Compose",
@@ -640,7 +640,7 @@ export const fr: Dict = {
 					},
 					{
 						title: "Sur le vrai serveur",
-						text: "Vous y apportez l’image (par exemple par un registre) et le dossier `networks/prod/greeter`. Ouvrez le port 4100 dans le pare-feu et connectez-vous à l’adresse du serveur au lieu de 127.0.0.1. Le root reste chez vous.",
+						text: "Vous y apportez l’image (par exemple par un registre) et le dossier `networks/prod/greeter`, qui contient aussi la clé d’application. Ouvrez le port 4100 dans le pare-feu et connectez-vous à l’adresse du serveur au lieu de 127.0.0.1. Le root reste chez vous.",
 					},
 				],
 				test: [
@@ -666,7 +666,7 @@ export const fr: Dict = {
 				notes: ["une adresse, un ID de pair", "", "connexion suivante", "peut arriver à une autre instance", "même clé, même réponse"],
 				intro: "Toutes les instances partagent une seule clé. De l’extérieur, elles forment donc un seul nœud avec un identifiant de pair et une adresse, et Kubernetes peut démarrer et arrêter des instances comme il veut. Cela convient aux services qui ne stockent rien eux-mêmes, par exemple pour convertir ou calculer.",
 				needs: [
-					"Le tutoriel « Un service dans Docker » : le réseau `prod`, la clé dans `networks/prod/greeter` et le token de l’appelant.",
+					"Le tutoriel « Un service dans Docker » : le réseau `prod`, la clé dans `networks/prod/greeter` et le dossier de l’appelant avec le token et la clé d’application.",
 					"Un cluster Kubernetes de version 1.30 ou plus récente et `kubectl`. Pour essayer, le cluster de Docker Desktop suffit.",
 				],
 				steps: [
@@ -680,7 +680,7 @@ export const fr: Dict = {
 					},
 					{
 						title: "Déposer les réglages et la clé",
-						text: "Le secret contient `node.json`, `access.datalog` et `node.seed`. Si vous modifiez un fichier plus tard, recréez-le et redémarrez les instances avec `kubectl rollout restart deployment/greeter`.",
+						text: "Le secret contient `node.json`, `access.datalog`, `app.key` et `node.seed`. Si vous modifiez un fichier plus tard, recréez-le et redémarrez les instances avec `kubectl rollout restart deployment/greeter`.",
 					},
 					{
 						title: "Écrire la description",
@@ -704,7 +704,7 @@ export const fr: Dict = {
 					},
 					{
 						title: "Démarrer les instances",
-						text: "Ne mettez pas `node.seed` dans ce secret, sinon toutes auraient la même clé. Pour savoir si une instance est prête, ne contrôlez que le port, pas la DHT, et gardez `publishNotReadyAddresses: true` et `podManagementPolicy: Parallel` : sinon les instances s’attendent mutuellement au premier démarrage, dans le pire des cas pour toujours. Avec un token pour `admin.`, `alligator node dht lookup <peer-id>` montre l’adresse que donne la DHT.",
+						text: "Ne mettez pas `node.seed` dans ce secret, sinon toutes auraient la même clé. `app.key` y a sa place, car toutes sont dans le même réseau. Pour savoir si une instance est prête, ne contrôlez que le port, pas la DHT, et gardez `publishNotReadyAddresses: true` et `podManagementPolicy: Parallel` : sinon les instances s’attendent mutuellement au premier démarrage, dans le pire des cas pour toujours. Avec un token pour `admin.`, `alligator node dht lookup <peer-id>` montre l’adresse que donne la DHT.",
 					},
 					{
 						title: "Bon à savoir",
@@ -714,7 +714,7 @@ export const fr: Dict = {
 				test: [
 					{
 						title: "Appeler",
-						text: "Avec le token du tutoriel Docker. L’identifiant de pair est le même que là-bas.",
+						text: "Avec le token et la clé d’application du tutoriel Docker. L’identifiant de pair est le même que là-bas.",
 					},
 					{
 						title: "Adapter à la main",
@@ -743,7 +743,7 @@ export const fr: Dict = {
 						title: "Créer un service et un root",
 						text: "Le programme écrit par `alligator new service` démarre un nœud. Ici, il tourne trois fois, chaque fois avec d’autres réglages ; le dossier préparé `node` reste inutilisé.",
 					},
-					{ title: "Créer trois nœuds", text: "Même root, même clé d’application, un dossier et un port chacun." },
+					{ title: "Créer trois nœuds", text: "Même root, un dossier et un port chacun. Le premier nœud crée une clé d’application aléatoire ; les autres la reçoivent de son fichier `a/app.key`." },
 					{
 						title: "Activer les rapports de charge",
 						text: "Ajoutez `\"load\": true` dans `a/node.json`, `b/node.json` et `c/node.json`. Sans cela, un nœud n’annonce rien.",
@@ -795,7 +795,7 @@ export const fr: Dict = {
 					},
 					{
 						title: "Créer le nœud",
-						text: "Un service dans son propre dossier, pour que le serveur web ne serve jamais `node.seed` ni le root. Les méthodes viennent de l’exemple du dépôt.",
+						text: "Un service dans son propre dossier, pour que le serveur web ne serve jamais `node.seed` ni le root. Les méthodes viennent de l’exemple du dépôt. `my-net` est la clé d’application déjà inscrite dans la page. La commande avertit qu’elle peut être devinée ; pour essayer sur votre ordinateur, elle suffit.",
 					},
 					{
 						title: "Indiquer le root, les adresses et l’origine",

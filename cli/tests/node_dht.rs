@@ -105,7 +105,12 @@ fn status(dir: &Path, lang: &str, at: &str) -> Vec<String> {
 
 /// The lines about this key in `node status`.
 fn status_of(key: &str, dir: &Path, lang: &str, at: &str) -> Vec<String> {
-    let (code, out, err) = run(dir, lang, &["node", "status", "--node", at]);
+    lines_of(key, dir, lang, &["node", "status", "--node", at])
+}
+
+/// The lines about this key in the output of a command.
+fn lines_of(key: &str, dir: &Path, lang: &str, args: &[&str]) -> Vec<String> {
+    let (code, out, err) = run(dir, lang, args);
     assert_eq!(code, 0, "{err}");
     let first = |l: &str| l.split(' ').next() == Some(key);
     let lines = out.lines().skip_while(|l| !first(l));
@@ -248,7 +253,9 @@ fn lookup_and_status() {
         of_b,
         [
             "client, connected, contacts: 1",
-            "servers with the own entry: 1"
+            "servers with the own entry: 1",
+            // appKey "test" (PLANUNG AK8)
+            "warning: the appKey has fewer than 20 characters and can be guessed. Then strangers see too which nodes there are and when they run; they cannot call anything. On one computer alone it is enough."
         ]
     );
     let of_a = status(dir, "de", "a");
@@ -272,6 +279,43 @@ fn lookup_and_status() {
     let (code, _, err) = lookup("en", "c", &a);
     assert_eq!(code, 1);
     assert!(err.contains("the DHT is off on this node"), "{err}");
+}
+
+/// `node config get` shows the settings of `node.json`, also where `node status` has a field of the
+/// same name with the state (PLANUNG BA14).
+#[test]
+fn config_get_shows_the_settings() {
+    let d = temp_dir();
+    let dir = d.0.as_path();
+    let setting = |key: &str, at: &str| -> J {
+        let lines = lines_of(key, dir, "en", &["node", "config", "get", "--node", at]);
+        assert_eq!(lines.len(), 1, "{key}: {lines:?}");
+        serde_json::from_str(&lines[0]).unwrap_or_else(|_| panic!("{key}: {lines:?}"))
+    };
+    // both off, as `node init` leaves them
+    let _a = start(dir, "a", json!({ "listen": [] }));
+    assert_eq!(setting("dht", "a")["on"], json!(false));
+    assert_eq!(setting("mainline", "a")["on"], json!(false));
+    assert_eq!(status(dir, "en", "a"), [""; 0]);
+
+    let bootstrap = [format!("/ip4/127.0.0.1/udp/{}", free_port())];
+    let mainline = [format!("127.0.0.1:{}", free_port())];
+    let on = json!({ "listen": ["/ip4/127.0.0.1/tcp/0"], "dht": { "bootstrap": bootstrap },
+        "mainline": { "bootstrap": mainline } });
+    let _b = start(dir, "b", on);
+    let dht = setting("dht", "b");
+    assert_eq!(dht["on"], json!(true));
+    assert_eq!(dht["bootstrap"], json!(bootstrap));
+    assert_eq!(dht["scope"], json!("public"));
+    let main = setting("mainline", "b");
+    assert_eq!(main["on"], json!(true));
+    assert_eq!(main["bootstrap"], json!(mainline));
+    // the state stays in plain words
+    assert!(status(dir, "en", "b")[0].starts_with("client, "));
+    assert_eq!(
+        status_of("mainline", dir, "en", "b")[1],
+        "nodes with the own entry: 0"
+    );
 }
 
 /// `"dht.verify"` with tokens as a user makes them; one node has none (SPEC 2.3).
