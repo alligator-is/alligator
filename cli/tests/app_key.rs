@@ -1,6 +1,8 @@
 //! The random `appKey` of a network in `app.key` (PLANUNG AK): made by `new` and `node init`, never
 //! shown, copied to every service, and what happens when the file is missing after `git clone`.
 
+mod common;
+
 use std::io::{BufRead, BufReader};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -20,14 +22,7 @@ impl Drop for Dir {
 fn temp_dir() -> Dir {
     let mut b = [0u8; 4];
     getrandom::fill(&mut b).unwrap();
-    // The usual folder under macOS is so long that the socket of a node in a project does not
-    // fit (103 characters, PLANUNG CI16).
-    let base = if cfg!(unix) {
-        PathBuf::from("/tmp")
-    } else {
-        std::env::temp_dir()
-    };
-    let d = base.join(format!("al-key-{}", hex::encode(b)));
+    let d = common::base().join(format!("al-key-{}", hex::encode(b)));
     std::fs::create_dir_all(d.join("work")).unwrap();
     Dir(d)
 }
@@ -91,6 +86,7 @@ fn is_random(k: &str) -> bool {
 
 /// A free port and no mDNS: tests run side by side and stay on this computer.
 fn quiet(node_json: &Path) {
+    common::socket_fits_macos(node_json);
     let mut j = json(node_json);
     j["listen"] = serde_json::json!(["/ip4/127.0.0.1/tcp/0"]);
     j["mdns"] = false.into();

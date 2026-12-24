@@ -7,15 +7,36 @@ use serde_json::Value as J;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-fn temp_dir(name: &str) -> PathBuf {
-    // The usual folder under macOS is so long that the socket of a node in a project does not
-    // fit (103 characters, PLANUNG CI16).
-    let base = if cfg!(unix) {
-        PathBuf::from("/tmp")
-    } else {
+/// The folder for the tests under `os`: the usual one under macOS is so long that the socket of a
+/// node in a project does not fit (103 bytes, PLANUNG CI16, AK22).
+fn base(os: &str) -> PathBuf {
+    if os == "windows" {
         std::env::temp_dir()
+    } else {
+        PathBuf::from("/tmp")
+    }
+}
+
+/// Fails on every system when the socket of a node in `dir` had no place under macOS.
+fn socket_fits_macos(dir: &Path) {
+    let root = if base("macos") == Path::new("/tmp") {
+        "/private/tmp/"
+    } else {
+        "/private/var/folders/xx/123456789012345678901234567890/T/"
     };
-    let d = base.join(format!("alligator-ui-{name}-{}", std::process::id()));
+    let socket = dir.join("node.sock");
+    let below = socket.strip_prefix(base(std::env::consts::OS)).unwrap();
+    let len = root.len() + below.as_os_str().len();
+    let max = alligator::local::socket_path_max("macos");
+    assert!(
+        len <= max,
+        "{}: {len} characters under macOS, at most {max}",
+        below.display()
+    );
+}
+
+fn temp_dir(name: &str) -> PathBuf {
+    let d = base(std::env::consts::OS).join(format!("alligator-ui-{name}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&d);
     std::fs::create_dir_all(&d).unwrap();
     d
@@ -31,6 +52,7 @@ fn repo() -> PathBuf {
 
 /// A new node on 127.0.0.1 with a free port and without mDNS (no firewall prompt).
 fn new_node(dir: &Path) -> String {
+    socket_fits_macos(dir);
     let path = node_init(&InitInput {
         dir: dir.to_string_lossy().to_string(),
         app_key: "ui-test".into(),

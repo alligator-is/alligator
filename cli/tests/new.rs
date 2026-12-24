@@ -1,6 +1,8 @@
 //! `alligator new project|network|service` (PLANUNG PN1): files, ports, roots and errors.
 //! That the created services build, pass their tests and answer calls: `interop/new.ts`.
 
+mod common;
+
 use std::io::{BufRead, BufReader};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -23,7 +25,7 @@ impl Drop for Dir {
 fn temp_dir() -> Dir {
     let mut b = [0u8; 4];
     getrandom::fill(&mut b).unwrap();
-    let d = std::env::temp_dir().join(format!("al-new-{}", hex::encode(b)));
+    let d = common::base().join(format!("al-new-{}", hex::encode(b)));
     std::fs::create_dir_all(d.join("work")).unwrap();
     Dir(d)
 }
@@ -401,7 +403,7 @@ fn run_says_when_the_key_is_new() {
         (first, String::from_utf8_lossy(&o.stderr).into_owned())
     };
     let (first, err) = start();
-    assert!(first.starts_with("node running: b"), "{first}");
+    assert!(first.starts_with("node running: b"), "{first}{err}");
     assert!(err.contains("new key created"), "{err}");
     let (second, err) = start();
     assert_eq!(second, first, "the same peer ID");

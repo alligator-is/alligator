@@ -3,6 +3,8 @@
 //! (SA6, SA7). That services from `alligator new` really call each other after `allow` and no
 //! longer after `deny`: `interop/new.ts`.
 
+mod common;
+
 use std::net::TcpListener;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -66,14 +68,7 @@ fn error(d: &Dir, args: &[&str]) -> String {
 fn project() -> (Dir, PathBuf) {
     let mut b = [0u8; 4];
     getrandom::fill(&mut b).unwrap();
-    // The usual folder under macOS is so long that the socket of a node in a project does not
-    // fit (103 characters, PLANUNG CI16).
-    let base = if cfg!(target_os = "macos") {
-        PathBuf::from("/tmp")
-    } else {
-        std::env::temp_dir()
-    };
-    let d = base.join(format!("al-allow-{}", hex::encode(b)));
+    let d = common::base().join(format!("al-allow-{}", hex::encode(b)));
     std::fs::create_dir_all(d.join("work")).unwrap();
     let d = Dir(d);
     ok(&d, "", &["new", "project", "stack"]);
@@ -136,9 +131,9 @@ async fn start(net: &Path, service: &str) -> RunningNode {
         methods: vec![hello],
         ..Default::default()
     };
-    run_node(&net.join(service).join("node.json"), opts)
-        .await
-        .unwrap()
+    let path = net.join(service).join("node.json");
+    common::socket_fits_macos(&path);
+    run_node(&path, opts).await.unwrap()
 }
 
 #[tokio::test(flavor = "multi_thread")]
