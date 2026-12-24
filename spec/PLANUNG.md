@@ -6028,7 +6028,8 @@ Entscheid des Nutzers: ein Repository (Monorepo), daraus mehrere Pakete. Bis der
     - Post-Quanten: der hybride Handshake mit ML-KEM-768 (SPEC 4.1) und die Siegel der Roots mit ML-DSA-65;
     - Noise: die eigene Umsetzung in TypeScript, dazu der Zugriff auf die Split-Schlüssel in Rust (`snow`, `risky-raw-split`).
     - Vorschlag, noch nicht entschieden: auch die verdeckten Schlüssel der DHT (4d.0), weil das ebenfalls eigener Kryptocode ist.
-    - Offen: wer prüft, Kosten und Termin; ob die Bedingung schon für Vorabversionen (`2.0.0-alpha.1`, `--tag next`) gilt oder erst für 2.0.0.
+    - Entschieden 2026-12-24 vom Nutzer: Eine Alpha darf vorher erscheinen, mit deutlichem Hinweis (PUB2). Die Bedingung gilt ab der Beta.
+    - Offen: wer prüft, Kosten und Termin.
   - Abläufe für Prüfen und Veröffentlichen über GitHub Actions (CI1); mit Trusted Publishing braucht es für npm und crates.io kein Token auf dem Rechner.
 
 ### PUB2 Erste Vorabversion (geplant 2026-12-24, noch nicht umgesetzt)
@@ -6037,7 +6038,7 @@ Entscheid des Nutzers: ein Repository (Monorepo), daraus mehrere Pakete. Bis der
 
 Geprüft 2026-12-24: Das reicht für die Pakete. Die Links aus den READMEs auf npm und crates.io (`/en/start/`, `/en/examples/…`, `/en/api/`) und das `go-import` unter `/go/` antworten schon. Wer einem dieser Links folgt, landet also auf den Seiten der Vorschau, ohne über `/` zu gehen.
 
-**Vorschlag für die Stufen** (offen, bis der Nutzer zustimmt):
+**Stufen** (vom Nutzer angenommen 2026-12-24):
 
 | Stufe | Version (npm, Crates / Go) | Bedeutung |
 |---|---|---|
@@ -6045,7 +6046,7 @@ Geprüft 2026-12-24: Das reicht für die Pakete. Die Links aus den READMEs auf n
 | Beta | `2.0.0-beta.1` / `go/v0.1.0-beta.1` | Nach der externen Prüfung (PUB1). Das Format auf der Leitung steht fest, es kommen nur noch Korrekturen. |
 | Fertig | `2.0.0` / `go/v0.1.0` | `latest` auf npm, Website mit Impressum. |
 
-Offen: ob die Alpha schon vor der externen Prüfung erscheinen darf (Frage aus PUB1).
+**Entscheid des Nutzers 2026-12-24:** Die Alpha darf vor der externen Prüfung erscheinen, mit dem Hinweis „nicht extern geprüft, nicht für den echten Betrieb“. Beta und 2.0.0 erst danach.
 
 **Vorbereiten** (ohne etwas zu veröffentlichen):
 
