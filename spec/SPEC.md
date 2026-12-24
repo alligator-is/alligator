@@ -1,4 +1,4 @@
-# Alligator v2 – Protokoll-Spezifikation (Entwurf 0.142)
+# Alligator v2 – Protokoll-Spezifikation (Entwurf 0.QQQ)
 
 Ziel: sicheres Peer-to-Peer-RPC mit **minimalem Traffic**, nativ implementierbar in
 Rust, Go und JS/TS ohne FFI. Nachfolger von Alligator 1.x (secret-handshake +
@@ -286,8 +286,8 @@ Kompatibilität mit den bisherigen Alligator-Schlüsseln und -Adressen ist **kei
     höchstens 16 Adressen und jede eine gültige Multiaddr wie im Record,
     `static-ek` nur im Profil `pq` und passend zur Peer-ID. Ohne `static-ek` sind die
     CBOR-Bytes höchstens 1024 Byte lang (mit `static-ek` abzüglich 1187, wie beim Record).
-  - Größe (Seed 1, eine IPv4- und eine DNS-Adresse): `classic` 118 Zeichen, `pq` 172,
-    `pq` mit `static-ek` 2 072; nur die Peer-ID 65 bzw. 119.
+  - Größe (Seed 1, eine IPv4- und eine DNS-Adresse): `classic` 115 Zeichen, `pq` 169,
+    `pq` mit `static-ek` 2 068; nur die Peer-ID 65 bzw. 119.
   - **QR-Code**: Das Ticket SOLL in Großbuchstaben im Alphanumerik-Modus codiert werden
     (`ALG1`, A–Z, 2–7; 5,5 statt 8 Bit pro Zeichen) und ohne `static-ek`. Dann reicht
     Version 5 bzw. 7 (Fehlerkorrektur M); mit `static-ek` wäre es Version 31. Den
@@ -1991,12 +1991,12 @@ eines Dienstes ab, und ein Aufruf einer solchen ID ohne definierte Methode gibt 
   ab. Alle anderen Namen, z. B. `load`, `load.datei` oder `nodes.liste`, sind frei.
   Ein **Gateway**, das Methoden anderer Knoten weiterreicht, gibt deren
   Anwendungsmethoden unter demselben Namen weiter; `admin.*` und `node.*` eines anderen
-  Knotens nur unter einem eigenen Vorsatz wie `lager-1/node.load.get`, denn unter dem
+  Knotens nur unter einem eigenen Vorsatz wie `storage-1/node.load.get`, denn unter dem
   bloßen Namen antwortet immer der Gateway selbst (z. B. mit seiner eigenen Last). Tun
   gleichnamige Anwendungsmethoden zweier gebündelter Knoten Verschiedenes, gibt er sie
   ebenfalls mit Vorsatz weiter; tun sie dasselbe, unter einem Namen und verteilt (13.5).
   **Ein Name ist kein Herkunftsnachweis** (0.65): Jeder Knoten kann eine Methode
-  `lager-1/node.load.get` oder `bild.rendern` anbieten. Wer antwortet, steht nur über die
+  `storage-1/node.load.get` oder `image.render` anbieten. Wer antwortet, steht nur über die
   Peer-ID fest (Noise, 4); welchen Knoten ein Aufrufer vertraut, regeln Roots und Tokens
   (8, 8.10). Bei der Lastverteilung wählt der Aufrufer deshalb nur unter Anbietern, die er
   zulässt: eine feste Liste oder Gruppen unter `must`, die ein Token eines eigenen Roots
@@ -2177,7 +2177,7 @@ Gruppen- oder Identitätsdatenbanken mehr.
 |----------------------------|--------------------------------------------------------|
 | `holder(hex:…)`            | **Pflicht.** Peer-ID (34 bzw. 68 Byte, Abschnitt 1), an die das Token gebunden ist |
 | `right("echo")`            | erlaubt genau diese Methode                            |
-| `right_prefix("kontakte.")` | erlaubt alle Methoden mit diesem Präfix (`""` = alle)  |
+| `right_prefix("contacts.")` | erlaubt alle Methoden mit diesem Präfix (`""` = alle)  |
 | `group("admins")`          | Mitgliedschaft in einer Gruppe (Rechte siehe 8.4)      |
 
 Ablauf als Check im Authority-Block:
@@ -2320,13 +2320,13 @@ nur Lesezugriff braucht:
 
 ```
 check if method($m), {"echo", "lb.addrs"}.contains($m)
-      or method("kontakte.put"), arg(0, $k), {hex:…, hex:…}.contains($k);
+      or method("contacts.put"), arg(0, $k), {hex:…, hex:…}.contains($k);
 check if time($t), $t < 2026-12-21T00:00:00Z;
 ```
 
 Mehrere `check if` gelten alle gleichzeitig. Alternativen werden mit `or` innerhalb
 eines Checks geschrieben. Im Beispiel sind `echo` und `lb.addrs` erlaubt, außerdem
-`kontakte.put` mit einem der beiden Schlüssel, und das nur bis zum 21.12.2026.
+`contacts.put` mit einem der beiden Schlüssel, und das nur bis zum 21.12.2026.
 Mengen werden mit `{…}` geschrieben, nicht mit `[…]` (8.2).
 
 Das Token bleibt an denselben Holder gebunden. Eine **Weitergabe an einen anderen
@@ -2463,13 +2463,13 @@ check if time($t), $t < 2027-06-30T00:00:00Z;
 Knoten N konfiguriert lokal:
 
 ```
-group_prefix("admins", "kontakte.");
+group_prefix("admins", "contacts.");
 group_right("admins", "lb.addrs");
 ```
 
-A ruft `kontakte.put` bei N auf. Daraufhin setzt N `peer(hex:ed017a3f…c901)`,
-`method("kontakte.put")` und `time(…)`. Die 4. Policy greift: A hat `holder` und
-`group("admins")`, und `"kontakte.put"` beginnt mit `"kontakte."`. Der Ablauf-Check ist
+A ruft `contacts.put` bei N auf. Daraufhin setzt N `peer(hex:ed017a3f…c901)`,
+`method("contacts.put")` und `time(…)`. Die 4. Policy greift: A hat `holder` und
+`group("admins")`, und `"contacts.put"` beginnt mit `"contacts."`. Der Ablauf-Check ist
 erfüllt, also ist der Aufruf **erlaubt**.
 
 Als Ablauf, wenn A zum ersten Mal mit N verbunden ist (Übertragung nach 8.7):
@@ -2480,10 +2480,10 @@ Root                                 A                                    N
 │── Token für A ────────────────────▶│                                    │  (offline, z. B. mit einer Einladung)
 │                                    │── HELLO_I mit token-ref ──────────▶│  (kennt das Token noch nicht)
 │                                    │◀──────────────────────── HELLO_R ──│
-│                                    │── CALL kontakte.put […] ──────────▶│  (stellt den Aufruf zurück, bis das Token geprüft ist)
+│                                    │── CALL contacts.put […] ──────────▶│  (stellt den Aufruf zurück, bis das Token geprüft ist)
 │                                    │◀──────── CALL $token [token-ref] ──│
 │                                    │── DONE Token ─────────────────────▶│  (prüft Root, Widerruf, Siegel und holder)
-│                                    │◀───────────────────────── DONE … ──│  (erlaubt über group_prefix("admins", "kontakte."))
+│                                    │◀───────────────────────── DONE … ──│  (erlaubt über group_prefix("admins", "contacts."))
                                   ┄┄┄ nächste Verbindung ┄┄┄
 │                                    │── HELLO_I mit token-ref ──────────▶│  (kennt das Token schon: 17 Byte statt des Tokens)
 ```
@@ -2612,7 +2612,7 @@ eigene Peer-ID ausstellen. Deshalb sind Roots im Profil `pq` hybrid.
 
 Ein Knoten KANN einem Root, dem er vertraut, einen **Bereich** geben: welche Methoden
 dessen Tokens direkt erlauben und welche Gruppen sie bestätigen. So kann ein
-Rechenzentrum nur `rechnen.*` freigeben und seine Server als `zone:ch` bestätigen, ein
+Rechenzentrum nur `compute.*` freigeben und seine Server als `zone:ch` bestätigen, ein
 Partner nur Mitglieder von `org:partner`. Der Bereich ist rein lokal: Tokens, Protokoll
 und Protokollversion bleiben, wie sie sind, und verschiedene Knoten dürfen denselben Root
 verschieden beschränken. Seit 0.96 sind damit auch die Roots mit Bereich aus 0.82 (der
@@ -2683,12 +2683,12 @@ Beispiel (Knoten einer Klinik):
 ```json
 "roots": [
   "ed01…eigener",
-  {"id": "ed01…rz", "scope": {"prefixes": ["rechnen."], "groups": ["zone:ch"]}},
+  {"id": "ed01…rz", "scope": {"prefixes": ["compute."], "groups": ["zone:ch"]}},
   {"id": "ed01…partner", "scope": {"prefixes": [], "groups": ["org:partner"]}}
 ]
 ```
 
-Ein Token des Rechenzentrums mit `right_prefix("")` erlaubt direkt nur `rechnen.*`; ein
+Ein Token des Rechenzentrums mit `right_prefix("")` erlaubt direkt nur `compute.*`; ein
 Token des Partners mit `group("admins")` bringt nichts, mit `group("zone:ch")` bestätigt
 es keine Zone, mit `group("org:partner")` bekommt es die Rechte, die `access.datalog`
 `org:partner` gibt, außer `admin.*`; keines der beiden erreicht `admin.roots.*` oder
@@ -3395,7 +3395,7 @@ bleibt die Prüfung nach diesem Abschnitt.
 {
   "v": 1,
   "seed": "node.seed",
-  "appKey": "mein-netz",
+  "appKey": "my-network",
   "profile": "pq",
   "listen": ["/ip4/0.0.0.0/tcp/4100"],
   "roots": ["bqkam…"],
@@ -4249,7 +4249,7 @@ zentralen Load-Balancer.
   unbekannte Ressourcen in `important` werden übersprungen, unbekannte Schlüssel auf
   oberster Ebene überlesen. Ein falscher Typ bei einem bekannten Schlüssel bleibt ein
   Fehler. So lassen sich z. B. Gruppen als Bedarf ohne neue Protokollversion ergänzen. Die Anwendung KANN den
-  Bedarf beim Aufruf überschreiben (z. B. `call("bild.rendern", args, {important: ["gpu"]})`).
+  Bedarf beim Aufruf überschreiben (z. B. `call("image.render", args, {important: ["gpu"]})`).
   Die Form aus 0.8, `{? "cpu": 0..100, ? "ram": MB, ? "net": KB/s}`, bleibt gültig und
   bedeutet dasselbe wie `{"should": {"cpu": {"free": …}, "ram": …, "net": {"up": …}}}`.
 
@@ -4257,11 +4257,11 @@ zentralen Load-Balancer.
 
   | Peer-Art | Beispiel-Methode | `needs` |
   |---|---|---|
-  | Grafik / KI | `bild.rendern` | `{"must": {"gpu": {"vram": 8192, "api": ["cuda", "vulkan"]}}, "important": ["gpu"]}` |
-  | Rechnen | `video.kodieren` | `{"should": {"cpu": {"cores": 8}}, "important": ["cpu"]}` |
-  | Speicher / Cache | `cache.suchen` | `{"must": {"ram": 16384}, "important": ["ram"]}` |
-  | Netz / Dateien | `datei.hochladen` | `{"should": {"net": {"up": 10000}}, "important": ["net"]}` |
-  | Alles zusammen | `simulation.starten` | `{"must": {"gpu": {"vram": 4096}, "ram": 32768}, "important": ["gpu", "cpu", "ram"]}` |
+  | Grafik / KI | `image.render` | `{"must": {"gpu": {"vram": 8192, "api": ["cuda", "vulkan"]}}, "important": ["gpu"]}` |
+  | Rechnen | `video.encode` | `{"should": {"cpu": {"cores": 8}}, "important": ["cpu"]}` |
+  | Speicher / Cache | `cache.find` | `{"must": {"ram": 16384}, "important": ["ram"]}` |
+  | Netz / Dateien | `file.upload` | `{"should": {"net": {"up": 10000}}, "important": ["net"]}` |
+  | Alles zusammen | `simulation.start` | `{"must": {"gpu": {"vram": 4096}, "ram": 32768}, "important": ["gpu", "cpu", "ram"]}` |
   | Klein und schnell | `status` | kein `needs` |
 
 - **Gruppen und Zonen** (0.95, PLANUNG 4e.6): Ein verteilter Aufruf KANN nur an Anbieter
@@ -4925,8 +4925,8 @@ Im Code geprüft (Phase 3, Schritt 3.6, 2026-12-20):
 
 Abnahme Phase 3 (PLANUNG 5.3, 2026-12-20, Profil `classic`, `interop/run.ts`):
 - Beispiel aus 8.9 in allen 9 Kombinationen: Token mit `group("admins")`, `right("echo")`
-  und Ablauf, beim Knoten `group_prefix("admins", "kontakte.")` und
-  `group_right("admins", "lb.addrs")`; `kontakte.put`, `lb.addrs` und `echo` erlaubt,
+  und Ablauf, beim Knoten `group_prefix("admins", "contacts.")` und
+  `group_right("admins", "lb.addrs")`; `contacts.put`, `lb.addrs` und `echo` erlaubt,
   `callback` 403.
 - Token mit `!=` (Blockversion 6): jeder Server lehnt es mit `precheck:version` ab
   (8.2), gibt kein Manifest und schließt nach der Frist; im Audit-Log aller drei
@@ -5230,7 +5230,7 @@ andern, Rust mit Optimierung.
 Im Code geprüft (Phase 4c, Schritt 4c.6b, 0.94, 2026-12-22), in TS, Go und Rust je mit
 eigenen Tests (`invite-devices.test.ts`, `invite_devices_test.go`,
 `rust/tests/invite_devices.rs`) und über Kreuz, je Profil mit drei Knoten H, L und B:
-- H lädt L mit `device` ein: beide haben den Root des anderen mit Bereich `gaeste` in
+- H lädt L mit `device` ein: beide haben den Root des anderen mit Bereich `visitors` in
   `roots` und das andere Gerät in `invites/devices`; `admin.invites.devices` zeigt es.
 - H lädt B ein (`mutual`, 1 h): `anywhere` ist ohne Angabe gesetzt, B bekommt `devices`
   mit L und schreibt es in `.from`; B ruft mit H's Token auch bei L auf.
@@ -5259,7 +5259,7 @@ und über Kreuz:
   auch mit `token-ref`; ein falsches Argument `400` `[? token-ref]`; B erneuert noch nicht.
 - Mit A's Einlösung im letzten Drittel (15 von 60 Minuten übrig) und B's Uhr 45 Minuten
   vor erneuert B von selbst über die offene Verbindung: das alte Token ist samt `.root`
-  und `.from` aus `held/` weg, das neue hat die Gruppe `gaeste` und eine Frist von gut
+  und `.from` aus `held/` weg, das neue hat die Gruppe `visitors` und eine Frist von gut
   einer Stunde, der Datensatz bei A hat zwei Tokens. Gleich danach kein zweiter Versuch.
   Über eine neue Verbindung mit dem neuen Token geht echo.
 - Ein fremdes Token (anderer Root, bei A zugelassen): `403` `no redemption`.
@@ -5494,7 +5494,7 @@ Im Code geprüft (Bereich je Root, 0.96, 2026-12-22):
   Hinweis; die laufende App ist nicht von Hand geprüft.
 - Interop: Server in TS, Go und Rust mit einem Partner-Root mit Bereich als einzigem Root,
   Beispiel aus 8.9 von jedem Client: mit allen Präfixen und der Gruppe erlaubt, ohne
-  `echo` scheitert `echo`, ohne die Gruppe scheitert `kontakte.put`, gleich in allen neun
+  `echo` scheitert `echo`, ohne die Gruppe scheitert `contacts.put`, gleich in allen neun
   Paaren (`interop/run.ts`); verteilter Aufruf `zone:ch` in allen drei Sprachen: ein
   fremder Root mit Bereich `zone:us` bestätigt kein `zone:ch`, mit `zone:ch` schon
   (`interop/balance.ts`).

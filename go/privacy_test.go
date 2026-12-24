@@ -39,7 +39,7 @@ func TestPrivacyExportDelete(t *testing.T) {
 	admin := NewAdmin(n.Identity.PeerID, ProfileClassic, 0, n.RPC.Audit, time.Now())
 	methods := []ServiceMethod{
 		{Name: "echo", ID: 8, Handler: func(_ context.Context, c Request) (any, error) { return c.Args[0], nil }},
-		{Name: "kontakte.put", ID: 9, Handler: func(context.Context, Request) (any, error) { return nil, nil }},
+		{Name: "contacts.put", ID: 9, Handler: func(context.Context, Request) (any, error) { return nil, nil }},
 	}
 	methods = append(methods, AdminMethods(admin, AdminIDs)...)
 	methods = append(methods, AdminWriteMethods(n, AdminWriteIDs)...)
@@ -63,7 +63,7 @@ func TestPrivacyExportDelete(t *testing.T) {
 	if c := callCode(x, "echo", "hi"); c != 0 {
 		t.Fatal(c)
 	}
-	if c := callCode(x, "kontakte.put"); c != CodeForbidden {
+	if c := callCode(x, "contacts.put"); c != CodeForbidden {
 		t.Fatal(c)
 	}
 	adm := dialSeed(t, tn, svc, seedOf(4), []TokenBundle{nodeToken(t, seedOf(7), peerOf(4), `right_prefix("admin.");`)})
@@ -88,7 +88,7 @@ func TestPrivacyExportDelete(t *testing.T) {
 	last := uint64(0)
 	for _, v := range log {
 		a := v.([]any)
-		if a[1] == "forbidden" && a[4] == "kontakte.put" {
+		if a[1] == "forbidden" && a[4] == "contacts.put" {
 			forbidden = true
 		}
 		last = max(last, a[0].(uint64))

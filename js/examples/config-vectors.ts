@@ -11,7 +11,7 @@ import { accessCode, checkNodeConfig, createIdentity, createRoot, parseAccess, p
 const pq7 = rootIdText(createRoot(new Uint8Array(32).fill(7), "pq").rootId);
 const pq9 = rootIdText(createRoot(new Uint8Array(32).fill(9), "pq").rootId);
 const classic7 = rootIdText(createRoot(new Uint8Array(32).fill(7), "classic").rootId);
-const min = { v: 1, seed: "node.seed", appKey: "mein-netz" };
+const min = { v: 1, seed: "node.seed", appKey: "my-network" };
 const relayId = peerIdText(createIdentity(new Uint8Array(32).fill(5), "classic").peerId);
 // kept peers (PLANUNG VM9): peer IDs in text form and a ticket with one address
 const keepId = (b: number) => peerIdText(createIdentity(new Uint8Array(32).fill(b), "classic").peerId);
@@ -24,10 +24,10 @@ const dhtContacts = (n: number) => Array.from({ length: n }, (_, i) => `/ip4/203
 
 const nodeCases: Array<[string, unknown]> = [
 	["minimal", min],
-	["complete", { ...min, profile: "pq", listen: ["/ip4/0.0.0.0/tcp/4100", "/ip6/::/tcp/4100", "/dns4/knoten.example.org/tcp/443"], roots: [pq7, pq9], mode: "open", access: "access.datalog", limits: { tokenSize: 8192, idleTimeoutS: 0, handlerTimeoutS: 0, datalogTimeMs: 10 }, metadata: 0, local: "admin.sock", adminRemote: true, mdns: false, pkarr: ["https://relay.example.org", "http://127.0.0.1:6881/"], announce: ["/dns4/knoten.example.org/tcp/443", "/ip6/2001:db8::1/tcp/4100"] }],
+	["complete", { ...min, profile: "pq", listen: ["/ip4/0.0.0.0/tcp/4100", "/ip6/::/tcp/4100", "/dns4/node.example.org/tcp/443"], roots: [pq7, pq9], mode: "open", access: "access.datalog", limits: { tokenSize: 8192, idleTimeoutS: 0, handlerTimeoutS: 0, datalogTimeMs: 10 }, metadata: 0, local: "admin.sock", adminRemote: true, mdns: false, pkarr: ["https://relay.example.org", "http://127.0.0.1:6881/"], announce: ["/dns4/node.example.org/tcp/443", "/ip6/2001:db8::1/tcp/4100"] }],
 	["classic with both kinds of roots", { ...min, profile: "classic", roots: [classic7, pq7] }],
 	["root in upper case becomes lower case", { ...min, roots: [pq7.toUpperCase()] }],
-	["1.0 and 1e3 are integers", '{"v": 1.0, "seed": "node.seed", "appKey": "mein-netz", "limits": {"connections": 1e3, "handshakes": 6.4e1}}'],
+	["1.0 and 1e3 are integers", '{"v": 1.0, "seed": "node.seed", "appKey": "my-network", "limits": {"connections": 1e3, "handshakes": 6.4e1}}'],
 	["access null", { ...min, access: null }],
 	["IPv6 with IPv4 at the end", { ...min, listen: ["/ip6/::ffff:10.0.0.1/tcp/0", "/ip6/fe80:0:0:0:0:0:0:1/tcp/65535"] }],
 	["not an object", [1, 2]],
@@ -39,7 +39,7 @@ const nodeCases: Array<[string, unknown]> = [
 	["appKey empty", { ...min, appKey: "" }],
 	["appKey too long", { ...min, appKey: "ä".repeat(129) }],
 	["wrong profile", { ...min, profile: "PQ" }],
-	["wrong mode", { ...min, mode: "offen" }],
+	["wrong mode", { ...min, mode: "public" }],
 	["listen not an array", { ...min, listen: "/ip4/0.0.0.0/tcp/1" }],
 	["announce null", { ...min, announce: null }],
 	["announce empty", { ...min, announce: [] }],
@@ -67,7 +67,7 @@ const nodeCases: Array<[string, unknown]> = [
 	["access wrong type and empty", { ...min, access: 5 }],
 	["access empty", { ...min, access: "" }],
 	["adminRemote not a bool", { ...min, adminRemote: "ja" }],
-	["roots with scope (BR1)", { ...min, roots: [pq7, { id: pq9.toUpperCase(), scope: { prefixes: ["rechnen.", "admin.status"], groups: ["org:partner", "zone:ch"] } }] }],
+	["roots with scope (BR1)", { ...min, roots: [pq7, { id: pq9.toUpperCase(), scope: { prefixes: ["compute.", "admin.status"], groups: ["org:partner", "zone:ch"] } }] }],
 	["roots: object without scope is unrestricted", { ...min, roots: [{ id: pq7 }, { id: pq9, scope: null }] }],
 	["roots: scope with groups only", { ...min, roots: [{ id: pq7, scope: { groups: ["org:partner"] } }] }],
 	["roots: scope with empty lists", { ...min, roots: [{ id: pq7, scope: { prefixes: [], groups: [] } }] }],
@@ -116,7 +116,7 @@ const nodeCases: Array<[string, unknown]> = [
 	["connect punch wrong", { ...min, connect: { punch: "nein" } }],
 	["connect keep empty", { ...min, connect: { keep: [] } }],
 	["connect keep not a list", { ...min, connect: { keep: keepId(8) } }],
-	["connect keep entries wrong", { ...min, connect: { keep: [8, "kein-peer", "alg1xyz", ""] } }],
+	["connect keep entries wrong", { ...min, connect: { keep: [8, "no-peer", "alg1xyz", ""] } }],
 	["connect keep twice", { ...min, connect: { keep: [keepId(8), keepId(9), keepId(8)] } }],
 	["connect keep ticket and peer ID twice", { ...min, connect: { keep: [keepTicket, keepId(6)] } }],
 	["connect keep too many", { ...min, connect: { keep: Array.from({ length: 17 }, (_, i) => keepId(20 + i)) } }],
@@ -127,11 +127,11 @@ const nodeCases: Array<[string, unknown]> = [
 	["peers empty", { ...min, peers: {} }],
 	["peers null", { ...min, peers: null }],
 	["peers as list", { ...min, peers: [keepId(8)] }],
-	["peers entries wrong", { ...min, peers: { a: 8, b: "kein-peer", c: "alg1xyz", d: "", e: null } }],
+	["peers entries wrong", { ...min, peers: { a: 8, b: "no-peer", c: "alg1xyz", d: "", e: null } }],
 	["peers names wrong", { ...min, peers: { "": keepId(8), "a b": keepId(8), "grün": keepId(8), "a/b": 8, ["x".repeat(65)]: keepId(8) } }],
 	["peers with the longest name", { ...min, peers: { ["x".repeat(64)]: keepId(8) } }],
 	["peers two names for one peer", { ...min, peers: { a: keepId(6), b: keepTicket } }],
-	["peers names that JavaScript objects have", `{"v": 1, "seed": "node.seed", "appKey": "mein-netz", "peers": {"__proto__": "${keepId(8)}", "constructor": "${keepId(9)}"}}`],
+	["peers names that JavaScript objects have", `{"v": 1, "seed": "node.seed", "appKey": "my-network", "peers": {"__proto__": "${keepId(8)}", "constructor": "${keepId(9)}"}}`],
 	["peers too many", { ...min, peers: Object.fromEntries(Array.from({ length: 65 }, (_, i) => [`p${i}`, keepId(8)])) }],
 	["peers sixty-four", { ...min, peers: Object.fromEntries(Array.from({ length: 64 }, (_, i) => [`p${i}`, keepId(8)])) }],
 	["holds", { ...min, limits: { holds: 0 } }],
@@ -225,11 +225,11 @@ const nodeCases: Array<[string, unknown]> = [
 	["relay use too many", { ...min, relay: { use: [relayA, relayB, relayA.replace("443", "444"), relayA.replace("443", "445"), relayA.replace("443", "446")] } }],
 	["relay use not a list", { ...min, relay: { use: relayA } }],
 	["hw not an object", { ...min, hw: [1] }],
-	["hw with unknown keys", { ...min, hw: { cpu: { cores: 4, smt: true }, disk: 512, gpu: [{ vram: 1, score: 100, api: [], modell: "x" }], net: { up: 1, down: 2, mtu: 1500 } } }],
+	["hw with unknown keys", { ...min, hw: { cpu: { cores: 4, smt: true }, disk: 512, gpu: [{ vram: 1, score: 100, api: [], model: "x" }], net: { up: 1, down: 2, mtu: 1500 } } }],
 	["hw score not 25 times a power of two", { ...min, hw: { cpu: { score: 150 } } }],
 	["hw net without down", { ...min, hw: { net: { up: 1000 } } }],
 	["hw ram negative", { ...min, hw: { ram: -1 } }],
-	["listen with WebSocket (3.1)", { ...min, listen: ["/ip4/0.0.0.0/tcp/4100", "/ip4/0.0.0.0/tcp/4101/ws", "/ip6/::/tcp/443/tls/ws/http-path/alligator", "/dns/knoten.example.org/tcp/8443/wss"], ws: { tls: { cert: "tls/cert.pem", key: "tls/key.pem" } } }],
+	["listen with WebSocket (3.1)", { ...min, listen: ["/ip4/0.0.0.0/tcp/4100", "/ip4/0.0.0.0/tcp/4101/ws", "/ip6/::/tcp/443/tls/ws/http-path/alligator", "/dns/node.example.org/tcp/8443/wss"], ws: { tls: { cert: "tls/cert.pem", key: "tls/key.pem" } } }],
 	["listen /tls/ws without ws.tls", { ...min, listen: ["/ip4/0.0.0.0/tcp/80/ws", "/ip4/0.0.0.0/tcp/443/tls/ws", "/ip4/0.0.0.0/tcp/444/wss/http-path/a"] }],
 	["listen WebSocket wrong", { ...min, listen: ["/ip4/0.0.0.0/tcp/1/tls", "/ip4/0.0.0.0/ws", "/ip4/0.0.0.0/tcp/1/ws/http-path/%2Fa", `/ip4/0.0.0.0/tcp/1/ws/alg-relay/${relayId}`, "/unix/tmp/x/ws"] }],
 	["ws complete", { ...min, ws: { origins: ["https://app.example.org", "http://localhost:5173", "http://127.0.0.1:8080", "https://[::1]:8443"], trustedProxies: ["127.0.0.1", "10.0.0.0/8", "::1", "fd00::/8"], tls: { cert: "cert.pem", key: "key.pem" } } }],
@@ -261,8 +261,8 @@ const nodeCases: Array<[string, unknown]> = [
 
 const accessCases: Array<[string, string]> = [
 	["empty", ""],
-	["example from SPEC 8.9", 'group_prefix("admins", "kontakte.");\ngroup_right("admins", "lb.addrs");\n'],
-	["comments and whitespace", '// Admins\r\n  group_right ( "admins" ,"echo" ) ; // Echo\n\n\tgroup_prefix("alle", "");'],
+	["example from SPEC 8.9", 'group_prefix("admins", "contacts.");\ngroup_right("admins", "lb.addrs");\n'],
+	["comments and whitespace", '// Admins\r\n  group_right ( "admins" ,"echo" ) ; // Echo\n\n\tgroup_prefix("all", "");'],
 	["slash and colon in the name", 'group_right("ops", "a/b:c-d_e.f");'],
 	["other fact", 'right("echo");'],
 	["rule", 'group_right($g, "x") <- group($g);'],

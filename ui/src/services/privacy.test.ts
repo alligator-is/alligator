@@ -16,7 +16,7 @@ test("IDs in text and values are hidden", () => {
 })
 
 test("secrets: dots and the length only", () => {
-	assert.equal(maskSecret("geheim"), "•••••• (6)")
+	assert.equal(maskSecret("secret"), "•••••• (6)")
 	assert.equal(maskSecret(""), "")
 })
 

@@ -35,7 +35,7 @@ fn node_dir(name: &str, b: u8, profile: &str, extra: &str) -> PathBuf {
     .unwrap();
     std::fs::write(
         dir.join("access.datalog"),
-        "group_right(\"gaeste\", \"echo\");\n",
+        "group_right(\"visitors\", \"echo\");\n",
     )
     .unwrap();
     std::fs::write(
@@ -73,7 +73,7 @@ fn hs(profile: Profile, b: u8, remote: &PeerId) -> HandshakeConfig<'static> {
 fn new_invite(dir: &Path, peer: &PeerId, addr: &str) -> String {
     let port = addr.rsplit(':').next().unwrap();
     let cfg = InviteConfig {
-        groups: vec!["gaeste".into()],
+        groups: vec!["visitors".into()],
         confirm: false,
     };
     let host = InviteHost {
@@ -84,7 +84,7 @@ fn new_invite(dir: &Path, peer: &PeerId, addr: &str) -> String {
     };
     let ma = parse_multiaddr(&format!("/ip4/127.0.0.1/tcp/{port}")).unwrap();
     let c = InviteCreate {
-        groups: vec!["gaeste".into()],
+        groups: vec!["visitors".into()],
         valid_s: Some(3600),
         ..InviteCreate::default()
     };
@@ -101,7 +101,7 @@ async fn renew_last_third_same_groups_revoke_both() {
             "node.sock".into()
         };
         let extra = format!(
-            r#", "invite": {{"groups": ["gaeste"]}}, "roots": ["{}"], "local": {}"#,
+            r#", "invite": {{"groups": ["visitors"]}}, "roots": ["{}"], "local": {}"#,
             root_id_text(&other.root_id),
             serde_json::Value::String(local.clone())
         );
@@ -165,7 +165,7 @@ async fn renew_last_third_same_groups_revoke_both() {
             assert!(b_dir.join("held").join(format!("{new}{ext}")).exists());
         }
         let info = inspect_token(&held[0].token, &acc.root_id).unwrap();
-        assert!(info.blocks[0].code.contains("group(\"gaeste\")"));
+        assert!(info.blocks[0].code.contains("group(\"visitors\")"));
         assert!(token_expiry(&info).unwrap() > (now_s() + 3500) as i64);
         assert_eq!(load_invite_records(&a_dir)[0].redeemed[0].tokens.len(), 2);
         // B again at once: no second attempt within the hour
@@ -181,7 +181,7 @@ async fn renew_last_third_same_groups_revoke_both() {
         let c = create_identity(seed(3), profile).unwrap();
         let g = InviteGrant {
             holder: c.peer_id.0.clone(),
-            groups: vec!["gaeste".into()],
+            groups: vec!["visitors".into()],
             node: None,
             valid_s: 3600,
         };

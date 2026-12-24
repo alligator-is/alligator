@@ -233,10 +233,10 @@ function Wizard() {
 		<div className={styles.form}>
 			<Body1>{t("wizard.restoreIntro")}</Body1>
 			<Field label={t("wizard.restoreFrom")} required>
-				<PathInput kind="folder" value={from} placeholder={"E:\\…\\mein-netz"} onChange={(_, d) => setFrom(d.value)} onPick={setFrom} />
+				<PathInput kind="folder" value={from} placeholder={"E:\\…\\my-network"} onChange={(_, d) => setFrom(d.value)} onPick={setFrom} />
 			</Field>
 			<Field label={t("wizard.restoreTo")} hint={toChosen ? undefined : t("wizard.restoreToHint")} required>
-				<PathInput kind="folder" value={to} placeholder={"C:\\…\\mein-netz"}
+				<PathInput kind="folder" value={to} placeholder={"C:\\…\\my-network"}
 					onChange={(_, d) => { setTo(d.value); setToChosen(d.value.trim() !== "") }}
 					onPick={(p) => { setTo(p); setToChosen(true) }} />
 			</Field>
@@ -247,7 +247,7 @@ function Wizard() {
 		<div className={styles.form}>
 			<Body1>{t("wizard.intro")}</Body1>
 			<Field label={t("wizard.dir")} required>
-				<PathInput kind="folder" value={dir} placeholder={"C:\\…\\mein-netz"} onChange={(_, d) => setDir(d.value)} onPick={setDir} />
+				<PathInput kind="folder" value={dir} placeholder={"C:\\…\\my-network"} onChange={(_, d) => setDir(d.value)} onPick={setDir} />
 			</Field>
 			<Field label={t("signing.passphrase")} required
 				hint={own ? t("wizard.passOwnHint") : t("wizard.passHint")}

@@ -83,7 +83,7 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	server := alligator.HandshakeConfig{Profile: alligator.ProfilePQ, AppKey: "beispiel", Seed: seed(2)}
+	server := alligator.HandshakeConfig{Profile: alligator.ProfilePQ, AppKey: "example", Seed: seed(2)}
 	go alligator.ServeListener(ctx, ln, service(), alligator.NodeConfig{
 		Accept: alligator.AcceptConfig{Handshake: server},
 		RPC:    alligator.RPCConfig{OnHandlerError: func(m string, err error) { log.Printf("handler %s: %v", m, err) }},
@@ -94,7 +94,7 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	cfg := alligator.HandshakeConfig{Profile: alligator.ProfilePQ, AppKey: "beispiel", Seed: seed(1), Remote: id.PeerID}
+	cfg := alligator.HandshakeConfig{Profile: alligator.ProfilePQ, AppKey: "example", Seed: seed(1), Remote: id.PeerID}
 	// Without ManifestHash: hash of the empty manifest, the caller offers nothing (SPEC 7).
 	sc, err := alligator.DialHello(ctx, "tcp", ln.Addr().String(), cfg, alligator.Hello{})
 	if err != nil {

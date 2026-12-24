@@ -45,7 +45,7 @@ async function start(t: T, dir: string) {
 	const admin = createAdmin({ peerId: n.identity.peerId, profile: "classic", level: 0, audit: n.rpc.audit });
 	const service = createService([
 		{ name: "echo", id: 8, handler: (c) => c.args[0] ?? null },
-		{ name: "kontakte.put", id: 9, handler: () => null },
+		{ name: "contacts.put", id: 9, handler: () => null },
 		...adminMethods(admin),
 		...adminWriteMethods(n),
 		...adminInviteMethods(n, admin),
@@ -117,12 +117,12 @@ test("changes take effect immediately and persist after restart", async (t) => {
 	const s = await start(t, dir);
 	const admin = await dial(t, s, [await token(1, { prefixes: ["admin."], rights: ["admin.roots.add", "admin.roots.ls", "admin.roots.remove", "admin.config.set"] })], 1);
 
-	// Group: a token with group("ops") gets kontakte.put immediately
+	// Group: a token with group("ops") gets contacts.put immediately
 	const member = await dial(t, s, [await token(3, { groups: ["ops"] })], 3);
-	assert.equal(await code(member, "kontakte.put", []), CODE.forbidden);
-	assert.equal(await invokeName(admin, "admin.groups.set", ["ops", ["echo"], ["kontakte."]]), null);
-	assert.equal(await code(member, "kontakte.put", []), 0);
-	assert.deepEqual(await invokeName(admin, "admin.groups.ls", []), [["ops", ["echo"], ["kontakte."]]]);
+	assert.equal(await code(member, "contacts.put", []), CODE.forbidden);
+	assert.equal(await invokeName(admin, "admin.groups.set", ["ops", ["echo"], ["contacts."]]), null);
+	assert.equal(await code(member, "contacts.put", []), 0);
+	assert.deepEqual(await invokeName(admin, "admin.groups.ls", []), [["ops", ["echo"], ["contacts."]]]);
 	assert.equal(await code(admin, "admin.groups.set", ["ops", [], []]), CODE.badRequest);
 	assert.equal(await code(admin, "admin.groups.set", ["o\"ps", ["echo"], []]), CODE.badRequest);
 
@@ -182,14 +182,14 @@ test("changes take effect immediately and persist after restart", async (t) => {
 	s.stop();
 	const again = await start(t, dir);
 	const a2 = await dial(t, again, [await token(1, { prefixes: ["admin."], rights: ["admin.roots.ls"] })], 1);
-	assert.deepEqual(await invokeName(a2, "admin.groups.ls", []), [["ops", ["echo"], ["kontakte."]]]);
+	assert.deepEqual(await invokeName(a2, "admin.groups.ls", []), [["ops", ["echo"], ["contacts."]]]);
 	assert.deepEqual(await invokeName(a2, "admin.roots.ls", []), [root.rootId, root9.rootId]);
 	assert.deepEqual(await invokeName(a2, "admin.tokens.ls", []), [tokenRef(own.token)]);
 	assert.deepEqual(again.n.rpc.tokens!.map((b) => [...b.token]), [[...own.token]], "own tokens go into the call layer");
 	assert.equal(((await invokeName(a2, "admin.config.get", [])) as { limits: { admissionS: number } }).limits.admissionS, 2);
 	// Revocation retained: the token no longer admits the peer, after admissionS (2 s) the connection is closed
 	assert.equal(await code(await dial(t, again, [victim], 5), "echo", ["c"]), CODE.connectionLost, "revocation persists");
-	assert.equal(await code(await dial(t, again, [await token(3, { groups: ["ops"] })], 3), "kontakte.put", []), 0);
+	assert.equal(await code(await dial(t, again, [await token(3, { groups: ["ops"] })], 3), "contacts.put", []), 0);
 	assert.ok(existsSync(join(dir, "held")));
 	assert.equal(await invokeName(a2, "admin.tokens.remove", [tokenRef(own.token)]), null);
 	assert.deepEqual(await invokeName(a2, "admin.tokens.ls", []), []);
@@ -206,9 +206,9 @@ test("scopes of roots (PLANUNG BR10): set, remove, 404, 400, add keeps an existi
 	const info = (await invokeName(admin, "admin.roots.info", [])) as Array<{ id: Uint8Array; scope?: Value }>;
 	const want = [rootIdText(root.rootId), id9].sort().map((id) => (id === id9 ? { id, scope: { prefixes: ["echo"], groups: ["ops"] } } : { id }));
 	assert.deepEqual(JSON.parse(JSON.stringify(info.map((x) => ({ ...x, id: rootIdText(x.id) })))), want);
-	const nine = await dial(t, s, [await token(4, { rights: ["echo", "kontakte.put", "admin.status"] }, root9)], 4);
+	const nine = await dial(t, s, [await token(4, { rights: ["echo", "contacts.put", "admin.status"] }, root9)], 4);
 	assert.equal(await code(nine, "echo", ["x"]), 0);
-	assert.equal(await code(nine, "kontakte.put", []), CODE.forbidden, "outside the scope");
+	assert.equal(await code(nine, "contacts.put", []), CODE.forbidden, "outside the scope");
 	// a restricted root never reaches takeover methods, even with a prefix that covers them (BR6)
 	assert.equal(await invokeName(admin, "admin.roots.scope", [root9.rootId, { prefixes: ["admin.", "echo"] }]), null);
 	const boss = await dial(t, s, [await token(6, { rights: ["admin.roots.scope", "admin.status"] }, root9)], 6);
@@ -216,10 +216,10 @@ test("scopes of roots (PLANUNG BR10): set, remove, 404, 400, add keeps an existi
 	assert.equal(await code(boss, "admin.roots.scope", [root9.rootId, null]), CODE.forbidden);
 	// unrestricted again
 	assert.equal(await invokeName(admin, "admin.roots.scope", [root9.rootId, null]), null);
-	assert.equal(await code(nine, "kontakte.put", []), 0);
+	assert.equal(await code(nine, "contacts.put", []), 0);
 	// add on an existing root changes nothing (no silent widening or narrowing)
 	assert.equal(await invokeName(admin, "admin.roots.add", [root9.rootId, null, { prefixes: [] }]), null);
-	assert.equal(await code(nine, "kontakte.put", []), 0);
+	assert.equal(await code(nine, "contacts.put", []), 0);
 	assert.equal(await code(admin, "admin.roots.scope", [createRoot(seed(11), "classic").rootId, null]), CODE.notFound);
 	assert.equal(await code(admin, "admin.roots.scope", [root9.rootId, { prefixes: ["a b"] }]), CODE.badRequest);
 	assert.equal(await code(admin, "admin.roots.scope", [root9.rootId, { prefixes: [], maxDays: 7 }]), CODE.badRequest);
@@ -240,7 +240,7 @@ test("roots with only group rights (PLANUNG ZB1): groups for every method except
 	const dir = nodeDir(t, { adminRemote: true });
 	const s = await start(t, dir);
 	const admin = await dial(t, s, [await token(1, { prefixes: ["admin."], rights: ["admin.roots.add", "admin.roots.info", "admin.roots.scope", "admin.roots.remove"] })], 1);
-	assert.equal(await invokeName(admin, "admin.groups.set", ["ops", ["echo"], ["kontakte."]]), null);
+	assert.equal(await invokeName(admin, "admin.groups.set", ["ops", ["echo"], ["contacts."]]), null);
 	assert.equal(await invokeName(admin, "admin.groups.set", ["adm", [], ["admin."]]), null);
 	assert.equal(await invokeName(admin, "admin.groups.set", ["other", ["echo"], []]), null);
 	const id9 = rootIdText(root9.rootId);
@@ -253,10 +253,10 @@ test("roots with only group rights (PLANUNG ZB1): groups for every method except
 	const scoped = (groups: string[]) => [rootIdText(root.rootId), id9].sort().map((id) => (id === id9 ? { id, scope: { prefixes: [], groups } } : { id }));
 	assert.deepEqual(plainInfo(await invokeName(admin, "admin.roots.info", [])), scoped(["ops", "adm"]));
 
-	// ops grants echo and kontakte.*; adm maps to admin., which group rights never reach
+	// ops grants echo and contacts.*; adm maps to admin., which group rights never reach
 	const member = await dial(t, s, [await token(4, { groups: ["ops", "adm", "other"], prefixes: [""], rights: ["echo"] }, root9)], 4);
 	assert.equal(await code(member, "echo", ["x"]), 0);
-	assert.equal(await code(member, "kontakte.put", []), 0);
+	assert.equal(await code(member, "contacts.put", []), 0);
 	assert.equal(await code(member, "admin.status", []), CODE.forbidden);
 	assert.equal(await code(member, "admin.roots.info", []), CODE.forbidden);
 	// right and right_prefix grant nothing without prefixes in the scope
@@ -265,7 +265,7 @@ test("roots with only group rights (PLANUNG ZB1): groups for every method except
 
 	// A new scope replaces the old one at once: other alone is outside, so echo only via other
 	assert.equal(await invokeName(admin, "admin.roots.scope", [root9.rootId, { groups: ["other"] }]), null);
-	assert.equal(await code(member, "kontakte.put", []), CODE.forbidden);
+	assert.equal(await code(member, "contacts.put", []), CODE.forbidden);
 	assert.equal(await code(member, "echo", ["z"]), 0);
 	const cfg = JSON.parse(readFileSync(join(dir, "node.json"), "utf8")) as { roots: unknown[] };
 	assert.deepEqual(cfg.roots, [rootIdText(root.rootId), { id: id9, scope: { prefixes: [], groups: ["other"] } }]);
@@ -276,7 +276,7 @@ test("roots with only group rights (PLANUNG ZB1): groups for every method except
 	const a2 = await dial(t, again, [await token(1, { prefixes: ["admin."], rights: ["admin.roots.info", "admin.roots.ls", "admin.roots.remove"] })], 1);
 	assert.deepEqual(plainInfo(await invokeName(a2, "admin.roots.info", [])), scoped(["other"]));
 	const m2 = await dial(t, again, [await token(4, { groups: ["ops", "other"] }, root9)], 4);
-	assert.equal(await code(m2, "kontakte.put", []), CODE.forbidden);
+	assert.equal(await code(m2, "contacts.put", []), CODE.forbidden);
 	assert.equal(await code(m2, "echo", ["w"]), 0);
 	assert.equal(await invokeName(a2, "admin.roots.remove", [root9.rootId]), null);
 	assert.deepEqual(await invokeName(a2, "admin.roots.ls", []), [root.rootId]);
@@ -353,12 +353,12 @@ test("invitations at A: root, create, ls without code, remove, restart, scope an
 
 	// Tokens of the invitation root are valid in the scope of invite.groups only (EL3)
 	await invokeName(a2, "admin.groups.set", ["chat", ["echo"], []]);
-	await invokeName(a2, "admin.groups.set", ["other", [], ["kontakte."]]);
+	await invokeName(a2, "admin.groups.set", ["other", [], ["contacts."]]);
 	const nowS = Math.floor(Date.now() / 1000);
 	const tb = await issueInviteToken(again.n.inviteRoot!, { holder: peerOf(4), groups: ["chat", "other"], node: again.peerId, validS: 3600 }, nowS);
 	const b = await dial(t, again, [tb], 4);
 	assert.equal(await code(b, "echo", ["x"]), 0);
-	assert.equal(await code(b, "kontakte.put", []), CODE.forbidden);
+	assert.equal(await code(b, "contacts.put", []), CODE.forbidden);
 	// Node check: a token for another node grants nothing here
 	const other = await issueInviteToken(again.n.inviteRoot!, { holder: peerOf(5), groups: ["chat"], node: peerOf(9), validS: 3600 }, nowS);
 	assert.equal(await code(await dial(t, again, [other], 5), "echo", ["y"]), CODE.forbidden);

@@ -44,9 +44,9 @@ function nodeDir(t: T, b: number, profile: Profile): { dir: string; local: strin
 	const dir = mkdtempSync(join(tmpdir(), "alligator-devices-"));
 	t.after(() => rmSync(dir, { recursive: true, force: true, maxRetries: 5 }));
 	writeFileSync(join(dir, "node.seed"), toHex(seed(b)) + "\n");
-	writeFileSync(join(dir, "access.datalog"), 'group_right("gaeste", "echo");\n');
+	writeFileSync(join(dir, "access.datalog"), 'group_right("visitors", "echo");\n');
 	const local = process.platform === "win32" ? `${LOCAL_PIPE_PREFIX}devices-${randomBytes(6).toString("hex")}` : join(dir, "node.sock");
-	const cfg = { v: 1, seed: "node.seed", appKey: "test", profile, listen: ["/ip4/127.0.0.1/tcp/0"], mdns: false, local, access: "access.datalog", invite: { groups: ["gaeste"] }, limits: { datalogTimeMs: 1000, admissionS: 1 } };
+	const cfg = { v: 1, seed: "node.seed", appKey: "test", profile, listen: ["/ip4/127.0.0.1/tcp/0"], mdns: false, local, access: "access.datalog", invite: { groups: ["visitors"] }, limits: { datalogTimeMs: 1000, admissionS: 1 } };
 	writeFileSync(join(dir, "node.json"), JSON.stringify(cfg));
 	return { dir, local };
 }
@@ -60,7 +60,7 @@ async function start(t: T, d: { dir: string; local: string }): Promise<Node> {
 const maOf = (n: RunningNode) => parseMultiaddr(`/ip4/127.0.0.1/tcp/${n.addresses[0]!.split(":").at(-1)}`);
 
 function inviteText(x: Node, o: Record<string, unknown>): string {
-	return createInvite(x.dir, { groups: ["gaeste"], confirm: false }, x.n.peerId, "test", [maOf(x.n)], { groups: ["gaeste"], ...o }, nowS()).text;
+	return createInvite(x.dir, { groups: ["visitors"], confirm: false }, x.n.peerId, "test", [maOf(x.n)], { groups: ["visitors"], ...o }, nowS()).text;
 }
 
 async function client(t: T, at: { path: string } | { host: string; port: number }, profile: Profile, remote: Uint8Array, s: Uint8Array, tokens: TokenBundle[] = []): Promise<RpcConn> {
@@ -100,8 +100,8 @@ for (const profile of ["classic", "pq"] as const) {
 		assert.deepEqual(loadInviteDevices(hd.dir).devices.map((x) => [toHex(x.peer), toHex(x.rootId), x.lost]), [[toHex(l.n.peerId), toHex(lRoot), false]]);
 		assert.deepEqual(loadInviteDevices(ld.dir).devices.map((x) => [toHex(x.peer), toHex(x.rootId)]), [[toHex(h.n.peerId), toHex(hRoot)]]);
 		const roots = (x: Node) => JSON.stringify(JSON.parse(readFileSync(join(x.dir, "node.json"), "utf8")).roots);
-		assert.equal(roots(h), JSON.stringify([{ id: rootIdText(lRoot), scope: { prefixes: [], groups: ["gaeste"] } }]));
-		assert.equal(roots(l), JSON.stringify([{ id: rootIdText(hRoot), scope: { prefixes: [], groups: ["gaeste"] } }]));
+		assert.equal(roots(h), JSON.stringify([{ id: rootIdText(lRoot), scope: { prefixes: [], groups: ["visitors"] } }]));
+		assert.equal(roots(l), JSON.stringify([{ id: rootIdText(hRoot), scope: { prefixes: [], groups: ["visitors"] } }]));
 		const devs = (await invokeName(adminL, "admin.invites.devices", [])) as Value[];
 		assert.equal(devs.length, 1);
 		assert.equal(get(devs[0]!, "lost"), false);
@@ -109,7 +109,7 @@ for (const profile of ["classic", "pq"] as const) {
 		// H invites B (mutual, 1 h): anywhere by default now; B learns L as H's device
 		const textB = inviteText(h, { mutual: true, validS: 3600 });
 		assert.equal(loadInviteRecords(hd.dir).find((r) => r.validS === 3600)!.anywhere, true);
-		const accB = await b.n.acceptInvite(textB, { backGroups: ["gaeste"] });
+		const accB = await b.n.acceptInvite(textB, { backGroups: ["visitors"] });
 		assert.deepEqual(accB.devices.map(toHex), [toHex(l.n.peerId)]);
 		assert.deepEqual(loadHeldFrom(heldDir(join(bd.dir, "node.json")), accB.ref)!.devices!.map(toHex), [toHex(l.n.peerId)]);
 

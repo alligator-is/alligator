@@ -3,6 +3,6 @@
 // Erlaubt sind nur group_right("gruppe", "methode"); und group_prefix("gruppe", "präfix");
 
 group_prefix("admins", "admin.");
-group_prefix("admins", "kontakte.");
-group_right("leser", "kontakte.list");
-group_right("leser", "kontakte.get");
+group_prefix("admins", "contacts.");
+group_right("readers", "contacts.list");
+group_right("readers", "contacts.get");

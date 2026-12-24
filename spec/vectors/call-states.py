@@ -172,7 +172,7 @@ cases = [
     case("kind 2: source, credits after 8 consumed items", C, 2,
          [("recv_item", i) for i in range(8)] + rep("consumed", 8) + [("recv_item", i) for i in range(8, 24)] + [("recv_item", 24), ("recv_item", 25), ("recv_done", "ende")]),
     case("kind 2: source ends, consuming afterwards without CREDIT", C, 2,
-         [("recv_item", "a"), ("recv_done", "fertig")] + rep("consumed", 8)),
+         [("recv_item", "a"), ("recv_done", "finished")] + rep("consumed", 8)),
     case("kind 2: CREDIT for the missing input direction", C, 2, [("recv_credit", 7), ("send_item", "a"), ("recv_done", None)]),
     case("kind 2: cancel discards ITEM, CREDIT and consumption", C, 2,
          [("recv_item", "a"), "cancel", ("recv_item", "b"), "consumed", ("recv_error", 499)]),

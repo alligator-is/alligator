@@ -93,7 +93,7 @@ func TestSweepDialLimits(t *testing.T) {
 }
 
 func TestSweepInviteBrake(t *testing.T) {
-	dir := guestDir(t, 1, map[string]any{"invite": map[string]any{"groups": []string{"gaeste"}}}, "")
+	dir := guestDir(t, 1, map[string]any{"invite": map[string]any{"groups": []string{"visitors"}}}, "")
 	loaded, err := LoadNodeConfig(filepath.Join(dir, "node.json"))
 	if err != nil {
 		t.Fatal(err)

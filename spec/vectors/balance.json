@@ -2357,7 +2357,7 @@
 			"what": "needs",
 			"value": {
 				"must": {
-					"ram": "viel"
+					"ram": "lots"
 				}
 			},
 			"ok": false

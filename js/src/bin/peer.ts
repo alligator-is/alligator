@@ -15,7 +15,7 @@
  * Audit log (PLANUNG 3.6): The server with `--audit <dir>` writes its audit log there.
  *
  * Acceptance phase 3 (PLANUNG 5.3): The server with `--access <datalog>` takes these local
- * group rights and additionally offers `kontakte.put` (30) and `lb.addrs` (31). The client
+ * group rights and additionally offers `contacts.put` (30) and `lb.addrs` (31). The client
  * with `--token` and `--example` checks the example from SPEC 8.9 ("ok example"), with
  * `--measure` only echo("hi") cold and warm with the token in HELLO ("ok token"). With
  * `--closed` (with or without `--token`) it expects the server to give it no manifest
@@ -23,7 +23,7 @@
  *
  * Node from node.json (PLANUNG 3b.0): The server with `--config` takes roots, mode,
  * `access.datalog`, limits and the stores next to the file (`nodeFromConfig`); if the
- * configuration has local group rights, it also offers `kontakte.put` and `lb.addrs`.
+ * configuration has local group rights, it also offers `contacts.put` and `lb.addrs`.
  *
  * Admin API (PLANUNG 3b.1): The server with `--config` offers `admin.status`, `admin.peers`
  * and `admin.log`. The client with `--token` and `--admin` calls all three and prints
@@ -211,7 +211,7 @@ const service = createService([
 	// (otherwise the manifest stays the same)
 	...(a.access !== undefined || (node?.access.length ?? 0) > 0
 		? [
-				{ name: "kontakte.put", id: 30, handler: () => null },
+				{ name: "contacts.put", id: 30, handler: () => null },
 				{ name: "lb.addrs", id: 31, handler: () => [] },
 			]
 		: []),
@@ -500,12 +500,12 @@ async function openWith(addr: Address, hc: Hc, tokens: TokenBundle[]) {
 
 /**
  * Example from SPEC 8.9: token with `group("admins")` and `right("echo")`, on the server
- * `group_prefix("admins", "kontakte.")` and `group_right("admins", "lb.addrs")`.
+ * `group_prefix("admins", "contacts.")` and `group_right("admins", "lb.addrs")`.
  */
 async function exampleClient(addr: { host: string; port: number }, hc: Hc, tok: TokenBundle): Promise<void> {
 	const codeOf = (e: unknown) => (isCallError(e) ? e.callCode : undefined);
 	const c = await openWith(addr, hc, [tok]);
-	if ((await invokeName(c, "kontakte.put", ["k", "v"]).catch((e) => fail(`kontakte.put: ${e.message}`))) !== null) fail("kontakte.put");
+	if ((await invokeName(c, "contacts.put", ["k", "v"]).catch((e) => fail(`contacts.put: ${e.message}`))) !== null) fail("contacts.put");
 	if (!Array.isArray(await invokeName(c, "lb.addrs").catch((e) => fail(`lb.addrs: ${e.message}`)))) fail("lb.addrs");
 	if ((await invokeName(c, "echo", ["hi"]).catch((e) => fail(`echo: ${e.message}`))) !== "hi") fail("echo");
 	if (!(await invokeName(c, "callback", ["x"]).then(() => false, (e) => codeOf(e) === CODE.forbidden))) fail("callback not 403");
@@ -556,7 +556,7 @@ async function adminWriteClient(addr: { host: string; port: number }, hc: Hc, to
 	const out = [
 		`roots=${await run("admin.roots.ls", [], count)}`,
 		`config.set=${await run("admin.config.set", [{ limits: { admissionS: 2 } }])}`,
-		`groups.set=${await run("admin.groups.set", ["ops", ["echo"], ["kontakte."]])}`,
+		`groups.set=${await run("admin.groups.set", ["ops", ["echo"], ["contacts."]])}`,
 		`groups=${await run("admin.groups.ls", [], count)}`,
 		`config=${await run("admin.config.get", [], (v) => `${get(v, "mode")}/${get(get(v, "limits")!, "admissionS")}`)}`,
 		`tokens=${await run("admin.tokens.ls", [], count)}`,

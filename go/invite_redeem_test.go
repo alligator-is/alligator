@@ -23,15 +23,15 @@ import (
 
 var redeemMethods = []ServiceMethod{
 	{Name: "echo", ID: 8, Handler: func(_ context.Context, r Request) (any, error) { return r.Args[0], nil }},
-	{Name: "geheim", ID: 9, Handler: func(context.Context, Request) (any, error) { return "geheim", nil }},
+	{Name: "secret", ID: 9, Handler: func(context.Context, Request) (any, error) { return "secret", nil }},
 }
 
-// redeemDir: A with invite (group gaeste may call echo), B without.
+// redeemDir: A with invite (group visitors may call echo), B without.
 func redeemDir(t *testing.T, b byte, profile string, extra map[string]any) string {
 	t.Helper()
 	dir := t.TempDir()
 	os.WriteFile(filepath.Join(dir, "node.seed"), []byte(hex.EncodeToString(seedOf(b))+"\n"), 0o600)
-	os.WriteFile(filepath.Join(dir, "access.datalog"), []byte(`group_right("gaeste", "echo");`+"\n"), 0o600)
+	os.WriteFile(filepath.Join(dir, "access.datalog"), []byte(`group_right("visitors", "echo");`+"\n"), 0o600)
 	cfg := map[string]any{"v": 1, "seed": "node.seed", "appKey": "test", "profile": profile, "listen": []string{"/ip4/127.0.0.1/tcp/0"},
 		"mdns": false, "local": false, "access": "access.datalog", "limits": map[string]any{"datalogTimeMs": 1000}}
 	for k, v := range extra {
@@ -48,8 +48,8 @@ func redeemDir(t *testing.T, b byte, profile string, extra map[string]any) strin
 func redeemInvite(t *testing.T, dir string, peer PeerID, addr string, c InviteCreate, at time.Time) Invite {
 	t.Helper()
 	_, port, _ := net.SplitHostPort(addr)
-	c.Groups = []string{"gaeste"}
-	_, text, err := CreateInvite(dir, &InviteConfig{Groups: []string{"gaeste"}}, peer, "test", [][]byte{mustMa(t, "/ip4/127.0.0.1/tcp/"+port)}, c, at, nil)
+	c.Groups = []string{"visitors"}
+	_, text, err := CreateInvite(dir, &InviteConfig{Groups: []string{"visitors"}}, peer, "test", [][]byte{mustMa(t, "/ip4/127.0.0.1/tcp/"+port)}, c, at, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -102,7 +102,7 @@ func redeemCode(c *RPCConn, args ...any) string {
 func TestInviteRedeem(t *testing.T) {
 	for _, profile := range []string{"classic", "pq"} {
 		t.Run(profile, func(t *testing.T) {
-			aDir := redeemDir(t, 1, profile, map[string]any{"invite": map[string]any{"groups": []string{"gaeste"}}})
+			aDir := redeemDir(t, 1, profile, map[string]any{"invite": map[string]any{"groups": []string{"visitors"}}})
 			bDir := redeemDir(t, 2, profile, nil)
 			a, err := RunNode(filepath.Join(aDir, "node.json"), RunOptions{Methods: redeemMethods})
 			if err != nil {
@@ -130,7 +130,7 @@ func TestInviteRedeem(t *testing.T) {
 			if v, err := InvokeName(ctx, acc.Conn, "echo", []any{"hi"}); err != nil || v != "hi" {
 				t.Fatal("admitted at once (EL12):", v, err)
 			}
-			if _, err := InvokeName(ctx, acc.Conn, "geheim", nil); codeOfErr(err) != CodeForbidden {
+			if _, err := InvokeName(ctx, acc.Conn, "secret", nil); codeOfErr(err) != CodeForbidden {
 				t.Fatal(err)
 			}
 			ref := hex.EncodeToString(acc.Ref)
@@ -197,7 +197,7 @@ func TestInviteRedeem(t *testing.T) {
 }
 
 func TestInviteRedeemConcurrent(t *testing.T) {
-	aDir := redeemDir(t, 1, "classic", map[string]any{"invite": map[string]any{"groups": []string{"gaeste"}}})
+	aDir := redeemDir(t, 1, "classic", map[string]any{"invite": map[string]any{"groups": []string{"visitors"}}})
 	a, err := RunNode(filepath.Join(aDir, "node.json"), RunOptions{Methods: redeemMethods})
 	if err != nil {
 		t.Fatal(err)
@@ -306,7 +306,7 @@ func adminInvoke(t *testing.T, ms []ServiceMethod, name string, args ...any) (an
 }
 
 func TestInviteRedeemAdmission(t *testing.T) {
-	dir := redeemDir(t, 1, "classic", map[string]any{"invite": map[string]any{"groups": []string{"gaeste"}}, "limits": map[string]any{"datalogTimeMs": 1000, "admissionS": 1}})
+	dir := redeemDir(t, 1, "classic", map[string]any{"invite": map[string]any{"groups": []string{"visitors"}}, "limits": map[string]any{"datalogTimeMs": 1000, "admissionS": 1}})
 	s := serveA(t, dir)
 	real := s.n.RPC.Invite
 	setInvite(s, func(ctx context.Context, q InviteQuery) (any, TokenBundle, error) {
@@ -323,7 +323,7 @@ func TestInviteRedeemAdmission(t *testing.T) {
 	if v, err := InvokeName(ctx, c, "echo", []any{uint64(7)}); err != nil || v != uint64(7) {
 		t.Fatal(v, err)
 	}
-	if _, err := InvokeName(ctx, c, "geheim", nil); codeOfErr(err) != CodeForbidden {
+	if _, err := InvokeName(ctx, c, "secret", nil); codeOfErr(err) != CodeForbidden {
 		t.Fatal(err)
 	}
 
@@ -398,7 +398,7 @@ func TestInviteRedeemNotFound(t *testing.T) {
 		t.Fatal("without invite:", r)
 	}
 
-	on := serveA(t, redeemDir(t, 2, "classic", map[string]any{"invite": map[string]any{"groups": []string{"gaeste"}}}))
+	on := serveA(t, redeemDir(t, 2, "classic", map[string]any{"invite": map[string]any{"groups": []string{"visitors"}}}))
 	path := testLocalPath(t.TempDir())
 	ln, err := ListenLocal(path)
 	if err != nil {
@@ -415,7 +415,7 @@ func TestInviteRedeemNotFound(t *testing.T) {
 }
 
 func TestTokensPutForeignRoot(t *testing.T) {
-	aLoaded, _ := LoadNodeConfig(filepath.Join(redeemDir(t, 1, "pq", map[string]any{"invite": map[string]any{"groups": []string{"gaeste"}}}), "node.json"))
+	aLoaded, _ := LoadNodeConfig(filepath.Join(redeemDir(t, 1, "pq", map[string]any{"invite": map[string]any{"groups": []string{"visitors"}}}), "node.json"))
 	a, err := NodeFromConfig(aLoaded, time.Now())
 	if err != nil {
 		t.Fatal(err)
@@ -429,7 +429,7 @@ func TestTokensPutForeignRoot(t *testing.T) {
 	ms := AdminWriteMethods(b, AdminWriteIDs)
 	rootID := a.InviteRoot.ID
 	issue := func(holder PeerID) string {
-		tb, err := IssueInviteToken(a.InviteRoot, InviteGrant{Holder: []byte(holder), Groups: []string{"gaeste"}, Node: []byte(a.Identity.PeerID), ValidS: 3600}, time.Now())
+		tb, err := IssueInviteToken(a.InviteRoot, InviteGrant{Holder: []byte(holder), Groups: []string{"visitors"}, Node: []byte(a.Identity.PeerID), ValidS: 3600}, time.Now())
 		if err != nil {
 			t.Fatal(err)
 		}

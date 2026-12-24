@@ -282,8 +282,8 @@ La compatibilité avec les anciennes clés et adresses d’Alligator n’est **p
     ci-dessus, `static-ek` uniquement dans le profil `pq` et correspondant à l’identifiant de
     pair. Sans `static-ek`, les octets CBOR ont une longueur d’au plus 1024 octets (avec
     `static-ek`, diminuée de 1187, comme pour l’enregistrement).
-  - Taille (graine 1, une adresse IPv4 et une adresse DNS) : `classic` 118 caractères, `pq` 172,
-    `pq` avec `static-ek` 2 072 ; l’identifiant de pair seul 65 ou 119.
+  - Taille (graine 1, une adresse IPv4 et une adresse DNS) : `classic` 115 caractères, `pq` 169,
+    `pq` avec `static-ek` 2 068 ; l’identifiant de pair seul 65 ou 119.
   - **Code QR** : le ticket DEVRAIT être encodé en majuscules en mode alphanumérique
     (`ALG1`, A–Z, 2–7 ; 5,5 au lieu de 8 bits par caractère) et sans `static-ek`. La version 5
     ou 7 suffit alors (correction d’erreurs M) ; avec `static-ek`, il faudrait la version 31. Le
@@ -1432,13 +1432,13 @@ dès le démarrage d’un service, et un appel d’un tel ID sans méthode défi
   `load.datei` ou `nodes.liste`, sont libres.
   Une **passerelle** (gateway) qui relaie les méthodes d’autres nœuds transmet leurs méthodes
   d’application sous le même nom ; les `admin.*` et `node.*` d’un autre nœud uniquement sous un
-  préfixe distinct tel que `lager-1/node.load.get`, car sous le nom nu, c’est toujours la
+  préfixe distinct tel que `storage-1/node.load.get`, car sous le nom nu, c’est toujours la
   passerelle elle-même qui répond (par exemple avec sa propre charge). Si des méthodes
   d’application de même nom de deux nœuds regroupés font des choses différentes, elle les
   transmet également avec un préfixe ; si elles font la même chose, sous un seul nom et avec
   répartition (13.5).
   **Un nom n’est pas une preuve d’origine** (0.65) : tout nœud peut proposer une méthode
-  `lager-1/node.load.get` ou `bild.rendern`. L’identité de qui répond n’est établie que par le
+  `storage-1/node.load.get` ou `image.render`. L’identité de qui répond n’est établie que par le
   peer ID (Noise, 4) ; les nœuds auxquels un appelant fait confiance sont régis par les roots et
   les tokens (8, 8.10). Pour la répartition de charge, l’appelant ne choisit donc que parmi les
   fournisseurs qu’il admet : une liste fixe ou des groupes sous `must`, attestés par un token
@@ -1621,7 +1621,7 @@ d’identités répliquées.
 |----------------------------|--------------------------------------------------------|
 | `holder(hex:…)`            | **Obligatoire.** identifiant de pair (34 ou 68 octets, section 1) auquel le token est lié |
 | `right("echo")`            | autorise exactement cette méthode                      |
-| `right_prefix("kontakte.")` | autorise toutes les méthodes avec ce préfixe (`""` = toutes) |
+| `right_prefix("contacts.")` | autorise toutes les méthodes avec ce préfixe (`""` = toutes) |
 | `group("admins")`          | appartenance à un groupe (droits : voir 8.4)           |
 
 Expiration sous forme de check dans le bloc authority :
@@ -1765,13 +1765,13 @@ n’a besoin que d’un accès en lecture :
 
 ```
 check if method($m), {"echo", "lb.addrs"}.contains($m)
-      or method("kontakte.put"), arg(0, $k), {hex:…, hex:…}.contains($k);
+      or method("contacts.put"), arg(0, $k), {hex:…, hex:…}.contains($k);
 check if time($t), $t < 2026-12-21T00:00:00Z;
 ```
 
 Plusieurs `check if` s’appliquent tous simultanément. Les alternatives s’écrivent avec `or` à
 l’intérieur d’un même check. Dans l’exemple, `echo` et `lb.addrs` sont autorisés, ainsi que
-`kontakte.put` avec l’une des deux clés, et cela seulement jusqu’au 21.12.2026.
+`contacts.put` avec l’une des deux clés, et cela seulement jusqu’au 21.12.2026.
 Les ensembles s’écrivent avec `{…}`, pas avec `[…]` (8.2).
 
 Le token reste lié au même holder. Une **transmission à une autre
@@ -1911,13 +1911,13 @@ check if time($t), $t < 2027-06-30T00:00:00Z;
 Le nœud N configure localement :
 
 ```
-group_prefix("admins", "kontakte.");
+group_prefix("admins", "contacts.");
 group_right("admins", "lb.addrs");
 ```
 
-A appelle `kontakte.put` chez N. N pose alors `peer(hex:ed017a3f…c901)`,
-`method("kontakte.put")` et `time(…)`. La 4e policy s’applique : A a `holder` et
-`group("admins")`, et `"kontakte.put"` commence par `"kontakte."`. Le check d’expiration est
+A appelle `contacts.put` chez N. N pose alors `peer(hex:ed017a3f…c901)`,
+`method("contacts.put")` et `time(…)`. La 4e policy s’applique : A a `holder` et
+`group("admins")`, et `"contacts.put"` commence par `"contacts."`. Le check d’expiration est
 satisfait, l’appel est donc **autorisé**.
 
 ### 8.10 Mode fermé (par défaut)
@@ -2031,7 +2031,7 @@ propre identifiant de pair. C’est pourquoi les roots du profil `pq` sont hybri
 
 Un nœud PEUT donner à un root auquel il fait confiance une **portée** : quelles méthodes
 ses tokens autorisent directement et quels groupes ils attestent. Ainsi, un
-centre de données peut n’ouvrir que `rechnen.*` et attester ses serveurs comme `zone:ch`, un
+centre de données peut n’ouvrir que `compute.*` et attester ses serveurs comme `zone:ch`, un
 partenaire uniquement des membres de `org:partner`. La portée est purement locale : tokens,
 protocole et version du protocole restent tels quels, et des nœuds différents peuvent
 restreindre différemment le même root. Depuis 0.96, les roots avec portée de 0.82 (le
@@ -2105,12 +2105,12 @@ Exemple (nœud d’une clinique) :
 ```json
 "roots": [
   "ed01…eigener",
-  {"id": "ed01…rz", "scope": {"prefixes": ["rechnen."], "groups": ["zone:ch"]}},
+  {"id": "ed01…rz", "scope": {"prefixes": ["compute."], "groups": ["zone:ch"]}},
   {"id": "ed01…partner", "scope": {"prefixes": [], "groups": ["org:partner"]}}
 ]
 ```
 
-Un token du centre de données avec `right_prefix("")` n’autorise directement que `rechnen.*` ; un
+Un token du centre de données avec `right_prefix("")` n’autorise directement que `compute.*` ; un
 token du partenaire avec `group("admins")` n’apporte rien, avec `group("zone:ch")` il
 n’atteste aucune zone, avec `group("org:partner")` il reçoit les droits que `access.datalog`
 donne à `org:partner`, sauf `admin.*` ; aucun des deux n’atteint `admin.roots.*` ni
@@ -2733,7 +2733,7 @@ informatif, la vérification selon cette section fait foi.
 {
   "v": 1,
   "seed": "node.seed",
-  "appKey": "mein-netz",
+  "appKey": "my-network",
   "profile": "pq",
   "listen": ["/ip4/0.0.0.0/tcp/4100"],
   "roots": ["bqkam…"],
@@ -3624,7 +3624,7 @@ load balancer central.
   niveau supérieur ignorées. Un type incorrect pour une clé connue reste une
   erreur. On peut ainsi ajouter p. ex. des groupes comme besoin sans nouvelle version du
   protocole. L’application PEUT remplacer les besoins lors de l’appel (p. ex.
-  `call("bild.rendern", args, {important: ["gpu"]})`).
+  `call("image.render", args, {important: ["gpu"]})`).
   La forme de 0.8, `{? "cpu": 0..100, ? "ram": MB, ? "net": KB/s}`, reste valable et
   signifie la même chose que `{"should": {"cpu": {"free": …}, "ram": …, "net": {"up": …}}}`.
 
@@ -3632,11 +3632,11 @@ load balancer central.
 
   | Type de pair | Exemple de méthode | `needs` |
   |---|---|---|
-  | Graphisme / IA | `bild.rendern` | `{"must": {"gpu": {"vram": 8192, "api": ["cuda", "vulkan"]}}, "important": ["gpu"]}` |
-  | Calcul | `video.kodieren` | `{"should": {"cpu": {"cores": 8}}, "important": ["cpu"]}` |
-  | Mémoire / cache | `cache.suchen` | `{"must": {"ram": 16384}, "important": ["ram"]}` |
-  | Réseau / fichiers | `datei.hochladen` | `{"should": {"net": {"up": 10000}}, "important": ["net"]}` |
-  | Tout à la fois | `simulation.starten` | `{"must": {"gpu": {"vram": 4096}, "ram": 32768}, "important": ["gpu", "cpu", "ram"]}` |
+  | Graphisme / IA | `image.render` | `{"must": {"gpu": {"vram": 8192, "api": ["cuda", "vulkan"]}}, "important": ["gpu"]}` |
+  | Calcul | `video.encode` | `{"should": {"cpu": {"cores": 8}}, "important": ["cpu"]}` |
+  | Mémoire / cache | `cache.find` | `{"must": {"ram": 16384}, "important": ["ram"]}` |
+  | Réseau / fichiers | `file.upload` | `{"should": {"net": {"up": 10000}}, "important": ["net"]}` |
+  | Tout à la fois | `simulation.start` | `{"must": {"gpu": {"vram": 4096}, "ram": 32768}, "important": ["gpu", "cpu", "ram"]}` |
   | Petit et rapide | `status` | pas de `needs` |
 
 - **Groupes et zones** (0.95, PLANUNG 4e.6) : Un appel réparti PEUT n’aller qu’à des
@@ -4247,8 +4247,8 @@ Vérifié dans le code (phase 3, étape 3.6, 2026-12-20) :
 
 Recette de la phase 3 (PLANUNG 5.3, 2026-12-20, profil `classic`, `interop/run.ts`) :
 - Exemple de 8.9 dans les 9 combinaisons : token avec `group("admins")`, `right("echo")`
-  et expiration, au nœud `group_prefix("admins", "kontakte.")` et
-  `group_right("admins", "lb.addrs")` ; `kontakte.put`, `lb.addrs` et `echo` autorisés,
+  et expiration, au nœud `group_prefix("admins", "contacts.")` et
+  `group_right("admins", "lb.addrs")` ; `contacts.put`, `lb.addrs` et `echo` autorisés,
   `callback` 403.
 - Token avec `!=` (version de bloc 6) : chaque serveur le rejette avec `precheck:version`
   (8.2), ne donne pas de manifeste et ferme après l’échéance ; la même entrée dans le journal
@@ -4485,7 +4485,7 @@ punching et un `echo`, en direct ou (en cas d’échec) via le relais.
 Vérifié dans le code (phase 4c, étape 4c.6b, 0.94, 2026-12-22), en TS, Go et Rust, chacun avec
 ses propres tests (`invite-devices.test.ts`, `invite_devices_test.go`,
 `rust/tests/invite_devices.rs`) et en croisé, par profil avec trois nœuds H, L et B :
-- H invite L avec `device` : chacun a le root de l’autre avec la portée `gaeste` dans
+- H invite L avec `device` : chacun a le root de l’autre avec la portée `visitors` dans
   `roots` et l’autre appareil dans `invites/devices` ; `admin.invites.devices` l’affiche.
 - H invite B (`mutual`, 1 h) : `anywhere` est activé sans être indiqué, B reçoit `devices`
   avec L et l’écrit dans `.from` ; B appelle aussi L avec le token de H.
@@ -4516,7 +4516,7 @@ et en croisé :
   pas encore.
 - Avec l’utilisation chez A dans le dernier tiers (15 minutes sur 60 restantes) et l’horloge de B
   avancée de 45 minutes, B renouvelle de lui-même par la connexion ouverte : l’ancien token a
-  disparu de `held/` avec `.root` et `.from`, le nouveau a le groupe `gaeste` et une durée
+  disparu de `held/` avec `.root` et `.from`, le nouveau a le groupe `visitors` et une durée
   d’un peu plus d’une heure, l’enregistrement chez A a deux tokens. Juste après, pas de seconde
   tentative. Sur une nouvelle connexion avec le nouveau token, echo fonctionne.
 - Un token étranger (autre root, admis chez A) : `403` `no redemption`.
@@ -4763,7 +4763,7 @@ Vérifié dans le code (portée par root, 0.96, 2026-12-22) :
   la main.
 - Interopérabilité : serveurs en TS, Go et Rust avec un root partenaire avec portée comme
   seul root, exemple de 8.9 depuis chaque client : avec tous les préfixes et le groupe,
-  autorisé, sans `echo`, `echo` échoue, sans le groupe, `kontakte.put` échoue, de façon identique
+  autorisé, sans `echo`, `echo` échoue, sans le groupe, `contacts.put` échoue, de façon identique
   dans les neuf paires (`interop/run.ts`) ; appel réparti `zone:ch` dans les trois langages : une
   root étranger de portée `zone:us` n’atteste pas `zone:ch`, avec `zone:ch` il le fait
   (`interop/balance.ts`).
@@ -6803,7 +6803,7 @@ Décrit ce que fait le code en TS, Go et Rust depuis les étapes 4f.1 à 4f.7 :
   comme root (expiration, révocation, sceau PQ). Sans token, seuls les appels sur le transport
   local sont autorisés. La policy `friend`, le fact `friend` et `admin.friends.*` sont
   supprimés.
-- Les exemples (8.3, 8.6, 8.9) utilisent `kontakte.` au lieu de `friends.` comme préfixe de
+- Les exemples (8.3, 8.6, 8.9) utilisent `contacts.` au lieu de `friends.` comme préfixe de
   méthode.
 - **Relay, traversée de NAT et répartition de charge** (3, annexe A) deviennent des composants
   propres.

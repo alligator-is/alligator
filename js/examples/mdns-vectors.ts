@@ -32,7 +32,7 @@ const bids = (
 		[APP, S1, "pq", DAY],
 		[APP, S2, "classic", DAY],
 		[APP, S2, "classic", DAY + 1],
-		["anderes", S2, "classic", DAY],
+		["other", S2, "classic", DAY],
 		[APP, S1, "classic", 0],
 		[APP, S1, "classic", 0xffffffff],
 	] as const

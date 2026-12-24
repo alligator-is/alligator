@@ -354,7 +354,7 @@ async fn zones_in_candidates_and_balanced_call() {
     // the roots the app signs with: set before connecting (UI: signing.knownRoots)
     let root = create_root(&[7u8; 32], Profile::Classic).unwrap();
     assert_eq!(
-        set_group_roots(&c, &[root_id_text(&root.root_id), "kaputt".into()]),
+        set_group_roots(&c, &[root_id_text(&root.root_id), "broken".into()]),
         1
     );
     for d in [&da, &db] {
@@ -534,7 +534,7 @@ async fn streams_and_admin_ops() {
         &c,
         id,
         "roots.scope",
-        &[root_text.clone(), r#"{"prefixes": ["rechnen."]}"#.into()],
+        &[root_text.clone(), r#"{"prefixes": ["compute."]}"#.into()],
     )
     .await
     .unwrap();
@@ -542,7 +542,7 @@ async fn streams_and_admin_ops() {
         serde_json::from_str(&admin_op(&c, id, "roots.info", &[]).await.unwrap()).unwrap();
     assert_eq!(
         info,
-        serde_json::json!([{"id": root_text, "scope": {"prefixes": ["rechnen."], "groups": []}}])
+        serde_json::json!([{"id": root_text, "scope": {"prefixes": ["compute."], "groups": []}}])
     );
     admin_op(&c, id, "roots.scope", &[root_text.clone(), "null".into()])
         .await

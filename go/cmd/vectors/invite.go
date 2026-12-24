@@ -354,7 +354,7 @@ func inviteVectors() inviteFile {
 	full := open
 	full.Groups = []string{"chat", "files.read", "a/b:c-d_e", "x"}
 	full.Uses, full.Flags, full.Anywhere = 98, alligator.InviteConfirm|alligator.InviteMutual|alligator.InviteDevice|8, true
-	full.Label, full.Net = str("Anna, Handy 📱"), str("mein-netz")
+	full.Label, full.Net = str("Anna, phone 📱"), str("my-network")
 	full.Redeemed = []alligator.InviteRedemption{
 		{Peer: []byte(c9.PeerID), Time: 1_800_000_100, SAS: 12_345, Until: 1_807_776_100, Tokens: []alligator.TokenBundle{{Token: []byte{1, 2, 3}}}},
 		{Peer: []byte(q9.PeerID), Time: 1_800_000_200, SAS: 999_999, Until: 1_807_776_200, Tokens: []alligator.TokenBundle{{Token: []byte{4, 5}, Seal: []byte{6}}, {Token: []byte{7}}}},

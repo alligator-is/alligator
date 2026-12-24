@@ -40,7 +40,7 @@ fn invite(profile: Profile, flags: u64, net: Option<&str>) -> (Invite, String) {
 #[test]
 fn inspect_shows_inviter_flags_and_comparison_number() {
     for profile in [Profile::Pq, Profile::Classic] {
-        let (inv, text) = invite(profile, INVITE_CONFIRM | INVITE_MUTUAL, Some("geheim"));
+        let (inv, text) = invite(profile, INVITE_CONFIRM | INVITE_MUTUAL, Some("secret"));
         let b = create_identity(&[8u8; 32], profile).unwrap();
         let j: J =
             serde_json::from_str(&invite_inspect(&text, Some(&peer_id_text(&b.peer_id))).unwrap())
@@ -66,7 +66,7 @@ fn inspect_shows_inviter_flags_and_comparison_number() {
         );
         // whether the app key is inside, never the key itself
         assert_eq!(j["net"], true);
-        assert!(!j.to_string().contains("geheim"));
+        assert!(!j.to_string().contains("secret"));
         assert_eq!(
             j["sas"],
             invite_sas_text(invite_sas(&inv.code, &inv.peer_id, &b.peer_id))

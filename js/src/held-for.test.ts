@@ -77,11 +77,11 @@ test("a node with more than 8 tokens still dials with metadata level 1 and is ad
 	const aDir = tempDir(t);
 	const bDir = tempDir(t);
 	for (const [dir, b, extra] of [
-		[aDir, 1, { invite: { groups: ["gaeste"] }, metadata: 1 }],
+		[aDir, 1, { invite: { groups: ["visitors"] }, metadata: 1 }],
 		[bDir, 2, { metadata: 1 }],
 	] as const) {
 		writeFileSync(join(dir, "node.seed"), toHex(seed(b)) + "\n");
-		writeFileSync(join(dir, "access.datalog"), 'group_right("gaeste", "echo");\n');
+		writeFileSync(join(dir, "access.datalog"), 'group_right("visitors", "echo");\n');
 		writeFileSync(join(dir, "node.json"), JSON.stringify({ v: 1, seed: "node.seed", appKey: "test", profile: "classic", listen: ["/ip4/127.0.0.1/tcp/0"], mdns: false, local: false, access: "access.datalog", limits: { datalogTimeMs: 1000 }, ...extra }));
 	}
 	// B already holds 9 tokens of other inviting nodes and 2 unbound ones
@@ -103,10 +103,10 @@ test("a node with more than 8 tokens still dials with metadata level 1 and is ad
 	t.after(() => void b.close());
 	const port = a.addresses[0]!.split(":").at(-1);
 	const ma = parseMultiaddr(`/ip4/127.0.0.1/tcp/${port}`);
-	const { text } = createInvite(aDir, { groups: ["gaeste"], confirm: false }, a.peerId, "test", [ma], { groups: ["gaeste"], validS: 3600 }, Math.floor(Date.now() / 1000));
+	const { text } = createInvite(aDir, { groups: ["visitors"], confirm: false }, a.peerId, "test", [ma], { groups: ["visitors"], validS: 3600 }, Math.floor(Date.now() / 1000));
 	// before EL26 the HELLO had 11 refs here, more than 8: dialing A failed
 	const acc = await b.acceptInvite(text);
-	assert.equal(await invokeName(acc.conn, "echo", ["über die Einladung"]), "über die Einladung");
+	assert.equal(await invokeName(acc.conn, "echo", ["via the invitation"]), "via the invitation");
 
 	// B answers: HELLO_R names only the tokens for the dialing peer (inviter 3 and A, both
 	// admitted as known peers, IG9), never those of the others

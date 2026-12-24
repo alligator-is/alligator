@@ -362,7 +362,7 @@ Phase 3b (Admin-API, Schritte in PLANUNG.md, Abschnitt 5b):
 - Lastverteilung, Schritt 4e.3: verteilte Aufrufe in TS, Go und Rust. Ein Verteiler
   (`createBalancer`) wählt unter den verbundenen Anbietern einer Methode, folgt ihren
   Lastmeldungen und wiederholt bei einem anderen Anbieter, wo das sicher ist:
-  `balancedCall(b, "bild.rendern", args, {needs: {important: ["gpu"]}})`, dazu
+  `balancedCall(b, "image.render", args, {needs: {important: ["gpu"]}})`, dazu
   `balancedSource`, `balancedSink`, `balancedDuplex`, `balancedNotify`. Mit `only` nur
   eine feste Liste. SPEC 0.65.
 - Lastverteilung, Schritt 4e.4: `alligator node call <methode> --balance --node a/node.json
@@ -772,3 +772,7 @@ Phase 3b (Admin-API, Schritte in PLANUNG.md, Abschnitt 5b):
   Schlüssel des Eintrags wechselt jeden Tag, seine Länge verrät nichts. Geprüft in einem Container ohne Netz,
   gegen einen eigenen Testserver, auch mit lügenden Knoten, und gegen eine fremde Bibliothek; nie gegen das
   echte Netz. Damit ist Phase 4d fertig. SPEC 0.142.
+- Erledigt: Die Namen in Beispielen, Tests und Vektoren sind englisch, wie `greeter.add` in den
+  Anleitungen, etwa `contacts.put`, `image.render`, die Gruppe `visitors`, der App-Key `my-network` und der
+  Host `node.example.org`. Die Vektoren sind neu erzeugt; das Ticket im Beispiel ist dadurch 3 Zeichen
+  kürzer. Auf dem Draht ändert sich nichts. SPEC 0.QQQ.

@@ -41,7 +41,7 @@ func startWriteNode(t *testing.T, dir string) *writeNode {
 	admin := NewAdmin(n.Identity.PeerID, ProfileClassic, 0, n.RPC.Audit, time.Now())
 	methods := []ServiceMethod{
 		{Name: "echo", ID: 8, Handler: func(_ context.Context, c Request) (any, error) { return c.Args[0], nil }},
-		{Name: "kontakte.put", ID: 9, Handler: func(context.Context, Request) (any, error) { return nil, nil }},
+		{Name: "contacts.put", ID: 9, Handler: func(context.Context, Request) (any, error) { return nil, nil }},
 	}
 	methods = append(methods, AdminMethods(admin, AdminIDs)...)
 	methods = append(methods, AdminInviteMethods(n, admin, AdminInviteIDs, nil)...)
@@ -151,14 +151,14 @@ func TestAdminWritePersists(t *testing.T) {
 		`right_prefix("admin."); right("admin.roots.add"); right("admin.roots.ls"); right("admin.roots.remove"); right("admin.config.set");`)})
 
 	member := dialSeed(t, w.tn, w.svc, seedOf(3), []TokenBundle{nodeToken(t, seedOf(7), peerOf(3), `group("ops");`)})
-	if c := callCode(member, "kontakte.put"); c != CodeForbidden {
+	if c := callCode(member, "contacts.put"); c != CodeForbidden {
 		t.Fatal(c)
 	}
-	must(t, admin, "admin.groups.set", "ops", []any{"echo"}, []any{"kontakte."})
-	if c := callCode(member, "kontakte.put"); c != 0 {
+	must(t, admin, "admin.groups.set", "ops", []any{"echo"}, []any{"contacts."})
+	if c := callCode(member, "contacts.put"); c != 0 {
 		t.Fatal("group does not take effect immediately", c)
 	}
-	groups := []any{[]any{"ops", []any{"echo"}, []any{"kontakte."}}}
+	groups := []any{[]any{"ops", []any{"echo"}, []any{"contacts."}}}
 	if v := must(t, admin, "admin.groups.ls"); !reflect.DeepEqual(v, groups) {
 		t.Fatal(v)
 	}
@@ -271,7 +271,7 @@ func TestAdminWritePersists(t *testing.T) {
 	if c := callCode(dialSeed(t, again.tn, again.svc, seedOf(5), []TokenBundle{victim}), "echo", "c"); c != CodeConnectionLost {
 		t.Fatal(c)
 	}
-	if c := callCode(dialSeed(t, again.tn, again.svc, seedOf(3), []TokenBundle{nodeToken(t, seedOf(7), peerOf(3), `group("ops");`)}), "kontakte.put"); c != 0 {
+	if c := callCode(dialSeed(t, again.tn, again.svc, seedOf(3), []TokenBundle{nodeToken(t, seedOf(7), peerOf(3), `group("ops");`)}), "contacts.put"); c != 0 {
 		t.Fatal(c)
 	}
 	must(t, a2, "admin.tokens.remove", TokenRef(own.Token))
@@ -307,11 +307,11 @@ func TestRootScopes(t *testing.T) {
 			t.Fatal(info)
 		}
 	}
-	nine := dialSeed(t, w.tn, w.svc, seedOf(4), []TokenBundle{nodeToken(t, seedOf(9), peerOf(4), `right("echo"); right("kontakte.put");`)})
+	nine := dialSeed(t, w.tn, w.svc, seedOf(4), []TokenBundle{nodeToken(t, seedOf(9), peerOf(4), `right("echo"); right("contacts.put");`)})
 	if c := callCode(nine, "echo", "x"); c != 0 {
 		t.Fatal(c)
 	}
-	if c := callCode(nine, "kontakte.put"); c != CodeForbidden {
+	if c := callCode(nine, "contacts.put"); c != CodeForbidden {
 		t.Fatal("outside the scope", c)
 	}
 	// a restricted root never reaches takeover methods (BR6)
@@ -324,11 +324,11 @@ func TestRootScopes(t *testing.T) {
 		t.Fatal(c)
 	}
 	must(t, admin, "admin.roots.scope", root9, nil)
-	if c := callCode(nine, "kontakte.put"); c != 0 {
+	if c := callCode(nine, "contacts.put"); c != 0 {
 		t.Fatal(c)
 	}
 	must(t, admin, "admin.roots.add", root9, nil, scope([]any{}, []any{}))
-	if c := callCode(nine, "kontakte.put"); c != 0 {
+	if c := callCode(nine, "contacts.put"); c != 0 {
 		t.Fatal("add keeps an existing root", c)
 	}
 	root11, _, _ := OwnRootID(seedOf(11), ProfileClassic)
@@ -368,7 +368,7 @@ func TestRootOnlyGroups(t *testing.T) {
 	root9, _, _ := OwnRootID(seedOf(9), ProfileClassic)
 	admin := dialSeed(t, w.tn, w.svc, seedOf(1), []TokenBundle{nodeToken(t, seedOf(7), peerOf(1),
 		`right_prefix("admin."); right("admin.roots.add"); right("admin.roots.info"); right("admin.roots.scope"); right("admin.roots.remove");`)})
-	must(t, admin, "admin.groups.set", "ops", []any{"echo"}, []any{"kontakte."})
+	must(t, admin, "admin.groups.set", "ops", []any{"echo"}, []any{"contacts."})
 	must(t, admin, "admin.groups.set", "adm", []any{}, []any{"admin."})
 	must(t, admin, "admin.groups.set", "other", []any{"echo"}, []any{})
 
@@ -394,10 +394,10 @@ func TestRootOnlyGroups(t *testing.T) {
 		t.Fatalf("%v", got)
 	}
 
-	// ops grants echo and kontakte.*; adm maps to admin., which group rights never reach
+	// ops grants echo and contacts.*; adm maps to admin., which group rights never reach
 	member := dialSeed(t, w.tn, w.svc, seedOf(4), []TokenBundle{nodeToken(t, seedOf(9), peerOf(4),
 		`group("ops"); group("adm"); group("other"); right_prefix(""); right("echo");`)})
-	for m, want := range map[string]uint64{"echo": 0, "kontakte.put": 0, "admin.status": CodeForbidden, "admin.roots.info": CodeForbidden} {
+	for m, want := range map[string]uint64{"echo": 0, "contacts.put": 0, "admin.status": CodeForbidden, "admin.roots.info": CodeForbidden} {
 		if c := callCode(member, m, "x"); c != want {
 			t.Fatal(m, c)
 		}
@@ -410,7 +410,7 @@ func TestRootOnlyGroups(t *testing.T) {
 
 	// A new scope replaces the old one at once
 	must(t, admin, "admin.roots.scope", root9, map[any]any{"groups": []any{"other"}})
-	if c := callCode(member, "kontakte.put"); c != CodeForbidden {
+	if c := callCode(member, "contacts.put"); c != CodeForbidden {
 		t.Fatal(c)
 	}
 	if c := callCode(member, "echo", "z"); c != 0 {
@@ -433,7 +433,7 @@ func TestRootOnlyGroups(t *testing.T) {
 		t.Fatalf("%v", got)
 	}
 	m2 := dialSeed(t, again.tn, again.svc, seedOf(4), []TokenBundle{nodeToken(t, seedOf(9), peerOf(4), `group("ops"); group("other");`)})
-	if c := callCode(m2, "kontakte.put"); c != CodeForbidden {
+	if c := callCode(m2, "contacts.put"); c != CodeForbidden {
 		t.Fatal(c)
 	}
 	if c := callCode(m2, "echo", "w"); c != 0 {

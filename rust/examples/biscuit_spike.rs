@@ -12,13 +12,13 @@ const OTHER: &str = "ed01bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
 
 fn authority() -> String {
     format!(
-        "holder(hex:{PEER});\nright(\"echo\");\nright_prefix(\"kontakte.\");\ngroup(\"admins\");\n\
+        "holder(hex:{PEER});\nright(\"echo\");\nright_prefix(\"contacts.\");\ngroup(\"admins\");\n\
          check if time($t), $t < 2027-06-30T00:00:00Z;"
     )
 }
 
-const ATTENUATION: &str = r#"check if method($m), $m.starts_with("kontakte.");"#;
-const V31: &str = r#"check if method($m), $m != "kontakte.geheim";"#;
+const ATTENUATION: &str = r#"check if method($m), $m.starts_with("contacts.");"#;
+const V31: &str = r#"check if method($m), $m != "contacts.secret";"#;
 
 fn bomb_authority() -> String {
     let mut s = format!("holder(hex:{PEER}); right(\"echo\");\n");
@@ -31,16 +31,16 @@ fn bomb_authority() -> String {
 const CASES: [(&str, &str, &str, &str); 7] = [
     ("echo", PEER, "echo", "2026-12-20T12:00:00Z"),
     (
-        "kontakte.list",
+        "contacts.list",
         PEER,
-        "kontakte.list",
+        "contacts.list",
         "2026-12-20T12:00:00Z",
     ),
     ("status-group", PEER, "status", "2026-12-20T12:00:00Z"),
     ("foreign", PEER, "foreign", "2026-12-20T12:00:00Z"),
     ("other-peer", OTHER, "echo", "2026-12-20T12:00:00Z"),
-    ("expired", PEER, "kontakte.list", "2027-07-01T00:00:00Z"),
-    ("secret", PEER, "kontakte.geheim", "2026-12-20T12:00:00Z"),
+    ("expired", PEER, "contacts.list", "2027-07-01T00:00:00Z"),
+    ("secret", PEER, "contacts.secret", "2026-12-20T12:00:00Z"),
 ];
 
 fn authorizer_code(peer: &str, method: &str, time: &str) -> String {

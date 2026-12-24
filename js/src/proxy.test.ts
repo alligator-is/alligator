@@ -130,13 +130,13 @@ test("NO_PROXY: names, subdomains, IPs, prefixes and ports", () => {
 
 test("proxyFor: environment, setting false or URL, loopback always direct", (t) => {
 	clearEnv(t);
-	setEnv(t, { HTTPS_PROXY: "http://proxy.example:3128", HTTP_PROXY: "plain.example", NO_PROXY: "intern.example" });
+	setEnv(t, { HTTPS_PROXY: "http://proxy.example:3128", HTTP_PROXY: "plain.example", NO_PROXY: "internal.example" });
 	assert.equal(proxyFor(undefined, "node.example", 443), "proxy.example:3128");
 	assert.equal(proxyFor(null, "node.example", 443, true), "plain.example:80");
-	assert.equal(proxyFor(null, "a.intern.example", 443), undefined);
+	assert.equal(proxyFor(null, "a.internal.example", 443), undefined);
 	for (const h of ["127.0.0.1", "localhost", "::1"]) assert.equal(proxyFor(null, h, 443), undefined, h);
 	assert.equal(proxyFor(false, "node.example", 443), undefined);
-	assert.equal(proxyFor("http://10.0.0.1:8080", "a.intern.example", 443), "10.0.0.1:8080");
+	assert.equal(proxyFor("http://10.0.0.1:8080", "a.internal.example", 443), "10.0.0.1:8080");
 	assert.equal(proxyFor("http://10.0.0.1:8080", "127.0.0.1", 443), undefined);
 	// https://, user and path are not supported: no proxy instead of a wrong one
 	for (const v of ["https://p.example:443", "http://u:pw@p.example:3128", "http://p.example:3128/x"]) {

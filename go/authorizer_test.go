@@ -238,7 +238,7 @@ func TestOwnRoot(t *testing.T) {
 		t.Fatal(got)
 	}
 	now, _ := time.Parse(time.RFC3339, "2027-01-01T00:00:00Z")
-	if d := Authorize(pq, CallFacts{Peer: p1, Method: "kontakte.list", Now: now}); !d.Allow {
+	if d := Authorize(pq, CallFacts{Peer: p1, Method: "contacts.list", Now: now}); !d.Allow {
 		t.Fatal(d)
 	}
 }

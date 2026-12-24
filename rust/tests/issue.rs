@@ -205,7 +205,7 @@ fn issued_token_is_accepted_and_attenuation_applies() {
     let grant = Grant {
         holder: h.clone(),
         rights: vec!["echo".into(), "lb.addrs".into()],
-        prefixes: vec!["kontakte.".into()],
+        prefixes: vec!["contacts.".into()],
         expires: Some(expires),
         ..Grant::default()
     };
@@ -215,7 +215,7 @@ fn issued_token_is_accepted_and_attenuation_applies() {
     let mut az = authorizer(Profile::Classic, &root);
     assert_eq!(add_token(&mut az, &h, &t).code(), "ok");
     assert!(allowed(&mut az, &h, "echo", NOW));
-    assert!(allowed(&mut az, &h, "kontakte.put", NOW));
+    assert!(allowed(&mut az, &h, "contacts.put", NOW));
     assert!(!allowed(&mut az, &h, "admin.peers", NOW));
     assert!(!allowed(&mut az, &h, "echo", expires + 1));
     // Bound to the holder.
@@ -253,12 +253,12 @@ fn issued_token_is_accepted_and_attenuation_applies() {
     assert_eq!(add_token(&mut az, &h, &att).code(), "ok");
     assert!(allowed(&mut az, &h, "echo", NOW));
     assert!(!allowed(&mut az, &h, "lb.addrs", NOW));
-    assert!(!allowed(&mut az, &h, "kontakte.put", NOW));
+    assert!(!allowed(&mut az, &h, "contacts.put", NOW));
     assert!(!allowed(&mut az, &h, "echo", short + 1));
 
     // Prefix restriction.
     let r = Restriction {
-        only: vec!["kontakte.".into()],
+        only: vec!["contacts.".into()],
         expires: None,
     };
     let token = attenuate_token(&t.token, &root.root_id, &r).unwrap();
@@ -268,7 +268,7 @@ fn issued_token_is_accepted_and_attenuation_applies() {
         ..TokenBundle::default()
     };
     assert_eq!(add_token(&mut az, &h, &att).code(), "ok");
-    assert!(allowed(&mut az, &h, "kontakte.put", NOW));
+    assert!(allowed(&mut az, &h, "contacts.put", NOW));
     assert!(!allowed(&mut az, &h, "echo", NOW));
     assert!(attenuate_token(&t.token, &wrong_root.root_id, &r).is_err());
 

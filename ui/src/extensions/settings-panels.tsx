@@ -63,7 +63,7 @@ export function PrivacyPanel() {
 			{result !== undefined && exported ? (
 				<div className={styles.row} data-privacy-save="">
 					<Field className={styles.grow} label={t("bytes.saveAs")}>
-						<PathInput kind="save" size="small" value={path} placeholder="C:\…\auskunft.json" onChange={(_, d) => setPath(d.value)} onPick={setPath} />
+						<PathInput kind="save" size="small" value={path} placeholder="C:\…\export.json" onChange={(_, d) => setPath(d.value)} onPick={setPath} />
 					</Field>
 					<Button size="small" icon={<SaveRegular />} disabled={!path.trim()} onClick={() => void save()}>{t("bytes.save")}</Button>
 				</div>

@@ -142,8 +142,8 @@ mod tests {
 
     #[test]
     fn groups_only_from_group_facts() {
-        let code = "holder(hex:ab);\ngroup(\"chat\");\ngroup(\"gaeste\");\nallowed_group(\"x\");\ngroup_right(\"y\", \"m\");\ngroup(\"chat\");";
-        assert_eq!(groups_of(code), vec!["chat", "gaeste"]);
+        let code = "holder(hex:ab);\ngroup(\"chat\");\ngroup(\"visitors\");\nallowed_group(\"x\");\ngroup_right(\"y\", \"m\");\ngroup(\"chat\");";
+        assert_eq!(groups_of(code), vec!["chat", "visitors"]);
         assert!(groups_of("holder(hex:ab);").is_empty());
     }
 }

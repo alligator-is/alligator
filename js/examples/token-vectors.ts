@@ -57,8 +57,8 @@ const root = createRoot(new Uint8Array(32).fill(7), "classic");
 const holder = createIdentity(new Uint8Array(32).fill(1), "classic").peerId;
 const other = createIdentity(new Uint8Array(32).fill(2), "classic").peerId;
 
-const base = await issueToken(root, { holder, rights: ["echo"], prefixes: ["kontakte."], groups: ["admins"], expires: new Date("2027-03-01T00:00:00Z") });
-const att = await attenuateToken(base.token, root.rootId, { only: ["kontakte.", "status"], expires: new Date("2027-02-01T00:00:00Z") });
+const base = await issueToken(root, { holder, rights: ["echo"], prefixes: ["contacts."], groups: ["admins"], expires: new Date("2027-03-01T00:00:00Z") });
+const att = await attenuateToken(base.token, root.rootId, { only: ["contacts.", "status"], expires: new Date("2027-02-01T00:00:00Z") });
 const tokens = { basis: base.token, attenuated: att };
 
 const ids = Object.fromEntries(
@@ -68,18 +68,18 @@ const ids = Object.fromEntries(
 const T1 = "2027-01-01T00:00:00Z";
 const cases: Array<[keyof typeof tokens, Uint8Array, string, string, boolean, string]> = [
 	["basis", holder, "echo", T1, true, "right"],
-	["basis", holder, "kontakte.list", T1, true, "right_prefix"],
+	["basis", holder, "contacts.list", T1, true, "right_prefix"],
 	["basis", holder, "status", T1, true, "group_right"],
 	["basis", holder, "admin.users", T1, true, "group_prefix"],
-	["basis", holder, "fremd", T1, false, "no right"],
+	["basis", holder, "foreign", T1, false, "no right"],
 	["basis", other, "echo", T1, false, "other peer"],
 	["basis", holder, "echo", "2027-03-01T00:00:00Z", false, "expired (boundary)"],
 	["basis", holder, "echo", "2027-02-28T23:59:59Z", true, "just before expiry"],
-	["attenuated", holder, "kontakte.list", T1, true, "prefix allowed"],
+	["attenuated", holder, "contacts.list", T1, true, "prefix allowed"],
 	["attenuated", holder, "status", T1, true, "method allowed"],
 	["attenuated", holder, "echo", T1, false, "attenuated"],
-	["attenuated", holder, "kontakte.list", "2027-02-02T00:00:00Z", false, "shorter expiry"],
-	["attenuated", other, "kontakte.list", T1, false, "other peer"],
+	["attenuated", holder, "contacts.list", "2027-02-02T00:00:00Z", false, "shorter expiry"],
+	["attenuated", other, "contacts.list", T1, false, "other peer"],
 ];
 
 const revocation = signRevocation(root, 1, fromHex(ids.basis![0]!), 1_803_859_200);

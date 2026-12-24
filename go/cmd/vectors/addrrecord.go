@@ -88,7 +88,7 @@ func addressRecordVectors() addressRecordFile {
 		f.Valid = append(f.Valid, arValid{name, h(seed), profile, arNow, addrs, ttl, ek, h([]byte(id.PeerID)), h(rec)})
 		return rec
 	}
-	recA := add("classic, two addresses", c1, s1, "classic", []string{"/ip4/203.0.113.7/tcp/4100", "/dns/knoten.example.org/tcp/443"}, 3600, false)
+	recA := add("classic, two addresses", c1, s1, "classic", []string{"/ip4/203.0.113.7/tcp/4100", "/dns/node.example.org/tcp/443"}, 3600, false)
 	add("classic, no addresses", c1, s1, "classic", []string{}, 60, false)
 	add("classic, 16 addresses", c1, s1, "classic", sixteen, 600, false)
 	add("classic, relay address", c1, s1, "classic", []string{"/ip4/192.0.2.1/tcp/4100/alg-relay/" + relay}, alligator.MaxRecordTTL, false)

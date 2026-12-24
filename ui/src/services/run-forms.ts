@@ -8,7 +8,7 @@ export function takesProgram(engine: "rust" | "node" | "go"): boolean {
 	return engine !== "rust"
 }
 
-/** Name of a node: its folder, else the file. For `kamera/node/node.json` (`alligator new service`) the service. */
+/** Name of a node: its folder, else the file. For `camera/node/node.json` (`alligator new service`) the service. */
 export function nodeName(path: string): string {
 	const parts = path.split(/[\\/]/).filter(Boolean)
 	const dir = parts.at(-2)
