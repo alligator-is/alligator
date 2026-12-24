@@ -298,24 +298,23 @@ async fn ninth_attempt_waits(name: &str, connect: bool) {
             let _ = node_connect(&a.n, &peer_of(40 + i), &o).await;
         })
     };
+    let reach = async |n| {
+        for _ in 0..500 {
+            if count() >= n {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    };
     // the first one surely holds a place
     let first = start(0);
-    for _ in 0..100 {
-        if count() >= 1 {
-            break;
-        }
-        tokio::time::sleep(Duration::from_millis(10)).await;
-    }
+    reach(1).await;
     let rest: Vec<_> = (1..9).map(start).collect();
-    tokio::time::sleep(Duration::from_millis(400)).await;
+    reach(8).await;
+    tokio::time::sleep(Duration::from_millis(200)).await;
     assert_eq!(count(), 8, "eight run, the ninth waits");
     first.abort();
-    for _ in 0..100 {
-        if count() >= 9 {
-            break;
-        }
-        tokio::time::sleep(Duration::from_millis(10)).await;
-    }
+    reach(9).await;
     assert_eq!(count(), 9, "the ninth starts once a place is free");
     for t in rest {
         t.abort();

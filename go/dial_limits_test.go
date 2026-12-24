@@ -215,7 +215,8 @@ func ninthAttemptWaits(t *testing.T, connect bool) {
 		}()
 		time.Sleep(5 * time.Millisecond) // in the order of their start
 	}
-	time.Sleep(400 * time.Millisecond)
+	eventually(t, "eight run", func() bool { return count.Load() >= 8 })
+	time.Sleep(200 * time.Millisecond)
 	if n := count.Load(); n != 8 {
 		t.Fatal("eight run, the ninth waits:", n)
 	}
