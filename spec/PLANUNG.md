@@ -7012,6 +7012,17 @@ nennt den Fehler, und in keiner Datei, die Git nimmt, steht ein Schlüssel.
 | AK16 | **Nur eine der Dateien fehlt** oder eine Kopie hat einen anderen Inhalt, z. B. weil jemand nur die Vorlage getauscht hat. | Fehlt eine, kommt sie aus der anderen: Es ist dasselbe Netz. Sind sie verschieden, startet der Service mit seiner Kopie, und der Befehl warnt. |
 | AK17 | **Der Knoten kennt keine Namen** von Projekt, Netz und Service; auf einem Server liegt nur sein Ordner. | Er prüft nur die Länge. Die Namen prüft der Befehl, aus dem Pfad `networks/<netz>/<service>/node.json`. |
 
+Erledigt AK.3 (2026-12-24, SPEC 0.QQQ): Ein Knoten aus einem Projekt startet in der App, auch wenn sein
+`appKey` in `app.key` steht; fehlt die Datei, nennt die App sie und legt keine an. Neue Schlüssel haben die
+Form von AK2. Die Warnung (AK8) kommt unter dem Eingabefeld für einen neuen Knoten, in der Übersicht und in
+der Zentrale beim Knoten. Texte in allen fünf Dateien.
+
+| Nr. | Befund | Lösung |
+|---|---|---|
+| AK18 | **Zweiter Knoten im selben Netz**: Das Formular übernimmt den `appKey` eines laufenden Knotens aus dessen `node.json`. Mit `appKeyFile` steht er dort nicht, das Feld bliebe leer. | Die Oberfläche nennt nur den Knoten (`appKeyFrom`), der Rust-Teil holt den Schlüssel. Im leeren Feld steht „wie bei Knoten …“. |
+| AK19 | **Verbindungscode von Hand** (der Text mit Ticket, Token und `appKey`): Er las den Schlüssel ebenso aus `node.json`. | Der Rust-Teil gibt den Schlüssel für diesen Text heraus (`app_key_read`), auch aus `app.key`. |
+| AK20 | **Dieselben Regeln** für „zufällig“ und „erratbar“ brauchen jetzt der Befehl und die App. | Sie stehen einmal in der Rust-Bibliothek (`alligator::app_key`). Die Oberfläche hat eine kleine eigene Fassung für die Warnung beim Tippen. |
+
 ### MB Beschreibungen der Methoden in mehreren Sprachen (geplant 2026-12-24, noch nicht umgesetzt)
 
 **Wunsch des Nutzers 2026-12-24:** „könnte man die descripe von den methoden auch übersetzen und in den sprachen

@@ -15,7 +15,8 @@ import {
 import { words } from "../services/admin-forms.ts"
 import { takesProgram, nodeName, stateIntent } from "../services/run-forms.ts"
 import { nextListen } from "../services/node-rows.ts"
-import { randomAppKey } from "../services/first-network.ts"
+import { randomAppKey, weakAppKey } from "../services/app-key.ts"
+import { joinPath } from "../services/first-network.ts"
 import { lanOf, withLan } from "../services/lan.ts"
 import { useOptionalService, useService, useStore } from "../shell/use-store.ts"
 import { useText } from "../shell/Shell.tsx"
@@ -37,6 +38,8 @@ export function NewNode({ onCreated }: { onCreated: (path: string, node?: RunNod
 	const action = useAction()
 	const [dir, setDir] = useState("")
 	const [appKey, setAppKey] = useState("")
+	// the node whose app key is in a file of its own (`appKeyFile`): the Rust part takes it from there
+	const [keyFrom, setKeyFrom] = useState<string>()
 	const [profile, setProfile] = useState<"pq" | "classic">("pq")
 	const profileChosen = useRef(false)
 	const [listen, setListen] = useState("")
@@ -58,8 +61,9 @@ export function NewNode({ onCreated }: { onCreated: (path: string, node?: RunNod
 			if (next) setListen((cur) => cur || next)
 		})
 		void run.readConfig(source.path, true).then((text) => {
-			const c = JSON.parse(text) as { appKey?: string, profile?: string, roots?: unknown[] }
+			const c = JSON.parse(text) as { appKey?: string, appKeyFile?: string, profile?: string, roots?: unknown[] }
 			if (typeof c.appKey === "string") setAppKey((cur) => cur || c.appKey!)
+			else if (typeof c.appKeyFile === "string") setKeyFrom(source.path)
 			// the profile only while not chosen by hand (the config arrives later than a quick click)
 			if ((c.profile === "classic" || c.profile === "pq") && !profileChosen.current) setProfile(c.profile)
 			const ids = (c.roots ?? []).map((r) => typeof r === "string" ? r : (r as { id?: string })?.id).filter((x): x is string => !!x)
@@ -68,21 +72,23 @@ export function NewNode({ onCreated }: { onCreated: (path: string, node?: RunNod
 		}, () => {})
 		// eslint-disable-next-line react-hooks/exhaustive-deps
 	}, [run])
+	const weak = weakAppKey(appKey.trim(), dir.trim() ? [nodeName(joinPath(dir.trim(), "node.json"))] : [])
 	return (
 		<div className={styles.section} style={{ borderTop: "none", paddingTop: 0 }}>
 			<div data-new-node-intro=""><Caption1 className={styles.hint}>{t("run.newIntro")}</Caption1> <HelpButton guide="own" /></div>
 			{from ? <Caption1 className={styles.hint}>{t("run.newFrom", { name: from })}</Caption1> : null}
 			<Field label={t("run.dir")} hint={t("run.dirHint")}><PathInput kind="folder" value={dir} placeholder={"C:\\…\\mein-knoten"} onChange={(_, d) => setDir(d.value)} onPick={setDir} /></Field>
-			<Field label={t("run.appKey")} hint={t("run.appKeyHint")}><SecretInput value={appKey} onChange={(_, d) => setAppKey(d.value)} onGenerate={() => setAppKey(randomAppKey())} generateLabel={t("run.appKeyGenerate")} /></Field>
+			<Field label={t("run.appKey")} hint={t("run.appKeyHint")} {...(weak ? { validationState: "warning", validationMessage: weak.why === "name" ? t("run.appKeyName", { name: weak.name }) : t("run.appKeyShort") } : {})}>
+				<SecretInput value={appKey} placeholder={keyFrom ? t("run.appKeyFrom", { name: nodeName(keyFrom) }) : undefined} onChange={(_, d) => setAppKey(d.value)} onGenerate={() => setAppKey(randomAppKey())} generateLabel={t("run.appKeyGenerate")} /></Field>
 			<RadioGroup layout="horizontal" value={profile} onChange={(_, d) => { profileChosen.current = true; setProfile(d.value as "pq" | "classic") }}>
 				<Radio value="pq" label="pq" />
 				<Radio value="classic" label="classic" />
 			</RadioGroup>
 			<Field label={t("run.listen")} hint={t("run.listenHint")}><Input value={listen} placeholder="/ip4/0.0.0.0/tcp/4100" onChange={(_, d) => setListen(d.value)} /></Field>
 			<Field label={t("run.roots")} hint={t("run.rootsHint")}><Input value={roots} onChange={(_, d) => setRoots(d.value)} /></Field>
-			<Button appearance="primary" icon={<FolderAddRegular />} disabled={!dir.trim() || !appKey.trim() || action.busy}
+			<Button appearance="primary" icon={<FolderAddRegular />} disabled={!dir.trim() || !(appKey.trim() || keyFrom) || action.busy}
 				onClick={() => void action.run("run.created", async () => {
-					const path = await run.init({ dir, appKey, profile, listen: words(listen), roots: words(roots), accessTemplate: t("run.accessTemplate") })
+					const path = await run.init({ dir, appKey, ...(appKey.trim() ? {} : { appKeyFrom: keyFrom }), profile, listen: words(listen), roots: words(roots), accessTemplate: t("run.accessTemplate") })
 					// only on this computer (loopback listen): not announced in the local network either (like the LAN switch)
 					const config = JSON.parse(await run.readConfig(path)) as Record<string, unknown>
 					if (!lanOf(config) && config.mdns !== false) await run.writeConfig(path, JSON.stringify(withLan(config, false), null, "\t") + "\n")
