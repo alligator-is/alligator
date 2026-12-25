@@ -29,12 +29,11 @@ const app = await start(dir, positionals[0]).catch((e: Error) => {
 	console.error(e.message)
 	process.exit(1)
 })
-console.log(`App ${app.node.peer} is running. Stop it with Ctrl+C.`)
-console.log(`Its data is in ${dir}`)
-
 const stop = () => void app.node.close().then(() => process.exit(0))
 process.once("SIGINT", stop)
 process.once("SIGTERM", stop)
+console.log(`App ${app.node.peer} is running. Stop it with Ctrl+C.`)
+console.log(`Its data is in ${dir}`)
 
 try {
 	console.log("The service answers:", await callService(app, METHOD, "Anna"))

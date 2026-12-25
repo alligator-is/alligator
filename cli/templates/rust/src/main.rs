@@ -24,11 +24,12 @@ async fn main() {
     if node.new_key {
         println!("New key created, this node has a new peer ID.");
     }
+    let stop = stop_signal();
     println!("Node {} is running. Stop it with Ctrl+C.", node.peer);
     for a in &node.addresses {
         println!("Listening on {a}");
     }
-    stop_signal().await;
+    stop.await;
     // waits for running calls, at most limits.closeWaitS; a second Ctrl+C ends at once
     tokio::select! {
         _ = stop_node(&node) => {}
@@ -36,17 +37,26 @@ async fn main() {
     }
 }
 
-/// Ctrl+C, on Linux and macOS also SIGTERM (Docker, systemd, Kubernetes).
-async fn stop_signal() {
+/// Ctrl+C, on Linux and macOS also SIGTERM (Docker, systemd, Kubernetes); counts from this call on,
+/// not only once it is awaited.
+fn stop_signal() -> impl Future<Output = ()> {
     #[cfg(unix)]
     {
         use tokio::signal::unix::{SignalKind, signal};
+        let mut int = signal(SignalKind::interrupt()).expect("signal handler");
         let mut term = signal(SignalKind::terminate()).expect("signal handler");
-        tokio::select! {
-            _ = tokio::signal::ctrl_c() => {}
-            _ = term.recv() => {}
+        async move {
+            tokio::select! {
+                _ = int.recv() => {}
+                _ = term.recv() => {}
+            }
         }
     }
-    #[cfg(not(unix))]
-    let _ = tokio::signal::ctrl_c().await;
+    #[cfg(windows)]
+    {
+        let mut int = tokio::signal::windows::ctrl_c().expect("signal handler");
+        async move {
+            int.recv().await;
+        }
+    }
 }

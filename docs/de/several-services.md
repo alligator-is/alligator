@@ -264,7 +264,7 @@ async fn welcome(c: Call) -> Result<Value, CallError> {
 ```rust
     // instead of the last two lines of main
     let node = methods::NODE.get_or_init(|| node);
-    stop_signal().await;
+    stop.await;
     stop_node(node).await;
 ```
 

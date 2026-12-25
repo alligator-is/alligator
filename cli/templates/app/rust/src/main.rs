@@ -61,26 +61,36 @@ async fn run() -> Outcome<()> {
     println!("App {} is running. Stop it with Ctrl+C.", app.node.peer);
     println!("Its data is in {}", dir.display());
 
-    match call_service(&app, METHOD, vec![Value::Text("Anna".into())]).await {
+    let answer = call_service(&app, METHOD, vec![Value::Text("Anna".into())]).await;
+    let stop = stop_signal();
+    match answer {
         Ok(answer) => println!("The service answers: {answer:?}"),
         Err(e) => eprintln!("{METHOD}: {e}"),
     }
-    stop_signal().await;
+    stop.await;
     stop_node(&app.node).await;
     Ok(())
 }
 
-/// Ctrl+C, on Linux and macOS also SIGTERM.
-async fn stop_signal() {
+/// Ctrl+C, on Linux and macOS also SIGTERM; counts from this call on, not only once it is awaited.
+fn stop_signal() -> impl Future<Output = ()> {
     #[cfg(unix)]
     {
         use tokio::signal::unix::{SignalKind, signal};
+        let mut int = signal(SignalKind::interrupt()).expect("signal handler");
         let mut term = signal(SignalKind::terminate()).expect("signal handler");
-        tokio::select! {
-            _ = tokio::signal::ctrl_c() => {}
-            _ = term.recv() => {}
+        async move {
+            tokio::select! {
+                _ = int.recv() => {}
+                _ = term.recv() => {}
+            }
         }
     }
-    #[cfg(not(unix))]
-    let _ = tokio::signal::ctrl_c().await;
+    #[cfg(windows)]
+    {
+        let mut int = tokio::signal::windows::ctrl_c().expect("signal handler");
+        async move {
+            int.recv().await;
+        }
+    }
 }

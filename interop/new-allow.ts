@@ -54,7 +54,7 @@ function addAsk(s: Service, other: string): void {
 			["    vec![\n", `    vec![\n        ServiceMethod {\n            name: "${s.name}.ask".into(),\n            id: 10,\n            describe: Some(json_to_value(&json!({${describe}{"t": "str"}}))),\n            handler: handler(ask),\n        },\n`],
 			["async fn count(", `async fn ask(c: Call) -> Result<Value, CallError> {\n    let node = NODE.get().ok_or(call_error(CODE_UNREACHABLE, None))?;\n    let other = named_peer(node, "${other}")?;\n    node_call(node, &other, "${other}.hello", c.args, &Default::default()).await\n}\n\nasync fn count(`],
 		);
-		edit(join(s.dir, "src/main.rs"), ["    stop_signal().await;\n", "    let node = methods::NODE.get_or_init(|| node);\n    stop_signal().await;\n"], ["stop_node(&node)", "stop_node(node)"]);
+		edit(join(s.dir, "src/main.rs"), ["    stop.await;\n", "    let node = methods::NODE.get_or_init(|| node);\n    stop.await;\n"], ["stop_node(&node)", "stop_node(node)"]);
 	}
 }
 

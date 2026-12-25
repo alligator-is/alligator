@@ -29,14 +29,14 @@ func main() {
 	if node.NewKey {
 		fmt.Println("New key created, this node has a new peer ID.")
 	}
+	// Ctrl+C, and SIGTERM from Docker, systemd and Kubernetes
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
 	fmt.Printf("Node %s is running. Stop it with Ctrl+C.\n", node.Peer)
 	for _, a := range node.Addresses {
 		fmt.Println("Listening on", a)
 	}
 
-	// Ctrl+C, and SIGTERM from Docker, systemd and Kubernetes
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	defer stop()
 	<-ctx.Done()
 	stop()                    // a second Ctrl+C ends at once
 	alligator.CloseNode(node) // waits for running calls, at most limits.closeWaitS
