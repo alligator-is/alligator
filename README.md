@@ -39,7 +39,7 @@ To fix or extend something, see [CONTRIBUTING.md](CONTRIBUTING.md).
     (`/ws`, `/tls/ws` behind a reverse proxy, also from browsers).
 - **Invitations:** `ali1…` (also as a QR code or `alligator://invite/…` link). Each holds a
   one-time code and can be:
-  - confirmed with a comparison number shown on both sides;
+  - confirmed by the inviting side before it counts;
   - mutual;
   - redeemed over a relay without a right there, if that relay allows guests;
   - renewed automatically.

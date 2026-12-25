@@ -1,4 +1,4 @@
-# Alligator v2 – Protokoll-Spezifikation (Entwurf 0.147)
+# Alligator v2 – Protokoll-Spezifikation (Entwurf 0.QQQ)
 
 Ziel: verschlüsseltes Peer-to-Peer-RPC mit **minimalem Traffic**, nativ implementierbar in
 Rust, Go und JS/TS ohne FFI. Nachfolger von Alligator 1.x (secret-handshake +
@@ -324,9 +324,15 @@ Kompatibilität mit den bisherigen Alligator-Schlüsseln und -Adressen ist **kei
   - **Code**: 16 Byte aus dem CSPRNG. Der Einladende speichert nur
     `code-hash = BLAKE2s-256(key = code, "alligator/2 invite")`; `id` = die ersten 8 Byte
     davon als 16 Hex-Zeichen (Listen, Audit-Log).
-  - **Vergleichszahl**: `sas = uint32be(BLAKE2s-256(key = code, "alligator/2 invite sas"
-    ‖ peer-id-A ‖ peer-id-B)[0..4]) mod 1 000 000` mit A dem Einladenden und B dem
-    Einlösenden, gezeigt als sechs Ziffern in zwei Gruppen (`012 345`).
+  - **Weg der Einladung** (seit 0.QQQ): Eine Einladung ist nur so gut geschützt wie der Weg,
+    auf dem sie zur eingeladenen Person kommt. Wer sie unterwegs liest, kann sie zuerst
+    einlösen; der Einladende sieht dann eine fremde Peer-ID (`admin.invites.ls`, Audit-Log) und
+    kann widerrufen. Wer sie gegen eine eigene austauscht, lädt selbst ein: Das merkt keine der
+    beiden Seiten, und mit `device` gilt sein Knoten danach als eigenes Gerät. Werkzeuge SOLLEN
+    beim Erstellen sagen, wie man sie weitergibt: als QR-Code direkt vom Bildschirm, als Link
+    über einen Messenger mit Ende-zu-Ende-Verschlüsselung, an einen Server über SSH oder einen
+    Speicher für Geheimnisse, nicht per E-Mail oder SMS. Ein Widerruf wirkt ab dann; er macht
+    nicht ungeschehen, was vorher aufgerufen wurde.
   - Vektoren: `vectors/invite.json`.
 - **Einladungen beim Einladenden** (seit 0.83, PLANUNG 68, EL2, EL4, EL5, EL13, EL18):
   - Nur mit `invite` in `node.json` (11.4). Dann hat der Knoten einen eigenen
@@ -351,7 +357,9 @@ Kompatibilität mit den bisherigen Alligator-Schlüsseln und -Adressen ist **kei
     `net` oder `device` steht der `appKey` darin.
   - **Datensatz** `invites/<id>` (`invite-record`, Anhang C): `code-hash`, Gruppen,
     übrige Nutzungen, `expires`, `valid-s`, `flags`, `anywhere`, Zeit der Erstellung,
-    Notiz und `net` (je `null`, wenn leer) und die Einlösungen; **nie der Code**.
+    Notiz und `net` (je `null`, wenn leer) und die Einlösungen; **nie der Code**. Das dritte
+    Feld einer Einlösung ist unbenutzt (seit 0.QQQ): Ein Knoten schreibt 0 und nimmt beim Lesen
+    jede Zahl an, damit Tokens aus älteren Datensätzen widerrufbar bleiben.
     Deterministisches CBOR, geschrieben über eine temporäre Datei und Umbenennen. Beim
     Lesen gilt die strenge Form (neu codiert byte-gleich, Typen und Längen wie in
     Anhang C) und der Name MUSS die `id` des `code-hash` sein; ein anderer Datensatz wird
@@ -370,8 +378,9 @@ Kompatibilität mit den bisherigen Alligator-Schlüsseln und -Adressen ist **kei
     Argumente (`400`), Bremsen (9.2, `429`), `code-hash` nachschlagen und in konstanter
     Zeit vergleichen, Frist, Nutzungen, Bestätigung. Jede Ablehnung ist `ERROR 403` mit dem
     Text `invite`; den Grund nennt nur das Audit-Log (9.3). Bei einer Einladung mit
-    `confirm` wartet A auf die Bestätigung (siehe unten). Dann stellt A das Token aus, zählt eine Nutzung ab, trägt die Einlösung (Peer-ID, Zeit, Vergleichszahl,
-    `until`, Token) in den Datensatz ein und antwortet `[root-id, token-result]`. Zwei
+    `confirm` wartet A auf die Bestätigung (siehe unten). Dann stellt A das Token aus, zählt
+    eine Nutzung ab, trägt die Einlösung (Peer-ID, Zeit, `until`, Token) in den Datensatz ein
+    und antwortet `[root-id, token-result]`. Zwei
     gleichzeitige Einlösungen derselben Einladung schließen sich aus. Ruft dieselbe
     Peer-ID erneut auf, solange ihre Einlösung im Datensatz steht und nicht abgelaufen ist,
     bekommt sie ihr letztes Token ohne neue Nutzung zurück, auch nach Frist oder letzter
@@ -385,13 +394,13 @@ Kompatibilität mit den bisherigen Alligator-Schlüsseln und -Adressen ist **kei
     `root-pq-key` gegen den Hash in der Root-ID und das Siegel, `holder` = eigene Peer-ID.
     B legt es in `held/` mit der Begleitdatei `held/<token-ref>.root` (11.4). Der
     Authorizer von B lernt den Einladungs-Root nicht: Das Token erlaubt bei B nichts.
-    Das Ergebnis nennt die Vergleichszahl und ob A ein Gegen-Token bekam (seit 0.85).
+    Das Ergebnis nennt, ob A ein Gegen-Token bekam (seit 0.85).
   - **Bestätigung** (seit 0.85, PLANUNG EL14, IC2–IC5): Mit dem Bit `confirm` wartet A nach
     der Prüfung von Frist, Nutzungen und `back` auf einen Menschen, höchstens 110 s (also
     innerhalb der ruhenden Frist, 8.10). Die wartende Einlösung zeigen
     `admin.invites.pending` und der Hook der Bibliothek (`onInvite` / `OnInvite` /
-    `on_invite`) mit Notiz, Peer-ID von B, Gruppen und Vergleichszahl; B zeigt dieselbe
-    Zahl. Die erste Entscheidung (Hook oder `admin.invites.confirm`) gilt. Nein, keine
+    `on_invite`) mit Notiz, Peer-ID von B und Gruppen. So sieht A, wer einlöst; eine
+    ausgetauschte Einladung erkennt die Bestätigung nicht. Die erste Entscheidung (Hook oder `admin.invites.confirm`) gilt. Nein, keine
     Antwort oder ein Ende der Verbindung: `ERROR 403` `invite`, Audit `declined <id>`,
     keine Nutzung verbraucht. Nach dem Ja liest A den Datensatz neu und prüft Frist und
     Nutzungen noch einmal. Dieselbe Peer-ID erneut braucht keine Bestätigung.
@@ -4644,7 +4653,7 @@ Die Admin-API (11.1) hat dafür drei Methoden:
 - **Umfang**: Tokens mit der Peer-ID als `holder` (aufsteigend nach token-ref), Einträge
   im Audit-Log, offene Verbindungen (`peer-info`) und der statische ML-KEM-Schlüssel,
   soweit der Knoten sie hat; seit 0.84 die Einlösungen von Einladungen (`invites/`, 2:
-  `id`, Notiz, Zeit, Ablauf, Vergleichszahl); seit 0.128 mit `dht` der Kontakt in Tabelle und
+  `id`, Notiz, Zeit, Ablauf); seit 0.128 mit `dht` der Kontakt in Tabelle und
   `dht.cache` (Adresse und Zeit der letzten Antwort), seit 0.136 auch als Server mit dem eigenen Eintrag. Eine Reservierung am Relay (13.3) lebt nur in
   ihrem offenen Aufruf und steht mit ihrer Verbindung in der Auskunft.
 - **Weitere Teile** (seit 0.130):
@@ -5403,12 +5412,12 @@ und über Kreuz:
 Im Code geprüft (Phase 4c, Schritt 4c.5, 0.85, 2026-12-22), in TS, Go und Rust je mit
 eigenen Tests (`invite-confirm.test.ts`, `invite_confirm_test.go`,
 `rust/tests/invite_redeem.rs`) und über Kreuz:
-- Hook der Bibliothek: Er sieht B mit derselben Vergleichszahl, die B im Ergebnis hat
-  (und die `inviteSas(code, A, B)` gibt); nach dem Ja ruft B sofort die Gruppe auf. B
+- Hook der Bibliothek: Er sieht B mit Peer-ID, Notiz und Gruppen; nach dem Ja ruft B
+  sofort die Gruppe auf. B
   erneut: keine zweite Frage. Nein gibt B `403` `invite`, die Nutzung bleibt.
 - Admin-API mit kurzer Wartezeit (0,4 s bzw. 1,5 s): ohne Antwort `403` und Audit genau
-  `declined <id>`; `admin.invites.pending` zeigt die wartende Einlösung mit Peer und
-  Zahl, `.confirm` mit fremder Peer-ID gibt `404` `no waiting redemption`, mit kaputter ID
+  `declined <id>`; `admin.invites.pending` zeigt die wartende Einlösung mit Peer,
+  `.confirm` mit fremder Peer-ID gibt `404` `no waiting redemption`, mit kaputter ID
   `400`, mit der richtigen lässt es durch; danach ist `pending` leer.
 - Gegeneinladung in beiden Profilen: B hat einen Datensatz mit Bit `mutual` und einer
   Einlösung für A, A hat das Token in `held/` mit `.root` und ruft damit über eine eigene
@@ -5419,11 +5428,11 @@ eigenen Tests (`invite-confirm.test.ts`, `invite_confirm_test.go`,
 - `back` bei A: falscher Holder `400` `back rejected: holder`, falsche Root-ID
   `back rejected: root`, falsche Form `back must be [root-id, token-result]`, alle ohne
   Nutzung; richtig `ok` und in `held/`.
-- `vectors/schema.json`: `admin.invites.pending`, `.confirm` und `.accept` mit `sas` und
+- `vectors/schema.json`: `admin.invites.pending`, `.confirm` und `.accept` mit
   `back` (jetzt 25 Beschreibungen).
 - Interop (`interop/invite.ts`), alle 9 Paare in beiden Profilen, 162 Prüfungen: zusätzlich
-  `back-groups` ohne Bit übergangen, `confirm` mit `mutual` über `pending` und `confirm`
-  mit derselben Zahl bei A und B, A ruft mit dem Gegen-Token `node.load.get` bei B auf
+  `back-groups` ohne Bit übergangen, `confirm` mit `mutual` über `pending` und `confirm`,
+  A ruft mit dem Gegen-Token `node.load.get` bei B auf
   (`admin.status` `403`), Ablehnen gibt B `403` `invite`, `back` mit falschem Holder `400`.
 - Befund (PLANUNG IC1): Ein Token trägt seinen Root-Schlüssel nicht; `back` braucht die
   Root-ID. Befund (IC8): Jedes Annehmen lässt eine Verbindung offen; mehrmaliges Annehmen
@@ -5520,7 +5529,7 @@ Byte) lehnt das Erzeugen ab; 3 Fälle zur Auswahl der Adressen; 7 Aliase (Groß-
 Kleinschreibung, Leerraum außen, Links mit `alligator://`, eigenem Schema und
 `https://…#`); 34 ungültige (u. a. Leerraum innen, `static-ek`, Code mit 15 und 17 Byte,
 nicht deterministisch, Ticket `alg1`, größer als 1 KB, `net` leer und 257 Byte, Frist und
-Flags 2^53, `https`-Link mit der Einladung im Pfad oder in der Abfrage); 4 Vergleichszahlen.
+Flags 2^53, `https`-Link mit der Einladung im Pfad oder in der Abfrage).
 In Rust passt jede erzeugte Einladung groß geschrieben in einen QR-Code der Version 10
 (Fehlerkorrektur M); die längste (`pq` mit Relay) hat 291 Zeichen.
 
@@ -6323,8 +6332,9 @@ Noch offen:
 - CBOR-Werte nach 5.4 (gültig und ungültig, auch nicht kanonische Codierungen).
 - Adress-Record (mit `external_aad`), Widerrufseintrag und Ticket für einen Beispiel-Peer.
 - Einladung (`vectors/invite.json`, erstellt): gültige, zu lange, Auswahl der Adressen,
-  Aliase mit Links, ungültige, `code-hash`, `id` und Vergleichszahl (2, seit 0.81);
-  seit 0.83 Datensätze in `invites/` (2 gültige, 13 ungültige).
+  Aliase mit Links, ungültige, `code-hash` und `id` (2, seit 0.81); seit 0.83 Datensätze in
+  `invites/` (2 gültige, 13 ungültige), seit 0.QQQ auch ein älterer mit einer Zahl im
+  unbenutzten Feld einer Einlösung (`old_records`).
 - Eigene DHT (2.1, seit 0.121): `vectors/dht-blind.json` (erstellt): 7 Tagesschlüssel mit
   Signatur, 5 Grenzfälle von `h`, 9 abgelehnte Schlüssel, 12 ungültige Signaturen.
   `vectors/dht.json` (erstellt): 6 Ableitungen (`k_net`, `k_dht`, `node-id`, `blind-key`,
@@ -6581,8 +6591,9 @@ invite-record = [code-hash: bstr .size 32, groups: [1*4 tstr], uses: uint, expir
                  valid-s: uint, flags: uint, anywhere: bool, created: uint,
                  label: tstr / null, net: tstr / null, [* invite-redemption]]
                 ; Datei invites/<id>, deterministisch; Zeiten in Unix-Sekunden
-invite-redemption = [peer: peer-id, time: uint, sas: uint, until: uint,
+invite-redemption = [peer: peer-id, time: uint, unused: uint, until: uint,
                      [* [token-bytes: bstr, ? seal: bstr]]]   ; gefüllt ab dem Einlösen
+                    ; unused: 0; beim Lesen gilt jede Zahl (Datensätze vor 0.QQQ)
 invite-create = {"groups": [1*4 tstr], ? "uses": 1..100, ? "expiresS": 60..2592000,
                  ? "validS": 3600..7776000, ? "confirm": bool, ? "mutual": bool,
                  ? "device": bool, ? "net": bool, ? "anywhere": bool,
@@ -6590,23 +6601,23 @@ invite-create = {"groups": [1*4 tstr], ? "uses": 1..100, ? "expiresS": 60..25920
 invite-info = {"id": tstr, "groups": [* tstr], "uses": uint, "expires": uint,
                "valid-s": uint, "flags": uint, "anywhere": bool, "label": tstr / null,
                "created": uint, "redeemed": [* {"peer": peer-id, "time": uint,
-               "until": uint, "sas": tstr}]}
+               "until": uint}]}
 invites-accept-result = {"peer": peer-id, "root": root-id, "ref": bstr .size 16,   ; seit 0.84
-                         "sas": tstr, "back": bool, "device": bool}                  ; seit 0.85, device seit 0.94
+                         "back": bool, "device": bool}                               ; seit 0.85, device seit 0.94
 ; eigene Geräte (2, 11.4), seit 0.94: Datei invites/devices, deterministisch
 invite-devices = [[* [peer-id, root-id, lost: bool, [* [op: 0..1, peer-id]]]],   ; op 0 Widerruf, 1 verloren
                   [* [contact: peer-id, lost: peer-id]]]                          ; noch zuzustellen
 invite-device-info = {"peer": peer-id, "root": root-id, "lost": bool, "waiting": uint}
 invites-lost-result = {"revoked": uint, "waiting": uint}
 invite-pending = {"id": tstr, "peer": peer-id, "label": tstr / null, "groups": [* tstr],
-                  "sas": tstr, "since": uint, ? "end": uint}   ; seit 0.85; ms; "end" nur mit live
+                  "since": uint, ? "end": uint}   ; seit 0.85; ms; "end" nur mit live
 
 ; Auskunft und Löschung (14.4)
 privacy-export = {"peer-id": bstr, "tokens": [* token-bundle], "log": [* audit-entry],
                   "log-total": uint,     ; seit 0.147; "log" nennt davon die jüngsten, die passen (14.4)
                   "connections": [* peer-info], "keys": [* bstr],
                   "invites": [* {"id": tstr, "label": tstr / null, "time": uint,
-                                 "until": uint, "sas": tstr}],     ; "invites" seit 0.84
+                                 "until": uint}],     ; "invites" seit 0.84
                   ; "devices" bis "revocations" seit 0.130
                   "devices": [? {"root": root-id, "lost": bool}],   ; der Peer ist ein eigenes Gerät
                   "reports": [* {"to": peer-id, "about": peer-id,

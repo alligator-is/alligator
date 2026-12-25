@@ -28,7 +28,7 @@ export const en = {
 			["Rights", "Biscuit tokens with Datalog decide who may call what: per method or prefix, through groups, for a limited time, revocable."],
 			["Encryption", "Noise IK end to end. The default profile pq adds ML-KEM-768 against quantum computers, and ML-DSA-65 seals on tokens. Little traffic: a classic handshake takes 222 bytes."],
 			["Finding each other", "Signed address records and tickets, mDNS in the LAN, relays, hole punching, port mapping, IPv6, and WebSocket also from browsers."],
-			["Invitations", "A link or QR code with a one-time code; both sides compare a number. Your own devices are linked."],
+			["Invitations", "A link or QR code with a one-time code; you copy no files. Your own devices are linked."],
 			["Load balancing", "Calls go to the provider with the least load that fits what the call needs, optionally within groups and zones."],
 			["Privacy", "A pseudonymous audit log with short retention, export and deletion per peer (GDPR, Swiss DSG)."],
 		] as [string, string][],
@@ -190,7 +190,7 @@ export const en = {
 		stepCount: "{n} steps",
 		goal: "At the end you have",
 		sketchTitle: "Who talks to whom",
-		sketchText: "What happens in this tutorial, from top to bottom. Coloured words in capitals are messages of the protocol: CALL calls a method, NOTIFY does too but gets no answer, ITEM is one part of a stream, DONE the result, ERROR an error with its code. Everything else is not a protocol message: files, texts and commands that you pass on, type in or compare, a page from the web server, or the connection itself.",
+		sketchText: "What happens in this tutorial, from top to bottom. Coloured words in capitals are messages of the protocol: CALL calls a method, NOTIFY does too but gets no answer, ITEM is one part of a stream, DONE the result, ERROR an error with its code. Everything else is not a protocol message: files, texts and commands that you pass on or type in, a page from the web server, or the connection itself.",
 		tipsTitle: "Good to know",
 		tips: [
 			"Each block says which terminal it runs in, and each terminal has its colour: Terminal 1 usually runs the node, Terminal 2 talks to it. Blocks labelled “Output” show what should appear; you don't type them.",
@@ -445,20 +445,18 @@ export const en = {
 			},
 			invitations: {
 				title: "Invitations",
-				summary: "Give another device rights with an invitation instead of copying tokens, confirm it with a number, and revoke it.",
+				summary: "Give another device rights with an invitation instead of copying tokens, pass it on the right way, and revoke it.",
 				goal: "A laptop that may call your service without you copying a file, an invitation that also works behind routers through a relay, and revoking it.",
 				sides: ["You (Terminal 2)", "Service greeter", "Laptop (Terminal 3)"],
 				notes: [
 					"invitation with a one-time code",
 					"as text, QR code or link",
 					"redeems the invitation",
-					"both show the same number",
-					"the number matches",
 					"token for the group users",
 					"allowed through the group users",
 					"",
 				],
-				intro: "An invitation (`ali1…`, also as QR code or `alligator://invite/…` link) holds a one-time code. The device that redeems it gets the rights of the chosen groups; with `--confirm` both sides show a number to compare.",
+				intro: "An invitation (`ali1…`, also as QR code or `alligator://invite/…` link) holds a one-time code. The device that redeems it gets the rights of the chosen groups.",
 				needs: ["The command `alligator`.", "The project `my-stack` from “Get started” with the service `greeter`, in any of the three languages."],
 				steps: [
 					{
@@ -468,20 +466,15 @@ export const en = {
 					{ title: "Start the service", text: "`alligator run` builds the service and starts it once; `alligator dev` works too." },
 					{
 						title: "Create an invitation",
-						text: "In a second terminal. `node connect` remembers the service, so the next commands need no `--node`. `--confirm` lets you check each redemption, `--net` puts the app key into the invitation. It can be redeemed once within 24 hours; the code is only in this text.",
+						text: "In a second terminal. `node connect` remembers the service, so the next commands need no `--node`. `--net` puts the app key into the invitation. It can be redeemed once within 24 hours; the code is only in this text. Pass it on as a QR code from the screen (`--qr`) or over a messenger with end-to-end encryption, to a server over SSH, not by e-mail or text message: whoever reads it on the way can redeem it, and whoever swaps it stays unnoticed. If you want to admit each redemption yourself, add `--confirm` and answer in `alligator invite confirm`.",
 					},
-					{ title: "Wait for the redemption", text: "`invite confirm` shows each redemption that needs your answer." },
 					{
 						title: "Accept it on the other device",
-						text: "In a third terminal, in the folder above `my-stack`. On a real second computer it works the same, once the service listens on an address that computer can reach instead of 127.0.0.1. `node init --invite` creates a node with the app key from the invitation and redeems it. It shows a comparison number. Without `--listen` this node only calls others and cannot be reached itself.",
-					},
-					{
-						title: "Compare the numbers",
-						text: "Terminal 2 shows the same number. If it matches, answer `y`. The laptop now holds a token for the group `users` in `laptop/held/`; programs with this node use it when they call the service.",
+						text: "In a third terminal, in the folder above `my-stack`. On a real second computer it works the same, once the service listens on an address that computer can reach instead of 127.0.0.1. `node init --invite` creates a node with the app key from the invitation and redeems it. The laptop then holds a token for the group `users` in `laptop/held/`; programs with this node use it when they call the service. Without `--listen` this node only calls others and cannot be reached itself.",
 					},
 					{
 						title: "Your own devices",
-						text: "Press Ctrl+C in Terminal 2 to end `invite confirm`. `--device` invites a device of your own: both nodes exchange their invitation roots and may call each other's groups. So this one gets an address with `--listen`.",
+						text: "`--device` invites a device of your own: both nodes exchange their invitation roots and may call each other's groups. So this one gets an address with `--listen`. Take special care when you pass on such an invitation: the device may do everything your other devices may.",
 					},
 					{
 						title: "Behind a router: a relay",

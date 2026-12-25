@@ -5,7 +5,7 @@ answer to a single question below already helps.
 
 Alligator is a peer-to-peer RPC protocol: nodes offer methods, tokens decide who may call what.
 It exists three times, in TypeScript, Go and Rust, without shared native code. State of this page:
-draft 0.147, December 2026.
+draft 0.QQQ, December 2026.
 
 The specification is [SPEC.md](SPEC.md) (German, it applies). The English translation
 [SPEC.en.md](SPEC.en.md) is from draft 0.111. In sections 4, 8 and 9.1 the cryptography has not
@@ -31,6 +31,10 @@ token check refuses repeated fields (8.2).
 - The first handshake message has no forward secrecy and only classical encryption. Whoever breaks
   X25519 later, or gets the responder's key, learns the initiator's peer ID from a recording.
 - Restrictions that a holder adds to a token are signed with Ed25519 only.
+- An invitation is only as well protected as the way it takes to the other person. Whoever reads it on
+  the way can redeem it first. Whoever swaps it for one of their own invites instead, and neither side
+  notices; if it was for an own device, their node then counts as one. `confirm` shows the inviting
+  side who redeems, but does not reveal a swapped invitation.
 - A stolen node key works until its tokens are revoked or expire, and a node can hold back
   revocations.
 - Timing in TypeScript: JavaScript gives no constant time.

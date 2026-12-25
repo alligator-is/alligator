@@ -29,7 +29,7 @@ export const de: Dict = {
 			["Rechte", "Biscuit-Tokens mit Datalog entscheiden, wer was aufrufen darf: je Methode oder Präfix, über Gruppen, befristet, widerrufbar."],
 			["Verschlüsselung", "Noise IK von Ende zu Ende. Das Standardprofil pq ergänzt ML-KEM-768 gegen Quantencomputer und ML-DSA-65-Siegel auf Tokens. Wenig Verkehr: ein klassischer Handshake braucht 222 Bytes."],
 			["Einander finden", "Signierte Adresseinträge und Tickets, mDNS im LAN, Relays, Hole Punching, Port-Mapping, IPv6 und WebSocket auch aus dem Browser."],
-			["Einladungen", "Ein Link oder QR-Code mit Einmalcode; beide Seiten vergleichen eine Zahl. Eigene Geräte werden verknüpft."],
+			["Einladungen", "Ein Link oder QR-Code mit Einmalcode; Dateien kopierst du keine. Eigene Geräte werden verknüpft."],
 			["Lastverteilung", "Aufrufe gehen an den Anbieter mit der geringsten Last, der zu den Anforderungen des Aufrufs passt, wahlweise innerhalb von Gruppen und Zonen."],
 			["Datenschutz", "Ein pseudonymes Audit-Protokoll mit kurzer Aufbewahrung, Export und Löschung je Peer (DSGVO, Schweizer DSG)."],
 		],
@@ -190,7 +190,7 @@ export const de: Dict = {
 		stepCount: "{n} Schritte",
 		goal: "Am Ende hast du",
 		sketchTitle: "Wer mit wem spricht",
-		sketchText: "Was in dieser Anleitung passiert, von oben nach unten. Farbige Wörter in Großbuchstaben sind Nachrichten des Protokolls: CALL ruft eine Methode auf, NOTIFY ebenso, aber ohne Antwort, ITEM ist ein Teil eines Streams, DONE das Ergebnis, ERROR ein Fehler mit seinem Code. Alles andere ist keine Nachricht des Protokolls: Dateien, Texte und Befehle, die du weitergibst, eintippst oder vergleichst, eine Seite vom Webserver oder die Verbindung selbst.",
+		sketchText: "Was in dieser Anleitung passiert, von oben nach unten. Farbige Wörter in Großbuchstaben sind Nachrichten des Protokolls: CALL ruft eine Methode auf, NOTIFY ebenso, aber ohne Antwort, ITEM ist ein Teil eines Streams, DONE das Ergebnis, ERROR ein Fehler mit seinem Code. Alles andere ist keine Nachricht des Protokolls: Dateien, Texte und Befehle, die du weitergibst oder eintippst, eine Seite vom Webserver oder die Verbindung selbst.",
 		tipsTitle: "Gut zu wissen",
 		tips: [
 			"Jeder Block sagt, in welchem Terminal er läuft, und jedes Terminal hat seine Farbe: Terminal 1 führt meist den Knoten aus, Terminal 2 spricht mit ihm. Blöcke „Ausgabe“ zeigen, was erscheinen sollte; die tippst du nicht ab.",
@@ -455,20 +455,18 @@ export const de: Dict = {
 			},
 			invitations: {
 				title: "Einladungen",
-				summary: "Einem anderen Gerät Rechte mit einer Einladung geben statt Tokens zu kopieren, sie mit einer Zahl bestätigen und widerrufen.",
+				summary: "Einem anderen Gerät Rechte mit einer Einladung geben statt Tokens zu kopieren, sie richtig weitergeben und widerrufen.",
 				goal: "Einen Laptop, der deinen Service aufrufen darf, ohne dass du eine Datei kopiert hast, eine Einladung, die über ein Relay auch hinter Routern funktioniert, und den Widerruf.",
 				sides: ["Du (Terminal 2)", "Service greeter", "Laptop (Terminal 3)"],
 				notes: [
 					"Einladung mit Einmal-Code",
 					"als Text, QR-Code oder Link",
 					"löst die Einladung ein",
-					"Beide zeigen dieselbe Zahl",
-					"Die Zahl stimmt",
 					"Token für die Gruppe users",
 					"erlaubt über die Gruppe users",
 					"",
 				],
-				intro: "Eine Einladung (`ali1…`, auch als QR-Code oder Link `alligator://invite/…`) enthält einen Einmal-Code. Das Gerät, das sie einlöst, bekommt die Rechte der gewählten Gruppen; mit `--confirm` zeigen beide Seiten eine Zahl zum Vergleichen.",
+				intro: "Eine Einladung (`ali1…`, auch als QR-Code oder Link `alligator://invite/…`) enthält einen Einmal-Code. Das Gerät, das sie einlöst, bekommt die Rechte der gewählten Gruppen.",
 				needs: ["Den Befehl `alligator`.", "Das Projekt `my-stack` aus „Erste Schritte“ mit dem Service `greeter`, in einer der drei Sprachen."],
 				steps: [
 					{
@@ -478,20 +476,15 @@ export const de: Dict = {
 					{ title: "Den Service starten", text: "`alligator run` baut den Service und startet ihn einmal; `alligator dev` geht auch." },
 					{
 						title: "Eine Einladung erzeugen",
-						text: "In einem zweiten Terminal. `node connect` merkt sich den Service, darum brauchen die nächsten Befehle kein `--node`. Mit `--confirm` prüfst du jede Einlösung, `--net` legt den App-Key in die Einladung. Sie lässt sich einmal innerhalb von 24 Stunden einlösen; der Code steht nur in diesem Text.",
+						text: "In einem zweiten Terminal. `node connect` merkt sich den Service, darum brauchen die nächsten Befehle kein `--node`. `--net` legt den App-Key in die Einladung. Sie lässt sich einmal innerhalb von 24 Stunden einlösen; der Code steht nur in diesem Text. Gib sie als QR-Code vom Bildschirm weiter (`--qr`) oder über einen Messenger mit Ende-zu-Ende-Verschlüsselung, an einen Server über SSH, nicht per E-Mail oder SMS: Wer sie unterwegs liest, kann sie einlösen, und wer sie austauscht, bleibt unbemerkt. Willst du jede Einlösung selbst zulassen, nimm `--confirm` dazu und antworte in `alligator invite confirm`.",
 					},
-					{ title: "Auf die Einlösung warten", text: "`invite confirm` zeigt jede Einlösung, die deine Antwort braucht." },
 					{
 						title: "Sie auf dem anderen Gerät annehmen",
-						text: "In einem dritten Terminal, im Ordner über `my-stack`. Auf einem echten zweiten Computer geht es genauso, sobald der Service statt auf 127.0.0.1 auf einer Adresse lauscht, die dieser erreicht. `node init --invite` legt einen Knoten mit dem App-Key aus der Einladung an und löst sie ein. Es zeigt eine Vergleichszahl. Ohne `--listen` ruft dieser Knoten nur andere auf und ist selbst nicht erreichbar.",
-					},
-					{
-						title: "Die Zahlen vergleichen",
-						text: "Terminal 2 zeigt dieselbe Zahl. Stimmt sie, antworte mit `y`. Der Laptop hält jetzt in `laptop/held/` ein Token für die Gruppe `users`; Programme mit diesem Knoten nutzen es, wenn sie den Service aufrufen.",
+						text: "In einem dritten Terminal, im Ordner über `my-stack`. Auf einem echten zweiten Computer geht es genauso, sobald der Service statt auf 127.0.0.1 auf einer Adresse lauscht, die dieser erreicht. `node init --invite` legt einen Knoten mit dem App-Key aus der Einladung an und löst sie ein. Der Laptop hält danach in `laptop/held/` ein Token für die Gruppe `users`; Programme mit diesem Knoten nutzen es, wenn sie den Service aufrufen. Ohne `--listen` ruft dieser Knoten nur andere auf und ist selbst nicht erreichbar.",
 					},
 					{
 						title: "Eigene Geräte",
-						text: "Drücke Strg+C in Terminal 2, um `invite confirm` zu beenden. `--device` lädt ein eigenes Gerät ein: Beide Knoten tauschen ihre Einladungs-Roots aus und dürfen die Gruppen des anderen aufrufen. Darum bekommt dieser mit `--listen` eine Adresse.",
+						text: "`--device` lädt ein eigenes Gerät ein: Beide Knoten tauschen ihre Einladungs-Roots aus und dürfen die Gruppen des anderen aufrufen. Darum bekommt dieser mit `--listen` eine Adresse. Gib eine solche Einladung besonders vorsichtig weiter: Das Gerät darf alles, was deine anderen Geräte dürfen.",
 					},
 					{
 						title: "Hinter einem Router: ein Relay",
