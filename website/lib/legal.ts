@@ -2,8 +2,7 @@
  * Who runs the site, for the Impressum (§ 18 Abs. 1 MStV) and the privacy page.
  *
  * The data are never in the repository: they come from build variables, locally from
- * `website/.env.local` (not checked in). Use an address where letters can be served
- * (for example a c/o address of an address service), not a private home address.
+ * `website/.env.local` (not checked in).
  * Until name and address are set, the Impressum and the privacy page are not built
  * and the footer does not link them.
  */

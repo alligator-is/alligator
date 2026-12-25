@@ -131,8 +131,7 @@ downloads.
 Name and address of the operator are never in the repository. The build reads them from the
 variables `IMPRESSUM_NAME`, `IMPRESSUM_STREET`, `IMPRESSUM_PLACE`, `IMPRESSUM_COUNTRY` (default
 `Deutschland`) and `IMPRESSUM_EMAIL` (optional): locally from `website/.env.local`, on GitHub
-from repository variables of the same names (`.github/workflows/pages.yml`). Use an address for
-the site (for example a c/o address of an address service), not a private home address.
+from repository variables of the same names (`.github/workflows/pages.yml`).
 
 Only when name and address are set are `/impressum/` and `/datenschutz/` built and linked in the
 footer; without them both paths show the page "Not found", and the site is only a preview.

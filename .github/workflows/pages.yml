@@ -40,8 +40,7 @@ jobs:
       run:
         working-directory: website
     # Impressum and privacy page are built only when these repository variables are set
-    # (Settings → Secrets and variables → Actions → Variables), with an address for the
-    # site such as a c/o address of an address service, never a private home address.
+    # (Settings → Secrets and variables → Actions → Variables).
     # Without them the site has no Impressum and no privacy page and is only a preview.
     env:
       NEXT_TELEMETRY_DISABLED: "1"
