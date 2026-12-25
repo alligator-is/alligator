@@ -6024,8 +6024,8 @@ ein Stream je Aufruf, nur fehlende Pakete wiederholen, eine einfache bekannte Te
 zuverlässige Protokoll, das die Tabelle oben ablehnt. Der Versuch mit UDX ist fertig und UDX verworfen; der große Gewinn bei
 Paketverlust kam von **BBR**, der Art, das Tempo zu bestimmen (QU4t). **Entscheid des Nutzers 2026-12-25:** ein eigenes Protokoll mit BBR
 als Versuch in TypeScript bauen und messen, in `interop/`, ohne fremde Pakete (Abschnitt QU5). Dazu die Regeln von **KCP** (früh und oft
-wiederholen) als weitere Einstellung im selben Protokoll, nicht das Original als Paket. Danach entscheidet der Nutzer, ob es gebaut
-wird und ob es QUIC ersetzt.
+wiederholen) als weitere Einstellung im selben Protokoll, und zum Vergleich das Paket `kcpjs` 1.0.13 (MIT, eine Übertragung von `kcp-go`
+nach JavaScript; vom Nutzer nur für den Versuch erlaubt). Danach entscheidet der Nutzer, ob es gebaut wird und ob es QUIC ersetzt.
 
 Kurz gemessen in Node.js 24.19 unter Windows, über `127.0.0.1`, ohne Verschlüsselung und ohne Verlust, ein Durchgang; andere Bauten
 können daneben gelaufen sein:
