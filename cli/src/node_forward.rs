@@ -54,7 +54,7 @@ fn failed(name: &str, e: CallError) -> Fail {
     }
 }
 
-/// Listens until Ctrl+C. One Alligator connection carries all; when it has ended, e.g. because
+/// Listens until Ctrl+C or SIGTERM. One Alligator connection carries all; when it has ended, e.g. because
 /// the node was started again, the next program gets a new one.
 async fn listen(name: &str, at: &str, t: &Target, a: &Args, io: &mut Io) -> R<()> {
     let mut conn = open(t, a, io).await?;
@@ -76,6 +76,7 @@ async fn listen(name: &str, at: &str, t: &Target, a: &Args, io: &mut Io) -> R<()
         &p!("at" => here, "name" => name),
     ));
     let mut running = JoinSet::new();
+    let mut stop = std::pin::pin!(crate::dev::stop_signal());
     loop {
         tokio::select! {
             r = ln.accept() => {
@@ -98,7 +99,7 @@ async fn listen(name: &str, at: &str, t: &Target, a: &Args, io: &mut Io) -> R<()
                     io.err(&crate::i18n::error_text(io.lang, &failed(name, e)));
                 }
             }
-            _ = tokio::signal::ctrl_c() => break,
+            _ = &mut stop => break,
         }
     }
     end(&conn, running).await;

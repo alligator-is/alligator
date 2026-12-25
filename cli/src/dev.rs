@@ -213,7 +213,7 @@ fn supervise(u: &Unit, s: &Show, stop: &AtomicU8) {
 }
 
 /// Ctrl+C, on Linux and macOS also SIGTERM; which one it was.
-async fn stop_signal() -> u8 {
+pub(crate) async fn stop_signal() -> u8 {
     #[cfg(unix)]
     {
         use tokio::signal::unix::{SignalKind, signal};

@@ -20,6 +20,7 @@ use std::process::{Command, Stdio};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::mpsc::{self, RecvTimeoutError};
+use std::task::Poll;
 use std::time::{Duration, Instant};
 
 use alligator::engine::{Started, end_with_this_process, parse_started, resolve_node_engine};
@@ -271,6 +272,10 @@ fn run_rust(path: &Path, io: &mut Io) -> R<()> {
         )
         .await
         .map_err(text)?;
+        // Ctrl+C or SIGTERM, which containers and systemd send. The handler stands once the future
+        // has been polled, so before the report says that the node runs.
+        let mut stop = std::pin::pin!(crate::dev::stop_signal());
+        let early = std::future::poll_fn(|cx| Poll::Ready(stop.as_mut().poll(cx).is_ready())).await;
         report(
             io,
             &Started {
@@ -287,8 +292,10 @@ fn run_rust(path: &Path, io: &mut Io) -> R<()> {
             Source::Node,
         );
         io.flush();
-        // until Ctrl+C; then stop cleanly (forwardings at the router are deleted, D7)
-        let _ = tokio::signal::ctrl_c().await;
+        if !early {
+            stop.await;
+        }
+        // stop cleanly (forwardings at the router are deleted, D7)
         alligator::run::stop_node(&n).await;
         io.err(&msg(io.lang, "stopped", &p!()));
         Ok(())

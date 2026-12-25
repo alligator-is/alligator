@@ -7618,5 +7618,9 @@ und die Limits in einer virtuellen Maschine mit cgroup v2; Einzelheiten in SPEC 
 
 **Nicht umgesetzt**, einzeln zu entscheiden: ein Befehl, der die Dateien für Kubernetes schreibt; Messwerte für Prometheus;
 die echte IP der Aufrufer (`externalTrafficPolicy: Local`); eine eigene Identität für jede Instanz eines Services, der selbst
-andere aufruft. **Aufgefallen** (im Code gelesen, nicht ausprobiert): `alligator run node.json` reagiert nur auf Strg+C,
-nicht auf SIGTERM. In einem Container beendet Kubernetes es darum erst nach Ablauf der Frist.
+andere aufruft.
+
+**KP5, behoben 2026-12-25:** `alligator run node.json` reagierte nur auf Strg+C, nicht auf SIGTERM; ein Container endete darum
+erst nach Ablauf der Frist. Jetzt beendet beides den Knoten sauber, ebenso `alligator node forward` (Test unter Linux in
+`cli/tests/run.rs`). Nicht geändert: Mit `--engine node` oder `--engine go` läuft der Knoten in einem eigenen Prozess, und der
+Befehl gibt SIGTERM nicht an ihn weiter. Services aus `alligator new` betrifft das nicht, sie nehmen es selbst an.

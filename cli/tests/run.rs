@@ -214,6 +214,41 @@ fn says_what_does_not_fit() {
     assert!(r.last_err().contains("neither a service"), "{}", r.err);
 }
 
+/// A node in a container is stopped with SIGTERM (PLANUNG KP5): it ends cleanly like with Ctrl+C.
+#[cfg(unix)]
+#[test]
+fn sigterm_stops_a_node() {
+    use std::io::{BufRead, BufReader};
+    let d = project();
+    let command = |args: &[&str]| {
+        let mut c = Command::new(env!("CARGO_BIN_EXE_alligator"));
+        c.args(args).current_dir(&d.0).stdin(Stdio::null());
+        c.env("ALLIGATOR_LANG", "en")
+            .env("ALLIGATOR_PASSPHRASE", "x");
+        c
+    };
+    let init = ["node", "init", "--app-key", "test", "--dir", "n"];
+    let listen = ["--listen", "/ip4/127.0.0.1/tcp/0"];
+    let made = command(&[&init[..], &listen].concat()).output().unwrap();
+    assert!(made.status.success(), "{made:?}");
+    let mut c = command(&["run", "n/node.json"])
+        .stdout(Stdio::null())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut lines = BufReader::new(c.stderr.take().unwrap())
+        .lines()
+        .map(Result::unwrap);
+    // the last line of the report: the node runs and waits
+    assert!(lines.any(|l| l.contains("stop with Ctrl+C")));
+    let pid = c.id().to_string();
+    let sent = Command::new("kill").args(["-TERM", &pid]).status();
+    assert!(sent.unwrap().success());
+    let rest: Vec<String> = lines.collect();
+    assert_eq!(c.wait().unwrap().code(), Some(0), "{rest:?}");
+    assert!(rest.iter().any(|l| l.contains("stopped")), "{rest:?}");
+}
+
 /// SIGTERM reaches the program itself: `alligator` made place for it.
 #[cfg(unix)]
 #[test]
