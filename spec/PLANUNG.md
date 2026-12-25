@@ -6009,6 +6009,16 @@ QUIC-Stream hält ein verlorenes Paket alles dahinter auf, hier käme einfach da
 Programme sehen davon nur zwei Arten: Aufrufe und Streams wie heute, dazu Datagramme an einem Aufruf. Was darunter
 läuft, entscheidet die Verbindung.
 
+**Erweiterung: auch kleine Aufrufe** (Frage des Nutzers 2026-12-25 nach einem minimalen eigenen Protokoll über UDP; **bleibt eine
+Idee**, nicht gebaut und auch nicht im Versuch zu QUIC und UDX gemessen):
+
+- Aufrufe, deren Frage und Antwort je in ein Paket passen (rund 1200 Byte), könnten über denselben Kanal gehen, mit eigener
+  Wiederholung. Alles Größere und jeder zuverlässige Stream bleibt auf der normalen Verbindung.
+- Gewinn nur bei Paketverlust, weil TCP lange wartet, bis es wiederholt; ohne Verlust braucht jeder Aufruf überall einmal hin und zurück.
+- Es ginge auch in Node.js, ohne QUIC, ohne C-Code und ohne fremde Pakete.
+- Eine wiederholte Frage darf einen Aufruf nicht zweimal ausführen: Der Empfänger merkt sich die Nummern und schickt die alte
+  Antwort noch einmal.
+
 **Vor einer Entscheidung klären:**
 
 - Reichen Datagramme in QUIC (RFC 9221)? Die gibt es mit Phase 7 ohnehin, dann aber mit TLS und nicht in jeder Sprache
