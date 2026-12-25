@@ -26,7 +26,11 @@ test("an app key that can be guessed: short, or a name in it", () => {
 		["abcdefghprodabcdefghabcdef", { why: "name", name: "prod" }],
 	] as const) assert.deepEqual(weakAppKey(key, names), want, key)
 	assert.equal(weakAppKey("something quite long here", ["it", ""]), undefined, "two letters are in too many keys")
-	for (let i = 0; i < 1000; i++) assert.equal(weakAppKey(randomAppKey(), ["dev", "app"]), undefined)
+	// one random key in about 250 has no digit; then a short name can be in it by chance (PLANUNG AK13, AK23)
+	for (let i = 0; i < 1000; i++) {
+		const key = randomAppKey()
+		if (/[2-7]/.test(key)) assert.equal(weakAppKey(key, ["dev", "app"]), undefined, key)
+	}
 })
 
 test("weak-key in the DHT of admin.status; an older node does not report it", () => {
