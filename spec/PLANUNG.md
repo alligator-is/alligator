@@ -6130,6 +6130,36 @@ Neues, ältere Knoten können solche Methoden schon aufrufen.
 und App, mit deutlicher Warnung; (OM.3) Anleitung mit Beispiel. Tests: Fremder darf nur das Freigegebene, in allen
 Sprachpaaren, direkt und über ein Relay; Fremde füllen ihre Grenze, ein Peer mit Token merkt nichts davon.
 
+### HL Hohe Last: kein falsches 403, und messen, was ein Knoten schafft (angenommen 2026-12-25, vor der Alpha)
+
+**Anlass:** die Frage, ob Alligator bei vielen Services und viel Traffic taugt. Heute lässt sie sich nicht
+beantworten: Aufrufe je Sekunde, Antwortzeiten und Datenmengen sind nie gemessen worden, und OF9 ist offen.
+
+**Entscheid des Nutzers 2026-12-25:** einplanen, vor der Alpha. OF9 ändert eine Regel (8.5), das geht vor der
+ersten Veröffentlichung leichter. **Reihenfolge:** nach TX.4, vor der Vorbereitung der Alpha (PUB2). Gemessen wird
+nur, wenn auf dem Rechner sonst nichts baut.
+
+| Nr. | Punkt | Vorschlag |
+|---|---|---|
+| HL1 | **Falsches `403` (OF9)**: Endet die Prüfung der Rechte zweimal wegen der Zeit, sagt der Knoten heute „kein Recht“. | `ERROR 429` mit dem Text `busy`, wenn kein anderes Token das Recht gibt. Ausgeführt wurde nichts, der Aufrufer darf also immer wiederholen. Der Verteiler kann das schon: Er meidet den Knoten 5 s und nimmt den nächsten (13.5). Andere Grenzen (Facts, Iterationen, Größe) bleiben `403`, denn sie hängen nicht von der Last ab. `NOTIFY` fällt weiter still weg. |
+| HL2 | **Teures Token als Angriff**: Ein Peer könnte mit einer teuren Regel immer `429` auslösen und den Knoten rechnen lassen. | Rechte bekommt er dadurch nie. Je Aufruf bleibt es bei zwei Versuchen. Beim Bau messen, ob 64 solche Aufrufe zugleich andere Peers bremsen; wenn ja, eine Grenze je Peer. |
+| HL3 | **Audit-Log**: Heute steht dort `forbidden`, die Last ist nicht zu erkennen. | Eigener Grund für die Zeitgrenze, damit man die beiden Fälle unterscheiden kann. |
+| HL4 | **Was gemessen wird**, je in TS, Go und Rust | Aufrufe je Sekunde mit kleinen Argumenten, Antwortzeit (Median und 99 %), Daten je Sekunde mit großen Items, Handshakes je Sekunde, Speicher je offener Verbindung; `classic` und `pq`, über TCP und über ein Relay. |
+| HL5 | **Vergleich**: Eine Zahl allein sagt wenig. | Dieselben Aufrufe über HTTPS mit den Bordmitteln von Node und Go auf demselben Rechner. Keine neuen Pakete. |
+| HL6 | **Verlässliche Werte**: Der Rechner baut oft nebenher, und GitHub-Rechner schwanken stark. | Eigener Befehl `node interop/load.ts`, jede Messung dreimal, es gilt der Median. In CI läuft nur eine kurze Probe, ob das Programm noch geht; nie wird ein Test rot, weil ein Rechner langsam ist. |
+| HL7 | **Verhalten bei Überlast**: Wichtiger als der Höchstwert ist, dass nichts umfällt. | Ein Peer schickt weit mehr, als erlaubt ist: Er bekommt `429`, ein zweiter Peer wird weiter bedient, der Speicher bleibt begrenzt, danach geht alles wieder normal. |
+| HL8 | **Viele Services**: Getestet sind 27 Pods. | Hundert Knoten in wenigen Prozessen auf einem Rechner: finden sich alle über die eigene DHT, wie viele Bytes kostet das im Leerlauf, verteilt der Verteiler gleichmäßig? |
+| HL9 | **Was mit den Werten geschieht** | Sie stehen mit Rechner und Datum in PLANUNG und in einer Anleitung: wofür Alligator passt und wofür HTTP oder gRPC besser ist. Kein Werbesatz im README. |
+
+| Schritt | Inhalt | Prüfung |
+|---|---|---|
+| HL.1 | HL1 bis HL3 in SPEC 8.5, 9.2 und 9.3, in TS, Go und Rust | Vektoren im Authorizer für beide Fälle; Aufrufer jeder Sprache an jeden Anbieter: `429`, nie `403`; der Verteiler nimmt den nächsten Knoten |
+| HL.2 | HL4 bis HL6: `interop/load.ts` | Zwei Läufe hintereinander weichen höchstens 15 % ab; sonst länger messen |
+| HL.3 | HL7 bis HL9; Befunde, die eine kleine Änderung behebt, gleich mit | Überlast und hundert Knoten in allen drei Sprachen; Werte in PLANUNG und Anleitung |
+
+Knoten des alten und des neuen Entwurfs verstehen sich: `429` kennt schon heute jeder Aufrufer. Größere Umbauten,
+damit etwas schneller wird, gehören nicht dazu; sie kommen als eigener Schritt nach der Alpha.
+
 ### OF Offene Punkte ohne eigenen Abschnitt (2026-12-22)
 
 | Nr. | Punkt | Vorschlag |
@@ -6142,7 +6172,7 @@ Sprachpaaren, direkt und über ein Relay; Fremde füllen ihre Grenze, ein Peer m
 | OF6 | **Verbindungen in der App**: Die Liste der Peers zeigt nicht, ob eine Verbindung direkt oder über ein Relay läuft (`via` in `admin.peers`, 4f.2), und bietet kein „dauerhaft halten“ (`keep`, 4f.5). | Spalte „Weg“ (direkt, über Relay X, LAN) und Schalter „Verbindung halten“, sobald 4f.5 da ist. |
 | OF7 | **WebSocket und Proxy nur in `node.json`**: `ws.origins`, `ws.trustedProxies`, `ws.tls` und `proxy` lassen sich in der App nicht einstellen. | Abschnitt „Erreichbarkeit“ in den Knoten-Einstellungen; Zertifikat über den Dateidialog, Prüfung wie beim Start. |
 | OF8 | **Schnittstellen in Rust ohne Paket** (4f.7): Der Netzwechsel liest in Rust nur die Quelladressen, die das System für LAN (mDNS-Gruppe) und Internet über IPv4 und IPv6 wählt; TS und Go lesen alle Schnittstellen. Ein Wechsel auf einer Schnittstelle ohne Standardweg (zweite Netzkarte, Docker-Brücke) bleibt in Rust unbemerkt; mDNS-Antworten in Rust melden ebenso nur diese Adressen. | Reicht für den Netzwechsel (neues WLAN, neue IP, Netz weg, VPN). Wenn mehr gewünscht ist: `if-addrs` (klein, nur Adressen) in A.3 aufnehmen und in `netwatch.rs` und `local_ips` nutzen. Entscheidung des Nutzers. |
-| OF9 | **Falsches 403 unter Last** (SPEC 9.2, A.5): Dauert die Prüfung der Rechte zweimal länger als `datalogTimeMs` (5 ms Wanduhr-Zeit), lehnt der Knoten mit `403` ab. Der Aufrufer sieht ein fehlendes Recht, wo der Rechner nur ausgelastet war, z. B. in `alligator dev`, während ein Service baut. In den Tests kam es 2026-12-23 einmal vor und ließ sich nicht wiederholen; 4f.8 sah es auch einmal und maß mit gedrosselter CPU 85 ms statt höchstens 1 ms (4f.8, Befund 15). | Statt `403` einen Code, der zum Wiederholen einlädt (`429` oder `503`), dazu ein eigener Grund im Audit-Log; das ändert SPEC 8.5 und alle drei Sprachen. Oder nur in `dev` eine größere Grenze eintragen. |
+| OF9 | **Falsches 403 unter Last** (SPEC 9.2, A.5): Dauert die Prüfung der Rechte zweimal länger als `datalogTimeMs` (5 ms Wanduhr-Zeit), lehnt der Knoten mit `403` ab. Der Aufrufer sieht ein fehlendes Recht, wo der Rechner nur ausgelastet war, z. B. in `alligator dev`, während ein Service baut. In den Tests kam es 2026-12-23 einmal vor und ließ sich nicht wiederholen; 4f.8 sah es auch einmal und maß mit gedrosselter CPU 85 ms statt höchstens 1 ms (4f.8, Befund 15). | Statt `403` einen Code, der zum Wiederholen einlädt (`429` oder `503`), dazu ein eigener Grund im Audit-Log; das ändert SPEC 8.5 und alle drei Sprachen. Oder nur in `dev` eine größere Grenze eintragen. **Eingeplant 2026-12-25 als HL.1** (vor der Alpha): `429`. |
 | OF10 | **Gruppenschlüssel für große Netze** (2026-12-24): In einer verbreiteten App, z. B. einer für Teams, kommen und gehen ständig Leute; niemand wechselt den `appKey` dann jedes Mal von Hand (OF4). | **Entschieden**: eigene Phase nach der Alpha, siehe GS. |
 
 ### PM Port-Mapping in TS und Go ohne Paket (erledigt 2026-12-23, SPEC 0.123)
