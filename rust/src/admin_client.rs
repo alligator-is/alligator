@@ -388,10 +388,14 @@ pub const SCHEMA_KEYS: [&str; 4] = ["args", "input", "item", "result"];
 
 /// Methods of a node from `$manifest` and `$describe` as one line of JSON, sorted by name:
 /// `[{"name","kind","desc"?,"usage"?,"args"?,"input"?,"item"?,"result"?}]` (schemas keep the
-/// key order of the node).
-pub async fn describe_methods(c: &crate::rpc::RpcConn) -> Result<String, crate::rpc::CallError> {
+/// key order of the node). The texts in `lang` where the node has them, "" sends no language (see
+/// `rpc::describe_in`).
+pub async fn describe_methods(
+    c: &crate::rpc::RpcConn,
+    lang: &str,
+) -> Result<String, crate::rpc::CallError> {
     let mut list = crate::rpc::remote_manifest(c).await?;
-    let described = crate::rpc::describe(c).await?;
+    let described = crate::rpc::describe_in(c, lang).await?;
     list.sort_by(|x, y| x.name.cmp(&y.name));
     let items: Vec<String> = list
         .iter()

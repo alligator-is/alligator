@@ -23,10 +23,15 @@ func methods() []alligator.ServiceMethod {
 	return []alligator.ServiceMethod{
 		{
 			// A call: one answer per call.
-			Name:     "my-service.hello",
-			ID:       8,
-			Describe: object{"desc": "greets", "args": one("str"), "result": object{"t": "str"}},
-			Handler:  hello,
+			Name: "my-service.hello",
+			ID:   8,
+			Describe: object{
+				// one text for all, or one per language; without a match the caller gets "en"
+				"desc":   object{"en": "greets", "de": "begrüßt"},
+				"args":   one("str"),
+				"result": object{"t": "str"},
+			},
+			Handler: hello,
 		},
 		{
 			// A stream: many items, then a result.

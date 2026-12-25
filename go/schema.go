@@ -12,8 +12,10 @@ package alligator
 import (
 	"bytes"
 	"fmt"
+	"maps"
 	"math"
 	"math/big"
+	"slices"
 	"sort"
 	"strings"
 )
@@ -443,8 +445,8 @@ func schemaFaultAt(schema any, path []any) *SchemaError {
 				return &SchemaError{Path: p, Reason: "value"}
 			}
 		case "desc":
-			if _, ok := v.(string); !ok {
-				return &SchemaError{Path: p, Reason: "value"}
+			if f := textFault(v, p); f != nil {
+				return f
 			}
 		case "enum":
 			if _, ok := v.([]any); !ok {
@@ -533,9 +535,37 @@ func schemaFaultAt(schema any, path []any) *SchemaError {
 	return nil
 }
 
-// DescribeFault checks the description of a method for $describe (7.2): args (a
-// tuple), item, input and result must be valid schemas. Result: the first error
-// as text, e.g. "args.elems[1]: opt", otherwise "".
+// textFault is the error in a desc or usage (7.2): neither a text nor a map with at least one
+// language, or a language without a text ("value"); a key that is no language, or twice if case
+// does not count ("key").
+func textFault(text any, path []any) *SchemaError {
+	if _, ok := text.(string); ok {
+		return nil
+	}
+	m, _ := textMap(text)
+	if len(m) == 0 {
+		return &SchemaError{Path: path, Reason: "value"}
+	}
+	seen := map[string]bool{}
+	for _, k := range w5Keys(slices.Collect(maps.Keys(m))) {
+		lang, ok := k.(string)
+		if !ok {
+			return &SchemaError{Path: path, Reason: "key"}
+		}
+		if !isLang(lang) || seen[lowerLang(lang)] {
+			return &SchemaError{Path: withPath(path, lang), Reason: "key"}
+		}
+		seen[lowerLang(lang)] = true
+		if _, ok := m[k].(string); !ok {
+			return &SchemaError{Path: withPath(path, lang), Reason: "value"}
+		}
+	}
+	return nil
+}
+
+// DescribeFault checks the description of a method for $describe (7.2): desc and usage must be a
+// text or a map language → text, args (a tuple), item, input and result valid schemas. Result: the
+// first error as text, e.g. "args.elems[1]: opt" or "desc.de: value", otherwise "".
 func DescribeFault(d any) string {
 	if _, ok := schemaMap(d); !ok {
 		return "description: schema"
@@ -544,6 +574,13 @@ func DescribeFault(d any) string {
 	if t, ok := schemaGet(d, "timeoutS"); ok {
 		if n, isInt := intValue(t); !isInt || n < 0 || n > 86_400 {
 			return "timeoutS: range"
+		}
+	}
+	for _, k := range []string{"desc", "usage"} {
+		if text, ok := schemaGet(d, k); ok {
+			if f := textFault(text, nil); f != nil {
+				return SchemaPathText(k, f.Path) + ": " + f.Reason
+			}
 		}
 	}
 	for _, k := range []string{"args", "item", "input", "result"} {

@@ -5,7 +5,10 @@
     "Reasons: type, enum, min, max, missing, unknown. Order: type, enum, min/max, then the children; maps and structs per W5. A union matches if one of its elems matches, else type. media (on bytes) is not checked by the node.",
     "admin: $describe of the admin API (the same in all implementations).",
     "wellformed: errors in the schema itself (7.2); fault is null or the first error as text (root schema). Reasons: schema, t, key, value, missing, opt.",
-    "describes: errors in a description (args must be a tuple); fault is null or text.",
+    "describes: errors in a description (desc and usage are a text or a map language -> text, args must be a tuple); fault is null or text.",
+    "texts: the text of a desc or usage for a language (7.2, PLANUNG MB4): exact, then without its last parts, then en, then the first in the alphabet; case does not count.",
+    "answers: the answer of $describe for the descriptions of a service (methods) and a language.",
+    "asks: arguments of $describe (CBOR hex) and the language they ask for, or null (ERROR 400).",
     "Generated with node examples/schema-vectors.ts."
   ],
   "cases": [
@@ -2907,6 +2910,68 @@
       "fault": null
     },
     {
+      "name": "desc in several languages",
+      "schema": {
+        "t": "str",
+        "desc": {
+          "en": "name",
+          "de": "Name",
+          "zh-Hant-TW": "名稱"
+        }
+      },
+      "fault": null
+    },
+    {
+      "name": "desc without a language",
+      "schema": {
+        "t": "str",
+        "desc": {}
+      },
+      "fault": "schema.desc: value"
+    },
+    {
+      "name": "desc: language without a text",
+      "schema": {
+        "t": "str",
+        "desc": {
+          "en": "name",
+          "de": 1
+        }
+      },
+      "fault": "schema.desc.de: value"
+    },
+    {
+      "name": "desc: key is no language",
+      "schema": {
+        "t": "str",
+        "desc": {
+          "en": "name",
+          "d": "Name"
+        }
+      },
+      "fault": "schema.desc.d: key"
+    },
+    {
+      "name": "desc: deep in a schema",
+      "schema": {
+        "t": "tuple",
+        "elems": [
+          {
+            "t": "struct",
+            "fields": {
+              "a": {
+                "t": "str",
+                "desc": {
+                  "de_CH": "Name"
+                }
+              }
+            }
+          }
+        ]
+      },
+      "fault": "schema.elems[0].fields.a.desc.de_CH: key"
+    },
+    {
       "name": "deeply nested",
       "schema": {
         "t": "struct",
@@ -3012,6 +3077,997 @@
         "timeoutS": -0.0
       },
       "fault": "timeoutS: range"
+    },
+    {
+      "name": "desc and usage in several languages",
+      "describe": {
+        "desc": {
+          "en": "greets",
+          "de-CH": "begrüsst"
+        },
+        "usage": {
+          "fr": "saluer <nom>"
+        }
+      },
+      "fault": null
+    },
+    {
+      "name": "desc not a text",
+      "describe": {
+        "desc": 1
+      },
+      "fault": "desc: value"
+    },
+    {
+      "name": "desc a list",
+      "describe": {
+        "desc": [
+          "greets"
+        ]
+      },
+      "fault": "desc: value"
+    },
+    {
+      "name": "usage without a language",
+      "describe": {
+        "usage": {}
+      },
+      "fault": "usage: value"
+    },
+    {
+      "name": "desc: null instead of a text",
+      "describe": {
+        "desc": {
+          "de": null,
+          "en": "greets"
+        }
+      },
+      "fault": "desc.de: value"
+    },
+    {
+      "name": "desc: the same language twice, case does not count",
+      "describe": {
+        "desc": {
+          "de": "a",
+          "DE": "b",
+          "en": "c"
+        }
+      },
+      "fault": "desc.de: key"
+    },
+    {
+      "name": "desc: underscore instead of hyphen",
+      "describe": {
+        "desc": {
+          "de_CH": "a"
+        }
+      },
+      "fault": "desc.de_CH: key"
+    },
+    {
+      "name": "desc: empty part",
+      "describe": {
+        "desc": {
+          "de-": "a"
+        }
+      },
+      "fault": "desc.de-: key"
+    },
+    {
+      "name": "desc: digits in the first part",
+      "describe": {
+        "desc": {
+          "d3": "a"
+        }
+      },
+      "fault": "desc.d3: key"
+    },
+    {
+      "name": "desc: empty key",
+      "describe": {
+        "desc": {
+          "": "a"
+        }
+      },
+      "fault": "desc.: key"
+    },
+    {
+      "name": "desc: part with nine letters",
+      "describe": {
+        "desc": {
+          "de-aaaaaaaaa": "a"
+        }
+      },
+      "fault": "desc.de-aaaaaaaaa: key"
+    },
+    {
+      "name": "desc: language with 35 bytes",
+      "describe": {
+        "desc": {
+          "aaaaaaaa-bbbbbbbb-cccccccc-dddddddd": "a"
+        }
+      },
+      "fault": null
+    },
+    {
+      "name": "desc: language with 36 bytes",
+      "describe": {
+        "desc": {
+          "aaaaaaaa-bbbbbbbb-cccccccc-ddddddd-a": "a"
+        }
+      },
+      "fault": "desc.aaaaaaaa-bbbbbbbb-cccccccc-ddddddd-a: key"
+    },
+    {
+      "name": "desc: letters outside ASCII",
+      "describe": {
+        "desc": {
+          "dé": "a"
+        }
+      },
+      "fault": "desc.dé: key"
+    },
+    {
+      "name": "desc before usage before args",
+      "describe": {
+        "args": {
+          "t": "array"
+        },
+        "usage": 1,
+        "desc": {
+          "en": 1
+        }
+      },
+      "fault": "desc.en: value"
+    }
+  ],
+  "texts": [
+    {
+      "name": "a text is the same in every language",
+      "text": "greets",
+      "lang": "de",
+      "pick": "greets"
+    },
+    {
+      "name": "no language: en",
+      "text": {
+        "de": "begrüßt",
+        "en": "greets",
+        "fr": "salue"
+      },
+      "lang": "",
+      "pick": "greets"
+    },
+    {
+      "name": "the exact language",
+      "text": {
+        "de": "begrüßt",
+        "en": "greets",
+        "de-CH": "begrüsst"
+      },
+      "lang": "de-CH",
+      "pick": "begrüsst"
+    },
+    {
+      "name": "without the region",
+      "text": {
+        "de": "begrüßt",
+        "en": "greets"
+      },
+      "lang": "de-CH",
+      "pick": "begrüßt"
+    },
+    {
+      "name": "part by part",
+      "text": {
+        "en": "greets",
+        "zh": "a",
+        "zh-Hant": "b"
+      },
+      "lang": "zh-Hant-TW",
+      "pick": "b"
+    },
+    {
+      "name": "two parts away",
+      "text": {
+        "en": "greets",
+        "zh": "a"
+      },
+      "lang": "zh-Hant-TW",
+      "pick": "a"
+    },
+    {
+      "name": "never to another region",
+      "text": {
+        "de-CH": "begrüsst",
+        "en": "greets"
+      },
+      "lang": "de",
+      "pick": "greets"
+    },
+    {
+      "name": "never from one region to another",
+      "text": {
+        "de-CH": "begrüsst",
+        "en": "greets"
+      },
+      "lang": "de-AT",
+      "pick": "greets"
+    },
+    {
+      "name": "case does not count in the question",
+      "text": {
+        "de": "begrüßt",
+        "en": "greets"
+      },
+      "lang": "DE-ch",
+      "pick": "begrüßt"
+    },
+    {
+      "name": "case does not count in the map",
+      "text": {
+        "DE-ch": "begrüsst",
+        "en": "greets"
+      },
+      "lang": "de-CH",
+      "pick": "begrüsst"
+    },
+    {
+      "name": "EN is the standard text, too",
+      "text": {
+        "DE": "begrüßt",
+        "EN": "greets"
+      },
+      "lang": "pt",
+      "pick": "greets"
+    },
+    {
+      "name": "unknown language: en",
+      "text": {
+        "de": "begrüßt",
+        "en": "greets"
+      },
+      "lang": "pt",
+      "pick": "greets"
+    },
+    {
+      "name": "without en the first in the alphabet",
+      "text": {
+        "fr": "salue",
+        "de": "begrüßt"
+      },
+      "lang": "pt",
+      "pick": "begrüßt"
+    },
+    {
+      "name": "the alphabet without case",
+      "text": {
+        "ZH": "a",
+        "fr": "salue"
+      },
+      "lang": "",
+      "pick": "salue"
+    },
+    {
+      "name": "the alphabet by letters, not by length",
+      "text": {
+        "fr": "salue",
+        "fr-CH": "b",
+        "de-CH": "begrüsst"
+      },
+      "lang": "",
+      "pick": "begrüsst"
+    },
+    {
+      "name": "en-GB alone is not en",
+      "text": {
+        "en-GB": "greets",
+        "de": "begrüßt"
+      },
+      "lang": "",
+      "pick": "begrüßt"
+    },
+    {
+      "name": "en-GB finds en-GB",
+      "text": {
+        "en-GB": "a",
+        "en": "b"
+      },
+      "lang": "en-GB",
+      "pick": "a"
+    },
+    {
+      "name": "en without en: the standard text",
+      "text": {
+        "fr": "salue",
+        "de": "begrüßt"
+      },
+      "lang": "en",
+      "pick": "begrüßt"
+    },
+    {
+      "name": "no language at all",
+      "text": {
+        "de": "begrüßt",
+        "en": "greets"
+      },
+      "lang": "?",
+      "pick": "greets"
+    },
+    {
+      "name": "hyphen at the end",
+      "text": {
+        "de": "begrüßt",
+        "en": "greets"
+      },
+      "lang": "de-",
+      "pick": "begrüßt"
+    },
+    {
+      "name": "hyphen at the start",
+      "text": {
+        "de": "begrüßt",
+        "en": "greets"
+      },
+      "lang": "-de",
+      "pick": "greets"
+    },
+    {
+      "name": "the Kelvin sign is no k",
+      "text": {
+        "kl": "a",
+        "en": "greets"
+      },
+      "lang": "Kl",
+      "pick": "greets"
+    }
+  ],
+  "answers": [
+    {
+      "name": "standard text",
+      "methods": {
+        "hello": {
+          "desc": {
+            "en": "greets",
+            "de": "begrüßt"
+          },
+          "usage": {
+            "en": "hello <name>",
+            "de": "hello <Name>"
+          },
+          "args": {
+            "t": "tuple",
+            "elems": [
+              {
+                "t": "str",
+                "desc": {
+                  "en": "name",
+                  "de": "Name"
+                }
+              }
+            ]
+          },
+          "result": {
+            "t": "str"
+          }
+        },
+        "only.de": {
+          "desc": {
+            "de": "nur deutsch"
+          },
+          "idempotent": true,
+          "timeoutS": 5,
+          "needs": {
+            "must": {
+              "desc": {
+                "en": "a",
+                "de": "b"
+              }
+            }
+          }
+        },
+        "plain": {
+          "desc": "one text"
+        },
+        "deep": {
+          "args": {
+            "t": "tuple",
+            "elems": []
+          },
+          "input": {
+            "t": "struct",
+            "fields": {
+              "desc": {
+                "t": "str",
+                "desc": {
+                  "en": "text",
+                  "de": "Text"
+                }
+              },
+              "usage": {
+                "t": "uint"
+              }
+            },
+            "desc": {
+              "en": "row",
+              "de": "Zeile"
+            }
+          },
+          "item": {
+            "t": "array",
+            "items": {
+              "t": "map",
+              "values": {
+                "t": "union",
+                "elems": [
+                  {
+                    "t": "null"
+                  },
+                  {
+                    "t": "str",
+                    "desc": {
+                      "en": "form",
+                      "de": "Form"
+                    }
+                  }
+                ]
+              }
+            }
+          },
+          "result": {
+            "t": "any",
+            "enum": [
+              {
+                "desc": {
+                  "en": "a",
+                  "de": "b"
+                }
+              },
+              {
+                "en": "a",
+                "de": "b"
+              }
+            ]
+          }
+        }
+      },
+      "lang": "",
+      "answer": {
+        "hello": {
+          "desc": "greets",
+          "usage": "hello <name>",
+          "args": {
+            "t": "tuple",
+            "elems": [
+              {
+                "t": "str",
+                "desc": "name"
+              }
+            ]
+          },
+          "result": {
+            "t": "str"
+          }
+        },
+        "only.de": {
+          "desc": "nur deutsch",
+          "idempotent": true,
+          "timeoutS": 5,
+          "needs": {
+            "must": {
+              "desc": {
+                "en": "a",
+                "de": "b"
+              }
+            }
+          }
+        },
+        "plain": {
+          "desc": "one text"
+        },
+        "deep": {
+          "args": {
+            "t": "tuple",
+            "elems": []
+          },
+          "input": {
+            "t": "struct",
+            "fields": {
+              "desc": {
+                "t": "str",
+                "desc": "text"
+              },
+              "usage": {
+                "t": "uint"
+              }
+            },
+            "desc": "row"
+          },
+          "item": {
+            "t": "array",
+            "items": {
+              "t": "map",
+              "values": {
+                "t": "union",
+                "elems": [
+                  {
+                    "t": "null"
+                  },
+                  {
+                    "t": "str",
+                    "desc": "form"
+                  }
+                ]
+              }
+            }
+          },
+          "result": {
+            "t": "any",
+            "enum": [
+              {
+                "desc": {
+                  "en": "a",
+                  "de": "b"
+                }
+              },
+              {
+                "en": "a",
+                "de": "b"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "German",
+      "methods": {
+        "hello": {
+          "desc": {
+            "en": "greets",
+            "de": "begrüßt"
+          },
+          "usage": {
+            "en": "hello <name>",
+            "de": "hello <Name>"
+          },
+          "args": {
+            "t": "tuple",
+            "elems": [
+              {
+                "t": "str",
+                "desc": {
+                  "en": "name",
+                  "de": "Name"
+                }
+              }
+            ]
+          },
+          "result": {
+            "t": "str"
+          }
+        },
+        "only.de": {
+          "desc": {
+            "de": "nur deutsch"
+          },
+          "idempotent": true,
+          "timeoutS": 5,
+          "needs": {
+            "must": {
+              "desc": {
+                "en": "a",
+                "de": "b"
+              }
+            }
+          }
+        },
+        "plain": {
+          "desc": "one text"
+        },
+        "deep": {
+          "args": {
+            "t": "tuple",
+            "elems": []
+          },
+          "input": {
+            "t": "struct",
+            "fields": {
+              "desc": {
+                "t": "str",
+                "desc": {
+                  "en": "text",
+                  "de": "Text"
+                }
+              },
+              "usage": {
+                "t": "uint"
+              }
+            },
+            "desc": {
+              "en": "row",
+              "de": "Zeile"
+            }
+          },
+          "item": {
+            "t": "array",
+            "items": {
+              "t": "map",
+              "values": {
+                "t": "union",
+                "elems": [
+                  {
+                    "t": "null"
+                  },
+                  {
+                    "t": "str",
+                    "desc": {
+                      "en": "form",
+                      "de": "Form"
+                    }
+                  }
+                ]
+              }
+            }
+          },
+          "result": {
+            "t": "any",
+            "enum": [
+              {
+                "desc": {
+                  "en": "a",
+                  "de": "b"
+                }
+              },
+              {
+                "en": "a",
+                "de": "b"
+              }
+            ]
+          }
+        }
+      },
+      "lang": "de-CH",
+      "answer": {
+        "hello": {
+          "desc": "begrüßt",
+          "usage": "hello <Name>",
+          "args": {
+            "t": "tuple",
+            "elems": [
+              {
+                "t": "str",
+                "desc": "Name"
+              }
+            ]
+          },
+          "result": {
+            "t": "str"
+          }
+        },
+        "only.de": {
+          "desc": "nur deutsch",
+          "idempotent": true,
+          "timeoutS": 5,
+          "needs": {
+            "must": {
+              "desc": {
+                "en": "a",
+                "de": "b"
+              }
+            }
+          }
+        },
+        "plain": {
+          "desc": "one text"
+        },
+        "deep": {
+          "args": {
+            "t": "tuple",
+            "elems": []
+          },
+          "input": {
+            "t": "struct",
+            "fields": {
+              "desc": {
+                "t": "str",
+                "desc": "Text"
+              },
+              "usage": {
+                "t": "uint"
+              }
+            },
+            "desc": "Zeile"
+          },
+          "item": {
+            "t": "array",
+            "items": {
+              "t": "map",
+              "values": {
+                "t": "union",
+                "elems": [
+                  {
+                    "t": "null"
+                  },
+                  {
+                    "t": "str",
+                    "desc": "Form"
+                  }
+                ]
+              }
+            }
+          },
+          "result": {
+            "t": "any",
+            "enum": [
+              {
+                "desc": {
+                  "en": "a",
+                  "de": "b"
+                }
+              },
+              {
+                "en": "a",
+                "de": "b"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "unknown language",
+      "methods": {
+        "hello": {
+          "desc": {
+            "en": "greets",
+            "de": "begrüßt"
+          },
+          "usage": {
+            "en": "hello <name>",
+            "de": "hello <Name>"
+          },
+          "args": {
+            "t": "tuple",
+            "elems": [
+              {
+                "t": "str",
+                "desc": {
+                  "en": "name",
+                  "de": "Name"
+                }
+              }
+            ]
+          },
+          "result": {
+            "t": "str"
+          }
+        },
+        "only.de": {
+          "desc": {
+            "de": "nur deutsch"
+          },
+          "idempotent": true,
+          "timeoutS": 5,
+          "needs": {
+            "must": {
+              "desc": {
+                "en": "a",
+                "de": "b"
+              }
+            }
+          }
+        },
+        "plain": {
+          "desc": "one text"
+        },
+        "deep": {
+          "args": {
+            "t": "tuple",
+            "elems": []
+          },
+          "input": {
+            "t": "struct",
+            "fields": {
+              "desc": {
+                "t": "str",
+                "desc": {
+                  "en": "text",
+                  "de": "Text"
+                }
+              },
+              "usage": {
+                "t": "uint"
+              }
+            },
+            "desc": {
+              "en": "row",
+              "de": "Zeile"
+            }
+          },
+          "item": {
+            "t": "array",
+            "items": {
+              "t": "map",
+              "values": {
+                "t": "union",
+                "elems": [
+                  {
+                    "t": "null"
+                  },
+                  {
+                    "t": "str",
+                    "desc": {
+                      "en": "form",
+                      "de": "Form"
+                    }
+                  }
+                ]
+              }
+            }
+          },
+          "result": {
+            "t": "any",
+            "enum": [
+              {
+                "desc": {
+                  "en": "a",
+                  "de": "b"
+                }
+              },
+              {
+                "en": "a",
+                "de": "b"
+              }
+            ]
+          }
+        }
+      },
+      "lang": "pt",
+      "answer": {
+        "hello": {
+          "desc": "greets",
+          "usage": "hello <name>",
+          "args": {
+            "t": "tuple",
+            "elems": [
+              {
+                "t": "str",
+                "desc": "name"
+              }
+            ]
+          },
+          "result": {
+            "t": "str"
+          }
+        },
+        "only.de": {
+          "desc": "nur deutsch",
+          "idempotent": true,
+          "timeoutS": 5,
+          "needs": {
+            "must": {
+              "desc": {
+                "en": "a",
+                "de": "b"
+              }
+            }
+          }
+        },
+        "plain": {
+          "desc": "one text"
+        },
+        "deep": {
+          "args": {
+            "t": "tuple",
+            "elems": []
+          },
+          "input": {
+            "t": "struct",
+            "fields": {
+              "desc": {
+                "t": "str",
+                "desc": "text"
+              },
+              "usage": {
+                "t": "uint"
+              }
+            },
+            "desc": "row"
+          },
+          "item": {
+            "t": "array",
+            "items": {
+              "t": "map",
+              "values": {
+                "t": "union",
+                "elems": [
+                  {
+                    "t": "null"
+                  },
+                  {
+                    "t": "str",
+                    "desc": "form"
+                  }
+                ]
+              }
+            }
+          },
+          "result": {
+            "t": "any",
+            "enum": [
+              {
+                "desc": {
+                  "en": "a",
+                  "de": "b"
+                }
+              },
+              {
+                "en": "a",
+                "de": "b"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "no methods",
+      "methods": {},
+      "lang": "de",
+      "answer": {}
+    }
+  ],
+  "asks": [
+    {
+      "name": "none: the standard text",
+      "args": "80",
+      "lang": ""
+    },
+    {
+      "name": "a language",
+      "args": "816564652d4348",
+      "lang": "de-CH"
+    },
+    {
+      "name": "empty text",
+      "args": "8160",
+      "lang": ""
+    },
+    {
+      "name": "35 bytes",
+      "args": "8178236161616161616161616161616161616161616161616161616161616161616161616161",
+      "lang": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    },
+    {
+      "name": "36 bytes",
+      "args": "817824616161616161616161616161616161616161616161616161616161616161616161616161",
+      "lang": null
+    },
+    {
+      "name": "36 bytes in 12 characters",
+      "args": "817824e282ace282ace282ace282ace282ace282ace282ace282ace282ace282ace282ace282ac",
+      "lang": null
+    },
+    {
+      "name": "two languages",
+      "args": "82626465626672",
+      "lang": null
+    },
+    {
+      "name": "a number",
+      "args": "8101",
+      "lang": null
+    },
+    {
+      "name": "null",
+      "args": "81f6",
+      "lang": null
+    },
+    {
+      "name": "a list",
+      "args": "8181626465",
+      "lang": null
     }
   ]
 }

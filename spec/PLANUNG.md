@@ -7067,7 +7067,7 @@ mit dem zufälligen 217, wie geplant.
 | AK21 | **Neuer Befehl, alte Bibliothek**: Ein Service mit einer älteren Bibliothek startet nicht, sie kennt `appKeyFile` nicht (`unknown key "appKeyFile"`). Das trifft bis zur Alpha jeden, der den Befehl aus diesem Stand mit einem schon veröffentlichten Go-Modul nutzt. | Befehl und Bibliotheken kommen zusammen heraus. Wer mischen muss, trägt in `node.json` statt `appKeyFile` den Schlüssel als `appKey` ein. |
 | AK22 | **Drei neue Tests nur auf macOS rot** (GitHub, 690c348): wie CI16. Der Ordner für Temporäres ist dort so lang, dass `node.sock` in einem Projekt über 103 Bytes liegt (116 und 107). Hier fiel es nicht auf, Windows nimmt eine Pipe. | Tests mit Projekten arbeiten unter macOS und Linux in `/tmp` (`cli/tests/common/mod.rs`, `ui/src-tauri/tests/runner.rs`), `cli.rs` und `new.rs` daneben auch: dort blieben je einem Test nur 8 und 4 Zeichen. Bevor ein Test einen Knoten in einem Projekt startet, rechnet er die Länge für macOS nach; ein zu langer Name fällt so auch unter Windows und Linux auf. Alle übrigen Tests haben auf macOS mindestens 10 Zeichen Platz, in TypeScript, Go und beim Befehl im Linux-Container mit verlängertem `TMPDIR` gemessen, in der Bibliothek in Rust gerechnet. Am Programm ändert sich nichts. |
 
-### MB Beschreibungen der Methoden in mehreren Sprachen (geplant 2026-12-24, noch nicht umgesetzt)
+### MB Beschreibungen der Methoden in mehreren Sprachen (umgesetzt 2026-12-24, SPEC 0.146)
 
 **Wunsch des Nutzers 2026-12-24:** „könnte man die descripe von den methoden auch übersetzen und in den sprachen
 anbieten?“ Angenommen am selben Tag, beide Teile. Nach AK und vor NR1, weil es das Protokoll ändert.
@@ -7091,6 +7091,50 @@ anbieten?“ Angenommen am selben Tag, beide Teile. Nach AK und vor NR1, weil es
 | MB.1 | MB1: Texte in allen fünf Dateien der App und in `cli/src/messages.rs` (de, en) | Ein Test holt die Namen aus `$describe` eines Knotens und ist rot, wenn einer eingebauten Methode ein Text fehlt; Abnahme der App auf Deutsch und Französisch |
 | MB.2 | MB2 bis MB5, MB7 in SPEC 7.2, TS, Go und Rust | Vektoren für die Wahl der Sprache und für falsche Maps; Interop über alle neun Kombinationen, auch gegen einen Knoten ohne MB |
 | MB.3 | App und `alligator node methods` fragen in ihrer Sprache (MB6); Beispiel in den Vorlagen von `alligator new` und in den Anleitungen zu eigenen Methoden | Wechsel der Sprache in der App zeigt die anderen Texte ohne neue Verbindung; der Verteiler schickt weiter `[]` |
+
+Erledigt MB.1 (2026-12-24, SPEC unverändert 0.145): Die App und `alligator node methods` zeigen die eingebauten
+Methoden in ihrer Sprache (`method.<name>` in den Texten). Kennt die App oder der Befehl eine Methode nicht, gilt
+der Text des Knotens. Der Filter der App sucht in dem Text, den sie zeigt. Je ein Test in der App (gegen den
+Knoten in TS) und im Befehl (gegen den in Rust) schaltet alles ein, was Methoden bringt, und vergleicht die Namen
+genau: Er ist rot, wenn ein Text fehlt, und auch, wenn einer übrig ist.
+
+| Nr. | Befund | Lösung |
+|---|---|---|
+| MB9 | **Es sind 46 Methoden, nicht 39**: Die Zahl im Plan galt nur für `js/src/admin.ts`. Relay, NAT, Last, Einladungen, DHT und `node.conn.hold` haben ihre Beschreibungen in eigenen Dateien, und manche gibt es nur mit einem Schalter in `node.json`. | Der Test nimmt die Namen aus `$describe` eines Knotens mit `relay`, `nat`, `load`, `invite` und `dht` samt `verify`. |
+| MB10 | **Beschriftung der Argumente** (`since`, `live`, `peer-id`, `root-id`): Auch sie stehen als `desc` in den Schemas. | Sie bleiben, denn es sind Namen (MB8). Übersetzt wird bei eingebauten Methoden nur das `desc` der Methode; `usage` hat keine. |
+| MB11 | **Der Test der App braucht `js/`** mit seinen Paketen, der Job `app` auf GitHub hatte sie nicht. | `npm ci` läuft dort jetzt auch in `js/`. |
+
+Erledigt MB.2 (2026-12-24, SPEC 0.146): `desc` und `usage` dürfen in TS, Go und Rust eine Map Sprache → Text sein,
+`$describe [sprache]` gibt je Stelle einen Text (7.2). Neu in den Bibliotheken: `describeIn` / `DescribeIn` /
+`describe_in` fragt in einer Sprache, `pickText`, `descriptionsIn` und `describeLang` rechnen dasselbe ohne Knoten.
+Vektoren in `schema.json`: `texts`, `answers`, `asks` und falsche Maps in `wellformed` und `describes`; die alten
+Fälle behielten ihre Bytes. `interop/describe.ts` (läuft am Ende von `interop/run.ts`) prüft alle neun
+Kombinationen, einen nachgestellten Knoten ohne MB und den Verteiler, der weiter `[]` schickt. Einmal von Hand
+liefen auch echte Knoten mit 0.145 (TS und Go) gegen die neuen, in beide Richtungen: Sie verstehen sich.
+
+| Nr. | Befund | Lösung |
+|---|---|---|
+| MB12 | **`en` ist dasselbe wie `[]`**: Der Standardtext ist `en`, wenn es ihn gibt. | Für Englisch senden die Bibliotheken `[]`. Das verrät weniger und spart bei älteren Knoten die zweite Frage. |
+| MB13 | **Groß und klein**: BCP 47 unterscheidet nicht, die Regeln der drei Sprachen für Kleinbuchstaben aber weichen ab (das Kelvin-Zeichen `K` wird zu `k`). | Verglichen wird ohne Groß und Klein, aber nur in ASCII. Zwei Schlüssel, die danach gleich sind (`de`, `DE`), lehnt die Prüfung ab. |
+| MB14 | **Mehr als eine Region**: `zh-Hant-TW` hat drei Teile, MB4 nannte nur Sprache und Region. | Der letzte Teil fällt weg, bis ein Text passt: `zh-Hant`, dann `zh`. Nie zu einer anderen Region. |
+| MB15 | **Ein Feld darf `desc` heißen**, und in `enum` darf eine Map stehen. Wer jede Map unter `desc` ersetzt, zerstört das Schema. | Ersetzt wird nur, wo 7.2 einen Text vorsieht. Zwei Vektoren prüfen es. |
+| MB16 | **`desc` der Methode war ungeprüft**: Eine Zahl oder eine Liste statt eines Textes ging bisher ohne Fehler hinaus (nur im Schema war es ein Fehler). | `describeFault` prüft jetzt auch `desc` und `usage`. Ein Dienst mit so einem `desc` startet nicht mehr, die Meldung nennt die Stelle. |
+
+Erledigt MB.3 (2026-12-24, SPEC 0.146): `alligator node methods` fragt in der Sprache des Befehls, die App in ihrer.
+Ein Wechsel der Sprache fragt die offenen Methoden neu, über dieselbe Verbindung. Der Verteiler und
+`alligator types` fragen weiter mit `[]`; die Datei von `types` ist unter `ALLIGATOR_LANG=de` und `en` dieselbe (Test).
+In den Vorlagen von `alligator new service` hat `hello` einen Text auf Englisch und Deutsch, in den drei
+Anleitungen der Website zu eigenen Methoden je eine Methode, mit einem Satz dazu in allen fünf Sprachen.
+
+| Nr. | Befund | Lösung |
+|---|---|---|
+| MB17 | **Die App verbindet sich auch, wenn niemand hinsieht** (beim Start, neuer Versuch nach einem Abbruch), und lädt dabei `$describe`. Mit Sprache wüsste sie jeder gemerkte Knoten, gegen MB6. | Beim Verbinden fragt sie mit `[]`. Erst die Methodenliste und das Formular einer Methode fragen in der Sprache der App. |
+| MB18 | **Die Antwort kann zu spät kommen**: Wechselt man die Sprache, während der Knoten noch antwortet, käme der alte Text zuletzt an. | Eine Antwort in einer Sprache, die nicht mehr eingestellt ist, zählt nicht. Schlägt die Frage fehl, bleiben die alten Texte, und es steht nur im Protokoll der App. |
+| MB19 | **`types` nennt Argumente nach ihrem `desc`**: In einer Sprache gefragt hießen sie je nach Rechner anders. `node call` erkennt eine Multiaddr ebenfalls am Text. | Beide nehmen immer den Standardtext. |
+| MB20 | **Nummern von Entwürfen in Kommentaren**: Die Übersetzungen der API auf der Website hängen am englischen Text des Kommentars. Wird beim Zusammenführen aus dem Platzhalter eine Nummer, passt keine mehr. | In den Kommentaren der Bibliotheken steht keine Nummer mehr für diesen Schritt. |
+| MB21 | **Neue Schreibweise, alte Bibliothek**: Vor diesem Schritt prüfte keine Bibliothek das `desc` einer Methode. Ein Service mit einer älteren schickt die Map deshalb unverändert, und die Ansicht der App stürzt an einem `desc` ab, das kein Text ist. | Die App lässt nach dem Empfang jedes `desc` und `usage` weg, das kein Text ist, auch in den Schemas (Test). Der Befehl tat das schon. |
+| MB22 | **Eine Prüfung suchte den englischen Text**: `interop/admin.ts` ruft `alligator` immer mit `--lang de` auf und fand seit MB.1 „node state“ nicht mehr. | Sie erwartet jetzt „Zustand des Knotens“ und bei `echo` den deutschen Text des Knotens. So prüft sie `node methods` gegen TS, Go und Rust. |
+| MB23 | **Eine Prüfung war zwischen 23 und 24 Uhr UTC immer rot**: `interop/dht.ts` wartet vor dem Tageswechsel, bis doppelt so viele Einträge da sind. Beginnt sie in der letzten Stunde, sind schon Einträge für morgen dabei, und das Doppelte kommt nie. Älter als MB, hier nur aufgefallen. | In dieser Stunde wartet sie bis Mitternacht der gestellten Uhr, bis dahin muss jeder veröffentlicht haben (DH13). Die Suche danach prüft beide Fälle gleich. |
 
 ### LF Aufbewahrung der Logs einstellen (geplant 2026-12-24, noch nicht umgesetzt)
 

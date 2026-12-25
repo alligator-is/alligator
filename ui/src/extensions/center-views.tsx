@@ -21,7 +21,7 @@ import { clock } from "../services/overview.ts"
 import { samePath } from "../services/node-rows.ts"
 import { nodeName, stateIntent } from "../services/run-forms.ts"
 import { IdText, useIdMask } from "./node-view.tsx"
-import { MethodDetail } from "./methods-panel.tsx"
+import { MethodDetail, useMethodTexts } from "./methods-panel.tsx"
 import { StatusTable } from "./status-view.tsx"
 import { EditorButtons } from "./editor-button.tsx"
 import { LiveChart, nodeSeries, Tile, Tiles, useOpenCalls } from "./overview.tsx"
@@ -100,6 +100,7 @@ function NetworkCenter() {
 	const mask = useIdMask()
 	const [table, setTable] = useState(false)
 	const node = nodes.find((n) => n.id === id)
+	useMethodTexts(selected ? node : undefined)
 	const list = (node && samples[node.id]) || NONE
 	const calls = useOpenCalls(node?.id ?? -1, list, node !== undefined && node.problem === undefined)
 	// a method chosen on the right comes into view at once, right under the node's head

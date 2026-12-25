@@ -4,6 +4,7 @@
 use crate::access::Access;
 use crate::callstate::{CallEvent, call_active};
 use crate::cbor::Value;
+use crate::describe_text::STANDARD_LANG;
 use crate::frames::{Frame, encode_frames};
 use crate::goaway::going_away;
 use crate::identity::PeerId;
@@ -226,9 +227,23 @@ pub async fn invoke_name(c: &RpcConn, name: &str, args: Vec<Value>) -> Result<Va
     invoke(c, m.id, args).await
 }
 
-/// Calls `$describe` of the other side.
+/// Calls `$describe` of the other side: every description in its standard text.
 pub async fn describe(c: &RpcConn) -> Result<Value, CallError> {
     invoke(c, METHOD_DESCRIBE, vec![]).await
+}
+
+/// Like [`describe`], with the texts in `lang` (e.g. `de` or `de-CH`) where the other side has them.
+/// Only for people who look at the methods: the language says something about them (SPEC 14.2). `en`
+/// and "" ask without a language, which gives the same texts. An older node refuses a language
+/// with 400: then the standard texts.
+pub async fn describe_in(c: &RpcConn, lang: &str) -> Result<Value, CallError> {
+    if lang.is_empty() || lang.eq_ignore_ascii_case(STANDARD_LANG) {
+        return describe(c).await;
+    }
+    match invoke(c, METHOD_DESCRIBE, vec![Value::Text(lang.into())]).await {
+        Err(e) if e.code == CODE_BAD_REQUEST => describe(c).await,
+        r => r,
+    }
 }
 
 /// Access of the connection (node or tool with roots), if any (e.g. for groups, PLANUNG GZ12).

@@ -139,9 +139,12 @@ async function twelve(): Promise<void> {
 	const midnight = day * (Math.floor(Date.now() / day) + 1);
 	const at = (ms: number) => clock(midnight + ms - Date.now());
 	const stored = async () => (await Promise.all(all.map((m) => m.node.send("status")))).reduce((n, s) => n + Number(/stored=(\d+)/.exec(s)![1]), 0);
+	// started in the last hour (UTC), some of tomorrow's are out already: then twice as many never come
+	const early = midnight - Date.now() > 3_600_000;
 	const before = await stored();
 	await at(-6000);
-	await until("the entries of tomorrow", async () => (await stored()) >= 2 * before);
+	if (early) await until("the entries of tomorrow", async () => (await stored()) >= 2 * before);
+	else await sleep(6000);
 	await at(1000);
 	report("the same after midnight  ", await everyone(all, "lookup"));
 	await at(61 * 60_000);

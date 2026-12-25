@@ -11,7 +11,7 @@ use serde_json::json;
 
 /// Description of add and div: exactly two unsigned integers in, one out.
 /// The node checks every call against "args" before the handler runs.
-fn describe(desc: &str) -> Option<Value> {
+fn describe(desc: serde_json::Value) -> Option<Value> {
     Some(json_to_value(&json!({
         "desc": desc,
         "args": {"t": "tuple", "elems": [{"t": "uint"}, {"t": "uint"}]},
@@ -33,7 +33,7 @@ fn methods() -> Vec<ServiceMethod> {
         ServiceMethod {
             name: "add".into(),
             id: 8,
-            describe: describe("adds two numbers"),
+            describe: describe(json!({"en": "adds two numbers", "de": "addiert zwei Zahlen"})),
             handler: handler(|c: Call| async move {
                 let (a, b) = two(&c);
                 Ok(Value::Int(a + b))
@@ -42,7 +42,7 @@ fn methods() -> Vec<ServiceMethod> {
         ServiceMethod {
             name: "div".into(),
             id: 9,
-            describe: describe("divides a by b"),
+            describe: describe(json!("divides a by b")),
             handler: handler(|c: Call| async move {
                 let (a, b) = two(&c);
                 if b == 0 {

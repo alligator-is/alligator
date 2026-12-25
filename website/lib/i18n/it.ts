@@ -315,7 +315,7 @@ export const it: Dict = {
 					},
 					{
 						title: "Scrivere i metodi",
-						text: "Sostituisci il contenuto di `methods.ts`. `echo` è una chiamata: una risposta per chiamata. `count` è una source: invia elementi, poi un risultato. Gli ID da 0 a 7 appartengono al protocollo. `describe` dice ai chiamanti argomenti e risultato; il nodo controlla ogni chiamata prima che il tuo handler giri.",
+						text: "Sostituisci il contenuto di `methods.ts`. `echo` è una chiamata: una risposta per chiamata. `count` è una source: invia elementi, poi un risultato. Gli ID da 0 a 7 appartengono al protocollo. `describe` dice ai chiamanti argomenti e risultato; il nodo controlla ogni chiamata prima che il tuo handler giri. `desc` è un testo, oppure uno per lingua: chi guarda i metodi riceve quello nella propria lingua, altrimenti quello inglese.",
 					},
 					{
 						title: "Avviare il servizio",
@@ -354,7 +354,7 @@ export const it: Dict = {
 					{ title: "Creare un root e un nodo", text: "Come per il primo nodo: un root e un nodo che si fida di lui." },
 					{
 						title: "Scrivere il programma",
-						text: "`add` e `div` prendono due interi senza segno; grazie allo schema in `Describe` il nodo rifiuta tutto il resto prima che l’handler giri. `div` restituisce un errore proprio con codice 1000. `RunNode` avvia il nodo da node.json con i tuoi metodi.",
+						text: "`add` e `div` prendono due interi senza segno; grazie allo schema in `Describe` il nodo rifiuta tutto il resto prima che l’handler giri. `div` restituisce un errore proprio con codice 1000. `RunNode` avvia il nodo da node.json con i tuoi metodi. `desc` è un testo, oppure uno per lingua: chi guarda i metodi riceve quello nella propria lingua, altrimenti quello inglese.",
 					},
 					{ title: "Avviarlo", text: "Il programma mostra il suo peer ID e i suoi indirizzi e gira fino a Ctrl+C." },
 					{ title: "Chiamare i metodi", text: "In un secondo terminale nella stessa cartella, attraverso la pipe o il socket locale." },
@@ -386,7 +386,7 @@ export const it: Dict = {
 					{ title: "Creare un root e un nodo", text: "Come per il primo nodo: un root e un nodo che si fida di lui." },
 					{
 						title: "Scrivere il programma",
-						text: "`add` e `div` prendono due interi senza segno; grazie allo schema in `describe` il nodo rifiuta tutto il resto prima che l’handler giri. `div` restituisce un errore proprio con codice 1000. `run_node` avvia il nodo da node.json con i tuoi metodi.",
+						text: "`add` e `div` prendono due interi senza segno; grazie allo schema in `describe` il nodo rifiuta tutto il resto prima che l’handler giri. `div` restituisce un errore proprio con codice 1000. `run_node` avvia il nodo da node.json con i tuoi metodi. `desc` è un testo, oppure uno per lingua: chi guarda i metodi riceve quello nella propria lingua, altrimenti quello inglese.",
 					},
 					{ title: "Avviarlo", text: "La prima compilazione richiede alcuni minuti. Il programma mostra il suo peer ID e i suoi indirizzi e gira fino a Ctrl+C." },
 					{ title: "Chiamare i metodi", text: "In un secondo terminale nella stessa cartella, attraverso la pipe o il socket locale." },

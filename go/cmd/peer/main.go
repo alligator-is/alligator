@@ -104,6 +104,7 @@ func main() {
 	heldText := flag.String("held", "", "server: own token (hex or text form alt1…), its ref goes into HELLO_R (PLANUNG 4e.6)")
 	scopedRoot := flag.String("scoped-root", "", "client with -balance: another root <hex>=<g1,g2> that only confirms these groups (PLANUNG BR9)")
 	groupFlag := flag.String("group", "", "client with -balance: must prove one of these groups (comma-separated) with a token of -root")
+	describeFlag := flag.String("describe", "-", "client: text of echo in these languages (comma-separated, an empty one asks with [])")
 	flag.Parse()
 	withExample = *accessText != ""
 	// -connect also as multiaddr /ip4|ip6|dns…/…/tcp/… (SPEC 2)
@@ -273,6 +274,10 @@ func main() {
 			fmt.Println(findClient(*connect, cfg, target, *dialLoopback))
 			return
 		}
+		if *describeFlag != "-" {
+			fmt.Println(describeClient(*connect, cfg, strings.Split(*describeFlag, ",")))
+			return
+		}
 		var bundles []alligator.TokenBundle
 		if *tokenHex != "" {
 			bundles = []alligator.TokenBundle{tokenArg(*tokenHex)}
@@ -337,7 +342,8 @@ const burst = 50
 // service: echo (8) returns the argument; callback (9) calls echo on the caller.
 func service() *alligator.Service {
 	svc, err := alligator.NewService(append([]alligator.ServiceMethod{
-		{Name: "echo", ID: 8, Describe: map[string]any{"desc": "returns the argument"},
+		{Name: "echo", ID: 8, Describe: map[string]any{"desc": map[string]string{
+			"en": "returns the argument", "de": "gibt das Argument zurück", "fr": "renvoie l'argument"}},
 			Handler: func(_ context.Context, c alligator.Request) (any, error) {
 				if len(c.Args) != 1 {
 					return nil, alligator.NewCallError(alligator.CodeBadRequest, "one argument")

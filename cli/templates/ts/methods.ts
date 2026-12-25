@@ -9,7 +9,8 @@ export const methods: ServiceMethod[] = [
 		name: "my-service.hello",
 		id: 8,
 		describe: {
-			desc: "greets",
+			// one text for all, or one per language; without a match the caller gets "en"
+			desc: { en: "greets", de: "begrüßt" },
 			args: { t: "tuple", elems: [{ t: "str" }] },
 			result: { t: "str" },
 		},

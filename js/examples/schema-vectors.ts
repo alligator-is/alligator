@@ -6,7 +6,7 @@
  *   node examples/schema-vectors.ts ../spec/vectors/schema.json
  */
 import { writeFileSync } from "node:fs";
-import { ADMIN_DESCRIBE, checkSchema, createIdentity, describeFault, encodeValue, schemaFault, schemaMessage, schemaPathText, toHex, type Value } from "../src/main.ts";
+import { ADMIN_DESCRIBE, checkSchema, createIdentity, describeFault, describeLang, descriptionsIn, encodeValue, LANG_MAX, pickText, schemaFault, schemaMessage, schemaPathText, toHex, type Value } from "../src/main.ts";
 
 const peer = createIdentity(new Uint8Array(32).fill(1), "classic").peerId;
 const peerPq = createIdentity(new Uint8Array(32).fill(1), "pq").peerId;
@@ -128,9 +128,15 @@ const wellformed: Array<[string, Value]> = [
 	["union with empty elems", { t: "union", elems: [] }],
 	["union with broken form", { t: "union", elems: [{ t: "str" }, { t: "uint", min: "x" }] }],
 	["union: optional forms are no tuple rule", { t: "union", elems: [{ t: "str", opt: true }, { t: "uint" }] }],
+	["desc in several languages", { t: "str", desc: { en: "name", de: "Name", "zh-Hant-TW": "名稱" } }],
+	["desc without a language", { t: "str", desc: {} }],
+	["desc: language without a text", { t: "str", desc: { en: "name", de: 1 } }],
+	["desc: key is no language", { t: "str", desc: { en: "name", d: "Name" } }],
+	["desc: deep in a schema", { t: "tuple", elems: [{ t: "struct", fields: { a: { t: "str", desc: { de_CH: "Name" } } } }] }],
 	["deeply nested", { t: "struct", fields: { a: { t: "array", items: { t: "tuple", elems: [{ t: "map", values: { t: "nix" } }] } } } }],
 ];
 
+const LONGEST = "aaaaaaaa-bbbbbbbb-cccccccc-dddddddd";
 const describes: Array<[string, Value]> = [
 	["complete", { desc: "x", args: { t: "tuple", elems: [] }, item: { t: "uint" }, input: { t: "str" }, result: { t: "null" }, idempotent: true }],
 	["args not a tuple", { args: { t: "array", items: { t: "str" } } }],
@@ -139,6 +145,83 @@ const describes: Array<[string, Value]> = [
 	["timeoutS", { timeoutS: 86_400 }],
 	["timeoutS above one day", { timeoutS: 86_401 }],
 	["timeoutS as float -0.0", { timeoutS: -0 }],
+	["desc and usage in several languages", { desc: { en: "greets", "de-CH": "begrüsst" }, usage: { fr: "saluer <nom>" } }],
+	["desc not a text", { desc: 1 }],
+	["desc a list", { desc: ["greets"] }],
+	["usage without a language", { usage: {} }],
+	["desc: null instead of a text", { desc: { de: null, en: "greets" } }],
+	["desc: the same language twice, case does not count", { desc: { de: "a", DE: "b", en: "c" } }],
+	["desc: underscore instead of hyphen", { desc: { de_CH: "a" } }],
+	["desc: empty part", { desc: { "de-": "a" } }],
+	["desc: digits in the first part", { desc: { d3: "a" } }],
+	["desc: empty key", { desc: { "": "a" } }],
+	["desc: part with nine letters", { desc: { "de-aaaaaaaaa": "a" } }],
+	["desc: language with 35 bytes", { desc: { [LONGEST]: "a" } }],
+	["desc: language with 36 bytes", { desc: { [LONGEST.slice(0, -1) + "-a"]: "a" } }],
+	["desc: letters outside ASCII", { desc: { "dé": "a" } }],
+	["desc before usage before args", { args: { t: "array" }, usage: 1, desc: { en: 1 } }],
+];
+
+/** Text or map, asked language (7.2). */
+const texts: Array<[string, Value, string]> = [
+	["a text is the same in every language", "greets", "de"],
+	["no language: en", { de: "begrüßt", en: "greets", fr: "salue" }, ""],
+	["the exact language", { de: "begrüßt", en: "greets", "de-CH": "begrüsst" }, "de-CH"],
+	["without the region", { de: "begrüßt", en: "greets" }, "de-CH"],
+	["part by part", { en: "greets", zh: "a", "zh-Hant": "b" }, "zh-Hant-TW"],
+	["two parts away", { en: "greets", zh: "a" }, "zh-Hant-TW"],
+	["never to another region", { "de-CH": "begrüsst", en: "greets" }, "de"],
+	["never from one region to another", { "de-CH": "begrüsst", en: "greets" }, "de-AT"],
+	["case does not count in the question", { de: "begrüßt", en: "greets" }, "DE-ch"],
+	["case does not count in the map", { "DE-ch": "begrüsst", en: "greets" }, "de-CH"],
+	["EN is the standard text, too", { DE: "begrüßt", EN: "greets" }, "pt"],
+	["unknown language: en", { de: "begrüßt", en: "greets" }, "pt"],
+	["without en the first in the alphabet", { fr: "salue", de: "begrüßt" }, "pt"],
+	["the alphabet without case", { ZH: "a", fr: "salue" }, ""],
+	["the alphabet by letters, not by length", { fr: "salue", "fr-CH": "b", "de-CH": "begrüsst" }, ""],
+	["en-GB alone is not en", { "en-GB": "greets", de: "begrüßt" }, ""],
+	["en-GB finds en-GB", { "en-GB": "a", en: "b" }, "en-GB"],
+	["en without en: the standard text", { fr: "salue", de: "begrüßt" }, "en"],
+	["no language at all", { de: "begrüßt", en: "greets" }, "?"],
+	["hyphen at the end", { de: "begrüßt", en: "greets" }, "de-"],
+	["hyphen at the start", { de: "begrüßt", en: "greets" }, "-de"],
+	["the Kelvin sign is no k", { kl: "a", en: "greets" }, "\u212Al"],
+];
+
+/** Descriptions of a service and an asked language: the answer of `$describe`. */
+const both = (en: string, de: string) => ({ en, de });
+const service: { [name: string]: Value } = {
+	hello: { desc: both("greets", "begrüßt"), usage: both("hello <name>", "hello <Name>"), args: { t: "tuple", elems: [{ t: "str", desc: both("name", "Name") }] }, result: { t: "str" } },
+	"only.de": { desc: { de: "nur deutsch" }, idempotent: true, timeoutS: 5, needs: { must: { desc: both("a", "b") } } },
+	plain: { desc: "one text" },
+	deep: {
+		args: { t: "tuple", elems: [] },
+		// a field may be called desc: it is a schema, no text
+		input: { t: "struct", fields: { desc: { t: "str", desc: both("text", "Text") }, usage: { t: "uint" } }, desc: both("row", "Zeile") },
+		item: { t: "array", items: { t: "map", values: { t: "union", elems: [{ t: "null" }, { t: "str", desc: both("form", "Form") }] } } },
+		// values stay as they are, even if they look like texts
+		result: { t: "any", enum: [{ desc: both("a", "b") }, both("a", "b")] },
+	},
+};
+const answers: Array<[string, Value, string]> = [
+	["standard text", service, ""],
+	["German", service, "de-CH"],
+	["unknown language", service, "pt"],
+	["no methods", {}, "de"],
+];
+
+/** Arguments of `$describe`. */
+const asks: Array<[string, Value[]]> = [
+	["none: the standard text", []],
+	["a language", ["de-CH"]],
+	["empty text", [""]],
+	["35 bytes", ["a".repeat(LANG_MAX)]],
+	["36 bytes", ["a".repeat(LANG_MAX + 1)]],
+	["36 bytes in 12 characters", ["€".repeat(12)]],
+	["two languages", ["de", "fr"]],
+	["a number", [1]],
+	["null", [null]],
+	["a list", [["de"]]],
 ];
 
 const out = {
@@ -148,7 +231,10 @@ const out = {
 		"Reasons: type, enum, min, max, missing, unknown. Order: type, enum, min/max, then the children; maps and structs per W5. A union matches if one of its elems matches, else type. media (on bytes) is not checked by the node.",
 		"admin: $describe of the admin API (the same in all implementations).",
 		"wellformed: errors in the schema itself (7.2); fault is null or the first error as text (root schema). Reasons: schema, t, key, value, missing, opt.",
-		"describes: errors in a description (args must be a tuple); fault is null or text.",
+		"describes: errors in a description (desc and usage are a text or a map language -> text, args must be a tuple); fault is null or text.",
+		"texts: the text of a desc or usage for a language (7.2, PLANUNG MB4): exact, then without its last parts, then en, then the first in the alphabet; case does not count.",
+		"answers: the answer of $describe for the descriptions of a service (methods) and a language.",
+		"asks: arguments of $describe (CBOR hex) and the language they ask for, or null (ERROR 400).",
 		"Generated with node examples/schema-vectors.ts.",
 	],
 	cases: cases.map(([name, schema, value]) => {
@@ -161,6 +247,9 @@ const out = {
 		return { name, schema, fault: f ? `${schemaPathText("schema", f.path)}: ${f.reason}` : null };
 	}),
 	describes: describes.map(([name, d]) => ({ name, describe: d, fault: describeFault(d) ?? null })),
+	texts: texts.map(([name, text, lang]) => ({ name, text, lang, pick: pickText(text, lang)! })),
+	answers: answers.map(([name, methods, lang]) => ({ name, methods, lang, answer: descriptionsIn(methods, lang) })),
+	asks: asks.map(([name, args]) => ({ name, args: toHex(encodeValue(args)), lang: describeLang(args) ?? null })),
 };
 // JSON.stringify writes -0 as 0, but here it must stay a float (SPEC 5.4)
 const negZero = (_: string, x: unknown) => (Object.is(x, -0) ? "<-0.0>" : x);
@@ -168,4 +257,7 @@ const json = JSON.stringify(out, negZero, 2).replaceAll('"<-0.0>"', "-0.0"); // 
 writeFileSync(process.argv[2] ?? "../spec/vectors/schema.json", json + "\n");
 console.log(`${out.cases.length} cases, ${out.wellformed.length} schemas, ${out.describes.length} descriptions`);
 for (const w of [...out.wellformed, ...out.describes]) console.log(`  ${w.name}: ${w.fault}`);
+for (const t of out.texts) console.log(`  ${t.name}: ${t.lang || "-"} → ${t.pick}`);
+for (const a of out.asks) console.log(`  ${a.name}: ${a.lang === null ? 400 : JSON.stringify(a.lang)}`);
+for (const [name, d] of Object.entries(service)) if (describeFault(d)) throw new Error(`${name}: ${describeFault(d)}`);
 for (const [name, d] of Object.entries(ADMIN_DESCRIBE)) if (describeFault(d)) throw new Error(`${name}: ${describeFault(d)}`);

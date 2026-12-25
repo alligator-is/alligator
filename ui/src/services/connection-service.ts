@@ -3,6 +3,7 @@ import {
 	ConnectionServiceIdentity,
 	type AppError, type BalancedResult, type CandidateList, type ConnectionInfo, type IConnectionService, type Invoke, type MakeChannel, type MethodInfo, type StreamEvent,
 } from "../core/identities.ts"
+import { plainTexts } from "./method-text.ts"
 
 /** Whether `e` is an error of a Tauri command (`{ code, params }`). */
 export function isAppError(e: unknown): e is AppError {
@@ -41,8 +42,8 @@ export function createConnectionService(invoke: Invoke | undefined, channel?: Ma
 		async call(id, method, args) {
 			return JSON.parse(await run<string>("call", { id, method, args: args.map(argText) }))
 		},
-		async describe(id) {
-			return JSON.parse(await run<string>("describe", { id })) as MethodInfo[]
+		async describe(id, lang) {
+			return plainTexts(JSON.parse(await run<string>("describe", { id, lang: lang ?? "" })) as MethodInfo[])
 		},
 		async candidates(method, kind, needs) {
 			return JSON.parse(await run<string>("candidates", { method, kind, needs: needs ?? null })) as CandidateList

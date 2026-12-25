@@ -160,7 +160,8 @@ pub struct ServiceMethod {
     pub name: String,
     pub id: u64,
     pub handler: Handler,
-    /// For `$describe` (SPEC 7.2), optional.
+    /// For `$describe` (SPEC 7.2), optional. `desc` and `usage`, also `desc` in the schemas, are a
+    /// text or a text per language: `"desc": {"en": "greets", "de": "begrüßt"}`.
     pub describe: Option<Value>,
 }
 

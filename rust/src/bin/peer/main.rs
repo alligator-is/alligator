@@ -39,6 +39,7 @@
 
 mod access;
 mod admin;
+mod describe;
 mod discovery;
 mod phase2;
 mod serve;
@@ -108,10 +109,11 @@ fn service() -> Arc<Service> {
         ServiceMethod {
             name: "echo".into(),
             id: 8,
-            describe: Some(Value::Map(vec![(
-                text("desc"),
-                text("returns the argument"),
-            )])),
+            describe: Some(json_value(&serde_json::json!({"desc": {
+                "en": "returns the argument",
+                "de": "gibt das Argument zurück",
+                "fr": "renvoie l'argument",
+            }}))),
             handler: handler(|c: Call| async move {
                 match c.args.as_slice() {
                     [v] => Ok(v.clone()),
@@ -449,6 +451,10 @@ async fn main() {
                 "{}",
                 find_client(&addr, cfg, remote, target, flag("--dial-loopback")).await
             );
+            return;
+        }
+        if let Some(langs) = arg(&args, "--describe") {
+            println!("{}", describe::client(&addr, cfg, remote, &langs).await);
             return;
         }
         if flag("--closed") {

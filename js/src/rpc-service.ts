@@ -40,7 +40,8 @@ export type Handler = (call: Call, signal: AbortSignal) => Value | Promise<Value
 export type StreamHandler = (call: Call, input: AsyncIterable<Value>, output: (value: Value) => Promise<void>, signal: AbortSignal) => Value | Promise<Value>;
 /**
  * A method a node offers: name, ID, kind (default 0), `handler` for kind 0 and 4 or `stream`
- * for kind 1 to 3, and optionally its description for `$describe` (7.2).
+ * for kind 1 to 3, and optionally its description for `$describe` (7.2). `desc` and `usage`, also
+ * `desc` in the schemas, are a text or a text per language: `desc: { en: "greets", de: "begrüßt" }`.
  */
 export type ServiceMethod = {
 	name: string;
@@ -61,6 +62,7 @@ export type Service = {
 	manifestBytes: Uint8Array;
 	manifestHash: Uint8Array;
 	handlers: Map<number, ServiceMethod>;
+	/** As the methods give them, with the texts of every language; `descriptionsIn` picks one. */
 	describe: { [name: string]: Value };
 };
 

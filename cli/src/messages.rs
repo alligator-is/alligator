@@ -1619,4 +1619,231 @@ pub const MESSAGES: &[(&str, &str, &str)] = &[
         "{program} wurde mit Code {code} beendet",
         "{program} ended with code {code}",
     ),
+    // Built-in methods (`node methods`, SPEC 11.1, 13): `method.` and the name of the method.
+    ("method.admin.status", "Zustand des Knotens", "node state"),
+    (
+        "method.admin.peers",
+        "Verbindungen; mit live folgen neue und beendete",
+        "connections; with live, new and ended ones follow",
+    ),
+    (
+        "method.admin.log",
+        "Audit-Log ab since (Zeit in ms); mit live folgen neue Einträge",
+        "audit log from since (time in ms); with live, new entries follow",
+    ),
+    (
+        "method.admin.roots.ls",
+        "Roots aus node.json",
+        "roots from node.json",
+    ),
+    (
+        "method.admin.roots.add",
+        "Root hinzufügen; ein Bereich geht nur bei einem neuen",
+        "add a root; a scope only for a new root",
+    ),
+    (
+        "method.admin.roots.info",
+        "Roots aus node.json mit ihrem Bereich",
+        "roots from node.json with their scopes",
+    ),
+    (
+        "method.admin.roots.scope",
+        "Bereich eines Roots festlegen; null = unbeschränkt",
+        "set the scope of a root; null = unrestricted",
+    ),
+    (
+        "method.admin.roots.remove",
+        "Root entfernen",
+        "remove a root",
+    ),
+    (
+        "method.admin.groups.ls",
+        "Gruppen mit ihren Methoden und Präfixen",
+        "groups with methods and prefixes",
+    ),
+    (
+        "method.admin.groups.set",
+        "Gruppe festlegen (ersetzt sie ganz)",
+        "set a group (replaces it completely)",
+    ),
+    (
+        "method.admin.groups.remove",
+        "Gruppe entfernen",
+        "remove a group",
+    ),
+    (
+        "method.admin.tokens.ls",
+        "eigene Tokens (Token-Referenzen)",
+        "own tokens (token-refs)",
+    ),
+    (
+        "method.admin.tokens.put",
+        "eigenes Token als Text hinzufügen; mit root-id auch von einem Root, dem dieser Knoten nicht vertraut",
+        "add an own token in text form; with root-id also of a root this node does not trust",
+    ),
+    (
+        "method.admin.tokens.remove",
+        "eigenes Token entfernen",
+        "remove an own token",
+    ),
+    (
+        "method.admin.revocations.put",
+        "Widerruf hinzufügen",
+        "add a revocation",
+    ),
+    (
+        "method.admin.privacy.export",
+        "Auskunft: alles, was der Knoten zu dieser Peer-ID gespeichert hat",
+        "export: everything the node stores about this peer ID",
+    ),
+    (
+        "method.admin.privacy.delete",
+        "Löschung: was gelöscht wurde, und wie viel bis zum Ende der Frist oder in den Einstellungen des Betreibers bleibt",
+        "deletion: what was deleted, and how much stays until the end of the period or in the operator's settings",
+    ),
+    (
+        "method.admin.config.get",
+        "Einstellungen aus node.json mit den Standardwerten",
+        "settings from node.json with defaults",
+    ),
+    (
+        "method.admin.config.set",
+        "Einstellungen ändern; gilt nach einem Neustart",
+        "change settings; takes effect after restart",
+    ),
+    (
+        "method.admin.dht.lookup",
+        "Adress-Record eines Peers in der DHT suchen, nur dort",
+        "look for the address record of a peer in the DHT, only there",
+    ),
+    (
+        "method.admin.invites.ls",
+        "Einladungen und wer sie eingelöst hat, nie der Code",
+        "invitations with redemptions, never the code",
+    ),
+    (
+        "method.admin.invites.create",
+        "Einladung erstellen; der Code steht nur im Text",
+        "create an invitation; the code is only in the text",
+    ),
+    (
+        "method.admin.invites.remove",
+        "offene Einladung entfernen",
+        "remove an open invitation",
+    ),
+    (
+        "method.admin.invites.revoke",
+        "Tokens einer Einladung widerrufen, alle oder die eines Peers",
+        "revoke the tokens of an invitation, of all or one peer",
+    ),
+    (
+        "method.admin.invites.accept",
+        "Einladung eines anderen Knotens annehmen; das Token kommt nach held/",
+        "redeem an invitation of another node; the token goes to held/",
+    ),
+    (
+        "method.admin.invites.pending",
+        "Einlösungen, die auf Bestätigung warten; mit live folgen neue und beendete",
+        "redemptions waiting for confirmation; with live, new and ended ones follow",
+    ),
+    (
+        "method.admin.invites.confirm",
+        "wartende Einlösung bestätigen oder ablehnen",
+        "confirm or decline a waiting redemption",
+    ),
+    (
+        "method.admin.invites.root",
+        "Einladungs-Root, für andere Knoten",
+        "invitation root for other nodes",
+    ),
+    (
+        "method.admin.invites.lost",
+        "eigenes Gerät als verloren melden: Sein Root wird entfernt, seine Tokens werden widerrufen, die anderen Geräte und die Kontakte erfahren es",
+        "report an own device lost: its root goes, its tokens are revoked, the other devices and the contacts are told",
+    ),
+    (
+        "method.admin.invites.devices",
+        "eigene Geräte",
+        "own devices",
+    ),
+    (
+        "method.node.load.get",
+        "freie Leistung und Ausstattung des Knotens",
+        "free resources and equipment",
+    ),
+    (
+        "method.node.load.watch",
+        "freie Leistung, sobald sie sich merklich ändert, höchstens alle 5 s",
+        "free resources whenever they change noticeably, at most every 5 s",
+    ),
+    (
+        "method.node.nat.observed",
+        "die Adresse, von der der Aufrufer kommt, wie dieser Knoten sie sieht",
+        "the address the caller comes from, as this node sees it",
+    ),
+    (
+        "method.node.nat.dialback",
+        "wählt den Aufrufer unter dieser Adresse, die ihm gehören muss, zurück und meldet, ob der Handshake gelingt",
+        "dials the caller back at this address of its own and reports whether the handshake succeeds",
+    ),
+    (
+        "method.node.nat.punch",
+        "tauscht mögliche Adressen für eine direkte Verbindung aus; nur über ein Relay",
+        "exchanges candidates for a direct connection; only over a relay",
+    ),
+    (
+        "method.node.nat.sync",
+        "beide Seiten wählen jetzt",
+        "both sides dial now",
+    ),
+    (
+        "method.node.relay.reserve",
+        "hält eine Reservierung: Jeder Verbindungswunsch kommt als Item [conn-id, from]; endet nach 1 h",
+        "holds a reservation: every connection wish comes as an item [conn-id, from]; ends after 1 h",
+    ),
+    (
+        "method.node.relay.connect",
+        "verbindet mit einem Peer, der eine Reservierung hat; die Items sind die Bytes der inneren Verbindung",
+        "connects to a peer with a reservation; items are the bytes of the inner connection",
+    ),
+    (
+        "method.node.relay.accept",
+        "nimmt einen Verbindungswunsch der eigenen Reservierung an",
+        "takes a connection wish of the own reservation",
+    ),
+    (
+        "method.node.conn.hold",
+        "hält die Verbindung ohne Datenverkehr offen, bis eine Seite den Aufruf beendet oder $goaway sendet",
+        "holds the connection open without traffic until one side ends the call or says $goaway",
+    ),
+    (
+        "method.node.dht.info",
+        "UDP-Port der DHT und ob dieser Knoten darin Server ist",
+        "UDP port of the DHT and whether this node is a server in it",
+    ),
+    (
+        "method.node.dht.join",
+        "zeigt das Recht, an der DHT teilzunehmen; der Aufgerufene ruft auf derselben Verbindung zurück",
+        "shows the right to take part in the DHT; the callee calls back on the same connection",
+    ),
+    (
+        "method.node.invite.renew",
+        "erneuert das Token des Aufrufers aus einer Einladung im letzten Drittel seiner Gültigkeit",
+        "renews the caller's token of an invitation in the last third of its validity",
+    ),
+    (
+        "method.node.devices.revoke",
+        "ein eigenes Gerät widerruft einen Kontakt auch hier",
+        "an own device revokes a contact here too",
+    ),
+    (
+        "method.node.devices.lost",
+        "ein eigenes Gerät meldet ein anderes eigenes Gerät als verloren",
+        "an own device reports another own device lost",
+    ),
+    (
+        "method.node.invite.gone",
+        "ein Gerät des einladenden Knotens meldet ein anderes davon als verloren",
+        "a device of the inviting node reports another of them lost",
+    ),
 ];

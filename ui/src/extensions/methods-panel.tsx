@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react"
+import { useEffect, useMemo, useState } from "react"
 import {
 	Badge, Body1, Button, Caption1, Field, Input, makeStyles, Switch, Text, tokens,
 } from "@fluentui/react-components"
@@ -6,7 +6,7 @@ import { BookQuestionMarkRegular, BracesRegular, ChevronDownRegular, ChevronRigh
 import { defineService } from "../core/service-container.ts"
 import {
 	I18nServiceIdentity, NetworkServiceIdentity, NotificationServiceIdentity, SelectionServiceIdentity, ShellServiceIdentity,
-	type MethodInfo,
+	type MethodInfo, type NodeEntry,
 } from "../core/identities.ts"
 import { errorText } from "../services/network-service.ts"
 import { useOptionalService, useService, useStore } from "../shell/use-store.ts"
@@ -16,6 +16,7 @@ import { ResultView, StreamRunner } from "./method-io.tsx"
 import { CandidatesSection } from "./candidates.tsx"
 import { openHelp } from "./help-view.tsx"
 import { ValueEditor } from "./value-editor.tsx"
+import { filterMethods, methodDesc } from "../services/method-text.ts"
 import { draftFrom, draftOf, valueOf, type Draft, type Schema } from "../services/value-form.ts"
 import { CHUNK_MAX } from "../core/identities.ts"
 import { sizeText, wireSize } from "../services/bytes.ts"
@@ -41,14 +42,6 @@ const useStyles = makeStyles({
 	form: { display: "flex", flexDirection: "column", gap: "6px" },
 })
 
-/** Methods whose name or description contains `filter` (case ignored), sorted by name. */
-export function filterMethods(methods: MethodInfo[], filter: string): MethodInfo[] {
-	const f = filter.trim().toLowerCase()
-	return methods
-		.filter((m) => !f || m.name.toLowerCase().includes(f) || (m.desc ?? "").toLowerCase().includes(f))
-		.sort((a, b) => a.name.localeCompare(b.name))
-}
-
 /** Methods the node brings itself (`$…`, `admin.*`, `node.*`), listed apart from the network's own. */
 export function isBuiltIn(name: string): boolean {
 	return name.startsWith("$") || name.startsWith("admin.") || name.startsWith("node.")
@@ -72,6 +65,7 @@ export function MethodDetail({ id, method }: { id: number, method: MethodInfo })
 	const network = useService(NetworkServiceIdentity)
 	const notifications = useOptionalService(NotificationServiceIdentity)
 	const i18n = useOptionalService(I18nServiceIdentity)
+	const desc = methodDesc(method, t)
 	const [args, setArgs] = useState("")
 	// with an argument tuple a form (SPEC 7.2: args is always a tuple)
 	const argSchema = useMemo(() => {
@@ -123,7 +117,7 @@ export function MethodDetail({ id, method }: { id: number, method: MethodInfo })
 	return (
 		<div className={styles.detail}>
 			<Text weight="semibold" font="monospace">{method.name}</Text>
-			{method.desc ? <Body1>{method.desc}</Body1> : null}
+			{desc ? <Body1>{desc}</Body1> : null}
 			{method.usage ? <Caption1 className={styles.hint}>{method.usage}</Caption1> : null}
 			{<>
 				{mode === "form" && fields ? (
@@ -172,6 +166,18 @@ export function MethodDetail({ id, method }: { id: number, method: MethodInfo })
 	)
 }
 
+/**
+ * For views that show the methods of `node`: their texts in the language of the app, again when the
+ * language changes. Not before, so a node no one looks at does not learn the language (SPEC 7.2).
+ */
+export function useMethodTexts(node: NodeEntry | undefined) {
+	const network = useService(NetworkServiceIdentity)
+	const lang = useStore(useService(I18nServiceIdentity).lang)
+	const id = node?.id
+	const loaded = node?.methods !== undefined
+	useEffect(() => { if (id !== undefined && loaded) void network.showMethods(id) }, [network, id, loaded, lang])
+}
+
 /** Panel "Methods": methods of the selected node from `$describe`, with calls. */
 export function MethodsPanel() {
 	const styles = useStyles()
@@ -184,23 +190,27 @@ export function MethodsPanel() {
 	const selected = useStore(selection.method)
 	const [filter, setFilter] = useState("")
 	const node = nodes.find((n) => n.id === id)
-	const methods = useMemo(() => filterMethods(node?.methods ?? [], filter), [node, filter])
+	useMethodTexts(node)
+	const methods = filterMethods(node?.methods ?? [], filter, t)
 	const [builtIn, setBuiltIn] = useState(false)
 	if (!node) return <div className={styles.root}><Caption1 className={styles.hint}>{t("methods.none")}</Caption1></div>
 	// all of the node, not only those the filter leaves
 	const hasOwn = (node.methods ?? []).some((m) => !isBuiltIn(m.name))
 	const own = methods.filter((m) => !isBuiltIn(m.name))
 	const base = methods.filter((m) => isBuiltIn(m.name))
-	const row = (m: MethodInfo) => (
-		<div key={m.name} role="option" aria-selected={m.name === selected}
-			className={`${styles.item} ${m.name === selected ? styles.selected : ""}`} onClick={() => selection.method.set(m.name)}>
-			<div className={styles.text}>
-				<Text className={styles.name}>{m.name}</Text>
-				{m.desc ? <Caption1 className={`${styles.hint} ${styles.desc}`}>{m.desc}</Caption1> : null}
+	const row = (m: MethodInfo) => {
+		const desc = methodDesc(m, t)
+		return (
+			<div key={m.name} role="option" aria-selected={m.name === selected}
+				className={`${styles.item} ${m.name === selected ? styles.selected : ""}`} onClick={() => selection.method.set(m.name)}>
+				<div className={styles.text}>
+					<Text className={styles.name}>{m.name}</Text>
+					{desc ? <Caption1 className={`${styles.hint} ${styles.desc}`}>{desc}</Caption1> : null}
+				</div>
+				<Badge size="small" appearance="tint" color={m.kind === 0 ? "subtle" : "informative"}>{t("methods.kind." + m.kind)}</Badge>
 			</div>
-			<Badge size="small" appearance="tint" color={m.kind === 0 ? "subtle" : "informative"}>{t("methods.kind." + m.kind)}</Badge>
-		</div>
-	)
+		)
+	}
 	const showBase = builtIn || (filter.trim() !== "" && own.length === 0)
 	return (
 		<div className={styles.root}>

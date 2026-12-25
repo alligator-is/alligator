@@ -146,7 +146,7 @@ async fn connect_call_describe() {
     assert_eq!(e.params["method"], "no.such.method");
 
     let methods: serde_json::Value =
-        serde_json::from_str(&describe(&c, id).await.unwrap()).unwrap();
+        serde_json::from_str(&describe(&c, id, "").await.unwrap()).unwrap();
     assert!(
         methods
             .as_array()

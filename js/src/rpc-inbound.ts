@@ -3,6 +3,7 @@
  * and the handlers that answer them.
  */
 import { checkSchema, schemaMessage } from "./schema.ts";
+import { describeLang, descriptionsIn } from "./describe-text.ts";
 import { decodeFrames, encodeFrames, type Frame } from "./frames.ts";
 import type { Value } from "./cbor.ts";
 import { isAlligatorError, alligatorError } from "./errors.ts";
@@ -94,6 +95,13 @@ export function handleFrame(c: RpcConn, f: Frame): boolean {
 	return true;
 }
 
+/** `$describe` (7.2): one text at each place, in the language the caller names. */
+function describeAnswer(c: RpcConn, args: Value[]): Value {
+	const lang = describeLang(args);
+	if (lang === undefined) throw callError(CODE.badRequest);
+	return descriptionsIn(c.service.describe, lang);
+}
+
 export function handleCall(c: RpcConn, id: number, method: number, args: Value[]): boolean {
 	if (ownId(c, id) || c.in.has(id) || c.pending.some((p) => p.id === id)) return false; // wrong parity or ID active (SPEC 5.1)
 	if (c.goawaySent !== undefined) {
@@ -121,7 +129,7 @@ export function handleCall(c: RpcConn, id: number, method: number, args: Value[]
 	}
 	let m: ServiceMethod | undefined;
 	if (method === METHOD.manifest) m = { name: "$manifest", id: method, handler: () => c.service.manifestBytes };
-	else if (method === METHOD.describe) m = { name: "$describe", id: method, handler: () => c.service.describe };
+	else if (method === METHOD.describe) m = { name: "$describe", id: method, handler: (call) => describeAnswer(c, call.args) };
 	else if (method === METHOD.token) m = { name: "$token", id: method, handler: (call) => tokenAnswer(c, call.args) };
 	else if (method === METHOD.present) m = { name: "$present", id: method, handler: (call) => presentAnswer(c, call.args) };
 	else if (method === METHOD.ping) m = { name: "$ping", id: method, handler: () => null };
@@ -133,7 +141,7 @@ export function handleCall(c: RpcConn, id: number, method: number, args: Value[]
 		sendFrame(c, { type: "error", id, code: CODE.notFound });
 		return true;
 	}
-	if ((method < FIRST_APP_METHOD_ID && method !== METHOD.token && method !== METHOD.present && method !== METHOD.revocations && method !== METHOD.lookup && method !== METHOD.invite && args.length !== 0) || m.kind === KIND.notify) {
+	if ((method < FIRST_APP_METHOD_ID && method !== METHOD.describe && method !== METHOD.token && method !== METHOD.present && method !== METHOD.revocations && method !== METHOD.lookup && method !== METHOD.invite && args.length !== 0) || m.kind === KIND.notify) {
 		sendFrame(c, { type: "error", id, code: CODE.badRequest }); // CALL to kind 4: 400 (SPEC 6.2)
 		return true;
 	}

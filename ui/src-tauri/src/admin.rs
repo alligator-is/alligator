@@ -389,10 +389,11 @@ pub async fn call(
     Ok(json_text(&v))
 }
 
-/// The node's methods from `$manifest` and `$describe` as JSON text.
-pub async fn describe(c: &Connections, id: u32) -> Result<String, AppError> {
+/// The node's methods from `$manifest` and `$describe` as JSON text, with the texts in `lang` where the
+/// node has them; "" sends no language.
+pub async fn describe(c: &Connections, id: u32, lang: &str) -> Result<String, AppError> {
     let conn = get(c, id).await?;
-    describe_methods(&conn)
+    describe_methods(&conn, lang)
         .await
         .map_err(|e| call_error("$describe", e))
 }

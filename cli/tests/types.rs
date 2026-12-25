@@ -56,8 +56,10 @@ async fn node(dir: &Path) -> RunningNode {
         "mdns": false,
     });
     std::fs::write(dir.join("node.json"), settings.to_string()).expect("node.json");
-    let str_ = json!({"t": "tuple", "elems": [{"t": "str", "desc": "name"}]});
-    let method = |name: &str, id: u64, desc: &str| ServiceMethod {
+    // the name of an argument comes from its text: the command must never ask in a language
+    let name = json!({"en": "name", "de": "wer"});
+    let str_ = json!({"t": "tuple", "elems": [{"t": "str", "desc": name}]});
+    let method = |name: &str, id: u64, desc: serde_json::Value| ServiceMethod {
         name: name.into(),
         id,
         describe: Some(json_to_value(&json!({
@@ -66,9 +68,9 @@ async fn node(dir: &Path) -> RunningNode {
         handler: handler(hello),
     };
     let methods = vec![
-        method("greeter.hello", 8, "greets"),
-        method("other.now", 9, "*/ evil() /*\nevil()\u{2028}evil()"),
-        method("other.\"\nevil()\n//", 10, "x"),
+        method("greeter.hello", 8, json!({"en": "greets", "de": "begrüßt"})),
+        method("other.now", 9, json!("*/ evil() /*\nevil()\u{2028}evil()")),
+        method("other.\"\nevil()\n//", 10, json!("x")),
     ];
     let options = RunOptions {
         methods,
@@ -118,7 +120,8 @@ async fn types_of_a_running_node() {
             !file.contains("other.") && !file.contains("admin."),
             "{file}"
         );
-        assert_eq!(alligator(d, "en", &args).await.1, file);
+        // the same file every time, whatever the language of the command (SPEC 7.2)
+        assert_eq!(alligator(d, "de", &args).await.1, file);
     }
 
     // everything but the built-in methods; texts of the node stay texts

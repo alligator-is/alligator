@@ -2,6 +2,7 @@
 
 use crate::callstate::{CallEvent, call_active, new_call_state};
 use crate::cbor::Value;
+use crate::describe_text::{describe_lang, descriptions_in};
 use crate::frames::{Frame, decode_frames, encode_frames};
 use crate::goaway::{on_goaway, refuse_hopeless};
 use crate::manifest::{
@@ -249,10 +250,15 @@ pub(crate) fn handle_call(
             ))
         }
         METHOD_DESCRIBE => {
-            let d = c.service.describe.clone();
+            // one text at each place, in the language the caller names (7.2)
             Some((
                 "$describe".into(),
-                handler(move |_| std::future::ready(Ok(d.clone()))),
+                handler(|call: Call| async move {
+                    match describe_lang(&call.args) {
+                        Some(lang) => Ok(descriptions_in(&call.conn.service.describe, lang)),
+                        None => Err(call_error(CODE_BAD_REQUEST, None)),
+                    }
+                }),
             ))
         }
         METHOD_TOKEN => Some((
@@ -294,6 +300,7 @@ pub(crate) fn handle_call(
         && !token_method
         && method != METHOD_REVOCATIONS
         && method != METHOD_LOOKUP
+        && method != METHOD_DESCRIBE
         && !args.is_empty())
         || matches!(h, Handler::Notify(_))
     {

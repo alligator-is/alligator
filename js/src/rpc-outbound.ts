@@ -10,7 +10,8 @@ import { cacheGet, cachePut, findMethod, KIND, METHOD, verifyManifest, type Meth
 import { MAX_PLAINTEXT, mayInitiate } from "./secure.ts";
 import { callActive, CODE, newCallState } from "./callstate.ts";
 import { type RpcConn, closeRpc } from "./rpc.ts";
-import { callError } from "./rpc-service.ts";
+import { callError, isCallError } from "./rpc-service.ts";
+import { lowerLang, STANDARD_LANG } from "./describe-text.ts";
 import { type CallEntry, stepEntry, sendFrame } from "./rpc-calls.ts";
 import { isDescription } from "./stream.ts";
 import { slotsUsed, goingAway } from "./goaway.ts";
@@ -141,9 +142,25 @@ export async function invokeName(c: RpcConn, name: string, args: Value[] = [], s
 	return invoke(c, m.id, args, signal);
 }
 
-/** Calls `$describe` of the remote side. */
+/** Calls `$describe` of the remote side: every description in its standard text. */
 export function describe(c: RpcConn, signal?: AbortSignal): Promise<Value> {
 	return invoke(c, METHOD.describe, [], signal);
+}
+
+/**
+ * Like `describe`, with the texts in `lang` (e.g. `de` or `de-CH`) where the remote side has them.
+ * Only for people who look at the methods: the language says something about them (SPEC 14.2). `en` and
+ * "" ask without a language, which gives the same texts. An older node refuses a language
+ * with 400: then the standard texts.
+ */
+export async function describeIn(c: RpcConn, lang: string, signal?: AbortSignal): Promise<Value> {
+	if (lang === "" || lowerLang(lang) === STANDARD_LANG) return describe(c, signal);
+	try {
+		return await invoke(c, METHOD.describe, [lang], signal);
+	} catch (e) {
+		if (isCallError(e) && e.callCode === CODE.badRequest) return describe(c, signal);
+		throw e;
+	}
 }
 
 const described = new WeakMap<RpcConn, Promise<Value>>();

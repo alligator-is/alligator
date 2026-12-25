@@ -305,7 +305,7 @@ export const de: Dict = {
 					},
 					{
 						title: "Die Methoden schreiben",
-						text: "Ersetze den Inhalt von `methods.ts`. `echo` ist ein Aufruf: eine Antwort je Aufruf. `count` ist eine Source: Sie sendet Items und dann ein Ergebnis. Die IDs 0 bis 7 gehören dem Protokoll. `describe` nennt Aufrufern Argumente und Ergebnis; der Knoten prüft jeden Aufruf daran, bevor dein Handler läuft.",
+						text: "Ersetze den Inhalt von `methods.ts`. `echo` ist ein Aufruf: eine Antwort je Aufruf. `count` ist eine Source: Sie sendet Items und dann ein Ergebnis. Die IDs 0 bis 7 gehören dem Protokoll. `describe` nennt Aufrufern Argumente und Ergebnis; der Knoten prüft jeden Aufruf daran, bevor dein Handler läuft. `desc` ist ein Text oder einer je Sprache: Wer die Methoden ansieht, bekommt den in seiner Sprache, sonst den englischen.",
 					},
 					{
 						title: "Den Service starten",
@@ -344,7 +344,7 @@ export const de: Dict = {
 					{ title: "Einen Root und einen Knoten anlegen", text: "Wie beim ersten Knoten: ein Root und ein Knoten, der ihm vertraut." },
 					{
 						title: "Das Programm schreiben",
-						text: "`add` und `div` nehmen zwei vorzeichenlose Zahlen; mit dem Schema in `Describe` lehnt der Knoten alles andere ab, bevor der Handler läuft. `div` gibt einen eigenen Fehler mit Code 1000 zurück. `RunNode` startet den Knoten aus node.json mit deinen Methoden.",
+						text: "`add` und `div` nehmen zwei vorzeichenlose Zahlen; mit dem Schema in `Describe` lehnt der Knoten alles andere ab, bevor der Handler läuft. `div` gibt einen eigenen Fehler mit Code 1000 zurück. `RunNode` startet den Knoten aus node.json mit deinen Methoden. `desc` ist ein Text oder einer je Sprache: Wer die Methoden ansieht, bekommt den in seiner Sprache, sonst den englischen.",
 					},
 					{ title: "Es starten", text: "Das Programm zeigt seine Peer-ID und Adressen und läuft bis Strg+C." },
 					{ title: "Die Methoden aufrufen", text: "In einem zweiten Terminal im selben Ordner, über die lokale Pipe bzw. den Socket." },
@@ -376,7 +376,7 @@ export const de: Dict = {
 					{ title: "Einen Root und einen Knoten anlegen", text: "Wie beim ersten Knoten: ein Root und ein Knoten, der ihm vertraut." },
 					{
 						title: "Das Programm schreiben",
-						text: "`add` und `div` nehmen zwei vorzeichenlose Zahlen; mit dem Schema in `describe` lehnt der Knoten alles andere ab, bevor der Handler läuft. `div` gibt einen eigenen Fehler mit Code 1000 zurück. `run_node` startet den Knoten aus node.json mit deinen Methoden.",
+						text: "`add` und `div` nehmen zwei vorzeichenlose Zahlen; mit dem Schema in `describe` lehnt der Knoten alles andere ab, bevor der Handler läuft. `div` gibt einen eigenen Fehler mit Code 1000 zurück. `run_node` startet den Knoten aus node.json mit deinen Methoden. `desc` ist ein Text oder einer je Sprache: Wer die Methoden ansieht, bekommt den in seiner Sprache, sonst den englischen.",
 					},
 					{ title: "Es starten", text: "Der erste Build dauert ein paar Minuten. Das Programm zeigt seine Peer-ID und Adressen und läuft bis Strg+C." },
 					{ title: "Die Methoden aufrufen", text: "In einem zweiten Terminal im selben Ordner, über die lokale Pipe bzw. den Socket." },

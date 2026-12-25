@@ -20,7 +20,7 @@ To fix or extend something, see [CONTRIBUTING.md](CONTRIBUTING.md).
   - `pq`: adds three ML-KEM-768 exchanges. The first contact takes 9632 bytes, later ones 4720.
 - **Calls:** one primitive for call, notify, source, sink and duplex streams, with credits,
   cancel, timeouts and liveness checks. Schemas come from `$describe`, and arguments and
-  results are checked against them.
+  results are checked against them. The descriptions of methods can come in several languages.
 - **Rights:** Biscuit tokens with Datalog. Rights can be granted:
   - per method (`right`) or per prefix (`right_prefix`);
   - through groups in `access.datalog`, with an optional scope per root;

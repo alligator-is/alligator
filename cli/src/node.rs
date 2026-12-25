@@ -14,14 +14,14 @@ use alligator::cbor::Value;
 use alligator::identity::{create_identity, peer_id_text};
 use alligator::multiaddr::multiaddr_text;
 use alligator::rpc::{
-    CallError, RpcConn, close_rpc_gracefully, describe, invoke_name, remote_manifest, stream_recv,
-    stream_result,
+    CallError, RpcConn, close_rpc_gracefully, describe_in, invoke_name, remote_manifest,
+    stream_recv, stream_result,
 };
 use serde_json::Value as J;
 
 use crate::app_key::weak_app_key_text;
 use crate::args::{Args, duration_ms, flag, one};
-use crate::i18n::{Fail, R, fail, msg, text};
+use crate::i18n::{Fail, R, fail, lang_code, method_text, msg, text};
 use crate::node_access::{groups, revocations, roots, tokens};
 use crate::node_balance::balance_cmd;
 use crate::node_stream::{Via, kind_of, run_method, stream_input, until_ctrl_c};
@@ -585,7 +585,10 @@ fn methods(a: &Args, io: &mut Io) -> R<()> {
         if own {
             list.retain(|m| !BUILT_IN.iter().any(|p| m.name.starts_with(p)));
         }
-        let described = describe(c).await.map_err(|e| call_failed("$describe", e))?;
+        // a person reads the list: the texts in the language of the command (SPEC 7.2)
+        let described = describe_in(c, lang_code(io.lang))
+            .await
+            .map_err(|e| call_failed("$describe", e))?;
         list.sort_by(|x, y| x.name.cmp(&y.name));
         let w = list
             .iter()
@@ -594,8 +597,9 @@ fn methods(a: &Args, io: &mut Io) -> R<()> {
             .unwrap_or(0);
         for m in &list {
             let d = get(&described, &m.name);
+            // built-in ones have texts of the command, others come from the node (MB1)
             let desc = match d.and_then(|d| get(d, "desc")) {
-                Some(Value::Text(t)) => t.as_str(),
+                Some(Value::Text(t)) => method_text(io.lang, &m.name).unwrap_or(t),
                 _ => "",
             };
             let kind = KIND_NAMES

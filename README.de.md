@@ -794,3 +794,13 @@ Phase 3b (Admin-API, Schritte in PLANUNG.md, Abschnitt 5b):
 - Neu: `spec/REVIEW.md` (Englisch) für Leute, die Alligator prüfen wollen: was geschützt ist und was nicht, wo
   man zuerst liest, welche Bibliotheken wir nutzen, wie getestet wird und zehn Fragen. `SECURITY.md` nennt den
   Weg, eine Schwachstelle vertraulich zu melden.
+- Schritt MB, Beschreibungen in mehreren Sprachen, erster Teil (2026-12-24): Die App und
+  `alligator node methods` zeigen die 46 eingebauten Methoden in ihrer Sprache. Kennen sie eine nicht, gilt der
+  Text des Knotens. Tests vergleichen die Texte mit den Namen eines Knotens, bei dem alles eingeschaltet ist.
+- Schritt MB, zweiter Teil (2026-12-24): Eigene Methoden dürfen `desc` und `usage` in mehreren Sprachen angeben,
+  in TS, Go und Rust gleich. `$describe` nimmt dafür eine Sprache und antwortet mit einem Text je Stelle; fehlt
+  sie, kommt Englisch. Vektoren, Interop über alle neun Kombinationen und eine Probe gegen echte Knoten mit 0.145:
+  alte und neue verstehen sich, alte geben den Standardtext. SPEC 0.146.
+- Schritt MB, dritter Teil (2026-12-24): App und `alligator node methods` fragen in ihrer Sprache nach den Texten,
+  die App erst, wenn jemand die Methoden ansieht. Verteiler und `alligator types` fragen weiter ohne Sprache.
+  Beispiele stehen in den Vorlagen von `alligator new` und in den Anleitungen der Website. SPEC 0.146.

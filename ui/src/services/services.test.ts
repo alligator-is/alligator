@@ -176,6 +176,57 @@ test("network: connect loads $describe, selects the node, calls keep the key ord
 	}
 })
 
+test("methods in the language of the app: asked for once someone looks, again on a change, without a new connection", async () => {
+	const { invoke, calls } = fakeInvoke()
+	const texts: Record<string, string> = { "": "greets", de: "begrüßt", fr: "salue" }
+	const late: (() => void)[] = []
+	let hold = false
+	const container = app(async <T>(command: string, args?: Record<string, unknown>): Promise<T> => {
+		if (command !== "describe") return invoke<T>(command, args)
+		calls.push({ command, args })
+		const lang = String(args?.lang)
+		if (hold) await new Promise<void>((r) => late.push(r))
+		if (lang === "it") throw { code: "callFailed", params: { method: "$describe", code: "502", text: "" } }
+		return `[{"name":"hello","kind":0,"desc":${JSON.stringify(texts[lang] ?? texts[""])}}]` as T
+	})
+	try {
+		const network = container.get(NetworkServiceIdentity)!
+		const i18n = container.get(I18nServiceIdentity)!
+		const seen: Notification[] = []
+		container.get(NotificationServiceIdentity)!.notifications.on((n) => seen.push(n))
+		const asked = () => calls.filter((c) => c.command === "describe").map((c) => c.args?.lang)
+		const desc = () => network.nodes.get()[0]!.methods![0]!.desc
+		const { id } = await network.connect({ kind: "local", node: "node.json" })
+		assert.deepEqual([asked(), desc()], [[""], "greets"], "connecting says nothing about the language")
+		await Promise.all([network.showMethods(id), network.showMethods(id)])
+		await network.showMethods(id)
+		assert.deepEqual([asked(), desc()], [["", "de"], "begrüßt"], "once for two views")
+		i18n.lang.set("fr")
+		await network.showMethods(id)
+		assert.deepEqual([asked(), desc()], [["", "de", "fr"], "salue"])
+		// fails: the old texts stay, nothing pops up
+		i18n.lang.set("it")
+		await network.showMethods(id)
+		assert.deepEqual([desc(), seen.length], ["salue", 0])
+		// the language changes while the node still answers: the late answer does not count
+		hold = true
+		i18n.lang.set("de")
+		const first = network.showMethods(id)
+		i18n.lang.set("en")
+		const second = network.showMethods(id)
+		assert.equal(late.length, 2)
+		late[1]!()
+		await second
+		late[0]!()
+		await first
+		assert.equal(desc(), "greets")
+		assert.equal(calls.filter((c) => c.command === "connect").length, 1)
+		await network.showMethods(99)
+	} finally {
+		container.dispose()
+	}
+})
+
 test("streams through the channel; admin operations with texts", async () => {
 	const commands: { command: string, args?: Record<string, unknown> }[] = []
 	const invoke: Invoke = async <T>(command: string, args?: Record<string, unknown>): Promise<T> => {

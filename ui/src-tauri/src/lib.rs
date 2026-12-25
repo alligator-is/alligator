@@ -94,8 +94,8 @@ fn group_roots(c: State<'_, Connections>, roots: Vec<String>) -> usize {
 }
 
 #[tauri::command]
-async fn describe(c: State<'_, Connections>, id: u32) -> Result<String, AppError> {
-    admin::describe(&c, id).await
+async fn describe(c: State<'_, Connections>, id: u32, lang: String) -> Result<String, AppError> {
+    admin::describe(&c, id, &lang).await
 }
 
 /// Opens a stream; its events (`{"item"}`, `{"end"}`, `{"error"}` as JSON text) arrive on

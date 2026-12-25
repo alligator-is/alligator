@@ -120,6 +120,15 @@ func applyFrame(c *RPCConn, e *callEntry, f Frame) []Frame {
 	return r.Send
 }
 
+// describeAnswer: $describe (7.2), one text at each place, in the language the caller names.
+func describeAnswer(c *RPCConn, args []any) (any, error) {
+	lang, ok := DescribeLang(args)
+	if !ok {
+		return nil, NewCallError(CodeBadRequest, "")
+	}
+	return DescriptionsIn(c.svc.describe, lang), nil
+}
+
 // handleCall starts an incoming call or refuses it; c.mu is locked, it unlocks it. held is
 // what arrived for a call that had to wait: it follows before anything new for this call.
 func handleCall(c *RPCConn, f Frame, held []Frame) bool {
@@ -145,7 +154,7 @@ func handleCall(c *RPCConn, f Frame, held []Frame) bool {
 	// CALLs wait until the tokens from the HELLO are loaded (8.7).
 	// $invite too, it brings the token (EL9)
 	tokenMethod := f.Method == MethodToken || f.Method == MethodPresent || f.Method == MethodInvite
-	withArgs := tokenMethod || f.Method == MethodRevocations || f.Method == MethodLookup
+	withArgs := tokenMethod || f.Method == MethodRevocations || f.Method == MethodLookup || f.Method == MethodDescribe
 	// $ping is always answered, also before admission, without rights (SPEC 4, LB2)
 	// a relay with guests answers them without admission, once their tokens are loaded (RF2)
 	guest := guestFrom(c, f.Method)
@@ -165,7 +174,7 @@ func handleCall(c *RPCConn, f Frame, held []Frame) bool {
 	case f.Method == MethodManifest:
 		m = ServiceMethod{Name: "$manifest", Handler: func(context.Context, Request) (any, error) { return c.svc.ManifestBytes, nil }}
 	case f.Method == MethodDescribe:
-		m = ServiceMethod{Name: "$describe", Handler: func(context.Context, Request) (any, error) { return c.svc.describe, nil }}
+		m = ServiceMethod{Name: "$describe", Handler: func(_ context.Context, r Request) (any, error) { return describeAnswer(c, r.Args) }}
 	case f.Method == MethodToken:
 		m = ServiceMethod{Name: "$token", Handler: func(_ context.Context, r Request) (any, error) { return tokenAnswer(c, r.Args) }}
 	case f.Method == MethodRevocations && c.cfg.Revocations != nil:
