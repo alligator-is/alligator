@@ -6374,9 +6374,25 @@ Keine GPL, AGPL und keine LGPL ohne Wahl; kein Paket ohne Lizenzangabe.
 
 | Nr. | Befund | Vorschlag |
 |---|---|---|
-| LZ1 | **MPL-2.0 in der App** (cssparser, selectors, dtoa-short, cssparser-macros, option-ext): Copyleft je Datei. Verträglich mit der Weitergabe der App unter `MIT OR Apache-2.0` (MPL 3.3, „Larger Work“); wir ändern diese Dateien nicht. | Bei Binärweitergabe nennen, wo der Quelltext liegt (crates.io, Version), mit LZ2. |
-| LZ2 | **Lizenzhinweise der Abhängigkeiten fehlen bei Binärweitergabe**: MIT, BSD, ISC und Apache-2.0 verlangen Copyright und Lizenztext auch beim Installer der App, beim Befehl `alligator`, bei `alligator-node` und beim gebündelten JS der App. Bisher legt nur `npm run build:browser` eine `LICENSES.txt` bei. | Vor der ersten Veröffentlichung eine Datei mit den Lizenzen der Abhängigkeiten erzeugen (aus `cargo metadata`, Vite-Bundle bzw. `package-lock.json`, Go-Modulcache), Installern und Archiven beilegen und in der App von der Hilfe aus zeigen. |
+| LZ1 | **MPL-2.0 in der App** (cssparser, selectors, dtoa-short, cssparser-macros, option-ext): Copyleft je Datei. Verträglich mit der Weitergabe der App unter `MIT OR Apache-2.0` (MPL 3.3, „Larger Work“); wir ändern diese Dateien nicht. | Bei Binärweitergabe nennen, wo der Quelltext liegt (crates.io, Version), mit LZ2. **Erledigt 2026-12-25:** Die Datei nennt am Anfang jedes Paket unter MPL-2.0 mit dem Link auf genau diese Version bei crates.io, und dass wir es nicht geändert haben. Der Befehl `alligator` enthält keines. |
+| LZ2 | **Lizenzhinweise der Abhängigkeiten fehlen bei Binärweitergabe**: MIT, BSD, ISC und Apache-2.0 verlangen Copyright und Lizenztext auch beim Installer der App, beim Befehl `alligator`, bei `alligator-node` und beim gebündelten JS der App. Bisher legt nur `npm run build:browser` eine `LICENSES.txt` bei. | Vor der ersten Veröffentlichung eine Datei mit den Lizenzen der Abhängigkeiten erzeugen (aus `cargo metadata`, Vite-Bundle bzw. `package-lock.json`, Go-Modulcache), Installern und Archiven beilegen und in der App von der Hilfe aus zeigen. **Erledigt 2026-12-25:** siehe unten. |
 | LZ3 | **npm und crates.io packen nur den Paketordner**: `js/`, `rust/`, `cli/` haben keine eigenen Lizenzdateien (heute `js` privat, nichts veröffentlicht). | Vor einer Veröffentlichung `LICENSE-MIT` und `LICENSE-APACHE` hineinkopieren, wie in `go/`. **Erledigt 2026-12-22 (PUB1):** `LICENSE-MIT` und `LICENSE-APACHE` liegen auch in `js/`, `rust/`, `cli/`. |
+| LZ4 | **Software in Paketen, die deren Lizenzdateien nicht nennen:** Monaco enthält eine eigene Kopie von DOMPurify und die Schrift Codicons (CC BY 4.0), `webview2-com-sys` den WebView2 Loader von Microsoft (BSD-3-Clause). Rusts Standardbibliothek steckt in jedem Programm, steht aber in keiner `Cargo.lock`. | **Erledigt 2026-12-25:** von Hand eingetragen (`ui/scripts/licenses/inside.ts`, `rustStd` in `cargo.ts`). Bei einer neuen Version von Monaco oder `webview2-com-sys` wieder nachsehen. Offen: Die Pakete in der Standardbibliothek selbst (z. B. `hashbrown`) sind nicht einzeln genannt; sie stehen in `COPYRIGHT-library.html` der Rust-Installation. |
+| LZ5 | **DOMPurify in Monaco ist älter als gedacht:** `overrides` in `ui/package.json` verlangt 3.5.2. Das ändert nur das npm-Paket, und das ist nicht im Ergebnis. In der App läuft die Kopie aus Monaco, 3.4.17. `npm audit` sieht sie nicht. | Offen: prüfen, ob es für 3.4.17 bekannte Lücken gibt, und auf ein neues Monaco warten. |
+| LZ6 | **AppImage:** Es packt auch Bibliotheken des Systems ein, auf dem es gebaut wird, z. B. WebKitGTK und GTK (LGPL). Unser Skript kennt nur Cargo und npm. deb und rpm sind nicht betroffen, sie verlangen diese Pakete nur. | Offen, nicht geprüft: vor dem ersten AppImage nachsehen, ob deren Lizenztexte darin liegen, und sagen, wo der Quelltext ist. Oder vorerst nur deb und rpm anbieten. |
+
+**LZ2 umgesetzt (2026-12-25).** An der SPEC und am Protokoll ändert sich nichts.
+
+- **Skript:** `node ui/scripts/licenses.ts` schreibt zwei Dateien nach `ui/src-tauri/licenses/` (nicht in Git):
+  - `alligator.txt` für den Befehl (unter Windows 194 Pakete, 415 KiB);
+  - `app.txt` für den Installer (381 Pakete, 767 KiB). Darin steht auch der Befehl, weil er neben der App liegt.
+- **Woher:** Crates aus `cargo metadata` für das Zielsystem, ohne die nur für Tests und Build-Skripte. Bei npm zählt, was wirklich im Ergebnis ist: Das Skript baut die Oberfläche einmal, ohne sie zu schreiben. Das sind nur 53 der 98 Pakete zur Laufzeit aus `package-lock.json`.
+- **Texte:** Gleiche Texte stehen nur einmal da, mit allen Paketen davor. Pakete ohne Lizenzdatei stehen in einer eigenen Liste und bekommen den üblichen Text mit ihren Autoren.
+- **Neue Lizenz:** Steht eine Lizenz nicht in der Liste `ALLOWED` (`ui/scripts/licenses/spdx.ts`), bricht das Skript ab. `ci.yml` prüft das mit `--check` im Job für Rust, auf allen drei Systemen, weil jedes eigene Crates hat.
+- **Installer:** `npm run bundle` legt `THIRD-PARTY.txt`, `LICENSE-MIT` und `LICENSE-APACHE` in den Ordner `licenses` neben der App. Ein einfacher Build braucht die Dateien nicht.
+- **Release:** Neben dem Befehl liegt `alligator-<System>.licenses.txt`.
+- **App:** Unten in der Leiste der Hilfe öffnet „Lizenzen der verwendeten Software“ den Text. Ohne Installer steht dort, dass die Liste in der Entwicklungsversion fehlt.
+- **Nicht dabei:** `alligator-node` (Go). Es gibt davon kein fertiges Programm zum Herunterladen.
 
 ### PUB1 Vorbereitung der Veröffentlichung (2026-12-22, SPEC 0.98)
 
@@ -6406,7 +6422,7 @@ Entscheid des Nutzers: ein Repository (Monorepo), daraus mehrere Pakete. Bis der
   - Gemeinsame Tags `v2.x.y` gibt es für npm und die Crates. Go hat eigene Tags `go/v0.x.y`.
 - **GitHub: erledigt 2026-12-22.** Der Vorgänger ist umbenannt und archiviert, der Repository-Name ist frei für v2.
 - **Vor der ersten Veröffentlichung:**
-  - LZ2 (Lizenzhinweise der Abhängigkeiten in Binärdateien);
+  - LZ2 (Lizenzhinweise der Abhängigkeiten in Binärdateien; erledigt 2026-12-25);
   - BA1: Das npm-Paket muss JavaScript ausliefern, nicht `.ts` (erledigt 2026-12-23, SPEC 0.103);
   - Feld `repository` in den Paketdateien (erledigt 2026-12-23: beide Crates und `js/package.json`, jeweils mit `homepage`);
   - `"private": true` entfernen;
@@ -6515,7 +6531,7 @@ Erledigt 2026-12-22 (nur geschrieben, nichts gelaufen; Wunsch des Nutzers: keine
 - **`ci.yml`:** Go, TS, Rust und App auf Linux, Windows und macOS (Entscheid offen, vorerst alle drei), unter Linux zusätzlich `go test -race`, `gofmt`, `cargo fmt`, `npm audit` und Interop. Der Rust-Teil baut vorher die Oberfläche (`frontendDist`) und installiert unter Linux die Pakete für Tauri. `release.yml` ruft ihn vor jeder Veröffentlichung auf.
 - **`nightly.yml`:** Go-Fuzzing je Ziel 10 min (sieben Ziele), Rust und TS mit 2 000 000 Durchläufen und täglich neuem Startwert, NAT-Umgebung über `interop/docker-nat.ts`. `cargo-fuzz` fehlt noch, weil es dafür keine Ziele gibt (F3).
 - **`release.yml`:** prüft je Teil, dass die Version zum Tag passt. npm mit `--provenance`, Vorabversionen unter `next`; scheitert, solange `"private": true` steht (PUB1). Crates in der Reihenfolge `alligator-is`, `alligator-is-cli`. Go fragt nur `proxy.golang.org` an. App: NSIS, dmg, deb/rpm/AppImage und `alligator` je System, mit Lizenzdateien und `SHA256SUMS` als Entwurf eines Release; das Update-Manifest signiert der Nutzer lokal. Veröffentlichen auf npm und crates.io läuft in der Umgebung `release`, die der Nutzer in GitHub mit sich als Prüfer anlegt.
-- **Noch nicht drin:** LZ2 (Lizenzen der Abhängigkeiten in Installern), Codesignatur und Notarisierung.
+- **Noch nicht drin:** Codesignatur und Notarisierung.
 
 Erster Lauf auf GitHub (2026-12-22, nach dem ersten Push von `master`): TS und App auf allen drei Systemen grün, Rust unter Linux und Windows grün, Go unter Windows grün. Vier Befunde, behoben:
 - **CI2 Datenwettlauf in Go-Tests:** `go test -race` (nur Linux) fand vier Wettläufe in `invite_confirm_test.go` und `invite_redeem_test.go`. Die Tests tauschten den `$invite`-Hook im laufenden Knoten, während Verbindungen ihn lasen. Jetzt liest der Testserver ihn unter seiner Sperre, getauscht wird über `setInvite`. Nur die Tests betroffen, nicht die Bibliothek.

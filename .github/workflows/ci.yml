@@ -132,6 +132,10 @@ jobs:
       - name: cargo fmt
         if: runner.os == 'Linux'
         run: cargo fmt --check && rustfmt --check --edition 2024 cli/templates/rust/src/main.rs
+      # A new dependency with a license that is not on the list, or without a text, stops here and not
+      # only at the release (LZ2). Each system has crates of its own, so on all three; a few seconds.
+      - name: Licenses of the dependencies
+        run: node .github/annotate.mjs node ui/scripts/licenses.ts --check
       - run: node .github/annotate.mjs cargo clippy --workspace --all-targets -- -D warnings
       # --no-fail-fast: all failing test binaries in one run, not only the first
       - run: node .github/annotate.mjs cargo test --workspace --no-fail-fast

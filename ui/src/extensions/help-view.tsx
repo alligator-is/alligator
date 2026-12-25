@@ -14,10 +14,11 @@ import { createStore } from "../core/store.ts"
 import { findGuides, GUIDES, TERMS, TERMS_ID, type Guide } from "../services/help.ts"
 import { useService, useStore } from "../shell/use-store.ts"
 import { useText } from "../shell/Shell.tsx"
+import { LICENSES_ID, LicensesPage } from "./licenses-page.tsx"
 
 export const HELP_VIEW = "help"
 
-/** The guide shown in the help workspace (`TERMS_ID` for the terms). */
+/** The guide shown in the help workspace (`TERMS_ID` for the terms, `LICENSES_ID` for the licenses). */
 export const helpTopic = createStore<string>(GUIDES[0]!.id)
 
 const useStyles = makeStyles({
@@ -61,6 +62,7 @@ const useStyles = makeStyles({
 	terms: { display: "grid", gridTemplateColumns: "160px minmax(0, 1fr)", gap: "10px 20px", alignItems: "baseline" },
 	hint: { color: tokens.colorNeutralForeground3 },
 	license: { marginTop: "auto", padding: "16px 8px 4px", color: tokens.colorNeutralForeground3 },
+	licenses: { flexShrink: 0, alignSelf: "flex-start", fontWeight: tokens.fontWeightRegular },
 })
 
 /** Opens the help workspace at a guide. */
@@ -162,9 +164,12 @@ function HelpView() {
 				<Caption1 className={styles.label}> </Caption1>
 				{item(TERMS_ID, <BookInformationRegular />, t("help.terms"))}
 				<Caption1 className={styles.license} data-help-license="">{t("help.license")}</Caption1>
+				<Button size="small" appearance="subtle" className={mergeClasses(styles.licenses, topic === LICENSES_ID && styles.active)}
+					onClick={() => helpTopic.set(LICENSES_ID)} data-help-item={LICENSES_ID}>{t("help.licenses")}</Button>
 			</nav>
-			<main className={styles.main}>
-				{guide ? <GuidePage guide={guide} onTopic={(id) => helpTopic.set(id)} /> : <TermsPage />}
+			{/* with a key: another page starts at the top, not where the last one was scrolled to */}
+			<main key={topic} className={styles.main}>
+				{guide ? <GuidePage guide={guide} onTopic={(id) => helpTopic.set(id)} /> : topic === LICENSES_ID ? <LicensesPage /> : <TermsPage />}
 			</main>
 		</div>
 	)

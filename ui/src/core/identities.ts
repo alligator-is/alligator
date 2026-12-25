@@ -733,3 +733,15 @@ export type NodeLoad = { load: LoadInfo, hw: HwInfo | null }
 export const MetricsServiceIdentity = createIdentity<IMetricsService>("MetricsService")
 /** Identity of the {@link INicknameService}. */
 export const NicknameServiceIdentity = createIdentity<INicknameService>("NicknameService")
+
+// ---------------------------------------------------------------------------------------------------------
+// Licenses of the software of others in the app (PLANUNG LZ2)
+// ---------------------------------------------------------------------------------------------------------
+
+/** Reads the licenses the installer brings along. */
+export interface ILicenseService {
+	/** The whole text; `undefined` when this build has none (only an installed app does). */
+	thirdParty(): Promise<string | undefined>
+}
+/** Identity of the {@link ILicenseService}. */
+export const LicenseServiceIdentity = createIdentity<ILicenseService>("LicenseService")

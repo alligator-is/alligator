@@ -9,9 +9,10 @@
 		"dev": "vite",
 		"build": "vite build",
 		"check": "tsc --noEmit",
-		"test": "node --test \"src/**/*.test.ts\"",
+		"test": "node --test \"src/**/*.test.ts\" \"scripts/**/*.test.ts\"",
 		"tauri": "tauri",
 		"bundle": "node scripts/bundle.ts",
+		"licenses": "node scripts/licenses.ts",
 		"acceptance": "node scripts/acceptance.ts"
 	},
 	"dependencies": {

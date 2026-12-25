@@ -2,7 +2,8 @@
 #
 #   v2.x.y      npm package `alligator` and the crates `alligator-is`, `alligator-is-cli`
 #   go/v0.x.y   Go module `alligator.is/go` (the tag is the release; the Go proxy is asked once)
-#   app/v0.x.y  installers of the app and the command `alligator` as a draft GitHub release
+#   app/v0.x.y  installers of the app and the command `alligator` as a draft GitHub release,
+#               each with the licenses of the software of others in it (PLANUNG LZ2)
 #
 # No token or other secret is stored in this file or in the repository settings:
 # - npm and crates.io: trusted publishing (OIDC, `id-token: write`); each run gets a short-lived
@@ -154,7 +155,8 @@ jobs:
         run: |
           printf '%s' "$TRUST" > "$RUNNER_TEMP/update-trust.json"
           echo "ALLIGATOR_UPDATE_TRUST=$RUNNER_TEMP/update-trust.json" >> "$GITHUB_ENV"
-      # Builds `alligator` in release mode, puts it next to the app and runs the Tauri bundler.
+      # Collects the licenses (ui/scripts/licenses.ts), builds `alligator` in release mode, puts it
+      # next to the app and runs the Tauri bundler.
       - run: npm run bundle -- --bundles ${{ matrix.bundles }}
         working-directory: ui
         env:
@@ -168,6 +170,8 @@ jobs:
           if [ "$RUNNER_OS" = Windows ]; then exe=.exe; fi
           triple="$(rustc -vV | sed -n 's/^host: //p')"
           cp "target/release/alligator$exe" "out/alligator-$triple$exe"
+          # the installers have theirs inside; the command is a single file, so its licenses go next to it
+          cp ui/src-tauri/licenses/alligator.txt "out/alligator-$triple.licenses.txt"
           ls -l out
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -200,4 +204,4 @@ jobs:
         run: |
           gh release create "$GITHUB_REF_NAME" out/* --repo "$GITHUB_REPOSITORY" --draft \
             --title "Alligator app ${GITHUB_REF_NAME#app/}" \
-            --notes "Installers and the command alligator for Windows, macOS and Linux. Checksums in SHA256SUMS."
+            --notes "Installers and the command alligator for Windows, macOS and Linux. The licenses of the software in the command are in alligator-*.licenses.txt, those of the app in the installer. Checksums in SHA256SUMS."

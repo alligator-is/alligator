@@ -22,6 +22,8 @@ target/
 /ui/src-tauri/gen/
 # der Befehl alligator für den Installer (ui/scripts/bundle.ts kopiert ihn hierher)
 /ui/src-tauri/binaries/
+# Lizenzen der Abhängigkeiten für Installer und Release (ui/scripts/licenses.ts schreibt sie hierher)
+/ui/src-tauri/licenses/
 
 # Go
 /go/bin/

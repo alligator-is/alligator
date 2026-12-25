@@ -1,6 +1,11 @@
 {
 	"bundle": {
 		"active": true,
-		"externalBin": ["binaries/alligator"]
+		"externalBin": ["binaries/alligator"],
+		"resources": {
+			"licenses/app.txt": "licenses/THIRD-PARTY.txt",
+			"../../LICENSE-MIT": "licenses/LICENSE-MIT",
+			"../../LICENSE-APACHE": "licenses/LICENSE-APACHE"
+		}
 	}
 }

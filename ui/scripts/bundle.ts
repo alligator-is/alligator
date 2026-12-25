@@ -2,7 +2,8 @@
  * Builds the installer of the app (PLANUNG 61, step 5.5): the command `alligator` in release
  * mode, copied next to the app as Tauri's `externalBin` (name with the target triple), then the
  * Tauri bundler (NSIS on Windows) with `tauri.bundle.json` on top of `tauri.conf.json` (kept apart, so
- * that a plain `cargo build` does not need the binary). Run from `ui/`: `npm run bundle`.
+ * that a plain `cargo build` does not need the binary). The installer also brings our licenses and
+ * those of all software of others in it (`licenses.ts`, PLANUNG LZ2). Run from `ui/`: `npm run bundle`.
  *
  * Updates (SPEC 11.5): `ALLIGATOR_UPDATE_URL` and `ALLIGATOR_UPDATE_TRUST` (file from
  * `alligator release trust`) build the address and the release root into the app.
@@ -29,6 +30,8 @@ const triple = execFileSync("rustc", ["-vV"], { encoding: "utf8" }).match(/^host
 if (!triple) throw new Error("rustc -vV gives no host triple")
 const exe = process.platform === "win32" ? ".exe" : ""
 
+// first: a license that is not on the list stops here, before the long build
+run(process.execPath, [join(ui, "scripts", "licenses.ts"), "--target", triple], ui)
 run("cargo", ["build", "--release", "-p", "alligator-is-cli"], root)
 mkdirSync(join(ui, "src-tauri", "binaries"), { recursive: true })
 copyFileSync(join(root, "target", "release", `alligator${exe}`), join(ui, "src-tauri", "binaries", `alligator-${triple}${exe}`))

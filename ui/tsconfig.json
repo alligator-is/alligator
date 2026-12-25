@@ -14,5 +14,5 @@
 		"noUncheckedIndexedAccess": true,
 		"skipLibCheck": true
 	},
-	"include": ["src", "vite.config.ts"]
+	"include": ["src", "scripts/bundle.ts", "scripts/licenses.ts", "scripts/licenses", "vite.config.ts"]
 }

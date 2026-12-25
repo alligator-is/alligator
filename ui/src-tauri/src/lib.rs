@@ -8,6 +8,7 @@ pub mod backup;
 pub mod deeplink;
 pub mod editor;
 pub mod invites;
+pub mod licenses;
 mod own_program;
 pub mod runner;
 pub mod signing;
@@ -456,6 +457,16 @@ fn node_autostart_set(
     autostart::nodes_set(&autostart::nodes_file(&config_dir(&app)?), input, on)
 }
 
+/// The licenses of the software of others in this app; `None` in a build without installer.
+#[tauri::command(async)]
+fn third_party_licenses(app: tauri::AppHandle) -> Result<Option<String>, AppError> {
+    // without a resource folder there is no file either
+    match app.path().resource_dir() {
+        Ok(dir) => licenses::third_party(&dir),
+        Err(_) => Ok(None),
+    }
+}
+
 fn app_version(app: &tauri::AppHandle) -> String {
     app.package_info().version.to_string()
 }
@@ -684,6 +695,7 @@ pub fn run() {
             autostart_set,
             node_autostart_list,
             node_autostart_set,
+            third_party_licenses,
             update_info,
             update_configure,
             update_check,
