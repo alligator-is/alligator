@@ -6648,7 +6648,7 @@ Entscheid des Nutzers: ein Repository (Monorepo), daraus mehrere Pakete. Bis der
     - Noise: die eigene Umsetzung in TypeScript, dazu der Zugriff auf die Split-Schlüssel in Rust (`snow`, `risky-raw-split`).
     - Vorschlag, noch nicht entschieden: auch die verdeckten Schlüssel der DHT (4d.0), weil das ebenfalls eigener Kryptocode ist.
     - Entschieden 2026-12-24 vom Nutzer: Eine Alpha darf vorher erscheinen (PUB2). Die Bedingung gilt ab der Beta. Für Prüfer gibt es die Seite `spec/REVIEW.md` (Englisch): was geschützt ist und was nicht, wo man zuerst liest, zehn Fragen.
-    - **Frage an die Prüfer, `Noise_XK` statt `IK`** (vom Nutzer angenommen 2026-12-26; nichts wird vorher gebaut): Mit IK steht die Peer-ID des
+    - **Noise IK bleibt, `Noise_XK` ist verworfen** (Entscheid des Nutzers 2026-12-26, vor der Prüfung). Der Anlass: Mit IK steht die Peer-ID des
       Anrufers in Nachricht 1, geschützt nur durch den festen X25519-Schlüssel des Angerufenen (L14). Wer den später bekommt oder X25519
       bricht, liest aus Aufzeichnungen, wer angerufen hat, nicht den Inhalt.
       - XK: Der Anrufer nennt sich erst in der dritten Nachricht, mit Forward Secrecy. Der Angerufene bleibt wie bei IK verborgen (anders als bei XX).
@@ -6660,8 +6660,9 @@ Entscheid des Nutzers: ein Repository (Monorepo), daraus mehrere Pakete. Bis der
       - Gegen einen späteren Quantencomputer hilft XK allein auch nicht: Der Schlüssel des Anrufers in Nachricht 3 ist in Noise nur mit X25519
         geschützt. Die ganze Nachricht müsste noch einmal mit einem Schlüssel aus `ss-e` und `ss-r` verschlüsselt werden.
       - Preis: Der Angerufene kennt den Anrufer erst nach der dritten Nachricht und hält so lange halb offene Verbindungen von Unbekannten; der Teil
-        mit ML-KEM (4.1) und HELLO_I müssten neu entworfen werden; alte und neue Knoten verstünden sich nicht. Darum am besten schon vor der
-        Prüfung entscheiden, sonst wird der Handshake zweimal geprüft. **Vorschlag: bei IK bleiben**, weil `pq` der Standard ist.
+        mit ML-KEM (4.1) und HELLO_I müssten neu entworfen werden; alte und neue Knoten verstünden sich nicht.
+      - Der Ausschlag: `pq` ist der Standard, und der Gewinn betrifft nur, wer angerufen hat. Die Prüfer bekommen den Handshake, wie er ist; die
+        Grenze steht für sie schon in `REVIEW.md`.
       - `IKpsk2` (WireGuard) hilft hier nicht: Der gemeinsame Schlüssel käme erst mit Nachricht 2 dazu. In `pq` fließt der `appKey` über `h` ohnehin
         schon in die Schlüssel ein.
     - Offen: wer prüft, Kosten und Termin.
