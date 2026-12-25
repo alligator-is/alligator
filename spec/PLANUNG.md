@@ -6103,6 +6103,18 @@ Alligator-Verbindung erreichen: verschlüsselt, durch NAT und Relay, und nur fü
 **Geprüft:** alle Sprachpaare, direkt und über ein Relay, Halbschluss, 1 MB je Richtung, falscher Name, fehlendes Recht
 (`interop/forward.ts`); der Befehl gegen einen echten SSH-Server. Einzelheiten in SPEC A.5. Alte und neue Knoten verstehen sich.
 
+### PF Weitere Profile – vorerst keine (besprochen 2026-12-25)
+
+Es bleibt bei `pq` (Standard) und `classic` (Übergang, SPEC 9.6). Jedes weitere Profil wäre in drei Sprachen zu bauen, zu
+testen und von außen zu prüfen, und es teilt die Netze weiter auf. Nachrüsten geht ohne Schaden für bestehende Netze: Der Name
+des Profils steht im Prologue (SPEC 4).
+
+| Nr. | Mögliches Profil | Entscheidung |
+|---|---|---|
+| PF1 | Stärkere Stufe für US-Behörden (CNSA 2.0): ML-KEM-1024, ML-DSA-87, AES-256 | Erst bei echtem Bedarf. |
+| PF2 | Nur FIPS-Verfahren: AES-GCM und SHA-2 statt ChaCha20 und BLAKE2s | Erst bei echtem Bedarf. |
+| PF3 | China: SM2, SM3, SM4 | Nein. Verlangt wird dort bei kritischer Infrastruktur und je nach Schutzstufe eines Netzes, dass die Behörde Algorithmen **und** Protokoll geprüft hat; bei kritischer Infrastruktur müssen auch die Produkte zertifiziert sein (Verordnung zur kommerziellen Kryptografie von 2023, Artikel 38 und 41; Regeln für kritische Infrastruktur, gültig seit 2025-08-01). Ein Profil allein reicht also nicht. Neue Verfahren gegen Quantencomputer sind dort noch in der Auswahl. Wieder ansehen, wenn eine Firma es braucht und die Zulassung übernimmt. |
+
 ### OM Öffentliche Methoden: auch Netze für Fremde – verworfen
 
 **Entscheidung des Nutzers 2026-12-25:** nicht machen. Jeder Aufruf einer eigenen Methode braucht weiter ein
