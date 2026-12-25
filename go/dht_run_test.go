@@ -291,7 +291,10 @@ func TestDHTCacheOnly(t *testing.T) {
 	again := dhtLoop(t, 3, DHTRunOptions{Cache: cache}, nil)
 	dhtUntil(t, "ready again", func() bool { return dhtState(again) == DHTReady })
 	wantEqual(t, "found after the restart", dhtFindText(t, again, 2), dhtTestText(2, 4100))
+	// what is still under way would make B known again: the own entry it takes, its last packets
+	dhtUntil(t, "own entry out", func() bool { return dhtPublished(again) > 0 })
 	CloseDHTRun(b)
+	dhtAskOK(t, again.Service, dhtAt(a.Service), DHTQuery{Kind: DHTPing})
 	if !DHTForgetPeer(again, two) {
 		t.Error("nothing forgotten")
 	}
