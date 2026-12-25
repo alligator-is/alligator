@@ -112,7 +112,7 @@ func messagePair(t *testing.T) (c, s *SecureConn, a, b *chanLink) {
 	cc := HandshakeConfig{Profile: ProfilePQ, AppKey: "test", Seed: seedOf(1), Remote: server.PeerID, Keys: NewKeyCache(16)}
 	scfg := AcceptConfig{Handshake: HandshakeConfig{Profile: ProfilePQ, AppKey: "test", Seed: seedOf(2), Keys: NewKeyCache(16)}, FailureDelay: -1}
 	accepted := make(chan *SecureConn, 4)
-	c, err = dialHelloWith(context.Background(), func() (net.Conn, error) {
+	c, err = dialHelloWith(context.Background(), func(context.Context) (net.Conn, error) {
 		a, b = chanLinks()
 		go func(b *chanLink) {
 			sc, err := AcceptHello(MessageConn(b), scfg, Hello{ManifestHash: manifestHash()}, nil)

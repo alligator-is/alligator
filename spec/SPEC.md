@@ -1,4 +1,4 @@
-# Alligator v2 – Protokoll-Spezifikation (Entwurf 0.153)
+# Alligator v2 – Protokoll-Spezifikation (Entwurf 0.157)
 
 Ziel: verschlüsseltes Peer-to-Peer-RPC mit **minimalem Traffic**, nativ implementierbar in
 Rust, Go und JS/TS ohne FFI. Nachfolger von Alligator 1.x (secret-handshake +
@@ -84,7 +84,7 @@ Kompatibilität mit den bisherigen Alligator-Schlüsseln und -Adressen ist **kei
 - **Textform**: Multibase `b` + base32 (RFC 4648, klein geschrieben, ohne Padding),
   56 Zeichen (`classic`) bzw. 110 Zeichen (`pq`). Eindeutig unabhängig von
   Groß-/Kleinschreibung. Als DNS-Label (≤ 63 Zeichen) passt nur die `classic`-Form. Das
-  Protokoll braucht das nicht: pkarr verwendet den Ed25519-Schlüssel, mDNS eine
+  Protokoll braucht das nicht: pkarr verwendet einen Ed25519-Schlüssel des Tages, mDNS eine
   verdeckte ID (Abschnitt 2). Eine Prüfsumme hat die Textform nicht: Ein Tippfehler führt nie
   zu einem fremden Knoten, sondern nur zu einem Fehler. Rund 15 von 16 Tippfehlern im
   Ed25519-Teil fallen schon beim Lesen auf (Regeln oben), einer im Hash-Teil beim Verbinden
@@ -163,6 +163,7 @@ Kompatibilität mit den bisherigen Alligator-Schlüsseln und -Adressen ist **kei
   | `http-path` | `0x01e1` | Länge + Pfad: 1–256 Byte aus `A–Z a–z 0–9 - . _ ~ /`, nicht mit `/` am Anfang oder Ende, kein `//`, keine Segmente `.` und `..` | derselbe Pfad, jedes `/` als `%2F` (gelesen auch `%2f`, sonst kein `%`); nur direkt nach `ws` (seit 0.87) |
   | `udp` | `0x0111` | 2 Byte, Big Endian | wie `tcp` (seit 0.121) |
   | `alg-dht` | `0x300004` | Länge + Peer-ID (gültig nach Abschnitt 1) | Textform der Peer-ID; nur direkt nach `udp` und nur als letzter Teil (seit 0.121) |
+  | `quic-v1` | `0x01cd` | kein Wert | kein Wert; nur direkt nach `udp`, danach höchstens noch ein `alg-relay` (seit 0.157) |
 
   - **Kanonische Textform**: Text → Bytes → Text ergibt immer dieselbe Form. `ip6` wird
     nach RFC 5952 geschrieben: klein, führende Nullen weg, die längste Folge von
@@ -175,10 +176,15 @@ Kompatibilität mit den bisherigen Alligator-Schlüsseln und -Adressen ist **kei
   - **Reihenfolge von `tls`, `ws`, `http-path`** (seit 0.87): `tls` nur direkt vor `ws`,
     `http-path` nur direkt nach `ws`, `ws` nur direkt nach `tcp` oder `tls`, jedes
     höchstens einmal. Verstöße sind ungültig, in der Binär- wie in der Textform.
-  - **`udp` und `alg-dht`** (seit 0.121) nennen nur Startkontakte der eigenen DHT
+  - **`udp` und `alg-dht`** (seit 0.121) nennen Startkontakte der eigenen DHT
     (`dht.bootstrap`, 11.4): `<ip4|ip6|dns|dns4|dns6>/udp/<port>`, optional mit
-    `/alg-dht/<peer-id>`. Wählbar sind sie nicht. In Adress-Records, Tickets, Einladungen
-    und `announce` sind beide ungültig.
+    `/alg-dht/<peer-id>`. Wählbar sind diese Formen nicht. In Adress-Records, Tickets,
+    Einladungen und `announce` sind sie ungültig.
+  - **`<ip4|ip6|dns|dns4|dns6>/udp/<port>/quic-v1`** (seit 0.157), auch gefolgt von
+    `/alg-relay/<peer-id>`, ist in Adress-Records, Tickets und Einladungen gültig, aber noch nicht
+    wählbar: Ein Initiator überspringt eine solche Adresse und nimmt die anderen. Sie zählt dabei
+    nicht als Versuch und hält keinen Weg über ein Relay auf (12.1). In `listen`, `announce` und
+    `dht.bootstrap` ist sie ungültig.
   - **Wählbar** sind `<ip4|ip6|dns|dns4|dns6>/tcp/<port>`, `/unix/<pfad>`
     (lokaler Transport, 11.1), WebSocket `<ip4|ip6|dns|dns4|dns6>/tcp/<port>/ws` bzw.
     `…/tcp/<port>/tls/ws`, jeweils optional mit `/http-path/<pfad>` (3.1, seit 0.87), und
@@ -224,8 +230,8 @@ Kompatibilität mit den bisherigen Alligator-Schlüsseln und -Adressen ist **kei
     genau `a1 01 27`; unprotected leer; Signatur 64 Byte; Record und Payload
     deterministisch codiert (neu codiert byte-gleich, eine Zahl als Gleitkommazahl ist
     ungültig); Payload mit 4 oder 5 Elementen; `peer-id` gültig nach 1; jede Adresse
-    eine gültige Multiaddr nach der Teilmenge oben ohne `udp` und `alg-dht`; `static-ek`
-    nur im Profil `pq`.
+    eine gültige Multiaddr nach der Teilmenge oben ohne `alg-dht` und mit `udp` nur
+    direkt vor `quic-v1`; `static-ek` nur im Profil `pq`.
   - `seq` ist die Unix-Zeit der Erstellung in Millisekunden, höchstens 2^53−1. Das
     übersteht Neustarts ohne gespeicherten Zähler. Ein Knoten nimmt
     `seq = max(jetzt, letzte eigene seq + 1)`, damit eine zurückgestellte Uhr seine
@@ -306,7 +312,8 @@ Kompatibilität mit den bisherigen Alligator-Schlüsseln und -Adressen ist **kei
     2^53 − 1; `net` (der `appKey`) 1 bis 256 Byte UTF-8; höchstens 1024 Byte CBOR. Das
     Profil folgt aus der Länge der Peer-ID. Die Frist prüft erst, wer die Einladung
     einlöst.
-  - `flags`: Bit 0 `confirm`, Bit 1 `mutual`, Bit 2 `device`; unbekannte Bits werden
+  - `flags`: Bit 0 `confirm`, Bit 1 `mutual`, Bit 2 `device`, Bit 3 `guest` (seit 0.156, nur mit `device`: Der
+    einladende Knoten ist im Netz selbst Gast, 2.6); unbekannte Bits werden
     ignoriert und bleiben beim Neu-Codieren erhalten.
   - **Größe**: Werkzeuge und Bibliotheken MÜSSEN Einladungen mit höchstens 300 Zeichen
     erzeugen (QR Version 10, Fehlerkorrektur M, Alphanumerik-Modus). Adressen kommen in
@@ -388,8 +395,8 @@ Kompatibilität mit den bisherigen Alligator-Schlüsseln und -Adressen ist **kei
     A legt es in seinen Speicher, und B ist zugelassen. Während `$invite` läuft, ruht die
     Frist der Zulassung (8.10). Der Code steht nie im HELLO.
   - **Annehmen** bei B (seit 0.84, PLANUNG EL16, IE7–IE9; `acceptInvite` /
-    `AcceptInvite` / `accept_invite`, `admin.invites.accept`): Text lesen, `net` mit dem
-    eigenen `appKey` vergleichen, A wählen, `$invite`, dann prüft B das Token selbst:
+    `AcceptInvite` / `accept_invite`, `admin.invites.accept`): Text lesen, `net` mit den
+    eigenen Schlüsseln vergleichen (`accept`, 2.6), A wählen, `$invite`, dann prüft B das Token selbst:
     Vorprüfung (8.2), Ed25519-Signatur mit dem Schlüssel aus der Root-ID, im Profil `pq`
     `root-pq-key` gegen den Hash in der Root-ID und das Siegel, `holder` = eigene Peer-ID.
     B legt es in `held/` mit der Begleitdatei `held/<token-ref>.root` (11.4). Der
@@ -473,11 +480,13 @@ Kompatibilität mit den bisherigen Alligator-Schlüsseln und -Adressen ist **kei
     `.from`-Gruppe (einladender Knoten mit `devices`, ohne `lost`) Aufrufer und Ziel
     enthält, sonst `ERROR 403` `not a device of your inviting node`; dann widerruft er
     seine Einlösungen des Ziels (sein Gegen-Token) und trägt es in `.from` als `lost` ein.
-    Ein verlorenes Gerät kann danach nichts mehr melden. Grenze: Ein Gerät kennt nur seine
+    Ein verlorenes Gerät kann danach nichts mehr melden. Seit 0.156 schließt der Knoten es auch aus dem Netz aus und
+    erneuert den `appKey` (2.6), wenn er das darf. Grenze: Ein Gerät kennt nur seine
     eigenen Kontakte.
   - Vektoren: `records` und `invalid_records` in `vectors/invite.json`.
 - **Netzschlüssel** für verdeckte Discovery: `k_net = BLAKE2s-256(key =
   "alligator/2 net", UTF-8(appKey))`. Er schützt nur, solange der `appKey` geheim ist.
+  Welcher `appKey` gerade gilt, sagt 2.6.
 - **Discovery** hat sechs Quellen. Der Verbindungsmanager fragt sie gleichzeitig (12.1); die
   Nummern sind keine Rangfolge:
   1. das lokale Adressbuch (Cache der Adress-Records),
@@ -517,17 +526,22 @@ Kompatibilität mit den bisherigen Alligator-Schlüsseln und -Adressen ist **kei
        Schlüssel, eine gefälschte Antwort kostet nur einen Versuch. Den Adress-Record
        holt er bei Bedarf über die Verbindung (`$lookup`).
   3. pkarr (optional, **standardmäßig aus**, 13.2; Vektoren `vectors/pkarr.json`): Unter
-     pkarr wird ein Peer mit dem z-base32-codierten Ed25519-Public-Key aus seiner Peer-ID
-     gefunden (52 Zeichen, Alphabet `ybndrfg8ejkmcpqxot1uwisza345h769`, Füllbits null).
+     pkarr wird ein Peer mit einem z-base32-codierten Ed25519-Public-Key gefunden (`z32`: 52 Zeichen,
+     Alphabet `ybndrfg8ejkmcpqxot1uwisza345h769`, Füllbits null). Seit 0.155 ist das nicht mehr der
+     aus seiner Peer-ID, sondern ein **Schlüssel des Tages** wie in 2.5, aber mit eigenem Label:
+     `h = clamp(BLAKE2s-256(key = k_net, "pkarr blind" ‖ peer-id ‖ uint32be(Tag)))`, `z32 = z-base32([h]A)`
+     (Verblinden wie in 2.1). Nur wer `appKey` **und** Peer-ID kennt, kann ihn berechnen: Wer nur die Peer-ID
+     kennt und das Relay erreicht, sieht nicht mehr, ob und wann der Knoten veröffentlicht.
      - **Paket**: eine DNS-Nachricht (ID 0, Flags `0x8400`, ohne Namenskompression) mit
        einem TXT-Eintrag `_alligator.<z32>`, Klasse IN, TTL 3600 s. Sein Inhalt ist das
        **verschlüsselte** Ticket ohne `static-ek`, mit denselben Adressen wie der eigene
        Record (nur `public`, siehe oben):
        `base32(nonce ‖ ChaCha20-Poly1305(k, nonce, CBOR [peer-id, [* multiaddr]]))` mit
        `k = BLAKE2s-256(key = k_net, "pkarr" ‖ peer-id)` und zufälliger 12-Byte-Nonce,
-       aufgeteilt in Zeichenketten zu höchstens 255 Byte. Das Paket hat höchstens
-       1000 Byte.
-     - **Signatur** wie BEP44: Ed25519 des Peers über
+       aufgeteilt in Zeichenketten zu höchstens 255 Byte. Seit 0.155 füllt es der Knoten wie in
+       2.5 auf 512 oder 995 Byte auf, sonst verriete die Länge, welche Namen zweier Tage zusammengehören;
+       ein Leser nimmt bis 1000 Byte an.
+     - **Signatur** wie BEP44: mit dem verblindeten Schlüssel (2.1) über
        `"3:seqi" ‖ t ‖ "e1:v" ‖ länge ‖ ":" ‖ paket` (Zahlen dezimal), `t` = Unix-Zeit in
        Mikrosekunden.
      - **Relays nur selbst betrieben** (entschieden 2026-12-21): Ein Relay gehört zum
@@ -537,16 +551,17 @@ Kompatibilität mit den bisherigen Alligator-Schlüsseln und -Adressen ist **kei
      - **Relay** (HTTP wie bei pkarr): `PUT /<z32>` mit
        `signatur (64) ‖ uint64be(t) ‖ paket`, Antwort 2xx (409: älter als bekannt);
        `GET /<z32>` gibt dieselbe Nutzlast oder 404. Die Relays stehen in `pkarr` (11.4).
-       Ein Knoten veröffentlicht beim Start und nach ¾ der TTL neu.
+       Ein Knoten veröffentlicht beim Start und nach ¾ der TTL neu, unter dem Namen des Tages (UTC). Wer
+       sucht, fragt nach dem von heute, in der ersten Stunde eines Tages auch nach dem von gestern; von zwei
+       Einträgen gilt der neuere.
      - **Lesen** in dieser Reihenfolge, jeder Fehler verwirft den Eintrag: Größe
        (72 + 12 bis 72 + 1000 Byte), Signatur, Zeit (höchstens 5 min in der Zukunft), DNS
        nach den Regeln von oben, TXT `_alligator.<z32>` (Klasse genau IN, Name ohne
        Groß-/Kleinschreibung), Entschlüsseln, Ticket (gültig, dieselbe Peer-ID, ohne
        `static-ek`). Die Adressen werden wie fremde gefiltert (oben); der Noise-Handshake
        prüft danach den Schlüssel, ein alter Eintrag kostet nur einen Versuch.
-     - Sichtbar bleibt nur, *dass* und *wann* dieser Schlüssel veröffentlicht, und für
-       den Relay die IP-Adressen von Veröffentlichendem und Suchendem. In Metadaten-Stufe 2
-       ist pkarr ausgeschaltet.
+     - Sichtbar bleiben für den Relay die IP-Adressen von Veröffentlichendem und Suchendem und,
+       welcher Name wann kommt. In Metadaten-Stufe 2 ist pkarr ausgeschaltet.
   4. Methode `$lookup` bei verbundenen Peers, Relays zuerst (7.1, 12.1).
   5. die eigene DHT (2.1–2.4, seit 0.128; standardmäßig aus, 13.2): findet einen Peer desselben
      Netzes nur mit seiner Peer-ID, ohne Relay und ohne gemeinsame Bekannte.
@@ -609,8 +624,10 @@ wechselt. Dieser Abschnitt legt die Formate fest, 2.2 Tabelle und Speicher, 2.3 
   gefiltert (2).
 - **Paket** (UDP, ohne Handshake):
   `nonce (12) ‖ ChaCha20-Poly1305(k_dht, nonce, klartext, aad = "alligator/2 dht")` mit
-  `klartext = uint16be(n) ‖ Nachricht (n Byte) ‖ Null-Bytes` und zufälliger Nonce. Das
-  ganze Paket hat genau **256 Byte** (`ping`, seine Antwort, Antwort auf `store`), **416 Byte**
+  `klartext = uint16be(n) ‖ Nachricht (n Byte) ‖ Null-Bytes` und zufälliger Nonce. Seit
+  0.157 sind in ihrem ersten Byte die beiden höchsten Bits 0, wenn ein Knoten sendet, damit sich
+  das Paket am selben Port von anderen Protokollen unterscheiden lässt; ein Empfänger nimmt jede
+  Nonce an. Das ganze Paket hat genau **256 Byte** (`ping`, seine Antwort, Antwort auf `store`), **416 Byte**
   (`find_node`, `find_value`) oder **1232 Byte** (deren Antworten, `store`). So wird keines
   fragmentiert, eine Antwort ist höchstens dreimal so groß wie die Anfrage, und Treffer und
   Fehlschlag sind gleich groß. Eine andere Größe, eine, die nicht zum Typ passt, ein
@@ -1041,6 +1058,247 @@ zählen, auch die mit WebSocket. Dann stellt er keine DNS-Fragen, fragt nur Loop
 ist die Zahl der Knoten, die den letzten Eintrag genommen haben, `too-large` sagt, dass die eigenen Adressen in keinen
 passen. Ist UDP nach außen gesperrt, steht dort `alone`, alles andere läuft weiter.
 
+### 2.6 Den `appKey` erneuern (seit 0.154)
+
+Der `appKey` ist für alle Knoten eines Netzes gleich: Wer ihn hat, findet die Knoten (2) und kommt durch den
+Handshake (4). Geht jemand oder verliert er sein Gerät, bekommt das Netz einen neuen. Aufrufen darf der Gegangene
+schon vorher nichts mehr, sobald sein Token widerrufen ist (8.8); mit dem neuen `appKey` findet er die Knoten auch
+nicht mehr und sieht nicht mehr, wann sie laufen.
+
+Eine **Erneuerung** ist ein signierter Zettel. Er nennt die Schlüssel des Netzes nur mit ihrer ID und sagt, ab
+wann welcher gilt und wer ausgeschlossen ist. Die Schlüssel selbst stehen nie darin, sie reisen daneben.
+
+```
+key-id = BLAKE2s-256(key = "alligator/2 key id", UTF-8(appKey))[0..16]
+who    = BLAKE2s-256(key = "alligator/2 out", peer-id oder root-id)[0..16]
+
+payload = [signer, at, [+ [key-id, seq, from]], [* [who, at, how: 0..2]]]     (Anhang C)
+```
+
+- **`signer`** ist eine Root-ID oder eine Peer-ID. Signiert wird wie ein Widerruf (8.8), mit
+  `external_aad = "alligator/2 renew"`: ein Root des Profils `pq` mit beiden Signaturen (`COSE_Sign`), alle anderen,
+  auch ein Peer des Profils `pq`, mit Ed25519 (`COSE_Sign1`). Geht ein Token mit (unten), gehört es zur Signatur:
+  `external_aad = "alligator/2 renew" ‖ CBOR(token-bundle)`. Sonst könnte es unterwegs jemand durch ein eingeschränktes ersetzen, und
+  die Erneuerung gälte dort nicht mehr.
+- **`at`** ist die Zeit der Signatur (Unix-Zeit in ms), aber höher als jede, die der Signierende schon kennt, auch die
+  der Ausschlüsse aus weggefallenen Zetteln (unten).
+- **Schlüssel**: 1 bis 16, der neueste zuerst (nach `seq`, dann nach `key-id`), keiner doppelt. `seq` ist die Zeit, zu der
+  der Schlüssel entstand, `from` die, ab der er gilt: `seq ≤ at` und `seq ≤ from ≤ seq + 30 Tage`. Der erste
+  Schlüssel eines Netzes hat für beide 0.
+- **Ausgeschlossene**: höchstens 1000, aufsteigend nach `who`, keiner doppelt, je mit der Zeit (`≤ at`). `how` ist 0
+  für wieder zugelassen, 1 für ausgeschlossen und nur abgeschrieben, 2 für ausgeschlossen, und der Signierende hat es selbst einmal
+  gesagt (seit 0.156). Dort steht nur ein Hash: Wer die Peer-ID nicht schon kennt, erfährt
+  nicht, wer gegangen ist.
+- Der Zettel MUSS deterministisch codiert sein, auch außen. Alles andere ist ungültig. Weiter gibt ihn ein Knoten als
+  `[note, token / null, root-pq-key / null]`, damit ihn der Empfänger allein prüfen kann: mit dem Token, das dem
+  Signierenden das Recht gibt, und dem ML-DSA-Schlüssel eines Roots des Profils `pq` (8.11). Ein Token bei so einem Root
+  oder ein ML-DSA-Schlüssel bei jedem anderen ist ungültig: Das prüft niemand, und der Knoten gäbe es ungeprüft weiter.
+
+**Einen Schlüssel erneuern** heißt: 16 zufällige Byte in base32 (11), `seq = at`, `from` 7 Tage später, nach einem Diebstahl
+1 Stunde später. Dazu alle Schlüssel, die noch gelten, und alle, die ausgeschlossen sind. So sagt der neueste Zettel allein, welche Schlüssel
+gelten und wer ausgeschlossen ist, auch wenn ein Knoten mehrere verpasst hat. Derselbe Stand lässt sich mit neuem `at` noch einmal signieren, z. B. bevor
+das Token des Signierenden abläuft.
+- **Eine Wiederzulassung** schreibt nur, wer sie selbst ausgesprochen hat, wieder in seine neuen (seit 0.156); alle anderen lassen sie weg.
+  Eine Abschrift gälte länger als das Wort dessen, von dem sie stammt: Hätte ein Dieb sich im Voraus wieder zugelassen und ein ehrlicher Knoten das
+  abgeschrieben, bliebe der Ausschluss danach ohne Wirkung.
+- **Wer signiert**, lässt sich selbst wieder zu, falls ihn jemand ausgeschlossen hat.
+- **Zu viele Schlüssel**: Die ältesten fallen weg, nie aber der, der gerade gilt: Wer nur diese Erneuerung bekommt, würde sonst sofort wechseln.
+- **Zu viele Einträge** (seit 0.156): zuerst, was sich gerade ändert, dann die Ausschlüsse, zuletzt die eigenen Wiederzulassungen. Die Ausschlüsse gehen
+  reihum: von jedem, auf dessen Wort welche da sind (unten), der erste, dann von jedem der zweite und so fort. Bei jedem stehen zuerst die eigenen Worte der
+  Signierenden (`how` 2), dann die abgeschriebenen, beide die jüngsten zuerst. Sonst könnte ein Dieb mit 1000 erfundenen Ausschlüssen die der anderen verdrängen.
+- **Zu viele auf einmal**: Mehr als 1000 Änderungen, die eigene Wiederzulassung mitgezählt, gehen nicht.
+
+**Der Schlüsselring** eines Knotens ist der `appKey` aus seinen Einstellungen zusammen mit allen Erneuerungen, die er
+angenommen hat. Er zählt sie zusammen: Für dieselbe `key-id` gilt das höchste Paar aus `seq` und `from`. Ausgeschlossen ist, wen jemand
+ausgeschlossen und danach niemand wieder zugelassen hat; bei gleicher Zeit gilt der Ausschluss. Ein Eintrag zählt, solange er weniger als 365 Tage älter
+ist als die neueste Erneuerung. Das Ergebnis hängt nicht davon ab, in welcher Reihenfolge sie kamen, solange niemand ausgeschlossen ist, der selbst signiert hat. Waren
+zwei Teile eines Netzes getrennt und haben beide erneuert, gilt danach überall der neuere Schlüssel, und die
+Ausschlüsse beider Seiten gelten zusammen. Zu einem Zeitpunkt:
+
+- **aktiv** ist der neueste Schlüssel, dessen `from` erreicht ist. Mit ihm wählt der Knoten, gibt sich bekannt, sucht und
+  lädt ein.
+- **angenommen** wird im Handshake jeder Schlüssel, den er hat, auch schon der kommende, und ein abgelöster
+  bis 90 Tage nach dem `from` des nächsten neueren. Danach scheitert er wie jeder falsche (4).
+
+Ein Schlüssel, den kein Zettel nennt, gilt nicht mehr, sobald es einen gibt.
+
+**Annehmen** in dieser Reihenfolge; der erste Fehler gilt:
+
+| Ergebnis | wenn |
+|---|---|
+| `invalid` | Form oder Signatur falsch |
+| `time` | `at` mehr als 5 min in der Zukunft (wie beim Adress-Record, 2) |
+| `signer` | der Signierende darf hier nicht erneuern |
+| `network` | der Knoten hat keinen der genannten Schlüssel: ein anderes Netz, auch wenn derselbe Root es verwaltet |
+| `key` | der neueste genannte Schlüssel ist nicht dabei |
+| `ok` | übernommen |
+| `known` | nichts Neues |
+
+Von den mitgeschickten Schlüsseln zählt nur, wessen `key-id` im Zettel steht. Einen Zettel, der nichts sagt, was
+neuere desselben Signierenden nicht auch sagen, lässt der Knoten weg. Was nur ein anderer wiederholt, bleibt: Der könnte
+später ausgeschlossen werden. Er behält höchstens 16. Sind es mehr, gibt der einen ab, auf dessen Wort die meisten da sind: der Letzte, der sie weitergegeben hat (der erste im
+`renewal-path`, unten), oder ohne Pfad der Signierende. Von dessen Zetteln trifft es wieder den Nächsten im Pfad mit den meisten und so fort bis zum Signierenden, dann zuerst einen,
+der nur andere wiederholt, dann den ältesten. Sonst könnte ein Dieb mit 16 Erneuerungen die der anderen verdrängen. Nach Signierenden zu zählen genügt nicht: Wer Zettel
+weitergeben darf, kann beliebig viele Signierende erfinden.
+
+**Wessen Wort zählt** (seit 0.156): Wer ausgeschlossen ist, hat nichts mehr zu sagen, auch nicht im Nachhinein, gleich welche Zeit seine Zettel nennen. Sonst könnte
+ein Dieb sich im Voraus wieder zulassen, mit einer Zeit bis zu 5 min in der Zukunft. Mit jedem neuen Zettel rechnet der Knoten nach:
+1. Es zählen alle Zettel, die auf niemandem beruhen, den je einer ausgeschlossen hat. Ein Zettel beruht auf seinem Signierenden und auf denen in seinem `renewal-path` (unten).
+2. Dazu alle, deren Ausgeschlossene ein Zettel, der schon zählt, später wieder zugelassen hat; das so lange, bis keiner mehr dazukommt. Zwei Diebe, die einander
+   zulassen, zählen darum beide nicht.
+3. Die anderen entfernt er, mit ihren Wiederzulassungen und den Schlüsseln, die sonst keiner nennt. Nur der neue bleibt in jedem Fall, damit der Ring nie leer ist.
+
+Die Zettel des Knotens selbst (Peer-ID, eigener Root, Einladungs-Root) bzw. die der Roots ohne Bereich in seinen Einstellungen (8.12) zählen immer.
+
+**Ein Ausschluss geht nie verloren** (seit 0.156), gleich wer ihn ausgesprochen hat und was aus dessen Zettel wird: Fällt ein Zettel weg, merkt sich der Knoten, wen
+er ausgeschlossen hat, und auf wessen Wort (der Erste im `renewal-path`, sonst der Signierende), außer ein anderer Zettel auf dessen Wort sagt es noch. Für jeden sind es höchstens 1000: zuerst eigene Worte der Signierenden, dann die aus dem Zettel, der zuletzt
+wegfiel, dann die jüngsten. Zusammen sind es höchstens 16 000; sind es mehr, darf jeder gleich viele behalten. Wer wenig gesagt hat, verliert also nichts. Die nächste
+Erneuerung nennt sie wieder. Niemand kommt also dadurch zurück, dass ein anderer ausgeschlossen wird: weder wen dieser ausgeschlossen, noch wen er wieder zugelassen
+hatte. Das gilt auch für Ausschlüsse, die ein Dieb ausgesprochen hat; sie gelten, bis jemand sie aufhebt. Im Zweifel ist jemand draußen, nicht drin. Nur
+Ausschlüsse derer, deren Zettel immer zählen, merkt er sich nicht.
+
+**Benutzen** (seit 0.155): Bis zum Wechsel kennen noch nicht alle den neuen Schlüssel, und auch danach manche noch nicht.
+- **Handshake** (4): Der Responder probiert die Schlüssel, die er annimmt. In Nachricht 1 geht der `appKey` nur in `h`, nicht
+  in den Schlüssel der AEAD. `es` ist für alle gleich, je weiterem Schlüssel rechnet er nur Hashes und prüft 48 Byte. Passt
+  keiner, scheitert der Handshake wie immer.
+- **Wählen**: mit dem aktiven. Schließt die Gegenseite, ohne zu antworten, kennt sie ihn vielleicht noch nicht: Dann versucht
+  der Initiator bis zu 2 ältere, die er noch annimmt, zusammen in derselben Frist (4). Hole Punching (12.4) nimmt
+  nur den aktiven; sonst bleibt die Verbindung am Relay.
+- **Ausgeschlossene**: Nennt HELLO_I eine ausgeschlossene Peer-ID, scheitert der Handshake wie bei einem falschen Schlüssel, auch
+  mit dem richtigen und schon vor dem Wechsel. Der Knoten wählt sie auch nicht (`excluded`). Offene Verbindungen zu ihnen
+  schließt er, sobald er vom Ausschluss erfährt.
+- **Mit abgelöstem Schlüssel**: Kam eine Verbindung mit einem älteren als dem aktiven zustande, ist ihr Peer nie Gast
+  eines Relays (12.3), und auch im offenen Modus gilt für ihn der geschlossene (8.10). Mit einem gültigen Token darf er,
+  was er immer darf: So kommt ein Gerät zurück, das lange aus war. Es zählt, was der Knoten zu diesem Zeitpunkt weiß:
+  Wer selbst noch keinen neueren kennt, behandelt niemanden so.
+- **mDNS** (2): Ein Knoten antwortet unter dem aktiven, 5 min vor und nach dem Wechsel unter beiden, denn Uhren gehen verschieden.
+  Er fragt nur mit dem aktiven.
+- **pkarr** (2): Er veröffentlicht unter dem aktiven, ab 1 h vor dem Wechsel auch unter dem nächsten, und sofort, wenn einer
+  dazukommt. Er sucht unter dem aktiven, und nur wenn dort nichts ist, unter bis zu 2 älteren, die er noch annimmt.
+- **Eigene DHT** (2.1–2.4): `k_dht` und die Knoten-IDs hängen am Schlüssel, also hat jeder seine eigene Tabelle. Ab 1 h vor
+  bis 5 min nach dem Wechsel nimmt der Knoten an beiden teil, auf demselben UDP-Port: Womit sich ein Paket öffnen
+  lässt, dahin gehört es. In dieser Zeit sucht er weiter nur unter dem aktiven und nennt nur dessen Zustand.
+  Die Kontakte der alten Tabelle sind die Startkontakte der neuen. Ein gezeigtes Token (`verify`) gilt für beide,
+  `dht.cache` schreibt nur die des aktiven. Einträge unter dem alten laufen nach ihrer `ttl` aus.
+- **Mainline-DHT** (2.5): Er veröffentlicht wie bei pkarr ab 1 h vor dem Wechsel unter beiden, danach nur noch unter dem neuen, und
+  sucht nur unter dem aktiven. Der letzte alte Eintrag verschwindet nach etwa 2 h.
+- **Wer den Wechsel verpasst hat**, findet in keiner der beiden DHTs mehr jemanden. Er erreicht die anderen nur über
+  Adressen, die er kennt, oder sie ihn über pkarr.
+- **Einladungen** (2) nennen den aktiven. Wer eine annimmt, erkennt jeden, den er selbst annimmt, als sein Netz.
+
+**Die Datei `renewals.key`** liegt neben `node.json` und ist nur für den Benutzer des Knotens lesbar, denn darin stehen
+die Schlüssel. Inhalt `[1, key-id des appKey aus den Einstellungen, Erneuerungen mit ihrem renewal-path, Schlüssel, Ausschlüsse aus weggefallenen]` (Anhang C), geschrieben über eine
+temporäre Datei und Umbenennen. Der `appKey` in den Einstellungen bleibt, wie er ist. Fehlt sie, gab es keine
+Erneuerung. Ist sie kaputt, startet der Knoten nicht: Sonst gäbe er sich wieder unter einem Schlüssel bekannt, den auch
+Ausgeschlossene haben. Hat jemand den `appKey` in den Einstellungen von Hand gegen einen getauscht, den keine
+Erneuerung nennt, ist das ein anderes Netz, und nichts in der Datei zählt.
+
+Ein laufender Knoten (seit 0.155) sieht alle 10 s nach, ob dort eine andere Datei liegt, und übernimmt daraus, was er noch nicht
+kennt; wer sie schreiben darf, dem glaubt er wie beim Start. Schließen Datei und Knoten einander aus, gilt die Datei: Er geht von ihr aus und nimmt dazu, was er selbst weiß, nur keinen Ausschluss derer, auf denen die Zettel der Datei beruhen. So genügt es, eine neue neben `node.json` zu legen, ohne Neustart.
+Fehlt darin etwas, was er schon weiß, schreibt er sie neu, aber nie, ohne eine geänderte vorher gelesen zu haben. Eine kaputte übergeht er und läuft mit dem weiter, was er hat;
+er ersetzt sie erst, wenn sie beim nächsten Nachsehen noch dieselbe ist, denn vielleicht kopiert sie gerade jemand. Kann er
+die Datei gerade nicht lesen oder schreiben (z. B. weil sie unter Windows ein anderes Programm offen hat), versucht er es dann wieder. Bis
+dahin bleibt Neues im Speicher, bei einem Secret in Kubernetes für immer.
+
+**Übergabe** (seit 0.156): Erneuerungen gehen über bestehende Verbindungen von Knoten zu Knoten, mit einem Aufruf für beide
+Richtungen: `node.key.sync` (ID 94, kind 3).
+
+```
+renewal-id = BLAKE2s-256(key = "alligator/2 renewal id", note)[0..16]
+
+A                                                B
+│── CALL node.key.sync [[* renewal-id]] ────────▶│   was A hat; haben beide dasselbe: Ergebnis null, fertig
+│◀── [* renewal-id] ─────────────────────────────│   was B davon nicht kennt
+│── [renewal-entry, [* appKey], path] … ────────▶│   nur, wenn B die Schlüssel haben darf; dann Ende der Eingabe
+│◀── [renewal-entry, [* appKey], path] … ────────│   was A nicht genannt hat, oder ERROR 403
+```
+
+- **Wer fragt**: Wer eine Verbindung gewählt hat, sobald eine der beiden Seiten eine Erneuerung hat (Bit 5 im HELLO, 4). Erfährt ein Knoten
+  etwas Neues, fragt er sofort alle verbundenen Peers, außer dem, von dem er es hat. Er fragt nur, wer Bit 4 setzt. In einem Netz,
+  das nie erneuert hat, geht dafür nichts über die Leitung.
+- **Wer die Schlüssel bekommt**, entscheidet jede Seite für sich und in diesem Moment. Nie, wer ausgeschlossen oder als
+  verloren gemeldet ist (2). Sonst nur:
+  - wer ein Token gezeigt hat, das **jetzt** gilt, gleich wofür. Dass er zugelassen ist (8.10), genügt nicht: Das bleibt
+    er, auch wenn sein Token inzwischen abgelaufen oder widerrufen ist. Gilt das Token nur für bestimmte Methoden, MUSS der Knoten
+    eine davon anbieten. Ein Zwischenspeicher für Entscheidungen (8.5) zählt hier nicht;
+  - eigene Geräte und einladende Knoten mit ihren Geräten (2). Lässt sich die Liste der eigenen Geräte nicht lesen (`invites/devices`, 11.4), könnte
+    jeder ein verlorenes sein: Dann bekommt sie niemand;
+  - wen die eigene `node.json` nennt: in `peers`, `connect.keep` oder als Relay in `relay.use`. So gibt ein Client den Schlüssel
+    seinem Server, der ihm kein Token zeigt.
+
+  Im Zweifel bekommt er ihn nicht.
+- **Wessen Erneuerung gilt** (Ergebnis `signer` oben): Wer ausgeschlossen oder als verloren gemeldet ist, darf nicht erneuern, gleich
+  welche Zeit sein Zettel nennt, außer es ist ein Root ohne Bereich aus den eigenen Einstellungen. Sonst hängt es davon ab, ob der Knoten außer dem eigenen Schlüssel einen Root ohne Bereich (8.12) hat:
+  - **Mit so einem Root**, z. B. ein Service: nur dieser Root, oder ein Peer mit einem Token davon, das ihm jetzt das Recht `node.key.renew`
+    gibt. Eine Methode dieses Namens gibt es nicht. `right_prefix("node.")` und `right_prefix("")` enthalten es.
+  - **Ohne**, z. B. der Knoten einer Person: er selbst und seine eigenen Geräte, mit Peer-ID, eigenem Root oder dem Root ihrer Einladungen.
+    Dazu der Knoten, **durch den er ins Netz kam** (unten), und dessen Geräte, ebenso mit dem Root der Einladung. Es genügt auch, wenn
+    einer von ihnen die Erneuerung übergibt: Dann hat er sie selbst geprüft, und sie gilt auf sein Wort hin (nächster Punkt). Schließt sie aber den Knoten selbst oder eines seiner
+    Geräte aus, die nicht verloren sind, gilt sie nur mit der Unterschrift von ihm oder einem seiner Geräte: Kein anderer nimmt jemandem die eigenen Geräte.
+    Hat ein Knoten weder Root noch Einladung, nimmt er nichts an; dort hilft nur die Datei.
+- **Auf wessen Wort** (`renewal-path`): Kennt der Knoten den Signierenden nicht selbst, hält er fest, wer ihm die Erneuerung übergeben hat, als Hash wie `who`, und
+  dahinter, was dieser schon als `path` mitgeschickt hat. So gibt er sie weiter. Wird einer davon ausgeschlossen, fällt sie weg (oben), auch bei Knoten, die den Dieb
+  nie gesehen haben, sondern sie von einem ehrlichen bekamen. Steht darin schon ein Ausgeschlossener oder Verlorener oder wären es mehr als 16, nimmt er sie nicht an (`signer`).
+  Kennt er den Signierenden selbst, ist der `path` leer, gleich was mitkam.
+- **Was ein Knoten nennt und übergibt**: alles, was er behält. Nur was andere ablehnen würden, weil der Signierende inzwischen nicht mehr zählt (z. B. ist sein Token abgelaufen), lässt er
+  weg, wenn der Rest dieselben Schlüssel und Ausschlüsse nennt. Lief das Token dessen ab, der jemanden wieder zugelassen hat, erfährt ein Knoten, der erst danach davon hört,
+  also nur vom Ausschluss. Der Root des Netzes (`alligator network renew`, 11.1) hat kein Token, das abläuft.
+- **Durch wen ein Knoten ins Netz kam**: durch den ersten, dessen Einladung er angenommen hat, solange er selbst noch kein eigenes Gerät hat und
+  noch niemand eine Einladung von ihm eingelöst hat. Er merkt es sich in `held/<token-ref>.from` (Zeile `key`, 11.4) und in `renewals.todo`,
+  ob er **Gast** ist: Das ist er, wenn die Einladung nicht für ein eigenes Gerät war oder Bit 3 (`guest`, 2) gesetzt ist. Wer das Netz
+  gegründet hat, ist nie Gast und folgt niemandem, auch wenn er später Einladungen seiner Gäste annimmt. Sonst könnten zwei Knoten, die
+  sich gegenseitig einladen, einander die Geräte nehmen. Fehlt `renewals.todo` (Knoten vor 0.156), holt er das beim Start nach, mit der ältesten Einladung
+  eines Peers, der weder eigenes Gerät ist noch bei ihm eingelöst hat. Nimmt er zwei Einladungen gleichzeitig an, zählt nur die, die zuerst fertig ist.
+  Lässt sich die Liste der eigenen Geräte nicht lesen, nimmt er keine an (`500`).
+  Gleich nach dem Annehmen fragt er auf dieser Verbindung.
+- **Ohne Zulassung**: Ein Server hat seinem Client oft kein Token zu zeigen. Darum darf ein Peer, den der Knoten selbst gewählt hat,
+  `node.key.sync` aufrufen, ohne zugelassen zu sein (8.10). Alle anderen erst danach, wie bei `node.nat.*` ohne eigenes Recht.
+- **Aufrufer ohne Knoten**, z. B. der Befehl mit einem Ziel über das Netz (11.1): Setzt das Ziel Bit 4 und 5, KANN er ebenso fragen. Er nennt,
+  was er kennt, gibt nichts und glaubt dem Ziel, was es übergibt. Darum benutzt er diese Schlüssel nur für dieses Ziel. Eine Webseite
+  bekommt den `appKey` mit der Seite: Ihr Server gibt den heraus, der gerade gilt.
+- **Prüfen**: Ein Item mit falscher Form, falscher Signatur oder mehr Items als verlangt beenden den Aufruf mit `ERROR 400`; was davor kam,
+  bleibt. Was der Empfänger aus einem anderen Grund nicht annimmt, übergeht er. Er gibt nur weiter, was er selbst angenommen hat.
+- **Grenzen** (9.2): 16 IDs, 30 s je Aufruf, 10 Aufrufe je Verbindung und Minute. Gelingt ein Vergleich nicht, versucht es der Knoten nach
+  10 min wieder, solange die Verbindung besteht; nach `403`, oder wenn er selbst nichts geben durfte, nach 1 h. Ebenso fragt er noch einmal, wenn er
+  eine Erneuerung mit `time` (nach 10 min) oder `signer` (nach 1 h) nicht angenommen hat: Eine der Uhren geht falsch, oder er kennt den Signierenden noch nicht. Hat er inzwischen etwas Neues erfahren, sofort.
+
+**Von selbst erneuern** (seit 0.156). Ob ein Knoten das tut, ist seine Rolle:
+
+| Rolle | wer | erneuert |
+|---|---|---|
+| `leads` | mit einem Root ohne Bereich: wer ein Token davon hat, das ihm `node.key.renew` gibt. Sonst: wer mit `invite` läuft und kein Gast ist | ja, signiert mit der Peer-ID und diesem Token bzw. mit dem Einladungs-Root |
+| `right` | mit so einem Root, aber ohne so ein Token | nein |
+| `follows` | Gast | nein, das tut der Knoten, durch den er ins Netz kam |
+| `alone` | ohne `invite` | nein, niemand würde ihm folgen |
+
+- **Verlorenes Gerät** (2): Wo es gemeldet wird, erneuert der Knoten sofort und schließt Peer-ID und Einladungs-Root des Geräts aus; der neue
+  Schlüssel gilt nach 1 Stunde. Die anderen eigenen Geräte warten, ob sie davon hören, und tun es sonst selbst, nach einem zufälligen Teil von 10 min.
+  Lässt später jemand das Gerät wieder zu, der vom Verlust nichts wusste, schließt der Knoten es noch einmal aus. Kann er die Liste seiner Geräte nicht lesen (`invites/devices`, 11.4),
+  erneuert er nicht, sondern holt es nach, sobald es wieder geht.
+- **Von Hand** mit `admin.key.renew` (11.1). Mit `later` höchstens ein neuer Schlüssel in 7 Tagen: Kommt der Ausschluss früher, wartet er in `renewals.todo`,
+  und der Knoten erneuert danach einmal für alle, die warten (dazu ein zufälliger Teil von 1 h). Wer inzwischen eine neue Einladung eingelöst hat
+  oder schon ausgeschlossen ist, wartet nicht mehr.
+- **Nicht zu oft**: Sind mehr als 14 neue Schlüssel noch nicht an der Reihe, lehnt der Knoten `admin.key.renew` ab (`429`): In einer Erneuerung ist nicht für
+  mehr Platz. Mit `later` wartet ein Ausschluss stattdessen in `renewals.todo`. Wer sofort auszuschließen ist, und was der Knoten von selbst tut, wartet darauf nie. Sonst könnte ein Dieb mit vielen Erneuerungen aufhalten, dass er ausgeschlossen wird.
+- **Widerruf ist kein Ausschluss**: Verliert ein Peer ein Token, kann er bei einem anderen Knoten noch eines haben. Ausgeschlossen wird nur ausdrücklich
+  oder mit einem verlorenen Gerät.
+- **Zwei zugleich**: Kennt eine Erneuerung, die den neuesten Schlüssel nennt, einen gültigen Ausschluss des Rings nicht, hat der Ausgeschlossene diesen
+  Schlüssel vielleicht bekommen. Dann erneuert ein Knoten noch einmal, nach einem zufälligen Teil von 1 h, bei einem Schlüssel nach Diebstahl von 10 min. Hört er
+  vorher von einer, die alles nennt, lässt er es. In einer vollen (1000 Einträge) fehlt immer etwas: Dort ist es nur ein Grund, wenn eine neue Erneuerung den Ausschluss
+  nennen würde und der Signierende ihn nicht kannte: Keine im Ring nennt ihn, oder eine, deren eigenen neuesten Schlüssel die volle nicht nennt.
+- **Eigene Geräte kommen zurück**: Mit jeder Erneuerung lässt der Knoten sich und seine Geräte, die nicht verloren sind, wieder zu, falls jemand sie ausgeschlossen
+  hat, z. B. ein Dieb mit einem der Geräte. Wen jemand mit `back` ausdrücklich nennt, den lässt er immer zu, auch wenn nur andere von einem Ausschluss wissen.
+- **Selbst ausgeschlossen**: In einem Netz mit einem Root ohne Bereich zählt dann nichts mehr, was der Knoten signiert. Er erneuert nicht von selbst und lehnt `admin.key.renew` ab
+  (`400`): Ein anderer oder der Root muss ihn wieder zulassen.
+- **Noch einmal signieren**: Der Knoten sieht 7 Tage voraus. Zählt dann kein Zettel mehr, der alles nennt, z. B. weil das Token des Signierenden abläuft oder er selbst ausgeschlossen
+  ist, signiert ein Knoten mit der Rolle `leads` denselben Stand mit neuem `at`, außer es fehlt noch ein Ausschluss: Dann erneuert er ohnehin. Der zufällige Teil ist hier bis zu 1 Tag. So kann auch ein Knoten, der lange weg war, den Zettel prüfen.
+- Der Knoten sieht mit der Datei nach (alle 10 s), ob etwas davon ansteht. Eine Erneuerung aus eigenem Antrieb gibt es sonst nicht, auch keine festen Abstände.
+
+Was das nicht verhindert: Wer den neuen Schlüssel hat, kann ihn weitergeben. Und wer ein Gerät stiehlt, kann damit alles, was sein Besitzer
+konnte, auch die anderen Geräte ausschließen, bis der Verlust gemeldet ist. Danach zählt dieses Gerät nirgends mehr, wo die Meldung angekommen ist.
+Hat der Dieb aber bei einem Knoten zuerst alle anderen Geräte des Besitzers ausgeschlossen, zählt deren Meldung dort nicht. Bei eigenen Geräten hilft es, den Verlust auf jedem selbst zu melden.
+Ein Gast, bei dem der Dieb zuerst war, muss neu anfangen: ohne seine alte `renewals.key`, mit einer neuen Einladung.
+
 ## 3. Transport-Framing
 
 - **Byte-Streams** (TCP, Unix-Socket, Named Pipe, QUIC-Stream): jede Noise-Nachricht
@@ -1185,7 +1443,7 @@ CALL [1,5,8,["hi"]]      ──────────▶  (weiß erst jetzt, d
 ```
 
 - Der `appKey` trennt Netze voneinander. Ein falscher `appKey` oder ein anderes Profil
-  lässt bereits die erste Nachricht scheitern.
+  lässt bereits die erste Nachricht scheitern. Wird er erneuert, gelten eine Zeit lang mehrere (2.6).
 - Nach 1 Round Trip sind beide Seiten authentifiziert, und es gibt Forward Secrecy.
 - Im Profil `classic`:
   - `HELLO_I = [features, peer-id, manifest-hash, ? [* token-ref], ? pad]`
@@ -1203,7 +1461,11 @@ CALL [1,5,8,["hi"]]      ──────────▶  (weiß erst jetzt, d
   stellt nur eine Frage (z. B. die Probe in 12.4) und schließt wieder; die Verbindung nimmt an
   der Auswahl in 5.2 nicht teil. Wer das Bit nicht kennt, behandelt sie wie jede andere.
   **Bit 3** (seit 0.125) sagt in `HELLO_I` und `HELLO_R`, ebenfalls ohne Gegenstück: Dieser Knoten
-  ist ein Relay mit Gästen (12.3). Die Bits sind verschlüsselt und kosten kein zusätzliches Byte.
+  ist ein Relay mit Gästen (12.3).
+  **Bit 4** (seit 0.156) sagt in `HELLO_I` und `HELLO_R`: Dieser Knoten beantwortet `node.key.sync` (2.6) unter genau der ID 94.
+  **Bit 5**, nur mit Bit 4: Er hat schon Erneuerungen. Die Bits sind verschlüsselt; ab dem Wert 24, also mit Bit 5 oder mit Bit 3 und 4
+  zusammen, wird das HELLO ein Byte länger, auch ab Metadaten-Stufe 1, denn `pad` gleicht das nicht aus. Wer mitliest, sieht daran höchstens,
+  dass das Netz seinen Schlüssel schon einmal erneuert hat.
   Weitere Bits sind nicht definiert. Die Protokollversion selbst steht im Prologue: Eine andere Version
   scheitert bereits an der 1. Nachricht.
 - **Feste Größe ab Metadaten-Stufe 1**: Die Liste der `token-ref`s ist dann Pflicht,
@@ -1225,7 +1487,7 @@ CALL [1,5,8,["hi"]]      ──────────▶  (weiß erst jetzt, d
   abgebrochen werden.
 - **Einheitliches Scheitern**: Scheitert ein Handshake beim Responder, egal aus welchem
   Grund (falscher `appKey`, falsches Profil, falsche Peer-ID, ungültiger Schlüssel,
-  Grenze erreicht), MUSS er die Verbindung ohne Antwort schließen, nach einer zufälligen
+  ausgeschlossen, Grenze erreicht), MUSS er die Verbindung ohne Antwort schließen, nach einer zufälligen
   Wartezeit zwischen 0 und 1 s. So kann niemand ohne `appKey` testen, welche Peer-ID
   hinter einer Adresse steckt, und die Gründe sind nicht unterscheidbar.
 - Die Payload der 1. Nachricht ist nur gegen den statischen Schlüssel des Responders
@@ -2007,7 +2269,7 @@ eines Dienstes ab, und ein Aufruf einer solchen ID ohne definierte Methode gibt 
   gehören dem Knoten selbst: `admin.` für die Verwaltung (11.1), `node.` für Funktionen
   des Knotens, die berechtigte Peers nutzen (`node.load.*`, 12.5; `node.nat.*` und
   `node.relay.*`, 12.2–12.4; `node.conn.hold`, 12.1, seit 0.102, ID 82; `node.dht.info`, 2.4,
-  seit 0.128, ID 90; `node.dht.join`, 2.3, seit 0.129, ID 91; `node.forward.open`, 12.6, seit 0.153, ID 93; `node.invite.renew`, 2, seit 0.86, ID 66; `node.devices.revoke`, `node.devices.lost` und `node.invite.gone`, 2, seit 0.94, IDs 75–77). Eigene Methoden einer
+  seit 0.128, ID 90; `node.dht.join`, 2.3, seit 0.129, ID 91; `node.forward.open`, 12.6, seit 0.153, ID 93; `node.key.sync`, 2.6, seit 0.156, ID 94; `node.invite.renew`, 2, seit 0.86, ID 66; `node.devices.revoke`, `node.devices.lost` und `node.invite.gone`, 2, seit 0.94, IDs 75–77). Eigene Methoden einer
   Anwendung DÜRFEN nicht so beginnen; die Bibliotheken lehnen sie beim Start des Knotens
   ab. Alle anderen Namen, z. B. `load`, `load.datei` oder `nodes.liste`, sind frei.
   Ein **Gateway**, das Methoden anderer Knoten weiterreicht, gibt deren
@@ -2576,7 +2838,7 @@ Beschreibungen ausspähen kann.
   Tokens mit `$token`. Damit gilt die Sendesperre des Responders (Abschnitt 4). Sind
   alle Tokens im Cache, ist die Zulassung sofort entschieden und kostet nichts.
 - Bis zur Zulassung beantwortet der Knoten nur `$token`, `$present`, (mit `invite`, seit
-  0.84) `$invite` und als Relay mit Gästen die Aufrufe unten. Andere Aufrufe, auch `$revocations`, stellt er zurück. Ist der Peer nach der Frist
+  0.84) `$invite`, als Relay mit Gästen die Aufrufe unten und `node.key.sync` von einem Peer, den er selbst gewählt hat (2.6, seit 0.156). Andere Aufrufe, auch `$revocations`, stellt er zurück. Ist der Peer nach der Frist
   (`admissionS` in 11.4, Standard 10 s) nicht zugelassen, schließt der Knoten die Verbindung (gemessen beim Knoten ab dem Ende
   des Handshakes; beim Peer kommt die Laufzeit dazu). Zum Ablauf der Frist prüft er
   noch einmal, denn ein Token kann inzwischen über eine andere Verbindung gekommen
@@ -2605,7 +2867,7 @@ Beschreibungen ausspähen kann.
   (Noise-Initiator, z. B. zu seinem Relay, einem Helfer der Erreichbarkeit oder einem
   Dienst, den er aufruft), schließt er sie nach der Frist nicht. Der nicht zugelassene
   Peer bekommt auf zurückgestellte und spätere Aufrufe `ERROR 403`, bis er mit `$present`
-  ein Token vorlegt; `$token`, `$present` und `$ping` gehen weiter. Rechte kommen dadurch
+  ein Token vorlegt; `$token`, `$present`, `$ping` und `node.key.sync` gehen weiter. Rechte kommen dadurch
   keine dazu. Gefunden in 4b.6: Sonst trennt ein Knoten im geschlossenen Modus nach 10 s
   seine Reservierung bei einem Relay, das kein Token bei ihm hat.
 - Was der Aufrufer zu einem zurückgestellten Aufruf schon schickt (`ITEM`, `DONE`, `CREDIT`),
@@ -2631,7 +2893,7 @@ Beschreibungen ausspähen kann.
   Responders aus HELLO_R holen und dessen Aufrufe (z. B. Rückrufe) prüfen.
 - Der **offene Modus**, in dem jeder mit `appKey` `$manifest` und `$describe` aufrufen
   darf, MUSS ausdrücklich eingeschaltet werden. Anwendungsmethoden prüft der
-  Authorizer in beiden Modi gleich.
+  Authorizer in beiden Modi gleich. Wer mit einem abgelösten `appKey` kommt, für den gilt der geschlossene (2.6).
 
 ### 8.11 Hybride Roots und PQ-Siegel (Profil `pq`)
 
@@ -2781,6 +3043,7 @@ Die Spezifikation soll gegen folgende Angreifer schützen:
 | Fremder ohne `appKey` | erreicht die Ports | Nachricht 1 scheitert; Grenzen (9.2) |
 | Teilnehmer ohne Rechte | schließt Handshakes ab, erzeugt beliebig viele Peer-IDs | geschlossener Modus (8.10), Grenzen (9.2) |
 | Berechtigter Peer | will mehr, als sein Token erlaubt, oder Ressourcen erschöpfen | Policies (8.5), Credits (6.3), Grenzen (6.5, 9.2), Prüfung der Argumente (9.3) |
+| Wer gegangen ist (seit 0.156) | hat den alten `appKey`, vielleicht noch offene Verbindungen; will den neuen | Erneuern mit Ausschluss, neuer Schlüssel nur an Peers mit einem Recht in diesem Moment (2.6) |
 | Dieb eines Tokens | hat die Token-Bytes, aber nicht den Schlüssel | `holder`-Bindung an die per Noise geprüfte Peer-ID |
 | Dieb eines Knoten- oder Root-Schlüssels | gibt sich als Knoten aus bzw. stellt Tokens aus | Widerruf, kurze Laufzeiten, Ablauf im Ernstfall (9.4) |
 | Böswilliger Teilnehmer an Discovery | liefert falsche, alte oder zu große Records | Signatur, `seq`, Grenzen, Regeln zum Wählen (2) |
@@ -2865,6 +3128,7 @@ Jeder Knoten MUSS die folgenden Ressourcen begrenzen. Die Werte sind Empfehlunge
 | Relay: Dauer einer Reservierung | 1 h, dann erneuern | Aufruf mit `DONE` beenden |
 | Verbindungsversuche des Verbindungsmanagers pro Ziel-IP (IPv6 je /64, ein DNS-Name für sich; Hinweise der Anwendung mitgezählt; über ein Relay zählt die IP des Relays, wenn er es dafür erst wählt) | 10 pro Minute | Versuch auslassen |
 | offene `node.conn.hold` (12.1) | 1 pro Verbindung, 256 im Knoten | `ERROR 429` |
+| `node.key.sync` (2.6, seit 0.156) | 10 Aufrufe je Verbindung und Minute, 30 s je Aufruf, 16 Erneuerungen je Richtung | `ERROR 429`, `ERROR 504`, `ERROR 400` |
 | Port-Weiterleitung: Verbindungen (12.6, seit 0.153) | 64 zugleich je Ziel, dazu wie jeder Aufruf 64 pro Verbindung (oben) | `ERROR 429` `forwarded connections` |
 | Port-Weiterleitung: Aufbau der Verbindung zum Ziel (12.6, seit 0.153) | 10 s | `ERROR 503` `target not reachable` |
 | Port-Weiterleitung: eine Richtung ist beendet, und in der anderen kommt nichts mehr (12.6, seit 0.153) | 5 min | Aufruf mit `ERROR 504` beenden |
@@ -2951,7 +3215,7 @@ Verbindung belegen.
     |---|---|---|---|---|
     | `forbidden` | `ERROR 403` auf eine App-Methode; verbotenes NOTIFY nach der Zulassung | Methodenname | ja | nein |
     | `busy` | zu lange geprüft (8.5, seit 0.150): `ERROR 429` `busy` auf eine App-Methode; ein NOTIFY, das darum verworfen wurde | Methodenname | ja | nein |
-    | `token` | `addToken` mit anderem Ergebnis als `ok`/`duplicate` (8.7); Token aus `$token` passt nicht zur Referenz | Ergebnis bzw. `hash` | ja | nein |
+    | `token` | `addToken` mit anderem Ergebnis als `ok`/`duplicate` (8.7); Token aus `$token` passt nicht zur Referenz; Zettel mit anderem Ergebnis als `ok`/`known` (2.6, seit 0.156) | Ergebnis bzw. `hash`, bei einem Zettel `renewal ` und das Ergebnis | ja | nein |
     | `conn` | Länge 0 oder Entschlüsselung gescheitert | `transport` | ja | ja |
     | `conn` | CBOR oder Frames ungültig, Regel aus 5.1 verletzt | `protocol` | ja | ja |
     | `rejected` | Grenze vor dem Handshake (9.2) | `total`, `handshakes`, `ip`, `rate` | nein | ja |
@@ -3172,6 +3436,20 @@ Einladungen bleiben. `alligator allow ls [service] [--network …]` (seit 0.117)
 wen aufrufen darf und bis wann, dazu die Rechte der Gruppen aus `access.datalog`; es liest nur
 Dateien, braucht keine Passphrase und keinen laufenden Knoten.
 
+`alligator network renew [--network dev] [--exclude <service|peer-id|ticket>]… [--readmit …] [--fast]` (seit 0.155)
+gibt einem Netz des Projekts einen neuen `appKey` (2.6), signiert mit dem Root des Netzes: gültig nach 7 Tagen, mit
+`--fast` nach 1 Stunde. `--exclude` schließt aus, `--readmit` lässt wieder zu. Zuerst liest der Befehl, was die Services im Projekt schon
+wissen. `renewals.key` schreibt er neben `net.json` und in den Ordner jedes Service, außer bei Ausgeschlossenen und bei einem
+mit anderem `appKey`, vor dem er warnt. Laufende Services in `dev` merken es selbst; für Server sagt der Befehl, welche
+Datei dorthin gehört. Seit 0.156 genügt einer, der mit den anderen verbunden ist: Er gibt den Schlüssel weiter. `dev`, `run` und `new service` holen später aus dem Ordner des Netzes, was einem Service fehlt. Der Befehl zeigt
+keinen Schlüssel, nur den Pfad; die Datei gehört wie `app.key` in die Sicherung und nicht in Git. `deny` nimmt nur das
+Recht aufzurufen und nennt danach diesen Befehl.
+
+`alligator node key [--renew] [--fast] [--exclude <peer-id|ticket>]… [--readmit …]` (seit 0.156) zeigt den Netzschlüssel eines laufenden
+Knotens (`admin.key.status`, 11.1): seit wann er gilt, wer ihn erneuert, wer ausgeschlossen ist. Mit einer Option ruft er
+`admin.key.renew` auf. `--exclude` allein nimmt `later`: Ist der letzte Schlüssel noch keine 7 Tage alt, wartet der Ausschluss auf den nächsten.
+Mit `--renew` oder `--fast` geschieht er sofort.
+
 `alligator token revoke <datei|revocation-id> --node <node.json|ordner>` (seit 0.152) widerruft ein einzelnes
 Token und schreibt wie `deny` alle Widerrufe des Roots in `revocations/` dieses Knotens (mehrfach möglich),
 auch wenn das Token schon widerrufen war. Der Root MUSS dort unter `roots` stehen, sonst wird nichts signiert.
@@ -3215,6 +3493,9 @@ node …`, informativ):
   das Audit-Log ihn wiedererkennt.
 - Das gemerkte Ziel (`admin.target.json`) enthält nur Pfade und öffentliche Angaben,
   keine geheimen Schlüssel.
+- **Netzschlüssel** (seit 0.156): Hat das gemerkte Ziel über das Netz Erneuerungen, fragt der Befehl nach dem Verbinden, was er davon noch nicht kennt
+  (2.6), und merkt es sich beim Ziel, Feld `renewals`. Beim nächsten Mal wählt er mit dem Schlüssel, der dann gilt. So kommt er auch lange nach
+  einem Wechsel noch herein. Scheitert das Fragen, stört das den Aufruf nicht.
 - **Statische Schlüssel** (seit 0.115): Im Profil `pq` merkt sich der Befehl den statischen
   Schlüssel jedes Knotens, den er über das Netz erreicht hat (4.1), in `admin.keys.json` neben
   `admin.target.json`, höchstens 100. Sonst holte ihn jeder Aufruf neu, und `keyFetchesPerIp`
@@ -3311,8 +3592,9 @@ der Authorizer prüft sie nach Abschnitt 8. Ein Admin bekommt Zugriff z. B. mit
 `admin.privacy.log` 85 (seit 0.147),
 `admin.roots.info` 83 und `admin.roots.scope` 84 (0.96; 57–65 sind für `node.load.*`,
 `node.nat.*` und `node.relay.*` vergeben, 66–81 für Einladungen und eigene Geräte, 82 für
-`node.conn.hold`, 90–92 für die DHT: `node.dht.info` 90, `node.dht.join` 91, `admin.dht.lookup` 92); eine Anwendung DARF
-andere wählen. `$describe` liefert für jede
+`node.conn.hold`, 90–92 für die DHT: `node.dht.info` 90, `node.dht.join` 91, `admin.dht.lookup` 92; 93 für `node.forward.open`),
+`admin.key.status` 95 und `admin.key.renew` 96 (seit 0.156); eine Anwendung DARF
+andere wählen, nur 94 ist fest für `node.key.sync` (4, Bit 4). `$describe` liefert für jede
 Admin-Methode `desc`, `args`, bei Streams `item`, und `result` (7.2); die Schemas stehen
 in `vectors/schema.json` (`admin`) und sind in allen Implementierungen dieselben Bytes.
 `admin.config.set` nimmt ein `struct` mit `mode` (`open`/`closed`), `listen`, `limits`
@@ -3350,8 +3632,10 @@ geprüft wird die ganze `node.json` danach (11.4).
 | `admin.invites.confirm` | 0 | `[id, peer-id, ok: bool]` | `null`; bestätigt bzw. lehnt eine wartende Einlösung ab; keine passende `ERROR 404` `no waiting redemption`, sonst `ERROR 400` mit Pfad (2, seit 0.85) |
 | `admin.invites.accept` | 0 | `[invite-text, ? back-groups: [0*4 name]]` | `invites-accept-result` (Anhang C): der Knoten wählt A mit eigener Identität und eigenen Tokens und löst ein (2, seit 0.84); mit `back-groups` und dem Bit `mutual` mit Gegen-Token (seit 0.85; Gruppen außerhalb von `invite.groups` `ERROR 400` `back-groups[i]: scope`). Fehler: `400` (Text ungültig, `invitation for another network`), `503` `inviting node unreachable`, `node cannot dial` oder der Grund des Relays (12.3, seit 0.125), `500` `invalid answer to $invite` bzw. `token of the invitation rejected: <grund>`; Fehler von A (`403`, `429`, `404`) unverändert; `device` sagt, ob B ein eigenes Gerät von A wurde (seit 0.94) |
 | `admin.invites.root` | 0 | `[]` | `[root-id, ? root-pq-key]` des Einladungs-Roots zum Eintragen bei anderen Knoten; ohne `invite` `ERROR 400` |
-| `admin.invites.lost` | 0 | `[peer-id]` | `{"revoked": uint, "waiting": uint}`: meldet ein eigenes Gerät als verloren (2, seit 0.94): Root weg, Einlösungen widerrufen, übrige Geräte und Kontakte benachrichtigt; `waiting` = noch nicht zugestellte Meldungen. Kein eigenes Gerät `ERROR 404` `unknown device`, schon verloren `ERROR 400` `device already lost` |
+| `admin.invites.lost` | 0 | `[peer-id]` | `{"revoked": uint, "waiting": uint, "renewed": bool}`: meldet ein eigenes Gerät als verloren (2, seit 0.94): Root weg, Einlösungen widerrufen, übrige Geräte und Kontakte benachrichtigt, `appKey` erneuert (`renewed`, 2.6, seit 0.156); `waiting` = noch nicht zugestellte Meldungen. Kein eigenes Gerät `ERROR 404` `unknown device`, schon verloren `ERROR 400` `device already lost` |
 | `admin.invites.devices` | 0 | `[]` | `[* invite-device-info]` (Anhang C): die eigenen Geräte mit Root-ID, verloren ja/nein und Zahl der wartenden Meldungen (2, seit 0.94) |
+| `admin.key.status` | 0 | `[]` | `admin-key-status` (Anhang C, seit 0.156): wer den `appKey` erneuert (`role`, 2.6), seit wann der aktive gilt, wann der nächste und bis wann noch ein alter, wer ausgeschlossen ist und wer darauf wartet. **Nie ein Schlüssel**. Eine Peer-ID steht nur dort, wenn dieser Knoten sie selbst ausgeschlossen hat oder es ein eigenes Gerät ist, sonst `null` (im Zettel steht nur ein Hash) |
+| `admin.key.renew` | 0 | `[? admin-key-renew]` | `{"from": uint / null}`: erneuert den `appKey` (2.6, seit 0.156); `from` = ab wann der neue gilt, `null` = der Ausschluss wartet (`later`). `out` schließt aus, `back` lässt wieder zu. Andere Rolle als `leads` `ERROR 400` mit dem Grund, sich selbst ausschließen `ERROR 400` `this node cannot exclude itself`, ein eigenes Gerät `ERROR 400` `an own device: report it lost instead`, selbst ausgeschlossen in einem Netz mit Root `ERROR 400`, mehr als 999 in `out` und `back` zusammen `ERROR 400` |
 | `admin.config.get` | 0 | `[]` | `node-config` (Anhang C): die Werte aus `node.json` mit allen Standardwerten |
 | `admin.config.set` | 0 | `[{* tstr => any}]` | `null` |
 
@@ -3652,6 +3936,11 @@ bleibt die Prüfung nach diesem Abschnitt.
   Knoten schreibt sie alle 10 min und beim Beenden, wie die übrigen Dateien erst daneben und dann
   umbenannt, nur für seinen Benutzer lesbar. Ohne Kontakte gibt es keine Datei. Eine kaputte gilt als
   leer; der Knoten startet trotzdem. Man kann sie jederzeit löschen.
+- **Erneuerungen des `appKey`** (2.6, seit 0.154): Datei `renewals.key` neben `node.json`. Sie enthält Schlüssel und gehört
+  wie `app.key` nie in Git oder ein Image; der Name passt auf das Muster `*.key`, das `alligator new` dafür schon einträgt.
+- **Auf dem Weg hinaus** (2.6, seit 0.156): Datei `renewals.todo` neben `node.json`, Inhalt `renewals-todo` (Anhang C): ob der Knoten im Netz Gast ist, und wen er
+  ausschließen soll oder ausgeschlossen hat. Die Peer-ID eines Ausgeschlossenen steht dort, damit der Betreiber sieht, wer es ist. Es gibt sie, sobald der Knoten eine Einladung
+  angenommen oder jemanden ausgeschlossen hat. Höchstens 1000; ist sie kaputt, startet der Knoten nicht, sonst hielte er sich vielleicht für den Gründer.
 - **Kontakte in Mainline** (2.5, seit 0.142): Datei `mainline.cache` neben `node.json`, nur mit `mainline`. Inhalt
   `mainline-cache` (Anhang C), sonst alles wie bei `dht.cache`: 64 Kontakte, 7 Tage, alle 10 min und beim Beenden.
 - **Audit-Log** (SOLL, 9.3): Unterordner `audit/` neben `node.json`. Pro Tag (UTC) eine
@@ -3678,7 +3967,7 @@ bleibt die Prüfung nach diesem Abschnitt.
   damit auch zu (8.10), ohne Rechte. Seit 0.94 folgen
   wahlweise die Zeilen `devices <peer-id> …` (die übrigen Geräte des einladenden Knotens)
   und `lost <peer-id> …` (von ihnen als verloren gemeldete), je durch ein Leerzeichen
-  getrennt (2, PLANUNG IG3, IG8).
+  getrennt (2, PLANUNG IG3, IG8). Seit 0.156 folgt die Zeile `key`, wenn der Knoten durch diese Einladung ins Netz kam (2.6).
 - **Einladungen** (seit 0.83, 2): Unterordner `invites/` neben `node.json` mit
   `root.seed` (Seed des Einladungs-Roots) und je Einladung einer Datei `<id>`
   (`invite-record`, Anhang C), seit 0.94 dazu `devices` (`invite-devices`, Anhang C: die
@@ -3983,8 +4272,9 @@ veröffentlichen, die funktionieren.
 
 Die Methoden `node.nat.*` darf jeder zugelassene Peer aufrufen (8.10), ohne eigenes Recht;
 ebenso `node.dht.info` (2.4, seit 0.128), `node.invite.renew` (2, seit 0.86), `node.devices.*` und
-`node.invite.gone` (2, seit 0.94; sie prüfen den Aufrufer selbst).
-Ein Knoten bietet sie an, solange `"nat"` in `node.json` sie nicht ausschaltet (11.4: ganz mit
+`node.invite.gone` (2, seit 0.94) und `node.key.sync` (2.6, seit 0.156); `node.devices.*`, `node.invite.gone` und
+`node.key.sync` prüfen den Aufrufer selbst.
+`node.nat.*` bietet ein Knoten an, solange `"nat"` in `node.json` sie nicht ausschaltet (11.4: ganz mit
 `false` oder einzeln mit `observe`, `dialback`, `punch`); sonst fehlen sie im Manifest
 (`404`). Die Schalter regeln nur, was der Knoten anbietet und selbst tut; andere nach der
 eigenen Adresse fragen darf er immer. Bis 0.70 hießen sie `nat.*` und `relay.*`; seit 0.64
@@ -4083,7 +4373,8 @@ trägt dann Verkehr von Unbekannten.
 - Ein Gast darf nur `node.relay.connect`, dazu `node.nat.observed`, wenn das Relay es anbietet: Seine
   öffentliche Adresse braucht er für Hole Punching (12.4). `node.relay.reserve` und
   `node.relay.accept` brauchen weiter ein Recht. Im geschlossenen Modus gilt beides vor der
-  Zulassung (8.10). Über den lokalen Transport gibt es keine Gäste.
+  Zulassung (8.10). Über den lokalen Transport gibt es keine Gäste. Wer mit einem abgelösten `appKey` kommt,
+  ist auch keiner (2.6).
 - **Ohne Manifest**: Ein nicht zugelassener Peer bekommt das Manifest nicht (8.10) und kann die ID
   einer Methode nicht nachschlagen. Ein Relay mit Gästen setzt darum `features` Bit 3 (4). Das Bit
   sichert zu: `node.relay.connect` hat die ID 64, `node.nat.observed` (falls angeboten) die ID 59.
@@ -4643,6 +4934,8 @@ technische Einordnung, keine Rechtsberatung.
 | Einlösungen von Einladungen (seit 0.84) | Peer-ID, Notiz, Zeit | `invites/<id>` (2, 11.4) |
 | Eigene Geräte (seit 0.94) | Peer-ID und Root-ID der Geräte des Betreibers, ob verloren; dazu wartende Meldungen, auch an Kontakte und über sie | `invites/devices` (2, 11.4) |
 | Herkunft eigener Tokens (seit 0.86) | Peer-ID des einladenden Knotens und seiner Geräte, Zeit | `held/<token-ref>.from` (11.4) |
+| Ausschlüsse aus dem Netz (seit 0.155) | wer aus dem Netz ausgeschlossen oder wieder zugelassen ist, nur als Hash der Peer-ID oder des Einladungs-Roots, mit Zeit; dazu Peer-ID oder Root-ID dessen, der erneuert hat, und über wen die Erneuerung kam, auch nur als Hash. Zu weggefallenen Erneuerungen nur, wer auf wessen Wort hin ausgeschlossen ist, beides als Hash. Wer die Peer-IDs kennt, kann die Hashes zuordnen | `renewals.key` (2.6), bei jedem Knoten des Netzes |
+| Wer ausgeschlossen wird (seit 0.156) | Peer-ID, Zeit, ob schon geschehen | `renewals.todo` (2.6), nur bei dem Knoten, der ausschließt |
 | Einstellungen | Peer-IDs, Namen und Tickets mit Adressen, die der Betreiber einträgt | `node.json`: `peers`, `connect.keep`, `relay.use`, `dht.bootstrap`, `roots`, `trustGroupsFrom` (11.4) |
 | Gescheiterte Verbindungen | Peer-ID, versuchte Adressen, Zahl der Fehlschläge | Verbindungsmanager, nur im Arbeitsspeicher (12.1, 12.4) |
 | Zähler für Grenzen (seit 0.132 genannt) | IP-Adresse (IPv6 als /64) und Zeitpunkte: wer sich verbindet, statische Schlüssel abruft, die DHT fragt, als Gast über das Relay will oder bei `$invite` einen falschen Code schickt (über ein Relay dessen Peer-ID), und wohin der Knoten selbst wählt (auch DNS-Name). Mit Peer-ID, IP-Adresse und Port: wer `node.nat.dialback` oder `node.nat.punch` aufruft. Nur mit Peer-ID: wessen Aufrufe zu lange geprüft wurden (8.5, seit 0.150) | jeder Knoten, nur im Arbeitsspeicher (9.2) |
@@ -4696,6 +4989,8 @@ konfiguriert werden:
 | Eigene Geräte | ohne Frist, auch nach dem Verlust eines Geräts (2) |
 | Wartende Meldungen | bis sie zugestellt oder endgültig abgelehnt sind (2) |
 | Herkunft eigener Tokens | so lange wie das Token in `held/` |
+| Ausschlüsse aus dem Netz (seit 0.155) | 365 Tage nach dem Ausschluss kommen sie in keine neue Erneuerung mehr; mit der nächsten danach gehen sie weg (2.6) |
+| Wer ausgeschlossen wird (seit 0.156) | bis 365 Tage nach dem Ausschluss, wartend bis dahin |
 | Einstellungen in `node.json` | bis der Betreiber sie ändert |
 | Gescheiterte Verbindungen | bis zur nächsten gelungenen Verbindung oder zum Neustart; nur im Arbeitsspeicher |
 | Zähler für Grenzen (9.2, seit 0.132) | solange sie etwas begrenzen, danach höchstens 1 min; nur im Arbeitsspeicher. Begrenzt wird 1 s bei neuen Handshakes, Anfragen an die DHT (2.3) und zu lange geprüften Aufrufen eines Peers (seit 0.150; dauern die Prüfungen lange, viermal so lange wie sie, 9.2); 1 min bei `store` in der DHT und Versuchen von Gästen am Relay (12.3); 1 min ab dem letzten gezählten Versuch bei Abrufen statischer Schlüssel, eigenen Verbindungsversuchen (auch für Prüfungen der DHT, 2.3), `node.nat.dialback` und `node.nat.punch`; 10 min ab dem ersten falschen Code bei `$invite`. Die Kandidaten aus `node.nat.punch` gelten 10 s (12.4) |
@@ -4760,6 +5055,7 @@ Die Admin-API (11.1) hat dafür drei Methoden:
   | `config` | jeder Eintrag in `node.json`, der auf den Peer zeigt, mit Pfad wie in 11.4 (`peers.anna`, `connect.keep[0]`) und Wert, in der Reihenfolge `roots`, `trustGroupsFrom`, `peers` (nach Namen), `connect.keep`, `relay.use`, `dht.bootstrap` |
   | `records` | der Adress-Record im Cache: Adressen, Zeit (`seq`) und Ablauf in ms |
   | `attempts` | gescheiterte Verbindungen (`dial`) und Hole Punchings (`punch`) in Folge, dazu die versuchten Adressen |
+  | `renewals` | Erneuerungen des `appKey` (2.6, seit 0.155): ob der Peer ausgeschlossen (`out`: `true`) oder wieder zugelassen (`false`) ist und seit wann, sonst `null`, seit wann er darauf wartet (`waiting`, seit 0.156), sonst `null`, und die Zeiten der Erneuerungen, die er signiert hat (`signed`) und die auf sein Wort hin gelten (`passed`, seit 0.156, dazu die Zeiten der Ausschlüsse aus weggefallenen, die auf sein Wort hin da sind) |
   | `revocations` | Zahl der bekannten Widerrufe zu Blöcken der gespeicherten Tokens des Peers |
   | `dht-verify` | nur mit `dht`: was `verify` (2.3) über den Peer behält: bis wann er als geprüft gilt (`until`, `null` = ist es nicht) und die Adressen, an denen eine Prüfung gescheitert ist (`failed`); leer ohne `verify` und ohne Prüfung |
 
@@ -4784,9 +5080,9 @@ Die Admin-API (11.1) hat dafür drei Methoden:
   dient der Sicherheit, 9.3) und die Widerrufe; das Ergebnis nennt ihre Zahl,
   `log-until` (jüngster Eintrag plus `keepDays`, in ms) und die Widerrufe zu Blöcken der
   gelöschten Tokens. Offene Verbindungen bleiben offen, aber ohne Tokens.
-- **Was der Betreiber selbst entfernt** (seit 0.130): Eigene Geräte, wartende Meldungen, `.from` und
-  Einträge in `node.json` löscht die Methode nicht, sie zählt sie unter `retained` (`devices`,
-  `reports`, `from`, `config`). Daran hängen der Schutz nach dem Verlust eines Geräts (2) und die
+- **Was der Betreiber selbst entfernt** (seit 0.130): Eigene Geräte, wartende Meldungen, `.from`,
+  Ausschlüsse (seit 0.155) und Einträge in `node.json` löscht die Methode nicht, sie zählt sie unter `retained`
+  (`devices`, `reports`, `from`, `renewals`, `config`). Daran hängen der Schutz nach dem Verlust eines Geräts (2) und die
   Einstellungen des Betreibers: Still entfernt, erführen Kontakte und andere Geräte nicht mehr vom
   Verlust, und ein als verloren gemeldetes Gerät wäre über `.from` wieder zugelassen.
   Der Betreiber entscheidet einzeln: Ein eigenes Token geht mit seinem `.from` durch
@@ -5031,7 +5327,8 @@ Im Code geprüft (Phase 2, 2026-12-20):
   entscheiden die 1201 Eingaben aus dem Go-Korpus gleich (`vectors/fuzz-corpus.json`; fehlt für ein Ziel der
   lokale Korpus, behält `go run ./cmd/fuzzcorpus` dessen bisherige Einträge). Seit 0.145 vergleicht
   ein Ziel für Tokens (`FuzzToken`, nur Go) das eigene Lesen (8.2) mit der Protobuf-Bibliothek:
-  Was die Vorprüfung annimmt, lesen beide gleich (Holder, Gruppen, Symbole, Signaturen, Version).
+  Was die Vorprüfung annimmt, lesen beide gleich (Holder, Gruppen, Symbole, Signaturen, Version). Seit 0.156 ein Ziel für
+  den Inhalt einer Erneuerung (2.6, `FuzzRenewal`), in allen drei Sprachen.
 - Für eine spätere CI unter Linux: Race-Detektor (Go), `cargo-fuzz` für Rust, nachts
   10 min pro Fuzz-Ziel und Sprache, danach `vectors/fuzz-corpus.json` neu erzeugen
   (`go run ./cmd/fuzzcorpus`).
@@ -6054,11 +6351,11 @@ Im Code geprüft (Umbenennung und Englisch, 2026-12-21):
 Im Code geprüft (pkarr, 2026-12-21):
 - z-base32, Name, Schlüssel `k`, BEP44-Form, Nutzlast und Lesen in allen drei Sprachen
   mit `vectors/pkarr.json` (4 Nutzlasten byte-gleich, auch pq und TXT in zwei Teilen;
-  22 Fälle zum Öffnen mit allen sieben Fehlern).
+  23 Fälle zum Öffnen mit allen sieben Fehlern; seit 0.155 mit dem Schlüssel des Tages).
 - Interop mit einem Test-Relay auf 127.0.0.1 (keine öffentlichen Relays, keine DHT):
   jeder Server veröffentlicht, jeder Client findet ihn und ruft `echo` auf
   (18 Kombinationen); je Server einmal ohne `--dial-loopback` (Loopback verworfen) und
-  mit falschem `appKey` (`decrypt`).
+  mit falschem `appKey` (seit 0.155 findet er nichts, vorher `decrypt`).
 - Relay: ältere Nutzlast 409, fremde Signatur 400, dieselbe noch einmal 204.
 - Schlüssel `pkarr` in `node.json` mit neuem Code `conflict` (`vectors/config.json`
   jetzt 46 Fälle).
@@ -6523,6 +6820,11 @@ Noch offen:
   mit Bereich, seit 0.83 `invite`, seit 0.100 `mdns` und `connect`, seit 0.112 `peers`,
   seit 0.121 `dht`, seit 0.125 `relay.guests`, seit 0.126 die Grenzen der DHT, seit 0.142 `mainline`,
   seit 0.144 `appKeyFile` (235 Fälle für `node.json`, dazu 18 Inhalte der App-Key-Datei).
+- Erneuerung des `appKey` (`vectors/renewal.json`, erstellt, seit 0.154): 59 Zettel (14 gültig, 45 ungültig), 146 Schlüsselringe
+  mit 1870 Schritten (annehmen, erneuern, noch einmal signieren, was wann gilt, wer ausgeschlossen ist, Inhalt von
+  `renewals.key`), darunter 48 zufällige und die Versuche eines Diebs und zweier, die einander helfen, und 3 Mengen von Zetteln, die in jeder Reihenfolge dasselbe ergeben müssen. Die
+  Erwartungen berechnet ein eigenes Modell in Python (`vectors/renewal.py`). Zettel von Roots des Profils `pq` mit beiden
+  Signaturen: `vectors/renewal-pq.json` (17, davon 2 gültig).
 - Mainline-DHT (`vectors/mainline.json`, erstellt, seit 0.142): die Beispiele aus BEP 44 mit Ziel und Signatur,
   gültiges und ungültiges bencode, die 4 Anfragen und 41 Antworten (gültig, abgelehnt, keine), 6 Tagesschlüssel mit
   Ziel, 5 erzeugte Einträge (beide Profile, ohne Adresse, größte `seq`, 16 Adressen in der zweiten Größe) und 19 gelesene
@@ -6530,7 +6832,7 @@ Noch offen:
   Modell in Python (`vectors/mainline.py`).
 - Schemas (`vectors/schema.json`, erstellt): 76 Fälle (Schema als JSON, Wert als
   CBOR-Hex) mit erstem Verstoß (Pfad, Grund, Meldung) und die Beschreibungen der
-  31 Admin-Methoden (7.2, 9.3, 11.1). Seit 0.146 dazu Texte in mehreren Sprachen (7.2): `texts` (Wahl
+  33 Admin-Methoden (7.2, 9.3, 11.1). Seit 0.146 dazu Texte in mehreren Sprachen (7.2): `texts` (Wahl
   eines Textes), `answers` (ganze Antworten) und `asks` (Argumente von `$describe`).
 - Datenschutz: Widerrufseintrag mit `until`.
 - Audit-Log (`vectors/audit.json`, erstellt): `log-key`, Pseudonyme zweier Peers, 23
@@ -6646,6 +6948,26 @@ revocation-payload     = [root: root-id, seq: uint, revocation-id: bstr .size 64
 ; deterministisch codiert, seq und bis ≤ 2^53−1, unprotected Header leer (8.8)
 ; pq: Widerruf als COSE_Sign mit zwei Signaturen (Ed25519, ML-DSA-65)
 
+; Erneuerung des appKey (2.6), seit 0.154: signiert wie ein Widerruf, external_aad "alligator/2 renew", mit Token dazu das token-bundle; Zeiten in ms
+renewal-payload = [signer: root-id / peer-id, at: uint, keys: [1*16 renewal-key], marks: [*1000 renewal-mark]]
+renewal-key     = [key-id, seq: uint, from: uint]       ; der neueste zuerst
+renewal-mark    = [who: bstr .size 16, at: uint, how: 0..2]   ; aufsteigend nach who; 0 wieder zugelassen, 1 ausgeschlossen, abgeschrieben, 2 ausgeschlossen, eigenes Wort (seit 0.156)
+key-id          = bstr .size 16
+renewal-entry   = [note: bstr, token-result / null, root-pq-key: bstr .size 1952 / null]
+renewal-id      = bstr .size 16
+key-sync-args   = [[*16 renewal-id]]                    ; node.key.sync (94), seit 0.156; Ergebnis null
+renewal-path    = [*16 bstr .size 16]                   ; seit 0.156: auf wessen Wort sie gilt, als Hash wie who, der letzte zuerst; leer: der Signierende zählt selbst
+key-sync-item   = [*16 renewal-id] / [renewal-entry, [*16 appKey: tstr .size (1..256)], renewal-path]   ; das erste Item von B sind IDs
+renewals-file   = [1, start: key-id, [*16 [renewal-entry, renewal-path]], [* appKey: tstr .size (1..256)],
+                   [* [bstr .size 16, [*1000 [bstr .size 16, uint, own: bool]]]]]   ; renewals.key (11.4); zuletzt, auf wessen Wort (Hash wie who) wer in weggefallenen ausgeschlossen ist und wann, zusammen höchstens 16 000
+renewals-todo   = [1, guest: bool, [*1000 [peer-id, since: uint, state: 0..2]]]   ; renewals.todo (11.4), seit 0.156; ms; 0 wartet, 1 verlorenes Gerät, 2 ausgeschlossen
+admin-key-status = {"role": "leads" / "follows" / "right" / "alone",      ; admin.key.status (11.1), seit 0.156; alle Zeiten in ms
+                    "since": uint, "next": uint / null, "old": uint / null,  ; since 0: noch der erste Schlüssel
+                    "out": [* {"peer": peer-id / null, "time": uint}],       ; die jüngsten zuerst
+                    "waiting": [* {"peer": peer-id, "time": uint}],
+                    "renews": uint / null}                                   ; ab wann der Knoten für die Wartenden erneuert
+admin-key-renew = {? "fast": bool, ? "later": bool, ? "out": [*1000 peer-id], ? "back": [*1000 peer-id]}
+
 ticket-payload = [peer-id, [0*16 multiaddr], ? static-ek: kem-ek]   ; Text: "alg1" ‖ base32(cbor), deterministisch, ohne static-ek ≤ 1 KB (2)
 invite-payload = [[peer-id, [0*16 multiaddr]], code: bstr .size 16, expires: uint, flags: uint, ? net: tstr .size (1..256)]
                  ; Text: "ali1" ‖ base32(cbor), deterministisch, ≤ 1 KB, erzeugt ≤ 300 Zeichen; expires, flags ≤ 2^53−1 (2)
@@ -6735,7 +7057,7 @@ invites-accept-result = {"peer": peer-id, "root": root-id, "ref": bstr .size 16,
 invite-devices = [[* [peer-id, root-id, lost: bool, [* [op: 0..1, peer-id]]]],   ; op 0 Widerruf, 1 verloren
                   [* [contact: peer-id, lost: peer-id]]]                          ; noch zuzustellen
 invite-device-info = {"peer": peer-id, "root": root-id, "lost": bool, "waiting": uint}
-invites-lost-result = {"revoked": uint, "waiting": uint}
+invites-lost-result = {"revoked": uint, "waiting": uint, "renewed": bool}   ; renewed seit 0.156
 invite-pending = {"id": tstr, "peer": peer-id, "label": tstr / null, "groups": [* tstr],
                   "since": uint, ? "end": uint}   ; seit 0.85; ms; "end" nur mit live
 
@@ -6750,10 +7072,14 @@ privacy-export = {"peer-id": bstr, "tokens": [* token-bundle], "log": [* audit-e
                   "reports": [* {"to": peer-id, "about": peer-id,
                                  "kind": "revoke" / "lost" / "gone"}],
                   "from": [* {"ref": token-ref, "peer": peer-id, "time": uint,   ; Unix-Zeit in s
-                              "devices": [* peer-id], "lost": [* peer-id]}],
+                              "devices": [* peer-id], "lost": [* peer-id],
+                              "key": bool}],                               ; seit 0.156: er folgt ihm beim appKey (2.6)
                   "config": [* {"path": tstr, "value": tstr}],
                   "records": [? {"addresses": [* tstr], "time": uint, "until": uint}],   ; ms
                   "attempts": [? {"dial": uint, "punch": uint, "addresses": [* tstr]}],
+                  "renewals": [? {"out": bool / null, "time": uint / null,   ; seit 0.155 (2.6); ms
+                                  "waiting": uint / null,                  ; seit 0.156
+                                  "signed": [* uint], "passed": [* uint]}],
                   "revocations": uint,
                   ? "dht": [? {"address": tstr, "seen": uint}],     ; nur mit dht, seit 0.128
                   ? "dht-verify": [? {"until": uint / null, "failed": [* tstr]}]}   ; nur mit dht, seit 0.130; ms
@@ -6764,7 +7090,8 @@ privacy-delete = {"deleted": {"tokens": uint, "keys": uint, "invites": uint,   ;
                   "retained": {"log": uint, "log-until": uint / null, "revocations": uint,
                                "connections": uint,
                                "devices": 0..1, "reports": uint,    ; seit 0.130, nur gezählt
-                               "from": uint, "config": uint}}
+                               "from": uint, "config": uint,
+                               "renewals": 0..1}}                    ; seit 0.155
 
 ; Protokoll-Methoden (Abschnitt 7.1)
 goaway-args    = [? reason: uint]          ; $goaway (6.6), NOTIFY an 2^20; 0 Ende, 1 Leerlauf, 2 doppelt,

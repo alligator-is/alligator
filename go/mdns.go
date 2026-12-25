@@ -463,7 +463,9 @@ func isLoopbackAddr(a net.Addr) bool {
 
 // MDNSServeOptions: Bind only for testing (unicast on this address instead of multicast).
 type MDNSServeOptions struct {
-	KNet    []byte
+	// KNets: keys the node is found under at the moment: one, around a renewal of the appKey
+	// (2.6) both.
+	KNets   func() [][]byte
 	Peer    PeerID
 	TCPPort uint16
 	IPs     func() [][]byte
@@ -530,10 +532,13 @@ func ServeMDNS(o MDNSServeOptions) (*MDNSResponder, error) {
 			if count >= MDNSRepliesPerS {
 				continue
 			}
-			bid := BlindedID(o.KNet, o.Peer, MDNSDay(t.UnixMilli()))
-			if rep := MDNSReply(buf[:n], bid, o.TCPPort, o.IPs(), isLoopbackAddr(from)); rep != nil {
-				count++
-				r.out.WriteTo(rep, from)
+			for _, kNet := range o.KNets() {
+				bid := BlindedID(kNet, o.Peer, MDNSDay(t.UnixMilli()))
+				if rep := MDNSReply(buf[:n], bid, o.TCPPort, o.IPs(), isLoopbackAddr(from)); rep != nil {
+					count++
+					r.out.WriteTo(rep, from)
+					break
+				}
 			}
 		}
 	}()

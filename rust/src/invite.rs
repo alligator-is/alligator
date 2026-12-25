@@ -28,6 +28,9 @@ pub const INVITE_MUTUAL: u64 = 2;
 /// Bit `device`: the redeeming node becomes one of the inviting node's own devices;
 /// implies `mutual`.
 pub const INVITE_DEVICE: u64 = 4;
+/// Bit `guest`, only with `device`: the inviting node is a guest in the network itself and does
+/// not renew its key (2.6).
+pub const INVITE_GUEST: u64 = 8;
 /// Bound of expires and flags (exact as a number in JS).
 const MAX_INVITE_INT: u64 = (1 << 53) - 1;
 const MAX_INVITE_NET: usize = 256;

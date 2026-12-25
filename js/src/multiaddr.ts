@@ -1,7 +1,8 @@
 /**
  * Multiaddr (SPEC 2): binary a sequence of (varint code, value), as text `/name/value/…`.
- * Only the subset from Phase 4, the relay address (SPEC 12.3), WebSocket (SPEC 3.1) and the start
- * contacts of the own DHT; without a third-party library.
+ * Only the subset from Phase 4, the relay address (SPEC 12.3), WebSocket (SPEC 3.1), the start
+ * contacts of the own DHT and `/udp/<port>/quic-v1`, which is read but not dialed; without a
+ * third-party library.
  */
 import { alligatorError } from "./errors.ts";
 import { parsePeerId, parsePeerIdText, peerIdText } from "./identity.ts";
@@ -11,7 +12,7 @@ import type { Address } from "./transport.ts";
  * Codes of the multiaddr protocols this library knows, from the multicodec table
  * (`alg-relay` and `alg-dht` from the range for private use, SPEC 2).
  */
-export const MA = { ip4: 0x04, tcp: 0x06, ip6: 0x29, dns: 0x35, dns4: 0x36, dns6: 0x37, unix: 0x0190, "alg-relay": 0x300003, tls: 0x01c0, ws: 0x01dd, "http-path": 0x01e1, udp: 0x0111, "alg-dht": 0x300004 } as const;
+export const MA = { ip4: 0x04, tcp: 0x06, ip6: 0x29, dns: 0x35, dns4: 0x36, dns6: 0x37, unix: 0x0190, "alg-relay": 0x300003, tls: 0x01c0, ws: 0x01dd, "http-path": 0x01e1, udp: 0x0111, "alg-dht": 0x300004, "quic-v1": 0x01cd } as const;
 /** Name of a known multiaddr protocol, e.g. `ip4` or `tcp`. */
 export type MaName = keyof typeof MA;
 
@@ -23,7 +24,7 @@ const MAX_HTTP_PATH_LEN = 256;
 export const HAPPY_EYEBALLS_MS = 250;
 
 /** Fixed length of the value in bytes, -1 = with length prefix. */
-const SIZE: Record<MaName, number> = { ip4: 4, tcp: 2, ip6: 16, dns: -1, dns4: -1, dns6: -1, unix: -1, "alg-relay": -1, tls: 0, ws: 0, "http-path": -1, udp: 2, "alg-dht": -1 };
+const SIZE: Record<MaName, number> = { ip4: 4, tcp: 2, ip6: 16, dns: -1, dns4: -1, dns6: -1, unix: -1, "alg-relay": -1, tls: 0, ws: 0, "http-path": -1, udp: 2, "alg-dht": -1, "quic-v1": 0 };
 const BY_CODE = new Map<number, MaName>(Object.entries(MA).map(([n, c]) => [c, n as MaName]));
 
 const maError = (m: string) => alligatorError("multiaddr", `invalid multiaddr: ${m}`);
@@ -84,15 +85,23 @@ export function multiaddrComponents(b: Uint8Array): MaComponent[] {
 
 /**
  * Checks an address under which a peer names itself, in records, tickets and invitations: a
- * multiaddr without `udp` and `alg-dht`, which only name start contacts of the DHT.
+ * multiaddr without `alg-dht` and with `udp` only directly before `quic-v1`; the others only name
+ * start contacts of the DHT.
  */
 export function checkPeerAddr(b: Uint8Array): void {
-	for (const { name } of multiaddrComponents(b)) if (name === "udp" || name === "alg-dht") throw maError(`${name} is not an address of a peer`);
+	const names = multiaddrComponents(b).map((c) => c.name);
+	names.forEach((name, i) => {
+		if (name === "alg-dht" || (name === "udp" && names[i + 1] !== "quic-v1")) throw maError(`${name} is not an address of a peer`);
+	});
 }
+
+/** Whether a multiaddr names `quic-v1`: valid for others (SPEC 2), but this library cannot listen there. */
+export const isQuicAddr = (b: Uint8Array): boolean => multiaddrComponents(b).some((c) => c.name === "quic-v1");
 
 /**
  * tls only directly after tcp and before ws, ws only directly after tcp or tls, http-path only
- * directly after ws, each at most once; alg-dht only directly after udp and at the end (SPEC 2).
+ * directly after ws, each at most once; alg-dht only directly after udp and at the end; quic-v1
+ * only directly after udp, and after it at most one alg-relay (SPEC 2).
  */
 function checkOrder(before: MaComponent[], name: MaName): void {
 	const prev = before.at(-1)?.name;
@@ -102,7 +111,8 @@ function checkOrder(before: MaComponent[], name: MaName): void {
 	if (name === "tls" && prev !== "tcp") throw maError("tls only directly after tcp");
 	if (name === "ws" && prev !== "tcp" && prev !== "tls") throw maError("ws only directly after tcp or tls");
 	if (name === "http-path" && prev !== "ws") throw maError("http-path only directly after ws");
-	if (name === "alg-dht" && prev !== "udp") throw maError("alg-dht only directly after udp");
+	if ((name === "alg-dht" || name === "quic-v1") && prev !== "udp") throw maError(`${name} only directly after udp`);
+	if (before.some((c) => c.name === "quic-v1") && !(prev === "quic-v1" && name === "alg-relay")) throw maError("after quic-v1 only alg-relay");
 }
 
 /** 1 to 256 bytes of `A–Z a–z 0–9 - . _ ~ /`, no `/` at the start or end, no `//`, no segments `.` and `..` (SPEC 2). */
@@ -177,6 +187,7 @@ export function multiaddrText(b: Uint8Array): string {
 				break;
 			case "tls":
 			case "ws":
+			case "quic-v1":
 				break; // no value
 			case "http-path":
 				s += "/" + latin(c.value).replaceAll("/", "%2F");
@@ -424,6 +435,17 @@ export function relayBase(b: Uint8Array): { base: Uint8Array; relay: Uint8Array 
 		return { base, relay: cs.at(-1)!.value };
 	} catch {
 		return undefined;
+	}
+}
+
+/** Why an address cannot be dialed, neither directly nor over a relay; `undefined` if it can. */
+export function dialFault(b: Uint8Array): unknown {
+	if (isWebSocket(b) || relayBase(b)) return undefined;
+	try {
+		dialTarget(b);
+		return undefined;
+	} catch (e) {
+		return e;
 	}
 }
 

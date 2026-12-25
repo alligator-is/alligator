@@ -4088,7 +4088,7 @@ Vektoren `vectors/dht.json`: 6 Ableitungen, 7 Einträge, 27 gelesene Einträge m
 | DB18 | `admin.config.get` zeigt `dht` mit `on`; in `node.json` ist `on` unbekannt. Wer die Ausgabe hineinkopiert, bekommt einen Fehler mit Pfad. | So lassen: `on` neben `true`/`false` wäre doppelt. In 11.4 steht es. |
 | DB19 | `"mode": "server"` mit leerem `listen` und ohne `port` ist gültig, hat aber weder Port noch IP. | Beim Start ein Fehler, der beides nennt. **Erledigt mit 4d.3** (DU3). |
 | DB20 | In 768 Byte passen im Profil `pq` 7 Relay-Adressen, mehr als die 4 aus `relay.use`. | Die Grenze reicht. |
-| DB21 | Records und Tickets lehnen `udp` ab, weil dort nur wählbare Adressen stehen sollen. | Kommt QUIC (Phase 7), muss `/udp/…/quic-v1` wieder erlaubt werden; bis dahin lehnen ältere Knoten einen solchen Record ganz ab. In Phase 7 einplanen. |
+| DB21 | Records und Tickets lehnen `udp` ab, weil dort nur wählbare Adressen stehen sollen. | Kommt QUIC (Phase 7), muss `/udp/…/quic-v1` wieder erlaubt werden; bis dahin lehnen ältere Knoten einen solchen Record ganz ab. In Phase 7 einplanen. **Erledigt mit QU4.1 (SPEC 0.157).** |
 | DB22 | Die 23 neuen Fälle für `dht` standen nur in `config.json`, nicht in `js/examples/config-vectors.ts`, das die Datei erzeugt. Beim nächsten Erzeugen wären sie still weggefallen (gefunden beim Zusammenführen). | Nachgetragen; Datei und Programm stimmen wieder überein. |
 
 Erledigt 4d.2 (2026-12-23, SPEC 0.122): Routing-Tabelle und Speicher als reine Funktionen in allen drei Sprachen: `js/src/dht-table.ts` und `dht-store.ts`, `go/dht_table.go` und `dht_store.go`, `rust/src/dht_table.rs` und `dht_store.rs`. Sie senden nichts und kennen weder Uhr noch Zufall. Die Tabelle gibt zurück, wen der Knoten als Nächstes mit `ping` fragen soll: `dhtCandidate` (jemand wurde genannt), `dhtAnswered` (hat signiert geantwortet), `dhtFailed` (Frist vorbei), `dhtRemove`; dazu `dhtNearest` und `dhtCloserCount`. Der Speicher hat `dhtStorePut`, `dhtStoreGet` und `dhtStoreSweep`; ob die Signatur stimmt, sagt ihm eine Funktion des Aufrufers. Die Länge der IDs ist die der eigenen ID (32 Byte, für Mainline 20). Vektoren `vectors/dht-table.json`: 49 Folgen mit 1863 Ereignissen, berechnet von einem eigenen Modell (`dht-table.py`), das anders gebaut ist als die drei Umsetzungen. Gegenprobe: 28 absichtlich eingebaute Fehler in TypeScript fielen alle auf, die unveränderte Kopie lief durch. **Der Knoten startet die DHT noch nicht.**
@@ -5962,6 +5962,8 @@ Andere Protokolle über UDP (Fragen des Nutzers, 2026-12-23; nach Kenntnisstand,
 | UDX (Holepunch) | Mehrere Streams, ohne eigene Verschlüsselung, also mit Noise nur einmal verschlüsselt. Aber kein Standard, nicht im Browser, Bibliothek vor allem in C mit Anbindung für Node.js. Für Rust gibt es `udx` 0.2.0 (Übertragung der C-Bibliothek, Pflege unklar), für Go nichts gefunden (nachgesehen 2026-12-24). Auch hier hält ein verlorenes Paket seinen Stream auf. |
 | µTP | Für Downloads im Hintergrund gebaut, weicht anderem Verkehr aus; ein Stream je Verbindung, keine Verschlüsselung. |
 | KCP | Wenig Verzögerung: schickt Verlorenes sehr früh noch einmal und braucht dafür mehr Bandbreite. Ein Stream, in der Grundform weder Verschlüsselung noch Verbindungsaufbau, nicht im Browser. Höchstens für Spiele oder Live-Steuerung. |
+| ENet | Für Spiele: zuverlässige und unzuverlässige Kanäle über eine Verbindung. Die Kanäle sind beim Aufbau fest, nicht einer je Aufruf wie bei QUIC. Eine C-Bibliothek, keine Verschlüsselung, nicht im Browser. |
+| RakNet | Für Spiele, C++. Das Repository ist archiviert, die letzte Änderung ist von 2021 (nachgesehen 2026-12-25). |
 | SCTP über DTLS (WebRTC) | Browser können damit direkt miteinander sprechen. Aufwendiger Aufbau (ICE, SDP), wieder doppelt verschlüsselt. Nur erwägen, wenn Browser zu Browser gefragt ist. |
 | WireGuard | Kein Transport für Aufrufe, sondern ein VPN zwischen Rechnern (ebenfalls Noise IK). Braucht Rechte am System, überträgt nur Pakete ohne Streams, nicht im Browser. Darunter benutzen lässt es sich schon heute: die private Adresse als `/ip4/…/tcp/…` eintragen. |
 
@@ -6722,6 +6724,36 @@ QUIC-Stream hält ein verlorenes Paket alles dahinter auf, hier käme einfach da
 Programme sehen davon nur zwei Arten: Aufrufe und Streams wie heute, dazu Datagramme an einem Aufruf. Was darunter
 läuft, entscheidet die Verbindung.
 
+**Erweiterung: auch kleine Aufrufe** (Frage des Nutzers 2026-12-25 nach einem minimalen eigenen Protokoll über UDP; **bleibt eine
+Idee**, nicht gebaut und auch nicht im Versuch zu QUIC und UDX gemessen):
+
+- Aufrufe, deren Frage und Antwort je in ein Paket passen (rund 1200 Byte), könnten über denselben Kanal gehen, mit eigener
+  Wiederholung. Alles Größere und jeder zuverlässige Stream bleibt auf der normalen Verbindung.
+- Gewinn nur bei Paketverlust, weil TCP lange wartet, bis es wiederholt; ohne Verlust braucht jeder Aufruf überall einmal hin und zurück.
+- Es ginge auch in Node.js, ohne QUIC, ohne C-Code und ohne fremde Pakete.
+- Eine wiederholte Frage darf einen Aufruf nicht zweimal ausführen: Der Empfänger merkt sich die Nummern und schickt die alte
+  Antwort noch einmal.
+
+**Oder ganz über UDP** (Wunsch des Nutzers 2026-12-25: „wie QUIC“, aber klein und über `dgram`): Noise direkt über UDP ohne TCP davor,
+ein Stream je Aufruf, nur fehlende Pakete wiederholen, eine einfache bekannte Tempo-Regelung, sonst TCP. Das wäre das eigene
+zuverlässige Protokoll, das die Tabelle oben ablehnt. Der Versuch mit UDX ist fertig und UDX verworfen; der große Gewinn bei
+Paketverlust kam von **BBR**, der Art, das Tempo zu bestimmen (QU4t). **Entscheid des Nutzers 2026-12-25:** ein eigenes Protokoll mit BBR
+als Versuch in TypeScript bauen und messen, in `interop/`, ohne fremde Pakete (Abschnitt QU5). Dazu die Regeln von **KCP** (früh und oft
+wiederholen) als weitere Einstellung im selben Protokoll, und zum Vergleich das Paket `kcpjs` 1.0.13 (MIT, eine Übertragung von `kcp-go`
+nach JavaScript; vom Nutzer nur für den Versuch erlaubt). Danach entscheidet der Nutzer, ob es gebaut wird und ob es QUIC ersetzt.
+
+Kurz gemessen in Node.js 24.19 unter Windows, über `127.0.0.1`, ohne Verschlüsselung und ohne Verlust, ein Durchgang; andere Bauten
+können daneben gelaufen sein:
+
+| | TCP | `dgram` |
+|---|---|---|
+| ein Aufruf nach dem anderen, Median / p99 | 41 / 164 µs | 43 / 168 µs |
+| 64 Aufrufe zugleich, je Sekunde | 74 500 | 63 100 |
+| Daten (Pakete zu 1200 Byte, Fenster 128 / 512) | 3,7 Gbit/s | 0,67 / 0,76 Gbit/s |
+
+UDP allein ist in Node.js also nicht schneller, bei großen Daten bremst das einzelne Senden jedes Pakets. Ein Gewinn ist nur bei
+Paketverlust und beim Verbinden zu erwarten (wohl zwei Umläufe bis zur ersten Antwort statt drei); beides ist nicht gemessen.
+
 **Vor einer Entscheidung klären:**
 
 - Reichen Datagramme in QUIC (RFC 9221)? Die gibt es mit Phase 7 ohnehin, dann aber mit TLS und nicht in jeder Sprache
@@ -6754,35 +6786,192 @@ zugleich über dieselbe Verbindung. „Zuverlässig“ ist wie heute, „schnell
 
 Neue Pakete (QUIC in Go und Rust) erst nach Rückfrage beim Nutzer (A.3).
 
-### GS Gruppenschlüssel, der sich selbst erneuert (angenommen 2026-12-24, eigene Phase nach der Alpha)
+### GS Gruppenschlüssel, der sich selbst erneuert (entschieden 2026-12-25)
 
 **Entscheid des Nutzers 2026-12-24:** Er wird gebaut, nach der ersten Alpha. In AK stand er zuerst als zu
 aufwendig unter den Alternativen. Verbreitet sich aber eine App mit vielen Benutzern, z. B. eine für
 Teams, kommen und gehen dort ständig Leute, und niemand wechselt den `appKey` jedes Mal von Hand auf
-allen Geräten.
+allen Geräten. **2026-12-25:** Alle sechs Empfehlungen angenommen, auch das automatische Verteilen. Vorrang hat
+der Schutz: Ist unklar, ob jemand den neuen Schlüssel bekommen darf, bekommt er ihn nicht.
 
-**Was er bringt:** Wer gegangen ist oder sein Gerät verloren hat, findet die Knoten von selbst nicht mehr
+**Was er bringt:** Wer gegangen ist oder sein Gerät verloren hat, findet die Knoten nicht mehr von selbst
 und sieht nicht mehr, wann sie laufen. Aufrufen kann er schon heute nichts mehr, sobald sein Token
-widerrufen ist. Bis dahin hilft ein eigenes Netz je Firma oder Team: Ein Wechsel trifft dann nur wenige
-Geräte.
+widerrufen ist.
 
-**Baut auf** AK (`appKeyFile`: der Schlüssel steht in einer eigenen Datei) und OF4 (alter und neuer
-Schlüssel gelten eine Zeit lang nebeneinander).
+**Was er nicht bringt:** Kennt der Ausgeschlossene eine Adresse, sieht er weiter, ob dort etwas lauscht. Wer im
+Netz ist, kann ihm den neuen Schlüssel geben. In Netzen mit festen Adressen, ohne mDNS, pkarr und DHT, bringt
+er fast nichts.
 
-**Vor dem Bau zu entscheiden** (mit dem Nutzer, erst nach der Alpha):
+**Festlegungen (Vorschlag vom Nutzer angenommen 2026-12-25):**
 
-| Nr. | Frage |
-|---|---|
-| GS1 | Wer darf erneuern: nur der Root, eine Gruppe oder jedes eigene Gerät? |
-| GS2 | Wann: nur wenn jemand ausgeschlossen wird, oder auch in festen Abständen? |
-| GS3 | Wie lange gilt der alte Schlüssel daneben weiter? |
-| GS4 | Wie kommt ein Gerät wieder hinein, das länger weg war als diese Zeit? |
-| GS5 | Welcher Schlüssel gilt, wenn zwei zugleich erneuern oder das Netz gerade geteilt ist? |
-| GS6 | Eigenes Verfahren oder ein vorhandenes für Gruppen (z. B. MLS, RFC 9420)? Neue Pakete nur nach Rückfrage (A.3). |
+| Nr. | Frage | Festlegung |
+|---|---|---|
+| GS1 | Wer darf erneuern? | Ein Root ohne Bereich, jedes eigene Gerät (außer verlorene) und wem ein solcher Root das Recht `node.key.renew` gibt, z. B. einem Server. Ein Knoten ohne eigenen Root, also ein Gast, folgt dem Knoten, der ihn eingeladen hat, und dessen Geräten. |
+| GS2 | Wann? | Beim Ausschließen und von Hand; von selbst höchstens einmal in 7 Tagen, die Ausschlüsse dazwischen werden gesammelt. Keine festen Abstände. |
+| GS3 | Wie lange gilt der alte? | 7 Tage verteilen, alles läuft dabei noch mit dem alten. Dann wechseln alle zum selben Zeitpunkt. Danach öffnet der alte noch 90 Tage nur den Handshake, gesucht wird mit ihm nicht mehr. Bei Diebstahl: Wechsel nach 1 Stunde. |
+| GS4 | Lange weg? | Bis zum Ende dieser 90 Tage: an einer bekannten Adresse melden, gültiges Token zeigen, neuen Schlüssel bekommen. Tokens sollen auch höchstens 90 Tage gelten. Sonst eine neue Einladung oder die Datei. |
+| GS5 | Zwei zugleich? | Die neueste zählt (`seq` als Zeit wie beim Adress-Record); Ausschlüsse aus allen gelten zusammen. Kannte der Gewinner einen Ausschluss nicht, erneuert der Knoten mit dem Recht dazu noch einmal. |
+| GS6 | MLS? | Nein. MLS braucht eine Reihenfolge aller Änderungen für alle und neue Pakete in drei Sprachen. Ein zufälliger neuer `appKey` mit signiertem Zettel, übergeben über bestehende Verbindungen; Signaturen wie beim Widerruf (8.8), keine eigene Kryptografie, kein neues Paket. |
 
-**Umfang (grobe Schätzung):** 5 bis 6 Schritte: Regeln in der SPEC, TS, Go und Rust mit Vektoren, Befehl,
-App, Tests mit Geräten, die lange weg waren. Vor der Freigabe eine Prüfung von außen, wie bei Biscuit,
-Post-Quanten und Noise.
+**Entwurf:**
+
+| Nr. | Thema | Festlegung |
+|---|---|---|
+| GS7 | Zettel | Signiert `[signer, at, Schlüssel, Ausgeschlossene]`. Er nennt **alle** Schlüssel, die noch gelten, nur mit ihrem Hash, je mit Entstehung und Zeitpunkt des Wechsels, und alle Ausgeschlossenen des letzten Jahres. So genügt der neueste Zettel allein, auch wer mehrere verpasst hat, braucht keine Kette. Der Schlüssel selbst steht nie darin, er reist daneben. |
+| GS8 | Ausgeschlossene | Nur als Hash: Wer die Peer-ID nicht schon kennt, erfährt nicht, wer gegangen ist. Der Hash hängt nicht am neuen Schlüssel, sonst müsste jeder Zettel die Peer-IDs aller Ausgeschlossenen neu kennen. |
+| GS9 | Ring | Reine Funktion aus Startschlüssel, Zetteln und Zeit: Welcher Schlüssel gilt, welche öffnen noch den Handshake, wer ist ausgeschlossen. Die Reihenfolge, in der Zettel ankommen, ändert nichts. Gemeinsame Vektoren für alle drei Sprachen. |
+| GS10 | Datei | `renewals.key` neben `node.json`, `0600`. `app.key` bleibt, wie sie ist (sie ist oft nur lesbar). Der Name passt auf `*.key` in `.gitignore` und `.dockerignore` bestehender Projekte. |
+| GS11 | Handshake | Der `appKey` geht nur in den Hash, nicht in den Schlüssel: Nach einer DH-Operation prüft der Knoten jeden weiteren mit Hash und AEAD. Gemessen (i7-12700H): TS 8 µs statt 907 µs, Go 0,4 µs statt 64 µs. `flynn/noise` und `snow` geben den Zwischenstand nicht heraus; dort rechnet der Knoten `es` vorher selbst, das kostet bei gültigen Verbindungen eine DH-Operation mehr, bei falschen keine. Das einheitliche Scheitern bleibt. |
+| GS12 | Wählen | Bis zum Wechsel mit dem alten, danach mit dem neuen: Bis dahin nehmen alle den alten an. Scheitert es danach still, versucht der Knoten ältere, die noch gelten, höchstens 2. |
+| GS13 | Übergabe | Ein Aufruf für beide Richtungen: `node.key.sync` (zuerst waren `node.key.get` und `node.key.put` geplant, siehe GS31). Den Schlüssel bekommt nur, wer nicht ausgeschlossen ist und jetzt ein gültiges Token zeigt, ein eigenes Gerät ist oder in der eigenen `node.json` steht. „Zugelassen“ (8.10) genügt nicht: Das bleibt ein Peer auch nach einem Widerruf. |
+| GS14 | Ausgeschlossene hinaus | Kommt ein Zettel an, schließt der Knoten offene Verbindungen Ausgeschlossener und nimmt keine neuen an. |
+| GS15 | Mit altem Schlüssel | Wer nach dem Wechsel noch mit dem alten kommt, ist nie Gast eines Relays (12.3), und für ihn gilt der geschlossene Modus. |
+| GS16 | pkarr | Der Name am Relay war der offene Schlüssel des Peers: Wer die Peer-ID kannte, sah auch ohne `appKey`, wann der Knoten veröffentlicht. Neu ein Schlüssel, der täglich wechselt, wie in 2.5. |
+| GS17 | DHT | `k_dht` und die Knoten-IDs hängen am Schlüssel. Rund um den Wechsel laufen zwei Tabellen auf demselben UDP-Port; die Kontakte der alten sind die Startkontakte der neuen. |
+
+| Schritt | Inhalt | Prüfung |
+|---|---|---|
+| GS.1 ✅ | Zettel, Ring und Datei als reine Funktionen (GS7 bis GS10), SPEC 2.6 | Vektoren in drei Sprachen; gefälscht, verändert, falscher Schlüssel, aus der Zukunft, jede Reihenfolge |
+| GS.2 ✅ | Handshake mit mehreren Schlüsseln, Wählen, Einladungen, mDNS, pkarr (GS11, GS12, GS15, GS16) | Alt gegen neu vor, bei und nach dem Wechsel; nach 90 Tagen scheitert der alte wie jeder falsche |
+| GS.3 ✅ | Eigene DHT und Mainline (GS17) | Suchen vor, bei und nach dem Wechsel; wer nur den alten hat, findet nichts mehr |
+| GS.4 ✅ | Befehl: im Projekt erneuern und die Datei verteilen. Damit ist OF4 erledigt | Ein Projekt mit mehreren Services wechselt ohne Unterbrechung |
+| GS.5 ✅ | Übergabe über Verbindungen (GS1, GS13, GS14) | Angriffe: Ausgeschlossener fragt, widerrufenes und abgelaufenes Token, Zettel ohne Recht, verlorenes Gerät erneuert |
+| GS.6 ✅ | Knoten erneuern selbst: verlorenes Gerät, Server mit dem Recht (GS2, GS5) | Zwei zugleich, geteiltes Netz, viele Ausschlüsse in einer Woche |
+| GS.7 ✅ | App: Anzeige, Erneuern, Frage bei „Gerät verloren“ | Abnahme der App |
+| GS.8 ✅ | Geräte, die lange weg waren, in allen drei Sprachen miteinander; Anleitungen | `interop/`, jeder Befehl wirklich gelaufen |
+
+Vor der Beta gehört GS zur Prüfung von außen, wie Biscuit, Post-Quanten und Noise.
+
+Erledigt GS.1 (2026-12-25, SPEC 0.154): Zettel, Schlüsselring und `renewals.key` als reine Funktionen (`renewals.ts`,
+`renewals.go`, `renewals.rs`), SPEC 2.6. Kein Knoten benutzt sie schon, das kommt mit GS.2. Die Vektoren in
+`vectors/renewal.json` kommen aus einem eigenen Modell in Python (`renewal.py`), das keinen Code mit den Umsetzungen teilt: 51 Zettel
+(39 davon ungültig), 55 Ringe mit 923 Schritten und drei Gruppen von Zetteln in jeder Reihenfolge. Alle drei Sprachen stimmen damit
+überein. Dazu 17 Fälle mit Roots des Profils `pq` (`renewal-pq.json`).
+
+| Nr. | Befund | Lösung |
+|---|---|---|
+| GS18 | Eine Kette aus Zetteln („ersetzt Schlüssel X“) bricht, sobald ein Gerät ein Glied verpasst. | Jeder Zettel sagt den ganzen Stand (GS7). Verbunden ist er mit dem Netz, wenn der Knoten irgendeinen der genannten Schlüssel hat. |
+| GS19 | Läuft das Token des Signierenden ab, kann ein neues Gerät den Zettel nicht mehr prüfen. | Derselbe Stand lässt sich mit neuer Zeit noch einmal signieren, ohne neuen Schlüssel. |
+| GS20 | Tauscht jemand den `appKey` in `node.json` von Hand, gehört `renewals.key` zu einem anderen Netz. | Die Datei nennt den Schlüssel, für den sie gilt. Passt er nicht, zählt sie nicht. Eine kaputte Datei stoppt den Start, sonst gäbe sich der Knoten wieder unter dem alten Schlüssel bekannt. Darum liegt die neue Fassung ganz auf der Platte, bevor sie die alte ersetzt. |
+| GS21 | Token und ML-DSA-Schlüssel reisen neben dem Zettel. Braucht der Signierende sie nicht, prüft sie niemand: Wer einen echten Zettel weitergibt, könnte 1 MB Beliebiges anhängen, und jeder Knoten behielte es. | Was nicht dazugehört, macht den Zettel ungültig. Die Längen von Schlüssel und Signatur prüft der Knoten vor der Rechnung. |
+
+Erledigt GS.2 und GS.3 (2026-12-25, SPEC 0.155): Ein Knoten liest `renewals.key` und benutzt rund um den Wechsel beide
+Schlüssel: im Handshake, beim Wählen, in mDNS, pkarr, beiden DHTs und Einladungen. Verteilt wird noch nichts, die
+Datei muss schon da sein. Ein laufender Knoten liest eine neuere von selbst (`key-watch`), ohne Neustart. Alte und neue
+Knoten verstehen einander weiter, finden sich aber nicht mehr über pkarr (neuer Name, GS16). Das Relay von pkarr
+braucht nichts Neues.
+
+| Nr. | Befund | Lösung |
+|---|---|---|
+| GS22 | Nähme pkarr denselben Schlüssel des Tages wie Mainline, könnte jeder, der dort Einträge sammelt, das Relay danach fragen, und umgekehrt. | Eigene Bezeichnung in der Ableitung (`"pkarr blind"`): Niemand sieht, dass beide zusammengehören. |
+| GS23 | Die Länge eines pkarr-Pakets verriet, wie viele Adressen ein Knoten hat und ob er Relays benutzt. | Aufgefüllt auf 512 oder 995 Byte, wie bei Mainline. |
+| GS24 | `renewals.key` sagt über einen Peer etwas aus: ob und wann er ausgeschlossen wurde, und wann er selbst erneuert hat. | Steht in der Auskunft (13.4). Beim Löschen bleibt es und wird genannt: Ohne den Eintrag käme der Ausgeschlossene zurück. |
+| GS25 | Wer nur den alten Schlüssel hat, bekäme im offenen Modus und als Gast eines Relays weiter alles, was ein Fremder bekommt. | Für ihn gilt der geschlossene Modus, Gast wird er nie. Mit einem gültigen Token darf er alles wie vorher. |
+| GS26 | Hole Punching wählt nach Uhr, ein zweiter Versuch mit einem älteren Schlüssel käme zu spät. | Nur mit dem aktiven; sonst bleibt die Verbindung am Relay, bis beide denselben haben. |
+| GS27 | In der neuen Tabelle der DHT kennt ein Knoten am Anfang niemanden, und `bootstrap` nennt oft nur einen. | Alle Kontakte der alten bekommen eine Anfrage unter dem neuen Schlüssel. Wer ihn noch nicht hat, kann sie nicht lesen; er meldet sich selbst, sobald er ihn hat. |
+| GS28 | Prüft ein Knoten Kontakte mit `verify`, müsste er rund um den Wechsel jeden zweimal prüfen. | Ein gezeigtes Token gilt für beide Tabellen, denn es hängt am Peer, nicht am Schlüssel. |
+| GS45 | Wurde `renewals.key` genau zwischen Laden und Beginn des Nachsehens ersetzt, blieb das bis zur nächsten Änderung unbemerkt, auch ein Ausschluss. Gefunden beim Übertragen nach Rust. | Der erste Blick liest die Datei immer noch einmal, in allen drei Sprachen mit Test. |
+| GS46 | Der Befehl nahm für einen Knoten auf demselben Rechner den `appKey` aus `node.json` und käme 90 Tage nach dem Wechsel nicht mehr zu ihm. | Er nimmt den, der gerade gilt, aus `renewals.key` daneben. |
+| GS47 | Ein Handshake in Rust hat ein neues Feld `net` (alle gültigen Schlüssel); in Go und TypeScript darf es fehlen. | `alligator new` schreibt es schon in den Test eines Service. Die Rust-Anleitung ist an `2.0.0-alpha.1` gebunden und bekommt die Zeile `net: None,` mit der nächsten Version. |
+
+Erledigt GS.4 (2026-12-25): `alligator network renew` macht in einem Projekt den neuen Schlüssel und legt ihn zu jedem Service. Damit
+ist OF4 erledigt. Auf der Leitung ändert sich nichts. Tests mit einem Projekt aus zwei Services: ausschließen und wieder zulassen, ein Service, der
+mehr weiß als das Netz, ein neuer Service nach dem Wechsel, falscher Root, kaputte Datei; die Ausgabe zeigt nie einen Schlüssel.
+
+| Nr. | Befund | Lösung |
+|---|---|---|
+| GS29 | `alligator deny` nimmt nur das Recht. Finden kann der Aufrufer die Knoten weiter. | `deny` sagt das am Ende und nennt den Befehl mit `--exclude`. Von selbst erneuert es nicht: Oft soll ein Service nur eine Methode nicht mehr aufrufen, bleibt aber im Netz. |
+| GS30 | Ein laufender Service kann mehr wissen als das Projekt, z. B. von einer Erneuerung auf einem Server. | Der Befehl zählt vorher alle Dateien des Netzes zusammen (2.6). |
+
+Erledigt GS.5 und GS.6 (2026-12-25, SPEC 0.156): Neue Schlüssel gehen von selbst über bestehende Verbindungen (`node.key.sync`), und ein Knoten
+erneuert selbst, wenn ein eigenes Gerät verloren ist oder jemand ausgeschlossen werden soll (`admin.key.renew`). Alte und neue Knoten verstehen einander weiter: Wer
+die Methode nicht kennt, wird nicht gefragt und braucht die Datei. In einem Netz, das nie erneuert hat, geht dafür nichts über die Leitung.
+Die Angriffe sind Tests in allen drei Sprachen: Ein Ausgeschlossener fragt; ein Token ist abgelaufen oder widerrufen, die Verbindung aber noch offen; ein
+Token gilt für etwas anderes; ein Zettel ohne Recht, verändert, aus der Zukunft, aus einem anderen Netz oder mit falschem Schlüssel; jemand überflutet den Aufruf;
+ein verlorenes Gerät erneuert; ein Dieb sperrt die Geräte des Besitzers aus; er lässt sich im Voraus wieder zu, auch mit einem fremden Schlüssel, über einen ehrlichen Knoten und in dessen eigener neuer Erneuerung; zwei gestohlene Geräte lassen einander zu; ein Dieb überflutet die anderen mit Erneuerungen oder mit erfundenen Ausschlüssen; ein Freund will die Geräte seines Gastes ausschließen; zwei erneuern zugleich.
+
+| Nr. | Befund | Lösung |
+|---|---|---|
+| GS31 | Zwei Methoden, `get` und `put`, brauchen zwei Aufrufe und einen Rückruf. Den Rückruf nähme die andere Seite erst nach der Zulassung an, und ein Server käme zu seinen Clients nie durch. | Ein Aufruf in beide Richtungen, gestellt von dem, der gewählt hat. |
+| GS32 | Ein Server zeigt seinem Client oft kein Token. Der Client dürfte ihm den Schlüssel dann nie geben und seinen Aufruf nicht annehmen. | Wen die eigene `node.json` nennt, der bekommt ihn. Und wen der Knoten selbst gewählt hat, der darf `node.key.sync` ohne Zulassung aufrufen. |
+| GS33 | Die ID der Methode steht im Manifest, das ein Client nicht zeigt. | Feste ID 94, und zwei Bits im HELLO sagen, ob der andere sie kennt und ob er Erneuerungen hat. |
+| GS34 | Folgte ein Knoten jedem, der ihn eingeladen hat, könnten zwei Freunde, die sich gegenseitig einladen, einander die Geräte ausschließen. | Er folgt nur dem, durch den er ins Netz kam. Der Gründer folgt niemandem. |
+| GS35 | Auch dieser Knoten könnte einen Gast von dessen eigenen Geräten trennen. | So eine Erneuerung gilt beim Gast nur mit der Unterschrift eines seiner Geräte. Den Gast selbst ausschließen kann er trotzdem: überall sonst. |
+| GS36 | Soll ein Widerruf den Peer auch aus dem Netz ausschließen? Der Knoten weiß nicht, ob er bei einem anderen noch ein gültiges Token hat. | Nein. Ausgeschlossen wird nur ausdrücklich oder mit einem verlorenen Gerät. |
+| GS37 | Im Zettel steht nur ein Hash. Der Betreiber sähe nicht, wen er ausgeschlossen hat. | Der Knoten, der ausschließt, merkt sich die Peer-ID in `renewals.todo`, höchstens 365 Tage; sie steht in der Auskunft (13.4). |
+| GS38 | Alle eigenen Geräte hören zugleich vom Verlust und erneuerten alle. | Wo er gemeldet wird, sofort; die anderen warten einen zufälligen Teil von 10 min und lassen es, wenn sie davon hören. |
+| GS39 | Verlängert jeder Knoten seine Unterschrift, sobald ein alter Zettel irgendetwas sagt, das nicht mehr zählt, hört das nie auf: Einträge älter als 365 Tage kommen in keinen neuen Zettel. | Er signiert nur, wenn den Zetteln, die noch zählen, etwas fehlt, was er selbst sagen würde. |
+| GS40 | Eine Erneuerung nach Diebstahl kann von zwei Geräten kommen: vom Besitzer und vom Dieb. | Wer zuerst meldet, gewinnt, wie bisher (EL25). Meldet der Besitzer, lässt sein Knoten die eigenen Geräte im selben Zug wieder zu. |
+| GS41 | Nach etwa 30 Erneuerungen in einer Woche stünde der gerade gültige Schlüssel in keinem Zettel mehr, und alle wechselten sofort. | Er steht immer darin, dafür fällt ein kommender weg. Von Hand geht es bei mehr als 14 Schlüsseln, die noch nicht gelten, nicht weiter: `429`. |
+| GS42 | `admin.key.status` nannte unter `next` den ältesten der neuen Schlüssel. Nach einem Verlust gilt aber der neueste zuerst. Gefunden hat es der Test über drei Knoten (`interop/keys.ts`). | Der früheste zählt, wie im Schlüsselring selbst. |
+| GS44 | Wer nur aufruft und keinen Knoten hat, z. B. der Befehl mit einem entfernten Ziel, hörte nichts vom neuen Schlüssel und kam 90 Tage nach dem Wechsel nicht mehr herein. | `learnKeys` in allen drei Sprachen: fragt mit demselben Aufruf, nimmt nur und gibt nichts, und gilt nur für dieses Ziel. Der Befehl merkt es sich in `admin.target.json`. Im Browser nicht: Dort kommt der `appKey` mit der Seite, der Server gibt den gültigen heraus. |
+| GS43 | Bit 5 macht das HELLO ein Byte länger, auch ab Metadaten-Stufe 1: `pad` rechnet mit den Bits, die gesetzt sind. Gefunden beim Übersetzen. | Steht so in 4. Zu sehen ist nur, dass das Netz schon einmal erneuert hat; eine andere feste Größe hätte alle Vektoren der Stufe 1 geändert. |
+| GS48 | Mit einem gestohlenen Gerät konnte ein Dieb 15-mal erneuern, bevor der Verlust gemeldet war. Dann war kein Platz mehr, und der Knoten hätte das Gerät erst nach bis zu 7 Tagen ausgeschlossen. Gefunden beim Übertragen nach Go. | Ein Verlust wartet auf nichts: Platz ist immer, weil ein kommender Schlüssel wegfällt und nicht der gültige. |
+| GS49 | Das Token neben einer Erneuerung war nicht mit unterschrieben. Jedes Mitglied konnte es einschränken (das geht ohne Schlüssel) und so weitergeben; wer diese Fassung zuerst bekam, nahm die echte nicht mehr an, auch keinen Ausschluss darin. Gefunden beim Übertragen nach Go. | Die Signatur deckt das Token mit ab. Sechs neue Vektoren dazu. |
+| GS50 | Ließ sich `renewals.key` einmal nicht schreiben (unter Windows, wenn ein anderes Programm sie offen hat), stand Neues nie darin und war nach einem Neustart weg. | Der Knoten versucht es alle 10 s wieder, ebenso das Lesen. |
+| GS51 | Die Auskunft (`admin.privacy.export`) antwortete bei Peers mit Einträgen zu Erneuerungen mit `500`: `waiting` fehlte in ihrer Beschreibung. Und sie sagte nicht, wem der Knoten beim `appKey` folgt. | Beschreibung ergänzt, `from` zeigt `key`. Ein Test prüft die Antwort gegen die Beschreibung. |
+| GS52 | Zwei Einladungen, gleichzeitig angenommen, machten beide Einlader zu denen, denen der Knoten folgt. Über `admin.invites.accept` fragte er danach nicht nach neuen Schlüsseln. Und eine kaputte Liste der Geräte galt als leer: Ein verlorenes hätte den Schlüssel bekommen. | Es zählt nur die Einladung, die zuerst fertig ist; gefragt wird in beiden Fällen; ohne lesbare Liste bekommt niemand etwas. |
+| GS55 | Nahm ein Knoten eine Erneuerung nicht an, weil eine Uhr falsch ging oder er das Gerät des Signierenden noch nicht kannte, fragte er auf derselben Verbindung nie wieder. Bei einer Verbindung, die Wochen steht, fehlte ihm so lange auch der Ausschluss. | Er fragt nach 10 min (Uhr) bzw. 1 h (Signierender) noch einmal. |
+| GS56 | Ein Dieb konnte sich im Voraus wieder zulassen: mit einer Erneuerung, deren Zeit 5 min in der Zukunft liegt und die er nur einem Gast gibt, auch mit einem fremden Schlüssel signiert und über einen ehrlichen Knoten weitergereicht. Der Ausschluss danach war älter und zählte dort nicht. Gefunden beim Übertragen nach Go. | Mit einem Ausgeschlossenen fällt alles weg, was er signiert hat oder was nur auf sein Wort hin gilt. Darum reist mit, auf wessen Wort (`renewal-path`, 1 Byte, je Knoten dazwischen 17). Verworfen: Nur eigene Geräte dürfen signieren (dann kämen Geräte nicht mit, die nur eines der anderen kennen), und zurückziehen, was der Übergebende nicht mehr hat (zwei Knoten könnten es sich endlos hin und her geben). |
+| GS57 | Der Ring ließ eine Erneuerung weg, sobald eine neuere von jemand anderem dasselbe sagte. Wird dieser andere ausgeschlossen, wären mit GS56 auch die Ausschlüsse der ehrlichen weg. | Weg fällt nur, was derselbe Signierende neuer sagt. |
+| GS58 | Hatte jemand `renewals.key` gerade ersetzt (z. B. `alligator network renew`) und erfuhr der Knoten vor dem nächsten Nachsehen selbst etwas Neues, überschrieb er die Datei ungelesen. Gefunden beim Übertragen nach Go und nach Rust. | Er liest eine geänderte Datei immer, bevor er schreibt. Ist sie kaputt, wartet er ein Nachsehen lang, vielleicht wird sie gerade kopiert. |
+| GS59 | Ließ sich die Liste der eigenen Geräte nicht lesen, galt keine Erneuerung mehr, und der Knoten signierte alle 10 s neu. Eine Meldung hätte die Liste durch eine leere ersetzt, und in der Erneuerung hätte der Einladungs-Root des verlorenen Geräts gefehlt. | Dann erneuert er nicht und ändert die Liste nicht. Der Verlust wird vorgemerkt und nachgeholt. |
+| GS60 | `admin.key.renew` mit `later` lehnte bei 15 kommenden Schlüsseln ab, hatte den Ausschluss im Speicher aber schon vorgemerkt. Und ein verlorenes Gerät, das ein anderer versehentlich wieder zuließ, blieb zugelassen. | Der Platz wird vorher geprüft, ein Ausschluss wartet einfach. Das verlorene Gerät wird noch einmal ausgeschlossen. |
+| GS61 | Ein Ausschluss sollte nach 365 Tagen mit der nächsten Erneuerung verschwinden (Tabelle der Fristen). Hatte ein anderer als bisher erneuert, hielt ihn der alte Zettel für immer fest. | Es zählt nur, was weniger als 365 Tage älter ist als die neueste Erneuerung. |
+| GS62 | Mit GS57 bleibt auch ein Zettel liegen, dessen Token abgelaufen ist. Andere lehnen ihn ab und fragten bei jeder Verbindung und jede Stunde wieder danach. | Der Knoten nennt ihn nicht mehr, wenn der Rest dasselbe sagt. |
+| GS63 | War ein Dieb bei einem Gast zuerst und hat alle Geräte des Besitzers ausgeschlossen, zählt deren Meldung dort nicht: Der Gast kann nicht wissen, wer von beiden der Besitzer ist (wie GS40, EL25). | Bleibt so und steht in 2.6. Eigene Geräte: Verlust auf jedem melden. Gast: neu anfangen, mit einer neuen Einladung. |
+| GS64 | GS56 war nur halb zu: Eine neue Erneuerung schrieb alle Einträge ab, auch die Wiederzulassung, die ein Dieb sich im Voraus gegeben hatte. In der Abschrift eines ehrlichen Knotens überlebte sie dessen Ausschluss; in einem Netz mit Root war das gestohlene Gerät auch nach 30 h nicht ausgeschlossen, und niemand sah einen Fehler. Gefunden beim Übertragen nach Go. | Eine Wiederzulassung schreibt nur, wer sie selbst ausgesprochen hat. Verworfen: zu jedem Eintrag nennen, von wem er stammt. Das könnte der Abschreibende fälschen. |
+| GS65 | Schloss `renewals.key` jemanden aus und ließ ihn später wieder zu, verlor der laufende Knoten trotzdem, was dieser gesagt hatte. | Es zählt, was die Datei im Ganzen sagt. |
+| GS66 | Ließ sich die Liste der eigenen Geräte nicht lesen, folgte ein Knoten mit eigenen Geräten dem, der ihn einlud. | Dann nimmt er keine Einladung an (`500`). |
+| GS67 | Ließ sich `renewals.todo` nicht speichern, meldete `admin.key.renew` mit `later` einen Fehler, schloss den Peer später aber doch aus. Und scheiterte beim Melden eines verlorenen Geräts der neue Schlüssel, erfuhren die anderen Geräte nicht gleich davon. | Die Liste bleibt wie vorher. Die anderen erfahren es in jedem Fall. |
+| GS68 | Wurde jemand ausgeschlossen, fielen mit seinen Zetteln auch seine Ausschlüsse weg: Wen nur er ausgeschlossen hatte, der war wieder im Netz. Ebenso, wen er ausgeschlossen, später zugelassen hatte. Gefunden mit eigenen Angriffen beim Übertragen nach Go und Rust. | Ein Ausschluss geht nie verloren, gleich wer ihn ausgesprochen hat. Der Knoten merkt ihn sich in `renewals.key`, und die nächste Erneuerung nennt ihn. Das gilt auch für die Ausschlüsse eines Diebs: Niemand kann sie von echten unterscheiden. |
+| GS69 | Zwei gestohlene Geräte konnten einander im Voraus zulassen. Schlossen zwei ehrliche Knoten je eines davon aus, war danach keines ausgeschlossen. | Wessen Wort zählt, rechnet der Knoten über den ganzen Ring und beginnt bei denen, die nie jemand ausgeschlossen hat. |
+| GS70 | Ein Dieb konnte vor der Meldung verdrängen, was andere gesagt hatten: mit 16 Erneuerungen deren Zettel, mit 1000 erfundenen Ausschlüssen die echten aus jeder neuen Erneuerung. Und eine volle Erneuerung galt nie als eine, der etwas fehlt: Der Schlüssel, den der Dieb vielleicht hatte, blieb. | Bei zu vielen gibt der ab, der am meisten gesagt hat; Ausschlüsse kommen reihum (genauer in GS73). Einer vollen fehlt nur etwas, wenn ihr Signierender es nicht kannte; so endet das Nachholen. |
+| GS71 | Ein Dieb mit dem Recht zu erneuern konnte mit 15 kommenden Schlüsseln aufhalten, dass ihn jemand mit `admin.key.renew` oder `alligator network renew` ausschließt (`429`). | Wer sofort auszuschließen ist, wartet nie. |
+| GS72 | Ein ausgeschlossener Knoten mit einem Token für `node.key.renew` erneuerte weiter und ließ sich dabei selbst zu. Bei ihm sah alles richtig aus, bei den anderen zählte es nicht. | Er lehnt ab und sagt, warum. |
+| GS73 | GS70 zählte nach Signierenden. In einem Netz ohne Root gilt aber jeder Zettel, den ein eigenes Gerät weitergibt: Mit 32 erfundenen Signierenden verdrängte ein gestohlenes Gerät alle echten Ausschlüsse, für immer. Go und Rust fanden das unabhängig voneinander. | Gezählt wird, auf wessen Wort ein Zettel da ist, das kann niemand erfinden. Von weggefallenen Zetteln merkt sich ein Knoten bis zu 16 000 Ausschlüsse; sind es mehr, darf jeder gleich viele behalten. |
+| GS74 | Schrieb ein ehrlicher Knoten 1000 erfundene Ausschlüsse ab, galten sie als seine eigenen und verdrängten, was er selbst gesagt hatte. Umgekehrt ging ein echter verloren, den nur noch eine Abschrift nannte. | Ein Eintrag sagt, ob er das eigene Wort des Signierenden ist. In jeder Reihe kommen zuerst die eigenen Worte, dann die Abschriften. Verworfen: nur Abschriften zu zählen, die hier niemand selbst gesagt hat. Ein Dieb könnte einen echten Ausschluss dann als eigenes Wort nennen, ganz hinten in seiner Reihe. |
+| GS75 | Schloss ein Dieb jemanden mit einer Zeit bis zu 5 min in der Zukunft aus und wurde dann ausgeschlossen, konnte bis dahin niemand erneuern: Der übernommene Ausschluss war jünger als der neue Zettel. | Die Zeit eines neuen Zettels liegt auch über denen aus weggefallenen. |
+| GS76 | Mit genau 1000 bekannten Ausschlüssen und einem neuen fiel der älteste echte weg statt eines erfundenen, und wer 1000 auf einmal ausschloss und selbst ausgeschlossen war, verlor einen davon ohne Fehler. | Die Reihenfolge gilt immer; mehr als 1000 Änderungen auf einmal lehnt der Knoten ab. |
+| GS77 | Drei absichtlich eingebaute Fehler fielen mit den gemeinsamen Testdaten nicht auf: gleichzeitig ausgeschlossen und wieder zugelassen, das eigene Wort neben einer Abschrift desselben Signierenden, eine volle Erneuerung, deren Signierender etwas wissentlich wegließ. | Dafür haben alle drei Sprachen eigene Tests. |
+| GS79 | Von 52 absichtlich eingebauten Fehlern in der Regel für Ausschlüsse bemerkten die Tests in Rust 49. Einer der drei übrigen ist harmlos, ein späterer Schritt gleicht ihn aus. Zwei waren Lücken, auch in TypeScript und Go: Eigene Worte, die schon übrig sind, wenn später 1000 neuere Abschriften dazukommen; und was nur noch von anderen übrig ist, beim Vergleich ohne Signierenden. | Zwei neue Tests in allen drei Sprachen. Jeder bemerkt seinen Fehler, nachgeprüft. Am Code war nichts falsch. |
+| GS80 | Gibt ein Dieb einem Knoten eine fremde, ehrliche Erneuerung als Erster weiter, zählt sie dort auf sein Wort. Mit sehr vielen erfundenen Ausschlüssen kann er ihren Ausschluss dann bei diesem Knoten verdrängen, bis der sich wieder mit einem ehrlichen Nachbarn vergleicht. | Bleibt so, denn wer zuerst da war, ist das Einzige, was der Dieb nicht erfinden kann (GS73). Ein Knoten mit Neuem vergleicht sich gleich mit seinen anderen Nachbarn. Wie lang die Lücke in der Praxis ist, ist nicht gemessen. |
+| GS81 | In Rust zeigte die Debug-Ausgabe (`{:?}`) eines `Root` seinen Seed, die von `RootMlDsa` das geheime `xi` und die von `LoadedNode` den Seed des Knotens und den `appKey`. In den eigenen Programmen gab das niemand aus, aber wer die Bibliothek benutzt, hätte es so in ein Log schreiben können. | Sie zeigen es nicht mehr, wie schon `KeyRing`; je ein Test. Noch offen sind Strukturen mit `appKey`, Token oder Einladungscode (`NodeConfigFile`, `AdminTarget`, `TokenBundle`, `Invite` …). |
+| GS82 | `FuzzRenewal` fehlte in `.github/workflows/nightly.yml` und lief nachts nicht mit. | Eingetragen. |
+
+Erledigt GS.7 (2026-12-25): Die App zeigt unter „Zugang“ den Netzschlüssel: seit wann er gilt, ab wann der neue, wer ausgeschlossen ist und wer darauf
+wartet. Von dort aus erneuert sie ihn, schließt aus und lässt wieder zu. Wer Rechte widerruft, wird gefragt, ob das Gerät auch aus dem Netz soll; bei einem
+verlorenen Gerät geschieht es ohne Frage. Den Schlüssel selbst bekommt die Oberfläche nie zu sehen. Am Protokoll ändert sich nichts.
+
+| Nr. | Befund | Lösung |
+|---|---|---|
+| GS53 | In einem Netz mit eigenem Root darf der Knoten oft nicht erneuern, der Betreiber mit dem Hauptschlüssel aber schon. | Dann signiert der Rust-Teil der App mit dem Hauptschlüssel und legt die Erneuerung in den Ordner des eigenen Knotens; der liest und verteilt sie. Die Passphrase wird nur durchgereicht. |
+| GS54 | Ein Widerruf und ein Ausschluss sind zwei Dinge (GS36), wer jemandem die Rechte nimmt, denkt aber selten an das zweite. | Die Frage steht im selben Dialog und ist angekreuzt. Ein zweiter Ausschluss in derselben Woche wartet auf den nächsten Schlüssel, damit nicht jeder Widerruf einen neuen macht. |
+| GS78 | In der App ließ sich niemand ausschließen: Sie schickt Bytes als Text `hex:…`, und umgewandelt wurde nur ein ganzes Argument, nicht die Peer-ID innerhalb von `{out: […]}`. Gefunden hat es die Abnahme mit echten Knoten. | Bei den eingebauten Verwaltungsmethoden sagt die Beschreibung der Methode, wo Bytes stehen (`ui/src-tauri/src/call_args.rs`). Ein Text, der nur mit `hex:` beginnt, bleibt einer. Scheitert es, bleibt der Dialog mit dem Eingegebenen offen. |
+
+Erledigt GS.8 (2026-12-25): Damit ist GS fertig. `interop/keys.ts` lässt Geräte und Services 87 Tage nach der Erneuerung, also 80 nach dem Wechsel,
+mit dem alten Schlüssel zurückkommen, in allen drei Sprachen miteinander und in beiden Profilen: eigenes Gerät, Gast und Service holen sich den neuen, ein Fremder mit dem alten Schlüssel, ein
+Ausgeschlossener und einer mit abgelaufenem Token bekommen ihn nicht. Neue Anleitung „Den Netzschlüssel erneuern“ (`docs/de/network-key.md`), jeder Befehl darin ist so gelaufen, außer `scp`.
+Wie die übrige Kryptografie wartet auch das auf die Prüfung von außen vor der Beta (`REVIEW.md`).
+
+Erledigt QU4.1 (2026-12-25, SPEC 0.157), Vorbereitung für QUIC (Phase 7), damit Knoten ab dieser Version schon damit umgehen
+können. Kein QUIC im Code, kein neues Paket:
+- **Adressen:** `/udp/<port>/quic-v1` (auch mit `/alg-relay/<peer-id>` dahinter) ist in Records, Tickets, Einladungen und
+  DHT-Einträgen gültig und wird beim Wählen übersprungen (löst DB21). In `listen`, `announce` und `dht.bootstrap` bleibt es
+  ein Fehler, denn noch lauscht dort niemand. Knoten bis 0.156 lehnen einen Record mit so einer Adresse weiter ganz ab.
+- **DHT-Pakete:** Beim Senden sind die zwei höchsten Bits des ersten Bytes 0. QUIC setzt dort das zweithöchste (RFC 9000 17),
+  so lassen sich beide später am selben Port trennen, ohne das Byte vor dem Paket aus DQ7. Wer empfängt, nimmt weiter jede Nonce
+  an. Von den 96 zufälligen Bits bleiben 94.
+
+| Nr. | Befund | Folge |
+|---|---|---|
+| QV1 | Im Wettlauf der Adressen hätte eine nicht wählbare als gestarteter direkter Versuch gezählt: Sie hielt den Weg über ein Relay 500 ms auf und verbrauchte einen Platz. Bisher fiel das nicht auf, weil solche Adressen kaum vorkamen. | Sie kommen nicht mehr in die Warteschlange. Gibt es nur solche, bleibt es beim Fehler „nicht wählbar“. |
+| QV2 | Der Test `a_call_only_with_the_peer_id` (Rust, `dht_run`) scheiterte einmal in der ganzen Suite: B und C waren nach 20 s noch nicht veröffentlicht. Danach ohne Fehler: 3 Läufe der Suite, 24 allein und unter Last 112 mit und 112 ohne die zwei Bits. Wahrscheinlich blieb unter Last die Antwort auf das erste Veröffentlichen aus: Der nächste Versuch kommt erst nach 60 s (`DHT_RETRY_MIN_MS`), der Test wartet 20 s. | beobachten; nachgewiesen ist die Ursache nicht |
+| QV3 | Auf GitHub endete die Rust-App aus `alligator new app` nach SIGTERM einmal nicht sauber: Sie schrieb erst ihre Zeile und richtete danach den Empfang ein. Unter Linux nachgestellt (SIGTERM gleich nach der Zeile, 16 zugleich): von 800 Malen 81-mal hart beendet, 76-mal ging das Signal verloren und das Programm lief weiter. Die Vorlage für Rust-Services hatte dieselbe Reihenfolge, die in Go und TypeScript auch, dort mit viel kleinerem Fenster. | Der Empfang steht jetzt vor der Zeile „Stop it with Ctrl+C.“ (Rust-App: vor der Antwort des Services, damit Strg+C den Start weiter abbricht); danach 0 von 8000. Wer schon ein Projekt hat, übernimmt die Änderung von Hand. |
+
+Geprüft: 4 neue gültige und 18 neue ungültige Multiaddrs in `vectors/multiaddr.json`, dort steht jetzt bei jeder gültigen, ob ein Peer
+sie nennen darf (`peer`); 2 neue Fälle in `vectors/config.json`; in jeder Sprache ein Test für den Wettlauf und einer mit
+64 Anfragen und 64 Antworten am echten Socket.
 
 ### PW Port-Weiterleitung für fremde Programme (umgesetzt 2026-12-25, SPEC 0.153)
 
@@ -6817,6 +7006,23 @@ Alligator-Verbindung erreichen: verschlüsselt, durch NAT und Relay, und nur fü
 
 **Geprüft:** alle Sprachpaare, direkt und über ein Relay, Halbschluss, 1 MB je Richtung, falscher Name, fehlendes Recht
 (`interop/forward.ts`); der Befehl gegen einen echten SSH-Server. Einzelheiten in SPEC A.5. Alte und neue Knoten verstehen sich.
+
+### PF Weitere Profile – keine, bis jemand eines braucht (entschieden 2026-12-25)
+
+Es bleibt bei `pq` (Standard) und `classic` (Übergang, SPEC 9.6). Jedes weitere Profil wäre in drei Sprachen zu bauen, zu
+testen und von außen zu prüfen, und es teilt die Netze weiter auf. Nachrüsten geht ohne Schaden für bestehende Netze: Der Name
+des Profils steht im Prologue (SPEC 4).
+
+Wird PF1 oder PF2 nötig, dann als **ein** Profil: Was CNSA 2.0 verlangt, ist auch nach FIPS erlaubt (ML-KEM-1024, ML-DSA-87,
+AES-256-GCM, SHA-512). Der Handshake wächst dabei von 4,7 auf etwa 6,5 KB (überschlagen, nicht gemessen). Die Verfahren allein
+reichen solchen Kunden meist nicht: Sie verlangen ein zertifiziertes Kryptomodul (FIPS 140-3), also andere Kryptobibliotheken in
+allen drei Sprachen, und im Browser liegt das nicht bei uns.
+
+| Nr. | Mögliches Profil | Entscheidung |
+|---|---|---|
+| PF1 | Stärkere Stufe für US-Behörden (CNSA 2.0): ML-KEM-1024, ML-DSA-87, AES-256 | Erst bei echtem Bedarf. |
+| PF2 | Nur FIPS-Verfahren: AES-GCM und SHA-2 statt ChaCha20 und BLAKE2s | Erst bei echtem Bedarf. |
+| PF3 | China: SM2, SM3, SM4 | Nein. Verlangt wird dort bei kritischer Infrastruktur und je nach Schutzstufe eines Netzes, dass die Behörde Algorithmen **und** Protokoll geprüft hat; bei kritischer Infrastruktur müssen auch die Produkte zertifiziert sein (Verordnung zur kommerziellen Kryptografie von 2023, Artikel 38 und 41; Regeln für kritische Infrastruktur, gültig seit 2025-08-01). Ein Profil allein reicht also nicht. Neue Verfahren gegen Quantencomputer sind dort noch in der Auswahl. Wieder ansehen, wenn eine Firma es braucht und die Zulassung übernimmt. |
 
 ### OM Öffentliche Methoden: auch Netze für Fremde – verworfen
 
@@ -6952,13 +7158,13 @@ Erledigt HL.3 (2026-12-25): `node interop/load-nodes.ts` prüft HL7 und HL8. **�
 | OF1 | **Behoben 2026-12-22**: Wackelige Tests unter voller Last: `ui/src-tauri/tests/admin.rs` `connect_call_describe` (Start des Knotens) und TS `message.test.ts` „backpressure: the transport is paused while nobody reads“; einzeln grün. **App-Test:** Kein Lastproblem, sondern ein fester Name: Unter Windows lauscht ein Knoten ohne `local` auf `\\.\pipe\alligator-<peer-id>`, und der Test startet mit festem Seed (`22…`). Läuft dieselbe Testdatei zur selben Zeit noch einmal (anderer Worktree, andere Sitzung – also gerade bei voller Last), hält der erste Prozess den Namen und `run_node` scheitert sofort mit „Zugriff verweigert (os error 5)“ (`admin.rs:91`, wie gemeldet). Reproduziert mit einer fremd belegten Pipe und mit zwei gleichzeitigen Läufen (je Runde einer rot). **TS-Test:** Der Test wartete Zeit ab (50 ms, seit WS.8 bis 2 s in 20-ms-Schritten, danach fest 100 ms), die Pause kommt aber aus `setImmediate`. Ein Timer zählt ab seinem Anlegen; die 63 gepufferten Schreibvorgänge laufen erst danach als Microtasks (je 64 KB kopieren). Startet der Test in der Check-Phase – der vorige endet über das `setImmediate` des Test-Transports, gemessen in etwa jedem fünften Lauf –, kommen seine Zustellungen erst in der nächsten Runde nach deren Timer-Phase; dauert der Rest der Phase unter Last länger als die Frist, feuert der Timer zuerst: „paused“. Die gemeldeten Fehlschläge (2781 ms bei WS.8, 2327 ms in `master` um 09:28, beide vor dem Zusammenführen von WS.8) kamen aus der 50-ms-Fassung; diese scheitert mit Test und Last auf einem gemeinsamen Kern 12/12, die Fassung mit 2-s-Schleife 0/12. **Interop WebSocket direkt** (`interop/websocket.ts`, gemeldet auf `1e75ed4`: 3 von 9 Kombinationen rot, während andere Sitzungen bauten, einzeln grün): Der Server lief mit 300 ms Ping- und 300 ms Totzeit und schloss also nach 600 ms Stille. Ein Knoten auf einem ausgelasteten Rechner steht länger still. Ein Frame-Mitschnitt (Rust-Server, Go-Client, 40 rechnende Threads auf 20 Kernen; 6 von 32 Runden rot, ganze Läufe 1 von 5) zeigt Handshake-Nachricht 1 und 2 nach etwa 100 ms, dann Stille, den Ping nach 300 ms und das Ende nach 600 ms. Der erste GC-Zyklus des Go-Clients (`GODEBUG=gctrace=1`: 0,8–1,4 s Wanduhrzeit) fiel genau in den Handshake; der Client meldet danach `connected`, aber Echo scheitert („1/0“). Kein Produktfehler: Der Server erklärt die Verbindung zu Recht für tot, mit den Zeiten der SPEC (je 30 s) tritt das nicht auf. „6/5“ ist ein Ping, der sich mit dem Close des Clients kreuzt: Nach dem eigenen Close sendet keine der drei Implementierungen noch etwas, auch kein Pong, und die Bedingung „Pongs ≥ Pings“ ließ das nicht zu. | **App:** Die Knoten der Tests in `admin.rs` bekommen unter Windows eine Pipe je Testprozess (`local`, Name mit Prozess-ID); 20 Runden mit je zwei gleichzeitigen Läufen unter CPU-Last 40/40 grün. **TS:** Der Test wartet in Runden der Event-Loop (`setImmediate`, höchstens 100) statt in Millisekunden, für die Pause wie für die Daten; mit Last auf einem Kern 20/20, ganze Suite 283/283. Offen als Hinweis: Auch andere Tests mit festem Seed und Standard-Pipe (TS, Go, Rust, `cli/`) können sich zwischen gleichzeitig laufenden Worktrees stören; Tests sollten `local` abschalten oder einen eigenen Namen setzen. **Interop:** Ping- und Totzeit des Servers je 1,5 s (3 s Stille erlaubt), ruhiger Abschnitt 3,5 s: Die Verbindung übersteht ihn nur, wenn der Server die Pongs zählt (Gegenprobe: ein Proxy, der die Pongs verwirft, lässt den Test bei allen drei Servern scheitern). Verlangt werden Pongs des Clients, unbeantwortet bleiben darf höchstens der letzte Ping. Der direkte Teil dauert 9 × 2 s länger. Abwechselnd unter derselben Last (dazu Builds anderer Sitzungen, zuletzt 0,9 GB RAM frei): alt 3 von 24 Runden rot, neu 1 von 24 (Stillstand von 3,8 s). Getrennte Zeiten (Ping 300 ms, Totzeit 5 s) gehen nicht: Alle drei Implementierungen prüfen nach einem Ping erst nach der Totzeit wieder, der nächste Ping kommt also erst dann; das betrifft nur den Test-Hook, die SPEC kennt nur gleiche Zeiten. Offen als Hinweis: Unter extremer Last (ein Knoten 10 s ohne Antwort auf den Upgrade, Aufbau bis 33 s) scheitern auch die Relay-Fälle (`CLOSE_MAX_MS`) und die Dials selbst; dagegen hilft keine feste Frist. |
 | OF2 | **Fehlermeldungen beim Verbinden** in der App (Toasts) zeigen Teile von Adressen bzw. IDs, auch wenn die IDs ausgeblendet sind. | Text wie die übrige App maskieren; ganzer Text nur im Detailbereich. |
 | OF3 | **Rechte in der App zu technisch**: Roots, Tokens, Bereiche und Gruppen stehen gleichrangig. | Hauptansicht „Geräte, Gruppen, Einladungen“ (ein Recht gehört immer einem Gerät, Peer-ID; die Wahl „Person oder Knoten“ ist seit 2026-12-22 auf Wunsch des Nutzers entfernt, „Person“ nur bei „Jemanden einladen“), je Gerät Gruppen und Einzelrechte (GR1, `peer_right`); Roots, Tokens und Bereiche unter „Erweitert“. |
-| OF4 | **`appKey` wechseln** geht nur von Hand auf jedem Knoten. | Baut auf AK auf (`appKeyFile`: ein Wechsel ändert dann eine Datei). Ablauf planen: neuer `appKey` als zweiter Wert für eine Übergangszeit (beide im Prologue probieren), Verteilung an eigene Geräte und Eingeladene über bestehende Verbindungen, dann alten entfernen. |
+| OF4 | **`appKey` wechseln** geht nur von Hand auf jedem Knoten. | Baut auf AK auf (`appKeyFile`: ein Wechsel ändert dann eine Datei). Ablauf planen: neuer `appKey` als zweiter Wert für eine Übergangszeit (beide im Prologue probieren), Verteilung an eigene Geräte und Eingeladene über bestehende Verbindungen, dann alten entfernen. **Erledigt 2026-12-25 mit GS.1 bis GS.4:** `alligator network renew`. |
 | OF5 | **Von Hand ausgestellte Tokens werden nicht erneuert** (z. B. Vollzugriff für ein eigenes Gerät, `right_prefix("")`): Sie laufen nach höchstens 90 Tagen ab. Nur Einladungs-Tokens erneuern sich. | Eigene Geräte über Einladungen mit `device` verbinden (erneuern sich); für übrige Tokens in der App vor Ablauf warnen und „Verlängern“ anbieten (neues Token, altes widerrufen). |
 | OF6 | **Verbindungen in der App**: Die Liste der Peers zeigt nicht, ob eine Verbindung direkt oder über ein Relay läuft (`via` in `admin.peers`, 4f.2), und bietet kein „dauerhaft halten“ (`keep`, 4f.5). | **Erledigt 2026-12-25**: Spalte „Weg“ (dieser Rechner; direkt, lokales Netz; direkt; über ein Relay) und Schalter „Dauerhaft“ bei jeder Verbindung außer der eigenen der App. Darunter stehen die gehaltenen Peers mit ihrem Zustand aus `admin.status` (`keep`), auch die gerade nicht erreichbaren, und lassen sich dort loslassen. Hat der Knoten den Peer selbst gewählt, trägt die App ihn als Ticket mit dieser Adresse ein, sonst nur mit der Peer-ID; dann muss der Knoten ihn finden, und der Hinweis am Schalter sagt das. Welches Relay es ist, zeigt die App nicht: `admin.peers` nennt es nicht. |
 | OF7 | **WebSocket und Proxy nur in `node.json`**: `ws.origins`, `ws.trustedProxies`, `ws.tls` und `proxy` lassen sich in der App nicht einstellen. | **Erledigt 2026-12-25**: Abschnitt „Erreichbarkeit“ mit `listen`, `ws.origins`, `ws.trustedProxies`, `ws.tls` und `proxy`. `ws` und `proxy` (und `connect.keep`, OF6) sind mit Absicht nicht in `admin.config.set` (SPEC 11.4). Dabei bleibt es: Die App schreibt den Abschnitt auf dem Rechner des Knotens selbst in `node.json`, über das Netz zeigt sie ihn nur. Der Abschnitt wird ganz gespeichert oder gar nicht; geprüft wird wie beim Start, auch ob sich Zertifikat und Schlüssel laden lassen und zusammenpassen. Ein Befund steht am Feld mit seiner Zeile. Liegt das Zertifikat im Ordner des Knotens, steht der Pfad relativ darin. Ein Hinweis erscheint, wenn eine Angabe ohne Wirkung ist, weil keine Adresse auf `/ws` bzw. `/tls/ws` endet. `listen` war nicht geplant, gehört aber dazu: Ohne eine solche Adresse haben die Felder für WebSocket keine Wirkung, und `/tls/ws` ist ohne `ws.tls` ein Fehler; beides muss zusammen in die Datei. |
 | OF8 | **Schnittstellen in Rust ohne Paket** (4f.7): Der Netzwechsel liest in Rust nur die Quelladressen, die das System für LAN (mDNS-Gruppe) und Internet über IPv4 und IPv6 wählt; TS und Go lesen alle Schnittstellen. Ein Wechsel auf einer Schnittstelle ohne Standardweg (zweite Netzkarte, Docker-Brücke) bleibt in Rust unbemerkt; mDNS-Antworten in Rust melden ebenso nur diese Adressen. | Reicht für den Netzwechsel (neues WLAN, neue IP, Netz weg, VPN). Wenn mehr gewünscht ist: `if-addrs` (klein, nur Adressen) in A.3 aufnehmen und in `netwatch.rs` und `local_ips` nutzen. Entscheidung des Nutzers. |
 | OF9 | **Falsches 403 unter Last** (SPEC 9.2, A.5): Dauert die Prüfung der Rechte zweimal länger als `datalogTimeMs` (5 ms Wanduhr-Zeit), lehnt der Knoten mit `403` ab. Der Aufrufer sieht ein fehlendes Recht, wo der Rechner nur ausgelastet war, z. B. in `alligator dev`, während ein Service baut. In den Tests kam es 2026-12-23 einmal vor und ließ sich nicht wiederholen; 4f.8 sah es auch einmal und maß mit gedrosselter CPU 85 ms statt höchstens 1 ms (4f.8, Befund 15). | Statt `403` einen Code, der zum Wiederholen einlädt (`429` oder `503`), dazu ein eigener Grund im Audit-Log; das ändert SPEC 8.5 und alle drei Sprachen. Oder nur in `dev` eine größere Grenze eintragen. **Erledigt 2026-12-25 mit HL.1** (SPEC 0.150): `429` `busy`. |
-| OF10 | **Gruppenschlüssel für große Netze** (2026-12-24): In einer verbreiteten App, z. B. einer für Teams, kommen und gehen ständig Leute; niemand wechselt den `appKey` dann jedes Mal von Hand (OF4). | **Entschieden**: eigene Phase nach der Alpha, siehe GS. |
+| OF10 | **Gruppenschlüssel für große Netze** (2026-12-24): In einer verbreiteten App, z. B. einer für Teams, kommen und gehen ständig Leute; niemand wechselt den `appKey` dann jedes Mal von Hand (OF4). | **Entschieden**: eigene Phase nach der Alpha, siehe GS (Festlegungen 2026-12-25). |
 
 ### PM Port-Mapping in TS und Go ohne Paket (erledigt 2026-12-23, SPEC 0.123)
 
@@ -7251,6 +7457,23 @@ Erledigt NR1: ein Skript für alle Verweise in SPEC, vier Übersetzungen, Code, 
 | PUB9 | **Übersetzungen der Spezifikation veraltet:** Jede README verweist jetzt auf die Spezifikation in ihrer Sprache, die Übersetzungen standen aber auf 0.111. Die englische ist seit 2026-12-25 auf dem Stand des Originals (UE), Französisch, Italienisch und Spanisch folgen später; die Website sagt über ihnen, dass sie älter sind. |
 | PUB10 | **npm empfiehlt „staged publishing“:** Der Ablauf legt eine Version nur bereit (`npm stage publish`), veröffentlicht wird sie erst mit der Zwei-Faktor-Anmeldung auf npm. Bei uns gibt der Nutzer den Ablauf schon in GitHub frei, deshalb bleibt es bei `npm publish`. Nachrüsten geht jederzeit: ein Haken bei npm und eine Zeile in `release.yml`. |
 | PUB11 | **Ein neuer „Trusted Publisher“ läuft bei npm nach zwei Tagen ab,** wenn bis dahin nichts damit veröffentlicht wurde; erst die erste Veröffentlichung bindet ihn fest an das Repository. Der Eintrag vom 2026-12-25 gilt bis 2026-12-27, 08:14 UTC. Kommt die Alpha später, legt der Nutzer ihn am selben Tag neu an, das dauert eine Minute. **Erledigt 2026-12-25**, die Alpha ging darüber hinaus. |
+
+#### Nächste Alpha (entschieden 2026-12-25)
+
+Bibliotheken, Befehl und App erscheinen zusammen, alle als Alpha, sobald GS fertig und gemessen ist. Jede Version bekommt eine neue
+Nummer; veröffentlichte lassen sich bei npm und crates.io nicht noch einmal vergeben.
+
+| Teil | Jetzt | Nächste | Tag |
+|---|---|---|---|
+| npm, crates.io | `2.0.0-alpha.1` | `2.0.0-alpha.2` | `v2.0.0-alpha.2` |
+| Go | `v0.1.0-alpha.1` | `v0.1.0-alpha.2` | `go/v0.1.0-alpha.2` |
+| App | `0.1.0` | `0.2.0` | `app/v0.2.0` |
+
+- Die Nummern kommen wie beim ersten Mal in einen eigenen Branch und erst am Tag der Veröffentlichung auf GitHub (PUB3).
+- Die App hat keinen Zusatz in der Nummer (SPEC 11.5). „Alpha“ steht im Titel des Release und seit 2026-12-25 in der App selbst, in
+  den Einstellungen neben der Version (`system.version`); mit der ersten stabilen App kommt es dort wieder weg.
+- Dazu gehören: den Satz aus PW12 entfernen, `APP_NUMBER` erst nach der Veröffentlichung der App ändern, und die Texte zum Release
+  sagen, ob sich alte und neue Knoten verstehen.
 
 #### App als Alpha (PUB8, veröffentlicht 2026-12-25)
 
@@ -7943,7 +8166,7 @@ Abschnitt 69). Methoden aufrufen kann er nicht.
 | AK6 | Sicherung | `new network` sagt, dass `app.key` und der Root zusammen gesichert werden müssen. |
 | AK7 | Nicht anzeigen | Der `appKey` gilt als geheim: Der Befehl nennt nur noch den Pfad (bisher steht er in der Meldung von `new network`). Neu ist `--app-key-file <datei>`, damit er nicht im Verlauf der Shell landet. |
 | AK8 | Warnung | Befehl und App warnen bei weniger als 20 Zeichen oder wenn der Name von Projekt, Netz oder Service darin steckt. Mit `dht` steht die Warnung auch in der Start-Zeile und in `node status` (erweitert DQ11). Kein Fehler: Tests, Beispiele und Netze nur auf `127.0.0.1` brauchen kein Geheimnis. |
-| AK9 | Bestehende Netze | `appKey` in `node.json` und `net.json` gilt weiter, niemand muss umstellen. Ein neuer Schlüssel in einem bestehenden Netz ist ein Wechsel auf allen Knoten zugleich (OF4). |
+| AK9 | Bestehende Netze | `appKey` in `node.json` und `net.json` gilt weiter, niemand muss umstellen. Ein neuer Schlüssel in einem bestehenden Netz war ein Wechsel auf allen Knoten zugleich; seit 0.155 geht es mit Übergangszeit (GS.4). |
 | AK10 | Andere Firma, neues Gerät | Unverändert: Der `appKey` kommt mit der Einladung (`net`, `device`) oder als Datei. Apps aus `new app` und Knoten der App behalten `appKey` in `node.json`; diese Datei liegt im Datenordner des Benutzers, nicht in Git. |
 
 **Einladungen (gemessen, höchstens 300 Zeichen):** `pq` mit einer IPv4-Adresse hat ohne `appKey` 172

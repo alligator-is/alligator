@@ -9,6 +9,7 @@ use std::time::Duration;
 use serde_json::Value as J;
 
 use crate::access::token_refs_of;
+use crate::audit::now_ms;
 use crate::authorizer::TokenBundle;
 use crate::cbor::Value;
 use crate::config::load_node_config;
@@ -21,6 +22,7 @@ use crate::multiaddr::{
     DialError, DialOptions, DialTarget, connect_addrs_with, dial_direct, parse_multiaddr,
 };
 use crate::noise::HandshakeConfig;
+use crate::renewals::ring_at;
 use crate::rpc::{RpcConfig, RpcConn, Service, create_service, serve_rpc};
 use crate::ticket::parse_ticket;
 use crate::transport::TransportError;
@@ -105,8 +107,8 @@ pub fn profile_of_name(s: &str) -> Profile {
 }
 
 /// Target over the local transport of the node described by `file` (`node.json`, 11.1):
-/// path, peer ID, app key and profile come from the configuration. `Ok(None)` if the
-/// node has the local transport switched off.
+/// path, peer ID and profile come from the configuration, the app key from there or, once it was
+/// renewed, from `renewals.key` (2.6). `Ok(None)` if the node has the local transport switched off.
 pub fn local_target(file: &Path) -> Result<Option<AdminTarget>, String> {
     let n = load_node_config(file).map_err(|e| e.to_string())?;
     let profile = profile_of_name(&n.config.profile);
@@ -121,7 +123,7 @@ pub fn local_target(file: &Path) -> Result<Option<AdminTarget>, String> {
     Ok(Some(AdminTarget {
         addr: AdminAddr::Local(path),
         peer: peer_id_text(&peer),
-        app_key: n.config.app_key.clone(),
+        app_key: ring_at(&n.ring, now_ms().max(0) as u64).active,
         profile,
     }))
 }
@@ -178,6 +180,7 @@ pub async fn connect_admin_with(
     let cfg = HandshakeConfig {
         profile: t.profile,
         app_key: &t.app_key,
+        net: None,
         seed,
         remote: Some(&remote),
         ephemeral: None,

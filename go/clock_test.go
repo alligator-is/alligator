@@ -72,7 +72,7 @@ func TestDefaultClocksAreMonotonic(t *testing.T) {
 	PunchFailed(waits, peer, m.now())
 	mono("a waiting time of hole punching", waits[peer].Until)
 	mono("the dial limits' clock", NewDialLimits(1, 1, nil).Now())
-	mono("the node's clock (network watch, mDNS)", newNodeFinder(NodeConfigFile{}, RunOptions{}).now())
+	mono("the node's clock (network watch, mDNS)", newNodeFinder(NodeConfigFile{}, NewNodeKeys(CreateKeyRing("test"), nil), RunOptions{}).now())
 }
 
 func TestPunchRetryIn(t *testing.T) {

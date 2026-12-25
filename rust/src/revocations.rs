@@ -6,8 +6,8 @@
 //! be valid.
 
 use crate::cbor::{Value, decode_value, encode_value};
-use crate::roots::{mldsa_verify, root_id_profile, root_pq_key_matches};
-use ed25519_dalek::{Signature, Verifier, VerifyingKey};
+use crate::identity::verify_ed25519;
+use crate::roots::{mldsa_verify, root_id_ed25519, root_id_profile, root_pq_key_matches};
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
@@ -60,24 +60,21 @@ fn empty_map(v: &Value) -> bool {
     matches!(v, Value::Map(m) if m.is_empty())
 }
 
-/// Parts of an entry: the COSE array and the parsed payload.
-fn revocation_parts(entry: &[u8]) -> Option<(Vec<Value>, Revocation)> {
+/// The COSE array `[protected, {}, payload, signatures]`: its protected header, payload and
+/// signatures.
+fn cose_parts(entry: &[u8]) -> Option<(Value, Vec<u8>, Value)> {
     let Ok(Value::Array(a)) = decode_value(entry) else {
         return None;
     };
-    if a.len() != 4 || !empty_map(&a[1]) {
-        return None;
+    match <[Value; 4]>::try_from(a).ok()? {
+        [prot, m, Value::Bytes(payload), sigs] if empty_map(&m) => Some((prot, payload, sigs)),
+        _ => None,
     }
-    let Value::Bytes(payload) = &a[2] else {
-        return None;
-    };
-    let r = parse_revocation_payload(payload)?;
-    Some((a, r))
 }
 
-fn verify_ed(key: &[u8], msg: &[u8], sig: &[u8]) -> Option<()> {
-    let key = VerifyingKey::from_bytes(key.try_into().ok()?).ok()?;
-    key.verify(msg, &Signature::from_slice(sig).ok()?).ok()
+/// The payload of an entry, without checking its signature.
+fn revocation_of(entry: &[u8]) -> Option<Revocation> {
+    parse_revocation_payload(&cose_parts(entry)?.1)
 }
 
 /// Checks an entry against the root ID, strictly per 8.8. Profile `pq`: COSE_Sign with
@@ -87,12 +84,31 @@ pub fn verify_revocation(
     root_id: &[u8],
     root_pq_key: Option<&[u8]>,
 ) -> Option<Revocation> {
-    let (_, r) = revocation_parts(entry)?;
+    let r = revocation_of(entry)?;
     if r.root_id != root_id {
         return None;
     }
     verify_root_cose(entry, root_id, root_pq_key, REVOKE_AAD)?;
     Some(r)
+}
+
+/// Checks a `COSE_Sign1` with an Ed25519 key, strictly as in 8.8, with the given `external_aad`;
+/// returns the payload.
+pub fn verify_cose1(entry: &[u8], ed: &[u8], aad: &[u8]) -> Option<Vec<u8>> {
+    let (Value::Bytes(prot), payload, Value::Bytes(sig)) = cose_parts(entry)? else {
+        return None;
+    };
+    if prot != HDR_EDDSA {
+        return None;
+    }
+    let tbs = encode_value(&Value::Array(vec![
+        Value::Text("Signature1".into()),
+        Value::Bytes(prot),
+        Value::Bytes(aad.to_vec()),
+        Value::Bytes(payload.clone()),
+    ]))
+    .ok()?;
+    verify_ed25519(&sig, &tbs, ed).then_some(payload)
 }
 
 /// Checks a COSE structure signed by a root like a revocation (8.8) with the given
@@ -104,62 +120,40 @@ pub fn verify_root_cose(
     root_pq_key: Option<&[u8]>,
     aad: &[u8],
 ) -> Option<Vec<u8>> {
-    let Ok(Value::Array(a)) = decode_value(entry) else {
+    if root_id_profile(root_id) != "pq" {
+        return (root_id.len() == 34)
+            .then(|| verify_cose1(entry, root_id_ed25519(root_id), aad))
+            .flatten();
+    }
+    let pq_key = root_pq_key.filter(|k| root_pq_key_matches(root_id, k))?;
+    let (Value::Bytes(body), payload, Value::Array(sigs)) = cose_parts(entry)? else {
         return None;
     };
-    if a.len() != 4 || !empty_map(&a[1]) {
+    if !body.is_empty() || sigs.len() != 2 {
         return None;
     }
-    if root_id_profile(root_id) == "pq" {
-        let pq_key = root_pq_key.filter(|k| root_pq_key_matches(root_id, k))?;
-        let (Value::Bytes(body), Value::Bytes(payload), Value::Array(sigs)) = (&a[0], &a[2], &a[3])
-        else {
-            return None;
-        };
-        if !body.is_empty() || sigs.len() != 2 {
-            return None;
-        }
-        let part = |s: &Value, hdr: &[u8]| -> Option<(Vec<u8>, Vec<u8>)> {
-            let Value::Array(x) = s else { return None };
-            match x.as_slice() {
-                [Value::Bytes(p), m, Value::Bytes(sig)] if p.as_slice() == hdr && empty_map(m) => {
-                    let tbs = encode_value(&Value::Array(vec![
-                        Value::Text("Signature".into()),
-                        Value::Bytes(body.clone()),
-                        Value::Bytes(p.clone()),
-                        Value::Bytes(aad.to_vec()),
-                        Value::Bytes(payload.clone()),
-                    ]))
-                    .ok()?;
-                    Some((tbs, sig.clone()))
-                }
-                _ => None,
+    let part = |s: &Value, hdr: &[u8]| -> Option<(Vec<u8>, Vec<u8>)> {
+        let Value::Array(x) = s else { return None };
+        match x.as_slice() {
+            [Value::Bytes(p), m, Value::Bytes(sig)] if p.as_slice() == hdr && empty_map(m) => {
+                let tbs = encode_value(&Value::Array(vec![
+                    Value::Text("Signature".into()),
+                    Value::Bytes(body.clone()),
+                    Value::Bytes(p.clone()),
+                    Value::Bytes(aad.to_vec()),
+                    Value::Bytes(payload.clone()),
+                ]))
+                .ok()?;
+                Some((tbs, sig.clone()))
             }
-        };
-        let (tbs_ed, sig_ed) = part(&sigs[0], &HDR_EDDSA)?;
-        let (tbs_pq, sig_pq) = part(&sigs[1], &HDR_MLDSA65)?;
-        verify_ed(&root_id[4..36], &tbs_ed, &sig_ed)?;
-        return mldsa_verify(pq_key, &tbs_pq, b"", &sig_pq).then(|| payload.clone());
-    }
-    if root_id.len() != 34 {
-        return None;
-    }
-    let (Value::Bytes(prot), Value::Bytes(payload), Value::Bytes(sig)) = (&a[0], &a[2], &a[3])
-    else {
-        return None;
+            _ => None,
+        }
     };
-    if prot.as_slice() != HDR_EDDSA {
-        return None;
-    }
-    let tbs = encode_value(&Value::Array(vec![
-        Value::Text("Signature1".into()),
-        Value::Bytes(prot.clone()),
-        Value::Bytes(aad.to_vec()),
-        Value::Bytes(payload.clone()),
-    ]))
-    .ok()?;
-    verify_ed(&root_id[2..], &tbs, sig)?;
-    Some(payload.clone())
+    let (tbs_ed, sig_ed) = part(&sigs[0], &HDR_EDDSA)?;
+    let (tbs_pq, sig_pq) = part(&sigs[1], &HDR_MLDSA65)?;
+    let ok = verify_ed25519(&sig_ed, &tbs_ed, root_id_ed25519(root_id))
+        && mldsa_verify(pq_key, &tbs_pq, b"", &sig_pq);
+    ok.then_some(payload)
 }
 
 /// Takes over ML-DSA-65 keys the store does not know yet (profile `pq`), e.g. from
@@ -467,7 +461,7 @@ pub fn add_revocation(
     entry: &[u8],
     now_secs: i64,
 ) -> (RevocationResult, Option<Revocation>) {
-    let Some((_, p)) = revocation_parts(entry) else {
+    let Some(p) = revocation_of(entry) else {
         return (RevocationResult::Invalid, None);
     };
     let dir = s.dir.clone();

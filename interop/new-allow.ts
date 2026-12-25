@@ -4,7 +4,8 @@
  * its name from `peers` in node.json. Without `allow` the call fails; with it the services call
  * each other over TCP, across the languages; without the token the other side refuses.
  * `alligator deny` takes it back (PLANUNG SA6): refused in every language, also with a copy of a
- * token that was renewed since, whether the called service runs during `deny` or not.
+ * token that was renewed since, whether the called service runs during `deny` or not. Then
+ * `alligator network renew` excludes one of the running services and admits it again.
  */
 import { spawn, type ChildProcess } from "node:child_process";
 import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -53,7 +54,7 @@ function addAsk(s: Service, other: string): void {
 			["    vec![\n", `    vec![\n        ServiceMethod {\n            name: "${s.name}.ask".into(),\n            id: 10,\n            describe: Some(json_to_value(&json!({${describe}{"t": "str"}}))),\n            handler: handler(ask),\n        },\n`],
 			["async fn count(", `async fn ask(c: Call) -> Result<Value, CallError> {\n    let node = NODE.get().ok_or(call_error(CODE_UNREACHABLE, None))?;\n    let other = named_peer(node, "${other}")?;\n    node_call(node, &other, "${other}.hello", c.args, &Default::default()).await\n}\n\nasync fn count(`],
 		);
-		edit(join(s.dir, "src/main.rs"), ["    stop_signal().await;\n", "    let node = methods::NODE.get_or_init(|| node);\n    stop_signal().await;\n"], ["stop_node(&node)", "stop_node(node)"]);
+		edit(join(s.dir, "src/main.rs"), ["    stop.await;\n", "    let node = methods::NODE.get_or_init(|| node);\n    stop.await;\n"], ["stop_node(&node)", "stop_node(node)"]);
 	}
 }
 
@@ -160,6 +161,18 @@ export async function checkAllow(services: Service[], alligator: Run, dev: () =>
 			}
 		});
 		await Promise.all(services.map(answers));
+
+		// a new key of the network without the first service (PLANUNG GS.4): the others go on, it reaches
+		// nobody and nobody calls it; admitted again it does. None of them starts again for it
+		const starts = () => lines.filter((l) => l.includes("Listening on")).length;
+		const before = starts();
+		const apart = services.filter((x) => x === s || next(x) === s);
+		await alligator("network", "renew", "--exclude", s.name);
+		await Promise.all(apart.map((x) => until(`${x.name} still reaches ${next(x).name} after the renewal`, async () => (await ask(x)).startsWith("refused"))));
+		await Promise.all(services.filter((x) => !apart.includes(x)).map(answers));
+		await alligator("network", "renew", "--readmit", s.name);
+		await Promise.all(services.map(answers));
+		if (starts() !== before) throw new Error(`allow: a service started again because of the renewal\n${lines.slice(-30).join("\n")}`);
 		const again = services.map(keep);
 		await end(child);
 		for (const x of services) await deny(x, x === s ? 4 : 3, "reads the revocation when it starts");
@@ -170,5 +183,5 @@ export async function checkAllow(services: Service[], alligator: Run, dev: () =>
 		rmSync(copies, { recursive: true, force: true });
 	}
 	await end(child);
-	return `allow ok   ${services.map((x) => `${x.lang} → ${next(x).lang}`).join(", ")}; refused without it and after deny; in ${((Date.now() - t0) / 1000).toFixed(0)} s`;
+	return `allow ok   ${services.map((x) => `${x.lang} → ${next(x).lang}`).join(", ")}; refused without it, after deny and when excluded from the network; in ${((Date.now() - t0) / 1000).toFixed(0)} s`;
 }

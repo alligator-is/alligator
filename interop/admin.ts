@@ -427,8 +427,9 @@ async function acceptance(): Promise<{ checks: number; lines: number }> {
 			["admin.config.get", []],
 		];
 		// invalid arguments: one element too many or a wrong type
-		// these nodes have no DHT, so not this one; the DHT tests of each language call it
-		const methods = Object.keys(ADMIN_DESCRIBE).filter((m) => m !== "admin.dht.lookup");
+		// not those these test nodes do not offer: they have no DHT (the DHT tests of each language call that
+		// one) and do not renew the network key (interop/keys.ts compares these at real nodes)
+		const methods = Object.keys(ADMIN_DESCRIBE).filter((m) => m !== "admin.dht.lookup" && !m.startsWith("admin.key."));
 		const invalid: Array<[string, Value[]]> = methods.map((m) => {
 			const elems = ((ADMIN_DESCRIBE[m]!.args as { elems: Value[] }).elems ?? []) as Value[];
 			return [m, elems.length === 0 ? [1] : [null]];

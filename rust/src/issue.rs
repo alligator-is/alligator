@@ -55,15 +55,22 @@ fn token_err(e: impl std::fmt::Display) -> IssueError {
 // Root (8.1, 8.11)
 
 /// ML-DSA-65 part of a root (profile `pq`). The signing key is expanded from `xi` when needed.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 pub struct RootMlDsa {
     pub xi: [u8; 32],
     /// Public key, 1952 bytes.
     pub public_key: Vec<u8>,
 }
 
+/// Never shows `xi`.
+impl std::fmt::Debug for RootMlDsa {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("RootMlDsa").finish_non_exhaustive()
+    }
+}
+
 /// A root. `mldsa` only in profile `pq`.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 pub struct Root {
     pub profile: Profile,
     pub seed: [u8; 32],
@@ -71,6 +78,16 @@ pub struct Root {
     pub mldsa: Option<RootMlDsa>,
     /// 34 bytes (`classic`, like a peer ID) or 68 bytes (`pq`).
     pub root_id: Vec<u8>,
+}
+
+/// Never shows the seed.
+impl std::fmt::Debug for Root {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Root")
+            .field("profile", &self.profile)
+            .field("root_id", &crate::roots::root_id_text(&self.root_id))
+            .finish_non_exhaustive()
+    }
 }
 
 /// Derives a root from the seed; in profile `pq` with ML-DSA-65 from `ξ` (8.1).
@@ -537,29 +554,34 @@ pub fn sign_revocation(
     sign_root_cose(root, payload, REVOKE_AAD)
 }
 
+/// Signs `payload` as `COSE_Sign1` with an Ed25519 seed and the given `external_aad`.
+pub fn sign_cose1(seed: &[u8; 32], payload: Vec<u8>, aad: &[u8]) -> Result<Vec<u8>, IssueError> {
+    let prot = cose_header(ALG_EDDSA)?;
+    let tbs = cbor(&Value::Array(vec![
+        Value::Text("Signature1".into()),
+        Value::Bytes(prot.clone()),
+        Value::Bytes(aad.to_vec()),
+        Value::Bytes(payload.clone()),
+    ]))?;
+    let sig = SigningKey::from_bytes(seed).sign(&tbs).to_bytes().to_vec();
+    cbor(&Value::Array(vec![
+        Value::Bytes(prot),
+        Value::Map(Vec::new()),
+        Value::Bytes(payload),
+        Value::Bytes(sig),
+    ]))
+}
+
 /// Signs `payload` with the root as a revocation is signed (8.8), with another
 /// `external_aad` (e.g. updates of the app, 11.5): `classic` `COSE_Sign1` with Ed25519, `pq`
 /// `COSE_Sign` with Ed25519, then ML-DSA-65 without context, hedged.
 pub fn sign_root_cose(root: &Root, payload: Vec<u8>, aad: &[u8]) -> Result<Vec<u8>, IssueError> {
+    let Some(m) = &root.mldsa else {
+        return sign_cose1(&root.seed, payload, aad);
+    };
     let ed = SigningKey::from_bytes(&root.seed);
     let aad = Value::Bytes(aad.to_vec());
     let empty = || Value::Map(Vec::new());
-    let Some(m) = &root.mldsa else {
-        let prot = cose_header(ALG_EDDSA)?;
-        let tbs = cbor(&Value::Array(vec![
-            Value::Text("Signature1".into()),
-            Value::Bytes(prot.clone()),
-            aad,
-            Value::Bytes(payload.clone()),
-        ]))?;
-        let sig = ed.sign(&tbs).to_bytes().to_vec();
-        return cbor(&Value::Array(vec![
-            Value::Bytes(prot),
-            empty(),
-            Value::Bytes(payload),
-            Value::Bytes(sig),
-        ]));
-    };
     let tbs = |prot: &[u8]| {
         cbor(&Value::Array(vec![
             Value::Text("Signature".into()),

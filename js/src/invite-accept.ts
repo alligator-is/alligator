@@ -12,9 +12,12 @@ import { CODE } from "./callstate.ts";
 import type { Value } from "./cbor.ts";
 import { relayReason } from "./guests.ts";
 import type { PeerId } from "./identity.ts";
-import { INVITE_CODE_LEN, INVITE_DEVICE, INVITE_MUTUAL, INVITE_VALID_S, inviteCodeHash, parseInvite, type Invite, MAX_INVITE_GROUPS } from "./invite.ts";
+import { INVITE_CODE_LEN, INVITE_DEVICE, INVITE_GUEST, INVITE_MUTUAL, INVITE_VALID_S, inviteCodeHash, parseInvite, type Invite, MAX_INVITE_GROUPS } from "./invite.ts";
+import { saveKeyTodo } from "./key-todo.ts";
+import { followsAnother, followsInviter } from "./key-trust.ts";
 import { METHOD } from "./manifest.ts";
 import { keepForeignToken, type NodeSetup } from "./node.ts";
+import { keysNow } from "./node-keys.ts";
 import { parseRootIdText, rootIdText } from "./roots.ts";
 import { admitIfTokens, callError, invoke, isCallError, type RpcConn } from "./rpc.ts";
 import { issueInviteToken } from "./invites.ts";
@@ -103,7 +106,7 @@ export async function acceptInviteWith(o: InviteAcceptor, text: string, opts: In
 		throw bad(e instanceof Error ? e.message : "invalid invite");
 	}
 	const n = o.setup;
-	if (inv.net !== undefined && inv.net !== n.handshake.appKey) throw bad("invitation for another network");
+	if (inv.net !== undefined && !keysNow(n.keys).accept.includes(inv.net)) throw bad("invitation for another network");
 	// an own device sends its root with all own invite.groups (EL23, PLANUNG IG1)
 	const device = (inv.flags & INVITE_DEVICE) !== 0;
 	if (device && (!n.invite || !n.inviteRoot)) throw bad("invitations are off (no invite in node.json)");
@@ -116,6 +119,8 @@ export async function acceptInviteWith(o: InviteAcceptor, text: string, opts: In
 		throw callError(CODE.unreachable, relayReason(e) ?? "inviting node unreachable");
 	}
 	const nowS = Math.floor(Date.now() / 1000);
+	// before the own record of `back`: does this node come into the network through this invitation (2.6)?
+	const first = followsInviter(n, inv.peerId);
 	const back = groups && inv.flags & INVITE_MUTUAL ? await backToken(n, inv.peerId, groups, nowS, device) : undefined;
 	const backBundle = (r: InviteRecord): TokenBundle => {
 		const t = r.redeemed.find((x) => equalBytes(x.peer, inv.peerId))!.tokens.at(-1)!;
@@ -154,7 +159,10 @@ export async function acceptInviteWith(o: InviteAcceptor, text: string, opts: In
 	const res = checkForeignToken(n.authorizer, rootId, n.identity.peerId, bundle);
 	if (res !== "ok") throw callError(CODE.internal, `token of the invitation rejected: ${res}`);
 	const devices = devicesArg(answer![2]);
-	const ref = keepForeignToken(n, rootId, bundle, { peer: inv.peerId, at: Math.floor(Date.now() / 1000), devices });
+	const key = first && !followsAnother(n, inv.peerId);
+	const ref = keepForeignToken(n, rootId, bundle, { peer: inv.peerId, at: Math.floor(Date.now() / 1000), devices, ...(key ? { key } : {}) });
+	if (key && (!device || inv.flags & INVITE_GUEST)) n.keyTodo.guest = true;
+	saveKeyTodo(dirname(n.path), n.keyTodo);
 	if (device) await addDevice(n, inv.peerId, rootId, bundle.rootPqKey);
 	refreshKnownPeers(n);
 	if (back) {
@@ -163,5 +171,7 @@ export async function acceptInviteWith(o: InviteAcceptor, text: string, opts: In
 		if (addToken(n.authorizer, inv.peerId, b) === "ok" && n.rpc.access) storePut(n.rpc.access.store, b);
 		admitIfTokens(conn);
 	}
+	// only now does this node follow the one that invited it (2.6)
+	n.onAccepted?.(conn);
 	return { conn, peer: inv.peerId, rootId, ref, bundle, back: back !== undefined, device, devices };
 }

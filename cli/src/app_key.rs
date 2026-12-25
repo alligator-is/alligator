@@ -13,6 +13,7 @@ use serde_json::Value as J;
 
 use crate::args::{Args, one};
 use crate::i18n::{Lang, R, fail, msg, text};
+use crate::network_renew::ready_renewals;
 use crate::new::{DEV, folders};
 use crate::{Io, p, write_new};
 
@@ -91,7 +92,7 @@ fn own_file(node_json: &Path) -> Option<PathBuf> {
     (named == APP_KEY_FILE).then(|| node_json.with_file_name(APP_KEY_FILE))
 }
 
-/// Before a node starts: its `app.key` is there. Missing after `git clone`, it comes from the
+/// Before a node starts: its `app.key` is there, and what the network has renewed. Missing after `git clone`, it comes from the
 /// network (for `dev` a new one); if nobody has it here, the error says where it comes from.
 pub fn ready_app_key(node_json: &Path, io: &mut Io) -> R<()> {
     let Some(file) = own_file(node_json) else {
@@ -108,14 +109,16 @@ pub fn ready_app_key(node_json: &Path, io: &mut Io) -> R<()> {
     let template = net.join(APP_KEY_FILE);
     if !file.is_file() {
         let key = network_app_key(&net, &place.network, io)?;
-        return write_app_key(&file, &key.ok_or_else(|| missing(&template))?);
+        write_app_key(&file, &key.ok_or_else(|| missing(&template))?)?;
     }
+    let key = read_app_key(&file)?;
     // e.g. only one of them was changed: this service would find none of the others
-    if template.is_file() && read_app_key(&template)? != read_app_key(&file)? {
+    if template.is_file() && read_app_key(&template)? != key {
         let paths = p!("path" => file.display(), "network" => template.display());
         io.err(&msg(io.lang, "appKeyDiffers", &paths));
+        return Ok(());
     }
-    Ok(())
+    ready_renewals(&net, node_json, &key, io.now_ms() as u64)
 }
 
 /// The warning for a key that can be guessed; `None` for a good one. It is no error: tests and

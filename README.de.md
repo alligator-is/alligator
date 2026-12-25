@@ -880,3 +880,28 @@ Phase 3b (Admin-API, Schritte in PLANUNG.md, Abschnitt 5b):
   über ein Relay läuft, und ein Schalter hält sie dauerhaft. In den Einstellungen eines Knotens gibt es den Abschnitt
   „Erreichbarkeit“: Adressen, Webseiten für Browser, Reverse Proxys, eigenes Zertifikat und Proxy, geprüft wie beim Start. Das
   geht nur auf dem Rechner des Knotens, nicht über das Netz.
+- Schritt GS.1 (2026-12-25): Erster Teil des Netzschlüssels, der sich erneuert. Ein signierter Zettel sagt, ab wann welcher
+  `appKey` gilt und wer ausgeschlossen ist; der Schlüssel selbst steht nie darin. Der neueste Zettel genügt immer, auch wenn ein
+  Gerät lange weg war. Geprüft in allen drei Sprachen gegen ein eigenes Modell. Benutzt wird er ab dem nächsten Schritt. Alte
+  und neue Knoten verstehen sich. SPEC 0.154.
+- Schritte GS.2 und GS.3 (2026-12-25): Ein Knoten kann mehrere Netzschlüssel zugleich. Bis zum Wechsel gilt der alte, danach
+  der neue, und 90 Tage lang öffnet der alte noch die Tür: Ein Gerät, das lange aus war, kommt mit seinem Token zurück. Wer
+  ausgeschlossen ist, kommt mit keinem Schlüssel mehr herein. Die eigene DHT läuft rund um den Wechsel unter beiden, auf demselben
+  Port. Der Name eines Knotens an einem pkarr-Relay wechselt jetzt täglich: Wer nur die Peer-ID kennt, sieht dort nicht mehr,
+  wann er läuft. Alte und neue Knoten verstehen sich, finden sich aber nicht mehr über pkarr. SPEC 0.155.
+- Schritt GS.4 (2026-12-25): `alligator network renew` gibt einem Netz im Projekt einen neuen Schlüssel, mit `--exclude` ohne
+  jemanden, der gegangen ist, mit `--fast` schon nach einer Stunde. Laufende Services merken es selbst. `alligator deny` nennt den
+  Befehl, denn es nimmt nur das Recht aufzurufen.
+- Schritte GS.5 und GS.6 (2026-12-25): Der neue Netzschlüssel verteilt sich selbst über bestehende Verbindungen, und nur an Peers,
+  die in diesem Moment ein gültiges Token haben oder die der Betreiber selbst eingetragen hat. Meldet jemand ein Gerät als
+  verloren, erneuert sein Knoten den Schlüssel sofort, nach einer Stunde findet das Gerät niemanden mehr. Wer eingeladen wurde,
+  folgt dem Knoten, durch den er ins Netz kam; die eigenen Geräte kann ihm aber keiner nehmen. Ein Ausschluss geht nie
+  verloren, und ein Dieb kann sich nicht im Voraus wieder zulassen, auch nicht mit einem zweiten zusammen. `alligator node key` zeigt bei
+  einem laufenden Knoten, seit wann der Schlüssel gilt und wer ausgeschlossen ist, und erneuert ihn. SPEC 0.156.
+- Schritt GS.7 (2026-12-25): Die App zeigt unter „Zugang“ den Netzschlüssel, erneuert ihn, schließt aus und lässt wieder zu. Beim
+  Widerrufen fragt sie, ob das Gerät auch aus dem Netz soll. Der Schlüssel selbst kommt nie in die Oberfläche.
+- Schritt GS.8 (2026-12-25): Der Netzschlüssel ist fertig: Wer 80 Tage nach dem Wechsel zurückkommt, holt sich den neuen selbst, geprüft
+  mit echten Knoten in allen drei Sprachen. Neue Anleitung „Den Netzschlüssel erneuern“. Die Prüfung von außen steht noch aus.
+- Schritt QU4.1 (2026-12-25): Vorbereitung für QUIC. Knoten nehmen Adressen mit `quic-v1` an und überspringen sie beim Wählen, und
+  Pakete der DHT lassen sich an einem gemeinsamen Port von QUIC unterscheiden. QUIC selbst gibt es noch nicht. Alte und neue
+  Knoten verstehen sich. SPEC 0.157.

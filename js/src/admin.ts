@@ -7,7 +7,8 @@
  *   const service = createService([...methods, ...adminMethods(admin)]);
  *   serveNode(service, { …, onConn: (c) => trackConn(admin, c, "in") });
  */
-import { dhtRunStatus, type DhtRun } from "./dht-run.ts";
+import { dhtRunStatus } from "./dht-run.ts";
+import { activeDht, type NodeDht } from "./dht-switch.ts";
 import { mainlineStatus, type NodeMainline } from "./mainline-node.ts";
 import { isRelayed } from "./relay.ts";
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
@@ -71,9 +72,9 @@ export type AdminState = {
 	/** Is the peer in `connect.keep` (PLANUNG VM18, `keep` in admin.peers)? */
 	kept?: (peer: Uint8Array) => boolean;
 	/** The own DHT, only with `"dht"` on (PLANUNG DH19). */
-	dht?: DhtRun;
-	/** `appKey` is short enough to guess (`isWeakAppKey`), in admin.status next to the DHT (PLANUNG AK8). */
-	weakKey?: boolean;
+	dht?: NodeDht;
+	/** The `appKey` that applies is short enough to guess (`isWeakAppKey`), in admin.status next to the DHT (PLANUNG AK8). */
+	weakKey?: () => boolean;
 	/** The Mainline DHT, only with `"mainline"` on (DH24). */
 	mainline?: NodeMainline;
 	/** The connection manager of a running node: its failed attempts per peer (13.4). */
@@ -142,7 +143,7 @@ export function adminStatus(s: AdminState): Value {
 		addresses: addrTexts(s.reach.addrs),
 		...(s.groups ? { groups: s.groups() } : {}),
 		...(s.keep ? { keep: s.keep() } : {}),
-		...(s.dht ? { dht: { ...dhtRunStatus(s.dht), "weak-key": s.weakKey ?? false } } : {}),
+		...(s.dht ? { dht: { ...dhtRunStatus(activeDht(s.dht)), "weak-key": s.weakKey?.() ?? false } } : {}),
 		...(s.mainline ? { mainline: mainlineValue(s.mainline) } : {}),
 	};
 }
@@ -249,10 +250,11 @@ const PRIVACY_EXPORT = struct({
 	invites: listOf(struct({ id: STR, label: orNull(STR), time: UINT, until: UINT })),
 	devices: listOf(struct({ root: BYTES, lost: { t: "bool" } })),
 	reports: listOf(struct({ to: BYTES, about: BYTES, kind: { t: "enum", enum: ["revoke", "lost", "gone"] } })),
-	from: listOf(struct({ ref: BYTES, peer: BYTES, time: UINT, devices: listOf(BYTES), lost: listOf(BYTES) })),
+	from: listOf(struct({ ref: BYTES, peer: BYTES, time: UINT, devices: listOf(BYTES), lost: listOf(BYTES), key: { t: "bool" } })),
 	config: listOf(struct({ path: STR, value: STR })),
 	records: listOf(struct({ addresses: listOf(STR), time: UINT, until: UINT })),
 	attempts: listOf(struct({ dial: UINT, punch: UINT, addresses: listOf(STR) })),
+	renewals: listOf(struct({ out: orNull({ t: "bool" }), time: orNull(UINT), waiting: orNull(UINT), signed: listOf(UINT), passed: listOf(UINT) })),
 	revocations: UINT,
 	dht: { ...listOf(struct({ address: STR, seen: UINT })), opt: true },
 	"dht-verify": { ...listOf(struct({ until: orNull(UINT), failed: listOf(STR) })), opt: true },
@@ -260,7 +262,7 @@ const PRIVACY_EXPORT = struct({
 /** Result of admin.privacy.delete (`privacy-delete`, Appendix C). */
 const PRIVACY_DELETE = struct({
 	deleted: struct({ tokens: UINT, keys: UINT, invites: UINT, records: UINT, attempts: UINT, dht: { t: "uint", opt: true } }),
-	retained: struct({ log: UINT, "log-until": orNull(UINT), revocations: UINT, connections: UINT, devices: UINT, reports: UINT, from: UINT, config: UINT }),
+	retained: struct({ log: UINT, "log-until": orNull(UINT), revocations: UINT, connections: UINT, devices: UINT, reports: UINT, from: UINT, config: UINT, renewals: UINT }),
 });
 
 /**
@@ -314,14 +316,44 @@ export const ADMIN_DESCRIBE: { [name: string]: { [key: string]: Value } } = {
 	"admin.invites.confirm": { desc: "confirm or decline a waiting redemption", args: tuple(strS("id"), bytesS("peer-id"), { t: "bool", desc: "ok" }), result: NULL },
 	"admin.invites.root": { desc: "invitation root for other nodes", args: tuple(), result: tuple(bytesS("root-id"), bytesS("root-pq-key", true)) },
 	"admin.invites.lost": {
-		desc: "report an own device lost: its root goes, its tokens are revoked, the other devices and the contacts are told",
+		desc: "report an own device lost: its root goes, its tokens are revoked, the other devices and the contacts are told, the network gets a new key",
 		args: tuple(bytesS("peer-id")),
-		result: { t: "struct", fields: { revoked: { t: "uint" }, waiting: { t: "uint" } } },
+		result: { t: "struct", fields: { revoked: { t: "uint" }, waiting: { t: "uint" }, renewed: { t: "bool" } } },
 	},
 	"admin.invites.devices": {
 		desc: "own devices",
 		args: tuple(),
 		result: { t: "array", items: { t: "struct", fields: { peer: { t: "bytes" }, root: { t: "bytes" }, lost: { t: "bool" }, waiting: { t: "uint" } } } },
+	},
+	"admin.key.status": {
+		desc: "network key: who renews it, since when it applies, who is excluded; never the key itself",
+		args: tuple(),
+		result: {
+			t: "struct",
+			fields: {
+				role: { t: "enum", enum: ["leads", "follows", "right", "alone"] },
+				since: { t: "uint" },
+				next: { t: "union", elems: [{ t: "uint" }, { t: "null" }] },
+				old: { t: "union", elems: [{ t: "uint" }, { t: "null" }] },
+				out: { t: "array", items: { t: "struct", fields: { peer: { t: "union", elems: [{ t: "bytes" }, { t: "null" }] }, time: { t: "uint" } } } },
+				waiting: { t: "array", items: { t: "struct", fields: { peer: { t: "bytes" }, time: { t: "uint" } } } },
+				renews: { t: "union", elems: [{ t: "uint" }, { t: "null" }] },
+			},
+		},
+	},
+	"admin.key.renew": {
+		desc: "renew the network key; excluded peers do not get the new one and no connection any more",
+		args: tuple({
+			t: "struct",
+			opt: true,
+			fields: {
+				fast: { t: "bool", opt: true, desc: "takes over after 1 hour, not 7 days" },
+				later: { t: "bool", opt: true, desc: "no second new key within 7 days: exclusions wait until then" },
+				out: { t: "array", items: { t: "bytes" }, opt: true, desc: "peer IDs to exclude" },
+				back: { t: "array", items: { t: "bytes" }, opt: true, desc: "peer IDs to admit again" },
+			},
+		}),
+		result: { t: "struct", fields: { from: { t: "union", elems: [{ t: "uint" }, { t: "null" }] } } },
 	},
 	"admin.config.set": {
 		desc: "change settings; takes effect after restart",

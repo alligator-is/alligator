@@ -100,6 +100,12 @@ pub const FEATURE_PROBE: u64 = 4;
 /// that are not admitted, under exactly these IDs.
 pub const FEATURE_GUESTS: u64 = 8;
 
+/// Bit 4 of features: this node compares renewals of the network key with `node.key.sync` (2.6),
+/// under exactly the ID 94.
+pub const FEATURE_KEY_SYNC: u64 = 16;
+/// Bit 5 of features, only with bit 4: it has renewals already.
+pub const FEATURE_RENEWED: u64 = 32;
+
 /// Sets bits 0–1 of features to `level`.
 pub fn with_metadata_level(features: u64, level: u8) -> u64 {
     features & !3 | level as u64

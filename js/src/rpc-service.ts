@@ -54,6 +54,8 @@ export type ServiceMethod = {
 	quiet?: boolean;
 	/** Also for peers without a right and before the admission: a relay with guests (12.3, RF2). */
 	guests?: boolean;
+	/** Also before and without the admission for a peer this node has dialed: `node.key.sync` (2.6), which checks the caller itself. */
+	dialed?: boolean;
 };
 
 /** What a node offers: manifest, handlers and descriptions. */

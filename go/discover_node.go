@@ -13,6 +13,7 @@ import (
 // nodeFinder is what a node needs for finding addresses; set once at the start.
 type nodeFinder struct {
 	now      func() time.Time
+	kNet     func() []byte // the network key that applies now (2.6)
 	foreign  func([][]byte) [][]byte
 	mdns     *MDNSSearch  // nil without mdns.ask
 	pkarr    *PkarrSearch // nil without connect.pkarr, relays in pkarr or at metadata level 2
@@ -37,7 +38,7 @@ func loopbackForeign(addrs [][]byte) [][]byte {
 	return out
 }
 
-func newNodeFinder(c NodeConfigFile, opts RunOptions) nodeFinder {
+func newNodeFinder(c NodeConfigFile, keys *NodeKeys, opts RunOptions) nodeFinder {
 	f := nodeFinder{now: opts.Now, foreign: DialableForeignAddrs, lookup: c.Connect.Lookup}
 	if f.now == nil {
 		f.now = time.Now
@@ -45,9 +46,9 @@ func newNodeFinder(c NodeConfigFile, opts RunOptions) nodeFinder {
 	if opts.DialLoopback {
 		f.foreign = loopbackForeign
 	}
-	kNet := NetKey(c.AppKey)
+	f.kNet = func() []byte { return NetKey(ActiveKey(keys)) }
 	if c.MDNS.Ask && c.Metadata != 2 {
-		f.mdns = &MDNSSearch{KNet: kNet}
+		f.mdns = &MDNSSearch{KNet: f.kNet}
 	}
 	if t := opts.MDNSTest; t != nil {
 		f.mdnsBind = t.Bind
@@ -57,7 +58,7 @@ func newNodeFinder(c NodeConfigFile, opts RunOptions) nodeFinder {
 	}
 	f.mainline = c.Connect.Pkarr
 	if c.Connect.Pkarr && c.Metadata != 2 && len(c.Pkarr) > 0 {
-		f.pkarr = &PkarrSearch{Relays: c.Pkarr, KNet: kNet}
+		f.pkarr = &PkarrSearch{Relays: c.Pkarr, KNets: func() [][]byte { return SearchKeys(keys, OlderKeysTried) }}
 	}
 	for _, t := range c.Relay.Use {
 		if b, err := ParseMultiaddr(t); err == nil {
@@ -108,11 +109,13 @@ func nodeFind(ctx context.Context, n *RunningNode, peer PeerID, hints [][]byte, 
 		}
 		if m := adminMainline(n.Admin); m != nil && f.mainline {
 			d.Mainline = func(ctx context.Context, peer PeerID, found func([][]byte)) {
-				MainlineLookup(ctx, m.run.Service, m.run.Options.KNet, peer, found)
+				MainlineLookup(ctx, m.run.Service, f.kNet(), peer, found)
 			}
 		}
-		if r := adminDHT(n.Admin); r != nil {
-			d.DHT = func(ctx context.Context, peer PeerID, found func([]byte)) { DHTLookup(ctx, r.Service, peer, found) }
+		if dht := adminDHT(n.Admin); dht != nil {
+			d.DHT = func(ctx context.Context, peer PeerID, found func([]byte)) {
+				DHTLookup(ctx, ActiveDHT(dht).Service, peer, found)
+			}
 		}
 		sources = AddrSources(d)
 	}

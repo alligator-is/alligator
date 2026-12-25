@@ -180,6 +180,7 @@ async fn dial(n: &Node, seed: &'static [u8; 32], tokens: Vec<TokenBundle>) -> Rp
         ephemeral: None,
         keys: None,
         kem_random: None,
+        net: None,
     };
     let sc = connect_hello(&n.addr, &hs, &hello).await.unwrap();
     serve_rpc(
@@ -558,6 +559,7 @@ async fn the_log_settings_change_only_at_the_node_itself() {
         ephemeral: None,
         keys: None,
         kem_random: None,
+        net: None,
     };
     let hello = Hello {
         manifest_hash: n.svc.manifest_hash.clone(),
@@ -1189,6 +1191,7 @@ async fn invite_names_omitted_addresses() {
             ephemeral: None,
             keys: None,
             kem_random: None,
+            net: None,
         };
         let cfg = NodeConfig {
             handshake: hs(&S5, None),

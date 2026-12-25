@@ -14,22 +14,27 @@ use crate::authorizer::{
 };
 use crate::cbor::{decode_value, encode_value};
 use crate::config::{AccessFact, LoadedNode, RootScope, limit, listen_host_port};
-use crate::identity::{Identity, Profile, create_identity};
+use crate::discover::Clock;
+use crate::identity::{Identity, PeerId, Profile, create_identity};
+use crate::key_todo::{KeyTodo, load_key_todo};
 use crate::limits::Limits;
+use crate::node_keys::{NodeKeys, create_node_keys, network_keys};
 use crate::noise::HandshakeConfig;
 use crate::revocations::{
     REVOCATION_POLL, RevocationRootConfig, RevocationStore, create_revocation_store,
     load_root_pq_keys, revoked_ids,
 };
-use crate::rpc::RpcConfig;
+use crate::rpc::{CallError, RpcConfig, RpcConn};
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 
 /// Everything `serve_listener` needs for a node from `node.json`.
 pub struct NodeSetup {
     pub identity: Identity,
     pub handshake: HandshakeConfig<'static>,
+    /// The keys of the network and the clock they go by (2.6); the handshake uses the same.
+    pub keys: NodeKeys,
     /// Limits for the listener (9.2).
     pub limits: Limits,
     pub access: Arc<Access>,
@@ -58,6 +63,11 @@ pub struct NodeSetup {
     /// `invite` from node.json and the invitation root (EL2, EL4); both `None` without invite.
     pub invite: Option<crate::config::InviteConfig>,
     pub invite_root: Option<crate::issue::Root>,
+    /// `renewals.todo`: is this node a guest in the network, and whom it excludes (2.6). Not to be
+    /// locked under `invite_lock`.
+    pub key_todo: Arc<Mutex<KeyTodo>>,
+    /// What a running node does about its network key (2.6).
+    pub(crate) key_hooks: Arc<OnceLock<KeyHooks>>,
     /// Answers `$invite` (EL9); `Some` only with `invite`.
     pub invite_hook: Option<crate::rpc::InviteHook>,
     /// Records in `invites/` change under this lock (redeeming, revoking, deleting).
@@ -66,6 +76,17 @@ pub struct NodeSetup {
     pub invite_waiting: Arc<crate::invites::InviteWaiting>,
     /// Brake of `$invite` (EL11); a running node removes from it what is over (13.3).
     pub(crate) invite_brake: Arc<Mutex<crate::invite_redeem::InviteBrake>>,
+}
+
+/// An own device is lost, reported here or by another one; true if there is a new network key now.
+pub(crate) type OnLost = Box<dyn Fn(&PeerId, bool) -> Result<bool, CallError> + Send + Sync>;
+
+/// What a running node does about its network key when something happens to its invitations. Not to
+/// be called under `invite_lock`.
+pub(crate) struct KeyHooks {
+    pub lost: OnLost,
+    /// This node has just accepted an invitation over this connection.
+    pub accepted: Box<dyn Fn(&RpcConn) + Send + Sync>,
 }
 
 /// Local group rights and own tokens as holder (`held/`); the tokens go via
@@ -140,15 +161,18 @@ pub fn keep_foreign_token(
 
 /// `held/<token-ref>.from` (PLANUNG IR5, IG3): the node that issued the token through an
 /// invitation, when it came, its other own devices and those of them reported lost.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct HeldFrom {
-    pub peer: crate::identity::PeerId,
+    pub peer: PeerId,
     pub at: u64,
-    pub devices: Vec<crate::identity::PeerId>,
-    pub lost: Vec<crate::identity::PeerId>,
+    pub devices: Vec<PeerId>,
+    pub lost: Vec<PeerId>,
+    /// Through this invitation the node came into the network, so it follows that node when the
+    /// `appKey` is renewed (2.6).
+    pub key: bool,
 }
 
-/// Writes `held/<token-ref>.from`: `<peer-id> <unix-s>`, then `devices …` and `lost …`.
+/// Writes `held/<token-ref>.from`: `<peer-id> <unix-s>`, then `devices …`, `lost …` and `key`.
 pub fn save_held_from(path: &Path, r: &[u8], f: &HeldFrom) -> std::io::Result<()> {
     use crate::identity::peer_id_text;
     let mut text = format!("{} {}\n", peer_id_text(&f.peer), f.at);
@@ -157,6 +181,9 @@ pub fn save_held_from(path: &Path, r: &[u8], f: &HeldFrom) -> std::io::Result<()
             let list: Vec<String> = ps.iter().map(peer_id_text).collect();
             text += &format!("{k} {}\n", list.join(" "));
         }
+    }
+    if f.key {
+        text += "key\n";
     }
     write_atomic(
         &held_dir(path).join(format!("{}.from", hex(r))),
@@ -175,6 +202,7 @@ pub fn load_held_from(path: &Path, r: &[u8]) -> Option<HeldFrom> {
         at: at.parse().ok()?,
         devices: Vec::new(),
         lost: Vec::new(),
+        key: false,
     };
     for l in lines {
         let mut parts = l.split(' ');
@@ -185,6 +213,7 @@ pub fn load_held_from(path: &Path, r: &[u8]) -> Option<HeldFrom> {
         match k {
             "devices" => f.devices = ps,
             "lost" => f.lost = ps,
+            "key" => f.key = true,
             _ => {}
         }
     }
@@ -217,10 +246,44 @@ pub fn write_atomic(file: &Path, data: &[u8]) -> std::io::Result<()> {
     std::fs::rename(&tmp, file)
 }
 
+/// Like [`write_atomic`] into an existing folder, readable only for the user, also while it is
+/// being written, and on the disk before it takes the place of the old one.
+pub(crate) fn write_private(file: &Path, data: &[u8]) -> std::io::Result<()> {
+    let mut tmp = file.as_os_str().to_owned();
+    tmp.push(".tmp");
+    // one left over from before could be readable for others, also while it is written again
+    match std::fs::remove_file(&tmp) {
+        Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(e),
+        _ => {}
+    }
+    let mut o = std::fs::OpenOptions::new();
+    o.write(true).create(true).truncate(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        o.mode(0o600);
+    }
+    let mut f = o.open(&tmp)?;
+    std::io::Write::write_all(&mut f, data)?;
+    f.sync_all()?;
+    drop(f);
+    std::fs::rename(&tmp, file)
+}
+
 /// Builds a node from `node.json`. The seed is kept for the lifetime of the process
 /// (the handshake needs it `'static`). Known revocations from
 /// `revocations/` go into the authorizer before the first call.
 pub fn node_from_config(n: &LoadedNode, now_ms: i64) -> Result<NodeSetup, String> {
+    let clock = || crate::audit::now_ms().max(0) as u64;
+    node_from_config_with(n, now_ms, Arc::new(clock))
+}
+
+/// [`node_from_config`] whose network keys (2.6) go by `clock` instead of the system clock.
+pub fn node_from_config_with(
+    n: &LoadedNode,
+    now_ms: i64,
+    clock: Clock,
+) -> Result<NodeSetup, String> {
     let c = &n.config;
     let l = |name: &str| limit(&c.limits, name);
     let dir = n.path.parent().map(|p| p.to_path_buf()).unwrap_or_default();
@@ -347,10 +410,13 @@ pub fn node_from_config(n: &LoadedNode, now_ms: i64) -> Result<NodeSetup, String
         }),
     );
     let held = load_held(&held_dir(&n.path)).map_err(|e| e.to_string())?;
+    let keys = create_node_keys(n.ring.clone(), clock);
     let idle = l("idleTimeoutS");
     let handler = l("handlerTimeoutS");
     let mut setup = NodeSetup {
         invite_hook: None,
+        key_todo: Arc::new(Mutex::new(load_key_todo(&dir).map_err(|e| e.to_string())?)),
+        key_hooks: Arc::default(),
         invite_lock: Arc::new(Mutex::new(())),
         invite_waiting: Arc::default(),
         invite_brake: Arc::default(),
@@ -360,12 +426,14 @@ pub fn node_from_config(n: &LoadedNode, now_ms: i64) -> Result<NodeSetup, String
         handshake: HandshakeConfig {
             profile,
             app_key: Box::leak(c.app_key.clone().into_boxed_str()),
+            net: Some(Box::leak(Box::new(network_keys(&keys)))),
             seed,
             remote: None,
             ephemeral: None,
             keys: None,
             kem_random: None,
         },
+        keys,
         limits: Limits {
             total: l("connections") as usize,
             per_peer: l("connectionsPerPeer") as usize,

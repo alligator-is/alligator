@@ -3,7 +3,8 @@ package alligator
 // The own DHT of a running node (SPEC 2.3, 2.4, 11.4, PLANUNG DH2, DH3, DH17, DH19): what "dht" in
 // node.json means for the UDP service in dht_service.go (role, addresses, port, limits) and for
 // the loop in dht_run.go, and the methods node.dht.info and admin.dht.lookup; node.dht.join is in
-// dht_join.go. Part of run.go. Same rules as js/src/dht-node.ts and rust/src/dht_node.rs.
+// dht_join.go, the switch of the network key in dht_switch.go. Part of run.go. Same rules as
+// js/src/dht-node.ts and rust/src/dht_node.rs.
 
 import (
 	"bytes"
@@ -46,6 +47,8 @@ type DHTTest struct {
 type dhtNodeOptions struct {
 	path     string // of node.json
 	announce func() [][]byte
+	kNets    func() [][]byte // its network keys, first the one that applies (2.6)
+	started  func(*DHTRun)   // as in NodeDHT
 	verify   DHTVerifyOptions
 	now      func() time.Time
 	random   func() float64
@@ -62,7 +65,7 @@ type dhtNodeOptions struct {
 //   - auto is server while the node is reachable from outside, with "scope": "lan" always. It
 //     keeps its port in both roles. Without a port it stays client.
 //   - o.verify counts only with "verify": true.
-func startNodeDHT(c *NodeConfigFile, id Identity, bound []netip.AddrPort, ips []string, reach func() string, o dhtNodeOptions) (*DHTRun, error) {
+func startNodeDHT(c *NodeConfigFile, id Identity, bound []netip.AddrPort, ips []string, reach func() string, o dhtNodeOptions) (*NodeDHT, error) {
 	d := c.DHT
 	if !d.On {
 		return nil, nil
@@ -89,7 +92,7 @@ func startNodeDHT(c *NodeConfigFile, id Identity, bound []netip.AddrPort, ips []
 	}
 	s, err := StartDHT(DHTServiceOptions{
 		Identity:      id,
-		KNet:          NetKey(c.AppKey),
+		KNet:          o.kNets()[0],
 		IPs:           DHTListenIPs(ips),
 		Port:          port,
 		OrAnyPort:     d.Port == nil,
@@ -113,13 +116,13 @@ func startNodeDHT(c *NodeConfigFile, id Identity, bound []netip.AddrPort, ips []
 	if d.Scope == "lan" {
 		lan = bound
 	}
-	return StartDHTRun(s, DHTRunOptions{
+	return StartNodeDHTRuns(s, DHTRunOptions{
 		Addrs:     func() [][]byte { return dhtOwnAddrs(o.announce(), lan) },
 		Bootstrap: d.Bootstrap,
 		Cache:     filepath.Join(filepath.Dir(o.path), DHTCacheFile),
 		Tick:      o.Tick,
 		Random:    o.random,
-	}), nil
+	}, o.kNets, o.Tick, o.started), nil
 }
 
 // dhtOwnAddrs returns the addresses of the own record, in a private network (lan) also those of
@@ -144,12 +147,14 @@ func dhtOwnAddrs(announce [][]byte, lan []netip.AddrPort) [][]byte {
 }
 
 // DHTMethods are the methods of a node with the DHT: node.dht.info for every admitted peer,
-// without a right like node.nat.*, and admin.dht.lookup. run returns nil until the DHT has
+// without a right like node.nat.*, and admin.dht.lookup. dht returns nil until the DHT has
 // started.
-func DHTMethods(run func() *DHTRun, ids DHTMethodIDs) []ServiceMethod {
+func DHTMethods(dht func() *NodeDHT, ids DHTMethodIDs) []ServiceMethod {
 	started := func() (*DHTService, error) {
-		if r := run(); r != nil {
-			return r.Service, nil
+		if d := dht(); d != nil {
+			if s := ActiveDHT(d).Service; !dhtClosed(s) {
+				return s, nil
+			}
 		}
 		return nil, NewCallError(CodeUnreachable, "the DHT is not running yet")
 	}

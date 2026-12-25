@@ -31,6 +31,7 @@ Streams, Einladungen, mehrere Services, Lastverteilung, SSH über einen Knoten u
 - [Mehrere Services in einem Projekt](several-services.md): Einen Service einen anderen aufrufen lassen: mit einem Befehl erlauben, beim Namen aufrufen, wieder zurücknehmen.
 - [Lastverteilung](load-balancing.md): Drei Knoten bieten dieselbe Methode an; Aufrufe gehen an den mit dem meisten Platz, an eine Gruppe oder an eine Zone.
 - [Ports weiterleiten: SSH und andere Programme](port-forwarding.md): Ein Programm, das Alligator nicht kennt, über einen Knoten erreichen: SSH, eine Datenbank, ein Webserver im Heimnetz.
+- [Den Netzschlüssel erneuern](network-key.md): Jemand ist gegangen oder ein Gerät ist weg: dem Netz einen neuen Schlüssel geben, der sich von selbst verteilt.
 - [Im Browser über WebSocket](browser.md): Eine statische Webseite verbindet sich mit einem Knoten und ruft seine Methoden auf, auch Streams.
 
 ## Betreiben

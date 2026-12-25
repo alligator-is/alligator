@@ -565,7 +565,7 @@ func relayConnectThen(ctx context.Context, relay *RPCConn, cfg HandshakeConfig, 
 		}
 	}
 	var last *Stream // of the last attempt; nil while it does not run
-	sc, err := dialHelloWith(ctx, func() (net.Conn, error) {
+	sc, err := dialHelloWith(ctx, func(ctx context.Context) (net.Conn, error) {
 		last = nil
 		// a relay in closed mode may stay silent until its admission deadline (8.10)
 		octx, cancel := context.WithTimeout(ctx, HandshakeTimeout)

@@ -26,6 +26,8 @@ use alligator::rpc::{
     stream_recv, stream_result, stream_send,
 };
 use alligator::ticket::parse_ticket;
+
+use crate::call_args::fit_args;
 use serde::{Deserialize, Serialize};
 use std::io::{Read, Write};
 use tokio::sync::Mutex;
@@ -375,7 +377,7 @@ pub async fn disconnect(c: &Connections, id: u32) {
 }
 
 /// Calls `method` with arguments in the form of `alligator node call` (`hex:…` = bytes, else
-/// JSON, else text); the result as JSON text.
+/// JSON, else text), for `admin.*` also with bytes inside ([`fit_args`]); the result as JSON text.
 pub async fn call(
     c: &Connections,
     id: u32,
@@ -383,7 +385,7 @@ pub async fn call(
     args: &[String],
 ) -> Result<String, AppError> {
     let conn = get(c, id).await?;
-    let v = invoke_name(&conn, method, parse_args(args)?)
+    let v = invoke_name(&conn, method, fit_args(method, parse_args(args)?))
         .await
         .map_err(|e| call_error(method, e))?;
     Ok(json_text(&v))

@@ -4,13 +4,14 @@
  */
 import { randomBytes } from "node:crypto";
 import { readFile, writeFile } from "node:fs/promises";
-import { dirname, isAbsolute, resolve } from "node:path";
+import { dirname, isAbsolute, join, resolve } from "node:path";
 import { fromHex, toHex } from "./bytes.ts";
 import { alligatorError } from "./errors.ts";
 import { parseRootIdText } from "./roots.ts";
 import { type NodeConfigFile, type ConfigIssue, type RootScope, rootEntryId } from "./config.ts";
 import { checkNodeConfig, MAX_APP_KEY, utf8Length } from "./config-check.ts";
 import { type AccessFact, parseAccess } from "./config-access.ts";
+import { createKeyRing, type KeyRing, loadKeyRing, RENEWALS_FILE } from "./renewals.ts";
 
 // ---------------------------------------------------------------------------
 // Loading from the file system
@@ -27,6 +28,8 @@ export type LoadedNode = {
 	/** Scopes of restricted roots (PLANUNG BR1), in the order of `roots`. */
 	scopes: Array<{ id: Uint8Array; scope: RootScope }>;
 	access: AccessFact[];
+	/** `appKey` with its renewals from `renewals.key` (2.6). */
+	ring: KeyRing;
 	/** The seed file was missing and has just been created (`runNode`, SPEC 11.4). */
 	newKey: boolean;
 };
@@ -112,6 +115,15 @@ export async function loadNodeConfig(path: string, opts: { createSeed?: boolean 
 			more.push({ path: "appKeyFile", code: "missing", message: missing ? `app key file missing: ${rel(config.appKeyFile)} (copy it from another node of this network; a new key would be another network)` : `app key file not readable: ${rel(config.appKeyFile)}` });
 		}
 	}
+	let ring = createKeyRing(config.appKey);
+	if (config.appKey !== "") {
+		try {
+			ring = loadKeyRing(join(dirname(abs), RENEWALS_FILE), config.appKey);
+		} catch (e) {
+			const broken = (e as { code?: string }).code === "renewals";
+			more.push({ path: RENEWALS_FILE, code: broken ? "format" : "missing", message: broken ? `${RENEWALS_FILE} is broken: copy it from another node of this network, or delete it and get a new invitation` : `${RENEWALS_FILE} not readable` });
+		}
+	}
 	let access: AccessFact[] = [];
 	if (config.access !== null) {
 		try {
@@ -132,5 +144,5 @@ export async function loadNodeConfig(path: string, opts: { createSeed?: boolean 
 	}
 	const roots = config.roots.map((e) => parseRootIdText(rootEntryId(e)));
 	const scopes = config.roots.flatMap((e, i) => (typeof e === "string" ? [] : [{ id: roots[i]!, scope: e.scope }]));
-	return { path: abs, config, seed: seed!, roots, scopes, access, newKey };
+	return { path: abs, config, seed: seed!, roots, scopes, access, ring, newKey };
 }

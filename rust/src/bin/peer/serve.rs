@@ -81,12 +81,14 @@ pub(crate) async fn serve(
         && !MDNS_OFF.load(Ordering::Relaxed)
     {
         let ip = bound.ip().to_string();
+        let k_net = net_key(cfg.app_key);
         let r = serve_mdns(MdnsServeOptions {
-            k_net: net_key(cfg.app_key),
+            k_nets: Arc::new(move || vec![k_net.clone()]),
             peer: id.peer_id.clone(),
             tcp_port: bound.port(),
             ips: Arc::new(move || local_ips(&ip)),
             bind: (m != "multicast").then(|| m.parse().unwrap_or_else(|_| fail("--mdns invalid"))),
+            now: None,
         })
         .await
         .unwrap_or_else(|e| fail(&format!("mDNS: {e}")));
@@ -112,7 +114,7 @@ pub(crate) async fn serve(
                 async move {
                     let mut nonce = [0u8; 12];
                     getrandom::fill(&mut nonce).map_err(|e| e.to_string())?;
-                    let payload = create_pkarr(
+                    let (name, payload) = create_pkarr(
                         &id,
                         &k_net,
                         &announce(&lookup),
@@ -120,7 +122,7 @@ pub(crate) async fn serve(
                         &nonce,
                     )?;
                     for r in &relays {
-                        publish_pkarr(r, &id.peer_id, &payload).await?;
+                        publish_pkarr(r, &name, &payload).await?;
                     }
                     Ok::<(), String>(())
                 }

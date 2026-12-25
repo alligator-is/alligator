@@ -140,6 +140,7 @@ async fn start(svc: Arc<Service>) -> String {
             ephemeral: None,
             keys: None,
             kem_random: None,
+            net: None,
         },
         accept: AcceptOptions {
             timeout: Duration::from_secs(10),
@@ -164,6 +165,7 @@ async fn dial_sc(addr: &str, manifest_hash: Vec<u8>) -> SecureConn {
         ephemeral: None,
         keys: None,
         kem_random: None,
+        net: None,
     };
     let hello = Hello {
         manifest_hash,

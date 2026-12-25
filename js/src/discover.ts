@@ -23,8 +23,8 @@ import { alligatorError } from "./errors.ts";
 import type { PeerId } from "./identity.ts";
 import { addrScope, takeLookupResult } from "./lookup.ts";
 import { findMdns } from "./mdns.ts";
-import { HAPPY_EYEBALLS_MS, multiaddrComponents, relayBase } from "./multiaddr.ts";
-import { fetchPkarr, openPkarr } from "./pkarr.ts";
+import { dialFault, HAPPY_EYEBALLS_MS, multiaddrComponents, relayBase } from "./multiaddr.ts";
+import { findPkarr } from "./pkarr-relay.ts";
 import { lookupPeer, type RpcConn } from "./rpc.ts";
 import { close, tellingError, type SecureConn } from "./secure.ts";
 
@@ -172,7 +172,15 @@ export function raceFound(peer: PeerId, o: FindOptions): Promise<SecureConn> {
 			ac.abort(); // aborts sources and running attempts (direct ones not after a relay winner)
 		};
 		const add = (addrs: Uint8Array[], hint: boolean) => {
-			if (queueAdd(q, addrs, hint) > 0) found = true;
+			// what cannot be dialed is skipped (SPEC 2): it is no attempt and holds up no relay
+			const fit = addrs.filter((a) => {
+				const fault = dialFault(a);
+				if (!fault) return true;
+				found = true;
+				lastErr ??= fault;
+				return false;
+			});
+			if (queueAdd(q, fit, hint) > 0) found = true;
 		};
 		const pump = (): void => {
 			if (done) return;
@@ -245,9 +253,9 @@ export type SourceDeps = {
 	/** Filter for addresses from foreign records (SPEC 2). */
 	foreign: (addrs: Uint8Array[]) => Uint8Array[];
 	/** mDNS questions, only with `ask` (VM22); `quiet`: peer (hex) → no question until. */
-	mdns?: { kNet: Uint8Array; quiet: Map<string, number>; to?: { host: string; port: number }; timeoutMs?: number };
-	/** pkarr relays with the network key, only with `connect.pkarr` and relays in `pkarr`. */
-	pkarr?: { relays: string[]; kNet: Uint8Array };
+	mdns?: { kNet: () => Uint8Array; quiet: Map<string, number>; to?: { host: string; port: number }; timeoutMs?: number };
+	/** pkarr relays with the network keys to look under, in their order; only with `connect.pkarr` and relays in `pkarr`. */
+	pkarr?: { relays: string[]; kNets: () => Uint8Array[] };
 	/** Search in the Mainline DHT, only with `connect.pkarr` and `"mainline"` on (DH24); `found` gets the addresses of each better entry at once. */
 	mainline?: (peer: PeerId, o: { found: (addrs: Uint8Array[]) => void; signal: AbortSignal }) => Promise<unknown>;
 	/** Connections for `$lookup`, in their order (relays, then the oldest); only with `connect.lookup`. */
@@ -266,19 +274,14 @@ export function addrSources(d: SourceDeps): AddrSource[] {
 		sources.push(async (peer, signal) => {
 			const k = toHex(peer);
 			if (d.now() < (m.quiet.get(k) ?? 0)) return []; // asked without answer not long ago
-			const r = await findMdns({ kNet: m.kNet, peer, now: d.now, signal, ...(m.to ? { to: m.to } : {}), ...(m.timeoutMs ? { timeoutMs: m.timeoutMs } : {}) });
+			const r = await findMdns({ kNet: m.kNet(), peer, now: d.now, signal, ...(m.to ? { to: m.to } : {}), ...(m.timeoutMs ? { timeoutMs: m.timeoutMs } : {}) });
 			if (r.length > 0) m.quiet.delete(k);
 			else if (!signal.aborted) m.quiet.set(k, d.now() + MDNS_QUIET_MS);
 			return r;
 		});
 	for (const relay of d.pkarr?.relays ?? []) {
-		const kNet = d.pkarr!.kNet;
-		sources.push(async (peer, signal) => {
-			const payload = await fetchPkarr(relay, peer, within(signal, SOURCE_TIMEOUT_MS));
-			if (!payload) return [];
-			const r = openPkarr(payload, peer, kNet, d.now() * 1000);
-			return "addrs" in r ? d.foreign(r.addrs) : [];
-		});
+		const kNets = d.pkarr!.kNets;
+		sources.push(async (peer, signal) => d.foreign(await findPkarr(relay, peer, kNets(), d.now(), within(signal, SOURCE_TIMEOUT_MS))));
 	}
 	const mainline = d.mainline;
 	if (mainline)

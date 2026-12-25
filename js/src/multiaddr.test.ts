@@ -4,16 +4,16 @@ import { createServer, type AddressInfo, type Socket } from "node:net";
 import { test } from "node:test";
 import { fromHex, toHex } from "./bytes.ts";
 import { isAlligatorError } from "./errors.ts";
-import { createIdentity } from "./identity.ts";
+import { createIdentity, peerIdText } from "./identity.ts";
 import { serveNode } from "./limits.ts";
-import { dialTarget, HAPPY_EYEBALLS_MS, multiaddrText, parseMultiaddr, webSocketTarget } from "./multiaddr.ts";
+import { checkPeerAddr, dialTarget, HAPPY_EYEBALLS_MS, multiaddrText, parseMultiaddr, webSocketTarget } from "./multiaddr.ts";
 import { connectAddrs } from "./dial.ts";
 import type { HandshakeConfig } from "./noise.ts";
 import { closeRpc, createService, type RpcConn } from "./rpc.ts";
 import { close } from "./transport.ts";
 
 type Vectors = {
-	valid: Array<{ text: string; hex: string; dial: string; ws?: string }>;
+	valid: Array<{ text: string; hex: string; dial: string; ws?: string; peer: boolean }>;
 	aliases: Array<{ text: string; canonical: string }>;
 	invalid_texts: Array<{ text: string; reason: string }>;
 	invalid_bytes: Array<{ hex: string; reason: string }>;
@@ -46,6 +46,8 @@ test("multiaddr: vectors", () => {
 			ws = undefined;
 		}
 		assert.equal(ws, x.ws, x.text);
+		if (x.peer) checkPeerAddr(b);
+		else assert.throws(() => checkPeerAddr(b), (e) => isAlligatorError(e, "multiaddr"), x.text);
 	}
 	for (const x of v.aliases) assert.equal(multiaddrText(parseMultiaddr(x.text)), x.canonical, x.text);
 	for (const x of v.invalid_texts) assert.throws(() => parseMultiaddr(x.text), (e) => isAlligatorError(e, "multiaddr"), `${JSON.stringify(x.text)}: ${x.reason}`);
@@ -107,8 +109,9 @@ test("connectAddrs: Happy Eyeballs with 250 ms delay", async (t) => {
 	held.forEach((s) => s.destroy());
 
 	// Not dialable and closed immediately: the next attempt starts immediately.
+	const quic = ["", `/alg-relay/${peerIdText(cfg.remote!)}`].map((s) => parseMultiaddr(`/ip4/127.0.0.1/udp/${port}/quic-v1${s}`));
 	t0 = performance.now();
-	sc = await connectAddrs([parseMultiaddr("/tcp/1"), ma(refused), ma(port)], cfg, local, 2000);
+	sc = await connectAddrs([parseMultiaddr("/tcp/1"), ...quic, ma(refused), ma(port)], cfg, local, 2000);
 	d = performance.now() - t0;
 	assert.ok(d < 1500, `duration ${d}, after an error the next attempt should start immediately (delay here 2 s)`);
 	close(sc);
@@ -117,5 +120,6 @@ test("connectAddrs: Happy Eyeballs with 250 ms delay", async (t) => {
 	const other = { ...cfg, remote: createIdentity(seed(9), "classic").peerId };
 	await assert.rejects(connectAddrs([ma(port)], other, local));
 	await assert.rejects(connectAddrs([parseMultiaddr("/ip4/1.2.3.4")], cfg, local), (e) => isAlligatorError(e, "multiaddr"));
+	for (const a of quic) await assert.rejects(connectAddrs([a], cfg, local), (e) => isAlligatorError(e, "multiaddr") && /not dialable/.test((e as Error).message));
 	await assert.rejects(connectAddrs([], cfg, local), (e) => isAlligatorError(e, "multiaddr"));
 });

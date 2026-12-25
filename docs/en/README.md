@@ -31,6 +31,7 @@ Streams, invitations, several services, load balancing, SSH through a node and t
 - [Several services in one project](several-services.md): Let one service call another: allow it with one command, call it by its name, take it back.
 - [Load balancing](load-balancing.md): Three nodes offer the same method; calls go to the one with the most room, to a group, or to a zone.
 - [Forwarding ports: SSH and other programs](port-forwarding.md): Reach a program that does not know Alligator through a node: SSH, a database, a web server in your home network.
+- [Renewing the network key](network-key.md): Somebody has left or a device is gone: give the network a new key that spreads by itself.
 - [In the browser over WebSocket](browser.md): A static web page connects to a node and calls its methods, streams included.
 
 ## Running it

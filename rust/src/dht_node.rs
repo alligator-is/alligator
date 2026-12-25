@@ -1,7 +1,8 @@
 //! The own DHT of a running node (SPEC 2.3, 2.4, 11.4, PLANUNG DH2, DH3, DH17, DH19): what
 //! `"dht"` in node.json means for the UDP service in `dht_service` (role, addresses, port,
 //! limits) and for the loop in `dht_run`, and the methods `node.dht.info` and
-//! `admin.dht.lookup`; `node.dht.join` is in `dht_join`. Part of `run`. Same rules as `js/src/dht-node.ts` and `go/dht_node.go`.
+//! `admin.dht.lookup`; `node.dht.join` is in `dht_join`, the switch of the network key in
+//! `dht_switch`. Part of `run`. Same rules as `js/src/dht-node.ts` and `go/dht_node.go`.
 
 use std::net::{IpAddr, SocketAddr};
 use std::path::Path;
@@ -12,11 +13,12 @@ use crate::cbor::Value;
 use crate::config::{NodeConfigFile, limit};
 use crate::dht_guard::DhtGuardLimits;
 use crate::dht_lookup::dht_lookup;
-use crate::dht_run::{DhtRun, DhtRunOptions, dht_meet, dht_run_options, start_dht_run};
+use crate::dht_run::{DHT_TICK, DhtRun, DhtRunOptions, dht_meet, dht_run_options};
 use crate::dht_service::{
     DhtAddress, DhtServiceOptions, contact_count, dht_listen_ips, dht_service_options, is_server,
     lock, start_dht,
 };
+use crate::dht_switch::{NodeDht, active_dht, start_node_dht_runs};
 use crate::dht_table::DHT_BUCKET_SIZE;
 use crate::dht_verify::DhtVerifyOptions;
 use crate::dial_limits::Random;
@@ -25,7 +27,7 @@ use crate::identity::{Identity, create_identity, parse_peer_id};
 use crate::invites::listen_multiaddrs;
 use crate::lookup::{SCOPE_LAN, addr_scope};
 use crate::manifest::find_method;
-use crate::mdns::{local_ips, net_key};
+use crate::mdns::{NetKeys, local_ips};
 use crate::reach::REACH_PUBLIC;
 use crate::rpc::{
     CODE_BAD_REQUEST, CODE_UNREACHABLE, Call, CallError, RpcConn, ServiceMethod, call_error,
@@ -66,6 +68,8 @@ pub(crate) struct NodeDhtOptions<'a> {
     pub path: &'a Path,
     /// The addresses of the own record.
     pub announce: Arc<dyn Fn() -> Vec<Vec<u8>> + Send + Sync>,
+    /// Its network keys, first the one that applies.
+    pub k_nets: NetKeys,
     /// Reachability of the node (12.2).
     pub reach: Arc<dyn Fn() -> &'static str + Send + Sync>,
     /// How contacts are checked; counts only with `"verify": true`.
@@ -89,7 +93,7 @@ pub(crate) fn start_node_dht(
     bound: &[SocketAddr],
     ips: &[IpAddr],
     o: NodeDhtOptions,
-) -> Result<Option<Arc<DhtRun>>, String> {
+) -> Result<Option<Arc<NodeDht>>, String> {
     let d = &c.dht;
     if !d.on {
         return Ok(None);
@@ -110,6 +114,7 @@ pub(crate) fn start_node_dht(
     let of = |name: &str| limit(&c.limits, name) as usize;
     let own = create_identity(&identity.seed, identity.profile).map_err(|e| e.to_string())?;
     let reach = o.reach;
+    let k_net = (o.k_nets)().swap_remove(0);
     let service = start_dht(DhtServiceOptions {
         ips: dht_listen_ips(ips.iter().copied()),
         port,
@@ -129,7 +134,7 @@ pub(crate) fn start_node_dht(
         now: o.now,
         timeout: o.test.timeout,
         clock: o.test.clock,
-        ..dht_service_options(own, net_key(&c.app_key))
+        ..dht_service_options(own, k_net)
     })?;
     let (announce, bound) = (o.announce, if lan { bound.to_vec() } else { Vec::new() });
     let options = DhtRunOptions {
@@ -139,7 +144,8 @@ pub(crate) fn start_node_dht(
         random: o.random,
         ..dht_run_options(Arc::new(move || dht_own_addrs(announce(), &bound)))
     };
-    Ok(Some(start_dht_run(service, options)))
+    let tick = o.test.tick.unwrap_or(DHT_TICK);
+    Ok(Some(start_node_dht_runs(service, options, o.k_nets, tick)))
 }
 
 /// The addresses of the own record, in a private network (`lan`) also those of its interfaces.
@@ -175,13 +181,14 @@ fn info_describe() -> Value {
 }
 
 /// Gives the DHT of the node, `None` until it has started.
-pub type DhtOf = Arc<dyn Fn() -> Option<Arc<DhtRun>> + Send + Sync>;
+pub type DhtOf = Arc<dyn Fn() -> Option<Arc<NodeDht>> + Send + Sync>;
 
 /// The methods of a node with the DHT: `node.dht.info` for every admitted peer, without a right
 /// like `node.nat.*`, and `admin.dht.lookup`.
-pub fn dht_methods(run: DhtOf, ids: DhtIds) -> Vec<ServiceMethod> {
+pub fn dht_methods(dht: DhtOf, ids: DhtIds) -> Vec<ServiceMethod> {
     let started = move || -> Result<Arc<DhtRun>, CallError> {
-        let r = run().filter(|r| !lock(&r.service).closed);
+        let run = dht().map(|d| active_dht(&d));
+        let r = run.filter(|r| !lock(&r.service).closed);
         r.ok_or_else(|| call_error(CODE_UNREACHABLE, Some("the DHT is not running yet")))
     };
     let of = started.clone();

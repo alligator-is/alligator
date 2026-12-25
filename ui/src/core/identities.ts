@@ -379,6 +379,11 @@ export interface ISigningService {
 	inspect(token: string, root: string, quiet?: boolean): Promise<TokenInfo>
 	attenuate(token: string, root: string, only: string[], expiresMs?: number, out?: string): Promise<{ token: string, out: string | null }>
 	revoke(root: string, what: string, block: number, untilMs?: number, out?: string): Promise<Revoked>
+	/**
+	 * Renews the network key with an unlocked root for the node with the `node.json` at `node` on this computer,
+	 * which passes it on (SPEC 2.6); `out` and `back` are peer IDs. `from`: when the new key applies (ms).
+	 */
+	renewKey(root: string, node: string, o: { fast?: boolean, out?: string[], back?: string[] }): Promise<{ from: number }>
 	createTicket(node: string, addrs: string[], staticEk: boolean): Promise<TicketInfo>
 	inspectTicket(ticket: string): Promise<TicketInfo>
 	/** QR code of a text such as an invitation (upper case, alphanumeric mode); null when too long. */

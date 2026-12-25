@@ -33,6 +33,7 @@ use tokio::time::Instant;
 use crate::addrrecord::get_address_record;
 use crate::cbor::Value;
 use crate::connmgr::{ConnectError, DialHow};
+use crate::dht_switch::active_dht;
 use crate::dial_limits::{acquire_dial, take_dial_ip};
 use crate::guests::tells_more;
 use crate::identity::PeerId;
@@ -40,16 +41,17 @@ use crate::lookup::{
     Lookup, SCOPE_LOCAL, SCOPE_MULTICAST, SCOPE_PUBLIC, SCOPE_UNSPECIFIED, addr_scope,
     dialable_foreign_addrs, lookup_peer, take_lookup_result,
 };
-use crate::mdns::{MdnsFindOptions, find_mdns};
+use crate::mdns::{MdnsFindOptions, NetKeys, find_mdns, net_key};
 use crate::multiaddr::{
     DialError, DialOptions, HAPPY_EYEBALLS_DELAY, MA_DNS6, MA_IP6, RelayFn, dial_attempt,
-    multiaddr_components, relay_base,
+    dial_target, multiaddr_components, relay_base,
 };
-use crate::pkarr::{fetch_pkarr, open_pkarr};
+use crate::node_keys::{active_key, search_keys};
+use crate::pkarr_relay::find_pkarr;
 use crate::pool::{local_conn, pool_peek};
 use crate::punch::NodeParts;
 use crate::rpc::RpcConn;
-use crate::transport::SecureConn;
+use crate::transport::{OLDER_KEYS_TRIED, SecureConn};
 
 /// What a source returns: addresses, empty on errors; dropping it aborts the source.
 pub type SourceFuture = Pin<Box<dyn Future<Output = Vec<Vec<u8>>> + Send>>;
@@ -147,6 +149,27 @@ pub fn create_dial_queue(open_relay: Option<OpenRelay>) -> DialQueue {
     }
 }
 
+/// `queue_add` without what cannot be dialed: it is skipped (SPEC 2), so it is no attempt and holds up
+/// no relay. Whether there was an address at all; why the first one was skipped goes into `last_err`.
+fn add_dialable(
+    q: &mut DialQueue,
+    addrs: &[Vec<u8>],
+    hint: bool,
+    last_err: &mut Option<DialError>,
+) -> bool {
+    let (mut fit, mut skipped) = (Vec::new(), false);
+    for a in addrs {
+        match dial_target(a) {
+            Ok(_) => fit.push(a.clone()),
+            Err(e) => {
+                skipped = true;
+                last_err.get_or_insert(DialError::Multiaddr(e));
+            }
+        }
+    }
+    queue_add(q, &fit, hint) > 0 || skipped
+}
+
 /// Adds addresses (hints in their order); duplicates fall away. Returns how many were new.
 pub fn queue_add(q: &mut DialQueue, addrs: &[Vec<u8>], hint: bool) -> usize {
     let mut n = 0;
@@ -232,7 +255,8 @@ where
     let delay = o.delay.unwrap_or(HAPPY_EYEBALLS_DELAY);
     let relay_delay = o.relay_delay.unwrap_or(RELAY_AFTER_DIRECT);
     let mut q = create_dial_queue(o.open_relay.clone());
-    let mut found = queue_add(&mut q, &o.hints, true) > 0;
+    let mut last_err: Option<DialError> = None;
+    let mut found = add_dialable(&mut q, &o.hints, true, &mut last_err);
     let (tx, mut supply) = tokio::sync::mpsc::unbounded_channel();
     let more: MoreAddrs = Arc::new(move |addrs| {
         let _ = tx.send(addrs);
@@ -242,7 +266,6 @@ where
     let mut running: Vec<(Pin<Box<F>>, bool)> = Vec::new();
     let mut last_start: Option<Instant> = None;
     let mut first_direct: Option<Instant> = None;
-    let mut last_err: Option<DialError> = None;
     let mut timer = Box::pin(tokio::time::sleep(Duration::ZERO));
     std::future::poll_fn(|cx| {
         loop {
@@ -251,18 +274,14 @@ where
                 match sources[i].as_mut().poll(cx) {
                     Poll::Ready(addrs) => {
                         drop(sources.swap_remove(i));
-                        if queue_add(&mut q, &addrs, false) > 0 {
-                            found = true;
-                        }
+                        found |= add_dialable(&mut q, &addrs, false, &mut last_err);
                     }
                     Poll::Pending => i += 1,
                 }
             }
             // after the sources: what one passed on before its end is here
             while let Poll::Ready(Some(addrs)) = supply.poll_recv(cx) {
-                if queue_add(&mut q, &addrs, false) > 0 {
-                    found = true;
-                }
+                found |= add_dialable(&mut q, &addrs, false, &mut last_err);
             }
             let mut i = 0;
             while i < running.len() {
@@ -358,7 +377,8 @@ where
 
 /// mDNS questions (VM22); `quiet`: peer → no question until (ms of the clock).
 pub struct MdnsAsk {
-    pub k_net: Vec<u8>,
+    /// the network key that applies at the moment
+    pub k_net: Arc<dyn Fn() -> Vec<u8> + Send + Sync>,
     pub quiet: Arc<Mutex<HashMap<PeerId, u64>>>,
     /// unicast instead of the group (tests)
     pub to: Option<SocketAddr>,
@@ -366,10 +386,10 @@ pub struct MdnsAsk {
     pub timeout: Option<Duration>,
 }
 
-/// pkarr relays with the network key.
+/// pkarr relays with the network keys to look under, in their order.
 pub struct PkarrAsk {
     pub relays: Vec<String>,
-    pub k_net: Vec<u8>,
+    pub k_nets: NetKeys,
 }
 
 /// What the sources of a node need (VM4).
@@ -432,7 +452,7 @@ pub fn addr_sources(d: SourceDeps) -> Vec<AddrSource> {
                     return vec![]; // asked without answer not long ago
                 }
                 let o = MdnsFindOptions {
-                    k_net: m.k_net.clone(),
+                    k_net: (m.k_net)(),
                     peer: peer.clone(),
                     to: m.to,
                     timeout: m.timeout.unwrap_or(MDNS_ASK_TIMEOUT),
@@ -451,35 +471,20 @@ pub fn addr_sources(d: SourceDeps) -> Vec<AddrSource> {
             })
         }));
     }
-    for relay in d
-        .pkarr
-        .as_ref()
-        .map(|p| p.relays.clone())
-        .unwrap_or_default()
-    {
-        let k_net = d
-            .pkarr
-            .as_ref()
-            .map(|p| p.k_net.clone())
-            .unwrap_or_default();
+    let pkarr = d.pkarr.map(|p| {
+        let k_nets = p.k_nets;
+        p.relays.into_iter().map(move |r| (r, k_nets.clone()))
+    });
+    for (relay, k_nets) in pkarr.into_iter().flatten() {
         let (now, foreign) = (d.now.clone(), d.foreign.clone());
         sources.push(Box::new(move |peer, _| {
-            let (relay, k_net, now, foreign, peer) = (
-                relay.clone(),
-                k_net.clone(),
-                now.clone(),
-                foreign.clone(),
-                peer.clone(),
-            );
+            let (relay, k_nets, at) = (relay.clone(), k_nets(), now());
+            let (foreign, peer) = (foreign.clone(), peer.clone());
             Box::pin(async move {
-                let Ok(Ok(Some(payload))) =
-                    tokio::time::timeout(SOURCE_TIMEOUT, fetch_pkarr(&relay, &peer)).await
-                else {
-                    return vec![];
-                };
-                match open_pkarr(&payload, &peer, &k_net, now() * 1000) {
-                    Ok((addrs, _)) => foreign(&addrs),
-                    Err(_) => vec![],
+                let found = find_pkarr(&relay, &peer, &k_nets, at);
+                match tokio::time::timeout(SOURCE_TIMEOUT, found).await {
+                    Ok(Ok(addrs)) => foreign(&addrs),
+                    _ => vec![],
                 }
             })
         }));
@@ -547,7 +552,6 @@ pub fn addr_sources(d: SourceDeps) -> Vec<AddrSource> {
 /// What a running node needs to find a peer (from node.json and `RunOptions`).
 pub(crate) struct NodeFind {
     pub(crate) now: Clock,
-    pub(crate) k_net: Vec<u8>,
     pub(crate) quiet: Arc<Mutex<HashMap<PeerId, u64>>>,
     /// `mdns.ask`
     pub(crate) mdns: bool,
@@ -580,7 +584,6 @@ pub(crate) fn node_find_settings(
     let test = opts.mdns_test.clone().unwrap_or_default();
     crate::discover::NodeFind {
         now,
-        k_net: crate::mdns::net_key(&c.app_key),
         quiet: Arc::default(),
         mdns: c.mdns.ask,
         mdns_to: test.to,
@@ -680,29 +683,29 @@ pub(crate) async fn node_find(
     } else {
         Arc::new(|a: &[Vec<u8>]| dialable_foreign_addrs(a))
     };
+    let (keys, all) = (p.setup.keys.clone(), p.setup.keys.clone());
     let sources = if how.search {
         addr_sources(SourceDeps {
             book: p.setup.lookup.clone(),
             now: f.now.clone(),
             foreign,
             mdns: f.mdns.then(|| MdnsAsk {
-                k_net: f.k_net.clone(),
+                k_net: Arc::new(move || net_key(&active_key(&keys))),
                 quiet: f.quiet.clone(),
                 to: f.mdns_to,
                 timeout: f.mdns_timeout,
             }),
             pkarr: (!f.pkarr.is_empty()).then(|| PkarrAsk {
                 relays: f.pkarr.clone(),
-                k_net: f.k_net.clone(),
+                k_nets: Arc::new(move || search_keys(&all, OLDER_KEYS_TRIED)),
             }),
             mainline: p.admin.mainline.get().filter(|_| f.mainline).map(|m| {
-                let r = m.run.clone();
+                let (s, keys) = (m.run.service.clone(), p.setup.keys.clone());
                 let ask: MainlineAsk = Arc::new(move |peer, found| {
-                    let r = r.clone();
+                    let (s, k_net) = (s.clone(), net_key(&active_key(&keys)));
                     Box::pin(async move {
-                        let (s, k_net) = (&r.service, &r.options.k_net);
                         let found = Some(found);
-                        crate::mainline_lookup::mainline_lookup(s, k_net, &peer, found).await;
+                        crate::mainline_lookup::mainline_lookup(&s, &k_net, &peer, found).await;
                     })
                 });
                 ask
@@ -712,10 +715,10 @@ pub(crate) async fn node_find(
             } else {
                 Vec::new()
             },
-            dht: p.admin.dht.get().map(|r| {
-                let s = r.service.clone();
+            dht: p.admin.dht.get().map(|d| {
+                let d = d.clone();
                 let ask: DhtAsk = Arc::new(move |peer, found| {
-                    let s = s.clone();
+                    let s = active_dht(&d).service.clone();
                     Box::pin(async move {
                         crate::dht_lookup::dht_lookup(&s, &peer, Some(found)).await;
                     })

@@ -11,7 +11,7 @@ import { logConfig } from "./config-log.ts";
 import { MAX_METADATA_LEVEL } from "./hello.ts";
 import { parsePeerIdText, type Profile } from "./identity.ts";
 import { parseTicket, TICKET_PREFIX } from "./ticket.ts";
-import { checkPeerAddr, parseMultiaddr, relayBase, webSocketTarget } from "./multiaddr.ts";
+import { checkPeerAddr, isQuicAddr, parseMultiaddr, relayBase, webSocketTarget } from "./multiaddr.ts";
 import { NAME_PATTERN, parseRootIdText, rootIdProfile, rootIdText } from "./roots.ts";
 import {
 	type NodeLimits,
@@ -170,6 +170,10 @@ export function checkNodeConfig(raw: unknown): { config?: NodeConfigFile; issues
 				checkPeerAddr(b);
 			} catch {
 				add(path, "format", `not a valid multiaddr: ${s}`);
+				return undefined;
+			}
+			if (isQuicAddr(b)) {
+				add(path, "format", `this node cannot be reached over quic-v1: ${s}`);
 				return undefined;
 			}
 			const k = toHex(b);

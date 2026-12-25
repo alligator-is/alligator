@@ -180,6 +180,7 @@ fn command(group: &str, cmd: &str) -> Option<Command> {
     match (group, cmd) {
         ("new", c) => new_command(c),
         ("network", "add") => Some(crate::allow::network_add),
+        ("network", "renew") => Some(crate::network_renew::network_renew),
         ("node", "init") => Some(node_init),
         ("node", "check") => Some(node_check),
         ("node", c) => node_command(c),

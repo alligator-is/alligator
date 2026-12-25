@@ -126,6 +126,37 @@ fn filled(name: &str) -> Filled {
     );
     let path = dir.0.join("node.json");
     let now = now_ms() as u64;
+    // peer 6 excludes peer 5 from the network (2.6)
+    let mut ring = create_key_ring("test");
+    let six = identity(6);
+    let signer = RenewalSigner::Identity {
+        identity: &six,
+        token: None,
+    };
+    let out = RenewalChange {
+        out: vec![peer(5).0],
+        ..Default::default()
+    };
+    let (entry, key) = make_renewal(&ring, &signer, now, &out, None).unwrap();
+    // which counts here on the word of peer 13
+    let on = RenewalTrust {
+        by: vec![renewal_mark(&peer(13).0)],
+        firm: vec![],
+    };
+    let r = take_renewal(&mut ring, &entry, &[key], now, |_, _| Some(on));
+    assert_eq!(r, TakeResult::Ok);
+    save_key_ring(&dir.0.join(RENEWALS_FILE), &ring).unwrap();
+    // and this node has peer 7 on its list
+    let entry = |of: u8, state| KeyTodoPeer {
+        peer: peer(of),
+        since: now,
+        state,
+    };
+    let todo = KeyTodo {
+        guest: false,
+        peers: vec![entry(5, KeyTodoState::Done), entry(7, KeyTodoState::Wait)],
+    };
+    save_key_todo(&dir.0, &todo).unwrap();
     let n = Arc::new(node_from_config(&load_node_config(&path).unwrap(), now as i64).unwrap());
     let s = create_admin(
         n.identity.peer_id.clone(),
@@ -157,6 +188,7 @@ fn filled(name: &str) -> Filled {
             at,
             devices: devices.into_iter().map(peer).collect(),
             lost: lost.into_iter().map(peer).collect(),
+            key: false,
         };
         save_held_from(&path, &r, &f).unwrap();
         r
@@ -264,6 +296,7 @@ fn the_export_names_every_store_with_the_peer() {
             ("time", n(time)),
             ("devices", list(devices)),
             ("lost", list(lost)),
+            ("key", Value::Bool(false)),
         ]);
         (r.to_vec(), v)
     };
@@ -303,7 +336,41 @@ fn the_export_names_every_store_with_the_peer() {
     ]);
     same("records", get(&e, "records"), list(vec![record]));
     same("attempts", get(&e, "attempts"), list(vec![]));
+    let renewals = |of: u8, [out, time, waiting]: [Value; 3], signed, passed| {
+        let want = list(vec![map(vec![
+            ("out", out),
+            ("time", time),
+            ("waiting", waiting),
+            ("signed", list(signed)),
+            ("passed", list(passed)),
+        ])]);
+        let e = ask(&x, "admin.privacy.export", p(of));
+        same(&format!("renewals of {of}"), get(&e, "renewals"), want);
+    };
+    let (no, now) = (|| Value::Null, || n(x.now));
+    renewals(5, [Value::Bool(true), now(), no()], vec![], vec![]);
+    renewals(6, [no(), no(), no()], vec![now()], vec![]);
+    renewals(13, [no(), no(), no()], vec![], vec![now()]);
+    renewals(7, [no(), no(), now()], vec![], vec![]);
+    // of what came on the word of peer 14 only the exclusions are left
+    let marks = [(1, 2), (2, 1), (3, 2)];
+    let marks = marks.map(|(b, before)| LeftMark {
+        who: [b; 16],
+        at: x.now - before,
+        own: b == 1,
+    });
+    x.n.keys.ring.lock().unwrap().left.push(LeftMarks {
+        by: renewal_mark(&peer(14).0),
+        marks: marks.to_vec(),
+    });
+    let passed = vec![n(x.now - 1), n(x.now - 2)];
+    renewals(14, [no(), no(), no()], vec![], passed);
     same("revocations", get(&e, "revocations"), n(1));
+    let fits = get(&admin_describe("admin.privacy.export").unwrap(), "result");
+    for of in [5, 6, 7, 13] {
+        let e = ask(&x, "admin.privacy.export", p(of));
+        assert_eq!(check_schema(&fits, &e), None, "peer {of}");
+    }
     // a peer the node does not know: every part is there, and empty
     let parts = [
         "tokens",
@@ -317,6 +384,7 @@ fn the_export_names_every_store_with_the_peer() {
         "config",
         "records",
         "attempts",
+        "renewals",
     ];
     let mut empty = vec![
         ("peer-id", p(11)),
@@ -332,10 +400,51 @@ fn the_export_names_every_store_with_the_peer() {
 }
 
 #[test]
+fn the_export_names_the_exclusions_left_of_renewals_that_no_longer_count() {
+    let x = filled("left");
+    let (thief, seven) = (root(29), root(27));
+    let from = vec![renewal_mark(&peer(13).0)];
+    let take = |signer: &Root, at: u64, by: &[[u8; 16]], out: Vec<Vec<u8>>| {
+        let change = RenewalChange {
+            out,
+            ..Default::default()
+        };
+        let (of, signer) = (create_key_ring("test"), RenewalSigner::Root(signer));
+        let (e, key) = make_renewal(&of, &signer, at, &change, None).unwrap();
+        let trust = RenewalTrust {
+            by: by.to_vec(),
+            firm: vec![],
+        };
+        let mut ring = x.n.keys.ring.lock().unwrap();
+        let got = take_renewal(&mut ring, &e, &[key], x.now, |_, _| Some(trust));
+        assert_eq!(got, TakeResult::Ok);
+    };
+    take(&thief, x.now - 3000, &from, vec![peer(21).0, peer(22).0]);
+    take(&thief, x.now - 2000, &from, vec![peer(23).0]);
+    take(&seven, x.now - 1000, &[], vec![thief.root_id.clone()]);
+    let of = |id: &[u8]| get(&ask(&x, "admin.privacy.export", b(id)), "renewals");
+    let want = |out, time, passed: &[u64]| {
+        list(vec![map(vec![
+            ("out", out),
+            ("time", time),
+            ("waiting", Value::Null),
+            ("signed", list(vec![])),
+            ("passed", list(passed.iter().map(|at| n(*at)).collect())),
+        ])])
+    };
+    let passed = [x.now, x.now - 2000, x.now - 3000];
+    let on_its_word = want(Value::Null, Value::Null, &passed);
+    same("on its word", of(&peer(13).0), on_its_word);
+    let excluded = want(Value::Bool(true), n(x.now - 1000), &[]);
+    same("its signer", of(&thief.root_id), excluded);
+}
+
+#[test]
 fn the_deletion_says_what_stays() {
     let x = filled("delete");
     let dir = &x.dir.0;
     let mut stay = vec!["invites/devices".to_string(), "node.json".to_string()];
+    stay.push(KEY_TODO_FILE.to_string());
     stay.extend(
         x.refs
             .iter()
@@ -368,6 +477,7 @@ fn the_deletion_says_what_stays() {
             ("reports", n(3)),
             ("from", n(2)),
             ("config", n(6)),
+            ("renewals", n(1)),
         ]),
     );
     assert_eq!(files_naming(dir, &peer(5)), stay);
@@ -488,7 +598,9 @@ const STORES: &[(&str, &str)] = &[
         "file issue",
         "log of revocations next to a root key, not in the folder of a node",
     ),
+    ("file key_todo", "renewals.todo: renewals"),
     ("file node", "held/: the own tokens; <ref>.from: from"),
+    ("file renewals_file", "renewals.key: renewals"),
     (
         "file revocations",
         "revocations/: revocations; roots/<id>.pq: keys of roots",
@@ -578,6 +690,7 @@ const STORES: &[(&str, &str)] = &[
     ),
     ("invite_redeem.fails", COUNT),
     ("invite_redeem.shares", "counter per relay, no address"),
+    ("key_trust.named", "node.json: config"),
     ("limits.per_ip", CONN),
     ("limits.per_peer", CONN),
     ("limits.rate", COUNT),
@@ -601,6 +714,15 @@ const STORES: &[(&str, &str)] = &[
     ("punch.Waiters", "a running hole punching, at most 10 s"),
     ("punch_wait.PunchWaits", "attempts"),
     ("relay.reservations", CONN),
+    ("renewals.keys", "the keys of the network"),
+    (
+        "renewals_ring.Words",
+        "as hashes, only while the ring is put in order",
+    ),
+    (
+        "renewals_ring.keys",
+        "the keys of the network, only while the ring is put in order",
+    ),
     ("revocations.roots", "revocations"),
     ("rpc.unknown_roots", CONN),
     ("rpc.own", "the own tokens"),
@@ -655,6 +777,7 @@ fn a_new_store_belongs_into_both_methods() {
         "File::create(",
         "OpenOptions::new(",
         "write_atomic(",
+        "write_private(",
     ];
     let src = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
     let mut found = BTreeSet::new();

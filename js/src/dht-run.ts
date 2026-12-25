@@ -47,6 +47,8 @@ export type DhtRunOptions = {
 	bootstrap?: string[];
 	/** Path of `dht.cache`; without it the contacts are lost at the end. */
 	cache?: string;
+	/** Start contacts instead of those of `dht.cache`: the servers of the same network under another key (2.6). */
+	contacts?: DhtCached[];
 	/** Tests: another time than `DHT_TICK_MS`. */
 	tickMs?: number;
 	/** Random numbers in [0, 1). */
@@ -103,7 +105,7 @@ export function startDhtRun(service: DhtService, options: DhtRunOptions): DhtRun
 		addrs: [],
 		known: 0,
 		sent: 0,
-		cached: options.cache ? loadDhtCache(options.cache, service.now()) : [],
+		cached: options.contacts ?? (options.cache ? loadDhtCache(options.cache, service.now()) : []),
 		fails: 0,
 		retry: service.clock(),
 		few: 0,
@@ -362,6 +364,8 @@ async function refresh(r: DhtRun): Promise<void> {
 }
 
 const cachedOf = (c: DhtTableContact): DhtCached => ({ peerId: c.node.peerId, ip: c.node.ip, port: c.node.port, seen: c.lastSeen });
+/** The contacts in the table, as they stand in `dht.cache`. */
+export const dhtContacts = (r: DhtRun): DhtCached[] => dhtCacheMerge(contacts(r), r.cached, r.service.now());
 const contacts = (r: DhtRun): DhtCached[] => r.service.table.buckets.flatMap((b) => b.contacts.map(cachedOf));
 
 /** With `verify`: whoever has no right any more is no start contact either. True: `dht.cache` had one of them. */
@@ -379,7 +383,7 @@ function save(r: DhtRun): void {
 	if (r.service.closed) return;
 	r.saved = r.service.clock();
 	dropEnded(r);
-	r.cached = dhtCacheMerge(contacts(r), r.cached, r.service.now());
+	r.cached = dhtContacts(r);
 	if (!r.options.cache) return;
 	try {
 		saveDhtCache(r.options.cache, r.cached);

@@ -18,6 +18,7 @@ import {
 } from "../core/identities.ts"
 import { groups as readGroups } from "../services/admin-forms.ts"
 import { accessRows, DURATIONS, grantable, holderKind, invitationText, type AccessRow, ticketAddrs } from "../services/invite.ts"
+import { invites } from "../services/invite-watch.ts"
 import { samePath } from "../services/node-rows.ts"
 import { nodeName } from "../services/run-forms.ts"
 import { LAST_ROOT_KEY, svgDataUrl } from "../services/signing-forms.ts"
@@ -25,14 +26,15 @@ import { useOptionalService, useService, useStore } from "../shell/use-store.ts"
 import { useText } from "../shell/Shell.tsx"
 import { useAction } from "./access-panels.tsx"
 import { GroupsEditor } from "./groups-editor.tsx"
-import { ConfirmButton, CopyButton, IdInput, idLabel, SecretInput, useHideIds } from "./node-view.tsx"
-import { PathInput } from "./path-input.tsx"
+import { ConfirmButton, CopyButton, IdInput, idLabel, useHideIds } from "./node-view.tsx"
+import { useSigner } from "./signer.tsx"
 import { RootBackupButton } from "./root-backup.tsx"
 import { KeysPanel, useOwnPeers } from "./signing-panels.tsx"
 import { TokenCheck } from "./token-check.tsx"
 import { Details } from "./details.tsx"
 import { HelpButton } from "./help-view.tsx"
-import { acceptOpen, InvitesSection, inviteOpen } from "./invites-view.tsx"
+import { acceptOpen, InvitesSection, inviteOpen, NetworkSections } from "./invites-view.tsx"
+import { excludeAt, RevokeDialog } from "./network-key.tsx"
 
 const useStyles = makeStyles({
 	page: { padding: "20px 24px", boxSizing: "border-box", display: "flex", flexDirection: "column", gap: "12px", maxWidth: "860px" },
@@ -57,78 +59,6 @@ const useStyles = makeStyles({
 	form: { display: "flex", flexDirection: "column", gap: "8px" },
 	item: { display: "flex", alignItems: "center", gap: "10px", padding: "6px 0", borderBottom: `1px solid ${tokens.colorNeutralStroke2}` },
 })
-
-/**
- * A root for signing: an unlocked one (the one of `rootId` if given), else the passphrase dialog for the
- * root file used last. `dialog` must be rendered by the caller.
- */
-function useSigner() {
-	const signing = useService(SigningServiceIdentity)
-	const settings = useOptionalService(SettingsServiceIdentity)
-	const [pending, setPending] = useState<{ rootId?: string, then: (root: RootInfo) => void }>()
-	const withRoot = (then: (root: RootInfo) => void, rootId?: string) => {
-		const last = settings?.get<string>(LAST_ROOT_KEY, "")
-		const roots = signing.roots.get()
-		const root = rootId ? roots.find((r) => r.rootId === rootId) : roots.find((r) => r.path === last) ?? roots.find((r) => r.path === signing.selected.get()) ?? roots[0]
-		if (root) then(root)
-		else setPending({ rootId, then })
-	}
-	const dialog = (
-		<UnlockDialog open={pending !== undefined} rootId={pending?.rootId} onClose={() => setPending(undefined)}
-			onUnlocked={(root) => { const p = pending; setPending(undefined); settings?.set(LAST_ROOT_KEY, root.path); p?.then(root) }} />
-	)
-	return { withRoot, dialog }
-}
-
-/** Small dialog: the master key file (the last one suggested) and its passphrase, sent once to the Rust part. */
-function UnlockDialog({ open, rootId, onClose, onUnlocked }: { open: boolean, rootId?: string, onClose: () => void, onUnlocked: (root: RootInfo) => void }) {
-	const t = useText()
-	const signing = useService(SigningServiceIdentity)
-	const settings = useOptionalService(SettingsServiceIdentity)
-	const [path, setPath] = useState("")
-	const [pass, setPass] = useState("")
-	const [busy, setBusy] = useState(false)
-	const [failed, setFailed] = useState<string>()
-	useEffect(() => { if (open) setPath(settings?.get<string>(LAST_ROOT_KEY, "") ?? "") }, [open, settings])
-	const close = () => { setPass(""); setFailed(undefined); onClose() }
-	const unlock = async () => {
-		const p = pass
-		setPass("")
-		setBusy(true)
-		setFailed(undefined)
-		try {
-			const root = await signing.unlock(path.trim(), p)
-			if (rootId && root.rootId !== rootId) setFailed(t("access.otherRoot"))
-			else onUnlocked(root)
-		} catch {
-			setFailed(t("signing.passWrong"))
-		} finally {
-			setBusy(false)
-		}
-	}
-	return (
-		<Dialog open={open} onOpenChange={(_, d) => { if (!d.open) close() }}>
-			<DialogSurface style={{ maxWidth: 460 }}>
-				<DialogBody>
-					<DialogTitle>{t("signing.passTitle")}</DialogTitle>
-					<DialogContent style={{ display: "flex", flexDirection: "column", gap: 10 }}>
-						<Field label={t("signing.rootFile")}>
-							<PathInput kind="open" filter={["Root", ["root"]]} value={path} placeholder={"C:\\…\\root-pq.root"} onChange={(_, d) => setPath(d.value)} onPick={setPath} />
-						</Field>
-						<Field label={t("signing.passphrase")} validationMessage={failed}>
-							<SecretInput autoFocus value={pass} onChange={(_, d) => setPass(d.value)}
-								onKeyDown={(e) => { if (e.key === "Enter" && pass && path.trim() && !busy) void unlock() }} />
-						</Field>
-					</DialogContent>
-					<DialogActions>
-						<Button onClick={close}>{t("signing.cancel")}</Button>
-						<Button appearance="primary" icon={<SignatureRegular />} disabled={!pass || !path.trim() || busy} onClick={() => void unlock()}>{t("signing.sign")}</Button>
-					</DialogActions>
-				</DialogBody>
-			</DialogSurface>
-		</Dialog>
-	)
-}
 
 /** The node an invitation is for: the selected one if it runs here, else the first one here. */
 function useInviteNode(): NodeEntry | undefined {
@@ -382,6 +312,8 @@ export function AccessView() {
 	const network = useService(NetworkServiceIdentity)
 	const notifications = useOptionalService(NotificationServiceIdentity)
 	const nicknames = useOptionalService(NicknameServiceIdentity)
+	const names = useStore(nicknames?.names ?? NO_NAMES)
+	const hidden = useHideIds()
 	const issued = useStore(signing.issued)
 	const run = useOptionalService(RunServiceIdentity)
 	const connected = useStore(network.nodes)
@@ -393,13 +325,18 @@ export function AccessView() {
 	const signer = useSigner()
 	const rows = accessRows(issued, Date.now()).filter((r) => all || r.state === "valid")
 	const hiddenCount = issued.length - accessRows(issued, Date.now()).filter((r) => r.state === "valid").length
-	const revoke = (e: IssuedEntry) => signer.withRoot((root) => void (async () => {
+	const [revoking, setRevoking] = useState<{ entry: IssuedEntry, kind: "device" | "node" }>()
+	// the question about the network key only where a node knows it
+	const keyNodes = connected.some((n) => invites(n, "admin.key.renew"))
+	const revoke = (e: IssuedEntry, exclude: boolean) => signer.withRoot((root) => void (async () => {
 		try {
 			const r = await signing.revoke(root.path, e.revocationId!, 0)
 			// handed to every connected node; a node that refuses keeps the file for later
 			const nodes = network.nodes.get()
 			const done = await Promise.all(nodes.map((n) => network.admin(n.id, "revocations.put", [r.out], true).then(() => 1, () => 0)))
 			notifications?.notify({ intent: "success", title: t("access.revokedDone"), body: t("access.revokedNodes", { n: done.reduce<number>((a, b) => a + b, 0), m: nodes.length }) })
+			// only nodes that took the revocation belong to this network
+			if (exclude && !await excludeAt(network, signing, root.path, nodes.filter((_, i) => done[i] === 1), e.holder)) notifications?.notify({ intent: "warning", title: t("netkey.notHere") })
 		} catch {
 			// reported by the signing service
 		}
@@ -432,7 +369,7 @@ export function AccessView() {
 								? <Caption1 className={styles.empty}>{t(`access.none.${k}`)}</Caption1>
 								: list.map((r, i) => (
 									<AccessItem key={`${r.entry.holder}:${r.entry.issuedMs}:${i}`} {...r} kind={k}
-										onRevoke={() => revoke(r.entry)}
+										onRevoke={() => { if (keyNodes) setRevoking({ entry: r.entry, kind: k }); else revoke(r.entry, false) }}
 										onExtend={() => setInviting({ holder: r.entry.holder, name: nicknames?.names.get()[r.entry.holder] ?? "", rights: r.entry.rights, groups: r.entry.groups })} />
 								))}
 						</div>
@@ -440,12 +377,15 @@ export function AccessView() {
 				)
 			})}
 			<InvitesSection />
+			<NetworkSections />
 			<GroupsSection />
 			<RootLine />
 			<Caption1 className={styles.hint}><ArrowClockwiseRegular style={{ verticalAlign: "-2px" }} /> {t("access.listHint")}</Caption1>
 			<Details sections={ACCESS_SECTIONS} />
 			{/* mounted only while inviting: a closed Fluent dialog mounted with the view showed up in the preview */}
 			{inviting !== undefined ? <InviteDialog open prefill={inviting ?? undefined} onClose={() => setInviting(undefined)} /> : null}
+			{revoking ? <RevokeDialog name={idLabel(revoking.entry.holder, hidden, names)} preset={revoking.kind === "device"}
+				onRevoke={(out) => revoke(revoking.entry, out)} onClose={() => setRevoking(undefined)} /> : null}
 			{signer.dialog}
 		</div>
 	)

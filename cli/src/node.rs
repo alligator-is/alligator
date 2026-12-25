@@ -28,7 +28,8 @@ use crate::node_access::{groups, revocations, roots, tokens};
 use crate::node_balance::balance_cmd;
 use crate::node_stream::{Via, kind_of, run_method, stream_input, until_ctrl_c};
 use crate::node_target::{
-    DEFAULT_NODE, DEFAULT_TARGET, identity_seed, take_target, target_from_args, target_json,
+    DEFAULT_NODE, DEFAULT_TARGET, identity_seed, key_now, learn, take_target, target_from_args,
+    target_json,
 };
 use crate::p;
 use crate::ticket::profile_of;
@@ -191,12 +192,11 @@ fn print_lines(io: &mut Io, v: &Value, lines: impl Fn(&str, &Value) -> Vec<Strin
 /// The warning for the `appKey` of the target (PLANUNG AK8). The node itself knows only its length
 /// (`weak-key`); in a project the command also knows the names somebody would try.
 fn weak_key_text(t: &Target, io: &Io) -> Option<String> {
-    let (Target::Local { app_key, .. } | Target::Network { app_key, .. }) = t;
     let names = match t {
         Target::Local { node, .. } => names_of(&io.path(node)),
         Target::Network { .. } => Vec::new(),
     };
-    weak_app_key_text(app_key, &names, io.lang)
+    weak_app_key_text(&key_now(t, io), &names, io.lang)
 }
 
 /// A kept peer of admin.status: peer, state and, while waiting, the time until the next try.
@@ -230,7 +230,7 @@ fn whoami(a: &Args, io: &mut Io) -> R<()> {
 /// the options, failing that the node.json here (PLANUNG BA2).
 fn connect(a: &Args, io: &mut Io) -> R<()> {
     let a = &take_target(a, io)?;
-    let t = match target_from_args(a, io)? {
+    let mut t = match target_from_args(a, io)? {
         Some(t) => t,
         None if io.path(DEFAULT_NODE).is_file() => local_target(DEFAULT_NODE.into(), a, io)?,
         None => return Err(fail("targetMissing", p!())),
@@ -244,6 +244,7 @@ fn connect(a: &Args, io: &mut Io) -> R<()> {
                 Err(e) if e.code == 403 => None,
                 Err(e) => return Err(call_failed("admin.status", e)),
             };
+            learn(&mut t, &c, io).await;
             let path = io.path(&one(a, "target")?.unwrap_or(DEFAULT_TARGET.into()));
             std::fs::write(&path, target_json(&t)).map_err(text)?;
             let kind = msg(
@@ -717,6 +718,7 @@ pub fn node_command(name: &str) -> Option<fn(&Args, &mut Io) -> R<()>> {
         "methods" => methods,
         "call" => call_cmd,
         "forward" => crate::node_forward::forward,
+        "key" => crate::node_key::key,
         _ => return None,
     })
 }

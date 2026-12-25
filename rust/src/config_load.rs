@@ -3,13 +3,14 @@
 use crate::config::{ConfigIssue, NodeConfigFile, RootScope};
 use crate::config_access::{AccessFact, parse_access};
 use crate::config_check::{MAX_APP_KEY, check_node_config};
+use crate::renewals::{KeyRing, RENEWALS_FILE, create_key_ring, load_key_ring};
 use crate::roots::parse_root_id_text;
 use serde_json::Value as J;
 use std::io::{ErrorKind, Write};
 use std::path::{Path, PathBuf};
 
 /// Loaded and validated configuration.
-#[derive(Debug, Clone)]
+#[derive(Clone)]
 pub struct LoadedNode {
     pub path: PathBuf,
     pub config: NodeConfigFile,
@@ -18,8 +19,20 @@ pub struct LoadedNode {
     /// Scopes of restricted roots (PLANUNG BR1), with the binary root ID.
     pub scopes: Vec<(Vec<u8>, RootScope)>,
     pub access: Vec<AccessFact>,
+    /// `appKey` with its renewals from `renewals.key` (2.6).
+    pub ring: KeyRing,
     /// The seed file was missing and has just been created (`run_node`, SPEC 11.4).
     pub new_key: bool,
+}
+
+/// Never shows the seed, nor `config`, which may hold the `appKey`.
+impl std::fmt::Debug for LoadedNode {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("LoadedNode")
+            .field("path", &self.path)
+            .field("new_key", &self.new_key)
+            .finish_non_exhaustive()
+    }
 }
 
 /// All findings while loading.
@@ -185,6 +198,24 @@ pub fn load_node_config_with(path: &Path, create_seed: bool) -> Result<LoadedNod
             },
         }
     }
+    let mut ring = create_key_ring(&config.app_key);
+    if !config.app_key.is_empty() {
+        match load_key_ring(&rel(RENEWALS_FILE), &config.app_key) {
+            Ok(r) => ring = r,
+            Err(e) if e.code == "renewals" => more.push(issue(
+                RENEWALS_FILE,
+                "format",
+                format!(
+                    "{RENEWALS_FILE} is broken: copy it from another node of this network, or delete it and get a new invitation"
+                ),
+            )),
+            Err(_) => more.push(issue(
+                RENEWALS_FILE,
+                "missing",
+                format!("{RENEWALS_FILE} not readable"),
+            )),
+        }
+    }
     let mut access = Vec::new();
     if let Some(a) = &config.access {
         match std::fs::read_to_string(rel(a)) {
@@ -235,6 +266,7 @@ pub fn load_node_config_with(path: &Path, create_seed: bool) -> Result<LoadedNod
         roots,
         scopes,
         access,
+        ring,
         new_key,
     })
 }

@@ -1,6 +1,6 @@
 package alligator
 
-// Ed25519 key blinding for the own DHT (SPEC 2.1, PLANUNG DH7) and for the Mainline DHT (2.5): a key
+// Ed25519 key blinding for the own DHT (SPEC 2.1, PLANUNG DH7), the Mainline DHT (2.5) and pkarr: a key
 // pair that changes every day, whose public half anybody computes from peer ID and network key, and whose private half only
 // the owner of the seed. The model is the key blinding of Tor onion services v3 (rend-spec,
 // appendix A). Same behaviour as js/src/dht-blind.ts and rust/src/dht_blind.rs
@@ -18,6 +18,7 @@ import (
 const (
 	dhtBlindLabel      = "dht blind"
 	mainlineBlindLabel = "mainline blind"
+	pkarrBlindLabel    = "pkarr blind"
 	blindPrefixLabel   = "alligator/2 blind prefix"
 )
 
@@ -64,6 +65,12 @@ func DHTBlindFactor(kNet []byte, peer PeerID, day uint32) []byte {
 // in the own DHT belong together.
 func MainlineBlindFactor(kNet []byte, peer PeerID, day uint32) []byte {
 	return blindFactor(mainlineBlindLabel, kNet, peer, day)
+}
+
+// PkarrBlindFactor is the same with "pkarr blind" for the own pkarr relays: a key from Mainline finds
+// nothing there.
+func PkarrBlindFactor(kNet []byte, peer PeerID, day uint32) []byte {
+	return blindFactor(pkarrBlindLabel, kNet, peer, day)
 }
 
 func blindFactor(label string, kNet []byte, peer PeerID, day uint32) []byte {

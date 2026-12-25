@@ -12,6 +12,7 @@ type maValid struct {
 	Hex  string `json:"hex"`
 	Dial string `json:"dial"`         // network + " " + address, empty = not dialable
 	WS   string `json:"ws,omitempty"` // WebSocket: network + " " + URL (SPEC 3.1)
+	Peer bool   `json:"peer"`         // may stand in records, tickets and invitations
 }
 
 type maAlias struct {
@@ -41,6 +42,7 @@ func multiaddrVectors(relay string) multiaddrFile {
 	f := multiaddrFile{Comment: []string{
 		"Alligator v2, SPEC section 2 (multiaddr). Generated with go/cmd/vectors.",
 		"valid: text is canonical; ParseMultiaddr(text) = hex and MultiaddrText(hex) = text. dial: network and address to dial (tcp, tcp4, tcp6, unix), empty = not dialable.",
+		"peer: whether a record, a ticket or an invitation may name this address; also some that nobody dials so far (quic-v1).",
 		"ws (WebSocket addresses only, SPEC 3.1): network of the TCP connection (tcp, tcp4, tcp6) and the URL.",
 		"aliases: text is accepted and canonically yields canonical.",
 		"invalid_texts and invalid_bytes MUST be rejected; reason is only a hint.",
@@ -80,6 +82,10 @@ func multiaddrVectors(relay string) multiaddrFile {
 		"/ip6/2001:db8::7/udp/65535",
 		"/dns/dht.example.org/udp/4100/alg-dht/" + relay,
 		"/ip4/203.0.113.7/udp/4100/alg-dht/" + relay,
+		"/ip4/203.0.113.7/udp/4239/quic-v1",
+		"/ip6/2001:db8::7/udp/4239/quic-v1",
+		"/dns/example.org/udp/443/quic-v1",
+		"/dns/relay.example.org/udp/443/quic-v1/alg-relay/" + relay,
 	} {
 		b, err := alligator.ParseMultiaddr(t)
 		must(err)
@@ -96,7 +102,7 @@ func multiaddrVectors(relay string) multiaddrFile {
 		if x, err := alligator.WebSocketTarget(b); err == nil {
 			w = x.Network + " " + x.URL
 		}
-		f.Valid = append(f.Valid, maValid{t, hex.EncodeToString(b), d, w})
+		f.Valid = append(f.Valid, maValid{t, hex.EncodeToString(b), d, w, alligator.CheckPeerAddr(b) == nil})
 	}
 	for _, a := range [][2]string{
 		{"/ip6/0:0:0:0:0:0:0:1/tcp/4100", "/ip6/::1/tcp/4100"},
@@ -142,6 +148,19 @@ func multiaddrVectors(relay string) multiaddrFile {
 		{"/ip4/1.2.3.4/udp/1/alg-dht/bnotapeerid", "not a peer ID"},
 		{"/ip4/1.2.3.4/udp/1/alg-dht/" + relay + "/udp/2", "alg-dht not at the end"},
 		{"/ip4/1.2.3.4/udp/1/alg-dht/" + relay + "/alg-dht/" + relay, "alg-dht twice"},
+		{"/quic-v1", "quic-v1 alone"},
+		{"/ip4/1.2.3.4/quic-v1", "quic-v1 not after udp"},
+		{"/ip4/1.2.3.4/tcp/1/quic-v1", "quic-v1 not after udp"},
+		{"/ip4/1.2.3.4/udp/1/quic-v1/quic-v1", "quic-v1 twice"},
+		{"/ip4/1.2.3.4/udp/1/quic-v1/udp/2/quic-v1", "udp after quic-v1"},
+		{"/ip4/1.2.3.4/udp/1/quic-v1/tcp/2", "tcp after quic-v1"},
+		{"/ip4/1.2.3.4/udp/1/quic-v1/ws", "ws after quic-v1"},
+		{"/ip4/1.2.3.4/udp/1/quic-v1/tls/ws", "tls after quic-v1"},
+		{"/ip4/1.2.3.4/udp/1/quic-v1/alg-dht/" + relay, "alg-dht after quic-v1"},
+		{"/ip4/1.2.3.4/udp/1/alg-dht/" + relay + "/quic-v1", "alg-dht not at the end"},
+		{"/ip4/1.2.3.4/udp/1/quic-v1/alg-relay/" + relay + "/tcp/2", "something after alg-relay"},
+		{"/ip4/1.2.3.4/udp/1/quic-v1/alg-relay/" + relay + "/alg-relay/" + relay, "alg-relay twice after quic-v1"},
+		{"/ip4/1.2.3.4/udp/1/quic", "unknown protocol"},
 		{"/IP4/1.2.3.4", "upper case in the name"},
 		{"/ip4/1.2.3", "three octets"},
 		{"/ip4/1.2.3.4.5", "five octets"},
@@ -223,6 +242,11 @@ func multiaddrVectors(relay string) multiaddrFile {
 		{"047f000001" + "91020fa5" + "8480c001" + "00", "alg-dht: empty peer ID"},
 		{"047f000001" + "8480c001" + "22" + classicID, "alg-dht not after udp"},
 		{"047f000001" + "91020fa5" + "8480c001" + "22" + classicID + "91020fa5", "alg-dht not at the end"},
+		{"047f000001" + "060fa5" + "cd03", "quic-v1 not after udp"},
+		{"047f000001" + "91020fa5" + "cd03cd03", "quic-v1 twice"},
+		{"047f000001" + "91020fa5" + "cd03dd03", "ws after quic-v1"},
+		{"047f000001" + "91020fa5" + "cd03" + "8480c001" + "22" + classicID, "alg-dht after quic-v1"},
+		{"047f000001" + "91020fa5" + "cc03", "quic (0x01cc) is unknown"},
 		{"0406" + strings.Repeat("0400000000", 103), "longer than 512 bytes"},
 		{"047f000001060fa5" + "de03", "wss (0x01de) is unknown in binary"},
 		{"047f000001060fa5" + "c003", "tls without ws"},

@@ -16,6 +16,12 @@ export const repo = join(ui, "..")
 export const exe = process.platform === "win32" ? ".exe" : ""
 export const APP = join(repo, "target", "debug", `alligator-ui${exe}`)
 export const PORT = 9339
+/**
+ * `ACCEPTANCE_BESIDE=1`: the app under test gets an identifier of its own and with it folders of its own
+ * (identity, nodes that start with the app, links). So it can run beside an installed app that is in use.
+ */
+const BESIDE = process.env.ACCEPTANCE_BESIDE === "1"
+const BESIDE_CONFIG = JSON.stringify({ identifier: "dev.alligator.desktop.acceptance" })
 
 // ---------------------------------------------------------------------------------------------
 // Build and start
@@ -25,7 +31,7 @@ export function build(withGo = true): void {
 		...(withGo ? [["go", ["build", "-o", `bin/alligator-node${exe}`, "./cmd/alligator-node"], join(repo, "go")] as [string, string[], string]] : []),
 		["cargo", ["build", "--quiet", "-p", "alligator-is-cli"], repo],
 		// with the frontend inside (a plain cargo build would load it from the dev server)
-		[process.execPath, [join(ui, "node_modules", "@tauri-apps", "cli", "tauri.js"), "build", "--debug", "--no-bundle"], ui],
+		[process.execPath, [join(ui, "node_modules", "@tauri-apps", "cli", "tauri.js"), "build", "--debug", "--no-bundle", ...(BESIDE ? ["--config", BESIDE_CONFIG] : [])], ui],
 	]
 	for (const [cmd, args, cwd] of steps) {
 		const r = spawnSync(cmd, args, { cwd, stdio: "inherit" })
@@ -33,8 +39,14 @@ export function build(withGo = true): void {
 	}
 }
 
+/** Is an app running that would be in the way? With `ACCEPTANCE_BESIDE=1` only one built here. */
 export function appRunning(): boolean {
 	if (process.platform !== "win32") return false
+	if (BESIDE) {
+		// not Get-Process alligator-ui: that ends with an error if there is none
+		const paths = execFileSync("powershell", ["-NoProfile", "-Command", "Get-Process | Where-Object Name -eq alligator-ui | ForEach-Object Path"], { encoding: "utf8" })
+		return paths.split(/\r?\n/).some((p) => p.toLowerCase() === APP.toLowerCase())
+	}
 	const out = execFileSync("tasklist", ["/FI", "IMAGENAME eq alligator-ui.exe", "/NH"], { encoding: "utf8" })
 	return out.includes("alligator-ui.exe")
 }

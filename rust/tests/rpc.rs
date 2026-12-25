@@ -21,6 +21,7 @@ fn server_cfg() -> HandshakeConfig<'static> {
         ephemeral: None,
         keys: None,
         kem_random: None,
+        net: None,
     }
 }
 
@@ -141,6 +142,7 @@ async fn dial_sc(n: &Node, manifest_hash: Vec<u8>) -> Result<SecureConn, Transpo
         ephemeral: None,
         keys: None,
         kem_random: None,
+        net: None,
     };
     let hello = Hello {
         manifest_hash,

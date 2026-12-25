@@ -504,13 +504,20 @@ pub fn local_ips(listen_host: &str) -> Vec<Vec<u8>> {
     out
 }
 
+/// Network keys (`k_net`) at the moment, first the one that applies; around a renewal of the
+/// `appKey` (2.6) more than one.
+pub type NetKeys = Arc<dyn Fn() -> Vec<Vec<u8>> + Send + Sync>;
+
 /// Settings of the responder; `bind` only for testing (unicast instead of multicast).
 pub struct MdnsServeOptions {
-    pub k_net: Vec<u8>,
+    /// Keys the node is found under at the moment.
+    pub k_nets: NetKeys,
     pub peer: PeerId,
     pub tcp_port: u16,
     pub ips: Arc<dyn Fn() -> Vec<Vec<u8>> + Send + Sync>,
     pub bind: Option<SocketAddr>,
+    /// Clock (Unix time in ms); default the system clock.
+    pub now: Option<crate::discover::Clock>,
 }
 
 /// Running responder: `addr` is the address at which it reads queries.
@@ -561,6 +568,7 @@ pub async fn serve_mdns(o: MdnsServeOptions) -> std::io::Result<MdnsResponder> {
         None => UdpSocket::from_std(multicast_socket()?)?,
     };
     let addr = sock.local_addr()?;
+    let clock = o.now.clone().unwrap_or_else(|| Arc::new(now_ms));
     let task = tokio::spawn(async move {
         let mut buf = vec![0u8; MDNS_MAX_MESSAGE + 1];
         let (mut window, mut count) = (0u64, 0u32);
@@ -568,21 +576,19 @@ pub async fn serve_mdns(o: MdnsServeOptions) -> std::io::Result<MdnsResponder> {
             let Ok((n, from)) = sock.recv_from(&mut buf).await else {
                 return;
             };
-            let now = now_ms();
+            let now = clock();
             if now / 1000 != window {
                 (window, count) = (now / 1000, 0);
             }
             if count >= MDNS_REPLIES_PER_S {
                 continue;
             }
-            let bid = blinded_id(&o.k_net, &o.peer, mdns_day(now));
-            if let Some(r) = mdns_reply(
-                &buf[..n],
-                &bid,
-                o.tcp_port,
-                &(o.ips)(),
-                from.ip().is_loopback(),
-            ) {
+            let reply = |k_net: &Vec<u8>| {
+                let bid = blinded_id(k_net, &o.peer, mdns_day(now));
+                let local = from.ip().is_loopback();
+                mdns_reply(&buf[..n], &bid, o.tcp_port, &(o.ips)(), local)
+            };
+            if let Some(r) = (o.k_nets)().iter().find_map(reply) {
                 count += 1;
                 let _ = sock.send_to(&r, from).await;
             }

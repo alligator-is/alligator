@@ -22,32 +22,33 @@ export const MAINLINE_CACHE_FILE = "mainline.cache";
 export type MainlineTest = Pick<MainlineRunOptions, "tickMs"> & Pick<MainlineServiceOptions, "timeoutMs" | "clock">;
 
 /** Mainline in a node with what it shows about the settings. */
-export type NodeMainline = { run: MainlineRun; weakKey: boolean };
+export type NodeMainline = { run: MainlineRun; weakKey: () => boolean };
 
 /** State for `admin.status` and `nodeMainlineStatus`; `weakKey`: `appKey` is short enough to guess. */
 export type MainlineStatus = MainlineRunStatus & { weakKey: boolean };
 
-export const mainlineStatus = (m: NodeMainline): MainlineStatus => ({ ...mainlineRunStatus(m.run), weakKey: m.weakKey });
+export const mainlineStatus = (m: NodeMainline): MainlineStatus => ({ ...mainlineRunStatus(m.run), weakKey: m.weakKey() });
 
 /**
  * Starts Mainline for the node: `ips` are those of all its listeners, also of WebSocket, `announce`
- * the addresses of its record; only public ones go out. Undefined with `"mainline": false`: then there is no
- * UDP socket and no name is looked up.
+ * the addresses of its record; only public ones go out. `kNets` are the network keys under which it publishes,
+ * first the one that applies, `weakKey` says whether that is short enough to guess. Undefined with
+ * `"mainline": false`: then there is no UDP socket and no name is looked up.
  */
-export async function startNodeMainline(c: NodeConfigFile, identity: Identity, ips: string[], o: { path: string; announce: () => Uint8Array[]; now?: () => number; random?: () => number } & MainlineTest): Promise<NodeMainline | undefined> {
+export async function startNodeMainline(c: NodeConfigFile, identity: Identity, ips: string[], o: { path: string; announce: () => Uint8Array[]; kNets: () => Uint8Array[]; weakKey: () => boolean; now?: () => number; random?: () => number } & MainlineTest): Promise<NodeMainline | undefined> {
 	const m = c.mainline;
 	if (!m.on) return undefined;
 	const service = await startMainline({ ips, port: m.port, ...(o.now ? { now: o.now } : {}), ...(o.timeoutMs ? { timeoutMs: o.timeoutMs } : {}), ...(o.clock ? { clock: o.clock } : {}) });
 	const run = startMainlineRun(service, {
 		identity,
-		kNet: netKey(c.appKey),
+		kNets: o.kNets,
 		addrs: () => mainlineOwnAddrs(o.announce(), service.loopback),
 		bootstrap: m.bootstrap,
 		cache: join(dirname(o.path), MAINLINE_CACHE_FILE),
 		...(o.random ? { random: o.random } : {}),
 		...(o.tickMs ? { tickMs: o.tickMs } : {}),
 	});
-	return { run, weakKey: isWeakAppKey(c.appKey) };
+	return { run, weakKey: o.weakKey };
 }
 
 /** What goes out of the own record: public addresses, also through a relay; on loopback all of them. */

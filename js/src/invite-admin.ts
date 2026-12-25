@@ -13,6 +13,7 @@ import { omittedAddrs } from "./invite.ts";
 import { KIND } from "./manifest.ts";
 import { multiaddrText } from "./multiaddr.ts";
 import type { NodeSetup } from "./node.ts";
+import { activeKey } from "./node-keys.ts";
 import { callError, type ServiceMethod } from "./rpc.ts";
 import { INVITE_DIR } from "./invites.ts";
 import { bad, isName, type InviteRecord, inviteRecordId, decodeInviteRecord, INVITE_ID, loadInviteRecords, inviteRecordDone } from "./invite-records.ts";
@@ -131,7 +132,7 @@ export function adminInviteMethods(n: NodeSetup, s: AdminState, ids = ADMIN_INVI
 		method("admin.invites.create", ids.create, 1, "[{groups, ? uses, ? expiresS, ? validS, …}]", (a) => {
 			const c = inviteCreateArg(a[0]);
 			const candidates = inviteCandidates(s);
-			const { record, text } = createInvite(dir, n.invite, n.identity.peerId, n.handshake.appKey, candidates, c, nowS());
+			const { record, text } = createInvite(dir, n.invite, n.identity.peerId, activeKey(n.keys), candidates, c, nowS());
 			const omitted = omittedAddrs(text, candidates).map(multiaddrText);
 			return { id: inviteRecordId(record), text, expires: record.expires, ...(omitted.length ? { omitted } : {}) };
 		}),

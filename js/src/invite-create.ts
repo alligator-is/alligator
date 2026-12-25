@@ -13,6 +13,7 @@ import {
 	INVITE_CODE_LEN,
 	INVITE_CONFIRM,
 	INVITE_DEVICE,
+	INVITE_GUEST,
 	INVITE_EXPIRES_S,
 	INVITE_MUTUAL,
 	INVITE_VALID_S,
@@ -27,6 +28,7 @@ import { parseMultiaddr } from "./multiaddr.ts";
 import { equalBytes } from "./bytes.ts";
 import { bad, type InviteRecord, inviteRecordId, saveInviteRecord } from "./invite-records.ts";
 import { ownDevices } from "./invite-devices.ts";
+import { loadKeyTodo } from "./key-todo.ts";
 
 // ---------------------------------------------------------------------------
 // Creating (EL5–EL7)
@@ -80,6 +82,7 @@ export function createInvite(
 	if (c.confirm ?? cfg.confirm) flags |= INVITE_CONFIRM;
 	if (c.mutual || c.device) flags |= INVITE_MUTUAL;
 	if (c.device) flags |= INVITE_DEVICE;
+	if (c.device && loadKeyTodo(dir).guest) flags |= INVITE_GUEST;
 	const withNet = Boolean(c.net || c.device);
 	const record: InviteRecord = {
 		codeHash: inviteCodeHash(code),

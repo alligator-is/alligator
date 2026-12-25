@@ -32,6 +32,7 @@ fn handshake_vectors() {
             ephemeral: Some(&ei),
             keys: None,
             kem_random: None,
+            net: None,
         })
         .unwrap();
         let mut hr = create_responder(&HandshakeConfig {
@@ -42,6 +43,7 @@ fn handshake_vectors() {
             ephemeral: Some(&er),
             keys: None,
             kem_random: None,
+            net: None,
         })
         .unwrap();
         let m1 = write_handshake(&mut hi, &hx(&m[0]["payload"])).unwrap();
@@ -76,6 +78,7 @@ fn handshake_vectors() {
                 ephemeral: None,
                 keys: None,
                 kem_random: None,
+                net: None,
             })
             .unwrap();
             assert_eq!(
@@ -93,6 +96,7 @@ fn handshake_vectors() {
             ephemeral: None,
             keys: None,
             kem_random: None,
+            net: None,
         })
         .unwrap();
         assert!(read_handshake(&mut hb, &bad).is_err());

@@ -28,23 +28,25 @@ type MainlineTest struct {
 // MainlineStatus is the state for admin.status and NodeMainlineStatus.
 type MainlineStatus struct {
 	MainlineRunStatus
-	// WeakKey: appKey is short enough to guess (IsWeakAppKey).
+	// WeakKey: the appKey that applies is short enough to guess (IsWeakAppKey).
 	WeakKey bool
 }
 
 // nodeMainline is Mainline in a node with what it shows about the settings.
 type nodeMainline struct {
 	run     *MainlineRun
-	weakKey bool
+	weakKey func() bool
 }
 
 func mainlineStatusOf(m *nodeMainline) MainlineStatus {
-	return MainlineStatus{MainlineRunStatusOf(m.run), m.weakKey}
+	return MainlineStatus{MainlineRunStatusOf(m.run), m.weakKey()}
 }
 
 type mainlineNodeOptions struct {
 	path     string // of node.json
 	announce func() [][]byte
+	kNets    func() [][]byte // under which it publishes, first the one that applies (2.6)
+	weakKey  func() bool     // is that one short enough to guess?
 	now      func() time.Time
 	random   func() float64
 	MainlineTest
@@ -68,14 +70,14 @@ func startNodeMainline(c *NodeConfigFile, id Identity, ips []string, o mainlineN
 	}
 	run := StartMainlineRun(s, MainlineRunOptions{
 		Identity:  id,
-		KNet:      NetKey(c.AppKey),
+		KNets:     o.kNets,
 		Addrs:     func() [][]byte { return mainlineOwnAddrs(o.announce(), s.Loopback) },
 		Bootstrap: m.Bootstrap,
 		Cache:     filepath.Join(filepath.Dir(o.path), MainlineCacheFile),
 		Tick:      o.Tick,
 		Random:    o.random,
 	})
-	return &nodeMainline{run, IsWeakAppKey(c.AppKey)}, nil
+	return &nodeMainline{run, o.weakKey}, nil
 }
 
 // mainlineOwnAddrs is what goes out of the own record: public addresses, also through a relay; on
@@ -118,7 +120,7 @@ func NodeMainlineLookup(ctx context.Context, n *RunningNode, peer PeerID) ([][]b
 	if m == nil {
 		return nil, errors.New(`alligator: "mainline" is off in node.json`)
 	}
-	addrs, _ := MainlineLookup(ctx, m.run.Service, m.run.Options.KNet, peer, nil)
+	addrs, _ := MainlineLookup(ctx, m.run.Service, n.find.kNet(), peer, nil)
 	return addrs, nil
 }
 

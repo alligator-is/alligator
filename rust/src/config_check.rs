@@ -622,6 +622,11 @@ pub fn check_node_config(raw: &J) -> Result<NodeConfigFile, Vec<ConfigIssue>> {
                     add(path, "format", format!("not a valid multiaddr: {s}"));
                     return None;
                 };
+                if crate::multiaddr::is_quic_addr(&b) {
+                    let text = format!("this node cannot be reached over quic-v1: {s}");
+                    add(path, "format", text);
+                    return None;
+                }
                 if seen_ma.contains(&b) {
                     add(
                         path,

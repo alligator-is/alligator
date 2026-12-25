@@ -1444,6 +1444,52 @@
       ]
     },
     {
+      "name": "announce with quic-v1",
+      "input": {
+        "v": 1,
+        "seed": "node.seed",
+        "appKey": "my-network",
+        "announce": [
+          "/ip4/1.2.3.4/tcp/1",
+          "/ip4/1.2.3.4/udp/1/quic-v1",
+          "/dns/relay.example.org/udp/443/quic-v1/alg-relay/b5uarhghwfrwrurl4kg5gus27hw6s62p4vezbmimnzcmx4qll2f6zhsq",
+          "/ip4/1.2.3.4/udp/1"
+        ]
+      },
+      "issues": [
+        [
+          "announce[1]",
+          "format"
+        ],
+        [
+          "announce[2]",
+          "format"
+        ],
+        [
+          "announce[3]",
+          "format"
+        ]
+      ]
+    },
+    {
+      "name": "listen with quic-v1",
+      "input": {
+        "v": 1,
+        "seed": "node.seed",
+        "appKey": "my-network",
+        "listen": [
+          "/ip4/0.0.0.0/tcp/1",
+          "/ip4/0.0.0.0/udp/1/quic-v1"
+        ]
+      },
+      "issues": [
+        [
+          "listen[1]",
+          "format"
+        ]
+      ]
+    },
+    {
       "name": "announce too many",
       "input": {
         "v": 1,
@@ -9153,6 +9199,7 @@
             "/ip4/203.0.113.7",
             "/udp/4100",
             "/ip4/203.0.113.7/udp/4100/tcp/1",
+            "/ip4/203.0.113.7/udp/4100/quic-v1",
             "/ip4/203.0.113.7/udp/4100/alg-dht/x",
             "/ip4/203.0.113.7/tcp/4100/alg-dht/b5uarhghwfrwrurl4kg5gus27hw6s62p4vezbmimnzcmx4qll2f6zhsq",
             "203.0.113.7:4100",
@@ -9165,6 +9212,10 @@
         [
           "dht.bootstrap[0]",
           "format"
+        ],
+        [
+          "dht.bootstrap[10]",
+          "type"
         ],
         [
           "dht.bootstrap[1]",
@@ -9200,7 +9251,7 @@
         ],
         [
           "dht.bootstrap[9]",
-          "type"
+          "format"
         ]
       ]
     },

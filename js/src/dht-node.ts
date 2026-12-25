@@ -2,7 +2,7 @@
  * The own DHT of a running node (SPEC 2.3, 2.4, 11.4, PLANUNG DH2, DH3, DH17, DH19): what `"dht"`
  * in node.json means for the UDP service in `dht-service.ts` (role, addresses, port, limits) and
  * for the loop in `dht-run.ts`, and the methods `node.dht.info` and `admin.dht.lookup`;
- * `node.dht.join` is in `dht-join.ts`. Part of `run.ts`. Same rules as go/dht_node.go and rust/src/dht_node.rs.
+ * `node.dht.join` is in `dht-join.ts`, the switch of the network key in `dht-switch.ts`. Part of `run.ts`. Same rules as go/dht_node.go and rust/src/dht_node.rs.
  */
 import { dirname, join } from "node:path";
 import { ADMIN_DESCRIBE } from "./admin.ts";
@@ -10,8 +10,9 @@ import { equalBytes } from "./bytes.ts";
 import { CODE } from "./callstate.ts";
 import type { NodeConfigFile } from "./config.ts";
 import { dhtLookup } from "./dht-lookup.ts";
-import { dhtMeet, startDhtRun, type DhtRun, type DhtRunOptions } from "./dht-run.ts";
+import { DHT_TICK_MS, dhtMeet, type DhtRun, type DhtRunOptions } from "./dht-run.ts";
 import { dhtContactCount, dhtIsServer, dhtListenIps, ipText, startDht, type DhtServiceOptions } from "./dht-service.ts";
+import { activeDht, startNodeDhtRuns, type NodeDht } from "./dht-switch.ts";
 import { DHT_BUCKET_SIZE } from "./dht-table.ts";
 import type { DhtVerifyOptions } from "./dht-verify.ts";
 import { alligatorError } from "./errors.ts";
@@ -19,7 +20,7 @@ import { parsePeerId, type Identity, type PeerId } from "./identity.ts";
 import { listenMultiaddrs } from "./invites.ts";
 import { addrScope } from "./lookup.ts";
 import { findMethod } from "./manifest.ts";
-import { ipBytes, localIps, netKey } from "./mdns.ts";
+import { ipBytes, localIps } from "./mdns.ts";
 import { tcpRemote } from "./nat.ts";
 import { callError, invokeName, remoteManifest, type RpcConn, type ServiceMethod } from "./rpc.ts";
 
@@ -43,8 +44,8 @@ export type DhtTest = Pick<DhtRunOptions, "tickMs"> & Pick<DhtServiceOptions, "t
 /**
  * Starts the DHT of the node: `bound` are its TCP addresses (not WebSocket), they give the port;
  * `ips` those of all its listeners, there it listens too; `reach` its reachability (12.2),
- * `announce` the addresses of its record. Undefined with `"dht": false`: then there is no UDP
- * socket and nothing is published.
+ * `announce` the addresses of its record, `kNets` its network keys, first the one that applies.
+ * Undefined with `"dht": false`: then there is no UDP socket and nothing is published.
  *
  * - `client`: any port. `server` and `auto`: `port`, by default the number of the first TCP
  *   address; if that one is not available for UDP, any (`portTaken`).
@@ -52,7 +53,7 @@ export type DhtTest = Pick<DhtRunOptions, "tickMs"> & Pick<DhtServiceOptions, "t
  *   keeps its port in both roles. Without a port it stays client.
  * - `verify` counts only with `"verify": true`.
  */
-export async function startNodeDht(c: NodeConfigFile, identity: Identity, bound: { host: string; port: number }[], reach: () => string, o: { path: string; ips: string[]; announce: () => Uint8Array[]; verify: DhtVerifyOptions; now?: () => number; random?: () => number } & DhtTest): Promise<DhtRun | undefined> {
+export async function startNodeDht(c: NodeConfigFile, identity: Identity, bound: { host: string; port: number }[], reach: () => string, o: { path: string; ips: string[]; announce: () => Uint8Array[]; kNets: () => Uint8Array[]; verify: DhtVerifyOptions; now?: () => number; random?: () => number } & DhtTest): Promise<NodeDht | undefined> {
 	const d = c.dht;
 	if (!d.on) return undefined;
 	const port = d.mode === "client" ? 0 : (d.port ?? bound[0]?.port ?? 0);
@@ -60,7 +61,7 @@ export async function startNodeDht(c: NodeConfigFile, identity: Identity, bound:
 	const always = d.mode === "server" || d.scope === "lan";
 	const service = await startDht({
 		identity,
-		kNet: netKey(c.appKey),
+		kNet: o.kNets()[0]!,
 		ips: dhtListenIps(o.ips),
 		port,
 		orAnyPort: d.port === null,
@@ -75,13 +76,14 @@ export async function startNodeDht(c: NodeConfigFile, identity: Identity, bound:
 		...(o.timeoutMs ? { timeoutMs: o.timeoutMs } : {}),
 		...(o.clock ? { clock: o.clock } : {}),
 	});
-	return startDhtRun(service, {
+	const options = {
 		addrs: () => dhtOwnAddrs(o.announce(), d.scope === "lan" ? bound : []),
 		bootstrap: d.bootstrap,
 		cache: join(dirname(o.path), DHT_CACHE_FILE),
 		...(o.random ? { random: o.random } : {}),
 		...(o.tickMs ? { tickMs: o.tickMs } : {}),
-	});
+	};
+	return startNodeDhtRuns(service, options, o.kNets, o.tickMs ?? DHT_TICK_MS);
 }
 
 /** The addresses of the own record, in a private network (`lan`) also those of its interfaces. */
@@ -99,11 +101,12 @@ export function dhtOwnAddrs(announce: Uint8Array[], lan: { host: string; port: n
 
 /**
  * The methods of a node with the DHT: `node.dht.info` for every admitted peer, without a right
- * like `node.nat.*`, and `admin.dht.lookup`. `run` is undefined until the DHT has started.
+ * like `node.nat.*`, and `admin.dht.lookup`. `dht` is undefined until the DHT has started.
  */
-export function dhtMethods(run: () => DhtRun | undefined, ids: { info: number; lookup: number } = DHT_IDS): ServiceMethod[] {
+export function dhtMethods(dht: () => NodeDht | undefined, ids: { info: number; lookup: number } = DHT_IDS): ServiceMethod[] {
 	const started = (): DhtRun => {
-		const r = run();
+		const d = dht();
+		const r = d && activeDht(d);
 		if (!r || r.service.closed) throw callError(CODE.unreachable, "the DHT is not running yet");
 		return r;
 	};

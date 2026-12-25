@@ -133,7 +133,7 @@ func TestMDNSVectors(t *testing.T) {
 func TestMDNSLoopback(t *testing.T) {
 	peer := mdnsPeer(t, "0202020202020202020202020202020202020202020202020202020202020202", "classic")
 	kNet := NetKey("test")
-	r, err := ServeMDNS(MDNSServeOptions{KNet: kNet, Peer: peer, TCPPort: 4100, IPs: func() [][]byte { return [][]byte{IPBytes("127.0.0.1"), IPBytes("192.168.1.9")} }, Bind: "127.0.0.1:0"})
+	r, err := ServeMDNS(MDNSServeOptions{KNets: func() [][]byte { return [][]byte{kNet} }, Peer: peer, TCPPort: 4100, IPs: func() [][]byte { return [][]byte{IPBytes("127.0.0.1"), IPBytes("192.168.1.9")} }, Bind: "127.0.0.1:0"})
 	if err != nil {
 		t.Fatal(err)
 	}

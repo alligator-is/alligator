@@ -291,6 +291,49 @@ async fn no_answer_to_foreign_old_repeated_and_broken_packets() {
     close_dht(&s);
 }
 
+/// Whoever receives accepts any nonce.
+#[tokio::test]
+async fn what_is_sent_begins_with_two_bits_0() {
+    let s = start_dht(DhtServiceOptions {
+        limits: DhtGuardLimits {
+            requests_per_ip: 1000,
+            ..Default::default()
+        },
+        ..options(1)
+    })
+    .unwrap();
+    let w = wire(0).await;
+    let to = DhtAddress {
+        ip: LOOP,
+        port: w.port,
+        peer_id: None,
+    };
+    for _ in 0..64 {
+        let (s, to) = (s.clone(), to.clone());
+        tokio::spawn(async move { dht_ask(&s, &to, DhtQuery::Ping).await.is_ok() });
+    }
+    until("64 requests", || w.got().len() == 64).await;
+    for i in 0..64 {
+        let r = DhtRequest {
+            txid: random(),
+            t: now_ms() / 1000,
+            query: DhtQuery::Ping,
+            sender: None,
+        };
+        let mut nonce: [u8; 12] = random();
+        nonce[0] |= [0x40, 0x80, 0xc0][i % 3];
+        let key = dht_packet_key(&net_key("dht-test"));
+        let p = seal_dht_packet(&key, &encode_dht_request(&r).unwrap(), &nonce).unwrap();
+        w.send(&p, s.port).await;
+    }
+    until("64 answers", || w.got().len() == 128).await;
+    let got = w.got();
+    assert!(got.iter().all(|p| p[0] <= 0x3f));
+    let nonces: std::collections::HashSet<_> = got.iter().map(|p| p[..12].to_vec()).collect();
+    assert_eq!(nonces.len(), 128, "the rest stays random");
+    close_dht(&s);
+}
+
 #[tokio::test]
 async fn an_answer_has_at_most_three_times_the_size_of_its_request() {
     let s = start(1);

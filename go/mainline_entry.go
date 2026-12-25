@@ -71,7 +71,13 @@ func MainlineFits(peer PeerID, kNet []byte, addrs [][]byte) bool {
 // CreateMainlineEntry returns the own entry for a day. seq is the time in µs as with pkarr, nonce
 // 12 random bytes; the caller picks only public addresses. ErrMainlineSize if they do not fit (MainlineFits).
 func CreateMainlineEntry(id Identity, kNet []byte, addrs [][]byte, seq uint64, day uint32, nonce []byte) (MainlineEntry, error) {
-	key, err := NewBlindedKey(id.Seed[:], MainlineBlindFactor(kNet, id.PeerID, day))
+	return createBlindedEntry(&id, kNet, MainlineBlindFactor(kNet, id.PeerID, day), addrs, seq, nonce)
+}
+
+// createBlindedEntry is the own entry under the key with the blinding factor h; also for the pkarr
+// relays (pkarr_relay.go).
+func createBlindedEntry(id *Identity, kNet, h []byte, addrs [][]byte, seq uint64, nonce []byte) (MainlineEntry, error) {
+	key, err := NewBlindedKey(id.Seed[:], h)
 	if err != nil {
 		return MainlineEntry{}, err
 	}

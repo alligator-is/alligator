@@ -297,8 +297,11 @@ func ReleaseConn(g *Gate, a *Admission) {
 type NodeConfig struct {
 	Accept AcceptConfig
 	Hello  Hello
-	RPC    RPCConfig
-	Limits Limits // empty = DefaultLimits()
+	// Features, if set, returns the bits of every new HELLO instead of those in Hello: they change
+	// while a node runs (FeatureRenewed).
+	Features func() uint64
+	RPC      RPCConfig
+	Limits   Limits // empty = DefaultLimits()
 	// OnConn is called for every finished connection (optional).
 	OnConn func(*RPCConn)
 	// RPCFunc, if set, returns the settings of every new connection instead of RPC
@@ -402,6 +405,9 @@ func (s *tcpServer) serveAdmitted(conn net.Conn, a *Admission, accept AcceptConf
 	// HELLO_R carries the refs of the own tokens (8.7), as they are now (admin.tokens.put);
 	// with TokensFor those for this peer, once HELLO_I names it (PLANUNG EL26).
 	local := s.local
+	if s.cfg.Features != nil {
+		local.Features = s.cfg.Features()
+	}
 	var refsFor func(PeerID) [][]byte
 	if len(local.TokenRefs) == 0 && rpc.TokensFor != nil {
 		refsFor = func(p PeerID) [][]byte {

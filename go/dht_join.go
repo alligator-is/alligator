@@ -37,8 +37,9 @@ var dhtJoinDescribe = map[string]any{
 // DHTJoinOptions is what node.dht.join needs from the node.
 type DHTJoinOptions struct {
 	Authorizer *Authorizer
-	// Run returns the DHT; nil until it has started.
-	Run func() *DHTRun
+	// Services returns the DHT, around a switch of the network key one service per key (2.6); empty
+	// until it has started.
+	Services func() []*DHTService
 	// Peek returns the preferred open connection to a peer, or nil.
 	Peek func(peer PeerID) *RPCConn
 	// Dial opens a connection to the TCP port of a contact, only for the check.
@@ -108,17 +109,19 @@ func DHTJoinMethod(j *DHTJoin, id uint64) ServiceMethod {
 		if _, direct := tcpRemote(r.Conn); !direct || r.Peer == "" {
 			return nil, NewCallError(CodeForbidden, "only over a direct connection")
 		}
-		run := j.Run()
-		if run == nil {
+		services := j.Services()
+		if len(services) == 0 {
 			return nil, NewCallError(CodeUnreachable, "the DHT is not running yet")
 		}
-		s := run.Service
+		first := services[0]
 		// the decision for the call may be up to a minute old
-		grant, ok := NewTokenGrant(j.Authorizer, []byte(r.Peer), DHTJoinName, dhtNow(s), DHTJoinAhead)
+		grant, ok := NewTokenGrant(j.Authorizer, []byte(r.Peer), DHTJoinName, dhtNow(first), DHTJoinAhead)
 		if !ok {
 			return nil, NewCallError(CodeForbidden, "")
 		}
-		dhtGrant(s, r.Peer, DHTGrant{Until: grant.Until, Holds: func() bool { return grant.Holds(dhtNow(s)) }})
+		for _, s := range services {
+			dhtGrant(s, r.Peer, DHTGrant{Until: grant.Until, Holds: func() bool { return grant.Holds(dhtNow(first)) }})
+		}
 		j.mu.Lock()
 		own := j.calls[r.Conn] > 0
 		j.mu.Unlock()
@@ -136,10 +139,10 @@ func DHTJoinMethod(j *DHTJoin, id uint64) ServiceMethod {
 // contact, with attempts per IP of its own, so that contacts nobody knows cannot use up those of
 // the application; the connection closes again soon if nobody else uses it. n returns the node, which
 // is there before the first call; limits are those of the checks.
-func newNodeDHTJoin(n func() *RunningNode, setup *NodeSetup, run func() *DHTRun, limits *DialLimits) *DHTJoin {
+func newNodeDHTJoin(n func() *RunningNode, setup *NodeSetup, services func() []*DHTService, limits *DialLimits) *DHTJoin {
 	return NewDHTJoin(DHTJoinOptions{
 		Authorizer: setup.Authorizer,
-		Run:        run,
+		Services:   services,
 		Peek:       func(peer PeerID) *RPCConn { return PoolPeek(n().mgr.pool, peer) },
 		Dial: func(ctx context.Context, node DHTNode) (*RPCConn, error) {
 			n := n()

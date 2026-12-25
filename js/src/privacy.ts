@@ -23,8 +23,7 @@ import { keepPeer } from "./config-check.ts";
 import { dhtBootstrapTarget } from "./config-dht.ts";
 import { rootEntryId } from "./config.ts";
 import { managerAttempts, managerForget } from "./connmgr.ts";
-import { dhtForgetPeer, dhtKnownPeer } from "./dht-run.ts";
-import { dhtVerifyKnown } from "./dht-verify.ts";
+import { nodeDhtForget, nodeDhtPeer } from "./dht-switch.ts";
 import { ipText } from "./dht-service.ts";
 import { parsePeerId, peerIdEd25519 } from "./identity.ts";
 import { KIND } from "./manifest.ts";
@@ -35,6 +34,7 @@ import { existsSync, readdirSync } from "node:fs";
 import { dirname } from "node:path";
 import { heldDir, loadHeldFrom, type NodeSetup } from "./node.ts";
 import { forgetStaticKey, keyCacheOf } from "./pq.ts";
+import { renewalMark, ringMarks } from "./renewals.ts";
 import { revokedIds } from "./revocations.ts";
 import { parseRootIdText, rootIdEd25519 } from "./roots.ts";
 import { callError, type ServiceMethod } from "./rpc.ts";
@@ -125,7 +125,7 @@ function fromOf(n: NodeSetup, peer: Uint8Array): Value[] {
 		const devices = f?.devices ?? [];
 		const lost = f?.lost ?? [];
 		if (!f || ![f.peer, ...devices, ...lost].some((p) => equalBytes(p, peer))) return [];
-		return [{ ref, peer: f.peer, time: f.at, devices, lost }];
+		return [{ ref, peer: f.peer, time: f.at, devices, lost, key: f.key === true }];
 	});
 }
 
@@ -153,6 +153,22 @@ function configOf(n: NodeSetup, peer: Uint8Array, device: InviteDevice | undefin
 	return out;
 }
 
+/**
+ * The peer in the renewals of the `appKey` (2.6): excluded or taken back since when, since when it
+ * waits to be excluded (`renewals.todo`), and the times of those it signed and of those that count on its word,
+ * with these also the times of the exclusions of which nothing else is left.
+ */
+function renewalsOf(n: NodeSetup, peer: Uint8Array): Value[] {
+	const who = renewalMark(peer);
+	const mark = ringMarks(n.keys.ring).find((m) => equalBytes(m.who, who));
+	const left = n.keys.ring.left.filter((l) => equalBytes(l.by, who)).flatMap((l) => l.marks.map((m) => m.at));
+	const signed = n.keys.ring.renewals.filter((x) => equalBytes(x.renewal.signer, peer)).map((x) => x.renewal.at);
+	const passed = [...new Set([...n.keys.ring.renewals.filter((x) => x.by.some((p) => equalBytes(p, who))).map((x) => x.renewal.at), ...left])].sort((a, b) => b - a);
+	const todo = n.keyTodo.peers.find((x) => equalBytes(x.peer, peer));
+	const waiting = todo && todo.state !== "done" ? todo.since : null;
+	return mark || todo || signed.length > 0 || passed.length > 0 ? [{ out: mark?.out ?? null, time: mark?.at ?? null, waiting, signed, passed }] : [];
+}
+
 function peerArg(args: Value[]): Uint8Array {
 	const p = args[0];
 	if (!(p instanceof Uint8Array)) throw callError(CODE.badRequest, "peer-id must be bstr");
@@ -168,16 +184,15 @@ function peerArg(args: Value[]): Uint8Array {
  * Access: `{peer-id, tokens: [* token-bundle], log: [* audit-entry], log-total,
  * connections: [* peer-info], keys: [* bstr], invites: [* {id, label, time, until}],
  * devices: [? {root, lost}], reports: [* {to, about, kind}], from: [* {ref, peer, time, devices,
- * lost}], config: [* {path, value}], records: [? {addresses, time, until}], attempts: [? {dial,
- * punch, addresses}], revocations, ? dht: [? {address, seen}], ? dht-verify: [? {until, failed}]}`
+ * lost, key}], config: [* {path, value}], records: [? {addresses, time, until}], attempts: [? {dial,
+ * punch, addresses}], renewals: [? {out, time, waiting, signed, passed}], revocations, ? dht: [? {address, seen}], ? dht-verify: [? {until, failed}]}`
  * (Appendix C, `privacy-export`; invites since PLANUNG EL19, devices to revocations and dht-verify
  * since RF26). `log` holds the latest entries that fit (`PRIVACY_EXPORT_BYTES`), `log-total` their
  * number in the log; `admin.privacy.log` sends them all.
  */
 export function privacyExport(n: NodeSetup, s: AdminState, peer: Uint8Array): Value {
 	const ek = keyCacheOf(n.handshake).keys.get(toHex(peer))?.ek;
-	const contact = s.dht && dhtKnownPeer(s.dht, peer);
-	const checks = s.dht && dhtVerifyKnown(s.dht.service, peer);
+	const { contact, checks } = s.dht ? nodeDhtPeer(s.dht, peer) : {};
 	const dhtText = (c: { ip: Uint8Array; port: number }) => addressText(ipText(c.ip), c.port);
 	const tokens = tokensOf(n, peer);
 	const { device, reports } = devicesOf(n, peer);
@@ -197,6 +212,7 @@ export function privacyExport(n: NodeSetup, s: AdminState, peer: Uint8Array): Va
 		config: configOf(n, peer, device),
 		records: record ? [{ addresses: addrTexts(record.addrs), time: record.seq, until: record.seq + record.ttl * 1000 }] : [],
 		attempts: tried ? [{ dial: tried.dial, punch: tried.punch, addresses: addrTexts(tried.addrs) }] : [],
+		renewals: renewalsOf(n, peer),
 		revocations: revocationsOf(n, tokens),
 		...(s.dht && {
 			dht: contact ? [{ address: dhtText(contact), seen: contact.seen }] : [],
@@ -213,11 +229,11 @@ export function privacyExport(n: NodeSetup, s: AdminState, peer: Uint8Array): Va
  * invitations (after revoking their tokens, EL19), its address record, its failed setups and its
  * contact in the DHT with its checks there go immediately. Until the end of their retention period (13.3) the audit
  * log entries and the revocations concerning the peer's tokens remain; open connections stay
- * open, but without tokens. Own devices, waiting messages, `.from` of own tokens and node.json
- * stay too and are only counted: the protection against lost devices and the operator's settings
- * depend on them (RF26). The own address record stays as well, `$lookup` answers with it.
+ * open, but without tokens. Own devices, waiting messages, `.from` of own tokens, the renewals of
+ * the `appKey` and node.json stay too and are only counted: the protection against lost devices and
+ * excluded peers and the operator's settings depend on them (RF26). The own address record stays as well, `$lookup` answers with it.
  * `{deleted: {tokens, keys, invites, records, attempts, ? dht}, retained: {log, log-until,
- * revocations, connections, devices, reports, from, config}}`.
+ * revocations, connections, devices, reports, from, config, renewals}}`.
  */
 export function privacyDelete(n: NodeSetup, s: AdminState, peer: Uint8Array): Value {
 	// what stays, before anything goes: an unreadable node.json fails here
@@ -240,7 +256,7 @@ export function privacyDelete(n: NodeSetup, s: AdminState, peer: Uint8Array): Va
 		last = entries.reduce((m, e) => Math.max(m, e.time), last);
 	}
 	return {
-		deleted: { tokens: deleted, keys: key, invites, records, attempts, ...(s.dht ? { dht: dhtForgetPeer(s.dht, peer) ? 1 : 0 } : {}) },
+		deleted: { tokens: deleted, keys: key, invites, records, attempts, ...(s.dht ? { dht: nodeDhtForget(s.dht, peer) ? 1 : 0 } : {}) },
 		retained: {
 			log,
 			"log-until": last < 0 ? null : last + n.rpc.audit!.periods.keepMs,
@@ -250,6 +266,7 @@ export function privacyDelete(n: NodeSetup, s: AdminState, peer: Uint8Array): Va
 			reports: reports.length,
 			from: fromOf(n, peer).length,
 			config: config.length,
+			renewals: renewalsOf(n, peer).length,
 		},
 	};
 }

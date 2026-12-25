@@ -158,12 +158,13 @@ func handleCall(c *RPCConn, f Frame, held []Frame) bool {
 	// $ping is always answered, also before admission, without rights (SPEC 4, LB2)
 	// a relay with guests answers them without admission, once their tokens are loaded (RF2)
 	guest := guestFrom(c, f.Method)
-	if c.refused && !c.admitted && !tokenMethod && f.Method != MethodPing && guest == "" {
+	open := c.admitted || runsUnadmitted(c, f.Method)
+	if c.refused && !open && !tokenMethod && f.Method != MethodPing {
 		c.mu.Unlock()
 		sendError(c, f.ID, CodeForbidden)
 		return true
 	}
-	if ((!c.admitted && guest == "") || c.helloLoad) && !tokenMethod && f.Method != MethodPing {
+	if (!open || c.helloLoad) && !tokenMethod && f.Method != MethodPing {
 		c.pending = append(c.pending, &waitingCall{call: f})
 		c.mu.Unlock()
 		refuseHopeless(c)

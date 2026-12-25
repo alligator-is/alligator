@@ -20,6 +20,7 @@ package alligator
 
 import (
 	"context"
+	"slices"
 	"sync"
 	"time"
 )
@@ -203,7 +204,25 @@ func RaceFound(ctx context.Context, peer PeerID, o FindOptions) (*SecureConn, er
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel() // cancels running relay attempts and sources
 	q := NewDialQueue(o.OpenRelay)
-	found := QueueAdd(q, o.Hints, true) > 0
+	var lastErr error
+	found := false
+	add := func(addrs [][]byte, hint bool) {
+		// what cannot be dialed is skipped (SPEC 2): it is no attempt and holds up no relay
+		fit := slices.DeleteFunc(slices.Clone(addrs), func(a []byte) bool {
+			fault := dialFault(a)
+			if fault != nil {
+				found = true
+				if lastErr == nil {
+					lastErr = fault
+				}
+			}
+			return fault != nil
+		})
+		if QueueAdd(q, fit, hint) > 0 {
+			found = true
+		}
+	}
+	add(o.Hints, true)
 	pending := len(o.Sources)
 	type supplied struct {
 		addrs [][]byte
@@ -245,7 +264,6 @@ func RaceFound(ctx context.Context, peer PeerID, o FindOptions) (*SecureConn, er
 		}(running)
 	}
 	var lastStart, firstDirect time.Time
-	var lastErr error
 	for {
 		var wait *time.Timer
 		for wait == nil {
@@ -310,8 +328,8 @@ func RaceFound(ctx context.Context, peer PeerID, o FindOptions) (*SecureConn, er
 			if s.last {
 				pending--
 			}
-			if ctx.Err() == nil && QueueAdd(q, s.addrs, false) > 0 {
-				found = true
+			if ctx.Err() == nil {
+				add(s.addrs, false)
 			}
 		case <-tick:
 		case <-ctx.Done():
@@ -327,7 +345,7 @@ func RaceFound(ctx context.Context, peer PeerID, o FindOptions) (*SecureConn, er
 // MDNSSearch is what the mDNS source of a node needs (VM22): questions only with ask; after
 // a search without answer the peer stays quiet until the time in quiet.
 type MDNSSearch struct {
-	KNet []byte
+	KNet func() []byte
 	// To and Timeout only for tests (unicast instead of multicast, waiting time).
 	To      string
 	Timeout time.Duration
@@ -336,11 +354,11 @@ type MDNSSearch struct {
 	quiet map[PeerID]time.Time
 }
 
-// PkarrSearch: pkarr relays with the network key, only with connect.pkarr and relays in
-// pkarr (VM4).
+// PkarrSearch: pkarr relays with the network keys to look under, in their order; only with
+// connect.pkarr and relays in pkarr (VM4).
 type PkarrSearch struct {
 	Relays []string
-	KNet   []byte
+	KNets  func() [][]byte
 }
 
 // SourceDeps is what the sources of a node need (VM4).
@@ -386,7 +404,7 @@ func AddrSources(d SourceDeps) []AddrSource {
 			if quiet {
 				return nil // asked without answer not long ago
 			}
-			r, err := FindMDNS(ctx, MDNSFindOptions{KNet: m.KNet, Peer: peer, To: m.To, Timeout: m.Timeout, Now: d.Now})
+			r, err := FindMDNS(ctx, MDNSFindOptions{KNet: m.KNet(), Peer: peer, To: m.To, Timeout: m.Timeout, Now: d.Now})
 			if err != nil {
 				return nil
 			}
@@ -408,12 +426,8 @@ func AddrSources(d SourceDeps) []AddrSource {
 			sources = append(sources, func(ctx context.Context, peer PeerID, _ func([][]byte)) [][]byte {
 				ctx, cancel := withinSource(ctx)
 				defer cancel()
-				payload, err := FetchPkarr(ctx, relay, peer)
-				if err != nil || payload == nil {
-					return nil
-				}
-				addrs, _, e := OpenPkarr(payload, peer, p.KNet, uint64(d.Now().UnixMicro()))
-				if e != "" {
+				addrs, err := FindPkarr(ctx, relay, peer, p.KNets(), nowMs())
+				if err != nil {
 					return nil
 				}
 				return d.Foreign(addrs)

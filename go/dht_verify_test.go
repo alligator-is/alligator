@@ -390,7 +390,7 @@ func dhtVerifyServer(start ...*RunningNode) map[string]any {
 	return map[string]any{"mode": "server", "verify": true, "bootstrap": at}
 }
 
-func dhtNodeContacts(n *RunningNode) int { return DHTRunStatusOf(n.dht).Contacts }
+func dhtNodeContacts(n *RunningNode) int { return DHTRunStatusOf(ActiveDHT(n.dht)).Contacts }
 
 func dhtConnectTo(t *testing.T, n, to *RunningNode) *RPCConn {
 	t.Helper()
@@ -426,7 +426,7 @@ func TestDHTVerifyNodes(t *testing.T) {
 	})
 	dhtUntil(t, "the open one knows the three", func() bool { return dhtNodeContacts(e) >= 3 })
 	time.Sleep(300 * time.Millisecond)
-	wantEqual(t, "verified", fmt.Sprint(DHTRunStatusOf(a.dht).Verified, DHTRunStatusOf(e.dht).Verified), "2 -1")
+	wantEqual(t, "verified", fmt.Sprint(DHTRunStatusOf(ActiveDHT(a.dht)).Verified, DHTRunStatusOf(ActiveDHT(e.dht)).Verified), "2 -1")
 	// 4 may know the others, but nobody knows 4: ask the three for whoever is near it
 	spy := dhtStart(t, 9, func(o *DHTServiceOptions) { o.KNet = NetKey("test"); dhtClient(o) })
 	for i, n := range three {
@@ -487,7 +487,7 @@ func TestDHTJoinRights(t *testing.T) {
 	dhtUntil(t, "B is a contact of A, and as before without verify", func() bool { return dhtNodeContacts(a) == 1 && dhtNodeContacts(b) == 1 })
 	// over the local transport or a relay there is no address to verify
 	pipe, _ := net.Pipe()
-	m := DHTJoinMethod(NewDHTJoin(DHTJoinOptions{Run: func() *DHTRun { return nil }}), DefaultDHTIDs.Join)
+	m := DHTJoinMethod(NewDHTJoin(DHTJoinOptions{Services: func() []*DHTService { return nil }}), DefaultDHTIDs.Join)
 	if _, err := m.Handler(context.Background(), Request{Conn: &RPCConn{SC: &SecureConn{Conn: pipe}}, Peer: a.PeerID}); !dhtIsCode(err, CodeForbidden) {
 		t.Errorf("local: %v", err)
 	}

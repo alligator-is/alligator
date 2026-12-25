@@ -279,6 +279,7 @@ pub fn deny_cmd(a: &Args, io: &mut Io) -> R<()> {
     }
     io.out(&msg(io.lang, "denyRest", &names));
     if key != "denyNothing" {
+        io.out(&msg(io.lang, "denyFinds", &names));
         io.out(&msg(io.lang, "denyBack", &names));
     }
     Ok(())

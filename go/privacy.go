@@ -12,6 +12,7 @@ package alligator
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/hex"
 	"errors"
@@ -290,7 +291,7 @@ func fromOf(n *NodeSetup, peer []byte) []any {
 		f, ok := loadHeldFrom(dir, ref)
 		p := PeerID(peer)
 		if ok && (f.Peer == p || slices.Contains(f.Devices, p) || slices.Contains(f.Lost, p)) {
-			out = append(out, map[string]any{"ref": ref, "peer": []byte(f.Peer), "time": f.At, "devices": ids(f.Devices), "lost": ids(f.Lost)})
+			out = append(out, map[string]any{"ref": ref, "peer": []byte(f.Peer), "time": f.At, "devices": ids(f.Devices), "lost": ids(f.Lost), "key": f.Key})
 		}
 	}
 	return out
@@ -343,11 +344,56 @@ func configOf(n *NodeSetup, peer []byte, device *OwnDevice) ([]any, error) {
 	return out, nil
 }
 
+// renewalsOf is the peer in the renewals of the appKey (2.6): excluded or taken back since when, since
+// when it waits to be excluded (renewals.todo), and the times of those it signed and of those that count
+// on its word, with these also the times of the exclusions of which nothing else is left.
+func renewalsOf(n *NodeSetup, peer []byte) []any {
+	r, who := NodeRing(n.Keys), RenewalMarkOf(peer)
+	out := map[string]any{"out": nil, "time": nil, "waiting": nil}
+	marks := RingMarks(r)
+	i := slices.IndexFunc(marks, func(m RenewalMark) bool { return bytes.Equal(m.Who, who) })
+	if i >= 0 {
+		out["out"], out["time"] = marks[i].Out, marks[i].At
+	}
+	signed, passed := []any{}, []any{}
+	var times []uint64
+	for _, x := range r.Renewals {
+		if bytes.Equal(x.Renewal.Signer, peer) {
+			signed = append(signed, x.Renewal.At)
+		}
+		if hasID(x.By, who) {
+			times = append(times, x.Renewal.At)
+		}
+	}
+	for _, l := range r.Left {
+		if bytes.Equal(l.By, who) {
+			for _, m := range l.Marks {
+				times = append(times, m.At)
+			}
+		}
+	}
+	slices.SortFunc(times, func(a, b uint64) int { return cmp.Compare(b, a) })
+	for _, at := range slices.Compact(times) {
+		passed = append(passed, at)
+	}
+	out["signed"], out["passed"] = signed, passed
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	todo := slices.IndexFunc(n.KeyTodo.Peers, func(x KeyTodoPeer) bool { return bytes.Equal([]byte(x.Peer), peer) })
+	if todo >= 0 && n.KeyTodo.Peers[todo].State != KeyTodoDone {
+		out["waiting"] = n.KeyTodo.Peers[todo].Since
+	}
+	if i < 0 && todo < 0 && len(signed) == 0 && len(passed) == 0 {
+		return []any{}
+	}
+	return []any{out}
+}
+
 // PrivacyExport: {peer-id, tokens: [* token-bundle], log: [* audit-entry], log-total,
 // connections: [* peer-info], keys: [* bstr], invites: [* {id, label, time, until}],
 // devices: [? {root, lost}], reports: [* {to, about, kind}], from: [* {ref, peer, time, devices,
-// lost}], config: [* {path, value}], records: [? {addresses, time, until}], attempts: [? {dial,
-// punch, addresses}], revocations, ? dht: [? {address, seen}], ? dht-verify: [? {until, failed}]}
+// lost, key}], config: [* {path, value}], records: [? {addresses, time, until}], attempts: [? {dial,
+// punch, addresses}], renewals: [? {out, time, waiting, signed, passed}], revocations, ? dht: [? {address, seen}], ? dht-verify: [? {until, failed}]}
 // (Appendix C, privacy-export;
 // invites since PLANUNG EL19, devices to revocations since RF26). log holds the latest entries
 // that fit (PrivacyExportBytes), log-total their number in the log; admin.privacy.log sends them
@@ -385,19 +431,20 @@ func PrivacyExport(n *NodeSetup, s *AdminState, peer []byte) (map[string]any, er
 	}
 	out := map[string]any{"peer-id": append([]byte{}, peer...), "tokens": tokens, "log": []any{}, "log-total": uint64(0), "connections": conns, "keys": keys, "invites": invites,
 		"devices": settings.devices, "reports": settings.reports, "from": settings.from, "config": settings.config,
-		"records": records, "attempts": tried, "revocations": revocationsOf(n, held)}
-	if r := adminDHT(s); r != nil {
+		"records": records, "attempts": tried, "renewals": renewalsOf(n, peer), "revocations": revocationsOf(n, held)}
+	if d := adminDHT(s); d != nil {
 		contacts, checks := []any{}, []any{}
-		if c, ok := DHTKnownPeer(r, PeerID(peer)); ok {
+		p := NodeDHTPeerOf(d, PeerID(peer))
+		if c := p.Contact; p.IsContact {
 			contacts = append(contacts, map[string]any{"address": AddressText(&net.TCPAddr{IP: c.IP, Port: int(c.Port)}), "seen": c.Seen})
 		}
-		if until, nodes, ok := dhtVerifyKnown(r.Service, PeerID(peer)); ok {
+		if p.IsChecked {
 			failed := []any{}
-			for _, n := range nodes {
+			for _, n := range p.Failed {
 				failed = append(failed, AddressText(&net.TCPAddr{IP: n.IP, Port: int(n.Port)}))
 			}
 			slices.SortFunc(failed, func(a, b any) int { return strings.Compare(a.(string), b.(string)) })
-			checks = append(checks, map[string]any{"until": until, "failed": failed})
+			checks = append(checks, map[string]any{"until": p.Until, "failed": failed})
 		}
 		out["dht"], out["dht-verify"] = contacts, checks
 	}
@@ -423,11 +470,12 @@ func peekStaticKey(c *KeyCache, p PeerID) []byte {
 // invitations (after revoking their tokens, EL19), its address record, its failed setups and its
 // contact in the DHT go immediately. Until the end of their retention period (13.3) the entries
 // in the audit log and the revocations concerning the peer's tokens stay; open connections stay,
-// without tokens. Own devices, waiting messages, .from of own tokens and node.json stay too and
-// are only counted: the protection against lost devices and the operator's settings depend on
-// them (RF26). The own address record stays as well, $lookup answers with it.
+// without tokens. Own devices, waiting messages, .from of own tokens, the renewals of the appKey and
+// node.json stay too and are only counted: the protection against lost devices and excluded peers
+// and the operator's settings depend on them (RF26). The own address record stays as well, $lookup
+// answers with it.
 // {deleted: {tokens, keys, invites, records, attempts, ? dht}, retained: {log, log-until,
-// revocations, connections, devices, reports, from, config}}.
+// revocations, connections, devices, reports, from, config, renewals}}.
 func PrivacyDelete(n *NodeSetup, s *AdminState, peer []byte) (map[string]any, error) {
 	// what stays, before anything goes: an unreadable node.json fails here
 	settings, err := peerSettings(n, peer)
@@ -475,9 +523,9 @@ func PrivacyDelete(n *NodeSetup, s *AdminState, peer []byte) (map[string]any, er
 		until = uint64(last + n.RPC.Audit.periods.keepMs)
 	}
 	gone := map[string]any{"tokens": deleted, "keys": key, "invites": uint64(invites), "records": record, "attempts": tried}
-	if r := adminDHT(s); r != nil {
+	if d := adminDHT(s); d != nil {
 		gone["dht"] = uint64(0)
-		if DHTForgetPeer(r, PeerID(peer)) {
+		if NodeDHTForget(d, PeerID(peer)) {
 			gone["dht"] = uint64(1)
 		}
 	}
@@ -492,6 +540,7 @@ func PrivacyDelete(n *NodeSetup, s *AdminState, peer []byte) (map[string]any, er
 			"reports":     uint64(len(settings.reports)),
 			"from":        uint64(len(settings.from)),
 			"config":      uint64(len(settings.config)),
+			"renewals":    uint64(len(renewalsOf(n, peer))),
 		},
 	}, nil
 }

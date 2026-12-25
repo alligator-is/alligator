@@ -310,6 +310,43 @@ func FuzzDHTEntry(f *testing.F) {
 	})
 }
 
+// FuzzRenewal: what the signer of a renewal decides itself; somebody with the right to renew can send
+// anything here.
+func FuzzRenewal(f *testing.F) {
+	for _, note := range vectorHex(f, "renewal.json", "note", "renewals") {
+		if v, err := DecodeValue(note); err == nil {
+			if a, ok := v.([]any); ok && len(a) > 2 {
+				if payload, ok := a[2].([]byte); ok {
+					f.Add(payload)
+				}
+			}
+		}
+	}
+	f.Fuzz(func(t *testing.T, b []byte) {
+		r, ok := ParseRenewalPayload(b)
+		if !ok {
+			return
+		}
+		keys, marks := []any{}, []any{}
+		for _, k := range r.Keys {
+			keys = append(keys, []any{k.ID, k.Seq, k.From})
+		}
+		for _, m := range r.Marks {
+			how := uint64(0)
+			if m.Out {
+				how = 1
+				if m.Own {
+					how = 2
+				}
+			}
+			marks = append(marks, []any{m.Who, m.At, how})
+		}
+		if re, err := EncodeValue([]any{r.Signer, r.At, keys, marks}); err != nil || !bytes.Equal(re, b) {
+			t.Fatalf("encoded differently: %x → %x, %v", b, re, err)
+		}
+	})
+}
+
 // FuzzMainlineAnswer: a packet from the Mainline DHT, sent by anybody. The keys of a dictionary may
 // come in any order, so accepted bytes are not unique; checked is that the result encodes stably.
 func FuzzMainlineAnswer(f *testing.F) {

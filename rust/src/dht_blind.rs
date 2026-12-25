@@ -1,4 +1,4 @@
-//! Ed25519 key blinding for the own DHT (SPEC 2.1, PLANUNG DH7) and for the Mainline DHT (2.5): a
+//! Ed25519 key blinding for the own DHT (SPEC 2.1, PLANUNG DH7), the Mainline DHT (2.5) and pkarr: a
 //! key pair that changes every day, whose public half anybody computes from peer ID and network key, and whose private half
 //! only the owner of the seed. The model is the key blinding of Tor onion services v3
 //! (rend-spec, appendix A). Same behaviour as go/dht_blind.go and js/src/dht-blind.ts
@@ -16,6 +16,7 @@ use sha2::{Digest, Sha512};
 
 const DHT_BLIND_LABEL: &[u8] = b"dht blind";
 const MAINLINE_BLIND_LABEL: &[u8] = b"mainline blind";
+const PKARR_BLIND_LABEL: &[u8] = b"pkarr blind";
 const BLIND_PREFIX_LABEL: &[u8] = b"alligator/2 blind prefix";
 
 /// A blinded Ed25519 key pair. `scalar` and `prefix` are as secret as the seed: whoever knows
@@ -52,6 +53,11 @@ pub fn dht_blind_factor(k_net: &[u8], peer: &PeerId, day: u32) -> [u8; 32] {
 /// belong together.
 pub fn mainline_blind_factor(k_net: &[u8], peer: &PeerId, day: u32) -> [u8; 32] {
     blind_factor(MAINLINE_BLIND_LABEL, k_net, peer, day)
+}
+
+/// The same with `"pkarr blind"` for the own pkarr relays: a key from Mainline finds nothing there.
+pub fn pkarr_blind_factor(k_net: &[u8], peer: &PeerId, day: u32) -> [u8; 32] {
+    blind_factor(PKARR_BLIND_LABEL, k_net, peer, day)
 }
 
 fn blind_factor(label: &[u8], k_net: &[u8], peer: &PeerId, day: u32) -> [u8; 32] {

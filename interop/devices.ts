@@ -10,7 +10,8 @@
  *   token of L's root that works at L, with H in `devices`.
  * - B's node holds a connection to L (it accepts a plain invitation of L); "H lost" on L:
  *   L's token for H is revoked, B gets `node.invite.gone`, marks H lost and revokes its
- *   counter-token for H. H with its own identity and tokens can no longer report L lost.
+ *   counter-token for H. L renews the key of the network, too (2.6): H with its own identity
+ *   does not even get through the handshake any more.
  * - A contact of L reporting H lost: 403.
  * The rotations (H, L, B) = (ts, go, rust), (go, rust, ts), (rust, ts, go) in both profiles.
  *
@@ -227,6 +228,7 @@ async function rotation(hl: Lang, ll: Lang, bl: Lang, profile: Profile): Promise
 		const lost = await invokeName(adminL, "admin.invites.lost", [parsePeerIdText(h.peer)]);
 		assert.equal(get(lost, "revoked"), 1, `${tag}: L's token for H revoked`);
 		assert.equal(get(lost, "waiting"), 0, `${tag}: B told at once`);
+		assert.equal(get(lost, "renewed"), true, `${tag}: a new key without H`);
 		assert.equal(get((await devicesOf(adminL))[0]!, "lost"), true);
 		checks++;
 		const fromNow = readFileSync(join(b.dir, "held", `${toHex(bRef)}.from`), "utf8");
@@ -235,10 +237,9 @@ async function rotation(hl: Lang, ll: Lang, bl: Lang, profile: Profile): Promise
 		assert.ok(!ls.some((r) => (get(r, "redeemed") as Value[]).some((x) => toHex(get(x, "peer") as Uint8Array) === peerHex(h.peer))), `${tag}: B revoked its counter-token for H`);
 		checks++;
 
-		// H with its own identity and tokens can no longer report L lost
+		// H with its own identity and tokens can no longer report L lost: no handshake
 		const hHeld = loadHeld(join(h.dir, "held"));
-		const asH = keep(await client(l.addr, profile, l.peer, h.seed, hHeld));
-		assert.notEqual(await codeOf(invoke(asH, METHOD_DEVICES_LOST, [parsePeerIdText(l.peer)])), "ok", `${tag}: H reports L lost`);
+		await assert.rejects(client(l.addr, profile, l.peer, h.seed, hHeld), `${tag}: H gets in`);
 		checks++;
 		return checks;
 	} finally {

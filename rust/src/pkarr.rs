@@ -1,12 +1,9 @@
-//! pkarr (SPEC 2, PLANUNG 4.7), without a pkarr library: the encrypted ticket in a
-//! signed DNS packet, via HTTP relay (`PUT`/`GET /<z32>`). With `"mainline"` the node itself
-//! writes such a packet into the Mainline DHT, under a key of the day (`mainline_entry`). Same as
-//! js/src/pkarr.ts and go/pkarr.go, checked with vectors/pkarr.json.
-//!
-//! The HTTP client is small and our own (HTTP/1.1, `Connection: close`); until TLS arrives
-//! in Phase 5, only `http://`.
+//! The packet of pkarr (SPEC 2, PLANUNG 4.7), without a pkarr library: a node puts its ticket
+//! encrypted into a DNS packet. Signed under a key of the day it is an entry (`mainline_entry`),
+//! which goes to the own relays (`pkarr_relay`) and, with `"mainline"`, into the Mainline DHT. Same
+//! as js/src/pkarr.ts and go/pkarr.go, checked with vectors/pkarr.json.
 
-use crate::identity::{Identity, PeerId, base32_decode, base32_encode, peer_id_ed25519};
+use crate::identity::{PeerId, base32_decode, base32_encode};
 use crate::mdns::{DNS_TYPE_TXT, DnsMessage, DnsRecord, decode_dns, encode_dns, same_name};
 use crate::ticket::{TICKET_PREFIX, Ticket, parse_ticket, ticket_text};
 use blake2::Blake2sMac;
@@ -14,7 +11,6 @@ use blake2::digest::consts::U32;
 use blake2::digest::{KeyInit, Mac};
 use chacha20poly1305::ChaCha20Poly1305;
 use chacha20poly1305::aead::Aead;
-use ed25519_dalek::{Signature, Signer, SigningKey, Verifier, VerifyingKey};
 use std::time::Duration;
 
 /// TTL of the TXT record in seconds.
@@ -23,7 +19,6 @@ pub const PKARR_TTL: u32 = 3600;
 pub const PKARR_MAX_PACKET: usize = 1000;
 /// A packet further in the future is not valid (5 min, as for the record).
 pub const PKARR_MAX_FUTURE_US: u64 = 300_000_000;
-const MAX_SAFE_INT: u64 = (1 << 53) - 1;
 const Z32: &[u8; 32] = b"ybndrfg8ejkmcpqxot1uwisza345h769";
 
 /// z-base32 (Zimmermann) as in pkarr.
@@ -62,11 +57,6 @@ pub fn z32_decode(s: &str) -> Option<Vec<u8>> {
         }
     }
     (value & ((1 << bits) - 1) == 0).then_some(out)
-}
-
-/// Name under pkarr: z-base32 of the Ed25519 key from the peer ID.
-pub fn pkarr_name(p: &PeerId) -> String {
-    z32_encode(peer_id_ed25519(p))
 }
 
 /// `k = BLAKE2s-256(key = k_net, "pkarr" ‖ peer-id)`.
@@ -135,62 +125,6 @@ pub(crate) fn pkarr_packet(
     })
 }
 
-/// Payload for the relay: `signature ‖ uint64be(µs) ‖ packet` with the ticket from peer ID and
-/// `addrs` (without `static-ek`; the caller picks only public addresses).
-pub fn create_pkarr(
-    id: &Identity,
-    k_net: &[u8],
-    addrs: &[Vec<u8>],
-    timestamp_us: u64,
-    nonce: &[u8],
-) -> Result<Vec<u8>, String> {
-    let packet = pkarr_packet(&pkarr_name(&id.peer_id), &id.peer_id, k_net, addrs, nonce)?;
-    if packet.len() > PKARR_MAX_PACKET {
-        return Err(format!("pkarr packet too large ({} bytes)", packet.len()));
-    }
-    let sig = SigningKey::from_bytes(&id.seed).sign(&pkarr_signable(timestamp_us, &packet));
-    let mut out = sig.to_bytes().to_vec();
-    out.extend_from_slice(&timestamp_us.to_be_bytes());
-    out.extend_from_slice(&packet);
-    Ok(out)
-}
-
-/// Checks size and signature (`"size"`, `"signature"`); returns timestamp and packet.
-pub fn verify_pkarr<'a>(payload: &'a [u8], ed_key: &[u8]) -> Result<(u64, &'a [u8]), &'static str> {
-    if payload.len() < 72 + 12 || payload.len() > 72 + PKARR_MAX_PACKET {
-        return Err("size");
-    }
-    let ts = u64::from_be_bytes(payload[64..72].try_into().expect("8 bytes"));
-    let packet = &payload[72..];
-    let ok = ts <= MAX_SAFE_INT
-        && <[u8; 32]>::try_from(ed_key)
-            .ok()
-            .and_then(|k| VerifyingKey::from_bytes(&k).ok())
-            .zip(Signature::from_slice(&payload[..64]).ok())
-            .is_some_and(|(k, s)| k.verify(&pkarr_signable(ts, packet), &s).is_ok());
-    if ok {
-        Ok((ts, packet))
-    } else {
-        Err("signature")
-    }
-}
-
-/// Checks and opens a payload. Errors in the same order as in js and go:
-/// `size`, `signature`, `future`, `dns`, `txt`, `decrypt`, `ticket`. The caller filters
-/// the addresses like foreign addresses (SPEC 2). Returns addresses and timestamp.
-pub fn open_pkarr(
-    payload: &[u8],
-    peer: &PeerId,
-    k_net: &[u8],
-    now_us: u64,
-) -> Result<(Vec<Vec<u8>>, u64), &'static str> {
-    let (ts, packet) = verify_pkarr(payload, peer_id_ed25519(peer))?;
-    if ts > now_us.saturating_add(PKARR_MAX_FUTURE_US) {
-        return Err("future");
-    }
-    open_pkarr_packet(packet, &pkarr_name(peer), peer, k_net).map(|addrs| (addrs, ts))
-}
-
 /// Opens the DNS packet of `pkarr_packet`: the checks of `open_pkarr` from `dns` on.
 pub(crate) fn open_pkarr_packet(
     packet: &[u8],
@@ -235,35 +169,3 @@ pub(crate) fn open_pkarr_packet(
 
 /// Republish after ¾ of the TTL (45 min), as for the own record.
 pub const PKARR_REPUBLISH: Duration = Duration::from_secs(PKARR_TTL as u64 * 3 / 4);
-
-/// Timeout for a request to the relay.
-pub const PKARR_HTTP_TIMEOUT: Duration = Duration::from_secs(10);
-
-/// One request to a relay: at most 64 KB answer, `PKARR_HTTP_TIMEOUT`.
-async fn http(method: &str, url: &str, body: &[u8]) -> Result<(u16, Vec<u8>), String> {
-    crate::http::http_request(method, url, body, 65_536, PKARR_HTTP_TIMEOUT).await
-}
-
-fn relay_url(relay: &str, peer: &PeerId) -> String {
-    format!("{}/{}", relay.trim_end_matches('/'), pkarr_name(peer))
-}
-
-/// Payload to a relay (`PUT /<z32>`); error on any response other than 2xx (409: older
-/// than known).
-pub async fn publish_pkarr(relay: &str, peer: &PeerId, payload: &[u8]) -> Result<(), String> {
-    let (status, _) = http("PUT", &relay_url(relay, peer), payload).await?;
-    if (200..300).contains(&status) {
-        Ok(())
-    } else {
-        Err(format!("pkarr relay {relay}: {status}"))
-    }
-}
-
-/// Payload from the relay (`GET /<z32>`); `None` on 404.
-pub async fn fetch_pkarr(relay: &str, peer: &PeerId) -> Result<Option<Vec<u8>>, String> {
-    match http("GET", &relay_url(relay, peer), &[]).await? {
-        (200, b) => Ok(Some(b)),
-        (404, _) => Ok(None),
-        (s, _) => Err(format!("pkarr relay {relay}: {s}")),
-    }
-}

@@ -117,6 +117,11 @@ fn load_from_the_file_system() {
     assert_eq!(n.seed, [7; 32]);
     assert_eq!(n.access.len(), 1);
     assert_eq!(limit(&n.config.limits, "datalogTimeMs"), 5);
+    let text = format!("{n:?}");
+    assert!(
+        !text.contains("7, 7") && !text.contains("\"net\""),
+        "{text}"
+    );
     w("node.seed", "too short");
     w("access.datalog", r#"right("x");"#);
     let e = load_node_config(&dir.join("node.json")).unwrap_err();

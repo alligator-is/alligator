@@ -1,0 +1,36 @@
+import { test } from "node:test"
+import assert from "node:assert/strict"
+import { deviceRows, excluded, isPeerId, keyLines, type KeyStatus, renewArg } from "./network-key.ts"
+import { peerArg } from "./invitations.ts"
+
+const A = `b${"a".repeat(55)}`
+const status = (o: Partial<KeyStatus> = {}): KeyStatus => ({ role: "leads", since: 0, next: null, old: null, out: [], waiting: [], renews: null, ...o })
+
+test("network key: what applies, in at most three lines", () => {
+	assert.deepEqual(keyLines(status()), [{ text: "netkey.first" }])
+	assert.deepEqual(keyLines(status({ next: 7 })), [{ text: "netkey.first" }, { text: "netkey.next", time: 7 }])
+	assert.deepEqual(keyLines(status({ since: 5, next: 7, old: 9 })), [{ text: "netkey.since", time: 5 }, { text: "netkey.next", time: 7 }, { text: "netkey.old", time: 9 }])
+})
+
+test("network key: excluded ones without a peer ID are only counted", () => {
+	assert.deepEqual(excluded(status()), { known: [], others: 0 })
+	assert.deepEqual(excluded(status({ out: [{ peer: null, time: 3 }, { peer: A, time: 2 }, { peer: null, time: 1 }] })), { known: [{ peer: A, time: 2 }], others: 2 })
+})
+
+test("network key: only what was chosen goes to the node", () => {
+	assert.deepEqual(renewArg({}), {})
+	assert.deepEqual(renewArg({ fast: false, later: false, out: [], back: [] }), {})
+	assert.deepEqual(renewArg({ fast: true }), { fast: true })
+	assert.deepEqual(renewArg({ later: true, out: [A] }), { later: true, out: [peerArg(A)] })
+	assert.deepEqual(renewArg({ back: [A] }), { back: [peerArg(A)] })
+})
+
+test("network key: a peer ID has 34 or 68 bytes", () => {
+	assert.ok(isPeerId(A) && isPeerId(` ${A} `) && isPeerId(`b${"a".repeat(109)}`))
+	for (const t of ["", "b", A.slice(0, -2), `${A}aaa`, `x${A}`, "Anna"]) assert.ok(!isPeerId(t), t)
+})
+
+test("network key: lost devices last", () => {
+	const d = (peer: string, lost: boolean) => ({ peer, lost, waiting: 0 })
+	assert.deepEqual(deviceRows([d(A, true), d(`${A.slice(0, -1)}b`, false)]).map((x) => x.lost), [false, true])
+})

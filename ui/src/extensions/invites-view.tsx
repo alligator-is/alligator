@@ -39,6 +39,7 @@ import { useText } from "../shell/Shell.tsx"
 import { ConfirmButton, CopyButton, IdText, idLabel, LongText, SecretArea, timeText, useHideIds } from "./node-view.tsx"
 import { HelpButton } from "./help-view.tsx"
 import { PathInput } from "./path-input.tsx"
+import { DevicesSection, NetworkKeySection, RevokeDialog, useExclude, useKeyStatus } from "./network-key.tsx"
 
 /** Opens the dialog "Jemanden einladen" (`device`: an own device). */
 export const inviteOpen = createStore<{ device?: boolean } | undefined>(undefined)
@@ -455,19 +456,21 @@ function ConfirmLayer() {
 // -------------------------------------------------------------------------------------------------
 // List
 
-function RedemptionLine({ r, onRevoke }: { r: Redemption, onRevoke: () => void }) {
+function RedemptionLine({ r, asks, onRevoke }: { r: Redemption, asks: boolean, onRevoke: () => void }) {
 	const styles = useStyles()
 	const t = useText()
 	return (
 		<div className={styles.redeemed} data-redemption="">
 			<span title={t("inv.peerTip")}><IdText id={peerText(r.peer)} peer size={200} /></span>
 			<Caption1 className={styles.hint}>{t("inv.redeemedAt", { time: timeText(r.time * 1000), until: timeText(r.until * 1000) })}</Caption1>
-			<ConfirmButton size="small" icon={<ProhibitedRegular />} onConfirm={onRevoke}>{t("inv.revoke")}</ConfirmButton>
+			{asks ? <Button size="small" icon={<ProhibitedRegular />} onClick={onRevoke} data-revoke="">{t("inv.revoke")}</Button>
+				: <ConfirmButton size="small" icon={<ProhibitedRegular />} onConfirm={onRevoke}>{t("inv.revoke")}</ConfirmButton>}
 		</div>
 	)
 }
 
-function InviteItem({ row, onRemove, onRevoke }: { row: InviteRow, onRemove: () => void, onRevoke: (peer?: string) => void }) {
+/** `asks`: revoking opens a question (exclude from the network, too?), so the button needs no second press. */
+function InviteItem({ row, asks, onRemove, onRevoke }: { row: InviteRow, asks: boolean, onRemove: () => void, onRevoke: (peer?: string) => void }) {
 	const styles = useStyles()
 	const t = useText()
 	const i = row.info
@@ -483,7 +486,7 @@ function InviteItem({ row, onRemove, onRevoke }: { row: InviteRow, onRemove: () 
 				{removable(row) ? <ConfirmButton size="small" appearance="subtle" icon={<DeleteRegular />} onConfirm={onRemove}>{t("inv.remove")}</ConfirmButton> : null}
 			</div>
 			<Caption1 className={styles.hint} style={{ paddingLeft: 28 }}>{[state, ...flags].join(" · ")}</Caption1>
-			{row.active.map((r) => <RedemptionLine key={r.peer} r={r} onRevoke={() => onRevoke(r.peer)} />)}
+			{row.active.map((r) => <RedemptionLine key={r.peer} r={r} asks={asks} onRevoke={() => onRevoke(r.peer)} />)}
 		</div>
 	)
 }
@@ -499,6 +502,12 @@ function NodeInvites({ node, title }: { node: NodeEntry, title?: string }) {
 	const [list, setList] = useState<InviteInfo[]>()
 	const [error, setError] = useState<unknown>()
 	const [n, setN] = useState(0)
+	const [asked, setAsked] = useState<{ id: string, peer: string }>()
+	const nicknames = useOptionalService(NicknameServiceIdentity)
+	const names = useStore(nicknames?.names ?? NO_NAMES)
+	const hidden = useHideIds()
+	const leads = useKeyStatus(node)?.role === "leads"
+	const exclude = useExclude(node)
 	const reload = () => setN((x) => x + 1)
 	useEffect(() => {
 		let live = true
@@ -517,6 +526,7 @@ function NodeInvites({ node, title }: { node: NodeEntry, title?: string }) {
 		}
 		reload()
 	}
+	const revoke = (id: string, peer?: string) => act("admin.invites.revoke", peer ? [id, peerArg(peer)] : [id], "inv.revoked")
 	const rows = inviteRows(list ?? [], Date.now() / 1000)
 	return (
 		<div className={styles.form} style={{ gap: 6 }} data-node-invites={node.peer}>
@@ -526,11 +536,13 @@ function NodeInvites({ node, title }: { node: NodeEntry, title?: string }) {
 					: list === undefined ? <Spinner size="tiny" style={{ padding: 10 }} />
 						: rows.length === 0 ? <Caption1 className={styles.hint} style={{ padding: "18px 0" }}>{t("inv.none")}</Caption1>
 							: rows.map((r) => (
-								<InviteItem key={r.info.id} row={r}
+								<InviteItem key={r.info.id} row={r} asks={leads}
 									onRemove={() => void act("admin.invites.remove", [r.info.id], "inv.removed")}
-									onRevoke={(peer) => void act("admin.invites.revoke", peer ? [r.info.id, peerArg(peer)] : [r.info.id], "inv.revoked")} />
+									onRevoke={(peer) => { if (leads && peer) setAsked({ id: r.info.id, peer: peerText(peer) }); else void revoke(r.info.id, peer) }} />
 							))}
 			</div>
+			{asked ? <RevokeDialog name={idLabel(asked.peer, hidden, names)} onClose={() => setAsked(undefined)}
+				onRevoke={async (out) => { await revoke(asked.id, asked.peer); if (out) await exclude(asked.peer) }} /> : null}
 		</div>
 	)
 }
@@ -554,6 +566,12 @@ export function InvitesSection() {
 			{nodes.map((n) => <NodeInvites key={n.id} node={n} title={nodes.length > 1 ? name(n) : undefined} />)}
 		</div>
 	)
+}
+
+/** The sections "Own devices" and "Network key" of the area "Access". */
+export function NetworkSections() {
+	const name = useNodeName()
+	return <><DevicesSection name={name} /><NetworkKeySection name={name} /></>
 }
 
 // -------------------------------------------------------------------------------------------------

@@ -132,6 +132,7 @@ fn hs(seed: &'static [u8; 32], remote: &'static PeerId) -> HandshakeConfig<'stat
         ephemeral: None,
         keys: None,
         kem_random: None,
+        net: None,
     }
 }
 

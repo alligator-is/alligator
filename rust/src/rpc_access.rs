@@ -242,12 +242,23 @@ fn admitting(c: &RpcConn) -> Admitting {
 }
 
 /// The source whose limits a guest of this relay counts for (12.3, RF2), if the method is open to
-/// guests; same key as for the brake of `$invite`, `None` over the local transport.
+/// guests; same key as for the brake of `$invite`, `None` over the local transport. Who still comes
+/// with a replaced `appKey` is no guest (2.6).
 pub(crate) fn guest_from(c: &RpcConn, method: u64) -> Option<String> {
     if c.access.is_none() || c.peer.is_none() || !c.service.guests.contains(&method) {
         return None;
     }
+    if c.old_key {
+        return None;
+    }
     c.invite_from.clone()
+}
+
+/// Does this call run without the admission of the peer: from a guest of this relay, or a method
+/// for peers this node has dialed itself (2.6)? A server has nothing to show the client that calls
+/// it.
+pub(crate) fn runs_unadmitted(c: &RpcConn, method: u64) -> bool {
+    guest_from(c, method).is_some() || (c.initiator && c.service.dialed.contains(&method))
 }
 
 /// The rest of the admission deadline ends when this is dropped, also with an aborted call.
@@ -362,8 +373,8 @@ fn admit(c: &RpcConn) {
 }
 
 /// Process held-back CALLs as soon as the peer is admitted and the tokens from the
-/// HELLO are loaded; those open to guests of a relay (RF2) also without admission. What
-/// arrived for them follows.
+/// HELLO are loaded; those of [`runs_unadmitted`] also without admission. What arrived for them
+/// follows.
 fn flush_pending(c: &RpcConn) {
     loop {
         let (id, method, args) = {
@@ -375,7 +386,7 @@ fn flush_pending(c: &RpcConn) {
             let Some(w) = st
                 .pending
                 .iter_mut()
-                .find(|w| !w.started && (admitted || guest_from(c, w.method).is_some()))
+                .find(|w| !w.started && (admitted || runs_unadmitted(c, w.method)))
             else {
                 return;
             };

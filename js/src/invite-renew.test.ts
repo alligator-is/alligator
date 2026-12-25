@@ -59,7 +59,7 @@ for (const profile of ["classic", "pq"] as const) {
 		const { text } = createInvite(aDir, { groups: ["visitors"], confirm: false }, a.peerId, "test", [ma], { groups: ["visitors"], validS: 3600 }, Math.floor(Date.now() / 1000));
 		const acc = await b.acceptInvite(text);
 		const oldRef = toHex(acc.ref);
-		assert.match(readFileSync(join(bDir, "held", `${oldRef}.from`), "utf8"), /^\S+ \d+\n$/);
+		assert.match(readFileSync(join(bDir, "held", `${oldRef}.from`), "utf8"), /^\S+ \d+\nkey\n$/, "it came into the network through a (2.6)");
 
 		// fresh: not due, also with the ref; a wrong argument
 		assert.equal(await outcome(invoke(acc.conn, RENEW, [])), `${CODE.forbidden} not due`);
@@ -78,7 +78,7 @@ for (const profile of ["classic", "pq"] as const) {
 		const newRef = toHex(tokenRef(held[0]!.token));
 		assert.notEqual(newRef, oldRef);
 		assert.ok(!existsSync(join(bDir, "held", oldRef)) && !existsSync(join(bDir, "held", `${oldRef}.root`)) && !existsSync(join(bDir, "held", `${oldRef}.from`)), "the old token left held/");
-		assert.ok(existsSync(join(bDir, "held", `${newRef}.root`)) && existsSync(join(bDir, "held", `${newRef}.from`)));
+		assert.ok(existsSync(join(bDir, "held", `${newRef}.root`)) && /\nkey\n$/.test(readFileSync(join(bDir, "held", `${newRef}.from`), "utf8")), "and still says through whom it came");
 		const info = await inspectToken(held[0]!.token, acc.rootId);
 		assert.match(info.blocks[0]!.code, /group\("visitors"\)/);
 		assert.ok(tokenExpiry(info)!.getTime() > Date.now() + 3_500_000, "a new expiry");

@@ -52,6 +52,29 @@ func storesFilled(t *testing.T) storesNode {
 		"relay": {"use": ["/ip4/127.0.0.1/tcp/4106/alg-relay/%s"]},
 		"dht": {"bootstrap": ["/ip4/127.0.0.1/udp/4107", "/ip4/127.0.0.1/udp/4108/alg-dht/%s"]}`,
 		RootIDText(storesRoot(7)), RootIDText(storesRoot(15)), p5, PeerIDText(storesPeer(6)), ticket, PeerIDText(storesPeer(6)), ticket, p5, p5), "")
+	now := uint64(time.Now().UnixMilli())
+	// peer 6 excludes peer 5 from the network (2.6)
+	ring := CreateKeyRing("test")
+	signer, err := NewIdentity(seedOf(6), ProfileClassic)
+	if err != nil {
+		t.Fatal(err)
+	}
+	renewed, key, err := MakeRenewal(ring, RenewalSigner{Identity: &signer}, now, RenewalChange{Out: [][]byte{peerOf(5)}}, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r := TakeRenewal(ring, renewed, []string{key}, now, func(Renewal, RenewalEntry) (RenewalTrust, bool) {
+		return RenewalTrust{By: [][]byte{RenewalMarkOf(peerOf(13))}}, true // peer 13 has handed it over
+	}); r != "ok" {
+		t.Fatal(r)
+	}
+	if err := SaveKeyRing(filepath.Join(dir, RenewalsFile), ring); err != nil {
+		t.Fatal(err)
+	}
+	// and this node has peer 7 on its list
+	if err := SaveKeyTodo(dir, KeyTodo{Peers: []KeyTodoPeer{{storesPeer(5), now, KeyTodoDone}, {storesPeer(7), now, KeyTodoWait}}}); err != nil {
+		t.Fatal(err)
+	}
 	loaded, err := LoadNodeConfig(filepath.Join(dir, "node.json"))
 	if err != nil {
 		t.Fatal(err)
@@ -60,7 +83,7 @@ func storesFilled(t *testing.T) storesNode {
 	if err != nil {
 		t.Fatal(err)
 	}
-	x := storesNode{dir: dir, n: n, ticket: ticket, now: uint64(time.Now().UnixMilli())}
+	x := storesNode{dir: dir, n: n, ticket: ticket, now: now}
 	x.s = NewAdmin(n.Identity.PeerID, ProfileClassic, 0, n.RPC.Audit, time.Now())
 	if err := saveInviteDevices(dir, InviteDevices{
 		Devices: []OwnDevice{
@@ -146,8 +169,8 @@ func TestPrivacyExportNamesEveryStore(t *testing.T) {
 		map[string]any{"to": peerOf(6), "about": peerOf(5), "kind": "gone"},
 	})
 	from := []any{
-		map[string]any{"ref": x.refs[0], "peer": peerOf(5), "time": uint64(1_700_000_000), "devices": []any{peerOf(8)}, "lost": []any{}},
-		map[string]any{"ref": x.refs[1], "peer": peerOf(8), "time": uint64(1_700_000_001), "devices": []any{peerOf(5), peerOf(9)}, "lost": []any{peerOf(5)}},
+		map[string]any{"ref": x.refs[0], "peer": peerOf(5), "time": uint64(1_700_000_000), "devices": []any{peerOf(8)}, "lost": []any{}, "key": false},
+		map[string]any{"ref": x.refs[1], "peer": peerOf(8), "time": uint64(1_700_000_001), "devices": []any{peerOf(5), peerOf(9)}, "lost": []any{peerOf(5)}, "key": false},
 	}
 	if bytes.Compare(x.refs[0], x.refs[1]) > 0 {
 		slices.Reverse(from)
@@ -164,14 +187,35 @@ func TestPrivacyExportNamesEveryStore(t *testing.T) {
 	})
 	wantEqual(t, "records", e["records"], []any{map[string]any{"addresses": []any{storesAt}, "time": x.now, "until": x.now + 3_600_000}})
 	wantEqual(t, "attempts", e["attempts"], []any{})
+	wantEqual(t, "renewals", e["renewals"], []any{map[string]any{"out": true, "time": x.now, "waiting": nil, "signed": []any{}, "passed": []any{}}})
+	signer, err := PrivacyExport(x.n, x.s, peerOf(6))
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantEqual(t, "renewals of the signer", signer["renewals"], []any{map[string]any{"out": nil, "time": nil, "waiting": nil, "signed": []any{x.now}, "passed": []any{}}})
+	waits, err := PrivacyExport(x.n, x.s, peerOf(7))
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantEqual(t, "renewals of who waits", waits["renewals"], []any{map[string]any{"out": nil, "time": nil, "waiting": x.now, "signed": []any{}, "passed": []any{}}})
+	passed, err := PrivacyExport(x.n, x.s, peerOf(13))
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantEqual(t, "renewals on its word", passed["renewals"], []any{map[string]any{"out": nil, "time": nil, "waiting": nil, "signed": []any{}, "passed": []any{x.now}}})
 	wantEqual(t, "revocations", e["revocations"], uint64(1))
+	for _, x := range []map[string]any{e, signer, waits, passed} { // of the peers 5, 6, 7 and 13
+		if bad := CheckSchema(AdminDescribe["admin.privacy.export"]["result"], x); bad != nil {
+			t.Errorf("the answer about %x does not fit its description: %+v", x["peer-id"], *bad)
+		}
+	}
 	// a peer the node does not know: every part is there, and empty
 	other, err := PrivacyExport(x.n, x.s, peerOf(11))
 	if err != nil {
 		t.Fatal(err)
 	}
 	empty := map[string]any{"peer-id": peerOf(11), "revocations": uint64(0), "log-total": uint64(0)}
-	for _, k := range []string{"tokens", "log", "connections", "keys", "invites", "devices", "reports", "from", "config", "records", "attempts"} {
+	for _, k := range []string{"tokens", "log", "connections", "keys", "invites", "devices", "reports", "from", "config", "records", "attempts", "renewals"} {
 		empty[k] = []any{}
 	}
 	wantEqual(t, "unknown peer", other, empty)
@@ -179,7 +223,7 @@ func TestPrivacyExportNamesEveryStore(t *testing.T) {
 
 func TestPrivacyDeleteSaysWhatStays(t *testing.T) {
 	x := storesFilled(t)
-	stay := []string{"invites/" + InviteDevicesFile, "node.json"}
+	stay := []string{"invites/" + InviteDevicesFile, "node.json", KeyTodoFile}
 	for _, r := range x.refs {
 		stay = append(stay, "held/"+hex.EncodeToString(r)+".from")
 	}
@@ -196,7 +240,7 @@ func TestPrivacyDeleteSaysWhatStays(t *testing.T) {
 	deleted, retained := del(peerOf(5))
 	wantEqual(t, "deleted", deleted, map[string]any{"tokens": uint64(1), "keys": uint64(0), "invites": uint64(0), "records": uint64(1), "attempts": uint64(0)})
 	wantEqual(t, "retained", retained, map[string]any{"log": uint64(0), "log-until": nil, "revocations": uint64(1), "connections": uint64(0),
-		"devices": uint64(1), "reports": uint64(3), "from": uint64(2), "config": uint64(6)})
+		"devices": uint64(1), "reports": uint64(3), "from": uint64(2), "config": uint64(6), "renewals": uint64(1)})
 	wantEqual(t, "files after", filesNaming(t, x.dir, storesPeer(5)), stay)
 	now := uint64(time.Now().UnixMilli())
 	if _, _, ok := GetAddressRecord(x.n.Lookup.Book, storesPeer(5), now); ok {
@@ -259,6 +303,7 @@ var knownStores = map[string]string{
 	"file invite_records": "invites/<id>: invites",
 	"file invites":        "invites/root.seed: the node itself",
 	"file node":           "held/: the own tokens; <ref>.from: from",
+	"file renewals_file":  "renewals.key, renewals.todo: renewals",
 	"file revocations":    "revocations/: revocations; roots/<id>.pq: keys of roots",
 
 	"access.index": "tokens", "access.mem": "tokens",
@@ -303,6 +348,7 @@ var knownStores = map[string]string{
 	"invite_confirm.waiting": "a redemption that waits for a person, at most 110 s",
 	"invite_redeem.fails":    storeCount,
 	"invite_redeem.shares":   "counter per relay, no address",
+	"key_trust.Named":        "node.json: config",
 	"limits.perIP":           storeConn,
 	"limits.perPeer":         storeConn,
 	"limits.rate":            storeCount,
@@ -317,6 +363,8 @@ var knownStores = map[string]string{
 	"punch.calls":            "times of calls per peer, for a limit of 1 min",
 	"punch.pending":          "a running hole punching, at most 10 s",
 	"relay.reservations":     storeConn,
+	"renewals.Keys":          "the keys of the network",
+	"renewals_marks.keys":    "only while the ring is put in order",
 	"revocations.roots":      "revocations",
 	"rpc.unknownRoots":       storeConn,
 	"rpc.own":                "the own tokens",

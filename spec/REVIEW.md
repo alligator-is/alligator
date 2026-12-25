@@ -5,7 +5,7 @@ answer to a single question below already helps.
 
 Alligator is a peer-to-peer RPC protocol: nodes offer methods, tokens decide who may call what.
 It exists three times, in TypeScript, Go and Rust, without shared native code. State of this page:
-draft 0.153, December 2026.
+draft 0.156, December 2026.
 
 The specification is [SPEC.md](SPEC.md) (German, it applies). The English translation
 [SPEC.en.md](SPEC.en.md) is from the same draft.
@@ -18,6 +18,7 @@ The specification is [SPEC.md](SPEC.md) (German, it applies). The English transl
 | Has a quantum computer, active or later | hybrid: X25519 **and** ML-KEM-768 must be broken, for confidentiality and for both identities; roots sign with Ed25519 **and** ML-DSA-65 | 4.1, 8.11 |
 | Changes, repeats or drops packets | authenticated keys, AEAD; the responder does not act before the first valid transport message | 4 |
 | Knows the address but not the `appKey` | the first message fails, always the same way and without an answer | 4 |
+| Left the network, or has a device that was lost, and still knows the `appKey` | the network gets a new one; it goes only to peers that have a right at that moment, or that the node's own settings name | 2.6 |
 | Takes part without rights | closed mode, limits on everything a stranger can cause | 8.10, 9.2 |
 | Stole a token | a token is bound to the peer ID of its holder | 8.5 |
 | Wants to block a node with an expensive token | time and steps of a check are limited, also within one rule, and so is their number per peer | 8.5, 9.2 |
@@ -36,6 +37,9 @@ The specification is [SPEC.md](SPEC.md) (German, it applies). The English transl
   side who redeems, but does not reveal a swapped invitation.
 - A stolen node key works until its tokens are revoked or expire, and a node can hold back
   revocations.
+- Whoever has the `appKey` can pass it on. Someone excluded finds the nodes until the new key applies
+  (7 days, after a loss 1 hour) and sees at known addresses that something answers. Until its loss is
+  reported, a stolen own device can do what its owner could, also exclude the owner's other devices.
 - Timing in TypeScript: JavaScript gives no constant time.
 - Secrets are not wiped from memory everywhere, although SPEC 9.3 asks for it.
 - Flooding with traffic, and mistakes in the application behind a method.
@@ -50,6 +54,7 @@ The specification is [SPEC.md](SPEC.md) (German, it applies). The English transl
 | 4. Tokens: check before the library, decision | 8.2–8.7, 8.12 | `biscuit.ts`, `authorizer.ts` | `biscuit.go`, `authorizer.go` | `biscuit.rs`, `authorizer.rs` |
 | 5. Root signatures: seal and revocation | 8.8, 8.11 | `roots.ts`, `revocations.ts` | `invites.go`, `authorizer.go`, `revocations.go` | `roots.rs`, `issue.rs`, `revocations.rs` |
 | 6. Invitations | 2 | `invite.ts`, `invite-redeem.ts`, `invite-accept.ts` | `invite.go`, `invite_redeem.go`, `invite_accept.go` | `invite.rs`, `invite_redeem.rs`, `invite_accept.rs` |
+| 7. New `appKey`: notes, who gets it, several keys in one handshake | 2.6, 4 | `renewals.ts`, `key-trust.ts`, `key-share.ts`, `key-renew.ts`, `noise.ts` | `renewals.go`, `renewals_ring.go`, `renewals_marks.go`, `key_trust.go`, `key_share.go`, `key_renew.go`, `noise.go` | `renewals.rs`, `renewals_ring.rs`, `renewals_make.rs`, `key_trust.rs`, `key_share.rs`, `key_renew.rs`, `noise.rs` |
 
 After that: the daily blinded Ed25519 keys of the DHT (SPEC 2.1; `dht-blind.ts`, `dht_blind.go`,
 `dht_blind.rs`), which are own code too, and the encrypted key file of a root (SPEC 11.3).
@@ -111,6 +116,11 @@ The READMEs of the three Biscuit libraries say nothing about audits; the
 9. **Noise in TypeScript**: is `noise.ts` correct, and is its timing acceptable for a server?
 10. **Noise in Rust**: `snow` gets an own X25519 step that rejects all-zero results, and hands out the
     raw split keys. Is that used safely?
+11. **New `appKey`** (2.6): any order of the same notes has to give the same keys and exclusions. Can
+    someone with an old key, an expired or revoked token, or a lost device get the new key, make
+    nodes disagree for good, or exclude somebody they should not?
+12. **Several keys** (2.6): for up to 90 days a responder tries the first message with each key it
+    still accepts. Does the time it takes, or anything else, tell a stranger which key was used?
 
 Please report a finding in private, as [SECURITY.md](../SECURITY.md) says. Questions about the
 design, without a finding, are welcome as an issue.

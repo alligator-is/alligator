@@ -10,6 +10,7 @@ import { concatBytes } from "./bytes.ts";
 import { alligatorError } from "./errors.ts";
 import { noiseHkdf, peerIdX25519, x25519Private, type PeerId, type Profile } from "./identity.ts";
 import type { KeyCache } from "./pq.ts";
+import type { KeysNow } from "./renewals.ts";
 
 /** Noise protocol name (SPEC 4); the handshake hash starts from it (Noise 5.2). */
 export const NOISE_PROTOCOL = "Noise_IK_25519_ChaChaPoly_BLAKE2s";
@@ -43,12 +44,20 @@ export type HandshakeState = {
 export type Transport = { send: CipherState; recv: CipherState; handshakeHash: Uint8Array };
 
 /**
+ * The keys of a network whose `appKey` can be renewed (2.6): which apply now, and who is excluded
+ * (a peer ID).
+ */
+export type NetworkKeys = { now: () => KeysNow; excluded: (peer: PeerId) => boolean };
+
+/**
  * Settings of a handshake: profile and appKey (both go into the prologue), the own seed, and
  * for the initiator the target's peer ID.
  */
 export type HandshakeConfig = {
 	profile: Profile;
 	appKey: string;
+	/** Of a node: the keys that apply at the moment (2.6). Then `appKey` counts only for a single handshake. */
+	net?: NetworkKeys;
 	/** Seed of the own identity; the static X25519 key derives from it. */
 	seed: Uint8Array;
 	/** Initiator only: peer ID of the target. */
@@ -270,6 +279,39 @@ export function readHandshake(hs: HandshakeState, message: Uint8Array): { payloa
 	} catch {
 		hs.step = -1;
 		throw handshakeError();
+	}
+	throw handshakeError();
+}
+
+/**
+ * Reads message 1 as responder of a network with several keys (2.6): the first of `appKeys` that
+ * fits. The `appKey` goes only into the hash and not into the key of the message, so a further one
+ * costs a hash and a check of 48 bytes, no DH. If none fits, it fails like any wrong key.
+ */
+export function readFirstMessage(c: HandshakeConfig, appKeys: string[], message: Uint8Array): { hs: HandshakeState; payload: Uint8Array; appKey: string } {
+	const hs = createResponder(c);
+	if (message.length < 32 + 48 + 16) throw handshakeError();
+	const re = (hs.re = message.slice(0, 32));
+	const es = dh(hs.s.secretKey, re);
+	const start = initializeSymmetric(NOISE_PROTOCOL);
+	const h0 = start.h;
+	mixKey(start, es);
+	for (const appKey of appKeys) {
+		const ss: SymmetricState = { cs: createCipherState(start.cs.k), ck: start.ck, h: h0 };
+		for (const x of [prologue(c.profile, appKey), hs.s.publicKey, re]) mixHash(ss, x);
+		let rs: Uint8Array;
+		try {
+			rs = decryptAndHash(ss, message.subarray(32, 80));
+		} catch {
+			continue;
+		}
+		try {
+			mixKey(ss, dh(hs.s.secretKey, rs));
+			const payload = decryptAndHash(ss, message.subarray(80));
+			return { hs: { ...hs, ss, rs, step: 1 }, payload, appKey };
+		} catch {
+			break;
+		}
 	}
 	throw handshakeError();
 }

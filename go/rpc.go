@@ -278,7 +278,8 @@ func ServeRPC(sc *SecureConn, svc *Service, cfg RPCConfig) *RPCConn {
 	for _, b := range ownTokens(cfg, c.Peer) {
 		c.own[string(TokenRef(b.Token))] = b
 	}
-	c.admitted = cfg.Access == nil || cfg.Access.Open
+	// who still comes with a replaced appKey gets nothing without a token (2.6)
+	c.admitted = cfg.Access == nil || (cfg.Access.Open && !ComesWithOldKey(sc))
 	if MayInitiate(sc) {
 		c.lonce.Do(func() { close(c.live) })
 	}

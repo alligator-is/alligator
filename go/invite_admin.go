@@ -143,7 +143,7 @@ func AdminInviteMethods(n *NodeSetup, s *AdminState, ids AdminInviteMethodIDs, d
 				return nil, err
 			}
 			candidates := s.InviteCandidates()
-			r, text, err := CreateInvite(dir, n.Invite, n.Identity.PeerID, n.Handshake.AppKey, candidates, c, time.Now(), nil)
+			r, text, err := CreateInvite(dir, n.Invite, n.Identity.PeerID, ActiveKey(n.Keys), candidates, c, time.Now(), nil)
 			if err != nil {
 				return nil, err
 			}

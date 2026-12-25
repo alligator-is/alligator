@@ -1,6 +1,7 @@
 //! Rust part of the app without Tauri (PLANUNG 61, step 5.1): targets from the UI's input, own
 //! identity, connecting, calling and `$describe` against a node started with `run_node`.
 
+use alligator::cbor::Value;
 use alligator::run::{RunOptions, close_node, run_node};
 use alligator_ui::admin::*;
 use std::path::PathBuf;
@@ -67,6 +68,47 @@ fn target_input_errors() {
     let e = resolve(&tokens).err().unwrap();
     assert_eq!(e.code, "tokenFile");
     assert_eq!(e.params["path"], "missing.token");
+}
+
+/// JSON has no bytes: inside a list or a struct the description says where they are.
+#[test]
+fn bytes_inside_the_arguments_of_a_call() {
+    use alligator::admin_client::parse_arg;
+    use alligator_ui::call_args::fit_args;
+    let fit = |method: &str, args: &[&str]| {
+        let args = args.iter().map(|a| parse_arg(a).unwrap()).collect();
+        fit_args(method, args)
+    };
+    let text = |s: &str| Value::Text(s.into());
+    let bytes = |b: &[u8]| Value::Bytes(b.to_vec());
+    assert_eq!(
+        fit(
+            "admin.key.renew",
+            &[r#"{"later":true,"out":["hex:0102","b"]}"#]
+        ),
+        [Value::Map(vec![
+            (text("later"), Value::Bool(true)),
+            (text("out"), Value::Array(vec![bytes(&[1, 2]), text("b")])),
+        ])]
+    );
+    // a text stays one: where a text belongs, and in a method whose description the app does not know
+    let groups = r#"["hex:0102"]"#;
+    assert_eq!(
+        fit("admin.groups.set", &["\"hex:01\"", groups, "[]"])[..2],
+        [text("hex:01"), Value::Array(vec![text("hex:0102")])]
+    );
+    assert_eq!(
+        fit("chat.send", &[groups]),
+        [Value::Array(vec![text("hex:0102")])]
+    );
+    // no such place, too many arguments, no hex: the node says what is wrong
+    let odd = [r#"{"out":"hex:01","x":["hex:01"]}"#, "\"hex:01\""];
+    assert_eq!(
+        fit("admin.key.renew", &odd),
+        odd.map(|a| parse_arg(a).unwrap())
+    );
+    let zz = r#"{"out":["hex:zz"]}"#;
+    assert_eq!(fit("admin.key.renew", &[zz]), [parse_arg(zz).unwrap()]);
 }
 
 #[test]

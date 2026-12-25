@@ -90,14 +90,17 @@ export function decodeInviteDevices(b: Uint8Array): InviteDevices {
 	};
 }
 
-/** Reads `invites/devices`; missing or broken = none. */
-export function loadInviteDevices(dir: string): InviteDevices {
+/** Reads `invites/devices`; missing = none, `undefined` if it is there but cannot be read. */
+export function readInviteDevices(dir: string): InviteDevices | undefined {
 	try {
 		return decodeInviteDevices(new Uint8Array(readFileSync(join(dir, INVITE_DIR, INVITE_DEVICES_FILE))));
-	} catch {
-		return { devices: [], gone: [] };
+	} catch (e) {
+		return (e as NodeJS.ErrnoException).code === "ENOENT" ? { devices: [], gone: [] } : undefined;
 	}
 }
+
+/** Reads `invites/devices`; missing or broken = none. */
+export const loadInviteDevices = (dir: string): InviteDevices => readInviteDevices(dir) ?? { devices: [], gone: [] };
 
 /** Writes `invites/devices` atomically (via a temporary file), creating the directory if needed. */
 export function saveInviteDevices(dir: string, d: InviteDevices): void {
@@ -118,7 +121,9 @@ export function ownDevices(dir: string, except?: PeerId): PeerId[] {
 function devicesLocked<T>(n: NodeSetup, f: (d: InviteDevices) => T): Promise<T> {
 	return inviteLocked(n.inviteWaiting, INVITE_DEVICES_FILE, async () => {
 		const dir = dirname(n.path);
-		const d = loadInviteDevices(dir);
+		// one that cannot be read must not be replaced by an empty one: it names the lost devices
+		const d = readInviteDevices(dir);
+		if (!d) throw callError(CODE.internal, "invites/devices cannot be read");
 		const out = f(d);
 		saveInviteDevices(dir, d);
 		return out;
@@ -397,6 +402,7 @@ export function inviteDeviceMethods(n: NodeSetup, ids = ADMIN_INVITE_IDS): Servi
 						if (!x) throw callError(CODE.notFound, "unknown device");
 						if (equalBytes(peer, c.peer!)) throw bad("cannot report the caller lost");
 						await loseDevice(n, peer, false);
+						n.onLost?.(peer, false);
 						return null;
 					},
 				},
@@ -443,8 +449,14 @@ export function adminDeviceMethods(n: NodeSetup, s: AdminState, ids: typeof ADMI
 				if (!x) throw callError(CODE.notFound, "unknown device");
 				if (x.lost) throw bad("device already lost");
 				const revoked = await loseDevice(n, peer, true);
-				await syncInvites(n, s.conns.keys());
-				return { revoked, waiting: waitingCount(loadInviteDevices(dir)) };
+				let renewed = false;
+				try {
+					renewed = n.onLost?.(peer, true) ?? false;
+				} finally {
+					// the others hear of the loss, also if the key could not be renewed here
+					await syncInvites(n, s.conns.keys());
+				}
+				return { revoked, waiting: waitingCount(loadInviteDevices(dir)), renewed };
 			},
 		},
 		{

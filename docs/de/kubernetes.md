@@ -81,7 +81,7 @@ docker build -t greeter:1 services/greeter
 
 ### 3. Einstellungen und Schlüssel hinterlegen
 
-Das Secret enthält `node.json`, `access.datalog`, `app.key` und `node.seed`. Änderst du später eine Datei, legst du es neu an und startest die Instanzen mit `kubectl rollout restart deployment/greeter` neu. Das zweite Secret ist noch leer: Dort kommen später widerrufene Tokens hinein.
+Das Secret enthält `node.json`, `access.datalog`, `app.key` und `node.seed`. Änderst du später eine Datei, legst du es neu an und startest die Instanzen mit `kubectl rollout restart deployment/greeter` neu. Das zweite Secret ist noch leer: Dort kommen später widerrufene Tokens hinein. Hast du den Netzschlüssel erneuert, liegt `renewals.key` im selben Ordner und kommt so mit ins Secret.
 
 Terminal 1:
 
@@ -356,7 +356,7 @@ spec:
 
 ### 10. Die Instanzen starten
 
-Nimm `node.seed` nicht in dieses Secret, sonst hätten alle denselben Schlüssel. `app.key` gehört hinein, denn alle sind im selben Netz. Die Widerrufe kommen aus demselben Secret wie oben; nach einer Änderung startest du mit `kubectl rollout restart statefulset/greeter-peers` neu. Prüfe für die Bereitschaft nur den Port, nicht die DHT, und lass `publishNotReadyAddresses: true` und `podManagementPolicy: Parallel` stehen: Sonst warten die Instanzen beim ersten Start aufeinander, im schlimmsten Fall für immer. Mit einem Token für `admin.` zeigt dir `alligator node dht lookup <peer-id>`, welche Adresse die DHT nennt.
+Nimm `node.seed` nicht in dieses Secret, sonst hätten alle denselben Schlüssel. `app.key` gehört hinein, denn alle sind im selben Netz, und nach einer Erneuerung des Netzschlüssels ebenso `renewals.key`. Die Widerrufe kommen aus demselben Secret wie oben; nach einer Änderung startest du mit `kubectl rollout restart statefulset/greeter-peers` neu. Prüfe für die Bereitschaft nur den Port, nicht die DHT, und lass `publishNotReadyAddresses: true` und `podManagementPolicy: Parallel` stehen: Sonst warten die Instanzen beim ersten Start aufeinander, im schlimmsten Fall für immer. Mit einem Token für `admin.` zeigt dir `alligator node dht lookup <peer-id>`, welche Adresse die DHT nennt.
 
 Terminal 1:
 
@@ -458,6 +458,7 @@ Drücke Strg+C in jedem Terminal, in dem ein Knoten läuft. Die Ordner enthalten
 *.root
 *.key
 *.token
+renewals.todo
 audit/
 held/
 revocations/

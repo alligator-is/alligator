@@ -169,6 +169,7 @@ async fn closing_node(closing: usize) -> (String, String, Arc<AtomicUsize>) {
         handshake: HandshakeConfig {
             profile: Profile::Classic,
             app_key: "test",
+            net: None,
             seed: &SEED,
             remote: None,
             ephemeral: None,

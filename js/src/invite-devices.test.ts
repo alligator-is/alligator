@@ -21,6 +21,7 @@ import { METHOD } from "./manifest.ts";
 import { parseMultiaddr } from "./multiaddr.ts";
 import { heldDir, loadHeld, loadHeldFrom } from "./node.ts";
 import { closeRpc, CODE, createService, invoke, invokeName, isCallError, type RpcConn, serveRpc, type ServiceMethod } from "./rpc.ts";
+import { isExcluded, loadKeyRing, RENEWALS_FILE } from "./renewals.ts";
 import { rootIdText } from "./roots.ts";
 import { runNode, type RunningNode } from "./run.ts";
 import { connectHello } from "./transport.ts";
@@ -163,6 +164,7 @@ for (const profile of ["classic", "pq"] as const) {
 		const lost = await invokeName(adminL, "admin.invites.lost", [h.n.peerId]);
 		assert.equal(get(lost, "revoked"), 1);
 		assert.equal(get(lost, "waiting"), 0, "B got node.invite.gone at once");
+		assert.equal(get(lost, "renewed"), true, "the network gets a new key");
 		assert.equal(roots(l), "[]");
 		assert.equal(loadInviteDevices(ld.dir).devices[0]!.lost, true);
 		assert.equal(redeemedBy(bd.dir, h.n.peerId).length, 0, "B revoked its counter-token for H");
@@ -170,14 +172,11 @@ for (const profile of ["classic", "pq"] as const) {
 		assert.equal(await outcome(invokeName(adminL, "admin.invites.lost", [h.n.peerId])), `${CODE.badRequest} device already lost`);
 		assert.equal(await outcome(invokeName(adminL, "admin.invites.lost", [b.n.peerId])), `${CODE.notFound} unknown device`);
 
-		// H can no longer report L lost: L does not admit it any more
+		// H can no longer report L lost: it is excluded, L and B do not even finish the handshake (2.6)
 		const hSeed = new Uint8Array(Buffer.from(readFileSync(join(hd.dir, "node.seed"), "utf8").trim(), "hex"));
 		const hHeld = loadHeld(heldDir(join(hd.dir, "node.json")));
-		const asH = await client(t, tcp(l), profile, l.n.peerId, hSeed, hHeld);
-		assert.notEqual(await outcome(invoke(asH, 76, [l.n.peerId])), "ok");
-
-		// B no longer takes reports from H
-		const hAtB = await client(t, tcp(b), profile, b.n.peerId, hSeed, hHeld);
-		assert.notEqual(await outcome(invoke(hAtB, 77, [l.n.peerId])), "ok");
+		await assert.rejects(client(t, tcp(l), profile, l.n.peerId, hSeed, hHeld), /handshake failed/);
+		await until(() => isExcluded(loadKeyRing(join(bd.dir, RENEWALS_FILE), "test"), h.n.peerId), "B heard of it");
+		await assert.rejects(client(t, tcp(b), profile, b.n.peerId, hSeed, hHeld), /handshake failed/);
 	});
 }

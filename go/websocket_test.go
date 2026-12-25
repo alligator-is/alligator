@@ -509,7 +509,7 @@ func dialWSRaw(t *testing.T, port int, extra ...string) *RPCConn {
 	hc, _ := cfgs(t)
 	svc := testService(t, nil, nil)
 	ctx := context.Background()
-	sc, err := dialHelloWith(ctx, func() (net.Conn, error) {
+	sc, err := dialHelloWith(ctx, func(context.Context) (net.Conn, error) {
 		c, err := net.Dial("tcp", "127.0.0.1:"+strconv.Itoa(port))
 		if err != nil {
 			return nil, err
@@ -642,7 +642,7 @@ func dialWSS(t *testing.T, port int, pool *x509.CertPool) error {
 	if err != nil {
 		t.Fatal(err)
 	}
-	sc, err := dialHelloWith(context.Background(), func() (net.Conn, error) {
+	sc, err := dialHelloWith(context.Background(), func(context.Context) (net.Conn, error) {
 		return DialWS(context.Background(), target, WSDialOptions{RootCAs: pool})
 	}, hc, Hello{ManifestHash: svc.ManifestHash})
 	if err != nil {
@@ -730,7 +730,7 @@ func TestRunNodeWebSocket(t *testing.T) {
 	}
 	sc.Conn.Close()
 	target, _ := WebSocketTarget(wsMa(t, port(n.WebSockets[1]), "/tls/ws"))
-	sc, err = dialHelloWith(context.Background(), func() (net.Conn, error) {
+	sc, err = dialHelloWith(context.Background(), func(context.Context) (net.Conn, error) {
 		return DialWS(context.Background(), target, WSDialOptions{RootCAs: pool})
 	}, hc, Hello{})
 	if err != nil {

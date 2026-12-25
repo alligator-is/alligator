@@ -130,15 +130,32 @@ pub fn decode_invite_devices(b: &[u8]) -> Option<InviteDevices> {
     Some(d)
 }
 
-/// Reads `invites/devices`; missing or broken = none.
-pub fn load_invite_devices(dir: &Path) -> InviteDevices {
-    std::fs::read(dir.join(INVITE_DIR).join(INVITE_DEVICES_FILE))
-        .ok()
-        .and_then(|b| decode_invite_devices(&b))
-        .unwrap_or_default()
+/// Reads `invites/devices`; missing = none, `None` if it is there but cannot be read.
+pub fn read_invite_devices(dir: &Path) -> Option<InviteDevices> {
+    match std::fs::read(dir.join(INVITE_DIR).join(INVITE_DEVICES_FILE)) {
+        Ok(b) => decode_invite_devices(&b),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Some(InviteDevices::default()),
+        Err(_) => None,
+    }
 }
 
-fn save_invite_devices(dir: &Path, d: &InviteDevices) -> Result<(), CallError> {
+/// Reads `invites/devices`; missing or broken = none.
+pub fn load_invite_devices(dir: &Path) -> InviteDevices {
+    read_invite_devices(dir).unwrap_or_default()
+}
+
+/// [`read_invite_devices`] before a change: a list that cannot be read must not be replaced by an
+/// empty one, it names the lost devices.
+fn devices_to_change(x: &InviteShared) -> Result<InviteDevices, CallError> {
+    read_invite_devices(&x.dir).ok_or_else(devices_unreadable)
+}
+
+pub(crate) fn devices_unreadable() -> CallError {
+    call_error(CODE_INTERNAL, Some("invites/devices cannot be read"))
+}
+
+/// Writes `invites/devices`.
+pub fn save_invite_devices(dir: &Path, d: &InviteDevices) -> Result<(), CallError> {
     write_atomic(
         &dir.join(INVITE_DIR).join(INVITE_DEVICES_FILE),
         &encode_invite_devices(d),
@@ -247,7 +264,7 @@ pub(crate) fn add_device(
             Some("device root does not match the profile"),
         ));
     }
-    let mut d = load_invite_devices(&x.dir);
+    let mut d = devices_to_change(x)?;
     match d.devices.iter_mut().find(|e| e.peer == peer) {
         Some(e) => {
             e.root_id = root_id.to_vec();
@@ -422,7 +439,7 @@ fn revoke_peer(x: &InviteShared, peer: &[u8]) -> Result<u64, CallError> {
 /// (4) every contact gets `node.invite.gone`. Returns the number of revocation entries.
 /// Under the invitation lock.
 fn lose_device(x: &InviteShared, peer: &[u8], tell_devices: bool) -> Result<u64, CallError> {
-    let mut d = load_invite_devices(&x.dir);
+    let mut d = devices_to_change(x)?;
     let Some(i) = d.devices.iter().position(|e| e.peer == peer && !e.lost) else {
         return Ok(0);
     };
@@ -452,7 +469,7 @@ fn lose_device(x: &InviteShared, peer: &[u8], tell_devices: bool) -> Result<u64,
         }
     }
     let revoked = revoke_peer(x, peer)?;
-    let mut d = load_invite_devices(&x.dir);
+    let mut d = devices_to_change(x)?;
     let mut contacts: Vec<Vec<u8>> = Vec::new();
     for r in load_invite_records(&x.dir) {
         for e in r.redeemed {
@@ -485,8 +502,11 @@ fn lose_device(x: &InviteShared, peer: &[u8], tell_devices: bool) -> Result<u64,
 /// A contact's own tokens are revoked on one device: the others get it too (EL24, IG6).
 /// Under the invitation lock.
 pub(crate) fn tell_revoked(x: &InviteShared, peers: &[Vec<u8>]) -> Result<(), CallError> {
-    let mut d = load_invite_devices(&x.dir);
-    if peers.is_empty() || d.devices.is_empty() {
+    if peers.is_empty() {
+        return Ok(());
+    }
+    let mut d = devices_to_change(x)?;
+    if d.devices.is_empty() {
         return Ok(());
     }
     for p in peers {
@@ -566,7 +586,9 @@ async fn sync_shared(x: &InviteShared, conns: &[RpcConn]) -> usize {
         return 0;
     }
     let _g = x.lock.lock().unwrap();
-    let mut cur = load_invite_devices(&x.dir);
+    let Ok(mut cur) = devices_to_change(x) else {
+        return 0;
+    };
     for (to, op, peer) in &done {
         match op {
             None => cur.gone.retain(|(c, l)| !(c == to && l == peer)),
@@ -645,6 +667,37 @@ fn devices_lost(x: &InviteShared, c: &Call) -> Result<Value, CallError> {
     Ok(Value::Null)
 }
 
+/// `devices_lost`, then the network key (2.6): the node where the device was reported renews it,
+/// this one only if that one does not.
+fn devices_lost_method(x: &InviteShared, id: u64) -> ServiceMethod {
+    let x = x.clone();
+    ServiceMethod {
+        name: "node.devices.lost".into(),
+        id,
+        handler: handler(move |c: Call| {
+            let x = x.clone();
+            async move {
+                let done = {
+                    let _g = x.lock.lock().unwrap();
+                    devices_lost(&x, &c)?
+                };
+                tell_lost(&x, &PeerId(peer_arg(&c.args)?), false)?;
+                Ok(done)
+            }
+        }),
+        describe: device_describe(
+            "an own device reports another own device lost",
+            serde_json::json!({"t": "null"}),
+        ),
+    }
+}
+
+/// An own device is lost; true if the network has a new key now (2.6). Only a running node renews.
+fn tell_lost(x: &InviteShared, peer: &PeerId, reported: bool) -> Result<bool, CallError> {
+    let hooks = x.key_hooks.get();
+    hooks.map_or(Ok(false), |h| (h.lost)(peer, reported))
+}
+
 fn invite_gone(x: &InviteShared, c: &Call) -> Result<Value, CallError> {
     let target = PeerId(peer_arg(&c.args)?);
     let held = x.node.lock().unwrap().held.clone();
@@ -706,16 +759,7 @@ pub fn invite_device_methods(n: &NodeSetup, ids: &AdminInviteIds) -> Vec<Service
             ),
             devices_revoke,
         ));
-        out.push(locked_method(
-            &x,
-            "node.devices.lost",
-            ids.devices_lost,
-            device_describe(
-                "an own device reports another own device lost",
-                serde_json::json!({"t": "null"}),
-            ),
-            devices_lost,
-        ));
+        out.push(devices_lost_method(&x, ids.devices_lost));
     }
     out.push(locked_method(
         &x,
@@ -761,7 +805,10 @@ pub(crate) fn admin_device_methods(x: &Arc<Ctx>, ids: &AdminInviteIds) -> Vec<Se
                             Some(_) => lose_device(&x.shared, &peer, true)?,
                         }
                     };
+                    let renewed = tell_lost(&x.shared, &PeerId(peer), true);
+                    // the others hear of the loss also if there is no new key
                     sync_shared(&x.shared, &admin_conns(&x.admin)).await;
+                    let renewed = renewed?;
                     let waiting = {
                         let _g = x.shared.lock.lock().unwrap();
                         waiting_count(&load_invite_devices(&x.dir))
@@ -769,6 +816,7 @@ pub(crate) fn admin_device_methods(x: &Arc<Ctx>, ids: &AdminInviteIds) -> Vec<Se
                     Ok(Value::Map(vec![
                         (t("revoked"), int(revoked)),
                         (t("waiting"), int(waiting)),
+                        (t("renewed"), Value::Bool(renewed)),
                     ]))
                 }
             }),
@@ -825,4 +873,41 @@ pub(crate) fn admin_device_methods(x: &Arc<Ctx>, ids: &AdminInviteIds) -> Vec<Se
         }
     };
     vec![lost, devices, revoke]
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::Profile;
+    use crate::issue::create_root;
+
+    /// A list that cannot be read names perhaps a lost device: no change replaces it by an empty one.
+    #[test]
+    fn an_unreadable_list_is_never_replaced() {
+        let name = format!("alligator-devices-broken-{}", std::process::id());
+        let dir = std::env::temp_dir().join(name);
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("invites")).unwrap();
+        std::fs::write(dir.join("node.seed"), "01".repeat(32)).unwrap();
+        let config = r#"{"v": 1, "seed": "node.seed", "appKey": "test", "profile": "classic",
+            "roots": [], "invite": {"groups": ["family"]}, "mdns": false}"#;
+        std::fs::write(dir.join("node.json"), config).unwrap();
+        let file = dir.join("invites").join("devices");
+        std::fs::write(&file, "broken").unwrap();
+        let loaded = crate::config_load::load_node_config(&dir.join("node.json")).unwrap();
+        let x = invite_shared(&crate::node::node_from_config(&loaded, now_ms()).unwrap());
+        let root = create_root(&[104; 32], Profile::Classic).unwrap().root_id;
+        for (what, r) in [
+            (
+                "a device is lost",
+                lose_device(&x, &[2; 34], true).map(drop),
+            ),
+            ("a contact is revoked", tell_revoked(&x, &[vec![9; 34]])),
+            ("one more device", add_device(&x, &[4; 34], &root, None)),
+        ] {
+            assert_eq!(r.unwrap_err().code, CODE_INTERNAL, "{what}");
+        }
+        assert_eq!(std::fs::read(&file).unwrap(), b"broken");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }

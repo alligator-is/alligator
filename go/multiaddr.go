@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net"
 	"net/netip"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -14,8 +15,8 @@ import (
 )
 
 // Multiaddr (SPEC 2): binary a sequence of (varint code, value); as text /name/value/…
-// Only the subset from Phase 4, the relay address (SPEC 12.3), WebSocket (SPEC 3.1) and the start
-// contacts of the own DHT are supported.
+// Only the subset from Phase 4, the relay address (SPEC 12.3), WebSocket (SPEC 3.1), the start
+// contacts of the own DHT and /udp/<port>/quic-v1, which is read but not dialed, are supported.
 
 // Protocol codes (multicodec table; alg-relay and alg-dht from the range for private use).
 const (
@@ -41,11 +42,14 @@ const (
 	MaWS = 0x01dd
 	// MaHTTPPath is http-path: the path of the WebSocket URL; only directly after ws.
 	MaHTTPPath = 0x01e1
-	// MaUDP is udp: a 2-byte port, big endian; only for the start contacts of the DHT.
+	// MaUDP is udp: a 2-byte port, big endian; for the start contacts of the DHT and before quic-v1.
 	MaUDP = 0x0111
 	// MaAlgDHT is alg-dht: the peer ID of a server of the DHT; only as the last part, directly
 	// after udp.
 	MaAlgDHT = 0x300004
+	// MaQUICV1 is quic-v1, without a value; only directly after udp. Such an address is valid but
+	// not dialed here (SPEC 2).
+	MaQUICV1 = 0x01cd
 )
 
 // maxHTTPPathLen is the largest length of the path in http-path (SPEC 2).
@@ -76,7 +80,7 @@ var maProtos = []maProto{
 	{MaDNS, "dns", -1}, {MaDNS4, "dns4", -1}, {MaDNS6, "dns6", -1},
 	{MaUnix, "unix", -1}, {MaAlgRelay, "alg-relay", -1},
 	{MaTLS, "tls", 0}, {MaWS, "ws", 0}, {MaHTTPPath, "http-path", -1},
-	{MaUDP, "udp", 2}, {MaAlgDHT, "alg-dht", -1},
+	{MaUDP, "udp", 2}, {MaAlgDHT, "alg-dht", -1}, {MaQUICV1, "quic-v1", 0},
 }
 
 func maByCode(c uint64) *maProto {
@@ -171,23 +175,32 @@ func MultiaddrComponents(b []byte) ([]MaComponent, error) {
 }
 
 // CheckPeerAddr checks an address under which a peer names itself, in records, tickets and
-// invitations: a multiaddr without udp and alg-dht, which only name start contacts of the DHT.
+// invitations: a multiaddr without alg-dht and with udp only directly before quic-v1; the others
+// only name start contacts of the DHT.
 func CheckPeerAddr(b []byte) error {
 	cs, err := MultiaddrComponents(b)
 	if err != nil {
 		return err
 	}
-	for _, c := range cs {
-		if c.Code == MaUDP || c.Code == MaAlgDHT {
+	for i, c := range cs {
+		quic := i+1 < len(cs) && cs[i+1].Code == MaQUICV1
+		if c.Code == MaAlgDHT || c.Code == MaUDP && !quic {
 			return maErr("%s is not an address of a peer", maByCode(c.Code).name)
 		}
 	}
 	return nil
 }
 
+// isQUICAddr: a multiaddr that names quic-v1, valid for others (SPEC 2); this library cannot listen
+// there.
+func isQUICAddr(b []byte) bool {
+	cs, err := MultiaddrComponents(b)
+	return err == nil && slices.ContainsFunc(cs, func(c MaComponent) bool { return c.Code == MaQUICV1 })
+}
+
 // checkMaOrder: tls only directly after tcp and before ws, ws only directly after tcp or
 // tls, http-path only directly after ws, each at most once; alg-dht only directly after udp and
-// at the end (SPEC 2).
+// at the end; quic-v1 only directly after udp, and after it at most one alg-relay (SPEC 2).
 func checkMaOrder(before []MaComponent, code uint64) error {
 	prev := uint64(0)
 	if len(before) > 0 {
@@ -214,8 +227,12 @@ func checkMaOrder(before []MaComponent, code uint64) error {
 		return maErr("ws only directly after tcp or tls")
 	case code == MaHTTPPath && prev != MaWS:
 		return maErr("http-path only directly after ws")
-	case code == MaAlgDHT && prev != MaUDP:
-		return maErr("alg-dht only directly after udp")
+	case (code == MaAlgDHT || code == MaQUICV1) && prev != MaUDP:
+		return maErr("%s only directly after udp", maByCode(code).name)
+	}
+	quic := slices.ContainsFunc(before, func(c MaComponent) bool { return c.Code == MaQUICV1 })
+	if quic && !(prev == MaQUICV1 && code == MaAlgRelay) {
+		return maErr("after quic-v1 only alg-relay")
 	}
 	return nil
 }
@@ -300,7 +317,7 @@ func MultiaddrText(b []byte) (string, error) {
 			sb.Write(c.Value) // starts with "/"
 		case MaAlgRelay, MaAlgDHT:
 			sb.WriteString("/" + PeerIDText(PeerID(c.Value)))
-		case MaTLS, MaWS:
+		case MaTLS, MaWS, MaQUICV1:
 			// no value
 		case MaHTTPPath:
 			sb.WriteString("/" + strings.ReplaceAll(string(c.Value), "/", "%2F"))
@@ -547,6 +564,15 @@ func RelayBase(b []byte) (base []byte, relay PeerID, ok bool) {
 	return base, id, true
 }
 
+// dialFault: why an address cannot be dialed, neither directly nor over a relay; nil if it can.
+func dialFault(b []byte) error {
+	if _, _, ok := RelayBase(b); ok {
+		return nil
+	}
+	_, err := addrDialer(b)
+	return err
+}
+
 func componentBytes(c MaComponent) []byte {
 	out := binary.AppendUvarint(nil, c.Code)
 	if p := maByCode(c.Code); p != nil && p.size < 0 {
@@ -589,23 +615,23 @@ func dialAddrs(ctx context.Context, addrs [][]byte, cfg HandshakeConfig, local H
 
 // addrDialer says how a direct multiaddr is opened: TCP, the local transport or
 // WebSocket (SPEC 2, 3.1); an error if it is not dialable.
-func addrDialer(ctx context.Context, b []byte) (func() (net.Conn, error), error) {
-	return addrDialerVia(ctx, b, nil)
+func addrDialer(b []byte) (dialFunc, error) {
+	return addrDialerVia(b, nil)
 }
 
 // addrDialerVia is addrDialer with a proxy setting for TCP and WebSocket (3.1).
-func addrDialerVia(ctx context.Context, b []byte, proxy any) (func() (net.Conn, error), error) {
+func addrDialerVia(b []byte, proxy any) (dialFunc, error) {
 	if t, err := WebSocketTarget(b); err == nil {
-		return func() (net.Conn, error) { return DialWS(ctx, t, WSDialOptions{Proxy: proxy}) }, nil
+		return func(ctx context.Context) (net.Conn, error) { return DialWS(ctx, t, WSDialOptions{Proxy: proxy}) }, nil
 	}
 	network, address, err := DialTarget(b)
 	if err != nil {
 		return nil, err
 	}
 	if network == "unix" {
-		return func() (net.Conn, error) { return DialLocal(ctx, address) }, nil
+		return func(ctx context.Context) (net.Conn, error) { return DialLocal(ctx, address) }, nil
 	}
-	return func() (net.Conn, error) {
+	return func(ctx context.Context) (net.Conn, error) {
 		return dialTCPVia(ctx, proxy, network, address, false)
 	}, nil
 }
@@ -617,7 +643,7 @@ func DialHelloAddr(ctx context.Context, b []byte, cfg HandshakeConfig, local Hel
 
 // DialHelloAddrVia is DialHelloAddr with a proxy setting as in DialOptions.
 func DialHelloAddrVia(ctx context.Context, b []byte, cfg HandshakeConfig, local Hello, proxy any) (*SecureConn, error) {
-	dial, err := addrDialerVia(ctx, b, proxy)
+	dial, err := addrDialerVia(b, proxy)
 	if err != nil {
 		return nil, err
 	}
@@ -669,7 +695,7 @@ func dialAttempt(a []byte, cfg HandshakeConfig, local Hello, opts DialOptions) (
 			return dialRelay(ctx, base, relay, cfg, local, opts)
 		}, nil
 	}
-	if _, err := addrDialer(context.Background(), a); err != nil {
+	if _, err := addrDialer(a); err != nil {
 		return nil, err
 	}
 	return func(ctx context.Context) (*SecureConn, error) {

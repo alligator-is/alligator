@@ -19,6 +19,7 @@ fn client_cfg<'a>(remote: &'a PeerId, app_key: &'a str) -> HandshakeConfig<'a> {
         ephemeral: None,
         keys: None,
         kem_random: None,
+        net: None,
     }
 }
 
@@ -31,6 +32,7 @@ fn server_cfg() -> HandshakeConfig<'static> {
         ephemeral: None,
         keys: None,
         kem_random: None,
+        net: None,
     }
 }
 

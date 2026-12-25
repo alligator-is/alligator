@@ -264,7 +264,7 @@ async fn welcome(c: Call) -> Result<Value, CallError> {
 ```rust
     // instead of the last two lines of main
     let node = methods::NODE.get_or_init(|| node);
-    stop_signal().await;
+    stop.await;
     stop_node(node).await;
 ```
 
@@ -402,6 +402,7 @@ Drücke Strg+C in jedem Terminal, in dem ein Knoten läuft. Die Ordner enthalten
 *.root
 *.key
 *.token
+renewals.todo
 audit/
 held/
 revocations/

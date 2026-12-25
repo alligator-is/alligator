@@ -35,7 +35,7 @@ test("vectors: answers, results, invalid messages", () => {
 test("search via loopback (unicast, without multicast)", async () => {
 	const peer = peerOf("02".repeat(32), "classic");
 	const kNet = netKey("test");
-	const r = await serveMdns({ kNet, peer, tcpPort: 4100, ips: () => [ipBytes("127.0.0.1")!, ipBytes("192.168.1.9")!], bind: { host: "127.0.0.1", port: 0 } });
+	const r = await serveMdns({ kNets: () => [kNet], peer, tcpPort: 4100, ips: () => [ipBytes("127.0.0.1")!, ipBytes("192.168.1.9")!], bind: { host: "127.0.0.1", port: 0 } });
 	try {
 		const to = { host: "127.0.0.1", port: r.port };
 		const found = await findMdns({ kNet, peer, to, timeoutMs: 2000 });

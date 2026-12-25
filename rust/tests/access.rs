@@ -117,6 +117,7 @@ async fn start_inviting(
             ephemeral: None,
             keys: None,
             kem_random: None,
+            net: None,
         },
         accept: AcceptOptions {
             timeout: Duration::from_secs(10),
@@ -152,6 +153,7 @@ async fn dial(
         ephemeral: None,
         keys: None,
         kem_random: None,
+        net: None,
     };
     let hello = Hello {
         manifest_hash: svc.manifest_hash.clone(),
@@ -393,6 +395,7 @@ async fn answer(
         ephemeral: None,
         keys: None,
         kem_random: None,
+        net: None,
     };
     let hello = Hello {
         manifest_hash: svc.manifest_hash.clone(),
@@ -511,6 +514,7 @@ async fn own_connection_stays_open_and_answers_403() {
         ephemeral: None,
         keys: None,
         kem_random: None,
+        net: None,
     };
     let hello = Hello {
         manifest_hash: svc.manifest_hash.clone(),

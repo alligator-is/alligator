@@ -39,6 +39,9 @@ const (
 	InviteMutual uint64 = 1 << 1
 	// InviteDevice: the redeeming node becomes an own device of the inviter; set with InviteMutual.
 	InviteDevice uint64 = 1 << 2
+	// InviteGuest, only with InviteDevice: the inviting node is a guest in the network itself and does
+	// not renew its key (2.6).
+	InviteGuest uint64 = 1 << 3
 )
 
 // ErrInvite reports an invalid invite.

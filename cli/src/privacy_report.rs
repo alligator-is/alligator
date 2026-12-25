@@ -6,6 +6,8 @@
 use std::path::{Path, PathBuf};
 
 use alligator::config::{NODE_FILES, NodeConfigFile, check_node_config};
+use alligator::key_todo::load_key_todo;
+use alligator::renewals::RENEWALS_FILE;
 use serde_json::{Value as J, json};
 
 use crate::args::{Args, flag};
@@ -25,6 +27,7 @@ const KINDS: &[&str] = &[
     "invites",
     "devices",
     "origin",
+    "renewals",
     "settings",
     "attempts",
     "counters",
@@ -99,6 +102,10 @@ fn applies(id: &str, n: &Node) -> bool {
         "access" => c.log.access || filled(&n.dir.join("audit").join("access")),
         "invites" => c.invite.is_some() || filled(&n.dir.join("invites")),
         "devices" => c.invite.is_some() || filled(&n.dir.join("invites").join("devices")),
+        "renewals" => {
+            filled(&n.dir.join(RENEWALS_FILE))
+                || load_key_todo(&n.dir).is_ok_and(|t| !t.peers.is_empty())
+        }
         "settings" => !settings_of(c).is_empty(),
         "staticKeys" => c.profile == "pq",
         "dhtContacts" => c.dht.on || filled(&n.dir.join("dht.cache")),
@@ -398,6 +405,11 @@ mod tests {
             "origin",
             &["Herkunft eigener Tokens"],
             &["Herkunft eigener Tokens"],
+        ),
+        (
+            "renewals",
+            &["Ausschlüsse aus dem Netz", "Wer ausgeschlossen wird"],
+            &["Ausschlüsse aus dem Netz", "Wer ausgeschlossen wird"],
         ),
         (
             "settings",

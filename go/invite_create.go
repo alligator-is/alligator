@@ -83,6 +83,13 @@ func CreateInvite(dir string, cfg *InviteConfig, peerID PeerID, appKey string, c
 	}
 	if c.Device {
 		flags |= InviteDevice
+		todo, err := LoadKeyTodo(dir)
+		if err != nil {
+			return InviteRecord{}, "", err
+		}
+		if todo.Guest {
+			flags |= InviteGuest
+		}
 	}
 	if rnd == nil {
 		rnd = rand.Reader

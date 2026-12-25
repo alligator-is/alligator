@@ -354,8 +354,15 @@ pub fn dht_packet_size(message: &[u8]) -> Option<usize> {
     }
 }
 
+/// The nonce of a packet that is sent: 12 random bytes, the two highest bits 0, so that other
+/// protocols can share the UDP port (SPEC 2.1). Whoever receives accepts any nonce.
+pub fn dht_packet_nonce(mut random: [u8; 12]) -> [u8; 12] {
+    random[0] &= 0x3f;
+    random
+}
+
 /// Makes the packet: `nonce ‖ ChaCha20-Poly1305(k_dht, nonce, uint16be(n) ‖ message ‖ zero bytes,
-/// "alligator/2 dht")`, padded to the size of its type. `nonce`: 12 random bytes.
+/// "alligator/2 dht")`, padded to the size of its type. `nonce`: see `dht_packet_nonce`.
 pub fn seal_dht_packet(
     k_dht: &[u8; 32],
     message: &[u8],

@@ -89,6 +89,25 @@ fn decrypts_root_files_from_ts() {
 }
 
 #[test]
+fn debug_output_shows_no_secret() {
+    let seed: Vec<u8> = (100..132).collect();
+    for p in [Profile::Classic, Profile::Pq] {
+        let root = create_root(&seed, p).unwrap();
+        let mut secrets = vec![seed.clone()];
+        secrets.extend(root.mldsa.iter().map(|m| m.xi.to_vec()));
+        for text in [format!("{root:?}"), format!("{:?}", root.mldsa)] {
+            for s in &secrets {
+                let list = format!("{:?}", &s[..4]); // "[100, 101, 102, 103]"
+                let list = list.trim_matches(['[', ']']);
+                assert!(!text.contains(list), "{text}");
+                assert!(!text.contains(&hex::encode(&s[..4])), "{text}");
+            }
+        }
+        assert!(format!("{root:?}").contains(&root_id_text(&root.root_id)));
+    }
+}
+
+#[test]
 fn root_file_round_trip_and_limits() {
     for p in [Profile::Classic, Profile::Pq] {
         let root = create_root(&[5; 32], p).unwrap();

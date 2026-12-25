@@ -1,20 +1,12 @@
 package alligator
 
-// pkarr (SPEC 2, PLANUNG 4.7), without a library: the encrypted ticket in a
-// signed DNS packet, via HTTP relay (PUT/GET /<z32>). With "mainline" the node
-// itself writes such a packet into the Mainline DHT, under a key of the day
-// (mainline_entry.go). Same behaviour as js/src/pkarr.ts and rust/src/pkarr.rs
-// (vectors/pkarr.json).
+// The packet of pkarr (SPEC 2, PLANUNG 4.7), without a library: a node puts its ticket encrypted
+// into a DNS packet. Signed under a key of the day it is an entry (mainline_entry.go), which goes to
+// the own relays (pkarr_relay.go) and, with "mainline", into the Mainline DHT. Same behaviour as
+// js/src/pkarr.ts and rust/src/pkarr.rs (vectors/pkarr.json).
 
 import (
-	"bytes"
-	"context"
-	"crypto/ed25519"
-	"encoding/binary"
 	"errors"
-	"fmt"
-	"io"
-	"net/http"
 	"strconv"
 	"strings"
 	"time"
@@ -80,9 +72,6 @@ func Z32Decode(s string) ([]byte, bool) {
 	return out, true
 }
 
-// PkarrName is the name under pkarr: z-base32 of the Ed25519 key from the peer ID.
-func PkarrName(p PeerID) string { return Z32Encode(PeerIDEd25519(p)) }
-
 // PkarrKey is k = BLAKE2s-256(key = k_net, "pkarr" ‖ peer-id).
 func PkarrKey(kNet []byte, p PeerID) []byte {
 	h, err := blake2s.New256(kNet)
@@ -139,53 +128,7 @@ func pkarrPacket(name string, peer PeerID, kNet []byte, addrs [][]byte, nonce []
 	return EncodeDNS(DNSMessage{Flags: 0x8400, Answers: []DNSRecord{{Name: "_alligator." + name, Type: DNSTypeTXT, Cls: dnsClassIN, TTL: PkarrTTL, Data: data}}})
 }
 
-// CreatePkarr creates the payload for the relay: signature ‖ uint64be(µs) ‖ packet, with the
-// ticket from peer ID and addrs (without static-ek; the caller picks only public addresses).
-func CreatePkarr(id *Identity, kNet []byte, addrs [][]byte, timestampUs uint64, nonce []byte) ([]byte, error) {
-	packet, err := pkarrPacket(PkarrName(id.PeerID), id.PeerID, kNet, addrs, nonce)
-	if err != nil {
-		return nil, err
-	}
-	if len(packet) > PkarrMaxPacket {
-		return nil, fmt.Errorf("alligator: pkarr packet too large (%d bytes)", len(packet))
-	}
-	sig := ed25519.Sign(id.Ed25519, PkarrSignable(timestampUs, packet))
-	out := append(sig, binary.BigEndian.AppendUint64(nil, timestampUs)...)
-	return append(out, packet...), nil
-}
-
-// VerifyPkarr checks size and signature ("size", "signature") and returns timestamp and packet.
-func VerifyPkarr(payload []byte, edKey []byte) (uint64, []byte, string) {
-	if len(payload) < 72+12 || len(payload) > 72+PkarrMaxPacket {
-		return 0, nil, "size"
-	}
-	ts := binary.BigEndian.Uint64(payload[64:72])
-	packet := payload[72:]
-	if ts > maxSafeInt || !ed25519.Verify(edKey, PkarrSignable(ts, packet), payload[:64]) {
-		return 0, nil, "signature"
-	}
-	return ts, packet, ""
-}
-
-// OpenPkarr checks and opens a payload. Errors (same order in all languages):
-// size, signature, future, dns, txt, decrypt, ticket. The caller filters the addresses
-// like foreign addresses (SPEC 2).
-func OpenPkarr(payload []byte, peer PeerID, kNet []byte, nowUs uint64) ([][]byte, uint64, string) {
-	ts, packet, e := VerifyPkarr(payload, PeerIDEd25519(peer))
-	if e != "" {
-		return nil, 0, e
-	}
-	if ts > nowUs+PkarrMaxFutureUs {
-		return nil, 0, "future"
-	}
-	addrs, e := openPkarrPacket(packet, PkarrName(peer), peer, kNet)
-	if e != "" {
-		return nil, 0, e
-	}
-	return addrs, ts, ""
-}
-
-// openPkarrPacket opens the DNS packet of pkarrPacket: the checks of OpenPkarr from dns on.
+// openPkarrPacket opens the DNS packet of pkarrPacket: the checks of OpenPkarr and OpenMainlineEntry from dns on.
 func openPkarrPacket(packet []byte, name string, peer PeerID, kNet []byte) ([][]byte, string) {
 	m, ok := DecodeDNS(packet)
 	if !ok {
@@ -225,51 +168,4 @@ func openPkarrPacket(packet []byte, name string, peer PeerID, kNet []byte) ([][]
 		return nil, "ticket"
 	}
 	return t.Addrs, ""
-}
-
-func pkarrURL(relay string, peer PeerID) string {
-	return strings.TrimRight(relay, "/") + "/" + PkarrName(peer)
-}
-
-// PublishPkarr sends the payload to a relay (PUT /<z32>); error on a
-// response other than 2xx (409: older than known).
-func PublishPkarr(ctx context.Context, relay string, peer PeerID, payload []byte) error {
-	req, err := http.NewRequestWithContext(ctx, http.MethodPut, pkarrURL(relay, peer), bytes.NewReader(payload))
-	if err != nil {
-		return err
-	}
-	r, err := http.DefaultClient.Do(req)
-	if err != nil {
-		return err
-	}
-	defer r.Body.Close()
-	io.Copy(io.Discard, io.LimitReader(r.Body, 4096))
-	if r.StatusCode < 200 || r.StatusCode > 299 {
-		return fmt.Errorf("alligator: pkarr relay %s: %d", relay, r.StatusCode)
-	}
-	return nil
-}
-
-// FetchPkarr fetches the payload from the relay (GET /<z32>); nil without error on 404.
-func FetchPkarr(ctx context.Context, relay string, peer PeerID) ([]byte, error) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, pkarrURL(relay, peer), nil)
-	if err != nil {
-		return nil, err
-	}
-	r, err := http.DefaultClient.Do(req)
-	if err != nil {
-		return nil, err
-	}
-	defer r.Body.Close()
-	b, err := io.ReadAll(io.LimitReader(r.Body, 72+PkarrMaxPacket+1))
-	if err != nil {
-		return nil, err
-	}
-	if r.StatusCode == http.StatusNotFound {
-		return nil, nil
-	}
-	if r.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("alligator: pkarr relay %s: %d", relay, r.StatusCode)
-	}
-	return b, nil
 }

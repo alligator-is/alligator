@@ -16,7 +16,7 @@ import { type CallEntry, stepEntry, sendFrame } from "./rpc-calls.ts";
 import { type Stream, streamSend, items } from "./stream.ts";
 import { onGoaway, refuseHopeless } from "./goaway.ts";
 import { holdFrame } from "./waiting.ts";
-import { inviteFrom, guestFrom, countsAsLoad, isLoadName, isFreeName, rightTo, rightToLoad, BUSY_TEXT, inviteAnswer, tokenAnswer, presentAnswer, lookupHandler, revocationsAnswer, auditCall, auditConn } from "./rpc-access.ts";
+import { inviteFrom, guestFrom, runsUnadmitted, countsAsLoad, isLoadName, isFreeName, rightTo, rightToLoad, BUSY_TEXT, inviteAnswer, tokenAnswer, presentAnswer, lookupHandler, revocationsAnswer, auditCall, auditConn } from "./rpc-access.ts";
 
 const MESSAGE_MAX = 1024;
 
@@ -118,11 +118,12 @@ export function handleCall(c: RpcConn, id: number, method: number, args: Value[]
 	const early = method === METHOD.token || method === METHOD.present || method === METHOD.ping || method === METHOD.invite;
 	// a relay with guests answers them without admission, once their tokens are loaded (RF2)
 	const guest = guestFrom(c, method);
-	if (c.refused && !c.admitted && !early && guest === undefined) {
+	const open = c.admitted || runsUnadmitted(c, method);
+	if (c.refused && !open && !early) {
 		sendFrame(c, { type: "error", id, code: CODE.forbidden });
 		return true;
 	}
-	if (((!c.admitted && guest === undefined) || c.helloLoading) && !early) {
+	if ((!open || c.helloLoading) && !early) {
 		c.pending.push({ id, method, args, frames: [], held: 0 });
 		refuseHopeless(c);
 		return true;

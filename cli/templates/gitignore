@@ -9,10 +9,11 @@ SETTINGS/**/*.key
 .env.*
 !.env.example
 
-# what a node writes itself; node.json, access.datalog and net.json do go into Git, app.key does not
+# what a node writes itself; node.json, access.datalog and net.json do go into Git, app.key and renewals.key do not
 node.sock
 dht.cache
 mainline.cache
+renewals.todo
 NODE/audit/
 NODE/held/
 NODE/invites/

@@ -17,20 +17,17 @@ var pkarrFlag string
 var pkarrRelays []string
 
 // pkarrClient (PLANUNG 4.7, same as in js/src/bin/peer.ts): fetch the entry from the relay,
-// open it, filter addresses like foreign ones, dial and call echo.
+// open it, filter addresses like foreign ones, dial and call echo. Output
+// "ok pkarr addrs=<n> dialable=<m>" or "ok pkarr none".
 func pkarrClient(cfg alligator.HandshakeConfig, target alligator.PeerID, relay string, loopback bool) string {
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
-	payload, err := alligator.FetchPkarr(ctx, relay, target)
+	addrs, err := alligator.FindPkarr(ctx, relay, target, [][]byte{alligator.NetKey(cfg.AppKey)}, uint64(time.Now().UnixMilli()))
 	if err != nil {
 		fail("pkarr: " + err.Error())
 	}
-	if payload == nil {
+	if len(addrs) == 0 {
 		return "ok pkarr none"
-	}
-	addrs, _, e := alligator.OpenPkarr(payload, target, alligator.NetKey(cfg.AppKey), uint64(time.Now().UnixMicro()))
-	if e != "" {
-		return "ok pkarr error=" + e
 	}
 	dialable := addrs
 	if !loopback {
