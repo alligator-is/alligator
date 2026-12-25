@@ -5976,6 +5976,92 @@ wählen, lauschen. Peer-ID, Verschlüsselung, Tokens und Grenzen bleiben gleich.
 entscheiden, weil es die meisten Fälle abdeckt: Dateien und Aufrufe auf getrennten Streams, für
 Live-Daten später Datagramme (RFC 9221).
 
+### QU4 QUIC als zweiter Transport: Entscheidungen, Pakete, Versuch (Vorschlag, 2026-12-25)
+
+Auftrag des Nutzers: QUIC neben TCP und WebSocket, in zwei Teilen. **Teil 1** ist dieser Abschnitt und ein kleiner
+Versuch mit Messwerten. **Teil 2** ist der Umbau; er beginnt erst, wenn GS in `master` ist und der Nutzer Teil 1
+freigegeben hat. Die SPEC bleibt bis dahin unverändert. Alles hier ist Vorschlag, bis der Nutzer entscheidet; es baut auf
+QU1 (b), QU3 und DQ7 auf.
+
+**Kurz:** QUIC in Go und Rust, zuerst standardmäßig aus. TypeScript bleibt bei TCP und WebSocket, bis Node.js QUIC in
+seinen offiziellen Programmen mitbringt. Der Aufbau wird dadurch nicht schneller (bis zur ersten Antwort 3 Umläufe, wie
+mit TCP). Zu erwarten ist ein Gewinn an drei Stellen: Paketverlust bei mehreren Aufrufen zugleich, Hole Punching über
+einen einzigen Port, und eine Verbindung, die einen Netzwechsel übersteht. Ob das den Aufwand lohnt, zeigt der Versuch.
+
+#### Entscheidungen
+
+| Nr. | Frage | Vorschlag |
+|---|---|---|
+| QU4a | **Noise und TLS** | QU1 (b): Der erste Stream trägt den Handshake aus SPEC 4 samt HELLO, danach verschlüsselt nur TLS. An den Prologue kommen 32 Byte aus dem Exporter der TLS-Sitzung (RFC 8446 7.5, eigenes Label). Die Identität kommt allein aus Noise. Das Zertifikat ist ein Wegwerf-Zertifikat (ECDSA P-256, neu bei jedem Start, ohne Namen, mit festen Daten), niemand prüft es. 0-RTT bleibt aus, weil solche Daten wiederholt werden können. |
+| QU4b | **Schlüsselbestätigung** (Befund) | Im Profil `pq` beweist erst die erste Nachricht *nach* dem Handshake, dass die Gegenseite ihren ML-KEM-Schlüssel hat (4.1). Ohne Noise in der Datenphase fiele dieser Beweis weg. Darum sendet jede Seite genau eine Noise-Transport-Nachricht (ein leeres `PAD`): der Responder gleich hinter HELLO_R, der Initiator als erste Nachricht (die gibt es seit 0.120 ohnehin, 5.2). Vorher sendet der Initiator keine Frames und bearbeitet der Responder keinen Stream, auch wenn einer früher ankommt. Kostet je Richtung eine kleine Nachricht und keinen Umlauf. Gilt in beiden Profilen gleich. |
+| QU4c | **Profil `pq`** | Vertraulichkeit kommt dann aus TLS: nur `X25519MLKEM768`, sonst scheitert die Verbindung. Der **Exporter ist hier Pflicht**. Der Hash des Zertifikats (Ausweg in QU1) genügt nicht: Das Zertifikat ist klassisch signiert; wer das bricht, zeigt dasselbe Zertifikat und bliebe unbemerkt in der Mitte. |
+| QU4d | **Doppelte Verschlüsselung als Ausweg** | Nur wenn (b) an einer Bibliothek scheitert: TLS als bloße Hülle wie bei `/tls/ws` (3.1), und Noise verschlüsselt weiter, mit eigenen Schlüsseln je Stream. Damit entfallen QU4b, Exporter und `X25519MLKEM768`, und es bleiben mehrere Streams möglich (anders als in QU1 (c)). Preis: jedes Byte zweimal, 18 Byte je Nachricht. Der Versuch misst, was das kostet. |
+| QU4e | **Streams** | Ein QUIC-Stream je Aufruf (kind 0 bis 3), geöffnet vom Aufrufer. Der erste Stream bleibt als **Steuer-Stream** offen: Handshake, Bestätigung, `$goaway` und alle `NOTIFY`. Frames, IDs und Längenpräfix bleiben wie bei TCP, damit Codec, Zustandsautomat (Anhang E) und Vektoren für alle Transporte gelten. Ein Stream trägt nur Frames einer ID, sonst ist es ein Verbindungsfehler. |
+| QU4f | **Reihenfolge** | Innerhalb eines Aufrufs und unter `NOTIFY`s wie heute; zwischen Aufrufen gibt es keine mehr. Betroffen ist vor allem `$goaway`: Es könnte einen `CALL` überholen, der davor begann (6.6). Über QUIC nennt es darum zusätzlich, wie viele Streams die Seite geöffnet hat; die Gegenseite wartet auf so viele, bevor sie die Verbindung für fertig hält. Und wer mit `$present` ein Token nachreicht, wartet auf die Antwort, bevor er damit aufruft (8.7). |
+| QU4g | **Credits** | Bleiben: Sie zählen, was die Anwendung wirklich abgeholt hat, und gelten auch über TCP und Relay. Dazu kommen die Fenster von QUIC: je Verbindung 8 MB (das Byte-Budget aus 9.2), je Stream 1 MB. Ein voller Stream hält dann nur sich selbst auf, nicht mehr die ganze Verbindung (Hinweis in 6.5). Gleichzeitige Streams der Gegenseite: Grenze aus 6.5 und etwas Spielraum, damit `ERROR 429` ankommt. |
+| QU4h | **UDP-Port** | Derselbe wie die DHT, wenn die Nummern gleich sind (bei `"port": null` sind sie es), sonst zwei Sockets. **Befund:** So wie in DQ7 geht die Unterscheidung nicht. Ein DHT-Paket beginnt mit einer zufälligen Nonce (2.1), und kurze QUIC-Pakete haben das oberste Bit nicht gesetzt, nur das zweite. Lösung: Der Sender setzt die obersten zwei Bits der DHT-Nonce auf 0; 94 zufällige Bits reichen. `quic-go` gibt genau solche Pakete getrennt heraus, für `quinn` sortiert eine kleine Hülle um den Socket. Wer noch ohne diese Regel sendet, verliert an einem geteilten Port drei von vier Paketen. Die Mainline-DHT hat ohnehin einen eigenen Port (2.5). |
+| QU4i | **Hole Punching** | Derselbe Ablauf wie 12.4 mit Kandidaten `/udp/<port>/quic-v1`. Einfacher als bei TCP: Lauschen und Wählen teilen sich einen Socket, `node.nat.observed` nennt also gleich die richtige öffentliche Adresse samt Port. Eine Probe-Verbindung oder `SO_REUSEADDR` braucht es nicht. Alte Knoten antworten auf solche Kandidaten mit `400`; sie gehen darum nur an Knoten, die im HELLO ein neues Bit setzen (`features` Bit 4: „kann QUIC“; unbekannte Bits werden schon heute ignoriert). Zuerst UDP, dann TCP. `node.nat.dialback` prüft auch QUIC-Adressen, Port-Mapping gibt auch den UDP-Port frei. |
+| QU4j | **Netzwechsel** | Wechselt der wählende Knoten das Netz, läuft die Verbindung weiter (Connection Migration), auch wenn nur der Router den Port ändert. Wechselt der angewählte Knoten, geht das nach RFC 9000 nicht; dann gilt 12.1 wie heute. Der Neuaufbau nach einem Netzwechsel (12.1) entfällt für Verbindungen, die binnen 5 s auf dem neuen Weg antworten. |
+| QU4k | **TCP und QUIC gehen beide** | Der Wettlauf aus 12.1 bleibt, der erste vollständige Handshake gewinnt. Bei gleicher IP beginnt QUIC, TCP folgt 250 ms später. Scheitert QUIC und gelingt TCP, beginnt bei diesem Peer 30 min lang TCP, bis zum nächsten Netzwechsel. Eine offene TCP-Verbindung wird nicht gegen QUIC getauscht, und 5.2 bleibt unverändert: Beide gelten als direkt. |
+| QU4l | **UDP gesperrt** | Kein Fehler, der Knoten nimmt TCP oder WebSocket; es kostet einmal 250 ms. Ein Knoten mit QUIC SOLL auch TCP anbieten; tut er es nicht, warnt er beim Start. `admin.status` und die App zeigen, worüber eine Verbindung läuft. |
+| QU4m | **Browser** | Rohes QUIC können sie nicht, nur WebTransport über HTTP/3. Neu gegenüber QU1: `exportKeyingMaterial` steht jetzt in den aktuellen Fassungen von Chrome (159), Firefox (seit 155) und Safari (27.3), QU4a und QU4c wären also auch dort möglich. Nicht in Teil 2, sondern ein eigener Schritt danach: Es braucht je Sprache ein weiteres Paket, und das Zertifikat darf nur 14 Tage gelten, sein Hash muss also immer frisch in der Adresse stehen. Bis dahin WebSocket. |
+| QU4n | **Schalter** | Lauschen: ein Eintrag in `listen`, z. B. `/ip4/0.0.0.0/udp/4100/quic-v1`. Ohne ihn öffnet der Knoten keinen Port, QUIC ist also **standardmäßig aus**. Wählen: `"quic": true` oder `false` in `connect`, Standard `true`, wirkt nur bei Peers, die eine QUIC-Adresse nennen. In die Vorlagen von `alligator new` erst, wenn eine Alpha damit gelaufen ist. |
+| QU4o | **TypeScript** | Kennt Adressen, Schalter und Namen, wählt aber kein QUIC. Ein Eintrag mit `quic-v1` in `listen` ist dort ein Fehler beim Start mit klarem Text. QUIC-Adressen überspringt es und nimmt die nächste. Nachziehen, sobald `node:quic` in den offiziellen Programmen steckt und einen Exporter hat. |
+| QU4p | **Metadaten** (5.3) | Stufe 1: dieselben `PAD`-Regeln auf jedem Stream. Stufe 2 (fester Takt) bleibt bei TCP und WebSocket, weil QUIC eigene Pakete dazwischen sendet (Bestätigungen, Wiederholungen); ein solcher Knoten lauscht und wählt nicht über QUIC. Ein Beobachter erkennt QUIC und den Protokollnamen (ALPN). Ein Fremder bekommt vom Knoten TLS-Antworten, aber wie heute weder Peer-ID noch einen Hinweis auf den `appKey`. |
+| QU4q | **Grenzen** (9.2) | Absender lassen sich bei UDP fälschen. Ab einer Zahl halb offener Verbindungen verlangt der Knoten darum erst den Rückweg (`Retry`, RFC 9000 8.1); die Grenzen je IP zählen erst danach. Lebenszeichen des Transports alle 20 s, weil Router UDP früher vergessen als TCP (dort 30 s, 5). |
+| QU4r | **Adressen und alte Knoten** | `/udp/<port>/quic-v1` wird in Records, Tickets, Einladungen und `announce` gültig und wählbar, auch vor `/alg-relay/…`. **Befund** (DB21, im Code nachgesehen): Knoten von heute verwerfen einen Record mit `udp` ganz, fänden einen Knoten mit QUIC also gar nicht mehr. |
+
+**Zwei Dinge lohnen sich schon vor `2.0.0-alpha.2`**, weil sie jetzt wenige Zeilen kosten und später Knoten voneinander
+trennen würden. Beide liegen in Dateien, an denen GS arbeitet; der Nutzer entscheidet, ob sie dort mitkommen:
+
+1. In fremden Records, Tickets und Einladungen ist `/udp/<port>/quic-v1` erlaubt und wird übersprungen (QU4r).
+2. Die obersten zwei Bits jeder DHT-Nonce sind 0 (QU4h). Empfänger nehmen weiter jede Nonce an.
+
+#### Pakete (nachgesehen am 2026-12-25)
+
+Quellen: crates.io, proxy.golang.org, npm, OSV, Quelltexte und Dokumentation der Projekte, MDN für Browser. „Meldungen“
+sind Sicherheitsmeldungen bei OSV, jede einmal gezählt.
+
+| Sprache | Paket | Stand | Lizenz | Größe | Reife und Bewertung |
+|---|---|---|---|---|---|
+| Rust | **`quinn` 0.11.12** (mit `quinn-proto` 0.11.19) | 2026-09, `quinn-proto` 2026-09-30 | MIT oder Apache-2.0 | 85 KB, 259 KB und 46 KB (`quinn-udp`) gepackt; dazu etwa 5 kleine Kisten, der Rest ist schon im Lockfile | **Vorschlag.** Weit verbreitet, reines Rust auf `tokio`, ab Rust 1.85. Exporter, Datagramme, Migration und eigene Sockets sind da. `quinn-proto` hat 12 Meldungen, davon 10 aus 2026, alle behoben, meist Absturz oder Speicher. Man muss also zügig nachziehen. |
+| Rust | `noq` 1.7.0 | 2026-12 | MIT oder Apache-2.0 | 115 KB, dazu eigene Teile | Abspaltung von `quinn` aus dem Projekt iroh, mit Multipath und eigenem Hole Punching nach Entwürfen der IETF. Etwa jeden Monat eine neue Fassung. Keine Meldungen unter eigenem Namen. Zweite Wahl, falls uns `quinn` beim Hole Punching nicht reicht. |
+| Rust | `quiche` 0.30.2 | 2026-12 | BSD-2-Clause | 502 KB und BoringSSL | Braucht BoringSSL (C++), das erschwert das Bauen unter Windows und Alpine. |
+| Rust | `s2n-quic` 1.94.0 | 2026-12 | Apache-2.0 | 64 KB, Kern 595 KB | Verlangt Rust 1.95, wir versprechen 1.89. |
+| Go | **`github.com/quic-go/quic-go` 0.67.0** | 2026-12-20 | MIT | 1,1 MB gepackt samt HTTP/3; dazu `golang.org/x/net` | **Vorschlag.** Reines Go, ab Go 1.26 (wir: 1.27), nutzt `crypto/tls`. Exporter, `X25519MLKEM768`, Datagramme, Migration und fremde Pakete am selben Port sind da. 8 Meldungen seit 2023, die beiden letzten nur in HTTP/3, das wir nicht einbinden. Noch 0.x: Die Schnittstelle ändert sich. |
+| Node.js | `node:quic` (eingebaut) | 24.24.0 und 26.15.1, beide 2026-12 | MIT | 0 | **Noch nicht benutzbar.** „Early development“. Der Schalter zum Starten ist da, das Modul wird aber nur mit einer eigenen Option beim Bauen von Node.js aufgenommen, auch im Hauptzweig (aus `configure.py`; mit 24.19.0 ausprobiert: Modul fehlt auch mit dem Schalter). Einen Exporter nennt die Dokumentation nicht, `pq` ginge also nicht (QU4c). |
+| Node.js | `@matrixai/quic` 2.0.9, `@infisical/quic` 1.0.8, `@currentspace/http3` 1.0.1, `@fails-components/webtransport` 1.6.14 | 2025-08 bis 2026-12 | Apache-2.0, MIT, BSD-3-Clause | 0,4 bis 3,1 MB, dazu Programme je System | Alle bringen fertige fremde Programme mit; das ist in QU.1 schon abgelehnt. |
+| Node.js | `quinn-proto` selbst als WASM gebaut, Pakete über `node:dgram` | – | wie `quinn` | nicht gemessen | Denkbar, weil `quinn-proto` ohne Netz und Uhr auskommt und wir mit Biscuit schon WASM ausliefern. Eigener Bau und eigene Pflege; erst erwägen, wenn `node:quic` lange ausbleibt. |
+
+- **`pq` in Rust ohne weiteres Paket:** `rustls` hat `X25519MLKEM768` nur mit dem Anbieter `aws-lc-rs` (C und Assembler),
+  nicht mit unserem `ring`. Man kann die Gruppe aber selbst einhängen (`SupportedKxGroup`), aus `ml-kem` und X25519, die
+  beide schon da sind. Der Versuch zeigt, ob das mit `quic-go` zusammenspielt.
+- **Zertifikat in Rust:** `rustls` erzeugt keines. Statt eines Pakets (`rcgen`) genügt eine feste kleine DER-Vorlage, die
+  `ring` signiert. Go kann es mit `crypto/x509`.
+- **Kein Paket ist aufgenommen.** Zustimmen muss der Nutzer zu `quinn` und `quic-go`, zuerst nur für den Versuch.
+
+#### Versuch (erst nach Zustimmung zu den Paketen)
+
+Zwei Programme in `interop/quic-spike/` (Go und Rust), mit eigenem `go.mod` und außerhalb des Cargo-Workspace wie
+`interop/mainline-peer`. Am Kern ändert sich nichts. TypeScript ist nicht dabei (QU4o).
+
+| Teil | Was er zeigt |
+|---|---|
+| Verbinden | Go und Rust in allen vier Kombinationen, `classic` und `pq`, mit QU4a bis QU4c. Gegenprobe: Ein Angreifer in der Mitte mit eigenem Zertifikat fällt auf, ebenso eine Gegenseite, die nur `X25519` anbietet |
+| Aufbau | Bytes und Dauer bis zur ersten Antwort, gegen TCP mit demselben Handshake, bei 0, 20 und 100 ms Laufzeit |
+| Aufrufe | Antwortzeit (Median und p99) einzeln und bei 64 zugleich, bei 0, 1 und 5 % Verlust |
+| Daten | Durchsatz mit einem und mit 8 Streams bei 0, 1 und 5 % Verlust; dazu QU4d (doppelt verschlüsselt) |
+| Schnell (QU.1) | Verzögerung von Datagrammen gegen Stream und TCP bei 0, 1 und 5 % Verlust |
+| Netz | geteilter Port mit DHT-Paketen; Wechsel des eigenen Ports bei offener Verbindung |
+| Größe | wie viel größer die Programme werden |
+
+Laufzeit und Verlust entstehen mit `tc netem` in einem eigenen Container ohne Netz nach außen. Läuft daneben anderes auf
+dem Rechner, steht das bei den Werten.
+
+**Danach entscheidet der Nutzer** über Teil 2. Empfohlen wird er nur, wenn QUIC bei 1 % Verlust und mehreren Aufrufen
+zugleich deutlich vor TCP liegt und ohne Verlust nicht deutlich dahinter. Sonst bleibt QUIC liegen; auf die zwei Punkte
+vor `2.0.0-alpha.2` hat das keinen Einfluss.
+
 ### QU2 Eigener UDP-Kanal für Spiele und Live-Daten (Idee, 2026-12-24, Ausweg zu QU3)
 
 Fragen des Nutzers: ob man Alligator für Spiele nehmen kann und ob es etwas Besseres als QUIC ohne TLS gibt; danach „UDP-Kanal für
