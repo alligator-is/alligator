@@ -565,7 +565,7 @@ func TestDHTConnectedServer(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	contacts := func(n *RunningNode) int { return DHTRunStatusOf(n.dht).Contacts }
+	contacts := func(n *RunningNode) int { return DHTRunStatusOf(ActiveDHT(n.dht)).Contacts }
 	connect(b, a, portA)
 	dhtUntil(t, "both have each other (DH17)", func() bool { return contacts(a) == 1 && contacts(b) == 1 })
 	connect(a, c, portC)

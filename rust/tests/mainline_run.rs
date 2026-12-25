@@ -29,6 +29,8 @@ struct With {
     cache: Option<PathBuf>,
     /// Another one than `TIMEOUT`.
     timeout: Option<Duration>,
+    /// Others than `k_net()`.
+    k_nets: Option<NetKeys>,
 }
 
 /// In the first hour of a day each search asks for yesterday too, in the last one the entry of
@@ -93,7 +95,7 @@ fn client(n: u8, bootstrap: &[String], w: With) -> Client {
         service,
         MainlineRunOptions {
             identity: id_of(n),
-            k_net: k_net(),
+            k_nets: w.k_nets.unwrap_or_else(|| Arc::new(|| vec![k_net()])),
             addrs: Arc::new(move || own.lock().unwrap().clone()),
             bootstrap: bootstrap.to_vec(),
             cache: w.cache,
@@ -271,6 +273,48 @@ async fn an_entry_goes_out_again_and_that_of_tomorrow_before_midnight() {
     );
     two.ready().await;
     assert_eq!(two.find(&k_net(), 1, None).await, [AT, AT2]);
+}
+
+/// Before a switch of the network key the entry goes out under both, after it only under the new
+/// one (2.6).
+#[tokio::test]
+async fn around_a_switch_of_the_network_key_the_entry_goes_out_under_the_right_ones() {
+    let net = network(8).await;
+    let next = net_key("two");
+    let keys = Arc::new(Mutex::new(vec![k_net()]));
+    let (now, ahead) = (noon(), Arc::new(AtomicU64::new(0)));
+    let (of, later) = (keys.clone(), ahead.clone());
+    let one = client(
+        1,
+        &net.bootstrap,
+        With {
+            now: Some(Arc::new(move || now + later.load(SeqCst))),
+            k_nets: Some(Arc::new(move || of.lock().unwrap().clone())),
+            ..publishes(&[AT])
+        },
+    );
+    let two = client(2, &net.bootstrap, at(now, With::default()));
+    one.published().await;
+    two.ready().await;
+    assert!(two.find(&next, 1, None).await.is_empty());
+    *keys.lock().unwrap() = vec![k_net(), next.clone()];
+    until("under both", || net.count("put") == 16).await;
+    assert_eq!(two.find(&k_net(), 1, None).await, [AT]);
+    assert_eq!(two.find(&next, 1, None).await, [AT]);
+    assert_eq!(one.status().published, 8, "only what the active key says");
+    *keys.lock().unwrap() = vec![next.clone()];
+    sleep(300).await; // the run has dropped the old one
+    assert_eq!((net.count("put"), one.status().published), (16, 8));
+    let old = target_of(1, now / DAY);
+    let new = mainline_target(&mainline_key(&next, &peer(1), (now / DAY) as u32).unwrap());
+    let before = (net.seqs(&old), net.seqs(&new));
+    ahead.store(3_700_000, SeqCst);
+    until("an hour later", || net.count("put") == 24).await;
+    sleep(300).await;
+    assert_eq!(net.count("put"), 24);
+    assert_eq!(net.seqs(&old), before.0);
+    let newer = |s: Vec<i64>| s.len() == 8 && s.iter().min() > before.1.iter().max();
+    assert!(newer(net.seqs(&new)));
 }
 
 #[tokio::test]

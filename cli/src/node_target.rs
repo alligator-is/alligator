@@ -14,6 +14,7 @@ use alligator::invites::held_for_in;
 use alligator::local::config_local_path;
 use alligator::multiaddr::{multiaddr_text, parse_multiaddr};
 use alligator::node::{held_dir, load_held};
+use alligator::renewals::ring_at;
 use alligator::roots::parse_token_text;
 use alligator::rpc::RpcConn;
 use alligator::ticket::{TICKET_PREFIX, parse_ticket};
@@ -273,7 +274,7 @@ pub(crate) fn local_target(node: String, a: &Args, io: &Io) -> R<Target> {
             node,
             path,
             peer: peer_id_text(&peer),
-            app_key: n.config.app_key.clone(),
+            app_key: active_key(&n, io),
             profile,
         })
     }
@@ -306,7 +307,7 @@ pub(crate) fn network_target(a: &Args, io: &Io) -> R<Option<Target>> {
     }
     let app_key = match (app_key_arg(a, io)?, &node) {
         (Some(k), _) => k,
-        (None, Some(n)) => n.config.app_key.clone(),
+        (None, Some(n)) => active_key(n, io),
         (None, None) => return Err(fail("appKeyMissing", p!())),
     };
     let profile = match one(a, "profile")?.as_deref() {
@@ -323,6 +324,11 @@ pub(crate) fn network_target(a: &Args, io: &Io) -> R<Option<Target>> {
         profile,
         static_ek,
     }))
+}
+
+/// The network key that applies at the moment: `appKey`, or what `renewals.key` makes of it (2.6).
+fn active_key(n: &LoadedNode, io: &Io) -> String {
+    ring_at(&n.ring, io.now_ms().max(0) as u64).active
 }
 
 /// The node of `--as <node.json|folder>` (PLANUNG BA8): over the network the command calls

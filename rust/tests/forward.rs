@@ -45,6 +45,7 @@ fn hs(seed: &'static [u8; 32], remote: Option<&'static PeerId>) -> HandshakeConf
         ephemeral: None,
         keys: None,
         kem_random: None,
+        net: None,
     }
 }
 

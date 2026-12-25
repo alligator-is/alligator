@@ -34,7 +34,9 @@ const (
 // MainlineRunOptions is what StartMainlineRun needs besides the client.
 type MainlineRunOptions struct {
 	Identity Identity
-	KNet     []byte
+	// KNets are the network keys under which the node publishes: the one that applies, before a
+	// switch also the next (2.6).
+	KNets func() [][]byte
 	// Addrs are the addresses to publish, asked at every tick; empty: nothing goes out.
 	Addrs func() [][]byte
 	// Bootstrap is "bootstrap" from node.json, host:port.
@@ -47,6 +49,18 @@ type MainlineRunOptions struct {
 	Random func() float64
 }
 
+// mainlineName is what goes out under one network key.
+type mainlineName struct {
+	kNet      []byte
+	schedule  DHTSchedule
+	published int               // nodes that took the last entry
+	seqs      map[uint32]uint64 // Seq of the last own entry per day
+}
+
+func newMainlineName(kNet []byte) *mainlineName {
+	return &mainlineName{kNet: kNet, schedule: DHTSchedule{}, seqs: map[uint32]uint64{}}
+}
+
 // MainlineRun is the Mainline DHT of a running node; CloseMainlineRun ends it.
 type MainlineRun struct {
 	Service *MainlineService
@@ -56,24 +70,22 @@ type MainlineRun struct {
 	wake   chan struct{}
 	done   chan struct{}
 
-	mu        sync.Mutex // for everything below; never taken while Service.mu is held
-	state     string
-	schedule  DHTSchedule
-	published int               // nodes that took the last entry
-	seqs      map[uint32]uint64 // Seq of the last own entry per day
-	addrs     [][]byte          // in the last own entry
-	tooLarge  bool              // they fit into no entry: nothing goes out until they change
-	cached    []DHTCached       // contacts from mainline.cache, the ID in PeerID
-	fails     int               // attempts in a row without a contact
-	retry     int64             // when the next one is due (clock)
-	saved     int64             // when mainline.cache was written last (clock)
+	mu       sync.Mutex // for everything below; never taken while Service.mu is held
+	state    string
+	names    []*mainlineName // one per network key, first the one that applies
+	addrs    [][]byte        // in the last own entry
+	tooLarge bool            // they fit into no entry: nothing goes out until they change
+	cached   []DHTCached     // contacts from mainline.cache, the ID in PeerID
+	fails    int             // attempts in a row without a contact
+	retry    int64           // when the next one is due (clock)
+	saved    int64           // when mainline.cache was written last (clock)
 }
 
 // StartMainlineRun starts the loop for a running client.
 func StartMainlineRun(s *MainlineService, o MainlineRunOptions) *MainlineRun {
 	ctx, cancel := context.WithCancel(context.Background())
 	r := &MainlineRun{Service: s, Options: o, cancel: cancel, wake: make(chan struct{}, 1), done: make(chan struct{}),
-		state: DHTStarting, schedule: DHTSchedule{}, seqs: map[uint32]uint64{}, retry: mainlineClock(s), saved: mainlineClock(s)}
+		state: DHTStarting, retry: mainlineClock(s), saved: mainlineClock(s)}
 	if o.Cache != "" {
 		r.cached = LoadMainlineCache(o.Cache, mainlineNowMs(s))
 	}
@@ -131,7 +143,11 @@ func MainlineRunStatusOf(r *MainlineRun) MainlineRunStatus {
 	n := MainlineContactCount(r.Service)
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	return MainlineRunStatus{State: r.state, Contacts: n, Published: r.published, TooLarge: r.tooLarge}
+	st := MainlineRunStatus{State: r.state, Contacts: n, TooLarge: r.tooLarge}
+	if len(r.names) > 0 {
+		st.Published = r.names[0].published
+	}
+	return st
 }
 
 // mainlineSilent: has the last search reached nobody?
@@ -185,7 +201,7 @@ func mainlineTick(ctx context.Context, r *MainlineRun) {
 		if fresh {
 			r.mu.Lock()
 			r.state, r.fails, r.retry = DHTReady, 0, mainlineClock(s)
-			DHTScheduleChanged(r.schedule, mainlineNowMs(s), mainlineDice(r))
+			mainlineChanged(r)
 			r.mu.Unlock()
 		}
 		mainlinePublish(ctx, r)
@@ -289,26 +305,55 @@ func mainlineAskStart(ctx context.Context, r *MainlineRun) {
 	}
 }
 
-// mainlinePublish publishes the entry of one day if it is due: a search for its place, then put to
-// the nearest nodes.
+// mainlineChanged: every entry goes out again. The caller holds r.mu.
+func mainlineChanged(r *MainlineRun) {
+	for _, n := range r.names {
+		DHTScheduleChanged(n.schedule, mainlineNowMs(r.Service), mainlineDice(r))
+	}
+}
+
+// mainlinePublish publishes under each network key what is due. An entry under a key that is over ends
+// by itself after two hours.
 func mainlinePublish(ctx context.Context, r *MainlineRun) {
-	s := r.Service
-	id, kNet := r.Options.Identity, r.Options.KNet
-	addrs := r.Options.Addrs()
+	kNets, addrs := r.Options.KNets(), r.Options.Addrs()
 	r.mu.Lock()
-	now := mainlineNowMs(s)
+	names := make([]*mainlineName, len(kNets))
+	for i, kNet := range kNets {
+		if at := slices.IndexFunc(r.names, func(n *mainlineName) bool { return bytes.Equal(n.kNet, kNet) }); at >= 0 {
+			names[i] = r.names[at]
+		} else {
+			names[i] = newMainlineName(kNet)
+		}
+	}
+	r.names = names
 	if !slices.EqualFunc(addrs, r.addrs, bytes.Equal) {
 		r.addrs = addrs
-		r.tooLarge = len(addrs) > 0 && !MainlineFits(id.PeerID, kNet, addrs)
-		DHTScheduleChanged(r.schedule, now, mainlineDice(r))
+		r.tooLarge = len(addrs) > 0 && !MainlineFits(r.Options.Identity.PeerID, kNets[0], addrs)
+		mainlineChanged(r)
 	}
-	if len(addrs) == 0 || r.tooLarge {
-		r.published = 0
-		r.mu.Unlock()
-		return
+	nothing := len(addrs) == 0 || r.tooLarge
+	if nothing {
+		for _, n := range names {
+			n.published = 0
+		}
 	}
-	day, due := DHTScheduleDue(r.schedule, now, mainlineDice(r))
-	seen := r.seqs[day]
+	r.mu.Unlock()
+	for _, n := range names {
+		if nothing || ctx.Err() != nil {
+			return
+		}
+		mainlinePublishName(ctx, r, n, addrs)
+	}
+}
+
+// mainlinePublishName publishes the entry of one day if it is due: a search for its place, then put to
+// the nearest nodes.
+func mainlinePublishName(ctx context.Context, r *MainlineRun, name *mainlineName, addrs [][]byte) {
+	s := r.Service
+	id, kNet := r.Options.Identity, name.kNet
+	r.mu.Lock()
+	day, due := DHTScheduleDue(name.schedule, mainlineNowMs(s), mainlineDice(r))
+	seen := name.seqs[day]
 	r.mu.Unlock()
 	mKey, err := MainlineKey(kNet, id.PeerID, day)
 	if !due || err != nil {
@@ -347,14 +392,14 @@ func mainlinePublish(ctx context.Context, r *MainlineRun) {
 	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	maps.DeleteFunc(r.seqs, func(d uint32, _ uint64) bool { return d+1 < day })
-	r.seqs[day] = seq
-	r.published = taken
-	now = mainlineNowMs(s)
-	DHTScheduleDone(r.schedule, day, now, taken > 0)
-	if p, ok := r.schedule[day]; ok && taken > 0 {
+	maps.DeleteFunc(name.seqs, func(d uint32, _ uint64) bool { return d+1 < day })
+	name.seqs[day] = seq
+	name.published = taken
+	now := mainlineNowMs(s)
+	DHTScheduleDone(name.schedule, day, now, taken > 0)
+	if p, ok := name.schedule[day]; ok && taken > 0 {
 		p.Due = now + uint64(MainlinePublish.Milliseconds())
-		r.schedule[day] = p
+		name.schedule[day] = p
 	}
 }
 

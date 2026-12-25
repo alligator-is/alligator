@@ -12,6 +12,7 @@ fn handshake<'a>(seed: &'a [u8; 32], remote: Option<&'a PeerId>) -> HandshakeCon
     HandshakeConfig {
         profile: Profile::Pq,
         app_key: "test",
+        net: None,
         seed,
         remote,
         ephemeral: None,

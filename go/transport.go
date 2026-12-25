@@ -8,6 +8,7 @@ import (
 	"io"
 	"math/big"
 	"net"
+	"slices"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -78,11 +79,40 @@ type SecureConn struct {
 	// Hello of the other side and applied metadata level (only after DialHello/AcceptHello).
 	RemoteHello Hello
 	Level       int
-	writeMu     sync.Mutex
-	readMu      sync.Mutex
+	// OldKey, of a node: did the connection come about with an appKey that had been replaced by
+	// then (2.6)? Decided once, so that a switch changes nothing for connections that are open.
+	OldKey  bool
+	writeMu sync.Mutex
+	readMu  sync.Mutex
 	// live: the responder has received a valid transport message from the initiator (B7).
 	live atomic.Bool
 }
+
+// ComesWithOldKey: does the other side still use an appKey that has been replaced (2.6)?
+func ComesWithOldKey(c *SecureConn) bool { return c.OldKey }
+
+// isOldKey: has a newer key taken over from this one? Never without net.
+func isOldKey(net *NetworkKeys, key string) bool {
+	if net == nil {
+		return false
+	}
+	k := net.Now()
+	i := slices.Index(k.Accept, key)
+	return i < 0 || i > slices.Index(k.Accept, k.Active)
+}
+
+// ErrExcluded: the peer is excluded from the network (2.6), nobody dials it.
+var ErrExcluded = errors.New("alligator: this peer is excluded from the network")
+
+func refuseExcluded(net *NetworkKeys, peer PeerID) error {
+	if net != nil && peer != "" && net.Excluded(peer) {
+		return ErrExcluded
+	}
+	return nil
+}
+
+// OlderKeysTried: after the active key at most this many older ones are tried when dialing (2.6).
+const OlderKeysTried = 2
 
 // MayInitiate says whether this side may send its own CALLs and NOTIFYs. The responder
 // may do so only after the first valid transport message of the initiator, because
@@ -187,15 +217,15 @@ func Accept(conn net.Conn, cfg AcceptConfig, respond Respond) (*SecureConn, erro
 }
 
 func accept(conn net.Conn, cfg HandshakeConfig, respond Respond) (*SecureConn, error) {
-	hs, err := NewResponder(cfg)
-	if err != nil {
-		return nil, err
-	}
 	m1, err := ReadFrame(conn)
 	if err != nil {
 		return nil, err
 	}
-	helloI, _, err := ReadHandshake(hs, false, m1)
+	keys := []string{cfg.AppKey}
+	if cfg.Net != nil {
+		keys = cfg.Net.Now().Accept
+	}
+	hs, helloI, key, err := ReadFirstMessage(cfg, keys, m1)
 	if err != nil {
 		return nil, err
 	}
@@ -211,7 +241,7 @@ func accept(conn net.Conn, cfg HandshakeConfig, respond Respond) (*SecureConn, e
 	if err := WriteFrame(conn, m2); err != nil {
 		return nil, err
 	}
-	return &SecureConn{Conn: conn, T: t, RemoteStatic: rs}, nil
+	return &SecureConn{Conn: conn, T: t, RemoteStatic: rs, OldKey: isOldKey(cfg.Net, key)}, nil
 }
 
 func failSilently(conn net.Conn, max time.Duration) {
@@ -268,8 +298,12 @@ func Recv(c *SecureConn) ([]byte, error) {
 // is set from the seed. An invalid HELLO_R is a connection error. In profile
 // pq DialHello reconnects if a static key has to be exchanged first
 // (SPEC 4.1), at most twice.
+//
+// With cfg.Net it uses the key that applies now. If the other side closes without a word, it may
+// not know that key yet: then follow up to OlderKeysTried older ones that still count (2.6), all
+// together within HandshakeTimeout.
 func DialHello(ctx context.Context, network, addr string, cfg HandshakeConfig, local Hello) (*SecureConn, error) {
-	return dialHelloWith(ctx, func() (net.Conn, error) {
+	return dialHelloWith(ctx, func(ctx context.Context) (net.Conn, error) {
 		var d net.Dialer
 		return d.DialContext(ctx, network, addr)
 	}, cfg, local)
@@ -278,13 +312,48 @@ func DialHello(ctx context.Context, network, addr string, cfg HandshakeConfig, l
 // DialHelloLocal is DialHello over the local transport (11.1): the same handshake,
 // so that the client is sure the right node holds the pipe.
 func DialHelloLocal(ctx context.Context, path string, cfg HandshakeConfig, local Hello) (*SecureConn, error) {
-	return dialHelloWith(ctx, func() (net.Conn, error) { return DialLocal(ctx, path) }, cfg, local)
+	return dialHelloWith(ctx, func(ctx context.Context) (net.Conn, error) { return DialLocal(ctx, path) }, cfg, local)
 }
 
-func dialHelloWith(ctx context.Context, dial func() (net.Conn, error), cfg HandshakeConfig, local Hello) (*SecureConn, error) {
+// dialFunc opens the connection under a handshake; ctx counts only until it is open.
+type dialFunc func(ctx context.Context) (net.Conn, error)
+
+func dialHelloWith(ctx context.Context, dial dialFunc, cfg HandshakeConfig, local Hello) (*SecureConn, error) {
+	if cfg.Net == nil {
+		return dialHelloKey(ctx, dial, cfg, local)
+	}
+	if err := refuseExcluded(cfg.Net, cfg.Remote); err != nil {
+		return nil, err
+	}
+	ctx, cancel := context.WithTimeout(ctx, HandshakeTimeout)
+	defer cancel()
+	var first error
+	for _, key := range keysToTry(cfg.Net.Now(), OlderKeysTried) {
+		if first != nil && ctx.Err() != nil {
+			break
+		}
+		cfg.AppKey = key
+		sc, err := dialHelloKey(ctx, dial, cfg, local)
+		if err == nil {
+			sc.OldKey = isOldKey(cfg.Net, key)
+			return sc, nil
+		}
+		if first == nil {
+			first = err
+		}
+		// only what a wrong key looks like; everything else would fail again
+		if !errors.Is(err, ErrHandshake) {
+			break
+		}
+	}
+	return nil, first
+}
+
+// dialHelloKey is DialHello with cfg.AppKey alone.
+func dialHelloKey(ctx context.Context, dial dialFunc, cfg HandshakeConfig, local Hello) (*SecureConn, error) {
 	sendOwn := false
 	for attempt := 0; ; attempt++ {
-		conn, err := dial()
+		conn, err := dial(ctx)
 		if err != nil {
 			return nil, err
 		}
@@ -302,9 +371,20 @@ func dialHelloWith(ctx context.Context, dial func() (net.Conn, error), cfg Hands
 
 // InitiateHello is DialHello on an existing connection, without reconnecting. In
 // profile pq it may return ErrStaticKeyFetched or ErrStaticKeyWanted; then the
-// connection is closed, and a new connect succeeds.
+// connection is closed, and a new connect succeeds. With cfg.Net only the key that applies now.
 func InitiateHello(ctx context.Context, conn net.Conn, cfg HandshakeConfig, local Hello) (*SecureConn, error) {
-	return initiateHello(ctx, conn, cfg, local, false)
+	if err := refuseExcluded(cfg.Net, cfg.Remote); err != nil {
+		return nil, err
+	}
+	if cfg.Net != nil {
+		cfg.AppKey = cfg.Net.Now().Active
+	}
+	sc, err := initiateHello(ctx, conn, cfg, local, false)
+	if err != nil {
+		return nil, err
+	}
+	sc.OldKey = isOldKey(cfg.Net, cfg.AppKey)
+	return sc, nil
 }
 
 func initiateHello(ctx context.Context, conn net.Conn, cfg HandshakeConfig, local Hello, sendOwn bool) (*SecureConn, error) {
@@ -386,6 +466,9 @@ func AcceptHelloFor(conn net.Conn, cfg AcceptConfig, local Hello, check func(Hel
 			return nil, ErrHello
 		}
 		if err := CheckHelloI(h, rs); err != nil {
+			return nil, err
+		}
+		if err := refuseExcluded(hc.Net, h.PeerID); err != nil {
 			return nil, err
 		}
 		if check != nil {

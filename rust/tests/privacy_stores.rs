@@ -126,6 +126,21 @@ fn filled(name: &str) -> Filled {
     );
     let path = dir.0.join("node.json");
     let now = now_ms() as u64;
+    // peer 6 excludes peer 5 from the network (2.6)
+    let mut ring = create_key_ring("test");
+    let six = identity(6);
+    let signer = RenewalSigner::Identity {
+        identity: &six,
+        token: None,
+    };
+    let out = RenewalChange {
+        out: vec![peer(5).0],
+        ..Default::default()
+    };
+    let (entry, key) = make_renewal(&ring, &signer, now, &out, None).unwrap();
+    let r = take_renewal(&mut ring, &entry, &[key], now, |_, _| true);
+    assert_eq!(r, TakeResult::Ok);
+    save_key_ring(&dir.0.join(RENEWALS_FILE), &ring).unwrap();
     let n = Arc::new(node_from_config(&load_node_config(&path).unwrap(), now as i64).unwrap());
     let s = create_admin(
         n.identity.peer_id.clone(),
@@ -303,6 +318,24 @@ fn the_export_names_every_store_with_the_peer() {
     ]);
     same("records", get(&e, "records"), list(vec![record]));
     same("attempts", get(&e, "attempts"), list(vec![]));
+    let renewals = |out: Value, time: Value, signed: Vec<Value>| {
+        let signed = list(signed);
+        list(vec![map(vec![
+            ("out", out),
+            ("time", time),
+            ("signed", signed),
+        ])])
+    };
+    same(
+        "renewals",
+        get(&e, "renewals"),
+        renewals(Value::Bool(true), n(x.now), vec![]),
+    );
+    same(
+        "renewals of the signer",
+        get(&ask(&x, "admin.privacy.export", p(6)), "renewals"),
+        renewals(Value::Null, Value::Null, vec![n(x.now)]),
+    );
     same("revocations", get(&e, "revocations"), n(1));
     // a peer the node does not know: every part is there, and empty
     let parts = [
@@ -317,6 +350,7 @@ fn the_export_names_every_store_with_the_peer() {
         "config",
         "records",
         "attempts",
+        "renewals",
     ];
     let mut empty = vec![
         ("peer-id", p(11)),
@@ -368,6 +402,7 @@ fn the_deletion_says_what_stays() {
             ("reports", n(3)),
             ("from", n(2)),
             ("config", n(6)),
+            ("renewals", n(1)),
         ]),
     );
     assert_eq!(files_naming(dir, &peer(5)), stay);

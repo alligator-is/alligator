@@ -75,7 +75,7 @@ func TestPrivacyExportDelete(t *testing.T) {
 		keys = append(keys, k)
 	}
 	sort.Strings(keys)
-	if !reflect.DeepEqual(keys, []string{"attempts", "config", "connections", "devices", "from", "invites", "keys", "log", "log-total", "peer-id", "records", "reports", "revocations", "tokens"}) {
+	if !reflect.DeepEqual(keys, []string{"attempts", "config", "connections", "devices", "from", "invites", "keys", "log", "log-total", "peer-id", "records", "renewals", "reports", "revocations", "tokens"}) {
 		t.Fatal(keys)
 	}
 	refs := [][]byte{TokenRef(tx.Token), TokenRef(ty.Token)}

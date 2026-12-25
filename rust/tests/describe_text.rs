@@ -60,6 +60,7 @@ fn config(seed: &'static [u8; 32], remote: Option<&'static PeerId>) -> Handshake
         ephemeral: None,
         keys: None,
         kem_random: None,
+        net: None,
     }
 }
 

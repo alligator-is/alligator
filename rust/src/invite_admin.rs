@@ -21,6 +21,7 @@ use crate::invites::{INVITE_DIR, bad, group_name};
 use crate::issue::Root;
 use crate::multiaddr::multiaddr_text;
 use crate::node::NodeSetup;
+use crate::node_keys::active_key;
 use crate::rpc::CODE_UNREACHABLE;
 use crate::rpc::{
     CODE_INTERNAL, CODE_NOT_FOUND, Call, CallError, ServiceMethod, call_error, handler,
@@ -124,7 +125,6 @@ pub(crate) struct Ctx {
     config: Option<InviteConfig>,
     root: Option<Root>,
     peer_id: Vec<u8>,
-    app_key: String,
     pub(crate) admin: Arc<AdminState>,
     pub(crate) shared: InviteShared,
 }
@@ -164,7 +164,7 @@ fn invites_create(x: &Ctx, c: &Call) -> Result<Value, CallError> {
         dir: &x.dir,
         config: x.config.as_ref(),
         peer_id: &x.peer_id,
-        app_key: &x.app_key,
+        app_key: &active_key(&x.shared.keys),
     };
     let candidates = invite_candidates(&x.admin);
     let (r, text) = create_invite(&host, &candidates, &ic, now_s(), None)?;
@@ -273,7 +273,6 @@ pub fn admin_invite_methods(
         config: n.invite.clone(),
         root: n.invite_root.clone(),
         peer_id: n.identity.peer_id.0.clone(),
-        app_key: n.handshake.app_key.to_string(),
         admin: s.clone(),
         shared: invite_shared(n),
     });

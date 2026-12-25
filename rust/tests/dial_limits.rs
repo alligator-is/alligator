@@ -405,6 +405,7 @@ async fn at_most_ten_fetches_of_the_static_key_per_ip_and_minute() {
             ephemeral: None,
             keys: Some(&keys),
             kem_random: None,
+            net: None,
         };
         let r = connect_hello_once(target.as_str(), &cfg, &hello, false).await;
         assert!(r.is_err(), "only a fetch");

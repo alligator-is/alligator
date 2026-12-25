@@ -117,7 +117,7 @@ func acceptInviteWith(ctx context.Context, dial InviteDial, n *NodeSetup, text s
 	if err != nil {
 		return InviteAccepted{}, badRequest("%s", strings.TrimPrefix(err.Error(), "alligator: "))
 	}
-	if inv.Net != "" && inv.Net != n.Handshake.AppKey {
+	if inv.Net != "" && !slices.Contains(NodeKeysNow(n.Keys).Accept, inv.Net) {
 		return InviteAccepted{}, badRequest("invitation for another network")
 	}
 	// an own device sends its root with all own invite.groups (EL23, PLANUNG IG1)

@@ -56,6 +56,8 @@ export type SecureConn = {
 	/** Peer ID of the remote side (after connectHello/acceptHello). */
 	remotePeerId?: PeerId;
 	level: number;
+	/** Of a node: did it come about with an `appKey` that has been replaced by now (2.6)? */
+	oldKey?: boolean;
 };
 
 /**

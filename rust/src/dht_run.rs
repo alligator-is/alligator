@@ -72,6 +72,9 @@ pub struct DhtRunOptions {
     pub bootstrap: Vec<String>,
     /// Path of `dht.cache`; without it the contacts are lost at the end.
     pub cache: Option<PathBuf>,
+    /// Start contacts instead of those of `dht.cache`: the servers of the same network under
+    /// another key (2.6).
+    pub contacts: Option<Vec<DhtCached>>,
     /// Tests: another time than `DHT_TICK`.
     pub tick: Option<Duration>,
     /// Random numbers in [0, 1).
@@ -84,6 +87,7 @@ pub fn dht_run_options(addrs: Arc<dyn Fn() -> Vec<Vec<u8>> + Send + Sync>) -> Dh
         addrs,
         bootstrap: Vec::new(),
         cache: None,
+        contacts: None,
         tick: None,
         random: Arc::new(system_random),
     }
@@ -101,7 +105,9 @@ struct RunState {
     /// Contacts in the table when a server last took an entry, 0 = none yet, and when that was.
     known: usize,
     sent: u64,
-    /// Contacts from `dht.cache`.
+    /// Path of `dht.cache`; changes with the network key (`dht_run_cache`).
+    cache: Option<PathBuf>,
+    /// Contacts from there.
     cached: Vec<DhtCached>,
     /// Attempts in a row without a contact, and when the next one is due (clock).
     fails: u32,
@@ -139,9 +145,11 @@ fn lock(r: &DhtRun) -> MutexGuard<'_, RunState> {
 
 /// Starts the loop for a running service; inside a tokio runtime.
 pub fn start_dht_run(service: Arc<DhtService>, options: DhtRunOptions) -> Arc<DhtRun> {
-    let cached = (options.cache.as_ref()).map_or_else(Vec::new, |f| {
-        load_dht_cache(f, now(&service)) // missing or broken: none
-    });
+    let load = |f| load_dht_cache(f, now(&service)); // missing or broken: none
+    let cached = match &options.contacts {
+        Some(list) => list.clone(),
+        None => options.cache.as_deref().map(load).unwrap_or_default(),
+    };
     let at = clock(&service);
     let r = Arc::new(DhtRun {
         state: Mutex::new(RunState {
@@ -152,6 +160,7 @@ pub fn start_dht_run(service: Arc<DhtService>, options: DhtRunOptions) -> Arc<Dh
             addrs: Vec::new(),
             known: 0,
             sent: 0,
+            cache: options.cache.clone(),
             cached,
             fails: 0,
             retry: at,
@@ -245,7 +254,7 @@ pub fn dht_forget_peer(r: &DhtRun, peer: &PeerId) -> bool {
 /// The contact with this peer ID in the table or in `dht.cache` (13.4), replacements included, or
 /// that of a server with the own entry.
 pub fn dht_known_peer(r: &DhtRun, peer: &PeerId) -> Option<DhtCached> {
-    let mut all = dht_cache_merge(&contacts(r), &lock(r).cached, now(&r.service));
+    let mut all = dht_contacts(r);
     let st = lock_service(&r.service);
     let table = st.table.buckets.iter();
     all.extend(
@@ -593,6 +602,17 @@ fn cached_of(c: &DhtTableContact) -> DhtCached {
     }
 }
 
+/// The contacts in the table and in `dht.cache`, as they are written there.
+pub(crate) fn dht_contacts(r: &DhtRun) -> Vec<DhtCached> {
+    let known = contacts(r);
+    dht_cache_merge(&known, &lock(r).cached, now(&r.service))
+}
+
+/// From now on the run writes this `dht.cache`, with `None` none.
+pub(crate) fn dht_run_cache(r: &DhtRun, cache: Option<PathBuf>) {
+    lock(r).cache = cache;
+}
+
 fn contacts(r: &DhtRun) -> Vec<DhtCached> {
     let st = lock_service(&r.service);
     let all = st.table.buckets.iter().flat_map(|b| &b.contacts);
@@ -616,7 +636,7 @@ fn save(r: &DhtRun, st: &mut RunState) {
     st.saved = clock(&r.service);
     drop_ended(r, st);
     st.cached = dht_cache_merge(&contacts(r), &st.cached, now(&r.service));
-    if let Some(f) = &r.options.cache {
+    if let Some(f) = &st.cache {
         let _ = save_dht_cache(f, &st.cached);
     }
 }

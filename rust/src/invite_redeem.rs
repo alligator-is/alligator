@@ -22,6 +22,7 @@ use crate::invites::{INVITE_DIR, InviteGrant, bad, hex, issue_invite_token};
 use crate::issue::{Root, sign_revocation};
 use crate::node::NodeSetup;
 use crate::node::{NodeAdmin, keep_foreign_token};
+use crate::node_keys::NodeKeys;
 use crate::revocations::{RevocationResult, RevocationStore, add_revocation, revocations_since};
 use crate::rpc::{CODE_FORBIDDEN, CODE_TOO_MANY, InviteHook, InviteQuery};
 use crate::rpc::{CODE_INTERNAL, CallError, call_error};
@@ -105,7 +106,7 @@ pub struct InviteShared {
     pub(crate) audit: Arc<Mutex<AuditLog>>,
     pub(crate) node: Arc<Mutex<NodeAdmin>>,
     pub(crate) lock: Arc<Mutex<()>>,
-    pub(crate) app_key: String,
+    pub(crate) keys: NodeKeys,
     pub(crate) waiting: Arc<InviteWaiting>,
     pub(crate) brake: Arc<Mutex<InviteBrake>>,
     /// `invite.groups` (empty without `invite`)
@@ -124,7 +125,7 @@ pub fn invite_shared(n: &NodeSetup) -> InviteShared {
         audit: n.audit.clone(),
         node: n.admin.clone(),
         lock: n.invite_lock.clone(),
-        app_key: n.handshake.app_key.to_string(),
+        keys: n.keys.clone(),
         waiting: n.invite_waiting.clone(),
         brake: n.invite_brake.clone(),
         groups: n

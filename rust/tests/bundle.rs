@@ -108,6 +108,7 @@ async fn pair(level: u64) -> (SecureConn, mpsc::UnboundedReceiver<RpcConn>) {
             ephemeral: None,
             keys: None,
             kem_random: None,
+            net: None,
         },
         accept: AcceptOptions {
             timeout: Duration::from_secs(10),
@@ -132,6 +133,7 @@ async fn pair(level: u64) -> (SecureConn, mpsc::UnboundedReceiver<RpcConn>) {
         ephemeral: None,
         keys: None,
         kem_random: None,
+        net: None,
     };
     let hello = Hello {
         features: with_metadata_level(0, level as u8),

@@ -5,7 +5,7 @@
  */
 import { blake2s } from "@noble/hashes/blake2.js";
 import { randomBytes } from "node:crypto";
-import { readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { base32Encode, compareBytes, equalBytes, toHex } from "./bytes.ts";
 import { decodeValue, encodeValue, isUint, type Value } from "./cbor.ts";
 import { alligatorError } from "./errors.ts";
@@ -401,8 +401,7 @@ export function loadKeyRing(file: string, start: string): KeyRing {
  * disk before it takes the place of the old one: with a broken file the node would not start.
  */
 export function saveKeyRing(file: string, r: KeyRing): void {
-	// one left over from before could be readable for others, also while it is written again
-	rmSync(`${file}.tmp`, { force: true });
 	writeFileSync(`${file}.tmp`, encodeKeyRing(r), { mode: 0o600, flush: true });
+	chmodSync(`${file}.tmp`, 0o600);
 	renameSync(`${file}.tmp`, file);
 }

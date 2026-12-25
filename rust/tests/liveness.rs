@@ -104,6 +104,7 @@ async fn start(svc: Arc<Service>, handler_timeout: Duration) -> String {
             ephemeral: None,
             keys: None,
             kem_random: None,
+            net: None,
         },
         accept: AcceptOptions {
             timeout: Duration::from_secs(10),
@@ -164,6 +165,7 @@ async fn dial(addr: &str, svc: &Service, cfg: RpcConfig) -> RpcConn {
         ephemeral: None,
         keys: None,
         kem_random: None,
+        net: None,
     };
     let hello = Hello {
         manifest_hash: svc.manifest_hash.clone(),

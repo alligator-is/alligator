@@ -95,7 +95,7 @@ import { connectHello, recv, send } from "../js/src/transport.ts";
 import { createIdentity, parsePeerIdText, peerIdText } from "../js/src/identity.ts";
 import { createRoot, inspectToken, issueToken, rootIdEd25519, rootIdText, signRevocation, tokenText, type IssuedToken } from "../js/src/roots.ts";
 import { loadBiscuit, tokenPrecheck } from "../js/src/biscuit.ts";
-import { servePkarrRelay } from "../js/src/pkarr.ts";
+import { servePkarrRelay } from "../js/src/pkarr-relay.ts";
 
 const root = fileURLToPath(new URL("..", import.meta.url));
 const exe = process.platform === "win32" ? ".exe" : "";
@@ -831,7 +831,7 @@ for (const prof of profiles) {
 			}
 			const no = await runClient(server, s.port, base);
 			const wrong = await runClient(server, s.port, [...base, "--dial-loopback", "--app-key", "anders"]);
-			const ok = no.code === 0 && no.out === "ok pkarr addrs=1 dialable=0" && wrong.code === 0 && wrong.out === "ok pkarr error=decrypt";
+			const ok = no.code === 0 && no.out === "ok pkarr addrs=1 dialable=0" && wrong.code === 0 && wrong.out === "ok pkarr none";
 			pkarrRows.push({ profile: prof, server, client: server, cell: { ok, text: ok ? "ok" : "ERROR", detail: `without loopback / wrong appKey: ${no.out} | ${wrong.out}` } });
 		} catch (e) {
 			pkarrRows.push({ profile: prof, server, client: server, cell: { ok: false, text: "ERROR", detail: (e as Error).message } });

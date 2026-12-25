@@ -589,23 +589,23 @@ func dialAddrs(ctx context.Context, addrs [][]byte, cfg HandshakeConfig, local H
 
 // addrDialer says how a direct multiaddr is opened: TCP, the local transport or
 // WebSocket (SPEC 2, 3.1); an error if it is not dialable.
-func addrDialer(ctx context.Context, b []byte) (func() (net.Conn, error), error) {
-	return addrDialerVia(ctx, b, nil)
+func addrDialer(b []byte) (dialFunc, error) {
+	return addrDialerVia(b, nil)
 }
 
 // addrDialerVia is addrDialer with a proxy setting for TCP and WebSocket (3.1).
-func addrDialerVia(ctx context.Context, b []byte, proxy any) (func() (net.Conn, error), error) {
+func addrDialerVia(b []byte, proxy any) (dialFunc, error) {
 	if t, err := WebSocketTarget(b); err == nil {
-		return func() (net.Conn, error) { return DialWS(ctx, t, WSDialOptions{Proxy: proxy}) }, nil
+		return func(ctx context.Context) (net.Conn, error) { return DialWS(ctx, t, WSDialOptions{Proxy: proxy}) }, nil
 	}
 	network, address, err := DialTarget(b)
 	if err != nil {
 		return nil, err
 	}
 	if network == "unix" {
-		return func() (net.Conn, error) { return DialLocal(ctx, address) }, nil
+		return func(ctx context.Context) (net.Conn, error) { return DialLocal(ctx, address) }, nil
 	}
-	return func() (net.Conn, error) {
+	return func(ctx context.Context) (net.Conn, error) {
 		return dialTCPVia(ctx, proxy, network, address, false)
 	}, nil
 }
@@ -617,7 +617,7 @@ func DialHelloAddr(ctx context.Context, b []byte, cfg HandshakeConfig, local Hel
 
 // DialHelloAddrVia is DialHelloAddr with a proxy setting as in DialOptions.
 func DialHelloAddrVia(ctx context.Context, b []byte, cfg HandshakeConfig, local Hello, proxy any) (*SecureConn, error) {
-	dial, err := addrDialerVia(ctx, b, proxy)
+	dial, err := addrDialerVia(b, proxy)
 	if err != nil {
 		return nil, err
 	}
@@ -669,7 +669,7 @@ func dialAttempt(a []byte, cfg HandshakeConfig, local Hello, opts DialOptions) (
 			return dialRelay(ctx, base, relay, cfg, local, opts)
 		}, nil
 	}
-	if _, err := addrDialer(context.Background(), a); err != nil {
+	if _, err := addrDialer(a); err != nil {
 		return nil, err
 	}
 	return func(ctx context.Context) (*SecureConn, error) {

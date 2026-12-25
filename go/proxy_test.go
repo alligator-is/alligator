@@ -220,7 +220,7 @@ func TestDialOverProxy(t *testing.T) {
 		t.Fatal(err)
 	}
 	hc, _ := cfgs(t)
-	sc, err := dialHelloWith(context.Background(), func() (net.Conn, error) {
+	sc, err := dialHelloWith(context.Background(), func(context.Context) (net.Conn, error) {
 		return DialWS(context.Background(), target, WSDialOptions{RootCAs: pool, Proxy: via})
 	}, hc, Hello{ManifestHash: svc.ManifestHash})
 	if err != nil {

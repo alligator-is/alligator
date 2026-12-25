@@ -39,6 +39,8 @@ var (
 			"config":      arrayS(structS(sm{"path": str, "value": str})),
 			"records":     arrayS(structS(sm{"addresses": arrayS(str), "time": uint, "until": uint})),
 			"attempts":    arrayS(structS(sm{"dial": uint, "punch": uint, "addresses": arrayS(str)})),
+			"renewals": arrayS(structS(sm{"out": sm{"t": "union", "elems": []any{sm{"t": "bool"}, nullS}},
+				"time": sm{"t": "union", "elems": []any{uint, nullS}}, "signed": arrayS(uint)})),
 			"revocations": uint,
 			"dht":         sm{"t": "array", "items": structS(sm{"address": str, "seen": uint}), "opt": true},
 			"dht-verify":  sm{"t": "array", "items": structS(sm{"until": sm{"t": "union", "elems": []any{uint, nullS}}, "failed": arrayS(str)}), "opt": true},
@@ -49,7 +51,7 @@ var (
 		return structS(sm{
 			"deleted": structS(sm{"tokens": uint, "keys": uint, "invites": uint, "records": uint, "attempts": uint, "dht": sm{"t": "uint", "opt": true}}),
 			"retained": structS(sm{"log": uint, "log-until": sm{"t": "union", "elems": []any{uint, nullS}}, "revocations": uint, "connections": uint,
-				"devices": uint, "reports": uint, "from": uint, "config": uint}),
+				"devices": uint, "reports": uint, "from": uint, "config": uint, "renewals": uint}),
 		})
 	}()
 )

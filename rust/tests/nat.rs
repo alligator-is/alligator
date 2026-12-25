@@ -93,6 +93,7 @@ async fn dial(n: &RunningNode, seed: &'static [u8; 32], code: &str) -> RpcConn {
         ephemeral: None,
         keys: None,
         kem_random: None,
+        net: None,
     };
     let sc = connect_hello(n.addresses[0].as_str(), &hs, &hello)
         .await
@@ -130,6 +131,7 @@ async fn listener(seed: &'static [u8; 32]) -> std::net::SocketAddr {
             ephemeral: None,
             keys: None,
             kem_random: None,
+            net: None,
         },
         accept: AcceptOptions {
             timeout: Duration::from_secs(10),

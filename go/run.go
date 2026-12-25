@@ -11,7 +11,6 @@ package alligator
 
 import (
 	"context"
-	"crypto/rand"
 	"crypto/tls"
 	"errors"
 	"fmt"
@@ -68,6 +67,8 @@ type RunOptions struct {
 	Interfaces func() []string
 	// NetTick: tests only, read the interfaces after this long instead of 30 s (VM14).
 	NetTick time.Duration
+	// KeyTick: tests only, look at renewals.key after this long instead of 10 s; its clock is Now.
+	KeyTick time.Duration
 	// OnNetChange reports a network change the node acted on (VM14) with the parts reached:
 	// record, reach, pkarr, mdns, relays, keep, punch.
 	OnNetChange func(parts []string)
@@ -118,7 +119,7 @@ type RunningNode struct {
 	nc        NodeConfig
 	listeners []net.Listener
 	mdns      *MDNSResponder
-	dht       *DHTRun       // with "dht" (2.3, 2.4)
+	dht       *NodeDHT      // with "dht" (2.3, 2.4)
 	mainline  *nodeMainline // with "mainline" (2.5)
 	join      *DHTJoin      // node.dht.join, with "verify" (2.3)
 	mapper    *portMapper   // with "portMapping" (D7)
@@ -130,6 +131,7 @@ type RunningNode struct {
 	mgr       *manager          // all connections of the node in one pool (VM1)
 	names     map[string]PeerID // "peers" in node.json (11.4), for NamedPeer
 	net       *netWatcher       // network change (VM14); set once it runs, under mu
+	keys      *KeyWatch         // renewals.key and the switch of the appKey (2.6)
 	find      nodeFinder
 	// own dialing: concurrent attempts and attempts per target IP (VM17); checkLimits for the
 	// checks of the DHT (2.3)
@@ -171,6 +173,9 @@ func RunNode(path string, opts RunOptions) (*RunningNode, error) {
 	setup, err := NodeFromConfig(loaded, time.Now())
 	if err != nil {
 		return nil, err
+	}
+	if opts.Now != nil {
+		setup.Keys.Now = opts.Now
 	}
 	id := setup.Identity
 	if on := opts.OnInvite; on != nil {
@@ -223,11 +228,11 @@ func RunNode(path string, opts RunOptions) (*RunningNode, error) {
 	// holding connections without bytes (PLANUNG VM10): at most limits.holds in the node
 	methods = append(methods, HoldMethods(NewHolds(int(c.Limits.Holds)), HoldID)...)
 	if c.DHT.On { // the own DHT (2.4), as soon as it runs
-		methods = append(methods, DHTMethods(func() *DHTRun { return adminDHT(admin) }, DefaultDHTIDs)...)
+		methods = append(methods, DHTMethods(func() *NodeDHT { return adminDHT(admin) }, DefaultDHTIDs)...)
 	}
 	// "verify": the contacts of the DHT show each other a token (2.3)
 	checkLimits := NewDialLimits(DHTChecksAtOnce, int(c.Limits.DialsPerIP), nil)
-	join := newNodeDHTJoin(func() *RunningNode { return self }, setup, func() *DHTRun { return adminDHT(admin) }, checkLimits)
+	join := newNodeDHTJoin(func() *RunningNode { return self }, setup, func() []*DHTService { return DHTServices(adminDHT(admin)) }, checkLimits)
 	if c.DHT.On && c.DHT.Verify {
 		methods = append(methods, DHTJoinMethod(join, DefaultDHTIDs.Join))
 	}
@@ -259,7 +264,7 @@ func RunNode(path string, opts RunOptions) (*RunningNode, error) {
 		dialbacks:  dialbacks,
 		wsTimers:   opts.WSTimers,
 		join:       join,
-		find:       newNodeFinder(c, opts),
+		find:       newNodeFinder(c, setup.Keys, opts),
 	}
 	self = n
 	now := n.find.now
@@ -443,21 +448,21 @@ func NodeAddRecord(n *RunningNode, rec []byte) string {
 // else, at most 10 s; nil: not found. It fails if "dht" is off in node.json. To connect you do
 // not need it: NodeConnect asks the DHT by itself.
 func NodeDHTLookup(ctx context.Context, n *RunningNode, peer PeerID) ([]byte, error) {
-	r := adminDHT(n.Admin)
-	if r == nil {
+	d := adminDHT(n.Admin)
+	if d == nil {
 		return nil, errors.New(`alligator: "dht" is off in node.json`)
 	}
-	return DHTLookup(ctx, r.Service, peer, nil), nil
+	return DHTLookup(ctx, ActiveDHT(d).Service, peer, nil), nil
 }
 
 // NodeDHTStatus returns the state of the own DHT as in admin.status (2.4); false: "dht" is off in
 // node.json.
 func NodeDHTStatus(n *RunningNode) (DHTRunStatus, bool) {
-	r := adminDHT(n.Admin)
-	if r == nil {
+	d := adminDHT(n.Admin)
+	if d == nil {
 		return DHTRunStatus{}, false
 	}
-	return DHTRunStatusOf(r), true
+	return DHTRunStatusOf(ActiveDHT(d)), true
 }
 
 // firstManifest: right after the own handshake $manifest, which is needed anyway. The first
@@ -544,15 +549,22 @@ func startRunNode(ctx context.Context, n *RunningNode, loaded *LoadedNode, opts 
 	// own DHT (2.3, 2.4): with "dht": false no UDP socket
 	if n.dht, err = startNodeDHT(&c, id, bound, ips, n.Admin.Reach, dhtNodeOptions{path: loaded.Path,
 		announce: func() [][]byte { return Announce(setup.Lookup) },
+		kNets:    func() [][]byte { return AnnounceKeys(setup.Keys, SwitchClock, SwitchAhead) },
+		started: func(r *DHTRun) {
+			for _, conn := range n.Admin.Conns() {
+				go dhtMeetConn(ctx, r, conn)
+			}
+		},
 		verify: DHTVerifyOptions{
 			Join:    func(ctx context.Context, node DHTNode) (bool, error) { return dhtJoin(ctx, n.join, node) },
 			Version: func() uint64 { return AuthorizerVersion(setup.Authorizer) },
 		}, now: opts.Now, random: opts.Random, DHTTest: opts.DHTTest}); err != nil {
 		return parts, err
 	}
+	weakKey := func() bool { return IsWeakAppKey(ActiveKey(setup.Keys)) }
 	var udp []uint16
 	if n.dht != nil {
-		s := n.dht.Service
+		s := ActiveDHT(n.dht).Service // the port is the same under every key
 		n.DHTPort, n.DHTPortTaken = int(s.Port), int(s.PortTaken)
 		n.Discovery = append(n.Discovery, "dht")
 		if c.DHT.Mode != "client" && (len(ports) > 0 || len(bound) == 0) {
@@ -560,15 +572,17 @@ func startRunNode(ctx context.Context, n *RunningNode, loaded *LoadedNode, opts 
 		}
 		n.Admin.mu.Lock()
 		n.Admin.dht = n.dht
-		n.Admin.weakKey = IsWeakAppKey(c.AppKey)
+		n.Admin.weakKey = weakKey
 		n.Admin.mu.Unlock()
 		for _, conn := range n.Admin.Conns() {
-			go dhtMeetConn(ctx, n.dht, conn)
+			meetDHT(ctx, n.dht, conn)
 		}
 	}
 	// Mainline DHT (2.5): with "mainline": false no UDP socket and no DNS question
 	if n.mainline, err = startNodeMainline(&c, id, ips, mainlineNodeOptions{path: loaded.Path,
-		announce: func() [][]byte { return Announce(setup.Lookup) }, now: opts.Now, random: opts.Random, MainlineTest: opts.MainlineTest}); err != nil {
+		announce: func() [][]byte { return Announce(setup.Lookup) },
+		kNets:    func() [][]byte { return AnnounceKeys(setup.Keys, 0, SwitchAhead) }, weakKey: weakKey,
+		now: opts.Now, random: opts.Random, MainlineTest: opts.MainlineTest}); err != nil {
 		return parts, err
 	}
 	if n.mainline != nil {
@@ -596,8 +610,8 @@ func startRunNode(ctx context.Context, n *RunningNode, loaded *LoadedNode, opts 
 	}
 	if c.MDNS.Answer && first != nil {
 		host := first.IP.String()
-		r, err := ServeMDNS(MDNSServeOptions{KNet: NetKey(c.AppKey), Peer: id.PeerID, TCPPort: uint16(first.Port),
-			IPs: func() [][]byte { return LocalIPs(host) }, Bind: n.find.mdnsBind})
+		r, err := ServeMDNS(MDNSServeOptions{KNets: func() [][]byte { return AnnounceKeys(setup.Keys, SwitchClock, SwitchClock) },
+			Peer: id.PeerID, TCPPort: uint16(first.Port), IPs: func() [][]byte { return LocalIPs(host) }, Bind: n.find.mdnsBind})
 		if err != nil {
 			return parts, fmt.Errorf("mDNS: %w", err)
 		}
@@ -609,24 +623,7 @@ func startRunNode(ctx context.Context, n *RunningNode, loaded *LoadedNode, opts 
 		}
 	}
 	if len(c.Pkarr) > 0 {
-		kNet, relays := NetKey(c.AppKey), c.Pkarr
-		publish := func() error {
-			nonce := make([]byte, 12)
-			rand.Read(nonce)
-			payload, err := CreatePkarr(&setup.Identity, kNet, Announce(setup.Lookup), uint64(time.Now().UnixMicro()), nonce)
-			if err != nil {
-				return err
-			}
-			for _, r := range relays {
-				pctx, cancel := context.WithTimeout(ctx, 10*time.Second)
-				err := PublishPkarr(pctx, r, id.PeerID, payload)
-				cancel()
-				if err != nil {
-					return err
-				}
-			}
-			return nil
-		}
+		publish := func() error { return publishNodePkarr(ctx, setup, c.Pkarr, n.find.now()) }
 		if err := publish(); err != nil {
 			return parts, fmt.Errorf("pkarr: %w", err)
 		}
@@ -645,6 +642,7 @@ func startRunNode(ctx context.Context, n *RunningNode, loaded *LoadedNode, opts 
 		}()
 		n.Discovery = append(n.Discovery, "pkarr")
 	}
+	startNodeKeyWatch(n, loaded.Path, parts.pkarr, opts.KeyTick)
 	return parts, nil
 }
 
@@ -655,6 +653,7 @@ func trackRunConn(n *RunningNode, conn *RPCConn) { trackRunConnDir(n, conn, "in"
 func trackRunConnDir(n *RunningNode, conn *RPCConn, direction string) {
 	TrackConn(n.Admin, conn, direction)
 	managerAdd(n.mgr, conn)
+	closeExcluded(n, conn) // perhaps the node has learned of it since the handshake
 	// direct connections for the network watch (VM14)
 	n.mu.Lock()
 	w := n.net
@@ -663,8 +662,8 @@ func trackRunConnDir(n *RunningNode, conn *RPCConn, direction string) {
 		w.conn(conn)
 	}
 	// a server of the DHT among the peers is a start contact (2.4)
-	if r := adminDHT(n.Admin); r != nil {
-		go dhtMeetConn(n.ctx, r, conn)
+	if d := adminDHT(n.Admin); d != nil {
+		meetDHT(n.ctx, d, conn)
 	}
 	// waiting messages of own devices go out at the next contact (PLANUNG IG10)
 	go SyncInvites(context.Background(), n.Setup, n.Admin.Conns())
@@ -685,6 +684,9 @@ func CloseNode(n *RunningNode) {
 	if w != nil {
 		w.stop()
 	}
+	if n.keys != nil {
+		StopKeyWatch(n.keys)
+	}
 	n.cancel() // ends the serve loops and the pkarr republish
 	for _, ln := range n.listeners {
 		ln.Close()
@@ -697,7 +699,7 @@ func CloseNode(n *RunningNode) {
 	managerDrain(n.mgr, until)
 	// only now: until here the handlers may still look for other nodes
 	if n.dht != nil {
-		CloseDHTRun(n.dht)
+		CloseNodeDHT(n.dht)
 	}
 	if n.mainline != nil {
 		CloseMainlineRun(n.mainline.run)

@@ -193,7 +193,7 @@ func mainlineClient(t *testing.T, n byte, bootstrap []string, o mainlineClientOp
 	if err != nil {
 		t.Fatal(err)
 	}
-	r := StartMainlineRun(s, MainlineRunOptions{Identity: dhtTestID(t, n), KNet: dhtTestNet, Bootstrap: bootstrap, Cache: o.cache, Tick: 50 * time.Millisecond, Random: func() float64 { return 0.5 },
+	r := StartMainlineRun(s, MainlineRunOptions{Identity: dhtTestID(t, n), KNets: func() [][]byte { return [][]byte{dhtTestNet} }, Bootstrap: bootstrap, Cache: o.cache, Tick: 50 * time.Millisecond, Random: func() float64 { return 0.5 },
 		Addrs: func() [][]byte {
 			var out [][]byte
 			if o.addrs != nil {
@@ -378,7 +378,7 @@ func TestMainlinePublishAgain(t *testing.T) {
 	dhtUntil(t, "the next time set", func() bool {
 		a.mu.Lock()
 		defer a.mu.Unlock()
-		return a.schedule[today].Due > uint64(start+passed())
+		return a.names[0].schedule[today].Due > uint64(start+passed())
 	})
 	second := slices.Max(w.seqs(target))
 	ahead.Store(3_600_000)
@@ -388,7 +388,7 @@ func TestMainlinePublishAgain(t *testing.T) {
 	dhtUntil(t, "the time for tomorrow drawn", func() bool {
 		a.mu.Lock()
 		defer a.mu.Unlock()
-		_, ok := a.schedule[today+1]
+		_, ok := a.names[0].schedule[today+1]
 		return ok
 	})
 	wantEqual(t, "tomorrow drawn only", len(w.seqs(tomorrow)), 0)
@@ -397,6 +397,54 @@ func TestMainlinePublishAgain(t *testing.T) {
 	b := mainlineClient(t, 2, w.bootstrap, mainlineClientOptions{now: func() time.Time { return time.UnixMilli(midnight + 1000) }})
 	mainlineReady(t, b)
 	wantEqual(t, "after midnight", mainlineFindTexts(t, b, dhtTestNet, 1, nil), both)
+}
+
+// Before a switch of the network key the entry goes out under both, after it only under the new one
+// (2.6).
+func TestMainlineSwitchOfTheKey(t *testing.T) {
+	t.Parallel()
+	w := mainlineNetwork(t, 8)
+	next := NetKey("two")
+	noon, clock := mainlineNoon()
+	real := time.Now()
+	// the clock of the services goes on, or the requests per second never end
+	var ahead atomic.Int64
+	passed := func() int64 { return time.Since(real).Milliseconds() + ahead.Load() }
+	var kNets atomic.Pointer[[][]byte]
+	kNets.Store(&[][]byte{dhtTestNet})
+	s, err := StartMainline(MainlineServiceOptions{IPs: []string{"127.0.0.1"}, Timeout: 300 * time.Millisecond,
+		Now: func() time.Time { return time.UnixMilli(int64(noon) + ahead.Load()) }, Clock: passed})
+	if err != nil {
+		t.Fatal(err)
+	}
+	a := StartMainlineRun(s, MainlineRunOptions{Identity: dhtTestID(t, 1), KNets: func() [][]byte { return *kNets.Load() }, Bootstrap: w.bootstrap,
+		Addrs: func() [][]byte { return [][]byte{mustMA(t, mainlineTestAt)} }, Tick: 50 * time.Millisecond, Random: func() float64 { return 0.5 }})
+	t.Cleanup(func() { CloseMainlineRun(a) })
+	// under holds which keys the loop has and how many nodes took the entry of each
+	under := func() string {
+		a.mu.Lock()
+		defer a.mu.Unlock()
+		out := []string{}
+		for _, n := range a.names {
+			out = append(out, fmt.Sprintf("%v %d", bytes.Equal(n.kNet, next), n.published))
+		}
+		return strings.Join(out, ", ")
+	}
+	b := mainlineClient(t, 2, w.bootstrap, mainlineClientOptions{now: clock})
+	mainlineReady(t, b)
+	dhtUntil(t, "published", func() bool { return under() == "false 8" })
+	wantEqual(t, "not yet under the next one", mainlineFindTexts(t, b, next, 1, nil), []string(nil))
+	kNets.Store(&[][]byte{dhtTestNet, next})
+	dhtUntil(t, "under both", func() bool { return under() == "false 8, true 8" })
+	wantEqual(t, "under the old one", mainlineFindTexts(t, b, dhtTestNet, 1, nil), []string{mainlineTestAt})
+	wantEqual(t, "under the next one", mainlineFindTexts(t, b, next, 1, nil), []string{mainlineTestAt})
+	wantEqual(t, "the status is that of the first", MainlineRunStatusOf(a).Published, 8)
+	kNets.Store(&[][]byte{next})
+	dhtUntil(t, "only the new one", func() bool { return under() == "true 8" })
+	before := w.count("put")
+	ahead.Store(3_700_000)
+	dhtUntil(t, "an hour later", func() bool { return w.count("put") == before+8 })
+	wantEqual(t, "still only the new one", under(), "true 8")
 }
 
 func TestMainlineSeqGrows(t *testing.T) {
@@ -412,7 +460,7 @@ func TestMainlineSeqGrows(t *testing.T) {
 	mainlinePublished(t, b)
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	wantEqual(t, "seq after a restart with a clock that is behind", b.seqs, map[uint32]uint64{day: uint64(now)*1000 + 1})
+	wantEqual(t, "seq after a restart with a clock that is behind", b.names[0].seqs, map[uint32]uint64{day: uint64(now)*1000 + 1})
 }
 
 func TestMainlineAloneAndCache(t *testing.T) {

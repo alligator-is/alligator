@@ -71,7 +71,21 @@ pub fn create_mainline_entry(
     day: u32,
     nonce: &[u8],
 ) -> Result<MainlineEntry, String> {
-    let key = create_blinded_key(&id.seed, &mainline_blind_factor(k_net, &id.peer_id, day));
+    let h = mainline_blind_factor(k_net, &id.peer_id, day);
+    create_blinded_entry(id, k_net, &h, addrs, seq, nonce)
+}
+
+/// The own entry under the key with the blinding factor `h`; also for the pkarr relays
+/// (`pkarr_relay`).
+pub(crate) fn create_blinded_entry(
+    id: &Identity,
+    k_net: &[u8],
+    h: &[u8; 32],
+    addrs: &[Vec<u8>],
+    seq: u64,
+    nonce: &[u8],
+) -> Result<MainlineEntry, String> {
+    let key = create_blinded_key(&id.seed, h);
     let name = z32_encode(&key.public_key);
     let v = fill_mainline_packet(&pkarr_packet(&name, &id.peer_id, k_net, addrs, nonce)?)?;
     let sig = sign_blinded(&key, &pkarr_signable(seq, &v)).map_err(|e| e.to_string())?;

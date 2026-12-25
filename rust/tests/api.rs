@@ -199,6 +199,7 @@ async fn pair() -> Pair {
             ephemeral: None,
             keys: None,
             kem_random: None,
+            net: None,
         },
         accept: AcceptOptions {
             timeout: Duration::from_secs(10),
@@ -222,6 +223,7 @@ async fn pair() -> Pair {
         ephemeral: None,
         keys: None,
         kem_random: None,
+        net: None,
     };
     let hello = Hello {
         manifest_hash: svc.manifest_hash.clone(),

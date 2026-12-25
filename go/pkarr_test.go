@@ -20,19 +20,25 @@ type pkarrVectors struct {
 	Z32Invalid []struct{ What, Text string } `json:"z32Invalid"`
 	Identity   []struct {
 		Seed, Profile, AppKey, Name, Key string
+		Day                              uint32
 	} `json:"identity"`
+	Days []struct {
+		NowMs uint64
+		Days  []uint32
+	} `json:"days"`
 	Signable []struct {
 		TimestampUs uint64
 		Packet, Hex string
 	} `json:"signable"`
 	Create []struct {
-		What, Seed, Profile, AppKey, Nonce, Payload string
-		Addrs                                       []string
-		TimestampUs                                 uint64
+		What, Seed, Profile, AppKey, Nonce, Name, Payload string
+		Addrs                                             []string
+		TimestampUs                                       uint64
 	} `json:"create"`
 	Open []struct {
 		What, Seed, Profile, AppKey, Payload, Error string
 		NowUs                                       uint64
+		Day                                         uint32
 		Addrs                                       []string
 	} `json:"open"`
 }
@@ -82,9 +88,12 @@ func TestPkarrVectors(t *testing.T) {
 	}
 	for _, c := range v.Identity {
 		p := pkarrIdentity(t, c.Seed, c.Profile).PeerID
-		if PkarrName(p) != c.Name || hex.EncodeToString(PkarrKey(NetKey(c.AppKey), p)) != c.Key {
+		if name, err := PkarrName(NetKey(c.AppKey), p, c.Day); err != nil || name != c.Name || hex.EncodeToString(PkarrKey(NetKey(c.AppKey), p)) != c.Key {
 			t.Errorf("name/key %s %s %s", c.Seed, c.Profile, c.AppKey)
 		}
+	}
+	for _, c := range v.Days {
+		wantEqual(t, "days", PkarrDays(c.NowMs), c.Days)
 	}
 	for _, c := range v.Signable {
 		if hex.EncodeToString(PkarrSignable(c.TimestampUs, unhexP(t, c.Packet))) != c.Hex {
@@ -96,13 +105,13 @@ func TestPkarrVectors(t *testing.T) {
 		for i, a := range c.Addrs {
 			addrs[i], _ = ParseMultiaddr(a)
 		}
-		p, err := CreatePkarr(pkarrIdentity(t, c.Seed, c.Profile), NetKey(c.AppKey), addrs, c.TimestampUs, unhexP(t, c.Nonce))
-		if err != nil || hex.EncodeToString(p) != c.Payload {
+		name, p, err := CreatePkarr(pkarrIdentity(t, c.Seed, c.Profile), NetKey(c.AppKey), addrs, c.TimestampUs, unhexP(t, c.Nonce))
+		if err != nil || name != c.Name || hex.EncodeToString(p) != c.Payload {
 			t.Errorf("create %s: %v", c.What, err)
 		}
 	}
 	for _, c := range v.Open {
-		addrs, _, e := OpenPkarr(unhexP(t, c.Payload), pkarrIdentity(t, c.Seed, c.Profile).PeerID, NetKey(c.AppKey), c.NowUs)
+		addrs, _, e := OpenPkarr(unhexP(t, c.Payload), pkarrIdentity(t, c.Seed, c.Profile).PeerID, NetKey(c.AppKey), c.NowUs, c.Day)
 		if e != c.Error {
 			t.Errorf("open %s: %q instead of %q", c.What, e, c.Error)
 			continue
@@ -164,29 +173,69 @@ func TestPkarrRelay(t *testing.T) {
 	defer srv.Close()
 	ctx := context.Background()
 	id := pkarrIdentity(t, strings.Repeat("02", 32), "classic")
-	kNet := NetKey("test")
-	nonce := make([]byte, 12)
-	if p, err := FetchPkarr(ctx, srv.URL, id.PeerID); err != nil || p != nil {
-		t.Fatalf("empty: %v %v", p, err)
+	kNet, other := NetKey("test"), NetKey("other")
+	const day = 20_000
+	const midnight = uint64(day) * 86_400_000
+	type entry struct {
+		name    string
+		payload []byte
 	}
-	ma, _ := ParseMultiaddr("/ip4/203.0.113.9/tcp/4100")
-	p2, _ := CreatePkarr(id, kNet, [][]byte{ma}, 2_000_000, nonce)
-	if err := PublishPkarr(ctx, srv.URL, id.PeerID, p2); err != nil {
-		t.Fatal(err)
+	entryAt := func(ms uint64, addr string) entry {
+		t.Helper()
+		name, payload, err := CreatePkarr(id, kNet, [][]byte{mustMA(t, addr)}, ms*1000, make([]byte, 12))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return entry{name, payload}
 	}
-	p1, _ := CreatePkarr(id, kNet, nil, 1_000_000, nonce)
-	if err := PublishPkarr(ctx, srv.URL, id.PeerID, p1); err == nil || !strings.Contains(err.Error(), "409") {
+	publish := func(name string, payload []byte) error { return PublishPkarr(ctx, srv.URL, name, payload) }
+	find := func(ms uint64, keys ...[]byte) string {
+		t.Helper()
+		addrs, err := FindPkarr(ctx, srv.URL, id.PeerID, keys, ms)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var out []string
+		for _, a := range addrs {
+			s, _ := MultiaddrText(a)
+			out = append(out, s)
+		}
+		return strings.Join(out, " ")
+	}
+	wantEqual(t, "empty", find(midnight, kNet), "")
+	late := entryAt(midnight-60_000, "/ip4/203.0.113.9/tcp/4100")
+	for range 2 { // same payload once more: ok
+		if err := publish(late.name, late.payload); err != nil {
+			t.Fatal(err)
+		}
+	}
+	older := entryAt(midnight-61_000, "/ip4/203.0.113.9/tcp/4100")
+	wantEqual(t, "one name per day", older.name, late.name)
+	if err := publish(older.name, older.payload); err == nil || !strings.Contains(err.Error(), "409") {
 		t.Fatalf("older: %v", err)
 	}
-	got, err := FetchPkarr(ctx, srv.URL, id.PeerID)
-	if err != nil || !bytes.Equal(got, p2) {
+	wrong, err := PkarrName(other, id.PeerID, day-1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := publish(wrong, late.payload); err == nil || !strings.Contains(err.Error(), "400") {
+		t.Fatalf("name of another key: %v", err)
+	}
+	if got, err := FetchPkarr(ctx, srv.URL, late.name); err != nil || !bytes.Equal(got, late.payload) {
 		t.Fatalf("fetch: %v", err)
 	}
-	addrs, _, e := OpenPkarr(got, id.PeerID, kNet, 3_000_000)
-	if e != "" || len(addrs) != 1 || !bytes.Equal(addrs[0], ma) {
-		t.Fatalf("open: %q %v", e, addrs)
+	// in the first hour of a day the entry of the day before still counts, the newer one wins
+	wantEqual(t, "yesterday's", find(midnight+1000, kNet), "/ip4/203.0.113.9/tcp/4100")
+	wantEqual(t, "an hour later", find(midnight+3_600_000, kNet), "")
+	today := entryAt(midnight+60_000, "/ip4/203.0.113.10/tcp/4100")
+	if today.name == late.name {
+		t.Fatal("the name of the day before")
 	}
-	if _, _, e := OpenPkarr(got, id.PeerID, NetKey("other"), 3_000_000); e != "decrypt" {
-		t.Fatalf("wrong appKey: %q", e)
+	if err := publish(today.name, today.payload); err != nil {
+		t.Fatal(err)
 	}
+	wantEqual(t, "today's", find(midnight+120_000, kNet), "/ip4/203.0.113.10/tcp/4100")
+	// who does not know the network key finds nothing; an older key is asked after the new one (2.6)
+	wantEqual(t, "without the key", find(midnight+120_000, other), "")
+	wantEqual(t, "an older key too", find(midnight+120_000, other, kNet), "/ip4/203.0.113.10/tcp/4100")
 }

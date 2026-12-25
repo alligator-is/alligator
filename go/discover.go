@@ -327,7 +327,7 @@ func RaceFound(ctx context.Context, peer PeerID, o FindOptions) (*SecureConn, er
 // MDNSSearch is what the mDNS source of a node needs (VM22): questions only with ask; after
 // a search without answer the peer stays quiet until the time in quiet.
 type MDNSSearch struct {
-	KNet []byte
+	KNet func() []byte
 	// To and Timeout only for tests (unicast instead of multicast, waiting time).
 	To      string
 	Timeout time.Duration
@@ -336,11 +336,11 @@ type MDNSSearch struct {
 	quiet map[PeerID]time.Time
 }
 
-// PkarrSearch: pkarr relays with the network key, only with connect.pkarr and relays in
-// pkarr (VM4).
+// PkarrSearch: pkarr relays with the network keys to look under, in their order; only with
+// connect.pkarr and relays in pkarr (VM4).
 type PkarrSearch struct {
 	Relays []string
-	KNet   []byte
+	KNets  func() [][]byte
 }
 
 // SourceDeps is what the sources of a node need (VM4).
@@ -386,7 +386,7 @@ func AddrSources(d SourceDeps) []AddrSource {
 			if quiet {
 				return nil // asked without answer not long ago
 			}
-			r, err := FindMDNS(ctx, MDNSFindOptions{KNet: m.KNet, Peer: peer, To: m.To, Timeout: m.Timeout, Now: d.Now})
+			r, err := FindMDNS(ctx, MDNSFindOptions{KNet: m.KNet(), Peer: peer, To: m.To, Timeout: m.Timeout, Now: d.Now})
 			if err != nil {
 				return nil
 			}
@@ -408,12 +408,8 @@ func AddrSources(d SourceDeps) []AddrSource {
 			sources = append(sources, func(ctx context.Context, peer PeerID, _ func([][]byte)) [][]byte {
 				ctx, cancel := withinSource(ctx)
 				defer cancel()
-				payload, err := FetchPkarr(ctx, relay, peer)
-				if err != nil || payload == nil {
-					return nil
-				}
-				addrs, _, e := OpenPkarr(payload, peer, p.KNet, uint64(d.Now().UnixMicro()))
-				if e != "" {
+				addrs, err := FindPkarr(ctx, relay, peer, p.KNets(), nowMs())
+				if err != nil {
 					return nil
 				}
 				return d.Foreign(addrs)

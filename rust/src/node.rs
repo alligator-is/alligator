@@ -14,8 +14,10 @@ use crate::authorizer::{
 };
 use crate::cbor::{decode_value, encode_value};
 use crate::config::{AccessFact, LoadedNode, RootScope, limit, listen_host_port};
+use crate::discover::Clock;
 use crate::identity::{Identity, Profile, create_identity};
 use crate::limits::Limits;
+use crate::node_keys::{NodeKeys, create_node_keys, network_keys};
 use crate::noise::HandshakeConfig;
 use crate::revocations::{
     REVOCATION_POLL, RevocationRootConfig, RevocationStore, create_revocation_store,
@@ -30,6 +32,8 @@ use std::time::Duration;
 pub struct NodeSetup {
     pub identity: Identity,
     pub handshake: HandshakeConfig<'static>,
+    /// The keys of the network and the clock they go by (2.6); the handshake uses the same.
+    pub keys: NodeKeys,
     /// Limits for the listener (9.2).
     pub limits: Limits,
     pub access: Arc<Access>,
@@ -246,6 +250,16 @@ pub(crate) fn write_private(file: &Path, data: &[u8]) -> std::io::Result<()> {
 /// (the handshake needs it `'static`). Known revocations from
 /// `revocations/` go into the authorizer before the first call.
 pub fn node_from_config(n: &LoadedNode, now_ms: i64) -> Result<NodeSetup, String> {
+    let clock = || crate::audit::now_ms().max(0) as u64;
+    node_from_config_with(n, now_ms, Arc::new(clock))
+}
+
+/// [`node_from_config`] whose network keys (2.6) go by `clock` instead of the system clock.
+pub fn node_from_config_with(
+    n: &LoadedNode,
+    now_ms: i64,
+    clock: Clock,
+) -> Result<NodeSetup, String> {
     let c = &n.config;
     let l = |name: &str| limit(&c.limits, name);
     let dir = n.path.parent().map(|p| p.to_path_buf()).unwrap_or_default();
@@ -372,6 +386,7 @@ pub fn node_from_config(n: &LoadedNode, now_ms: i64) -> Result<NodeSetup, String
         }),
     );
     let held = load_held(&held_dir(&n.path)).map_err(|e| e.to_string())?;
+    let keys = create_node_keys(n.ring.clone(), clock);
     let idle = l("idleTimeoutS");
     let handler = l("handlerTimeoutS");
     let mut setup = NodeSetup {
@@ -385,12 +400,14 @@ pub fn node_from_config(n: &LoadedNode, now_ms: i64) -> Result<NodeSetup, String
         handshake: HandshakeConfig {
             profile,
             app_key: Box::leak(c.app_key.clone().into_boxed_str()),
+            net: Some(Box::leak(Box::new(network_keys(&keys)))),
             seed,
             remote: None,
             ephemeral: None,
             keys: None,
             kem_random: None,
         },
+        keys,
         limits: Limits {
             total: l("connections") as usize,
             per_peer: l("connectionsPerPeer") as usize,

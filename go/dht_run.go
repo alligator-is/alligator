@@ -55,6 +55,9 @@ type DHTRunOptions struct {
 	Bootstrap []string
 	// Cache is the path of dht.cache; without it the contacts are lost at the end.
 	Cache string
+	// Contacts are start contacts instead of those of dht.cache: the servers of the same network
+	// under another key (2.6); nil = none.
+	Contacts []DHTCached
 	// Tick is for tests; 0 = DHTTick.
 	Tick time.Duration
 	// Random numbers in [0, 1); nil = math/rand.
@@ -96,7 +99,9 @@ func StartDHTRun(s *DHTService, o DHTRunOptions) *DHTRun {
 	ctx, cancel := context.WithCancel(context.Background())
 	r := &DHTRun{Service: s, Options: o, cancel: cancel, wake: make(chan struct{}, 1), done: make(chan struct{}),
 		state: DHTStarting, schedule: DHTSchedule{}, retry: dhtClock(s), saved: dhtClock(s), asked: dhtClock(s) - DHTRefresh.Milliseconds(), placed: map[uint32]*dhtPlaced{}}
-	if o.Cache != "" {
+	if o.Contacts != nil {
+		r.cached = o.Contacts
+	} else if o.Cache != "" {
 		r.cached = LoadDHTCache(o.Cache, dhtNowMs(s))
 	}
 	tick := o.Tick
@@ -180,7 +185,7 @@ func DHTForgetPeer(r *DHTRun, peer PeerID) bool {
 func DHTKnownPeer(r *DHTRun, peer PeerID) (DHTCached, bool) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	all := append(DHTCacheMerge(dhtContacts(r), r.cached, dhtNowMs(r.Service)), dhtInTable(r, true)...)
+	all := append(dhtStartContacts(r), dhtInTable(r, true)...)
 	for _, p := range r.placed {
 		for _, n := range p.takers {
 			all = append(all, DHTCached{PeerID: n.PeerID, IP: n.IP, Port: n.Port, Seen: p.seq})
@@ -372,7 +377,7 @@ func dhtNobodyAnswers(ctx context.Context, r *DHTRun) {
 func dhtAskStart(ctx context.Context, r *DHTRun) (map[string]bool, bool) {
 	place := func(ip net.IP, port uint16) string { return dhtAddressKey(dhtCanonicalIP(ip), port) }
 	known := map[string]bool{}
-	for _, c := range dhtContacts(r) {
+	for _, c := range dhtInTable(r, false) {
 		known[place(c.IP, c.Port)] = true
 	}
 	var list []DHTAddress
@@ -522,7 +527,17 @@ func dhtQuiet(s *DHTService, b DHTBucket, now int64) bool {
 	return !known || now-at >= DHTRefresh.Milliseconds()
 }
 
-func dhtContacts(r *DHTRun) []DHTCached { return dhtInTable(r, false) }
+// DHTContacts are the contacts in the table and those of dht.cache, as they stand in the file.
+func DHTContacts(r *DHTRun) []DHTCached {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return dhtStartContacts(r)
+}
+
+// dhtStartContacts is DHTContacts; the caller holds r.mu.
+func dhtStartContacts(r *DHTRun) []DHTCached {
+	return DHTCacheMerge(dhtInTable(r, false), r.cached, dhtNowMs(r.Service))
+}
 
 // dhtInTable returns the contacts of the table; spare: the replacements too.
 func dhtInTable(r *DHTRun, spare bool) []DHTCached {
@@ -564,7 +579,7 @@ func dhtDropEnded(r *DHTRun) bool {
 func dhtSave(r *DHTRun) {
 	r.saved = dhtClock(r.Service)
 	dhtDropEnded(r)
-	r.cached = DHTCacheMerge(dhtContacts(r), r.cached, dhtNowMs(r.Service))
+	r.cached = dhtStartContacts(r)
 	if r.Options.Cache != "" {
 		SaveDHTCache(r.Options.Cache, r.cached)
 	}

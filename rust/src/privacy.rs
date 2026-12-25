@@ -4,7 +4,8 @@
 //! the static ML-KEM key in the cache, open connections, redemptions of invitations, its address
 //! record, failed setups and, with the DHT on, its address as contact there (2.4). The operator's
 //! own settings name peers too: own devices (`invites/devices`), the inviting node of own tokens
-//! (`held/<ref>.from`) and node.json. The deletion keeps those and counts them. A new store
+//! (`held/<ref>.from`), the renewals of the `appKey` (`renewals.key`) and node.json. The deletion
+//! keeps those and counts them. A new store
 //! belongs into export and delete (`tests/privacy_stores.rs` reminds of it).
 //!
 //! Same in JS (`privacy.ts`) and Go (`privacy.go`).
@@ -23,6 +24,7 @@ use crate::cbor::{Value, encode_value};
 use crate::config::keep_peer;
 use crate::config_dht::dht_bootstrap_target;
 use crate::connmgr::{Manager, manager_attempts, manager_forget};
+use crate::dht_switch::{node_dht_forget, node_dht_peer};
 use crate::identity::{PeerId, parse_peer_id, peer_id_ed25519};
 use crate::invite_devices::{DEVICE_OP_LOST, OwnDevice, load_invite_devices};
 use crate::lookup::Lookup;
@@ -30,6 +32,7 @@ use crate::manifest::KIND_OUTPUT;
 use crate::multiaddr::{parse_multiaddr, relay_base};
 use crate::node::{NodeSetup, held_dir, load_held_from};
 use crate::pq::{KeyCache, forget_static_key, key_cache_of, peek_static_key};
+use crate::renewals::{renewal_mark, ring_marks};
 use crate::revocations::{RevocationStore, revoked_ids};
 use crate::roots::{parse_root_id_text, root_id_ed25519};
 use crate::rpc::{
@@ -313,12 +316,33 @@ fn manager_of(x: &PrivacyCtx) -> Option<Arc<Manager>> {
     x.admin.manager.get().and_then(Weak::upgrade)
 }
 
+/// The peer in the renewals of the `appKey` (2.6): excluded or taken back since when, and the times
+/// of those it signed.
+fn renewals_of(x: &PrivacyCtx, peer: &[u8]) -> Vec<Value> {
+    let ring = x.invites.keys.ring.lock().unwrap();
+    let who = renewal_mark(peer);
+    let mark = ring_marks(&ring).into_iter().find(|m| m.who == who);
+    let renewals = ring.renewals.iter().map(|r| &r.renewal);
+    let signed = renewals.filter(|r| r.signer == peer);
+    let signed: Vec<Value> = signed.map(|r| int(r.at as i64)).collect();
+    if mark.is_none() && signed.is_empty() {
+        return vec![];
+    }
+    let out = mark.map_or(Value::Null, |m| Value::Bool(m.out));
+    let time = mark.map_or(Value::Null, |m| int(m.at as i64));
+    vec![Value::Map(vec![
+        (text("out"), out),
+        (text("time"), time),
+        (text("signed"), Value::Array(signed)),
+    ])]
+}
+
 /// Access request: `{peer-id, tokens: [* token-bundle], log: [* audit-entry], log-total,
 /// connections: [* peer-info], keys: [* bstr], invites: [* {id, label, time, until}],
 /// devices: [? {root, lost}], reports: [* {to, about, kind}], from: [* {ref, peer, time,
 /// devices, lost}], config: [* {path, value}], records: [? {addresses, time, until}],
-/// attempts: [? {dial, punch, addresses}], revocations, ? dht: [? {address, seen}],
-/// ? dht-verify: [? {until, failed}]}`
+/// attempts: [? {dial, punch, addresses}], renewals: [? {out, time, signed}], revocations,
+/// ? dht: [? {address, seen}], ? dht-verify: [? {until, failed}]}`
 /// (Appendix C, `privacy-export`; invites since PLANUNG EL19, devices to revocations since RF26).
 /// `log` holds the latest entries that fit (`PRIVACY_EXPORT_BYTES`), `log-total` their number in
 /// the log; `admin.privacy.log` sends them all.
@@ -331,8 +355,8 @@ pub fn privacy_export(x: &PrivacyCtx, peer: &[u8]) -> Result<Value, CallError> {
         .map(|k| vec![Value::Bytes(k)])
         .unwrap_or_default();
     // the contact in the DHT: none or one, only with the DHT on
-    let dht = x.admin.dht.get().map(|r| {
-        let known = crate::dht_run::dht_known_peer(r, &me);
+    let dht = x.admin.dht.get().map(|d| {
+        let (known, checks) = node_dht_peer(d, &me);
         let contact = known.map(|c| {
             let at = std::net::SocketAddr::new(c.ip, c.port);
             Value::Map(vec![
@@ -340,7 +364,7 @@ pub fn privacy_export(x: &PrivacyCtx, peer: &[u8]) -> Result<Value, CallError> {
                 (text("seen"), int(c.seen as i64)),
             ])
         });
-        let checks = crate::dht_verify::dht_verify_known(&r.service, &me).map(|k| {
+        let checks = checks.map(|k| {
             let mut failed: Vec<String> = k.failed.iter().map(address_text).collect();
             failed.sort();
             let failed = failed.into_iter().map(Value::Text).collect();
@@ -392,6 +416,7 @@ pub fn privacy_export(x: &PrivacyCtx, peer: &[u8]) -> Result<Value, CallError> {
         (text("config"), Value::Array(settings.config)),
         (text("records"), Value::Array(record.into_iter().collect())),
         (text("attempts"), Value::Array(tried.into_iter().collect())),
+        (text("renewals"), Value::Array(renewals_of(x, peer))),
         (text("revocations"), int(revocations_of(x, &held) as i64)),
     ];
     out.extend(dht.into_iter().flatten());
@@ -409,11 +434,12 @@ pub fn privacy_export(x: &PrivacyCtx, peer: &[u8]) -> Result<Value, CallError> {
 /// invitations (after revoking their tokens, EL19), its address record, its failed setups and
 /// its contact in the DHT go immediately. Until the end of their retention period (13.3), the
 /// audit log entries and the revocations concerning the peer's tokens remain; open connections
-/// remain, but without tokens. Own devices, waiting messages, `.from` of own tokens and node.json
-/// stay too and are only counted: the protection against lost devices and the operator's settings
-/// depend on them (RF26). The own address record stays as well, `$lookup` answers with it.
+/// remain, but without tokens. Own devices, waiting messages, `.from` of own tokens, the renewals of
+/// the `appKey` and node.json stay too and are only counted: the protection against lost devices and
+/// excluded peers and the operator's settings depend on them (RF26). The own address record stays as
+/// well, `$lookup` answers with it.
 /// `{deleted: {tokens, keys, invites, records, attempts, ? dht}, retained: {log, log-until,
-/// revocations, connections, devices, reports, from, config}}`.
+/// revocations, connections, devices, reports, from, config, renewals}}`.
 pub fn privacy_delete(x: &PrivacyCtx, peer: &[u8]) -> Result<Value, CallError> {
     // what stays, before anything goes: an unreadable node.json fails here
     let settings = settings_of(x, peer)?;
@@ -434,8 +460,8 @@ pub fn privacy_delete(x: &PrivacyCtx, peer: &[u8]) -> Result<Value, CallError> {
     let record =
         me != x.invites.peer_id && forget_address_record(&mut x.lookup.book.lock().unwrap(), &me);
     let tried = manager_of(x).is_some_and(|m| manager_forget(&m, &me));
-    let dht = x.admin.dht.get().map(|r| {
-        let known = crate::dht_run::dht_forget_peer(r, &me);
+    let dht = x.admin.dht.get().map(|d| {
+        let known = node_dht_forget(d, &me);
         (text("dht"), int(known.into()))
     });
     let mut gone = vec![
@@ -468,6 +494,7 @@ pub fn privacy_delete(x: &PrivacyCtx, peer: &[u8]) -> Result<Value, CallError> {
                 (text("reports"), int(settings.reports.len() as i64)),
                 (text("from"), int(settings.from.len() as i64)),
                 (text("config"), int(settings.config.len() as i64)),
+                (text("renewals"), int(renewals_of(x, peer).len() as i64)),
             ]),
         ),
     ]))

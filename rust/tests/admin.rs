@@ -127,6 +127,7 @@ async fn dial(n: &Node, seed: &'static [u8; 32], tokens: Vec<TokenBundle>) -> Rp
         ephemeral: None,
         keys: None,
         kem_random: None,
+        net: None,
     };
     let sc = connect_hello(&n.addr, &hs, &hello).await.unwrap();
     serve_rpc(

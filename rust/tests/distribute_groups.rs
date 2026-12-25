@@ -125,6 +125,7 @@ async fn connect(p: &Prov, client: u8, a: Option<Arc<Access>>, code: &str) -> Rp
         ephemeral: None,
         keys: None,
         kem_random: None,
+        net: None,
     };
     let sc = connect_hello(p.n.addresses[0].as_str(), &hs, &hello)
         .await

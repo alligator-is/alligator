@@ -74,7 +74,7 @@ func serve(addr string, cfg alligator.HandshakeConfig, profile alligator.Profile
 	mdnsAt := ""
 	if mdnsFlag != "" && !mdnsOff {
 		a := ln.Addr().(*net.TCPAddr)
-		o := alligator.MDNSServeOptions{KNet: alligator.NetKey(cfg.AppKey), Peer: id.PeerID, TCPPort: uint16(a.Port),
+		o := alligator.MDNSServeOptions{KNets: func() [][]byte { return [][]byte{alligator.NetKey(cfg.AppKey)} }, Peer: id.PeerID, TCPPort: uint16(a.Port),
 			IPs: func() [][]byte { return alligator.LocalIPs(a.IP.String()) }}
 		if mdnsFlag != "multicast" {
 			o.Bind = mdnsFlag
@@ -96,13 +96,13 @@ func serve(addr string, cfg alligator.HandshakeConfig, profile alligator.Profile
 		publish := func() error {
 			nonce := make([]byte, 12)
 			rand.Read(nonce)
-			payload, err := alligator.CreatePkarr(&id, alligator.NetKey(cfg.AppKey), alligator.Announce(rpc.Lookup), uint64(time.Now().UnixMicro()), nonce)
+			name, payload, err := alligator.CreatePkarr(&id, alligator.NetKey(cfg.AppKey), alligator.Announce(rpc.Lookup), uint64(time.Now().UnixMicro()), nonce)
 			if err != nil {
 				return err
 			}
 			for _, r := range relays {
 				ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-				err := alligator.PublishPkarr(ctx, r, id.PeerID, payload)
+				err := alligator.PublishPkarr(ctx, r, name, payload)
 				cancel()
 				if err != nil {
 					return err

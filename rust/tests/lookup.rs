@@ -93,6 +93,7 @@ async fn start_node(seed: &'static [u8; 32], announce: &[&str]) -> Node {
             ephemeral: None,
             keys: None,
             kem_random: None,
+            net: None,
         },
         accept: AcceptOptions {
             timeout: Duration::from_secs(10),
@@ -123,6 +124,7 @@ async fn dial(seed: &'static [u8; 32], to: &Node, lookup: Option<Arc<Lookup>>) -
         ephemeral: None,
         keys: None,
         kem_random: None,
+        net: None,
     };
     let svc = create_service(vec![]).unwrap();
     let hello = Hello {

@@ -130,6 +130,22 @@ pub const PRIVACY: &[(&str, &str, &str)] = &[
         "so lange wie das Token",
         "as long as the token",
     ),
+    (
+        "privacy.renewals",
+        "Ausschlüsse aus dem Netz",
+        "exclusions from the network",
+    ),
+    (
+        "privacy.renewals.what",
+        "wer ausgeschlossen oder wieder zugelassen ist, nur als Hash der Peer-ID, mit Zeit; dazu Peer-ID oder Root-ID dessen, der den Netzschlüssel erneuert hat",
+        "who is excluded or taken back, only as a hash of the peer ID, with the time, and the peer ID or root ID of who renewed the network key",
+    ),
+    ("privacy.renewals.where", "renewals.key", "renewals.key"),
+    (
+        "privacy.renewals.keep",
+        "365 Tage, danach bis zum nächsten neuen Netzschlüssel",
+        "365 days, then until the next new network key",
+    ),
     ("privacy.settings", "Einstellungen", "settings"),
     (
         "privacy.settings.what",
@@ -364,8 +380,8 @@ pub const PRIVACY: &[(&str, &str, &str)] = &[
     ("privacy.to.pkarr", "pkarr-Relays", "pkarr relays"),
     (
         "privacy.to.pkarr.what",
-        "speichern die Adressen dieses Knotens, verschlüsselt, und sehen, wer nach welchem Schlüssel fragt",
-        "store the addresses of this node, encrypted, and see who asks for which key",
+        "speichern die Adressen dieses Knotens, verschlüsselt und unter einem Namen, der täglich wechselt, und sehen die IP-Adressen von allen, die fragen",
+        "store the addresses of this node, encrypted and under a name that changes every day, and see the IP addresses of everybody who asks",
     ),
     (
         "privacy.to.dht",

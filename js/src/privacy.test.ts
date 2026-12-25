@@ -85,7 +85,7 @@ test("admin.privacy.export and .delete (13.4)", async (t) => {
 
 	// Access
 	const e = (await invokeName(adm, "admin.privacy.export", [peerOf(5)])) as { [k: string]: Value };
-	assert.deepEqual(Object.keys(e).sort(), ["attempts", "config", "connections", "devices", "from", "invites", "keys", "log", "log-total", "peer-id", "records", "reports", "revocations", "tokens"]);
+	assert.deepEqual(Object.keys(e).sort(), ["attempts", "config", "connections", "devices", "from", "invites", "keys", "log", "log-total", "peer-id", "records", "renewals", "reports", "revocations", "tokens"]);
 	const refs = [tx, ty].map((b) => toHex(tokenRef(b.token))).sort();
 	assert.deepEqual((e.tokens as Value[][]).map((b) => toHex(tokenRef(b[0] as Uint8Array))), refs);
 	const log = e.log as Value[][];

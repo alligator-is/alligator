@@ -69,10 +69,11 @@ export function inviteFrom(c: RpcConn): string | undefined {
 
 /**
  * The source whose limits a guest of this relay counts for (12.3, RF2), if the method is open to
- * guests; same key as for the brake of `$invite`, undefined over the local transport.
+ * guests; same key as for the brake of `$invite`, undefined over the local transport. Who still
+ * comes with a replaced `appKey` is no guest (2.6).
  */
 export function guestFrom(c: RpcConn, method: number): string | undefined {
-	return c.access && c.peer && c.service.handlers.get(method)?.guests ? inviteFrom(c) : undefined;
+	return c.access && c.peer && c.service.handlers.get(method)?.guests && !c.sc.oldKey ? inviteFrom(c) : undefined;
 }
 
 /** The right of a peer to a method: `busy` when the check ended for lack of time (8.5, PLANUNG HL1). */

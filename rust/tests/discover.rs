@@ -777,6 +777,7 @@ async fn local_connection_stays_next_to_network_one() {
         ephemeral: None,
         keys: None,
         kem_random: None,
+        net: None,
     };
     let hello = Hello {
         features: 1,

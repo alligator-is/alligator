@@ -85,7 +85,7 @@ async function network(t: TestContext, n: number): Promise<{ nodes: Fake[]; boot
 /** A client with its loop. A set `clock` must go on, or the requests per second never end. */
 async function client(t: TestContext, id: Identity, bootstrap: string[], o: { addrs?: string[]; now?: () => number; clock?: () => number; cache?: string } = {}): Promise<MainlineRun> {
 	const service = await startMainline({ ips: ["127.0.0.1"], port: null, timeoutMs: 300, ...(o.now ? { now: o.now } : {}), ...(o.clock ? { clock: o.clock } : {}) });
-	const r = startMainlineRun(service, { identity: id, kNet, bootstrap, addrs: () => (o.addrs ?? []).map(parseMultiaddr), tickMs: 50, random: () => 0.5, ...(o.cache ? { cache: o.cache } : {}) });
+	const r = startMainlineRun(service, { identity: id, kNets: () => [kNet], bootstrap, addrs: () => (o.addrs ?? []).map(parseMultiaddr), tickMs: 50, random: () => 0.5, ...(o.cache ? { cache: o.cache } : {}) });
 	t.after(() => closeMainlineRun(r));
 	return r;
 }
@@ -100,15 +100,15 @@ test("one publishes, another finds it only with the peer ID; every search shows 
 	const net = await network(t, 12);
 	const now = noon();
 	const a = await client(t, identity(1), net.bootstrap, { addrs: [ADDR], now: () => now });
-	await until("published", () => a.published > 0);
-	assert.equal(a.published, 8);
+	await until("published", () => a.names[0]!?.published > 0);
+	assert.equal(a.names[0]?.published, 8);
 	assert.equal(mainlineRunStatus(a).state, "ready");
 	const b = await client(t, identity(2), net.bootstrap, { now: () => now });
 	await until("ready", () => b.state === "ready");
 	assert.deepEqual(texts(await mainlineLookup(b.service, kNet, identity(1).peerId)), [ADDR]);
 	assert.equal(await mainlineLookup(b.service, kNet, identity(3).peerId), null);
 	assert.equal(await mainlineLookup(b.service, netKey("another"), identity(1).peerId), null);
-	assert.equal(b.published, 0, "without an address nothing goes out");
+	assert.equal(b.names[0]!.published, 0, "without an address nothing goes out");
 	const asked = net.nodes.flatMap((n) => n.asked);
 	assert.ok(asked.every((x) => x.ro === 1), "every request says that the node only asks");
 	const ids = (q: string) => new Set(asked.filter((x) => x.q === q).map((x) => x.id)).size;
@@ -121,7 +121,7 @@ test("nodes that lie change nothing: one honest one of eight is enough", async (
 	const peer = identity(1);
 	const now = noon();
 	const a = await client(t, peer, net.bootstrap, { addrs: [ADDR], now: () => now });
-	await until("published", () => a.published === 8);
+	await until("published", () => a.names[0]?.published === 8);
 	const other = createMainlineEntry(identity(9), kNet, [parseMultiaddr("/ip4/198.51.100.1/tcp/1")], now * 1000 + 1, Math.floor(now / 86_400_000), new Uint8Array(12));
 	const lies: ((r: Dict) => Dict | Uint8Array | undefined)[] = [
 		(r) => new Map(r).set("sig", new Uint8Array(64)),
@@ -176,13 +176,13 @@ test("an entry goes out again with new addresses and after an hour, that of tomo
 	assert.ok(seqs(today).every((x) => x === first), "nothing before it is due");
 	addrs.push("/ip4/203.0.113.7/tcp/4101");
 	// The next time is set only after the last answer; a clock moved before that would put it off by an hour.
-	await until("new addresses", () => seqs(today).every((x) => x > first) && a.schedule.get(today)!.due > start + passed());
+	await until("new addresses", () => seqs(today).every((x) => x > first) && a.names[0]!.schedule.get(today)!.due > start + passed());
 	const second = Math.max(...seqs(today));
 	ahead = 3_600_000;
 	await until("an hour later", () => seqs(today).every((x) => x > second));
 	assert.equal(seqs(today + 1).length, 0);
 	ahead = midnight - start - 600_000;
-	await until("the time for tomorrow drawn", () => a.schedule.has(today + 1));
+	await until("the time for tomorrow drawn", () => a.names[0]!.schedule.has(today + 1));
 	assert.equal(seqs(today + 1).length, 0);
 	ahead = midnight - start - 200_000;
 	await until("tomorrow", () => seqs(today + 1).length === 8);
@@ -191,15 +191,44 @@ test("an entry goes out again with new addresses and after an hour, that of tomo
 	assert.deepEqual(texts(await mainlineLookup(b.service, kNet, identity(1).peerId)), addrs);
 });
 
+test("before a switch of the network key the entry goes out under both, after it only under the new one (2.6)", async (t) => {
+	const net = await network(t, 8);
+	const next = netKey("two");
+	let kNets = [kNet];
+	const now = noon();
+	let ahead = 0;
+	const service = await startMainline({ ips: ["127.0.0.1"], port: null, timeoutMs: 300, now: () => now + ahead });
+	const a = startMainlineRun(service, { identity: identity(1), kNets: () => kNets, bootstrap: net.bootstrap, addrs: () => [parseMultiaddr(ADDR)], tickMs: 50, random: () => 0.5 });
+	t.after(() => closeMainlineRun(a));
+	const b = await client(t, identity(2), net.bootstrap, { now: () => now });
+	const find = async (k: Uint8Array) => {
+		const r = await mainlineLookup(b.service, k, identity(1).peerId);
+		return r && texts(r);
+	};
+	await until("published", () => a.names[0]?.published === 8 && b.state === "ready");
+	assert.equal(await find(next), null);
+	kNets = [kNet, next];
+	await until("under both", () => a.names[1]?.published === 8);
+	assert.deepEqual([await find(kNet), await find(next)], [[ADDR], [ADDR]]);
+	assert.equal(mainlineRunStatus(a).published, 8);
+	kNets = [next];
+	await until("only the new one", () => a.names.length === 1);
+	const puts = () => net.nodes.flatMap((n) => n.asked).filter((x) => x.q === "put").length;
+	const before = puts();
+	ahead = 3_700_000;
+	await until("an hour later", () => puts() === before + 8);
+	assert.deepEqual(a.names.map((n) => [n.kNet, n.published]), [[next, 8]]);
+});
+
 test("after a restart with a clock that is behind, seq still grows", async (t) => {
 	const net = await network(t, 8);
 	const now = noon();
 	const a = await client(t, identity(1), net.bootstrap, { addrs: [ADDR], now: () => now });
-	await until("published", () => a.published === 8);
+	await until("published", () => a.names[0]?.published === 8);
 	await closeMainlineRun(a);
 	const b = await client(t, identity(1), net.bootstrap, { addrs: ["/ip4/203.0.113.8/tcp/1"], now: () => now - 60_000 });
-	await until("published again", () => b.published === 8);
-	assert.deepEqual([...b.seqs.values()], [now * 1000 + 1]);
+	await until("published again", () => b.names[0]?.published === 8);
+	assert.deepEqual([...b.names[0]!.seqs.values()], [now * 1000 + 1]);
 });
 
 test("without answers the node is alone, asks later and later, and comes back; mainline.cache is enough for a start", async (t) => {
@@ -209,7 +238,7 @@ test("without answers the node is alone, asks later and later, and comes back; m
 	const net = await network(t, 8);
 	let ahead = 0;
 	const a = await client(t, identity(1), net.bootstrap, { addrs: [ADDR], cache, clock: () => monotonicNow() + ahead });
-	await until("published", () => a.published === 8);
+	await until("published", () => a.names[0]?.published === 8);
 	for (const n of net.nodes) n.answer = () => undefined;
 	assert.equal(await mainlineLookup(a.service, kNet, identity(3).peerId), null);
 	await until("alone", () => a.state === "alone" && a.fails === 1);
@@ -360,9 +389,9 @@ test("on loopback no packet goes to another address, whoever names it", async (t
 		to.add(ip);
 		if (ip === "127.0.0.1") send(b, port, ip, done);
 	}) as Socket["send"];
-	const r = startMainlineRun(service, { identity: identity(1), kNet, bootstrap: ["203.0.113.9:6881", ...net.bootstrap], addrs: () => [parseMultiaddr(ADDR)], tickMs: 50, cache });
+	const r = startMainlineRun(service, { identity: identity(1), kNets: () => [kNet], bootstrap: ["203.0.113.9:6881", ...net.bootstrap], addrs: () => [parseMultiaddr(ADDR)], tickMs: 50, cache });
 	t.after(() => closeMainlineRun(r));
-	await until("published", () => r.published === 3);
+	await until("published", () => r.names[0]?.published === 3);
 	assert.deepEqual([...to], ["127.0.0.1"]);
 });
 
@@ -373,14 +402,14 @@ test("addresses that fit into no entry: no search, the status says why, and othe
 	assert.equal(mainlineFits(identity(1).peerId, kNet, addrs.map(parseMultiaddr)), false);
 	assert.equal(mainlineFits(identity(1).peerId, kNet, [ADDR, ADDR].map(parseMultiaddr)), true);
 	const service = await startMainline({ ips: ["127.0.0.1"], port: null, timeoutMs: 300 });
-	const r = startMainlineRun(service, { identity: identity(1), kNet, bootstrap: net.bootstrap, addrs: () => addrs.map(parseMultiaddr), tickMs: 20, random: () => 0 });
+	const r = startMainlineRun(service, { identity: identity(1), kNets: () => [kNet], bootstrap: net.bootstrap, addrs: () => addrs.map(parseMultiaddr), tickMs: 20, random: () => 0 });
 	t.after(() => closeMainlineRun(r));
 	await until("ready", () => r.state === "ready");
 	await wait(300);
 	assert.equal(net.nodes.flatMap((n) => n.asked).filter((x) => x.q === "get").length, 0);
 	assert.deepEqual({ ...mainlineRunStatus(r), contacts: 0 }, { state: "ready", contacts: 0, published: 0, tooLarge: true });
 	addrs = [ADDR];
-	await until("published", () => r.published === 8);
+	await until("published", () => r.names[0]?.published === 8);
 	assert.equal(mainlineRunStatus(r).tooLarge, false);
 });
 

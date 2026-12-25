@@ -62,6 +62,7 @@ async fn start_server(keys: Arc<KeyCache>, profile: Profile) -> Server {
                     ephemeral: None,
                     keys: Some(&keys),
                     kem_random: None,
+                    net: None,
                 };
                 if let Ok(c) = accept_hello(stream, &cfg, &opts(), &hello(0), |_| Ok(())).await {
                     tx.send(c).ok();
@@ -118,6 +119,7 @@ fn client_cfg<'a>(remote: &'a PeerId, keys: &'a KeyCache) -> HandshakeConfig<'a>
         ephemeral: None,
         keys: Some(keys),
         kem_random: None,
+        net: None,
     }
 }
 
@@ -315,6 +317,7 @@ async fn vectors() {
             ephemeral: Some(&ie),
             keys: Some(&keys),
             kem_random: Some(&ik),
+            net: None,
         };
         let r = connect_hello_once(addr.as_str(), &cfg, &local, false).await;
         assert_eq!(fake.await.unwrap(), m1, "{name}: message 1");
@@ -362,6 +365,7 @@ async fn vectors() {
             ephemeral: Some(&re),
             keys: Some(&rkeys),
             kem_random: Some(&rk),
+            net: None,
         };
         let own = Hello {
             features: 0,

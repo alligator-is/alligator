@@ -7,7 +7,8 @@
  *   const service = createService([...methods, ...adminMethods(admin)]);
  *   serveNode(service, { …, onConn: (c) => trackConn(admin, c, "in") });
  */
-import { dhtRunStatus, type DhtRun } from "./dht-run.ts";
+import { dhtRunStatus } from "./dht-run.ts";
+import { activeDht, type NodeDht } from "./dht-switch.ts";
 import { mainlineStatus, type NodeMainline } from "./mainline-node.ts";
 import { isRelayed } from "./relay.ts";
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
@@ -71,9 +72,9 @@ export type AdminState = {
 	/** Is the peer in `connect.keep` (PLANUNG VM18, `keep` in admin.peers)? */
 	kept?: (peer: Uint8Array) => boolean;
 	/** The own DHT, only with `"dht"` on (PLANUNG DH19). */
-	dht?: DhtRun;
-	/** `appKey` is short enough to guess (`isWeakAppKey`), in admin.status next to the DHT (PLANUNG AK8). */
-	weakKey?: boolean;
+	dht?: NodeDht;
+	/** The `appKey` that applies is short enough to guess (`isWeakAppKey`), in admin.status next to the DHT (PLANUNG AK8). */
+	weakKey?: () => boolean;
 	/** The Mainline DHT, only with `"mainline"` on (DH24). */
 	mainline?: NodeMainline;
 	/** The connection manager of a running node: its failed attempts per peer (13.4). */
@@ -142,7 +143,7 @@ export function adminStatus(s: AdminState): Value {
 		addresses: addrTexts(s.reach.addrs),
 		...(s.groups ? { groups: s.groups() } : {}),
 		...(s.keep ? { keep: s.keep() } : {}),
-		...(s.dht ? { dht: { ...dhtRunStatus(s.dht), "weak-key": s.weakKey ?? false } } : {}),
+		...(s.dht ? { dht: { ...dhtRunStatus(activeDht(s.dht)), "weak-key": s.weakKey?.() ?? false } } : {}),
 		...(s.mainline ? { mainline: mainlineValue(s.mainline) } : {}),
 	};
 }
@@ -253,6 +254,7 @@ const PRIVACY_EXPORT = struct({
 	config: listOf(struct({ path: STR, value: STR })),
 	records: listOf(struct({ addresses: listOf(STR), time: UINT, until: UINT })),
 	attempts: listOf(struct({ dial: UINT, punch: UINT, addresses: listOf(STR) })),
+	renewals: listOf(struct({ out: orNull({ t: "bool" }), time: orNull(UINT), signed: listOf(UINT) })),
 	revocations: UINT,
 	dht: { ...listOf(struct({ address: STR, seen: UINT })), opt: true },
 	"dht-verify": { ...listOf(struct({ until: orNull(UINT), failed: listOf(STR) })), opt: true },
@@ -260,7 +262,7 @@ const PRIVACY_EXPORT = struct({
 /** Result of admin.privacy.delete (`privacy-delete`, Appendix C). */
 const PRIVACY_DELETE = struct({
 	deleted: struct({ tokens: UINT, keys: UINT, invites: UINT, records: UINT, attempts: UINT, dht: { t: "uint", opt: true } }),
-	retained: struct({ log: UINT, "log-until": orNull(UINT), revocations: UINT, connections: UINT, devices: UINT, reports: UINT, from: UINT, config: UINT }),
+	retained: struct({ log: UINT, "log-until": orNull(UINT), revocations: UINT, connections: UINT, devices: UINT, reports: UINT, from: UINT, config: UINT, renewals: UINT }),
 });
 
 /**

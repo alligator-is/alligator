@@ -19,6 +19,7 @@ fn hs<'a>(seed: &'a [u8; 32], remote: Option<&'a PeerId>) -> HandshakeConfig<'a>
         ephemeral: None,
         keys: None,
         kem_random: None,
+        net: None,
     }
 }
 

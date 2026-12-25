@@ -87,10 +87,10 @@ pub struct AdminState {
     /// The kept peers and their state, only with `connect.keep` (VM18, in admin.status).
     pub keep: Mutex<Option<KeepFn>>,
     /// The own DHT, only with `"dht"` on, set once it runs (PLANUNG DH19).
-    pub dht: OnceLock<Arc<crate::dht_run::DhtRun>>,
-    /// `appKey` is short enough to guess (`is_weak_app_key`), in admin.status next to the DHT
-    /// (PLANUNG AK8).
-    pub weak_key: OnceLock<bool>,
+    pub dht: OnceLock<Arc<crate::dht_switch::NodeDht>>,
+    /// The `appKey` that applies is short enough to guess (`is_weak_app_key`), in admin.status next
+    /// to the DHT (PLANUNG AK8).
+    pub weak_key: OnceLock<crate::mainline_node::WeakKey>,
     /// The Mainline DHT, only with `"mainline"` on, set once it runs (DH24).
     pub mainline: OnceLock<Arc<crate::mainline_node::NodeMainline>>,
     /// The connection manager of a running node, for `admin.privacy.*`.
@@ -277,9 +277,10 @@ pub fn admin_status(s: &AdminState) -> Value {
                 Value::Array(k.iter().map(kept_value).collect()),
             )
         }))
-        .chain((s.dht.get()).map(|r| {
-            let weak = s.weak_key.get().copied().unwrap_or(false);
-            (text("dht"), dht_value(r, weak))
+        .chain((s.dht.get()).map(|d| {
+            let weak = s.weak_key.get().is_some_and(|weak| weak());
+            let r = crate::dht_switch::active_dht(d);
+            (text("dht"), dht_value(&r, weak))
         }))
         .chain((s.mainline.get()).map(|m| (text("mainline"), mainline_value(m))))
         .collect(),

@@ -207,6 +207,7 @@ async fn export_and_deletion() {
             ephemeral: None,
             keys: None,
             kem_random: None,
+            net: None,
         };
         let sc = connect_hello(&addr, &hs, &hello).await.unwrap();
         serve_rpc(
@@ -251,6 +252,7 @@ async fn export_and_deletion() {
             "log-total",
             "peer-id",
             "records",
+            "renewals",
             "reports",
             "revocations",
             "tokens"

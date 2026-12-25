@@ -23,16 +23,22 @@ use crate::connmgr::{
     manager_close_wait, manager_drain, manager_say_goaway, manager_set_dial, new_manager,
 };
 use crate::connmgr_keep::{keep_admin, manager_keep_all};
+use crate::dht_switch::{
+    NodeDht, active_dht, close_node_dht, dht_runs, dht_services, node_dht_ended,
+};
 use crate::hello::Hello;
 use crate::identity::{PeerId, peer_id_text};
+use crate::key_watch::{KeyWatch, key_watch_ended, stop_key_watch};
 use crate::limits::{NodeConfig, serve_listener_shared, start_node};
 use crate::local::{config_local_path, local_fault, serve_local};
 use crate::lookup::announce;
-use crate::mdns::{MdnsResponder, MdnsServeOptions, close_mdns, local_ips, net_key, serve_mdns};
-use crate::node::{node_from_config, node_rpc_config};
+use crate::mdns::{MdnsResponder, MdnsServeOptions, NetKeys, close_mdns, local_ips, serve_mdns};
+use crate::node::{node_from_config, node_from_config_with, node_rpc_config};
+use crate::node_keys::{SWITCH_AHEAD_MS, SWITCH_CLOCK_MS, active_key, announce_keys};
 use crate::pool::pool_all;
 use crate::privacy::{ADMIN_PRIVACY_IDS, admin_privacy_methods};
 use crate::rpc::{HandlerErrorHook, RpcConfig, RpcConn, ServiceMethod, create_service_with};
+use crate::run_keys::{close_excluded, meet, meet_all, watch_keys};
 use crate::transport::AcceptOptions;
 
 /// What `run_node` adds to the configuration.
@@ -75,6 +81,8 @@ pub struct RunOptions {
     pub on_net_change: Option<crate::netchange::OnNetChange>,
     /// Tests only: other times of the own DHT; its clock is `now`.
     pub dht_test: crate::dht_node::DhtTest,
+    /// Tests only: look at `renewals.key` this often instead of every 10 s; its clock is `now`.
+    pub key_tick: Option<std::time::Duration>,
     /// Tests only: other times of the Mainline DHT; its clock is `now`.
     pub mainline_test: crate::mainline_node::MainlineTest,
 }
@@ -121,7 +129,9 @@ pub struct RunningNode {
     pub dht_port_taken: Option<u16>,
     tasks: Vec<JoinHandle<()>>,
     mdns: Option<MdnsResponder>,
-    dht: Option<Arc<crate::dht_run::DhtRun>>,
+    dht: Option<Arc<NodeDht>>,
+    /// looks at `renewals.key` (2.6)
+    keys: Option<Arc<KeyWatch>>,
     pub(crate) mainline: Option<Arc<crate::mainline_node::NodeMainline>>,
     mgr: Arc<Manager>,
     /// `limits.closeWaitS`
@@ -251,13 +261,6 @@ async fn dial_parts(
     Ok(adopt(p, sc))
 }
 
-/// A server of the DHT among the connected peers is a start contact (2.4), once the own one runs.
-fn meet(admin: &crate::admin::AdminState, conn: &RpcConn) {
-    if let Some(r) = admin.dht.get() {
-        tokio::spawn(crate::dht_node::dht_meet_conn(r.clone(), conn.clone()));
-    }
-}
-
 /// A new own connection: serves the node's functions, goes into the pool and shows in
 /// `admin.peers` as `out`.
 pub(crate) fn adopt(p: &crate::punch::NodeParts, sc: crate::transport::SecureConn) -> RpcConn {
@@ -283,6 +286,7 @@ pub(crate) fn adopt_idle(
         });
     }
     track_conn(&p.admin, &conn, "out");
+    close_excluded(&p.setup.keys, &conn);
     crate::connmgr::manager_add(&p.mgr, &conn);
     meet(&p.admin, &conn);
     // the manifest is needed anyway; the first message has gone out with `manager_add` (VM21, 5.2)
@@ -327,13 +331,14 @@ pub async fn node_call(
 /// 10 s; `None`: not found. Fails if `"dht"` is off in node.json. To connect you do not need it:
 /// `node_connect` asks the DHT by itself.
 pub async fn node_dht_lookup(n: &RunningNode, peer: &PeerId) -> Result<Option<Vec<u8>>, String> {
-    let r = n.dht.as_ref().ok_or("\"dht\" is off in node.json")?;
-    Ok(crate::dht_lookup::dht_lookup(&r.service, peer, None).await)
+    let d = n.dht.as_ref().ok_or("\"dht\" is off in node.json")?;
+    Ok(crate::dht_lookup::dht_lookup(&active_dht(d).service, peer, None).await)
 }
 
 /// State of the own DHT as in `admin.status` (2.4); `None`: `"dht"` is off in node.json.
 pub fn node_dht_status(n: &RunningNode) -> Option<crate::dht_run::DhtRunStatus> {
-    n.dht.as_deref().map(crate::dht_run::dht_run_status)
+    let active = n.dht.as_deref().map(active_dht)?;
+    Some(crate::dht_run::dht_run_status(&active))
 }
 
 /// Takes a signed address record (2), e.g. one the application got from another node, into
@@ -405,7 +410,10 @@ pub async fn run_node(path: &Path, opts: RunOptions) -> Result<RunningNode, Stri
         true => c.metadata as u64 | crate::hello::FEATURE_GUESTS,
         false => c.metadata as u64,
     };
-    let setup = Arc::new(node_from_config(&loaded, now_ms())?);
+    let setup = Arc::new(match &opts.now {
+        Some(now) => node_from_config_with(&loaded, now_ms(), now.clone())?,
+        None => node_from_config(&loaded, now_ms())?,
+    });
     let id = &setup.identity;
     if let Some(on) = opts.on_invite.clone() {
         // the hook decides each new waiting redemption; without an answer it is declined
@@ -548,9 +556,10 @@ pub async fn run_node(path: &Path, opts: RunOptions) -> Result<RunningNode, Stri
         dials_per_ip,
         Arc::new(crate::clock::monotonic_now),
     );
+    let of = run.clone();
     let join = crate::dht_join::node_dht_join(
         setup.access.clone(),
-        run.clone(),
+        Arc::new(move || of().map(|d| dht_services(&d)).unwrap_or_default()),
         parts_cell.clone(),
         check_limits.clone(),
     );
@@ -620,6 +629,7 @@ pub async fn run_node(path: &Path, opts: RunOptions) -> Result<RunningNode, Stri
         let (admin, mgr, setup) = (admin.clone(), mgr.clone(), setup.clone());
         Arc::new(move |conn: RpcConn| {
             track_conn(&admin, &conn, "in");
+            close_excluded(&setup.keys, &conn);
             manager_add(&mgr, &conn);
             sync_soon(setup.clone(), mgr.clone());
             meet(&admin, &conn);
@@ -651,6 +661,7 @@ pub async fn run_node(path: &Path, opts: RunOptions) -> Result<RunningNode, Stri
         dht_port_taken: None,
         mdns: None,
         dht: None,
+        keys: None,
         mainline: None,
         mgr: mgr.clone(),
         close_wait: std::time::Duration::from_secs(
@@ -827,9 +838,18 @@ pub async fn run_node(path: &Path, opts: RunOptions) -> Result<RunningNode, Stri
         });
         // own DHT (2.3, 2.4): with "dht": false no UDP socket; weak, the admin state holds it
         let (a, lookup) = (Arc::downgrade(&admin), setup.lookup.clone());
+        // under which keys the node shows itself, around a switch under both (2.6)
+        let k_nets = |keep: u64, ahead: u64| -> NetKeys {
+            let keys = setup.keys.clone();
+            Arc::new(move || announce_keys(&keys, keep, ahead))
+        };
+        let keys = setup.keys.clone();
+        let weak_key: crate::mainline_node::WeakKey =
+            Arc::new(move || crate::config_mainline::is_weak_app_key(&active_key(&keys)));
         let dht = crate::dht_node::NodeDhtOptions {
             path,
             announce: Arc::new(move || announce(&lookup)),
+            k_nets: k_nets(SWITCH_CLOCK_MS, SWITCH_AHEAD_MS),
             reach: Arc::new(move || {
                 let unknown = crate::reach::REACH_UNKNOWN;
                 a.upgrade().map_or(unknown, |a| a.reach.lock().unwrap().0)
@@ -841,25 +861,32 @@ pub async fn run_node(path: &Path, opts: RunOptions) -> Result<RunningNode, Stri
         };
         n.dht = crate::dht_node::start_node_dht(&c, id, &bound, &ips, dht)?;
         let mut udp = Vec::new();
-        if let Some(r) = &n.dht {
-            let d = &r.service;
-            (n.dht_port, n.dht_port_taken) = (Some(d.port), d.port_taken);
+        if let Some(d) = &n.dht {
+            // the port is the same under every key
+            let s = active_dht(d).service.clone();
+            (n.dht_port, n.dht_port_taken) = (Some(s.port), s.port_taken);
             n.discovery.push("dht".into());
             // forwarded like the TCP port (PLANUNG DU11)
             if c.dht.mode != "client" && (!ports.is_empty() || bound.is_empty()) {
-                udp.push(d.port);
+                udp.push(s.port);
             }
-            let _ = admin.dht.set(r.clone());
-            let weak = crate::config_mainline::is_weak_app_key(&c.app_key);
-            let _ = admin.weak_key.set(weak);
-            let conns = admin.conns.lock().unwrap();
-            conns.conns.iter().for_each(|x| meet(&admin, &x.conn));
+            let _ = admin.dht.set(d.clone());
+            let _ = admin.weak_key.set(weak_key.clone());
+            let a = Arc::downgrade(&admin);
+            let _ = d.started.set(Box::new(move |r| {
+                if let Some(a) = a.upgrade() {
+                    meet_all(&a, r);
+                }
+            }));
+            dht_runs(d).iter().for_each(|r| meet_all(&admin, r));
         }
         // Mainline DHT (2.5): with "mainline": false no UDP socket and no DNS question
         let lookup = setup.lookup.clone();
         let mainline = crate::mainline_node::NodeMainlineOptions {
             path,
             announce: Arc::new(move || announce(&lookup)),
+            k_nets: k_nets(0, SWITCH_AHEAD_MS),
+            weak_key,
             now: opts.now.clone(),
             random: random.clone(),
             test: opts.mainline_test,
@@ -896,11 +923,12 @@ pub async fn run_node(path: &Path, opts: RunOptions) -> Result<RunningNode, Stri
         if let (true, Some(bound)) = (c.mdns.answer, first) {
             let ip = bound.ip().to_string();
             let r = serve_mdns(MdnsServeOptions {
-                k_net: net_key(&c.app_key),
+                k_nets: k_nets(SWITCH_CLOCK_MS, SWITCH_CLOCK_MS),
                 peer: id.peer_id.clone(),
                 tcp_port: bound.port(),
                 ips: Arc::new(move || local_ips(&ip)),
                 bind: mdns_bind,
+                now: Some(setup.keys.now.clone()),
             })
             .await
             .map_err(|e| format!("mDNS: {e}"))?;
@@ -910,15 +938,15 @@ pub async fn run_node(path: &Path, opts: RunOptions) -> Result<RunningNode, Stri
         }
         let mut pkarr = None;
         if !c.pkarr.is_empty() {
-            let k_net = net_key(&c.app_key);
-            let (task, again) =
-                crate::run_reach::start_pkarr(setup.clone(), c.pkarr.clone(), k_net)
-                    .await
-                    .map_err(|e| format!("pkarr: {e}"))?;
+            let (task, again) = crate::run_reach::start_pkarr(setup.clone(), c.pkarr.clone())
+                .await
+                .map_err(|e| format!("pkarr: {e}"))?;
             n.tasks.push(task);
             pkarr = Some(again);
             n.discovery.push("pkarr".into());
         }
+        let watch = watch_keys(&setup.keys, &admin, path, pkarr.clone(), opts.key_tick);
+        n.keys = Some(watch);
         // network change (VM14): interfaces every 30 s, without traffic; what is off stays
         // quiet. Every connection the manager gets goes to the watch.
         let net_parts = crate::netchange::NetParts {
@@ -969,6 +997,9 @@ pub fn close_node(n: &RunningNode) {
     if let Some(m) = &n.mdns {
         close_mdns(m);
     }
+    if let Some(w) = &n.keys {
+        stop_key_watch(w);
+    }
     let mut closing = n.closing.lock().unwrap();
     if closing.as_ref().is_some_and(|t| !t.is_finished()) {
         return;
@@ -977,7 +1008,7 @@ pub fn close_node(n: &RunningNode) {
     // only then: until here the handlers may still look for other nodes
     let end = move |wait| {
         if let Some(d) = &dht {
-            crate::dht_run::close_dht_run(d);
+            close_node_dht(d);
         }
         if let Some(m) = &mainline {
             crate::mainline_run::close_mainline_run(&m.run);
@@ -1009,7 +1040,8 @@ pub async fn stop_node(n: &RunningNode) {
     // ended tasks let go of their sockets a moment later (ML14)
     let ended = || {
         n.tasks.iter().all(|t| t.is_finished())
-            && (n.dht.as_ref()).is_none_or(|d| crate::dht_service::dht_ended(&d.service))
+            && n.keys.as_deref().is_none_or(key_watch_ended)
+            && n.dht.as_deref().is_none_or(node_dht_ended)
             && (n.mainline.as_ref())
                 .is_none_or(|m| crate::mainline_service::mainline_ended(&m.run.service))
     };

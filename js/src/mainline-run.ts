@@ -30,7 +30,8 @@ export const MAINLINE_DNS_MS = 5000;
 
 export type MainlineRunOptions = {
 	identity: Identity;
-	kNet: Uint8Array;
+	/** Network keys under which the node publishes: the one that applies, before a switch also the next (2.6). */
+	kNets: () => Uint8Array[];
 	/** Addresses to publish, asked at every tick; empty: nothing goes out. */
 	addrs: () => Uint8Array[];
 	/** `"bootstrap"` from node.json, `host:port`. */
@@ -43,16 +44,16 @@ export type MainlineRunOptions = {
 	random?: () => number;
 };
 
+/** What goes out under one network key: `published` nodes took the last entry, `seqs` is its `seq` per day. */
+export type MainlineName = { kNet: Uint8Array; schedule: DhtSchedule; published: number; seqs: Map<number, number> };
+
 /** The Mainline DHT of a running node; `closeMainlineRun` ends it. */
 export type MainlineRun = {
 	service: MainlineService;
 	options: MainlineRunOptions;
 	state: DhtState;
-	schedule: DhtSchedule;
-	/** Nodes that took the last entry. */
-	published: number;
-	/** `seq` of the last own entry per day. */
-	seqs: Map<number, number>;
+	/** One per network key, first the one that applies. */
+	names: MainlineName[];
 	/** The addresses in the last own entry. */
 	addrs: Uint8Array[];
 	/** They fit into no entry: nothing goes out until they change. */
@@ -75,9 +76,7 @@ export function startMainlineRun(service: MainlineService, options: MainlineRunO
 		service,
 		options,
 		state: "starting",
-		schedule: new Map(),
-		published: 0,
-		seqs: new Map(),
+		names: [],
 		addrs: [],
 		tooLarge: false,
 		cached: options.cache ? loadMainlineCache(options.cache, service.now()) : [],
@@ -121,7 +120,7 @@ export function mainlineWake(r: MainlineRun): void {
  */
 export type MainlineRunStatus = { state: DhtState; contacts: number; published: number; tooLarge: boolean };
 
-export const mainlineRunStatus = (r: MainlineRun): MainlineRunStatus => ({ state: r.state, contacts: mainlineContactCount(r.service), published: r.published, tooLarge: r.tooLarge });
+export const mainlineRunStatus = (r: MainlineRun): MainlineRunStatus => ({ state: r.state, contacts: mainlineContactCount(r.service), published: r.names[0]?.published ?? 0, tooLarge: r.tooLarge });
 
 async function tick(r: MainlineRun): Promise<void> {
 	const s = r.service;
@@ -145,7 +144,7 @@ async function tick(r: MainlineRun): Promise<void> {
 		if (r.state !== "ready") {
 			r.state = "ready";
 			[r.fails, r.retry] = [0, s.clock()];
-			dhtScheduleChanged(r.schedule, s.now(), random(r));
+			changed(r);
 		}
 		await publish(r);
 	}
@@ -195,24 +194,38 @@ async function askStart(r: MainlineRun): Promise<void> {
 
 const sameList = (a: Uint8Array[], b: Uint8Array[]) => a.length === b.length && a.every((x, i) => equalBytes(x, b[i]!));
 
-/** Publishes the entry of one day if it is due: a search for its place, then `put` to the nearest nodes. */
+/** Every entry goes out again. */
+function changed(r: MainlineRun): void {
+	for (const n of r.names) dhtScheduleChanged(n.schedule, r.service.now(), random(r));
+}
+
+/** Publishes under each network key what is due. An entry under a key that is over ends by itself after two hours. */
 async function publish(r: MainlineRun): Promise<void> {
 	const s = r.service;
-	const { identity, kNet } = r.options;
+	const kNets = r.options.kNets();
+	r.names = kNets.map((kNet) => r.names.find((n) => equalBytes(n.kNet, kNet)) ?? { kNet, schedule: new Map(), published: 0, seqs: new Map() });
 	const addrs = r.options.addrs();
 	if (!sameList(addrs, r.addrs)) {
 		r.addrs = addrs;
-		r.tooLarge = addrs.length > 0 && !mainlineFits(identity.peerId, kNet, addrs);
-		dhtScheduleChanged(r.schedule, s.now(), random(r));
+		r.tooLarge = addrs.length > 0 && !mainlineFits(r.options.identity.peerId, kNets[0]!, addrs);
+		changed(r);
 	}
-	if (addrs.length === 0 || r.tooLarge) {
-		r.published = 0;
-		return;
+	for (const n of r.names) {
+		if (addrs.length === 0 || r.tooLarge) n.published = 0;
+		else await publishName(r, n, addrs);
+		if (s.closed) return;
 	}
-	const day = dhtScheduleDue(r.schedule, s.now(), random(r));
+}
+
+/** Publishes the entry of one day if it is due: a search for its place, then `put` to the nearest nodes. */
+async function publishName(r: MainlineRun, n: MainlineName, addrs: Uint8Array[]): Promise<void> {
+	const s = r.service;
+	const { identity } = r.options;
+	const { kNet } = n;
+	const day = dhtScheduleDue(n.schedule, s.now(), random(r));
 	if (day === undefined) return;
 	const mKey = mainlineKey(kNet, identity.peerId, day);
-	let seen = r.seqs.get(day) ?? 0;
+	let seen = n.seqs.get(day) ?? 0;
 	const take = (e: Parameters<typeof openMainlineEntry>[0]): boolean => {
 		if ("error" in openMainlineEntry(e, mKey, identity.peerId, kNet, s.now())) return false;
 		seen = Math.max(seen, e.seq); // from before a restart
@@ -221,13 +234,13 @@ async function publish(r: MainlineRun): Promise<void> {
 	const found = await mainlineFind(s, mainlineTarget(mKey), { take });
 	const seq = Math.max(Math.floor(s.now() * 1000), seen + 1);
 	const entry = createMainlineEntry(identity, kNet, addrs, seq, day, crypto.getRandomValues(new Uint8Array(12)));
-	for (const d of r.seqs.keys()) if (d < day - 1) r.seqs.delete(d);
-	r.seqs.set(day, seq);
+	for (const d of n.seqs.keys()) if (d < day - 1) n.seqs.delete(d);
+	n.seqs.set(day, seq);
 	const taken = await Promise.all(found.nodes.map(async ({ node, token }) => (token ? await mainlineAsk(s, node, found.id, { kind: "put", token, entry }) : undefined)));
-	r.published = taken.filter((a) => a).length;
-	dhtScheduleDone(r.schedule, day, s.now(), r.published > 0);
-	const e = r.schedule.get(day);
-	if (e && r.published > 0) e.due = s.now() + MAINLINE_PUBLISH_MS;
+	n.published = taken.filter((a) => a).length;
+	dhtScheduleDone(n.schedule, day, s.now(), n.published > 0);
+	const e = n.schedule.get(day);
+	if (e && n.published > 0) e.due = s.now() + MAINLINE_PUBLISH_MS;
 }
 
 function save(r: MainlineRun): void {

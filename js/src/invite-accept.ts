@@ -15,6 +15,7 @@ import type { PeerId } from "./identity.ts";
 import { INVITE_CODE_LEN, INVITE_DEVICE, INVITE_MUTUAL, INVITE_VALID_S, inviteCodeHash, parseInvite, type Invite, MAX_INVITE_GROUPS } from "./invite.ts";
 import { METHOD } from "./manifest.ts";
 import { keepForeignToken, type NodeSetup } from "./node.ts";
+import { keysNow } from "./node-keys.ts";
 import { parseRootIdText, rootIdText } from "./roots.ts";
 import { admitIfTokens, callError, invoke, isCallError, type RpcConn } from "./rpc.ts";
 import { issueInviteToken } from "./invites.ts";
@@ -103,7 +104,7 @@ export async function acceptInviteWith(o: InviteAcceptor, text: string, opts: In
 		throw bad(e instanceof Error ? e.message : "invalid invite");
 	}
 	const n = o.setup;
-	if (inv.net !== undefined && inv.net !== n.handshake.appKey) throw bad("invitation for another network");
+	if (inv.net !== undefined && !keysNow(n.keys).accept.includes(inv.net)) throw bad("invitation for another network");
 	// an own device sends its root with all own invite.groups (EL23, PLANUNG IG1)
 	const device = (inv.flags & INVITE_DEVICE) !== 0;
 	if (device && (!n.invite || !n.inviteRoot)) throw bad("invitations are off (no invite in node.json)");

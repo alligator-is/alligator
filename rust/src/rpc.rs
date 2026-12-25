@@ -275,6 +275,7 @@ pub struct RpcInner {
     pub peer: Option<PeerId>,
     /// runs over a relay (12.3, PLANUNG VM6b)
     pub(crate) relayed: std::sync::atomic::AtomicBool,
+    pub(crate) old_key: bool,
     /// called once when one side says `$goaway` (connection manager)
     pub(crate) on_going_away: Mutex<Option<Arc<dyn Fn() + Send + Sync>>>,
     /// true once one side has said `$goaway` (e.g. a hold ends then, PLANUNG VM10)
@@ -351,10 +352,13 @@ pub fn serve_rpc(conn: SecureConn, service: Option<Arc<Service>>, cfg: RpcConfig
         .collect();
     let (read, write) = tokio::io::split(conn.stream);
     let (queue, rx) = mpsc::unbounded_channel();
-    let admitted = cfg.access.as_ref().is_none_or(|a| a.open);
+    // whoever comes with a replaced network key needs a token also in open mode (2.6)
+    let open = |a: &Arc<Access>| a.open && !conn.old_key;
+    let admitted = cfg.access.as_ref().is_none_or(open);
     let c = Arc::new(RpcInner {
         peer: conn.remote_peer_id,
         relayed: std::sync::atomic::AtomicBool::new(relayed),
+        old_key: conn.old_key,
         on_going_away: Mutex::new(None),
         away: watch::Sender::new(false),
         initiator: conn.initiator,

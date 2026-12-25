@@ -2,13 +2,17 @@
 //! resolver, because `snow` does not reject an all-zero DH result (SPEC 4 requires
 //! aborting).
 
-use crate::identity::{PeerId, Profile, peer_id_x25519, x25519_private};
+use crate::identity::{PeerId, Profile, blake2s, noise_hkdf, peer_id_x25519, x25519_private};
 use crate::pq::KeyCache;
+use crate::renewals::KeysNow;
+use chacha20poly1305::aead::{Aead, Payload};
+use chacha20poly1305::{ChaCha20Poly1305, KeyInit};
 use curve25519_dalek::montgomery::MontgomeryPoint;
 use snow::params::{CipherChoice, DHChoice, HashChoice};
 use snow::resolvers::{CryptoResolver, DefaultResolver};
 use snow::types::{Cipher, Dh, Hash, Random};
 use snow::{Builder, HandshakeState, TransportState};
+use std::sync::Arc;
 
 /// The Noise protocol name, the same in both profiles (SPEC 4).
 pub const NOISE_PROTOCOL: &str = "Noise_IK_25519_ChaChaPoly_BLAKE2s";
@@ -26,11 +30,22 @@ impl std::fmt::Display for HandshakeError {
 
 impl std::error::Error for HandshakeError {}
 
+/// The keys of a network whose `appKey` can be renewed (2.6): which apply now, and who is
+/// excluded.
+#[derive(Clone)]
+pub struct NetworkKeys {
+    pub now: Arc<dyn Fn() -> KeysNow + Send + Sync>,
+    pub excluded: Arc<dyn Fn(&PeerId) -> bool + Send + Sync>,
+}
+
 /// One side of the handshake.
 #[derive(Clone, Copy)]
 pub struct HandshakeConfig<'a> {
     pub profile: Profile,
     pub app_key: &'a str,
+    /// Of a node: the keys that apply at the moment (2.6). Then `app_key` counts only for a single
+    /// handshake. `None`: only `app_key`.
+    pub net: Option<&'a NetworkKeys>,
     /// Seed of the own identity; the static X25519 key is derived from it.
     pub seed: &'a [u8; 32],
     /// Initiator only: peer ID of the target.
@@ -143,6 +158,51 @@ pub fn read_handshake(hs: &mut HandshakeState, msg: &[u8]) -> Result<Vec<u8>, Ha
     let n = hs.read_message(msg, &mut buf).map_err(|_| HandshakeError)?;
     buf.truncate(n);
     Ok(buf)
+}
+
+/// Reads message 1 as responder of a network with several keys (2.6): the first of `app_keys` that
+/// fits, which it returns too. If none fits, it fails like any wrong key.
+pub fn read_first_message(
+    c: &HandshakeConfig,
+    app_keys: &[String],
+    msg: &[u8],
+) -> Result<(HandshakeState, Vec<u8>, String), HandshakeError> {
+    let app_key = match app_keys {
+        [one] => one,
+        _ => fitting_key(c, app_keys, msg).ok_or(HandshakeError)?,
+    };
+    let mut hs = create_responder(&HandshakeConfig { app_key, ..*c })?;
+    let payload = read_handshake(&mut hs, msg)?;
+    Ok((hs, payload, app_key.clone()))
+}
+
+/// Ephemeral key, encrypted static key and the tag of an empty payload.
+const FIRST_MESSAGE_MIN: usize = 32 + 48 + 16;
+
+/// The `appKey` of message 1. It goes only into the hash (Noise 5.2, 7.5: tokens `e` and `es`, then
+/// the encrypted static key) and not into the key of the message, so a further one costs three
+/// hashes and a check of 48 bytes, no DH. `snow` does not show its state, therefore this part is
+/// computed here; it then reads the message again with the key that fits.
+fn fitting_key<'a>(c: &HandshakeConfig, app_keys: &'a [String], msg: &[u8]) -> Option<&'a String> {
+    if msg.len() < FIRST_MESSAGE_MIN {
+        return None;
+    }
+    let (re, sealed) = (&msg[..32], &msg[32..80]);
+    let mut own = CheckedX25519::default();
+    own.set(&x25519_private(c.seed));
+    let mut es = [0u8; 32];
+    own.dh(re, &mut es).ok()?;
+    let h0 = blake2s(NOISE_PROTOCOL.as_bytes()); // longer than 32 bytes, so its hash
+    let aead = ChaCha20Poly1305::new(&noise_hkdf(&h0, &es, 2)[1].into());
+    app_keys.iter().find(|key| {
+        let mix = |h: [u8; 32], data: &[u8]| blake2s(&[&h[..], data].concat());
+        let h = mix(mix(mix(h0, &prologue(c.profile, key)), own.pubkey()), re);
+        let sealed = Payload {
+            msg: sealed,
+            aad: &h,
+        };
+        aead.decrypt(&[0u8; 12].into(), sealed).is_ok()
+    })
 }
 
 /// Finishes the handshake after the last message.

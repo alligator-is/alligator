@@ -664,9 +664,10 @@ func inviteFrom(c *RPCConn) string {
 }
 
 // guestFrom is the source whose limits a guest of this relay counts for (12.3, RF2), if the
-// method is open to guests; same key as for the brake of $invite, "" over the local transport.
+// method is open to guests; same key as for the brake of $invite, "" over the local transport. Who
+// still comes with a replaced appKey is no guest (2.6).
 func guestFrom(c *RPCConn, method uint64) string {
-	if c.cfg.Access == nil || c.Peer == "" || c.svc == nil || !c.svc.handlers[method].Guests {
+	if c.cfg.Access == nil || c.Peer == "" || c.svc == nil || !c.svc.handlers[method].Guests || ComesWithOldKey(c.SC) {
 		return ""
 	}
 	return inviteFrom(c)

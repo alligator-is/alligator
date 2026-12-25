@@ -528,6 +528,8 @@ fn privacy_export_schema() -> serde_json::Value {
         "config": row(json!({"path": s, "value": s})),
         "records": row(json!({"addresses": list(s.clone()), "time": u, "until": u})),
         "attempts": row(json!({"dial": u, "punch": u, "addresses": list(s.clone())})),
+        "renewals": row(json!({"out": {"t": "union", "elems": [{"t": "bool"}, {"t": "null"}]},
+            "time": {"t": "union", "elems": [u, {"t": "null"}]}, "signed": list(u.clone())})),
         "revocations": u,
         "dht": dht,
         "dht-verify": verify}})
@@ -541,7 +543,7 @@ fn privacy_delete_schema() -> serde_json::Value {
         "deleted": {"t": "struct", "fields": {"tokens": u, "keys": u, "invites": u, "records": u, "attempts": u,
             "dht": {"t": "uint", "opt": true}}},
         "retained": {"t": "struct", "fields": {"log": u, "log-until": {"t": "union", "elems": [u, {"t": "null"}]},
-            "revocations": u, "connections": u, "devices": u, "reports": u, "from": u, "config": u}}}})
+            "revocations": u, "connections": u, "devices": u, "reports": u, "from": u, "config": u, "renewals": u}}}})
 }
 
 /// Descriptions and schemas of the admin API for `$describe` (SPEC 7.2, 11.1); same as

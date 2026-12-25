@@ -16,7 +16,7 @@ import { createIdentity, peerIdText, type PeerId } from "./identity.ts";
 import { findMdns, netKey } from "./mdns.ts";
 import { multiaddrText, parseMultiaddr } from "./multiaddr.ts";
 import { heldDir, saveHeld } from "./node.ts";
-import { servePkarrRelay } from "./pkarr.ts";
+import { servePkarrRelay } from "./pkarr-relay.ts";
 import { localConn, relayedConn } from "./pool.ts";
 import { createRoot, issueToken, rootIdText } from "./roots.ts";
 import { invokeName, lookupPeer, serveRpc } from "./rpc.ts";

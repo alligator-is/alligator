@@ -6085,8 +6085,8 @@ er fast nichts.
 | Schritt | Inhalt | Prüfung |
 |---|---|---|
 | GS.1 ✅ | Zettel, Ring und Datei als reine Funktionen (GS7 bis GS10), SPEC 2.6 | Vektoren in drei Sprachen; gefälscht, verändert, falscher Schlüssel, aus der Zukunft, jede Reihenfolge |
-| GS.2 | Handshake mit mehreren Schlüsseln, Wählen, Einladungen, mDNS, pkarr (GS11, GS12, GS15, GS16) | Alt gegen neu vor, bei und nach dem Wechsel; nach 90 Tagen scheitert der alte wie jeder falsche |
-| GS.3 | Eigene DHT und Mainline (GS17) | Suchen vor, bei und nach dem Wechsel; wer nur den alten hat, findet nichts mehr |
+| GS.2 ✅ | Handshake mit mehreren Schlüsseln, Wählen, Einladungen, mDNS, pkarr (GS11, GS12, GS15, GS16) | Alt gegen neu vor, bei und nach dem Wechsel; nach 90 Tagen scheitert der alte wie jeder falsche |
+| GS.3 ✅ | Eigene DHT und Mainline (GS17) | Suchen vor, bei und nach dem Wechsel; wer nur den alten hat, findet nichts mehr |
 | GS.4 | Befehl: im Projekt erneuern und die Datei verteilen. Damit ist OF4 erledigt | Ein Projekt mit mehreren Services wechselt ohne Unterbrechung |
 | GS.5 | Übergabe über Verbindungen (GS1, GS13, GS14) | Angriffe: Ausgeschlossener fragt, widerrufenes und abgelaufenes Token, Zettel ohne Recht, verlorenes Gerät erneuert |
 | GS.6 | Knoten erneuern selbst: verlorenes Gerät, Server mit dem Recht (GS2, GS5) | Zwei zugleich, geteiltes Netz, viele Ausschlüsse in einer Woche |
@@ -6107,6 +6107,25 @@ Erledigt GS.1 (2026-12-25, SPEC 0.154): Zettel, Schlüsselring und `renewals.key
 | GS19 | Läuft das Token des Signierenden ab, kann ein neues Gerät den Zettel nicht mehr prüfen. | Derselbe Stand lässt sich mit neuer Zeit noch einmal signieren, ohne neuen Schlüssel. |
 | GS20 | Tauscht jemand den `appKey` in `node.json` von Hand, gehört `renewals.key` zu einem anderen Netz. | Die Datei nennt den Schlüssel, für den sie gilt. Passt er nicht, zählt sie nicht. Eine kaputte Datei stoppt den Start, sonst gäbe sich der Knoten wieder unter dem alten Schlüssel bekannt. Darum liegt die neue Fassung ganz auf der Platte, bevor sie die alte ersetzt. |
 | GS21 | Token und ML-DSA-Schlüssel reisen neben dem Zettel. Braucht der Signierende sie nicht, prüft sie niemand: Wer einen echten Zettel weitergibt, könnte 1 MB Beliebiges anhängen, und jeder Knoten behielte es. | Was nicht dazugehört, macht den Zettel ungültig. Die Längen von Schlüssel und Signatur prüft der Knoten vor der Rechnung. |
+
+Erledigt GS.2 und GS.3 (2026-12-25, SPEC 0.155): Ein Knoten liest `renewals.key` und benutzt rund um den Wechsel beide
+Schlüssel: im Handshake, beim Wählen, in mDNS, pkarr, beiden DHTs und Einladungen. Verteilt wird noch nichts, die
+Datei muss schon da sein. Ein laufender Knoten liest eine neuere von selbst (`key-watch`), ohne Neustart. Alte und neue
+Knoten verstehen einander weiter, finden sich aber nicht mehr über pkarr (neuer Name, GS16). Das Relay von pkarr
+braucht nichts Neues.
+
+| Nr. | Befund | Lösung |
+|---|---|---|
+| GS22 | Nähme pkarr denselben Schlüssel des Tages wie Mainline, könnte jeder, der dort Einträge sammelt, das Relay danach fragen, und umgekehrt. | Eigene Bezeichnung in der Ableitung (`"pkarr blind"`): Niemand sieht, dass beide zusammengehören. |
+| GS23 | Die Länge eines pkarr-Pakets verriet, wie viele Adressen ein Knoten hat und ob er Relays benutzt. | Aufgefüllt auf 512 oder 995 Byte, wie bei Mainline. |
+| GS24 | `renewals.key` sagt über einen Peer etwas aus: ob und wann er ausgeschlossen wurde, und wann er selbst erneuert hat. | Steht in der Auskunft (13.4). Beim Löschen bleibt es und wird genannt: Ohne den Eintrag käme der Ausgeschlossene zurück. |
+| GS25 | Wer nur den alten Schlüssel hat, bekäme im offenen Modus und als Gast eines Relays weiter alles, was ein Fremder bekommt. | Für ihn gilt der geschlossene Modus, Gast wird er nie. Mit einem gültigen Token darf er alles wie vorher. |
+| GS26 | Hole Punching wählt nach Uhr, ein zweiter Versuch mit einem älteren Schlüssel käme zu spät. | Nur mit dem aktiven; sonst bleibt die Verbindung am Relay, bis beide denselben haben. |
+| GS27 | In der neuen Tabelle der DHT kennt ein Knoten am Anfang niemanden, und `bootstrap` nennt oft nur einen. | Alle Kontakte der alten bekommen eine Anfrage unter dem neuen Schlüssel. Wer ihn noch nicht hat, kann sie nicht lesen; er meldet sich selbst, sobald er ihn hat. |
+| GS28 | Prüft ein Knoten Kontakte mit `verify`, müsste er rund um den Wechsel jeden zweimal prüfen. | Ein gezeigtes Token gilt für beide Tabellen, denn es hängt am Peer, nicht am Schlüssel. |
+| GS45 | Wurde `renewals.key` genau zwischen Laden und Beginn des Nachsehens ersetzt, blieb das bis zur nächsten Änderung unbemerkt, auch ein Ausschluss. Gefunden beim Übertragen nach Rust. | Der erste Blick liest die Datei immer noch einmal, in allen drei Sprachen mit Test. |
+| GS46 | Der Befehl nahm für einen Knoten auf demselben Rechner den `appKey` aus `node.json` und käme 90 Tage nach dem Wechsel nicht mehr zu ihm. | Er nimmt den, der gerade gilt, aus `renewals.key` daneben. |
+| GS47 | Ein Handshake in Rust hat ein neues Feld `net` (alle gültigen Schlüssel); in Go und TypeScript darf es fehlen. | `alligator new` schreibt es schon in den Test eines Service. Die Rust-Anleitung ist an `2.0.0-alpha.1` gebunden und bekommt die Zeile `net: None,` mit der nächsten Version. |
 
 ### PW Port-Weiterleitung für fremde Programme (umgesetzt 2026-12-25, SPEC 0.153)
 

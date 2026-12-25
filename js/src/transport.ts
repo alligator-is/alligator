@@ -6,12 +6,12 @@
  */
 import { randomInt } from "node:crypto";
 import { connect as netConnect, type Socket } from "node:net";
-import { alligatorError } from "./errors.ts";
+import { alligatorError, isAlligatorError } from "./errors.ts";
 import { appliedLevel, checkHelloI, decodeHello, encodeHello, SUPPORTED_METADATA_LEVEL, withMetadataLevel, type Hello } from "./hello.ts";
-import { createIdentity, peerIdProfile } from "./identity.ts";
+import { createIdentity, peerIdProfile, type PeerId } from "./identity.ts";
 import { kemRandom, pqHelloR, rekey, type PqResponse } from "./pq.ts";
 import { connectProxy } from "./proxy.ts";
-import { createResponder, readHandshake, remoteStatic, writeHandshake, type HandshakeConfig } from "./noise.ts";
+import { readFirstMessage, writeHandshake, type HandshakeConfig, type NetworkKeys } from "./noise.ts";
 import { connectHelloOnceVia, connectHelloVia, connectOpener, createFrameReader, encodeFrame, HANDSHAKE_TIMEOUT_MS, initiate, MAX_FAILURE_DELAY_MS, readFrame, withTimeout, type FrameReader, type Opener, type SecureConn } from "./secure.ts";
 
 export * from "./secure.ts";
@@ -89,13 +89,26 @@ export async function accept(socket: Socket, opts: AcceptOptions, respond: Respo
 }
 
 async function respondHandshake(socket: Socket, reader: FrameReader, cfg: HandshakeConfig, respond: Respond): Promise<SecureConn> {
-	const hs = createResponder(cfg);
-	const helloI = readHandshake(hs, await readFrame(reader)).payload;
-	const rs = remoteStatic(hs)!;
-	const helloR = await respond(helloI, rs);
+	const { hs, payload, appKey } = readFirstMessage(cfg, cfg.net?.now().accept ?? [cfg.appKey], await readFrame(reader));
+	const rs = hs.rs!;
+	const helloR = await respond(payload, rs);
 	const w = writeHandshake(hs, helloR);
 	socket.write(encodeFrame(w.message));
-	return { socket, reader, transport: w.transport!, remoteStatic: rs, initiator: false, live: false, level: 0 };
+	return { socket, reader, transport: w.transport!, remoteStatic: rs, initiator: false, live: false, level: 0, ...(cfg.net ? { oldKey: isOldKey(cfg.net, appKey) } : {}) };
+}
+
+/** Has a newer key taken over from this one? */
+function isOldKey(net: NetworkKeys, appKey: string): boolean {
+	const k = net.now();
+	const i = k.accept.indexOf(appKey);
+	return i < 0 || i > k.accept.indexOf(k.active);
+}
+
+/** After the active key at most this many older ones are tried when dialing (2.6). */
+export const OLDER_KEYS_TRIED = 2;
+
+function refuseExcluded(net: NetworkKeys | undefined, peer: PeerId | undefined): void {
+	if (peer && net?.excluded(peer)) throw alligatorError("excluded", "this peer is excluded from the network");
 }
 
 /**
@@ -103,17 +116,45 @@ async function respondHandshake(socket: Socket, reader: FrameReader, cfg: Handsh
  * An invalid HELLO_R or a level that is too low is a connection error. In
  * profile pq the connection is rebuilt when a static key has to be exchanged first
  * (SPEC 4.1), at most twice. `signal` aborts the setup.
+ *
+ * With `cfg.net` it uses the key that applies now. If the other side closes without a word, it may
+ * not know that key yet: then follow up to two older ones that still count (2.6), all together
+ * within `timeoutMs`.
  */
-export function connectHello(address: Address | Opener, cfg: HandshakeConfig, local: Omit<Hello, "peerId">, timeoutMs = HANDSHAKE_TIMEOUT_MS, signal?: AbortSignal): Promise<SecureConn> {
-	return connectHelloVia((c, h, t, s) => connect(address, c, h, t, s), cfg, local, timeoutMs, signal);
+export async function connectHello(address: Address | Opener, cfg: HandshakeConfig, local: Omit<Hello, "peerId">, timeoutMs = HANDSHAKE_TIMEOUT_MS, signal?: AbortSignal): Promise<SecureConn> {
+	const dial = (c: HandshakeConfig, ms: number) => connectHelloVia((c, h, t, s) => connect(address, c, h, t, s), c, local, ms, signal);
+	const { net } = cfg;
+	if (!net) return dial(cfg, timeoutMs);
+	refuseExcluded(net, cfg.remote);
+	const { active, accept } = net.now();
+	const end = Date.now() + timeoutMs;
+	let first: unknown;
+	for (const appKey of accept.slice(accept.indexOf(active)).slice(0, 1 + OLDER_KEYS_TRIED)) {
+		const left = end - Date.now();
+		if (first !== undefined && (left <= 0 || signal?.aborted)) break;
+		try {
+			const conn = await dial({ ...cfg, appKey }, left);
+			conn.oldKey = isOldKey(net, appKey);
+			return conn;
+		} catch (e) {
+			// only what a wrong key looks like; everything else would fail again
+			if (!isAlligatorError(e, "handshake")) throw first ?? e;
+			first ??= e;
+		}
+	}
+	throw first;
 }
 
 /**
  * A single setup without rebuild. In profile pq it can fail with `static-key-fetched` or
- * `static-key-wanted`; a new setup then succeeds.
+ * `static-key-wanted`; a new setup then succeeds. With `cfg.net` only the key that applies now.
  */
-export function connectHelloOnce(address: Address | Opener, cfg: HandshakeConfig, local: Omit<Hello, "peerId">, timeoutMs = HANDSHAKE_TIMEOUT_MS, sendOwn = false, signal?: AbortSignal): Promise<SecureConn> {
-	return connectHelloOnceVia((c, h, t, s) => connect(address, c, h, t, s), cfg, local, timeoutMs, sendOwn, signal);
+export async function connectHelloOnce(address: Address | Opener, cfg: HandshakeConfig, local: Omit<Hello, "peerId">, timeoutMs = HANDSHAKE_TIMEOUT_MS, sendOwn = false, signal?: AbortSignal): Promise<SecureConn> {
+	refuseExcluded(cfg.net, cfg.remote);
+	const appKey = cfg.net?.now().active ?? cfg.appKey;
+	const conn = await connectHelloOnceVia((c, h, t, s) => connect(address, c, h, t, s), { ...cfg, appKey }, local, timeoutMs, sendOwn, signal);
+	if (cfg.net) conn.oldKey = isOldKey(cfg.net, appKey);
+	return conn;
 }
 
 /**
@@ -130,6 +171,7 @@ export async function acceptHello(socket: Socket, opts: AcceptOptions, local: Om
 		const h = decodeHello(helloI, true, cfg.profile);
 		if (peerIdProfile(h.peerId!) !== opts.handshake.profile) throw alligatorError("hello", "wrong profile");
 		checkHelloI(h, rs);
+		refuseExcluded(cfg.net, h.peerId);
 		check?.(h);
 		remote = h;
 		level = appliedLevel(local.features, h.features);

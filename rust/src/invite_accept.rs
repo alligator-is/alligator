@@ -17,6 +17,7 @@ use crate::invites::{INVITE_VALID_S, InviteGrant, MAX_INVITE_GROUPS, bad, issue_
 use crate::manifest::METHOD_INVITE;
 use crate::node::NodeSetup;
 use crate::node::{HeldFrom, keep_foreign_token};
+use crate::node_keys::keys_now;
 use crate::rpc::{CODE_GOING_AWAY, CODE_UNREACHABLE, RpcConn, admit_if_tokens, invoke};
 use crate::rpc::{CODE_INTERNAL, CallError, call_error};
 use std::sync::Arc;
@@ -167,7 +168,9 @@ pub async fn accept_invite_with(
 ) -> Result<InviteAccepted, CallError> {
     let x = invite_shared(n);
     let inv = parse_invite(text).map_err(|e| bad(&e.to_string()))?;
-    if inv.net.as_ref().is_some_and(|k| *k != x.app_key) {
+    if let Some(k) = &inv.net
+        && !keys_now(&x.keys).accept.contains(k)
+    {
         return Err(bad("invitation for another network"));
     }
     // an own device sends its root with all own invite.groups (EL23, PLANUNG IG1)

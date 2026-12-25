@@ -244,6 +244,7 @@ async fn main() {
         ephemeral: None,
         keys: None,
         kem_random: None,
+        net: None,
     };
     if let Some(w) = arg(&args, "--work") {
         let code = arg(&args, "--work-fail").map_or(0, |c| {

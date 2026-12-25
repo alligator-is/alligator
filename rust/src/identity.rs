@@ -126,7 +126,7 @@ pub fn mlkem_seed(seed: &[u8; 32]) -> [u8; 64] {
     s
 }
 
-fn blake2s(data: &[u8]) -> [u8; 32] {
+pub(crate) fn blake2s(data: &[u8]) -> [u8; 32] {
     let mut h = [0u8; 32];
     h.copy_from_slice(&Blake2s256::digest(data));
     h

@@ -16,7 +16,7 @@ use alligator::api::source;
 use alligator::authorizer::{TokenBundle, token_ref};
 use alligator::biscuit::token_groups;
 use alligator::cbor::Value;
-use alligator::config::load_node_config;
+use alligator::config::{LoadedNode, load_node_config};
 use alligator::hello::Hello;
 use alligator::identity::{
     PeerId, Profile, parse_peer_id, parse_peer_id_text, peer_id_profile, peer_id_text,
@@ -28,6 +28,7 @@ use alligator::invites::{InviteDial, accept_invite_with};
 use alligator::issue::{inspect_token, token_expiry};
 use alligator::multiaddr::{DialOptions, connect_addrs_with, multiaddr_text};
 use alligator::node::{NodeSetup, held_dir, load_held, node_from_config, node_rpc_config};
+use alligator::renewals::ring_at;
 use alligator::roots::root_id_text;
 use alligator::rpc::{
     CODE_BAD_REQUEST, CODE_FORBIDDEN, CODE_INTERNAL, CODE_NOT_FOUND, CODE_TOO_MANY,
@@ -636,9 +637,14 @@ struct Accepted {
     bundle: Option<TokenBundle>,
 }
 
+/// The network keys under which this node takes part at the moment (2.6).
+fn accepted_keys(n: &LoadedNode, io: &Io) -> Vec<String> {
+    ring_at(&n.ring, io.now_ms().max(0) as u64).accept
+}
+
 /// Checks what the command can check itself (SPEC 2: profile from the peer ID, `net`), so
 /// that the error names the cause instead of an unreachable node.
-fn precheck(inv: &Invite, profile: Profile, app_key: &str, now_ms: i64) -> R<()> {
+fn precheck(inv: &Invite, profile: Profile, keys: &[String], now_ms: i64) -> R<()> {
     let theirs = peer_id_profile(&inv.peer_id);
     if theirs != profile {
         return Err(fail(
@@ -646,7 +652,11 @@ fn precheck(inv: &Invite, profile: Profile, app_key: &str, now_ms: i64) -> R<()>
             p!("theirs" => profile_name(theirs), "ours" => profile_name(profile)),
         ));
     }
-    if inv.net.as_ref().is_some_and(|k| k != app_key) {
+    if inv
+        .net
+        .as_ref()
+        .is_some_and(|k| !keys.is_empty() && !keys.contains(k))
+    {
         return Err(fail("inviteOtherNet", p!()));
     }
     // a few minutes of grace for clocks that differ; the inviting node decides anyway
@@ -723,21 +733,21 @@ async fn accept_admin(
     text: &str,
     back: Option<Vec<String>>,
 ) -> R<Accepted> {
-    let (own, app_key, profile) = match tgt {
+    // over the network only the node itself knows which keys apply
+    let (own, keys, profile) = match tgt {
         Target::Local {
+            node,
             peer,
-            app_key,
             profile,
             ..
-        }
-        | Target::Network {
+        } => (
             peer,
-            app_key,
-            profile,
-            ..
-        } => (peer, app_key, *profile),
+            load_node_config(&io.path(node)).map_or(vec![], |n| accepted_keys(&n, io)),
+            *profile,
+        ),
+        Target::Network { peer, profile, .. } => (peer, vec![], *profile),
     };
-    precheck(inv, profile, app_key, io.now_ms())?;
+    precheck(inv, profile, &keys, io.now_ms())?;
     let own = parse_peer_id_text(own).map_err(|_| peer_invalid(own))?;
     announce(io, inv, &own);
     let mut args = vec![t(text)];
@@ -806,7 +816,7 @@ async fn accept_offline(
     precheck(
         inv,
         profile_of(&loaded.config.profile),
-        &loaded.config.app_key,
+        &accepted_keys(&loaded, io),
         io.now_ms(),
     )?;
     let setup = Arc::new(node_from_config(&loaded, io.now_ms()).map_err(text_err)?);

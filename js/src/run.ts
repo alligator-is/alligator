@@ -9,7 +9,7 @@
  *   await n.close();
  */
 import type { AddressInfo, Server, Socket } from "node:net";
-import type { SecureConn } from "./transport.ts";
+import { OLDER_KEYS_TRIED, type SecureConn } from "./transport.ts";
 import { dirname, resolve } from "node:path";
 import { ADMIN_WRITE_IDS, adminMethods, adminWriteMethods, createAdmin, trackConn } from "./admin.ts";
 import { heldGroups, sweepBusyChecks } from "./authorizer.ts";
@@ -27,7 +27,11 @@ import { serveWs, type WsTimers } from "./websocket.ts";
 import { configLocalPath, localFault, serveLocal } from "./local.ts";
 import { localIps, netKey, serveMdns } from "./mdns.ts";
 import { nodeFromConfig } from "./node.ts";
-import { createPkarr, PKARR_REPUBLISH_MS, publishPkarr } from "./pkarr.ts";
+import { startKeyWatch, stopKeyWatch } from "./key-watch.ts";
+import { isExcluded, RENEWALS_FILE } from "./renewals.ts";
+import { activeKey, announceKeys, searchKeys, SWITCH_AHEAD_MS, SWITCH_CLOCK_MS } from "./node-keys.ts";
+import { PKARR_REPUBLISH_MS } from "./pkarr.ts";
+import { createPkarr, publishPkarr } from "./pkarr-relay.ts";
 import { createLoadMeter, loadMethods } from "./load.ts";
 import { parseMultiaddr, relayBase } from "./multiaddr.ts";
 import { connectAddrsWith, dialAttempt } from "./dial.ts";
@@ -40,10 +44,11 @@ import { createPunch, punchConn, punchMethods, punchTake, sweepPunch } from "./p
 import { createGuestBook, sweepGuests } from "./guests.ts";
 import { forwardMethods } from "./forward.ts";
 import { relayMethods } from "./relay.ts";
-import { closeDhtRun, dhtRunStatus, type DhtRun, type DhtRunStatus } from "./dht-run.ts";
+import { dhtRunStatus, type DhtRunStatus } from "./dht-run.ts";
 import { dhtLookup } from "./dht-lookup.ts";
 import { dhtMeetConn, dhtMethods, startNodeDht, type DhtTest } from "./dht-node.ts";
 import { DHT_CHECKS } from "./dht-check.ts";
+import { activeDht, closeNodeDht, dhtServices, type NodeDht } from "./dht-switch.ts";
 import { createDhtJoin, DHT_CHECK_IDLE_MS, dhtJoin, dhtJoinMethod } from "./dht-join.ts";
 import { ipText } from "./dht-service.ts";
 import type { DhtNode } from "./dht-table.ts";
@@ -57,7 +62,7 @@ import { reachRecord, startReach } from "./reach.ts";
 import { publishRecord, startRelays, type OwnRecord, type RelayLoops } from "./relayuse.ts";
 import { adminPrivacyMethods } from "./privacy.ts";
 import { acceptInviteWith, ADMIN_INVITE_IDS, adminInviteMethods, confirmInvite, heldFor, INVITE_RENEW_CHECK_MS, listenMultiaddrs, renewHeldInvites, sweepInviteBrake, syncInvites, type InviteAccepted, type InviteAcceptOptions, type InvitePending } from "./invites.ts";
-import { createService, loadCalls, remoteManifest, serveRpc, type RpcConn, type ServiceMethod } from "./rpc.ts";
+import { closeRpc, createService, loadCalls, remoteManifest, serveRpc, type RpcConn, type ServiceMethod } from "./rpc.ts";
 import type { Value } from "./cbor.ts";
 import { localConn, poolConns, poolPeek } from "./pool.ts";
 import { createManager, managerAdd, managerCall, managerClose, managerConnect, managerDrain, managerKeep, managerKept, managerKeepStatus, managerRelay, managerTicket, type ConnectOptions, type DialHow, type PeerState } from "./connmgr.ts";
@@ -101,6 +106,8 @@ export type RunOptions = {
 	mdnsTest?: { bind?: { host: string; port: number }; to?: { host: string; port: number }; timeoutMs?: number };
 	/** Tests only: other times of the own DHT; its clock is `now`. */
 	dhtTest?: DhtTest;
+	/** Tests only: look at `renewals.key` after this many ms instead of 10 s; its clock is `now`. */
+	keyTickMs?: number;
 	/** Tests only: other times of the Mainline DHT; its clock is `now`. */
 	mainlineTest?: MainlineTest;
 	/** Tests only: the addresses of the own interfaces instead of the real ones (network change, PLANUNG VM14). */
@@ -307,7 +314,7 @@ export async function runNode(path: string, opts: RunOptions = {}): Promise<Runn
 	// who calls a relay with guests uses the fixed ID of node.nat.observed (RF2)
 	const taken = c.relay.guests ? (opts.methods ?? []).find((m) => m.id === NAT_IDS.observed) : undefined;
 	if (taken) throw alligatorError("manifest", `method ${taken.name}: ID ${taken.id} belongs to node.nat.observed at a relay with guests (SPEC 12.3)`);
-	const setup = await nodeFromConfig(loaded);
+	const setup = await nodeFromConfig(loaded, opts.now);
 	const id = setup.identity;
 	const onInvite = opts.onInvite;
 	if (onInvite) {
@@ -337,19 +344,23 @@ export async function runNode(path: string, opts: RunOptions = {}): Promise<Runn
 	const features = BigInt(c.metadata) | (c.relay.guests ? FEATURE_GUESTS : 0n);
 	const hello = (peer: PeerId) => ({ features, tokenRefs: tokenRefsOf(tokensFor(peer)), manifestHash: service.manifestHash });
 	// the own DHT (2.4), as soon as it runs; servers among the connected peers are start contacts
-	let dht: DhtRun | undefined;
+	let dht: NodeDht | undefined;
 	// "verify": the contacts of the DHT show each other a token (2.3); `peek` and `dial` need the pool
 	const join = createDhtJoin({
 		authorizer: setup.authorizer,
-		run: () => dht,
+		services: () => dhtServices(dht),
 		peek: (peer) => poolPeek(mgr.pool, peer),
 		dial: (node, signal) => dialCheck(node, signal),
 	});
 	let dialCheck = (_node: DhtNode, _signal: AbortSignal): Promise<RpcConn> => Promise.reject(new Error("not started"));
-	const meet = (conn: RpcConn) => void (dht && dhtMeetConn(dht, conn));
+	const meet = (conn: RpcConn) => dht?.runs.forEach((r) => void dhtMeetConn(r, conn));
 	// what the relay and the dialbacks count, so that the node can remove what is over (13.3)
 	const guests = createGuestBook();
 	const dialbacks = createDialbacks();
+	// asked again after the handshake: the node may have learned of it meanwhile
+	const closeExcluded = (conn: RpcConn) => {
+		if (conn.peer && isExcluded(setup.keys.ring, conn.peer)) closeRpc(conn);
+	};
 	const punch = createPunch({ hs: setup.handshake, hello, tokens: tokensFor, conns: () => [...admin.conns.keys()] });
 	const service = createService([
 		...(opts.methods ?? []),
@@ -420,6 +431,7 @@ export async function runNode(path: string, opts: RunOptions = {}): Promise<Runn
 		gate,
 		onConn: (conn: RpcConn) => {
 			trackConn(admin, conn, "in");
+			closeExcluded(conn);
 			managerAdd(mgr, conn);
 			netConn(conn);
 			syncSoon();
@@ -487,6 +499,7 @@ export async function runNode(path: string, opts: RunOptions = {}): Promise<Runn
 			const conn = serveRpc(sc, service, idleMs === undefined ? nodeCfg.rpc : { ...nodeCfg.rpc, idleTimeoutMs: idleMs });
 			if (conn.peer) void conn.done.then(countOwnConn(gate, conn.peer));
 			trackConn(admin, conn, "out");
+			closeExcluded(conn);
 			managerAdd(mgr, conn);
 			netConn(conn);
 			// the manifest is needed anyway; the first message has gone out with `managerAdd` (VM21, 5.2)
@@ -515,26 +528,35 @@ export async function runNode(path: string, opts: RunOptions = {}): Promise<Runn
 			return adopt(await dialAttempt(at, { ...setup.handshake, remote: peer }, hello(peer), { tokensFor, proxy: setup.proxy })(signal), DHT_CHECK_IDLE_MS);
 		};
 		// own DHT (2.3, 2.4): with "dht": false no UDP socket
-		const run = (dht = await startNodeDht(c, id, bound, () => admin.reach.state, {
+		const nodeDht = (dht = await startNodeDht(c, id, bound, () => admin.reach.state, {
 			path,
 			ips,
 			announce: () => setup.lookup.announce,
+			kNets: () => announceKeys(setup.keys, SWITCH_CLOCK_MS, SWITCH_AHEAD_MS),
 			verify: { join: (node, signal) => dhtJoin(join, node, signal), version: () => setup.authorizer.version },
 			...(opts.now ? { now: opts.now } : {}),
 			...(opts.random ? { random: opts.random } : {}),
 			...opts.dhtTest,
 		}));
-		if (run) {
-			finders.push(() => closeDhtRun(run));
-			admin.dht = run;
-			admin.weakKey = isWeakAppKey(c.appKey);
+		const weakKey = () => isWeakAppKey(activeKey(setup.keys));
+		if (nodeDht) {
+			finders.push(() => closeNodeDht(nodeDht));
+			admin.dht = nodeDht;
+			admin.weakKey = weakKey;
 			discovery.push("dht");
+			nodeDht.started = (r) => {
+				for (const conn of admin.conns.keys()) void dhtMeetConn(r, conn);
+			};
 			for (const conn of admin.conns.keys()) meet(conn);
 		}
+		// the port is the same under every key
+		const run = nodeDht && activeDht(nodeDht);
 		// Mainline DHT (2.5): with "mainline": false no UDP socket and no DNS question
 		const mainline = await startNodeMainline(c, id, ips, {
 			path,
 			announce: () => setup.lookup.announce,
+			kNets: () => announceKeys(setup.keys, 0, SWITCH_AHEAD_MS),
+			weakKey,
 			...(opts.now ? { now: opts.now } : {}),
 			...(opts.random ? { random: opts.random } : {}),
 			...opts.mainlineTest,
@@ -566,7 +588,7 @@ export async function runNode(path: string, opts: RunOptions = {}): Promise<Runn
 		let mdnsPort: number | undefined;
 		if (c.mdns.answer && first) {
 			const at = first;
-			const m = await serveMdns({ kNet: netKey(c.appKey), peer: id.peerId, tcpPort: at.port, ips: () => localIps(at.address), ...(opts.mdnsTest?.bind ? { bind: opts.mdnsTest.bind } : {}) });
+			const m = await serveMdns({ kNets: () => announceKeys(setup.keys, SWITCH_CLOCK_MS, SWITCH_CLOCK_MS), peer: id.peerId, tcpPort: at.port, ips: () => localIps(at.address), now: setup.keys.now, ...(opts.mdnsTest?.bind ? { bind: opts.mdnsTest.bind } : {}) });
 			stops.push(() => m.close());
 			discovery.push("mdns");
 			mdnsPort = m.port;
@@ -574,8 +596,9 @@ export async function runNode(path: string, opts: RunOptions = {}): Promise<Runn
 		let pkarrPublish: (() => Promise<unknown>) | undefined;
 		if (c.pkarr.length > 0) {
 			const publish = (pkarrPublish = () => {
-				const payload = createPkarr(id, netKey(c.appKey), setup.lookup.announce, Date.now() * 1000, crypto.getRandomValues(new Uint8Array(12)));
-				return Promise.all(c.pkarr.map((r) => publishPkarr(r, id.peerId, payload)));
+				// before a switch also under the new key, so that the node is found there at once (2.6)
+				const entries = announceKeys(setup.keys, 0, SWITCH_AHEAD_MS).map((kNet) => createPkarr(id, kNet, setup.lookup.announce, now() * 1000, crypto.getRandomValues(new Uint8Array(12))));
+				return Promise.all(c.pkarr.flatMap((r) => entries.map((e) => publishPkarr(r, e.name, e.payload))));
 			});
 			await publish();
 			const t = setInterval(() => publish().catch(() => {}), PKARR_REPUBLISH_MS);
@@ -583,13 +606,24 @@ export async function runNode(path: string, opts: RunOptions = {}): Promise<Runn
 			stops.push(() => clearInterval(t));
 			discovery.push("pkarr");
 		}
+		// a newer renewals.key, the time of a switch, excluded peers (2.6)
+		const watch = startKeyWatch({
+			keys: setup.keys,
+			file: resolve(dirname(path), RENEWALS_FILE),
+			changed: () => {
+				for (const conn of admin.conns.keys()) closeExcluded(conn);
+			},
+			names: () => void pkarrPublish?.().catch(() => {}),
+			...(opts.keyTickMs ? { tickMs: opts.keyTickMs } : {}),
+		});
+		stops.push(() => stopKeyWatch(watch));
 		const relay = (base: Uint8Array, r: PeerId, s: AbortSignal) => managerRelay(mgr, base, r, s);
 		const dial = async (peer: PeerId, addrs: Uint8Array[], signal?: AbortSignal) => {
 			const sc = await connectAddrsWith(addrs, { ...setup.handshake, remote: peer }, hello(peer), { tokensFor, relay, proxy: setup.proxy, ...(signal ? { signal } : {}) });
 			return adopt(sc);
 		};
 		// finding addresses (VM3–VM5): sources by node.json, then the race with supply
-		const kNet = netKey(c.appKey);
+		const kNet = () => netKey(activeKey(setup.keys));
 		const quiet = new Map<string, number>();
 		const relayPeers = c.relay.use.flatMap((a) => relayBase(parseMultiaddr(a))?.relay ?? []).map(toHex);
 		const foreign = opts.dialLoopback ? (a: Uint8Array[]) => a.filter((x) => !["unspecified", "multicast", "local"].includes(addrScope(x))) : dialableForeignAddrs;
@@ -614,10 +648,10 @@ export async function runNode(path: string, opts: RunOptions = {}): Promise<Runn
 						now,
 						foreign,
 						...(c.mdns.ask ? { mdns: { kNet, quiet, ...(opts.mdnsTest?.to ? { to: opts.mdnsTest.to } : {}), ...(opts.mdnsTest?.timeoutMs ? { timeoutMs: opts.mdnsTest.timeoutMs } : {}) } } : {}),
-						...(connect?.pkarr && c.metadata !== 2 && c.pkarr.length > 0 ? { pkarr: { relays: c.pkarr, kNet } } : {}),
-						...(connect?.pkarr && mainline ? { mainline: (p, o) => mainlineLookup(mainline.run.service, kNet, p, o) } : {}),
+						...(connect?.pkarr && c.metadata !== 2 && c.pkarr.length > 0 ? { pkarr: { relays: c.pkarr, kNets: () => searchKeys(setup.keys, OLDER_KEYS_TRIED) } } : {}),
+						...(connect?.pkarr && mainline ? { mainline: (p, o) => mainlineLookup(mainline.run.service, kNet(), p, o) } : {}),
 						...(connect?.lookup ? { lookup: lookupConns(peer) } : {}),
-						...(run ? { dht: (p, o) => dhtLookup(run.service, p, o) } : {}),
+						...(nodeDht ? { dht: (p, o) => dhtLookup(activeDht(nodeDht).service, p, o) } : {}),
 					})
 				: [];
 			// own connections count for connections and connectionsPerPeer: none dialed beyond (VM17)
@@ -685,13 +719,13 @@ export async function runNode(path: string, opts: RunOptions = {}): Promise<Runn
 			return r.result;
 		};
 		const lookupDht = async (peer: PeerId) => {
-			if (!run) throw alligatorError("config", '"dht" is off in node.json');
-			return dhtLookup(run.service, peer);
+			if (!nodeDht) throw alligatorError("config", '"dht" is off in node.json');
+			return dhtLookup(activeDht(nodeDht).service, peer);
 		};
-		const statusDht = () => (run ? dhtRunStatus(run) : null);
+		const statusDht = () => (nodeDht ? dhtRunStatus(activeDht(nodeDht)) : null);
 		const lookupMainline = async (peer: PeerId) => {
 			if (!mainline) throw alligatorError("config", '"mainline" is off in node.json');
-			return mainlineLookup(mainline.run.service, kNet, peer);
+			return mainlineLookup(mainline.run.service, kNet(), peer);
 		};
 		const statusMainline = () => (mainline ? mainlineStatus(mainline) : null);
 		return { addRecord, dhtLookup: lookupDht, dhtStatus: statusDht, mainlineLookup: lookupMainline, mainlineStatus: statusMainline, peerId: id.peerId, peer: peerIdText(id.peerId), newKey: loaded.newKey, addresses, webSockets, local, discovery, ...(mdnsPort !== undefined ? { mdnsPort } : {}), ...(run ? { dhtPort: run.service.port } : {}), ...(run?.service.portTaken !== undefined ? { dhtPortTaken: run.service.portTaken } : {}), close, dial, holePunch, reach, acceptInvite, renewInvites, syncInvites: syncNow, connect: connectTo, call, named, conns };

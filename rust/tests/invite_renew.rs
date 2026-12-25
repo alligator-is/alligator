@@ -67,6 +67,7 @@ fn hs(profile: Profile, b: u8, remote: &PeerId) -> HandshakeConfig<'static> {
         ephemeral: None,
         keys: None,
         kem_random: None,
+        net: None,
     }
 }
 

@@ -50,21 +50,13 @@ pub(crate) async fn pkarr_client(
     relay: &str,
     loopback: bool,
 ) -> String {
-    let Some(payload) = fetch_pkarr(relay, &target)
+    let k_nets = [net_key(cfg.app_key)];
+    let addrs = find_pkarr(relay, &target, &k_nets, now_ms() as u64)
         .await
-        .unwrap_or_else(|e| fail(&format!("pkarr: {e}")))
-    else {
+        .unwrap_or_else(|e| fail(&format!("pkarr: {e}")));
+    if addrs.is_empty() {
         return "ok pkarr none".into();
-    };
-    let addrs = match open_pkarr(
-        &payload,
-        &target,
-        &net_key(cfg.app_key),
-        now_ms() as u64 * 1000,
-    ) {
-        Ok((a, _)) => a,
-        Err(e) => return format!("ok pkarr error={e}"),
-    };
+    }
     let dialable = if loopback {
         addrs.clone()
     } else {

@@ -8,6 +8,8 @@
 //!   asks: it answers nothing, names nothing and stores nothing.
 //! - Whoever is named, by itself or by another, gets a `ping` first and comes into the table
 //!   only with its signed answer; with `verify` it must also be verified (`dht_verify`).
+//! - Around a switch of the network key (2.6) a node has one service per key on the same port:
+//!   what a packet opens with says whose it is.
 //!
 //! Searches are in `dht_lookup`, publishing and start contacts in `dht_run`. Same behaviour as
 //! `js/src/dht-service.ts` and `go/dht_service.go`.
@@ -49,7 +51,7 @@ use crate::dht_verify::{
     dht_start_check, dht_verified, dht_verified_count, dht_verify_forget,
 };
 use crate::discover::Clock;
-use crate::identity::{Identity, PeerId};
+use crate::identity::{Identity, PeerId, create_identity};
 use crate::limits::ip_key;
 use crate::lookup::{SCOPE_LOOPBACK, ip_scope};
 
@@ -177,14 +179,25 @@ struct Open {
 }
 
 /// A socket on one address.
+#[derive(Clone)]
 struct Bound {
     socket: Arc<UdpSocket>,
     ip: IpAddr,
 }
 
+/// The sockets of a node and the services on them, one per network key (2.6); the last one closes
+/// them. Locked before the state of a service, never while that is locked.
+#[derive(Default)]
+struct Sharing {
+    sockets: Vec<Bound>,
+    services: Vec<Arc<DhtService>>,
+    /// One per socket.
+    readers: Vec<JoinHandle<()>>,
+}
+
 pub(crate) struct State {
     sockets: Vec<Bound>,
-    tasks: Vec<JoinHandle<()>>,
+    sweep: Option<JoinHandle<()>>,
     pub(crate) table: DhtTable,
     /// Entries for others; a client loses them after `DHT_KEEP_STORE_MS`.
     store: DhtStore,
@@ -217,6 +230,7 @@ pub struct DhtService {
     /// The wanted port that was not available, if `port` is another one.
     pub port_taken: Option<u16>,
     k_dht: [u8; 32],
+    sharing: Arc<Mutex<Sharing>>,
     state: Mutex<State>,
     /// Places for own searches.
     pub(crate) searches: Semaphore,
@@ -293,6 +307,52 @@ pub fn start_dht(o: DhtServiceOptions) -> Result<Arc<DhtService>, String> {
     }
     let (sockets, port) =
         bound.map_err(|e| format!("DHT: UDP port {} is not available: {e}", o.port))?;
+    let taken = (o.port != 0 && port != o.port).then_some(o.port);
+    let sharing = Arc::new(Mutex::new(Sharing::default()));
+    let mut all = sharing.lock().unwrap();
+    let s = create_service(o, sockets.clone(), (port, taken), sharing.clone());
+    all.services.push(s.clone());
+    let read = |b: &Bound| tokio::spawn(read_loop(sharing.clone(), b.socket.clone()));
+    all.readers = sockets.iter().map(read).collect();
+    all.sockets = sockets;
+    drop(all);
+    Ok(s)
+}
+
+/// A second service on the sockets of a running one, for another network key; everything else is
+/// as there. Inside a tokio runtime.
+pub fn start_dht_beside(
+    s: &Arc<DhtService>,
+    k_net: Vec<u8>,
+) -> Result<Arc<DhtService>, DhtAskError> {
+    let o = &s.options;
+    let own = &o.identity;
+    let options = DhtServiceOptions {
+        identity: create_identity(&own.seed, own.profile).expect("the own seed"),
+        k_net,
+        ips: o.ips.clone(),
+        server: o.server.clone(),
+        verify: o.verify.clone(),
+        now: o.now.clone(),
+        clock: o.clock.clone(),
+        ..*o
+    };
+    let mut all = s.sharing.lock().unwrap();
+    if !all.services.iter().any(|x| Arc::ptr_eq(x, s)) {
+        return Err(DhtAskError::Closed);
+    }
+    let at = (s.port, s.port_taken);
+    let beside = create_service(options, all.sockets.clone(), at, s.sharing.clone());
+    all.services.push(beside.clone());
+    Ok(beside)
+}
+
+fn create_service(
+    o: DhtServiceOptions,
+    sockets: Vec<Bound>,
+    (port, port_taken): (u16, Option<u16>),
+    sharing: Arc<Mutex<Sharing>>,
+) -> Arc<DhtService> {
     let table = create_dht_table(
         &dht_node_id(&o.k_net, &o.identity.peer_id),
         DhtTableOptions {
@@ -301,14 +361,14 @@ pub fn start_dht(o: DhtServiceOptions) -> Result<Arc<DhtService>, String> {
             loopback: sockets.iter().all(|b| ip_scope(b.ip) == SCOPE_LOOPBACK),
         },
     );
-    let read: Vec<_> = sockets.iter().map(|b| b.socket.clone()).collect();
     let s = Arc::new(DhtService {
         port,
-        port_taken: (o.port != 0 && port != o.port).then_some(o.port),
+        port_taken,
         k_dht: dht_packet_key(&o.k_net),
+        sharing,
         state: Mutex::new(State {
             sockets,
-            tasks: Vec::new(),
+            sweep: None,
             table,
             store: empty_store(&o),
             guard: create_dht_guard(o.limits),
@@ -326,31 +386,38 @@ pub fn start_dht(o: DhtServiceOptions) -> Result<Arc<DhtService>, String> {
         searches: Semaphore::new(DHT_SEARCHES),
         options: o,
     });
-    let mut tasks: Vec<_> = read
-        .into_iter()
-        .map(|socket| tokio::spawn(read_loop(s.clone(), socket)))
-        .collect();
-    tasks.push(tokio::spawn(sweep_loop(s.clone())));
-    lock(&s).tasks = tasks;
-    Ok(s)
+    lock(&s).sweep = Some(tokio::spawn(sweep_loop(s.clone())));
+    s
 }
 
-/// Closes the sockets; open requests end with `Closed`. Calling it more than once does nothing.
+/// Ends the service, and closes the sockets if no other one uses them; open requests end with
+/// `Closed`. Calling it more than once does nothing.
 pub fn close_dht(s: &DhtService) {
     s.searches.close();
-    let mut st = lock(s);
-    st.closed = true;
-    st.verify = None; // ends its checks
-    st.sockets.clear();
-    st.tasks.iter().for_each(JoinHandle::abort);
-    for (_, o) in st.open.drain() {
-        let _ = o.done.send(Err(DhtAskError::Closed));
+    {
+        let mut st = lock(s);
+        st.closed = true;
+        st.verify = None; // ends its checks
+        st.sockets.clear();
+        st.sweep.iter().for_each(JoinHandle::abort);
+        for (_, o) in st.open.drain() {
+            let _ = o.done.send(Err(DhtAskError::Closed));
+        }
+    }
+    let mut all = s.sharing.lock().unwrap();
+    all.services.retain(|x| !std::ptr::eq(&**x, s));
+    if all.services.is_empty() {
+        all.sockets.clear();
+        all.readers.iter().for_each(JoinHandle::abort);
     }
 }
 
-/// Are the ports free after `close_dht`? The ended tasks let go of the sockets a moment later.
+/// Is a service closed, and are its ports free unless another one still uses them? The ended tasks
+/// let go of the sockets a moment later.
 pub(crate) fn dht_ended(s: &DhtService) -> bool {
-    lock(s).tasks.iter().all(JoinHandle::is_finished)
+    let swept = lock(s).sweep.as_ref().is_none_or(JoinHandle::is_finished);
+    let all = s.sharing.lock().unwrap();
+    swept && (!all.services.is_empty() || all.readers.iter().all(JoinHandle::is_finished))
 }
 
 pub(crate) fn lock(s: &DhtService) -> MutexGuard<'_, State> {
@@ -731,21 +798,29 @@ fn sweep(s: &DhtService) {
     drop_old_inbound(&mut st, at);
 }
 
-/// Reads until `close_dht`. Errors belong to single packets: Windows reports that an earlier
-/// packet found a closed port or that one was longer than the buffer.
-async fn read_loop(s: Arc<DhtService>, socket: Arc<UdpSocket>) {
+/// Reads until the last service on the socket is closed. Errors belong to single packets: Windows
+/// reports that an earlier packet found a closed port or that one was longer than the buffer.
+async fn read_loop(sharing: Arc<Mutex<Sharing>>, socket: Arc<UdpSocket>) {
     let mut buf = vec![0u8; READ_BUFFER];
     let mut errors = 0;
     loop {
         match socket.recv_from(&mut buf).await {
             Ok((n, from)) => {
                 errors = 0;
-                let Some((answer, named)) = receive(&s, &buf[..n], from) else {
+                let services = sharing.lock().unwrap().services.clone();
+                let packet = &buf[..n];
+                let mut open = services
+                    .iter()
+                    .filter_map(|s| Some((s, open_message(s, packet, from)?)));
+                let Some((s, message)) = open.next() else {
+                    continue;
+                };
+                let Some((answer, named)) = receive(s, packet, message, from) else {
                     continue;
                 };
                 let _ = socket.send_to(&answer, from).await;
-                let next = named.and_then(|n| dht_candidate(&lock(&s).table, &n));
-                dht_ping(&s, next);
+                let next = named.and_then(|n| dht_candidate(&lock(s).table, &n));
+                dht_ping(s, next);
             }
             Err(_) => {
                 errors += 1;
@@ -757,24 +832,34 @@ async fn read_loop(s: Arc<DhtService>, socket: Arc<UdpSocket>) {
     }
 }
 
-/// Handles one packet; the packet to send back and the server that has named itself, if any.
+/// The message in a packet; `None` if it is not for this service, so that another one on the socket
+/// may look at it.
+fn open_message(s: &DhtService, packet: &[u8], from: SocketAddr) -> Option<DhtMessage> {
+    let server = is_server(s);
+    let reads = {
+        let st = lock(s);
+        !st.closed && (server || !st.open.is_empty())
+    };
+    if !reads || from.port() == 0 {
+        return None; // a client without a question: nothing to read
+    }
+    decode_dht_message(&open_dht_packet(&s.k_dht, packet).ok()?).ok()
+}
+
+/// Handles one message; the packet to send back and the server that has named itself, if any.
 fn receive(
     s: &Arc<DhtService>,
     packet: &[u8],
+    message: DhtMessage,
     from: SocketAddr,
 ) -> Option<(Vec<u8>, Option<DhtNode>)> {
-    let server = is_server(s);
-    if (!server && lock(s).open.is_empty()) || from.port() == 0 {
-        return None; // a client without a question: nothing to read
-    }
     let addr = SocketAddr::new(from.ip().to_canonical(), from.port());
-    let message = open_dht_packet(&s.k_dht, packet).ok()?;
-    let r = match decode_dht_message(&message).ok()? {
+    let r = match message {
         DhtMessage::Answer(a) => {
             receive_answer(s, a, addr);
             return None;
         }
-        DhtMessage::Request(r) if server => r,
+        DhtMessage::Request(r) if is_server(s) => r,
         DhtMessage::Request(_) => return None,
     };
     let source = ip_key(addr.ip());

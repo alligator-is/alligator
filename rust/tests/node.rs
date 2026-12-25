@@ -156,6 +156,7 @@ async fn dial(
         ephemeral: None,
         keys: None,
         kem_random: None,
+        net: None,
     };
     let sc = connect_hello(addr, &hs, &hello).await.unwrap();
     serve_rpc(

@@ -2085,6 +2085,42 @@
               }
             }
           },
+          "renewals": {
+            "t": "array",
+            "items": {
+              "t": "struct",
+              "fields": {
+                "out": {
+                  "t": "union",
+                  "elems": [
+                    {
+                      "t": "bool"
+                    },
+                    {
+                      "t": "null"
+                    }
+                  ]
+                },
+                "time": {
+                  "t": "union",
+                  "elems": [
+                    {
+                      "t": "uint"
+                    },
+                    {
+                      "t": "null"
+                    }
+                  ]
+                },
+                "signed": {
+                  "t": "array",
+                  "items": {
+                    "t": "uint"
+                  }
+                }
+              }
+            }
+          },
           "revocations": {
             "t": "uint"
           },
@@ -2221,6 +2257,9 @@
                 "t": "uint"
               },
               "config": {
+                "t": "uint"
+              },
+              "renewals": {
                 "t": "uint"
               }
             }

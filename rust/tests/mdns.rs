@@ -104,8 +104,9 @@ fn vectors() {
 async fn over_loopback() {
     let p = peer(&"02".repeat(32), "classic");
     let k = net_key("test");
+    let own = k.clone();
     let r = serve_mdns(MdnsServeOptions {
-        k_net: k.clone(),
+        k_nets: Arc::new(move || vec![own.clone()]),
         peer: p.clone(),
         tcp_port: 4100,
         ips: Arc::new(|| {
@@ -115,6 +116,7 @@ async fn over_loopback() {
             ]
         }),
         bind: Some("127.0.0.1:0".parse().unwrap()),
+        now: None,
     })
     .await
     .unwrap();

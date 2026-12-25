@@ -242,9 +242,13 @@ fn admitting(c: &RpcConn) -> Admitting {
 }
 
 /// The source whose limits a guest of this relay counts for (12.3, RF2), if the method is open to
-/// guests; same key as for the brake of `$invite`, `None` over the local transport.
+/// guests; same key as for the brake of `$invite`, `None` over the local transport. Who still comes
+/// with a replaced `appKey` is no guest (2.6).
 pub(crate) fn guest_from(c: &RpcConn, method: u64) -> Option<String> {
     if c.access.is_none() || c.peer.is_none() || !c.service.guests.contains(&method) {
+        return None;
+    }
+    if c.old_key {
         return None;
     }
     c.invite_from.clone()

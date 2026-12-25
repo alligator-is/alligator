@@ -21,6 +21,7 @@ import { ownRecord } from "./lookup.ts";
 import { parseMultiaddr } from "./multiaddr.ts";
 import { heldDir, keepForeignToken, nodeFromConfig, type NodeSetup, saveHeld } from "./node.ts";
 import { privacyDelete, privacyExport } from "./privacy.ts";
+import { createKeyRing, makeRenewal, RENEWALS_FILE, saveKeyRing, takeRenewal } from "./renewals.ts";
 import { addRevocation } from "./revocations.ts";
 import { createRoot, issueToken, rootIdText, signRevocation } from "./roots.ts";
 import { nodeCall, nodeConnect, runNode } from "./run.ts";
@@ -62,9 +63,14 @@ async function filled(t: TestContext): Promise<{ dir: string; n: NodeSetup; s: A
 		relay: { use: [`/ip4/127.0.0.1/tcp/4106/alg-relay/${peerIdText(peerOf(5))}`] },
 		dht: { bootstrap: [`/ip4/127.0.0.1/udp/4107`, `/ip4/127.0.0.1/udp/4108/alg-dht/${peerIdText(peerOf(5))}`] },
 	});
+	const now = Date.now();
+	// peer 6 excludes peer 5 from the network (2.6)
+	const ring = createKeyRing("test");
+	const renewed = makeRenewal(ring, { identity: id(6) }, now, { out: [peerOf(5)] });
+	assert.equal(takeRenewal(ring, renewed.entry, [renewed.key], now, () => true), "ok");
+	saveKeyRing(join(dir, RENEWALS_FILE), ring);
 	const n = await nodeFromConfig(await loadNodeConfig(join(dir, "node.json")));
 	const s = createAdmin({ peerId: n.identity.peerId, profile: "classic", level: 0, audit: n.rpc.audit });
-	const now = Date.now();
 	saveInviteDevices(dir, {
 		devices: [
 			{ peer: peerOf(5), rootId: deviceRoot.rootId, lost: false, todo: [{ op: 0, peer: peerOf(6) }] },
@@ -111,10 +117,12 @@ test("the export names every store with the peer (RF26)", async (t) => {
 	]);
 	assert.deepEqual(e.records, [{ addresses: [AT], time: now, until: now + 3_600_000 }]);
 	assert.deepEqual(e.attempts, []);
+	assert.deepEqual(e.renewals, [{ out: true, time: now, signed: [] }]);
+	assert.deepEqual((privacyExport(n, s, peerOf(6)) as Obj).renewals, [{ out: null, time: null, signed: [now] }]);
 	assert.equal(e.revocations, 1);
 	// a peer the node does not know: every part is there, and empty
 	const other = privacyExport(n, s, peerOf(11)) as Obj;
-	assert.deepEqual(other, { "peer-id": peerOf(11), tokens: [], log: [], "log-total": 0, connections: [], keys: [], invites: [], devices: [], reports: [], from: [], config: [], records: [], attempts: [], revocations: 0 });
+	assert.deepEqual(other, { "peer-id": peerOf(11), tokens: [], log: [], "log-total": 0, connections: [], keys: [], invites: [], devices: [], reports: [], from: [], config: [], records: [], attempts: [], renewals: [], revocations: 0 });
 });
 
 test("the deletion says what stays, and no other file names the peer (RF26)", async (t) => {
@@ -125,7 +133,7 @@ test("the deletion says what stays, and no other file names the peer (RF26)", as
 	const d = privacyDelete(n, s, peerOf(5)) as { deleted: Obj; retained: Obj };
 	assert.deepEqual(d, {
 		deleted: { tokens: 1, keys: 0, invites: 0, records: 1, attempts: 0 },
-		retained: { log: 0, "log-until": null, revocations: 1, connections: 0, devices: 1, reports: 3, from: 2, config: 6 },
+		retained: { log: 0, "log-until": null, revocations: 1, connections: 0, devices: 1, reports: 3, from: 2, config: 6, renewals: 1 },
 	});
 	assert.deepEqual(filesNaming(dir, peerOf(5)), stay);
 	assert.equal(getAddressRecord(n.lookup.book, peerOf(5), Date.now()), undefined);

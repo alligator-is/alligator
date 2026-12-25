@@ -25,6 +25,8 @@ type LoadedNode struct {
 	// Scopes of restricted roots (PLANUNG BR1), keyed by the binary root ID.
 	Scopes map[string]RootScope
 	Access []AccessFact
+	// Ring is the appKey with its renewals from renewals.key (2.6); it is never changed.
+	Ring *KeyRing
 	// NewKey: the seed file was missing and has just been created (RunNode, SPEC 11.4).
 	NewKey bool
 }
@@ -152,6 +154,16 @@ func loadNodeConfig(path string, createSeed bool) (*LoadedNode, error) {
 			cfg.AppKey = key
 		}
 	}
+	ring := CreateKeyRing(cfg.AppKey)
+	if cfg.AppKey != "" {
+		if r, err := LoadKeyRing(filepath.Join(filepath.Dir(abs), RenewalsFile), cfg.AppKey); errors.Is(err, ErrRenewalsFile) {
+			more = append(more, ConfigIssue{RenewalsFile, "format", RenewalsFile + " is broken: copy it from another node of this network, or delete it and get a new invitation"})
+		} else if err != nil {
+			more = append(more, ConfigIssue{RenewalsFile, "missing", RenewalsFile + " not readable"})
+		} else {
+			ring = r
+		}
+	}
 	access := []AccessFact{}
 	if cfg.Access != nil {
 		if b, err := os.ReadFile(rel(*cfg.Access)); err != nil {
@@ -180,5 +192,5 @@ func loadNodeConfig(path string, createSeed bool) (*LoadedNode, error) {
 			scopes[string(roots[i])] = *r.Scope
 		}
 	}
-	return &LoadedNode{Path: abs, Config: *cfg, Seed: seed, Roots: roots, Scopes: scopes, Access: access, NewKey: newKey}, nil
+	return &LoadedNode{Path: abs, Config: *cfg, Seed: seed, Roots: roots, Scopes: scopes, Access: access, Ring: ring, NewKey: newKey}, nil
 }

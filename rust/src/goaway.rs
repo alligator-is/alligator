@@ -316,6 +316,7 @@ mod tests {
         let cfg = |seed, remote| HandshakeConfig {
             profile: Profile::Classic,
             app_key: "test",
+            net: None,
             seed,
             remote,
             ephemeral: None,

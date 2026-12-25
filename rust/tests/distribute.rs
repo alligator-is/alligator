@@ -172,6 +172,7 @@ async fn connect(p: &Prov, seed: &'static [u8; 32]) -> RpcConn {
         ephemeral: None,
         keys: None,
         kem_random: None,
+        net: None,
     };
     let sc = connect_hello(p.n.addresses[0].as_str(), &hs, &hello)
         .await

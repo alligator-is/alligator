@@ -110,6 +110,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             ephemeral: None,
             keys: None,
             kem_random: None,
+            net: None,
         },
         accept: AcceptOptions {
             timeout: Duration::from_secs(10),
@@ -135,6 +136,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         ephemeral: None,
         keys: None,
         kem_random: None,
+        net: None,
     };
     // Hello::default(): nothing offered, hash of the empty manifest (SPEC 7)
     let sc = connect_hello(&addr, &hs, &Hello::default()).await?;

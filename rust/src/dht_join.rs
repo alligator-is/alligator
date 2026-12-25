@@ -17,8 +17,7 @@ use std::time::Duration;
 use crate::access::Access;
 use crate::authorizer::{authorizer_version, peer_token_count, token_grant, token_grant_holds};
 use crate::cbor::Value;
-use crate::dht_node::DhtOf;
-use crate::dht_service::{lock, now};
+use crate::dht_service::{DhtService, now};
 use crate::dht_table::DhtNode;
 use crate::dht_verify::{DhtGrant, DhtVerifyOptions, dht_grant};
 use crate::dial_limits::{DialLimits, take_dial_ip};
@@ -45,11 +44,15 @@ pub const DHT_JOIN_AHEAD_S: i64 = 90_000;
 pub type DhtPeek = Arc<dyn Fn(&PeerId) -> Option<RpcConn> + Send + Sync>;
 pub type DhtDialFuture = Pin<Box<dyn Future<Output = Result<RpcConn, String>> + Send>>;
 
+/// Gives the running services of the DHT of a node.
+pub type DhtServices = Arc<dyn Fn() -> Vec<Arc<DhtService>> + Send + Sync>;
+
 /// What `node.dht.join` needs from the node.
 pub struct DhtJoinOptions {
     pub access: Arc<Access>,
-    /// The DHT; `None` until it has started.
-    pub run: DhtOf,
+    /// The DHT, around a switch of the network key one service per key (2.6); empty until it has
+    /// started.
+    pub services: DhtServices,
     /// The preferred open connection to a peer.
     pub peek: DhtPeek,
     /// Opens a connection to the TCP port of a contact, only for the check.
@@ -139,15 +142,14 @@ async fn joined(j: &DhtJoin, c: Call) -> Result<Value, CallError> {
         let text = "only over a direct connection";
         return Err(call_error(CODE_FORBIDDEN, Some(text)));
     };
-    let run = (j.options.run)().filter(|r| !lock(&r.service).closed);
-    let Some(run) = run else {
+    let services = (j.options.services)();
+    let Some(first) = services.first() else {
         let text = "the DHT is not running yet";
         return Err(call_error(CODE_UNREACHABLE, Some(text)));
     };
-    let s = &run.service;
     let access = &j.options.access;
     // the decision for the call may be up to a minute old
-    let at = (now(s) / 1000) as i64;
+    let at = (now(first) / 1000) as i64;
     let grant = {
         let az = access.authorizer.lock().unwrap();
         token_grant(&az, &peer.0, DHT_JOIN, at, DHT_JOIN_AHEAD_S)
@@ -155,20 +157,23 @@ async fn joined(j: &DhtJoin, c: Call) -> Result<Value, CallError> {
     let Some(grant) = grant else {
         return Err(call_error(CODE_FORBIDDEN, None));
     };
-    let (of, access) = (Arc::downgrade(s), access.clone());
-    dht_grant(
-        s,
-        peer,
-        DhtGrant {
-            until: grant.until as u64 * 1000,
-            holds: Arc::new(move || {
-                of.upgrade().is_some_and(|s| {
-                    let at = (now(&s) / 1000) as i64;
-                    token_grant_holds(&access.authorizer.lock().unwrap(), &grant, at)
-                })
-            }),
-        },
-    );
+    let grant = Arc::new(grant);
+    for s in &services {
+        let (of, access, grant) = (Arc::downgrade(s), access.clone(), grant.clone());
+        dht_grant(
+            s,
+            peer,
+            DhtGrant {
+                until: grant.until as u64 * 1000,
+                holds: Arc::new(move || {
+                    of.upgrade().is_some_and(|s| {
+                        let at = (now(&s) / 1000) as i64;
+                        token_grant_holds(&access.authorizer.lock().unwrap(), &grant, at)
+                    })
+                }),
+            },
+        );
+    }
     let own = j.calls.lock().unwrap().contains_key(&conn_key(&c.conn));
     if !own {
         // what comes back does not change the answer: the other side hears of it by our call
@@ -199,14 +204,14 @@ pub fn dht_join_method(j: Arc<DhtJoin>, id: u64) -> ServiceMethod {
 /// those of the application; the connection closes again soon if nobody else uses it.
 pub(crate) fn node_dht_join(
     access: Arc<Access>,
-    run: DhtOf,
+    services: DhtServices,
     parts: Arc<OnceLock<Weak<NodeParts>>>,
     limits: Arc<DialLimits>,
 ) -> Arc<DhtJoin> {
     let of = parts.clone();
     create_dht_join(DhtJoinOptions {
         access,
-        run,
+        services,
         peek: Arc::new(move |peer| pool_peek(&of.get()?.upgrade()?.mgr.pool, peer)),
         dial: Arc::new(move |node| {
             let (p, limits) = (parts.get().and_then(Weak::upgrade), limits.clone());

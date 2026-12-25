@@ -43,6 +43,7 @@ fn hs(profile: Profile, s: &'static [u8; 32], remote: &PeerId) -> HandshakeConfi
         ephemeral: None,
         keys: None,
         kem_random: None,
+        net: None,
     }
 }
 

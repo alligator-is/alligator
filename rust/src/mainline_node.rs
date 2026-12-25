@@ -8,7 +8,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use crate::config::{NodeConfigFile, check_node_config};
-use crate::config_mainline::{MAINLINE_BOOTSTRAP, is_weak_app_key};
+use crate::config_mainline::MAINLINE_BOOTSTRAP;
 use crate::dial_limits::Random;
 use crate::discover::Clock;
 use crate::identity::{Identity, PeerId, create_identity};
@@ -18,7 +18,7 @@ use crate::mainline_run::{
     MainlineRun, MainlineRunOptions, MainlineRunStatus, mainline_run_status, start_mainline_run,
 };
 use crate::mainline_service::{MainlineServiceOptions, start_mainline};
-use crate::mdns::net_key;
+use crate::mdns::NetKeys;
 use crate::run::RunningNode;
 
 /// Name of the file with the last contacts, next to node.json.
@@ -41,16 +41,19 @@ pub struct MainlineStatus {
     pub weak_key: bool,
 }
 
+/// Is the `appKey` that applies short enough to guess (`is_weak_app_key`)?
+pub type WeakKey = Arc<dyn Fn() -> bool + Send + Sync>;
+
 /// Mainline in a node with what it shows about the settings.
 pub struct NodeMainline {
     pub run: Arc<MainlineRun>,
-    pub weak_key: bool,
+    pub weak_key: WeakKey,
 }
 
 pub(crate) fn mainline_status(m: &NodeMainline) -> MainlineStatus {
     MainlineStatus {
         run: mainline_run_status(&m.run),
-        weak_key: m.weak_key,
+        weak_key: (m.weak_key)(),
     }
 }
 
@@ -60,6 +63,9 @@ pub(crate) struct NodeMainlineOptions<'a> {
     pub path: &'a Path,
     /// The addresses of the own record.
     pub announce: Arc<dyn Fn() -> Vec<Vec<u8>> + Send + Sync>,
+    /// The network keys under which it publishes, first the one that applies.
+    pub k_nets: NetKeys,
+    pub weak_key: WeakKey,
     pub now: Option<Clock>,
     pub random: Random,
     pub test: MainlineTest,
@@ -89,7 +95,7 @@ pub(crate) fn start_node_mainline(
     let (announce, loopback) = (o.announce, service.loopback);
     let options = MainlineRunOptions {
         identity: own,
-        k_net: net_key(&c.app_key),
+        k_nets: o.k_nets,
         addrs: Arc::new(move || own_addrs(announce(), loopback)),
         bootstrap: m.bootstrap.clone(),
         cache: Some(o.path.with_file_name(MAINLINE_CACHE_FILE)),
@@ -98,7 +104,7 @@ pub(crate) fn start_node_mainline(
     };
     Ok(Some(Arc::new(NodeMainline {
         run: start_mainline_run(service, options),
-        weak_key: is_weak_app_key(&c.app_key),
+        weak_key: o.weak_key,
     })))
 }
 
@@ -135,7 +141,9 @@ pub async fn node_mainline_lookup(
     peer: &PeerId,
 ) -> Result<Option<Vec<Vec<u8>>>, String> {
     let m = (n.mainline.as_ref()).ok_or("\"mainline\" is off in node.json")?;
-    Ok(mainline_lookup(&m.run.service, &m.run.options.k_net, peer, None).await)
+    let k_nets = (m.run.options.k_nets)(); // the first applies
+    let k_net = k_nets.first().ok_or("no network key")?;
+    Ok(mainline_lookup(&m.run.service, k_net, peer, None).await)
 }
 
 /// State of the Mainline DHT as in `admin.status` (2.5); `None`: `"mainline"` is off in node.json.

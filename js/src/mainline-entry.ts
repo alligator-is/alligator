@@ -60,8 +60,12 @@ export function mainlineFits(peer: PeerId, kNet: Uint8Array, addrs: Uint8Array[]
  * The own entry for a day. `seq` is the time in µs as with pkarr, `nonce` 12 random bytes; the
  * caller picks only public addresses. Fails with the code `mainline` if they do not fit (`mainlineFits`).
  */
-export function createMainlineEntry(id: Identity, kNet: Uint8Array, addrs: Uint8Array[], seq: number, day: number, nonce: Uint8Array): MainlineEntry {
-	const key = createBlindedKey(id.seed, mainlineBlindFactor(kNet, id.peerId, day));
+export const createMainlineEntry = (id: Identity, kNet: Uint8Array, addrs: Uint8Array[], seq: number, day: number, nonce: Uint8Array): MainlineEntry =>
+	createBlindedEntry(id, kNet, mainlineBlindFactor(kNet, id.peerId, day), addrs, seq, nonce);
+
+/** The own entry under the key with the blinding factor `h`; also for the pkarr relays (`pkarr-relay.ts`). */
+export function createBlindedEntry(id: Identity, kNet: Uint8Array, h: Uint8Array, addrs: Uint8Array[], seq: number, nonce: Uint8Array): MainlineEntry {
+	const key = createBlindedKey(id.seed, h);
 	const v = fillMainlinePacket(pkarrPacket(z32Encode(key.publicKey), id.peerId, kNet, addrs, nonce));
 	return { k: key.publicKey, seq, sig: signBlinded(key, pkarrSignable(seq, v)), v };
 }

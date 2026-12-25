@@ -10,6 +10,8 @@ package alligator
 //     asks: it answers nothing, names nothing and stores nothing.
 //   - Whoever is named, by itself or by another, gets a ping first and comes into the table only
 //     with its signed answer; with Verify it must also be verified (dht_verify.go).
+//   - Around a switch of the network key (2.6) a node has one service per key on the same port
+//     (dht_sockets.go).
 //
 // Searches are in dht_lookup.go, publishing and start contacts in dht_run.go. Same behaviour as
 // js/src/dht-service.ts and rust/src/dht_service.rs.
@@ -19,7 +21,6 @@ import (
 	"context"
 	"crypto/rand"
 	"errors"
-	"fmt"
 	"maps"
 	"net"
 	"net/netip"
@@ -44,12 +45,6 @@ const (
 	// DHTPingsLater: so many nodes wait at most for a ping that the limit has put off; beyond, it is
 	// left out.
 	DHTPingsLater = 64
-	// dhtPortTries: attempts to find one free port for all addresses.
-	dhtPortTries = 10
-	// dhtReadBuffer: larger than any packet of the DHT; what is longer is cut and dropped.
-	dhtReadBuffer = 2048
-	// dhtReadErrors: so many errors in a row are single packets; beyond, reading pauses a little.
-	dhtReadErrors = 100
 )
 
 // Why a request got no answer.
@@ -121,12 +116,6 @@ type dhtOutcome struct {
 	err    error
 }
 
-// dhtBound is a socket on one address.
-type dhtBound struct {
-	conn *net.UDPConn
-	ip   net.IP
-}
-
 // DHTService is the running service of a node; CloseDHT stops it.
 type DHTService struct {
 	Options DHTServiceOptions
@@ -136,7 +125,7 @@ type DHTService struct {
 	PortTaken uint16
 
 	kDHT    []byte
-	sockets []dhtBound
+	at      *dhtSockets
 	stop    chan struct{}
 	running sync.WaitGroup
 	start   time.Time
@@ -161,88 +150,33 @@ type DHTService struct {
 	searches chan struct{} // one element per own search that runs
 }
 
-// DHTListenIPs returns the IPs for the DHT out of those the node listens on over TCP: each once
-// (::ffff:a.b.c.d as IPv4), and without those that 0.0.0.0 or :: covers already.
-func DHTListenIPs(ips []string) []string {
-	var list []string
-	for _, ip := range ips {
-		if t := dhtCanonicalIP(net.ParseIP(ip)).String(); !slices.Contains(list, t) {
-			list = append(list, t)
-		}
-	}
-	out := []string{}
-	for _, ip := range list {
-		wildcard := "::"
-		if net.ParseIP(ip).To4() != nil {
-			wildcard = "0.0.0.0"
-		}
-		if ip == wildcard || !slices.Contains(list, wildcard) {
-			out = append(out, ip)
-		}
-	}
-	return out
-}
-
-func dhtBind(ip string, port uint16) (*net.UDPConn, error) {
-	network := "udp6" // IPv6 only, also on ::
-	if net.ParseIP(ip).To4() != nil {
-		network = "udp4"
-	}
-	c, err := net.ListenPacket(network, net.JoinHostPort(ip, strconv.Itoa(int(port))))
+// StartDHT opens the sockets and starts the service.
+func StartDHT(o DHTServiceOptions) (*DHTService, error) {
+	at, err := openDHTSockets(o)
 	if err != nil {
 		return nil, err
 	}
-	return c.(*net.UDPConn), nil
+	s := newDHTService(o, at)
+	dhtShare(at, s, nil)
+	dhtStartReading(at)
+	return s, nil
 }
 
-func dhtPortOf(c *net.UDPConn) uint16 { return uint16(c.LocalAddr().(*net.UDPAddr).Port) }
-
-// dhtEveryIP: every address, IPv6 only if this machine has it.
-func dhtEveryIP() []string {
-	if c, err := dhtBind("::", 0); err == nil {
-		c.Close()
-		return []string{"0.0.0.0", "::"}
+// StartDHTBeside starts a second service on the sockets of a running one, for another network key;
+// everything else is as there. ErrDHTClosed if that one is closed.
+func StartDHTBeside(s *DHTService, kNet []byte) (*DHTService, error) {
+	o := s.Options
+	o.KNet = kNet
+	beside := newDHTService(o, s.at)
+	if !dhtShare(s.at, beside, s) {
+		CloseDHT(beside)
+		return nil, ErrDHTClosed
 	}
-	return []string{"0.0.0.0"}
+	return beside, nil
 }
 
-// dhtBindAll opens one socket per IP, all with the same port; with 0 the first one gets any.
-func dhtBindAll(ips []string, port uint16) ([]dhtBound, error) {
-	var out []dhtBound
-	for _, ip := range ips {
-		at := port
-		if port == 0 && len(out) > 0 {
-			at = dhtPortOf(out[0].conn)
-		}
-		c, err := dhtBind(ip, at)
-		if err != nil {
-			for _, b := range out {
-				b.conn.Close()
-			}
-			return nil, err
-		}
-		out = append(out, dhtBound{c, dhtCanonicalIP(net.ParseIP(ip))})
-	}
-	return out, nil
-}
-
-// StartDHT opens the sockets and starts the service.
-func StartDHT(o DHTServiceOptions) (*DHTService, error) {
-	ips := o.IPs
-	if len(ips) == 0 {
-		ips = dhtEveryIP()
-	}
-	var sockets []dhtBound
-	for i := 0; sockets == nil; i++ {
-		port := o.Port
-		if i > 0 {
-			port = 0
-		}
-		var err error
-		if sockets, err = dhtBindAll(ips, port); err != nil && ((o.Port != 0 && !o.OrAnyPort) || i >= dhtPortTries) {
-			return nil, fmt.Errorf("DHT: UDP port %d is not available: %w", o.Port, err)
-		}
-	}
+// newDHTService is a service on these sockets that does not get their packets yet.
+func newDHTService(o DHTServiceOptions, at *dhtSockets) *DHTService {
 	limits := DefaultDHTGuardLimits()
 	if o.RequestsPerIP > 0 {
 		limits.RequestsPerIP = o.RequestsPerIP
@@ -250,20 +184,21 @@ func StartDHT(o DHTServiceOptions) (*DHTService, error) {
 	if o.StoresPerIP > 0 {
 		limits.StoresPerIP = o.StoresPerIP
 	}
-	loopback := !slices.ContainsFunc(sockets, func(b dhtBound) bool { return ipScope(b.ip) != ScopeLoopback })
+	loopback := !slices.ContainsFunc(at.bound, func(b dhtBound) bool { return ipScope(b.ip) != ScopeLoopback })
 	s := &DHTService{
-		Options: o,
-		Port:    dhtPortOf(sockets[0].conn),
-		kDHT:    DHTPacketKey(o.KNet),
-		sockets: sockets,
-		stop:    make(chan struct{}),
-		start:   time.Now(),
-		table:   NewDHTTable(DHTNodeID(o.KNet, o.Identity.PeerID), DHTTableOptions{PerSubnet: o.PerSubnet, LAN: o.LAN, Loopback: loopback}),
-		store:   dhtEmptyStore(o),
-		guard:   NewDHTGuard(limits),
-		open:    map[string]*dhtOpen{},
-		pings:   map[string]struct{}{},
-		later:   map[string]DHTNode{},
+		Options:   o,
+		Port:      at.port,
+		PortTaken: at.taken,
+		kDHT:      DHTPacketKey(o.KNet),
+		at:        at,
+		stop:      make(chan struct{}),
+		start:     time.Now(),
+		table:     NewDHTTable(DHTNodeID(o.KNet, o.Identity.PeerID), DHTTableOptions{PerSubnet: o.PerSubnet, LAN: o.LAN, Loopback: loopback}),
+		store:     dhtEmptyStore(o),
+		guard:     NewDHTGuard(limits),
+		open:      map[string]*dhtOpen{},
+		pings:     map[string]struct{}{},
+		later:     map[string]DHTNode{},
 
 		clientSince: -1,
 		asked:       map[string]int64{},
@@ -275,19 +210,7 @@ func StartDHT(o DHTServiceOptions) (*DHTService, error) {
 	if o.Verify != nil {
 		s.verify = newDHTVerify(*o.Verify)
 	}
-	if o.Port != 0 && s.Port != o.Port {
-		s.PortTaken = o.Port
-	}
-	for _, b := range sockets {
-		s.running.Add(1)
-		go func() {
-			defer s.running.Done()
-			dhtRead(s, b)
-		}()
-	}
-	s.running.Add(1)
-	go func() {
-		defer s.running.Done()
+	s.running.Go(func() {
 		t := time.NewTicker(DHTSweep)
 		defer t.Stop()
 		for {
@@ -298,12 +221,12 @@ func StartDHT(o DHTServiceOptions) (*DHTService, error) {
 				dhtSweep(s)
 			}
 		}
-	}()
-	return s, nil
+	})
+	return s
 }
 
-// CloseDHT closes the sockets; open requests end with ErrDHTClosed. Calling it more than once
-// does nothing.
+// CloseDHT ends the service, and closes the sockets if no other one uses them; open requests end with
+// ErrDHTClosed. Calling it more than once does nothing.
 func CloseDHT(s *DHTService) {
 	s.mu.Lock()
 	if s.closed {
@@ -320,10 +243,14 @@ func CloseDHT(s *DHTService) {
 	}
 	s.mu.Unlock()
 	close(s.stop)
-	for _, b := range s.sockets {
-		b.conn.Close()
-	}
+	dhtLeave(s.at, s)
 	s.running.Wait()
+}
+
+func dhtClosed(s *DHTService) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.closed
 }
 
 func dhtEmptyStore(o DHTServiceOptions) *DHTStore {
@@ -419,20 +346,6 @@ func dhtContactCount(t *DHTTable) int {
 		n += len(b.Contacts)
 	}
 	return n
-}
-
-// dhtSocketFor returns the socket that reaches ip: same family, and loopback only from loopback.
-func dhtSocketFor(s *DHTService, ip net.IP) *net.UDPConn {
-	if len(ip) != net.IPv4len && len(ip) != net.IPv6len {
-		return nil
-	}
-	loopback := ipScope(ip) == ScopeLoopback
-	for _, b := range s.sockets {
-		if len(b.ip) == len(ip) && (b.ip.IsUnspecified() || (ipScope(b.ip) == ScopeLoopback) == loopback) {
-			return b.conn
-		}
-	}
-	return nil
 }
 
 func dhtNodeOf(s *DHTService, peer PeerID, ip net.IP, port, tcpPort uint16) DHTNode {
@@ -671,52 +584,30 @@ func DHTForget(s *DHTService, peer PeerID) bool {
 	return known || checked
 }
 
-// dhtRead reads until the socket is closed. Errors belong to single packets: Windows reports
-// that an earlier packet found a closed port or that one was longer than the buffer.
-func dhtRead(s *DHTService, at dhtBound) {
-	b := make([]byte, dhtReadBuffer)
-	for errs := 0; ; {
-		n, from, err := at.conn.ReadFromUDPAddrPort(b)
-		if err == nil {
-			errs = 0
-			dhtReceive(s, at, b[:n], from)
-			continue
-		}
-		if errors.Is(err, net.ErrClosed) {
-			return
-		}
-		if errs++; errs > dhtReadErrors {
-			select {
-			case <-s.stop:
-				return
-			case <-time.After(10 * time.Millisecond):
-			}
-		}
-	}
-}
-
-func dhtReceive(s *DHTService, at dhtBound, packet []byte, from netip.AddrPort) {
+// dhtReceive reads a packet; false if it is not for this service, so that another one on the socket
+// may look at it.
+func dhtReceive(s *DHTService, at dhtBound, packet []byte, from netip.AddrPort) bool {
 	server := dhtIsServer(s)
-	if !server { // a client without a question: nothing to read
-		s.mu.Lock()
-		waiting := len(s.open) > 0
-		s.mu.Unlock()
-		if !waiting {
-			return
-		}
+	s.mu.Lock()
+	deaf := s.closed || (!server && len(s.open) == 0) // a client without a question: nothing to read
+	s.mu.Unlock()
+	if deaf || from.Port() == 0 {
+		return false
 	}
-	if from.Port() == 0 {
-		return
-	}
-	ip := net.IP(from.Addr().WithZone("").Unmap().AsSlice())
 	message, err := OpenDHTPacket(s.kDHT, packet)
 	if err != nil {
-		return
+		return false
 	}
 	m, err := DecodeDHTMessage(message)
 	if err != nil {
-		return
+		return false
 	}
+	dhtReceiveMessage(s, at, packet, m, from, server)
+	return true
+}
+
+func dhtReceiveMessage(s *DHTService, at dhtBound, packet []byte, m DHTMessage, from netip.AddrPort, server bool) {
+	ip := net.IP(from.Addr().WithZone("").Unmap().AsSlice())
 	if m.Answer != nil {
 		dhtReceiveAnswer(s, *m.Answer, ip, from.Port())
 		return

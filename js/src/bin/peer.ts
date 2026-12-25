@@ -92,7 +92,8 @@ import { createLookup, dialableForeignAddrs, setAnnounce, takeLookupResult } fro
 import { parseMultiaddr } from "../multiaddr.ts";
 import { connectAddrs } from "../dial.ts";
 import { findMdns, localIps, netKey, serveMdns } from "../mdns.ts";
-import { createPkarr, fetchPkarr, openPkarr, PKARR_REPUBLISH_MS, publishPkarr } from "../pkarr.ts";
+import { PKARR_REPUBLISH_MS } from "../pkarr.ts";
+import { createPkarr, findPkarr, publishPkarr } from "../pkarr-relay.ts";
 import { lookupPeer } from "../rpc.ts";
 import { createLoadMeter, loadMethods } from "../load.ts";
 import { balancedCall, closeBalancer, createBalancer, providerState } from "../distribute.ts";
@@ -282,7 +283,7 @@ if (listenAt) {
 		// testing); can be switched off in node.json with "mdns": false
 		let mdnsAt = "";
 		if (a.mdns && (node?.config.mdns.answer ?? true)) {
-			const r = await serveMdns({ kNet: netKey(cfg.appKey), peer: id.peerId, tcpPort: addr.port, ips: () => localIps(addr.address), bind: a.mdns === "multicast" ? undefined : hostPort(a.mdns) }).catch((e: Error) => fail(`mDNS: ${e.message}`));
+			const r = await serveMdns({ kNets: () => [netKey(cfg.appKey)], peer: id.peerId, tcpPort: addr.port, ips: () => localIps(addr.address), bind: a.mdns === "multicast" ? undefined : hostPort(a.mdns) }).catch((e: Error) => fail(`mDNS: ${e.message}`));
 			mdnsAt = ` mdns=${r.port}`;
 		}
 		// pkarr (step 4.7): only with --pkarr <relay> or "pkarr" in node.json; publishes the
@@ -291,8 +292,8 @@ if (listenAt) {
 		let pkarrAt = "";
 		if (relays.length > 0) {
 			const publish = () => {
-				const payload = createPkarr(id, netKey(cfg.appKey), lookup.announce, Date.now() * 1000, crypto.getRandomValues(new Uint8Array(12)));
-				return Promise.all(relays.map((r) => publishPkarr(r, id.peerId, payload)));
+				const e = createPkarr(id, netKey(cfg.appKey), lookup.announce, Date.now() * 1000, crypto.getRandomValues(new Uint8Array(12)));
+				return Promise.all(relays.map((r) => publishPkarr(r, e.name, e.payload)));
 			};
 			await publish().catch((e: Error) => fail(`pkarr: ${e.message}`));
 			setInterval(() => publish().catch(() => {}), PKARR_REPUBLISH_MS).unref();
@@ -435,21 +436,19 @@ async function mdnsClient(target: Uint8Array, at: { host: string; port: number }
 /**
  * pkarr (PLANUNG 4.7, same in Go and Rust): fetch the payload from the relay, open it, filter
  * addresses like foreign ones (with `--dial-loopback` loopback stays), dial and call echo. Output
- * "ok pkarr addrs=<n> dialable=<m>", "ok pkarr none" or "ok pkarr error=<reason>".
+ * "ok pkarr addrs=<n> dialable=<m>" or "ok pkarr none".
  */
 async function pkarrClient(target: Uint8Array, relay: string, loopback: boolean): Promise<string> {
-	const payload = await fetchPkarr(relay, target).catch((e: Error) => fail(`pkarr: ${e.message}`));
-	if (!payload) return "ok pkarr none";
-	const r = openPkarr(payload, target, netKey(cfg.appKey), Date.now() * 1000);
-	if ("error" in r) return `ok pkarr error=${r.error}`;
-	const dialable = loopback ? r.addrs : dialableForeignAddrs(r.addrs);
+	const addrs = await findPkarr(relay, target, [netKey(cfg.appKey)], Date.now()).catch((e: Error) => fail(`pkarr: ${e.message}`));
+	if (addrs.length === 0) return "ok pkarr none";
+	const dialable = loopback ? addrs : dialableForeignAddrs(addrs);
 	if (dialable.length > 0) {
 		const sc = await connectAddrs(dialable, { ...cfg, remote: target }, { features: 0n, manifestHash: service.manifestHash, tokenRefs: [] }).catch((e: Error) => fail(`dial: ${e.message}`));
 		const c = serveRpc(sc, service, {});
 		if ((await invokeName(c, "echo", ["hi"])) !== "hi") fail("echo");
 		closeRpc(c);
 	}
-	return `ok pkarr addrs=${r.addrs.length} dialable=${dialable.length}`;
+	return `ok pkarr addrs=${addrs.length} dialable=${dialable.length}`;
 }
 
 /**

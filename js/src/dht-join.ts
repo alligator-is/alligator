@@ -11,7 +11,7 @@
 import { tokenGrant, peerTokenCount, type Authorizer } from "./authorizer.ts";
 import { CODE } from "./callstate.ts";
 import { DHT_IDS } from "./dht-node.ts";
-import type { DhtRun } from "./dht-run.ts";
+import type { DhtService } from "./dht-service.ts";
 import type { DhtNode } from "./dht-table.ts";
 import { dhtGrant } from "./dht-verify.ts";
 import type { PeerId } from "./identity.ts";
@@ -38,8 +38,8 @@ export const DHT_JOIN_DESCRIBE = {
 /** What `node.dht.join` needs from the node. */
 export type DhtJoinOptions = {
 	authorizer: Authorizer;
-	/** The DHT; undefined until it has started. */
-	run: () => DhtRun | undefined;
+	/** The DHT, around a switch of the network key one service per key (2.6); empty until it has started. */
+	services: () => DhtService[];
 	/** The preferred open connection to a peer. */
 	peek: (peer: PeerId) => RpcConn | undefined;
 	/** Opens a connection to the TCP port of a contact, only for the check. */
@@ -87,13 +87,14 @@ export function dhtJoinMethod(j: DhtJoin, id: number = DHT_IDS.join): ServiceMet
 			if (call.args.length !== 0) throw callError(CODE.badRequest, "no arguments");
 			const { conn, peer } = call;
 			if (!peer || !tcpRemote(conn)) throw callError(CODE.forbidden, "only over a direct connection");
-			const s = j.run()?.service;
-			if (!s || s.closed) throw callError(CODE.unreachable, "the DHT is not running yet");
-			const now = () => new Date(s.now());
+			const services = j.services();
+			const first = services[0];
+			if (!first) throw callError(CODE.unreachable, "the DHT is not running yet");
+			const now = () => new Date(first.now());
 			// the decision for the call may be up to a minute old
 			const grant = tokenGrant(j.authorizer, peer, DHT_JOIN, now(), DHT_JOIN_AHEAD_S);
 			if (!grant) throw callError(CODE.forbidden);
-			dhtGrant(s, peer, { until: grant.until, holds: () => grant.holds(now()) });
+			for (const s of services) dhtGrant(s, peer, { until: grant.until, holds: () => grant.holds(now()) });
 			// what comes back does not change the answer: the other side hears of it by our call
 			if (!j.calls.has(conn)) await callJoin(j, conn, AbortSignal.any([signal, AbortSignal.timeout(DHT_JOIN_MS)])).catch(() => {});
 			return null;

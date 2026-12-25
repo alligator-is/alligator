@@ -11,6 +11,8 @@ use tokio::task::JoinHandle;
 
 use crate::connmgr::{Manager, manager_add, manager_relay};
 use crate::netchange::NetHook;
+use crate::node_keys::{SWITCH_AHEAD_MS, announce_keys};
+use crate::pkarr_relay::{create_pkarr, publish_pkarr};
 use crate::rpc::{RpcConn, rpc_away};
 
 /// What goes into the own record (E4, U6): the direct addresses after the last check, then
@@ -159,10 +161,11 @@ pub(crate) fn start_relays(
     mut cfg: crate::limits::NodeConfig,
     mgr: &Arc<Manager>,
 ) -> (Vec<JoinHandle<()>>, NetHook) {
-    let (admin, m) = (r.admin.clone(), mgr.clone());
+    let (admin, m, keys) = (r.admin.clone(), mgr.clone(), r.setup.keys.clone());
     cfg.on_conn = Some(Arc::new(move |conn: RpcConn| {
         crate::rpc::mark_relayed(&conn);
         crate::admin::track_conn_as(&admin, &conn, "in", Some("relay"));
+        crate::run_keys::close_excluded(&keys, &conn);
         manager_add(&m, &conn);
     }));
     let relayed = crate::limits::start_node(svc, cfg);
@@ -176,21 +179,28 @@ pub(crate) fn start_relays(
     (tasks, Arc::new(move || tx.send_modify(|n| *n += 1)))
 }
 
-/// Publishes the own record at the pkarr relays of node.json (2), with a new nonce each time.
-async fn publish_own_pkarr(
-    setup: &crate::NodeSetup,
-    relays: &[String],
-    k_net: &[u8],
-) -> Result<(), String> {
-    let mut nonce = [0u8; 12];
-    getrandom::fill(&mut nonce).map_err(|e| e.to_string())?;
-    let now_us = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map_or(0, |d| d.as_millis() as u64 * 1000);
+/// Publishes the own record at the pkarr relays of node.json (2), with a new nonce each time;
+/// before a switch of the network key also under the new one, so that the node is found there at
+/// once (2.6).
+async fn publish_own_pkarr(setup: &crate::NodeSetup, relays: &[String]) -> Result<(), String> {
+    let now_us = (setup.keys.now)() * 1000;
     let addrs = crate::lookup::announce(&setup.lookup);
-    let payload = crate::pkarr::create_pkarr(&setup.identity, k_net, &addrs, now_us, &nonce)?;
+    let mut entries = Vec::new();
+    for k_net in announce_keys(&setup.keys, 0, SWITCH_AHEAD_MS) {
+        let mut nonce = [0u8; 12];
+        getrandom::fill(&mut nonce).map_err(|e| e.to_string())?;
+        entries.push(create_pkarr(
+            &setup.identity,
+            &k_net,
+            &addrs,
+            now_us,
+            &nonce,
+        )?);
+    }
     for r in relays {
-        crate::pkarr::publish_pkarr(r, &setup.identity.peer_id, &payload).await?;
+        for (name, payload) in &entries {
+            publish_pkarr(r, name, payload).await?;
+        }
     }
     Ok(())
 }
@@ -200,21 +210,20 @@ async fn publish_own_pkarr(
 pub(crate) async fn start_pkarr(
     setup: Arc<crate::NodeSetup>,
     relays: Vec<String>,
-    k_net: Vec<u8>,
 ) -> Result<(JoinHandle<()>, NetHook), String> {
-    publish_own_pkarr(&setup, &relays, &k_net).await?;
-    let own = Arc::new((setup, relays, k_net));
+    publish_own_pkarr(&setup, &relays).await?;
+    let own = Arc::new((setup, relays));
     let o = own.clone();
     let task = tokio::spawn(async move {
         loop {
             tokio::time::sleep(crate::pkarr::PKARR_REPUBLISH).await;
-            let _ = publish_own_pkarr(&o.0, &o.1, &o.2).await;
+            let _ = publish_own_pkarr(&o.0, &o.1).await;
         }
     });
     let again: NetHook = Arc::new(move || {
         let o = own.clone();
         tokio::spawn(async move {
-            let _ = publish_own_pkarr(&o.0, &o.1, &o.2).await;
+            let _ = publish_own_pkarr(&o.0, &o.1).await;
         });
     });
     Ok((task, again))

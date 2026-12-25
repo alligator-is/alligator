@@ -20,6 +20,7 @@ import { parseRootIdText, type Root, rootIdText } from "./roots.ts";
 import { createIdentity, type Identity, parsePeerIdText, peerIdText } from "./identity.ts";
 import type { Limits } from "./limits.ts";
 import { SUPPORTED_METADATA_LEVEL } from "./hello.ts";
+import { networkKeys, type NodeKeys } from "./node-keys.ts";
 import type { HandshakeConfig } from "./noise.ts";
 import { createRevocationStore, loadRootPqKeys, revokedIds } from "./revocations.ts";
 import type { RpcConfig } from "./rpc.ts";
@@ -32,6 +33,8 @@ import type { ProxySetting } from "./proxy.ts";
 export type NodeSetup = {
 	identity: Identity;
 	handshake: HandshakeConfig;
+	/** The keys of the network and the clock they go by (2.6); the handshake uses the same. */
+	keys: NodeKeys;
 	/** Limits for the listener (9.2). */
 	limits: Limits;
 	/** Call layer: access, revocations, audit log and per-connection limits. */
@@ -161,7 +164,7 @@ export function saveHeldRoot(dir: string, ref: Uint8Array, rootId: Uint8Array): 
  * Builds a node from `node.json`. The own key is always a root (8.1); known
  * revocations from `revocations/` go into the authorizer before the first call.
  */
-export async function nodeFromConfig(n: LoadedNode): Promise<NodeSetup> {
+export async function nodeFromConfig(n: LoadedNode, now: () => number = Date.now): Promise<NodeSetup> {
 	const c = n.config;
 	const l = c.limits;
 	const dir = dirname(n.path);
@@ -212,9 +215,11 @@ export async function nodeFromConfig(n: LoadedNode): Promise<NodeSetup> {
 	// Own record: addresses from announce, otherwise the public ones from listen (SPEC 2, 11.4)
 	const announce = c.announce ? c.announce.map(parseMultiaddr) : publishableAddrs(c.listen.map(parseMultiaddr));
 	const lookup = createLookup(identity, createAddressBook(), announce);
+	const keys: NodeKeys = { ring: n.ring, now };
 	const setup: NodeSetup = {
 		identity,
-		handshake: { profile: c.profile, appKey: c.appKey, seed: n.seed },
+		handshake: { profile: c.profile, appKey: c.appKey, net: networkKeys(keys), seed: n.seed },
+		keys,
 		limits: { total: l.connections, perPeer: l.connectionsPerPeer, perIp: l.connectionsPerIp, handshakes: l.handshakes, handshakeRate: l.handshakeRate, keyFetchesPerIp: l.keyFetchesPerIp },
 		rpc: {
 			access,

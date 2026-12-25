@@ -9,6 +9,8 @@
  *   asks: it answers nothing, names nothing and stores nothing.
  * - Whoever is named, by itself or by another, gets a `ping` first and comes into the table
  *   only with its signed answer; with `verify` it must also be verified (`dht-verify.ts`).
+ * - Around a switch of the network key (2.6) a node has one service per key on the same port:
+ *   what a packet opens with says whose it is.
  *
  * Searches are in `dht-lookup.ts`, publishing and start contacts in `dht-run.ts`. Same behaviour
  * as go/dht_service.go and rust/src/dht_service.rs.
@@ -102,6 +104,8 @@ export type DhtService = {
 	guard: DhtGuard;
 	kDht: Uint8Array;
 	sockets: Bound[];
+	/** The services on these sockets, one per network key (2.6); the last one closes them. */
+	sharing: Set<DhtService>;
 	open: Map<string, Open>;
 	/** Nodes with an open `ping`. */
 	pings: Set<string>;
@@ -185,6 +189,28 @@ async function bindAll(ips: string[], port: number): Promise<Bound[]> {
 
 /** Opens the sockets and starts the service. */
 export async function startDht(o: DhtServiceOptions): Promise<DhtService> {
+	const { sockets, port } = await openSockets(o);
+	const sharing = new Set<DhtService>();
+	for (const b of sockets) {
+		b.socket.on("message", (packet: Buffer, from: RemoteInfo) => {
+			try {
+				for (const s of sharing) if (receive(s, b, new Uint8Array(packet), from)) break;
+			} catch {
+				// never let a packet end the node
+			}
+		});
+	}
+	return createDhtService(o, { sockets, port, sharing, ...(o.port !== 0 && port !== o.port ? { portTaken: o.port } : {}) });
+}
+
+/** A second service on the sockets of a running one, for another network key; everything else is as there. */
+export function startDhtBeside(s: DhtService, kNet: Uint8Array): DhtService {
+	if (s.closed) throw askError("dht-closed");
+	const { sockets, port, sharing, portTaken } = s;
+	return createDhtService({ ...s.options, kNet }, { sockets, port, sharing, ...(portTaken !== undefined ? { portTaken } : {}) });
+}
+
+async function openSockets(o: DhtServiceOptions): Promise<{ sockets: Bound[]; port: number }> {
 	const any = o.port === 0 || o.orAnyPort === true;
 	const ips = o.ips.length > 0 ? o.ips : await everyIp();
 	let sockets: Bound[] | undefined;
@@ -195,20 +221,21 @@ export async function startDht(o: DhtServiceOptions): Promise<DhtService> {
 			if (!any || i >= PORT_TRIES) throw alligatorError("dht", `DHT: UDP port ${o.port} is not available: ${(e as Error).message}`);
 		}
 	}
-	const port = sockets[0]!.socket.address().port;
+	return { sockets, port: sockets[0]!.socket.address().port };
+}
+
+function createDhtService(o: DhtServiceOptions, at: Pick<DhtService, "sockets" | "port" | "portTaken" | "sharing">): DhtService {
 	const s: DhtService = {
 		options: o,
-		port,
-		...(o.port !== 0 && port !== o.port ? { portTaken: o.port } : {}),
+		...at,
 		table: createDhtTable(dhtNodeId(o.kNet, o.identity.peerId), {
 			perSubnet: o.perSubnet,
 			lan: o.scope === "lan",
-			loopback: sockets.every((b) => ipScope(b.ip) === "loopback"),
+			loopback: at.sockets.every((b) => ipScope(b.ip) === "loopback"),
 		}),
 		store: emptyStore(o),
 		guard: createDhtGuard({ ...(o.limits?.requestsPerIp !== undefined ? { requestsPerIp: o.limits.requestsPerIp } : {}), ...(o.limits?.storesPerIp !== undefined ? { storesPerIp: o.limits.storesPerIp } : {}) }),
 		kDht: dhtPacketKey(o.kNet),
-		sockets,
 		open: new Map(),
 		pings: new Set(),
 		later: new Map(),
@@ -221,27 +248,21 @@ export async function startDht(o: DhtServiceOptions): Promise<DhtService> {
 		now: o.now ?? Date.now,
 		clock: o.clock ?? monotonicNow,
 	};
-	for (const b of sockets) {
-		b.socket.on("message", (packet: Buffer, from: RemoteInfo) => {
-			try {
-				receive(s, b, new Uint8Array(packet), from);
-			} catch {
-				// never let a packet end the node
-			}
-		});
-	}
+	s.sharing.add(s);
 	s.sweep = setInterval(() => sweep(s), DHT_SWEEP_MS);
 	s.sweep.unref();
 	return s;
 }
 
-/** Closes the sockets; open requests end with `dht-closed`. */
+/** Ends the service, and closes the sockets if no other one uses them; open requests end with `dht-closed`. */
 export async function closeDht(s: DhtService): Promise<void> {
 	if (s.closed) return;
 	s.closed = true;
 	clearInterval(s.sweep);
 	if (s.verify) closeDhtVerify(s.verify);
 	for (const o of [...s.open.values()]) o.done("dht-closed");
+	s.sharing.delete(s);
+	if (s.sharing.size > 0) return;
 	await Promise.all(s.sockets.map((b) => new Promise<void>((r) => b.socket.close(() => r()))));
 }
 
@@ -428,18 +449,23 @@ function askError(code: DhtAskError): AlligatorError {
 	return alligatorError(code, `DHT: ${text[code]}`);
 }
 
-function receive(s: DhtService, at: Bound, packet: Uint8Array, from: RemoteInfo): void {
+/** Reads a packet; false if it is not for this service, so that another one on the socket may look at it. */
+function receive(s: DhtService, at: Bound, packet: Uint8Array, from: RemoteInfo): boolean {
 	const server = dhtIsServer(s);
-	if (s.closed || (!server && s.open.size === 0)) return; // a client without a question: nothing to read
+	if (s.closed || (!server && s.open.size === 0)) return false; // a client without a question: nothing to read
 	const raw = ipBytes(from.address.replace(/%.*$/, ""));
-	if (!raw || from.port === 0) return;
-	const ip = dhtCanonicalIp(raw);
+	if (!raw || from.port === 0) return false;
 	let m: DhtMessage;
 	try {
 		m = decodeDhtMessage(openDhtPacket(s.kDht, packet));
 	} catch {
-		return;
+		return false;
 	}
+	receiveMessage(s, at, packet, m, dhtCanonicalIp(raw), from, server);
+	return true;
+}
+
+function receiveMessage(s: DhtService, at: Bound, packet: Uint8Array, m: DhtMessage, ip: Uint8Array, from: RemoteInfo, server: boolean): void {
 	if ("answer" in m) return receiveAnswer(s, m.answer, ip, from.port);
 	const r = m.request;
 	const source = ipKey(ipText(ip));

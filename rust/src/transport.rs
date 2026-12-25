@@ -7,16 +7,18 @@ use crate::hello::{
     metadata_level, with_metadata_level,
 };
 use crate::identity::{PeerId, Profile, create_identity, peer_id_profile};
+use crate::node_keys::keys_to_try;
 use crate::noise::{
-    HandshakeConfig, Transport, create_initiator, create_responder, decrypt, encrypt,
-    finish_handshake, read_handshake, write_handshake,
+    HandshakeConfig, NetworkKeys, Transport, create_initiator, decrypt, encrypt, finish_handshake,
+    read_first_message, read_handshake, write_handshake,
 };
 use crate::pq::{
     PqError, PqResponse, kem_random, pq_finish_initiator, pq_hello_i, pq_hello_r, rekey,
 };
 use std::future::Future;
 use std::net::SocketAddr;
-use std::time::Duration;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::{Duration, Instant};
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 use tokio::net::{TcpStream, ToSocketAddrs};
 
@@ -30,6 +32,8 @@ pub const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(10);
 /// A failed handshake on the responder side waits a random time up to this long before
 /// closing silently.
 pub const MAX_FAILURE_DELAY: Duration = Duration::from_secs(1);
+/// After the active key at most this many older ones are tried when dialing (2.6).
+pub const OLDER_KEYS_TRIED: usize = 2;
 
 /// Error when connecting or on an established connection.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -58,6 +62,8 @@ pub enum TransportError {
     Unreachable,
     /// The relay did not connect to the peer (12.3, PLANUNG RF6).
     Relay(crate::guests::RelayRefusal),
+    /// The peer is excluded from the network (2.6): nobody dials it.
+    Excluded,
 }
 
 impl std::fmt::Display for TransportError {
@@ -70,6 +76,7 @@ impl std::fmt::Display for TransportError {
             TransportError::StaticKeyHash => {
                 write!(f, "static ML-KEM key does not match the peer ID")
             }
+            TransportError::Excluded => write!(f, "this peer is excluded from the network"),
             _ => write!(f, "{self:?}"),
         }
     }
@@ -103,6 +110,22 @@ pub struct SecureConn {
     /// Peer ID of the other side (after `connect_hello`/`accept_hello`).
     pub remote_peer_id: Option<PeerId>,
     pub level: u8,
+    /// Of a node: did the connection come about with an `appKey` that had been replaced by then
+    /// (2.6)?
+    pub old_key: bool,
+}
+
+/// Has a newer key taken over from this one?
+fn is_old_key(net: Option<&NetworkKeys>, app_key: &str) -> bool {
+    let Some(net) = net else { return false };
+    let k = (net.now)();
+    let at = |key: &str| k.accept.iter().position(|x| x == key);
+    at(app_key).is_none_or(|i| Some(i) > at(&k.active))
+}
+
+/// Is the peer excluded from the network (2.6)?
+fn excluded(net: Option<&NetworkKeys>, peer: Option<&PeerId>) -> bool {
+    matches!((net, peer), (Some(n), Some(p)) if (n.excluded)(p))
 }
 
 /// May this side send its own CALLs and NOTIFYs? The responder only after the first
@@ -250,6 +273,7 @@ pub async fn initiate_stream(
             remote_hello: None,
             remote_peer_id: None,
             level: 0,
+            old_key: false,
         },
         hello_r,
     ))
@@ -285,7 +309,7 @@ where
 {
     let r = tokio::time::timeout(opts.timeout, respond_handshake(&mut stream, cfg, respond)).await;
     match r {
-        Ok(Ok((transport, remote_static))) => Ok(SecureConn {
+        Ok(Ok((transport, remote_static, app_key))) => Ok(SecureConn {
             stream,
             remote_addr,
             relayed: false,
@@ -296,6 +320,7 @@ where
             remote_hello: None,
             remote_peer_id: None,
             level: 0,
+            old_key: is_old_key(cfg.net, &app_key),
         }),
         _ => {
             fail_silently(stream, opts.failure_delay).await;
@@ -308,14 +333,17 @@ async fn respond_handshake<F>(
     stream: &mut BoxStream,
     cfg: &HandshakeConfig<'_>,
     respond: F,
-) -> Result<(Transport, Vec<u8>), TransportError>
+) -> Result<(Transport, Vec<u8>, String), TransportError>
 where
     F: FnOnce(&[u8], &[u8]) -> Result<Vec<u8>, ()>,
 {
     let e = |_| TransportError::Handshake;
-    let mut hs = create_responder(cfg).map_err(e)?;
     let m1 = read_frame(stream).await?;
-    let hello_i = read_handshake(&mut hs, &m1).map_err(e)?;
+    let keys = match cfg.net {
+        Some(net) => (net.now)().accept,
+        None => vec![cfg.app_key.to_string()],
+    };
+    let (mut hs, hello_i, app_key) = read_first_message(cfg, &keys, &m1).map_err(e)?;
     let rs = hs
         .get_remote_static()
         .ok_or(TransportError::Handshake)?
@@ -323,7 +351,7 @@ where
     let hello_r = respond(&hello_i, &rs).map_err(|_| TransportError::Handshake)?;
     let m2 = write_handshake(&mut hs, &hello_r).map_err(e)?;
     write_frame(stream, &m2).await?;
-    Ok((finish_handshake(hs).map_err(e)?, rs))
+    Ok((finish_handshake(hs).map_err(e)?, rs, app_key))
 }
 
 async fn fail_silently(mut stream: BoxStream, max: Duration) {
@@ -364,6 +392,10 @@ pub async fn recv(conn: &mut SecureConn) -> Result<Vec<u8>, TransportError> {
 /// seed. An invalid HELLO_R or a level that is too low is a
 /// connection error. In profile pq it connects again when a static key must first
 /// be exchanged (SPEC 4.1), at most twice.
+///
+/// With `cfg.net` it uses the key that applies now. If the other side closes without a word, it may
+/// not know that key yet: then follow up to [`OLDER_KEYS_TRIED`] older ones that still count (2.6),
+/// all together within [`HANDSHAKE_TIMEOUT`].
 pub async fn connect_hello<A: ToSocketAddrs + Clone>(
     addr: A,
     cfg: &HandshakeConfig<'_>,
@@ -383,10 +415,64 @@ where
     D: Fn() -> F,
     F: Future<Output = Result<(BoxStream, Option<SocketAddr>), TransportError>>,
 {
+    let Some(net) = cfg.net else {
+        return connect_hello_key(&dial, cfg, local, None).await;
+    };
+    if excluded(cfg.net, cfg.remote) {
+        return Err(TransportError::Excluded);
+    }
+    let end = Instant::now() + HANDSHAKE_TIMEOUT;
+    let opened = AtomicBool::new(false);
+    let dial = || {
+        opened.store(false, Ordering::Relaxed);
+        let stream = dial();
+        async {
+            let r = stream.await?;
+            opened.store(true, Ordering::Relaxed);
+            Ok(r)
+        }
+    };
+    let mut first = None;
+    for app_key in keys_to_try(&(net.now)(), OLDER_KEYS_TRIED) {
+        if first.is_some() && Instant::now() >= end {
+            break;
+        }
+        let one = HandshakeConfig { app_key, ..*cfg };
+        match connect_hello_key(&dial, &one, local, Some(end)).await {
+            Ok(mut conn) => {
+                conn.old_key = is_old_key(cfg.net, app_key);
+                return Ok(conn);
+            }
+            Err(e) => {
+                let first = *first.get_or_insert(e);
+                // only what a wrong key looks like; everything else would fail again
+                if e != TransportError::Handshake || !opened.load(Ordering::Relaxed) {
+                    return Err(first);
+                }
+            }
+        }
+    }
+    Err(first.unwrap_or(TransportError::Handshake))
+}
+
+/// `connect_hello_with` with `cfg.app_key` alone; `end` limits all attempts together.
+async fn connect_hello_key<D, F>(
+    dial: &D,
+    cfg: &HandshakeConfig<'_>,
+    local: &Hello,
+    end: Option<Instant>,
+) -> Result<SecureConn, TransportError>
+where
+    D: Fn() -> F,
+    F: Future<Output = Result<(BoxStream, Option<SocketAddr>), TransportError>>,
+{
     let mut send_own = false;
     let mut attempt = 0;
     loop {
-        match connect_hello_once_with(&dial, cfg, local, send_own).await {
+        let timeout = end.map_or(HANDSHAKE_TIMEOUT, |e| {
+            e.saturating_duration_since(Instant::now())
+        });
+        match connect_hello_once_with(dial, cfg, local, send_own, timeout).await {
             Err(e @ (TransportError::StaticKeyFetched | TransportError::StaticKeyWanted))
                 if attempt < 2 =>
             {
@@ -400,14 +486,24 @@ where
 
 /// A single attempt without reconnecting. In profile pq it can end with
 /// [`TransportError::StaticKeyFetched`] or [`TransportError::StaticKeyWanted`];
-/// then a new attempt succeeds (with `send_own` = send static-ek-i along).
+/// then a new attempt succeeds (with `send_own` = send static-ek-i along). With `cfg.net` only the
+/// key that applies now.
 pub async fn connect_hello_once<A: ToSocketAddrs + Clone>(
     addr: A,
     cfg: &HandshakeConfig<'_>,
     local: &Hello,
     send_own: bool,
 ) -> Result<SecureConn, TransportError> {
-    connect_hello_once_with(&|| dial_tcp(addr.clone()), cfg, local, send_own).await
+    if excluded(cfg.net, cfg.remote) {
+        return Err(TransportError::Excluded);
+    }
+    let active = cfg.net.map(|n| (n.now)().active);
+    let app_key = active.as_deref().unwrap_or(cfg.app_key);
+    let one = HandshakeConfig { app_key, ..*cfg };
+    let dial = || dial_tcp(addr.clone());
+    let mut conn = connect_hello_once_with(&dial, &one, local, send_own, HANDSHAKE_TIMEOUT).await?;
+    conn.old_key = is_old_key(cfg.net, app_key);
+    Ok(conn)
 }
 
 async fn connect_hello_once_with<D, F>(
@@ -415,6 +511,7 @@ async fn connect_hello_once_with<D, F>(
     cfg: &HandshakeConfig<'_>,
     local: &Hello,
     send_own: bool,
+    timeout: Duration,
 ) -> Result<SecureConn, TransportError>
 where
     D: Fn() -> F,
@@ -440,7 +537,7 @@ where
         None
     };
     let hello_i = encode_hello(&h, true).map_err(|_| TransportError::Handshake)?;
-    let (mut conn, hello_r) = tokio::time::timeout(HANDSHAKE_TIMEOUT, async {
+    let (mut conn, hello_r) = tokio::time::timeout(timeout, async {
         let (stream, remote) = dial().await?;
         initiate_stream(stream, remote, cfg, &hello_i).await
     })
@@ -541,6 +638,10 @@ where
             return Err(());
         }
         check_hello_i(&h, rs).map_err(|_| ())?;
+        // like every failed handshake, without a word (2.6)
+        if excluded(cfg.net, h.peer_id.as_ref()) {
+            return Err(());
+        }
         check(&h)?;
         let level = applied_level(local.features, h.features);
         if level > SUPPORTED_METADATA_LEVEL {

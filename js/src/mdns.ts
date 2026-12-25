@@ -286,7 +286,8 @@ export type MdnsResponder = { port: number; close: () => void };
 
 /** Options of `serveMdns`: network key, own peer ID, TCP port and the own IPs to announce. */
 export type MdnsServeOptions = {
-	kNet: Uint8Array;
+	/** Keys the node is found under at the moment: one, around a renewal of the `appKey` (2.6) both. */
+	kNets: () => Uint8Array[];
 	peer: PeerId;
 	/** TCP port in the SRV record */
 	tcpPort: number;
@@ -306,8 +307,8 @@ export function serveMdns(o: MdnsServeOptions): Promise<MdnsResponder> {
 		const sec = Math.floor(now() / 1000);
 		if (sec !== window) [window, count] = [sec, 0];
 		if (count >= MDNS_REPLIES_PER_S) return;
-		const bid = blindedId(o.kNet, o.peer, mdnsDay(now()));
-		const r = mdnsReply(new Uint8Array(msg), bid, o.tcpPort, o.ips(), from.address.startsWith("127."));
+		let r: Uint8Array | undefined;
+		for (const kNet of o.kNets()) r ??= mdnsReply(new Uint8Array(msg), blindedId(kNet, o.peer, mdnsDay(now())), o.tcpPort, o.ips(), from.address.startsWith("127."));
 		if (!r) return;
 		count++;
 		s.send(r, from.port, from.address);

@@ -309,7 +309,7 @@ test("node.dht.join: only with the right, over a direct connection, and with ver
 
 test("over the local transport or a relay there is no address to verify", async () => {
 	const conn = (remote: object) => ({ sc: { socket: remote } });
-	const m = dhtJoinMethod(createDhtJoin({ run: () => undefined } as unknown as DhtJoinOptions));
+	const m = dhtJoinMethod(createDhtJoin({ services: () => [] } as unknown as DhtJoinOptions));
 	const call = (remote: object) => callCode(Promise.resolve().then(() => m.handler!({ args: [], peer: idOf(1).peerId, conn: conn(remote) } as never, new AbortController().signal)));
 	assert.equal(await call({}), 403);
 	assert.equal(await call({ remoteAddress: "127.0.0.1", remotePort: 1 }), 503, "the DHT has not started yet");

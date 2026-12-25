@@ -36,6 +36,7 @@ use crate::mainline_service::{
     MainlineAddress, MainlineService, address_of, clock, close_mainline, lock as lock_service,
     mainline_ask, mainline_contact_count, mainline_node, mainline_random_id, mainline_table, now,
 };
+use crate::mdns::NetKeys;
 
 /// An entry goes out again after this; the nodes keep it for two hours.
 pub const MAINLINE_PUBLISH_MS: u64 = 3_600_000;
@@ -48,8 +49,9 @@ pub const MAINLINE_DNS: Duration = Duration::from_secs(5);
 /// What `start_mainline_run` needs besides the client.
 pub struct MainlineRunOptions {
     pub identity: Identity,
-    /// Network key, `net_key(app_key)`.
-    pub k_net: Vec<u8>,
+    /// Network keys under which the node publishes: the one that applies, before a switch also the
+    /// next (2.6).
+    pub k_nets: NetKeys,
     /// Addresses to publish, asked at every tick; empty: nothing goes out.
     pub addrs: Arc<dyn Fn() -> Vec<Vec<u8>> + Send + Sync>,
     /// `"bootstrap"` from node.json, `host:port`.
@@ -62,13 +64,20 @@ pub struct MainlineRunOptions {
     pub random: Random,
 }
 
-struct RunState {
-    state: &'static str,
+/// What goes out under one network key.
+struct MainlineName {
+    k_net: Vec<u8>,
     schedule: DhtSchedule,
     /// Nodes that took the last entry.
     published: usize,
     /// `seq` of the last own entry per day.
     seqs: BTreeMap<u32, u64>,
+}
+
+struct RunState {
+    state: &'static str,
+    /// One per network key, first the one that applies.
+    names: Vec<MainlineName>,
     /// The addresses in the last own entry.
     addrs: Vec<Vec<u8>>,
     /// They fit into no entry: nothing goes out until they change.
@@ -108,9 +117,7 @@ pub fn start_mainline_run(
     let r = Arc::new(MainlineRun {
         state: Mutex::new(RunState {
             state: DHT_STARTING,
-            schedule: DhtSchedule::new(),
-            published: 0,
-            seqs: BTreeMap::new(),
+            names: Vec::new(),
             addrs: Vec::new(),
             too_large: false,
             cached,
@@ -172,7 +179,7 @@ pub fn mainline_run_status(r: &MainlineRun) -> MainlineRunStatus {
     MainlineRunStatus {
         state: st.state,
         contacts,
-        published: st.published,
+        published: st.names.first().map_or(0, |n| n.published),
         too_large: st.too_large,
     }
 }
@@ -226,7 +233,7 @@ async fn tick(r: &MainlineRun) {
         if fresh {
             let mut st = lock(r);
             (st.state, st.fails, st.retry) = (DHT_READY, 0, clock(s));
-            dht_schedule_changed(&mut st.schedule, now(s), dice(r));
+            changed(r, &mut st);
         }
         publish(r).await;
     }
@@ -337,28 +344,68 @@ async fn ask_some(
     }
 }
 
-/// Publishes the entry of one day if it is due: a search for its place, then `put` to the nearest
-/// nodes.
+/// Every entry goes out again.
+fn changed(r: &MainlineRun, st: &mut RunState) {
+    for n in &mut st.names {
+        dht_schedule_changed(&mut n.schedule, now(&r.service), dice(r));
+    }
+}
+
+/// Publishes under each network key what is due. An entry under a key that is over ends by itself
+/// after two hours.
 async fn publish(r: &MainlineRun) {
-    let s = &r.service;
-    let (id, k_net) = (&r.options.identity, &r.options.k_net);
+    let peer = &r.options.identity.peer_id;
+    let k_nets = (r.options.k_nets)();
     let addrs = (r.options.addrs)();
-    let (day, before) = {
-        let at = now(s);
+    {
         let mut st = lock(r);
+        let mut old = std::mem::take(&mut st.names);
+        let name = |k_net: &Vec<u8>| match old.iter().position(|n| n.k_net == *k_net) {
+            Some(i) => old.swap_remove(i),
+            None => MainlineName {
+                k_net: k_net.clone(),
+                schedule: DhtSchedule::new(),
+                published: 0,
+                seqs: BTreeMap::new(),
+            },
+        };
+        st.names = k_nets.iter().map(name).collect();
         if addrs != st.addrs {
             st.addrs = addrs.clone();
-            st.too_large = !addrs.is_empty() && !mainline_fits(&id.peer_id, k_net, &addrs);
-            dht_schedule_changed(&mut st.schedule, at, dice(r));
+            let fits = |k: &Vec<u8>| mainline_fits(peer, k, &addrs);
+            st.too_large = !addrs.is_empty() && !k_nets.first().is_some_and(fits);
+            changed(r, &mut st);
         }
         if addrs.is_empty() || st.too_large {
-            st.published = 0;
+            st.names.iter_mut().for_each(|n| n.published = 0);
             return;
         }
-        let Some(day) = dht_schedule_due(&mut st.schedule, at, dice(r)) else {
+    }
+    for k_net in &k_nets {
+        publish_name(r, k_net, &addrs).await;
+    }
+}
+
+/// What goes out under this network key. Only `publish` changes the list, and it does one thing
+/// after the other.
+fn name_of<'a>(st: &'a mut RunState, k_net: &[u8]) -> Option<&'a mut MainlineName> {
+    st.names.iter_mut().find(|n| n.k_net == k_net)
+}
+
+/// Publishes the entry of one day if it is due: a search for its place, then `put` to the nearest
+/// nodes.
+async fn publish_name(r: &MainlineRun, k_net: &[u8], addrs: &[Vec<u8>]) {
+    let s = &r.service;
+    let id = &r.options.identity;
+    let (day, before) = {
+        let mut st = lock(r);
+        let Some(n) = name_of(&mut st, k_net) else {
             return;
         };
-        (day, st.seqs.get(&day).copied().unwrap_or(0))
+        let Some(day) = dht_schedule_due(&mut n.schedule, now(s), dice(r)) else {
+            return;
+        };
+        (day, n.seqs.get(&day).copied().unwrap_or(0))
     };
     let Ok(m_key) = mainline_key(k_net, &id.peer_id, day) else {
         return;
@@ -366,7 +413,7 @@ async fn publish(r: &MainlineRun) {
     let seen = Arc::new(Mutex::new(before));
     let take: MainlineTake = {
         let (s, seen) = (s.clone(), seen.clone());
-        let (k_net, peer) = (k_net.clone(), id.peer_id.clone());
+        let (k_net, peer) = (k_net.to_vec(), id.peer_id.clone());
         Arc::new(move |e| {
             let valid = open_mainline_entry(e, &m_key, &peer, &k_net, now(&s)).is_ok();
             if valid {
@@ -379,7 +426,7 @@ async fn publish(r: &MainlineRun) {
     let (nodes, own) = mainline_find(s, &mainline_target(&m_key), Some(take)).await;
     let seq = (now(s) * 1000).max(*seen.lock().unwrap() + 1);
     let mut taken = 0;
-    if let Ok(entry) = create_mainline_entry(id, k_net, &addrs, seq, day, &random::<12>()) {
+    if let Ok(entry) = create_mainline_entry(id, k_net, addrs, seq, day, &random::<12>()) {
         let mut puts = JoinSet::new();
         for (n, token) in nodes {
             let (Some(to), Some(token)) = (address_of(&n), token) else {
@@ -395,11 +442,14 @@ async fn publish(r: &MainlineRun) {
     }
     let at = now(s);
     let mut st = lock(r);
-    st.seqs.retain(|d, _| *d + 1 >= day);
-    st.seqs.insert(day, seq);
-    st.published = taken;
-    dht_schedule_done(&mut st.schedule, day, at, taken > 0);
-    if let Some(p) = st.schedule.get_mut(&day).filter(|_| taken > 0) {
+    let Some(n) = name_of(&mut st, k_net) else {
+        return;
+    };
+    n.seqs.retain(|d, _| *d + 1 >= day);
+    n.seqs.insert(day, seq);
+    n.published = taken;
+    dht_schedule_done(&mut n.schedule, day, at, taken > 0);
+    if let Some(p) = n.schedule.get_mut(&day).filter(|_| taken > 0) {
         p.due = at + MAINLINE_PUBLISH_MS;
     }
 }

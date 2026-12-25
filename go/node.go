@@ -20,6 +20,9 @@ import (
 type NodeSetup struct {
 	Identity  Identity
 	Handshake HandshakeConfig
+	// Keys are the keys of the network and the clock they go by (2.6); the handshake uses the
+	// same.
+	Keys *NodeKeys
 	// Limits are the limits for the listener (9.2).
 	Limits Limits
 	// RPC is the call layer: access, revocations, audit log and limits per connection.
@@ -364,13 +367,15 @@ func NodeFromConfig(n *LoadedNode, now time.Time) (*NodeSetup, error) {
 		}
 	}
 	lookup := NewLookup(id, NewAddressBook(0), announce, 0)
+	keys := NewNodeKeys(n.Ring, nil)
 	setup := &NodeSetup{
 		waiting:    newInviteWaiting(),
 		brake:      newInviteBrake(),
 		Invite:     c.Invite,
 		InviteRoot: inviteRoot,
 		Identity:   id,
-		Handshake:  HandshakeConfig{Profile: profile, AppKey: c.AppKey, Seed: n.Seed},
+		Handshake:  HandshakeConfig{Profile: profile, AppKey: c.AppKey, Net: NetworkKeysOf(keys), Seed: n.Seed},
+		Keys:       keys,
 		Limits: Limits{Total: int(l.Connections), PerPeer: int(l.ConnectionsPerPeer), PerIP: int(l.ConnectionsPerIP),
 			Handshakes: int(l.Handshakes), HandshakeRate: int(l.HandshakeRate), KeyFetchesPerIP: int(l.KeyFetchesPerIP)},
 		RPC: RPCConfig{

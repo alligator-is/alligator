@@ -273,7 +273,8 @@ export function serveRpc(sc: SecureConn, service: Service | undefined, cfg: RpcC
 		access: cfg.access,
 		counted: false,
 		own: new Map(ownTokens(cfg, sc.remotePeerId).map((b) => [toHex(tokenRef(b.token)), b])),
-		admitted: !cfg.access || cfg.access.mode === "open",
+		// who still comes with a replaced appKey gets nothing without a token (2.6)
+		admitted: !cfg.access || (cfg.access.mode === "open" && !sc.oldKey),
 		helloLoading: false,
 		pending: [],
 		revocations: cfg.revocations,

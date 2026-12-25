@@ -1,5 +1,5 @@
 /**
- * Ed25519 key blinding for the own DHT (SPEC 2.1, PLANUNG DH7) and for the Mainline DHT (2.5): a key pair that changes every day,
+ * Ed25519 key blinding for the own DHT (SPEC 2.1, PLANUNG DH7), the Mainline DHT (2.5) and pkarr: a key pair that changes every day,
  * whose public half anybody computes from peer ID and network key, and whose private half only
  * the owner of the seed. The model is the key blinding of Tor onion services v3 (rend-spec,
  * appendix A). Same behaviour as go/dht_blind.go and rust/src/dht_blind.rs
@@ -60,6 +60,9 @@ export const dhtBlindFactor = (kNet: Uint8Array, peer: PeerId, day: number): Uin
 
 /** The same with `"mainline blind"`: nobody sees that a key in Mainline and one in the own DHT belong together. */
 export const mainlineBlindFactor = (kNet: Uint8Array, peer: PeerId, day: number): Uint8Array => blindFactor("mainline blind", kNet, peer, day);
+
+/** The same with `"pkarr blind"` for the own pkarr relays: a key from Mainline finds nothing there. */
+export const pkarrBlindFactor = (kNet: Uint8Array, peer: PeerId, day: number): Uint8Array => blindFactor("pkarr blind", kNet, peer, day);
 
 /**
  * `[h]A` for an Ed25519 public key A. Throws for a key that SPEC 1 rejects: with a torsion

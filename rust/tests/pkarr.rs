@@ -1,10 +1,9 @@
 //! pkarr (PLANUNG 4.7): vectors from vectors/pkarr.json and a small relay on loopback.
 
+mod pkarr_net;
+
 use alligator::*;
-use std::collections::HashMap;
-use std::sync::{Arc, Mutex};
-use tokio::io::{AsyncReadExt, AsyncWriteExt};
-use tokio::net::TcpListener;
+use pkarr_net::relay;
 
 fn ident(seed: &str, profile: &str) -> Identity {
     let p = if profile == "pq" {
@@ -39,11 +38,14 @@ fn vectors() {
     }
     for c in v["identity"].as_array().unwrap() {
         let p = ident(s(&c["seed"]), s(&c["profile"])).peer_id;
-        assert_eq!(pkarr_name(&p), s(&c["name"]));
-        assert_eq!(
-            hex::encode(pkarr_key(&net_key(s(&c["appKey"])), &p)),
-            s(&c["key"])
-        );
+        let k_net = net_key(s(&c["appKey"]));
+        let name = pkarr_name(&k_net, &p, u(&c["day"]) as u32).unwrap();
+        assert_eq!(name, s(&c["name"]));
+        assert_eq!(hex::encode(pkarr_key(&k_net, &p)), s(&c["key"]));
+    }
+    for c in v["days"].as_array().unwrap() {
+        let days = c["days"].as_array().unwrap().iter().map(|d| u(d) as u32);
+        assert_eq!(pkarr_days(u(&c["nowMs"])), days.collect::<Vec<_>>());
     }
     for c in v["signable"].as_array().unwrap() {
         let packet = hex::decode(s(&c["packet"])).unwrap();
@@ -59,7 +61,7 @@ fn vectors() {
             .iter()
             .map(|a| parse_multiaddr(s(a)).unwrap())
             .collect();
-        let p = create_pkarr(
+        let (name, payload) = create_pkarr(
             &ident(s(&c["seed"]), s(&c["profile"])),
             &net_key(s(&c["appKey"])),
             &addrs,
@@ -67,7 +69,8 @@ fn vectors() {
             &hex::decode(s(&c["nonce"])).unwrap(),
         )
         .unwrap();
-        assert_eq!(hex::encode(p), s(&c["payload"]), "{}", s(&c["what"]));
+        assert_eq!(name, s(&c["name"]), "{}", s(&c["what"]));
+        assert_eq!(hex::encode(payload), s(&c["payload"]), "{}", s(&c["what"]));
     }
     for c in v["open"].as_array().unwrap() {
         let r = open_pkarr(
@@ -75,6 +78,7 @@ fn vectors() {
             &ident(s(&c["seed"]), s(&c["profile"])).peer_id,
             &net_key(s(&c["appKey"])),
             u(&c["nowUs"]),
+            u(&c["day"]) as u32,
         );
         let what = s(&c["what"]);
         match (r, c.get("error")) {
@@ -94,105 +98,50 @@ fn vectors() {
     }
 }
 
-/// Stored payloads by z32: timestamp and payload.
-type Store = HashMap<String, (u64, Vec<u8>)>;
-
-/// Small relay in the test (like servePkarrRelay in js): checks the signature, rejects older ones.
-async fn relay() -> u16 {
-    let l = TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let port = l.local_addr().unwrap().port();
-    let store: Arc<Mutex<Store>> = Arc::default();
-    tokio::spawn(async move {
-        loop {
-            let (mut c, _) = l.accept().await.unwrap();
-            let store = store.clone();
-            tokio::spawn(async move {
-                let mut raw = Vec::new();
-                let mut buf = [0u8; 4096];
-                // until head and body (Content-Length) are there
-                let (method, key, body) = loop {
-                    let n = c.read(&mut buf).await.unwrap();
-                    raw.extend_from_slice(&buf[..n]);
-                    let Some(e) = raw.windows(4).position(|w| w == b"\r\n\r\n") else {
-                        continue;
-                    };
-                    let head = String::from_utf8_lossy(&raw[..e]).to_string();
-                    let len: usize = head
-                        .lines()
-                        .find_map(|l| {
-                            l.to_ascii_lowercase()
-                                .strip_prefix("content-length:")
-                                .map(|v| v.trim().parse().unwrap())
-                        })
-                        .unwrap_or(0);
-                    if raw.len() >= e + 4 + len || n == 0 {
-                        let mut parts = head.split(' ');
-                        let m = parts.next().unwrap().to_string();
-                        let k = parts.next().unwrap().trim_start_matches('/').to_string();
-                        break (m, k, raw[e + 4..e + 4 + len].to_vec());
-                    }
-                };
-                let (status, out) = match z32_decode(&key) {
-                    None => (400, vec![]),
-                    Some(_) if method == "GET" => match store.lock().unwrap().get(&key) {
-                        Some((_, p)) => (200, p.clone()),
-                        None => (404, vec![]),
-                    },
-                    Some(ed) => match verify_pkarr(&body, &ed) {
-                        Err(_) => (400, vec![]),
-                        Ok((ts, _)) => {
-                            let mut st = store.lock().unwrap();
-                            match st.get(&key) {
-                                Some((old, p)) if *old > ts || (*old == ts && *p != body) => {
-                                    (409, vec![])
-                                }
-                                _ => {
-                                    st.insert(key, (ts, body.clone()));
-                                    (204, vec![])
-                                }
-                            }
-                        }
-                    },
-                };
-                let head = format!(
-                    "HTTP/1.1 {status} X\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
-                    out.len()
-                );
-                c.write_all(head.as_bytes()).await.unwrap();
-                c.write_all(&out).await.unwrap();
-            });
-        }
-    });
-    port
-}
-
+/// Publish, find under today and yesterday, reject older.
 #[tokio::test]
 async fn relay_on_loopback() {
-    let url = format!("http://127.0.0.1:{}/", relay().await);
+    let url = relay().await;
     let id = ident(&"02".repeat(32), "classic");
-    let k_net = net_key("test");
-    let nonce = [0u8; 12];
-    assert_eq!(fetch_pkarr(&url, &id.peer_id).await.unwrap(), None);
-    let ma = parse_multiaddr("/ip4/203.0.113.9/tcp/4100").unwrap();
-    let p2 = create_pkarr(&id, &k_net, std::slice::from_ref(&ma), 2_000_000, &nonce).unwrap();
-    publish_pkarr(&url, &id.peer_id, &p2).await.unwrap();
-    let p1 = create_pkarr(&id, &k_net, &[], 1_000_000, &nonce).unwrap();
-    let e = publish_pkarr(&url, &id.peer_id, &p1).await.unwrap_err();
+    let (k_net, other) = (net_key("test"), net_key("other"));
+    let day = 20_000u32;
+    let midnight = u64::from(day) * 86_400_000;
+    let entry = |ms: u64, addr: &str| {
+        let addrs = [parse_multiaddr(addr).unwrap()];
+        create_pkarr(&id, &k_net, &addrs, ms * 1000, &[0u8; 12]).unwrap()
+    };
+    let find = async |ms: u64, keys: &[&Vec<u8>]| -> Vec<String> {
+        let keys: Vec<Vec<u8>> = keys.iter().map(|k| k.to_vec()).collect();
+        let found = find_pkarr(&url, &id.peer_id, &keys, ms).await.unwrap();
+        found.iter().map(|a| multiaddr_text(a).unwrap()).collect()
+    };
+    const NINE: &str = "/ip4/203.0.113.9/tcp/4100";
+    const TEN: &str = "/ip4/203.0.113.10/tcp/4100";
+    assert!(find(midnight, &[&k_net]).await.is_empty());
+    let late = entry(midnight - 60_000, NINE);
+    publish_pkarr(&url, &late.0, &late.1).await.unwrap();
+    // same payload once more: ok
+    publish_pkarr(&url, &late.0, &late.1).await.unwrap();
+    let older = entry(midnight - 61_000, NINE);
+    assert_eq!(older.0, late.0);
+    let e = publish_pkarr(&url, &older.0, &older.1).await.unwrap_err();
     assert!(e.contains("409"), "{e}");
-    let got = fetch_pkarr(&url, &id.peer_id).await.unwrap().unwrap();
-    assert_eq!(got, p2);
-    assert_eq!(
-        open_pkarr(&got, &id.peer_id, &k_net, 3_000_000).unwrap().0,
-        vec![ma]
-    );
-    assert_eq!(
-        open_pkarr(&got, &id.peer_id, &net_key("other"), 3_000_000),
-        Err("decrypt")
-    );
-    assert!(
-        publish_pkarr("https://relay.example.org", &id.peer_id, &p2)
-            .await
-            .unwrap_err()
-            .contains("http://")
-    );
+    let foreign = pkarr_name(&other, &id.peer_id, day - 1).unwrap();
+    let e = publish_pkarr(&url, &foreign, &late.1).await.unwrap_err();
+    assert!(e.contains("400"), "{e}");
+    let got = fetch_pkarr(&url, &late.0).await.unwrap();
+    assert_eq!(got.as_ref(), Some(&late.1));
+    // in the first hour of a day the entry of the day before still counts, the newer one wins
+    assert_eq!(find(midnight + 1000, &[&k_net]).await, [NINE]);
+    assert!(find(midnight + 3_600_000, &[&k_net]).await.is_empty());
+    let today = entry(midnight + 60_000, TEN);
+    assert_ne!(today.0, late.0);
+    publish_pkarr(&url, &today.0, &today.1).await.unwrap();
+    assert_eq!(find(midnight + 120_000, &[&k_net]).await, [TEN]);
+    // who does not know the network key finds nothing; an older key is asked after the new one (2.6)
+    assert!(find(midnight + 120_000, &[&other]).await.is_empty());
+    let both = [&other, &k_net];
+    assert_eq!(find(midnight + 120_000, &both).await, [TEN]);
+    let https = publish_pkarr("https://relay.example.org", &late.0, &late.1).await;
+    assert!(https.unwrap_err().contains("http://"));
 }
