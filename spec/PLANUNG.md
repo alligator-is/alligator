@@ -6039,35 +6039,61 @@ zugleich über dieselbe Verbindung. „Zuverlässig“ ist wie heute, „schnell
 
 Neue Pakete (QUIC in Go und Rust) erst nach Rückfrage beim Nutzer (A.3).
 
-### GS Gruppenschlüssel, der sich selbst erneuert (angenommen 2026-12-24, eigene Phase nach der Alpha)
+### GS Gruppenschlüssel, der sich selbst erneuert (entschieden 2026-12-25)
 
 **Entscheid des Nutzers 2026-12-24:** Er wird gebaut, nach der ersten Alpha. In AK stand er zuerst als zu
 aufwendig unter den Alternativen. Verbreitet sich aber eine App mit vielen Benutzern, z. B. eine für
 Teams, kommen und gehen dort ständig Leute, und niemand wechselt den `appKey` jedes Mal von Hand auf
-allen Geräten.
+allen Geräten. **2026-12-25:** Alle sechs Empfehlungen angenommen, auch das automatische Verteilen. Vorrang hat
+der Schutz: Ist unklar, ob jemand den neuen Schlüssel bekommen darf, bekommt er ihn nicht.
 
-**Was er bringt:** Wer gegangen ist oder sein Gerät verloren hat, findet die Knoten von selbst nicht mehr
+**Was er bringt:** Wer gegangen ist oder sein Gerät verloren hat, findet die Knoten nicht mehr von selbst
 und sieht nicht mehr, wann sie laufen. Aufrufen kann er schon heute nichts mehr, sobald sein Token
-widerrufen ist. Bis dahin hilft ein eigenes Netz je Firma oder Team: Ein Wechsel trifft dann nur wenige
-Geräte.
+widerrufen ist.
 
-**Baut auf** AK (`appKeyFile`: der Schlüssel steht in einer eigenen Datei) und OF4 (alter und neuer
-Schlüssel gelten eine Zeit lang nebeneinander).
+**Was er nicht bringt:** Kennt der Ausgeschlossene eine Adresse, sieht er weiter, ob dort etwas lauscht. Wer im
+Netz ist, kann ihm den neuen Schlüssel geben. In Netzen mit festen Adressen, ohne mDNS, pkarr und DHT, bringt
+er fast nichts.
 
-**Vor dem Bau zu entscheiden** (mit dem Nutzer, erst nach der Alpha):
+**Festlegungen (Vorschlag vom Nutzer angenommen 2026-12-25):**
 
-| Nr. | Frage |
-|---|---|
-| GS1 | Wer darf erneuern: nur der Root, eine Gruppe oder jedes eigene Gerät? |
-| GS2 | Wann: nur wenn jemand ausgeschlossen wird, oder auch in festen Abständen? |
-| GS3 | Wie lange gilt der alte Schlüssel daneben weiter? |
-| GS4 | Wie kommt ein Gerät wieder hinein, das länger weg war als diese Zeit? |
-| GS5 | Welcher Schlüssel gilt, wenn zwei zugleich erneuern oder das Netz gerade geteilt ist? |
-| GS6 | Eigenes Verfahren oder ein vorhandenes für Gruppen (z. B. MLS, RFC 9420)? Neue Pakete nur nach Rückfrage (A.3). |
+| Nr. | Frage | Festlegung |
+|---|---|---|
+| GS1 | Wer darf erneuern? | Ein Root ohne Bereich, jedes eigene Gerät (außer verlorene) und wem ein solcher Root das Recht `node.key.renew` gibt, z. B. einem Server. Ein Knoten ohne eigenen Root, also ein Gast, folgt dem Knoten, der ihn eingeladen hat, und dessen Geräten. |
+| GS2 | Wann? | Beim Ausschließen und von Hand; von selbst höchstens einmal in 7 Tagen, die Ausschlüsse dazwischen werden gesammelt. Keine festen Abstände. |
+| GS3 | Wie lange gilt der alte? | 7 Tage verteilen, alles läuft dabei noch mit dem alten. Dann wechseln alle zum selben Zeitpunkt. Danach öffnet der alte noch 90 Tage nur den Handshake, gesucht wird mit ihm nicht mehr. Bei Diebstahl: Wechsel nach 1 Stunde. |
+| GS4 | Lange weg? | Bis zum Ende dieser 90 Tage: an einer bekannten Adresse melden, gültiges Token zeigen, neuen Schlüssel bekommen. Tokens sollen auch höchstens 90 Tage gelten. Sonst eine neue Einladung oder die Datei. |
+| GS5 | Zwei zugleich? | Die neueste zählt (`seq` als Zeit wie beim Adress-Record); Ausschlüsse aus allen gelten zusammen. Kannte der Gewinner einen Ausschluss nicht, erneuert der Knoten mit dem Recht dazu noch einmal. |
+| GS6 | MLS? | Nein. MLS braucht eine Reihenfolge aller Änderungen für alle und neue Pakete in drei Sprachen. Ein zufälliger neuer `appKey` mit signiertem Zettel, übergeben über bestehende Verbindungen; Signaturen wie beim Widerruf (8.8), keine eigene Kryptografie, kein neues Paket. |
 
-**Umfang (grobe Schätzung):** 5 bis 6 Schritte: Regeln in der SPEC, TS, Go und Rust mit Vektoren, Befehl,
-App, Tests mit Geräten, die lange weg waren. Vor der Freigabe eine Prüfung von außen, wie bei Biscuit,
-Post-Quanten und Noise.
+**Entwurf:**
+
+| Nr. | Thema | Festlegung |
+|---|---|---|
+| GS7 | Zettel | Signiert `[signer, seq, key-id, prev, from, out, in]`: wer, wann, Hash des neuen Schlüssels, Hash des ersetzten, Zeitpunkt des Wechsels, Ausgeschlossene, wieder Zugelassene. Der Schlüssel selbst steht nie im Zettel, er reist daneben. |
+| GS8 | Ausgeschlossene | Nur als Hash mit dem neuen Schlüssel: Wer die Peer-ID nicht schon kennt, erfährt nicht, wer gegangen ist. |
+| GS9 | Ring | Reine Funktion aus Startschlüssel, Zetteln und Zeit: Welcher Schlüssel gilt, welche öffnen noch den Handshake, wer ist ausgeschlossen. Die Reihenfolge, in der Zettel ankommen, ändert nichts. Gemeinsame Vektoren für alle drei Sprachen. |
+| GS10 | Datei | `renewals.key` neben `node.json`, `0600`. `app.key` bleibt, wie sie ist (sie ist oft nur lesbar). Der Name passt auf `*.key` in `.gitignore` und `.dockerignore` bestehender Projekte. |
+| GS11 | Handshake | Der `appKey` geht nur in den Hash, nicht in den Schlüssel: Nach einer DH-Operation prüft der Knoten jeden weiteren mit Hash und AEAD. Gemessen (i7-12700H): TS 8 µs statt 907 µs, Go 0,4 µs statt 64 µs. `flynn/noise` und `snow` geben den Zwischenstand nicht heraus; dort rechnet der Knoten `es` vorher selbst, das kostet bei gültigen Verbindungen eine DH-Operation mehr, bei falschen keine. Das einheitliche Scheitern bleibt. |
+| GS12 | Wählen | Bis zum Wechsel mit dem alten, danach mit dem neuen: Bis dahin nehmen alle den alten an. Scheitert es danach still, versucht der Knoten ältere, die noch gelten, höchstens 2. |
+| GS13 | Übergabe | `node.key.get` und `node.key.put`. Den Schlüssel bekommt nur, wer nicht ausgeschlossen ist und jetzt ein gültiges Token zeigt, ein eigenes Gerät ist oder in der eigenen `node.json` steht. „Zugelassen“ (8.10) genügt nicht: Das bleibt ein Peer auch nach einem Widerruf. |
+| GS14 | Ausgeschlossene hinaus | Kommt ein Zettel an, schließt der Knoten offene Verbindungen Ausgeschlossener und nimmt keine neuen an. |
+| GS15 | Mit altem Schlüssel | Wer nach dem Wechsel noch mit dem alten kommt, ist nie Gast eines Relays (12.3), und für ihn gilt der geschlossene Modus. |
+| GS16 | pkarr | Der Name am Relay war der offene Schlüssel des Peers: Wer die Peer-ID kannte, sah auch ohne `appKey`, wann der Knoten veröffentlicht. Neu ein Schlüssel, der täglich wechselt, wie in 2.5. |
+| GS17 | DHT | `k_dht` und die Knoten-IDs hängen am Schlüssel. Rund um den Wechsel laufen zwei Tabellen auf demselben UDP-Port; die Kontakte der alten sind die Startkontakte der neuen. |
+
+| Schritt | Inhalt | Prüfung |
+|---|---|---|
+| GS.1 | Zettel, Ring und Datei als reine Funktionen (GS7 bis GS10), SPEC 2.6 | Vektoren in drei Sprachen; gefälscht, verändert, falscher Schlüssel, aus der Zukunft, jede Reihenfolge |
+| GS.2 | Handshake mit mehreren Schlüsseln, Wählen, Einladungen, mDNS, pkarr (GS11, GS12, GS15, GS16) | Alt gegen neu vor, bei und nach dem Wechsel; nach 90 Tagen scheitert der alte wie jeder falsche |
+| GS.3 | Eigene DHT und Mainline (GS17) | Suchen vor, bei und nach dem Wechsel; wer nur den alten hat, findet nichts mehr |
+| GS.4 | Befehl: im Projekt erneuern und die Datei verteilen. Damit ist OF4 erledigt | Ein Projekt mit mehreren Services wechselt ohne Unterbrechung |
+| GS.5 | Übergabe über Verbindungen (GS1, GS13, GS14) | Angriffe: Ausgeschlossener fragt, widerrufenes und abgelaufenes Token, Zettel ohne Recht, verlorenes Gerät erneuert |
+| GS.6 | Knoten erneuern selbst: verlorenes Gerät, Server mit dem Recht (GS2, GS5) | Zwei zugleich, geteiltes Netz, viele Ausschlüsse in einer Woche |
+| GS.7 | App: Anzeige, Erneuern, Frage bei „Gerät verloren“ | Abnahme der App |
+| GS.8 | Geräte, die lange weg waren, in allen drei Sprachen miteinander; Anleitungen | `interop/`, jeder Befehl wirklich gelaufen |
+
+Vor der Beta gehört GS zur Prüfung von außen, wie Biscuit, Post-Quanten und Noise.
 
 ### PW Port-Weiterleitung für fremde Programme (umgesetzt 2026-12-25, SPEC 0.153)
 
@@ -6237,13 +6263,13 @@ Erledigt HL.3 (2026-12-25): `node interop/load-nodes.ts` prüft HL7 und HL8. **�
 | OF1 | **Behoben 2026-12-22**: Wackelige Tests unter voller Last: `ui/src-tauri/tests/admin.rs` `connect_call_describe` (Start des Knotens) und TS `message.test.ts` „backpressure: the transport is paused while nobody reads“; einzeln grün. **App-Test:** Kein Lastproblem, sondern ein fester Name: Unter Windows lauscht ein Knoten ohne `local` auf `\\.\pipe\alligator-<peer-id>`, und der Test startet mit festem Seed (`22…`). Läuft dieselbe Testdatei zur selben Zeit noch einmal (anderer Worktree, andere Sitzung – also gerade bei voller Last), hält der erste Prozess den Namen und `run_node` scheitert sofort mit „Zugriff verweigert (os error 5)“ (`admin.rs:91`, wie gemeldet). Reproduziert mit einer fremd belegten Pipe und mit zwei gleichzeitigen Läufen (je Runde einer rot). **TS-Test:** Der Test wartete Zeit ab (50 ms, seit WS.8 bis 2 s in 20-ms-Schritten, danach fest 100 ms), die Pause kommt aber aus `setImmediate`. Ein Timer zählt ab seinem Anlegen; die 63 gepufferten Schreibvorgänge laufen erst danach als Microtasks (je 64 KB kopieren). Startet der Test in der Check-Phase – der vorige endet über das `setImmediate` des Test-Transports, gemessen in etwa jedem fünften Lauf –, kommen seine Zustellungen erst in der nächsten Runde nach deren Timer-Phase; dauert der Rest der Phase unter Last länger als die Frist, feuert der Timer zuerst: „paused“. Die gemeldeten Fehlschläge (2781 ms bei WS.8, 2327 ms in `master` um 09:28, beide vor dem Zusammenführen von WS.8) kamen aus der 50-ms-Fassung; diese scheitert mit Test und Last auf einem gemeinsamen Kern 12/12, die Fassung mit 2-s-Schleife 0/12. **Interop WebSocket direkt** (`interop/websocket.ts`, gemeldet auf `1e75ed4`: 3 von 9 Kombinationen rot, während andere Sitzungen bauten, einzeln grün): Der Server lief mit 300 ms Ping- und 300 ms Totzeit und schloss also nach 600 ms Stille. Ein Knoten auf einem ausgelasteten Rechner steht länger still. Ein Frame-Mitschnitt (Rust-Server, Go-Client, 40 rechnende Threads auf 20 Kernen; 6 von 32 Runden rot, ganze Läufe 1 von 5) zeigt Handshake-Nachricht 1 und 2 nach etwa 100 ms, dann Stille, den Ping nach 300 ms und das Ende nach 600 ms. Der erste GC-Zyklus des Go-Clients (`GODEBUG=gctrace=1`: 0,8–1,4 s Wanduhrzeit) fiel genau in den Handshake; der Client meldet danach `connected`, aber Echo scheitert („1/0“). Kein Produktfehler: Der Server erklärt die Verbindung zu Recht für tot, mit den Zeiten der SPEC (je 30 s) tritt das nicht auf. „6/5“ ist ein Ping, der sich mit dem Close des Clients kreuzt: Nach dem eigenen Close sendet keine der drei Implementierungen noch etwas, auch kein Pong, und die Bedingung „Pongs ≥ Pings“ ließ das nicht zu. | **App:** Die Knoten der Tests in `admin.rs` bekommen unter Windows eine Pipe je Testprozess (`local`, Name mit Prozess-ID); 20 Runden mit je zwei gleichzeitigen Läufen unter CPU-Last 40/40 grün. **TS:** Der Test wartet in Runden der Event-Loop (`setImmediate`, höchstens 100) statt in Millisekunden, für die Pause wie für die Daten; mit Last auf einem Kern 20/20, ganze Suite 283/283. Offen als Hinweis: Auch andere Tests mit festem Seed und Standard-Pipe (TS, Go, Rust, `cli/`) können sich zwischen gleichzeitig laufenden Worktrees stören; Tests sollten `local` abschalten oder einen eigenen Namen setzen. **Interop:** Ping- und Totzeit des Servers je 1,5 s (3 s Stille erlaubt), ruhiger Abschnitt 3,5 s: Die Verbindung übersteht ihn nur, wenn der Server die Pongs zählt (Gegenprobe: ein Proxy, der die Pongs verwirft, lässt den Test bei allen drei Servern scheitern). Verlangt werden Pongs des Clients, unbeantwortet bleiben darf höchstens der letzte Ping. Der direkte Teil dauert 9 × 2 s länger. Abwechselnd unter derselben Last (dazu Builds anderer Sitzungen, zuletzt 0,9 GB RAM frei): alt 3 von 24 Runden rot, neu 1 von 24 (Stillstand von 3,8 s). Getrennte Zeiten (Ping 300 ms, Totzeit 5 s) gehen nicht: Alle drei Implementierungen prüfen nach einem Ping erst nach der Totzeit wieder, der nächste Ping kommt also erst dann; das betrifft nur den Test-Hook, die SPEC kennt nur gleiche Zeiten. Offen als Hinweis: Unter extremer Last (ein Knoten 10 s ohne Antwort auf den Upgrade, Aufbau bis 33 s) scheitern auch die Relay-Fälle (`CLOSE_MAX_MS`) und die Dials selbst; dagegen hilft keine feste Frist. |
 | OF2 | **Fehlermeldungen beim Verbinden** in der App (Toasts) zeigen Teile von Adressen bzw. IDs, auch wenn die IDs ausgeblendet sind. | Text wie die übrige App maskieren; ganzer Text nur im Detailbereich. |
 | OF3 | **Rechte in der App zu technisch**: Roots, Tokens, Bereiche und Gruppen stehen gleichrangig. | Hauptansicht „Geräte, Gruppen, Einladungen“ (ein Recht gehört immer einem Gerät, Peer-ID; die Wahl „Person oder Knoten“ ist seit 2026-12-22 auf Wunsch des Nutzers entfernt, „Person“ nur bei „Jemanden einladen“), je Gerät Gruppen und Einzelrechte (GR1, `peer_right`); Roots, Tokens und Bereiche unter „Erweitert“. |
-| OF4 | **`appKey` wechseln** geht nur von Hand auf jedem Knoten. | Baut auf AK auf (`appKeyFile`: ein Wechsel ändert dann eine Datei). Ablauf planen: neuer `appKey` als zweiter Wert für eine Übergangszeit (beide im Prologue probieren), Verteilung an eigene Geräte und Eingeladene über bestehende Verbindungen, dann alten entfernen. |
+| OF4 | **`appKey` wechseln** geht nur von Hand auf jedem Knoten. | Baut auf AK auf (`appKeyFile`: ein Wechsel ändert dann eine Datei). Ablauf planen: neuer `appKey` als zweiter Wert für eine Übergangszeit (beide im Prologue probieren), Verteilung an eigene Geräte und Eingeladene über bestehende Verbindungen, dann alten entfernen. **Entschieden 2026-12-25:** kommt mit GS.1 bis GS.4. |
 | OF5 | **Von Hand ausgestellte Tokens werden nicht erneuert** (z. B. Vollzugriff für ein eigenes Gerät, `right_prefix("")`): Sie laufen nach höchstens 90 Tagen ab. Nur Einladungs-Tokens erneuern sich. | Eigene Geräte über Einladungen mit `device` verbinden (erneuern sich); für übrige Tokens in der App vor Ablauf warnen und „Verlängern“ anbieten (neues Token, altes widerrufen). |
 | OF6 | **Verbindungen in der App**: Die Liste der Peers zeigt nicht, ob eine Verbindung direkt oder über ein Relay läuft (`via` in `admin.peers`, 4f.2), und bietet kein „dauerhaft halten“ (`keep`, 4f.5). | Spalte „Weg“ (direkt, über Relay X, LAN) und Schalter „Verbindung halten“, sobald 4f.5 da ist. |
 | OF7 | **WebSocket und Proxy nur in `node.json`**: `ws.origins`, `ws.trustedProxies`, `ws.tls` und `proxy` lassen sich in der App nicht einstellen. | Abschnitt „Erreichbarkeit“ in den Knoten-Einstellungen; Zertifikat über den Dateidialog, Prüfung wie beim Start. |
 | OF8 | **Schnittstellen in Rust ohne Paket** (4f.7): Der Netzwechsel liest in Rust nur die Quelladressen, die das System für LAN (mDNS-Gruppe) und Internet über IPv4 und IPv6 wählt; TS und Go lesen alle Schnittstellen. Ein Wechsel auf einer Schnittstelle ohne Standardweg (zweite Netzkarte, Docker-Brücke) bleibt in Rust unbemerkt; mDNS-Antworten in Rust melden ebenso nur diese Adressen. | Reicht für den Netzwechsel (neues WLAN, neue IP, Netz weg, VPN). Wenn mehr gewünscht ist: `if-addrs` (klein, nur Adressen) in A.3 aufnehmen und in `netwatch.rs` und `local_ips` nutzen. Entscheidung des Nutzers. |
 | OF9 | **Falsches 403 unter Last** (SPEC 9.2, A.5): Dauert die Prüfung der Rechte zweimal länger als `datalogTimeMs` (5 ms Wanduhr-Zeit), lehnt der Knoten mit `403` ab. Der Aufrufer sieht ein fehlendes Recht, wo der Rechner nur ausgelastet war, z. B. in `alligator dev`, während ein Service baut. In den Tests kam es 2026-12-23 einmal vor und ließ sich nicht wiederholen; 4f.8 sah es auch einmal und maß mit gedrosselter CPU 85 ms statt höchstens 1 ms (4f.8, Befund 15). | Statt `403` einen Code, der zum Wiederholen einlädt (`429` oder `503`), dazu ein eigener Grund im Audit-Log; das ändert SPEC 8.5 und alle drei Sprachen. Oder nur in `dev` eine größere Grenze eintragen. **Erledigt 2026-12-25 mit HL.1** (SPEC 0.150): `429` `busy`. |
-| OF10 | **Gruppenschlüssel für große Netze** (2026-12-24): In einer verbreiteten App, z. B. einer für Teams, kommen und gehen ständig Leute; niemand wechselt den `appKey` dann jedes Mal von Hand (OF4). | **Entschieden**: eigene Phase nach der Alpha, siehe GS. |
+| OF10 | **Gruppenschlüssel für große Netze** (2026-12-24): In einer verbreiteten App, z. B. einer für Teams, kommen und gehen ständig Leute; niemand wechselt den `appKey` dann jedes Mal von Hand (OF4). | **Entschieden**: eigene Phase nach der Alpha, siehe GS (Festlegungen 2026-12-25). |
 
 ### PM Port-Mapping in TS und Go ohne Paket (erledigt 2026-12-23, SPEC 0.123)
 
