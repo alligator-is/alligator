@@ -1,5 +1,5 @@
-<!-- Translation of spec/SPEC.md, draft 0.151, git blob 179f9ce5bac024848a40f32c90f6fb1a3e51e25d. The German original applies. To see what changed in it since: git diff 179f9ce5bac024848a40f32c90f6fb1a3e51e25d HEAD:spec/SPEC.md -->
-# Alligator v2 – Protocol Specification (Draft 0.151)
+<!-- Translation of spec/SPEC.md, draft 0.152, git blob 860f2c9b3670bda6850203e98e89e0f5a2d4a3d3. The German original applies. To see what changed in it since: git diff 860f2c9b3670bda6850203e98e89e0f5a2d4a3d3 HEAD:spec/SPEC.md -->
+# Alligator v2 – Protocol Specification (Draft 0.152)
 
 Goal: encrypted peer-to-peer RPC with **minimal traffic**, natively implementable in
 Rust, Go and JS/TS without FFI. Successor to Alligator 1.x (secret-handshake +
@@ -1908,8 +1908,15 @@ is lost. It is a `NOTIFY` with a reason, at most one per direction:
 - `closeRpcGracefully` first sends `$goaway` with reason 0. Whoever wants to wait for
   running calls uses `goawayRpc` (TS), `GoawayRPC` (Go) or `goaway_rpc` (Rust) with a reason
   and a maximum waiting time.
-- **Stopping a node**: `$goaway` with reason 0 on all connections, at most 2 s for running
-  calls, then close gracefully and finally hard.
+- **Stopping a node** in two steps (since 0.152):
+  1. The node accepts no more connections and sends `$goaway` with reason 0 on all those it has accepted.
+     Then it waits until no incoming call of the application (counted like `open` in 12.5) and no
+     `NOTIFY` handler runs any more, at most `closeWaitS` seconds (9.2, 11.4; default 2). Until then the
+     handlers may still look for other nodes and call them. If nothing is running, there is no wait.
+  2. After that, `$goaway` with reason 0 goes out on all remaining connections, with at most 2 s for running
+     calls and no more than what is left of `closeWaitS`. Then the node closes gracefully and finally hard.
+
+  Open holds, `node.load.watch` and subscriptions of the admin API do not delay the stopping.
 - A hard close (`closeRpc`) and connection errors (5.1) send no `$goaway`.
 
 The following also applies to closing gracefully:
@@ -3187,6 +3194,12 @@ groups and invitations remain. `alligator allow ls [service] [--network …]` (s
 shows, per network, who may call whom and until when, plus the rights of the groups from
 `access.datalog`; it only reads files and needs neither a passphrase nor a running node.
 
+`alligator token revoke <file|revocation-id> --node <node.json|folder>` (since 0.152) revokes a single
+token and, like `deny`, writes all revocations of the root into `revocations/` of this node (may be given
+several times), even if the token was already revoked. The root MUST be listed there under `roots`, otherwise
+nothing is signed. The node reads the files at its next start. If **several instances run with the same key**,
+each of them needs the revocations: `admin.revocations.put` reaches only one of them.
+
 `alligator types [target] --lang ts|go|rust [--out file] [--prefix p.]` (since 0.114) asks a
 running node for `$manifest` and `$describe` (7) and writes a source file with types and, per
 method, a function that calls it. This needs no central registry. The target is the same as
@@ -3593,7 +3606,7 @@ according to this section remains authoritative.
 | `dials` | 8 | 1–256 (concurrent connection attempts, 12.1; since 0.101) | | `dialsPerIp` | 10 | 1–1000 (attempts per minute and target IP; since 0.101) |
 | `keyFetchesPerIp` | 10 | 1–10 000 (fetches of static keys per minute and IP, 4.1; since 0.101) | | `holds` | 256 | 0–65 536 (open `node.conn.hold` in the node, 12.1; 0 = none; since 0.102) |
 | `dhtRequestsPerIp` | 50 | 1–10 000 (requests to the own DHT per second and IP, 2.3; since 0.126) | | `dhtStoresPerIp` | 30 | 1–10 000 (`store` per minute and IP, 2.3; since 0.126) |
-| `dhtEntries` | 10 000 | 0–1 000 000 (entries for others, 2.2; 0 = none; since 0.126) | | | | |
+| `dhtEntries` | 10 000 | 0–1 000 000 (entries for others, 2.2; 0 = none; since 0.126) | | `closeWaitS` | 2 | 1–3600 (how long the stopping node waits for running calls, 6.6; since 0.152) |
 
 - **Strict**: Unknown keys, also in `limits`, are errors; this way typos are noticed.
   Missing values get the default.
@@ -4343,7 +4356,13 @@ balancer.
   memory is the system's available memory (e.g. `MemAvailable` on Linux),
   rounded down to 64 MB. The provider estimates the free bandwidth as the configured
   uplink capacity `hw.net.up` minus what it has sent since the last measurement,
-  not below 0, rounded down to 10 % of `hw.net.up`. What a node cannot measure, it
+  not below 0, rounded down to 10 % of `hw.net.up`. **Limits of a container** (since 0.152): If a
+  control group (cgroup v2) limits the process on Linux, for example in Docker, Kubernetes or systemd, what
+  it leaves is what counts. `cpu` is then the free share of the allowed cores (`cpu.max`, `cpu.stat`), `ram` the
+  limit without what is in use (`memory.max`, `memory.current` without `inactive_file`), both at most as much
+  as the machine really has free. The tightest limit of the process's own group and the groups above it applies;
+  vectors in `vectors/cgroup.json`. Without a limit and with cgroup v1, the whole machine counts as before.
+  What a node cannot measure, it
   omits (`cpu`, `ram`; `net` without `hw.net`; the reference does not measure `gpu` and `vram`).
   Values are rounded coarsely because they are metadata. `open` counts the running incoming
   calls of the application across all connections; protocol methods (`$…`), the methods of
@@ -6362,6 +6381,18 @@ Verified in code (step HL.1, 0.150, 2026-12-25; PLANUNG HL), in TypeScript, Go a
 - The token `bomb` (too many facts through one rule) gives `429` in Go, `403` in JS and Rust:
   `biscuit-go` counts the facts only after the whole rule and runs into the time limit before
   that. Both are allowed (8.5).
+
+Verified in code (step KP, 0.152, 2026-12-25; PLANUNG KP), in TypeScript, Go and Rust:
+- Stopping a node (6.6): With `closeWaitS` 20, a call of 3 s runs to its end, and meanwhile its handler still dials
+  another node. With 1, it is cut off after 1 s with `502`. An open hold does not delay the stopping even with 3600.
+- Limits of a container (12.5): `vectors/cgroup.json`, and also on Linux 6.8 with cgroup v2 in a virtual machine:
+  half a core and 512 MB, on the group above and on the process's own, seen from outside and with its own cgroup
+  namespace. When the limit is used up, each language reports 0 % free CPU while the machine is almost idle.
+- In a cluster (Kubernetes 1.33, one machine, service in Go): A revocation handed over with
+  `admin.revocations.put` took effect in only one of two instances and was gone after the pods were replaced.
+  With `token revoke --node` and a secret, each instance then refused the token. A call of 20 s survived the
+  replacement with `closeWaitS` 30; with the default it ended with `502`.
+- Not checked: a cluster with several machines, `node.load.*` in a pod (the cluster ran with cgroup v1), Windows.
 
 Still open:
 - Mainline DHT: it has never run against the public network, only against the own test server
