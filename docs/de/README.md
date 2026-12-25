@@ -24,12 +24,13 @@ Dieselben zwei Methoden in drei Sprachen. Nimm die, die du kennst; eine reicht.
 
 ## Mehr können
 
-Streams, Einladungen, mehrere Services, Lastverteilung und der Browser. Jede Anleitung sagt oben, worauf sie aufbaut.
+Streams, Einladungen, mehrere Services, Lastverteilung, SSH über einen Knoten und der Browser. Jede Anleitung sagt oben, worauf sie aufbaut.
 
 - [Streams](streams.md): Aufruf, Notify, Source, Sink und Duplex: je eine Methode jeder Art, aufgerufen von der Kommandozeile, mit Abbruch, Zeitlimit und Credits.
 - [Einladungen](invitations.md): Einem anderen Gerät Rechte mit einer Einladung geben statt Tokens zu kopieren, sie richtig weitergeben und widerrufen.
 - [Mehrere Services in einem Projekt](several-services.md): Einen Service einen anderen aufrufen lassen: mit einem Befehl erlauben, beim Namen aufrufen, wieder zurücknehmen.
 - [Lastverteilung](load-balancing.md): Drei Knoten bieten dieselbe Methode an; Aufrufe gehen an den mit dem meisten Platz, an eine Gruppe oder an eine Zone.
+- [Ports weiterleiten: SSH und andere Programme](port-forwarding.md): Ein Programm, das Alligator nicht kennt, über einen Knoten erreichen: SSH, eine Datenbank, ein Webserver im Heimnetz.
 - [Im Browser über WebSocket](browser.md): Eine statische Webseite verbindet sich mit einem Knoten und ruft seine Methoden auf, auch Streams.
 
 ## Betreiben

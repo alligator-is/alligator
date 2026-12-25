@@ -4,12 +4,14 @@
 use std::path::{Path, PathBuf};
 
 use alligator::authorizer::TokenBundle;
+use alligator::forward::FORWARD_OPEN;
 use alligator::identity::Profile;
 use alligator::issue::{
     DEFAULT_KDF, Grant, IssueError, MAX_TOKEN_DAYS, Restriction, Root, attenuate_token,
-    create_root, decrypt_root_file, encrypt_root_file, inspect_token, issue_token, revoke_logged,
-    token_expiry,
+    create_root, decrypt_root_file, encrypt_root_file, grant_code, inspect_token, issue_code,
+    revoke_logged, token_expiry,
 };
+use alligator::peers::is_peer_name;
 use alligator::roots::{
     parse_root_id_text, parse_token_text, root_id_profile, root_id_text, token_text, verify_seal,
 };
@@ -163,18 +165,17 @@ fn token_issue(a: &Args, io: &mut Io) -> R<()> {
     };
     let holder = crate::node_target::peer_arg(peer, io)?.id;
     let expires = expires_arg(a, io.now_ms())?;
+    let mut grant = Grant {
+        holder: holder.0.clone(),
+        rights: many(a, "right"),
+        prefixes: many(a, "prefix"),
+        groups: many(a, "group"),
+        expires: Some(expires / 1000),
+    };
+    let only = forward_only(&mut grant, &many(a, "forward"))?;
     let (root, _) = open_root(a, io)?;
-    let t = issue_token(
-        &root,
-        &Grant {
-            holder: holder.0.clone(),
-            rights: many(a, "right"),
-            prefixes: many(a, "prefix"),
-            groups: many(a, "group"),
-            expires: Some(expires / 1000),
-        },
-    )
-    .map_err(iss)?;
+    let code = grant_code(&grant).map_err(iss)? + &only;
+    let t = issue_code(&root, &code).map_err(iss)?;
     let seal = if t.seal.is_some() {
         msg(io.lang, "plusSeal", &p!())
     } else {
@@ -191,6 +192,24 @@ fn token_issue(a: &Args, io: &mut Io) -> R<()> {
         ),
     ));
     write_out(a, io, &token_text(&t))
+}
+
+/// `--forward <name>…`: a token for port forwarding to these targets and nothing else (SPEC
+/// 12.6). Returns the check that says so.
+fn forward_only(g: &mut Grant, names: &[String]) -> R<String> {
+    if names.is_empty() {
+        return Ok(String::new());
+    }
+    if !(g.rights.is_empty() && g.prefixes.is_empty() && g.groups.is_empty()) {
+        return Err(fail("forwardAlone", p!()));
+    }
+    if let Some(n) = names.iter().find(|n| !is_peer_name(n)) {
+        return Err(fail("forwardBadName", p!("name" => n)));
+    }
+    g.rights.push(FORWARD_OPEN.into());
+    let one = |n: &String| format!("method(\"{FORWARD_OPEN}\"), arg(0, \"{n}\")");
+    let all: Vec<String> = names.iter().map(one).collect();
+    Ok(format!("\ncheck if {};", all.join(" or ")))
 }
 
 fn token_show(a: &Args, io: &mut Io) -> R<()> {

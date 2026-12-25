@@ -33,9 +33,9 @@ import {
 	type MdnsConfig,
 	type NatConfig,
 } from "./config.ts";
-import { isRelayUrl, isOrigin, isTrustedProxy, isProxyUrl, isObject, isListenAddr, isWsListen, checkInt } from "./config-values.ts";
+import { isRelayUrl, isOrigin, isTrustedProxy, isProxyUrl, isForwardTarget, isObject, isListenAddr, isWsListen, checkInt } from "./config-values.ts";
 
-const TOP_KEYS = ["v", "seed", "appKey", "appKeyFile", "profile", "listen", "announce", "mdns", "connect", "peers", "pkarr", "dht", "mainline", "roots", "mode", "metadata", "local", "access", "limits", "adminRemote", "trustGroupsFrom", "log", "load", "nat", "portMapping", "relay", "hw", "invite", "ws", "proxy"];
+const TOP_KEYS = ["v", "seed", "appKey", "appKeyFile", "profile", "listen", "announce", "mdns", "connect", "peers", "pkarr", "dht", "mainline", "roots", "mode", "metadata", "local", "access", "limits", "adminRemote", "trustGroupsFrom", "log", "load", "nat", "portMapping", "relay", "forward", "hw", "invite", "ws", "proxy"];
 
 /** Known keys of `hw` (12.5); others are `unknown` in node.json, where typing errors should show. */
 const HW_KEYS = { top: ["cpu", "ram", "gpu", "net"], cpu: ["cores", "score"], gpu: ["vram", "score", "api"], net: ["up", "down"] };
@@ -256,6 +256,7 @@ export function checkNodeConfig(raw: unknown): { config?: NodeConfigFile; issues
 	if (metadata === 2 && mdns.ask) add("mdns", "conflict", "in metadata level 2 the node does not ask via mDNS (SPEC 5.3)");
 	const connect = connectConfig(raw.connect, add);
 	const peers = namedPeers(raw.peers, add);
+	const forward = forwardTargets(raw.forward, add);
 	const seenRelay = new Set<string>();
 	const pkarr = list("pkarr", (s, path) => {
 		if (!isRelayUrl(s)) {
@@ -370,7 +371,7 @@ export function checkNodeConfig(raw: unknown): { config?: NodeConfigFile; issues
 
 	issues.sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
 	if (issues.length) return { issues };
-	return { config: { v: 1, seed: seed!, appKey: appKey ?? "", appKeyFile: appKeyFile ?? null, profile, listen, announce, roots, mode, access, limits, metadata, local, adminRemote, trustGroupsFrom, mdns, connect, peers, pkarr, dht, mainline, log, load, nat, portMapping, relay, hw, invite, ws, proxy }, issues };
+	return { config: { v: 1, seed: seed!, appKey: appKey ?? "", appKeyFile: appKeyFile ?? null, profile, listen, announce, roots, mode, access, limits, metadata, local, adminRemote, trustGroupsFrom, mdns, connect, peers, pkarr, dht, mainline, log, load, nat, portMapping, relay, forward, hw, invite, ws, proxy }, issues };
 }
 
 /** The parts of `"mdns"` (PLANUNG VM22). */
@@ -454,6 +455,28 @@ function namedPeers(x: unknown, add: (path: string, code: IssueCode, message: st
 	});
 	if (all.length > MAX_NAMED_PEERS) add("peers", "range", `at most ${MAX_NAMED_PEERS} peers`);
 	// fromEntries: a name like __proto__ stays an entry
+	return Object.fromEntries(good) as Record<string, string>;
+}
+
+/** At most this many targets in `forward` (12.6). */
+export const MAX_FORWARD_TARGETS = 32;
+
+/** `forward` (11.4, 12.6): name → `host:port`. Two names may mean the same target. */
+function forwardTargets(x: unknown, add: (path: string, code: IssueCode, message: string) => unknown): Record<string, string> {
+	if (x === undefined) return {};
+	if (!isObject(x)) {
+		add("forward", "type", "\"forward\" must be an object");
+		return {};
+	}
+	const all = Object.entries(x);
+	const good = all.filter(([name, v]) => {
+		const path = `forward.${name}`;
+		if (!PEER_NAME_PATTERN.test(name)) return void add(path, "format", "a name has 1 to 64 characters A–Z a–z 0–9 - _ .");
+		if (typeof v !== "string") return void add(path, "type", "must be a target host:port");
+		if (!isForwardTarget(v)) return void add(path, "format", "not a target: host:port with a DNS name, an IPv4 address or [IPv6]");
+		return true;
+	});
+	if (all.length > MAX_FORWARD_TARGETS) add("forward", "range", `at most ${MAX_FORWARD_TARGETS} targets`);
 	return Object.fromEntries(good) as Record<string, string>;
 }
 

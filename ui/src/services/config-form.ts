@@ -102,6 +102,13 @@ export function limitValue(text: string, range: LimitRange): number | undefined 
 	return /^\d+$/.test(s) && n >= range.min && n <= range.max ? n : undefined
 }
 
+/** The targets of port forwarding (`forward` in `node.json`, SPEC 12.6), by name; none with an older node. */
+export function forwardTargets(config: Record<string, unknown>): [name: string, target: string][] {
+	return Object.entries(isMap(config.forward) ? config.forward : {})
+		.flatMap(([name, target]): [string, string][] => typeof target === "string" ? [[name, target]] : [])
+		.sort(([a], [b]) => a < b ? -1 : 1)
+}
+
 /** Puts `b` over `a`, maps inside merged. */
 function merge(a: Record<string, unknown>, b: Record<string, unknown>): Record<string, unknown> {
 	const out = { ...a }

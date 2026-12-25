@@ -38,6 +38,7 @@ const FLAGS: &[&str] = &[
     "own",
     "check",
     "json",
+    "stdio",
 ];
 
 /// Options with a value; anything else is an error (no silently ignored typos).
@@ -88,6 +89,7 @@ const OPTIONS: &[&str] = &[
     "lib",
     "back-group",
     "invite",
+    "forward",
 ];
 
 /// Git Bash (MSYS) turns an argument that starts with `/` into a Windows path, e.g. `/ip4/…`

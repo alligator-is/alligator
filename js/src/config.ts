@@ -149,6 +149,11 @@ export type NodeConfigFile = {
 	 * (PLANUNG RF1–RF8); both default off. `use`: relays to hold a reservation at.
 	 */
 	relay: { serve: boolean; guests: boolean; use: string[] };
+	/**
+	 * Port forwarding (SPEC 12.6), default none: names of TCP targets `host:port` that peers with
+	 * the right to `node.forward.open` reach through this node. At most 32.
+	 */
+	forward: Record<string, string>;
 	/** Equipment for `node.load.*` (12.5); `null` = none given. */
 	hw: Hw | null;
 	/** WebSocket (3.1): allowed browser origins, trusted proxies, TLS when listening. */

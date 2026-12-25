@@ -6069,34 +6069,39 @@ Schlüssel gelten eine Zeit lang nebeneinander).
 App, Tests mit Geräten, die lange weg waren. Vor der Freigabe eine Prüfung von außen, wie bei Biscuit,
 Post-Quanten und Noise.
 
-### PW Port-Weiterleitung für fremde Programme (angenommen 2026-12-24, nach der Alpha)
+### PW Port-Weiterleitung für fremde Programme (umgesetzt 2026-12-25, SPEC 0.153)
 
 **Wozu:** Programme, die Alligator nicht kennen (SSH, eine Datenbank, ein Webserver im Heimnetz), über eine
 Alligator-Verbindung erreichen: verschlüsselt, durch NAT und Relay, und nur für Peers mit dem Recht dazu.
-Ein Duplex-Stream (kind 3) kann das schon tragen; es fehlen die Methode und der Befehl.
 
-**Vorschlag:**
+**So geht es jetzt:**
 - **Anbieten:** In `node.json` stehen benannte Ziele, z. B. `"forward": {"ssh": "127.0.0.1:22"}`. Ohne Eintrag ist
-  nichts offen.
-- **Methode:** `node.forward.open`, kind 3, Argument `[name]`. Die Items sind Bytes wie beim Relay: höchstens
-  16 KiB, ein leeres Item beendet eine Richtung.
-- **Aufrufen:** `alligator node forward ssh --to <ticket> --listen 127.0.0.1:2222`, danach `ssh -p 2222 …`. Eine
-  TCP-Verbindung ist ein Aufruf.
-- **Rechte:** wie bei jeder Methode, je Name einschränkbar (`check if arg(0, "ssh")`).
+  nichts offen. Die App zeigt sie in den Einstellungen des Knotens, ändern kann man sie nur in der Datei.
+- **Methode:** `node.forward.open` (ID 93, kind 3), Argument `[name]`. Die Items sind Bytes wie beim Relay: höchstens
+  16 KiB, ein leeres Item beendet eine Richtung. Eine TCP-Verbindung ist ein Aufruf.
+- **Aufrufen:** `alligator node forward ssh --listen 2222`, danach `ssh -p 2222 …`. Oder ohne Port:
+  `ProxyCommand alligator node forward ssh --stdio --dir <ordner>`. Welcher Knoten gemeint ist, sagen dieselben Angaben wie bei
+  den anderen Befehlen (`--peer`, `--node`, `node connect`), nicht ein eigenes `--to`.
+- **Recht:** `alligator token issue <peer-id> --forward ssh` stellt ein Token nur für dieses Ziel aus.
+- **Anleitung:** `docs/de/port-forwarding.md` und `docs/en/port-forwarding.md`, mit SSH als Beispiel.
 
-| Nr. | Punkt | Vorschlag |
+| Nr. | Punkt | Lösung |
 |---|---|---|
 | PW1 | **Wer wählt das Ziel?** Dürfte der Aufrufer eine Adresse nennen, käme er in das ganze Netz hinter dem Knoten. | Nur Namen aus `node.json`, nie eine Adresse vom Aufrufer. |
-| PW2 | **Das Ziel sieht nur 127.0.0.1.** Viele Programme verlangen von dort kein Passwort. | In der Anleitung sagen; `node check` weist darauf hin. Das Recht für das Ziel ersetzt sein Passwort nicht. |
-| PW3 | **Wer darf den Port beim Aufrufer nutzen?** Jedes Programm auf dessen Rechner. | Nur auf 127.0.0.1 lauschen; eine andere Adresse nur ausdrücklich, mit Warnung. |
-| PW4 | Eine offene Weiterleitung kann Tage laufen. Was geschieht, wenn das Token abläuft oder widerrufen wird? | Vor dem Bau zu entscheiden; Vorschlag: Sie endet dann. |
-| PW5 | Grenzen: Jede Verbindung belegt einen der 64 offenen Aufrufe je Verbindung (9.2). | Eigene Grenze je Ziel, Leerlauf-Frist; beim Bau messen. |
+| PW2 | **Das Ziel sieht nur 127.0.0.1.** Viele Programme verlangen von dort kein Passwort. | `node check`, die App und die Anleitung weisen darauf hin. Das Recht für das Ziel ersetzt sein Passwort nicht. |
+| PW3 | **Wer darf den Port beim Aufrufer nutzen?** Jedes Programm auf dessen Rechner. | Der Befehl lauscht nur auf 127.0.0.1; eine andere Adresse nur ausdrücklich, mit Warnung. |
+| PW4 | Eine offene Weiterleitung kann Tage laufen. Was geschieht, wenn das Token abläuft oder widerrufen wird? | Vom Nutzer entschieden: **Sie endet dann.** Der Knoten sieht alle 2 s nach, ob sich an den Rechten etwas geändert hat, und fragt sonst alle 10 s. |
+| PW5 | Grenzen: Jede Verbindung belegt einen der 64 offenen Aufrufe je Verbindung (9.2). | Dazu 64 je Ziel und 10 s für den Aufbau. Eine Leerlauf-Frist gibt es nur, wenn eine Richtung schon zu Ende ist (5 min): Eine stille SSH-Sitzung ist normal. |
 | PW6 | UDP (Spiele, DNS) | Erst mit QUIC (QU3). |
-| PW7 | **SSH braucht keinen Port beim Aufrufer**, denn es kann seine Verbindung über einen Befehl führen (`ProxyCommand`). `node call` taugt dafür nicht: Es liest die Eingabe Zeile für Zeile. | `alligator node forward ssh --to <ticket> --stdio`: rohe Bytes von der Standardeingabe und zurück. Dann entfällt PW3, und in `~/.ssh/config` genügt eine Zeile. |
+| PW7 | **SSH braucht keinen Port beim Aufrufer**, denn es kann seine Verbindung über einen Befehl führen (`ProxyCommand`). | `--stdio`: rohe Bytes von der Standardeingabe und zurück. Dann entfällt PW3, und in `~/.ssh/config` genügt eine Zeile. |
+| PW8 | Mit `log.access` stehen Aufrufe von `node.…` nicht im Log. Eine Weiterleitung führt aber zu einem Programm. | Sie steht als `call` darin, ohne den Namen des Ziels. |
+| PW9 | Bricht eine Seite ab, sah das für das Programm zuerst wie ein normales Ende aus: Eine halbe Datei wirkt dann vollständig. | Ein Ende mit Fehler zeigt der Aufrufer als Abbruch (RST), geprüft in allen drei Sprachen. |
+| PW10 | Ein Recht mit einem weiten Präfix (`node.`) umfasst auch die Weiterleitung. | Gilt nur, wo jemand `forward` einträgt; steht in SPEC 12.6. |
+| PW11 | `ProxyCommand` startet im Ordner, in dem man gerade ist: Der Befehl fand dort weder Schlüssel noch Token und legte `admin.keys.json` ab. | `--dir <ordner>`: Der Befehl arbeitet in diesem Ordner. |
+| PW12 | Die Anleitungen im Repository sind neuer als die veröffentlichte Alpha: `node forward` (PW) und `token revoke --node` (KP) gibt es in `2.0.0-alpha.1` noch nicht. | Beide Anleitungen sagen, wie man den Befehl aus dem Repository baut. **Mit der nächsten Alpha diesen Satz wieder entfernen** (`website/lib/i18n/{de,en}.ts`). |
 
-**Umfang (grobe Schätzung):** 3 Schritte: Regeln in der SPEC mit TS, Go und Rust; Befehl und App; Anleitung.
-Tests: alle Sprachpaare, direkt und über ein Relay, Halbschluss, große Datenmengen, falscher Name, fehlendes
-Recht.
+**Geprüft:** alle Sprachpaare, direkt und über ein Relay, Halbschluss, 1 MB je Richtung, falscher Name, fehlendes Recht
+(`interop/forward.ts`); der Befehl gegen einen echten SSH-Server. Einzelheiten in SPEC A.5. Alte und neue Knoten verstehen sich.
 
 ### OM Öffentliche Methoden: auch Netze für Fremde – verworfen
 

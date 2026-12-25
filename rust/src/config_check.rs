@@ -336,6 +336,7 @@ pub fn check_node_config(raw: &J) -> Result<NodeConfigFile, Vec<ConfigIssue>> {
     }
     let connect = crate::config_connect::connect_config(obj.get("connect"), &mut add);
     let peers = crate::peers::peers_config(obj.get("peers"), &mut add);
+    let forward = crate::config_forward::forward_config(obj.get("forward"), &mut add);
     let load = match obj.get("load") {
         None => false,
         Some(J::Bool(b)) => *b,
@@ -828,6 +829,7 @@ pub fn check_node_config(raw: &J) -> Result<NodeConfigFile, Vec<ConfigIssue>> {
         relay_serve,
         relay_guests,
         relay_use,
+        forward,
         hw,
         invite,
         ws,

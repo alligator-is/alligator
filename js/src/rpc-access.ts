@@ -472,7 +472,10 @@ export function auditOpen(c: RpcConn): void {
 	auditConn(c, "open", !c.access ? "local" : c.sc.initiator ? "out" : "in");
 }
 
-/** A call or NOTIFY is accepted (LF11): only its name; not the protocol methods and not `node.*`. */
+/**
+ * A call or NOTIFY is accepted (LF11): only its name; not the protocol methods and not `node.*`,
+ * except a port forwarding: it leads to a program behind the node (PW8).
+ */
 export function auditCall(c: RpcConn, name: string): void {
-	if (!name.startsWith("$") && !name.startsWith("node.")) auditConn(c, "call", name);
+	if (name === "node.forward.open" || (!name.startsWith("$") && !name.startsWith("node."))) auditConn(c, "call", name);
 }

@@ -249,6 +249,6 @@ target/
 - Im Repository: [`examples/browser/app.js`](../../examples/browser/app.js)
 - Im Repository: [`js/src/browser.ts`](../../js/src/browser.ts)
 
-Vorherige Anleitung: [Lastverteilung](load-balancing.md) · Nächste Anleitung: [Ein Service in Docker](docker.md)
+Vorherige Anleitung: [Ports weiterleiten: SSH und andere Programme](port-forwarding.md) · Nächste Anleitung: [Ein Service in Docker](docker.md)
 
 [Alle Anleitungen](README.md)

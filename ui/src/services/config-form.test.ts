@@ -3,7 +3,7 @@ import assert from "node:assert/strict"
 import { readFileSync } from "node:fs"
 import { TEXTS } from "../texts.ts"
 import {
-	changeCount, configChanges, LIMIT_GROUPS, limitGroups, limitRanges, limitStops, limitText, limitValue, LOG_PERIODS, logHints, stopOf, type LimitRange,
+	changeCount, configChanges, forwardTargets, LIMIT_GROUPS, limitGroups, limitRanges, limitStops, limitText, limitValue, LOG_PERIODS, logHints, stopOf, type LimitRange,
 } from "./config-form.ts"
 
 /** Name, default, smallest and largest value of every limit, from the Rust library. */
@@ -68,6 +68,12 @@ test("settings: only what was changed is sent, the text lines win", () => {
 	assert.deepEqual(c, { mode: "open", limits: { dials: 10 }, listen: ["a", "b"] })
 	assert.equal(changeCount(c), 3)
 	assert.equal(changeCount({}), 0)
+})
+
+test("settings: the targets of port forwarding, by name", () => {
+	assert.deepEqual(forwardTargets({ forward: { web: "[::1]:8080", ssh: "127.0.0.1:22" } }), [["ssh", "127.0.0.1:22"], ["web", "[::1]:8080"]])
+	for (const older of [{}, { forward: null }, { forward: {} }, { forward: ["127.0.0.1:22"] }]) assert.deepEqual(forwardTargets(older), [])
+	assert.deepEqual(configChanges({ forward: { ssh: "127.0.0.1:22" } }, {}, {}), {})
 })
 
 test("settings: the periods of the log, their texts and what a change means", () => {

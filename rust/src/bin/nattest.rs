@@ -4,7 +4,7 @@
 //!       writes the node folders of the test environment (fixed seeds and root, tokens in
 //!       held/) and prints the peer IDs, the relay address and tickets of the public nodes as
 //!       JSON
-//!   nattest run <node.json> [connect <peer> <multiaddr>]... [reach] [dial <peer> <multiaddr> [punch] [measure] | find <peer> | watch]
+//!   nattest run <node.json> [connect <peer> <multiaddr>]... [reach] [dial <peer> <multiaddr> [punch] [measure] | forward <peer> <multiaddr> <name> | find <peer> | watch]
 //!       runs the node, prints {"peer": …}; connects to helpers, waits with reach until the
 //!       reachability is known (12.2) and prints {"reach": …}, dials the target (also over a
 //!       relay address), calls echo, tries hole punching and prints one JSON line; with
@@ -29,6 +29,11 @@
 //! again, then closes gently and reports how long that took (`closeMs`). `seenAs` is the own
 //! address in the target's `admin.peers` (behind a proxy from `Forwarded`, WS.7);
 //! `ALLIGATOR_DIAL_TRIES` limits the dial attempts (default 150, 200 ms apart).
+//!
+//! Port forwarding (SPEC 12.6): `forward <peer> <multiaddr> <name>` dials and passes every
+//! connection to an own TCP port on to the target `name` of the peer:
+//! `{"forward": "127.0.0.1:…"}`, then one line for each connection when it ends, `{"end": "ok"}` or
+//! the error. The end of stdin stops the node. Only node `a` has the right to it.
 
 use alligator::issue::{Grant, create_root, issue_token};
 use alligator::run::{
@@ -100,10 +105,14 @@ fn init(dir: &Path) {
             ),
         )
         .unwrap();
+        // $lookup: the records of others, e.g. at the relay (7.1)
+        let mut rights = vec!["echo".into(), "$lookup".into()];
+        if name == "a" {
+            rights.push(FORWARD_OPEN.into());
+        }
         let grant = Grant {
             holder: peer_of(seed).0,
-            // $lookup: the records of others, e.g. at the relay (7.1)
-            rights: vec!["echo".into(), "$lookup".into()],
+            rights,
             prefixes: vec!["node.relay.".into(), "admin.".into()],
             groups: vec![],
             expires: Some(expires),
@@ -351,6 +360,11 @@ async fn run(args: &[String]) -> i32 {
                 i += usize::from(measure);
                 code = dial(&n, &peer, ma, punch, measure).await;
             }
+            "forward" => {
+                let (peer, ma) = target(i + 1);
+                forward(&n, &peer, ma, &args[i + 3]).await;
+                i += 4;
+            }
             "find" => {
                 commands.push(format!("find {}", args[i + 1]));
                 i += 2;
@@ -386,6 +400,38 @@ async fn run(args: &[String]) -> i32 {
 async fn pause(phase: &str) {
     println!("{}", serde_json::json!({ "phase": phase }));
     let _ = tokio::task::spawn_blocking(|| std::io::stdin().read_line(&mut String::new())).await;
+}
+
+/// Passes connections to an own port on to the target `name` of the peer (12.6).
+async fn forward(n: &RunningNode, peer: &PeerId, ma: Vec<u8>, name: &str) {
+    let mut conn = node_dial(n, peer, std::slice::from_ref(&ma)).await;
+    for _ in 0..150 {
+        if conn.is_ok() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(200)).await;
+        conn = node_dial(n, peer, std::slice::from_ref(&ma)).await;
+    }
+    let conn = match conn {
+        Ok(c) => c,
+        Err(e) => return println!("{}", serde_json::json!({"error": e.to_string()})),
+    };
+    let ln = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let at = ln.local_addr().unwrap().to_string();
+    let name = name.to_string();
+    tokio::spawn(async move {
+        while let Ok((tcp, _)) = ln.accept().await {
+            let (conn, name) = (conn.clone(), name.clone());
+            tokio::spawn(async move {
+                let end = match forward_tcp(&conn, &name, tcp).await {
+                    Ok(()) => "ok".into(),
+                    Err(e) => format!("{} {}", e.code, e.message.unwrap_or_default()),
+                };
+                println!("{}", serde_json::json!({"end": end.trim()}));
+            });
+        }
+    });
+    println!("{}", serde_json::json!({ "forward": at }));
 }
 
 async fn dial(n: &RunningNode, peer: &PeerId, ma: Vec<u8>, punch: bool, measure: bool) -> i32 {
@@ -497,7 +543,7 @@ async fn main() {
         Some("run") if args.len() >= 2 => run(&args[1..]).await,
         _ => {
             eprintln!(
-                "usage: nattest init <dir> | nattest run <node.json> [connect <peer> <ma>]… [reach] [dial <peer> <ma> [punch] [measure] | find <peer> | watch]"
+                "usage: nattest init <dir> | nattest run <node.json> [connect <peer> <ma>]… [reach] [dial <peer> <ma> [punch] [measure] | forward <peer> <ma> <name> | find <peer> | watch]"
             );
             2
         }

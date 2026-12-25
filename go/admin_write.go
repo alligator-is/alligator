@@ -127,6 +127,10 @@ func ConfigValue(c *NodeConfigFile) map[string]any {
 	for name, x := range c.Peers {
 		peers[name] = x
 	}
+	forward := map[string]any{}
+	for name, x := range c.Forward {
+		forward[name] = x
+	}
 	pkarr := make([]any, len(c.Pkarr))
 	for i, x := range c.Pkarr {
 		pkarr[i] = x
@@ -144,7 +148,7 @@ func ConfigValue(c *NodeConfigFile) map[string]any {
 		use[i] = x
 	}
 	nat := map[string]any{"observe": c.Nat.Observe, "dialback": c.Nat.Dialback, "punch": c.Nat.Punch}
-	return map[string]any{"profile": c.Profile, "mode": c.Mode, "listen": listen, "announce": announce, "roots": roots, "access": access, "limits": limits, "metadata": uint64(c.Metadata), "local": c.Local, "adminRemote": c.AdminRemote, "trustGroupsFrom": trust, "mdns": map[string]any{"answer": c.MDNS.Answer, "ask": c.MDNS.Ask}, "connect": connectValue(c.Connect), "peers": peers, "pkarr": pkarr, "dht": dhtValue(c.DHT), "mainline": mainlineValue(c.Mainline), "log": logValue(c.Log), "load": c.Load, "nat": nat, "portMapping": c.PortMapping, "relay": map[string]any{"serve": c.Relay.Serve, "guests": c.Relay.Guests, "use": use}, "hw": hwOrNil(c.Hw), "invite": inviteValue(c.Invite), "ws": wsValue(c.WS), "proxy": c.Proxy}
+	return map[string]any{"profile": c.Profile, "mode": c.Mode, "listen": listen, "announce": announce, "roots": roots, "access": access, "limits": limits, "metadata": uint64(c.Metadata), "local": c.Local, "adminRemote": c.AdminRemote, "trustGroupsFrom": trust, "mdns": map[string]any{"answer": c.MDNS.Answer, "ask": c.MDNS.Ask}, "connect": connectValue(c.Connect), "peers": peers, "pkarr": pkarr, "dht": dhtValue(c.DHT), "mainline": mainlineValue(c.Mainline), "log": logValue(c.Log), "load": c.Load, "nat": nat, "portMapping": c.PortMapping, "relay": map[string]any{"serve": c.Relay.Serve, "guests": c.Relay.Guests, "use": use}, "forward": forward, "hw": hwOrNil(c.Hw), "invite": inviteValue(c.Invite), "ws": wsValue(c.WS), "proxy": c.Proxy}
 }
 
 func mainlineValue(c MainlineConfig) map[string]any {

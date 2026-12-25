@@ -716,6 +716,7 @@ pub fn node_command(name: &str) -> Option<fn(&Args, &mut Io) -> R<()>> {
         "dht" => dht,
         "methods" => methods,
         "call" => call_cmd,
+        "forward" => crate::node_forward::forward,
         _ => return None,
     })
 }

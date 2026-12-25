@@ -8,6 +8,7 @@ use crate::config_check::check_node_config;
 use crate::config_dht::{
     DHT_MODES, DHT_SCOPES, MAX_DHT_BOOTSTRAP, MAX_DHT_PATHS, MAX_DHT_PER_SUBNET,
 };
+use crate::config_forward::MAX_FORWARD_TARGETS;
 use crate::config_log::{LOG_IP_DAYS, LOG_KEEP_DAYS, MAX_LOG_DAYS};
 use crate::config_mainline::{MAINLINE_BOOTSTRAP, MAX_MAINLINE_BOOTSTRAP};
 use crate::peers::MAX_NAMED_PEERS;
@@ -166,6 +167,8 @@ pub fn node_config_schema() -> J {
         "properties": {"keepDays": {"type": "integer", "minimum": 1, "maximum": MAX_LOG_DAYS, "default": LOG_KEEP_DAYS, "description": "days an entry stays"},
             "ipDays": {"type": "integer", "minimum": 0, "maximum": MAX_LOG_DAYS, "default": LOG_IP_DAYS, "description": "days until the IP address of an entry is truncated, at most keepDays; 0 = truncated when written"},
             "access": {"type": "boolean", "default": false, "description": "also write down who connected and which method they called, never arguments or results"}}});
+    let forward_schema = json!({"type": "object", "maxProperties": MAX_FORWARD_TARGETS, "default": {}, "additionalProperties": false, "description": "port forwarding: names of TCP targets <host>:<port> that peers with the right to node.forward.open reach through this node (12.6). A target sees only this node, often as 127.0.0.1: without a login of its own only the token protects it",
+        "patternProperties": {"^[A-Za-z0-9._-]{1,64}$": {"type": "string", "pattern": ":[0-9]{1,5}$"}}});
     // added on their own: one json! with all keys exceeds the macro recursion limit
     if let Some(o) = properties.as_object_mut() {
         o.insert("mdns".into(), mdns_schema);
@@ -174,6 +177,7 @@ pub fn node_config_schema() -> J {
         o.insert("dht".into(), dht_schema);
         o.insert("mainline".into(), mainline_schema);
         o.insert("log".into(), log_schema);
+        o.insert("forward".into(), forward_schema);
         o.insert("ws".into(), ws_schema);
         o.insert("proxy".into(), proxy_schema);
     }

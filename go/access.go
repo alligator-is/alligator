@@ -618,9 +618,9 @@ func auditOpen(c *RPCConn) {
 }
 
 // auditCall: a CALL or NOTIFY is accepted (LF11): only its name; not the protocol methods and not
-// node.*.
+// node.*, except a port forwarding: it leads to a program behind the node (PW8).
 func auditCall(c *RPCConn, name string) {
-	if !strings.HasPrefix(name, "$") && !strings.HasPrefix(name, "node.") {
+	if name == ForwardOpen || !strings.HasPrefix(name, "$") && !strings.HasPrefix(name, "node.") {
 		auditConn(c, "call", name)
 	}
 }

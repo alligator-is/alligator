@@ -10,7 +10,7 @@ import { I18nServiceIdentity, NotificationServiceIdentity, RunServiceIdentity, t
 import { createStore } from "../core/store.ts"
 import { configArgs, flatten } from "../services/admin-forms.ts"
 import {
-	changeCount, configChanges, limitGroups, limitRanges, limitStops, limitText, limitValue, LOG_PERIODS, logHints, stopOf, type LimitRange, type LimitUnit, type LogPeriods,
+	changeCount, configChanges, forwardTargets, limitGroups, limitRanges, limitStops, limitText, limitValue, LOG_PERIODS, logHints, stopOf, type LimitRange, type LimitUnit, type LogPeriods,
 } from "../services/config-form.ts"
 import { samePath } from "../services/node-rows.ts"
 import { useOptionalService, useStore } from "../shell/use-store.ts"
@@ -160,6 +160,30 @@ function LogCard({ now, ranges, typed, access, here, onChange, onAccess }: {
 	)
 }
 
+/** What the node leads others to (SPEC 12.6). Only to read: `admin.config.set` does not change it. */
+function ForwardCard({ targets }: { targets: [name: string, target: string][] }) {
+	const styles = useStyles()
+	const view = useViewStyles()
+	const t = useText()
+	return (
+		<div className={styles.card} data-config-group="forward">
+			<Subtitle2>{t("config.group.forward")}</Subtitle2>
+			<Caption1 className={view.hint}>{t("config.forward.hint")}</Caption1>
+			<table className={view.table}>
+				<tbody>
+					{targets.map(([name, target]) => (
+						<tr key={name}>
+							<td className={view.td}>{name}</td>
+							<td className={view.tdWrap}>{target}</td>
+						</tr>
+					))}
+				</tbody>
+			</table>
+			<Caption1>{t("config.forward.login")}</Caption1>
+		</div>
+	)
+}
+
 function ConfigForm({ id }: { id: number }) {
 	const styles = useStyles()
 	const view = useViewStyles()
@@ -188,6 +212,7 @@ function ConfigForm({ id }: { id: number }) {
 	const nowLimits = (now?.limits ?? {}) as Record<string, number>
 	const groups = now ? limitGroups(nowLimits, ranges).filter((g) => g.key !== "dht" || (now.dht as { on?: unknown } | undefined)?.on === true) : []
 	const typed = Object.entries(limits).map(([n, s]) => [n, limitValue(s, ranges[n]!)] as const)
+	const targets = now ? forwardTargets(now) : []
 	// an older node has none
 	const nowLog = isPeriods(now?.log) && logRanges.keepDays && logRanges.ipDays ? now.log : undefined
 	const typedLog = Object.entries(log).map(([n, s]) => [n, limitValue(s, logRanges[n]!)] as const)
@@ -246,6 +271,7 @@ function ConfigForm({ id }: { id: number }) {
 					<AccessCard now={now} form={form} onChange={(key, value) => setForm(({ [key]: _, ...rest }) => value === now[key] ? rest : { ...rest, [key]: value })} />
 					{cards(false)}
 					{nowLog ? <LogCard now={nowLog} ranges={logRanges} typed={log} access={access} here={node?.kind === "local"} onChange={setLog} onAccess={setAccess} /> : null}
+					{targets.length ? <ForwardCard targets={targets} /> : null}
 				</div>
 				<Button appearance="subtle" style={{ alignSelf: "flex-start" }} icon={more ? <ChevronDownRegular /> : <ChevronRightRegular />} aria-expanded={more}
 					data-config-more="" onClick={() => setMore(!more)}>{t("config.more")}</Button>

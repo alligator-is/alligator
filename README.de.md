@@ -866,3 +866,9 @@ Phase 3b (Admin-API, Schritte in PLANUNG.md, Abschnitt 5b):
   die Last des ganzen Rechners. Und `limits.closeWaitS` legt fest, wie lange er beim Beenden auf laufende Aufrufe wartet. Wer
   nichts davon einstellt, merkt nichts. Geprüft in einem kleinen Cluster auf einem Rechner. Alte und neue Knoten verstehen
   sich. SPEC 0.152.
+- Schritt PW (2026-12-25): Port-Weiterleitung. Ein Knoten führt Peers mit einem Recht zu Programmen, die Alligator nicht kennen,
+  etwa SSH: Er nennt sie in `node.json` unter `forward` mit einem Namen, und wer aufruft, gibt nur diesen Namen an.
+  `alligator node forward ssh --listen 2222` macht daraus einen Port auf dem eigenen Rechner, `--stdio` führt SSH ganz ohne Port
+  dorthin, und `alligator token issue <peer-id> --forward ssh` stellt ein Token nur dafür aus. Läuft es ab oder wird es
+  widerrufen, endet auch, was gerade läuft. Geprüft in allen Sprachpaaren, auch über ein Relay, und mit einem echten SSH-Server.
+  Anleitung: `docs/de/port-forwarding.md`. Alte und neue Knoten verstehen sich. SPEC 0.153.

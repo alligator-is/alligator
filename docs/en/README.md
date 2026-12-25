@@ -24,12 +24,13 @@ The same two methods in three languages. Pick the one you know; one is enough.
 
 ## Doing more
 
-Streams, invitations, several services, load balancing and the browser. Each tutorial says at the top what it builds on.
+Streams, invitations, several services, load balancing, SSH through a node and the browser. Each tutorial says at the top what it builds on.
 
 - [Streams](streams.md): Call, notify, source, sink and duplex: one method of each kind, called from the command line, with cancel, timeout and credits.
 - [Invitations](invitations.md): Give another device rights with an invitation instead of copying tokens, pass it on the right way, and revoke it.
 - [Several services in one project](several-services.md): Let one service call another: allow it with one command, call it by its name, take it back.
 - [Load balancing](load-balancing.md): Three nodes offer the same method; calls go to the one with the most room, to a group, or to a zone.
+- [Forwarding ports: SSH and other programs](port-forwarding.md): Reach a program that does not know Alligator through a node: SSH, a database, a web server in your home network.
 - [In the browser over WebSocket](browser.md): A static web page connects to a node and calls its methods, streams included.
 
 ## Running it

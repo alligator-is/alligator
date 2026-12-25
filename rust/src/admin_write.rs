@@ -284,6 +284,10 @@ pub fn config_value(c: &NodeConfigFile) -> Value {
             ]),
         ),
         (
+            text("forward"),
+            Value::Map(c.forward.iter().map(|(k, x)| (text(k), text(x))).collect()),
+        ),
+        (
             text("hw"),
             c.hw.as_ref().map_or(Value::Null, crate::balance::hw_value),
         ),

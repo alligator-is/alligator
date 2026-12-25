@@ -1,4 +1,4 @@
-# Alligator v2 – Protokoll-Spezifikation (Entwurf 0.152)
+# Alligator v2 – Protokoll-Spezifikation (Entwurf 0.153)
 
 Ziel: verschlüsseltes Peer-to-Peer-RPC mit **minimalem Traffic**, nativ implementierbar in
 Rust, Go und JS/TS ohne FFI. Nachfolger von Alligator 1.x (secret-handshake +
@@ -1798,7 +1798,7 @@ ERROR [4,5,499]          ──────────▶
 | 429  | jetzt nicht: zu viele offene Aufrufe (Abschnitt 6.5) oder eine andere Grenze (9.2). Mit dem Text `busy`: Die Prüfung der Rechte hat zu lange gedauert (8.5, seit 0.150). Der Handler lief nicht, der Aufruf darf wiederholt werden |
 | 499  | vom Aufrufer abgebrochen                  |
 | 500  | Fehler im Handler                         |
-| 503  | Ziel nicht erreichbar (Relay, Abschnitt 12.3) |
+| 503  | Ziel nicht erreichbar (Relay, 12.3; Port-Weiterleitung, 12.6) |
 | 504  | Höchstdauer des Handlers überschritten oder zu lange ohne Credits (4, 9.2) |
 | 502  | Verbindung verloren – **nur lokal**, wird nie gesendet (Abschnitt 5.1) |
 
@@ -1897,7 +1897,8 @@ unterwegs ist. Es ist ein `NOTIFY` mit einem Grund, höchstens eines je Richtung
   2. Danach geht `$goaway` mit Grund 0 auf alle übrigen Verbindungen, mit höchstens 2 s für laufende Aufrufe und nicht mehr als
      dem Rest von `closeWaitS`. Dann schließt er sanft und zuletzt hart.
 
-  Offene Holds, `node.load.watch` und Abos der Admin-API halten das Beenden nicht auf.
+  Offene Holds, `node.load.watch`, Port-Weiterleitungen (12.6, seit 0.153) und Abos der Admin-API halten das Beenden
+  nicht auf.
 - Hartes Schließen (`closeRpc`) und Verbindungsfehler (5.1) senden kein `$goaway`.
 
 Weiter gilt für das sanfte Schließen:
@@ -2006,7 +2007,7 @@ eines Dienstes ab, und ein Aufruf einer solchen ID ohne definierte Methode gibt 
   gehören dem Knoten selbst: `admin.` für die Verwaltung (11.1), `node.` für Funktionen
   des Knotens, die berechtigte Peers nutzen (`node.load.*`, 12.5; `node.nat.*` und
   `node.relay.*`, 12.2–12.4; `node.conn.hold`, 12.1, seit 0.102, ID 82; `node.dht.info`, 2.4,
-  seit 0.128, ID 90; `node.dht.join`, 2.3, seit 0.129, ID 91; `node.invite.renew`, 2, seit 0.86, ID 66; `node.devices.revoke`, `node.devices.lost` und `node.invite.gone`, 2, seit 0.94, IDs 75–77). Eigene Methoden einer
+  seit 0.128, ID 90; `node.dht.join`, 2.3, seit 0.129, ID 91; `node.forward.open`, 12.6, seit 0.153, ID 93; `node.invite.renew`, 2, seit 0.86, ID 66; `node.devices.revoke`, `node.devices.lost` und `node.invite.gone`, 2, seit 0.94, IDs 75–77). Eigene Methoden einer
   Anwendung DÜRFEN nicht so beginnen; die Bibliotheken lehnen sie beim Start des Knotens
   ab. Alle anderen Namen, z. B. `load`, `load.datei` oder `nodes.liste`, sind frei.
   Ein **Gateway**, das Methoden anderer Knoten weiterreicht, gibt deren
@@ -2864,6 +2865,9 @@ Jeder Knoten MUSS die folgenden Ressourcen begrenzen. Die Werte sind Empfehlunge
 | Relay: Dauer einer Reservierung | 1 h, dann erneuern | Aufruf mit `DONE` beenden |
 | Verbindungsversuche des Verbindungsmanagers pro Ziel-IP (IPv6 je /64, ein DNS-Name für sich; Hinweise der Anwendung mitgezählt; über ein Relay zählt die IP des Relays, wenn er es dafür erst wählt) | 10 pro Minute | Versuch auslassen |
 | offene `node.conn.hold` (12.1) | 1 pro Verbindung, 256 im Knoten | `ERROR 429` |
+| Port-Weiterleitung: Verbindungen (12.6, seit 0.153) | 64 zugleich je Ziel, dazu wie jeder Aufruf 64 pro Verbindung (oben) | `ERROR 429` `forwarded connections` |
+| Port-Weiterleitung: Aufbau der Verbindung zum Ziel (12.6, seit 0.153) | 10 s | `ERROR 503` `target not reachable` |
+| Port-Weiterleitung: eine Richtung ist beendet, und in der anderen kommt nichts mehr (12.6, seit 0.153) | 5 min | Aufruf mit `ERROR 504` beenden |
 
 Zähler je IP-Adresse behält ein Knoten nur, solange sie etwas begrenzen; die Fristen stehen in 13.3
 (seit 0.132).
@@ -2963,7 +2967,8 @@ Verbindung belegen.
     einmal je Verbindung darin, sobald der Peer zugelassen ist: im geschlossenen Modus mit dem ersten gültigen Token, im
     offenen und über den lokalen Transport sofort. `call` steht darin, wenn Recht und Argumente geprüft sind, also bevor
     die Methode läuft; ob sie gelingt, steht nicht im Log. Nicht hinein kommen die Methoden des Protokolls (`$…`) und
-    `node.…`, wohl aber `admin.…`. Nie Argumente, Ergebnisse oder Inhalte.
+    `node.…`, wohl aber `admin.…` und seit 0.153 `node.forward.open`, denn eine Weiterleitung führt zu einem Programm
+    hinter dem Knoten (12.6). Nie Argumente, Ergebnisse oder Inhalte.
   - **Zugriffe verdrängen nichts**: Sie haben eigene Dateien (11.4), eine eigene Rate und eigene Bytes je Tag (9.2). Sonst
     könnte jemand mit vielen erlaubten Aufrufen die Meldungen über abgelehnte aus dem Log halten. Gelesen werden beide
     Teile zusammen, nach Zeit; bei gleicher Zeit zuerst die übrigen Einträge.
@@ -3567,6 +3572,7 @@ bleibt die Prüfung nach diesem Abschnitt.
 | `nat` | nein | `true` | NAT-Hilfe und Hole Punching (12.2, 12.4): `true` (alles), `false` (nichts) oder einzeln `{"observe", "dialback", "punch"}` mit je `true`/`false`, fehlende Einträge `true` (seit 0.78, PLANUNG Y1–Y5). `observe` bietet `node.nat.observed` an, `dialback` `node.nat.dialback`, `punch` `node.nat.punch` und `node.nat.sync` und erlaubt Hole Punching. In der geprüften Konfiguration immer als Objekt. In `admin.config.get`, nicht in `.set` |
 | `portMapping` | nein | `false` | `true` oder `false`: den Router per UPnP-IGD um eine Weiterleitung des eigenen Ports bitten (12.2), nur für die IPv4-Adressen aus `listen`. In `admin.config.get`, nicht in `.set` |
 | `relay` | nein | `{"serve": false, "guests": false, "use": []}` | Objekt; `serve`: `node.relay.*` für Peers mit Recht anbieten; `guests` (seit 0.125, nur mit `serve`): `node.relay.connect` kurz auch für Peers ohne Recht; `use`: höchstens 4 Relay-Adressen `…/tcp/<port>/alg-relay/<peer-id>`, keine doppelt, bei denen der Knoten eine Reservierung hält (12.3; auch über WebSocket, 2). In `admin.config.get`, nicht in `.set` |
+| `forward` | nein | `{}` | Port-Weiterleitung (12.6, seit 0.153): Objekt von einem Namen auf ein Ziel `<host>:<port>`, höchstens 32 Einträge; leer = aus. Namen wie bei `peers`. Host wie bei `ws.origins` (DNS-Name, IPv4 oder `[IPv6]`), Port 1–65535 ohne führende Null; zwei Namen dürfen dasselbe Ziel meinen. Fehler: `forward` kein Objekt `type`, mehr als 32 `range`; `forward.<name>` ungültiger Name `format`, kein Text `type`, kein Ziel `format`. In `admin.config.get`, nicht in `.set`: Wer den Knoten nur aus der Ferne verwaltet, öffnet damit nichts in seinem Netz |
 | `ws` | nein | `{"origins": [], "trustedProxies": [], "tls": null}` | Objekt (3.1, seit 0.87); fehlende Einträge bekommen den Standard. `origins`: höchstens 64 Origins `http://` oder `https://` mit Host und optional Port, ohne Pfad, keine doppelt, oder genau `["*"]`; leer = kein Browser. `trustedProxies`: höchstens 16 IP-Adressen oder Präfixe (`a.b.c.d/n`, `ip6/n`), keine doppelt. `tls`: `null` oder `{"cert": pfad, "key": pfad}` mit PEM-Dateien, beide nicht leer. Seit 0.88 genauer: Host wie in 2 (DNS-Name, IPv4 oder `[IPv6]`), Port 1–65535 ohne führende Null, Präfixlänge 0–32 bzw. 0–128 ohne führende Null; Einträge bleiben, wie sie geschrieben sind, und „doppelt“ heißt gleicher Text (der Knoten vergleicht `Origin` ebenso als Text, 3.1). In `admin.config.get`, nicht in `.set` |
 | `proxy` | nein | `null` | HTTP-Proxy für ausgehende Verbindungen (3.1, seit 0.87): `null` = aus den Umgebungsvariablen `HTTPS_PROXY`/`HTTP_PROXY` mit `NO_PROXY`, `false` = keiner, oder `http://host:port` (sichtbares ASCII, höchstens 256 Zeichen; Host und Port wie bei `ws.origins`, seit 0.88 ausdrücklich ohne Benutzer und ohne Pfad). In `admin.config.get`, nicht in `.set` |
 | `hw` | nein | `null` | Ausstattung für `node.load.*` in der Form `hw` aus 12.5 (Punkte Zweierpotenz mal 25); kein Objekt: `type`, unbekannter Schlüssel darin: `unknown` mit Pfad wie `hw.cpu.smt`, jeder andere Fehler `format` an `hw`. In `admin.config.get`, nicht in `.set` |
@@ -4558,6 +4564,60 @@ zentralen Load-Balancer.
     z. B. mit einer Position als Argument.
   - **`notify`** (kind 4): wird an einen gewählten Anbieter gesendet; weil es keine
     Antwort gibt, wird nichts wiederholt.
+
+### 12.6 Port-Weiterleitung (seit 0.153)
+
+Programme, die Alligator nicht kennen (SSH, eine Datenbank, ein Webserver im Heimnetz), erreicht man über
+eine Alligator-Verbindung: verschlüsselt, auch durch NAT und über ein Relay, und nur mit dem Recht dazu. Der
+Knoten beim Ziel nennt in `node.json` unter `forward` benannte Ziele (11.4), z. B.
+`"forward": {"ssh": "127.0.0.1:22"}`. Ohne Eintrag fehlt die Methode (`404`), und nichts ist offen.
+
+| Methode | kind | Argumente | Items bzw. Ergebnis |
+|---|---|---|---|
+| `node.forward.open` (Standard-ID 93) | 3 | `[name: tstr]` | Items in beide Richtungen: `bstr` mit den Bytes der TCP-Verbindung; Ergebnis `null` |
+
+```
+Programm         Aufrufer                              Knoten                 Ziel "ssh" (127.0.0.1:22)
+│── TCP ───────────▶│                                     │                       │
+│                   │── CALL node.forward.open ["ssh"] ──▶│── TCP ───────────────▶│
+│── Bytes ─────────▶│── ITEM bstr ───────────────────────▶│── Bytes ─────────────▶│
+│◀───────── Bytes ──│◀─────────────────────── ITEM bstr ──│◀───────────── Bytes ──│
+```
+
+- **Eine TCP-Verbindung ist ein Aufruf.** Der Knoten öffnet dafür eine neue Verbindung zum Ziel. Der Aufrufer
+  DARF Bytes senden, bevor sie steht; sie warten dann beim Knoten (6.3).
+- **Nur Namen**: Der Aufrufer nennt einen Namen, nie eine Adresse; sonst käme er in das ganze Netz hinter dem
+  Knoten. Bei einem unbekannten Namen kommt `ERROR 404` `no such target`. Ein DNS-Name im Ziel wird bei jedem
+  Aufruf neu aufgelöst.
+- **Recht**: wie bei jeder Methode (8.5), z. B. `right("node.forward.open")`, das für alle Ziele des Knotens gilt.
+  Ein Token SOLL das Ziel nennen: `check if method("node.forward.open"), arg(0, "ssh")`. Ein Recht mit einem
+  Präfix, das darauf passt, umfasst auch die Weiterleitung.
+- **Solange sie läuft**, MUSS der Knoten das Recht weiter prüfen, mit derselben Entscheidung wie beim Aufruf
+  (8.5): spätestens 2 s nach einer Änderung an Roots, Bereichen, lokalen Gruppenrechten oder Widerrufen, sonst
+  mindestens alle 10 s. Fehlt es, endet die Weiterleitung mit `ERROR 403` und einem Eintrag `forbidden` im
+  Audit-Log, und der Knoten schließt die Verbindung zum Ziel. Eine zu lange geprüfte Entscheidung (8.5) beendet
+  nichts. Ein abgelaufenes Token wirkt so höchstens 70 s länger (Cache aus 8.5), ein widerrufenes 2 s, sobald
+  der Knoten den Widerruf kennt (8.8).
+- **Bytes**: Items sind höchstens 16 KiB groß; etwas anderes als `bstr` gibt `ERROR 400` (7.2). Ein **leeres `bstr`
+  beendet eine Richtung** (wie FIN bei TCP, 12.3), ebenso das Ende der Eingabe (`DONE`, 6.2). Sind beide
+  Richtungen zu Ende, ist das Ergebnis `null`. Der Knoten liest vom Ziel nur, was er senden darf (6.3), und
+  nimmt vom Aufrufer nur, was das Ziel annimmt.
+- **Fehler**: Ist das Ziel nicht erreichbar, endet der Aufruf mit `ERROR 503` `target not reachable`; bricht die
+  Verbindung zum Ziel ab, mit `ERROR 503` `target connection lost`. Bricht der Aufrufer ab oder endet die
+  Alligator-Verbindung, schließt der Knoten die Verbindung zum Ziel hart. Der Aufrufer MUSS seinem Programm ein
+  Ende mit Fehler als Abbruch zeigen (RST) und nicht als normales Ende: Sonst hielte es unvollständige Daten für
+  vollständig.
+- **Keine Leerlauf-Frist**, solange beide Richtungen offen sind: Eine SSH-Sitzung darf stundenlang still sein. Der
+  Knoten SOLL zum Ziel TCP-Keepalives senden; ist der Aufrufer weg, endet seine Verbindung (4). Die übrigen
+  Grenzen stehen in 9.2.
+- **Das Ziel sieht nur den Knoten**, oft als `127.0.0.1`, und nicht, wer aufruft. Manche Programme verlangen von dort
+  kein Passwort; dann schützt nur das Token. Das Recht ersetzt den Login des Ziels nicht, und Werkzeuge SOLLEN
+  beim Prüfen von `node.json` darauf hinweisen. Wer wann eine Weiterleitung geöffnet hat, steht nur mit
+  `log.access` im Audit-Log (9.3), ohne den Namen des Ziels.
+- **Beim Aufrufer** kann jedes Programm auf dessen Rechner einen Port benutzen, der dort lauscht. Ein Werkzeug
+  lauscht darum nur auf `127.0.0.1` bzw. `::1`, eine andere Adresse nur ausdrücklich und mit Warnung. Ohne Port
+  geht es über die Standardeingabe und -ausgabe (`ProxyCommand` bei SSH).
+- Nur TCP.
 
 ## 13. Datenschutz
 
@@ -6342,6 +6402,17 @@ Im Code geprüft (Schritt KP, 0.152, 2026-12-25; PLANUNG KP), in TypeScript, Go 
   mit dem Standard endete er mit `502`.
 - Nicht geprüft: ein Cluster mit mehreren Rechnern, `node.load.*` in einem Pod (der Cluster lief mit cgroup v1), Windows.
 
+Im Code geprüft (Schritt PW, 0.153, 2026-12-25; PLANUNG PW), in TypeScript, Go und Rust:
+- Port-Weiterleitung (12.6) in allen neun Sprachpaaren direkt und in sechs Reihenfolgen über ein Relay (`interop/forward.ts`,
+  246 Prüfungen): 1 MB in jede Richtung mit gleichem SHA-256, jede Seite endet einmal zuerst, zwei Abbrüche, unbekannter Name,
+  nicht erreichbares Ziel und fehlendes Recht. Ein Abbruch kommt beim Programm als Abbruch an, nicht als normales Ende.
+- Eine laufende Weiterleitung endet nach einem Widerruf und nach dem Ablauf des Tokens; mit einem Token für `ssh` und einem
+  zweiten Ziel gibt dieses `403`.
+- Mit dem Befehl `alligator` unter Windows gegen einen SSH-Server (OpenSSH, in einem Container): Anmeldung mit Schlüssel über
+  einen Port und über `ProxyCommand`, mit dem SSH von Windows und dem von Git; 3 MB aus einer Sitzung und eine Datei mit `scp`.
+  Nach dem Widerruf brach die Sitzung ab.
+- Nicht geprüft: Tage lange Sitzungen, ein Ziel hinter einem DNS-Namen mit wechselnder Adresse, der Durchsatz.
+
 Noch offen:
 - Mainline-DHT: gegen das öffentliche Netz ist sie nie gelaufen, nur gegen den eigenen Testserver und die Bibliothek
   `mainline` im Container. Offen ist, wie viele der Knoten dort veränderliche Einträge nehmen, wie lange sie sie
@@ -6634,6 +6705,7 @@ node-config = {"profile": "pq" / "classic", "mode": "closed" / "open", "listen":
                        "paths": 1..4, "perSubnet": 0..20},   ; seit 0.121
                "mainline": {"on": bool, "bootstrap": [0*8 tstr], "port": port / null},   ; 2.5, seit 0.142
                "log": {"keepDays": 1..730, "ipDays": 0..730, "access": bool},   ; 9.3, 13.3, seit 0.147
+               "forward": {0*32 tstr => tstr},             ; 12.6, seit 0.153
                "nat": {"observe": bool, "dialback": bool, "punch": bool},
                "portMapping": bool, "relay": {"serve": bool, "guests": bool, "use": [0*4 tstr]},
                                                           ; diese drei hier seit 0.111, guests seit 0.125

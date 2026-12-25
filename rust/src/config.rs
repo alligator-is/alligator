@@ -324,6 +324,9 @@ pub struct NodeConfigFile {
     pub relay_guests: bool,
     /// Relays this node holds a reservation at (12.3, PLANUNG U1), as written.
     pub relay_use: Vec<String>,
+    /// Port forwarding (12.6), default none: names of TCP targets `host:port` that peers with the
+    /// right to `node.forward.open` reach through this node.
+    pub forward: BTreeMap<String, String>,
     /// Equipment for `node.load.*` (12.5); `None` = none given.
     pub hw: Option<crate::balance::Hw>,
     /// WebSocket (3.1): allowed browser origins, trusted proxies, TLS when listening.
@@ -396,7 +399,7 @@ impl NodeConfigFile {
                 Some(Some(p)) => J::String(p.clone()) },
             "adminRemote": self.admin_remote, "trustGroupsFrom": self.trust_groups_from, "mdns": {"answer": self.mdns.answer, "ask": self.mdns.ask},
             "connect": self.connect.as_ref().map_or(J::Bool(false), ConnectConfig::to_json), "peers": self.peers, "pkarr": self.pkarr, "dht": self.dht.to_json(), "mainline": self.mainline.to_json(), "log": self.log.to_json(),
-            "load": self.load, "nat": {"observe": self.nat.observe, "dialback": self.nat.dialback, "punch": self.nat.punch}, "portMapping": self.port_mapping, "relay": {"serve": self.relay_serve, "guests": self.relay_guests, "use": self.relay_use},
+            "load": self.load, "nat": {"observe": self.nat.observe, "dialback": self.nat.dialback, "punch": self.nat.punch}, "portMapping": self.port_mapping, "relay": {"serve": self.relay_serve, "guests": self.relay_guests, "use": self.relay_use}, "forward": self.forward,
             "hw": self.hw.as_ref().map_or(J::Null, |h| crate::balance::value_json(&crate::balance::hw_value(h))),
             "invite": self.invite.as_ref().map_or(J::Null, InviteConfig::to_json),
             "ws": self.ws.to_json(),
@@ -430,7 +433,7 @@ pub(crate) const HW_CPU: [&str; 2] = ["cores", "score"];
 pub(crate) const HW_GPU: [&str; 3] = ["vram", "score", "api"];
 pub(crate) const HW_NET: [&str; 2] = ["up", "down"];
 
-pub(crate) const TOP_KEYS: [&str; 30] = [
+pub(crate) const TOP_KEYS: [&str; 31] = [
     "v",
     "seed",
     "appKey",
@@ -457,6 +460,7 @@ pub(crate) const TOP_KEYS: [&str; 30] = [
     "nat",
     "portMapping",
     "relay",
+    "forward",
     "hw",
     "invite",
     "ws",

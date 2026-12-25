@@ -513,6 +513,10 @@ const STORES: &[(&str, &str)] = &[
         "counter of checks that took too long, at most 1 min",
     ),
     ("balance.m", APP),
+    (
+        "config.forward",
+        "own targets of node.json, by name: config",
+    ),
     ("config.peers", "node.json: config"),
     ("connmgr.states", CONN),
     ("connmgr.backoff", "attempts"),

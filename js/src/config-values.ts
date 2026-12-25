@@ -77,6 +77,12 @@ export function isHostPort(s: string): boolean {
 	return !!hp && !hp.host.startsWith("[") && isUrlHost(hp.host) && hp.port !== undefined && isUrlPort(hp.port);
 }
 
+/** Target of a port forwarding (12.6): `host:port` with a DNS name, an IPv4 address or `[IPv6]`. */
+export function isForwardTarget(s: string): boolean {
+	const hp = hostPort(s);
+	return !!hp && isUrlHost(hp.host) && hp.port !== undefined && isUrlPort(hp.port);
+}
+
 export const isObject = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 
 /**

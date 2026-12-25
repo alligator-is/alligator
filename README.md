@@ -60,6 +60,8 @@ To fix or extend something, see [CONTRIBUTING.md](CONTRIBUTING.md).
 - **Load balancing:** spreads calls across the providers of a method. It uses their reported
   load (CPU, GPU, memory, bandwidth) and what a call needs (`must`, `should`, `important`),
   and can be limited to groups and zones such as `zone:ch`.
+- **Port forwarding:** a node leads peers with the right to it to programs that do not know
+  Alligator, such as SSH or a database. It names these targets in its `node.json`.
 - **Privacy:** a pseudonymous audit log with short retention, plus export and deletion per peer
   (GDPR, Swiss DSG).
 - **Command and app:**

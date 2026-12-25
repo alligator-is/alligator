@@ -322,6 +322,6 @@ target/
 - [SPEC 11.4 Konfiguration eines Knotens](../../spec/SPEC.md#114-konfiguration-eines-knotens)
 - [SPEC 8.4 Gruppen](../../spec/SPEC.md#84-gruppen)
 
-Vorherige Anleitung: [Mehrere Services in einem Projekt](several-services.md) · Nächste Anleitung: [Im Browser über WebSocket](browser.md)
+Vorherige Anleitung: [Mehrere Services in einem Projekt](several-services.md) · Nächste Anleitung: [Ports weiterleiten: SSH und andere Programme](port-forwarding.md)
 
 [Alle Anleitungen](README.md)

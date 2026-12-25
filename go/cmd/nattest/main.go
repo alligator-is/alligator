@@ -1,6 +1,6 @@
 // nattest is the Go driver for the NAT test environment (PLANUNG 67 step 4b.6, D3).
 //
-//	nattest run <node.json> [connect <peer> <multiaddr>]... [reach] [dial <peer> <multiaddr> [punch] [measure] | find <peer> | watch]
+//	nattest run <node.json> [connect <peer> <multiaddr>]... [reach] [dial <peer> <multiaddr> [punch] [measure] | forward <peer> <multiaddr> <name> | find <peer> | watch]
 //
 // It runs the node and prints {"peer": …}; connects to helpers, waits with reach until the
 // reachability is known (12.2) and prints {"reach": …}, dials the target (also over a relay
@@ -18,6 +18,8 @@
 // then closes gently and reports how long that took (closeMs). seenAs is the own address in
 // the target's admin.peers (behind a proxy from Forwarded, WS.7); ALLIGATOR_DIAL_TRIES limits
 // the dial attempts (default 150, 200 ms apart).
+//
+// Port forwarding (SPEC 12.6): see forward.go.
 package main
 
 import (
@@ -37,7 +39,7 @@ import (
 func main() {
 	args := os.Args[1:]
 	if len(args) < 2 || args[0] != "run" {
-		fmt.Fprintln(os.Stderr, "usage: nattest run <node.json> [connect <peer> <ma>]… [reach] [dial <peer> <ma> [punch] [measure] | find <peer> | watch]")
+		fmt.Fprintln(os.Stderr, "usage: nattest run <node.json> [connect <peer> <ma>]… [reach] [dial <peer> <ma> [punch] [measure] | forward <peer> <ma> <name> | find <peer> | watch]")
 		os.Exit(2)
 	}
 	os.Exit(run(args[1:]))
@@ -121,6 +123,10 @@ func run(args []string) int {
 				i++
 			}
 			code, dialed = dial(ctx, n, peer, ma, punch, measure), true
+		case "forward":
+			peer, ma := target(args, i+1)
+			forward(ctx, n, peer, ma, args[i+3])
+			i += 4
 		case "find":
 			commands = append(commands, "find "+args[i+1])
 			i += 2

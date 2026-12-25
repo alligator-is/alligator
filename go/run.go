@@ -209,6 +209,9 @@ func RunNode(path string, opts RunOptions) (*RunningNode, error) {
 	if c.Relay.Serve { // relay for others, only on request (12.3, 13.2)
 		methods = append(methods, RelayMethodsWith(RelayOptions{Guests: c.Relay.Guests, book: guests})...)
 	}
+	if len(c.Forward) > 0 { // port forwarding to the named targets (12.6)
+		methods = append(methods, ForwardMethods(c.Forward)...)
+	}
 	// reachability help for other nodes, each part only if switched on (12.2, PLANUNG Y2)
 	for _, m := range natMethods(setup.Handshake, dialbacks) {
 		if m.Name == "node.nat.observed" && c.Nat.Observe || m.Name == "node.nat.dialback" && c.Nat.Dialback {

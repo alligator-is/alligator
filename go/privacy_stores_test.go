@@ -270,6 +270,7 @@ var knownStores = map[string]string{
 	"authorizer.cache":      "decisions, at most 1 min",
 	"authorizer.groupCache": "decisions, at most 1 min",
 	"authorizer.busy":       "counter of checks that took too long, at most 1 min",
+	"config.Forward":        "own targets of node.json, by name: config",
 	"config.Peers":          "node.json: config",
 	"config_load.Scopes":    "roots of node.json: config",
 	"connmgr.states":        storeConn,

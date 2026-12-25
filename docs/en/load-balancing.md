@@ -322,6 +322,6 @@ target/
 - [SPEC 11.4 Configuration of a node](../../spec/SPEC.en.md#114-configuration-of-a-node)
 - [SPEC 8.4 Groups](../../spec/SPEC.en.md#84-groups)
 
-Previous tutorial: [Several services in one project](several-services.md) · Next tutorial: [In the browser over WebSocket](browser.md)
+Previous tutorial: [Several services in one project](several-services.md) · Next tutorial: [Forwarding ports: SSH and other programs](port-forwarding.md)
 
 [All guides](README.md)

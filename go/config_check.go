@@ -121,6 +121,8 @@ func CheckNodeConfig(raw any) (*NodeConfigFile, []ConfigIssue) {
 	connect := parseConnect(connectRaw, connectPresent, add)
 	peersRaw, peersPresent := obj["peers"]
 	peers := parsePeers(peersRaw, peersPresent, add)
+	forwardRaw, forwardPresent := obj["forward"]
+	forward := parseForward(forwardRaw, forwardPresent, add)
 	load := false
 	if v, present := obj["load"]; present {
 		if b, ok := v.(bool); ok {
@@ -445,7 +447,7 @@ func CheckNodeConfig(raw any) (*NodeConfigFile, []ConfigIssue) {
 	if len(issues) > 0 {
 		return nil, issues
 	}
-	return &NodeConfigFile{V: 1, Seed: seed, AppKey: appKey, AppKeyFile: appKeyFile, Profile: profile, Listen: listen, Announce: announce, Roots: roots, Mode: mode, Access: access, Limits: limits, Metadata: metadata, Local: local, AdminRemote: adminRemote, TrustGroupsFrom: trustGroupsFrom, MDNS: mdns, Connect: connect, Peers: peers, Pkarr: pkarr, DHT: dht, Mainline: mainline, Log: log, Load: load, Nat: nat, PortMapping: portMapping, Relay: relay, Hw: hw, Invite: invite, WS: ws, Proxy: proxy}, nil
+	return &NodeConfigFile{V: 1, Seed: seed, AppKey: appKey, AppKeyFile: appKeyFile, Profile: profile, Listen: listen, Announce: announce, Roots: roots, Mode: mode, Access: access, Limits: limits, Metadata: metadata, Local: local, AdminRemote: adminRemote, TrustGroupsFrom: trustGroupsFrom, MDNS: mdns, Connect: connect, Peers: peers, Pkarr: pkarr, DHT: dht, Mainline: mainline, Log: log, Load: load, Nat: nat, PortMapping: portMapping, Relay: relay, Forward: forward, Hw: hw, Invite: invite, WS: ws, Proxy: proxy}, nil
 }
 
 // parseMDNS reads "mdns": true (both), false or an object; missing entries and the

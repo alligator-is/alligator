@@ -492,6 +492,7 @@ export function configValue(c: NodeConfigFile): Value {
 		nat: { ...c.nat },
 		portMapping: c.portMapping,
 		relay: { serve: c.relay.serve, guests: c.relay.guests, use: c.relay.use },
+		forward: { ...c.forward },
 		hw: c.hw === null ? null : hwValue(c.hw),
 		invite: c.invite === null ? null : { groups: c.invite.groups, confirm: c.invite.confirm },
 		ws: { origins: c.ws.origins, trustedProxies: c.ws.trustedProxies, tls: c.ws.tls === null ? null : { ...c.ws.tls } },

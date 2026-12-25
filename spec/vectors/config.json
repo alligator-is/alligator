@@ -105,6 +105,7 @@
           "guests": false,
           "use": []
         },
+        "forward": {},
         "hw": null,
         "invite": null,
         "ws": {
@@ -254,6 +255,7 @@
           "guests": false,
           "use": []
         },
+        "forward": {},
         "hw": null,
         "invite": null,
         "ws": {
@@ -368,6 +370,7 @@
           "guests": false,
           "use": []
         },
+        "forward": {},
         "hw": null,
         "invite": null,
         "ws": {
@@ -479,6 +482,7 @@
           "guests": false,
           "use": []
         },
+        "forward": {},
         "hw": null,
         "invite": null,
         "ws": {
@@ -581,6 +585,7 @@
           "guests": false,
           "use": []
         },
+        "forward": {},
         "hw": null,
         "invite": null,
         "ws": {
@@ -688,6 +693,7 @@
           "guests": false,
           "use": []
         },
+        "forward": {},
         "hw": null,
         "invite": null,
         "ws": {
@@ -801,6 +807,7 @@
           "guests": false,
           "use": []
         },
+        "forward": {},
         "hw": null,
         "invite": null,
         "ws": {
@@ -1028,6 +1035,7 @@
           "guests": false,
           "use": []
         },
+        "forward": {},
         "hw": null,
         "invite": null,
         "ws": {
@@ -1272,6 +1280,7 @@
           "guests": false,
           "use": []
         },
+        "forward": {},
         "hw": null,
         "invite": null,
         "ws": {
@@ -1379,6 +1388,7 @@
           "guests": false,
           "use": []
         },
+        "forward": {},
         "hw": null,
         "invite": null,
         "ws": {
@@ -1708,6 +1718,7 @@
           "guests": false,
           "use": []
         },
+        "forward": {},
         "hw": null,
         "invite": {
           "groups": [
@@ -1825,6 +1836,7 @@
           "guests": false,
           "use": []
         },
+        "forward": {},
         "hw": null,
         "invite": {
           "groups": [
@@ -1937,6 +1949,7 @@
           "guests": false,
           "use": []
         },
+        "forward": {},
         "hw": null,
         "invite": null,
         "ws": {
@@ -2202,6 +2215,7 @@
           "guests": false,
           "use": []
         },
+        "forward": {},
         "hw": null,
         "invite": null,
         "ws": {
@@ -2362,6 +2376,7 @@
           "guests": false,
           "use": []
         },
+        "forward": {},
         "hw": null,
         "invite": null,
         "ws": {
@@ -2527,6 +2542,7 @@
           "guests": false,
           "use": []
         },
+        "forward": {},
         "hw": null,
         "invite": null,
         "ws": {
@@ -2709,6 +2725,7 @@
           "guests": false,
           "use": []
         },
+        "forward": {},
         "hw": null,
         "invite": null,
         "ws": {
@@ -2827,6 +2844,7 @@
           "guests": false,
           "use": []
         },
+        "forward": {},
         "hw": null,
         "invite": null,
         "ws": {
@@ -2953,6 +2971,7 @@
           "guests": false,
           "use": []
         },
+        "forward": {},
         "hw": null,
         "invite": null,
         "ws": {
@@ -3076,6 +3095,7 @@
           "guests": false,
           "use": []
         },
+        "forward": {},
         "hw": null,
         "invite": null,
         "ws": {
@@ -3202,6 +3222,7 @@
           "guests": false,
           "use": []
         },
+        "forward": {},
         "hw": null,
         "invite": null,
         "ws": {
@@ -3564,6 +3585,7 @@
           "guests": false,
           "use": []
         },
+        "forward": {},
         "hw": null,
         "invite": null,
         "ws": {
@@ -3671,6 +3693,7 @@
           "guests": false,
           "use": []
         },
+        "forward": {},
         "hw": null,
         "invite": null,
         "ws": {
@@ -3778,6 +3801,7 @@
           "guests": false,
           "use": []
         },
+        "forward": {},
         "hw": null,
         "invite": null,
         "ws": {
@@ -3894,6 +3918,7 @@
           "guests": false,
           "use": []
         },
+        "forward": {},
         "hw": null,
         "invite": null,
         "ws": {
@@ -4064,6 +4089,7 @@
           "guests": false,
           "use": []
         },
+        "forward": {},
         "hw": null,
         "invite": null,
         "ws": {
@@ -4171,6 +4197,7 @@
           "guests": false,
           "use": []
         },
+        "forward": {},
         "hw": null,
         "invite": null,
         "ws": {
@@ -4280,6 +4307,7 @@
           "guests": false,
           "use": []
         },
+        "forward": {},
         "hw": null,
         "invite": null,
         "ws": {
@@ -4389,6 +4417,7 @@
           "guests": false,
           "use": []
         },
+        "forward": {},
         "hw": null,
         "invite": null,
         "ws": {
@@ -4499,6 +4528,7 @@
           "guests": false,
           "use": []
         },
+        "forward": {},
         "hw": null,
         "invite": null,
         "ws": {
@@ -4682,6 +4712,7 @@
           "guests": false,
           "use": []
         },
+        "forward": {},
         "hw": null,
         "invite": null,
         "ws": {
@@ -4789,6 +4820,7 @@
           "guests": false,
           "use": []
         },
+        "forward": {},
         "hw": null,
         "invite": null,
         "ws": {
@@ -4906,6 +4938,7 @@
           "guests": false,
           "use": []
         },
+        "forward": {},
         "hw": null,
         "invite": null,
         "ws": {
@@ -5013,6 +5046,7 @@
           "guests": false,
           "use": []
         },
+        "forward": {},
         "hw": null,
         "invite": null,
         "ws": {
@@ -5122,6 +5156,7 @@
           "guests": false,
           "use": []
         },
+        "forward": {},
         "hw": null,
         "invite": null,
         "ws": {
@@ -5232,6 +5267,7 @@
           "guests": false,
           "use": []
         },
+        "forward": {},
         "hw": null,
         "invite": null,
         "ws": {
@@ -5376,6 +5412,7 @@
           "guests": false,
           "use": []
         },
+        "forward": {},
         "hw": null,
         "invite": null,
         "ws": {
@@ -5518,6 +5555,7 @@
           "guests": false,
           "use": []
         },
+        "forward": {},
         "hw": null,
         "invite": null,
         "ws": {
@@ -5633,6 +5671,7 @@
           "guests": false,
           "use": []
         },
+        "forward": {},
         "hw": null,
         "invite": null,
         "ws": {
@@ -5742,6 +5781,7 @@
           "guests": false,
           "use": []
         },
+        "forward": {},
         "hw": null,
         "invite": null,
         "ws": {
@@ -5868,6 +5908,7 @@
           "guests": false,
           "use": []
         },
+        "forward": {},
         "hw": null,
         "invite": null,
         "ws": {
@@ -6138,6 +6179,7 @@
           "guests": false,
           "use": []
         },
+        "forward": {},
         "hw": null,
         "invite": null,
         "ws": {
@@ -6271,6 +6313,7 @@
           "guests": false,
           "use": []
         },
+        "forward": {},
         "hw": null,
         "invite": null,
         "ws": {
@@ -6378,6 +6421,7 @@
           "guests": false,
           "use": []
         },
+        "forward": {},
         "hw": null,
         "invite": null,
         "ws": {
@@ -6595,6 +6639,7 @@
           "guests": false,
           "use": []
         },
+        "forward": {},
         "hw": null,
         "invite": null,
         "ws": {
@@ -6708,6 +6753,7 @@
           "guests": false,
           "use": []
         },
+        "forward": {},
         "hw": null,
         "invite": null,
         "ws": {
@@ -6813,6 +6859,7 @@
           "guests": false,
           "use": []
         },
+        "forward": {},
         "hw": null,
         "invite": null,
         "ws": {
@@ -7131,6 +7178,7 @@
           "guests": false,
           "use": []
         },
+        "forward": {},
         "hw": null,
         "invite": null,
         "ws": {
@@ -7240,6 +7288,7 @@
           "guests": false,
           "use": []
         },
+        "forward": {},
         "hw": null,
         "invite": null,
         "ws": {
@@ -7366,6 +7415,7 @@
           "guests": false,
           "use": []
         },
+        "forward": {},
         "hw": null,
         "invite": null,
         "ws": {
@@ -7511,6 +7561,7 @@
           "guests": false,
           "use": []
         },
+        "forward": {},
         "hw": null,
         "invite": null,
         "ws": {
@@ -7622,6 +7673,7 @@
           "guests": false,
           "use": []
         },
+        "forward": {},
         "hw": null,
         "invite": null,
         "ws": {
@@ -7907,6 +7959,7 @@
           "guests": false,
           "use": []
         },
+        "forward": {},
         "hw": null,
         "invite": null,
         "ws": {
@@ -8014,6 +8067,7 @@
           "guests": false,
           "use": []
         },
+        "forward": {},
         "hw": null,
         "invite": null,
         "ws": {
@@ -8121,6 +8175,7 @@
           "guests": false,
           "use": []
         },
+        "forward": {},
         "hw": null,
         "invite": null,
         "ws": {
@@ -8228,6 +8283,7 @@
           "guests": false,
           "use": []
         },
+        "forward": {},
         "hw": null,
         "invite": null,
         "ws": {
@@ -8351,6 +8407,7 @@
           "guests": false,
           "use": []
         },
+        "forward": {},
         "hw": null,
         "invite": null,
         "ws": {
@@ -8464,6 +8521,7 @@
           "guests": false,
           "use": []
         },
+        "forward": {},
         "hw": null,
         "invite": null,
         "ws": {
@@ -8574,6 +8632,7 @@
           "guests": false,
           "use": []
         },
+        "forward": {},
         "hw": null,
         "invite": null,
         "ws": {
@@ -8717,6 +8776,7 @@
           "guests": false,
           "use": []
         },
+        "forward": {},
         "hw": null,
         "invite": null,
         "ws": {
@@ -8825,6 +8885,7 @@
           "guests": false,
           "use": []
         },
+        "forward": {},
         "hw": null,
         "invite": null,
         "ws": {
@@ -9295,6 +9356,7 @@
           "guests": false,
           "use": []
         },
+        "forward": {},
         "hw": null,
         "invite": null,
         "ws": {
@@ -9402,6 +9464,7 @@
           "guests": false,
           "use": []
         },
+        "forward": {},
         "hw": null,
         "invite": null,
         "ws": {
@@ -9509,6 +9572,7 @@
           "guests": false,
           "use": []
         },
+        "forward": {},
         "hw": null,
         "invite": null,
         "ws": {
@@ -9623,6 +9687,7 @@
           "guests": false,
           "use": []
         },
+        "forward": {},
         "hw": null,
         "invite": null,
         "ws": {
@@ -9729,6 +9794,7 @@
           "guests": false,
           "use": []
         },
+        "forward": {},
         "hw": null,
         "invite": null,
         "ws": {
@@ -9852,6 +9918,7 @@
           "guests": false,
           "use": []
         },
+        "forward": {},
         "hw": null,
         "invite": null,
         "ws": {
@@ -9992,6 +10059,7 @@
           "guests": false,
           "use": []
         },
+        "forward": {},
         "hw": null,
         "invite": null,
         "ws": {
@@ -10100,6 +10168,7 @@
           "guests": false,
           "use": []
         },
+        "forward": {},
         "hw": null,
         "invite": null,
         "ws": {
@@ -10489,6 +10558,7 @@
           "guests": false,
           "use": []
         },
+        "forward": {},
         "hw": null,
         "invite": null,
         "ws": {
@@ -10599,6 +10669,7 @@
           "guests": false,
           "use": []
         },
+        "forward": {},
         "hw": null,
         "invite": null,
         "ws": {
@@ -10709,6 +10780,7 @@
           "guests": false,
           "use": []
         },
+        "forward": {},
         "hw": null,
         "invite": null,
         "ws": {
@@ -10819,6 +10891,7 @@
           "guests": false,
           "use": []
         },
+        "forward": {},
         "hw": null,
         "invite": null,
         "ws": {
@@ -10928,6 +11001,7 @@
           "guests": false,
           "use": []
         },
+        "forward": {},
         "hw": null,
         "invite": null,
         "ws": {
@@ -11037,6 +11111,7 @@
           "guests": false,
           "use": []
         },
+        "forward": {},
         "hw": null,
         "invite": null,
         "ws": {
@@ -11146,6 +11221,7 @@
           "guests": false,
           "use": []
         },
+        "forward": {},
         "hw": null,
         "invite": null,
         "ws": {
@@ -11290,6 +11366,7 @@
           "guests": false,
           "use": []
         },
+        "forward": {},
         "hw": null,
         "invite": null,
         "ws": {
@@ -11401,6 +11478,7 @@
           "guests": false,
           "use": []
         },
+        "forward": {},
         "hw": null,
         "invite": null,
         "ws": {
@@ -11742,6 +11820,7 @@
           "guests": false,
           "use": []
         },
+        "forward": {},
         "hw": null,
         "invite": null,
         "ws": {
@@ -11894,6 +11973,7 @@
           "guests": false,
           "use": []
         },
+        "forward": {},
         "hw": null,
         "invite": null,
         "ws": {
@@ -12001,6 +12081,7 @@
           "guests": false,
           "use": []
         },
+        "forward": {},
         "hw": null,
         "invite": null,
         "ws": {
@@ -12174,6 +12255,7 @@
           "guests": false,
           "use": []
         },
+        "forward": {},
         "hw": {
           "cpu": {
             "cores": 8,
@@ -12302,6 +12384,7 @@
           "guests": false,
           "use": []
         },
+        "forward": {},
         "hw": null,
         "invite": null,
         "ws": {
@@ -12424,6 +12507,7 @@
           "guests": false,
           "use": []
         },
+        "forward": {},
         "hw": null,
         "invite": null,
         "ws": {
@@ -12548,6 +12632,7 @@
           "guests": false,
           "use": []
         },
+        "forward": {},
         "hw": null,
         "invite": null,
         "ws": {
@@ -12659,6 +12744,7 @@
           "guests": false,
           "use": []
         },
+        "forward": {},
         "hw": null,
         "invite": null,
         "ws": {
@@ -12805,6 +12891,7 @@
           "guests": false,
           "use": []
         },
+        "forward": {},
         "hw": null,
         "invite": null,
         "ws": {
@@ -12929,6 +13016,7 @@
           "guests": false,
           "use": []
         },
+        "forward": {},
         "hw": null,
         "invite": null,
         "ws": {
@@ -13057,6 +13145,7 @@
           "guests": true,
           "use": []
         },
+        "forward": {},
         "hw": null,
         "invite": null,
         "ws": {
@@ -13166,6 +13255,7 @@
           "guests": false,
           "use": []
         },
+        "forward": {},
         "hw": null,
         "invite": null,
         "ws": {
@@ -13317,6 +13407,7 @@
             "/ip4/192.0.2.7/tcp/4100/alg-relay/b5uaw46q43uu3bn4p2e5pjrkzr7x7j3zks4lg4pfg6lspx7gnqbifx4i"
           ]
         },
+        "forward": {},
         "hw": null,
         "invite": null,
         "ws": {
@@ -13388,6 +13479,943 @@
           "range"
         ]
       ]
+    },
+    {
+      "name": "forward",
+      "input": {
+        "v": 1,
+        "seed": "node.seed",
+        "appKey": "my-network",
+        "forward": {
+          "ssh": "127.0.0.1:22",
+          "a.b_C-9": "db.example.org:5432",
+          "v6": "[::1]:80",
+          "last": "10.0.0.7:65535"
+        }
+      },
+      "config": {
+        "v": 1,
+        "seed": "node.seed",
+        "appKey": "my-network",
+        "appKeyFile": null,
+        "profile": "pq",
+        "listen": [],
+        "announce": null,
+        "roots": [],
+        "mode": "closed",
+        "access": null,
+        "limits": {
+          "connections": 1024,
+          "connectionsPerPeer": 4,
+          "connectionsPerIp": 16,
+          "handshakes": 64,
+          "handshakeRate": 10,
+          "idleTimeoutS": 300,
+          "handlerTimeoutS": 300,
+          "inboundCalls": 64,
+          "bufferedBytes": 8388608,
+          "tokensPerPeer": 8,
+          "tokenSize": 4096,
+          "tokenBlocks": 8,
+          "datalogFacts": 1000,
+          "datalogIterations": 100,
+          "datalogTimeMs": 5,
+          "admissionS": 10,
+          "dials": 8,
+          "dialsPerIp": 10,
+          "keyFetchesPerIp": 10,
+          "holds": 256,
+          "dhtRequestsPerIp": 50,
+          "dhtStoresPerIp": 30,
+          "dhtEntries": 10000,
+          "closeWaitS": 2
+        },
+        "metadata": 1,
+        "local": null,
+        "adminRemote": false,
+        "trustGroupsFrom": null,
+        "mdns": {
+          "answer": false,
+          "ask": false
+        },
+        "connect": {
+          "pkarr": true,
+          "lookup": true,
+          "punch": true,
+          "keep": []
+        },
+        "peers": {},
+        "pkarr": [],
+        "dht": {
+          "on": false,
+          "mode": "auto",
+          "port": null,
+          "bootstrap": [],
+          "scope": "public",
+          "verify": false,
+          "paths": 1,
+          "perSubnet": 2
+        },
+        "mainline": {
+          "on": false,
+          "bootstrap": [
+            "router.bittorrent.com:6881",
+            "dht.transmissionbt.com:6881",
+            "dht.libtorrent.org:25401"
+          ],
+          "port": null
+        },
+        "log": {
+          "keepDays": 30,
+          "ipDays": 7,
+          "access": false
+        },
+        "load": false,
+        "nat": {
+          "observe": true,
+          "dialback": true,
+          "punch": true
+        },
+        "portMapping": false,
+        "relay": {
+          "serve": false,
+          "guests": false,
+          "use": []
+        },
+        "forward": {
+          "ssh": "127.0.0.1:22",
+          "a.b_C-9": "db.example.org:5432",
+          "v6": "[::1]:80",
+          "last": "10.0.0.7:65535"
+        },
+        "hw": null,
+        "invite": null,
+        "ws": {
+          "origins": [],
+          "trustedProxies": [],
+          "tls": null
+        },
+        "proxy": null
+      }
+    },
+    {
+      "name": "forward empty",
+      "input": {
+        "v": 1,
+        "seed": "node.seed",
+        "appKey": "my-network",
+        "forward": {}
+      },
+      "config": {
+        "v": 1,
+        "seed": "node.seed",
+        "appKey": "my-network",
+        "appKeyFile": null,
+        "profile": "pq",
+        "listen": [],
+        "announce": null,
+        "roots": [],
+        "mode": "closed",
+        "access": null,
+        "limits": {
+          "connections": 1024,
+          "connectionsPerPeer": 4,
+          "connectionsPerIp": 16,
+          "handshakes": 64,
+          "handshakeRate": 10,
+          "idleTimeoutS": 300,
+          "handlerTimeoutS": 300,
+          "inboundCalls": 64,
+          "bufferedBytes": 8388608,
+          "tokensPerPeer": 8,
+          "tokenSize": 4096,
+          "tokenBlocks": 8,
+          "datalogFacts": 1000,
+          "datalogIterations": 100,
+          "datalogTimeMs": 5,
+          "admissionS": 10,
+          "dials": 8,
+          "dialsPerIp": 10,
+          "keyFetchesPerIp": 10,
+          "holds": 256,
+          "dhtRequestsPerIp": 50,
+          "dhtStoresPerIp": 30,
+          "dhtEntries": 10000,
+          "closeWaitS": 2
+        },
+        "metadata": 1,
+        "local": null,
+        "adminRemote": false,
+        "trustGroupsFrom": null,
+        "mdns": {
+          "answer": false,
+          "ask": false
+        },
+        "connect": {
+          "pkarr": true,
+          "lookup": true,
+          "punch": true,
+          "keep": []
+        },
+        "peers": {},
+        "pkarr": [],
+        "dht": {
+          "on": false,
+          "mode": "auto",
+          "port": null,
+          "bootstrap": [],
+          "scope": "public",
+          "verify": false,
+          "paths": 1,
+          "perSubnet": 2
+        },
+        "mainline": {
+          "on": false,
+          "bootstrap": [
+            "router.bittorrent.com:6881",
+            "dht.transmissionbt.com:6881",
+            "dht.libtorrent.org:25401"
+          ],
+          "port": null
+        },
+        "log": {
+          "keepDays": 30,
+          "ipDays": 7,
+          "access": false
+        },
+        "load": false,
+        "nat": {
+          "observe": true,
+          "dialback": true,
+          "punch": true
+        },
+        "portMapping": false,
+        "relay": {
+          "serve": false,
+          "guests": false,
+          "use": []
+        },
+        "forward": {},
+        "hw": null,
+        "invite": null,
+        "ws": {
+          "origins": [],
+          "trustedProxies": [],
+          "tls": null
+        },
+        "proxy": null
+      }
+    },
+    {
+      "name": "forward null",
+      "input": {
+        "v": 1,
+        "seed": "node.seed",
+        "appKey": "my-network",
+        "forward": null
+      },
+      "issues": [
+        [
+          "forward",
+          "type"
+        ]
+      ]
+    },
+    {
+      "name": "forward as list",
+      "input": {
+        "v": 1,
+        "seed": "node.seed",
+        "appKey": "my-network",
+        "forward": [
+          "127.0.0.1:22"
+        ]
+      },
+      "issues": [
+        [
+          "forward",
+          "type"
+        ]
+      ]
+    },
+    {
+      "name": "forward entries wrong",
+      "input": {
+        "v": 1,
+        "seed": "node.seed",
+        "appKey": "my-network",
+        "forward": {
+          "a": 22,
+          "b": "127.0.0.1",
+          "c": "127.0.0.1:0",
+          "d": "127.0.0.1:65536",
+          "e": "127.0.0.1:022",
+          "f": "::1:80",
+          "g": "",
+          "h": "/ip4/127.0.0.1/tcp/22",
+          "i": "tcp://127.0.0.1:22",
+          "j": ":22",
+          "k": null,
+          "l": "256.1.1.1:22",
+          "m": "a b:22",
+          "n": "[127.0.0.1]:22",
+          "o": "127.0.0.1:22 "
+        }
+      },
+      "issues": [
+        [
+          "forward.a",
+          "type"
+        ],
+        [
+          "forward.b",
+          "format"
+        ],
+        [
+          "forward.c",
+          "format"
+        ],
+        [
+          "forward.d",
+          "format"
+        ],
+        [
+          "forward.e",
+          "format"
+        ],
+        [
+          "forward.f",
+          "format"
+        ],
+        [
+          "forward.g",
+          "format"
+        ],
+        [
+          "forward.h",
+          "format"
+        ],
+        [
+          "forward.i",
+          "format"
+        ],
+        [
+          "forward.j",
+          "format"
+        ],
+        [
+          "forward.k",
+          "type"
+        ],
+        [
+          "forward.l",
+          "format"
+        ],
+        [
+          "forward.m",
+          "format"
+        ],
+        [
+          "forward.n",
+          "format"
+        ],
+        [
+          "forward.o",
+          "format"
+        ]
+      ]
+    },
+    {
+      "name": "forward names wrong",
+      "input": {
+        "v": 1,
+        "seed": "node.seed",
+        "appKey": "my-network",
+        "forward": {
+          "": "127.0.0.1:22",
+          "a b": "127.0.0.1:22",
+          "grün": "127.0.0.1:22",
+          "a/b": 8,
+          "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx": "127.0.0.1:22"
+        }
+      },
+      "issues": [
+        [
+          "forward.",
+          "format"
+        ],
+        [
+          "forward.a b",
+          "format"
+        ],
+        [
+          "forward.a/b",
+          "format"
+        ],
+        [
+          "forward.grün",
+          "format"
+        ],
+        [
+          "forward.xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+          "format"
+        ]
+      ]
+    },
+    {
+      "name": "forward with the longest name",
+      "input": {
+        "v": 1,
+        "seed": "node.seed",
+        "appKey": "my-network",
+        "forward": {
+          "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx": "127.0.0.1:22"
+        }
+      },
+      "config": {
+        "v": 1,
+        "seed": "node.seed",
+        "appKey": "my-network",
+        "appKeyFile": null,
+        "profile": "pq",
+        "listen": [],
+        "announce": null,
+        "roots": [],
+        "mode": "closed",
+        "access": null,
+        "limits": {
+          "connections": 1024,
+          "connectionsPerPeer": 4,
+          "connectionsPerIp": 16,
+          "handshakes": 64,
+          "handshakeRate": 10,
+          "idleTimeoutS": 300,
+          "handlerTimeoutS": 300,
+          "inboundCalls": 64,
+          "bufferedBytes": 8388608,
+          "tokensPerPeer": 8,
+          "tokenSize": 4096,
+          "tokenBlocks": 8,
+          "datalogFacts": 1000,
+          "datalogIterations": 100,
+          "datalogTimeMs": 5,
+          "admissionS": 10,
+          "dials": 8,
+          "dialsPerIp": 10,
+          "keyFetchesPerIp": 10,
+          "holds": 256,
+          "dhtRequestsPerIp": 50,
+          "dhtStoresPerIp": 30,
+          "dhtEntries": 10000,
+          "closeWaitS": 2
+        },
+        "metadata": 1,
+        "local": null,
+        "adminRemote": false,
+        "trustGroupsFrom": null,
+        "mdns": {
+          "answer": false,
+          "ask": false
+        },
+        "connect": {
+          "pkarr": true,
+          "lookup": true,
+          "punch": true,
+          "keep": []
+        },
+        "peers": {},
+        "pkarr": [],
+        "dht": {
+          "on": false,
+          "mode": "auto",
+          "port": null,
+          "bootstrap": [],
+          "scope": "public",
+          "verify": false,
+          "paths": 1,
+          "perSubnet": 2
+        },
+        "mainline": {
+          "on": false,
+          "bootstrap": [
+            "router.bittorrent.com:6881",
+            "dht.transmissionbt.com:6881",
+            "dht.libtorrent.org:25401"
+          ],
+          "port": null
+        },
+        "log": {
+          "keepDays": 30,
+          "ipDays": 7,
+          "access": false
+        },
+        "load": false,
+        "nat": {
+          "observe": true,
+          "dialback": true,
+          "punch": true
+        },
+        "portMapping": false,
+        "relay": {
+          "serve": false,
+          "guests": false,
+          "use": []
+        },
+        "forward": {
+          "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx": "127.0.0.1:22"
+        },
+        "hw": null,
+        "invite": null,
+        "ws": {
+          "origins": [],
+          "trustedProxies": [],
+          "tls": null
+        },
+        "proxy": null
+      }
+    },
+    {
+      "name": "forward two names for one target",
+      "input": {
+        "v": 1,
+        "seed": "node.seed",
+        "appKey": "my-network",
+        "forward": {
+          "a": "127.0.0.1:22",
+          "b": "127.0.0.1:22"
+        }
+      },
+      "config": {
+        "v": 1,
+        "seed": "node.seed",
+        "appKey": "my-network",
+        "appKeyFile": null,
+        "profile": "pq",
+        "listen": [],
+        "announce": null,
+        "roots": [],
+        "mode": "closed",
+        "access": null,
+        "limits": {
+          "connections": 1024,
+          "connectionsPerPeer": 4,
+          "connectionsPerIp": 16,
+          "handshakes": 64,
+          "handshakeRate": 10,
+          "idleTimeoutS": 300,
+          "handlerTimeoutS": 300,
+          "inboundCalls": 64,
+          "bufferedBytes": 8388608,
+          "tokensPerPeer": 8,
+          "tokenSize": 4096,
+          "tokenBlocks": 8,
+          "datalogFacts": 1000,
+          "datalogIterations": 100,
+          "datalogTimeMs": 5,
+          "admissionS": 10,
+          "dials": 8,
+          "dialsPerIp": 10,
+          "keyFetchesPerIp": 10,
+          "holds": 256,
+          "dhtRequestsPerIp": 50,
+          "dhtStoresPerIp": 30,
+          "dhtEntries": 10000,
+          "closeWaitS": 2
+        },
+        "metadata": 1,
+        "local": null,
+        "adminRemote": false,
+        "trustGroupsFrom": null,
+        "mdns": {
+          "answer": false,
+          "ask": false
+        },
+        "connect": {
+          "pkarr": true,
+          "lookup": true,
+          "punch": true,
+          "keep": []
+        },
+        "peers": {},
+        "pkarr": [],
+        "dht": {
+          "on": false,
+          "mode": "auto",
+          "port": null,
+          "bootstrap": [],
+          "scope": "public",
+          "verify": false,
+          "paths": 1,
+          "perSubnet": 2
+        },
+        "mainline": {
+          "on": false,
+          "bootstrap": [
+            "router.bittorrent.com:6881",
+            "dht.transmissionbt.com:6881",
+            "dht.libtorrent.org:25401"
+          ],
+          "port": null
+        },
+        "log": {
+          "keepDays": 30,
+          "ipDays": 7,
+          "access": false
+        },
+        "load": false,
+        "nat": {
+          "observe": true,
+          "dialback": true,
+          "punch": true
+        },
+        "portMapping": false,
+        "relay": {
+          "serve": false,
+          "guests": false,
+          "use": []
+        },
+        "forward": {
+          "a": "127.0.0.1:22",
+          "b": "127.0.0.1:22"
+        },
+        "hw": null,
+        "invite": null,
+        "ws": {
+          "origins": [],
+          "trustedProxies": [],
+          "tls": null
+        },
+        "proxy": null
+      }
+    },
+    {
+      "name": "forward names that JavaScript objects have",
+      "json": "{\"v\": 1, \"seed\": \"node.seed\", \"appKey\": \"my-network\", \"forward\": {\"__proto__\": \"127.0.0.1:22\", \"constructor\": \"127.0.0.1:80\"}}",
+      "config": {
+        "v": 1,
+        "seed": "node.seed",
+        "appKey": "my-network",
+        "appKeyFile": null,
+        "profile": "pq",
+        "listen": [],
+        "announce": null,
+        "roots": [],
+        "mode": "closed",
+        "access": null,
+        "limits": {
+          "connections": 1024,
+          "connectionsPerPeer": 4,
+          "connectionsPerIp": 16,
+          "handshakes": 64,
+          "handshakeRate": 10,
+          "idleTimeoutS": 300,
+          "handlerTimeoutS": 300,
+          "inboundCalls": 64,
+          "bufferedBytes": 8388608,
+          "tokensPerPeer": 8,
+          "tokenSize": 4096,
+          "tokenBlocks": 8,
+          "datalogFacts": 1000,
+          "datalogIterations": 100,
+          "datalogTimeMs": 5,
+          "admissionS": 10,
+          "dials": 8,
+          "dialsPerIp": 10,
+          "keyFetchesPerIp": 10,
+          "holds": 256,
+          "dhtRequestsPerIp": 50,
+          "dhtStoresPerIp": 30,
+          "dhtEntries": 10000,
+          "closeWaitS": 2
+        },
+        "metadata": 1,
+        "local": null,
+        "adminRemote": false,
+        "trustGroupsFrom": null,
+        "mdns": {
+          "answer": false,
+          "ask": false
+        },
+        "connect": {
+          "pkarr": true,
+          "lookup": true,
+          "punch": true,
+          "keep": []
+        },
+        "peers": {},
+        "pkarr": [],
+        "dht": {
+          "on": false,
+          "mode": "auto",
+          "port": null,
+          "bootstrap": [],
+          "scope": "public",
+          "verify": false,
+          "paths": 1,
+          "perSubnet": 2
+        },
+        "mainline": {
+          "on": false,
+          "bootstrap": [
+            "router.bittorrent.com:6881",
+            "dht.transmissionbt.com:6881",
+            "dht.libtorrent.org:25401"
+          ],
+          "port": null
+        },
+        "log": {
+          "keepDays": 30,
+          "ipDays": 7,
+          "access": false
+        },
+        "load": false,
+        "nat": {
+          "observe": true,
+          "dialback": true,
+          "punch": true
+        },
+        "portMapping": false,
+        "relay": {
+          "serve": false,
+          "guests": false,
+          "use": []
+        },
+        "forward": {
+          "__proto__": "127.0.0.1:22",
+          "constructor": "127.0.0.1:80"
+        },
+        "hw": null,
+        "invite": null,
+        "ws": {
+          "origins": [],
+          "trustedProxies": [],
+          "tls": null
+        },
+        "proxy": null
+      }
+    },
+    {
+      "name": "forward too many",
+      "input": {
+        "v": 1,
+        "seed": "node.seed",
+        "appKey": "my-network",
+        "forward": {
+          "t0": "127.0.0.1:22",
+          "t1": "127.0.0.1:22",
+          "t2": "127.0.0.1:22",
+          "t3": "127.0.0.1:22",
+          "t4": "127.0.0.1:22",
+          "t5": "127.0.0.1:22",
+          "t6": "127.0.0.1:22",
+          "t7": "127.0.0.1:22",
+          "t8": "127.0.0.1:22",
+          "t9": "127.0.0.1:22",
+          "t10": "127.0.0.1:22",
+          "t11": "127.0.0.1:22",
+          "t12": "127.0.0.1:22",
+          "t13": "127.0.0.1:22",
+          "t14": "127.0.0.1:22",
+          "t15": "127.0.0.1:22",
+          "t16": "127.0.0.1:22",
+          "t17": "127.0.0.1:22",
+          "t18": "127.0.0.1:22",
+          "t19": "127.0.0.1:22",
+          "t20": "127.0.0.1:22",
+          "t21": "127.0.0.1:22",
+          "t22": "127.0.0.1:22",
+          "t23": "127.0.0.1:22",
+          "t24": "127.0.0.1:22",
+          "t25": "127.0.0.1:22",
+          "t26": "127.0.0.1:22",
+          "t27": "127.0.0.1:22",
+          "t28": "127.0.0.1:22",
+          "t29": "127.0.0.1:22",
+          "t30": "127.0.0.1:22",
+          "t31": "127.0.0.1:22",
+          "t32": "127.0.0.1:22"
+        }
+      },
+      "issues": [
+        [
+          "forward",
+          "range"
+        ]
+      ]
+    },
+    {
+      "name": "forward thirty-two",
+      "input": {
+        "v": 1,
+        "seed": "node.seed",
+        "appKey": "my-network",
+        "forward": {
+          "t0": "127.0.0.1:22",
+          "t1": "127.0.0.1:22",
+          "t2": "127.0.0.1:22",
+          "t3": "127.0.0.1:22",
+          "t4": "127.0.0.1:22",
+          "t5": "127.0.0.1:22",
+          "t6": "127.0.0.1:22",
+          "t7": "127.0.0.1:22",
+          "t8": "127.0.0.1:22",
+          "t9": "127.0.0.1:22",
+          "t10": "127.0.0.1:22",
+          "t11": "127.0.0.1:22",
+          "t12": "127.0.0.1:22",
+          "t13": "127.0.0.1:22",
+          "t14": "127.0.0.1:22",
+          "t15": "127.0.0.1:22",
+          "t16": "127.0.0.1:22",
+          "t17": "127.0.0.1:22",
+          "t18": "127.0.0.1:22",
+          "t19": "127.0.0.1:22",
+          "t20": "127.0.0.1:22",
+          "t21": "127.0.0.1:22",
+          "t22": "127.0.0.1:22",
+          "t23": "127.0.0.1:22",
+          "t24": "127.0.0.1:22",
+          "t25": "127.0.0.1:22",
+          "t26": "127.0.0.1:22",
+          "t27": "127.0.0.1:22",
+          "t28": "127.0.0.1:22",
+          "t29": "127.0.0.1:22",
+          "t30": "127.0.0.1:22",
+          "t31": "127.0.0.1:22"
+        }
+      },
+      "config": {
+        "v": 1,
+        "seed": "node.seed",
+        "appKey": "my-network",
+        "appKeyFile": null,
+        "profile": "pq",
+        "listen": [],
+        "announce": null,
+        "roots": [],
+        "mode": "closed",
+        "access": null,
+        "limits": {
+          "connections": 1024,
+          "connectionsPerPeer": 4,
+          "connectionsPerIp": 16,
+          "handshakes": 64,
+          "handshakeRate": 10,
+          "idleTimeoutS": 300,
+          "handlerTimeoutS": 300,
+          "inboundCalls": 64,
+          "bufferedBytes": 8388608,
+          "tokensPerPeer": 8,
+          "tokenSize": 4096,
+          "tokenBlocks": 8,
+          "datalogFacts": 1000,
+          "datalogIterations": 100,
+          "datalogTimeMs": 5,
+          "admissionS": 10,
+          "dials": 8,
+          "dialsPerIp": 10,
+          "keyFetchesPerIp": 10,
+          "holds": 256,
+          "dhtRequestsPerIp": 50,
+          "dhtStoresPerIp": 30,
+          "dhtEntries": 10000,
+          "closeWaitS": 2
+        },
+        "metadata": 1,
+        "local": null,
+        "adminRemote": false,
+        "trustGroupsFrom": null,
+        "mdns": {
+          "answer": false,
+          "ask": false
+        },
+        "connect": {
+          "pkarr": true,
+          "lookup": true,
+          "punch": true,
+          "keep": []
+        },
+        "peers": {},
+        "pkarr": [],
+        "dht": {
+          "on": false,
+          "mode": "auto",
+          "port": null,
+          "bootstrap": [],
+          "scope": "public",
+          "verify": false,
+          "paths": 1,
+          "perSubnet": 2
+        },
+        "mainline": {
+          "on": false,
+          "bootstrap": [
+            "router.bittorrent.com:6881",
+            "dht.transmissionbt.com:6881",
+            "dht.libtorrent.org:25401"
+          ],
+          "port": null
+        },
+        "log": {
+          "keepDays": 30,
+          "ipDays": 7,
+          "access": false
+        },
+        "load": false,
+        "nat": {
+          "observe": true,
+          "dialback": true,
+          "punch": true
+        },
+        "portMapping": false,
+        "relay": {
+          "serve": false,
+          "guests": false,
+          "use": []
+        },
+        "forward": {
+          "t0": "127.0.0.1:22",
+          "t1": "127.0.0.1:22",
+          "t2": "127.0.0.1:22",
+          "t3": "127.0.0.1:22",
+          "t4": "127.0.0.1:22",
+          "t5": "127.0.0.1:22",
+          "t6": "127.0.0.1:22",
+          "t7": "127.0.0.1:22",
+          "t8": "127.0.0.1:22",
+          "t9": "127.0.0.1:22",
+          "t10": "127.0.0.1:22",
+          "t11": "127.0.0.1:22",
+          "t12": "127.0.0.1:22",
+          "t13": "127.0.0.1:22",
+          "t14": "127.0.0.1:22",
+          "t15": "127.0.0.1:22",
+          "t16": "127.0.0.1:22",
+          "t17": "127.0.0.1:22",
+          "t18": "127.0.0.1:22",
+          "t19": "127.0.0.1:22",
+          "t20": "127.0.0.1:22",
+          "t21": "127.0.0.1:22",
+          "t22": "127.0.0.1:22",
+          "t23": "127.0.0.1:22",
+          "t24": "127.0.0.1:22",
+          "t25": "127.0.0.1:22",
+          "t26": "127.0.0.1:22",
+          "t27": "127.0.0.1:22",
+          "t28": "127.0.0.1:22",
+          "t29": "127.0.0.1:22",
+          "t30": "127.0.0.1:22",
+          "t31": "127.0.0.1:22"
+        },
+        "hw": null,
+        "invite": null,
+        "ws": {
+          "origins": [],
+          "trustedProxies": [],
+          "tls": null
+        },
+        "proxy": null
+      }
     },
     {
       "name": "relay use not a list",
@@ -13637,6 +14665,7 @@
           "guests": false,
           "use": []
         },
+        "forward": {},
         "hw": null,
         "invite": null,
         "ws": {
@@ -13824,6 +14853,7 @@
           "guests": false,
           "use": []
         },
+        "forward": {},
         "hw": null,
         "invite": null,
         "ws": {
@@ -13948,6 +14978,7 @@
           "guests": false,
           "use": []
         },
+        "forward": {},
         "hw": null,
         "invite": null,
         "ws": {
@@ -14057,6 +15088,7 @@
           "guests": false,
           "use": []
         },
+        "forward": {},
         "hw": null,
         "invite": null,
         "ws": {
@@ -14164,6 +15196,7 @@
           "guests": false,
           "use": []
         },
+        "forward": {},
         "hw": null,
         "invite": null,
         "ws": {
@@ -14662,6 +15695,7 @@
           "guests": false,
           "use": []
         },
+        "forward": {},
         "hw": null,
         "invite": null,
         "ws": {
@@ -14769,6 +15803,7 @@
           "guests": false,
           "use": []
         },
+        "forward": {},
         "hw": null,
         "invite": null,
         "ws": {
@@ -14876,6 +15911,7 @@
           "guests": false,
           "use": []
         },
+        "forward": {},
         "hw": null,
         "invite": null,
         "ws": {
@@ -14983,6 +16019,7 @@
           "guests": false,
           "use": []
         },
+        "forward": {},
         "hw": null,
         "invite": null,
         "ws": {
@@ -15173,6 +16210,7 @@
             "/ip4/192.0.2.7/tcp/80/ws/http-path/relay/alg-relay/b5uaw46q43uu3bn4p2e5pjrkzr7x7j3zks4lg4pfg6lspx7gnqbifx4i"
           ]
         },
+        "forward": {},
         "hw": null,
         "invite": null,
         "ws": {

@@ -268,6 +268,9 @@ type NodeConfigFile struct {
 	// Relay (12.3): Serve offers node.relay.* to peers with the right, Guests also lets others
 	// connect for a short time (RF1); default off.
 	Relay RelayConfig `json:"relay"`
+	// Forward: port forwarding (12.6), default none: names of TCP targets "host:port" that peers
+	// with the right to node.forward.open reach through this node.
+	Forward map[string]string `json:"forward"`
 	// Hw: equipment for node.load.* (12.5); nil = none given.
 	Hw *Hw `json:"hw"`
 	// WS: allowed browser origins, trusted proxies and TLS when listening (3.1).
@@ -368,7 +371,7 @@ const MaxPkarrRelays = 8
 // MaxAnnounce is the largest number of addresses in announce (as in the record, SPEC 2).
 const MaxAnnounce = 16
 
-var topKeys = []string{"v", "seed", "appKey", "appKeyFile", "profile", "listen", "announce", "mdns", "connect", "peers", "pkarr", "dht", "mainline", "roots", "mode", "metadata", "local", "access", "limits", "adminRemote", "trustGroupsFrom", "log", "load", "nat", "portMapping", "relay", "hw", "invite", "ws", "proxy"}
+var topKeys = []string{"v", "seed", "appKey", "appKeyFile", "profile", "listen", "announce", "mdns", "connect", "peers", "pkarr", "dht", "mainline", "roots", "mode", "metadata", "local", "access", "limits", "adminRemote", "trustGroupsFrom", "log", "load", "nat", "portMapping", "relay", "forward", "hw", "invite", "ws", "proxy"}
 
 // NatConfig: Observe offers node.nat.observed, Dialback node.nat.dialback, Punch
 // node.nat.punch and node.nat.sync and allows HolePunch (PLANUNG Y2). In node.json true,

@@ -184,7 +184,7 @@ export const de: Dict = {
 		groups: {
 			start: { title: "Einstieg", text: "Ohne eine Zeile Code, nur mit dem Befehl `alligator`: Hier lernst du Knoten, Root und Token kennen. Fang hier an." },
 			languages: { title: "Eigene Methoden", text: "Dieselben zwei Methoden in drei Sprachen. Nimm die, die du kennst; eine reicht." },
-			more: { title: "Mehr können", text: "Streams, Einladungen, mehrere Services, Lastverteilung und der Browser. Jede Anleitung sagt oben, worauf sie aufbaut." },
+			more: { title: "Mehr können", text: "Streams, Einladungen, mehrere Services, Lastverteilung, SSH über einen Knoten und der Browser. Jede Anleitung sagt oben, worauf sie aufbaut." },
 			run: { title: "Betreiben", text: "Einen Service auf einen Server bringen: zuerst mit Docker, dann mehrfach mit Kubernetes. Und wissen, welche Daten über andere er aufbewahrt und wie viel er schafft." },
 		},
 		stepCount: "{n} Schritte",
@@ -647,6 +647,7 @@ export const de: Dict = {
 				intro: "Alle Instanzen teilen sich einen Schlüssel. Nach außen sind sie dadurch ein einziger Knoten mit einer Peer-ID und einer Adresse, und Kubernetes darf Instanzen starten und beenden, wie es will. Das passt für Services, die nichts bei sich speichern, zum Beispiel zum Umwandeln oder Rechnen.",
 				needs: [
 					"Die Anleitung „Ein Service in Docker“: das Netz `prod`, den Schlüssel in `networks/prod/greeter` und den Ordner des Aufrufers mit Token und App-Key.",
+					"Den Befehl in einer Version nach `2.0.0-alpha.1`. Bis sie erscheint, baust du ihn aus dem Repository: `cargo install --git https://github.com/alligator-is/alligator alligator-is-cli`.",
 					"Einen Kubernetes-Cluster ab Version 1.30 und `kubectl`. Zum Ausprobieren reicht der Cluster in Docker Desktop.",
 				],
 				steps: [
@@ -829,6 +830,44 @@ export const de: Dict = {
 					{
 						title: "Ein Knoten fällt aus",
 						text: "Drücke Strg+C in Terminal 1 (Knoten a): Die Aufrufe gehen an b und c.",
+					},
+				],
+			},
+			"port-forwarding": {
+				title: "Ports weiterleiten: SSH und andere Programme",
+				summary: "Ein Programm, das Alligator nicht kennt, über einen Knoten erreichen: SSH, eine Datenbank, ein Webserver im Heimnetz.",
+				goal: "Eine SSH-Anmeldung, die durch deinen Knoten läuft, ohne dass der Port von SSH im Netz offen ist, und ein Token, das nur dafür gilt.",
+				sides: ["SSH-Programm", "Zweites Gerät", "Knoten", "SSH-Server"],
+				notes: ["nur auf diesem Rechner", "mit dem Token für „ssh“", "der Knoten verbindet", "die Bytes von SSH", "", "ein anderes Ziel", "nicht im Token: abgelehnt"],
+				intro: "Ein Knoten kann seine Peers zu Programmen führen, die auf seinem Rechner oder in seinem Netz laufen. Er nennt sie in node.json mit einem Namen; alles andere bleibt zu, denn wer aufruft, gibt nur den Namen an, nie eine Adresse. Die Verbindung ist verschlüsselt, kommt auch durch Router und über ein Relay, und jede braucht das Recht dazu. Das Beispiel nimmt SSH; eine Datenbank oder ein Webserver geht genauso. Es geht nur mit TCP.",
+				needs: ["Die Anleitung „Dein erster Knoten“: den Ordner `first-node` mit dem Knoten und das zweite Gerät in `device-b`.", "Den Befehl in einer Version nach `2.0.0-alpha.1`. Bis sie erscheint, baust du ihn aus dem Repository: `cargo install --git https://github.com/alligator-is/alligator alligator-is-cli`.", "Einen SSH-Server auf dem Rechner des Knotens. Ohne ihn nimmst du ein anderes Programm mit einem TCP-Port."],
+				steps: [
+					{
+						title: "Das Ziel nennen",
+						text: "Beende den Knoten, trage `forward` in `node.json` ein und starte ihn neu. Der Name ist frei wählbar, das Ziel ist `<host>:<port>`. Die Notiz von `node check` ist wichtig: Der SSH-Server sieht nur deinen Knoten, nicht das Gerät dahinter. SSH fragt trotzdem nach Schlüssel oder Passwort. Manche Datenbank tut das bei 127.0.0.1 nicht; dann schützt sie nur das Token.",
+					},
+					{
+						title: "Ein Token nur für dieses Ziel",
+						text: "`--forward ssh` erlaubt diese eine Weiterleitung und sonst nichts, auch keine andere Methode des Knotens. Mehrere Ziele nennst du mit mehreren `--forward`.",
+					},
+					{
+						title: "Den Knoten merken",
+						text: "Mit `node connect` merkt sich das zweite Gerät Adresse, Token und App-Key in seinem Ordner. Die übrigen Befehle dort kommen dann ohne diese Angaben aus.",
+					},
+					{
+						title: "Über einen Port",
+						text: "Der Befehl lauscht auf Port 2222, nur auf diesem Rechner, und führt jede Verbindung zum Ziel. Solange er läuft, kann jedes Programm auf diesem Rechner den Port benutzen. Mit einer anderen Adresse, etwa `--listen 0.0.0.0:2222`, können es auch andere Rechner, mit deinem Recht; der Befehl warnt davor.",
+					},
+					{
+						title: "Oder ohne Port, nur für SSH",
+						text: "SSH kann seine Verbindung über einen Befehl führen. Dann ist auf deinem Rechner kein Port offen, und `ssh home` genügt; `scp`, `sftp` und `git` gehen genauso. Für `<path>` setzt du den vollen Pfad ein, unter Windows mit `/` statt `\\`.",
+					},
+				],
+				test: [
+					{ title: "Ein anderes Ziel geht nicht", text: "Das Token gilt nur für `ssh`. Welche Ziele der Knoten sonst hat, erfährt das Gerät nicht. Die Ablehnung steht im Audit-Log des Knotens." },
+					{
+						title: "Widerrufen beendet auch, was läuft",
+						text: "Lass eine SSH-Sitzung offen und widerrufe das Token. Der Knoten beendet sie in etwa zwei Sekunden. Dasselbe geschieht, wenn das Token abläuft.",
 					},
 				],
 			},

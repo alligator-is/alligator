@@ -168,6 +168,8 @@ async function acceptance(profile: "pq" | "classic", base: string): Promise<void
 		if (lang !== "rust") {
 			await step(`Knoten ${lang}: stoppen und mit ${ENGINE_LABEL[lang]} starten`, async () => {
 				await act(`(async () => { const o = await ${row({ lang }, "here")}; await A.click(${q(t("run.stop"))}, o) })()`, t("run.stopped"))
+				// a target of port forwarding, only in the file (SPEC 12.6): the settings show it below
+				writeFileSync(json, JSON.stringify({ ...JSON.parse(readFileSync(json, "utf8")), forward: { ssh: "127.0.0.1:22" } }, null, 2))
 				await pane(t("nodes.startOne"), t("run.path"))
 				await page(`A.set(${q(t("run.path"))}, ${q(json)})`)
 				await page(`A.radio(${q(ENGINE_LABEL[lang])})`)
@@ -208,6 +210,8 @@ async function acceptance(profile: "pq" | "classic", base: string): Promise<void
 			await page(`A.details(${q(t("details.config"))})`)
 			await page(`A.until(() => ${setting("inboundCalls")}, "settings as a form")`)
 			assert.equal(await page<boolean>(`!!document.querySelector("[data-config-bar]")`), false, "nothing changed yet")
+			const targets = await page<string[] | null>(`(() => { const c = document.querySelector("[data-config-group=forward]"); return c && [...c.querySelectorAll("td")].map((d) => d.innerText) })()`)
+			assert.deepEqual(targets, n.lang === "rust" ? null : ["ssh", "127.0.0.1:22"], "targets of port forwarding")
 			// the slider jumps to its right end: the largest value
 			await setInput(`${setting("inboundCalls")}.querySelector("input[type=range]")`, await page<string>(`${setting("inboundCalls")}.querySelector("input[type=range]").max`))
 			await page(`A.until(() => ${setting("inboundCalls")}.querySelector("input:not([type=range])").value === "4096", "the number follows the slider")`)

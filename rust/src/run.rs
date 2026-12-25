@@ -517,6 +517,10 @@ pub async fn run_node(path: &Path, opts: RunOptions) -> Result<RunningNode, Stri
         // relay for others, only on request (12.3, 13.2)
         methods.extend(crate::relay::relay_methods_of(relay.clone()));
     }
+    if !c.forward.is_empty() {
+        // port forwarding to the named targets (12.6)
+        methods.extend(crate::forward::forward_methods(&c.forward));
+    }
     let punch = (c.nat.punch && !setup.listen.is_empty())
         .then(|| Arc::new(crate::punch::PunchCtx::default()));
     // reachability help for other nodes, each part only if switched on (12.2, PLANUNG Y2)

@@ -1148,6 +1148,81 @@ export const EXAMPLES: Example[] = [
 		files: [],
 	},
 	{
+		slug: "port-forwarding",
+		needs: ["cli"],
+		group: "more",
+		terms: { intro: ["node", "token"], "step-1": ["root"] },
+		sketch: [
+			[0, 1, "ssh -p 2222", "both"],
+			[1, 2, 'CALL node.forward.open ["ssh"]'],
+			[2, 3, "127.0.0.1:22", "both"],
+			[1, 2, "ITEM …", "both"],
+			"break",
+			[1, 2, 'CALL node.forward.open ["web"]'],
+			[2, 1, "ERROR 403"],
+		],
+		steps: [
+			{
+				code: [
+					{ file: "first-node/node.json", text: lines("{", "  …", '  "forward": { "ssh": "127.0.0.1:22" },', "  …", "}") },
+					{ terminal: 1, text: lines("alligator node check", "alligator run node.json") },
+				],
+				output: lines(
+					"config ok: profile=pq mode=closed roots=1 facts=0 listen=/ip4/127.0.0.1/tcp/4100",
+					"note: port forwarding to ssh. The target sees only this node, often as 127.0.0.1. If it asks for no login from there, only the token protects it.",
+					"node running: <peer-id>",
+					"…",
+				),
+			},
+			{
+				code: [
+					{
+						terminal: 2,
+						text: lines("cd first-node", "alligator token issue <device-peer-id> --forward ssh --expires 30d --file my-net.root --out ../device-b/ssh.token"),
+					},
+				],
+				output: lines("token for <device-peer-id>, valid until …, 360 bytes + seal", "written: ../device-b/ssh.token"),
+			},
+			{
+				code: [
+					{
+						terminal: 3,
+						text: lines("cd device-b", "alligator node connect <peer-id> --addr 127.0.0.1:4100 --token ssh.token --app-key-file ../first-node/app.key"),
+					},
+				],
+				output: lines(
+					"connected (network), target saved: …/device-b/admin.target.json",
+					"You may not read the state of the node (admin.status). “node methods” shows its methods, “node call” calls them.",
+				),
+			},
+			{
+				code: [
+					{ terminal: 3, text: "alligator node forward ssh --listen 2222" },
+					{ terminal: 4, text: "ssh -p 2222 <user>@127.0.0.1" },
+				],
+				output: "127.0.0.1:2222 now leads to “ssh”. Stop it with Ctrl+C.",
+			},
+			{
+				code: [
+					{ file: "~/.ssh/config", text: lines("Host home", "  User <user>", "  ProxyCommand alligator node forward ssh --stdio --dir <path>/device-b") },
+					{ terminal: 4, text: "ssh home" },
+				],
+			},
+		],
+		test: [
+			{
+				code: [{ terminal: 4, text: lines("cd device-b", "alligator node forward web --stdio") }],
+				output: "error: node.forward.open: 403 – not allowed: none of your tokens grants this method",
+			},
+			{
+				code: [{ terminal: 2, text: lines("alligator token revoke ../device-b/ssh.token --file my-net.root --out ssh.rev", "alligator node revocations put ssh.rev") }],
+				output: lines("revocation 1 signed (3540 bytes, valid until …): ssh.rev", "…", "revocation added"),
+			},
+		],
+		spec: ["12.6", "8.6"],
+		files: [],
+	},
+	{
 		slug: "browser",
 		needs: ["cli", "ts"],
 		group: "more",

@@ -1,6 +1,6 @@
 /**
  * TS driver for the NAT test environment (PLANUNG 67 step 4b.6, D3):
- * `node nattest.ts run <node.json> [connect <peer> <multiaddr>]… [reach] [dial <peer> <multiaddr> [punch] [measure] | find <peer> | watch]`
+ * `node nattest.ts run <node.json> [connect <peer> <multiaddr>]… [reach] [dial <peer> <multiaddr> [punch] [measure] | forward <peer> <multiaddr> <name> | find <peer> | watch]`
  * runs the node and prints `{"peer": …}`; connects to helpers, waits with `reach` until the
  * reachability is known (12.2) and prints `{"reach": …}`, dials the target (also over a relay
  * address), calls echo, tries hole punching (12.4, 4b.6b) and prints one JSON line. With
@@ -27,15 +27,22 @@
  * again, then closes gently and reports how long that took (`closeMs`). `seenAs` is the own
  * address in the target's `admin.peers` (behind a proxy from `Forwarded`, WS.7);
  * `ALLIGATOR_DIAL_TRIES` limits the dial attempts (default 150, 200 ms apart).
+ *
+ * Port forwarding (SPEC 12.6): `forward <peer> <multiaddr> <name>` dials and passes every
+ * connection to an own TCP port on to the target `name` of the peer: `{"forward": "127.0.0.1:…"}`,
+ * then one line for each connection when it ends, `{"end": "ok"}` or the error. The end of stdin
+ * stops the node.
  */
+import { createServer, type AddressInfo } from "node:net";
 import { createInterface } from "node:readline";
 import { source } from "../api.ts";
 import { equalBytes } from "../bytes.ts";
+import { forwardTo } from "../forward.ts";
 import { parsePeerIdText, peerIdText } from "../identity.ts";
 import { mainlineTestOnly } from "../mainline-node.ts";
 import { parseMultiaddr } from "../multiaddr.ts";
 import { relayedConn } from "../pool.ts";
-import { closeRpcGracefully, invokeName, remoteManifest, type RpcConn } from "../rpc.ts";
+import { closeRpcGracefully, invokeName, isCallError, remoteManifest, type RpcConn } from "../rpc.ts";
 import { nodeCall, nodeConnect, nodeConns, nodeDial, nodeHolePunch, runNode, type RunningNode } from "../run.ts";
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -121,6 +128,19 @@ async function dial(n: RunningNode, peer: string, ma: string, punch: boolean, me
 	return out.echo ? 0 : 1;
 }
 
+/** Passes connections to an own port on to the target `name` of the peer (12.6). */
+async function forward(n: RunningNode, peer: string, ma: string, name: string): Promise<void> {
+	const conn = await dialRetry(n, peer, ma, 150);
+	if (!conn) return void emit({ error: lastError });
+	const said = (e: unknown) => (isCallError(e) ? `${e.callCode} ${e.callMessage ?? ""}`.trim() : String(e));
+	const server = createServer({ allowHalfOpen: true }, (s) => {
+		void forwardTo(conn, name, s).then(() => emit({ end: "ok" }), (e: unknown) => emit({ end: said(e) }));
+	});
+	await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
+	server.unref();
+	emit({ forward: `127.0.0.1:${(server.address() as AddressInfo).port}` });
+}
+
 /** One command of `watch` (step 4f.8). */
 async function command(n: RunningNode, line: string): Promise<unknown> {
 	const [cmd, id] = line.trim().split(" ");
@@ -159,7 +179,7 @@ async function command(n: RunningNode, line: string): Promise<unknown> {
 
 const args = process.argv.slice(2);
 if (args[0] !== "run" || args.length < 2) {
-	process.stderr.write("usage: nattest run <node.json> [connect <peer> <ma>]… [reach] [dial <peer> <ma> [punch] [measure] | find <peer> | watch]\n");
+	process.stderr.write("usage: nattest run <node.json> [connect <peer> <ma>]… [reach] [dial <peer> <ma> [punch] [measure] | forward <peer> <ma> <name> | find <peer> | watch]\n");
 	process.exit(2);
 }
 const idle = Number(process.env.ALLIGATOR_WS_IDLE_MS ?? 0);
@@ -197,6 +217,9 @@ for (let i = 2; i < args.length; ) {
 		if (measure) i++;
 		code = await dial(n, peer, ma, punch, measure);
 		dialed = true;
+	} else if (args[i] === "forward") {
+		await forward(n, args[i + 1]!, args[i + 2]!, args[i + 3]!);
+		i += 4;
 	} else if (args[i] === "find") {
 		commands.push(`find ${args[i + 1]}`);
 		i += 2;

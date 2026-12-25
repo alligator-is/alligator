@@ -725,9 +725,11 @@ pub(crate) fn audit_open(c: &RpcConn) {
     audit_conn(c, "open", how);
 }
 
-/// A CALL or NOTIFY is accepted (LF11): only its name; not the protocol methods and not `node.*`.
+/// A CALL or NOTIFY is accepted (LF11): only its name; not the protocol methods and not `node.*`,
+/// except a port forwarding: it leads to a program behind the node (PW8).
 pub(crate) fn audit_call(c: &RpcConn, name: &str) {
-    if !name.starts_with('$') && !name.starts_with("node.") {
+    if name == crate::forward::FORWARD_OPEN || !name.starts_with('$') && !name.starts_with("node.")
+    {
         audit_conn(c, "call", name);
     }
 }

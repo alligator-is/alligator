@@ -184,7 +184,7 @@ export const en = {
 		groups: {
 			start: { title: "Getting started", text: "No code, just the command `alligator`: this is where you meet nodes, roots and tokens. Start here." },
 			languages: { title: "Your own methods", text: "The same two methods in three languages. Pick the one you know; one is enough." },
-			more: { title: "Doing more", text: "Streams, invitations, several services, load balancing and the browser. Each tutorial says at the top what it builds on." },
+			more: { title: "Doing more", text: "Streams, invitations, several services, load balancing, SSH through a node and the browser. Each tutorial says at the top what it builds on." },
 			run: { title: "Running it", text: "Bring a service to a server: first with Docker, then many times over with Kubernetes. And know which data about others it keeps and how much it manages." },
 		},
 		stepCount: "{n} steps",
@@ -637,6 +637,7 @@ export const en = {
 				intro: "All instances share one key. From outside they are therefore a single node with one peer ID and one address, and Kubernetes may start and stop instances as it likes. This suits services that store nothing themselves, for example for converting or computing.",
 				needs: [
 					"The tutorial “A service in Docker”: the network `prod`, the key in `networks/prod/greeter` and the caller's folder with token and app key.",
+					"The command in a version after `2.0.0-alpha.1`. Until it is out, build it from the repository: `cargo install --git https://github.com/alligator-is/alligator alligator-is-cli`.",
 					"A Kubernetes cluster of version 1.30 or newer and `kubectl`. The cluster in Docker Desktop is enough to try it.",
 				],
 				steps: [
@@ -819,6 +820,44 @@ export const en = {
 					{
 						title: "A node fails",
 						text: "Press Ctrl+C in Terminal 1 (node a): the calls go to b and c.",
+					},
+				],
+			},
+			"port-forwarding": {
+				title: "Forwarding ports: SSH and other programs",
+				summary: "Reach a program that does not know Alligator through a node: SSH, a database, a web server in your home network.",
+				goal: "An SSH login that runs through your node, without SSH's port being open to the network, and a token that is good for nothing else.",
+				sides: ["SSH program", "Second device", "Node", "SSH server"],
+				notes: ["only on this computer", "with the token for “ssh”", "the node connects", "the bytes of SSH", "", "another target", "not in the token: refused"],
+				intro: "A node can lead its peers to programs that run on its computer or in its network. It names them in node.json; everything else stays closed, because the caller gives only the name, never an address. The connection is encrypted, gets through routers and over a relay, and each one needs the right to it. The example takes SSH; a database or a web server works the same way. It works with TCP only.",
+				needs: ["The tutorial “Your first node”: the folder `first-node` with the node, and the second device in `device-b`.", "The command in a version after `2.0.0-alpha.1`. Until it is out, build it from the repository: `cargo install --git https://github.com/alligator-is/alligator alligator-is-cli`.", "An SSH server on the computer of the node. Without one, take another program with a TCP port."],
+				steps: [
+					{
+						title: "Name the target",
+						text: "Stop the node, add `forward` to `node.json` and start it again. The name is up to you, the target is `<host>:<port>`. The note of `node check` matters: the SSH server sees only your node, not the device behind it. SSH still asks for a key or a password. Some databases do not when you come from 127.0.0.1; then only the token protects them.",
+					},
+					{
+						title: "A token for this target only",
+						text: "`--forward ssh` allows this one forwarding and nothing else, no other method of the node either. Name several targets with several `--forward`.",
+					},
+					{
+						title: "Remember the node",
+						text: "With `node connect` the second device remembers address, token and app key in its folder. The other commands there then work without them.",
+					},
+					{
+						title: "Through a port",
+						text: "The command listens on port 2222, only on this computer, and leads every connection to the target. While it runs, every program on this computer can use the port. With another address, such as `--listen 0.0.0.0:2222`, other computers can too, with your right; the command warns about it.",
+					},
+					{
+						title: "Or without a port, for SSH only",
+						text: "SSH can run its connection through a command. Then no port is open on your computer and `ssh home` is enough; `scp`, `sftp` and `git` work the same way. For `<path>` put in the full path, on Windows with `/` instead of `\\`.",
+					},
+				],
+				test: [
+					{ title: "Another target is refused", text: "The token is good for `ssh` only. The device does not learn which other targets the node has. The refusal is in the audit log of the node." },
+					{
+						title: "Revoking also ends what is running",
+						text: "Leave an SSH session open and revoke the token. The node ends it within about two seconds. The same happens when the token expires.",
 					},
 				],
 			},

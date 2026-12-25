@@ -38,6 +38,7 @@ import { tokenRefsOf } from "./access.ts";
 import { createDialbacks, NAT_IDS, natMethods, socketMultiaddr, sweepDialbacks } from "./nat.ts";
 import { createPunch, punchConn, punchMethods, punchTake, sweepPunch } from "./punch.ts";
 import { createGuestBook, sweepGuests } from "./guests.ts";
+import { forwardMethods } from "./forward.ts";
 import { relayMethods } from "./relay.ts";
 import { closeDhtRun, dhtRunStatus, type DhtRun, type DhtRunStatus } from "./dht-run.ts";
 import { dhtLookup } from "./dht-lookup.ts";
@@ -358,6 +359,8 @@ export async function runNode(path: string, opts: RunOptions = {}): Promise<Runn
 		...adminInviteMethods(setup, admin, ADMIN_INVITE_IDS, (p, a, s) => connectVia(p, a, s)),
 		...load,
 		...(c.relay.serve ? relayMethods({ guests: c.relay.guests, book: guests }) : []),
+		// port forwarding to the named targets (12.6), only if there are any
+		...(Object.keys(c.forward).length > 0 ? forwardMethods(c.forward) : []),
 		// reachability help and hole punching, each only if switched on (12.2, 12.4, Y2);
 		// punching also needs a TCP address to listen on (P1)
 		// a guest of the relay asks for its own address before it punches (RF2)

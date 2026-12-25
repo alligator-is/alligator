@@ -16,7 +16,7 @@ import { filterMethods, methodDesc, plainTexts } from "./method-text.ts"
 /** Everything that adds built-in methods to a node, only on 127.0.0.1. */
 const EVERYTHING = {
 	listen: ["/ip4/127.0.0.1/tcp/0"], mdns: false, load: true, invite: { groups: ["g"] }, relay: { serve: true },
-	nat: { observe: true, dialback: true, punch: true }, dht: { mode: "client", scope: "lan", verify: true },
+	nat: { observe: true, dialback: true, punch: true }, dht: { mode: "client", scope: "lan", verify: true }, forward: { ssh: "127.0.0.1:22" },
 }
 
 /** `$describe` of a node with everything switched on. The types of `js/` stay out of the check of the app. */
@@ -45,7 +45,7 @@ async function describeNode(): Promise<Record<string, { desc?: string }>> {
 
 test("built-in methods: every one has a text in every language, and no text is left over", async () => {
 	const names = Object.keys(await describeNode()).sort()
-	for (const name of ["admin.status", "admin.dht.lookup", "node.conn.hold", "node.load.get", "node.relay.accept", "node.nat.punch", "node.dht.join", "node.invite.gone"]) {
+	for (const name of ["admin.status", "admin.dht.lookup", "node.conn.hold", "node.load.get", "node.relay.accept", "node.nat.punch", "node.dht.join", "node.forward.open", "node.invite.gone"]) {
 		assert.ok(names.includes(name), `${name}: the node offers everything`)
 	}
 	for (const [lang, catalog] of Object.entries(TEXTS)) {

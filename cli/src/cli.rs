@@ -163,6 +163,14 @@ fn node_check(a: &Args, io: &mut Io) -> R<()> {
         }
         None => {}
     }
+    if !c.forward.is_empty() {
+        let names: Vec<&str> = c.forward.keys().map(String::as_str).collect();
+        io.err(&msg(
+            io.lang,
+            "forwardTargets",
+            &p!("names" => names.join(", ")),
+        ));
+    }
     Ok(())
 }
 

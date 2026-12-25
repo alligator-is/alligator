@@ -273,7 +273,7 @@ mod tests {
         let config = r#"{"v": 1, "seed": "node.seed", "appKey": "method-texts", "profile": "classic",
             "listen": ["/ip4/127.0.0.1/tcp/0"], "mdns": false, "load": true, "invite": {"groups": ["g"]},
             "relay": {"serve": true}, "nat": {"observe": true, "dialback": true, "punch": true},
-            "dht": {"mode": "client", "scope": "lan", "verify": true}}"#;
+            "dht": {"mode": "client", "scope": "lan", "verify": true}, "forward": {"ssh": "127.0.0.1:22"}}"#;
         let file = dir.join("node.json");
         std::fs::write(&file, config).unwrap();
         let n = run_node(&file, RunOptions::default()).await.unwrap();
@@ -300,7 +300,12 @@ mod tests {
     #[tokio::test(flavor = "multi_thread")]
     async fn every_built_in_method_has_a_text_and_no_text_is_left_over() {
         let names = built_in_methods().await;
-        for name in ["admin.dht.lookup", "node.dht.join", "node.relay.accept"] {
+        for name in [
+            "admin.dht.lookup",
+            "node.dht.join",
+            "node.forward.open",
+            "node.relay.accept",
+        ] {
             assert!(names.iter().any(|n| n == name), "{name}: everything is on");
         }
         let mut texts: Vec<&str> = MESSAGES

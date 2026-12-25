@@ -32,6 +32,7 @@ export * from "./balance.ts";
 export * from "./load.ts";
 export * from "./distribute.ts";
 export * from "./admin.ts";
+export * from "./forward.ts";
 export * from "./relay.ts";
 export * from "./relayuse.ts";
 export * from "./privacy.ts";
