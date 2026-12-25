@@ -6,26 +6,18 @@ import { execFile, type ChildProcess } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { promisify } from "node:util";
-import { bottleneck, BURSTS, bytes, bytesSent, client, condition, f, hold, ip, main, many, median, OVERTAKING, queue, repeat, rules, say, start, stop, weather, withServer } from "./net.ts";
+import { bottleneck, BURSTS, bytes, bytesSent, client, condition, f, hold, ip, main, many, median, OVERTAKING, queue, repeat, rules, slightlyOvertaking, say, start, stop, weather, withServer } from "./net.ts";
+import { chosen, isQuic } from "./jobs.ts";
 
 const [part = "check", which = "0", only = ""] = process.argv.slice(2);
-const JOBS = [
-	["node", "tcp"],
-	["node", "own"],
-	["node", "ownc"], // the same with CUBIC
-	["node", "owne"], // BBR, and sent again as early as KCP does
-	["node", "ownk0"], // the rules of KCP in our protocol, nc=0 and nc=1
-	["node", "ownk1"],
-	["node", "udx"],
-	["rust", "tcp"],
-	["rust", "quic2"],
-	["rust", "quicb"], // as quic2, with BBR
-].filter(([lang, t]) => !only || only === `${lang}-${t}`);
+const JOBS = chosen(only);
 const NODE = JOBS.filter(([lang, t]) => lang === "node" && t !== "udx");
 const OWN = ["own", "ownc", "owne", "ownk0", "ownk1"];
+/** A stream of QUIC gets 4 MB of window, as in the protocol of our own. */
+const kind = (t: string) => `-transport ${t}${isQuic(t) ? " -window 4" : ""}`;
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 /** Arguments of the server for this transport. */
-const more = (lang: string, t: string) => (t === "quicb" ? ["-bbr"] : lang === "node" && t !== "udx" ? ["-only", "own"] : []);
+const more = (lang: string, t: string) => (isQuic(t) ? [...(t.startsWith("quiche") ? ["-quiche"] : t.startsWith("s2n") ? ["-s2n"] : []), ...(t.endsWith("b") ? ["-bbr"] : [])] : lang === "node" && t !== "udx" ? ["-only", "own"] : []);
 
 /** Memory of a program in MB. */
 const memory = (p: ChildProcess) => Number(/VmRSS:\s+(\d+)/.exec(readFileSync(`/proc/${p.pid}/status`, "utf8"))![1]) / 1024;
@@ -157,13 +149,23 @@ async function check(): Promise<void> {
 type Run = (args: string) => ReturnType<typeof client>;
 
 async function lossy(): Promise<void> {
-	const set = () => (which === "bursts" ? rules(10, BURSTS) : which === "overtaking" ? rules(10, OVERTAKING) : condition(10, which));
+	const set = () => (which === "bursts" ? rules(10, BURSTS) : which === "overtaking" ? rules(10, OVERTAKING) : which === "slightly" ? slightlyOvertaking() : condition(10, which));
 	set();
 	const lines = JOBS.map(() => [] as string[]);
 	const on = (i: number, group: number, go: (run: Run) => Promise<void>) => {
 		const [lang, t] = JOBS[i];
-		const at = `10.2.0.2:${4100 + 10 * group + i}`;
-		return withServer(lang, "pq", () => go((a) => repeat(lang, `-transport ${t} ${a}`, at)), at, "server", more(lang, t));
+		const at = `10.2.0.2:${4100 + 20 * group + i}`;
+		const run: Run = async (a) => {
+			for (let left = 2; ; left--)
+				try {
+					return await repeat(lang, `${kind(t)} ${a}`, at);
+				} catch (e) {
+					// in a burst that lasts until ten packets are lost, a quiet connection may never begin
+					console.log(`HANGS ${which} ${(e as Error).message}`);
+					if (!left || t === "udx") return { p50: NaN, p95: NaN, p99: NaN, max: NaN, perSecond: NaN, mbit: NaN, count: NaN };
+				}
+		};
+		return withServer(lang, "pq", () => go(run), at, "server", more(lang, t));
 	};
 	const small = (i: number) =>
 		on(i, 0, async (run) => {
@@ -180,7 +182,7 @@ async function lossy(): Promise<void> {
 	const all = JOBS.map((_, i) => i);
 	await Promise.all(all.map(small));
 	// these use the processor: with more at the same time the programs stand still for seconds
-	const busy = which === "0" || which === "overtaking";
+	const busy = which === "0" || which === "overtaking" || which === "slightly";
 	for (let i = 0; i < all.length; i += busy ? 1 : 2) await Promise.all(all.slice(i, i + (busy ? 1 : 2)).map((j) => large(j, busy ? 2 : 3)));
 	// one after another: what is sent for 64 calls at the same time, and for data
 	for (const i of all) await on(i, 2, async () => void lines[i].push(`e ${await sentFor(i, 3)}`));
@@ -192,11 +194,12 @@ async function sentFor(i: number, seconds: number): Promise<string> {
 	const [lang, t] = JOBS[i];
 	const go = async (a: string, used: (r: Awaited<ReturnType<typeof client>>) => number) => {
 		const before = bytesSent();
-		const r = await client(lang, `-transport ${t} -profile pq -seconds ${seconds} ${a}`, `10.2.0.2:${4120 + i}`);
+		const r = await client(lang, `${kind(t)} -profile pq -seconds ${seconds} ${a}`, `10.2.0.2:${4140 + i}`).catch((e: Error) => console.log(`HANGS ${which} ${e.message}`));
+		if (!r) return NaN;
 		return (bytesSent() - before) / used(r);
 	};
 	const small = await go("-bench echo -parallel 64 -size 1000", (r) => r.count * 2000);
-	const data = await go("-bench down", (r) => (r.mbit * seconds * 1e6) / 8);
+	const data = await go("-bench down", (r) => r.bytes);
 	return `sent for each byte: calls ${f(small, 2)}, data ${f(data, 2)}`;
 }
 
@@ -208,13 +211,13 @@ async function wlan(): Promise<void> {
 	await withServer(lang, "pq", async () => {
 		const go = async (what: string, a: string, used: (r: Awaited<ReturnType<typeof client>>) => number) => {
 			const before = bytesSent();
-			const r = await client(lang, `-transport ${t} -profile pq -seconds 16 ${a}`);
+			const r = await client(lang, `${kind(t)} -profile pq -seconds 16 ${a}`);
 			line.push(`${what} ${r.mbit ? `${f(r.mbit)} Mbit/s` : `p50 ${f(r.p50)} p99 ${f(r.p99)} max ${f(r.max)}`} (sent ${f((bytesSent() - before) / used(r), 2)} for each byte)`);
 		};
 		await go("one call", "-bench echo", (r) => r.count * 400);
 		await go("200 calls/s", "-bench rate -n 200 -size 500", (r) => r.count * 1000);
 		await go("64 calls", "-bench echo -parallel 64 -size 1000", (r) => r.count * 2000);
-		await go("data 1 stream", "-bench down", (r) => (r.mbit * 16e6) / 8);
+		await go("data 1 stream", "-bench down", (r) => r.bytes);
 	}, undefined, "server", more(lang, t));
 	end();
 	console.log(`wlan ${lang} ${t}: ${line.join("; ")}`);
@@ -229,10 +232,10 @@ async function speed(): Promise<void> {
 		if (where.includes("20 ms")) condition(10, "0");
 		for (const [lang, t] of JOBS) {
 			const p = await start("server", lang, ["serve", "-listen", "10.2.0.2:4100", "-profile", "pq", ...more(lang, t)]);
-			const go = (a: string) => client(lang, `-transport ${t} -profile pq ${a}`, undefined, ns);
+			const go = (a: string) => client(lang, `${kind(t)} -profile pq ${a}`, undefined, ns);
 			const line: string[] = [];
 			if (!where.includes("20 ms")) {
-				const [one, many] = [await repeat(lang, `-transport ${t} -bench echo -seconds 0.5`, undefined, ns), await repeat(lang, `-transport ${t} -bench echo -parallel 64 -seconds 0.5`, undefined, ns)];
+				const [one, many] = [await repeat(lang, `${kind(t)} -bench echo -seconds 0.5`, undefined, ns), await repeat(lang, `${kind(t)} -bench echo -parallel 64 -seconds 0.5`, undefined, ns)];
 				line.push(`one call p50 ${f(one.p50, 3)} ms`, `64 calls ${Math.round(many.perSecond)}/s`);
 			}
 			await go("-bench down -seconds 1"); // warm
@@ -245,7 +248,7 @@ async function speed(): Promise<void> {
 			for (let i = 0; i < 3; i++) {
 				const [s0, c0] = [cpu(p.pid!), cpu("self")];
 				const r = await go("-bench down -seconds 2");
-				const gb = (r.mbit * 2) / 8 / 1000;
+				const gb = r.bytes / 1e9;
 				runs.push([r.mbit, (cpu(p.pid!) - s0) / gb, (cpu("self") - c0 - idle) / gb]);
 			}
 			const [mbit, sender, receiver] = [0, 1, 2].map((k) => median(runs.map((r) => r[k])));
@@ -280,12 +283,12 @@ async function full(): Promise<void> {
 		const [before, bytesBefore] = [queue(), bytesSent()];
 		const waiting: number[] = [];
 		const timer = setInterval(() => waiting.push((queue().backlog * 8) / MBIT / 1000), 50);
-		const got = await Promise.all(all.map(([l, x, i]) => client(l, `-transport ${x} -profile pq -bench down -seconds ${SECONDS}`, at(i))));
+		const got = await Promise.all(all.map(([l, x, i]) => client(l, `${kind(x)} -profile pq -bench down -seconds ${SECONDS}`, at(i))));
 		clearInterval(timer);
 		const after = queue();
 		waiting.sort((a, b) => a - b);
 		const lost = (after.drops - before.drops) / (after.drops - before.drops + after.packets - before.packets);
-		console.log(`full ${which} ${lang} ${t}, ${what}: ${got.map((r) => f(r.mbit)).join(" + ")} Mbit/s; waiting ${f(waiting[waiting.length >> 1], 0)} ms, p95 ${f(waiting[Math.floor(waiting.length * 0.95)], 0)} ms; lost ${f(lost * 100, 2)} %; sent ${f((bytesSent() - bytesBefore) / got.reduce((n, r) => n + (r.mbit * SECONDS * 1e6) / 8, 0), 2)} for each byte`);
+		console.log(`full ${which} ${lang} ${t}, ${what}: ${got.map((r) => f(r.mbit)).join(" + ")} Mbit/s; waiting ${f(waiting[waiting.length >> 1], 0)} ms, p95 ${f(waiting[Math.floor(waiting.length * 0.95)], 0)} ms; lost ${f(lost * 100, 2)} %; sent ${f((bytesSent() - bytesBefore) / got.reduce((n, r) => n + r.bytes, 0), 2)} for each byte`);
 	};
 	if (which !== "long") await flows("alone", [[lang, t, 0]]);
 	await flows("next to TCP", [[lang, t, 0], ["node", "tcp", 1]]);

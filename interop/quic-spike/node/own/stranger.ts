@@ -2,7 +2,7 @@
  * Somebody sends packets to a server of our own protocol (PLANUNG QU5) from another address.
  *
  *   stranger.ts forged <ip:port> <number of the connection> <packets>   random content
- *   stranger.ts repeated <ip:port> <a real packet> <packets>            seen on the way
+ *   stranger.ts repeated <ip:port> <a real packet> <packets>            with data, seen on the way
  *   stranger.ts begin <ip:port> - <packets>                             beginnings of handshakes
  */
 import { randomBytes } from "node:crypto";

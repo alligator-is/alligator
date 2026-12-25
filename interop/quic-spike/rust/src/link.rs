@@ -22,11 +22,16 @@ use chacha20poly1305::{ChaCha20Poly1305, KeyInit};
 use quinn::crypto::rustls::{HandshakeData, QuicClientConfig, QuicServerConfig};
 use quinn::{Connection, Endpoint, EndpointConfig, Runtime, TokioRuntime, VarInt};
 use sha2::Digest;
-use tokio::io::{AsyncWriteExt, BufReader, Chain, ReadHalf, WriteHalf};
+use tokio::io::{
+    AsyncBufRead, AsyncBufReadExt, AsyncWriteExt, BufReader, Chain, ReadHalf, WriteHalf,
+};
 use tokio::sync::mpsc;
 
 use crate::bench::Options;
+#[cfg(feature = "with-quiche")]
+use crate::cloudflare::{self, Quiche};
 use crate::port::SharedPort;
+use crate::s2n::{self, S2n};
 use crate::tls;
 use crate::udx::{self, Udx};
 
@@ -62,6 +67,14 @@ fn stream_sealer(key: &[u8; 32], stream: u64) -> Sealer {
     h.update(b"stream");
     h.update(&stream.to_be_bytes());
     sealer(&h.finalize().into_bytes().into())
+}
+
+/// For sending and receiving in this stream.
+pub fn stream_sealers(keys: &Keys, stream: u64) -> (Sealer, Sealer) {
+    (
+        stream_sealer(&keys.0, stream),
+        stream_sealer(&keys.1, stream),
+    )
 }
 
 fn nonce(s: &mut Sealer) -> [u8; 12] {
@@ -110,6 +123,17 @@ pub enum Call {
         rx: BufReader<quinn::RecvStream>,
         seal: Option<(Sealer, Sealer)>,
     },
+    S2n {
+        tx: s2n_quic::stream::SendStream,
+        rx: BufReader<s2n_quic::stream::ReceiveStream>,
+        seal: (Sealer, Sealer),
+    },
+    #[cfg(feature = "with-quiche")]
+    Quiche {
+        tx: cloudflare::Send,
+        rx: BufReader<cloudflare::Receive>,
+        seal: (Sealer, Sealer),
+    },
     Udx {
         tx: WriteHalf<libudx::UdxAsyncStream>,
         rx: BufReader<Chain<Cursor<Vec<u8>>, ReadHalf<libudx::UdxAsyncStream>>>,
@@ -125,6 +149,9 @@ pub async fn send(c: &mut Call, msg: &[u8]) -> io::Result<()> {
             let m = seal_message(seal.as_mut().map(|s| &mut s.0), msg)?;
             tx.write_all(&m).await.map_err(io::Error::from)
         }
+        Call::S2n { tx, seal, .. } => tx.write_all(&seal_message(Some(&mut seal.0), msg)?).await,
+        #[cfg(feature = "with-quiche")]
+        Call::Quiche { tx, seal, .. } => tx.write_all(&seal_message(Some(&mut seal.0), msg)?).await,
         Call::Udx { tx, seal, .. } => {
             let m = seal_stream_message(seal, msg).map_err(|_| ErrorKind::InvalidInput)?;
             tx.write_all(&m).await
@@ -136,7 +163,7 @@ pub async fn send(c: &mut Call, msg: &[u8]) -> io::Result<()> {
 pub async fn send_last(c: &mut Call, msg: &[u8]) -> io::Result<()> {
     match c {
         Call::Tcp { id, mux, .. } => mux_write(mux, *id, true, msg).await,
-        Call::Quic { .. } | Call::Udx { .. } => {
+        _ => {
             send(c, msg).await?;
             close_send(c).await;
             Ok(())
@@ -148,6 +175,9 @@ pub async fn close_send(c: &mut Call) {
     match c {
         Call::Tcp { id, mux, .. } => mux_write(mux, *id, true, &[]).await.unwrap_or(()),
         Call::Quic { tx, .. } => tx.finish().unwrap_or(()),
+        Call::S2n { tx, .. } => tx.finish().unwrap_or(()),
+        #[cfg(feature = "with-quiche")]
+        Call::Quiche { tx, .. } => cloudflare::finish(tx),
         Call::Udx { tx, .. } => udx::close_send(tx).await,
     }
 }
@@ -165,20 +195,27 @@ pub async fn recv(c: &mut Call) -> io::Result<Option<Vec<u8>>> {
             }
             None => Err(ErrorKind::ConnectionReset.into()),
         },
-        Call::Quic { rx, seal, .. } => {
-            use tokio::io::AsyncBufReadExt;
-            if rx.fill_buf().await?.is_empty() {
-                return Ok(None);
-            }
-            let m = read_frame(rx)
-                .await
-                .map_err(|_| ErrorKind::ConnectionReset)?;
-            open_message(seal.as_mut().map(|s| &mut s.1), m).map(Some)
-        }
+        Call::Quic { rx, seal, .. } => read_sealed(rx, seal.as_mut().map(|s| &mut s.1)).await,
+        Call::S2n { rx, seal, .. } => read_sealed(rx, Some(&mut seal.1)).await,
+        #[cfg(feature = "with-quiche")]
+        Call::Quiche { rx, seal, .. } => read_sealed(rx, Some(&mut seal.1)).await,
         Call::Udx { rx, open, .. } => read_stream_message(rx, open)
             .await
             .map_err(|_| ErrorKind::ConnectionReset.into()),
     }
+}
+
+async fn read_sealed<R: AsyncBufRead + Unpin>(
+    rx: &mut R,
+    seal: Option<&mut Sealer>,
+) -> io::Result<Option<Vec<u8>>> {
+    if rx.fill_buf().await?.is_empty() {
+        return Ok(None);
+    }
+    let m = read_frame(rx)
+        .await
+        .map_err(|_| ErrorKind::ConnectionReset)?;
+    open_message(seal, m).map(Some)
 }
 
 /// All calls of a TCP connection in one Noise session; message = id (4) ‖ end (1) ‖ data.
@@ -252,6 +289,17 @@ pub enum Link {
         keys: Option<Keys>,
         _control: Box<SecureConn>,
     },
+    /// The control stream stays open here as well.
+    S2n {
+        s2n: Arc<S2n>,
+        _control: Box<SecureConn>,
+    },
+    #[cfg(feature = "with-quiche")]
+    Quiche {
+        q: Arc<Quiche>,
+        keys: Keys,
+        _control: Box<SecureConn>,
+    },
     /// `raw`: packets outside UDX.
     Udx {
         udx: Arc<Udx>,
@@ -262,9 +310,7 @@ pub enum Link {
 
 fn quic_call(keys: &Option<Keys>, (tx, rx): (quinn::SendStream, quinn::RecvStream)) -> Call {
     let id = VarInt::from(tx.id()).into_inner();
-    let seal = keys
-        .as_ref()
-        .map(|(s, r)| (stream_sealer(s, id), stream_sealer(r, id)));
+    let seal = keys.as_ref().map(|k| stream_sealers(k, id));
     Call::Quic {
         tx,
         rx: BufReader::with_capacity(32 << 10, rx),
@@ -276,6 +322,9 @@ pub async fn open(l: &Link) -> Result<Call, Fail> {
     Ok(match l {
         Link::Tcp(mux) => new_call(mux, mux.next.fetch_add(2, Ordering::Relaxed)).0,
         Link::Quic { conn, keys, .. } => quic_call(keys, conn.open_bi().await?),
+        Link::S2n { s2n, .. } => s2n::open(s2n).await?,
+        #[cfg(feature = "with-quiche")]
+        Link::Quiche { q, keys, .. } => cloudflare::open(q, keys).await?,
         Link::Udx { udx, .. } => udx::open(udx).await?,
     })
 }
@@ -290,6 +339,9 @@ pub async fn accept(l: &Link) -> Result<Call, Fail> {
             .await
             .ok_or_else(|| "closed".into()),
         Link::Quic { conn, keys, .. } => Ok(quic_call(keys, conn.accept_bi().await?)),
+        Link::S2n { s2n, .. } => s2n::accept(s2n).await,
+        #[cfg(feature = "with-quiche")]
+        Link::Quiche { q, keys, .. } => cloudflare::accept(q, keys).await,
         Link::Udx { .. } => Err("a server gets its calls from udx::listen".into()),
     }
 }
@@ -298,6 +350,9 @@ pub async fn close(l: &Link) {
     match l {
         Link::Tcp(mux) => mux.out.lock().await.0.shutdown().await.unwrap_or(()),
         Link::Quic { conn, .. } => conn.close(0u32.into(), b""),
+        Link::S2n { s2n, .. } => s2n::close(s2n).await,
+        #[cfg(feature = "with-quiche")]
+        Link::Quiche { q, .. } => cloudflare::close(q).await,
         Link::Udx { control, .. } => udx::close(&mut *control.lock().await).await,
     }
 }
@@ -390,8 +445,21 @@ pub fn tcp_link(c: SecureConn) -> Link {
     Link::Tcp(mux)
 }
 
-/// Runs the handshake on the control stream, bound to this TLS session, and the confirmation of
-/// the keys: the responder first, right behind HELLO_R, then the initiator (QU4b).
+/// The confirmation of the keys: the responder first, right behind HELLO_R, then the initiator (QU4b).
+pub async fn confirm(control: &mut SecureConn, initiator: bool) -> Result<(), Fail> {
+    if !initiator {
+        transport::send(control, EMPTY_PAD).await?;
+    }
+    if transport::recv(control).await? != EMPTY_PAD {
+        return Err("no confirmation of the keys".into());
+    }
+    if initiator {
+        transport::send(control, EMPTY_PAD).await?;
+    }
+    Ok(())
+}
+
+/// Runs the handshake on the control stream, bound to this TLS session, and the confirmation.
 pub async fn quic_link(conn: Connection, profile: Profile, initiator: bool) -> Result<Link, Fail> {
     let mut binding = [0; 32];
     conn.export_keying_material(&mut binding, EKM_LABEL, b"")
@@ -412,15 +480,7 @@ pub async fn quic_link(conn: Connection, profile: Profile, initiator: bool) -> R
         initiator,
     )
     .await?;
-    if !initiator {
-        transport::send(&mut control, EMPTY_PAD).await?;
-    }
-    if transport::recv(&mut control).await? != EMPTY_PAD {
-        return Err("no confirmation of the keys".into());
-    }
-    if initiator {
-        transport::send(&mut control, EMPTY_PAD).await?;
-    }
+    confirm(&mut control, initiator).await?;
     let keys = twice.then(|| directions(&control));
     Ok(Link::Quic {
         conn,
@@ -458,7 +518,7 @@ pub fn endpoint(addr: SocketAddr, server: Option<Profile>, bbr: bool) -> Result<
         Some(p) => {
             let tls = QuicServerConfig::try_from(tls::server_config(p, &[ALPN_ONCE, ALPN_TWICE]))?;
             let mut c = quinn::ServerConfig::with_crypto(Arc::new(tls));
-            c.transport_config(quic_transport(1, bbr));
+            c.transport_config(quic_transport(4, bbr));
             Some(c)
         }
         None => None,
@@ -479,6 +539,13 @@ pub async fn dial(e: &Endpoint, o: &Options) -> Result<Link, Fail> {
         return Ok(tcp_link(
             handshake(Box::new(s), o.profile, &[], true).await?,
         ));
+    }
+    if let "s2n" | "s2nb" = o.transport.as_str() {
+        return s2n::dial(o.addr, o.profile, o.transport == "s2nb", o.window).await;
+    }
+    #[cfg(feature = "with-quiche")]
+    if let "quiche" | "quicheb" = o.transport.as_str() {
+        return cloudflare::dial(o.addr, o.profile, o.transport == "quicheb", o.window).await;
     }
     if o.transport.starts_with("udx") {
         return udx::dial(o.addr, o.profile, o.transport == "udx1").await;

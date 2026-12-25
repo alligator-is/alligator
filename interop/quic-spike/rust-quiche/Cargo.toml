@@ -1,0 +1,44 @@
+# The program of ../rust with quiche as well (PLANUNG QU5). quiche 0.30.2 wants a libc before 0.2.190,
+# getrandom 0.4.4 of the library one from there on. So ../run.ts builds this against a copy of the
+# library in `library/` that takes an older getrandom; it cannot be built outside of that container.
+[workspace]
+
+# as in the workspace of the repository, for the copy of the library
+[workspace.package]
+license = "MIT OR Apache-2.0"
+repository = "https://github.com/alligator-is/alligator"
+homepage = "https://alligator.is"
+# the oldest Rust the dependencies allow (ml-kem, aes, keccak)
+rust-version = "1.89"
+
+[package]
+name = "quic-spike"
+version = "0.0.0"
+edition = "2024"
+publish = false
+license = "MIT OR Apache-2.0"
+
+[[bin]]
+name = "quic-spike"
+path = "../rust/src/main.rs"
+
+[features]
+default = ["with-quiche"]
+with-quiche = []
+
+[dependencies]
+alligator-is = { path = "library" }
+blake2 = "0.11.0"
+boring = "=5.7.2"
+chacha20poly1305 = { version = "0.11.0", default-features = false, features = ["alloc"] }
+getrandom = "0.4.2"
+libudx = "=1.8.3"
+ml-kem = "0.3.8"
+quiche = "=0.30.2"
+quinn = { version = "=0.11.12", default-features = false, features = ["runtime-tokio", "rustls-ring"] }
+ring = "0.17"
+rustls = { version = "0.23", default-features = false, features = ["ring", "std"] }
+s2n-quic = { version = "=1.94.0", default-features = false, features = ["provider-address-token-default", "provider-tls-rustls"] }
+serde_json = "1.0.157"
+sha2 = "0.11.3"
+tokio = { version = "1.54.2", features = ["net", "io-util", "time", "rt-multi-thread", "macros", "sync"] }

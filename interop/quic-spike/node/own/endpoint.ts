@@ -90,7 +90,10 @@ export async function dialOwn(host: string, port: number, profile: Profile, sett
 	let socket = await connectUdp(host, port);
 	const own = randomBytes(CID);
 	let last: Buffer = Buffer.alloc(0);
-	const transmit = (p: Buffer) => socket.send((last = p));
+	const transmit = (p: Buffer) => {
+		if (p[0] === DATA) last = p;
+		socket.send(p);
+	};
 	let c: Conn | undefined;
 	let timer: NodeJS.Timeout | undefined;
 	const h = { mine: [] as Buffer[], known: 0, reply: noParts(), proof: Buffer.alloc(PROOF), cid: Buffer.alloc(0), wait: FIRST_WAIT_MS, sentAt: 0, sentOnce: true, rtt: undefined as number | undefined };

@@ -160,12 +160,14 @@ async fn bench_down(o: &Options, l: &Arc<Link>) -> Result<Value, Fail> {
             Ok::<_, Fail>(())
         });
     }
-    while let Some(r) = tasks.join_next().await {
+    // s2n-quic takes 4 MB for each stream before it says stop: with much loss that is a minute
+    let end = start + Duration::from_secs_f64(o.seconds + 10.0);
+    while let Ok(Some(r)) = tokio::time::timeout_at(end.into(), tasks.join_next()).await {
         r??;
     }
-    Ok(
-        json!({"mbit": total.load(Ordering::Relaxed) as f64 * 8.0 / 1e6 / start.elapsed().as_secs_f64()}),
-    )
+    let (bytes, took) = (total.load(Ordering::Relaxed), start.elapsed());
+    // more than `mbit` for the seconds: what the other side has buffered still comes
+    Ok(json!({"mbit": bytes as f64 * 8.0 / 1e6 / took.as_secs_f64(), "bytes": bytes}))
 }
 
 /// The way of an item from the server to here; both run on the same computer.

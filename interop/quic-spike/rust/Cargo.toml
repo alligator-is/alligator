@@ -9,6 +9,10 @@ edition = "2024"
 publish = false
 license = "MIT OR Apache-2.0"
 
+# quiche does not fit next to the library: see ../rust-quiche
+[lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(feature, values("with-quiche"))'] }
+
 [dependencies]
 alligator-is = { path = "../../../rust" }
 blake2 = "0.11.0"
@@ -19,6 +23,7 @@ ml-kem = "0.3.8"
 quinn = { version = "=0.11.12", default-features = false, features = ["runtime-tokio", "rustls-ring"] }
 ring = "0.17"
 rustls = { version = "0.23", default-features = false, features = ["ring", "std"] }
+s2n-quic = { version = "=1.94.0", default-features = false, features = ["provider-address-token-default", "provider-tls-rustls"] }
 serde_json = "1.0.157"
 sha2 = "0.11.3"
 tokio = { version = "1.54.2", features = ["net", "io-util", "time", "rt-multi-thread", "macros", "sync"] }

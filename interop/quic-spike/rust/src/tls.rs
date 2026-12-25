@@ -124,7 +124,7 @@ fn der(tag: u8, content: &[u8]) -> Vec<u8> {
 }
 
 /// A self-signed certificate: ECDSA P-256, serial number 1, no name, fixed dates.
-fn certificate() -> (CertificateDer<'static>, PrivatePkcs8KeyDer<'static>) {
+pub fn certificate() -> (CertificateDer<'static>, PrivatePkcs8KeyDer<'static>) {
     const ECDSA_SHA256: &[u8] = &[
         0x30, 0x0a, 0x06, 0x08, 0x2a, 0x86, 0x48, 0xce, 0x3d, 0x04, 0x03, 0x02,
     ];

@@ -6042,7 +6042,8 @@ sind Sicherheitsmeldungen bei OSV, jede einmal gezählt.
   beide schon da sind. Im Versuch spielt das mit `quic-go` in beide Richtungen zusammen (etwa 80 Zeilen).
 - **Zertifikat in Rust:** `rustls` erzeugt keines. Statt eines Pakets (`rcgen`) genügt eine feste kleine DER-Vorlage, die
   `ring` signiert (im Versuch etwa 40 Zeilen, `crypto/tls` nimmt es an). Go kann es mit `crypto/x509`.
-- **Kein Paket ist aufgenommen.** `quinn` und `quic-go` hat der Nutzer am 2026-12-25 nur für den Versuch erlaubt.
+- **Kein Paket ist aufgenommen.** `quinn` und `quic-go` hat der Nutzer am 2026-12-25 nur für den Versuch erlaubt, ebenso
+  `s2n-quic` und `quiche` für den Vergleich in QU5.
 
 #### Versuch
 
@@ -6396,6 +6397,7 @@ im Median zwei Drittel kürzer, Daten laufen mit 90 statt 7 Mbit/s. Ohne Verlust
   könnte es, wenn das Betriebssystem es anbietet (hier nicht, also nicht gemessen). Vorsicht beim Lesen: Im Versuch gehen Pakete zufällig
   verloren, das ist der günstigste Fall für BBR. Wie es sich auf einer vollen Leitung neben anderen verhält, ist nicht gemessen.
   Vorschlag: QU4.3 beginnt mit CUBIC, und QU4.7 misst, ob Rust BBR anbieten soll.
+  **Nachgemessen in QU5:** Auf einer vollen Leitung verdrängt das BBR von `quinn` TCP fast ganz, das von `s2n-quic` nicht.
 - **Schlüssel je Stream (QU4.2):** passen unverändert auch hier. Bestätigt ist damit, dass sie nicht an QUIC hängen.
 - **Wieder ansehen** lohnt sich erst, wenn es `libudx` auch für Go gibt, es den Absender prüft und `udx-native` ein Programm
   für Alpine mitbringt.
@@ -6406,6 +6408,8 @@ Der Nutzer will über UDP etwas wie QUIC, weil TCP bei Verlust langsam ist. Nach
 keines, und in Node.js fehlt QUIC. Ein eigenes Protokoll wäre in allen drei Sprachen gleich, ohne TLS und ohne fertigen C-Code.
 Gebaut wird **nur ein Versuch in TypeScript**, in `interop/quic-spike/node/own/`, ohne neue Pakete. Über einen Einbau, und ob er
 QUIC ersetzt, ist nichts entschieden. Darum wartet QU4.3 auf dieses Ergebnis.
+
+**Stand 2026-12-26:** Versuch fertig, Ergebnis und Empfehlung unten. Der Nutzer entscheidet.
 
 #### Entwurf
 
@@ -6472,6 +6476,215 @@ weitere Einstellung in dasselbe Protokoll, nach der Beschreibung des Projekts. *
 KCPs Regeln, ganz oder nur das frühe Wiederholen, empfehle ich nur, wenn sie das p99 der Aufrufe bei Verlust gegenüber BBR allein um
 mindestens ein Fünftel senken, dabei höchstens 10 % mehr Bytes senden und Punkt 3 (volle Leitung) erfüllen. Punkt 1 gilt auch im
 schwankenden Netz. Nach einem Wechsel der Adresse geht der nächste Aufruf in höchstens 1 s durch.
+
+#### Ergänzung: `s2n-quic` und `quiche` (Wunsch des Nutzers, 2026-12-25)
+
+Beide Pakete hat der Nutzer nur für diesen Versuch erlaubt. Sie laufen im Programm in Rust neben `quinn`, jedes mit CUBIC und mit seinem
+BBR, alle mit Noise in jedem Stream (QU4d) und denselben Fenstern. Die Bedingungen oben gelten unverändert auch für sie.
+
+| | `quinn` 0.11.12 | `s2n-quic` 1.94.0 | `quiche` 0.30.2 |
+|---|---|---|---|
+| BBR | Version 1, laut Projekt „experimental“ | Version 2, nach einem Entwurf der IETF | Version 2, aus dem QUIC von Chromium |
+| Eigener Code dafür | im Versuch zu QU4 enthalten | 162 Zeilen | 569 Zeilen: `quiche` rechnet nur, Socket, Timer und wartende Streams muss man selbst schreiben |
+| Verschlüsselung | `ring` | AWS-LC (C, über `aws-lc-rs`) | BoringSSL (C++); braucht zum Bauen CMake, einen C++-Compiler, `libclang`, `patch` und `git` |
+| Größe des Programms im Versuch | 5,1 MB mit TCP und UDX | 3,9 MB dazu | 2,7 MB dazu |
+| Kleinstes Rust | 1.85 | **1.95**, wir versprechen 1.89 | 1.88 |
+| Neben unserer Bibliothek | ja | ja | **nein:** verlangt `libc` vor 0.2.190, unser `getrandom` und `socket2` eines ab 0.2.190. Der Versuch baut darum gegen eine Kopie der Bibliothek mit älteren Paketen. |
+
+BoringSSL lässt sich in Alpine bauen; der erste Bau samt AWS-LC dauert mit zwei Prozessen etwa zehn Minuten.
+
+#### Ergebnis (2026-12-26)
+
+**Empfehlung: das eigene Protokoll nicht einbauen, sondern bei QUIC bleiben, in Rust aber mit `s2n-quic` und seinem BBR statt mit
+`quinn`.** Das eigene Protokoll verfehlt die Punkte 2 und 3. `s2n-quic` verfehlt nur Werte, die auch das eigene nicht schafft
+(vertauschte Pakete und den Median in Schüben), und braucht für einen einzelnen Aufruf ohne Laufzeit dreimal so lang wie TCP. Entscheiden muss der Nutzer.
+
+**Was der Versuch zeigt**
+
+- **BBR hilft bei Verlust, aber es kommt darauf an, welches.** Bei 1 % Verlust schafft ein Stream mit CUBIC 5 bis 14 Mbit/s, über TCP
+  wie über QUIC. Mit BBR sind es im eigenen Protokoll 300 bis 340, in `s2n-quic` 510 bis 530 und in `quinn` 620 bis 630, in `quiche` nur
+  60 bis 120. 64 Aufrufe zugleich dauern mit BBR im Median 20 ms, mit CUBIC 55 bis 102.
+- **Das BBR von `quinn` darf man nicht einschalten.** Es ist Version 1 und beachtet Verlust nicht. Darum ist es bei 5 % Verlust am
+  schnellsten, verliert aber auf einer Leitung mit kleinem Puffer jedes zweite Paket und lässt TCP daneben 0,2 von 50 Mbit/s. Im großen
+  Puffer geschah das über eine Minute in einem von zwei Läufen auch. Einen besseren Regler kann man in `quinn` auch nicht einfach
+  einhängen: Er darf dort nur das Fenster bestimmen, nicht das Tempo. BBR braucht beides.
+- **`s2n-quic` ist bei Verlust schnell und auf der vollen Leitung anständig:** im kleinen Puffer höchstens 0,5 % Verlust, im großen 28
+  ms Warteschlange statt 166, neben TCP 15 bis 28 Mbit/s, und zwei teilen gerecht. Es braucht auch am wenigsten Prozessorzeit der drei
+  Pakete. Bei 5 % Verlust sinken die Daten auf 31 bis 45 Mbit/s: BBR ab Version 2 bremst, wenn mehr als 2 % verloren gehen. Das eigene
+  tut es auch.
+- **Das eigene Protokoll ist in Node.js bei Verlust fast so gut**, und auch die Leitung teilt es ordentlich, nur neben TCP im großen
+  Puffer bekommt es in den ersten 20 s zu wenig. Außer dem verworfenen UDX ist es der einzige gemessene Weg, der den Gewinn auch Node.js
+  gäbe.
+- **Ohne Verlust ist TCP in Node.js klar schneller** bei großen Daten. `node:dgram` übergibt jedes Paket einzeln, das kostet mehr als
+  das Verschlüsseln. Kleine Aufrufe sind gleich schnell. In Go und Rust gälte diese Grenze nicht.
+- **Schwäche aller drei Pakete:** Überholt eines von 20 Paketen die anderen um 3 ms, bricht der Durchsatz auf 3 bis 44 Mbit/s ein, bei
+  TCP und dem eigenen Protokoll nicht. Diese beiden merken sich, dass ein Paket nur verspätet war; RFC 9002 stellt das frei. `quiche`
+  hat dafür einen Schalter, er war hier aus.
+- **KCPs Regeln lohnen sich nicht** (unten).
+
+**Was QUIC trotzdem nicht löst:** Das Tempo bestimmt, wer sendet. `quic-go` hat kein BBR und keine Stelle, an der man eines einhängen
+könnte (der Wunsch danach ist dort seit 2017 offen), und in Node.js fehlt QUIC. Den Gewinn bei großen Daten hat also nur, wer von einem
+Knoten in Rust empfängt. Bei einzelnen Aufrufen hilft auch CUBIC über QUIC, weil ein verlorenes Paket schneller wiederholt wird. Das
+eigene Protokoll gäbe den Gewinn in allen drei Sprachen, kostet dafür den Code und die Prüfung, die unten stehen.
+
+**Vor QU4.3 zu entscheiden oder zu klären, wenn es `s2n-quic` wird:**
+
+1. Wer die Bibliothek in Rust baut, braucht Rust 1.95 statt 1.89 und einen C-Compiler, je nach System auch CMake.
+2. Der gemeinsame Port mit der DHT (QU4h) und Datagramme (QU3) gehen nur über Schnittstellen, die das Projekt „unstable“ nennt.
+3. Ob es den Regler so lässt, wissen wir nicht: Die README nennt nur CUBIC, die Dokumentation beide, ohne Einschränkung bei BBR.
+
+Zweite Wahl wäre `noq` 1.7.0, die Abspaltung von `quinn`. Es hat ein BBR Version 3, nennt es aber „experimental“; hier ist es nicht
+gemessen. Für `quinn` gibt es dazu einen offenen Vorschlag (Nr. 2481).
+
+#### Die festgelegten Punkte
+
+| Punkt | Eigenes Protokoll | `s2n-quic` mit BBR |
+|---|---|---|
+| 1, Verlust 1 % und 5 % | erfüllt, bis auf einen Durchgang, in dem bei 1 % das p99 von TCP nur 22 ms war | ebenso |
+| 1, Schübe und schwankendes Netz | p99 in Schüben erfüllt, im schwankenden Netz etwa wie TCP; Median 18 bis 23 ms statt höchstens 14 bis 20: verfehlt | ebenso, p99 bei 200 Aufrufen je Sekunde klar unter TCP; Median 18 bis 20 ms: verfehlt |
+| 1, kein Aufruf über 1 s | erfüllt | erfüllt |
+| 1, vertauschte Pakete | **verfehlt:** 5 bis 14 von 360 bis 430 Mbit/s. Mit 3 ms Vorsprung bleiben über 90 %. | **verfehlt**, 3 Mbit/s, auch mit 3 ms Vorsprung nur 10 |
+| 2, Daten bei 20 ms | **verfehlt:** 360 bis 430 Mbit/s, nötig wären 595 | erfüllt, mehr als TCP in Rust |
+| 2, ein Aufruf ohne Laufzeit | erfüllt, an der Grenze | **verfehlt:** 0,16 ms, TCP in Rust 0,05 |
+| 2, Prozessorzeit | erfüllt, 2,4-mal TCP | erfüllt, 1,6-mal TCP in Rust |
+| 3, volle Leitung | **verfehlt** in einem Fall: neben TCP im großen Puffer 5 bis 10 Mbit/s in den ersten 20 s; über 60 s sind es 20 bis 29 | erfüllt |
+| 4, fremde Pakete | erfüllt | hier nicht geprüft |
+| 5, Größe | erfüllt, 2026 Zeilen | – |
+
+#### Messwerte
+
+Alles in einem Container ohne Netz, Profil `pq`, 20 ms Laufzeit. TCP und das eigene Protokoll haben vier Durchgänge, die übrigen zwei,
+in Schüben alle drei, je mit drei Läufen (Median). Ein Bereich zeigt den kleinsten und den größten Durchgang. Zeiten in ms, Daten in
+Mbit/s mit einem Stream. „Einer“ ist das p99 eines Aufrufs nach dem anderen, „64 zugleich“ Median und p99. Von hier aus lief nebenher
+kein Bau; die üblichen Dienste des Rechners liefen weiter. Jedes Node.js-Programm meldet, wenn es länger als 0,4 s stillstand; in den
+Fällen mit Verlust kam das nicht vor.
+
+**Verlust, zufällig**
+
+| | 1 %: einer | 64 zugleich | Daten | 5 %: einer | 64 zugleich | Daten |
+|---|---|---|---|---|---|---|
+| TCP, Node.js | 22–249 | 73–95 / 142–233 | 7,3–9,5 | 256–703 | 245–283 / 429–735 | 2,0–2,8 |
+| **eigenes, BBR** | 50–51 | 21 / 46–47 | 303–341 | 53–71 | 30–42 / 100–189 | 27–118 |
+| TCP, Rust | 31–249 | 82–102 / 169–205 | 6,1–8,1 | 260–479 | 241–265 / 438–600 | 2,0–2,4 |
+| `quinn`, CUBIC | 22–88 | 70–81 / 192–245 | 8,2–8,9 | 101–180 | 178–184 / 510–565 | 3,0–3,1 |
+| `quinn`, BBR | 88 | 20 / 41 | 622–633 | 154–156 | 20 / 45 | 451–456 |
+| `s2n-quic`, CUBIC | 87 | 55–82 / 145–241 | 5,2–6,8 | 120–170 | 192–227 / 429–471 | 1,9–2,1 |
+| **`s2n-quic`, BBR** | 87–88 | 20 / 43 | 513–531 | 97–172 | 26–27 / 64–68 | 31–45 |
+| `quiche`, CUBIC | 22–68 | 61–62 / 126–144 | 9,6–14 | 115–147 | 182–185 / 492–517 | 3,3–3,6 |
+| `quiche`, BBR | 48–68 | 20 / 43 | 63–124 | 94–142 | 20 / 62–63 | 17–26 |
+
+**Verlust in Schüben** (im Mittel 10 Pakete hintereinander, 1 % aller) **und schwankendes Netz** (einem WLAN ähnlich, aber ein Netz im
+Container, kein echtes WLAN):
+
+| | Schübe: einer | 64 zugleich | Daten | schwankend: einer | 200/s | 64 zugleich | Daten |
+|---|---|---|---|---|---|---|---|
+| TCP, Node.js | 248–249 | 22–40 / 62–308 | 25–29 | 61–240 | 410–750 | 28–32 / 807–849 | 18–25 |
+| **eigenes, BBR** | 50–51 | 21 / 47–61 | 294–375 | 61–71 | 414–446 | 18–23 / 79–98 | 56–61 |
+| TCP, Rust | 23–246 | 21–39 / 83–113 | 18–50 | 58–65 | 392–617 | 28–31 / 357–805 | 16–20 |
+| `quinn`, CUBIC | 88 | 28–41 / 79–132 | 24–30 | 78 | 671–724 | 24–27 / 181–196 | 27–32 |
+| `quinn`, BBR | 88 | 20 / 41 | 720–746 | 61–130 | 342 | 18 / 70–72 | 83–85 |
+| `s2n-quic`, CUBIC | 87–88 | 22–36 / 61–83 | 24–40 | 78–100 | 400–415 | 24–25 / 105–112 | 23–27 |
+| **`s2n-quic`, BBR** | 87–88 | 20 / 44–47 | 661–770 | 61–70 | 339 | 18 / 75–82 | 60–69 |
+| `quiche`, CUBIC | 68 | 37–40 / 82–106 | 57–115 | 70–94 | 456–469 | 32–34 / 344–352 | 31–33 |
+| `quiche`, BBR | 68 | 20 / 43–48 | 166–204 | 62–66 | 398–400 | 40–50 / 398–417 | 28–29 |
+
+**Ohne Verlust, und mit Paketen, die andere überholen** (Prozessor in s je GB, senden / empfangen):
+
+| | Aufruf ohne Laufzeit | Daten ohne Laufzeit | Daten bei 20 ms | Prozessor | 3 ms überholt | ganz überholt |
+|---|---|---|---|---|---|---|
+| TCP, Node.js | 0,07–0,08 | 1 748–1 858 | 791–800 | 4,7–5,1 / 5,3–5,6 | 820–875 | 20–177 |
+| **eigenes, BBR** | 0,12–0,15 | 652–687 | 360–430 | 10,7–11,4 / 13,2–14,1 | 383–391 | 5,1–14 |
+| TCP, Rust | 0,05 | 3 404–3 536 | 844–862 | 2,3–2,4 / 2,1 | 626–990 | 18–88 |
+| `quinn`, CUBIC | 0,10–0,11 | 2 467–2 599 | 464–902 | 5,2–5,3 / 3,0–3,1 | 4,3–4,7 | 3,4–3,5 |
+| `quinn`, BBR | 0,11 | 2 295–2 334 | 1 076–1 161 | 5,3 / 3,0 | 43–44 | 5,0–5,1 |
+| `s2n-quic`, CUBIC | 0,16 | 3 806–3 813 | 810–898 | 3,6–3,7 / 3,3 | 3,3–3,4 | 5,1–5,2 |
+| **`s2n-quic`, BBR** | 0,15–0,16 | 3 604–3 772 | 1 132–1 135 | 3,7–3,9 / 3,3–3,5 | 9,8–10 | 3,3–3,4 |
+| `quiche`, CUBIC | 0,16–0,17 | 2 641–2 680 | 278–281 | 5,3–5,4 / 5,1 | 18–23 | 10–11 |
+| `quiche`, BBR | 0,16–0,17 | 2 618–2 691 | 557–582 | 5,3–5,5 / 4,7–4,8 | 34 | 2,0–2,6 |
+
+**Volle Leitung**, 50 Mbit/s, kleiner Puffer 10 ms, großer 200 ms. „Neben TCP“: links die gemessene Verbindung, rechts TCP mit CUBIC:
+
+| | klein, allein: Verlust % | klein, neben TCP | groß, allein: Wartezeit | groß, neben TCP, 20 s | 60 s | zwei gleiche, klein | zwei gleiche, groß |
+|---|---|---|---|---|---|---|---|
+| TCP, Node.js | 0,0–0,1 | 19–31 / 17–22 | 136–166 | 20–36 / 12–28 | 16–22 / 26–32 | 21–22 / 24–27 | 20–33 / 15–28 |
+| **eigenes, BBR** | 0,3–0,4 | 24–31 / 14–21 | 7–8 | 5,3–10 / 37–41 | 20–29 / 18–27 | 22–24 / 22–25 | 19–23 / 24–28 |
+| TCP, Rust | 0,0–0,1 | 21–27 / 17–25 | 166–167 | 34–39 / 8,4–12 | 31–33 / 14–17 | 19–26 / 22–25 | 16–33 / 14–32 |
+| `quinn`, CUBIC | 0,2–0,3 | 22–24 / 24–26 | 117–167 | 38–42 / 5,3–9,2 | 35–36 / 11–13 | 21–25 / 22–27 | 24–25 / 23 |
+| `quinn`, BBR | 52,6–52,9 | 47 / 0,2 | 55 | 21–25 / 24–27 | 34–47 / 0,2–14 | 15–25 / 22–33 | 23–25 / 22–25 |
+| `s2n-quic`, CUBIC | 0,1–0,2 | 23 / 24–25 | 116–122 | 20–22 / 26–28 | 20–24 / 23–28 | 26–28 / 18–20 | 22–25 / 21–25 |
+| **`s2n-quic`, BBR** | 0,3–0,5 | 28 / 18–19 | 27–28 | 19–21 / 26–29 | 15–19 / 28–33 | 19–21 / 25–26 | 24–28 / 19–22 |
+| `quiche`, CUBIC | 1,7–2,0 | 40–42 / 4,0–6,8 | 183–186 | 46 / 0,5 | 42 / 4,9–5,2 | 28–36 / 10–18 | 9,6–34 / 13–37 |
+| `quiche`, BBR | 0,1 | 18–19 / 28–29 | 0 | 9,2–12 / 36–39 | 10–13 / 35–37 | 22 / 20–21 | 22 / 23 |
+
+- **Verbindung bis zur ersten Antwort** (`pq`, 20 ms): eigenes 55 bis 60 ms, TCP 76, QUIC mit allen drei Paketen etwa 65 (nur je fünf
+  Verbindungen). Bei 5 % Verlust braucht das eigene 57 und TCP 80 ms; die langsamsten 5 von 100 liegen über 150 bis 280 und 1330 ms. Es
+  spart einen Umlauf, kostet aber 8220 statt 5630 Byte, weil die Pakete des Anrufers aufgefüllt sind.
+- **Speicher je offener Verbindung** in Node.js, nach dem Aufräumen: eigenes 24 bis 28 KB, TCP 9 bis 11 KB.
+- **Fremde Pakete, eigenes Protokoll:** Je dreimal 100 000 gefälschte, wiederholte und begonnene Verbindungen. Der Speicher wächst beim
+  ersten Mal um 3 bis 8 MB, das Programm wird dabei erst warm, danach um höchstens 0,3 MB. Zurück kommt nichts, nur auf begonnene
+  Verbindungen 9 KB für 120 MB. Die offene Verbindung läuft weiter.
+- **Neuer Port und neue Adresse** in einer offenen Verbindung des eigenen Protokolls: Der längste Aufruf dauert 53 und 193 ms statt 21,
+  keiner geht verloren.
+
+#### Was an der Messung zu beachten ist
+
+- **Fenster:** `quinn` lief zuerst mit 1 MB je Stream, das eigene Protokoll mit 4 MB. Das hielt QUIC bei etwa 350 Mbit/s fest. Die Werte
+  hier haben alle 4 MB. **In QU4 sind es noch 1 MB, wo nichts anderes steht**; die Daten mit einem Stream sind dort also zu klein.
+- **Überholen, nachträglich ergänzt:** Im festgelegten Fall überspringt eines von 20 Paketen die ganze Verzögerung. Wer das auf beiden
+  Wegen tut, ist nach 0,2 statt 20 ms zurück. BBR richtet sein Fenster nach der kürzesten Laufzeit und bricht ein. Das kann keine echte
+  Strecke; darum der zweite Fall mit 3 ms Vorsprung. Er kam dazu, **nachdem** ich das schlechte Ergebnis gesehen hatte; gewertet ist der
+  ursprüngliche.
+- **60 s neben TCP, auch nachträglich:** Nach 20 s teilt das eigene Protokoll im großen Puffer ungleich mit TCP. Auch zwei
+  TCP-Verbindungen tun das.
+- **Bedingung zu streng:** „Halb so lang wie über TCP“ ist in Schüben und im schwankenden Netz nicht erreichbar, weil der Median von TCP
+  dort unter zwei Umläufen liegt. Die Tabelle nennt es trotzdem verfehlt.
+- **Schübe treffen auch den Aufbau:** Ein Schub endet hier erst nach etwa zehn verlorenen Paketen. Eine Verbindung, die selten sendet,
+  kommt dann manchmal in 10 bis 15 s nicht zustande. Das kam mit `quinn` und mit `s2n-quic` je dreimal vor. Aus demselben Grund endete
+  einmal eine Verbindung des eigenen Protokolls, als nichts anderes über die Leitung lief. Solche Läufe sind wiederholt.
+- Ein erster Lauf mit fünf Containern zugleich ist verworfen: Programme aller Art, auch TCP, standen bis zu 10 s still. Die Werte in QU4
+  entstanden mit drei Containern zugleich und ohne diese Prüfung; für Vergleiche gelten die Werte hier.
+
+#### KCPs Regeln und andere Einstellungen des eigenen Protokolls
+
+Es sind **KCPs Regeln in unserem Protokoll, nicht das Original**. Eine Regelung reicht: BBR mit den Regeln aus RFC 9002. Je zwei
+Durchgänge, in Schüben nur einer.
+
+| | 1 %: einer | 64 zugleich | Daten | 5 %: 64 zugleich | Schübe: 64 zugleich | schwankend: 200/s | gesendet je Byte | volle Leitung, klein: Verlust % | klein, neben TCP |
+|---|---|---|---|---|---|---|---|---|---|
+| **eigenes, BBR** | 50–51 | 21 / 46–47 | 303–341 | 30–42 / 100–189 | 21 / 47–61 | 414–446 | 1,20 | 0,3–0,4 | 24–31 / 14–21 |
+| eigenes, CUBIC | 50 | 76–90 / 271–295 | 6,9–8,1 | 220–227 / 673–886 | 41 / 127 | 637–655 | 1,17 | 0,1–0,2 | 23–29 / 15–18 |
+| eigenes, BBR und frühes Wiederholen | 24–52 | 21 / 46–50 | 320–323 | 35–41 / 125–147 | 21 / 52 | 370–419 | 1,34–1,35 | 0,2–0,5 | 24–31 / 14–16 |
+| eigenes, KCP-Regeln `nc=0` | 60–62 | 151–180 / 570–630 | 3,6–4,1 | 360–390 / 1 002–1 039 | 42 / 329 | 610–634 | 1,16 | 0,4–0,6 | 5,7–8,7 / 25–28 |
+| eigenes, KCP-Regeln `nc=1` | 62 | 30–38 / 62–70 | 179 | 31–40 / 90–100 | 30 / 62 | 366–406 | 1,31 | 85,8–86,0 | 22–27 / 0,7–1,0 |
+| UDX, Node.js | 1 020 | 20 / 1 020 | 596–602 | 20 / 1 022–1 023 | 20 / 1 021 | 1 052–1 055 | 1,30–1,31 | 17,4–17,7 | 37–46 / 1,0–1,6 |
+
+- **BBR mit frühem Wiederholen** senkt das p99 fast nirgends um das verlangte Fünftel und sendet im schwankenden Netz 1,34 statt 1,20
+  Byte je Byte.
+- **`nc=1`** beachtet die Leitung nicht: Im kleinen Puffer gehen 86 % verloren, es sendet etwa das Siebenfache und lässt TCP daneben 1
+  Mbit/s. Das Fenster (1024 Pakete) überlässt KCP dem Anwender; ein passendes müsste die Leitung kennen, und genau das tut BBR.
+- **`nc=0`** ist bei Verlust langsamer als TCP, weil jedes verlorene Paket das Fenster schrumpfen lässt.
+- **Der Takt von 10 ms** kostet jeden Aufruf etwa 10 ms, ohne Laufzeit ist er damit hundertmal so lang wie über TCP.
+- **CUBIC** hilft im eigenen Protokoll einzelnen Aufrufen (p99 50 statt 248 ms), bei vielen zugleich und bei Daten kaum.
+- **UDX** wartet nach einem verlorenen Paket oft eine Sekunde, wie schon in QU4. In Schüben mit acht Streams blieb es mehrmals
+  ganz stehen.
+
+#### Was ein Einbau des eigenen Protokolls hieße
+
+| | |
+|---|---|
+| Größe in TypeScript | 2026 Zeilen ohne Tests und nur mit BBR (etwa 1650 ohne Leerzeilen und Kommentare), dazu etwa 540 Zeilen Tests und Simulation |
+| Go und Rust, grob geschätzt | Go 2200 bis 2600, Rust 2500 bis 3000 Zeilen, je etwa 1000 Zeilen Tests. Dazu gemeinsame Testvektoren und Prüfungen über alle drei Sprachen. |
+| Kommt noch dazu | Neuer Schlüssel in einer langen Verbindung, Abbruch einzelner Streams, Neustart der Gegenseite, ECN, größere Pakete. Und wie bei QUIC: Adressen, Schalter, Wettlauf mit TCP, Hole Punching (QU4.3 bis QU4.7). |
+| Von außen zu prüfen | Schlüssel je Richtung und Verdecken des Zählers; Cookie, dreifache Grenze und Grenze halber Verbindungen; Lesen fremder Pakete und Frames; Wechsel der Adresse; Verlust und BBR neben fremdem Verkehr. |
+| Dauernde Pflege | BBR ist noch kein RFC, Änderungen am Entwurf muss man in drei Sprachen nachziehen. Bei QUIC pflegen das andere, dafür kommen dort Sicherheitsmeldungen, die man schnell einspielen muss. |
+
+**Hole Punching:** Nichts spricht dagegen. Lauschen und Wählen müssten sich dafür einen Socket teilen, was der Versuch noch nicht tut.
+
+**Der Hauptgrund gegen den Einbau:** Vor der Beta sollen Biscuit, das Post-Quantum-Profil und der Noise-Code von außen geprüft werden.
+Ein eigener Transport käme mit dem empfindlichsten Teil dazu, dem Lesen von Paketen, die jeder schicken kann, und das in drei Sprachen.
+
+Starten: `node interop/quic-spike/run.ts own [check|loss|speed|wlan|full|long]`, nur QUIC mit TCP und dem eigenen Protokoll: `own quic
+…`.
 
 ### QU2 Eigener UDP-Kanal für Spiele und Live-Daten (Idee, 2026-12-24, Ausweg zu QU3)
 

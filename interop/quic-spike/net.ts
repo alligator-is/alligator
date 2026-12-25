@@ -33,12 +33,23 @@ export function condition(delayMs: number, percent: string): void {
 
 /** Loses packets in bursts: on average 10 in a row, 1 % of all (the model of Gilbert). */
 export const BURSTS = "loss gemodel 0.1% 10%";
-/** One packet in 20 does not wait for the delay and overtakes all that are on their way. */
+/**
+ * One packet in 20 does not wait for the delay and overtakes all that are on their way. One that does so
+ * both ways is back a hundred times faster than the others, which no real line can do.
+ */
 export const OVERTAKING = "reorder 5%";
 
 /** As `condition`, with other rules of netem. */
 export function rules(delayMs: number, more: string): void {
 	for (const dev of ["client", "server"]) inNs("router", `tc qdisc replace dev ${dev} root netem limit 100000 delay ${delayMs}ms ${more}`);
+}
+
+/** One packet in 20 is 3 ms faster than the others: 7 of the 10 ms are waited for before the router. */
+export function slightlyOvertaking(): void {
+	for (const side of ["client", "server"]) {
+		inNs(side, `tc qdisc replace dev ${side} root netem limit 100000 delay 7ms`);
+		inNs("router", `tc qdisc replace dev ${side} root netem limit 100000 delay 3ms ${OVERTAKING}`);
+	}
 }
 
 /** A slowest link towards the client: rate and buffer there, the whole round trip on the way back. */
@@ -131,7 +142,10 @@ export function many(lang: string, to: string, n: number, transport: string): Pr
 }
 
 export function client(lang: string, args: string, to = "10.2.0.2:4100", ns = "client"): Promise<Result> {
-	return ended(spawn("ip", program(ns, lang, ["client", "-connect", to, ...args.split(" ")]), { env })).then((r) => {
+	const p = spawn("ip", program(ns, lang, ["client", "-connect", to, ...args.split(" ")]), { env });
+	const timer = setTimeout(() => p.kill("SIGKILL"), 100_000); // it hangs
+	return ended(p).then((r) => {
+		clearTimeout(timer);
 		if (!r.ok) throw new Error(`${r.text} (${lang} ${args} to ${to})`);
 		return JSON.parse(r.text);
 	});

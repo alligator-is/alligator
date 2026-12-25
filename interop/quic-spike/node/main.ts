@@ -129,7 +129,8 @@ const benches: Record<string, (l: Link) => Promise<Result>> = {
 			for (let m; (m = await c.recv()); ) total += m.length;
 		};
 		await Promise.all(Array.from({ length: parallel }, one));
-		return { mbit: (total * 8) / 1e6 / ((performance.now() - start) / 1000) };
+		// more than `mbit` for the seconds: what the other side has buffered still comes
+		return { mbit: (total * 8) / 1e6 / ((performance.now() - start) / 1000), bytes: total };
 	},
 	/** The way of an item from the server to here; both run on the same computer. */
 	async items(l) {
@@ -160,6 +161,7 @@ const benches: Record<string, (l: Link) => Promise<Result>> = {
 	},
 	/** A connection for somebody else to attack: prints its numbers, then an echo every 50 ms. */
 	async hold(l) {
+		await echo(l, 200); // so that there is a packet with data to repeat
 		if (l.numbers) console.log(JSON.stringify(l.numbers));
 		const [end, all] = [performance.now() + seconds * 1000, [] as number[]];
 		while (performance.now() < end) {
@@ -210,7 +212,7 @@ function watch(): void {
 	let last = performance.now();
 	setInterval(() => {
 		const now = performance.now();
-		if (now - last > 400) console.error(`STOOD STILL ${Math.round(now - last)} ms: ${process.argv.slice(2, 8).join(" ")}`);
+		if (now - last > 400) console.error(`STOOD STILL ${Math.round(now - last)} ms: ${process.argv.slice(2, 9).join(" ")}`);
 		last = now;
 	}, 50).unref();
 }

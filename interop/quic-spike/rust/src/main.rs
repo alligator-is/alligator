@@ -1,8 +1,11 @@
 //! quic-spike is the trial for QUIC as a second transport (PLANUNG QU4), the counterpart of the
 //! program in ../go, with the same arguments (see ../go/main.go; `mitm` is only there).
 mod bench;
+#[cfg(feature = "with-quiche")]
+mod cloudflare;
 mod link;
 mod port;
+mod s2n;
 mod tls;
 mod udx;
 
@@ -34,7 +37,18 @@ async fn main() -> Result<(), Fail> {
     match args.first().map(String::as_str) {
         Some("serve") => {
             let bbr = args.iter().any(|a| a == "-bbr");
-            serve(&get("listen", "127.0.0.1:0"), profile, bbr).await
+            let addr = get("listen", "127.0.0.1:0");
+            if args.iter().any(|a| a == "-s2n") {
+                let s = s2n::listen(addr.parse()?, profile, bbr)?;
+                println!("listening {addr}");
+                s2n::serve(s, profile, serve_link).await;
+                return Ok(());
+            }
+            #[cfg(feature = "with-quiche")]
+            if args.iter().any(|a| a == "-quiche") {
+                return cloudflare::serve(addr.parse()?, profile, bbr, serve_link).await;
+            }
+            serve(&addr, profile, bbr).await
         }
         Some("client") => {
             let o = bench::Options {

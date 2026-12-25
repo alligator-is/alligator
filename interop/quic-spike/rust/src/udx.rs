@@ -253,7 +253,7 @@ where
     S: Future<Output = ()> + Send + 'static,
 {
     let mut ready = JoinSet::new();
-    let mut add = async |ready: &mut JoinSet<()>| {
+    let add = async |ready: &mut JoinSet<()>| {
         let n = udx.next.fetch_add(1, Ordering::Relaxed);
         let Ok(mut s) = numbered(&udx, n).await else {
             return;
