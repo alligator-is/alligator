@@ -23,8 +23,9 @@ import { SUPPORTED_METADATA_LEVEL } from "./hello.ts";
 import { networkKeys, type NodeKeys } from "./node-keys.ts";
 import type { HandshakeConfig } from "./noise.ts";
 import { createRevocationStore, loadRootPqKeys, revokedIds } from "./revocations.ts";
-import type { RpcConfig } from "./rpc.ts";
+import type { RpcConfig, RpcConn } from "./rpc.ts";
 import { createAddressBook } from "./addrrecord.ts";
+import { type KeyTodo, loadKeyTodo } from "./key-todo.ts";
 import { createLookup, publishableAddrs, type Lookup } from "./lookup.ts";
 import { parseMultiaddr, webSocketTarget, type WsTarget } from "./multiaddr.ts";
 import type { ProxySetting } from "./proxy.ts";
@@ -58,6 +59,12 @@ export type NodeSetup = {
 	/** `invite` from node.json and the invitation root (EL2, EL4); both null without invite. */
 	invite: InviteConfig | null;
 	inviteRoot: Root | null;
+	/** `renewals.todo`: is this node a guest in the network, and whom it excludes (2.6). */
+	keyTodo: KeyTodo;
+	/** Of a running node: an own device is lost, `reported` here or by another one; true if there is a new network key now (2.6). */
+	onLost?: (peer: Uint8Array, reported: boolean) => boolean;
+	/** Of a running node: it has accepted an invitation over this connection, and asks there for the network key (2.6). */
+	onAccepted?: (conn: RpcConn) => void;
 	/** Redemptions waiting for confirmation (EL14); the hook and the admin API share them. */
 	inviteWaiting: InviteWaiting;
 	/** Brake of `$invite` (EL11); a running node removes from it what is over (13.3). */
@@ -112,14 +119,15 @@ export function loadHeldRoot(dir: string, ref: Uint8Array): Uint8Array | undefin
 /**
  * Content of `held/<token-ref>.from` (PLANUNG IR5, IG9): the node that issued the token
  * through an invitation, when it came, the other own devices of that node (EL23) and those of
- * them reported lost (EL25).
+ * them reported lost (EL25). `key`: through this invitation the node came into the network, so it
+ * follows that node when the `appKey` is renewed (2.6).
  */
-export type HeldFrom = { peer: Uint8Array; at: number; devices?: Uint8Array[]; lost?: Uint8Array[] };
+export type HeldFrom = { peer: Uint8Array; at: number; devices?: Uint8Array[]; lost?: Uint8Array[]; key?: boolean };
 
 /**
  * Companion file `held/<token-ref>.from`: a line `<peer-id> <unix-s>`, then optionally
- * `devices <peer-id>…` and `lost <peer-id>…`, each with a line end; B renews the token there
- * (EL17, EL24).
+ * `devices <peer-id>…`, `lost <peer-id>…` and `key`, each with a line end; B renews the token
+ * there (EL17, EL24).
  */
 export function saveHeldFrom(dir: string, ref: Uint8Array, from: HeldFrom): void {
 	mkdirSync(dir, { recursive: true });
@@ -127,6 +135,7 @@ export function saveHeldFrom(dir: string, ref: Uint8Array, from: HeldFrom): void
 	let text = `${peerIdText(from.peer)} ${from.at}\n`;
 	if (from.devices?.length) text += `devices ${from.devices.map(peerIdText).join(" ")}\n`;
 	if (from.lost?.length) text += `lost ${from.lost.map(peerIdText).join(" ")}\n`;
+	if (from.key) text += "key\n";
 	writeFileSync(file + ".tmp", text, { mode: 0o600 });
 	renameSync(file + ".tmp", file);
 }
@@ -142,6 +151,7 @@ export function loadHeldFrom(dir: string, ref: Uint8Array): HeldFrom | undefined
 			const [k, ...ps] = l.split(" ");
 			if (k === "devices") from.devices = ps.map(parsePeerIdText);
 			else if (k === "lost") from.lost = ps.map(parsePeerIdText);
+			else if (k === "key") from.key = true;
 		}
 		return from;
 	} catch {
@@ -243,6 +253,7 @@ export async function nodeFromConfig(n: LoadedNode, now: () => number = Date.now
 		lookup,
 		invite: c.invite,
 		inviteRoot,
+		keyTodo: loadKeyTodo(dir),
 		inviteWaiting: createInviteWaiting(),
 		inviteBrake: createInviteBrake(),
 	};

@@ -143,15 +143,19 @@ func acceptInviteWith(ctx context.Context, dial InviteDial, n *NodeSetup, text s
 	args := []any{inv.Code}
 	var back *InviteRecord
 	fresh := false
-	if backGroups != nil && inv.Flags&InviteMutual != 0 {
-		n.mu.Lock()
-		r, isNew, err := backToken(n, inv.PeerID, backGroups, time.Now(), device)
-		n.mu.Unlock()
-		if err != nil {
-			return InviteAccepted{}, err
+	n.mu.Lock()
+	// before the own record of back: does this node come into the network through this invitation (2.6)?
+	first, err := followsInviter(n, inv.PeerID)
+	if err == nil && backGroups != nil && inv.Flags&InviteMutual != 0 {
+		var r InviteRecord
+		if r, fresh, err = backToken(n, inv.PeerID, backGroups, time.Now(), device); err == nil {
+			back = &r
+			args = append(args, []any{n.InviteRoot.ID, BundleValue(backBundle(n, r, inv.PeerID))})
 		}
-		back, fresh = &r, isNew
-		args = append(args, []any{n.InviteRoot.ID, BundleValue(backBundle(n, r, inv.PeerID))})
+	}
+	n.mu.Unlock()
+	if err != nil {
+		return InviteAccepted{}, err
 	}
 	v, err := Invoke(ctx, conn, MethodInvite, args)
 	var ce *CallError
@@ -196,7 +200,14 @@ func acceptInviteWith(ctx context.Context, dial InviteDial, n *NodeSetup, text s
 		devices = devicesArg(a[2])
 	}
 	n.mu.Lock()
-	ref, err := keepInviteToken(n, rootID, b, heldFrom{Peer: inv.PeerID, At: uint64(time.Now().Unix()), Devices: devices})
+	key := first && !followsAnother(n, inv.PeerID)
+	ref, err := keepInviteToken(n, rootID, b, heldFrom{Peer: inv.PeerID, At: uint64(time.Now().Unix()), Devices: devices, Key: key})
+	if err == nil {
+		if key && (!device || inv.Flags&InviteGuest != 0) {
+			n.KeyTodo.Guest = true
+		}
+		err = SaveKeyTodo(filepath.Dir(n.Path), n.KeyTodo)
+	}
 	if err == nil && device {
 		err = addDevice(n, inv.PeerID, rootID, b.RootPQKey)
 	}
@@ -212,6 +223,10 @@ func acceptInviteWith(ctx context.Context, dial InviteDial, n *NodeSetup, text s
 			_ = StorePut(n.RPC.Access.Store, bb)
 		}
 		admitIfTokens(conn)
+	}
+	if n.OnAccepted != nil {
+		// only now does this node follow the one that invited it (2.6)
+		n.OnAccepted(conn)
 	}
 	return InviteAccepted{Conn: conn, Peer: inv.PeerID, RootID: rootID, Ref: ref, Bundle: b, Back: back != nil, Device: device, Devices: devices}, nil
 }

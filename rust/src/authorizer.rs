@@ -256,6 +256,11 @@ pub fn root_scope(az: &Authorizer, id: &[u8]) -> Option<RootScope> {
         .and_then(|r| r.scope.as_ref().map(|s| s.0.clone()))
 }
 
+/// Root IDs without a scope, the own ones included.
+pub(crate) fn unscoped_roots(az: &Authorizer) -> impl Iterator<Item = &Vec<u8>> {
+    az.roots.iter().filter(|r| r.scope.is_none()).map(|r| &r.id)
+}
+
 /// Groups of a token that count (PLANUNG BR9): with a restricted root only those in its scope.
 fn scoped_groups(az: &Authorizer, t: &StoredToken) -> Vec<String> {
     match az
@@ -852,6 +857,16 @@ pub fn authorize(az: &mut Authorizer, c: &CallFacts) -> Decision {
     }
 }
 
+/// Datalog that asks whether a token belongs to `peer` and its checks hold, whatever the method.
+fn holder_code(az: &Authorizer, peer: &[u8], now: i64) -> String {
+    format!(
+        "peer(hex:{});\nnode(hex:{});\ntime({});\n{GROUP_POLICY}",
+        hex(peer),
+        hex(&az.node),
+        datalog_time(now)
+    )
+}
+
 /// Groups a peer proves, and whether they came from the cache (PLANUNG GZ3–GZ5).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PeerGroups {
@@ -873,12 +888,7 @@ pub fn peer_groups(
     let (entries, cached) = match az.group_cache.get(peer) {
         Some((entries, until)) if now < *until => (entries.clone(), true),
         _ => {
-            let code = format!(
-                "peer(hex:{});\nnode(hex:{});\ntime({});\n{GROUP_POLICY}",
-                hex(peer),
-                hex(&az.node),
-                datalog_time(now)
-            );
+            let code = holder_code(az, peer, now);
             let mut entries = Vec::new();
             let mut limited = false;
             let full = is_full(az, peer);
@@ -919,12 +929,7 @@ pub fn peer_groups(
 /// for `peer` against the roots of this authorizer and pass the group policy with `node` = own
 /// node. Only a hint for the operator: whether a caller accepts them depends on its roots.
 pub fn held_groups(az: &Authorizer, peer: &[u8], bundles: &[TokenBundle], now: i64) -> Vec<String> {
-    let code = format!(
-        "peer(hex:{});\nnode(hex:{});\ntime({});\n{GROUP_POLICY}",
-        hex(peer),
-        hex(&az.node),
-        datalog_time(now)
-    );
+    let code = holder_code(az, peer, now);
     let mut out = std::collections::BTreeSet::new();
     for b in bundles {
         let Ok(t) = verify_token(az, peer, b, false) else {

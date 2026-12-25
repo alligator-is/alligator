@@ -209,9 +209,11 @@ func setKnownPeers(a *Access, peers map[string]bool) {
 
 // admissible: the peer has a token, or is known (8.10, IG9).
 func admissible(a *Access, peer []byte) bool {
-	if PeerTokenCount(a.Authorizer, peer) > 0 {
-		return true
-	}
+	return PeerTokenCount(a.Authorizer, peer) > 0 || isKnownPeer(a, peer)
+}
+
+// isKnownPeer: is the peer admitted without a token (IG9)?
+func isKnownPeer(a *Access, peer []byte) bool {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	return a.known[hex.EncodeToString(peer)]
@@ -435,14 +437,14 @@ func (c *RPCConn) helloLoadNow() bool {
 }
 
 // flushPending processes deferred CALLs as soon as the peer is admitted and the
-// tokens from the HELLO are loaded; those open to guests of a relay (RF2) also without
-// admission. What arrived for them follows.
+// tokens from the HELLO are loaded; those of runsUnadmitted also without admission. What arrived
+// for them follows.
 func flushPending(c *RPCConn) {
 	for {
 		c.mu.Lock()
 		i := -1
 		if !c.helloLoad && !Closed(c) {
-			i = slices.IndexFunc(c.pending, func(w *waitingCall) bool { return c.admitted || guestFrom(c, w.call.Method) != "" })
+			i = slices.IndexFunc(c.pending, func(w *waitingCall) bool { return c.admitted || runsUnadmitted(c, w.call.Method) })
 		}
 		if i < 0 {
 			c.mu.Unlock()
@@ -671,6 +673,13 @@ func guestFrom(c *RPCConn, method uint64) string {
 		return ""
 	}
 	return inviteFrom(c)
+}
+
+// runsUnadmitted: does this call run without the admission of the peer: from a guest of this relay,
+// or a method for peers this node has dialed itself (2.6)? A server has nothing to show the client
+// that calls it.
+func runsUnadmitted(c *RPCConn, method uint64) bool {
+	return guestFrom(c, method) != "" || (c.SC.Initiator && c.svc != nil && c.svc.handlers[method].Dialed)
 }
 
 // restAdmission: the admission deadline rests while $invite or the connection of a guest runs

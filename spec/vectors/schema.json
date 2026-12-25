@@ -2027,6 +2027,9 @@
                   "items": {
                     "t": "bytes"
                   }
+                },
+                "key": {
+                  "t": "bool"
                 }
               }
             }
@@ -2112,7 +2115,24 @@
                     }
                   ]
                 },
+                "waiting": {
+                  "t": "union",
+                  "elems": [
+                    {
+                      "t": "uint"
+                    },
+                    {
+                      "t": "null"
+                    }
+                  ]
+                },
                 "signed": {
+                  "t": "array",
+                  "items": {
+                    "t": "uint"
+                  }
+                },
+                "passed": {
                   "t": "array",
                   "items": {
                     "t": "uint"
@@ -2538,7 +2558,7 @@
       }
     },
     "admin.invites.lost": {
-      "desc": "report an own device lost: its root goes, its tokens are revoked, the other devices and the contacts are told",
+      "desc": "report an own device lost: its root goes, its tokens are revoked, the other devices and the contacts are told, the network gets a new key",
       "args": {
         "t": "tuple",
         "elems": [
@@ -2556,6 +2576,9 @@
           },
           "waiting": {
             "t": "uint"
+          },
+          "renewed": {
+            "t": "bool"
           }
         }
       }
@@ -2583,6 +2606,155 @@
             "waiting": {
               "t": "uint"
             }
+          }
+        }
+      }
+    },
+    "admin.key.status": {
+      "desc": "network key: who renews it, since when it applies, who is excluded; never the key itself",
+      "args": {
+        "t": "tuple",
+        "elems": []
+      },
+      "result": {
+        "t": "struct",
+        "fields": {
+          "role": {
+            "t": "enum",
+            "enum": [
+              "leads",
+              "follows",
+              "right",
+              "alone"
+            ]
+          },
+          "since": {
+            "t": "uint"
+          },
+          "next": {
+            "t": "union",
+            "elems": [
+              {
+                "t": "uint"
+              },
+              {
+                "t": "null"
+              }
+            ]
+          },
+          "old": {
+            "t": "union",
+            "elems": [
+              {
+                "t": "uint"
+              },
+              {
+                "t": "null"
+              }
+            ]
+          },
+          "out": {
+            "t": "array",
+            "items": {
+              "t": "struct",
+              "fields": {
+                "peer": {
+                  "t": "union",
+                  "elems": [
+                    {
+                      "t": "bytes"
+                    },
+                    {
+                      "t": "null"
+                    }
+                  ]
+                },
+                "time": {
+                  "t": "uint"
+                }
+              }
+            }
+          },
+          "waiting": {
+            "t": "array",
+            "items": {
+              "t": "struct",
+              "fields": {
+                "peer": {
+                  "t": "bytes"
+                },
+                "time": {
+                  "t": "uint"
+                }
+              }
+            }
+          },
+          "renews": {
+            "t": "union",
+            "elems": [
+              {
+                "t": "uint"
+              },
+              {
+                "t": "null"
+              }
+            ]
+          }
+        }
+      }
+    },
+    "admin.key.renew": {
+      "desc": "renew the network key; excluded peers do not get the new one and no connection any more",
+      "args": {
+        "t": "tuple",
+        "elems": [
+          {
+            "t": "struct",
+            "opt": true,
+            "fields": {
+              "fast": {
+                "t": "bool",
+                "opt": true,
+                "desc": "takes over after 1 hour, not 7 days"
+              },
+              "later": {
+                "t": "bool",
+                "opt": true,
+                "desc": "no second new key within 7 days: exclusions wait until then"
+              },
+              "out": {
+                "t": "array",
+                "items": {
+                  "t": "bytes"
+                },
+                "opt": true,
+                "desc": "peer IDs to exclude"
+              },
+              "back": {
+                "t": "array",
+                "items": {
+                  "t": "bytes"
+                },
+                "opt": true,
+                "desc": "peer IDs to admit again"
+              }
+            }
+          }
+        ]
+      },
+      "result": {
+        "t": "struct",
+        "fields": {
+          "from": {
+            "t": "union",
+            "elems": [
+              {
+                "t": "uint"
+              },
+              {
+                "t": "null"
+              }
+            ]
           }
         }
       }

@@ -27,7 +27,10 @@ import { serveWs, type WsTimers } from "./websocket.ts";
 import { configLocalPath, localFault, serveLocal } from "./local.ts";
 import { localIps, netKey, serveMdns } from "./mdns.ts";
 import { nodeFromConfig } from "./node.ts";
-import { startKeyWatch, stopKeyWatch } from "./key-watch.ts";
+import { adminKeyMethods, createKeyRenew, deviceLost, keyDuty } from "./key-renew.ts";
+import { createKeyShare, keySweep, keySyncMethod, meetKeys, renewalFeatures, shareKeys, syncKeys } from "./key-share.ts";
+import { firmIds, type KeyTrust, noteInviter, ownRootOf } from "./key-trust.ts";
+import { keysChanged, type KeyWatch, startKeyWatch, stopKeyWatch } from "./key-watch.ts";
 import { isExcluded, RENEWALS_FILE } from "./renewals.ts";
 import { activeKey, announceKeys, searchKeys, SWITCH_AHEAD_MS, SWITCH_CLOCK_MS } from "./node-keys.ts";
 import { PKARR_REPUBLISH_MS } from "./pkarr.ts";
@@ -42,7 +45,7 @@ import { tokenRefsOf } from "./access.ts";
 import { createDialbacks, NAT_IDS, natMethods, socketMultiaddr, sweepDialbacks } from "./nat.ts";
 import { createPunch, punchConn, punchMethods, punchTake, sweepPunch } from "./punch.ts";
 import { createGuestBook, sweepGuests } from "./guests.ts";
-import { forwardMethods } from "./forward.ts";
+import { FORWARD_OPEN, forwardMethods } from "./forward.ts";
 import { relayMethods } from "./relay.ts";
 import { dhtRunStatus, type DhtRunStatus } from "./dht-run.ts";
 import { dhtLookup } from "./dht-lookup.ts";
@@ -64,6 +67,7 @@ import { adminPrivacyMethods } from "./privacy.ts";
 import { acceptInviteWith, ADMIN_INVITE_IDS, adminInviteMethods, confirmInvite, heldFor, INVITE_RENEW_CHECK_MS, listenMultiaddrs, renewHeldInvites, sweepInviteBrake, syncInvites, type InviteAccepted, type InviteAcceptOptions, type InvitePending } from "./invites.ts";
 import { closeRpc, createService, loadCalls, remoteManifest, serveRpc, type RpcConn, type ServiceMethod } from "./rpc.ts";
 import type { Value } from "./cbor.ts";
+import { KIND } from "./manifest.ts";
 import { localConn, poolConns, poolPeek } from "./pool.ts";
 import { createManager, managerAdd, managerCall, managerClose, managerConnect, managerDrain, managerKeep, managerKept, managerKeepStatus, managerRelay, managerTicket, type ConnectOptions, type DialHow, type PeerState } from "./connmgr.ts";
 
@@ -108,6 +112,8 @@ export type RunOptions = {
 	dhtTest?: DhtTest;
 	/** Tests only: look at `renewals.key` after this many ms instead of 10 s; its clock is `now`. */
 	keyTickMs?: number;
+	/** Tests: which part of its waiting times the node waits before it renews the network key itself (0 to 1). */
+	keyRenewPart?: number;
 	/** Tests only: other times of the Mainline DHT; its clock is `now`. */
 	mainlineTest?: MainlineTest;
 	/** Tests only: the addresses of the own interfaces instead of the real ones (network change, PLANUNG VM14). */
@@ -341,8 +347,8 @@ export async function runNode(path: string, opts: RunOptions = {}): Promise<Runn
 	// the own HELLO and tokens for a connection to `peer`: only those that may apply there, at
 	// most 8 (SPEC 8.7, PLANUNG EL26)
 	const tokensFor = (peer: PeerId) => heldFor(setup, peer);
-	const features = BigInt(c.metadata) | (c.relay.guests ? FEATURE_GUESTS : 0n);
-	const hello = (peer: PeerId) => ({ features, tokenRefs: tokenRefsOf(tokensFor(peer)), manifestHash: service.manifestHash });
+	const features = () => BigInt(c.metadata) | (c.relay.guests ? FEATURE_GUESTS : 0n) | renewalFeatures(setup);
+	const hello = (peer: PeerId) => ({ features: features(), tokenRefs: tokenRefsOf(tokensFor(peer)), manifestHash: service.manifestHash });
 	// the own DHT (2.4), as soon as it runs; servers among the connected peers are start contacts
 	let dht: NodeDht | undefined;
 	// "verify": the contacts of the DHT show each other a token (2.3); `peek` and `dial` need the pool
@@ -357,9 +363,38 @@ export async function runNode(path: string, opts: RunOptions = {}): Promise<Runn
 	// what the relay and the dialbacks count, so that the node can remove what is over (13.3)
 	const guests = createGuestBook();
 	const dialbacks = createDialbacks();
+	// renewals of the network key go from node to node (2.6); `watch` writes them down
+	let watch: KeyWatch | undefined;
+	noteInviter(setup);
+	const trust: KeyTrust = {
+		setup,
+		ownRoot: ownRootOf(setup),
+		named: new Set([...(connect?.keep ?? []), ...Object.values(c.peers)].map(keepPeer).concat(c.relay.use.flatMap((a) => relayBase(parseMultiaddr(a))?.relay ?? [])).map(toHex)),
+		calls: () => [
+			...[...service.handlers.values()].map((m) => ({ method: m.name, kind: m.kind ?? KIND.call, args: [] })),
+			...Object.keys(c.forward).map((name) => ({ method: FORWARD_OPEN, kind: KIND.duplex, args: [name] })),
+		],
+	};
+	// until the watch looks for the first time, it only closes: then it compares ring and file
+	const written = () => (watch ? keysChanged(watch) : closeAll());
+	const share = createKeyShare({ trust, conns: () => admin.conns.keys(), changed: written });
+	// this node renews it itself (2.6): then everybody hears of it
+	const renewer = createKeyRenew({
+		trust,
+		changed: () => {
+			written();
+			shareKeys(share);
+		},
+		...(opts.keyRenewPart === undefined ? {} : { part: opts.keyRenewPart }),
+	});
+	setup.onLost = (peer, reported) => deviceLost(renewer, peer, reported);
+	setup.onAccepted = (conn) => void syncKeys(share, conn);
 	// asked again after the handshake: the node may have learned of it meanwhile
 	const closeExcluded = (conn: RpcConn) => {
 		if (conn.peer && isExcluded(setup.keys.ring, conn.peer)) closeRpc(conn);
+	};
+	const closeAll = () => {
+		for (const conn of admin.conns.keys()) closeExcluded(conn);
 	};
 	const punch = createPunch({ hs: setup.handshake, hello, tokens: tokensFor, conns: () => [...admin.conns.keys()] });
 	const service = createService([
@@ -380,6 +415,8 @@ export async function runNode(path: string, opts: RunOptions = {}): Promise<Runn
 			.map((m) => (c.relay.guests && m.name === "node.nat.observed" ? { ...m, guests: true } : m)),
 		...(c.nat.punch && setup.listen.length > 0 ? punchMethods(punch) : []),
 		...holdMethods(holds),
+		keySyncMethod(share),
+		...adminKeyMethods(renewer),
 		...(c.dht.on ? dhtMethods(() => dht) : []),
 		...(c.dht.on && c.dht.verify ? [dhtJoinMethod(join)] : []),
 	]);
@@ -425,7 +462,12 @@ export async function runNode(path: string, opts: RunOptions = {}): Promise<Runn
 	let netConn = (_c: RpcConn): void => {};
 	const nodeCfg = {
 		accept: { handshake: setup.handshake },
-		hello: { features, tokenRefs: [] },
+		hello: {
+			get features() {
+				return features();
+			},
+			tokenRefs: [],
+		},
 		rpc: { ...setup.rpc, onHandlerError: opts.onHandlerError, checkOutput: opts.checkOutput, ...(opts.pingAfterMs !== undefined ? { pingAfterMs: opts.pingAfterMs } : {}) },
 		limits: setup.limits,
 		gate,
@@ -504,6 +546,7 @@ export async function runNode(path: string, opts: RunOptions = {}): Promise<Runn
 			netConn(conn);
 			// the manifest is needed anyway; the first message has gone out with `managerAdd` (VM21, 5.2)
 			remoteManifest(conn).catch(() => {});
+			meetKeys(share, conn);
 			syncSoon();
 			meet(conn);
 			return conn;
@@ -607,16 +650,18 @@ export async function runNode(path: string, opts: RunOptions = {}): Promise<Runn
 			discovery.push("pkarr");
 		}
 		// a newer renewals.key, the time of a switch, excluded peers (2.6)
-		const watch = startKeyWatch({
+		watch = startKeyWatch({
 			keys: setup.keys,
 			file: resolve(dirname(path), RENEWALS_FILE),
-			changed: () => {
-				for (const conn of admin.conns.keys()) closeExcluded(conn);
-			},
+			changed: closeAll,
+			read: () => shareKeys(share),
+			duty: () => keyDuty(renewer),
 			names: () => void pkarrPublish?.().catch(() => {}),
+			firm: () => firmIds(trust),
 			...(opts.keyTickMs ? { tickMs: opts.keyTickMs } : {}),
 		});
-		stops.push(() => stopKeyWatch(watch));
+		const watching = watch;
+		stops.push(() => stopKeyWatch(watching));
 		const relay = (base: Uint8Array, r: PeerId, s: AbortSignal) => managerRelay(mgr, base, r, s);
 		const dial = async (peer: PeerId, addrs: Uint8Array[], signal?: AbortSignal) => {
 			const sc = await connectAddrsWith(addrs, { ...setup.handshake, remote: peer }, hello(peer), { tokensFor, relay, proxy: setup.proxy, ...(signal ? { signal } : {}) });
@@ -698,6 +743,7 @@ export async function runNode(path: string, opts: RunOptions = {}): Promise<Runn
 		const renewTimer = setInterval(() => {
 			void renewInvites().catch(() => {});
 			syncSoon();
+			keySweep(share);
 		}, INVITE_RENEW_CHECK_MS);
 		renewTimer.unref();
 		stops.push(() => clearInterval(renewTimer));

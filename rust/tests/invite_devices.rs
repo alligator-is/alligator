@@ -389,6 +389,8 @@ async fn own_devices_h_l_contact_b() {
             &Value::Int(0),
             "B got node.invite.gone at once"
         );
+        let new_key = get(&lost, "renewed");
+        assert_eq!(new_key, &Value::Bool(true), "the network gets a new key");
         assert_eq!(roots(&ld.dir), "[]");
         assert!(load_invite_devices(&ld.dir).devices[0].lost);
         assert!(
@@ -423,33 +425,29 @@ async fn own_devices_h_l_contact_b() {
             "404 unknown device"
         );
 
-        // H can no longer report L lost, B no longer takes reports from H
-        let h_held = load_held(&hd.dir.join("held")).unwrap();
-        let as_h = client(&l, profile, seed(1), h_held.clone()).await;
-        assert_ne!(
-            text_of(
-                invoke(
-                    &as_h,
-                    METHOD_DEVICES_LOST,
-                    vec![Value::Bytes(l.peer_id.0.clone())]
-                )
-                .await
-            ),
-            "ok"
-        );
-        let h_at_b = client(&b, profile, seed(1), h_held).await;
-        assert_ne!(
-            text_of(
-                invoke(
-                    &h_at_b,
-                    METHOD_INVITE_GONE,
-                    vec![Value::Bytes(l.peer_id.0.clone())]
-                )
-                .await
-            ),
-            "ok"
-        );
-        for c in [&adm_l, &c, &cl, &dc, &as_h, &h_at_b] {
+        // H can no longer report L lost: it is excluded, L and B do not even finish the handshake
+        // (2.6)
+        let refused = async |n: &RunningNode| {
+            let (hs, hello) = (hs(profile, seed(1), &n.peer_id), Hello::default());
+            let r = connect_hello(&n.addresses[0], &hs, &hello).await;
+            assert!(matches!(r.err(), Some(TransportError::Handshake)));
+        };
+        refused(&l).await;
+        let heard = || {
+            is_excluded(
+                &load_key_ring(&bd.dir.join(RENEWALS_FILE), "test").unwrap(),
+                &h.peer_id.0,
+            )
+        };
+        for _ in 0..500 {
+            if heard() {
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+        }
+        assert!(heard(), "B did not hear of it");
+        refused(&b).await;
+        for c in [&adm_l, &c, &cl, &dc] {
             close_rpc(c);
         }
         close_node(&l);

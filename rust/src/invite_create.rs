@@ -5,14 +5,15 @@ use crate::cbor::Value;
 use crate::config::InviteConfig;
 use crate::identity::parse_peer_id;
 use crate::invite::{
-    INVITE_CODE_LEN, INVITE_CONFIRM, INVITE_DEVICE, INVITE_MUTUAL, Invite, MAX_INVITE_CHARS,
-    fit_invite, invite_code_hash,
+    INVITE_CODE_LEN, INVITE_CONFIRM, INVITE_DEVICE, INVITE_GUEST, INVITE_MUTUAL, Invite,
+    MAX_INVITE_CHARS, fit_invite, invite_code_hash,
 };
 use crate::invite_devices::own_devices;
 use crate::invite_records::{InviteRecord, int, save_invite_record, text_or_null};
 use crate::invites::{
     INVITE_EXPIRES_S, INVITE_VALID_S, MAX_INVITE_GROUPS, MAX_INVITE_LABEL, MAX_INVITE_USES, bad,
 };
+use crate::key_todo::load_key_todo;
 use crate::multiaddr::parse_multiaddr;
 use crate::rpc::{CODE_INTERNAL, CallError, call_error};
 use std::path::Path;
@@ -95,6 +96,13 @@ pub fn create_invite(
     }
     if c.device {
         flags |= INVITE_DEVICE;
+        let todo = load_key_todo(h.dir);
+        if todo
+            .map_err(|e| call_error(CODE_INTERNAL, Some(&e.to_string())))?
+            .guest
+        {
+            flags |= INVITE_GUEST;
+        }
     }
     let code = match code {
         Some(c) => c,

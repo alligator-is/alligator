@@ -381,7 +381,9 @@ async fn running_nodes_find_each_other_before_at_and_after_the_switch() {
         Some("two".into()),
     )
     .unwrap();
-    let r = take_renewal(&mut ring, &entry, &[key], real, |_, _| true);
+    let r = take_renewal(&mut ring, &entry, &[key], real, |_, _| {
+        Some(Default::default())
+    });
     assert_eq!(r, TakeResult::Ok);
     let ring = Some(&ring);
     let a = node(1, ring, &[], "server", &ahead).await;

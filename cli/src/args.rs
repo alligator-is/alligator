@@ -40,6 +40,7 @@ const FLAGS: &[&str] = &[
     "json",
     "stdio",
     "fast",
+    "renew",
 ];
 
 /// Options with a value; anything else is an error (no silently ignored typos).

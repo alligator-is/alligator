@@ -67,6 +67,7 @@ async fn start(name: &str, own: u8, json: J, bound_to: Option<u8>) -> Result<Nod
             at: 1,
             devices: vec![],
             lost: vec![],
+            key: false,
         };
         save_held_from(&path, &token_ref(&t.token), &from).unwrap();
     }

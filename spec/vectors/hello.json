@@ -242,7 +242,7 @@
       "size": 193
     },
     {
-      "name": "HELLO_I, level 1 with unknown bit 5",
+      "name": "HELLO_I, level 1 with bit 5",
       "initiator": true,
       "hello": {
         "features": "33",

@@ -269,6 +269,43 @@ fn fuzz_dht_entry() {
     });
 }
 
+/// What the signer of a renewal decides itself; somebody with the right to renew can send anything
+/// here.
+#[test]
+fn fuzz_renewal() {
+    let notes = vector_hex("renewal.json", "note", &["renewals"]);
+    let seeds: Vec<Vec<u8>> = notes
+        .iter()
+        .filter_map(|note| match decode_value(note).ok()? {
+            Value::Array(mut a) if a.len() > 2 => match a.swap_remove(2) {
+                Value::Bytes(payload) => Some(payload),
+                _ => None,
+            },
+            _ => None,
+        })
+        .collect();
+    fuzz("renewal", &seeds, |b, _| {
+        let r = parse_renewal_payload(b)?;
+        let int = |x: u64| Value::Int(x.into());
+        let three = |id: [u8; 16], x, y| Value::Array(vec![Value::Bytes(id.to_vec()), x, y]);
+        let keys = r.keys.iter().map(|k| three(k.id, int(k.seq), int(k.from)));
+        let marks = r.marks.iter().map(|m| {
+            three(
+                m.who,
+                int(m.at),
+                int(if !m.out { 0 } else { 1 + u64::from(m.own) }),
+            )
+        });
+        let all = Value::Array(vec![
+            Value::Bytes(r.signer.clone()),
+            int(r.at),
+            Value::Array(keys.collect()),
+            Value::Array(marks.collect()),
+        ]);
+        Some(encode_value(&all).unwrap())
+    });
+}
+
 /// What a packet carries: length, message and zero bytes up to one of the three sizes. Without
 /// the key nobody gets this far, but the other nodes of the network do.
 #[test]

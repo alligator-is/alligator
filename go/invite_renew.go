@@ -38,10 +38,11 @@ var inviteRenewDescribe = map[string]any{
 
 // IsFreeMethod: methods every admitted peer may call without a right, the method checks the
 // caller itself: node.nat.* (12.2), node.invite.renew (EL17), node.devices.revoke/lost and
-// node.invite.gone (EL24, EL25), node.conn.hold (PLANUNG VM10), node.dht.info (DH17).
+// node.invite.gone (EL24, EL25), node.conn.hold (PLANUNG VM10), node.dht.info (DH17), node.key.sync
+// (2.6).
 func IsFreeMethod(name string) bool {
 	switch name {
-	case InviteRenewMethod, "node.devices.revoke", "node.devices.lost", "node.invite.gone", HoldName, DHTInfoName:
+	case InviteRenewMethod, "node.devices.revoke", "node.devices.lost", "node.invite.gone", HoldName, DHTInfoName, KeySync:
 		return true
 	}
 	return IsNatMethod(name)
@@ -251,7 +252,7 @@ func renewHeldAt(ctx context.Context, n *NodeSetup, c *RPCConn, ref, rootID []by
 	}
 	n.mu.Lock()
 	defer n.mu.Unlock()
-	if _, err := keepInviteToken(n, got, nb, heldFrom{Peer: c.Peer, At: nowS, Devices: devices, Lost: from.Lost}); err != nil {
+	if _, err := keepInviteToken(n, got, nb, heldFrom{Peer: c.Peer, At: nowS, Devices: devices, Lost: from.Lost, Key: from.Key}); err != nil {
 		return false
 	}
 	removeHeld(n, ref)

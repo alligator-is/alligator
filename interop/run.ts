@@ -68,7 +68,8 @@
  * Then interop/balance.ts: a caller in each language distributes calls over providers in all
  * three languages (PLANUNG 4e.4), interop/invite.ts: a node in each language accepts an
  * invitation of a peer in each language (PLANUNG 4c.4), interop/devices.ts: own devices
- * with three real nodes (PLANUNG 4c.6b), interop/websocket.ts: WebSocket between
+ * with three real nodes (PLANUNG 4c.6b), interop/keys.ts: the network key that
+ * renews itself (PLANUNG GS.5), interop/websocket.ts: WebSocket between
  * all three languages, directly and over a relay (PLANUNG WS.6), interop/dht.ts: the UDP service
  * of the own DHT, each language asks each (PLANUNG 4d.3), interop/app-key.ts: the app key
  * from a file (PLANUNG AK.1), interop/describe.ts: languages of $describe (PLANUNG MB.2),
@@ -872,6 +873,11 @@ const inviteFailed = inviteRun.status !== 0;
 // Own devices across languages (interop/devices.ts, PLANUNG 4c.6b)
 const devicesRun = spawnSync(process.execPath, [root + "interop/devices.ts", "--no-build"], { cwd: root, stdio: "inherit" });
 const devicesFailed = devicesRun.status !== 0;
+
+// The network key that renews itself, across languages (interop/keys.ts, PLANUNG GS.5)
+console.log("");
+const keysRun = spawnSync(process.execPath, [root + "interop/keys.ts", "--no-build"], { cwd: root, stdio: "inherit" });
+const keysFailed = keysRun.status !== 0;
 
 // WebSocket across languages (interop/websocket.ts, PLANUNG WS.6)
 console.log("");
@@ -898,4 +904,4 @@ console.log("");
 const forwardRun = spawnSync(process.execPath, [root + "interop/forward.ts", "--no-build"], { cwd: root, stdio: "inherit" });
 const forwardFailed = forwardRun.status !== 0;
 
-process.exit(!adminFailed && !balanceFailed && scopeFailed === 0 && !inviteFailed && !wsFailed && !devicesFailed && !dhtFailed && !appKeyFailed && !describeFailed && !forwardFailed && failed.length === 0 && rawFailed.length === 0 && accessFailed.length === 0 && revokeFailed.length === 0 && auditFailed.length === 0 && acceptFailed === 0 && configFailed === 0 && lookupFailed === 0 && mdnsFailed === 0 && pkarrFailed === 0 ? 0 : 1);
+process.exit(!adminFailed && !balanceFailed && scopeFailed === 0 && !inviteFailed && !wsFailed && !devicesFailed && !keysFailed && !dhtFailed && !appKeyFailed && !describeFailed && !forwardFailed && failed.length === 0 && rawFailed.length === 0 && accessFailed.length === 0 && revokeFailed.length === 0 && auditFailed.length === 0 && acceptFailed === 0 && configFailed === 0 && lookupFailed === 0 && mdnsFailed === 0 && pkarrFailed === 0 ? 0 : 1);

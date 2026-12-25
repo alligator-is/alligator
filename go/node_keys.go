@@ -55,9 +55,10 @@ func ChangeRing(k *NodeKeys, change func(r *KeyRing)) {
 	k.ring.Store(r)
 }
 
-// copyRing: the renewals themselves are never changed, so both rings may share them.
+// copyRing: the renewals themselves and what is left of others are never changed, so both rings may share
+// them.
 func copyRing(r *KeyRing) *KeyRing {
-	return &KeyRing{Start: r.Start, Renewals: slices.Clone(r.Renewals), Keys: maps.Clone(r.Keys)}
+	return &KeyRing{Start: r.Start, Renewals: slices.Clone(r.Renewals), Keys: maps.Clone(r.Keys), Left: slices.Clone(r.Left)}
 }
 
 func keysNowMs(k *NodeKeys) uint64 { return uint64(k.Now().UnixMilli()) }

@@ -2,19 +2,19 @@
 // older or broken one does no harm, excluded peers are cut off, and pkarr hears of the new key in
 // time. Same cases in go/key_watch_test.go and rust/tests/key_watch.rs.
 import assert from "node:assert/strict";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { type AddressInfo, createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test, type TestContext } from "node:test";
 import { createIdentity } from "./identity.ts";
-import { keyWatchTick, startKeyWatch, stopKeyWatch } from "./key-watch.ts";
+import { keysChanged, keyWatchTick, startKeyWatch, stopKeyWatch } from "./key-watch.ts";
 import { netKey } from "./mdns.ts";
 import { parseMultiaddr } from "./multiaddr.ts";
 import { activeKey, type NodeKeys } from "./node-keys.ts";
 import { findPkarr, servePkarrRelay } from "./pkarr-relay.ts";
-import { createKeyRing, isExcluded, type KeyRing, loadKeyRing, makeRenewal, type RenewalChange, RENEWALS_FILE, resignRenewal, ringAt, saveKeyRing, takeRenewal } from "./renewals.ts";
-import { createRoot } from "./roots.ts";
+import { createKeyRing, isExcluded, type KeyRing, loadKeyRing, makeRenewal, mergeKeyRing, type RenewalChange, RENEWALS_FILE, resignRenewal, ringAt, saveKeyRing, takeRenewal } from "./renewals.ts";
+import { createRoot, rootIdText } from "./roots.ts";
 import { nodeConnect, nodeConns, nodeDial, runNode, type RunningNode } from "./run.ts";
 import { acceptHello } from "./transport.ts";
 
@@ -39,7 +39,7 @@ async function until(what: string, ok: () => boolean | Promise<boolean>): Promis
 
 /** The ring with one more renewal: key `key`, made at `now`. */
 function renewed(from: KeyRing, key: string, now: number, c: RenewalChange = {}): KeyRing {
-	const r: KeyRing = { start: from.start, renewals: [...from.renewals], keys: new Map(from.keys) };
+	const r: KeyRing = { start: from.start, renewals: [...from.renewals], keys: new Map(from.keys), left: [...from.left] };
 	assert.equal(takeRenewal(r, makeRenewal(r, { root }, now, c, key).entry, [key], now, () => true), "ok");
 	return r;
 }
@@ -131,6 +131,25 @@ test("a file replaced between loading and the start of the watch is not missed",
 	assert.equal(changed, 1);
 });
 
+test("news that could not be written is written later, also what came before the start of the watch", (t) => {
+	const file = join(tempDir(t), RENEWALS_FILE);
+	const now = Date.now();
+	const keys: NodeKeys = { ring: renewed(createKeyRing("one"), "two", now), now: () => now };
+	const w = startKeyWatch({ keys, file, changed: () => {}, names: () => {}, tickMs: 1e9 });
+	t.after(() => stopKeyWatch(w));
+	keyWatchTick(w);
+	assert.equal(ringAt(loadKeyRing(file, "one"), now).accept.length, 2);
+	// a folder in its place cannot be replaced, like a file another program has open under Windows
+	rmSync(file);
+	mkdirSync(file);
+	keys.ring = renewed(keys.ring, "three", now + 1, { out: [peer(5)] });
+	keysChanged(w);
+	keyWatchTick(w);
+	rmSync(file, { recursive: true });
+	keyWatchTick(w);
+	assert.ok(isExcluded(loadKeyRing(file, "one"), peer(5)));
+});
+
 test("a running node takes a new key without a new start and closes the connection of an excluded peer", async (t) => {
 	const relay = await servePkarrRelay({ host: "127.0.0.1", port: 0 });
 	t.after(() => relay.close());
@@ -161,4 +180,94 @@ test("a running node takes a new key without a new start and closes the connecti
 	ahead = 2 * 3_600_000;
 	await until("after the switch it is there under the new key", async () => (await found("two")) === 1);
 	assert.equal(await reaches(b.n), true);
+});
+
+test("somebody replaces the file just before the node hears of something itself: both stay", (t) => {
+	const file = join(tempDir(t), RENEWALS_FILE);
+	const now = Date.now();
+	const keys: NodeKeys = { ring: createKeyRing("one"), now: () => now };
+	const calls: string[] = [];
+	const w = startKeyWatch({ keys, file, changed: () => calls.push("changed"), read: () => calls.push("read"), names: () => {}, tickMs: 1e9 });
+	t.after(() => stopKeyWatch(w));
+	keyWatchTick(w);
+	saveKeyRing(file, renewed(createKeyRing("one"), "by hand", now, { out: [peer(5)] }));
+	keys.ring = renewed(keys.ring, "from a peer", now + 1, { out: [peer(6)] });
+	keysChanged(w);
+	for (const r of [keys.ring, loadKeyRing(file, "one")]) assert.deepEqual([5, 6].map((b) => isExcluded(r, peer(b))), [true, true]);
+	assert.deepEqual(calls, ["changed", "changed", "read"], "the peers hear of the one from the file, too");
+	// half copied at this moment: it is not replaced yet, only if it stays like that
+	const half = readFileSync(file).subarray(0, 40);
+	writeFileSync(file, half);
+	keys.ring = renewed(keys.ring, "one more", now + 2);
+	keysChanged(w);
+	assert.deepEqual(readFileSync(file), half);
+	keyWatchTick(w);
+	assert.equal(ringAt(loadKeyRing(file, "one"), now).accept.length, 4);
+});
+
+test("a file that excludes whoever signed what the ring says has the last word, but not over the roots of the settings", () => {
+	const now = Date.now();
+	const thief = createRoot(seed(91), "classic");
+	const from = renewed(createKeyRing("one"), "good", now, { out: [thief.rootId] });
+	const evil = () => {
+		const r = createKeyRing("one");
+		assert.equal(takeRenewal(r, makeRenewal(r, { root: thief }, now, { out: [root.rootId] }, "evil").entry, ["evil"], now, () => true), "ok");
+		return r;
+	};
+	const ring = evil();
+	assert.equal(mergeKeyRing(ring, from, now), true);
+	assert.deepEqual([ringAt(ring, now).accept, isExcluded(ring, thief.rootId), isExcluded(ring, root.rootId)], [["good", "one"], true, false]);
+	const kept = structuredClone(from);
+	assert.equal(mergeKeyRing(kept, evil(), now, [root.rootId]), false);
+	assert.deepEqual(ringAt(kept, now).accept, ["good", "one"]);
+});
+
+test("whom somebody has excluded whom the file excludes stays out, but nobody who has signed what the file says", () => {
+	const now = Date.now();
+	const [thief, two] = [createRoot(seed(91), "classic"), createRoot(seed(92), "classic")];
+	const ring = createKeyRing("one");
+	const say = (r: KeyRing, by: typeof root, key: string, c: RenewalChange, at = now) => assert.equal(takeRenewal(r, makeRenewal(r, { root: by }, at, c, key).entry, [key], now, () => true), "ok");
+	say(ring, two, "honest", { out: [peer(6)] });
+	say(ring, thief, "evil", { out: [root.rootId, two.rootId, peer(5)] }, now + 1);
+	const from = renewed(createKeyRing("one"), "good", now, { out: [thief.rootId] });
+	assert.equal(mergeKeyRing(ring, from, now + 2), true);
+	assert.deepEqual([root.rootId, two.rootId, thief.rootId, peer(5), peer(6)].map((p) => isExcluded(ring, p)), [false, true, true, true, true]);
+	assert.deepEqual(ringAt(ring, now).accept, ["good", "one"]);
+	// the same file once more says nothing new
+	assert.equal(mergeKeyRing(ring, from, now + 2), false);
+	const again = structuredClone(ring);
+	assert.equal(mergeKeyRing(again, ring, now + 2), false);
+	assert.deepEqual(again, ring);
+	// one without renewals takes nothing away
+	assert.equal(mergeKeyRing(ring, createKeyRing("one"), now + 2), false);
+	assert.deepEqual(ringAt(ring, now).accept, ["good", "one"]);
+});
+
+test("a file that excludes somebody and readmits them later does not take their word away", () => {
+	const now = Date.now();
+	const two = createRoot(seed(92), "classic");
+	const ring = createKeyRing("one");
+	assert.equal(takeRenewal(ring, makeRenewal(ring, { root: two }, now, { out: [peer(5)] }, "two").entry, ["two"], now, () => true), "ok");
+	const once = renewed(createKeyRing("one"), "out", now, { out: [two.rootId] });
+	const from = renewed(once, "back", now + 1, { back: [two.rootId] });
+	// the first one stays too: it still says something
+	from.renewals.push(...once.renewals.filter((x) => !from.renewals.includes(x)));
+	assert.equal(mergeKeyRing(ring, from, now + 1), true);
+	assert.deepEqual([isExcluded(ring, two.rootId), isExcluded(ring, peer(5))], [false, true]);
+});
+
+test("a running node does not lose the word of a root of its settings to a file", async (t) => {
+	const dir = tempDir(t);
+	const now = Date.now();
+	writeFileSync(join(dir, "node.seed"), "01".repeat(32));
+	writeFileSync(join(dir, "node.json"), JSON.stringify({ v: 1, seed: "node.seed", appKey: "one", profile: "classic", listen: ["/ip4/127.0.0.1/tcp/0"], mdns: false, local: false, roots: [rootIdText(root.rootId)] }));
+	const file = join(dir, RENEWALS_FILE);
+	saveKeyRing(file, renewed(createKeyRing("one"), "good", now - 1000));
+	const n = await runNode(join(dir, "node.json"), { keyTickMs: 20 });
+	t.after(() => n.close());
+	const evil = createKeyRing("one");
+	assert.equal(takeRenewal(evil, makeRenewal(evil, { root: createRoot(seed(91), "classic") }, now, { out: [root.rootId] }, "evil").entry, ["evil"], now, () => true), "ok");
+	saveKeyRing(file, evil);
+	await until("the file was read", () => loadKeyRing(file, "one").renewals.length === 2);
+	assert.ok(ringAt(loadKeyRing(file, "one"), now).accept.includes("good"));
 });

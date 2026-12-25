@@ -48,6 +48,15 @@ type NodeSetup struct {
 	// Invite from node.json and the invitation root (EL2, EL4); both nil without invite.
 	Invite     *InviteConfig
 	InviteRoot *RootKey
+	// KeyTodo is renewals.todo: is this node a guest in the network, and whom it excludes (2.6);
+	// under mu once the node runs.
+	KeyTodo KeyTodo
+	// OnLost of a running node: an own device is lost, reported here or by another one; true if there
+	// is a new network key now (2.6). Called without mu.
+	OnLost func(peer PeerID, reported bool) (bool, error)
+	// OnAccepted of a running node: it has accepted an invitation over this connection, and asks there
+	// for the network key (2.6). Called without mu.
+	OnAccepted func(conn *RPCConn)
 	// waiting: redemptions waiting for confirmation (EL14); hook and admin API share them.
 	waiting *inviteWaiting
 	// brake of $invite (EL11); a running node removes from it what is over (13.3)
@@ -134,12 +143,14 @@ func keepForeignToken(n *NodeSetup, rootID []byte, b TokenBundle) ([]byte, error
 }
 
 // heldFrom is held/<ref>.from (PLANUNG IR5, IG3): the node that issued the token through an
-// invitation, when it came, its other own devices and those of them reported lost.
+// invitation, when it came, its other own devices and those of them reported lost. Key: through this
+// invitation the node came into the network, so it follows that node when the appKey is renewed (2.6).
 type heldFrom struct {
 	Peer    PeerID
 	At      uint64
 	Devices []PeerID
 	Lost    []PeerID
+	Key     bool
 }
 
 // keepInviteToken keeps a token of an invitation like keepForeignToken and writes
@@ -152,7 +163,7 @@ func keepInviteToken(n *NodeSetup, rootID []byte, b TokenBundle, from heldFrom) 
 	return ref, saveHeldFrom(HeldDir(n.Path), ref, from)
 }
 
-// saveHeldFrom writes held/<ref>.from: `<peer-id> <unix-s>`, then `devices …` and `lost …`.
+// saveHeldFrom writes held/<ref>.from: `<peer-id> <unix-s>`, then `devices …`, `lost …` and `key`.
 func saveHeldFrom(dir string, ref []byte, f heldFrom) error {
 	text := fmt.Sprintf("%s %d\n", PeerIDText(f.Peer), f.At)
 	line := func(k string, ps []PeerID) {
@@ -167,6 +178,9 @@ func saveHeldFrom(dir string, ref []byte, f heldFrom) error {
 	}
 	line("devices", f.Devices)
 	line("lost", f.Lost)
+	if f.Key {
+		text += "key\n"
+	}
 	return writeAtomic(filepath.Join(dir, hex.EncodeToString(ref)+".from"), []byte(text))
 }
 
@@ -190,22 +204,32 @@ func loadHeldFrom(dir string, ref []byte) (heldFrom, bool) {
 	}
 	for _, l := range lines[1:] {
 		parts := strings.Split(l, " ")
-		var ps []PeerID
-		for _, t := range parts[1:] {
-			p, err := ParsePeerIDText(t)
-			if err != nil {
-				return heldFrom{}, false
-			}
-			ps = append(ps, p)
-		}
+		var err error
 		switch parts[0] {
 		case "devices":
-			f.Devices = ps
+			f.Devices, err = peersFromText(parts[1:])
 		case "lost":
-			f.Lost = ps
+			f.Lost, err = peersFromText(parts[1:])
+		case "key":
+			f.Key = true
+		}
+		if err != nil {
+			return heldFrom{}, false
 		}
 	}
 	return f, true
+}
+
+func peersFromText(texts []string) ([]PeerID, error) {
+	var out []PeerID
+	for _, t := range texts {
+		p, err := ParsePeerIDText(t)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, p)
+	}
+	return out, nil
 }
 
 // loadHeldRoot reads the root ID from held/<ref>.root.
@@ -331,6 +355,10 @@ func NodeFromConfig(n *LoadedNode, now time.Time) (*NodeSetup, error) {
 	if err != nil {
 		return nil, err
 	}
+	todo, err := LoadKeyTodo(dir)
+	if err != nil {
+		return nil, err
+	}
 	idle := time.Duration(l.IdleTimeoutS) * time.Second
 	if idle == 0 {
 		idle = -1 // 0 in node.json means: never
@@ -373,6 +401,7 @@ func NodeFromConfig(n *LoadedNode, now time.Time) (*NodeSetup, error) {
 		brake:      newInviteBrake(),
 		Invite:     c.Invite,
 		InviteRoot: inviteRoot,
+		KeyTodo:    todo,
 		Identity:   id,
 		Handshake:  HandshakeConfig{Profile: profile, AppKey: c.AppKey, Net: NetworkKeysOf(keys), Seed: n.Seed},
 		Keys:       keys,

@@ -1,12 +1,14 @@
 package alligator
 
 // A right that outlives the connection its token came over (SPEC 2.3, PLANUNG DH14): until when
-// the tokens of a peer give it, and whether they still do. Same behaviour as tokenGrant in
-// js/src/authorizer.ts and rust/src/token_grant.rs.
+// the tokens of a peer give it, and whether they still do; and what a token says at this moment,
+// without the cache for decisions (2.6). Same behaviour as tokenGrant, bundleAllows and
+// holdsValidToken in js/src/authorizer.ts and rust/src/token_grant.rs.
 
 import (
 	"bytes"
 	"encoding/hex"
+	"fmt"
 	"slices"
 	"time"
 
@@ -102,4 +104,52 @@ func (az *Authorizer) evaluate(t *storedToken, c CallFacts, full bool) string {
 		}
 	}
 	return az.run(c.Peer, t, facts, local, 0, full)
+}
+
+// unscopedRoots are the IDs of the trusted roots without a scope.
+func unscopedRoots(az *Authorizer) [][]byte {
+	az.mu.Lock()
+	defer az.mu.Unlock()
+	var out [][]byte
+	for _, r := range az.roots {
+		if r.scope == nil {
+			out = append(out, r.id)
+		}
+	}
+	return out
+}
+
+// bundleAllows: does a token that came along with something its holder has signed give peer the right
+// to method now (2.6)? Only tokens of roots count. Nothing is stored.
+func bundleAllows(az *Authorizer, peer []byte, t TokenBundle, method string, now time.Time, roots [][]byte) bool {
+	az.mu.Lock()
+	defer az.mu.Unlock()
+	st, r := az.verifyToken(peer, t, nil)
+	if r != "ok" || !hasID(roots, st.root.id) {
+		return false
+	}
+	return az.evaluate(st, CallFacts{Peer: peer, Method: method, Now: now}, az.isFull(peer)) == "allow"
+}
+
+// holdsValidToken: has the peer presented a token that is valid at this moment, whatever it is for
+// (2.6)? Without the caches: a decision may be a minute old. A token only for certain methods counts
+// if one of calls is among them; their Peer and Now do not count.
+func holdsValidToken(az *Authorizer, peer []byte, now time.Time, calls []CallFacts) bool {
+	facts, err := parser.FromStringBlock(fmt.Sprintf("peer(hex:%x);\nnode(hex:%x);\ntime(%s);", peer, az.node, now.UTC().Truncate(time.Second).Format(time.RFC3339)))
+	if err != nil {
+		return false
+	}
+	az.mu.Lock()
+	defer az.mu.Unlock()
+	full := az.isFull(peer)
+	return slices.ContainsFunc(az.peers[hex.EncodeToString(peer)], func(t *storedToken) bool {
+		return az.run(peer, t, facts, groupPolicy, 0, full) == "allow" || slices.ContainsFunc(calls, func(c CallFacts) bool {
+			c.Peer, c.Now = peer, now
+			return az.evaluate(t, c, full) == "allow"
+		})
+	})
+}
+
+func hasID(list [][]byte, id []byte) bool {
+	return slices.ContainsFunc(list, func(x []byte) bool { return bytes.Equal(x, id) })
 }

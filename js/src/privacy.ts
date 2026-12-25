@@ -125,7 +125,7 @@ function fromOf(n: NodeSetup, peer: Uint8Array): Value[] {
 		const devices = f?.devices ?? [];
 		const lost = f?.lost ?? [];
 		if (!f || ![f.peer, ...devices, ...lost].some((p) => equalBytes(p, peer))) return [];
-		return [{ ref, peer: f.peer, time: f.at, devices, lost }];
+		return [{ ref, peer: f.peer, time: f.at, devices, lost, key: f.key === true }];
 	});
 }
 
@@ -153,12 +153,20 @@ function configOf(n: NodeSetup, peer: Uint8Array, device: InviteDevice | undefin
 	return out;
 }
 
-/** The peer in the renewals of the `appKey` (2.6): excluded or taken back since when, and the times of those it signed. */
+/**
+ * The peer in the renewals of the `appKey` (2.6): excluded or taken back since when, since when it
+ * waits to be excluded (`renewals.todo`), and the times of those it signed and of those that count on its word,
+ * with these also the times of the exclusions of which nothing else is left.
+ */
 function renewalsOf(n: NodeSetup, peer: Uint8Array): Value[] {
 	const who = renewalMark(peer);
 	const mark = ringMarks(n.keys.ring).find((m) => equalBytes(m.who, who));
+	const left = n.keys.ring.left.filter((l) => equalBytes(l.by, who)).flatMap((l) => l.marks.map((m) => m.at));
 	const signed = n.keys.ring.renewals.filter((x) => equalBytes(x.renewal.signer, peer)).map((x) => x.renewal.at);
-	return mark || signed.length > 0 ? [{ out: mark?.out ?? null, time: mark?.at ?? null, signed }] : [];
+	const passed = [...new Set([...n.keys.ring.renewals.filter((x) => x.by.some((p) => equalBytes(p, who))).map((x) => x.renewal.at), ...left])].sort((a, b) => b - a);
+	const todo = n.keyTodo.peers.find((x) => equalBytes(x.peer, peer));
+	const waiting = todo && todo.state !== "done" ? todo.since : null;
+	return mark || todo || signed.length > 0 || passed.length > 0 ? [{ out: mark?.out ?? null, time: mark?.at ?? null, waiting, signed, passed }] : [];
 }
 
 function peerArg(args: Value[]): Uint8Array {
@@ -176,8 +184,8 @@ function peerArg(args: Value[]): Uint8Array {
  * Access: `{peer-id, tokens: [* token-bundle], log: [* audit-entry], log-total,
  * connections: [* peer-info], keys: [* bstr], invites: [* {id, label, time, until}],
  * devices: [? {root, lost}], reports: [* {to, about, kind}], from: [* {ref, peer, time, devices,
- * lost}], config: [* {path, value}], records: [? {addresses, time, until}], attempts: [? {dial,
- * punch, addresses}], renewals: [? {out, time, signed}], revocations, ? dht: [? {address, seen}], ? dht-verify: [? {until, failed}]}`
+ * lost, key}], config: [* {path, value}], records: [? {addresses, time, until}], attempts: [? {dial,
+ * punch, addresses}], renewals: [? {out, time, waiting, signed, passed}], revocations, ? dht: [? {address, seen}], ? dht-verify: [? {until, failed}]}`
  * (Appendix C, `privacy-export`; invites since PLANUNG EL19, devices to revocations and dht-verify
  * since RF26). `log` holds the latest entries that fit (`PRIVACY_EXPORT_BYTES`), `log-total` their
  * number in the log; `admin.privacy.log` sends them all.

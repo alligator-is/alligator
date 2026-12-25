@@ -2,7 +2,7 @@
 // invitations and what somebody with a replaced key no longer gets. Same cases in
 // go/node_keys_test.go and rust/tests/node_keys.rs.
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { createServer, type AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -203,10 +203,13 @@ test("invitations name the key that applies; who knows it or an older one that s
 	const knows = await node(2, renewed);
 	const away = await node(3);
 	for (const net of ["one", "two"]) assert.ok((await acceptInvite(knows.n, invite(net))).conn, net);
-	// away for long: the old key still opens the handshake, a key it never heard of is another network
-	assert.ok((await acceptInvite(away.n, invite("one"))).conn);
-	assert.ok((await acceptInvite(away.n, invite())).conn);
+	// away for long: a key it never heard of is another network, the old one still opens the handshake
 	await assert.rejects(acceptInvite(away.n, invite("two")), (e) => isCallError(e) && e.callMessage === "invitation for another network");
+	assert.equal(existsSync(join(away.dir, RENEWALS_FILE)), false);
+	assert.ok((await acceptInvite(away.n, invite())).conn);
+	// from now on it follows the node that invited it, which hands it the new key
+	for (let i = 0; i < 300 && !existsSync(join(away.dir, RENEWALS_FILE)); i++) await new Promise((r) => setTimeout(r, 10));
+	for (const net of ["one", "two"]) assert.ok((await acceptInvite(away.n, invite(net))).conn, net);
 });
 
 test("a node reads renewals.key; a broken file stops the start", async (t) => {

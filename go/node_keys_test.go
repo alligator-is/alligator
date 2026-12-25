@@ -404,21 +404,30 @@ func TestKeysInvitations(t *testing.T) {
 		}
 		return text
 	}
-	knows, _ := node(2, NodeRing(k))
-	away, _ := node(3, nil)
-	// away for long: the old key still opens the handshake, a key it never heard of is another network
-	for _, c := range []struct {
-		what string
-		n    *RunningNode
-		net  string
-	}{{"knows, one", knows, "one"}, {"knows, two", knows, "two"}, {"away, one", away, "one"}, {"away, none", away, ""}} {
-		if _, err := AcceptInvite(ctx, c.n, invite(c.net), nil); err != nil {
-			t.Errorf("%s: %v", c.what, err)
+	accepts := func(what string, n *RunningNode, nets ...string) {
+		t.Helper()
+		for _, net := range nets {
+			if _, err := AcceptInvite(ctx, n, invite(net), nil); err != nil {
+				t.Errorf("%s, %q: %v", what, net, err)
+			}
 		}
+	}
+	knows, _ := node(2, NodeRing(k))
+	accepts("knows", knows, "one", "two")
+	// away for long: a key it never heard of is another network, the old one still opens the handshake
+	away, awayDir := node(3, nil)
+	hasNew := func() bool {
+		_, err := os.Stat(filepath.Join(awayDir, RenewalsFile))
+		return err == nil
 	}
 	if _, err := AcceptInvite(ctx, away, invite("two"), nil); err == nil || !strings.Contains(err.Error(), "invitation for another network") {
 		t.Errorf("away, two: %v", err)
 	}
+	wantEqual(t, "nothing new yet", hasNew(), false)
+	accepts("away", away, "")
+	// from now on it follows the node that invited it, which hands it the new key
+	dhtUntil(t, "it has the new key", hasNew)
+	accepts("away, with the new key", away, "one", "two")
 }
 
 func TestKeysFromFile(t *testing.T) {

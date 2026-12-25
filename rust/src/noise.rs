@@ -36,6 +36,8 @@ impl std::error::Error for HandshakeError {}
 pub struct NetworkKeys {
     pub now: Arc<dyn Fn() -> KeysNow + Send + Sync>,
     pub excluded: Arc<dyn Fn(&PeerId) -> bool + Send + Sync>,
+    /// Bits of the own HELLO about them (4), asked for each connection.
+    pub features: Arc<dyn Fn() -> u64 + Send + Sync>,
 }
 
 /// One side of the handshake.

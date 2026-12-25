@@ -5,6 +5,7 @@
 use std::sync::{Arc, Mutex};
 
 use crate::discover::Clock;
+use crate::hello::FEATURE_RENEWED;
 use crate::identity::PeerId;
 use crate::mdns::net_key;
 use crate::noise::NetworkKeys;
@@ -34,10 +35,14 @@ pub fn create_node_keys(ring: KeyRing, now: Clock) -> NodeKeys {
 
 /// What the handshake needs of it.
 pub fn network_keys(k: &NodeKeys) -> NetworkKeys {
-    let (now, ring) = (k.clone(), k.ring.clone());
+    let (now, ring, known) = (k.clone(), k.ring.clone(), k.ring.clone());
     NetworkKeys {
         now: Arc::new(move || keys_now(&now)),
         excluded: Arc::new(move |peer: &PeerId| is_excluded(&ring.lock().unwrap(), &peer.0)),
+        features: Arc::new(move || match known.lock().unwrap().renewals.is_empty() {
+            true => 0,
+            false => FEATURE_RENEWED,
+        }),
     }
 }
 

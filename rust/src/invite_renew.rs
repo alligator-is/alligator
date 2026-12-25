@@ -36,7 +36,7 @@ pub const INVITE_RENEW_CHECK: std::time::Duration = std::time::Duration::from_se
 
 /// Methods every admitted peer may call without a right, the method checks the caller
 /// itself: `node.nat.*` (12.2), `node.invite.renew` (EL17), `node.devices.revoke`/`lost` and
-/// `node.invite.gone` (EL24, EL25), `node.conn.hold` (PLANUNG VM10).
+/// `node.invite.gone` (EL24, EL25), `node.conn.hold` (PLANUNG VM10), `node.key.sync` (2.6).
 pub fn is_free_method(name: &str) -> bool {
     crate::nat::is_nat_method(name)
         || matches!(
@@ -47,6 +47,7 @@ pub fn is_free_method(name: &str) -> bool {
                 | "node.invite.gone"
                 | crate::hold::HOLD_NAME
                 | crate::dht_node::DHT_INFO
+                | crate::key_share::KEY_SYNC
         )
 }
 
@@ -214,6 +215,7 @@ async fn renew_held_at(
         at: now,
         devices: devices_arg(a.get(2)),
         lost: from.lost.clone(),
+        key: from.key,
     };
     let kept = {
         let mut node = x.node.lock().unwrap();

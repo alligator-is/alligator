@@ -20,16 +20,16 @@ use crate::invite_records::{
 };
 use crate::invites::{INVITE_DIR, InviteGrant, bad, hex, issue_invite_token};
 use crate::issue::{Root, sign_revocation};
+use crate::key_todo::KeyTodo;
 use crate::node::NodeSetup;
-use crate::node::{NodeAdmin, keep_foreign_token};
+use crate::node::{KeyHooks, NodeAdmin, keep_foreign_token};
 use crate::node_keys::NodeKeys;
 use crate::revocations::{RevocationResult, RevocationStore, add_revocation, revocations_since};
 use crate::rpc::{CODE_FORBIDDEN, CODE_TOO_MANY, InviteHook, InviteQuery};
 use crate::rpc::{CODE_INTERNAL, CallError, call_error};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Instant;
 
 // ---------------------------------------------------------------------------
@@ -107,6 +107,8 @@ pub struct InviteShared {
     pub(crate) node: Arc<Mutex<NodeAdmin>>,
     pub(crate) lock: Arc<Mutex<()>>,
     pub(crate) keys: NodeKeys,
+    pub(crate) key_todo: Arc<Mutex<KeyTodo>>,
+    pub(crate) key_hooks: Arc<OnceLock<KeyHooks>>,
     pub(crate) waiting: Arc<InviteWaiting>,
     pub(crate) brake: Arc<Mutex<InviteBrake>>,
     /// `invite.groups` (empty without `invite`)
@@ -126,6 +128,8 @@ pub fn invite_shared(n: &NodeSetup) -> InviteShared {
         node: n.admin.clone(),
         lock: n.invite_lock.clone(),
         keys: n.keys.clone(),
+        key_todo: n.key_todo.clone(),
+        key_hooks: n.key_hooks.clone(),
         waiting: n.invite_waiting.clone(),
         brake: n.invite_brake.clone(),
         groups: n

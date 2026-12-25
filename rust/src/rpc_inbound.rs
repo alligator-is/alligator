@@ -20,7 +20,7 @@ use crate::rpc::{
 };
 use crate::rpc_access::{
     Right, audit_call, audit_conn, guest_from, invite_answer, lookup_handler, present_answer,
-    refuse_right, revocations_answer, right_to, right_to_load, token_answer,
+    refuse_right, revocations_answer, right_to, right_to_load, runs_unadmitted, token_answer,
 };
 use crate::rpc_service::{
     Call, CallError, Handler, Input, Output, call_error, handler, handler_kind, sendable_code,
@@ -215,13 +215,13 @@ pub(crate) fn handle_call(
             || method == METHOD_PING
             || method == METHOD_INVITE;
         // a relay with guests answers them without admission, once their tokens are loaded (RF2)
-        let guest = guest_from(c, method).is_some();
-        if !full && st.refused && !st.admitted && !open_method && !guest {
+        let open = st.admitted || runs_unadmitted(c, method);
+        if !full && st.refused && !open && !open_method {
             drop(st);
             return refused(CODE_FORBIDDEN, None);
         }
         // Closed mode (8.10): until admission only $token and $present.
-        if !waited && !full && ((!st.admitted && !guest) || st.hello_load) && !open_method {
+        if !waited && !full && (!open || st.hello_load) && !open_method {
             st.pending.push(WaitingCall {
                 id,
                 method,

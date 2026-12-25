@@ -31,6 +31,8 @@ type renewalStep struct {
 	Take     *string         `json:"take"`
 	Keys     []string        `json:"keys"`
 	Trusted  bool            `json:"trusted"`
+	By       []string        `json:"by"`
+	Firm     []string        `json:"firm"`
 	Kept     []string        `json:"kept"`
 	Make     *string         `json:"make"`
 	Seed     string          `json:"seed"`
@@ -41,6 +43,7 @@ type renewalStep struct {
 	At       *uint64         `json:"at"`
 	Excluded *string         `json:"excluded"`
 	File     *string         `json:"file"`
+	Missing  bool            `json:"missing"`
 	Now      uint64          `json:"now"`
 	Expect   json.RawMessage `json:"expect"`
 }
@@ -57,7 +60,9 @@ type renewalVectors struct {
 	Renewals []struct {
 		Name    string `json:"name"`
 		Note    string `json:"note"`
+		Token   string `json:"token"` // the CBOR of the bundle next to it
 		Valid   bool   `json:"valid"`
+		ID      string `json:"id"`
 		Renewal struct {
 			Signer string `json:"signer"`
 			At     uint64 `json:"at"`
@@ -70,6 +75,7 @@ type renewalVectors struct {
 				Who string `json:"who"`
 				At  uint64 `json:"at"`
 				Out bool   `json:"out"`
+				Own bool   `json:"own"`
 			} `json:"marks"`
 		} `json:"renewal"`
 	} `json:"renewals"`
@@ -96,6 +102,17 @@ type renewalVectors struct {
 		} `json:"excluded"`
 		Kept []string `json:"kept"`
 	} `json:"orders"`
+	Todos []struct {
+		Name  string `json:"name"`
+		Hex   string `json:"hex"`
+		Valid bool   `json:"valid"`
+		Guest bool   `json:"guest"`
+		Peers []struct {
+			Peer  string       `json:"peer"`
+			Since uint64       `json:"since"`
+			State KeyTodoState `json:"state"`
+		} `json:"peers"`
+	} `json:"todos"`
 }
 
 func loadRenewalVectors(t *testing.T) renewalVectors {
@@ -130,15 +147,16 @@ func sameState(got KeysNow, want renewalState) bool {
 	return got.Next == nil || (got.Next.Key == want.Next.Key && got.Next.From == want.Next.From)
 }
 
-func ringNotes(r *KeyRing) []string {
+// ringIDs are the renewals of the ring by their ID.
+func ringIDs(r *KeyRing) []string {
 	out := []string{}
 	for _, x := range r.Renewals {
-		out = append(out, hex.EncodeToString(x.Entry.Note))
+		out = append(out, hex.EncodeToString(RenewalID(x.Entry.Note)))
 	}
 	return out
 }
 
-func anySigner(Renewal, RenewalEntry) bool { return true }
+func anySigner(Renewal, RenewalEntry) (RenewalTrust, bool) { return RenewalTrust{}, true }
 
 func unhexAll(t *testing.T, list []string) [][]byte {
 	t.Helper()
@@ -182,11 +200,20 @@ func TestRenewalIDs(t *testing.T) {
 
 func TestRenewalVectors(t *testing.T) {
 	v := loadRenewalVectors(t)
-	if len(v.Renewals) != 51 {
+	if len(v.Renewals) != 59 {
 		t.Fatalf("%d renewals", len(v.Renewals))
 	}
 	for _, c := range v.Renewals {
-		got, err := VerifyRenewal(RenewalEntry{Note: unhexT(t, c.Note)})
+		e := RenewalEntry{Note: unhexT(t, c.Note)}
+		if c.Token != "" {
+			v, err := DecodeValue(unhexT(t, c.Token))
+			b, ok := BundleFromValue(v)
+			if err != nil || !ok {
+				t.Fatal(c.Name, err)
+			}
+			e.Token = &b
+		}
+		got, err := VerifyRenewal(e)
 		if (err == nil) != c.Valid {
 			t.Errorf("%s: %v", c.Name, err)
 			continue
@@ -202,11 +229,40 @@ func TestRenewalVectors(t *testing.T) {
 			want.Keys = append(want.Keys, RenewalKey{ID: unhexT(t, k.ID), Seq: k.Seq, From: k.From})
 		}
 		for _, m := range c.Renewal.Marks {
-			want.Marks = append(want.Marks, RenewalMark{Who: unhexT(t, m.Who), At: m.At, Out: m.Out})
+			want.Marks = append(want.Marks, RenewalMark{Who: unhexT(t, m.Who), At: m.At, Out: m.Out, Own: m.Own})
 		}
 		if !reflect.DeepEqual(got, want) {
 			t.Errorf("%s: %+v, expected %+v", c.Name, got, want)
 		}
+		eq(t, c.Name, RenewalID(unhexT(t, c.Note)), c.ID)
+	}
+}
+
+func TestKeyTodoVectors(t *testing.T) {
+	v := loadRenewalVectors(t)
+	if len(v.Todos) != 13 {
+		t.Fatalf("%d files", len(v.Todos))
+	}
+	for _, c := range v.Todos {
+		got, err := DecodeKeyTodo(unhexT(t, c.Hex))
+		if !c.Valid {
+			if !errors.Is(err, ErrKeyTodo) {
+				t.Errorf("%s: %v", c.Name, err)
+			}
+			continue
+		}
+		want := KeyTodo{Guest: c.Guest}
+		for _, p := range c.Peers {
+			want.Peers = append(want.Peers, KeyTodoPeer{Peer: PeerID(unhexT(t, p.Peer)), Since: p.Since, State: p.State})
+		}
+		if err != nil || !reflect.DeepEqual(got, want) {
+			t.Errorf("%s: %+v %v, expected %+v", c.Name, got, err, want)
+		}
+		b, err := EncodeKeyTodo(want)
+		if err != nil {
+			t.Fatal(err)
+		}
+		eq(t, c.Name, b, c.Hex)
 	}
 }
 
@@ -232,7 +288,7 @@ func TestRenewalVectorsPQ(t *testing.T) {
 
 func TestRingVectors(t *testing.T) {
 	v := loadRenewalVectors(t)
-	if len(v.Rings) != 55 {
+	if len(v.Rings) < 146 {
 		t.Fatalf("%d rings", len(v.Rings))
 	}
 	for _, c := range v.Rings {
@@ -251,14 +307,16 @@ func runRingStep(t *testing.T, r *KeyRing, start string, s renewalStep, wrong fu
 	switch {
 	case s.Take != nil:
 		want := expected[string](t, s.Expect)
-		if got := TakeRenewal(r, RenewalEntry{Note: unhexT(t, *s.Take)}, s.Keys, s.Now, func(Renewal, RenewalEntry) bool { return s.Trusted }); got != want {
+		if got := TakeRenewal(r, RenewalEntry{Note: unhexT(t, *s.Take)}, s.Keys, s.Now, func(Renewal, RenewalEntry) (RenewalTrust, bool) {
+			return RenewalTrust{By: unhexAll(t, s.By), Firm: unhexAll(t, s.Firm)}, s.Trusted
+		}); got != want {
 			wrong("take: %s, expected %s", got, want)
 		}
-		if got := ringNotes(r); !slices.Equal(got, s.Kept) {
+		if got := ringIDs(r); !slices.Equal(got, s.Kept) {
 			wrong("kept: %v, expected %v", got, s.Kept)
 		}
 	case s.Make != nil:
-		c := RenewalChange{Fast: s.Fast, Out: unhexAll(t, s.Out), Back: unhexAll(t, s.Back)}
+		c := RenewalChange{Fast: s.Fast, Out: unhexAll(t, s.Out), Back: unhexAll(t, s.Back), Firm: unhexAll(t, s.Firm)}
 		e, _ := mustMakeRenewal(t, r, classicSigner(t, unhexT(t, s.Seed)), s.Now, c, *s.Make)
 		if got := hex.EncodeToString(e.Note); got != expected[string](t, s.Expect) {
 			wrong("make: %s", got)
@@ -272,6 +330,9 @@ func runRingStep(t *testing.T, r *KeyRing, start string, s renewalStep, wrong fu
 		want := expected[renewalState](t, s.Expect)
 		if got := RingAt(r, *s.At); !sameState(got, want) {
 			wrong("at %d: %+v, expected %+v", *s.At, got, want)
+		}
+		if got := MissesExclusion(r, *s.At); got != s.Missing {
+			wrong("at %d: misses an exclusion: %v", *s.At, got)
 		}
 	case s.Excluded != nil:
 		if got := IsExcluded(r, unhexT(t, *s.Excluded)); got != expected[bool](t, s.Expect) {
@@ -329,7 +390,7 @@ func TestRingVectorsEveryOrder(t *testing.T) {
 					t.Errorf("%s, order %d: excluded %s", c.Name, n, e.ID)
 				}
 			}
-			if got := ringNotes(r); !slices.Equal(got, c.Kept) {
+			if got := ringIDs(r); !slices.Equal(got, c.Kept) {
 				t.Errorf("%s, order %d: kept %v", c.Name, n, got)
 			}
 		}
@@ -390,7 +451,10 @@ func TestRenewalSignersPQ(t *testing.T) {
 		}
 	}
 	var asked []byte
-	if got := TakeRenewal(r, over(b), []string{bKey}, renewNow+1, func(x Renewal, e RenewalEntry) bool { asked = x.Signer; return e.Token != nil }); got != "ok" {
+	if got := TakeRenewal(r, over(b), []string{bKey}, renewNow+1, func(x Renewal, e RenewalEntry) (RenewalTrust, bool) {
+		asked = x.Signer
+		return RenewalTrust{}, e.Token != nil
+	}); got != "ok" {
 		t.Errorf("peer: %s", got)
 	}
 	if !bytes.Equal(asked, peer) {
@@ -537,7 +601,9 @@ func TestKeyRingFileBroken(t *testing.T) {
 		t.Fatal(got)
 	}
 	whole := mustEncodeRing(t, r)
-	id, entry := AppKeyID("start"), RenewalEntryValue(e)
+	id, none := AppKeyID("start"), []any{}
+	entry := []any{RenewalEntryValue(e), none} // nobody stands between the signer and this node
+	mark := make([]byte, 16)
 	encoded := func(v ...any) []byte {
 		t.Helper()
 		b, err := EncodeValue(v)
@@ -546,16 +612,37 @@ func TestKeyRingFileBroken(t *testing.T) {
 		}
 		return b
 	}
+	left := func(v ...any) []byte { t.Helper(); return encoded(1, id, []any{entry}, []any{key}, v) }
+	row := func(marks ...any) []any { return []any{id, marks} }
 	for name, b := range map[string][]byte{
-		"empty":                          {},
-		"cut":                            whole[:len(whole)-1],
-		"another version":                encoded(2, id, []any{}, []any{}),
-		"no ID":                          encoded(1, nil, []any{}, []any{}),
-		"renewal with a wrong signature": encoded(1, id, []any{[]any{[]byte{1, 2}, nil, nil}}, []any{}),
-		"the newest key is missing":      encoded(1, id, []any{entry}, []any{"start"}),
-		"a key is not text":              encoded(1, id, []any{entry}, []any{key, 1}),
-		"too many renewals":              encoded(1, id, slices.Repeat([]any{entry}, 17), []any{key}),
-		"a key is not UTF-8":             []byte(strings.Replace(string(whole), key, "\xff"+key[1:], 1)),
+		"empty":                            {},
+		"cut":                              whole[:len(whole)-1],
+		"another version":                  encoded(2, id, none, none, none),
+		"no ID":                            encoded(1, nil, none, none, none),
+		"renewal with a wrong signature":   encoded(1, id, []any{[]any{[]any{[]byte{1, 2}, nil, nil}, none}}, none, none),
+		"renewal without a path":           encoded(1, id, []any{RenewalEntryValue(e)}, []any{key}, none),
+		"a path that is none":              encoded(1, id, []any{[]any{RenewalEntryValue(e), nil}}, []any{key}, none),
+		"a path with a short mark":         encoded(1, id, []any{[]any{RenewalEntryValue(e), []any{mark[1:]}}}, []any{key}, none),
+		"a path that is too long":          encoded(1, id, []any{[]any{RenewalEntryValue(e), slices.Repeat([]any{mark}, MaxRenewalPath+1)}}, []any{key}, none),
+		"something after the path":         encoded(1, id, []any{[]any{RenewalEntryValue(e), none, nil}}, []any{key}, none),
+		"the newest key is missing":        encoded(1, id, []any{entry}, []any{"start"}, none),
+		"a key is not text":                encoded(1, id, []any{entry}, []any{key, 1}, none),
+		"too many renewals":                encoded(1, id, slices.Repeat([]any{entry}, 17), []any{key}, none),
+		"a key is not UTF-8":               []byte(strings.Replace(string(whole), key, "\xff"+key[1:], 1)),
+		"nothing about what is left":       encoded(1, id, []any{entry}, []any{key}),
+		"something after what is left":     encoded(1, id, []any{entry}, []any{key}, none, none),
+		"left is no list":                  encoded(1, id, []any{entry}, []any{key}, nil),
+		"left by nobody":                   left([]any{nil, none}),
+		"left without marks":               left([]any{id}),
+		"left with marks that are none":    left([]any{id, nil}),
+		"left without a time":              left(row([]any{mark})),
+		"left with a negative time":        left(row([]any{mark, -1, true})),
+		"left with a time beyond 2^53 - 1": left(row([]any{mark, uint64(maxSafeInt + 1), true})),
+		"left without whose word it was":   left(row([]any{mark, renewNow})),
+		"left with a number for it":        left(row([]any{mark, renewNow, 1})),
+		"left with a mark too short":       left(row([]any{mark[1:], renewNow, true})),
+		"too many left by one":             left(row(slices.Repeat([]any{[]any{mark, renewNow, true}}, MaxRenewalMarks+1)...)),
+		"left by too many":                 left(slices.Repeat([]any{row()}, MaxLeftMarks+1)...),
 	} {
 		if err := os.WriteFile(file, b, 0o600); err != nil {
 			t.Fatal(err)
@@ -564,10 +651,16 @@ func TestKeyRingFileBroken(t *testing.T) {
 			t.Errorf("%s: %v", name, err)
 		}
 	}
-	if err := os.WriteFile(file, whole, 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := LoadKeyRing(file, "start"); err != nil {
-		t.Errorf("whole: %v", err)
+	for name, b := range map[string][]byte{
+		"whole":                         whole,
+		"the longest path":              encoded(1, id, []any{[]any{RenewalEntryValue(e), slices.Repeat([]any{mark}, MaxRenewalPath)}}, []any{key}, none),
+		"as much as can be left by one": left(row(slices.Repeat([]any{[]any{mark, renewNow, true}}, MaxRenewalMarks)...)),
+	} {
+		if err := os.WriteFile(file, b, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := LoadKeyRing(file, "start"); err != nil {
+			t.Errorf("%s: %v", name, err)
+		}
 	}
 }

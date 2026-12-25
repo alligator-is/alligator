@@ -34,7 +34,9 @@ fn renew(key: &str, now: u64, c: RenewalChange, rings: &[&NodeKeys]) {
     let (entry, key) = make_renewal(&first, &signer, now, &c, Some(key.into())).unwrap();
     for k in rings {
         let ring = &mut k.ring.lock().unwrap();
-        let r = take_renewal(ring, &entry, std::slice::from_ref(&key), now, |_, _| true);
+        let r = take_renewal(ring, &entry, std::slice::from_ref(&key), now, |_, _| {
+            Some(Default::default())
+        });
         assert_eq!(r, TakeResult::Ok);
     }
 }
@@ -488,12 +490,22 @@ async fn invitations_name_the_key_that_applies() {
     for net in ["one", "two"] {
         assert_eq!(accept(&knows, Some(net)).await, Ok(()), "{net}");
     }
-    // away for long: the old key still opens the handshake, a key it never heard of is another
-    // network
-    assert_eq!(accept(&away, Some("one")).await, Ok(()));
-    assert_eq!(accept(&away, None).await, Ok(()));
+    // away for long: a key it never heard of is another network, the old one still opens the
+    // handshake
+    let file = away.dir.0.join(RENEWALS_FILE);
     let other = Err("invitation for another network".to_string());
     assert_eq!(accept(&away, Some("two")).await, other);
+    assert!(!file.exists());
+    assert_eq!(accept(&away, None).await, Ok(()));
+    // from now on it follows the node that invited it, which hands it the new key
+    let end = Instant::now() + Duration::from_secs(20);
+    while !file.exists() {
+        assert!(Instant::now() < end, "it did not get the new key");
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    for net in ["one", "two"] {
+        assert_eq!(accept(&away, Some(net)).await, Ok(()), "{net}");
+    }
 }
 
 #[test]

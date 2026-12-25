@@ -21,6 +21,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -69,6 +70,9 @@ type RunOptions struct {
 	NetTick time.Duration
 	// KeyTick: tests only, look at renewals.key after this long instead of 10 s; its clock is Now.
 	KeyTick time.Duration
+	// KeyRenewPart: tests only, which part of its waiting times the node waits before it renews the
+	// network key itself (0 to 1); nil = a random one.
+	KeyRenewPart *float64
 	// OnNetChange reports a network change the node acted on (VM14) with the parts reached:
 	// record, reach, pkarr, mdns, relays, keep, punch.
 	OnNetChange func(parts []string)
@@ -131,8 +135,12 @@ type RunningNode struct {
 	mgr       *manager          // all connections of the node in one pool (VM1)
 	names     map[string]PeerID // "peers" in node.json (11.4), for NamedPeer
 	net       *netWatcher       // network change (VM14); set once it runs, under mu
-	keys      *KeyWatch         // renewals.key and the switch of the appKey (2.6)
-	find      nodeFinder
+	// renewals of the appKey (2.6): the watch of renewals.key and of a switch (set once it runs), the
+	// handover to the peers, and the renewing by the node itself
+	keys    atomic.Pointer[KeyWatch]
+	share   *KeyShare
+	renewer *KeyRenew
+	find    nodeFinder
 	// own dialing: concurrent attempts and attempts per target IP (VM17); checkLimits for the
 	// checks of the DHT (2.3)
 	dialLimits, checkLimits *DialLimits
@@ -227,6 +235,12 @@ func RunNode(path string, opts RunOptions) (*RunningNode, error) {
 	}
 	// holding connections without bytes (PLANUNG VM10): at most limits.holds in the node
 	methods = append(methods, HoldMethods(NewHolds(int(c.Limits.Holds)), HoldID)...)
+	// renewals of the network key go from node to node, and this one may renew it (2.6)
+	share, renewer, err := newNodeRenewals(&c, setup, admin, func() *RunningNode { return self }, opts.KeyRenewPart)
+	if err != nil {
+		return nil, err
+	}
+	methods = append(append(methods, KeySyncMethod(share, KeySyncID)), AdminKeyMethods(renewer, AdminKeyIDs)...)
 	if c.DHT.On { // the own DHT (2.4), as soon as it runs
 		methods = append(methods, DHTMethods(func() *NodeDHT { return adminDHT(admin) }, DefaultDHTIDs)...)
 	}
@@ -264,6 +278,8 @@ func RunNode(path string, opts RunOptions) (*RunningNode, error) {
 		dialbacks:  dialbacks,
 		wsTimers:   opts.WSTimers,
 		join:       join,
+		share:      share,
+		renewer:    renewer,
 		find:       newNodeFinder(c, setup.Keys, opts),
 	}
 	self = n
@@ -314,12 +330,12 @@ func RunNode(path string, opts RunOptions) (*RunningNode, error) {
 		features |= FeatureGuests
 	}
 	nc := NodeConfig{
-		Accept:  AcceptConfig{Handshake: setup.Handshake},
-		Hello:   Hello{Features: features},
-		RPC:     rpc(),
-		RPCFunc: rpc,
-		Limits:  setup.Limits,
-		OnConn:  func(conn *RPCConn) { trackRunConn(n, conn) },
+		Accept:   AcceptConfig{Handshake: setup.Handshake},
+		Features: func() uint64 { return features | RenewalFeatures(setup) },
+		RPC:      rpc(),
+		RPCFunc:  rpc,
+		Limits:   setup.Limits,
+		OnConn:   func(conn *RPCConn) { trackRunConn(n, conn) },
 		// one counter for TCP, WebSocket and relays (WSB6); own connections count for
 		// connections and connectionsPerPeer (VM17)
 		Gate: NewGate(setup.Limits),
@@ -366,6 +382,7 @@ func RunNode(path string, opts RunOptions) (*RunningNode, error) {
 			case <-t.C:
 				RenewInvites(ctx, n, time.Now())
 				SyncInvites(ctx, setup, admin.Conns())
+				KeySweep(share, time.Now())
 			}
 		}
 	}()
@@ -413,7 +430,7 @@ func nodeDialSetup(n *RunningNode, peer PeerID) nodeDialing {
 	cfg.Remote = peer
 	all := n.nc.RPCFunc()
 	rpc := rpcFor(all, peer)
-	hello := Hello{Features: n.nc.Hello.Features, ManifestHash: n.svc.ManifestHash, TokenRefs: TokenRefsOf(rpc.Tokens)}
+	hello := Hello{Features: n.nc.Features(), ManifestHash: n.svc.ManifestHash, TokenRefs: TokenRefsOf(rpc.Tokens)}
 	relay := func(ctx context.Context, base []byte, r PeerID) (*RPCConn, func(), error) {
 		return managerRelay(ctx, n.mgr, base, r)
 	}
@@ -432,6 +449,7 @@ func adoptConn(n *RunningNode, sc *SecureConn, rpc RPCConfig) *RPCConn {
 	}
 	trackRunConnDir(n, conn, "out")
 	firstManifest(conn)
+	MeetKeys(n.share, conn)
 	return conn
 }
 
@@ -611,7 +629,7 @@ func startRunNode(ctx context.Context, n *RunningNode, loaded *LoadedNode, opts 
 	if c.MDNS.Answer && first != nil {
 		host := first.IP.String()
 		r, err := ServeMDNS(MDNSServeOptions{KNets: func() [][]byte { return AnnounceKeys(setup.Keys, SwitchClock, SwitchClock) },
-			Peer: id.PeerID, TCPPort: uint16(first.Port), IPs: func() [][]byte { return LocalIPs(host) }, Bind: n.find.mdnsBind})
+			Peer: id.PeerID, TCPPort: uint16(first.Port), IPs: func() [][]byte { return LocalIPs(host) }, Bind: n.find.mdnsBind, Now: setup.Keys.Now})
 		if err != nil {
 			return parts, fmt.Errorf("mDNS: %w", err)
 		}
@@ -684,9 +702,10 @@ func CloseNode(n *RunningNode) {
 	if w != nil {
 		w.stop()
 	}
-	if n.keys != nil {
-		StopKeyWatch(n.keys)
+	if w := n.keys.Load(); w != nil {
+		StopKeyWatch(w)
 	}
+	StopKeyShare(n.share)
 	n.cancel() // ends the serve loops and the pkarr republish
 	for _, ln := range n.listeners {
 		ln.Close()

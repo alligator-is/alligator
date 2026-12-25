@@ -58,10 +58,16 @@ async fn until<F: Future<Output = bool>>(what: &str, ok: impl Fn() -> F) {
 
 /// The ring with one more renewal: key `key`, made at `now`.
 fn renewed(from: &KeyRing, key: &str, now: u64, c: RenewalChange) -> KeyRing {
-    let (mut ring, root) = (from.clone(), root());
-    let signer = RenewalSigner::Root(&root);
+    renewed_by(&root(), from, key, now, c)
+}
+
+fn renewed_by(root: &Root, from: &KeyRing, key: &str, now: u64, c: RenewalChange) -> KeyRing {
+    let mut ring = from.clone();
+    let signer = RenewalSigner::Root(root);
     let (entry, key) = make_renewal(&ring, &signer, now, &c, Some(key.into())).unwrap();
-    let r = take_renewal(&mut ring, &entry, &[key], now, |_, _| true);
+    let r = take_renewal(&mut ring, &entry, &[key], now, |_, _| {
+        Some(Default::default())
+    });
     assert_eq!(r, TakeResult::Ok);
     ring
 }
@@ -69,6 +75,13 @@ fn renewed(from: &KeyRing, key: &str, now: u64, c: RenewalChange) -> KeyRing {
 fn out(b: u8) -> RenewalChange {
     RenewalChange {
         out: vec![peer(b).0],
+        ..Default::default()
+    }
+}
+
+fn out_of(root: &Root) -> RenewalChange {
+    RenewalChange {
+        out: vec![root.root_id.clone()],
         ..Default::default()
     }
 }
@@ -92,16 +105,23 @@ impl Node {
 }
 
 async fn node(name: &str, b: u8, more: J, options: RunOptions) -> Node {
+    start(folder(name, b, more), options).await
+}
+
+async fn start(dir: Dir, options: RunOptions) -> Node {
+    let n = run_node(&dir.0.join("node.json"), options).await.unwrap();
+    Node { n, dir }
+}
+
+fn folder(name: &str, b: u8, more: J) -> Dir {
     let dir = temp_dir(name);
     std::fs::write(dir.0.join("node.seed"), format!("{b:02x}").repeat(32)).unwrap();
     let mut c = json!({"v": 1, "seed": "node.seed", "appKey": "one", "profile": "classic",
         "listen": ["/ip4/127.0.0.1/tcp/0"], "mdns": false, "local": false, "roots": []});
     let more = more.as_object().unwrap().clone();
     c.as_object_mut().unwrap().extend(more);
-    let path = dir.0.join("node.json");
-    std::fs::write(&path, c.to_string()).unwrap();
-    let n = run_node(&path, options).await.unwrap();
-    Node { n, dir }
+    std::fs::write(dir.0.join("node.json"), c.to_string()).unwrap();
+    dir
 }
 
 fn tcp(addr: &str) -> Vec<u8> {
@@ -167,27 +187,65 @@ async fn a_peer_excluded_while_its_handshake_is_still_running_does_not_stay_conn
 
 #[tokio::test]
 async fn a_file_replaced_between_loading_and_the_start_of_the_watch_is_not_missed() {
-    let dir = temp_dir("first");
+    let dir = temp_dir("early");
     let file = dir.0.join(RENEWALS_FILE);
     let now = real_now();
     let keys = create_node_keys(create_key_ring("one"), Arc::new(move || now));
-    save_key_ring(&file, &renewed(&create_key_ring("one"), "two", now, out(5))).unwrap();
+    let ring = renewed(&create_key_ring("one"), "two", now, out(5));
+    save_key_ring(&file, &ring).unwrap();
     let changed = Arc::new(AtomicU64::new(0));
-    let count = changed.clone();
+    let of = changed.clone();
     let w = start_key_watch(KeyWatchOptions {
         keys: keys.clone(),
         file,
         changed: Box::new(move || {
-            count.fetch_add(1, SeqCst);
+            of.fetch_add(1, SeqCst);
         }),
+        read: None,
+        firm: None,
+        duty: None,
         names: Box::new(|| {}),
         tick: Some(Duration::from_secs(1_000_000)),
     });
     for _ in 0..2 {
         key_watch_tick(&w);
         assert_eq!(changed.load(SeqCst), 1);
+        assert!(is_excluded(&keys.ring.lock().unwrap(), &peer(5).0));
     }
-    assert!(is_excluded(&keys.ring.lock().unwrap(), &peer(5).0));
+    stop_key_watch(&w);
+}
+
+#[tokio::test]
+async fn news_that_could_not_be_written_is_written_later_also_from_before_the_start() {
+    let dir = temp_dir("later");
+    let file = dir.0.join(RENEWALS_FILE);
+    let now = real_now();
+    let two = renewed(&create_key_ring("one"), "two", now, Default::default());
+    let keys = create_node_keys(two, Arc::new(move || now));
+    let w = start_key_watch(KeyWatchOptions {
+        keys: keys.clone(),
+        file: file.clone(),
+        changed: Box::new(|| {}),
+        read: None,
+        firm: None,
+        duty: None,
+        names: Box::new(|| {}),
+        tick: Some(Duration::from_secs(1_000_000)),
+    });
+    key_watch_tick(&w);
+    let read = || load_key_ring(&file, "one").unwrap();
+    assert_eq!(ring_at(&read(), now).accept.len(), 2);
+    // a folder in its place cannot be replaced, like a file another program has open under Windows
+    std::fs::remove_file(&file).unwrap();
+    std::fs::create_dir(&file).unwrap();
+    let own = keys.ring.lock().unwrap().clone();
+    *keys.ring.lock().unwrap() = renewed(&own, "three", now + 1, out(5));
+    keys_changed(&w);
+    key_watch_tick(&w);
+    std::fs::remove_dir_all(&file).unwrap();
+    key_watch_tick(&w);
+    assert!(is_excluded(&read(), &peer(5).0));
+    stop_key_watch(&w);
 }
 
 #[tokio::test]
@@ -207,6 +265,9 @@ async fn a_newer_file_is_taken_over_an_older_one_completed_a_broken_one_ignored(
         keys: keys.clone(),
         file: file.clone(),
         changed: call("changed"),
+        read: Some(call("read")),
+        firm: None,
+        duty: Some(call("duty")),
         names: call("names"),
         tick: Some(Duration::from_secs(1_000_000)),
     });
@@ -229,7 +290,8 @@ async fn a_newer_file_is_taken_over_an_older_one_completed_a_broken_one_ignored(
     let two = renewed(&create_key_ring("one"), "two", now(), Default::default());
     write(&two);
     let first = look();
-    assert_eq!(first, ["changed"], "nothing is published 7 days before");
+    let what = "the peers hear of it; nothing is published 7 days before";
+    assert_eq!(first, ["changed", "read"], "{what}");
     assert_eq!(look(), nothing);
     assert_eq!(accept(), ["two", "one"]);
     at.fetch_add(7 * DAY - HOUR, SeqCst);
@@ -245,9 +307,9 @@ async fn a_newer_file_is_taken_over_an_older_one_completed_a_broken_one_ignored(
     let three = renewed(&two, "three", now(), fast);
     let other = renewed(&two, "four", now() + 1, out(5));
     write(&three);
-    assert_eq!(look(), ["changed", "names"]);
+    assert_eq!(look(), ["changed", "read", "names"]);
     write(&other);
-    assert_eq!(look(), ["changed"]);
+    assert_eq!(look(), ["changed", "read"]);
     assert_eq!(accept(), ["four", "three", "two", "one"]);
     assert!(is_excluded(&mine(), &peer(5).0));
     same_as_the_file();
@@ -267,15 +329,17 @@ async fn a_newer_file_is_taken_over_an_older_one_completed_a_broken_one_ignored(
     // only signed once more: no other key, but the file is newer
     let (mut again, root) = (mine(), root());
     let entry = resign_renewal(&again, &RenewalSigner::Root(&root), now() + 5).unwrap();
-    let r = take_renewal(&mut again, &entry, &[], now() + 5, |_, _| true);
+    let r = take_renewal(&mut again, &entry, &[], now() + 5, |_, _| {
+        Some(Default::default())
+    });
     assert_eq!(r, TakeResult::Ok);
     write(&again);
-    assert_eq!(look(), ["changed"]);
+    assert_eq!(look(), ["changed", "read"]);
     // something new from elsewhere goes into the file
     let five = renewed(&mine(), "five", now() + 6, Default::default());
     *keys.ring.lock().unwrap() = five;
     keys_changed(&w);
-    assert_eq!(look(), ["changed"]);
+    assert_eq!(look(), ["changed"], "whoever took it tells the others");
     same_as_the_file();
     stop_key_watch(&w);
 }
@@ -342,4 +406,149 @@ async fn a_running_node_takes_a_new_key_and_closes_the_connection_of_an_excluded
     )
     .await;
     assert!(reaches(&b).await);
+}
+
+#[tokio::test]
+async fn somebody_replaces_the_file_just_before_the_node_hears_of_something_itself() {
+    let dir = temp_dir("both");
+    let file = dir.0.join(RENEWALS_FILE);
+    let now = real_now();
+    let keys = create_node_keys(create_key_ring("one"), Arc::new(move || now));
+    let calls: Arc<Mutex<Vec<&str>>> = Arc::default();
+    let call = |name: &'static str| {
+        let calls = calls.clone();
+        Box::new(move || calls.lock().unwrap().push(name))
+    };
+    let w = start_key_watch(KeyWatchOptions {
+        keys: keys.clone(),
+        file: file.clone(),
+        changed: call("changed"),
+        read: Some(call("read")),
+        firm: None,
+        duty: None,
+        names: Box::new(|| {}),
+        tick: Some(Duration::from_secs(1_000_000)),
+    });
+    key_watch_tick(&w);
+    let more = |key: &str, at: u64, c: RenewalChange| {
+        let own = keys.ring.lock().unwrap().clone();
+        *keys.ring.lock().unwrap() = renewed(&own, key, at, c);
+        keys_changed(&w);
+    };
+    let read = || load_key_ring(&file, "one").unwrap();
+    let by_hand = renewed(&create_key_ring("one"), "by hand", now, out(5));
+    save_key_ring(&file, &by_hand).unwrap();
+    more("from a peer", now + 1, out(6));
+    for r in [keys.ring.lock().unwrap().clone(), read()] {
+        assert!([5, 6].iter().all(|b| is_excluded(&r, &peer(*b).0)));
+    }
+    let what = "the peers hear of the one from the file, too";
+    let called = std::mem::take(&mut *calls.lock().unwrap());
+    assert_eq!(called, ["changed", "changed", "read"], "{what}");
+    // half copied at this moment: it is not replaced yet, only if it stays like that
+    let half = std::fs::read(&file).unwrap()[..40].to_vec();
+    std::fs::write(&file, &half).unwrap();
+    more("one more", now + 2, Default::default());
+    assert_eq!(std::fs::read(&file).unwrap(), half);
+    key_watch_tick(&w);
+    assert_eq!(ring_at(&read(), now).accept.len(), 4);
+    stop_key_watch(&w);
+}
+
+#[test]
+fn a_file_that_excludes_whoever_signed_what_the_ring_says_has_the_last_word() {
+    let now = real_now();
+    let thief = create_root(&[91; 32], Profile::Classic).unwrap();
+
+    let from = renewed(&create_key_ring("one"), "good", now, out_of(&thief));
+    let evil = renewed_by(
+        &thief,
+        &create_key_ring("one"),
+        "evil",
+        now,
+        out_of(&root()),
+    );
+    let mut ring = evil.clone();
+    assert!(merge_key_ring(&mut ring, &from, now, &[]));
+    assert_eq!(ring_at(&ring, now).accept, ["good", "one"]);
+    assert!(is_excluded(&ring, &thief.root_id) && !is_excluded(&ring, &root().root_id));
+    // but not over the roots of the settings
+    let mut kept = from.clone();
+    assert!(!merge_key_ring(&mut kept, &evil, now, &[root().root_id]));
+    assert_eq!(ring_at(&kept, now).accept, ["good", "one"]);
+}
+
+#[test]
+fn a_file_that_excludes_somebody_and_readmits_them_later_does_not_take_their_word_away() {
+    let now = real_now();
+    let two = create_root(&[92; 32], Profile::Classic).unwrap();
+    let start = create_key_ring("one");
+    let mut ring = renewed_by(&two, &start, "two", now, out(5));
+    let once = renewed(&start, "out", now, out_of(&two));
+    let back = RenewalChange {
+        back: vec![two.root_id.clone()],
+        ..Default::default()
+    };
+    let mut from = renewed(&once, "back", now + 1, back);
+    // the first one stays too: it still says something
+    let has = |x: &KnownRenewal| from.renewals.iter().any(|y| y.entry.note == x.entry.note);
+    let gone: Vec<_> = once.renewals.iter().filter(|x| !has(x)).cloned().collect();
+    from.renewals.extend(gone);
+    assert!(merge_key_ring(&mut ring, &from, now + 1, &[]));
+    assert!(!is_excluded(&ring, &two.root_id) && is_excluded(&ring, &peer(5).0));
+}
+
+#[tokio::test]
+async fn a_running_node_does_not_lose_the_word_of_a_root_of_its_settings_to_a_file() {
+    let now = real_now();
+    let roots = json!({"roots": [root_id_text(&root().root_id)]});
+    let dir = folder("roots", 1, roots);
+    let file = dir.0.join(RENEWALS_FILE);
+    let start_ring = create_key_ring("one");
+    let good = renewed(&start_ring, "good", now - 1000, Default::default());
+    save_key_ring(&file, &good).unwrap();
+    let options = RunOptions {
+        key_tick: Some(Duration::from_millis(20)),
+        ..Default::default()
+    };
+    let x = start(dir, options).await;
+    let thief = create_root(&[91; 32], Profile::Classic).unwrap();
+    let evil = renewed_by(&thief, &start_ring, "evil", now, out_of(&root()));
+    x.write(&evil);
+    // while it is being replaced it cannot be read
+    let read = || load_key_ring(&file, "one").ok();
+    until("the file was read", async || {
+        read().is_some_and(|r| r.renewals.len() == 2)
+    })
+    .await;
+    let accept = ring_at(&read().unwrap(), now).accept;
+    assert!(accept.contains(&"good".to_string()));
+}
+
+#[test]
+fn whom_somebody_has_excluded_whom_the_file_excludes_stays_out_but_nobody_who_signed_the_file() {
+    let now = real_now();
+    let [thief, two] = [91, 92].map(|b| create_root(&[b; 32], Profile::Classic).unwrap());
+    let one = create_key_ring("one");
+    let honest = renewed_by(&two, &one, "honest", now, out(6));
+    let all = RenewalChange {
+        out: vec![root().root_id, two.root_id.clone(), peer(5).0],
+        ..Default::default()
+    };
+    let mut ring = renewed_by(&thief, &honest, "evil", now + 1, all);
+    let from = renewed(&one, "good", now, out_of(&thief));
+    assert!(merge_key_ring(&mut ring, &from, now + 2, &[]));
+    let ids = [root().root_id, two.root_id, thief.root_id];
+    let state = ids.map(|id| is_excluded(&ring, &id));
+    assert_eq!(state, [false, true, true]);
+    assert!([5, 6].iter().all(|b| is_excluded(&ring, &peer(*b).0)));
+    assert_eq!(ring_at(&ring, now).accept, ["good", "one"]);
+    // the same file once more says nothing new
+    assert!(!merge_key_ring(&mut ring, &from, now + 2, &[]));
+    let mut again = ring.clone();
+    assert!(!merge_key_ring(&mut again, &ring, now + 2, &[]));
+    assert_eq!(encode_key_ring(&again), encode_key_ring(&ring));
+    // one without renewals takes nothing away
+    assert!(!merge_key_ring(&mut ring, &one, now + 2, &[]));
+    assert_eq!(ring_at(&ring, now).accept, ["good", "one"]);
 }

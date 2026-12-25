@@ -26,8 +26,9 @@ use crate::connmgr_keep::{keep_admin, manager_keep_all};
 use crate::dht_switch::{
     NodeDht, active_dht, close_node_dht, dht_runs, dht_services, node_dht_ended,
 };
-use crate::hello::Hello;
+use crate::hello::{FEATURE_GUESTS, FEATURE_KEY_SYNC, Hello};
 use crate::identity::{PeerId, peer_id_text};
+use crate::key_share::{key_sweep, meet_keys};
 use crate::key_watch::{KeyWatch, key_watch_ended, stop_key_watch};
 use crate::limits::{NodeConfig, serve_listener_shared, start_node};
 use crate::local::{config_local_path, local_fault, serve_local};
@@ -38,7 +39,9 @@ use crate::node_keys::{SWITCH_AHEAD_MS, SWITCH_CLOCK_MS, active_key, announce_ke
 use crate::pool::pool_all;
 use crate::privacy::{ADMIN_PRIVACY_IDS, admin_privacy_methods};
 use crate::rpc::{HandlerErrorHook, RpcConfig, RpcConn, ServiceMethod, create_service_with};
-use crate::run_keys::{close_excluded, meet, meet_all, watch_keys};
+use crate::run_keys::{
+    close_excluded, key_methods, meet, meet_all, open_conns, run_keys, set_key_calls, watch_keys,
+};
 use crate::transport::AcceptOptions;
 
 /// What `run_node` adds to the configuration.
@@ -83,6 +86,9 @@ pub struct RunOptions {
     pub dht_test: crate::dht_node::DhtTest,
     /// Tests only: look at `renewals.key` this often instead of every 10 s; its clock is `now`.
     pub key_tick: Option<std::time::Duration>,
+    /// Tests only: which part of its waiting times the node waits before it renews the network key
+    /// itself (0 to 1; default random).
+    pub key_renew_part: Option<f64>,
     /// Tests only: other times of the Mainline DHT; its clock is `now`.
     pub mainline_test: crate::mainline_node::MainlineTest,
 }
@@ -298,6 +304,7 @@ pub(crate) fn adopt_idle(
         )
         .await;
     });
+    meet_keys(&p.share, &conn);
     sync_soon(p.setup.clone(), p.mgr.clone());
     conn
 }
@@ -406,14 +413,12 @@ pub async fn run_node(path: &Path, opts: RunOptions) -> Result<RunningNode, Stri
             m.name
         ));
     }
-    let features = match c.relay_guests {
-        true => c.metadata as u64 | crate::hello::FEATURE_GUESTS,
-        false => c.metadata as u64,
-    };
     let setup = Arc::new(match &opts.now {
         Some(now) => node_from_config_with(&loaded, now_ms(), now.clone())?,
         None => node_from_config(&loaded, now_ms())?,
     });
+    let guests = if c.relay_guests { FEATURE_GUESTS } else { 0 };
+    let features = c.metadata as u64 | guests | FEATURE_KEY_SYNC;
     let id = &setup.identity;
     if let Some(on) = opts.on_invite.clone() {
         // the hook decides each new waiting redemption; without an answer it is declined
@@ -451,16 +456,9 @@ pub async fn run_node(path: &Path, opts: RunOptions) -> Result<RunningNode, Stri
         }));
         // A new own token is presented on the open connections at once (PLANUNG 4e.6).
         let a = admin.clone();
-        setup.admin.lock().unwrap().conns = Some(Arc::new(move || {
-            a.conns
-                .lock()
-                .unwrap()
-                .conns
-                .iter()
-                .map(|r| r.conn.clone())
-                .collect()
-        }));
+        setup.admin.lock().unwrap().conns = Some(Arc::new(move || open_conns(&a)));
     }
+    let keys = run_keys(&setup, &admin, &c, opts.key_renew_part)?;
     let opts_ws_timers = opts.ws_timers;
     let find = Arc::new(crate::discover::node_find_settings(&c, &opts));
     // waiting times and limits monotonic (CI13); records keep the system clock (`find.now`)
@@ -501,15 +499,8 @@ pub async fn run_node(path: &Path, opts: RunOptions) -> Result<RunningNode, Stri
         // load reports only on request of the node (12.5, 13.2)
         let a = admin.clone();
         let open = move || {
-            let conns: Vec<RpcConn> = a
-                .conns
-                .lock()
-                .unwrap()
-                .conns
-                .iter()
-                .map(|r| r.conn.clone())
-                .collect();
-            conns.iter().map(|x| crate::rpc::load_calls(x) as u64).sum()
+            let calls = |c: &RpcConn| crate::rpc::load_calls(c) as u64;
+            open_conns(&a).iter().map(calls).sum()
         };
         let meter = crate::load::LoadMeter::new(
             c.hw.clone(),
@@ -547,6 +538,7 @@ pub async fn run_node(path: &Path, opts: RunOptions) -> Result<RunningNode, Stri
     // holding connections without bytes (PLANUNG VM10): at most limits.holds in the node
     let holds = crate::hold::create_holds(crate::config::limit(&c.limits, "holds") as usize);
     methods.extend(crate::hold::hold_methods(&holds, crate::hold::HOLD_ID));
+    methods.extend(key_methods(&keys));
     let a = Arc::downgrade(&admin);
     let run: crate::dht_node::DhtOf = Arc::new(move || a.upgrade()?.dht.get().cloned());
     // "verify": the contacts of the DHT show each other a token (2.3)
@@ -577,6 +569,7 @@ pub async fn run_node(path: &Path, opts: RunOptions) -> Result<RunningNode, Stri
         _ => &[],
     };
     let svc = create_service_with(methods, guests).map_err(|e| e.to_string())?;
+    set_key_calls(&keys, &svc, &c);
 
     let random = opts
         .random
@@ -750,6 +743,7 @@ pub async fn run_node(path: &Path, opts: RunOptions) -> Result<RunningNode, Stri
             mgr: mgr.clone(),
             shared: tcp.clone(),
             features,
+            share: keys.share.clone(),
             dial_limits: dial_limits.clone(),
         });
         {
@@ -804,6 +798,7 @@ pub async fn run_node(path: &Path, opts: RunOptions) -> Result<RunningNode, Stri
                 renew_parts(&parts, &attempts, now).await;
                 let conns = crate::pool::pool_all(&parts.mgr.pool);
                 crate::invites::sync_invites(&parts.setup, &conns).await;
+                key_sweep(&parts.share, crate::clock::monotonic_now());
             }
         }));
         // reachability (12.2, PLANUNG E1–E5): only with connections, otherwise 0 bytes
@@ -843,9 +838,9 @@ pub async fn run_node(path: &Path, opts: RunOptions) -> Result<RunningNode, Stri
             let keys = setup.keys.clone();
             Arc::new(move || announce_keys(&keys, keep, ahead))
         };
-        let keys = setup.keys.clone();
+        let of = setup.keys.clone();
         let weak_key: crate::mainline_node::WeakKey =
-            Arc::new(move || crate::config_mainline::is_weak_app_key(&active_key(&keys)));
+            Arc::new(move || crate::config_mainline::is_weak_app_key(&active_key(&of)));
         let dht = crate::dht_node::NodeDhtOptions {
             path,
             announce: Arc::new(move || announce(&lookup)),
@@ -945,8 +940,13 @@ pub async fn run_node(path: &Path, opts: RunOptions) -> Result<RunningNode, Stri
             pkarr = Some(again);
             n.discovery.push("pkarr".into());
         }
-        let watch = watch_keys(&setup.keys, &admin, path, pkarr.clone(), opts.key_tick);
-        n.keys = Some(watch);
+        n.keys = Some(watch_keys(
+            &keys,
+            &admin,
+            path,
+            pkarr.clone(),
+            opts.key_tick,
+        ));
         // network change (VM14): interfaces every 30 s, without traffic; what is off stays
         // quiet. Every connection the manager gets goes to the watch.
         let net_parts = crate::netchange::NetParts {

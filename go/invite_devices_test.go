@@ -10,6 +10,7 @@ import (
 	"context"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"net"
 	"os"
 	"path/filepath"
@@ -26,15 +27,24 @@ func devicesDir(t *testing.T, b byte, profile string) string {
 // tokenClient: a connection with its own identity and the given tokens.
 func tokenClient(t *testing.T, addr string, profile Profile, remote PeerID, seed []byte, tokens []TokenBundle) *RPCConn {
 	t.Helper()
+	c, err := tryTokenClient(t, addr, profile, remote, seed, tokens)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return c
+}
+
+func tryTokenClient(t *testing.T, addr string, profile Profile, remote PeerID, seed []byte, tokens []TokenBundle) (*RPCConn, error) {
+	t.Helper()
 	cfg := HandshakeConfig{Profile: profile, AppKey: "test", Seed: seed, Remote: remote}
 	sc, err := DialHello(context.Background(), "tcp", addr, cfg, Hello{TokenRefs: TokenRefsOf(tokens)})
 	if err != nil {
-		t.Fatal(err)
+		return nil, err
 	}
 	svc, _ := NewService(nil)
 	c := ServeRPC(sc, svc, RPCConfig{Tokens: tokens})
 	t.Cleanup(func() { CloseRPC(c) })
-	return c
+	return c, nil
 }
 
 func TestInviteDevices(t *testing.T) {
@@ -215,7 +225,8 @@ func TestInviteDevices(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if m := v.(map[string]any); m["revoked"] != uint64(1) || m["waiting"] != uint64(0) {
+			// B got node.invite.gone at once, and the network gets a new key
+			if m := v.(map[string]any); m["revoked"] != uint64(1) || m["waiting"] != uint64(0) || m["renewed"] != true {
 				t.Fatal(m)
 			}
 			if got := roots(lDir); got != "[]" {
@@ -237,17 +248,22 @@ func TestInviteDevices(t *testing.T) {
 				t.Fatal(errText(err))
 			}
 
-			// H can no longer report L lost, B no longer takes reports from H
+			// H can no longer report L lost: it is excluded, L and B do not even finish the handshake (2.6)
 			hSeed, _ := os.ReadFile(filepath.Join(hDir, "node.seed"))
 			seed, _ := hex.DecodeString(string(bytes.TrimSpace(hSeed)))
 			hHeld, _ := LoadHeld(HeldDir(filepath.Join(hDir, "node.json")))
-			asH := tokenClient(t, l.Addresses[0], prof, l.PeerID, seed, hHeld)
-			if _, err := Invoke(ctx, asH, MethodDevicesLost, []any{[]byte(l.PeerID)}); err == nil {
-				t.Fatal("H reports L lost")
+			reaches := func(n *RunningNode) error {
+				_, err := tryTokenClient(t, n.Addresses[0], prof, n.PeerID, seed, hHeld)
+				return err
 			}
-			hAtB := tokenClient(t, b.Addresses[0], prof, b.PeerID, seed, hHeld)
-			if _, err := Invoke(ctx, hAtB, MethodInviteGone, []any{[]byte(l.PeerID)}); err == nil {
-				t.Fatal("H reports at B")
+			if err := reaches(l); !errors.Is(err, ErrHandshake) {
+				t.Fatal("H reaches L", err)
+			}
+			eventually(t, "B heard of it", func() bool {
+				return IsExcluded(watchRead(t, b), []byte(h.PeerID))
+			})
+			if err := reaches(b); !errors.Is(err, ErrHandshake) {
+				t.Fatal("H reaches B", err)
 			}
 		})
 	}
@@ -260,4 +276,42 @@ func textCode(t *testing.T, text string) []byte {
 		t.Fatal(err)
 	}
 	return inv.Code
+}
+
+// A list of devices that cannot be read names perhaps a lost one: no change replaces it by an empty one.
+func TestInviteDevicesUnreadable(t *testing.T) {
+	dir := shareDevices(t, shareDir(t, 1, familyInvites), shareDevice(t, 2, false), shareDevice(t, 3, true))
+	n, file := shareTrust(t, dir).Setup, filepath.Join(dir, InviteDir, InviteDevicesFile)
+	if err := os.WriteFile(file, []byte("broken"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	_, lost := loseDevice(n, peerOf(2), true)
+	for what, err := range map[string]error{
+		"a device is lost":     lost,
+		"a contact is revoked": tellRevoked(n, [][]byte{peerOf(9)}),
+		"one more device":      addDevice(n, storesPeer(4), shareRoot(t, 104).ID, nil),
+	} {
+		if codeOfErr(err) != CodeInternal {
+			t.Errorf("%s: %v", what, err)
+		}
+	}
+	left, err := os.ReadFile(file)
+	wantEqual(t, "the file", []any{string(left), err}, []any{"broken", nil})
+}
+
+// The other devices hear of a loss, also if the key could not be renewed where it was reported.
+func TestInviteLostToldAfterError(t *testing.T) {
+	a := shareDevices(t, shareDir(t, 1, familyInvites), shareDevice(t, 2, false), shareDevice(t, 3, false))
+	b := shareDevices(t, shareDir(t, 2, familyInvites), shareDevice(t, 1, false), shareDevice(t, 3, false))
+	na, nb := shareStart(t, a, nil), shareStart(t, b, nil)
+	shareDial(t, nb, na)
+	na.Setup.OnLost = func(PeerID, bool) (bool, error) { return false, NewCallError(CodeInternal, "no new key") }
+	_, err := adminInvoke(t, AdminInviteMethods(na.Setup, na.Admin, AdminInviteIDs, nil), "admin.invites.lost", peerOf(3))
+	wantEqual(t, "the error", errText(err), "500 no new key")
+	nb.Setup.mu.Lock()
+	defer nb.Setup.mu.Unlock()
+	d := LoadInviteDevices(b).Devices
+	wantEqual(t, "the other device knows it", []bool{len(d) == 2, d[1].Lost}, []bool{true, true})
 }

@@ -133,8 +133,10 @@ async fn renew_last_third_same_groups_revoke_both() {
         let acc = accept_invite(&b, &text, None).await.unwrap();
         let old = hex::encode(&acc.token_ref);
         let from = std::fs::read_to_string(b_dir.join("held").join(format!("{old}.from"))).unwrap();
-        let (p, at) = from.trim_end().split_once(' ').unwrap();
-        assert!(p.starts_with('b') && at.parse::<u64>().is_ok() && from.ends_with('\n'));
+        // `key`: it came into the network through a (2.6)
+        let (p, at) = from.split_once(' ').unwrap();
+        let at = at.strip_suffix("\nkey\n").unwrap();
+        assert!(p.starts_with('b') && at.parse::<u64>().is_ok(), "{from}");
         let renew = async |c: &RpcConn, args: Vec<Value>| {
             text_of(invoke(c, METHOD_INVITE_RENEW, args).await)
         };
@@ -165,6 +167,8 @@ async fn renew_last_third_same_groups_revoke_both() {
             assert!(!b_dir.join("held").join(format!("{old}{ext}")).exists());
             assert!(b_dir.join("held").join(format!("{new}{ext}")).exists());
         }
+        let from = std::fs::read_to_string(b_dir.join("held").join(format!("{new}.from"))).unwrap();
+        assert!(from.ends_with("\nkey\n"), "still says through whom it came");
         let info = inspect_token(&held[0].token, &acc.root_id).unwrap();
         assert!(info.blocks[0].code.contains("group(\"visitors\")"));
         assert!(token_expiry(&info).unwrap() > (now_s() + 3500) as i64);

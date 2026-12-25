@@ -187,11 +187,17 @@ pub struct Service {
     /// Methods also for peers without a right and before the admission, at a relay with guests
     /// (12.3, PLANUNG RF2).
     pub guests: HashSet<u64>,
+    /// Methods also for a peer this node has dialed itself, before the admission (2.6).
+    pub dialed: HashSet<u64>,
 }
 
 /// Methods whose open calls hold the connection without being a sign of life: no `$ping`
 /// for them (PLANUNG VM10).
 pub const QUIET_METHODS: [&str; 1] = [crate::hold::HOLD_NAME];
+
+/// Methods a peer this node has dialed itself may call without being admitted (2.6): a server has
+/// nothing to show the client that calls it.
+pub const DIALED_METHODS: [&str; 1] = [crate::key_share::KEY_SYNC];
 
 /// Checks the methods and builds manifest and hash (streams only with kind 1 to 3).
 pub fn create_service(
@@ -240,7 +246,11 @@ pub fn create_service_with(
     let mut results = HashMap::new();
     let mut timeouts = HashMap::new();
     let mut quiet = HashSet::new();
+    let mut dialed = HashSet::new();
     for m in methods {
+        if DIALED_METHODS.contains(&m.name.as_str()) {
+            dialed.insert(m.id);
+        }
         if QUIET_METHODS.contains(&m.name.as_str()) {
             quiet.insert(m.id);
         }
@@ -280,5 +290,6 @@ pub fn create_service_with(
         timeouts,
         quiet,
         guests: guests.iter().copied().collect(),
+        dialed,
     }))
 }

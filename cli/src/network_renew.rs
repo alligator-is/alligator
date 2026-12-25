@@ -9,10 +9,11 @@ use alligator::app_key::APP_KEY_FILE;
 use alligator::config::keep_peer;
 use alligator::identity::{PeerId, peer_id_text};
 use alligator::renewals::{
-    KeyRing, RENEWALS_FILE, RenewalChange, RenewalSigner, TakeResult, is_excluded, load_key_ring,
-    make_renewal, ring_keys, save_key_ring, take_renewal,
+    KeyRing, RENEWALS_FILE, RenewalChange, RenewalSigner, RenewalTrust, TakeResult, is_excluded,
+    load_key_ring, make_renewal, merge_key_ring, ring_keys, room_for_renewal, save_key_ring,
+    take_renewal,
 };
-use alligator::roots::root_id_text;
+use alligator::roots::{parse_root_id_text, root_id_text};
 
 use crate::allow::{
     Settings, find_network, need_root_file, net_peers, own_peer, root_file_of, settings, shown,
@@ -29,18 +30,6 @@ use crate::{Io, p};
 fn ring_in(dir: &Path, start: &str) -> R<KeyRing> {
     let file = dir.join(RENEWALS_FILE);
     load_key_ring(&file, start).map_err(|_| fail("renewalsInvalid", p!("path" => file.display())))
-}
-
-/// Takes over what another ring of the same network knows; `true` if there was something new.
-fn merge(ring: &mut KeyRing, from: &KeyRing, now: u64) -> bool {
-    let keys: Vec<String> = (from.keys.values().cloned())
-        .chain([from.start.clone()])
-        .collect();
-    let mut news = false;
-    for x in &from.renewals {
-        news |= take_renewal(ring, &x.entry, &keys, now, |_, _| true) == TakeResult::Ok;
-    }
-    news
 }
 
 /// The `appKey` in the settings of a service: from `app.key` or from `node.json` itself.
@@ -89,7 +78,7 @@ pub(crate) fn ready_renewals(net: &Path, node_json: &Path, start: &str, now: u64
         return Ok(());
     }
     let mut own = ring_in(node_json.parent().unwrap_or(Path::new(".")), start)?;
-    if merge(&mut own, &known, now) {
+    if merge_key_ring(&mut own, &known, now, &[]) {
         save_key_ring(&node_json.with_file_name(RENEWALS_FILE), &own).map_err(text)?;
     }
     Ok(())
@@ -124,12 +113,16 @@ pub fn network_renew(a: &Args, io: &mut Io) -> R<()> {
         None if app_key.is_file() => read_app_key(&app_key)?,
         None => return Err(fail("appKeyGone", p!("path" => app_key.display()))),
     };
+    // what the root of the network has signed stays, whoever excludes it
+    let firm: Vec<Vec<u8>> = (net.roots.iter())
+        .filter_map(|r| parse_root_id_text(r))
+        .collect();
     let mut ring = ring_in(&net.dir, &start)?;
     let mut same = Vec::new();
     for s in &services {
         let dir = net.dir.join(&s.name);
         if start_key(s)? == start {
-            merge(&mut ring, &ring_in(&dir, &start)?, now);
+            merge_key_ring(&mut ring, &ring_in(&dir, &start)?, now, &firm);
             same.push((s, dir));
         } else {
             let paths = p!("path" => s.path.display(), "network" => app_key.display());
@@ -145,14 +138,20 @@ pub fn network_renew(a: &Args, io: &mut Io) -> R<()> {
         let names = p!("network" => net.name, "path" => file.display());
         return Err(fail("renewForeignRoot", names));
     }
+    // whoever is to be excluded does not wait: a thief could use up the room itself
+    if out.is_empty() && !room_for_renewal(&ring, now) {
+        return Err(fail("renewTooOften", p!()));
+    }
     let change = RenewalChange {
         fast: flag(a, "fast"),
         out: out.clone(),
         back: back.clone(),
+        firm: firm.clone(),
     };
     let (entry, key) =
         make_renewal(&ring, &RenewalSigner::Root(&root), now, &change, None).map_err(iss)?;
-    let r = take_renewal(&mut ring, &entry, &[key], now, |_, _| true);
+    let trust = RenewalTrust { by: vec![], firm };
+    let r = take_renewal(&mut ring, &entry, &[key], now, |_, _| Some(trust));
     if r != TakeResult::Ok {
         // the last renewal is from the future: one of the clocks is wrong
         return Err(fail("renewClock", p!("path" => shown(&project, &net.dir))));

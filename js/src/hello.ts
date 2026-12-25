@@ -67,6 +67,11 @@ export const FEATURE_PROBE = 4n;
  */
 export const FEATURE_GUESTS = 8n;
 
+/** Bit 4 of `features`: this node compares renewals of the network key with `node.key.sync` (2.6), under exactly the ID 94. */
+export const FEATURE_KEY_SYNC = 16n;
+/** Bit 5 of `features`, only with bit 4: it has renewals already. */
+export const FEATURE_RENEWED = 32n;
+
 /** Applied metadata level: maximum of own level and the level requested by the remote side. */
 export function appliedLevel(own: bigint, remote: bigint): number {
 	return Math.max(metadataLevel(own), metadataLevel(remote));

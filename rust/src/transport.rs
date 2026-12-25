@@ -123,6 +123,11 @@ fn is_old_key(net: Option<&NetworkKeys>, app_key: &str) -> bool {
     at(app_key).is_none_or(|i| Some(i) > at(&k.active))
 }
 
+/// What the own HELLO says about the keys (2.6), as it is for this connection.
+fn key_features(net: Option<&NetworkKeys>) -> u64 {
+    net.map_or(0, |n| (n.features)())
+}
+
 /// Is the peer excluded from the network (2.6)?
 fn excluded(net: Option<&NetworkKeys>, peer: Option<&PeerId>) -> bool {
     matches!((net, peer), (Some(n), Some(p)) if (n.excluded)(p))
@@ -522,6 +527,7 @@ where
         return Err(TransportError::Handshake); // do not offer an unsupported level
     }
     let mut h = local.clone();
+    h.features |= key_features(cfg.net);
     h.peer_id = Some(id.peer_id.clone());
     let pq = if cfg.profile == Profile::Pq {
         let mut rnd = kem_random(cfg);
@@ -648,7 +654,7 @@ where
             return Err(()); // level not implemented: handshake fails (SPEC 4)
         }
         let mut r = Hello {
-            features: with_metadata_level(local.features, level),
+            features: with_metadata_level(local.features, level) | key_features(cfg.net),
             peer_id: None,
             ..local.clone()
         };

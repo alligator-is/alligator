@@ -62,6 +62,9 @@ To fix or extend something, see [CONTRIBUTING.md](CONTRIBUTING.md).
   and can be limited to groups and zones such as `zone:ch`.
 - **Port forwarding:** a node leads peers with the right to it to programs that do not know
   Alligator, such as SSH or a database. It names these targets in its `node.json`.
+- **Renewing the network key:** all nodes of a network share one key, and whoever knows it finds
+  them. When a person or a device leaves, the network gets a new one, which goes from node to
+  node to everybody with a valid token (`alligator network renew`, `alligator node key`).
 - **Privacy:** a pseudonymous audit log with short retention, plus export and deletion per peer
   (GDPR, Swiss DSG).
 - **Command and app:**

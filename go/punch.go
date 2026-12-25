@@ -456,7 +456,7 @@ func punchOnce(ctx context.Context, n *RunningNode, relayed *RPCConn, peer PeerI
 	cfg := n.Setup.Handshake
 	cfg.Remote = peer
 	rpc := rpcFor(n.nc.RPCFunc(), peer) // the own tokens for peer (PLANUNG EL26)
-	hello := Hello{Features: n.nc.Hello.Features, ManifestHash: n.svc.ManifestHash, TokenRefs: TokenRefsOf(rpc.Tokens)}
+	hello := Hello{Features: n.nc.Features(), ManifestHash: n.svc.ManifestHash, TokenRefs: TokenRefsOf(rpc.Tokens)}
 	won := make(chan *SecureConn, 2*PunchMaxAddrs)
 	for {
 		select {

@@ -596,6 +596,15 @@ fn lost(a: &Args, io: &mut Io) -> R<()> {
             "lostDone",
             &p!("peer" => shown, "n" => revoked),
         ));
+        // a node before SPEC 0.156 says nothing about it
+        if let Some(renewed) = get(&r, "renewed") {
+            let key = if bool_of(Some(renewed)) {
+                "lostKey"
+            } else {
+                "lostNoKey"
+            };
+            io.out(&msg(io.lang, key, &p!()));
+        }
         let after = match call(c, "admin.invites.devices", vec![]).await? {
             Value::Array(l) => l,
             _ => Vec::new(),

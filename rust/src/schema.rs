@@ -524,12 +524,14 @@ fn privacy_export_schema() -> serde_json::Value {
         "invites": row(json!({"id": s, "label": {"t": "union", "elems": [s, {"t": "null"}]}, "time": u, "until": u})),
         "devices": row(json!({"root": b, "lost": {"t": "bool"}})),
         "reports": row(json!({"to": b, "about": b, "kind": {"t": "enum", "enum": ["revoke", "lost", "gone"]}})),
-        "from": row(json!({"ref": b, "peer": b, "time": u, "devices": list(b.clone()), "lost": list(b.clone())})),
+        "from": row(json!({"ref": b, "peer": b, "time": u, "devices": list(b.clone()), "lost": list(b.clone()), "key": {"t": "bool"}})),
         "config": row(json!({"path": s, "value": s})),
         "records": row(json!({"addresses": list(s.clone()), "time": u, "until": u})),
         "attempts": row(json!({"dial": u, "punch": u, "addresses": list(s.clone())})),
         "renewals": row(json!({"out": {"t": "union", "elems": [{"t": "bool"}, {"t": "null"}]},
-            "time": {"t": "union", "elems": [u, {"t": "null"}]}, "signed": list(u.clone())})),
+            "time": {"t": "union", "elems": [u, {"t": "null"}]},
+            "waiting": {"t": "union", "elems": [u, {"t": "null"}]}, "signed": list(u.clone()),
+            "passed": list(u.clone())})),
         "revocations": u,
         "dht": dht,
         "dht-verify": verify}})
@@ -662,12 +664,33 @@ pub fn admin_describe(name: &str) -> Option<Value> {
             "result": tuple(vec![bytes("root-id"), json!({"t": "bytes", "opt": true, "desc": "root-pq-key"})])})
         }
         "admin.invites.lost" => {
-            json!({"desc": "report an own device lost: its root goes, its tokens are revoked, the other devices and the contacts are told",
+            json!({"desc": "report an own device lost: its root goes, its tokens are revoked, the other devices and the contacts are told, the network gets a new key",
             "args": tuple(vec![bytes("peer-id")]),
-            "result": {"t": "struct", "fields": {"revoked": {"t": "uint"}, "waiting": {"t": "uint"}}}})
+            "result": {"t": "struct", "fields": {"revoked": {"t": "uint"}, "waiting": {"t": "uint"}, "renewed": {"t": "bool"}}}})
         }
         "admin.invites.devices" => json!({"desc": "own devices", "args": tuple(vec![]),
             "result": {"t": "array", "items": {"t": "struct", "fields": {"peer": {"t": "bytes"}, "root": {"t": "bytes"}, "lost": {"t": "bool"}, "waiting": {"t": "uint"}}}}}),
+        "admin.key.status" => {
+            json!({"desc": "network key: who renews it, since when it applies, who is excluded; never the key itself",
+            "args": tuple(vec![]),
+            "result": {"t": "struct", "fields": {
+                "role": {"t": "enum", "enum": ["leads", "follows", "right", "alone"]},
+                "since": {"t": "uint"},
+                "next": {"t": "union", "elems": [{"t": "uint"}, {"t": "null"}]},
+                "old": {"t": "union", "elems": [{"t": "uint"}, {"t": "null"}]},
+                "out": {"t": "array", "items": {"t": "struct", "fields": {"peer": {"t": "union", "elems": [{"t": "bytes"}, {"t": "null"}]}, "time": {"t": "uint"}}}},
+                "waiting": {"t": "array", "items": {"t": "struct", "fields": {"peer": {"t": "bytes"}, "time": {"t": "uint"}}}},
+                "renews": {"t": "union", "elems": [{"t": "uint"}, {"t": "null"}]}}}})
+        }
+        "admin.key.renew" => {
+            json!({"desc": "renew the network key; excluded peers do not get the new one and no connection any more",
+            "args": tuple(vec![json!({"t": "struct", "opt": true, "fields": {
+                "fast": {"t": "bool", "opt": true, "desc": "takes over after 1 hour, not 7 days"},
+                "later": {"t": "bool", "opt": true, "desc": "no second new key within 7 days: exclusions wait until then"},
+                "out": {"t": "array", "items": {"t": "bytes"}, "opt": true, "desc": "peer IDs to exclude"},
+                "back": {"t": "array", "items": {"t": "bytes"}, "opt": true, "desc": "peer IDs to admit again"}}})]),
+            "result": {"t": "struct", "fields": {"from": {"t": "union", "elems": [{"t": "uint"}, {"t": "null"}]}}}})
+        }
         "admin.config.get" => json!({"desc": "settings from node.json with defaults",
             "args": tuple(vec![]), "result": {"t": "map"}}),
         "admin.config.set" => json!({"desc": "change settings; takes effect after restart",

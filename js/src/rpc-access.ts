@@ -76,6 +76,14 @@ export function guestFrom(c: RpcConn, method: number): string | undefined {
 	return c.access && c.peer && c.service.handlers.get(method)?.guests && !c.sc.oldKey ? inviteFrom(c) : undefined;
 }
 
+/**
+ * Does this call run without the admission of the peer: from a guest of this relay, or a method for
+ * peers this node has dialed itself (2.6)? A server has nothing to show the client that calls it.
+ */
+export function runsUnadmitted(c: RpcConn, method: number): boolean {
+	return guestFrom(c, method) !== undefined || (c.sc.initiator && c.service.handlers.get(method)?.dialed === true);
+}
+
 /** The right of a peer to a method: `busy` when the check ended for lack of time (8.5, PLANUNG HL1). */
 export type Right = "allow" | "deny" | "busy";
 /** Text of `429` for `busy` (8.5). Nothing has run, so the caller may always try again. */
@@ -104,9 +112,9 @@ const isNatName = (name: string) => name === "node.nat.observed" || name === "no
 /**
  * Open to every admitted peer, the method checks the caller itself: node.nat.* (12.2),
  * node.invite.renew (EL17), node.devices.revoke/lost and node.invite.gone (EL24, EL25),
- * node.conn.hold (PLANUNG VM10), node.dht.info (DH17).
+ * node.conn.hold (PLANUNG VM10), node.dht.info (DH17), node.key.sync (2.6).
  */
-const FREE_NAMES = new Set(["node.invite.renew", "node.devices.revoke", "node.devices.lost", "node.invite.gone", "node.conn.hold", "node.dht.info"]);
+const FREE_NAMES = new Set(["node.invite.renew", "node.devices.revoke", "node.devices.lost", "node.invite.gone", "node.conn.hold", "node.dht.info", "node.key.sync"]);
 export const isFreeName = (name: string) => isNatName(name) || FREE_NAMES.has(name);
 
 /**
@@ -269,11 +277,11 @@ export function inviteAnswer(c: RpcConn, args: Value[], signal?: AbortSignal): P
 
 /**
  * Process deferred CALLs as soon as the peer is admitted and the HELLO tokens are there; those
- * open to guests of a relay (RF2) also without admission. What arrived for them follows.
+ * of {@link runsUnadmitted} also without admission. What arrived for them follows.
  */
 function flushPending(c: RpcConn): void {
 	if (c.closed || c.helloLoading) return;
-	const ready = c.admitted ? c.pending : c.pending.filter((p) => guestFrom(c, p.method) !== undefined);
+	const ready = c.admitted ? c.pending : c.pending.filter((p) => runsUnadmitted(c, p.method));
 	c.pending = c.admitted ? [] : c.pending.filter((p) => !ready.includes(p));
 	for (const p of ready) {
 		releaseBytes(c, p, p.held);

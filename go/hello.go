@@ -69,6 +69,13 @@ const FeatureProbe uint64 = 4
 // peers that are not admitted, under exactly these IDs.
 const FeatureGuests uint64 = 8
 
+// FeatureKeySync is bit 4 of features: this node compares renewals of the network key with
+// node.key.sync (2.6), under exactly the ID 94.
+const FeatureKeySync uint64 = 16
+
+// FeatureRenewed is bit 5 of features, only with bit 4: it has renewals already.
+const FeatureRenewed uint64 = 32
+
 // WithMetadataLevel sets bits 0–1 of features to level.
 func WithMetadataLevel(features uint64, level int) uint64 {
 	return features&^3 | uint64(level)

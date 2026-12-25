@@ -78,6 +78,9 @@ type ServiceMethod struct {
 	// Guests: also for peers without a right and before the admission, at a relay with guests
 	// (12.3, RF2).
 	Guests bool
+	// Dialed: also before and without the admission for a peer this node has dialed: node.key.sync
+	// (2.6), which checks the caller itself.
+	Dialed bool
 }
 
 // Service is what a node offers: manifest, handlers and descriptions.

@@ -22,6 +22,7 @@ mod node;
 mod node_access;
 mod node_balance;
 mod node_forward;
+mod node_key;
 mod node_stream;
 mod node_target;
 mod passphrase;

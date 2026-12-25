@@ -5,7 +5,7 @@ use crate::authorizer::{AddResult, TokenBundle, add_token, check_foreign_token};
 use crate::cbor::Value;
 use crate::identity::PeerId;
 use crate::invite::{
-    INVITE_CODE_LEN, INVITE_DEVICE, INVITE_MUTUAL, invite_code_hash, parse_invite,
+    INVITE_CODE_LEN, INVITE_DEVICE, INVITE_GUEST, INVITE_MUTUAL, invite_code_hash, parse_invite,
 };
 use crate::invite_admin::now_s;
 use crate::invite_devices::{add_device, devices_arg, refresh_known_peers};
@@ -14,6 +14,8 @@ use crate::invite_records::{
 };
 use crate::invite_redeem::{InviteShared, invite_shared, revoke_redemptions, store_invite_record};
 use crate::invites::{INVITE_VALID_S, InviteGrant, MAX_INVITE_GROUPS, bad, issue_invite_token};
+use crate::key_todo::save_key_todo;
+use crate::key_trust::{follows_another, follows_inviter};
 use crate::manifest::METHOD_INVITE;
 use crate::node::NodeSetup;
 use crate::node::{HeldFrom, keep_foreign_token};
@@ -196,6 +198,9 @@ pub async fn accept_invite_with(
             };
             call_error(CODE_UNREACHABLE, Some(text))
         })?;
+    // before the own record of `back`: does this node come into the network through this
+    // invitation (2.6)?
+    let first = follows_inviter(n, &inv.peer_id)?;
     let mut args = vec![Value::Bytes(inv.code.clone())];
     let mut back = None;
     if let Some(g) = back_groups.filter(|_| inv.flags & INVITE_MUTUAL != 0) {
@@ -262,15 +267,26 @@ pub async fn accept_invite_with(
         ));
     }
     let devices = devices_arg(a.get(2));
-    let from = HeldFrom {
-        peer: inv.peer_id.clone(),
-        at: now_s(),
-        devices: devices.clone(),
-        lost: Vec::new(),
+    let internal = |e: std::io::Error| call_error(CODE_INTERNAL, Some(&e.to_string()));
+    let token_ref = {
+        // locked until `.from` is written: of two invitations accepted at the same time only one
+        // counts
+        let mut todo = x.key_todo.lock().unwrap();
+        let key = first && !follows_another(n, &inv.peer_id);
+        let from = HeldFrom {
+            peer: inv.peer_id.clone(),
+            at: now_s(),
+            devices: devices.clone(),
+            lost: Vec::new(),
+            key,
+        };
+        let token_ref = keep_foreign_token(&x.path, &mut x.node.lock().unwrap(), root_id, &b)
+            .and_then(|r| crate::node::save_held_from(&x.path, &r, &from).map(|_| r))
+            .map_err(internal)?;
+        todo.guest |= key && (!device || inv.flags & INVITE_GUEST != 0);
+        save_key_todo(&x.dir, &todo).map_err(internal)?;
+        token_ref
     };
-    let token_ref = keep_foreign_token(&x.path, &mut x.node.lock().unwrap(), root_id, &b)
-        .and_then(|r| crate::node::save_held_from(&x.path, &r, &from).map(|_| r))
-        .map_err(|e| call_error(CODE_INTERNAL, Some(&e.to_string())))?;
     if device {
         let _g = x.lock.lock().unwrap();
         add_device(&x, &inv.peer_id.0, root_id, b.root_pq_key.clone())?;
@@ -288,6 +304,10 @@ pub async fn accept_invite_with(
             let _ = store_put(&mut x.access.store.lock().unwrap(), &bb);
         }
         admit_if_tokens(&conn);
+    }
+    // only now does this node follow the one that invited it (2.6)
+    if let Some(h) = x.key_hooks.get() {
+        (h.accepted)(&conn);
     }
     Ok(InviteAccepted {
         conn,

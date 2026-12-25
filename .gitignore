@@ -39,3 +39,6 @@ Thumbs.db
 *.root
 # der geheime appKey eines Netzes (appKeyFile, PLANUNG AK3)
 app.key
+# seine Erneuerungen neben node.json (SPEC 2.6)
+renewals.key
+renewals.todo

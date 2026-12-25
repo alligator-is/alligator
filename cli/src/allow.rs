@@ -323,6 +323,7 @@ pub fn allow_cmd(a: &Args, io: &mut Io) -> R<()> {
         at: (io.now_ms() / 1000) as u64,
         devices: Vec::new(),
         lost: Vec::new(),
+        key: false,
     };
     save_held_from(&from.path, &token_ref(&token.token), &bound).map_err(text)?;
     save_held(&held_dir(&from.path), &token).map_err(text)?;

@@ -7,6 +7,8 @@ package alligator
 import (
 	"bytes"
 	"context"
+	"errors"
+	"net"
 	"os"
 	"path/filepath"
 	"sync"
@@ -30,6 +32,29 @@ func watchSave(t *testing.T, file string, r *KeyRing) {
 	if err := SaveKeyRing(file, r); err != nil {
 		t.Fatal(err)
 	}
+}
+
+// watchReplace replaces the renewals.key of a running node, watchRead reads it. Both under the lock of
+// its watch: on Windows a file that somebody has open can neither be replaced nor, while it is being
+// replaced, be read.
+func watchReplace(t *testing.T, n *RunningNode, r *KeyRing) {
+	t.Helper()
+	w := n.keys.Load()
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	watchSave(t, w.Options.File, r)
+}
+
+func watchRead(t *testing.T, n *RunningNode) *KeyRing {
+	t.Helper()
+	w := n.keys.Load()
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	r, err := LoadKeyRing(w.Options.File, NodeRing(w.Options.Keys).Start)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return r
 }
 
 // watchFiles is a watch that looks only when look is called, which returns what was called.
@@ -75,17 +100,15 @@ func (x *watchFiles) accept() []string { return NodeKeysNow(x.keys).Accept }
 // A file replaced between loading and the start of the watch is not missed.
 func TestKeyWatchFirstLook(t *testing.T) {
 	file := filepath.Join(t.TempDir(), RenewalsFile)
-	now := nowMs()
-	keys := NewNodeKeys(CreateKeyRing("one"), keysClockAt(now).now)
-	watchSave(t, file, watchRenewed(t, CreateKeyRing("one"), "two", now, RenewalChange{Out: [][]byte{peerOf(5)}}))
-	changed := 0
-	w := StartKeyWatch(KeyWatchOptions{Keys: keys, File: file, Tick: time.Hour, Changed: func() { changed++ }, Names: func() {}})
-	defer StopKeyWatch(w)
-	for range 2 {
-		KeyWatchTick(w)
-		wantEqual(t, "read once", changed, 1)
-	}
+	watchSave(t, file, watchRenewed(t, CreateKeyRing("one"), "two", nowMs(), RenewalChange{Out: [][]byte{peerOf(5)}}))
+	keys, changed := NewNodeKeys(CreateKeyRing("one"), nil), 0
+	w := StartKeyWatch(KeyWatchOptions{Keys: keys, File: file, Changed: func() { changed++ }, Names: func() {}, Tick: time.Hour})
+	t.Cleanup(func() { StopKeyWatch(w) })
+	KeyWatchTick(w)
+	wantEqual(t, "the first look", changed, 1)
 	wantEqual(t, "excluded", IsExcluded(NodeRing(keys), peerOf(5)), true)
+	KeyWatchTick(w)
+	wantEqual(t, "the second look", changed, 1)
 }
 
 func TestKeyWatchFile(t *testing.T) {
@@ -158,6 +181,30 @@ func TestKeyWatchFile(t *testing.T) {
 	wantEqual(t, "nobody is excluded by it", IsExcluded(NodeRing(x.keys), peerOf(6)), false)
 }
 
+// News that could not be written is written later, also what came before the start of the watch.
+func TestKeyWatchWritesLater(t *testing.T) {
+	now := nowMs()
+	x := &watchFiles{file: filepath.Join(t.TempDir(), RenewalsFile), keys: NewNodeKeys(watchRenewed(t, CreateKeyRing("one"), "two", now, RenewalChange{}), nil)}
+	x.w = StartKeyWatch(KeyWatchOptions{Keys: x.keys, File: x.file, Changed: func() {}, Names: func() {}, Tick: time.Hour})
+	t.Cleanup(func() { StopKeyWatch(x.w) })
+	KeyWatchTick(x.w)
+	x.inFile(t, "what came before the start")
+	// a folder in its place cannot be replaced, like a file another program has open under Windows
+	if err := errors.Join(os.Remove(x.file), os.Mkdir(x.file, 0o700)); err != nil {
+		t.Fatal(err)
+	}
+	renewKeys(t, "three", now+1, RenewalChange{Out: [][]byte{peerOf(5)}}, x.keys)
+	KeysChanged(x.w)
+	KeyWatchTick(x.w)
+	if err := os.Remove(x.file); err != nil {
+		t.Fatal(err)
+	}
+	KeyWatchTick(x.w)
+	x.inFile(t, "written later")
+	r, _ := LoadKeyRing(x.file, "one")
+	wantEqual(t, "excluded in the file", IsExcluded(r, peerOf(5)), true)
+}
+
 // A renewal that comes from elsewhere than the file: KeysChanged writes it and says what follows.
 func TestKeysChanged(t *testing.T) {
 	x := watchStart(t)
@@ -177,6 +224,21 @@ func TestKeysChanged(t *testing.T) {
 	y.look(t, "and nothing is tried again")
 }
 
+// While the node starts there is no watch yet: a renewal that comes then closes the excluded at once.
+func TestKeysChangedBeforeWatch(t *testing.T) {
+	open := map[string]any{"mode": "open"}
+	n, other := runOrFail(t, keysNodeDir(t, 1, open, nil), RunOptions{}), runOrFail(t, keysNodeDir(t, 2, open, nil), RunOptions{})
+	if _, err := NodeDial(context.Background(), other, n.PeerID, [][]byte{addrOfNode(t, n)}); err != nil {
+		t.Fatal(err)
+	}
+	dhtUntil(t, "connected", func() bool { return len(NodeConns(n, other.PeerID)) == 1 })
+	w := n.keys.Swap(nil)
+	defer n.keys.Store(w)
+	renewKeys(t, "two", nowMs(), RenewalChange{Out: [][]byte{[]byte(other.PeerID)}}, n.Setup.Keys)
+	n.share.Options.Changed()
+	dhtUntil(t, "closed", func() bool { return len(NodeConns(n, other.PeerID)) == 0 })
+}
+
 func TestKeyWatchRunningNode(t *testing.T) {
 	ctx := context.Background()
 	relay := testPkarrRelay()
@@ -184,18 +246,18 @@ func TestKeyWatchRunningNode(t *testing.T) {
 	var ahead atomic.Int64
 	now := func() time.Time { return time.Now().Add(time.Duration(ahead.Load())) }
 	at := uint64(now().UnixMilli())
-	node := func(n byte, entries map[string]any) (*RunningNode, string) {
+	node := func(n byte, entries map[string]any) *RunningNode {
 		t.Helper()
 		all := map[string]any{"mode": "open"}
 		for name, v := range entries {
 			all[name] = v
 		}
 		dir := keysNodeDir(t, n, all, nil)
-		return runOrFail(t, dir, RunOptions{DialLoopback: true, Now: now, KeyTick: 50 * time.Millisecond}), filepath.Join(dir, RenewalsFile)
+		return runOrFail(t, dir, RunOptions{DialLoopback: true, Now: now, KeyTick: 50 * time.Millisecond})
 	}
-	a, fileA := node(1, map[string]any{"pkarr": []string{relay.URL}, "announce": []string{"/ip4/127.0.0.1/tcp/4101"}})
-	b, fileB := node(2, nil)
-	c, _ := node(3, nil)
+	a := node(1, map[string]any{"pkarr": []string{relay.URL}, "announce": []string{"/ip4/127.0.0.1/tcp/4101"}})
+	b := node(2, nil)
+	c := node(3, nil)
 	reaches := func(n *RunningNode) bool {
 		_, err := NodeConnect(ctx, n, a.PeerID, ConnectOptions{Addrs: [][]byte{addrOfNode(t, a)}})
 		return err == nil
@@ -210,8 +272,8 @@ func TestKeyWatchRunningNode(t *testing.T) {
 	}
 	wantEqual(t, "at the relay", []int{found("one"), found("two")}, []int{1, 0})
 	ring := watchRenewed(t, CreateKeyRing("one"), "two", at, RenewalChange{Fast: true, Out: [][]byte{peerOf(3)}})
-	for _, file := range []string{fileA, fileB} {
-		watchSave(t, file, ring)
+	for _, n := range []*RunningNode{a, b} {
+		watchReplace(t, n, ring)
 	}
 	dhtUntil(t, "the excluded one is cut off", func() bool { return len(NodeConns(a, c.PeerID)) == 0 && len(NodeConns(c, a.PeerID)) == 0 })
 	wantEqual(t, "C reaches A", reaches(c), false)
@@ -233,7 +295,7 @@ func TestKeyWatchExcludedMeanwhile(t *testing.T) {
 		out := excluded(p)
 		once.Do(func() { // right after the check
 			renewKeys(t, "two", nowMs(), RenewalChange{Out: [][]byte{peerOf(3)}}, n.Setup.Keys)
-			KeysChanged(n.keys)
+			KeysChanged(n.keys.Load())
 		})
 		return out
 	}
@@ -244,4 +306,134 @@ func TestKeyWatchExcludedMeanwhile(t *testing.T) {
 	c := ServeRPC(sc, nil, RPCConfig{})
 	defer CloseRPC(c)
 	dhtUntil(t, "closed all the same", func() bool { return Closed(c) && len(NodeConns(n, PeerID(peerOf(3)))) == 0 })
+}
+
+// The same for a peer this node dials: it hears of the exclusion before the other side has answered.
+func TestKeyWatchExcludedWhileDialing(t *testing.T) {
+	dir := keysNodeDir(t, 1, nil, nil)
+	n := runOrFail(t, dir, RunOptions{KeyTick: 20 * time.Millisecond})
+	other := PeerID(peerOf(2))
+	ln, err := net.Listen("tcp4", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ln.Close()
+	opened := make(chan *SecureConn, 1)
+	go func() {
+		defer close(opened)
+		c, err := ln.Accept()
+		if err != nil {
+			return
+		}
+		// the node has checked the peer already; now it learns of the exclusion
+		watchReplace(t, n, watchRenewed(t, CreateKeyRing("one"), "two", nowMs(), RenewalChange{Out: [][]byte{[]byte(other)}}))
+		dhtUntil(t, "the node knows it", func() bool { return IsExcluded(NodeRing(n.Setup.Keys), []byte(other)) })
+		if sc, err := AcceptHello(c, AcceptConfig{Handshake: keysWithout(2, "one"), FailureDelay: -1}, Hello{ManifestHash: make([]byte, 16)}, nil); err == nil {
+			opened <- sc
+		} else {
+			t.Error("the handshake itself should come about:", err)
+			c.Close()
+		}
+	}()
+	dial := func(addr string) error {
+		_, err := NodeDial(context.Background(), n, other, [][]byte{mustMA(t, addr)})
+		return err
+	}
+	_, port, _ := net.SplitHostPort(ln.Addr().String())
+	_ = dial("/ip4/127.0.0.1/tcp/" + port) // it may have failed already
+	sc := <-opened
+	if sc == nil {
+		t.Fatal("no connection came about")
+	}
+	defer sc.Conn.Close()
+	c := ServeRPC(sc, nil, RPCConfig{})
+	defer CloseRPC(c)
+	dhtUntil(t, "closed again", func() bool { return Closed(c) && len(NodeConns(n, other)) == 0 })
+	if dial("/ip4/127.0.0.1/tcp/1") == nil {
+		t.Error("it dials whoever is excluded")
+	}
+}
+
+// Somebody replaces the file just before the node hears of something itself: both stay.
+func TestKeyWatchReplacedMeanwhile(t *testing.T) {
+	x := watchStart(t)
+	x.w.Options.Read = func() { x.calls = append(x.calls, "read") }
+	now := x.clock.ms.Load()
+	x.look(t, "no file")
+	watchSave(t, x.file, watchRenewed(t, CreateKeyRing("one"), "by hand", now, RenewalChange{Out: [][]byte{peerOf(5)}}))
+	renewKeys(t, "from a peer", now+1, RenewalChange{Out: [][]byte{peerOf(6)}}, x.keys)
+	KeysChanged(x.w)
+	inFile, err := LoadKeyRing(x.file, "one")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, r := range []*KeyRing{NodeRing(x.keys), inFile} {
+		wantEqual(t, "both are excluded", []bool{IsExcluded(r, peerOf(5)), IsExcluded(r, peerOf(6))}, []bool{true, true})
+	}
+	wantEqual(t, "the peers hear of the one from the file, too", x.calls, []string{"changed", "changed", "read"})
+	// half copied at this moment: it is not replaced yet, only if it stays like that
+	whole, err := os.ReadFile(x.file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(x.file, whole[:40], 0o600); err != nil {
+		t.Fatal(err)
+	}
+	renewKeys(t, "one more", now+2, RenewalChange{}, x.keys)
+	KeysChanged(x.w)
+	left, _ := os.ReadFile(x.file)
+	wantEqual(t, "half copied", left, whole[:40])
+	KeyWatchTick(x.w)
+	x.inFile(t, "it stayed like that")
+	wantEqual(t, "keys", len(x.accept()), 4)
+}
+
+// A file that excludes whoever signed what the ring says has the last word, but not over the roots of the
+// settings.
+func TestMergeKeyRingLastWord(t *testing.T) {
+	now := nowMs()
+	root, thief := shareRoot(t, 90).ID, shareRoot(t, 91)
+	from := watchRenewed(t, CreateKeyRing("one"), "good", now, RenewalChange{Out: [][]byte{thief.ID}})
+	evil := shareRenewed(t, CreateKeyRing("one"), "evil", RenewalSigner{Root: thief}, RenewalChange{Out: [][]byte{root}}, now)
+	ring := copyRing(evil)
+	wantEqual(t, "something new", MergeKeyRing(ring, from, now, nil), true)
+	wantEqual(t, "the thief is out", []any{RingAt(ring, now).Accept, IsExcluded(ring, thief.ID), IsExcluded(ring, root)}, []any{[]string{"good", "one"}, true, false})
+	kept := copyRing(from)
+	wantEqual(t, "the file of the thief", MergeKeyRing(kept, evil, now, [][]byte{root}), false)
+	wantEqual(t, "the root stays", RingAt(kept, now).Accept, []string{"good", "one"})
+}
+
+// Whom somebody has excluded whom the file excludes stays out, but nobody who has signed what the file says.
+func TestMergeKeyRingLeft(t *testing.T) {
+	now := nowMs()
+	root, thief, two := shareRoot(t, 90).ID, shareRoot(t, 91), shareRoot(t, 92)
+	ring := shareRenewed(t, CreateKeyRing("one"), "honest", RenewalSigner{Root: two}, RenewalChange{Out: outIDs(6)}, now)
+	ring = shareRenewed(t, ring, "evil", RenewalSigner{Root: thief}, RenewalChange{Out: append(outIDs(5), root, two.ID)}, now+1)
+	from := watchRenewed(t, CreateKeyRing("one"), "good", now, RenewalChange{Out: [][]byte{thief.ID}})
+	wantEqual(t, "something new", MergeKeyRing(ring, from, now+2, nil), true)
+	var out []bool
+	for _, id := range [][]byte{root, two.ID, thief.ID, peerOf(5), peerOf(6)} {
+		out = append(out, IsExcluded(ring, id))
+	}
+	wantEqual(t, "who is out", out, []bool{false, true, true, true, true})
+	wantEqual(t, "keys", RingAt(ring, now).Accept, []string{"good", "one"})
+	whole := mustEncodeRing(t, ring)
+	wantEqual(t, "the same file once more", MergeKeyRing(ring, from, now+2, nil), false)
+	wantEqual(t, "the ring itself", MergeKeyRing(ring, copyRing(ring), now+2, nil), false)
+	wantEqual(t, "one without renewals", MergeKeyRing(ring, CreateKeyRing("one"), now+2, nil), false)
+	wantEqual(t, "nothing changed", mustEncodeRing(t, ring), whole)
+}
+
+// A file that excludes somebody and readmits them later does not take their word away.
+func TestMergeKeyRingReadmitted(t *testing.T) {
+	now := nowMs()
+	two := shareRoot(t, 92)
+	ring := shareRenewed(t, CreateKeyRing("one"), "two", RenewalSigner{Root: two}, RenewalChange{Out: outIDs(5)}, now)
+	once := watchRenewed(t, CreateKeyRing("one"), "out", now, RenewalChange{Out: [][]byte{two.ID}})
+	from := watchRenewed(t, once, "back", now+1, RenewalChange{Back: [][]byte{two.ID}})
+	if len(from.Renewals) == 1 { // the first one stays too: it still says something
+		from.Renewals = append(from.Renewals, once.Renewals...)
+	}
+	wantEqual(t, "something new", MergeKeyRing(ring, from, now+1, nil), true)
+	wantEqual(t, "the word of the readmitted one", []bool{IsExcluded(ring, two.ID), IsExcluded(ring, peerOf(5))}, []bool{false, true})
 }

@@ -35,12 +35,12 @@ var (
 			"invites":     arrayS(structS(sm{"id": str, "label": sm{"t": "union", "elems": []any{str, nullS}}, "time": uint, "until": uint})),
 			"devices":     arrayS(structS(sm{"root": bytes, "lost": sm{"t": "bool"}})),
 			"reports":     arrayS(structS(sm{"to": bytes, "about": bytes, "kind": sm{"t": "enum", "enum": []any{"revoke", "lost", "gone"}}})),
-			"from":        arrayS(structS(sm{"ref": bytes, "peer": bytes, "time": uint, "devices": arrayS(bytes), "lost": arrayS(bytes)})),
+			"from":        arrayS(structS(sm{"ref": bytes, "peer": bytes, "time": uint, "devices": arrayS(bytes), "lost": arrayS(bytes), "key": sm{"t": "bool"}})),
 			"config":      arrayS(structS(sm{"path": str, "value": str})),
 			"records":     arrayS(structS(sm{"addresses": arrayS(str), "time": uint, "until": uint})),
 			"attempts":    arrayS(structS(sm{"dial": uint, "punch": uint, "addresses": arrayS(str)})),
 			"renewals": arrayS(structS(sm{"out": sm{"t": "union", "elems": []any{sm{"t": "bool"}, nullS}},
-				"time": sm{"t": "union", "elems": []any{uint, nullS}}, "signed": arrayS(uint)})),
+				"time": uintOrNull, "waiting": uintOrNull, "signed": arrayS(uint), "passed": arrayS(uint)})),
 			"revocations": uint,
 			"dht":         sm{"t": "array", "items": structS(sm{"address": str, "seen": uint}), "opt": true},
 			"dht-verify":  sm{"t": "array", "items": structS(sm{"until": sm{"t": "union", "elems": []any{uint, nullS}}, "failed": arrayS(str)}), "opt": true},
@@ -55,6 +55,8 @@ var (
 		})
 	}()
 )
+
+var uintOrNull = sm{"t": "union", "elems": []any{sm{"t": "uint"}, sm{"t": "null"}}}
 
 // AdminDescribe: description of each admin method by name.
 var AdminDescribe = map[string]map[string]any{
@@ -109,10 +111,26 @@ var AdminDescribe = map[string]map[string]any{
 		"item": sm{"t": "map"}, "result": sm{"t": "uint"}},
 	"admin.invites.confirm": {"desc": "confirm or decline a waiting redemption", "args": tupleS(strS("id"), sm{"t": "bytes", "desc": "peer-id"}, sm{"t": "bool", "desc": "ok"}), "result": nullS},
 	"admin.invites.root":    {"desc": "invitation root for other nodes", "args": tupleS(), "result": tupleS(sm{"t": "bytes", "desc": "root-id"}, sm{"t": "bytes", "opt": true, "desc": "root-pq-key"})},
-	"admin.invites.lost": {"desc": "report an own device lost: its root goes, its tokens are revoked, the other devices and the contacts are told",
-		"args": tupleS(sm{"t": "bytes", "desc": "peer-id"}), "result": sm{"t": "struct", "fields": sm{"revoked": sm{"t": "uint"}, "waiting": sm{"t": "uint"}}}},
+	"admin.invites.lost": {"desc": "report an own device lost: its root goes, its tokens are revoked, the other devices and the contacts are told, the network gets a new key",
+		"args": tupleS(sm{"t": "bytes", "desc": "peer-id"}), "result": sm{"t": "struct", "fields": sm{"revoked": sm{"t": "uint"}, "waiting": sm{"t": "uint"}, "renewed": sm{"t": "bool"}}}},
 	"admin.invites.devices": {"desc": "own devices", "args": tupleS(),
 		"result": sm{"t": "array", "items": sm{"t": "struct", "fields": sm{"peer": sm{"t": "bytes"}, "root": sm{"t": "bytes"}, "lost": sm{"t": "bool"}, "waiting": sm{"t": "uint"}}}}},
+	"admin.key.status": {"desc": "network key: who renews it, since when it applies, who is excluded; never the key itself", "args": tupleS(),
+		"result": sm{"t": "struct", "fields": sm{
+			"role":    sm{"t": "enum", "enum": []any{"leads", "follows", "right", "alone"}},
+			"since":   sm{"t": "uint"},
+			"next":    uintOrNull,
+			"old":     uintOrNull,
+			"out":     sm{"t": "array", "items": sm{"t": "struct", "fields": sm{"peer": sm{"t": "union", "elems": []any{sm{"t": "bytes"}, sm{"t": "null"}}}, "time": sm{"t": "uint"}}}},
+			"waiting": sm{"t": "array", "items": sm{"t": "struct", "fields": sm{"peer": sm{"t": "bytes"}, "time": sm{"t": "uint"}}}},
+			"renews":  uintOrNull,
+		}}},
+	"admin.key.renew": {"desc": "renew the network key; excluded peers do not get the new one and no connection any more", "args": tupleS(sm{"t": "struct", "opt": true, "fields": sm{
+		"fast":  sm{"t": "bool", "opt": true, "desc": "takes over after 1 hour, not 7 days"},
+		"later": sm{"t": "bool", "opt": true, "desc": "no second new key within 7 days: exclusions wait until then"},
+		"out":   sm{"t": "array", "items": sm{"t": "bytes"}, "opt": true, "desc": "peer IDs to exclude"},
+		"back":  sm{"t": "array", "items": sm{"t": "bytes"}, "opt": true, "desc": "peer IDs to admit again"},
+	}}), "result": sm{"t": "struct", "fields": sm{"from": uintOrNull}}},
 	"admin.config.set": {"desc": "change settings; takes effect after restart", "args": tupleS(sm{"t": "struct", "fields": sm{
 		"mode":            sm{"t": "enum", "enum": []any{"open", "closed"}, "opt": true},
 		"listen":          sm{"t": "array", "items": sm{"t": "str"}, "opt": true},

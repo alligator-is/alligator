@@ -12,6 +12,7 @@ package alligator
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/hex"
 	"errors"
@@ -290,7 +291,7 @@ func fromOf(n *NodeSetup, peer []byte) []any {
 		f, ok := loadHeldFrom(dir, ref)
 		p := PeerID(peer)
 		if ok && (f.Peer == p || slices.Contains(f.Devices, p) || slices.Contains(f.Lost, p)) {
-			out = append(out, map[string]any{"ref": ref, "peer": []byte(f.Peer), "time": f.At, "devices": ids(f.Devices), "lost": ids(f.Lost)})
+			out = append(out, map[string]any{"ref": ref, "peer": []byte(f.Peer), "time": f.At, "devices": ids(f.Devices), "lost": ids(f.Lost), "key": f.Key})
 		}
 	}
 	return out
@@ -343,23 +344,46 @@ func configOf(n *NodeSetup, peer []byte, device *OwnDevice) ([]any, error) {
 	return out, nil
 }
 
-// renewalsOf is the peer in the renewals of the appKey (2.6): excluded or taken back since when, and
-// the times of those it signed.
+// renewalsOf is the peer in the renewals of the appKey (2.6): excluded or taken back since when, since
+// when it waits to be excluded (renewals.todo), and the times of those it signed and of those that count
+// on its word, with these also the times of the exclusions of which nothing else is left.
 func renewalsOf(n *NodeSetup, peer []byte) []any {
 	r, who := NodeRing(n.Keys), RenewalMarkOf(peer)
-	out := map[string]any{"out": nil, "time": nil}
+	out := map[string]any{"out": nil, "time": nil, "waiting": nil}
 	marks := RingMarks(r)
 	i := slices.IndexFunc(marks, func(m RenewalMark) bool { return bytes.Equal(m.Who, who) })
 	if i >= 0 {
 		out["out"], out["time"] = marks[i].Out, marks[i].At
 	}
-	signed := []any{}
+	signed, passed := []any{}, []any{}
+	var times []uint64
 	for _, x := range r.Renewals {
 		if bytes.Equal(x.Renewal.Signer, peer) {
 			signed = append(signed, x.Renewal.At)
 		}
+		if hasID(x.By, who) {
+			times = append(times, x.Renewal.At)
+		}
 	}
-	if out["signed"] = signed; i < 0 && len(signed) == 0 {
+	for _, l := range r.Left {
+		if bytes.Equal(l.By, who) {
+			for _, m := range l.Marks {
+				times = append(times, m.At)
+			}
+		}
+	}
+	slices.SortFunc(times, func(a, b uint64) int { return cmp.Compare(b, a) })
+	for _, at := range slices.Compact(times) {
+		passed = append(passed, at)
+	}
+	out["signed"], out["passed"] = signed, passed
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	todo := slices.IndexFunc(n.KeyTodo.Peers, func(x KeyTodoPeer) bool { return bytes.Equal([]byte(x.Peer), peer) })
+	if todo >= 0 && n.KeyTodo.Peers[todo].State != KeyTodoDone {
+		out["waiting"] = n.KeyTodo.Peers[todo].Since
+	}
+	if i < 0 && todo < 0 && len(signed) == 0 && len(passed) == 0 {
 		return []any{}
 	}
 	return []any{out}
@@ -368,8 +392,8 @@ func renewalsOf(n *NodeSetup, peer []byte) []any {
 // PrivacyExport: {peer-id, tokens: [* token-bundle], log: [* audit-entry], log-total,
 // connections: [* peer-info], keys: [* bstr], invites: [* {id, label, time, until}],
 // devices: [? {root, lost}], reports: [* {to, about, kind}], from: [* {ref, peer, time, devices,
-// lost}], config: [* {path, value}], records: [? {addresses, time, until}], attempts: [? {dial,
-// punch, addresses}], renewals: [? {out, time, signed}], revocations, ? dht: [? {address, seen}], ? dht-verify: [? {until, failed}]}
+// lost, key}], config: [* {path, value}], records: [? {addresses, time, until}], attempts: [? {dial,
+// punch, addresses}], renewals: [? {out, time, waiting, signed, passed}], revocations, ? dht: [? {address, seen}], ? dht-verify: [? {until, failed}]}
 // (Appendix C, privacy-export;
 // invites since PLANUNG EL19, devices to revocations since RF26). log holds the latest entries
 // that fit (PrivacyExportBytes), log-total their number in the log; admin.privacy.log sends them

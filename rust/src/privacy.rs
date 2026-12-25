@@ -4,9 +4,9 @@
 //! the static ML-KEM key in the cache, open connections, redemptions of invitations, its address
 //! record, failed setups and, with the DHT on, its address as contact there (2.4). The operator's
 //! own settings name peers too: own devices (`invites/devices`), the inviting node of own tokens
-//! (`held/<ref>.from`), the renewals of the `appKey` (`renewals.key`) and node.json. The deletion
-//! keeps those and counts them. A new store
-//! belongs into export and delete (`tests/privacy_stores.rs` reminds of it).
+//! (`held/<ref>.from`), the renewals of the `appKey` (`renewals.key`, `renewals.todo`) and
+//! node.json. The deletion keeps those and counts them. A new store belongs into export and delete
+//! (`tests/privacy_stores.rs` reminds of it).
 //!
 //! Same in JS (`privacy.ts`) and Go (`privacy.go`).
 
@@ -27,6 +27,7 @@ use crate::connmgr::{Manager, manager_attempts, manager_forget};
 use crate::dht_switch::{node_dht_forget, node_dht_peer};
 use crate::identity::{PeerId, parse_peer_id, peer_id_ed25519};
 use crate::invite_devices::{DEVICE_OP_LOST, OwnDevice, load_invite_devices};
+use crate::key_todo::KeyTodoState;
 use crate::lookup::Lookup;
 use crate::manifest::KIND_OUTPUT;
 use crate::multiaddr::{parse_multiaddr, relay_base};
@@ -39,7 +40,7 @@ use crate::rpc::{
     CODE_BAD_REQUEST, Call, CallError, Input, Output, ServiceMethod, call_error, handler,
     stream_handler,
 };
-use std::collections::{HashSet, VecDeque};
+use std::collections::{BTreeSet, HashSet, VecDeque};
 use std::sync::{Arc, Mutex, Weak};
 
 /// IDs of `admin.privacy.export`, `.delete` and `.log`.
@@ -249,6 +250,7 @@ fn from_of(x: &PrivacyCtx, peer: &[u8]) -> Vec<Value> {
                 (text("time"), int(f.at as i64)),
                 (text("devices"), ids(&f.devices)),
                 (text("lost"), ids(&f.lost)),
+                (text("key"), Value::Bool(f.key)),
             ])
         })
         .collect()
@@ -316,33 +318,50 @@ fn manager_of(x: &PrivacyCtx) -> Option<Arc<Manager>> {
     x.admin.manager.get().and_then(Weak::upgrade)
 }
 
-/// The peer in the renewals of the `appKey` (2.6): excluded or taken back since when, and the times
-/// of those it signed.
+/// The peer in the renewals of the `appKey` (2.6): excluded or taken back since when, since when it
+/// waits to be excluded (`renewals.todo`), and the times of those it signed and of those that count
+/// on its word.
 fn renewals_of(x: &PrivacyCtx, peer: &[u8]) -> Vec<Value> {
+    let todo = {
+        let todo = x.invites.key_todo.lock().unwrap();
+        todo.peers.iter().find(|p| p.peer.0 == peer).cloned()
+    };
     let ring = x.invites.keys.ring.lock().unwrap();
     let who = renewal_mark(peer);
     let mark = ring_marks(&ring).into_iter().find(|m| m.who == who);
-    let renewals = ring.renewals.iter().map(|r| &r.renewal);
-    let signed = renewals.filter(|r| r.signer == peer);
-    let signed: Vec<Value> = signed.map(|r| int(r.at as i64)).collect();
-    if mark.is_none() && signed.is_empty() {
+
+    let times = |all: Vec<u64>| -> Vec<Value> { all.iter().map(|at| int(*at as i64)).collect() };
+    let rs = || ring.renewals.iter();
+    let signed = rs().filter(|r| r.renewal.signer == peer);
+    let signed = times(signed.map(|r| r.renewal.at).collect());
+    // also the times of the exclusions of which nothing else is left
+    let left = ring.left.iter().filter(|l| l.by == who);
+    let left = left.flat_map(|l| l.marks.iter().map(|m| m.at));
+    let passed = rs().filter(|r| r.by.contains(&who));
+    let passed: BTreeSet<u64> = passed.map(|r| r.renewal.at).chain(left).collect();
+    let passed = times(passed.into_iter().rev().collect());
+    if mark.is_none() && todo.is_none() && signed.is_empty() && passed.is_empty() {
         return vec![];
     }
+    let waiting = todo.filter(|p| p.state != KeyTodoState::Done);
+    let waiting = waiting.map_or(Value::Null, |p| int(p.since as i64));
     let out = mark.map_or(Value::Null, |m| Value::Bool(m.out));
     let time = mark.map_or(Value::Null, |m| int(m.at as i64));
     vec![Value::Map(vec![
         (text("out"), out),
         (text("time"), time),
+        (text("waiting"), waiting),
         (text("signed"), Value::Array(signed)),
+        (text("passed"), Value::Array(passed)),
     ])]
 }
 
 /// Access request: `{peer-id, tokens: [* token-bundle], log: [* audit-entry], log-total,
 /// connections: [* peer-info], keys: [* bstr], invites: [* {id, label, time, until}],
 /// devices: [? {root, lost}], reports: [* {to, about, kind}], from: [* {ref, peer, time,
-/// devices, lost}], config: [* {path, value}], records: [? {addresses, time, until}],
-/// attempts: [? {dial, punch, addresses}], renewals: [? {out, time, signed}], revocations,
-/// ? dht: [? {address, seen}], ? dht-verify: [? {until, failed}]}`
+/// devices, lost, key}], config: [* {path, value}], records: [? {addresses, time, until}],
+/// attempts: [? {dial, punch, addresses}], renewals: [? {out, time, waiting, signed, passed}],
+/// revocations, ? dht: [? {address, seen}], ? dht-verify: [? {until, failed}]}`
 /// (Appendix C, `privacy-export`; invites since PLANUNG EL19, devices to revocations since RF26).
 /// `log` holds the latest entries that fit (`PRIVACY_EXPORT_BYTES`), `log-total` their number in
 /// the log; `admin.privacy.log` sends them all.

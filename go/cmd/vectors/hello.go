@@ -86,7 +86,7 @@ func helloVectors() helloFile {
 		add("HELLO_R, level 1, "+strconv.Itoa(n)+" tokens", false, alligator.Hello{Features: 1, ManifestHash: mh, TokenRefs: refs(n)})
 	}
 	add("HELLO_I, level 2, 3 tokens", true, alligator.Hello{Features: 2, ManifestHash: mh, TokenRefs: refs(3)})
-	add("HELLO_I, level 1 with unknown bit 5", true, alligator.Hello{Features: 1<<5 | 1, ManifestHash: mh, TokenRefs: refs(2)})
+	add("HELLO_I, level 1 with bit 5", true, alligator.Hello{Features: 1<<5 | 1, ManifestHash: mh, TokenRefs: refs(2)})
 	add("HELLO_R, unknown bit 40", false, alligator.Hello{Features: 1 << 40, ManifestHash: mh})
 
 	// Sizes per SPEC 4: without tokens 55/19 bytes; from level 1 on fixed, independent of the number of tokens.

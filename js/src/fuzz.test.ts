@@ -25,6 +25,7 @@ import { parsePeerId, parsePeerIdText, peerIdText } from "./identity.ts";
 import { decodeMainlineAnswer, MAINLINE_MAX_NODES, MAINLINE_MAX_TOKEN, MAINLINE_MAX_VALUE } from "./mainline-message.ts";
 import { decodeManifest, encodeManifest } from "./manifest.ts";
 import { multiaddrText, parseMultiaddr } from "./multiaddr.ts";
+import { parseRenewalPayload } from "./renewals.ts";
 
 const ITERS = Number(process.env.FUZZ_ITERS ?? 20_000);
 const SEED = Number(process.env.FUZZ_SEED ?? 1);
@@ -160,6 +161,21 @@ fuzz("DHT packet", dhtSeeds.map((b) => dhtPad(b, 2 + b.length)), (b, x) => {
 	const p = concatBytes(nonce, chacha20poly1305(key, nonce, new TextEncoder().encode("alligator/2 dht")).encrypt(plain));
 	assert.equal(toHex(sealDhtPacket(key, openDhtPacket(key, p), nonce)), toHex(p), "DHT packet: sealed differently");
 	return b; // accepted
+});
+
+/** The payload of a COSE_Sign1; undefined for a note that is broken on purpose. */
+function payloadIn(note: Uint8Array): Uint8Array | undefined {
+	try {
+		const v = decodeValue(note);
+		return Array.isArray(v) && v[2] instanceof Uint8Array ? v[2] : undefined;
+	} catch {
+		return undefined;
+	}
+}
+// What the signer of a renewal decides itself: somebody with the right to renew can send anything here.
+fuzz("renewal", vectorHex("renewal.json", "note", "renewals").flatMap((b) => payloadIn(b) ?? []), (b) => {
+	const r = parseRenewalPayload(b);
+	return r && encodeValue([r.signer, r.at, r.keys.map((k) => [k.id, k.seq, k.from]), r.marks.map((m) => [m.who, m.at, m.out ? (m.own ? 2 : 1) : 0])]);
 });
 
 const EVENTS = ["send_item", "send_done", "recv_item", "recv_credit", "recv_done", "recv_error", "cancel", "consumed", "conn_lost", "finish", "fail"] as const;

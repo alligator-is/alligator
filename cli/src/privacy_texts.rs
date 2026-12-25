@@ -137,10 +137,14 @@ pub const PRIVACY: &[(&str, &str, &str)] = &[
     ),
     (
         "privacy.renewals.what",
-        "wer ausgeschlossen oder wieder zugelassen ist, nur als Hash der Peer-ID, mit Zeit; dazu Peer-ID oder Root-ID dessen, der den Netzschlüssel erneuert hat",
-        "who is excluded or taken back, only as a hash of the peer ID, with the time, and the peer ID or root ID of who renewed the network key",
+        "wer ausgeschlossen oder wieder zugelassen ist, nur als Hash der Peer-ID, mit Zeit; dazu Peer-ID oder Root-ID dessen, der den Netzschlüssel erneuert hat, über wen die Erneuerung kam, auch nur als Hash, und wen dieser Knoten ausgeschlossen hat oder noch ausschließt, mit Peer-ID",
+        "who is excluded or taken back, only as a hash of the peer ID, with the time, the peer ID or root ID of who renewed the network key, through whom the renewal came, also only as a hash, and whom this node has excluded or is going to, with the peer ID",
     ),
-    ("privacy.renewals.where", "renewals.key", "renewals.key"),
+    (
+        "privacy.renewals.where",
+        "renewals.key, renewals.todo",
+        "renewals.key, renewals.todo",
+    ),
     (
         "privacy.renewals.keep",
         "365 Tage, danach bis zum nächsten neuen Netzschlüssel",

@@ -205,7 +205,10 @@ fn a_network_for_servers_says_what_to_copy() {
     let args = on(&["--exclude", "images"]);
     let args: Vec<&str> = args.iter().map(String::as_str).collect();
     let out = ok(&d, "stack", &args);
-    assert!(out.contains("copy to every server: renewals.key"), "{out}");
+    assert!(
+        out.contains("copy to one server that is connected to the others: renewals.key"),
+        "{out}"
+    );
     assert!(is_excluded(&ring(&net), &stranger(5).0));
     assert!(!net.join("images").join(RENEWALS_FILE).exists());
     assert!(net.join("splat").join(RENEWALS_FILE).exists());

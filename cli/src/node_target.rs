@@ -1,6 +1,8 @@
 //! Target of `alligator node …` (local or over the network), remembered in
 //! `admin.target.json`, and the connection to it with the own identity (`admin.seed`).
 
+use std::path::PathBuf;
+
 use alligator::admin_client::{
     AdminAddr, AdminTarget, ConnectError, connect_admin_with, not_running_text, parse_network_addr,
 };
@@ -11,10 +13,11 @@ use alligator::identity::{
 };
 use alligator::invite::{INVITE_LINK_PREFIX, INVITE_PREFIX};
 use alligator::invites::held_for_in;
+use alligator::key_share::learn_keys;
 use alligator::local::config_local_path;
 use alligator::multiaddr::{multiaddr_text, parse_multiaddr};
 use alligator::node::{held_dir, load_held};
-use alligator::renewals::ring_at;
+use alligator::renewals::{KeyRing, create_key_ring, decode_key_ring, encode_key_ring, ring_at};
 use alligator::roots::parse_token_text;
 use alligator::rpc::RpcConn;
 use alligator::ticket::{TICKET_PREFIX, parse_ticket};
@@ -51,6 +54,10 @@ pub enum Target {
         profile: Profile,
         /// Static key from a ticket made with `--static-ek`; `admin.keys.json` remembers it.
         static_ek: Option<Vec<u8>>,
+        /// What this node has said about its network key (2.6): `app_key` with the renewals.
+        renewals: Option<String>,
+        /// The file this target is remembered in.
+        file: Option<PathBuf>,
     },
 }
 
@@ -77,15 +84,20 @@ pub(crate) fn target_json(t: &Target) -> String {
             tokens,
             app_key,
             profile,
+            renewals,
             ..
-        } => vec![
-            ("kind", s("network")),
-            ("peer", s(peer)),
-            ("addr", s(addr)),
-            ("tokens", J::Array(tokens.iter().map(|x| s(x)).collect())),
-            ("appKey", s(app_key)),
-            ("profile", s(profile_name(*profile))),
-        ],
+        } => {
+            let mut v = vec![
+                ("kind", s("network")),
+                ("peer", s(peer)),
+                ("addr", s(addr)),
+                ("tokens", J::Array(tokens.iter().map(|x| s(x)).collect())),
+                ("appKey", s(app_key)),
+                ("profile", s(profile_name(*profile))),
+            ];
+            v.extend(renewals.iter().map(|x| ("renewals", s(x))));
+            v
+        }
     };
     let body: Vec<String> = fields
         .iter()
@@ -130,6 +142,8 @@ pub(crate) fn target_from_json(s: &str) -> Option<Target> {
             app_key: g("appKey")?,
             profile,
             static_ek: None,
+            renewals: g("renewals"),
+            file: None,
         }),
         _ => None,
     }
@@ -323,6 +337,8 @@ pub(crate) fn network_target(a: &Args, io: &Io) -> R<Option<Target>> {
         app_key,
         profile,
         static_ek,
+        renewals: None,
+        file: None,
     }))
 }
 
@@ -355,9 +371,20 @@ pub(crate) fn given_target(a: &Args, io: &Io) -> R<Option<Target>> {
     let given = one(a, "target")?;
     let path = io.path(given.as_deref().unwrap_or(DEFAULT_TARGET));
     match std::fs::read_to_string(&path) {
-        Ok(s) => target_from_json(&s)
-            .map(Some)
-            .ok_or_else(|| fail("targetUnreadable", p!("path" => path.display()))),
+        Ok(s) => {
+            let mut t = target_from_json(&s)
+                .ok_or_else(|| fail("targetUnreadable", p!("path" => path.display())))?;
+            match &mut t {
+                // the node on this computer may have another key by now
+                Target::Local { node, app_key, .. } => {
+                    if let Ok(n) = load_node_config(&io.path(node)) {
+                        *app_key = active_key(&n, io);
+                    }
+                }
+                Target::Network { file, .. } => *file = Some(path),
+            }
+            Ok(Some(t))
+        }
         Err(_) if given.is_none() => Ok(None),
         Err(_) => Err(fail("noTarget", p!())),
     }
@@ -371,6 +398,39 @@ pub(crate) fn target(a: &Args, io: &Io) -> R<Target> {
         None if io.path(DEFAULT_NODE).is_file() => local_target(DEFAULT_NODE.into(), a, io),
         None => Err(fail("noTarget", p!())),
     }
+}
+
+/// The renewals of the network key that this target has told; none for a node on this computer,
+/// whose key was just read.
+fn ring_of(t: &Target) -> KeyRing {
+    let (Target::Local { app_key, .. } | Target::Network { app_key, .. }) = t;
+    let known = match t {
+        Target::Network { renewals, .. } => renewals.as_deref().and_then(from_hex),
+        Target::Local { .. } => None,
+    };
+    known
+        .and_then(|b| decode_key_ring(&b, app_key).ok())
+        .unwrap_or_else(|| create_key_ring(app_key))
+}
+
+/// The network key with which to call this target now (2.6).
+pub(crate) fn key_now(t: &Target, io: &Io) -> String {
+    ring_at(&ring_of(t), io.now_ms().max(0) as u64).active
+}
+
+/// Takes over what a node over the network says about its key: it applies only to this target.
+/// If that fails, the call itself still works, and the next command asks again.
+pub(crate) async fn learn(t: &mut Target, c: &RpcConn, io: &Io) -> bool {
+    let mut ring = ring_of(t);
+    let Target::Network { renewals, .. } = t else {
+        return false;
+    };
+    let now = io.now_ms().max(0) as u64;
+    if !matches!(learn_keys(c, &mut ring, now).await, Ok(true)) {
+        return false;
+    }
+    *renewals = encode_key_ring(&ring).ok().map(|b| to_hex(&b));
+    renewals.is_some()
 }
 
 fn host_port(s: &str) -> R<(String, u16)> {
@@ -439,7 +499,6 @@ pub(crate) async fn open_with(
         Target::Network {
             peer,
             addr,
-            app_key,
             profile,
             ..
         } => {
@@ -456,7 +515,7 @@ pub(crate) async fn open_with(
                 AdminTarget {
                     addr: a,
                     peer: peer.clone(),
-                    app_key: app_key.clone(),
+                    app_key: key_now(t, io),
                     profile: *profile,
                 },
                 addr.clone(),
@@ -478,6 +537,13 @@ pub(crate) async fn open_with(
     let opened = connect_admin_with(&target, &seed, tokens, access).await;
     if let Some(id) = &remote {
         save_key(io, id);
+    }
+    if let (Ok(c), Target::Network { file: Some(f), .. }) = (&opened, t) {
+        let mut t = t.clone();
+        if learn(&mut t, c, io).await {
+            // in place: its permissions stay. Not writable: the next command asks again
+            let _ = std::fs::write(f, target_json(&t));
+        }
     }
     opened.map_err(|e| match e {
         ConnectError::Address(x) => text(x),

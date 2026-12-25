@@ -26,6 +26,8 @@ export const INVITE_CONFIRM = 1;
 export const INVITE_MUTUAL = 2;
 /** Flag bit `device`: the redeeming node becomes an own device of the inviting node; implies `mutual`. */
 export const INVITE_DEVICE = 4;
+/** Flag bit `guest`, only with `device`: the inviting node is a guest in the network itself and does not renew its key (2.6). */
+export const INVITE_GUEST = 8;
 const MAX_INVITE_NET = 256;
 /** Groups of one invitation, its redemptions and the bytes of its local note (EL5, EL19). */
 export const MAX_INVITE_GROUPS = 4;

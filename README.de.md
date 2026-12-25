@@ -887,3 +887,9 @@ Phase 3b (Admin-API, Schritte in PLANUNG.md, Abschnitt 5b):
 - Schritt GS.4 (2026-12-25): `alligator network renew` gibt einem Netz im Projekt einen neuen Schlüssel, mit `--exclude` ohne
   jemanden, der gegangen ist, mit `--fast` schon nach einer Stunde. Laufende Services merken es selbst. `alligator deny` nennt den
   Befehl, denn es nimmt nur das Recht aufzurufen.
+- Schritte GS.5 und GS.6 (2026-12-25): Der neue Netzschlüssel verteilt sich selbst über bestehende Verbindungen, und nur an Peers,
+  die in diesem Moment ein gültiges Token haben oder die der Betreiber selbst eingetragen hat. Meldet jemand ein Gerät als
+  verloren, erneuert sein Knoten den Schlüssel sofort, nach einer Stunde findet das Gerät niemanden mehr. Wer eingeladen wurde,
+  folgt dem Knoten, durch den er ins Netz kam; die eigenen Geräte kann ihm aber keiner nehmen. Ein Ausschluss geht nie
+  verloren, und ein Dieb kann sich nicht im Voraus wieder zulassen, auch nicht mit einem zweiten zusammen. `alligator node key` zeigt bei
+  einem laufenden Knoten, seit wann der Schlüssel gilt und wer ausgeschlossen ist, und erneuert ihn. SPEC 0.156.

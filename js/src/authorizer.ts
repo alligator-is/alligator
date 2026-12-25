@@ -642,6 +642,27 @@ export function tokenGrant(az: Authorizer, peer: Uint8Array, method: string, now
 	return { until: Math.max(...tokens.map(end)) * 1000, holds };
 }
 
+/**
+ * Does a token that came along with something its holder has signed give `peer` the right to `method`
+ * now (2.6)? Only tokens of `roots` count. Nothing is stored.
+ */
+export function bundleAllows(az: Authorizer, peer: Uint8Array, t: TokenBundle, method: string, now: Date, roots: Uint8Array[]): boolean {
+	const st = verifyToken(az, peer, t, []);
+	if (typeof st === "string" || !roots.some((r) => equalBytes(r, st.root))) return false;
+	return evaluate(az, st, { peer, method, kind: 0, args: [], now }) === "allow";
+}
+
+/**
+ * Has the peer presented a token that is valid at this moment, whatever it is for (2.6)? Without the
+ * caches: a decision may be a minute old. A token only for certain methods counts if one of `calls`
+ * is among them.
+ */
+export function holdsValidToken(az: Authorizer, peer: Uint8Array, now: Date, calls: Array<Omit<CallFacts, "peer" | "now">> = []): boolean {
+	const p = toHex(peer);
+	const code = `peer(hex:${p});\nnode(hex:${toHex(az.node)});\ntime(${datalogTime(now)});\n${GROUP_POLICY}`;
+	return (az.peers.get(p) ?? []).some((t) => run(az, p, t.biscuit, code) === "allow" || calls.some((c) => evaluate(az, t, { ...c, peer, now }) === "allow"));
+}
+
 /** Groups a peer proves (PLANUNG GZ3–GZ5), and whether they came from the cache. */
 export type PeerGroups = { groups: string[]; cached: boolean };
 

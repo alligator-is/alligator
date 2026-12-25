@@ -145,15 +145,36 @@ func DecodeInviteDevices(b []byte) (InviteDevices, error) {
 
 // LoadInviteDevices reads invites/devices; missing or broken = none.
 func LoadInviteDevices(dir string) InviteDevices {
+	d, _ := ReadInviteDevices(dir)
+	return d
+}
+
+// ReadInviteDevices reads invites/devices; missing = none, false if it is there but cannot be read.
+func ReadInviteDevices(dir string) (InviteDevices, bool) {
 	raw, err := os.ReadFile(filepath.Join(dir, InviteDir, InviteDevicesFile))
 	if err != nil {
-		return InviteDevices{}
+		return InviteDevices{}, errors.Is(err, os.ErrNotExist)
 	}
 	d, err := DecodeInviteDevices(raw)
 	if err != nil {
-		return InviteDevices{}
+		return InviteDevices{}, false
 	}
-	return d
+	return d, true
+}
+
+const inviteDevicesUnreadable = "invites/devices cannot be read"
+
+// devicesLocked changes invites/devices; change returns false if there is nothing to write. One that
+// cannot be read must not be replaced by an empty one: it names the lost devices. Under n.mu.
+func devicesLocked(dir string, change func(d *InviteDevices) bool) error {
+	d, ok := ReadInviteDevices(dir)
+	if !ok {
+		return NewCallError(CodeInternal, inviteDevicesUnreadable)
+	}
+	if !change(&d) {
+		return nil
+	}
+	return saveInviteDevices(dir, d)
 }
 
 func saveInviteDevices(dir string, d InviteDevices) error {
@@ -252,14 +273,14 @@ func addDevice(n *NodeSetup, peer PeerID, rootID, pqKey []byte) error {
 	if !ok {
 		return NewCallError(CodeInternal, "device root does not match the profile")
 	}
-	dir := filepath.Dir(n.Path)
-	d := LoadInviteDevices(dir)
-	if i := slices.IndexFunc(d.Devices, func(x OwnDevice) bool { return bytes.Equal(x.Peer, []byte(peer)) }); i >= 0 {
-		d.Devices[i].RootID, d.Devices[i].Lost = bytes.Clone(rootID), false
-	} else {
-		d.Devices = append(d.Devices, OwnDevice{Peer: []byte(peer), RootID: bytes.Clone(rootID)})
-	}
-	if err := saveInviteDevices(dir, d); err != nil {
+	if err := devicesLocked(filepath.Dir(n.Path), func(d *InviteDevices) bool {
+		if i := slices.IndexFunc(d.Devices, func(x OwnDevice) bool { return bytes.Equal(x.Peer, []byte(peer)) }); i >= 0 {
+			d.Devices[i].RootID, d.Devices[i].Lost = bytes.Clone(rootID), false
+		} else {
+			d.Devices = append(d.Devices, OwnDevice{Peer: []byte(peer), RootID: bytes.Clone(rootID)})
+		}
+		return true
+	}); err != nil {
 		return err
 	}
 	refreshKnownPeers(n)
@@ -397,21 +418,25 @@ func contactsOf(dir string, d InviteDevices, self []byte) [][]byte {
 // every contact gets node.invite.gone. Returns the number of revocation entries. Under n.mu.
 func loseDevice(n *NodeSetup, peer []byte, tellDevices bool) (int, error) {
 	dir := filepath.Dir(n.Path)
-	d := LoadInviteDevices(dir)
-	i := slices.IndexFunc(d.Devices, func(x OwnDevice) bool { return bytes.Equal(x.Peer, peer) })
-	if i < 0 || d.Devices[i].Lost {
-		return 0, nil
-	}
-	rootID := d.Devices[i].RootID
-	d.Devices[i].Lost, d.Devices[i].Todo = true, nil
-	if tellDevices {
-		for j := range d.Devices {
-			if !d.Devices[j].Lost {
-				d.Devices[j].Todo = append(d.Devices[j].Todo, DeviceOp{Op: DeviceOpLost, Peer: bytes.Clone(peer)})
+	var rootID []byte
+	found := false // an own device that was not lost yet
+	err := devicesLocked(dir, func(d *InviteDevices) bool {
+		i := slices.IndexFunc(d.Devices, func(x OwnDevice) bool { return bytes.Equal(x.Peer, peer) })
+		if found = i >= 0 && !d.Devices[i].Lost; !found {
+			return false
+		}
+		rootID = d.Devices[i].RootID
+		d.Devices[i].Lost, d.Devices[i].Todo = true, nil
+		if tellDevices {
+			for j := range d.Devices {
+				if !d.Devices[j].Lost {
+					d.Devices[j].Todo = append(d.Devices[j].Todo, DeviceOp{Op: DeviceOpLost, Peer: bytes.Clone(peer)})
+				}
 			}
 		}
-	}
-	if err := saveInviteDevices(dir, d); err != nil {
+		return true
+	})
+	if err != nil || !found {
 		return 0, err
 	}
 	if err := removeNodeRoot(n, rootID); err != nil {
@@ -437,13 +462,14 @@ func loseDevice(n *NodeSetup, peer []byte, tellDevices bool) (int, error) {
 			}
 		}
 	}
-	d = LoadInviteDevices(dir)
-	for _, c := range contactsOf(dir, d, []byte(n.Identity.PeerID)) {
-		if !slices.ContainsFunc(d.Gone, func(g DeviceGone) bool { return bytes.Equal(g.Contact, c) && bytes.Equal(g.Lost, peer) }) {
-			d.Gone = append(d.Gone, DeviceGone{Contact: c, Lost: bytes.Clone(peer)})
+	if err := devicesLocked(dir, func(d *InviteDevices) bool {
+		for _, c := range contactsOf(dir, *d, []byte(n.Identity.PeerID)) {
+			if !slices.ContainsFunc(d.Gone, func(g DeviceGone) bool { return bytes.Equal(g.Contact, c) && bytes.Equal(g.Lost, peer) }) {
+				d.Gone = append(d.Gone, DeviceGone{Contact: c, Lost: bytes.Clone(peer)})
+			}
 		}
-	}
-	if err := saveInviteDevices(dir, d); err != nil {
+		return true
+	}); err != nil {
 		return revoked, err
 	}
 	refreshKnownPeers(n)
@@ -459,22 +485,19 @@ func tellRevoked(n *NodeSetup, peers [][]byte) error {
 	if len(peers) == 0 {
 		return nil
 	}
-	dir := filepath.Dir(n.Path)
-	d := LoadInviteDevices(dir)
-	for _, p := range peers {
-		if slices.ContainsFunc(d.Devices, func(e OwnDevice) bool { return bytes.Equal(e.Peer, p) }) {
-			continue
-		}
-		for j := range d.Devices {
-			if !d.Devices[j].Lost {
-				d.Devices[j].Todo = append(d.Devices[j].Todo, DeviceOp{Op: DeviceOpRevoke, Peer: bytes.Clone(p)})
+	return devicesLocked(filepath.Dir(n.Path), func(d *InviteDevices) bool {
+		for _, p := range peers {
+			if slices.ContainsFunc(d.Devices, func(e OwnDevice) bool { return bytes.Equal(e.Peer, p) }) {
+				continue
+			}
+			for j := range d.Devices {
+				if !d.Devices[j].Lost {
+					d.Devices[j].Todo = append(d.Devices[j].Todo, DeviceOp{Op: DeviceOpRevoke, Peer: bytes.Clone(p)})
+				}
 			}
 		}
-	}
-	if len(d.Devices) == 0 {
-		return nil
-	}
-	return saveInviteDevices(dir, d)
+		return len(d.Devices) > 0
+	})
 }
 
 // waitingCount: messages still to deliver (devices and contacts).
@@ -543,19 +566,21 @@ func SyncInvites(ctx context.Context, n *NodeSetup, conns []*RPCConn) int {
 	}
 	n.mu.Lock()
 	defer n.mu.Unlock()
-	cur := LoadInviteDevices(dir)
-	for _, m := range done {
-		if m.op < 0 {
-			cur.Gone = slices.DeleteFunc(cur.Gone, func(g DeviceGone) bool { return bytes.Equal(g.Contact, m.to) && bytes.Equal(g.Lost, m.peer) })
-			continue
-		}
-		for j := range cur.Devices {
-			if bytes.Equal(cur.Devices[j].Peer, m.to) {
-				cur.Devices[j].Todo = slices.DeleteFunc(cur.Devices[j].Todo, func(t DeviceOp) bool { return int(t.Op) == m.op && bytes.Equal(t.Peer, m.peer) })
+	// after an error they are delivered once more
+	_ = devicesLocked(dir, func(cur *InviteDevices) bool {
+		for _, m := range done {
+			if m.op < 0 {
+				cur.Gone = slices.DeleteFunc(cur.Gone, func(g DeviceGone) bool { return bytes.Equal(g.Contact, m.to) && bytes.Equal(g.Lost, m.peer) })
+				continue
+			}
+			for j := range cur.Devices {
+				if bytes.Equal(cur.Devices[j].Peer, m.to) {
+					cur.Devices[j].Todo = slices.DeleteFunc(cur.Devices[j].Todo, func(t DeviceOp) bool { return int(t.Op) == m.op && bytes.Equal(t.Peer, m.peer) })
+				}
 			}
 		}
-	}
-	_ = saveInviteDevices(dir, cur)
+		return true
+	})
 	return len(done)
 }
 
@@ -606,7 +631,7 @@ func inviteDeviceMethods(n *NodeSetup, ids AdminInviteMethodIDs) []ServiceMethod
 			})},
 			ServiceMethod{Name: "node.devices.lost", ID: ids.DevicesLost, Describe: map[string]any{
 				"desc": "an own device reports another own device lost", "args": deviceArgs, "result": map[string]any{"t": "null"},
-			}, Handler: locked(func(q Request) (any, error) {
+			}, Handler: withLoss(n, locked(func(q Request) (any, error) {
 				if err := ownDeviceCaller(n, q.Peer); err != nil {
 					return nil, err
 				}
@@ -625,7 +650,7 @@ func inviteDeviceMethods(n *NodeSetup, ids AdminInviteMethodIDs) []ServiceMethod
 				}
 				_, err = loseDevice(n, peer, false)
 				return nil, err
-			})},
+			}))},
 		)
 	}
 	return append(out, ServiceMethod{Name: "node.invite.gone", ID: ids.InviteGone, Describe: map[string]any{
@@ -675,6 +700,26 @@ func inviteDeviceMethods(n *NodeSetup, ids AdminInviteMethodIDs) []ServiceMethod
 	})})
 }
 
+// withLoss: once the handler of node.devices.lost is done, the node may have to renew the network key
+// (2.6).
+func withLoss(n *NodeSetup, h Handler) Handler {
+	return func(ctx context.Context, q Request) (any, error) {
+		v, err := h(ctx, q)
+		if err == nil {
+			_, err = deviceIsLost(n, PeerID(q.Args[0].([]byte)), false)
+		}
+		return v, err
+	}
+}
+
+// deviceIsLost tells a running node about it; true if there is a new network key now. Without n.mu.
+func deviceIsLost(n *NodeSetup, peer PeerID, reported bool) (bool, error) {
+	if n.OnLost == nil {
+		return false, nil
+	}
+	return n.OnLost(peer, reported)
+}
+
 // adminDeviceMethods: admin.invites.lost [peer-id] (78) and admin.invites.devices [] (79)
 // (EL25, IG7, IG12).
 func adminDeviceMethods(n *NodeSetup, s *AdminState, ids AdminInviteMethodIDs) []ServiceMethod {
@@ -701,11 +746,16 @@ func adminDeviceMethods(n *NodeSetup, s *AdminState, ids AdminInviteMethodIDs) [
 			if err != nil {
 				return nil, err
 			}
+			renewed, err := deviceIsLost(n, PeerID(peer), true)
+			// the others hear of the loss, also if the key could not be renewed here
 			SyncInvites(ctx, n, s.Conns())
+			if err != nil {
+				return nil, err
+			}
 			n.mu.Lock()
 			waiting := waitingCount(LoadInviteDevices(dir))
 			n.mu.Unlock()
-			return map[string]any{"revoked": uint64(revoked), "waiting": waiting}, nil
+			return map[string]any{"revoked": uint64(revoked), "waiting": waiting, "renewed": renewed}, nil
 		}},
 		{Name: "admin.invites.devices", ID: ids.Devices, Describe: AdminDescribe["admin.invites.devices"], Handler: func(_ context.Context, q Request) (any, error) {
 			if len(q.Args) != 0 {

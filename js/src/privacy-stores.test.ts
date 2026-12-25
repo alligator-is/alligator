@@ -8,7 +8,7 @@ import { basename, join } from "node:path";
 import { test, type TestContext } from "node:test";
 import { storePut } from "./access.ts";
 import { createAddressRecord, getAddressRecord, putAddressRecord } from "./addrrecord.ts";
-import { type AdminState, createAdmin } from "./admin.ts";
+import { ADMIN_DESCRIBE, type AdminState, createAdmin } from "./admin.ts";
 import { tokenRef, type TokenBundle } from "./authorizer.ts";
 import { tokenRevocationIds } from "./biscuit.ts";
 import { toHex } from "./bytes.ts";
@@ -21,7 +21,9 @@ import { ownRecord } from "./lookup.ts";
 import { parseMultiaddr } from "./multiaddr.ts";
 import { heldDir, keepForeignToken, nodeFromConfig, type NodeSetup, saveHeld } from "./node.ts";
 import { privacyDelete, privacyExport } from "./privacy.ts";
-import { createKeyRing, makeRenewal, RENEWALS_FILE, saveKeyRing, takeRenewal } from "./renewals.ts";
+import { KEY_TODO_FILE, saveKeyTodo } from "./key-todo.ts";
+import { createKeyRing, makeRenewal, renewalMark, RENEWALS_FILE, type RenewalSigner, saveKeyRing, takeRenewal } from "./renewals.ts";
+import { checkSchema } from "./schema.ts";
 import { addRevocation } from "./revocations.ts";
 import { createRoot, issueToken, rootIdText, signRevocation } from "./roots.ts";
 import { nodeCall, nodeConnect, runNode } from "./run.ts";
@@ -67,8 +69,10 @@ async function filled(t: TestContext): Promise<{ dir: string; n: NodeSetup; s: A
 	// peer 6 excludes peer 5 from the network (2.6)
 	const ring = createKeyRing("test");
 	const renewed = makeRenewal(ring, { identity: id(6) }, now, { out: [peerOf(5)] });
-	assert.equal(takeRenewal(ring, renewed.entry, [renewed.key], now, () => true), "ok");
+	assert.equal(takeRenewal(ring, renewed.entry, [renewed.key], now, () => ({ by: [renewalMark(peerOf(13))] })), "ok");
 	saveKeyRing(join(dir, RENEWALS_FILE), ring);
+	// and this node has peer 7 on its list
+	saveKeyTodo(dir, { guest: false, peers: [{ peer: peerOf(5), since: now, state: "done" }, { peer: peerOf(7), since: now, state: "wait" }] });
 	const n = await nodeFromConfig(await loadNodeConfig(join(dir, "node.json")));
 	const s = createAdmin({ peerId: n.identity.peerId, profile: "classic", level: 0, audit: n.rpc.audit });
 	saveInviteDevices(dir, {
@@ -102,8 +106,8 @@ test("the export names every store with the peer (RF26)", async (t) => {
 		{ to: peerOf(6), about: peerOf(5), kind: "gone" },
 	]);
 	const from: Value[] = [
-		{ ref: refs[0]!, peer: peerOf(5), time: 1_700_000_000, devices: [peerOf(8)], lost: [] },
-		{ ref: refs[1]!, peer: peerOf(8), time: 1_700_000_001, devices: [peerOf(5), peerOf(9)], lost: [peerOf(5)] },
+		{ ref: refs[0]!, peer: peerOf(5), time: 1_700_000_000, devices: [peerOf(8)], lost: [], key: false },
+		{ ref: refs[1]!, peer: peerOf(8), time: 1_700_000_001, devices: [peerOf(5), peerOf(9)], lost: [peerOf(5)], key: false },
 	];
 	if (toHex(refs[0]!) > toHex(refs[1]!)) from.reverse();
 	assert.deepEqual(e.from, from);
@@ -117,18 +121,37 @@ test("the export names every store with the peer (RF26)", async (t) => {
 	]);
 	assert.deepEqual(e.records, [{ addresses: [AT], time: now, until: now + 3_600_000 }]);
 	assert.deepEqual(e.attempts, []);
-	assert.deepEqual(e.renewals, [{ out: true, time: now, signed: [] }]);
-	assert.deepEqual((privacyExport(n, s, peerOf(6)) as Obj).renewals, [{ out: null, time: null, signed: [now] }]);
+	assert.deepEqual(e.renewals, [{ out: true, time: now, waiting: null, signed: [], passed: [] }]);
+	assert.deepEqual((privacyExport(n, s, peerOf(6)) as Obj).renewals, [{ out: null, time: null, waiting: null, signed: [now], passed: [] }]);
+	assert.deepEqual((privacyExport(n, s, peerOf(13)) as Obj).renewals, [{ out: null, time: null, waiting: null, signed: [], passed: [now] }]);
+	assert.deepEqual((privacyExport(n, s, peerOf(7)) as Obj).renewals, [{ out: null, time: null, waiting: now, signed: [], passed: [] }]);
 	assert.equal(e.revocations, 1);
+	for (const b of [5, 6, 7]) assert.equal(checkSchema(ADMIN_DESCRIBE["admin.privacy.export"]!["result"]!, privacyExport(n, s, peerOf(b))), undefined, `peer ${b}: the answer fits its description`);
 	// a peer the node does not know: every part is there, and empty
 	const other = privacyExport(n, s, peerOf(11)) as Obj;
 	assert.deepEqual(other, { "peer-id": peerOf(11), tokens: [], log: [], "log-total": 0, connections: [], keys: [], invites: [], devices: [], reports: [], from: [], config: [], records: [], attempts: [], renewals: [], revocations: 0 });
 });
 
+test("the export names the exclusions left of renewals that no longer count (2.6)", async (t) => {
+	const { n, s, now } = await filled(t);
+	const from = [renewalMark(peerOf(13))];
+	const thief = { root: createRoot(seed(29), "classic") };
+	const take = (signer: RenewalSigner, at: number, by: Uint8Array[], out: Uint8Array[]) => {
+		const m = makeRenewal(createKeyRing("test"), signer, at, { out });
+		assert.equal(takeRenewal(n.keys.ring, m.entry, [m.key], now, () => ({ by })), "ok");
+	};
+	take(thief, now - 3000, from, [peerOf(21), peerOf(22)]);
+	take(thief, now - 2000, from, [peerOf(23)]);
+	take({ root: createRoot(seed(27), "classic") }, now - 1000, [], [thief.root.rootId]);
+	const of = (id: Uint8Array) => (privacyExport(n, s, id) as Obj).renewals;
+	assert.deepEqual(of(peerOf(13)), [{ out: null, time: null, waiting: null, signed: [], passed: [now, now - 2000, now - 3000] }]);
+	assert.deepEqual(of(thief.root.rootId), [{ out: true, time: now - 1000, waiting: null, signed: [], passed: [] }]);
+});
+
 test("the deletion says what stays, and no other file names the peer (RF26)", async (t) => {
 	const { dir, n, s, mine, refs } = await filled(t);
 	const from = refs.map((r) => `held/${toHex(r)}.from`).sort();
-	const stay = [...from, `${INVITE_DIR}/${INVITE_DEVICES_FILE}`, "node.json"];
+	const stay = [...from, `${INVITE_DIR}/${INVITE_DEVICES_FILE}`, "node.json", KEY_TODO_FILE];
 	assert.deepEqual(filesNaming(dir, peerOf(5)), [...stay, `tokens/${toHex(tokenRef(mine.token))}`]);
 	const d = privacyDelete(n, s, peerOf(5)) as { deleted: Obj; retained: Obj };
 	assert.deepEqual(d, {
@@ -184,7 +207,7 @@ const STORES: Record<string, string> = {
 	"file invite-records": "invites/<id>: invites",
 	"file invites": "invites/root.seed: the node itself",
 	"file node": "held/: the own tokens; <ref>.from: from",
-	"file renewals": "renewals.key: renewals",
+	"file renewals": "renewals.key, renewals.todo: renewals",
 	"file revocations": "revocations/: revocations; roots/<id>.pq: keys of roots",
 	"access.entries": "tokens",
 	"access.conns": CONN,
@@ -232,6 +255,7 @@ const STORES: Record<string, string> = {
 	"limits.perPeer": CONN,
 	"limits.rate": COUNT,
 	"limits.keyFetches": COUNT,
+	"key-trust.named": "node.json: config",
 	"lookup.conns": CONN,
 	"mainline-service.open": "own requests to nodes of Mainline, at most seconds, without a peer ID",
 	"manifest.entries": CONN,
