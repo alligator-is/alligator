@@ -21,7 +21,7 @@ export const fr: Dict = {
 			start: "Installer, un premier projet en TS, Go et Rust, les flux.",
 			app: "Guides pas à pas pour l’application de bureau.",
 			examples: "Premier nœud, méthodes en TS, Go et Rust, flux, invitations.",
-			downloads: "Application et commande : avec la première version publiée.",
+			downloads: "Installer avec npm, Go et Rust. Les programmes prêts à l’emploi suivront.",
 		},
 		whatTitle: "Ce qu’il fait",
 		features: [
@@ -36,7 +36,7 @@ export const fr: Dict = {
 		command:
 			"La commande {cmd} démarre des nœuds avec le moteur {rust}, {node} ou {go}, les gère et émet racines, jetons et tickets. L’application de bureau fait de même avec une interface ; ses clés restent dans sa partie Rust.",
 		getTitle: "Installer",
-		getText: "Le protocole est une version préliminaire (spécification {version}). Aucun paquet n’est encore publié ; ces commandes fonctionneront dès la première version.",
+		getText: "Le protocole est encore une version préliminaire (spécification {version}), et les paquets sont une alpha : le format et l’API peuvent encore changer.",
 	},
 	install: {
 		npm: { label: "TypeScript (npm)", note: "Node.js 24.12 ou plus récent ; fonctionne aussi dans le navigateur via WebSocket." },
@@ -46,13 +46,13 @@ export const fr: Dict = {
 	},
 	downloads: {
 		title: "Téléchargements",
-		description: "L’application de bureau Alligator, la commande alligator et les bibliothèques : avec la première version publiée.",
-		comingTitle: "Avec la première version publiée",
-		comingText: "Rien n’est encore publié. Avec la première version, vous trouverez ici :",
+		description: "Les bibliothèques pour npm, Go et Rust et la commande alligator. Les programmes prêts à l’emploi suivront.",
+		comingTitle: "Programmes à télécharger",
+		comingText: "Il n’y a pas encore de programmes prêts à l’emploi. Plus tard, vous trouverez ici :",
 		app: "l’application de bureau, avec installateur et mises à jour signées ;",
 		cmd: "la commande alligator.",
 		libsTitle: "Bibliothèques et commande",
-		libsText: "Voici les noms des paquets pour la première version :",
+		libsText: "Voici comment les obtenir :",
 	},
 	spec: {
 		title: "Spécification",
@@ -115,7 +115,7 @@ export const fr: Dict = {
 	},
 	app: {
 		title: "Application de bureau",
-		get: "L’application arrive avec la première version : {downloads}.",
+		get: "L’application ne peut pas encore être téléchargée, elle suivra plus tard : {downloads}.",
 	},
 	start: {
 		title: "Premiers pas",
@@ -127,8 +127,8 @@ export const fr: Dict = {
 			"Le **root** est la clé maîtresse d’un réseau. Il décide qui peut appeler quoi.",
 		],
 		installTitle: "1. Installer Alligator",
-		installText: "Il vous faut la commande {cmd}. Avec la première version, elle sera disponible sous {downloads} ; avec Rust, cela fonctionne aussi ainsi :",
-		notYet: "Rien n’est encore publié. D’ici là, vous installez la commande depuis le dépôt ; il faut Rust, et cela prend quelques minutes :",
+		installText: "Il vous faut la commande {cmd}. Vous l’installez avec Rust, qui la compile ; cela prend quelques minutes :",
+		alpha: "Alligator est encore en développement, des erreurs sont possibles. Ceci est une alpha : le format et l’API peuvent encore changer. Utilisez donc la même version pour tous les nœuds.",
 		tools: "Il vous faut aussi l’outil de votre langage : Node.js 24.12, Go 1.27 ou Rust 1.89, ou plus récent. S’il manque, la commande vous dit où le trouver.",
 		projectTitle: "2. Créer un projet",
 		projectText: "Un projet est un dossier pour tous vos services. La commande le crée et demande une phrase secrète :",
@@ -136,7 +136,6 @@ export const fr: Dict = {
 		serviceTitle: "3. Créer un service",
 		serviceText: "Notre service s’appelle `greeter`. Choisissez votre langage :",
 		language: "Langage de programmation",
-		tsNotYet: "Jusqu’à la première version, TypeScript prend la bibliothèque dans le dépôt. Clonez-la et compilez-la une fois, puis indiquez le dossier du clone avec `--lib` lors de la création :",
 		codeText: "Le service sait déjà faire deux choses : `greeter.hello` donne une réponse, `greeter.count` envoie plusieurs nombres l’un après l’autre (un flux). Les deux sont dans un seul fichier :",
 		treeText: "Votre code et les réglages sont séparés. Ainsi, le même code pourra plus tard tourner dans un autre réseau, par exemple sur votre serveur :",
 		files: "Dossiers",
@@ -149,6 +148,7 @@ export const fr: Dict = {
 		connectText: "Inutile de taper `--node` à chaque fois : `node connect` retient le service pour ce dossier, dans le fichier `admin.target.json`. Il n’y en a toujours qu’un ; pour un autre service, indiquez encore `--node` ou connectez-vous de nouveau.",
 		wrongText: "Si un argument ne convient pas, le service refuse l’appel avant que votre code ne s’exécute. Ici, `x` n’est pas un nombre :",
 		appTitle: "Ou avec l’application de bureau",
+		appNote: "L’application ne peut pas encore être téléchargée, elle suivra plus tard. Alors, cela fonctionnera aussi ainsi :",
 		appSteps: [
 			"Dans l’espace de travail « Nœuds », cliquez sur « Connecter un appareil ».",
 			"Sous « Ou un nœud sur cet ordinateur (node.json) », choisissez le fichier `networks/dev/greeter/node.json` et cliquez sur « Connecter ».",
@@ -178,10 +178,10 @@ export const fr: Dict = {
 		all: "Tous les tutoriels",
 		need: "Ce qu’il vous faut",
 		needs: {
-			cli: "La commande `alligator`. Avant la première version, compilez-la depuis le dépôt (il faut Rust ; cela prend plusieurs minutes) :",
-			ts: "Node.js 24.12 ou plus récent. Avant la première version, `alligator new service --lang ts` prend la bibliothèque dans le dépôt : clonez-le une fois, compilez-la (`npm run build`, de nouveau après chaque `git pull`) et indiquez le dossier du clone avec `--lib`, par exemple `--lib /path/to/alligator` :",
-			go: "Go 1.27 ou plus récent. `go get alligator.is/go` fonctionne déjà : il prend le module dans le dépôt.",
-			rust: "Rust 1.89 ou plus récent. Avant la première version, `cargo add` prend la crate dans le dépôt.",
+			cli: "La commande `alligator`. Vous l’installez avec Rust, cela prend quelques minutes :",
+			ts: "Node.js 24.12 ou plus récent.",
+			go: "Go 1.27 ou plus récent.",
+			rust: "Rust 1.89 ou plus récent.",
 		},
 		groups: {
 			start: { title: "Pour commencer", text: "Sans écrire de code, rien qu’avec la commande `alligator` : vous découvrez ici les nœuds, le root et les jetons. Commencez ici." },
@@ -533,7 +533,6 @@ export const fr: Dict = {
 				needs: [
 					"La commande `alligator` et le projet `my-stack` de « Premiers pas » avec le service `greeter`, dans n’importe quel langage.",
 					"Node.js 24.12 ou plus récent pour le nouveau service. Le code pour Go et Rust se trouve à l’étape 6.",
-					"Avant la première version, TypeScript a besoin de la bibliothèque du dépôt : ajoutez `--lib` et le dossier du clone à l’étape 1.",
 				],
 				steps: [
 					{
@@ -602,7 +601,6 @@ export const fr: Dict = {
 				needs: [
 					"La commande `alligator` et Docker.",
 					"Le projet `my-stack` de « Premiers pas » avec le service `greeter`, démarré au moins une fois avec `alligator dev`. Cela crée le fichier des versions exactes des paquets, dont le Dockerfile a besoin.",
-					"Avant la première version, cela ne fonctionne qu’avec Go et Rust, créés sans `--lib`. TypeScript a besoin pour cela du paquet sur npm.",
 				],
 				steps: [
 					{
@@ -786,7 +784,7 @@ export const fr: Dict = {
 					{ title: "Nouvelle connexion avec un appel", text: "Millisecondes, moins, c’est plus rapide. Avec Alligator (profil `pq`), les deux côtés se vérifient l’un l’autre ; avec HTTPS, seul l’appelant vérifie le serveur.", unit: " ms" },
 				],
 				steps: [
-					{ title: "Tout mesurer", text: "Dans le dossier du clone. Le programme compile d’abord ce qu’il lui faut, puis mesure pendant environ 12 minutes. Chaque mesure est faite trois fois, la valeur médiane compte. Ne faites rien tourner de lourd à côté. Vos valeurs seront différentes : elles dépendent de l’ordinateur." },
+					{ title: "Tout mesurer", text: "Récupérez le dépôt. Le programme compile d’abord ce qu’il lui faut, puis mesure pendant environ 12 minutes. Chaque mesure est faite trois fois, la valeur médiane compte. Ne faites rien tourner de lourd à côté. Vos valeurs seront différentes : elles dépendent de l’ordinateur." },
 					{ title: "Ne mesurer qu’une partie", text: "`--only` choisit les langages, `https` y ajoute HTTPS. `--what` choisit la mesure : `one`, `many`, `data` ou `dial`." },
 				],
 				test: [

@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs"
 import { join } from "node:path"
-import { BEFORE_RELEASE } from "./examples"
+import { INSTALL_CLI } from "./install.ts"
 
 /**
  * The page "Get started": install, create a project with one service, run it, call it, add a method,
@@ -45,13 +45,9 @@ export function services(): ServiceCode[] {
 	]
 }
 
-/** TypeScript before the first release: the library from the repository (PLANUNG PN1, `RELEASED`). */
-export const TS_BEFORE_RELEASE = [BEFORE_RELEASE.ts, "", "# then, in the project:", `alligator new service ${SERVICE} --lang ts --lib /path/to/alligator`].join("\n")
-
 /** Commands and outputs of the steps that are the same in every language. */
 export const STEPS = {
-	cli: "cargo install alligator-is-cli",
-	cliBefore: BEFORE_RELEASE.cli!,
+	cli: INSTALL_CLI,
 	project: ["alligator new project my-stack", "cd my-stack"].join("\n"),
 	tree: [
 		"my-stack/",

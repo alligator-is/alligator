@@ -21,8 +21,8 @@ use crate::cli::with_invite_groups;
 use crate::i18n::{R, fail, msg, text};
 use crate::new_app::new_app;
 use crate::new_files::{
-    Code, RELEASED, ServiceFiles, code_name, parse_code, write_cargo_config, write_gitignore,
-    write_project, write_service,
+    Code, ServiceFiles, code_name, parse_code, write_cargo_config, write_gitignore, write_project,
+    write_service,
 };
 use crate::roots::create_root_file;
 use crate::ticket::profile_name;
@@ -660,19 +660,12 @@ fn new_service(a: &Args, io: &mut Io) -> R<()> {
         write_settings(&dir.join("node"), &net, &name, port, Some(&key), io)?;
         warn_weak(&key, std::slice::from_ref(&name), io);
     }
-    report_service(
-        &name,
-        code,
-        &node_json,
-        project.is_some(),
-        lib.is_some(),
-        io,
-    );
+    report_service(&name, code, &node_json, project.is_some(), io);
     Ok(())
 }
 
 /// What there is now and the commands to start, call and test it.
-fn report_service(name: &str, code: Code, node_json: &str, project: bool, lib: bool, io: &mut Io) {
+fn report_service(name: &str, code: Code, node_json: &str, project: bool, io: &mut Io) {
     let test = match code {
         Code::Rust => "cargo test",
         Code::Ts => "npm test",
@@ -695,16 +688,13 @@ fn report_service(name: &str, code: Code, node_json: &str, project: bool, lib: b
         &p!("name" => name, "code" => code_name(code), "dir" => dir, "node" => node,
             "start" => start, "test" => test),
     ));
-    tool_hints(code, lib, io);
+    tool_hints(code, io);
 }
 
 /// What is still missing on this computer, for a service and for an app.
-pub(crate) fn tool_hints(code: Code, lib: bool, io: &mut Io) {
+pub(crate) fn tool_hints(code: Code, io: &mut Io) {
     if let Some(hint) = tool_hint(code, io) {
         io.err(&hint);
-    }
-    if code == Code::Ts && !RELEASED && !lib {
-        io.err(&msg(io.lang, "newNotOnNpm", &p!()));
     }
 }
 

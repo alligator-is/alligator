@@ -575,11 +575,6 @@ pub const MESSAGES: &[(&str, &str, &str)] = &[
         "\nStill missing: Go {min} or newer (found: {found}), see https://go.dev/dl",
     ),
     (
-        "newNotOnNpm",
-        "\nHinweis: Das Paket alligator ist noch nicht auf npm. Bis dahin mit --lib <ordner des Alligator-Repositorys> anlegen (dort vorher in js/: npm ci und npm run build).",
-        "\nNote: the package alligator is not on npm yet. Until then create it with --lib <folder of the Alligator repository> (there first, in js/: npm ci and npm run build).",
-    ),
-    (
         "devNoCode",
         "{name}: Hier ist kein Service, es fehlt Cargo.toml, package.json oder go.mod: {path}",
         "{name}: no service here, Cargo.toml, package.json or go.mod is missing: {path}",
@@ -1620,8 +1615,8 @@ pub const MESSAGES: &[(&str, &str, &str)] = &[
     ),
     (
         "nodeEngineMissing",
-        "Das npm-Paket alligator ist hier nicht installiert (npm install alligator) oder --program <pfad/zu/node.ts> angeben",
-        "The npm package alligator is not installed here (npm install alligator) or give --program <path/to/node.ts>",
+        "Das npm-Paket alligator ist hier nicht installiert (npm install alligator@next) oder --program <pfad/zu/node.ts> angeben",
+        "The npm package alligator is not installed here (npm install alligator@next) or give --program <path/to/node.ts>",
     ),
     (
         "uiMissing",

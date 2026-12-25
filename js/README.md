@@ -5,9 +5,14 @@ nodes offer methods, and Biscuit tokens decide who may call what. Connections us
 ML-KEM (post-quantum hybrid by default); calls can stream in either direction with credits,
 cancel and timeouts. It runs in Node.js 24.12 or newer and, over WebSocket, in browsers.
 
+Alligator is still in development, so there may be bugs. This is an alpha: the format on the wire
+and the API may still change. Use the same version for all your nodes.
+
 ```sh
-npm install alligator
+npm install alligator@next
 ```
+
+Without `@next` npm installs 1.x, the predecessor, which is something else.
 
 The package ships JavaScript with type declarations (`.d.ts`):
 
@@ -51,8 +56,8 @@ Step by step: [Get started](https://github.com/alligator-is/alligator/blob/maste
 [all guides](https://github.com/alligator-is/alligator/blob/master/docs/en/README.md).
 
 The same protocol is implemented in Go (`alligator.is/go`) and Rust (crate `alligator-is`);
-all three talk to each other. The specification is in the
-[repository](https://github.com/alligator-is/alligator/tree/master/spec).
+all three talk to each other. The protocol is described in the
+[specification](https://github.com/alligator-is/alligator/blob/master/spec/SPEC.en.md) (English translation).
 
 ## License
 

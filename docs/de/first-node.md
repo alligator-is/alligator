@@ -36,12 +36,12 @@ Root                   Knoten                        Zweites Gerät
 
 - Den Befehl `alligator`, sonst nichts: Dieser Knoten hat nur seine eingebauten Methoden.
 
-Den Befehl `alligator`. Vor der ersten Veröffentlichung baust du ihn aus dem Repository (braucht Rust und dauert ein paar Minuten):
+Den Befehl `alligator`. Du installierst ihn mit Rust, das dauert ein paar Minuten:
 
 Shell:
 
 ```sh
-cargo install --git https://github.com/alligator-is/alligator alligator-is-cli
+cargo install alligator-is-cli@2.0.0-alpha.1
 ```
 
 **Gut zu wissen:**

@@ -1,8 +1,8 @@
 # Nightly checks (PLANUNG CI1.2): fuzzing longer than in the normal tests (F5) and the NAT
-# environment in Docker (4b.6) with the acceptance of invitations (4c.9), and vulnerabilities that
-# became known since the last push (S9). A failure shows as a failed run and names the failed
-# tests in annotations (annotate.mjs, CI15); Go keeps a crashing input under go/testdata/fuzz,
-# which the run uploads so it can go into the corpus.
+# environment in Docker (4b.6) with the acceptance of invitations (4c.9), new services against the
+# packed libraries (PUB2), and vulnerabilities that became known since the last push (S9). A failure
+# shows as a failed run and names the failed tests in annotations (annotate.mjs, CI15); Go keeps a
+# crashing input under go/testdata/fuzz, which the run uploads so it can go into the corpus.
 #
 # Actions are pinned to a commit (PLANUNG S9); the comment names the version.
 name: Nightly
@@ -107,6 +107,31 @@ jobs:
       - run: node .github/annotate.mjs node interop/docker-nat.ts invite
       # The own DHT: 21 servers in three nets, clients behind NATs, attackers (4d.6).
       - run: node .github/annotate.mjs node interop/docker-nat.ts dht
+
+  packed:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Rust stable
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go/go.mod
+          cache-dependency-path: go/go.sum
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: js/package-lock.json
+      - run: npm ci
+        working-directory: js
+      - run: go mod download
+        working-directory: go
+      # Services as after a release: against the packed libraries, not the checkout (PUB2).
+      - run: node .github/annotate.mjs node interop/new.ts --packed
 
   audit:
     uses: ./.github/workflows/audit.yml

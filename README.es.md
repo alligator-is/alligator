@@ -6,7 +6,15 @@ RPC peer-to-peer cifrado: los nodos ofrecen API, y los derechos (tokens Biscuit)
 quién puede llamarlas. El cifrado es de extremo a extremo, híbrido frente a los ordenadores
 cuánticos, con poco tráfico. Implementado de forma nativa en TypeScript, Go y Rust, sin FFI.
 
-El protocolo es un borrador. Todavía no hay ningún paquete publicado.
+**Alfa:** Alligator todavía está en desarrollo, puede haber errores. El formato y la API aún pueden cambiar;
+usa la misma versión en todos los nodos.
+
+| Parte | Instalar |
+|---|---|
+| Comando `alligator` | `cargo install alligator-is-cli@2.0.0-alpha.1` |
+| TypeScript | `npm install alligator@next` (sin `@next` llega 1.x, el predecesor) |
+| Go | `go get alligator.is/go` |
+| Rust | `cargo add alligator-is@2.0.0-alpha.1` |
 
 Este archivo es un breve resumen. La documentación completa del repositorio está en inglés
 ([README.md](README.md)) y en alemán ([README.de.md](README.de.md)).

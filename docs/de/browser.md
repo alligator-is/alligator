@@ -36,24 +36,15 @@ Webserver                  Seite im Browser            Knoten
 - Den Befehl `alligator`.
 - Node.js 24.12 oder neuer, git, Python (oder einen anderen statischen Webserver) und einen Browser.
 
-Den Befehl `alligator`. Vor der ersten Veröffentlichung baust du ihn aus dem Repository (braucht Rust und dauert ein paar Minuten):
+Den Befehl `alligator`. Du installierst ihn mit Rust, das dauert ein paar Minuten:
 
 Shell:
 
 ```sh
-cargo install --git https://github.com/alligator-is/alligator alligator-is-cli
+cargo install alligator-is-cli@2.0.0-alpha.1
 ```
 
-Node.js 24.12 oder neuer. Bis zur ersten Veröffentlichung nimmt `alligator new service --lang ts` die Bibliothek aus dem Repository: einmal klonen, bauen (`npm run build`, nach jedem `git pull` wieder) und den Ordner des Klons mit `--lib` angeben, zum Beispiel `--lib /path/to/alligator`:
-
-Shell:
-
-```sh
-git clone https://github.com/alligator-is/alligator.git
-cd alligator/js
-npm ci
-npm run build
-```
+Node.js 24.12 oder neuer.
 
 **Gut zu wissen:**
 

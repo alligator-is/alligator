@@ -6378,7 +6378,7 @@ Keine GPL, AGPL und keine LGPL ohne Wahl; kein Paket ohne Lizenzangabe.
 | LZ2 | **Lizenzhinweise der Abhängigkeiten fehlen bei Binärweitergabe**: MIT, BSD, ISC und Apache-2.0 verlangen Copyright und Lizenztext auch beim Installer der App, beim Befehl `alligator`, bei `alligator-node` und beim gebündelten JS der App. Bisher legt nur `npm run build:browser` eine `LICENSES.txt` bei. | Vor der ersten Veröffentlichung eine Datei mit den Lizenzen der Abhängigkeiten erzeugen (aus `cargo metadata`, Vite-Bundle bzw. `package-lock.json`, Go-Modulcache), Installern und Archiven beilegen und in der App von der Hilfe aus zeigen. **Erledigt 2026-12-25:** siehe unten. |
 | LZ3 | **npm und crates.io packen nur den Paketordner**: `js/`, `rust/`, `cli/` haben keine eigenen Lizenzdateien (heute `js` privat, nichts veröffentlicht). | Vor einer Veröffentlichung `LICENSE-MIT` und `LICENSE-APACHE` hineinkopieren, wie in `go/`. **Erledigt 2026-12-22 (PUB1):** `LICENSE-MIT` und `LICENSE-APACHE` liegen auch in `js/`, `rust/`, `cli/`. |
 | LZ4 | **Software in Paketen, die deren Lizenzdateien nicht nennen:** Monaco enthält eine eigene Kopie von DOMPurify und die Schrift Codicons (CC BY 4.0), `webview2-com-sys` den WebView2 Loader von Microsoft (BSD-3-Clause). Rusts Standardbibliothek steckt in jedem Programm, steht aber in keiner `Cargo.lock`. | **Erledigt 2026-12-25:** von Hand eingetragen (`ui/scripts/licenses/inside.ts`, `rustStd` in `cargo.ts`). Bei einer neuen Version von Monaco oder `webview2-com-sys` wieder nachsehen. Offen: Die Pakete in der Standardbibliothek selbst (z. B. `hashbrown`) sind nicht einzeln genannt; sie stehen in `COPYRIGHT-library.html` der Rust-Installation. |
-| LZ5 | **DOMPurify in Monaco ist älter als gedacht:** `overrides` in `ui/package.json` verlangt 3.5.2. Das ändert nur das npm-Paket, und das ist nicht im Ergebnis. In der App läuft die Kopie aus Monaco, 3.4.17. `npm audit` sieht sie nicht. | Offen: prüfen, ob es für 3.4.17 bekannte Lücken gibt, und auf ein neues Monaco warten. |
+| LZ5 | **DOMPurify in Monaco ist älter als gedacht:** `overrides` in `ui/package.json` verlangt 3.5.2. Das ändert nur das npm-Paket, und das ist nicht im Ergebnis. In der App läuft die Kopie aus Monaco, 3.4.17. `npm audit` sieht sie nicht. | Geprüft 2026-12-25: Für 3.4.17 sind zwei Lücken bekannt (GHSA-hrxw-jjj6-2g2j, GHSA-qm7q-q8h9-jg8q). Beide gibt es nur mit der Option `SAFE_FOR_TEMPLATES`, und die benutzt Monaco nicht. Die App ist also nicht betroffen. Offen: bei einem neuen Monaco wieder nachsehen; 0.58.0 ist zurzeit das neueste. |
 | LZ6 | **AppImage:** Es packt auch Bibliotheken des Systems ein, auf dem es gebaut wird, z. B. WebKitGTK und GTK (LGPL). Unser Skript kennt nur Cargo und npm. deb und rpm sind nicht betroffen, sie verlangen diese Pakete nur. | Offen, nicht geprüft: vor dem ersten AppImage nachsehen, ob deren Lizenztexte darin liegen, und sagen, wo der Quelltext ist. Oder vorerst nur deb und rpm anbieten. |
 
 **LZ2 umgesetzt (2026-12-25).** An der SPEC und am Protokoll ändert sich nichts.
@@ -6403,7 +6403,7 @@ Entscheid des Nutzers: ein Repository (Monorepo), daraus mehrere Pakete. Bis der
 | Teil | Name | Hinweis |
 |---|---|---|
 | Go-Modul | `alligator.is/go` (Paket weiter `alligator`) | Imports mit ausdrücklichem Namen `alligator "alligator.is/go"`; der Fuzz-Korpus liegt jetzt unter `GOCACHE/fuzz/alligator.is/go` |
-| npm | `alligator` (vorher `@alligator/core`) | Die Node.js-Engine heißt `alligator/bin/node`. `"private": true` bleibt bis zur Veröffentlichung, damit nichts aus Versehen hinausgeht. |
+| npm | `alligator` (vorher `@alligator/core`) | Die Node.js-Engine heißt `alligator/bin/node`. `"private": true` hielt das Paket bis zur Vorbereitung der Alpha zurück (PUB2, 2026-12-25). |
 | crates.io | Bibliothek `alligator-is` mit `[lib] name = "alligator"`; Befehl `alligator-is-cli` (bis 0.98 `alligator-cli`; Entscheid des Nutzers 2026-12-22: beide Crates mit dem Präfix `alligator-is`, SPEC 0.99) | Abhängigkeiten mit `package = "alligator-is"`, `version` und `path`; Tests mit `cargo test -p alligator-is` |
 | Lizenzdateien | auch in `js/`, `rust/`, `cli/` | LZ3 |
 | crates.io vorbereitet (2026-12-23) | `repository`, `homepage`, `rust-version`, `readme`, `keywords`, `categories` in beiden Crates; je eine `README.md` für die Seite auf crates.io; `alligator-ui` mit `publish = false` | `rust-version = "1.89"`: so alt dürfen die Abhängigkeiten sein (ml-kem, aes, keccak), geprüft mit `cargo +1.89 check`; die Anleitungen sagten vorher 1.85. Die Tests von `alligator-is` lesen Vektoren aus `spec/` und bleiben deshalb aus dem Paket (`exclude`), ebenso das Beispiel `biscuit_spike`. `cargo publish --workspace --dry-run` baut beide Pakete ohne Fehler (324 KiB bzw. 90 KiB gepackt). Veröffentlichen kann nur der Nutzer: Token im crates.io-Konto, `cargo login`, dann `cargo publish -p alligator-is` und `cargo publish -p alligator-is-cli`; ab der zweiten Version CI1.3. |
@@ -6422,10 +6422,10 @@ Entscheid des Nutzers: ein Repository (Monorepo), daraus mehrere Pakete. Bis der
   - Gemeinsame Tags `v2.x.y` gibt es für npm und die Crates. Go hat eigene Tags `go/v0.x.y`.
 - **GitHub: erledigt 2026-12-22.** Der Vorgänger ist umbenannt und archiviert, der Repository-Name ist frei für v2.
 - **Vor der ersten Veröffentlichung:**
-  - LZ2 (Lizenzhinweise der Abhängigkeiten in Binärdateien; erledigt 2026-12-25);
+  - LZ2 (Lizenzhinweise der Abhängigkeiten in Binärdateien, erledigt 2026-12-25);
   - BA1: Das npm-Paket muss JavaScript ausliefern, nicht `.ts` (erledigt 2026-12-23, SPEC 0.103);
   - Feld `repository` in den Paketdateien (erledigt 2026-12-23: beide Crates und `js/package.json`, jeweils mit `homepage`);
-  - `"private": true` entfernen;
+  - `"private": true` entfernen (erledigt 2026-12-25, PUB2);
   - npm-Konto und crates.io-Konto des Nutzers;
   - Zwei-Faktor-Anmeldung (App oder Sicherheitsschlüssel) im npm-Konto: Ohne sie lehnt npm Änderungen an Paketen ab, die sie verlangen (`403`), so am 2026-12-22 beim Markieren als veraltet.
   - **Externe Prüfung (Entscheid des Nutzers 2026-12-23):** Biscuit und Post-Quanten bleiben, werden aber vor der ersten Veröffentlichung extern geprüft, zusammen mit dem eigenen Noise-Code:
@@ -6437,7 +6437,7 @@ Entscheid des Nutzers: ein Repository (Monorepo), daraus mehrere Pakete. Bis der
     - Offen: wer prüft, Kosten und Termin.
   - Abläufe für Prüfen und Veröffentlichen über GitHub Actions (CI1); mit Trusted Publishing braucht es für npm und crates.io kein Token auf dem Rechner.
 
-### PUB2 Erste Vorabversion (geplant 2026-12-24, noch nicht umgesetzt)
+### PUB2 Erste Vorabversion (geplant 2026-12-24, vorbereitet 2026-12-25, noch nicht veröffentlicht)
 
 **Entscheid des Nutzers 2026-12-24:** Die Veröffentlichung wird vorbereitet, sobald AK auf GitHub ist. Zuerst erscheint eine Vorabversion. Die Website bleibt dabei, wie sie ist: `/` zeigt nur „In Bearbeitung“ und den Link zu GitHub, bis die Adresse fürs Impressum da ist.
 
@@ -6488,13 +6488,42 @@ Erledigt NR1: ein Skript für alle Verweise in SPEC, vier Übersetzungen, Code, 
 
 **Vorbereiten** (ohne etwas zu veröffentlichen):
 
-1. MB, LF und VZ (unten) und NR1 (oben) sind erledigt, ebenso die Anleitungen als Textseiten (TX.1 bis TX.4, oben).
-2. LZ2: Lizenzen der Abhängigkeiten erzeugen und beilegen.
-3. `"private": true` in `js/` entfernen, Versionen setzen, `RELEASED` in `cli/src/new_files.rs` auf `true`.
-4. Hinweis zur Stufe in `js/`, `rust/`, `cli/`, `go/` und `README.md`.
-5. Befehle zum Installieren in READMEs, Vorlagen und Anleitungen: Auf npm zeigt `latest` bis 2.0.0 auf das alte 1.2.2, ein bloßes `npm install alligator` holt also den Vorgänger. Es muss `alligator@next` heißen. Bei `cargo install` und `go get` ebenso die Version nennen und nachprüfen.
-6. Probelauf: `npm publish --dry-run`, `npm run check:pack`, `cargo publish --workspace --dry-run`, `interop/new.ts` mit den gepackten Paketen statt mit der Arbeitskopie.
-7. Liste für den Nutzer: Konten, Zwei-Faktor, erste Version jeder Crate von Hand, Trusted Publishing, Umgebung `release` in GitHub. „Private vulnerability reporting“ ist dort seit 2026-12-25 an, der Link in `SECURITY.md` braucht es. Veröffentlichen tut nur der Nutzer; eine veröffentlichte Nummer lässt sich nicht noch einmal vergeben.
+1. ✅ MB, LF und VZ (unten) und NR1 (oben) sind erledigt, ebenso die Anleitungen als Textseiten (TX.1 bis TX.4, oben).
+2. ✅ LZ2: Lizenzen der Abhängigkeiten erzeugen und beilegen.
+3. ✅ `"private": true` in `js/` entfernt, Versionen `2.0.0-alpha.1`. Der Schalter `RELEASED` in `cli/src/new_files.rs` ist ganz weg, mit ihm der Weg über das Repository.
+4. ✅ Hinweis zur Stufe in `js/`, `rust/`, `cli/`, `README.md` und den vier anderen Sprachen; `go/` hat jetzt eine eigene `README.md`, pkg.go.dev zeigt sie.
+5. ✅ Befehle zum Installieren in READMEs, Vorlagen und Anleitungen: Auf npm zeigt `latest` bis 2.0.0 auf das alte 1.2.2, ein bloßes `npm install alligator` holt also den Vorgänger. Es heißt überall `alligator@next`. Bei Cargo steht die Version dabei.
+6. ✅ Probelauf: `npm publish --dry-run`, `npm run check:pack`, `cargo publish --workspace --dry-run`, `interop/new.ts --packed` mit den gepackten Paketen statt mit der Arbeitskopie.
+7. ✅ Liste für den Nutzer, unten. Veröffentlichen tut nur der Nutzer; eine veröffentlichte Nummer lässt sich nicht noch einmal vergeben.
+
+**Einmal vorher einrichten** (nur der Nutzer kann das):
+
+| Wo | Was |
+|---|---|
+| npm (✅, mit Frist) | Die Zwei-Faktor-Anmeldung ist an (npm bietet nur noch Sicherheitsschlüssel an und lässt ohne sie nichts am Paket ändern). Im Paket `alligator` ist unter „Settings“ der „Trusted Publisher“ eingetragen, seit 2026-12-25 und nur zwei Tage gültig (PUB11): GitHub Actions, `alligator-is` / `alligator`, Datei `release.yml`, Umgebung `release`, „Allow npm publish“ an, „Allow npm dist-tag“ aus. |
+| crates.io | Mit GitHub anmelden, die E-Mail-Adresse bestätigen (ohne sie geht kein Veröffentlichen), ein Token mit dem Recht „publish-new“ anlegen. |
+| GitHub ✅ | Die Umgebung `release` gibt es seit 2026-12-25, mit dem Nutzer als Prüfer: Ohne seine Freigabe geht nichts auf npm oder crates.io hinaus. „Private vulnerability reporting“ ist auch an. |
+
+**Am Tag der Veröffentlichung**, in dieser Reihenfolge:
+
+1. Den Branch `alpha` nach `master` pushen und die CI abwarten. Bis dahin bleibt er lokal (PUB3).
+2. Die Crates, beim ersten Mal von Hand: `cargo login`, `cargo publish -p alligator-is`, danach `cargo publish -p alligator-is-cli`.
+3. In beiden Crates auf crates.io „Trusted Publishing“ eintragen, dieselben Angaben wie bei npm. Das Token wird danach gelöscht.
+4. Bei npm nachsehen, ob der „Trusted Publisher“ noch gilt; ist er abgelaufen, löschen und mit denselben Angaben neu anlegen (PUB11). Dann den Tag `v2.0.0-alpha.1` pushen und den Lauf in GitHub freigeben: npm erscheint unter `next`, die Crates überspringt er (PUB5).
+5. Tag `go/v0.1.0-alpha.1` pushen.
+6. Von einem leeren Ordner aus nachprüfen: `cargo install`, `npm install`, `go get` und die Anleitung „Erste Schritte“.
+
+| Nr. | Befund |
+|---|---|
+| PUB3 | **Reihenfolge:** Sobald die READMEs `cargo install …@2.0.0-alpha.1` sagen, muss es die Version geben. Die Vorbereitung liegt deshalb in einem eigenen Branch und kommt erst am Tag der Veröffentlichung auf GitHub. |
+| PUB4 | **Genaue Version in neuen Services:** `alligator new` trägt bei einer Vorabversion genau diese ein (`=2.0.0-alpha.1`, bei npm ohne `^`). Sonst holte ein Service nach der nächsten Alpha von selbst eine Fassung, die die anderen Knoten vielleicht nicht verstehen. In Go nimmt `go mod tidy` die neueste. |
+| PUB5 | **`release.yml` ließ sich nicht wiederholen:** Die erste Version einer Crate geht nur von Hand hinaus, der Lauf zum Tag wäre daran gescheitert. Er überspringt jetzt, was es schon gibt, bei npm ebenso. |
+| PUB6 | **Testprogramme im Crate:** `src/bin/` (nur für `interop/`) lag mit im Paket, `cargo install alligator-is` hätte fünf Testprogramme installiert. Sie sind draußen. |
+| PUB7 | **Eine vergessene Versionsnummer** schickt Leute zu einer Version, die es nicht gibt. `js/src/versions.test.ts` vergleicht alle Stellen: Pakete, `Cargo.lock`, READMEs, Website. |
+| PUB8 | **App und fertige Programme** gehören nicht zur Alpha: Sie brauchen einen eigenen Tag (`app/v…`), die signierten Updates und unter Windows eine Signatur, sonst warnt das System. Die Website sagt, dass sie später kommen. Offen, der Nutzer entscheidet. |
+| PUB9 | **Übersetzungen der Spezifikation veraltet:** Jede README verweist jetzt auf die Spezifikation in ihrer Sprache. Die Übersetzungen stehen aber noch auf 0.111, das Original auf 0.150. Vorschlag: vor der Alpha die englische nachziehen, die anderen später. |
+| PUB10 | **npm empfiehlt „staged publishing“:** Der Ablauf legt eine Version nur bereit (`npm stage publish`), veröffentlicht wird sie erst mit der Zwei-Faktor-Anmeldung auf npm. Bei uns gibt der Nutzer den Ablauf schon in GitHub frei, deshalb bleibt es bei `npm publish`. Nachrüsten geht jederzeit: ein Haken bei npm und eine Zeile in `release.yml`. |
+| PUB11 | **Ein neuer „Trusted Publisher“ läuft bei npm nach zwei Tagen ab,** wenn bis dahin nichts damit veröffentlicht wurde; erst die erste Veröffentlichung bindet ihn fest an das Repository. Der Eintrag vom 2026-12-25 gilt bis 2026-12-27, 08:14 UTC. Kommt die Alpha später, legt der Nutzer ihn am selben Tag neu an, das dauert eine Minute. |
 
 ### CI1 GitHub Actions: prüfen und veröffentlichen (geplant 2026-12-22)
 
@@ -6530,7 +6559,7 @@ Erledigt 2026-12-22 (nur geschrieben, nichts gelaufen; Wunsch des Nutzers: keine
 - **Aktionen:** alle auf eine Commit-Nummer festgelegt, auch in `pages.yml` (dort mit den bisherigen Hauptversionen).
 - **`ci.yml`:** Go, TS, Rust und App auf Linux, Windows und macOS (Entscheid offen, vorerst alle drei), unter Linux zusätzlich `go test -race`, `gofmt`, `cargo fmt`, `npm audit` und Interop. Der Rust-Teil baut vorher die Oberfläche (`frontendDist`) und installiert unter Linux die Pakete für Tauri. `release.yml` ruft ihn vor jeder Veröffentlichung auf.
 - **`nightly.yml`:** Go-Fuzzing je Ziel 10 min (sieben Ziele), Rust und TS mit 2 000 000 Durchläufen und täglich neuem Startwert, NAT-Umgebung über `interop/docker-nat.ts`. `cargo-fuzz` fehlt noch, weil es dafür keine Ziele gibt (F3).
-- **`release.yml`:** prüft je Teil, dass die Version zum Tag passt. npm mit `--provenance`, Vorabversionen unter `next`; scheitert, solange `"private": true` steht (PUB1). Crates in der Reihenfolge `alligator-is`, `alligator-is-cli`. Go fragt nur `proxy.golang.org` an. App: NSIS, dmg, deb/rpm/AppImage und `alligator` je System, mit Lizenzdateien und `SHA256SUMS` als Entwurf eines Release; das Update-Manifest signiert der Nutzer lokal. Veröffentlichen auf npm und crates.io läuft in der Umgebung `release`, die der Nutzer in GitHub mit sich als Prüfer anlegt.
+- **`release.yml`:** prüft je Teil, dass die Version zum Tag passt. npm mit `--provenance`, Vorabversionen unter `next`; was schon veröffentlicht ist, wird übersprungen (PUB5). Crates in der Reihenfolge `alligator-is`, `alligator-is-cli`. Go fragt nur `proxy.golang.org` an. App: NSIS, dmg, deb/rpm/AppImage und `alligator` je System, mit Lizenzdateien und `SHA256SUMS` als Entwurf eines Release; das Update-Manifest signiert der Nutzer lokal. Veröffentlichen auf npm und crates.io läuft in der Umgebung `release`, die der Nutzer in GitHub mit sich als Prüfer anlegt.
 - **Noch nicht drin:** Codesignatur und Notarisierung.
 
 Erster Lauf auf GitHub (2026-12-22, nach dem ersten Push von `master`): TS und App auf allen drei Systemen grün, Rust unter Linux und Windows grün, Go unter Windows grün. Vier Befunde, behoben:
@@ -6831,8 +6860,8 @@ Bau dauert je Service Minuten, `dev` soll den Ordner teilen). (7) Die Vorlagen b
 mit SIGTERM sauber, `STOPSIGNAL` ist nicht mehr nötig: In Docker Go und TypeScript in rund 0,5 s
 mit Exit 0, ohne Root-Rechte, Schlüssel `0600` im Volume; ein nicht beschreibbarer Ordner ist ein
 klarer Fehler. (8) `--lib <ordner>` nimmt die Bibliothek aus einem Checkout. Bis zur ersten
-Veröffentlichung nimmt Rust das Git-Repository, und TypeScript braucht `--lib`; bei der
-Veröffentlichung `RELEASED` in `cli/src/new_files.rs` auf `true` stellen. (9) Die Vorlagen sind
+Veröffentlichung nahm Rust das Git-Repository, und TypeScript brauchte `--lib`; seit der
+Vorbereitung der Alpha (PUB2) nehmen alle die veröffentlichten Pakete. (9) Die Vorlagen sind
 nicht dieselben Dateien wie in „Erste Schritte“: Methoden und Start stehen getrennt, mit Tests.
 Die Seite wird darauf umgestellt. (10) Die App startet einen Knoten ohne Seed-Datei jetzt auch.
 Geprüft: `cli/tests/new.rs` (5 Tests), `interop/new.ts` (je Sprache anlegen, bauen, testen,

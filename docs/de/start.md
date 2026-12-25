@@ -12,21 +12,15 @@ In wenigen Minuten zu deinem ersten Service: anlegen, starten, aufrufen und eine
 
 ## 1. Alligator installieren
 
-Du brauchst den Befehl `alligator`. Mit der ersten Veröffentlichung gibt es ihn unter [Downloads](https://github.com/alligator-is/alligator/releases); mit Rust geht es auch so:
+Du brauchst den Befehl `alligator`. Du installierst ihn mit Rust; er wird dabei übersetzt, das dauert ein paar Minuten:
 
 Shell:
 
 ```sh
-cargo install alligator-is-cli
+cargo install alligator-is-cli@2.0.0-alpha.1
 ```
 
-Noch ist nichts veröffentlicht. Bis dahin installierst du den Befehl aus dem Repository; dafür brauchst du Rust, und es dauert ein paar Minuten:
-
-Shell:
-
-```sh
-cargo install --git https://github.com/alligator-is/alligator alligator-is-cli
-```
+Alligator ist noch in Entwicklung, Fehler sind möglich. Das hier ist eine Alpha: Format und API dürfen sich noch ändern. Nimm deshalb für alle Knoten dieselbe Version.
 
 Dazu kommt das Werkzeug deiner Sprache: Node.js ab 24.12, Go ab 1.27 oder Rust ab 1.89. Fehlt es, sagt dir der Befehl, wo du es bekommst.
 
@@ -53,20 +47,6 @@ Terminal 1:
 
 ```sh
 alligator new service greeter --lang ts
-```
-
-Bis zur ersten Veröffentlichung holt sich TypeScript die Bibliothek aus dem Repository. Einmal klonen und bauen, dann beim Anlegen `--lib` mit dem Ordner des Klons angeben:
-
-Shell:
-
-```sh
-git clone https://github.com/alligator-is/alligator.git
-cd alligator/js
-npm ci
-npm run build
-
-# then, in the project:
-alligator new service greeter --lang ts --lib /path/to/alligator
 ```
 
 Der Service kann schon zwei Dinge: `greeter.hello` gibt eine Antwort, `greeter.count` schickt mehrere Zahlen nacheinander (ein Stream). Beides steht in einer Datei:
@@ -343,6 +323,8 @@ error: greeter.count: 400 args[0]: type
 ```
 
 ### Oder mit der Desktop-App
+
+Die App gibt es noch nicht zum Herunterladen, sie folgt später. Dann geht es auch so:
 
 1. Im Arbeitsbereich „Knoten“ auf „Gerät verbinden“ klicken.
 2. Bei „Oder ein Knoten auf diesem Computer (node.json)“ die Datei `networks/dev/greeter/node.json` wählen und „Verbinden“ klicken.

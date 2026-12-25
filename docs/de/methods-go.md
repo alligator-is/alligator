@@ -35,15 +35,15 @@ Befehl alligator          Dein Go-Programm
 - Den Befehl `alligator`.
 - Go 1.27 oder neuer.
 
-Den Befehl `alligator`. Vor der ersten Veröffentlichung baust du ihn aus dem Repository (braucht Rust und dauert ein paar Minuten):
+Den Befehl `alligator`. Du installierst ihn mit Rust, das dauert ein paar Minuten:
 
 Shell:
 
 ```sh
-cargo install --git https://github.com/alligator-is/alligator alligator-is-cli
+cargo install alligator-is-cli@2.0.0-alpha.1
 ```
 
-Go 1.27 oder neuer. `go get alligator.is/go` geht schon jetzt: Es holt das Modul aus dem Repository.
+Go 1.27 oder neuer.
 
 **Gut zu wissen:**
 

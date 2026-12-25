@@ -9,7 +9,7 @@
 # - npm and crates.io: trusted publishing (OIDC, `id-token: write`); each run gets a short-lived
 #   token from the registry. Set up once on npmjs.com and crates.io with this repository and
 #   this file name. The first version of each crate goes out by hand (crates.io allows trusted
-#   publishing only for existing crates).
+#   publishing only for existing crates). What is out already is skipped, so a run can be repeated.
 # - GitHub release: the automatic token of the run (`github.token`), valid for this repository
 #   until the run ends, with the rights under `permissions` only.
 # - App updates: the release root stays offline with the owner. The run builds the installers
@@ -63,11 +63,14 @@ jobs:
         run: test "v$(node -p 'require("./package.json").version')" = "$GITHUB_REF_NAME"
       - run: npm ci
       # npm publish runs prepack, which builds the JavaScript and .d.ts in dist/ (BA1).
-      # Fails while package.json has "private": true (PLANUNG PUB1, removed before the first
-      # release). Pre-releases (with "-") go to the dist-tag next, so `latest` moves only with
-      # a final version.
+      # Pre-releases (with "-") go to the dist-tag next, so `latest` moves only with a final version.
       - name: Publish with trusted publishing
         run: |
+          v="${GITHUB_REF_NAME#v}"
+          if [ "$(npm view "alligator@$v" version 2>/dev/null)" = "$v" ]; then
+            echo "alligator $v is on npm already"
+            exit 0
+          fi
           tag=latest
           case "$GITHUB_REF_NAME" in *-*) tag=next ;; esac
           npm publish --access public --provenance --tag "$tag"
@@ -92,13 +95,26 @@ jobs:
           for f in rust/Cargo.toml cli/Cargo.toml; do
             grep -qx "version = \"$v\"" "$f" || { echo "$f is not at $v"; exit 1; }
           done
-      - id: auth
-        uses: rust-lang/crates-io-auth-action@3268eb413133e2960fa4ae0e963ca76380c54cd9 # v1.0.6
       # The library first; cargo waits until it is in the index before the command follows.
-      - run: cargo publish -p alligator-is
-        env:
-          CARGO_REGISTRY_TOKEN: ${{ steps.auth.outputs.token }}
-      - run: cargo publish -p alligator-is-cli
+      - id: missing
+        name: What is not on crates.io yet
+        run: |
+          v="${GITHUB_REF_NAME#v}"
+          crates=""
+          for c in alligator-is alligator-is-cli; do
+            index="$(curl -sS --retry 3 "https://index.crates.io/al/li/$c")"
+            if grep -qF "\"vers\":\"$v\"" <<< "$index"; then
+              echo "$c $v is on crates.io already"
+            else
+              crates="$crates $c"
+            fi
+          done
+          echo "crates=$crates" >> "$GITHUB_OUTPUT"
+      - id: auth
+        if: steps.missing.outputs.crates != ''
+        uses: rust-lang/crates-io-auth-action@3268eb413133e2960fa4ae0e963ca76380c54cd9 # v1.0.6
+      - if: steps.missing.outputs.crates != ''
+        run: for c in ${{ steps.missing.outputs.crates }}; do cargo publish -p "$c"; done
         env:
           CARGO_REGISTRY_TOKEN: ${{ steps.auth.outputs.token }}
 

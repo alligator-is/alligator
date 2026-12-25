@@ -7,11 +7,8 @@ use std::path::{Path, PathBuf};
 use crate::i18n::{Lang, R, text};
 use crate::write_new;
 
-/// The library is on npm, crates.io and in the Go proxy (PLANUNG LZ2). Until then Rust and Go
-/// take it from the public repository, and TypeScript needs `--lib`.
-pub const RELEASED: bool = false;
+/// The library on npm and crates.io has the version of this command.
 const VERSION: &str = env!("CARGO_PKG_VERSION");
-const REPOSITORY: &str = "https://github.com/alligator-is/alligator";
 /// The name the templates use for the service.
 const SERVICE: &str = "my-service";
 const PROJECT: &str = "my-stack";
@@ -92,14 +89,20 @@ fn slashes(p: PathBuf) -> String {
     p.display().to_string().replace('\\', "/")
 }
 
+/// The version of the library a package file asks for. A pre-release exactly: the next one may
+/// not understand it, and all services of a network should have the same.
+fn wanted(exactly: &str) -> String {
+    let sign = if VERSION.contains('-') { exactly } else { "^" };
+    format!("{sign}{VERSION}")
+}
+
 /// The package file with the library in it.
 pub(crate) fn with_library(text: &str, code: Code, lib: Option<&Path>) -> String {
     match code {
         Code::Rust => {
             let from = match lib {
                 Some(l) => format!("path = \"{}\"", slashes(l.join("rust"))),
-                None if RELEASED => format!("version = \"{VERSION}\""),
-                None => format!("git = \"{REPOSITORY}\""),
+                None => format!("version = \"{}\"", wanted("=")),
             };
             text.replace(
                 "# ALLIGATOR: the library, set by `alligator new`\n[dependencies]\n",
@@ -109,7 +112,7 @@ pub(crate) fn with_library(text: &str, code: Code, lib: Option<&Path>) -> String
         Code::Ts => {
             let from = match lib {
                 Some(l) => format!("file:{}", slashes(l.join("js"))),
-                None => format!("^{VERSION}"),
+                None => wanted(""),
             };
             text.replace(
                 "\"alligator\": \"*\"",

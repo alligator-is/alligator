@@ -28,8 +28,8 @@ registerHooks({
 	},
 })
 const { PROTOCOLS, SYSTEMS, valueText } = await import("../lib/measurements.ts")
-const { BEFORE_RELEASE, EXAMPLES, findExample, GITIGNORE, GROUPS, inOrder } = await import("../lib/examples.ts")
-const { services, STEPS, TS_BEFORE_RELEASE } = await import("../lib/start.ts")
+const { EXAMPLES, findExample, GET, GITIGNORE, GROUPS, inOrder } = await import("../lib/examples.ts")
+const { services, STEPS } = await import("../lib/start.ts")
 const { dict, fill } = await import("../lib/i18n/index.ts")
 const { langOf } = await import("../lib/code.ts")
 const { REPO } = await import("../lib/site.ts")
@@ -148,7 +148,7 @@ function tutorial(e: Example, lang: Lang): string {
 		sketch(e, lang),
 		`## ${t.need}`,
 		list(text.needs.map(inline)),
-		...e.needs.flatMap((n) => [inline(t.needs[n]), BEFORE_RELEASE[n] && block("Shell", BEFORE_RELEASE[n], "sh")]),
+		...e.needs.flatMap((n) => [inline(t.needs[n]), GET[n] && block("Shell", GET[n], "sh")]),
 		`**${t.tipsTitle}:**`,
 		list(t.tips.map(inline)),
 		`## ${t.steps}`,
@@ -179,10 +179,9 @@ function start(lang: Lang): string {
 		t.lead,
 		list(t.words.map(inline)),
 		`## ${t.installTitle}`,
-		fill(inline(t.installText), { cmd: "`alligator`", downloads: `[${all.nav.downloads}](${REPO}/releases)` }),
+		fill(inline(t.installText), { cmd: "`alligator`" }),
 		block("Shell", STEPS.cli, "sh"),
-		inline(t.notYet),
-		block("Shell", STEPS.cliBefore, "sh"),
+		inline(t.alpha),
 		inline(t.tools),
 		`## ${t.projectTitle}`,
 		inline(t.projectText),
@@ -190,7 +189,7 @@ function start(lang: Lang): string {
 		inline(t.projectRoot),
 		`## ${t.serviceTitle}`,
 		inline(t.serviceText),
-		...code.flatMap((s) => [`### ${s.name}`, terminal(1, s.create), ...(s.id === "ts" ? [inline(t.tsNotYet), block("Shell", TS_BEFORE_RELEASE, "sh")] : []), inline(t.codeText), fileBlock(s.file, s.code)]),
+		...code.flatMap((s) => [`### ${s.name}`, terminal(1, s.create), inline(t.codeText), fileBlock(s.file, s.code)]),
 		`### ${t.files}`,
 		inline(t.treeText),
 		block(t.files, STEPS.tree, "text"),
@@ -209,6 +208,7 @@ function start(lang: Lang): string {
 		terminal(2, STEPS.wrong),
 		output(STEPS.wrongOutput),
 		`### ${t.appTitle}`,
+		inline(t.appNote),
 		t.appSteps.map((s, i) => `${i + 1}. ${inline(s)}`).join("\n"),
 		`## ${t.addTitle}`,
 		inline(t.addText),

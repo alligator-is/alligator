@@ -7,7 +7,7 @@ import { langOf } from "@/lib/code"
 import { InlineCode } from "@/components/inline-code"
 import { Measurements } from "@/components/measurements"
 import { alternates, dict, fill } from "@/lib/i18n"
-import { BEFORE_RELEASE, EXAMPLES, type Example, findExample, GITIGNORE, inOrder, type Code, type Step } from "@/lib/examples"
+import { EXAMPLES, type Example, findExample, GET, GITIGNORE, inOrder, type Code, type Step } from "@/lib/examples"
 import { sketchHtml } from "@/lib/sequence"
 import { sketchOf } from "@/lib/sketch"
 import { sourceUrl } from "@/lib/api"
@@ -150,7 +150,7 @@ export default async function ExamplePage({ params }: Props) {
 			</ul>
 			<div className="note">
 				{e.needs.map((n) => {
-					const code = BEFORE_RELEASE[n]
+					const code = GET[n]
 					return (
 						<div key={n}>
 							<p>

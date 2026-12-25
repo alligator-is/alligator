@@ -6,7 +6,15 @@ Verschlüsseltes P2P-RPC: Knoten bieten APIs an, Rechte (Biscuit-Tokens) entsche
 aufrufen darf. Die Verschlüsselung gilt Ende zu Ende, hybrid gegen Quantencomputer, mit wenig
 Traffic. Umsetzung in TypeScript, Go und Rust.
 
-Alligator ist noch in Entwicklung, Fehler sind möglich.
+**Alpha:** Alligator ist noch in Entwicklung, Fehler sind möglich. Format und API dürfen sich noch
+ändern; nimm für alle Knoten dieselbe Version.
+
+| Teil | Installieren |
+|---|---|
+| Befehl `alligator` | `cargo install alligator-is-cli@2.0.0-alpha.1` |
+| TypeScript | `npm install alligator@next` (ohne `@next` kommt 1.x, der Vorgänger) |
+| Go | `go get alligator.is/go` |
+| Rust | `cargo add alligator-is@2.0.0-alpha.1` |
 
 **Hier anfangen:** [Loslegen](docs/de/start.md) führt in wenigen Minuten zum ersten eigenen Service, die
 [Anleitungen](docs/de/README.md) gehen von da an Schritt für Schritt weiter.
@@ -843,3 +851,9 @@ Phase 3b (Admin-API, Schritte in PLANUNG.md, Abschnitt 5b):
   Peer-ID. Die Werte stehen im Plan und, neben denen von HTTPS, in einer Anleitung auf der Website und in `docs/`. Dabei
   gefunden: Rust war in einem Image mit Alpine zwei- bis viermal langsamer. Das Dockerfile von `alligator new` nimmt jetzt
   das Alpine-Paket `mimalloc`, damit ist das behoben.
+- Schritt LZ2 (2026-12-25): Installer und Befehl bringen die Lizenzen aller fremden Software mit. Ein Skript sammelt sie und
+  bricht ab, wenn eine unbekannte Lizenz dazukommt; die App zeigt sie in der Hilfe.
+- Vorbereitung der ersten Alpha (2026-12-25): Die Pakete tragen die Version `2.0.0-alpha.1`, READMEs und Anleitungen sagen,
+  wie man sie installiert, und neue Services holen genau diese Version. `go/` hat eine eigene README. `interop/new.ts --packed`
+  prüft Services in allen drei Sprachen gegen die gepackten Pakete, so wie nach einer Veröffentlichung. Veröffentlicht ist
+  noch nichts; die Reihenfolge dafür steht im Plan unter PUB2.

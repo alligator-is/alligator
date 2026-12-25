@@ -207,7 +207,7 @@ pub fn new_app(a: &Args, io: &mut Io) -> R<()> {
             "main" => c.main, "group" => GROUP, "node" => node,
             "start" => format!("{prepare}{}", c.run), "test" => c.test),
     ));
-    tool_hints(code, lib.is_some(), io);
+    tool_hints(code, io);
     Ok(())
 }
 

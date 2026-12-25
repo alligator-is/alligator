@@ -34,12 +34,12 @@ You (Terminal 2)      Service greeter                     Laptop (Terminal 3)
 - The command `alligator`.
 - The project `my-stack` from “Get started” with the service `greeter`, in any of the three languages.
 
-The command `alligator`. Before the first release, build it from the repository (needs Rust; takes a few minutes):
+The command `alligator`. You install it with Rust, which takes a few minutes:
 
 Shell:
 
 ```sh
-cargo install --git https://github.com/alligator-is/alligator alligator-is-cli
+cargo install alligator-is-cli@2.0.0-alpha.1
 ```
 
 **Good to know:**

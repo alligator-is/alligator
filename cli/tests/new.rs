@@ -193,9 +193,16 @@ fn package_files_name_the_library() {
     let repo = Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap();
     let lib = repo.display().to_string();
     let read = |f: &str| std::fs::read_to_string(d.0.join("work").join(f)).unwrap();
+    // a pre-release is asked for exactly, a release also in its later versions
+    let version = env!("CARGO_PKG_VERSION");
+    let sign = |exactly| {
+        if version.contains('-') { exactly } else { "^" }
+    };
+    let rust = format!("version = \"{}{version}\"", sign("="));
+    let ts = format!("\"alligator\": \"{}{version}\"", sign(""));
     for (lang, file, own, published) in [
-        ("rust", "Cargo.toml", "path = ", "alligator-is"),
-        ("ts", "package.json", "\"file:", "\"alligator\": \"^2."),
+        ("rust", "Cargo.toml", "path = ", rust.as_str()),
+        ("ts", "package.json", "\"file:", ts.as_str()),
         ("go", "go.mod", "replace alligator.is/go => ", "go 1.27"),
     ] {
         let (a, b) = (format!("{lang}-a"), format!("{lang}-b"));

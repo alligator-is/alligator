@@ -21,7 +21,7 @@ export const de: Dict = {
 			start: "Installieren, ein erstes Projekt in TS, Go und Rust, Streams.",
 			app: "Schritt-für-Schritt-Anleitungen für die Desktop-App.",
 			examples: "Erster Knoten, Methoden in TS, Go und Rust, Streams, Einladungen.",
-			downloads: "App und Befehl: kommen mit der ersten Veröffentlichung.",
+			downloads: "Installieren in npm, Go und Rust. Fertige Programme folgen später.",
 		},
 		whatTitle: "Was es kann",
 		features: [
@@ -36,7 +36,7 @@ export const de: Dict = {
 		command:
 			"Der Befehl {cmd} startet Knoten mit der Engine {rust}, {node} oder {go}, verwaltet sie und stellt Roots, Tokens und Tickets aus. Die Desktop-App kann dasselbe mit einer Oberfläche; ihre Schlüssel bleiben in ihrem Rust-Teil.",
 		getTitle: "Installieren",
-		getText: "Das Protokoll ist ein Entwurf (Spezifikation {version}). Noch ist kein Paket veröffentlicht; diese Befehle funktionieren ab der ersten Veröffentlichung.",
+		getText: "Das Protokoll ist noch ein Entwurf (Spezifikation {version}), und die Pakete sind eine Alpha: Format und API dürfen sich noch ändern.",
 	},
 	install: {
 		npm: { label: "TypeScript (npm)", note: "Node.js 24.12 oder neuer; läuft auch im Browser über WebSocket." },
@@ -46,13 +46,13 @@ export const de: Dict = {
 	},
 	downloads: {
 		title: "Downloads",
-		description: "Die Desktop-App von Alligator, der Befehl alligator und die Bibliotheken: kommen mit der ersten Veröffentlichung.",
-		comingTitle: "Kommt mit der ersten Veröffentlichung",
-		comingText: "Noch ist nichts veröffentlicht. Mit der ersten Veröffentlichung gibt es hier:",
+		description: "Die Bibliotheken für npm, Go und Rust und der Befehl alligator. Fertige Programme folgen später.",
+		comingTitle: "Programme zum Herunterladen",
+		comingText: "Fertige Programme gibt es noch nicht. Später findest du hier:",
 		app: "die Desktop-App, mit Installer und signierten Updates;",
 		cmd: "den Befehl alligator.",
 		libsTitle: "Bibliotheken und Befehl",
-		libsText: "So heißen die Pakete ab der ersten Veröffentlichung:",
+		libsText: "So holst du sie:",
 	},
 	spec: {
 		title: "Spezifikation",
@@ -113,7 +113,7 @@ export const de: Dict = {
 	},
 	app: {
 		title: "Desktop-App",
-		get: "Die App gibt es mit dem ersten Release: {downloads}.",
+		get: "Die App gibt es noch nicht zum Herunterladen, sie folgt später: {downloads}.",
 	},
 	start: {
 		title: "Erste Schritte",
@@ -125,8 +125,8 @@ export const de: Dict = {
 			"Der **Root** ist der Hauptschlüssel eines Netzes. Er entscheidet, wer was aufrufen darf.",
 		],
 		installTitle: "1. Alligator installieren",
-		installText: "Du brauchst den Befehl {cmd}. Mit der ersten Veröffentlichung gibt es ihn unter {downloads}; mit Rust geht es auch so:",
-		notYet: "Noch ist nichts veröffentlicht. Bis dahin installierst du den Befehl aus dem Repository; dafür brauchst du Rust, und es dauert ein paar Minuten:",
+		installText: "Du brauchst den Befehl {cmd}. Du installierst ihn mit Rust; er wird dabei übersetzt, das dauert ein paar Minuten:",
+		alpha: "Alligator ist noch in Entwicklung, Fehler sind möglich. Das hier ist eine Alpha: Format und API dürfen sich noch ändern. Nimm deshalb für alle Knoten dieselbe Version.",
 		tools: "Dazu kommt das Werkzeug deiner Sprache: Node.js ab 24.12, Go ab 1.27 oder Rust ab 1.89. Fehlt es, sagt dir der Befehl, wo du es bekommst.",
 		projectTitle: "2. Ein Projekt anlegen",
 		projectText: "Ein Projekt ist ein Ordner für alle deine Services. Der Befehl legt ihn an und fragt nach einer Passphrase:",
@@ -134,7 +134,6 @@ export const de: Dict = {
 		serviceTitle: "3. Einen Service anlegen",
 		serviceText: "Unser Service heißt `greeter`. Wähle deine Sprache:",
 		language: "Programmiersprache",
-		tsNotYet: "Bis zur ersten Veröffentlichung holt sich TypeScript die Bibliothek aus dem Repository. Einmal klonen und bauen, dann beim Anlegen `--lib` mit dem Ordner des Klons angeben:",
 		codeText: "Der Service kann schon zwei Dinge: `greeter.hello` gibt eine Antwort, `greeter.count` schickt mehrere Zahlen nacheinander (ein Stream). Beides steht in einer Datei:",
 		treeText: "Dein Code und die Einstellungen liegen getrennt. So läuft derselbe Code später auch in einem anderen Netz, zum Beispiel auf deinem Server:",
 		files: "Ordner",
@@ -147,6 +146,7 @@ export const de: Dict = {
 		connectText: "`--node` musst du nicht jedes Mal tippen: `node connect` merkt sich den Service für diesen Ordner, in der Datei `admin.target.json`. Es ist immer nur einer; für einen anderen gibst du weiter `--node` an oder verbindest dich neu.",
 		wrongText: "Passt ein Argument nicht, lehnt der Service den Aufruf ab, bevor dein Code läuft. Hier ist `x` keine Zahl:",
 		appTitle: "Oder mit der Desktop-App",
+		appNote: "Die App gibt es noch nicht zum Herunterladen, sie folgt später. Dann geht es auch so:",
 		appSteps: [
 			"Im Arbeitsbereich „Knoten“ auf „Gerät verbinden“ klicken.",
 			"Bei „Oder ein Knoten auf diesem Computer (node.json)“ die Datei `networks/dev/greeter/node.json` wählen und „Verbinden“ klicken.",
@@ -176,10 +176,10 @@ export const de: Dict = {
 		all: "Alle Anleitungen",
 		need: "Was du brauchst",
 		needs: {
-			cli: "Den Befehl `alligator`. Vor der ersten Veröffentlichung baust du ihn aus dem Repository (braucht Rust und dauert ein paar Minuten):",
-			ts: "Node.js 24.12 oder neuer. Bis zur ersten Veröffentlichung nimmt `alligator new service --lang ts` die Bibliothek aus dem Repository: einmal klonen, bauen (`npm run build`, nach jedem `git pull` wieder) und den Ordner des Klons mit `--lib` angeben, zum Beispiel `--lib /path/to/alligator`:",
-			go: "Go 1.27 oder neuer. `go get alligator.is/go` geht schon jetzt: Es holt das Modul aus dem Repository.",
-			rust: "Rust 1.89 oder neuer. Vor der ersten Veröffentlichung holt `cargo add` das Crate aus dem Repository.",
+			cli: "Den Befehl `alligator`. Du installierst ihn mit Rust, das dauert ein paar Minuten:",
+			ts: "Node.js 24.12 oder neuer.",
+			go: "Go 1.27 oder neuer.",
+			rust: "Rust 1.89 oder neuer.",
 		},
 		groups: {
 			start: { title: "Einstieg", text: "Ohne eine Zeile Code, nur mit dem Befehl `alligator`: Hier lernst du Knoten, Root und Token kennen. Fang hier an." },
@@ -520,7 +520,6 @@ export const de: Dict = {
 				needs: [
 					"Den Befehl `alligator` und das Projekt `my-stack` aus „Erste Schritte“ mit dem Service `greeter`, in einer beliebigen Sprache.",
 					"Node.js ab 24.12 für den neuen Service. Der Code für Go und Rust steht in Schritt 6.",
-					"Vor der ersten Veröffentlichung braucht TypeScript die Bibliothek aus dem Repository: In Schritt 1 `--lib` und den Ordner des Klons anhängen.",
 				],
 				steps: [
 					{
@@ -589,7 +588,6 @@ export const de: Dict = {
 				needs: [
 					"Den Befehl `alligator` und Docker.",
 					"Das Projekt `my-stack` aus „Erste Schritte“ mit dem Service `greeter`, mindestens einmal mit `alligator dev` gestartet. Dabei entsteht die Datei mit den genauen Paketversionen, die das Dockerfile braucht.",
-					"Vor der ersten Veröffentlichung geht es nur mit Go und Rust, ohne `--lib` angelegt. TypeScript braucht dafür das Paket auf npm.",
 				],
 				steps: [
 					{
@@ -773,7 +771,7 @@ export const de: Dict = {
 					{ title: "Neue Verbindung mit einem Aufruf", text: "Millisekunden, weniger ist schneller. Bei Alligator (Profil `pq`) prüfen beide Seiten einander, bei HTTPS prüft nur der Aufrufer den Server.", unit: " ms" },
 				],
 				steps: [
-					{ title: "Alles messen", text: "Im Ordner des Klons. Das Programm baut zuerst, was es braucht, und misst dann etwa 12 Minuten. Jede Messung läuft dreimal, es gilt der mittlere Wert. Lass nebenher nichts Schweres laufen. Deine Werte sind andere: Sie hängen vom Rechner ab." },
+					{ title: "Alles messen", text: "Hol dir das Repository. Das Programm baut zuerst, was es braucht, und misst dann etwa 12 Minuten. Jede Messung läuft dreimal, es gilt der mittlere Wert. Lass nebenher nichts Schweres laufen. Deine Werte sind andere: Sie hängen vom Rechner ab." },
 					{ title: "Nur einen Teil messen", text: "`--only` wählt die Sprachen, `https` darin nimmt HTTPS dazu. `--what` wählt die Messung: `one`, `many`, `data` oder `dial`." },
 				],
 				test: [

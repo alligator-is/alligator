@@ -2,7 +2,7 @@ import { dict } from "@/lib/i18n"
 import { INSTALL } from "@/lib/install"
 import { CodeBlock } from "./code-block"
 
-/** The install commands of the libraries and the command, as they will work after the first release. */
+/** The install commands of the libraries and the command. */
 export function InstallList({ lang }: { lang: string }) {
 	const t = dict(lang)
 	return (

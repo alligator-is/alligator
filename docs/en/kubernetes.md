@@ -34,12 +34,12 @@ Caller  Load balancer               Instance 1  Instance 2
 - The tutorial “A service in Docker”: the network `prod`, the key in `networks/prod/greeter` and the caller's folder with token and app key.
 - A Kubernetes cluster of version 1.30 or newer and `kubectl`. The cluster in Docker Desktop is enough to try it.
 
-The command `alligator`. Before the first release, build it from the repository (needs Rust; takes a few minutes):
+The command `alligator`. You install it with Rust, which takes a few minutes:
 
 Shell:
 
 ```sh
-cargo install --git https://github.com/alligator-is/alligator alligator-is-cli
+cargo install alligator-is-cli@2.0.0-alpha.1
 ```
 
 **Good to know:**

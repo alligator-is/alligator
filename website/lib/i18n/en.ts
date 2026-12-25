@@ -20,7 +20,7 @@ export const en = {
 			start: "Install, a first project in TS, Go and Rust, streams.",
 			app: "Step-by-step guides for the desktop app.",
 			examples: "First node, methods in TS, Go and Rust, streams, invitations.",
-			downloads: "App and command: coming with the first release.",
+			downloads: "Install from npm, Go and Rust. Ready-made programs follow later.",
 		},
 		whatTitle: "What it does",
 		features: [
@@ -35,7 +35,7 @@ export const en = {
 		command:
 			"The command {cmd} starts nodes with the engine {rust}, {node} or {go}, manages them and issues roots, tokens and tickets. The desktop app does the same with a user interface; its keys stay in its Rust part.",
 		getTitle: "Get it",
-		getText: "The protocol is a draft (specification {version}). Nothing is published as a package yet; these commands will work with the first release.",
+		getText: "The protocol is still a draft (specification {version}), and the packages are an alpha: format and API may still change.",
 	},
 	install: {
 		npm: { label: "TypeScript (npm)", note: "Node.js 24.12 or newer; also runs in browsers over WebSocket." },
@@ -45,13 +45,13 @@ export const en = {
 	},
 	downloads: {
 		title: "Downloads",
-		description: "The Alligator desktop app, the command alligator and the libraries: coming with the first release.",
-		comingTitle: "Coming with the first release",
-		comingText: "Nothing is published yet. With the first release you will find here:",
+		description: "The libraries for npm, Go and Rust and the command alligator. Ready-made programs follow later.",
+		comingTitle: "Programs to download",
+		comingText: "There are no ready-made programs yet. Later you will find here:",
 		app: "the desktop app, with an installer and signed updates;",
 		cmd: "the command alligator.",
 		libsTitle: "Libraries and command",
-		libsText: "These are the package names for the first release:",
+		libsText: "This is how you get them:",
 	},
 	spec: {
 		title: "Specification",
@@ -113,7 +113,7 @@ export const en = {
 	},
 	app: {
 		title: "Desktop app",
-		get: "The app comes with the first release: {downloads}.",
+		get: "The app cannot be downloaded yet, it follows later: {downloads}.",
 	},
 	start: {
 		title: "Get started",
@@ -125,8 +125,8 @@ export const en = {
 			"The **root** is the master key of a network. It decides who may call what.",
 		],
 		installTitle: "1. Install Alligator",
-		installText: "You need the {cmd} command. With the first release it will be under {downloads}; with Rust it also works like this:",
-		notYet: "Nothing is published yet. Until then you install the command from the repository; that needs Rust and takes a few minutes:",
+		installText: "You need the {cmd} command. You install it with Rust, which compiles it; that takes a few minutes:",
+		alpha: "Alligator is still in development, so there may be bugs. This is an alpha: format and API may still change. So use the same version for all nodes.",
 		tools: "You also need the tool of your language: Node.js 24.12, Go 1.27 or Rust 1.89, or newer. If it is missing, the command tells you where to get it.",
 		projectTitle: "2. Create a project",
 		projectText: "A project is a folder for all your services. The command creates it and asks for a passphrase:",
@@ -134,7 +134,6 @@ export const en = {
 		serviceTitle: "3. Create a service",
 		serviceText: "Our service is called `greeter`. Pick your language:",
 		language: "Programming language",
-		tsNotYet: "Until the first release TypeScript takes the library from the repository. Clone and build it once, then pass the folder of the clone with `--lib` when you create the service:",
 		codeText: "The service can already do two things: `greeter.hello` gives one answer, `greeter.count` sends several numbers one after another (a stream). Both are in one file:",
 		treeText: "Your code and the settings are kept apart. That way the same code can later run in another network too, for example on your server:",
 		files: "Folders",
@@ -147,6 +146,7 @@ export const en = {
 		connectText: "You need not type `--node` every time: `node connect` remembers the service for this folder, in the file `admin.target.json`. It is always just one; for another service keep giving `--node` or connect again.",
 		wrongText: "If an argument does not fit, the service refuses the call before your code runs. Here `x` is not a number:",
 		appTitle: "Or with the desktop app",
+		appNote: "The app cannot be downloaded yet, it follows later. Then this works, too:",
 		appSteps: [
 			"In the workspace “Nodes”, click “Connect device”.",
 			"Under “Or a node on this computer (node.json)”, choose the file `networks/dev/greeter/node.json` and click “Connect”.",
@@ -176,10 +176,10 @@ export const en = {
 		all: "All guides",
 		need: "What you need",
 		needs: {
-			cli: "The command `alligator`. Before the first release, build it from the repository (needs Rust; takes a few minutes):",
-			ts: "Node.js 24.12 or newer. Before the first release, `alligator new service --lang ts` takes the library from the repository: clone it once, build it (`npm run build`, again after each `git pull`) and give the folder of the clone with `--lib`, for example `--lib /path/to/alligator`:",
-			go: "Go 1.27 or newer. `go get alligator.is/go` already works: it takes the module from the repository.",
-			rust: "Rust 1.89 or newer. Before the first release, `cargo add` takes the crate from the repository.",
+			cli: "The command `alligator`. You install it with Rust, which takes a few minutes:",
+			ts: "Node.js 24.12 or newer.",
+			go: "Go 1.27 or newer.",
+			rust: "Rust 1.89 or newer.",
 		},
 		groups: {
 			start: { title: "Getting started", text: "No code, just the command `alligator`: this is where you meet nodes, roots and tokens. Start here." },
@@ -510,7 +510,6 @@ export const en = {
 				needs: [
 					"The command `alligator` and the project `my-stack` from “Get started” with the service `greeter`, in any language.",
 					"Node.js 24.12 or newer for the new service. The code for Go and Rust is in step 6.",
-					"Before the first release TypeScript needs the library from the repository: add `--lib` and the folder of the clone in step 1.",
 				],
 				steps: [
 					{
@@ -579,7 +578,6 @@ export const en = {
 				needs: [
 					"The command `alligator` and Docker.",
 					"The project `my-stack` from “Get started” with the service `greeter`, started at least once with `alligator dev`. That creates the file with the exact package versions the Dockerfile needs.",
-					"Before the first release this works only with Go and Rust, created without `--lib`. TypeScript needs the package on npm for it.",
 				],
 				steps: [
 					{
@@ -763,7 +761,7 @@ export const en = {
 					{ title: "New connection with one call", text: "Milliseconds, less is faster. With Alligator (profile `pq`) both sides check each other, with HTTPS only the caller checks the server.", unit: " ms" },
 				],
 				steps: [
-					{ title: "Measure everything", text: "In the folder of the clone. The program first builds what it needs and then measures for about 12 minutes. Every measurement runs three times, the median counts. Let nothing heavy run beside it. Your values are different: they depend on the computer." },
+					{ title: "Measure everything", text: "Get the repository. The program first builds what it needs and then measures for about 12 minutes. Every measurement runs three times, the median counts. Let nothing heavy run beside it. Your values are different: they depend on the computer." },
 					{ title: "Measure only a part", text: "`--only` picks the languages, `https` in it adds HTTPS. `--what` picks the measurement: `one`, `many`, `data` or `dial`." },
 				],
 				test: [

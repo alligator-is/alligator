@@ -6,7 +6,15 @@ RPC pair à pair chiffré : des nœuds proposent des API, et des droits (jetons 
 décident qui peut les appeler. Le chiffrement va de bout en bout, hybride contre les ordinateurs
 quantiques, avec peu de trafic. Implémenté nativement en TypeScript, Go et Rust, sans FFI.
 
-Le protocole est une version préliminaire. Aucun paquet n'est encore publié.
+**Alpha :** Alligator est encore en développement, des erreurs sont possibles. Le format et l'API peuvent
+encore changer ; utilisez la même version pour tous les nœuds.
+
+| Partie | Installer |
+|---|---|
+| Commande `alligator` | `cargo install alligator-is-cli@2.0.0-alpha.1` |
+| TypeScript | `npm install alligator@next` (sans `@next`, vous obtenez 1.x, le prédécesseur) |
+| Go | `go get alligator.is/go` |
+| Rust | `cargo add alligator-is@2.0.0-alpha.1` |
 
 Ce fichier est un court résumé. La documentation complète du dépôt est en anglais
 ([README.md](README.md)) et en allemand ([README.de.md](README.de.md)).

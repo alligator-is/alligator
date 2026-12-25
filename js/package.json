@@ -1,6 +1,6 @@
 {
   "name": "alligator",
-  "version": "2.0.0-alpha.0",
+  "version": "2.0.0-alpha.1",
   "description": "Alligator v2: encrypted peer-to-peer RPC",
   "license": "MIT OR Apache-2.0",
   "homepage": "https://alligator.is",
@@ -10,7 +10,6 @@
     "directory": "js"
   },
   "type": "module",
-  "private": true,
   "engines": {
     "node": ">=24.12"
   },

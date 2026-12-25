@@ -100,16 +100,7 @@ Aufrufer          Knoten  HTTPS-Server
 
 - Zum Selbermessen: Go 1.27 und Rust 1.89 oder neuer.
 
-Node.js 24.12 oder neuer. Bis zur ersten Veröffentlichung nimmt `alligator new service --lang ts` die Bibliothek aus dem Repository: einmal klonen, bauen (`npm run build`, nach jedem `git pull` wieder) und den Ordner des Klons mit `--lib` angeben, zum Beispiel `--lib /path/to/alligator`:
-
-Shell:
-
-```sh
-git clone https://github.com/alligator-is/alligator.git
-cd alligator/js
-npm ci
-npm run build
-```
+Node.js 24.12 oder neuer.
 
 **Gut zu wissen:**
 
@@ -123,12 +114,14 @@ npm run build
 
 ### 1. Alles messen
 
-Im Ordner des Klons. Das Programm baut zuerst, was es braucht, und misst dann etwa 12 Minuten. Jede Messung läuft dreimal, es gilt der mittlere Wert. Lass nebenher nichts Schweres laufen. Deine Werte sind andere: Sie hängen vom Rechner ab.
+Hol dir das Repository. Das Programm baut zuerst, was es braucht, und misst dann etwa 12 Minuten. Jede Messung läuft dreimal, es gilt der mittlere Wert. Lass nebenher nichts Schweres laufen. Deine Werte sind andere: Sie hängen vom Rechner ab.
 
 Terminal 1:
 
 ```sh
-cd /path/to/alligator
+git clone https://github.com/alligator-is/alligator.git
+cd alligator
+npm ci --prefix js
 node interop/load.ts --only ts,go,rust,https
 ```
 

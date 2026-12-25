@@ -36,12 +36,12 @@ Root                   Node                          Second device
 
 - The command `alligator`, nothing else: this node has only its built-in methods.
 
-The command `alligator`. Before the first release, build it from the repository (needs Rust; takes a few minutes):
+The command `alligator`. You install it with Rust, which takes a few minutes:
 
 Shell:
 
 ```sh
-cargo install --git https://github.com/alligator-is/alligator alligator-is-cli
+cargo install alligator-is-cli@2.0.0-alpha.1
 ```
 
 **Good to know:**

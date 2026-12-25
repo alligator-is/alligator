@@ -12,21 +12,15 @@ Your first service in a few minutes: create it, start it, call it and add a meth
 
 ## 1. Install Alligator
 
-You need the `alligator` command. With the first release it will be under [Downloads](https://github.com/alligator-is/alligator/releases); with Rust it also works like this:
+You need the `alligator` command. You install it with Rust, which compiles it; that takes a few minutes:
 
 Shell:
 
 ```sh
-cargo install alligator-is-cli
+cargo install alligator-is-cli@2.0.0-alpha.1
 ```
 
-Nothing is published yet. Until then you install the command from the repository; that needs Rust and takes a few minutes:
-
-Shell:
-
-```sh
-cargo install --git https://github.com/alligator-is/alligator alligator-is-cli
-```
+Alligator is still in development, so there may be bugs. This is an alpha: format and API may still change. So use the same version for all nodes.
 
 You also need the tool of your language: Node.js 24.12, Go 1.27 or Rust 1.89, or newer. If it is missing, the command tells you where to get it.
 
@@ -53,20 +47,6 @@ Terminal 1:
 
 ```sh
 alligator new service greeter --lang ts
-```
-
-Until the first release TypeScript takes the library from the repository. Clone and build it once, then pass the folder of the clone with `--lib` when you create the service:
-
-Shell:
-
-```sh
-git clone https://github.com/alligator-is/alligator.git
-cd alligator/js
-npm ci
-npm run build
-
-# then, in the project:
-alligator new service greeter --lang ts --lib /path/to/alligator
 ```
 
 The service can already do two things: `greeter.hello` gives one answer, `greeter.count` sends several numbers one after another (a stream). Both are in one file:
@@ -343,6 +323,8 @@ error: greeter.count: 400 args[0]: type
 ```
 
 ### Or with the desktop app
+
+The app cannot be downloaded yet, it follows later. Then this works, too:
 
 1. In the workspace “Nodes”, click “Connect device”.
 2. Under “Or a node on this computer (node.json)”, choose the file `networks/dev/greeter/node.json` and click “Connect”.

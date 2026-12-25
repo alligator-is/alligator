@@ -34,26 +34,16 @@ You                                  guests                              greeter
 
 - The command `alligator` and the project `my-stack` from “Get started” with the service `greeter`, in any language.
 - Node.js 24.12 or newer for the new service. The code for Go and Rust is in step 6.
-- Before the first release TypeScript needs the library from the repository: add `--lib` and the folder of the clone in step 1.
 
-The command `alligator`. Before the first release, build it from the repository (needs Rust; takes a few minutes):
-
-Shell:
-
-```sh
-cargo install --git https://github.com/alligator-is/alligator alligator-is-cli
-```
-
-Node.js 24.12 or newer. Before the first release, `alligator new service --lang ts` takes the library from the repository: clone it once, build it (`npm run build`, again after each `git pull`) and give the folder of the clone with `--lib`, for example `--lib /path/to/alligator`:
+The command `alligator`. You install it with Rust, which takes a few minutes:
 
 Shell:
 
 ```sh
-git clone https://github.com/alligator-is/alligator.git
-cd alligator/js
-npm ci
-npm run build
+cargo install alligator-is-cli@2.0.0-alpha.1
 ```
+
+Node.js 24.12 or newer.
 
 **Good to know:**
 

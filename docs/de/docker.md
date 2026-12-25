@@ -32,14 +32,13 @@ Root prod             Aufrufer                            Container greeter
 
 - Den Befehl `alligator` und Docker.
 - Das Projekt `my-stack` aus „Erste Schritte“ mit dem Service `greeter`, mindestens einmal mit `alligator dev` gestartet. Dabei entsteht die Datei mit den genauen Paketversionen, die das Dockerfile braucht.
-- Vor der ersten Veröffentlichung geht es nur mit Go und Rust, ohne `--lib` angelegt. TypeScript braucht dafür das Paket auf npm.
 
-Den Befehl `alligator`. Vor der ersten Veröffentlichung baust du ihn aus dem Repository (braucht Rust und dauert ein paar Minuten):
+Den Befehl `alligator`. Du installierst ihn mit Rust, das dauert ein paar Minuten:
 
 Shell:
 
 ```sh
-cargo install --git https://github.com/alligator-is/alligator alligator-is-cli
+cargo install alligator-is-cli@2.0.0-alpha.1
 ```
 
 **Gut zu wissen:**

@@ -33,9 +33,10 @@ The Cargo workspace and `target/` are in the root folder.
 | Check the app | `cd ui && npm run check && npm test` |
 | Build the app | `cd ui && node node_modules/@tauri-apps/cli/tauri.js build --debug --no-bundle` → `target/debug/alligator-ui.exe` |
 | App acceptance | `cd ui && npm run acceptance` (`-- --no-build --profile pq`); the app must not be running. Invitations `ali1…` have their own script: `node scripts/invite-check.ts` (`--no-build`) |
+| Licenses of the dependencies | `node ui/scripts/licenses.ts --check` (as in CI) after a new or updated package; a license that is not in `ui/scripts/licenses/spdx.ts` stops it: read it first |
 | Website | `cd website && npm ci && npm run build` → `website/out/`; preview `npm run serve` |
 | Text pages of the guides | `node website/scripts/docs.ts` after each change to `website/lib/start.ts`, `lib/examples.ts`, `lib/measurements.ts`, `lib/i18n/{en,de}.ts`, `website/content/` or `cli/templates/`; `--check` as in CI |
-| Interop | `node interop/run.ts` (builds the drivers itself); single parts, e.g. `node interop/websocket.ts`; `node interop/new.ts [--only rust,ts,go]`: services from `alligator new`; `node interop/new-app.ts [--only rust,ts,go]`: apps from `alligator new app`; `node interop/types.ts [--only …]`: files of `alligator types` |
+| Interop | `node interop/run.ts` (builds the drivers itself); single parts, e.g. `node interop/websocket.ts`; `node interop/new.ts [--only rust,ts,go] [--packed]`: services from `alligator new`, with `--packed` against the packed libraries as after a release; `node interop/new-app.ts [--only rust,ts,go]`: apps from `alligator new app`; `node interop/types.ts [--only …]`: files of `alligator types` |
 | Docker networks | `node interop/docker-nat.ts` (real NATs), `… invite` (invitations), `… dht` (own DHT, about 6 minutes; `dht measure [<part>]`, `dht idle`), `… mainline` (Mainline DHT against an own test server and a library, never the real one; `mainline only <text>`): one container each, nothing leaves it |
 | High load | `node interop/load.ts` (calls, answer times, data, new connections, memory; about 7 minutes), `node interop/load-nodes.ts` (overload, a hundred nodes); `--quick` as in CI. Both under Linux in a container: `node interop/load-docker.ts load\|nodes [--idle <minutes>]`. Measure only when nothing else runs on the computer |
 | Kubernetes | `node interop/k8s-dht.ts` (own DHT, 27 pods in the cluster of Docker Desktop, about 5 minutes and before that the build of the drivers; `only <text>`, `idle [<minutes>]`): everything in the namespace `alligator-dht`, which is removed again |
@@ -58,7 +59,8 @@ The Cargo workspace and `target/` are in the root folder.
 - Code, identifiers, comments and commit messages in English. `SPEC.md`, `PLANUNG.md`,
   `README.de.md` and `uebersicht.html` stay German; `README.md` is English. `README.fr.md`,
   `README.it.md`, `README.es.md` are short summaries (no links to pages of the website while it is a preview); they change only
-  when the links, folders or license change.
+  when the links, folders, install commands or license change. Each README links to the specification in its
+  own language and says that the German original applies.
   `SPEC.<lang>.md` (en, fr, it, es) are translations of `SPEC.md`, which applies: they are not
   updated with every step. The first line of each names the version of `SPEC.md` it was made from; once `SPEC.md` has changed
   the website says so above the translation. To update one, carry over

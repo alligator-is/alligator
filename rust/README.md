@@ -5,10 +5,13 @@ offer methods, and Biscuit tokens decide who may call what. Connections use Nois
 ML-KEM (post-quantum hybrid by default); calls can stream in either direction with credits,
 cancel and timeouts.
 
+Alligator is still in development, so there may be bugs. This is an alpha: the format on the wire
+and the API may still change. Use the same version for all your nodes.
+
 The crate is called `alligator-is` on crates.io and `alligator` in code:
 
 ```sh
-cargo add alligator-is
+cargo add alligator-is@2.0.0-alpha.1
 cargo add tokio --features macros,rt-multi-thread,signal
 ```
 
@@ -23,8 +26,8 @@ methods next to the built-in ones. Step by step: [Get started](https://github.co
 [methods in Rust](https://github.com/alligator-is/alligator/blob/master/docs/en/methods-rust.md) and [all guides](https://github.com/alligator-is/alligator/blob/master/docs/en/README.md).
 
 The same protocol is implemented in TypeScript (npm `alligator`) and Go (`alligator.is/go`);
-all three talk to each other. The specification is in the
-[repository](https://github.com/alligator-is/alligator/tree/master/spec).
+all three talk to each other. The protocol is described in the
+[specification](https://github.com/alligator-is/alligator/blob/master/spec/SPEC.en.md) (English translation).
 
 ## License
 

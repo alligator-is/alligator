@@ -21,7 +21,7 @@ export const es: Dict = {
 			start: "Instalar, un primer proyecto en TS, Go y Rust, flujos.",
 			app: "Guías paso a paso para la aplicación de escritorio.",
 			examples: "Primer nodo, métodos en TS, Go y Rust, streams, invitaciones.",
-			downloads: "Aplicación y comando: con la primera versión publicada.",
+			downloads: "Instalar con npm, Go y Rust. Los programas listos para usar vendrán después.",
 		},
 		whatTitle: "Qué hace",
 		features: [
@@ -36,7 +36,7 @@ export const es: Dict = {
 		command:
 			"El comando {cmd} inicia nodos con el motor {rust}, {node} o {go}, los gestiona y emite roots, tokens y tickets. La aplicación de escritorio hace lo mismo con una interfaz; sus claves se quedan en su parte en Rust.",
 		getTitle: "Instalar",
-		getText: "El protocolo es un borrador (especificación {version}). Todavía no hay ningún paquete publicado; estos comandos funcionarán a partir de la primera versión.",
+		getText: "El protocolo todavía es un borrador (especificación {version}) y los paquetes son una alfa: el formato y la API aún pueden cambiar.",
 	},
 	install: {
 		npm: { label: "TypeScript (npm)", note: "Node.js 24.12 o posterior; también funciona en el navegador mediante WebSocket." },
@@ -46,13 +46,13 @@ export const es: Dict = {
 	},
 	downloads: {
 		title: "Descargas",
-		description: "La aplicación de escritorio de Alligator, el comando alligator y las bibliotecas: con la primera versión publicada.",
-		comingTitle: "Con la primera versión publicada",
-		comingText: "Todavía no hay nada publicado. Con la primera versión encontrarás aquí:",
+		description: "Las bibliotecas para npm, Go y Rust y el comando alligator. Los programas listos para usar vendrán después.",
+		comingTitle: "Programas para descargar",
+		comingText: "Todavía no hay programas listos para usar. Más adelante encontrarás aquí:",
 		app: "la aplicación de escritorio, con instalador y actualizaciones firmadas;",
 		cmd: "el comando alligator.",
 		libsTitle: "Bibliotecas y comando",
-		libsText: "Estos son los nombres de los paquetes para la primera versión:",
+		libsText: "Así los obtienes:",
 	},
 	spec: {
 		title: "Especificación",
@@ -115,7 +115,7 @@ export const es: Dict = {
 	},
 	app: {
 		title: "Aplicación de escritorio",
-		get: "La aplicación llega con la primera versión: {downloads}.",
+		get: "La app todavía no se puede descargar, llegará más adelante: {downloads}.",
 	},
 	start: {
 		title: "Primeros pasos",
@@ -127,8 +127,8 @@ export const es: Dict = {
 			"El **root** es la clave maestra de una red. Decide quién puede llamar a qué.",
 		],
 		installTitle: "1. Instalar Alligator",
-		installText: "Necesitas el comando {cmd}. Con la primera versión estará en {downloads}; con Rust también funciona así:",
-		notYet: "Todavía no hay nada publicado. Hasta entonces instalas el comando desde el repositorio; necesitas Rust y tarda unos minutos:",
+		installText: "Necesitas el comando {cmd}. Lo instalas con Rust, que lo compila; tarda unos minutos:",
+		alpha: "Alligator todavía está en desarrollo, puede haber errores. Esto es una alfa: el formato y la API aún pueden cambiar. Usa por eso la misma versión en todos los nodos.",
 		tools: "También necesitas la herramienta de tu lenguaje: Node.js 24.12, Go 1.27 o Rust 1.89, o posterior. Si falta, el comando te dice dónde conseguirla.",
 		projectTitle: "2. Crear un proyecto",
 		projectText: "Un proyecto es una carpeta para todos tus servicios. El comando la crea y pide una frase de contraseña:",
@@ -136,7 +136,6 @@ export const es: Dict = {
 		serviceTitle: "3. Crear un servicio",
 		serviceText: "Nuestro servicio se llama `greeter`. Elige tu lenguaje:",
 		language: "Lenguaje de programación",
-		tsNotYet: "Hasta la primera versión, TypeScript toma la biblioteca del repositorio. Clónala y compílala una vez, y al crear el servicio indica la carpeta del clon con `--lib`:",
 		codeText: "El servicio ya sabe hacer dos cosas: `greeter.hello` da una respuesta, `greeter.count` envía varios números uno tras otro (un flujo). Ambos están en un solo archivo:",
 		treeText: "Tu código y los ajustes están separados. Así, el mismo código puede funcionar más adelante en otra red, por ejemplo en tu servidor:",
 		files: "Carpetas",
@@ -149,6 +148,7 @@ export const es: Dict = {
 		connectText: "No hace falta escribir `--node` cada vez: `node connect` recuerda el servicio para esta carpeta, en el archivo `admin.target.json`. Siempre es solo uno; para otro servicio, sigue indicando `--node` o conéctate de nuevo.",
 		wrongText: "Si un argumento no encaja, el servicio rechaza la llamada antes de que se ejecute tu código. Aquí `x` no es un número:",
 		appTitle: "O con la app de escritorio",
+		appNote: "La app todavía no se puede descargar, llegará más adelante. Entonces también funcionará así:",
 		appSteps: [
 			"En el área de trabajo «Nodos», haz clic en «Conectar dispositivo».",
 			"En «O un nodo en este equipo (node.json)», elige el archivo `networks/dev/greeter/node.json` y haz clic en «Conectar».",
@@ -178,10 +178,10 @@ export const es: Dict = {
 		all: "Todas las guías",
 		need: "Qué necesitas",
 		needs: {
-			cli: "El comando `alligator`. Antes de la primera versión lo compilas desde el repositorio (necesita Rust; tarda varios minutos):",
-			ts: "Node.js 24.12 o más reciente. Antes de la primera versión, `alligator new service --lang ts` toma la biblioteca del repositorio: clónalo una vez, compílala (`npm run build`, de nuevo tras cada `git pull`) e indica la carpeta del clon con `--lib`, por ejemplo `--lib /path/to/alligator`:",
-			go: "Go 1.27 o más reciente. `go get alligator.is/go` ya funciona: toma el módulo del repositorio.",
-			rust: "Rust 1.89 o más reciente. Antes de la primera versión, `cargo add` toma el crate del repositorio.",
+			cli: "El comando `alligator`. Lo instalas con Rust, tarda unos minutos:",
+			ts: "Node.js 24.12 o más reciente.",
+			go: "Go 1.27 o más reciente.",
+			rust: "Rust 1.89 o más reciente.",
 		},
 		groups: {
 			start: { title: "Primeros pasos", text: "Sin escribir código, solo con el comando `alligator`: aquí conoces los nodos, el root y los tokens. Empieza aquí." },
@@ -530,7 +530,6 @@ export const es: Dict = {
 				needs: [
 					"El comando `alligator` y el proyecto `my-stack` de «Primeros pasos» con el servicio `greeter`, en cualquier lenguaje.",
 					"Node.js 24.12 o posterior para el nuevo servicio. El código para Go y Rust está en el paso 6.",
-					"Antes de la primera versión, TypeScript necesita la biblioteca del repositorio: añade `--lib` y la carpeta del clon en el paso 1.",
 				],
 				steps: [
 					{
@@ -599,7 +598,6 @@ export const es: Dict = {
 				needs: [
 					"El comando `alligator` y Docker.",
 					"El proyecto `my-stack` de «Primeros pasos» con el servicio `greeter`, iniciado al menos una vez con `alligator dev`. Así se crea el archivo con las versiones exactas de los paquetes que necesita el Dockerfile.",
-					"Antes de la primera versión solo funciona con Go y Rust, creados sin `--lib`. TypeScript necesita para ello el paquete en npm.",
 				],
 				steps: [
 					{
@@ -783,7 +781,7 @@ export const es: Dict = {
 					{ title: "Conexión nueva con una llamada", text: "Milisegundos, menos es más rápido. Con Alligator (perfil `pq`) ambos lados se comprueban entre sí, con HTTPS solo quien llama comprueba el servidor.", unit: " ms" },
 				],
 				steps: [
-					{ title: "Medir todo", text: "En la carpeta del clon. El programa compila primero lo que necesita y luego mide durante unos 12 minutos. Cada medición se hace tres veces, cuenta el valor mediano. No dejes nada pesado en marcha. Tus valores serán distintos: dependen del ordenador." },
+					{ title: "Medir todo", text: "Descarga el repositorio. El programa compila primero lo que necesita y luego mide durante unos 12 minutos. Cada medición se hace tres veces, cuenta el valor mediano. No dejes nada pesado en marcha. Tus valores serán distintos: dependen del ordenador." },
 					{ title: "Medir solo una parte", text: "`--only` elige los lenguajes, `https` añade HTTPS. `--what` elige la medición: `one`, `many`, `data` o `dial`." },
 				],
 				test: [

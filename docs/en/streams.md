@@ -39,24 +39,15 @@ Command alligator                          Your service
 - The command `alligator`.
 - Node.js 24.12 or newer and the TypeScript library.
 
-The command `alligator`. Before the first release, build it from the repository (needs Rust; takes a few minutes):
+The command `alligator`. You install it with Rust, which takes a few minutes:
 
 Shell:
 
 ```sh
-cargo install --git https://github.com/alligator-is/alligator alligator-is-cli
+cargo install alligator-is-cli@2.0.0-alpha.1
 ```
 
-Node.js 24.12 or newer. Before the first release, `alligator new service --lang ts` takes the library from the repository: clone it once, build it (`npm run build`, again after each `git pull`) and give the folder of the clone with `--lib`, for example `--lib /path/to/alligator`:
-
-Shell:
-
-```sh
-git clone https://github.com/alligator-is/alligator.git
-cd alligator/js
-npm ci
-npm run build
-```
+Node.js 24.12 or newer.
 
 **Good to know:**
 
@@ -75,7 +66,9 @@ One program with a provider and a caller that uses all five kinds. The same exam
 Terminal 1:
 
 ```sh
-cd /path/to/alligator/js
+git clone https://github.com/alligator-is/alligator.git
+cd alligator/js
+npm ci
 node examples/streams.ts
 ```
 
@@ -108,7 +101,7 @@ As for methods in TypeScript.
 Terminal 1:
 
 ```sh
-alligator new service streams --lang ts   # before the first release also: --lib /path/to/alligator
+alligator new service streams --lang ts
 ```
 
 Output:

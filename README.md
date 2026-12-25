@@ -6,10 +6,18 @@ Encrypted peer-to-peer RPC: nodes offer APIs, and rights (Biscuit tokens) decide
 call them. The encryption is end to end and hybrid against quantum computers, with little
 traffic. Implemented natively in TypeScript, Go and Rust, without FFI.
 
-Alligator is still in development, so there may be bugs.
+The protocol is a draft: [specification](spec/SPEC.en.md). This is a translation and can be older than the
+German original [spec/SPEC.md](spec/SPEC.md), which applies.
 
-The protocol is a draft ([spec/SPEC.md](spec/SPEC.md), in German; translations in `spec/`).
-Nothing is published as a package yet.
+**Alpha:** Alligator is still in development, so there may be bugs. The format on the wire and the
+API may still change; use the same version for all your nodes.
+
+| Part | Install |
+|---|---|
+| Command `alligator` | `cargo install alligator-is-cli@2.0.0-alpha.1` |
+| TypeScript | `npm install alligator@next` (without `@next` you get 1.x, the predecessor) |
+| Go | `go get alligator.is/go` |
+| Rust | `cargo add alligator-is@2.0.0-alpha.1` |
 
 **Start here:** [Get started](docs/en/start.md) creates your first service in a few minutes; the
 [guides](docs/en/README.md) go on from there, step by step.

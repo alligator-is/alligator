@@ -35,21 +35,15 @@ Befehl alligator          Dein Rust-Programm
 - Den Befehl `alligator`.
 - Rust 1.89 oder neuer.
 
-Den Befehl `alligator`. Vor der ersten Veröffentlichung baust du ihn aus dem Repository (braucht Rust und dauert ein paar Minuten):
+Den Befehl `alligator`. Du installierst ihn mit Rust, das dauert ein paar Minuten:
 
 Shell:
 
 ```sh
-cargo install --git https://github.com/alligator-is/alligator alligator-is-cli
+cargo install alligator-is-cli@2.0.0-alpha.1
 ```
 
-Rust 1.89 oder neuer. Vor der ersten Veröffentlichung holt `cargo add` das Crate aus dem Repository.
-
-Shell:
-
-```sh
-cargo add alligator-is --git https://github.com/alligator-is/alligator
-```
+Rust 1.89 oder neuer.
 
 **Gut zu wissen:**
 
@@ -70,7 +64,7 @@ Terminal 1:
 ```sh
 cargo new adder
 cd adder
-cargo add alligator-is --git https://github.com/alligator-is/alligator   # after the first release: cargo add alligator-is
+cargo add alligator-is@2.0.0-alpha.1
 cargo add tokio --features macros,rt-multi-thread,signal
 cargo add serde_json
 ```

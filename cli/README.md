@@ -4,9 +4,14 @@ The command `alligator` for [Alligator v2](https://alligator.is), an encrypted p
 protocol. It creates projects and services in Rust, TypeScript or Go, roots, nodes, tokens,
 tickets and invitations, runs nodes and calls their methods.
 
+Alligator is still in development, so there may be bugs. This is an alpha: the format on the wire
+and the API may still change. Use the same version for all your nodes.
+
 ```sh
-cargo install alligator-is-cli
+cargo install alligator-is-cli@2.0.0-alpha.1
 ```
+
+Cargo takes a pre-release only if you name its version.
 
 A project with a first service:
 

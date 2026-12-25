@@ -1,6 +1,6 @@
 [package]
 name = "alligator-is"
-version = "2.0.0-alpha.0"
+version = "2.0.0-alpha.1"
 edition = "2024"
 license.workspace = true
 repository.workspace = true
@@ -10,8 +10,9 @@ description = "Alligator v2: encrypted peer-to-peer RPC with Noise, ML-KEM and B
 readme = "README.md"
 keywords = ["rpc", "p2p", "noise", "post-quantum", "biscuit"]
 categories = ["network-programming", "cryptography", "asynchronous"]
-# the tests read test vectors from spec/ outside this folder; the spike is no example to copy
-exclude = ["tests/", "examples/biscuit_spike.rs"]
+# the tests read test vectors from spec/ outside this folder; the spike is no example to copy; the
+# programs in src/bin/ are for the checks in interop/
+exclude = ["tests/", "examples/biscuit_spike.rs", "src/bin/"]
 
 # the crate is published as alligator-is (alligator is taken on crates.io); in code it stays `alligator`
 [lib]

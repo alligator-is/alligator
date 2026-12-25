@@ -35,15 +35,15 @@ Command alligator         Your Go program
 - The command `alligator`.
 - Go 1.27 or newer.
 
-The command `alligator`. Before the first release, build it from the repository (needs Rust; takes a few minutes):
+The command `alligator`. You install it with Rust, which takes a few minutes:
 
 Shell:
 
 ```sh
-cargo install --git https://github.com/alligator-is/alligator alligator-is-cli
+cargo install alligator-is-cli@2.0.0-alpha.1
 ```
 
-Go 1.27 or newer. `go get alligator.is/go` already works: it takes the module from the repository.
+Go 1.27 or newer.
 
 **Good to know:**
 

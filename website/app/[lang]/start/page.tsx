@@ -7,7 +7,7 @@ import { InlineCode } from "@/components/inline-code"
 import { Tabs } from "@/components/tabs"
 import { sourceUrl } from "@/lib/api"
 import { alternates, dict, fill } from "@/lib/i18n"
-import { services, STEPS, TS_BEFORE_RELEASE } from "@/lib/start"
+import { services, STEPS } from "@/lib/start"
 
 type Props = { params: Promise<{ lang: string }> }
 
@@ -45,13 +45,10 @@ export default async function Start({ params }: Props) {
 
 			<h2>{t.installTitle}</h2>
 			<p>
-				<Fill text={t.installText} values={{ cmd: <code>alligator</code>, downloads: page("downloads", all.nav.downloads) }} />
+				<Fill text={t.installText} values={{ cmd: <code>alligator</code> }} />
 			</p>
 			<CodeBlock label="Shell" lang="shell" code={STEPS.cli} {...copy} />
-			<div className="note">
-				{p(t.notYet)}
-				<CodeBlock label="Shell" lang="shell" code={STEPS.cliBefore} {...copy} />
-			</div>
+			<div className="note">{p(t.alpha)}</div>
 			{p(t.tools)}
 
 			<h2>{t.projectTitle}</h2>
@@ -70,12 +67,6 @@ export default async function Start({ params }: Props) {
 					panel: (
 						<>
 							<CodeBlock label={terminal(1)} terminal={1} lang="shell" code={s.create} {...copy} />
-							{s.id === "ts" && (
-								<div className="note">
-									{p(t.tsNotYet)}
-									<CodeBlock label="Shell" lang="shell" code={TS_BEFORE_RELEASE} {...copy} />
-								</div>
-							)}
 							{p(t.codeText)}
 							<CodeBlock label={s.file} lang={langOf(s.file)} code={s.code} {...copy} />
 						</>
@@ -101,6 +92,7 @@ export default async function Start({ params }: Props) {
 			<CodeBlock label={terminal(2)} terminal={2} lang="shell" code={STEPS.wrong} {...copy} />
 			<CodeBlock label={t.output} output code={STEPS.wrongOutput} {...copy} />
 			<h3>{t.appTitle}</h3>
+			{p(t.appNote)}
 			<ol>
 				{t.appSteps.map((s) => (
 					<li key={s}>

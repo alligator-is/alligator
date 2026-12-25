@@ -13,7 +13,9 @@
  * take: in a clone `alligator dev` makes a new one, for `prod` the command says where it comes from
  * (PLANUNG AK).
  *
- *   node interop/new.ts [--only rust,ts,go]
+ *   node interop/new.ts [--only rust,ts,go] [--packed]
+ *
+ * With `--packed` the services take the packed libraries instead, as after a release (`new-packed.ts`).
  *
  * Needs `npm ci` in js/, and the npm registry or npm's cache. Listens on 127.0.0.1 only.
  */
@@ -24,12 +26,14 @@ import { join } from "node:path";
 import { createInterface } from "node:readline";
 import { fileURLToPath } from "node:url";
 import { checkAllow } from "./new-allow.ts";
+import { pack } from "./new-packed.ts";
 
 const root = fileURLToPath(new URL("..", import.meta.url));
 const exe = process.platform === "win32" ? ".exe" : "";
 const alligatorBin = join(root, `target/debug/alligator${exe}`);
 type Lang = "rust" | "ts" | "go";
-const only = process.argv[2] === "--only" ? process.argv[3]!.split(",") : ["rust", "ts", "go"];
+const option = process.argv.indexOf("--only");
+const only = option > 0 ? process.argv[option + 1]!.split(",") : ["rust", "ts", "go"];
 const langs = (["rust", "ts", "go"] as Lang[]).filter((l) => only.includes(l));
 
 const tmp = mkdtempSync(join(tmpdir(), "alligator-new-"));
@@ -38,7 +42,7 @@ const service = (l: Lang) => join(project, "services", `svc-${l}`);
 const settings = (l: Lang) => join(project, "networks", "dev", `svc-${l}`);
 // one target folder for all runs: only the first build takes long
 const target = join(root, "target", "new-service");
-const env = { ...process.env, ALLIGATOR_HOME: join(tmp, "home"), ALLIGATOR_PASSPHRASE: "only-for-this-check", ALLIGATOR_LANG: "en", CARGO_TARGET_DIR: target };
+const env: NodeJS.ProcessEnv = { ...process.env, ALLIGATOR_HOME: join(tmp, "home"), ALLIGATOR_PASSPHRASE: "only-for-this-check", ALLIGATOR_LANG: "en", CARGO_TARGET_DIR: target };
 
 const running = new Set<ChildProcess>();
 process.on("exit", () => {
@@ -264,7 +268,12 @@ for (const [cmd, args, cwd] of [["cargo", ["build", "--quiet", "-p", "alligator-
 	if (r.status !== 0) throw new Error(`build failed: ${cmd} ${args.join(" ")}`);
 }
 await sh(tmp, alligatorBin, "new", "project", "my-stack");
-for (const l of langs) await alligator("new", "service", `svc-${l}`, "--lang", l, "--lib", root);
+const packed = process.argv.includes("--packed") ? pack(root, join(tmp, "packed"), langs) : undefined;
+Object.assign(env, packed?.env);
+for (const l of langs) {
+	await alligator("new", "service", `svc-${l}`, "--lang", l, ...(packed ? [] : ["--lib", root]));
+	packed?.use(l, project, service(l));
+}
 await alligator("new", "network", "prod");
 const keys = checkKeys();
 const results = await Promise.allSettled(langs.map(check));

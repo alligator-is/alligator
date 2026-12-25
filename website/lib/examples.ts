@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs"
 import { join } from "node:path"
+import { INSTALL_CLI, VERSION } from "./install.ts"
 import { type Chart, MEASUREMENTS } from "./measurements.ts"
 
 /**
@@ -20,7 +21,7 @@ export type Code = {
 
 export type Step = { code?: Code[]; output?: string }
 
-/** What a tutorial needs installed; each brings its "before the first release" commands. */
+/** What a tutorial needs installed. */
 export type Need = "cli" | "ts" | "go" | "rust"
 
 /** Where a tutorial stands on the overview, in this order. */
@@ -82,12 +83,8 @@ export function exampleFile(slug: string, name: string): string {
 
 const lines = (...l: string[]) => l.join("\n")
 
-/** How to get each need before the first release; Go needs nothing, `go get` already works. */
-export const BEFORE_RELEASE: Partial<Record<Need, string>> = {
-	cli: "cargo install --git https://github.com/alligator-is/alligator alligator-is-cli",
-	ts: lines("git clone https://github.com/alligator-is/alligator.git", "cd alligator/js", "npm ci", "npm run build"),
-	rust: "cargo add alligator-is --git https://github.com/alligator-is/alligator",
-}
+/** How to get what a tutorial needs, where that takes a command. */
+export const GET: Partial<Record<Need, string>> = { cli: INSTALL_CLI }
 
 /** What a tutorial folder must never check in: keys, tokens and what a node keeps next to node.json. */
 export const GITIGNORE = lines("*.seed", "*.root", "*.key", "*.token", "audit/", "held/", "revocations/", "roots/", "tokens/", "node_modules/", "target/")
@@ -104,7 +101,7 @@ const ROOT_AND_NODE_OUT = lines(
 	"config ok: profile=pq mode=closed roots=1 facts=0 listen=/ip4/127.0.0.1/tcp/4100",
 )
 /** A TypeScript service on its own; its settings are in `node/`. */
-const TS_SERVICE = (name: string) => `alligator new service ${name} --lang ts   # before the first release also: --lib /path/to/alligator`
+const TS_SERVICE = (name: string) => `alligator new service ${name} --lang ts`
 const TS_SERVICE_OUT = (name: string) =>
 	lines(`Service ${name} created (TypeScript): ${name}`, `settings: ${name}/node`, "", "Build and start, again after each change:", `  alligator dev ${name}`, "…")
 /** The lines of the program from `alligator new service`. */
@@ -356,7 +353,7 @@ export const EXAMPLES: Example[] = [
 						text: lines(
 							"cargo new adder",
 							"cd adder",
-							"cargo add alligator-is --git https://github.com/alligator-is/alligator   # after the first release: cargo add alligator-is",
+							`cargo add alligator-is@${VERSION}`,
 							"cargo add tokio --features macros,rt-multi-thread,signal",
 							"cargo add serde_json",
 						),
@@ -412,7 +409,7 @@ export const EXAMPLES: Example[] = [
 		],
 		steps: [
 			{
-				code: [{ terminal: 1, text: lines("cd /path/to/alligator/js", "node examples/streams.ts") }],
+				code: [{ terminal: 1, text: lines("git clone https://github.com/alligator-is/alligator.git", "cd alligator/js", "npm ci", "node examples/streams.ts") }],
 				output: lines(
 					"call add(2, 3) = 5",
 					"  log: Hello without reply",
@@ -1023,7 +1020,7 @@ export const EXAMPLES: Example[] = [
 		charts: MEASUREMENTS,
 		sketch: [[0, 1, "CALL echo"], [1, 0, "DONE …"], "break", [0, 2, "POST /echo"], [2, 0, "200 …"]],
 		steps: [
-			{ code: [{ terminal: 1, text: lines("cd /path/to/alligator", "node interop/load.ts --only ts,go,rust,https") }] },
+			{ code: [{ terminal: 1, text: lines("git clone https://github.com/alligator-is/alligator.git", "cd alligator", "npm ci --prefix js", "node interop/load.ts --only ts,go,rust,https") }] },
 			{ code: [{ terminal: 1, text: "node interop/load.ts --only go,https --what many" }] },
 		],
 		test: [{ code: [{ terminal: 1, text: "node interop/load.ts --only ts,go,rust,https --quick" }] }],

@@ -36,24 +36,15 @@ Befehl alligator            Dein Service
 - Den Befehl `alligator`.
 - Node.js 24.12 oder neuer und die TypeScript-Bibliothek.
 
-Den Befehl `alligator`. Vor der ersten Veröffentlichung baust du ihn aus dem Repository (braucht Rust und dauert ein paar Minuten):
+Den Befehl `alligator`. Du installierst ihn mit Rust, das dauert ein paar Minuten:
 
 Shell:
 
 ```sh
-cargo install --git https://github.com/alligator-is/alligator alligator-is-cli
+cargo install alligator-is-cli@2.0.0-alpha.1
 ```
 
-Node.js 24.12 oder neuer. Bis zur ersten Veröffentlichung nimmt `alligator new service --lang ts` die Bibliothek aus dem Repository: einmal klonen, bauen (`npm run build`, nach jedem `git pull` wieder) und den Ordner des Klons mit `--lib` angeben, zum Beispiel `--lib /path/to/alligator`:
-
-Shell:
-
-```sh
-git clone https://github.com/alligator-is/alligator.git
-cd alligator/js
-npm ci
-npm run build
-```
+Node.js 24.12 oder neuer.
 
 **Gut zu wissen:**
 
@@ -80,7 +71,7 @@ Im Ordner `my-node` liegen jetzt das Programm (`main.ts`), seine Methoden (`meth
 Terminal 1:
 
 ```sh
-alligator new service my-node --lang ts   # before the first release also: --lib /path/to/alligator
+alligator new service my-node --lang ts
 ```
 
 Ausgabe:

@@ -100,16 +100,7 @@ Caller            Node  HTTPS server
 
 - To measure yourself: Go 1.27 and Rust 1.89 or newer.
 
-Node.js 24.12 or newer. Before the first release, `alligator new service --lang ts` takes the library from the repository: clone it once, build it (`npm run build`, again after each `git pull`) and give the folder of the clone with `--lib`, for example `--lib /path/to/alligator`:
-
-Shell:
-
-```sh
-git clone https://github.com/alligator-is/alligator.git
-cd alligator/js
-npm ci
-npm run build
-```
+Node.js 24.12 or newer.
 
 **Good to know:**
 
@@ -123,12 +114,14 @@ npm run build
 
 ### 1. Measure everything
 
-In the folder of the clone. The program first builds what it needs and then measures for about 12 minutes. Every measurement runs three times, the median counts. Let nothing heavy run beside it. Your values are different: they depend on the computer.
+Get the repository. The program first builds what it needs and then measures for about 12 minutes. Every measurement runs three times, the median counts. Let nothing heavy run beside it. Your values are different: they depend on the computer.
 
 Terminal 1:
 
 ```sh
-cd /path/to/alligator
+git clone https://github.com/alligator-is/alligator.git
+cd alligator
+npm ci --prefix js
 node interop/load.ts --only ts,go,rust,https
 ```
 

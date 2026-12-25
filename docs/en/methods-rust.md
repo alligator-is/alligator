@@ -35,21 +35,15 @@ Command alligator         Your Rust program
 - The command `alligator`.
 - Rust 1.89 or newer.
 
-The command `alligator`. Before the first release, build it from the repository (needs Rust; takes a few minutes):
+The command `alligator`. You install it with Rust, which takes a few minutes:
 
 Shell:
 
 ```sh
-cargo install --git https://github.com/alligator-is/alligator alligator-is-cli
+cargo install alligator-is-cli@2.0.0-alpha.1
 ```
 
-Rust 1.89 or newer. Before the first release, `cargo add` takes the crate from the repository.
-
-Shell:
-
-```sh
-cargo add alligator-is --git https://github.com/alligator-is/alligator
-```
+Rust 1.89 or newer.
 
 **Good to know:**
 
@@ -70,7 +64,7 @@ Terminal 1:
 ```sh
 cargo new adder
 cd adder
-cargo add alligator-is --git https://github.com/alligator-is/alligator   # after the first release: cargo add alligator-is
+cargo add alligator-is@2.0.0-alpha.1
 cargo add tokio --features macros,rt-multi-thread,signal
 cargo add serde_json
 ```
