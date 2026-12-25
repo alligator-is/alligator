@@ -1,5 +1,5 @@
-<!-- Translation of spec/SPEC.md, draft 0.153, git blob 403d110764f4a6f79b034bdf7a9b2e731d9ceb78. The German original applies. To see what changed in it since: git diff 403d110764f4a6f79b034bdf7a9b2e731d9ceb78 HEAD:spec/SPEC.md -->
-# Alligator v2 – Protocol Specification (Draft 0.153)
+<!-- Translation of spec/SPEC.md, draft 0.156, git blob acfbeff67205759b37514ee7a07ec3b934bfee4c. The German original applies. To see what changed in it since: git diff acfbeff67205759b37514ee7a07ec3b934bfee4c HEAD:spec/SPEC.md -->
+# Alligator v2 – Protocol Specification (Draft 0.156)
 
 Goal: encrypted peer-to-peer RPC with **minimal traffic**, natively implementable in
 Rust, Go and JS/TS without FFI. Successor to Alligator 1.x (secret-handshake +
@@ -85,7 +85,7 @@ Compatibility with the previous Alligator keys and addresses is **not** a goal.
 - **Text form**: multibase `b` + base32 (RFC 4648, lower case, without padding),
   56 characters (`classic`) or 110 characters (`pq`). Unambiguous regardless of
   upper/lower case. Only the `classic` form fits as a DNS label (≤ 63 characters). The
-  protocol does not need that: pkarr uses the Ed25519 key, mDNS a
+  protocol does not need that: pkarr uses an Ed25519 key of the day, mDNS a
   blinded ID (section 2). The text form has no checksum: a typo never leads to another node,
   only to an error. About 15 of 16 typos in the Ed25519 part are noticed when reading (rules
   above), one in the hash part when connecting (4.1).
@@ -304,7 +304,8 @@ Compatibility with the previous Alligator keys and addresses is **not** a goal.
     2^53 − 1; `net` (the `appKey`) 1 to 256 bytes of UTF-8; at most 1024 bytes of CBOR. The
     profile follows from the length of the peer ID. The deadline is checked only by whoever
     redeems the invitation.
-  - `flags`: bit 0 `confirm`, bit 1 `mutual`, bit 2 `device`; unknown bits are
+  - `flags`: bit 0 `confirm`, bit 1 `mutual`, bit 2 `device`, bit 3 `guest` (since 0.156, only
+    with `device`: the inviting node is itself a guest in the network, 2.6); unknown bits are
     ignored and are preserved on re-encoding.
   - **Size**: tools and libraries MUST generate invitations of at most 300 characters
     (QR version 10, error correction M, alphanumeric mode). Addresses are added in
@@ -386,7 +387,7 @@ Compatibility with the previous Alligator keys and addresses is **not** a goal.
     the admission deadline is suspended (8.10). The code is never in the HELLO.
   - **Accepting** at B (since 0.84, PLANUNG EL16, IE7–IE9; `acceptInvite` /
     `AcceptInvite` / `accept_invite`, `admin.invites.accept`): read the text, compare `net`
-    with one's own `appKey`, dial A, `$invite`, then B checks the token itself:
+    with one's own keys (`accept`, 2.6), dial A, `$invite`, then B checks the token itself:
     pre-check (8.2), Ed25519 signature with the key from the root ID, in profile `pq`
     `root-pq-key` against the hash in the root ID and the seal, `holder` = own peer ID.
     B puts it into `held/` with the companion file `held/<token-ref>.root` (11.4). B's
@@ -469,11 +470,13 @@ Compatibility with the previous Alligator keys and addresses is **not** a goal.
     `.from` group (inviting node with `devices`, without `lost`) contains the caller and the
     target, otherwise `ERROR 403` `not a device of your inviting node`; then it revokes
     its redemptions of the target (its counter-token) and enters it in `.from` as `lost`.
-    A lost device can no longer report anything afterwards. Limit: a device knows only its
-    own contacts.
+    A lost device can no longer report anything afterwards. Since 0.156 the node also excludes
+    it from the network and renews the `appKey` (2.6), if it may do so. Limit: a device knows
+    only its own contacts.
   - Vectors: `records` and `invalid_records` in `vectors/invite.json`.
 - **Network key** for blinded discovery: `k_net = BLAKE2s-256(key =
   "alligator/2 net", UTF-8(appKey))`. It protects only as long as the `appKey` is secret.
+  Which `appKey` currently applies is stated in 2.6.
 - **Discovery** has six sources. The connection manager asks them at the same time (12.1); the
   numbers are not a ranking:
   1. the local address book (cache of the address records),
@@ -513,17 +516,22 @@ Compatibility with the previous Alligator keys and addresses is **not** a goal.
        key, a forged response costs only one attempt. It fetches the address record
        if needed over the connection (`$lookup`).
   3. pkarr (optional, **off by default**, 13.2; vectors `vectors/pkarr.json`): under
-     pkarr, a peer is found by the z-base32-encoded Ed25519 public key from its peer ID
-     (52 characters, alphabet `ybndrfg8ejkmcpqxot1uwisza345h769`, fill bits zero).
+     pkarr, a peer is found by a z-base32-encoded Ed25519 public key (`z32`: 52 characters,
+     alphabet `ybndrfg8ejkmcpqxot1uwisza345h769`, fill bits zero). Since 0.155 this is no longer the
+     one from its peer ID, but a **key of the day** as in 2.5, though with a label of its own:
+     `h = clamp(BLAKE2s-256(key = k_net, "pkarr blind" ‖ peer-id ‖ uint32be(day)))`, `z32 = z-base32([h]A)`
+     (blinding as in 2.1). Only those who know the `appKey` **and** the peer ID can compute it: whoever knows only the
+     peer ID and reaches the relay no longer sees whether and when the node publishes.
      - **Packet**: a DNS message (ID 0, flags `0x8400`, without name compression) with
        one TXT entry `_alligator.<z32>`, class IN, TTL 3600 s. Its content is the
        **encrypted** ticket without `static-ek`, with the same addresses as the node's own
        record (only `public`, see above):
        `base32(nonce ‖ ChaCha20-Poly1305(k, nonce, CBOR [peer-id, [* multiaddr]]))` with
        `k = BLAKE2s-256(key = k_net, "pkarr" ‖ peer-id)` and a random 12-byte nonce,
-       split into character strings of at most 255 bytes. The packet has at most
-       1000 bytes.
-     - **Signature** as in BEP44: the peer's Ed25519 over
+       split into character strings of at most 255 bytes. Since 0.155 the node fills it up, as in
+       2.5, to 512 or 995 bytes, otherwise the length would reveal which names of two days belong
+       together; a reader accepts up to 1000 bytes.
+     - **Signature** as in BEP44: with the blinded key (2.1) over
        `"3:seqi" ‖ t ‖ "e1:v" ‖ length ‖ ":" ‖ packet` (numbers decimal), `t` = Unix time in
        microseconds.
      - **Only self-operated relays** (decided 2026-12-21): a relay belongs to one's own
@@ -533,16 +541,17 @@ Compatibility with the previous Alligator keys and addresses is **not** a goal.
      - **Relay** (HTTP as in pkarr): `PUT /<z32>` with
        `signature (64) ‖ uint64be(t) ‖ packet`, response 2xx (409: older than known);
        `GET /<z32>` returns the same payload or 404. The relays are listed in `pkarr` (11.4). A
-       node publishes on startup and again after ¾ of the TTL.
+       node publishes on startup and again after ¾ of the TTL, under the name of the day (UTC).
+       Whoever searches asks for that of today, in the first hour of a day also for that of
+       yesterday; of two entries, the newer one applies.
      - **Reading** in this order, every error discards the entry: size
        (72 + 12 to 72 + 1000 bytes), signature, time (at most 5 min in the future), DNS
        according to the rules above, TXT `_alligator.<z32>` (class exactly IN, name
        case-insensitive), decryption, ticket (valid, the same peer ID, without
        `static-ek`). The addresses are filtered like other peers' addresses (above); the Noise
        handshake then checks the key, an old entry costs only one attempt.
-     - What remains visible is only *that* and *when* this key publishes, and, to
-       the relay, the IP addresses of publisher and searcher. At metadata level 2,
-       pkarr is switched off.
+     - What remains visible to the relay are the IP addresses of publisher and searcher and
+       which name comes when. At metadata level 2, pkarr is switched off.
   4. method `$lookup` at connected peers, relays first (7.1, 12.1).
   5. the own DHT (2.1–2.4, since 0.128; off by default, 13.2): finds a peer of the same network
      with only its peer ID, without a relay and without common acquaintances.
@@ -1067,6 +1076,252 @@ in 2.4; `published` is the number of nodes that took the last entry, `too-large`
 node's own addresses fit into no entry. If UDP to the outside is blocked, it says `alone`
 there, everything else keeps running.
 
+### 2.6 Renewing the `appKey` (since 0.154)
+
+The `appKey` is the same for all nodes of a network: whoever has it finds the nodes (2) and gets
+through the handshake (4). If someone leaves or loses their device, the network gets a new one.
+Whoever has left may call nothing any more even before that, as soon as their token is revoked
+(8.8); with the new `appKey` they also no longer find the nodes and no longer see when they are
+running.
+
+A **renewal** is a signed note. It names the keys of the network only by their ID and says from
+when on which one applies and who is excluded. The keys themselves are never in it, they travel
+next to it.
+
+```
+key-id = BLAKE2s-256(key = "alligator/2 key id", UTF-8(appKey))[0..16]
+who    = BLAKE2s-256(key = "alligator/2 out", peer-id or root-id)[0..16]
+
+payload = [signer, at, [+ [key-id, seq, from]], [* [who, at, how: 0..2]]]     (Appendix C)
+```
+
+- **`signer`** is a root ID or a peer ID. It is signed like a revocation (8.8), with
+  `external_aad = "alligator/2 renew"`: a root of profile `pq` with both signatures (`COSE_Sign`),
+  all others, also a peer of profile `pq`, with Ed25519 (`COSE_Sign1`). If a token travels with it
+  (below), it belongs to the signature: `external_aad = "alligator/2 renew" ‖ CBOR(token-bundle)`.
+  Otherwise somebody on the way could replace it with a limited one, and the renewal would no longer
+  count there.
+- **`at`** is the time of the signature (Unix time in ms), but higher than any that the signer
+  already knows, including those of the exclusions from dropped notes (below).
+- **Keys**: 1 to 16, the newest first (by `seq`, then by `key-id`), none twice. `seq` is the time
+  at which the key was created, `from` the one from which it applies: `seq ≤ at` and
+  `seq ≤ from ≤ seq + 30 days`. The first key of a network has 0 for both.
+- **Excluded**: at most 1000, ascending by `who`, none twice, each with the time (`≤ at`). `how` is 0
+  for readmitted, 1 for excluded and only copied, 2 for excluded, and the signer has once said so itself
+  (since 0.156). Only a hash is there: whoever does not already know
+  the peer ID does not learn who has left.
+- The note MUST be encoded deterministically, on the outside too. Everything else is invalid. A
+  node passes it on as `[note, token / null, root-pq-key / null]`, so that the receiver can check it
+  on its own: with the token that gives the signer the right, and the ML-DSA key of a root of
+  profile `pq` (8.11). A token with such a root or an ML-DSA key with any other signer is invalid:
+  nobody checks that, and the node would pass it on unchecked.
+
+**Renewing a key** means: 16 random bytes in base32 (11), `seq = at`, `from` 7 days later, after a
+theft 1 hour later. In addition all keys that still apply, and all who are excluded. This way the newest note alone says which keys
+apply and who is excluded, even if a node has missed several. The same state can be signed once more with a new `at`, e.g. before
+the token of the signer expires.
+- **A readmission** is written into new notes only by the one who has said it itself (since 0.156); all others leave it out.
+  A copy would count longer than the word of the one it comes from: if a thief had readmitted itself in advance and an honest node had
+  copied that, the exclusion that follows would have no effect.
+- **Whoever signs** readmits itself, in case someone has excluded it.
+- **Too many keys**: the oldest are dropped, but never the one in use: whoever gets only this renewal would switch at once otherwise.
+- **Too many entries** (since 0.156): first what is changing now, then the exclusions, last the own readmissions. The exclusions go in
+  turn: of everyone on whose word some are here (below) the first one, then of everyone the second one and so on. For each of them the signers' own words come
+  first (`how` 2), then the copied ones, both with the latest first. Otherwise a thief could push out those of the others with 1000 invented exclusions.
+- **Too many at once**: more than 1000 changes, the own readmission included, are not possible.
+
+**The key ring** of a node is the `appKey` from its settings together with all renewals that it has
+accepted. It combines them: for the same `key-id` the highest pair of `seq` and `from` applies. Excluded is whom someone has
+excluded and nobody has readmitted after that; with the same time the exclusion applies. An entry counts as long as it is less than 365 days older
+than the newest renewal. The result does not depend on the order in which they came, as long as nobody is excluded who has signed one. If
+two parts of a network were separated and both have renewed, the newer key applies everywhere afterwards, and the
+exclusions of both sides apply together. At any point in
+time:
+
+- **active** is the newest key whose `from` has been reached. With it the node dials, announces
+  itself, searches and invites.
+- **accepted** in the handshake is every key that it has, also the coming one already, and a replaced
+  one until 90 days after the `from` of the next newer one. After that it fails like any wrong one (4).
+
+A key that no note names no longer applies as soon as there is a note.
+
+**Accepting** in this order; the first error applies:
+
+| Result | when |
+|---|---|
+| `invalid` | form or signature wrong |
+| `time` | `at` more than 5 min in the future (as for the address record, 2) |
+| `signer` | the signer may not renew here |
+| `network` | the node has none of the keys named: a different network, even if the same root administers it |
+| `key` | the newest key named is not included |
+| `ok` | adopted |
+| `known` | nothing new |
+
+Of the keys sent along, only those count whose `key-id` is in the note. The node drops a note that
+says nothing that newer ones of the same signer do not say too. What only another one repeats stays: that one could
+be excluded later. It keeps at most 16. If there are more, the one on whose word the most are here gives one up: the last one that passed them on (the first in the
+`renewal-path`, below), or without a path the signer. Of that one's notes it is again the next one in the path with the most, and so on down to the signer, then first one that
+only repeats others, then the oldest. Otherwise a thief could push out those of the others with 16 renewals. Counting by signer is not enough: whoever may pass notes
+on can invent any number of signers.
+
+**Whose word counts** (since 0.156): Whoever is excluded has no say any more, not in retrospect either, no matter what time its notes name. Otherwise
+a thief could readmit itself in advance, with a time up to 5 min in the future. With every new note the node works it out again:
+1. All notes count that rest on nobody whom anyone has ever excluded. A note rests on its signer and on those in its `renewal-path` (below).
+2. In addition all whose excluded ones have been readmitted later by a note that counts already; this until no more are added. So two thieves who
+   readmit each other both do not count.
+3. The node removes the others, with their readmissions and the keys that no other one names. Only the new one stays in any case, so that the ring is never empty.
+
+The notes of the node itself (peer ID, own root, invitation root) or those of the roots without a scope in its settings (8.12) always count.
+
+**An exclusion never gets lost** (since 0.156), no matter who has said it and what becomes of that one's note: if a note is dropped, the node remembers whom
+it has excluded, and on whose word (the first in the `renewal-path`, otherwise the signer), unless another note on the word of that one still says so. For each of them it is at most 1000: first the signers' own words, then those from the note dropped
+last, then the latest. All together it is at most 16,000; if there are more, everyone may keep equally many. So whoever has said little loses nothing. The next
+renewal names them again. So nobody comes back because someone else is excluded: neither whom that one had excluded, nor whom it had
+readmitted. This also holds for exclusions that a thief has said; they apply until someone lifts them. In doubt someone is out, not in. Only
+exclusions of those whose notes always count are not remembered.
+
+**Using** (since 0.155): Until the switch, not everyone knows the new key yet, and after it some still do not.
+- **Handshake** (4): The responder tries the keys that it accepts. In message 1 the `appKey` goes only into `h`, not
+  into the key of the AEAD. `es` is the same for all, per further key it computes only hashes and checks 48 bytes. If none
+  fits, the handshake fails as always.
+- **Dialing**: with the active one. If the other side closes without answering, it perhaps does not know it yet: then
+  the initiator tries up to 2 older ones that it still accepts, together within the same deadline (4). Hole punching (12.4)
+  takes only the active one; otherwise the connection stays at the relay.
+- **Excluded**: If HELLO_I names an excluded peer ID, the handshake fails as with a wrong key, even
+  with the right one and already before the switch. The node does not dial them either (`excluded`). It closes open
+  connections to them as soon as it learns of the exclusion.
+- **With a replaced key**: If a connection was established with a key older than the active one, its peer is never a guest
+  of a relay (12.3), and even in open mode the closed one applies to it (8.10). With a valid token it may do
+  what it may always do: this is how a device comes back that was off for a long time. What counts is what the node knows at this point in time:
+  whoever does not know a newer one itself treats nobody this way.
+- **mDNS** (2): A node answers under the active one, 5 min before and after the switch under both, because clocks differ.
+  It asks only with the active one.
+- **pkarr** (2): It publishes under the active one, from 1 h before the switch also under the next one, and immediately when one
+  is added. It searches under the active one, and only if there is nothing there, under up to 2 older ones that it still accepts.
+- **Own DHT** (2.1–2.4): `k_dht` and the node IDs depend on the key, so each one has its own table. From 1 h before
+  to 5 min after the switch the node takes part in both, on the same UDP port: a packet belongs to the one with which
+  it can be opened. During this time it still searches only under the active one and states only the state of that one.
+  The contacts of the old table are the start contacts of the new one. A token shown (`verify`) counts for both,
+  `dht.cache` holds only the contacts of the active one. Entries under the old one expire after their `ttl`.
+- **Mainline DHT** (2.5): As with pkarr, it publishes under both from 1 h before the switch, after that only under the new one, and
+  searches only under the active one. The last old entry disappears after about 2 h.
+- **Whoever has missed the switch** no longer finds anyone in either of the two DHTs. It reaches the others only via
+  addresses that it knows, or they reach it via pkarr.
+- **Invitations** (2) name the active one. Whoever accepts one recognizes every key that it accepts itself as its network.
+
+**The file `renewals.key`** is next to `node.json` and readable only for the user of the node, because the keys
+are in it. Content `[1, key-id of the appKey from the settings, renewals with their renewal-path, keys, exclusions from dropped ones]` (Appendix C), written via a
+temporary file and renaming. The `appKey` in the settings stays as it is. If the file is missing, there was no
+renewal. If it is broken, the node does not start: otherwise it would announce itself again under a key that
+excluded ones have too. If someone has exchanged the `appKey` in the settings by hand for one that no
+renewal names, that is a different network, and nothing in the file counts.
+
+A running node (since 0.155) checks every 10 s whether a different file is there and adopts from it what it does not
+know yet; whoever may write it is believed as at startup. If file and node exclude each other, the file applies: the node starts from it and adds what it knows itself, but no exclusion of those on whom the notes of the file rest. So it is enough to put a new one next to `node.json`, without a restart.
+If something that it already knows is missing in it, it writes it anew, but never without having read a changed one first. It skips a broken one and keeps running with what it has;
+it replaces it only if it is still the same the next time it checks, because perhaps somebody is just copying it. If it
+cannot read or write the file at that moment (e.g. because under Windows another program has it open), it tries again then. Until
+then new things stay in memory, with a Secret in Kubernetes for good.
+
+**Handover** (since 0.156): Renewals go over existing connections from node to node, with one call for both
+directions: `node.key.sync` (ID 94, kind 3).
+
+```
+renewal-id = BLAKE2s-256(key = "alligator/2 renewal id", note)[0..16]
+
+A                                                B
+│── CALL node.key.sync [[* renewal-id]] ────────▶│   what A has; if both have the same: result null, done
+│◀── [* renewal-id] ─────────────────────────────│   what B does not know of it
+│── [renewal-entry, [* appKey], path] … ────────▶│   only if B may have the keys; then end of the input
+│◀── [renewal-entry, [* appKey], path] … ────────│   what A did not name, or ERROR 403
+```
+
+- **Who asks**: Whoever has dialed a connection, as soon as one of the two sides has a renewal (bit 5 in the HELLO, 4). If a node learns
+  something new, it immediately asks all connected peers, except the one from which it has it. It asks only those that set bit 4. In a network
+  that has never renewed, nothing goes over the wire for this.
+- **Who gets the keys** is decided by each side for itself and at that moment. Never whoever is excluded or reported
+  as lost (2). Otherwise only:
+  - whoever has shown a token that is valid **now**, no matter for what. That it is admitted (8.10) is not enough: it stays
+    admitted even if its token has meanwhile expired or been revoked. If the token is valid only for certain methods, the node MUST
+    offer one of them. A cache for decisions (8.5) does not count here;
+  - own devices and inviting nodes with their devices (2). If the list of the own devices cannot be read (`invites/devices`, 11.4), anybody could
+    be a lost one: then nobody gets them;
+  - whoever the node's own `node.json` names: in `peers`, `connect.keep` or as a relay in `relay.use`. This way a client gives the key to
+    its server, which shows it no token.
+
+  In case of doubt it does not get them.
+- **Whose renewal counts** (result `signer` above): Whoever is excluded or reported as lost may not renew, no matter
+  what time their note names, unless it is a root without a scope from the node's own settings. Otherwise it depends on whether the node, besides its own key, has a root without a scope (8.12):
+  - **With such a root**, e.g. a service: only this root, or a peer with a token from it that now gives it the right `node.key.renew`.
+    There is no method of this name. `right_prefix("node.")` and `right_prefix("")` contain it.
+  - **Without**, e.g. the node of a person: the node itself and its own devices, with peer ID, own root or the root of their invitations.
+    In addition the node **through which it came into the network** (below), and that node's devices, likewise with the root of the invitation. It is also enough if
+    one of them hands over the renewal: then it has checked it itself, and the renewal counts on its word (next item). But if the renewal excludes the node itself or one of its
+    devices that are not lost, it counts only with the signature of the node or of one of its devices: nobody else takes away someone's own devices.
+    If a node has neither a root nor an invitation, it accepts nothing; there only the file helps.
+- **On whose word** (`renewal-path`): If the node does not know the signer itself, it notes who handed the renewal over, as a hash like `who`, and
+  after that what this one already sent along as `path`. This is how it passes it on. If one of them is excluded, the renewal goes (above), also at nodes that have never seen the
+  thief but got it from an honest one. If an excluded or lost one is already in it, or if there would be more than 16, the node does not accept it (`signer`).
+  If it knows the signer itself, the `path` is empty, no matter what came along.
+- **What a node names and hands over**: everything it keeps. It leaves out only what others would refuse because the signer no longer counts by now (e.g. its token has expired),
+  if the rest names the same keys and exclusions. So if the token of whoever has readmitted someone has expired, a node that hears of it only after that
+  learns only of the exclusion. The root of the network (`alligator network renew`, 11.1) has no token that expires.
+- **Through whom a node came into the network**: through the first one whose invitation it accepted, as long as it does not yet have an own device itself and
+  nobody has yet redeemed an invitation from it. It notes this in `held/<token-ref>.from` (line `key`, 11.4) and, in `renewals.todo`,
+  whether it is a **guest**: it is one if the invitation was not for an own device or bit 3 (`guest`, 2) is set. Whoever founded the
+  network is never a guest and follows nobody, even if it later accepts invitations from its guests. Otherwise two nodes that
+  invite each other could take away each other's devices. If `renewals.todo` is missing (nodes before 0.156), it makes up for this at startup, with the oldest invitation
+  of a peer that is neither an own device nor has redeemed with it. If it accepts two invitations at the same time, only the one that is finished first counts.
+  If the list of its own devices cannot be read, it accepts none (`500`).
+  Right after accepting it asks on this connection.
+- **Without admission**: A server often has no token to show to its client. That is why a peer that the node itself has dialed may
+  call `node.key.sync` without being admitted (8.10). All others only after that, as with `node.nat.*` without a right of their own.
+- **Callers without a node**, e.g. the command with a target over the network (11.1): If the target sets bits 4 and 5, they MAY ask in the same way.
+  They name what they know, give nothing and believe the target what it hands over. That is why they use these keys only for this target. A web
+  page gets the `appKey` with the page: its server hands out the one that applies at the moment.
+- **Checking**: An item with a wrong form, a wrong signature or more items than requested end the call with `ERROR 400`; what came before
+  stays. The receiver skips what it does not accept for another reason. It passes on only what it has accepted itself.
+- **Limits** (9.2): 16 IDs, 30 s per call, 10 calls per connection and minute. If a comparison does not succeed, the node tries it again after
+  10 min, as long as the connection exists; after `403`, or if it was not allowed to give anything itself, after 1 h. It also asks once
+  more if it did not accept a renewal with `time` (after 10 min) or `signer` (after 1 h): one of the clocks is wrong, or it does not know the signer yet. If it has learned something new meanwhile, at once.
+
+**Renewing by itself** (since 0.156). Whether a node does this is its role:
+
+| Role | who | renews |
+|---|---|---|
+| `leads` | with a root without a scope: whoever has a token from it that gives it `node.key.renew`. Otherwise: whoever runs with `invite` and is not a guest | yes, signed with the peer ID and this token or with the invitation root |
+| `right` | with such a root, but without such a token | no |
+| `follows` | guest | no, the node through which it came into the network does that |
+| `alone` | without `invite` | no, nobody would follow it |
+
+- **Lost device** (2): Where it is reported, the node renews immediately and excludes the peer ID and the invitation root of the device; the new
+  key applies after 1 hour. The other own devices wait to see whether they hear of it, and otherwise do it themselves, after a random part of 10 min.
+  If someone who did not know of the loss readmits the device later, the node excludes it once more. If it cannot read the list of its devices (`invites/devices`, 11.4),
+  it does not renew, but makes up for it as soon as that works again.
+- **By hand** with `admin.key.renew` (11.1). With `later`, at most one new key in 7 days: if the exclusion comes earlier, it waits in `renewals.todo`,
+  and the node then renews once for all that are waiting (plus a random part of 1 h). Whoever has meanwhile redeemed a new invitation
+  or is already excluded no longer waits.
+- **Not too often**: If more than 14 new keys are still to come, the node refuses `admin.key.renew` (`429`): a renewal has no room for more. With `later`, an exclusion waits in `renewals.todo` instead. Whoever
+  is to be excluded at once, and what the node does by itself, never waits for that. Otherwise a thief could use many renewals to delay being excluded.
+- **Revocation is not exclusion**: If a peer loses a token, it may still have one at another node. A peer is excluded only explicitly
+  or with a lost device.
+- **Two at the same time**: If a renewal that names the newest key does not know a valid exclusion of the ring, the excluded one has perhaps received this
+  key. Then a node renews once more, after a random part of 1 h, for a key after a theft of 10 min. If it hears
+  before that of one that names everything, it leaves it. In a full one (1000 entries) something is always missing: there it is a reason only if a new renewal would name the
+  exclusion and the signer did not know it: no renewal in the ring names it, or one whose own newest key the full one does not name.
+- **Own devices come back**: With every renewal the node readmits itself and its devices that are not lost, in case someone has excluded them,
+  e.g. a thief with one of the devices. Whomever someone names explicitly with `back` is always readmitted, even if only others know of an exclusion.
+- **Excluded itself**: In a network with a root without a scope, nothing the node signs counts then. It does not renew by itself and refuses `admin.key.renew`
+  (`400`): another one or the root has to readmit it.
+- **Signing once more**: The node looks 7 days ahead. If no note that names everything counts then, e.g. because the token of the signer expires or the signer itself is
+  excluded, a node with the role `leads` signs the same state with a new `at`, unless an exclusion is still missing: then it renews anyway. The random part here is up to 1 day. This way even a node that was away for a long time can check the note.
+- When it checks the file (every 10 s), the node also checks whether any of this is due. Otherwise there is no renewal of its own accord, and no fixed intervals either.
+
+What this does not prevent: whoever has the new key can pass it on. And whoever steals a device can do with it everything that its owner
+could, including excluding the other devices, until the loss is reported. After that this device no longer counts anywhere the report has arrived.
+But if the thief has first excluded all other devices of the owner at a node, their report does not count there. With own devices it helps to report the loss on each of them.
+A guest that the thief reached first has to start anew: without its old `renewals.key`, with a new invitation.
+
 ## 3. Transport framing
 
 - **Byte streams** (TCP, Unix socket, named pipe, QUIC stream): every Noise message
@@ -1212,7 +1467,7 @@ CALL [1,5,8,["hi"]]      ──────────▶  (only now knows that
 ```
 
 - The `appKey` separates networks from each other. A wrong `appKey` or a different profile
-  already makes the first message fail.
+  already makes the first message fail. If it is renewed, several apply for some time (2.6).
 - After 1 round trip both sides are authenticated, and there is forward secrecy.
 - In profile `classic`:
   - `HELLO_I = [features, peer-id, manifest-hash, ? [* token-ref], ? pad]`
@@ -1230,7 +1485,12 @@ CALL [1,5,8,["hi"]]      ──────────▶  (only now knows that
   asks a question (e.g. the probe in 12.4) and closes again; the connection does not take part
   in the selection in 5.2. Whoever does not know the bit treats it like any other connection.
   **Bit 3** (since 0.125) says in `HELLO_I` and `HELLO_R`, likewise without a counterpart: this
-  node is a relay with guests (12.3). The bits are encrypted and cost no additional byte.
+  node is a relay with guests (12.3).
+  **Bit 4** (since 0.156) says in `HELLO_I` and `HELLO_R`: this node answers `node.key.sync`
+  (2.6) under exactly the ID 94. **Bit 5**, only with bit 4: it already has renewals. The bits
+  are encrypted; from the value 24 on, that is, with bit 5 or with bits 3 and 4 together, the
+  HELLO becomes one byte longer, also from metadata level 1 on, because `pad` does not even that
+  out. At most, whoever listens sees from it that the network has renewed its key before.
   Further bits are not defined. The protocol version itself is in the prologue: A different
   version already fails at the 1st message.
 - **Fixed size from metadata level 1**: The list of `token-ref`s is then mandatory,
@@ -1251,7 +1511,7 @@ CALL [1,5,8,["hi"]]      ──────────▶  (only now knows that
   aborted.
 - **Uniform failure**: If a handshake fails at the responder, for whatever
   reason (wrong `appKey`, wrong profile, wrong peer ID, invalid key,
-  limit reached), it MUST close the connection without a response, after a random
+  excluded, limit reached), it MUST close the connection without a response, after a random
   delay between 0 and 1 s. This way nobody without the `appKey` can test which peer ID
   is behind an address, and the reasons cannot be distinguished.
 - The payload of the 1st message is encrypted only against the responder's static key
@@ -2028,7 +2288,7 @@ started, and a call of such an ID without a defined method yields `ERROR
   authorized peers use (`node.load.*`, 12.5; `node.nat.*` and
   `node.relay.*`, 12.2–12.4; `node.conn.hold`, 12.1, since 0.102, ID 82; `node.dht.info`, 2.4,
   since 0.128, ID 90; `node.dht.join`, 2.3, since 0.129, ID 91; `node.forward.open`, 12.6,
-  since 0.153, ID 93; `node.invite.renew`, 2, since
+  since 0.153, ID 93; `node.key.sync`, 2.6, since 0.156, ID 94; `node.invite.renew`, 2, since
   0.86, ID 66; `node.devices.revoke`, `node.devices.lost` and `node.invite.gone`, 2, since
   0.94, IDs 75–77). An application's own methods MUST NOT start this way; the libraries reject
   them when the node is started. All other names, e.g. `load`, `load.file` or `nodes.list`, are
@@ -2597,7 +2857,8 @@ descriptions.
   tokens with `$token`. The responder's send block (section 4) applies here. If all
   tokens are in the cache, admission is decided immediately and costs nothing.
 - Until admission the node answers only `$token`, `$present`, (with `invite`, since 0.84)
-  `$invite` and, as a relay with guests, the calls below. It holds back other calls, including
+  `$invite`, as a relay with guests the calls below, and `node.key.sync` of a peer it has dialed
+  itself (2.6, since 0.156). It holds back other calls, including
   `$revocations`. If the peer is not admitted after the deadline (`admissionS` in 11.4, default
   10 s), the node closes the connection (measured at the node from the end of the handshake; at
   the peer the transit time is added). When the deadline expires it checks once more, because a
@@ -2627,7 +2888,7 @@ descriptions.
   (Noise initiator, e.g. to its relay, a reachability helper or a
   service that it calls), it does not close it after the deadline. The non-admitted
   peer gets `ERROR 403` for held-back and later calls until it presents a token with
-  `$present`; `$token`, `$present` and `$ping` still work. No rights are gained
+  `$present`; `$token`, `$present`, `$ping` and `node.key.sync` still work. No rights are gained
   this way. Found in 4b.6: otherwise a node in closed mode severs its reservation at a relay
   that has no token with it after 10 s.
 - What the caller already sends for a deferred call (`ITEM`, `DONE`, `CREDIT`), the node
@@ -2654,7 +2915,7 @@ descriptions.
   responder's tokens from HELLO_R and check its calls (e.g. callbacks).
 - The **open mode**, in which anyone with the `appKey` may call `$manifest` and `$describe`,
   MUST be switched on explicitly. The authorizer checks application methods
-  the same way in both modes.
+  the same way in both modes. To whoever comes with a replaced `appKey`, the closed one applies (2.6).
 
 ### 8.11 Hybrid roots and PQ seal (profile `pq`)
 
@@ -2805,6 +3066,7 @@ The specification is meant to protect against the following attackers:
 | Stranger without `appKey` | reaches the ports | message 1 fails; limits (9.2) |
 | Participant without rights | completes handshakes, generates any number of peer IDs | closed mode (8.10), limits (9.2) |
 | Authorized peer | wants more than its token allows, or to exhaust resources | policies (8.5), credits (6.3), limits (6.5, 9.2), argument checking (9.3) |
+| Whoever has left (since 0.156) | has the old `appKey`, perhaps still open connections; wants the new one | renewing with exclusion, new key only to peers with a right at that moment (2.6) |
 | Thief of a token | has the token bytes, but not the key | `holder` binding to the peer ID verified by Noise |
 | Thief of a node or root key | impersonates a node or issues tokens | revocation, short lifetimes, emergency procedure (9.4) |
 | Malicious participant in discovery | delivers false, old or oversized records | signature, `seq`, limits, dialing rules (2) |
@@ -2889,6 +3151,7 @@ and can be configured (names and permitted ranges in 11.4).
 | Relay: duration of a reservation | 1 h, then renew | end the call with `DONE` |
 | Connection attempts of the connection manager per target IP (IPv6 per /64, a DNS name by itself; hints of the application included; via a relay the IP of the relay counts if the manager first has to dial it for this) | 10 per minute | skip the attempt |
 | open `node.conn.hold` (12.1) | 1 per connection, 256 in the node | `ERROR 429` |
+| `node.key.sync` (2.6, since 0.156) | 10 calls per connection and minute, 30 s per call, 16 renewals per direction | `ERROR 429`, `ERROR 504`, `ERROR 400` |
 | Port forwarding: connections (12.6, since 0.153) | 64 at once per target, and like every call 64 per connection (above) | `ERROR 429` `forwarded connections` |
 | Port forwarding: setting up the connection to the target (12.6, since 0.153) | 10 s | `ERROR 503` `target not reachable` |
 | Port forwarding: one direction has ended, and nothing more comes in the other (12.6, since 0.153) | 5 min | end the call with `ERROR 504` |
@@ -2978,7 +3241,7 @@ connection.
     |---|---|---|---|---|
     | `forbidden` | `ERROR 403` on an app method; forbidden NOTIFY after admission | method name | yes | no |
     | `busy` | checked for too long (8.5, since 0.150): `ERROR 429` `busy` to an app method; a NOTIFY that was discarded for that reason | method name | yes | no |
-    | `token` | `addToken` with a result other than `ok`/`duplicate` (8.7); token from `$token` does not match the reference | result or `hash` | yes | no |
+    | `token` | `addToken` with a result other than `ok`/`duplicate` (8.7); token from `$token` does not match the reference; renewal note with a result other than `ok`/`known` (2.6, since 0.156) | result or `hash`, for a renewal note `renewal ` and the result | yes | no |
     | `conn` | length 0 or decryption failed | `transport` | yes | yes |
     | `conn` | CBOR or frames invalid, rule from 5.1 violated | `protocol` | yes | yes |
     | `rejected` | limit before the handshake (9.2) | `total`, `handshakes`, `ip`, `rate` | no | yes |
@@ -3200,6 +3463,20 @@ groups and invitations remain. `alligator allow ls [service] [--network …]` (s
 shows, per network, who may call whom and until when, plus the rights of the groups from
 `access.datalog`; it only reads files and needs neither a passphrase nor a running node.
 
+`alligator network renew [--network dev] [--exclude <service|peer-id|ticket>]… [--readmit …] [--fast]` (since 0.155)
+gives a network of the project a new `appKey` (2.6), signed with the root of the network: valid after 7 days, with
+`--fast` after 1 hour. `--exclude` excludes, `--readmit` readmits. First the command reads what the services in the project already
+know. It writes `renewals.key` next to `net.json` and into the folder of every service, except for excluded ones and for one
+with a different `appKey`, about which it warns. Running services in `dev` notice it themselves; for servers the command says which
+file belongs there. Since 0.156 one that is connected to the others is enough: it passes the key on. `dev`, `run` and `new service` later fetch from the folder of the network what a service is missing. The command shows
+no key, only the path; like `app.key`, the file belongs in the backup and not in Git. `deny` takes away only the
+right to call and afterwards names this command.
+
+`alligator node key [--renew] [--fast] [--exclude <peer-id|ticket>]… [--readmit …]` (since 0.156) shows the network key of a running
+node (`admin.key.status`, 11.1): since when it applies, who renews it, who is excluded. With an option it calls
+`admin.key.renew`. `--exclude` alone uses `later`: if the last key is less than 7 days old, the exclusion waits for the next one.
+With `--renew` or `--fast` it happens immediately.
+
 `alligator token revoke <file|revocation-id> --node <node.json|folder>` (since 0.152) revokes a single
 token and, like `deny`, writes all revocations of the root into `revocations/` of this node (may be given
 several times), even if the token was already revoked. The root MUST be listed there under `roots`, otherwise
@@ -3243,6 +3520,9 @@ informative):
   so that the audit log recognizes it again.
 - The remembered target (`admin.target.json`) contains only paths and public information, no
   secret keys.
+- **Network key** (since 0.156): If the remembered target over the network has renewals, the command asks after connecting for what it does not know of them yet
+  (2.6), and remembers it with the target, field `renewals`. The next time it dials with the key that applies then. This way it still gets in
+  long after a switch. If asking fails, this does not disturb the call.
 - **Static keys** (since 0.115): In profile `pq` the command remembers the static key of every
   node that it has reached over the network (4.1), in `admin.keys.json` next to
   `admin.target.json`, at most 100. Otherwise every call would fetch it anew, and
@@ -3338,8 +3618,9 @@ to 54 in the order of the table (`admin.status` 40 to `admin.config.set` 54, wit
 `admin.privacy.log` 85 (since 0.147), `admin.roots.info` 83 and `admin.roots.scope` 84 (0.96;
 57–65 are assigned to `node.load.*`, `node.nat.*` and `node.relay.*`, 66–81 to invitations and
 own devices, 82 to `node.conn.hold`, 90–92 to the DHT: `node.dht.info` 90, `node.dht.join` 91,
-`admin.dht.lookup` 92); an application MAY choose others. `$describe` delivers for every admin
-method `desc`, `args`, for streams `item`, and `result` (7.2); the schemas are in
+`admin.dht.lookup` 92; 93 to `node.forward.open`), `admin.key.status` 95 and `admin.key.renew`
+96 (since 0.156); an application MAY choose others, only 94 is fixed for `node.key.sync` (4,
+bit 4). `$describe` delivers for every admin method `desc`, `args`, for streams `item`, and `result` (7.2); the schemas are in
 `vectors/schema.json` (`admin`) and are the same bytes in all implementations.
 `admin.config.set` takes a `struct` with `mode` (`open`/`closed`), `listen`, `limits` (map with
 `uint`), `metadata` (`uint`, 0–2), `adminRemote`, `trustGroupsFrom` (list of root IDs or
@@ -3375,8 +3656,10 @@ specified keys, the others stay; the whole `node.json` that results is checked (
 | `admin.invites.confirm` | 0 | `[id, peer-id, ok: bool]` | `null`; confirms or declines a waiting redemption; no matching one `ERROR 404` `no waiting redemption`, otherwise `ERROR 400` with path (2, since 0.85) |
 | `admin.invites.accept` | 0 | `[invite-text, ? back-groups: [0*4 name]]` | `invites-accept-result` (Appendix C): the node dials A with its own identity and its own tokens and redeems (2, since 0.84); with `back-groups` and the bit `mutual`, with a counter-token (since 0.85; groups outside `invite.groups` `ERROR 400` `back-groups[i]: scope`). Errors: `400` (text invalid, `invitation for another network`), `503` `inviting node unreachable`, `node cannot dial` or the reason of the relay (12.3, since 0.125), `500` `invalid answer to $invite` or `token of the invitation rejected: <reason>`; errors from A (`403`, `429`, `404`) unchanged; `device` says whether B became an own device of A (since 0.94) |
 | `admin.invites.root` | 0 | `[]` | `[root-id, ? root-pq-key]` of the invitation root, for entering at other nodes; without `invite` `ERROR 400` |
-| `admin.invites.lost` | 0 | `[peer-id]` | `{"revoked": uint, "waiting": uint}`: reports an own device as lost (2, since 0.94): root removed, redemptions revoked, remaining devices and contacts notified; `waiting` = messages not yet delivered. Not an own device `ERROR 404` `unknown device`, already lost `ERROR 400` `device already lost` |
+| `admin.invites.lost` | 0 | `[peer-id]` | `{"revoked": uint, "waiting": uint, "renewed": bool}`: reports an own device as lost (2, since 0.94): root removed, redemptions revoked, remaining devices and contacts notified, `appKey` renewed (`renewed`, 2.6, since 0.156); `waiting` = messages not yet delivered. Not an own device `ERROR 404` `unknown device`, already lost `ERROR 400` `device already lost` |
 | `admin.invites.devices` | 0 | `[]` | `[* invite-device-info]` (Appendix C): the own devices with root ID, lost yes/no and number of waiting messages (2, since 0.94) |
+| `admin.key.status` | 0 | `[]` | `admin-key-status` (Appendix C, since 0.156): who renews the `appKey` (`role`, 2.6), since when the active one applies, when the next one does and until when an old one still does, who is excluded and who is waiting for it. **Never a key**. A peer ID is there only if this node has excluded it itself or it is an own device, otherwise `null` (the renewal note contains only a hash) |
+| `admin.key.renew` | 0 | `[? admin-key-renew]` | `{"from": uint / null}`: renews the `appKey` (2.6, since 0.156); `from` = from when on the new one applies, `null` = the exclusion is waiting (`later`). `out` excludes, `back` readmits. A role other than `leads` `ERROR 400` with the reason, excluding itself `ERROR 400` `this node cannot exclude itself`, an own device `ERROR 400` `an own device: report it lost instead`, excluded itself in a network with a root `ERROR 400`, more than 999 in `out` and `back` together `ERROR 400` |
 | `admin.config.get` | 0 | `[]` | `node-config` (Appendix C): the values from `node.json` with all default values |
 | `admin.config.set` | 0 | `[{* tstr => any}]` | `null` |
 
@@ -3675,6 +3958,12 @@ according to this section remains authoritative.
   other files first next to it and then renamed, readable only for its user. Without contacts
   there is no file. A broken one counts as empty; the node starts nevertheless. It can be
   deleted at any time.
+- **Renewals of the `appKey`** (2.6, since 0.154): file `renewals.key` next to `node.json`. It contains
+  keys and, like `app.key`, never belongs in Git or an image; the name matches the pattern `*.key`, which
+  `alligator new` already enters for this.
+- **On the way out** (2.6, since 0.156): file `renewals.todo` next to `node.json`, content `renewals-todo` (Appendix C): whether the node is a guest in the network, and whom it
+  is to exclude or has excluded. The peer ID of an excluded one is there so that the operator sees who it is. It exists as soon as the node has accepted an
+  invitation or excluded someone. At most 1000; if it is broken, the node does not start, otherwise it would perhaps take itself for the founder.
 - **Contacts in Mainline** (2.5, since 0.142): file `mainline.cache` next to `node.json`, only
   with `mainline`. Content `mainline-cache` (Appendix C), otherwise everything as with
   `dht.cache`: 64 contacts, 7 days, every 10 min and on exit.
@@ -3703,7 +3992,8 @@ according to this section remains authoritative.
   node: it is presented only to that node (8.7) and not renewed. With it the node also admits
   the named peer (8.10), without rights. Since 0.94, the lines `devices <peer-id> …` (the other
   devices of the inviting node) and `lost <peer-id> …` (those reported by them as lost)
-  optionally follow, each separated by a space (2, PLANUNG IG3, IG8).
+  optionally follow, each separated by a space (2, PLANUNG IG3, IG8). Since 0.156 the line `key`
+  follows if the node came into the network through this invitation (2.6).
 - **Invitations** (since 0.83, 2): subfolder `invites/` next to `node.json` with
   `root.seed` (seed of the invitation root) and one file `<id>` per invitation
   (`invite-record`, Appendix C), since 0.94 also `devices` (`invite-devices`, Appendix C:
@@ -4009,8 +4299,9 @@ that work.
 
 The `node.nat.*` methods may be called by every admitted peer (8.10), without a right of its
 own; likewise `node.dht.info` (2.4, since 0.128), `node.invite.renew` (2, since 0.86),
-`node.devices.*` and `node.invite.gone` (2, since 0.94; they check the caller themselves). A
-node offers them as long as `"nat"` in `node.json` does not switch them off (11.4: entirely
+`node.devices.*` and `node.invite.gone` (2, since 0.94) and `node.key.sync` (2.6, since 0.156);
+`node.devices.*`, `node.invite.gone` and `node.key.sync` check the caller themselves. A node offers
+`node.nat.*` as long as `"nat"` in `node.json` does not switch them off (11.4: entirely
 with `false` or individually with `observe`, `dialback`, `punch`); otherwise they are missing
 from the manifest (`404`). The switches only control what the node offers and does itself; it
 may always ask others for its own address. Up to 0.70 they were called `nat.*` and `relay.*`;
@@ -4110,7 +4401,8 @@ only the text of an invitation reaches the inviter. The operator switches this o
 - A guest may use only `node.relay.connect`, plus `node.nat.observed` if the relay offers it:
   it needs its public address for hole punching (12.4). `node.relay.reserve` and
   `node.relay.accept` still need a right. In closed mode both apply before admission (8.10).
-  Over the local transport there are no guests.
+  Over the local transport there are no guests. Whoever comes with a replaced `appKey` is not one
+  either (2.6).
 - **Without a manifest**: A peer that is not admitted does not get the manifest (8.10) and
   cannot look up the ID of a method. A relay with guests therefore sets `features` bit 3 (4).
   The bit guarantees: `node.relay.connect` has the ID 64, `node.nat.observed` (if offered) the
@@ -4666,6 +4958,8 @@ section is a technical assessment, not legal advice.
 | Redemptions of invitations (since 0.84) | peer ID, note, time | `invites/<id>` (2, 11.4) |
 | Own devices (since 0.94) | peer ID and root ID of the operator's devices, whether lost; in addition waiting reports, also to contacts and about them | `invites/devices` (2, 11.4) |
 | Origin of the node's own tokens (since 0.86) | peer ID of the inviting node and its devices, time | `held/<token-ref>.from` (11.4) |
+| Exclusions from the network (since 0.155) | who is excluded from the network or readmitted, only as a hash of the peer ID or of the invitation root, with time; in addition peer ID or root ID of whoever has renewed, and through whom the renewal came, also only as a hash. Of dropped renewals only who is excluded on whose word, both as a hash. Whoever knows the peer IDs can match the hashes | `renewals.key` (2.6), at every node of the network |
+| Who is being excluded (since 0.156) | peer ID, time, whether already done | `renewals.todo` (2.6), only at the node that excludes |
 | Settings | peer IDs, names and tickets with addresses that the operator enters | `node.json`: `peers`, `connect.keep`, `relay.use`, `dht.bootstrap`, `roots`, `trustGroupsFrom` (11.4) |
 | Failed connections | peer ID, addresses tried, number of failures | connection manager, only in memory (12.1, 12.4) |
 | Counters for limits (named since 0.132) | IP address (IPv6 as /64) and points in time: who connects, fetches static keys, asks the DHT, wants to go over the relay as a guest or sends a wrong code with `$invite` (over a relay its peer ID), and where the node itself dials (also DNS name). With peer ID, IP address and port: who calls `node.nat.dialback` or `node.nat.punch`. Only with peer ID: whose calls were checked for too long (8.5, since 0.150) | every node, only in memory (9.2) |
@@ -4717,6 +5011,8 @@ A node MUST start with these values; deviations MUST be configured explicitly:
 | Own devices | without a period, also after the loss of a device (2) |
 | Waiting reports | until they are delivered or finally rejected (2) |
 | Origin of the node's own tokens | as long as the token in `held/` |
+| Exclusions from the network (since 0.155) | from 365 days after the exclusion they no longer go into any new renewal; with the next one after that they go away (2.6) |
+| Who is being excluded (since 0.156) | until 365 days after the exclusion, waiting until then |
 | Settings in `node.json` | until the operator changes them |
 | Failed connections | until the next successful connection or the restart; only in memory |
 | Counters for limits (9.2, since 0.132) | as long as they limit something, after that at most 1 min; only in memory. The limit lasts 1 s for new handshakes, requests to the DHT (2.3) and calls of a peer that were checked for too long (since 0.150; if the checks take long, four times as long as they do, 9.2); 1 min for `store` in the DHT and attempts of guests at the relay (12.3); 1 min from the last counted attempt for fetches of static keys, the node's own connection attempts (also for checks of the DHT, 2.3), `node.nat.dialback` and `node.nat.punch`; 10 min from the first wrong code for `$invite`. The candidates from `node.nat.punch` are valid for 10 s (12.4) |
@@ -4781,6 +5077,7 @@ The admin API (11.1) has three methods for this:
   | `config` | every entry in `node.json` that points to the peer, with the path as in 11.4 (`peers.anna`, `connect.keep[0]`) and value, in the order `roots`, `trustGroupsFrom`, `peers` (by name), `connect.keep`, `relay.use`, `dht.bootstrap` |
   | `records` | the address record in the cache: addresses, time (`seq`) and expiry in ms |
   | `attempts` | failed connections (`dial`) and hole punchings (`punch`) in a row, plus the addresses tried |
+  | `renewals` | renewals of the `appKey` (2.6, since 0.155): whether the peer is excluded (`out`: `true`) or readmitted (`false`) and since when, otherwise `null`, since when it has been waiting for that (`waiting`, since 0.156), otherwise `null`, and the times of the renewals that it has signed (`signed`) and that count on its word (`passed`, since 0.156, in addition the times of the exclusions from dropped ones that are here on its word) |
   | `revocations` | number of known revocations for blocks of the stored tokens of the peer |
   | `dht-verify` | only with `dht`: what `verify` (2.3) keeps about the peer: until when it counts as verified (`until`, `null` = it is not) and the addresses at which a check has failed (`failed`); empty without `verify` and without a check |
 
@@ -4807,8 +5104,8 @@ The admin API (11.1) has three methods for this:
   ms) and the revocations for blocks of the deleted tokens. Open connections stay open, but
   without tokens.
 - **What the operator removes themselves** (since 0.130): The method does not delete own
-  devices, waiting reports, `.from` and entries in `node.json`, it counts them under `retained`
-  (`devices`, `reports`, `from`, `config`). The protection after the loss of a device (2) and
+  devices, waiting reports, `.from`, exclusions (since 0.155) and entries in `node.json`, it
+  counts them under `retained` (`devices`, `reports`, `from`, `renewals`, `config`). The protection after the loss of a device (2) and
   the operator's settings depend on them: removed silently, contacts and other devices would no
   longer learn of the loss, and a device reported as lost would be admitted again via `.from`.
   The operator decides individually: a token of the node's own goes away with its `.from`
@@ -5066,7 +5363,8 @@ Verified in code (phase 2, 2026-12-20):
   corpus is missing for a target, `go run ./cmd/fuzzcorpus` keeps its previous entries). Since
   0.145 a target for tokens (`FuzzToken`, only Go) compares the own reading (8.2) with the
   Protobuf library: whatever the pre-check accepts, both read alike (holder, groups, symbols,
-  signatures, version).
+  signatures, version). Since 0.156 a target for the content of a renewal (2.6, `FuzzRenewal`), in all
+  three languages.
 - For a later CI on Linux: race detector (Go), `cargo-fuzz` for Rust, nightly
   10 min per fuzz target and language, then regenerate `vectors/fuzz-corpus.json`
   (`go run ./cmd/fuzzcorpus`).
@@ -6087,11 +6385,11 @@ Verified in code (renaming and English, 2026-12-21):
 Verified in code (pkarr, 2026-12-21):
 - z-base32, name, key `k`, BEP44 form, payload and parsing in all three languages
   with `vectors/pkarr.json` (4 payloads byte-identical, also pq and TXT in two parts;
-  22 cases for opening with all seven errors).
+  23 cases for opening with all seven errors; since 0.155 with the key of the day).
 - Interop with a test relay on 127.0.0.1 (no public relays, no DHT):
   every server publishes, every client finds it and calls `echo`
   (18 combinations); per server once without `--dial-loopback` (loopback discarded) and
-  with a wrong `appKey` (`decrypt`).
+  with a wrong `appKey` (since 0.155 it finds nothing, before that `decrypt`).
 - Relay: older payload 409, foreign signature 400, the same one again 204.
 - Key `pkarr` in `node.json` with new code `conflict` (`vectors/config.json`
   now 46 cases).
@@ -6576,6 +6874,11 @@ Still open:
   since 0.121 `dht`, since 0.125 `relay.guests`, since 0.126 the limits of the DHT, since 0.142
   `mainline`, since 0.144 `appKeyFile` (235 cases for `node.json`, plus 18 contents of the app
   key file).
+- Renewal of the `appKey` (`vectors/renewal.json`, created, since 0.154): 59 renewal notes (14 valid, 45 invalid), 146 key rings
+  with 1870 steps (accepting, renewing, signing once more, what applies when, who is excluded, content of
+  `renewals.key`), among them 48 random ones and the attempts of a thief and of two who help each other, and 3 sets of notes that must give the same result in every order. The
+  expectations are computed by a separate model in Python (`vectors/renewal.py`). Notes of roots of profile `pq` with both
+  signatures: `vectors/renewal-pq.json` (17, of which 2 valid).
 - Mainline DHT (`vectors/mainline.json`, created, since 0.142): the examples from BEP 44 with
   target and signature, valid and invalid bencode, the 4 requests and 41 answers (valid,
   rejected, none), 6 day keys with target, 5 generated entries (both profiles, without an
@@ -6583,7 +6886,7 @@ Still open:
   error (also 996 bytes, the longest), 24 lengths before and after filling up, `mainline.cache`
   (2.5). The expectations are computed by a separate model in Python (`vectors/mainline.py`).
 - Schemas (`vectors/schema.json`, created): 76 cases (schema as JSON, value as CBOR hex) with
-  the first violation (path, reason, message) and the descriptions of the 31 admin methods
+  the first violation (path, reason, message) and the descriptions of the 33 admin methods
   (7.2, 9.3, 11.1). Since 0.146 in addition texts in several languages (7.2): `texts` (choice
   of one text), `answers` (whole answers) and `asks` (arguments of `$describe`).
 - Privacy: revocation entry with `until`.
@@ -6700,6 +7003,26 @@ revocation-payload     = [root: root-id, seq: uint, revocation-id: bstr .size 64
 ; deterministically encoded, seq and until ≤ 2^53−1, unprotected header empty (8.8)
 ; pq: revocation as COSE_Sign with two signatures (Ed25519, ML-DSA-65)
 
+; renewal of the appKey (2.6), since 0.154: signed like a revocation, external_aad "alligator/2 renew", with a token plus the token-bundle; times in ms
+renewal-payload = [signer: root-id / peer-id, at: uint, keys: [1*16 renewal-key], marks: [*1000 renewal-mark]]
+renewal-key     = [key-id, seq: uint, from: uint]       ; the newest first
+renewal-mark    = [who: bstr .size 16, at: uint, how: 0..2]   ; ascending by who; 0 readmitted, 1 excluded, copied, 2 excluded, own word (since 0.156)
+key-id          = bstr .size 16
+renewal-entry   = [note: bstr, token-result / null, root-pq-key: bstr .size 1952 / null]
+renewal-id      = bstr .size 16
+key-sync-args   = [[*16 renewal-id]]                    ; node.key.sync (94), since 0.156; result null
+renewal-path    = [*16 bstr .size 16]                   ; since 0.156: on whose word it counts, as a hash like who, the last one first; empty: the signer itself counts
+key-sync-item   = [*16 renewal-id] / [renewal-entry, [*16 appKey: tstr .size (1..256)], renewal-path]   ; the first item from B is IDs
+renewals-file   = [1, start: key-id, [*16 [renewal-entry, renewal-path]], [* appKey: tstr .size (1..256)],
+                   [* [bstr .size 16, [*1000 [bstr .size 16, uint, own: bool]]]]]   ; renewals.key (11.4); last, on whose word (hash like who) who is excluded in dropped ones and when, all together at most 16,000
+renewals-todo   = [1, guest: bool, [*1000 [peer-id, since: uint, state: 0..2]]]   ; renewals.todo (11.4), since 0.156; ms; 0 waiting, 1 lost device, 2 excluded
+admin-key-status = {"role": "leads" / "follows" / "right" / "alone",      ; admin.key.status (11.1), since 0.156; all times in ms
+                    "since": uint, "next": uint / null, "old": uint / null,  ; since 0: still the first key
+                    "out": [* {"peer": peer-id / null, "time": uint}],       ; the most recent first
+                    "waiting": [* {"peer": peer-id, "time": uint}],
+                    "renews": uint / null}                                   ; from when on the node renews for those waiting
+admin-key-renew = {? "fast": bool, ? "later": bool, ? "out": [*1000 peer-id], ? "back": [*1000 peer-id]}
+
 ticket-payload = [peer-id, [0*16 multiaddr], ? static-ek: kem-ek]   ; text: "alg1" ‖ base32(cbor), deterministic, without static-ek ≤ 1 KB (2)
 invite-payload = [[peer-id, [0*16 multiaddr]], code: bstr .size 16, expires: uint, flags: uint, ? net: tstr .size (1..256)]
                  ; text: "ali1" ‖ base32(cbor), deterministic, ≤ 1 KB, generated ≤ 300 characters; expires, flags ≤ 2^53−1 (2)
@@ -6789,7 +7112,7 @@ invites-accept-result = {"peer": peer-id, "root": root-id, "ref": bstr .size 16,
 invite-devices = [[* [peer-id, root-id, lost: bool, [* [op: 0..1, peer-id]]]],   ; op 0 revocation, 1 lost
                   [* [contact: peer-id, lost: peer-id]]]                          ; still to be delivered
 invite-device-info = {"peer": peer-id, "root": root-id, "lost": bool, "waiting": uint}
-invites-lost-result = {"revoked": uint, "waiting": uint}
+invites-lost-result = {"revoked": uint, "waiting": uint, "renewed": bool}   ; renewed since 0.156
 invite-pending = {"id": tstr, "peer": peer-id, "label": tstr / null, "groups": [* tstr],
                   "since": uint, ? "end": uint}   ; since 0.85; ms; "end" only with live
 
@@ -6804,10 +7127,14 @@ privacy-export = {"peer-id": bstr, "tokens": [* token-bundle], "log": [* audit-e
                   "reports": [* {"to": peer-id, "about": peer-id,
                                  "kind": "revoke" / "lost" / "gone"}],
                   "from": [* {"ref": token-ref, "peer": peer-id, "time": uint,   ; Unix time in s
-                              "devices": [* peer-id], "lost": [* peer-id]}],
+                              "devices": [* peer-id], "lost": [* peer-id],
+                              "key": bool}],                               ; since 0.156: it follows this one for the appKey (2.6)
                   "config": [* {"path": tstr, "value": tstr}],
                   "records": [? {"addresses": [* tstr], "time": uint, "until": uint}],   ; ms
                   "attempts": [? {"dial": uint, "punch": uint, "addresses": [* tstr]}],
+                  "renewals": [? {"out": bool / null, "time": uint / null,   ; since 0.155 (2.6); ms
+                                  "waiting": uint / null,                  ; since 0.156
+                                  "signed": [* uint], "passed": [* uint]}],
                   "revocations": uint,
                   ? "dht": [? {"address": tstr, "seen": uint}],     ; only with dht, since 0.128
                   ? "dht-verify": [? {"until": uint / null, "failed": [* tstr]}]}   ; only with dht, since 0.130; ms
@@ -6818,7 +7145,8 @@ privacy-delete = {"deleted": {"tokens": uint, "keys": uint, "invites": uint,   ;
                   "retained": {"log": uint, "log-until": uint / null, "revocations": uint,
                                "connections": uint,
                                "devices": 0..1, "reports": uint,    ; since 0.130, only counted
-                               "from": uint, "config": uint}}
+                               "from": uint, "config": uint,
+                               "renewals": 0..1}}                    ; since 0.155
 
 ; protocol methods (section 7.1)
 goaway-args    = [? reason: uint]          ; $goaway (6.6), NOTIFY to 2^20; 0 end, 1 idle, 2 duplicate,
