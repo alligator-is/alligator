@@ -7,7 +7,7 @@ import { equalBytes, fromHex, toHex } from "./bytes.ts";
 import { decodeValue, encodeValue } from "./cbor.ts";
 import { createIdentity } from "./identity.ts";
 import { decodeKeyTodo, encodeKeyTodo } from "./key-todo.ts";
-import { createKeyRing, appKeyId, decodeKeyRing, encodeKeyRing, isExcluded, loadKeyRing, makeRenewal, missesExclusion, renewalEntryFromValue, renewalEntryValue, renewalId, type KeyRing, type RenewalSigner, renewalMark, resignRenewal, ringAt, saveKeyRing, takeRenewal, verifyRenewal } from "./renewals.ts";
+import { createKeyRing, appKeyId, decodeKeyRing, encodeKeyRing, isExcluded, loadKeyRing, makeRenewal, missesExclusion, renewalEntryFromValue, renewalEntryValue, renewalId, type KeyRing, type RenewalSigner, renewalMark, resignRenewal, ringAt, saveKeyRing, sayAll, takeRenewal, verifyRenewal } from "./renewals.ts";
 import { createRoot } from "./roots.ts";
 import { bundleFromValue } from "./token.ts";
 
@@ -182,6 +182,30 @@ test("what is left of a signer: at most 1000 exclusions, first those of its last
 	assert.equal(takeRenewal(r, next.entry, [next.key], NOW + 20, yes), "ok");
 	const row = r.left.find((l) => equalBytes(l.by, renewalMark(rootOf("22"))))!.marks;
 	assert.deepEqual([row.length, row.filter((m) => m.own).length], [1000, 600]);
+});
+
+test("own words that are left stay, although a renewal of the same signer leaves later with 1000 newer copies", () => {
+	const [r, src] = [createKeyRing("start"), createKeyRing("start")];
+	const by = renewalMark(rootOf("22"));
+	r.left = [{ by, marks: Array.from({ length: 600 }, (_, i) => ({ who: renewalMark(made(5000 + i)), at: NOW - 1000, own: true })) }];
+	const said = alone("21", NOW, Array.from({ length: 1000 }, (_, i) => made(i)));
+	assert.equal(takeRenewal(src, said.entry, [said.key], NOW, yes), "ok");
+	const copies = makeRenewal(src, seeded("22".repeat(32)), NOW + 1);
+	assert.deepEqual(verifyRenewal(copies.entry)!.marks.filter((m) => !m.own).length, 1000);
+	assert.equal(takeRenewal(r, copies.entry, [copies.key], NOW + 1, yes), "ok");
+	const next = makeRenewal(r, seeded("07".repeat(32)), NOW + 10, { out: [rootOf("22")] });
+	assert.equal(takeRenewal(r, next.entry, [next.key], NOW + 10, yes), "ok");
+	assert.deepEqual([r.renewals.length, r.left.length], [1, 1], "the renewal with the copies has left");
+	assert.deepEqual([r.left[0]!.marks.length, r.left[0]!.marks.filter((m) => m.own).length], [1000, 600]);
+});
+
+test("what is only left of others is not missing in the renewals; whoever signs would say it", () => {
+	const r = createKeyRing("start");
+	const m = alone("07", NOW, [made(1)]);
+	assert.equal(takeRenewal(r, m.entry, [m.key], NOW, yes), "ok");
+	r.left = [{ by: renewalMark(made(9)), marks: [{ who: renewalMark(made(2)), at: NOW, own: true }] }];
+	const all = r.renewals.map((x) => x.renewal);
+	assert.deepEqual([sayAll(r, all, NOW), sayAll(r, all, NOW, seeded("07".repeat(32)))], [true, false]);
 });
 
 test("the key of a thief goes with its renewal", () => {

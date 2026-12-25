@@ -97,6 +97,32 @@ func TestRingLeftOfOne(t *testing.T) {
 	wantEqual(t, "all and own words", []int{len(row), len(own)}, []int{1000, 600})
 }
 
+// Own words that are left stay, although a renewal of the same signer leaves later with 1000 newer copies.
+func TestRingLeftOwnBeforeCopies(t *testing.T) {
+	r, src := CreateKeyRing("start"), CreateKeyRing("start")
+	l := LeftMarks{By: RenewalMarkOf(leftSigner(t, 0x22).Root.ID)}
+	for _, id := range madeUps(5000, 600) {
+		l.Marks = append(l.Marks, RenewalMark{Who: RenewalMarkOf(id), At: renewNow - 1000, Out: true, Own: true})
+	}
+	r.Left = []LeftMarks{l}
+	leftTake(t, src, CreateKeyRing("start"), 0x21, renewNow, RenewalChange{Out: madeUps(0, 1000)})
+	isOwn := func(m RenewalMark) bool { return m.Own }
+	x := leftTake(t, r, src, 0x22, renewNow+1, RenewalChange{})
+	wantEqual(t, "copies", []any{len(x.Marks), slices.ContainsFunc(x.Marks, isOwn)}, []any{1000, false})
+	leftTake(t, r, r, 7, renewNow+10, RenewalChange{Out: [][]byte{leftSigner(t, 0x22).Root.ID}})
+	wantEqual(t, "the renewal with the copies has left", []int{len(r.Renewals), len(r.Left)}, []int{1, 1})
+	row := leftBy(r, l.By)
+	wantEqual(t, "all and own words", []int{len(row), len(slices.DeleteFunc(slices.Clone(row), isOwn))}, []int{1000, 400})
+}
+
+// What is only left of others is not missing in the renewals; whoever signs would say it.
+func TestSayAllWithoutWhatIsLeft(t *testing.T) {
+	r := CreateKeyRing("start")
+	x := leftTake(t, r, r, 7, renewNow, RenewalChange{Out: [][]byte{madeUp(1)}})
+	r.Left = []LeftMarks{{By: RenewalMarkOf(madeUp(9)), Marks: []RenewalMark{{Who: RenewalMarkOf(madeUp(2)), At: renewNow, Out: true, Own: true}}}}
+	wantEqual(t, "without and with a signer", []bool{SayAll(r, []Renewal{x}, renewNow, nil), SayAll(r, []Renewal{x}, renewNow, leftSigner(t, 7).Root.ID)}, []bool{true, false})
+}
+
 // At most 16000 all together: everybody may keep equally many, so whoever has said little loses nothing.
 func TestRingLeftOfAll(t *testing.T) {
 	r := CreateKeyRing("start")
