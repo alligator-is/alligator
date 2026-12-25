@@ -6099,6 +6099,35 @@ Ein Duplex-Stream (kind 3) kann das schon tragen; es fehlen die Methode und der 
 Tests: alle Sprachpaare, direkt und über ein Relay, Halbschluss, große Datenmengen, falscher Name, fehlendes
 Recht.
 
+### OM Öffentliche Methoden: auch Netze für Fremde (gewünscht 2026-12-25, noch nicht umgesetzt)
+
+**Wunsch des Nutzers 2026-12-25:** Geschlossene und offene Netze sollen beide gehen.
+
+**Heute:** Mit `"mode": "open"` darf jeder mit dem `appKey` nur `$manifest` und `$describe` aufrufen (8.10).
+Jede eigene Methode braucht ein Token (8.1). Es fehlt also ein Weg, einzelne Methoden für alle freizugeben.
+Die DHT ohne `verify`, Relays mit `guests` und Einladungen für bis zu 100 Einlösungen gibt es schon.
+
+**Vorschlag:** In `node.json` stehen die Methoden, die jeder aufrufen darf, z. B.
+`"public": {"methods": ["shop.list", "register"]}`. Ohne Eintrag bleibt alles wie heute. Übertragen wird nichts
+Neues, ältere Knoten können solche Methoden schon aufrufen.
+
+| Nr. | Punkt | Vorschlag |
+|---|---|---|
+| OM1 | **Was darf öffentlich sein?** | Nur eigene Methoden, jede mit ihrem Namen. Nie `admin.` oder `node.`, kein Präfix und kein „alle“: So wird eine neue Methode nie aus Versehen öffentlich. |
+| OM2 | **Verhältnis zu `mode`**: Im geschlossenen Modus trennt der Knoten Fremde nach 10 s, und sie sehen kein Manifest. | `public` gilt nur mit `"mode": "open"`, sonst ein Fehler beim Start. Zwei Schalter, damit es niemand aus Versehen einschaltet. |
+| OM3 | **Überlastung durch Fremde** | Eigene Grenzen wie bei den Gästen eines Relays (9.2): Aufrufe je IP und Minute, zugleich offene im Knoten, Dauer eines Streams. Fremde dürfen den Peers mit Token nie die Plätze nehmen. Werte beim Bau messen. |
+| OM4 | **Viele falsche Peer-IDs** (Sybil): Eine Peer-ID macht sich jeder selbst. | Grenzen zählen je IP-Adresse, nie je Peer-ID. In SPEC und Anleitung steht, dass eine Peer-ID ohne Token keine Person ist. Ganz verhindern lässt es sich nicht. |
+| OM5 | **Der Handler muss Fremde erkennen** | Der Aufruf sagt, ob der Peer ein gültiges Token hat. |
+| OM6 | **Offene Anmeldung**: Fremde sollen nach einer Hürde (E-Mail, Bezahlung) Rechte bekommen. | Eine öffentliche Methode wie `register` gehört zur Anwendung und gibt nach ihrer eigenen Prüfung ein Token aus. Ein Beispiel dazu in den Anleitungen. |
+| OM7 | **Der `appKey` ist dann öffentlich** und verdeckt die Knoten nicht mehr. | Für offene Netze immer einen eigenen `appKey`, nie den eines geschlossenen Netzes. `node check` weist darauf hin. |
+| OM8 | **Datenschutz**: Der Knoten sieht die IP-Adressen von Fremden. | Fristen und Kürzung wie heute (14.3); in der Anleitung sagen. |
+
+**Umfang (grobe Schätzung):** 3 Schritte: (OM.1) Regeln in der SPEC mit TS, Go, Rust und Vektoren; (OM.2) Befehl
+und App, mit deutlicher Warnung; (OM.3) Anleitung mit Beispiel. Tests: Fremder darf nur das Freigegebene, in allen
+Sprachpaaren, direkt und über ein Relay; Fremde füllen ihre Grenze, ein Peer mit Token merkt nichts davon.
+
+**Zeitpunkt:** Vorschlag: nach der Alpha und vor der Prüfung von außen, weil es ändert, wer was aufrufen darf.
+
 ### OF Offene Punkte ohne eigenen Abschnitt (2026-12-22)
 
 | Nr. | Punkt | Vorschlag |
