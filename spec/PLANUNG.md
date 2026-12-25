@@ -5976,7 +5976,7 @@ wählen, lauschen. Peer-ID, Verschlüsselung, Tokens und Grenzen bleiben gleich.
 entscheiden, weil es die meisten Fälle abdeckt: Dateien und Aufrufe auf getrennten Streams, für
 Live-Daten später Datagramme (RFC 9221).
 
-### QU4 QUIC als zweiter Transport: Entscheidungen, Pakete, Versuch (gemessen, Vorschlag, 2026-12-25)
+### QU4 QUIC als zweiter Transport: Entscheidungen, Pakete, Versuch (entschieden: wird gebaut, 2026-12-25)
 
 Auftrag des Nutzers: QUIC neben TCP und WebSocket, in zwei Teilen. **Teil 1** ist dieser Abschnitt und ein kleiner
 Versuch mit Messwerten. **Teil 2** ist der Umbau; er beginnt erst, wenn GS in `master` ist und der Nutzer Teil 1
@@ -5989,7 +5989,8 @@ mit TCP). Zu erwarten ist ein Gewinn an drei Stellen: Paketverlust bei mehreren 
 einen einzigen Port, und eine Verbindung, die einen Netzwechsel übersteht.
 
 **Ergebnis des Versuchs:** Es geht, auch `pq` zwischen Go und Rust. Bei Paketverlust antwortet QUIC gleichmäßiger, ohne
-Verlust überträgt es bei 20 ms Laufzeit deutlich weniger als TCP. **Empfehlung: Teil 2 jetzt nicht bauen** (unten, „Empfehlung“).
+Verlust überträgt es bei 20 ms Laufzeit deutlich weniger als TCP. Empfohlen war, Teil 2 jetzt nicht zu bauen (unten, „Empfehlung“). **Der Nutzer hat
+entschieden: trotzdem bauen.** Was gilt und in welchen Schritten, steht unten bei „Teil 2“.
 
 #### Entscheidungen
 
@@ -6161,6 +6162,52 @@ bleibt im Repository, damit man später nicht von vorn beginnt.
 Fenster von 4 MB je Stream.
 
 **Unabhängig davon** lohnen sich die zwei kleinen Punkte vor `2.0.0-alpha.2` (oben). Der Versuch bestätigt den zweiten.
+
+#### Teil 2: was gilt und die Schritte (Entscheidung des Nutzers, 2026-12-25)
+
+QUIC kommt in Go und Rust, **standardmäßig aus**, und **Noise verschlüsselt in jedem Stream** (QU4d). `quic-go` und
+`quinn` kommen damit in die Bibliotheken; A.3 nennt sie mit dem ersten Schritt, der sie braucht. **Beginn erst, wenn GS in
+`master` ist:** Beide ändern Transport, Handshake, DHT und RPC. Die Nummer des SPEC-Entwurfs wird erst dann vergeben.
+
+**Schlüssel je Stream**
+
+- Der Handshake läuft auf dem ersten Stream wie über TCP (SPEC 4), der Prologue bleibt gleich. Am Ende hat jede Richtung
+  einen Schlüssel `k`, in `pq` nach dem Einmischen von ML-KEM.
+- Über QUIC verschlüsselt `k` selbst nie. Jeder Stream hat je Richtung einen eigenen Schlüssel: BLAKE2s mit `k` als
+  Schlüssel über `"alligator/2 quic stream"` und die Stream-ID (8 Byte, big endian). Das gilt auch für den Steuer-Stream
+  nach dem Handshake.
+- Eine Nachricht ist aufgebaut wie über TCP: 2 Byte Länge, dann ChaCha20-Poly1305 mit einem Zähler ab 0 je Stream und
+  Richtung. Padding Stufe 1 (5.3) wie heute.
+
+**Was sich damit an den Entscheidungen oben ändert**
+
+| Nr. | Neu |
+|---|---|
+| QU4a | gilt nicht: kein Exporter, keine Bindung an TLS. Das Wegwerf-Zertifikat bleibt, niemand prüft es. |
+| QU4b | entfällt: Jede Nachricht auf jedem Stream beweist den Schlüssel, wie heute über TCP. |
+| QU4c | TLS ist nur Hülle und nimmt in beiden Profilen `X25519`. Vertraulichkeit und `pq` kommen aus Noise. Der Aufbau in `pq` braucht damit weniger Bytes als im Versuch (dort 14 und 24 KB); wie viele, wird gemessen. |
+| QU4m, QU4o | Browser und Node.js brauchen keinen Exporter mehr. Für TypeScript fehlt nur noch `node:quic` in den offiziellen Programmen. |
+| QU3h | Datagramme bräuchten einen eigenen Schlüssel und einen mitgesendeten Zähler, weil sie verloren gehen dürfen. Das klärt QU3, nicht dieser Umbau. |
+
+**Was ein Angreifer in der Mitte kann** (er beendet TLS und reicht weiter): Er sieht Zahl, Größe und Zeitpunkt der Streams
+und kann sie verzögern oder zurückhalten. Lesen, ändern, erfinden oder vertauschen kann er nichts. Zwei Regeln fangen ab, was
+bei TCP die Reihenfolge erledigt: Endet ein Stream vor dem `END` oder `ERROR` des Aufrufs, gilt der Aufruf als verloren
+(`502`), nie als fertig. Und `$goaway` nennt die Zahl der geöffneten Streams (QU4f), damit ein zurückgehaltener auffällt.
+
+**Schritte**
+
+| Schritt | Inhalt | Prüfung |
+|---|---|---|
+| QU4.1 | Adressen `/udp/<port>/quic-v1` gültig und übersprungen (QU4r), oberste zwei Bits der DHT-Nonce 0 (QU4h), in TS, Go und Rust | Vektoren; Record mit QUIC- und TCP-Adresse in allen drei Sprachen; alte Nonces gehen weiter |
+| QU4.2 | Schlüssel je Stream und Rahmen als reine Funktionen in Go und Rust | Vektoren in `spec/vectors/`; vertauschte Streams, veränderte und wiederholte Nachrichten |
+| QU4.3 | Transport: Endpunkt, TLS, Handshake auf dem ersten Stream | Go gegen Rust, `classic` und `pq`; Müll am Port, halb offene Verbindungen, `Retry` (QU4q) |
+| QU4.4 | Aufrufe: ein Stream je Aufruf, Steuer-Stream, `$goaway`, Fenster (QU4e bis QU4g) | alle RPC-Tests auch über QUIC; abgeschnittene und zurückgehaltene Streams; mehr Aufrufe als erlaubte Streams |
+| QU4.5 | Knoten: `listen`, `connect.quic`, Wettlauf mit TCP, geteilter Port mit der DHT, Grenzen, `admin.status` (QU4h, QU4k, QU4l, QU4n, QU4q) | UDP gesperrt, nur QUIC, beide Wege; Knoten ohne QUIC merken nichts |
+| QU4.6 | Hole Punching, `node.nat.dialback`, Port-Weiterleitung, Netzwechsel (QU4i, QU4j) | `interop/docker-nat.ts`: UDP gegen TCP je Art von NAT, Wechsel des Netzes bei offener Verbindung |
+| QU4.7 | Befehl, App, Anleitungen, `interop/`, Lastmessung | wie im Versuch, dazu `load.ts`; Werte ohne andere Bauten auf dem Rechner |
+
+QU4.1 hängt nicht am Rest und lohnt sich vor `2.0.0-alpha.2` (oben); ob GS es mitnimmt, ist offen. Zeigt QU4.6, dass UDP beim
+Hole Punching nicht öfter gelingt als TCP, wird mit dem Nutzer neu entschieden, bevor QU4.7 beginnt.
 
 #### UDX noch einmal angesehen (Frage des Nutzers, 2026-12-25)
 
