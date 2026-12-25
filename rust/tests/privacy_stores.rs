@@ -508,6 +508,10 @@ const STORES: &[(&str, &str)] = &[
     ),
     ("authorizer.cache", "decisions, at most 1 min"),
     ("authorizer.group_cache", "decisions, at most 1 min"),
+    (
+        "authorizer.busy",
+        "counter of checks that took too long, at most 1 min",
+    ),
     ("balance.m", APP),
     ("config.peers", "node.json: config"),
     ("connmgr.states", CONN),

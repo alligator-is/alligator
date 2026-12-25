@@ -12,7 +12,7 @@ import type { AddressInfo, Server, Socket } from "node:net";
 import type { SecureConn } from "./transport.ts";
 import { dirname, resolve } from "node:path";
 import { ADMIN_WRITE_IDS, adminMethods, adminWriteMethods, createAdmin, trackConn } from "./admin.ts";
-import { heldGroups } from "./authorizer.ts";
+import { heldGroups, sweepBusyChecks } from "./authorizer.ts";
 import { FEATURE_GUESTS } from "./hello.ts";
 import { loadNodeConfig } from "./config.ts";
 import { isWeakAppKey } from "./config-mainline.ts";
@@ -499,6 +499,7 @@ export async function runNode(path: string, opts: RunOptions = {}): Promise<Runn
 			sweepGuests(guests);
 			sweepDialbacks(dialbacks);
 			sweepPunch(punch);
+			sweepBusyChecks(setup.authorizer);
 		}));
 		dialCheck = async (node, signal) => {
 			const peer = node.peerId;

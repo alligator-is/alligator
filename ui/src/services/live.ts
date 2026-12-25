@@ -88,7 +88,7 @@ export function logItem(item: unknown): LogItem {
 }
 
 /** Kinds of log entries the app has a text for (SPEC 9.3). */
-const LOG_KINDS = new Set(["forbidden", "token", "conn", "rejected", "invite", "dropped", "open", "call"])
+const LOG_KINDS = new Set(["forbidden", "busy", "token", "conn", "rejected", "invite", "dropped", "open", "call"])
 
 /** The kind of a log entry in words; one this app does not know with its name (PLANUNG LF13). */
 export const logKindText = (kind: string, t: (key: string) => string): string => LOG_KINDS.has(kind) ? t(`log.kind.${kind}`) : kind

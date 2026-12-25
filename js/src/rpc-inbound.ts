@@ -16,7 +16,7 @@ import { type CallEntry, stepEntry, sendFrame } from "./rpc-calls.ts";
 import { type Stream, streamSend, items } from "./stream.ts";
 import { onGoaway, refuseHopeless } from "./goaway.ts";
 import { holdFrame } from "./waiting.ts";
-import { inviteFrom, guestFrom, allowed, countsAsLoad, isLoadName, isFreeName, loadAllowed, inviteAnswer, tokenAnswer, presentAnswer, lookupHandler, revocationsAnswer, auditCall, auditConn } from "./rpc-access.ts";
+import { inviteFrom, guestFrom, countsAsLoad, isLoadName, isFreeName, rightTo, rightToLoad, BUSY_TEXT, inviteAnswer, tokenAnswer, presentAnswer, lookupHandler, revocationsAnswer, auditCall, auditConn } from "./rpc-access.ts";
 
 const MESSAGE_MAX = 1024;
 
@@ -145,8 +145,13 @@ export function handleCall(c: RpcConn, id: number, method: number, args: Value[]
 		sendFrame(c, { type: "error", id, code: CODE.badRequest }); // CALL to kind 4: 400 (SPEC 6.2)
 		return true;
 	}
-	const right = method < FIRST_APP_METHOD_ID || (isLoadName(m.name) ? loadAllowed(c, m) : isFreeName(m.name) || allowed(c, m, args));
-	if (!right && guest === undefined) {
+	const right = method < FIRST_APP_METHOD_ID || isFreeName(m.name) ? "allow" : isLoadName(m.name) ? rightToLoad(c, m) : rightTo(c, m, args);
+	if (right === "busy") {
+		auditConn(c, "busy", m.name);
+		sendFrame(c, { type: "error", id, code: CODE.tooMany, message: BUSY_TEXT }); // SPEC 8.5: the check took too long
+		return true;
+	}
+	if (right === "deny" && guest === undefined) {
 		auditConn(c, "forbidden", m.name);
 		sendFrame(c, { type: "error", id, code: CODE.forbidden }); // SPEC 8.5
 		return true;
@@ -167,7 +172,7 @@ export function handleCall(c: RpcConn, id: number, method: number, args: Value[]
 	// Maximum duration (LB3): timeoutS of the method, otherwise the default of the node for
 	// calls; streams may run long (watch, terminal). Blocked sending (LB4): only with
 	// timeoutS of the method, since a reader may pause (video, download).
-	const call: Call = { peer: c.peer, method: m.name, args, conn: c, ...(right ? {} : { guest }) };
+	const call: Call = { peer: c.peer, method: m.name, args, conn: c, ...(right === "allow" ? {} : { guest }) };
 	const own = timeoutOf(m);
 	const limit = own ?? c.handlerTimeoutMs;
 	e.sendTimeoutMs = own ?? 0;
@@ -244,8 +249,9 @@ function handleNotify(c: RpcConn, method: number, args: Value[]): void {
 	if (!m?.handler || m.kind !== KIND.notify || c.in.size + c.notes.size >= c.maxInbound) return;
 	if (!c.admitted) return; // before admission: silently discard (8.10)
 	// node.nat.* without a right also as NOTIFY (12.2, 12.4; finding in 4b.6)
-	if (!isFreeName(m.name) && !allowed(c, m, args)) {
-		auditConn(c, "forbidden", m.name); // silently discard, but log (8.5, 9.3)
+	const right = isFreeName(m.name) ? "allow" : rightTo(c, m, args);
+	if (right !== "allow") {
+		auditConn(c, right === "busy" ? "busy" : "forbidden", m.name); // silently discard, but log (8.5, 9.3)
 		return;
 	}
 	const schema = m.describe?.["args"];

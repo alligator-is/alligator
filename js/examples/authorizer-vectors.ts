@@ -28,6 +28,11 @@
  *   node examples/authorizer-vectors.ts ../spec/vectors/authorizer.json --extend-scope
  *
  * adds the scenarios for roots with a scope (PLANUNG 68, EL3) the same way.
+ *
+ *   node examples/authorizer-vectors.ts ../spec/vectors/authorizer.json --busy
+ *
+ * adds (or replaces) the token `slow` and the scenario on checks that take too long (PLANUNG HL1,
+ * HL10), and marks `busy` in the one on the time limit.
  */
 import { readFileSync, writeFileSync } from "node:fs";
 import {
@@ -118,7 +123,7 @@ Object.assign(tokens, {
 
 type Step =
 	| { add: { peer: string; token: string }; expect: string }
-	| { call: { peer: string; method: string; kind: number; args: string; time: string }; expect: { allow: boolean; cached: boolean } }
+	| { call: { peer: string; method: string; kind: number; args: string; time: string }; expect: { allow: boolean; cached: boolean; busy?: boolean | null } }
 	| { revoke: string[] };
 type Scenario = { name: string; profile: Profile; roots: string[]; tokensPerPeer: number; limits?: { facts: number; iterations: number; timeMs: number }; access?: string; steps: Step[] };
 
@@ -126,6 +131,8 @@ const T1 = "2027-01-01T00:00:00Z";
 const later = (s: number) => new Date(Date.parse(T1) + s * 1000).toISOString().replace(/\.000Z$/, "Z");
 const hexPeer: Record<string, Uint8Array> = { P1, P2, P3 };
 const add = (p: string, t: string): [string, string] => [p, t];
+/** The expectation as the file has it: `busy` only when it is true. */
+const shownDecision = ({ busy, ...d }: { allow: boolean; cached: boolean; busy: boolean }) => (busy ? { ...d, busy } : d);
 const call = (p: string, method: string, time = T1, args: Value[] = [], kind = 0) => ({ p, method, time, args, kind });
 const rev0 = async (name: string) => toHex((await inspectToken(tokens[name]!.token, rootA.rootId)).blocks[0]!.revocationId);
 
@@ -170,7 +177,7 @@ if (process.argv.includes("--scopes")) {
 				steps.push({ scope: { root: toHex(rootB.rootId), scope: st.scope } });
 			} else if ("method" in st) {
 				const d = authorize(az, { peer: hexPeer[st.p]!, method: st.method, kind: st.kind, args: st.args, now: new Date(st.time) });
-				steps.push({ call: { peer: st.p, method: st.method, kind: st.kind, args: toHex(encodeValue(st.args)), time: st.time }, expect: d });
+				steps.push({ call: { peer: st.p, method: st.method, kind: st.kind, args: toHex(encodeValue(st.args)), time: st.time }, expect: shownDecision(d) });
 			} else steps.push({ groups: { peer: st.peer, time: st.time }, expect: peerGroups(az, hexPeer[st.peer]!, new Date(st.time)) });
 		}
 		scen.push({ name: plan.name, profile: "classic", roots: [toHex(rootA.rootId), toHex(rootB.rootId)], scopes: [{ root: toHex(rootB.rootId), scope: narrow }], adminRemote: true, tokensPerPeer: 8, access, steps });
@@ -231,7 +238,7 @@ if (process.argv.includes("--unsigned")) {
 		const az = await createAuthorizer({ profile: "classic", node: NODE, roots: [rootA.rootId], access: parseAccess(ACCESS), limits: { timeMs: 1000, tokensPerPeer: 8 } });
 		const steps = plan.steps.map((st) => {
 			if (Array.isArray(st)) return { add: { peer: st[0], token: st[1] }, expect: addToken(az, hexPeer[st[0]]!, { token: u[st[1]]! }) };
-			if ("method" in st) return { call: { peer: st.p, method: st.method, kind: st.kind, args: toHex(encodeValue(st.args)), time: st.time }, expect: authorize(az, { peer: hexPeer[st.p]!, method: st.method, kind: st.kind, args: st.args, now: new Date(st.time) }) };
+			if ("method" in st) return { call: { peer: st.p, method: st.method, kind: st.kind, args: toHex(encodeValue(st.args)), time: st.time }, expect: shownDecision(authorize(az, { peer: hexPeer[st.p]!, method: st.method, kind: st.kind, args: st.args, now: new Date(st.time) })) };
 			return { groups: { peer: st.peer, time: st.time }, expect: peerGroups(az, hexPeer[st.peer]!, new Date(st.time)) };
 		});
 		scen.push({ name: plan.name, profile: "classic", roots: [toHex(rootA.rootId)], tokensPerPeer: 8, steps });
@@ -332,6 +339,39 @@ if (process.argv.includes("--groups")) {
 
 type Old = { tokens: Record<string, { token: string; seal?: string; root_pq_key?: string }>; scenarios: Array<{ name: string } & Record<string, unknown>> } & Record<string, unknown>;
 
+if (process.argv.includes("--busy")) {
+	const file = process.argv[2]!;
+	const old = JSON.parse(readFileSync(file, "utf8")) as Old;
+	// One check over 200^3 combinations, added by the holder: far more than any time limit.
+	const facts = Array.from({ length: 200 }, (_, i) => `a(${i});`).join("\n");
+	const slow = custom(rootA, `holder(hex:${toHex(P1)}); right("echo"); right("slow.only");`, [`${facts}\ncheck if a($x), a($y), a($z), $x + $y + $z === 9999;`]);
+	const bundles: Record<string, TokenBundle> = { slow: { token: slow }, basis: { token: fromHex(old.tokens["basis"]!.token) } };
+	const limits = { facts: 1000, iterations: 100, timeMs: 50 };
+	const name = "A check that takes too long: busy, not forbidden (HL1)";
+	const az = await createAuthorizer({ profile: "classic", node: NODE, roots: [rootA.rootId], access: parseAccess(ACCESS), limits: { ...limits, tokensPerPeer: 8 } });
+	const steps: Step[] = [];
+	for (const s of [add("P1", "slow"), call("P1", "echo"), call("P1", "slow.only"), add("P1", "basis"), call("P1", "echo"), call("P1", "echo"), call("P1", "slow.only")]) {
+		if (Array.isArray(s)) steps.push({ add: { peer: s[0]!, token: s[1]! }, expect: addToken(az, hexPeer[s[0]!]!, bundles[s[1]!]!) });
+		else steps.push({ call: { peer: s.p, method: s.method, kind: s.kind, args: toHex(encodeValue(s.args)), time: s.time }, expect: shownDecision(authorize(az, { peer: hexPeer[s.p]!, method: s.method, kind: s.kind, args: s.args, now: new Date(s.time) })) });
+	}
+	old.tokens["slow"] = { token: toHex(slow) };
+	const made = { name, profile: "classic", roots: [toHex(rootA.rootId)], tokensPerPeer: 8, limits, steps };
+	const at = old.scenarios.findIndex((x) => x.name === name);
+	if (at < 0) old.scenarios.push(made);
+	else old.scenarios[at] = made;
+	const mark = (scenario: string, busy: boolean | null) => {
+		for (const s of old.scenarios.find((x) => x.name === scenario)!["steps"] as Step[]) if ("call" in s) s.expect = { ...s.expect, busy };
+	};
+	mark("Time limit exceeded (no cache)", true);
+	mark("Precheck and expensive tokens", null); // biscuit-go counts the facts only after the whole rule
+	const comment = old["comment"] as string[];
+	const line = comment.findIndex((x) => x.startsWith("call: "));
+	comment[line] = "call: args as CBOR (hex); expects allow, cached (decision from the cache, 60 s, not with arg) and busy (429 instead of 403: a check took too long, 8.5; missing = false, null = depends on the library: too many facts or too long).";
+	writeFileSync(file, JSON.stringify(old, null, 2) + "\n");
+	console.log(`authorizer.json: ${steps.map((x) => ("expect" in x ? JSON.stringify(x.expect) : "")).join(" ")}`);
+	process.exit(0);
+}
+
 if (process.argv.includes("--extend-scope")) {
 	const file = process.argv[2]!;
 	const old = JSON.parse(readFileSync(file, "utf8")) as Old;
@@ -373,7 +413,7 @@ if (process.argv.includes("--extend-scope")) {
 			if (s.length === 2) steps.push({ add: { peer: s[0], token: s[1] }, expect: addToken(az, hexPeer[s[0]]!, extra[s[1]]!) });
 			else {
 				const d = authorize(az, { peer: hexPeer[s[0]]!, method: s[1], kind: 0, args: [], now: new Date(T1) });
-				steps.push({ call: { peer: s[0], method: s[1], kind: 0, args: toHex(encodeValue([])), time: T1 }, expect: d });
+				steps.push({ call: { peer: s[0], method: s[1], kind: 0, args: toHex(encodeValue([])), time: T1 }, expect: shownDecision(d) });
 			}
 		}
 		made.push({ name: plan.name, profile: "classic", roots: plan.roots, ...(plan.scopes.length ? { scopes: plan.scopes } : {}), tokensPerPeer: 8, access, steps });
@@ -405,7 +445,7 @@ if (process.argv.includes("--extend")) {
 	for (const [peerName, name] of [["P1", "pq_wrong_key"], ["P1", "pq_attenuated"]] as const) steps.push({ add: { peer: peerName, token: name }, expect: addToken(az, hexPeer[peerName]!, extra[name]!) });
 	for (const m of ["echo", "status"]) {
 		const d = authorize(az, { peer: P1, method: m, kind: 0, args: [], now: new Date(T1) });
-		steps.push({ call: { peer: "P1", method: m, kind: 0, args: toHex(encodeValue([])), time: T1 }, expect: d });
+		steps.push({ call: { peer: "P1", method: m, kind: 0, args: toHex(encodeValue([])), time: T1 }, expect: shownDecision(d) });
 	}
 	const name = "Profile pq: wrong key, attenuated copy";
 	old.scenarios = [...old.scenarios.filter((x) => x.name !== name), { name, profile: "pq", roots: [toHex(rootQ.rootId)], tokensPerPeer: 8, steps }];
@@ -497,7 +537,7 @@ for (const plan of plans) {
 			steps.push({ revoke: s.revoke });
 		} else {
 			const d = authorize(az, { peer: hexPeer[s.p]!, method: s.method, kind: s.kind, args: s.args, now: new Date(s.time) });
-			steps.push({ call: { peer: s.p, method: s.method, kind: s.kind, args: toHex(encodeValue(s.args)), time: s.time }, expect: d });
+			steps.push({ call: { peer: s.p, method: s.method, kind: s.kind, args: toHex(encodeValue(s.args)), time: s.time }, expect: shownDecision(d) });
 		}
 	}
 	scenarios.push({ name: plan.name, profile: plan.profile, roots: plan.roots.map((r) => toHex(r.rootId)), tokensPerPeer, ...(plan.limits ? { limits: plan.limits } : {}), ...(plan.access ? { access: plan.access } : {}), steps });
@@ -524,7 +564,7 @@ const out = {
 		"Authorizer (SPEC 8.3–8.5, 8.8, 8.11; PLANUNG 3.3).",
 		"scenarios: a fresh authorizer each with profile, roots, access, limits; steps in order.",
 		"add: result of addToken (ok, duplicate, precheck:…, root, seal, revoked, limit).",
-		"call: args as CBOR (hex); expects allow and cached (decision from the cache, 60 s, not with arg).",
+		"call: args as CBOR (hex); expects allow, cached (decision from the cache, 60 s, not with arg) and busy (429 instead of 403: a check took too long, 8.5; missing = false, null = depends on the library: too many facts or too long).",
 		"revoke: revocation IDs, which count as revoked afterwards.",
 		"limits of a scenario replace facts, iterations and timeMs of the file, access replaces access.",
 		"facts: facts of a call as Datalog text (8.3) or null if the method name is not allowed.",

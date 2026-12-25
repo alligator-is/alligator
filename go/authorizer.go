@@ -11,6 +11,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"maps"
 	"math"
 	"regexp"
 	"slices"
@@ -58,6 +59,10 @@ const (
 	DecisionCache = 60 * time.Second
 	// MaxDecisionCache: above this the cache is cleared.
 	MaxDecisionCache = 10_000
+	// BusyChecks: this many checks of a peer per BusyWindow may end because of time; then none
+	// starts until the window ends (9.2, PLANUNG HL2).
+	BusyChecks = 8
+	BusyWindow = time.Second
 	// MaxArgFacts: at most this many arguments become arg facts.
 	MaxArgFacts = 16
 	// MaxArgString: longest string that is taken over as an arg fact (bytes UTF-8).
@@ -163,6 +168,11 @@ type groupCacheEntry struct {
 	until   time.Time
 }
 
+type busyChecks struct {
+	from time.Time
+	n    int
+}
+
 type decisionEntry struct {
 	allow bool
 	until time.Time
@@ -189,6 +199,8 @@ type Authorizer struct {
 	cache      map[string]decisionEntry
 	// groupCache: groups per peer, 60 s like decisions (PLANUNG GZ5).
 	groupCache map[string]groupCacheEntry
+	// busy: checks per peer that ended because of time, in a window of BusyWindow (9.2, PLANUNG HL2).
+	busy map[string]busyChecks
 	// version counts the changes of roots, scopes, group rights and revocations: a TokenGrant from
 	// before is to be looked at again.
 	version uint64
@@ -223,7 +235,7 @@ func NewAuthorizer(o AuthorizerOptions) (*Authorizer, error) {
 		return nil, err
 	}
 	az := &Authorizer{profile: o.Profile, node: bytes.Clone(o.Node), local: local, strict: strict, adminRemote: o.AdminRemote, accessCode: AccessCode(o.Access), localFacts: len(o.Access), limits: DefaultAuthorizerLimits,
-		revoked: map[string]bool{}, peers: map[string][]*storedToken{}, cache: map[string]decisionEntry{}, groupCache: map[string]groupCacheEntry{}}
+		revoked: map[string]bool{}, peers: map[string][]*storedToken{}, cache: map[string]decisionEntry{}, groupCache: map[string]groupCacheEntry{}, busy: map[string]busyChecks{}}
 	if o.Limits != nil {
 		az.limits = *o.Limits
 	}
@@ -682,6 +694,9 @@ type CallFacts struct {
 type Decision struct {
 	Allow  bool
 	Cached bool
+	// Busy: not allowed only because a check ended for lack of time: 429 busy instead of 403
+	// (8.5, PLANUNG HL1).
+	Busy bool
 }
 
 var argBad = regexp.MustCompile("[\"\\\\\x00-\x1f\x7f]")
@@ -736,19 +751,39 @@ func CallFactsText(az *Authorizer, c CallFacts) (string, bool) {
 // callFactsMax: maximum facts of a call (peer, node, method, kind, time, arg).
 const callFactsMax = 5 + MaxArgFacts
 
-// run returns allow, deny or limit. limit (a run limit reached) is never
-// cached: whether facts, iterations or time take effect first depends on library and load.
+// run evaluates a token of peer and returns allow, deny, limit (too many facts or iterations) or
+// busy: it took too long, which says nothing about the right (8.5, PLANUNG HL1). limit and busy
+// are never cached: which limit takes effect first depends on library and load.
 // If the evaluation ends because of time, it is repeated once (9.2: wall-clock time under load).
+// The library reads the clock also within a rule; TS and Rust need a limit of steps for that.
 // extra: local facts besides access.datalog.
-func (az *Authorizer) run(t *storedToken, facts biscuit.ParsedBlock, local biscuit.ParsedAuthorizer, extra int) string {
+func (az *Authorizer) run(peer []byte, t *storedToken, facts biscuit.ParsedBlock, local biscuit.ParsedAuthorizer, extra int) string {
+	p, now := hex.EncodeToString(peer), time.Now()
+	w, ok := az.busy[p]
+	ok = ok && now.Sub(w.from) < BusyWindow
+	if ok && w.n >= BusyChecks {
+		return "busy"
+	}
 	o := az.runOnce(t, facts, local, extra)
+	if o == "time" {
+		o = az.runOnce(t, facts, local, extra)
+	}
 	if o != "time" {
 		return o
 	}
-	if o = az.runOnce(t, facts, local, extra); o == "time" {
-		return "limit"
+	if !ok {
+		w = busyChecks{from: now}
 	}
-	return o
+	w.n++
+	az.busy[p] = w
+	return "busy"
+}
+
+// SweepBusyChecks removes the counters of BusyChecks that limit nothing any more (13.3).
+func SweepBusyChecks(az *Authorizer, now time.Time) {
+	az.mu.Lock()
+	defer az.mu.Unlock()
+	maps.DeleteFunc(az.busy, func(_ string, w busyChecks) bool { return now.Sub(w.from) >= BusyWindow })
 }
 
 func (az *Authorizer) runOnce(t *storedToken, facts biscuit.ParsedBlock, local biscuit.ParsedAuthorizer, extra int) string {
@@ -784,14 +819,15 @@ func Authorize(az *Authorizer, c CallFacts) Decision {
 		return Decision{Allow: e.allow, Cached: true}
 	}
 	list := az.peers[p]
-	allow, limited := false, false
+	allow, limited, busy := false, false, false
 	for _, t := range list {
 		o := az.evaluate(t, c)
 		if o == "allow" {
 			allow = true
 			break
 		}
-		limited = limited || o == "limit"
+		limited = limited || o != "deny"
+		busy = busy || o == "busy"
 	}
 	// Do not cache: tokens with arg (8.5) and rejections due to a run limit.
 	if !slices.ContainsFunc(list, func(t *storedToken) bool { return t.usesArg }) && (allow || !limited) {
@@ -800,7 +836,7 @@ func Authorize(az *Authorizer, c CallFacts) Decision {
 		}
 		az.cache[key] = decisionEntry{allow, c.Now.Add(DecisionCache)}
 	}
-	return Decision{Allow: allow}
+	return Decision{Allow: allow, Busy: busy && !allow}
 }
 
 // PeerGroupsResult: groups a peer proves, and whether they came from the cache (PLANUNG GZ3–GZ5).
@@ -831,10 +867,10 @@ func PeerGroups(az *Authorizer, peer []byte, now time.Time, roots [][]byte) Peer
 				if len(groups) == 0 {
 					continue
 				}
-				switch az.run(t, facts, groupPolicy, 0) {
+				switch az.run(peer, t, facts, groupPolicy, 0) {
 				case "allow":
 					entries = append(entries, groupEntry{root: hex.EncodeToString(t.root.id), groups: groups})
-				case "limit":
+				case "limit", "busy":
 					limited = true
 				}
 			}
@@ -883,7 +919,7 @@ func HeldGroups(az *Authorizer, peer []byte, bundles []TokenBundle, now time.Tim
 		if len(groups) == 0 {
 			continue
 		}
-		if az.run(st, facts, groupPolicy, 0) == "allow" {
+		if az.run(peer, st, facts, groupPolicy, 0) == "allow" {
 			for _, g := range groups {
 				if !slices.Contains(out, g) {
 					out = append(out, g)

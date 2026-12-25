@@ -832,3 +832,8 @@ Phase 3b (Admin-API, Schritte in PLANUNG.md, Abschnitt 5b):
 - Schritte TX.1 bis TX.4 (2026-12-25): Der Einstieg und die Anleitungen stehen jetzt als Textseiten in `docs/`, auf Deutsch
   und Englisch, und lassen sich auf GitHub lesen. Ein Skript erzeugt sie aus den Quellen der Website; die CI meldet, wenn
   eine Seite nicht mehr dazu passt.
+- Schritt HL.1 (2026-12-25): Ist ein Knoten so ausgelastet, dass die Prüfung der Rechte zu lange dauert, sagt er jetzt
+  `429 busy` statt fälschlich „kein Recht“ (`403`); im Log steht das als eigene Art. Dabei gefunden und behoben: Wer ein
+  gültiges Token hatte, konnte es um eine sehr teure Bedingung ergänzen und damit einen Knoten in TypeScript oder Rust
+  für viele Sekunden anhalten. Jetzt endet die Prüfung in jeder Sprache nach wenigen Millisekunden, und jeder Peer bekommt
+  nur wenige davon pro Sekunde. Alte und neue Knoten verstehen sich. SPEC 0.150.

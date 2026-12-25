@@ -14,10 +14,12 @@ use crate::cbor::Value;
 use crate::config::{AccessFact, RootScope, access_code, is_right_name};
 use crate::identity::Profile;
 use crate::roots::{parse_root_id, root_id_from_seed, root_id_profile, verify_seal};
+use biscuit_auth::error::RunLimit;
 use biscuit_auth::{Algorithm, AuthorizerBuilder, AuthorizerLimits as BLimits, Biscuit, PublicKey};
 use blake2::{Blake2s256, Digest};
 use std::collections::{HashMap, HashSet};
-use std::time::Duration;
+use std::sync::Mutex;
+use std::time::{Duration, Instant};
 
 /// Policies from SPEC 8.5 (normative).
 pub const POLICIES: &str = "allow if peer($p), holder($p), method($m), right($m);
@@ -164,6 +166,8 @@ pub struct Authorizer {
     cache: HashMap<(Vec<u8>, String), (bool, i64)>,
     /// Groups per peer, 60 s like decisions (PLANUNG GZ5).
     group_cache: HashMap<Vec<u8>, (Vec<GroupEntry>, i64)>,
+    /// Checks per peer that ended because of time, in a window of `BUSY_WINDOW` (9.2, PLANUNG HL2).
+    busy: Mutex<HashMap<Vec<u8>, (Instant, u32)>>,
     /// See `authorizer_version`.
     version: u64,
 }
@@ -207,6 +211,7 @@ pub fn new_authorizer(
         peers: HashMap::new(),
         cache: HashMap::new(),
         group_cache: HashMap::new(),
+        busy: Mutex::new(HashMap::new()),
         version: 0,
     })
 }
@@ -591,6 +596,9 @@ pub struct CallFacts<'a> {
 pub struct Decision {
     pub allow: bool,
     pub cached: bool,
+    /// Not allowed only because a check ended for lack of time: `429` `busy` instead of `403`
+    /// (8.5, PLANUNG HL1).
+    pub busy: bool,
 }
 
 fn hex(b: &[u8]) -> String {
@@ -663,31 +671,66 @@ pub fn call_facts(az: &Authorizer, c: &CallFacts) -> Option<String> {
 enum Outcome {
     Allow,
     Deny,
-    /// A run limit was reached; never cached, because whether facts, iterations or time
-    /// hit first depends on library and load.
+    /// Too many facts or iterations. Like `Busy` never cached, because which limit hits first
+    /// depends on library and load.
     Limit,
+    /// It took too long, which says nothing about the right (8.5, PLANUNG HL1).
+    Busy,
 }
 
-/// If the evaluation ends because of time, it is retried once (9.2: wall-clock time under
-/// load).
+/// Steps (facts looked at) per ms of the time limit. The library reads the clock only between
+/// rules and checks, so a single join over many facts would run for minutes: the steps end it
+/// (9.2, PLANUNG HL10). They are meant to be a little more than a computer manages in the time.
+pub const STEPS_PER_MS: u64 = 10_000;
+/// This many checks of a peer per window may end because of time; then none starts until the
+/// window ends (9.2, PLANUNG HL2).
+pub const BUSY_CHECKS: u32 = 8;
+pub const BUSY_WINDOW: Duration = Duration::from_secs(1);
+
+/// Evaluates a token of `peer`. Ended because of time: once more, for the computer may have been
+/// busy (9.2: wall-clock time); ended because of its steps: not, the token is to blame.
 /// `extra`: local facts besides access.datalog.
-fn run(az: &Authorizer, t: &StoredToken, code: &str, extra: u64) -> Outcome {
-    match run_once(az, t, code, extra) {
-        Some(o) => o,
-        None => run_once(az, t, code, extra).unwrap_or(Outcome::Limit),
+fn run(az: &Authorizer, peer: &[u8], t: &StoredToken, code: &str, extra: u64) -> Outcome {
+    let now = Instant::now();
+    let open = |w: &&mut (Instant, u32)| now.duration_since(w.0) < BUSY_WINDOW;
+    let used = az
+        .busy
+        .lock()
+        .unwrap()
+        .get_mut(peer)
+        .filter(open)
+        .map(|w| w.1);
+    if used.is_some_and(|n| n >= BUSY_CHECKS) {
+        return Outcome::Busy;
     }
+    let o = run_once(az, t, code, extra).or_else(|| run_once(az, t, code, extra));
+    if let Some(o) = o.filter(|o| *o != Outcome::Busy) {
+        return o;
+    }
+    let mut busy = az.busy.lock().unwrap();
+    match busy.get_mut(peer).filter(open) {
+        Some(w) => w.1 += 1,
+        None => {
+            busy.insert(peer.to_vec(), (now, 1));
+        }
+    }
+    Outcome::Busy
 }
 
-/// `None`: time limit reached.
+/// Removes the counters of `BUSY_CHECKS` that limit nothing any more (13.3).
+pub fn sweep_busy_checks(az: &Authorizer, now: Instant) {
+    let mut busy = az.busy.lock().unwrap();
+    busy.retain(|_, w| now.duration_since(w.0) < BUSY_WINDOW);
+}
+
+/// `None`: time limit reached; `Busy`: too many steps.
 fn run_once(az: &Authorizer, t: &StoredToken, code: &str, extra: u64) -> Option<Outcome> {
     let limits = BLimits {
         // max_facts counts all facts of the world; but the limit applies to those from the token (9.2).
         max_facts: az.limits.facts + az.local_facts + extra + 5 + MAX_ARG_FACTS as u64,
         max_iterations: az.limits.iterations,
         max_time: Duration::from_millis(az.limits.time_ms),
-        // Unlimited: biscuit-go does not know this limit, and just 300 facts in the token or 2000
-        // in access.datalog exceed the default of 1000 (9.2).
-        max_steps: u64::MAX,
+        max_steps: az.limits.time_ms.saturating_mul(STEPS_PER_MS),
     };
     match AuthorizerBuilder::new()
         .set_limits(limits)
@@ -696,7 +739,8 @@ fn run_once(az: &Authorizer, t: &StoredToken, code: &str, extra: u64) -> Option<
         .and_then(|mut a| a.authorize())
     {
         Ok(_) => Some(Outcome::Allow),
-        Err(biscuit_auth::error::Token::RunLimit(biscuit_auth::error::RunLimit::Timeout)) => None,
+        Err(biscuit_auth::error::Token::RunLimit(RunLimit::Timeout)) => None,
+        Err(biscuit_auth::error::Token::RunLimit(RunLimit::TooManySteps)) => Some(Outcome::Busy),
         Err(biscuit_auth::error::Token::RunLimit(_)) => Some(Outcome::Limit),
         Err(_) => Some(Outcome::Deny),
     }
@@ -722,7 +766,13 @@ fn evaluate(az: &Authorizer, t: &StoredToken, c: &CallFacts) -> Outcome {
         None if takeover => STRICT_POLICIES,
         None => POLICIES,
     };
-    run(az, t, &format!("{facts}\n{}\n{policies}", az.local), 0)
+    run(
+        az,
+        c.peer,
+        t,
+        &format!("{facts}\n{}\n{policies}", az.local),
+        0,
+    )
 }
 
 /// Decides a call (8.5). Without a token nothing is allowed.
@@ -734,10 +784,11 @@ pub fn authorize(az: &mut Authorizer, c: &CallFacts) -> Decision {
         return Decision {
             allow,
             cached: true,
+            busy: false,
         };
     }
     let list = az.peers.get(c.peer).map(Vec::as_slice).unwrap_or(&[]);
-    let (mut allow, mut limited) = (false, false);
+    let (mut allow, mut limited, mut busy) = (false, false, false);
     for t in list {
         match evaluate(az, t, c) {
             Outcome::Allow => {
@@ -745,6 +796,7 @@ pub fn authorize(az: &mut Authorizer, c: &CallFacts) -> Decision {
                 break;
             }
             Outcome::Limit => limited = true,
+            Outcome::Busy => (limited, busy) = (true, true),
             Outcome::Deny => {}
         }
     }
@@ -758,6 +810,7 @@ pub fn authorize(az: &mut Authorizer, c: &CallFacts) -> Decision {
     Decision {
         allow,
         cached: false,
+        busy: busy && !allow,
     }
 }
 
@@ -795,9 +848,9 @@ pub fn peer_groups(
                 if groups.is_empty() {
                     continue;
                 }
-                match run(az, t, &code, 0) {
+                match run(az, peer, t, &code, 0) {
                     Outcome::Allow => entries.push((t.root.clone(), groups)),
-                    Outcome::Limit => limited = true,
+                    Outcome::Limit | Outcome::Busy => limited = true,
                     Outcome::Deny => {}
                 }
             }
@@ -839,7 +892,7 @@ pub fn held_groups(az: &Authorizer, peer: &[u8], bundles: &[TokenBundle], now: i
             continue;
         };
         let groups = scoped_groups(az, &t);
-        if !groups.is_empty() && run(az, &t, &code, 0) == Outcome::Allow {
+        if !groups.is_empty() && run(az, peer, &t, &code, 0) == Outcome::Allow {
             out.extend(groups);
         }
     }

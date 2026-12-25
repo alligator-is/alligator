@@ -268,13 +268,40 @@ func TokenRefsOf(bundles []TokenBundle) [][]byte {
 
 // ---- Call layer (SPEC 8.5, 8.7, 8.10) ----
 
-// allowed: may the peer call this application method? Without access: yes.
-func allowed(c *RPCConn, m ServiceMethod, args []any) bool {
+// right of a peer to a method; rightBusy when the check ended for lack of time (8.5, PLANUNG HL1).
+type right int
+
+const (
+	rightDeny right = iota
+	rightAllow
+	rightBusy
+)
+
+// busyText of 429 for rightBusy (8.5). Nothing has run, so the caller may always try again.
+const busyText = "busy"
+
+// rightTo: may the peer call this application method? Without access: yes.
+func rightTo(c *RPCConn, m ServiceMethod, args []any) right {
 	a := c.cfg.Access
 	if a == nil {
-		return true
+		return rightAllow
 	}
-	return Authorize(a.Authorizer, CallFacts{Peer: []byte(c.Peer), Method: m.Name, Kind: int(m.Kind), Args: args, Now: time.Now()}).Allow
+	switch d := Authorize(a.Authorizer, CallFacts{Peer: []byte(c.Peer), Method: m.Name, Kind: int(m.Kind), Args: args, Now: time.Now()}); {
+	case d.Allow:
+		return rightAllow
+	case d.Busy:
+		return rightBusy
+	}
+	return rightDeny
+}
+
+// auditRefused logs a method that was not allowed (9.3).
+func auditRefused(c *RPCConn, r right, method string) {
+	if r == rightBusy {
+		auditConn(c, "busy", method)
+		return
+	}
+	auditConn(c, "forbidden", method)
 }
 
 // startAccess counts the peer, loads the tokens from the HELLO and starts the deadline.

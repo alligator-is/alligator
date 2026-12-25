@@ -106,8 +106,9 @@ pub fn audit_entry_value(e: &AuditEntry) -> Value {
     ])
 }
 
-const KINDS: [&str; 8] = [
+const KINDS: [&str; 9] = [
     "forbidden",
+    "busy",
     "token",
     "conn",
     "rejected",

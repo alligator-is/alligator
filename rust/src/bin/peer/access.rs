@@ -81,8 +81,9 @@ pub(crate) async fn access_client(
     close_rpc(&c0);
     // 2. token in HELLO: echo allowed, callback 403
     let c1 = open(token_refs_of(std::slice::from_ref(&tok)), vec![tok.clone()]).await;
-    if invoke_name(&c1, "echo", vec![text("hi")]).await != Ok(text("hi")) {
-        fail("echo");
+    let echo = invoke_name(&c1, "echo", vec![text("hi")]).await;
+    if echo != Ok(text("hi")) {
+        fail(&format!("echo: {echo:?}"));
     }
     if code(invoke_name(&c1, "callback", vec![text("x")]).await) != CODE_FORBIDDEN {
         fail("callback not 403");

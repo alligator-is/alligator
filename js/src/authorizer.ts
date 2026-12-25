@@ -12,6 +12,7 @@ import { blake2s } from "@noble/hashes/blake2.js";
 import { type BiscuitLib, loadBiscuit, tokenGroups, tokenHolders, tokenPrecheck, tokenSymbols } from "./biscuit.ts";
 import { equalBytes, toHex } from "./bytes.ts";
 import type { Value } from "./cbor.ts";
+import { monotonicNow } from "./clock.ts";
 import type { AccessFact, RootScope } from "./config.ts";
 import { accessCode } from "./config.ts";
 import { isAlligatorError } from "./errors.ts";
@@ -146,6 +147,8 @@ export type Authorizer = {
 	cache: Map<string, { allow: boolean; until: number }>;
 	/** Groups per peer, 60 s like decisions (PLANUNG GZ5). */
 	groupCache: Map<string, { entries: GroupEntry[]; until: number }>;
+	/** Checks per peer that ended because of time, in a window of `BUSY_WINDOW_MS` (9.2, PLANUNG HL2). */
+	busy: Map<string, { from: number; n: number }>;
 	/** `adminRemote` from node.json: methods under takeover protection over the network (11.1). */
 	adminRemote: boolean;
 	/** Counts the changes of roots, scopes, group rights and revocations: a `TokenGrant` from before is to be looked at again. */
@@ -192,6 +195,7 @@ export async function createAuthorizer(o: AuthorizerOptions): Promise<Authorizer
 		peers: new Map(),
 		cache: new Map(),
 		groupCache: new Map(),
+		busy: new Map(),
 		adminRemote: o.adminRemote ?? false,
 		version: 0,
 	};
@@ -208,7 +212,7 @@ function warmUp(az: Authorizer): void {
 	builder.addCode(`holder(hex:00); right("probe"); right_prefix("probe."); group("probe"); check if time($t), $t < 2100-01-01T00:00:00Z;`);
 	const t = builder.build(key);
 	const code = (m: string) => `peer(hex:00);\nnode(hex:00);\nmethod("${m}");\nkind(0);\ntime(2000-01-01T00:00:00Z);\narg(0, "probe");\n${az.local}\n${POLICIES}`;
-	for (const m of ["probe", "probe.x", "other", "probe"]) run(az, t, code(m), 0, 1_000_000);
+	for (const m of ["probe", "probe.x", "other", "probe"]) runOnce(az, t, code(m), 0, 1000);
 }
 
 /**
@@ -440,7 +444,12 @@ export function peerTokenCount(az: Authorizer, peer: Uint8Array): number {
 export type CallFacts = { peer: Uint8Array; method: string; kind: number; args?: Value[]; now: Date };
 
 /** Result of `authorize`: whether the call is allowed and whether the decision came from the cache. */
-export type Decision = { allow: boolean; cached: boolean };
+export type Decision = {
+	allow: boolean;
+	cached: boolean;
+	/** Not allowed only because a check ended for lack of time: `429` `busy` instead of `403` (8.5, PLANUNG HL1). */
+	busy: boolean;
+};
 
 const utf8 = new TextEncoder();
 
@@ -475,32 +484,52 @@ export function callFacts(az: Authorizer, c: CallFacts): string | undefined {
 }
 
 /**
- * Result of an evaluation. `limit` (a run limit reached) is never cached: whether facts,
- * iterations or time hit first depends on library and load.
+ * Result of an evaluation. `limit`: too many facts or iterations; `busy`: it took too long, which
+ * says nothing about the right (8.5, PLANUNG HL1). Neither is cached: which limit hits first
+ * depends on library and load.
  */
-type Outcome = "allow" | "deny" | "limit";
+type Outcome = "allow" | "deny" | "limit" | "busy";
 
 /** Maximum facts of a call: peer, node, method, kind, time and the `arg` facts. */
 const CALL_FACTS = 5 + MAX_ARG_FACTS;
 
 /**
- * Like runOnce; if evaluation ends due to time, retry once (9.2: wall-clock time under load).
+ * Steps (facts looked at) per ms of the time limit. The library reads the clock only between
+ * rules and checks, so a single join over many facts would run for minutes: the steps end it
+ * (9.2, PLANUNG HL10). They are meant to be a little more than a computer manages in the time.
+ */
+export const STEPS_PER_MS = 10_000;
+/** This many checks of a peer per window may end because of time; then none starts until the window ends (9.2, PLANUNG HL2). */
+export const BUSY_CHECKS = 8;
+export const BUSY_WINDOW_MS = 1000;
+
+/**
+ * Evaluates a token of the peer `p` (hex). Ended because of time: once more, for the computer may
+ * have been busy (9.2: wall-clock time); ended because of its steps: not, the token is to blame.
  * `extra`: local facts besides access.datalog.
  */
-function run(az: Authorizer, biscuit: unknown, code: string, extra = 0, timeMicro = az.limits.timeMs * 1000): Outcome {
-	const o = runOnce(az, biscuit, code, extra, timeMicro);
-	if (o !== "time") return o;
-	const again = runOnce(az, biscuit, code, extra, timeMicro);
-	return again === "time" ? "limit" : again;
+function run(az: Authorizer, p: string, biscuit: unknown, code: string, extra = 0): Outcome {
+	const w = az.busy.get(p);
+	const now = monotonicNow();
+	if (w && w.n >= BUSY_CHECKS && now - w.from < BUSY_WINDOW_MS) return "busy";
+	let o = runOnce(az, biscuit, code, extra, az.limits.timeMs);
+	if (o === "time") o = runOnce(az, biscuit, code, extra, az.limits.timeMs);
+	if (o !== "time" && o !== "steps") return o;
+	if (w && now - w.from < BUSY_WINDOW_MS) w.n++;
+	else az.busy.set(p, { from: now, n: 1 });
+	return "busy";
 }
 
-function runOnce(az: Authorizer, biscuit: unknown, code: string, extra: number, timeMicro: number): Outcome | "time" {
+/** Removes the counters of `BUSY_CHECKS` that limit nothing any more (13.3). */
+export function sweepBusyChecks(az: Authorizer, now = monotonicNow()): void {
+	for (const [p, w] of az.busy) if (now - w.from >= BUSY_WINDOW_MS) az.busy.delete(p);
+}
+
+function runOnce(az: Authorizer, biscuit: unknown, code: string, extra: number, timeMs: number): "allow" | "deny" | "limit" | "time" | "steps" {
 	const ab = new az.b.AuthorizerBuilder();
-	// max_steps (biscuit-auth only) is unlimited: biscuit-go does not know the limit, and already
-	// 300 facts in the token or 2000 in access.datalog exceed the default value 1000 (9.2).
 	// max_facts counts all facts of the world; the limit however applies to those from the token (9.2).
 	const maxFacts = az.limits.facts + az.localFacts + extra + CALL_FACTS;
-	ab.setLimits({ max_facts: maxFacts, max_iterations: az.limits.iterations, max_time_micro: timeMicro, max_steps: Number.MAX_SAFE_INTEGER });
+	ab.setLimits({ max_facts: maxFacts, max_iterations: az.limits.iterations, max_time_micro: timeMs * 1000, max_steps: timeMs * STEPS_PER_MS });
 	ab.addCode(code);
 	try {
 		ab.buildAuthenticated(biscuit).authorize();
@@ -508,7 +537,7 @@ function runOnce(az: Authorizer, biscuit: unknown, code: string, extra: number, 
 	} catch (e) {
 		const err = e as { type?: string; value?: { type?: string } } | undefined;
 		if (err?.type !== "run_limit") return "deny";
-		return err.value?.type === "timeout" ? "time" : "limit";
+		return err.value?.type === "timeout" ? "time" : err.value?.type === "too_many_steps" ? "steps" : "limit";
 	}
 }
 
@@ -526,7 +555,7 @@ function evaluate(az: Authorizer, t: StoredToken, c: CallFacts): Outcome {
 		if (!r.direct && !r.groups) return "deny";
 		policies = r.direct && r.groups ? root.policies!.both : r.direct ? root.policies!.direct : root.policies!.groups;
 	}
-	return run(az, t.biscuit, `${facts}\n${az.local}\n${policies}`);
+	return run(az, toHex(c.peer), t.biscuit, `${facts}\n${az.local}\n${policies}`);
 }
 
 /** Decides a call (8.5). Without a token nothing is allowed (local transport: caller). */
@@ -535,24 +564,26 @@ export function authorize(az: Authorizer, c: CallFacts): Decision {
 	const key = `${p}/${c.method}`;
 	const now = c.now.getTime();
 	const hit = az.cache.get(key);
-	if (hit && now < hit.until) return { allow: hit.allow, cached: true };
+	if (hit && now < hit.until) return { allow: hit.allow, cached: true, busy: false };
 	const list = az.peers.get(p) ?? [];
 	let allow = false;
 	let limited = false;
+	let busy = false;
 	for (const t of list) {
 		const o = evaluate(az, t, c);
 		if (o === "allow") {
 			allow = true;
 			break;
 		}
-		if (o === "limit") limited = true;
+		if (o === "busy") busy = true;
+		if (o !== "deny") limited = true;
 	}
 	// Do not cache: tokens with `arg` (8.5) and denials due to a run limit.
 	if (!list.some((t) => t.usesArg) && (allow || !limited)) {
 		if (az.cache.size >= MAX_CACHE) az.cache.clear();
 		az.cache.set(key, { allow, until: now + DECISION_CACHE_MS });
 	}
-	return { allow, cached: false };
+	return { allow, cached: false, busy: busy && !allow };
 }
 
 /**
@@ -617,9 +648,9 @@ export function peerGroups(az: Authorizer, peer: Uint8Array, now: Date, roots?: 
 		for (const st of az.peers.get(p) ?? []) {
 			const groups = scopedGroups(az, st);
 			if (!groups.length) continue;
-			const o = run(az, st.biscuit, code);
+			const o = run(az, p, st.biscuit, code);
 			if (o === "allow") entries.push({ root: toHex(st.root), groups });
-			if (o === "limit") limited = true;
+			else if (o !== "deny") limited = true;
 		}
 		if (!limited) {
 			if (az.groupCache.size >= MAX_CACHE) az.groupCache.clear();
@@ -644,7 +675,7 @@ export function heldGroups(az: Authorizer, peer: Uint8Array, bundles: TokenBundl
 		const st = verifyToken(az, peer, b, []);
 		if (typeof st === "string") continue;
 		const groups = scopedGroups(az, st);
-		if (groups.length && run(az, st.biscuit, code) === "allow") for (const g of groups) out.add(g);
+		if (groups.length && run(az, toHex(peer), st.biscuit, code) === "allow") for (const g of groups) out.add(g);
 	}
 	return [...out].sort();
 }

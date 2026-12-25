@@ -192,6 +192,14 @@
 			"ip": null,
 			"detail": "contacts.search",
 			"cbor": "851b000001a2ce8bd4076463616c6c506f7fba74e6c7769ebe5a7fa226767f4ff66f636f6e74616374732e736561726368"
+		},
+		{
+			"time": 1798761600008,
+			"kind": "busy",
+			"peer": "a416049bf7e02b8e27a1c3a062906d72",
+			"ip": null,
+			"detail": "contacts.search",
+			"cbor": "851b000001a2ce8bd408646275737950a416049bf7e02b8e27a1c3a062906d72f66f636f6e74616374732e736561726368"
 		}
 	],
 	"log": {

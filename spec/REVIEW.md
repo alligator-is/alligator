@@ -5,7 +5,7 @@ answer to a single question below already helps.
 
 Alligator is a peer-to-peer RPC protocol: nodes offer methods, tokens decide who may call what.
 It exists three times, in TypeScript, Go and Rust, without shared native code. State of this page:
-draft 0.149, December 2026.
+draft 0.150, December 2026.
 
 The specification is [SPEC.md](SPEC.md) (German, it applies). The English translation
 [SPEC.en.md](SPEC.en.md) is from draft 0.111. In sections 4, 8 and 9.1 the cryptography has not
@@ -22,6 +22,7 @@ token check refuses repeated fields (8.2).
 | Knows the address but not the `appKey` | the first message fails, always the same way and without an answer | 4 |
 | Takes part without rights | closed mode, limits on everything a stranger can cause | 8.10, 9.2 |
 | Stole a token | a token is bound to the peer ID of its holder | 8.5 |
+| Wants to block a node with an expensive token | time and steps of a check are limited, also within one rule, and so is their number per peer | 8.5, 9.2 |
 | Has rights and wants more | tokens can only be narrowed; the scope of a root is checked in code | 8.6, 8.12 |
 
 **What it does not protect:**

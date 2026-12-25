@@ -19,8 +19,8 @@ use crate::rpc::{
     close_rpc, own_id, rpc_closed, send_all, send_frame, step_done, step_entry, step_locked,
 };
 use crate::rpc_access::{
-    allowed, audit_call, audit_conn, guest_from, invite_answer, load_allowed, lookup_handler,
-    present_answer, revocations_answer, token_answer,
+    Right, audit_call, audit_conn, guest_from, invite_answer, lookup_handler, present_answer,
+    refuse_right, revocations_answer, right_to, right_to_load, token_answer,
 };
 use crate::rpc_service::{
     Call, CallError, Handler, Input, Output, call_error, handler, handler_kind, sendable_code,
@@ -306,23 +306,21 @@ pub(crate) fn handle_call(
     {
         return refused(CODE_BAD_REQUEST, None); // CALL to kind 4: 400 (SPEC 6.2)
     }
-    let permitted = || {
-        if crate::load::is_load_method(&name) {
-            load_allowed(c, &name, handler_kind(&h))
-        } else if crate::invites::is_free_method(&name) {
-            true // every admitted peer (12.2, EL17)
-        } else {
-            allowed(c, &name, handler_kind(&h), &args)
-        }
+    let right = if method < FIRST_APP_METHOD_ID || crate::invites::is_free_method(&name) {
+        Right::Allow // free methods: every admitted peer (12.2, EL17)
+    } else if crate::load::is_load_method(&name) {
+        right_to_load(c, &name, handler_kind(&h))
+    } else {
+        right_to(c, &name, handler_kind(&h), &args)
     };
     // with the right it is no guest
-    let guest = if method < FIRST_APP_METHOD_ID || permitted() {
-        None
-    } else if let Some(from) = guest_from(c, method) {
-        Some(from)
-    } else {
-        audit_conn(c, "forbidden", &name);
-        return refused(CODE_FORBIDDEN, None); // SPEC 8.5
+    let guest = match (right, guest_from(c, method)) {
+        (Right::Allow, _) => None,
+        (Right::Deny, Some(from)) => Some(from),
+        _ => {
+            let e = refuse_right(c, right, &name); // SPEC 8.5
+            return refused(e.code, e.message);
+        }
     };
     // Arguments against the schema from $describe (7.2, 9.3), only after the authorization
     let (args, bad) = check_args(c, method, args);
@@ -524,9 +522,12 @@ fn handle_notify(c: &RpcConn, method: u64, args: Vec<Value>) {
         }
     }
     // node.nat.* without a right also as NOTIFY (12.2, 12.4; finding in 4b.6)
-    if !crate::invites::is_free_method(&name) && !allowed(c, &name, KIND_NOTIFY, &args) {
-        audit_conn(c, "forbidden", &name); // drop silently, but log (8.5, 9.3)
-        return;
+    if !crate::invites::is_free_method(&name) {
+        let right = right_to(c, &name, KIND_NOTIFY, &args);
+        if right != Right::Allow {
+            refuse_right(c, right, &name); // drop silently, but log (8.5, 9.3)
+            return;
+        }
     }
     let (args, bad) = check_args(c, method, args);
     if bad.is_some() {

@@ -15,6 +15,9 @@
  * - Scope per root (PLANUNG BR9): the caller also trusts the foreign root, but with a scope
  *   (`--scoped-root <hex>=zone:us`): its zone:ch does not count, answers only from ts and go;
  *   with the scope `zone:ch` the fourth provider answers too.
+ * - A check of the rights that takes too long (PLANUNG HL.1, SPEC 8.5): a caller in each language
+ *   calls a node in each language with the token `slow` of `vectors/authorizer.json`, whose check
+ *   would run for seconds: every node answers `429` `busy` in time, never `403`.
  *
  *   node interop/balance.ts               (builds the peers first)
  *   node interop/balance.ts --no-build    (from interop/run.ts, which built them)
@@ -22,6 +25,7 @@
  * Everything listens only on 127.0.0.1.
  */
 import { spawn, spawnSync, type ChildProcess } from "node:child_process";
+import { readFileSync } from "node:fs";
 import { createServer, type AddressInfo } from "node:net";
 import { createInterface } from "node:readline";
 import { fileURLToPath } from "node:url";
@@ -76,9 +80,11 @@ async function deadPort(): Promise<number> {
 	return port;
 }
 
-function runCaller(lang: Lang, list: string, extra: string[] = []): Promise<{ code: number | null; out: string }> {
+const runCaller = (lang: Lang, list: string, extra: string[] = []) => runPeer(lang, ["--balance", list, "--calls", "9", ...extra]);
+
+function runPeer(lang: Lang, args: string[]): Promise<{ code: number | null; out: string }> {
 	const [cmd, base] = PEERS[lang];
-	const child = spawn(cmd, [...base, "--balance", list, "--calls", "9", "--seed", seedOf(1), ...COMMON, ...extra]);
+	const child = spawn(cmd, [...base, "--seed", seedOf(1), ...COMMON, ...args]);
 	let out = "";
 	child.stdout.on("data", (d) => (out += d));
 	child.stderr.on("data", (d) => (out += d));
@@ -93,7 +99,7 @@ function runCaller(lang: Lang, list: string, extra: string[] = []): Promise<{ co
 
 function stop(child: ChildProcess): Promise<void> {
 	return new Promise((resolve) => {
-		if (child.exitCode !== null) return resolve();
+		if (child.exitCode !== null || child.signalCode !== null) return resolve();
 		child.once("exit", () => resolve());
 		child.kill();
 	});
@@ -169,6 +175,25 @@ try {
 	}
 	console.log(sfailed === 0 ? `Scope per root: all ${langs.length} callers passed (foreign zone:ch only with zone:ch in its scope)` : `Scope per root: ${sfailed} errors`);
 	failed += sfailed;
+
+	// A check that takes too long (HL.1): 429 busy, never 403
+	let bfailed = 0;
+	const vectors = JSON.parse(readFileSync(new URL("../spec/vectors/authorizer.json", import.meta.url), "utf8")) as { tokens: Record<string, { token: string }> };
+	console.log("\nCheck that takes too long (HL.1): node, caller, result");
+	for (const lang of langs) {
+		const p = await startProvider(lang, 0x05, ["--root", toHex(trusted.rootId), "--admission-ms", "300"]);
+		providers.push(p);
+		for (const caller of langs) {
+			const from = performance.now();
+			const r = await runPeer(caller, ["--connect", p.addr, "--remote", p.peer, "--token", vectors.tokens["slow"]!.token]);
+			const ok = r.code !== 0 && /429\b.*busy/s.test(r.out) && !r.out.includes("403") && performance.now() - from < 10_000;
+			if (!ok) bfailed++;
+			console.log(`${lang.padEnd(6)}${caller.padEnd(6)}${ok ? "ok" : `ERROR ✗  ${r.out}`}`);
+		}
+		await stop(p.child);
+	}
+	console.log(bfailed === 0 ? `Check that takes too long: all ${langs.length * langs.length} pairs passed (429 busy, not 403)` : `Check that takes too long: ${bfailed} errors`);
+	failed += bfailed;
 } finally {
 	await Promise.all(providers.map((p) => stop(p.child)));
 }

@@ -183,32 +183,33 @@ func LoadMethods(m *LoadMeter) []ServiceMethod {
 	}
 }
 
-// loadAllowed: may the peer call node.load.* (12.5, PLANUNG L10)? With its own right, or when it may
+// rightToLoad: may the peer call node.load.* (12.5, PLANUNG L10)? With its own right, or when it may
 // call at least one application method of the node (not admin.*, not node.*), checked with
 // empty arguments.
-func loadAllowed(c *RPCConn, m ServiceMethod) bool {
-	if allowed(c, m, []any{}) {
-		return true
-	}
+func rightToLoad(c *RPCConn, m ServiceMethod) right {
+	r := rightTo(c, m, []any{})
 	for _, h := range c.svc.handlers {
+		if r == rightAllow {
+			break
+		}
 		if h.ID < FirstAppMethodID || strings.HasPrefix(h.Name, "admin.") || strings.HasPrefix(h.Name, "node.") {
 			continue
 		}
-		if allowed(c, h, []any{}) {
-			return true
+		if x := rightTo(c, h, []any{}); x != rightDeny {
+			r = x
 		}
 	}
-	return false
+	return r
 }
 
 // permitted: the right rule of a method (8.5); load methods have their own (PLANUNG L10),
 // node.nat.* is open to every admitted peer (12.2).
-func permitted(c *RPCConn, m ServiceMethod, args []any) bool {
+func permitted(c *RPCConn, m ServiceMethod, args []any) right {
 	switch {
 	case IsLoadMethod(m.Name):
-		return loadAllowed(c, m)
+		return rightToLoad(c, m)
 	case IsFreeMethod(m.Name):
-		return true
+		return rightAllow
 	}
-	return allowed(c, m, args)
+	return rightTo(c, m, args)
 }

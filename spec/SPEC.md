@@ -1,4 +1,4 @@
-# Alligator v2 – Protokoll-Spezifikation (Entwurf 0.149)
+# Alligator v2 – Protokoll-Spezifikation (Entwurf 0.150)
 
 Ziel: verschlüsseltes Peer-to-Peer-RPC mit **minimalem Traffic**, nativ implementierbar in
 Rust, Go und JS/TS ohne FFI. Nachfolger von Alligator 1.x (secret-handshake +
@@ -1795,7 +1795,7 @@ ERROR [4,5,499]          ──────────▶
 | 403  | keine Berechtigung                        |
 | 404  | unbekannte Methode                        |
 | 421  | nicht angenommen: Der Aufgerufene hat auf dieser Verbindung schon `$goaway` gesagt (6.6). Der Handler lief nicht; der Aufruf darf auf einer anderen Verbindung oder bei einem anderen Anbieter wiederholt werden, auch wenn er nicht idempotent ist. Auch lokal für neue eigene Aufrufe nach einem `$goaway` (seit 0.111), auch wenn die Verbindung inzwischen zu ist (seit 0.135) |
-| 429  | zu viele offene Aufrufe (Abschnitt 6.5)   |
+| 429  | jetzt nicht: zu viele offene Aufrufe (Abschnitt 6.5) oder eine andere Grenze (9.2). Mit dem Text `busy`: Die Prüfung der Rechte hat zu lange gedauert (8.5, seit 0.150). Der Handler lief nicht, der Aufruf darf wiederholt werden |
 | 499  | vom Aufrufer abgebrochen                  |
 | 500  | Fehler im Handler                         |
 | 503  | Ziel nicht erreichbar (Relay, Abschnitt 12.3) |
@@ -1973,7 +1973,7 @@ eines Dienstes ab, und ein Aufruf einer solchen ID ohne definierte Methode gibt 
   beantwortet. Den **eigenen** Record bekommt jeder Peer, der den Knoten aufrufen darf
   (im geschlossenen Modus erst nach der Zulassung); fremde Records nur mit dem Recht
   `$lookup` (`right("$lookup")` oder ein passendes `right_prefix`, 8.3; sonst `ERROR 403`
-  und ein Eintrag `forbidden` im Audit-Log). Der
+  und ein Eintrag `forbidden` im Audit-Log, zu lange geprüft wie in 8.5). Der
   Knoten antwortet mit dem gespeicherten Record (2). Hat er keinen und ist der gesuchte
   Peer direkt mit ihm verbunden, fragt er diesen nach dessen eigenem Record, übernimmt
   ihn und gibt ihn weiter (**ein Hop**, nie weiter). Dafür kommen nur Verbindungen in
@@ -2347,6 +2347,11 @@ deny if true;
   wertet sie dann mit eigenen Policies aus (8.12).
 - Ein nicht erlaubter `CALL` wird mit `ERROR 403` beantwortet, ein nicht erlaubter
   `NOTIFY` still verworfen.
+- **Zu lange geprüft** (seit 0.150): Erlaubt kein Token den Aufruf und endete die Prüfung mindestens eines
+  Tokens, weil sie zu lange dauerte (9.2), wird ein `CALL` mit `ERROR 429` und dem Text `busy` beantwortet statt mit
+  `403`: Ob das Recht fehlt, weiß der Knoten dann nicht. Ausgeführt wurde nichts, der Aufrufer darf es also
+  immer noch einmal versuchen, ein Verteiler auch bei einem anderen Anbieter (12.5). Ein `NOTIFY` wird auch dann
+  still verworfen. Zu viele Facts oder Iterationen geben weiter `403`, denn sie hängen nicht von der Last ab.
 - Tokens sind an den Peer gebunden, nicht an eine Verbindung: Die Tokens aller
   Verbindungen eines Peers gelten zusammen (höchstens 8, 9.2). Sie fallen weg, wenn
   die letzte Verbindung des Peers geschlossen ist (im Token-Cache aus 8.7 bleiben sie).
@@ -2363,8 +2368,8 @@ deny if true;
     60 s lang.
 - Ein neues Token (HELLO, `$present`) leert den Cache für den Peer, ein neuer Widerruf
   den ganzen Cache. Der Cache hat eine feste Obergrenze (10 000 Einträge).
-- Die Auswertung MUSS begrenzt sein (Abschnitt 9.2: Blöcke, Facts, Iterationen, Zeit).
-  Erreicht die Auswertung eines Tokens eine Grenze, gewährt es für diesen Aufruf keine
+- Die Auswertung MUSS begrenzt sein (Abschnitt 9.2: Blöcke, Facts, Iterationen, Zeit), auch innerhalb einer
+  einzigen Regel. Erreicht die Auswertung eines Tokens eine Grenze, gewährt es für diesen Aufruf keine
   Rechte.
 
 **Roots mit Bereich**: 8.12.
@@ -2809,7 +2814,9 @@ Jeder Knoten MUSS die folgenden Ressourcen begrenzen. Die Werte sind Empfehlunge
 | Tokens pro Peer | 8 | weitere ignorieren |
 | Größe eines Tokens | 4 KB | Token ignorieren |
 | Blöcke pro Token | 8 | Token ignorieren |
-| Datalog-Auswertung | 1000 Facts aus den Tokens, 100 Iterationen, 5 ms (immer ausdrücklich setzen, die Standardwerte der Bibliotheken unterscheiden sich) | Token gewährt für diesen Aufruf keine Rechte; nicht zwischenspeichern (8.5). Die Zeit ist Wanduhr-Zeit und reicht unter Last nicht immer: Endet die Auswertung wegen der Zeit, SOLL der Knoten sie einmal wiederholen, bevor er ablehnt |
+| Datalog-Auswertung | 1000 Facts aus den Tokens, 100 Iterationen, 5 ms (immer ausdrücklich setzen, die Standardwerte der Bibliotheken unterscheiden sich) | Token gewährt für diesen Aufruf keine Rechte; nicht zwischenspeichern (8.5). Die Zeit ist Wanduhr-Zeit und reicht unter Last nicht immer: Endet die Auswertung wegen der Zeit, SOLL der Knoten sie einmal wiederholen; dauert sie wieder zu lange, gilt sie als zu lange geprüft: `ERROR 429` `busy` (8.5, seit 0.150) |
+| Schritte einer Auswertung, wenn die Bibliothek die Zeit nur zwischen den Regeln misst (seit 0.150) | 10 000 je ms der Zeitgrenze | wie zu lange geprüft, ohne Wiederholung |
+| zu lange Prüfungen pro Peer (seit 0.150) | 8 pro Sekunde (festes Fenster ab der ersten) | bis zum Ende des Fensters keine neue Auswertung für diesen Peer: jede gilt als zu lange geprüft. Gespeicherte Entscheidungen gelten weiter |
 | Token-Cache | 10 000 Einträge | am längsten nicht benutzten verdrängen |
 | Einträge pro Abfrage von `$revocations` (8.8) | 10 000 | Abfrage abbrechen, beim nächsten Intervall weiter |
 | Manifest-Cache | 1 000 Einträge | am längsten nicht benutzten verdrängen |
@@ -2858,12 +2865,21 @@ Zur Datalog-Auswertung: Die Bibliotheken zählen für die Facts-Grenze alle Fact
 Auswertung, auch die lokalen (8.4, bis 10 000) und die des Aufrufs, prüfen sie aber nur,
 wenn neue Facts entstehen. Ein Knoten übergibt der Bibliothek darum
 `datalogFacts + Zahl der lokalen Facts + 21` (5 Facts des Aufrufs, höchstens 16 `arg`);
-sonst scheitert mit großer `access.datalog` jedes Token mit einer Regel. Eine
-Schrittgrenze, wie sie biscuit-auth (Rust, JS) zusätzlich hat (Standard 1000), MUSS aus
-sein (`max_steps` auf den größten Wert): `biscuit-go` kennt sie nicht, und schon 300
-Facts in einem Token oder 2000 lokale Facts überschreiten sie, weil jeder betrachtete
-Fact zählt. Die Zeitgrenze schützt gegen teure Tokens, nicht gegen eine
-ausgelastete Maschine. Ein Knoten SOLL Policies und lokale Facts (8.4) nur einmal
+sonst scheitert mit großer `access.datalog` jedes Token mit einer Regel.
+
+**Die Zeitgrenze MUSS auch innerhalb einer Regel greifen** (seit 0.150). Der Holder kann sein Token selbst
+um einen Block ergänzen (8.6), auch um einen Check, der alle Kombinationen vieler Facts durchgeht:
+Mit 200 Facts und drei Variablen sind das 8 Millionen, in einem Token von 2,7 KB. `biscuit-go` sieht dabei selbst
+auf die Uhr. biscuit-auth (Rust, JS) tut es nur zwischen den Regeln; ein einziger Aufruf hielt einen Knoten
+in JS darum 11 s an, mit einer vierten Variablen wären es Stunden. Dort begrenzt die Zahl der
+Schritte (`max_steps`; jeder betrachtete Fact zählt) die Arbeit: 10 000 je ms der Zeitgrenze, etwas mehr, als ein Rechner in
+der Zeit schafft. Der Standardwert der Bibliothek (1000) ist zu klein: Schon 300 Facts in einem Token oder
+2000 lokale Facts überschreiten ihn. Was die Schritte beenden, wird nicht wiederholt, denn daran ist das
+Token schuld und nicht die Last.
+
+Auch so kostet eine zu lange Prüfung bis zum Doppelten der Zeitgrenze, in JS etwas mehr, und Ablehnungen wegen einer
+Grenze werden nicht gespeichert (8.5). Darum ist ihre Zahl je Peer begrenzt: Sonst könnte ein Peer mit einem gültigen
+Token den Knoten mit immer neuen Aufrufen beschäftigen. Ein Knoten SOLL Policies und lokale Facts (8.4) nur einmal
 parsen und den Authorizer beim Start einmal mit einem Probe-Token auswerten, das
 denselben Pfad nimmt wie echte Aufrufe (Policies, lokale Facts, Facts des Aufrufs,
 Ablauf, Präfix). Sonst kann die erste Prüfung die Zeitgrenze reißen: In JS dauert sie
@@ -2881,7 +2897,7 @@ Verbindung belegen.
   der Knoten mit `ERROR 400`. Ohne Schema begrenzt nur die Größe eines Frames (5) die
   Argumente.
   - **Reihenfolge**: unbekannte Methode `404`, falsches kind `400` (6.2), nicht erlaubt
-    `403` (8.5), erst dann das Schema `400`. So kann ein Peer ohne Recht die Schemas
+    `403` oder zu lange geprüft `429` (8.5), erst dann das Schema `400`. So kann ein Peer ohne Recht die Schemas
     nicht über die Fehler ausspähen. Ein `NOTIFY` mit falschen Argumenten wird still
     verworfen.
   - **Meldung** (SOLL): `<pfad>: <grund>` mit dem Pfad ab `args`, Index und
@@ -2907,7 +2923,7 @@ Verbindung belegen.
     Ergebnis meldet sie als `result: …`. So muss er einem fremden Knoten nicht blind
     trauen.
   Eine Methode KANN eine kleinere Grenze für die Item-Größe festlegen.
-- **Audit-Log**: Ein Knoten SOLL protokollieren: abgelehnte Aufrufe (403) mit Peer-ID
+- **Audit-Log**: Ein Knoten SOLL protokollieren: abgelehnte Aufrufe (403) und zu lange geprüfte (429 `busy`) mit Peer-ID
   und Methode, Verbindungsfehler (5.1), ungültige Tokens, abgewiesene Verbindungen
   (9.2, 8.10). Das Log selbst hat ein Rate-Limit (9.2). Peer-IDs stehen darin pseudonym,
   Fristen und Kürzung der IP-Adressen in Abschnitt 13.3.
@@ -2920,6 +2936,7 @@ Verbindung belegen.
     | Art | Wann | `detail` | `peer` | `ip` |
     |---|---|---|---|---|
     | `forbidden` | `ERROR 403` auf eine App-Methode; verbotenes NOTIFY nach der Zulassung | Methodenname | ja | nein |
+    | `busy` | zu lange geprüft (8.5, seit 0.150): `ERROR 429` `busy` auf eine App-Methode; ein NOTIFY, das darum verworfen wurde | Methodenname | ja | nein |
     | `token` | `addToken` mit anderem Ergebnis als `ok`/`duplicate` (8.7); Token aus `$token` passt nicht zur Referenz | Ergebnis bzw. `hash` | ja | nein |
     | `conn` | Länge 0 oder Entschlüsselung gescheitert | `transport` | ja | ja |
     | `conn` | CBOR oder Frames ungültig, Regel aus 5.1 verletzt | `protocol` | ja | ja |
@@ -4547,7 +4564,7 @@ technische Einordnung, keine Rechtsberatung.
 | Herkunft eigener Tokens (seit 0.86) | Peer-ID des einladenden Knotens und seiner Geräte, Zeit | `held/<token-ref>.from` (11.4) |
 | Einstellungen | Peer-IDs, Namen und Tickets mit Adressen, die der Betreiber einträgt | `node.json`: `peers`, `connect.keep`, `relay.use`, `dht.bootstrap`, `roots`, `trustGroupsFrom` (11.4) |
 | Gescheiterte Verbindungen | Peer-ID, versuchte Adressen, Zahl der Fehlschläge | Verbindungsmanager, nur im Arbeitsspeicher (12.1, 12.4) |
-| Zähler für Grenzen (seit 0.132 genannt) | IP-Adresse (IPv6 als /64) und Zeitpunkte: wer sich verbindet, statische Schlüssel abruft, die DHT fragt, als Gast über das Relay will oder bei `$invite` einen falschen Code schickt (über ein Relay dessen Peer-ID), und wohin der Knoten selbst wählt (auch DNS-Name). Mit Peer-ID, IP-Adresse und Port: wer `node.nat.dialback` oder `node.nat.punch` aufruft | jeder Knoten, nur im Arbeitsspeicher (9.2) |
+| Zähler für Grenzen (seit 0.132 genannt) | IP-Adresse (IPv6 als /64) und Zeitpunkte: wer sich verbindet, statische Schlüssel abruft, die DHT fragt, als Gast über das Relay will oder bei `$invite` einen falschen Code schickt (über ein Relay dessen Peer-ID), und wohin der Knoten selbst wählt (auch DNS-Name). Mit Peer-ID, IP-Adresse und Port: wer `node.nat.dialback` oder `node.nat.punch` aufruft. Nur mit Peer-ID: wessen Aufrufe zu lange geprüft wurden (8.5, seit 0.150) | jeder Knoten, nur im Arbeitsspeicher (9.2) |
 | DHT: Kontakte (seit 0.128) | Peer-ID, IP-Adresse und Port der Server, die der Knoten kennt; jeder Teilnehmer des Netzes erfährt sie. Seit 0.136 auch, wer davon den eigenen Eintrag genommen hat | Tabelle, `dht.cache`, Arbeitsspeicher (2.2, 2.4) |
 | DHT: Einträge für andere (seit 0.128) | Adress-Records, verschlüsselt und unter täglich wechselnden Schlüsseln; lesbar nur, wer `appKey` und Peer-ID kennt. Dazu die IP-Adresse, von der ein Eintrag kam, für die Grenzen je Adresse | Speicher der Server (2.1, 2.2) |
 | DHT: Anfragen (seit 0.128) | IP-Adresse des Fragenden und verdecktes Ziel; ein Server nennt dazu seine Peer-ID, ein Client nicht | jeder gefragte Server, ohne Protokoll (2.3) |
@@ -4600,7 +4617,7 @@ konfiguriert werden:
 | Herkunft eigener Tokens | so lange wie das Token in `held/` |
 | Einstellungen in `node.json` | bis der Betreiber sie ändert |
 | Gescheiterte Verbindungen | bis zur nächsten gelungenen Verbindung oder zum Neustart; nur im Arbeitsspeicher |
-| Zähler für Grenzen (9.2, seit 0.132) | solange sie etwas begrenzen, danach höchstens 1 min; nur im Arbeitsspeicher. Begrenzt wird 1 s bei neuen Handshakes und Anfragen an die DHT (2.3); 1 min bei `store` in der DHT und Versuchen von Gästen am Relay (12.3); 1 min ab dem letzten gezählten Versuch bei Abrufen statischer Schlüssel, eigenen Verbindungsversuchen (auch für Prüfungen der DHT, 2.3), `node.nat.dialback` und `node.nat.punch`; 10 min ab dem ersten falschen Code bei `$invite`. Die Kandidaten aus `node.nat.punch` gelten 10 s (12.4) |
+| Zähler für Grenzen (9.2, seit 0.132) | solange sie etwas begrenzen, danach höchstens 1 min; nur im Arbeitsspeicher. Begrenzt wird 1 s bei neuen Handshakes, Anfragen an die DHT (2.3) und zu lange geprüften Aufrufen eines Peers (seit 0.150); 1 min bei `store` in der DHT und Versuchen von Gästen am Relay (12.3); 1 min ab dem letzten gezählten Versuch bei Abrufen statischer Schlüssel, eigenen Verbindungsversuchen (auch für Prüfungen der DHT, 2.3), `node.nat.dialback` und `node.nat.punch`; 10 min ab dem ersten falschen Code bei `$invite`. Die Kandidaten aus `node.nat.punch` gelten 10 s (12.4) |
 | DHT: Kontakte | `dht.cache` 7 Tage nach der letzten Antwort; in der Tabelle, solange sie antworten (2.2, 2.4); wer den eigenen Eintrag genommen hat, bis zum nächsten Veröffentlichen, höchstens 25 h |
 | DHT: Einträge für andere | bis zu ihrem Ablauf, normal 1 h, höchstens 26 h; nur im Arbeitsspeicher (2.2) |
 | DHT: Anfragen | keine Protokolle; Zähler je IP-Adresse wie „Zähler für Grenzen“ (2.3) |
@@ -6282,6 +6299,15 @@ Im Code geprüft (Phase 4d, Schritt 4d.8, 0.142, 2026-12-24; PLANUNG 69):
 - Nicht geprüft: das öffentliche Netz (siehe „Noch offen“), NAT zwischen Knoten und Mainline-DHT, Firewalls unter
   Windows und macOS, ein Netz mit Tausenden Knoten.
 
+Im Code geprüft (Schritt HL.1, 0.150, 2026-12-25; PLANUNG HL), in TypeScript, Go und Rust:
+- Zu lange geprüft (8.5, 9.2): Ein Token, dessen Check 8 Millionen Kombinationen durchgeht (`slow` in
+  `vectors/authorizer.json`), ergibt in allen neun Paaren aus Aufrufer und Knoten `429` `busy`, nie `403`. Hat der Peer
+  dazu ein Token, das den Aufruf erlaubt, ist er erlaubt.
+- Dauer einer solchen Prüfung ohne die Grenze der Schritte: 11 s in JS, 40 s in Rust (ohne Optimierung), 13 ms in Go. Mit ihr und der
+  Grenze je Peer dauern 501 Aufrufe hintereinander zusammen unter 1 s.
+- Das Token `bomb` (zu viele Facts durch eine Regel) gibt in Go `429`, in JS und Rust `403`: `biscuit-go` zählt die Facts
+  erst nach der ganzen Regel und läuft vorher in die Zeitgrenze. Beides ist erlaubt (8.5).
+
 Noch offen:
 - Mainline-DHT: gegen das öffentliche Netz ist sie nie gelaufen, nur gegen den eigenen Testserver und die Bibliothek
   `mainline` im Container. Offen ist, wie viele der Knoten dort veränderliche Einträge nehmen, wie lange sie sie
@@ -6528,7 +6554,7 @@ invite-renew-result = [root-id, token-result, ? devices: [+ peer-id]]   ; device
 device-args   = [peer-id]          ; node.devices.revoke (75) → uint, .lost (76) und node.invite.gone (77) → null, seit 0.94
 
 ; Audit-Log (9.3, 13.3); Dateien in audit/ als CBOR-Folge (11.4)
-audit-entry = [time-ms: uint, kind: "forbidden" / "token" / "conn" / "rejected" / "invite" / "dropped" / "open" / "call",
+audit-entry = [time-ms: uint, kind: "forbidden" / "busy" / "token" / "conn" / "rejected" / "invite" / "dropped" / "open" / "call",
                peer: bstr .size 16 / null, ip: tstr / null, detail: tstr]
 
 ; Admin-API, lesender Teil (11.1)

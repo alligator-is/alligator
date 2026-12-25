@@ -335,16 +335,21 @@ func LookupPeer(ctx context.Context, c *RPCConn, peer PeerID) ([][]byte, error) 
 }
 
 // lookupHandler answers $lookup (7.1): every admitted peer gets the own record;
-// foreign ones only with the right "$lookup", otherwise 403 (like application methods, 8.5).
+// foreign ones only with the right "$lookup", otherwise 403 or 429 busy (like application methods, 8.5).
 func lookupHandler(ctx context.Context, c *RPCConn, args []any) (any, error) {
 	l := c.cfg.Lookup
 	peer, ok := LookupArgs(args)
 	if !ok {
 		return nil, NewCallError(CodeBadRequest, "args[0]: peer ID expected")
 	}
-	if peer != l.Identity.PeerID && !allowed(c, ServiceMethod{Name: "$lookup", Kind: KindCall}, args) {
-		auditConn(c, "forbidden", "$lookup")
-		return nil, NewCallError(CodeForbidden, "")
+	if peer != l.Identity.PeerID {
+		if r := rightTo(c, ServiceMethod{Name: "$lookup", Kind: KindCall}, args); r != rightAllow {
+			auditRefused(c, r, "$lookup")
+			if r == rightBusy {
+				return nil, NewCallError(CodeTooMany, busyText)
+			}
+			return nil, NewCallError(CodeForbidden, "")
+		}
 	}
 	return LookupAnswer(ctx, l, peer, true)
 }

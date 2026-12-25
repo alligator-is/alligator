@@ -100,5 +100,5 @@ func (az *Authorizer) evaluate(t *storedToken, c CallFacts) string {
 			return "deny"
 		}
 	}
-	return az.run(t, facts, local, 0)
+	return az.run(c.Peer, t, facts, local, 0)
 }

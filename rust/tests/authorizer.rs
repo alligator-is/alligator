@@ -158,6 +158,10 @@ fn scenarios_from_the_vectors() {
                 let want = Decision {
                     allow: s["expect"]["allow"].as_bool().unwrap(),
                     cached: s["expect"]["cached"].as_bool().unwrap(),
+                    busy: match s["expect"].get("busy") {
+                        Some(J::Null) => d.busy,           // depends on the library
+                        b => b.is_some_and(|b| b == true), // missing = false
+                    },
                 };
                 assert_eq!(d, want, "{at}: {} {}", c["method"], c["time"]);
             } else if let Some(g) = s.get("groups") {

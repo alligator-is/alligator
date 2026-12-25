@@ -831,8 +831,8 @@ pub const MESSAGES: &[(&str, &str, &str)] = &[
     ),
     (
         "code429",
-        "{m}: {code}{tail} – zu viele Aufrufe zugleich beim Knoten; gleich noch einmal",
-        "{m}: {code}{tail} – too many calls at once at the node; try again shortly",
+        "{m}: {code}{tail} – zu viele Aufrufe zugleich, oder der Knoten ist gerade ausgelastet; gleich noch einmal",
+        "{m}: {code}{tail} – too many calls at once, or the node is busy right now; try again shortly",
     ),
     (
         "callCancelled",

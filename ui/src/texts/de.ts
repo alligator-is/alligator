@@ -253,6 +253,7 @@ export const DE: Record<string, string> = {
 	"log.ip": "IP",
 	"log.detail": "Text",
 	"log.kind.forbidden": "verboten",
+	"log.kind.busy": "ausgelastet",
 	"log.kind.token": "Token",
 	"log.kind.conn": "Verbindung",
 	"log.kind.rejected": "abgelehnt",

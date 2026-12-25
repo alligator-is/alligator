@@ -185,6 +185,7 @@ const STORES: Record<string, string> = {
 	"authorizer.peers": "the presented ones of tokens, until the connection ends",
 	"authorizer.cache": "decisions, at most 1 min",
 	"authorizer.groupCache": "decisions, at most 1 min",
+	"authorizer.busy": "counter of checks that took too long, at most 1 min",
 	"connmgr.states": CONN,
 	"connmgr.backoff": "attempts",
 	"connmgr.hints": "attempts",

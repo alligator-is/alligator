@@ -150,7 +150,11 @@ func TestAuthorizerVectors(t *testing.T) {
 					now, _ := time.Parse(time.RFC3339, c.Time)
 					d := Authorize(az, CallFacts{Peer: unhexT(t, v.Peers[c.Peer]), Method: c.Method, Kind: c.Kind, Args: decodeArgs(t, c.Args), Now: now})
 					want := s.Expect.(map[string]any)
-					if d.Allow != want["allow"] || d.Cached != want["cached"] {
+					busy, _ := want["busy"].(bool) // missing = false
+					if b, ok := want["busy"]; ok && b == nil {
+						busy = d.Busy // null: depends on the library
+					}
+					if d.Allow != want["allow"] || d.Cached != want["cached"] || d.Busy != busy {
 						t.Errorf("step %d: %s %s = %+v, expected %v", i+1, c.Method, c.Time, d, want)
 					}
 				case s.Groups != nil:

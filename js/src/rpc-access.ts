@@ -75,11 +75,17 @@ export function guestFrom(c: RpcConn, method: number): string | undefined {
 	return c.access && c.peer && c.service.handlers.get(method)?.guests ? inviteFrom(c) : undefined;
 }
 
+/** The right of a peer to a method: `busy` when the check ended for lack of time (8.5, PLANUNG HL1). */
+export type Right = "allow" | "deny" | "busy";
+/** Text of `429` for `busy` (8.5). Nothing has run, so the caller may always try again. */
+export const BUSY_TEXT = "busy";
+
 /** May the peer call this application method? Without access: yes. */
-export function allowed(c: RpcConn, m: ServiceMethod, args: Value[]): boolean {
-	if (!c.access) return true;
-	if (!c.peer) return false;
-	return part("access").authorize(c.access.authorizer, { peer: c.peer, method: m.name, kind: m.kind ?? KIND.call, args, now: new Date() }).allow;
+export function rightTo(c: RpcConn, m: ServiceMethod, args: Value[]): Right {
+	if (!c.access) return "allow";
+	if (!c.peer) return "deny";
+	const d = part("access").authorize(c.access.authorizer, { peer: c.peer, method: m.name, kind: m.kind ?? KIND.call, args, now: new Date() });
+	return d.allow ? "allow" : d.busy ? "busy" : "deny";
 }
 
 /**
@@ -107,13 +113,15 @@ export const isFreeName = (name: string) => isNatName(name) || FREE_NAMES.has(na
  * least one application method of the node (not `admin.*`, not `node.*`), checked with empty
  * arguments.
  */
-export function loadAllowed(c: RpcConn, m: ServiceMethod): boolean {
-	if (allowed(c, m, [])) return true;
+export function rightToLoad(c: RpcConn, m: ServiceMethod): Right {
+	let right = rightTo(c, m, []);
 	for (const h of c.service.handlers.values()) {
+		if (right === "allow") break;
 		if (h.id < FIRST_APP_METHOD_ID || h.name.startsWith("admin.") || h.name.startsWith("node.")) continue;
-		if (allowed(c, h, [])) return true;
+		const r = rightTo(c, h, []);
+		if (r !== "deny") right = r;
 	}
-	return false;
+	return right;
 }
 
 /** Counts the peer, loads the tokens from the HELLO and starts the admission deadline. */
@@ -341,16 +349,17 @@ export async function presentAnswer(c: RpcConn, args: Value[]): Promise<Value> {
 
 /**
  * `$lookup([peer-id])` (SPEC 7.1): every admitted peer gets the own record;
- * other records only with the `$lookup` right, otherwise 403 (like application methods, 8.5).
+ * other records only with the `$lookup` right, otherwise 403 or 429 `busy` (like application methods, 8.5).
  */
 export async function lookupHandler(c: RpcConn, args: Value[]): Promise<Value> {
 	const l = c.lookup!;
 	const peer = part("lookup").lookupArgs(args);
 	if (!peer) throw callError(CODE.badRequest, "args[0]: peer ID expected");
 	const self = equalBytes(peer, l.identity.peerId);
-	if (!self && !allowed(c, { name: "$lookup", id: METHOD.lookup, handler: () => null }, args)) {
-		auditConn(c, "forbidden", "$lookup");
-		throw callError(CODE.forbidden);
+	const right = self ? "allow" : rightTo(c, { name: "$lookup", id: METHOD.lookup, handler: () => null }, args);
+	if (right !== "allow") {
+		auditConn(c, right === "busy" ? "busy" : "forbidden", "$lookup");
+		throw right === "busy" ? callError(CODE.tooMany, BUSY_TEXT) : callError(CODE.forbidden);
 	}
 	return part("lookup").lookupAnswer(l, peer, true);
 }
@@ -452,7 +461,7 @@ export async function pollRevocations(c: RpcConn, force = false): Promise<number
  * Entry in the audit log (9.3) with the peer ID of this connection. The IP address only for
  * connection events (`conn`, `rejected`, `open`), not for calls and tokens.
  */
-export function auditConn(c: RpcConn, kind: "forbidden" | "token" | "conn" | "rejected" | "open" | "call", detail: string): void {
+export function auditConn(c: RpcConn, kind: "forbidden" | "busy" | "token" | "conn" | "rejected" | "open" | "call", detail: string): void {
 	if (!c.audit) return;
 	const ip = kind === "conn" || kind === "rejected" || kind === "open" ? c.sc.socket.remoteAddress : undefined;
 	part("audit").audit(c.audit, kind, { peer: c.peer, ip, detail });

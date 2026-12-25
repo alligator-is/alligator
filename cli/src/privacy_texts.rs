@@ -165,8 +165,8 @@ pub const PRIVACY: &[(&str, &str, &str)] = &[
     ),
     (
         "privacy.counters.what",
-        "IP-Adressen und Zeitpunkte: wer sich verbindet, Schlüssel abruft, sucht oder falsche Codes schickt, und wohin der Knoten selbst wählt",
-        "IP addresses and times: who connects, fetches keys, searches or sends wrong codes, and where the node itself dials",
+        "IP-Adressen, manchmal Peer-IDs, und Zeitpunkte: wer sich verbindet, Schlüssel abruft, sucht, falsche Codes schickt oder zu teure Tokens zeigt, und wohin der Knoten selbst wählt",
+        "IP addresses, sometimes peer IDs, and times: who connects, fetches keys, searches, sends wrong codes or shows tokens that cost too much, and where the node itself dials",
     ),
     ("privacy.counters.where", "Arbeitsspeicher", "memory"),
     (

@@ -202,8 +202,17 @@ func handleCall(c *RPCConn, f Frame, held []Frame) bool {
 		sendError(c, f.ID, CodeBadRequest) // CALL to kind 4: 400 (SPEC 6.2)
 		return true
 	}
-	if f.Method < FirstAppMethodID || permitted(c, m, f.Args) {
+	allowed := rightAllow
+	if f.Method >= FirstAppMethodID {
+		allowed = permitted(c, m, f.Args)
+	}
+	if allowed == rightAllow {
 		guest = "" // with the right it is none
+	} else if allowed == rightBusy {
+		c.mu.Unlock()
+		auditRefused(c, allowed, m.Name)
+		send(c, Frame{Type: FrameError, ID: f.ID, Code: CodeTooMany, Message: busyText, HasMessage: true}) // SPEC 8.5: the check took too long
+		return true
 	} else if guest == "" {
 		c.mu.Unlock()
 		auditConn(c, "forbidden", m.Name)
@@ -349,10 +358,12 @@ func handleNotify(c *RPCConn, f Frame) {
 		return
 	}
 	// node.nat.* without a right also as NOTIFY (12.2, 12.4; finding in 4b.6)
-	if !IsFreeMethod(m.Name) && !allowed(c, m, f.Args) { // discard silently, but log (8.5, 9.3)
-		c.mu.Unlock()
-		auditConn(c, "forbidden", m.Name)
-		return
+	if !IsFreeMethod(m.Name) {
+		if r := rightTo(c, m, f.Args); r != rightAllow { // discard silently, but log (8.5, 9.3)
+			c.mu.Unlock()
+			auditRefused(c, r, m.Name)
+			return
+		}
 	}
 	if schema, ok := m.Describe["args"]; ok && CheckSchema(schema, f.Args) != nil {
 		c.mu.Unlock()

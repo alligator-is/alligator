@@ -16,8 +16,8 @@ use crate::revocations::{
     learn_root_pq_keys, prune_revocations, revocations_since, revoked_ids,
 };
 use crate::rpc::{
-    CODE_BAD_REQUEST, CODE_FORBIDDEN, CODE_NOT_FOUND, INVITE_REST_MAX, InviteQuery, RpcConn,
-    close_rpc, rpc_closed, send_all,
+    CODE_BAD_REQUEST, CODE_FORBIDDEN, CODE_NOT_FOUND, CODE_TOO_MANY, INVITE_REST_MAX, InviteQuery,
+    RpcConn, close_rpc, rpc_closed, send_all,
 };
 use crate::rpc_inbound::handle_call;
 use crate::rpc_outbound::invoke;
@@ -38,20 +38,53 @@ fn now_secs() -> i64 {
 /// May the peer call `node.load.*` (12.5, PLANUNG L10)? With its own right, or when it may call at
 /// least one application method of the node (not `admin.*`, not `node.*`), checked with empty
 /// arguments.
-pub(crate) fn load_allowed(c: &RpcConn, name: &str, kind: u8) -> bool {
-    allowed(c, name, kind, &[])
-        || c.service.handlers.iter().any(|(id, (n, h))| {
-            *id >= FIRST_APP_METHOD_ID
-                && !n.starts_with("admin.")
-                && !n.starts_with("node.")
-                && allowed(c, n, handler_kind(h), &[])
-        })
+pub(crate) fn right_to_load(c: &RpcConn, name: &str, kind: u8) -> Right {
+    let mut right = right_to(c, name, kind, &[]);
+    for (id, (n, h)) in &c.service.handlers {
+        if right == Right::Allow {
+            break;
+        }
+        if *id < FIRST_APP_METHOD_ID || n.starts_with("admin.") || n.starts_with("node.") {
+            continue;
+        }
+        match right_to(c, n, handler_kind(h), &[]) {
+            Right::Deny => {}
+            r => right = r,
+        }
+    }
+    right
+}
+
+/// The right of a peer to a method.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Right {
+    Allow,
+    Deny,
+    /// The check ended for lack of time (8.5, PLANUNG HL1).
+    Busy,
+}
+
+/// Text of `429` for `Right::Busy` (8.5). Nothing has run, so the caller may always try again.
+pub(crate) const BUSY_TEXT: &str = "busy";
+
+/// Logs a method that was not allowed (9.3) and returns the error for a `CALL` (8.5).
+pub(crate) fn refuse_right(c: &RpcConn, right: Right, method: &str) -> CallError {
+    if right == Right::Busy {
+        audit_conn(c, "busy", method);
+        return call_error(CODE_TOO_MANY, Some(BUSY_TEXT));
+    }
+    audit_conn(c, "forbidden", method);
+    call_error(CODE_FORBIDDEN, None)
 }
 
 /// May the peer call this application method? Without access: yes.
-pub(crate) fn allowed(c: &RpcConn, method: &str, kind: u8, args: &[Value]) -> bool {
-    let Some(a) = &c.access else { return true };
-    let Some(peer) = &c.peer else { return false };
+pub(crate) fn right_to(c: &RpcConn, method: &str, kind: u8, args: &[Value]) -> Right {
+    let Some(a) = &c.access else {
+        return Right::Allow;
+    };
+    let Some(peer) = &c.peer else {
+        return Right::Deny;
+    };
     let facts = CallFacts {
         peer: &peer.0,
         method,
@@ -59,7 +92,12 @@ pub(crate) fn allowed(c: &RpcConn, method: &str, kind: u8, args: &[Value]) -> bo
         args,
         now: now_secs(),
     };
-    authorize(&mut a.authorizer.lock().unwrap(), &facts).allow
+    let d = authorize(&mut a.authorizer.lock().unwrap(), &facts);
+    match (d.allow, d.busy) {
+        (true, _) => Right::Allow,
+        (_, true) => Right::Busy,
+        _ => Right::Deny,
+    }
 }
 
 /// The peer has a token, or is known (8.10, PLANUNG IG9).
@@ -427,14 +465,16 @@ pub fn rpc_may_send(c: &RpcConn) -> bool {
 }
 
 /// `$lookup([peer-id])` (SPEC 7.1): every admitted peer gets the own record;
-/// other records only with the right `$lookup`, otherwise 403 (like application methods, 8.5).
+/// other records only with the right `$lookup`, otherwise 403 or 429 `busy` (like application methods, 8.5).
 pub(crate) async fn lookup_handler(c: &RpcConn, args: &[Value]) -> Result<Value, CallError> {
     let l = c.lookup.clone().expect("lookup");
     let peer = crate::lookup::lookup_args(args)
         .ok_or_else(|| call_error(CODE_BAD_REQUEST, Some("args[0]: peer ID expected")))?;
-    if peer != l.identity.peer_id && !allowed(c, "$lookup", KIND_CALL, args) {
-        audit_conn(c, "forbidden", "$lookup");
-        return Err(call_error(CODE_FORBIDDEN, None));
+    if peer != l.identity.peer_id {
+        let right = right_to(c, "$lookup", KIND_CALL, args);
+        if right != Right::Allow {
+            return Err(refuse_right(c, right, "$lookup"));
+        }
     }
     Ok(Value::Array(
         crate::lookup::lookup_answer(&l, &peer, true).await,

@@ -374,6 +374,7 @@ func sweepNode(n *RunningNode) {
 	if n.punch != nil {
 		sweepPunch(n.punch, now)
 	}
+	SweepBusyChecks(n.Setup.Authorizer, now)
 }
 
 // NodeDial: the node dials peer itself (12.1, PLANUNG D4), with its own identity and its own

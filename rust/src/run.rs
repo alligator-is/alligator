@@ -752,6 +752,7 @@ pub async fn run_node(path: &Path, opts: RunOptions) -> Result<RunningNode, Stri
         // counters per IP go once they limit nothing any more (13.3); those of the gate go with
         // its listeners, those of the DHT with its service
         let (brake, punch) = (setup.invite_brake.clone(), punch.clone());
+        let access = setup.access.clone();
         n.tasks.push(tokio::spawn(crate::limits::counter_sweep(
             crate::limits::COUNTER_SWEEP,
             move || {
@@ -765,6 +766,7 @@ pub async fn run_node(path: &Path, opts: RunOptions) -> Result<RunningNode, Stri
                 if let Some(p) = &punch {
                     crate::punch::sweep_punch(p, now);
                 }
+                crate::authorizer::sweep_busy_checks(&access.authorizer.lock().unwrap(), now);
             },
         )));
         // renew tokens of invitations (EL17)

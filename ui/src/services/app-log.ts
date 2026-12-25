@@ -19,7 +19,7 @@ export type LogRow = {
 }
 
 /** Node log kinds (SPEC 13) that mean something was refused; the node logs no errors of its own. */
-const NODE_WARN = new Set(["forbidden", "rejected", "dropped"])
+const NODE_WARN = new Set(["forbidden", "busy", "rejected", "dropped"])
 
 export function appRow(e: NotificationEntry): LogRow {
 	const level: LogLevel = e.intent === "error" ? "error" : e.intent === "warning" ? "warning" : "info"

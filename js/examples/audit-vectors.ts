@@ -53,6 +53,7 @@ const entryCases: AuditEntry[] = [
 	{ time: 1798761600005, kind: "invite", peer: auditPseudonym(key, peers[1]!), ip: null, detail: "expired 0123456789abcdef" },
 	{ time: 1798761600006, kind: "open", peer: auditPseudonym(key, peers[0]!), ip: "2001:db8::1", detail: "in" },
 	{ time: 1798761600007, kind: "call", peer: auditPseudonym(key, peers[0]!), ip: null, detail: "contacts.search" },
+	{ time: 1798761600008, kind: "busy", peer: auditPseudonym(key, peers[1]!), ip: null, detail: "contacts.search" },
 ];
 
 // Sequences: fixed log key, clock from outside.

@@ -39,7 +39,9 @@ for (const sc of v.scenarios) {
 			else if (s.call) {
 				const c = s.call;
 				const d = authorize(az, { peer: fromHex(v.peers[c.peer]!), method: c.method, kind: c.kind, args: decodeValue(fromHex(c.args)) as Value[], now: new Date(c.time) });
-				assert.deepEqual(d, s.expect, `${where}: ${c.method} ${c.time}`);
+				const want = s.expect as { allow: boolean; cached: boolean; busy?: boolean | null };
+				// busy: missing = false, null: depends on the library
+				assert.deepEqual(d, { ...want, busy: want.busy === null ? d.busy : (want.busy ?? false) }, `${where}: ${c.method} ${c.time}`);
 			} else if (s.groups) {
 				const g = s.groups;
 				assert.deepEqual(peerGroups(az, fromHex(v.peers[g.peer]!), new Date(g.time), g.roots?.map(fromHex)), s.expect, `${where}: groups ${g.peer} ${g.time}`);
