@@ -840,7 +840,7 @@ Phase 3b (Admin-API, Schritte in PLANUNG.md, Abschnitt 5b):
 - Schritte TX.1 bis TX.4 (2026-12-25): Der Einstieg und die Anleitungen stehen jetzt als Textseiten in `docs/`, auf Deutsch
   und Englisch, und lassen sich auf GitHub lesen. Ein Skript erzeugt sie aus den Quellen der Website; die CI meldet, wenn
   eine Seite nicht mehr dazu passt.
-- Englische Spezifikation (2026-12-25): `spec/SPEC.en.md` ist wieder auf dem Stand des Originals (Entwurf 0.150, vorher
+- Englische Spezifikation (2026-12-25): `spec/SPEC.en.md` ist wieder auf dem Stand des Originals (Entwurf 0.151, vorher
   0.111). Französisch, Italienisch und Spanisch stehen weiter auf 0.111. Am Protokoll ändert sich nichts.
 - Schritt HL.1 (2026-12-25): Ist ein Knoten so ausgelastet, dass die Prüfung der Rechte zu lange dauert, sagt er jetzt
   `429 busy` statt fälschlich „kein Recht“ (`403`); im Log steht das als eigene Art. Dabei gefunden und behoben: Wer ein

@@ -7560,9 +7560,9 @@ Gefunden beim Durchlesen des Codes für eine Prüfung durch Fachleute, danach vo
 
 Kein ehrliches Token hat ein doppeltes Feld; Knoten der Entwürfe vor und nach diesem Schritt verstehen sich.
 
-### UE Englische Übersetzung der SPEC auf 0.150 (2026-12-25)
+### UE Englische Übersetzung der SPEC auf 0.151 (2026-12-25)
 
-`spec/SPEC.en.md` ist jetzt aus Entwurf 0.150 übersetzt (vorher 0.111), auch mit den Balken, Skizzen und der Tabelle zur
+`spec/SPEC.en.md` ist jetzt aus Entwurf 0.151 übersetzt (vorher 0.111), auch mit den Balken, Skizzen und der Tabelle zur
 CDDL aus SG. Grund: Von der ersten Alpha an lesen viele zuerst die englische Fassung. Französisch, Italienisch und
 Spanisch stehen weiter auf 0.111. An der SPEC und auf der Leitung ändert sich nichts.
 

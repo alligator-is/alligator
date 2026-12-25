@@ -1,5 +1,5 @@
-<!-- Translation of spec/SPEC.md, draft 0.150, git blob 0b012665e4b90105ece906a0a3f4fd5c59a44677. The German original applies. To see what changed in it since: git diff 0b012665e4b90105ece906a0a3f4fd5c59a44677 HEAD:spec/SPEC.md -->
-# Alligator v2 – Protocol Specification (Draft 0.150)
+<!-- Translation of spec/SPEC.md, draft 0.151, git blob e463585888c747d2ddb0545de4cdb7db8d240afe. The German original applies. To see what changed in it since: git diff e463585888c747d2ddb0545de4cdb7db8d240afe HEAD:spec/SPEC.md -->
+# Alligator v2 – Protocol Specification (Draft 0.151)
 
 Goal: encrypted peer-to-peer RPC with **minimal traffic**, natively implementable in
 Rust, Go and JS/TS without FFI. Successor to Alligator 1.x (secret-handshake +
@@ -2839,7 +2839,7 @@ and can be configured (names and permitted ranges in 11.4).
 | Blocks per token | 8 | ignore the token |
 | Datalog evaluation | 1000 facts from the tokens, 100 iterations, 5 ms (always set explicitly, the default values of the libraries differ) | the token grants no rights for this call; do not cache (8.5). The time is wall-clock time and is not always sufficient under load: if the evaluation ends because of the time, the node SHOULD repeat it once; if it takes too long again, it counts as checked for too long: `ERROR 429` `busy` (8.5, since 0.150) |
 | Steps of an evaluation if the library measures the time only between the rules (since 0.150) | 10 000 per ms of the time limit | as checked for too long, without repetition |
-| Checks that take too long, per peer (since 0.150) | 8 per second (fixed window from the first one) | until the end of the window no new evaluation for this peer: each one counts as checked for too long. Stored decisions still apply |
+| Checks that take too long, per peer (since 0.150) | 8 per second (fixed window from the first one) and together at most a quarter of the time (since 0.151): once they have taken 250 ms, no further one begins, and the window is four times as long as their duration, at least 1 s | until the end of the window no new evaluation for this peer: each one counts as checked for too long. Stored decisions still apply |
 | Token cache | 10 000 entries | evict the least recently used |
 | Entries per query of `$revocations` (8.8) | 10 000 | abort the query, continue at the next interval |
 | Manifest cache | 1 000 entries | evict the least recently used |
@@ -2903,12 +2903,15 @@ load.
 
 Even so, a check that takes too long costs up to twice the time limit, in JS somewhat more, and
 rejections because of a limit are not stored (8.5). That is why their number per peer is
-limited: otherwise a peer with a valid token could keep the node busy with ever new calls. A
-node SHOULD parse policies and local facts (8.4) only once and evaluate the authorizer once at
-startup with a probe token that takes the same path as real calls (policies, local facts, facts
-of the call, expiry, prefix). Otherwise the first check can break the time limit: in JS,
-without warm-up, it takes about 20 ms because of the compilation of the WASM, with too simple a
-probe token still 13 ms, with the real path under 1 ms and afterwards around 0.1–0.2 ms.
+limited: otherwise a peer with a valid token could keep the node busy with ever new calls. The
+number alone is not enough (since 0.151): on a slow or overloaded computer a check takes so
+long that 8 of them do not fit into one second, and the limit would never take effect. That is
+why their duration counts too. A node SHOULD parse policies and local facts (8.4) only once and
+evaluate the authorizer once at startup with a probe token that takes the same path as real
+calls (policies, local facts, facts of the call, expiry, prefix). Otherwise the first check can
+break the time limit: in JS, without warm-up, it takes about 20 ms because of the compilation
+of the WASM, with too simple a probe token still 13 ms, with the real path under 1 ms and
+afterwards around 0.1–0.2 ms.
 
 Why the byte budget is necessary: Credits limit only the number of items. Without a
 budget, a peer could in the worst case occupy 64 calls × 16 items × 64 KB = 64 MB per
@@ -4634,7 +4637,7 @@ A node MUST start with these values; deviations MUST be configured explicitly:
 | Origin of the node's own tokens | as long as the token in `held/` |
 | Settings in `node.json` | until the operator changes them |
 | Failed connections | until the next successful connection or the restart; only in memory |
-| Counters for limits (9.2, since 0.132) | as long as they limit something, after that at most 1 min; only in memory. The limit lasts 1 s for new handshakes, requests to the DHT (2.3) and calls of a peer that were checked for too long (since 0.150); 1 min for `store` in the DHT and attempts of guests at the relay (12.3); 1 min from the last counted attempt for fetches of static keys, the node's own connection attempts (also for checks of the DHT, 2.3), `node.nat.dialback` and `node.nat.punch`; 10 min from the first wrong code for `$invite`. The candidates from `node.nat.punch` are valid for 10 s (12.4) |
+| Counters for limits (9.2, since 0.132) | as long as they limit something, after that at most 1 min; only in memory. The limit lasts 1 s for new handshakes, requests to the DHT (2.3) and calls of a peer that were checked for too long (since 0.150; if the checks take long, four times as long as they do, 9.2); 1 min for `store` in the DHT and attempts of guests at the relay (12.3); 1 min from the last counted attempt for fetches of static keys, the node's own connection attempts (also for checks of the DHT, 2.3), `node.nat.dialback` and `node.nat.punch`; 10 min from the first wrong code for `$invite`. The candidates from `node.nat.punch` are valid for 10 s (12.4) |
 | DHT: contacts | `dht.cache` 7 days after the last answer; in the table as long as they answer (2.2, 2.4); who has taken the node's own entry, until the next publishing, at most 25 h |
 | DHT: entries for others | until they expire, normally 1 h, at most 26 h; only in memory (2.2) |
 | DHT: requests | no logs; counters per IP address like "Counters for limits" (2.3) |
@@ -6352,7 +6355,8 @@ Verified in code (step HL.1, 0.150, 2026-12-25; PLANUNG HL), in TypeScript, Go a
   node, never `403`. If the peer additionally has a token that allows the call, it is allowed.
 - Duration of such a check without the limit of the steps: 11 s in JS, 40 s in Rust (without
   optimization), 13 ms in Go. With it and the limit per peer, 501 calls in a row together take
-  less than 1 s.
+  less than 1 s. If a check costs five times as much as here, it is still 0.5 s with the limit
+  of the duration (0.151); with the number alone, Rust had not finished after 40 s.
 - The token `bomb` (too many facts through one rule) gives `429` in Go, `403` in JS and Rust:
   `biscuit-go` counts the facts only after the whole rule and runs into the time limit before
   that. Both are allowed (8.5).
