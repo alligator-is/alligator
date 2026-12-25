@@ -5,7 +5,7 @@ use crate::authorizer::{AddResult, TokenBundle, add_token, check_foreign_token};
 use crate::cbor::Value;
 use crate::identity::PeerId;
 use crate::invite::{
-    INVITE_CODE_LEN, INVITE_DEVICE, INVITE_MUTUAL, invite_code_hash, invite_sas, parse_invite,
+    INVITE_CODE_LEN, INVITE_DEVICE, INVITE_MUTUAL, invite_code_hash, parse_invite,
 };
 use crate::invite_admin::now_s;
 use crate::invite_devices::{add_device, devices_arg, refresh_known_peers};
@@ -25,14 +25,13 @@ use std::sync::Arc;
 // Accepting at B (EL16, step 4c.4)
 
 /// What `accept_invite` gives back; `conn` is the connection to A, where B is admitted.
-/// `sas` is the comparison number (EL14), `back` whether A got a counter-token (EL15).
+/// `back` says whether A got a counter-token (EL15).
 pub struct InviteAccepted {
     pub conn: RpcConn,
     pub peer: PeerId,
     pub root_id: Vec<u8>,
     pub token_ref: Vec<u8>,
     pub bundle: TokenBundle,
-    pub sas: u32,
     pub back: bool,
     /// B became an own device of A (EL23); `devices`: the other own devices of A.
     pub device: bool,
@@ -79,7 +78,6 @@ fn back_token(
     x: &InviteShared,
     a: &PeerId,
     groups: &[String],
-    sas: u32,
     device: bool,
 ) -> Result<(InviteRecord, bool), CallError> {
     let internal = |e: String| call_error(CODE_INTERNAL, Some(&e));
@@ -129,7 +127,6 @@ fn back_token(
         redeemed: vec![InviteRedemption {
             peer: a.0.clone(),
             time: now,
-            sas: u64::from(sas),
             until: now + valid_s,
             tokens: vec![(b.token, b.seal)],
         }],
@@ -186,7 +183,6 @@ pub async fn accept_invite_with(
         }
         back_groups
     };
-    let sas = invite_sas(&inv.code, &inv.peer_id, &x.peer_id);
     let mut conn = dial(inv.peer_id.clone(), inv.addrs.clone())
         .await
         .map_err(|e| {
@@ -202,7 +198,7 @@ pub async fn accept_invite_with(
     if let Some(g) = back_groups.filter(|_| inv.flags & INVITE_MUTUAL != 0) {
         let (r, fresh) = {
             let _g = x.lock.lock().unwrap();
-            back_token(&x, &inv.peer_id, &g, sas, device)?
+            back_token(&x, &inv.peer_id, &g, device)?
         };
         let root_id = x
             .root
@@ -296,7 +292,6 @@ pub async fn accept_invite_with(
         root_id: root_id.clone(),
         token_ref,
         bundle: b,
-        sas,
         back: back.is_some(),
         device,
         devices,

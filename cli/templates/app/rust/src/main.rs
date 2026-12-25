@@ -53,8 +53,8 @@ async fn run() -> Outcome<()> {
         invitation = Some(ask_invitation()?);
     }
     if let Some(i) = invitation {
-        let show = |n: &str| println!("Joining, comparison number {n} …");
-        join_network(&dir, &i, show).await?;
+        println!("Joining …");
+        join_network(&dir, &i).await?;
         println!("Joined. From now on the app starts without the invitation.");
     }
     let app = start_app(&dir).await?;

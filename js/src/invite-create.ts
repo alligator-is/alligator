@@ -17,7 +17,6 @@ import {
 	INVITE_MUTUAL,
 	INVITE_VALID_S,
 	inviteCodeHash,
-	inviteSasText,
 	type Invite,
 	MAX_INVITE_CHARS,
 	MAX_INVITE_GROUPS,
@@ -119,7 +118,7 @@ export function inviteInfo(r: InviteRecord): Value {
 		anywhere: r.anywhere,
 		label: r.label,
 		created: r.created,
-		redeemed: r.redeemed.map((x) => ({ peer: x.peer, time: x.time, until: x.until, sas: inviteSasText(x.sas) })),
+		redeemed: r.redeemed.map((x) => ({ peer: x.peer, time: x.time, until: x.until })),
 	};
 }
 

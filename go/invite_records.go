@@ -19,12 +19,11 @@ import (
 // Records (EL5, EL18)
 
 // InviteRedemption is one redemption of an invitation (filled from step 4c.4): peer ID of
-// B, time and expiry of its tokens in seconds, comparison number (EL14) and the tokens
-// issued for it ([token, ? seal] as in tokens/).
+// B, time and expiry of its tokens in seconds and the tokens issued for it ([token, ? seal]
+// as in tokens/).
 type InviteRedemption struct {
 	Peer   []byte
 	Time   uint64
-	SAS    uint64
 	Until  uint64
 	Tokens []TokenBundle
 }
@@ -56,7 +55,8 @@ func textOrNil(s *string) any {
 }
 
 // EncodeInviteRecord: CBOR [code-hash, groups, uses, expires, valid-s, flags, anywhere,
-// created, label / null, net / null, [* [peer, time, sas, until, [* [token, ? seal]]]]].
+// created, label / null, net / null, [* [peer, time, 0, until, [* [token, ? seal]]]]].
+// The 0 keeps the place of a field that is no longer used.
 func EncodeInviteRecord(r InviteRecord) ([]byte, error) {
 	groups := make([]any, len(r.Groups))
 	for i, g := range r.Groups {
@@ -72,7 +72,7 @@ func EncodeInviteRecord(r InviteRecord) ([]byte, error) {
 			}
 			toks = append(toks, e)
 		}
-		red = append(red, []any{x.Peer, x.Time, x.SAS, x.Until, toks})
+		red = append(red, []any{x.Peer, x.Time, uint64(0), x.Until, toks})
 	}
 	return EncodeValue([]any{r.CodeHash, groups, r.Uses, r.Expires, r.ValidS, r.Flags, r.Anywhere, r.Created, textOrNil(r.Label), textOrNil(r.Net), red})
 }
@@ -81,7 +81,8 @@ func EncodeInviteRecord(r InviteRecord) ([]byte, error) {
 var ErrInviteRecord = errors.New("alligator: invalid invite record")
 
 // DecodeInviteRecord reads a record strictly: deterministic CBOR, types and lengths as in
-// EncodeInviteRecord.
+// EncodeInviteRecord. The unused field may hold any number (older records), so that their
+// tokens can still be revoked.
 func DecodeInviteRecord(b []byte) (InviteRecord, error) {
 	v, err := DecodeValue(b)
 	if err != nil {
@@ -136,7 +137,7 @@ func DecodeInviteRecord(b []byte) (InviteRecord, error) {
 		}
 		peer, ok1 := e[0].([]byte)
 		tm, ok2 := e[1].(uint64)
-		sas, ok3 := e[2].(uint64)
+		_, ok3 := e[2].(uint64)
 		until, ok4 := e[3].(uint64)
 		toks, ok5 := e[4].([]any)
 		if !ok1 || !ok2 || !ok3 || !ok4 || !ok5 {
@@ -145,7 +146,7 @@ func DecodeInviteRecord(b []byte) (InviteRecord, error) {
 		if _, err := ParsePeerID(peer); err != nil {
 			return InviteRecord{}, ErrInviteRecord
 		}
-		rd := InviteRedemption{Peer: peer, Time: tm, SAS: sas, Until: until}
+		rd := InviteRedemption{Peer: peer, Time: tm, Until: until}
 		for _, t := range toks {
 			te, ok := t.([]any)
 			if !ok || len(te) < 1 || len(te) > 2 {

@@ -4,7 +4,7 @@ import { existsSync } from "node:fs"
 import { mkdir, rm, writeFile } from "node:fs/promises"
 import { homedir } from "node:os"
 import { join } from "node:path"
-import { acceptInvite, inviteSas, inviteSasText, isCallError, loadNodeConfig, nodeCall, parseInvite, parseTicket, peerIdProfile, runNode, ticketText, type Invite, type PeerId, type RunningNode, type Value } from "alligator"
+import { acceptInvite, isCallError, loadNodeConfig, nodeCall, parseInvite, parseTicket, peerIdProfile, runNode, ticketText, type Invite, type PeerId, type RunningNode, type Value } from "alligator"
 import { methods } from "./methods.ts"
 
 const NAME = "my-app"
@@ -16,7 +16,7 @@ const ACCESS = `// Who may call the methods of this app? At first nobody. To all
 // invites the app:
 //   1. Remove the two slashes in front of group_prefix below.
 //   2. Create the invitation with --mutual: alligator invite create --group users --net --mutual
-//      With --confirm as well, somebody at the service first compares the number the app shows.
+//      With --confirm as well, somebody at the service is asked first.
 
 // group_prefix("${GROUP}", "my-app.");
 `
@@ -53,9 +53,9 @@ const writeJson = (file: string, value: unknown) => writeFile(file, `${JSON.stri
 
 /**
  * Joins the network of an invitation (`ali1…`) and remembers it in `dir`; the key of this
- * installation is created there, too. `show` gets the number to compare with the service.
+ * installation is created there, too.
  */
-export async function joinNetwork(dir: string, invitation: string, show: (number: string) => void): Promise<void> {
+export async function joinNetwork(dir: string, invitation: string): Promise<void> {
 	const invite = parseInvite(invitation)
 	if (invite.net === undefined) throw new Error("the invitation does not name its network: create it with --net")
 	await mkdir(dir, { recursive: true })
@@ -67,7 +67,6 @@ export async function joinNetwork(dir: string, invitation: string, show: (number
 	try {
 		const node = await runNode(file)
 		try {
-			show(inviteSasText(inviteSas(invite.code, invite.peerId, node.peerId)))
 			await acceptInvite(node, invitation, { backGroups: [GROUP] })
 		} finally {
 			await node.close()

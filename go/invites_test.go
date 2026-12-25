@@ -32,7 +32,6 @@ func TestInviteRecordVectors(t *testing.T) {
 			Redeemed []struct {
 				Peer   string `json:"peer"`
 				Time   uint64 `json:"time"`
-				SAS    uint64 `json:"sas"`
 				Until  uint64 `json:"until"`
 				Tokens []struct {
 					Token string `json:"token"`
@@ -41,20 +40,25 @@ func TestInviteRecordVectors(t *testing.T) {
 			} `json:"redeemed"`
 			Record string `json:"record"`
 		} `json:"records"`
+		OldRecords []struct {
+			Name   string `json:"name"`
+			Old    string `json:"old"`
+			Record string `json:"record"`
+		} `json:"old_records"`
 		InvalidRecords []struct {
 			Name   string `json:"name"`
 			Record string `json:"record"`
 		} `json:"invalid_records"`
 	}
 	readJSON(t, "../spec/vectors/invite.json", &v)
-	if len(v.Records) == 0 || len(v.InvalidRecords) == 0 {
+	if len(v.Records) == 0 || len(v.OldRecords) == 0 || len(v.InvalidRecords) == 0 {
 		t.Fatal("no record vectors")
 	}
 	for _, x := range v.Records {
 		r := InviteRecord{CodeHash: unhexT(t, x.CodeHash), Groups: x.Groups, Uses: x.Uses, Expires: x.Expires, ValidS: x.ValidS, Flags: x.Flags,
 			Anywhere: x.Anywhere, Created: x.Created, Label: x.Label, Net: x.Net}
 		for _, d := range x.Redeemed {
-			rd := InviteRedemption{Peer: unhexT(t, d.Peer), Time: d.Time, SAS: d.SAS, Until: d.Until}
+			rd := InviteRedemption{Peer: unhexT(t, d.Peer), Time: d.Time, Until: d.Until}
 			for _, tk := range d.Tokens {
 				rd.Tokens = append(rd.Tokens, TokenBundle{Token: unhexT(t, tk.Token), Seal: unhexOrNil(t, tk.Seal)})
 			}
@@ -71,6 +75,15 @@ func TestInviteRecordVectors(t *testing.T) {
 		again, _ := EncodeInviteRecord(back)
 		if !bytes.Equal(again, b) {
 			t.Fatalf("%s: read back differs", x.Name)
+		}
+	}
+	for _, x := range v.OldRecords {
+		r, err := DecodeInviteRecord(unhexT(t, x.Old))
+		if err != nil {
+			t.Fatalf("%s: %v", x.Name, err)
+		}
+		if b, err := EncodeInviteRecord(r); err != nil || hex.EncodeToString(b) != x.Record || x.Old == x.Record {
+			t.Fatalf("%s: %x %v", x.Name, b, err)
 		}
 	}
 	for _, x := range v.InvalidRecords {

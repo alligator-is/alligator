@@ -16,7 +16,8 @@ async function askInvitation(): Promise<string> {
 async function start(dir: string, given?: string) {
 	const invitation = given ?? (hasJoined(dir) ? undefined : await askInvitation())
 	if (invitation !== undefined) {
-		await joinNetwork(dir, invitation, (n) => console.log(`Joining, comparison number ${n} …`))
+		console.log("Joining …")
+		await joinNetwork(dir, invitation)
 		console.log("Joined. From now on the app starts without the invitation.")
 	}
 	return startApp(dir)

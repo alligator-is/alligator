@@ -1,4 +1,4 @@
-//! Invites against vectors/invite.json (PLANUNG 68, EL5–EL8, EL14).
+//! Invites against vectors/invite.json (PLANUNG 68, EL5–EL8).
 use alligator::qr::{Ecc, qr_data};
 use alligator::*;
 use serde_json::Value as J;
@@ -84,16 +84,6 @@ fn invite_vectors() {
             s(x, "name")
         );
     }
-    for x in v["sas"].as_array().unwrap() {
-        let n = invite_sas(
-            &hex::decode(s(x, "code")).unwrap(),
-            &PeerId(hex::decode(s(x, "peer_a")).unwrap()),
-            &PeerId(hex::decode(s(x, "peer_b")).unwrap()),
-        );
-        assert_eq!(u64::from(n), x["sas"].as_u64().unwrap(), "{}", s(x, "name"));
-        assert_eq!(invite_sas_text(n), s(x, "text"));
-    }
-    assert_eq!(invite_sas_text(7), "000 007");
 }
 
 /// Every created invite fits a QR code of version 10 with error correction M in
@@ -127,8 +117,9 @@ fn unhex(s: &str) -> Vec<u8> {
 fn record_vectors() {
     let v = vectors();
     let records = v["records"].as_array().unwrap();
+    let old = v["old_records"].as_array().unwrap();
     let invalid = v["invalid_records"].as_array().unwrap();
-    assert!(!records.is_empty() && !invalid.is_empty());
+    assert!(!records.is_empty() && !old.is_empty() && !invalid.is_empty());
     for x in records {
         let name = s(x, "name");
         let opt = |k: &str| x[k].as_str().map(String::from);
@@ -155,7 +146,6 @@ fn record_vectors() {
                 .map(|d| InviteRedemption {
                     peer: unhex(s(d, "peer")),
                     time: d["time"].as_u64().unwrap(),
-                    sas: d["sas"].as_u64().unwrap(),
                     until: d["until"].as_u64().unwrap(),
                     tokens: d["tokens"]
                         .as_array()
@@ -170,6 +160,16 @@ fn record_vectors() {
         assert_eq!(hex::encode(&b), s(x, "record"), "{name}");
         assert_eq!(r.id(), s(x, "id"), "{name}");
         assert_eq!(decode_invite_record(&b).as_ref(), Some(&r), "{name}");
+    }
+    for x in old {
+        let name = s(x, "name");
+        assert_ne!(s(x, "old"), s(x, "record"), "{name}");
+        let r = decode_invite_record(&unhex(s(x, "old"))).expect(name);
+        assert_eq!(
+            hex::encode(encode_invite_record(&r)),
+            s(x, "record"),
+            "{name}"
+        );
     }
     for x in invalid {
         assert!(

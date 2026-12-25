@@ -2,17 +2,15 @@ package alligator
 
 import (
 	"bytes"
-	"encoding/binary"
 	"encoding/hex"
 	"errors"
-	"fmt"
 	"slices"
 	"strings"
 
 	"golang.org/x/crypto/blake2s"
 )
 
-// Invite (PLANUNG 68, EL5–EL8, EL14): "ali1" ‖ base32(CBOR [[peer-id, [* multiaddr]], code,
+// Invite (PLANUNG 68, EL5–EL8): "ali1" ‖ base32(CBOR [[peer-id, [* multiaddr]], code,
 // expires, flags, ? net]) for QR codes and links. A ticket without static-ek plus a one-time
 // code, an expiry and flags. Same behaviour as js/src/invite.ts and rust/src/invite.rs
 // (vectors/invite.json).
@@ -225,20 +223,3 @@ func InviteCodeHash(code []byte) []byte {
 // InviteID names an invite in lists and the audit log: the first 8 bytes of the code hash
 // as 16 hex characters (EL5).
 func InviteID(code []byte) string { return hex.EncodeToString(InviteCodeHash(code)[:8]) }
-
-// InviteSAS is the comparison number both sides show (EL14):
-// uint32be(BLAKE2s-256(key = code, "alligator/2 invite sas" ‖ peer-id-A ‖ peer-id-B)[0..4])
-// mod 1 000 000, A the inviting and B the redeeming node.
-func InviteSAS(code []byte, a, b PeerID) uint32 {
-	h, err := blake2s.New256(code)
-	if err != nil {
-		panic(err)
-	}
-	h.Write([]byte("alligator/2 invite sas"))
-	h.Write([]byte(a))
-	h.Write([]byte(b))
-	return binary.BigEndian.Uint32(h.Sum(nil)[:4]) % 1_000_000
-}
-
-// InviteSASText shows the comparison number as six digits in two groups ("012 345").
-func InviteSASText(n uint32) string { return fmt.Sprintf("%03d %03d", n/1000, n%1000) }

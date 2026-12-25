@@ -20,8 +20,8 @@ import { INVITE_DIR } from "./invites.ts";
 export const bad = (msg: string) => callError(CODE.badRequest, msg);
 export const isName = (g: unknown): g is string => typeof g === "string" && g !== "" && NAME_PATTERN.test(g);
 
-/** One redemption (filled from step 4c.4): peer ID of B, time and expiry of its tokens, comparison number, tokens. */
-export type InviteRedemption = { peer: PeerId; time: number; sas: number; until: number; tokens: Array<{ token: Uint8Array; seal?: Uint8Array }> };
+/** One redemption (filled from step 4c.4): peer ID of B, time and expiry of its tokens, tokens. */
+export type InviteRedemption = { peer: PeerId; time: number; until: number; tokens: Array<{ token: Uint8Array; seal?: Uint8Array }> };
 
 /** Record of an invitation in invites/<id> (PLANUNG IA2). Never the code, only its hash (EL5). */
 export type InviteRecord = {
@@ -45,15 +45,21 @@ export function inviteRecordId(r: InviteRecord): string {
 	return toHex(r.codeHash.subarray(0, 8));
 }
 
-/** CBOR [code-hash, groups, uses, expires, valid-s, flags, anywhere, created, label / null, net / null, [* [peer, time, sas, until, [* [token, ? seal]]]]]. */
+/**
+ * CBOR [code-hash, groups, uses, expires, valid-s, flags, anywhere, created, label / null, net / null,
+ * [* [peer, time, 0, until, [* [token, ? seal]]]]]. The 0 keeps the place of a field that is no longer used.
+ */
 export function encodeInviteRecord(r: InviteRecord): Uint8Array {
-	const red: Value[] = r.redeemed.map((x) => [x.peer, x.time, x.sas, x.until, x.tokens.map((t) => (t.seal ? [t.token, t.seal] : [t.token]))]);
+	const red: Value[] = r.redeemed.map((x) => [x.peer, x.time, 0, x.until, x.tokens.map((t) => (t.seal ? [t.token, t.seal] : [t.token]))]);
 	return encodeValue([r.codeHash, r.groups, r.uses, r.expires, r.validS, r.flags, r.anywhere, r.created, r.label, r.net, red]);
 }
 
 const badRecord = () => new Error("invalid invite record");
 
-/** Reads a record strictly: deterministic CBOR, types and lengths as in encodeInviteRecord. */
+/**
+ * Reads a record strictly: deterministic CBOR, types and lengths as in encodeInviteRecord. The unused field
+ * may hold any number (older records), so that their tokens can still be revoked.
+ */
 export function decodeInviteRecord(b: Uint8Array): InviteRecord {
 	let v: Value;
 	try {
@@ -75,8 +81,8 @@ export function decodeInviteRecord(b: Uint8Array): InviteRecord {
 	if ((label !== null && typeof label !== "string") || (net !== null && typeof net !== "string") || !Array.isArray(red)) throw badRecord();
 	const redeemed = red.map((e): InviteRedemption => {
 		if (!Array.isArray(e) || e.length !== 5) throw badRecord();
-		const [peer, time, sas, until, toks] = e;
-		if (!(peer instanceof Uint8Array) || !isUint(time) || !isUint(sas) || !isUint(until) || !Array.isArray(toks)) throw badRecord();
+		const [peer, time, unused, until, toks] = e;
+		if (!(peer instanceof Uint8Array) || !isUint(time) || !isUint(unused) || !isUint(until) || !Array.isArray(toks)) throw badRecord();
 		try {
 			parsePeerId(peer);
 		} catch {
@@ -88,7 +94,7 @@ export function decodeInviteRecord(b: Uint8Array): InviteRecord {
 			if (!(t[1] instanceof Uint8Array)) throw badRecord();
 			return { token: t[0], seal: t[1] };
 		});
-		return { peer, time, sas, until, tokens };
+		return { peer, time, until, tokens };
 	});
 	return { codeHash, groups: groups as string[], uses, expires, validS, flags, anywhere, created, label: label as string | null, net: net as string | null, redeemed };
 }

@@ -70,14 +70,6 @@ func TestInviteVectors(t *testing.T) {
 			Name string `json:"name"`
 			Text string `json:"text"`
 		} `json:"invalid"`
-		SAS []struct {
-			Name  string `json:"name"`
-			Code  string `json:"code"`
-			PeerA string `json:"peer_a"`
-			PeerB string `json:"peer_b"`
-			SAS   uint32 `json:"sas"`
-			Text  string `json:"text"`
-		} `json:"sas"`
 	}
 	readJSON(t, "../spec/vectors/invite.json", &v)
 	for _, x := range v.Valid {
@@ -137,15 +129,6 @@ func TestInviteVectors(t *testing.T) {
 		if _, err := ParseInvite(x.Text); !errors.Is(err, ErrInvite) {
 			t.Fatalf("%s: accepted", x.Name)
 		}
-	}
-	for _, x := range v.SAS {
-		n := InviteSAS(unhexT(t, x.Code), PeerID(unhexT(t, x.PeerA)), PeerID(unhexT(t, x.PeerB)))
-		if n != x.SAS || InviteSASText(n) != x.Text {
-			t.Fatalf("%s: %d", x.Name, n)
-		}
-	}
-	if InviteSASText(7) != "000 007" {
-		t.Fatal("leading zeros")
 	}
 }
 

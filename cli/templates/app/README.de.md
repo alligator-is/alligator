@@ -21,9 +21,9 @@ selbst `my-app.show` an.
 
 3. Danach startet sie ohne Einladung: `RUN`
 
-Die Einladung gilt einmal und 24 Stunden. Wer sie hat, kann sie einlösen: Gib sie nur dem Benutzer.
-Mit `--confirm` wartet der Service, bis jemand dort die Vergleichszahl bestätigt, die die App zeigt
-(`alligator invite confirm`).
+Die Einladung gilt einmal und 24 Stunden. Wer sie hat, kann sie einlösen: Gib sie nur dem
+Benutzer, am besten über einen Messenger mit Ende-zu-Ende-Verschlüsselung. Mit `--confirm` wartet der
+Service, bis jemand dort zustimmt (`alligator invite confirm`).
 
 ## Der Datenordner
 

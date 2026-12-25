@@ -44,8 +44,8 @@ pub struct RunOptions {
     /// Do not check own results and items against `$describe` (SPEC 9.3; default: check).
     pub skip_output_check: bool,
     /// Decides a redemption of an invitation with `confirm` (PLANUNG EL14): show label,
-    /// peer and comparison number to a human; `true` confirms. `admin.invites.confirm` may
-    /// decide as well, the first decision counts; without one it is declined after 110 s.
+    /// peer and groups to a human; `true` confirms. `admin.invites.confirm` may decide as
+    /// well, the first decision counts; without one it is declined after 110 s.
     pub on_invite: Option<InviteDecider>,
     /// Shorter ping and dead times of the WebSocket listeners (tests, SPEC 3.1).
     pub ws_timers: crate::websocket::WsTimers,
@@ -193,8 +193,7 @@ pub async fn node_dial(
 /// Accepts an invitation (PLANUNG EL9, EL14–EL16): the node dials the inviting node like
 /// `node_dial`, redeems the code with `$invite` (with the bit mutual and `back_groups` with a
 /// counter-token for A), checks the token and keeps it in `held/` with
-/// `held/<token-ref>.root`. The returned connection is admitted at once (EL12); `sas` is the
-/// comparison number to show (compute it before with `invite_sas`).
+/// `held/<token-ref>.root`. The returned connection is admitted at once (EL12).
 pub async fn accept_invite(
     n: &RunningNode,
     text: &str,

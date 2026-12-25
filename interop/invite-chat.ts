@@ -93,7 +93,7 @@ try {
 	const [text] = await line(anna, /^ali1[a-z2-7]+$/);
 	assert.ok(text.length <= 300, `invitation of ${text.length} characters`);
 	type(ben, `/accept ${text}`);
-	await line(ben, new RegExp(`^${anna.me} is a contact now \\(comparison number \\d{3} \\d{3}\\)$`));
+	await line(ben, new RegExp(`^${anna.me} is a contact now$`));
 	await line(anna, new RegExp(`^${ben.me}: accepted your invitation$`));
 	type(anna, "hello Ben");
 	await line(ben, new RegExp(`^${anna.me}: hello Ben$`));

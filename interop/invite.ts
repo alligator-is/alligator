@@ -6,10 +6,10 @@
  * (`admin.invites.create`) and B accepts it (`admin.invites.accept`); then TypeScript takes
  * B's seed and the token from `held/` and checks at A: echo works, callback gives 403.
  * B accepting again gets the same token; another peer with the code gets 403 `invite`.
- * Then with `confirm` and `mutual`: A's `admin.invites.pending` shows B with the same
- * comparison number as B's accept result, `admin.invites.confirm` lets it through, B's
- * counter-token lands in A's `held/` and A may call the group at B; declining gives B 403,
- * `back` without the bit is ignored and `back` with a wrong holder gives 400.
+ * Then with `confirm` and `mutual`: A's `admin.invites.pending` shows B with its peer ID,
+ * `admin.invites.confirm` lets it through, B's counter-token lands in A's `held/` and A may call
+ * the group at B; declining gives B 403, `back` without the bit is ignored and `back` with a wrong
+ * holder gives 400.
  * Renewing (4c.6, EL17): `node.invite.renew` gives 403 `not due` while the token is fresh; with
  * A's record moved into the last third, B gets a new token with which echo works, and the
  * record holds both tokens.
@@ -240,7 +240,7 @@ async function pair(a: Lang, b: Lang, profile: Profile): Promise<number> {
 			throw new Error("nothing waits");
 		};
 
-		// confirm and mutual: A sees B with the same number, confirms; B's counter-token goes back
+		// confirm and mutual: A sees B with its peer ID, confirms; B's counter-token goes back
 		const text2 = await create({ confirm: true, mutual: true, label: "interop" });
 		const accepting = invokeName(adminB, "admin.invites.accept", [text2, ["visitors"]]);
 		const [p] = await waiting();
@@ -248,8 +248,7 @@ async function pair(a: Lang, b: Lang, profile: Profile): Promise<number> {
 		assert.equal(get(p!, "label"), "interop");
 		assert.equal(await invokeName(adminA, "admin.invites.confirm", [get(p!, "id"), get(p!, "peer"), true]), null);
 		const acc2 = await accepting;
-		assert.equal(get(acc2, "sas"), get(p!, "sas"), `${a}→${b}: the same comparison number`);
-		assert.match(get(acc2, "sas") as string, /^\d{3} \d{3}$/);
+		for (const x of [p!, acc2]) assert.equal(get(x, "sas"), undefined, `${a}→${b}: no comparison number`);
 		assert.equal(get(acc2, "back"), true);
 		checks++;
 

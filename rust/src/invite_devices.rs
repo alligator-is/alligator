@@ -378,7 +378,6 @@ pub(crate) fn renew_for_device(
         redeemed: vec![InviteRedemption {
             peer: peer.0.clone(),
             time: now,
-            sas: 0,
             until: now + valid_s,
             tokens: vec![(b.token.clone(), b.seal.clone())],
         }],

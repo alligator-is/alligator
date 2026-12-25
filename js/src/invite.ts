@@ -1,5 +1,5 @@
 /**
- * Invite (PLANUNG 68, EL5–EL8, EL14): `"ali1" ‖ base32(CBOR [[peer-id, [* multiaddr]], code,
+ * Invite (PLANUNG 68, EL5–EL8): `"ali1" ‖ base32(CBOR [[peer-id, [* multiaddr]], code,
  * expires, flags, ? net])` for QR codes and links. A ticket without static-ek plus a one-time
  * code, an expiry and flags. Same behaviour as go/invite.go and rust/src/invite.rs
  * (vectors/invite.json).
@@ -176,25 +176,4 @@ export function inviteCodeHash(code: Uint8Array): Uint8Array {
 /** Names an invite in lists and the audit log: the first 8 bytes of the code hash as 16 hex characters (EL5). */
 export function inviteId(code: Uint8Array): string {
 	return toHex(inviteCodeHash(code).subarray(0, 8));
-}
-
-/**
- * Comparison number both sides show (EL14): uint32be(BLAKE2s-256(key = code,
- * "alligator/2 invite sas" ‖ peer-id-A ‖ peer-id-B)[0..4]) mod 1 000 000, A the inviting
- * and B the redeeming node.
- */
-export function inviteSas(code: Uint8Array, a: PeerId, b: PeerId): number {
-	const label = encoder.encode("alligator/2 invite sas");
-	const msg = new Uint8Array(label.length + a.length + b.length);
-	msg.set(label);
-	msg.set(a, label.length);
-	msg.set(b, label.length + a.length);
-	const h = blake2s(msg, { key: code });
-	return new DataView(h.buffer, h.byteOffset, 4).getUint32(0) % 1_000_000;
-}
-
-/** Shows the comparison number as six digits in two groups ("012 345"). */
-export function inviteSasText(n: number): string {
-	const p = (x: number) => String(x).padStart(3, "0");
-	return `${p(Math.floor(n / 1000))} ${p(n % 1000)}`;
 }

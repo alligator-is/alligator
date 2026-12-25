@@ -15,7 +15,7 @@ use alligator::cbor::{Value, decode_sequence};
 use alligator::identity::{
     Profile, create_identity, parse_peer_id_text, peer_id_profile, peer_id_text,
 };
-use alligator::invite::{invite_id, invite_sas, invite_sas_text, invite_text, parse_invite};
+use alligator::invite::{invite_id, invite_text, parse_invite};
 use alligator::issue::decrypt_root_file;
 use alligator::multiaddr::{multiaddr_text, parse_multiaddr};
 use alligator::revocations::verify_revocation;
@@ -2255,12 +2255,6 @@ fn held_files(node_dir: &Path) -> Vec<String> {
     v
 }
 
-fn sas_of(text: &str, b_peer: &str) -> String {
-    let inv = parse_invite(text).unwrap();
-    let b = parse_peer_id_text(b_peer).unwrap();
-    invite_sas_text(invite_sas(&inv.code, &inv.peer_id, &b))
-}
-
 /// Accepting says why the relay in the invitation did not connect (SPEC 13.3): with a stopped
 /// node the command dials itself, with a running one the node does.
 #[test]
@@ -2365,6 +2359,9 @@ fn invite_create_warns_when_the_relay_does_not_fit() {
     let r = create("en", &[]);
     assert_eq!(relays_in(&r.out), 1);
     assert!(!r.err.contains("warning"), "{}", r.err);
+    // how to pass it on, with a further sentence for an own device
+    assert!(r.err.contains("Pass it on as a QR code"), "{}", r.err);
+    assert!(!r.err.contains("a device of your own"), "{}", r.err);
     let r = create("en", &["--net"]);
     assert_eq!(relays_in(&r.out), 0);
     assert!(
@@ -2379,6 +2376,7 @@ fn invite_create_warns_when_the_relay_does_not_fit() {
     assert!(r.last_err().starts_with("Warnung: Die Adresse des Relays"));
     let r = create("en", &["--device"]);
     assert_eq!(relays_in(&r.out), 0);
+    assert!(r.err.contains("a device of your own"), "{}", r.err);
     assert!(
         r.last_err()
             .contains("cannot be added over a relay yet, because the app key"),
@@ -2487,8 +2485,7 @@ fn invite_create_qr_accept_running_and_stopped_revoke_errors() {
         now_s() + 90 * DAY_S + 1,
         "token expiry",
     );
-    let sas_b = sas_of(&text, &b_peer);
-    assert_eq!(accepted(&r.out, "comparison"), sas_b);
+    assert!(!r.out.contains("comparison"), "{}", r.out);
     assert!(held_files(&dir.join("b")).contains(&accepted(&r.out, "token-ref")));
 
     // accept with the stopped node C, from a file: identity from node.json, held/ here
@@ -2507,7 +2504,6 @@ fn invite_create_qr_accept_running_and_stopped_revoke_errors() {
     );
     assert_eq!(accepted(&r.out, "from"), a_peer);
     assert_eq!(accepted(&r.out, "groups"), "chat");
-    assert_eq!(accepted(&r.out, "comparison"), sas_of(&text, &c_peer));
     let c_ref = accepted(&r.out, "token-ref");
     assert_eq!(
         held_files(&dir.join("c")),
@@ -2521,9 +2517,8 @@ fn invite_create_qr_accept_running_and_stopped_revoke_errors() {
     assert_eq!(held_root.unwrap().trim(), root_id);
     let ls = ok(dir, "en", &[&["invite", "ls"][..], &a_node].concat());
     assert!(ls.contains(" left=0 "), "{ls}");
-    for (p, sas) in [(&b_peer, &sas_b), (&c_peer, &sas_of(&text, &c_peer))] {
+    for p in [&b_peer, &c_peer] {
         assert!(ls.contains(&format!("  redeemed by {p} at ")), "{ls}");
-        assert!(ls.contains(&format!("comparison number {sas}")), "{ls}");
     }
 
     // used up: a third node is refused, the error names all causes (also in German)
@@ -2725,7 +2720,7 @@ fn invite_create_qr_accept_running_and_stopped_revoke_errors() {
 }
 
 #[test]
-fn invite_confirm_live_with_comparison_number() {
+fn invite_confirm_live() {
     use std::io::Write;
     let d = temp_dir("alligator-confirm");
     let dir = d.0.as_path();
@@ -2759,7 +2754,6 @@ fn invite_confirm_live_with_comparison_number() {
 
     // B redeems before `invite confirm` starts: the waiting redemption comes first (BA8)
     let b_peer = node_peer(&dir.join("b"), Profile::Classic);
-    let sas = sas_of(&text, &b_peer);
     let b = accept("b/node.json");
     let pending = [
         "node",
@@ -2784,12 +2778,10 @@ fn invite_confirm_live_with_comparison_number() {
     let mut confirm = spawn_running(c);
     let mut input = confirm.child.stdin.take().unwrap();
 
-    // B: the same number on both sides, then yes
+    // B: A sees its peer ID, then yes
     assert_eq!(
         confirm.line(),
-        format!(
-            "peer {b_peer} wants to redeem the invitation “Ben”: groups chat, comparison number {sas} (must be the same at the peer)"
-        )
+        format!("peer {b_peer} wants to redeem the invitation “Ben”: groups chat")
     );
     writeln!(input, "y").unwrap();
     assert_eq!(confirm.line(), format!("{id}: {b_peer} accepted"));
@@ -2797,12 +2789,11 @@ fn invite_confirm_live_with_comparison_number() {
     assert_eq!(r.code, 0, "{}", r.err);
     assert!(
         r.err.contains(&format!(
-            "comparison number {sas}, it must be the same there"
+            "confirms each redemption and sees this peer ID: {b_peer} (at most 2 minutes)"
         )),
         "{}",
         r.err
     );
-    assert_eq!(accepted(&r.out, "comparison"), sas);
     assert_eq!(accepted(&r.out, "groups"), "chat");
 
     // B calls A as itself with its held token, over the network (BA8)
@@ -2838,7 +2829,6 @@ fn invite_confirm_live_with_comparison_number() {
     let c = accept("c/node.json");
     let line = confirm.line();
     assert!(line.starts_with(&format!("peer {c_peer} wants")), "{line}");
-    assert!(line.contains(&sas_of(&text, &c_peer)), "{line}");
     writeln!(input, "vielleicht").unwrap();
     writeln!(input, "n").unwrap();
     assert_eq!(confirm.line(), format!("{id}: {c_peer} declined"));

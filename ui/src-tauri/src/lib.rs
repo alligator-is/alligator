@@ -302,8 +302,8 @@ fn qr_text(text: String) -> String {
 }
 
 #[tauri::command]
-fn invite_inspect(text: String, own: Option<String>) -> Result<String, AppError> {
-    invites::invite_inspect(&text, own.as_deref())
+fn invite_inspect(text: String) -> Result<String, AppError> {
+    invites::invite_inspect(&text)
 }
 
 #[tauri::command]

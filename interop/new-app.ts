@@ -5,8 +5,8 @@
  * with an invitation from `alligator invite create`, calls the service and starts again without
  * the invitation, with the same peer ID. Its key is only in the data folder of the user (here in
  * a temporary folder). Then a second installation takes an invitation with `mutual` and `confirm`:
- * both sides show the same number, and the service may call the app only after the line in its
- * access.datalog says so.
+ * the service is asked with the peer ID of the app, and it may call the app only after the line in
+ * its access.datalog says so.
  *
  *   node interop/new-app.ts [--only rust,ts,go]
  *
@@ -18,7 +18,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
 import { fileURLToPath } from "node:url";
-import { createInvite, inviteSasText, isCallError, nodeCall, parseMultiaddr, parsePeerIdText, runNode, type RunningNode } from "../js/src/main.ts";
+import { createInvite, isCallError, nodeCall, parseMultiaddr, parsePeerIdText, peerIdText, runNode, type RunningNode } from "../js/src/main.ts";
 
 const root = fileURLToPath(new URL("..", import.meta.url));
 const exe = process.platform === "win32" ? ".exe" : "";
@@ -131,7 +131,7 @@ async function checkJoin(l: Lang): Promise<void> {
 	const invitation = (await alligator("invite", "create", "--node", node, "--group", "users", "--net")).split("\n")[0]!.trim();
 	const first = startApp(l, [invitation]);
 	const peer = await peerOf(first);
-	await first.wait("Joining, comparison number ");
+	await first.wait("Joining …");
 	equal(`${l}: answer`, /Hello, Anna!/.test(await first.wait("The service answers:")), true);
 	await stop(l, first);
 
@@ -150,7 +150,7 @@ async function checkJoin(l: Lang): Promise<void> {
 
 const nowS = () => Math.floor(Date.now() / 1000);
 
-type Caller = { node: RunningNode; invite: () => string; /** comparison numbers of the confirmed apps */ numbers: string[] };
+type Caller = { node: RunningNode; invite: () => string; /** peer IDs of the confirmed apps */ asked: string[] };
 
 /** A service in this process that confirms the apps and calls them back. */
 async function startCaller(): Promise<Caller> {
@@ -159,13 +159,13 @@ async function startCaller(): Promise<Caller> {
 	const invite = { groups: ["users"], confirm: false };
 	writeFileSync(join(dir, "access.datalog"), 'group_prefix("users", "greeter.");\n');
 	writeFileSync(join(dir, "node.json"), JSON.stringify({ v: 1, seed: "node.seed", appKey: "caller", listen: ["/ip4/127.0.0.1/tcp/0"], access: "access.datalog", mdns: false, invite, limits }));
-	const numbers: string[] = [];
+	const asked: string[] = [];
 	const node = await runNode(join(dir, "node.json"), {
 		methods: [{ name: "greeter.hello", id: 8, handler: (c) => `Hi, ${c.args[0]}!` }],
-		onInvite: (p) => numbers.push(inviteSasText(p.sas)) > 0,
+		onInvite: (p) => asked.push(peerIdText(p.peer)) > 0,
 	});
 	const address = parseMultiaddr(`/ip4/127.0.0.1/tcp/${node.addresses[0]!.split(":")[1]}`);
-	return { node, numbers, invite: () => createInvite(dir, invite, node.peerId, "caller", [address], { groups: ["users"], net: true, mutual: true, confirm: true }, nowS()).text };
+	return { node, asked, invite: () => createInvite(dir, invite, node.peerId, "caller", [address], { groups: ["users"], net: true, mutual: true, confirm: true }, nowS()).text };
 }
 
 /** The other direction, with a second installation that asks for its invitation. */
@@ -178,8 +178,7 @@ async function checkCallback(l: Lang, caller: Caller): Promise<void> {
 	};
 	const first = startApp(l, ["--data", data], `${caller.invite()}\n`);
 	equal(`${l}: the service calls the app without a right`, await show(first), 403);
-	const number = /comparison number (\d{3} \d{3})/.exec(await first.wait("Joining"))![1]!;
-	equal(`${l}: the service saw the same number`, caller.numbers.includes(number), true);
+	equal(`${l}: the service was asked about this app`, caller.asked.includes(await peerOf(first)), true);
 	await stop(l, first);
 	const file = join(data, "access.datalog");
 	const access = readFileSync(file, "utf8");

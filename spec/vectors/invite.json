@@ -1,13 +1,13 @@
 {
   "comment": [
-    "Alligator v2, invite (PLANUNG 68, EL5-EL8, EL14). Generated with go/cmd/vectors.",
+    "Alligator v2, invite (PLANUNG 68, EL5-EL8). Generated with go/cmd/vectors.",
     "valid: peer_id (from seed and profile), addrs (multiaddr text), code (hex), expires, flags and net yield exactly text; reading text returns the same fields; code_hash = BLAKE2s-256(key = code, \"alligator/2 invite\"), id = its first 8 bytes in hex.",
     "too_long: reading text returns the fields, but creating it MUST fail: more than 300 characters.",
     "fit: of the candidates in their order, the invite takes those that keep it within 300 characters (addrs) and yields text.",
     "aliases: text (also a link) MUST be accepted and yield the same invite as is.",
     "invalid MUST be rejected; name is only a hint.",
-    "sas: comparison number of code, inviting peer A and redeeming peer B; text with six digits in two groups.",
-    "records: record of an invitation in invites/\u003cid\u003e (PLANUNG IA2): the fields yield exactly record (CBOR hex) and reading record returns the fields; id = first 8 bytes of code_hash in hex (the file name). Tokens in records are not checked when reading.",
+    "records: record of an invitation in invites/\u003cid\u003e (PLANUNG IA2): the fields yield exactly record (CBOR hex) and reading record returns the fields; id = first 8 bytes of code_hash in hex (the file name). Tokens in records are not checked when reading. The third field of a redemption is no longer used and always written as 0.",
+    "old_records: reading old (older nodes wrote a number into the unused field) MUST yield the same record as reading record; writing it back yields record.",
     "invalid_records MUST be rejected when reading; name is only a hint."
   ],
   "valid": [
@@ -413,40 +413,6 @@
       "text": "https://chat.example/i?ali1=qsbfqixnagfiry65oqe7dfp5klns2pf2lvzmuzyjx4ozieq36n2iqanub5xvzacqaaaqeayeaudaocajbifqydiob4ngwnxmqaaa"
     }
   ],
-  "sas": [
-    {
-      "name": "classic",
-      "code": "000102030405060708090a0b0c0d0e0f",
-      "peer_a": "ed018a88e3dd7409f195fd52db2d3cba5d72ca6709bf1d94121bf3748801b40f6f5c",
-      "peer_b": "ed01fd1724385aa0c75b64fb78cd602fa1d991fdebf76b13c58ed702eac835e9f618",
-      "sas": 361208,
-      "text": "361 208"
-    },
-    {
-      "name": "classic, roles swapped",
-      "code": "000102030405060708090a0b0c0d0e0f",
-      "peer_a": "ed01fd1724385aa0c75b64fb78cd602fa1d991fdebf76b13c58ed702eac835e9f618",
-      "peer_b": "ed018a88e3dd7409f195fd52db2d3cba5d72ca6709bf1d94121bf3748801b40f6f5c",
-      "sas": 705645,
-      "text": "705 645"
-    },
-    {
-      "name": "pq",
-      "code": "000102030405060708090a0b0c0d0e0f",
-      "peer_a": "8180c0018a88e3dd7409f195fd52db2d3cba5d72ca6709bf1d94121bf3748801b40f6f5c79b7b08544e04635abbe9b4e6d84b6e88c446107d7347e9da4433c0576c250b4",
-      "peer_b": "8180c001fd1724385aa0c75b64fb78cd602fa1d991fdebf76b13c58ed702eac835e9f6182e7a0413107d01610be9730a27d42fa65bb65f7466bba5d9557980c74cfe87d4",
-      "sas": 897745,
-      "text": "897 745"
-    },
-    {
-      "name": "classic, other code",
-      "code": "000102030405060708090a0b0c0d0e0e",
-      "peer_a": "ed018a88e3dd7409f195fd52db2d3cba5d72ca6709bf1d94121bf3748801b40f6f5c",
-      "peer_b": "ed01fd1724385aa0c75b64fb78cd602fa1d991fdebf76b13c58ed702eac835e9f618",
-      "sas": 339552,
-      "text": "339 552"
-    }
-  ],
   "records": [
     {
       "name": "open, one use",
@@ -488,7 +454,6 @@
         {
           "peer": "ed01fd1724385aa0c75b64fb78cd602fa1d991fdebf76b13c58ed702eac835e9f618",
           "time": 1800000100,
-          "sas": 12345,
           "until": 1807776100,
           "tokens": [
             {
@@ -499,7 +464,6 @@
         {
           "peer": "8180c001fd1724385aa0c75b64fb78cd602fa1d991fdebf76b13c58ed702eac835e9f6182e7a0413107d01610be9730a27d42fa65bb65f7466bba5d9557980c74cfe87d4",
           "time": 1800000200,
-          "sas": 999999,
           "until": 1807776200,
           "tokens": [
             {
@@ -512,7 +476,14 @@
           ]
         }
       ],
-      "record": "8b582018f9dc56887481781841145a1a601ccd775fb4b877efddd933e94b2e0626f4a88464636861746a66696c65732e7265616469612f623a632d645f65617818621a6b4b23801a0076a7000ff51a6b49d20070416e6e612c2070686f6e6520f09f93b16a6d792d6e6574776f726b82855822ed01fd1724385aa0c75b64fb78cd602fa1d991fdebf76b13c58ed702eac835e9f6181a6b49d2641930391a6bc079648181430102038558448180c001fd1724385aa0c75b64fb78cd602fa1d991fdebf76b13c58ed702eac835e9f6182e7a0413107d01610be9730a27d42fa65bb65f7466bba5d9557980c74cfe87d41a6b49d2c81a000f423f1a6bc079c882824204054106814107"
+      "record": "8b582018f9dc56887481781841145a1a601ccd775fb4b877efddd933e94b2e0626f4a88464636861746a66696c65732e7265616469612f623a632d645f65617818621a6b4b23801a0076a7000ff51a6b49d20070416e6e612c2070686f6e6520f09f93b16a6d792d6e6574776f726b82855822ed01fd1724385aa0c75b64fb78cd602fa1d991fdebf76b13c58ed702eac835e9f6181a6b49d264001a6bc079648181430102038558448180c001fd1724385aa0c75b64fb78cd602fa1d991fdebf76b13c58ed702eac835e9f6182e7a0413107d01610be9730a27d42fa65bb65f7466bba5d9557980c74cfe87d41a6b49d2c8001a6bc079c882824204054106814107"
+    }
+  ],
+  "old_records": [
+    {
+      "name": "all fields, two redemptions",
+      "old": "8b582018f9dc56887481781841145a1a601ccd775fb4b877efddd933e94b2e0626f4a88464636861746a66696c65732e7265616469612f623a632d645f65617818621a6b4b23801a0076a7000ff51a6b49d20070416e6e612c2070686f6e6520f09f93b16a6d792d6e6574776f726b82855822ed01fd1724385aa0c75b64fb78cd602fa1d991fdebf76b13c58ed702eac835e9f6181a6b49d2641930391a6bc079648181430102038558448180c001fd1724385aa0c75b64fb78cd602fa1d991fdebf76b13c58ed702eac835e9f6182e7a0413107d01610be9730a27d42fa65bb65f7466bba5d9557980c74cfe87d41a6b49d2c81a000f423f1a6bc079c882824204054106814107",
+      "record": "8b582018f9dc56887481781841145a1a601ccd775fb4b877efddd933e94b2e0626f4a88464636861746a66696c65732e7265616469612f623a632d645f65617818621a6b4b23801a0076a7000ff51a6b49d20070416e6e612c2070686f6e6520f09f93b16a6d792d6e6574776f726b82855822ed01fd1724385aa0c75b64fb78cd602fa1d991fdebf76b13c58ed702eac835e9f6181a6b49d264001a6bc079648181430102038558448180c001fd1724385aa0c75b64fb78cd602fa1d991fdebf76b13c58ed702eac835e9f6182e7a0413107d01610be9730a27d42fa65bb65f7466bba5d9557980c74cfe87d41a6b49d2c8001a6bc079c882824204054106814107"
     }
   ],
   "invalid_records": [
@@ -569,7 +540,7 @@
       "record": "8b582018f9dc56887481781841145a1a601ccd775fb4b877efddd933e94b2e0626f4a8816463686174011a6b4b23801a0076a70000f41a6b49d200f6f681855822ed01fd1724385aa0c75b64fb78cd602fa1d991fdebf76b13c58ed702eac835e9f618f98000020380"
     },
     {
-      "name": "redemption with sas as float -0.0",
+      "name": "redemption with the unused field as float -0.0",
       "record": "8b582018f9dc56887481781841145a1a601ccd775fb4b877efddd933e94b2e0626f4a8816463686174011a6b4b23801a0076a70000f41a6b49d200f6f681855822ed01fd1724385aa0c75b64fb78cd602fa1d991fdebf76b13c58ed702eac835e9f61801f980000380"
     },
     {

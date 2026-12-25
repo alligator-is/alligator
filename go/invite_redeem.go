@@ -283,7 +283,7 @@ func newInviteHook(n *NodeSetup, now func() time.Time, confirmWait time.Duration
 			}
 			tk := TokenBundle{Token: issued.Token, Seal: issued.Seal}
 			r.Uses--
-			r.Redeemed = append(r.Redeemed, InviteRedemption{Peer: []byte(q.Peer), Time: nowS, SAS: uint64(InviteSAS(code, n.Identity.PeerID, q.Peer)), Until: nowS + r.ValidS, Tokens: []TokenBundle{tk}})
+			r.Redeemed = append(r.Redeemed, InviteRedemption{Peer: []byte(q.Peer), Time: nowS, Until: nowS + r.ValidS, Tokens: []TokenBundle{tk}})
 			if err = SaveInviteRecord(dir, r); err != nil {
 				return
 			}
@@ -298,7 +298,7 @@ func newInviteHook(n *NodeSetup, now func() time.Time, confirmWait time.Duration
 		if r == nil {
 			return v, tok, err
 		}
-		p := InvitePending{ID: id, Peer: q.Peer, Label: r.Label, Groups: r.Groups, SAS: InviteSAS(code, n.Identity.PeerID, q.Peer), Since: now()}
+		p := InvitePending{ID: id, Peer: q.Peer, Label: r.Label, Groups: r.Groups, Since: now()}
 		if !n.waiting.wait(ctx, p, confirmWait) {
 			return refuse("declined " + id)
 		}
@@ -377,13 +377,13 @@ func storeInviteRecord(dir string, r InviteRecord, now time.Time) error {
 }
 
 // inviteRedemptionsOf: the peer's redemptions for admin.privacy.export (EL19):
-// {id, label, time, until, sas}.
+// {id, label, time, until}.
 func inviteRedemptionsOf(dir string, peer []byte) []any {
 	out := []any{}
 	for _, r := range LoadInviteRecords(dir) {
 		for _, x := range r.Redeemed {
 			if bytes.Equal(x.Peer, peer) {
-				out = append(out, map[string]any{"id": r.ID(), "label": textOrNil(r.Label), "time": x.Time, "until": x.Until, "sas": InviteSASText(uint32(x.SAS))})
+				out = append(out, map[string]any{"id": r.ID(), "label": textOrNil(r.Label), "time": x.Time, "until": x.Until})
 			}
 		}
 	}

@@ -214,7 +214,7 @@ func AdminInviteMethods(n *NodeSetup, s *AdminState, ids AdminInviteMethodIDs, d
 			if err != nil {
 				return nil, err
 			}
-			return map[string]any{"peer": []byte(acc.Peer), "root": acc.RootID, "ref": acc.Ref, "sas": InviteSASText(acc.SAS), "back": acc.Back, "device": acc.Device}, nil
+			return map[string]any{"peer": []byte(acc.Peer), "root": acc.RootID, "ref": acc.Ref, "back": acc.Back, "device": acc.Device}, nil
 		}},
 		{Name: "admin.invites.pending", ID: ids.Pending, Kind: KindOutput, Describe: AdminDescribe["admin.invites.pending"], Stream: func(ctx context.Context, r Request, _ iter.Seq2[any, error], out func(any) error) (any, error) {
 			if len(r.Args) != 1 {

@@ -19,7 +19,7 @@ const ACCESS: &str = r#"// Who may call the methods of this app? At first nobody
 // invites the app:
 //   1. Remove the two slashes in front of group_prefix below.
 //   2. Create the invitation with --mutual: alligator invite create --group users --net --mutual
-//      With --confirm as well, somebody at the service first compares the number the app shows.
+//      With --confirm as well, somebody at the service is asked first.
 
 // group_prefix("services", "my-app.");
 "#;
@@ -83,8 +83,8 @@ fn write_json(file: &Path, value: &Json) -> Outcome<()> {
 }
 
 /// Joins the network of an invitation (`ali1…`) and remembers it in `dir`; the key of this
-/// installation is created there, too. `show` gets the number to compare with the service.
-pub async fn join_network(dir: &Path, invitation: &str, show: impl Fn(&str)) -> Outcome<()> {
+/// installation is created there, too.
+pub async fn join_network(dir: &Path, invitation: &str) -> Outcome<()> {
     let invite = parse_invite(invitation)?;
     if invite.net.is_none() {
         return Err("the invitation does not name its network: create it with --net".into());
@@ -101,19 +101,14 @@ pub async fn join_network(dir: &Path, invitation: &str, show: impl Fn(&str)) -> 
     joining["local"] = json!(false);
     joining["connect"] = json!(false);
     write_json(&file, &joining)?;
-    let accepted = accept(&file, &invite, invitation, show).await;
+    let accepted = accept(&file, invitation).await;
     fs::remove_file(&file)?;
     accepted?;
     write_json(&dir.join("node.json"), &settings)
 }
 
-async fn accept(file: &Path, i: &Invite, invitation: &str, show: impl Fn(&str)) -> Outcome<()> {
+async fn accept(file: &Path, invitation: &str) -> Outcome<()> {
     let node = run_node(file, RunOptions::default()).await?;
-    show(&invite_sas_text(invite_sas(
-        &i.code,
-        &i.peer_id,
-        &node.peer_id,
-    )));
     let accepted = accept_invite(&node, invitation, Some(vec![GROUP.into()])).await;
     stop_node(&node).await;
     match accepted {

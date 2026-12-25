@@ -12,7 +12,7 @@ import { CODE } from "./callstate.ts";
 import type { Value } from "./cbor.ts";
 import { relayReason } from "./guests.ts";
 import type { PeerId } from "./identity.ts";
-import { INVITE_CODE_LEN, INVITE_DEVICE, INVITE_MUTUAL, INVITE_VALID_S, inviteCodeHash, inviteSas, parseInvite, type Invite, MAX_INVITE_GROUPS } from "./invite.ts";
+import { INVITE_CODE_LEN, INVITE_DEVICE, INVITE_MUTUAL, INVITE_VALID_S, inviteCodeHash, parseInvite, type Invite, MAX_INVITE_GROUPS } from "./invite.ts";
 import { METHOD } from "./manifest.ts";
 import { keepForeignToken, type NodeSetup } from "./node.ts";
 import { parseRootIdText, rootIdText } from "./roots.ts";
@@ -28,9 +28,9 @@ import { refreshKnownPeers, addDevice, devicesArg } from "./invite-devices.ts";
 /**
  * What acceptInvite gives back; `conn` is the connection to A, B is admitted there. In a
  * running node it is the node's preferred connection (connection manager): do not close it.
- * `sas` is the comparison number (EL14); `back` whether A got a counter-token (EL15).
+ * `back` says whether A got a counter-token (EL15).
  */
-export type InviteAccepted = { conn: RpcConn; peer: PeerId; rootId: Uint8Array; ref: Uint8Array; bundle: TokenBundle; sas: number; back: boolean; device: boolean; devices: PeerId[] };
+export type InviteAccepted = { conn: RpcConn; peer: PeerId; rootId: Uint8Array; ref: Uint8Array; bundle: TokenBundle; back: boolean; device: boolean; devices: PeerId[] };
 
 /** What accepting needs of the running node. */
 export type InviteAcceptor = {
@@ -47,7 +47,7 @@ export type InviteAcceptOptions = { backGroups?: string[]; signal?: AbortSignal 
  * `admin.invites.ls`, `.revoke` and privacy see it. A still valid one with the same groups
  * is used again. Returns the record and whether it is new.
  */
-async function backToken(n: NodeSetup, a: PeerId, groups: string[], sas: number, nowS: number, device: boolean): Promise<{ r: InviteRecord; fresh: boolean }> {
+async function backToken(n: NodeSetup, a: PeerId, groups: string[], nowS: number, device: boolean): Promise<{ r: InviteRecord; fresh: boolean }> {
 	const dir = dirname(n.path);
 	// for an own device the token holds on all own devices (EL23)
 	const flags = device ? INVITE_MUTUAL | INVITE_DEVICE : INVITE_MUTUAL;
@@ -69,7 +69,7 @@ async function backToken(n: NodeSetup, a: PeerId, groups: string[], sas: number,
 		created: nowS,
 		label: null,
 		net: null,
-		redeemed: [{ peer: a.slice(), time: nowS, sas, until: nowS + validS, tokens: [{ token: issued.token, ...(issued.seal ? { seal: issued.seal } : {}) }] }],
+		redeemed: [{ peer: a.slice(), time: nowS, until: nowS + validS, tokens: [{ token: issued.token, ...(issued.seal ? { seal: issued.seal } : {}) }] }],
 	};
 	saveInviteRecord(dir, r);
 	return { r, fresh: true };
@@ -108,7 +108,6 @@ export async function acceptInviteWith(o: InviteAcceptor, text: string, opts: In
 	const device = (inv.flags & INVITE_DEVICE) !== 0;
 	if (device && (!n.invite || !n.inviteRoot)) throw bad("invitations are off (no invite in node.json)");
 	const groups = device ? [...n.invite!.groups] : opts.backGroups !== undefined ? backGroupsArg(n, opts.backGroups) : undefined;
-	const sas = inviteSas(inv.code, inv.peerId, n.identity.peerId);
 	let conn: RpcConn;
 	try {
 		conn = await o.dial(inv.peerId, inv.addrs, signal);
@@ -117,7 +116,7 @@ export async function acceptInviteWith(o: InviteAcceptor, text: string, opts: In
 		throw callError(CODE.unreachable, relayReason(e) ?? "inviting node unreachable");
 	}
 	const nowS = Math.floor(Date.now() / 1000);
-	const back = groups && inv.flags & INVITE_MUTUAL ? await backToken(n, inv.peerId, groups, sas, nowS, device) : undefined;
+	const back = groups && inv.flags & INVITE_MUTUAL ? await backToken(n, inv.peerId, groups, nowS, device) : undefined;
 	const backBundle = (r: InviteRecord): TokenBundle => {
 		const t = r.redeemed.find((x) => equalBytes(x.peer, inv.peerId))!.tokens.at(-1)!;
 		return { token: t.token, ...(t.seal ? { seal: t.seal, rootPqKey: n.inviteRoot!.mldsa!.publicKey } : {}) };
@@ -164,5 +163,5 @@ export async function acceptInviteWith(o: InviteAcceptor, text: string, opts: In
 		if (addToken(n.authorizer, inv.peerId, b) === "ok" && n.rpc.access) storePut(n.rpc.access.store, b);
 		admitIfTokens(conn);
 	}
-	return { conn, peer: inv.peerId, rootId, ref, bundle, sas, back: back !== undefined, device, devices };
+	return { conn, peer: inv.peerId, rootId, ref, bundle, back: back !== undefined, device, devices };
 }

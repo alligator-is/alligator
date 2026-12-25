@@ -6,7 +6,6 @@
 import { toHex } from "./bytes.ts";
 import type { Value } from "./cbor.ts";
 import type { PeerId } from "./identity.ts";
-import { inviteSasText } from "./invite.ts";
 
 // ---------------------------------------------------------------------------
 // Confirmation (EL14, step 4c.5)
@@ -15,7 +14,7 @@ import { inviteSasText } from "./invite.ts";
 export const INVITE_CONFIRM_MS = 110_000;
 
 /** A redemption waiting for confirmation (`admin.invites.pending`). */
-export type InvitePending = { id: string; peer: PeerId; label: string | null; groups: string[]; sas: number; since: number };
+export type InvitePending = { id: string; peer: PeerId; label: string | null; groups: string[]; since: number };
 
 /** Waiting redemptions of a node and who watches them (hook, live streams). */
 export type InviteWaiting = {
@@ -45,7 +44,7 @@ const pendingKey = (id: string, peer: Uint8Array) => `${id}/${toHex(peer)}`;
 
 /** Item of admin.invites.pending; `end` only in the live stream, when it is decided or over. */
 export function invitePendingValue(p: InvitePending, end?: number): Value {
-	const v: { [k: string]: Value } = { id: p.id, peer: p.peer, label: p.label, groups: p.groups, sas: inviteSasText(p.sas), since: p.since };
+	const v: { [k: string]: Value } = { id: p.id, peer: p.peer, label: p.label, groups: p.groups, since: p.since };
 	if (end !== undefined) v.end = end;
 	return v;
 }

@@ -8,8 +8,7 @@ use crate::biscuit::token_revocation_ids;
 use crate::cbor::{Value, encode_value};
 use crate::identity::PeerId;
 use crate::invite::{
-    INVITE_CODE_LEN, INVITE_CONFIRM, INVITE_DEVICE, INVITE_MUTUAL, invite_code_hash, invite_sas,
-    invite_sas_text,
+    INVITE_CODE_LEN, INVITE_CONFIRM, INVITE_DEVICE, INVITE_MUTUAL, invite_code_hash,
 };
 use crate::invite_admin::now_s;
 use crate::invite_confirm::{INVITE_CONFIRM_WAIT, InvitePending, InviteWaiting};
@@ -403,7 +402,6 @@ fn redeem_record(
             peer: q.peer.clone(),
             label: r.label.clone(),
             groups: r.groups.clone(),
-            sas: invite_sas(code, &x.peer_id, &q.peer),
             since: now_ms(),
         }));
     }
@@ -419,7 +417,6 @@ fn redeem_record(
     r.redeemed.push(InviteRedemption {
         peer: q.peer.0.clone(),
         time: now,
-        sas: u64::from(invite_sas(code, &x.peer_id, &q.peer)),
         until: now + r.valid_s,
         tokens: vec![(b.token.clone(), b.seal.clone())],
     });
@@ -483,7 +480,7 @@ pub(crate) fn store_invite_record(dir: &Path, r: &InviteRecord) -> Result<(), Ca
     res.map_err(|e| call_error(CODE_INTERNAL, Some(&e.to_string())))
 }
 
-/// The peer's redemptions for `admin.privacy.export` (EL19): `{id, label, time, until, sas}`.
+/// The peer's redemptions for `admin.privacy.export` (EL19): `{id, label, time, until}`.
 pub fn invite_redemptions_of(x: &InviteShared, peer: &[u8]) -> Value {
     let _g = x.lock.lock().unwrap();
     let mut out = Vec::new();
@@ -494,7 +491,6 @@ pub fn invite_redemptions_of(x: &InviteShared, peer: &[u8]) -> Value {
                 (t("label"), text_or_null(&r.label)),
                 (t("time"), int(d.time)),
                 (t("until"), int(d.until)),
-                (t("sas"), t(&invite_sas_text(d.sas as u32))),
             ]));
         }
     }
