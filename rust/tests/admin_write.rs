@@ -498,6 +498,108 @@ async fn changes_take_effect_immediately_and_persist() {
     assert_eq!(std::fs::read(d.0.join("access.datalog")).unwrap(), b"");
 }
 
+/// PLANUNG LF3
+#[tokio::test]
+async fn the_log_settings_change_only_at_the_node_itself() {
+    let d = node_dir("log", r#", "adminRemote": true"#, None);
+    let n = start(&d.0).await;
+    let file = || -> serde_json::Value {
+        serde_json::from_slice(&std::fs::read(d.0.join("node.json")).unwrap()).unwrap()
+    };
+    let log = |k: &str, days: i128| Value::Map(vec![(t(k), Value::Int(days))]);
+    let set = |kv: Vec<(&str, Value)>| vec![map(kv)];
+    let set_log = |k: &str, days: i128| set(vec![("log", log(k, days))]);
+    let right = r#"right_prefix("admin."); right("admin.config.set");"#;
+    let admin = dial(&n, &S1, vec![token(&S1, right)]).await;
+    let both = set(vec![
+        ("metadata", Value::Int(0)),
+        ("log", log("keepDays", 1)),
+    ]);
+    let e = invoke_name(&admin, "admin.config.set", both).await;
+    let text = "\"log\" can only be changed at the node itself";
+    assert_eq!(e, Err(call_error(CODE_FORBIDDEN, Some(text))));
+    let off = set(vec![("log", map(vec![("access", Value::Bool(false))]))]);
+    let e = code(&admin, "admin.config.set", off).await;
+    assert_eq!(e, CODE_FORBIDDEN);
+    assert!(file().get("log").is_none() && file().get("metadata").is_none());
+    let entries: Vec<(String, String)> = read_audit(&n.n.audit.lock().unwrap(), 0)
+        .into_iter()
+        .map(|e| (e.kind, e.detail))
+        .collect();
+    let refused = || ("forbidden".to_string(), "admin.config.set".to_string());
+    assert_eq!(entries, [refused(), refused()]);
+    let metadata = set(vec![("metadata", Value::Int(0))]);
+    assert_eq!(code(&admin, "admin.config.set", metadata).await, 0);
+
+    // over the local transport: the given keys change, the others stay
+    let path = if cfg!(windows) {
+        format!("{LOCAL_PIPE_PREFIX}test-log-{}", std::process::id())
+    } else {
+        d.0.join("log.sock").to_string_lossy().into_owned()
+    };
+    let n2 = n.n.clone();
+    let cfg = NodeConfig {
+        handshake: n.n.handshake,
+        accept: AcceptOptions {
+            timeout: Duration::from_secs(10),
+            failure_delay: Duration::ZERO,
+        },
+        hello: Hello::default(),
+        limits: n.n.limits,
+        rpc: Arc::new(move || node_rpc_config(&n2)),
+        on_conn: None,
+    };
+    let local = serve_local(&path, n.svc.clone(), cfg).unwrap();
+    let hs = HandshakeConfig {
+        profile: Profile::Classic,
+        app_key: "test",
+        seed: &S5,
+        remote: Some(n.server),
+        ephemeral: None,
+        keys: None,
+        kem_random: None,
+    };
+    let hello = Hello {
+        manifest_hash: n.svc.manifest_hash.clone(),
+        ..Hello::default()
+    };
+    let sc = connect_hello_local(&path, &hs, &hello).await.unwrap();
+    let here = serve_rpc(sc, Some(n.svc.clone()), RpcConfig::default());
+    must(&here, "admin.config.set", set_log("keepDays", 180)).await;
+    must(&here, "admin.config.set", set_log("ipDays", 30)).await;
+    let on = set(vec![("log", map(vec![("access", Value::Bool(true))]))]);
+    must(&here, "admin.config.set", on).await;
+    let want = serde_json::json!({"keepDays": 180, "ipDays": 30, "access": true});
+    assert_eq!(file()["log"], want);
+    let got = must(&here, "admin.config.get", vec![]).await;
+    let want = map(vec![
+        ("access", Value::Bool(true)),
+        ("ipDays", Value::Int(30)),
+        ("keepDays", Value::Int(180)),
+    ]);
+    assert_eq!(*get(&got, "log"), want);
+    let e = invoke_name(&here, "admin.config.set", set_log("keepDays", 10)).await;
+    let e = e.unwrap_err();
+    assert_eq!(e.code, CODE_BAD_REQUEST);
+    let text = e.message.unwrap_or_default();
+    assert!(text.starts_with("log.ipDays: "), "{text}");
+    let again = load_node_config(&d.0.join("node.json")).unwrap();
+    let again = node_from_config(&again, now_ms()).unwrap();
+    let periods = AuditPeriods {
+        keep_ms: 180 * DAY_MS,
+        ip_ms: 30 * DAY_MS,
+    };
+    let mut l = again.audit.lock().unwrap();
+    assert_eq!(l.periods, periods);
+    let r = audit(&mut l, "call", None, None, "echo", now_ms());
+    assert_eq!(r, "ok", "after the restart");
+    drop(l);
+    close_rpc(&here);
+    close_rpc(&admin);
+    local.abort();
+    n.task.abort();
+}
+
 fn scope(prefixes: &[&str], groups: &[&str]) -> Value {
     Value::Map(vec![
         (t("prefixes"), arr(prefixes.iter().map(|x| t(x)).collect())),

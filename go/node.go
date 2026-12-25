@@ -317,7 +317,7 @@ func NodeFromConfig(n *LoadedNode, now time.Time) (*NodeSetup, error) {
 	if err != nil {
 		return nil, err
 	}
-	log, err := NewAuditLog(AuditOptions{Dir: filepath.Join(dir, "audit")}, now)
+	log, err := NewAuditLog(AuditOptions{Dir: filepath.Join(dir, "audit"), Log: &c.Log}, now)
 	if err == nil {
 		StartAuditTimer(log) // deadlines daily even without new entries (14.3)
 	}

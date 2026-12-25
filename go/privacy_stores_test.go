@@ -170,7 +170,7 @@ func TestPrivacyExportNamesEveryStore(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	empty := map[string]any{"peer-id": peerOf(11), "revocations": uint64(0)}
+	empty := map[string]any{"peer-id": peerOf(11), "revocations": uint64(0), "log-total": uint64(0)}
 	for _, k := range []string{"tokens", "log", "connections", "keys", "invites", "devices", "reports", "from", "config", "records", "attempts"} {
 		empty[k] = []any{}
 	}
@@ -252,7 +252,7 @@ const (
 var knownStores = map[string]string{
 	"file access":         "tokens/: tokens",
 	"file admin_write":    "node.json: config; access.datalog names only groups",
-	"file audit":          "audit/: log, by pseudonym",
+	"file audit_days":     "audit/: log, by pseudonym",
 	"file config_load":    "node.seed: the node itself",
 	"file dht_cache":      "dht.cache: dht",
 	"file invite_devices": "invites/devices: devices, reports",

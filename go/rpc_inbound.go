@@ -239,6 +239,7 @@ func handleCall(c *RPCConn, f Frame, held []Frame) bool {
 		answer = append(answer, applyFrame(c, e, x)...)
 	}
 	c.mu.Unlock()
+	auditCall(c, m.Name)
 	sendAll(c, answer)
 	if limit > 0 && (own || m.Stream == nil) {
 		t := time.AfterFunc(limit, func() { failEntry(c, e, CodeTimeout) })
@@ -359,6 +360,7 @@ func handleNotify(c *RPCConn, f Frame) {
 	}
 	c.notes++
 	c.mu.Unlock()
+	auditCall(c, m.Name)
 	ctx, cancel := context.WithCancel(context.Background())
 	limit, own := timeoutOf(m)
 	if !own {

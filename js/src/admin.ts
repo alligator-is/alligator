@@ -13,7 +13,7 @@ import { isRelayed } from "./relay.ts";
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { hwValue } from "./balance.ts";
-import { canonicalIp, type AuditEntry, auditEntryValue, type AuditLog, watchAudit } from "./audit.ts";
+import { canonicalIp, type AuditEntry, auditEntryValue, type AuditLog, readAuditDay, watchAudit } from "./audit.ts";
 import { addRoot, checkForeignToken, checkToken, clearGroupCache, removeRoot, revoke, setAccess, setRootScope, tokenRef, type TokenBundle } from "./authorizer.ts";
 import { equalBytes, toHex } from "./bytes.ts";
 import { CODE } from "./callstate.ts";
@@ -28,6 +28,7 @@ import { KIND } from "./manifest.ts";
 import type { Manager } from "./connmgr.ts";
 import { multiaddrText } from "./multiaddr.ts";
 import { callError, openCalls, presentTokens, type RpcConn, type ServiceMethod } from "./rpc.ts";
+import { auditConn } from "./rpc-access.ts";
 
 /** Protocol version that `admin.status` reports. */
 export const ADMIN_VERSION = "alligator/2";
@@ -242,6 +243,7 @@ const PRIVACY_EXPORT = struct({
 	"peer-id": BYTES,
 	tokens: listOf(listOf(BYTES)),
 	log: listOf({ t: "array" }),
+	"log-total": UINT,
 	connections: listOf({ t: "map" }),
 	keys: listOf(BYTES),
 	invites: listOf(struct({ id: STR, label: orNull(STR), time: UINT, until: UINT, sas: STR })),
@@ -286,6 +288,7 @@ export const ADMIN_DESCRIBE: { [name: string]: { [key: string]: Value } } = {
 	"admin.tokens.remove": { desc: "remove an own token", args: tuple(bytesS("token-ref")), result: NULL },
 	"admin.revocations.put": { desc: "add a revocation", args: tuple(bytesS("entry")), result: NULL },
 	"admin.privacy.export": { desc: "export: everything the node stores about this peer ID", args: tuple(bytesS("peer-id")), result: PRIVACY_EXPORT },
+	"admin.privacy.log": { desc: "audit log entries of this peer ID, oldest first", args: tuple(bytesS("peer-id")), item: { t: "array" }, result: { t: "uint" } },
 	"admin.privacy.delete": { desc: "deletion: what was deleted, and how much stays until the end of the period or in the operator's settings", args: tuple(bytesS("peer-id")), result: PRIVACY_DELETE },
 	"admin.config.get": { desc: "settings from node.json with defaults", args: tuple(), result: { t: "map" } },
 	"admin.dht.lookup": { desc: "look for the address record of a peer in the DHT, only there", args: tuple(bytesS("peer-id")), result: { t: "union", elems: [{ t: "bytes" }, NULL] } },
@@ -332,6 +335,7 @@ export const ADMIN_DESCRIBE: { [name: string]: { [key: string]: Value } } = {
 				adminRemote: { t: "bool", opt: true },
 				trustGroupsFrom: { t: "union", elems: [{ t: "array", items: { t: "str" } }, { t: "null" }], opt: true },
 				invite: { t: "map", opt: true },
+				log: { t: "map", opt: true },
 			},
 		}),
 		result: NULL,
@@ -389,8 +393,15 @@ export function adminMethods(s: AdminState, ids: { status: number; peers: number
 					if (live) push(f, auditEntryValue(e));
 				});
 				try {
-					for (const e of w.entries) await out(auditEntryValue(e));
-					if (!live) return w.entries.length;
+					let n = 0;
+					const send = async (entries: AuditEntry[]) => {
+						for (const e of entries) await out(auditEntryValue(e));
+						n += entries.length;
+					};
+					// day by day, a long retention period does not fit into memory (PLANUNG LF6)
+					for (const day of w.days) await send(readAuditDay(s.audit, day, since));
+					await send(w.last);
+					if (!live) return n;
 					return await follow(f, out, signal);
 				} finally {
 					w.stop();
@@ -424,7 +435,9 @@ export const ADMIN_WRITE_IDS = {
 } as const;
 
 /** Keys that `admin.config.set` may change; roots and groups have their own methods. */
-export const CONFIG_SET_KEYS = ["mode", "listen", "limits", "metadata", "adminRemote", "trustGroupsFrom", "invite"];
+export const CONFIG_SET_KEYS = ["mode", "listen", "limits", "metadata", "adminRemote", "trustGroupsFrom", "invite", "log"];
+/** Of these, the keys that only a call over the local transport may change (11.1, PLANUNG LF3). */
+export const CONFIG_LOCAL_KEYS = ["log"];
 
 const bad = (msg: string) => callError(CODE.badRequest, msg);
 
@@ -474,6 +487,7 @@ export function configValue(c: NodeConfigFile): Value {
 		pkarr: c.pkarr,
 		dht: { ...c.dht },
 		mainline: { ...c.mainline },
+		log: { ...c.log },
 		load: c.load,
 		nat: { ...c.nat },
 		portMapping: c.portMapping,
@@ -795,11 +809,16 @@ export function adminWriteMethods(n: NodeSetup, ids: Record<keyof typeof ADMIN_W
 				const [m] = args(c, 1, "[{* tstr => any}]");
 				if (m === null || typeof m !== "object" || Array.isArray(m) || m instanceof Uint8Array || m instanceof Map) throw bad("argument must be a map");
 				const set = m as { [key: string]: Value };
+				// whoever takes over a node from far away must not delete the traces (LF3)
+				if (c.conn.access && CONFIG_LOCAL_KEYS.some((k) => k in set)) {
+					auditConn(c.conn, "forbidden", "admin.config.set");
+					throw callError(CODE.forbidden, "\"log\" can only be changed at the node itself");
+				}
 				for (const k of Object.keys(set)) if (!CONFIG_SET_KEYS.includes(k)) throw bad(`"${k}" cannot be changed here`);
 				const cfg = updateNodeJson(n.path, (raw) => {
 					for (const [k, v] of Object.entries(set)) {
-						// limits and invite: the given keys change, the others stay (invite since BA8)
-						if ((k === "limits" || k === "invite") && v !== null && typeof v === "object" && !Array.isArray(v) && !(v instanceof Uint8Array)) {
+						// limits, invite and log: the given keys change, the others stay (invite since BA8)
+						if ((k === "limits" || k === "invite" || k === "log") && v !== null && typeof v === "object" && !Array.isArray(v) && !(v instanceof Uint8Array)) {
 							const old = raw[k] !== null && typeof raw[k] === "object" ? (raw[k] as Record<string, unknown>) : {};
 							raw[k] = { ...old, ...jsonOf(v) as Record<string, unknown> };
 						} else raw[k] = jsonOf(v);

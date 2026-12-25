@@ -9,7 +9,7 @@ use std::sync::atomic::{AtomicU32, Ordering};
 
 use alligator::admin_client::{
     AdminTarget, ConnectError, connect_admin_with, describe_methods, json_text, local_target,
-    parse_arg, parse_network_addr, profile_of_name, ticket_target,
+    parse_arg, parse_network_addr, privacy_export_all, profile_of_name, ticket_target,
 };
 use alligator::api::{duplex, sink_open, source};
 use alligator::authorizer::TokenBundle;
@@ -746,7 +746,8 @@ fn root_arg(args: &[String]) -> Result<Vec<u8>, AppError> {
 ///   `roots.scope` [root ID, scope as JSON or `null`]
 /// - `tokens.put` [token text or file] → token-ref as `hex:…`
 /// - `revocations.put` [file `….rev`]
-/// - `privacy.export` / `privacy.delete` [peer ID]
+/// - `privacy.export` / `privacy.delete` [peer ID]; the export has the whole audit log of the peer
+///   if the node lets it be read (otherwise `log-total` is larger than `log`)
 ///
 /// The result as JSON text.
 pub async fn admin_op(
@@ -808,9 +809,13 @@ pub async fn admin_op(
         }
         _ => return Err(app_error("unknownOp", &[("op", op)])),
     };
-    let v = invoke_name(&conn, &method, values)
-        .await
-        .map_err(|e| call_error(&method, e))?;
+    let v = match (op, values.as_slice()) {
+        ("privacy.export", [Value::Bytes(peer)]) => {
+            privacy_export_all(&conn, peer).await.map(|(v, _)| v)
+        }
+        _ => invoke_name(&conn, &method, values).await,
+    };
+    let v = v.map_err(|e| call_error(&method, e))?;
     Ok(match (op, &v) {
         ("roots.ls", Value::Array(rs)) => {
             let ids: Vec<serde_json::Value> = rs

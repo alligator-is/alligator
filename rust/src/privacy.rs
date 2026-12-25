@@ -1,53 +1,63 @@
-//! Access request and erasure (SPEC 14.4, PLANUNG 3b.6, RF26): `admin.privacy.export` and
-//! `admin.privacy.delete`. A node stores for a peer ID: tokens in the store
+//! Access request and erasure (SPEC 14.4, PLANUNG 3b.6, RF26): `admin.privacy.export`,
+//! `admin.privacy.log` and `admin.privacy.delete`. A node stores for a peer ID: tokens in the store
 //! `tokens/` (and the same ones in the authorizer), entries in the audit log (as pseudonym, 14.3),
 //! the static ML-KEM key in the cache, open connections, redemptions of invitations, its address
 //! record, failed setups and, with the DHT on, its address as contact there (2.4). The operator's
 //! own settings name peers too: own devices (`invites/devices`), the inviting node of own tokens
 //! (`held/<ref>.from`) and node.json. The deletion keeps those and counts them. A new store
-//! belongs into both methods (`tests/privacy_stores.rs` reminds of it).
+//! belongs into export and delete (`tests/privacy_stores.rs` reminds of it).
 //!
 //! Same in JS (`privacy.ts`) and Go (`privacy.go`).
 
 use crate::access::{Access, bundle_value, store_entries, store_remove};
 use crate::addrrecord::{forget_address_record, get_address_record};
-use crate::admin::{AdminState, addr_texts, address_text, peer_value};
+use crate::admin::{AdminState, addr_texts, address_text, peer_value, send_entries};
 use crate::admin_write::read_config;
 use crate::audit::{
-    AUDIT_KEEP_MS, AuditEntry, AuditLog, audit_entry_value, audit_pseudonym, now_ms, read_audit,
+    AuditEntry, AuditLog, audit_days, audit_entries, audit_entry_value, audit_in_memory,
+    audit_pseudonym, now_ms, read_audit_day,
 };
 use crate::authorizer::{TokenBundle, remove_peer};
 use crate::biscuit::{token_holders, token_revocation_ids};
-use crate::cbor::Value;
+use crate::cbor::{Value, encode_value};
 use crate::config::keep_peer;
 use crate::config_dht::dht_bootstrap_target;
 use crate::connmgr::{Manager, manager_attempts, manager_forget};
 use crate::identity::{PeerId, parse_peer_id, peer_id_ed25519};
 use crate::invite_devices::{DEVICE_OP_LOST, OwnDevice, load_invite_devices};
 use crate::lookup::Lookup;
+use crate::manifest::KIND_OUTPUT;
 use crate::multiaddr::{parse_multiaddr, relay_base};
 use crate::node::{NodeSetup, held_dir, load_held_from};
 use crate::pq::{KeyCache, forget_static_key, key_cache_of, peek_static_key};
 use crate::revocations::{RevocationStore, revoked_ids};
 use crate::roots::{parse_root_id_text, root_id_ed25519};
-use crate::rpc::{CODE_BAD_REQUEST, Call, CallError, ServiceMethod, call_error, handler};
-use std::collections::HashSet;
+use crate::rpc::{
+    CODE_BAD_REQUEST, Call, CallError, Input, Output, ServiceMethod, call_error, handler,
+    stream_handler,
+};
+use std::collections::{HashSet, VecDeque};
 use std::sync::{Arc, Mutex, Weak};
 
-/// IDs of `admin.privacy.export` and `.delete`.
+/// IDs of `admin.privacy.export`, `.delete` and `.log`.
 #[derive(Clone, Copy)]
 pub struct AdminPrivacyIds {
     pub export: u64,
     pub delete: u64,
+    pub log: u64,
 }
 
-/// After 40–54.
+/// IDs if the caller picks no others.
 pub const ADMIN_PRIVACY_IDS: AdminPrivacyIds = AdminPrivacyIds {
     export: 55,
     delete: 56,
+    log: 85,
 };
+/// `admin.privacy.export` names the latest entries of the log as long as the answer has at most
+/// this many bytes; one message takes 65519 (5).
+pub const PRIVACY_EXPORT_BYTES: usize = 60_000;
 
-/// What the two methods need from the node.
+/// What the methods need from the node.
 pub struct PrivacyCtx {
     pub access: Arc<Access>,
     pub revocations: Arc<Mutex<RevocationStore>>,
@@ -82,18 +92,57 @@ fn tokens_of(x: &PrivacyCtx, peer: &[u8]) -> Vec<(Vec<u8>, TokenBundle)> {
     out
 }
 
-/// Audit log entries for this peer: pseudonym with every existing log-key.
-fn log_of(x: &PrivacyCtx, peer: &[u8]) -> Vec<AuditEntry> {
+/// Where the audit log may name this peer: its pseudonyms with every existing log-key and the
+/// days, to read them one after the other with `peer_day`. `None` as a day is the memory of a log
+/// without a folder.
+struct PeerLog {
+    names: Vec<Vec<u8>>,
+    days: Vec<Option<String>>,
+}
+
+fn peer_log(x: &PrivacyCtx, peer: &[u8]) -> PeerLog {
     let l = x.audit.lock().unwrap();
-    let names: HashSet<Vec<u8>> = l
-        .keys
-        .iter()
-        .map(|(_, k)| audit_pseudonym(k, peer))
-        .collect();
-    read_audit(&l, 0)
-        .into_iter()
-        .filter(|e| e.peer.as_ref().is_some_and(|p| names.contains(p)))
-        .collect()
+    let names = l.keys.iter().map(|(_, k)| audit_pseudonym(k, peer));
+    PeerLog {
+        names: names.collect(),
+        days: if audit_in_memory(&l) {
+            vec![None]
+        } else {
+            audit_days(&l, 0).into_iter().map(Some).collect()
+        },
+    }
+}
+
+/// The entries of one day for this peer; the log is locked only for this day.
+fn peer_day(x: &PrivacyCtx, p: &PeerLog, day: Option<&str>) -> Vec<AuditEntry> {
+    let mut entries = {
+        let l = x.audit.lock().unwrap();
+        day.map_or_else(|| audit_entries(&l, 0), |d| read_audit_day(&l, d, 0))
+    };
+    entries.retain(|e| e.peer.as_ref().is_some_and(|n| p.names.contains(n)));
+    entries
+}
+
+/// The latest entries of this peer that fit into `room` bytes, oldest first, and how many there
+/// are.
+fn latest_log(x: &PrivacyCtx, peer: &[u8], room: usize) -> (Vec<Value>, usize) {
+    let mut latest: VecDeque<(Value, usize)> = VecDeque::new();
+    let (mut bytes, mut total) = (0, 0);
+    let p = peer_log(x, peer);
+    for day in &p.days {
+        for e in peer_day(x, &p, day.as_deref()) {
+            let value = audit_entry_value(&e);
+            let size = encode_value(&value).map_or(0, |b| b.len());
+            latest.push_back((value, size));
+            (bytes, total) = (bytes + size, total + 1);
+            while bytes > room
+                && let Some((_, size)) = latest.pop_front()
+            {
+                bytes -= size;
+            }
+        }
+    }
+    (latest.into_iter().map(|(v, _)| v).collect(), total)
 }
 
 fn conns_of(x: &PrivacyCtx, peer: &[u8]) -> Vec<Value> {
@@ -264,19 +313,20 @@ fn manager_of(x: &PrivacyCtx) -> Option<Arc<Manager>> {
     x.admin.manager.get().and_then(Weak::upgrade)
 }
 
-/// Access request: `{peer-id, tokens: [* token-bundle], log: [* audit-entry],
+/// Access request: `{peer-id, tokens: [* token-bundle], log: [* audit-entry], log-total,
 /// connections: [* peer-info], keys: [* bstr], invites: [* {id, label, time, until, sas}],
 /// devices: [? {root, lost}], reports: [* {to, about, kind}], from: [* {ref, peer, time,
 /// devices, lost}], config: [* {path, value}], records: [? {addresses, time, until}],
 /// attempts: [? {dial, punch, addresses}], revocations, ? dht: [? {address, seen}],
 /// ? dht-verify: [? {until, failed}]}`
 /// (Appendix C, `privacy-export`; invites since PLANUNG EL19, devices to revocations since RF26).
+/// `log` holds the latest entries that fit (`PRIVACY_EXPORT_BYTES`), `log-total` their number in
+/// the log; `admin.privacy.log` sends them all.
 pub fn privacy_export(x: &PrivacyCtx, peer: &[u8]) -> Result<Value, CallError> {
     let settings = settings_of(x, peer)?;
     let me = PeerId(peer.to_vec());
     let held = tokens_of(x, peer);
     let tokens = held.iter().map(|(_, b)| bundle_value(b)).collect();
-    let log = log_of(x, peer).iter().map(audit_entry_value).collect();
     let keys = peek_static_key(x.keys, &me)
         .map(|k| vec![Value::Bytes(k)])
         .unwrap_or_default();
@@ -328,7 +378,8 @@ pub fn privacy_export(x: &PrivacyCtx, peer: &[u8]) -> Result<Value, CallError> {
     let mut out = vec![
         (text("peer-id"), Value::Bytes(peer.to_vec())),
         (text("tokens"), Value::Array(tokens)),
-        (text("log"), Value::Array(log)),
+        (text("log"), Value::Array(Vec::new())),
+        (text("log-total"), int(0)),
         (text("connections"), Value::Array(conns_of(x, peer))),
         (text("keys"), Value::Array(keys)),
         (
@@ -344,6 +395,13 @@ pub fn privacy_export(x: &PrivacyCtx, peer: &[u8]) -> Result<Value, CallError> {
         (text("revocations"), int(revocations_of(x, &held) as i64)),
     ];
     out.extend(dht.into_iter().flatten());
+    let size = encode_value(&Value::Map(out.clone())).map_or(0, |b| b.len());
+    // the length of the list and the number take up to 12 bytes more than now
+    let room = PRIVACY_EXPORT_BYTES.saturating_sub(size + 12);
+    let (log, total) = latest_log(x, peer, room);
+    let (log, total) = (Value::Array(log), int(total as i64));
+    out.retain(|(k, _)| *k != text("log") && *k != text("log-total"));
+    out.extend([(text("log"), log), (text("log-total"), total)]);
     Ok(Value::Map(out))
 }
 
@@ -388,17 +446,21 @@ pub fn privacy_delete(x: &PrivacyCtx, peer: &[u8]) -> Result<Value, CallError> {
         (text("attempts"), int(tried.into())),
     ];
     gone.extend(dht);
-    let log = log_of(x, peer);
-    let until = match log.iter().map(|e| e.time).max() {
-        Some(t) => int(t + AUDIT_KEEP_MS),
-        None => Value::Null,
-    };
+    let p = peer_log(x, peer);
+    let (mut log, mut last) = (0, None);
+    for day in &p.days {
+        let entries = peer_day(x, &p, day.as_deref());
+        log += entries.len();
+        last = last.max(entries.iter().map(|e| e.time).max());
+    }
+    let keep_ms = x.audit.lock().unwrap().periods.keep_ms;
+    let until = last.map_or(Value::Null, |t| int(t + keep_ms));
     Ok(Value::Map(vec![
         (text("deleted"), Value::Map(gone)),
         (
             text("retained"),
             Value::Map(vec![
-                (text("log"), int(log.len() as i64)),
+                (text("log"), int(log as i64)),
                 (text("log-until"), until),
                 (text("revocations"), int(revocation_count as i64)),
                 (text("connections"), int(conns_of(x, peer).len() as i64)),
@@ -419,7 +481,7 @@ fn peer_arg(c: &Call) -> Result<Vec<u8>, CallError> {
     Ok(p.clone())
 }
 
-/// What the two methods need, from a node of `node.json`.
+/// What the methods need, from a node of `node.json`.
 pub fn privacy_ctx(n: &NodeSetup, s: &Arc<AdminState>) -> PrivacyCtx {
     PrivacyCtx {
         access: n.access.clone(),
@@ -432,7 +494,7 @@ pub fn privacy_ctx(n: &NodeSetup, s: &Arc<AdminState>) -> PrivacyCtx {
     }
 }
 
-/// The two methods for a node from `node.json`.
+/// The three methods for a node from `node.json`.
 pub fn admin_privacy_methods(
     n: &NodeSetup,
     s: &Arc<AdminState>,
@@ -454,5 +516,24 @@ pub fn admin_privacy_methods(
     vec![
         method("admin.privacy.export", ids.export, privacy_export),
         method("admin.privacy.delete", ids.delete, privacy_delete),
+        ServiceMethod {
+            name: "admin.privacy.log".into(),
+            id: ids.log,
+            handler: stream_handler(KIND_OUTPUT, move |c: Call, _i: Input, o: Output| {
+                privacy_log(x.clone(), c, o)
+            }),
+            describe: crate::schema::admin_describe("admin.privacy.log"),
+        },
     ]
+}
+
+/// Sends all entries of the audit log for a peer, oldest first; the result is their number.
+async fn privacy_log(x: Arc<PrivacyCtx>, c: Call, o: Output) -> Result<Value, CallError> {
+    let p = peer_log(&x, &peer_arg(&c)?);
+    let mut n = 0;
+    for day in &p.days {
+        let entries = peer_day(&x, &p, day.as_deref());
+        n += send_entries(&o, &entries).await?;
+    }
+    Ok(int(n as i64))
 }

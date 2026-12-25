@@ -8,7 +8,10 @@
 //! NodeConfig { on_conn: Some(Arc::new(move |c| track_conn(&a, &c, "in"))), … }
 //! ```
 
-use crate::audit::{AuditLog, audit_entry_value, canonical_ip, now_ms, unwatch_audit, watch_audit};
+use crate::audit::{
+    AuditEntry, AuditLog, AuditWatch, audit_entry_value, canonical_ip, now_ms, read_audit_day,
+    unwatch_audit, watch_audit,
+};
 use crate::cbor::Value;
 use crate::identity::{PeerId, Profile};
 use crate::manifest::KIND_OUTPUT;
@@ -469,7 +472,7 @@ async fn log(s: Arc<AdminState>, c: Call, o: Output) -> Result<Value, CallError>
         }
         return follow(&f, &o).await;
     };
-    let (entries, id) = {
+    let AuditWatch { days, last, id } = {
         let f = f.clone();
         watch_audit(
             &mut audit.lock().unwrap(),
@@ -483,13 +486,26 @@ async fn log(s: Arc<AdminState>, c: Call, o: Output) -> Result<Value, CallError>
     };
     let a2 = audit.clone();
     let _guard = Unwatch(move || unwatch_audit(&mut a2.lock().unwrap(), id));
-    for e in &entries {
-        output_send(&o, audit_entry_value(e)).await?;
+    let mut n = 0;
+    // day by day, a long retention period does not fit into memory (PLANUNG LF6)
+    for day in &days {
+        let entries = read_audit_day(&audit.lock().unwrap(), day, since);
+        n += send_entries(&o, &entries).await?;
     }
+    n += send_entries(&o, &last).await?;
     if !live {
-        return Ok(Value::Int(entries.len() as i128));
+        return Ok(Value::Int(n as i128));
     }
+    drop(last);
     follow(&f, &o).await
+}
+
+/// Sends entries of the audit log and returns their number.
+pub(crate) async fn send_entries(o: &Output, entries: &[AuditEntry]) -> Result<usize, CallError> {
+    for e in entries {
+        output_send(o, audit_entry_value(e)).await?;
+    }
+    Ok(entries.len())
 }
 
 /// The three read-only methods of the admin API.

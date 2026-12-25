@@ -23,6 +23,8 @@ mod node_balance;
 mod node_stream;
 mod node_target;
 mod passphrase;
+mod privacy_report;
+mod privacy_texts;
 mod release;
 mod roots;
 mod run;

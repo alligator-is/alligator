@@ -7,6 +7,7 @@ import { parseHw, type Hw } from "./balance.ts";
 import type { Value } from "./cbor.ts";
 import { dhtConfig } from "./config-dht.ts";
 import { mainlineConfig } from "./config-mainline.ts";
+import { logConfig } from "./config-log.ts";
 import { MAX_METADATA_LEVEL } from "./hello.ts";
 import { parsePeerIdText, type Profile } from "./identity.ts";
 import { parseTicket, TICKET_PREFIX } from "./ticket.ts";
@@ -34,7 +35,7 @@ import {
 } from "./config.ts";
 import { isRelayUrl, isOrigin, isTrustedProxy, isProxyUrl, isObject, isListenAddr, isWsListen, checkInt } from "./config-values.ts";
 
-const TOP_KEYS = ["v", "seed", "appKey", "appKeyFile", "profile", "listen", "announce", "mdns", "connect", "peers", "pkarr", "dht", "mainline", "roots", "mode", "metadata", "local", "access", "limits", "adminRemote", "trustGroupsFrom", "load", "nat", "portMapping", "relay", "hw", "invite", "ws", "proxy"];
+const TOP_KEYS = ["v", "seed", "appKey", "appKeyFile", "profile", "listen", "announce", "mdns", "connect", "peers", "pkarr", "dht", "mainline", "roots", "mode", "metadata", "local", "access", "limits", "adminRemote", "trustGroupsFrom", "log", "load", "nat", "portMapping", "relay", "hw", "invite", "ws", "proxy"];
 
 /** Known keys of `hw` (13.5); others are `unknown` in node.json, where typing errors should show. */
 const HW_KEYS = { top: ["cpu", "ram", "gpu", "net"], cpu: ["cores", "score"], gpu: ["vram", "score", "api"], net: ["up", "down"] };
@@ -274,6 +275,7 @@ export function checkNodeConfig(raw: unknown): { config?: NodeConfigFile; issues
 	if (metadata === 2 && dht.on) add("dht", "conflict", "in metadata level 2 the DHT is off (SPEC 5.3)");
 	const mainline = mainlineConfig(raw.mainline, add);
 	if (metadata === 2 && mainline.on) add("mainline", "conflict", "in metadata level 2 the Mainline DHT is off (SPEC 5.3)");
+	const log = logConfig(raw.log, add);
 	let adminRemote = false;
 	if (raw.adminRemote !== undefined) {
 		if (typeof raw.adminRemote !== "boolean") add("adminRemote", "type", "\"adminRemote\" must be true or false");
@@ -368,7 +370,7 @@ export function checkNodeConfig(raw: unknown): { config?: NodeConfigFile; issues
 
 	issues.sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
 	if (issues.length) return { issues };
-	return { config: { v: 1, seed: seed!, appKey: appKey ?? "", appKeyFile: appKeyFile ?? null, profile, listen, announce, roots, mode, access, limits, metadata, local, adminRemote, trustGroupsFrom, mdns, connect, peers, pkarr, dht, mainline, load, nat, portMapping, relay, hw, invite, ws, proxy }, issues };
+	return { config: { v: 1, seed: seed!, appKey: appKey ?? "", appKeyFile: appKeyFile ?? null, profile, listen, announce, roots, mode, access, limits, metadata, local, adminRemote, trustGroupsFrom, mdns, connect, peers, pkarr, dht, mainline, log, load, nat, portMapping, relay, hw, invite, ws, proxy }, issues };
 }
 
 /** The parts of `"mdns"` (PLANUNG VM22). */

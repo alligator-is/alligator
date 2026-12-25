@@ -20,7 +20,7 @@ import { type CallEntry, stepEntry, sendFrame, flush } from "./rpc-calls.ts";
 import { readLoop } from "./rpc-inbound.ts";
 import { finalOf, invoke } from "./rpc-outbound.ts";
 import { GOAWAY, sendGoaway, goawayRpc } from "./goaway.ts";
-import { part, startAccess, startRevocationPoll } from "./rpc-access.ts";
+import { auditOpen, part, startAccess, startRevocationPoll } from "./rpc-access.ts";
 import type { WaitingCall } from "./waiting.ts";
 export { type CallError, callError, isCallError, type Call, type Handler, type StreamHandler, type ServiceMethod, type Service, createService } from "./rpc-service.ts";
 export { truncateUtf8 } from "./rpc-inbound.ts";
@@ -288,6 +288,7 @@ export function serveRpc(sc: SecureConn, service: Service | undefined, cfg: RpcC
 		c.lookupConn = { peer: c.peer, ask: (p) => invoke(c, METHOD.lookup, [p]), ready: () => !c.closed && mayInitiate(c.sc) };
 		part("lookup").lookupConnOpened(c.lookup, c.lookupConn);
 	}
+	if (c.admitted) auditOpen(c); // open mode and the local transport admit at once
 	startAccess(c);
 	startRevocationPoll(c);
 	void readLoop(c);

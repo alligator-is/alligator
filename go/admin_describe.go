@@ -29,6 +29,7 @@ var (
 			"peer-id":     bytes,
 			"tokens":      arrayS(arrayS(bytes)),
 			"log":         arrayS(sm{"t": "array"}),
+			"log-total":   uint,
 			"connections": arrayS(sm{"t": "map"}),
 			"keys":        arrayS(bytes),
 			"invites":     arrayS(structS(sm{"id": str, "label": sm{"t": "union", "elems": []any{str, nullS}}, "time": uint, "until": uint, "sas": str})),
@@ -76,8 +77,10 @@ var AdminDescribe = map[string]map[string]any{
 	"admin.tokens.remove":   {"desc": "remove an own token", "args": tupleS(bytesS("token-ref")), "result": nullS},
 	"admin.revocations.put": {"desc": "add a revocation", "args": tupleS(bytesS("entry")), "result": nullS},
 	"admin.privacy.export":  {"desc": "export: everything the node stores about this peer ID", "args": tupleS(bytesS("peer-id")), "result": privacyExportS},
-	"admin.privacy.delete":  {"desc": "deletion: what was deleted, and how much stays until the end of the period or in the operator's settings", "args": tupleS(bytesS("peer-id")), "result": privacyDeleteS},
-	"admin.config.get":      {"desc": "settings from node.json with defaults", "args": tupleS(), "result": sm{"t": "map"}},
+	"admin.privacy.log": {"desc": "audit log entries of this peer ID, oldest first", "args": tupleS(bytesS("peer-id")),
+		"item": sm{"t": "array"}, "result": sm{"t": "uint"}},
+	"admin.privacy.delete": {"desc": "deletion: what was deleted, and how much stays until the end of the period or in the operator's settings", "args": tupleS(bytesS("peer-id")), "result": privacyDeleteS},
+	"admin.config.get":     {"desc": "settings from node.json with defaults", "args": tupleS(), "result": sm{"t": "map"}},
 	"admin.dht.lookup": {"desc": "look for the address record of a peer in the DHT, only there", "args": tupleS(bytesS("peer-id")),
 		"result": sm{"t": "union", "elems": []any{sm{"t": "bytes"}, sm{"t": "null"}}}},
 	"admin.invites.ls": {"desc": "invitations with redemptions, never the code", "args": tupleS(), "result": sm{"t": "array", "items": sm{"t": "map"}}},
@@ -116,6 +119,7 @@ var AdminDescribe = map[string]map[string]any{
 		"adminRemote":     sm{"t": "bool", "opt": true},
 		"trustGroupsFrom": sm{"t": "union", "elems": []any{sm{"t": "array", "items": sm{"t": "str"}}, sm{"t": "null"}}, "opt": true},
 		"invite":          sm{"t": "map", "opt": true},
+		"log":             sm{"t": "map", "opt": true},
 	}}), "result": nullS},
 }
 

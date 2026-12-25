@@ -4,6 +4,7 @@
 //! protocol stay the same in every language.
 
 use crate::messages::MESSAGES;
+use crate::privacy_texts::PRIVACY;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Lang {
@@ -106,6 +107,7 @@ fn fill(text: &str, p: &Params) -> String {
 fn entry(key: &str) -> &'static (&'static str, &'static str, &'static str) {
     MESSAGES
         .iter()
+        .chain(PRIVACY)
         .find(|m| m.0 == key)
         .unwrap_or_else(|| panic!("message {key} missing"))
 }
@@ -245,7 +247,7 @@ mod tests {
     #[test]
     fn every_message_in_both_languages_with_the_same_placeholders() {
         let mut keys = std::collections::HashSet::new();
-        for (key, de, en) in MESSAGES {
+        for (key, de, en) in MESSAGES.iter().chain(PRIVACY) {
             assert!(keys.insert(*key), "{key} twice");
             assert!(!de.is_empty() && !en.is_empty(), "{key}");
             assert_eq!(names(de), names(en), "{key}");

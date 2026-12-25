@@ -255,6 +255,8 @@ type NodeConfigFile struct {
 	// Mainline: the public Mainline DHT (SPEC 2.5, PLANUNG DH21), off by default: publishes the own
 	// addresses there, encrypted, and looks for peers there.
 	Mainline MainlineConfig `json:"mainline"`
+	// Log: how long the audit log keeps its entries and the whole IP addresses in them (14.3).
+	Log LogConfig `json:"log"`
 	// Load: offer node.load.get and node.load.watch (13.5, 14.2); default false.
 	Load bool `json:"load"`
 	// Nat: reachability help and hole punching, each on its own (13.2, 13.4, PLANUNG Y1–Y5).
@@ -363,7 +365,7 @@ const MaxPkarrRelays = 8
 // MaxAnnounce is the largest number of addresses in announce (as in the record, SPEC 2).
 const MaxAnnounce = 16
 
-var topKeys = []string{"v", "seed", "appKey", "appKeyFile", "profile", "listen", "announce", "mdns", "connect", "peers", "pkarr", "dht", "mainline", "roots", "mode", "metadata", "local", "access", "limits", "adminRemote", "trustGroupsFrom", "load", "nat", "portMapping", "relay", "hw", "invite", "ws", "proxy"}
+var topKeys = []string{"v", "seed", "appKey", "appKeyFile", "profile", "listen", "announce", "mdns", "connect", "peers", "pkarr", "dht", "mainline", "roots", "mode", "metadata", "local", "access", "limits", "adminRemote", "trustGroupsFrom", "log", "load", "nat", "portMapping", "relay", "hw", "invite", "ws", "proxy"}
 
 // NatConfig: Observe offers node.nat.observed, Dialback node.nat.dialback, Punch
 // node.nat.punch and node.nat.sync and allows HolePunch (PLANUNG Y2). In node.json true,

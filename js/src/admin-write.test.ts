@@ -6,6 +6,7 @@ import type { AddressInfo } from "node:net";
 import { test } from "node:test";
 import { tokenRefsOf } from "./access.ts";
 import { adminMethods, adminWriteMethods, createAdmin, trackConn } from "./admin.ts";
+import { audit, readAudit } from "./audit.ts";
 import { tokenRef, type TokenBundle } from "./authorizer.ts";
 import type { Value } from "./cbor.ts";
 import { checkNodeConfig, loadNodeConfig } from "./config.ts";
@@ -14,6 +15,7 @@ import { adminInviteMethods, INVITE_DIR, INVITE_ROOT_FILE, issueInviteToken } fr
 import { multiaddrText, parseMultiaddr } from "./multiaddr.ts";
 import { createIdentity, peerIdText } from "./identity.ts";
 import { serveNode } from "./limits.ts";
+import { serveLocal } from "./local.ts";
 import { nodeFromConfig } from "./node.ts";
 import { createRoot, inspectToken, issueToken, rootIdText, signRevocation, tokenText, type Grant } from "./roots.ts";
 import { type Call, closeRpc, CODE, createService, invokeName, isCallError, serveRpc, type RpcConn } from "./rpc.ts";
@@ -110,6 +112,38 @@ test("takeover protection with adminRemote: only individual right(\"…\"), no p
 	const group = await dial(t, s, [await token(4, { groups: ["admins"] })], 4);
 	assert.equal(await code(group, "admin.roots.ls", []), CODE.forbidden);
 	assert.equal(await code(group, "admin.groups.ls", []), 0, "group suffices for the rest");
+});
+
+test("the log settings change only at the node itself, also with adminRemote (PLANUNG LF3)", async (t) => {
+	const dir = nodeDir(t, { adminRemote: true });
+	const s = await start(t, dir);
+	const file = () => JSON.parse(readFileSync(join(dir, "node.json"), "utf8")) as { log?: Value; metadata?: number };
+	const admin = await dial(t, s, [await token(1, { prefixes: ["admin."], rights: ["admin.config.set"] })], 1);
+	await assert.rejects(invokeName(admin, "admin.config.set", [{ metadata: 0, log: { keepDays: 1 } }]), (e) => isCallError(e) && e.callCode === CODE.forbidden && e.callMessage === '"log" can only be changed at the node itself');
+	assert.equal(await code(admin, "admin.config.set", [{ log: { access: false } }]), CODE.forbidden);
+	assert.deepEqual([file().log, file().metadata], [undefined, undefined], "nothing of it is taken over");
+	assert.deepEqual(readAudit(s.n.rpc.audit!).map((e) => [e.kind, e.detail]), [["forbidden", "admin.config.set"], ["forbidden", "admin.config.set"]]);
+	assert.equal(await code(admin, "admin.config.set", [{ metadata: 0 }]), 0);
+	// over the local transport: the given keys change, the others stay
+	const path = process.platform === "win32" ? `\\\\.\\pipe\\alligator-log-${process.pid}` : join(dir, "log.sock");
+	const conns: RpcConn[] = [];
+	const local = await serveLocal(s.service, { accept: { handshake: s.n.handshake, failureDelayMs: 0 }, rpc: s.n.rpc, onConn: (c) => conns.push(c) }, path);
+	t.after(() => {
+		for (const c of conns) closeRpc(c);
+		local.close();
+	});
+	const sc = await connectHello({ path }, { profile: "classic", appKey: "test", seed: seed(5), remote: s.peerId }, { features: 0n, manifestHash: s.service.manifestHash, tokenRefs: [] });
+	const here = serveRpc(sc, s.service, {});
+	t.after(() => closeRpc(here));
+	assert.equal(await invokeName(here, "admin.config.set", [{ log: { keepDays: 180 } }]), null);
+	assert.equal(await invokeName(here, "admin.config.set", [{ log: { ipDays: 30 } }]), null);
+	assert.equal(await invokeName(here, "admin.config.set", [{ log: { access: true } }]), null);
+	assert.deepEqual(file().log, { keepDays: 180, ipDays: 30, access: true });
+	assert.deepEqual({ ...((await invokeName(here, "admin.config.get")) as { log: { [k: string]: Value } }).log }, { keepDays: 180, ipDays: 30, access: true });
+	await assert.rejects(invokeName(here, "admin.config.set", [{ log: { keepDays: 10 } }]), (e) => isCallError(e) && e.callCode === CODE.badRequest && !!e.callMessage?.startsWith("log.ipDays: "));
+	const again = await nodeFromConfig(await loadNodeConfig(join(dir, "node.json")));
+	assert.deepEqual(again.rpc.audit!.periods, { keepMs: 180 * 86_400_000, ipMs: 30 * 86_400_000 });
+	assert.equal(audit(again.rpc.audit!, "call", { detail: "echo" }), "ok", "after the restart");
 });
 
 test("changes take effect immediately and persist after restart", async (t) => {

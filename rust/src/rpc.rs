@@ -420,6 +420,9 @@ pub fn serve_rpc(conn: SecureConn, service: Option<Arc<Service>>, cfg: RpcConfig
     if let (Some(l), Some(p)) = (&c.lookup, &c.peer) {
         crate::lookup::lookup_conn_opened(l, p, Arc::downgrade(&c));
     }
+    if admitted {
+        audit_open(&c); // open mode and the local transport admit at once
+    }
     let reader = tokio::spawn(read_loop(c.clone(), read));
     tokio::spawn(write_loop(c.clone(), rx, write));
     c.state.lock().unwrap().reader = Some(reader.abort_handle());

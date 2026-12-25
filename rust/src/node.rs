@@ -325,6 +325,7 @@ pub fn node_from_config(n: &LoadedNode, now_ms: i64) -> Result<NodeSetup, String
     let audit = create_audit_log(
         AuditOptions {
             dir: Some(dir.join("audit")),
+            log: Some(c.log),
             ..Default::default()
         },
         now_ms,

@@ -854,6 +854,10 @@
               "invite": {
                 "t": "map",
                 "opt": true
+              },
+              "log": {
+                "t": "map",
+                "opt": true
               }
             }
           }
@@ -916,6 +920,10 @@
                 "opt": true
               },
               "invite": {
+                "t": "map",
+                "opt": true
+              },
+              "log": {
                 "t": "map",
                 "opt": true
               }
@@ -989,6 +997,10 @@
               "invite": {
                 "t": "map",
                 "opt": true
+              },
+              "log": {
+                "t": "map",
+                "opt": true
               }
             }
           }
@@ -1053,6 +1065,10 @@
               "invite": {
                 "t": "map",
                 "opt": true
+              },
+              "log": {
+                "t": "map",
+                "opt": true
               }
             }
           }
@@ -1115,6 +1131,10 @@
                 "opt": true
               },
               "invite": {
+                "t": "map",
+                "opt": true
+              },
+              "log": {
                 "t": "map",
                 "opt": true
               }
@@ -1903,6 +1923,9 @@
               "t": "array"
             }
           },
+          "log-total": {
+            "t": "uint"
+          },
           "connections": {
             "t": "array",
             "items": {
@@ -2110,6 +2133,24 @@
             "opt": true
           }
         }
+      }
+    },
+    "admin.privacy.log": {
+      "desc": "audit log entries of this peer ID, oldest first",
+      "args": {
+        "t": "tuple",
+        "elems": [
+          {
+            "t": "bytes",
+            "desc": "peer-id"
+          }
+        ]
+      },
+      "item": {
+        "t": "array"
+      },
+      "result": {
+        "t": "uint"
       }
     },
     "admin.privacy.delete": {
@@ -2567,6 +2608,10 @@
                 "opt": true
               },
               "invite": {
+                "t": "map",
+                "opt": true
+              },
+              "log": {
                 "t": "map",
                 "opt": true
               }

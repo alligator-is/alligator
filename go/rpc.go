@@ -289,6 +289,9 @@ func ServeRPC(sc *SecureConn, svc *Service, cfg RPCConfig) *RPCConn {
 			}}
 		lookupConnOpened(cfg.Lookup, c.lookupConn)
 	}
+	if c.admitted { // open mode and the local transport admit at once
+		auditOpen(c)
+	}
 	startAccess(c)
 	startRevocationPoll(c)
 	go readLoop(c)

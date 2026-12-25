@@ -87,6 +87,11 @@
           ],
           "port": null
         },
+        "log": {
+          "keepDays": 30,
+          "ipDays": 7,
+          "access": false
+        },
         "load": false,
         "nat": {
           "observe": true,
@@ -230,6 +235,11 @@
           ],
           "port": null
         },
+        "log": {
+          "keepDays": 30,
+          "ipDays": 7,
+          "access": false
+        },
         "load": false,
         "nat": {
           "observe": true,
@@ -338,6 +348,11 @@
           ],
           "port": null
         },
+        "log": {
+          "keepDays": 30,
+          "ipDays": 7,
+          "access": false
+        },
         "load": false,
         "nat": {
           "observe": true,
@@ -443,6 +458,11 @@
           ],
           "port": null
         },
+        "log": {
+          "keepDays": 30,
+          "ipDays": 7,
+          "access": false
+        },
         "load": false,
         "nat": {
           "observe": true,
@@ -538,6 +558,11 @@
             "dht.libtorrent.org:25401"
           ],
           "port": null
+        },
+        "log": {
+          "keepDays": 30,
+          "ipDays": 7,
+          "access": false
         },
         "load": false,
         "nat": {
@@ -639,6 +664,11 @@
             "dht.libtorrent.org:25401"
           ],
           "port": null
+        },
+        "log": {
+          "keepDays": 30,
+          "ipDays": 7,
+          "access": false
         },
         "load": false,
         "nat": {
@@ -746,6 +776,11 @@
             "dht.libtorrent.org:25401"
           ],
           "port": null
+        },
+        "log": {
+          "keepDays": 30,
+          "ipDays": 7,
+          "access": false
         },
         "load": false,
         "nat": {
@@ -967,6 +1002,11 @@
             "dht.libtorrent.org:25401"
           ],
           "port": null
+        },
+        "log": {
+          "keepDays": 30,
+          "ipDays": 7,
+          "access": false
         },
         "load": false,
         "nat": {
@@ -1206,6 +1246,11 @@
           ],
           "port": null
         },
+        "log": {
+          "keepDays": 30,
+          "ipDays": 7,
+          "access": false
+        },
         "load": false,
         "nat": {
           "observe": true,
@@ -1306,6 +1351,11 @@
             "dht.libtorrent.org:25401"
           ],
           "port": null
+        },
+        "log": {
+          "keepDays": 30,
+          "ipDays": 7,
+          "access": false
         },
         "load": false,
         "nat": {
@@ -1630,6 +1680,11 @@
           ],
           "port": null
         },
+        "log": {
+          "keepDays": 30,
+          "ipDays": 7,
+          "access": false
+        },
         "load": false,
         "nat": {
           "observe": true,
@@ -1741,6 +1796,11 @@
           ],
           "port": null
         },
+        "log": {
+          "keepDays": 30,
+          "ipDays": 7,
+          "access": false
+        },
         "load": false,
         "nat": {
           "observe": true,
@@ -1846,6 +1906,11 @@
             "dht.libtorrent.org:25401"
           ],
           "port": null
+        },
+        "log": {
+          "keepDays": 30,
+          "ipDays": 7,
+          "access": false
         },
         "load": false,
         "nat": {
@@ -2123,6 +2188,11 @@
           ],
           "port": null
         },
+        "log": {
+          "keepDays": 30,
+          "ipDays": 7,
+          "access": false
+        },
         "load": false,
         "nat": {
           "observe": true,
@@ -2281,6 +2351,11 @@
             "dht.libtorrent.org:25401"
           ],
           "port": null
+        },
+        "log": {
+          "keepDays": 30,
+          "ipDays": 7,
+          "access": false
         },
         "load": false,
         "nat": {
@@ -2458,6 +2533,11 @@
           ],
           "port": null
         },
+        "log": {
+          "keepDays": 30,
+          "ipDays": 7,
+          "access": false
+        },
         "load": false,
         "nat": {
           "observe": true,
@@ -2569,6 +2649,11 @@
             "dht.libtorrent.org:25401"
           ],
           "port": null
+        },
+        "log": {
+          "keepDays": 30,
+          "ipDays": 7,
+          "access": false
         },
         "load": false,
         "nat": {
@@ -2690,6 +2775,11 @@
           ],
           "port": null
         },
+        "log": {
+          "keepDays": 30,
+          "ipDays": 7,
+          "access": false
+        },
         "load": false,
         "nat": {
           "observe": true,
@@ -2806,6 +2896,11 @@
             "dht.libtorrent.org:25401"
           ],
           "port": null
+        },
+        "log": {
+          "keepDays": 30,
+          "ipDays": 7,
+          "access": false
         },
         "load": false,
         "nat": {
@@ -2926,6 +3021,11 @@
             "dht.libtorrent.org:25401"
           ],
           "port": null
+        },
+        "log": {
+          "keepDays": 30,
+          "ipDays": 7,
+          "access": false
         },
         "load": false,
         "nat": {
@@ -3283,6 +3383,11 @@
           ],
           "port": null
         },
+        "log": {
+          "keepDays": 30,
+          "ipDays": 7,
+          "access": false
+        },
         "load": false,
         "nat": {
           "observe": true,
@@ -3384,6 +3489,11 @@
           ],
           "port": null
         },
+        "log": {
+          "keepDays": 30,
+          "ipDays": 7,
+          "access": false
+        },
         "load": false,
         "nat": {
           "observe": true,
@@ -3484,6 +3594,11 @@
             "dht.libtorrent.org:25401"
           ],
           "port": null
+        },
+        "log": {
+          "keepDays": 30,
+          "ipDays": 7,
+          "access": false
         },
         "load": false,
         "nat": {
@@ -3594,6 +3709,11 @@
             "dht.libtorrent.org:25401"
           ],
           "port": null
+        },
+        "log": {
+          "keepDays": 30,
+          "ipDays": 7,
+          "access": false
         },
         "load": false,
         "nat": {
@@ -3759,6 +3879,11 @@
           ],
           "port": null
         },
+        "log": {
+          "keepDays": 30,
+          "ipDays": 7,
+          "access": false
+        },
         "load": false,
         "nat": {
           "observe": true,
@@ -3859,6 +3984,11 @@
             "dht.libtorrent.org:25401"
           ],
           "port": null
+        },
+        "log": {
+          "keepDays": 30,
+          "ipDays": 7,
+          "access": false
         },
         "load": false,
         "nat": {
@@ -3963,6 +4093,11 @@
           ],
           "port": null
         },
+        "log": {
+          "keepDays": 30,
+          "ipDays": 7,
+          "access": false
+        },
         "load": false,
         "nat": {
           "observe": true,
@@ -4065,6 +4200,11 @@
             "dht.libtorrent.org:25401"
           ],
           "port": null
+        },
+        "log": {
+          "keepDays": 30,
+          "ipDays": 7,
+          "access": false
         },
         "load": false,
         "nat": {
@@ -4169,6 +4309,11 @@
             "dht.libtorrent.org:25401"
           ],
           "port": null
+        },
+        "log": {
+          "keepDays": 30,
+          "ipDays": 7,
+          "access": false
         },
         "load": false,
         "nat": {
@@ -4347,6 +4492,11 @@
           ],
           "port": null
         },
+        "log": {
+          "keepDays": 30,
+          "ipDays": 7,
+          "access": false
+        },
         "load": false,
         "nat": {
           "observe": true,
@@ -4447,6 +4597,11 @@
             "dht.libtorrent.org:25401"
           ],
           "port": null
+        },
+        "log": {
+          "keepDays": 30,
+          "ipDays": 7,
+          "access": false
         },
         "load": false,
         "nat": {
@@ -4559,6 +4714,11 @@
           ],
           "port": null
         },
+        "log": {
+          "keepDays": 30,
+          "ipDays": 7,
+          "access": false
+        },
         "load": false,
         "nat": {
           "observe": true,
@@ -4659,6 +4819,11 @@
             "dht.libtorrent.org:25401"
           ],
           "port": null
+        },
+        "log": {
+          "keepDays": 30,
+          "ipDays": 7,
+          "access": false
         },
         "load": false,
         "nat": {
@@ -4763,6 +4928,11 @@
           ],
           "port": null
         },
+        "log": {
+          "keepDays": 30,
+          "ipDays": 7,
+          "access": false
+        },
         "load": false,
         "nat": {
           "observe": true,
@@ -4866,6 +5036,11 @@
             "dht.libtorrent.org:25401"
           ],
           "port": null
+        },
+        "log": {
+          "keepDays": 30,
+          "ipDays": 7,
+          "access": false
         },
         "load": false,
         "nat": {
@@ -5005,6 +5180,11 @@
           ],
           "port": null
         },
+        "log": {
+          "keepDays": 30,
+          "ipDays": 7,
+          "access": false
+        },
         "load": false,
         "nat": {
           "observe": true,
@@ -5141,6 +5321,11 @@
           ],
           "port": null
         },
+        "log": {
+          "keepDays": 30,
+          "ipDays": 7,
+          "access": false
+        },
         "load": false,
         "nat": {
           "observe": true,
@@ -5250,6 +5435,11 @@
           ],
           "port": null
         },
+        "log": {
+          "keepDays": 30,
+          "ipDays": 7,
+          "access": false
+        },
         "load": false,
         "nat": {
           "observe": true,
@@ -5352,6 +5542,11 @@
             "dht.libtorrent.org:25401"
           ],
           "port": null
+        },
+        "log": {
+          "keepDays": 30,
+          "ipDays": 7,
+          "access": false
         },
         "load": false,
         "nat": {
@@ -5472,6 +5667,11 @@
             "dht.libtorrent.org:25401"
           ],
           "port": null
+        },
+        "log": {
+          "keepDays": 30,
+          "ipDays": 7,
+          "access": false
         },
         "load": false,
         "nat": {
@@ -5737,6 +5937,11 @@
           ],
           "port": null
         },
+        "log": {
+          "keepDays": 30,
+          "ipDays": 7,
+          "access": false
+        },
         "load": false,
         "nat": {
           "observe": true,
@@ -5864,6 +6069,11 @@
           ],
           "port": null
         },
+        "log": {
+          "keepDays": 30,
+          "ipDays": 7,
+          "access": false
+        },
         "load": false,
         "nat": {
           "observe": true,
@@ -5964,6 +6174,11 @@
             "dht.libtorrent.org:25401"
           ],
           "port": null
+        },
+        "log": {
+          "keepDays": 30,
+          "ipDays": 7,
+          "access": false
         },
         "load": false,
         "nat": {
@@ -6176,6 +6391,11 @@
           ],
           "port": null
         },
+        "log": {
+          "keepDays": 30,
+          "ipDays": 7,
+          "access": false
+        },
         "load": false,
         "nat": {
           "observe": true,
@@ -6283,6 +6503,11 @@
           ],
           "port": null
         },
+        "log": {
+          "keepDays": 30,
+          "ipDays": 7,
+          "access": false
+        },
         "load": false,
         "nat": {
           "observe": true,
@@ -6381,6 +6606,11 @@
             "dht.libtorrent.org:25401"
           ],
           "port": null
+        },
+        "log": {
+          "keepDays": 30,
+          "ipDays": 7,
+          "access": false
         },
         "load": false,
         "nat": {
@@ -6694,6 +6924,11 @@
           ],
           "port": null
         },
+        "log": {
+          "keepDays": 30,
+          "ipDays": 7,
+          "access": false
+        },
         "load": false,
         "nat": {
           "observe": true,
@@ -6796,6 +7031,11 @@
             "dht.libtorrent.org:25401"
           ],
           "port": null
+        },
+        "log": {
+          "keepDays": 30,
+          "ipDays": 7,
+          "access": false
         },
         "load": false,
         "nat": {
@@ -6916,6 +7156,11 @@
             "dht.libtorrent.org:25401"
           ],
           "port": null
+        },
+        "log": {
+          "keepDays": 30,
+          "ipDays": 7,
+          "access": false
         },
         "load": false,
         "nat": {
@@ -7056,6 +7301,11 @@
           ],
           "port": null
         },
+        "log": {
+          "keepDays": 30,
+          "ipDays": 7,
+          "access": false
+        },
         "load": false,
         "nat": {
           "observe": true,
@@ -7160,6 +7410,11 @@
             "dht.libtorrent.org:25401"
           ],
           "port": null
+        },
+        "log": {
+          "keepDays": 30,
+          "ipDays": 7,
+          "access": false
         },
         "load": false,
         "nat": {
@@ -7440,6 +7695,11 @@
           ],
           "port": null
         },
+        "log": {
+          "keepDays": 30,
+          "ipDays": 7,
+          "access": false
+        },
         "load": false,
         "nat": {
           "observe": true,
@@ -7540,6 +7800,11 @@
             "dht.libtorrent.org:25401"
           ],
           "port": null
+        },
+        "log": {
+          "keepDays": 30,
+          "ipDays": 7,
+          "access": false
         },
         "load": false,
         "nat": {
@@ -7642,6 +7907,11 @@
           ],
           "port": null
         },
+        "log": {
+          "keepDays": 30,
+          "ipDays": 7,
+          "access": false
+        },
         "load": false,
         "nat": {
           "observe": true,
@@ -7742,6 +8012,11 @@
             "dht.libtorrent.org:25401"
           ],
           "port": null
+        },
+        "log": {
+          "keepDays": 30,
+          "ipDays": 7,
+          "access": false
         },
         "load": false,
         "nat": {
@@ -7860,6 +8135,11 @@
           ],
           "port": null
         },
+        "log": {
+          "keepDays": 30,
+          "ipDays": 7,
+          "access": false
+        },
         "load": false,
         "nat": {
           "observe": true,
@@ -7967,6 +8247,11 @@
           ],
           "port": null
         },
+        "log": {
+          "keepDays": 30,
+          "ipDays": 7,
+          "access": false
+        },
         "load": false,
         "nat": {
           "observe": true,
@@ -8070,6 +8355,11 @@
             "dht.libtorrent.org:25401"
           ],
           "port": null
+        },
+        "log": {
+          "keepDays": 30,
+          "ipDays": 7,
+          "access": false
         },
         "load": false,
         "nat": {
@@ -8208,6 +8498,11 @@
           ],
           "port": null
         },
+        "log": {
+          "keepDays": 30,
+          "ipDays": 7,
+          "access": false
+        },
         "load": false,
         "nat": {
           "observe": true,
@@ -8309,6 +8604,11 @@
             "dht.libtorrent.org:25401"
           ],
           "port": null
+        },
+        "log": {
+          "keepDays": 30,
+          "ipDays": 7,
+          "access": false
         },
         "load": false,
         "nat": {
@@ -8774,6 +9074,11 @@
           ],
           "port": null
         },
+        "log": {
+          "keepDays": 30,
+          "ipDays": 7,
+          "access": false
+        },
         "load": false,
         "nat": {
           "observe": true,
@@ -8875,6 +9180,11 @@
           ],
           "port": null
         },
+        "log": {
+          "keepDays": 30,
+          "ipDays": 7,
+          "access": false
+        },
         "load": false,
         "nat": {
           "observe": true,
@@ -8975,6 +9285,11 @@
             "dht.libtorrent.org:25401"
           ],
           "port": null
+        },
+        "log": {
+          "keepDays": 30,
+          "ipDays": 7,
+          "access": false
         },
         "load": false,
         "nat": {
@@ -9084,6 +9399,11 @@
           ],
           "port": 6881
         },
+        "log": {
+          "keepDays": 30,
+          "ipDays": 7,
+          "access": false
+        },
         "load": false,
         "nat": {
           "observe": true,
@@ -9183,6 +9503,11 @@
           "on": true,
           "bootstrap": [],
           "port": null
+        },
+        "log": {
+          "keepDays": 30,
+          "ipDays": 7,
+          "access": false
         },
         "load": false,
         "nat": {
@@ -9300,6 +9625,11 @@
             "203.0.113.7:6888"
           ],
           "port": null
+        },
+        "log": {
+          "keepDays": 30,
+          "ipDays": 7,
+          "access": false
         },
         "load": false,
         "nat": {
@@ -9435,6 +9765,11 @@
           ],
           "port": null
         },
+        "log": {
+          "keepDays": 30,
+          "ipDays": 7,
+          "access": false
+        },
         "load": false,
         "nat": {
           "observe": true,
@@ -9536,6 +9871,11 @@
             "dht.libtorrent.org:25401"
           ],
           "port": null
+        },
+        "log": {
+          "keepDays": 30,
+          "ipDays": 7,
+          "access": false
         },
         "load": false,
         "nat": {
@@ -9842,6 +10182,1206 @@
       ]
     },
     {
+      "name": "log empty object means the defaults",
+      "input": {
+        "v": 1,
+        "seed": "node.seed",
+        "appKey": "my-network",
+        "log": {}
+      },
+      "config": {
+        "v": 1,
+        "seed": "node.seed",
+        "appKey": "my-network",
+        "appKeyFile": null,
+        "profile": "pq",
+        "listen": [],
+        "announce": null,
+        "roots": [],
+        "mode": "closed",
+        "access": null,
+        "limits": {
+          "connections": 1024,
+          "connectionsPerPeer": 4,
+          "connectionsPerIp": 16,
+          "handshakes": 64,
+          "handshakeRate": 10,
+          "idleTimeoutS": 300,
+          "handlerTimeoutS": 300,
+          "inboundCalls": 64,
+          "bufferedBytes": 8388608,
+          "tokensPerPeer": 8,
+          "tokenSize": 4096,
+          "tokenBlocks": 8,
+          "datalogFacts": 1000,
+          "datalogIterations": 100,
+          "datalogTimeMs": 5,
+          "admissionS": 10,
+          "dials": 8,
+          "dialsPerIp": 10,
+          "keyFetchesPerIp": 10,
+          "holds": 256,
+          "dhtRequestsPerIp": 50,
+          "dhtStoresPerIp": 30,
+          "dhtEntries": 10000
+        },
+        "metadata": 1,
+        "local": null,
+        "adminRemote": false,
+        "trustGroupsFrom": null,
+        "mdns": {
+          "answer": false,
+          "ask": false
+        },
+        "connect": {
+          "pkarr": true,
+          "lookup": true,
+          "punch": true,
+          "keep": []
+        },
+        "peers": {},
+        "pkarr": [],
+        "dht": {
+          "on": false,
+          "mode": "auto",
+          "port": null,
+          "bootstrap": [],
+          "scope": "public",
+          "verify": false,
+          "paths": 1,
+          "perSubnet": 2
+        },
+        "mainline": {
+          "on": false,
+          "bootstrap": [
+            "router.bittorrent.com:6881",
+            "dht.transmissionbt.com:6881",
+            "dht.libtorrent.org:25401"
+          ],
+          "port": null
+        },
+        "log": {
+          "keepDays": 30,
+          "ipDays": 7,
+          "access": false
+        },
+        "load": false,
+        "nat": {
+          "observe": true,
+          "dialback": true,
+          "punch": true
+        },
+        "portMapping": false,
+        "relay": {
+          "serve": false,
+          "guests": false,
+          "use": []
+        },
+        "hw": null,
+        "invite": null,
+        "ws": {
+          "origins": [],
+          "trustedProxies": [],
+          "tls": null
+        },
+        "proxy": null
+      }
+    },
+    {
+      "name": "log both periods",
+      "input": {
+        "v": 1,
+        "seed": "node.seed",
+        "appKey": "my-network",
+        "log": {
+          "keepDays": 365,
+          "ipDays": 30
+        }
+      },
+      "config": {
+        "v": 1,
+        "seed": "node.seed",
+        "appKey": "my-network",
+        "appKeyFile": null,
+        "profile": "pq",
+        "listen": [],
+        "announce": null,
+        "roots": [],
+        "mode": "closed",
+        "access": null,
+        "limits": {
+          "connections": 1024,
+          "connectionsPerPeer": 4,
+          "connectionsPerIp": 16,
+          "handshakes": 64,
+          "handshakeRate": 10,
+          "idleTimeoutS": 300,
+          "handlerTimeoutS": 300,
+          "inboundCalls": 64,
+          "bufferedBytes": 8388608,
+          "tokensPerPeer": 8,
+          "tokenSize": 4096,
+          "tokenBlocks": 8,
+          "datalogFacts": 1000,
+          "datalogIterations": 100,
+          "datalogTimeMs": 5,
+          "admissionS": 10,
+          "dials": 8,
+          "dialsPerIp": 10,
+          "keyFetchesPerIp": 10,
+          "holds": 256,
+          "dhtRequestsPerIp": 50,
+          "dhtStoresPerIp": 30,
+          "dhtEntries": 10000
+        },
+        "metadata": 1,
+        "local": null,
+        "adminRemote": false,
+        "trustGroupsFrom": null,
+        "mdns": {
+          "answer": false,
+          "ask": false
+        },
+        "connect": {
+          "pkarr": true,
+          "lookup": true,
+          "punch": true,
+          "keep": []
+        },
+        "peers": {},
+        "pkarr": [],
+        "dht": {
+          "on": false,
+          "mode": "auto",
+          "port": null,
+          "bootstrap": [],
+          "scope": "public",
+          "verify": false,
+          "paths": 1,
+          "perSubnet": 2
+        },
+        "mainline": {
+          "on": false,
+          "bootstrap": [
+            "router.bittorrent.com:6881",
+            "dht.transmissionbt.com:6881",
+            "dht.libtorrent.org:25401"
+          ],
+          "port": null
+        },
+        "log": {
+          "keepDays": 365,
+          "ipDays": 30,
+          "access": false
+        },
+        "load": false,
+        "nat": {
+          "observe": true,
+          "dialback": true,
+          "punch": true
+        },
+        "portMapping": false,
+        "relay": {
+          "serve": false,
+          "guests": false,
+          "use": []
+        },
+        "hw": null,
+        "invite": null,
+        "ws": {
+          "origins": [],
+          "trustedProxies": [],
+          "tls": null
+        },
+        "proxy": null
+      }
+    },
+    {
+      "name": "log smallest values",
+      "input": {
+        "v": 1,
+        "seed": "node.seed",
+        "appKey": "my-network",
+        "log": {
+          "keepDays": 1,
+          "ipDays": 0
+        }
+      },
+      "config": {
+        "v": 1,
+        "seed": "node.seed",
+        "appKey": "my-network",
+        "appKeyFile": null,
+        "profile": "pq",
+        "listen": [],
+        "announce": null,
+        "roots": [],
+        "mode": "closed",
+        "access": null,
+        "limits": {
+          "connections": 1024,
+          "connectionsPerPeer": 4,
+          "connectionsPerIp": 16,
+          "handshakes": 64,
+          "handshakeRate": 10,
+          "idleTimeoutS": 300,
+          "handlerTimeoutS": 300,
+          "inboundCalls": 64,
+          "bufferedBytes": 8388608,
+          "tokensPerPeer": 8,
+          "tokenSize": 4096,
+          "tokenBlocks": 8,
+          "datalogFacts": 1000,
+          "datalogIterations": 100,
+          "datalogTimeMs": 5,
+          "admissionS": 10,
+          "dials": 8,
+          "dialsPerIp": 10,
+          "keyFetchesPerIp": 10,
+          "holds": 256,
+          "dhtRequestsPerIp": 50,
+          "dhtStoresPerIp": 30,
+          "dhtEntries": 10000
+        },
+        "metadata": 1,
+        "local": null,
+        "adminRemote": false,
+        "trustGroupsFrom": null,
+        "mdns": {
+          "answer": false,
+          "ask": false
+        },
+        "connect": {
+          "pkarr": true,
+          "lookup": true,
+          "punch": true,
+          "keep": []
+        },
+        "peers": {},
+        "pkarr": [],
+        "dht": {
+          "on": false,
+          "mode": "auto",
+          "port": null,
+          "bootstrap": [],
+          "scope": "public",
+          "verify": false,
+          "paths": 1,
+          "perSubnet": 2
+        },
+        "mainline": {
+          "on": false,
+          "bootstrap": [
+            "router.bittorrent.com:6881",
+            "dht.transmissionbt.com:6881",
+            "dht.libtorrent.org:25401"
+          ],
+          "port": null
+        },
+        "log": {
+          "keepDays": 1,
+          "ipDays": 0,
+          "access": false
+        },
+        "load": false,
+        "nat": {
+          "observe": true,
+          "dialback": true,
+          "punch": true
+        },
+        "portMapping": false,
+        "relay": {
+          "serve": false,
+          "guests": false,
+          "use": []
+        },
+        "hw": null,
+        "invite": null,
+        "ws": {
+          "origins": [],
+          "trustedProxies": [],
+          "tls": null
+        },
+        "proxy": null
+      }
+    },
+    {
+      "name": "log largest values",
+      "input": {
+        "v": 1,
+        "seed": "node.seed",
+        "appKey": "my-network",
+        "log": {
+          "keepDays": 730,
+          "ipDays": 730
+        }
+      },
+      "config": {
+        "v": 1,
+        "seed": "node.seed",
+        "appKey": "my-network",
+        "appKeyFile": null,
+        "profile": "pq",
+        "listen": [],
+        "announce": null,
+        "roots": [],
+        "mode": "closed",
+        "access": null,
+        "limits": {
+          "connections": 1024,
+          "connectionsPerPeer": 4,
+          "connectionsPerIp": 16,
+          "handshakes": 64,
+          "handshakeRate": 10,
+          "idleTimeoutS": 300,
+          "handlerTimeoutS": 300,
+          "inboundCalls": 64,
+          "bufferedBytes": 8388608,
+          "tokensPerPeer": 8,
+          "tokenSize": 4096,
+          "tokenBlocks": 8,
+          "datalogFacts": 1000,
+          "datalogIterations": 100,
+          "datalogTimeMs": 5,
+          "admissionS": 10,
+          "dials": 8,
+          "dialsPerIp": 10,
+          "keyFetchesPerIp": 10,
+          "holds": 256,
+          "dhtRequestsPerIp": 50,
+          "dhtStoresPerIp": 30,
+          "dhtEntries": 10000
+        },
+        "metadata": 1,
+        "local": null,
+        "adminRemote": false,
+        "trustGroupsFrom": null,
+        "mdns": {
+          "answer": false,
+          "ask": false
+        },
+        "connect": {
+          "pkarr": true,
+          "lookup": true,
+          "punch": true,
+          "keep": []
+        },
+        "peers": {},
+        "pkarr": [],
+        "dht": {
+          "on": false,
+          "mode": "auto",
+          "port": null,
+          "bootstrap": [],
+          "scope": "public",
+          "verify": false,
+          "paths": 1,
+          "perSubnet": 2
+        },
+        "mainline": {
+          "on": false,
+          "bootstrap": [
+            "router.bittorrent.com:6881",
+            "dht.transmissionbt.com:6881",
+            "dht.libtorrent.org:25401"
+          ],
+          "port": null
+        },
+        "log": {
+          "keepDays": 730,
+          "ipDays": 730,
+          "access": false
+        },
+        "load": false,
+        "nat": {
+          "observe": true,
+          "dialback": true,
+          "punch": true
+        },
+        "portMapping": false,
+        "relay": {
+          "serve": false,
+          "guests": false,
+          "use": []
+        },
+        "hw": null,
+        "invite": null,
+        "ws": {
+          "origins": [],
+          "trustedProxies": [],
+          "tls": null
+        },
+        "proxy": null
+      }
+    },
+    {
+      "name": "log ipDays missing",
+      "input": {
+        "v": 1,
+        "seed": "node.seed",
+        "appKey": "my-network",
+        "log": {
+          "keepDays": 90
+        }
+      },
+      "config": {
+        "v": 1,
+        "seed": "node.seed",
+        "appKey": "my-network",
+        "appKeyFile": null,
+        "profile": "pq",
+        "listen": [],
+        "announce": null,
+        "roots": [],
+        "mode": "closed",
+        "access": null,
+        "limits": {
+          "connections": 1024,
+          "connectionsPerPeer": 4,
+          "connectionsPerIp": 16,
+          "handshakes": 64,
+          "handshakeRate": 10,
+          "idleTimeoutS": 300,
+          "handlerTimeoutS": 300,
+          "inboundCalls": 64,
+          "bufferedBytes": 8388608,
+          "tokensPerPeer": 8,
+          "tokenSize": 4096,
+          "tokenBlocks": 8,
+          "datalogFacts": 1000,
+          "datalogIterations": 100,
+          "datalogTimeMs": 5,
+          "admissionS": 10,
+          "dials": 8,
+          "dialsPerIp": 10,
+          "keyFetchesPerIp": 10,
+          "holds": 256,
+          "dhtRequestsPerIp": 50,
+          "dhtStoresPerIp": 30,
+          "dhtEntries": 10000
+        },
+        "metadata": 1,
+        "local": null,
+        "adminRemote": false,
+        "trustGroupsFrom": null,
+        "mdns": {
+          "answer": false,
+          "ask": false
+        },
+        "connect": {
+          "pkarr": true,
+          "lookup": true,
+          "punch": true,
+          "keep": []
+        },
+        "peers": {},
+        "pkarr": [],
+        "dht": {
+          "on": false,
+          "mode": "auto",
+          "port": null,
+          "bootstrap": [],
+          "scope": "public",
+          "verify": false,
+          "paths": 1,
+          "perSubnet": 2
+        },
+        "mainline": {
+          "on": false,
+          "bootstrap": [
+            "router.bittorrent.com:6881",
+            "dht.transmissionbt.com:6881",
+            "dht.libtorrent.org:25401"
+          ],
+          "port": null
+        },
+        "log": {
+          "keepDays": 90,
+          "ipDays": 7,
+          "access": false
+        },
+        "load": false,
+        "nat": {
+          "observe": true,
+          "dialback": true,
+          "punch": true
+        },
+        "portMapping": false,
+        "relay": {
+          "serve": false,
+          "guests": false,
+          "use": []
+        },
+        "hw": null,
+        "invite": null,
+        "ws": {
+          "origins": [],
+          "trustedProxies": [],
+          "tls": null
+        },
+        "proxy": null
+      }
+    },
+    {
+      "name": "log ipDays missing, keepDays below 7",
+      "input": {
+        "v": 1,
+        "seed": "node.seed",
+        "appKey": "my-network",
+        "log": {
+          "keepDays": 3
+        }
+      },
+      "config": {
+        "v": 1,
+        "seed": "node.seed",
+        "appKey": "my-network",
+        "appKeyFile": null,
+        "profile": "pq",
+        "listen": [],
+        "announce": null,
+        "roots": [],
+        "mode": "closed",
+        "access": null,
+        "limits": {
+          "connections": 1024,
+          "connectionsPerPeer": 4,
+          "connectionsPerIp": 16,
+          "handshakes": 64,
+          "handshakeRate": 10,
+          "idleTimeoutS": 300,
+          "handlerTimeoutS": 300,
+          "inboundCalls": 64,
+          "bufferedBytes": 8388608,
+          "tokensPerPeer": 8,
+          "tokenSize": 4096,
+          "tokenBlocks": 8,
+          "datalogFacts": 1000,
+          "datalogIterations": 100,
+          "datalogTimeMs": 5,
+          "admissionS": 10,
+          "dials": 8,
+          "dialsPerIp": 10,
+          "keyFetchesPerIp": 10,
+          "holds": 256,
+          "dhtRequestsPerIp": 50,
+          "dhtStoresPerIp": 30,
+          "dhtEntries": 10000
+        },
+        "metadata": 1,
+        "local": null,
+        "adminRemote": false,
+        "trustGroupsFrom": null,
+        "mdns": {
+          "answer": false,
+          "ask": false
+        },
+        "connect": {
+          "pkarr": true,
+          "lookup": true,
+          "punch": true,
+          "keep": []
+        },
+        "peers": {},
+        "pkarr": [],
+        "dht": {
+          "on": false,
+          "mode": "auto",
+          "port": null,
+          "bootstrap": [],
+          "scope": "public",
+          "verify": false,
+          "paths": 1,
+          "perSubnet": 2
+        },
+        "mainline": {
+          "on": false,
+          "bootstrap": [
+            "router.bittorrent.com:6881",
+            "dht.transmissionbt.com:6881",
+            "dht.libtorrent.org:25401"
+          ],
+          "port": null
+        },
+        "log": {
+          "keepDays": 3,
+          "ipDays": 3,
+          "access": false
+        },
+        "load": false,
+        "nat": {
+          "observe": true,
+          "dialback": true,
+          "punch": true
+        },
+        "portMapping": false,
+        "relay": {
+          "serve": false,
+          "guests": false,
+          "use": []
+        },
+        "hw": null,
+        "invite": null,
+        "ws": {
+          "origins": [],
+          "trustedProxies": [],
+          "tls": null
+        },
+        "proxy": null
+      }
+    },
+    {
+      "name": "log keepDays missing",
+      "input": {
+        "v": 1,
+        "seed": "node.seed",
+        "appKey": "my-network",
+        "log": {
+          "ipDays": 30
+        }
+      },
+      "config": {
+        "v": 1,
+        "seed": "node.seed",
+        "appKey": "my-network",
+        "appKeyFile": null,
+        "profile": "pq",
+        "listen": [],
+        "announce": null,
+        "roots": [],
+        "mode": "closed",
+        "access": null,
+        "limits": {
+          "connections": 1024,
+          "connectionsPerPeer": 4,
+          "connectionsPerIp": 16,
+          "handshakes": 64,
+          "handshakeRate": 10,
+          "idleTimeoutS": 300,
+          "handlerTimeoutS": 300,
+          "inboundCalls": 64,
+          "bufferedBytes": 8388608,
+          "tokensPerPeer": 8,
+          "tokenSize": 4096,
+          "tokenBlocks": 8,
+          "datalogFacts": 1000,
+          "datalogIterations": 100,
+          "datalogTimeMs": 5,
+          "admissionS": 10,
+          "dials": 8,
+          "dialsPerIp": 10,
+          "keyFetchesPerIp": 10,
+          "holds": 256,
+          "dhtRequestsPerIp": 50,
+          "dhtStoresPerIp": 30,
+          "dhtEntries": 10000
+        },
+        "metadata": 1,
+        "local": null,
+        "adminRemote": false,
+        "trustGroupsFrom": null,
+        "mdns": {
+          "answer": false,
+          "ask": false
+        },
+        "connect": {
+          "pkarr": true,
+          "lookup": true,
+          "punch": true,
+          "keep": []
+        },
+        "peers": {},
+        "pkarr": [],
+        "dht": {
+          "on": false,
+          "mode": "auto",
+          "port": null,
+          "bootstrap": [],
+          "scope": "public",
+          "verify": false,
+          "paths": 1,
+          "perSubnet": 2
+        },
+        "mainline": {
+          "on": false,
+          "bootstrap": [
+            "router.bittorrent.com:6881",
+            "dht.transmissionbt.com:6881",
+            "dht.libtorrent.org:25401"
+          ],
+          "port": null
+        },
+        "log": {
+          "keepDays": 30,
+          "ipDays": 30,
+          "access": false
+        },
+        "load": false,
+        "nat": {
+          "observe": true,
+          "dialback": true,
+          "punch": true
+        },
+        "portMapping": false,
+        "relay": {
+          "serve": false,
+          "guests": false,
+          "use": []
+        },
+        "hw": null,
+        "invite": null,
+        "ws": {
+          "origins": [],
+          "trustedProxies": [],
+          "tls": null
+        },
+        "proxy": null
+      }
+    },
+    {
+      "name": "log ipDays larger than keepDays",
+      "input": {
+        "v": 1,
+        "seed": "node.seed",
+        "appKey": "my-network",
+        "log": {
+          "keepDays": 30,
+          "ipDays": 31
+        }
+      },
+      "issues": [
+        [
+          "log.ipDays",
+          "conflict"
+        ]
+      ]
+    },
+    {
+      "name": "log ipDays larger than the default of keepDays",
+      "input": {
+        "v": 1,
+        "seed": "node.seed",
+        "appKey": "my-network",
+        "log": {
+          "ipDays": 31
+        }
+      },
+      "issues": [
+        [
+          "log.ipDays",
+          "conflict"
+        ]
+      ]
+    },
+    {
+      "name": "log accesses on",
+      "input": {
+        "v": 1,
+        "seed": "node.seed",
+        "appKey": "my-network",
+        "log": {
+          "access": true
+        }
+      },
+      "config": {
+        "v": 1,
+        "seed": "node.seed",
+        "appKey": "my-network",
+        "appKeyFile": null,
+        "profile": "pq",
+        "listen": [],
+        "announce": null,
+        "roots": [],
+        "mode": "closed",
+        "access": null,
+        "limits": {
+          "connections": 1024,
+          "connectionsPerPeer": 4,
+          "connectionsPerIp": 16,
+          "handshakes": 64,
+          "handshakeRate": 10,
+          "idleTimeoutS": 300,
+          "handlerTimeoutS": 300,
+          "inboundCalls": 64,
+          "bufferedBytes": 8388608,
+          "tokensPerPeer": 8,
+          "tokenSize": 4096,
+          "tokenBlocks": 8,
+          "datalogFacts": 1000,
+          "datalogIterations": 100,
+          "datalogTimeMs": 5,
+          "admissionS": 10,
+          "dials": 8,
+          "dialsPerIp": 10,
+          "keyFetchesPerIp": 10,
+          "holds": 256,
+          "dhtRequestsPerIp": 50,
+          "dhtStoresPerIp": 30,
+          "dhtEntries": 10000
+        },
+        "metadata": 1,
+        "local": null,
+        "adminRemote": false,
+        "trustGroupsFrom": null,
+        "mdns": {
+          "answer": false,
+          "ask": false
+        },
+        "connect": {
+          "pkarr": true,
+          "lookup": true,
+          "punch": true,
+          "keep": []
+        },
+        "peers": {},
+        "pkarr": [],
+        "dht": {
+          "on": false,
+          "mode": "auto",
+          "port": null,
+          "bootstrap": [],
+          "scope": "public",
+          "verify": false,
+          "paths": 1,
+          "perSubnet": 2
+        },
+        "mainline": {
+          "on": false,
+          "bootstrap": [
+            "router.bittorrent.com:6881",
+            "dht.transmissionbt.com:6881",
+            "dht.libtorrent.org:25401"
+          ],
+          "port": null
+        },
+        "log": {
+          "keepDays": 30,
+          "ipDays": 7,
+          "access": true
+        },
+        "load": false,
+        "nat": {
+          "observe": true,
+          "dialback": true,
+          "punch": true
+        },
+        "portMapping": false,
+        "relay": {
+          "serve": false,
+          "guests": false,
+          "use": []
+        },
+        "hw": null,
+        "invite": null,
+        "ws": {
+          "origins": [],
+          "trustedProxies": [],
+          "tls": null
+        },
+        "proxy": null
+      }
+    },
+    {
+      "name": "log accesses off, with periods",
+      "input": {
+        "v": 1,
+        "seed": "node.seed",
+        "appKey": "my-network",
+        "log": {
+          "keepDays": 90,
+          "ipDays": 0,
+          "access": false
+        }
+      },
+      "config": {
+        "v": 1,
+        "seed": "node.seed",
+        "appKey": "my-network",
+        "appKeyFile": null,
+        "profile": "pq",
+        "listen": [],
+        "announce": null,
+        "roots": [],
+        "mode": "closed",
+        "access": null,
+        "limits": {
+          "connections": 1024,
+          "connectionsPerPeer": 4,
+          "connectionsPerIp": 16,
+          "handshakes": 64,
+          "handshakeRate": 10,
+          "idleTimeoutS": 300,
+          "handlerTimeoutS": 300,
+          "inboundCalls": 64,
+          "bufferedBytes": 8388608,
+          "tokensPerPeer": 8,
+          "tokenSize": 4096,
+          "tokenBlocks": 8,
+          "datalogFacts": 1000,
+          "datalogIterations": 100,
+          "datalogTimeMs": 5,
+          "admissionS": 10,
+          "dials": 8,
+          "dialsPerIp": 10,
+          "keyFetchesPerIp": 10,
+          "holds": 256,
+          "dhtRequestsPerIp": 50,
+          "dhtStoresPerIp": 30,
+          "dhtEntries": 10000
+        },
+        "metadata": 1,
+        "local": null,
+        "adminRemote": false,
+        "trustGroupsFrom": null,
+        "mdns": {
+          "answer": false,
+          "ask": false
+        },
+        "connect": {
+          "pkarr": true,
+          "lookup": true,
+          "punch": true,
+          "keep": []
+        },
+        "peers": {},
+        "pkarr": [],
+        "dht": {
+          "on": false,
+          "mode": "auto",
+          "port": null,
+          "bootstrap": [],
+          "scope": "public",
+          "verify": false,
+          "paths": 1,
+          "perSubnet": 2
+        },
+        "mainline": {
+          "on": false,
+          "bootstrap": [
+            "router.bittorrent.com:6881",
+            "dht.transmissionbt.com:6881",
+            "dht.libtorrent.org:25401"
+          ],
+          "port": null
+        },
+        "log": {
+          "keepDays": 90,
+          "ipDays": 0,
+          "access": false
+        },
+        "load": false,
+        "nat": {
+          "observe": true,
+          "dialback": true,
+          "punch": true
+        },
+        "portMapping": false,
+        "relay": {
+          "serve": false,
+          "guests": false,
+          "use": []
+        },
+        "hw": null,
+        "invite": null,
+        "ws": {
+          "origins": [],
+          "trustedProxies": [],
+          "tls": null
+        },
+        "proxy": null
+      }
+    },
+    {
+      "name": "log accesses wrong type",
+      "input": {
+        "v": 1,
+        "seed": "node.seed",
+        "appKey": "my-network",
+        "log": {
+          "access": "yes",
+          "keepDays": 0
+        }
+      },
+      "issues": [
+        [
+          "log.access",
+          "type"
+        ],
+        [
+          "log.keepDays",
+          "range"
+        ]
+      ]
+    },
+    {
+      "name": "log accesses null",
+      "input": {
+        "v": 1,
+        "seed": "node.seed",
+        "appKey": "my-network",
+        "log": {
+          "access": null
+        }
+      },
+      "issues": [
+        [
+          "log.access",
+          "type"
+        ]
+      ]
+    },
+    {
+      "name": "log values too small",
+      "input": {
+        "v": 1,
+        "seed": "node.seed",
+        "appKey": "my-network",
+        "log": {
+          "keepDays": 0,
+          "ipDays": -1
+        }
+      },
+      "issues": [
+        [
+          "log.ipDays",
+          "range"
+        ],
+        [
+          "log.keepDays",
+          "range"
+        ]
+      ]
+    },
+    {
+      "name": "log values too large",
+      "input": {
+        "v": 1,
+        "seed": "node.seed",
+        "appKey": "my-network",
+        "log": {
+          "keepDays": 731,
+          "ipDays": 731
+        }
+      },
+      "issues": [
+        [
+          "log.ipDays",
+          "range"
+        ],
+        [
+          "log.keepDays",
+          "range"
+        ]
+      ]
+    },
+    {
+      "name": "log wrong keepDays, no conflict on top",
+      "input": {
+        "v": 1,
+        "seed": "node.seed",
+        "appKey": "my-network",
+        "log": {
+          "keepDays": 0,
+          "ipDays": 31
+        }
+      },
+      "issues": [
+        [
+          "log.keepDays",
+          "range"
+        ]
+      ]
+    },
+    {
+      "name": "log wrong types",
+      "input": {
+        "v": 1,
+        "seed": "node.seed",
+        "appKey": "my-network",
+        "log": {
+          "keepDays": "30",
+          "ipDays": 1.5
+        }
+      },
+      "issues": [
+        [
+          "log.ipDays",
+          "type"
+        ],
+        [
+          "log.keepDays",
+          "type"
+        ]
+      ]
+    },
+    {
+      "name": "log unknown entries",
+      "input": {
+        "v": 1,
+        "seed": "node.seed",
+        "appKey": "my-network",
+        "log": {
+          "days": 30,
+          "keepdays": 30
+        }
+      },
+      "issues": [
+        [
+          "log.days",
+          "unknown"
+        ],
+        [
+          "log.keepdays",
+          "unknown"
+        ]
+      ]
+    },
+    {
+      "name": "log null",
+      "input": {
+        "v": 1,
+        "seed": "node.seed",
+        "appKey": "my-network",
+        "log": null
+      },
+      "issues": [
+        [
+          "log",
+          "type"
+        ]
+      ]
+    },
+    {
+      "name": "log as bool",
+      "input": {
+        "v": 1,
+        "seed": "node.seed",
+        "appKey": "my-network",
+        "log": false
+      },
+      "issues": [
+        [
+          "log",
+          "type"
+        ]
+      ]
+    },
+    {
+      "name": "log as list",
+      "input": {
+        "v": 1,
+        "seed": "node.seed",
+        "appKey": "my-network",
+        "log": []
+      },
+      "issues": [
+        [
+          "log",
+          "type"
+        ]
+      ]
+    },
+    {
       "name": "mainline start contact twice",
       "input": {
         "v": 1,
@@ -9963,6 +11503,11 @@
             "dht.libtorrent.org:25401"
           ],
           "port": null
+        },
+        "log": {
+          "keepDays": 30,
+          "ipDays": 7,
+          "access": false
         },
         "load": false,
         "nat": {
@@ -10110,6 +11655,11 @@
           ],
           "port": null
         },
+        "log": {
+          "keepDays": 30,
+          "ipDays": 7,
+          "access": false
+        },
         "load": false,
         "nat": {
           "observe": true,
@@ -10210,6 +11760,11 @@
             "dht.libtorrent.org:25401"
           ],
           "port": null
+        },
+        "log": {
+          "keepDays": 30,
+          "ipDays": 7,
+          "access": false
         },
         "load": false,
         "nat": {
@@ -10378,6 +11933,11 @@
           ],
           "port": null
         },
+        "log": {
+          "keepDays": 30,
+          "ipDays": 7,
+          "access": false
+        },
         "load": true,
         "nat": {
           "observe": true,
@@ -10500,6 +12060,11 @@
           ],
           "port": null
         },
+        "log": {
+          "keepDays": 30,
+          "ipDays": 7,
+          "access": false
+        },
         "load": false,
         "nat": {
           "observe": true,
@@ -10615,6 +12180,11 @@
             "dht.libtorrent.org:25401"
           ],
           "port": null
+        },
+        "log": {
+          "keepDays": 30,
+          "ipDays": 7,
+          "access": false
         },
         "load": false,
         "nat": {
@@ -10734,6 +12304,11 @@
           ],
           "port": null
         },
+        "log": {
+          "keepDays": 30,
+          "ipDays": 7,
+          "access": false
+        },
         "load": false,
         "nat": {
           "observe": true,
@@ -10838,6 +12413,11 @@
             "dht.libtorrent.org:25401"
           ],
           "port": null
+        },
+        "log": {
+          "keepDays": 30,
+          "ipDays": 7,
+          "access": false
         },
         "load": false,
         "nat": {
@@ -10979,6 +12559,11 @@
           ],
           "port": null
         },
+        "log": {
+          "keepDays": 30,
+          "ipDays": 7,
+          "access": false
+        },
         "load": false,
         "nat": {
           "observe": true,
@@ -11096,6 +12681,11 @@
             "dht.libtorrent.org:25401"
           ],
           "port": null
+        },
+        "log": {
+          "keepDays": 30,
+          "ipDays": 7,
+          "access": false
         },
         "load": false,
         "nat": {
@@ -11219,6 +12809,11 @@
           ],
           "port": null
         },
+        "log": {
+          "keepDays": 30,
+          "ipDays": 7,
+          "access": false
+        },
         "load": false,
         "nat": {
           "observe": true,
@@ -11321,6 +12916,11 @@
             "dht.libtorrent.org:25401"
           ],
           "port": null
+        },
+        "log": {
+          "keepDays": 30,
+          "ipDays": 7,
+          "access": false
         },
         "load": false,
         "nat": {
@@ -11463,6 +13063,11 @@
             "dht.libtorrent.org:25401"
           ],
           "port": null
+        },
+        "log": {
+          "keepDays": 30,
+          "ipDays": 7,
+          "access": false
         },
         "load": false,
         "nat": {
@@ -11781,6 +13386,11 @@
           ],
           "port": null
         },
+        "log": {
+          "keepDays": 30,
+          "ipDays": 7,
+          "access": false
+        },
         "load": false,
         "nat": {
           "observe": true,
@@ -11962,6 +13572,11 @@
           ],
           "port": null
         },
+        "log": {
+          "keepDays": 30,
+          "ipDays": 7,
+          "access": false
+        },
         "load": false,
         "nat": {
           "observe": true,
@@ -12080,6 +13695,11 @@
           ],
           "port": null
         },
+        "log": {
+          "keepDays": 30,
+          "ipDays": 7,
+          "access": false
+        },
         "load": false,
         "nat": {
           "observe": true,
@@ -12183,6 +13803,11 @@
           ],
           "port": null
         },
+        "log": {
+          "keepDays": 30,
+          "ipDays": 7,
+          "access": false
+        },
         "load": false,
         "nat": {
           "observe": true,
@@ -12283,6 +13908,11 @@
             "dht.libtorrent.org:25401"
           ],
           "port": null
+        },
+        "log": {
+          "keepDays": 30,
+          "ipDays": 7,
+          "access": false
         },
         "load": false,
         "nat": {
@@ -12776,6 +14406,11 @@
           ],
           "port": null
         },
+        "log": {
+          "keepDays": 30,
+          "ipDays": 7,
+          "access": false
+        },
         "load": false,
         "nat": {
           "observe": true,
@@ -12876,6 +14511,11 @@
             "dht.libtorrent.org:25401"
           ],
           "port": null
+        },
+        "log": {
+          "keepDays": 30,
+          "ipDays": 7,
+          "access": false
         },
         "load": false,
         "nat": {
@@ -12978,6 +14618,11 @@
           ],
           "port": null
         },
+        "log": {
+          "keepDays": 30,
+          "ipDays": 7,
+          "access": false
+        },
         "load": false,
         "nat": {
           "observe": true,
@@ -13078,6 +14723,11 @@
             "dht.libtorrent.org:25401"
           ],
           "port": null
+        },
+        "log": {
+          "keepDays": 30,
+          "ipDays": 7,
+          "access": false
         },
         "load": false,
         "nat": {
@@ -13259,6 +14909,11 @@
             "dht.libtorrent.org:25401"
           ],
           "port": null
+        },
+        "log": {
+          "keepDays": 30,
+          "ipDays": 7,
+          "access": false
         },
         "load": false,
         "nat": {

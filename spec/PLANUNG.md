@@ -4377,7 +4377,7 @@ Festgelegt beim Umsetzen, wo der Plan offen war:
 - **`connect.pkarr`** steuert auch die Suche in der Mainline-DHT; ein eigener Schalter unter `connect` wäre einer zu viel. Im Verbindungsmanager ist sie eine eigene Quelle mit 15 s, damit pkarr-Relays nicht auf sie warten.
 - **Nur IPv4**: Die IPv6-Hälfte der Mainline-DHT ist ein eigenes Netz mit eigener Tabelle (BEP 32). Im Eintrag dürfen IPv6-Adressen stehen.
 - **`admin.privacy.export` und `.delete`** nennen dort nichts: Die Kontakte sind Fremde mit zufälligen IDs, zu einer Peer-ID gehört keiner. Der Test, der neue Speicher sucht, kennt sie jetzt mit dieser Begründung.
-- **`privacy report`** (14.5) gibt es im Befehl noch nicht; SPEC sagt, was er zu `mainline` nennen muss.
+- **`privacy report`** (14.5) gab es im Befehl hier noch nicht (seit LF.4); SPEC sagt, was er zu `mainline` nennen muss.
 
 Befunde (Präfix ML):
 
@@ -7201,7 +7201,7 @@ Anleitungen der Website zu eigenen Methoden je eine Methode, mit einem Satz dazu
 | MB25 | **Zwei Tests sind unter Last selten rot**, beide älter als MB: (1) Viele Tests suchen einen freien Port und geben ihn kurz frei, bevor der Knoten ihn nimmt; in dieser Zeit kann ihn ein anderes Programm bekommen (gesehen in `rust/tests/mainline_node.rs`, ein Dutzend Dateien machen es so). (2) `invite-devices.test.ts` endete einmal mit `502`, allein lief er sechsmal grün; das passt zu DX18. | Offen. Zu (1): Ports außerhalb des Bereichs nehmen, aus dem das Betriebssystem selbst welche vergibt, an einer Stelle je Sprache. |
 | MB26 | **Leerer Text**: `{"en": "", "de": "begrüßt"}` ist gültig, wer Englisch oder eine fehlende Sprache fragt, bekommt eine leere Beschreibung. Vorschlag: beim Anlegen ablehnen (`desc.en: value`). | Bleibt, wie es ist (Entscheidung des Nutzers, 2026-12-25). Fehlt `en` ganz, gilt die erste Sprache im Alphabet (7.2). |
 
-### LF Aufbewahrung der Logs einstellen (geplant 2026-12-24, noch nicht umgesetzt)
+### LF Aufbewahrung der Logs einstellen (umgesetzt 2026-12-25, SPEC 0.147)
 
 **Anlass:** Frage des Nutzers 2026-12-24, ob Alligator für Firmen in China passt. Dort müssen Firmen Logs länger
 aufheben, nach Fachseiten mindestens sechs Monate (nicht am Gesetzestext geprüft). Auch anderswo ist das oft
@@ -7227,12 +7227,55 @@ Einträge, 7 Tage bis zur gekürzten IP-Adresse.
 
 **Reihenfolge:** nach MB und vor NR1. Nicht zugleich mit AK: Beide ändern `node.json` und `vectors/config.json`.
 
+Erledigt LF.1 (2026-12-25, SPEC 0.147): `log` in `node.json` mit `keepDays` und `ipDays` in TS, Go und Rust, höchstens
+16 MiB am Tag, Lesen und Aufräumen Tag für Tag. Eigene kleine Dateien: `config-log.ts` / `config_log.go` / `config_log.rs`,
+`audit-entry` und `audit-days` ebenso. Geprüft mit 17 neuen Konfig-Vektoren, mit Abläufen in `vectors/audit.json` (andere
+Fristen, voller Tag, gestellte Uhr) und mit eigenen Tests je Sprache (Auskunft mit dem ältesten Schlüssel, `403` über das
+Netz, fertige Tage werden nicht mehr gelesen). Knoten mit 0.146 und 0.147 verstehen sich: Auf der Leitung ist nur
+`admin.privacy.log` neu, ein alter Knoten antwortet darauf mit `404` und auf `log` in `admin.config.set` mit `400`.
+
+Erledigt LF.2 (2026-12-25): Zwei Regler in den Einstellungen des Knotens („Protokoll des Knotens“), in Tagen, mit runden Stufen (etwa 7,
+14, 30, 90, 365) und einem Feld für genaue Werte. Über 30 Tagen sagt die App, dass man dafür einen Grund
+braucht; vor dem Verkürzen sagt sie, was beim nächsten Start wegfällt; beim Verlängern, dass nichts zurückkommt (LF7). Ist
+der Knoten nicht am eigenen Rechner, sind die Regler gesperrt und die App sagt, warum. Senkt man `keepDays` unter `ipDays`,
+geht `ipDays` mit. Auf der Website eine neue Anleitung „Datenschutz“ in fünf Sprachen (Log ansehen, Fristen, Auskunft,
+Löschen, der abgelehnte Versuch über das Netz), jeder Schritt mit dem echten Befehl ausgeführt. Geprüft mit einem Test
+der Hinweise; die Abnahme der App ändert die Fristen, startet neu und liest sie wieder.
+
+Erledigt LF.3 (2026-12-25, SPEC 0.147): `log.access` in TS, Go und Rust, aus als Standard. `open` und `call` liegen in
+eigenen Tagesdateien (`audit/access/`) mit eigener Rate und eigenen 16 MiB; gelesen werden beide Teile zusammen nach Zeit.
+Dazu der Schalter in der App. Geprüft mit zwei neuen Abläufen in `vectors/audit.json` (aus; an mit vollem Tag) und eigenen
+Tests je Sprache: aus ist aus, viele Aufrufe verdrängen kein `forbidden`, kein Argument und keine Peer-ID in den Dateien,
+offener und geschlossener Modus, eigene und lokale Verbindungen. Knoten mit 0.146 und 0.147 verstehen sich: Neu sind nur
+zwei Arten in `admin.log`; Befehl und App von 0.146 zeigen sie an, die App ohne eigenen Text.
+
+Erledigt LF.4 (2026-12-25, SPEC 0.147): `alligator privacy report [<ordner>…] [--json]` in `cli/src/privacy_report.rs`, die
+Texte in `privacy_texts.rs`. Er liest nur `node.json`: kein Seed, kein laufender Knoten, nichts wird angelegt. Ohne Angabe
+gilt der Ordner, in einem Projekt alle Knoten darin; die Apps nennt er mit Namen, denn die laufen bei ihren Benutzern.
+Geprüft: ein Knoten mit Standardwerten und einer mit allem an, ein Projekt, Fehler; Suche nach Seed, `appKey`, Peer-IDs,
+Namen und dem Rest von Adressen in der Ausgabe; ein Test liest 14.1 und 14.3 aus der SPEC und ist rot, wenn eine Zeile in
+der Übersicht fehlt oder zu viel ist. Die Anleitung „Datenschutz“ zeigt ihn. Auf der Leitung ändert sich nichts.
+
+| Nr. | Befund | Lösung |
+|---|---|---|
+| LF16 | **Die Auskunft brach schon vorher ab**: `admin.privacy.export` antwortet mit einer einzigen Nachricht (höchstens 65 519 Byte). Ab ungefähr 1000 Einträgen zu einem Peer kam nur `500`, ausgerechnet bei dem, über den viel im Log steht. Mit längeren Fristen wird das häufiger. | `log` enthält die neuesten Einträge, die in 60 000 Byte passen, `log-total` nennt die ganze Zahl. Alle schickt die neue Methode `admin.privacy.log` (ID 85) als Stream. Eine eigene Methode und kein Argument von `admin.log`: Wer nur das Log lesen darf, soll kein Pseudonym auflösen können. |
+| LF17 | **Ein Schreibfehler des Logs traf den Aufrufer**: Volle Platte oder gelöschter Ordner, und in TS schlug der Aufruf fehl, der den Eintrag auslöste. Go und Rust übergingen den Fehler, zählten ihn aber nicht. | Überall gleich: Der Knoten läuft weiter, der Eintrag zählt als verworfen. |
+| LF18 | **Wann ist ein Tag voll?** Einträge sind verschieden groß. Ließe man nach dem ersten, der nicht mehr passt, noch kleinere zu, hinge vom Zufall ab, was fehlt. | Der erste Eintrag ohne Platz schließt den Tag. Der erste Eintrag des nächsten Tages mit Platz nennt die Zahl (`dropped`). |
+| LF19 | **Fertig gekürzte Tage merken**: Ohne Merkzettel müsste jeder Start alle Tage lesen, um das zu wissen. | Die Datei `audit/truncated` nennt den letzten Tag, dessen Adressen alle gekürzt sind. Schreibt der Knoten nach einer zurückgestellten Uhr doch noch in so einen Tag, geht der Merkzettel zurück. Fehlt die Datei, liest er jeden Tag einmal. |
+| LF20 | **Ein Versuch, die Fristen aus der Ferne zu ändern**, ist selbst verdächtig. | Er bekommt `403` und steht als `forbidden` im Log. |
+| LF21 | **Ein halb geschriebener Eintrag** (Platte voll) machte alles unlesbar, was am selben Tag danach kam, und das nächste Aufräumen hätte es gelöscht. Älter als LF. | Nach einem Schreibfehler schneidet der Knoten die Datei auf die letzte gute Länge zurück. Eine volle Platte haben wir nicht nachgestellt. |
+| LF22 | **Zugriffe verdrängen auch im Speicher und auf dem Bildschirm**: Die App hält nur die letzten Einträge. Mit vielen Zugriffen wären die abgelehnten nach Minuten weg, obwohl sie in den Dateien stehen. | Eigener Teil auch im Speicher des Knotens. In der App fällt zuerst der älteste Zugriff heraus, und die Übersicht zeigt gar keine. |
+| LF23 | **App und Befehl schreiben mit**: Sie rufen `admin.…` über den lokalen Transport auf, die App alle paar Sekunden. Diese Aufrufe stehen dann auch als `call` im Log. | Bleibt so, denn wer am Rechner etwas ändert, gehört ins Log. Der Hinweis am Schalter sagt es, und die Grenzen aus LF12 gelten. |
+| LF24 | **Eine Art ohne Text**: Die App zeigte `invite` als `log.kind.invite`. | Texte für alle Arten; eine unbekannte steht mit ihrem Namen da (LF13). |
+| LF25 | **Ausgeschaltet heißt nicht leer**: Wer `log.access`, Einladungen oder eine DHT wieder abstellt, hat die Dateien von vorher noch auf der Platte. Eine Übersicht nur aus `node.json` würde das verschweigen. | Der Befehl schaut nach, ob die Ordner und Dateien neben `node.json` noch etwas enthalten, und nennt sie dann. Hinein schaut er nicht. |
+| LF26 | **Namen in `node.json` können Menschen sein** (`peers`, `connect.keep`). | Die Übersicht nennt nur die Schlüssel und wie viele Einträge sie haben. |
+
 **Zwei Befunde dabei**, vom Nutzer am 2026-12-24 beide zum Einplanen angenommen:
 
 - **LF8 Zugriffe:** Das Log enthält nur Abgelehntes, Fehler und Einladungen (9.3), keine gelungenen Verbindungen und
   Aufrufe. Wer nachweisen muss, wer wann zugegriffen hat, findet das dort nicht. Die Tabelle in 14.1 sagt „wer wann
   welche Methode aufgerufen hat“ und verspricht damit zu viel; LF.1 berichtigt den Satz.
-- **LF9 Übersicht:** `alligator privacy report` steht in 14.5 (D7), ist aber noch in keinem Programm gebaut.
+- **LF9 Übersicht:** `alligator privacy report` steht in 14.5 (D7), war aber noch in keinem Programm gebaut (erledigt mit LF.4).
 
 | Nr. | Festlegung |
 |---|---|

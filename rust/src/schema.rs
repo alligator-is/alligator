@@ -518,6 +518,7 @@ fn privacy_export_schema() -> serde_json::Value {
         "peer-id": b,
         "tokens": list(list(b.clone())),
         "log": list(json!({"t": "array"})),
+        "log-total": u,
         "connections": list(json!({"t": "map"})),
         "keys": list(b.clone()),
         "invites": row(json!({"id": s, "label": {"t": "union", "elems": [s, {"t": "null"}]}, "time": u, "until": u, "sas": s})),
@@ -605,6 +606,10 @@ pub fn admin_describe(name: &str) -> Option<Value> {
             json!({"desc": "export: everything the node stores about this peer ID",
             "args": tuple(vec![bytes("peer-id")]), "result": privacy_export_schema()})
         }
+        "admin.privacy.log" => {
+            json!({"desc": "audit log entries of this peer ID, oldest first",
+            "args": tuple(vec![bytes("peer-id")]), "item": {"t": "array"}, "result": {"t": "uint"}})
+        }
         "admin.privacy.delete" => {
             json!({"desc": "deletion: what was deleted, and how much stays until the end of the period or in the operator's settings",
             "args": tuple(vec![bytes("peer-id")]), "result": privacy_delete_schema()})
@@ -671,7 +676,8 @@ pub fn admin_describe(name: &str) -> Option<Value> {
                 "metadata": {"t": "uint", "opt": true},
                 "adminRemote": {"t": "bool", "opt": true},
                 "trustGroupsFrom": {"t": "union", "elems": [{"t": "array", "items": {"t": "str"}}, {"t": "null"}], "opt": true},
-                "invite": {"t": "map", "opt": true}}})]),
+                "invite": {"t": "map", "opt": true},
+                "log": {"t": "map", "opt": true}}})]),
             "result": nul}),
         _ => return None,
     };

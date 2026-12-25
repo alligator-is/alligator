@@ -29,6 +29,7 @@ To fix or extend something, see [CONTRIBUTING.md](CONTRIBUTING.md).
   In profile `pq`, tokens and revocations also carry an ML-DSA-65 seal.
 - **Management:** `admin.*` methods over the network or a local pipe/socket. Through them you
   manage roots, groups, tokens, revocations, configuration, logs, and privacy export and deletion.
+  `alligator privacy report` lists the personal data your nodes keep, from their `node.json`.
 - **Finding each other:**
   - addresses and identities: multiaddrs, signed address records, tickets `alg1…`, `$lookup`;
   - in the LAN: mDNS with a daily changing hidden ID (off by default);

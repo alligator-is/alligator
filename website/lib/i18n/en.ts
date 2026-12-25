@@ -171,7 +171,7 @@ export const en = {
 	},
 	examples: {
 		title: "Guides",
-		description: "Step-by-step tutorials for Alligator: first node, methods in TypeScript, Go and Rust, streams, invitations, several services, Docker, Kubernetes, load balancing, browser.",
+		description: "Step-by-step tutorials for Alligator: first node, methods in TypeScript, Go and Rust, streams, invitations, several services, Docker, Kubernetes, privacy, load balancing, browser.",
 		lead: "Step-by-step tutorials: what to install, which files to write, how to start it and how to test that it works. Every step was run against the current code; peer IDs, tickets and tokens differ on your computer.",
 		all: "All guides",
 		need: "What you need",
@@ -185,7 +185,7 @@ export const en = {
 			start: { title: "Getting started", text: "No code, just the command `alligator`: this is where you meet nodes, roots and tokens. Start here." },
 			languages: { title: "Your own methods", text: "The same two methods in three languages. Pick the one you know; one is enough." },
 			more: { title: "Doing more", text: "Streams, invitations, several services, load balancing and the browser. Each tutorial says at the top what it builds on." },
-			run: { title: "Running it", text: "Bring a service to a server: first with Docker, then many times over with Kubernetes." },
+			run: { title: "Running it", text: "Bring a service to a server: first with Docker, then many times over with Kubernetes. And know which data about others it keeps." },
 		},
 		stepCount: "{n} steps",
 		goal: "At the end you have",
@@ -704,6 +704,51 @@ export const en = {
 					{
 						title: "Clean up the StatefulSet",
 						text: "Only needed if you started it. You delete the volumes separately, and the keys of the instances go with them.",
+					},
+				],
+			},
+			privacy: {
+				title: "Privacy: periods, access requests, deletion",
+				summary: "See what a node writes down about others, set how long it stays, answer requests and delete.",
+				goal: "A node whose log stays for as long as you need it, and the two commands for the day someone asks about their data.",
+				sides: ["You, at the node's computer", "Node", "Second device"],
+				notes: ["new periods, from the next start on", "", "everything about this peer ID", "delete what does not have to stay", "", "the same over the network", "only at the node itself"],
+				intro: "A node keeps an audit log: refused calls, invalid tokens, refused connections and errors. It holds pseudonyms instead of peer IDs, sometimes an IP address, never the content of a call. Even that can be data about people. Here you see what the node writes down, how long it stays, and how you answer when someone asks for their data or wants it deleted.",
+				needs: ["The tutorial “Your first node”: the node in `first-node` runs in terminal 1, and the second device has called it before."],
+				steps: [
+					{
+						title: "See what is in the log",
+						text: "Each line: time, kind, the pseudonym of the peer and what it was about. The IP address is there only for connections. The log is in `audit/` next to node.json; the node truncates the IP addresses after 7 days and deletes the entries after 30. In the app you find the same under “Log”.",
+					},
+					{
+						title: "Set the periods",
+						text: "If you need others, set them in days: `log.keepDays` (1 to 730) for the whole entry, `log.ipDays` (0 to 730, at most as much as `keepDays`) for the full IP address; 0 truncates it when it is written. Then restart the node in terminal 1. Keeping entries longer means more data about others: for more than 30 days you need a reason (GDPR, Swiss DSG). Shorter periods delete what is older at the next start; longer ones bring nothing back. In the app these are two sliders in the settings of the node.",
+					},
+					{
+						title: "Answer a request",
+						text: "If someone asks what you have about them, you need their peer ID. The command prints as JSON everything this node has stored about it: log entries, tokens, keys, invitations, addresses and open connections. Ask several nodes one by one.",
+					},
+					{
+						title: "Delete",
+						text: "`deleted` counts what is gone, `retained` what stays. The log entries stay until the end of their period, because they serve security; `log-until` says when the last one goes (milliseconds since 1970). With the token, access is gone too, until the device presents it again. If it should no longer be able to, revoke the token.",
+					},
+					{
+						title: "Write down accesses, only if you have to",
+						text: "By default the node does not write down who was connected and what was called. If you have to be able to prove that, with health data for example, switch it on with `log.access` and restart the node. `open` stands for a connection, `call` for a call with the name of the method, never its content. The two lines with `local` and `admin.log` are you yourself. This is much more data about others: tell people that you do it. These entries have the same periods, and they never push out refused calls. `log.access=false` switches it off again; in the app it is a switch below the two sliders.",
+					},
+					{
+						title: "An overview for your records",
+						text: "Many companies have to write down which data they process and what for (Art. 30 GDPR, Art. 12 Swiss DSG). `alligator privacy report` gives you the basis: per node what it stores, where, for how long and who gets it. The command only reads node.json, the node need not run; in a project it takes all nodes. The purpose, the legal basis and who is responsible only you know, so there are gaps for them at the top. Keys, tokens and peer IDs are never in it. With `--json` programs can read it.",
+					},
+				],
+				test: [
+					{
+						title: "It does not work over the network",
+						text: "Someone who takes over a node from afar could otherwise have their traces deleted with a short period. Try it: the node allows management from afar, the second device even has the right to it, and still the node refuses new periods. Restart it in terminal 1 in between.",
+					},
+					{
+						title: "The attempt is in the log",
+						text: "Afterwards you switch management from afar off again.",
 					},
 				],
 			},

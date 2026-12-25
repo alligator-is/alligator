@@ -21,6 +21,7 @@ import (
 	"regexp"
 	"slices"
 	"sort"
+	"strings"
 	"sync"
 	"time"
 )
@@ -392,6 +393,7 @@ func admit(c *RPCConn) {
 		return
 	}
 	c.admitted = true
+	auditOpen(c) // still locked: before the first call of this peer
 	c.mu.Unlock()
 	if c.admitTimer != nil && !c.helloLoadNow() {
 		c.admitTimer.Stop()
@@ -558,7 +560,7 @@ func PresentTokens(ctx context.Context, c *RPCConn, bundles []TokenBundle) error
 }
 
 // auditConn writes to the audit log (9.3) with the peer ID of this connection. The
-// IP address only for events of the connection (conn, rejected), not for calls and
+// IP address only for events of the connection (conn, rejected, open), not for calls and
 // tokens.
 func auditConn(c *RPCConn, kind, detail string) {
 	l := c.cfg.Audit
@@ -570,10 +572,30 @@ func auditConn(c *RPCConn, kind, detail string) {
 		peer = []byte(c.Peer)
 	}
 	ip := ""
-	if kind == "conn" || kind == "rejected" {
+	if kind == "conn" || kind == "rejected" || kind == "open" {
 		ip = hostOf(c.SC.Conn.RemoteAddr())
 	}
 	Audit(l, kind, peer, ip, detail, time.Now())
+}
+
+// auditOpen: the peer is admitted (LF11): in = it connected, out = this node did, local = over the
+// local transport.
+func auditOpen(c *RPCConn) {
+	how := "in"
+	if c.cfg.Access == nil {
+		how = "local"
+	} else if c.SC.Initiator {
+		how = "out"
+	}
+	auditConn(c, "open", how)
+}
+
+// auditCall: a CALL or NOTIFY is accepted (LF11): only its name; not the protocol methods and not
+// node.*.
+func auditCall(c *RPCConn, name string) {
+	if !strings.HasPrefix(name, "$") && !strings.HasPrefix(name, "node.") {
+		auditConn(c, "call", name)
+	}
 }
 
 // InviteQuery is one $invite (PLANUNG EL9): Peer is the caller, From the key of the brake

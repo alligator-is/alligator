@@ -4,6 +4,7 @@
  */
 import type { IssuedEntry, NodeEntry, RootInfo, RunNode, MetricSample } from "../core/identities.ts"
 import { dhtWeakKey } from "./app-key.ts"
+import { isAccess } from "./live.ts"
 import { mainlineWeakKey } from "./mainline.ts"
 
 /** A root about to lock itself is shown from this many seconds on. */
@@ -152,9 +153,9 @@ export function leftText(ms: number): string {
 	return `${s} s`
 }
 
-/** The log entries of several nodes, newest first, each with its node; at most `max`. */
-export function latestEvents<T extends { time: number }>(byNode: Record<number, T[]>, max = 8): (T & { node: number })[] {
-	return Object.entries(byNode).flatMap(([id, items]) => items.map((e) => ({ ...e, node: Number(id) })))
+/** The log entries of several nodes, newest first, each with its node; at most `max`, without mere accesses. */
+export function latestEvents<T extends { time: number, kind: string }>(byNode: Record<number, T[]>, max = 8): (T & { node: number })[] {
+	return Object.entries(byNode).flatMap(([id, items]) => items.filter((e) => !isAccess(e)).map((e) => ({ ...e, node: Number(id) })))
 		.sort((a, b) => b.time - a.time).slice(0, max)
 }
 

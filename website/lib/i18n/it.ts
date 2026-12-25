@@ -173,7 +173,7 @@ export const it: Dict = {
 	},
 	examples: {
 		title: "Tutorial",
-		description: "Tutorial passo per passo per Alligator: primo nodo, metodi in TypeScript, Go e Rust, stream, inviti, più servizi, Docker, Kubernetes, bilanciamento del carico, browser.",
+		description: "Tutorial passo per passo per Alligator: primo nodo, metodi in TypeScript, Go e Rust, stream, inviti, più servizi, Docker, Kubernetes, protezione dei dati, bilanciamento del carico, browser.",
 		lead: "Tutorial passo per passo: cosa installare, quali file scrivere, come avviare e come verificare che funzioni. Ogni passo è stato eseguito con il codice attuale; sul tuo computer peer ID, ticket e token saranno diversi.",
 		all: "Tutti i tutorial",
 		need: "Cosa ti serve",
@@ -187,7 +187,7 @@ export const it: Dict = {
 			start: { title: "Per iniziare", text: "Senza scrivere codice, solo con il comando `alligator`: qui conosci nodi, root e token. Inizia da qui." },
 			languages: { title: "I tuoi metodi", text: "Gli stessi due metodi in tre linguaggi. Scegli quello che conosci; ne basta uno." },
 			more: { title: "Andare oltre", text: "Stream, inviti, più servizi, bilanciamento del carico e browser. Ogni tutorial dice in alto su cosa si basa." },
-			run: { title: "In produzione", text: "Portare un servizio su un server: prima con Docker, poi in più istanze con Kubernetes." },
+			run: { title: "In produzione", text: "Portare un servizio su un server: prima con Docker, poi in più istanze con Kubernetes. E sapere quali dati sugli altri conserva." },
 		},
 		stepCount: "{n} passi",
 		goal: "Alla fine hai",
@@ -724,6 +724,51 @@ export const it: Dict = {
 					{
 						title: "Togliere lo StatefulSet",
 						text: "Serve solo se lo hai avviato. I volumi si eliminano a parte, e con loro spariscono le chiavi delle istanze.",
+					},
+				],
+			},
+			privacy: {
+				title: "Protezione dei dati: durate, richieste di accesso, cancellazione",
+				summary: "Vedere che cosa un nodo annota sugli altri, impostare le durate, rispondere a una richiesta di accesso e cancellare.",
+				goal: "Un nodo il cui registro resta per il tempo che ti serve, e i due comandi per il giorno in cui qualcuno chiede dei suoi dati.",
+				sides: ["Tu, al computer del nodo", "Nodo", "Secondo dispositivo"],
+				notes: ["nuove durate, dal prossimo avvio", "", "tutto su questo peer ID", "cancellare ciò che non deve restare", "", "lo stesso attraverso la rete", "solo sul nodo stesso"],
+				intro: "Un nodo tiene un registro di controllo: chiamate rifiutate, token non validi, connessioni respinte ed errori. Contiene pseudonimi invece dei peer ID, a volte un indirizzo IP, mai il contenuto di una chiamata. Anche questi possono essere dati su persone. Qui vedi che cosa annota il nodo, per quanto tempo resta e come rispondi quando qualcuno chiede i suoi dati o la loro cancellazione.",
+				needs: ["Il tutorial «Il tuo primo nodo»: il nodo in `first-node` è in esecuzione nel terminale 1 e il secondo dispositivo lo ha già chiamato."],
+				steps: [
+					{
+						title: "Vedere che cosa c’è nel registro",
+						text: "Ogni riga: ora, tipo, pseudonimo del peer e di che cosa si trattava. L’indirizzo IP c’è solo per le connessioni. Il registro è in `audit/` accanto a node.json; il nodo tronca gli indirizzi IP dopo 7 giorni e cancella le voci dopo 30. Nell’app trovi lo stesso sotto «Registro».",
+					},
+					{
+						title: "Impostare le durate",
+						text: "Se te ne servono altre, indicale in giorni: `log.keepDays` (da 1 a 730) per l’intera voce, `log.ipDays` (da 0 a 730, al massimo quanto `keepDays`) per l’indirizzo IP completo; 0 lo tronca già alla scrittura. Poi riavvia il nodo nel terminale 1. Conservare più a lungo significa più dati sugli altri: per più di 30 giorni ti serve un motivo (GDPR, LPD). Durate più brevi cancellano al prossimo avvio ciò che è più vecchio; durate più lunghe non riportano indietro nulla. Nell’app sono due cursori nelle impostazioni del nodo.",
+					},
+					{
+						title: "Rispondere a una richiesta di accesso",
+						text: "Se qualcuno chiede che cosa hai su di lui, ti serve il suo peer ID. Il comando mostra in JSON tutto ciò che questo nodo ha salvato al riguardo: voci del registro, token, chiavi, inviti, indirizzi e connessioni aperte. Più nodi li interroghi uno per uno.",
+					},
+					{
+						title: "Cancellare",
+						text: "`deleted` conta ciò che non c’è più, `retained` ciò che resta. Le voci del registro restano fino alla fine della loro durata, perché servono alla sicurezza; `log-until` dice quando se ne va l’ultima (millisecondi dal 1970). Con il token sparisce anche l’accesso, finché il dispositivo non lo presenta di nuovo. Se non deve più poterlo fare, revoca il token.",
+					},
+					{
+						title: "Annotare gli accessi, solo se devi",
+						text: "Di suo il nodo non annota chi era connesso e che cosa è stato chiamato. Se devi poterlo dimostrare, per esempio con dati sanitari, lo attivi con `log.access` e riavvii il nodo. `open` indica una connessione, `call` una chiamata con il nome del metodo, mai il contenuto. Le due righe con `local` e `admin.log` sei tu. Sono molti più dati sugli altri: di’ alle persone che lo fai. Per queste voci valgono le stesse durate, e non scacciano mai le chiamate rifiutate. Con `log.access=false` lo disattivi; nell’app è un interruttore sotto i due cursori.",
+					},
+					{
+						title: "Una panoramica per il tuo registro",
+						text: "Molte aziende devono annotare quali dati trattano e a quale scopo (art. 30 GDPR, art. 12 LPD). `alligator privacy report` ne dà la base: per ogni nodo che cosa salva, dove, per quanto tempo e chi lo riceve. Il comando legge solo node.json, il nodo non deve essere in esecuzione; in un progetto prende tutti i nodi. Lo scopo, la base giuridica e il responsabile li conosci solo tu: all’inizio ci sono righe da completare. Chiavi, token e peer ID non ci sono mai. Con `--json` lo possono leggere i programmi.",
+					},
+				],
+				test: [
+					{
+						title: "Attraverso la rete non funziona",
+						text: "Altrimenti chi prende il controllo di un nodo da lontano potrebbe far cancellare le proprie tracce con una durata breve. Prova: il nodo permette la gestione da remoto, il secondo dispositivo ne ha persino il diritto, eppure il nodo rifiuta nuove durate. Nel frattempo riavvialo nel terminale 1.",
+					},
+					{
+						title: "Il tentativo è nel registro",
+						text: "Poi disattivi di nuovo la gestione da remoto.",
 					},
 				],
 			},

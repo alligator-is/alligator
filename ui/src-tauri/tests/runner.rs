@@ -124,7 +124,7 @@ async fn init_check_and_run() {
     );
     assert_eq!(config_write(&path, "{}").unwrap_err().code, "configInvalid");
     let schema = json(&config_schema());
-    assert_eq!(schema["properties"].as_object().unwrap().len(), 29);
+    assert_eq!(schema["properties"].as_object().unwrap().len(), 30);
     assert_eq!(
         schema["properties"]["limits"]["properties"]["connections"]["maximum"],
         1_000_000

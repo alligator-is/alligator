@@ -307,6 +307,8 @@ pub struct NodeConfigFile {
     /// The public Mainline DHT (SPEC 2.5, PLANUNG DH21), off by default: publishes the own addresses
     /// there, encrypted, and looks for peers there.
     pub mainline: crate::config_mainline::MainlineConfig,
+    /// How long the audit log keeps its entries and the whole IP addresses in them (14.3).
+    pub log: crate::config_log::LogConfig,
     /// Offer `node.load.get` and `node.load.watch` (13.5, 14.2); default `false`.
     pub load: bool,
     /// Reachability help and hole punching, each on its own (13.2, 13.4, PLANUNG Y1–Y5).
@@ -391,7 +393,7 @@ impl NodeConfigFile {
             "local": match &self.local { None => J::Null, Some(None) => J::Bool(false),
                 Some(Some(p)) => J::String(p.clone()) },
             "adminRemote": self.admin_remote, "trustGroupsFrom": self.trust_groups_from, "mdns": {"answer": self.mdns.answer, "ask": self.mdns.ask},
-            "connect": self.connect.as_ref().map_or(J::Bool(false), ConnectConfig::to_json), "peers": self.peers, "pkarr": self.pkarr, "dht": self.dht.to_json(), "mainline": self.mainline.to_json(),
+            "connect": self.connect.as_ref().map_or(J::Bool(false), ConnectConfig::to_json), "peers": self.peers, "pkarr": self.pkarr, "dht": self.dht.to_json(), "mainline": self.mainline.to_json(), "log": self.log.to_json(),
             "load": self.load, "nat": {"observe": self.nat.observe, "dialback": self.nat.dialback, "punch": self.nat.punch}, "portMapping": self.port_mapping, "relay": {"serve": self.relay_serve, "guests": self.relay_guests, "use": self.relay_use},
             "hw": self.hw.as_ref().map_or(J::Null, |h| crate::balance::value_json(&crate::balance::hw_value(h))),
             "invite": self.invite.as_ref().map_or(J::Null, InviteConfig::to_json),
@@ -426,7 +428,7 @@ pub(crate) const HW_CPU: [&str; 2] = ["cores", "score"];
 pub(crate) const HW_GPU: [&str; 3] = ["vram", "score", "api"];
 pub(crate) const HW_NET: [&str; 2] = ["up", "down"];
 
-pub(crate) const TOP_KEYS: [&str; 29] = [
+pub(crate) const TOP_KEYS: [&str; 30] = [
     "v",
     "seed",
     "appKey",
@@ -448,6 +450,7 @@ pub(crate) const TOP_KEYS: [&str; 29] = [
     "limits",
     "adminRemote",
     "trustGroupsFrom",
+    "log",
     "load",
     "nat",
     "portMapping",

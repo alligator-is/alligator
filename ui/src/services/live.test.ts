@@ -2,7 +2,7 @@
 import { test } from "node:test"
 import assert from "node:assert/strict"
 import type { INetworkService, StreamEvent } from "../core/identities.ts"
-import { filterLog, logItem, logKinds, logReducer, openLive, peersReducer, type PeerItem } from "./live.ts"
+import { filterLog, logItem, logKinds, logKindText, logReducer, openLive, peersReducer, type PeerItem } from "./live.ts"
 import { configArgs, flatten, groups, inputValue, rootInfos, scopeLine, scopeText, words } from "./admin-forms.ts"
 
 /** A network whose stream is driven by the test. */
@@ -69,6 +69,11 @@ test("log entries: read, limited to the newest, filtered", () => {
 	assert.deepEqual(items.map((e) => e.time), [2, 3])
 	assert.deepEqual(filterLog(items, "D3").map((e) => e.time), [3])
 	assert.equal(filterLog(items, " ").length, 2)
+	// many accesses push out no other entry (LF12)
+	const busy = ["forbidden", "call", "call", "open", "conn", "call"].reduce((l, kind, i) => logReducer(3)(l, [i, kind, null, null, ""]), [] as ReturnType<typeof logItem>[])
+	assert.deepEqual(busy.map((e) => [e.time, e.kind]), [[0, "forbidden"], [4, "conn"], [5, "call"]])
+	assert.equal(logKindText("call", (k) => `<${k}>`), "<log.kind.call>")
+	assert.equal(logKindText("future", (k) => `<${k}>`), "future", "an unknown kind has its name (LF13)")
 	const mixed = [...items, logItem([4, "forbidden", null, null, "d4"])]
 	assert.deepEqual(filterLog(mixed, "", "forbidden").map((e) => e.time), [4])
 	assert.deepEqual(filterLog(mixed, "d2", "conn").map((e) => e.time), [2])

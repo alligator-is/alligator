@@ -804,3 +804,16 @@ Phase 3b (Admin-API, Schritte in PLANUNG.md, Abschnitt 5b):
 - Schritt MB, dritter Teil (2026-12-24): App und `alligator node methods` fragen in ihrer Sprache nach den Texten,
   die App erst, wenn jemand die Methoden ansieht. Verteiler und `alligator types` fragen weiter ohne Sprache.
   Beispiele stehen in den Vorlagen von `alligator new` und in den Anleitungen der Website. SPEC 0.146.
+- Schritt LF, erster Teil (2026-12-25): Die Fristen des Audit-Logs sind einstellbar: `log` in `node.json` mit
+  `keepDays` (1 bis 730 Tage, Standard 30) und `ipDays` (Standard 7). Ändern geht nur am Knoten selbst, über das
+  Netz kommt `403`. Höchstens 16 MiB am Tag, gelesen und aufgeräumt wird Tag für Tag. Die Auskunft zu einer Peer-ID
+  brach bei sehr vielen Einträgen ab, jetzt nennt sie die Zahl, und `admin.privacy.log` schickt alle. SPEC 0.147.
+- Schritt LF, zweiter Teil (2026-12-25): Die Fristen stehen in der App als zwei Regler, mit Hinweisen: Über 30 Tagen
+  braucht man einen Grund, kürzere Fristen löschen beim nächsten Start, längere holen nichts zurück. Auf der Website
+  zeigt eine neue Anleitung, wie man das Log ansieht, die Fristen einstellt, Auskunft gibt und löscht.
+- Schritt LF, dritter Teil (2026-12-25): Auf Wunsch (`log.access`, Standard aus) schreibt ein Knoten auch auf, wer sich
+  verbunden und wer welche Methode aufgerufen hat, nie den Inhalt. Diese Einträge haben eigene Dateien und Grenzen, damit
+  viele erlaubte Aufrufe die Meldungen über abgelehnte nicht verdrängen. Schalter in der App. SPEC 0.147.
+- Schritt LF, vierter Teil (2026-12-25): `alligator privacy report` macht aus `node.json` eine Übersicht: welche Daten über
+  Personen ein Knoten speichert, wo, wie lange und wer sie bekommt, bei einem Projekt für alle Knoten. Grundlage für das
+  Verzeichnis der Verarbeitungen (Art. 30 DSGVO, Art. 12 DSG); was nur der Betreiber weiß, steht als Lücke darin. SPEC 0.147.

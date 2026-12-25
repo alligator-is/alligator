@@ -3,7 +3,7 @@ import { Button, Caption1, Input, Select, Switch } from "@fluentui/react-compone
 import { DocumentTextRegular } from "@fluentui/react-icons"
 import { defineService } from "../core/service-container.ts"
 import { ShellServiceIdentity } from "../core/identities.ts"
-import { filterLog, logKinds, logReducer, type LogItem } from "../services/live.ts"
+import { filterLog, logKinds, logKindText, logReducer, type LogItem } from "../services/live.ts"
 import { useText } from "../shell/Shell.tsx"
 import { NoNode, timeText, useIdMask, useLive, useSelectedNode, useViewStyles, IdText } from "./node-view.tsx"
 import { LiveBadge } from "./peers-panel.tsx"
@@ -35,8 +35,8 @@ export function LogPanel() {
 				{on ? <LiveBadge status={live?.status} /> : null}
 				<Select size="small" value={kind} onChange={(_, d) => setKind(d.value)} aria-label={t("log.kindFilter")}>
 					<option value="">{t("log.allKinds")}</option>
-					{kinds.map((k) => <option key={k.kind} value={k.kind}>{`${t("log.kind." + k.kind)} (${k.n})`}</option>)}
-					{kind && !kinds.some((k) => k.kind === kind) ? <option value={kind}>{t("log.kind." + kind)}</option> : null}
+					{kinds.map((k) => <option key={k.kind} value={k.kind}>{`${logKindText(k.kind, t)} (${k.n})`}</option>)}
+					{kind && !kinds.some((k) => k.kind === kind) ? <option value={kind}>{logKindText(kind, t)}</option> : null}
 				</Select>
 				<Input size="small" className={styles.grow} placeholder={t("log.filter")} value={filter} onChange={(_, d) => setFilter(d.value)} />
 				<Button size="small" onClick={() => setCleared(Date.now())}>{t("log.clear")}</Button>
@@ -54,7 +54,7 @@ export function LogPanel() {
 					{items.map((e, i) => (
 						<tr key={`${e.time} ${i}`}>
 							<td className={styles.td}>{timeText(e.time)}</td>
-							<td className={styles.td}>{t("log.kind." + e.kind)}</td>
+							<td className={styles.td}>{logKindText(e.kind, t)}</td>
 							<td className={styles.td}>{e.peer ? <IdText id={e.peer} keep={6} size={100} /> : ""}</td>
 							<td className={styles.td}>{e.ip ?? ""}</td>
 							<td className={styles.tdWrap}>{mask(String(e.detail ?? ""))}</td>

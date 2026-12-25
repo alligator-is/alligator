@@ -180,6 +180,7 @@ fn command(group: &str, cmd: &str) -> Option<Command> {
         ("root" | "token", _) => root_command(group, cmd),
         ("invite", c) => invite_command(c),
         ("release", c) => crate::release::release_command(c),
+        ("privacy", "report") => Some(crate::privacy_report::report_cmd),
         _ => None,
     }
 }

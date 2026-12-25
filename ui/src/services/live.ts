@@ -87,10 +87,23 @@ export function logItem(item: unknown): LogItem {
 	}
 }
 
-/** `admin.log`: newest last, at most `max` entries (older ones fall out). */
+/** Kinds of log entries the app has a text for (SPEC 9.3). */
+const LOG_KINDS = new Set(["forbidden", "token", "conn", "rejected", "invite", "dropped", "open", "call"])
+
+/** The kind of a log entry in words; one this app does not know with its name (PLANUNG LF13). */
+export const logKindText = (kind: string, t: (key: string) => string): string => LOG_KINDS.has(kind) ? t(`log.kind.${kind}`) : kind
+
+/** Allowed connections and calls (`log.access`): many, and none of them needs a look. */
+export const isAccess = (e: { kind: string }): boolean => e.kind === "open" || e.kind === "call"
+
+/**
+ * `admin.log`: newest last, at most `max` entries. The oldest access falls out first, so that many
+ * accesses displace nothing here either (PLANUNG LF12).
+ */
 export const logReducer = (max: number): Reducer<LogItem> => (items, item) => {
 	const next = [...items, logItem(item)]
-	return next.length > max ? next.slice(next.length - max) : next
+	if (next.length > max) next.splice(Math.max(0, next.findIndex(isAccess)), 1)
+	return next
 }
 
 /** Log entries whose kind, peer, IP or detail contain `filter` (case ignored); with `kind` only that kind. */

@@ -3,6 +3,7 @@ package alligator
 import (
 	"bytes"
 	"context"
+	"io"
 	"net"
 	"os"
 	"path/filepath"
@@ -74,7 +75,7 @@ func TestPrivacyExportDelete(t *testing.T) {
 		keys = append(keys, k)
 	}
 	sort.Strings(keys)
-	if !reflect.DeepEqual(keys, []string{"attempts", "config", "connections", "devices", "from", "invites", "keys", "log", "peer-id", "records", "reports", "revocations", "tokens"}) {
+	if !reflect.DeepEqual(keys, []string{"attempts", "config", "connections", "devices", "from", "invites", "keys", "log", "log-total", "peer-id", "records", "reports", "revocations", "tokens"}) {
 		t.Fatal(keys)
 	}
 	refs := [][]byte{TokenRef(tx.Token), TokenRef(ty.Token)}
@@ -103,6 +104,55 @@ func TestPrivacyExportDelete(t *testing.T) {
 	if c := callCode(adm, "admin.privacy.export", make([]byte, 34)); c != CodeBadRequest {
 		t.Fatal(c)
 	}
+
+	// more entries than fit into one answer, also under an older log-key (PLANUNG LF4)
+	if e["log-total"] != uint64(len(log)) {
+		t.Fatal(e["log-total"])
+	}
+	a, older := n.RPC.Audit, time.Now().UnixMilli()-40*dayMs
+	a.mu.Lock()
+	a.periods.keepMs = 100 * dayMs
+	a.keys = append([]auditKey{{older, seedOf(77)}}, a.keys...)
+	a.mu.Unlock()
+	var raw []byte
+	for i := range int64(3000) {
+		raw = append(raw, encodeEntry(AuditEntry{Time: older + i, Kind: "forbidden", Peer: AuditPseudonym(seedOf(77), peerOf(5)), Detail: "contacts.put"})...)
+	}
+	// the last of them may already lie in the next day; the file name only says where to look
+	if err := os.WriteFile(filepath.Join(dir, "audit", dayName(older)), raw, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	big := must(t, adm, "admin.privacy.export", []byte(peerOf(5)))
+	all := 3000 + len(log)
+	shown := strMap(big)["log"].([]any)
+	if total := strMap(big)["log-total"]; total != uint64(all) || len(shown) <= 900 || len(shown) >= all {
+		t.Fatal(total, len(shown))
+	}
+	if size, err := EncodeValue(big); err != nil || len(size) > PrivacyExportBytes {
+		t.Fatal(len(size), err)
+	}
+	st, err := OpenStreamName(ctx, adm, "admin.privacy.log", []any{[]byte(peerOf(5))})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var items []any
+	for {
+		v, err := StreamRecv(ctx, st)
+		if err == io.EOF {
+			break
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		items = append(items, v)
+	}
+	if r, err := StreamResult(ctx, st); err != nil || r != uint64(all) || len(items) != all {
+		t.Fatal(r, err, len(items))
+	}
+	if items[0].([]any)[0] != uint64(older) || !reflect.DeepEqual(items[all-1], log[len(log)-1]) || !reflect.DeepEqual(items[all-len(shown):], shown) {
+		t.Fatal("not oldest first, or the export does not show the latest ones")
+	}
+
 	files, _ := os.ReadDir(filepath.Join(dir, "tokens"))
 	before := len(files)
 
@@ -112,7 +162,7 @@ func TestPrivacyExportDelete(t *testing.T) {
 		t.Fatal(d)
 	}
 	b := strMap(d["retained"])
-	if b["revocations"] != uint64(1) || b["connections"] != uint64(1) || b["log"].(uint64) < uint64(len(log)) || b["log-until"].(uint64) < last+uint64(AuditKeep.Milliseconds()) {
+	if b["revocations"] != uint64(1) || b["connections"] != uint64(1) || b["log"].(uint64) < uint64(len(log)) || b["log-until"].(uint64) < last+uint64(100*dayMs) {
 		t.Fatal(b)
 	}
 	files, _ = os.ReadDir(filepath.Join(dir, "tokens"))

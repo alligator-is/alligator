@@ -183,6 +183,7 @@ function admit(c: RpcConn): void {
 	c.admitted = true;
 	if (c.admitTimer) clearTimeout(c.admitTimer);
 	if (c.restTimer) clearTimeout(c.restTimer);
+	auditOpen(c);
 	flushPending(c);
 }
 
@@ -449,10 +450,20 @@ export async function pollRevocations(c: RpcConn, force = false): Promise<number
 
 /**
  * Entry in the audit log (9.3) with the peer ID of this connection. The IP address only for
- * connection events (`conn`, `rejected`), not for calls and tokens.
+ * connection events (`conn`, `rejected`, `open`), not for calls and tokens.
  */
-export function auditConn(c: RpcConn, kind: "forbidden" | "token" | "conn" | "rejected", detail: string): void {
+export function auditConn(c: RpcConn, kind: "forbidden" | "token" | "conn" | "rejected" | "open" | "call", detail: string): void {
 	if (!c.audit) return;
-	const ip = kind === "conn" || kind === "rejected" ? c.sc.socket.remoteAddress : undefined;
+	const ip = kind === "conn" || kind === "rejected" || kind === "open" ? c.sc.socket.remoteAddress : undefined;
 	part("audit").audit(c.audit, kind, { peer: c.peer, ip, detail });
+}
+
+/** The peer is admitted (LF11): `in` it connected, `out` this node did, `local` over the local transport. */
+export function auditOpen(c: RpcConn): void {
+	auditConn(c, "open", !c.access ? "local" : c.sc.initiator ? "out" : "in");
+}
+
+/** A call or NOTIFY is accepted (LF11): only its name; not the protocol methods and not `node.*`. */
+export function auditCall(c: RpcConn, name: string): void {
+	if (!name.startsWith("$") && !name.startsWith("node.")) auditConn(c, "call", name);
 }

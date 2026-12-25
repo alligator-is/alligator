@@ -2,7 +2,9 @@ import { test } from "node:test"
 import assert from "node:assert/strict"
 import { readFileSync } from "node:fs"
 import { TEXTS } from "../texts.ts"
-import { changeCount, configChanges, LIMIT_GROUPS, limitGroups, limitRanges, limitStops, limitText, limitValue, stopOf, type LimitRange } from "./config-form.ts"
+import {
+	changeCount, configChanges, LIMIT_GROUPS, limitGroups, limitRanges, limitStops, limitText, limitValue, LOG_PERIODS, logHints, stopOf, type LimitRange,
+} from "./config-form.ts"
 
 /** Name, default, smallest and largest value of every limit, from the Rust library. */
 const source = readFileSync(new URL("../../../rust/src/config.rs", import.meta.url), "utf8")
@@ -18,7 +20,7 @@ test("settings: every limit of a node is in a group and has its texts in every l
 	for (const lang of Object.keys(TEXTS) as (keyof typeof TEXTS)[]) {
 		const has = (k: string) => assert.equal(typeof (TEXTS[lang] as Record<string, string>)[k], "string", `${lang} ${k}`)
 		names.forEach((n) => has(`config.limit.${n}`));
-		[...LIMIT_GROUPS.map((g) => g.key), "other", "access"].forEach((k) => has(`config.group.${k}`))
+		[...LIMIT_GROUPS.map((g) => g.key), "other", "access", "log"].forEach((k) => has(`config.group.${k}`))
 	}
 })
 
@@ -66,4 +68,32 @@ test("settings: only what was changed is sent, the text lines win", () => {
 	assert.deepEqual(c, { mode: "open", limits: { dials: 10 }, listen: ["a", "b"] })
 	assert.equal(changeCount(c), 3)
 	assert.equal(changeCount({}), 0)
+})
+
+test("settings: the periods of the log, their texts and what a change means", () => {
+	const schema = { properties: { log: { properties: { keepDays: { minimum: 1, maximum: 730, default: 30 }, ipDays: { minimum: 0, maximum: 730, default: 7 } } } } }
+	const ranges = limitRanges(schema, "log")
+	assert.deepEqual(ranges.keepDays, { min: 1, max: 730, default: 30 })
+	assert.deepEqual(limitRanges(schema), {})
+	const stops = limitStops(ranges.keepDays!, "days", 200)
+	for (const d of [1, 7, 30, 180, 200, 365, 730]) assert.ok(stops.includes(d), `${d} days`)
+	assert.ok(!stops.includes(0) && stops.length < 25)
+	assert.deepEqual(limitStops({ min: 0, max: 5, default: 5 }, "days"), [0, 1, 2, 3, 4, 5])
+	const t = (k: string, p?: Record<string, string | number>) => k === "config.days" ? `${p!.n} Tage` : k
+	assert.deepEqual([0, 1, 30].map((v) => limitText(v, LOG_PERIODS.ipDays, t, "de")), ["config.atOnce", "config.day", "30 Tage"])
+
+	const now = { keepDays: 30, ipDays: 7 }
+	assert.deepEqual(logHints(now, now), [])
+	assert.deepEqual(logHints(now, { keepDays: 180, ipDays: 7 }), ["config.log.reason", "config.log.longer"])
+	assert.deepEqual(logHints(now, { keepDays: 5, ipDays: 5 }), ["config.log.shorter", "config.log.shorterIp"])
+	assert.deepEqual(logHints({ keepDays: 180, ipDays: 7 }, { keepDays: 90, ipDays: 7 }), ["config.log.reason", "config.log.shorter"])
+	for (const lang of Object.keys(TEXTS) as (keyof typeof TEXTS)[]) {
+		const texts = TEXTS[lang] as Record<string, string>
+		for (const k of ["hint", "keepDays", "ipDays", "reason", "shorter", "shorterIp", "longer", "onlyHere"]) assert.equal(typeof texts[`config.log.${k}`], "string", `${lang} ${k}`)
+		assert.ok(texts["config.log.shorter"]!.includes("{days}"), lang)
+	}
+
+	const set = configChanges({ log: now }, { log: { keepDays: 5, ipDays: 7 } }, {})
+	assert.deepEqual(set, { log: { keepDays: 5 } })
+	assert.equal(changeCount({ log: { keepDays: 5, ipDays: 5 } }), 2)
 })

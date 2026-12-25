@@ -10,14 +10,15 @@ import { auditPseudonym } from "./audit.ts";
 import { tokenRef, type TokenBundle } from "./authorizer.ts";
 import { tokenRevocationIds } from "./biscuit.ts";
 import { toHex } from "./bytes.ts";
-import type { Value } from "./cbor.ts";
+import { encodeValue, type Value } from "./cbor.ts";
 import { loadNodeConfig } from "./config.ts";
 import { createIdentity } from "./identity.ts";
 import { serveNode } from "./limits.ts";
 import { nodeFromConfig } from "./node.ts";
-import { adminPrivacyMethods } from "./privacy.ts";
+import { adminPrivacyMethods, PRIVACY_EXPORT_BYTES } from "./privacy.ts";
 import { createRoot, inspectToken, issueToken, rootIdText, signRevocation } from "./roots.ts";
 import { closeRpc, createService, invokeName, isCallError, serveRpc, type RpcConn } from "./rpc.ts";
+import { openStreamName, streamRecv, streamResult } from "./stream.ts";
 import { connectHello } from "./transport.ts";
 
 const seed = (b: number) => new Uint8Array(32).fill(b);
@@ -84,7 +85,7 @@ test("admin.privacy.export and .delete (14.4)", async (t) => {
 
 	// Access
 	const e = (await invokeName(adm, "admin.privacy.export", [peerOf(5)])) as { [k: string]: Value };
-	assert.deepEqual(Object.keys(e).sort(), ["attempts", "config", "connections", "devices", "from", "invites", "keys", "log", "peer-id", "records", "reports", "revocations", "tokens"]);
+	assert.deepEqual(Object.keys(e).sort(), ["attempts", "config", "connections", "devices", "from", "invites", "keys", "log", "log-total", "peer-id", "records", "reports", "revocations", "tokens"]);
 	const refs = [tx, ty].map((b) => toHex(tokenRef(b.token))).sort();
 	assert.deepEqual((e.tokens as Value[][]).map((b) => toHex(tokenRef(b[0] as Uint8Array))), refs);
 	const log = e.log as Value[][];
@@ -100,6 +101,28 @@ test("admin.privacy.export and .delete (14.4)", async (t) => {
 	assert.deepEqual([other.tokens, other.log, other.connections], [[], [], []]);
 	assert.equal(await code(adm, "admin.privacy.export", [new Uint8Array(34)]), 400);
 
+	// more entries than fit into one answer, also under an older log-key (PLANUNG LF4, LF16)
+	assert.equal(e["log-total"], log.length);
+	const a = n.rpc.audit!;
+	const old = Date.now() - 40 * DAY;
+	a.periods.keepMs = 100 * DAY;
+	a.keys.unshift({ start: old, key: seed(77) });
+	const value = (i: number) => encodeValue([old + i, "forbidden", auditPseudonym(seed(77), peerOf(5)), null, "contacts.put"]);
+	writeFileSync(join(dir, "audit", new Date(old).toISOString().slice(0, 10)), Buffer.concat(Array.from({ length: 3000 }, (_, i) => value(i))));
+	const big = (await invokeName(adm, "admin.privacy.export", [peerOf(5)])) as { [k: string]: Value };
+	const all = 3000 + log.length;
+	assert.equal(big["log-total"], all);
+	const shown = big.log as Value[][];
+	assert.ok(shown.length > 900 && shown.length < all, `${shown.length}`);
+	assert.deepEqual(shown.at(-1), log.at(-1), "the latest ones");
+	assert.ok(encodeValue(big).length <= PRIVACY_EXPORT_BYTES);
+	const s = await openStreamName(adm, "admin.privacy.log", [peerOf(5)]);
+	const items: Value[][] = [];
+	for (let r = await streamRecv(s); !r.done; r = await streamRecv(s)) items.push(r.value as Value[]);
+	assert.equal(await streamResult(s), all);
+	assert.deepEqual([items.length, items[0]![0], items.at(-1)], [all, old, log.at(-1)]);
+	assert.deepEqual(shown, items.slice(-shown.length));
+
 	// revoke ty, then delete
 	const id = (await inspectToken(ty.token, root.rootId)).blocks[0]!.revocationId;
 	await invokeName(adm, "admin.revocations.put", [signRevocation(root, 1, id, 0)]);
@@ -109,7 +132,7 @@ test("admin.privacy.export and .delete (14.4)", async (t) => {
 	assert.equal(d.retained!.revocations, 1);
 	assert.equal(d.retained!.connections, 1);
 	assert.ok((d.retained!.log as number) >= log.length);
-	assert.ok((d.retained!["log-until"] as number) >= last + 30 * DAY);
+	assert.ok((d.retained!["log-until"] as number) >= last + 100 * DAY);
 	assert.equal(readdirSync(join(dir, "tokens")).length, before - 2);
 	// The connection stays, but without tokens
 	assert.equal(await code(x, "echo", ["hi"]), 403);

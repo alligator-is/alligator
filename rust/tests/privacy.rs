@@ -248,6 +248,7 @@ async fn export_and_deletion() {
             "invites",
             "keys",
             "log",
+            "log-total",
             "peer-id",
             "records",
             "reports",
@@ -284,6 +285,59 @@ async fn export_and_deletion() {
         .await,
         CODE_BAD_REQUEST
     );
+    // more entries than fit into one answer, also under an older log-key (PLANUNG LF4, LF16)
+    assert_eq!(num(get(&e, "log-total")), log.len() as i128);
+    let old = now_ms() - 40 * DAY_MS;
+    let old_day = {
+        let mut a = n.audit.lock().unwrap();
+        a.periods.keep_ms = 100 * DAY_MS;
+        a.keys.insert(0, (old, vec![77; 32]));
+        // a log of its own gives the file its name
+        let sub = AuditOptions {
+            dir: Some(dir.join("old")),
+            ..Default::default()
+        };
+        let mut sub = create_audit_log(sub, old).unwrap();
+        audit(&mut sub, "forbidden", None, None, "echo", old);
+        audit_days(&sub, 0).remove(0)
+    };
+    let many: Vec<u8> = (0..3000)
+        .flat_map(|i| {
+            let e = AuditEntry {
+                time: old + i,
+                kind: "forbidden".into(),
+                peer: Some(audit_pseudonym(&[77; 32], &id(&S5).0)),
+                ip: None,
+                detail: "contacts.put".into(),
+            };
+            encode_value(&audit_entry_value(&e)).unwrap()
+        })
+        .collect();
+    std::fs::write(dir.join("audit").join(old_day), many).unwrap();
+    let big = must(&adm, "admin.privacy.export", vec![p5.clone()]).await;
+    let all = 3000 + log.len();
+    assert_eq!(num(get(&big, "log-total")), all as i128);
+    let shown = arr(get(&big, "log"));
+    assert!(shown.len() > 900 && shown.len() < all, "{}", shown.len());
+    assert_eq!(shown.last(), log.last(), "the latest ones");
+    assert!(encode_value(&big).unwrap().len() <= PRIVACY_EXPORT_BYTES);
+    let s = open_stream_name(&adm, "admin.privacy.log", vec![p5.clone()])
+        .await
+        .unwrap();
+    let mut items = Vec::new();
+    while let Some(v) = stream_recv(&s).await.unwrap() {
+        items.push(v);
+    }
+    assert_eq!(stream_result(&s).await, Ok(Value::Int(all as i128)));
+    assert_eq!((items.len(), items.last()), (all, log.last()));
+    assert_eq!(num(&arr(&items[0])[0]), old as i128);
+    assert_eq!(shown[..], items[all - shown.len()..]);
+    // the client puts both together
+    let (whole, missing) = admin_client::privacy_export_all(&adm, &id(&S5).0)
+        .await
+        .unwrap();
+    assert_eq!((arr(get(&whole, "log")), missing), (&items, None));
+
     let files = || std::fs::read_dir(dir.join("tokens")).unwrap().count();
     let before = files();
 
@@ -301,7 +355,7 @@ async fn export_and_deletion() {
     assert_eq!(num(get(b, "revocations")), 1);
     assert_eq!(num(get(b, "connections")), 1);
     assert!(num(get(b, "log")) >= log.len() as i128);
-    assert!(num(get(b, "log-until")) >= last + AUDIT_KEEP_MS as i128);
+    assert!(num(get(b, "log-until")) >= last + 100 * DAY_MS as i128);
     assert_eq!(files(), before - 2);
     assert_eq!(code(&x, "echo", vec![t("hi")]).await, CODE_FORBIDDEN);
     let after = must(&adm, "admin.privacy.export", vec![p5.clone()]).await;
