@@ -858,5 +858,5 @@ Phase 3b (Admin-API, Schritte in PLANUNG.md, Abschnitt 5b):
   bricht ab, wenn eine unbekannte Lizenz dazukommt; die App zeigt sie in der Hilfe.
 - Vorbereitung der ersten Alpha (2026-12-25): Die Pakete tragen die Version `2.0.0-alpha.1`, READMEs und Anleitungen sagen,
   wie man sie installiert, und neue Services holen genau diese Version. `go/` hat eine eigene README. `interop/new.ts --packed`
-  prüft Services in allen drei Sprachen gegen die gepackten Pakete, so wie nach einer Veröffentlichung. Veröffentlicht ist
-  noch nichts; die Reihenfolge dafür steht im Plan unter PUB2.
+  prüft Services in allen drei Sprachen gegen die gepackten Pakete, so wie nach einer Veröffentlichung.
+- Erste Alpha veröffentlicht (2026-12-25): `2.0.0-alpha.1` auf crates.io und npm (unter `next`), `v0.1.0-alpha.1` für Go.

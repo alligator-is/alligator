@@ -6438,7 +6438,7 @@ Entscheid des Nutzers: ein Repository (Monorepo), daraus mehrere Pakete. Bis der
     - Offen: wer prüft, Kosten und Termin.
   - Abläufe für Prüfen und Veröffentlichen über GitHub Actions (CI1); mit Trusted Publishing braucht es für npm und crates.io kein Token auf dem Rechner.
 
-### PUB2 Erste Vorabversion (geplant 2026-12-24, vorbereitet 2026-12-25, noch nicht veröffentlicht)
+### PUB2 Erste Vorabversion (geplant 2026-12-24, veröffentlicht 2026-12-25)
 
 **Entscheid des Nutzers 2026-12-24:** Die Veröffentlichung wird vorbereitet, sobald AK auf GitHub ist. Zuerst erscheint eine Vorabversion. Die Website bleibt dabei, wie sie ist: `/` zeigt nur „In Bearbeitung“ und den Link zu GitHub, bis es ein Impressum gibt.
 
@@ -6509,12 +6509,14 @@ Erledigt NR1: ein Skript für alle Verweise in SPEC, vier Übersetzungen, Code, 
 
 **Am Tag der Veröffentlichung**, in dieser Reihenfolge:
 
-1. Den Branch `alpha` nach `master` pushen und die CI abwarten. Bis dahin bleibt er lokal (PUB3).
-2. Die Crates, beim ersten Mal von Hand: `cargo login`, `cargo publish -p alligator-is`, danach `cargo publish -p alligator-is-cli`.
-3. In beiden Crates auf crates.io „Trusted Publishing“ eintragen, dieselben Angaben wie bei npm. Das Token wird danach gelöscht.
-4. Bei npm nachsehen, ob der „Trusted Publisher“ noch gilt; ist er abgelaufen, löschen und mit denselben Angaben neu anlegen (PUB11). Dann den Tag `v2.0.0-alpha.1` pushen und den Lauf in GitHub freigeben: npm erscheint unter `next`, die Crates überspringt er (PUB5).
-5. Tag `go/v0.1.0-alpha.1` pushen.
-6. Von einem leeren Ordner aus nachprüfen: `cargo install`, `npm install`, `go get` und die Anleitung „Erste Schritte“.
+1. ✅ Den Branch `alpha` nach `master` pushen und die CI abwarten. Bis dahin bleibt er lokal (PUB3).
+2. ✅ Die Crates, beim ersten Mal von Hand: `cargo login`, `cargo publish -p alligator-is`, danach `cargo publish -p alligator-is-cli`.
+3. ✅ In beiden Crates auf crates.io „Trusted Publishing“ eintragen, dieselben Angaben wie bei npm. Das Token braucht es danach nicht mehr; der Nutzer behält es (2026-12-25).
+4. ✅ Bei npm nachsehen, ob der „Trusted Publisher“ noch gilt; ist er abgelaufen, löschen und mit denselben Angaben neu anlegen (PUB11). Dann den Tag `v2.0.0-alpha.1` pushen und den Lauf in GitHub freigeben: npm erscheint unter `next`, die Crates überspringt er (PUB5).
+5. ✅ Tag `go/v0.1.0-alpha.1` pushen.
+6. ✅ Von einem leeren Ordner aus nachprüfen: `cargo install`, `npm install`, `go get` und die Anleitung „Erste Schritte“.
+
+**Veröffentlicht 2026-12-25**, alles aus Commit a353fe0: `alligator-is` und `alligator-is-cli` 2.0.0-alpha.1 auf crates.io, `alligator` 2.0.0-alpha.1 auf npm unter `next` (mit Herkunftsnachweis), `alligator.is/go` v0.1.0-alpha.1. Nachgeprüft aus leeren Ordnern: installieren, und mit dem veröffentlichten Befehl je ein Service in TypeScript, Rust und Go, deren Tests grün sind. npm zeigt eine neue Version erst nach einigen Minuten, und wer sie vorher abfragt, bekommt noch bis zu fünf Minuten „nicht gefunden“.
 
 | Nr. | Befund |
 |---|---|
@@ -6526,7 +6528,7 @@ Erledigt NR1: ein Skript für alle Verweise in SPEC, vier Übersetzungen, Code, 
 | PUB8 | **App und fertige Programme** gehören nicht zur Alpha: Sie brauchen einen eigenen Tag (`app/v…`), die signierten Updates und unter Windows eine Signatur, sonst warnt das System. Die Website sagt, dass sie später kommen. Offen, der Nutzer entscheidet. |
 | PUB9 | **Übersetzungen der Spezifikation veraltet:** Jede README verweist jetzt auf die Spezifikation in ihrer Sprache, die Übersetzungen standen aber auf 0.111. Die englische ist seit 2026-12-25 auf dem Stand des Originals (UE), Französisch, Italienisch und Spanisch folgen später; die Website sagt über ihnen, dass sie älter sind. |
 | PUB10 | **npm empfiehlt „staged publishing“:** Der Ablauf legt eine Version nur bereit (`npm stage publish`), veröffentlicht wird sie erst mit der Zwei-Faktor-Anmeldung auf npm. Bei uns gibt der Nutzer den Ablauf schon in GitHub frei, deshalb bleibt es bei `npm publish`. Nachrüsten geht jederzeit: ein Haken bei npm und eine Zeile in `release.yml`. |
-| PUB11 | **Ein neuer „Trusted Publisher“ läuft bei npm nach zwei Tagen ab,** wenn bis dahin nichts damit veröffentlicht wurde; erst die erste Veröffentlichung bindet ihn fest an das Repository. Der Eintrag vom 2026-12-25 gilt bis 2026-12-27, 08:14 UTC. Kommt die Alpha später, legt der Nutzer ihn am selben Tag neu an, das dauert eine Minute. |
+| PUB11 | **Ein neuer „Trusted Publisher“ läuft bei npm nach zwei Tagen ab,** wenn bis dahin nichts damit veröffentlicht wurde; erst die erste Veröffentlichung bindet ihn fest an das Repository. Der Eintrag vom 2026-12-25 gilt bis 2026-12-27, 08:14 UTC. Kommt die Alpha später, legt der Nutzer ihn am selben Tag neu an, das dauert eine Minute. **Erledigt 2026-12-25**, die Alpha ging darüber hinaus. |
 
 ### CI1 GitHub Actions: prüfen und veröffentlichen (geplant 2026-12-22)
 
@@ -6631,6 +6633,8 @@ Erster Lauf auf GitHub (2026-12-22, nach dem ersten Push von `master`): TS und A
   **Offen:** Danach war `app-key.ts` hier noch einmal rot, ein Aufruf in einem von 210 Durchläufen (rund 8200 Aufrufe, unter
   Windows mit viel Last, jeder Aufruf ohne zweiten Versuch). Der Grund ist nicht bekannt, die Ausgabe war nicht aufgehoben,
   und es ließ sich nicht wiederholen. Ist der Teil noch einmal rot, steht der Grund in der Zeile mit `ERROR`.
+  Am selben Tag endete `load.ts --quick` hier einmal mit `ETIMEDOUT` beim Verbinden auf `127.0.0.1`, danach fünfmal grün.
+  Vielleicht dieselbe Ursache: Windows hat nur 16 384 Ports, und jede Verbindung belegt einen noch minutenlang.
 
 ### AT1 Große Dateien aufgeteilt (erledigt 2026-12-22)
 
