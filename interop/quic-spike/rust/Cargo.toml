@@ -1,0 +1,27 @@
+# Trial for QUIC as a second transport (PLANUNG QU4), the counterpart of ../go: not in the workspace,
+# no dependency of the library, the command or the app. ../run.ts builds and runs it.
+[workspace]
+
+[package]
+name = "quic-spike"
+version = "0.0.0"
+edition = "2024"
+publish = false
+license = "MIT OR Apache-2.0"
+
+[dependencies]
+alligator-is = { path = "../../../rust" }
+blake2 = "0.11.0"
+chacha20poly1305 = { version = "0.11.0", default-features = false, features = ["alloc"] }
+getrandom = "0.4.4"
+ml-kem = "0.3.8"
+quinn = { version = "=0.11.12", default-features = false, features = ["runtime-tokio", "rustls-ring"] }
+ring = "0.17"
+rustls = { version = "0.23", default-features = false, features = ["ring", "std"] }
+serde_json = "1.0.157"
+sha2 = "0.11.3"
+tokio = { version = "1.54.2", features = ["net", "io-util", "time", "rt-multi-thread", "macros", "sync"] }
+
+# as in the workspace of the repository
+[profile.dev]
+opt-level = 1

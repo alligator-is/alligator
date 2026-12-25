@@ -5976,7 +5976,7 @@ wählen, lauschen. Peer-ID, Verschlüsselung, Tokens und Grenzen bleiben gleich.
 entscheiden, weil es die meisten Fälle abdeckt: Dateien und Aufrufe auf getrennten Streams, für
 Live-Daten später Datagramme (RFC 9221).
 
-### QU4 QUIC als zweiter Transport: Entscheidungen, Pakete, Versuch (Vorschlag, 2026-12-25)
+### QU4 QUIC als zweiter Transport: Entscheidungen, Pakete, Versuch (gemessen, Vorschlag, 2026-12-25)
 
 Auftrag des Nutzers: QUIC neben TCP und WebSocket, in zwei Teilen. **Teil 1** ist dieser Abschnitt und ein kleiner
 Versuch mit Messwerten. **Teil 2** ist der Umbau; er beginnt erst, wenn GS in `master` ist und der Nutzer Teil 1
@@ -5986,7 +5986,10 @@ QU1 (b), QU3 und DQ7 auf.
 **Kurz:** QUIC in Go und Rust, zuerst standardmäßig aus. TypeScript bleibt bei TCP und WebSocket, bis Node.js QUIC in
 seinen offiziellen Programmen mitbringt. Der Aufbau wird dadurch nicht schneller (bis zur ersten Antwort 3 Umläufe, wie
 mit TCP). Zu erwarten ist ein Gewinn an drei Stellen: Paketverlust bei mehreren Aufrufen zugleich, Hole Punching über
-einen einzigen Port, und eine Verbindung, die einen Netzwechsel übersteht. Ob das den Aufwand lohnt, zeigt der Versuch.
+einen einzigen Port, und eine Verbindung, die einen Netzwechsel übersteht.
+
+**Ergebnis des Versuchs:** Es geht, auch `pq` zwischen Go und Rust. Bei Paketverlust antwortet QUIC gleichmäßiger, ohne
+Verlust überträgt es bei 20 ms Laufzeit deutlich weniger als TCP. **Empfehlung: Teil 2 jetzt nicht bauen** (unten, „Empfehlung“).
 
 #### Entscheidungen
 
@@ -5995,10 +5998,10 @@ einen einzigen Port, und eine Verbindung, die einen Netzwechsel übersteht. Ob d
 | QU4a | **Noise und TLS** | QU1 (b): Der erste Stream trägt den Handshake aus SPEC 4 samt HELLO, danach verschlüsselt nur TLS. An den Prologue kommen 32 Byte aus dem Exporter der TLS-Sitzung (RFC 8446 7.5, eigenes Label). Die Identität kommt allein aus Noise. Das Zertifikat ist ein Wegwerf-Zertifikat (ECDSA P-256, neu bei jedem Start, ohne Namen, mit festen Daten), niemand prüft es. 0-RTT bleibt aus, weil solche Daten wiederholt werden können. |
 | QU4b | **Schlüsselbestätigung** (Befund) | Im Profil `pq` beweist erst die erste Nachricht *nach* dem Handshake, dass die Gegenseite ihren ML-KEM-Schlüssel hat (4.1). Ohne Noise in der Datenphase fiele dieser Beweis weg. Darum sendet jede Seite genau eine Noise-Transport-Nachricht (ein leeres `PAD`): der Responder gleich hinter HELLO_R, der Initiator als erste Nachricht (die gibt es seit 0.120 ohnehin, 5.2). Vorher sendet der Initiator keine Frames und bearbeitet der Responder keinen Stream, auch wenn einer früher ankommt. Kostet je Richtung eine kleine Nachricht und keinen Umlauf. Gilt in beiden Profilen gleich. |
 | QU4c | **Profil `pq`** | Vertraulichkeit kommt dann aus TLS: nur `X25519MLKEM768`, sonst scheitert die Verbindung. Der **Exporter ist hier Pflicht**. Der Hash des Zertifikats (Ausweg in QU1) genügt nicht: Das Zertifikat ist klassisch signiert; wer das bricht, zeigt dasselbe Zertifikat und bliebe unbemerkt in der Mitte. |
-| QU4d | **Doppelte Verschlüsselung als Ausweg** | Nur wenn (b) an einer Bibliothek scheitert: TLS als bloße Hülle wie bei `/tls/ws` (3.1), und Noise verschlüsselt weiter, mit eigenen Schlüsseln je Stream. Damit entfallen QU4b, Exporter und `X25519MLKEM768`, und es bleiben mehrere Streams möglich (anders als in QU1 (c)). Preis: jedes Byte zweimal, 18 Byte je Nachricht. Der Versuch misst, was das kostet. |
+| QU4d | **Doppelte Verschlüsselung als Ausweg** | Nur wenn (b) an einer Bibliothek scheitert: TLS als bloße Hülle wie bei `/tls/ws` (3.1), und Noise verschlüsselt weiter, mit eigenen Schlüsseln je Stream. Damit entfallen QU4b, Exporter und `X25519MLKEM768`, und es bleiben mehrere Streams möglich (anders als in QU1 (c)). Preis: jedes Byte zweimal, 18 Byte je Nachricht. **Gemessen:** 2 bis 15 % weniger Durchsatz, bei den Antwortzeiten über 20 ms kein Unterschied. Darum jetzt der **Vorschlag statt QU4a**: weniger neue Kryptografie, die jemand prüfen muss, und es ginge auch ohne Exporter in Node.js. |
 | QU4e | **Streams** | Ein QUIC-Stream je Aufruf (kind 0 bis 3), geöffnet vom Aufrufer. Der erste Stream bleibt als **Steuer-Stream** offen: Handshake, Bestätigung, `$goaway` und alle `NOTIFY`. Frames, IDs und Längenpräfix bleiben wie bei TCP, damit Codec, Zustandsautomat (Anhang E) und Vektoren für alle Transporte gelten. Ein Stream trägt nur Frames einer ID, sonst ist es ein Verbindungsfehler. |
 | QU4f | **Reihenfolge** | Innerhalb eines Aufrufs und unter `NOTIFY`s wie heute; zwischen Aufrufen gibt es keine mehr. Betroffen ist vor allem `$goaway`: Es könnte einen `CALL` überholen, der davor begann (6.6). Über QUIC nennt es darum zusätzlich, wie viele Streams die Seite geöffnet hat; die Gegenseite wartet auf so viele, bevor sie die Verbindung für fertig hält. Und wer mit `$present` ein Token nachreicht, wartet auf die Antwort, bevor er damit aufruft (8.7). |
-| QU4g | **Credits** | Bleiben: Sie zählen, was die Anwendung wirklich abgeholt hat, und gelten auch über TCP und Relay. Dazu kommen die Fenster von QUIC: je Verbindung 8 MB (das Byte-Budget aus 9.2), je Stream 1 MB. Ein voller Stream hält dann nur sich selbst auf, nicht mehr die ganze Verbindung (Hinweis in 6.5). Gleichzeitige Streams der Gegenseite: Grenze aus 6.5 und etwas Spielraum, damit `ERROR 429` ankommt. |
+| QU4g | **Credits** | Bleiben: Sie zählen, was die Anwendung wirklich abgeholt hat, und gelten auch über TCP und Relay. Dazu kommen die Fenster von QUIC: je Verbindung 8 MB (das Byte-Budget aus 9.2), je Stream 4 MB (zuerst 1 MB; das bremst einen einzelnen Stream bei 20 ms Laufzeit auf gut 400 Mbit/s). Ein voller Stream hält dann nur sich selbst auf, nicht mehr die ganze Verbindung (Hinweis in 6.5). Gleichzeitige Streams der Gegenseite: Grenze aus 6.5 und etwas Spielraum, damit `ERROR 429` ankommt. |
 | QU4h | **UDP-Port** | Derselbe wie die DHT, wenn die Nummern gleich sind (bei `"port": null` sind sie es), sonst zwei Sockets. **Befund:** So wie in DQ7 geht die Unterscheidung nicht. Ein DHT-Paket beginnt mit einer zufälligen Nonce (2.1), und kurze QUIC-Pakete haben das oberste Bit nicht gesetzt, nur das zweite. Lösung: Der Sender setzt die obersten zwei Bits der DHT-Nonce auf 0; 94 zufällige Bits reichen. `quic-go` gibt genau solche Pakete getrennt heraus, für `quinn` sortiert eine kleine Hülle um den Socket. Wer noch ohne diese Regel sendet, verliert an einem geteilten Port drei von vier Paketen. Die Mainline-DHT hat ohnehin einen eigenen Port (2.5). |
 | QU4i | **Hole Punching** | Derselbe Ablauf wie 12.4 mit Kandidaten `/udp/<port>/quic-v1`. Einfacher als bei TCP: Lauschen und Wählen teilen sich einen Socket, `node.nat.observed` nennt also gleich die richtige öffentliche Adresse samt Port. Eine Probe-Verbindung oder `SO_REUSEADDR` braucht es nicht. Alte Knoten antworten auf solche Kandidaten mit `400`; sie gehen darum nur an Knoten, die im HELLO ein neues Bit setzen (`features` Bit 4: „kann QUIC“; unbekannte Bits werden schon heute ignoriert). Zuerst UDP, dann TCP. `node.nat.dialback` prüft auch QUIC-Adressen, Port-Mapping gibt auch den UDP-Port frei. |
 | QU4j | **Netzwechsel** | Wechselt der wählende Knoten das Netz, läuft die Verbindung weiter (Connection Migration), auch wenn nur der Router den Port ändert. Wechselt der angewählte Knoten, geht das nach RFC 9000 nicht; dann gilt 12.1 wie heute. Der Neuaufbau nach einem Netzwechsel (12.1) entfällt für Verbindungen, die binnen 5 s auf dem neuen Weg antworten. |
@@ -6035,12 +6038,12 @@ sind Sicherheitsmeldungen bei OSV, jede einmal gezählt.
 
 - **`pq` in Rust ohne weiteres Paket:** `rustls` hat `X25519MLKEM768` nur mit dem Anbieter `aws-lc-rs` (C und Assembler),
   nicht mit unserem `ring`. Man kann die Gruppe aber selbst einhängen (`SupportedKxGroup`), aus `ml-kem` und X25519, die
-  beide schon da sind. Der Versuch zeigt, ob das mit `quic-go` zusammenspielt.
+  beide schon da sind. Im Versuch spielt das mit `quic-go` in beide Richtungen zusammen (etwa 80 Zeilen).
 - **Zertifikat in Rust:** `rustls` erzeugt keines. Statt eines Pakets (`rcgen`) genügt eine feste kleine DER-Vorlage, die
-  `ring` signiert. Go kann es mit `crypto/x509`.
-- **Kein Paket ist aufgenommen.** Zustimmen muss der Nutzer zu `quinn` und `quic-go`, zuerst nur für den Versuch.
+  `ring` signiert (im Versuch etwa 40 Zeilen, `crypto/tls` nimmt es an). Go kann es mit `crypto/x509`.
+- **Kein Paket ist aufgenommen.** `quinn` und `quic-go` hat der Nutzer am 2026-12-25 nur für den Versuch erlaubt.
 
-#### Versuch (erst nach Zustimmung zu den Paketen)
+#### Versuch
 
 Zwei Programme in `interop/quic-spike/` (Go und Rust), mit eigenem `go.mod` und außerhalb des Cargo-Workspace wie
 `interop/mainline-peer`. Am Kern ändert sich nichts. TypeScript ist nicht dabei (QU4o).
@@ -6058,9 +6061,122 @@ Zwei Programme in `interop/quic-spike/` (Go und Rust), mit eigenem `go.mod` und 
 Laufzeit und Verlust entstehen mit `tc netem` in einem eigenen Container ohne Netz nach außen. Läuft daneben anderes auf
 dem Rechner, steht das bei den Werten.
 
-**Danach entscheidet der Nutzer** über Teil 2. Empfohlen wird er nur, wenn QUIC bei 1 % Verlust und mehreren Aufrufen
-zugleich deutlich vor TCP liegt und ohne Verlust nicht deutlich dahinter. Sonst bleibt QUIC liegen; auf die zwei Punkte
-vor `2.0.0-alpha.2` hat das keinen Einfluss.
+Vor dem Messen festgelegt: Empfohlen wird Teil 2 nur, wenn QUIC bei 1 % Verlust und mehreren Aufrufen zugleich deutlich
+vor TCP liegt und ohne Verlust nicht deutlich dahinter.
+
+Starten: `node interop/quic-spike/run.ts [check|loss|speed]`.
+
+#### Was geht (alles in Go und Rust, auch untereinander)
+
+- **Verbinden:** alle vier Kombinationen, `classic` und `pq`, über TCP, QUIC (QU4a bis QU4c) und QUIC mit Noise in jedem
+  Stream (QU4d). Am Kern war nichts zu ändern: Der Wert aus dem Exporter hängt im Versuch hinten am `appKey`.
+- **Angreifer in der Mitte** mit eigenem Zertifikat: Der Handshake scheitert. Gegenprobe: Nimmt man die Bindung an TLS
+  heraus, bleibt derselbe Angreifer unbemerkt. Die Prüfung misst also das Richtige.
+- **Nur `X25519` in `pq`:** wird abgelehnt.
+- **Geteilter Port (QU4h):** Mit zufälliger Nonce kommen 40 bis 55 von 200 DHT-Paketen an, mit den obersten zwei Bits auf 0
+  alle 200, während daneben Aufrufe laufen.
+- **Neuer lokaler Port bei offener Verbindung (QU4j):** Kein Aufruf geht verloren, der längste dauert 22 bis 46 ms statt 21.
+  Nicht geprüft: eine andere IP-Adresse und ein echter Netzwechsel.
+- **Hole Punching (QU4i):** nicht geprüft.
+
+#### Messwerte
+
+Client und Server in einem Container ohne Netz, dazwischen ein Router mit 1500-Byte-Paketen. Profil `pq`, je drei Läufe,
+Median. **Auf dem Rechner liefen dabei andere Bauten.** Darum lief fast alles zweimal (nur einmal: 200 Aufrufe je Sekunde
+und das Fenster von 4 MB). Die Mediane bei 20 ms stimmen gut überein, die p99 bei Verlust schwanken stark, der Durchsatz
+ohne Verlust bis zum Doppelten: Er ist nur als Größenordnung zu lesen.
+
+**Aufbau** bis zur ersten Antwort. Beide brauchen drei Umläufe; QUIC kostet mehr Bytes (bei `quinn` vermutlich, weil es
+gleich zu Beginn nach der größten Paketgröße sucht):
+
+| | TCP Go | QUIC Go | TCP Rust | QUIC Rust |
+|---|---|---|---|---|
+| Bytes `classic` | 924 | 4 987 | 924 | 16 670 |
+| Bytes `pq` | 5 630 | 14 049 | 5 630 | 23 826 |
+| Dauer `pq` bei 0 / 20 / 100 ms Laufzeit | 3 / 63 / 304 ms | 4 / 65 / 306 ms | 1 / 64 / 303 ms | 3 / 66 / 305 ms |
+
+**Bei 20 ms Laufzeit (hin und zurück) und Verlust in jeder Richtung.** Zeiten in ms, Daten in Mbit/s. „Items“ sind 100
+kleine Nachrichten je Sekunde vom Server, gemessen ist der einfache Weg (10 ms):
+
+| Verlust | Messung | TCP Go | QUIC Go | TCP Rust | QUIC Rust |
+|---|---|---|---|---|---|
+| 0 % | ein Aufruf nach dem anderen, Median / p99 | 20 / 21 | 21 / 22 | 20 / 21 | 20 / 21 |
+| | 200 Aufrufe je Sekunde, Median / p95 / p99 | 20 / 21 / 21 | 21 / 21 / 22 | 20 / 20 / 21 | 20 / 21 / 21 |
+| | immer 64 zugleich, Median / p99 | 20 / 39 | 21 / 37 | 20 / 34 | 21 / 52 |
+| | Daten, 1 Stream / 8 Streams | 826 / 836 | 327 / 634 | 789 / 819 | 251 / 420 |
+| | Daten, 1 Stream mit Fenster 4 MB | – | 618 | – | 408 |
+| 1 % | ein Aufruf nach dem anderen, Median / p99 | 20 / 246 | 21 / **69** | 20 / 246 | 20 / **88** |
+| | 200 Aufrufe je Sekunde, Median / p95 / p99 | 20 / 41 / 51 | 21 / **21** / 46 | 20 / 40 / 51 | 20 / **27** / 47 |
+| | immer 64 zugleich, Median / p99 | 101 / 198 | **59** / 164 | 90 / 216 | 81 / 226 |
+| | Items, p99; als Datagramme | 50 | 40; **11** | 39 | 31; **11** |
+| | Daten, 1 Stream / 8 Streams | 8 / 7 | 9 / 10 | 7 / 8 | 8 / 7 |
+| 5 % | ein Aufruf nach dem anderen, Median / p99 | 20 / 342 | 21 / **83** | 20 / 474 | 20 / **155** |
+| | 200 Aufrufe je Sekunde, Median / p95 / p99 | 40 / 199 / 297 | **21 / 46 / 56** | 41 / 105 / 150 | **21 / 61 / 89** |
+| | immer 64 zugleich, Median / p99 | 243 / 515 | 153 / 444 | 250 / 457 | 182 / 576 |
+| | Items, p99; als Datagramme | 71 | 61; **11** | 247 | 61; **11** |
+| | Daten, 1 Stream / 8 Streams | 2 / 2 | 4 / 4 | 2 / 2 | 3 / 3 |
+
+Datagramme kommen gleichmäßig an, dafür fehlen so viele, wie das Netz verliert (bei 5 % 26 und 29 von 600). „200 Aufrufe je
+Sekunde“ stand nicht im Plan und kam nach dem ersten Durchgang dazu: „64 zugleich“ füllt bei Verlust die Leitung und zeigt
+darum vor allem den Durchsatz.
+
+**Ohne Laufzeit und Verlust** (begrenzt durch den Prozessor; je zwei Durchgänge). „lo“ ist dieselbe Maschine mit großen
+Paketen. Mit 1500 Byte teilt im Versuch der Kernel die Daten von TCP auf, was sonst oft die Netzwerkkarte tut:
+
+| | TCP Go | QUIC Go | QUIC Go, QU4d | TCP Rust | QUIC Rust | QUIC Rust, QU4d |
+|---|---|---|---|---|---|---|
+| ein Aufruf, lo (ms) | 0,08 | 0,17–0,19 | 0,17–0,20 | 0,05 | 0,08 | 0,10–0,12 |
+| Aufrufe je Sekunde, 64 zugleich, lo (Tausend) | 36–39 | 42–45 | 41–42 | 66–68 | 25–31 | 26–28 |
+| Daten, 1 Stream, lo (Gbit/s) | 5,3–6,0 | 3,2–3,5 | 2,9–3,0 | 7,6–7,7 | 3,2–3,5 | 3,1–3,4 |
+| Daten, 1 Stream, 1500 Byte (Gbit/s) | 2,8–2,9 | 3,2–3,4 | 2,9–3,0 | 3,3 | 1,5–2,5 | 1,2–2,6 |
+
+TLS nimmt hier AES-GCM mit Hilfe des Prozessors, Noise ChaCha20-Poly1305.
+
+**Größe der Programme** (Linux, ohne Debug-Daten): Versuch in Go 6,8 → 10,5 MB, in Rust 1,4 → 4,4 MB. Beides enthält auch
+TLS, das ein Knoten für `wss` schon hat. Der Beispielknoten in Go wächst darum nur von 12,6 auf 13,9 MB; in Rust ist das
+nicht gemessen.
+
+**Befund für einen Umbau:** Wer die Antwort auf einem Stream sendet, muss die Anfrage trotzdem bis zum Ende lesen. Sonst
+zählt der Stream in `quic-go` weiter als offen, und nach so vielen Aufrufen wie erlaubten Streams (hier 256) hängt jeder neue.
+
+#### Empfehlung
+
+| Vorher festgelegt | Go | Rust |
+|---|---|---|
+| Bei 1 % Verlust und mehreren Aufrufen zugleich deutlich vor TCP | ja: Median 32 und 41 % kürzer (64 zugleich, zwei Durchgänge), p95 halbiert (200 je Sekunde) | teilweise: Median 10 % kürzer, p95 ein Drittel kürzer |
+| Ohne Verlust nicht deutlich dahinter | Antwortzeiten ja, Durchsatz bei 20 ms **nein** | Antwortzeiten ja, Durchsatz **nein** |
+
+**Teil 2 jetzt nicht bauen.** Die zweite Bedingung ist nicht erfüllt, die erste nur in Go ganz. Dem Gewinn bei schlechtem
+Netz stehen gegenüber: ein Umbau von Aufrufen, Adressen, Verbindungssuche und Hole Punching, TypeScript ohne QUIC, zwei
+große Pakete (`quinn-proto` mit 10 Sicherheitsmeldungen allein 2026) und mehr, was jemand von außen prüfen muss. Der Versuch
+bleibt im Repository, damit man später nicht von vorn beginnt.
+
+**Wieder aufnehmen**, sobald eines davon eintritt:
+
+1. **Live-Daten oder Spiele** (QU3) werden gebraucht. Dort ist der Gewinn am größten: p99 11 ms statt 39 bis 50 bei 1 % Verlust.
+2. Die Alpha zeigt, dass **Hole Punching über TCP** oft scheitert. Vorher den UDP-Weg im NAT-Netz aus `interop/docker-nat.ts` messen.
+3. `node:quic` steckt in den offiziellen Programmen von Node.js.
+
+**Wenn der Nutzer es trotzdem jetzt will:** nur Go und Rust, standardmäßig aus, mit QU4d statt QU4a bis QU4c und einem
+Fenster von 4 MB je Stream.
+
+**Unabhängig davon** lohnen sich die zwei kleinen Punkte vor `2.0.0-alpha.2` (oben). Der Versuch bestätigt den zweiten.
+
+#### UDX noch einmal angesehen (Frage des Nutzers, 2026-12-25)
+
+Nur nachgelesen, nicht gemessen. Seit der Tabelle in QU1 ist einiges dazugekommen:
+
+| Sprache | Paket | Stand | Bewertung |
+|---|---|---|---|
+| Node.js | `udx-native` 1.22.3 (Apache-2.0) | 2026-12 | C-Bibliothek `libudx` als fertige Programme je System, 4,6 MB; das ist in QU.1 schon abgelehnt |
+| Rust | `libudx` 1.8.3 (MIT oder Apache-2.0) | 2026-11, seit 2026-04 | reines Rust auf `tokio`, nach eigener Angabe verträglich mit der C-Fassung; BBR gegen Verlust |
+| Rust | `udx` 0.3.2 (MIT oder Apache-2.0) | 2026-12 | zweite Übertragung, wenig benutzt |
+| Go | `github.com/stephanfeb/go-udx` 0.3.0 (Apache-2.0) | 2026-10 | nennt nur Verträglichkeit mit `dart-udx`, nicht mit `libudx`; von 2 Modulen benutzt |
+
+- **Dafür:** Es verschlüsselt nicht selbst. Noise bliebe die einzige Schicht, wie bei TCP, ohne TLS und Zertifikat.
+- **Dagegen:** Es ist kein Standard, der Browser kann es nicht, und keine Fassung für Go verspricht, die von Node.js und Rust
+  zu verstehen. Die Pakete für Go und Rust sind jung und kaum verbreitet.
+- **Es bleibt verworfen.** Wer es für sich will, könnte es später als eigenen Transport anmelden (Idee in QU1).
 
 ### QU2 Eigener UDP-Kanal für Spiele und Live-Daten (Idee, 2026-12-24, Ausweg zu QU3)
 
