@@ -1,7 +1,7 @@
 /**
  * Invitations `ali1…` in the app (PLANUNG 68.6, step 4c.8; SPEC 2, 11.1): invite someone (groups, uses,
- * validity, confirmation, mutual, own device) with QR code and link; confirm a waiting redemption with the
- * comparison number; the list with remove and revoke; accept an invitation (pasted, or opened as link
+ * validity, mutual, own device) with QR code and link and how to pass them on; confirm a waiting redemption, if
+ * the node asks for it; the list with remove and revoke; accept an invitation (pasted, or opened as link
  * `alligator://invite/…`) with one's own node; and join a network with a new node from an invitation. The
  * node does all of it (`admin.invites.*`); the text of a new invitation is shown once and never kept here.
  */
@@ -67,7 +67,6 @@ const useStyles = makeStyles({
 		borderRadius: tokens.borderRadiusMedium, backgroundColor: tokens.colorNeutralBackground2,
 	},
 	qr: { width: "280px", height: "280px", imageRendering: "pixelated", borderRadius: "4px", alignSelf: "center", backgroundColor: "#ffffff" },
-	sas: { fontFamily: tokens.fontFamilyMonospace, fontSize: "40px", lineHeight: "48px", fontWeight: tokens.fontWeightSemibold, letterSpacing: "2px", textAlign: "center" },
 	card: {
 		display: "flex", flexDirection: "column", borderRadius: tokens.borderRadiusXLarge, border: `1px solid ${tokens.colorNeutralStroke2}`,
 		backgroundColor: tokens.colorNeutralBackground1, padding: "4px 16px",
@@ -185,10 +184,9 @@ function EnableInvites({ node, groups }: { node: NodeEntry, groups: Group[] }) {
 	const started = useStore(run?.nodes ?? NO_RUN).find((r) => node.kind === "local" && samePath(r.path, node.to))
 	const [chosen, setChosen] = useState<string[]>(groups.length === 1 ? [groups[0]!.name] : [])
 	const [other, setOther] = useState("")
-	const [confirm, setConfirm] = useState(true)
 	const [busy, setBusy] = useState(false)
 	const [error, setError] = useState<string>()
-	const list = inviteConfig([...chosen, ...words(other)], confirm)
+	const list = inviteConfig([...chosen, ...words(other)])
 	const local = node.kind === "local" && run !== undefined
 	const go = async () => {
 		if (!run) return
@@ -231,7 +229,6 @@ function EnableInvites({ node, groups }: { node: NodeEntry, groups: Group[] }) {
 				<Field label={t("inv.offOther")} hint={t("inv.offOtherHint")}>
 					<Input value={other} placeholder="chat" onChange={(_, d) => setOther(d.value)} />
 				</Field>
-				<Switch checked={confirm} label={t("inv.confirm")} onChange={(_, d) => setConfirm(d.checked)} />
 				<div className={styles.row}>
 					<Button appearance="primary" disabled={busy || list.groups.length === 0} icon={busy ? <Spinner size="extra-tiny" /> : undefined} onClick={() => void go()}>
 						{t(started?.state === "running" ? "inv.enableRestart" : "inv.enable")}
@@ -239,7 +236,7 @@ function EnableInvites({ node, groups }: { node: NodeEntry, groups: Group[] }) {
 				</div>
 				{error ? <Caption1 role="alert" className={styles.error}>{error}</Caption1> : null}
 			</> : (
-				<Caption1 className={styles.hint} style={{ fontFamily: tokens.fontFamilyMonospace }}>{"\"invite\": { \"groups\": [\"chat\"], \"confirm\": true }"}</Caption1>
+				<Caption1 className={styles.hint} style={{ fontFamily: tokens.fontFamilyMonospace }}>{"\"invite\": { \"groups\": [\"chat\"] }"}</Caption1>
 			)}
 		</div>
 	)
@@ -248,7 +245,7 @@ function EnableInvites({ node, groups }: { node: NodeEntry, groups: Group[] }) {
 // -------------------------------------------------------------------------------------------------
 // Invite
 
-function InviteResult({ created }: { created: Created }) {
+function InviteResult({ created, device }: { created: Created, device: boolean }) {
 	const styles = useStyles()
 	const t = useText()
 	const signing = useService(SigningServiceIdentity)
@@ -268,6 +265,9 @@ function InviteResult({ created }: { created: Created }) {
 			<Text align="center" className={left > 0 ? undefined : styles.error} data-invite-left="">
 				{left > 0 ? t("inv.validFor", { time: countdown(left) }) : t("inv.expired")}
 			</Text>
+			<div className={styles.box} data-invite-way="">
+				<Body1>{t("inv.shareWay")}{device ? ` ${t("inv.shareDevice")}` : ""}</Body1>
+			</div>
 			<div className={styles.row}>
 				<LinkRegular />
 				<Text className={styles.grow}>{t("inv.link")}</Text>
@@ -307,8 +307,6 @@ function InviteFields({ form, setForm, config, groups, device }: {
 					{EXPIRY_CHOICES.map((s) => <ToggleButton key={s} size="small" appearance={form.expiresS === s ? "primary" : "secondary"} checked={form.expiresS === s} onClick={() => set({ expiresS: s })}>{t(`inv.dur.${s}`)}</ToggleButton>)}
 				</div>
 			</Field>
-			<Switch checked={form.confirm} label={t("inv.confirm")} onChange={(_, d) => set({ confirm: d.checked })} />
-			<Caption1 className={form.confirm ? styles.hint : styles.warn}>{t(form.confirm ? "inv.confirmHint" : "inv.confirmSuggest")}</Caption1>
 			{device ? <Caption1 className={styles.hint}>{t("inv.deviceHint")}</Caption1> : (
 				<Switch checked={form.mutual} label={t("inv.mutual")} onChange={(_, d) => set({ mutual: d.checked })} />
 			)}
@@ -374,7 +372,7 @@ function Invite({ device, onClose }: { device: boolean, onClose: () => void }) {
 				<DialogBody>
 					<DialogTitle action={<HelpButton guide={device ? "device" : "invite"} before={onClose} />}>{title}</DialogTitle>
 					<DialogContent className={styles.form}>
-						{created ? <InviteResult created={created} /> : <>
+						{created ? <InviteResult created={created} device={device} /> : <>
 							{!node ? <Caption1 className={styles.error}>{t("inv.noNode")}</Caption1> : null}
 							<NodePicker list={list} node={node} onPick={(n) => { pick(n); setForm(undefined) }} label={t("inv.from")} />
 							{node && cfg.status === "loading" ? <Spinner size="tiny" /> : null}
@@ -402,7 +400,7 @@ function Invite({ device, onClose }: { device: boolean, onClose: () => void }) {
 // -------------------------------------------------------------------------------------------------
 // Confirm
 
-/** Dialog above the whole app while a redemption waits: label, peer, groups, comparison number, yes or no. */
+/** Dialog above the whole app while a redemption waits: label, peer, groups, yes or no. */
 function ConfirmLayer() {
 	const styles = useStyles()
 	const t = useText()
@@ -441,10 +439,6 @@ function ConfirmLayer() {
 						<Body1>{t(p.label ? "confirm.textLabel" : "confirm.text", { label: p.label ?? "", node: node ? name(node) : "" })}</Body1>
 						<div className={styles.row} title={t("inv.peerTip")}><Caption1 className={styles.hint}>{t("confirm.peer")}</Caption1><IdText id={peer} peer /></div>
 						<div className={styles.row}><Caption1 className={styles.hint}>{t("confirm.groups")}</Caption1>{p.groups.map((g) => <Badge key={g} appearance="tint" icon={<PeopleTeamRegular />}>{g}</Badge>)}</div>
-						<div className={styles.box}>
-							<Caption1 className={styles.hint}>{t("confirm.compare")}</Caption1>
-							<Text className={styles.sas} data-sas={p.sas}>{p.sas}</Text>
-						</div>
 						<Caption1 className={styles.hint}>{t("confirm.left", { time: countdown(pendingLeft(p, now)) })}</Caption1>
 						{list.length > 1 ? <Caption1 className={styles.hint}>{t("confirm.more", { n: list.length - 1 })}</Caption1> : null}
 					</DialogContent>
@@ -467,7 +461,7 @@ function RedemptionLine({ r, onRevoke }: { r: Redemption, onRevoke: () => void }
 	return (
 		<div className={styles.redeemed} data-redemption="">
 			<span title={t("inv.peerTip")}><IdText id={peerText(r.peer)} peer size={200} /></span>
-			<Caption1 className={styles.hint}>{t("inv.redeemedAt", { time: timeText(r.time * 1000), until: timeText(r.until * 1000), sas: r.sas })}</Caption1>
+			<Caption1 className={styles.hint}>{t("inv.redeemedAt", { time: timeText(r.time * 1000), until: timeText(r.until * 1000) })}</Caption1>
 			<ConfirmButton size="small" icon={<ProhibitedRegular />} onConfirm={onRevoke}>{t("inv.revoke")}</ConfirmButton>
 		</div>
 	)
@@ -565,17 +559,17 @@ export function InvitesSection() {
 // -------------------------------------------------------------------------------------------------
 // Accept
 
-/** Reads the pasted invitation in the Rust part (with the comparison number for `own`), a moment after typing. */
-function useInspect(text: string, own: string | undefined): InviteInspect | "invalid" | undefined {
+/** Reads the pasted invitation in the Rust part, a moment after typing. */
+function useInspect(text: string): InviteInspect | "invalid" | undefined {
 	const invite = useService(InviteServiceIdentity)
 	const [info, setInfo] = useState<InviteInspect | "invalid">()
 	useEffect(() => {
 		if (!text.trim()) { setInfo(undefined); return }
 		if (!looksLikeInvite(text)) { setInfo("invalid"); return }
 		let live = true
-		const timer = setTimeout(() => void invite.inspect(text.trim(), own).then((i) => { if (live) setInfo(i) }, () => { if (live) setInfo("invalid") }), 200)
+		const timer = setTimeout(() => void invite.inspect(text.trim()).then((i) => { if (live) setInfo(i) }, () => { if (live) setInfo("invalid") }), 200)
 		return () => { live = false; clearTimeout(timer) }
-	}, [invite, text, own])
+	}, [invite, text])
 	return info
 }
 
@@ -599,24 +593,20 @@ function InspectView({ info, profile }: { info: InviteInspect, profile?: string 
 	)
 }
 
-/** While the inviting node waits for its person: the comparison number to tell them. */
-function Waiting({ sas, confirm, since }: { sas: string | null, confirm: boolean, since: number }) {
+/** While it is redeemed; with `confirm` the inviting node waits for its person. */
+function Waiting({ confirm, since }: { confirm: boolean, since: number }) {
 	const styles = useStyles()
 	const t = useText()
 	const now = useNow(500)
 	return (
 		<div className={styles.box} data-invite-waiting="">
 			<div className={styles.row}><Spinner size="tiny" /><Text weight="semibold">{t(confirm ? "accept.waitConfirm" : "accept.redeeming")}</Text></div>
-			{sas ? <>
-				<Caption1 className={styles.hint}>{t(confirm ? "accept.tellNumber" : "accept.number")}</Caption1>
-				<Text className={styles.sas} data-sas={sas}>{sas}</Text>
-			</> : null}
 			{confirm ? <Caption1 className={styles.hint}>{t("confirm.left", { time: countdown(Math.max(0, since + 110_000 - now)) })}</Caption1> : null}
 		</div>
 	)
 }
 
-/** After accepting: comparison number, what the node may do now, counter-token, own device. */
+/** After accepting: what the node may do now, counter-token, own device. */
 function Accepted({ result, held }: { result: AcceptResult, held?: HeldInfo }) {
 	const styles = useStyles()
 	const t = useText()
@@ -626,7 +616,6 @@ function Accepted({ result, held }: { result: AcceptResult, held?: HeldInfo }) {
 				<CheckmarkCircleFilled fontSize={24} style={{ color: tokens.colorPaletteGreenForeground1 }} />
 				<Text weight="semibold">{t("accept.done")}</Text>
 			</div>
-			<div className={styles.row}><Caption1 className={styles.hint}>{t("accept.number")}</Caption1><Text weight="semibold" data-sas={result.sas} style={{ fontFamily: tokens.fontFamilyMonospace }}>{result.sas}</Text></div>
 			<div className={styles.row} title={t("inv.peerTip")}><Caption1 className={styles.hint}>{t("accept.from")}</Caption1><IdText id={peerText(result.peer)} peer /></div>
 			{held ? <>
 				<div className={styles.row}>
@@ -641,7 +630,7 @@ function Accepted({ result, held }: { result: AcceptResult, held?: HeldInfo }) {
 	)
 }
 
-/** Accepts an invitation at a node of the app; the comparison number while waiting; reasons when it fails. */
+/** Accepts an invitation at a node of the app; reasons when it fails. */
 async function accept(network: INetworkService, invite: IInviteService, node: NodeEntry, text: string, back: string[]): Promise<{ result: AcceptResult, held?: HeldInfo }> {
 	const result = await network.call(node.id, "admin.invites.accept", back.length ? [text, back] : [text]) as AcceptResult
 	const held = node.kind === "local" ? await invite.heldInfo(node.to, result.ref).catch(() => undefined) : undefined
@@ -667,7 +656,7 @@ function Accept({ initial, onClose }: { initial?: string, onClose: () => void })
 	const i18n = useOptionalService(I18nServiceIdentity)
 	const { list, node, pick } = useNodeChoice("admin.invites.accept")
 	const [text, setText] = useState(initial ?? "")
-	const info = useInspect(text, node?.peer)
+	const info = useInspect(text)
 	const [cfg] = useInviteConfig(node)
 	const [back, setBack] = useState<string[]>([])
 	const [waiting, setWaiting] = useState<number>()
@@ -723,7 +712,7 @@ function Accept({ initial, onClose }: { initial?: string, onClose: () => void })
 									</Field>
 								) : <Caption1 className={styles.hint}>{t("accept.backOff")}</Caption1>
 							) : null}
-							{waiting !== undefined && ok ? <Waiting sas={ok.sas} confirm={ok.confirm} since={waiting} /> : null}
+							{waiting !== undefined && ok ? <Waiting confirm={ok.confirm} since={waiting} /> : null}
 							{error ? <Caption1 role="alert" className={styles.error} data-accept-error="">{error}</Caption1> : null}
 						</>}
 					</DialogContent>
@@ -779,7 +768,7 @@ function Join({ initial, onClose }: { initial?: string, onClose: () => void }) {
 	const shell = useService(ShellServiceIdentity)
 	const i18n = useOptionalService(I18nServiceIdentity)
 	const [text, setText] = useState(initial ?? "")
-	const info = useInspect(text, undefined)
+	const info = useInspect(text)
 	const ok = info && info !== "invalid" ? info : undefined
 	const [dir, setDir] = useState("")
 	const [lan, setLan] = useState(false)
@@ -787,7 +776,7 @@ function Join({ initial, onClose }: { initial?: string, onClose: () => void }) {
 	const [deviceGroups, setDeviceGroups] = useState(t("join.deviceGroupsDefault"))
 	const [steps, setSteps] = useState<Record<string, StepState>>({})
 	const [error, setError] = useState<string>()
-	const [waiting, setWaiting] = useState<{ sas: string | null, since: number }>()
+	const [waiting, setWaiting] = useState<number>()
 	const [done, setDone] = useState<{ result: AcceptResult, held?: HeldInfo }>()
 	const busy = Object.values(steps).includes("busy")
 	const started = Object.keys(steps).length > 0
@@ -814,7 +803,7 @@ function Join({ initial, onClose }: { initial?: string, onClose: () => void }) {
 				const p = await run.init({ dir: dir.trim(), appKey: "", profile: ok.profile, listen: [listen], roots: [], accessTemplate: t("run.accessTemplate"), invite: invitation })
 				const config = JSON.parse(await run.readConfig(p)) as Record<string, unknown>
 				// an own device sends its root back: it needs invitations itself (SPEC 2, EL23)
-				const next = { ...withLan(config, lan), ...(ok.device ? { invite: inviteConfig(words(deviceGroups), false) } : {}) }
+				const next = { ...withLan(config, lan), ...(ok.device ? { invite: inviteConfig(words(deviceGroups)) } : {}) }
 				await run.writeConfig(p, JSON.stringify(next, null, "\t") + "\n")
 				return p
 			})
@@ -830,8 +819,7 @@ function Join({ initial, onClose }: { initial?: string, onClose: () => void }) {
 			const entry = await step("connect", () => until(async () => network.nodes.get().find((n) => n.kind === "local" && samePath(n.to, path))
 				?? await network.connect({ kind: "local", node: path }, true).catch(() => undefined), 20_000))
 			const r = await step("accept", async () => {
-				const sas = (await invite.inspect(invitation, entry.peer).catch(() => undefined))?.sas ?? null
-				setWaiting({ sas, since: Date.now() })
+				setWaiting(Date.now())
 				try {
 					return await accept(network, invite, entry, invitation, [])
 				} finally {
@@ -855,7 +843,7 @@ function Join({ initial, onClose }: { initial?: string, onClose: () => void }) {
 						{done ? <Accepted {...done} /> : started ? (
 							<div className={styles.steps} role="list" aria-label={t("wizard.progress")}>
 								{JOIN_STEPS.map((s) => <div key={s} className={styles.step} role="listitem" data-step={s} data-state={steps[s] ?? "todo"}>{icon(steps[s])}<Body1>{t("join.step." + s)}</Body1></div>)}
-								{waiting && ok ? <Waiting sas={waiting.sas} confirm={ok.confirm} since={waiting.since} /> : null}
+								{waiting !== undefined && ok ? <Waiting confirm={ok.confirm} since={waiting} /> : null}
 								{error ? <Caption1 role="alert" className={styles.error}>{error}</Caption1> : null}
 							</div>
 						) : <>

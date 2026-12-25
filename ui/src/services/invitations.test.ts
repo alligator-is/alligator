@@ -17,7 +17,6 @@ const config = { groups: ["chat", "visitors"], confirm: true }
 test("invitations: the form sends only what it chose, within the node's groups", () => {
 	const f = defaultForm(config)
 	assert.deepEqual(f.groups, [], "two groups to choose from: none chosen yet")
-	assert.equal(f.confirm, true, "confirm as the node's default")
 	assert.deepEqual(defaultForm({ groups: ["chat"], confirm: false }).groups, ["chat"])
 	assert.equal(formProblem(f, config), "inv.problem.noGroup")
 	assert.equal(formProblem({ ...f, groups: ["chat"] }, null), "inv.problem.off")
@@ -26,14 +25,14 @@ test("invitations: the form sends only what it chose, within the node's groups",
 	assert.equal(formProblem({ ...f, groups: ["chat"], label: "ä".repeat(33) }, config), "inv.problem.labelLong")
 	assert.equal(formProblem({ ...f, groups: ["chat"] }, config), undefined)
 	assert.deepEqual(createArg({ ...f, groups: ["chat"], label: " Anna " }),
-		{ groups: ["chat"], uses: 1, expiresS: 86_400, validS: 7_776_000, confirm: true, label: "Anna" })
+		{ groups: ["chat"], uses: 1, expiresS: 86_400, validS: 7_776_000, label: "Anna" }, "no confirm: the node's setting decides")
 	assert.deepEqual(createArg({ ...f, groups: ["chat"], mutual: true, net: true, anywhere: true }),
-		{ groups: ["chat"], uses: 1, expiresS: 86_400, validS: 7_776_000, confirm: true, mutual: true, net: true, anywhere: true })
+		{ groups: ["chat"], uses: 1, expiresS: 86_400, validS: 7_776_000, mutual: true, net: true, anywhere: true })
 	// an own device: the node sets mutual, net and anywhere itself
 	const d = defaultForm(config, true)
 	assert.deepEqual(d.groups, ["chat", "visitors"])
 	assert.deepEqual(createArg({ ...d, mutual: true, net: true }),
-		{ groups: ["chat", "visitors"], uses: 1, expiresS: 900, validS: 7_776_000, confirm: true, device: true })
+		{ groups: ["chat", "visitors"], uses: 1, expiresS: 900, validS: 7_776_000, device: true })
 })
 
 test("invitations: link, QR text and what looks like an invitation", () => {
@@ -83,7 +82,7 @@ const info = (over: Partial<InviteInfo>): InviteInfo => ({
 test("invitations: list rows, open ones first", () => {
 	const rows = inviteRows([
 		info({ id: "a", expires: 900, uses: 1, created: 1 }),
-		info({ id: "b", expires: 5000, uses: 0, created: 3, flags: 3, redeemed: [{ peer: "hex:01", time: 10, until: 2000, sas: "012 345" }, { peer: "hex:02", time: 10, until: 1500, sas: "111 222" }, { peer: "hex:03", time: 5, until: 500, sas: "000 001" }] }),
+		info({ id: "b", expires: 5000, uses: 0, created: 3, flags: 3, redeemed: [{ peer: "hex:01", time: 10, until: 2000 }, { peer: "hex:02", time: 10, until: 1500 }, { peer: "hex:03", time: 5, until: 500 }] }),
 		info({ id: "c", expires: 3000, uses: 2, created: 2, flags: 4 }),
 		info({ id: "d", expires: 4000, uses: 1, created: 4 }),
 	], 1000)
@@ -97,7 +96,7 @@ test("invitations: list rows, open ones first", () => {
 })
 
 test("invitations: waiting redemptions from the live stream", () => {
-	const p = (id: string, peer: string, since: number, end?: number): Pending => ({ id, peer, label: null, groups: ["chat"], sas: "012 345", since, ...(end !== undefined ? { end } : {}) })
+	const p = (id: string, peer: string, since: number, end?: number): Pending => ({ id, peer, label: null, groups: ["chat"], since, ...(end !== undefined ? { end } : {}) })
 	let list: Pending[] = []
 	list = pendingNext(list, p("a", "hex:01", 20))
 	list = pendingNext(list, p("b", "hex:02", 10))
@@ -129,7 +128,7 @@ test("invitations: why accepting failed", () => {
 })
 
 test("invitations: invite for node.json", () => {
-	assert.deepEqual(inviteConfig([" visitors", "chat", "chat", ""], false), { groups: ["chat", "visitors"], confirm: false })
+	assert.deepEqual(inviteConfig([" visitors", "chat", "chat", ""]), { groups: ["chat", "visitors"] })
 })
 
 test("invitations: the service reads in the Rust part and takes links", async () => {
@@ -137,13 +136,13 @@ test("invitations: the service reads in the Rust part and takes links", async ()
 	let send: ((t: string) => void) | undefined
 	const invoke = async <T,>(command: string, args?: Record<string, unknown>): Promise<T> => {
 		calls.push([command, args])
-		if (command === "invite_inspect") return JSON.stringify({ peer: "bpeer", sas: args?.own ? "012 345" : null }) as T
+		if (command === "invite_inspect") return JSON.stringify({ peer: "bpeer" }) as T
 		return undefined as T
 	}
 	const s = createInviteService(invoke, (on) => { send = on; return "channel" })
 	assert.deepEqual(calls[0], ["link_watch", { onLink: "channel" }])
-	assert.equal((await s.inspect("ali1x", "bme")).sas, "012 345")
-	assert.equal((await s.inspect("ali1x")).sas, null)
+	assert.equal((await s.inspect("ali1x")).peer, "bpeer")
+	assert.deepEqual(calls[1], ["invite_inspect", { text: "ali1x" }])
 	assert.equal(s.link.get(), undefined)
 	send!("alligator://invite/ali1x")
 	assert.equal(s.link.get(), "alligator://invite/ali1x")
