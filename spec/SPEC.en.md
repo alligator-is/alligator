@@ -1,5 +1,5 @@
-<!-- Translation of spec/SPEC.md, draft 0.157, git blob 6d5a2608af9f374d3a7d358cd6635e1c2e67fe6b. The German original applies. To see what changed in it since: git diff 6d5a2608af9f374d3a7d358cd6635e1c2e67fe6b HEAD:spec/SPEC.md -->
-# Alligator v2 – Protocol Specification (Draft 0.157)
+<!-- Translation of spec/SPEC.md, draft 0.158, git blob 568412ceb5ce936c179daf70c1ddf86057321bb9. The German original applies. To see what changed in it since: git diff 568412ceb5ce936c179daf70c1ddf86057321bb9 HEAD:spec/SPEC.md -->
+# Alligator v2 – Protocol Specification (Draft 0.158)
 
 Goal: encrypted peer-to-peer RPC with **minimal traffic**, natively implementable in
 Rust, Go and JS/TS without FFI. Successor to Alligator 1.x (secret-handshake +
@@ -1898,6 +1898,39 @@ byte counts do not match.
 | W9 Integer required | Where this specification requires an integer (`uint` and `int` in Appendix C, keys of maps, arguments of the protocol and administration methods), the receiver MUST reject a floating-point number like any other wrong type. After W3 and W6, only `-0` (`f98000`) and magnitudes outside W2 (e.g. 2^64, `fa5f800000`) still arrive as integral floating-point numbers. In JS both are a `number`, and `Number.isInteger` takes them for integers; a check of its own is needed there. |
 
 Consequence for schemas (7.2): A value of type `float` can arrive as an integer.
+
+### 5.5 Transports with several streams (since 0.158)
+
+A transport like QUIC has many streams in one connection, and their messages arrive in any order. One
+common counter per direction no longer works then. This section defines how Noise encrypts each stream
+on its own. **No transport uses it yet:** it is the basis for QUIC (phase 7). Over TCP, the local
+transport and WebSocket nothing changes.
+
+- **Handshake:** it runs on the first stream as in section 4, with the same prologue. At the end each
+  direction has its key `k`; in the profile `pq` that is `k1'` or `k2'` (4.1).
+- **Key per stream and direction:** here `k` itself **never** encrypts anything, not on the first stream
+  after the handshake either.
+
+  ```
+  stream-key = BLAKE2s-256(key = k, "alligator/2 stream" ‖ uint64be(stream))
+  ```
+
+  `stream` is a number that both sides give the stream and that comes only once in a connection. Over
+  QUIC it is the stream ID.
+- **Message:** as on a byte stream (3), with a counter `n` of its own per stream and direction that starts
+  at 0. The value 2^64 − 1 stays unused. Bundling and padding (metadata level 0 and 1, 5.3) apply
+  unchanged; level 2 is not yet defined here.
+
+  ```
+  uint16be(length) ‖ ChaCha20-Poly1305(stream-key, nonce = 4 zero bytes ‖ uint64le(n), ad = empty, plaintext)
+  ```
+- **Errors:** an error according to 5.1 on one stream ends the **whole connection**. After an error a stream
+  gives out nothing more, not even a later correct message.
+- **End of a stream:** Noise does not protect it, somebody in the middle can fake it. Whoever reads MUST
+  tell an end within a message (also directly after the length field) from an end between two messages. An
+  end between two messages proves nothing either: whether a call is complete, only its frames tell (6.2).
+- **Encryption of the transport:** if it brings its own, as QUIC does with TLS, that is only a shell. It
+  identifies nobody, and nothing in this protocol relies on it.
 
 ## 6. Call model: one primitive instead of four types
 
@@ -6887,6 +6920,9 @@ Still open:
   `renewals.key`), among them 48 random ones and the attempts of a thief and of two who help each other, and 3 sets of notes that must give the same result in every order. The
   expectations are computed by a separate model in Python (`vectors/renewal.py`). Notes of roots of profile `pq` with both
   signatures: `vectors/renewal-pq.json` (17, of which 2 valid).
+- Transports with several streams (5.5, `vectors/transport-stream.json`, created, since 0.158): 18 keys, 4 sequences of
+  messages, the largest message, 11 rejected ones (another stream, the other direction, swapped, repeated, left out,
+  changed) and 9 ends of a stream. The expectations are computed by a separate model in Python (`vectors/transport-stream.py`).
 - Mainline DHT (`vectors/mainline.json`, created, since 0.142): the examples from BEP 44 with
   target and signature, valid and invalid bencode, the 4 requests and 41 answers (valid,
   rejected, none), 6 day keys with target, 5 generated entries (both profiles, without an

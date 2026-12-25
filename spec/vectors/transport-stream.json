@@ -1,5 +1,5 @@
 {
- "description": "Encryption of the streams of a transport, such as QUIC (PLANUNG QU4): key = BLAKE2s-256(key = k, \"alligator/2 stream\" || uint64be(stream)), k = key of the direction after the handshake; message n = ChaCha20-Poly1305(key, 4 zero bytes || uint64le(n)), in the stream behind its length as uint16be. Stream IDs are text, they go up to 2^62 - 1",
+ "description": "Encryption of the streams of a transport, such as QUIC (SPEC 5.5): key = BLAKE2s-256(key = k, \"alligator/2 stream\" || uint64be(stream)), k = key of the direction after the handshake; message n = ChaCha20-Poly1305(key, 4 zero bytes || uint64le(n)), in the stream behind its length as uint16be. Stream IDs are text, they go up to 2^62 - 1",
  "keys": [
   {
    "k": "e464eefffee3bf1642c32b4e2ba314599541a0006b73ca68ee173e96c2c3f6b4",

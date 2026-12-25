@@ -905,3 +905,6 @@ Phase 3b (Admin-API, Schritte in PLANUNG.md, Abschnitt 5b):
 - Schritt QU4.1 (2026-12-25): Vorbereitung für QUIC. Knoten nehmen Adressen mit `quic-v1` an und überspringen sie beim Wählen, und
   Pakete der DHT lassen sich an einem gemeinsamen Port von QUIC unterscheiden. QUIC selbst gibt es noch nicht. Alte und neue
   Knoten verstehen sich. SPEC 0.157.
+- Schritt QU4.2 (2026-12-26): Die Spezifikation legt fest, wie Noise jeden Stream einzeln verschlüsselt, wenn ein Transport mehrere hat.
+  Go und Rust können es schon, benutzt wird es erst mit QUIC. Ein eigenes Protokoll über UDP war ein Versuch und ist verworfen, es bleibt
+  bei QUIC. Alte und neue Knoten verstehen sich. SPEC 0.158.

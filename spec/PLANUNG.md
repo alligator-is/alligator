@@ -6170,7 +6170,8 @@ Fenster von 4 MB je Stream.
 
 QUIC kommt in Go und Rust, **standardmäßig aus**, und **Noise verschlüsselt in jedem Stream** (QU4d). `quic-go` und
 `quinn` kommen damit in die Bibliotheken; A.3 nennt sie mit dem ersten Schritt, der sie braucht. **Beginn erst, wenn GS in
-`master` ist:** Beide ändern Transport, Handshake, DHT und RPC. Die Nummer des SPEC-Entwurfs wird erst dann vergeben.
+`master` ist:** Beide ändern Transport, Handshake, DHT und RPC. Seit 2026-12-26 ist das erfüllt. Nach dem Versuch QU5 ist in Rust
+noch offen, ob `quinn` oder `s2n-quic` in die Bibliothek kommt; für Go bleibt es bei `quic-go`.
 
 **Schlüssel je Stream**
 
@@ -6201,7 +6202,7 @@ bei TCP die Reihenfolge erledigt: Endet ein Stream vor dem `END` oder `ERROR` de
 
 | Schritt | Inhalt | Prüfung |
 |---|---|---|
-| QU4.1 | Adressen `/udp/<port>/quic-v1` gültig und übersprungen (QU4r), oberste zwei Bits der DHT-Nonce 0 (QU4h), in TS, Go und Rust | Vektoren; Record mit QUIC- und TCP-Adresse in allen drei Sprachen; alte Nonces gehen weiter |
+| QU4.1 ✅ | Adressen `/udp/<port>/quic-v1` gültig und übersprungen (QU4r), oberste zwei Bits der DHT-Nonce 0 (QU4h), in TS, Go und Rust | Vektoren; Record mit QUIC- und TCP-Adresse in allen drei Sprachen; alte Nonces gehen weiter |
 | QU4.2 ✅ | Schlüssel je Stream und Rahmen als reine Funktionen in Go und Rust | Vektoren in `spec/vectors/`; vertauschte Streams, veränderte, wiederholte und ausgelassene Nachrichten, abgeschnittene Streams |
 | QU4.3 | Transport: Endpunkt, TLS, Handshake auf dem ersten Stream | Go gegen Rust, `classic` und `pq`; Müll am Port, halb offene Verbindungen, `Retry` (QU4q) |
 | QU4.4 | Aufrufe: ein Stream je Aufruf, Steuer-Stream, `$goaway`, Fenster (QU4e bis QU4g) | alle RPC-Tests auch über QUIC; abgeschnittene und zurückgehaltene Streams; mehr Aufrufe als erlaubte Streams |
@@ -6216,7 +6217,8 @@ Hole Punching nicht öfter gelingt als TCP, wird mit dem Nutzer neu entschieden,
 **Erledigt QU4.2** (2026-12-25): `go/transport_stream.go` und `rust/src/transport_stream.rs`, noch von nichts benutzt. Die
 Vektoren in `spec/vectors/transport-stream.json` kommen aus einem eigenen Modell in Python (`transport-stream.py`). Der Nutzer
 wollte den Schritt sofort; GS war dabei noch nicht in `master`. Darum nur neue Dateien und zwei Zeilen in `rust/src/lib.rs`.
-Der Text für die SPEC und die Zeile in Anhang B kommen, wenn GS in `master` ist, mit der nächsten Entwurfsnummer.
+Der Text für die SPEC (5.5) und die Zeile in Anhang B kamen am 2026-12-26 nach, als GS in `master` war: **SPEC 0.158**. Knoten senden
+dadurch nichts anderes. Für Stufe 2 der Metadaten ist dort noch nichts festgelegt, weil sie bisher keine Sprache umsetzt.
 
 - **Befund QU4s, abgeschnittene Streams:** Die Funktionen zum Lesen einer Nachricht melden heute nicht genau, ob ein Stream an
   einer Grenze endet: Go nennt es auch dann ein sauberes Ende, wenn er direkt nach dem Längenfeld abbricht, Rust
@@ -6740,7 +6742,8 @@ zuverlässige Protokoll, das die Tabelle oben ablehnt. Der Versuch mit UDX ist f
 Paketverlust kam von **BBR**, der Art, das Tempo zu bestimmen (QU4t). **Entscheid des Nutzers 2026-12-25:** ein eigenes Protokoll mit BBR
 als Versuch in TypeScript bauen und messen, in `interop/`, ohne fremde Pakete (Abschnitt QU5). Dazu die Regeln von **KCP** (früh und oft
 wiederholen) als weitere Einstellung im selben Protokoll, und zum Vergleich das Paket `kcpjs` 1.0.13 (MIT, eine Übertragung von `kcp-go`
-nach JavaScript; vom Nutzer nur für den Versuch erlaubt). Danach entscheidet der Nutzer, ob es gebaut wird und ob es QUIC ersetzt.
+nach JavaScript; vom Nutzer nur für den Versuch erlaubt). **Verworfen am 2026-12-26** (Ergebnis in QU5): Das eigene Protokoll wird nicht
+eingebaut, es bleibt bei QUIC, und `kcpjs` wird nicht mehr gemessen.
 
 Kurz gemessen in Node.js 24.19 unter Windows, über `127.0.0.1`, ohne Verschlüsselung und ohne Verlust, ein Durchgang; andere Bauten
 können daneben gelaufen sein:

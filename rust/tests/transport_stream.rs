@@ -1,4 +1,4 @@
-//! Encryption of the streams of a transport against vectors/transport-stream.json (PLANUNG QU4).
+//! Encryption of the streams of a transport against vectors/transport-stream.json (SPEC 5.5).
 use alligator::*;
 use serde_json::Value as J;
 use sha2::Digest;

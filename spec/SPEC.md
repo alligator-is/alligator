@@ -1,4 +1,4 @@
-# Alligator v2 – Protokoll-Spezifikation (Entwurf 0.157)
+# Alligator v2 – Protokoll-Spezifikation (Entwurf 0.158)
 
 Ziel: verschlüsseltes Peer-to-Peer-RPC mit **minimalem Traffic**, nativ implementierbar in
 Rust, Go und JS/TS ohne FFI. Nachfolger von Alligator 1.x (secret-handshake +
@@ -1865,6 +1865,40 @@ Byte-Zählungen nicht überein.
 | W9 Ganzzahl verlangt | Wo diese Spezifikation eine Ganzzahl verlangt (`uint` und `int` in Anhang C, Schlüssel von Maps, Argumente der Protokoll- und Verwaltungsmethoden), MUSS der Empfänger eine Gleitkommazahl ablehnen wie jeden anderen falschen Typ. Nach W3 und W6 kommen als ganze Gleitkommazahlen nur noch `-0` (`f98000`) und Beträge außerhalb von W2 an (z. B. 2^64, `fa5f800000`). In JS sind beide ein `number`, und `Number.isInteger` hält sie für ganze Zahlen; dort braucht es eine eigene Prüfung. |
 
 Folge für Schemas (7.2): Ein Wert vom Typ `float` kann als Ganzzahl ankommen.
+
+### 5.5 Transporte mit mehreren Streams (seit 0.158)
+
+Ein Transport wie QUIC hat in einer Verbindung viele Streams, und deren Nachrichten kommen in
+beliebiger Reihenfolge an. Ein gemeinsamer Zähler je Richtung geht dann nicht mehr. Dieser Abschnitt
+legt fest, wie Noise jeden Stream einzeln verschlüsselt. **Noch benutzt ihn kein Transport:** Er ist
+die Grundlage für QUIC (Phase 7). Über TCP, den lokalen Transport und WebSocket ändert sich nichts.
+
+- **Handshake:** Er läuft auf dem ersten Stream wie in Abschnitt 4, mit demselben Prologue. Am Ende
+  hat jede Richtung ihren Schlüssel `k`, im Profil `pq` ist das `k1'` bzw. `k2'` (4.1).
+- **Schlüssel je Stream und Richtung:** `k` verschlüsselt hier selbst **nie** etwas, auch nicht auf dem
+  ersten Stream nach dem Handshake.
+
+  ```
+  stream-key = BLAKE2s-256(key = k, "alligator/2 stream" ‖ uint64be(stream))
+  ```
+
+  `stream` ist eine Zahl, die beide Seiten dem Stream geben und die in einer Verbindung nur einmal
+  vorkommt. Über QUIC ist es die Stream-ID.
+- **Nachricht:** wie auf einem Byte-Stream (3), mit eigenem Zähler `n` je Stream und Richtung, der bei 0
+  beginnt. Der Wert 2^64 − 1 bleibt frei. Bündelung und Padding (Stufe 0 und 1, 5.3) gelten unverändert;
+  Stufe 2 ist hier noch nicht festgelegt.
+
+  ```
+  uint16be(Länge) ‖ ChaCha20-Poly1305(stream-key, nonce = 4 Null-Bytes ‖ uint64le(n), ad = leer, klartext)
+  ```
+- **Fehler:** Ein Fehler nach 5.1 auf einem Stream beendet die **ganze Verbindung**. Nach einem Fehler gibt
+  ein Stream nichts mehr heraus, auch keine spätere richtige Nachricht.
+- **Ende eines Streams:** Es ist nicht von Noise geschützt, jemand in der Mitte kann es vortäuschen. Wer
+  liest, MUSS ein Ende mitten in einer Nachricht (auch direkt nach dem Längenfeld) von einem Ende
+  zwischen zwei Nachrichten unterscheiden. Auch ein Ende zwischen zwei Nachrichten beweist nichts: Ob ein
+  Aufruf vollständig ist, sagen nur seine Frames (6.2).
+- **Verschlüsselung des Transports:** Bringt er eine eigene mit, wie QUIC sein TLS, ist sie nur Hülle. Sie
+  weist niemanden aus, und nichts in diesem Protokoll verlässt sich auf sie.
 
 ## 6. Aufrufmodell: ein Grundelement statt vier Typen
 
@@ -6825,6 +6859,9 @@ Noch offen:
   `renewals.key`), darunter 48 zufällige und die Versuche eines Diebs und zweier, die einander helfen, und 3 Mengen von Zetteln, die in jeder Reihenfolge dasselbe ergeben müssen. Die
   Erwartungen berechnet ein eigenes Modell in Python (`vectors/renewal.py`). Zettel von Roots des Profils `pq` mit beiden
   Signaturen: `vectors/renewal-pq.json` (17, davon 2 gültig).
+- Transporte mit mehreren Streams (5.5, `vectors/transport-stream.json`, erstellt, seit 0.158): 18 Schlüssel, 4 Folgen von
+  Nachrichten, die größte Nachricht, 11 abgelehnte (anderer Stream, andere Richtung, vertauscht, wiederholt, ausgelassen,
+  verändert) und 9 Enden eines Streams. Die Erwartungen berechnet ein eigenes Modell in Python (`vectors/transport-stream.py`).
 - Mainline-DHT (`vectors/mainline.json`, erstellt, seit 0.142): die Beispiele aus BEP 44 mit Ziel und Signatur,
   gültiges und ungültiges bencode, die 4 Anfragen und 41 Antworten (gültig, abgelehnt, keine), 6 Tagesschlüssel mit
   Ziel, 5 erzeugte Einträge (beide Profile, ohne Adresse, größte `seq`, 16 Adressen in der zweiten Größe) und 19 gelesene

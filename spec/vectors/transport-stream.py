@@ -1,4 +1,4 @@
-"""Independent model of the encryption of the streams of a transport (PLANUNG QU4, step QU4.2), separate from
+"""Independent model of the encryption of the streams of a transport (SPEC 5.5), separate from
 Go and Rust, written after RFC 7693 and 8439. Only the standard library. Generates
 vectors/transport-stream.json: python vectors/transport-stream.py vectors/transport-stream.json"""
 import hashlib, json, random, struct, sys
@@ -114,7 +114,7 @@ ends = [{"name": name, "k": k.hex(), "stream": "4", "bytes": b.hex(), "messages"
         ]]
 
 with open(sys.argv[1], "w", encoding="utf-8", newline="\n") as f:
-    json.dump({"description": "Encryption of the streams of a transport, such as QUIC (PLANUNG QU4): key = BLAKE2s-256(key = k, "
+    json.dump({"description": "Encryption of the streams of a transport, such as QUIC (SPEC 5.5): key = BLAKE2s-256(key = k, "
                               "\"alligator/2 stream\" || uint64be(stream)), k = key of the direction after "
                               "the handshake; message n = ChaCha20-Poly1305(key, 4 zero bytes || uint64le(n)), "
                               "in the stream behind its length as uint16be. Stream IDs are text, they go up to 2^62 - 1",

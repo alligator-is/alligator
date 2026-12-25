@@ -1,6 +1,6 @@
 package alligator
 
-// Encryption of a connection whose transport has several streams, such as QUIC (PLANUNG QU4). The
+// Encryption of a connection whose transport has several streams, such as QUIC (SPEC 5.5). The
 // streams arrive in any order, so each one has a key and a counter of its own in each direction.
 // Noise stays the encryption of the data; what the transport does itself does not count. Same
 // behaviour as rust/src/transport_stream.rs (vectors/transport-stream.json).
