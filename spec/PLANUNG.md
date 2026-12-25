@@ -6245,7 +6245,7 @@ Nur nachgelesen, nicht gemessen. Seit der Tabelle in QU1 ist einiges dazugekomme
 #### UDX: Versuch (Auftrag des Nutzers, 2026-12-25)
 
 Nur ein Versuch neben dem für QUIC, in `interop/quic-spike/`. Erlaubt sind dafür `libudx` 1.8.3 (Rust), `udx-native` 1.22.3
-(Node.js) und `go-udx` 0.3.0 (Go) samt Abhängigkeiten, nicht in Bibliothek, Befehl oder App. Über einen Einbau ist nichts entschieden.
+(Node.js) und `go-udx` 0.3.0 (Go) samt Abhängigkeiten, nicht in Bibliothek, Befehl oder App. Ausgang: **verworfen** (Entscheidung unten).
 
 **Vor dem Messen festgelegt.** Empfohlen wird der Einbau nur, wenn alle vier Punkte zutreffen:
 
@@ -6260,7 +6260,10 @@ Nur ein Versuch neben dem für QUIC, in `interop/quic-spike/`. Erlaubt sind daf�
 
 #### UDX: Ergebnis und Empfehlung (2026-12-25)
 
-**Nicht einbauen.** Keine der vier Bedingungen ist ganz erfüllt:
+**Entscheidung des Nutzers (2026-12-25): UDX ist verworfen** und kommt in keine Sprache. Der zweite Transport ist QUIC (Schritte
+oben). Der Versuch bleibt in `interop/quic-spike/`, damit sich die Werte nachprüfen lassen.
+
+**Empfehlung: nicht einbauen.** Keine der vier Bedingungen ist ganz erfüllt:
 
 | Vorher festgelegt | Ergebnis |
 |---|---|
