@@ -54,7 +54,7 @@ cargo install alligator-is-cli@2.0.0-alpha.1
 
 ### 1. Raise the limits per IP
 
-A node limits how much comes from a single IP address. Behind Kubernetes it often sees all callers under the same address and would shut the door after a few calls. So add `limits`; the values are a start, adapt them to your load.
+A node limits how much comes from a single IP address. Behind Kubernetes it often sees all callers under the same address and would shut the door after a few calls. So add `limits`; the values are a start, adapt them to your load. `closeWaitS` sets how many seconds a running call still gets when Kubernetes stops an instance; without the entry it is two.
 
 `networks/prod/greeter/node.json`:
 
@@ -62,7 +62,7 @@ A node limits how much comes from a single IP address. Behind Kubernetes it ofte
 {
   …
   "access": "access.datalog",
-  "limits": { "connectionsPerIp": 1024, "keyFetchesPerIp": 1000, "handshakeRate": 200 },
+  "limits": { "connectionsPerIp": 1024, "keyFetchesPerIp": 1000, "handshakeRate": 200, "closeWaitS": 30 },
   …
 }
 ```
@@ -80,23 +80,25 @@ docker build -t greeter:1 services/greeter
 
 ### 3. Store the settings and the key
 
-The secret holds `node.json`, `access.datalog`, `app.key` and `node.seed`. If you change a file later, create it again and restart the instances with `kubectl rollout restart deployment/greeter`.
+The secret holds `node.json`, `access.datalog`, `app.key` and `node.seed`. If you change a file later, create it again and restart the instances with `kubectl rollout restart deployment/greeter`. The second secret is still empty: revoked tokens go in there later.
 
 Terminal 1:
 
 ```sh
 kubectl create secret generic greeter --from-file=networks/prod/greeter
+kubectl create secret generic greeter-revocations
 ```
 
 Output:
 
 ```text
 secret/greeter created
+secret/greeter-revocations created
 ```
 
 ### 4. Write the description
 
-Two instances with a load balancer in front. The small container that runs first copies the settings, because the node writes into its folder and a secret is read-only. `preStop` waits eight seconds before stopping so that no call is lost.
+Two instances with a load balancer in front. The small container that runs first copies the settings, because the node writes into its folder and a secret is read-only. `preStop` waits eight seconds before stopping so that no call is lost. `terminationGracePeriodSeconds` must be longer than these eight seconds and `closeWaitS` together, otherwise Kubernetes ends the instance in the middle of a call.
 
 `greeter.yaml`:
 
@@ -113,14 +115,24 @@ spec:
     metadata:
       labels: { app: greeter }
     spec:
+      # More than preStop and closeWaitS in node.json together.
+      terminationGracePeriodSeconds: 45
       securityContext: { runAsUser: 1000, runAsGroup: 1000, fsGroup: 1000 }
       # The node writes into its folder, but a secret is read-only: copy it first.
       initContainers:
         - name: settings
           image: greeter:1
-          command: ["sh", "-c", "cp /settings/* /node/ && chmod 600 /node/node.seed"]
+          command:
+            - sh
+            - -ec
+            - |
+              cp /settings/* /node/
+              chmod 600 /node/node.seed
+              mkdir -p /node/revocations
+              if [ -n "$(ls /revocations)" ]; then cp /revocations/* /node/revocations/; fi
           volumeMounts:
             - { name: settings, mountPath: /settings }
+            - { name: revocations, mountPath: /revocations }
             - { name: node, mountPath: /node }
       containers:
         - name: greeter
@@ -141,6 +153,9 @@ spec:
       volumes:
         - name: settings
           secret: { secretName: greeter }
+        # Without this secret no instance starts: better than one that knows no revocations.
+        - name: revocations
+          secret: { secretName: greeter-revocations }
         - name: node
           emptyDir: {}
 ---
@@ -228,7 +243,28 @@ Output:
 deployment.apps/greeter image updated
 ```
 
-### 8. Each instance with its own key
+### 8. Revoke a token
+
+For example when a computer with a token gets lost. The command writes all revocations of your root into the folder of `greeter`; from there they go into the secret, and after the restart every instance knows them, later ones too. `alligator node revocations put` is not enough here: it reaches only one instance, and the folder of that one is empty after a restart. If all you have left is the revocation ID from `alligator token show`, pass it instead of the file. A secret has room for almost 300 revocations.
+
+Terminal 1:
+
+```sh
+alligator token revoke lost.token --file $HOME/.alligator/my-stack-prod.root --node networks/prod/greeter
+kubectl create secret generic greeter-revocations --from-file=networks/prod/greeter/revocations --dry-run=client -o yaml | kubectl replace -f -
+kubectl rollout restart deployment/greeter
+```
+
+Output:
+
+```text
+revocations written to …/networks/prod/greeter/revocations. The node reads them when it starts next; if it is running now, start it again.
+<revocation-id>
+secret/greeter-revocations replaced
+deployment.apps/greeter restarted
+```
+
+### 9. Each instance with its own key
 
 If the instances should call each other or keep data of their own, use this StatefulSet instead of `greeter.yaml`. Each instance makes its own key at its first start and keeps it in its volume. `dht` switches on the DHT, an address book the instances keep together: with it they find each other by peer ID, even when their IP changes. The name `greeter-peers` gives them their first contacts.
 
@@ -274,14 +310,23 @@ spec:
     metadata:
       labels: { app: greeter-peers }
     spec:
+      # More than closeWaitS in node.json.
+      terminationGracePeriodSeconds: 45
       securityContext: { runAsUser: 1000, runAsGroup: 1000, fsGroup: 1000 }
       # Each instance makes its own key at its first start and keeps it in its volume.
       initContainers:
         - name: settings
           image: greeter:1
-          command: ["sh", "-c", "cp /settings/* /node/"]
+          command:
+            - sh
+            - -ec
+            - |
+              cp /settings/* /node/
+              mkdir -p /node/revocations
+              if [ -n "$(ls /revocations)" ]; then cp /revocations/* /node/revocations/; fi
           volumeMounts:
             - { name: settings, mountPath: /settings }
+            - { name: revocations, mountPath: /revocations }
             - { name: node, mountPath: /node }
       containers:
         - name: greeter
@@ -299,6 +344,8 @@ spec:
       volumes:
         - name: settings
           secret: { secretName: greeter-peers }
+        - name: revocations
+          secret: { secretName: greeter-revocations }
   volumeClaimTemplates:
     - metadata: { name: node }
       spec:
@@ -306,9 +353,9 @@ spec:
         resources: { requests: { storage: 100Mi } }
 ```
 
-### 9. Start the instances
+### 10. Start the instances
 
-Leave `node.seed` out of this secret, otherwise all of them would have the same key. `app.key` belongs in it, because all of them are in the same network. Let the readiness probe check only the port, not the DHT, and keep `publishNotReadyAddresses: true` and `podManagementPolicy: Parallel`: otherwise the instances wait for each other at the first start, in the worst case forever. With a token for `admin.`, `alligator node dht lookup <peer-id>` shows you which address the DHT names.
+Leave `node.seed` out of this secret, otherwise all of them would have the same key. `app.key` belongs in it, because all of them are in the same network. The revocations come from the same secret as above; after a change, restart with `kubectl rollout restart statefulset/greeter-peers`. Let the readiness probe check only the port, not the DHT, and keep `publishNotReadyAddresses: true` and `podManagementPolicy: Parallel`: otherwise the instances wait for each other at the first start, in the worst case forever. With a token for `admin.`, `alligator node dht lookup <peer-id>` shows you which address the DHT names.
 
 Terminal 1:
 
@@ -331,9 +378,9 @@ Node <peer-id> is running. Stop it with Ctrl+C.
 Listening on 0.0.0.0:4100
 ```
 
-### 10. Good to know
+### 11. Good to know
 
-A connection stays with its instance; only the next one is distributed. Invitations and changes through `alligator node …` apply only in the instance that receives them: use tokens from the root here and change the files. If every instance needs its own data, use the StatefulSet above; each then has its own key and its own peer ID. The same applies if your service calls other nodes itself: two callers with the same key push each other out there, and calls fail.
+A connection stays with its instance; only the next one is distributed. Invitations, revocations and changes through `alligator node …` apply only in the instance that receives them: use tokens from the root here and change the files. If every instance needs its own data, use the StatefulSet above; each then has its own key and its own peer ID. The same applies if your service calls other nodes itself: two callers with the same key push each other out there, and calls fail.
 
 ## Test it
 
@@ -378,13 +425,13 @@ greeter-5ffc5697cc-tqvw5   1/1     Running   0          2m
 
 ### Clean up
 
-This removes the instances, the address and the secret. The key in `networks/prod/greeter` stays.
+This removes the instances, the address and the secrets. The key in `networks/prod/greeter` stays.
 
 Terminal 1:
 
 ```sh
 kubectl delete -f autoscale.yaml -f greeter.yaml
-kubectl delete secret greeter
+kubectl delete secret greeter greeter-revocations --ignore-not-found
 ```
 
 ### Clean up the StatefulSet
@@ -395,7 +442,7 @@ Terminal 1:
 
 ```sh
 kubectl delete -f peers.yaml
-kubectl delete secret greeter-peers
+kubectl delete secret greeter-peers greeter-revocations --ignore-not-found
 kubectl delete pvc -l app=greeter-peers
 ```
 

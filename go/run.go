@@ -113,6 +113,7 @@ type RunningNode struct {
 
 	ctx       context.Context // ends with CloseNode
 	cancel    context.CancelFunc
+	closeWait time.Duration // limits.closeWaitS
 	svc       *Service
 	nc        NodeConfig
 	listeners []net.Listener
@@ -249,6 +250,7 @@ func RunNode(path string, opts RunOptions) (*RunningNode, error) {
 		Admin:      admin,
 		ctx:        ctx,
 		cancel:     cancel,
+		closeWait:  time.Duration(c.Limits.CloseWaitS) * time.Second,
 		punch:      punch,
 		guests:     guests,
 		dialbacks:  dialbacks,
@@ -665,8 +667,9 @@ func trackRunConnDir(n *RunningNode, conn *RPCConn, direction string) {
 	go SyncInvites(context.Background(), n.Setup, n.Admin.Conns())
 }
 
-// CloseNode stops listening and discovery and closes all open connections. Calling it
-// more than once does nothing.
+// CloseNode stops listening and closes all open connections: running calls of the application
+// may finish, at most limits.closeWaitS, and meanwhile their handlers may still call other nodes
+// (SPEC 6.6). It returns when all are closed. Calling it more than once does nothing.
 func CloseNode(n *RunningNode) {
 	n.mu.Lock()
 	if n.closed {
@@ -686,15 +689,18 @@ func CloseNode(n *RunningNode) {
 	if n.mdns != nil {
 		CloseMDNS(n.mdns)
 	}
+	n.serving.Wait()
+	until := time.Now().Add(n.closeWait)
+	managerDrain(n.mgr, until)
+	// only now: until here the handlers may still look for other nodes
 	if n.dht != nil {
 		CloseDHTRun(n.dht)
 	}
 	if n.mainline != nil {
 		CloseMainlineRun(n.mainline.run)
 	}
-	n.serving.Wait()
-	managerClose(n.mgr)  // gently: $goaway, at most 2 s for open calls
-	if n.mapper != nil { // wait until the forwardings are deleted (D7)
+	managerClose(n.mgr, time.Until(until)) // gently: $goaway, at most 2 s for open calls
+	if n.mapper != nil {                   // wait until the forwardings are deleted (D7)
 		select {
 		case <-n.mapper.done:
 		case <-time.After(2 * PortMapTimeout):

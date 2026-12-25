@@ -15,7 +15,7 @@ const count: LimitUnit = { unit: "count" }
 /** `more`: only shown on request. */
 export const LIMIT_GROUPS: LimitGroup[] = [
 	{ key: "connections", more: false, limits: { connections: count, connectionsPerPeer: count, connectionsPerIp: count, idleTimeoutS: { unit: "s", zero: "never" } } },
-	{ key: "calls", more: false, limits: { inboundCalls: count, handlerTimeoutS: { unit: "s", zero: "never" }, bufferedBytes: { unit: "bytes" } } },
+	{ key: "calls", more: false, limits: { inboundCalls: count, handlerTimeoutS: { unit: "s", zero: "never" }, bufferedBytes: { unit: "bytes" }, closeWaitS: { unit: "s" } } },
 	{
 		key: "overload", more: true,
 		limits: { handshakes: count, handshakeRate: count, admissionS: { unit: "s" }, dials: count, dialsPerIp: count, keyFetchesPerIp: count, holds: { unit: "count", zero: "none" } },

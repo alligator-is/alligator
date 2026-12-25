@@ -29,7 +29,11 @@ async fn main() {
         println!("Listening on {a}");
     }
     stop_signal().await;
-    stop_node(&node).await;
+    // waits for running calls, at most limits.closeWaitS; a second Ctrl+C ends at once
+    tokio::select! {
+        _ = stop_node(&node) => {}
+        _ = stop_signal() => {}
+    }
 }
 
 /// Ctrl+C, on Linux and macOS also SIGTERM (Docker, systemd, Kubernetes).

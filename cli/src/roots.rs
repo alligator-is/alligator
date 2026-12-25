@@ -1,6 +1,8 @@
 //! `alligator root …` and `alligator token …` (PLANUNG 9.3, step 3.1; SPEC 8): everything
 //! runs in this process; the root key never leaves it.
 
+use std::path::{Path, PathBuf};
+
 use alligator::authorizer::TokenBundle;
 use alligator::identity::Profile;
 use alligator::issue::{
@@ -12,7 +14,10 @@ use alligator::roots::{
     parse_root_id_text, parse_token_text, root_id_profile, root_id_text, token_text, verify_seal,
 };
 
+use crate::allow::check_text;
+use crate::allow_log::read_signed;
 use crate::args::{Args, flag, many, one, parse_expiry};
+use crate::deny::{RootKey, store};
 use crate::i18n::{Fail, R, fail, msg, text};
 use crate::ticket::profile_name;
 use crate::time::iso_s;
@@ -290,24 +295,78 @@ fn token_revoke(a: &Args, io: &mut Io) -> R<()> {
         // rounded up to whole seconds
         until = (parse_expiry(&u, io.now_ms())? + 999).div_euclid(1000) as u64;
     }
-    let (seq, entry) =
-        revoke_logged(&root, &path, &revocation_id, until).map_err(|e| match e.code {
-            "already-revoked" => fail("alreadyRevoked", p!()),
-            _ => iss(e),
-        })?;
-    let out = one(a, "out")?.unwrap_or(format!("revocation-{seq}.rev"));
-    std::fs::write(io.path(&out), &entry).map_err(text)?;
+    let nodes = node_folders(a, io, &root.root_id)?;
+    let out = one(a, "out")?;
+    let (seq, entry) = match revoke_logged(&root, &path, &revocation_id, until) {
+        Ok(x) => x,
+        // the nodes still get it: another one, or one whose folder is new
+        Err(e) if e.code == "already-revoked" && !nodes.is_empty() && out.is_none() => {
+            store_in_nodes(io, &root, &path, &nodes)?;
+            io.out(&to_hex(&revocation_id));
+            return Ok(());
+        }
+        Err(e) if e.code == "already-revoked" => return Err(fail("alreadyRevoked", p!())),
+        Err(e) => return Err(iss(e)),
+    };
     let until_text = if until == 0 {
         msg(io.lang, "forever", &p!())
     } else {
         fmt_date(io, Some(until as i64))
     };
-    io.err(&msg(
-        io.lang,
-        "revoked",
-        &p!("seq" => seq, "bytes" => entry.len(), "until" => until_text, "path" => out),
-    ));
+    if out.is_some() || nodes.is_empty() {
+        let out = out.unwrap_or(format!("revocation-{seq}.rev"));
+        std::fs::write(io.path(&out), &entry).map_err(text)?;
+        io.err(&msg(
+            io.lang,
+            "revoked",
+            &p!("seq" => seq, "bytes" => entry.len(), "until" => until_text, "path" => out),
+        ));
+    }
+    store_in_nodes(io, &root, &path, &nodes)?;
     io.out(&to_hex(&revocation_id));
+    Ok(())
+}
+
+/// The folders of `--node node.json|folder`, each a node that trusts this root: otherwise the
+/// revocation would count nowhere. Checked before anything is signed.
+fn node_folders(a: &Args, io: &Io, root_id: &[u8]) -> R<Vec<PathBuf>> {
+    let id = root_id_text(root_id);
+    let mut dirs = Vec::new();
+    for node in many(a, "node") {
+        let mut file = io.path(&node);
+        if file.is_dir() {
+            file = file.join("node.json");
+        }
+        let t =
+            std::fs::read_to_string(&file).map_err(|e| text(format!("{}: {e}", file.display())))?;
+        let config = check_text(&file, &t)?;
+        if !config.roots.iter().any(|r| r.id == id) {
+            return Err(fail(
+                "revokeForeignRoot",
+                p!("node" => file.display(), "root" => id),
+            ));
+        }
+        dirs.push(file.parent().unwrap_or(Path::new(".")).to_path_buf());
+    }
+    Ok(dirs)
+}
+
+/// Writes all revocations of this root into `revocations/` of the nodes, as `deny` does.
+fn store_in_nodes(io: &mut Io, root: &Root, path: &Path, dirs: &[PathBuf]) -> R<()> {
+    let key = RootKey {
+        id: root.root_id.clone(),
+        pq: root.mldsa.as_ref().map(|m| m.public_key.clone()),
+    };
+    let now = io.now_ms() / 1000;
+    for dir in dirs {
+        store(dir, &key, &read_signed(path)?, now)?;
+        let shown = dir.join("revocations");
+        io.err(&msg(
+            io.lang,
+            "revokedInNode",
+            &p!("dir" => shown.display()),
+        ));
+    }
     Ok(())
 }
 

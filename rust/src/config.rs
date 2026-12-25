@@ -16,7 +16,7 @@ pub use crate::config_values::*;
 pub type NodeLimits = [i64; LIMITS.len()];
 
 /// Name, default, minimum, maximum of each limit (default = recommendation from SPEC 9.2).
-pub const LIMITS: [(&str, i64, i64, i64); 23] = [
+pub const LIMITS: [(&str, i64, i64, i64); 24] = [
     ("connections", 1024, 1, 1_000_000),
     ("connectionsPerPeer", 4, 1, 1024),
     ("connectionsPerIp", 16, 1, 65_536),
@@ -47,6 +47,8 @@ pub const LIMITS: [(&str, i64, i64, i64); 23] = [
     ("dhtStoresPerIp", 30, 1, 10_000),
     // entries the node keeps for others in the own DHT (2.2, DH16); 0 = none
     ("dhtEntries", 10_000, 0, 1_000_000),
+    // how long the ending node waits for running calls (6.6, PLANUNG KP3)
+    ("closeWaitS", 2, 1, 3600),
 ];
 
 /// Value of a limit by name.

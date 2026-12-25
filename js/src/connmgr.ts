@@ -25,6 +25,7 @@ import type { PeerId } from "./identity.ts";
 import { createPool, poolAdd, poolAll, poolConns, poolPeek, probeConn, relayedConn, type Pool } from "./pool.ts";
 import { monotonicNow } from "./clock.ts";
 import { punchFailed, punchNetChanged, punchRetryIn, punchSucceeded, type PunchWait } from "./punch-wait.ts";
+import { appCalls } from "./goaway.ts";
 import { GOAWAY, goawayRpc, goingAway, invokeName, isCallError, remoteManifest, type RpcConn } from "./rpc.ts";
 
 /** State of a peer as `onPeer` reports it (PLANUNG, states of the connection manager). */
@@ -43,6 +44,8 @@ export type ConnectOptions = {
 export const CONNECT_TIMEOUT_MS = 15_000;
 /** How long closing the node waits for open calls (state table: end of the node). */
 export const CLOSE_NODE_WAIT_MS = 2_000;
+/** How often `managerDrain` looks for running calls. */
+const DRAIN_TICK_MS = 20;
 
 /**
  * How the manager dials: `search` asks all sources (VM4), off with `"connect": false`
@@ -86,6 +89,8 @@ export type Manager = {
 	/** running hole punchings per peer (hex) and the timers of kept peers for the next one */
 	punching: Map<string, AbortController>;
 	punchTimers: Map<string, ReturnType<typeof setTimeout>>;
+	/** The node ends (`managerDrain`): kept peers are not set up again. */
+	ending?: boolean;
 };
 
 /**
@@ -378,7 +383,7 @@ export function managerKeepStatus(m: Manager): Array<{ peer: PeerId; state: Peer
  * then).
  */
 function keepTick(m: Manager, k: Kept): void {
-	if (m.pool.closed || m.keep.get(toHex(k.peer)) !== k) return;
+	if (m.pool.closed || m.ending || m.keep.get(toHex(k.peer)) !== k) return;
 	const best = poolPeek(m.pool, k.peer);
 	if (best) {
 		if (k.hold?.conn !== best) {
@@ -496,8 +501,27 @@ export async function managerRelay(m: Manager, base: Uint8Array, relay: PeerId, 
 	return { conn, release };
 }
 
-/** Closes all connections gently: `$goaway` (0), at most 2 s for open calls (VM12). */
-export async function managerClose(m: Manager): Promise<void> {
+/**
+ * The first part of ending a node (SPEC 6.6, PLANUNG KP3): `$goaway` (0) on the accepted
+ * connections, then it waits until no incoming call of the application runs anymore, at most
+ * `waitMs`. Meanwhile the handlers may still call other nodes, over connections this node has
+ * dialed or dials now; `managerClose` ends those. Resolves with the time that is left.
+ */
+export async function managerDrain(m: Manager, waitMs: number): Promise<number> {
+	m.ending = true;
+	const start = performance.now();
+	for (;;) {
+		const all = poolAll(m.pool);
+		for (const c of all) if (!c.sc.initiator) void goawayRpc(c, GOAWAY.end);
+		const left = waitMs - (performance.now() - start);
+		if (left <= 0 || !all.some((c) => appCalls(c) > 0)) return left;
+		await new Promise((r) => setTimeout(r, DRAIN_TICK_MS));
+	}
+}
+
+/** Closes all connections gently: `$goaway` (0), at most `waitMs` and 2 s for open calls (VM12). */
+export async function managerClose(m: Manager, waitMs = CLOSE_NODE_WAIT_MS): Promise<void> {
+	const maxWaitMs = Math.min(Math.max(waitMs, 1), CLOSE_NODE_WAIT_MS);
 	m.pool.closed = true;
 	for (const b of m.backoff.values()) clearTimeout(b.timer);
 	for (const k of m.keep.values()) {
@@ -506,5 +530,5 @@ export async function managerClose(m: Manager): Promise<void> {
 	}
 	for (const t of m.punchTimers.values()) clearTimeout(t);
 	for (const ac of m.punching.values()) ac.abort();
-	await Promise.all(poolAll(m.pool).map((c) => goawayRpc(c, GOAWAY.end, { maxWaitMs: CLOSE_NODE_WAIT_MS })));
+	await Promise.all(poolAll(m.pool).map((c) => goawayRpc(c, GOAWAY.end, { maxWaitMs })));
 }

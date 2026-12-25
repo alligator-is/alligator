@@ -38,5 +38,6 @@ func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	<-ctx.Done()
-	alligator.CloseNode(node)
+	stop()                    // a second Ctrl+C ends at once
+	alligator.CloseNode(node) // waits for running calls, at most limits.closeWaitS
 }

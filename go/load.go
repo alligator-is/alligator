@@ -51,6 +51,8 @@ type loadSnap struct {
 	idle, total uint64
 	cpuOK       bool
 	sent        uint64
+	limits      []cgroupCPU // CPU limits of the container (KP2)
+	ram         *uint64     // RAM its limits leave
 }
 
 // LoadMeter measures the load of the node.
@@ -68,7 +70,8 @@ type LoadMeter struct {
 
 func takeSnap(now time.Time) loadSnap {
 	idle, total, ok := systemCPUTimes()
-	return loadSnap{at: now, idle: idle, total: total, cpuOK: ok, sent: BytesSent()}
+	limits, ram := cgroupNow()
+	return loadSnap{at: now, idle: idle, total: total, cpuOK: ok, sent: BytesSent(), limits: limits, ram: ram}
 }
 
 // NewLoadMeter starts measuring now.
@@ -85,8 +88,8 @@ func MeasureLoad(m *LoadMeter) *Load {
 	defer m.mu.Unlock()
 	s := takeSnap(m.Now())
 	if s.cpuOK && m.base.cpuOK && s.total > m.base.total {
-		v := uint64(math.Floor(100*float64(s.idle-m.base.idle)/float64(s.total-m.base.total)/10)) * 10
-		v = min(v, 100)
+		idle := (float64(s.idle) - float64(m.base.idle)) / float64(s.total-m.base.total)
+		v := freeCPUShare(idle, machineCores(), m.base.limits, s.limits, s.at.Sub(m.base.at).Seconds())
 		m.cpu = &v
 	}
 	l := &Load{Open: m.Open(), Max: m.Max}
@@ -94,7 +97,11 @@ func MeasureLoad(m *LoadMeter) *Load {
 		v := *m.cpu
 		l.CPU = &v
 	}
-	if free, ok := systemFreeRAM(); ok {
+	free, ok := systemFreeRAM()
+	if s.ram != nil && (!ok || *s.ram < free) {
+		free, ok = *s.ram, true
+	}
+	if ok {
 		v := free / (1 << 20) / 64 * 64
 		l.RAM = &v
 	}

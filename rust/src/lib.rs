@@ -17,6 +17,7 @@ pub mod biscuit;
 pub mod bundle;
 pub mod callstate;
 pub mod cbor;
+pub mod cgroup;
 pub mod clock;
 pub mod config;
 mod config_access;

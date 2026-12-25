@@ -24,6 +24,7 @@ import (
 	"math/rand/v2"
 	"slices"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -49,7 +50,8 @@ const (
 const (
 	// ConnectTimeout is the default deadline for setting up a connection (VM3, VM-F9).
 	ConnectTimeout = 15 * time.Second
-	// CloseNodeWait: how long closing the node waits for open calls.
+	// CloseNodeWait: how long closing the node waits for open calls; limits.closeWaitS sets another
+	// time for those of the application (PLANUNG KP3).
 	CloseNodeWait = 2 * time.Second
 )
 
@@ -121,6 +123,9 @@ type manager struct {
 	punching    map[PeerID]context.CancelFunc
 	punchTimers map[PeerID]*time.Timer
 	punchClosed bool
+
+	// ending: the node ends (managerDrain); kept peers are not set up again
+	ending atomic.Bool
 }
 
 // backoffEntry is the waiting time of a peer (VM8): failures in a row, until when, what was
@@ -499,9 +504,34 @@ func managerRelay(ctx context.Context, m *manager, base []byte, relay PeerID) (*
 	return conn, release, nil
 }
 
-// managerClose closes all connections gently: $goaway (0), at most 2 s for open calls
-// (VM12); returns when they are closed.
-func managerClose(m *manager) {
+// drainTick: how often managerDrain looks for running calls.
+const drainTick = 20 * time.Millisecond
+
+// managerDrain is the first part of ending a node (SPEC 6.6, PLANUNG KP3): $goaway (0) on the
+// accepted connections, then it waits until no incoming call of the application runs anymore, at
+// most until the given time. Meanwhile the handlers may still call other nodes, over connections
+// this node has dialed or dials now; managerClose ends those.
+func managerDrain(m *manager, until time.Time) {
+	m.ending.Store(true)
+	for {
+		busy := false
+		for _, c := range PoolAll(m.pool) {
+			if !c.SC.Initiator {
+				GoawayRPC(c, GoawayEnd, 0, 0)
+			}
+			busy = busy || appCalls(c) > 0
+		}
+		if !busy || !time.Now().Before(until) {
+			return
+		}
+		time.Sleep(drainTick)
+	}
+}
+
+// managerClose closes all connections gently: $goaway (0), at most wait and CloseNodeWait for
+// open calls (VM12); returns when they are closed.
+func managerClose(m *manager, wait time.Duration) {
+	wait = min(max(wait, time.Millisecond), CloseNodeWait)
 	p := m.pool
 	p.mu.Lock()
 	p.closed = true
@@ -532,7 +562,7 @@ func managerClose(m *manager) {
 	m.pmu.Unlock()
 	all := PoolAll(p)
 	for _, c := range all {
-		GoawayRPC(c, GoawayEnd, 0, CloseNodeWait)
+		GoawayRPC(c, GoawayEnd, 0, wait)
 	}
 	for _, c := range all {
 		select {

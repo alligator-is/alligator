@@ -26,14 +26,23 @@ spec:
     metadata:
       labels: { app: greeter-peers }
     spec:
+      # More than closeWaitS in node.json.
+      terminationGracePeriodSeconds: 45
       securityContext: { runAsUser: 1000, runAsGroup: 1000, fsGroup: 1000 }
       # Each instance makes its own key at its first start and keeps it in its volume.
       initContainers:
         - name: settings
           image: greeter:1
-          command: ["sh", "-c", "cp /settings/* /node/"]
+          command:
+            - sh
+            - -ec
+            - |
+              cp /settings/* /node/
+              mkdir -p /node/revocations
+              if [ -n "$(ls /revocations)" ]; then cp /revocations/* /node/revocations/; fi
           volumeMounts:
             - { name: settings, mountPath: /settings }
+            - { name: revocations, mountPath: /revocations }
             - { name: node, mountPath: /node }
       containers:
         - name: greeter
@@ -51,6 +60,8 @@ spec:
       volumes:
         - name: settings
           secret: { secretName: greeter-peers }
+        - name: revocations
+          secret: { secretName: greeter-revocations }
   volumeClaimTemplates:
     - metadata: { name: node }
       spec:

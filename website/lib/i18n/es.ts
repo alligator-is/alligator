@@ -662,7 +662,7 @@ export const es: Dict = {
 				steps: [
 					{
 						title: "Subir los límites por IP",
-						text: "Un nodo limita cuánto llega de una sola dirección IP. Detrás de Kubernetes suele ver a todos los clientes con la misma dirección y cerraría la puerta tras unas pocas llamadas. Por eso, añade `limits`; los valores son un comienzo, adáptalos a tu carga.",
+						text: "Un nodo limita cuánto llega de una sola dirección IP. Detrás de Kubernetes suele ver a todos los clientes con la misma dirección y cerraría la puerta tras unas pocas llamadas. Por eso, añade `limits`; los valores son un comienzo, adáptalos a tu carga. `closeWaitS` fija cuántos segundos le quedan a una llamada en curso cuando Kubernetes detiene una instancia; sin esta entrada son dos.",
 					},
 					{
 						title: "Crear la imagen",
@@ -670,11 +670,11 @@ export const es: Dict = {
 					},
 					{
 						title: "Guardar los ajustes y la clave",
-						text: "El secret contiene `node.json`, `access.datalog`, `app.key` y `node.seed`. Si más tarde cambias un archivo, vuelve a crearlo y reinicia las instancias con `kubectl rollout restart deployment/greeter`.",
+						text: "El secret contiene `node.json`, `access.datalog`, `app.key` y `node.seed`. Si más tarde cambias un archivo, vuelve a crearlo y reinicia las instancias con `kubectl rollout restart deployment/greeter`. El segundo secret todavía está vacío: más tarde irán ahí los tokens revocados.",
 					},
 					{
 						title: "Escribir la descripción",
-						text: "Dos instancias con un balanceador de carga delante. El pequeño contenedor inicial copia los ajustes, porque el nodo escribe en su carpeta y un secret es de solo lectura. `preStop` espera ocho segundos antes de detenerse para que no se pierda ninguna llamada.",
+						text: "Dos instancias con un balanceador de carga delante. El pequeño contenedor inicial copia los ajustes, porque el nodo escribe en su carpeta y un secret es de solo lectura. `preStop` espera ocho segundos antes de detenerse para que no se pierda ninguna llamada. `terminationGracePeriodSeconds` debe ser mayor que esos ocho segundos y `closeWaitS` juntos; si no, Kubernetes termina la instancia en mitad de una llamada.",
 					},
 					{
 						title: "Iniciar",
@@ -689,16 +689,20 @@ export const es: Dict = {
 						text: "Kubernetes sustituye las instancias una tras otra y el servicio sigue accesible.",
 					},
 					{
+						title: "Revocar un token",
+						text: "Por ejemplo, cuando se pierde un ordenador con un token. El comando escribe todas las revocaciones de tu root en la carpeta de `greeter`; de ahí pasan al secret y, tras el reinicio, cada instancia las conoce, también las futuras. `alligator node revocations put` no basta aquí: solo llega a una instancia, y su carpeta está vacía después de un reinicio. Si solo te queda el ID de revocación de `alligator token show`, indícalo en lugar del archivo. En un secret caben casi 300 revocaciones.",
+					},
+					{
 						title: "Cada instancia con su propia clave",
 						text: "Si las instancias deben llamarse entre sí o guardar datos propios, usa este StatefulSet en lugar de `greeter.yaml`. Cada instancia crea su propia clave en el primer inicio y la guarda en su volumen. `dht` activa la DHT, una agenda común de las instancias: así se encuentran por el Peer-ID, aunque cambie su IP. El nombre `greeter-peers` les da los primeros contactos.",
 					},
 					{
 						title: "Iniciar las instancias",
-						text: "No pongas `node.seed` en este secret; si no, todas tendrían la misma clave. `app.key` sí va en él, porque todas están en la misma red. Para saber si una instancia está lista comprueba solo el puerto, no la DHT, y deja `publishNotReadyAddresses: true` y `podManagementPolicy: Parallel`: si no, las instancias se esperan unas a otras en el primer inicio, en el peor de los casos para siempre. Con un token para `admin.`, `alligator node dht lookup <peer-id>` te muestra qué dirección indica la DHT.",
+						text: "No pongas `node.seed` en este secret; si no, todas tendrían la misma clave. `app.key` sí va en él, porque todas están en la misma red. Las revocaciones vienen del mismo secret de antes; después de un cambio, reinicia con `kubectl rollout restart statefulset/greeter-peers`. Para saber si una instancia está lista comprueba solo el puerto, no la DHT, y deja `publishNotReadyAddresses: true` y `podManagementPolicy: Parallel`: si no, las instancias se esperan unas a otras en el primer inicio, en el peor de los casos para siempre. Con un token para `admin.`, `alligator node dht lookup <peer-id>` te muestra qué dirección indica la DHT.",
 					},
 					{
 						title: "Conviene saber",
-						text: "Una conexión se queda en su instancia; solo se reparte la siguiente. Las invitaciones y los cambios con `alligator node …` valen solo en la instancia que los recibe: usa aquí tokens del root y cambia los archivos. Si cada instancia necesita sus propios datos, usa el StatefulSet de arriba; cada una tiene entonces su propia clave y su propio Peer-ID. Lo mismo vale si tu servicio llama a otros nodos: dos clientes con la misma clave se desplazan allí mutuamente y hay llamadas que fallan.",
+						text: "Una conexión se queda en su instancia; solo se reparte la siguiente. Las invitaciones, las revocaciones y los cambios con `alligator node …` valen solo en la instancia que los recibe: usa aquí tokens del root y cambia los archivos. Si cada instancia necesita sus propios datos, usa el StatefulSet de arriba; cada una tiene entonces su propia clave y su propio Peer-ID. Lo mismo vale si tu servicio llama a otros nodos: dos clientes con la misma clave se desplazan allí mutuamente y hay llamadas que fallan.",
 					},
 				],
 				test: [
@@ -712,7 +716,7 @@ export const es: Dict = {
 					},
 					{
 						title: "Limpiar",
-						text: "Así desaparecen las instancias, la dirección y el secret. La clave en `networks/prod/greeter` se queda.",
+						text: "Así desaparecen las instancias, la dirección y los secrets. La clave en `networks/prod/greeter` se queda.",
 					},
 					{
 						title: "Quitar el StatefulSet",

@@ -22,7 +22,7 @@ func dialsWithin(d time.Duration, now func() time.Time) int {
 	}, managerOptions{random: func() float64 { return 0.5 }, now: now})
 	managerKeep(m, PeerID(peerOf(2)))
 	time.Sleep(d)
-	managerClose(m)
+	managerClose(m, CloseNodeWait)
 	return int(dials.Load())
 }
 
@@ -60,7 +60,7 @@ func TestDefaultClocksAreMonotonic(t *testing.T) {
 	m := newManager(PeerID(peerOf(1)), func(context.Context, PeerID, [][]byte, dialHow) (*RPCConn, error) {
 		return nil, errors.New("not there")
 	}, managerOptions{})
-	defer managerClose(m)
+	defer managerClose(m, CloseNodeWait)
 	mono("the manager's clock", m.now())
 	peer := PeerID(peerOf(2))
 	failed(m, peer, nil, nil)

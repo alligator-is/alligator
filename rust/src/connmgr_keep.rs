@@ -4,6 +4,7 @@
 //!
 //! Same in TS (connmgr.ts) and Go (connmgr.go).
 
+use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex};
 
 use crate::connmgr::{
@@ -119,6 +120,7 @@ pub(crate) fn manager_keep_status(m: &Manager) -> Vec<KeptStatus> {
 /// then).
 pub(crate) fn keep_tick(m: &Arc<Manager>, k: &Arc<Kept>) {
     if m.pool.state.lock().unwrap().closed
+        || m.ending.load(Ordering::SeqCst)
         || !m.keep.lock().unwrap().iter().any(|x| Arc::ptr_eq(x, k))
     {
         return;

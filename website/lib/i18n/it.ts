@@ -662,7 +662,7 @@ export const it: Dict = {
 				steps: [
 					{
 						title: "Aumentare i limiti per IP",
-						text: "Un nodo limita quanto arriva da un singolo indirizzo IP. Dietro Kubernetes vede spesso tutti i chiamanti con lo stesso indirizzo e dopo poche chiamate chiuderebbe la porta. Aggiungi quindi `limits`; i valori sono un inizio, adattali al tuo carico.",
+						text: "Un nodo limita quanto arriva da un singolo indirizzo IP. Dietro Kubernetes vede spesso tutti i chiamanti con lo stesso indirizzo e dopo poche chiamate chiuderebbe la porta. Aggiungi quindi `limits`; i valori sono un inizio, adattali al tuo carico. `closeWaitS` stabilisce quanti secondi ha ancora una chiamata in corso quando Kubernetes ferma un’istanza; senza questa voce sono due.",
 					},
 					{
 						title: "Costruire l’immagine",
@@ -670,11 +670,11 @@ export const it: Dict = {
 					},
 					{
 						title: "Depositare impostazioni e chiave",
-						text: "Il secret contiene `node.json`, `access.datalog`, `app.key` e `node.seed`. Se poi modifichi un file, ricrealo e riavvia le istanze con `kubectl rollout restart deployment/greeter`.",
+						text: "Il secret contiene `node.json`, `access.datalog`, `app.key` e `node.seed`. Se poi modifichi un file, ricrealo e riavvia le istanze con `kubectl rollout restart deployment/greeter`. Il secondo secret è ancora vuoto: più tardi ci andranno i token revocati.",
 					},
 					{
 						title: "Scrivere la descrizione",
-						text: "Due istanze con un load balancer davanti. Il piccolo container iniziale copia le impostazioni, perché il nodo scrive nella sua cartella e un secret è di sola lettura. `preStop` aspetta otto secondi prima di fermarsi, così nessuna chiamata va persa.",
+						text: "Due istanze con un load balancer davanti. Il piccolo container iniziale copia le impostazioni, perché il nodo scrive nella sua cartella e un secret è di sola lettura. `preStop` aspetta otto secondi prima di fermarsi, così nessuna chiamata va persa. `terminationGracePeriodSeconds` deve superare questi otto secondi e `closeWaitS` insieme, altrimenti Kubernetes termina l’istanza nel mezzo di una chiamata.",
 					},
 					{
 						title: "Avviare",
@@ -689,16 +689,20 @@ export const it: Dict = {
 						text: "Kubernetes sostituisce le istanze una dopo l’altra e il servizio resta raggiungibile.",
 					},
 					{
+						title: "Revocare un token",
+						text: "Per esempio quando si perde un computer con un token. Il comando scrive tutte le revoche del tuo root nella cartella di `greeter`; da lì finiscono nel secret e dopo il riavvio ogni istanza le conosce, anche quelle future. `alligator node revocations put` qui non basta: raggiunge una sola istanza, e la cartella di quella è vuota dopo un riavvio. Se ti resta solo l’ID di revoca da `alligator token show`, indicalo al posto del file. Un secret contiene quasi 300 revoche.",
+					},
+					{
 						title: "Ogni istanza con la propria chiave",
 						text: "Se le istanze devono chiamarsi tra loro o tenere dati propri, usa questo StatefulSet al posto di `greeter.yaml`. Al primo avvio ogni istanza crea la propria chiave e la tiene nel suo volume. `dht` attiva la DHT, una rubrica comune delle istanze: così si trovano tramite il Peer ID, anche se cambia il loro IP. Il nome `greeter-peers` dà loro i primi contatti.",
 					},
 					{
 						title: "Avviare le istanze",
-						text: "Non mettere `node.seed` in questo secret, altrimenti tutte avrebbero la stessa chiave. `app.key` invece ci va, perché tutte sono nella stessa rete. Per sapere se un’istanza è pronta controlla solo la porta, non la DHT, e lascia `publishNotReadyAddresses: true` e `podManagementPolicy: Parallel`: altrimenti al primo avvio le istanze si aspettano a vicenda, nel peggiore dei casi per sempre. Con un token per `admin.`, `alligator node dht lookup <peer-id>` mostra quale indirizzo indica la DHT.",
+						text: "Non mettere `node.seed` in questo secret, altrimenti tutte avrebbero la stessa chiave. `app.key` invece ci va, perché tutte sono nella stessa rete. Le revoche vengono dallo stesso secret di prima; dopo una modifica riavvia con `kubectl rollout restart statefulset/greeter-peers`. Per sapere se un’istanza è pronta controlla solo la porta, non la DHT, e lascia `publishNotReadyAddresses: true` e `podManagementPolicy: Parallel`: altrimenti al primo avvio le istanze si aspettano a vicenda, nel peggiore dei casi per sempre. Con un token per `admin.`, `alligator node dht lookup <peer-id>` mostra quale indirizzo indica la DHT.",
 					},
 					{
 						title: "Buono a sapersi",
-						text: "Una connessione resta con la sua istanza; solo la successiva viene distribuita. Inviti e modifiche tramite `alligator node …` valgono solo nell’istanza che li riceve: qui usa token del root e modifica i file. Se ogni istanza ha bisogno di dati propri, usa lo StatefulSet qui sopra; ognuna ha allora una chiave e un Peer ID propri. Lo stesso vale se il tuo servizio chiama a sua volta altri nodi: due chiamanti con la stessa chiave lì si scalzano a vicenda e alcune chiamate falliscono.",
+						text: "Una connessione resta con la sua istanza; solo la successiva viene distribuita. Inviti, revoche e modifiche tramite `alligator node …` valgono solo nell’istanza che li riceve: qui usa token del root e modifica i file. Se ogni istanza ha bisogno di dati propri, usa lo StatefulSet qui sopra; ognuna ha allora una chiave e un Peer ID propri. Lo stesso vale se il tuo servizio chiama a sua volta altri nodi: due chiamanti con la stessa chiave lì si scalzano a vicenda e alcune chiamate falliscono.",
 					},
 				],
 				test: [
@@ -712,7 +716,7 @@ export const it: Dict = {
 					},
 					{
 						title: "Fare pulizia",
-						text: "Così spariscono le istanze, l’indirizzo e il secret. La chiave in `networks/prod/greeter` resta.",
+						text: "Così spariscono le istanze, l’indirizzo e i secret. La chiave in `networks/prod/greeter` resta.",
 					},
 					{
 						title: "Togliere lo StatefulSet",

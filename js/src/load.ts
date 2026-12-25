@@ -1,7 +1,8 @@
 /**
  * Load reports of a provider (SPEC 12.5, PLANUNG 65 step 4e.2): `node.load.get` and `node.load.watch`,
  * only with `"load": true` in node.json (13.2), otherwise they are not in the manifest (404).
- * Measures the free CPU and RAM of the system and the free bandwidth from `hw.net.up` minus
+ * Measures the free CPU and RAM of the system, in a container with limits of what those leave
+ * (`cgroup.ts`, KP2), and the free bandwidth from `hw.net.up` minus
  * what this process sent (PLANUNG L12); what cannot be measured is left out (L11).
  *
  * Same in Go (`load.go`) and Rust (`load.rs`).
@@ -10,6 +11,7 @@ import { cpus, freemem } from "node:os";
 import { type Hw, type Load, loadValue } from "./balance.ts";
 import { CODE } from "./callstate.ts";
 import type { Value } from "./cbor.ts";
+import { type Cgroup, cgroupNow, freeCpuShare } from "./cgroup.ts";
 import { KIND } from "./manifest.ts";
 import { callError, type RpcConn, type ServiceMethod } from "./rpc.ts";
 import { bytesSent } from "./transport.ts";
@@ -31,7 +33,7 @@ export function isLoadMethod(name: string): boolean {
 	return name === "node.load.get" || name === "node.load.watch";
 }
 
-type Snap = { at: number; idle: number; total: number; sent: number };
+type Snap = { at: number; idle: number; total: number; cores: number; sent: number; group: Cgroup };
 
 /**
  * Measures the free resources of the own node for `node.load.*` (12.5): equipment, the limit
@@ -54,12 +56,13 @@ export type LoadMeter = {
 function snap(now: number): Snap {
 	let idle = 0;
 	let total = 0;
-	for (const c of cpus()) {
+	const all = cpus();
+	for (const c of all) {
 		const t = c.times;
 		idle += t.idle;
 		total += t.user + t.nice + t.sys + t.idle + t.irq;
 	}
-	return { at: now, idle, total, sent: bytesSent() };
+	return { at: now, idle, total, cores: all.length, sent: bytesSent(), group: cgroupNow() };
 }
 
 /**
@@ -75,14 +78,14 @@ export function createLoadMeter(o: { hw?: Hw; max: number; open: () => number; n
 export function measureLoad(m: LoadMeter): Load {
 	const s = snap(m.now());
 	const dt = s.total - m.base.total;
-	if (dt > 0) m.cpu = Math.floor(((100 * (s.idle - m.base.idle)) / dt) / 10) * 10;
+	const secs = (s.at - m.base.at) / 1000;
+	if (dt > 0) m.cpu = freeCpuShare((s.idle - m.base.idle) / dt, s.cores, m.base.group.cpu, s.group.cpu, secs);
 	const l: Load = { open: m.open(), max: m.max };
-	if (m.cpu !== undefined) l.cpu = Math.min(100, Math.max(0, m.cpu));
-	const ram = freemem();
-	if (ram > 0) l.ram = Math.floor(ram / (1 << 20) / 64) * 64;
+	if (m.cpu !== undefined) l.cpu = m.cpu;
+	const ram = Math.min(freemem() || Infinity, s.group.ram ?? Infinity);
+	if (ram < Infinity) l.ram = Math.floor(ram / (1 << 20) / 64) * 64;
 	const up = m.hw?.net?.up;
 	if (up !== undefined) {
-		const secs = (s.at - m.base.at) / 1000;
 		const rate = secs > 0 ? (s.sent - m.base.sent) / 1024 / secs : 0;
 		const step = Math.max(1, Math.floor(up / 10));
 		l.net = Math.max(0, Math.floor(Math.max(0, up - rate) / step) * step);

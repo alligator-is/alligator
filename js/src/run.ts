@@ -59,7 +59,7 @@ import { acceptInviteWith, ADMIN_INVITE_IDS, adminInviteMethods, confirmInvite, 
 import { createService, loadCalls, remoteManifest, serveRpc, type RpcConn, type ServiceMethod } from "./rpc.ts";
 import type { Value } from "./cbor.ts";
 import { localConn, poolConns, poolPeek } from "./pool.ts";
-import { createManager, managerAdd, managerCall, managerClose, managerConnect, managerKeep, managerKept, managerKeepStatus, managerRelay, managerTicket, type ConnectOptions, type DialHow, type PeerState } from "./connmgr.ts";
+import { createManager, managerAdd, managerCall, managerClose, managerConnect, managerDrain, managerKeep, managerKept, managerKeepStatus, managerRelay, managerTicket, type ConnectOptions, type DialHow, type PeerState } from "./connmgr.ts";
 
 /**
  * What `runNode` adds to the configuration in node.json: the node's own methods, hooks for
@@ -426,12 +426,16 @@ export async function runNode(path: string, opts: RunOptions = {}): Promise<Runn
 	};
 	const servers: Server[] = [];
 	const stops: Array<() => void | Promise<void>> = [];
+	// the DHTs stop later: until then running handlers may still look for other nodes
+	const finders: Array<() => void | Promise<void>> = [];
 	const close = async () => {
 		// the forwardings at the router are deleted before close resolves (D7)
 		const stopping = Promise.all(stops.splice(0).map((s) => s()));
 		// stop listening, then close the open connections (server.close waits for them)
 		const closing = Promise.all(servers.splice(0).map((s) => new Promise<void>((r) => s.close(() => r()))));
-		await Promise.all([closing, stopping, managerClose(mgr)]);
+		// running calls of the application may finish (6.6, `limits.closeWaitS`)
+		const left = await managerDrain(mgr, c.limits.closeWaitS * 1000);
+		await Promise.all([closing, stopping, ...finders.splice(0).map((s) => s()), managerClose(mgr, left)]);
 	};
 	try {
 		const local = configLocalPath(c.local, id.peerId, dirname(path));
@@ -518,7 +522,7 @@ export async function runNode(path: string, opts: RunOptions = {}): Promise<Runn
 			...opts.dhtTest,
 		}));
 		if (run) {
-			stops.push(() => closeDhtRun(run));
+			finders.push(() => closeDhtRun(run));
 			admin.dht = run;
 			admin.weakKey = isWeakAppKey(c.appKey);
 			discovery.push("dht");
@@ -533,7 +537,7 @@ export async function runNode(path: string, opts: RunOptions = {}): Promise<Runn
 			...opts.mainlineTest,
 		});
 		if (mainline) {
-			stops.push(() => closeMainlineRun(mainline.run));
+			finders.push(() => closeMainlineRun(mainline.run));
 			admin.mainline = mainline;
 			discovery.push("mainline");
 		}

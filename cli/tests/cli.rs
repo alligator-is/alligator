@@ -18,7 +18,9 @@ use alligator::identity::{
 use alligator::invite::{invite_id, invite_text, parse_invite};
 use alligator::issue::decrypt_root_file;
 use alligator::multiaddr::{multiaddr_text, parse_multiaddr};
-use alligator::revocations::verify_revocation;
+use alligator::revocations::{
+    RevocationRootConfig, create_revocation_store, revoked_ids, verify_revocation,
+};
 use alligator::roots::parse_root_id_text;
 use alligator::ticket::parse_ticket;
 use serde_json::Value as J;
@@ -290,6 +292,64 @@ fn flow(profile: &str) {
         &std::fs::read(dir.join("revocation-2.rev")).unwrap(),
         second
     );
+}
+
+/// `token revoke --node`: the folder of a node gets the revocations it reads when it starts.
+#[test]
+fn revoke_into_the_folder_of_a_node() {
+    for profile in ["pq", "classic"] {
+        let d = temp_dir("alligator-is-cli");
+        let dir = d.0.as_path();
+        let init: &[&str] = match profile {
+            "classic" => &["root", "init", "--classic"],
+            _ => &["root", "init"],
+        };
+        let root_id = ok(dir, "en", init);
+        let root_id = root_id.lines().last().unwrap();
+        for t in ["a.token", "b.token"] {
+            let args = ["token", "issue", &holder(), "--right", "echo", "--out", t];
+            ok(dir, "en", &args);
+        }
+        for n in ["one", "two"] {
+            let args = ["node", "init", "--root", "root.root.id", "--dir", n];
+            ok(dir, "en", &[&args[..], &["--profile", profile]].concat());
+        }
+        ok(dir, "en", &["node", "init", "--dir", "foreign"]);
+        let count = |node: &str| {
+            let dir = dir.join(node);
+            let id = parse_root_id_text(root_id).unwrap();
+            let config = RevocationRootConfig {
+                root_pq_key: std::fs::read(dir.join(format!("roots/{}.pq", hex::encode(&id)))).ok(),
+                root_id: id,
+            };
+            let from = Some(dir.join("revocations"));
+            let s = create_revocation_store(vec![config], from, Duration::ZERO, 0).unwrap();
+            revoked_ids(&s).len()
+        };
+        // a node that does not trust the root: said before anything is signed
+        let r = cmd(
+            dir,
+            "en",
+            &["token", "revoke", "a.token", "--node", "foreign"],
+        );
+        assert_eq!(r.code, 1);
+        assert!(r.err.contains("does not trust this root"), "{}", r.err);
+        assert!(!dir.join("root.root.revocations").exists());
+
+        let r = cmd(dir, "en", &["token", "revoke", "a.token", "--node", "one"]);
+        assert_eq!(r.code, 0, "{}", r.err);
+        assert!(r.err.contains("revocations written to"), "{}", r.err);
+        assert!(!dir.join("revocation-1.rev").exists(), "only with --out");
+        assert_eq!((count("one"), count("two")), (1, 0));
+        // all revocations of the root, so a node added later has the first one too
+        let both = ["token", "revoke", "b.token", "--node", "one", "--node"];
+        ok(dir, "en", &[&both[..], &["two/node.json"]].concat());
+        assert_eq!((count("one"), count("two")), (2, 2));
+        // signed already: written again, no error
+        std::fs::remove_dir_all(dir.join("one/revocations")).unwrap();
+        ok(dir, "en", &["token", "revoke", "a.token", "--node", "one"]);
+        assert_eq!(count("one"), 2);
+    }
 }
 
 fn alligator_hex(s: &str) -> Vec<u8> {

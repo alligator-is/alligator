@@ -370,6 +370,7 @@ export const IT: Record<string, string> = {
 	"config.limit.dhtRequestsPerIp": "Richieste per IP e secondo",
 	"config.limit.dhtStoresPerIp": "Nuove voci per IP e minuto",
 	"config.limit.dhtEntries": "Voci conservate per altri",
+	"config.limit.closeWaitS": "Attesa delle chiamate alla chiusura",
 	"config.log.hint": "Il nodo annota ciò che ha rifiutato, oltre a errori e inviti. Gli ID peer vi compaiono solo come pseudonimi.",
 	"config.log.keepDays": "Conservare le voci",
 	"config.log.ipDays": "Conservare gli indirizzi IP interi",

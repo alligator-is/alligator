@@ -7594,3 +7594,24 @@ Beim Übersetzen im Original gefunden und in beiden Fassungen berichtigt (2026-1
 | UE4 | **Anhang C:** Zwei Kommentare nannten `relay.reserve` und `nat.punch` ohne `node.` davor. |
 | UE5 | **A.5, „Noch offen“:** Der Punkt „Graph-Editor“ gehörte zu den verworfenen Workflows und ist weg. |
 | UE6 | **2, mDNS:** „Zeiger nach vorn in der Nachricht“ meinte Zeiger auf eine frühere Stelle; so steht es jetzt da. |
+
+### KP Kubernetes: Widerrufe, Last und Beenden (umgesetzt 2026-12-25, SPEC 0.152)
+
+**Anlass:** die Frage des Nutzers, ob sich Alligator besser in Kubernetes einfügen lässt. Von sieben Vorschlägen sind die
+ersten drei umgesetzt. **Bedingung des Nutzers:** „ja aber das darf nur sein wenn man das auch in kubernetes hosted
+oder?“ Wer nicht in Kubernetes betreibt, darf also nichts davon merken: Alle Vorgaben bleiben, wie sie waren.
+
+| Nr. | Befund | Lösung |
+|---|---|---|
+| KP1 | **Widerrufe erreichten nicht alle Instanzen.** Bei mehreren Instanzen mit demselben Schlüssel nimmt nur die eine `admin.revocations.put` an, bei der die Verbindung landet, und ihr Ordner ist nach einem Neustart leer. Die Anleitung sagte das nur allgemein. Ein von Hand ausgestelltes Token ließ sich außerdem gar nicht in den Ordner eines Knotens widerrufen, nur in eine `.rev`-Datei. | `alligator token revoke … --node <node.json\|ordner>` schreibt wie `deny` alle Widerrufe des Roots nach `revocations/`, auch wenn das Token schon widerrufen ist. In der Anleitung kommt dieser Ordner als eigenes Secret in jede Instanz. Fehlt das Secret, startet keine: besser als eine, die keinen Widerruf kennt. Kein neues Protokoll, keine Verteilung unter den Instanzen. |
+| KP2 | **`node.load.*` maß den ganzen Rechner.** Ein Container mit einem halben Kern meldete viel freie CPU, obwohl sein Limit ausgeschöpft war, und ein Verteiler schickte ihm weiter Aufrufe. | Unter Linux zählen die Limits der Control Group (nur v2), der eigenen und der darüber (`cgroup.ts`, `cgroup.go`, `cgroup.rs`, Vektoren `cgroup.json`). Ohne Limit ändert sich nichts. v1 bleibt beim ganzen Rechner; Kubernetes pflegt es nur noch. |
+| KP3 | **Beim Beenden blieben immer 2 s.** Längere Aufrufe brachen bei jeder neuen Version ab, und ein Handler konnte in dieser Zeit keinen anderen Knoten mehr neu wählen. | `limits.closeWaitS` (Standard 2, 1 bis 3600) und zwei Schritte beim Beenden (SPEC 6.6): zuerst laufende Aufrufe der Anwendung, DHT und eigene Verbindungen bleiben so lange; dann der Rest. In der App ein Regler unter „Aufrufe“. Ein zweites Strg+C beendet die Vorlagen von `alligator new` in Go und Rust sofort. |
+| KP4 | `kubectl apply` legt den Inhalt eines Secrets noch einmal als Anmerkung ab, und die darf nur 256 KB haben: Im Profil `pq` (rund 3,5 KB je Widerruf) wäre nach gut 50 Widerrufen Schluss. | Die Anleitung nimmt `kubectl replace`. Dann gilt nur die Grenze eines Secrets, 1 MB, also knapp 300 (gerechnet, nicht ausprobiert). |
+
+**Geprüft** in einem Cluster aus `kind` (Kubernetes 1.33, ein Rechner, cgroup v1) mit einem Service in Go, vorher und nachher,
+und die Limits in einer virtuellen Maschine mit cgroup v2; Einzelheiten in SPEC A.5. Alte und neue Knoten verstehen sich.
+
+**Nicht umgesetzt**, einzeln zu entscheiden: ein Befehl, der die Dateien für Kubernetes schreibt; Messwerte für Prometheus;
+die echte IP der Aufrufer (`externalTrafficPolicy: Local`); eine eigene Identität für jede Instanz eines Services, der selbst
+andere aufruft. **Aufgefallen** (im Code gelesen, nicht ausprobiert): `alligator run node.json` reagiert nur auf Strg+C,
+nicht auf SIGTERM. In einem Container beendet Kubernetes es darum erst nach Ablauf der Frist.

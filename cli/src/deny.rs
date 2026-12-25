@@ -37,10 +37,10 @@ use crate::roots::{iss, open_root_file};
 use crate::{Io, p, to_hex};
 
 /// The root whose revocations the called service gets.
-struct RootKey {
-    id: Vec<u8>,
+pub(crate) struct RootKey {
+    pub(crate) id: Vec<u8>,
     /// Its ML-DSA key (profile pq): without it no node can check a revocation (SPEC 11.4).
-    pq: Option<Vec<u8>>,
+    pub(crate) pq: Option<Vec<u8>>,
 }
 
 fn folder(s: &Settings) -> &Path {
@@ -74,11 +74,11 @@ fn tell_running(
     .is_ok()
 }
 
-/// Writes the revocations of the root into `revocations/` next to the service's `node.json`, as
+/// Writes the revocations of the root into `revocations/` in the folder of a `node.json`, as
 /// the node itself does; it checks them again when it starts. All of them, not only those of the
 /// pair: so the file may replace the one on a server.
-fn store(s: &Settings, root: &RootKey, all: &[SignedEntry], now: i64) -> R<()> {
-    let keys = folder(s).join("roots");
+pub(crate) fn store(dir: &Path, root: &RootKey, all: &[SignedEntry], now: i64) -> R<()> {
+    let keys = dir.join("roots");
     if let Some(k) = &root.pq {
         write_atomic(&keys.join(format!("{}.pq", to_hex(&root.id))), k).map_err(text)?;
     }
@@ -87,7 +87,7 @@ fn store(s: &Settings, root: &RootKey, all: &[SignedEntry], now: i64) -> R<()> {
         root_id: root.id.clone(),
         root_pq_key: known.map(|(_, k)| k),
     };
-    let dir = folder(s).join("revocations");
+    let dir = dir.join("revocations");
     let mut store =
         create_revocation_store(vec![config], Some(dir), Duration::ZERO, now).map_err(text)?;
     for e in all {
@@ -241,7 +241,7 @@ pub fn deny_cmd(a: &Args, io: &mut Io) -> R<()> {
     if let Some(root) = &root {
         told = net.name == DEV && tell_running(&to, root, &entries, a, io);
         if !told {
-            store(&to, root, &signed, now)?;
+            store(folder(&to), root, &signed, now)?;
         }
     }
     for t in &held {

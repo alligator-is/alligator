@@ -860,3 +860,9 @@ Phase 3b (Admin-API, Schritte in PLANUNG.md, Abschnitt 5b):
   wie man sie installiert, und neue Services holen genau diese Version. `go/` hat eine eigene README. `interop/new.ts --packed`
   prüft Services in allen drei Sprachen gegen die gepackten Pakete, so wie nach einer Veröffentlichung.
 - Erste Alpha veröffentlicht (2026-12-25): `2.0.0-alpha.1` auf crates.io und npm (unter `next`), `v0.1.0-alpha.1` für Go.
+- Schritt KP (2026-12-25): Ein Service in mehreren Instanzen, etwa in Kubernetes, passt besser zusammen. Ein widerrufenes Token
+  gilt jetzt in keiner Instanz mehr, auch nicht nach einem Neustart: `alligator token revoke --node` schreibt die Widerrufe in
+  den Ordner, den die Anleitung an alle verteilt. In einem Container mit Limits meldet ein Knoten, was ihm davon bleibt, statt
+  die Last des ganzen Rechners. Und `limits.closeWaitS` legt fest, wie lange er beim Beenden auf laufende Aufrufe wartet. Wer
+  nichts davon einstellt, merkt nichts. Geprüft in einem kleinen Cluster auf einem Rechner. Alte und neue Knoten verstehen
+  sich. SPEC 0.152.

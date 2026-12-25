@@ -75,6 +75,13 @@ pub fn load_calls(c: &RpcConn) -> usize {
         .count()
 }
 
+/// What the ending node waits for (6.6): the open incoming calls of the application and the
+/// running NOTIFY handlers.
+pub(crate) fn app_calls(c: &RpcConn) -> usize {
+    let notes = c.state.lock().unwrap().notes.len();
+    load_calls(c) + notes
+}
+
 /// Open calls in both directions that trigger no `$ping` (holds, PLANUNG VM10).
 pub fn quiet_calls(c: &RpcConn) -> usize {
     let st = c.state.lock().unwrap();

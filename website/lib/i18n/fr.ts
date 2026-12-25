@@ -665,7 +665,7 @@ export const fr: Dict = {
 				steps: [
 					{
 						title: "Augmenter les limites par IP",
-						text: "Un nœud limite ce qui vient d’une même adresse IP. Derrière Kubernetes, il voit souvent tous les appelants sous la même adresse et fermerait la porte après quelques appels. Ajoutez donc `limits` ; ces valeurs sont un point de départ, adaptez-les à votre charge.",
+						text: "Un nœud limite ce qui vient d’une même adresse IP. Derrière Kubernetes, il voit souvent tous les appelants sous la même adresse et fermerait la porte après quelques appels. Ajoutez donc `limits` ; ces valeurs sont un point de départ, adaptez-les à votre charge. `closeWaitS` fixe combien de secondes un appel en cours reçoit encore quand Kubernetes arrête une instance ; sans cette entrée, c’est deux.",
 					},
 					{
 						title: "Construire l’image",
@@ -673,11 +673,11 @@ export const fr: Dict = {
 					},
 					{
 						title: "Déposer les réglages et la clé",
-						text: "Le secret contient `node.json`, `access.datalog`, `app.key` et `node.seed`. Si vous modifiez un fichier plus tard, recréez-le et redémarrez les instances avec `kubectl rollout restart deployment/greeter`.",
+						text: "Le secret contient `node.json`, `access.datalog`, `app.key` et `node.seed`. Si vous modifiez un fichier plus tard, recréez-le et redémarrez les instances avec `kubectl rollout restart deployment/greeter`. Le second secret est encore vide : les tokens révoqués y iront plus tard.",
 					},
 					{
 						title: "Écrire la description",
-						text: "Deux instances, précédées d’un répartiteur de charge. Le petit conteneur qui s’exécute d’abord copie les réglages, car le nœud écrit dans son dossier et un secret est en lecture seule. `preStop` attend huit secondes avant l’arrêt pour qu’aucun appel ne se perde.",
+						text: "Deux instances, précédées d’un répartiteur de charge. Le petit conteneur qui s’exécute d’abord copie les réglages, car le nœud écrit dans son dossier et un secret est en lecture seule. `preStop` attend huit secondes avant l’arrêt pour qu’aucun appel ne se perde. `terminationGracePeriodSeconds` doit dépasser ces huit secondes et `closeWaitS` réunis, sinon Kubernetes met fin à l’instance au milieu d’un appel.",
 					},
 					{
 						title: "Démarrer",
@@ -692,16 +692,20 @@ export const fr: Dict = {
 						text: "Kubernetes remplace les instances l’une après l’autre, et le service reste joignable.",
 					},
 					{
+						title: "Révoquer un token",
+						text: "Par exemple quand un ordinateur contenant un token est perdu. La commande écrit toutes les révocations de votre root dans le dossier de `greeter` ; de là, elles vont dans le secret, et après le redémarrage chaque instance les connaît, les suivantes aussi. `alligator node revocations put` ne suffit pas ici : la commande n’atteint qu’une instance, dont le dossier est vide après un redémarrage. S’il ne vous reste que l’identifiant de révocation donné par `alligator token show`, indiquez-le à la place du fichier. Un secret peut contenir près de 300 révocations.",
+					},
+					{
 						title: "Une clé propre à chaque instance",
 						text: "Si les instances doivent s’appeler entre elles ou garder leurs propres données, prenez ce StatefulSet à la place de `greeter.yaml`. Chaque instance crée sa propre clé au premier démarrage et la garde dans son volume. `dht` active la DHT, un carnet d’adresses commun aux instances : elles se trouvent ainsi par l’identifiant de pair, même si leur IP change. Le nom `greeter-peers` leur donne leurs premiers contacts.",
 					},
 					{
 						title: "Démarrer les instances",
-						text: "Ne mettez pas `node.seed` dans ce secret, sinon toutes auraient la même clé. `app.key` y a sa place, car toutes sont dans le même réseau. Pour savoir si une instance est prête, ne contrôlez que le port, pas la DHT, et gardez `publishNotReadyAddresses: true` et `podManagementPolicy: Parallel` : sinon les instances s’attendent mutuellement au premier démarrage, dans le pire des cas pour toujours. Avec un token pour `admin.`, `alligator node dht lookup <peer-id>` montre l’adresse que donne la DHT.",
+						text: "Ne mettez pas `node.seed` dans ce secret, sinon toutes auraient la même clé. `app.key` y a sa place, car toutes sont dans le même réseau. Les révocations viennent du même secret que ci-dessus ; après une modification, redémarrez avec `kubectl rollout restart statefulset/greeter-peers`. Pour savoir si une instance est prête, ne contrôlez que le port, pas la DHT, et gardez `publishNotReadyAddresses: true` et `podManagementPolicy: Parallel` : sinon les instances s’attendent mutuellement au premier démarrage, dans le pire des cas pour toujours. Avec un token pour `admin.`, `alligator node dht lookup <peer-id>` montre l’adresse que donne la DHT.",
 					},
 					{
 						title: "Bon à savoir",
-						text: "Une connexion reste sur son instance ; seule la suivante est répartie. Les invitations et les modifications par `alligator node …` ne valent que dans l’instance qui les reçoit : utilisez ici des tokens du root et modifiez les fichiers. Si chaque instance a besoin de ses propres données, prenez le StatefulSet ci-dessus ; chacune a alors sa propre clé et son propre identifiant de pair. C’est aussi le cas si votre service appelle lui-même d’autres nœuds : deux appelants avec la même clé s’y évincent mutuellement, et des appels échouent.",
+						text: "Une connexion reste sur son instance ; seule la suivante est répartie. Les invitations, les révocations et les modifications par `alligator node …` ne valent que dans l’instance qui les reçoit : utilisez ici des tokens du root et modifiez les fichiers. Si chaque instance a besoin de ses propres données, prenez le StatefulSet ci-dessus ; chacune a alors sa propre clé et son propre identifiant de pair. C’est aussi le cas si votre service appelle lui-même d’autres nœuds : deux appelants avec la même clé s’y évincent mutuellement, et des appels échouent.",
 					},
 				],
 				test: [
@@ -715,7 +719,7 @@ export const fr: Dict = {
 					},
 					{
 						title: "Nettoyer",
-						text: "Cela supprime les instances, l’adresse et le secret. La clé dans `networks/prod/greeter` reste.",
+						text: "Cela supprime les instances, l’adresse et les secrets. La clé dans `networks/prod/greeter` reste.",
 					},
 					{
 						title: "Nettoyer le StatefulSet",

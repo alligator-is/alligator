@@ -370,6 +370,7 @@ export const ES: Record<string, string> = {
 	"config.limit.dhtRequestsPerIp": "Consultas por IP y segundo",
 	"config.limit.dhtStoresPerIp": "Entradas nuevas por IP y minuto",
 	"config.limit.dhtEntries": "Entradas guardadas para otros",
+	"config.limit.closeWaitS": "Esperar llamadas al detenerse",
 	"config.log.hint": "El nodo anota lo que ha rechazado, además de errores e invitaciones. Los ID de par solo aparecen como seudónimos.",
 	"config.log.keepDays": "Conservar las entradas",
 	"config.log.ipDays": "Conservar las direcciones IP completas",

@@ -44,6 +44,8 @@ type NodeLimits struct {
 	DHTStoresPerIP int64 `json:"dhtStoresPerIp"`
 	// DHTEntries: entries the node keeps for others in the own DHT (2.2, DH16); 0 = none.
 	DHTEntries int64 `json:"dhtEntries"`
+	// CloseWaitS: how long the ending node waits for running calls (6.6, PLANUNG KP3).
+	CloseWaitS int64 `json:"closeWaitS"`
 }
 
 // RootScope is what tokens of a root may do on this node (PLANUNG BR2): method prefixes and
@@ -348,6 +350,7 @@ var limitRanges = []limitRange{
 	{"dhtRequestsPerIp", DHTRequestsPerIP, 1, 10_000, func(l *NodeLimits) *int64 { return &l.DHTRequestsPerIP }},
 	{"dhtStoresPerIp", DHTStoresPerIP, 1, 10_000, func(l *NodeLimits) *int64 { return &l.DHTStoresPerIP }},
 	{"dhtEntries", DHTMaxStored, 0, 1_000_000, func(l *NodeLimits) *int64 { return &l.DHTEntries }},
+	{"closeWaitS", 2, 1, 3600, func(l *NodeLimits) *int64 { return &l.CloseWaitS }},
 }
 
 // DefaultNodeLimits are the recommendations from SPEC 9.2.

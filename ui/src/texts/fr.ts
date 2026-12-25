@@ -370,6 +370,7 @@ export const FR: Record<string, string> = {
 	"config.limit.dhtRequestsPerIp": "Demandes par IP et seconde",
 	"config.limit.dhtStoresPerIp": "Nouvelles entrées par IP et minute",
 	"config.limit.dhtEntries": "Entrées gardées pour les autres",
+	"config.limit.closeWaitS": "Attendre les appels à l'arrêt",
 	"config.log.hint": "Le nœud note ce qu'il a refusé, ainsi que les erreurs et les invitations. Les ID de pair n'y figurent que sous forme de pseudonymes.",
 	"config.log.keepDays": "Conserver les entrées",
 	"config.log.ipDays": "Conserver les adresses IP entières",

@@ -54,6 +54,8 @@ export type NodeLimits = {
 	dhtStoresPerIp: number;
 	/** Entries the node keeps for others in the own DHT (2.2, DH16); 0 = none. */
 	dhtEntries: number;
+	/** How long the ending node waits for running calls (6.6, PLANUNG KP3), seconds. */
+	closeWaitS: number;
 };
 
 /** A checked `node.json` (SPEC 11.4) with all default values filled in. */
@@ -203,6 +205,7 @@ export const LIMIT_RANGES: Record<keyof NodeLimits, [number, number, number]> = 
 	dhtRequestsPerIp: [50, 1, 10_000],
 	dhtStoresPerIp: [30, 1, 10_000],
 	dhtEntries: [10_000, 0, 1_000_000],
+	closeWaitS: [2, 1, 3600],
 };
 
 /** Default limits: the recommendations from SPEC 9.2. */

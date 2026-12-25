@@ -821,12 +821,15 @@ export const EXAMPLES: Example[] = [
 				code: [
 					{
 						file: "networks/prod/greeter/node.json",
-						text: lines("{", "  …", '  "access": "access.datalog",', '  "limits": { "connectionsPerIp": 1024, "keyFetchesPerIp": 1000, "handshakeRate": 200 },', "  …", "}"),
+						text: lines("{", "  …", '  "access": "access.datalog",', '  "limits": { "connectionsPerIp": 1024, "keyFetchesPerIp": 1000, "handshakeRate": 200, "closeWaitS": 30 },', "  …", "}"),
 					},
 				],
 			},
 			{ code: [{ terminal: 1, text: lines("cd my-stack", "docker build -t greeter:1 services/greeter") }] },
-			{ code: [{ terminal: 1, text: "kubectl create secret generic greeter --from-file=networks/prod/greeter" }], output: "secret/greeter created" },
+			{
+				code: [{ terminal: 1, text: lines("kubectl create secret generic greeter --from-file=networks/prod/greeter", "kubectl create secret generic greeter-revocations") }],
+				output: lines("secret/greeter created", "secret/greeter-revocations created"),
+			},
 			{ code: [{ file: "greeter.yaml", text: exampleFile("kubernetes", "greeter.yaml") }] },
 			{
 				code: [{ terminal: 1, text: lines("kubectl apply -f greeter.yaml", "kubectl rollout status deployment/greeter", "kubectl get service greeter") }],
@@ -853,6 +856,24 @@ export const EXAMPLES: Example[] = [
 					},
 				],
 				output: "deployment.apps/greeter image updated",
+			},
+			{
+				code: [
+					{
+						terminal: 1,
+						text: lines(
+							"alligator token revoke lost.token --file $HOME/.alligator/my-stack-prod.root --node networks/prod/greeter",
+							"kubectl create secret generic greeter-revocations --from-file=networks/prod/greeter/revocations --dry-run=client -o yaml | kubectl replace -f -",
+							"kubectl rollout restart deployment/greeter",
+						),
+					},
+				],
+				output: lines(
+					"revocations written to …/networks/prod/greeter/revocations. The node reads them when it starts next; if it is running now, start it again.",
+					"<revocation-id>",
+					"secret/greeter-revocations replaced",
+					"deployment.apps/greeter restarted",
+				),
 			},
 			{
 				code: [
@@ -911,8 +932,8 @@ export const EXAMPLES: Example[] = [
 					"greeter-5ffc5697cc-tqvw5   1/1     Running   0          2m",
 				),
 			},
-			{ code: [{ terminal: 1, text: lines("kubectl delete -f autoscale.yaml -f greeter.yaml", "kubectl delete secret greeter") }] },
-			{ code: [{ terminal: 1, text: lines("kubectl delete -f peers.yaml", "kubectl delete secret greeter-peers", "kubectl delete pvc -l app=greeter-peers") }] },
+			{ code: [{ terminal: 1, text: lines("kubectl delete -f autoscale.yaml -f greeter.yaml", "kubectl delete secret greeter greeter-revocations --ignore-not-found") }] },
+			{ code: [{ terminal: 1, text: lines("kubectl delete -f peers.yaml", "kubectl delete secret greeter-peers greeter-revocations --ignore-not-found", "kubectl delete pvc -l app=greeter-peers") }] },
 		],
 		spec: ["2", "9.2", "11.4", "12.5"],
 		files: ["cli/templates/go/Dockerfile", "interop/k8s-dht.ts"],

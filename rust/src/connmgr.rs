@@ -17,6 +17,7 @@
 use std::collections::{HashMap, HashSet};
 use std::future::Future;
 use std::pin::Pin;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock, Weak};
 use std::time::Duration;
 
@@ -27,6 +28,7 @@ use crate::connmgr_keep::keep_tick;
 use crate::connmgr_punch::{auto_punch, punch_close, punch_failures, punch_forget, punch_running};
 use crate::dial_limits::{Random, backoff_delay, system_random};
 use crate::discover::Clock;
+use crate::goaway::app_calls;
 use crate::guests::{RelayRefusal, relay_reason};
 use crate::hold::hold_end;
 use crate::identity::PeerId;
@@ -198,6 +200,8 @@ pub struct Manager {
     pub(crate) punching: Mutex<crate::connmgr_punch::AutoPunch>,
     /// every connection the node adds also goes here (network watch, VM14), once it runs
     pub(crate) net_conn: OnceLock<crate::netchange::NetConnHook>,
+    /// the node ends (`manager_say_goaway`): kept peers are not set up again
+    pub(crate) ending: AtomicBool,
 }
 
 pub(crate) fn new_manager(self_id: PeerId, o: ManagerOptions) -> Arc<Manager> {
@@ -222,6 +226,7 @@ pub(crate) fn new_manager(self_id: PeerId, o: ManagerOptions) -> Arc<Manager> {
         punch: o.punch,
         punching: Mutex::default(),
         net_conn: OnceLock::new(),
+        ending: AtomicBool::new(false),
     })
 }
 
@@ -670,10 +675,37 @@ pub(crate) async fn manager_relay(
     Ok((conn, release))
 }
 
-/// Closes all connections gently: `$goaway` (0), at most `CLOSE_NODE_WAIT` for open calls
-/// (VM12). Without waiting; `manager_close_wait` waits until they are closed. Without a Tokio
+/// How often `manager_drain` looks for running calls.
+const DRAIN_TICK: Duration = Duration::from_millis(20);
+
+/// The first part of ending a node (SPEC 6.6, PLANUNG KP3): `$goaway` (0) on the accepted
+/// connections. `true` while an incoming call of the application runs. Needs a Tokio runtime.
+pub(crate) fn manager_say_goaway(m: &Manager) -> bool {
+    m.ending.store(true, Ordering::SeqCst);
+    let mut busy = false;
+    for c in &pool_all(&m.pool) {
+        if !c.initiator {
+            goaway_rpc(c, GOAWAY_END, DEFAULT_DRAIN_GRACE, None);
+        }
+        busy |= app_calls(c) > 0;
+    }
+    busy
+}
+
+/// Waits until no incoming call of the application runs anymore, at most until `until`.
+/// Meanwhile the handlers may still call other nodes, over connections this node has dialed or
+/// dials now; `manager_close` ends those.
+pub(crate) async fn manager_drain(m: &Manager, until: tokio::time::Instant) {
+    while tokio::time::Instant::now() < until && manager_say_goaway(m) {
+        tokio::time::sleep(DRAIN_TICK).await;
+    }
+}
+
+/// Closes all connections gently: `$goaway` (0), at most `wait` and `CLOSE_NODE_WAIT` for open
+/// calls (VM12). Without waiting; `manager_close_wait` waits until they are closed. Without a Tokio
 /// runtime (e.g. a node closed from a thread without one) it closes them at once.
-pub(crate) fn manager_close(m: &Manager) -> Vec<RpcConn> {
+pub(crate) fn manager_close(m: &Manager, wait: Duration) -> Vec<RpcConn> {
+    let wait = wait.clamp(Duration::from_millis(1), CLOSE_NODE_WAIT);
     m.pool.state.lock().unwrap().closed = true;
     for b in m.backoff.lock().unwrap().values() {
         if let Some(t) = &b.timer {
@@ -694,7 +726,7 @@ pub(crate) fn manager_close(m: &Manager) -> Vec<RpcConn> {
     let in_runtime = tokio::runtime::Handle::try_current().is_ok();
     for c in &all {
         if in_runtime {
-            goaway_rpc(c, GOAWAY_END, DEFAULT_DRAIN_GRACE, Some(CLOSE_NODE_WAIT));
+            goaway_rpc(c, GOAWAY_END, DEFAULT_DRAIN_GRACE, Some(wait));
         } else {
             close_rpc(c);
         }

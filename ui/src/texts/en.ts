@@ -370,6 +370,7 @@ export const EN: Record<string, string> = {
 	"config.limit.dhtRequestsPerIp": "Requests per IP and second",
 	"config.limit.dhtStoresPerIp": "New entries per IP and minute",
 	"config.limit.dhtEntries": "Entries kept for others",
+	"config.limit.closeWaitS": "Wait for calls when stopping",
 	"config.log.hint": "The node writes down what it refused, and errors and invitations. Peer IDs appear in it only as pseudonyms.",
 	"config.log.keepDays": "Keep entries",
 	"config.log.ipDays": "Keep whole IP addresses",

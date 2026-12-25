@@ -82,6 +82,14 @@ export function loadCalls(c: RpcConn): number {
 	return n;
 }
 
+/**
+ * What the ending node waits for (6.6): the open incoming calls of the application and the running
+ * NOTIFY handlers.
+ */
+export function appCalls(c: RpcConn): number {
+	return loadCalls(c) + c.notes.size;
+}
+
 /** Open calls in both directions, NOTIFY handlers and calls that wait for the admission (8.10) included. */
 export function openCalls(c: RpcConn): number {
 	return c.in.size + c.out.size + c.notes.size + c.pending.length;

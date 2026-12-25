@@ -50,7 +50,8 @@
           "holds": 256,
           "dhtRequestsPerIp": 50,
           "dhtStoresPerIp": 30,
-          "dhtEntries": 10000
+          "dhtEntries": 10000,
+          "closeWaitS": 2
         },
         "metadata": 1,
         "local": null,
@@ -195,7 +196,8 @@
           "holds": 256,
           "dhtRequestsPerIp": 50,
           "dhtStoresPerIp": 30,
-          "dhtEntries": 10000
+          "dhtEntries": 10000,
+          "closeWaitS": 2
         },
         "metadata": 0,
         "local": "admin.sock",
@@ -311,7 +313,8 @@
           "holds": 256,
           "dhtRequestsPerIp": 50,
           "dhtStoresPerIp": 30,
-          "dhtEntries": 10000
+          "dhtEntries": 10000,
+          "closeWaitS": 2
         },
         "metadata": 1,
         "local": null,
@@ -421,7 +424,8 @@
           "holds": 256,
           "dhtRequestsPerIp": 50,
           "dhtStoresPerIp": 30,
-          "dhtEntries": 10000
+          "dhtEntries": 10000,
+          "closeWaitS": 2
         },
         "metadata": 1,
         "local": null,
@@ -522,7 +526,8 @@
           "holds": 256,
           "dhtRequestsPerIp": 50,
           "dhtStoresPerIp": 30,
-          "dhtEntries": 10000
+          "dhtEntries": 10000,
+          "closeWaitS": 2
         },
         "metadata": 1,
         "local": null,
@@ -628,7 +633,8 @@
           "holds": 256,
           "dhtRequestsPerIp": 50,
           "dhtStoresPerIp": 30,
-          "dhtEntries": 10000
+          "dhtEntries": 10000,
+          "closeWaitS": 2
         },
         "metadata": 1,
         "local": null,
@@ -740,7 +746,8 @@
           "holds": 256,
           "dhtRequestsPerIp": 50,
           "dhtStoresPerIp": 30,
-          "dhtEntries": 10000
+          "dhtEntries": 10000,
+          "closeWaitS": 2
         },
         "metadata": 1,
         "local": null,
@@ -966,7 +973,8 @@
           "holds": 256,
           "dhtRequestsPerIp": 50,
           "dhtStoresPerIp": 30,
-          "dhtEntries": 10000
+          "dhtEntries": 10000,
+          "closeWaitS": 2
         },
         "metadata": 1,
         "local": null,
@@ -1209,7 +1217,8 @@
           "holds": 256,
           "dhtRequestsPerIp": 50,
           "dhtStoresPerIp": 30,
-          "dhtEntries": 10000
+          "dhtEntries": 10000,
+          "closeWaitS": 2
         },
         "metadata": 1,
         "local": null,
@@ -1315,7 +1324,8 @@
           "holds": 256,
           "dhtRequestsPerIp": 50,
           "dhtStoresPerIp": 30,
-          "dhtEntries": 10000
+          "dhtEntries": 10000,
+          "closeWaitS": 2
         },
         "metadata": 1,
         "local": null,
@@ -1643,7 +1653,8 @@
           "holds": 256,
           "dhtRequestsPerIp": 50,
           "dhtStoresPerIp": 30,
-          "dhtEntries": 10000
+          "dhtEntries": 10000,
+          "closeWaitS": 2
         },
         "metadata": 1,
         "local": null,
@@ -1759,7 +1770,8 @@
           "holds": 256,
           "dhtRequestsPerIp": 50,
           "dhtStoresPerIp": 30,
-          "dhtEntries": 10000
+          "dhtEntries": 10000,
+          "closeWaitS": 2
         },
         "metadata": 1,
         "local": null,
@@ -1870,7 +1882,8 @@
           "holds": 256,
           "dhtRequestsPerIp": 50,
           "dhtStoresPerIp": 30,
-          "dhtEntries": 10000
+          "dhtEntries": 10000,
+          "closeWaitS": 2
         },
         "metadata": 1,
         "local": null,
@@ -2091,6 +2104,149 @@
       ]
     },
     {
+      "name": "waiting for running calls when the node ends",
+      "input": {
+        "v": 1,
+        "seed": "node.seed",
+        "appKey": "my-network",
+        "limits": {
+          "closeWaitS": 60
+        }
+      },
+      "config": {
+        "v": 1,
+        "seed": "node.seed",
+        "appKey": "my-network",
+        "appKeyFile": null,
+        "profile": "pq",
+        "listen": [],
+        "announce": null,
+        "roots": [],
+        "mode": "closed",
+        "access": null,
+        "limits": {
+          "connections": 1024,
+          "connectionsPerPeer": 4,
+          "connectionsPerIp": 16,
+          "handshakes": 64,
+          "handshakeRate": 10,
+          "idleTimeoutS": 300,
+          "handlerTimeoutS": 300,
+          "inboundCalls": 64,
+          "bufferedBytes": 8388608,
+          "tokensPerPeer": 8,
+          "tokenSize": 4096,
+          "tokenBlocks": 8,
+          "datalogFacts": 1000,
+          "datalogIterations": 100,
+          "datalogTimeMs": 5,
+          "admissionS": 10,
+          "dials": 8,
+          "dialsPerIp": 10,
+          "keyFetchesPerIp": 10,
+          "holds": 256,
+          "dhtRequestsPerIp": 50,
+          "dhtStoresPerIp": 30,
+          "dhtEntries": 10000,
+          "closeWaitS": 60
+        },
+        "metadata": 1,
+        "local": null,
+        "adminRemote": false,
+        "trustGroupsFrom": null,
+        "mdns": {
+          "answer": false,
+          "ask": false
+        },
+        "connect": {
+          "pkarr": true,
+          "lookup": true,
+          "punch": true,
+          "keep": []
+        },
+        "peers": {},
+        "pkarr": [],
+        "dht": {
+          "on": false,
+          "mode": "auto",
+          "port": null,
+          "bootstrap": [],
+          "scope": "public",
+          "verify": false,
+          "paths": 1,
+          "perSubnet": 2
+        },
+        "mainline": {
+          "on": false,
+          "bootstrap": [
+            "router.bittorrent.com:6881",
+            "dht.transmissionbt.com:6881",
+            "dht.libtorrent.org:25401"
+          ],
+          "port": null
+        },
+        "log": {
+          "keepDays": 30,
+          "ipDays": 7,
+          "access": false
+        },
+        "load": false,
+        "nat": {
+          "observe": true,
+          "dialback": true,
+          "punch": true
+        },
+        "portMapping": false,
+        "relay": {
+          "serve": false,
+          "guests": false,
+          "use": []
+        },
+        "hw": null,
+        "invite": null,
+        "ws": {
+          "origins": [],
+          "trustedProxies": [],
+          "tls": null
+        },
+        "proxy": null
+      }
+    },
+    {
+      "name": "waiting for running calls too short",
+      "input": {
+        "v": 1,
+        "seed": "node.seed",
+        "appKey": "my-network",
+        "limits": {
+          "closeWaitS": 0
+        }
+      },
+      "issues": [
+        [
+          "limits.closeWaitS",
+          "range"
+        ]
+      ]
+    },
+    {
+      "name": "waiting for running calls too long",
+      "input": {
+        "v": 1,
+        "seed": "node.seed",
+        "appKey": "my-network",
+        "limits": {
+          "closeWaitS": 3601
+        }
+      },
+      "issues": [
+        [
+          "limits.closeWaitS",
+          "range"
+        ]
+      ]
+    },
+    {
       "name": "limits not an object",
       "input": {
         "v": 1,
@@ -2151,7 +2307,8 @@
           "holds": 256,
           "dhtRequestsPerIp": 50,
           "dhtStoresPerIp": 30,
-          "dhtEntries": 10000
+          "dhtEntries": 10000,
+          "closeWaitS": 2
         },
         "metadata": 1,
         "local": null,
@@ -2315,7 +2472,8 @@
           "holds": 256,
           "dhtRequestsPerIp": 50,
           "dhtStoresPerIp": 30,
-          "dhtEntries": 10000
+          "dhtEntries": 10000,
+          "closeWaitS": 2
         },
         "metadata": 1,
         "local": null,
@@ -2496,7 +2654,8 @@
           "holds": 256,
           "dhtRequestsPerIp": 50,
           "dhtStoresPerIp": 30,
-          "dhtEntries": 10000
+          "dhtEntries": 10000,
+          "closeWaitS": 2
         },
         "metadata": 1,
         "local": null,
@@ -2613,7 +2772,8 @@
           "holds": 256,
           "dhtRequestsPerIp": 50,
           "dhtStoresPerIp": 30,
-          "dhtEntries": 10000
+          "dhtEntries": 10000,
+          "closeWaitS": 2
         },
         "metadata": 1,
         "local": null,
@@ -2738,7 +2898,8 @@
           "holds": 256,
           "dhtRequestsPerIp": 50,
           "dhtStoresPerIp": 30,
-          "dhtEntries": 10000
+          "dhtEntries": 10000,
+          "closeWaitS": 2
         },
         "metadata": 1,
         "local": null,
@@ -2860,7 +3021,8 @@
           "holds": 256,
           "dhtRequestsPerIp": 50,
           "dhtStoresPerIp": 30,
-          "dhtEntries": 10000
+          "dhtEntries": 10000,
+          "closeWaitS": 2
         },
         "metadata": 1,
         "local": null,
@@ -2985,7 +3147,8 @@
           "holds": 256,
           "dhtRequestsPerIp": 50,
           "dhtStoresPerIp": 30,
-          "dhtEntries": 10000
+          "dhtEntries": 10000,
+          "closeWaitS": 2
         },
         "metadata": 1,
         "local": null,
@@ -3344,7 +3507,8 @@
           "holds": 256,
           "dhtRequestsPerIp": 50,
           "dhtStoresPerIp": 30,
-          "dhtEntries": 10000
+          "dhtEntries": 10000,
+          "closeWaitS": 2
         },
         "metadata": 1,
         "local": null,
@@ -3452,7 +3616,8 @@
           "holds": 256,
           "dhtRequestsPerIp": 50,
           "dhtStoresPerIp": 30,
-          "dhtEntries": 10000
+          "dhtEntries": 10000,
+          "closeWaitS": 2
         },
         "metadata": 1,
         "local": null,
@@ -3558,7 +3723,8 @@
           "holds": 256,
           "dhtRequestsPerIp": 50,
           "dhtStoresPerIp": 30,
-          "dhtEntries": 10000
+          "dhtEntries": 10000,
+          "closeWaitS": 2
         },
         "metadata": 1,
         "local": null,
@@ -3671,7 +3837,8 @@
           "holds": 256,
           "dhtRequestsPerIp": 50,
           "dhtStoresPerIp": 30,
-          "dhtEntries": 10000
+          "dhtEntries": 10000,
+          "closeWaitS": 2
         },
         "metadata": 1,
         "local": null,
@@ -3842,7 +4009,8 @@
           "holds": 256,
           "dhtRequestsPerIp": 50,
           "dhtStoresPerIp": 30,
-          "dhtEntries": 10000
+          "dhtEntries": 10000,
+          "closeWaitS": 2
         },
         "metadata": 1,
         "local": null,
@@ -3948,7 +4116,8 @@
           "holds": 256,
           "dhtRequestsPerIp": 50,
           "dhtStoresPerIp": 30,
-          "dhtEntries": 10000
+          "dhtEntries": 10000,
+          "closeWaitS": 2
         },
         "metadata": 1,
         "local": null,
@@ -4056,7 +4225,8 @@
           "holds": 256,
           "dhtRequestsPerIp": 50,
           "dhtStoresPerIp": 30,
-          "dhtEntries": 10000
+          "dhtEntries": 10000,
+          "closeWaitS": 2
         },
         "metadata": 1,
         "local": null,
@@ -4164,7 +4334,8 @@
           "holds": 256,
           "dhtRequestsPerIp": 50,
           "dhtStoresPerIp": 30,
-          "dhtEntries": 10000
+          "dhtEntries": 10000,
+          "closeWaitS": 2
         },
         "metadata": 1,
         "local": null,
@@ -4273,7 +4444,8 @@
           "holds": 256,
           "dhtRequestsPerIp": 50,
           "dhtStoresPerIp": 30,
-          "dhtEntries": 10000
+          "dhtEntries": 10000,
+          "closeWaitS": 2
         },
         "metadata": 1,
         "local": null,
@@ -4455,7 +4627,8 @@
           "holds": 256,
           "dhtRequestsPerIp": 50,
           "dhtStoresPerIp": 30,
-          "dhtEntries": 10000
+          "dhtEntries": 10000,
+          "closeWaitS": 2
         },
         "metadata": 2,
         "local": null,
@@ -4561,7 +4734,8 @@
           "holds": 256,
           "dhtRequestsPerIp": 50,
           "dhtStoresPerIp": 30,
-          "dhtEntries": 10000
+          "dhtEntries": 10000,
+          "closeWaitS": 2
         },
         "metadata": 1,
         "local": null,
@@ -4682,7 +4856,8 @@
           "holds": 256,
           "dhtRequestsPerIp": 50,
           "dhtStoresPerIp": 30,
-          "dhtEntries": 10000
+          "dhtEntries": 10000,
+          "closeWaitS": 2
         },
         "metadata": 1,
         "local": null,
@@ -4783,7 +4958,8 @@
           "holds": 256,
           "dhtRequestsPerIp": 50,
           "dhtStoresPerIp": 30,
-          "dhtEntries": 10000
+          "dhtEntries": 10000,
+          "closeWaitS": 2
         },
         "metadata": 1,
         "local": null,
@@ -4891,7 +5067,8 @@
           "holds": 256,
           "dhtRequestsPerIp": 50,
           "dhtStoresPerIp": 30,
-          "dhtEntries": 10000
+          "dhtEntries": 10000,
+          "closeWaitS": 2
         },
         "metadata": 1,
         "local": null,
@@ -5000,7 +5177,8 @@
           "holds": 256,
           "dhtRequestsPerIp": 50,
           "dhtStoresPerIp": 30,
-          "dhtEntries": 10000
+          "dhtEntries": 10000,
+          "closeWaitS": 2
         },
         "metadata": 1,
         "local": null,
@@ -5143,7 +5321,8 @@
           "holds": 256,
           "dhtRequestsPerIp": 50,
           "dhtStoresPerIp": 30,
-          "dhtEntries": 10000
+          "dhtEntries": 10000,
+          "closeWaitS": 2
         },
         "metadata": 1,
         "local": null,
@@ -5284,7 +5463,8 @@
           "holds": 256,
           "dhtRequestsPerIp": 50,
           "dhtStoresPerIp": 30,
-          "dhtEntries": 10000
+          "dhtEntries": 10000,
+          "closeWaitS": 2
         },
         "metadata": 2,
         "local": null,
@@ -5395,7 +5575,8 @@
           "holds": 256,
           "dhtRequestsPerIp": 50,
           "dhtStoresPerIp": 30,
-          "dhtEntries": 10000
+          "dhtEntries": 10000,
+          "closeWaitS": 2
         },
         "metadata": 1,
         "local": null,
@@ -5506,7 +5687,8 @@
           "holds": 256,
           "dhtRequestsPerIp": 50,
           "dhtStoresPerIp": 30,
-          "dhtEntries": 10000
+          "dhtEntries": 10000,
+          "closeWaitS": 2
         },
         "metadata": 1,
         "local": null,
@@ -5631,7 +5813,8 @@
           "holds": 256,
           "dhtRequestsPerIp": 50,
           "dhtStoresPerIp": 30,
-          "dhtEntries": 10000
+          "dhtEntries": 10000,
+          "closeWaitS": 2
         },
         "metadata": 1,
         "local": null,
@@ -5883,7 +6066,8 @@
           "holds": 256,
           "dhtRequestsPerIp": 50,
           "dhtStoresPerIp": 30,
-          "dhtEntries": 10000
+          "dhtEntries": 10000,
+          "closeWaitS": 2
         },
         "metadata": 1,
         "local": null,
@@ -6029,7 +6213,8 @@
           "holds": 256,
           "dhtRequestsPerIp": 50,
           "dhtStoresPerIp": 30,
-          "dhtEntries": 10000
+          "dhtEntries": 10000,
+          "closeWaitS": 2
         },
         "metadata": 1,
         "local": null,
@@ -6138,7 +6323,8 @@
           "holds": 256,
           "dhtRequestsPerIp": 50,
           "dhtStoresPerIp": 30,
-          "dhtEntries": 10000
+          "dhtEntries": 10000,
+          "closeWaitS": 2
         },
         "metadata": 1,
         "local": null,
@@ -6352,7 +6538,8 @@
           "holds": 256,
           "dhtRequestsPerIp": 50,
           "dhtStoresPerIp": 30,
-          "dhtEntries": 10000
+          "dhtEntries": 10000,
+          "closeWaitS": 2
         },
         "metadata": 1,
         "local": null,
@@ -6463,7 +6650,8 @@
           "holds": 256,
           "dhtRequestsPerIp": 50,
           "dhtStoresPerIp": 30,
-          "dhtEntries": 10000
+          "dhtEntries": 10000,
+          "closeWaitS": 2
         },
         "metadata": 1,
         "local": null,
@@ -6567,7 +6755,8 @@
           "holds": 256,
           "dhtRequestsPerIp": 50,
           "dhtStoresPerIp": 30,
-          "dhtEntries": 10000
+          "dhtEntries": 10000,
+          "closeWaitS": 2
         },
         "metadata": 1,
         "local": null,
@@ -6822,7 +7011,8 @@
           "holds": 256,
           "dhtRequestsPerIp": 50,
           "dhtStoresPerIp": 30,
-          "dhtEntries": 10000
+          "dhtEntries": 10000,
+          "closeWaitS": 2
         },
         "metadata": 1,
         "local": null,
@@ -6995,7 +7185,8 @@
           "holds": 0,
           "dhtRequestsPerIp": 50,
           "dhtStoresPerIp": 30,
-          "dhtEntries": 10000
+          "dhtEntries": 10000,
+          "closeWaitS": 2
         },
         "metadata": 1,
         "local": null,
@@ -7120,7 +7311,8 @@
           "holds": 65536,
           "dhtRequestsPerIp": 50,
           "dhtStoresPerIp": 30,
-          "dhtEntries": 10000
+          "dhtEntries": 10000,
+          "closeWaitS": 2
         },
         "metadata": 1,
         "local": null,
@@ -7264,7 +7456,8 @@
           "holds": 256,
           "dhtRequestsPerIp": 1,
           "dhtStoresPerIp": 10000,
-          "dhtEntries": 0
+          "dhtEntries": 0,
+          "closeWaitS": 2
         },
         "metadata": 1,
         "local": null,
@@ -7374,7 +7567,8 @@
           "holds": 256,
           "dhtRequestsPerIp": 10000,
           "dhtStoresPerIp": 1,
-          "dhtEntries": 1000000
+          "dhtEntries": 1000000,
+          "closeWaitS": 2
         },
         "metadata": 1,
         "local": null,
@@ -7658,7 +7852,8 @@
           "holds": 256,
           "dhtRequestsPerIp": 50,
           "dhtStoresPerIp": 30,
-          "dhtEntries": 10000
+          "dhtEntries": 10000,
+          "closeWaitS": 2
         },
         "metadata": 2,
         "local": null,
@@ -7764,7 +7959,8 @@
           "holds": 256,
           "dhtRequestsPerIp": 50,
           "dhtStoresPerIp": 30,
-          "dhtEntries": 10000
+          "dhtEntries": 10000,
+          "closeWaitS": 2
         },
         "metadata": 1,
         "local": null,
@@ -7870,7 +8066,8 @@
           "holds": 256,
           "dhtRequestsPerIp": 50,
           "dhtStoresPerIp": 30,
-          "dhtEntries": 10000
+          "dhtEntries": 10000,
+          "closeWaitS": 2
         },
         "metadata": 1,
         "local": null,
@@ -7976,7 +8173,8 @@
           "holds": 256,
           "dhtRequestsPerIp": 50,
           "dhtStoresPerIp": 30,
-          "dhtEntries": 10000
+          "dhtEntries": 10000,
+          "closeWaitS": 2
         },
         "metadata": 1,
         "local": null,
@@ -8094,7 +8292,8 @@
           "holds": 256,
           "dhtRequestsPerIp": 50,
           "dhtStoresPerIp": 30,
-          "dhtEntries": 10000
+          "dhtEntries": 10000,
+          "closeWaitS": 2
         },
         "metadata": 1,
         "local": null,
@@ -8210,7 +8409,8 @@
           "holds": 256,
           "dhtRequestsPerIp": 50,
           "dhtStoresPerIp": 30,
-          "dhtEntries": 10000
+          "dhtEntries": 10000,
+          "closeWaitS": 2
         },
         "metadata": 1,
         "local": null,
@@ -8319,7 +8519,8 @@
           "holds": 256,
           "dhtRequestsPerIp": 50,
           "dhtStoresPerIp": 30,
-          "dhtEntries": 10000
+          "dhtEntries": 10000,
+          "closeWaitS": 2
         },
         "metadata": 1,
         "local": null,
@@ -8444,7 +8645,8 @@
           "holds": 256,
           "dhtRequestsPerIp": 50,
           "dhtStoresPerIp": 30,
-          "dhtEntries": 10000
+          "dhtEntries": 10000,
+          "closeWaitS": 2
         },
         "metadata": 1,
         "local": null,
@@ -8568,7 +8770,8 @@
           "holds": 256,
           "dhtRequestsPerIp": 50,
           "dhtStoresPerIp": 30,
-          "dhtEntries": 10000
+          "dhtEntries": 10000,
+          "closeWaitS": 2
         },
         "metadata": 2,
         "local": null,
@@ -9037,7 +9240,8 @@
           "holds": 256,
           "dhtRequestsPerIp": 50,
           "dhtStoresPerIp": 30,
-          "dhtEntries": 10000
+          "dhtEntries": 10000,
+          "closeWaitS": 2
         },
         "metadata": 1,
         "local": null,
@@ -9143,7 +9347,8 @@
           "holds": 256,
           "dhtRequestsPerIp": 50,
           "dhtStoresPerIp": 30,
-          "dhtEntries": 10000
+          "dhtEntries": 10000,
+          "closeWaitS": 2
         },
         "metadata": 1,
         "local": null,
@@ -9249,7 +9454,8 @@
           "holds": 256,
           "dhtRequestsPerIp": 50,
           "dhtStoresPerIp": 30,
-          "dhtEntries": 10000
+          "dhtEntries": 10000,
+          "closeWaitS": 2
         },
         "metadata": 1,
         "local": null,
@@ -9362,7 +9568,8 @@
           "holds": 256,
           "dhtRequestsPerIp": 50,
           "dhtStoresPerIp": 30,
-          "dhtEntries": 10000
+          "dhtEntries": 10000,
+          "closeWaitS": 2
         },
         "metadata": 1,
         "local": null,
@@ -9471,7 +9678,8 @@
           "holds": 256,
           "dhtRequestsPerIp": 50,
           "dhtStoresPerIp": 30,
-          "dhtEntries": 10000
+          "dhtEntries": 10000,
+          "closeWaitS": 2
         },
         "metadata": 1,
         "local": null,
@@ -9584,7 +9792,8 @@
           "holds": 256,
           "dhtRequestsPerIp": 50,
           "dhtStoresPerIp": 30,
-          "dhtEntries": 10000
+          "dhtEntries": 10000,
+          "closeWaitS": 2
         },
         "metadata": 1,
         "local": null,
@@ -9726,7 +9935,8 @@
           "holds": 256,
           "dhtRequestsPerIp": 50,
           "dhtStoresPerIp": 30,
-          "dhtEntries": 10000
+          "dhtEntries": 10000,
+          "closeWaitS": 2
         },
         "metadata": 1,
         "local": null,
@@ -9835,7 +10045,8 @@
           "holds": 256,
           "dhtRequestsPerIp": 50,
           "dhtStoresPerIp": 30,
-          "dhtEntries": 10000
+          "dhtEntries": 10000,
+          "closeWaitS": 2
         },
         "metadata": 2,
         "local": null,
@@ -10223,7 +10434,8 @@
           "holds": 256,
           "dhtRequestsPerIp": 50,
           "dhtStoresPerIp": 30,
-          "dhtEntries": 10000
+          "dhtEntries": 10000,
+          "closeWaitS": 2
         },
         "metadata": 1,
         "local": null,
@@ -10332,7 +10544,8 @@
           "holds": 256,
           "dhtRequestsPerIp": 50,
           "dhtStoresPerIp": 30,
-          "dhtEntries": 10000
+          "dhtEntries": 10000,
+          "closeWaitS": 2
         },
         "metadata": 1,
         "local": null,
@@ -10441,7 +10654,8 @@
           "holds": 256,
           "dhtRequestsPerIp": 50,
           "dhtStoresPerIp": 30,
-          "dhtEntries": 10000
+          "dhtEntries": 10000,
+          "closeWaitS": 2
         },
         "metadata": 1,
         "local": null,
@@ -10550,7 +10764,8 @@
           "holds": 256,
           "dhtRequestsPerIp": 50,
           "dhtStoresPerIp": 30,
-          "dhtEntries": 10000
+          "dhtEntries": 10000,
+          "closeWaitS": 2
         },
         "metadata": 1,
         "local": null,
@@ -10658,7 +10873,8 @@
           "holds": 256,
           "dhtRequestsPerIp": 50,
           "dhtStoresPerIp": 30,
-          "dhtEntries": 10000
+          "dhtEntries": 10000,
+          "closeWaitS": 2
         },
         "metadata": 1,
         "local": null,
@@ -10766,7 +10982,8 @@
           "holds": 256,
           "dhtRequestsPerIp": 50,
           "dhtStoresPerIp": 30,
-          "dhtEntries": 10000
+          "dhtEntries": 10000,
+          "closeWaitS": 2
         },
         "metadata": 1,
         "local": null,
@@ -10874,7 +11091,8 @@
           "holds": 256,
           "dhtRequestsPerIp": 50,
           "dhtStoresPerIp": 30,
-          "dhtEntries": 10000
+          "dhtEntries": 10000,
+          "closeWaitS": 2
         },
         "metadata": 1,
         "local": null,
@@ -11017,7 +11235,8 @@
           "holds": 256,
           "dhtRequestsPerIp": 50,
           "dhtStoresPerIp": 30,
-          "dhtEntries": 10000
+          "dhtEntries": 10000,
+          "closeWaitS": 2
         },
         "metadata": 1,
         "local": null,
@@ -11127,7 +11346,8 @@
           "holds": 256,
           "dhtRequestsPerIp": 50,
           "dhtStoresPerIp": 30,
-          "dhtEntries": 10000
+          "dhtEntries": 10000,
+          "closeWaitS": 2
         },
         "metadata": 1,
         "local": null,
@@ -11467,7 +11687,8 @@
           "holds": 256,
           "dhtRequestsPerIp": 50,
           "dhtStoresPerIp": 30,
-          "dhtEntries": 10000
+          "dhtEntries": 10000,
+          "closeWaitS": 2
         },
         "metadata": 0,
         "local": null,
@@ -11618,7 +11839,8 @@
           "holds": 256,
           "dhtRequestsPerIp": 50,
           "dhtStoresPerIp": 30,
-          "dhtEntries": 10000
+          "dhtEntries": 10000,
+          "closeWaitS": 2
         },
         "metadata": 1,
         "local": false,
@@ -11724,7 +11946,8 @@
           "holds": 256,
           "dhtRequestsPerIp": 50,
           "dhtStoresPerIp": 30,
-          "dhtEntries": 10000
+          "dhtEntries": 10000,
+          "closeWaitS": 2
         },
         "metadata": 1,
         "local": null,
@@ -11896,7 +12119,8 @@
           "holds": 256,
           "dhtRequestsPerIp": 50,
           "dhtStoresPerIp": 30,
-          "dhtEntries": 10000
+          "dhtEntries": 10000,
+          "closeWaitS": 2
         },
         "metadata": 1,
         "local": null,
@@ -12023,7 +12247,8 @@
           "holds": 256,
           "dhtRequestsPerIp": 50,
           "dhtStoresPerIp": 30,
-          "dhtEntries": 10000
+          "dhtEntries": 10000,
+          "closeWaitS": 2
         },
         "metadata": 1,
         "local": null,
@@ -12144,7 +12369,8 @@
           "holds": 256,
           "dhtRequestsPerIp": 50,
           "dhtStoresPerIp": 30,
-          "dhtEntries": 10000
+          "dhtEntries": 10000,
+          "closeWaitS": 2
         },
         "metadata": 1,
         "local": null,
@@ -12267,7 +12493,8 @@
           "holds": 256,
           "dhtRequestsPerIp": 50,
           "dhtStoresPerIp": 30,
-          "dhtEntries": 10000
+          "dhtEntries": 10000,
+          "closeWaitS": 2
         },
         "metadata": 1,
         "local": null,
@@ -12377,7 +12604,8 @@
           "holds": 256,
           "dhtRequestsPerIp": 50,
           "dhtStoresPerIp": 30,
-          "dhtEntries": 10000
+          "dhtEntries": 10000,
+          "closeWaitS": 2
         },
         "metadata": 1,
         "local": null,
@@ -12522,7 +12750,8 @@
           "holds": 256,
           "dhtRequestsPerIp": 50,
           "dhtStoresPerIp": 30,
-          "dhtEntries": 10000
+          "dhtEntries": 10000,
+          "closeWaitS": 2
         },
         "metadata": 1,
         "local": null,
@@ -12645,7 +12874,8 @@
           "holds": 256,
           "dhtRequestsPerIp": 50,
           "dhtStoresPerIp": 30,
-          "dhtEntries": 10000
+          "dhtEntries": 10000,
+          "closeWaitS": 2
         },
         "metadata": 1,
         "local": null,
@@ -12772,7 +13002,8 @@
           "holds": 256,
           "dhtRequestsPerIp": 50,
           "dhtStoresPerIp": 30,
-          "dhtEntries": 10000
+          "dhtEntries": 10000,
+          "closeWaitS": 2
         },
         "metadata": 1,
         "local": null,
@@ -12880,7 +13111,8 @@
           "holds": 256,
           "dhtRequestsPerIp": 50,
           "dhtStoresPerIp": 30,
-          "dhtEntries": 10000
+          "dhtEntries": 10000,
+          "closeWaitS": 2
         },
         "metadata": 1,
         "local": null,
@@ -13027,7 +13259,8 @@
           "holds": 256,
           "dhtRequestsPerIp": 50,
           "dhtStoresPerIp": 30,
-          "dhtEntries": 10000
+          "dhtEntries": 10000,
+          "closeWaitS": 2
         },
         "metadata": 1,
         "local": null,
@@ -13349,7 +13582,8 @@
           "holds": 256,
           "dhtRequestsPerIp": 50,
           "dhtStoresPerIp": 30,
-          "dhtEntries": 10000
+          "dhtEntries": 10000,
+          "closeWaitS": 2
         },
         "metadata": 1,
         "local": null,
@@ -13535,7 +13769,8 @@
           "holds": 256,
           "dhtRequestsPerIp": 50,
           "dhtStoresPerIp": 30,
-          "dhtEntries": 10000
+          "dhtEntries": 10000,
+          "closeWaitS": 2
         },
         "metadata": 1,
         "local": null,
@@ -13658,7 +13893,8 @@
           "holds": 256,
           "dhtRequestsPerIp": 50,
           "dhtStoresPerIp": 30,
-          "dhtEntries": 10000
+          "dhtEntries": 10000,
+          "closeWaitS": 2
         },
         "metadata": 1,
         "local": null,
@@ -13766,7 +14002,8 @@
           "holds": 256,
           "dhtRequestsPerIp": 50,
           "dhtStoresPerIp": 30,
-          "dhtEntries": 10000
+          "dhtEntries": 10000,
+          "closeWaitS": 2
         },
         "metadata": 1,
         "local": null,
@@ -13872,7 +14109,8 @@
           "holds": 256,
           "dhtRequestsPerIp": 50,
           "dhtStoresPerIp": 30,
-          "dhtEntries": 10000
+          "dhtEntries": 10000,
+          "closeWaitS": 2
         },
         "metadata": 1,
         "local": null,
@@ -14369,7 +14607,8 @@
           "holds": 256,
           "dhtRequestsPerIp": 50,
           "dhtStoresPerIp": 30,
-          "dhtEntries": 10000
+          "dhtEntries": 10000,
+          "closeWaitS": 2
         },
         "metadata": 1,
         "local": null,
@@ -14475,7 +14714,8 @@
           "holds": 256,
           "dhtRequestsPerIp": 50,
           "dhtStoresPerIp": 30,
-          "dhtEntries": 10000
+          "dhtEntries": 10000,
+          "closeWaitS": 2
         },
         "metadata": 1,
         "local": null,
@@ -14581,7 +14821,8 @@
           "holds": 256,
           "dhtRequestsPerIp": 50,
           "dhtStoresPerIp": 30,
-          "dhtEntries": 10000
+          "dhtEntries": 10000,
+          "closeWaitS": 2
         },
         "metadata": 1,
         "local": null,
@@ -14687,7 +14928,8 @@
           "holds": 256,
           "dhtRequestsPerIp": 50,
           "dhtStoresPerIp": 30,
-          "dhtEntries": 10000
+          "dhtEntries": 10000,
+          "closeWaitS": 2
         },
         "metadata": 1,
         "local": null,
@@ -14873,7 +15115,8 @@
           "holds": 256,
           "dhtRequestsPerIp": 50,
           "dhtStoresPerIp": 30,
-          "dhtEntries": 10000
+          "dhtEntries": 10000,
+          "closeWaitS": 2
         },
         "metadata": 1,
         "local": null,

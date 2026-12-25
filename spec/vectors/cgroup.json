@@ -1,0 +1,32 @@
+{
+	"about": "Limits of a container for node.load.* (SPEC 12.5): files below /sys/fs/cgroup and what a node reads from them (read), and the free CPU in percent from two such measurements (cpu)",
+	"read": [
+		{"name": "container with limits", "self": "0::/\n", "files": {"cpu.max": "50000 100000\n", "cpu.stat": "usage_usec 1500000\nuser_usec 1000000\nsystem_usec 500000\n", "memory.max": "268435456\n", "memory.current": "100000000\n", "memory.stat": "anon 60000000\nfile 40000000\ninactive_file 20000000\nactive_file 20000000\n"}, "cpu": [[0.5, 1500000]], "ram": 188435456},
+		{"name": "container without limits", "self": "0::/\n", "files": {"cpu.max": "max 100000\n", "cpu.stat": "usage_usec 1500000\n", "memory.max": "max\n", "memory.current": "100000000\n", "memory.stat": "inactive_file 20000000\n"}, "cpu": [], "ram": null},
+		{"name": "only a CPU limit", "self": "0::/\n", "files": {"cpu.max": "200000 100000\n", "cpu.stat": "usage_usec 7\n", "memory.max": "max\n", "memory.current": "1\n"}, "cpu": [[2, 7]], "ram": null},
+		{"name": "only a RAM limit", "self": "0::/\n", "files": {"cpu.max": "max 100000\n", "memory.max": "1073741824\n", "memory.current": "1000\n", "memory.stat": "inactive_file 0\n"}, "cpu": [], "ram": 1073740824},
+		{"name": "the machine itself: the top group has no limits", "self": "0::/user.slice/session.scope\n", "files": {"cpu.stat": "usage_usec 9\n", "memory.stat": "inactive_file 5\n", "user.slice/cpu.max": "max 100000\n", "user.slice/memory.max": "max\n", "user.slice/session.scope/cpu.max": "max 100000\n"}, "cpu": [], "ram": null},
+		{"name": "limits of the groups above count too, own group first", "self": "0::/pod/app\n", "files": {"pod/cpu.max": "100000 100000\n", "pod/cpu.stat": "usage_usec 30\n", "pod/memory.max": "1000\n", "pod/memory.current": "900\n", "pod/app/cpu.max": "300000 100000\n", "pod/app/cpu.stat": "usage_usec 20\n", "pod/app/memory.max": "5000\n", "pod/app/memory.current": "100\n"}, "cpu": [[3, 20], [1, 30]], "ram": 100},
+		{"name": "the path is one of the machine that is not visible here", "self": "0::/kubepods.slice/pod1/abc\n", "files": {"cpu.max": "50000 100000\n", "cpu.stat": "usage_usec 4\n", "memory.max": "1000\n", "memory.current": "400\n"}, "cpu": [[0.5, 4]], "ram": 600},
+		{"name": "a path that leaves the folder counts as the top one", "self": "0::/../other\n", "files": {"cpu.max": "50000 100000\n", "cpu.stat": "usage_usec 4\n"}, "cpu": [[0.5, 4]], "ram": null},
+		{"name": "cgroup v1 next to an empty v2: the line 0:: counts", "self": "4:memory:/docker/abc\n1:cpu:/docker/abc\n0::/\n", "files": {"memory/docker/abc/memory.limit_in_bytes": "1000\n"}, "cpu": [], "ram": null},
+		{"name": "cgroup v1 only: not read", "self": "4:memory:/\n1:cpu:/\n", "files": {"cpu.max": "50000 100000\n", "cpu.stat": "usage_usec 4\n"}, "cpu": [], "ram": null},
+		{"name": "more used than allowed", "self": "0::/\n", "files": {"memory.max": "1000\n", "memory.current": "1500\n", "memory.stat": "inactive_file 100\n"}, "cpu": [], "ram": 0},
+		{"name": "more cache than used", "self": "0::/\n", "files": {"memory.max": "1000\n", "memory.current": "100\n", "memory.stat": "inactive_file 300\n"}, "cpu": [], "ram": 1000},
+		{"name": "unreadable values are no limit", "self": "0::/\n", "files": {"cpu.max": "-1 100000\n", "cpu.stat": "usage_usec 4\n", "memory.max": "1e9\n", "memory.current": "100\n"}, "cpu": [], "ram": null},
+		{"name": "a period of 0 and a missing usage are no limit", "self": "0::/pod\n", "files": {"cpu.max": "50000 0\n", "cpu.stat": "usage_usec 4\n", "pod/cpu.max": "50000 100000\n"}, "cpu": [], "ram": null},
+		{"name": "nothing there", "self": "", "files": {}, "cpu": [], "ram": null}
+	],
+	"cpu": [
+		{"name": "without a limit the machine counts", "idle": 0.75, "cores": 8, "secs": 1, "before": [], "after": [], "free": 70},
+		{"name": "half a core allowed, a quarter used", "idle": 0.9, "cores": 8, "secs": 1, "before": [[0.5, 1000000]], "after": [[0.5, 1250000]], "free": 50},
+		{"name": "nothing used", "idle": 0.9, "cores": 8, "secs": 2, "before": [[0.5, 5]], "after": [[0.5, 5]], "free": 100},
+		{"name": "the limit is used up while the machine is idle", "idle": 0.95, "cores": 16, "secs": 2, "before": [[1, 0]], "after": [[1, 2000000]], "free": 0},
+		{"name": "more used than allowed (burst)", "idle": 0.95, "cores": 16, "secs": 1, "before": [[1, 0]], "after": [[1, 1200000]], "free": 0},
+		{"name": "the machine has less left than the limit allows", "idle": 0.05, "cores": 4, "secs": 1, "before": [[1, 0]], "after": [[1, 100000]], "free": 20},
+		{"name": "a limit above the number of cores", "idle": 0.5, "cores": 4, "secs": 1, "before": [[16, 0]], "after": [[16, 1000000]], "free": 50},
+		{"name": "the tightest of two limits", "idle": 0.9, "cores": 8, "secs": 1, "before": [[3, 0], [1, 0]], "after": [[3, 300000], [1, 600000]], "free": 40},
+		{"name": "a limit that has just come: not measured yet", "idle": 0.75, "cores": 8, "secs": 1, "before": [], "after": [[0.5, 1000000]], "free": 70},
+		{"name": "rounded down to 10", "idle": 0.99, "cores": 8, "secs": 1, "before": [[1, 0]], "after": [[1, 110000]], "free": 80}
+	]
+}

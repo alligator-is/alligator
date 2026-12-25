@@ -164,7 +164,7 @@ func TestNetChangeEndsWaitingTimes(t *testing.T) {
 	if dials.Load() != 2 {
 		t.Fatal("not dialed again at once:", dials.Load())
 	}
-	managerClose(mgr)
+	managerClose(mgr, CloseNodeWait)
 }
 
 // netTest is an injected list of interfaces and what OnNetChange reported.

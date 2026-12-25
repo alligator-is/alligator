@@ -370,6 +370,7 @@ export const DE: Record<string, string> = {
 	"config.limit.dhtRequestsPerIp": "Anfragen pro IP und Sekunde",
 	"config.limit.dhtStoresPerIp": "Neue Einträge pro IP und Minute",
 	"config.limit.dhtEntries": "Einträge für andere speichern",
+	"config.limit.closeWaitS": "Beim Beenden auf Aufrufe warten",
 	"config.log.hint": "Der Knoten schreibt auf, was er abgelehnt hat, dazu Fehler und Einladungen. Peer-IDs stehen darin nur als Pseudonym.",
 	"config.log.keepDays": "Einträge aufbewahren",
 	"config.log.ipDays": "Ganze IP-Adressen aufbewahren",

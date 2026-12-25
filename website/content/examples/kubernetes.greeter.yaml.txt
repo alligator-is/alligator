@@ -10,14 +10,24 @@ spec:
     metadata:
       labels: { app: greeter }
     spec:
+      # More than preStop and closeWaitS in node.json together.
+      terminationGracePeriodSeconds: 45
       securityContext: { runAsUser: 1000, runAsGroup: 1000, fsGroup: 1000 }
       # The node writes into its folder, but a secret is read-only: copy it first.
       initContainers:
         - name: settings
           image: greeter:1
-          command: ["sh", "-c", "cp /settings/* /node/ && chmod 600 /node/node.seed"]
+          command:
+            - sh
+            - -ec
+            - |
+              cp /settings/* /node/
+              chmod 600 /node/node.seed
+              mkdir -p /node/revocations
+              if [ -n "$(ls /revocations)" ]; then cp /revocations/* /node/revocations/; fi
           volumeMounts:
             - { name: settings, mountPath: /settings }
+            - { name: revocations, mountPath: /revocations }
             - { name: node, mountPath: /node }
       containers:
         - name: greeter
@@ -38,6 +48,9 @@ spec:
       volumes:
         - name: settings
           secret: { secretName: greeter }
+        # Without this secret no instance starts: better than one that knows no revocations.
+        - name: revocations
+          secret: { secretName: greeter-revocations }
         - name: node
           emptyDir: {}
 ---

@@ -87,7 +87,7 @@ func keepTick(m *manager, k *kept) {
 	_, dialing := p.dialing[key]
 	best := preferred(p, p.conns[key])
 	p.mu.Unlock()
-	if closed || m.keep[k.peer] != k {
+	if closed || m.ending.Load() || m.keep[k.peer] != k {
 		return
 	}
 	if best != nil {

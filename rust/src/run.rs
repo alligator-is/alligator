@@ -20,7 +20,7 @@ use crate::admin_write::{ADMIN_WRITE_IDS, admin_write_methods};
 use crate::config::load_node_config_with;
 use crate::connmgr::{
     ConnectError, ConnectOptions, Manager, ManagerOptions, manager_add, manager_close,
-    manager_close_wait, manager_set_dial, new_manager,
+    manager_close_wait, manager_drain, manager_say_goaway, manager_set_dial, new_manager,
 };
 use crate::connmgr_keep::{keep_admin, manager_keep_all};
 use crate::hello::Hello;
@@ -30,6 +30,7 @@ use crate::local::{config_local_path, local_fault, serve_local};
 use crate::lookup::announce;
 use crate::mdns::{MdnsResponder, MdnsServeOptions, close_mdns, local_ips, net_key, serve_mdns};
 use crate::node::{node_from_config, node_rpc_config};
+use crate::pool::pool_all;
 use crate::privacy::{ADMIN_PRIVACY_IDS, admin_privacy_methods};
 use crate::rpc::{HandlerErrorHook, RpcConfig, RpcConn, ServiceMethod, create_service_with};
 use crate::transport::AcceptOptions;
@@ -123,6 +124,10 @@ pub struct RunningNode {
     dht: Option<Arc<crate::dht_run::DhtRun>>,
     pub(crate) mainline: Option<Arc<crate::mainline_node::NodeMainline>>,
     mgr: Arc<Manager>,
+    /// `limits.closeWaitS`
+    close_wait: std::time::Duration,
+    /// waits for running calls after `close_node`, then closes the connections
+    closing: Mutex<Option<JoinHandle<()>>>,
     /// `peers` in node.json (11.4), for `named_peer`
     pub(crate) names: std::collections::BTreeMap<String, PeerId>,
     punch: Option<Arc<crate::punch::PunchCtx>>,
@@ -644,6 +649,10 @@ pub async fn run_node(path: &Path, opts: RunOptions) -> Result<RunningNode, Stri
         dht: None,
         mainline: None,
         mgr: mgr.clone(),
+        close_wait: std::time::Duration::from_secs(
+            crate::config::limit(&c.limits, "closeWaitS") as u64
+        ),
+        closing: Mutex::default(),
         names: crate::peers::peer_names(&c.peers),
         punch: punch.clone(),
         parts: None,
@@ -943,13 +952,10 @@ pub fn node_reach(n: &RunningNode) -> &'static str {
     })
 }
 
-/// Stops listening and discovery and closes all open connections gently: `$goaway`, open
-/// calls have up to `CLOSE_NODE_WAIT` (PLANUNG VM12). Returns at once; `stop_node` waits.
+/// Stops listening and closes all open connections: running calls of the application may
+/// finish, at most `limits.closeWaitS`, and meanwhile their handlers may still call other nodes
+/// (SPEC 6.6, PLANUNG KP3). Returns at once; `stop_node` waits.
 pub fn close_node(n: &RunningNode) {
-    close_node_conns(n);
-}
-
-fn close_node_conns(n: &RunningNode) -> Vec<RpcConn> {
     if let Some(w) = &n.net {
         crate::netchange::stop_net_watch(w);
     }
@@ -959,19 +965,43 @@ fn close_node_conns(n: &RunningNode) -> Vec<RpcConn> {
     if let Some(m) = &n.mdns {
         close_mdns(m);
     }
-    if let Some(d) = &n.dht {
-        crate::dht_run::close_dht_run(d);
+    let mut closing = n.closing.lock().unwrap();
+    if closing.as_ref().is_some_and(|t| !t.is_finished()) {
+        return;
     }
-    if let Some(m) = &n.mainline {
-        crate::mainline_run::close_mainline_run(&m.run);
+    let (mgr, dht, mainline) = (n.mgr.clone(), n.dht.clone(), n.mainline.clone());
+    // only then: until here the handlers may still look for other nodes
+    let end = move |wait| {
+        if let Some(d) = &dht {
+            crate::dht_run::close_dht_run(d);
+        }
+        if let Some(m) = &mainline {
+            crate::mainline_run::close_mainline_run(&m.run);
+        }
+        manager_close(&mgr, wait);
+    };
+    match tokio::runtime::Handle::try_current() {
+        Ok(rt) if manager_say_goaway(&n.mgr) => {
+            let until = tokio::time::Instant::now() + n.close_wait;
+            let mgr = n.mgr.clone();
+            *closing = Some(rt.spawn(async move {
+                manager_drain(&mgr, until).await;
+                end(until.saturating_duration_since(tokio::time::Instant::now()));
+            }));
+        }
+        _ => end(n.close_wait),
     }
-    manager_close(&n.mgr)
 }
 
 /// Like `close_node`, waits until the connections are closed and the ports free, then deletes the
 /// forwardings of `"portMapping"` at the router (D7).
 pub async fn stop_node(n: &RunningNode) {
-    manager_close_wait(close_node_conns(n)).await;
+    close_node(n);
+    let closing = n.closing.lock().unwrap().take();
+    if let Some(t) = closing {
+        let _ = t.await;
+    }
+    manager_close_wait(pool_all(&n.mgr.pool)).await;
     // ended tasks let go of their sockets a moment later (ML14)
     let ended = || {
         n.tasks.iter().all(|t| t.is_finished())

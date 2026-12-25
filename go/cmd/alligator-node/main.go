@@ -71,6 +71,7 @@ func main() {
 	stop := make(chan os.Signal, 1)
 	signal.Notify(stop, os.Interrupt, syscall.SIGTERM)
 	<-stop
+	signal.Stop(stop) // a second one ends at once
 	alligator.CloseNode(n)
 	os.Exit(0)
 }

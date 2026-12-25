@@ -652,7 +652,7 @@ export const de: Dict = {
 				steps: [
 					{
 						title: "Die Grenzen pro IP erhöhen",
-						text: "Ein Knoten begrenzt, wie viel von einer einzelnen IP-Adresse kommt. Hinter Kubernetes sieht er oft alle Aufrufer unter derselben Adresse und würde nach wenigen Aufrufen dichtmachen. Ergänze deshalb `limits`; die Werte sind ein Anfang, passe sie an deine Last an.",
+						text: "Ein Knoten begrenzt, wie viel von einer einzelnen IP-Adresse kommt. Hinter Kubernetes sieht er oft alle Aufrufer unter derselben Adresse und würde nach wenigen Aufrufen dichtmachen. Ergänze deshalb `limits`; die Werte sind ein Anfang, passe sie an deine Last an. `closeWaitS` legt fest, wie viele Sekunden ein laufender Aufruf noch bekommt, wenn Kubernetes eine Instanz beendet; ohne den Eintrag sind es zwei.",
 					},
 					{
 						title: "Das Image bauen",
@@ -660,11 +660,11 @@ export const de: Dict = {
 					},
 					{
 						title: "Einstellungen und Schlüssel hinterlegen",
-						text: "Das Secret enthält `node.json`, `access.datalog`, `app.key` und `node.seed`. Änderst du später eine Datei, legst du es neu an und startest die Instanzen mit `kubectl rollout restart deployment/greeter` neu.",
+						text: "Das Secret enthält `node.json`, `access.datalog`, `app.key` und `node.seed`. Änderst du später eine Datei, legst du es neu an und startest die Instanzen mit `kubectl rollout restart deployment/greeter` neu. Das zweite Secret ist noch leer: Dort kommen später widerrufene Tokens hinein.",
 					},
 					{
 						title: "Die Beschreibung schreiben",
-						text: "Zwei Instanzen, davor ein Load Balancer. Der kleine Vorlauf-Container kopiert die Einstellungen, weil der Knoten in seinen Ordner schreibt und ein Secret nur lesbar ist. `preStop` wartet acht Sekunden vor dem Beenden, damit kein Aufruf verloren geht.",
+						text: "Zwei Instanzen, davor ein Load Balancer. Der kleine Vorlauf-Container kopiert die Einstellungen, weil der Knoten in seinen Ordner schreibt und ein Secret nur lesbar ist. `preStop` wartet acht Sekunden vor dem Beenden, damit kein Aufruf verloren geht. `terminationGracePeriodSeconds` muss länger sein als diese acht Sekunden und `closeWaitS` zusammen, sonst beendet Kubernetes die Instanz mitten in einem Aufruf.",
 					},
 					{
 						title: "Starten",
@@ -679,16 +679,20 @@ export const de: Dict = {
 						text: "Kubernetes tauscht die Instanzen nacheinander aus, der Service bleibt dabei erreichbar.",
 					},
 					{
+						title: "Ein Token widerrufen",
+						text: "Zum Beispiel, wenn ein Rechner mit einem Token verloren geht. Der Befehl schreibt alle Widerrufe deines Roots in den Ordner von `greeter`; von dort kommen sie ins Secret, und nach dem Neustart kennt sie jede Instanz, auch jede spätere. `alligator node revocations put` reicht hier nicht: Es erreicht nur eine Instanz, und deren Ordner ist nach einem Neustart leer. Hast du nur noch die Revocation-ID aus `alligator token show`, gib sie statt der Datei an. In ein Secret passen knapp 300 Widerrufe.",
+					},
+					{
 						title: "Jede Instanz mit eigenem Schlüssel",
 						text: "Sollen sich die Instanzen gegenseitig aufrufen oder eigene Daten behalten, dann nimm statt `greeter.yaml` dieses StatefulSet. Jede Instanz macht sich beim ersten Start einen eigenen Schlüssel und behält ihn in ihrem Volume. `dht` schaltet die DHT ein, ein gemeinsames Adressbuch der Instanzen: Damit finden sie einander über die Peer-ID, auch wenn sich ihre IP ändert. Die ersten Kontakte nennt ihnen der Name `greeter-peers`.",
 					},
 					{
 						title: "Die Instanzen starten",
-						text: "Nimm `node.seed` nicht in dieses Secret, sonst hätten alle denselben Schlüssel. `app.key` gehört hinein, denn alle sind im selben Netz. Prüfe für die Bereitschaft nur den Port, nicht die DHT, und lass `publishNotReadyAddresses: true` und `podManagementPolicy: Parallel` stehen: Sonst warten die Instanzen beim ersten Start aufeinander, im schlimmsten Fall für immer. Mit einem Token für `admin.` zeigt dir `alligator node dht lookup <peer-id>`, welche Adresse die DHT nennt.",
+						text: "Nimm `node.seed` nicht in dieses Secret, sonst hätten alle denselben Schlüssel. `app.key` gehört hinein, denn alle sind im selben Netz. Die Widerrufe kommen aus demselben Secret wie oben; nach einer Änderung startest du mit `kubectl rollout restart statefulset/greeter-peers` neu. Prüfe für die Bereitschaft nur den Port, nicht die DHT, und lass `publishNotReadyAddresses: true` und `podManagementPolicy: Parallel` stehen: Sonst warten die Instanzen beim ersten Start aufeinander, im schlimmsten Fall für immer. Mit einem Token für `admin.` zeigt dir `alligator node dht lookup <peer-id>`, welche Adresse die DHT nennt.",
 					},
 					{
 						title: "Gut zu wissen",
-						text: "Eine Verbindung bleibt bei ihrer Instanz; verteilt wird erst bei der nächsten. Einladungen und Änderungen über `alligator node …` gelten nur in der Instanz, die sie bekommt: Nimm hier Tokens vom Root und ändere die Dateien. Braucht jede Instanz eigene Daten, dann nimm das StatefulSet von oben; jede hat dann einen eigenen Schlüssel und eine eigene Peer-ID. Das gilt auch, wenn dein Service selbst andere Knoten aufruft: Zwei Aufrufer mit demselben Schlüssel verdrängen sich dort gegenseitig, und Aufrufe scheitern.",
+						text: "Eine Verbindung bleibt bei ihrer Instanz; verteilt wird erst bei der nächsten. Einladungen, Widerrufe und Änderungen über `alligator node …` gelten nur in der Instanz, die sie bekommt: Nimm hier Tokens vom Root und ändere die Dateien. Braucht jede Instanz eigene Daten, dann nimm das StatefulSet von oben; jede hat dann einen eigenen Schlüssel und eine eigene Peer-ID. Das gilt auch, wenn dein Service selbst andere Knoten aufruft: Zwei Aufrufer mit demselben Schlüssel verdrängen sich dort gegenseitig, und Aufrufe scheitern.",
 					},
 				],
 				test: [
@@ -702,7 +706,7 @@ export const de: Dict = {
 					},
 					{
 						title: "Aufräumen",
-						text: "Damit verschwinden die Instanzen, die Adresse und das Secret. Der Schlüssel in `networks/prod/greeter` bleibt.",
+						text: "Damit verschwinden die Instanzen, die Adresse und die Secrets. Der Schlüssel in `networks/prod/greeter` bleibt.",
 					},
 					{
 						title: "Das StatefulSet aufräumen",

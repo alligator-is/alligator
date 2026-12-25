@@ -6,6 +6,7 @@
 
 use crate::balance::{Hw, Load, load_value};
 use crate::cbor::Value;
+use crate::cgroup::{Cgroup, cgroup_now, free_cpu_share, machine_cores};
 use crate::manifest::KIND_OUTPUT;
 use crate::rpc::{CODE_BAD_REQUEST, CODE_TOO_MANY};
 use crate::rpc::{
@@ -52,11 +53,13 @@ pub fn is_load_method(name: &str) -> bool {
 
 /// One measurement point: time in ms, idle and total CPU time of all cores (if the
 /// system provides them) and the bytes this process had sent.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Debug)]
 pub struct Snap {
     pub at_ms: f64,
     pub cpu: Option<(u64, u64)>,
     pub sent: u64,
+    /// limits of the container (KP2)
+    pub group: Cgroup,
 }
 
 /// What the meter keeps between measurements.
@@ -86,6 +89,7 @@ fn snap(at_ms: f64) -> Snap {
         at_ms,
         cpu: sys::cpu_times(),
         sent: bytes_sent(),
+        group: cgroup_now(),
     }
 }
 
@@ -125,10 +129,10 @@ pub fn measure_load(m: &LoadMeter) -> Load {
     if let (Some((idle, total)), Some((bi, bt))) = (s.cpu, st.base.cpu)
         && total > bt
     {
-        let v = ((100.0 * (idle.saturating_sub(bi)) as f64 / (total - bt) as f64) / 10.0).floor()
-            as u64
-            * 10;
-        st.cpu = Some(v.min(100));
+        let idle = idle.saturating_sub(bi) as f64 / (total - bt) as f64;
+        let secs = (s.at_ms - st.base.at_ms) / 1000.0;
+        let (before, after) = (&st.base.group.cpu, &s.group.cpu);
+        st.cpu = Some(free_cpu_share(idle, machine_cores(), before, after, secs));
     }
     let mut l = Load {
         open: (m.open)(),
@@ -136,7 +140,7 @@ pub fn measure_load(m: &LoadMeter) -> Load {
         cpu: st.cpu,
         ..Default::default()
     };
-    if let Some(free) = sys::free_ram() {
+    if let Some(free) = sys::free_ram().into_iter().chain(s.group.ram).min() {
         l.ram = Some(free / (1 << 20) / 64 * 64);
     }
     if let Some(net) = m.hw.as_ref().and_then(|h| h.net.as_ref()) {

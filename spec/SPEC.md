@@ -1,4 +1,4 @@
-# Alligator v2 – Protokoll-Spezifikation (Entwurf 0.151)
+# Alligator v2 – Protokoll-Spezifikation (Entwurf 0.152)
 
 Ziel: verschlüsseltes Peer-to-Peer-RPC mit **minimalem Traffic**, nativ implementierbar in
 Rust, Go und JS/TS ohne FFI. Nachfolger von Alligator 1.x (secret-handshake +
@@ -1889,8 +1889,15 @@ unterwegs ist. Es ist ein `NOTIFY` mit einem Grund, höchstens eines je Richtung
 - `closeRpcGracefully` sendet zuerst `$goaway` mit Grund 0. Wer laufende Aufrufe abwarten
   will, nimmt `goawayRpc` (TS), `GoawayRPC` (Go) bzw. `goaway_rpc` (Rust) mit Grund und
   längster Wartezeit.
-- **Knoten beenden**: `$goaway` mit Grund 0 auf allen Verbindungen, höchstens 2 s für laufende
-  Aufrufe, dann sanft und zuletzt hart schließen.
+- **Knoten beenden** in zwei Schritten (seit 0.152):
+  1. Der Knoten nimmt keine Verbindungen mehr an und sendet `$goaway` mit Grund 0 auf allen, die er angenommen
+     hat. Dann wartet er, bis kein eingehender Aufruf der Anwendung (gezählt wie `open` in 12.5) und kein
+     `NOTIFY`-Handler mehr läuft, höchstens `closeWaitS` Sekunden (9.2, 11.4; Standard 2). So lange dürfen die
+     Handler selbst noch andere Knoten suchen und aufrufen. Läuft nichts, entfällt das Warten.
+  2. Danach geht `$goaway` mit Grund 0 auf alle übrigen Verbindungen, mit höchstens 2 s für laufende Aufrufe und nicht mehr als
+     dem Rest von `closeWaitS`. Dann schließt er sanft und zuletzt hart.
+
+  Offene Holds, `node.load.watch` und Abos der Admin-API halten das Beenden nicht auf.
 - Hartes Schließen (`closeRpc`) und Verbindungsfehler (5.1) senden kein `$goaway`.
 
 Weiter gilt für das sanfte Schließen:
@@ -3160,6 +3167,12 @@ Einladungen bleiben. `alligator allow ls [service] [--network …]` (seit 0.117)
 wen aufrufen darf und bis wann, dazu die Rechte der Gruppen aus `access.datalog`; es liest nur
 Dateien, braucht keine Passphrase und keinen laufenden Knoten.
 
+`alligator token revoke <datei|revocation-id> --node <node.json|ordner>` (seit 0.152) widerruft ein einzelnes
+Token und schreibt wie `deny` alle Widerrufe des Roots in `revocations/` dieses Knotens (mehrfach möglich),
+auch wenn das Token schon widerrufen war. Der Root MUSS dort unter `roots` stehen, sonst wird nichts signiert.
+Der Knoten liest die Dateien beim nächsten Start. Laufen **mehrere Instanzen mit demselben Schlüssel**, braucht
+jede die Widerrufe: `admin.revocations.put` erreicht nur eine davon.
+
 `alligator types [ziel] --lang ts|go|rust [--out datei] [--prefix p.]` (seit 0.114) fragt einen
 laufenden Knoten nach `$manifest` und `$describe` (7) und schreibt eine Quelldatei mit Typen und
 je Methode einer Funktion, die sie aufruft. Ein zentrales Verzeichnis braucht es dafür nicht. Das
@@ -3572,7 +3585,7 @@ bleibt die Prüfung nach diesem Abschnitt.
 | `dials` | 8 | 1–256 (gleichzeitige Verbindungsversuche, 12.1; seit 0.101) | | `dialsPerIp` | 10 | 1–1000 (Versuche pro Minute und Ziel-IP; seit 0.101) |
 | `keyFetchesPerIp` | 10 | 1–10 000 (Abrufe statischer Schlüssel pro Minute und IP, 4.1; seit 0.101) | | `holds` | 256 | 0–65 536 (offene `node.conn.hold` im Knoten, 12.1; 0 = keiner; seit 0.102) |
 | `dhtRequestsPerIp` | 50 | 1–10 000 (Anfragen an die eigene DHT pro Sekunde und IP, 2.3; seit 0.126) | | `dhtStoresPerIp` | 30 | 1–10 000 (`store` pro Minute und IP, 2.3; seit 0.126) |
-| `dhtEntries` | 10 000 | 0–1 000 000 (Einträge für andere, 2.2; 0 = keine; seit 0.126) | | | | |
+| `dhtEntries` | 10 000 | 0–1 000 000 (Einträge für andere, 2.2; 0 = keine; seit 0.126) | | `closeWaitS` | 2 | 1–3600 (so lange wartet der Knoten beim Beenden auf laufende Aufrufe, 6.6; seit 0.152) |
 
 - **Streng**: Unbekannte Schlüssel, auch in `limits`, sind Fehler; so fallen Tippfehler
   auf. Fehlende Werte bekommen den Standard.
@@ -4319,7 +4332,12 @@ zentralen Load-Balancer.
   Arbeitsspeicher ist der verfügbare des Systems (z. B. `MemAvailable` unter Linux),
   abgerundet auf 64 MB. Die freie Bandbreite schätzt der Anbieter aus der konfigurierten
   Anschlussleistung `hw.net.up` minus dem, was er seit der letzten Messung gesendet hat,
-  nicht unter 0, abgerundet auf 10 % von `hw.net.up`. Was ein Knoten nicht messen kann,
+  nicht unter 0, abgerundet auf 10 % von `hw.net.up`. **Limits eines Containers** (seit 0.152): Begrenzt
+  unter Linux eine Control Group (cgroup v2) den Prozess, etwa in Docker, Kubernetes oder systemd, zählt, was sie
+  übrig lässt. `cpu` ist dann der freie Anteil der erlaubten Kerne (`cpu.max`, `cpu.stat`), `ram` das Limit ohne das
+  Belegte (`memory.max`, `memory.current` ohne `inactive_file`), beides höchstens so viel, wie der Rechner
+  wirklich frei hat. Es gilt das engste Limit der eigenen Gruppe und der Gruppen darüber; Vektoren in
+  `vectors/cgroup.json`. Ohne Limit und mit cgroup v1 bleibt es beim ganzen Rechner. Was ein Knoten nicht messen kann,
   lässt er weg (`cpu`, `ram`; `net` ohne `hw.net`; `gpu` und `vram` misst die Referenz
   nicht). Werte werden grob gerundet, weil sie Metadaten sind. `open` zählt die laufenden
   eingehenden Aufrufe der Anwendung über alle Verbindungen; Protokoll-Methoden (`$…`), die
@@ -6311,6 +6329,18 @@ Im Code geprüft (Schritt HL.1, 0.150, 2026-12-25; PLANUNG HL), in TypeScript, G
   mit der Grenze der Dauer (0.151) weiter 0,5 s; mit der Zahl allein war Rust nach 40 s noch nicht fertig.
 - Das Token `bomb` (zu viele Facts durch eine Regel) gibt in Go `429`, in JS und Rust `403`: `biscuit-go` zählt die Facts
   erst nach der ganzen Regel und läuft vorher in die Zeitgrenze. Beides ist erlaubt (8.5).
+
+Im Code geprüft (Schritt KP, 0.152, 2026-12-25; PLANUNG KP), in TypeScript, Go und Rust:
+- Knoten beenden (6.6): Mit `closeWaitS` 20 läuft ein Aufruf von 3 s zu Ende, und sein Handler wählt dabei noch
+  einen anderen Knoten. Mit 1 bricht er nach 1 s mit `502` ab. Ein offener Hold hält das Beenden auch bei 3600 nicht auf.
+- Limits eines Containers (12.5): `vectors/cgroup.json`, dazu unter Linux 6.8 mit cgroup v2 in einer virtuellen Maschine:
+  halber Kern und 512 MB, an der Gruppe darüber und an der eigenen, von außen und mit eigenem cgroup-Namespace gesehen.
+  Ist das Limit ausgeschöpft, meldet jede Sprache 0 % freie CPU, während der Rechner fast leer ist.
+- In einem Cluster (Kubernetes 1.33, ein Rechner, Service in Go): Ein über `admin.revocations.put` übergebener
+  Widerruf wirkte nur in einer von zwei Instanzen und war nach dem Austausch der Pods weg. Mit `token revoke --node`
+  und einem Secret wies danach jede Instanz das Token ab. Ein Aufruf von 20 s überlebte den Austausch mit `closeWaitS` 30,
+  mit dem Standard endete er mit `502`.
+- Nicht geprüft: ein Cluster mit mehreren Rechnern, `node.load.*` in einem Pod (der Cluster lief mit cgroup v1), Windows.
 
 Noch offen:
 - Mainline-DHT: gegen das öffentliche Netz ist sie nie gelaufen, nur gegen den eigenen Testserver und die Bibliothek

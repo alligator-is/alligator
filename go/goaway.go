@@ -273,6 +273,15 @@ func LoadCalls(c *RPCConn) int {
 	return n
 }
 
+// appCalls counts what the ending node waits for (6.6): the open incoming calls of the
+// application and the running NOTIFY handlers.
+func appCalls(c *RPCConn) int {
+	c.mu.Lock()
+	notes := c.notes
+	c.mu.Unlock()
+	return LoadCalls(c) + notes
+}
+
 // OpenCalls counts open calls in both directions, NOTIFY handlers and calls that wait for the
 // admission (8.10) included.
 func OpenCalls(c *RPCConn) int {
