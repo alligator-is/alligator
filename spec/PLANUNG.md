@@ -7559,3 +7559,25 @@ Gefunden beim Durchlesen des Codes für eine Prüfung durch Fachleute, danach vo
 | TP3 | **Die Vektoren hatten nur ein doppeltes Feld ganz außen** (zwei Authority-Blöcke), und Tokens wurden nicht gefuzzt. | 17 neue Fälle in `token-precheck.json` (jedes einzelne Feld doppelt, alle Listen mehrfach, Varint an der Grenze), zwei Abläufe mit echten Signaturen in `authorizer.json` (`--unsigned`), Fuzz-Ziel `FuzzToken` gegen die Protobuf-Bibliothek, auch in `nightly.yml`. Ohne die Regel schlagen alle drei an. |
 
 Kein ehrliches Token hat ein doppeltes Feld; Knoten der Entwürfe vor und nach diesem Schritt verstehen sich.
+
+### UE Englische Übersetzung der SPEC auf 0.150 (2026-12-25)
+
+`spec/SPEC.en.md` ist jetzt aus Entwurf 0.150 übersetzt (vorher 0.111), auch mit den Balken, Skizzen und der Tabelle zur
+CDDL aus SG. Grund: Von der ersten Alpha an lesen viele zuerst die englische Fassung. Französisch, Italienisch und
+Spanisch stehen weiter auf 0.111. An der SPEC und auf der Leitung ändert sich nichts.
+
+Verglichen per Skript, Block für Block: Überschriften, Absätze, Listen und Tabellenzeilen in derselben Zahl und
+Reihenfolge, alle Zahlen, alle Code-Stellen, die Regeln der CDDL Zeichen für Zeichen, die Spalten der Skizzen und die
+Wörter MUSS, SOLL, DARF und KANN. Übrig sind nur Unterschiede, die Übersetzungen sind. Gegengelesen hat den Text niemand,
+der Englisch als Muttersprache spricht.
+
+Beim Übersetzen im Original gefunden, dort noch nicht geändert:
+
+| Nr. | Befund |
+|---|---|
+| UE1 | **2:** „Discovery hat fünf Quellen“, aufgezählt sind sechs (seit der Mainline-DHT). Die Übersetzung sagt es noch gleich. |
+| UE2 | **7.1:** `$goaway` hat dort `[grund: uint]`, in Anhang C und im Code darf der Grund fehlen (`[? reason: uint]`). |
+| UE3 | **11.1:** Deutsche Schlüssel, die es nicht gibt: `offene-aufrufe`, `adresse`, `laufzeit-s`, `seit`, `ende`. Die CDDL hat `open-calls`, `address`, `uptime-s`, `since`, `end`; so steht es in der Übersetzung. |
+| UE4 | **Anhang C:** Zwei Kommentare nennen `relay.reserve` und `nat.punch` ohne `node.` davor. |
+| UE5 | **A.5, „Noch offen“:** Der Punkt „Graph-Editor“ gehört zu den verworfenen Workflows und kann weg. |
+| UE6 | **2, mDNS:** „Zeiger nach vorn in der Nachricht“ meint Zeiger auf eine frühere Stelle; auf Englisch steht es so. |

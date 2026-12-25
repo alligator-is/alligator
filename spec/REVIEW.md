@@ -8,9 +8,7 @@ It exists three times, in TypeScript, Go and Rust, without shared native code. S
 draft 0.151, December 2026.
 
 The specification is [SPEC.md](SPEC.md) (German, it applies). The English translation
-[SPEC.en.md](SPEC.en.md) is from draft 0.111. In sections 4, 8 and 9.1 the cryptography has not
-changed since; new are two feature bits in the HELLO, the DHT in the threat model, and that the
-token check refuses repeated fields (8.2).
+[SPEC.en.md](SPEC.en.md) is from the same draft.
 
 ## What it protects, and against whom
 
