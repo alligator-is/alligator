@@ -6431,8 +6431,8 @@ ist. Nicht sichtbar sind Zahl und Länge der Aufrufe, Bestätigungen, Fenster un
 **Vorher gemessen, Node.js allein:** Verschlüsseln von 1400 Byte dauert 6 µs, Senden und Empfangen zusammen etwa 20 µs je Paket. Die
 Grenze liegt damit bei einigen Hundert Mbit/s; `dgram` kann nicht mehrere Pakete auf einmal übergeben.
 
-**Nicht im Versuch:** Hole Punching, Wechsel der Adresse, Abbruch einzelner Streams, Neustart der Gegenseite erkennen, neuer Schlüssel in
-einer laufenden Verbindung, ECN.
+**Nicht im Versuch:** Hole Punching, Abbruch einzelner Streams, Neustart der Gegenseite erkennen, neuer Schlüssel in einer laufenden
+Verbindung, ECN.
 
 #### Vor dem Messen festgelegt
 
@@ -6452,6 +6452,26 @@ Statt QUIC empfehle ich das eigene Protokoll nur, wenn **alle fünf Punkte** zut
 5. **Größe:** höchstens etwa 2000 Zeilen je Sprache ohne Tests.
 
 Sind 1 bis 4 nicht erfüllt, QUIC aber auch nicht besser, heißt die Empfehlung: keines von beiden.
+
+#### Ergänzung: KCPs Regeln, schwankendes Netz, neue Adresse (Wunsch des Nutzers, 2026-12-25)
+
+Festgelegt, bevor etwas davon gemessen wurde. KCP bestimmt vor allem, wann etwas noch einmal gesendet wird. Seine Regeln kommen darum als
+weitere Einstellung in dasselbe Protokoll, nach der Beschreibung des Projekts. **Das ist nicht das Original.**
+
+| Einstellung | Regeln |
+|---|---|
+| KCP `nc=0`, `nc=1` | Schneller Modus: gesendet wird im Takt von 10 ms, wiederholt nach 2 späteren Bestätigungen oder nach der Wartezeit, mindestens 30 ms und jedes Mal × 1,5. Bestätigt wird sofort. Fenster 1024 Pakete. `nc=0` beachtet dazu ein Fenster wie TCP, `nc=1` nicht. |
+| BBR mit frühem Wiederholen | Tempo von BBR, Verlust nach KCPs Regeln, ohne den Takt. |
+
+- **Schwankendes Netz**, einem WLAN ähnlich: 20 ms im Mittel mit Ausreißern bis etwa 100 ms ohne Überholen, Verlust in Schüben und alle
+  4 s ein Aussetzer von 300 ms. Ein Netz im Container, kein echtes WLAN.
+- **Neue Adresse:** Die Nummer der Verbindung bleibt. Die Gegenseite sendet erst dorthin, wenn von dort ein echtes, neues Paket kam und
+  eine Frage an die neue Adresse beantwortet ist.
+- **Zusätzlich gemessen:** gesendete Bytes je Byte Daten.
+
+KCPs Regeln, ganz oder nur das frühe Wiederholen, empfehle ich nur, wenn sie das p99 der Aufrufe bei Verlust gegenüber BBR allein um
+mindestens ein Fünftel senken, dabei höchstens 10 % mehr Bytes senden und Punkt 3 (volle Leitung) erfüllen. Punkt 1 gilt auch im
+schwankenden Netz. Nach einem Wechsel der Adresse geht der nächste Aufruf in höchstens 1 s durch.
 
 ### QU2 Eigener UDP-Kanal für Spiele und Live-Daten (Idee, 2026-12-24, Ausweg zu QU3)
 
