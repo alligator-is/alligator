@@ -6652,10 +6652,16 @@ Entscheid des Nutzers: ein Repository (Monorepo), daraus mehrere Pakete. Bis der
       Anrufers in Nachricht 1, geschützt nur durch den festen X25519-Schlüssel des Angerufenen (L14). Wer den später bekommt oder X25519
       bricht, liest aus Aufzeichnungen, wer angerufen hat, nicht den Inhalt.
       - XK: Der Anrufer nennt sich erst in der dritten Nachricht, mit Forward Secrecy. Der Angerufene bleibt wie bei IK verborgen (anders als bei XX).
-        Der erste Aufruf kann mit der dritten Nachricht mitgehen, kostet also keinen weiteren Umlauf. SHS aus 1.x schützt gleich gut, braucht
-        aber 2 Umläufe und kennt keinen Schutz vor Quantencomputern.
+        In `classic` kann der erste Aufruf mit der dritten Nachricht mitgehen, kostet also keinen weiteren Umlauf. SHS aus 1.x schützt gleich gut,
+        braucht aber 2 Umläufe und kennt keinen Schutz vor Quantencomputern.
+      - **Befund für `pq`** (auf Papier angesehen 2026-12-26): Der Angerufene kann erst nach der dritten Nachricht an den ML-KEM-Schlüssel des
+        Anrufers verschlüsseln (`kem-ct-i`), denn vorher kennt er ihn nicht. Damit bleibt nur: der erste Aufruf wartet **einen Umlauf länger**, oder er
+        wird ausgeführt, obwohl der Anrufer bis dahin nur klassisch ausgewiesen ist. Heute mit IK gibt es beides nicht (4.1).
+      - Gegen einen späteren Quantencomputer hilft XK allein auch nicht: Der Schlüssel des Anrufers in Nachricht 3 ist in Noise nur mit X25519
+        geschützt. Die ganze Nachricht müsste noch einmal mit einem Schlüssel aus `ss-e` und `ss-r` verschlüsselt werden.
       - Preis: Der Angerufene kennt den Anrufer erst nach der dritten Nachricht und hält so lange halb offene Verbindungen von Unbekannten; der Teil
-        mit ML-KEM (4.1) und HELLO_I müssten neu entworfen werden; alte und neue Knoten verstünden sich nicht. Darum vor `2.0.0` entscheiden.
+        mit ML-KEM (4.1) und HELLO_I müssten neu entworfen werden; alte und neue Knoten verstünden sich nicht. Darum am besten schon vor der
+        Prüfung entscheiden, sonst wird der Handshake zweimal geprüft. **Vorschlag: bei IK bleiben**, weil `pq` der Standard ist.
       - `IKpsk2` (WireGuard) hilft hier nicht: Der gemeinsame Schlüssel käme erst mit Nachricht 2 dazu. In `pq` fließt der `appKey` über `h` ohnehin
         schon in die Schlüssel ein.
     - Offen: wer prüft, Kosten und Termin.
