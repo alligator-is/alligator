@@ -10,7 +10,7 @@ use std::io::{ErrorKind, Write};
 use std::path::{Path, PathBuf};
 
 /// Loaded and validated configuration.
-#[derive(Debug, Clone)]
+#[derive(Clone)]
 pub struct LoadedNode {
     pub path: PathBuf,
     pub config: NodeConfigFile,
@@ -23,6 +23,16 @@ pub struct LoadedNode {
     pub ring: KeyRing,
     /// The seed file was missing and has just been created (`run_node`, SPEC 11.4).
     pub new_key: bool,
+}
+
+/// Never shows the seed, nor `config`, which may hold the `appKey`.
+impl std::fmt::Debug for LoadedNode {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("LoadedNode")
+            .field("path", &self.path)
+            .field("new_key", &self.new_key)
+            .finish_non_exhaustive()
+    }
 }
 
 /// All findings while loading.

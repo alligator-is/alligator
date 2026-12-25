@@ -55,15 +55,22 @@ fn token_err(e: impl std::fmt::Display) -> IssueError {
 // Root (8.1, 8.11)
 
 /// ML-DSA-65 part of a root (profile `pq`). The signing key is expanded from `xi` when needed.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 pub struct RootMlDsa {
     pub xi: [u8; 32],
     /// Public key, 1952 bytes.
     pub public_key: Vec<u8>,
 }
 
+/// Never shows `xi`.
+impl std::fmt::Debug for RootMlDsa {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("RootMlDsa").finish_non_exhaustive()
+    }
+}
+
 /// A root. `mldsa` only in profile `pq`.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 pub struct Root {
     pub profile: Profile,
     pub seed: [u8; 32],
@@ -71,6 +78,16 @@ pub struct Root {
     pub mldsa: Option<RootMlDsa>,
     /// 34 bytes (`classic`, like a peer ID) or 68 bytes (`pq`).
     pub root_id: Vec<u8>,
+}
+
+/// Never shows the seed.
+impl std::fmt::Debug for Root {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Root")
+            .field("profile", &self.profile)
+            .field("root_id", &crate::roots::root_id_text(&self.root_id))
+            .finish_non_exhaustive()
+    }
 }
 
 /// Derives a root from the seed; in profile `pq` with ML-DSA-65 from `ξ` (8.1).
