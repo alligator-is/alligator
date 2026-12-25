@@ -24,8 +24,9 @@ export type Link = {
 	close: () => Promise<void>;
 	/** Datagrams, only over UDX. */
 	onFast?: (f: (m: Uint8Array) => void) => void;
-	/** Numbers of the first stream, only over UDX. */
-	numbers?: { client: number; server: number };
+	/** For whoever attacks the connection: over UDX the numbers of the first stream, over our own
+	 * protocol the number of the connection and a packet that was sent. */
+	numbers?: { client: number; server: number } | { cid: string; packet: string };
 };
 
 /** What both kinds of streams have in common: `write` gives false when it is time to wait. */

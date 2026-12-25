@@ -1,4 +1,4 @@
-/** What world.ts and udx-world.ts share: the network of the trial and the programs in it. */
+/** What world.ts, udx-world.ts and own-world.ts share: the network of the trial and the programs in it. */
 import { execFileSync, spawn, type ChildProcess } from "node:child_process";
 import { join } from "node:path";
 
@@ -31,19 +31,70 @@ export function condition(delayMs: number, percent: string): void {
 	for (const dev of ["client", "server"]) inNs("router", `tc qdisc replace dev ${dev} root netem limit 100000 delay ${delayMs}ms loss ${percent}%`);
 }
 
-/** Bytes on the link of the client so far, both directions, with the headers of IP. */
-export function bytes(): number {
-	const line = String(inNs("client", "cat /proc/net/dev")).split("\n").find((l) => l.trim().startsWith("client:"))!;
-	const n = line.split(":")[1].trim().split(/\s+/).map(Number);
-	return n[0] + n[8] - 14 * (n[1] + n[9]); // without Ethernet
+/** Loses packets in bursts: on average 10 in a row, 1 % of all (the model of Gilbert). */
+export const BURSTS = "loss gemodel 0.1% 10%";
+/** One packet in 20 does not wait for the delay and overtakes all that are on their way. */
+export const OVERTAKING = "reorder 5%";
+
+/** As `condition`, with other rules of netem. */
+export function rules(delayMs: number, more: string): void {
+	for (const dev of ["client", "server"]) inNs("router", `tc qdisc replace dev ${dev} root netem limit 100000 delay ${delayMs}ms ${more}`);
 }
+
+/** A slowest link towards the client: rate and buffer there, the whole round trip on the way back. */
+export function bottleneck(mbit: number, bufferBytes: number, rttMs: number): void {
+	for (const dev of ["client", "server"]) inNs("router", `tc qdisc del dev ${dev} root`);
+	inNs("router", `tc qdisc add dev client root tbf rate ${mbit}mbit burst 4000 limit ${bufferBytes}`);
+	inNs("router", `tc qdisc add dev server root netem limit 100000 delay ${rttMs}ms`);
+}
+
+/**
+ * A network that changes like a wireless one, the same for everybody: every 50 ms another delay for
+ * each way (mostly 5 to 12 ms, one time in ten 20 to 50), nothing overtakes, losses in bursts, and
+ * every 4 s nothing gets through for 300 ms. 100 Mbit/s. Gives the function that ends it.
+ */
+export function weather(): () => void {
+	let [seed, step] = [7, 0];
+	const chance = () => (seed = (seed * 1103515245 + 12345) % 2 ** 31) / 2 ** 31;
+	const tc = spawn("ip", ["netns", "exec", "router", "tc", "-batch", "-"], { stdio: ["pipe", "ignore", "inherit"] });
+	const next = () => {
+		const out = step++ % 80 >= 74;
+		for (const dev of ["client", "server"]) {
+			const delay = chance() < 0.1 ? 20 + 30 * chance() : 5 + 7 * chance();
+			// with a rate netem keeps the order
+			tc.stdin.write(`qdisc replace dev ${dev} root netem limit 1000 delay ${delay.toFixed(1)}ms rate 100mbit ${out ? "loss 100%" : BURSTS}\n`);
+		}
+	};
+	next();
+	const timer = setInterval(next, 50);
+	return () => {
+		clearInterval(timer);
+		tc.stdin.end();
+	};
+}
+
+/** What waits at the slowest link, and what it has carried and thrown away so far. */
+export function queue(): { backlog: number; packets: number; drops: number } {
+	const [q] = JSON.parse(String(inNs("router", "tc -s -j qdisc show dev client")));
+	return { backlog: q.backlog, packets: q.packets, drops: q.drops };
+}
+
+/** Bytes on the link of the client (or the server) so far, with the headers of IP: received and sent. */
+function traffic(ns: string): [received: number, sent: number] {
+	const line = String(inNs(ns, "cat /proc/net/dev")).split("\n").find((l) => l.trim().startsWith(`${ns}:`))!;
+	const n = line.split(":")[1].trim().split(/\s+/).map(Number);
+	return [n[0] - 14 * n[1], n[8] - 14 * n[9]]; // without Ethernet
+}
+export const bytes = () => traffic("client")[0] + traffic("client")[1];
+/** What client and server have sent so far, before anything was lost. */
+export const bytesSent = () => traffic("client")[1] + traffic("server")[1];
 
 const env = { ...process.env, QUIC_GO_DISABLE_RECEIVE_BUFFER_WARNING: "true" };
 const COMMAND: Record<string, string[]> = {
 	go: ["/work/spike-go"],
 	"go-udx": ["/work/spike-go-udx"],
 	rust: ["env", `LD_PRELOAD=${process.env.MIMALLOC}`, "/work/spike-rust"],
-	node: ["node", "--no-warnings", join(import.meta.dirname, "node", "main.ts")],
+	node: ["node", "--no-warnings", "--expose-gc", join(import.meta.dirname, "node", "main.ts")],
 };
 /** A program in a namespace, as an ordinary user: root could take larger buffers than usual. */
 const program = (ns: string, lang: string, args: string[]) => ["netns", "exec", ns, "setpriv", "--reuid=1000", "--regid=1000", "--clear-groups", ...COMMAND[lang], ...args];
@@ -69,9 +120,19 @@ export function stop(p: ChildProcess): Promise<void> {
 	});
 }
 
+/** Opens n connections and gives the program, when they are open. */
+export function many(lang: string, to: string, n: number, transport: string): Promise<ChildProcess> {
+	const p = spawn("ip", program("client", lang, ["client", "-connect", to, "-transport", transport, "-bench", "many", "-n", String(n), "-seconds", "60"]), { stdio: ["ignore", "pipe", "inherit"], env });
+	running.add(p);
+	return new Promise((resolve, reject) => {
+		p.stdout!.once("data", () => resolve(p));
+		p.once("exit", () => reject(new Error("many ended")));
+	});
+}
+
 export function client(lang: string, args: string, to = "10.2.0.2:4100", ns = "client"): Promise<Result> {
 	return ended(spawn("ip", program(ns, lang, ["client", "-connect", to, ...args.split(" ")]), { env })).then((r) => {
-		if (!r.ok) throw new Error(r.text);
+		if (!r.ok) throw new Error(`${r.text} (${lang} ${args} to ${to})`);
 		return JSON.parse(r.text);
 	});
 }
@@ -84,17 +145,18 @@ function ended(p: ChildProcess): Promise<Ended> {
 	let err = "";
 	p.stdout!.on("data", (d) => (out += d));
 	p.stderr!.on("data", (d) => (err += d));
-	return new Promise((resolve) => p.once("close", (c) => resolve(c === 0 ? { ok: true, text: out.trim().split("\n").at(-1)! } : { ok: false, text: (err.trim() || `exit ${c}`).split("\n").join(" ").slice(0, 120) })));
+	p.once("close", () => err.includes("STOOD STILL") && console.error(err.trim()));
+	return new Promise((resolve) => p.once("close", (c) => resolve(c === 0 ? { ok: true, text: out.trim().split("\n").at(-1)! } : { ok: false, text: (err.trim() || `exit ${c}`).split("\n").join(" ").slice(0, 300) })));
 }
 
 /** Any program of the trial with these arguments, on the side of the client. */
 export const raw = (lang: string, args: string[]) => ended(spawn("ip", program("client", lang, args), { env }));
 
-/** Opens a connection for some seconds, with an echo every 50 ms; over UDX it tells its numbers. */
-export async function hold(lang: string, to: string, seconds: number, transport = "udx"): Promise<{ numbers: { client: number; server: number }; result: Promise<Ended> }> {
+/** Opens a connection for some seconds, with an echo every 50 ms; over UDX and our own protocol it tells its numbers. */
+export async function hold(lang: string, to: string, seconds: number, transport = "udx"): Promise<{ numbers: { client: number; server: number; cid?: string; packet?: string }; result: Promise<Ended> }> {
 	const p = spawn("ip", program("client", lang, ["client", "-connect", to, "-transport", transport, "-bench", "hold", "-seconds", String(seconds)]), { env });
 	const result = ended(p);
-	if (transport !== "udx") return { numbers: { client: 0, server: 0 }, result };
+	if (transport !== "udx" && transport !== "own") return { numbers: { client: 0, server: 0 }, result };
 	const line = await new Promise<string>((resolve, reject) => {
 		p.stdout.once("data", (d) => resolve(String(d).split("\n")[0]));
 		p.once("close", () => reject(new Error(`${lang} hold ended`)));
