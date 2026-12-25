@@ -3286,6 +3286,15 @@ Einladungen bleiben. `alligator allow ls [service] [--network …]` (seit 0.117)
 wen aufrufen darf und bis wann, dazu die Rechte der Gruppen aus `access.datalog`; es liest nur
 Dateien, braucht keine Passphrase und keinen laufenden Knoten.
 
+`alligator network renew [--network dev] [--exclude <service|peer-id|ticket>]… [--readmit …] [--fast]` (seit 0.155)
+gibt einem Netz des Projekts einen neuen `appKey` (2.6), signiert mit dem Root des Netzes: gültig nach 7 Tagen, mit
+`--fast` nach 1 Stunde. `--exclude` schließt aus, `--readmit` lässt wieder zu. Zuerst liest der Befehl, was die Services im Projekt schon
+wissen. `renewals.key` schreibt er neben `net.json` und in den Ordner jedes Service, außer bei Ausgeschlossenen und bei einem
+mit anderem `appKey`, vor dem er warnt. Laufende Services in `dev` merken es selbst; für einen Server sagt der Befehl, welche
+Datei bis wann dorthin gehört. `dev`, `run` und `new service` holen später aus dem Ordner des Netzes, was einem Service fehlt. Der Befehl zeigt
+keinen Schlüssel, nur den Pfad; die Datei gehört wie `app.key` in die Sicherung und nicht in Git. `deny` nimmt nur das
+Recht aufzurufen und nennt danach diesen Befehl.
+
 `alligator token revoke <datei|revocation-id> --node <node.json|ordner>` (seit 0.152) widerruft ein einzelnes
 Token und schreibt wie `deny` alle Widerrufe des Roots in `revocations/` dieses Knotens (mehrfach möglich),
 auch wenn das Token schon widerrufen war. Der Root MUSS dort unter `roots` stehen, sonst wird nichts signiert.

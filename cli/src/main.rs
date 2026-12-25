@@ -14,6 +14,7 @@ mod invite;
 mod json_edit;
 mod known_keys;
 mod messages;
+mod network_renew;
 mod new;
 mod new_app;
 mod new_files;

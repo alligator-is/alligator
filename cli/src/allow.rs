@@ -87,7 +87,7 @@ pub(crate) fn settings(net: &Network, name: &str) -> R<Settings> {
 }
 
 /// `peers` in `net.json`: where services of this network run, each a peer ID or a ticket.
-fn net_peers(net: &Network) -> R<BTreeMap<String, String>> {
+pub(crate) fn net_peers(net: &Network) -> R<BTreeMap<String, String>> {
     let file = net.dir.join("net.json");
     let read = || -> Option<BTreeMap<String, String>> {
         let j: J = serde_json::from_str(&std::fs::read_to_string(&file).ok()?).ok()?;
@@ -113,6 +113,16 @@ fn check_profile(net: &Network, name: &str, peer: &PeerId) -> R<()> {
         "allowProfile",
         p!("name" => name, "found" => found, "profile" => net.profile, "network" => net.name),
     ))
+}
+
+/// The peer ID of the node of a `node.json`, if its key is on this computer.
+pub(crate) fn own_peer(node_json: &Path) -> Option<PeerId> {
+    let node = load_node_config_with(node_json, false).ok()?;
+    Some(
+        create_identity(&node.seed, profile_of(&node.config.profile))
+            .ok()?
+            .peer_id,
+    )
 }
 
 /// The peer ID of a service: from `net.json`; in `dev` otherwise from its key, which is created

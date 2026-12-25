@@ -884,3 +884,6 @@ Phase 3b (Admin-API, Schritte in PLANUNG.md, Abschnitt 5b):
   ausgeschlossen ist, kommt mit keinem Schlüssel mehr herein. Die eigene DHT läuft rund um den Wechsel unter beiden, auf demselben
   Port. Der Name eines Knotens an einem pkarr-Relay wechselt jetzt täglich: Wer nur die Peer-ID kennt, sieht dort nicht mehr,
   wann er läuft. Alte und neue Knoten verstehen sich, finden sich aber nicht mehr über pkarr. SPEC 0.155.
+- Schritt GS.4 (2026-12-25): `alligator network renew` gibt einem Netz im Projekt einen neuen Schlüssel, mit `--exclude` ohne
+  jemanden, der gegangen ist, mit `--fast` schon nach einer Stunde. Laufende Services merken es selbst. `alligator deny` nennt den
+  Befehl, denn es nimmt nur das Recht aufzurufen.

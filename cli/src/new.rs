@@ -19,6 +19,7 @@ use crate::app_key::{
 use crate::args::{Args, flag, many, one};
 use crate::cli::with_invite_groups;
 use crate::i18n::{R, fail, msg, text};
+use crate::network_renew::ready_renewals;
 use crate::new_app::new_app;
 use crate::new_files::{
     Code, ServiceFiles, code_name, parse_code, write_cargo_config, write_gitignore, write_project,
@@ -195,6 +196,13 @@ pub(crate) struct Network {
     listen: String,
 }
 
+impl Network {
+    /// The key in `net.json`, only in projects from before `app.key`.
+    pub(crate) fn app_key(&self) -> Option<&str> {
+        self.app_key.as_deref()
+    }
+}
+
 /// The project the working directory is in: `project.json` next to `networks/`.
 pub(crate) fn project_dir(io: &Io) -> Option<PathBuf> {
     io.cwd
@@ -317,6 +325,9 @@ fn write_settings(
         write_app_key(&dir.join(APP_KEY_FILE), k)?;
     }
     write_new(&dir.join(NODE_FILES[1]), json_text.as_bytes(), false)?;
+    if let Some(k) = key.or(n.app_key()) {
+        ready_renewals(&n.dir, &dir.join(NODE_FILES[1]), k, io.now_ms() as u64)?;
+    }
     let access = msg(
         io.lang,
         "newAccess",

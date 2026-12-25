@@ -39,6 +39,7 @@ const FLAGS: &[&str] = &[
     "check",
     "json",
     "stdio",
+    "fast",
 ];
 
 /// Options with a value; anything else is an error (no silently ignored typos).
@@ -50,6 +51,7 @@ const OPTIONS: &[&str] = &[
     "block",
     "dir",
     "engine",
+    "exclude",
     "expires",
     "file",
     "group",
@@ -66,6 +68,7 @@ const OPTIONS: &[&str] = &[
     "prefix",
     "profile",
     "program",
+    "readmit",
     "right",
     "root",
     "since",
