@@ -96,7 +96,8 @@ function dial(lang: Lang, config: string, peer: string, port: string): Promise<{
 	child.stderr.on("data", (d) => (out += d));
 	const timer = setTimeout(() => child.kill(), 30_000);
 	return new Promise((resolve) => {
-		child.once("exit", () => {
+		// not "exit": it may come before the last line of the output is read
+		child.once("close", () => {
 			clearTimeout(timer);
 			running.delete(child);
 			resolve({ ok: /"connected": ?true/.test(out) && /"echo": ?true/.test(out), out: out.trim() });

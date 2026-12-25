@@ -6622,6 +6622,15 @@ Erster Lauf auf GitHub (2026-12-22, nach dem ersten Push von `master`): TS und A
   die jeden solchen Zugriff mitschreibt, war es die einzige Stelle in allen Go-Tests; jetzt keine mehr. Dasselbe könnte
   einem Dienst passieren, dessen Methode unter Windows auf `nil` zugreift: Statt `ERROR 500` endet dann der ganze Prozess.
   Das liegt an der Go-Laufzeit, der Knoten kann es nicht abfangen.
+- **CI20 Ergebnis eines Programms zu früh gelesen (2026-12-25):** `interop` war für 96d2759 rot, in `app-key.ts` fehlte bei
+  einem von 39 Aufrufen die Ergebniszeile (Server TypeScript, Client Go). Die Bibliothek war in Ordnung: Das Skript wertete
+  die Ausgabe bei `exit` aus, und Node.js meldet das manchmal, bevor die letzte Zeile gelesen ist. Nachgestellt unter Linux
+  mit zwei Kernen: 51 von 7859 Aufrufen, jedes Mal war das Programm ohne Fehler zu Ende und die Zeile bei `close` da.
+  Behoben in `app-key.ts`, `websocket.ts`, `balance.ts` und `ws-proxy-net.ts` (`close` statt `exit`). Das kann auch der Grund
+  sein, warum der Teil für WebSocket unter Last manchmal rot war.
+  **Offen:** Danach war `app-key.ts` hier noch einmal rot, ein Aufruf in einem von 210 Durchläufen (rund 8200 Aufrufe, unter
+  Windows mit viel Last, jeder Aufruf ohne zweiten Versuch). Der Grund ist nicht bekannt, die Ausgabe war nicht aufgehoben,
+  und es ließ sich nicht wiederholen. Ist der Teil noch einmal rot, steht der Grund in der Zeile mit `ERROR`.
 
 ### AT1 Große Dateien aufgeteilt (erledigt 2026-12-22)
 

@@ -90,7 +90,8 @@ function runPeer(lang: Lang, args: string[]): Promise<{ code: number | null; out
 	child.stderr.on("data", (d) => (out += d));
 	const timer = setTimeout(() => child.kill(), 60_000);
 	return new Promise((resolve) => {
-		child.on("exit", (code) => {
+		// not "exit": it may come before the last line of the output is read
+		child.on("close", (code) => {
 			clearTimeout(timer);
 			resolve({ code, out: out.trim() });
 		});

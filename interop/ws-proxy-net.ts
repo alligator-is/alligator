@@ -206,7 +206,8 @@ function dial(lang: Lang, config: string, peer: string, ma: string, env: Record<
 	p.stderr.on("data", (b) => (out += b));
 	const timer = setTimeout(() => p.kill(), 90_000);
 	return new Promise((res) => {
-		p.once("exit", () => {
+		// not "exit": it may come before the last line of the output is read
+		p.once("close", () => {
 			clearTimeout(timer);
 			const last = out.trim().split("\n").pop() ?? "";
 			try {
