@@ -2881,7 +2881,8 @@ Auch so kostet eine zu lange Prüfung bis zum Doppelten der Zeitgrenze, in JS et
 Grenze werden nicht gespeichert (8.5). Darum ist ihre Zahl je Peer begrenzt: Sonst könnte ein Peer mit einem gültigen
 Token den Knoten mit immer neuen Aufrufen beschäftigen. Die Zahl allein genügt nicht (seit 0.151): Auf einem
 langsamen oder überlasteten Rechner dauert eine Prüfung so lange, dass keine 8 in eine Sekunde passen, und die Grenze
-griffe nie. Darum zählt auch ihre Dauer. Ein Knoten SOLL Policies und lokale Facts (8.4) nur einmal
+griffe nie. Darum zählt auch ihre Dauer. Der Knoten MUSS die Grenze vor einer Entscheidung prüfen und nicht zwischen den
+Tokens desselben Peers: Sonst verdeckte ein teures Token ein gutes, das den Aufruf erlaubt (8.5). Ein Knoten SOLL Policies und lokale Facts (8.4) nur einmal
 parsen und den Authorizer beim Start einmal mit einem Probe-Token auswerten, das
 denselben Pfad nimmt wie echte Aufrufe (Policies, lokale Facts, Facts des Aufrufs,
 Ablauf, Präfix). Sonst kann die erste Prüfung die Zeitgrenze reißen: In JS dauert sie

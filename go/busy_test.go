@@ -55,6 +55,26 @@ func TestBusyChecksAreLimited(t *testing.T) {
 	}
 }
 
+// A slow token does not hide a good one of the same call, only the next call is limited (HL20).
+func TestSlowTokenHidesNoGoodOne(t *testing.T) {
+	az := newAccess(t, false, "", time.Second).Authorizer
+	az.limits.TimeMs = 130 // as on a slow computer: twice 130 ms is more than all of a window may take
+	for _, b := range []TokenBundle{slowToken(t), accessToken(t, clientID(t), "echo")} {
+		if r := AddToken(az, clientID(t), b); r != "ok" {
+			t.Fatal(r)
+		}
+	}
+	ask := func(method string) Decision {
+		return Authorize(az, CallFacts{Peer: clientID(t), Method: method, Now: time.Now()})
+	}
+	if d := ask("echo"); d != (Decision{Allow: true}) {
+		t.Error(d)
+	}
+	if d := ask("other"); d != (Decision{Busy: true}) {
+		t.Error(d)
+	}
+}
+
 // Slow checks are limited by their time, however few they are (HL20).
 func TestBusyChecksAreLimitedByTime(t *testing.T) {
 	from := time.Now()

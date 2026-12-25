@@ -2,7 +2,7 @@
 //! the tokens of a peer give it, and whether they still do. Part of `authorizer`. Same behaviour as
 //! `tokenGrant` in `js/src/authorizer.ts` and `go/token_grant.go`.
 
-use super::{Authorizer, CallFacts, Outcome, StoredToken, evaluate};
+use super::{Authorizer, CallFacts, Outcome, StoredToken, evaluate, is_full};
 
 /// A right of a peer to call one method, from the tokens it has presented on its connection.
 pub struct TokenGrant {
@@ -27,7 +27,7 @@ fn at(az: &Authorizer, peer: &[u8], method: &str, t: &StoredToken, now: i64) -> 
         args: &[],
         now,
     };
-    evaluate(az, t, &call)
+    evaluate(az, t, &call, is_full(az, peer))
 }
 
 /// The right of a peer to call `method`, without the cache for decisions. `None`: it has none now.

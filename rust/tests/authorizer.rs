@@ -145,6 +145,9 @@ fn scenarios_from_the_vectors() {
                 revoke(&mut az, &ids);
             } else if let Some(c) = s.get("call") {
                 let a = args(c["args"].as_str().unwrap());
+                // the decision alone, however slow the computer is
+                let later = std::time::Instant::now() + std::time::Duration::from_secs(3600);
+                sweep_busy_checks(&az, later);
                 let d = authorize(
                     &mut az,
                     &CallFacts {

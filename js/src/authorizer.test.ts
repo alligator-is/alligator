@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { addOwnRoot, addToken, authorize, callFacts, createAuthorizer, forgetRevoked, peerGroups, type TokenBundle, removePeer, revoke, setRootScope, tokenGrant } from "./authorizer.ts";
+import { addOwnRoot, addToken, authorize, callFacts, createAuthorizer, forgetRevoked, peerGroups, type TokenBundle, removePeer, revoke, setRootScope, sweepBusyChecks, tokenGrant } from "./authorizer.ts";
 import { tokenGroups } from "./biscuit.ts";
 import { attenuateToken, createRoot, inspectToken, issueToken } from "./roots.ts";
 import { fromHex, toHex } from "./bytes.ts";
@@ -38,6 +38,7 @@ for (const sc of v.scenarios) {
 			else if (s.scope) assert.ok(setRootScope(az, fromHex(s.scope.root), s.scope.scope));
 			else if (s.call) {
 				const c = s.call;
+				sweepBusyChecks(az, Infinity); // the decision alone, however slow the computer is
 				const d = authorize(az, { peer: fromHex(v.peers[c.peer]!), method: c.method, kind: c.kind, args: decodeValue(fromHex(c.args)) as Value[], now: new Date(c.time) });
 				const want = s.expect as { allow: boolean; cached: boolean; busy?: boolean | null };
 				// busy: missing = false, null: depends on the library

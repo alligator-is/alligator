@@ -710,14 +710,22 @@ fn busy_limited(w: &BusyChecks, now: Instant) -> bool {
 
 /// Evaluates a token of `peer`. Ended because of time: once more, for the computer may have been
 /// busy (9.2: wall-clock time); ended because of its steps: not, the token is to blame.
-/// `extra`: local facts besides access.datalog.
-fn run(az: &Authorizer, peer: &[u8], t: &StoredToken, code: &str, extra: u64) -> Outcome {
+/// `extra`: local facts besides access.datalog. `full`: the peer had too many such checks; a
+/// decision over several tokens asks once before the first, so a slow token never hides a good one.
+fn run(
+    az: &Authorizer,
+    peer: &[u8],
+    t: &StoredToken,
+    code: &str,
+    extra: u64,
+    full: bool,
+) -> Outcome {
+    if full {
+        return Outcome::Busy;
+    }
     let now = Instant::now();
     let used = az.busy.lock().unwrap().get(peer).copied();
     let used = used.filter(|w| now < busy_until(w));
-    if used.is_some_and(|w| busy_limited(&w, now)) {
-        return Outcome::Busy;
-    }
     let o = run_once(az, t, code, extra).or_else(|| run_once(az, t, code, extra));
     if let Some(o) = o.filter(|o| *o != Outcome::Busy) {
         return o;
@@ -737,6 +745,12 @@ fn run(az: &Authorizer, peer: &[u8], t: &StoredToken, code: &str, extra: u64) ->
     };
     az.busy.lock().unwrap().insert(peer.to_vec(), w);
     Outcome::Busy
+}
+
+fn is_full(az: &Authorizer, peer: &[u8]) -> bool {
+    let busy = az.busy.lock().unwrap();
+    busy.get(peer)
+        .is_some_and(|w| busy_limited(w, Instant::now()))
 }
 
 /// Removes the counters of `BUSY_CHECKS` that limit nothing any more (13.3).
@@ -768,8 +782,8 @@ fn run_once(az: &Authorizer, t: &StoredToken, code: &str, extra: u64) -> Option<
     }
 }
 
-/// What one token says about a call.
-fn evaluate(az: &Authorizer, t: &StoredToken, c: &CallFacts) -> Outcome {
+/// What one token says about a call. `full` as with `run`.
+fn evaluate(az: &Authorizer, t: &StoredToken, c: &CallFacts, full: bool) -> Outcome {
     let takeover = is_takeover_method(c.method);
     let root = az.roots.iter().find(|r| r.id == t.root);
     let facts = call_facts(az, c).filter(|_| !takeover || az.admin_remote);
@@ -794,6 +808,7 @@ fn evaluate(az: &Authorizer, t: &StoredToken, c: &CallFacts) -> Outcome {
         t,
         &format!("{facts}\n{}\n{policies}", az.local),
         0,
+        full,
     )
 }
 
@@ -811,8 +826,9 @@ pub fn authorize(az: &mut Authorizer, c: &CallFacts) -> Decision {
     }
     let list = az.peers.get(c.peer).map(Vec::as_slice).unwrap_or(&[]);
     let (mut allow, mut limited, mut busy) = (false, false, false);
+    let full = is_full(az, c.peer);
     for t in list {
-        match evaluate(az, t, c) {
+        match evaluate(az, t, c, full) {
             Outcome::Allow => {
                 allow = true;
                 break;
@@ -865,12 +881,13 @@ pub fn peer_groups(
             );
             let mut entries = Vec::new();
             let mut limited = false;
+            let full = is_full(az, peer);
             for t in az.peers.get(peer).map(Vec::as_slice).unwrap_or(&[]) {
                 let groups = scoped_groups(az, t);
                 if groups.is_empty() {
                     continue;
                 }
-                match run(az, peer, t, &code, 0) {
+                match run(az, peer, t, &code, 0, full) {
                     Outcome::Allow => entries.push((t.root.clone(), groups)),
                     Outcome::Limit | Outcome::Busy => limited = true,
                     Outcome::Deny => {}
@@ -914,7 +931,7 @@ pub fn held_groups(az: &Authorizer, peer: &[u8], bundles: &[TokenBundle], now: i
             continue;
         };
         let groups = scoped_groups(az, &t);
-        if !groups.is_empty() && run(az, peer, &t, &code, 0) == Outcome::Allow {
+        if !groups.is_empty() && run(az, peer, &t, &code, 0, is_full(az, peer)) == Outcome::Allow {
             out.extend(groups);
         }
     }

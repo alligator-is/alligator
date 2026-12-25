@@ -366,7 +366,7 @@ if (process.argv.includes("--busy")) {
 	mark("Precheck and expensive tokens", null); // biscuit-go counts the facts only after the whole rule
 	const comment = old["comment"] as string[];
 	const line = comment.findIndex((x) => x.startsWith("call: "));
-	comment[line] = "call: args as CBOR (hex); expects allow, cached (decision from the cache, 60 s, not with arg) and busy (429 instead of 403: a check took too long, 8.5; missing = false, null = depends on the library: too many facts or too long).";
+	comment[line] = "call: args as CBOR (hex); expects allow, cached (decision from the cache, 60 s, not with arg) and busy (429 instead of 403: a check took too long, 8.5; missing = false, null = depends on the library: too many facts or too long). The limit of such checks per peer (9.2) does not count here: reset it before each call.";
 	writeFileSync(file, JSON.stringify(old, null, 2) + "\n");
 	console.log(`authorizer.json: ${steps.map((x) => ("expect" in x ? JSON.stringify(x.expect) : "")).join(" ")}`);
 	process.exit(0);
@@ -564,7 +564,7 @@ const out = {
 		"Authorizer (SPEC 8.3–8.5, 8.8, 8.11; PLANUNG 3.3).",
 		"scenarios: a fresh authorizer each with profile, roots, access, limits; steps in order.",
 		"add: result of addToken (ok, duplicate, precheck:…, root, seal, revoked, limit).",
-		"call: args as CBOR (hex); expects allow, cached (decision from the cache, 60 s, not with arg) and busy (429 instead of 403: a check took too long, 8.5; missing = false, null = depends on the library: too many facts or too long).",
+		"call: args as CBOR (hex); expects allow, cached (decision from the cache, 60 s, not with arg) and busy (429 instead of 403: a check took too long, 8.5; missing = false, null = depends on the library: too many facts or too long). The limit of such checks per peer (9.2) does not count here: reset it before each call.",
 		"revoke: revocation IDs, which count as revoked afterwards.",
 		"limits of a scenario replace facts, iterations and timeMs of the file, access replaces access.",
 		"facts: facts of a call as Datalog text (8.3) or null if the method name is not allowed.",

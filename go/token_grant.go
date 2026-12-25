@@ -37,7 +37,7 @@ func NewTokenGrant(az *Authorizer, peer []byte, method string, now time.Time, ah
 	defer az.mu.Unlock()
 	start, last := now.Unix(), now.Unix()+int64(ahead/time.Second)
 	at := func(t *storedToken, s int64) string {
-		return az.evaluate(t, CallFacts{Peer: peer, Method: method, Now: time.Unix(s, 0)})
+		return az.evaluate(t, CallFacts{Peer: peer, Method: method, Now: time.Unix(s, 0)}, az.isFull(peer))
 	}
 	var tokens []*storedToken
 	until := start
@@ -70,8 +70,9 @@ func NewTokenGrant(az *Authorizer, peer []byte, method string, now time.Time, ah
 	return TokenGrant{time.Unix(until, 0), holds}, len(tokens) > 0
 }
 
-// evaluate is what one token says about a call: allow, deny or limit. The caller holds az.mu.
-func (az *Authorizer) evaluate(t *storedToken, c CallFacts) string {
+// evaluate is what one token says about a call: allow, deny, limit or busy. full as with run. The
+// caller holds az.mu.
+func (az *Authorizer) evaluate(t *storedToken, c CallFacts, full bool) string {
 	text, ok := CallFactsText(az, c)
 	takeover := IsTakeoverMethod(c.Method)
 	i := slices.IndexFunc(az.roots, func(r *azRoot) bool { return bytes.Equal(r.id, t.root.id) })
@@ -100,5 +101,5 @@ func (az *Authorizer) evaluate(t *storedToken, c CallFacts) string {
 			return "deny"
 		}
 	}
-	return az.run(c.Peer, t, facts, local, 0)
+	return az.run(c.Peer, t, facts, local, 0, full)
 }

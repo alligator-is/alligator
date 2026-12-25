@@ -148,6 +148,7 @@ func TestAuthorizerVectors(t *testing.T) {
 				case s.Call != nil:
 					c := s.Call
 					now, _ := time.Parse(time.RFC3339, c.Time)
+					SweepBusyChecks(az, time.Now().Add(time.Hour)) // the decision alone, however slow the computer is
 					d := Authorize(az, CallFacts{Peer: unhexT(t, v.Peers[c.Peer]), Method: c.Method, Kind: c.Kind, Args: decodeArgs(t, c.Args), Now: now})
 					want := s.Expect.(map[string]any)
 					busy, _ := want["busy"].(bool) // missing = false

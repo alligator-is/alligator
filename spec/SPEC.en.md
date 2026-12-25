@@ -1,4 +1,4 @@
-<!-- Translation of spec/SPEC.md, draft 0.151, git blob 8b2cd34bb895b9817f4c1ecad22345a6b584fa2a. The German original applies. To see what changed in it since: git diff 8b2cd34bb895b9817f4c1ecad22345a6b584fa2a HEAD:spec/SPEC.md -->
+<!-- Translation of spec/SPEC.md, draft 0.151, git blob 179f9ce5bac024848a40f32c90f6fb1a3e51e25d. The German original applies. To see what changed in it since: git diff 179f9ce5bac024848a40f32c90f6fb1a3e51e25d HEAD:spec/SPEC.md -->
 # Alligator v2 – Protocol Specification (Draft 0.151)
 
 Goal: encrypted peer-to-peer RPC with **minimal traffic**, natively implementable in
@@ -2906,7 +2906,9 @@ rejections because of a limit are not stored (8.5). That is why their number per
 limited: otherwise a peer with a valid token could keep the node busy with ever new calls. The
 number alone is not enough (since 0.151): on a slow or overloaded computer a check takes so
 long that 8 of them do not fit into one second, and the limit would never take effect. That is
-why their duration counts too. A node SHOULD parse policies and local facts (8.4) only once and
+why their duration counts too. The node MUST check the limit before a decision and not between
+the tokens of the same peer: otherwise an expensive token would hide a good one that allows the
+call (8.5). A node SHOULD parse policies and local facts (8.4) only once and
 evaluate the authorizer once at startup with a probe token that takes the same path as real
 calls (policies, local facts, facts of the call, expiry, prefix). Otherwise the first check can
 break the time limit: in JS, without warm-up, it takes about 20 ms because of the compilation

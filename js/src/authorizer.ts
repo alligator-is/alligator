@@ -518,12 +518,13 @@ export const busyLimited = (w: BusyChecks, now: number): boolean =>
 /**
  * Evaluates a token of the peer `p` (hex). Ended because of time: once more, for the computer may
  * have been busy (9.2: wall-clock time); ended because of its steps: not, the token is to blame.
- * `extra`: local facts besides access.datalog.
+ * `extra`: local facts besides access.datalog. `full`: the peer had too many such checks; a decision
+ * over several tokens asks once before the first, so a slow token never hides a good one.
  */
-function run(az: Authorizer, p: string, biscuit: unknown, code: string, extra = 0): Outcome {
+function run(az: Authorizer, p: string, biscuit: unknown, code: string, extra = 0, full = isFull(az, p)): Outcome {
+	if (full) return "busy";
 	const w = az.busy.get(p);
 	const now = monotonicNow();
-	if (w && busyLimited(w, now)) return "busy";
 	let o = runOnce(az, biscuit, code, extra, az.limits.timeMs);
 	if (o === "time") o = runOnce(az, biscuit, code, extra, az.limits.timeMs);
 	if (o !== "time" && o !== "steps") return o;
@@ -531,6 +532,11 @@ function run(az: Authorizer, p: string, biscuit: unknown, code: string, extra = 
 	if (w && now < busyUntil(w)) az.busy.set(p, { from: w.from, n: w.n + 1, ms: w.ms + ms });
 	else az.busy.set(p, { from: now, n: 1, ms });
 	return "busy";
+}
+
+function isFull(az: Authorizer, p: string): boolean {
+	const w = az.busy.get(p);
+	return w !== undefined && busyLimited(w, monotonicNow());
 }
 
 /** Removes the counters of `BUSY_CHECKS` that limit nothing any more (13.3). */
@@ -555,7 +561,7 @@ function runOnce(az: Authorizer, biscuit: unknown, code: string, extra: number, 
 }
 
 /** What one token says about a call. */
-function evaluate(az: Authorizer, t: StoredToken, c: CallFacts): Outcome {
+function evaluate(az: Authorizer, t: StoredToken, c: CallFacts, full?: boolean): Outcome {
 	const facts = callFacts(az, c);
 	const takeover = isTakeoverMethod(c.method);
 	const root = rootOf(az, t.root);
@@ -568,7 +574,7 @@ function evaluate(az: Authorizer, t: StoredToken, c: CallFacts): Outcome {
 		if (!r.direct && !r.groups) return "deny";
 		policies = r.direct && r.groups ? root.policies!.both : r.direct ? root.policies!.direct : root.policies!.groups;
 	}
-	return run(az, toHex(c.peer), t.biscuit, `${facts}\n${az.local}\n${policies}`);
+	return run(az, toHex(c.peer), t.biscuit, `${facts}\n${az.local}\n${policies}`, 0, full);
 }
 
 /** Decides a call (8.5). Without a token nothing is allowed (local transport: caller). */
@@ -582,8 +588,9 @@ export function authorize(az: Authorizer, c: CallFacts): Decision {
 	let allow = false;
 	let limited = false;
 	let busy = false;
+	const full = isFull(az, p);
 	for (const t of list) {
-		const o = evaluate(az, t, c);
+		const o = evaluate(az, t, c, full);
 		if (o === "allow") {
 			allow = true;
 			break;
@@ -658,10 +665,11 @@ export function peerGroups(az: Authorizer, peer: Uint8Array, now: Date, roots?: 
 		entries = [];
 		let limited = false;
 		const code = `peer(hex:${p});\nnode(hex:${toHex(az.node)});\ntime(${datalogTime(now)});\n${GROUP_POLICY}`;
+		const full = isFull(az, p);
 		for (const st of az.peers.get(p) ?? []) {
 			const groups = scopedGroups(az, st);
 			if (!groups.length) continue;
-			const o = run(az, p, st.biscuit, code);
+			const o = run(az, p, st.biscuit, code, 0, full);
 			if (o === "allow") entries.push({ root: toHex(st.root), groups });
 			else if (o !== "deny") limited = true;
 		}

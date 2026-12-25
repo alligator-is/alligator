@@ -75,6 +75,36 @@ fn busy_checks_are_limited() {
     assert!(again.elapsed() > Duration::from_millis(1), "evaluated");
 }
 
+/// A slow token does not hide a good one of the same call, only the next call is limited (HL20).
+#[test]
+fn slow_token_hides_no_good_one() {
+    // as on a slow computer: this check alone takes longer than all of a window may
+    let mut az = authorizer(AuthorizerLimits {
+        time_ms: 50,
+        ..DEFAULT_AUTHORIZER_LIMITS
+    });
+    let peer = id(1).0;
+    assert_eq!(add_token(&mut az, &peer, &slow_token()), AddResult::Ok);
+    assert_eq!(add_token(&mut az, &peer, &good_token()), AddResult::Ok);
+    let mut ask = |method| {
+        let facts = CallFacts {
+            peer: &peer,
+            method,
+            kind: 0,
+            args: &[],
+            now: 1_798_804_800,
+        };
+        authorize(&mut az, &facts)
+    };
+    let d = |allow, busy| Decision {
+        allow,
+        cached: false,
+        busy,
+    };
+    assert_eq!(ask("echo"), d(true, false));
+    assert_eq!(ask("other"), d(false, true));
+}
+
 fn service() -> Arc<Service> {
     let echo = |c: Call| async move { Ok(c.args.into_iter().next().unwrap_or(Value::Null)) };
     let never = |_c: Call| async move { panic!("must not run") };

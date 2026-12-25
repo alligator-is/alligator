@@ -61,6 +61,16 @@ test("slow checks are limited by their time, however few they are (HL20)", () =>
 	assert.equal(at(1, 400, 2600), false);
 });
 
+test("a slow token does not hide a good one of the same call, only the next call is limited (HL20)", async () => {
+	// as on a slow computer: this check alone takes longer than all of a window may
+	const az = await createAuthorizer({ profile: "classic", node: server, roots: [root.rootId], limits: { timeMs: 200 } });
+	assert.equal(addToken(az, client, bundle("slow")), "ok");
+	const good = (await issueToken(root, { holder: client, rights: ["echo"], expires: new Date("2027-02-01T00:00:00Z") })) as TokenBundle;
+	assert.equal(addToken(az, client, good), "ok");
+	assert.deepEqual(ask(az, client, "echo"), { allow: true, cached: false, busy: false });
+	assert.deepEqual(ask(az, client, "other"), { allow: false, cached: false, busy: true });
+});
+
 const service = createService([
 	{ name: "echo", id: 8, handler: (c) => c.args[0] ?? null },
 	{ name: "notice", id: 10, kind: 4, handler: () => assert.fail("must not run") },

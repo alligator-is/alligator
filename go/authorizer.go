@@ -770,13 +770,14 @@ const callFactsMax = 5 + MaxArgFacts
 // are never cached: which limit takes effect first depends on library and load.
 // If the evaluation ends because of time, it is repeated once (9.2: wall-clock time under load).
 // The library reads the clock also within a rule; TS and Rust need a limit of steps for that.
-// extra: local facts besides access.datalog.
-func (az *Authorizer) run(peer []byte, t *storedToken, facts biscuit.ParsedBlock, local biscuit.ParsedAuthorizer, extra int) string {
-	p, now := hex.EncodeToString(peer), time.Now()
-	w, ok := az.busy[p]
-	if ok && busyLimited(w, now) {
+// extra: local facts besides access.datalog. full: the peer had too many such checks; a decision
+// over several tokens asks once before the first, so a slow token never hides a good one.
+func (az *Authorizer) run(peer []byte, t *storedToken, facts biscuit.ParsedBlock, local biscuit.ParsedAuthorizer, extra int, full bool) string {
+	if full {
 		return "busy"
 	}
+	p, now := hex.EncodeToString(peer), time.Now()
+	w, ok := az.busy[p]
 	o := az.runOnce(t, facts, local, extra)
 	if o == "time" {
 		o = az.runOnce(t, facts, local, extra)
@@ -791,6 +792,11 @@ func (az *Authorizer) run(peer []byte, t *storedToken, facts biscuit.ParsedBlock
 	w.took += time.Since(now)
 	az.busy[p] = w
 	return "busy"
+}
+
+func (az *Authorizer) isFull(peer []byte) bool {
+	w, ok := az.busy[hex.EncodeToString(peer)]
+	return ok && busyLimited(w, time.Now())
 }
 
 // SweepBusyChecks removes the counters of BusyChecks that limit nothing any more (13.3).
@@ -834,8 +840,9 @@ func Authorize(az *Authorizer, c CallFacts) Decision {
 	}
 	list := az.peers[p]
 	allow, limited, busy := false, false, false
+	full := az.isFull(c.Peer)
 	for _, t := range list {
-		o := az.evaluate(t, c)
+		o := az.evaluate(t, c, full)
 		if o == "allow" {
 			allow = true
 			break
@@ -876,12 +883,13 @@ func PeerGroups(az *Authorizer, peer []byte, now time.Time, roots [][]byte) Peer
 		limited := false
 		text := fmt.Sprintf("peer(hex:%s);\nnode(hex:%x);\ntime(%s);", p, az.node, now.UTC().Truncate(time.Second).Format(time.RFC3339))
 		if facts, err := parser.FromStringBlock(text); err == nil {
+			full := az.isFull(peer)
 			for _, t := range az.peers[p] {
 				groups := scopedGroups(t)
 				if len(groups) == 0 {
 					continue
 				}
-				switch az.run(peer, t, facts, groupPolicy, 0) {
+				switch az.run(peer, t, facts, groupPolicy, 0, full) {
 				case "allow":
 					entries = append(entries, groupEntry{root: hex.EncodeToString(t.root.id), groups: groups})
 				case "limit", "busy":
@@ -933,7 +941,7 @@ func HeldGroups(az *Authorizer, peer []byte, bundles []TokenBundle, now time.Tim
 		if len(groups) == 0 {
 			continue
 		}
-		if az.run(peer, st, facts, groupPolicy, 0) == "allow" {
+		if az.run(peer, st, facts, groupPolicy, 0, az.isFull(peer)) == "allow" {
 			for _, g := range groups {
 				if !slices.Contains(out, g) {
 					out = append(out, g)
