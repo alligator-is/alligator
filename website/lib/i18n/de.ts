@@ -21,7 +21,7 @@ export const de: Dict = {
 			start: "Installieren, ein erstes Projekt in TS, Go und Rust, Streams.",
 			app: "Schritt-für-Schritt-Anleitungen für die Desktop-App.",
 			examples: "Erster Knoten, Methoden in TS, Go und Rust, Streams, Einladungen.",
-			downloads: "Installieren in npm, Go und Rust. Fertige Programme folgen später.",
+			downloads: "Die App für Windows und Linux, der Befehl und die Bibliotheken für npm, Go und Rust.",
 		},
 		whatTitle: "Was es kann",
 		features: [
@@ -46,11 +46,27 @@ export const de: Dict = {
 	},
 	downloads: {
 		title: "Downloads",
-		description: "Die Bibliotheken für npm, Go und Rust und der Befehl alligator. Fertige Programme folgen später.",
-		comingTitle: "Programme zum Herunterladen",
-		comingText: "Fertige Programme gibt es noch nicht. Später findest du hier:",
-		app: "die Desktop-App, mit Installer und signierten Updates;",
-		cmd: "den Befehl alligator.",
+		description: "Die Desktop-App für Windows und Linux, der Befehl alligator und die Bibliotheken für npm, Go und Rust.",
+		programsTitle: "Programme zum Herunterladen",
+		programsText: "Die Desktop-App, Version {version}, ist eine Alpha: noch in Entwicklung, Fehler sind möglich. Der Befehl {cmd} steckt in jedem Installer, und es gibt ihn auch als einzelne Datei.",
+		system: "System",
+		file: "Datei",
+		files: {
+			windows: "Windows 10 oder 11",
+			deb: "Debian 12, Ubuntu 22.04 oder neuer",
+			rpm: "Fedora",
+			cmdWindows: "Nur der Befehl, Windows",
+			cmdLinux: "Nur der Befehl, Linux",
+		},
+		more: "Prüfsummen, Lizenzen und wie man jede Datei installiert: {release}.",
+		release: "Release auf GitHub",
+		notesTitle: "Gut zu wissen",
+		notes: [
+			"Windows warnt vor dem Start, weil der Installer keine bezahlte Signatur hat. Vergleiche zuerst die Prüfsumme; danach startet er mit „Weitere Informationen“ und „Trotzdem ausführen“.",
+			"Benenne die einzelne Datei in `alligator` um (Windows: `alligator.exe`) und lege sie in einen Ordner aus deinem `PATH`. Unter Linux machst du sie vorher mit `chmod +x` ausführbar.",
+			"Die App sucht noch nicht selbst nach neuen Versionen.",
+			"Für macOS gibt es die App noch nicht. Den Befehl kannst du dort mit Rust bauen, siehe unten.",
+		],
 		libsTitle: "Bibliotheken und Befehl",
 		libsText: "So holst du sie:",
 	},
@@ -113,7 +129,7 @@ export const de: Dict = {
 	},
 	app: {
 		title: "Desktop-App",
-		get: "Die App gibt es noch nicht zum Herunterladen, sie folgt später: {downloads}.",
+		get: "Die App gibt es als Alpha für Windows und Linux: {downloads}.",
 	},
 	start: {
 		title: "Erste Schritte",
@@ -126,6 +142,7 @@ export const de: Dict = {
 		],
 		installTitle: "1. Alligator installieren",
 		installText: "Du brauchst den Befehl {cmd}. Du installierst ihn mit Rust; er wird dabei übersetzt, das dauert ein paar Minuten:",
+		installReady: "Für Windows und Linux gibt es den Befehl auch fertig, ohne Rust: {downloads}.",
 		alpha: "Alligator ist noch in Entwicklung, Fehler sind möglich. Das hier ist eine Alpha: Format und API dürfen sich noch ändern. Nimm deshalb für alle Knoten dieselbe Version.",
 		tools: "Dazu kommt das Werkzeug deiner Sprache: Node.js ab 24.12, Go ab 1.27 oder Rust ab 1.89. Fehlt es, sagt dir der Befehl, wo du es bekommst.",
 		projectTitle: "2. Ein Projekt anlegen",
@@ -146,7 +163,7 @@ export const de: Dict = {
 		connectText: "`--node` musst du nicht jedes Mal tippen: `node connect` merkt sich den Service für diesen Ordner, in der Datei `admin.target.json`. Es ist immer nur einer; für einen anderen gibst du weiter `--node` an oder verbindest dich neu.",
 		wrongText: "Passt ein Argument nicht, lehnt der Service den Aufruf ab, bevor dein Code läuft. Hier ist `x` keine Zahl:",
 		appTitle: "Oder mit der Desktop-App",
-		appNote: "Die App gibt es noch nicht zum Herunterladen, sie folgt später. Dann geht es auch so:",
+		appNote: "Die App gibt es für Windows und Linux: {downloads}. Damit geht es so:",
 		appSteps: [
 			"Im Arbeitsbereich „Knoten“ auf „Gerät verbinden“ klicken.",
 			"Bei „Oder ein Knoten auf diesem Computer (node.json)“ die Datei `networks/dev/greeter/node.json` wählen und „Verbinden“ klicken.",
@@ -647,7 +664,7 @@ export const de: Dict = {
 				intro: "Alle Instanzen teilen sich einen Schlüssel. Nach außen sind sie dadurch ein einziger Knoten mit einer Peer-ID und einer Adresse, und Kubernetes darf Instanzen starten und beenden, wie es will. Das passt für Services, die nichts bei sich speichern, zum Beispiel zum Umwandeln oder Rechnen.",
 				needs: [
 					"Die Anleitung „Ein Service in Docker“: das Netz `prod`, den Schlüssel in `networks/prod/greeter` und den Ordner des Aufrufers mit Token und App-Key.",
-					"Den Befehl in einer Version nach `2.0.0-alpha.1`. Bis sie erscheint, baust du ihn aus dem Repository: `cargo install --git https://github.com/alligator-is/alligator alligator-is-cli`.",
+					"Den Befehl in einer Version nach `2.0.0-alpha.1`. Der Befehl aus der App `0.1.0` (Releases auf GitHub) ist neu genug, oder du baust ihn aus dem Repository: `cargo install --git https://github.com/alligator-is/alligator alligator-is-cli`.",
 					"Einen Kubernetes-Cluster ab Version 1.30 und `kubectl`. Zum Ausprobieren reicht der Cluster in Docker Desktop.",
 				],
 				steps: [
@@ -840,7 +857,7 @@ export const de: Dict = {
 				sides: ["SSH-Programm", "Zweites Gerät", "Knoten", "SSH-Server"],
 				notes: ["nur auf diesem Rechner", "mit dem Token für „ssh“", "der Knoten verbindet", "die Bytes von SSH", "", "ein anderes Ziel", "nicht im Token: abgelehnt"],
 				intro: "Ein Knoten kann seine Peers zu Programmen führen, die auf seinem Rechner oder in seinem Netz laufen. Er nennt sie in node.json mit einem Namen; alles andere bleibt zu, denn wer aufruft, gibt nur den Namen an, nie eine Adresse. Die Verbindung ist verschlüsselt, kommt auch durch Router und über ein Relay, und jede braucht das Recht dazu. Das Beispiel nimmt SSH; eine Datenbank oder ein Webserver geht genauso. Es geht nur mit TCP.",
-				needs: ["Die Anleitung „Dein erster Knoten“: den Ordner `first-node` mit dem Knoten und das zweite Gerät in `device-b`.", "Den Befehl in einer Version nach `2.0.0-alpha.1`. Bis sie erscheint, baust du ihn aus dem Repository: `cargo install --git https://github.com/alligator-is/alligator alligator-is-cli`.", "Einen SSH-Server auf dem Rechner des Knotens. Ohne ihn nimmst du ein anderes Programm mit einem TCP-Port."],
+				needs: ["Die Anleitung „Dein erster Knoten“: den Ordner `first-node` mit dem Knoten und das zweite Gerät in `device-b`.", "Den Befehl in einer Version nach `2.0.0-alpha.1`. Der Befehl aus der App `0.1.0` (Releases auf GitHub) ist neu genug, oder du baust ihn aus dem Repository: `cargo install --git https://github.com/alligator-is/alligator alligator-is-cli`.", "Einen SSH-Server auf dem Rechner des Knotens. Ohne ihn nimmst du ein anderes Programm mit einem TCP-Port."],
 				steps: [
 					{
 						title: "Das Ziel nennen",

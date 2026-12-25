@@ -80,6 +80,9 @@ export function createRunService(
 		appKey: (path) => run("run.readFailed", "app_key_read", { path }, true),
 		checkConfig: (text) => run("run.checkFailed", "config_check", { text }),
 		writeConfig: (path, text) => run("run.writeFailed", "config_write", { path, text }),
+		changeConfig: (path, changes) => run("run.writeFailed", "config_change", { path, changes }),
+		keptPeers: (path) => run("run.readFailed", "kept_peers", { path }, false, true),
+		keepPeer: (path, peer, on, address) => run("run.writeFailed", "keep_set", { path, peer, on, address: address ?? null }),
 		configSchema: () => run("run.schemaFailed", "config_schema"),
 		copyFolder: (from, to) => run<RootBackup>("backup.failed", "copy_folder", { from, to }),
 		async suggestDir(name) {

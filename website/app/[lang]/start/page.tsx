@@ -48,6 +48,9 @@ export default async function Start({ params }: Props) {
 				<Fill text={t.installText} values={{ cmd: <code>alligator</code> }} />
 			</p>
 			<CodeBlock label="Shell" lang="shell" code={STEPS.cli} {...copy} />
+			<p>
+				<Fill text={t.installReady} values={{ downloads: page("downloads", all.nav.downloads) }} />
+			</p>
 			<div className="note">{p(t.alpha)}</div>
 			{p(t.tools)}
 
@@ -92,7 +95,9 @@ export default async function Start({ params }: Props) {
 			<CodeBlock label={terminal(2)} terminal={2} lang="shell" code={STEPS.wrong} {...copy} />
 			<CodeBlock label={t.output} output code={STEPS.wrongOutput} {...copy} />
 			<h3>{t.appTitle}</h3>
-			{p(t.appNote)}
+			<p>
+				<Fill text={t.appNote} values={{ downloads: page("downloads", all.nav.downloads) }} />
+			</p>
 			<ol>
 				{t.appSteps.map((s) => (
 					<li key={s}>

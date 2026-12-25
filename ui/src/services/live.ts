@@ -53,6 +53,9 @@ export type PeerItem = {
 	since: number
 	direction: "in" | "out"
 	"open-calls": number
+	/** Way of the connection and whether the node keeps this peer connected (SPEC 12.1); missing with an older node. */
+	via?: "direct" | "relay"
+	keep?: boolean
 	end?: number
 }
 

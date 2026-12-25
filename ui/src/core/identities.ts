@@ -437,6 +437,8 @@ export type StartInput = { path: string, engine: "rust" | "node" | "go", program
 export type RunOutput = { from: number, lines: string[], next: number }
 /** A finding in a `node.json` text; `json` findings carry line and column. */
 export type ConfigIssue = { path: string, code: string, message: string, line?: number, column?: number }
+/** The peers a node keeps connected, from its `node.json`; `off`: it dials nobody by itself (`"connect": false`). */
+export type KeptPeers = { off: boolean, peers: string[] }
 /** Starting the app at login (`command`: what the system runs). */
 export type AppAutostart = { on: boolean, command: string | null }
 /** Own version and where updates come from (`source`: `file`, `built-in` or none). */
@@ -482,6 +484,15 @@ export interface IRunService {
 	appKey(path: string): Promise<string>
 	checkConfig(text: string): Promise<ConfigIssue[]>
 	writeConfig(path: string, text: string): Promise<void>
+	/**
+	 * Changes `listen`, `ws` and `proxy` together in a `node.json` (`null`: back to the default); `admin.config.set`
+	 * does not take `ws` and `proxy` (SPEC 11.4). With findings nothing is changed. The node uses it after its next start.
+	 */
+	changeConfig(path: string, changes: Record<string, unknown>): Promise<ConfigIssue[]>
+	/** The peers a node keeps connected (`connect.keep`); errors are only rethrown. */
+	keptPeers(path: string): Promise<KeptPeers>
+	/** Keeps a peer or lets it go; `address`: where this node dialed it (`ip:port`). */
+	keepPeer(path: string, peer: string, on: boolean, address?: string): Promise<KeptPeers>
 	/** JSON Schema of `node.json` (from the Rust rules). */
 	configSchema(): Promise<unknown>
 	/**

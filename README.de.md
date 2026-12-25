@@ -11,6 +11,7 @@ Traffic. Umsetzung in TypeScript, Go und Rust.
 
 | Teil | Installieren |
 |---|---|
+| Desktop-App (Windows, Linux) | [Installer auf GitHub](https://github.com/alligator-is/alligator/releases), der Befehl ist dabei und liegt dort auch als einzelne Datei |
 | Befehl `alligator` | `cargo install alligator-is-cli@2.0.0-alpha.1` |
 | TypeScript | `npm install alligator@next` (ohne `@next` kommt 1.x, der Vorgänger) |
 | Go | `go get alligator.is/go` |
@@ -872,9 +873,13 @@ Phase 3b (Admin-API, Schritte in PLANUNG.md, Abschnitt 5b):
   dorthin, und `alligator token issue <peer-id> --forward ssh` stellt ein Token nur dafür aus. Läuft es ab oder wird es
   widerrufen, endet auch, was gerade läuft. Geprüft in allen Sprachpaaren, auch über ein Relay, und mit einem echten SSH-Server.
   Anleitung: `docs/de/port-forwarding.md`. Alte und neue Knoten verstehen sich. SPEC 0.153.
-- App als Alpha vorbereitet (2026-12-25): Der Tag `app/v0.1.0` baut Installer für Windows und Linux (deb, rpm) und legt einen
-  Entwurf auf GitHub an. Ausprobiert unter Debian 12, Ubuntu 22.04 und Fedora 45. macOS folgt später. `alligator run` endet
-  jetzt auch auf SIGTERM sauber.
+- App als Alpha veröffentlicht (2026-12-25): `app/v0.1.0` mit Installern für Windows und Linux (deb, rpm) und dem Befehl als
+  einzelner Datei auf GitHub. Ausprobiert unter Debian 12, Ubuntu 22.04 und Fedora 45. macOS folgt später. Website und
+  Anleitungen verweisen darauf. `alligator run` endet jetzt auch auf SIGTERM sauber.
+- App, Verbindungen und Erreichbarkeit (2026-12-25): Die Liste der Peers zeigt, ob eine Verbindung direkt, im lokalen Netz oder
+  über ein Relay läuft, und ein Schalter hält sie dauerhaft. In den Einstellungen eines Knotens gibt es den Abschnitt
+  „Erreichbarkeit“: Adressen, Webseiten für Browser, Reverse Proxys, eigenes Zertifikat und Proxy, geprüft wie beim Start. Das
+  geht nur auf dem Rechner des Knotens, nicht über das Netz.
 - Schritt GS.1 (2026-12-25): Erster Teil des Netzschlüssels, der sich erneuert. Ein signierter Zettel sagt, ab wann welcher
   `appKey` gilt und wer ausgeschlossen ist; der Schlüssel selbst steht nie darin. Der neueste Zettel genügt immer, auch wenn ein
   Gerät lange weg war. Geprüft in allen drei Sprachen gegen ein eigenes Modell. Benutzt wird er ab dem nächsten Schritt. Alte

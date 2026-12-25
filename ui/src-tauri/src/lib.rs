@@ -6,6 +6,7 @@ pub mod admin;
 pub mod autostart;
 pub mod backup;
 pub mod call_args;
+pub mod config_file;
 pub mod deeplink;
 pub mod editor;
 pub mod invites;
@@ -423,6 +424,32 @@ fn config_write(path: String, text: String) -> Result<(), AppError> {
     runner::config_write(&path, &text)
 }
 
+/// Changes `listen`, `ws` and `proxy` in a `node.json`; returns the findings (then nothing is changed).
+#[tauri::command(async)]
+fn config_change(
+    path: String,
+    changes: serde_json::Map<String, serde_json::Value>,
+) -> Result<String, AppError> {
+    config_file::config_change(&path, changes)
+}
+
+/// The peers a node keeps connected, from its `node.json`.
+#[tauri::command(async)]
+fn kept_peers(path: String) -> Result<String, AppError> {
+    config_file::kept_peers(&path)
+}
+
+/// Keeps a peer connected or no longer (`connect.keep` in `node.json`).
+#[tauri::command(async)]
+fn keep_set(
+    path: String,
+    peer: String,
+    on: bool,
+    address: Option<String>,
+) -> Result<String, AppError> {
+    config_file::keep_set(&path, &peer, on, address.as_deref())
+}
+
 #[tauri::command]
 fn config_schema() -> String {
     runner::config_schema()
@@ -707,6 +734,9 @@ pub fn run() {
             config_check,
             config_write,
             config_schema,
+            config_change,
+            kept_peers,
+            keep_set,
             set_tray_texts,
             autostart_get,
             autostart_set,

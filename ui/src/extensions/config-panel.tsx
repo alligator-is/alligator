@@ -6,18 +6,19 @@
 import { useEffect, useMemo, useState } from "react"
 import { Badge, Button, Caption1, Field, Input, makeStyles, mergeClasses, Radio, RadioGroup, Slider, Subtitle2, Switch, Text, Textarea, tokens, Tooltip } from "@fluentui/react-components"
 import { ArrowClockwiseRegular, ArrowResetRegular, ChevronDownRegular, ChevronRightRegular, SaveRegular } from "@fluentui/react-icons"
-import { I18nServiceIdentity, NotificationServiceIdentity, RunServiceIdentity, type RunNode } from "../core/identities.ts"
+import { I18nServiceIdentity, NotificationServiceIdentity, RunServiceIdentity, type ConfigIssue } from "../core/identities.ts"
 import { createStore } from "../core/store.ts"
 import { configArgs, flatten } from "../services/admin-forms.ts"
 import {
 	changeCount, configChanges, forwardTargets, limitGroups, limitRanges, limitStops, limitText, limitValue, LOG_PERIODS, logHints, stopOf, type LimitRange, type LimitUnit, type LogPeriods,
 } from "../services/config-form.ts"
-import { samePath } from "../services/node-rows.ts"
+import { reachChanges, reachCount, reachForm, type ReachForm } from "../services/reach-form.ts"
 import { useOptionalService, useStore } from "../shell/use-store.ts"
 import { useText } from "../shell/Shell.tsx"
 import { LoadError, NoNode, useNodeData, useSelectedNode, useViewStyles } from "./node-view.tsx"
+import { ReachCard } from "./reach-card.tsx"
+import { useBarStyles, useRestart, WaitsBar } from "./restart.tsx"
 
-const NO_RUN = createStore<RunNode[]>([])
 const LANG = createStore("en")
 
 const useStyles = makeStyles({
@@ -35,14 +36,6 @@ const useStyles = makeStyles({
 	number: { width: "112px" },
 	line: { display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap" },
 	grow: { flexGrow: 1, flexBasis: 0, minWidth: 0 },
-	// text and buttons of the bar: side by side, below each other when it is narrow
-	barText: { flex: "1 1 180px", minWidth: 0 },
-	barButtons: { display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap" },
-	// stays in view while the settings scroll
-	bar: {
-		position: "sticky", bottom: "8px", zIndex: 1, display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap", padding: "8px 12px",
-		borderRadius: tokens.borderRadiusLarge, border: `1px solid ${tokens.colorBrandStroke1}`, backgroundColor: tokens.colorNeutralBackground1, boxShadow: tokens.shadow8,
-	},
 })
 
 /** One limit: slider over round values, the exact number beside it, back to the default. `of`: the object in `node.json` it is in. */
@@ -186,6 +179,7 @@ function ForwardCard({ targets }: { targets: [name: string, target: string][] })
 
 function ConfigForm({ id }: { id: number }) {
 	const styles = useStyles()
+	const barStyles = useBarStyles()
 	const view = useViewStyles()
 	const t = useText()
 	const { node, network } = useSelectedNode()
@@ -198,6 +192,9 @@ function ConfigForm({ id }: { id: number }) {
 	const [log, setLog] = useState<Record<string, string>>({})
 	const [access, setAccess] = useState<boolean>()
 	const [form, setForm] = useState<Record<string, unknown>>({})
+	/** What the app writes into `node.json` itself (OF7), and what the check found in it. */
+	const [reach, setReach] = useState<Partial<ReachForm>>({})
+	const [issues, setIssues] = useState<ConfigIssue[]>([])
 	const [lines, setLines] = useState("")
 	const [more, setMore] = useState(false)
 	const [busy, setBusy] = useState(false)
@@ -206,8 +203,7 @@ function ConfigForm({ id }: { id: number }) {
 	useEffect(() => { void run?.configSchema().then(setSchema, () => {}) }, [run])
 	const ranges = useMemo(() => limitRanges(schema), [schema])
 	const logRanges = useMemo(() => limitRanges(schema, "log"), [schema])
-	// started by this app: it can restart it
-	const mine = useStore(run?.nodes ?? NO_RUN).find((r) => r.state === "running" && node && (node.kind === "local" ? samePath(r.path, node.to) : r.peer === node.peer))
+	const { mine, restart } = useRestart(node)
 	const now = config.data as Record<string, unknown> | undefined
 	const nowLimits = (now?.limits ?? {}) as Record<string, number>
 	const groups = now ? limitGroups(nowLimits, ranges).filter((g) => g.key !== "dht" || (now.dht as { on?: unknown } | undefined)?.on === true) : []
@@ -222,18 +218,30 @@ function ConfigForm({ id }: { id: number }) {
 	const changes = now && parsed ? configChanges(now, {
 		...form, ...(typed.length ? { limits: Object.fromEntries(typed) } : {}), log: { ...Object.fromEntries(typedLog), ...(access === undefined ? {} : { access }) },
 	}, parsed) : {}
-	const n = changeCount(changes)
-	const discard = () => { setLimits({}); setLog({}); setAccess(undefined); setForm({}); setLines("") }
-	const restart = async () => {
-		if (!run || !mine) return
-		await run.stop(mine.id)
-		await run.start({ path: mine.path, engine: mine.engine, ...(mine.program ? { program: mine.program } : {}) })
+	const nowReach = now ? reachForm(now) : undefined
+	const nextReach = nowReach && { ...nowReach, ...reach }
+	const n = changeCount(changes) + (nowReach && nextReach ? reachCount(nowReach, nextReach) : 0)
+	const discard = () => { setLimits({}); setLog({}); setAccess(undefined); setForm({}); setReach({}); setIssues([]); setLines("") }
+	/** Writes the changes; false with findings in what goes into `node.json` (then nothing is saved). */
+	const save = async (): Promise<boolean> => {
+		const file = nowReach && nextReach ? reachChanges(nowReach, nextReach) : {}
+		if (run && node && Object.keys(file).length) {
+			const found = await run.changeConfig(node.to, file)
+			setIssues(found)
+			if (found.length) return false
+		}
+		if (changeCount(changes)) await network.call(id, "admin.config.set", [changes])
+		return true
 	}
 	const act = async (what: "save" | "saveRestart" | "restart") => {
 		setBusy(true)
 		try {
 			if (what !== "restart") {
-				await network.call(id, "admin.config.set", [changes])
+				if (!await save()) {
+					notifications?.notify({ intent: "warning", title: t("config.reach.found") })
+					document.querySelector("[data-config-group=reach]")?.scrollIntoView({ block: "nearest" })
+					return
+				}
 				discard()
 				setWaits(true)
 			}
@@ -271,6 +279,8 @@ function ConfigForm({ id }: { id: number }) {
 					<AccessCard now={now} form={form} onChange={(key, value) => setForm(({ [key]: _, ...rest }) => value === now[key] ? rest : { ...rest, [key]: value })} />
 					{cards(false)}
 					{nowLog ? <LogCard now={nowLog} ranges={logRanges} typed={log} access={access} here={node?.kind === "local"} onChange={setLog} onAccess={setAccess} /> : null}
+					{nextReach ? <ReachCard className={styles.card} form={nextReach} issues={issues} here={node?.kind === "local"}
+						onChange={(patch) => { setReach((r) => ({ ...r, ...patch })); setIssues([]) }} /> : null}
 					{targets.length ? <ForwardCard targets={targets} /> : null}
 				</div>
 				<Button appearance="subtle" style={{ alignSelf: "flex-start" }} icon={more ? <ChevronDownRegular /> : <ChevronRightRegular />} aria-expanded={more}
@@ -298,21 +308,16 @@ function ConfigForm({ id }: { id: number }) {
 				</> : null}
 			</> : null}
 			{n > 0 || !valid ? (
-				<div className={styles.bar} data-config-bar="changes">
+				<div className={barStyles.bar} data-config-bar="changes">
 					<Badge appearance="filled">{n}</Badge>
-					<Text size={200} className={styles.barText}>{t(mine ? "config.changed" : "config.changedLater")}</Text>
-					<div className={styles.barButtons}>
+					<Text size={200} className={barStyles.text}>{t(mine ? "config.changed" : "config.changedLater")}</Text>
+					<div className={barStyles.buttons}>
 						<Button size="small" appearance="subtle" disabled={busy} onClick={discard}>{t("config.discard")}</Button>
 						<Button size="small" appearance={mine ? "secondary" : "primary"} icon={<SaveRegular />} disabled={!valid || busy} onClick={() => void act("save")}>{t("config.save")}</Button>
 						{mine ? <Button size="small" appearance="primary" icon={<ArrowClockwiseRegular />} disabled={!valid || busy} onClick={() => void act("saveRestart")}>{t("config.saveRestart")}</Button> : null}
 					</div>
 				</div>
-			) : waits ? (
-				<div className={styles.bar} data-config-bar="waits">
-					<Text size={200} className={styles.barText}>{t("config.waits")}</Text>
-					{mine ? <Button size="small" appearance="primary" icon={<ArrowClockwiseRegular />} disabled={busy} onClick={() => void act("restart")}>{t("config.restart")}</Button> : null}
-				</div>
-			) : null}
+			) : waits ? <WaitsBar mine={mine} busy={busy} onRestart={() => void act("restart")} /> : null}
 		</div>
 	)
 }
