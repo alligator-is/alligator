@@ -1,5 +1,5 @@
-<!-- Translation of spec/SPEC.md, draft 0.152, git blob 860f2c9b3670bda6850203e98e89e0f5a2d4a3d3. The German original applies. To see what changed in it since: git diff 860f2c9b3670bda6850203e98e89e0f5a2d4a3d3 HEAD:spec/SPEC.md -->
-# Alligator v2 – Protocol Specification (Draft 0.152)
+<!-- Translation of spec/SPEC.md, draft 0.153, git blob 403d110764f4a6f79b034bdf7a9b2e731d9ceb78. The German original applies. To see what changed in it since: git diff 403d110764f4a6f79b034bdf7a9b2e731d9ceb78 HEAD:spec/SPEC.md -->
+# Alligator v2 – Protocol Specification (Draft 0.153)
 
 Goal: encrypted peer-to-peer RPC with **minimal traffic**, natively implementable in
 Rust, Go and JS/TS without FFI. Successor to Alligator 1.x (secret-handshake +
@@ -1816,7 +1816,7 @@ ERROR [4,5,499]          ──────────▶
 | 429  | not now: too many open calls (section 6.5) or another limit (9.2). With the text `busy`: checking the rights took too long (8.5, since 0.150). The handler did not run, the call may be retried         |
 | 499  | cancelled by the caller                   |
 | 500  | error in the handler                      |
-| 503  | target not reachable (relay, section 12.3) |
+| 503  | target not reachable (relay, 12.3; port forwarding, 12.6) |
 | 504  | maximum duration of the handler exceeded or too long without credits (4, 9.2) |
 | 502  | connection lost – **local only**, is never sent (section 5.1) |
 
@@ -1916,7 +1916,8 @@ is lost. It is a `NOTIFY` with a reason, at most one per direction:
   2. After that, `$goaway` with reason 0 goes out on all remaining connections, with at most 2 s for running
      calls and no more than what is left of `closeWaitS`. Then the node closes gracefully and finally hard.
 
-  Open holds, `node.load.watch` and subscriptions of the admin API do not delay the stopping.
+  Open holds, `node.load.watch`, port forwardings (12.6, since 0.153) and subscriptions of the admin API do not
+  delay the stopping.
 - A hard close (`closeRpc`) and connection errors (5.1) send no `$goaway`.
 
 The following also applies to closing gracefully:
@@ -2026,7 +2027,8 @@ started, and a call of such an ID without a defined method yields `ERROR
   node itself: `admin.` for administration (11.1), `node.` for functions of the node that
   authorized peers use (`node.load.*`, 12.5; `node.nat.*` and
   `node.relay.*`, 12.2–12.4; `node.conn.hold`, 12.1, since 0.102, ID 82; `node.dht.info`, 2.4,
-  since 0.128, ID 90; `node.dht.join`, 2.3, since 0.129, ID 91; `node.invite.renew`, 2, since
+  since 0.128, ID 90; `node.dht.join`, 2.3, since 0.129, ID 91; `node.forward.open`, 12.6,
+  since 0.153, ID 93; `node.invite.renew`, 2, since
   0.86, ID 66; `node.devices.revoke`, `node.devices.lost` and `node.invite.gone`, 2, since
   0.94, IDs 75–77). An application's own methods MUST NOT start this way; the libraries reject
   them when the node is started. All other names, e.g. `load`, `load.file` or `nodes.list`, are
@@ -2887,6 +2889,9 @@ and can be configured (names and permitted ranges in 11.4).
 | Relay: duration of a reservation | 1 h, then renew | end the call with `DONE` |
 | Connection attempts of the connection manager per target IP (IPv6 per /64, a DNS name by itself; hints of the application included; via a relay the IP of the relay counts if the manager first has to dial it for this) | 10 per minute | skip the attempt |
 | open `node.conn.hold` (12.1) | 1 per connection, 256 in the node | `ERROR 429` |
+| Port forwarding: connections (12.6, since 0.153) | 64 at once per target, and like every call 64 per connection (above) | `ERROR 429` `forwarded connections` |
+| Port forwarding: setting up the connection to the target (12.6, since 0.153) | 10 s | `ERROR 503` `target not reachable` |
+| Port forwarding: one direction has ended, and nothing more comes in the other (12.6, since 0.153) | 5 min | end the call with `ERROR 504` |
 
 A node keeps counters per IP address only as long as they limit something; the periods are in
 13.3 (since 0.132).
@@ -2990,7 +2995,8 @@ connection.
     closed mode with the first valid token, in open mode and over the local transport
     immediately. `call` is in it once right and arguments are checked, that is, before the
     method runs; whether it succeeds is not in the log. The methods of the protocol (`$…`) and
-    `node.…` do not go in, but `admin.…` does. Never arguments, results or contents.
+    `node.…` do not go in, but `admin.…` does, and since 0.153 `node.forward.open`, because a forwarding leads to a
+    program behind the node (12.6). Never arguments, results or contents.
   - **Accesses displace nothing**: They have files of their own (11.4), a rate of their own and
     bytes of their own per day (9.2). Otherwise someone with many permitted calls could keep
     the messages about rejected ones out of the log. Both parts are read together, by time;
@@ -3588,6 +3594,7 @@ according to this section remains authoritative.
 | `nat` | no | `true` | NAT assistance and hole punching (12.2, 12.4): `true` (all), `false` (nothing) or individually `{"observe", "dialback", "punch"}` with `true`/`false` each, missing entries `true` (since 0.78, PLANUNG Y1–Y5). `observe` offers `node.nat.observed`, `dialback` `node.nat.dialback`, `punch` `node.nat.punch` and `node.nat.sync` and permits hole punching. In the checked configuration always as an object. In `admin.config.get`, not in `.set` |
 | `portMapping` | no | `false` | `true` or `false`: ask the router via UPnP-IGD to forward the node's own port (12.2), only for the IPv4 addresses from `listen`. In `admin.config.get`, not in `.set` |
 | `relay` | no | `{"serve": false, "guests": false, "use": []}` | object; `serve`: offer `node.relay.*` to peers with the right; `guests` (since 0.125, only with `serve`): `node.relay.connect` briefly also for peers without the right; `use`: at most 4 relay addresses `…/tcp/<port>/alg-relay/<peer-id>`, none twice, at which the node holds a reservation (12.3; also over WebSocket, 2). In `admin.config.get`, not in `.set` |
+| `forward` | no | `{}` | Port forwarding (12.6, since 0.153): object from a name to a target `<host>:<port>`, at most 32 entries; empty = off. Names as in `peers`. Host as in `ws.origins` (DNS name, IPv4 or `[IPv6]`), port 1–65535 without a leading zero; two names may mean the same target. Errors: `forward` not an object `type`, more than 32 `range`; `forward.<name>` invalid name `format`, not a text `type`, not a target `format`. In `admin.config.get`, not in `.set`: whoever only manages the node from afar opens nothing in its network with it |
 | `ws` | no | `{"origins": [], "trustedProxies": [], "tls": null}` | object (3.1, since 0.87); missing entries get the default. `origins`: at most 64 origins `http://` or `https://` with host and optional port, without path, none twice, or exactly `["*"]`; empty = no browser. `trustedProxies`: at most 16 IP addresses or prefixes (`a.b.c.d/n`, `ip6/n`), none twice. `tls`: `null` or `{"cert": pfad, "key": pfad}` with PEM files, both not empty. More precisely since 0.88: host as in 2 (DNS name, IPv4 or `[IPv6]`), port 1–65535 without a leading zero, prefix length 0–32 or 0–128 without a leading zero; entries remain as written, and "twice" means identical text (the node likewise compares `Origin` as text, 3.1). In `admin.config.get`, not in `.set` |
 | `proxy` | no | `null` | HTTP proxy for outgoing connections (3.1, since 0.87): `null` = from the environment variables `HTTPS_PROXY`/`HTTP_PROXY` with `NO_PROXY`, `false` = none, or `http://host:port` (visible ASCII, at most 256 characters; host and port as for `ws.origins`, since 0.88 explicitly without user and without path). In `admin.config.get`, not in `.set` |
 | `hw` | no | `null` | equipment for `node.load.*` in the form `hw` from 12.5 (points a power of two times 25); not an object: `type`, unknown key in it: `unknown` with a path like `hw.cpu.smt`, every other error `format` on `hw`. In `admin.config.get`, not in `.set` |
@@ -4581,6 +4588,60 @@ balancer.
     e.g. with a position as an argument.
   - **`notify`** (kind 4): is sent to one chosen provider; because there is no
     response, nothing is retried.
+
+### 12.6 Port forwarding (since 0.153)
+
+Programs that do not know Alligator (SSH, a database, a web server in the home network) can be reached over
+an Alligator connection: encrypted, also through NAT and over a relay, and only with the right to it. The
+node at the target names targets under `forward` in its `node.json` (11.4), e.g.
+`"forward": {"ssh": "127.0.0.1:22"}`. Without an entry the method is missing (`404`), and nothing is open.
+
+| Method | kind | Arguments | Items or result |
+|---|---|---|---|
+| `node.forward.open` (standard ID 93) | 3 | `[name: tstr]` | items in both directions: `bstr` with the bytes of the TCP connection; result `null` |
+
+```
+Program          Caller                                Node                   Target "ssh" (127.0.0.1:22)
+│── TCP ───────────▶│                                     │                       │
+│                   │── CALL node.forward.open ["ssh"] ──▶│── TCP ───────────────▶│
+│── bytes ─────────▶│── ITEM bstr ───────────────────────▶│── bytes ─────────────▶│
+│◀───────── bytes ──│◀─────────────────────── ITEM bstr ──│◀───────────── bytes ──│
+```
+
+- **One TCP connection is one call.** The node opens a new connection to the target for it. The caller
+  MAY send bytes before it is up; they then wait at the node (6.3).
+- **Names only**: The caller gives a name, never an address; otherwise it would get into the whole network behind
+  the node. An unknown name gives `ERROR 404` `no such target`. A DNS name in the target is resolved anew for
+  every call.
+- **Right**: as for every method (8.5), e.g. `right("node.forward.open")`, which holds for all targets of the node.
+  A token SHOULD name the target: `check if method("node.forward.open"), arg(0, "ssh")`. A right with a
+  prefix that matches also covers the forwarding.
+- **While it runs**, the node MUST keep checking the right, with the same decision as for the call
+  (8.5): at the latest 2 s after a change to roots, scopes, local rights of groups or revocations, otherwise
+  at least every 10 s. If it is missing, the forwarding ends with `ERROR 403` and an entry `forbidden` in the
+  audit log, and the node closes the connection to the target. A decision that was checked for too long (8.5) ends
+  nothing. This way an expired token works at most 70 s longer (cache from 8.5), a revoked one 2 s, as soon as
+  the node knows the revocation (8.8).
+- **Bytes**: Items are at most 16 KiB; anything other than `bstr` gives `ERROR 400` (7.2). An **empty `bstr`
+  ends one direction** (like FIN in TCP, 12.3), and so does the end of the input (`DONE`, 6.2). Once both
+  directions have ended, the result is `null`. The node reads from the target only what it may send (6.3), and
+  takes from the caller only what the target accepts.
+- **Errors**: If the target cannot be reached, the call ends with `ERROR 503` `target not reachable`; if the
+  connection to the target breaks, with `ERROR 503` `target connection lost`. If the caller cancels or the
+  Alligator connection ends, the node closes the connection to the target hard. The caller MUST show its program
+  an end with an error as a broken connection (RST) and not as a normal end: otherwise the program would take
+  incomplete data for complete.
+- **No idle period** while both directions are open: an SSH session may be silent for hours. The
+  node SHOULD send TCP keepalives to the target; if the caller is gone, its connection ends (4). The other
+  limits are in 9.2.
+- **The target sees only the node**, often as `127.0.0.1`, and not who calls. Some programs ask for no
+  password from there; then only the token protects them. The right does not replace the login of the target, and
+  tools SHOULD point this out when they check `node.json`. Who opened a forwarding and when is only in the audit
+  log with `log.access` (9.3), without the name of the target.
+- **On the caller's side** every program on its computer can use a port that listens there. A tool therefore
+  listens only on `127.0.0.1` or `::1`, on another address only when told to and with a warning. Without a port
+  it works over standard input and output (`ProxyCommand` of SSH).
+- TCP only.
 
 ## 13. Privacy
 
@@ -6394,6 +6455,17 @@ Verified in code (step KP, 0.152, 2026-12-25; PLANUNG KP), in TypeScript, Go and
   replacement with `closeWaitS` 30; with the default it ended with `502`.
 - Not checked: a cluster with several machines, `node.load.*` in a pod (the cluster ran with cgroup v1), Windows.
 
+Verified in code (step PW, 0.153, 2026-12-25; PLANUNG PW), in TypeScript, Go and Rust:
+- Port forwarding (12.6) in all nine pairs of languages directly and in six orders over a relay (`interop/forward.ts`,
+  246 checks): 1 MB in each direction with the same SHA-256, each side ends first once, two breaks, an unknown name,
+  a target that cannot be reached and a missing right. A break reaches the program as a break, not as a normal end.
+- A running forwarding ends after a revocation and after the token has expired; with a token for `ssh` and a second
+  target, that one gives `403`.
+- With the command `alligator` on Windows against an SSH server (OpenSSH, in a container): login with a key through
+  a port and over `ProxyCommand`, with the SSH of Windows and that of Git; 3 MB from one session and a file with `scp`.
+  After the revocation the session broke off.
+- Not checked: sessions of several days, a target behind a DNS name whose address changes, the throughput.
+
 Still open:
 - Mainline DHT: it has never run against the public network, only against the own test server
   and the library `mainline` in the container. It is open how many of the nodes there accept
@@ -6687,6 +6759,7 @@ node-config = {"profile": "pq" / "classic", "mode": "closed" / "open", "listen":
                        "paths": 1..4, "perSubnet": 0..20},   ; since 0.121
                "mainline": {"on": bool, "bootstrap": [0*8 tstr], "port": port / null},   ; 2.5, since 0.142
                "log": {"keepDays": 1..730, "ipDays": 0..730, "access": bool},   ; 9.3, 13.3, since 0.147
+               "forward": {0*32 tstr => tstr},             ; 12.6, since 0.153
                "nat": {"observe": bool, "dialback": bool, "punch": bool},
                "portMapping": bool, "relay": {"serve": bool, "guests": bool, "use": [0*4 tstr]},
                                                           ; these three here since 0.111, guests since 0.125
