@@ -6148,18 +6148,54 @@ nur, wenn auf dem Rechner sonst nichts baut.
 | HL6 | **Verlässliche Werte**: Der Rechner baut oft nebenher, und GitHub-Rechner schwanken stark. | Eigener Befehl `node interop/load.ts`, jede Messung dreimal, es gilt der Median. In CI läuft nur eine kurze Probe, ob das Programm noch geht; nie wird ein Test rot, weil ein Rechner langsam ist. |
 | HL7 | **Verhalten bei Überlast**: Wichtiger als der Höchstwert ist, dass nichts umfällt. | Ein Peer schickt weit mehr, als erlaubt ist: Er bekommt `429`, ein zweiter Peer wird weiter bedient, der Speicher bleibt begrenzt, danach geht alles wieder normal. |
 | HL8 | **Viele Services**: Getestet sind 27 Pods. | Hundert Knoten in wenigen Prozessen auf einem Rechner: finden sich alle über die eigene DHT, wie viele Bytes kostet das im Leerlauf, verteilt der Verteiler gleichmäßig? |
-| HL9 | **Was mit den Werten geschieht** | Sie stehen mit Rechner und Datum in PLANUNG und in einer Anleitung: wofür Alligator passt und wofür HTTP oder gRPC besser ist. Kein Werbesatz im README. |
+| HL9 | **Was mit den Werten geschieht** | Sie stehen mit Rechner und Datum in PLANUNG. Kein Werbesatz im README. **Entscheid des Nutzers 2026-12-25:** keine Anleitung dazu und kein Text, der Alligator mit anderen Protokollen vergleicht, auch keine Werte für HTTPS. |
 
 | Schritt | Inhalt | Prüfung |
 |---|---|---|
 | HL.1 ✅ | HL1 bis HL3 in SPEC 8.5, 9.2 und 9.3, in TS, Go und Rust | Vektoren im Authorizer für beide Fälle; Aufrufer jeder Sprache an jeden Anbieter: `429`, nie `403`; der Verteiler nimmt den nächsten Knoten |
-| HL.2 | HL4 bis HL6: `interop/load.ts` | Zwei Läufe hintereinander weichen höchstens 15 % ab; sonst länger messen |
-| HL.3 | HL7 bis HL9; Befunde, die eine kleine Änderung behebt, gleich mit | Überlast und hundert Knoten in allen drei Sprachen; Werte in PLANUNG und Anleitung |
+| HL.2 ✅ | HL4 bis HL6: `interop/load.ts` | Zwei Läufe hintereinander weichen höchstens 15 % ab; sonst länger messen |
+| HL.3 ✅ | HL7 bis HL9; Befunde, die eine kleine Änderung behebt, gleich mit | Überlast und hundert Knoten in allen drei Sprachen; Werte in PLANUNG |
 
 Knoten des alten und des neuen Entwurfs verstehen sich: `429` kennt schon heute jeder Aufrufer. Größere Umbauten,
 damit etwas schneller wird, gehören nicht dazu; sie kommen als eigener Schritt nach der Alpha.
 
 Erledigt HL.1 (2026-12-25, SPEC 0.150): `429` `busy` statt eines falschen `403`, die Art `busy` im Audit-Log, Texte in Befehl und App, dazu die Grenzen aus HL10 und HL11. Gemeinsame Vektoren (Token `slow`, neuer Ablauf), je Sprache ein Test über eine echte Verbindung (`busy.test.ts`, `busy_test.go`, `busy.rs`), und in `interop/balance.ts` alle neun Paare aus Knoten und Aufrufer. Knoten mit 0.149 und 0.150 verstehen sich. Ein älterer Knoten liest eine Log-Datei mit `busy` nur bis zum ersten solchen Eintrag, das betrifft nur den Rückweg zu einer älteren Version.
+
+Erledigt HL.2 (2026-12-25): `node interop/load.ts` misst HL4 mit dem Programm `loadtest` in allen drei Sprachen. Dieselben Aufrufe über HTTPS (HL5) misst es nur auf Wunsch (`--only https`), deren Werte stehen hier nicht (HL9). In der CI läuft nur `--quick`, ohne auf die Geschwindigkeit zu achten. Unter Linux in einem Container ohne Netz: `node interop/load-docker.ts load`. Rechner: Notebook mit Intel Core i7-12700H, 16 GB, alles auf diesem einen Rechner über 127.0.0.1. Angaben: Aufrufe, Verbindungen oder MB pro Sekunde, in Klammern die Antwortzeit in ms (Median / 99 %).
+
+Windows 11, 2026-12-25, fünf Runden je 5 s (TS je 8 s), es gilt der Median:
+
+| Alligator | TS | Go | Rust |
+|---|---|---|---|
+| Ein Aufruf nach dem anderen | 7 671 (0,10 / 0,36) | 15 607 (0,06 / 0,14) | 12 457 (0,07 / 0,21) |
+| 64 Aufrufe zugleich | 43 435 (1,39 / 2,99) | 143 310 (0,38 / 1,21) | 126 362 (0,49 / 0,92) |
+| 64 zugleich von je 4 Peers | 98 189 (2,26 / 5,97) | 226 848 (1,06 / 2,56) | 340 466 (0,71 / 1,71) |
+| Stream, Stücke von 60 KiB | 110 MB | 362 MB | 576 MB |
+| Neue Verbindung, `pq` | 69 (14,17 / 21,06) | 317 (2,99 / 5,23) | 163 (3,09 / 27,27) |
+| Neue Verbindung, `classic` | 77 (12,77 / 17,45) | 407 (2,23 / 4,60) | 205 (2,10 / 23,76) |
+| Ein Aufruf nach dem anderen, Relay | 3 110 (0,28 / 0,78) | 6 217 (0,14 / 0,41) | 5 301 (0,17 / 0,44) |
+| 64 Aufrufe zugleich, Relay | 35 875 (1,70 / 3,36) | 30 389 (2,29 / 3,58) | 42 346 (0,86 / 14,95) |
+| Speicher je Verbindung, `pq` | 83 KiB | 122 KiB | 32 KiB |
+| Speicher je Verbindung, `classic` | 28 KiB | 111 KiB | 19 KiB |
+
+Linux (Container mit Alpine unter Docker Desktop), 2026-12-25, drei Runden je 4 s:
+
+| Alligator | TS | Go | Rust |
+|---|---|---|---|
+| Ein Aufruf nach dem anderen | 8 001 (0,10 / 0,36) | 9 133 (0,11 / 0,22) | 10 722 (0,09 / 0,16) |
+| 64 Aufrufe zugleich | 42 051 (1,48 / 2,25) | 93 161 (0,64 / 1,46) | 57 259 (1,10 / 1,84) |
+| 64 zugleich von je 4 Peers | 100 085 (2,37 / 4,15) | 143 307 (1,70 / 4,04) | 91 246 (2,82 / 4,12) |
+| Stream, Stücke von 60 KiB | 64 MB | 564 MB | 197 MB |
+| Neue Verbindung, `pq` | 53 (18,81 / 24,27) | 381 (2,54 / 3,33) | 504 (1,98 / 2,45) |
+| Neue Verbindung, `classic` | 63 (15,59 / 20,21) | 528 (1,83 / 2,55) | 651 (1,52 / 1,98) |
+| Ein Aufruf nach dem anderen, Relay | 2 278 (0,41 / 0,90) | 3 932 (0,25 / 0,41) | 4 097 (0,24 / 0,36) |
+| 64 Aufrufe zugleich, Relay | 30 757 (1,99 / 4,22) | 37 879 (1,68 / 3,54) | 39 332 (1,61 / 2,54) |
+| Speicher je Verbindung, `pq` | 74 KiB | 82 KiB | 30 KiB |
+| Speicher je Verbindung, `classic` | 24 KiB | 59 KiB | 18 KiB |
+
+Mit drei Runden je 4 s wichen zwei Läufe unter Windows bei TS und bei neuen Verbindungen um bis zu 24 % voneinander ab, darum die längeren Runden. Zwei Läufe mit den eingetragenen Werten liegen höchstens 14 % auseinander. Einzelne Runden in TS weichen bis zu 44 % ab, sobald nebenher etwas läuft. Neue Verbindungen werden höchstens 2 s je Runde gemessen: Jede belegt ihren Port noch minutenlang, und Windows hat nur 16 384.
+
+Erledigt HL.3 (2026-12-25): `node interop/load-nodes.ts` prüft HL7 und HL8. **Überlast:** Ein Peer hält 1000 Aufrufe zugleich offen, je 16 KiB, erlaubt sind 64. In allen drei Sprachen bekommt er für den Rest `429`, nie etwas anderes, ein zweiter Peer wird weiter bedient (Median unter 0,6 ms), danach sind die Zeiten wieder wie vorher. Der Speicher bleibt in Go und Rust gleich, in TS steigt er kurz von rund 100 auf 190 bis 240 MiB. **Hundert Knoten** in drei Prozessen: nach 7 bis 11 s bereit, 1000 von 1000 Suchen über die eigene DHT finden ihr Ziel (alle auf einmal: Median 1,3 bis 1,5 s, 99 % unter 6 s), `roundRobin` verteilt genau gleich, `cost` nach Platz und Antwortzeit. Im Leerlauf schickt ein Knoten im Schnitt 48 Bytes pro Sekunde in 46 Paketen pro Minute (10 Minuten, Linux).
 
 | Nr. | Befund |
 |---|---|
@@ -6167,6 +6203,12 @@ Erledigt HL.1 (2026-12-25, SPEC 0.150): `429` `busy` statt eines falschen `403`,
 | HL11 | **Viele solche Aufrufe** (HL2): Ablehnungen wegen einer Grenze stehen nicht im Cache, jeder Aufruf kostet also neu bis zum Doppelten der Zeitgrenze. Darum 8 zu lange Prüfungen je Peer und Sekunde, danach `429` ohne Auswertung. Gemessen mit 64 solchen Aufrufen zugleich, 5 s lang, und einem zweiten Peer, der normal aufruft (Antwortzeit Median / 99 %): TS 0,9 / 2,3 ms ohne und 1,2 / 9,5 ms mit Angriff, Go 0,5 / 1,0 und 1,3 / 5,3 ms, Rust ohne Optimierung 0,8 / 1,8 und 1,3 / 211 ms. |
 | HL12 | **`403` und `429` je nach Bibliothek:** Das Token `bomb` erzeugt durch eine Regel zu viele Facts. In Go endet das in der Zeitgrenze (`429`), in JS und Rust an der Zahl der Facts (`403`). Beides ist richtig, denn erlaubt ist der Aufruf nie; in den Vektoren steht dort `"busy": null`. |
 | HL13 | **Gäste am Relay:** Ein Peer, dessen Prüfung zu lange dauert, bekommt `429` und nicht still die kleineren Grenzen eines Gastes. |
+| HL14 | **Rust ist mit Alpine zwei- bis viermal langsamer.** Das Programm nimmt dort die Speicherverwaltung der C-Bibliothek musl, und die ist mit mehreren Threads langsam. Mit demselben Programm und einem anderen Allocator (per `LD_PRELOAD`): 64 Aufrufe zugleich 59 000/s mit musl, 139 000/s mit `mimalloc`, 179 000/s mit `jemalloc`; Stream 199, 666 und 481 MB/s. Die veröffentlichten Programme für Linux sind nicht betroffen, sie entstehen auf Ubuntu mit glibc. Betroffen ist das Dockerfile, das `alligator new` für Rust schreibt (`rust:1-alpine`, dann `alpine:3`). **Vorschlag:** dort Debian statt Alpine, das Image wird größer. Offen, der Nutzer entscheidet. |
+| HL15 | **Neue Verbindungen in TS** dauern 13 bis 19 ms, in Go und Rust 2 bis 4 ms: X25519 rechnet in reinem JavaScript (0,9 ms je Austausch, mit `node:crypto` 0,14 ms). Für kleine Nachrichten ist JavaScript dagegen schneller als `node:crypto` (1,6 statt 22 µs für 64 Byte), für Stücke von 60 KiB halb so schnell. **Vorschlag für nach der Alpha:** unter Node X25519 mit `node:crypto`, im Browser bleibt es, wie es ist. |
+| HL16 | **Relay:** Die Grenze von 1 MB/s je Verbindung und Richtung (9.2) ist Absicht. Für Streams zeigt eine Messung über ein Relay nur diese Grenze, darum gibt es sie nicht; auch 64 kleine Aufrufe zugleich kommen ihr schon nahe. |
+| HL17 | **Überlast braucht einen Peer, der sich nicht an die Regeln hält:** Die Bibliotheken warten selbst auf einen freien Platz (`maxOutbound`), mit ihnen gibt es nie `429`. Der Angreifer in der Prüfung hebt die eigene Grenze auf. |
+| HL18 | **Rust unter Windows:** Etwa jede zehnte neue Verbindung dauert 12 bis 27 ms statt 2 ms. Es ist nur das Öffnen der TCP-Verbindung in Tokio, ein Programm ohne Alligator zeigt es seltener auch; unter Linux kommt es nicht vor. Nichts geändert. |
+| HL19 | **Ein Stück muss in eine Nachricht passen** (höchstens 65 519 Byte, SPEC 5). Ein größeres schlägt beim Senden in der Methode fehl, der Aufrufer sieht nur `500`. |
 
 ### OF Offene Punkte ohne eigenen Abschnitt (2026-12-22)
 

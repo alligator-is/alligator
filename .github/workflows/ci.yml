@@ -203,3 +203,6 @@ jobs:
       - run: node .github/annotate.mjs node interop/types.ts
       # The example invite-chat: two nodes invite each other and send messages (4c.9).
       - run: node .github/annotate.mjs node interop/invite-chat.ts
+      # do the measuring programs still work, and does a node stay up with far too many calls? No speed is checked
+      - run: node .github/annotate.mjs node interop/load.ts --quick
+      - run: node .github/annotate.mjs node interop/load-nodes.ts overload --quick
