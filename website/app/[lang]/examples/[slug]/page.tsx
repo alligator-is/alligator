@@ -7,13 +7,13 @@ import { langOf } from "@/lib/code"
 import { InlineCode } from "@/components/inline-code"
 import { alternates, dict, fill } from "@/lib/i18n"
 import { BEFORE_RELEASE, EXAMPLES, type Example, findExample, GITIGNORE, inOrder, type Code, type Step } from "@/lib/examples"
-import { type Sketch, sketchHtml } from "@/lib/sequence"
+import { sketchHtml } from "@/lib/sequence"
+import { sketchOf } from "@/lib/sketch"
 import { sourceUrl } from "@/lib/api"
 import { findSpecSection, specAnchor, specLang } from "@/lib/spec"
 
 type Props = { params: Promise<{ lang: string; slug: string }> }
 type Words = { title: string; text: string }
-type Texts = { sides: string[]; notes: string[] }
 
 /** Pairs each step with its text; the page checks before that both lists are equally long. */
 function withWords(steps: Step[], words: Words[]): [Step, Words][] {
@@ -21,20 +21,6 @@ function withWords(steps: Step[], words: Words[]): [Step, Words][] {
 		const w = words[i]
 		return w ? [[s, w] as [Step, Words]] : []
 	})
-}
-
-/** The sketch of a tutorial: its arrows from `lib/examples.ts`, sides and notes in the page's language. */
-function sketchOf(e: Example, { sides, notes }: Texts, where: string): Sketch {
-	const most = Math.max(...e.sketch.flatMap((l) => (l === "break" ? [] : [l[0], l[1]])))
-	if (notes.length !== e.sketch.length || sides.length !== most + 1) {
-		throw new Error(`${where}: ${sides.length} sides and ${notes.length} notes for ${most + 1} sides and ${e.sketch.length} lines`)
-	}
-	const rows = e.sketch.map((l, i) => {
-		if (l === "break") return { break: notes[i]! }
-		const [from, to, label, both] = l
-		return { arrows: [{ from, to, label, both: both === "both" }], note: notes[i] || undefined }
-	})
-	return { sides, rows }
 }
 
 export const dynamicParams = false

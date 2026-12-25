@@ -15,7 +15,8 @@ Ce fichier est un court résumé. La documentation complète du dépôt est en a
 
 - Spécification : [spec/SPEC.fr.md](spec/SPEC.fr.md). C'est une traduction ; en cas de
   divergence, l'original allemand [spec/SPEC.md](spec/SPEC.md) fait foi.
-- Le site web est en construction. Les guides et la référence de l'API y paraîtront plus tard.
+- Les guides pas à pas existent en anglais ([docs/en](docs/en/README.md)) et en allemand
+  ([docs/de](docs/de/README.md)). Le site web est en construction.
 
 Les traductions n'ont pas encore été relues par des locuteurs natifs.
 
@@ -23,6 +24,7 @@ Les traductions n'ont pas encore été relues par des locuteurs natifs.
 
 | Dossier | Contenu |
 |---|---|
+| `docs/` | guides pas à pas (anglais, allemand) |
 | `spec/` | spécification, plan, vecteurs de test |
 | `js/` | bibliothèque TypeScript (paquet npm `alligator`) |
 | `go/` | module Go `alligator.is/go` |

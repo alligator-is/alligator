@@ -39,7 +39,8 @@ alligator node methods --node node.json
 `app.key`, `node.seed` or token files. `app.key` holds the random `appKey` of the network: more nodes
 join it with `node init --app-key-file app.key`. Back it up together with the root.
 
-Step-by-step tutorials will follow on the website. Until then the
+Step by step: [Get started](https://github.com/alligator-is/alligator/blob/master/docs/en/start.md), [your first node](https://github.com/alligator-is/alligator/blob/master/docs/en/first-node.md) and
+[all guides](https://github.com/alligator-is/alligator/blob/master/docs/en/README.md). The
 [specification](https://github.com/alligator-is/alligator/blob/master/spec/SPEC.en.md) (English translation) describes nodes, rights
 and invitations.
 

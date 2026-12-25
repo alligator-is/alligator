@@ -192,10 +192,10 @@ export const it: Dict = {
 		stepCount: "{n} passi",
 		goal: "Alla fine hai",
 		sketchTitle: "Chi parla con chi",
-		sketchText: "Ciò che succede in questo tutorial, dall’alto in basso. Le parole colorate in maiuscolo sono messaggi del protocollo: CALL chiama un metodo, NOTIFY anche, ma senza risposta, ITEM è una parte di uno stream, DONE il risultato, ERROR un errore con il suo codice. Tutto il resto non è un messaggio del protocollo: file, testi e comandi che passi o digiti, una pagina dal server web o la connessione stessa.",
+		sketchText: "Ciò che succede in questo tutorial, dall’alto in basso. Le parole in maiuscolo sono messaggi del protocollo: CALL chiama un metodo, NOTIFY anche, ma senza risposta, ITEM è una parte di uno stream, DONE il risultato, ERROR un errore con il suo codice. Tutto il resto non è un messaggio del protocollo: file, testi e comandi che passi o digiti, una pagina dal server web o la connessione stessa.",
 		tipsTitle: "Buono a sapersi",
 		tips: [
-			"Ogni blocco dice in quale terminale gira, e ogni terminale ha il suo colore: il terminale 1 di solito esegue il nodo, il terminale 2 gli parla. I blocchi «Output» mostrano cosa dovrebbe comparire; non li digiti.",
+			"Ogni blocco dice in quale terminale gira: il terminale 1 di solito esegue il nodo, il terminale 2 gli parla. I blocchi «Output» mostrano cosa dovrebbe comparire; non li digiti.",
 			"Dove c’è `<peer-id>` o `…`, metti i tuoi valori: sul tuo computer peer ID, ticket e token sono diversi.",
 			"Su Windows usa PowerShell. In Git Bash esegui prima `export MSYS_NO_PATHCONV=1`, altrimenti trasforma indirizzi come `/ip4/…` in percorsi di file.",
 			"`root init` chiede una passphrase che cifra la chiave del root; gli script possono metterla in `ALLIGATOR_PASSPHRASE`.",

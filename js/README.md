@@ -47,7 +47,8 @@ Examples in the repository, with notes in German:
 - [In the browser over WebSocket](https://github.com/alligator-is/alligator/tree/master/examples/browser)
 - [A chat with mutual invitations](https://github.com/alligator-is/alligator/tree/master/examples/invite-chat)
 
-Step-by-step tutorials will follow on the website.
+Step by step: [Get started](https://github.com/alligator-is/alligator/blob/master/docs/en/start.md), [methods in TypeScript](https://github.com/alligator-is/alligator/blob/master/docs/en/methods-typescript.md) and
+[all guides](https://github.com/alligator-is/alligator/blob/master/docs/en/README.md).
 
 The same protocol is implemented in Go (`alligator.is/go`) and Rust (crate `alligator-is`);
 all three talk to each other. The specification is in the

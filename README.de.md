@@ -8,9 +8,13 @@ Traffic. Umsetzung in TypeScript, Go und Rust.
 
 Alligator ist noch in Entwicklung, Fehler sind möglich.
 
+**Hier anfangen:** [Loslegen](docs/de/start.md) führt in wenigen Minuten zum ersten eigenen Service, die
+[Anleitungen](docs/de/README.md) gehen von da an Schritt für Schritt weiter.
+
 - `spec/SPEC.md` – Spezifikation (Entwurf); `spec/SPEC.en.md`, `.fr.md`, `.it.md`, `.es.md` sind Übersetzungen
 - `spec/PLANUNG.md` – Umsetzungsplan, Entscheidungen, Vorschläge
 - `spec/uebersicht.html` – Zusammenfassung zum Lesen
+- `docs/` – die Anleitungen als Textseiten, [deutsch](docs/de/README.md) und [englisch](docs/en/README.md) (erzeugt von `website/scripts/docs.ts`)
 - `spec/vectors/` – Testvektoren, von allen drei Sprachen geprüft (erzeugt von `go/cmd/vectors`)
 - `js/` – npm-Paket `alligator`, TypeScript (Node ≥ 24.12 führt es direkt aus; das Paket liefert mit `npm run build` übersetztes JavaScript)
 - `go/` – Go-Modul `alligator.is/go` (Referenz für die Testvektoren), Programm `alligator-node`
@@ -45,7 +49,7 @@ Interop (jede Sprache als Client gegen jede als Server, beide Profile):
   `website/`): nach Wahl unter [MIT](LICENSE-MIT) oder [Apache-2.0](LICENSE-APACHE), kurz
   `MIT OR Apache-2.0`. Auch kommerzielle Nutzung ist erlaubt; Apache-2.0 enthält zusätzlich
   eine Patentlizenz.
-- Spezifikation und Dokumentation (`spec/`, die README-Dateien, die Texte der Website):
+- Spezifikation und Dokumentation (`spec/`, `docs/`, die README-Dateien, die Texte der Website):
   [CC BY 4.0](spec/LICENSE), Weitergabe und Bearbeitung mit Namensnennung. Codebeispiele darin
   dürfen auch unter `MIT OR Apache-2.0` verwendet werden.
 - Testvektoren (`spec/vectors/*.json`): [CC0 1.0](spec/vectors/LICENSE), ohne Bedingungen,
@@ -825,3 +829,6 @@ Phase 3b (Admin-API, Schritte in PLANUNG.md, Abschnitt 5b):
   Verbindungsaufbau, NAT-Traversal und Lastverteilung sind jetzt 12, der Datenschutz ist 13. Alle Verweise in Code,
   Übersetzungen und Website sind angepasst; ein Test findet jeden Verweis auf einen Abschnitt, den es nicht gibt.
   Am Protokoll ändert sich nichts. SPEC 0.149.
+- Schritte TX.1 bis TX.4 (2026-12-25): Der Einstieg und die Anleitungen stehen jetzt als Textseiten in `docs/`, auf Deutsch
+  und Englisch, und lassen sich auf GitHub lesen. Ein Skript erzeugt sie aus den Quellen der Website; die CI meldet, wenn
+  eine Seite nicht mehr dazu passt.

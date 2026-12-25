@@ -15,7 +15,8 @@ Questo file è un breve riassunto. La documentazione completa del repository è 
 
 - Specifica: [spec/SPEC.it.md](spec/SPEC.it.md). È una traduzione; in caso di differenze fa
   fede l'originale tedesco [spec/SPEC.md](spec/SPEC.md).
-- Il sito web è in costruzione. Le guide e il riferimento API vi appariranno più avanti.
+- Le guide passo per passo ci sono in inglese ([docs/en](docs/en/README.md)) e in tedesco
+  ([docs/de](docs/de/README.md)). Il sito web è in costruzione.
 
 Le traduzioni non sono ancora state riviste da madrelingua.
 
@@ -23,6 +24,7 @@ Le traduzioni non sono ancora state riviste da madrelingua.
 
 | Cartella | Contenuto |
 |---|---|
+| `docs/` | guide passo per passo (inglese, tedesco) |
 | `spec/` | specifica, piano, vettori di test |
 | `js/` | libreria TypeScript (pacchetto npm `alligator`) |
 | `go/` | modulo Go `alligator.is/go` |

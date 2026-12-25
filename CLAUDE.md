@@ -18,6 +18,7 @@ who may call what. There are three native implementations (TypeScript, Go, Rust)
 | `ui/` | desktop app: React in `ui/src/`, Rust part in `ui/src-tauri/` (crate `alligator-ui`) |
 | `interop/` | checks across all three languages |
 | `examples/` | examples (node, browser, invite-chat) |
+| `docs/` | the guides as text pages in English and German, made from the sources of the website by `node website/scripts/docs.ts`; never edit them by hand |
 | `website/` | website alligator.is: Next.js static export, reads `spec/SPEC.md`, the app's help texts and its icon, and the API reference from the comments in `js/src`, `go`, `rust/src` when built |
 
 The Cargo workspace and `target/` are in the root folder.
@@ -33,6 +34,7 @@ The Cargo workspace and `target/` are in the root folder.
 | Build the app | `cd ui && node node_modules/@tauri-apps/cli/tauri.js build --debug --no-bundle` → `target/debug/alligator-ui.exe` |
 | App acceptance | `cd ui && npm run acceptance` (`-- --no-build --profile pq`); the app must not be running. Invitations `ali1…` have their own script: `node scripts/invite-check.ts` (`--no-build`) |
 | Website | `cd website && npm ci && npm run build` → `website/out/`; preview `npm run serve` |
+| Text pages of the guides | `node website/scripts/docs.ts` after each change to `website/lib/start.ts`, `lib/examples.ts`, `lib/i18n/{en,de}.ts`, `website/content/` or `cli/templates/`; `--check` as in CI |
 | Interop | `node interop/run.ts` (builds the drivers itself); single parts, e.g. `node interop/websocket.ts`; `node interop/new.ts [--only rust,ts,go]`: services from `alligator new`; `node interop/new-app.ts [--only rust,ts,go]`: apps from `alligator new app`; `node interop/types.ts [--only …]`: files of `alligator types` |
 | Docker networks | `node interop/docker-nat.ts` (real NATs), `… invite` (invitations), `… dht` (own DHT, about 6 minutes; `dht measure [<part>]`, `dht idle`), `… mainline` (Mainline DHT against an own test server and a library, never the real one; `mainline only <text>`): one container each, nothing leaves it |
 | Kubernetes | `node interop/k8s-dht.ts` (own DHT, 27 pods in the cluster of Docker Desktop, about 5 minutes and before that the build of the drivers; `only <text>`, `idle [<minutes>]`): everything in the namespace `alligator-dht`, which is removed again |

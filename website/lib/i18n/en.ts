@@ -190,10 +190,10 @@ export const en = {
 		stepCount: "{n} steps",
 		goal: "At the end you have",
 		sketchTitle: "Who talks to whom",
-		sketchText: "What happens in this tutorial, from top to bottom. Coloured words in capitals are messages of the protocol: CALL calls a method, NOTIFY does too but gets no answer, ITEM is one part of a stream, DONE the result, ERROR an error with its code. Everything else is not a protocol message: files, texts and commands that you pass on or type in, a page from the web server, or the connection itself.",
+		sketchText: "What happens in this tutorial, from top to bottom. Words in capitals are messages of the protocol: CALL calls a method, NOTIFY does too but gets no answer, ITEM is one part of a stream, DONE the result, ERROR an error with its code. Everything else is not a protocol message: files, texts and commands that you pass on or type in, a page from the web server, or the connection itself.",
 		tipsTitle: "Good to know",
 		tips: [
-			"Each block says which terminal it runs in, and each terminal has its colour: Terminal 1 usually runs the node, Terminal 2 talks to it. Blocks labelled “Output” show what should appear; you don't type them.",
+			"Each block says which terminal it runs in: Terminal 1 usually runs the node, Terminal 2 talks to it. Blocks labelled “Output” show what should appear; you don't type them.",
 			"Where it says `<peer-id>` or `…`, use your own values: peer IDs, tickets and tokens differ on your computer.",
 			"On Windows use PowerShell. In Git Bash run `export MSYS_NO_PATHCONV=1` first, otherwise it turns addresses like `/ip4/…` into file paths.",
 			"`root init` asks for a passphrase that encrypts the root key; scripts can set it in `ALLIGATOR_PASSPHRASE`.",

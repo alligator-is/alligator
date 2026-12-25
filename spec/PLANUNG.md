@@ -6364,14 +6364,24 @@ Entscheid des Nutzers: ein Repository (Monorepo), daraus mehrere Pakete. Bis der
 
 **Entscheid des Nutzers 2026-12-24:** Erst einmal gibt es keine eigene Website, also auch keinen Adressdienst. Der Ordner `website/` bleibt im Repository, online bleiben nur die drei Seiten oben.
 
-**Anleitungen als Textseiten** (vom Nutzer angenommen 2026-12-24, vor der Alpha, nach AK, weil AK.4 die Anleitungen ändert): Der Einstieg und die 11 Anleitungen stehen heute nur im Code der Website und sind auf GitHub nicht als Text lesbar.
+**Anleitungen als Textseiten** (vom Nutzer angenommen 2026-12-24, vor der Alpha, nach AK, weil AK.4 die Anleitungen ändert): Der Einstieg und die 12 Anleitungen standen bis dahin nur im Code der Website und waren auf GitHub nicht als Text lesbar.
 
 | Schritt | Inhalt | Prüfung |
 |---|---|---|
-| TX.1 | `website/scripts/docs.ts` schreibt `docs/en/` und `docs/de/` als Markdown: `start.md` und je Anleitung eine Datei, dazu ein Verzeichnis. Quellen sind dieselben wie für die Website (`website/lib/start.ts`, `lib/examples.ts`, `lib/i18n/`, `content/`), nichts wird doppelt gepflegt. Weitere Sprachen später, wenn jemand sie braucht. | Jeder Schritt, jede Datei und jede Ausgabe einer Anleitung steht auch in der Textseite; Links zeigen auf Dateien im Repository, keiner auf Seiten der Website |
-| TX.2 | `docs/` kommt mit ins Repository. `--check` meldet, wenn eine Seite nicht mehr zu den Quellen passt; `ci.yml` ruft das auf. | Text in `lib/i18n/en.ts` geändert, ohne `docs/` neu zu erzeugen: `--check` ist rot |
-| TX.3 | Die READMEs verweisen auf `docs/`: `README.md`, `js/`, `rust/`, `cli/` auf Englisch, `README.de.md` auf Deutsch. Die Zeile „Step-by-step tutorials will follow on the website“ fällt weg. | Auf GitHub angesehen, alle Links gehen |
-| TX.4 | Lizenz: `docs/` steht wie die übrige Dokumentation unter CC BY 4.0, in `README.md` ergänzt. | – |
+| TX.1 ✅ | `website/scripts/docs.ts` schreibt `docs/en/` und `docs/de/` als Markdown: `start.md` und je Anleitung eine Datei, dazu ein Verzeichnis. Quellen sind dieselben wie für die Website (`website/lib/start.ts`, `lib/examples.ts`, `lib/i18n/`, `content/`), nichts wird doppelt gepflegt. Weitere Sprachen später, wenn jemand sie braucht. | Jeder Schritt, jede Datei und jede Ausgabe einer Anleitung steht auch in der Textseite; Links zeigen auf Dateien im Repository, keiner auf Seiten der Website |
+| TX.2 ✅ | `docs/` kommt mit ins Repository. `--check` meldet, wenn eine Seite nicht mehr zu den Quellen passt; `ci.yml` ruft das auf. | Text in `lib/i18n/en.ts` geändert, ohne `docs/` neu zu erzeugen: `--check` ist rot |
+| TX.3 ✅ | Die READMEs verweisen auf `docs/`: `README.md`, `js/`, `rust/`, `cli/` auf Englisch, `README.de.md` auf Deutsch. Die Zeile „Step-by-step tutorials will follow on the website“ fällt weg. | Auf GitHub angesehen, alle Links gehen |
+| TX.4 ✅ | Lizenz: `docs/` steht wie die übrige Dokumentation unter CC BY 4.0, in `README.md` ergänzt. | – |
+
+Erledigt TX.1 bis TX.4 (2026-12-25): `docs/en/` und `docs/de/` mit Einstieg, 12 Anleitungen und Verzeichnis, dazu `docs/README.md`, zusammen 29 Seiten. Sie stehen in `README.md`, `README.de.md`, den READMEs der Pakete und den drei kurzen READMEs. An der SPEC ändert sich nichts, der Entwurf bleibt 0.149.
+
+| Nr. | Befund |
+|---|---|
+| TX5 | **Skizzen als Text:** Auf der Website sind sie HTML. In den Textseiten stehen sie in der Form der SPEC, mit Lebenslinien (`website/lib/sketch.ts`). Das Skript liest jede wieder ein und bricht ab, wenn etwas anderes herauskommt als auf der Website. Ausgenommen ist die Skizze zu Kubernetes: Am Load Balancer endet kein Pfeil, seine Linie lässt sich nicht zurücklesen. |
+| TX6 | **Farben:** Zwei Texte sprachen von farbigen Wörtern und Terminals, die es in Markdown nicht gibt. Sie kommen jetzt ohne die Farbe aus, in allen fünf Sprachen. |
+| TX7 | **Reiter:** Wo die Website TypeScript, Go und Rust in Reitern zeigt, stehen sie im Text nacheinander. |
+| TX8 | **Verweise:** Auf Abschnitte der SPEC führt die englische Seite in die Übersetzung. Fehlt der Abschnitt dort, weil sie älter ist, führt sie zum Original. Statt der API-Referenz der Website stehen dort die READMEs der Pakete und der Ordner `go/`. |
+| TX9 | **Ohne npm-Pakete:** Das Skript braucht nur Node. In der CI läuft `--check` deshalb im Job für TypeScript mit, auf allen drei Systemen. |
 
 **Stufen** (vom Nutzer angenommen 2026-12-24):
 
@@ -6397,7 +6407,7 @@ Erledigt NR1: ein Skript für alle Verweise in SPEC, vier Übersetzungen, Code, 
 
 **Vorbereiten** (ohne etwas zu veröffentlichen):
 
-1. MB, LF und VZ (unten) und NR1 (oben) sind erledigt, dann Anleitungen als Textseiten (TX.1 bis TX.4, oben).
+1. MB, LF und VZ (unten) und NR1 (oben) sind erledigt, ebenso die Anleitungen als Textseiten (TX.1 bis TX.4, oben).
 2. LZ2: Lizenzen der Abhängigkeiten erzeugen und beilegen.
 3. `"private": true` in `js/` entfernen, Versionen setzen, `RELEASED` in `cli/src/new_files.rs` auf `true`.
 4. Hinweis zur Stufe in `js/`, `rust/`, `cli/`, `go/` und `README.md`.

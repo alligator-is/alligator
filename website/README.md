@@ -19,6 +19,12 @@ npm run check      # type check
 
 `out/` is the whole site: plain HTML, CSS, JS and pictures, no server needed.
 
+## The guides as text pages
+
+`node scripts/docs.ts` writes the page "Get started" and the guides as Markdown into `docs/en/` and
+`docs/de/` of the repository, from the same texts, code and outputs as the site; it needs no npm
+packages. Run it after each change to them and check the result in: CI runs it with `--check`.
+
 ## Sources
 
 The site has no copy of its texts. `npm run build`, `dev` and `check` first run `npm run sync`

@@ -18,6 +18,7 @@ Biscuit-Tokens bestimmen, wer was aufrufen darf. Es gibt drei native Umsetzungen
 | `ui/` | Desktop-App: React in `ui/src/`, Rust-Teil in `ui/src-tauri/` (Crate `alligator-ui`) |
 | `interop/` | Prüfungen über alle drei Sprachen |
 | `examples/` | Beispiele (Knoten, Browser, invite-chat) |
+| `docs/` | die Anleitungen als Textseiten auf Englisch und Deutsch, aus den Quellen der Website erzeugt mit `node website/scripts/docs.ts`; nie von Hand ändern |
 | `website/` | Website alligator.is: statischer Export mit Next.js, liest beim Bauen `spec/SPEC.md`, die Hilfetexte und das Icon der App und die API-Referenz aus den Kommentaren in `js/src`, `go`, `rust/src` |
 
 Cargo-Workspace und `target/` liegen im Wurzelordner.
@@ -33,6 +34,7 @@ Cargo-Workspace und `target/` liegen im Wurzelordner.
 | App bauen | `cd ui && node node_modules/@tauri-apps/cli/tauri.js build --debug --no-bundle` → `target/debug/alligator-ui.exe` |
 | Abnahme der App | `cd ui && npm run acceptance` (`-- --no-build --profile pq`); die App darf dabei nicht laufen. Einladungen `ali1…` haben ein eigenes Skript: `node scripts/invite-check.ts` (`--no-build`) |
 | Website | `cd website && npm ci && npm run build` → `website/out/`; Vorschau `npm run serve` |
+| Textseiten der Anleitungen | `node website/scripts/docs.ts` nach jeder Änderung an `website/lib/start.ts`, `lib/examples.ts`, `lib/i18n/{en,de}.ts`, `website/content/` oder `cli/templates/`; `--check` wie in der CI |
 | Interop | `node interop/run.ts` (baut die Treiber selbst); Teile einzeln, z. B. `node interop/websocket.ts`; `node interop/new.ts [--only rust,ts,go]`: Services aus `alligator new`; `node interop/new-app.ts [--only rust,ts,go]`: Apps aus `alligator new app`; `node interop/types.ts [--only …]`: Dateien von `alligator types` |
 | Docker-Netze | `node interop/docker-nat.ts` (echte NATs), `… invite` (Einladungen), `… dht` (eigene DHT, etwa 6 Minuten; `dht measure [<Teil>]`, `dht idle`), `… mainline` (Mainline-DHT gegen einen eigenen Testserver und eine Bibliothek, nie die echte; `mainline only <Text>`): je ein Container, nichts verlässt ihn |
 | Kubernetes | `node interop/k8s-dht.ts` (eigene DHT, 27 Pods im Cluster von Docker Desktop, etwa 5 Minuten und davor der Bau der Treiber; `only <Text>`, `idle [<Minuten>]`): alles im Namespace `alligator-dht`, der danach wieder weg ist |

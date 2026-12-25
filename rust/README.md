@@ -19,7 +19,8 @@ use alligator::{Call, ServiceMethod, Value, handler};
 
 A node is a program that loads its keys, addresses and trusted roots from `node.json` (created
 with the command [`alligator`](https://crates.io/crates/alligator-is-cli)) and offers its own
-methods next to the built-in ones. Step-by-step tutorials will follow on the website.
+methods next to the built-in ones. Step by step: [Get started](https://github.com/alligator-is/alligator/blob/master/docs/en/start.md),
+[methods in Rust](https://github.com/alligator-is/alligator/blob/master/docs/en/methods-rust.md) and [all guides](https://github.com/alligator-is/alligator/blob/master/docs/en/README.md).
 
 The same protocol is implemented in TypeScript (npm `alligator`) and Go (`alligator.is/go`);
 all three talk to each other. The specification is in the

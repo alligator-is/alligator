@@ -81,6 +81,9 @@ jobs:
       # empty project with type module, imported and called as JavaScript, .d.ts type-checked.
       - name: Pack, install and import the npm package (BA1)
         run: node ../.github/annotate.mjs npm run check:pack
+      - name: The text pages in docs/ match their sources (PLANUNG TX.2)
+        run: node website/scripts/docs.ts --check
+        working-directory: .
 
   rust:
     strategy:
