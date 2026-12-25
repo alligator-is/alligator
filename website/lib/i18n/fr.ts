@@ -757,7 +757,11 @@ export const fr: Dict = {
 					},
 					{
 						title: "Noter les accès, seulement s’il le faut",
-						text: "Par défaut, le nœud ne note pas qui était connecté ni ce qui a été appelé. Si vous devez pouvoir le prouver, par exemple pour des données de santé, activez-le avec `log.access` et redémarrez le nœud. `open` désigne une connexion, `call` un appel avec le nom de la méthode, jamais son contenu. Cela fait beaucoup plus de données sur les autres : dites aux gens que vous le faites. Les mêmes durées s’appliquent à ces entrées, et elles ne chassent jamais les appels refusés. `log.access=false` le désactive ; dans l’application, c’est un interrupteur sous les deux curseurs.",
+						text: "Par défaut, le nœud ne note pas qui était connecté ni ce qui a été appelé. Si vous devez pouvoir le prouver, par exemple pour des données de santé, activez-le avec `log.access` et redémarrez le nœud. `open` désigne une connexion, `call` un appel avec le nom de la méthode, jamais son contenu. Les deux lignes avec `local` et `admin.log`, c’est vous-même. Cela fait beaucoup plus de données sur les autres : dites aux gens que vous le faites. Les mêmes durées s’appliquent à ces entrées, et elles ne chassent jamais les appels refusés. `log.access=false` le désactive ; dans l’application, c’est un interrupteur sous les deux curseurs.",
+					},
+					{
+						title: "Un aperçu pour votre registre",
+						text: "Beaucoup d’entreprises doivent noter quelles données elles traitent et dans quel but (art. 30 RGPD, art. 12 LPD). `alligator privacy report` en donne la base : pour chaque nœud, ce qu’il enregistre, où, combien de temps et qui le reçoit. La commande ne lit que node.json, le nœud n’a pas besoin de tourner ; dans un projet, elle prend tous les nœuds. Le but, la base légale et le responsable, vous seul les connaissez : des lignes à remplir se trouvent au début. Les clés, les jetons et les ID de pair n’y figurent jamais. Avec `--json`, des programmes peuvent le lire.",
 					},
 				],
 				test: [

@@ -37,6 +37,7 @@ const FLAGS: &[&str] = &[
     "yes",
     "own",
     "check",
+    "json",
 ];
 
 /// Options with a value; anything else is an error (no silently ignored typos).

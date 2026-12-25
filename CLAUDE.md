@@ -14,7 +14,7 @@ who may call what. There are three native implementations (TypeScript, Go, Rust)
 | `js/` | TypeScript library, npm package `alligator`, tests as `*.test.ts` next to the code |
 | `go/` | Go module `alligator.is/go` (package `alligator`), programs in `go/cmd/` (e.g. `alligator-node`) |
 | `rust/` | Rust library, crate `alligator-is` (in code `alligator`), tests in `rust/tests/` |
-| `cli/` | command `alligator`, crate `alligator-is-cli`, de/en texts in `cli/src/messages.rs`; `cli/templates/`: what `alligator new` writes (real code with the name `my-service`), `types/` in it: helper code of `alligator types` |
+| `cli/` | command `alligator`, crate `alligator-is-cli`, de/en texts in `cli/src/messages.rs` (of `privacy report`: `privacy_texts.rs`); `cli/templates/`: what `alligator new` writes (real code with the name `my-service`), `types/` in it: helper code of `alligator types` |
 | `ui/` | desktop app: React in `ui/src/`, Rust part in `ui/src-tauri/` (crate `alligator-ui`) |
 | `interop/` | checks across all three languages |
 | `examples/` | examples (node, browser, invite-chat) |

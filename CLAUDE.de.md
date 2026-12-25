@@ -14,7 +14,7 @@ Biscuit-Tokens bestimmen, wer was aufrufen darf. Es gibt drei native Umsetzungen
 | `js/` | TypeScript-Bibliothek, npm-Paket `alligator`, Tests als `*.test.ts` neben dem Code |
 | `go/` | Go-Modul `alligator.is/go` (Paket `alligator`), Programme in `go/cmd/` (u. a. `alligator-node`) |
 | `rust/` | Rust-Bibliothek, Crate `alligator-is` (im Code `alligator`), Tests in `rust/tests/` |
-| `cli/` | Befehl `alligator`, Crate `alligator-is-cli`, Texte de/en in `cli/src/messages.rs`; `cli/templates/`: was `alligator new` schreibt (echter Code mit dem Namen `my-service`), `types/` darin: Hilfscode von `alligator types` |
+| `cli/` | Befehl `alligator`, Crate `alligator-is-cli`, Texte de/en in `cli/src/messages.rs` (die von `privacy report`: `privacy_texts.rs`); `cli/templates/`: was `alligator new` schreibt (echter Code mit dem Namen `my-service`), `types/` darin: Hilfscode von `alligator types` |
 | `ui/` | Desktop-App: React in `ui/src/`, Rust-Teil in `ui/src-tauri/` (Crate `alligator-ui`) |
 | `interop/` | Prüfungen über alle drei Sprachen |
 | `examples/` | Beispiele (Knoten, Browser, invite-chat) |

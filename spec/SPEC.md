@@ -4711,10 +4711,19 @@ Die Admin-API (11.1) hat dafür drei Methoden:
 
 ### 14.5 Verzeichnis, Meldungen, Ausland
 
-- **Verzeichnis der Verarbeitungen**: `alligator privacy report` erstellt aus der
+- **Verzeichnis der Verarbeitungen**: `alligator privacy report [<ordner>…]` (umgesetzt seit 0.QQQ) erstellt aus der
   Konfiguration der Knoten eine Übersicht: welche Daten, auf welchen Knoten, wie lange,
   an wen (Relays, pkarr, Server der DHT, mit `mainline` fremde Knoten weltweit). Sie dient als Grundlage für das Verzeichnis nach Art. 30
   DSGVO bzw. Art. 12 DSG.
+  - Der Befehl liest nur `node.json`, der Knoten muss nicht laufen; er legt nichts an und fragt niemanden. Ein Ordner ist der eines
+    Knotens, eines Services oder ein Projekt, dann stehen alle Knoten seiner Netze darin. Ohne Angabe gilt der Ordner, in dem man ist, in
+    einem Projekt das ganze Projekt.
+  - Jede Zeile aus 14.1 und 14.3, die auf den Knoten zutrifft, steht darin, die Fristen des Logs mit den eingestellten Werten. Ist etwas
+    ausgeschaltet, liegt aber noch auf der Platte (Zugriffe, Einladungen, Kontakte einer DHT), steht es trotzdem darin.
+  - Was nur der Betreiber weiß, ist eine benannte Lücke: Verantwortliche, Zweck, Rechtsgrund, betroffene Personen, Inhalte seiner
+    Methoden, wer hinter den Empfängern steht, Ausland, Schutz der Rechner.
+  - Nie darin: Schlüssel, `appKey`, Tokens, ganze Tickets, Peer-IDs und Namen aus `node.json`; von einer Adresse nur Host und Port.
+  - `--json` gibt dasselbe für Programme aus: `{v: 1, nodes: [{path, network?, service?, mode, profile, data, recipients, off}], apps, open}`.
 - **Datenschutzverletzungen**: Zum Ernstfall (9.4) gehört die Prüfung, ob Personendaten
   betroffen sind. Eine Meldung an die Aufsichtsbehörde ist nach DSGVO innerhalb von
   72 h fällig (Art. 33), nach DSG so rasch als möglich (Art. 24). Der Admin listet dafür

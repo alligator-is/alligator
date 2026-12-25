@@ -744,7 +744,11 @@ export const de: Dict = {
 					},
 					{
 						title: "Zugriffe mitschreiben, nur wenn du es musst",
-						text: "Von sich aus schreibt der Knoten nicht auf, wer verbunden war und was aufgerufen wurde. Musst du das belegen können, etwa bei Gesundheitsdaten, schaltest du es mit `log.access` ein und startest den Knoten neu. `open` steht für eine Verbindung, `call` für einen Aufruf mit dem Namen der Methode, nie mit dem Inhalt. Das sind viel mehr Daten über andere: Sag den Leuten, dass du es tust. Für diese Einträge gelten dieselben Fristen, und sie verdrängen keine abgelehnten Aufrufe. Aus geht es mit `log.access=false`; in der App ist es ein Schalter unter den beiden Reglern.",
+						text: "Von sich aus schreibt der Knoten nicht auf, wer verbunden war und was aufgerufen wurde. Musst du das belegen können, etwa bei Gesundheitsdaten, schaltest du es mit `log.access` ein und startest den Knoten neu. `open` steht für eine Verbindung, `call` für einen Aufruf mit dem Namen der Methode, nie mit dem Inhalt. Die zwei Zeilen mit `local` und `admin.log` bist du selbst. Das sind viel mehr Daten über andere: Sag den Leuten, dass du es tust. Für diese Einträge gelten dieselben Fristen, und sie verdrängen keine abgelehnten Aufrufe. Aus geht es mit `log.access=false`; in der App ist es ein Schalter unter den beiden Reglern.",
+					},
+					{
+						title: "Übersicht für dein Verzeichnis",
+						text: "Viele Firmen müssen aufschreiben, welche Daten sie wofür verarbeiten (Art. 30 DSGVO, Art. 12 DSG). `alligator privacy report` liefert die Grundlage: je Knoten, was er speichert, wo, wie lange und wer es bekommt. Der Befehl liest nur node.json, der Knoten muss dafür nicht laufen; in einem Projekt nimmt er alle Knoten. Zweck, Rechtsgrund und Verantwortliche kennst nur du, dafür stehen Lücken am Anfang. Schlüssel, Tokens und Peer-IDs kommen nie vor. Mit `--json` können Programme sie lesen.",
 					},
 				],
 				test: [

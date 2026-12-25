@@ -734,7 +734,11 @@ export const en = {
 					},
 					{
 						title: "Write down accesses, only if you have to",
-						text: "By default the node does not write down who was connected and what was called. If you have to be able to prove that, with health data for example, switch it on with `log.access` and restart the node. `open` stands for a connection, `call` for a call with the name of the method, never its content. This is much more data about others: tell people that you do it. These entries have the same periods, and they never push out refused calls. `log.access=false` switches it off again; in the app it is a switch below the two sliders.",
+						text: "By default the node does not write down who was connected and what was called. If you have to be able to prove that, with health data for example, switch it on with `log.access` and restart the node. `open` stands for a connection, `call` for a call with the name of the method, never its content. The two lines with `local` and `admin.log` are you yourself. This is much more data about others: tell people that you do it. These entries have the same periods, and they never push out refused calls. `log.access=false` switches it off again; in the app it is a switch below the two sliders.",
+					},
+					{
+						title: "An overview for your records",
+						text: "Many companies have to write down which data they process and what for (Art. 30 GDPR, Art. 12 Swiss DSG). `alligator privacy report` gives you the basis: per node what it stores, where, for how long and who gets it. The command only reads node.json, the node need not run; in a project it takes all nodes. The purpose, the legal basis and who is responsible only you know, so there are gaps for them at the top. Keys, tokens and peer IDs are never in it. With `--json` programs can read it.",
 					},
 				],
 				test: [

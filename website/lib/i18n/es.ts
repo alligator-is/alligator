@@ -754,7 +754,11 @@ export const es: Dict = {
 					},
 					{
 						title: "Anotar los accesos, solo si tienes que hacerlo",
-						text: "Por defecto el nodo no anota quién estaba conectado ni qué se llamó. Si tienes que poder demostrarlo, por ejemplo con datos de salud, lo activas con `log.access` y reinicias el nodo. `open` es una conexión, `call` una llamada con el nombre del método, nunca su contenido. Son muchos más datos sobre otros: di a la gente que lo haces. Para estas entradas valen los mismos plazos, y nunca desplazan a las llamadas rechazadas. Con `log.access=false` lo desactivas; en la aplicación es un interruptor debajo de los dos deslizadores.",
+						text: "Por defecto el nodo no anota quién estaba conectado ni qué se llamó. Si tienes que poder demostrarlo, por ejemplo con datos de salud, lo activas con `log.access` y reinicias el nodo. `open` es una conexión, `call` una llamada con el nombre del método, nunca su contenido. Las dos líneas con `local` y `admin.log` eres tú. Son muchos más datos sobre otros: di a la gente que lo haces. Para estas entradas valen los mismos plazos, y nunca desplazan a las llamadas rechazadas. Con `log.access=false` lo desactivas; en la aplicación es un interruptor debajo de los dos deslizadores.",
+					},
+					{
+						title: "Un resumen para tu registro",
+						text: "Muchas empresas tienen que anotar qué datos tratan y para qué (art. 30 RGPD, art. 12 LPD). `alligator privacy report` te da la base: por cada nodo, qué guarda, dónde, cuánto tiempo y quién lo recibe. El comando solo lee node.json, el nodo no tiene que estar en marcha; en un proyecto toma todos los nodos. La finalidad, la base jurídica y el responsable solo los conoces tú: al principio hay líneas para completar. Las claves, los tokens y los ID de par no aparecen nunca. Con `--json` lo pueden leer los programas.",
 					},
 				],
 				test: [

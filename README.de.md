@@ -814,3 +814,6 @@ Phase 3b (Admin-API, Schritte in PLANUNG.md, Abschnitt 5b):
 - Schritt LF, dritter Teil (2026-12-25): Auf Wunsch (`log.access`, Standard aus) schreibt ein Knoten auch auf, wer sich
   verbunden und wer welche Methode aufgerufen hat, nie den Inhalt. Diese Einträge haben eigene Dateien und Grenzen, damit
   viele erlaubte Aufrufe die Meldungen über abgelehnte nicht verdrängen. Schalter in der App. SPEC 0.QQQ.
+- Schritt LF, vierter Teil (2026-12-25): `alligator privacy report` macht aus `node.json` eine Übersicht: welche Daten über
+  Personen ein Knoten speichert, wo, wie lange und wer sie bekommt, bei einem Projekt für alle Knoten. Grundlage für das
+  Verzeichnis der Verarbeitungen (Art. 30 DSGVO, Art. 12 DSG); was nur der Betreiber weiß, steht als Lücke darin. SPEC 0.QQQ.
