@@ -6103,11 +6103,16 @@ Alligator-Verbindung erreichen: verschlüsselt, durch NAT und Relay, und nur fü
 **Geprüft:** alle Sprachpaare, direkt und über ein Relay, Halbschluss, 1 MB je Richtung, falscher Name, fehlendes Recht
 (`interop/forward.ts`); der Befehl gegen einen echten SSH-Server. Einzelheiten in SPEC A.5. Alte und neue Knoten verstehen sich.
 
-### PF Weitere Profile – vorerst keine (besprochen 2026-12-25)
+### PF Weitere Profile – keine, bis jemand eines braucht (entschieden 2026-12-25)
 
 Es bleibt bei `pq` (Standard) und `classic` (Übergang, SPEC 9.6). Jedes weitere Profil wäre in drei Sprachen zu bauen, zu
 testen und von außen zu prüfen, und es teilt die Netze weiter auf. Nachrüsten geht ohne Schaden für bestehende Netze: Der Name
 des Profils steht im Prologue (SPEC 4).
+
+Wird PF1 oder PF2 nötig, dann als **ein** Profil: Was CNSA 2.0 verlangt, ist auch nach FIPS erlaubt (ML-KEM-1024, ML-DSA-87,
+AES-256-GCM, SHA-512). Der Handshake wächst dabei von 4,7 auf etwa 6,5 KB (überschlagen, nicht gemessen). Die Verfahren allein
+reichen solchen Kunden meist nicht: Sie verlangen ein zertifiziertes Kryptomodul (FIPS 140-3), also andere Kryptobibliotheken in
+allen drei Sprachen, und im Browser liegt das nicht bei uns.
 
 | Nr. | Mögliches Profil | Entscheidung |
 |---|---|---|
