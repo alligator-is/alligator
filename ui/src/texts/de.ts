@@ -496,7 +496,7 @@ export const DE: Record<string, string> = {
 	"system.autostartOff": "Startet nicht mehr beim Anmelden",
 	"system.autostartFailed": "Autostart nicht geändert",
 	"system.updatesTitle": "Updates",
-	"system.version": "Version {version} ({target})",
+	"system.version": "Version {version} Alpha ({target}): noch in Entwicklung, Fehler sind möglich.",
 	"system.source.file": "Release-Root {root}, eingestellt in dieser App",
 	"system.source.built-in": "Release-Root {root}, mitgeliefert",
 	"system.source.null": "Noch nicht eingerichtet",

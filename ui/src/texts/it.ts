@@ -496,7 +496,7 @@ export const IT: Record<string, string> = {
 	"system.autostartOff": "Non si avvia più all'accesso",
 	"system.autostartFailed": "Avvio automatico non modificato",
 	"system.updatesTitle": "Aggiornamenti",
-	"system.version": "Versione {version} ({target})",
+	"system.version": "Versione {version} alpha ({target}): ancora in sviluppo, sono possibili errori.",
 	"system.source.file": "Chiave di rilascio {root}, impostata in questa app",
 	"system.source.built-in": "Chiave di rilascio {root}, integrata",
 	"system.source.null": "Non ancora configurato",

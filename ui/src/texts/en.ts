@@ -496,7 +496,7 @@ export const EN: Record<string, string> = {
 	"system.autostartOff": "No longer starts at login",
 	"system.autostartFailed": "Autostart not changed",
 	"system.updatesTitle": "Updates",
-	"system.version": "Version {version} ({target})",
+	"system.version": "Version {version} alpha ({target}): still in development, so there may be bugs.",
 	"system.source.file": "Release root {root}, set in this app",
 	"system.source.built-in": "Release root {root}, built in",
 	"system.source.null": "Not set up yet",

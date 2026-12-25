@@ -5962,6 +5962,8 @@ Andere Protokolle über UDP (Fragen des Nutzers, 2026-12-23; nach Kenntnisstand,
 | UDX (Holepunch) | Mehrere Streams, ohne eigene Verschlüsselung, also mit Noise nur einmal verschlüsselt. Aber kein Standard, nicht im Browser, Bibliothek vor allem in C mit Anbindung für Node.js. Für Rust gibt es `udx` 0.2.0 (Übertragung der C-Bibliothek, Pflege unklar), für Go nichts gefunden (nachgesehen 2026-12-24). Auch hier hält ein verlorenes Paket seinen Stream auf. |
 | µTP | Für Downloads im Hintergrund gebaut, weicht anderem Verkehr aus; ein Stream je Verbindung, keine Verschlüsselung. |
 | KCP | Wenig Verzögerung: schickt Verlorenes sehr früh noch einmal und braucht dafür mehr Bandbreite. Ein Stream, in der Grundform weder Verschlüsselung noch Verbindungsaufbau, nicht im Browser. Höchstens für Spiele oder Live-Steuerung. |
+| ENet | Für Spiele: zuverlässige und unzuverlässige Kanäle über eine Verbindung. Die Kanäle sind beim Aufbau fest, nicht einer je Aufruf wie bei QUIC. Eine C-Bibliothek, keine Verschlüsselung, nicht im Browser. |
+| RakNet | Für Spiele, C++. Das Repository ist archiviert, die letzte Änderung ist von 2021 (nachgesehen 2026-12-25). |
 | SCTP über DTLS (WebRTC) | Browser können damit direkt miteinander sprechen. Aufwendiger Aufbau (ICE, SDP), wieder doppelt verschlüsselt. Nur erwägen, wenn Browser zu Browser gefragt ist. |
 | WireGuard | Kein Transport für Aufrufe, sondern ein VPN zwischen Rechnern (ebenfalls Noise IK). Braucht Rechte am System, überträgt nur Pakete ohne Streams, nicht im Browser. Darunter benutzen lässt es sich schon heute: die private Adresse als `/ip4/…/tcp/…` eintragen. |
 
@@ -6006,6 +6008,36 @@ QUIC-Stream hält ein verlorenes Paket alles dahinter auf, hier käme einfach da
 
 Programme sehen davon nur zwei Arten: Aufrufe und Streams wie heute, dazu Datagramme an einem Aufruf. Was darunter
 läuft, entscheidet die Verbindung.
+
+**Erweiterung: auch kleine Aufrufe** (Frage des Nutzers 2026-12-25 nach einem minimalen eigenen Protokoll über UDP; **bleibt eine
+Idee**, nicht gebaut und auch nicht im Versuch zu QUIC und UDX gemessen):
+
+- Aufrufe, deren Frage und Antwort je in ein Paket passen (rund 1200 Byte), könnten über denselben Kanal gehen, mit eigener
+  Wiederholung. Alles Größere und jeder zuverlässige Stream bleibt auf der normalen Verbindung.
+- Gewinn nur bei Paketverlust, weil TCP lange wartet, bis es wiederholt; ohne Verlust braucht jeder Aufruf überall einmal hin und zurück.
+- Es ginge auch in Node.js, ohne QUIC, ohne C-Code und ohne fremde Pakete.
+- Eine wiederholte Frage darf einen Aufruf nicht zweimal ausführen: Der Empfänger merkt sich die Nummern und schickt die alte
+  Antwort noch einmal.
+
+**Oder ganz über UDP** (Wunsch des Nutzers 2026-12-25: „wie QUIC“, aber klein und über `dgram`): Noise direkt über UDP ohne TCP davor,
+ein Stream je Aufruf, nur fehlende Pakete wiederholen, eine einfache bekannte Tempo-Regelung, sonst TCP. Das wäre das eigene
+zuverlässige Protokoll, das die Tabelle oben ablehnt. Der Versuch mit UDX ist fertig und UDX verworfen; der große Gewinn bei
+Paketverlust kam von **BBR**, der Art, das Tempo zu bestimmen (QU4t). **Entscheid des Nutzers 2026-12-25:** ein eigenes Protokoll mit BBR
+als Versuch in TypeScript bauen und messen, in `interop/`, ohne fremde Pakete (Abschnitt QU5). Dazu die Regeln von **KCP** (früh und oft
+wiederholen) als weitere Einstellung im selben Protokoll, und zum Vergleich das Paket `kcpjs` 1.0.13 (MIT, eine Übertragung von `kcp-go`
+nach JavaScript; vom Nutzer nur für den Versuch erlaubt). Danach entscheidet der Nutzer, ob es gebaut wird und ob es QUIC ersetzt.
+
+Kurz gemessen in Node.js 24.19 unter Windows, über `127.0.0.1`, ohne Verschlüsselung und ohne Verlust, ein Durchgang; andere Bauten
+können daneben gelaufen sein:
+
+| | TCP | `dgram` |
+|---|---|---|
+| ein Aufruf nach dem anderen, Median / p99 | 41 / 164 µs | 43 / 168 µs |
+| 64 Aufrufe zugleich, je Sekunde | 74 500 | 63 100 |
+| Daten (Pakete zu 1200 Byte, Fenster 128 / 512) | 3,7 Gbit/s | 0,67 / 0,76 Gbit/s |
+
+UDP allein ist in Node.js also nicht schneller, bei großen Daten bremst das einzelne Senden jedes Pakets. Ein Gewinn ist nur bei
+Paketverlust und beim Verbinden zu erwarten (wohl zwei Umläufe bis zur ersten Antwort statt drei); beides ist nicht gemessen.
 
 **Vor einer Entscheidung klären:**
 
@@ -6259,6 +6291,23 @@ Alligator-Verbindung erreichen: verschlüsselt, durch NAT und Relay, und nur fü
 
 **Geprüft:** alle Sprachpaare, direkt und über ein Relay, Halbschluss, 1 MB je Richtung, falscher Name, fehlendes Recht
 (`interop/forward.ts`); der Befehl gegen einen echten SSH-Server. Einzelheiten in SPEC A.5. Alte und neue Knoten verstehen sich.
+
+### PF Weitere Profile – keine, bis jemand eines braucht (entschieden 2026-12-25)
+
+Es bleibt bei `pq` (Standard) und `classic` (Übergang, SPEC 9.6). Jedes weitere Profil wäre in drei Sprachen zu bauen, zu
+testen und von außen zu prüfen, und es teilt die Netze weiter auf. Nachrüsten geht ohne Schaden für bestehende Netze: Der Name
+des Profils steht im Prologue (SPEC 4).
+
+Wird PF1 oder PF2 nötig, dann als **ein** Profil: Was CNSA 2.0 verlangt, ist auch nach FIPS erlaubt (ML-KEM-1024, ML-DSA-87,
+AES-256-GCM, SHA-512). Der Handshake wächst dabei von 4,7 auf etwa 6,5 KB (überschlagen, nicht gemessen). Die Verfahren allein
+reichen solchen Kunden meist nicht: Sie verlangen ein zertifiziertes Kryptomodul (FIPS 140-3), also andere Kryptobibliotheken in
+allen drei Sprachen, und im Browser liegt das nicht bei uns.
+
+| Nr. | Mögliches Profil | Entscheidung |
+|---|---|---|
+| PF1 | Stärkere Stufe für US-Behörden (CNSA 2.0): ML-KEM-1024, ML-DSA-87, AES-256 | Erst bei echtem Bedarf. |
+| PF2 | Nur FIPS-Verfahren: AES-GCM und SHA-2 statt ChaCha20 und BLAKE2s | Erst bei echtem Bedarf. |
+| PF3 | China: SM2, SM3, SM4 | Nein. Verlangt wird dort bei kritischer Infrastruktur und je nach Schutzstufe eines Netzes, dass die Behörde Algorithmen **und** Protokoll geprüft hat; bei kritischer Infrastruktur müssen auch die Produkte zertifiziert sein (Verordnung zur kommerziellen Kryptografie von 2023, Artikel 38 und 41; Regeln für kritische Infrastruktur, gültig seit 2025-08-01). Ein Profil allein reicht also nicht. Neue Verfahren gegen Quantencomputer sind dort noch in der Auswahl. Wieder ansehen, wenn eine Firma es braucht und die Zulassung übernimmt. |
 
 ### OM Öffentliche Methoden: auch Netze für Fremde – verworfen
 
@@ -6693,6 +6742,23 @@ Erledigt NR1: ein Skript für alle Verweise in SPEC, vier Übersetzungen, Code, 
 | PUB9 | **Übersetzungen der Spezifikation veraltet:** Jede README verweist jetzt auf die Spezifikation in ihrer Sprache, die Übersetzungen standen aber auf 0.111. Die englische ist seit 2026-12-25 auf dem Stand des Originals (UE), Französisch, Italienisch und Spanisch folgen später; die Website sagt über ihnen, dass sie älter sind. |
 | PUB10 | **npm empfiehlt „staged publishing“:** Der Ablauf legt eine Version nur bereit (`npm stage publish`), veröffentlicht wird sie erst mit der Zwei-Faktor-Anmeldung auf npm. Bei uns gibt der Nutzer den Ablauf schon in GitHub frei, deshalb bleibt es bei `npm publish`. Nachrüsten geht jederzeit: ein Haken bei npm und eine Zeile in `release.yml`. |
 | PUB11 | **Ein neuer „Trusted Publisher“ läuft bei npm nach zwei Tagen ab,** wenn bis dahin nichts damit veröffentlicht wurde; erst die erste Veröffentlichung bindet ihn fest an das Repository. Der Eintrag vom 2026-12-25 gilt bis 2026-12-27, 08:14 UTC. Kommt die Alpha später, legt der Nutzer ihn am selben Tag neu an, das dauert eine Minute. **Erledigt 2026-12-25**, die Alpha ging darüber hinaus. |
+
+#### Nächste Alpha (entschieden 2026-12-25)
+
+Bibliotheken, Befehl und App erscheinen zusammen, alle als Alpha, sobald GS fertig und gemessen ist. Jede Version bekommt eine neue
+Nummer; veröffentlichte lassen sich bei npm und crates.io nicht noch einmal vergeben.
+
+| Teil | Jetzt | Nächste | Tag |
+|---|---|---|---|
+| npm, crates.io | `2.0.0-alpha.1` | `2.0.0-alpha.2` | `v2.0.0-alpha.2` |
+| Go | `v0.1.0-alpha.1` | `v0.1.0-alpha.2` | `go/v0.1.0-alpha.2` |
+| App | `0.1.0` | `0.2.0` | `app/v0.2.0` |
+
+- Die Nummern kommen wie beim ersten Mal in einen eigenen Branch und erst am Tag der Veröffentlichung auf GitHub (PUB3).
+- Die App hat keinen Zusatz in der Nummer (SPEC 11.5). „Alpha“ steht im Titel des Release und seit 2026-12-25 in der App selbst, in
+  den Einstellungen neben der Version (`system.version`); mit der ersten stabilen App kommt es dort wieder weg.
+- Dazu gehören: den Satz aus PW12 entfernen, `APP_NUMBER` erst nach der Veröffentlichung der App ändern, und die Texte zum Release
+  sagen, ob sich alte und neue Knoten verstehen.
 
 #### App als Alpha (PUB8, veröffentlicht 2026-12-25)
 
