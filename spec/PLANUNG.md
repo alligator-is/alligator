@@ -6385,7 +6385,9 @@ Keine GPL, AGPL und keine LGPL ohne Wahl; kein Paket ohne Lizenzangabe.
 | LZ3 | **npm und crates.io packen nur den Paketordner**: `js/`, `rust/`, `cli/` haben keine eigenen Lizenzdateien (heute `js` privat, nichts veröffentlicht). | Vor einer Veröffentlichung `LICENSE-MIT` und `LICENSE-APACHE` hineinkopieren, wie in `go/`. **Erledigt 2026-12-22 (PUB1):** `LICENSE-MIT` und `LICENSE-APACHE` liegen auch in `js/`, `rust/`, `cli/`. |
 | LZ4 | **Software in Paketen, die deren Lizenzdateien nicht nennen:** Monaco enthält eine eigene Kopie von DOMPurify und die Schrift Codicons (CC BY 4.0), `webview2-com-sys` den WebView2 Loader von Microsoft (BSD-3-Clause). Rusts Standardbibliothek steckt in jedem Programm, steht aber in keiner `Cargo.lock`. | **Erledigt 2026-12-25:** von Hand eingetragen (`ui/scripts/licenses/inside.ts`, `rustStd` in `cargo.ts`). Bei einer neuen Version von Monaco oder `webview2-com-sys` wieder nachsehen. Offen: Die Pakete in der Standardbibliothek selbst (z. B. `hashbrown`) sind nicht einzeln genannt; sie stehen in `COPYRIGHT-library.html` der Rust-Installation. |
 | LZ5 | **DOMPurify in Monaco ist älter als gedacht:** `overrides` in `ui/package.json` verlangt 3.5.2. Das ändert nur das npm-Paket, und das ist nicht im Ergebnis. In der App läuft die Kopie aus Monaco, 3.4.17. `npm audit` sieht sie nicht. | Geprüft 2026-12-25: Für 3.4.17 sind zwei Lücken bekannt (GHSA-hrxw-jjj6-2g2j, GHSA-qm7q-q8h9-jg8q). Beide gibt es nur mit der Option `SAFE_FOR_TEMPLATES`, und die benutzt Monaco nicht. Die App ist also nicht betroffen. Offen: bei einem neuen Monaco wieder nachsehen; 0.58.0 ist zurzeit das neueste. |
-| LZ6 | **AppImage:** Es packt auch Bibliotheken des Systems ein, auf dem es gebaut wird, z. B. WebKitGTK und GTK (LGPL). Unser Skript kennt nur Cargo und npm. deb und rpm sind nicht betroffen, sie verlangen diese Pakete nur. | Offen, nicht geprüft: vor dem ersten AppImage nachsehen, ob deren Lizenztexte darin liegen, und sagen, wo der Quelltext ist. Oder vorerst nur deb und rpm anbieten. |
+| LZ6 | **AppImage:** Es packt auch Bibliotheken des Systems ein, auf dem es gebaut wird, z. B. WebKitGTK und GTK (LGPL). Unser Skript kennt nur Cargo und npm. deb und rpm sind nicht betroffen, sie verlangen diese Pakete nur. | **Entschieden 2026-12-25:** vorerst kein AppImage, nur deb und rpm. Vor dem ersten AppImage nachsehen, ob deren Lizenztexte darin liegen, und sagen, wo der Quelltext ist. |
+| LZ7 | **Tauri packt unter Linux etwas dazu:** `libgsttauriasset.so` für Audio und Video, seit der Kommandozeile 2.13. Die App braucht es nicht, abschalten lässt es sich nicht. Unsere Liste kannte es nicht. | **Erledigt 2026-12-25:** mit seinen Rust-Paketen von Hand eingetragen (`inside.ts`, alle MIT). `npm run bundle` bricht jetzt ab, wenn im deb eine Datei liegt, die wir nicht kennen. Bei einer neuen `@tauri-apps/cli` wieder nachsehen. |
+| LZ8 | **Der Windows-Installer selbst** ist NSIS (zlib-Lizenz). Der Teil, der `lzma` entpackt, steht aber unter der CPL-1.0, die nicht auf unserer Liste ist. | **Erledigt 2026-12-25:** Der Installer packt mit `zlib` und wird dafür etwas größer. NSIS und das Zusatzprogramm von Tauri darin stehen in der Liste. |
 
 **LZ2 umgesetzt (2026-12-25).** An der SPEC und am Protokoll ändert sich nichts.
 
@@ -6530,10 +6532,30 @@ Erledigt NR1: ein Skript für alle Verweise in SPEC, vier Übersetzungen, Code, 
 | PUB5 | **`release.yml` ließ sich nicht wiederholen:** Die erste Version einer Crate geht nur von Hand hinaus, der Lauf zum Tag wäre daran gescheitert. Er überspringt jetzt, was es schon gibt, bei npm ebenso. |
 | PUB6 | **Testprogramme im Crate:** `src/bin/` (nur für `interop/`) lag mit im Paket, `cargo install alligator-is` hätte fünf Testprogramme installiert. Sie sind draußen. |
 | PUB7 | **Eine vergessene Versionsnummer** schickt Leute zu einer Version, die es nicht gibt. `js/src/versions.test.ts` vergleicht alle Stellen: Pakete, `Cargo.lock`, READMEs, Website. |
-| PUB8 | **App und fertige Programme** gehören nicht zur Alpha: Sie brauchen einen eigenen Tag (`app/v…`), die signierten Updates und unter Windows eine Signatur, sonst warnt das System. Die Website sagt, dass sie später kommen. **Entschieden 2026-12-25 vom Nutzer:** Die App erscheint auch als Alpha, mit fertigen Programmen auf GitHub. Sie kommt nach der Port-Weiterleitung (PW); vorher sind LZ6 (AppImage) und die Signatur unter Windows zu klären. Veröffentlicht wird erst mit seiner Freigabe. |
+| PUB8 | **App und fertige Programme** gehörten nicht zur ersten Alpha: Sie brauchen einen eigenen Tag (`app/v…`) und unter Windows eine Signatur, sonst warnt das System. **Entschieden 2026-12-25 vom Nutzer:** Die App erscheint auch als Alpha, mit fertigen Programmen auf GitHub. Vorbereitung: siehe „App als Alpha“ unten. |
 | PUB9 | **Übersetzungen der Spezifikation veraltet:** Jede README verweist jetzt auf die Spezifikation in ihrer Sprache, die Übersetzungen standen aber auf 0.111. Die englische ist seit 2026-12-25 auf dem Stand des Originals (UE), Französisch, Italienisch und Spanisch folgen später; die Website sagt über ihnen, dass sie älter sind. |
 | PUB10 | **npm empfiehlt „staged publishing“:** Der Ablauf legt eine Version nur bereit (`npm stage publish`), veröffentlicht wird sie erst mit der Zwei-Faktor-Anmeldung auf npm. Bei uns gibt der Nutzer den Ablauf schon in GitHub frei, deshalb bleibt es bei `npm publish`. Nachrüsten geht jederzeit: ein Haken bei npm und eine Zeile in `release.yml`. |
 | PUB11 | **Ein neuer „Trusted Publisher“ läuft bei npm nach zwei Tagen ab,** wenn bis dahin nichts damit veröffentlicht wurde; erst die erste Veröffentlichung bindet ihn fest an das Repository. Der Eintrag vom 2026-12-25 gilt bis 2026-12-27, 08:14 UTC. Kommt die Alpha später, legt der Nutzer ihn am selben Tag neu an, das dauert eine Minute. **Erledigt 2026-12-25**, die Alpha ging darüber hinaus. |
+
+#### App als Alpha (PUB8, vorbereitet 2026-12-25)
+
+**Nummer:** Die App behält ihre eigene, `0.1.0`. Der Tag heißt `app/v0.1.0`, auf GitHub steht sie als Vorabversion mit „(alpha)“
+im Titel. Eine Nummer wie `0.1.0-alpha.1` ginge nicht: Die Updates der App kennen nur drei Zahlen (SPEC 11.5).
+
+| Nr. | Punkt | Entscheidung |
+|---|---|---|
+| PUB12 | **Welche Systeme?** | Windows (Installer) und Linux (deb und rpm), jeweils mit dem Befehl `alligator`, dazu der Befehl als einzelne Datei. **macOS später:** Ohne Entwicklerkonto bei Apple (99 USD im Jahr) nennt das System eine heruntergeladene App „beschädigt“, und ausprobiert hat unsere dort noch niemand. |
+| PUB13 | **Windows warnt** vor einem Installer ohne bezahlte Signatur (SmartScreen). | Für die Alpha ohne Signatur. Der Text zum Release sagt es, mit Prüfsummen. Ein Zertifikat kostet, der Nutzer entscheidet vor der Beta. |
+| PUB14 | **Linux:** Was auf einem neuen System gebaut ist, startet auf einem älteren nicht (glibc). `ubuntu-latest` ist inzwischen 26.04. | Gebaut wird auf Ubuntu 22.04. Das geht dann auch unter Debian 12 und Neuerem. GitHub nimmt dieses System im April 2027 weg; dann in einem Container bauen. |
+| PUB15 | **Updates der App:** Dafür fehlt der Release-Root, den nur der Nutzer anlegen kann (5.5). | Die Alpha sucht nicht nach neuen Versionen, der Text zum Release sagt es. Vor der Beta nachholen: `alligator release trust` und die zwei Variablen in GitHub. |
+
+**Ablauf:** Der Tag `app/v0.1.0` startet zuerst alle Prüfungen, dann den Bau, und legt einen **Entwurf** an, den nur der Nutzer
+sieht (`release.yml`, Text aus `.github/app-release.md`). Er probiert die Dateien aus und veröffentlicht selbst. Erst danach
+sagen Website, README und `docs/`, dass es die App zum Herunterladen gibt.
+
+**Ausprobiert 2026-12-25:** deb und rpm, gebaut auf Ubuntu 22.04, in sauberen Containern installiert (Debian 12, Ubuntu 22.04,
+Fedora 45): Befehl und App starten. Der Windows-Installer baut, eingerichtet wurde er noch nicht. Der Ablauf auf GitHub selbst
+lief noch nie; ein Entwurf lässt sich löschen.
 
 ### CI1 GitHub Actions: prüfen und veröffentlichen (geplant 2026-12-22)
 

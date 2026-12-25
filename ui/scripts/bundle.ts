@@ -9,7 +9,7 @@
  * `alligator release trust`) build the address and the release root into the app.
  */
 import { execFileSync } from "node:child_process"
-import { copyFileSync, mkdirSync, readFileSync } from "node:fs"
+import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync } from "node:fs"
 import { dirname, join } from "node:path"
 import { fileURLToPath } from "node:url"
 
@@ -36,3 +36,17 @@ run("cargo", ["build", "--release", "-p", "alligator-is-cli"], root)
 mkdirSync(join(ui, "src-tauri", "binaries"), { recursive: true })
 copyFileSync(join(root, "target", "release", `alligator${exe}`), join(ui, "src-tauri", "binaries", `alligator-${triple}${exe}`))
 run(process.execPath, [join(ui, "node_modules", "@tauri-apps", "cli", "tauri.js"), "build", "--config", join("src-tauri", "tauri.bundle.json"), ...process.argv.slice(2)], ui)
+
+// The bundler may add files on its own (PLANUNG LZ7). One we do not know has a license we have not read.
+const KNOWN = [
+	"usr/bin/alligator", "usr/bin/alligator-ui", "usr/share/applications/Alligator.desktop", "usr/lib/Alligator/gstreamer-1.0/libgsttauriasset.so",
+	"usr/lib/Alligator/licenses/LICENSE-APACHE", "usr/lib/Alligator/licenses/LICENSE-MIT", "usr/lib/Alligator/licenses/THIRD-PARTY.txt",
+]
+const debs = join(root, "target", "release", "bundle", "deb")
+for (const deb of existsSync(debs) ? readdirSync(debs, { withFileTypes: true }).filter((e) => e.isDirectory()) : []) {
+	const data = join(debs, deb.name, "data")
+	const files = readdirSync(data, { recursive: true, withFileTypes: true }).filter((e) => !e.isDirectory())
+	const unknown = files.map((e) => join(e.parentPath, e.name).slice(data.length + 1)).filter((f) => !KNOWN.includes(f) && !f.startsWith("usr/share/icons/"))
+	if (unknown.length > 0) throw new Error(`${deb.name}: unknown files ${unknown.join(", ")}; read their license, then see scripts/licenses/inside.ts`)
+	console.log(`${deb.name}: ${files.length} files, all known`)
+}

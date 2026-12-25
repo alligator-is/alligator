@@ -872,3 +872,6 @@ Phase 3b (Admin-API, Schritte in PLANUNG.md, Abschnitt 5b):
   dorthin, und `alligator token issue <peer-id> --forward ssh` stellt ein Token nur dafür aus. Läuft es ab oder wird es
   widerrufen, endet auch, was gerade läuft. Geprüft in allen Sprachpaaren, auch über ein Relay, und mit einem echten SSH-Server.
   Anleitung: `docs/de/port-forwarding.md`. Alte und neue Knoten verstehen sich. SPEC 0.153.
+- App als Alpha vorbereitet (2026-12-25): Der Tag `app/v0.1.0` baut Installer für Windows und Linux (deb, rpm) und legt einen
+  Entwurf auf GitHub an. Ausprobiert unter Debian 12, Ubuntu 22.04 und Fedora 45. macOS folgt später. `alligator run` endet
+  jetzt auch auf SIGTERM sauber.

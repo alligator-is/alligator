@@ -1,11 +1,47 @@
 /**
- * Software of others inside a package that its license files do not name (PLANUNG LZ4). Checked by
- * hand; look again when one of these packages gets a new version.
+ * Software of others inside a package that its license files do not name (PLANUNG LZ4), and what the
+ * Tauri bundler adds on its own (LZ7, LZ8). Checked by hand; look again when one of these packages or
+ * `@tauri-apps/cli` gets a new version.
  */
 import { readFileSync } from "node:fs"
 import { join } from "node:path"
 import { npmPackage } from "./npm.ts"
 import type { Pkg } from "./package.ts"
+
+/** An entry with the usual text of its license, as we have no license file of it here. */
+const byHand = (name: string, version: string, license: string, url: string, holder = `the authors of ${url}`): Pkg =>
+	({ name, version, license, url, holder, texts: [], licensed: false })
+
+const GST = "https://gitlab.freedesktop.org/gstreamer/gstreamer-rs"
+const GTK = "https://github.com/gtk-rs/gtk-rs-core"
+
+/**
+ * `libgsttauriasset.so`: Tauri puts it into every deb and rpm, for audio and video over `asset://`. We
+ * do not use it, but it cannot be left out. The Rust packages in it, from its `Cargo.lock`; those that
+ * the app has as well (`libc`, `memchr`, `bitflags`, `futures-*` …) are in the list already.
+ */
+const TAURI_GSTREAMER: Pkg[] = [
+	byHand("gst-plugin-tauri (libgsttauriasset.so, added by Tauri)", "0.0.2", "MIT OR Apache-2.0", "https://github.com/tauri-apps/tauri-gstreamer-plugin", "2017 - Present Tauri Apps Contributors"),
+	...["gstreamer", "gstreamer-base"].map((n) => byHand(`${n} (in gst-plugin-tauri)`, "0.25.4", "MIT OR Apache-2.0", GST)),
+	...["gstreamer-sys", "gstreamer-base-sys"].map((n) => byHand(`${n} (in gst-plugin-tauri)`, "0.25.4", "MIT", GST)),
+	byHand("glib (in gst-plugin-tauri)", "0.22.10", "MIT", GTK),
+	...["glib-sys", "gobject-sys", "gio-sys"].map((n) => byHand(`${n} (in gst-plugin-tauri)`, "0.22.9", "MIT", GTK)),
+	byHand("itertools (in gst-plugin-tauri)", "0.15.0", "MIT OR Apache-2.0", "https://github.com/rust-itertools/itertools"),
+	byHand("kstring (in gst-plugin-tauri)", "2.0.5", "MIT OR Apache-2.0", "https://github.com/cobalt-org/kstring"),
+	byHand("muldiv (in gst-plugin-tauri)", "1.0.1", "MIT", "https://github.com/sdroege/rust-muldiv"),
+	byHand("num-integer (in gst-plugin-tauri)", "0.1.47", "MIT OR Apache-2.0", "https://github.com/rust-num/num-integer"),
+	byHand("num-rational (in gst-plugin-tauri)", "0.4.2", "MIT OR Apache-2.0", "https://github.com/rust-num/num-rational"),
+	byHand("option-operations (in gst-plugin-tauri)", "0.6.1", "MIT/Apache-2.0", "https://github.com/fengalin/option-operations"),
+]
+
+/**
+ * The Windows installer itself. Only with `"compression": "zlib"` in `tauri.conf.json`: the part of
+ * NSIS that unpacks `lzma` is under the CPL-1.0, which is not on our list.
+ */
+const NSIS: Pkg[] = [
+	byHand("NSIS (the installer)", "3.13", "Zlib", "https://nsis.sourceforge.io", "1999-2026 Contributors"),
+	byHand("nsis_tauri_utils (in the installer)", "0.6.1", "MIT OR Apache-2.0", "https://github.com/tauri-apps/nsis-tauri-utils", "Tauri Programme within the Commons Conservancy"),
+]
 
 /** Entries for what lies inside the packages of the list; `ui` is the folder of the app. */
 export function insidePackages(pkgs: Pkg[], ui: string): Pkg[] {
@@ -15,8 +51,10 @@ export function insidePackages(pkgs: Pkg[], ui: string): Pkg[] {
 		out.push({
 			name: "WebView2 Loader (in webview2-com-sys)", version: loader.version, license: "BSD-3-Clause",
 			url: "https://www.nuget.org/packages/Microsoft.Web.WebView2", holder: "Microsoft Corporation. All rights reserved.", texts: [], licensed: false,
-		})
+		}, ...NSIS)
 	}
+	// only the app under Linux has it
+	if (pkgs.some((p) => p.name === "webkit2gtk")) out.push(...TAURI_GSTREAMER)
 	const monaco = pkgs.find((p) => p.name === "monaco-editor")
 	if (monaco) {
 		// an own copy, not the package of package-lock.json: its version is in the first line

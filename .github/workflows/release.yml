@@ -2,8 +2,9 @@
 #
 #   v2.x.y      npm package `alligator` and the crates `alligator-is`, `alligator-is-cli`
 #   go/v0.x.y   Go module `alligator.is/go` (the tag is the release; the Go proxy is asked once)
-#   app/v0.x.y  installers of the app and the command `alligator` as a draft GitHub release,
-#               each with the licenses of the software of others in it (PLANUNG LZ2)
+#   app/v0.x.y  installers of the app and the command `alligator` for Windows and Linux as a draft
+#               of a pre-release on GitHub, each with the licenses of the software of others in it
+#               (PLANUNG LZ2, PUB8)
 #
 # No token or other secret is stored in this file or in the repository settings:
 # - npm and crates.io: trusted publishing (OIDC, `id-token: write`); each run gets a short-lived
@@ -138,10 +139,13 @@ jobs:
         include:
           - os: windows-latest
             bundles: nsis
-          - os: macos-latest
-            bundles: dmg
-          - os: ubuntu-latest
-            bundles: deb,rpm,appimage
+          # The oldest image: what is built here also runs on newer systems (glibc), not the other
+          # way round. GitHub removes it in April 2027. No AppImage: it would also carry libraries
+          # of this system, whose licenses we do not collect (PLANUNG LZ6).
+          - os: ubuntu-22.04
+            bundles: deb,rpm
+          # macOS follows: without an Apple developer account the system calls a downloaded app
+          # damaged, and nobody has tried ours there (PLANUNG PUB12).
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
     steps:
@@ -210,6 +214,7 @@ jobs:
       - name: Licenses and checksums
         run: |
           cp LICENSE-MIT LICENSE-APACHE out/
+          sed "s/{version}/${GITHUB_REF_NAME#app/v}/g" .github/app-release.md > notes.md
           (cd out && sha256sum * > SHA256SUMS)
           cat out/SHA256SUMS
       # A draft is visible only to the owner; the owner adds the signed update manifest and
@@ -218,6 +223,6 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "$GITHUB_REF_NAME" out/* --repo "$GITHUB_REPOSITORY" --draft \
-            --title "Alligator app ${GITHUB_REF_NAME#app/}" \
-            --notes "Installers and the command alligator for Windows, macOS and Linux. The licenses of the software in the command are in alligator-*.licenses.txt, those of the app in the installer. Checksums in SHA256SUMS."
+          gh release create "$GITHUB_REF_NAME" out/* --repo "$GITHUB_REPOSITORY" --draft --prerelease \
+            --title "Alligator app ${GITHUB_REF_NAME#app/} (alpha)" \
+            --notes-file notes.md

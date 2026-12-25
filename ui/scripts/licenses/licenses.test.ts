@@ -5,6 +5,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { reachable, type Metadata } from "./cargo.ts"
+import { insidePackages } from "./inside.ts"
 import { packageFolder } from "./npm.ts"
 import { holderOf, licenseFiles, link, normalize, type Pkg } from "./package.ts"
 import { addMissingTexts, groupTexts, licenseProblems, renderLicenses, sortPackages } from "./render.ts"
@@ -22,6 +23,16 @@ test("expressions: AND before OR, brackets, WITH, Cargo's old slash", () => {
 	assert.deepEqual(parseSpdx("(ISC OR MIT) AND Zlib"), { op: "AND", parts: [{ op: "OR", parts: ["ISC", "MIT"] }, "Zlib"] })
 	assert.equal(parseSpdx("Apache-2.0 WITH LLVM-exception"), "Apache-2.0 WITH LLVM-exception")
 	for (const bad of ["", "MIT OR", "(MIT", "MIT)", "SEE LICENSE IN LICENSE.md"]) assert.throws(() => parseSpdx(bad), /unreadable/, bad)
+})
+
+test("what the Tauri bundler adds: NSIS under Windows, the media plugin under Linux", () => {
+	const names = (of: string) => insidePackages([pkg(of)], "").map((p) => p.name)
+	assert.deepEqual(names("alligator-is"), [])
+	assert.equal(names("webview2-com-sys").filter((n) => n.includes("installer")).length, 2)
+	const linux = insidePackages([pkg("webkit2gtk")], "")
+	assert.ok(linux.some((p) => p.name.startsWith("gst-plugin-tauri (libgsttauriasset.so")))
+	assert.deepEqual(licenseProblems(linux), [])
+	assert.ok(addMissingTexts(linux, "Apache").every((p) => p.texts.length === 1 && p.texts[0]?.includes("MIT License")))
 })
 
 test("allow list: every part of an AND, one of an OR; MPL-2.0 only without another choice", () => {
