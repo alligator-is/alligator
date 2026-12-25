@@ -6223,6 +6223,7 @@ Erledigt HL.3 (2026-12-25): `node interop/load-nodes.ts` prüft HL7 und HL8. **�
 | HL17 | **Überlast braucht einen Peer, der sich nicht an die Regeln hält:** Die Bibliotheken warten selbst auf einen freien Platz (`maxOutbound`), mit ihnen gibt es nie `429`. Der Angreifer in der Prüfung hebt die eigene Grenze auf. |
 | HL18 | **Rust unter Windows:** Etwa jede zehnte neue Verbindung dauert 12 bis 27 ms statt 2 ms. Es ist nur das Öffnen der TCP-Verbindung in Tokio, ein Programm ohne Alligator zeigt es seltener auch; unter Linux kommt es nicht vor. Nichts geändert. |
 | HL19 | **Ein Stück muss in eine Nachricht passen** (höchstens 65 519 Byte, SPEC 5). Ein größeres schlägt beim Senden in der Methode fehl, der Aufrufer sieht nur `500`. |
+| HL20 | **Grenze aus HL11 griff auf langsamen Rechnern nicht, behoben (2026-12-25, SPEC 0.151):** Sie zählte nur 8 zu lange Prüfungen je Sekunde. Dauert eine länger als 125 ms, werden es nie 8, und ein Peer konnte den Knoten doch dauernd rechnen lassen. Aufgefallen, weil `busy_checks_are_limited` in Rust unter voller Last 104 s statt 0,5 s dauerte. Jetzt zählt auch die Dauer: zusammen höchstens ein Viertel der Zeit, sonst wird das Fenster länger (`BUSY_SHARE`, `busyLimited` in TS, Go und Rust). Mit fünfmal so teuren Prüfungen brauchen 501 Aufrufe 0,5 s, vorher über 40 s. Auf der Leitung ändert sich nichts. |
 
 ### OF Offene Punkte ohne eigenen Abschnitt (2026-12-22)
 
@@ -6445,6 +6446,8 @@ Entscheid des Nutzers: ein Repository (Monorepo), daraus mehrere Pakete. Bis der
 
 **Entscheid des Nutzers 2026-12-24:** Erst einmal gibt es keine eigene Website, also auch keinen Adressdienst. Der Ordner `website/` bleibt im Repository, online bleiben nur die drei Seiten oben.
 
+**Entscheid des Nutzers 2026-12-25:** Die Alpha erscheint, sobald die englische Spezifikation auf dem Stand des Originals ist (PUB9). Die Übersetzung kommt dafür mit in den Branch `alpha`.
+
 **Anleitungen als Textseiten** (vom Nutzer angenommen 2026-12-24, vor der Alpha, nach AK, weil AK.4 die Anleitungen ändert): Der Einstieg und die 12 Anleitungen standen bis dahin nur im Code der Website und waren auf GitHub nicht als Text lesbar.
 
 | Schritt | Inhalt | Prüfung |
@@ -6501,7 +6504,7 @@ Erledigt NR1: ein Skript für alle Verweise in SPEC, vier Übersetzungen, Code, 
 | Wo | Was |
 |---|---|
 | npm (✅, mit Frist) | Die Zwei-Faktor-Anmeldung ist an (npm bietet nur noch Sicherheitsschlüssel an und lässt ohne sie nichts am Paket ändern). Im Paket `alligator` ist unter „Settings“ der „Trusted Publisher“ eingetragen, seit 2026-12-25 und nur zwei Tage gültig (PUB11): GitHub Actions, `alligator-is` / `alligator`, Datei `release.yml`, Umgebung `release`, „Allow npm publish“ an, „Allow npm dist-tag“ aus. |
-| crates.io | Mit GitHub anmelden, die E-Mail-Adresse bestätigen (ohne sie geht kein Veröffentlichen), ein Token mit dem Recht „publish-new“ anlegen. |
+| crates.io ✅ | Der Nutzer ist mit GitHub angemeldet, die E-Mail-Adresse ist bestätigt, und ein Token für die ersten Uploads (Recht „publish-new“) ist angelegt (2026-12-25). Es bleibt beim Nutzer. |
 | GitHub ✅ | Die Umgebung `release` gibt es seit 2026-12-25, mit dem Nutzer als Prüfer: Ohne seine Freigabe geht nichts auf npm oder crates.io hinaus. „Private vulnerability reporting“ ist auch an. |
 
 **Am Tag der Veröffentlichung**, in dieser Reihenfolge:
@@ -6521,7 +6524,7 @@ Erledigt NR1: ein Skript für alle Verweise in SPEC, vier Übersetzungen, Code, 
 | PUB6 | **Testprogramme im Crate:** `src/bin/` (nur für `interop/`) lag mit im Paket, `cargo install alligator-is` hätte fünf Testprogramme installiert. Sie sind draußen. |
 | PUB7 | **Eine vergessene Versionsnummer** schickt Leute zu einer Version, die es nicht gibt. `js/src/versions.test.ts` vergleicht alle Stellen: Pakete, `Cargo.lock`, READMEs, Website. |
 | PUB8 | **App und fertige Programme** gehören nicht zur Alpha: Sie brauchen einen eigenen Tag (`app/v…`), die signierten Updates und unter Windows eine Signatur, sonst warnt das System. Die Website sagt, dass sie später kommen. Offen, der Nutzer entscheidet. |
-| PUB9 | **Übersetzungen der Spezifikation veraltet:** Jede README verweist jetzt auf die Spezifikation in ihrer Sprache. Die Übersetzungen stehen aber noch auf 0.111, das Original auf 0.150. Vorschlag: vor der Alpha die englische nachziehen, die anderen später. |
+| PUB9 | **Übersetzungen der Spezifikation veraltet:** Jede README verweist jetzt auf die Spezifikation in ihrer Sprache. Die Übersetzungen stehen aber noch auf 0.111, das Original auf 0.151. Vorschlag: vor der Alpha die englische nachziehen, die anderen später. |
 | PUB10 | **npm empfiehlt „staged publishing“:** Der Ablauf legt eine Version nur bereit (`npm stage publish`), veröffentlicht wird sie erst mit der Zwei-Faktor-Anmeldung auf npm. Bei uns gibt der Nutzer den Ablauf schon in GitHub frei, deshalb bleibt es bei `npm publish`. Nachrüsten geht jederzeit: ein Haken bei npm und eine Zeile in `release.yml`. |
 | PUB11 | **Ein neuer „Trusted Publisher“ läuft bei npm nach zwei Tagen ab,** wenn bis dahin nichts damit veröffentlicht wurde; erst die erste Veröffentlichung bindet ihn fest an das Repository. Der Eintrag vom 2026-12-25 gilt bis 2026-12-27, 08:14 UTC. Kommt die Alpha später, legt der Nutzer ihn am selben Tag neu an, das dauert eine Minute. |
 

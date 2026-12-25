@@ -8,7 +8,7 @@ import type { AddressInfo } from "node:net";
 import { test } from "node:test";
 import { createAccess, createTokenStore, tokenRefsOf } from "./access.ts";
 import { auditEntries, createAuditLog } from "./audit.ts";
-import { addToken, authorize, type Authorizer, BUSY_CHECKS, BUSY_WINDOW_MS, createAuthorizer, sweepBusyChecks, type TokenBundle } from "./authorizer.ts";
+import { addToken, authorize, type Authorizer, BUSY_CHECKS, BUSY_WINDOW_MS, busyLimited, createAuthorizer, sweepBusyChecks, type TokenBundle } from "./authorizer.ts";
 import { fromHex } from "./bytes.ts";
 import { createIdentity } from "./identity.ts";
 import { DEFAULT_LIMITS, serveNode } from "./limits.ts";
@@ -42,12 +42,23 @@ test("a check that never ends is ended, and a peer gets only so many of them (HL
 	const all = performance.now() - from;
 	assert.ok(all < 3000, `501 checks: ${all} ms, the first ${one} ms`);
 	assert.equal(az.busy.size, 1);
-	sweepBusyChecks(az, performance.timeOrigin + performance.now() + BUSY_WINDOW_MS);
+	// on a slow computer the window is longer
+	sweepBusyChecks(az, performance.timeOrigin + performance.now() + 60 * BUSY_WINDOW_MS);
 	assert.equal(az.busy.size, 0);
 	// nobody else is limited by it
 	for (let i = 0; i <= BUSY_CHECKS; i++) ask(az, client, "echo");
 	assert.notEqual(ask(az, other, "secret").allow, true);
 	assert.equal(az.busy.has("x"), false);
+});
+
+test("slow checks are limited by their time, however few they are (HL20)", () => {
+	const at = (n: number, ms: number, now: number) => busyLimited({ from: 1000, n, ms }, now);
+	assert.equal(at(BUSY_CHECKS - 1, 249, 1500), false);
+	assert.equal(at(BUSY_CHECKS, 40, 1999), true);
+	assert.equal(at(BUSY_CHECKS, 40, 2000), false);
+	// one check of 400 ms: the next one after 1600 ms, so a quarter of the time
+	assert.equal(at(1, 400, 2599), true);
+	assert.equal(at(1, 400, 2600), false);
 });
 
 const service = createService([

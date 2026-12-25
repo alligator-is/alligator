@@ -49,9 +49,30 @@ func TestBusyChecksAreLimited(t *testing.T) {
 	if len(az.busy) != 1 {
 		t.Error(len(az.busy))
 	}
-	SweepBusyChecks(az, time.Now().Add(BusyWindow))
+	SweepBusyChecks(az, time.Now().Add(60*BusyWindow)) // on a slow computer the window is longer
 	if len(az.busy) != 0 {
 		t.Error("the counter stays")
+	}
+}
+
+// Slow checks are limited by their time, however few they are (HL20).
+func TestBusyChecksAreLimitedByTime(t *testing.T) {
+	from := time.Now()
+	for _, c := range []struct {
+		n           int
+		took, after time.Duration
+		limited     bool
+	}{
+		{BusyChecks - 1, 249 * time.Millisecond, 500 * time.Millisecond, false},
+		{BusyChecks, 40 * time.Millisecond, 999 * time.Millisecond, true},
+		{BusyChecks, 40 * time.Millisecond, time.Second, false},
+		// one check of 400 ms: the next one after 1600 ms, so a quarter of the time
+		{1, 400 * time.Millisecond, 1599 * time.Millisecond, true},
+		{1, 400 * time.Millisecond, 1600 * time.Millisecond, false},
+	} {
+		if got := busyLimited(busyChecks{from: from, n: c.n, took: c.took}, from.Add(c.after)); got != c.limited {
+			t.Error(c, got)
+		}
 	}
 }
 

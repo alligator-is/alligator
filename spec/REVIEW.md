@@ -5,7 +5,7 @@ answer to a single question below already helps.
 
 Alligator is a peer-to-peer RPC protocol: nodes offer methods, tokens decide who may call what.
 It exists three times, in TypeScript, Go and Rust, without shared native code. State of this page:
-draft 0.150, December 2026.
+draft 0.151, December 2026.
 
 The specification is [SPEC.md](SPEC.md) (German, it applies). The English translation
 [SPEC.en.md](SPEC.en.md) is from draft 0.111. In sections 4, 8 and 9.1 the cryptography has not

@@ -167,7 +167,7 @@ pub struct Authorizer {
     /// Groups per peer, 60 s like decisions (PLANUNG GZ5).
     group_cache: HashMap<Vec<u8>, (Vec<GroupEntry>, i64)>,
     /// Checks per peer that ended because of time, in a window of `BUSY_WINDOW` (9.2, PLANUNG HL2).
-    busy: Mutex<HashMap<Vec<u8>, (Instant, u32)>>,
+    busy: Mutex<HashMap<Vec<u8>, BusyChecks>>,
     /// See `authorizer_version`.
     version: u64,
 }
@@ -686,41 +686,63 @@ pub const STEPS_PER_MS: u64 = 10_000;
 /// window ends (9.2, PLANUNG HL2).
 pub const BUSY_CHECKS: u32 = 8;
 pub const BUSY_WINDOW: Duration = Duration::from_secs(1);
+/// These checks may take this part of the time (one quarter), however slow the computer is
+/// (PLANUNG HL20).
+pub const BUSY_SHARE: u32 = 4;
+
+/// Checks of a peer that ended because of time: the start of the first, how many, how long they took.
+#[derive(Clone, Copy)]
+struct BusyChecks {
+    from: Instant,
+    n: u32,
+    took: Duration,
+}
+
+/// Until when the counter counts: a window long enough that its checks took at most the share.
+fn busy_until(w: &BusyChecks) -> Instant {
+    w.from + BUSY_WINDOW.max(w.took * BUSY_SHARE)
+}
+
+/// No further check starts: too many, or they took too long together.
+fn busy_limited(w: &BusyChecks, now: Instant) -> bool {
+    now < busy_until(w) && (w.n >= BUSY_CHECKS || w.took * BUSY_SHARE >= BUSY_WINDOW)
+}
 
 /// Evaluates a token of `peer`. Ended because of time: once more, for the computer may have been
 /// busy (9.2: wall-clock time); ended because of its steps: not, the token is to blame.
 /// `extra`: local facts besides access.datalog.
 fn run(az: &Authorizer, peer: &[u8], t: &StoredToken, code: &str, extra: u64) -> Outcome {
     let now = Instant::now();
-    let open = |w: &&mut (Instant, u32)| now.duration_since(w.0) < BUSY_WINDOW;
-    let used = az
-        .busy
-        .lock()
-        .unwrap()
-        .get_mut(peer)
-        .filter(open)
-        .map(|w| w.1);
-    if used.is_some_and(|n| n >= BUSY_CHECKS) {
+    let used = az.busy.lock().unwrap().get(peer).copied();
+    let used = used.filter(|w| now < busy_until(w));
+    if used.is_some_and(|w| busy_limited(&w, now)) {
         return Outcome::Busy;
     }
     let o = run_once(az, t, code, extra).or_else(|| run_once(az, t, code, extra));
     if let Some(o) = o.filter(|o| *o != Outcome::Busy) {
         return o;
     }
-    let mut busy = az.busy.lock().unwrap();
-    match busy.get_mut(peer).filter(open) {
-        Some(w) => w.1 += 1,
-        None => {
-            busy.insert(peer.to_vec(), (now, 1));
-        }
-    }
+    let took = now.elapsed();
+    let w = match used {
+        Some(w) => BusyChecks {
+            n: w.n + 1,
+            took: w.took + took,
+            ..w
+        },
+        None => BusyChecks {
+            from: now,
+            n: 1,
+            took,
+        },
+    };
+    az.busy.lock().unwrap().insert(peer.to_vec(), w);
     Outcome::Busy
 }
 
 /// Removes the counters of `BUSY_CHECKS` that limit nothing any more (13.3).
 pub fn sweep_busy_checks(az: &Authorizer, now: Instant) {
     let mut busy = az.busy.lock().unwrap();
-    busy.retain(|_, w| now.duration_since(w.0) < BUSY_WINDOW);
+    busy.retain(|_, w| now < busy_until(w));
 }
 
 /// `None`: time limit reached; `Busy`: too many steps.
@@ -902,4 +924,32 @@ pub fn held_groups(az: &Authorizer, peer: &[u8], bundles: &[TokenBundle], now: i
 /// Clears the groups cached per peer (`trustGroupsFrom` changed, PLANUNG GZ6).
 pub fn clear_group_cache(az: &mut Authorizer) {
     az.group_cache.clear();
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Slow checks are limited by their time, however few they are (HL20).
+    #[test]
+    fn busy_checks_are_limited_by_time() {
+        let from = Instant::now();
+        let ms = Duration::from_millis;
+        let at = |n, took, after| {
+            busy_limited(
+                &BusyChecks {
+                    from,
+                    n,
+                    took: ms(took),
+                },
+                from + ms(after),
+            )
+        };
+        assert!(!at(BUSY_CHECKS - 1, 249, 500));
+        assert!(at(BUSY_CHECKS, 40, 999));
+        assert!(!at(BUSY_CHECKS, 40, 1000));
+        // one check of 400 ms: the next one after 1600 ms, so a quarter of the time
+        assert!(at(1, 400, 1599));
+        assert!(!at(1, 400, 1600));
+    }
 }

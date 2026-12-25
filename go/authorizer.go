@@ -63,6 +63,9 @@ const (
 	// starts until the window ends (9.2, PLANUNG HL2).
 	BusyChecks = 8
 	BusyWindow = time.Second
+	// BusyShare: these checks may take this part of the time (one quarter), however slow the
+	// computer is (PLANUNG HL20).
+	BusyShare = 4
 	// MaxArgFacts: at most this many arguments become arg facts.
 	MaxArgFacts = 16
 	// MaxArgString: longest string that is taken over as an arg fact (bytes UTF-8).
@@ -168,9 +171,20 @@ type groupCacheEntry struct {
 	until   time.Time
 }
 
+// busyChecks are the checks of a peer that ended because of time: the start of the first, how many,
+// and how long they took.
 type busyChecks struct {
 	from time.Time
 	n    int
+	took time.Duration
+}
+
+// busyUntil: until when the counter counts, a window long enough that its checks took at most the share.
+func busyUntil(w busyChecks) time.Time { return w.from.Add(max(BusyWindow, w.took*BusyShare)) }
+
+// busyLimited: no further check starts, too many or they took too long together.
+func busyLimited(w busyChecks, now time.Time) bool {
+	return now.Before(busyUntil(w)) && (w.n >= BusyChecks || w.took*BusyShare >= BusyWindow)
 }
 
 type decisionEntry struct {
@@ -760,8 +774,7 @@ const callFactsMax = 5 + MaxArgFacts
 func (az *Authorizer) run(peer []byte, t *storedToken, facts biscuit.ParsedBlock, local biscuit.ParsedAuthorizer, extra int) string {
 	p, now := hex.EncodeToString(peer), time.Now()
 	w, ok := az.busy[p]
-	ok = ok && now.Sub(w.from) < BusyWindow
-	if ok && w.n >= BusyChecks {
+	if ok && busyLimited(w, now) {
 		return "busy"
 	}
 	o := az.runOnce(t, facts, local, extra)
@@ -771,10 +784,11 @@ func (az *Authorizer) run(peer []byte, t *storedToken, facts biscuit.ParsedBlock
 	if o != "time" {
 		return o
 	}
-	if !ok {
+	if !ok || !now.Before(busyUntil(w)) {
 		w = busyChecks{from: now}
 	}
 	w.n++
+	w.took += time.Since(now)
 	az.busy[p] = w
 	return "busy"
 }
@@ -783,7 +797,7 @@ func (az *Authorizer) run(peer []byte, t *storedToken, facts biscuit.ParsedBlock
 func SweepBusyChecks(az *Authorizer, now time.Time) {
 	az.mu.Lock()
 	defer az.mu.Unlock()
-	maps.DeleteFunc(az.busy, func(_ string, w busyChecks) bool { return now.Sub(w.from) >= BusyWindow })
+	maps.DeleteFunc(az.busy, func(_ string, w busyChecks) bool { return !now.Before(busyUntil(w)) })
 }
 
 func (az *Authorizer) runOnce(t *storedToken, facts biscuit.ParsedBlock, local biscuit.ParsedAuthorizer, extra int) string {

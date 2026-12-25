@@ -1,4 +1,4 @@
-# Alligator v2 – Protokoll-Spezifikation (Entwurf 0.150)
+# Alligator v2 – Protokoll-Spezifikation (Entwurf 0.151)
 
 Ziel: verschlüsseltes Peer-to-Peer-RPC mit **minimalem Traffic**, nativ implementierbar in
 Rust, Go und JS/TS ohne FFI. Nachfolger von Alligator 1.x (secret-handshake +
@@ -2816,7 +2816,7 @@ Jeder Knoten MUSS die folgenden Ressourcen begrenzen. Die Werte sind Empfehlunge
 | Blöcke pro Token | 8 | Token ignorieren |
 | Datalog-Auswertung | 1000 Facts aus den Tokens, 100 Iterationen, 5 ms (immer ausdrücklich setzen, die Standardwerte der Bibliotheken unterscheiden sich) | Token gewährt für diesen Aufruf keine Rechte; nicht zwischenspeichern (8.5). Die Zeit ist Wanduhr-Zeit und reicht unter Last nicht immer: Endet die Auswertung wegen der Zeit, SOLL der Knoten sie einmal wiederholen; dauert sie wieder zu lange, gilt sie als zu lange geprüft: `ERROR 429` `busy` (8.5, seit 0.150) |
 | Schritte einer Auswertung, wenn die Bibliothek die Zeit nur zwischen den Regeln misst (seit 0.150) | 10 000 je ms der Zeitgrenze | wie zu lange geprüft, ohne Wiederholung |
-| zu lange Prüfungen pro Peer (seit 0.150) | 8 pro Sekunde (festes Fenster ab der ersten) | bis zum Ende des Fensters keine neue Auswertung für diesen Peer: jede gilt als zu lange geprüft. Gespeicherte Entscheidungen gelten weiter |
+| zu lange Prüfungen pro Peer (seit 0.150) | 8 pro Sekunde (festes Fenster ab der ersten) und zusammen höchstens ein Viertel der Zeit (seit 0.151): Haben sie 250 ms gedauert, beginnt keine mehr, und das Fenster ist viermal so lang wie ihre Dauer, mindestens 1 s | bis zum Ende des Fensters keine neue Auswertung für diesen Peer: jede gilt als zu lange geprüft. Gespeicherte Entscheidungen gelten weiter |
 | Token-Cache | 10 000 Einträge | am längsten nicht benutzten verdrängen |
 | Einträge pro Abfrage von `$revocations` (8.8) | 10 000 | Abfrage abbrechen, beim nächsten Intervall weiter |
 | Manifest-Cache | 1 000 Einträge | am längsten nicht benutzten verdrängen |
@@ -2879,7 +2879,9 @@ Token schuld und nicht die Last.
 
 Auch so kostet eine zu lange Prüfung bis zum Doppelten der Zeitgrenze, in JS etwas mehr, und Ablehnungen wegen einer
 Grenze werden nicht gespeichert (8.5). Darum ist ihre Zahl je Peer begrenzt: Sonst könnte ein Peer mit einem gültigen
-Token den Knoten mit immer neuen Aufrufen beschäftigen. Ein Knoten SOLL Policies und lokale Facts (8.4) nur einmal
+Token den Knoten mit immer neuen Aufrufen beschäftigen. Die Zahl allein genügt nicht (seit 0.151): Auf einem
+langsamen oder überlasteten Rechner dauert eine Prüfung so lange, dass keine 8 in eine Sekunde passen, und die Grenze
+griffe nie. Darum zählt auch ihre Dauer. Ein Knoten SOLL Policies und lokale Facts (8.4) nur einmal
 parsen und den Authorizer beim Start einmal mit einem Probe-Token auswerten, das
 denselben Pfad nimmt wie echte Aufrufe (Policies, lokale Facts, Facts des Aufrufs,
 Ablauf, Präfix). Sonst kann die erste Prüfung die Zeitgrenze reißen: In JS dauert sie
@@ -4617,7 +4619,7 @@ konfiguriert werden:
 | Herkunft eigener Tokens | so lange wie das Token in `held/` |
 | Einstellungen in `node.json` | bis der Betreiber sie ändert |
 | Gescheiterte Verbindungen | bis zur nächsten gelungenen Verbindung oder zum Neustart; nur im Arbeitsspeicher |
-| Zähler für Grenzen (9.2, seit 0.132) | solange sie etwas begrenzen, danach höchstens 1 min; nur im Arbeitsspeicher. Begrenzt wird 1 s bei neuen Handshakes, Anfragen an die DHT (2.3) und zu lange geprüften Aufrufen eines Peers (seit 0.150); 1 min bei `store` in der DHT und Versuchen von Gästen am Relay (12.3); 1 min ab dem letzten gezählten Versuch bei Abrufen statischer Schlüssel, eigenen Verbindungsversuchen (auch für Prüfungen der DHT, 2.3), `node.nat.dialback` und `node.nat.punch`; 10 min ab dem ersten falschen Code bei `$invite`. Die Kandidaten aus `node.nat.punch` gelten 10 s (12.4) |
+| Zähler für Grenzen (9.2, seit 0.132) | solange sie etwas begrenzen, danach höchstens 1 min; nur im Arbeitsspeicher. Begrenzt wird 1 s bei neuen Handshakes, Anfragen an die DHT (2.3) und zu lange geprüften Aufrufen eines Peers (seit 0.150; dauern die Prüfungen lange, viermal so lange wie sie, 9.2); 1 min bei `store` in der DHT und Versuchen von Gästen am Relay (12.3); 1 min ab dem letzten gezählten Versuch bei Abrufen statischer Schlüssel, eigenen Verbindungsversuchen (auch für Prüfungen der DHT, 2.3), `node.nat.dialback` und `node.nat.punch`; 10 min ab dem ersten falschen Code bei `$invite`. Die Kandidaten aus `node.nat.punch` gelten 10 s (12.4) |
 | DHT: Kontakte | `dht.cache` 7 Tage nach der letzten Antwort; in der Tabelle, solange sie antworten (2.2, 2.4); wer den eigenen Eintrag genommen hat, bis zum nächsten Veröffentlichen, höchstens 25 h |
 | DHT: Einträge für andere | bis zu ihrem Ablauf, normal 1 h, höchstens 26 h; nur im Arbeitsspeicher (2.2) |
 | DHT: Anfragen | keine Protokolle; Zähler je IP-Adresse wie „Zähler für Grenzen“ (2.3) |
@@ -6304,7 +6306,8 @@ Im Code geprüft (Schritt HL.1, 0.150, 2026-12-25; PLANUNG HL), in TypeScript, G
   `vectors/authorizer.json`), ergibt in allen neun Paaren aus Aufrufer und Knoten `429` `busy`, nie `403`. Hat der Peer
   dazu ein Token, das den Aufruf erlaubt, ist er erlaubt.
 - Dauer einer solchen Prüfung ohne die Grenze der Schritte: 11 s in JS, 40 s in Rust (ohne Optimierung), 13 ms in Go. Mit ihr und der
-  Grenze je Peer dauern 501 Aufrufe hintereinander zusammen unter 1 s.
+  Grenze je Peer dauern 501 Aufrufe hintereinander zusammen unter 1 s. Kostet eine Prüfung fünfmal so viel wie hier, sind es
+  mit der Grenze der Dauer (0.151) weiter 0,5 s; mit der Zahl allein war Rust nach 40 s noch nicht fertig.
 - Das Token `bomb` (zu viele Facts durch eine Regel) gibt in Go `429`, in JS und Rust `403`: `biscuit-go` zählt die Facts
   erst nach der ganzen Regel und läuft vorher in die Zeitgrenze. Beides ist erlaubt (8.5).
 

@@ -148,7 +148,7 @@ export type Authorizer = {
 	/** Groups per peer, 60 s like decisions (PLANUNG GZ5). */
 	groupCache: Map<string, { entries: GroupEntry[]; until: number }>;
 	/** Checks per peer that ended because of time, in a window of `BUSY_WINDOW_MS` (9.2, PLANUNG HL2). */
-	busy: Map<string, { from: number; n: number }>;
+	busy: Map<string, BusyChecks>;
 	/** `adminRemote` from node.json: methods under takeover protection over the network (11.1). */
 	adminRemote: boolean;
 	/** Counts the changes of roots, scopes, group rights and revocations: a `TokenGrant` from before is to be looked at again. */
@@ -502,6 +502,18 @@ export const STEPS_PER_MS = 10_000;
 /** This many checks of a peer per window may end because of time; then none starts until the window ends (9.2, PLANUNG HL2). */
 export const BUSY_CHECKS = 8;
 export const BUSY_WINDOW_MS = 1000;
+/** These checks may take this part of the time (one quarter), however slow the computer is (PLANUNG HL20). */
+export const BUSY_SHARE = 4;
+
+/** Checks of a peer that ended because of time: the start of the first, how many, how many ms they took. */
+export type BusyChecks = { from: number; n: number; ms: number };
+
+/** Until when the counter counts: a window long enough that its checks took at most the share. */
+const busyUntil = (w: BusyChecks): number => w.from + Math.max(BUSY_WINDOW_MS, w.ms * BUSY_SHARE);
+
+/** No further check starts: too many, or they took too long together. */
+export const busyLimited = (w: BusyChecks, now: number): boolean =>
+	now < busyUntil(w) && (w.n >= BUSY_CHECKS || w.ms * BUSY_SHARE >= BUSY_WINDOW_MS);
 
 /**
  * Evaluates a token of the peer `p` (hex). Ended because of time: once more, for the computer may
@@ -511,18 +523,19 @@ export const BUSY_WINDOW_MS = 1000;
 function run(az: Authorizer, p: string, biscuit: unknown, code: string, extra = 0): Outcome {
 	const w = az.busy.get(p);
 	const now = monotonicNow();
-	if (w && w.n >= BUSY_CHECKS && now - w.from < BUSY_WINDOW_MS) return "busy";
+	if (w && busyLimited(w, now)) return "busy";
 	let o = runOnce(az, biscuit, code, extra, az.limits.timeMs);
 	if (o === "time") o = runOnce(az, biscuit, code, extra, az.limits.timeMs);
 	if (o !== "time" && o !== "steps") return o;
-	if (w && now - w.from < BUSY_WINDOW_MS) w.n++;
-	else az.busy.set(p, { from: now, n: 1 });
+	const ms = monotonicNow() - now;
+	if (w && now < busyUntil(w)) az.busy.set(p, { from: w.from, n: w.n + 1, ms: w.ms + ms });
+	else az.busy.set(p, { from: now, n: 1, ms });
 	return "busy";
 }
 
 /** Removes the counters of `BUSY_CHECKS` that limit nothing any more (13.3). */
 export function sweepBusyChecks(az: Authorizer, now = monotonicNow()): void {
-	for (const [p, w] of az.busy) if (now - w.from >= BUSY_WINDOW_MS) az.busy.delete(p);
+	for (const [p, w] of az.busy) if (now >= busyUntil(w)) az.busy.delete(p);
 }
 
 function runOnce(az: Authorizer, biscuit: unknown, code: string, extra: number, timeMs: number): "allow" | "deny" | "limit" | "time" | "steps" {

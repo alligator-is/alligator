@@ -844,7 +844,8 @@ Phase 3b (Admin-API, Schritte in PLANUNG.md, Abschnitt 5b):
   `429 busy` statt fälschlich „kein Recht“ (`403`); im Log steht das als eigene Art. Dabei gefunden und behoben: Wer ein
   gültiges Token hatte, konnte es um eine sehr teure Bedingung ergänzen und damit einen Knoten in TypeScript oder Rust
   für viele Sekunden anhalten. Jetzt endet die Prüfung in jeder Sprache nach wenigen Millisekunden, und jeder Peer bekommt
-  nur wenige davon pro Sekunde. Alte und neue Knoten verstehen sich. SPEC 0.150.
+  nur wenige davon pro Sekunde. Alte und neue Knoten verstehen sich. SPEC 0.150. Seit SPEC 0.151 zählt auch, wie lange sie
+  dauern: Auf einem langsamen oder überlasteten Rechner griff die Grenze sonst nicht.
 - Schritte HL.2 und HL.3 (2026-12-25): Zwei Programme messen in allen drei Sprachen, was ein Knoten schafft
   (`interop/load.ts`), und wie er sich bei viel zu vielen Aufrufen und mit hundert Knoten verhält (`interop/load-nodes.ts`).
   Bei Überlast bekommt der eine Peer `429`, alle anderen werden weiter bedient. Hundert Knoten finden sich allein über ihre
