@@ -18,8 +18,6 @@ import (
 	"slices"
 	"sync"
 	"time"
-
-	"golang.org/x/crypto/blake2s"
 )
 
 const (
@@ -69,52 +67,56 @@ func emptyMap(v any) bool {
 	return ok && len(m) == 0
 }
 
-func revocationParts(entry []byte) ([]any, Revocation, bool) {
+// coseParts splits the COSE array [protected, {}, payload, signatures].
+func coseParts(entry []byte) (prot any, payload []byte, sigs any, ok bool) {
 	v, err := DecodeValue(entry)
 	a, ok := v.([]any)
 	if err != nil || !ok || len(a) != 4 || !emptyMap(a[1]) {
-		return nil, Revocation{}, false
+		return nil, nil, nil, false
 	}
-	payload, ok := a[2].([]byte)
-	if !ok {
-		return nil, Revocation{}, false
-	}
-	r, ok := ParseRevocationPayload(payload)
-	return a, r, ok
+	payload, ok = a[2].([]byte)
+	return a[0], payload, a[3], ok
 }
 
-// VerifyRevocation checks an entry against the root ID (in profile pq with the
-// root's ML-DSA key), strictly per 8.8.
-func VerifyRevocation(entry, rootID, rootPQKey []byte) (Revocation, error) {
-	a, r, ok := revocationParts(entry)
-	pq := RootIDProfile(rootID) == "pq"
-	if !ok || !bytes.Equal(r.RootID, rootID) || (pq && len(rootID) != PeerIDLenPQ) || (!pq && len(rootID) != 34) {
-		return Revocation{}, ErrRevocation
+// revocationEntryPayload reads the payload of an entry without checking the signature.
+func revocationEntryPayload(entry []byte) (Revocation, bool) {
+	_, payload, _, ok := coseParts(entry)
+	if !ok {
+		return Revocation{}, false
 	}
-	payload := a[2].([]byte)
-	ed := rootIDEd25519(rootID)
+	return ParseRevocationPayload(payload)
+}
+
+// verifyCose1 checks a COSE_Sign1 with an Ed25519 key, strictly as in 8.8, and returns the
+// payload. The key comes from a checked peer ID or root ID.
+func verifyCose1(entry []byte, ed ed25519.PublicKey, aad []byte) ([]byte, bool) {
+	p, payload, s, ok := coseParts(entry)
+	prot, ok1 := p.([]byte)
+	sig, ok2 := s.([]byte)
+	if !ok || !ok1 || !ok2 || !bytes.Equal(prot, hdrEdDSA) {
+		return nil, false
+	}
+	tbs, err := EncodeValue([]any{"Signature1", prot, aad, payload})
+	if err != nil || !ed25519.Verify(ed, tbs, sig) {
+		return nil, false
+	}
+	return payload, true
+}
+
+// verifyRootCose checks what a root signed as a revocation is signed (8.8), with the given
+// external_aad; in profile pq with the root's ML-DSA key. Returns the payload.
+func verifyRootCose(entry, rootID, aad, rootPQKey []byte) ([]byte, bool) {
 	if RootIDProfile(rootID) == "classic" {
-		prot, ok1 := a[0].([]byte)
-		sig, ok2 := a[3].([]byte)
-		if !ok1 || !ok2 || !bytes.Equal(prot, hdrEdDSA) {
-			return Revocation{}, ErrRevocation
+		if len(rootID) != PeerIDLenClassic {
+			return nil, false
 		}
-		tbs, err := EncodeValue([]any{"Signature1", prot, revokeAAD, payload})
-		if err != nil || !ed25519.Verify(ed, tbs, sig) {
-			return Revocation{}, ErrRevocation
-		}
-		return r, nil
+		return verifyCose1(entry, rootIDEd25519(rootID), aad)
 	}
-	if len(rootPQKey) != mldsaPubSize {
-		return Revocation{}, ErrRevocation
-	}
-	if h := blake2s.Sum256(rootPQKey); !bytes.Equal(h[:], rootID[36:]) {
-		return Revocation{}, ErrRevocation
-	}
-	body, ok1 := a[0].([]byte)
-	sigs, ok2 := a[3].([]any)
-	if !ok1 || len(body) != 0 || !ok2 || len(sigs) != 2 {
-		return Revocation{}, ErrRevocation
+	b, payload, s, ok := coseParts(entry)
+	body, ok1 := b.([]byte)
+	sigs, ok2 := s.([]any)
+	if !ok || !ok1 || len(body) != 0 || !ok2 || len(sigs) != 2 || !RootPQKeyMatches(rootID, rootPQKey) {
+		return nil, false
 	}
 	sig := func(s any, hdr []byte) ([]byte, []byte, bool) {
 		x, ok := s.([]any)
@@ -126,16 +128,29 @@ func VerifyRevocation(entry, rootID, rootPQKey []byte) (Revocation, error) {
 		if !ok1 || !ok2 || !bytes.Equal(prot, hdr) {
 			return nil, nil, false
 		}
-		tbs, err := EncodeValue([]any{"Signature", body, prot, revokeAAD, payload})
+		tbs, err := EncodeValue([]any{"Signature", body, prot, aad, payload})
 		return tbs, sg, err == nil
 	}
 	tbsEd, sigEd, okEd := sig(sigs[0], hdrEdDSA)
 	tbsPq, sigPq, okPq := sig(sigs[1], hdrMLDSA)
-	if !okEd || !okPq || !ed25519.Verify(ed, tbsEd, sigEd) {
-		return Revocation{}, ErrRevocation
+	if !okEd || !okPq || !ed25519.Verify(rootIDEd25519(rootID), tbsEd, sigEd) {
+		return nil, false
 	}
 	pk, err := mldsa.NewPublicKey(mldsa.MLDSA65(), rootPQKey)
 	if err != nil || mldsa.Verify(pk, tbsPq, sigPq, &mldsa.Options{}) != nil {
+		return nil, false
+	}
+	return payload, true
+}
+
+// VerifyRevocation checks an entry against the root ID (in profile pq with the
+// root's ML-DSA key), strictly per 8.8.
+func VerifyRevocation(entry, rootID, rootPQKey []byte) (Revocation, error) {
+	r, ok := revocationEntryPayload(entry)
+	if !ok || !bytes.Equal(r.RootID, rootID) {
+		return Revocation{}, ErrRevocation
+	}
+	if _, ok := verifyRootCose(entry, rootID, revokeAAD, rootPQKey); !ok {
 		return Revocation{}, ErrRevocation
 	}
 	return r, nil
@@ -383,7 +398,7 @@ func sortedSeqs(root *revRoot, since uint64) []uint64 {
 // AddRevocation checks and stores an entry: ok, known, expired, root or invalid.
 // On ok the revocation ID belongs into the authorizer.
 func AddRevocation(s *RevocationStore, entry []byte, now time.Time) (string, Revocation) {
-	_, p, ok := revocationParts(entry)
+	p, ok := revocationEntryPayload(entry)
 	if !ok {
 		return "invalid", Revocation{}
 	}

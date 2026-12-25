@@ -537,29 +537,34 @@ pub fn sign_revocation(
     sign_root_cose(root, payload, REVOKE_AAD)
 }
 
+/// Signs `payload` as `COSE_Sign1` with an Ed25519 seed and the given `external_aad`.
+pub fn sign_cose1(seed: &[u8; 32], payload: Vec<u8>, aad: &[u8]) -> Result<Vec<u8>, IssueError> {
+    let prot = cose_header(ALG_EDDSA)?;
+    let tbs = cbor(&Value::Array(vec![
+        Value::Text("Signature1".into()),
+        Value::Bytes(prot.clone()),
+        Value::Bytes(aad.to_vec()),
+        Value::Bytes(payload.clone()),
+    ]))?;
+    let sig = SigningKey::from_bytes(seed).sign(&tbs).to_bytes().to_vec();
+    cbor(&Value::Array(vec![
+        Value::Bytes(prot),
+        Value::Map(Vec::new()),
+        Value::Bytes(payload),
+        Value::Bytes(sig),
+    ]))
+}
+
 /// Signs `payload` with the root as a revocation is signed (8.8), with another
 /// `external_aad` (e.g. updates of the app, 11.5): `classic` `COSE_Sign1` with Ed25519, `pq`
 /// `COSE_Sign` with Ed25519, then ML-DSA-65 without context, hedged.
 pub fn sign_root_cose(root: &Root, payload: Vec<u8>, aad: &[u8]) -> Result<Vec<u8>, IssueError> {
+    let Some(m) = &root.mldsa else {
+        return sign_cose1(&root.seed, payload, aad);
+    };
     let ed = SigningKey::from_bytes(&root.seed);
     let aad = Value::Bytes(aad.to_vec());
     let empty = || Value::Map(Vec::new());
-    let Some(m) = &root.mldsa else {
-        let prot = cose_header(ALG_EDDSA)?;
-        let tbs = cbor(&Value::Array(vec![
-            Value::Text("Signature1".into()),
-            Value::Bytes(prot.clone()),
-            aad,
-            Value::Bytes(payload.clone()),
-        ]))?;
-        let sig = ed.sign(&tbs).to_bytes().to_vec();
-        return cbor(&Value::Array(vec![
-            Value::Bytes(prot),
-            empty(),
-            Value::Bytes(payload),
-            Value::Bytes(sig),
-        ]));
-    };
     let tbs = |prot: &[u8]| {
         cbor(&Value::Array(vec![
             Value::Text("Signature".into()),

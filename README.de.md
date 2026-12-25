@@ -875,3 +875,7 @@ Phase 3b (Admin-API, Schritte in PLANUNG.md, Abschnitt 5b):
 - App als Alpha vorbereitet (2026-12-25): Der Tag `app/v0.1.0` baut Installer für Windows und Linux (deb, rpm) und legt einen
   Entwurf auf GitHub an. Ausprobiert unter Debian 12, Ubuntu 22.04 und Fedora 45. macOS folgt später. `alligator run` endet
   jetzt auch auf SIGTERM sauber.
+- Schritt GS.1 (2026-12-25): Erster Teil des Netzschlüssels, der sich erneuert. Ein signierter Zettel sagt, ab wann welcher
+  `appKey` gilt und wer ausgeschlossen ist; der Schlüssel selbst steht nie darin. Der neueste Zettel genügt immer, auch wenn ein
+  Gerät lange weg war. Geprüft in allen drei Sprachen gegen ein eigenes Modell. Benutzt wird er ab dem nächsten Schritt. Alte
+  und neue Knoten verstehen sich. SPEC 0.154.

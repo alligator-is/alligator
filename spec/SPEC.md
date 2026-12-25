@@ -1,4 +1,4 @@
-# Alligator v2 – Protokoll-Spezifikation (Entwurf 0.153)
+# Alligator v2 – Protokoll-Spezifikation (Entwurf 0.154)
 
 Ziel: verschlüsseltes Peer-to-Peer-RPC mit **minimalem Traffic**, nativ implementierbar in
 Rust, Go und JS/TS ohne FFI. Nachfolger von Alligator 1.x (secret-handshake +
@@ -1040,6 +1040,78 @@ zählen, auch die mit WebSocket. Dann stellt er keine DNS-Fragen, fragt nur Loop
 **Zustand** in `admin.status` (Anhang C, `mainline-status`): `starting`, `ready` und `alone` wie in 2.4; `published`
 ist die Zahl der Knoten, die den letzten Eintrag genommen haben, `too-large` sagt, dass die eigenen Adressen in keinen
 passen. Ist UDP nach außen gesperrt, steht dort `alone`, alles andere läuft weiter.
+
+### 2.6 Den `appKey` erneuern (seit 0.154)
+
+Der `appKey` ist für alle Knoten eines Netzes gleich: Wer ihn hat, findet die Knoten (2) und kommt durch den
+Handshake (4). Geht jemand oder verliert er sein Gerät, bekommt das Netz einen neuen. Aufrufen darf der Gegangene
+schon vorher nichts mehr, sobald sein Token widerrufen ist (8.8); mit dem neuen `appKey` findet er die Knoten auch
+nicht mehr und sieht nicht mehr, wann sie laufen.
+
+Eine **Erneuerung** ist ein signierter Zettel. Er nennt die Schlüssel des Netzes nur mit ihrer ID und sagt, ab
+wann welcher gilt und wer ausgeschlossen ist. Die Schlüssel selbst stehen nie darin, sie reisen daneben.
+
+```
+key-id = BLAKE2s-256(key = "alligator/2 key id", UTF-8(appKey))[0..16]
+who    = BLAKE2s-256(key = "alligator/2 out", peer-id oder root-id)[0..16]
+
+payload = [signer, at, [+ [key-id, seq, from]], [* [who, at, out: bool]]]     (Anhang C)
+```
+
+- **`signer`** ist eine Root-ID oder eine Peer-ID. Signiert wird wie ein Widerruf (8.8), mit
+  `external_aad = "alligator/2 renew"`: ein Root des Profils `pq` mit beiden Signaturen (`COSE_Sign`), alle anderen,
+  auch ein Peer des Profils `pq`, mit Ed25519 (`COSE_Sign1`).
+- **`at`** ist die Zeit der Signatur (Unix-Zeit in ms), aber höher als jede, die der Signierende schon kennt.
+- **Schlüssel**: 1 bis 16, der neueste zuerst (nach `seq`, dann nach `key-id`), keiner doppelt. `seq` ist die Zeit, zu der
+  der Schlüssel entstand, `from` die, ab der er gilt: `seq ≤ at` und `seq ≤ from ≤ seq + 30 Tage`. Der erste
+  Schlüssel eines Netzes hat für beide 0.
+- **Ausgeschlossene**: höchstens 1000, aufsteigend nach `who`, keiner doppelt, je mit der Zeit (`≤ at`). `out` ist `true`
+  für ausgeschlossen, `false` für wieder zugelassen. Dort steht nur ein Hash: Wer die Peer-ID nicht schon kennt, erfährt
+  nicht, wer gegangen ist.
+- Der Zettel MUSS deterministisch codiert sein, auch außen. Alles andere ist ungültig. Weiter gibt ihn ein Knoten als
+  `[note, token / null, root-pq-key / null]`, damit ihn der Empfänger allein prüfen kann: mit dem Token, das dem
+  Signierenden das Recht gibt, und dem ML-DSA-Schlüssel eines Roots des Profils `pq` (8.11). Ein Token bei so einem Root
+  oder ein ML-DSA-Schlüssel bei jedem anderen ist ungültig: Niemand prüft beides, und der Knoten gäbe es weiter.
+
+**Einen Schlüssel erneuern** heißt: 16 zufällige Byte in base32 (11), `seq = at`, `from` 7 Tage später, nach einem Diebstahl
+1 Stunde später. Dazu alle Schlüssel, die noch gelten, und alle Ausgeschlossenen der letzten 365 Tage; sind es
+zu viele, fallen die ältesten weg. So sagt der neueste Zettel allein alles, was ein Knoten wissen muss, auch
+wenn er mehrere verpasst hat. Derselbe Stand lässt sich mit neuem `at` noch einmal signieren, z. B. bevor das Token des
+Signierenden abläuft.
+
+**Der Schlüsselring** eines Knotens ist der `appKey` aus seinen Einstellungen zusammen mit allen Erneuerungen, die er
+angenommen hat. Er zählt sie zusammen: Für dieselbe `key-id` gilt das höchste Paar aus `seq` und `from`, für dasselbe `who` der
+späteste Eintrag, bei gleicher Zeit der Ausschluss. Das Ergebnis hängt nicht davon ab, in welcher Reihenfolge sie kamen. Waren
+zwei Teile eines Netzes getrennt und haben beide erneuert, gilt danach überall der neuere Schlüssel, und die
+Ausschlüsse beider Seiten gelten zusammen. Zu einem Zeitpunkt:
+
+- **aktiv** ist der neueste Schlüssel, dessen `from` erreicht ist. Mit ihm wählt der Knoten, gibt sich bekannt und sucht.
+- **angenommen** wird im Handshake jeder Schlüssel, den er hat, auch schon der kommende, und ein abgelöster
+  bis 90 Tage nach dem `from` des nächsten neueren. Danach scheitert er wie jeder falsche (4).
+
+Ein Schlüssel, den kein Zettel nennt, gilt nicht mehr, sobald es einen gibt.
+
+**Annehmen** in dieser Reihenfolge; der erste Fehler gilt:
+
+| Ergebnis | wenn |
+|---|---|
+| `invalid` | Form oder Signatur falsch |
+| `time` | `at` mehr als 5 min in der Zukunft (wie beim Adress-Record, 2) |
+| `signer` | der Signierende darf hier nicht erneuern |
+| `network` | der Knoten hat keinen der genannten Schlüssel: ein anderes Netz, auch wenn derselbe Root es verwaltet |
+| `key` | der neueste genannte Schlüssel ist nicht dabei |
+| `ok` | übernommen |
+| `known` | nichts Neues |
+
+Von den mitgeschickten Schlüsseln zählt nur, wessen `key-id` im Zettel steht. Einen Zettel, der nichts sagt, was
+neuere nicht auch sagen, lässt der Knoten weg; er behält höchstens 16.
+
+**Die Datei `renewals.key`** liegt neben `node.json` und ist nur für den Benutzer des Knotens lesbar, denn darin stehen
+die Schlüssel. Inhalt `[1, key-id des appKey aus den Einstellungen, Erneuerungen, Schlüssel]` (Anhang C), geschrieben über eine
+temporäre Datei und Umbenennen. Der `appKey` in den Einstellungen bleibt, wie er ist. Fehlt sie, gab es keine
+Erneuerung. Ist sie kaputt, startet der Knoten nicht: Sonst gäbe er sich wieder unter einem Schlüssel bekannt, den auch
+Ausgeschlossene haben. Hat jemand den `appKey` in den Einstellungen von Hand gegen einen getauscht, den keine
+Erneuerung nennt, ist das ein anderes Netz, und nichts in der Datei zählt.
 
 ## 3. Transport-Framing
 
@@ -3652,6 +3724,8 @@ bleibt die Prüfung nach diesem Abschnitt.
   Knoten schreibt sie alle 10 min und beim Beenden, wie die übrigen Dateien erst daneben und dann
   umbenannt, nur für seinen Benutzer lesbar. Ohne Kontakte gibt es keine Datei. Eine kaputte gilt als
   leer; der Knoten startet trotzdem. Man kann sie jederzeit löschen.
+- **Erneuerungen des `appKey`** (2.6, seit 0.154): Datei `renewals.key` neben `node.json`. Sie enthält Schlüssel und gehört
+  wie `app.key` nie in Git oder ein Image; der Name passt auf das Muster `*.key`, das `alligator new` dafür schon einträgt.
 - **Kontakte in Mainline** (2.5, seit 0.142): Datei `mainline.cache` neben `node.json`, nur mit `mainline`. Inhalt
   `mainline-cache` (Anhang C), sonst alles wie bei `dht.cache`: 64 Kontakte, 7 Tage, alle 10 min und beim Beenden.
 - **Audit-Log** (SOLL, 9.3): Unterordner `audit/` neben `node.json`. Pro Tag (UTC) eine
@@ -6523,6 +6597,11 @@ Noch offen:
   mit Bereich, seit 0.83 `invite`, seit 0.100 `mdns` und `connect`, seit 0.112 `peers`,
   seit 0.121 `dht`, seit 0.125 `relay.guests`, seit 0.126 die Grenzen der DHT, seit 0.142 `mainline`,
   seit 0.144 `appKeyFile` (235 Fälle für `node.json`, dazu 18 Inhalte der App-Key-Datei).
+- Erneuerung des `appKey` (`vectors/renewal.json`, erstellt, seit 0.154): 51 Zettel (12 gültig, 39 ungültig), 55 Schlüsselringe
+  mit 923 Schritten (annehmen, erneuern, noch einmal signieren, was wann gilt, wer ausgeschlossen ist, Inhalt von
+  `renewals.key`), darunter 36 zufällige, und 3 Mengen von Zetteln, die in jeder Reihenfolge dasselbe ergeben müssen. Die
+  Erwartungen berechnet ein eigenes Modell in Python (`vectors/renewal.py`). Zettel von Roots des Profils `pq` mit beiden
+  Signaturen: `vectors/renewal-pq.json` (17, davon 2 gültig).
 - Mainline-DHT (`vectors/mainline.json`, erstellt, seit 0.142): die Beispiele aus BEP 44 mit Ziel und Signatur,
   gültiges und ungültiges bencode, die 4 Anfragen und 41 Antworten (gültig, abgelehnt, keine), 6 Tagesschlüssel mit
   Ziel, 5 erzeugte Einträge (beide Profile, ohne Adresse, größte `seq`, 16 Adressen in der zweiten Größe) und 19 gelesene
@@ -6645,6 +6724,14 @@ revocation-payload     = [root: root-id, seq: uint, revocation-id: bstr .size 64
                           until: uint]                     ; 0 = für immer (8.8)
 ; deterministisch codiert, seq und bis ≤ 2^53−1, unprotected Header leer (8.8)
 ; pq: Widerruf als COSE_Sign mit zwei Signaturen (Ed25519, ML-DSA-65)
+
+; Erneuerung des appKey (2.6), seit 0.154: signiert wie ein Widerruf, external_aad "alligator/2 renew"; Zeiten in ms
+renewal-payload = [signer: root-id / peer-id, at: uint, keys: [1*16 renewal-key], marks: [*1000 renewal-mark]]
+renewal-key     = [key-id, seq: uint, from: uint]       ; der neueste zuerst
+renewal-mark    = [who: bstr .size 16, at: uint, out: bool]   ; aufsteigend nach who
+key-id          = bstr .size 16
+renewal-entry   = [note: bstr, token-result / null, root-pq-key: bstr .size 1952 / null]
+renewals-file   = [1, start: key-id, [*16 renewal-entry], [* appKey: tstr .size (1..256)]]   ; renewals.key (11.4)
 
 ticket-payload = [peer-id, [0*16 multiaddr], ? static-ek: kem-ek]   ; Text: "alg1" ‖ base32(cbor), deterministisch, ohne static-ek ≤ 1 KB (2)
 invite-payload = [[peer-id, [0*16 multiaddr]], code: bstr .size 16, expires: uint, flags: uint, ? net: tstr .size (1..256)]

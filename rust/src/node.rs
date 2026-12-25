@@ -217,6 +217,31 @@ pub fn write_atomic(file: &Path, data: &[u8]) -> std::io::Result<()> {
     std::fs::rename(&tmp, file)
 }
 
+/// Like [`write_atomic`] into an existing folder, readable only for the user, also while it is
+/// being written, and on the disk before it takes the place of the old one.
+pub(crate) fn write_private(file: &Path, data: &[u8]) -> std::io::Result<()> {
+    let mut tmp = file.as_os_str().to_owned();
+    tmp.push(".tmp");
+    let mut o = std::fs::OpenOptions::new();
+    o.write(true).create(true).truncate(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        o.mode(0o600);
+    }
+    let mut f = o.open(&tmp)?;
+    // one left over from before may be readable for others
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        f.set_permissions(std::fs::Permissions::from_mode(0o600))?;
+    }
+    std::io::Write::write_all(&mut f, data)?;
+    f.sync_all()?;
+    drop(f);
+    std::fs::rename(&tmp, file)
+}
+
 /// Builds a node from `node.json`. The seed is kept for the lifetime of the process
 /// (the handshake needs it `'static`). Known revocations from
 /// `revocations/` go into the authorizer before the first call.

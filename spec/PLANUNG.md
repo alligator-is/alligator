@@ -6070,8 +6070,8 @@ er fast nichts.
 
 | Nr. | Thema | Festlegung |
 |---|---|---|
-| GS7 | Zettel | Signiert `[signer, seq, key-id, prev, from, out, in]`: wer, wann, Hash des neuen Schlüssels, Hash des ersetzten, Zeitpunkt des Wechsels, Ausgeschlossene, wieder Zugelassene. Der Schlüssel selbst steht nie im Zettel, er reist daneben. |
-| GS8 | Ausgeschlossene | Nur als Hash mit dem neuen Schlüssel: Wer die Peer-ID nicht schon kennt, erfährt nicht, wer gegangen ist. |
+| GS7 | Zettel | Signiert `[signer, at, Schlüssel, Ausgeschlossene]`. Er nennt **alle** Schlüssel, die noch gelten, nur mit ihrem Hash, je mit Entstehung und Zeitpunkt des Wechsels, und alle Ausgeschlossenen des letzten Jahres. So genügt der neueste Zettel allein, auch wer mehrere verpasst hat, braucht keine Kette. Der Schlüssel selbst steht nie darin, er reist daneben. |
+| GS8 | Ausgeschlossene | Nur als Hash: Wer die Peer-ID nicht schon kennt, erfährt nicht, wer gegangen ist. Der Hash hängt nicht am neuen Schlüssel, sonst müsste jeder Zettel die Peer-IDs aller Ausgeschlossenen neu kennen. |
 | GS9 | Ring | Reine Funktion aus Startschlüssel, Zetteln und Zeit: Welcher Schlüssel gilt, welche öffnen noch den Handshake, wer ist ausgeschlossen. Die Reihenfolge, in der Zettel ankommen, ändert nichts. Gemeinsame Vektoren für alle drei Sprachen. |
 | GS10 | Datei | `renewals.key` neben `node.json`, `0600`. `app.key` bleibt, wie sie ist (sie ist oft nur lesbar). Der Name passt auf `*.key` in `.gitignore` und `.dockerignore` bestehender Projekte. |
 | GS11 | Handshake | Der `appKey` geht nur in den Hash, nicht in den Schlüssel: Nach einer DH-Operation prüft der Knoten jeden weiteren mit Hash und AEAD. Gemessen (i7-12700H): TS 8 µs statt 907 µs, Go 0,4 µs statt 64 µs. `flynn/noise` und `snow` geben den Zwischenstand nicht heraus; dort rechnet der Knoten `es` vorher selbst, das kostet bei gültigen Verbindungen eine DH-Operation mehr, bei falschen keine. Das einheitliche Scheitern bleibt. |
@@ -6084,7 +6084,7 @@ er fast nichts.
 
 | Schritt | Inhalt | Prüfung |
 |---|---|---|
-| GS.1 | Zettel, Ring und Datei als reine Funktionen (GS7 bis GS10), SPEC 2.6 | Vektoren in drei Sprachen; gefälscht, verändert, falscher Schlüssel, aus der Zukunft, jede Reihenfolge |
+| GS.1 ✅ | Zettel, Ring und Datei als reine Funktionen (GS7 bis GS10), SPEC 2.6 | Vektoren in drei Sprachen; gefälscht, verändert, falscher Schlüssel, aus der Zukunft, jede Reihenfolge |
 | GS.2 | Handshake mit mehreren Schlüsseln, Wählen, Einladungen, mDNS, pkarr (GS11, GS12, GS15, GS16) | Alt gegen neu vor, bei und nach dem Wechsel; nach 90 Tagen scheitert der alte wie jeder falsche |
 | GS.3 | Eigene DHT und Mainline (GS17) | Suchen vor, bei und nach dem Wechsel; wer nur den alten hat, findet nichts mehr |
 | GS.4 | Befehl: im Projekt erneuern und die Datei verteilen. Damit ist OF4 erledigt | Ein Projekt mit mehreren Services wechselt ohne Unterbrechung |
@@ -6094,6 +6094,19 @@ er fast nichts.
 | GS.8 | Geräte, die lange weg waren, in allen drei Sprachen miteinander; Anleitungen | `interop/`, jeder Befehl wirklich gelaufen |
 
 Vor der Beta gehört GS zur Prüfung von außen, wie Biscuit, Post-Quanten und Noise.
+
+Erledigt GS.1 (2026-12-25, SPEC 0.154): Zettel, Schlüsselring und `renewals.key` als reine Funktionen (`renewals.ts`,
+`renewals.go`, `renewals.rs`), SPEC 2.6. Kein Knoten benutzt sie schon, das kommt mit GS.2. Die Vektoren in
+`vectors/renewal.json` kommen aus einem eigenen Modell in Python (`renewal.py`), das keinen Code mit den Umsetzungen teilt: 51 Zettel
+(39 davon ungültig), 55 Ringe mit 923 Schritten und drei Gruppen von Zetteln in jeder Reihenfolge. Alle drei Sprachen stimmen damit
+überein. Dazu 17 Fälle mit Roots des Profils `pq` (`renewal-pq.json`).
+
+| Nr. | Befund | Lösung |
+|---|---|---|
+| GS18 | Eine Kette aus Zetteln („ersetzt Schlüssel X“) bricht, sobald ein Gerät ein Glied verpasst. | Jeder Zettel sagt den ganzen Stand (GS7). Verbunden ist er mit dem Netz, wenn der Knoten irgendeinen der genannten Schlüssel hat. |
+| GS19 | Läuft das Token des Signierenden ab, kann ein neues Gerät den Zettel nicht mehr prüfen. | Derselbe Stand lässt sich mit neuer Zeit noch einmal signieren, ohne neuen Schlüssel. |
+| GS20 | Tauscht jemand den `appKey` in `node.json` von Hand, gehört `renewals.key` zu einem anderen Netz. | Die Datei nennt den Schlüssel, für den sie gilt. Passt er nicht, zählt sie nicht. Eine kaputte Datei stoppt den Start, sonst gäbe sich der Knoten wieder unter dem alten Schlüssel bekannt. Darum liegt die neue Fassung ganz auf der Platte, bevor sie die alte ersetzt. |
+| GS21 | Token und ML-DSA-Schlüssel reisen neben dem Zettel. Braucht der Signierende sie nicht, prüft sie niemand: Wer einen echten Zettel weitergibt, könnte 1 MB Beliebiges anhängen, und jeder Knoten behielte es. | Was nicht dazugehört, macht den Zettel ungültig. Die Längen von Schlüssel und Signatur prüft der Knoten vor der Rechnung. |
 
 ### PW Port-Weiterleitung für fremde Programme (umgesetzt 2026-12-25, SPEC 0.153)
 

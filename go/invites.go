@@ -206,16 +206,27 @@ func SignRevocation(r *RootKey, seq uint64, revocationID []byte, until uint64) (
 	if err != nil {
 		return nil, err
 	}
+	return signRootCose(r, revokeAAD, payload)
+}
+
+// signCose1 signs payload as COSE_Sign1 with Ed25519 and the given external_aad.
+func signCose1(key ed25519.PrivateKey, aad, payload []byte) ([]byte, error) {
+	tbs, err := EncodeValue([]any{"Signature1", hdrEdDSA, aad, payload})
+	if err != nil {
+		return nil, err
+	}
+	return EncodeValue([]any{hdrEdDSA, map[any]any{}, payload, ed25519.Sign(key, tbs)})
+}
+
+// signRootCose signs payload with a root as a revocation is signed (8.8), with the given
+// external_aad.
+func signRootCose(r *RootKey, aad, payload []byte) ([]byte, error) {
 	key := ed25519.NewKeyFromSeed(r.Seed)
 	if r.sk == nil {
-		tbs, err := EncodeValue([]any{"Signature1", hdrEdDSA, revokeAAD, payload})
-		if err != nil {
-			return nil, err
-		}
-		return EncodeValue([]any{hdrEdDSA, map[any]any{}, payload, ed25519.Sign(key, tbs)})
+		return signCose1(key, aad, payload)
 	}
 	tbs := func(prot []byte) ([]byte, error) {
-		return EncodeValue([]any{"Signature", []byte{}, prot, revokeAAD, payload})
+		return EncodeValue([]any{"Signature", []byte{}, prot, aad, payload})
 	}
 	tbsEd, err := tbs(hdrEdDSA)
 	if err != nil {

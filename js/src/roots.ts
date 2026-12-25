@@ -321,20 +321,67 @@ function revocationPayload(r: Revocation): Uint8Array {
  * `COSE_Sign` with two signatures (Ed25519 and ML-DSA-65); `external_aad = "alligator/2 revoke"`.
  */
 export function signRevocation(root: Root, seq: number, revocationId: Uint8Array, until: number, opts: { deterministic?: boolean } = {}): Uint8Array {
-	const payload = revocationPayload({ rootId: root.rootId, seq, revocationId, until });
-	if (!root.mldsa) {
-		const prot = header(ALG_EDDSA);
-		const sig = ed25519.sign(encodeValue(["Signature1", prot, REVOKE_AAD, payload]), root.seed);
-		return encodeValue([prot, new Map(), payload, sig]);
-	}
+	return signRootCose(root, REVOKE_AAD, revocationPayload({ rootId: root.rootId, seq, revocationId, until }), opts);
+}
+
+/** Signs `payload` as `COSE_Sign1` with an Ed25519 seed and the given `external_aad`. */
+export function signCose1(seed: Uint8Array, aad: Uint8Array, payload: Uint8Array): Uint8Array {
+	const prot = header(ALG_EDDSA);
+	return encodeValue([prot, new Map(), payload, ed25519.sign(encodeValue(["Signature1", prot, aad, payload]), seed)]);
+}
+
+/** Signs `payload` with a root as a revocation is signed (8.8), with the given `external_aad`. */
+export function signRootCose(root: Root, aad: Uint8Array, payload: Uint8Array, opts: { deterministic?: boolean } = {}): Uint8Array {
+	if (!root.mldsa) return signCose1(root.seed, aad, payload);
 	const body = new Uint8Array();
-	const tbs = (prot: Uint8Array) => encodeValue(["Signature", body, prot, REVOKE_AAD, payload]);
+	const tbs = (prot: Uint8Array) => encodeValue(["Signature", body, prot, aad, payload]);
 	const pEd = header(ALG_EDDSA);
 	const pPq = header(ALG_MLDSA65);
 	const sigEd = ed25519.sign(tbs(pEd), root.seed);
 	// deterministic only for vectors; otherwise with randomness (hedged, FIPS 204)
 	const sigPq = ml_dsa65.sign(tbs(pPq), root.mldsa.secretKey, opts.deterministic ? { extraEntropy: false } : {});
 	return encodeValue([body, new Map(), payload, [[pEd, new Map(), sigEd], [pPq, new Map(), sigPq]]]);
+}
+
+const isEmptyMap = (x: Value | undefined) => (x instanceof Map ? x.size === 0 : typeof x === "object" && x !== null && !Array.isArray(x) && !(x instanceof Uint8Array) && Object.keys(x).length === 0);
+
+/** The COSE array `[protected, {}, payload, signatures]`, otherwise `undefined`. */
+function coseParts(entry: Uint8Array): { prot: Value; payload: Uint8Array; sigs: Value } | undefined {
+	let v: Value;
+	try {
+		v = decodeValue(entry);
+	} catch {
+		return undefined;
+	}
+	if (!Array.isArray(v) || v.length !== 4 || !isEmptyMap(v[1]) || !(v[2] instanceof Uint8Array)) return undefined;
+	return { prot: v[0]!, payload: v[2], sigs: v[3]! };
+}
+
+/** Checks a `COSE_Sign1` with an Ed25519 key, strictly as in 8.8; returns the payload, otherwise `undefined`. */
+export function verifyCose1(entry: Uint8Array, ed: Uint8Array, aad: Uint8Array): Uint8Array | undefined {
+	const c = coseParts(entry);
+	if (!c || !(c.prot instanceof Uint8Array) || !equalBytes(c.prot, header(ALG_EDDSA)) || !(c.sigs instanceof Uint8Array)) return undefined;
+	return verifyEd25519(c.sigs, encodeValue(["Signature1", c.prot, aad, c.payload]), ed) ? c.payload : undefined;
+}
+
+/**
+ * Checks what a root signed as a revocation is signed (8.8), with the given `external_aad`; in
+ * profile `pq` with the root's ML-DSA key. Returns the payload, otherwise `undefined`.
+ */
+export function verifyRootCose(entry: Uint8Array, rootId: Uint8Array, aad: Uint8Array, rootPqKey?: Uint8Array): Uint8Array | undefined {
+	const ed = rootIdEd25519(rootId);
+	if (rootIdProfile(rootId) === "classic") return verifyCose1(entry, ed, aad);
+	const c = coseParts(entry);
+	if (!c || rootPqKey?.length !== MLDSA_PUBLIC_SIZE || !equalBytes(blake2s(rootPqKey), rootId.subarray(36))) return undefined;
+	const { prot: body, payload, sigs } = c;
+	if (!(body instanceof Uint8Array) || body.length !== 0 || !Array.isArray(sigs) || sigs.length !== 2) return undefined;
+	const tbs = (prot: Uint8Array) => encodeValue(["Signature", body, prot, aad, payload]);
+	const sig = (s: Value | undefined, alg: number) => (Array.isArray(s) && s.length === 3 && s[0] instanceof Uint8Array && equalBytes(s[0], header(alg)) && isEmptyMap(s[1]) && s[2] instanceof Uint8Array ? s : undefined);
+	const sEd = sig(sigs[0], ALG_EDDSA);
+	const sPq = sig(sigs[1], ALG_MLDSA65);
+	if (!sEd || !sPq || (sPq[2] as Uint8Array).length !== SEAL_SIZE) return undefined;
+	const ok = verifyEd25519(sEd[2] as Uint8Array, tbs(sEd[0] as Uint8Array), ed) && ml_dsa65.verify(sPq[2] as Uint8Array, tbs(sPq[0] as Uint8Array), rootPqKey);
+	return ok ? payload : undefined;
 }
 
 /**
@@ -344,35 +391,8 @@ export function signRevocation(root: Root, seq: number, revocationId: Uint8Array
  * `[root-id, seq: uint, revocation-id (64 bytes), until: uint]`.
  */
 export function verifyRevocation(entry: Uint8Array, rootId: Uint8Array, rootPqKey?: Uint8Array): Revocation {
-	const bad = () => alligatorError("revocation", "invalid revocation");
-	let v: Value;
-	try {
-		v = decodeValue(entry);
-	} catch {
-		throw bad();
-	}
-	const emptyMap = (x: Value | undefined) => (x instanceof Map ? x.size === 0 : typeof x === "object" && x !== null && !Array.isArray(x) && !(x instanceof Uint8Array) && Object.keys(x).length === 0);
-	if (!Array.isArray(v) || v.length !== 4 || !emptyMap(v[1]) || !(v[2] instanceof Uint8Array)) throw bad();
-	const payload = v[2];
-	const r = parseRevocationPayload(payload);
-	if (!r || !equalBytes(r.rootId, rootId)) throw bad();
-	const ed = rootIdEd25519(rootId);
-	if (rootIdProfile(rootId) === "classic") {
-		const [prot, , , sig] = v;
-		if (!(prot instanceof Uint8Array) || !equalBytes(prot, header(ALG_EDDSA)) || !(sig instanceof Uint8Array)) throw bad();
-		if (!verifyEd25519(sig, encodeValue(["Signature1", prot, REVOKE_AAD, payload]), ed)) throw bad();
-	} else {
-		const [body, , , sigs] = v;
-		if (!rootPqKey || !equalBytes(blake2s(rootPqKey), rootId.subarray(36))) throw bad();
-		if (!(body instanceof Uint8Array) || body.length !== 0 || !Array.isArray(sigs) || sigs.length !== 2) throw bad();
-		const tbs = (prot: Uint8Array) => encodeValue(["Signature", body, prot, REVOKE_AAD, payload]);
-		const sig = (s: Value | undefined, alg: number) => (Array.isArray(s) && s.length === 3 && s[0] instanceof Uint8Array && equalBytes(s[0], header(alg)) && emptyMap(s[1]) && s[2] instanceof Uint8Array ? s : undefined);
-		const sEd = sig(sigs[0], ALG_EDDSA);
-		const sPq = sig(sigs[1], ALG_MLDSA65);
-		const okEd = !!sEd && verifyEd25519(sEd[2] as Uint8Array, tbs(sEd[0] as Uint8Array), ed);
-		const okPq = !!sPq && ml_dsa65.verify(sPq[2] as Uint8Array, tbs(sPq[0] as Uint8Array), rootPqKey);
-		if (!okEd || !okPq) throw bad();
-	}
+	const r = revocationEntryPayload(entry);
+	if (!r || !equalBytes(r.rootId, rootId) || !verifyRootCose(entry, rootId, REVOKE_AAD, rootPqKey)) throw alligatorError("revocation", "invalid revocation");
 	return r;
 }
 

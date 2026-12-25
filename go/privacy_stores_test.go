@@ -259,6 +259,7 @@ var knownStores = map[string]string{
 	"file invite_records": "invites/<id>: invites",
 	"file invites":        "invites/root.seed: the node itself",
 	"file node":           "held/: the own tokens; <ref>.from: from",
+	"file renewals":       "renewals.key: renewals",
 	"file revocations":    "revocations/: revocations; roots/<id>.pq: keys of roots",
 
 	"access.index": "tokens", "access.mem": "tokens",
@@ -317,6 +318,7 @@ var knownStores = map[string]string{
 	"punch.calls":            "times of calls per peer, for a limit of 1 min",
 	"punch.pending":          "a running hole punching, at most 10 s",
 	"relay.reservations":     storeConn,
+	"renewals.Keys":          "the keys of the network",
 	"revocations.roots":      "revocations",
 	"rpc.unknownRoots":       storeConn,
 	"rpc.own":                "the own tokens",

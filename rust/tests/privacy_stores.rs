@@ -489,6 +489,7 @@ const STORES: &[(&str, &str)] = &[
         "log of revocations next to a root key, not in the folder of a node",
     ),
     ("file node", "held/: the own tokens; <ref>.from: from"),
+    ("file renewals", "renewals.key: renewals"),
     (
         "file revocations",
         "revocations/: revocations; roots/<id>.pq: keys of roots",
@@ -601,6 +602,7 @@ const STORES: &[(&str, &str)] = &[
     ("punch.Waiters", "a running hole punching, at most 10 s"),
     ("punch_wait.PunchWaits", "attempts"),
     ("relay.reservations", CONN),
+    ("renewals.keys", "the keys of the network"),
     ("revocations.roots", "revocations"),
     ("rpc.unknown_roots", CONN),
     ("rpc.own", "the own tokens"),
@@ -655,6 +657,7 @@ fn a_new_store_belongs_into_both_methods() {
         "File::create(",
         "OpenOptions::new(",
         "write_atomic(",
+        "write_private(",
     ];
     let src = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
     let mut found = BTreeSet::new();
