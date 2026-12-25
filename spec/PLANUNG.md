@@ -6648,6 +6648,16 @@ Entscheid des Nutzers: ein Repository (Monorepo), daraus mehrere Pakete. Bis der
     - Noise: die eigene Umsetzung in TypeScript, dazu der Zugriff auf die Split-Schlüssel in Rust (`snow`, `risky-raw-split`).
     - Vorschlag, noch nicht entschieden: auch die verdeckten Schlüssel der DHT (4d.0), weil das ebenfalls eigener Kryptocode ist.
     - Entschieden 2026-12-24 vom Nutzer: Eine Alpha darf vorher erscheinen (PUB2). Die Bedingung gilt ab der Beta. Für Prüfer gibt es die Seite `spec/REVIEW.md` (Englisch): was geschützt ist und was nicht, wo man zuerst liest, zehn Fragen.
+    - **Frage an die Prüfer, `Noise_XK` statt `IK`** (vom Nutzer angenommen 2026-12-26; nichts wird vorher gebaut): Mit IK steht die Peer-ID des
+      Anrufers in Nachricht 1, geschützt nur durch den festen X25519-Schlüssel des Angerufenen (L14). Wer den später bekommt oder X25519
+      bricht, liest aus Aufzeichnungen, wer angerufen hat, nicht den Inhalt.
+      - XK: Der Anrufer nennt sich erst in der dritten Nachricht, mit Forward Secrecy. Der Angerufene bleibt wie bei IK verborgen (anders als bei XX).
+        Der erste Aufruf kann mit der dritten Nachricht mitgehen, kostet also keinen weiteren Umlauf. SHS aus 1.x schützt gleich gut, braucht
+        aber 2 Umläufe und kennt keinen Schutz vor Quantencomputern.
+      - Preis: Der Angerufene kennt den Anrufer erst nach der dritten Nachricht und hält so lange halb offene Verbindungen von Unbekannten; der Teil
+        mit ML-KEM (4.1) und HELLO_I müssten neu entworfen werden; alte und neue Knoten verstünden sich nicht. Darum vor `2.0.0` entscheiden.
+      - `IKpsk2` (WireGuard) hilft hier nicht: Der gemeinsame Schlüssel käme erst mit Nachricht 2 dazu. In `pq` fließt der `appKey` über `h` ohnehin
+        schon in die Schlüssel ein.
     - Offen: wer prüft, Kosten und Termin.
   - Abläufe für Prüfen und Veröffentlichen über GitHub Actions (CI1); mit Trusted Publishing braucht es für npm und crates.io kein Token auf dem Rechner.
 
