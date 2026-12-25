@@ -14,7 +14,7 @@ use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
 static ROOT: [u8; 32] = [7; 32];
@@ -306,6 +306,60 @@ async fn race_with_supply_late_source_joins_relay_waits() {
         race_found(&peer_of(9), o).await,
         Err(ConnectError::NoAddress)
     ));
+}
+
+/// A record with quic-v1 counts, but such an address is no attempt and holds up no relay.
+#[tokio::test]
+async fn quic_addresses_are_skipped() {
+    let id = create_identity(&[9; 32], Profile::Classic).unwrap();
+    let quic = [
+        ma("/ip4/203.0.113.1/udp/1/quic-v1"),
+        relay_of("/ip4/198.51.100.1/udp/1/quic-v1", 21),
+    ];
+    let race = async |addrs: &[Vec<u8>]| {
+        let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap();
+        let rec = create_address_record(&id, addrs, 3600, now.as_millis() as u64, false).unwrap();
+        let found = parse_address_record(&rec).unwrap().addrs;
+        assert_eq!(found, addrs);
+        let started: Arc<Mutex<Vec<String>>> = Arc::default();
+        let list = started.clone();
+        let o = FindOptions {
+            hints: vec![],
+            sources: vec![Box::new(move |_: &PeerId, _: MoreAddrs| {
+                let found = found.clone();
+                Box::pin(async move { found }) as SourceFuture
+            })],
+            attempt: move |a: Vec<u8>| {
+                list.lock().unwrap().push(multiaddr_text(&a).unwrap());
+                async { Ok("fake") }
+            },
+            open_relay: None,
+            delay: None,
+            relay_delay: None,
+            on_start: None,
+            late: None,
+        };
+        let r = race_found(&id.peer_id, o).await;
+        let started = started.lock().unwrap().clone();
+        (r, started)
+    };
+    let tcp = ma("/ip4/203.0.113.1/tcp/1");
+    for want in [tcp, relay_of("/ip4/198.51.100.1/tcp/1", 22)] {
+        let t0 = std::time::Instant::now();
+        let (r, started) = race(&[quic[0].clone(), quic[1].clone(), want.clone()]).await;
+        assert_eq!(r.unwrap(), "fake");
+        assert_eq!(started, texts(&[want]));
+        let d = t0.elapsed();
+        assert!(d < Duration::from_millis(200), "waited {d:?} for nothing");
+    }
+    let (r, started) = race(&quic).await;
+    match r {
+        Err(ConnectError::Dial(e)) => {
+            assert_eq!(e.to_string(), "invalid multiaddr: not dialable");
+        }
+        _ => panic!("not skipped"),
+    }
+    assert!(started.is_empty(), "{started:?}");
 }
 
 /// The DHT gives the record before the peer moved first; the later one joins the race (KU10).

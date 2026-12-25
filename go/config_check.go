@@ -323,6 +323,10 @@ func CheckNodeConfig(raw any) (*NodeConfigFile, []ConfigIssue) {
 				add(path, "format", "not a valid multiaddr: "+s)
 				return "", false
 			}
+			if isQUICAddr(b) {
+				add(path, "format", "this node cannot be reached over quic-v1: "+s)
+				return "", false
+			}
 			if seenMa[string(b)] {
 				add(path, "duplicate", "address appears twice in the list")
 				return "", false

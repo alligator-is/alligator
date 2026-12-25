@@ -44,7 +44,7 @@ use crate::lookup::{
 use crate::mdns::{MdnsFindOptions, NetKeys, find_mdns, net_key};
 use crate::multiaddr::{
     DialError, DialOptions, HAPPY_EYEBALLS_DELAY, MA_DNS6, MA_IP6, RelayFn, dial_attempt,
-    multiaddr_components, relay_base,
+    dial_target, multiaddr_components, relay_base,
 };
 use crate::node_keys::{active_key, search_keys};
 use crate::pkarr_relay::find_pkarr;
@@ -149,6 +149,27 @@ pub fn create_dial_queue(open_relay: Option<OpenRelay>) -> DialQueue {
     }
 }
 
+/// `queue_add` without what cannot be dialed: it is skipped (SPEC 2), so it is no attempt and holds up
+/// no relay. Whether there was an address at all; why the first one was skipped goes into `last_err`.
+fn add_dialable(
+    q: &mut DialQueue,
+    addrs: &[Vec<u8>],
+    hint: bool,
+    last_err: &mut Option<DialError>,
+) -> bool {
+    let (mut fit, mut skipped) = (Vec::new(), false);
+    for a in addrs {
+        match dial_target(a) {
+            Ok(_) => fit.push(a.clone()),
+            Err(e) => {
+                skipped = true;
+                last_err.get_or_insert(DialError::Multiaddr(e));
+            }
+        }
+    }
+    queue_add(q, &fit, hint) > 0 || skipped
+}
+
 /// Adds addresses (hints in their order); duplicates fall away. Returns how many were new.
 pub fn queue_add(q: &mut DialQueue, addrs: &[Vec<u8>], hint: bool) -> usize {
     let mut n = 0;
@@ -234,7 +255,8 @@ where
     let delay = o.delay.unwrap_or(HAPPY_EYEBALLS_DELAY);
     let relay_delay = o.relay_delay.unwrap_or(RELAY_AFTER_DIRECT);
     let mut q = create_dial_queue(o.open_relay.clone());
-    let mut found = queue_add(&mut q, &o.hints, true) > 0;
+    let mut last_err: Option<DialError> = None;
+    let mut found = add_dialable(&mut q, &o.hints, true, &mut last_err);
     let (tx, mut supply) = tokio::sync::mpsc::unbounded_channel();
     let more: MoreAddrs = Arc::new(move |addrs| {
         let _ = tx.send(addrs);
@@ -244,7 +266,6 @@ where
     let mut running: Vec<(Pin<Box<F>>, bool)> = Vec::new();
     let mut last_start: Option<Instant> = None;
     let mut first_direct: Option<Instant> = None;
-    let mut last_err: Option<DialError> = None;
     let mut timer = Box::pin(tokio::time::sleep(Duration::ZERO));
     std::future::poll_fn(|cx| {
         loop {
@@ -253,18 +274,14 @@ where
                 match sources[i].as_mut().poll(cx) {
                     Poll::Ready(addrs) => {
                         drop(sources.swap_remove(i));
-                        if queue_add(&mut q, &addrs, false) > 0 {
-                            found = true;
-                        }
+                        found |= add_dialable(&mut q, &addrs, false, &mut last_err);
                     }
                     Poll::Pending => i += 1,
                 }
             }
             // after the sources: what one passed on before its end is here
             while let Poll::Ready(Some(addrs)) = supply.poll_recv(cx) {
-                if queue_add(&mut q, &addrs, false) > 0 {
-                    found = true;
-                }
+                found |= add_dialable(&mut q, &addrs, false, &mut last_err);
             }
             let mut i = 0;
             while i < running.len() {

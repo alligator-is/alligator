@@ -1,6 +1,7 @@
 //! Multiaddr (SPEC 2): binary a sequence of (varint code, value), in text `/name/value/…`.
-//! Only the subset from Phase 4, the relay address (SPEC 12.3), WebSocket (SPEC 3.1) and the start
-//! contacts of the own DHT; without a third-party crate.
+//! Only the subset from Phase 4, the relay address (SPEC 12.3), WebSocket (SPEC 3.1), the start
+//! contacts of the own DHT and `/udp/<port>/quic-v1`, which is read but not dialed; without a
+//! third-party crate.
 
 use crate::access::token_refs_of;
 use crate::authorizer::TokenBundle;
@@ -41,11 +42,15 @@ pub const MA_TLS: u64 = 0x01c0;
 pub const MA_WS: u64 = 0x01dd;
 /// Multiaddr code `http-path`: path of the WebSocket URL; only directly after `ws`.
 pub const MA_HTTP_PATH: u64 = 0x01e1;
-/// Multiaddr code `udp`: UDP port, 2 bytes big endian; so far only for start contacts of the DHT.
+/// Multiaddr code `udp`: UDP port, 2 bytes big endian; for start contacts of the DHT and before
+/// `quic-v1`.
 pub const MA_UDP: u64 = 0x0111;
 /// Multiaddr code `alg-dht`: peer ID of the start contact whose address comes before it; only
 /// directly after `udp`; from the private-use range.
 pub const MA_ALG_DHT: u64 = 0x30_0004;
+/// Multiaddr code `quic-v1`: no value; only directly after `udp`. Such an address is valid but not
+/// dialed here (SPEC 2).
+pub const MA_QUIC_V1: u64 = 0x01cd;
 
 /// Largest allowed binary multiaddr in bytes.
 pub const MAX_MULTIADDR_LEN: usize = 512;
@@ -85,6 +90,7 @@ const PROTOS: &[(u64, &str, Option<usize>)] = &[
     (MA_HTTP_PATH, "http-path", None),
     (MA_UDP, "udp", Some(2)),
     (MA_ALG_DHT, "alg-dht", None),
+    (MA_QUIC_V1, "quic-v1", Some(0)),
 ];
 
 fn by_code(c: u64) -> Option<(u64, &'static str, Option<usize>)> {
@@ -167,18 +173,29 @@ pub fn multiaddr_components(b: &[u8]) -> Result<Vec<MaComponent<'_>>, MultiaddrE
 }
 
 /// Checks an address under which a peer names itself, in records, tickets and invitations: a
-/// multiaddr without `udp` and `alg-dht`, which only name start contacts of the DHT.
+/// multiaddr without `alg-dht` and with `udp` only directly before `quic-v1`; the others only name
+/// start contacts of the DHT.
 pub fn check_peer_addr(b: &[u8]) -> Result<(), MultiaddrError> {
     let cs = multiaddr_components(b)?;
-    if cs.iter().any(|c| matches!(c.code, MA_UDP | MA_ALG_DHT)) {
+    let quic = |i: usize| cs.get(i + 1).is_some_and(|c| c.code == MA_QUIC_V1);
+    let wrong =
+        |(i, c): (usize, &MaComponent<'_>)| c.code == MA_ALG_DHT || (c.code == MA_UDP && !quic(i));
+    if cs.iter().enumerate().any(wrong) {
         return err("udp and alg-dht are not addresses of a peer");
     }
     Ok(())
 }
 
+/// Whether a multiaddr names `quic-v1`: valid for others (SPEC 2), but this library cannot listen
+/// there.
+pub(crate) fn is_quic_addr(b: &[u8]) -> bool {
+    multiaddr_components(b).is_ok_and(|cs| cs.iter().any(|c| c.code == MA_QUIC_V1))
+}
+
 /// `tls` only directly after `tcp` and before `ws`, `ws` only directly after `tcp` or `tls`,
 /// `http-path` only directly after `ws`, each at most once; `alg-dht` only directly after `udp`
-/// and at the end (SPEC 2).
+/// and at the end; `quic-v1` only directly after `udp`, and after it at most one `alg-relay`
+/// (SPEC 2).
 fn check_order(before: &[MaComponent<'_>], code: u64, name: &str) -> Result<(), MultiaddrError> {
     let prev = before.last().map(|c| c.code);
     if prev == Some(MA_TLS) && code != MA_WS {
@@ -190,13 +207,19 @@ fn check_order(before: &[MaComponent<'_>], code: u64, name: &str) -> Result<(), 
     if matches!(code, MA_TLS | MA_WS | MA_HTTP_PATH) && before.iter().any(|c| c.code == code) {
         return err(format!("{name} twice"));
     }
+    let quic = before.iter().any(|c| c.code == MA_QUIC_V1);
+    if quic && !(prev == Some(MA_QUIC_V1) && code == MA_ALG_RELAY) {
+        return err("after quic-v1 only alg-relay");
+    }
     match code {
         MA_TLS if prev != Some(MA_TCP) => err("tls only directly after tcp"),
         MA_WS if prev != Some(MA_TCP) && prev != Some(MA_TLS) => {
             err("ws only directly after tcp or tls")
         }
         MA_HTTP_PATH if prev != Some(MA_WS) => err("http-path only directly after ws"),
-        MA_ALG_DHT if prev != Some(MA_UDP) => err("alg-dht only directly after udp"),
+        MA_ALG_DHT | MA_QUIC_V1 if prev != Some(MA_UDP) => {
+            err(format!("{name} only directly after udp"))
+        }
         _ => Ok(()),
     }
 }
@@ -273,7 +296,7 @@ pub fn multiaddr_text(b: &[u8]) -> Result<String, MultiaddrError> {
                 s.push('/');
                 s.push_str(&peer_id_text(&PeerId(c.value.to_vec())));
             }
-            MA_TLS | MA_WS => {} // no value
+            MA_TLS | MA_WS | MA_QUIC_V1 => {} // no value
             MA_HTTP_PATH => {
                 s.push('/');
                 s.push_str(

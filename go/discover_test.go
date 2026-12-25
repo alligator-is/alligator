@@ -193,6 +193,43 @@ func TestRaceWithSupply(t *testing.T) {
 	}
 }
 
+// A record with quic-v1 counts, but such an address is no attempt and holds up no relay.
+func TestRaceSkipsQUIC(t *testing.T) {
+	id := mustIdentity(t, seedOf(9))
+	quic := [][]byte{mustMA(t, "/ip4/203.0.113.1/udp/1/quic-v1"), relayAddrOf(t, "/ip4/198.51.100.1/udp/1/quic-v1", 21)}
+	fake := &SecureConn{}
+	race := func(addrs [][]byte) (started []string, sc *SecureConn, err error) {
+		b, err := CreateAddressRecord(id, addrs, 3600, nowMs(), false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		rec, err := ParseAddressRecord(b)
+		if err != nil || len(rec.Addrs) != len(addrs) {
+			t.Fatal(rec.Addrs, err)
+		}
+		sc, err = RaceFound(context.Background(), id.PeerID, FindOptions{
+			Sources: []AddrSource{func(context.Context, PeerID, func([][]byte)) [][]byte { return rec.Addrs }},
+			OnStart: func(a []byte) { started = append(started, addrTexts(t, [][]byte{a})[0]) },
+			Attempt: func(context.Context, []byte) (*SecureConn, error) { return fake, nil },
+		})
+		return started, sc, err
+	}
+	for _, want := range [][]byte{mustMA(t, "/ip4/203.0.113.1/tcp/1"), relayAddrOf(t, "/ip4/198.51.100.1/tcp/1", 22)} {
+		t0 := time.Now()
+		started, sc, err := race(append(slices.Clone(quic), want))
+		if err != nil || sc != fake || !slices.Equal(started, addrTexts(t, [][]byte{want})) {
+			t.Fatal(started, err)
+		}
+		if d := time.Since(t0); d > 200*time.Millisecond {
+			t.Fatalf("waited %v for an address that nobody dials", d)
+		}
+	}
+	started, _, err := race(quic)
+	if !errors.Is(err, ErrMultiaddr) || !strings.Contains(err.Error(), "not dialable") || len(started) != 0 {
+		t.Fatal(started, err)
+	}
+}
+
 // The DHT gives the record before the peer moved first; the later one joins the race (KU10).
 func TestRaceLaterDHTRecordJoins(t *testing.T) {
 	id, err := NewIdentity(seedOf(9), ProfileClassic)

@@ -53,6 +53,11 @@ fn vector_cases() {
             format!("{net} {}", w.url)
         });
         assert_eq!(ws.as_deref(), x["ws"].as_str(), "{t}");
+        assert_eq!(
+            Some(check_peer_addr(&b).is_ok()),
+            x["peer"].as_bool(),
+            "{t}"
+        );
     }
     for x in v["aliases"].as_array().unwrap() {
         let t = x["text"].as_str().unwrap();
@@ -156,8 +161,18 @@ async fn happy_eyeballs() {
     // Not dialable and closed immediately: the next attempt starts at once.
     let t0 = Instant::now();
     let tcp1 = parse_multiaddr("/tcp/1").unwrap();
+    let port = node.rsplit_once(':').unwrap().1;
+    let quic = format!("/ip4/127.0.0.1/udp/{port}/quic-v1");
+    let relay = format!("{quic}/alg-relay/{}", peer_id_text(server));
+    let quic = [quic, relay].map(|s| parse_multiaddr(&s).unwrap());
     connect_addrs_with_delay(
-        &[tcp1, ma(&refused), ma(&node)],
+        &[
+            tcp1,
+            quic[0].clone(),
+            quic[1].clone(),
+            ma(&refused),
+            ma(&node),
+        ],
         &client,
         &hello,
         Duration::from_secs(2),
@@ -184,6 +199,12 @@ async fn happy_eyeballs() {
         connect_addrs(&[only_ip], &client, &hello).await,
         Err(DialError::Multiaddr(_))
     ));
+    for a in quic {
+        match connect_addrs(&[a], &client, &hello).await {
+            Err(DialError::Multiaddr(e)) => assert_eq!(e.0, "not dialable"),
+            _ => panic!("not skipped"),
+        }
+    }
     assert!(matches!(
         connect_addrs(&[], &client, &hello).await,
         Err(DialError::Multiaddr(_))

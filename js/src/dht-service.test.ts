@@ -168,6 +168,22 @@ test("no answer to foreign, old, repeated and broken packets", async (t) => {
 	await until("still answers", () => w.got.length === 2);
 });
 
+test("what is sent begins with two bits 0; whoever receives accepts any nonce", async (t) => {
+	const s = await start(t, 1, { limits: { requestsPerIp: 1000 } });
+	const w = await wire(t);
+	for (let i = 0; i < 64; i++) void dhtAsk(s, { ip: LOOP, port: w.port }, { kind: "ping" }).catch(() => {});
+	await until("64 requests", () => w.got.length === 64);
+	const message = () => encodeDhtRequest({ txid: random(8), t: Math.floor(Date.now() / 1000), query: { kind: "ping" }, sender: null });
+	for (let i = 0; i < 64; i++) {
+		const nonce = random(12);
+		nonce[0]! |= [0x40, 0x80, 0xc0][i % 3]!;
+		w.socket.send(sealDhtPacket(dhtPacketKey(kNet), message(), nonce), s.port, "127.0.0.1");
+	}
+	await until("64 answers", () => w.got.length === 128);
+	assert.deepEqual(w.got.filter((p) => p[0]! > 0x3f).length, 0);
+	assert.ok(new Set(w.got.map((p) => toHex(p.subarray(0, 12)))).size === 128, "the rest stays random");
+});
+
 test("an answer has at most three times the size of its request", async (t) => {
 	const s = await start(t, 1);
 	const w = await wire(t);

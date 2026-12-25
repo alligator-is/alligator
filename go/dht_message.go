@@ -429,8 +429,16 @@ func DHTPacketSize(message []byte) int {
 
 const dhtPacketHead = chacha20poly1305.NonceSize + chacha20poly1305.Overhead
 
+// dhtPacketNonce is the nonce of a packet that is sent: 12 random bytes, the two highest bits 0, so
+// that other protocols can share the UDP port (SPEC 2.1). Whoever receives accepts any nonce.
+func dhtPacketNonce() []byte {
+	nonce := dhtRandom(chacha20poly1305.NonceSize)
+	nonce[0] &= 0x3f
+	return nonce
+}
+
 // SealDHTPacket makes the packet: nonce ‖ ChaCha20-Poly1305(k_dht, nonce, uint16be(n) ‖ message ‖
-// zero bytes, "alligator/2 dht"), padded to the size of its type. nonce: 12 random bytes.
+// zero bytes, "alligator/2 dht"), padded to the size of its type. nonce: see dhtPacketNonce.
 func SealDHTPacket(kDHT, message, nonce []byte) ([]byte, error) {
 	size := DHTPacketSize(message)
 	if size == 0 || len(message) > size-dhtPacketHead-2 || len(nonce) != chacha20poly1305.NonceSize {

@@ -20,6 +20,7 @@ package alligator
 
 import (
 	"context"
+	"slices"
 	"sync"
 	"time"
 )
@@ -203,7 +204,25 @@ func RaceFound(ctx context.Context, peer PeerID, o FindOptions) (*SecureConn, er
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel() // cancels running relay attempts and sources
 	q := NewDialQueue(o.OpenRelay)
-	found := QueueAdd(q, o.Hints, true) > 0
+	var lastErr error
+	found := false
+	add := func(addrs [][]byte, hint bool) {
+		// what cannot be dialed is skipped (SPEC 2): it is no attempt and holds up no relay
+		fit := slices.DeleteFunc(slices.Clone(addrs), func(a []byte) bool {
+			fault := dialFault(a)
+			if fault != nil {
+				found = true
+				if lastErr == nil {
+					lastErr = fault
+				}
+			}
+			return fault != nil
+		})
+		if QueueAdd(q, fit, hint) > 0 {
+			found = true
+		}
+	}
+	add(o.Hints, true)
 	pending := len(o.Sources)
 	type supplied struct {
 		addrs [][]byte
@@ -245,7 +264,6 @@ func RaceFound(ctx context.Context, peer PeerID, o FindOptions) (*SecureConn, er
 		}(running)
 	}
 	var lastStart, firstDirect time.Time
-	var lastErr error
 	for {
 		var wait *time.Timer
 		for wait == nil {
@@ -310,8 +328,8 @@ func RaceFound(ctx context.Context, peer PeerID, o FindOptions) (*SecureConn, er
 			if s.last {
 				pending--
 			}
-			if ctx.Err() == nil && QueueAdd(q, s.addrs, false) > 0 {
-				found = true
+			if ctx.Err() == nil {
+				add(s.addrs, false)
 			}
 		case <-tick:
 		case <-ctx.Done():

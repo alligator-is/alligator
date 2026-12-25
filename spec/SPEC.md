@@ -1,4 +1,4 @@
-# Alligator v2 – Protokoll-Spezifikation (Entwurf 0.156)
+# Alligator v2 – Protokoll-Spezifikation (Entwurf 0.157)
 
 Ziel: verschlüsseltes Peer-to-Peer-RPC mit **minimalem Traffic**, nativ implementierbar in
 Rust, Go und JS/TS ohne FFI. Nachfolger von Alligator 1.x (secret-handshake +
@@ -163,6 +163,7 @@ Kompatibilität mit den bisherigen Alligator-Schlüsseln und -Adressen ist **kei
   | `http-path` | `0x01e1` | Länge + Pfad: 1–256 Byte aus `A–Z a–z 0–9 - . _ ~ /`, nicht mit `/` am Anfang oder Ende, kein `//`, keine Segmente `.` und `..` | derselbe Pfad, jedes `/` als `%2F` (gelesen auch `%2f`, sonst kein `%`); nur direkt nach `ws` (seit 0.87) |
   | `udp` | `0x0111` | 2 Byte, Big Endian | wie `tcp` (seit 0.121) |
   | `alg-dht` | `0x300004` | Länge + Peer-ID (gültig nach Abschnitt 1) | Textform der Peer-ID; nur direkt nach `udp` und nur als letzter Teil (seit 0.121) |
+  | `quic-v1` | `0x01cd` | kein Wert | kein Wert; nur direkt nach `udp`, danach höchstens noch ein `alg-relay` (seit 0.157) |
 
   - **Kanonische Textform**: Text → Bytes → Text ergibt immer dieselbe Form. `ip6` wird
     nach RFC 5952 geschrieben: klein, führende Nullen weg, die längste Folge von
@@ -175,10 +176,15 @@ Kompatibilität mit den bisherigen Alligator-Schlüsseln und -Adressen ist **kei
   - **Reihenfolge von `tls`, `ws`, `http-path`** (seit 0.87): `tls` nur direkt vor `ws`,
     `http-path` nur direkt nach `ws`, `ws` nur direkt nach `tcp` oder `tls`, jedes
     höchstens einmal. Verstöße sind ungültig, in der Binär- wie in der Textform.
-  - **`udp` und `alg-dht`** (seit 0.121) nennen nur Startkontakte der eigenen DHT
+  - **`udp` und `alg-dht`** (seit 0.121) nennen Startkontakte der eigenen DHT
     (`dht.bootstrap`, 11.4): `<ip4|ip6|dns|dns4|dns6>/udp/<port>`, optional mit
-    `/alg-dht/<peer-id>`. Wählbar sind sie nicht. In Adress-Records, Tickets, Einladungen
-    und `announce` sind beide ungültig.
+    `/alg-dht/<peer-id>`. Wählbar sind diese Formen nicht. In Adress-Records, Tickets,
+    Einladungen und `announce` sind sie ungültig.
+  - **`<ip4|ip6|dns|dns4|dns6>/udp/<port>/quic-v1`** (seit 0.157), auch gefolgt von
+    `/alg-relay/<peer-id>`, ist in Adress-Records, Tickets und Einladungen gültig, aber noch nicht
+    wählbar: Ein Initiator überspringt eine solche Adresse und nimmt die anderen. Sie zählt dabei
+    nicht als Versuch und hält keinen Weg über ein Relay auf (12.1). In `listen`, `announce` und
+    `dht.bootstrap` ist sie ungültig.
   - **Wählbar** sind `<ip4|ip6|dns|dns4|dns6>/tcp/<port>`, `/unix/<pfad>`
     (lokaler Transport, 11.1), WebSocket `<ip4|ip6|dns|dns4|dns6>/tcp/<port>/ws` bzw.
     `…/tcp/<port>/tls/ws`, jeweils optional mit `/http-path/<pfad>` (3.1, seit 0.87), und
@@ -224,8 +230,8 @@ Kompatibilität mit den bisherigen Alligator-Schlüsseln und -Adressen ist **kei
     genau `a1 01 27`; unprotected leer; Signatur 64 Byte; Record und Payload
     deterministisch codiert (neu codiert byte-gleich, eine Zahl als Gleitkommazahl ist
     ungültig); Payload mit 4 oder 5 Elementen; `peer-id` gültig nach 1; jede Adresse
-    eine gültige Multiaddr nach der Teilmenge oben ohne `udp` und `alg-dht`; `static-ek`
-    nur im Profil `pq`.
+    eine gültige Multiaddr nach der Teilmenge oben ohne `alg-dht` und mit `udp` nur
+    direkt vor `quic-v1`; `static-ek` nur im Profil `pq`.
   - `seq` ist die Unix-Zeit der Erstellung in Millisekunden, höchstens 2^53−1. Das
     übersteht Neustarts ohne gespeicherten Zähler. Ein Knoten nimmt
     `seq = max(jetzt, letzte eigene seq + 1)`, damit eine zurückgestellte Uhr seine
@@ -618,8 +624,10 @@ wechselt. Dieser Abschnitt legt die Formate fest, 2.2 Tabelle und Speicher, 2.3 
   gefiltert (2).
 - **Paket** (UDP, ohne Handshake):
   `nonce (12) ‖ ChaCha20-Poly1305(k_dht, nonce, klartext, aad = "alligator/2 dht")` mit
-  `klartext = uint16be(n) ‖ Nachricht (n Byte) ‖ Null-Bytes` und zufälliger Nonce. Das
-  ganze Paket hat genau **256 Byte** (`ping`, seine Antwort, Antwort auf `store`), **416 Byte**
+  `klartext = uint16be(n) ‖ Nachricht (n Byte) ‖ Null-Bytes` und zufälliger Nonce. Seit
+  0.157 sind in ihrem ersten Byte die beiden höchsten Bits 0, wenn ein Knoten sendet, damit sich
+  das Paket am selben Port von anderen Protokollen unterscheiden lässt; ein Empfänger nimmt jede
+  Nonce an. Das ganze Paket hat genau **256 Byte** (`ping`, seine Antwort, Antwort auf `store`), **416 Byte**
   (`find_node`, `find_value`) oder **1232 Byte** (deren Antworten, `store`). So wird keines
   fragmentiert, eine Antwort ist höchstens dreimal so groß wie die Anfrage, und Treffer und
   Fehlschlag sind gleich groß. Eine andere Größe, eine, die nicht zum Typ passt, ein

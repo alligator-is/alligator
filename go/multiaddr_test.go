@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"net"
+	"strings"
 	"testing"
 	"time"
 )
@@ -15,6 +16,7 @@ type maVecFile struct {
 		Hex  string `json:"hex"`
 		Dial string `json:"dial"`
 		WS   string `json:"ws"`
+		Peer bool   `json:"peer"`
 	} `json:"valid"`
 	Aliases []struct {
 		Text      string `json:"text"`
@@ -55,6 +57,9 @@ func TestMultiaddrVectors(t *testing.T) {
 		}
 		if w != x.WS {
 			t.Fatalf("%s: ws %q instead of %q", x.Text, w, x.WS)
+		}
+		if err := CheckPeerAddr(b); (err == nil) != x.Peer {
+			t.Fatalf("%s: address of a peer: %v instead of %v", x.Text, err, x.Peer)
 		}
 	}
 	for _, x := range v.Aliases {
@@ -163,8 +168,11 @@ func TestDialAddrsHappyEyeballs(t *testing.T) {
 	sc.Conn.Close()
 
 	// Not dialable and closed immediately: the next attempt starts immediately.
+	_, port, _ := net.SplitHostPort(n.addr)
+	quic := mustMa(t, "/ip4/127.0.0.1/udp/"+port+"/quic-v1")
+	quicRelay := mustMa(t, "/ip4/127.0.0.1/udp/"+port+"/quic-v1/alg-relay/"+PeerIDText(hc.Remote))
 	t0 = time.Now()
-	sc, err = dialAddrs(ctx, [][]byte{mustMa(t, "/tcp/1"), tcpMa(t, closingListener(t)), tcpMa(t, n.addr)}, hc, hello, 2*time.Second)
+	sc, err = dialAddrs(ctx, [][]byte{mustMa(t, "/tcp/1"), quic, quicRelay, tcpMa(t, closingListener(t)), tcpMa(t, n.addr)}, hc, hello, 2*time.Second)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -181,6 +189,11 @@ func TestDialAddrsHappyEyeballs(t *testing.T) {
 	}
 	if _, err := DialAddrs(ctx, [][]byte{mustMa(t, "/ip4/1.2.3.4")}, hc, hello); !errors.Is(err, ErrMultiaddr) {
 		t.Fatal(err)
+	}
+	for _, a := range [][]byte{quic, quicRelay} {
+		if _, err := DialAddrs(ctx, [][]byte{a}, hc, hello); !errors.Is(err, ErrMultiaddr) || !strings.Contains(err.Error(), "not dialable") {
+			t.Fatal(err)
+		}
 	}
 	if _, err := DialAddrs(ctx, nil, hc, hello); !errors.Is(err, ErrMultiaddr) {
 		t.Fatal(err)

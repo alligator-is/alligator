@@ -386,7 +386,7 @@ func dhtExchange(ctx context.Context, s *DHTService, to DHTAddress, q DHTQuery) 
 	if err != nil {
 		return DHTAnswer{}, err
 	}
-	packet, err := SealDHTPacket(s.kDHT, message, dhtRandom(12))
+	packet, err := SealDHTPacket(s.kDHT, message, dhtPacketNonce())
 	if err != nil {
 		return DHTAnswer{}, err
 	}
@@ -633,7 +633,7 @@ func dhtReceiveMessage(s *DHTService, at dhtBound, packet []byte, m DHTMessage, 
 	}
 	if answer, err := CreateDHTAnswer(s.Options.Identity, r.TxID, reply); err == nil {
 		if b, err := EncodeDHTAnswer(answer); err == nil {
-			if p, err := SealDHTPacket(s.kDHT, b, dhtRandom(12)); err == nil {
+			if p, err := SealDHTPacket(s.kDHT, b, dhtPacketNonce()); err == nil {
 				at.conn.WriteToUDPAddrPort(p, from)
 			}
 		}

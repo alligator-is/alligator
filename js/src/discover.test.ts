@@ -10,7 +10,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import type { TokenBundle } from "./authorizer.ts";
 import { toHex } from "./bytes.ts";
-import { createAddressBook, createAddressRecord } from "./addrrecord.ts";
+import { createAddressBook, createAddressRecord, parseAddressRecord } from "./addrrecord.ts";
 import { addrSources, createDialQueue, queueAdd, queueTake, raceFound } from "./discover.ts";
 import { createIdentity, peerIdText, type PeerId } from "./identity.ts";
 import { findMdns, netKey } from "./mdns.ts";
@@ -139,6 +139,28 @@ test("race with supply: a late source joins, a relay waits 500 ms after the firs
 	);
 	// nothing found: unreachable at once
 	await assert.rejects(raceFound(peerOf(9), { hints: [], sources: [async () => []], attempt: async () => fake }), /no address known/);
+});
+
+test("a record with quic-v1 counts, but such an address is no attempt and holds up no relay", async () => {
+	const id = createIdentity(seed(9), "classic");
+	const quic = [ma("/ip4/203.0.113.1/udp/1/quic-v1"), relayOf("/ip4/198.51.100.1/udp/1/quic-v1", 21)];
+	const [tcp, relayAddr] = [ma("/ip4/203.0.113.1/tcp/1"), relayOf("/ip4/198.51.100.1/tcp/1", 22)];
+	const fake = { fake: true } as unknown as SecureConn;
+	const race = (addrs: Uint8Array[], started: string[]) => {
+		const found = parseAddressRecord(createAddressRecord(id, addrs, 3600, Date.now())).addrs;
+		assert.equal(found.length, addrs.length);
+		return raceFound(id.peerId, { hints: [], sources: [async () => found], attempt: async (a) => (started.push(multiaddrText(a)), fake) });
+	};
+	for (const want of [tcp, relayAddr]) {
+		const started: string[] = [];
+		const t0 = Date.now();
+		assert.equal(await race([...quic, want], started), fake);
+		assert.deepEqual(started, texts([want]));
+		assert.ok(Date.now() - t0 < 200, "waited for an address that nobody dials");
+	}
+	const started: string[] = [];
+	await assert.rejects(race(quic, started), { code: "multiaddr", message: /not dialable/ });
+	assert.deepEqual(started, []);
 });
 
 test("DHT: the record before the peer moved comes first, the later one joins the race (KU10)", async () => {

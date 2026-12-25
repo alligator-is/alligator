@@ -897,3 +897,6 @@ Phase 3b (Admin-API, Schritte in PLANUNG.md, Abschnitt 5b):
   Widerrufen fragt sie, ob das Gerät auch aus dem Netz soll. Der Schlüssel selbst kommt nie in die Oberfläche.
 - Schritt GS.8 (2026-12-25): Der Netzschlüssel ist fertig: Wer 80 Tage nach dem Wechsel zurückkommt, holt sich den neuen selbst, geprüft
   mit echten Knoten in allen drei Sprachen. Neue Anleitung „Den Netzschlüssel erneuern“. Die Prüfung von außen steht noch aus.
+- Schritt QU4.1 (2026-12-25): Vorbereitung für QUIC. Knoten nehmen Adressen mit `quic-v1` an und überspringen sie beim Wählen, und
+  Pakete der DHT lassen sich an einem gemeinsamen Port von QUIC unterscheiden. QUIC selbst gibt es noch nicht. Alte und neue
+  Knoten verstehen sich. SPEC 0.157.

@@ -23,7 +23,7 @@ import { alligatorError } from "./errors.ts";
 import type { PeerId } from "./identity.ts";
 import { addrScope, takeLookupResult } from "./lookup.ts";
 import { findMdns } from "./mdns.ts";
-import { HAPPY_EYEBALLS_MS, multiaddrComponents, relayBase } from "./multiaddr.ts";
+import { dialFault, HAPPY_EYEBALLS_MS, multiaddrComponents, relayBase } from "./multiaddr.ts";
 import { findPkarr } from "./pkarr-relay.ts";
 import { lookupPeer, type RpcConn } from "./rpc.ts";
 import { close, tellingError, type SecureConn } from "./secure.ts";
@@ -172,7 +172,15 @@ export function raceFound(peer: PeerId, o: FindOptions): Promise<SecureConn> {
 			ac.abort(); // aborts sources and running attempts (direct ones not after a relay winner)
 		};
 		const add = (addrs: Uint8Array[], hint: boolean) => {
-			if (queueAdd(q, addrs, hint) > 0) found = true;
+			// what cannot be dialed is skipped (SPEC 2): it is no attempt and holds up no relay
+			const fit = addrs.filter((a) => {
+				const fault = dialFault(a);
+				if (!fault) return true;
+				found = true;
+				lastErr ??= fault;
+				return false;
+			});
+			if (queueAdd(q, fit, hint) > 0) found = true;
 		};
 		const pump = (): void => {
 			if (done) return;

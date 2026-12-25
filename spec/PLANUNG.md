@@ -4088,7 +4088,7 @@ Vektoren `vectors/dht.json`: 6 Ableitungen, 7 Einträge, 27 gelesene Einträge m
 | DB18 | `admin.config.get` zeigt `dht` mit `on`; in `node.json` ist `on` unbekannt. Wer die Ausgabe hineinkopiert, bekommt einen Fehler mit Pfad. | So lassen: `on` neben `true`/`false` wäre doppelt. In 11.4 steht es. |
 | DB19 | `"mode": "server"` mit leerem `listen` und ohne `port` ist gültig, hat aber weder Port noch IP. | Beim Start ein Fehler, der beides nennt. **Erledigt mit 4d.3** (DU3). |
 | DB20 | In 768 Byte passen im Profil `pq` 7 Relay-Adressen, mehr als die 4 aus `relay.use`. | Die Grenze reicht. |
-| DB21 | Records und Tickets lehnen `udp` ab, weil dort nur wählbare Adressen stehen sollen. | Kommt QUIC (Phase 7), muss `/udp/…/quic-v1` wieder erlaubt werden; bis dahin lehnen ältere Knoten einen solchen Record ganz ab. In Phase 7 einplanen. |
+| DB21 | Records und Tickets lehnen `udp` ab, weil dort nur wählbare Adressen stehen sollen. | Kommt QUIC (Phase 7), muss `/udp/…/quic-v1` wieder erlaubt werden; bis dahin lehnen ältere Knoten einen solchen Record ganz ab. In Phase 7 einplanen. **Erledigt mit QU4.1 (SPEC 0.157).** |
 | DB22 | Die 23 neuen Fälle für `dht` standen nur in `config.json`, nicht in `js/examples/config-vectors.ts`, das die Datei erzeugt. Beim nächsten Erzeugen wären sie still weggefallen (gefunden beim Zusammenführen). | Nachgetragen; Datei und Programm stimmen wieder überein. |
 
 Erledigt 4d.2 (2026-12-23, SPEC 0.122): Routing-Tabelle und Speicher als reine Funktionen in allen drei Sprachen: `js/src/dht-table.ts` und `dht-store.ts`, `go/dht_table.go` und `dht_store.go`, `rust/src/dht_table.rs` und `dht_store.rs`. Sie senden nichts und kennen weder Uhr noch Zufall. Die Tabelle gibt zurück, wen der Knoten als Nächstes mit `ping` fragen soll: `dhtCandidate` (jemand wurde genannt), `dhtAnswered` (hat signiert geantwortet), `dhtFailed` (Frist vorbei), `dhtRemove`; dazu `dhtNearest` und `dhtCloserCount`. Der Speicher hat `dhtStorePut`, `dhtStoreGet` und `dhtStoreSweep`; ob die Signatur stimmt, sagt ihm eine Funktion des Aufrufers. Die Länge der IDs ist die der eigenen ID (32 Byte, für Mainline 20). Vektoren `vectors/dht-table.json`: 49 Folgen mit 1863 Ereignissen, berechnet von einem eigenen Modell (`dht-table.py`), das anders gebaut ist als die drei Umsetzungen. Gegenprobe: 28 absichtlich eingebaute Fehler in TypeScript fielen alle auf, die unveränderte Kopie lief durch. **Der Knoten startet die DHT noch nicht.**
@@ -6204,6 +6204,24 @@ Erledigt GS.8 (2026-12-25): Damit ist GS fertig. `interop/keys.ts` lässt Gerät
 mit dem alten Schlüssel zurückkommen, in allen drei Sprachen miteinander und in beiden Profilen: eigenes Gerät, Gast und Service holen sich den neuen, ein Fremder mit dem alten Schlüssel, ein
 Ausgeschlossener und einer mit abgelaufenem Token bekommen ihn nicht. Neue Anleitung „Den Netzschlüssel erneuern“ (`docs/de/network-key.md`), jeder Befehl darin ist so gelaufen, außer `scp`.
 Wie die übrige Kryptografie wartet auch das auf die Prüfung von außen vor der Beta (`REVIEW.md`).
+
+Erledigt QU4.1 (2026-12-25, SPEC 0.157), Vorbereitung für QUIC (Phase 7), damit Knoten ab dieser Version schon damit umgehen
+können. Kein QUIC im Code, kein neues Paket:
+- **Adressen:** `/udp/<port>/quic-v1` (auch mit `/alg-relay/<peer-id>` dahinter) ist in Records, Tickets, Einladungen und
+  DHT-Einträgen gültig und wird beim Wählen übersprungen (löst DB21). In `listen`, `announce` und `dht.bootstrap` bleibt es
+  ein Fehler, denn noch lauscht dort niemand. Knoten bis 0.156 lehnen einen Record mit so einer Adresse weiter ganz ab.
+- **DHT-Pakete:** Beim Senden sind die zwei höchsten Bits des ersten Bytes 0. QUIC setzt dort das zweithöchste (RFC 9000 17),
+  so lassen sich beide später am selben Port trennen, ohne das Byte vor dem Paket aus DQ7. Wer empfängt, nimmt weiter jede Nonce
+  an. Von den 96 zufälligen Bits bleiben 94.
+
+| Nr. | Befund | Folge |
+|---|---|---|
+| QV1 | Im Wettlauf der Adressen hätte eine nicht wählbare als gestarteter direkter Versuch gezählt: Sie hielt den Weg über ein Relay 500 ms auf und verbrauchte einen Platz. Bisher fiel das nicht auf, weil solche Adressen kaum vorkamen. | Sie kommen nicht mehr in die Warteschlange. Gibt es nur solche, bleibt es beim Fehler „nicht wählbar“. |
+| QV2 | Der Test `a_call_only_with_the_peer_id` (Rust, `dht_run`) scheiterte einmal in der ganzen Suite: B und C waren nach 20 s noch nicht veröffentlicht. Danach ohne Fehler: 3 Läufe der Suite, 24 allein und unter Last 112 mit und 112 ohne die zwei Bits. Wahrscheinlich blieb unter Last die Antwort auf das erste Veröffentlichen aus: Der nächste Versuch kommt erst nach 60 s (`DHT_RETRY_MIN_MS`), der Test wartet 20 s. | beobachten; nachgewiesen ist die Ursache nicht |
+
+Geprüft: 4 neue gültige und 18 neue ungültige Multiaddrs in `vectors/multiaddr.json`, dort steht jetzt bei jeder gültigen, ob ein Peer
+sie nennen darf (`peer`); 2 neue Fälle in `vectors/config.json`; in jeder Sprache ein Test für den Wettlauf und einer mit
+64 Anfragen und 64 Antworten am echten Socket.
 
 ### PW Port-Weiterleitung für fremde Programme (umgesetzt 2026-12-25, SPEC 0.153)
 

@@ -275,6 +275,42 @@ func TestDHTSilence(t *testing.T) {
 	dhtUntil(t, "still answers", func() bool { return len(w.got()) == 2 })
 }
 
+// What is sent begins with two bits 0; whoever receives accepts any nonce.
+func TestDHTPacketNonce(t *testing.T) {
+	s := dhtStart(t, 1, func(o *DHTServiceOptions) { o.RequestsPerIP = 1000 })
+	w := dhtNewWire(t, 0)
+	ctx, cancel := context.WithCancel(context.Background())
+	var asks sync.WaitGroup
+	for range 64 {
+		asks.Go(func() { DHTAsk(ctx, s, DHTAddress{IP: dhtLoopback, Port: w.port}, DHTQuery{Kind: DHTPing}) })
+	}
+	dhtUntil(t, "64 requests", func() bool { return len(w.got()) == 64 })
+	cancel()
+	asks.Wait()
+	for i := range 64 {
+		m, err := EncodeDHTRequest(DHTRequest{TxID: dhtRandom(8), T: uint64(time.Now().Unix()), Query: DHTQuery{Kind: DHTPing}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		nonce := dhtRandom(12)
+		nonce[0] |= []byte{0x40, 0x80, 0xc0}[i%3]
+		p, err := SealDHTPacket(DHTPacketKey(dhtTestNet), m, nonce)
+		if err != nil {
+			t.Fatal(err)
+		}
+		w.send(p, s.Port)
+	}
+	dhtUntil(t, "64 answers", func() bool { return len(w.got()) == 128 })
+	nonces := map[string]bool{}
+	for _, p := range w.got() {
+		if p[0] > 0x3f {
+			t.Fatalf("begins with %#x", p[0])
+		}
+		nonces[string(p[:12])] = true
+	}
+	wantEqual(t, "the rest stays random", len(nonces), 128)
+}
+
 func TestDHTAnswerSize(t *testing.T) {
 	s := dhtStart(t, 1, nil)
 	w := dhtNewWire(t, 0)

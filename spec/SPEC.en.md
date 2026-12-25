@@ -1,5 +1,5 @@
-<!-- Translation of spec/SPEC.md, draft 0.156, git blob acfbeff67205759b37514ee7a07ec3b934bfee4c. The German original applies. To see what changed in it since: git diff acfbeff67205759b37514ee7a07ec3b934bfee4c HEAD:spec/SPEC.md -->
-# Alligator v2 – Protocol Specification (Draft 0.156)
+<!-- Translation of spec/SPEC.md, draft 0.157, git blob 6d5a2608af9f374d3a7d358cd6635e1c2e67fe6b. The German original applies. To see what changed in it since: git diff 6d5a2608af9f374d3a7d358cd6635e1c2e67fe6b HEAD:spec/SPEC.md -->
+# Alligator v2 – Protocol Specification (Draft 0.157)
 
 Goal: encrypted peer-to-peer RPC with **minimal traffic**, natively implementable in
 Rust, Go and JS/TS without FFI. Successor to Alligator 1.x (secret-handshake +
@@ -162,6 +162,7 @@ Compatibility with the previous Alligator keys and addresses is **not** a goal.
   | `http-path` | `0x01e1` | length + path: 1–256 bytes from `A–Z a–z 0–9 - . _ ~ /`, not with `/` at the start or end, no `//`, no segments `.` and `..` | the same path, each `/` as `%2F` (`%2f` also accepted when reading, otherwise no `%`); only directly after `ws` (since 0.87) |
   | `udp` | `0x0111` | 2 bytes, big endian | like `tcp` (since 0.121) |
   | `alg-dht` | `0x300004` | length + peer ID (valid according to section 1) | text form of the peer ID; only directly after `udp` and only as the last part (since 0.121) |
+  | `quic-v1` | `0x01cd` | no value | no value; only directly after `udp`, and after it at most one `alg-relay` (since 0.157) |
 
   - **Canonical text form**: text → bytes → text always yields the same form. `ip6` is
     written according to RFC 5952: lower case, leading zeros removed, the longest run of
@@ -175,10 +176,15 @@ Compatibility with the previous Alligator keys and addresses is **not** a goal.
   - **Order of `tls`, `ws`, `http-path`** (since 0.87): `tls` only directly before `ws`,
     `http-path` only directly after `ws`, `ws` only directly after `tcp` or `tls`, each
     at most once. Violations are invalid, in the binary as well as in the text form.
-  - **`udp` and `alg-dht`** (since 0.121) only name start contacts of the own DHT
+  - **`udp` and `alg-dht`** (since 0.121) name start contacts of the own DHT
     (`dht.bootstrap`, 11.4): `<ip4|ip6|dns|dns4|dns6>/udp/<port>`, optionally with
-    `/alg-dht/<peer-id>`. They are not dialable. In address records, tickets, invitations and
-    `announce`, both are invalid.
+    `/alg-dht/<peer-id>`. These forms are not dialable. In address records, tickets,
+    invitations and `announce` they are invalid.
+  - **`<ip4|ip6|dns|dns4|dns6>/udp/<port>/quic-v1`** (since 0.157), also followed by
+    `/alg-relay/<peer-id>`, is valid in address records, tickets and invitations, but not dialable
+    yet: an initiator skips such an address and takes the others. It does not count as an attempt
+    and does not hold up a path via a relay (12.1). In `listen`, `announce` and `dht.bootstrap` it
+    is invalid.
   - **Dialable** are `<ip4|ip6|dns|dns4|dns6>/tcp/<port>`, `/unix/<path>` (local transport,
     11.1), WebSocket `<ip4|ip6|dns|dns4|dns6>/tcp/<port>/ws` or `…/tcp/<port>/tls/ws`, each
     optionally with `/http-path/<path>` (3.1, since 0.87), and relay addresses: each of these
@@ -222,8 +228,8 @@ Compatibility with the previous Alligator keys and addresses is **not** a goal.
     exactly `a1 01 27`; unprotected empty; signature 64 bytes; record and payload
     deterministically encoded (byte-identical when re-encoded, a number as a floating-point
     number is invalid); payload with 4 or 5 elements; `peer-id` valid according to 1; every
-    address a valid multiaddr according to the subset above without `udp` and `alg-dht`;
-    `static-ek` only in profile `pq`.
+    address a valid multiaddr according to the subset above without `alg-dht` and with
+    `udp` only directly before `quic-v1`; `static-ek` only in profile `pq`.
   - `seq` is the Unix time of creation in milliseconds, at most 2^53−1. This
     survives restarts without a stored counter. A node takes
     `seq = max(now, last own seq + 1)`, so that a clock that has been set back does not make
@@ -611,7 +617,9 @@ searches, publishes and finds its first contacts. Vectors: `vectors/dht.json` an
   entry. The addresses are then filtered like other peers' addresses (2).
 - **Packet** (UDP, without a handshake): `nonce (12) ‖ ChaCha20-Poly1305(k_dht, nonce,
   plaintext, aad = "alligator/2 dht")` with
-  `plaintext = uint16be(n) ‖ message (n bytes) ‖ zero bytes` and a random nonce. The whole
+  `plaintext = uint16be(n) ‖ message (n bytes) ‖ zero bytes` and a random nonce. Since
+  0.157 the two highest bits of its first byte are 0 when a node sends, so that the packet can be
+  told apart from other protocols on the same port; a receiver accepts any nonce. The whole
   packet has exactly **256 bytes** (`ping`, its answer, answer to `store`), **416 bytes**
   (`find_node`, `find_value`) or **1232 bytes** (their answers, `store`). This way none is
   fragmented, an answer is at most three times as large as the request, and hit and miss have

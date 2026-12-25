@@ -35,8 +35,8 @@ use crate::dht_guard::{
 use crate::dht_lookup::DHT_SEARCHES;
 use crate::dht_message::{
     DHT_MAX_CONTACTS, DHT_RESULTS, DhtAnswer, DhtContact, DhtMessage, DhtQuery, DhtReply,
-    DhtRequest, DhtSender, create_dht_answer, decode_dht_message, encode_dht_answer,
-    encode_dht_request, open_dht_packet, seal_dht_packet, verify_dht_answer,
+    DhtRequest, DhtSender, create_dht_answer, decode_dht_message, dht_packet_nonce,
+    encode_dht_answer, encode_dht_request, open_dht_packet, seal_dht_packet, verify_dht_answer,
 };
 use crate::dht_store::{
     DHT_MAX_STORED, DHT_MAX_STORED_PER_IP, DhtPut, DhtStore, DhtStoreResult, create_dht_store,
@@ -582,7 +582,7 @@ async fn send(s: &DhtService, to: &DhtAddress, query: DhtQuery) -> Outcome {
         sender,
     };
     let packet = encode_dht_request(&request)
-        .and_then(|m| seal_dht_packet(&s.k_dht, &m, &random()))
+        .and_then(|m| seal_dht_packet(&s.k_dht, &m, &dht_packet_nonce(random())))
         .map_err(DhtAskError::Request)?;
     let (done, answer) = oneshot::channel();
     let at = clock(s);
@@ -880,7 +880,7 @@ fn receive(
     };
     let answer = create_dht_answer(&s.options.identity, r.txid, reply)
         .and_then(|a| encode_dht_answer(&a))
-        .and_then(|m| seal_dht_packet(&s.k_dht, &m, &random()))
+        .and_then(|m| seal_dht_packet(&s.k_dht, &m, &dht_packet_nonce(random())))
         .ok()?;
     let named = r.sender.map(|n| node_of(s, &n.peer_id, addr, n.tcp_port));
     Some((answer, named))

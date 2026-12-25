@@ -247,8 +247,18 @@ export function dhtPacketSize(message: Uint8Array): number {
 }
 
 /**
+ * The nonce of a packet that is sent: 12 random bytes, the two highest bits 0, so that other
+ * protocols can share the UDP port (SPEC 2.1). Whoever receives accepts any nonce.
+ */
+export function dhtPacketNonce(random: Uint8Array): Uint8Array {
+	const nonce = random.slice();
+	nonce[0]! &= 0x3f;
+	return nonce;
+}
+
+/**
  * Makes the packet: `nonce ‖ ChaCha20-Poly1305(k_dht, nonce, uint16be(n) ‖ message ‖ zero bytes,
- * "alligator/2 dht")`, padded to the size of its type. `nonce`: 12 random bytes.
+ * "alligator/2 dht")`, padded to the size of its type. `nonce`: see `dhtPacketNonce`.
  */
 export function sealDhtPacket(kDht: Uint8Array, message: Uint8Array, nonce: Uint8Array): Uint8Array {
 	const size = dhtPacketSize(message);
