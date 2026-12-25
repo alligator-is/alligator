@@ -755,6 +755,10 @@ export const fr: Dict = {
 						title: "Supprimer",
 						text: "`deleted` compte ce qui a disparu, `retained` ce qui reste. Les entrées du journal restent jusqu’à la fin de leur durée, car elles servent à la sécurité ; `log-until` dit quand la dernière part (millisecondes depuis 1970). Avec le jeton, l’accès disparaît aussi, jusqu’à ce que l’appareil le présente à nouveau. S’il ne doit plus pouvoir le faire, révoquez le jeton.",
 					},
+					{
+						title: "Noter les accès, seulement s’il le faut",
+						text: "Par défaut, le nœud ne note pas qui était connecté ni ce qui a été appelé. Si vous devez pouvoir le prouver, par exemple pour des données de santé, activez-le avec `log.access` et redémarrez le nœud. `open` désigne une connexion, `call` un appel avec le nom de la méthode, jamais son contenu. Cela fait beaucoup plus de données sur les autres : dites aux gens que vous le faites. Les mêmes durées s’appliquent à ces entrées, et elles ne chassent jamais les appels refusés. `log.access=false` le désactive ; dans l’application, c’est un interrupteur sous les deux curseurs.",
+					},
 				],
 				test: [
 					{

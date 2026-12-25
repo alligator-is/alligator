@@ -141,6 +141,7 @@ fn log_value(c: &LogConfig) -> Value {
     Value::Map(vec![
         (text("keepDays"), Value::Int(c.keep_days.into())),
         (text("ipDays"), Value::Int(c.ip_days.into())),
+        (text("access"), Value::Bool(c.access)),
     ])
 }
 

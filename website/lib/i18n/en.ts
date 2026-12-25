@@ -732,6 +732,10 @@ export const en = {
 						title: "Delete",
 						text: "`deleted` counts what is gone, `retained` what stays. The log entries stay until the end of their period, because they serve security; `log-until` says when the last one goes (milliseconds since 1970). With the token, access is gone too, until the device presents it again. If it should no longer be able to, revoke the token.",
 					},
+					{
+						title: "Write down accesses, only if you have to",
+						text: "By default the node does not write down who was connected and what was called. If you have to be able to prove that, with health data for example, switch it on with `log.access` and restart the node. `open` stands for a connection, `call` for a call with the name of the method, never its content. This is much more data about others: tell people that you do it. These entries have the same periods, and they never push out refused calls. `log.access=false` switches it off again; in the app it is a switch below the two sliders.",
+					},
 				],
 				test: [
 					{

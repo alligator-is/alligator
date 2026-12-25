@@ -965,6 +965,14 @@ export const EXAMPLES: Example[] = [
 				code: [{ terminal: 2, text: "alligator node privacy delete <device-peer-id>" }],
 				output: '{"deleted":{"keys":1,"tokens":1,…},"retained":{"log":1,…,"log-until":1805937516287,…,"revocations":0}}',
 			},
+			{
+				code: [
+					{ terminal: 2, text: "alligator node config set log.access=true" },
+					{ terminal: 1, text: "alligator run node.json" },
+					{ terminal: 2, text: "alligator node log --since 1h" },
+				],
+				output: lines("…", "…Z open peer=8756… ip=127.0.0.1 in", "…Z call peer=8756… contacts.search", "… entries"),
+			},
 		],
 		test: [
 			{
@@ -986,7 +994,7 @@ export const EXAMPLES: Example[] = [
 			},
 			{
 				code: [{ terminal: 2, text: lines("alligator node log --since 1h", "alligator node config set adminRemote=false") }],
-				output: lines("…", "…Z forbidden peer=8756… admin.config.set", "2 entries", "saved; takes effect after the node restarts"),
+				output: lines("…", "…Z forbidden peer=8756… admin.config.set", "… entries", "saved; takes effect after the node restarts"),
 			},
 		],
 		spec: ["9.3", "14"],

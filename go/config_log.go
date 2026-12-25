@@ -1,7 +1,7 @@
 package alligator
 
-// "log" in node.json (SPEC 11.4, 14.3, PLANUNG LF1): how long the audit log keeps its entries and
-// the whole IP addresses in them. Part of config.go; node.go starts the log with it. Same rules as
+// "log" in node.json (SPEC 11.4, 14.3, PLANUNG LF1, LF10): how long the audit log keeps its entries
+// and the whole IP addresses in them, and whether it also has every access. Part of config.go; node.go starts the log with it. Same rules as
 // js/src/config-log.ts and rust/src/config_log.rs.
 
 import "fmt"
@@ -22,6 +22,8 @@ type LogConfig struct {
 	// IPDays: days until the IP address of an entry is truncated, at most KeepDays; 0 = truncated
 	// already when written. Default 7, or KeepDays if that is less.
 	IPDays int `json:"ipDays"`
+	// Access: also write down every admitted connection and accepted call (9.3); default false.
+	Access bool `json:"access"`
 }
 
 // parseLog reads "log": an object, every entry optional (LF1).
@@ -36,9 +38,16 @@ func parseLog(v any, present bool, add func(path, code, msg string)) LogConfig {
 		return c
 	}
 	for k := range m {
-		if k != "keepDays" && k != "ipDays" {
+		if k != "keepDays" && k != "ipDays" && k != "access" {
 			add("log."+k, "unknown", "unknown key \""+k+"\"")
 		}
+	}
+	if x, present := m["access"]; present {
+		on, isBool := x.(bool)
+		if !isBool {
+			add("log.access", "type", "\"log.access\" must be true or false")
+		}
+		c.Access = on
 	}
 	days := func(key string, lo int64, to *int) bool {
 		x, present := m[key]
@@ -63,5 +72,5 @@ func parseLog(v any, present bool, add func(path, code, msg string)) LogConfig {
 }
 
 func logValue(c LogConfig) map[string]any {
-	return map[string]any{"keepDays": uint64(c.KeepDays), "ipDays": uint64(c.IPDays)}
+	return map[string]any{"keepDays": uint64(c.KeepDays), "ipDays": uint64(c.IPDays), "access": c.Access}
 }

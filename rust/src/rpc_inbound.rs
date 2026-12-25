@@ -19,8 +19,8 @@ use crate::rpc::{
     close_rpc, own_id, rpc_closed, send_all, send_frame, step_done, step_entry, step_locked,
 };
 use crate::rpc_access::{
-    allowed, audit_conn, guest_from, invite_answer, load_allowed, lookup_handler, present_answer,
-    revocations_answer, token_answer,
+    allowed, audit_call, audit_conn, guest_from, invite_answer, load_allowed, lookup_handler,
+    present_answer, revocations_answer, token_answer,
 };
 use crate::rpc_service::{
     Call, CallError, Handler, Input, Output, call_error, handler, handler_kind, sendable_code,
@@ -329,6 +329,7 @@ pub(crate) fn handle_call(
     if let Some(e) = bad {
         return refused(CODE_BAD_REQUEST, Some(crate::schema::schema_message(&e)));
     }
+    audit_call(c, &name);
     let name2 = name.clone();
     let call = Call {
         peer: c.peer.clone(),
@@ -547,6 +548,7 @@ fn handle_notify(c: &RpcConn, method: u64, args: Vec<Value>) {
     let task = tokio::spawn(fut);
     st.notes.insert(n, task.abort_handle());
     drop(st);
+    audit_call(c, &name);
     let deadline = c
         .service
         .timeouts

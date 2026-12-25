@@ -7209,6 +7209,13 @@ geht `ipDays` mit. Auf der Website eine neue Anleitung „Datenschutz“ in fün
 Löschen, der abgelehnte Versuch über das Netz), jeder Schritt mit dem echten Befehl ausgeführt. Geprüft mit einem Test
 der Hinweise; die Abnahme der App ändert die Fristen, startet neu und liest sie wieder.
 
+Erledigt LF.3 (2026-12-25, SPEC 0.QQQ): `log.access` in TS, Go und Rust, aus als Standard. `open` und `call` liegen in
+eigenen Tagesdateien (`audit/access/`) mit eigener Rate und eigenen 16 MiB; gelesen werden beide Teile zusammen nach Zeit.
+Dazu der Schalter in der App. Geprüft mit zwei neuen Abläufen in `vectors/audit.json` (aus; an mit vollem Tag) und eigenen
+Tests je Sprache: aus ist aus, viele Aufrufe verdrängen kein `forbidden`, kein Argument und keine Peer-ID in den Dateien,
+offener und geschlossener Modus, eigene und lokale Verbindungen. Knoten mit 0.146 und 0.QQQ verstehen sich: Neu sind nur
+zwei Arten in `admin.log`; Befehl und App von 0.146 zeigen sie an, die App ohne eigenen Text.
+
 | Nr. | Befund | Lösung |
 |---|---|---|
 | LF16 | **Die Auskunft brach schon vorher ab**: `admin.privacy.export` antwortet mit einer einzigen Nachricht (höchstens 65 519 Byte). Ab ungefähr 1000 Einträgen zu einem Peer kam nur `500`, ausgerechnet bei dem, über den viel im Log steht. Mit längeren Fristen wird das häufiger. | `log` enthält die neuesten Einträge, die in 60 000 Byte passen, `log-total` nennt die ganze Zahl. Alle schickt die neue Methode `admin.privacy.log` (ID 85) als Stream. Eine eigene Methode und kein Argument von `admin.log`: Wer nur das Log lesen darf, soll kein Pseudonym auflösen können. |
@@ -7217,6 +7224,9 @@ der Hinweise; die Abnahme der App ändert die Fristen, startet neu und liest sie
 | LF19 | **Fertig gekürzte Tage merken**: Ohne Merkzettel müsste jeder Start alle Tage lesen, um das zu wissen. | Die Datei `audit/truncated` nennt den letzten Tag, dessen Adressen alle gekürzt sind. Schreibt der Knoten nach einer zurückgestellten Uhr doch noch in so einen Tag, geht der Merkzettel zurück. Fehlt die Datei, liest er jeden Tag einmal. |
 | LF20 | **Ein Versuch, die Fristen aus der Ferne zu ändern**, ist selbst verdächtig. | Er bekommt `403` und steht als `forbidden` im Log. |
 | LF21 | **Ein halb geschriebener Eintrag** (Platte voll) machte alles unlesbar, was am selben Tag danach kam, und das nächste Aufräumen hätte es gelöscht. Älter als LF. | Nach einem Schreibfehler schneidet der Knoten die Datei auf die letzte gute Länge zurück. Eine volle Platte haben wir nicht nachgestellt. |
+| LF22 | **Zugriffe verdrängen auch im Speicher und auf dem Bildschirm**: Die App hält nur die letzten Einträge. Mit vielen Zugriffen wären die abgelehnten nach Minuten weg, obwohl sie in den Dateien stehen. | Eigener Teil auch im Speicher des Knotens. In der App fällt zuerst der älteste Zugriff heraus, und die Übersicht zeigt gar keine. |
+| LF23 | **App und Befehl schreiben mit**: Sie rufen `admin.…` über den lokalen Transport auf, die App alle paar Sekunden. Diese Aufrufe stehen dann auch als `call` im Log. | Bleibt so, denn wer am Rechner etwas ändert, gehört ins Log. Der Hinweis am Schalter sagt es, und die Grenzen aus LF12 gelten. |
+| LF24 | **Eine Art ohne Text**: Die App zeigte `invite` als `log.kind.invite`. | Texte für alle Arten; eine unbekannte steht mit ihrem Namen da (LF13). |
 
 **Zwei Befunde dabei**, vom Nutzer am 2026-12-24 beide zum Einplanen angenommen:
 

@@ -752,6 +752,10 @@ export const it: Dict = {
 						title: "Cancellare",
 						text: "`deleted` conta ciò che non c’è più, `retained` ciò che resta. Le voci del registro restano fino alla fine della loro durata, perché servono alla sicurezza; `log-until` dice quando se ne va l’ultima (millisecondi dal 1970). Con il token sparisce anche l’accesso, finché il dispositivo non lo presenta di nuovo. Se non deve più poterlo fare, revoca il token.",
 					},
+					{
+						title: "Annotare gli accessi, solo se devi",
+						text: "Di suo il nodo non annota chi era connesso e che cosa è stato chiamato. Se devi poterlo dimostrare, per esempio con dati sanitari, lo attivi con `log.access` e riavvii il nodo. `open` indica una connessione, `call` una chiamata con il nome del metodo, mai il contenuto. Sono molti più dati sugli altri: di’ alle persone che lo fai. Per queste voci valgono le stesse durate, e non scacciano mai le chiamate rifiutate. Con `log.access=false` lo disattivi; nell’app è un interruttore sotto i due cursori.",
+					},
 				],
 				test: [
 					{

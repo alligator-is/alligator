@@ -125,7 +125,7 @@ func AuditEntryValue(e AuditEntry) any {
 	return []any{uint64(e.Time), e.Kind, peer, ip, e.Detail}
 }
 
-var auditKinds = map[string]bool{"forbidden": true, "token": true, "conn": true, "rejected": true, "invite": true, "dropped": true}
+var auditKinds = map[string]bool{"forbidden": true, "token": true, "conn": true, "rejected": true, "invite": true, "dropped": true, "open": true, "call": true}
 
 // AuditEntryFromValue reads an entry; false for a wrong form.
 func AuditEntryFromValue(v any) (AuditEntry, bool) {

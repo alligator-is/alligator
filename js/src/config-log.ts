@@ -1,6 +1,6 @@
 /**
- * `"log"` in node.json (SPEC 11.4, 14.3, PLANUNG LF1): how long the audit log keeps its entries
- * and the whole IP addresses in them. `node.ts` starts the log with it. Same rules as
+ * `"log"` in node.json (SPEC 11.4, 14.3, PLANUNG LF1, LF10): how long the audit log keeps its entries
+ * and the whole IP addresses in them, and whether it also has every access. `node.ts` starts the log with it. Same rules as
  * go/config_log.go and rust/src/config_log.rs.
  */
 import { checkInt, isObject } from "./config-values.ts";
@@ -22,15 +22,17 @@ export type LogConfig = {
 	 * already when written. Default 7, or `keepDays` if that is less.
 	 */
 	ipDays: number;
+	/** Also write down every admitted connection and accepted call (9.3); default `false`. */
+	access: boolean;
 };
 
-const KEYS = ["keepDays", "ipDays"];
+const KEYS = ["keepDays", "ipDays", "access"];
 
 type Add = (path: string, code: IssueCode, message: string) => void;
 
 /** Reads `"log"`: an object, every entry optional (LF1). */
 export function logConfig(v: unknown, add: Add): LogConfig {
-	const c: LogConfig = { keepDays: LOG_KEEP_DAYS, ipDays: LOG_IP_DAYS };
+	const c: LogConfig = { keepDays: LOG_KEEP_DAYS, ipDays: LOG_IP_DAYS, access: false };
 	if (v === undefined) return c;
 	if (!isObject(v)) {
 		add("log", "type", "\"log\" must be an object");
@@ -45,6 +47,8 @@ export function logConfig(v: unknown, add: Add): LogConfig {
 		return !code;
 	};
 	for (const k of Object.keys(v)) if (!KEYS.includes(k)) add(`log.${k}`, "unknown", `unknown key "${k}"`);
+	if (typeof v.access === "boolean") c.access = v.access;
+	else if (v.access !== undefined) add("log.access", "type", "\"log.access\" must be true or false");
 	const ok = [days("keepDays", 1), days("ipDays", 0)].every((x) => x);
 	if (v.ipDays === undefined) c.ipDays = Math.min(LOG_IP_DAYS, c.keepDays);
 	else if (ok && c.ipDays > c.keepDays) add("log.ipDays", "conflict", "\"log.ipDays\" must not be larger than \"log.keepDays\"");

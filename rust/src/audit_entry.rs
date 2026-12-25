@@ -106,13 +106,15 @@ pub fn audit_entry_value(e: &AuditEntry) -> Value {
     ])
 }
 
-const KINDS: [&str; 6] = [
+const KINDS: [&str; 8] = [
     "forbidden",
     "token",
     "conn",
     "rejected",
     "invite",
     "dropped",
+    "open",
+    "call",
 ];
 
 /// Reads an entry in the form of [`audit_entry_value`]; `None` for a wrong shape, a

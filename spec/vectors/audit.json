@@ -1,5 +1,5 @@
 {
-	"description": "Audit log (SPEC 9.3, 14.3): pseudonym = BLAKE2s-128(key = log key, peer-id); IP addresses canonical (IPv4 dotted, IPv6 per RFC 5952, IPv4 in IPv6 as IPv4, without zone) and truncated (IPv4 /24, IPv6 /48); entry = CBOR [time-ms, kind, peer / null, ip / null, detail]; sequence with rate 3 per second (window starts at the first entry), truncation after more than 7 days, deletion after more than 30 days; logs = the same with other settings (keepDays, ipDays, rate per second, dayBytes = limit per day in UTC; the first entry without room fills the day).",
+	"description": "Audit log (SPEC 9.3, 14.3): pseudonym = BLAKE2s-128(key = log key, peer-id); IP addresses canonical (IPv4 dotted, IPv6 per RFC 5952, IPv4 in IPv6 as IPv4, without zone) and truncated (IPv4 /24, IPv6 /48); entry = CBOR [time-ms, kind, peer / null, ip / null, detail]; sequence with rate 3 per second (window starts at the first entry), truncation after more than 7 days, deletion after more than 30 days; logs = the same with other settings (keepDays, ipDays, rate per second, dayBytes = limit per day in UTC; the first entry without room fills the day; access = also write open and call, which have their own rate and bytes per day, entries are read by time and at the same time those of the other kinds first).",
 	"logKey": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
 	"pseudonyms": [
 		{
@@ -176,6 +176,22 @@
 			"ip": null,
 			"detail": "expired 0123456789abcdef",
 			"cbor": "851b000001a2ce8bd40566696e7669746550a416049bf7e02b8e27a1c3a062906d72f67818657870697265642030313233343536373839616263646566"
+		},
+		{
+			"time": 1798761600006,
+			"kind": "open",
+			"peer": "6f7fba74e6c7769ebe5a7fa226767f4f",
+			"ip": "2001:db8::1",
+			"detail": "in",
+			"cbor": "851b000001a2ce8bd406646f70656e506f7fba74e6c7769ebe5a7fa226767f4f6b323030313a6462383a3a3162696e"
+		},
+		{
+			"time": 1798761600007,
+			"kind": "call",
+			"peer": "6f7fba74e6c7769ebe5a7fa226767f4f",
+			"ip": null,
+			"detail": "contacts.search",
+			"cbor": "851b000001a2ce8bd4076463616c6c506f7fba74e6c7769ebe5a7fa226767f4ff66f636f6e74616374732e736561726368"
 		}
 	],
 	"log": {
@@ -529,6 +545,221 @@
 						"851b000001a2d3b243886764726f70706564f6f66134",
 						"851b000001a2d3b2438869666f7262696464656e50a416049bf7e02b8e27a1c3a062906d72f6646563686f"
 					]
+				}
+			]
+		},
+		{
+			"name": "accesses off: open and call are not written",
+			"keepDays": 30,
+			"ipDays": 7,
+			"access": false,
+			"rate": 3,
+			"dayBytes": 1000,
+			"steps": [
+				{
+					"at": 1798761600000,
+					"add": {
+						"kind": "open",
+						"peer": "ed018a88e3dd7409f195fd52db2d3cba5d72ca6709bf1d94121bf3748801b40f6f5c",
+						"ip": "192.0.2.7",
+						"detail": "in"
+					},
+					"expect": "off"
+				},
+				{
+					"at": 1798761600001,
+					"add": {
+						"kind": "call",
+						"peer": "ed018a88e3dd7409f195fd52db2d3cba5d72ca6709bf1d94121bf3748801b40f6f5c",
+						"ip": null,
+						"detail": "echo"
+					},
+					"expect": "off"
+				},
+				{
+					"at": 1798761600002,
+					"add": {
+						"kind": "forbidden",
+						"peer": "ed018a88e3dd7409f195fd52db2d3cba5d72ca6709bf1d94121bf3748801b40f6f5c",
+						"ip": null,
+						"detail": "echo"
+					},
+					"expect": "ok"
+				},
+				{
+					"entries": [
+						"851b000001a2ce8bd40269666f7262696464656e506f7fba74e6c7769ebe5a7fa226767f4ff6646563686f"
+					]
+				}
+			]
+		},
+		{
+			"name": "accesses on: many of them displace no other entry",
+			"keepDays": 30,
+			"ipDays": 7,
+			"access": true,
+			"rate": 3,
+			"dayBytes": 150,
+			"steps": [
+				{
+					"at": 1798761600000,
+					"add": {
+						"kind": "open",
+						"peer": "ed018a88e3dd7409f195fd52db2d3cba5d72ca6709bf1d94121bf3748801b40f6f5c",
+						"ip": "192.0.2.7",
+						"detail": "in"
+					},
+					"expect": "ok"
+				},
+				{
+					"at": 1798761600001,
+					"add": {
+						"kind": "call",
+						"peer": "ed018a88e3dd7409f195fd52db2d3cba5d72ca6709bf1d94121bf3748801b40f6f5c",
+						"ip": null,
+						"detail": "echo"
+					},
+					"expect": "ok"
+				},
+				{
+					"at": 1798761600002,
+					"add": {
+						"kind": "call",
+						"peer": "ed018a88e3dd7409f195fd52db2d3cba5d72ca6709bf1d94121bf3748801b40f6f5c",
+						"ip": null,
+						"detail": "echo"
+					},
+					"expect": "ok"
+				},
+				{
+					"at": 1798761600003,
+					"add": {
+						"kind": "call",
+						"peer": "ed018a88e3dd7409f195fd52db2d3cba5d72ca6709bf1d94121bf3748801b40f6f5c",
+						"ip": null,
+						"detail": "echo"
+					},
+					"expect": "dropped"
+				},
+				{
+					"at": 1798761600004,
+					"add": {
+						"kind": "forbidden",
+						"peer": "ed018a88e3dd7409f195fd52db2d3cba5d72ca6709bf1d94121bf3748801b40f6f5c",
+						"ip": null,
+						"detail": "echo"
+					},
+					"expect": "ok"
+				},
+				{
+					"at": 1798761600004,
+					"add": {
+						"kind": "conn",
+						"peer": "ed018a88e3dd7409f195fd52db2d3cba5d72ca6709bf1d94121bf3748801b40f6f5c",
+						"ip": "192.0.2.7",
+						"detail": "protocol"
+					},
+					"expect": "ok"
+				},
+				{
+					"at": 1798761601000,
+					"add": {
+						"kind": "call",
+						"peer": "ed018a88e3dd7409f195fd52db2d3cba5d72ca6709bf1d94121bf3748801b40f6f5c",
+						"ip": null,
+						"detail": "echo"
+					},
+					"expect": "dropped"
+				},
+				{
+					"at": 1798761601001,
+					"add": {
+						"kind": "forbidden",
+						"peer": "ed018a88e3dd7409f195fd52db2d3cba5d72ca6709bf1d94121bf3748801b40f6f5c",
+						"ip": null,
+						"detail": "admin.log"
+					},
+					"expect": "ok"
+				},
+				{
+					"entries": [
+						"851b000001a2ce8bd400646f70656e506f7fba74e6c7769ebe5a7fa226767f4f693139322e302e322e3762696e",
+						"851b000001a2ce8bd4016463616c6c506f7fba74e6c7769ebe5a7fa226767f4ff6646563686f",
+						"851b000001a2ce8bd4026463616c6c506f7fba74e6c7769ebe5a7fa226767f4ff6646563686f",
+						"851b000001a2ce8bd40469666f7262696464656e506f7fba74e6c7769ebe5a7fa226767f4ff6646563686f",
+						"851b000001a2ce8bd40464636f6e6e506f7fba74e6c7769ebe5a7fa226767f4f693139322e302e322e376870726f746f636f6c",
+						"851b000001a2ce8bd7e86764726f70706564f6f6683120616363657373",
+						"851b000001a2ce8bd7e969666f7262696464656e506f7fba74e6c7769ebe5a7fa226767f4ff66961646d696e2e6c6f67"
+					]
+				},
+				{
+					"at": 1798848000000,
+					"add": {
+						"kind": "call",
+						"peer": "8180c0018139770ea87d175f56a35466c34c7ecccb8d8a91b4ee37a25df60f5b8fc9b394d2ae7d42db76e395e7fcd2b7cb26d2ed9f30a2783d13d7c1791b81083ccd1590",
+						"ip": null,
+						"detail": "echo"
+					},
+					"expect": "ok"
+				},
+				{
+					"at": 1798848000000,
+					"add": {
+						"kind": "forbidden",
+						"peer": "8180c0018139770ea87d175f56a35466c34c7ecccb8d8a91b4ee37a25df60f5b8fc9b394d2ae7d42db76e395e7fcd2b7cb26d2ed9f30a2783d13d7c1791b81083ccd1590",
+						"ip": null,
+						"detail": "echo"
+					},
+					"expect": "ok"
+				},
+				{
+					"entries": [
+						"851b000001a2ce8bd400646f70656e506f7fba74e6c7769ebe5a7fa226767f4f693139322e302e322e3762696e",
+						"851b000001a2ce8bd4016463616c6c506f7fba74e6c7769ebe5a7fa226767f4ff6646563686f",
+						"851b000001a2ce8bd4026463616c6c506f7fba74e6c7769ebe5a7fa226767f4ff6646563686f",
+						"851b000001a2ce8bd40469666f7262696464656e506f7fba74e6c7769ebe5a7fa226767f4ff6646563686f",
+						"851b000001a2ce8bd40464636f6e6e506f7fba74e6c7769ebe5a7fa226767f4f693139322e302e322e376870726f746f636f6c",
+						"851b000001a2ce8bd7e86764726f70706564f6f6683120616363657373",
+						"851b000001a2ce8bd7e969666f7262696464656e506f7fba74e6c7769ebe5a7fa226767f4ff66961646d696e2e6c6f67",
+						"851b000001a2d3b2300069666f7262696464656e50a416049bf7e02b8e27a1c3a062906d72f6646563686f",
+						"851b000001a2d3b230006764726f70706564f6f6683120616363657373",
+						"851b000001a2d3b230006463616c6c50a416049bf7e02b8e27a1c3a062906d72f6646563686f"
+					]
+				},
+				{
+					"prune": 1799366400005
+				},
+				{
+					"entries": [
+						"851b000001a2ce8bd400646f70656e506f7fba74e6c7769ebe5a7fa226767f4f6c3139322e302e322e302f323462696e",
+						"851b000001a2ce8bd4016463616c6c506f7fba74e6c7769ebe5a7fa226767f4ff6646563686f",
+						"851b000001a2ce8bd4026463616c6c506f7fba74e6c7769ebe5a7fa226767f4ff6646563686f",
+						"851b000001a2ce8bd40469666f7262696464656e506f7fba74e6c7769ebe5a7fa226767f4ff6646563686f",
+						"851b000001a2ce8bd40464636f6e6e506f7fba74e6c7769ebe5a7fa226767f4f6c3139322e302e322e302f32346870726f746f636f6c",
+						"851b000001a2ce8bd7e86764726f70706564f6f6683120616363657373",
+						"851b000001a2ce8bd7e969666f7262696464656e506f7fba74e6c7769ebe5a7fa226767f4ff66961646d696e2e6c6f67",
+						"851b000001a2d3b2300069666f7262696464656e50a416049bf7e02b8e27a1c3a062906d72f6646563686f",
+						"851b000001a2d3b230006764726f70706564f6f6683120616363657373",
+						"851b000001a2d3b230006463616c6c50a416049bf7e02b8e27a1c3a062906d72f6646563686f"
+					]
+				},
+				{
+					"prune": 1801353600005
+				},
+				{
+					"entries": [
+						"851b000001a2ce8bd7e86764726f70706564f6f6683120616363657373",
+						"851b000001a2ce8bd7e969666f7262696464656e506f7fba74e6c7769ebe5a7fa226767f4ff66961646d696e2e6c6f67",
+						"851b000001a2d3b2300069666f7262696464656e50a416049bf7e02b8e27a1c3a062906d72f6646563686f",
+						"851b000001a2d3b230006764726f70706564f6f6683120616363657373",
+						"851b000001a2d3b230006463616c6c50a416049bf7e02b8e27a1c3a062906d72f6646563686f"
+					]
+				},
+				{
+					"prune": 1801440000001
+				},
+				{
+					"entries": []
 				}
 			]
 		}

@@ -166,8 +166,9 @@ test("overview: next expiring tokens, time left, latest events of all nodes, cha
 	assert.equal(leftText(90_000), "1 min")
 	assert.equal(leftText(-5), "0 s")
 	assert.equal(leftText(3 * 86400_000), "3 d")
-	const ev = latestEvents({ 1: [{ time: 1 }, { time: 5 }], 2: [{ time: 3 }] }, 2)
-	assert.deepEqual(ev, [{ time: 5, node: 1 }, { time: 3, node: 2 }])
+	const kind = "forbidden"
+	const ev = latestEvents({ 1: [{ time: 1, kind }, { time: 5, kind }, { time: 9, kind: "call" }], 2: [{ time: 3, kind }, { time: 8, kind: "open" }] }, 2)
+	assert.deepEqual(ev, [{ time: 5, kind, node: 1 }, { time: 3, kind, node: 2 }], "mere accesses are no events")
 	// with an upper bound, the largest value stays below the top edge
 	assert.equal(sparkline([1, 1], 10, 12, 2), "0.0,6.0 10.0,6.0")
 })

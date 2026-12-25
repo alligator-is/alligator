@@ -6,8 +6,11 @@
 import { blake2s } from "@noble/hashes/blake2.js";
 import { isUint, type Value } from "./cbor.ts";
 
-/** forbidden: 403; token: invalid token; conn: connection error; rejected: rejected; invite: redemption of an invitation (EL19); dropped: rate limit. */
-export type AuditKind = "forbidden" | "token" | "conn" | "rejected" | "invite" | "dropped";
+/**
+ * forbidden: 403; token: invalid token; conn: connection error; rejected: rejected; invite: redemption of an
+ * invitation (EL19); dropped: over a limit; only with `log.access` (LF11) open: connection admitted, call: method accepted.
+ */
+export type AuditKind = "forbidden" | "token" | "conn" | "rejected" | "invite" | "dropped" | "open" | "call";
 
 /**
  * An entry of the audit log: time (Unix time in ms), kind, the peer's pseudonym
@@ -93,7 +96,7 @@ export function auditEntryValue(e: AuditEntry): Value {
 	return [e.time, e.kind, e.peer, e.ip, e.detail];
 }
 
-const KINDS = new Set(["forbidden", "token", "conn", "rejected", "invite", "dropped"]);
+const KINDS = new Set(["forbidden", "token", "conn", "rejected", "invite", "dropped", "open", "call"]);
 
 /** Reads an entry from its CBOR value; `undefined` if the value is not a valid entry. */
 export function auditEntryFromValue(v: Value): AuditEntry | undefined {

@@ -6,7 +6,7 @@ import type { AddressInfo } from "node:net";
 import { test } from "node:test";
 import { tokenRefsOf } from "./access.ts";
 import { adminMethods, adminWriteMethods, createAdmin, trackConn } from "./admin.ts";
-import { readAudit } from "./audit.ts";
+import { audit, readAudit } from "./audit.ts";
 import { tokenRef, type TokenBundle } from "./authorizer.ts";
 import type { Value } from "./cbor.ts";
 import { checkNodeConfig, loadNodeConfig } from "./config.ts";
@@ -120,8 +120,9 @@ test("the log settings change only at the node itself, also with adminRemote (PL
 	const file = () => JSON.parse(readFileSync(join(dir, "node.json"), "utf8")) as { log?: Value; metadata?: number };
 	const admin = await dial(t, s, [await token(1, { prefixes: ["admin."], rights: ["admin.config.set"] })], 1);
 	await assert.rejects(invokeName(admin, "admin.config.set", [{ metadata: 0, log: { keepDays: 1 } }]), (e) => isCallError(e) && e.callCode === CODE.forbidden && e.callMessage === '"log" can only be changed at the node itself');
+	assert.equal(await code(admin, "admin.config.set", [{ log: { access: false } }]), CODE.forbidden);
 	assert.deepEqual([file().log, file().metadata], [undefined, undefined], "nothing of it is taken over");
-	assert.deepEqual(readAudit(s.n.rpc.audit!).map((e) => [e.kind, e.detail]), [["forbidden", "admin.config.set"]]);
+	assert.deepEqual(readAudit(s.n.rpc.audit!).map((e) => [e.kind, e.detail]), [["forbidden", "admin.config.set"], ["forbidden", "admin.config.set"]]);
 	assert.equal(await code(admin, "admin.config.set", [{ metadata: 0 }]), 0);
 	// over the local transport: the given keys change, the others stay
 	const path = process.platform === "win32" ? `\\\\.\\pipe\\alligator-log-${process.pid}` : join(dir, "log.sock");
@@ -136,11 +137,13 @@ test("the log settings change only at the node itself, also with adminRemote (PL
 	t.after(() => closeRpc(here));
 	assert.equal(await invokeName(here, "admin.config.set", [{ log: { keepDays: 180 } }]), null);
 	assert.equal(await invokeName(here, "admin.config.set", [{ log: { ipDays: 30 } }]), null);
-	assert.deepEqual(file().log, { keepDays: 180, ipDays: 30 });
-	assert.deepEqual({ ...((await invokeName(here, "admin.config.get")) as { log: { [k: string]: Value } }).log }, { keepDays: 180, ipDays: 30 });
+	assert.equal(await invokeName(here, "admin.config.set", [{ log: { access: true } }]), null);
+	assert.deepEqual(file().log, { keepDays: 180, ipDays: 30, access: true });
+	assert.deepEqual({ ...((await invokeName(here, "admin.config.get")) as { log: { [k: string]: Value } }).log }, { keepDays: 180, ipDays: 30, access: true });
 	await assert.rejects(invokeName(here, "admin.config.set", [{ log: { keepDays: 10 } }]), (e) => isCallError(e) && e.callCode === CODE.badRequest && !!e.callMessage?.startsWith("log.ipDays: "));
 	const again = await nodeFromConfig(await loadNodeConfig(join(dir, "node.json")));
 	assert.deepEqual(again.rpc.audit!.periods, { keepMs: 180 * 86_400_000, ipMs: 30 * 86_400_000 });
+	assert.equal(audit(again.rpc.audit!, "call", { detail: "echo" }), "ok", "after the restart");
 });
 
 test("changes take effect immediately and persist after restart", async (t) => {

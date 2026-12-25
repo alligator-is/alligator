@@ -518,12 +518,16 @@ async fn the_log_settings_change_only_at_the_node_itself() {
     let e = invoke_name(&admin, "admin.config.set", both).await;
     let text = "\"log\" can only be changed at the node itself";
     assert_eq!(e, Err(call_error(CODE_FORBIDDEN, Some(text))));
+    let off = set(vec![("log", map(vec![("access", Value::Bool(false))]))]);
+    let e = code(&admin, "admin.config.set", off).await;
+    assert_eq!(e, CODE_FORBIDDEN);
     assert!(file().get("log").is_none() && file().get("metadata").is_none());
     let entries: Vec<(String, String)> = read_audit(&n.n.audit.lock().unwrap(), 0)
         .into_iter()
         .map(|e| (e.kind, e.detail))
         .collect();
-    assert_eq!(entries, [("forbidden".into(), "admin.config.set".into())]);
+    let refused = || ("forbidden".to_string(), "admin.config.set".to_string());
+    assert_eq!(entries, [refused(), refused()]);
     let metadata = set(vec![("metadata", Value::Int(0))]);
     assert_eq!(code(&admin, "admin.config.set", metadata).await, 0);
 
@@ -563,10 +567,13 @@ async fn the_log_settings_change_only_at_the_node_itself() {
     let here = serve_rpc(sc, Some(n.svc.clone()), RpcConfig::default());
     must(&here, "admin.config.set", set_log("keepDays", 180)).await;
     must(&here, "admin.config.set", set_log("ipDays", 30)).await;
-    let want = serde_json::json!({"keepDays": 180, "ipDays": 30});
+    let on = set(vec![("log", map(vec![("access", Value::Bool(true))]))]);
+    must(&here, "admin.config.set", on).await;
+    let want = serde_json::json!({"keepDays": 180, "ipDays": 30, "access": true});
     assert_eq!(file()["log"], want);
     let got = must(&here, "admin.config.get", vec![]).await;
     let want = map(vec![
+        ("access", Value::Bool(true)),
         ("ipDays", Value::Int(30)),
         ("keepDays", Value::Int(180)),
     ]);
@@ -582,7 +589,11 @@ async fn the_log_settings_change_only_at_the_node_itself() {
         keep_ms: 180 * DAY_MS,
         ip_ms: 30 * DAY_MS,
     };
-    assert_eq!(again.audit.lock().unwrap().periods, periods);
+    let mut l = again.audit.lock().unwrap();
+    assert_eq!(l.periods, periods);
+    let r = audit(&mut l, "call", None, None, "echo", now_ms());
+    assert_eq!(r, "ok", "after the restart");
+    drop(l);
     close_rpc(&here);
     close_rpc(&admin);
     local.abort();

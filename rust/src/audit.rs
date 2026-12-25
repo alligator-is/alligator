@@ -4,6 +4,9 @@
 //! them truncated after 7; `"log"` in node.json changes both. The log has a rate limit and takes
 //! at most 16 MiB a day.
 //!
+//! With `access` it also has every admitted connection and accepted call, in files of their own
+//! (`access/`) with their own limits: many allowed calls never displace a refused one (LF12).
+//!
 //! Entry: CBOR `[time-ms, kind, peer (16 bytes) / null, ip / null, detail]` (audit_entry.rs),
 //! stored in daily files (audit_days.rs). Same behaviour as js/src/audit.ts and go/audit.go
 //! (vectors/audit.json).
@@ -23,8 +26,16 @@ pub use crate::audit_entry::*;
 pub const AUDIT_KEY_MS: i64 = 30 * DAY_MS;
 /// Rate limit: entries per second (9.3).
 pub const DEFAULT_AUDIT_RATE: usize = 100;
-/// The log takes at most this many bytes a day (UTC); after that entries are only counted (9.2).
+/// Each part of the log takes at most this many bytes a day (UTC); after that entries are only counted (9.2).
 pub const AUDIT_DAY_BYTES: usize = 16 * 1024 * 1024;
+
+/// A part of the log with its own files and limits.
+struct AuditPart {
+    days: AuditDays,
+    window: i64,
+    count: usize,
+    dropped: usize,
+}
 
 /// The log of a node: daily files or memory only, retention periods, limits per second and day,
 /// log-keys for the pseudonyms and the listeners of `admin.log`. The caller puts it in a mutex.
@@ -35,10 +46,11 @@ pub struct AuditLog {
     pub periods: AuditPeriods,
     /// log-keys with the start of their period; the last one is current
     pub keys: Vec<(i64, Vec<u8>)>,
-    days: AuditDays,
-    window: i64,
-    count: usize,
-    dropped: usize,
+    /// what was refused, errors and invitations
+    security: AuditPart,
+    /// `open` and `call`; without `access_on` only what is still there from before
+    access: AuditPart,
+    access_on: bool,
     last_prune: i64,
     /// receive every new entry (admin.log with live, 11.1); run under the log's mutex
     /// and must not block
@@ -55,8 +67,8 @@ fn random_key() -> Vec<u8> {
     k
 }
 
-/// Options: `dir` stores day files `<dir>/YYYY-MM-DD` (CBOR sequence) and the log-keys in
-/// `<dir>/keys`; `log` is `"log"` of node.json (11.4), `None` = its defaults. `rate` and
+/// Options: `dir` stores day files `<dir>/YYYY-MM-DD` (CBOR sequence), those about accesses in
+/// `<dir>/access/`, and the log-keys in `<dir>/keys`; `log` is `"log"` of node.json (11.4), `None` = its defaults. `rate` and
 /// `day_bytes` (0 = default) and `key` (fixed log-key) are for tests.
 #[derive(Default)]
 pub struct AuditOptions {
@@ -71,11 +83,18 @@ pub struct AuditOptions {
 pub fn create_audit_log(o: AuditOptions, now: i64) -> std::io::Result<AuditLog> {
     let or = |n: usize, default: usize| if n == 0 { default } else { n };
     let log = o.log.unwrap_or_default();
+    let access_dir = o.dir.as_ref().map(|d| d.join("access"));
     let mut keys = Vec::new();
-    if let Some(d) = &o.dir {
-        create_private_dir(d)?;
+    if let (Some(d), Some(a)) = (&o.dir, &access_dir) {
+        create_private_dir(if log.access { a } else { d })?;
         keys = load_keys(d);
     }
+    let part = |dir| AuditPart {
+        days: open_days(dir),
+        window: 0,
+        count: 0,
+        dropped: 0,
+    };
     let mut l = AuditLog {
         rate: or(o.rate, DEFAULT_AUDIT_RATE),
         day_bytes: or(o.day_bytes, AUDIT_DAY_BYTES),
@@ -84,10 +103,9 @@ pub fn create_audit_log(o: AuditOptions, now: i64) -> std::io::Result<AuditLog> 
             ip_ms: i64::from(log.ip_days) * DAY_MS,
         },
         keys,
-        days: open_days(o.dir),
-        window: 0,
-        count: 0,
-        dropped: 0,
+        security: part(o.dir),
+        access: part(access_dir),
+        access_on: log.access,
         last_prune: 0,
         listeners: Vec::new(),
         next_id: 0,
@@ -113,7 +131,9 @@ fn create_private_dir(d: &Path) -> std::io::Result<()> {
 }
 
 fn save_keys(l: &AuditLog) {
-    let Some(d) = &l.days.dir else { return };
+    let Some(d) = &l.security.days.dir else {
+        return;
+    };
     let list = l
         .keys
         .iter()
@@ -155,10 +175,23 @@ fn current_key(l: &mut AuditLog, now: i64) -> Vec<u8> {
     k
 }
 
+fn is_access(kind: &str) -> bool {
+    matches!(kind, "open" | "call")
+}
+
+fn part_mut(l: &mut AuditLog, access: bool) -> &mut AuditPart {
+    if access {
+        &mut l.access
+    } else {
+        &mut l.security
+    }
+}
+
 /// Stores an entry and tells the listeners; false if the day is full or the file cannot be
 /// written.
-fn store(l: &mut AuditLog, e: &AuditEntry) -> bool {
-    if !append_day(&mut l.days, e, l.day_bytes) {
+fn store(l: &mut AuditLog, access: bool, e: &AuditEntry) -> bool {
+    let max = l.day_bytes;
+    if !append_day(&mut part_mut(l, access).days, e, max) {
         return false;
     }
     for (_, f) in &l.listeners {
@@ -169,7 +202,8 @@ fn store(l: &mut AuditLog, e: &AuditEntry) -> bool {
 
 /// Writes an entry: `peer` is the real peer ID (gets pseudonymised), `ip` an address in any form.
 /// Above the limits (per second and per day) entries are dropped and counted; the first entry of
-/// a later second that has room states the count (`dropped`). Result "ok" or "dropped".
+/// a later second that has room states the count (`dropped`; for accesses with ` access` behind
+/// it). `open` and `call` are only written with `access`. Result "ok", "dropped" or "off".
 pub fn audit(
     l: &mut AuditLog,
     kind: &str,
@@ -178,29 +212,35 @@ pub fn audit(
     detail: &str,
     now: i64,
 ) -> &'static str {
+    let access = is_access(kind);
+    if access && !l.access_on {
+        return "off";
+    }
     if now - l.last_prune >= DAY_MS {
         prune_audit(l, now);
     }
-    if now - l.window >= 1000 {
-        (l.window, l.count) = (now, 0);
-        if l.dropped > 0 {
+    let (rate, p) = (l.rate, part_mut(l, access));
+    if now - p.window >= 1000 {
+        (p.window, p.count) = (now, 0);
+        if p.dropped > 0 {
             let e = AuditEntry {
                 time: now,
                 kind: "dropped".into(),
                 peer: None,
                 ip: None,
-                detail: l.dropped.to_string(),
+                detail: format!("{}{}", p.dropped, if access { " access" } else { "" }),
             };
-            if store(l, &e) {
-                l.dropped = 0;
+            if store(l, access, &e) {
+                part_mut(l, access).dropped = 0;
             }
         }
     }
-    if l.count >= l.rate {
-        l.dropped += 1;
+    let p = part_mut(l, access);
+    if p.count >= rate {
+        p.dropped += 1;
         return "dropped";
     }
-    l.count += 1;
+    p.count += 1;
     let mut ip = ip.and_then(canonical_ip);
     if l.periods.ip_ms == 0 {
         ip = ip.map(|ip| truncate_ip(&ip));
@@ -212,34 +252,60 @@ pub fn audit(
         ip,
         detail: detail.into(),
     };
-    if store(l, &e) {
+    if store(l, access, &e) {
         return "ok";
     }
-    l.dropped += 1;
+    part_mut(l, access).dropped += 1;
     "dropped"
+}
+
+/// Entries of both parts by time; each part keeps its order, at the same time what was refused
+/// comes first.
+fn merge(security: Vec<AuditEntry>, access: Vec<AuditEntry>) -> Vec<AuditEntry> {
+    if access.is_empty() {
+        return security;
+    }
+    let mut out = Vec::with_capacity(security.len() + access.len());
+    let mut security = security.into_iter().peekable();
+    for e in access {
+        while let Some(s) = security.next_if(|s| s.time <= e.time) {
+            out.push(s);
+        }
+        out.push(e);
+    }
+    out.extend(security);
+    out
 }
 
 /// Entries in memory with `time >= since` (for admin.log, 11.1).
 pub fn audit_entries(l: &AuditLog, since: i64) -> Vec<AuditEntry> {
-    let entries = l.days.entries.iter();
-    entries.filter(|e| e.time >= since).cloned().collect()
+    let of = |p: &AuditPart| {
+        let entries = p.days.entries.iter();
+        entries.filter(|e| e.time >= since).cloned().collect()
+    };
+    merge(of(&l.security), of(&l.access))
 }
 
 /// The days with entries from the day of `since` on, ascending, to read them one after the other
 /// with [`read_audit_day`]; empty without a folder ([`audit_entries`] has them all then).
 pub fn audit_days(l: &AuditLog, since: i64) -> Vec<String> {
-    list_days(&l.days, since)
+    let mut days = list_days(&l.security.days, since);
+    days.extend(list_days(&l.access.days, since));
+    days.sort();
+    days.dedup();
+    days
 }
 
 /// The entries of one day with `time >= since`; a file with a broken end up to the first broken
 /// entry.
 pub fn read_audit_day(l: &AuditLog, day: &str, since: i64) -> Vec<AuditEntry> {
-    read_day(&l.days, day, since)
+    let of = |p: &AuditPart| read_day(&p.days, day, since);
+    merge(of(&l.security), of(&l.access))
 }
 
 /// Whether the log keeps its entries only in memory.
 pub(crate) fn audit_in_memory(l: &AuditLog) -> bool {
-    l.days.dir.is_none()
+    l.security.days.dir.is_none()
 }
 
 /// All entries with `time >= since` at once: with a folder from the daily files, otherwise from
@@ -320,7 +386,8 @@ pub fn prune_audit(l: &mut AuditLog, now: i64) {
         l.keys = keep;
         save_keys(l);
     }
-    prune_days(&mut l.days, now, l.periods);
+    prune_days(&mut l.security.days, now, l.periods);
+    prune_days(&mut l.access.days, now, l.periods);
 }
 
 /// Now in milliseconds since 1970.

@@ -133,7 +133,8 @@ export function configChanges(now: Record<string, unknown>, form: Record<string,
 export const changeCount = (changes: Record<string, unknown>): number =>
 	Object.entries(changes).reduce((n, [k, v]) => n + (PARTS.includes(k) && isMap(v) ? Object.keys(v).length : 1), 0)
 
-export type LogPeriods = { keepDays: number, ipDays: number }
+/** `log` of the node; `access` (PLANUNG LF10) is missing with an older one. */
+export type LogPeriods = { keepDays: number, ipDays: number, access?: boolean }
 
 /**
  * The texts below the sliders of the log for the periods `next` instead of `now` (PLANUNG LF7):

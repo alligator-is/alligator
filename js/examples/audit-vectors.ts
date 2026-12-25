@@ -51,13 +51,15 @@ const entryCases: AuditEntry[] = [
 	{ time: 1798761600003, kind: "rejected", peer: null, ip: "192.0.2.1", detail: "rate" },
 	{ time: 1798761600004, kind: "dropped", peer: null, ip: null, detail: "17" },
 	{ time: 1798761600005, kind: "invite", peer: auditPseudonym(key, peers[1]!), ip: null, detail: "expired 0123456789abcdef" },
+	{ time: 1798761600006, kind: "open", peer: auditPseudonym(key, peers[0]!), ip: "2001:db8::1", detail: "in" },
+	{ time: 1798761600007, kind: "call", peer: auditPseudonym(key, peers[0]!), ip: null, detail: "contacts.search" },
 ];
 
 // Sequences: fixed log key, clock from outside.
 const t0 = 1798761600000; // 2027-01-01T00:00:00Z
 type Step = Record<string, unknown>;
-type Kind = "forbidden" | "token" | "conn" | "rejected";
-function sequence(o: { keepDays?: number; ipDays?: number; rate: number; dayBytes?: number }) {
+type Kind = Exclude<AuditEntry["kind"], "dropped" | "invite">;
+function sequence(o: { keepDays?: number; ipDays?: number; access?: boolean; rate: number; dayBytes?: number }) {
 	let now = t0;
 	const log = createAuditLog({ ...o, key, now: () => now });
 	const steps: Step[] = [];
@@ -90,8 +92,9 @@ prune(t0 + 30 * DAY_MS + 15); // the first two older than 30 days
 prune(t0 + 31 * DAY_MS);
 
 // Other periods and the limit per day; the settings of each are in the vector.
-const logs: Array<{ name: string; keepDays: number; ipDays: number; rate: number; dayBytes: number; steps: Step[] }> = [];
-function named(name: string, o: { keepDays: number; ipDays: number; rate: number; dayBytes: number }): ReturnType<typeof sequence> {
+type Settings = { keepDays: number; ipDays: number; access?: boolean; rate: number; dayBytes: number };
+const logs: Array<Settings & { name: string; steps: Step[] }> = [];
+function named(name: string, o: Settings): ReturnType<typeof sequence> {
 	const s = sequence(o);
 	logs.push({ name, ...o, steps: s.steps });
 	return s;
@@ -128,12 +131,38 @@ function named(name: string, o: { keepDays: number; ipDays: number; rate: number
 	s.add(t0 + DAY_MS + 5000, "forbidden", 1, null, "echo");
 	s.show();
 }
+{
+	const s = named("accesses off: open and call are not written", { keepDays: 30, ipDays: 7, access: false, rate: 3, dayBytes: 1000 });
+	s.add(t0, "open", 0, "192.0.2.7", "in");
+	s.add(t0 + 1, "call", 0, null, "echo");
+	s.add(t0 + 2, "forbidden", 0, null, "echo");
+	s.show();
+}
+{
+	// each part has its own rate and its own bytes per day
+	const s = named("accesses on: many of them displace no other entry", { keepDays: 30, ipDays: 7, access: true, rate: 3, dayBytes: 150 });
+	s.add(t0, "open", 0, "192.0.2.7", "in");
+	s.add(t0 + 1, "call", 0, null, "echo");
+	s.add(t0 + 2, "call", 0, null, "echo");
+	s.add(t0 + 3, "call", 0, null, "echo"); // above the rate of accesses
+	s.add(t0 + 4, "forbidden", 0, null, "echo");
+	s.add(t0 + 4, "conn", 0, "192.0.2.7", "protocol");
+	s.add(t0 + 1000, "call", 0, null, "echo"); // no room for `dropped`: the day is full for accesses
+	s.add(t0 + 1001, "forbidden", 0, null, "admin.log");
+	s.show();
+	s.add(t0 + DAY_MS, "call", 1, null, "echo");
+	s.add(t0 + DAY_MS, "forbidden", 1, null, "echo"); // same time: before the access
+	s.show();
+	s.prune(t0 + 7 * DAY_MS + 5);
+	s.prune(t0 + 30 * DAY_MS + 5);
+	s.prune(t0 + 31 * DAY_MS + 1);
+}
 
 writeFileSync(
 	out,
 	JSON.stringify(
 		{
-			description: "Audit log (SPEC 9.3, 14.3): pseudonym = BLAKE2s-128(key = log key, peer-id); IP addresses canonical (IPv4 dotted, IPv6 per RFC 5952, IPv4 in IPv6 as IPv4, without zone) and truncated (IPv4 /24, IPv6 /48); entry = CBOR [time-ms, kind, peer / null, ip / null, detail]; sequence with rate 3 per second (window starts at the first entry), truncation after more than 7 days, deletion after more than 30 days; logs = the same with other settings (keepDays, ipDays, rate per second, dayBytes = limit per day in UTC; the first entry without room fills the day).",
+			description: "Audit log (SPEC 9.3, 14.3): pseudonym = BLAKE2s-128(key = log key, peer-id); IP addresses canonical (IPv4 dotted, IPv6 per RFC 5952, IPv4 in IPv6 as IPv4, without zone) and truncated (IPv4 /24, IPv6 /48); entry = CBOR [time-ms, kind, peer / null, ip / null, detail]; sequence with rate 3 per second (window starts at the first entry), truncation after more than 7 days, deletion after more than 30 days; logs = the same with other settings (keepDays, ipDays, rate per second, dayBytes = limit per day in UTC; the first entry without room fills the day; access = also write open and call, which have their own rate and bytes per day, entries are read by time and at the same time those of the other kinds first).",
 			logKey: toHex(key),
 			pseudonyms: peers.map((p) => ({ peerId: toHex(p), pseudonym: toHex(auditPseudonym(key, p)) })),
 			ips,

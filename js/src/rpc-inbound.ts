@@ -16,7 +16,7 @@ import { type CallEntry, stepEntry, sendFrame } from "./rpc-calls.ts";
 import { type Stream, streamSend, items } from "./stream.ts";
 import { onGoaway, refuseHopeless } from "./goaway.ts";
 import { holdFrame } from "./waiting.ts";
-import { inviteFrom, guestFrom, allowed, countsAsLoad, isLoadName, isFreeName, loadAllowed, inviteAnswer, tokenAnswer, presentAnswer, lookupHandler, revocationsAnswer, auditConn } from "./rpc-access.ts";
+import { inviteFrom, guestFrom, allowed, countsAsLoad, isLoadName, isFreeName, loadAllowed, inviteAnswer, tokenAnswer, presentAnswer, lookupHandler, revocationsAnswer, auditCall, auditConn } from "./rpc-access.ts";
 
 const MESSAGE_MAX = 1024;
 
@@ -158,6 +158,7 @@ export function handleCall(c: RpcConn, id: number, method: number, args: Value[]
 		sendFrame(c, { type: "error", id, code: CODE.badRequest, message: schemaMessage(bad) });
 		return true;
 	}
+	auditCall(c, m.name);
 	const e: CallEntry = { id, callee: true, st: newCallState(true, m.kind ?? KIND.call, id), items: [], sizes: [], held: 0, inDone: false, waiters: [], ac: new AbortController(), input: m.describe?.["input"], ...(m.quiet ? { quiet: true } : {}), ...(countsAsLoad(m.name) ? { load: true } : {}) };
 	if (c.checkOutput) {
 		e.itemSchema = m.describe?.["item"];
@@ -249,6 +250,7 @@ function handleNotify(c: RpcConn, method: number, args: Value[]): void {
 	}
 	const schema = m.describe?.["args"];
 	if (schema !== undefined && checkSchema(schema, args)) return; // wrong arguments: silently discard (6.2, 9.3)
+	auditCall(c, m.name);
 	const ac = new AbortController();
 	c.notes.add(ac);
 	const limit = timeoutOf(m) ?? c.handlerTimeoutMs;

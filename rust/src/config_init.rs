@@ -162,9 +162,10 @@ pub fn node_config_schema() -> J {
     let mainline_schema = json!({"type": ["boolean", "object"], "default": false, "additionalProperties": false, "description": "the public Mainline DHT, only as a client: true (all defaults), false or an object, which means on; not with metadata 2. The node publishes its addresses there, encrypted and under a key that only those can calculate who know appKey and peer ID; strangers all over the world see its IP",
         "properties": {"port": {"type": ["integer", "null"], "minimum": 1, "maximum": 65535, "default": null, "description": "own UDP port; null = any"},
             "bootstrap": {"type": "array", "items": {"type": "string", "pattern": ":[0-9]{1,5}$"}, "maxItems": MAX_MAINLINE_BOOTSTRAP, "uniqueItems": true, "default": MAINLINE_BOOTSTRAP, "description": "start contacts <host>:<port>, with a DNS name or an IPv4 address"}}});
-    let log_schema = json!({"type": "object", "additionalProperties": false, "description": "how long the audit log keeps its entries and the whole IP addresses in them; over admin.config.set only at the node itself",
+    let log_schema = json!({"type": "object", "additionalProperties": false, "description": "the audit log: how long it keeps its entries and the whole IP addresses in them, and whether it has every access; over admin.config.set only at the node itself",
         "properties": {"keepDays": {"type": "integer", "minimum": 1, "maximum": MAX_LOG_DAYS, "default": LOG_KEEP_DAYS, "description": "days an entry stays"},
-            "ipDays": {"type": "integer", "minimum": 0, "maximum": MAX_LOG_DAYS, "default": LOG_IP_DAYS, "description": "days until the IP address of an entry is truncated, at most keepDays; 0 = truncated when written"}}});
+            "ipDays": {"type": "integer", "minimum": 0, "maximum": MAX_LOG_DAYS, "default": LOG_IP_DAYS, "description": "days until the IP address of an entry is truncated, at most keepDays; 0 = truncated when written"},
+            "access": {"type": "boolean", "default": false, "description": "also write down who connected and which method they called, never arguments or results"}}});
     // added on their own: one json! with all keys exceeds the macro recursion limit
     if let Some(o) = properties.as_object_mut() {
         o.insert("mdns".into(), mdns_schema);

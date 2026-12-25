@@ -1,5 +1,5 @@
-//! `"log"` in `node.json` (SPEC 11.4, 14.3, PLANUNG LF1): how long the audit log keeps its
-//! entries and the whole IP addresses in them. `node.rs` starts the log with it. Same rules as
+//! `"log"` in `node.json` (SPEC 11.4, 14.3, PLANUNG LF1, LF10): how long the audit log keeps its
+//! entries and the whole IP addresses in them, and whether it also has every access. `node.rs` starts the log with it. Same rules as
 //! js/src/config-log.ts and go/config_log.go.
 
 use crate::config::AddIssue;
@@ -21,6 +21,8 @@ pub struct LogConfig {
     /// Days until the IP address of an entry is truncated, at most `keep_days`; 0 = truncated
     /// already when written. Default 7, or `keep_days` if that is less.
     pub ip_days: u32,
+    /// Also write down every admitted connection and accepted call (9.3); default `false`.
+    pub access: bool,
 }
 
 impl Default for LogConfig {
@@ -28,6 +30,7 @@ impl Default for LogConfig {
         LogConfig {
             keep_days: LOG_KEEP_DAYS,
             ip_days: LOG_IP_DAYS,
+            access: false,
         }
     }
 }
@@ -35,7 +38,7 @@ impl Default for LogConfig {
 impl LogConfig {
     /// As JSON, as in `vectors/config.json`.
     pub fn to_json(&self) -> J {
-        json!({"keepDays": self.keep_days, "ipDays": self.ip_days})
+        json!({"keepDays": self.keep_days, "ipDays": self.ip_days, "access": self.access})
     }
 }
 
@@ -50,12 +53,21 @@ pub(crate) fn log_config(v: Option<&J>, add: &mut AddIssue) -> LogConfig {
             return c;
         }
     };
-    for k in m.keys().filter(|k| *k != "keepDays" && *k != "ipDays") {
+    let known = ["keepDays", "ipDays", "access"];
+    for k in m.keys().filter(|k| !known.contains(&k.as_str())) {
         add(
             &format!("log.{k}"),
             "unknown",
             format!("unknown key \"{k}\""),
         );
+    }
+    match m.get("access") {
+        None => {}
+        Some(J::Bool(on)) => c.access = *on,
+        Some(_) => {
+            let text = "\"log.access\" must be true or false";
+            add("log.access", "type", text.into());
+        }
     }
     let mut ok = true;
     let mut days = |key: &str, min: u32, value: &mut u32| {

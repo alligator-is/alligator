@@ -16,7 +16,7 @@ import {
 	SigningServiceIdentity, type Candidate, type IShellService, type MetricSample, type NodeEntry, type NodeLoad, type RootInfo, type RunNode, type IssuedEntry,
 } from "../core/identities.ts"
 import { createStore } from "../core/store.ts"
-import { logReducer, peersReducer, type LogItem, type PeerItem } from "../services/live.ts"
+import { logKindText, logReducer, peersReducer, type LogItem, type PeerItem } from "../services/live.ts"
 import {
 	clock, counts, latestEvents, layoutGraph, leftText, nextExpiring, sparkline, TOKEN_SOON_MS, totalSeries, warnings, type GraphPoint, type Warning,
 } from "../services/overview.ts"
@@ -415,7 +415,7 @@ function EventsCard({ nodes }: { nodes: NodeEntry[] }) {
 					<div key={i} className={mergeClasses(styles.row, styles.line)} role="button" tabIndex={0} onClick={() => open.node(e.node)} onKeyDown={(k) => { if (k.key === "Enter") open.node(e.node) }}>
 						{peer ? <PeerSymbol id={peer} size={14} /> : null}
 						<Caption1 className={styles.hint} style={{ flexShrink: 0 }}>{timeText(e.time)}</Caption1>
-						<Badge size="small" appearance="tint" color={e.kind === "forbidden" ? "danger" : "informative"} style={{ flexShrink: 0 }}>{t("log.kind." + e.kind)}</Badge>
+						<Badge size="small" appearance="tint" color={e.kind === "forbidden" ? "danger" : "informative"} style={{ flexShrink: 0 }}>{logKindText(e.kind, t)}</Badge>
 						<Text className={mergeClasses(styles.clip, styles.mono)}>{mask(e.detail)}</Text>
 					</div>
 				)

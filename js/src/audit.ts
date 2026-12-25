@@ -5,6 +5,9 @@
  * them truncated after 7; `"log"` in node.json changes both. The log has a rate limit and takes
  * at most 16 MiB a day.
  *
+ * With `access` it also has every admitted connection and accepted call, in files of their own
+ * (`access/`) with their own limits: many allowed calls never displace a refused one (LF12).
+ *
  * Entry: CBOR `[time-ms, kind, peer (16 bytes) / null, ip / null, detail]` (audit-entry.ts),
  * stored in daily files (audit-days.ts). Same behaviour in go/audit.go and rust/src/audit.rs
  * (vectors/audit.json).
@@ -25,8 +28,16 @@ export { AUDIT_MEMORY, DAY_MS } from "./audit-days.ts";
 export const AUDIT_KEY_MS = 30 * DAY_MS;
 /** Rate limit: entries per second (9.3). */
 export const DEFAULT_AUDIT_RATE = 100;
-/** The log takes at most this many bytes a day (UTC); after that entries are only counted (9.2). */
+/** Each part of the log takes at most this many bytes a day (UTC); after that entries are only counted (9.2). */
 export const AUDIT_DAY_BYTES = 16 * 1024 * 1024;
+
+/** A part of the log with its own files and limits. */
+export type AuditPart = {
+	days: AuditDays;
+	window: number;
+	count: number;
+	dropped: number;
+};
 
 /**
  * Audit log of a node: daily files in `dir` (or memory only), retention periods, limits per
@@ -42,10 +53,11 @@ export type AuditLog = {
 	now: () => number;
 	/** log-keys with the start of their period; the last one is current */
 	keys: Array<{ start: number; key: Uint8Array }>;
-	days: AuditDays;
-	window: number;
-	count: number;
-	dropped: number;
+	/** what was refused, errors and invitations */
+	security: AuditPart;
+	/** `open` and `call`; without `accessOn` only what is still there from before */
+	access: AuditPart;
+	accessOn: boolean;
 	lastPrune: number;
 	/** for admin.log with live (11.1): receive every new entry */
 	listeners: Set<(e: AuditEntry) => void>;
@@ -67,13 +79,15 @@ function loadKeys(dir: string): Array<{ start: number; key: Uint8Array }> {
 
 /**
  * Creates the log and enforces the retention periods. With `dir`, entries are stored in daily
- * files `<dir>/YYYY-MM-DD` (CBOR sequence) and the log-keys in `<dir>/keys`. `keepDays` and
- * `ipDays` are `"log"` of node.json (11.4); `rate`, `dayBytes` and `key` (fixed log-key) are
- * for tests.
+ * files `<dir>/YYYY-MM-DD` (CBOR sequence), those about accesses in `<dir>/access/`, and the
+ * log-keys in `<dir>/keys`. `keepDays`, `ipDays` and `access` are `"log"` of node.json (11.4);
+ * `rate`, `dayBytes` and `key` (fixed log-key) are for tests.
  */
-export function createAuditLog(o: { dir?: string; keepDays?: number; ipDays?: number; rate?: number; dayBytes?: number; now?: () => number; key?: Uint8Array } = {}): AuditLog {
+export function createAuditLog(o: { dir?: string; keepDays?: number; ipDays?: number; access?: boolean; rate?: number; dayBytes?: number; now?: () => number; key?: Uint8Array } = {}): AuditLog {
 	const now = o.now ?? Date.now;
-	if (o.dir) mkdirSync(o.dir, { recursive: true, mode: 0o700 });
+	const accessDir = o.dir && join(o.dir, "access");
+	if (o.dir) mkdirSync(o.access ? accessDir! : o.dir, { recursive: true, mode: 0o700 });
+	const part = (dir: string | undefined): AuditPart => ({ days: openDays(dir), window: 0, count: 0, dropped: 0 });
 	const keepDays = o.keepDays ?? LOG_KEEP_DAYS;
 	const log: AuditLog = {
 		dir: o.dir,
@@ -82,10 +96,9 @@ export function createAuditLog(o: { dir?: string; keepDays?: number; ipDays?: nu
 		periods: { keepMs: keepDays * DAY_MS, ipMs: (o.ipDays ?? Math.min(LOG_IP_DAYS, keepDays)) * DAY_MS },
 		now,
 		keys: o.dir ? loadKeys(o.dir) : [],
-		days: openDays(o.dir),
-		window: 0,
-		count: 0,
-		dropped: 0,
+		security: part(o.dir),
+		access: part(accessDir),
+		accessOn: o.access ?? false,
 		lastPrune: 0,
 		listeners: new Set(),
 	};
@@ -108,8 +121,8 @@ function currentKey(log: AuditLog, now: number): Uint8Array {
 }
 
 /** Stores an entry and tells the listeners; false if the day is full or the file cannot be written. */
-function store(log: AuditLog, e: AuditEntry): boolean {
-	if (!appendDay(log.days, e, log.dayBytes)) return false;
+function store(log: AuditLog, p: AuditPart, e: AuditEntry): boolean {
+	if (!appendDay(p.days, e, log.dayBytes)) return false;
 	for (const f of log.listeners) f(e);
 	return true;
 }
@@ -117,30 +130,48 @@ function store(log: AuditLog, e: AuditEntry): boolean {
 /**
  * Writes an entry. `peer` is the real peer ID (gets pseudonymized), `ip` an address in any form.
  * Above the limits (per second and per day) entries are dropped and counted; the first entry of
- * a later second that has room states the count (`dropped`).
+ * a later second that has room states the count (`dropped`; for accesses with ` access` behind it).
+ * `open` and `call` are only written with `access` ("off").
  */
-export function audit(log: AuditLog, kind: Exclude<AuditKind, "dropped">, o: { peer?: Uint8Array; ip?: string; detail: string }, now = log.now()): "ok" | "dropped" {
+export function audit(log: AuditLog, kind: Exclude<AuditKind, "dropped">, o: { peer?: Uint8Array; ip?: string; detail: string }, now = log.now()): "ok" | "dropped" | "off" {
+	const access = kind === "open" || kind === "call";
+	if (access && !log.accessOn) return "off";
+	const p = access ? log.access : log.security;
 	if (now - log.lastPrune >= DAY_MS) pruneAudit(log, now);
-	if (now - log.window >= 1000) {
-		log.window = now;
-		log.count = 0;
-		if (log.dropped > 0 && store(log, { time: now, kind: "dropped", peer: null, ip: null, detail: String(log.dropped) })) log.dropped = 0;
+	if (now - p.window >= 1000) {
+		p.window = now;
+		p.count = 0;
+		const detail = `${p.dropped}${access ? " access" : ""}`;
+		if (p.dropped > 0 && store(log, p, { time: now, kind: "dropped", peer: null, ip: null, detail })) p.dropped = 0;
 	}
-	if (log.count >= log.rate) {
-		log.dropped++;
+	if (p.count >= log.rate) {
+		p.dropped++;
 		return "dropped";
 	}
-	log.count++;
+	p.count++;
 	const peer = o.peer ? auditPseudonym(currentKey(log, now), o.peer) : null;
 	const ip = (o.ip && canonicalIp(o.ip)) ?? null;
-	if (store(log, { time: now, kind, peer, ip: ip && log.periods.ipMs === 0 ? truncateIp(ip) : ip, detail: o.detail })) return "ok";
-	log.dropped++;
+	if (store(log, p, { time: now, kind, peer, ip: ip && log.periods.ipMs === 0 ? truncateIp(ip) : ip, detail: o.detail })) return "ok";
+	p.dropped++;
 	return "dropped";
+}
+
+/** Entries of both parts by time; each part keeps its order, at the same time what was refused comes first. */
+function merge(security: AuditEntry[], access: AuditEntry[]): AuditEntry[] {
+	if (access.length === 0) return security;
+	const out: AuditEntry[] = [];
+	let i = 0;
+	for (const e of access) {
+		while (i < security.length && security[i]!.time <= e.time) out.push(security[i++]!);
+		out.push(e);
+	}
+	return out.concat(security.slice(i));
 }
 
 /** In-memory entries with `time >= since` (for admin.log, 11.1). */
 export function auditEntries(log: AuditLog, since = 0): AuditEntry[] {
-	return log.days.entries.filter((e) => e.time >= since);
+	const of = (p: AuditPart) => p.days.entries.filter((e) => e.time >= since);
+	return merge(of(log.security), of(log.access));
 }
 
 /**
@@ -148,12 +179,12 @@ export function auditEntries(log: AuditLog, since = 0): AuditEntry[] {
  * with {@link readAuditDay}; empty without a folder ({@link auditEntries} has them all then).
  */
 export function auditDays(log: AuditLog, since = 0): string[] {
-	return listDays(log.days, since);
+	return [...new Set([...listDays(log.security.days, since), ...listDays(log.access.days, since)])].sort();
 }
 
 /** The entries of one day with `time >= since`; a file with a broken tail up to the first broken entry. */
 export function readAuditDay(log: AuditLog, day: string, since = 0): AuditEntry[] {
-	return log.dir ? readDay(log.days, day, since) : [];
+	return log.dir ? merge(readDay(log.security.days, day, since), readDay(log.access.days, day, since)) : [];
 }
 
 /**
@@ -204,7 +235,8 @@ export function pruneAudit(log: AuditLog, now: number): void {
 		log.keys = keep;
 		saveKeys(log);
 	}
-	pruneDays(log.days, now, log.periods);
+	pruneDays(log.security.days, now, log.periods);
+	pruneDays(log.access.days, now, log.periods);
 }
 
 // the call layer writes the log only through here (WS21)

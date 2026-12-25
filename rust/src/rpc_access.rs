@@ -318,6 +318,7 @@ fn admit(c: &RpcConn) {
             return;
         }
         st.admitted = true;
+        audit_open(c); // still locked: before the first call of this peer
     }
     flush_pending(c);
 }
@@ -655,11 +656,11 @@ async fn poll_root(
 }
 
 /// Entry in the audit log (9.3) with the peer ID of this connection. The IP address only for
-/// connection events (`conn`, `rejected`), not for calls and tokens.
+/// connection events (`conn`, `rejected`, `open`), not for calls and tokens.
 pub(crate) fn audit_conn(c: &RpcConn, kind: &str, detail: &str) {
     let Some(l) = &c.audit else { return };
     let ip = match kind {
-        "conn" | "rejected" => c.remote_addr.map(|a| a.ip().to_string()),
+        "conn" | "rejected" | "open" => c.remote_addr.map(|a| a.ip().to_string()),
         _ => None,
     };
     let peer = c.peer.as_ref().map(|p| p.0.as_slice());
@@ -671,4 +672,22 @@ pub(crate) fn audit_conn(c: &RpcConn, kind: &str, detail: &str) {
         detail,
         now_ms(),
     );
+}
+
+/// The peer is admitted (LF11): `in` it connected, `out` this node did, `local` over the local
+/// transport.
+pub(crate) fn audit_open(c: &RpcConn) {
+    let how = match (&c.access, c.initiator) {
+        (None, _) => "local",
+        (_, true) => "out",
+        _ => "in",
+    };
+    audit_conn(c, "open", how);
+}
+
+/// A CALL or NOTIFY is accepted (LF11): only its name; not the protocol methods and not `node.*`.
+pub(crate) fn audit_call(c: &RpcConn, name: &str) {
+    if !name.starts_with('$') && !name.starts_with("node.") {
+        audit_conn(c, "call", name);
+    }
 }

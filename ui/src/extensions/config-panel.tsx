@@ -116,21 +116,25 @@ function AccessCard({ now, form, onChange }: { now: Record<string, unknown>, for
 const isPeriods = (v: unknown): v is LogPeriods =>
 	typeof v === "object" && v !== null && typeof (v as LogPeriods).keepDays === "number" && typeof (v as LogPeriods).ipDays === "number"
 
+type Days = "keepDays" | "ipDays"
+
 /**
- * How long the node keeps its audit log and the whole IP addresses in it (SPEC 14.3, PLANUNG LF7).
+ * How long the node keeps its audit log and the whole IP addresses in it (SPEC 14.3, PLANUNG LF7), and whether
+ * it also writes down every access (LF10).
  * `here`: connected at the node itself; over the network it refuses these changes.
  */
-function LogCard({ now, ranges, typed, here, onChange }: {
-	now: LogPeriods, ranges: Record<string, LimitRange>, typed: Record<string, string>, here: boolean, onChange: (typed: Record<string, string>) => void
+function LogCard({ now, ranges, typed, access, here, onChange, onAccess }: {
+	now: LogPeriods, ranges: Record<string, LimitRange>, typed: Record<string, string>, access: boolean | undefined, here: boolean
+	onChange: (typed: Record<string, string>) => void, onAccess: (on: boolean) => void
 }) {
 	const styles = useStyles()
 	const view = useViewStyles()
 	const t = useText()
-	const value = (key: keyof LogPeriods) => limitValue(typed[key] ?? String(now[key]), ranges[key]!) ?? now[key]
+	const value = (key: Days) => limitValue(typed[key] ?? String(now[key]), ranges[key]!) ?? now[key]
 	const keepDays = value("keepDays")
 	// the addresses never stay longer than the entries
 	const ipRange = { ...ranges.ipDays!, max: keepDays, default: Math.min(ranges.ipDays!.default, keepDays) }
-	const set = (key: keyof LogPeriods, text: string | undefined) => {
+	const set = (key: Days, text: string | undefined) => {
 		const { [key]: _, ...rest } = typed
 		const next: Record<string, string> = text === undefined ? rest : { ...rest, [key]: text }
 		const keep = limitValue(next.keepDays ?? String(now.keepDays), ranges.keepDays!)
@@ -147,6 +151,11 @@ function LogCard({ now, ranges, typed, here, onChange }: {
 			))}
 			{here ? logHints(now, { keepDays, ipDays: value("ipDays") }).map((key) => <Caption1 key={key} data-log-hint={key}>{t(key, { days: limitText(keepDays, LOG_PERIODS.keepDays, t, "") })}</Caption1>)
 				: <Caption1 className={view.hint} data-log-hint="onlyHere">{t("config.log.onlyHere")}</Caption1>}
+			{now.access === undefined ? null : (
+				<Field hint={t("config.log.accessHint")}>
+					<Switch checked={access ?? now.access} disabled={!here} label={t("config.log.access")} data-log-access="" onChange={(_, d) => onAccess(d.checked)} />
+				</Field>
+			)}
 		</div>
 	)
 }
@@ -163,6 +172,7 @@ function ConfigForm({ id }: { id: number }) {
 	/** Changed values: limits as typed, the others as they are sent. */
 	const [limits, setLimits] = useState<Record<string, string>>({})
 	const [log, setLog] = useState<Record<string, string>>({})
+	const [access, setAccess] = useState<boolean>()
 	const [form, setForm] = useState<Record<string, unknown>>({})
 	const [lines, setLines] = useState("")
 	const [more, setMore] = useState(false)
@@ -185,10 +195,10 @@ function ConfigForm({ id }: { id: number }) {
 	const parsed = configArgs(lines)
 	const valid = parsed !== undefined && [...typed, ...typedLog].every(([, v]) => v !== undefined) && logOk
 	const changes = now && parsed ? configChanges(now, {
-		...form, ...(typed.length ? { limits: Object.fromEntries(typed) } : {}), ...(typedLog.length ? { log: Object.fromEntries(typedLog) } : {}),
+		...form, ...(typed.length ? { limits: Object.fromEntries(typed) } : {}), log: { ...Object.fromEntries(typedLog), ...(access === undefined ? {} : { access }) },
 	}, parsed) : {}
 	const n = changeCount(changes)
-	const discard = () => { setLimits({}); setLog({}); setForm({}); setLines("") }
+	const discard = () => { setLimits({}); setLog({}); setAccess(undefined); setForm({}); setLines("") }
 	const restart = async () => {
 		if (!run || !mine) return
 		await run.stop(mine.id)
@@ -235,7 +245,7 @@ function ConfigForm({ id }: { id: number }) {
 				<div className={styles.groups}>
 					<AccessCard now={now} form={form} onChange={(key, value) => setForm(({ [key]: _, ...rest }) => value === now[key] ? rest : { ...rest, [key]: value })} />
 					{cards(false)}
-					{nowLog ? <LogCard now={nowLog} ranges={logRanges} typed={log} here={node?.kind === "local"} onChange={setLog} /> : null}
+					{nowLog ? <LogCard now={nowLog} ranges={logRanges} typed={log} access={access} here={node?.kind === "local"} onChange={setLog} onAccess={setAccess} /> : null}
 				</div>
 				<Button appearance="subtle" style={{ alignSelf: "flex-start" }} icon={more ? <ChevronDownRegular /> : <ChevronRightRegular />} aria-expanded={more}
 					data-config-more="" onClick={() => setMore(!more)}>{t("config.more")}</Button>

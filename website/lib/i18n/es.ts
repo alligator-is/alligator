@@ -752,6 +752,10 @@ export const es: Dict = {
 						title: "Borrar",
 						text: "`deleted` cuenta lo que ya no está, `retained` lo que queda. Las entradas del registro quedan hasta el final de su plazo, porque sirven a la seguridad; `log-until` dice cuándo se va la última (milisegundos desde 1970). Con el token también desaparece el acceso, hasta que el dispositivo lo presente de nuevo. Si ya no debe poder hacerlo, revoca el token.",
 					},
+					{
+						title: "Anotar los accesos, solo si tienes que hacerlo",
+						text: "Por defecto el nodo no anota quién estaba conectado ni qué se llamó. Si tienes que poder demostrarlo, por ejemplo con datos de salud, lo activas con `log.access` y reinicias el nodo. `open` es una conexión, `call` una llamada con el nombre del método, nunca su contenido. Son muchos más datos sobre otros: di a la gente que lo haces. Para estas entradas valen los mismos plazos, y nunca desplazan a las llamadas rechazadas. Con `log.access=false` lo desactivas; en la aplicación es un interruptor debajo de los dos deslizadores.",
+					},
 				],
 				test: [
 					{

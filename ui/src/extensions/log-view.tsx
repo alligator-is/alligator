@@ -12,7 +12,7 @@ import { defineService, type IDisposable } from "../core/service-container.ts"
 import { NetworkServiceIdentity, NotificationServiceIdentity, SelectionServiceIdentity, ShellServiceIdentity, type IShellService, type NodeEntry } from "../core/identities.ts"
 import { createStore } from "../core/store.ts"
 import { levelCounts, logText, mergeLog, NO_FILTER, type LogFilter, type LogLevel, type LogRow, type LogSource } from "../services/app-log.ts"
-import { logReducer, type LogItem } from "../services/live.ts"
+import { logKindText, logReducer, type LogItem } from "../services/live.ts"
 import { MASK } from "../services/privacy.ts"
 import { useOptionalService, useService, useStore } from "../shell/use-store.ts"
 import { useText } from "../shell/Shell.tsx"
@@ -153,7 +153,7 @@ function LogView() {
 							{ICON[r.level]}
 							<Caption1 className={styles.hint}>{timeText(r.time)}</Caption1>
 							<SourceCell row={r} nodes={nodes} />
-							<Caption1>{r.source === "app" ? t("logView.intent." + r.kind) : t("log.kind." + r.kind)}</Caption1>
+							<Caption1>{r.source === "app" ? t("logView.intent." + r.kind) : logKindText(r.kind, t)}</Caption1>
 							<span className={mergeClasses(styles.text, isOpen && styles.textOpen)} title={isOpen ? undefined : mask(r.text)}>
 								{mask(r.text)}{isOpen && (r.peer || r.ip) ? `\n${[r.peer ? mask(r.peer) : "", r.ip ?? ""].filter(Boolean).join(" · ")}` : ""}
 							</span>

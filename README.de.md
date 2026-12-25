@@ -811,3 +811,6 @@ Phase 3b (Admin-API, Schritte in PLANUNG.md, Abschnitt 5b):
 - Schritt LF, zweiter Teil (2026-12-25): Die Fristen stehen in der App als zwei Regler, mit Hinweisen: Über 30 Tagen
   braucht man einen Grund, kürzere Fristen löschen beim nächsten Start, längere holen nichts zurück. Auf der Website
   zeigt eine neue Anleitung, wie man das Log ansieht, die Fristen einstellt, Auskunft gibt und löscht.
+- Schritt LF, dritter Teil (2026-12-25): Auf Wunsch (`log.access`, Standard aus) schreibt ein Knoten auch auf, wer sich
+  verbunden und wer welche Methode aufgerufen hat, nie den Inhalt. Diese Einträge haben eigene Dateien und Grenzen, damit
+  viele erlaubte Aufrufe die Meldungen über abgelehnte nicht verdrängen. Schalter in der App. SPEC 0.QQQ.

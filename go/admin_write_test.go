@@ -174,10 +174,13 @@ func TestLogSettingsOnlyLocal(t *testing.T) {
 	if e == nil || e.Code != CodeForbidden || e.Message != `"log" can only be changed at the node itself` {
 		t.Fatal(e)
 	}
+	if e := set(admin, map[any]any{"log": map[any]any{"access": false}}); e == nil || e.Code != CodeForbidden {
+		t.Fatal(e)
+	}
 	if f := file(); f["log"] != nil || f["metadata"] != nil {
 		t.Fatal("something of it was taken over", f)
 	}
-	if log := ReadAudit(w.n.RPC.Audit, 0); len(log) != 1 || log[0].Kind != "forbidden" || log[0].Detail != "admin.config.set" || log[0].Peer == nil || log[0].IP != "" {
+	if log := ReadAudit(w.n.RPC.Audit, 0); len(log) != 2 || log[0].Kind != "forbidden" || log[0].Detail != "admin.config.set" || log[0].Peer == nil || log[0].IP != "" {
 		t.Fatal(log)
 	}
 	if e := set(admin, map[any]any{"metadata": uint64(0)}); e != nil {
@@ -196,15 +199,15 @@ func TestLogSettingsOnlyLocal(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, x := range []map[any]any{{"keepDays": uint64(180)}, {"ipDays": uint64(30)}} {
+	for _, x := range []map[any]any{{"keepDays": uint64(180)}, {"ipDays": uint64(30)}, {"access": true}} {
 		if e := set(here, map[any]any{"log": x}); e != nil {
 			t.Fatal(e)
 		}
 	}
-	if got := file()["log"]; !reflect.DeepEqual(got, map[string]any{"keepDays": 180.0, "ipDays": 30.0}) {
+	if got := file()["log"]; !reflect.DeepEqual(got, map[string]any{"keepDays": 180.0, "ipDays": 30.0, "access": true}) {
 		t.Fatal(got)
 	}
-	if got := strMap(strMap(must(t, here, "admin.config.get"))["log"]); !reflect.DeepEqual(got, map[string]any{"keepDays": uint64(180), "ipDays": uint64(30)}) {
+	if got := strMap(strMap(must(t, here, "admin.config.get"))["log"]); !reflect.DeepEqual(got, map[string]any{"keepDays": uint64(180), "ipDays": uint64(30), "access": true}) {
 		t.Fatal(got)
 	}
 	if e := set(here, map[any]any{"log": map[any]any{"keepDays": uint64(10)}}); e == nil || e.Code != CodeBadRequest || !strings.HasPrefix(e.Message, "log.ipDays: ") {
@@ -220,6 +223,9 @@ func TestLogSettingsOnlyLocal(t *testing.T) {
 	}
 	if again.RPC.Audit.periods != (auditPeriods{keepMs: 180 * dayMs, ipMs: 30 * dayMs}) {
 		t.Fatal(again.RPC.Audit.periods)
+	}
+	if got := Audit(again.RPC.Audit, "call", nil, "", "echo", time.Now()); got != "ok" {
+		t.Fatal("after the restart: ", got)
 	}
 }
 

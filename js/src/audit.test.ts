@@ -136,7 +136,7 @@ test("cleanup reads only the days in which something is due (LF6)", (t) => {
 	assert.deepEqual(readFileSync(file(3)), broken);
 	assert.equal(mark(), "2027-01-13\n");
 	// A shorter period truncates the days since, a longer one brings nothing back.
-	assert.equal(createAuditLog({ dir, keepDays: 60, ipDays: 0, now: () => clock.now }).days.truncated, "2027-01-19");
+	assert.equal(createAuditLog({ dir, keepDays: 60, ipDays: 0, now: () => clock.now }).security.days.truncated, "2027-01-19");
 	assert.ok(readAudit(again).every((e) => e.ip === "192.0.2.0/24"));
 	createAuditLog({ dir, keepDays: 60, ipDays: 60, now: () => clock.now });
 	assert.equal(mark(), "2027-01-19\n");
@@ -148,7 +148,7 @@ test("cleanup reads only the days in which something is due (LF6)", (t) => {
 	// Without the mark, or with a broken one, every day is read once.
 	for (const broken of ["yesterday", "2027-99-99"]) {
 		writeFileSync(join(dir, "truncated"), broken);
-		assert.equal(createAuditLog({ dir, keepDays: 60, ipDays: 7, now: () => clock.now }).days.truncated, "2027-01-12", broken);
+		assert.equal(createAuditLog({ dir, keepDays: 60, ipDays: 7, now: () => clock.now }).security.days.truncated, "2027-01-12", broken);
 	}
 	assert.equal(readFileSync(file(3)).length, broken.length - 2);
 });

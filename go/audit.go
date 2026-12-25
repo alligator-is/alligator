@@ -6,6 +6,9 @@ package alligator
 // truncated after 7; "log" in node.json changes both. The log has a rate limit and takes at most
 // 16 MiB a day.
 //
+// With Access it also has every admitted connection and accepted call, in files of their own
+// (access/) with their own limits: many allowed calls never displace a refused one (LF12).
+//
 // Entry: CBOR [time-ms, kind, peer (16 bytes) / null, ip / null, detail] (audit_entry.go), stored
 // in daily files (audit_days.go). Same behaviour as js/src/audit.ts and rust/src/audit.rs
 // (vectors/audit.json).
@@ -16,6 +19,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"sync"
 	"time"
@@ -27,7 +31,7 @@ const (
 	AuditKey = 30 * auditDay
 	// DefaultAuditRate: entries per second (9.3).
 	DefaultAuditRate = 100
-	// AuditDayBytes: the log takes at most this many bytes a day (UTC); after that entries are only
+	// AuditDayBytes: each part of the log takes at most this many bytes a day (UTC); after that entries are only
 	// counted (9.2).
 	AuditDayBytes = 16 * 1024 * 1024
 )
@@ -35,6 +39,14 @@ const (
 type auditKey struct {
 	start int64
 	key   []byte
+}
+
+// auditPart is a part of the log with its own files and limits.
+type auditPart struct {
+	days    dayFiles
+	window  int64
+	count   int
+	dropped int
 }
 
 // AuditLog is the log of a node; safe for multiple connections.
@@ -46,12 +58,12 @@ type AuditLog struct {
 	// periods: how long entries and the whole IP addresses in them stay.
 	periods auditPeriods
 	// keys are the log-keys with the start of their period; the last one is current.
-	keys      []auditKey
-	days      dayFiles
-	window    int64
-	count     int
-	dropped   int
-	lastPrune int64
+	keys []auditKey
+	// security: what was refused, errors and invitations; access: open and call, without accessOn
+	// only what is still there from before.
+	security, access auditPart
+	accessOn         bool
+	lastPrune        int64
 	// listeners get every new entry (admin.log with live, 11.1); called under mu,
 	// so they must not block.
 	listeners map[int]func(AuditEntry)
@@ -96,8 +108,8 @@ func loadKeys(dir string) []auditKey {
 	return out
 }
 
-// AuditOptions: Dir stores daily files <dir>/YYYY-MM-DD (CBOR sequence) and the log-keys in
-// <dir>/keys; Log is "log" of node.json (11.4), nil = the defaults. Rate (0 = DefaultAuditRate),
+// AuditOptions: Dir stores daily files <dir>/YYYY-MM-DD (CBOR sequence), those about accesses in
+// <dir>/access/, and the log-keys in <dir>/keys; Log is "log" of node.json (11.4), nil = the defaults. Rate (0 = DefaultAuditRate),
 // DayBytes (0 = AuditDayBytes) and Key (fixed log-key) are for tests.
 type AuditOptions struct {
 	Dir      string
@@ -113,7 +125,7 @@ func NewAuditLog(o AuditOptions, now time.Time) (*AuditLog, error) {
 	if o.Log != nil {
 		c = *o.Log
 	}
-	l := &AuditLog{dir: o.Dir, rate: o.Rate, dayBytes: o.DayBytes,
+	l := &AuditLog{dir: o.Dir, rate: o.Rate, dayBytes: o.DayBytes, accessOn: c.Access,
 		periods: auditPeriods{keepMs: int64(c.KeepDays) * dayMs, ipMs: int64(c.IPDays) * dayMs}}
 	if l.rate <= 0 {
 		l.rate = DefaultAuditRate
@@ -122,12 +134,19 @@ func NewAuditLog(o AuditOptions, now time.Time) (*AuditLog, error) {
 		l.dayBytes = AuditDayBytes
 	}
 	if o.Dir != "" {
-		if err := os.MkdirAll(o.Dir, 0o700); err != nil {
+		dir := o.Dir
+		if c.Access {
+			dir = filepath.Join(o.Dir, "access")
+		}
+		if err := os.MkdirAll(dir, 0o700); err != nil {
 			return nil, err
 		}
 		l.keys = loadKeys(o.Dir)
 	}
-	l.days = openDays(o.Dir)
+	l.security.days = openDays(o.Dir)
+	if o.Dir != "" {
+		l.access.days = openDays(filepath.Join(o.Dir, "access"))
+	}
 	if o.Key != nil {
 		l.keys = []auditKey{{now.UnixMilli(), bytes.Clone(o.Key)}}
 		l.saveKeys()
@@ -150,8 +169,8 @@ func (l *AuditLog) currentKey(now int64) []byte {
 
 // store keeps an entry and tells the listeners; false if the day is full or the file cannot be
 // written.
-func (l *AuditLog) store(e AuditEntry) bool {
-	if !appendDay(&l.days, e, l.dayBytes) {
+func (l *AuditLog) store(p *auditPart, e AuditEntry) bool {
+	if !appendDay(&p.days, e, l.dayBytes) {
 		return false
 	}
 	for _, f := range l.listeners {
@@ -162,26 +181,33 @@ func (l *AuditLog) store(e AuditEntry) bool {
 
 // Audit writes an entry: peer is the real peer ID (gets pseudonymised) or nil, ip an address in
 // any form or empty. Above the limits (per second and per day) entries are dropped and counted;
-// the first entry of a later second that has room states the count (dropped). Result "ok" or
-// "dropped".
+// the first entry of a later second that has room states the count (dropped; for accesses with
+// " access" behind it). open and call are only written with Access. Result "ok", "dropped" or "off".
 func Audit(l *AuditLog, kind string, peer []byte, ip, detail string, now time.Time) string {
 	l.mu.Lock()
 	defer l.mu.Unlock()
+	p, suffix := &l.security, ""
+	if kind == "open" || kind == "call" {
+		if !l.accessOn {
+			return "off"
+		}
+		p, suffix = &l.access, " access"
+	}
 	t := now.UnixMilli()
 	if t-l.lastPrune >= dayMs {
 		l.prune(t)
 	}
-	if t-l.window >= 1000 {
-		l.window, l.count = t, 0
-		if l.dropped > 0 && l.store(AuditEntry{Time: t, Kind: "dropped", Detail: strconv.Itoa(l.dropped)}) {
-			l.dropped = 0
+	if t-p.window >= 1000 {
+		p.window, p.count = t, 0
+		if p.dropped > 0 && l.store(p, AuditEntry{Time: t, Kind: "dropped", Detail: strconv.Itoa(p.dropped) + suffix}) {
+			p.dropped = 0
 		}
 	}
-	if l.count >= l.rate {
-		l.dropped++
+	if p.count >= l.rate {
+		p.dropped++
 		return "dropped"
 	}
-	l.count++
+	p.count++
 	e := AuditEntry{Time: t, Kind: kind, Detail: detail}
 	if peer != nil {
 		e.Peer = AuditPseudonym(l.currentKey(t), peer)
@@ -192,18 +218,49 @@ func Audit(l *AuditLog, kind string, peer []byte, ip, detail string, now time.Ti
 			e.IP = TruncateIP(e.IP)
 		}
 	}
-	if !l.store(e) {
-		l.dropped++
+	if !l.store(p, e) {
+		p.dropped++
 		return "dropped"
 	}
 	return "ok"
+}
+
+// mergeEntries: entries of both parts by time; each part keeps its order, at the same time what was
+// refused comes first.
+func mergeEntries(security, access []AuditEntry) []AuditEntry {
+	if len(access) == 0 {
+		return security
+	}
+	out := make([]AuditEntry, 0, len(security)+len(access))
+	i := 0
+	for _, e := range access {
+		for ; i < len(security) && security[i].Time <= e.Time; i++ {
+			out = append(out, security[i])
+		}
+		out = append(out, e)
+	}
+	return append(out, security[i:]...)
+}
+
+func (l *AuditLog) inMemory(since int64) []AuditEntry {
+	return mergeEntries(entriesSince(l.security.days.entries, since), entriesSince(l.access.days.entries, since))
+}
+
+func (l *AuditLog) listDays(since int64) []string {
+	days := append(listDays(&l.security.days, since), listDays(&l.access.days, since)...)
+	slices.Sort(days)
+	return slices.Compact(days)
+}
+
+func (l *AuditLog) readDay(day string, since int64) []AuditEntry {
+	return mergeEntries(readDay(&l.security.days, day, since), readDay(&l.access.days, day, since))
 }
 
 // AuditEntries: entries in memory with Time >= since (for admin.log, 11.1).
 func AuditEntries(l *AuditLog, since int64) []AuditEntry {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	return entriesSince(l.days.entries, since)
+	return l.inMemory(since)
 }
 
 // AuditDays are the days with entries from the day of since on, ascending, to read them one after
@@ -211,7 +268,7 @@ func AuditEntries(l *AuditLog, since int64) []AuditEntry {
 func AuditDays(l *AuditLog, since int64) []string {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	return listDays(&l.days, since)
+	return l.listDays(since)
 }
 
 // ReadAuditDay returns the entries of one day with Time >= since; a file with a broken end up to
@@ -222,7 +279,7 @@ func ReadAuditDay(l *AuditLog, day string, since int64) []AuditEntry {
 	}
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	return readDay(&l.days, day, since)
+	return l.readDay(day, since)
 }
 
 // ReadAudit returns all entries with Time >= since at once: with a directory from the daily files,
@@ -245,12 +302,12 @@ func ReadAudit(l *AuditLog, since int64) []AuditEntry {
 func WatchAudit(l *AuditLog, since int64, f func(AuditEntry)) (days []string, last []AuditEntry, stop func()) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	days = listDays(&l.days, since)
+	days = l.listDays(since)
 	if n := len(days); n > 0 {
-		last = readDay(&l.days, days[n-1], since)
+		last = l.readDay(days[n-1], since)
 		days = days[:n-1]
 	} else if l.dir == "" {
-		last = entriesSince(l.days.entries, since)
+		last = l.inMemory(since)
 	}
 	if l.listeners == nil {
 		l.listeners = map[int]func(AuditEntry){}
@@ -315,7 +372,8 @@ func (l *AuditLog) prune(now int64) {
 		l.keys = keys
 		l.saveKeys()
 	}
-	pruneDays(&l.days, now, l.periods)
+	pruneDays(&l.security.days, now, l.periods)
+	pruneDays(&l.access.days, now, l.periods)
 }
 
 // hostOf: IP address of a net.Addr without port (for the audit log).

@@ -145,5 +145,5 @@ fn a_long_log_is_exported_whole_and_its_settings_change_only_at_the_node() {
     let all = ok(dir, &[&["node", "config", "get"][..], &here].concat());
     let line = all.lines().find(|l| l.starts_with("log ")).unwrap();
     let shown = line.trim_start_matches("log").trim();
-    assert_eq!(shown, r#"{"ipDays":7,"keepDays":90}"#);
+    assert_eq!(shown, r#"{"access":false,"ipDays":7,"keepDays":90}"#);
 }

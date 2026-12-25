@@ -742,6 +742,10 @@ export const de: Dict = {
 						title: "Löschen",
 						text: "`deleted` zählt, was weg ist, `retained`, was bleibt. Die Einträge im Log bleiben bis zum Ende ihrer Frist, weil sie der Sicherheit dienen; `log-until` sagt, wann der letzte geht (Millisekunden seit 1970). Mit dem Token ist auch der Zugang weg, bis das Gerät es wieder vorlegt. Soll es das nicht mehr können, widerrufe das Token.",
 					},
+					{
+						title: "Zugriffe mitschreiben, nur wenn du es musst",
+						text: "Von sich aus schreibt der Knoten nicht auf, wer verbunden war und was aufgerufen wurde. Musst du das belegen können, etwa bei Gesundheitsdaten, schaltest du es mit `log.access` ein und startest den Knoten neu. `open` steht für eine Verbindung, `call` für einen Aufruf mit dem Namen der Methode, nie mit dem Inhalt. Das sind viel mehr Daten über andere: Sag den Leuten, dass du es tust. Für diese Einträge gelten dieselben Fristen, und sie verdrängen keine abgelehnten Aufrufe. Aus geht es mit `log.access=false`; in der App ist es ein Schalter unter den beiden Reglern.",
+					},
 				],
 				test: [
 					{

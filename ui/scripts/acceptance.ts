@@ -226,6 +226,10 @@ async function acceptance(profile: "pq" | "classic", base: string): Promise<void
 			await page(`A.until(() => ${hint("reason")} && ${hint("longer")}, "180 days need a reason")`)
 			await setInput(log("keepDays"), "5")
 			await page(`A.until(() => ${hint("shorter")} && !${hint("reason")} && ${log("ipDays")}.value === "5", "5 days: older entries go, whole addresses for 5 days at most")`)
+			// also every access, only when asked (LF10)
+			const access = `document.querySelector("[data-log-access]")`
+			assert.equal(await page<boolean>(`${access}.checked`), false, "accesses are off")
+			await page(`(${access}.click(), A.until(() => ${access}.checked, "accesses switched on"))`)
 			// ACCEPTANCE_SHOTS=<folder>: pictures of the form with changes, for the docs
 			if (process.env.ACCEPTANCE_SHOTS && n.lang === "ts") {
 				for (const [i, part] of ["[data-config]", "[data-config-more]", "[data-config-group=tokens]", "[data-config-group=text]"].entries()) {
@@ -245,6 +249,7 @@ async function acceptance(profile: "pq" | "classic", base: string): Promise<void
 			for (const [name, value] of [["admissionS", "7"], ["dials", "9"], ["keepDays", "5"], ["ipDays", "5"]] as const) {
 				assert.equal(await page<string>(`${setting(name)}.querySelector("input:not([type=range])").value`), value, name)
 			}
+			assert.equal(await page<boolean>(`${access}.checked`), true, "the restarted node writes down accesses")
 		})
 	}
 

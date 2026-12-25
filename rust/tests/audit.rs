@@ -122,6 +122,7 @@ fn sequences_with_other_periods() {
                 log: Some(LogConfig {
                     keep_days: num("keepDays") as u32,
                     ip_days: num("ipDays") as u32,
+                    access: s["access"].as_bool().unwrap_or(false),
                 }),
                 rate: num("rate") as usize,
                 day_bytes: num("dayBytes") as usize,
@@ -158,7 +159,11 @@ const T0: i64 = 1_798_761_600_000;
 fn open(dir: &Dir, keep_days: u32, ip_days: u32, now: i64) -> AuditLog {
     let o = AuditOptions {
         dir: Some(dir.0.clone()),
-        log: Some(LogConfig { keep_days, ip_days }),
+        log: Some(LogConfig {
+            keep_days,
+            ip_days,
+            access: false,
+        }),
         ..Default::default()
     };
     create_audit_log(o, now).unwrap()
