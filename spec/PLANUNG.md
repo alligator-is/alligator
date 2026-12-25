@@ -6240,7 +6240,23 @@ Nur nachgelesen, nicht gemessen. Seit der Tabelle in QU1 ist einiges dazugekomme
 - **Dafür:** Es verschlüsselt nicht selbst. Noise bliebe die einzige Schicht, wie bei TCP, ohne TLS und Zertifikat.
 - **Dagegen:** Es ist kein Standard, der Browser kann es nicht, und keine Fassung für Go verspricht, die von Node.js und Rust
   zu verstehen. Die Pakete für Go und Rust sind jung und kaum verbreitet.
-- **Es bleibt verworfen.** Wer es für sich will, könnte es später als eigenen Transport anmelden (Idee in QU1).
+- **Stand nach dem Lesen:** verworfen. Der Nutzer wollte es danach doch ausprobieren (nächster Abschnitt).
+
+#### UDX: Versuch (Auftrag des Nutzers, 2026-12-25)
+
+Nur ein Versuch neben dem für QUIC, in `interop/quic-spike/`. Erlaubt sind dafür `libudx` 1.8.3 (Rust), `udx-native` 1.22.3
+(Node.js) und `go-udx` 0.3.0 (Go) samt Abhängigkeiten, nicht in Bibliothek, Befehl oder App. Über einen Einbau ist nichts entschieden.
+
+**Vor dem Messen festgelegt.** Empfohlen wird der Einbau nur, wenn alle vier Punkte zutreffen:
+
+1. **Alle Sprachen:** Rust und Node.js verstehen sich in beide Richtungen, `classic` und `pq`, auch bei 5 % Verlust ohne
+   Hänger. Für Go gibt es eine Fassung desselben Protokolls, oder eine eigene bleibt unter etwa 2000 Zeilen ohne Tests.
+2. **Gewinn:** Bei 1 % Verlust und mehreren Aufrufen zugleich sind Median oder p95 mindestens ein Viertel kürzer als über
+   TCP, in Rust und in Node.js. Ohne Verlust erreicht der Durchsatz bei 20 ms mindestens drei Viertel von TCP.
+3. **Fremde Pakete:** Wer die Verbindung nicht mitliest, kann sie weder abbrechen noch den Speicher füllen. Wer mitliest,
+   kann nicht mehr als bei TCP.
+4. **Node.js:** läuft unter Windows, macOS und Linux, auch unter Alpine. Fehlt das Programm für ein System, nimmt der Knoten
+   ohne Fehler TCP.
 
 ### QU2 Eigener UDP-Kanal für Spiele und Live-Daten (Idee, 2026-12-24, Ausweg zu QU3)
 
