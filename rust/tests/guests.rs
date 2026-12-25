@@ -448,7 +448,8 @@ async fn redeem_over_a_relay() {
         let rights = r#"right("node.relay.reserve"); right("node.relay.accept");"#;
         let a_dir = node_dir(&name, 21, &extra, rights);
         let a = run(&a_dir).await;
-        let b_dir = node_dir(&name, 22, "", "");
+        // without hole punching: a direct connection would soon replace the one over the relay (421)
+        let b_dir = node_dir(&name, 22, r#", "connect": {"punch": false}"#, "");
         let b = run(&b_dir).await;
         let accept = async |to: &PeerId| {
             accept_invite(&b, &new_invite(&a_dir, to, &relay, None), None).await

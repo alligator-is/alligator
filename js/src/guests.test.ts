@@ -233,7 +233,8 @@ test("redeeming over a relay, with and without guests (RF1, RF6)", async (t) => 
 		const r = await node(t, 20, { relay: { serve: true, guests } });
 		const invite = { groups: ["chat"] };
 		const a = await node(t, 21, { relay: { use: [relayText(r)] }, invite }, [await token(21, ["node.relay.reserve", "node.relay.accept"])]);
-		const b = await node(t, 22, {});
+		// without hole punching: a direct connection would soon replace the one over the relay (421)
+		const b = await node(t, 22, { connect: { punch: false } });
 		const text = (to = a.peerId) => createInvite(a.dir, { groups: ["chat"], confirm: false }, to, "test", [parseMultiaddr(relayText(r))], { groups: ["chat"] }, Math.floor(Date.now() / 1000)).text;
 		// the second time within the waiting time after the first (VM8): the same reason (RF17)
 		if (!guests) {

@@ -360,7 +360,8 @@ func TestRedeemOverARelay(t *testing.T) {
 		relay := "/ip4/127.0.0.1/tcp/" + r.Addresses[0][strings.LastIndex(r.Addresses[0], ":")+1:] + "/alg-relay/" + PeerIDText(r.PeerID)
 		dir := guestDir(t, 21, map[string]any{"relay": map[string]any{"use": []string{relay}}, "invite": map[string]any{"groups": []string{"visitors"}}}, `right("node.relay.reserve"); right("node.relay.accept");`)
 		a := runOrFail(t, dir, RunOptions{Methods: guestEcho})
-		b := runOrFail(t, guestDir(t, 22, nil, ""), RunOptions{})
+		// without hole punching: a direct connection would soon replace the one over the relay (421)
+		b := runOrFail(t, guestDir(t, 22, map[string]any{"connect": map[string]any{"punch": false}}, ""), RunOptions{})
 		accept := func(to PeerID) (InviteAccepted, string) {
 			_, text, err := CreateInvite(dir, &InviteConfig{Groups: []string{"visitors"}}, to, "test", [][]byte{mustMa(t, relay)}, InviteCreate{Groups: []string{"visitors"}}, time.Now(), nil)
 			if err != nil {
