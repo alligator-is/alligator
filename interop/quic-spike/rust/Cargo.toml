@@ -14,6 +14,7 @@ alligator-is = { path = "../../../rust" }
 blake2 = "0.11.0"
 chacha20poly1305 = { version = "0.11.0", default-features = false, features = ["alloc"] }
 getrandom = "0.4.4"
+libudx = "=1.8.3"
 ml-kem = "0.3.8"
 quinn = { version = "=0.11.12", default-features = false, features = ["runtime-tokio", "rustls-ring"] }
 ring = "0.17"

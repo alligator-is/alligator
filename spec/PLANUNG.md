@@ -6258,6 +6258,145 @@ Nur ein Versuch neben dem für QUIC, in `interop/quic-spike/`. Erlaubt sind daf�
 4. **Node.js:** läuft unter Windows, macOS und Linux, auch unter Alpine. Fehlt das Programm für ein System, nimmt der Knoten
    ohne Fehler TCP.
 
+#### UDX: Ergebnis und Empfehlung (2026-12-25)
+
+**Nicht einbauen.** Keine der vier Bedingungen ist ganz erfüllt:
+
+| Vorher festgelegt | Ergebnis |
+|---|---|
+| 1. Alle Sprachen | **nein.** Rust und Node.js verstehen sich in beide Richtungen, auch bei 5 % Verlust. Einzelne Aufrufe warten dabei aber 1 bis 5 s, einmal 11 s. `go-udx` spricht ein anderes Protokoll, eine eigene Fassung läge weit über 2000 Zeilen |
+| 2. Gewinn | **nur in Rust.** Bei 1 % Verlust und 64 Aufrufen zugleich ist der Median in beiden Sprachen 55 bis 80 % kürzer als über TCP. Der Durchsatz ohne Verlust reicht nur in Rust mit allem in einem Stream, in Node.js nicht |
+| 3. Fremde Pakete | **nein.** Wer die Nummer eines Streams trifft, bricht ihn von jeder Adresse aus ab und füllt in Node.js den Speicher |
+| 4. Node.js | **nein.** Für Alpine gibt es kein fertiges Programm |
+
+**Der Gewinn kommt nicht von UDX, sondern von BBR**, der Art, das Tempo zu bestimmen. QUIC mit BBR erreicht bei Verlust
+dasselbe, ohne die Wartezeiten (siehe Messwerte und QU4t).
+
+**So ist es gebaut** (`node interop/quic-spike/run.ts udx [check|loss|speed]`): Rust und Node.js über TCP, UDX und in Rust auch
+QUIC, in demselben Container ohne Netz. Die Pakete sind vorher gelesen: `libudx` hat kein `build.rs` und verbietet `unsafe`,
+keines der zwölf npm-Pakete startet beim Installieren etwas. Der Handshake läuft auf dem ersten Stream wie über TCP. Die
+Schlüssel je Stream sind die Funktionen aus QU4.2, unverändert; in Node.js braucht es dafür etwa zehn Zeilen.
+
+UDX kennt keine Verbindungen und kein „Annehmen“: Jeder Stream braucht auf beiden Seiten eine Nummer (32 Bit), die beide vor
+dem ersten Paket kennen. Ein eigenes Paket neben UDX fragt darum nach der Nummer des ersten Streams. Gemessen sind zwei Bauarten:
+
+- **ein Stream je Aufruf:** Die annehmende Seite hält 256 Streams mit fortlaufenden Nummern bereit. Für die Schlüssel zählt
+  die laufende Nummer in der Verbindung, nicht die von UDX.
+- **alles in einem Stream:** alle Aufrufe in einer Noise-Sitzung, genau wie über TCP.
+
+**1. Verstehen sich die drei?**
+
+| von → zu | Rust `libudx` | Node.js `udx-native` | Go `go-udx` |
+|---|---|---|---|
+| Rust | ja | ja | nein |
+| Node.js | ja | ja | nein |
+| Go | nein | nein | ja |
+
+„Ja“ heißt zwischen Rust und Node.js: 1 MB hin und zurück, ohne Verlust und mit 5 %, dazu Aufrufe mit Noise in `classic` und
+`pq`. Go ist nur mit rohen Bytes und ohne Verlust geprüft. `go-udx` ist ein
+**anderes Protokoll mit demselben Namen**: eigener Paketkopf mit Verbindungs-IDs und Frames nach dem Vorbild von QUIC, gedacht
+für `dart-udx`. Beide Seiten verwerfen die Pakete der anderen still. Anpassen lässt sich das nicht. Eine eigene Fassung für Go
+wäre ein Nachbau ohne Spezifikation (maßgeblich ist der C-Quelltext): `libudx` hat in Rust etwa 4000 Zeilen ohne Tests, in C
+etwa 3500. Weglassen ließe sich wenig (Weiterleiten, Fragen nach Netzwerkkarten); der größte Teil sind Wiederholung, Tempo und
+Bestätigungen.
+
+**2. Was der offene Kopf zeigt und zulässt**
+
+Wer mitliest, sieht in jedem Paket die Nummer des Streams, Zähler, Bestätigungen, Fenster, Anfang und Ende. Mit einem Stream je
+Aufruf sieht er also jeden einzelnen Aufruf mit Größe und Dauer; über TCP sind alle vermischt, über QUIC ist all das
+verschlüsselt. Den Inhalt schützt Noise in jedem Fall.
+
+Ein **Fremder, der nichts mitliest**, sendet gefälschte Pakete von einer anderen Adresse. Beide Fassungen prüfen den Absender
+nicht (auch im Quelltext nachgesehen):
+
+| Gefälschte Pakete | Rust | Node.js |
+|---|---|---|
+| Ende (`DESTROY`), richtige Nummer | Verbindung bricht ab | Verbindung bricht ab |
+| Ende, falsche Nummern | läuft weiter | läuft weiter |
+| 120 MB Daten weit voraus, richtige Nummer | läuft weiter, 20–24 MB mehr Speicher | läuft weiter, 100 MB mehr Speicher |
+
+Im Versuch kannte der Fremde die Nummer. In Wirklichkeit muss er sie raten. Gerechnet, nicht gemessen: Mit einer Million Paketen
+je Sekunde sind alle 32 Bit in 72 Minuten durch. Hält ein Knoten 256 Streams bereit, trifft er spätestens nach 17 s einen davon.
+Das gilt für ganz zufällige Nummern. Der Versuch selbst wählt auf der annehmenden Seite nur 12 Bit zufällig, da reichen für den
+ersten Stream 4096 Versuche; ein Einbau müsste das ändern.
+Noise verhindert das nicht, denn der Kopf ist nicht geschützt. Bei TCP müsste er dazu Adresse und Port der Gegenseite
+fälschen und den Zähler treffen. Wer mitliest, kann beides abbrechen, TCP und UDX.
+
+**3. Messwerte**
+
+Aufbau und Lesart wie beim QUIC-Versuch (`pq`, je drei Läufe, Median, 20 ms Laufzeit hin und zurück). Zwei Durchgänge, „a–b“
+sind beide. **Daneben liefen andere Programme, im zweiten auch ein Rust-Bau.** „QUIC mit BBR“ kam erst im zweiten
+dazu. Zeiten in ms, Daten in Mbit/s.
+
+Rust:
+
+| Verlust | Messung | TCP | QUIC | QUIC mit BBR | UDX, Stream je Aufruf | UDX, ein Stream |
+|---|---|---|---|---|---|---|
+| 0 % | immer 64 zugleich, Median / p99 | 20–21 / 41–43 | 20–21 / 44–56 | 20 / 25 | 20 / 22 | 20 / 41–43 |
+| | 200 Aufrufe je Sekunde, Median / p95 / p99 | 21 / 32–42 / 48–62 | 22 / 34–38 / 53–71 | 22 / 44 / 73 | 22 / 35–40 / 51–52 | 22 / 38–41 / 57–68 |
+| | Daten, 1 Stream / 8 Streams | 823–831 / 808–842 | 261–344 / 227–334 | 345 / 1274 | 591–875 / 144–1277 | 922–1199 / 1041–1201 |
+| 1 % | immer 64 zugleich, Median / p99 | 90–99 / 222–229 | 82–83 / 228–241 | **21 / 68** | **21** / 1021–1022 | 41–42 / 103–117 |
+| | 200 Aufrufe je Sekunde, Median / p95 / p99 | 23–24 / 59–64 / 85–115 | 23 / 51–72 / 94–124 | 23 / 58 / 107 | 23 / 43–51 / 1023–1028 | 23 / 59–61 / 76–111 |
+| | ein Aufruf nach dem anderen, Median / p99 | 20 / 248–249 | 21 / 88–89 | 21 / 62 | 21 / 1021–1023 | 20 / 64 |
+| | Daten, 1 Stream / 8 Streams | 6 / 5–7 | 7 / 6–7 | 116 / 458 | 126–142 / 195–450 | 168–205 / 165–221 |
+| 5 % | immer 64 zugleich, Median / p99 | 272–293 / 492–741 | 192 / 580–582 | **21 / 66** | **21** / 1035 | 62–64 / 178–1053 |
+| | 200 Aufrufe je Sekunde, Median / p95 / p99 | 47 / 110–129 / 144–151 | 30–32 / 96–150 / 144–243 | 23 / 72 / 104 | 22–24 / 1027–1028 / 1065–1088 | 31–32 / 84–91 / 118–190 |
+| | Daten, 1 Stream / 8 Streams | 2 / 2 | 3 / 3 | 92 / 481 | 115–130 / 298–414 | 180–202 / 122–139 |
+
+Node.js:
+
+| Verlust | Messung | TCP | UDX, Stream je Aufruf | UDX, ein Stream |
+|---|---|---|---|---|
+| 0 % | immer 64 zugleich, Median / p99 | 21 / 42–53 | 21 / 31–32 | 21 / 45–47 |
+| | Daten, 1 Stream / 8 Streams | 724–734 / 665–789 | 493–520 / 222–364 | 118–363 / 170–324 |
+| 1 % | immer 64 zugleich, Median / p99 | 96–111 / 226–234 | 21–22 / 1021–1022 | 33–37 / 86–87 |
+| | 200 Aufrufe je Sekunde, Median / p95 / p99 | 26 / 52–63 / 77–91 | 24–26 / 76–120 / 1025–1034 | 26–27 / 55–143 / 87–189 |
+| | ein Aufruf nach dem anderen, Median / p99 | 21 / 250–254 | 21 / 1023 | 21 / 59–65 |
+| | Daten, 1 Stream / 8 Streams | 7 / 5–9 | 102–117 / 142–250 | 86–98 / 87–158 |
+| 5 % | immer 64 zugleich, Median / p99 | 272–273 / 537–539 | 21 / 1034–1112 | 63–68 / 153–185 |
+| | 200 Aufrufe je Sekunde, Median / p95 / p99 | 46–48 / 93–155 / 126–220 | 26–27 / 1028 / 1090–1094 | 32–33 / 82–83 / 114–120 |
+| | Daten, 1 Stream / 8 Streams | 2 / 2 | 122–127 / 194–355 | 75–76 / 54–103 |
+
+- **Warum eine Sekunde:** Ein neuer Stream kennt die Laufzeit noch nicht und wartet 1 s, bis er ein verlorenes Paket noch
+  einmal sendet; kürzer als 1 s wird diese Wartezeit auch später nie. So steht es in beiden Fassungen. Mit einem Stream je Aufruf trifft das jeden Aufruf neu. QUIC misst die Laufzeit
+  einmal für die ganze Verbindung.
+- **Datagramme** neben UDX (eigene Pakete, denn `libudx` in Rust hat keine): p99 bei 1 und 5 % Verlust 12 bis 22 ms, über TCP
+  44 bis 302 ms.
+
+Ohne Laufzeit und Verlust, auf derselben Maschine (begrenzt durch den Prozessor):
+
+| | TCP Rust | QUIC Rust | UDX Rust, je Aufruf | UDX Rust, ein Stream | TCP Node.js | UDX Node.js, je Aufruf | UDX Node.js, ein Stream |
+|---|---|---|---|---|---|---|---|
+| ein Aufruf (ms) | 0,06–0,15 | 0,10–0,11 | 0,20–0,24 | 0,09–0,17 | 0,12–0,13 | 0,21–0,37 | 0,09–0,23 |
+| Aufrufe je Sekunde, 64 zugleich (Tausend) | 34–64 | 18–22 | 2 | 51–130 | 33–55 | 11–13 | 42–61 |
+| Daten, 1 Stream (Gbit/s) | 4,4–5,0 | 1,6–2,2 | 2,2–2,4 | 0,7–2,4 | 0,9–1,1 | 0,2–0,8 | 0,2–0,7 |
+| Aufbau `pq` (Bytes) | 5 630 | 23 900 | 18 000 | 5 660 | 5 630 | 19 250 | 5 850–5 930 |
+| Aufbau `pq` bei 20 ms Laufzeit (ms) | 65 | 65–67 | 68–71 | 66 | 86–88 | 93–96 | 83–86 |
+| Speicher je offener Verbindung (KB) | 208–417 | 523–725 | 4 341 | 412–415 | 96–112 | 3 564–3 693 | 184–272 |
+
+**Bringt UDX in Node.js etwas, solange `node:quic` fehlt?** Bei Verlust ja: Mit allem in einem Stream sind 64 Aufrufe zugleich
+im Median zwei Drittel kürzer, Daten laufen mit 90 statt 7 Mbit/s. Ohne Verlust erreicht der Durchsatz aber nur 16 bis 50 % von TCP.
+
+**4. Preis in Node.js**
+
+- **Fertiger C-Code:** 4,6 MB für Windows (x64, arm64), macOS (x64, arm64), Linux mit glibc (x64, arm64) und Android. Gelaufen
+  ist im Versuch nur Linux x64.
+- **Alpine:** `require` scheitert mit `ADDON_NOT_FOUND`. Beim Installieren merkt man nichts, und es wird auch nichts selbst
+  gebaut. Von Hand braucht es CMake 4 und drei Quelltexte von GitHub.
+- **Kein passendes Programm:** derselbe Fehler, schon beim Laden. Ein Knoten dürfte das Paket also erst bei Bedarf laden, müsste
+  den Fehler abfangen und TCP nehmen. Das geht, ist aber nicht gebaut.
+
+**Was bleibt**
+
+- **Befund QU4t, Tempo bei Verlust:** Der große Unterschied kommt von BBR. TCP und QUIC nehmen hier CUBIC und werden bei jedem
+  verlorenen Paket langsamer. `quinn` hat BBR als Schalter, nennt es selbst experimentell; `quic-go` 0.67 hat keines. Auch TCP
+  könnte es, wenn das Betriebssystem es anbietet (hier nicht, also nicht gemessen). Vorsicht beim Lesen: Im Versuch gehen Pakete zufällig
+  verloren, das ist der günstigste Fall für BBR. Wie es sich auf einer vollen Leitung neben anderen verhält, ist nicht gemessen.
+  Vorschlag: QU4.3 beginnt mit CUBIC, und QU4.7 misst, ob Rust BBR anbieten soll.
+- **Schlüssel je Stream (QU4.2):** passen unverändert auch hier. Bestätigt ist damit, dass sie nicht an QUIC hängen.
+- **Wieder ansehen** lohnt sich erst, wenn es `libudx` auch für Go gibt, es den Absender prüft und `udx-native` ein Programm
+  für Alpine mitbringt.
+
 ### QU2 Eigener UDP-Kanal für Spiele und Live-Daten (Idee, 2026-12-24, Ausweg zu QU3)
 
 Fragen des Nutzers: ob man Alligator für Spiele nehmen kann und ob es etwas Besseres als QUIC ohne TLS gibt; danach „UDP-Kanal für

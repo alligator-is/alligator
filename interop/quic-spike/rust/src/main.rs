@@ -4,6 +4,7 @@ mod bench;
 mod link;
 mod port;
 mod tls;
+mod udx;
 
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -31,7 +32,10 @@ async fn main() -> Result<(), Fail> {
         Profile::Pq
     };
     match args.first().map(String::as_str) {
-        Some("serve") => serve(&get("listen", "127.0.0.1:0"), profile).await,
+        Some("serve") => {
+            let bbr = args.iter().any(|a| a == "-bbr");
+            serve(&get("listen", "127.0.0.1:0"), profile, bbr).await
+        }
         Some("client") => {
             let o = bench::Options {
                 addr: get("connect", "").parse()?,
@@ -49,13 +53,31 @@ async fn main() -> Result<(), Fail> {
             println!("{}", bench::bench(o).await?);
             Ok(())
         }
-        _ => Err("serve or client".into()),
+        Some(part @ ("raw-serve" | "raw")) => {
+            let (own, peer) = (get("listen", "").parse()?, get("connect", "").parse()?);
+            let size = get("size", "1000000").parse()?;
+            udx::raw(own, peer, part == "raw-serve", size).await
+        }
+        _ => Err("serve, client, raw-serve or raw".into()),
     }
 }
 
-async fn serve(addr: &str, profile: Profile) -> Result<(), Fail> {
-    let e = link::endpoint(addr.parse()?, Some(profile))?;
+async fn serve(addr: &str, profile: Profile, bbr: bool) -> Result<(), Fail> {
+    let e = link::endpoint(addr.parse()?, Some(profile), bbr)?;
     let tcp = tokio::net::TcpListener::bind(e.local_addr()?).await?;
+    let over_udx = udx::listen(
+        tcp.local_addr()?,
+        profile,
+        |u, c| async move {
+            serve_call(&Fast::Udx(u), c).await;
+        },
+        serve_link,
+    );
+    tokio::spawn(async move {
+        if let Err(e) = over_udx.await {
+            eprintln!("udx: {e}");
+        }
+    });
     println!("listening {}", tcp.local_addr()?);
     tokio::spawn(async move {
         while let Ok((s, _)) = tcp.accept().await {
@@ -80,16 +102,27 @@ async fn serve(addr: &str, profile: Profile) -> Result<(), Fail> {
     Ok(())
 }
 
+/// Where items go as datagrams.
+#[derive(Clone)]
+enum Fast {
+    None,
+    Quic(quinn::Connection),
+    Udx(Arc<udx::Udx>),
+}
+
 async fn serve_link(l: Link) {
-    let l = Arc::new(l);
+    let fast = match &l {
+        Link::Quic { conn, .. } => Fast::Quic(conn.clone()),
+        _ => Fast::None,
+    };
     while let Ok(c) = link::accept(&l).await {
-        let l = l.clone();
-        tokio::spawn(async move { serve_call(&l, c).await });
+        let fast = fast.clone();
+        tokio::spawn(async move { serve_call(&fast, c).await });
     }
 }
 
 /// E = echo, D = data for some milliseconds, I = items at a fixed interval.
-async fn serve_call(l: &Link, mut c: Call) {
+async fn serve_call(l: &Fast, mut c: Call) {
     let Ok(Some(m)) = link::recv(&mut c).await else {
         return;
     };
@@ -113,9 +146,8 @@ async fn serve_call(l: &Link, mut c: Call) {
                 let mut item = [&i.to_be_bytes()[..], &bench::unix_nanos().to_be_bytes()].concat();
                 item.resize(200, 0);
                 match l {
-                    Link::Quic { conn, .. } if fast => {
-                        conn.send_datagram(item.into()).unwrap_or(())
-                    }
+                    Fast::Quic(conn) if fast => conn.send_datagram(item.into()).unwrap_or(()),
+                    Fast::Udx(u) if fast => udx::send_datagram(u, &item).unwrap_or(()),
                     _ => {
                         if link::send(&mut c, &item).await.is_err() {
                             return;

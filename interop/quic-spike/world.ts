@@ -1,96 +1,10 @@
-/** The inside of run.ts: network, programs and measurements, in a container without a network. */
-import { execFileSync, spawn, type ChildProcess } from "node:child_process";
+/** The inside of run.ts for QUIC: checks and measurements, in a container without a network. */
 import { readFileSync } from "node:fs";
+import { bytes, client, condition, f, inNs, main, refused, repeat, say, start, stop, withServer, type Result } from "./net.ts";
 
 const [part = "check", loss = "0"] = process.argv.slice(2);
 const LANGS = ["go", "rust"];
 const TRANSPORTS = ["tcp", "quic", "quic2"];
-type Result = Record<string, number>;
-
-const ip = (cmd: string) => execFileSync("ip", cmd.split(" "), { stdio: "pipe" });
-const inNs = (ns: string, cmd: string) => ip(`netns exec ${ns} ${cmd}`);
-
-/** client 10.1.0.2 – router – server 10.2.0.2 */
-function network(): void {
-	for (const ns of ["client", "router", "server"]) {
-		ip(`netns add ${ns}`);
-		ip(`-n ${ns} link set lo up`);
-	}
-	for (const [ns, net] of [["client", "10.1.0"], ["server", "10.2.0"]]) {
-		ip(`link add ${ns} netns ${ns} type veth peer name ${ns} netns router`);
-		// one packet at a time: the kernel takes larger ones apart before this link
-		for (const side of [ns, "router"]) ip(`-n ${side} link set ${ns} gso_max_segs 1`);
-		ip(`-n ${ns} addr add ${net}.2/24 dev ${ns}`);
-		ip(`-n router addr add ${net}.1/24 dev ${ns}`);
-		ip(`-n ${ns} link set ${ns} up`);
-		ip(`-n router link set ${ns} up`);
-		ip(`-n ${ns} route add default via ${net}.1`);
-	}
-	inNs("router", "sysctl -qw net.ipv4.ip_forward=1");
-}
-
-/** Delay and loss each way, at both exits of the router. */
-function condition(delayMs: number, percent: string): void {
-	for (const dev of ["client", "server"]) inNs("router", `tc qdisc replace dev ${dev} root netem limit 100000 delay ${delayMs}ms loss ${percent}%`);
-}
-
-/** Bytes on the link of the client so far, both directions, with the headers of IP. */
-function bytes(): number {
-	const line = String(inNs("client", "cat /proc/net/dev")).split("\n").find((l) => l.trim().startsWith("client:"))!;
-	const n = line.split(":")[1].trim().split(/\s+/).map(Number);
-	return n[0] + n[8] - 14 * (n[1] + n[9]); // without Ethernet
-}
-
-const env = (lang: string) => ({ ...process.env, LD_PRELOAD: lang === "rust" ? "/usr/lib/libmimalloc.so" : "", QUIC_GO_DISABLE_RECEIVE_BUFFER_WARNING: "true" });
-/** A program in a namespace, as an ordinary user: root could take larger buffers than usual. */
-const program = (ns: string, lang: string, args: string[]) => ["netns", "exec", ns, "setpriv", "--reuid=1000", "--regid=1000", "--clear-groups", `/work/spike-${lang}`, ...args];
-const running = new Set<ChildProcess>();
-
-/** Starts a program that listens, and waits for its line. */
-function start(ns: string, lang: string, args: string[]): Promise<ChildProcess> {
-	const p = spawn("ip", program(ns, lang, args), { stdio: ["ignore", "pipe", "inherit"], env: env(lang) });
-	running.add(p);
-	return new Promise((resolve, reject) => {
-		p.stdout!.once("data", () => resolve(p));
-		p.once("exit", () => reject(new Error(`${lang} ${args[0]} ended`)));
-	});
-}
-
-function stop(p: ChildProcess): Promise<void> {
-	running.delete(p);
-	return new Promise((r) => {
-		p.removeAllListeners("exit");
-		p.once("exit", () => r());
-		p.kill("SIGKILL");
-	});
-}
-
-function client(lang: string, args: string, to = "10.2.0.2:4100", ns = "client"): Promise<Result> {
-	const p = spawn("ip", program(ns, lang, ["client", "-connect", to, ...args.split(" ")]), { env: env(lang) });
-	let out = "";
-	let err = "";
-	p.stdout.on("data", (d) => (out += d));
-	p.stderr.on("data", (d) => (err += d));
-	return new Promise((resolve, reject) => p.once("close", (c) => (c === 0 ? resolve(JSON.parse(out)) : reject(new Error(err.trim() || `exit ${c}`)))));
-}
-
-async function withServer(lang: string, profile: string, run: () => Promise<void>, addr = "10.2.0.2:4100", ns = "server"): Promise<void> {
-	const p = await start(ns, lang, ["serve", "-listen", addr, "-profile", profile]);
-	try {
-		await run();
-	} finally {
-		await stop(p);
-	}
-}
-
-const f = (n: number, digits = 1) => n.toFixed(digits);
-let failed = 0;
-function say(ok: boolean, text: string): void {
-	if (!ok) failed++;
-	console.log(`${ok ? "ok  " : "FAIL"} ${text}`);
-}
-/** The attempt has to fail; gives the reason. */
-const refused = (r: Promise<Result>) => r.then(() => "", (e: Error) => e.message.split("\n").join(" ").slice(0, 90));
 
 async function check(): Promise<void> {
 	condition(0, "0");
@@ -150,15 +64,6 @@ async function check(): Promise<void> {
 			});
 }
 
-const median = (a: number[]) => a.toSorted((x, y) => x - y)[Math.floor(a.length / 2)];
-
-/** Three runs, the median of each value. */
-async function repeat(lang: string, args: string, to?: string, ns?: string): Promise<Result> {
-	const all: Result[] = [];
-	for (let i = 0; i < 3; i++) all.push(await client(lang, args, to, ns));
-	return Object.fromEntries(Object.keys(all[0]).map((k) => [k, median(all.map((r) => r[k]))]));
-}
-
 async function lossy(): Promise<void> {
 	condition(10, loss);
 	const jobs = LANGS.flatMap((lang) => TRANSPORTS.map((t) => ({ lang, t, line: [] as string[] })));
@@ -214,13 +119,4 @@ async function speed(): Promise<void> {
 			});
 }
 
-try {
-	network();
-	condition(0, "0");
-	await { check, loss: lossy, speed }[part]!();
-} catch (e) {
-	console.log(`FAIL ${part} ${loss}: ${(e as Error).message}`);
-	failed++;
-}
-for (const p of running) p.kill("SIGKILL");
-process.exit(failed ? 1 : 0);
+await main({ check, loss: lossy, speed }[part]!, `${part} ${loss}`);

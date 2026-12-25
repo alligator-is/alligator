@@ -1,0 +1,9 @@
+{
+	"name": "quic-spike-node",
+	"private": true,
+	"type": "module",
+	"description": "Trial for UDX (PLANUNG QU4): no dependency of the library, the command or the app. ../run.ts installs it without running scripts.",
+	"dependencies": {
+		"udx-native": "1.22.3"
+	}
+}

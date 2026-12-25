@@ -1,6 +1,6 @@
 //! Connections over TCP and QUIC after the handshake, with the calls in them.
 use std::collections::HashMap;
-use std::io::{self, ErrorKind};
+use std::io::{self, Cursor, ErrorKind};
 use std::net::SocketAddr;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
@@ -11,6 +11,9 @@ use alligator::identity::{Identity, Profile, create_identity};
 use alligator::noise::HandshakeConfig;
 use alligator::pq::{KeyCache, create_key_cache, mark_key_known, store_static_key};
 use alligator::transport::{self, AcceptOptions, BoxStream, SecureConn, read_frame};
+use alligator::transport_stream::{
+    TransportStreamCipher, read_stream_message, seal_stream_message,
+};
 use blake2::Blake2sMac;
 use blake2::digest::Mac;
 use blake2::digest::consts::U32;
@@ -19,23 +22,24 @@ use chacha20poly1305::{ChaCha20Poly1305, KeyInit};
 use quinn::crypto::rustls::{HandshakeData, QuicClientConfig, QuicServerConfig};
 use quinn::{Connection, Endpoint, EndpointConfig, Runtime, TokioRuntime, VarInt};
 use sha2::Digest;
-use tokio::io::{AsyncWriteExt, BufReader, ReadHalf, WriteHalf};
+use tokio::io::{AsyncWriteExt, BufReader, Chain, ReadHalf, WriteHalf};
 use tokio::sync::mpsc;
 
 use crate::bench::Options;
 use crate::port::SharedPort;
 use crate::tls;
+use crate::udx::{self, Udx};
 
 pub const ALPN_ONCE: &str = "alligator/2"; // Noise only for the handshake (QU4a)
 pub const ALPN_TWICE: &str = "alligator/2+noise"; // Noise inside every stream as well (QU4d)
 const EKM_LABEL: &[u8] = b"EXPORTER-alligator/2";
 const APP_KEY: &str = "quic-spike";
 /// The frame `PAD = [6, h'']`, the confirmation of the keys (QU4b).
-const EMPTY_PAD: &[u8] = &[0x82, 0x06, 0x40];
+pub const EMPTY_PAD: &[u8] = &[0x82, 0x06, 0x40];
 
 pub type Fail = Box<dyn std::error::Error + Send + Sync>;
 /// Keys of the own and the other direction.
-type Keys = ([u8; 32], [u8; 32]);
+pub type Keys = ([u8; 32], [u8; 32]);
 /// A message of a TCP connection: end, data.
 type Message = (bool, Vec<u8>);
 
@@ -106,6 +110,12 @@ pub enum Call {
         rx: BufReader<quinn::RecvStream>,
         seal: Option<(Sealer, Sealer)>,
     },
+    Udx {
+        tx: WriteHalf<libudx::UdxAsyncStream>,
+        rx: BufReader<Chain<Cursor<Vec<u8>>, ReadHalf<libudx::UdxAsyncStream>>>,
+        seal: TransportStreamCipher,
+        open: TransportStreamCipher,
+    },
 }
 
 pub async fn send(c: &mut Call, msg: &[u8]) -> io::Result<()> {
@@ -115,6 +125,10 @@ pub async fn send(c: &mut Call, msg: &[u8]) -> io::Result<()> {
             let m = seal_message(seal.as_mut().map(|s| &mut s.0), msg)?;
             tx.write_all(&m).await.map_err(io::Error::from)
         }
+        Call::Udx { tx, seal, .. } => {
+            let m = seal_stream_message(seal, msg).map_err(|_| ErrorKind::InvalidInput)?;
+            tx.write_all(&m).await
+        }
     }
 }
 
@@ -122,7 +136,7 @@ pub async fn send(c: &mut Call, msg: &[u8]) -> io::Result<()> {
 pub async fn send_last(c: &mut Call, msg: &[u8]) -> io::Result<()> {
     match c {
         Call::Tcp { id, mux, .. } => mux_write(mux, *id, true, msg).await,
-        Call::Quic { .. } => {
+        Call::Quic { .. } | Call::Udx { .. } => {
             send(c, msg).await?;
             close_send(c).await;
             Ok(())
@@ -134,6 +148,7 @@ pub async fn close_send(c: &mut Call) {
     match c {
         Call::Tcp { id, mux, .. } => mux_write(mux, *id, true, &[]).await.unwrap_or(()),
         Call::Quic { tx, .. } => tx.finish().unwrap_or(()),
+        Call::Udx { tx, .. } => udx::close_send(tx).await,
     }
 }
 
@@ -160,6 +175,9 @@ pub async fn recv(c: &mut Call) -> io::Result<Option<Vec<u8>>> {
                 .map_err(|_| ErrorKind::ConnectionReset)?;
             open_message(seal.as_mut().map(|s| &mut s.1), m).map(Some)
         }
+        Call::Udx { rx, open, .. } => read_stream_message(rx, open)
+            .await
+            .map_err(|_| ErrorKind::ConnectionReset.into()),
     }
 }
 
@@ -234,6 +252,12 @@ pub enum Link {
         keys: Option<Keys>,
         _control: Box<SecureConn>,
     },
+    /// `raw`: packets outside UDX.
+    Udx {
+        udx: Arc<Udx>,
+        control: tokio::sync::Mutex<Box<SecureConn>>,
+        raw: tokio::sync::Mutex<mpsc::UnboundedReceiver<libudx::Datagram>>,
+    },
 }
 
 fn quic_call(keys: &Option<Keys>, (tx, rx): (quinn::SendStream, quinn::RecvStream)) -> Call {
@@ -252,6 +276,7 @@ pub async fn open(l: &Link) -> Result<Call, Fail> {
     Ok(match l {
         Link::Tcp(mux) => new_call(mux, mux.next.fetch_add(2, Ordering::Relaxed)).0,
         Link::Quic { conn, keys, .. } => quic_call(keys, conn.open_bi().await?),
+        Link::Udx { udx, .. } => udx::open(udx).await?,
     })
 }
 
@@ -265,6 +290,7 @@ pub async fn accept(l: &Link) -> Result<Call, Fail> {
             .await
             .ok_or_else(|| "closed".into()),
         Link::Quic { conn, keys, .. } => Ok(quic_call(keys, conn.accept_bi().await?)),
+        Link::Udx { .. } => Err("a server gets its calls from udx::listen".into()),
     }
 }
 
@@ -272,6 +298,7 @@ pub async fn close(l: &Link) {
     match l {
         Link::Tcp(mux) => mux.out.lock().await.0.shutdown().await.unwrap_or(()),
         Link::Quic { conn, .. } => conn.close(0u32.into(), b""),
+        Link::Udx { control, .. } => udx::close(&mut *control.lock().await).await,
     }
 }
 
@@ -339,7 +366,7 @@ pub async fn handshake(
 }
 
 /// Keys of the own and the other direction.
-fn directions(c: &SecureConn) -> Keys {
+pub fn directions(c: &SecureConn) -> Keys {
     let t = &c.transport;
     if c.initiator {
         (t.k1, t.k2)
@@ -402,19 +429,23 @@ pub async fn quic_link(conn: Connection, profile: Profile, initiator: bool) -> R
     })
 }
 
-/// A window of some MiB for each stream, 8 MiB for all together (QU4g).
-fn quic_transport(window: u32) -> Arc<quinn::TransportConfig> {
+/// A window of some MiB for each stream, 8 MiB for all together (QU4g). `bbr`: how fast to send is
+/// decided as in the libraries for UDX, not with CUBIC.
+fn quic_transport(window: u32, bbr: bool) -> Arc<quinn::TransportConfig> {
     let mut t = quinn::TransportConfig::default();
     t.max_concurrent_bidi_streams(256u32.into())
         .stream_receive_window((window << 20).into())
         .receive_window((8u32 << 20).into())
         .keep_alive_interval(Some(Duration::from_secs(20)))
         .max_idle_timeout(Some(Duration::from_secs(60).try_into().expect("a minute")));
+    if bbr {
+        t.congestion_controller_factory(Arc::new(quinn::congestion::BbrConfig::default()));
+    }
     Arc::new(t)
 }
 
 /// An endpoint at `addr`; with `server` it takes connections and answers packets of the DHT.
-pub fn endpoint(addr: SocketAddr, server: Option<Profile>) -> Result<Endpoint, Fail> {
+pub fn endpoint(addr: SocketAddr, server: Option<Profile>, bbr: bool) -> Result<Endpoint, Fail> {
     let socket = std::net::UdpSocket::bind(addr)?;
     socket.set_nonblocking(true)?;
     // as quic-go does: a larger buffer, as far as the system allows
@@ -427,7 +458,7 @@ pub fn endpoint(addr: SocketAddr, server: Option<Profile>) -> Result<Endpoint, F
         Some(p) => {
             let tls = QuicServerConfig::try_from(tls::server_config(p, &[ALPN_ONCE, ALPN_TWICE]))?;
             let mut c = quinn::ServerConfig::with_crypto(Arc::new(tls));
-            c.transport_config(quic_transport(1));
+            c.transport_config(quic_transport(1, bbr));
             Some(c)
         }
         None => None,
@@ -449,14 +480,18 @@ pub async fn dial(e: &Endpoint, o: &Options) -> Result<Link, Fail> {
             handshake(Box::new(s), o.profile, &[], true).await?,
         ));
     }
-    let alpn = if o.transport == "quic2" {
+    if o.transport.starts_with("udx") {
+        return udx::dial(o.addr, o.profile, o.transport == "udx1").await;
+    }
+    let bbr = o.transport == "quicb";
+    let alpn = if bbr || o.transport == "quic2" {
         ALPN_TWICE
     } else {
         ALPN_ONCE
     };
     let tls = QuicClientConfig::try_from(tls::client_config(o.profile, alpn, &o.groups))?;
     let mut cfg = quinn::ClientConfig::new(Arc::new(tls));
-    cfg.transport_config(quic_transport(o.window));
+    cfg.transport_config(quic_transport(o.window, bbr));
     quic_link(
         e.connect_with(cfg, o.addr, "localhost")?.await?,
         o.profile,

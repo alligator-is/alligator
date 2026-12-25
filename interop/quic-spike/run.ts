@@ -2,35 +2,76 @@
  * Trial for QUIC as a second transport (PLANUNG QU4): checks and measures the programs in go/ and
  * rust/ in a container of its own without a network.
  *
- *   node interop/quic-spike/run.ts [check|loss|speed]      without an argument: all three
+ *   node interop/quic-spike/run.ts [udx] [check|loss|speed]      without a part: all three
  *
  *   check  both languages with each other, somebody in the middle, a wrong group, the port shared
  *          with the DHT, a new local port, bytes and time of a new connection
  *   loss   answer times, data and items at 20 ms round trip and 0, 1 and 5 % loss each way
  *   speed  without delay and loss: one after another, uses the processor fully
  *
+ * With `udx`: the trial for UDX in Rust and Node.js, next to TCP and QUIC (udx-world.ts), with raw
+ * bytes also against go-udx, and forged packets from somebody else.
+ *
  * Client and server are in two network namespaces with a router between them. The first link takes
  * packets of the network apart one by one (no offloads), only then `tc netem` delays and drops them:
  * otherwise a lost "packet" would be up to 64 KB of TCP at once.
  */
 import { spawn, spawnSync } from "node:child_process";
-import { copyFileSync, mkdtempSync, rmSync, statSync } from "node:fs";
+import { cpSync, mkdirSync, mkdtempSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { root, sh } from "../docker-drivers.ts";
+import { copyLibrary, root, sh } from "../docker-drivers.ts";
 
 const PARTS = ["check", "loss", "speed"];
-const parts = process.argv.length > 2 ? process.argv.slice(2) : PARTS;
+const args = process.argv.slice(2);
+const udx = args[0] === "udx";
+if (udx) args.shift();
+const parts = args.length ? args : PARTS;
 if (parts.some((p) => !PARTS.includes(p))) {
-	console.error("usage: node interop/quic-spike/run.ts [check|loss|speed]");
+	console.error("usage: node interop/quic-spike/run.ts [udx] [check|loss|speed]");
 	process.exit(2);
 }
 
-const IMAGE = "alligator-quic";
+const IMAGE = udx ? "alligator-udx" : "alligator-quic";
 const TARGET = "alligator-quic-target"; // a volume of its own: other checkouts build in theirs
 const here = join(root, "interop", "quic-spike");
 const stage = mkdtempSync(join(tmpdir(), "alg-quic-"));
 const names: string[] = [];
+
+const ALPINE = `FROM node:24-alpine
+RUN apk add --no-cache iproute2 libgcc mimalloc setpriv && ln -s $(ls /usr/lib/libmimalloc.so.* | head -n 1) /usr/lib/libmimalloc.so
+ENV MIMALLOC=/usr/lib/libmimalloc.so
+`;
+/** udx-native has no program for Alpine: Debian for Node.js, with what the program in Rust needs. */
+const DEBIAN = `FROM node:24-alpine AS musl
+RUN apk add --no-cache libgcc mimalloc && mkdir /musl && cp /lib/ld-musl-x86_64.so.1 /usr/lib/libgcc_s.so.1 /musl/ && cp -L $(ls /usr/lib/libmimalloc.so.* | head -n 1) /musl/libmimalloc.so
+FROM node:24-slim
+RUN apt-get update -qq && apt-get install -y -qq --no-install-recommends iproute2 procps && rm -rf /var/lib/apt/lists/*
+COPY --from=musl /musl /musl
+RUN ln -s /musl/ld-musl-x86_64.so.1 /lib/ld-musl-x86_64.so.1 && echo /musl > /etc/ld-musl-x86_64.path
+ENV MIMALLOC=/musl/libmimalloc.so
+`;
+
+const goBuild = (folder: string, name: string) => sh("go", ["build", "-ldflags=-s -w", "-o", join(stage, name), "."], { cwd: join(here, folder), env: { ...process.env, GOOS: "linux", GOARCH: "amd64", CGO_ENABLED: "0" } });
+
+/** The program for Node.js with its package, installed without running any script. */
+async function nodeProgram(): Promise<void> {
+	copyLibrary(stage);
+	const node = join(stage, "interop", "quic-spike", "node");
+	mkdirSync(node, { recursive: true });
+	cpSync(join(here, "node"), node, { recursive: true, filter: (f) => !f.includes("node_modules") });
+	await sh(`npm ci --ignore-scripts --no-audit --no-fund`, [], { cwd: node, shell: true });
+}
+
+/** Where the native part of udx-native loads, and what happens elsewhere. */
+async function platforms(): Promise<void> {
+	const modules = join(stage, "interop", "quic-spike", "node", "node_modules");
+	const test = `try { require("/m/node_modules/udx-native"); console.log("loads"); } catch (e) { console.log(e.code + ": " + e.message.split("\\n")[0]); }`;
+	for (const [name, image, before] of [["Debian", "node:24-slim", ""], ["Alpine", "node:24-alpine", ""], ["no program for this system", "node:24-slim", "rm -r /m/node_modules/udx-native/prebuilds;"]]) {
+		const r = spawnSync("docker", ["run", "--rm", "--network", "none", "-v", `${modules}:/from:ro`, image, "sh", "-c", `mkdir /m; cp -r /from /m/node_modules; ${before} node -e '${test}'`], { encoding: "utf8" });
+		console.log(`     udx-native, ${name}: ${(r.stdout + r.stderr).trim()}`);
+	}
+}
 
 /** The crates come from the local Cargo cache (`cargo fetch` before), the build itself is offline. */
 async function buildRust(): Promise<void> {
@@ -48,20 +89,24 @@ const inContainer = (part: string, args: string[]) =>
 	new Promise<number>((resolve, reject) => {
 		const name = `alligator-quic-${process.pid}-${[part, ...args].join("-")}`;
 		names.push(name);
-		sh("docker", ["create", "--name", name, "--network", "none", "--privileged", "--init", "-e", "LD_PRELOAD=", IMAGE, "node", "--no-warnings", "/work/world.ts", part, ...args])
+		sh("docker", ["create", "--name", name, "--network", "none", "--privileged", "--init", IMAGE, "node", "--no-warnings", `/work/interop/quic-spike/${udx ? "udx-world" : "world"}.ts`, part, ...args])
 			.then(() => sh("docker", ["cp", `${stage}/.`, `${name}:/work`]))
 			.then(() => spawn("docker", ["start", "-a", name], { stdio: ["ignore", "inherit", "inherit"] }).once("close", (c) => resolve(c ?? 1)), reject);
 	});
 
 try {
 	await Promise.all([
-		sh("go", ["build", "-ldflags=-s -w", "-o", join(stage, "spike-go"), "."], { cwd: join(here, "go"), env: { ...process.env, GOOS: "linux", GOARCH: "amd64", CGO_ENABLED: "0" } }),
+		udx ? goBuild("go-udx", "spike-go-udx") : goBuild("go", "spike-go"),
+		udx ? nodeProgram() : undefined,
 		buildRust(),
-		sh("docker", ["build", "-q", "-t", IMAGE, "-"], { input: "FROM node:24-alpine\nRUN apk add --no-cache iproute2 libgcc mimalloc setpriv && ln -s $(ls /usr/lib/libmimalloc.so.* | head -n 1) /usr/lib/libmimalloc.so\n" }),
+		sh("docker", ["build", "-q", "-t", IMAGE, "-"], { input: udx ? DEBIAN : ALPINE }),
 	]);
-	copyFileSync(join(here, "world.ts"), join(stage, "world.ts"));
-	for (const l of ["go", "rust"]) console.log(`spike-${l}: ${(statSync(join(stage, `spike-${l}`)).size / 1e6).toFixed(1)} MB`);
+	const inside = join(stage, "interop", "quic-spike");
+	mkdirSync(inside, { recursive: true });
+	for (const f of ["net.ts", "world.ts", "udx-world.ts"]) cpSync(join(here, f), join(inside, f));
+	for (const l of [udx ? "go-udx" : "go", "rust"]) console.log(`spike-${l}: ${(statSync(join(stage, `spike-${l}`)).size / 1e6).toFixed(1)} MB`);
 	let bad = 0;
+	if (udx && parts.includes("check")) await platforms();
 	if (parts.includes("check")) bad += await inContainer("check", []);
 	// at 20 ms round trip the processor is hardly used: the rates of loss may run at the same time
 	if (parts.includes("loss")) bad += (await Promise.all(["0", "1", "5"].map((l) => inContainer("loss", [l])))).reduce((a, b) => a + b);

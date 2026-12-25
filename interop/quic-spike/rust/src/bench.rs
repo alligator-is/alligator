@@ -9,6 +9,7 @@ use quinn::Endpoint;
 use serde_json::{Value, json};
 
 use crate::link::{self, Fail, Link};
+use crate::udx;
 
 #[derive(Clone)]
 pub struct Options {
@@ -44,7 +45,7 @@ pub async fn bench(o: Options) -> Result<Value, Fail> {
     if o.bench == "connect" {
         return bench_connect(&o).await;
     }
-    let e = link::endpoint(any_port(), None)?;
+    let e = link::endpoint(any_port(), None, false)?;
     let l = Arc::new(dial(&o, &e).await?);
     let r = match o.bench.as_str() {
         "echo" => bench_echo(&o, &l).await,
@@ -53,6 +54,7 @@ pub async fn bench(o: Options) -> Result<Value, Fail> {
         "items" => bench_items(&o, &l).await,
         "move" => bench_move(&e, &l).await,
         "dht" => bench_dht(&o, &l).await,
+        "hold" => bench_hold(&o, &l).await,
         _ => Err("unknown bench".into()),
     };
     link::close(&l).await;
@@ -88,7 +90,7 @@ fn spread(mut d: Vec<Duration>) -> Value {
 async fn bench_connect(o: &Options) -> Result<Value, Fail> {
     let mut all = Vec::new();
     for _ in 0..o.n {
-        let e = link::endpoint(any_port(), None)?;
+        let e = link::endpoint(any_port(), None, false)?;
         let start = Instant::now();
         let l = dial(o, &e).await?;
         echo(&l, 8).await?;
@@ -189,6 +191,12 @@ async fn bench_items(o: &Options, l: &Link) -> Result<Value, Fail> {
                 _ = link::recv(&mut c) => break,
             }
         },
+        Link::Udx { udx, raw, .. } if o.fast => loop {
+            tokio::select! {
+                d = udx::recv_datagram(udx, raw) => add(&d?),
+                _ = link::recv(&mut c) => break,
+            }
+        },
         _ => {
             while let Some(m) = link::recv(&mut c).await? {
                 add(&m);
@@ -199,6 +207,21 @@ async fn bench_items(o: &Options, l: &Link) -> Result<Value, Fail> {
     let mut r = spread(all);
     r["lost"] = json!(lost);
     Ok(r)
+}
+
+/// A connection for somebody else to attack: prints the numbers of its first stream, which every
+/// packet shows, then an echo every 50 ms.
+async fn bench_hold(o: &Options, l: &Link) -> Result<Value, Fail> {
+    if let Link::Udx { udx, .. } = l {
+        println!("{}", json!({"client": udx.local, "server": udx.remote}));
+    }
+    let (start, mut all) = (Instant::now(), Vec::new());
+    while start.elapsed().as_secs_f64() < o.seconds {
+        let one = tokio::time::timeout(Duration::from_secs(5), echo(l, 200)).await;
+        all.push(one.map_err(|_| "no answer within 5 s")??);
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    Ok(spread(all))
 }
 
 /// Echo every 10 ms; after one second the connection moves to another local port.
