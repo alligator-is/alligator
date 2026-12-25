@@ -6099,9 +6099,13 @@ Ein Duplex-Stream (kind 3) kann das schon tragen; es fehlen die Methode und der 
 Tests: alle Sprachpaare, direkt und über ein Relay, Halbschluss, große Datenmengen, falscher Name, fehlendes
 Recht.
 
-### OM Öffentliche Methoden: auch Netze für Fremde (gewünscht 2026-12-25, noch nicht umgesetzt)
+### OM Öffentliche Methoden: auch Netze für Fremde – verworfen
 
-**Wunsch des Nutzers 2026-12-25:** Geschlossene und offene Netze sollen beide gehen.
+**Entscheidung des Nutzers 2026-12-25:** nicht machen. Jeder Aufruf einer eigenen Methode braucht weiter ein
+Token, auch mit `"mode": "open"`. An SPEC und Code ändert sich nichts. Der Vorschlag bleibt hier nur als Notiz
+stehen.
+
+**Anlass:** die Frage, ob neben geschlossenen auch offene Netze gehen sollen.
 
 **Heute:** Mit `"mode": "open"` darf jeder mit dem `appKey` nur `$manifest` und `$describe` aufrufen (8.10).
 Jede eigene Methode braucht ein Token (8.1). Es fehlt also ein Weg, einzelne Methoden für alle freizugeben.
@@ -6125,8 +6129,6 @@ Neues, ältere Knoten können solche Methoden schon aufrufen.
 **Umfang (grobe Schätzung):** 3 Schritte: (OM.1) Regeln in der SPEC mit TS, Go, Rust und Vektoren; (OM.2) Befehl
 und App, mit deutlicher Warnung; (OM.3) Anleitung mit Beispiel. Tests: Fremder darf nur das Freigegebene, in allen
 Sprachpaaren, direkt und über ein Relay; Fremde füllen ihre Grenze, ein Peer mit Token merkt nichts davon.
-
-**Zeitpunkt:** Vorschlag: nach der Alpha und vor der Prüfung von außen, weil es ändert, wer was aufrufen darf.
 
 ### OF Offene Punkte ohne eigenen Abschnitt (2026-12-22)
 
