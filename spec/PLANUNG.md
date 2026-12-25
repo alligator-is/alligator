@@ -7313,6 +7313,9 @@ aus den Bibliotheken, `admin.invites.ls`, `.pending`, `.accept`, `admin.privacy.
 die Einladung weitergibt, bei einem eigenen Gerät mit einem Satz mehr. SPEC 2 und `spec/REVIEW.md` nennen den Weg der Einladung
 als das, woran ihr Schutz hängt. Knoten mit 0.147 und 0.QQQ verstehen sich: Auf der Leitung hat sich nichts geändert, beide
 lösen gegenseitig ein. Nur ein Programm mit 0.147, das einen neuen Knoten verwaltet, zeigt an der Stelle der Zahl nichts.
+Geprobt mit Knoten beider Fassungen in TS, Go und Rust, in beide Richtungen: einlösen, bestätigen und ablehnen mit dem
+Befehl der jeweils anderen Fassung, eigenes Gerät, Liste und Auskunft; dazu derselbe Ordner erst mit der einen, dann mit
+der anderen Fassung (Datensätze lesbar, Token gültig, nach dem Widerruf `403`).
 
 | Nr. | Befund |
 |---|---|
