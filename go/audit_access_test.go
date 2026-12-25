@@ -206,6 +206,8 @@ func TestAuditAccessClosedMode(t *testing.T) {
 	}
 	call("echo", 0, "a private text")
 	call("echo", CodeBadRequest, uint64(5))
+	// a later millisecond than echo: at the same time the other entries come before the accesses (9.3)
+	time.Sleep(20 * time.Millisecond)
 	call("secret", CodeForbidden, "another secret")
 	Notify(ctx, c, "notice", "quiet words")
 	call("admin.status", 0)

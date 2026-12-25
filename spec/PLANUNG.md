@@ -7269,6 +7269,7 @@ der Übersicht fehlt oder zu viel ist. Die Anleitung „Datenschutz“ zeigt ihn
 | LF24 | **Eine Art ohne Text**: Die App zeigte `invite` als `log.kind.invite`. | Texte für alle Arten; eine unbekannte steht mit ihrem Namen da (LF13). |
 | LF25 | **Ausgeschaltet heißt nicht leer**: Wer `log.access`, Einladungen oder eine DHT wieder abstellt, hat die Dateien von vorher noch auf der Platte. Eine Übersicht nur aus `node.json` würde das verschweigen. | Der Befehl schaut nach, ob die Ordner und Dateien neben `node.json` noch etwas enthalten, und nennt sie dann. Hinein schaut er nicht. |
 | LF26 | **Namen in `node.json` können Menschen sein** (`peers`, `connect.keep`). | Die Übersicht nennt nur die Schlüssel und wie viele Einträge sie haben. |
+| LF27 | **Ein neuer Test war manchmal rot**, in allen drei Sprachen möglich, in Go beim Zusammenführen gesehen: Er verlangt die Reihenfolge „erlaubter Aufruf, dann abgelehnter“. Fallen beide in dieselbe Millisekunde, stehen nach 9.3 die Zugriffe hinten. | Der Code ist richtig. Zwischen den beiden Aufrufen vergehen im Test jetzt 20 ms. |
 
 **Zwei Befunde dabei**, vom Nutzer am 2026-12-24 beide zum Einplanen angenommen:
 

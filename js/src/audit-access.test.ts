@@ -128,6 +128,8 @@ test("closed mode: one entry per admitted connection and accepted call, never an
 	const c = await dial(t, port, [await token("echo", "notice", "admin.status")]);
 	assert.equal(await invokeName(c, "echo", ["a private text"]), "a private text");
 	await assert.rejects(invokeName(c, "echo", [5]), (e) => isCallError(e) && e.callCode === CODE.badRequest);
+	// a later millisecond than echo: at the same time the other entries come before the accesses (9.3)
+	await wait(20);
 	await assert.rejects(invokeName(c, "secret", ["another secret"]), (e) => isCallError(e) && e.callCode === CODE.forbidden);
 	await notifyName(c, "notice", ["quiet words"]);
 	assert.equal(await invokeName(c, "admin.status"), "ok");

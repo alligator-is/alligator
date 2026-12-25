@@ -317,6 +317,8 @@ async fn closed_mode() {
     assert_eq!(echo, Ok(text("a private text")));
     let wrong = invoke_name(&c, "echo", vec![Value::Int(5)]).await;
     assert_eq!(code(wrong), Some(CODE_BAD_REQUEST));
+    // a later millisecond than echo: at the same time the other entries come before the accesses (9.3)
+    tokio::time::sleep(Duration::from_millis(20)).await;
     let secret = invoke_name(&c, "secret", vec![text("another secret")]).await;
     assert_eq!(code(secret), Some(CODE_FORBIDDEN));
     notify_id(&c, 10, vec![text("quiet words")]).await.unwrap();
