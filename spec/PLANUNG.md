@@ -6400,6 +6400,59 @@ im Median zwei Drittel kürzer, Daten laufen mit 90 statt 7 Mbit/s. Ohne Verlust
 - **Wieder ansehen** lohnt sich erst, wenn es `libudx` auch für Go gibt, es den Absender prüft und `udx-native` ein Programm
   für Alpine mitbringt.
 
+### QU5 Eigenes Protokoll über UDP mit BBR: Versuch (Auftrag des Nutzers, 2026-12-25)
+
+Der Nutzer will über UDP etwas wie QUIC, weil TCP bei Verlust langsam ist. Nach QU4t kommt der Gewinn von BBR, `quic-go` hat
+keines, und in Node.js fehlt QUIC. Ein eigenes Protokoll wäre in allen drei Sprachen gleich, ohne TLS und ohne fertigen C-Code.
+Gebaut wird **nur ein Versuch in TypeScript**, in `interop/quic-spike/node/own/`, ohne neue Pakete. Über einen Einbau, und ob er
+QUIC ersetzt, ist nichts entschieden. Darum wartet QU4.3 auf dieses Ergebnis.
+
+#### Entwurf
+
+Geschrieben nach den Spezifikationen: RFC 9000 (Streams, Bestätigungen, Fenster), RFC 9002 (Verlust und Laufzeit), RFC 9438
+(CUBIC) und `draft-ietf-ccwg-bbr-07` vom 2026-11-02 (BBR Version 3, Arbeitsgruppe der IETF, noch kein RFC).
+
+| Teil | Entwurf |
+|---|---|
+| Handshake | Die zwei Noise-Nachrichten wie über TCP, unverändert aus der Bibliothek, in Stücke von höchstens 1200 Byte zerlegt. Jedes Paket des Anrufers ist auf 1200 Byte aufgefüllt. Kommt nur ein Teil an, sagt die Gegenseite, welche Stücke da sind. |
+| Gefälschte Absender | Bis das erste verschlüsselte Paket kommt, sendet der Angerufene höchstens das Dreifache des Empfangenen. Halbe Verbindungen sind begrenzt (Zahl, Größe, Zeit). Sind es zu viele, verlangt er zuerst einen Beweis des Rückwegs (Cookie, HMAC über Adresse und Zeit) und merkt sich nichts. |
+| Paket danach | 1 Byte Art, 8 Byte zufällige Nummer der Verbindung, 4 Byte Paketzähler, Inhalt mit ChaCha20-Poly1305, 16 Byte Prüfwert. Der ganze Zähler (64 Bit) ist die Nonce, übertragen werden die unteren 32 Bit, wie in RFC 9001 5.4 verdeckt. Der Kopf ist mitgeprüft. |
+| Schlüssel | **Je Richtung einer reicht.** Es gibt nur einen Zähler je Richtung, und keiner kommt zweimal vor: Verlorenes geht in ein neues Paket mit neuem Zähler. Nummer und Lage der Streams stehen im verschlüsselten Teil. Die Schlüssel je Stream aus QU4.2 braucht nur ein Transport, der selbst wiederholt und Streams offen trennt, wie QUIC. Aus dem Noise-Schlüssel werden zwei abgeleitet, für den Inhalt und zum Verdecken des Zählers. |
+| Was ein Paket ändern darf | Nichts, bevor der Prüfwert stimmt und der Zähler neu ist, auch nicht beim Ende einer Verbindung. |
+| Streams | Einer je Aufruf, mit Lage, Länge und Ende. Fenster 4 MB je Stream, 8 MB je Verbindung. Dazu Datagramme, die nicht wiederholt werden. |
+| Verlust | RFC 9002: drei spätere Pakete bestätigt oder 9/8 der Laufzeit vorbei. War ein Paket nur verspätet, wächst die Schwelle. Die Laufzeit gilt für die ganze Verbindung, nicht je Stream; das vermeidet die Sekunde Wartezeit von UDX. |
+| Bestätigungen | Bereiche wie in QUIC, gesammelt je Durchgang der Ereignisschleife, einzelne nach höchstens 5 ms. |
+| Tempo | BBR oder CUBIC, umschaltbar im selben Code. Timer in Node.js sind auf etwa 1 ms genau (gemessen: Median 1,1 ms, p99 1,9 ms). Darum darf nachgeholt werden, was ein verspäteter Timer versäumt hat, höchstens 2 ms. |
+| Paketgröße | 1200 Byte, nach einer Probe 1452. |
+
+**Was ein Beobachter sieht:** Adressen, Größe und Zeitpunkt der Pakete, die Nummer der Verbindung und beim Aufbau, dass es Alligator
+ist. Nicht sichtbar sind Zahl und Länge der Aufrufe, Bestätigungen, Fenster und Ende.
+
+**Vorher gemessen, Node.js allein:** Verschlüsseln von 1400 Byte dauert 6 µs, Senden und Empfangen zusammen etwa 20 µs je Paket. Die
+Grenze liegt damit bei einigen Hundert Mbit/s; `dgram` kann nicht mehrere Pakete auf einmal übergeben.
+
+**Nicht im Versuch:** Hole Punching, Wechsel der Adresse, Abbruch einzelner Streams, Neustart der Gegenseite erkennen, neuer Schlüssel in
+einer laufenden Verbindung, ECN.
+
+#### Vor dem Messen festgelegt
+
+Statt QUIC empfehle ich das eigene Protokoll nur, wenn **alle fünf Punkte** zutreffen. Gemessen in Node.js, im selben Durchgang:
+
+1. **Bei Verlust** (1 %, 5 % und in Schüben): 64 Aufrufe zugleich höchstens halb so lang wie über TCP (Median). Das p99 einzelner
+   Aufrufe und bei 200 je Sekunde nicht über TCP und höchstens das Anderthalbfache von QUIC mit BBR in Rust. Kein Aufruf wartet
+   länger als 1 s. Bei vertauschten Paketen ohne Verlust bleibt mindestens die Hälfte des Durchsatzes.
+2. **Ohne Verlust:** Durchsatz mit einem Stream bei 20 ms mindestens drei Viertel von TCP, ein einzelner Aufruf ohne Laufzeit höchstens
+   doppelt so lang, Prozessorzeit je GB höchstens das Dreifache.
+3. **Volle Leitung** (50 Mbit/s, kleiner und großer Puffer): allein mindestens 90 % der Leitung und höchstens 2 % Verlust, im großen
+   Puffer höchstens die halbe Warteschlange von TCP. Neben einer TCP-Verbindung mit CUBIC bekommt jede mindestens ein Viertel, von
+   zwei eigenen jede mindestens ein Drittel.
+4. **Fremde Pakete:** Gefälschte und wiederholte ändern nichts, auch mit richtiger Nummer der Verbindung: Sie läuft weiter, der Speicher
+   wächst um weniger als 1 MB je 100 000 Pakete. Vor dem Beweis des Rückwegs höchstens das Dreifache als Antwort und eine feste
+   Grenze für halbe Verbindungen.
+5. **Größe:** höchstens etwa 2000 Zeilen je Sprache ohne Tests.
+
+Sind 1 bis 4 nicht erfüllt, QUIC aber auch nicht besser, heißt die Empfehlung: keines von beiden.
+
 ### QU2 Eigener UDP-Kanal für Spiele und Live-Daten (Idee, 2026-12-24, Ausweg zu QU3)
 
 Fragen des Nutzers: ob man Alligator für Spiele nehmen kann und ob es etwas Besseres als QUIC ohne TLS gibt; danach „UDP-Kanal für
