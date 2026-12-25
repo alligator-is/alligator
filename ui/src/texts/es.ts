@@ -493,7 +493,7 @@ export const ES: Record<string, string> = {
 	"system.autostartOff": "Ya no se inicia al iniciar sesión",
 	"system.autostartFailed": "No se cambió el inicio automático",
 	"system.updatesTitle": "Actualizaciones",
-	"system.version": "Versión {version} ({target})",
+	"system.version": "Versión {version} alfa ({target}): todavía está en desarrollo, puede haber errores.",
 	"system.source.file": "Clave maestra de versiones {root}, configurada en esta app",
 	"system.source.built-in": "Clave maestra de versiones {root}, integrada",
 	"system.source.null": "Aún no configurado",

@@ -493,7 +493,7 @@ export const FR: Record<string, string> = {
 	"system.autostartOff": "Ne démarre plus à l'ouverture de session",
 	"system.autostartFailed": "Démarrage automatique non modifié",
 	"system.updatesTitle": "Mises à jour",
-	"system.version": "Version {version} ({target})",
+	"system.version": "Version {version} alpha ({target}) : encore en développement, des erreurs sont possibles.",
 	"system.source.file": "Clé maîtresse de publication {root}, définie dans cette application",
 	"system.source.built-in": "Clé maîtresse de publication {root}, intégrée",
 	"system.source.null": "Pas encore configuré",

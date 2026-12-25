@@ -6554,6 +6554,23 @@ Erledigt NR1: ein Skript für alle Verweise in SPEC, vier Übersetzungen, Code, 
 | PUB10 | **npm empfiehlt „staged publishing“:** Der Ablauf legt eine Version nur bereit (`npm stage publish`), veröffentlicht wird sie erst mit der Zwei-Faktor-Anmeldung auf npm. Bei uns gibt der Nutzer den Ablauf schon in GitHub frei, deshalb bleibt es bei `npm publish`. Nachrüsten geht jederzeit: ein Haken bei npm und eine Zeile in `release.yml`. |
 | PUB11 | **Ein neuer „Trusted Publisher“ läuft bei npm nach zwei Tagen ab,** wenn bis dahin nichts damit veröffentlicht wurde; erst die erste Veröffentlichung bindet ihn fest an das Repository. Der Eintrag vom 2026-12-25 gilt bis 2026-12-27, 08:14 UTC. Kommt die Alpha später, legt der Nutzer ihn am selben Tag neu an, das dauert eine Minute. **Erledigt 2026-12-25**, die Alpha ging darüber hinaus. |
 
+#### Nächste Alpha (entschieden 2026-12-25)
+
+Bibliotheken, Befehl und App erscheinen zusammen, alle als Alpha, sobald GS fertig und gemessen ist. Jede Version bekommt eine neue
+Nummer; veröffentlichte lassen sich bei npm und crates.io nicht noch einmal vergeben.
+
+| Teil | Jetzt | Nächste | Tag |
+|---|---|---|---|
+| npm, crates.io | `2.0.0-alpha.1` | `2.0.0-alpha.2` | `v2.0.0-alpha.2` |
+| Go | `v0.1.0-alpha.1` | `v0.1.0-alpha.2` | `go/v0.1.0-alpha.2` |
+| App | `0.1.0` | `0.2.0` | `app/v0.2.0` |
+
+- Die Nummern kommen wie beim ersten Mal in einen eigenen Branch und erst am Tag der Veröffentlichung auf GitHub (PUB3).
+- Die App hat keinen Zusatz in der Nummer (SPEC 11.5). „Alpha“ steht im Titel des Release und seit 2026-12-25 in der App selbst, in
+  den Einstellungen neben der Version (`system.version`); mit der ersten stabilen App kommt es dort wieder weg.
+- Dazu gehören: den Satz aus PW12 entfernen, `APP_NUMBER` erst nach der Veröffentlichung der App ändern, und die Texte zum Release
+  sagen, ob sich alte und neue Knoten verstehen.
+
 #### App als Alpha (PUB8, veröffentlicht 2026-12-25)
 
 **Nummer:** Die App behält ihre eigene, `0.1.0`. Der Tag heißt `app/v0.1.0`, auf GitHub steht sie als Vorabversion mit „(alpha)“
