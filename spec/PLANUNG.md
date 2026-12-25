@@ -6402,14 +6402,16 @@ im Median zwei Drittel kürzer, Daten laufen mit 90 statt 7 Mbit/s. Ohne Verlust
 - **Wieder ansehen** lohnt sich erst, wenn es `libudx` auch für Go gibt, es den Absender prüft und `udx-native` ein Programm
   für Alpine mitbringt.
 
-### QU5 Eigenes Protokoll über UDP mit BBR: Versuch (Auftrag des Nutzers, 2026-12-25)
+### QU5 Eigenes Protokoll über UDP mit BBR: Versuch (verworfen, 2026-12-26)
 
 Der Nutzer will über UDP etwas wie QUIC, weil TCP bei Verlust langsam ist. Nach QU4t kommt der Gewinn von BBR, `quic-go` hat
 keines, und in Node.js fehlt QUIC. Ein eigenes Protokoll wäre in allen drei Sprachen gleich, ohne TLS und ohne fertigen C-Code.
 Gebaut wird **nur ein Versuch in TypeScript**, in `interop/quic-spike/node/own/`, ohne neue Pakete. Über einen Einbau, und ob er
 QUIC ersetzt, ist nichts entschieden. Darum wartet QU4.3 auf dieses Ergebnis.
 
-**Stand 2026-12-26:** Versuch fertig, Ergebnis und Empfehlung unten. Der Nutzer entscheidet.
+**Entscheidung des Nutzers (2026-12-26):** Das eigene Protokoll wird nicht eingebaut, es bleibt bei QUIC (QU4). `kcpjs`, eine Übertragung von
+KCP nach JavaScript, wird auch nicht mehr gemessen. Der Versuch bleibt in `interop/quic-spike/`. Mit welchem Paket Rust QUIC spricht,
+`quinn` oder `s2n-quic`, ist noch offen.
 
 #### Entwurf
 
@@ -6497,7 +6499,7 @@ BoringSSL lässt sich in Alpine bauen; der erste Bau samt AWS-LC dauert mit zwei
 
 **Empfehlung: das eigene Protokoll nicht einbauen, sondern bei QUIC bleiben, in Rust aber mit `s2n-quic` und seinem BBR statt mit
 `quinn`.** Das eigene Protokoll verfehlt die Punkte 2 und 3. `s2n-quic` verfehlt nur Werte, die auch das eigene nicht schafft
-(vertauschte Pakete und den Median in Schüben), und braucht für einen einzelnen Aufruf ohne Laufzeit dreimal so lang wie TCP. Entscheiden muss der Nutzer.
+(vertauschte Pakete und den Median in Schüben), und braucht für einen einzelnen Aufruf ohne Laufzeit dreimal so lang wie TCP.
 
 **Was der Versuch zeigt**
 
@@ -6526,6 +6528,9 @@ BoringSSL lässt sich in Alpine bauen; der erste Bau samt AWS-LC dauert mit zwei
 könnte (der Wunsch danach ist dort seit 2017 offen), und in Node.js fehlt QUIC. Den Gewinn bei großen Daten hat also nur, wer von einem
 Knoten in Rust empfängt. Bei einzelnen Aufrufen hilft auch CUBIC über QUIC, weil ein verlorenes Paket schneller wiederholt wird. Das
 eigene Protokoll gäbe den Gewinn in allen drei Sprachen, kostet dafür den Code und die Prüfung, die unten stehen.
+
+**Nicht verglichen:** Go fehlt in diesem Versuch, und das eigene Protokoll gibt es nur in TypeScript. Eigenes gegen `s2n-quic` ist darum auch ein
+Vergleich von Node.js mit Rust. `quic-go` und TCP in Go sind nur in QU4 gemessen, mit 1 MB Fenster und nicht mit diesen Werten vergleichbar.
 
 **Vor QU4.3 zu entscheiden oder zu klären, wenn es `s2n-quic` wird:**
 
