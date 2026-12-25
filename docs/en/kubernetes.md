@@ -81,7 +81,7 @@ docker build -t greeter:1 services/greeter
 
 ### 3. Store the settings and the key
 
-The secret holds `node.json`, `access.datalog`, `app.key` and `node.seed`. If you change a file later, create it again and restart the instances with `kubectl rollout restart deployment/greeter`. The second secret is still empty: revoked tokens go in there later.
+The secret holds `node.json`, `access.datalog`, `app.key` and `node.seed`. If you change a file later, create it again and restart the instances with `kubectl rollout restart deployment/greeter`. The second secret is still empty: revoked tokens go in there later. Once you have renewed the network key, `renewals.key` is in the same folder and gets into the secret this way.
 
 Terminal 1:
 
@@ -356,7 +356,7 @@ spec:
 
 ### 10. Start the instances
 
-Leave `node.seed` out of this secret, otherwise all of them would have the same key. `app.key` belongs in it, because all of them are in the same network. The revocations come from the same secret as above; after a change, restart with `kubectl rollout restart statefulset/greeter-peers`. Let the readiness probe check only the port, not the DHT, and keep `publishNotReadyAddresses: true` and `podManagementPolicy: Parallel`: otherwise the instances wait for each other at the first start, in the worst case forever. With a token for `admin.`, `alligator node dht lookup <peer-id>` shows you which address the DHT names.
+Leave `node.seed` out of this secret, otherwise all of them would have the same key. `app.key` belongs in it, because all of them are in the same network, and so does `renewals.key` once the network key was renewed. The revocations come from the same secret as above; after a change, restart with `kubectl rollout restart statefulset/greeter-peers`. Let the readiness probe check only the port, not the DHT, and keep `publishNotReadyAddresses: true` and `podManagementPolicy: Parallel`: otherwise the instances wait for each other at the first start, in the worst case forever. With a token for `admin.`, `alligator node dht lookup <peer-id>` shows you which address the DHT names.
 
 Terminal 1:
 
@@ -458,6 +458,7 @@ Press Ctrl+C in each terminal that runs a node. The folders hold secrets: `node.
 *.root
 *.key
 *.token
+renewals.todo
 audit/
 held/
 revocations/

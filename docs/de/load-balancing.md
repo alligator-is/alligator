@@ -307,6 +307,7 @@ Drücke Strg+C in jedem Terminal, in dem ein Knoten läuft. Die Ordner enthalten
 *.root
 *.key
 *.token
+renewals.todo
 audit/
 held/
 revocations/

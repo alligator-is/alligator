@@ -6091,7 +6091,7 @@ er fast nichts.
 | GS.5 ✅ | Übergabe über Verbindungen (GS1, GS13, GS14) | Angriffe: Ausgeschlossener fragt, widerrufenes und abgelaufenes Token, Zettel ohne Recht, verlorenes Gerät erneuert |
 | GS.6 ✅ | Knoten erneuern selbst: verlorenes Gerät, Server mit dem Recht (GS2, GS5) | Zwei zugleich, geteiltes Netz, viele Ausschlüsse in einer Woche |
 | GS.7 ✅ | App: Anzeige, Erneuern, Frage bei „Gerät verloren“ | Abnahme der App |
-| GS.8 | Geräte, die lange weg waren, in allen drei Sprachen miteinander; Anleitungen | `interop/`, jeder Befehl wirklich gelaufen |
+| GS.8 ✅ | Geräte, die lange weg waren, in allen drei Sprachen miteinander; Anleitungen | `interop/`, jeder Befehl wirklich gelaufen |
 
 Vor der Beta gehört GS zur Prüfung von außen, wie Biscuit, Post-Quanten und Noise.
 
@@ -6197,6 +6197,11 @@ verlorenen Gerät geschieht es ohne Frage. Den Schlüssel selbst bekommt die Obe
 | GS53 | In einem Netz mit eigenem Root darf der Knoten oft nicht erneuern, der Betreiber mit dem Hauptschlüssel aber schon. | Dann signiert der Rust-Teil der App mit dem Hauptschlüssel und legt die Erneuerung in den Ordner des eigenen Knotens; der liest und verteilt sie. Die Passphrase wird nur durchgereicht. |
 | GS54 | Ein Widerruf und ein Ausschluss sind zwei Dinge (GS36), wer jemandem die Rechte nimmt, denkt aber selten an das zweite. | Die Frage steht im selben Dialog und ist angekreuzt. Ein zweiter Ausschluss in derselben Woche wartet auf den nächsten Schlüssel, damit nicht jeder Widerruf einen neuen macht. |
 | GS78 | In der App ließ sich niemand ausschließen: Sie schickt Bytes als Text `hex:…`, und umgewandelt wurde nur ein ganzes Argument, nicht die Peer-ID innerhalb von `{out: […]}`. Gefunden hat es die Abnahme mit echten Knoten. | Bei den eingebauten Verwaltungsmethoden sagt die Beschreibung der Methode, wo Bytes stehen (`ui/src-tauri/src/call_args.rs`). Ein Text, der nur mit `hex:` beginnt, bleibt einer. Scheitert es, bleibt der Dialog mit dem Eingegebenen offen. |
+
+Erledigt GS.8 (2026-12-25): Damit ist GS fertig. `interop/keys.ts` lässt Geräte und Services 87 Tage nach der Erneuerung, also 80 nach dem Wechsel,
+mit dem alten Schlüssel zurückkommen, in allen drei Sprachen miteinander und in beiden Profilen: eigenes Gerät, Gast und Service holen sich den neuen, ein Fremder mit dem alten Schlüssel, ein
+Ausgeschlossener und einer mit abgelaufenem Token bekommen ihn nicht. Neue Anleitung „Den Netzschlüssel erneuern“ (`docs/de/network-key.md`), jeder Befehl darin ist so gelaufen, außer `scp`.
+Wie die übrige Kryptografie wartet auch das auf die Prüfung von außen vor der Beta (`REVIEW.md`).
 
 ### PW Port-Weiterleitung für fremde Programme (umgesetzt 2026-12-25, SPEC 0.153)
 

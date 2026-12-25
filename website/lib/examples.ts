@@ -87,7 +87,7 @@ const lines = (...l: string[]) => l.join("\n")
 export const GET: Partial<Record<Need, string>> = { cli: INSTALL_CLI }
 
 /** What a tutorial folder must never check in: keys, tokens and what a node keeps next to node.json. */
-export const GITIGNORE = lines("*.seed", "*.root", "*.key", "*.token", "audit/", "held/", "revocations/", "roots/", "tokens/", "node_modules/", "target/")
+export const GITIGNORE = lines("*.seed", "*.root", "*.key", "*.token", "renewals.todo", "audit/", "held/", "revocations/", "roots/", "tokens/", "node_modules/", "target/")
 
 const ROOT_AND_NODE = lines(
 	"alligator root init --file my-net.root",
@@ -1221,6 +1221,102 @@ export const EXAMPLES: Example[] = [
 		],
 		spec: ["12.6", "8.6"],
 		files: [],
+	},
+	{
+		slug: "network-key",
+		needs: ["cli"],
+		group: "more",
+		terms: { intro: ["appKey", "token"], "step-3": ["peerId"], "step-5": ["root"] },
+		sketch: [
+			[0, 1, "network renew"],
+			[2, 1, "CALL node.key.sync"],
+			[1, 2, "ITEM …"],
+			"break",
+			[0, 1, "network renew --exclude guests"],
+			[2, 1, "…"],
+		],
+		steps: [
+			{
+				code: [{ terminal: 2, text: lines("cd my-stack", "alligator node key --node networks/dev/greeter") }],
+				output: lines("network key: still the first one", "  whoever has the right to renews it, e.g. in the project with “alligator network renew”."),
+			},
+			{
+				code: [{ terminal: 2, text: "alligator network renew" }],
+				output: lines(
+					"new appKey for the network dev, it applies from 2027-01-01T18:16:12Z. Until then everything goes on with the present one.",
+					"After that the present one still opens connections for 90 days, so that those who were off for long come back.",
+					"key: networks/dev/renewals.key, with a copy for: greeter, guests. It belongs in the backup, not in Git.",
+					"",
+					"running services notice it by themselves within 10 seconds, no new start is needed.",
+				),
+			},
+			{
+				code: [{ terminal: 2, text: "alligator network renew --exclude guests" }],
+				output: lines(
+					"new appKey for the network dev, it applies from 2027-01-01T18:16:25Z. Until then everything goes on with the present one.",
+					"After that the present one still opens connections for 90 days, so that those who were off for long come back.",
+					"key: networks/dev/renewals.key, with a copy for: greeter. It belongs in the backup, not in Git.",
+					"excluded: <peer-id>",
+					"No node that knows of it accepts connections from there any more. The peer can still find the nodes until the switch.",
+					"excluded and therefore without a copy: guests",
+					"",
+					"running services notice it by themselves within 10 seconds, no new start is needed.",
+				),
+			},
+			{
+				code: [{ terminal: 2, text: lines("alligator network renew --network prod --exclude <peer-id>", "scp networks/prod/greeter/renewals.key <user>@203.0.113.7:greeter/") }],
+				output: lines(
+					"new appKey for the network prod, it applies from 2027-01-01T18:18:47Z. Until then everything goes on with the present one.",
+					"After that the present one still opens connections for 90 days, so that those who were off for long come back.",
+					"key: networks/prod/renewals.key, with a copy for: greeter, guests. It belongs in the backup, not in Git.",
+					"excluded: <peer-id>",
+					"No node that knows of it accepts connections from there any more. The peer can still find the nodes until the switch.",
+					"",
+					"copy to one server that is connected to the others: renewals.key from the folder of the service in networks/prod, there next to node.json. A running node notices it by itself within 10 seconds and passes the new key on to the others.",
+					"Whoever was not connected to any of them by 2027-01-01T18:18:47Z needs the file, too.",
+				),
+			},
+			{
+				code: [
+					{
+						terminal: 2,
+						text: lines("alligator node key --exclude <peer-id> --node <path>/my-node", "alligator invite lost <peer-id> --node <path>/my-node"),
+					},
+				],
+				output: lines(
+					"new network key, it applies from 2027-01-01T18:17:38Z. It goes by itself to everybody who may have it.",
+					"network key: still the first one",
+					"  the new one applies from 2027-01-01T18:17:38Z",
+					"  this node can renew it: alligator node key --renew, --exclude <peer-id>, --readmit <peer-id>",
+					"  excluded since 2026-12-25T18:17:38Z: <peer-id>",
+					"",
+					"<peer-id> reported lost: 1 revocation entries",
+					"  the network gets a new key that applies in one hour. After that the device no longer finds anybody.",
+				),
+			},
+		],
+		test: [
+			{
+				code: [{ terminal: 2, text: "alligator node call greeter.hello Ben --as networks/dev/guests --peer <peer-id> --addr 127.0.0.1:4100" }],
+				output: "error: connection to 127.0.0.1:4100 failed: Handshake. Check: peer ID, app key and profile",
+			},
+			{
+				code: [{ terminal: 2, text: lines("alligator network renew --readmit guests", "alligator node key --node networks/dev/greeter") }],
+				output: lines(
+					"new appKey for the network dev, it applies from 2027-01-01T18:16:41Z. Until then everything goes on with the present one.",
+					"After that the present one still opens connections for 90 days, so that those who were off for long come back.",
+					"key: networks/dev/renewals.key, with a copy for: greeter, guests. It belongs in the backup, not in Git.",
+					"readmitted: <peer-id>",
+					"",
+					"running services notice it by themselves within 10 seconds, no new start is needed.",
+					"network key: still the first one",
+					"  the new one applies from 2027-01-01T18:16:12Z",
+					"  whoever has the right to renews it, e.g. in the project with “alligator network renew”.",
+				),
+			},
+		],
+		spec: ["2.6", "11.4"],
+		files: ["interop/keys.ts"],
 	},
 	{
 		slug: "browser",

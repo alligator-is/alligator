@@ -233,6 +233,7 @@ Drücke Strg+C in jedem Terminal, in dem ein Knoten läuft. Die Ordner enthalten
 *.root
 *.key
 *.token
+renewals.todo
 audit/
 held/
 revocations/
@@ -249,6 +250,6 @@ target/
 - Im Repository: [`examples/browser/app.js`](../../examples/browser/app.js)
 - Im Repository: [`js/src/browser.ts`](../../js/src/browser.ts)
 
-Vorherige Anleitung: [Ports weiterleiten: SSH und andere Programme](port-forwarding.md) · Nächste Anleitung: [Ein Service in Docker](docker.md)
+Vorherige Anleitung: [Den Netzschlüssel erneuern](network-key.md) · Nächste Anleitung: [Ein Service in Docker](docker.md)
 
 [Alle Anleitungen](README.md)

@@ -217,6 +217,7 @@ Press Ctrl+C in each terminal that runs a node. The folders hold secrets: `node.
 *.root
 *.key
 *.token
+renewals.todo
 audit/
 held/
 revocations/
@@ -231,6 +232,6 @@ target/
 - [SPEC 12.6 Port forwarding (since 0.153)](../../spec/SPEC.en.md#126-port-forwarding-since-0153)
 - [SPEC 8.6 Restriction by the holder (attenuation)](../../spec/SPEC.en.md#86-restriction-by-the-holder-attenuation)
 
-Previous tutorial: [Load balancing](load-balancing.md) · Next tutorial: [In the browser over WebSocket](browser.md)
+Previous tutorial: [Load balancing](load-balancing.md) · Next tutorial: [Renewing the network key](network-key.md)
 
 [All guides](README.md)

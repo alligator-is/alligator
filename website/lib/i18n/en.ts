@@ -651,7 +651,7 @@ export const en = {
 					},
 					{
 						title: "Store the settings and the key",
-						text: "The secret holds `node.json`, `access.datalog`, `app.key` and `node.seed`. If you change a file later, create it again and restart the instances with `kubectl rollout restart deployment/greeter`. The second secret is still empty: revoked tokens go in there later.",
+						text: "The secret holds `node.json`, `access.datalog`, `app.key` and `node.seed`. If you change a file later, create it again and restart the instances with `kubectl rollout restart deployment/greeter`. The second secret is still empty: revoked tokens go in there later. Once you have renewed the network key, `renewals.key` is in the same folder and gets into the secret this way.",
 					},
 					{
 						title: "Write the description",
@@ -679,7 +679,7 @@ export const en = {
 					},
 					{
 						title: "Start the instances",
-						text: "Leave `node.seed` out of this secret, otherwise all of them would have the same key. `app.key` belongs in it, because all of them are in the same network. The revocations come from the same secret as above; after a change, restart with `kubectl rollout restart statefulset/greeter-peers`. Let the readiness probe check only the port, not the DHT, and keep `publishNotReadyAddresses: true` and `podManagementPolicy: Parallel`: otherwise the instances wait for each other at the first start, in the worst case forever. With a token for `admin.`, `alligator node dht lookup <peer-id>` shows you which address the DHT names.",
+						text: "Leave `node.seed` out of this secret, otherwise all of them would have the same key. `app.key` belongs in it, because all of them are in the same network, and so does `renewals.key` once the network key was renewed. The revocations come from the same secret as above; after a change, restart with `kubectl rollout restart statefulset/greeter-peers`. Let the readiness probe check only the port, not the DHT, and keep `publishNotReadyAddresses: true` and `podManagementPolicy: Parallel`: otherwise the instances wait for each other at the first start, in the worst case forever. With a token for `admin.`, `alligator node dht lookup <peer-id>` shows you which address the DHT names.",
 					},
 					{
 						title: "Good to know",
@@ -858,6 +858,50 @@ export const en = {
 					{
 						title: "Revoking also ends what is running",
 						text: "Leave an SSH session open and revoke the token. The node ends it within about two seconds. The same happens when the token expires.",
+					},
+				],
+			},
+			"network-key": {
+				title: "Renewing the network key",
+				summary: "Somebody has left or a device is gone: give the network a new key that spreads by itself.",
+				goal: "A network with a new key in which an excluded service no longer reaches anybody, while all others go on without interruption.",
+				sides: ["You", "greeter", "guests"],
+				notes: ["new file next to node.json", "as soon as both are connected", "the new key: guests has a valid token", "", "guests is excluded", "no answer any more"],
+				intro: "All nodes of a network have the same app key. Whoever knows it finds them and sees when they run. It does not let anybody call anything; that takes a token. When a person or a device goes, finding should end, too: you give the network a new key. It applies after 7 days, and until then it goes from node to node, to everybody with a valid token. Whoever is excluded does not get it.",
+				needs: [
+					"The tutorial “Several services in one project”: the project `my-stack` with `greeter` and `guests`; `alligator dev` runs in terminal 1.",
+					"The command in a version after `2.0.0-alpha.1`. Until it is out, build it from the repository: `cargo install --git https://github.com/alligator-is/alligator alligator-is-cli`.",
+				],
+				steps: [
+					{
+						title: "See what applies",
+						text: "The running node says since when its key applies, who may renew it and who is excluded. It never shows the key itself.",
+					},
+					{
+						title: "Make a new key",
+						text: "The command asks for the passphrase of the network, because the renewal is signed with the root. For 7 days nothing changes. A device that was off for longer still gets in with the old key until 90 days after the switch and fetches the new one while doing so.",
+					},
+					{
+						title: "Exclude somebody",
+						text: "Instead of a service, a peer ID works, too. As soon as the nodes know of it, they close the connection and accept none any more. The excluded one can still find them until the new key applies. If something was stolen, add `--fast`: then it applies after one hour. Whoever is off at that time finds the others afterwards only through addresses they know. With `--readmit` you let somebody in again. An exclusion stays even if you later exclude the one who said it; so after a theft look at the list and readmit whom the thief has excluded.",
+					},
+					{
+						title: "On servers",
+						text: "A server is not on your computer, so you copy the file there. One is enough if it is connected to the others: it passes the key on, without a new start. In Kubernetes `renewals.key` goes into the secret as well. What an instance hears from others after that it forgets when it restarts, and asks for it again.",
+					},
+					{
+						title: "Nodes of people, without a project",
+						text: "Where somebody invites others with invitations, the network has no root. There the node that invites renews the key: with `node key`, or in the app under “Access”, “Network key”. If you report an own device lost, it does so by itself, and the new key applies after one hour. Report it quickly and on each of your devices: until then a thief can do everything with it that you can, including excluding your other devices. If that has already happened at one of your guests, they need a new invitation and a new folder.",
+					},
+				],
+				test: [
+					{
+						title: "The excluded one no longer gets in",
+						text: "Its token is still valid, but the connection itself already fails. It does not learn why.",
+					},
+					{
+						title: "Readmit",
+						text: "That is a new key, too. `guests` needs a token all the same; its own is still valid.",
 					},
 				],
 			},

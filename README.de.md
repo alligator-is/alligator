@@ -895,3 +895,5 @@ Phase 3b (Admin-API, Schritte in PLANUNG.md, Abschnitt 5b):
   einem laufenden Knoten, seit wann der Schlüssel gilt und wer ausgeschlossen ist, und erneuert ihn. SPEC 0.156.
 - Schritt GS.7 (2026-12-25): Die App zeigt unter „Zugang“ den Netzschlüssel, erneuert ihn, schließt aus und lässt wieder zu. Beim
   Widerrufen fragt sie, ob das Gerät auch aus dem Netz soll. Der Schlüssel selbst kommt nie in die Oberfläche.
+- Schritt GS.8 (2026-12-25): Der Netzschlüssel ist fertig: Wer 80 Tage nach dem Wechsel zurückkommt, holt sich den neuen selbst, geprüft
+  mit echten Knoten in allen drei Sprachen. Neue Anleitung „Den Netzschlüssel erneuern“. Die Prüfung von außen steht noch aus.

@@ -233,6 +233,7 @@ Press Ctrl+C in each terminal that runs a node. The folders hold secrets: `node.
 *.root
 *.key
 *.token
+renewals.todo
 audit/
 held/
 revocations/
@@ -249,6 +250,6 @@ target/
 - In the repository: [`examples/browser/app.js`](../../examples/browser/app.js)
 - In the repository: [`js/src/browser.ts`](../../js/src/browser.ts)
 
-Previous tutorial: [Forwarding ports: SSH and other programs](port-forwarding.md) · Next tutorial: [A service in Docker](docker.md)
+Previous tutorial: [Renewing the network key](network-key.md) · Next tutorial: [A service in Docker](docker.md)
 
 [All guides](README.md)

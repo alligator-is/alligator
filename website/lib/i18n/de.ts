@@ -661,7 +661,7 @@ export const de: Dict = {
 					},
 					{
 						title: "Einstellungen und Schlüssel hinterlegen",
-						text: "Das Secret enthält `node.json`, `access.datalog`, `app.key` und `node.seed`. Änderst du später eine Datei, legst du es neu an und startest die Instanzen mit `kubectl rollout restart deployment/greeter` neu. Das zweite Secret ist noch leer: Dort kommen später widerrufene Tokens hinein.",
+						text: "Das Secret enthält `node.json`, `access.datalog`, `app.key` und `node.seed`. Änderst du später eine Datei, legst du es neu an und startest die Instanzen mit `kubectl rollout restart deployment/greeter` neu. Das zweite Secret ist noch leer: Dort kommen später widerrufene Tokens hinein. Hast du den Netzschlüssel erneuert, liegt `renewals.key` im selben Ordner und kommt so mit ins Secret.",
 					},
 					{
 						title: "Die Beschreibung schreiben",
@@ -689,7 +689,7 @@ export const de: Dict = {
 					},
 					{
 						title: "Die Instanzen starten",
-						text: "Nimm `node.seed` nicht in dieses Secret, sonst hätten alle denselben Schlüssel. `app.key` gehört hinein, denn alle sind im selben Netz. Die Widerrufe kommen aus demselben Secret wie oben; nach einer Änderung startest du mit `kubectl rollout restart statefulset/greeter-peers` neu. Prüfe für die Bereitschaft nur den Port, nicht die DHT, und lass `publishNotReadyAddresses: true` und `podManagementPolicy: Parallel` stehen: Sonst warten die Instanzen beim ersten Start aufeinander, im schlimmsten Fall für immer. Mit einem Token für `admin.` zeigt dir `alligator node dht lookup <peer-id>`, welche Adresse die DHT nennt.",
+						text: "Nimm `node.seed` nicht in dieses Secret, sonst hätten alle denselben Schlüssel. `app.key` gehört hinein, denn alle sind im selben Netz, und nach einer Erneuerung des Netzschlüssels ebenso `renewals.key`. Die Widerrufe kommen aus demselben Secret wie oben; nach einer Änderung startest du mit `kubectl rollout restart statefulset/greeter-peers` neu. Prüfe für die Bereitschaft nur den Port, nicht die DHT, und lass `publishNotReadyAddresses: true` und `podManagementPolicy: Parallel` stehen: Sonst warten die Instanzen beim ersten Start aufeinander, im schlimmsten Fall für immer. Mit einem Token für `admin.` zeigt dir `alligator node dht lookup <peer-id>`, welche Adresse die DHT nennt.",
 					},
 					{
 						title: "Gut zu wissen",
@@ -868,6 +868,50 @@ export const de: Dict = {
 					{
 						title: "Widerrufen beendet auch, was läuft",
 						text: "Lass eine SSH-Sitzung offen und widerrufe das Token. Der Knoten beendet sie in etwa zwei Sekunden. Dasselbe geschieht, wenn das Token abläuft.",
+					},
+				],
+			},
+			"network-key": {
+				title: "Den Netzschlüssel erneuern",
+				summary: "Jemand ist gegangen oder ein Gerät ist weg: dem Netz einen neuen Schlüssel geben, der sich von selbst verteilt.",
+				goal: "Ein Netz mit einem neuen Schlüssel, in dem ein ausgeschlossener Service niemanden mehr erreicht, während alle anderen ohne Unterbruch weiterlaufen.",
+				sides: ["Du", "greeter", "guests"],
+				notes: ["neue Datei neben node.json", "sobald beide verbunden sind", "der neue Schlüssel: guests hat ein gültiges Token", "", "guests ist ausgeschlossen", "keine Antwort mehr"],
+				intro: "Alle Knoten eines Netzes haben denselben App-Key. Wer ihn kennt, findet sie und sieht, wann sie laufen. Aufrufen kann er damit nichts, dafür braucht es ein Token. Geht ein Mensch oder ein Gerät, soll auch das Finden enden: Du gibst dem Netz einen neuen Schlüssel. Er gilt nach 7 Tagen und geht bis dahin von Knoten zu Knoten, an alle mit einem gültigen Token. Ausgeschlossene bekommen ihn nicht.",
+				needs: [
+					"Die Anleitung „Mehrere Services in einem Projekt“: das Projekt `my-stack` mit `greeter` und `guests`; `alligator dev` läuft in Terminal 1.",
+					"Den Befehl in einer Version nach `2.0.0-alpha.1`. Bis sie erscheint, baust du ihn aus dem Repository: `cargo install --git https://github.com/alligator-is/alligator alligator-is-cli`.",
+				],
+				steps: [
+					{
+						title: "Sehen, was gilt",
+						text: "Der laufende Knoten sagt, seit wann sein Schlüssel gilt, wer ihn erneuern darf und wer ausgeschlossen ist. Den Schlüssel selbst zeigt er nie.",
+					},
+					{
+						title: "Einen neuen Schlüssel machen",
+						text: "Der Befehl fragt nach der Passphrase des Netzes, denn die Erneuerung ist mit dem Root unterschrieben. Es ändert sich 7 Tage lang nichts. Ein Gerät, das länger aus war, kommt mit dem alten Schlüssel noch 90 Tage nach dem Wechsel herein und holt sich dabei den neuen.",
+					},
+					{
+						title: "Jemanden ausschließen",
+						text: "Statt eines Service geht auch eine Peer-ID. Sobald die Knoten davon wissen, trennen sie die Verbindung und nehmen keine mehr an. Finden kann der Ausgeschlossene sie noch, bis der neue Schlüssel gilt. Wurde etwas gestohlen, nimm dazu `--fast`: Dann gilt er nach einer Stunde. Wer gerade aus ist, findet die anderen danach nur noch über Adressen, die er kennt. Mit `--readmit` lässt du jemanden wieder zu. Ein Ausschluss bleibt, auch wenn du später den ausschließt, der ihn ausgesprochen hat; sieh also nach einem Diebstahl die Liste an und lass wieder zu, wen der Dieb ausgeschlossen hat.",
+					},
+					{
+						title: "Auf Servern",
+						text: "Ein Server ist nicht auf deinem Rechner, also kopierst du die Datei hin. Einer genügt, wenn er mit den anderen verbunden ist: Er gibt den Schlüssel weiter, ohne Neustart. In Kubernetes kommt `renewals.key` mit ins Secret. Was eine Instanz danach von anderen erfährt, vergisst sie beim Neustart und fragt wieder danach.",
+					},
+					{
+						title: "Knoten von Personen, ohne Projekt",
+						text: "Wo jemand mit Einladungen einlädt, gibt es keinen Root für das Netz. Dort erneuert der Knoten, der einlädt: mit `node key` oder in der App unter „Zugang“, „Netzschlüssel“. Meldest du ein eigenes Gerät als verloren, macht er es von selbst, und der neue Schlüssel gilt nach einer Stunde. Melde es schnell und auf jedem deiner Geräte: Bis dahin kann ein Dieb damit alles, was du kannst, auch deine anderen Geräte ausschließen. Hat er das bei einem deiner Gäste schon getan, braucht der eine neue Einladung und einen neuen Ordner.",
+					},
+				],
+				test: [
+					{
+						title: "Der Ausgeschlossene kommt nicht mehr herein",
+						text: "Sein Token gilt noch, aber schon der Aufbau der Verbindung scheitert. Warum, erfährt er nicht.",
+					},
+					{
+						title: "Wieder zulassen",
+						text: "Auch das ist ein neuer Schlüssel. Ein Token braucht `guests` trotzdem; seines gilt noch.",
 					},
 				],
 			},

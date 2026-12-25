@@ -402,6 +402,7 @@ Press Ctrl+C in each terminal that runs a node. The folders hold secrets: `node.
 *.root
 *.key
 *.token
+renewals.todo
 audit/
 held/
 revocations/
