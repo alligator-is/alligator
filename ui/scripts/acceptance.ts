@@ -9,7 +9,7 @@
  * 2. Nodes → New: three nodes with this root on 127.0.0.1 (the app writes `"mdns": false` for them);
  *    TS (own program with `hello`) and Go stopped and started again with their engine; each connects by itself.
  * 3. Managing over the local transport (details in the middle): roots, a config change; streams with
- *    files on TS; the QR ticket.
+ *    files on TS; the QR ticket; reachability on TS and a connection Go keeps to it.
  * 4. Access: per node a group "admins" (prefix `admin.`) and a permission signed by hand for this app
  *    with it (and `hello` on TS), copied from the dialog (More ways to invite → sign by hand; invitations
  *    `ali1…` between two nodes are checked by `invite-check.ts`).
@@ -203,13 +203,14 @@ async function acceptance(profile: "pq" | "classic", base: string): Promise<void
 		Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(el, ${q(value)})
 		el.dispatchEvent(new Event("input", { bubbles: true }))
 	})()`)
-	const inBar = (button: string) => `A.click(${q(t(button))}, document.querySelector("[data-config-bar]"))`
+	// the bar of the settings: the panel "Peers" has one too
+	const inBar = (button: string) => `A.click(${q(t(button))}, document.querySelector("[data-config] [data-config-bar]"))`
 	for (const n of nodes) {
 		await step(`Knoten ${n.lang}: Einstellungen mit Regler, Zahl und als Text ändern, mit Neustart`, async () => {
 			await select(n, "here")
 			await page(`A.details(${q(t("details.config"))})`)
 			await page(`A.until(() => ${setting("inboundCalls")}, "settings as a form")`)
-			assert.equal(await page<boolean>(`!!document.querySelector("[data-config-bar]")`), false, "nothing changed yet")
+			assert.equal(await page<boolean>(`!!document.querySelector("[data-config] [data-config-bar]")`), false, "nothing changed yet")
 			const targets = await page<string[] | null>(`(() => { const c = document.querySelector("[data-config-group=forward]"); return c && [...c.querySelectorAll("td")].map((d) => d.innerText) })()`)
 			assert.deepEqual(targets, n.lang === "rust" ? null : ["ssh", "127.0.0.1:22"], "targets of port forwarding")
 			// the slider jumps to its right end: the largest value
@@ -220,7 +221,7 @@ async function acceptance(profile: "pq" | "classic", base: string): Promise<void
 			// a number out of range cannot be saved
 			const number = `${setting("admissionS")}.querySelector("input:not([type=range])")`
 			await setInput(number, "99")
-			await page(`A.until(() => [...document.querySelectorAll("[data-config-bar] button")].find((b) => A.norm(b.innerText) === ${q(t("config.save"))})?.disabled, "99 s is refused")`)
+			await page(`A.until(() => [...document.querySelectorAll("[data-config] [data-config-bar] button")].find((b) => A.norm(b.innerText) === ${q(t("config.save"))})?.disabled, "99 s is refused")`)
 			await setInput(number, "7")
 			await page(`A.set(${q(t("config.changes"))}, "limits.dials=9")`)
 			// the periods of the log (LF7): a long one asks for a reason, a short one takes the addresses along
@@ -303,7 +304,7 @@ async function acceptance(profile: "pq" | "classic", base: string): Promise<void
 	})
 
 	// 3c. the QR ticket of the selected node
-	await step("QR-Ticket des Knotens ts (Knopf in der Knoten-Ansicht)", async () => {
+	ts.ticket = await step("QR-Ticket des Knotens ts (Knopf in der Knoten-Ansicht)", async () => {
 		await select(ts, "here")
 		await page(`A.click(${q(t("center.qrTicket"))})`)
 		const ticket = await page<string>(`A.until(() => [...document.querySelectorAll("[data-long^=alg1]")].find(A.visible)?.dataset.long, "ticket in the dialog")`)
@@ -311,6 +312,105 @@ async function acceptance(profile: "pq" | "classic", base: string): Promise<void
 		await page(`A.until(() => [...document.querySelectorAll("[role=dialog] img")].some(A.visible), "QR code")`)
 		await helpShot(profile, "address", `[...document.querySelectorAll("[role=dialog]")].find(A.visible)`)
 		await page(`A.click(${q(t("settings.close"))})`)
+		return ticket
+	})
+
+	// 3d. how a node is reached (OF7) and connections it keeps (OF6): only in node.json, the app writes it there
+	const go = nodes.find((n) => n.lang === "go")!
+	const saved = (n: NodeInfo) => JSON.parse(readFileSync(n.json, "utf8")) as Record<string, unknown>
+	const reach = (name: string) => `document.querySelector("[data-config-group=reach] [data-reach=${name}]")`
+	const setReach = (name: string, value: string) => page(`(() => {
+		const el = ${reach(name)}
+		Object.getOwnPropertyDescriptor(el.tagName === "TEXTAREA" ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype, "value").set.call(el, ${q(value)})
+		el.dispatchEvent(new Event("input", { bubbles: true }))
+	})()`)
+	const settingsOf = async (n: NodeInfo) => {
+		await select(n, "here")
+		await page(`A.details(${q(t("details.config"))})`)
+		await page(`A.until(() => ${reach("listen")}, "settings with reachability", 60000)`)
+	}
+	const wsAddr = `/ip4/127.0.0.1/tcp/${(await freePorts(1))[0]}/ws`
+	await step("Knoten ts: Erreichbarkeit einstellen (Webseiten, WebSocket, Zertifikat geprüft wie beim Start)", async () => {
+		await settingsOf(ts)
+		const before = saved(ts)
+		await setReach("origins", "https://example.org\nexample.org")
+		await page(`A.until(() => document.querySelector("[data-reach-hint=ws]"), "no address for browsers yet")`)
+		await act(inBar("config.save"), t("config.reach.found"))
+		const line = t("config.reach.line").replace("{n}", "2").replace("{text}", "")
+		await page(`A.until(() => document.querySelector("[data-config-group=reach]").innerText.includes(${q(line.trim())}), "the finding names line 2")`)
+		await setReach("origins", "https://example.org")
+		await setReach("listen", `${ts.addr}\n${wsAddr}`)
+		await page(`A.until(() => !document.querySelector("[data-reach-hint=ws]"), "now there is one")`)
+		// a certificate that is not there: found now, not at the next start
+		await page(`${reach("tls")}.click()`)
+		await page(`A.until(() => ${reach("cert")}, "fields for the certificate")`)
+		await setReach("cert", "missing.pem")
+		await setReach("key", "missing-key.pem")
+		await act(inBar("config.save"), t("config.reach.found"))
+		await page(`A.until(() => document.querySelector("[data-reach-error=tls]")?.innerText.includes("missing.pem"), "the certificate is not there")`)
+		assert.deepEqual(saved(ts), before, "nothing saved with a finding")
+		await page(`${reach("tls")}.click()`)
+		await page(`A.radio(${q(t("config.mode.open"))})`)
+		await act(inBar("config.saveRestart"), t("config.restarted"))
+		assert.deepEqual(saved(ts).ws, { origins: ["https://example.org"], trustedProxies: [], tls: null })
+		assert.deepEqual([saved(ts).listen, saved(ts).mode], [[ts.addr, wsAddr], "open"])
+		await settingsOf(ts)
+		assert.equal(await page<string>(`${reach("listen")}.value`), `${ts.addr}\n${wsAddr}`)
+		if (process.env.ACCEPTANCE_SHOTS) {
+			await page(`(document.querySelector("[data-config-group=reach]").scrollIntoView(), 1)`)
+			await sleep(300)
+			writeFileSync(join(process.env.ACCEPTANCE_SHOTS, `reach-${profile}.png`), Buffer.from((await send("Page.captureScreenshot", { format: "png" })).result.data, "base64"))
+		}
+	})
+
+	await step("Knoten go und ts: Weg der Verbindung sehen, Verbindung halten und loslassen", async () => {
+		// go dials ts: its file names ts, as after switching it on at a connection
+		writeFileSync(go.json, JSON.stringify({ ...saved(go), connect: { keep: [ts.ticket] } }, null, 2))
+		await settingsOf(go)
+		await page(`${reach("proxy")}.querySelector("input[value=none]").click()`)
+		await act(inBar("config.saveRestart"), t("config.restarted"))
+		assert.equal(saved(go).proxy, false)
+		const peers = async (n: NodeInfo) => {
+			await select(n, "here")
+			await page(`A.panel(${q(t("peers.title"))})`)
+		}
+		const peerRow = (n: NodeInfo) => `[...document.querySelectorAll("tr")].find((r) => A.visible(r) && r.querySelector(${q(`[data-id="${n.peer}"]`)}) && r.querySelector("[data-way]"))`
+		const kept = (n: NodeInfo) => `document.querySelector(${q(`[data-kept-peer="${n.peer}"]`)})`
+		const waits = `document.querySelector("[data-peers] [data-config-bar=waits]")`
+		await peers(go)
+		await page(`A.until(() => ${peerRow(ts)}?.querySelector("[data-way=here]"), "go is connected to ts on this computer", 60000)`)
+		await page(`A.until(() => ${kept(ts)}?.dataset.state === "direct", "ts is kept, state from the node", 60000)`)
+		assert.equal(await page<boolean>(`${peerRow(ts)}.querySelector("[data-keep]").checked`), true)
+		if (process.env.ACCEPTANCE_SHOTS) {
+			await sleep(8000) // the notices over it are gone then
+			writeFileSync(join(process.env.ACCEPTANCE_SHOTS, `peers-${profile}.png`), Buffer.from((await send("Page.captureScreenshot", { format: "png" })).result.data, "base64"))
+		}
+		// the other side: switched on and off again, no restart needed after that
+		await peers(ts)
+		await page(`A.until(() => ${peerRow(go)}, "ts sees go", 30000)`)
+		await act(`(async () => { ${peerRow(go)}.querySelector("[data-keep]").click() })()`, t("peers.keepOn"))
+		await page(`A.until(() => ${kept(go)}?.dataset.state === "next" && ${waits}, "kept from the next start on")`)
+		assert.deepEqual(saved(ts).connect, { keep: [go.peer] }, "ts was called: it knows no address, only the peer")
+		await act(`(async () => { ${peerRow(go)}.querySelector("[data-keep]").click() })()`, t("peers.keepOff"))
+		await page(`A.until(() => !${kept(go)} && !${waits}, "as before")`)
+		assert.equal(saved(ts).connect, undefined)
+		// go lets ts go, with a new start from the panel
+		await peers(go)
+		await act(`A.click(${q(t("peers.letGo"))}, ${kept(ts)})`, t("peers.keepOff"))
+		await page(`A.until(() => ${kept(ts)}?.dataset.state === "last", "kept until the next start")`)
+		await act(`A.click(${q(t("config.restart"))}, ${waits})`, t("config.restarted"))
+		assert.equal(saved(go).connect, undefined)
+		await peers(go)
+		await page(`A.until(() => !document.querySelector("[data-kept]") && !${waits}, "nothing kept", 60000)`)
+		// back to closed and without browsers for the steps below
+		await settingsOf(ts)
+		await setReach("origins", "")
+		await setReach("listen", ts.addr)
+		await page(`A.radio(${q(t("config.mode.closed"))})`)
+		await act(inBar("config.saveRestart"), t("config.restarted"))
+		assert.equal(saved(ts).ws, undefined, "the default is taken out")
+		assert.deepEqual([saved(ts).listen, saved(ts).mode], [[ts.addr], "closed"])
+		await settingsOf(ts)
 	})
 
 	// 4. per node a group "admins" (prefix admin.) and an invitation for this app (that group, hello on TS)

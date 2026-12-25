@@ -875,3 +875,7 @@ Phase 3b (Admin-API, Schritte in PLANUNG.md, Abschnitt 5b):
 - App als Alpha vorbereitet (2026-12-25): Der Tag `app/v0.1.0` baut Installer für Windows und Linux (deb, rpm) und legt einen
   Entwurf auf GitHub an. Ausprobiert unter Debian 12, Ubuntu 22.04 und Fedora 45. macOS folgt später. `alligator run` endet
   jetzt auch auf SIGTERM sauber.
+- App, Verbindungen und Erreichbarkeit (2026-12-25): Die Liste der Peers zeigt, ob eine Verbindung direkt, im lokalen Netz oder
+  über ein Relay läuft, und ein Schalter hält sie dauerhaft. In den Einstellungen eines Knotens gibt es den Abschnitt
+  „Erreichbarkeit“: Adressen, Webseiten für Browser, Reverse Proxys, eigenes Zertifikat und Proxy, geprüft wie beim Start. Das
+  geht nur auf dem Rechner des Knotens, nicht über das Netz.
