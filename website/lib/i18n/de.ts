@@ -171,7 +171,7 @@ export const de: Dict = {
 	},
 	examples: {
 		title: "Anleitungen",
-		description: "Anleitungen Schritt für Schritt: erster Knoten, Methoden in TypeScript, Go und Rust, Streams, Einladungen, mehrere Services, Docker, Kubernetes, Lastverteilung, Browser.",
+		description: "Anleitungen Schritt für Schritt: erster Knoten, Methoden in TypeScript, Go und Rust, Streams, Einladungen, mehrere Services, Docker, Kubernetes, Datenschutz, Lastverteilung, Browser.",
 		lead: "Anleitungen Schritt für Schritt: was du installierst, welche Dateien du schreibst, wie du es startest und wie du prüfst, dass es läuft. Jeder Schritt wurde mit dem aktuellen Code ausgeführt; Peer-IDs, Tickets und Tokens sind auf deinem Rechner andere.",
 		all: "Alle Anleitungen",
 		need: "Was du brauchst",
@@ -185,7 +185,7 @@ export const de: Dict = {
 			start: { title: "Einstieg", text: "Ohne eine Zeile Code, nur mit dem Befehl `alligator`: Hier lernst du Knoten, Root und Token kennen. Fang hier an." },
 			languages: { title: "Eigene Methoden", text: "Dieselben zwei Methoden in drei Sprachen. Nimm die, die du kennst; eine reicht." },
 			more: { title: "Mehr können", text: "Streams, Einladungen, mehrere Services, Lastverteilung und der Browser. Jede Anleitung sagt oben, worauf sie aufbaut." },
-			run: { title: "Betreiben", text: "Einen Service auf einen Server bringen: zuerst mit Docker, dann mehrfach mit Kubernetes." },
+			run: { title: "Betreiben", text: "Einen Service auf einen Server bringen: zuerst mit Docker, dann mehrfach mit Kubernetes. Und wissen, welche Daten über andere er aufbewahrt." },
 		},
 		stepCount: "{n} Schritte",
 		goal: "Am Ende hast du",
@@ -714,6 +714,43 @@ export const de: Dict = {
 					{
 						title: "Das StatefulSet aufräumen",
 						text: "Nur nötig, wenn du es gestartet hast. Die Volumes löschst du einzeln, und mit ihnen verschwinden die Schlüssel der Instanzen.",
+					},
+				],
+			},
+			privacy: {
+				title: "Datenschutz: Fristen, Auskunft, Löschen",
+				summary: "Sehen, was ein Knoten über andere aufschreibt, die Fristen einstellen, Auskunft geben und löschen.",
+				goal: "Einen Knoten, dessen Log so lange bleibt, wie du es brauchst, und die zwei Befehle für den Fall, dass jemand nach seinen Daten fragt.",
+				sides: ["Du am Rechner des Knotens", "Knoten", "Zweites Gerät"],
+				notes: ["neue Fristen, ab dem nächsten Start", "", "alles zu dieser Peer-ID", "löschen, was nicht bleiben muss", "", "dasselbe über das Netz", "nur am Knoten selbst"],
+				intro: "Ein Knoten führt ein Audit-Log: abgelehnte Aufrufe, ungültige Tokens, abgewiesene Verbindungen und Fehler. Darin stehen Pseudonyme statt Peer-IDs, manchmal eine IP-Adresse, nie der Inhalt eines Aufrufs. Auch das können Daten über Menschen sein. Hier siehst du, was der Knoten aufschreibt, wie lange es bleibt und wie du antwortest, wenn jemand Auskunft oder Löschung verlangt.",
+				needs: ["Die Anleitung „Dein erster Knoten“: der Knoten in `first-node` läuft in Terminal 1, das zweite Gerät hat ihn schon einmal aufgerufen."],
+				steps: [
+					{
+						title: "Ansehen, was im Log steht",
+						text: "Jede Zeile: Zeit, Art, Pseudonym des Peers und worum es ging. Die IP-Adresse steht nur bei Verbindungen dabei. Das Log liegt in `audit/` neben node.json; nach 7 Tagen kürzt der Knoten die IP-Adressen, nach 30 Tagen löscht er die Einträge. In der App siehst du dasselbe unter „Log“.",
+					},
+					{
+						title: "Die Fristen einstellen",
+						text: "Brauchst du andere, setzt du sie in Tagen: `log.keepDays` (1 bis 730) für den ganzen Eintrag, `log.ipDays` (0 bis 730, höchstens so viel wie `keepDays`) für die volle IP-Adresse; 0 kürzt sie schon beim Schreiben. Danach startest du den Knoten in Terminal 1 neu. Länger aufbewahren heißt mehr Daten über andere: Für mehr als 30 Tage brauchst du einen Grund (DSGVO, DSG). Kürzere Fristen löschen beim nächsten Start, was älter ist; längere holen nichts zurück. In der App sind es zwei Regler in den Einstellungen des Knotens.",
+					},
+					{
+						title: "Auskunft geben",
+						text: "Fragt jemand, was du über ihn hast, brauchst du seine Peer-ID. Der Befehl gibt alles als JSON aus, was dieser Knoten dazu gespeichert hat: Einträge im Log, Tokens, Schlüssel, Einladungen, Adressen und offene Verbindungen. Mehrere Knoten fragst du einzeln.",
+					},
+					{
+						title: "Löschen",
+						text: "`deleted` zählt, was weg ist, `retained`, was bleibt. Die Einträge im Log bleiben bis zum Ende ihrer Frist, weil sie der Sicherheit dienen; `log-until` sagt, wann der letzte geht (Millisekunden seit 1970). Mit dem Token ist auch der Zugang weg, bis das Gerät es wieder vorlegt. Soll es das nicht mehr können, widerrufe das Token.",
+					},
+				],
+				test: [
+					{
+						title: "Über das Netz geht es nicht",
+						text: "Wer einen Knoten aus der Ferne übernimmt, könnte sonst mit einer kurzen Frist seine Spuren löschen lassen. Probier es aus: Der Knoten erlaubt die Verwaltung aus der Ferne, das zweite Gerät hat sogar das Recht dazu, und trotzdem lehnt der Knoten neue Fristen ab. Starte ihn dazwischen in Terminal 1 neu.",
+					},
+					{
+						title: "Der Versuch steht im Log",
+						text: "Danach stellst du die Verwaltung aus der Ferne wieder ab.",
 					},
 				],
 			},

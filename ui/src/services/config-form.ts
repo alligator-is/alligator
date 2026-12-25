@@ -5,8 +5,8 @@
  */
 import { sizeText } from "./bytes.ts"
 
-/** What a number means: `never`/`none` say what 0 stands for. */
-export type LimitUnit = { unit: "count" | "s" | "ms" | "bytes", zero?: "never" | "none" }
+/** What a number means: `never`/`none`/`atOnce` say what 0 stands for. */
+export type LimitUnit = { unit: "count" | "s" | "ms" | "bytes" | "days", zero?: "never" | "none" | "atOnce" }
 export type LimitRange = { min: number, max: number, default: number }
 export type LimitGroup = { key: string, more: boolean, limits: Record<string, LimitUnit> }
 
@@ -27,11 +27,17 @@ export const LIMIT_GROUPS: LimitGroup[] = [
 	{ key: "dht", more: true, limits: { dhtRequestsPerIp: count, dhtStoresPerIp: count, dhtEntries: { unit: "count", zero: "none" } } },
 ]
 
+/** The retention periods of the audit log (`log` in `node.json`, SPEC 14.3, PLANUNG LF1). */
+export const LOG_PERIODS: Record<"keepDays" | "ipDays", LimitUnit> = { keepDays: { unit: "days" }, ipDays: { unit: "days", zero: "atOnce" } }
+/** Keeping the entries longer than this needs a reason (PLANUNG LF7). */
+export const LOG_REASON_DAYS = 30
+
 const isMap = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v)
 
-/** The ranges of all limits from the JSON Schema of `node.json`. */
-export function limitRanges(schema: unknown): Record<string, LimitRange> {
-	const props = isMap(schema) && isMap(schema.properties) && isMap(schema.properties.limits) ? schema.properties.limits.properties : undefined
+/** The ranges of all limits from the JSON Schema of `node.json`, or of the numbers in another object like `log`. */
+export function limitRanges(schema: unknown, key = "limits"): Record<string, LimitRange> {
+	const of = isMap(schema) && isMap(schema.properties) ? schema.properties[key] : undefined
+	const props = isMap(of) ? of.properties : undefined
 	if (!isMap(props)) return {}
 	return Object.fromEntries(Object.entries(props).flatMap(([name, v]) =>
 		isMap(v) && typeof v.minimum === "number" && typeof v.maximum === "number" && typeof v.default === "number"
@@ -50,6 +56,7 @@ export function limitGroups(limits: Record<string, unknown>, ranges: Record<stri
 
 const TIMES = [0, 1, 2, 3, 5, 10, 15, 20, 30, 45, 60, 90, 120, 180, 300, 600, 900, 1200, 1800, 3600, 7200, 14_400, 28_800, 43_200, 86_400]
 const STEPS = [1, 1.5, 2, 3, 4, 5, 6, 8]
+const DAYS = [0, 1, 2, 3, 4, 5, 7, 10, 14, 21, 30, 45, 60, 90, 120, 180, 270, 365, 545, 730]
 
 /**
  * The values a slider stops at, ascending: every number in a small range, else round ones closer
@@ -57,9 +64,10 @@ const STEPS = [1, 1.5, 2, 3, 4, 5, 6, 8]
  */
 export function limitStops(range: LimitRange, unit: LimitUnit["unit"], ...keep: number[]): number[] {
 	const { min, max } = range
-	if (max - min <= 100) return Array.from({ length: max - min + 1 }, (_, i) => min + i)
+	if (max - min <= 100 && unit !== "days") return Array.from({ length: max - min + 1 }, (_, i) => min + i)
 	const round: number[] = []
 	if (unit === "s") round.push(...TIMES)
+	else if (unit === "days") round.push(...DAYS)
 	else if (unit === "bytes") for (let v = 256; v <= max; v *= 2) round.push(v, v * 1.5)
 	else for (let ten = 1; ten <= max; ten *= 10) round.push(...STEPS.map((s) => s * ten))
 	const fixed = [min, max, range.default, ...keep].filter((v) => v >= min && v <= max)
@@ -77,9 +85,10 @@ export function stopOf(stops: number[], value: number): number {
 }
 
 /** A limit to read: `5 min`, `8 MB`, `1’024` (in the language of the app), and what 0 stands for. */
-export function limitText(value: number, u: LimitUnit, t: (key: string) => string, lang: string): string {
+export function limitText(value: number, u: LimitUnit, t: (key: string, params?: Record<string, string | number>) => string, lang: string): string {
 	if (value === 0 && u.zero) return t(`config.${u.zero}`)
 	if (u.unit === "bytes") return sizeText(value).replace(".0 ", " ")
+	if (u.unit === "days") return t(value === 1 ? "config.day" : "config.days", { n: value })
 	if (u.unit === "ms") return `${value} ms`
 	if (u.unit === "count") return value.toLocaleString(lang)
 	const parts = [[Math.floor(value / 3600), "h"], [Math.floor(value / 60) % 60, "min"], [value % 60, "s"]] as const
@@ -100,11 +109,14 @@ function merge(a: Record<string, unknown>, b: Record<string, unknown>): Record<s
 	return out
 }
 
+/** Maps of which only the changed values are sent. */
+const PARTS = ["limits", "log"]
+
 /** Only what differs from the settings now; maps like `limits` with their changed values only. */
 function differing(now: Record<string, unknown>, next: Record<string, unknown>): Record<string, unknown> {
 	return Object.fromEntries(Object.entries(next).flatMap(([k, v]) => {
 		const old = now[k]
-		if (k === "limits" && isMap(v) && isMap(old)) {
+		if (PARTS.includes(k) && isMap(v) && isMap(old)) {
 			const d = differing(old, v)
 			return Object.keys(d).length ? [[k, d]] : []
 		}
@@ -119,4 +131,19 @@ export function configChanges(now: Record<string, unknown>, form: Record<string,
 
 /** Number of changed values. */
 export const changeCount = (changes: Record<string, unknown>): number =>
-	Object.entries(changes).reduce((n, [k, v]) => n + (k === "limits" && isMap(v) ? Object.keys(v).length : 1), 0)
+	Object.entries(changes).reduce((n, [k, v]) => n + (PARTS.includes(k) && isMap(v) ? Object.keys(v).length : 1), 0)
+
+export type LogPeriods = { keepDays: number, ipDays: number }
+
+/**
+ * The texts below the sliders of the log for the periods `next` instead of `now` (PLANUNG LF7):
+ * a reason for long ones, what the next start deletes or truncates, and that longer ones bring nothing back.
+ */
+export function logHints(now: LogPeriods, next: LogPeriods): string[] {
+	const out: string[] = []
+	if (next.keepDays > LOG_REASON_DAYS) out.push("config.log.reason")
+	if (next.keepDays < now.keepDays) out.push("config.log.shorter")
+	if (next.ipDays < now.ipDays) out.push("config.log.shorterIp")
+	if (next.keepDays > now.keepDays || next.ipDays > now.ipDays) out.push("config.log.longer")
+	return out
+}

@@ -808,3 +808,6 @@ Phase 3b (Admin-API, Schritte in PLANUNG.md, Abschnitt 5b):
   `keepDays` (1 bis 730 Tage, Standard 30) und `ipDays` (Standard 7). Ändern geht nur am Knoten selbst, über das
   Netz kommt `403`. Höchstens 16 MiB am Tag, gelesen und aufgeräumt wird Tag für Tag. Die Auskunft zu einer Peer-ID
   brach bei sehr vielen Einträgen ab, jetzt nennt sie die Zahl, und `admin.privacy.log` schickt alle. SPEC 0.QQQ.
+- Schritt LF, zweiter Teil (2026-12-25): Die Fristen stehen in der App als zwei Regler, mit Hinweisen: Über 30 Tagen
+  braucht man einen Grund, kürzere Fristen löschen beim nächsten Start, längere holen nichts zurück. Auf der Website
+  zeigt eine neue Anleitung, wie man das Log ansieht, die Fristen einstellt, Auskunft gibt und löscht.

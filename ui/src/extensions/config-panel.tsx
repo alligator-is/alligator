@@ -9,7 +9,9 @@ import { ArrowClockwiseRegular, ArrowResetRegular, ChevronDownRegular, ChevronRi
 import { I18nServiceIdentity, NotificationServiceIdentity, RunServiceIdentity, type RunNode } from "../core/identities.ts"
 import { createStore } from "../core/store.ts"
 import { configArgs, flatten } from "../services/admin-forms.ts"
-import { changeCount, configChanges, limitGroups, limitRanges, limitStops, limitText, limitValue, stopOf, type LimitRange, type LimitUnit } from "../services/config-form.ts"
+import {
+	changeCount, configChanges, limitGroups, limitRanges, limitStops, limitText, limitValue, LOG_PERIODS, logHints, stopOf, type LimitRange, type LimitUnit, type LogPeriods,
+} from "../services/config-form.ts"
 import { samePath } from "../services/node-rows.ts"
 import { useOptionalService, useStore } from "../shell/use-store.ts"
 import { useText } from "../shell/Shell.tsx"
@@ -43,15 +45,15 @@ const useStyles = makeStyles({
 	},
 })
 
-/** One limit: slider over round values, the exact number beside it, back to the default. */
-function Limit({ name, unit, range, now, text, onChange }: {
-	name: string, unit: LimitUnit, range: LimitRange, now: number, text: string | undefined, onChange: (text: string | undefined) => void
+/** One limit: slider over round values, the exact number beside it, back to the default. `of`: the object in `node.json` it is in. */
+function Limit({ name, of = "limits", label: given, unit, range, now, text, disabled, onChange }: {
+	name: string, of?: string, label?: string, unit: LimitUnit, range: LimitRange, now: number, text: string | undefined, disabled?: boolean, onChange: (text: string | undefined) => void
 }) {
 	const styles = useStyles()
 	const view = useViewStyles()
 	const t = useText()
 	const lang = useStore(useOptionalService(I18nServiceIdentity)?.lang ?? LANG)
-	const label = t(`config.limit.${name}`) === `config.limit.${name}` ? name : t(`config.limit.${name}`)
+	const label = given ?? (t(`config.limit.${name}`) === `config.limit.${name}` ? name : t(`config.limit.${name}`))
 	const shown = text ?? String(now)
 	const value = limitValue(shown, range)
 	const stops = useMemo(() => limitStops(range, unit.unit, now), [range, unit.unit, now])
@@ -60,17 +62,17 @@ function Limit({ name, unit, range, now, text, onChange }: {
 	return (
 		<div className={styles.limit} data-limit={name}>
 			<div className={styles.name}>
-				<Text size={200} className={mergeClasses(styles.grow, text !== undefined && styles.changed)} title={`limits.${name}`}>{label}</Text>
-				{value !== range.default ? (
+				<Text size={200} className={mergeClasses(styles.grow, text !== undefined && styles.changed)} title={`${of}.${name}`}>{label}</Text>
+				{value !== range.default && !disabled ? (
 					<Tooltip content={t("config.default", { value: read(range.default) })} relationship="label">
 						<Button size="small" appearance="subtle" icon={<ArrowResetRegular />} onClick={() => set(range.default)} />
 					</Tooltip>
 				) : null}
 			</div>
-			<Input size="small" className={styles.number} value={shown} inputMode="numeric" aria-label={label} aria-invalid={value === undefined}
-				contentAfter={unit.unit === "count" ? undefined : <Caption1 className={view.hint}>{unit.unit === "bytes" ? "B" : unit.unit}</Caption1>}
+			<Input size="small" className={styles.number} value={shown} disabled={disabled} inputMode="numeric" aria-label={label} aria-invalid={value === undefined}
+				contentAfter={unit.unit === "count" || unit.unit === "days" ? undefined : <Caption1 className={view.hint}>{unit.unit === "bytes" ? "B" : unit.unit}</Caption1>}
 				onChange={(_, d) => onChange(d.value === String(now) ? undefined : d.value)} />
-			<Slider size="small" className={styles.slider} min={0} max={stops.length - 1} value={stopOf(stops, value ?? now)}
+			<Slider size="small" className={styles.slider} disabled={disabled} min={0} max={stops.length - 1} value={stopOf(stops, value ?? now)}
 				aria-label={label} aria-valuetext={read(value ?? now)} onChange={(_, d) => set(stops[d.value]!)} />
 			<div className={styles.scale}>
 				<Caption1>{read(range.min)}</Caption1>
@@ -111,6 +113,44 @@ function AccessCard({ now, form, onChange }: { now: Record<string, unknown>, for
 	)
 }
 
+const isPeriods = (v: unknown): v is LogPeriods =>
+	typeof v === "object" && v !== null && typeof (v as LogPeriods).keepDays === "number" && typeof (v as LogPeriods).ipDays === "number"
+
+/**
+ * How long the node keeps its audit log and the whole IP addresses in it (SPEC 14.3, PLANUNG LF7).
+ * `here`: connected at the node itself; over the network it refuses these changes.
+ */
+function LogCard({ now, ranges, typed, here, onChange }: {
+	now: LogPeriods, ranges: Record<string, LimitRange>, typed: Record<string, string>, here: boolean, onChange: (typed: Record<string, string>) => void
+}) {
+	const styles = useStyles()
+	const view = useViewStyles()
+	const t = useText()
+	const value = (key: keyof LogPeriods) => limitValue(typed[key] ?? String(now[key]), ranges[key]!) ?? now[key]
+	const keepDays = value("keepDays")
+	// the addresses never stay longer than the entries
+	const ipRange = { ...ranges.ipDays!, max: keepDays, default: Math.min(ranges.ipDays!.default, keepDays) }
+	const set = (key: keyof LogPeriods, text: string | undefined) => {
+		const { [key]: _, ...rest } = typed
+		const next: Record<string, string> = text === undefined ? rest : { ...rest, [key]: text }
+		const keep = limitValue(next.keepDays ?? String(now.keepDays), ranges.keepDays!)
+		if (key === "keepDays" && keep !== undefined && Number(next.ipDays ?? now.ipDays) > keep) next.ipDays = String(keep)
+		onChange(next)
+	}
+	return (
+		<div className={styles.card} data-config-group="log">
+			<Subtitle2>{t("config.group.log")}</Subtitle2>
+			<Caption1 className={view.hint}>{t("config.log.hint")}</Caption1>
+			{(["keepDays", "ipDays"] as const).map((key) => (
+				<Limit key={key} name={key} of="log" label={t(`config.log.${key}`)} unit={LOG_PERIODS[key]} range={key === "ipDays" ? ipRange : ranges[key]!}
+					now={now[key]} text={typed[key]} disabled={!here} onChange={(text) => set(key, text)} />
+			))}
+			{here ? logHints(now, { keepDays, ipDays: value("ipDays") }).map((key) => <Caption1 key={key} data-log-hint={key}>{t(key, { days: limitText(keepDays, LOG_PERIODS.keepDays, t, "") })}</Caption1>)
+				: <Caption1 className={view.hint} data-log-hint="onlyHere">{t("config.log.onlyHere")}</Caption1>}
+		</div>
+	)
+}
+
 function ConfigForm({ id }: { id: number }) {
 	const styles = useStyles()
 	const view = useViewStyles()
@@ -122,6 +162,7 @@ function ConfigForm({ id }: { id: number }) {
 	const [schema, setSchema] = useState<unknown>()
 	/** Changed values: limits as typed, the others as they are sent. */
 	const [limits, setLimits] = useState<Record<string, string>>({})
+	const [log, setLog] = useState<Record<string, string>>({})
 	const [form, setForm] = useState<Record<string, unknown>>({})
 	const [lines, setLines] = useState("")
 	const [more, setMore] = useState(false)
@@ -130,17 +171,24 @@ function ConfigForm({ id }: { id: number }) {
 	const [waits, setWaits] = useState(false)
 	useEffect(() => { void run?.configSchema().then(setSchema, () => {}) }, [run])
 	const ranges = useMemo(() => limitRanges(schema), [schema])
+	const logRanges = useMemo(() => limitRanges(schema, "log"), [schema])
 	// started by this app: it can restart it
 	const mine = useStore(run?.nodes ?? NO_RUN).find((r) => r.state === "running" && node && (node.kind === "local" ? samePath(r.path, node.to) : r.peer === node.peer))
 	const now = config.data as Record<string, unknown> | undefined
 	const nowLimits = (now?.limits ?? {}) as Record<string, number>
 	const groups = now ? limitGroups(nowLimits, ranges).filter((g) => g.key !== "dht" || (now.dht as { on?: unknown } | undefined)?.on === true) : []
 	const typed = Object.entries(limits).map(([n, s]) => [n, limitValue(s, ranges[n]!)] as const)
+	// an older node has none
+	const nowLog = isPeriods(now?.log) && logRanges.keepDays && logRanges.ipDays ? now.log : undefined
+	const typedLog = Object.entries(log).map(([n, s]) => [n, limitValue(s, logRanges[n]!)] as const)
+	const logOk = Number(log.ipDays ?? nowLog?.ipDays ?? 0) <= Number(log.keepDays ?? nowLog?.keepDays ?? 0)
 	const parsed = configArgs(lines)
-	const valid = parsed !== undefined && typed.every(([, v]) => v !== undefined)
-	const changes = now && parsed ? configChanges(now, { ...form, ...(typed.length ? { limits: Object.fromEntries(typed) } : {}) }, parsed) : {}
+	const valid = parsed !== undefined && [...typed, ...typedLog].every(([, v]) => v !== undefined) && logOk
+	const changes = now && parsed ? configChanges(now, {
+		...form, ...(typed.length ? { limits: Object.fromEntries(typed) } : {}), ...(typedLog.length ? { log: Object.fromEntries(typedLog) } : {}),
+	}, parsed) : {}
 	const n = changeCount(changes)
-	const discard = () => { setLimits({}); setForm({}); setLines("") }
+	const discard = () => { setLimits({}); setLog({}); setForm({}); setLines("") }
 	const restart = async () => {
 		if (!run || !mine) return
 		await run.stop(mine.id)
@@ -187,6 +235,7 @@ function ConfigForm({ id }: { id: number }) {
 				<div className={styles.groups}>
 					<AccessCard now={now} form={form} onChange={(key, value) => setForm(({ [key]: _, ...rest }) => value === now[key] ? rest : { ...rest, [key]: value })} />
 					{cards(false)}
+					{nowLog ? <LogCard now={nowLog} ranges={logRanges} typed={log} here={node?.kind === "local"} onChange={setLog} /> : null}
 				</div>
 				<Button appearance="subtle" style={{ alignSelf: "flex-start" }} icon={more ? <ChevronDownRegular /> : <ChevronRightRegular />} aria-expanded={more}
 					data-config-more="" onClick={() => setMore(!more)}>{t("config.more")}</Button>

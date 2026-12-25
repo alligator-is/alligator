@@ -196,7 +196,7 @@ export const EXAMPLES: Example[] = [
 					"…",
 					"admin.status           call    node state",
 					"…",
-					"35 functions and streams (whether you may call them is decided by the node)",
+					"36 functions and streams (whether you may call them is decided by the node)",
 				),
 			},
 			{
@@ -930,6 +930,67 @@ export const EXAMPLES: Example[] = [
 		],
 		spec: ["2", "9.2", "11.4", "13.5"],
 		files: ["cli/templates/go/Dockerfile", "interop/k8s-dht.ts"],
+	},
+	{
+		slug: "privacy",
+		needs: ["cli"],
+		group: "run",
+		terms: { intro: ["node", "peerId"], "test-1": ["token", "errorCode"] },
+		sketch: [
+			[0, 1, "CALL admin.config.set"],
+			[0, 1, "CALL admin.privacy.export"],
+			[1, 0, "DONE …"],
+			[0, 1, "CALL admin.privacy.delete"],
+			"break",
+			[2, 1, "CALL admin.config.set"],
+			[1, 2, "ERROR 403"],
+		],
+		steps: [
+			{
+				code: [{ terminal: 2, text: lines("cd first-node", "alligator node log --since 30d") }],
+				output: lines("…Z forbidden peer=8756… admin.config.get", "1 entries"),
+			},
+			{
+				code: [
+					{ terminal: 2, text: "alligator node config set log.keepDays=90 log.ipDays=7" },
+					{ terminal: 1, text: "alligator run node.json" },
+				],
+				output: "saved; takes effect after the node restarts",
+			},
+			{
+				code: [{ terminal: 2, text: "alligator node privacy export <device-peer-id>" }],
+				output: '{"log":[[1798161516287,"forbidden","hex:8756…",null,"admin.config.get"]],"from":[],"keys":["hex:2578…"],…,"tokens":[["hex:128a…",…]],…,"peer-id":"<device-peer-id>",…,"log-total":1,…}',
+			},
+			{
+				code: [{ terminal: 2, text: "alligator node privacy delete <device-peer-id>" }],
+				output: '{"deleted":{"keys":1,"tokens":1,…},"retained":{"log":1,…,"log-until":1805937516287,…,"revocations":0}}',
+			},
+		],
+		test: [
+			{
+				code: [
+					{
+						terminal: 2,
+						text: lines(
+							"alligator node config set adminRemote=true",
+							"alligator token issue <device-peer-id> --right admin.config.set --expires 1h --file my-net.root --out ../device-b/admin.token",
+						),
+					},
+					{ terminal: 1, text: "alligator run node.json" },
+					{
+						terminal: 3,
+						text: lines("cd device-b", "alligator node config set log.keepDays=1 --peer <peer-id> --addr 127.0.0.1:4100 --token admin.token --app-key-file ../first-node/app.key"),
+					},
+				],
+				output: 'error: admin.config.set: 403 "log" can only be changed at the node itself: run this on the computer of the node, with --node <node.json>',
+			},
+			{
+				code: [{ terminal: 2, text: lines("alligator node log --since 1h", "alligator node config set adminRemote=false") }],
+				output: lines("…", "…Z forbidden peer=8756… admin.config.set", "2 entries", "saved; takes effect after the node restarts"),
+			},
+		],
+		spec: ["9.3", "14"],
+		files: [],
 	},
 	{
 		slug: "load-balancing",

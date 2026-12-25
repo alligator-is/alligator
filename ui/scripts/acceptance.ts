@@ -219,6 +219,13 @@ async function acceptance(profile: "pq" | "classic", base: string): Promise<void
 			await page(`A.until(() => [...document.querySelectorAll("[data-config-bar] button")].find((b) => A.norm(b.innerText) === ${q(t("config.save"))})?.disabled, "99 s is refused")`)
 			await setInput(number, "7")
 			await page(`A.set(${q(t("config.changes"))}, "limits.dials=9")`)
+			// the periods of the log (LF7): a long one asks for a reason, a short one takes the addresses along
+			const log = (name: string) => `${setting(name)}.querySelector("input:not([type=range])")`
+			const hint = (name: string) => `document.querySelector(${q(`[data-log-hint="config.log.${name}"]`)})`
+			await setInput(log("keepDays"), "180")
+			await page(`A.until(() => ${hint("reason")} && ${hint("longer")}, "180 days need a reason")`)
+			await setInput(log("keepDays"), "5")
+			await page(`A.until(() => ${hint("shorter")} && !${hint("reason")} && ${log("ipDays")}.value === "5", "5 days: older entries go, whole addresses for 5 days at most")`)
 			// ACCEPTANCE_SHOTS=<folder>: pictures of the form with changes, for the docs
 			if (process.env.ACCEPTANCE_SHOTS && n.lang === "ts") {
 				for (const [i, part] of ["[data-config]", "[data-config-more]", "[data-config-group=tokens]", "[data-config-group=text]"].entries()) {
@@ -235,7 +242,7 @@ async function acceptance(profile: "pq" | "classic", base: string): Promise<void
 			await select(n, "here")
 			await page(`A.until(() => ${setting("inboundCalls")}?.querySelector("input:not([type=range])").value === "4096", "the restarted node has the new values", 60000)`)
 			await page(`(async () => { if (!${setting("dials")}) document.querySelector("[data-config-more]").click(); await A.until(() => ${setting("dials")}, "more settings") })()`)
-			for (const [name, value] of [["admissionS", "7"], ["dials", "9"]] as const) {
+			for (const [name, value] of [["admissionS", "7"], ["dials", "9"], ["keepDays", "5"], ["ipDays", "5"]] as const) {
 				assert.equal(await page<string>(`${setting(name)}.querySelector("input:not([type=range])").value`), value, name)
 			}
 		})

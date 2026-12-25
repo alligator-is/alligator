@@ -173,7 +173,7 @@ export const fr: Dict = {
 	},
 	examples: {
 		title: "Tutoriels",
-		description: "Tutoriels pas à pas pour Alligator : premier nœud, méthodes en TypeScript, Go et Rust, flux, invitations, plusieurs services, Docker, Kubernetes, répartition de charge, navigateur.",
+		description: "Tutoriels pas à pas pour Alligator : premier nœud, méthodes en TypeScript, Go et Rust, flux, invitations, plusieurs services, Docker, Kubernetes, protection des données, répartition de charge, navigateur.",
 		lead: "Des tutoriels pas à pas : ce qu’il faut installer, quels fichiers écrire, comment démarrer et comment vérifier que tout fonctionne. Chaque étape a été exécutée avec le code actuel ; sur votre ordinateur, les ID de pair, tickets et jetons seront différents.",
 		all: "Tous les tutoriels",
 		need: "Ce qu’il vous faut",
@@ -187,7 +187,7 @@ export const fr: Dict = {
 			start: { title: "Pour commencer", text: "Sans écrire de code, rien qu’avec la commande `alligator` : vous découvrez ici les nœuds, le root et les jetons. Commencez ici." },
 			languages: { title: "Vos propres méthodes", text: "Les deux mêmes méthodes dans trois langages. Prenez celui que vous connaissez ; un seul suffit." },
 			more: { title: "Aller plus loin", text: "Streams, invitations, plusieurs services, répartition de charge et navigateur. Chaque tutoriel indique en haut sur quoi il s’appuie." },
-			run: { title: "Exploiter", text: "Mettre un service sur un serveur : d’abord avec Docker, puis en plusieurs instances avec Kubernetes." },
+			run: { title: "Exploiter", text: "Mettre un service sur un serveur : d’abord avec Docker, puis en plusieurs instances avec Kubernetes. Et savoir quelles données sur les autres il conserve." },
 		},
 		stepCount: "{n} étapes",
 		goal: "À la fin, vous avez",
@@ -727,6 +727,43 @@ export const fr: Dict = {
 					{
 						title: "Nettoyer le StatefulSet",
 						text: "Utile seulement si vous l’avez démarré. Les volumes se suppriment à part, et les clés des instances disparaissent avec eux.",
+					},
+				],
+			},
+			privacy: {
+				title: "Protection des données : durées, demandes d’accès, suppression",
+				summary: "Voir ce qu’un nœud note sur les autres, régler les durées de conservation, répondre à une demande d’accès et supprimer.",
+				goal: "Un nœud dont le journal reste aussi longtemps que vous en avez besoin, et les deux commandes pour le jour où quelqu’un demande ses données.",
+				sides: ["Vous, sur l’ordinateur du nœud", "Nœud", "Deuxième appareil"],
+				notes: ["nouvelles durées, dès le prochain démarrage", "", "tout ce qui concerne cet ID de pair", "supprimer ce qui ne doit pas rester", "", "la même chose par le réseau", "seulement sur le nœud lui-même"],
+				intro: "Un nœud tient un journal d’audit : appels refusés, jetons non valides, connexions refusées et erreurs. On y trouve des pseudonymes au lieu des ID de pair, parfois une adresse IP, jamais le contenu d’un appel. Même cela peut être des données sur des personnes. Vous voyez ici ce que le nœud note, combien de temps cela reste, et comment répondre quand quelqu’un demande ses données ou leur suppression.",
+				needs: ["Le tutoriel « Votre premier nœud » : le nœud dans `first-node` tourne dans le terminal 1, et le deuxième appareil l’a déjà appelé."],
+				steps: [
+					{
+						title: "Voir ce que contient le journal",
+						text: "Chaque ligne : l’heure, le type, le pseudonyme du pair et l’objet. L’adresse IP n’y figure que pour les connexions. Le journal se trouve dans `audit/` à côté de node.json ; le nœud tronque les adresses IP après 7 jours et supprime les entrées après 30 jours. Dans l’application, vous trouvez la même chose sous « Journal ».",
+					},
+					{
+						title: "Régler les durées",
+						text: "S’il vous en faut d’autres, indiquez-les en jours : `log.keepDays` (1 à 730) pour l’entrée entière, `log.ipDays` (0 à 730, au plus autant que `keepDays`) pour l’adresse IP complète ; 0 la tronque dès l’écriture. Redémarrez ensuite le nœud dans le terminal 1. Conserver plus longtemps, c’est plus de données sur les autres : au-delà de 30 jours, il vous faut une raison (RGPD, LPD). Des durées plus courtes suppriment au prochain démarrage ce qui est plus ancien ; des durées plus longues ne font rien revenir. Dans l’application, ce sont deux curseurs dans les réglages du nœud.",
+					},
+					{
+						title: "Répondre à une demande d’accès",
+						text: "Si quelqu’un demande ce que vous avez sur lui, il vous faut son ID de pair. La commande affiche en JSON tout ce que ce nœud a enregistré à son sujet : entrées du journal, jetons, clés, invitations, adresses et connexions ouvertes. Interrogez plusieurs nœuds un par un.",
+					},
+					{
+						title: "Supprimer",
+						text: "`deleted` compte ce qui a disparu, `retained` ce qui reste. Les entrées du journal restent jusqu’à la fin de leur durée, car elles servent à la sécurité ; `log-until` dit quand la dernière part (millisecondes depuis 1970). Avec le jeton, l’accès disparaît aussi, jusqu’à ce que l’appareil le présente à nouveau. S’il ne doit plus pouvoir le faire, révoquez le jeton.",
+					},
+				],
+				test: [
+					{
+						title: "Par le réseau, cela ne marche pas",
+						text: "Sinon, celui qui prend le contrôle d’un nœud à distance pourrait faire effacer ses traces avec une durée courte. Essayez : le nœud permet la gestion à distance, le deuxième appareil en a même le droit, et pourtant le nœud refuse de nouvelles durées. Entre-temps, redémarrez-le dans le terminal 1.",
+					},
+					{
+						title: "La tentative figure dans le journal",
+						text: "Ensuite, vous désactivez de nouveau la gestion à distance.",
 					},
 				],
 			},

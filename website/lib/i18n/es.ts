@@ -173,7 +173,7 @@ export const es: Dict = {
 	},
 	examples: {
 		title: "Guías",
-		description: "Tutoriales paso a paso de Alligator: primer nodo, métodos en TypeScript, Go y Rust, streams, invitaciones, varios servicios, Docker, Kubernetes, balanceo de carga, navegador.",
+		description: "Tutoriales paso a paso de Alligator: primer nodo, métodos en TypeScript, Go y Rust, streams, invitaciones, varios servicios, Docker, Kubernetes, protección de datos, balanceo de carga, navegador.",
 		lead: "Tutoriales paso a paso: qué instalar, qué archivos escribir, cómo arrancarlo y cómo comprobar que funciona. Cada paso se ejecutó con el código actual; en tu equipo los ID de par, tickets y tokens serán otros.",
 		all: "Todas las guías",
 		need: "Qué necesitas",
@@ -187,7 +187,7 @@ export const es: Dict = {
 			start: { title: "Primeros pasos", text: "Sin escribir código, solo con el comando `alligator`: aquí conoces los nodos, el root y los tokens. Empieza aquí." },
 			languages: { title: "Tus propios métodos", text: "Los mismos dos métodos en tres lenguajes. Elige el que conozcas; con uno basta." },
 			more: { title: "Ir más allá", text: "Streams, invitaciones, varios servicios, reparto de carga y el navegador. Cada tutorial dice arriba en qué se basa." },
-			run: { title: "En producción", text: "Llevar un servicio a un servidor: primero con Docker, luego en varias instancias con Kubernetes." },
+			run: { title: "En producción", text: "Llevar un servicio a un servidor: primero con Docker, luego en varias instancias con Kubernetes. Y saber qué datos sobre otros conserva." },
 		},
 		stepCount: "{n} pasos",
 		goal: "Al final tienes",
@@ -724,6 +724,43 @@ export const es: Dict = {
 					{
 						title: "Quitar el StatefulSet",
 						text: "Solo hace falta si lo has iniciado. Los volúmenes se borran aparte, y con ellos desaparecen las claves de las instancias.",
+					},
+				],
+			},
+			privacy: {
+				title: "Protección de datos: plazos, solicitudes de acceso, borrado",
+				summary: "Ver qué anota un nodo sobre otros, ajustar los plazos, responder a una solicitud de acceso y borrar.",
+				goal: "Un nodo cuyo registro dura lo que necesitas, y los dos comandos para el día en que alguien pregunte por sus datos.",
+				sides: ["Tú, en el ordenador del nodo", "Nodo", "Segundo dispositivo"],
+				notes: ["nuevos plazos, desde el próximo inicio", "", "todo sobre este ID de par", "borrar lo que no tiene que quedar", "", "lo mismo a través de la red", "solo en el propio nodo"],
+				intro: "Un nodo lleva un registro de auditoría: llamadas rechazadas, tokens no válidos, conexiones rechazadas y errores. Contiene seudónimos en lugar de ID de par, a veces una dirección IP, nunca el contenido de una llamada. También eso pueden ser datos sobre personas. Aquí ves qué anota el nodo, cuánto tiempo queda y cómo respondes cuando alguien pide sus datos o que se borren.",
+				needs: ["El tutorial «Tu primer nodo»: el nodo de `first-node` está en marcha en el terminal 1 y el segundo dispositivo ya lo ha llamado."],
+				steps: [
+					{
+						title: "Ver qué hay en el registro",
+						text: "Cada línea: hora, tipo, seudónimo del par y de qué se trataba. La dirección IP solo aparece en las conexiones. El registro está en `audit/` junto a node.json; el nodo trunca las direcciones IP a los 7 días y borra las entradas a los 30. En la aplicación encuentras lo mismo en «Registro».",
+					},
+					{
+						title: "Ajustar los plazos",
+						text: "Si necesitas otros, indícalos en días: `log.keepDays` (de 1 a 730) para la entrada entera, `log.ipDays` (de 0 a 730, como mucho lo mismo que `keepDays`) para la dirección IP completa; 0 la trunca ya al escribirla. Después reinicia el nodo en el terminal 1. Conservar más tiempo significa más datos sobre otros: para más de 30 días necesitas un motivo (RGPD, LPD). Los plazos más cortos borran en el próximo inicio lo que sea más antiguo; los más largos no recuperan nada. En la aplicación son dos deslizadores en los ajustes del nodo.",
+					},
+					{
+						title: "Responder a una solicitud de acceso",
+						text: "Si alguien pregunta qué tienes sobre él, necesitas su ID de par. El comando muestra en JSON todo lo que este nodo ha guardado al respecto: entradas del registro, tokens, claves, invitaciones, direcciones y conexiones abiertas. Si son varios nodos, pregunta uno por uno.",
+					},
+					{
+						title: "Borrar",
+						text: "`deleted` cuenta lo que ya no está, `retained` lo que queda. Las entradas del registro quedan hasta el final de su plazo, porque sirven a la seguridad; `log-until` dice cuándo se va la última (milisegundos desde 1970). Con el token también desaparece el acceso, hasta que el dispositivo lo presente de nuevo. Si ya no debe poder hacerlo, revoca el token.",
+					},
+				],
+				test: [
+					{
+						title: "A través de la red no funciona",
+						text: "De lo contrario, quien tome el control de un nodo a distancia podría hacer borrar sus huellas con un plazo corto. Pruébalo: el nodo permite la administración a distancia, el segundo dispositivo incluso tiene el derecho, y aun así el nodo rechaza nuevos plazos. Entre medias, reinícialo en el terminal 1.",
+					},
+					{
+						title: "El intento está en el registro",
+						text: "Después vuelves a desactivar la administración a distancia.",
 					},
 				],
 			},

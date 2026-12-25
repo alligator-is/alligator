@@ -7201,6 +7201,14 @@ Fristen, voller Tag, gestellte Uhr) und mit eigenen Tests je Sprache (Auskunft m
 Netz, fertige Tage werden nicht mehr gelesen). Knoten mit 0.146 und 0.QQQ verstehen sich: Auf der Leitung ist nur
 `admin.privacy.log` neu, ein alter Knoten antwortet darauf mit `404` und auf `log` in `admin.config.set` mit `400`.
 
+Erledigt LF.2 (2026-12-25): Zwei Regler in den Einstellungen des Knotens („Protokoll des Knotens“), in Tagen, mit runden Stufen (etwa 7,
+14, 30, 90, 365) und einem Feld für genaue Werte. Über 30 Tagen sagt die App, dass man dafür einen Grund
+braucht; vor dem Verkürzen sagt sie, was beim nächsten Start wegfällt; beim Verlängern, dass nichts zurückkommt (LF7). Ist
+der Knoten nicht am eigenen Rechner, sind die Regler gesperrt und die App sagt, warum. Senkt man `keepDays` unter `ipDays`,
+geht `ipDays` mit. Auf der Website eine neue Anleitung „Datenschutz“ in fünf Sprachen (Log ansehen, Fristen, Auskunft,
+Löschen, der abgelehnte Versuch über das Netz), jeder Schritt mit dem echten Befehl ausgeführt. Geprüft mit einem Test
+der Hinweise; die Abnahme der App ändert die Fristen, startet neu und liest sie wieder.
+
 | Nr. | Befund | Lösung |
 |---|---|---|
 | LF16 | **Die Auskunft brach schon vorher ab**: `admin.privacy.export` antwortet mit einer einzigen Nachricht (höchstens 65 519 Byte). Ab ungefähr 1000 Einträgen zu einem Peer kam nur `500`, ausgerechnet bei dem, über den viel im Log steht. Mit längeren Fristen wird das häufiger. | `log` enthält die neuesten Einträge, die in 60 000 Byte passen, `log-total` nennt die ganze Zahl. Alle schickt die neue Methode `admin.privacy.log` (ID 85) als Stream. Eine eigene Methode und kein Argument von `admin.log`: Wer nur das Log lesen darf, soll kein Pseudonym auflösen können. |
