@@ -478,7 +478,7 @@ Kompatibilität mit den bisherigen Alligator-Schlüsseln und -Adressen ist **kei
   - Vektoren: `records` und `invalid_records` in `vectors/invite.json`.
 - **Netzschlüssel** für verdeckte Discovery: `k_net = BLAKE2s-256(key =
   "alligator/2 net", UTF-8(appKey))`. Er schützt nur, solange der `appKey` geheim ist.
-- **Discovery** hat fünf Quellen. Der Verbindungsmanager fragt sie gleichzeitig (12.1); die
+- **Discovery** hat sechs Quellen. Der Verbindungsmanager fragt sie gleichzeitig (12.1); die
   Nummern sind keine Rangfolge:
   1. das lokale Adressbuch (Cache der Adress-Records),
   2. mDNS im LAN (nur mit `mdns`, standardmäßig aus, 11.4; Vektoren `vectors/mdns.json`). Statt der Peer-ID steht überall eine
@@ -504,8 +504,8 @@ Kompatibilität mit den bisherigen Alligator-Schlüsseln und -Adressen ist **kei
        über Loopback kam; ohne doppelte, höchstens 16. Bei `listen` auf `0.0.0.0` bzw.
        `::` nennt der Knoten die Adressen seiner Schnittstellen. Stehen in `listen` mehrere
        TCP-Adressen, gilt die erste, für IP und Port (seit 0.126).
-     - **Lesen**: Nachrichten bis 9000 Byte; Namenskompression nur mit Zeigern nach
-       vorn in der Nachricht; jeder Formfehler (abgeschnitten, Rest am Ende, A/AAAA/SRV
+     - **Lesen**: Nachrichten bis 9000 Byte; Namenskompression nur mit Zeigern auf eine
+       frühere Stelle der Nachricht; jeder Formfehler (abgeschnitten, Rest am Ende, A/AAAA/SRV
        mit falscher Länge, Label-Typen 0x40/0x80) verwirft die ganze Nachricht. Passend
        ist eine Antwort mit gleicher ID, QR, Opcode 0, RCODE 0 und einem SRV zu einem
        der drei Namen; die Adressen kommen aus A/AAAA zum SRV-Ziel.
@@ -1955,7 +1955,7 @@ eines Dienstes ab, und ein Aufruf einer solchen ID ohne definierte Methode gibt 
 | 5  | `$present`    | 0    | `[[* token-ref]]`           | `null` (nach der Prüfung)        | immer        |
 | 6  | `$ping`       | 0    | `[]`                        | `null` (4)                       | immer        |
 | 7  | `$invite`     | 0    | `[code: bstr .size 16, ? back: [root-id, token-result]]` (`back` seit 0.85) | `[root-id, token-result]` (2, seit 0.84) | immer², nur über das Netz und nur mit `invite` (11.4) |
-| 2^20 | `$goaway`   | 4    | `[grund: uint]` (6.6)       | – (keine Antwort)                | immer (seit 0.111) |
+| 2^20 | `$goaway`   | 4    | `[? reason: uint]` (6.6)    | – (keine Antwort)                | immer (seit 0.111) |
 
 ¹ Im geschlossenen Modus (Abschnitt 8.10) erst, wenn der Peer zugelassen ist.
 ² Auch vor der Zulassung, mit eigenen Bremsen (9.2).
@@ -3339,18 +3339,18 @@ geprüft wird die ganze `node.json` danach (11.4).
 - **Lesende Methoden**: `admin.status` meldet als `version` die Protokollversion
   `"alligator/2"` (nicht die der Bibliothek), damit alle Implementierungen gleich
   antworten. `admin.peers` liefert jede Verbindung, auch die des Aufrufers selbst
-  (`offene-aufrufe` mindestens 1); `adresse` ist `ip:port` mit der IP in der Form aus
+  (`open-calls` mindestens 1); `address` ist `ip:port` mit der IP in der Form aus
   9.3, IPv6 in Klammern. `admin.status` nennt unter `groups` (0.95) die Gruppen der
   eigenen Tokens in `held/`, sortiert, gültig wie in 12.5 (Nachweis), aber gegen die
   **eigenen** Roots; das ist nur ein Hinweis für den Betreiber, denn ob ein Aufrufer sie
   anerkennt, hängt an dessen Roots. Ohne Authorizer fehlt der Schlüssel.
 - **Gleiche Antworten**: Bei gleichem Zustand antworten alle Implementierungen mit
   denselben CBOR-Bytes, auch mit denselben Codes und Meldungen bei Fehlern. Notwendig
-  verschieden sind nur: in `admin.status` `peer-id` und `laufzeit-s`, in `admin.peers`
-  `seit` (und `peer-id`, `adresse` der Gegenseite), in `admin.log` die Zeit und das
+  verschieden sind nur: in `admin.status` `peer-id` und `uptime-s`, in `admin.peers`
+  `since` (und `peer-id`, `address` der Gegenseite), in `admin.log` die Zeit und das
   Pseudonym (eigener log-key je Knoten).
 - **`live`**: Nach dem Stand folgen bei `admin.peers` neue Verbindungen als Item und
-  geschlossene als Item mit `ende`, bei `admin.log` jeder neue Eintrag. Zwischen Stand
+  geschlossene als Item mit `end`, bei `admin.log` jeder neue Eintrag. Zwischen Stand
   und Änderungen DARF nichts fehlen. Der Stream läuft, bis der Aufrufer abbricht. Liegt
   er mehr als 1024 Items zurück (9.2), endet er mit `ERROR 429`.
 - **Schreibende Methoden**: Änderungen wirken sofort im Authorizer (außer
@@ -3426,7 +3426,7 @@ geprüft wird die ganze `node.json` danach (11.4).
   - **Adresse** (Standard): Windows `\\.\pipe\alligator-<peer-id als Text>`,
     sonst `node.sock` im Ordner von `node.json` (11.4). Zwei Knoten mit demselben Seed
     können darum unter Windows nicht gleichzeitig lokal lauschen.
-  - Lokale Verbindungen haben keine IP-Adresse: `admin.peers` zeigt als `adresse` den
+  - Lokale Verbindungen haben keine IP-Adresse: `admin.peers` zeigt als `address` den
     Text `local`, das Audit-Log `ip: null` (9.3). Für die Grenzen pro IP
     (`connectionsPerIp`, `handshakeRate`, 9.2) zählen sie nicht: Den lokalen Transport
     erreicht nur der Benutzer des Knotens, und ein Werkzeug öffnet für jeden Befehl eine
@@ -6337,7 +6337,6 @@ Noch offen:
   geschrieben (kein Linux-Ziel installiert); gelaufen ist nur die Named Pipe. In CI unter
   Linux laufen lassen.
 - Rate-Limit für `$revocations` (8.8, KANN) zusammen mit den übrigen Rate-Limits.
-- Graph-Editor: Drawflow, Rete.js, LiteGraph.js ohne Build-Schritt ausprobieren.
 - Hole Punching: Erfolgsquote mit TCP außerhalb der Testumgebung (echte Router,
   Mobilfunk), auch für den reinen Wähl-Modus in TS (seit 0.77).
 - YubiKey: ob sich Biscuit-Blöcke mit einem Ed25519-Schlüssel auf dem YubiKey
@@ -6695,8 +6694,8 @@ root-file = {"v" => 1, "kdf" => ["argon2id", bstr .size 16, uint, uint, uint],
 
 ; Verbindungen (Abschnitt 12)
 hold-args      = []                                 ; node.conn.hold (12.1), keine Items, Ergebnis null
-relay-request  = [conn-id: uint, from: peer-id]      ; Item von relay.reserve
-punch-args     = [[* multiaddr]]                    ; nat.punch, Ergebnis gleich aufgebaut
+relay-request  = [conn-id: uint, from: peer-id]      ; Item von node.relay.reserve
+punch-args     = [[* multiaddr]]                    ; node.nat.punch, Ergebnis gleich aufgebaut
 load           = {"cpu" => 0..100, "ram" => uint, "net" => uint, "open" => uint, "max" => uint,
                   ? "gpu" => 0..100, ? "vram" => uint, ? "hw" => hw}
 hw             = {? "cpu" => {"cores" => uint, "score" => uint}, ? "ram" => uint,

@@ -1,4 +1,4 @@
-<!-- Translation of spec/SPEC.md, draft 0.151, git blob e463585888c747d2ddb0545de4cdb7db8d240afe. The German original applies. To see what changed in it since: git diff e463585888c747d2ddb0545de4cdb7db8d240afe HEAD:spec/SPEC.md -->
+<!-- Translation of spec/SPEC.md, draft 0.151, git blob 8b2cd34bb895b9817f4c1ecad22345a6b584fa2a. The German original applies. To see what changed in it since: git diff 8b2cd34bb895b9817f4c1ecad22345a6b584fa2a HEAD:spec/SPEC.md -->
 # Alligator v2 – Protocol Specification (Draft 0.151)
 
 Goal: encrypted peer-to-peer RPC with **minimal traffic**, natively implementable in
@@ -474,7 +474,7 @@ Compatibility with the previous Alligator keys and addresses is **not** a goal.
   - Vectors: `records` and `invalid_records` in `vectors/invite.json`.
 - **Network key** for blinded discovery: `k_net = BLAKE2s-256(key =
   "alligator/2 net", UTF-8(appKey))`. It protects only as long as the `appKey` is secret.
-- **Discovery** has five sources. The connection manager asks them at the same time (12.1); the
+- **Discovery** has six sources. The connection manager asks them at the same time (12.1); the
   numbers are not a ranking:
   1. the local address book (cache of the address records),
   2. mDNS in the LAN (only with `mdns`, off by default, 11.4; vectors `vectors/mdns.json`). Instead of the peer ID, a
@@ -1974,7 +1974,7 @@ started, and a call of such an ID without a defined method yields `ERROR
 | 5  | `$present`    | 0    | `[[* token-ref]]`           | `null` (after verification)      | always       |
 | 6  | `$ping`       | 0    | `[]`                        | `null` (4)                       | always       |
 | 7  | `$invite`     | 0    | `[code: bstr .size 16, ? back: [root-id, token-result]]` (`back` since 0.85) | `[root-id, token-result]` (2, since 0.84) | always², only over the network and only with `invite` (11.4) |
-| 2^20 | `$goaway`   | 4    | `[reason: uint]` (6.6)       | – (no response)                  | always (since 0.111) |
+| 2^20 | `$goaway`   | 4    | `[? reason: uint]` (6.6)     | – (no response)                  | always (since 0.111) |
 
 ¹ In closed mode (section 8.10) only once the peer is admitted.
 ² Also before admission, with its own throttles (9.2).
@@ -6387,7 +6387,6 @@ Still open:
   written (no Linux target installed); only the named pipe has been run. Run it in CI on
   Linux.
 - Rate limit for `$revocations` (8.8, MAY) together with the other rate limits.
-- Graph editor: try out Drawflow, Rete.js, LiteGraph.js without a build step.
 - Hole punching: success rate with TCP outside the test environment (real routers,
   mobile networks), also for the pure dial mode in TS (since 0.77).
 - YubiKey: whether Biscuit blocks can be signed with an Ed25519 key on the
@@ -6746,8 +6745,8 @@ root-file = {"v" => 1, "kdf" => ["argon2id", bstr .size 16, uint, uint, uint],
 
 ; connections (section 12)
 hold-args      = []                                 ; node.conn.hold (12.1), no items, result null
-relay-request  = [conn-id: uint, from: peer-id]      ; item of relay.reserve
-punch-args     = [[* multiaddr]]                    ; nat.punch, result has the same structure
+relay-request  = [conn-id: uint, from: peer-id]      ; item of node.relay.reserve
+punch-args     = [[* multiaddr]]                    ; node.nat.punch, result has the same structure
 load           = {"cpu" => 0..100, "ram" => uint, "net" => uint, "open" => uint, "max" => uint,
                   ? "gpu" => 0..100, ? "vram" => uint, ? "hw" => hw}
 hw             = {? "cpu" => {"cores" => uint, "score" => uint}, ? "ram" => uint,
