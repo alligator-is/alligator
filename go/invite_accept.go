@@ -17,14 +17,13 @@ import (
 // Accepting at B (EL16, step 4c.4)
 
 // InviteAccepted is what AcceptInvite gives back; Conn is the connection to A, where B is
-// admitted. SAS is the comparison number (EL14), Back whether A got a counter-token (EL15).
+// admitted. Back says whether A got a counter-token (EL15).
 type InviteAccepted struct {
 	Conn   *RPCConn
 	Peer   PeerID
 	RootID []byte
 	Ref    []byte
 	Bundle TokenBundle
-	SAS    uint32
 	Back   bool
 	// Device: B became an own device of A (EL23); Devices: the other own devices of A.
 	Device  bool
@@ -58,7 +57,7 @@ func backGroupsArg(n *NodeSetup, groups []string) error {
 // root, kept in a record of its own in invites/ (bit mutual, no uses, the code never shown),
 // so that admin.invites.ls, .revoke and privacy see it. A still valid one with the same
 // groups is used again. Under n.mu.
-func backToken(n *NodeSetup, a PeerID, groups []string, sas uint32, now time.Time, device bool) (r InviteRecord, fresh bool, err error) {
+func backToken(n *NodeSetup, a PeerID, groups []string, now time.Time, device bool) (r InviteRecord, fresh bool, err error) {
 	dir := filepath.Dir(n.Path)
 	nowS := uint64(now.Unix())
 	// for an own device the token holds on all own devices (EL23)
@@ -89,7 +88,7 @@ func backToken(n *NodeSetup, a PeerID, groups []string, sas uint32, now time.Tim
 		return r, false, err
 	}
 	r = InviteRecord{CodeHash: InviteCodeHash(code), Groups: groups, Expires: nowS, ValidS: DefaultInviteValidS, Flags: flags, Anywhere: device, Created: nowS,
-		Redeemed: []InviteRedemption{{Peer: []byte(a), Time: nowS, SAS: uint64(sas), Until: nowS + DefaultInviteValidS, Tokens: []TokenBundle{{Token: issued.Token, Seal: issued.Seal}}}}}
+		Redeemed: []InviteRedemption{{Peer: []byte(a), Time: nowS, Until: nowS + DefaultInviteValidS, Tokens: []TokenBundle{{Token: issued.Token, Seal: issued.Seal}}}}}
 	return r, true, SaveInviteRecord(dir, r)
 }
 
@@ -133,7 +132,6 @@ func acceptInviteWith(ctx context.Context, dial InviteDial, n *NodeSetup, text s
 			return InviteAccepted{}, err
 		}
 	}
-	sas := InviteSAS(inv.Code, inv.PeerID, n.Identity.PeerID)
 	conn, err := dial(ctx, inv.PeerID, inv.Addrs)
 	if err != nil {
 		text := "inviting node unreachable"
@@ -147,7 +145,7 @@ func acceptInviteWith(ctx context.Context, dial InviteDial, n *NodeSetup, text s
 	fresh := false
 	if backGroups != nil && inv.Flags&InviteMutual != 0 {
 		n.mu.Lock()
-		r, isNew, err := backToken(n, inv.PeerID, backGroups, sas, time.Now(), device)
+		r, isNew, err := backToken(n, inv.PeerID, backGroups, time.Now(), device)
 		n.mu.Unlock()
 		if err != nil {
 			return InviteAccepted{}, err
@@ -215,7 +213,7 @@ func acceptInviteWith(ctx context.Context, dial InviteDial, n *NodeSetup, text s
 		}
 		admitIfTokens(conn)
 	}
-	return InviteAccepted{Conn: conn, Peer: inv.PeerID, RootID: rootID, Ref: ref, Bundle: b, SAS: sas, Back: back != nil, Device: device, Devices: devices}, nil
+	return InviteAccepted{Conn: conn, Peer: inv.PeerID, RootID: rootID, Ref: ref, Bundle: b, Back: back != nil, Device: device, Devices: devices}, nil
 }
 
 // AcceptInvite accepts an invitation (PLANUNG EL9, EL14–EL16): the node takes its preferred
@@ -223,8 +221,7 @@ func acceptInviteWith(ctx context.Context, dial InviteDial, n *NodeSetup, text s
 // only without one, ZBB5), redeems the code with $invite (with the bit mutual and backGroups
 // with a counter-token for A), checks the token and keeps it in held/ with
 // held/<token-ref>.root. The returned connection belongs to the node's pool (do not close
-// it) and is admitted at once (EL12); SAS is the comparison number to show (compute it
-// before with InviteSAS).
+// it) and is admitted at once (EL12).
 func AcceptInvite(ctx context.Context, n *RunningNode, text string, backGroups []string) (InviteAccepted, error) {
 	return acceptInviteWith(ctx, inviteConnect(n), n.Setup, text, backGroups)
 }

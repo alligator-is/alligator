@@ -47,8 +47,8 @@ func run(ctx context.Context, dir, invitation string) error {
 		}
 	}
 	if invitation != "" {
-		show := func(n string) { fmt.Printf("Joining, comparison number %s …\n", n) }
-		if err := joinNetwork(ctx, dir, invitation, show); err != nil {
+		fmt.Println("Joining …")
+		if err := joinNetwork(ctx, dir, invitation); err != nil {
 			return err
 		}
 		fmt.Println("Joined. From now on the app starts without the invitation.")

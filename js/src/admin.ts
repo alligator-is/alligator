@@ -246,7 +246,7 @@ const PRIVACY_EXPORT = struct({
 	"log-total": UINT,
 	connections: listOf({ t: "map" }),
 	keys: listOf(BYTES),
-	invites: listOf(struct({ id: STR, label: orNull(STR), time: UINT, until: UINT, sas: STR })),
+	invites: listOf(struct({ id: STR, label: orNull(STR), time: UINT, until: UINT })),
 	devices: listOf(struct({ root: BYTES, lost: { t: "bool" } })),
 	reports: listOf(struct({ to: BYTES, about: BYTES, kind: { t: "enum", enum: ["revoke", "lost", "gone"] } })),
 	from: listOf(struct({ ref: BYTES, peer: BYTES, time: UINT, devices: listOf(BYTES), lost: listOf(BYTES) })),
@@ -303,7 +303,7 @@ export const ADMIN_DESCRIBE: { [name: string]: { [key: string]: Value } } = {
 	"admin.invites.accept": {
 		desc: "redeem an invitation of another node; the token goes to held/",
 		args: tuple(strS("invite-text"), { t: "array", items: { t: "str" }, max: MAX_INVITE_GROUPS, opt: true, desc: "back-groups" }),
-		result: { t: "struct", fields: { peer: { t: "bytes" }, root: { t: "bytes" }, ref: { t: "bytes" }, sas: { t: "str" }, back: { t: "bool" }, device: { t: "bool" } } },
+		result: { t: "struct", fields: { peer: { t: "bytes" }, root: { t: "bytes" }, ref: { t: "bytes" }, back: { t: "bool" }, device: { t: "bool" } } },
 	},
 	"admin.invites.pending": {
 		desc: "redemptions waiting for confirmation; with live, new and ended ones follow",

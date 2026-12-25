@@ -25,7 +25,7 @@ const access = `// Who may call the methods of this app? At first nobody. To all
 // invites the app:
 //   1. Remove the two slashes in front of group_prefix below.
 //   2. Create the invitation with --mutual: alligator invite create --group users --net --mutual
-//      With --confirm as well, somebody at the service first compares the number the app shows.
+//      With --confirm as well, somebody at the service is asked first.
 
 // group_prefix("` + group + `", "my-app.");
 `
@@ -93,8 +93,8 @@ func writeJSON(file string, value any) error {
 }
 
 // joinNetwork joins the network of an invitation (ali1…) and remembers it in dir; the key of
-// this installation is created there, too. show gets the number to compare with the service.
-func joinNetwork(ctx context.Context, dir, invitation string, show func(number string)) error {
+// this installation is created there, too.
+func joinNetwork(ctx context.Context, dir, invitation string) error {
 	invite, err := alligator.ParseInvite(invitation)
 	if err != nil {
 		return err
@@ -115,7 +115,7 @@ func joinNetwork(ctx context.Context, dir, invitation string, show func(number s
 			return err
 		}
 	}
-	if err := accept(ctx, dir, s, invite, invitation, show); err != nil {
+	if err := accept(ctx, dir, s, invitation); err != nil {
 		var e *alligator.CallError
 		if errors.As(err, &e) && e.Code == 403 {
 			return errors.New("the invitation was refused: used, expired or declined")
@@ -126,7 +126,7 @@ func joinNetwork(ctx context.Context, dir, invitation string, show func(number s
 }
 
 // accept runs a node only for joining: node.json is written once the service has accepted.
-func accept(ctx context.Context, dir string, s object, invite alligator.Invite, invitation string, show func(string)) error {
+func accept(ctx context.Context, dir string, s object, invitation string) error {
 	file := filepath.Join(dir, "join.json")
 	defer os.Remove(file)
 	joining := object{}
@@ -142,7 +142,6 @@ func accept(ctx context.Context, dir string, s object, invite alligator.Invite, 
 		return err
 	}
 	defer alligator.CloseNode(node)
-	show(alligator.InviteSASText(alligator.InviteSAS(invite.Code, invite.PeerID, node.PeerID)))
 	_, err = alligator.AcceptInvite(ctx, node, invitation, []string{group})
 	return err
 }

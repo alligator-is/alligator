@@ -28,7 +28,6 @@ export type InviteForm = {
 	uses: number
 	expiresS: number
 	validS: number
-	confirm: boolean
 	mutual: boolean
 	/** An own device (EL23): sets `mutual`, `net` and `anywhere` at the node. */
 	device: boolean
@@ -38,11 +37,11 @@ export type InviteForm = {
 	label: string
 }
 
-/** A new form: one use, 24 h, 90 days; `confirm` as the node's default. */
+/** A new form: one use, 24 h, 90 days. */
 export function defaultForm(config: InviteConfig, device = false): InviteForm {
 	return {
 		groups: device ? [...(config?.groups ?? [])].slice(0, 4) : config?.groups.length === 1 ? [config.groups[0]!] : [],
-		uses: 1, expiresS: device ? 900 : 86_400, validS: 7_776_000, confirm: config?.confirm ?? false,
+		uses: 1, expiresS: device ? 900 : 86_400, validS: 7_776_000,
 		mutual: false, device, net: false, anywhere: false, label: "",
 	}
 }
@@ -58,9 +57,11 @@ export function formProblem(form: InviteForm, config: InviteConfig): string | un
 	return undefined
 }
 
-/** The argument of `admin.invites.create` (`invite-create`, SPEC Anhang C): only what differs from the node's defaults. */
+/** The argument of `admin.invites.create` (`invite-create`, SPEC Anhang C): only what differs from the node's
+ * defaults. `confirm` never: whether every redemption is asked is the node's setting (`invite.confirm`).
+ */
 export function createArg(form: InviteForm): Record<string, unknown> {
-	const arg: Record<string, unknown> = { groups: form.groups, uses: form.uses, expiresS: form.expiresS, validS: form.validS, confirm: form.confirm }
+	const arg: Record<string, unknown> = { groups: form.groups, uses: form.uses, expiresS: form.expiresS, validS: form.validS }
 	if (form.device) arg.device = true
 	else {
 		if (form.mutual) arg.mutual = true
@@ -105,7 +106,7 @@ export function countdown(ms: number): string {
 }
 
 /** One redemption in `admin.invites.ls` (the Rust part gives bytes under `peer` as peer ID text). */
-export type Redemption = { peer: string, time: number, until: number, sas: string }
+export type Redemption = { peer: string, time: number, until: number }
 /** One invitation of `admin.invites.ls` (`invite-info`, SPEC Anhang C). */
 export type InviteInfo = {
 	id: string, groups: string[], uses: number, expires: number, "valid-s": number, flags: number, anywhere: boolean,
@@ -146,7 +147,7 @@ export function removable(row: InviteRow): boolean {
 }
 
 /** A waiting redemption of `admin.invites.pending` (`invite-pending`; peer as text, times in ms). */
-export type Pending = { id: string, peer: string, label: string | null, groups: string[], sas: string, since: number, end?: number }
+export type Pending = { id: string, peer: string, label: string | null, groups: string[], since: number, end?: number }
 
 const key = (p: { id: string, peer: string }) => `${p.id}/${p.peer}`
 
@@ -162,12 +163,12 @@ export function pendingLeft(p: Pending, now: number): number {
 }
 
 /** Result of `admin.invites.accept` (`invites-accept-result`; peer as text, root and ref as `hex:…`). */
-export type AcceptResult = { peer: string, root: string, ref: string, sas: string, back: boolean, device: boolean }
+export type AcceptResult = { peer: string, root: string, ref: string, back: boolean, device: boolean }
 
 /** An invitation read before it is redeemed (Rust part, `invite_inspect`). */
 export type InviteInspect = {
 	peer: string, profile: "pq" | "classic", addrs: string[], expires: number,
-	confirm: boolean, mutual: boolean, device: boolean, net: boolean, sas: string | null,
+	confirm: boolean, mutual: boolean, device: boolean, net: boolean,
 }
 /**
  * The warning about addresses that did not fit into a new invitation (SPEC 11.1, PLANUNG RF19), as
@@ -218,8 +219,8 @@ export function acceptProblem(e: unknown): { key: string, params?: Record<string
 }
 
 /** `invite` for `node.json` (SPEC 11.4): 1 to 16 group names, sorted, without duplicates. */
-export function inviteConfig(groups: string[], confirm: boolean): { groups: string[], confirm: boolean } {
-	return { groups: [...new Set(groups.map((g) => g.trim()).filter(Boolean))].sort().slice(0, 16), confirm }
+export function inviteConfig(groups: string[]): { groups: string[] } {
+	return { groups: [...new Set(groups.map((g) => g.trim()).filter(Boolean))].sort().slice(0, 16) }
 }
 
 /** A peer ID from a result as text form (`peer` keys come as text, other bytes as `hex:…`). */

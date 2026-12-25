@@ -1,7 +1,6 @@
 //! Invitations in the app (PLANUNG 68.6, step 4c.8): reading an invitation the user pasted or
-//! opened as a link, before it is redeemed (who invites, until when, the flags, the comparison
-//! number for one's own node), and after accepting what the token from it allows (groups and
-//! end). The one-time code stays here: the UI only gets what it shows. Creating, confirming,
+//! opened as a link, before it is redeemed (who invites, until when, the flags), and after accepting
+//! what the token from it allows (groups and end). The one-time code stays here: the UI only gets what it shows. Creating, confirming,
 //! redeeming and revoking are calls to the node (`admin.invites.*`, SPEC 11.1).
 
 use std::path::Path;
@@ -9,10 +8,8 @@ use std::path::Path;
 use alligator::access::bundle_from_value;
 use alligator::authorizer::token_ref;
 use alligator::cbor::decode_value;
-use alligator::identity::{Profile, parse_peer_id_text, peer_id_profile, peer_id_text};
-use alligator::invite::{
-    INVITE_CONFIRM, INVITE_DEVICE, INVITE_MUTUAL, invite_sas, invite_sas_text, parse_invite,
-};
+use alligator::identity::{Profile, peer_id_profile, peer_id_text};
+use alligator::invite::{INVITE_CONFIRM, INVITE_DEVICE, INVITE_MUTUAL, parse_invite};
 use alligator::issue::{inspect_token, token_expiry};
 use alligator::multiaddr::multiaddr_text;
 use alligator::roots::{parse_root_id_text, root_id_text};
@@ -26,17 +23,9 @@ fn hex(b: &[u8]) -> String {
 
 /// An invitation (text `ali1…` or a link, SPEC 2) as JSON: `peer` (inviting node), `profile`,
 /// `addrs`, `expires` (Unix seconds), `confirm`, `mutual`, `device`, `net` (whether the app key
-/// is inside; never the key itself) and, with `own` (peer ID of the node that will redeem it),
-/// the comparison number `sas` both sides show ("012 345", EL14).
-pub fn invite_inspect(text: &str, own: Option<&str>) -> Result<String, AppError> {
+/// is inside; never the key itself).
+pub fn invite_inspect(text: &str) -> Result<String, AppError> {
     let inv = parse_invite(text).map_err(|_| app_error("inviteInvalid", &[]))?;
-    let sas = match own.map(str::trim).filter(|s| !s.is_empty()) {
-        Some(p) => {
-            let b = parse_peer_id_text(p).map_err(|_| app_error("peerInvalid", &[]))?;
-            Some(invite_sas_text(invite_sas(&inv.code, &inv.peer_id, &b)))
-        }
-        None => None,
-    };
     let addrs: Vec<String> = inv
         .addrs
         .iter()
@@ -51,7 +40,6 @@ pub fn invite_inspect(text: &str, own: Option<&str>) -> Result<String, AppError>
         "mutual": inv.flags & INVITE_MUTUAL != 0,
         "device": inv.flags & INVITE_DEVICE != 0,
         "net": inv.net.is_some(),
-        "sas": sas,
     })
     .to_string())
 }

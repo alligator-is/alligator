@@ -57,7 +57,7 @@ func start(t *testing.T, dir string) *app {
 func TestJoinCallAndStartAgainWithoutTheInvitation(t *testing.T) {
 	node, invitation := service(t)
 	dir := t.TempDir()
-	if err := joinNetwork(t.Context(), dir, invitation, func(string) {}); err != nil {
+	if err := joinNetwork(t.Context(), dir, invitation); err != nil {
 		t.Fatal(err)
 	}
 	first := start(t, dir)
@@ -83,10 +83,10 @@ func TestJoinCallAndStartAgainWithoutTheInvitation(t *testing.T) {
 
 func TestAnInvitationCountsOnce(t *testing.T) {
 	_, invitation := service(t)
-	if err := joinNetwork(t.Context(), t.TempDir(), invitation, func(string) {}); err != nil {
+	if err := joinNetwork(t.Context(), t.TempDir(), invitation); err != nil {
 		t.Fatal(err)
 	}
-	err := joinNetwork(t.Context(), t.TempDir(), invitation, func(string) {})
+	err := joinNetwork(t.Context(), t.TempDir(), invitation)
 	if err == nil || !strings.Contains(err.Error(), "refused") {
 		t.Fatalf("%v", err)
 	}

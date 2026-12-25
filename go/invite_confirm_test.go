@@ -1,8 +1,7 @@
 package alligator
 
 // Confirmation and counter-invitation (PLANUNG step 4c.5, EL14, EL15, IC1–IC8): OnInvite,
-// admin.invites.pending and .confirm, timeout, the same comparison number on both sides,
-// back with the bit mutual.
+// admin.invites.pending and .confirm, timeout, back with the bit mutual.
 
 import (
 	"bytes"
@@ -63,14 +62,14 @@ func TestInviteConfirmHook(t *testing.T) {
 	}})
 	b := runOrFail(t, bDir, RunOptions{})
 	ctx := context.Background()
-	inv, text := inviteTextOf(t, aDir, a.PeerID, a.Addresses[0], InviteCreate{Confirm: true, ConfirmSet: true, Label: "ja"})
+	_, text := inviteTextOf(t, aDir, a.PeerID, a.Addresses[0], InviteCreate{Confirm: true, ConfirmSet: true, Label: "ja"})
 	acc, err := AcceptInvite(ctx, b, text, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	mu.Lock()
-	if len(seen) != 1 || seen[0].SAS != acc.SAS || acc.SAS != InviteSAS(inv.Code, a.PeerID, b.PeerID) || seen[0].Peer != b.PeerID {
-		t.Fatalf("comparison numbers: %+v vs %d", seen, acc.SAS)
+	if len(seen) != 1 || seen[0].Peer != b.PeerID {
+		t.Fatalf("asked: %+v", seen)
 	}
 	mu.Unlock()
 	if v, err := InvokeName(ctx, acc.Conn, "echo", []any{"hi"}); err != nil || v != "hi" {
@@ -143,7 +142,7 @@ func TestInviteConfirmAdmin(t *testing.T) {
 	idD, _ := NewIdentity(seedOf(4), ProfileClassic)
 	id5, _ := NewIdentity(seedOf(5), ProfileClassic)
 	if len(items) != 1 || items[0]["id"] != InviteID(ok.Code) || !bytes.Equal(items[0]["peer"].([]byte), []byte(idD.PeerID)) ||
-		items[0]["sas"] != InviteSASText(InviteSAS(ok.Code, s.n.Identity.PeerID, idD.PeerID)) {
+		len(items[0]) != 5 {
 		t.Fatal(items)
 	}
 	if _, err := adminInvoke(t, ms, "admin.invites.confirm", InviteID(ok.Code), []byte(id5.PeerID), true); errText(err) != "404 no waiting redemption" {

@@ -1,5 +1,5 @@
 //! Invitations and links in the app (PLANUNG 68.6, step 4c.8): reading an invitation before
-//! it is redeemed, the comparison number, a new node from an invitation, and links handed from
+//! it is redeemed, a new node from an invitation, and links handed from
 //! a second start to the running app.
 
 use std::sync::mpsc;
@@ -7,8 +7,7 @@ use std::time::Duration;
 
 use alligator::identity::{Profile, create_identity, peer_id_text};
 use alligator::invite::{
-    INVITE_CONFIRM, INVITE_DEVICE, INVITE_MUTUAL, Invite, invite_link, invite_sas, invite_sas_text,
-    invite_text,
+    INVITE_CONFIRM, INVITE_DEVICE, INVITE_MUTUAL, Invite, invite_link, invite_text,
 };
 use alligator::multiaddr::parse_multiaddr;
 use alligator_ui::deeplink::{forward, is_link, link_arg, register, registered, serve, unregister};
@@ -38,13 +37,10 @@ fn invite(profile: Profile, flags: u64, net: Option<&str>) -> (Invite, String) {
 }
 
 #[test]
-fn inspect_shows_inviter_flags_and_comparison_number() {
+fn inspect_shows_inviter_and_flags() {
     for profile in [Profile::Pq, Profile::Classic] {
         let (inv, text) = invite(profile, INVITE_CONFIRM | INVITE_MUTUAL, Some("secret"));
-        let b = create_identity(&[8u8; 32], profile).unwrap();
-        let j: J =
-            serde_json::from_str(&invite_inspect(&text, Some(&peer_id_text(&b.peer_id))).unwrap())
-                .unwrap();
+        let j: J = serde_json::from_str(&invite_inspect(&text).unwrap()).unwrap();
         assert_eq!(j["peer"], peer_id_text(&inv.peer_id));
         assert_eq!(
             j["profile"],
@@ -67,31 +63,22 @@ fn inspect_shows_inviter_flags_and_comparison_number() {
         // whether the app key is inside, never the key itself
         assert_eq!(j["net"], true);
         assert!(!j.to_string().contains("secret"));
-        assert_eq!(
-            j["sas"],
-            invite_sas_text(invite_sas(&inv.code, &inv.peer_id, &b.peer_id))
-        );
         // the same from a link, also in upper case as a QR code gives it, and https with '#'
         for t in [
             invite_link(&text),
             invite_link(&text).to_uppercase(),
             format!("https://example.org/join#{text}"),
         ] {
-            let k: J = serde_json::from_str(&invite_inspect(&t, None).unwrap()).unwrap();
-            assert_eq!(k["peer"], j["peer"]);
-            assert!(k["sas"].is_null());
+            let k: J = serde_json::from_str(&invite_inspect(&t).unwrap()).unwrap();
+            assert_eq!(k, j);
         }
     }
-    let bad = |t: &str| invite_inspect(t, None).unwrap_err().code;
+    let bad = |t: &str| invite_inspect(t).unwrap_err().code;
     assert_eq!(bad("alg1abc"), "inviteInvalid");
     assert_eq!(bad(""), "inviteInvalid");
     let (_, text) = invite(Profile::Pq, 0, None);
     // the secret never in the path of an https link
     assert_eq!(bad(&format!("https://example.org/{text}")), "inviteInvalid");
-    assert_eq!(
-        invite_inspect(&text, Some("kein")).unwrap_err().code,
-        "peerInvalid"
-    );
 }
 
 #[test]

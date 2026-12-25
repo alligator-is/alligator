@@ -1,7 +1,6 @@
 /**
  * Confirmation and counter-invitation (PLANUNG step 4c.5, EL14, EL15, IC1–IC8): `onInvite`,
- * `admin.invites.pending` and `.confirm`, timeout, the same comparison number on both sides,
- * `back` with the bit mutual.
+ * `admin.invites.pending` and `.confirm`, timeout, `back` with the bit mutual.
  */
 import assert from "node:assert/strict";
 import { existsSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
@@ -16,7 +15,7 @@ import { toHex } from "./bytes.ts";
 import type { Value } from "./cbor.ts";
 import { loadNodeConfig } from "./config.ts";
 import { createIdentity, type Profile } from "./identity.ts";
-import { INVITE_MUTUAL, inviteId, inviteSas, inviteSasText, parseInvite } from "./invite.ts";
+import { INVITE_MUTUAL, inviteId, parseInvite } from "./invite.ts";
 import { adminInviteMethods, createInvite, createInviteHook, INVITE_DIR, INVITE_REFUSED, type InvitePending, issueInviteToken, loadInviteRecords } from "./invites.ts";
 import { serveNode } from "./limits.ts";
 import { METHOD } from "./manifest.ts";
@@ -66,7 +65,7 @@ const outcome = (p: Promise<unknown>) =>
 		(e) => fail(e),
 	);
 
-test("confirmation by onInvite: both sides show the same number, no gives 403 (EL14)", async (t) => {
+test("confirmation by onInvite: A sees peer and groups, no gives 403 (EL14)", async (t) => {
 	const aDir = nodeDir(t, 1);
 	const bDir = nodeDir(t, 2);
 	const seen: InvitePending[] = [];
@@ -82,11 +81,8 @@ test("confirmation by onInvite: both sides show the same number, no gives 403 (E
 	t.after(() => void b.close());
 
 	const text = invite(aDir, a.peerId, a.addresses[0]!, { confirm: true, label: "ja" });
-	const inv = parseInvite(text);
 	const r = await acceptInvite(b, text);
 	assert.equal(seen.length, 1);
-	assert.equal(seen[0]!.sas, r.sas, "the same comparison number at A and B");
-	assert.equal(r.sas, inviteSas(inv.code, a.peerId, b.peerId));
 	assert.deepEqual(seen[0]!.peer, b.peerId);
 	assert.deepEqual(seen[0]!.groups, ["visitors"]);
 	assert.equal(await invokeName(r.conn, "echo", ["hi"]), "hi");
@@ -143,7 +139,7 @@ test("admin.invites.pending and .confirm, timeout without an answer (EL14, EL21)
 	const peerD = createIdentity(seed(4), "classic").peerId;
 	assert.equal(items[0]!.id, inviteId(ok.code));
 	assert.deepEqual(items[0]!.peer, peerD);
-	assert.equal(items[0]!.sas, inviteSasText(inviteSas(ok.code, n.identity.peerId, peerD)));
+	assert.deepEqual(Object.keys(items[0]!).sort(), ["groups", "id", "label", "peer", "since"]);
 	assert.equal(await call("admin.invites.confirm", [inviteId(ok.code), createIdentity(seed(5), "classic").peerId, true]), `${CODE.notFound} no waiting redemption`);
 	assert.equal(await call("admin.invites.confirm", ["zz", peerD, true]), `${CODE.badRequest} id must be 16 lowercase hex characters`);
 	assert.equal(await call("admin.invites.confirm", [inviteId(ok.code), peerD, true]), "ok");

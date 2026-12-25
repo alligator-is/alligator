@@ -490,13 +490,11 @@ export const EXAMPLES: Example[] = [
 		slug: "invitations",
 		needs: ["cli"],
 		group: "more",
-		terms: { intro: ["invitation"], "step-1": ["group", "service", "root"], "step-5": ["appKey"], "step-8": ["relay"] },
+		terms: { intro: ["invitation"], "step-1": ["group", "service", "root"], "step-4": ["appKey"], "step-6": ["relay"] },
 		sketch: [
 			[0, 1, "invite create"],
 			[0, 2, "ali1…"],
 			[2, 1, "node init --invite"],
-			[0, 2, "178 482", "both"],
-			[0, 1, "y"],
 			[1, 2, "DONE token"],
 			[2, 1, 'CALL greeter.hello ["Anna"]'],
 			[1, 2, 'DONE "Hello, Anna!"'],
@@ -516,7 +514,7 @@ export const EXAMPLES: Example[] = [
 				code: [
 					{
 						terminal: 2,
-						text: lines("cd my-stack", "alligator node connect networks/dev/greeter", "alligator invite create --group users --confirm --net --label laptop"),
+						text: lines("cd my-stack", "alligator node connect networks/dev/greeter", "alligator invite create --group users --net --label laptop"),
 					},
 				],
 				output: lines(
@@ -525,29 +523,17 @@ export const EXAMPLES: Example[] = [
 					"ali1…",
 					"alligator://invite/ali1…",
 					"invitation 8dc2…, redeemable until …; the code is only in this text, it cannot be fetched again",
+					"Pass it on as a QR code from the screen (--qr) or over a messenger with end-to-end encryption, …",
 				),
-			},
-			{
-				code: [{ terminal: 2, text: "alligator invite confirm" }],
-				output: "Waiting for redemptions that need a confirmation; stop with Ctrl+C or end of input",
 			},
 			{
 				code: [{ terminal: 3, text: "alligator node init --invite ali1… --dir laptop" }],
 				output: lines(
 					"node created in …/laptop (never check in node.seed and app.key)",
 					"…",
-					"The inviting node confirms each redemption: comparison number 178 482, it must be the same there (at most 2 minutes)",
 					"invitation accepted; the token is in held/",
 					"from            <peer-id>",
 					"groups          users",
-					"comparison      178 482",
-				),
-			},
-			{
-				output: lines(
-					"peer <laptop-peer-id> wants to redeem the invitation “laptop”: groups users, comparison number 178 482 (must be the same at the peer)",
-					"Accept? [y/n] y",
-					"8dc2…: <laptop-peer-id> accepted",
 				),
 			},
 			{
@@ -590,8 +576,8 @@ export const EXAMPLES: Example[] = [
 				code: [{ terminal: 2, text: "alligator invite ls" }],
 				output: lines(
 					"…",
-					"8dc2…  groups=users left=0 until=… valid=90d flags=confirm anywhere=no label=laptop",
-					"  redeemed by <laptop-peer-id> at …, token until …, comparison number 178 482",
+					"8dc2…  groups=users left=0 until=… valid=90d flags=- anywhere=no label=laptop",
+					"  redeemed by <laptop-peer-id> at …, token until …",
 					"2 entries",
 				),
 			},

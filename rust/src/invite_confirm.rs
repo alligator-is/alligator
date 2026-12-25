@@ -5,7 +5,6 @@ use crate::admin::{Feed, Unwatch, follow, push as feed_push};
 use crate::audit::now_ms;
 use crate::cbor::Value;
 use crate::identity::PeerId;
-use crate::invite::invite_sas_text;
 use crate::invite_create::t;
 use crate::invite_records::{is_invite_id, text_or_null};
 use crate::invites::{bad, hex};
@@ -29,7 +28,6 @@ pub struct InvitePending {
     pub peer: PeerId,
     pub label: Option<String>,
     pub groups: Vec<String>,
-    pub sas: u32,
     /// Time in ms.
     pub since: i64,
 }
@@ -45,7 +43,6 @@ pub fn invite_pending_value(p: &InvitePending, end: Option<i64>) -> Value {
             t("groups"),
             Value::Array(p.groups.iter().map(|g| t(g)).collect()),
         ),
-        (t("sas"), t(&invite_sas_text(p.sas))),
         (t("since"), Value::Int(i128::from(p.since))),
     ];
     if let Some(e) = end {

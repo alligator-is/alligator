@@ -38,15 +38,6 @@ type ivFit struct {
 	Text       string   `json:"text"`
 }
 
-type ivSAS struct {
-	Name  string `json:"name"`
-	Code  string `json:"code"`
-	PeerA string `json:"peer_a"`
-	PeerB string `json:"peer_b"`
-	SAS   uint32 `json:"sas"`
-	Text  string `json:"text"`
-}
-
 type ivToken struct {
 	Token string `json:"token"`
 	Seal  string `json:"seal,omitempty"`
@@ -55,7 +46,6 @@ type ivToken struct {
 type ivRedemption struct {
 	Peer   string    `json:"peer"`
 	Time   uint64    `json:"time"`
-	SAS    uint64    `json:"sas"`
 	Until  uint64    `json:"until"`
 	Tokens []ivToken `json:"tokens"`
 }
@@ -77,6 +67,13 @@ type ivRecord struct {
 	Record   string         `json:"record"`
 }
 
+// ivOldRecord: a record with a number in the field that is no longer used.
+type ivOldRecord struct {
+	Name   string `json:"name"`
+	Old    string `json:"old"`
+	Record string `json:"record"`
+}
+
 type ivBadRecord struct {
 	Name   string `json:"name"`
 	Record string `json:"record"`
@@ -89,22 +86,22 @@ type inviteFile struct {
 	Fit     []ivFit     `json:"fit"`
 	Aliases []tkAlias   `json:"aliases"`
 	Invalid []tkInvalid `json:"invalid"`
-	SAS     []ivSAS     `json:"sas"`
 	// Records in invites/<id> at the inviting node (PLANUNG IA2, step 4c.3).
 	Records        []ivRecord    `json:"records"`
+	OldRecords     []ivOldRecord `json:"old_records"`
 	InvalidRecords []ivBadRecord `json:"invalid_records"`
 }
 
 func inviteVectors() inviteFile {
 	f := inviteFile{Comment: []string{
-		"Alligator v2, invite (PLANUNG 68, EL5-EL8, EL14). Generated with go/cmd/vectors.",
+		"Alligator v2, invite (PLANUNG 68, EL5-EL8). Generated with go/cmd/vectors.",
 		"valid: peer_id (from seed and profile), addrs (multiaddr text), code (hex), expires, flags and net yield exactly text; reading text returns the same fields; code_hash = BLAKE2s-256(key = code, \"alligator/2 invite\"), id = its first 8 bytes in hex.",
 		"too_long: reading text returns the fields, but creating it MUST fail: more than 300 characters.",
 		"fit: of the candidates in their order, the invite takes those that keep it within 300 characters (addrs) and yields text.",
 		"aliases: text (also a link) MUST be accepted and yield the same invite as is.",
 		"invalid MUST be rejected; name is only a hint.",
-		"sas: comparison number of code, inviting peer A and redeeming peer B; text with six digits in two groups.",
-		"records: record of an invitation in invites/<id> (PLANUNG IA2): the fields yield exactly record (CBOR hex) and reading record returns the fields; id = first 8 bytes of code_hash in hex (the file name). Tokens in records are not checked when reading.",
+		"records: record of an invitation in invites/<id> (PLANUNG IA2): the fields yield exactly record (CBOR hex) and reading record returns the fields; id = first 8 bytes of code_hash in hex (the file name). Tokens in records are not checked when reading. The third field of a redemption is no longer used and always written as 0.",
+		"old_records: reading old (older nodes wrote a number into the unused field) MUST yield the same record as reading record; writing it back yields record.",
 		"invalid_records MUST be rejected when reading; name is only a hint.",
 	}}
 	b32 := base32.StdEncoding.WithPadding(base32.NoPadding)
@@ -312,18 +309,6 @@ func inviteVectors() inviteFile {
 		}
 	}
 
-	sas := func(name string, a, b alligator.PeerID) {
-		n := alligator.InviteSAS(code, a, b)
-		f.SAS = append(f.SAS, ivSAS{name, h(code), h([]byte(a)), h([]byte(b)), n, alligator.InviteSASText(n)})
-	}
-	sas("classic", c1.PeerID, c9.PeerID)
-	sas("classic, roles swapped", c9.PeerID, c1.PeerID)
-	sas("pq", q1.PeerID, q9.PeerID)
-	other := append([]byte{}, code...)
-	other[15] ^= 1
-	n := alligator.InviteSAS(other, c1.PeerID, c9.PeerID)
-	f.SAS = append(f.SAS, ivSAS{"classic, other code", h(other), h([]byte(c1.PeerID)), h([]byte(c9.PeerID)), n, alligator.InviteSASText(n)})
-
 	// Records (step 4c.3)
 	str := func(s string) *string { return &s }
 	record := func(name string, r alligator.InviteRecord) {
@@ -339,7 +324,7 @@ func inviteVectors() inviteFile {
 		v := ivRecord{Name: name, ID: r.ID(), CodeHash: h(r.CodeHash), Groups: r.Groups, Uses: r.Uses, Expires: r.Expires, ValidS: r.ValidS,
 			Flags: r.Flags, Anywhere: r.Anywhere, Created: r.Created, Label: r.Label, Net: r.Net, Redeemed: []ivRedemption{}, Record: h(b)}
 		for _, x := range r.Redeemed {
-			rd := ivRedemption{Peer: h(x.Peer), Time: x.Time, SAS: x.SAS, Until: x.Until, Tokens: []ivToken{}}
+			rd := ivRedemption{Peer: h(x.Peer), Time: x.Time, Until: x.Until, Tokens: []ivToken{}}
 			for _, t := range x.Tokens {
 				rd.Tokens = append(rd.Tokens, ivToken{Token: h(t.Token), Seal: h(t.Seal)})
 			}
@@ -356,10 +341,26 @@ func inviteVectors() inviteFile {
 	full.Uses, full.Flags, full.Anywhere = 98, alligator.InviteConfirm|alligator.InviteMutual|alligator.InviteDevice|8, true
 	full.Label, full.Net = str("Anna, phone 📱"), str("my-network")
 	full.Redeemed = []alligator.InviteRedemption{
-		{Peer: []byte(c9.PeerID), Time: 1_800_000_100, SAS: 12_345, Until: 1_807_776_100, Tokens: []alligator.TokenBundle{{Token: []byte{1, 2, 3}}}},
-		{Peer: []byte(q9.PeerID), Time: 1_800_000_200, SAS: 999_999, Until: 1_807_776_200, Tokens: []alligator.TokenBundle{{Token: []byte{4, 5}, Seal: []byte{6}}, {Token: []byte{7}}}},
+		{Peer: []byte(c9.PeerID), Time: 1_800_000_100, Until: 1_807_776_100, Tokens: []alligator.TokenBundle{{Token: []byte{1, 2, 3}}}},
+		{Peer: []byte(q9.PeerID), Time: 1_800_000_200, Until: 1_807_776_200, Tokens: []alligator.TokenBundle{{Token: []byte{4, 5}, Seal: []byte{6}}, {Token: []byte{7}}}},
 	}
 	record("all fields, two redemptions", full)
+
+	// the same record as older nodes wrote it: a number in the third field of each redemption
+	now, err := alligator.EncodeInviteRecord(full)
+	must(err)
+	v, err := alligator.DecodeValue(now)
+	must(err)
+	for i, n := range []uint64{12_345, 999_999} {
+		v.([]any)[10].([]any)[i].([]any)[2] = n
+	}
+	old := enc(v)
+	back, err := alligator.DecodeInviteRecord(old)
+	must(err)
+	if again, err := alligator.EncodeInviteRecord(back); err != nil || !bytes.Equal(again, now) || bytes.Equal(old, now) {
+		panic("older record is not written back with 0")
+	}
+	f.OldRecords = append(f.OldRecords, ivOldRecord{"all fields, two redemptions", h(old), h(now)})
 
 	bad := func(name string, v any) {
 		b := enc(v)
@@ -388,7 +389,7 @@ func inviteVectors() inviteFile {
 	for _, x := range []struct {
 		name string
 		i    int
-	}{{"time", 1}, {"sas", 2}, {"until", 3}} {
+	}{{"time", 1}, {"the unused field", 2}, {"until", 3}} {
 		r := []any{[]byte(c9.PeerID), uint64(1), uint64(2), uint64(3), []any{}}
 		r[x.i] = negZero
 		bad("redemption with "+x.name+" as float -0.0", with(10, []any{r}))

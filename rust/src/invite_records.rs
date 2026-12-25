@@ -9,13 +9,12 @@ use std::path::Path;
 // ---------------------------------------------------------------------------
 // Records (EL5, EL18)
 
-/// One redemption (filled from step 4c.4): peer ID of B, time and expiry of its tokens,
-/// comparison number (EL14) and the tokens issued for it.
+/// One redemption (filled from step 4c.4): peer ID of B, time and expiry of its tokens
+/// and the tokens issued for it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct InviteRedemption {
     pub peer: Vec<u8>,
     pub time: u64,
-    pub sas: u64,
     pub until: u64,
     /// `(token, seal)` as in `tokens/`.
     pub tokens: Vec<(Vec<u8>, Option<Vec<u8>>)>,
@@ -55,7 +54,8 @@ pub(crate) fn text_or_null(s: &Option<String>) -> Value {
 }
 
 /// CBOR `[code-hash, groups, uses, expires, valid-s, flags, anywhere, created, label / null,
-/// net / null, [* [peer, time, sas, until, [* [token, ? seal]]]]]`.
+/// net / null, [* [peer, time, 0, until, [* [token, ? seal]]]]]`. The 0 keeps the place of a
+/// field that is no longer used.
 pub fn encode_invite_record(r: &InviteRecord) -> Vec<u8> {
     let red = r
         .redeemed
@@ -75,7 +75,7 @@ pub fn encode_invite_record(r: &InviteRecord) -> Vec<u8> {
             Value::Array(vec![
                 Value::Bytes(x.peer.clone()),
                 int(x.time),
-                int(x.sas),
+                int(0),
                 int(x.until),
                 Value::Array(toks),
             ])
@@ -156,6 +156,8 @@ pub fn decode_invite_record(b: &[u8]) -> Option<InviteRecord> {
                 return None;
             };
             parse_peer_id(peer).ok()?;
+            // unused; older records hold any number there
+            uint(&e[2])?;
             let Value::Array(toks) = &e[4] else {
                 return None;
             };
@@ -175,7 +177,6 @@ pub fn decode_invite_record(b: &[u8]) -> Option<InviteRecord> {
             Some(InviteRedemption {
                 peer: peer.clone(),
                 time: uint(&e[1])?,
-                sas: uint(&e[2])?,
                 until: uint(&e[3])?,
                 tokens,
             })

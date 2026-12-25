@@ -1,4 +1,4 @@
-//! Invite (PLANUNG 68, EL5–EL8, EL14): `"ali1" ‖ base32(CBOR [[peer-id, [* multiaddr]],
+//! Invite (PLANUNG 68, EL5–EL8): `"ali1" ‖ base32(CBOR [[peer-id, [* multiaddr]],
 //! code, expires, flags, ? net])` for QR codes and links. A ticket without static-ek plus a
 //! one-time code, an expiry and flags. Same behaviour as go/invite.go and js/src/invite.ts
 //! (vectors/invite.json).
@@ -212,18 +212,12 @@ pub fn parse_invite(s: &str) -> Result<Invite, InviteError> {
     })
 }
 
-fn keyed(code: &[u8], parts: &[&[u8]]) -> [u8; 32] {
-    let mut m = <Blake2sMac<U32> as KeyInit>::new_from_slice(code).expect("code 1–32 bytes");
-    for p in parts {
-        m.update(p);
-    }
-    m.finalize().into_bytes().into()
-}
-
 /// The only form of the code the inviting node keeps (EL5):
 /// BLAKE2s-256(key = code, "alligator/2 invite").
 pub fn invite_code_hash(code: &[u8]) -> [u8; 32] {
-    keyed(code, &[b"alligator/2 invite"])
+    let mut m = <Blake2sMac<U32> as KeyInit>::new_from_slice(code).expect("code 1–32 bytes");
+    m.update(b"alligator/2 invite");
+    m.finalize().into_bytes().into()
 }
 
 /// Names an invite in lists and the audit log: the first 8 bytes of the code hash as 16 hex
@@ -233,17 +227,4 @@ pub fn invite_id(code: &[u8]) -> String {
         .iter()
         .map(|b| format!("{b:02x}"))
         .collect()
-}
-
-/// Comparison number both sides show (EL14): uint32be(BLAKE2s-256(key = code,
-/// "alligator/2 invite sas" ‖ peer-id-A ‖ peer-id-B)[0..4]) mod 1 000 000, A the inviting
-/// and B the redeeming node.
-pub fn invite_sas(code: &[u8], a: &PeerId, b: &PeerId) -> u32 {
-    let h = keyed(code, &[b"alligator/2 invite sas", &a.0, &b.0]);
-    u32::from_be_bytes([h[0], h[1], h[2], h[3]]) % 1_000_000
-}
-
-/// Shows the comparison number as six digits in two groups ("012 345").
-pub fn invite_sas_text(n: u32) -> String {
-    format!("{:03} {:03}", n / 1000, n % 1000)
 }

@@ -126,7 +126,7 @@ func InviteInfo(r InviteRecord) map[string]any {
 	}
 	red := []any{}
 	for _, x := range r.Redeemed {
-		red = append(red, map[string]any{"peer": x.Peer, "time": x.Time, "until": x.Until, "sas": InviteSASText(uint32(x.SAS))})
+		red = append(red, map[string]any{"peer": x.Peer, "time": x.Time, "until": x.Until})
 	}
 	return map[string]any{"id": r.ID(), "groups": groups, "uses": r.Uses, "expires": r.Expires, "valid-s": r.ValidS, "flags": r.Flags,
 		"anywhere": r.Anywhere, "label": textOrNil(r.Label), "created": r.Created, "redeemed": red}

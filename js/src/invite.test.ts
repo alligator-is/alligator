@@ -4,7 +4,7 @@ import { test } from "node:test";
 import { fromHex, toHex } from "./bytes.ts";
 import { isAlligatorError } from "./errors.ts";
 import { createIdentity, peerIdText, type Profile } from "./identity.ts";
-import { fitInvite, INVITE_CONFIRM, INVITE_MUTUAL, inviteCodeHash, inviteId, inviteSas, inviteSasText, inviteText, parseInvite, type Invite } from "./invite.ts";
+import { fitInvite, INVITE_CONFIRM, INVITE_MUTUAL, inviteCodeHash, inviteId, inviteText, parseInvite, type Invite } from "./invite.ts";
 import { parseMultiaddr } from "./multiaddr.ts";
 import { tokenPrecheck } from "./biscuit.ts";
 import { decodeValue, type Value } from "./cbor.ts";
@@ -19,7 +19,6 @@ type Vectors = {
 	fit: Array<Vec & { candidates: string[] }>;
 	aliases: Array<{ name: string; text: string; is: string }>;
 	invalid: Array<{ name: string; text: string }>;
-	sas: Array<{ name: string; code: string; peer_a: string; peer_b: string; sas: number; text: string }>;
 };
 const v = JSON.parse(readFileSync(new URL("../../spec/vectors/invite.json", import.meta.url), "utf8")) as Vectors;
 
@@ -53,15 +52,6 @@ test("invite: vectors (create, read, too long, fit, aliases, invalid ones)", () 
 	for (const x of v.invalid) assert.throws(() => parseInvite(x.text), (e) => isAlligatorError(e, "invite"), x.name);
 });
 
-test("invite: comparison number (EL14)", () => {
-	for (const x of v.sas) {
-		const n = inviteSas(fromHex(x.code), fromHex(x.peer_a), fromHex(x.peer_b));
-		assert.equal(n, x.sas, x.name);
-		assert.equal(inviteSasText(n), x.text, x.name);
-	}
-	assert.equal(inviteSasText(7), "000 007");
-});
-
 test("invite: unknown flag bits are kept and ignored (EL6)", () => {
 	const id = createIdentity(new Uint8Array(32).fill(1), "classic");
 	const inv: Invite = { peerId: id.peerId, addrs: [], code: new Uint8Array(16), expires: 1, flags: 0x80 | INVITE_MUTUAL };
@@ -87,13 +77,13 @@ type RecVec = {
 	created: number;
 	label: string | null;
 	net: string | null;
-	redeemed: Array<{ peer: string; time: number; sas: number; until: number; tokens: Array<{ token: string; seal?: string }> }>;
+	redeemed: Array<{ peer: string; time: number; until: number; tokens: Array<{ token: string; seal?: string }> }>;
 	record: string;
 };
-const rv = v as unknown as { records: RecVec[]; invalid_records: Array<{ name: string; record: string }> };
+const rv = v as unknown as { records: RecVec[]; old_records: Array<{ name: string; old: string; record: string }>; invalid_records: Array<{ name: string; record: string }> };
 
 test("vectors: records in invites/<id>", () => {
-	assert.ok(rv.records.length > 0 && rv.invalid_records.length > 0);
+	assert.ok(rv.records.length > 0 && rv.old_records.length > 0 && rv.invalid_records.length > 0);
 	for (const x of rv.records) {
 		const r: InviteRecord = {
 			codeHash: fromHex(x.code_hash),
@@ -106,11 +96,17 @@ test("vectors: records in invites/<id>", () => {
 			created: x.created,
 			label: x.label,
 			net: x.net,
-			redeemed: x.redeemed.map((d) => ({ peer: fromHex(d.peer), time: d.time, sas: d.sas, until: d.until, tokens: d.tokens.map((t) => (t.seal ? { token: fromHex(t.token), seal: fromHex(t.seal) } : { token: fromHex(t.token) })) })),
+			redeemed: x.redeemed.map((d) => ({ peer: fromHex(d.peer), time: d.time, until: d.until, tokens: d.tokens.map((t) => (t.seal ? { token: fromHex(t.token), seal: fromHex(t.seal) } : { token: fromHex(t.token) })) })),
 		};
 		assert.equal(toHex(encodeInviteRecord(r)), x.record, x.name);
 		assert.equal(inviteRecordId(r), x.id, x.name);
 		assert.deepEqual(decodeInviteRecord(fromHex(x.record)), r, x.name);
+	}
+	for (const x of rv.old_records) {
+		assert.notEqual(x.old, x.record, x.name);
+		const r = decodeInviteRecord(fromHex(x.old));
+		assert.deepEqual(r, decodeInviteRecord(fromHex(x.record)), x.name);
+		assert.equal(toHex(encodeInviteRecord(r)), x.record, x.name);
 	}
 	for (const x of rv.invalid_records) assert.throws(() => decodeInviteRecord(fromHex(x.record)), x.name);
 });

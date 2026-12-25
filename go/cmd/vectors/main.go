@@ -309,7 +309,7 @@ func main() {
 	ivout, err := json.MarshalIndent(ivf, "", "  ")
 	must(err)
 	must(os.WriteFile(filepath.Join(dir, "invite.json"), append(ivout, '\n'), 0o644))
-	fmt.Println("vectors/invite.json:", len(ivf.Valid), "valid,", len(ivf.TooLong), "too long,", len(ivf.Fit), "fit,", len(ivf.Aliases), "aliases,", len(ivf.Invalid), "invalid,", len(ivf.SAS), "sas")
+	fmt.Println("vectors/invite.json:", len(ivf.Valid), "valid,", len(ivf.TooLong), "too long,", len(ivf.Fit), "fit,", len(ivf.Aliases), "aliases,", len(ivf.Invalid), "invalid,", len(ivf.Records), "records,", len(ivf.OldRecords), "old records")
 
 	maf := multiaddrVectors(f.Identities[1].Classic.Text)
 	maout, err := json.MarshalIndent(maf, "", "  ")

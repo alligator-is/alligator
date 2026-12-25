@@ -22,8 +22,7 @@ use alligator::identity::{
     PeerId, Profile, parse_peer_id, parse_peer_id_text, peer_id_profile, peer_id_text,
 };
 use alligator::invite::{
-    INVITE_CONFIRM, INVITE_DEVICE, INVITE_LINK_PREFIX, INVITE_MUTUAL, Invite, invite_sas,
-    invite_sas_text, parse_invite,
+    INVITE_CONFIRM, INVITE_DEVICE, INVITE_LINK_PREFIX, INVITE_MUTUAL, Invite, parse_invite,
 };
 use alligator::invites::{InviteDial, accept_invite_with};
 use alligator::issue::{inspect_token, token_expiry};
@@ -249,6 +248,7 @@ fn create(a: &Args, io: &mut Io) -> R<()> {
     }
     let tgt = invite_target(a, io, a.positional.first())?;
     let qr = flag(a, "qr");
+    let device = flag(a, "device");
     with_target(tgt, a, io, async |c, _, io| {
         let r = call(c, "admin.invites.create", vec![Value::Map(m)]).await?;
         let text = text_of(get(&r, "text"));
@@ -263,7 +263,12 @@ fn create(a: &Args, io: &mut Io) -> R<()> {
                 "chars" => text.len()
             ),
         ));
-        // accepting dials only the addresses of the invitation (SPEC 2)
+        // the way of the invitation is its only protection (SPEC 2)
+        io.err(&msg(io.lang, "inviteHandOver", &p!()));
+        if device {
+            io.err(&msg(io.lang, "inviteHandOverDevice", &p!()));
+        }
+        // accepting dials only the addresses of the invitation (SPEC 2); a warning comes last
         let omitted = texts_of(get(&r, "omitted"));
         if let Ok(inv) = parse_invite(&text) {
             if let Some([what, means, help]) = omitted_parts(&inv, &omitted) {
@@ -329,8 +334,7 @@ fn ls(a: &Args, io: &mut Io) -> R<()> {
                         &p!(
                             "peer" => peer_text(&bytes_of(get(x, "peer"))),
                             "time" => iso_s(int_of(get(x, "time")) * 1000),
-                            "until" => iso_s(int_of(get(x, "until")) * 1000),
-                            "sas" => text_of(get(x, "sas"))
+                            "until" => iso_s(int_of(get(x, "until")) * 1000)
                         ),
                     ));
                 }
@@ -466,9 +470,9 @@ async fn read_line() -> Option<String> {
 
 // ---------------------------------------------------------------------------- confirm
 
-/// Waiting redemptions live (`admin.invites.pending`): each with label, peer, groups and the
-/// comparison number, answered with `j`/`n` (`admin.invites.confirm`). Ends with the input
-/// (Ctrl+D or Ctrl+Z) or Ctrl+C.
+/// Waiting redemptions live (`admin.invites.pending`): each with label, peer and groups,
+/// answered with `j`/`n` (`admin.invites.confirm`). Ends with the input (Ctrl+D or Ctrl+Z)
+/// or Ctrl+C.
 fn confirm(a: &Args, io: &mut Io) -> R<()> {
     if !a.positional.is_empty() {
         return Err(fail("usageInvite", p!()));
@@ -501,8 +505,7 @@ fn confirm(a: &Args, io: &mut Io) -> R<()> {
                     &p!(
                         "peer" => peer_text(&bytes_of(get(v, "peer"))),
                         "label" => if label.is_empty() { text_of(get(v, "id")) } else { label },
-                        "groups" => list_or_dash(&texts_of(get(v, "groups"))),
-                        "sas" => text_of(get(v, "sas"))
+                        "groups" => list_or_dash(&texts_of(get(v, "groups")))
                     ),
                 ));
                 io.flush();
@@ -627,7 +630,6 @@ struct Accepted {
     peer: Vec<u8>,
     root: Vec<u8>,
     token_ref: Vec<u8>,
-    sas: String,
     back: bool,
     device: bool,
     /// the token, if this process can see it (not with a target over the network)
@@ -657,8 +659,8 @@ fn precheck(inv: &Invite, profile: Profile, app_key: &str, now_ms: i64) -> R<()>
     Ok(())
 }
 
-/// With `confirm` a human at the inviting node compares the number while B waits: show it
-/// before (EL14).
+/// With `confirm` a human at the inviting node decides while B waits and sees its peer ID:
+/// show it before (EL14).
 fn announce(io: &mut Io, inv: &Invite, own: &PeerId) {
     io.err(&msg(
         io.lang,
@@ -666,8 +668,11 @@ fn announce(io: &mut Io, inv: &Invite, own: &PeerId) {
         &p!("peer" => peer_id_text(&inv.peer_id)),
     ));
     if inv.flags & INVITE_CONFIRM != 0 {
-        let sas = invite_sas_text(invite_sas(&inv.code, &inv.peer_id, own));
-        io.err(&msg(io.lang, "acceptWaitConfirm", &p!("sas" => sas)));
+        io.err(&msg(
+            io.lang,
+            "acceptWaitConfirm",
+            &p!("peer" => peer_id_text(own)),
+        ));
     }
     io.flush();
 }
@@ -693,7 +698,6 @@ fn show_accepted(io: &mut Io, r: &Accepted) {
                 until.map_or_else(|| msg(io.lang, "noExpiry", &p!()), |s| iso_s(s * 1000)),
             ));
         }
-        rows.push(("acceptSas", r.sas.clone()));
         rows.push(("acceptRef", to_hex(&r.token_ref)));
         rows
     };
@@ -750,7 +754,6 @@ async fn accept_admin(
         peer: bytes_of(get(&r, "peer")),
         root: bytes_of(get(&r, "root")),
         token_ref,
-        sas: text_of(get(&r, "sas")),
         back: bool_of(get(&r, "back")),
         device: bool_of(get(&r, "device")),
         bundle,
@@ -821,7 +824,6 @@ async fn accept_offline(
         peer: acc.peer.0.clone(),
         root: acc.root_id.clone(),
         token_ref: acc.token_ref.clone(),
-        sas: invite_sas_text(acc.sas),
         back: acc.back,
         device: acc.device,
         bundle: Some(acc.bundle.clone()),

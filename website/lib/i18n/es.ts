@@ -29,7 +29,7 @@ export const es: Dict = {
 			["Derechos", "Los tokens Biscuit con Datalog deciden quién puede llamar a qué: por método o prefijo, mediante grupos, por tiempo limitado, revocables."],
 			["Cifrado", "Noise IK de extremo a extremo. El perfil por defecto pq añade ML-KEM-768 contra los ordenadores cuánticos y sellos ML-DSA-65 en los tokens. Poco tráfico: un handshake clásico ocupa 222 bytes."],
 			["Encontrarse", "Registros de direcciones y tickets firmados, mDNS en la LAN, relays, hole punching, mapeo de puertos, IPv6 y WebSocket también desde el navegador."],
-			["Invitaciones", "Un enlace o código QR con un código de un solo uso; ambas partes comparan un número. Tus propios dispositivos quedan vinculados."],
+			["Invitaciones", "Un enlace o código QR con un código de un solo uso; no copias ningún archivo. Tus propios dispositivos quedan vinculados."],
 			["Balanceo de carga", "Las llamadas van al proveedor con menos carga que cumple lo que necesita la llamada, opcionalmente dentro de grupos y zonas."],
 			["Protección de datos", "Un registro de auditoría seudónimo con conservación breve, exportación y borrado por peer (RGPD, LPD suiza)."],
 		],
@@ -192,7 +192,7 @@ export const es: Dict = {
 		stepCount: "{n} pasos",
 		goal: "Al final tienes",
 		sketchTitle: "Quién habla con quién",
-		sketchText: "Lo que pasa en este tutorial, de arriba abajo. Las palabras en color y en mayúsculas son mensajes del protocolo: CALL llama a un método, NOTIFY también, pero sin respuesta, ITEM es una parte de un stream, DONE el resultado, ERROR un error con su código. Todo lo demás no es un mensaje del protocolo: archivos, textos y comandos que pasas, escribes o comparas, una página del servidor web o la propia conexión.",
+		sketchText: "Lo que pasa en este tutorial, de arriba abajo. Las palabras en color y en mayúsculas son mensajes del protocolo: CALL llama a un método, NOTIFY también, pero sin respuesta, ITEM es una parte de un stream, DONE el resultado, ERROR un error con su código. Todo lo demás no es un mensaje del protocolo: archivos, textos y comandos que pasas o escribes, una página del servidor web o la propia conexión.",
 		tipsTitle: "Bueno saberlo",
 		tips: [
 			"Cada bloque dice en qué terminal se ejecuta, y cada terminal tiene su color: el terminal 1 suele ejecutar el nodo, el terminal 2 habla con él. Los bloques «Salida» muestran lo que debería aparecer; no los escribes.",
@@ -465,20 +465,18 @@ export const es: Dict = {
 			},
 			invitations: {
 				title: "Invitaciones",
-				summary: "Dar derechos a otro dispositivo con una invitación en vez de copiar tokens, confirmarla con un número y revocarla.",
+				summary: "Dar derechos a otro dispositivo con una invitación en vez de copiar tokens, entregarla bien y revocarla.",
 				goal: "Un portátil que puede llamar a tu servicio sin que hayas copiado un archivo, una invitación que también funciona detrás de routers a través de un relay, y su revocación.",
 				sides: ["Tú (terminal 2)", "Servicio greeter", "Portátil (terminal 3)"],
 				notes: [
 					"invitación con un código de un solo uso",
 					"como texto, código QR o enlace",
 					"canjea la invitación",
-					"ambos muestran el mismo número",
-					"el número coincide",
 					"token para el grupo users",
 					"permitido por el grupo users",
 					"",
 				],
-				intro: "Una invitación (`ali1…`, también como código QR o enlace `alligator://invite/…`) contiene un código de un solo uso. El dispositivo que la canjea recibe los derechos de los grupos elegidos; con `--confirm` ambos lados muestran un número para comparar.",
+				intro: "Una invitación (`ali1…`, también como código QR o enlace `alligator://invite/…`) contiene un código de un solo uso. El dispositivo que la canjea recibe los derechos de los grupos elegidos.",
 				needs: ["El comando `alligator`.", "El proyecto `my-stack` de «Primeros pasos» con el servicio `greeter`, en cualquiera de los tres lenguajes."],
 				steps: [
 					{
@@ -488,20 +486,15 @@ export const es: Dict = {
 					{ title: "Arrancar el servicio", text: "`alligator run` compila el servicio y lo arranca una vez; `alligator dev` también vale." },
 					{
 						title: "Crear una invitación",
-						text: "En un segundo terminal. `node connect` recuerda el servicio, así que los siguientes comandos no necesitan `--node`. `--confirm` te deja revisar cada canje, `--net` pone la app key en la invitación. Se puede canjear una vez en 24 horas; el código solo está en este texto.",
+						text: "En un segundo terminal. `node connect` recuerda el servicio, así que los siguientes comandos no necesitan `--node`. `--net` pone la app key en la invitación. Se puede canjear una vez en 24 horas; el código solo está en este texto. Entrégala como código QR en la pantalla (`--qr`) o por una app de mensajería con cifrado de extremo a extremo, a un servidor por SSH, no por correo electrónico ni SMS: quien la lea por el camino puede canjearla, y quien la cambie pasa desapercibido. Si quieres admitir tú cada canje, añade `--confirm` y responde en `alligator invite confirm`.",
 					},
-					{ title: "Esperar el canje", text: "`invite confirm` muestra cada canje que espera tu respuesta." },
 					{
 						title: "Aceptarla en el otro dispositivo",
-						text: "En un tercer terminal, en la carpeta que contiene `my-stack`. En un segundo ordenador real funciona igual, en cuanto el servicio escuche en una dirección a la que ese ordenador llegue en vez de 127.0.0.1. `node init --invite` crea un nodo con la app key de la invitación y la canjea. Muestra un número de comparación. Sin `--listen`, este nodo solo llama a otros y no es accesible.",
-					},
-					{
-						title: "Comparar los números",
-						text: "El terminal 2 muestra el mismo número. Si coincide, responde `y`. El portátil tiene ahora en `laptop/held/` un token para el grupo `users`; los programas con este nodo lo usan cuando llaman al servicio.",
+						text: "En un tercer terminal, en la carpeta que contiene `my-stack`. En un segundo ordenador real funciona igual, en cuanto el servicio escuche en una dirección a la que ese ordenador llegue en vez de 127.0.0.1. `node init --invite` crea un nodo con la app key de la invitación y la canjea. Después, el portátil tiene en `laptop/held/` un token para el grupo `users`; los programas con este nodo lo usan cuando llaman al servicio. Sin `--listen`, este nodo solo llama a otros y no es accesible.",
 					},
 					{
 						title: "Tus propios dispositivos",
-						text: "Pulsa Ctrl+C en el terminal 2 para terminar `invite confirm`. `--device` invita a un dispositivo tuyo: ambos nodos intercambian sus roots de invitaciones y pueden llamar a los grupos del otro. Por eso este recibe una dirección con `--listen`.",
+						text: "`--device` invita a un dispositivo tuyo: ambos nodos intercambian sus roots de invitaciones y pueden llamar a los grupos del otro. Por eso este recibe una dirección con `--listen`. Entrega una invitación así con especial cuidado: el dispositivo puede hacer todo lo que pueden hacer tus otros dispositivos.",
 					},
 					{
 						title: "Detrás de un router: un relay",

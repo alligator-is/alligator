@@ -2,14 +2,15 @@
  * Invitations `ali1…` in the real app (PLANUNG 68.6, step 4c.8), with two nodes on this computer:
  *
  * 1. Node A (Rust, 127.0.0.1, without mDNS) created and started in the app.
- * 2. "Jemanden einladen" at A: invitations are off → switched on (group `chat`, with confirmation), A restarted.
- * 3. Invitation 1 with the app key: QR code and link.
+ * 2. "Jemanden einladen" at A: invitations are off → switched on (group `chat`), A restarted.
+ * 3. Invitation 1 with the app key: QR code, link and how to pass it on.
  * 4. "Einem Netz beitreten" with it: node B created (app key and profile from the invitation), started,
- *    connected; A asks with the comparison number, the same number shows at B; confirmed.
+ *    connected, accepted without a question.
  * 5. Invitation 2 (mutual): its link `alligator://invite/…` given to a second start of the app, which hands it
- *    to the running one; "Einladung annehmen" with B, confirmed with the number.
- * 6. Access → Invitations: both redeemed by device; the second revoked (a used-up one then is gone).
- * 7. Dialog "Eigenes Gerät hinzufügen" (picture only); nodes stopped, app closed.
+ *    to the running one; "Einladung annehmen" with B, again without a question.
+ * 6. Invitation 3 from the command with `--confirm`: A asks (label, peer, groups), admitted there.
+ * 7. Access → Invitations: redeemed by device; the second revoked (a used-up one then is gone).
+ * 8. Dialog "Eigenes Gerät hinzufügen" (picture only); nodes stopped, app closed.
  *
  *   node scripts/invite-check.ts                       (builds app and command first)
  *   node scripts/invite-check.ts --no-build
@@ -20,11 +21,11 @@
  * back what was registered before (on Windows).
  */
 import assert from "node:assert/strict"
-import { spawn } from "node:child_process"
+import { execFileSync, spawn } from "node:child_process"
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { act, APP, appReady, appRunning, build, freePorts, head, helpShot, page, q, restoreScheme, saveScheme, send, setLook, sleep, startApp, step, stepNo, stopApp, t, workspace } from "./app-driver.ts"
+import { act, APP, appReady, appRunning, build, exe, freePorts, head, helpShot, page, q, repo, restoreScheme, saveScheme, send, setLook, sleep, startApp, step, stepNo, stopApp, t, workspace } from "./app-driver.ts"
 
 const argv = process.argv.slice(2)
 const SHOTS = process.env.INVITE_SHOTS ?? ""
@@ -74,6 +75,8 @@ async function invite(o: { label: string, net?: boolean, mutual?: boolean }, pic
 	await sleep(800)
 	assert.ok(!await page<boolean>(`!!document.querySelector("[data-invite-noaddr]")`), "the invitation has an address")
 	const link = await copyLink()
+	const shown = await page<string>(`document.querySelector("[data-invite-way]").innerText`)
+	assert.ok(shown.includes(t("inv.shareWay")) && !shown.includes(t("inv.shareDevice")), `how to pass it on: ${shown}`)
 	assert.match(link, /^alligator:\/\/invite\/ali1[a-z0-9]+$/, `link: ${link.slice(0, 30)}`)
 	assert.ok(link.length < 340, `short enough for a QR code: ${link.length}`)
 	if (picture) await helpShot("pq", picture, `${dialog("data-invite-dialog")}`)
@@ -82,15 +85,30 @@ async function invite(o: { label: string, net?: boolean, mutual?: boolean }, pic
 	return link
 }
 
-/** The comparison number at both ends while a redemption waits: the same, then confirmed at A. */
-async function confirmBoth(): Promise<string> {
-	const atB = await page<string>(`A.until(() => document.querySelector("[data-invite-waiting] [data-sas]")?.dataset.sas, "number at B", 60000)`)
-	const atA = await page<string>(`A.until(() => document.querySelector("[data-invite-confirm] [data-sas]")?.dataset.sas, "question at A", 60000)`)
-	assert.match(atA, /^\d{3} \d{3}$/, `number: ${atA}`)
-	assert.equal(atA, atB, "the same number at both ends")
+/** The question at A while a redemption waits (`confirm`): label and group in it; admitted. */
+async function admit(label: string): Promise<void> {
+	const asked = await page<string>(`A.until(() => ${dialog("data-invite-confirm")}?.innerText, "question at A", 60000)`)
+	assert.ok(asked.includes(label) && asked.includes("chat"), `question: ${asked}`)
+	assert.ok(await page<boolean>(`!!document.querySelector("[data-invite-waiting]")`), "B waits")
 	await shot("bestaetigen")
 	await act(`A.click(${q(t("confirm.yes"))}, ${dialog("data-invite-confirm")})`, t("confirm.yesDone"))
-	return atA
+}
+
+/** Gives a link to a second start of the app: the running one shows "Einladung annehmen" with it. */
+async function openLink(link: string, base: string): Promise<void> {
+	const second = spawn(APP, [link], { stdio: "ignore", env: { ...process.env, WEBVIEW2_USER_DATA_FOLDER: join(base, "webview-second") } })
+	const code = await new Promise<number | null>((res) => second.once("exit", res))
+	assert.equal(code, 0, "the second start hands the link over and ends")
+	await page(`A.until(() => ${dialog("data-accept-dialog")}, "dialog accept from the link").then(() => true)`)
+	const text = await page<string>(`document.querySelector("[data-accept-dialog] textarea").value`)
+	assert.equal(text, link, "the link in the dialog")
+	await page(`A.until(() => document.querySelector("[data-accept-dialog] [data-invite-inspect]"), "invitation read").then(() => true)`)
+}
+
+/** The text of the dialog after accepting; closes nothing. */
+async function acceptedText(attr: string): Promise<string> {
+	await page(`A.until(() => document.querySelector("[${attr}] [data-invite-accepted]"), "accepted", 60000).then(() => true)`)
+	return page<string>(`document.querySelector("[${attr}] [data-invite-accepted]").innerText`)
 }
 
 /** Selects a node by its folder in "Nodes" (the invite and accept dialogs take the selected one). */
@@ -123,7 +141,7 @@ async function check(base: string): Promise<void> {
 		await selectNode("node-a")
 	})
 
-	await step("Jemanden einladen bei A: Einladungen aus → einschalten (Gruppe chat, mit Bestätigung), Knoten neu gestartet", async () => {
+	await step("Jemanden einladen bei A: Einladungen aus → einschalten (Gruppe chat), Knoten neu gestartet", async () => {
 		await workspace("workspace.access")
 		await page(`A.click(${q(t("inv.title"))})`)
 		await page(`A.until(() => ${dialog("data-invite-dialog")}?.querySelector("[data-invites-off]"), "invitations off").then(() => true)`)
@@ -132,14 +150,14 @@ async function check(base: string): Promise<void> {
 		await act(`A.click(${q(t("inv.enableRestart"))})`, t("inv.enabled"))
 		await page(`A.until(() => ${dialog("data-invite-dialog")}?.querySelector("input[type=checkbox]") && !document.querySelector("[data-invites-off]"), "form after the restart", 60000).then(() => true)`)
 		const config = JSON.parse(readFileSync(join(dirA, "node.json"), "utf8"))
-		assert.deepEqual(config.invite, { groups: ["chat"], confirm: true })
+		assert.deepEqual(config.invite, { groups: ["chat"] })
 		assert.deepEqual(config.announce, [`/ip4/127.0.0.1/tcp/${portA}`], "other keys kept")
 		await page(`A.click(${q(t("signing.cancel"))}, ${dialog("data-invite-dialog")})`)
 	})
 
 	const link1 = await step("Einladung 1 mit App-Key: QR-Code, Countdown, Link kopiert", () => invite({ label: "Bea", net: true }, "invite"))
 
-	await step("Einem Netz beitreten mit Einladung 1: Knoten B angelegt, gestartet, verbunden; Zahl bei A und B gleich, bestätigt", async () => {
+	await step("Einem Netz beitreten mit Einladung 1: Knoten B angelegt, gestartet, verbunden, ohne Rückfrage angenommen", async () => {
 		await workspace("workspace.network")
 		await page(`A.panel(${q(t("nodes.title"))})`)
 		if (!await page<boolean>(`!!document.querySelector("[data-connect-device]")`)) await page(`A.click(${q(t("nodes.connectDevice"))})`)
@@ -150,9 +168,7 @@ async function check(base: string): Promise<void> {
 		await page(`A.until(() => document.querySelector("[data-join-dialog] [data-invite-inspect]"), "invitation read").then(() => true)`)
 		await shot("beitreten")
 		await page(`A.click(${q(t("join.go"))}, ${dialog("data-join-dialog")})`)
-		await confirmBoth()
-		await page(`A.until(() => document.querySelector("[data-join-dialog] [data-invite-accepted]"), "accepted", 60000).then(() => true)`)
-		const done = await page<string>(`document.querySelector("[data-join-dialog] [data-invite-accepted]").innerText`)
+		const done = await acceptedText("data-join-dialog")
 		assert.ok(done.includes(t("accept.done")) && done.includes("chat"), `result: ${done}`)
 		const configB = JSON.parse(readFileSync(join(dirB, "node.json"), "utf8"))
 		assert.equal(configB.mdns, false, "B only on this computer")
@@ -167,26 +183,31 @@ async function check(base: string): Promise<void> {
 		writeFileSync(join(base, "link2.txt"), link)
 	})
 
-	await step("Link an einen zweiten Start der App: übergeben, B nimmt an, Zahl bestätigt, kein Gegen-Token", async () => {
+	await step("Link an einen zweiten Start der App: übergeben, B nimmt an, kein Gegen-Token", async () => {
 		const link = readFileSync(join(base, "link2.txt"), "utf8")
 		await selectNode("node-b")
-		const second = spawn(APP, [link], { stdio: "ignore", env: { ...process.env, WEBVIEW2_USER_DATA_FOLDER: join(base, "webview-second") } })
-		const code = await new Promise<number | null>((res) => second.once("exit", res))
-		assert.equal(code, 0, "the second start hands the link over and ends")
-		await page(`A.until(() => ${dialog("data-accept-dialog")}, "dialog accept from the link").then(() => true)`)
-		const text = await page<string>(`document.querySelector("[data-accept-dialog] textarea").value`)
-		assert.equal(text, link, "the link in the dialog")
-		await page(`A.until(() => document.querySelector("[data-accept-dialog] [data-invite-inspect]"), "invitation read").then(() => true)`)
+		await openLink(link, base)
 		const shown = await page<string>(`document.querySelector("[data-accept-dialog]").innerText`)
 		assert.ok(shown.includes(t("accept.backOff")), "B has no invitations: no rights back")
 		await helpShot("pq", "connect", dialog("data-accept-dialog"))
 		await shot("annehmen")
 		await page(`A.click(${q(t("accept.go"))}, ${dialog("data-accept-dialog")})`)
-		await confirmBoth()
-		await page(`A.until(() => document.querySelector("[data-accept-dialog] [data-invite-accepted]"), "accepted", 60000).then(() => true)`)
-		const done = await page<string>(`document.querySelector("[data-accept-dialog] [data-invite-accepted]").innerText`)
+		const done = await acceptedText("data-accept-dialog")
 		assert.ok(done.includes(t("accept.backNo")), `result: ${done}`)
 		await shot("angenommen")
+		await page(`A.click(${q(t("settings.close"))}, ${dialog("data-accept-dialog")})`)
+	})
+
+	await step("Einladung 3 vom Befehl mit --confirm: A fragt, zugelassen", async () => {
+		const out = execFileSync(join(repo, "target", "debug", `alligator${exe}`),
+			["--lang", "en", "invite", "create", "--node", join(dirA, "node.json"), "--group", "chat", "--confirm", "--label", "Frage"], { encoding: "utf8" })
+		const link = /alligator:\/\/invite\/ali1[a-z0-9]+/.exec(out)?.[0]
+		assert.ok(link, "link of the command")
+		await selectNode("node-b")
+		await openLink(link, base)
+		await page(`A.click(${q(t("accept.go"))}, ${dialog("data-accept-dialog")})`)
+		await admit("Frage")
+		await acceptedText("data-accept-dialog")
 		await page(`A.click(${q(t("settings.close"))}, ${dialog("data-accept-dialog")})`)
 	})
 

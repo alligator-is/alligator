@@ -4,7 +4,7 @@ use crate::admin::AdminState;
 use crate::cbor::Value;
 use crate::config::InviteConfig;
 use crate::identity::parse_peer_id;
-use crate::invite::{invite_sas_text, omitted_addrs};
+use crate::invite::omitted_addrs;
 use crate::invite_accept::{InviteDial, accept_invite_with};
 use crate::invite_confirm::{confirm_method, pending_method};
 use crate::invite_create::{
@@ -350,7 +350,6 @@ fn accept_method(n: Arc<NodeSetup>, id: u64, dial: Option<InviteDial>) -> Servic
                     (t("peer"), Value::Bytes(r.peer.0)),
                     (t("root"), Value::Bytes(r.root_id)),
                     (t("ref"), Value::Bytes(r.token_ref)),
-                    (t("sas"), t(&invite_sas_text(r.sas))),
                     (t("back"), Value::Bool(r.back)),
                     (t("device"), Value::Bool(r.device)),
                 ]))

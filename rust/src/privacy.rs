@@ -314,7 +314,7 @@ fn manager_of(x: &PrivacyCtx) -> Option<Arc<Manager>> {
 }
 
 /// Access request: `{peer-id, tokens: [* token-bundle], log: [* audit-entry], log-total,
-/// connections: [* peer-info], keys: [* bstr], invites: [* {id, label, time, until, sas}],
+/// connections: [* peer-info], keys: [* bstr], invites: [* {id, label, time, until}],
 /// devices: [? {root, lost}], reports: [* {to, about, kind}], from: [* {ref, peer, time,
 /// devices, lost}], config: [* {path, value}], records: [? {addresses, time, until}],
 /// attempts: [? {dial, punch, addresses}], revocations, ? dht: [? {address, seen}],

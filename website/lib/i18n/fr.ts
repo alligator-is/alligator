@@ -29,7 +29,7 @@ export const fr: Dict = {
 			["Droits", "Des jetons Biscuit avec Datalog décident qui peut appeler quoi : par méthode ou préfixe, via des groupes, pour une durée limitée, révocables."],
 			["Chiffrement", "Noise IK de bout en bout. Le profil par défaut pq ajoute ML-KEM-768 contre les ordinateurs quantiques et des sceaux ML-DSA-65 sur les jetons. Peu de trafic : une poignée de main classique prend 222 octets."],
 			["Se trouver", "Enregistrements d’adresses et tickets signés, mDNS dans le réseau local, relais, hole punching, redirection de ports, IPv6 et WebSocket, aussi depuis le navigateur."],
-			["Invitations", "Un lien ou un code QR avec un code à usage unique ; les deux côtés comparent un nombre. Vos propres appareils sont liés."],
+			["Invitations", "Un lien ou un code QR avec un code à usage unique ; vous ne copiez aucun fichier. Vos propres appareils sont liés."],
 			["Répartition de charge", "Les appels vont au fournisseur le moins chargé qui répond aux besoins de l’appel, au choix dans des groupes et des zones."],
 			["Protection des données", "Un journal d’audit pseudonyme à courte conservation, avec export et suppression par pair (RGPD, LPD suisse)."],
 		],
@@ -192,7 +192,7 @@ export const fr: Dict = {
 		stepCount: "{n} étapes",
 		goal: "À la fin, vous avez",
 		sketchTitle: "Qui parle à qui",
-		sketchText: "Ce qui se passe dans ce tutoriel, de haut en bas. Les mots en couleur et en majuscules sont des messages du protocole : CALL appelle une méthode, NOTIFY aussi mais sans réponse, ITEM est une partie d’un stream, DONE le résultat, ERROR une erreur avec son code. Tout le reste n’est pas un message du protocole : fichiers, textes et commandes que vous transmettez, tapez ou comparez, une page du serveur web ou la connexion elle-même.",
+		sketchText: "Ce qui se passe dans ce tutoriel, de haut en bas. Les mots en couleur et en majuscules sont des messages du protocole : CALL appelle une méthode, NOTIFY aussi mais sans réponse, ITEM est une partie d’un stream, DONE le résultat, ERROR une erreur avec son code. Tout le reste n’est pas un message du protocole : fichiers, textes et commandes que vous transmettez ou tapez, une page du serveur web ou la connexion elle-même.",
 		tipsTitle: "Bon à savoir",
 		tips: [
 			"Chaque bloc indique dans quel terminal il s’exécute, et chaque terminal a sa couleur : le terminal 1 exécute en général le nœud, le terminal 2 lui parle. Les blocs « Sortie » montrent ce qui devrait s’afficher ; vous ne les tapez pas.",
@@ -465,20 +465,18 @@ export const fr: Dict = {
 			},
 			invitations: {
 				title: "Invitations",
-				summary: "Donner des droits à un autre appareil par une invitation au lieu de copier des jetons, la confirmer par un nombre et la révoquer.",
+				summary: "Donner des droits à un autre appareil par une invitation au lieu de copier des jetons, bien la transmettre et la révoquer.",
 				goal: "Un portable qui peut appeler votre service sans que vous ayez copié de fichier, une invitation qui fonctionne aussi derrière des routeurs grâce à un relais, et sa révocation.",
 				sides: ["Vous (terminal 2)", "Service greeter", "Portable (terminal 3)"],
 				notes: [
 					"invitation avec un code à usage unique",
 					"en texte, code QR ou lien",
 					"utilise l’invitation",
-					"les deux affichent le même nombre",
-					"le nombre correspond",
 					"jeton pour le groupe users",
 					"autorisé par le groupe users",
 					"",
 				],
-				intro: "Une invitation (`ali1…`, aussi en QR code ou en lien `alligator://invite/…`) contient un code à usage unique. L’appareil qui l’utilise reçoit les droits des groupes choisis ; avec `--confirm`, les deux côtés affichent un nombre à comparer.",
+				intro: "Une invitation (`ali1…`, aussi en QR code ou en lien `alligator://invite/…`) contient un code à usage unique. L’appareil qui l’utilise reçoit les droits des groupes choisis.",
 				needs: ["La commande `alligator`.", "Le projet `my-stack` de « Premiers pas » avec le service `greeter`, dans l’un des trois langages."],
 				steps: [
 					{
@@ -488,20 +486,15 @@ export const fr: Dict = {
 					{ title: "Démarrer le service", text: "`alligator run` compile le service et le démarre une fois ; `alligator dev` convient aussi." },
 					{
 						title: "Créer une invitation",
-						text: "Dans un deuxième terminal. `node connect` retient le service, les commandes suivantes n’ont donc pas besoin de `--node`. `--confirm` vous laisse vérifier chaque utilisation, `--net` met la clé d’application dans l’invitation. Elle peut être utilisée une fois dans les 24 heures ; le code n’existe que dans ce texte.",
+						text: "Dans un deuxième terminal. `node connect` retient le service, les commandes suivantes n’ont donc pas besoin de `--node`. `--net` met la clé d’application dans l’invitation. Elle peut être utilisée une fois dans les 24 heures ; le code n’existe que dans ce texte. Transmettez-la en QR code à l’écran (`--qr`) ou par une messagerie chiffrée de bout en bout, à un serveur par SSH, pas par e-mail ni par SMS : quiconque la lit en chemin peut l’utiliser, et quiconque la remplace passe inaperçu. Pour admettre vous-même chaque utilisation, ajoutez `--confirm` et répondez dans `alligator invite confirm`.",
 					},
-					{ title: "Attendre l’utilisation", text: "`invite confirm` affiche chaque utilisation qui attend votre réponse." },
 					{
 						title: "L’accepter sur l’autre appareil",
-						text: "Dans un troisième terminal, dans le dossier au-dessus de `my-stack`. Sur un vrai deuxième ordinateur, c’est pareil, dès que le service écoute sur une adresse joignable par celui-ci au lieu de 127.0.0.1. `node init --invite` crée un nœud avec la clé d’application de l’invitation et l’utilise. Il affiche un nombre de comparaison. Sans `--listen`, ce nœud ne fait qu’appeler les autres et n’est pas joignable lui-même.",
-					},
-					{
-						title: "Comparer les nombres",
-						text: "Le terminal 2 affiche le même nombre. S’il correspond, répondez `y`. L’ordinateur portable détient maintenant un jeton pour le groupe `users` dans `laptop/held/` ; les programmes avec ce nœud l’utilisent quand ils appellent le service.",
+						text: "Dans un troisième terminal, dans le dossier au-dessus de `my-stack`. Sur un vrai deuxième ordinateur, c’est pareil, dès que le service écoute sur une adresse joignable par celui-ci au lieu de 127.0.0.1. `node init --invite` crée un nœud avec la clé d’application de l’invitation et l’utilise. L’ordinateur portable détient ensuite un jeton pour le groupe `users` dans `laptop/held/` ; les programmes avec ce nœud l’utilisent quand ils appellent le service. Sans `--listen`, ce nœud ne fait qu’appeler les autres et n’est pas joignable lui-même.",
 					},
 					{
 						title: "Vos propres appareils",
-						text: "Appuyez sur Ctrl+C dans le terminal 2 pour terminer `invite confirm`. `--device` invite un de vos appareils : les deux nœuds échangent leurs roots d’invitation et peuvent appeler les groupes l’un de l’autre. Celui-ci reçoit donc une adresse avec `--listen`.",
+						text: "`--device` invite un de vos appareils : les deux nœuds échangent leurs roots d’invitation et peuvent appeler les groupes l’un de l’autre. Celui-ci reçoit donc une adresse avec `--listen`. Transmettez une telle invitation avec un soin particulier : l’appareil peut faire tout ce que vos autres appareils peuvent faire.",
 					},
 					{
 						title: "Derrière un routeur : un relais",

@@ -521,7 +521,7 @@ fn privacy_export_schema() -> serde_json::Value {
         "log-total": u,
         "connections": list(json!({"t": "map"})),
         "keys": list(b.clone()),
-        "invites": row(json!({"id": s, "label": {"t": "union", "elems": [s, {"t": "null"}]}, "time": u, "until": u, "sas": s})),
+        "invites": row(json!({"id": s, "label": {"t": "union", "elems": [s, {"t": "null"}]}, "time": u, "until": u})),
         "devices": row(json!({"root": b, "lost": {"t": "bool"}})),
         "reports": row(json!({"to": b, "about": b, "kind": {"t": "enum", "enum": ["revoke", "lost", "gone"]}})),
         "from": row(json!({"ref": b, "peer": b, "time": u, "devices": list(b.clone()), "lost": list(b.clone())})),
@@ -647,7 +647,7 @@ pub fn admin_describe(name: &str) -> Option<Value> {
         "admin.invites.accept" => {
             json!({"desc": "redeem an invitation of another node; the token goes to held/",
             "args": tuple(vec![str_("invite-text"), json!({"t": "array", "items": {"t": "str"}, "max": crate::invites::MAX_INVITE_GROUPS, "opt": true, "desc": "back-groups"})]),
-            "result": {"t": "struct", "fields": {"peer": {"t": "bytes"}, "root": {"t": "bytes"}, "ref": {"t": "bytes"}, "sas": {"t": "str"}, "back": {"t": "bool"}, "device": {"t": "bool"}}}})
+            "result": {"t": "struct", "fields": {"peer": {"t": "bytes"}, "root": {"t": "bytes"}, "ref": {"t": "bytes"}, "back": {"t": "bool"}, "device": {"t": "bool"}}}})
         }
         "admin.invites.pending" => {
             json!({"desc": "redemptions waiting for confirmation; with live, new and ended ones follow",

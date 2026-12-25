@@ -17,7 +17,7 @@ export function createInviteService(invoke: Invoke | undefined, channel?: MakeCh
 	// once: links from the start and every later one
 	if (invoke && channel) void Promise.resolve(invoke("link_watch", { onLink: channel((l) => link.set(l)) })).catch(() => {})
 	return {
-		inspect: (text, own) => run<InviteInspect>("invite_inspect", { text, own: own ?? null }),
+		inspect: (text) => run<InviteInspect>("invite_inspect", { text }),
 		heldInfo: (node, ref) => run<HeldInfo>("held_info", { node, tokenRef: ref }),
 		link,
 		front() {

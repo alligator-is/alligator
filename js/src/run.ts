@@ -72,8 +72,8 @@ export type RunOptions = {
 	onHandlerError?: (method: string, error: unknown) => void;
 	/**
 	 * Decides a redemption of an invitation with `confirm` (PLANUNG EL14): show label, peer
-	 * and comparison number to a human; `true` confirms. `admin.invites.confirm` may decide
-	 * as well, the first decision counts; without one it is declined after 110 s.
+	 * and groups to a human; `true` confirms. `admin.invites.confirm` may decide as well,
+	 * the first decision counts; without one it is declined after 110 s.
 	 */
 	onInvite?: (p: InvitePending) => boolean | Promise<boolean>;
 	/** Check own results and items against `$describe` (SPEC 9.3); default on. */
@@ -250,9 +250,7 @@ export function renewInvites(n: RunningNode, nowMs?: number): Promise<number> {
  * Accepts an invitation (PLANUNG EL9, EL14–EL16): the node dials the inviting node like
  * `nodeDial`, redeems the code with `$invite` (with the bit mutual and `backGroups` with a
  * counter-token for A), checks the token and keeps it in `held/` with
- * `held/<token-ref>.root`. The returned connection is admitted at once (EL12); `sas` is the
- * comparison number to show while waiting and afterwards (compute it before with
- * `inviteSas`).
+ * `held/<token-ref>.root`. The returned connection is admitted at once (EL12).
  */
 export function acceptInvite(n: RunningNode, text: string, opts?: InviteAcceptOptions): Promise<InviteAccepted> {
 	return n.acceptInvite(text, opts);

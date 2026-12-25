@@ -34,7 +34,7 @@ async function service(t: TestContext): Promise<{ node: RunningNode; invitation:
 test("the app joins, calls the service and starts again without the invitation", async (t) => {
 	const s = await service(t)
 	const dir = await folder(t)
-	await joinNetwork(dir, s.invitation, (number) => assert.match(number, /^\d{3} \d{3}$/))
+	await joinNetwork(dir, s.invitation)
 	const first = await startApp(dir)
 	assert.equal(await callService(first, "my-app.show", "Hello"), true)
 	await first.node.close()
@@ -49,6 +49,6 @@ test("the app joins, calls the service and starts again without the invitation",
 
 test("an invitation counts once", async (t) => {
 	const s = await service(t)
-	await joinNetwork(await folder(t), s.invitation, () => {})
-	await assert.rejects(joinNetwork(await folder(t), s.invitation, () => {}), /refused/)
+	await joinNetwork(await folder(t), s.invitation)
+	await assert.rejects(joinNetwork(await folder(t), s.invitation), /refused/)
 })

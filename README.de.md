@@ -421,8 +421,8 @@ Phase 3b (Admin-API, Schritte in PLANUNG.md, Abschnitt 5b):
   prüft alle 9 Sprachpaare und das Relay über WebSocket.
 - Einladungen (Phase 4c, Format): `ali1…` ist ein Ticket mit Einmal-Code, Frist und
   Flags, höchstens 300 Zeichen (passt in einen QR-Code der Version 10), auch als Link
-  `alligator://invite/ali1…`. Lesen, Schreiben und die Vergleichszahl in TS, Go und Rust
-  mit gemeinsamen Testvektoren. SPEC 0.81.
+  `alligator://invite/ali1…`. Lesen und Schreiben in TS, Go und Rust mit gemeinsamen
+  Testvektoren. SPEC 0.81.
 - Roots mit Bereich (Phase 4c): Ein Eintrag in `roots` darf `{"id": …, "groups": […]}`
   sein. Tokens dieses Roots gewähren nur Gruppen aus dem Bereich, nie `right` oder
   `right_prefix` und nie `admin.*`. `admin.roots.add` nimmt die Gruppen als drittes
@@ -440,11 +440,10 @@ Phase 3b (Admin-API, Schritte in PLANUNG.md, Abschnitt 5b):
   `admin.invites.revoke` widerruft Einlösungen; Auskunft und Löschung zeigen bzw.
   entfernen sie. Getestet in allen 9 Sprachpaaren und beiden Profilen. SPEC 0.84.
 - Bestätigung und Gegeneinladung (Phase 4c): Eine Einladung mit `confirm` wartet bei A
-  bis zu 110 s auf ein Ja; beide Seiten zeigen dieselbe Vergleichszahl
-  (`admin.invites.pending` und `.confirm` oder der Hook `onInvite` / `OnInvite` /
-  `on_invite`), ein Nein oder keine Antwort gibt B `403`. Mit `mutual` schickt B ein
-  eigenes Token für A mit (`back`), A prüft und behält es und darf danach die Gruppen
-  bei B aufrufen. Getestet in allen 9 Sprachpaaren und beiden Profilen. SPEC 0.85.
+  bis zu 110 s auf ein Ja (`admin.invites.pending` und `.confirm` oder der Hook
+  `onInvite` / `OnInvite` / `on_invite`), ein Nein oder keine Antwort gibt B `403`. Mit
+  `mutual` schickt B ein eigenes Token für A mit (`back`), A prüft und behält es und darf
+  danach die Gruppen bei B aufrufen. Getestet in allen 9 Sprachpaaren und beiden Profilen. SPEC 0.85.
 - Erneuern (Phase 4c): `node.invite.renew` gibt B im letzten Drittel der Frist ein neues
   Token mit denselben Gruppen; ein Widerruf trifft altes und neues. B merkt sich in
   `held/<ref>.from`, bei wem es das Token bekam, und erneuert alle 10 Minuten von selbst,
@@ -817,3 +816,8 @@ Phase 3b (Admin-API, Schritte in PLANUNG.md, Abschnitt 5b):
 - Schritt LF, vierter Teil (2026-12-25): `alligator privacy report` macht aus `node.json` eine Übersicht: welche Daten über
   Personen ein Knoten speichert, wo, wie lange und wer sie bekommt, bei einem Projekt für alle Knoten. Grundlage für das
   Verzeichnis der Verarbeitungen (Art. 30 DSGVO, Art. 12 DSG); was nur der Betreiber weiß, steht als Lücke darin. SPEC 0.147.
+- Schritt VZ (2026-12-25): Einladungen haben keine Vergleichszahl mehr, auch nicht bei eigenen Geräten. Niemand hat sie wirklich
+  verglichen, und ein Knoten auf einem Server hat keinen Bildschirm dafür. Dafür sagen Befehl und App beim Erstellen, wie man eine
+  Einladung weitergibt: als QR-Code vom Bildschirm oder über einen Messenger mit Ende-zu-Ende-Verschlüsselung, an einen Server über
+  SSH. Mit `--confirm` oder `invite.confirm` fragt der einladende Knoten weiter nach und zeigt dabei die Peer-ID. Alte und neue
+  Knoten verstehen sich, alte Einladungen bleiben widerrufbar. SPEC 0.148.

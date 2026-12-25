@@ -20,9 +20,9 @@ It calls `my-service.hello` at the service that invited it, and offers `my-app.s
 
 3. From then on it starts without the invitation: `RUN`
 
-The invitation counts once and for 24 hours. Whoever has it can redeem it: give it only to the user.
-With `--confirm` the service waits until somebody there confirms the comparison number the app shows
-(`alligator invite confirm`).
+The invitation counts once and for 24 hours. Whoever has it can redeem it: give it only to the user,
+best over a messenger with end-to-end encryption. With `--confirm` the service waits until somebody
+there agrees (`alligator invite confirm`).
 
 ## The data folder
 

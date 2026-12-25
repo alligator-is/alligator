@@ -15,7 +15,7 @@ import { randomBytes } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { createInterface } from "node:readline";
-import { acceptInvite, closeRpc, connectHello, inviteSasText, invokeName, multiaddrText, nodeCall, nodeConnect, parseInvite, parseMultiaddr, parsePeerIdText, peerIdText, runNode, serveRpc, tokenRefsOf } from "alligator";
+import { acceptInvite, closeRpc, connectHello, invokeName, multiaddrText, nodeCall, nodeConnect, parseInvite, parseMultiaddr, parsePeerIdText, peerIdText, runNode, serveRpc, tokenRefsOf } from "alligator";
 
 const APP = "invite-chat";
 const dir = resolve(process.argv[2] ?? "me");
@@ -82,7 +82,7 @@ async function accept(text: string): Promise<void> {
 	const a = await acceptInvite(node, text, { backGroups: ["chat"] });
 	const peer = peerIdText(a.peer);
 	remember(peer, addrs.map(multiaddrText));
-	say(`${short(peer)} is a contact now (comparison number ${inviteSasText(a.sas)})`);
+	say(`${short(peer)} is a contact now`);
 	await send(peer, "accepted your invitation");
 }
 

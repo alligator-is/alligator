@@ -13,7 +13,7 @@ import { equalBytes, toHex } from "./bytes.ts";
 import { CODE } from "./callstate.ts";
 import { encodeValue, type Value } from "./cbor.ts";
 import type { PeerId } from "./identity.ts";
-import { INVITE_CODE_LEN, INVITE_CONFIRM, INVITE_DEVICE, INVITE_MUTUAL, inviteCodeHash, inviteSas, inviteSasText } from "./invite.ts";
+import { INVITE_CODE_LEN, INVITE_CONFIRM, INVITE_DEVICE, INVITE_MUTUAL, inviteCodeHash } from "./invite.ts";
 import { keepForeignToken, type NodeSetup } from "./node.ts";
 import { addRevocation, revocationsSince } from "./revocations.ts";
 import { signRevocation } from "./roots.ts";
@@ -185,7 +185,7 @@ export function createInviteHook(n: NodeSetup, o: InviteHookOptions = {}): Invit
 				const issued = await issueInviteToken(root, { holder: peer, groups: r.groups, ...(r.anywhere ? {} : { node: n.identity.peerId }), validS: r.validS }, nowS);
 				const tok = { token: issued.token, ...(issued.seal ? { seal: issued.seal } : {}) };
 				r.uses--;
-				r.redeemed.push({ peer: peer.slice(), time: nowS, sas: inviteSas(code, n.identity.peerId, peer), until: nowS + r.validS, tokens: [tok] });
+				r.redeemed.push({ peer: peer.slice(), time: nowS, until: nowS + r.validS, tokens: [tok] });
 				saveInviteRecord(dir, r);
 				if (b) keepBack(n, b);
 				log(peer, `ok ${id}`);
@@ -201,7 +201,7 @@ export function createInviteHook(n: NodeSetup, o: InviteHookOptions = {}): Invit
 			const first = await step(false);
 			if ("done" in first) return await finish(first);
 			const r = first.wait;
-			const p: InvitePending = { id, peer: peer.slice(), label: r.label, groups: r.groups, sas: inviteSas(code, n.identity.peerId, peer), since: now() };
+			const p: InvitePending = { id, peer: peer.slice(), label: r.label, groups: r.groups, since: now() };
 			if (!(await waitConfirm(n.inviteWaiting, p, confirmMs, signal))) throw refuse(`declined ${id}`);
 			const second = await step(true);
 			if ("done" in second) return await finish(second);
@@ -271,12 +271,12 @@ export function storeInviteRecord(dir: string, r: InviteRecord, nowS: number): v
 	else saveInviteRecord(dir, r);
 }
 
-/** Redemptions of a peer, for admin.privacy.export (EL19): `{id, label, time, until, sas}`. */
+/** Redemptions of a peer, for admin.privacy.export (EL19): `{id, label, time, until}`. */
 export function inviteRedemptionsOf(dir: string, peer: PeerId): Value[] {
 	const out: Value[] = [];
 	for (const r of loadInviteRecords(dir)) {
 		for (const x of r.redeemed) {
-			if (equalBytes(x.peer, peer)) out.push({ id: inviteRecordId(r), label: r.label, time: x.time, until: x.until, sas: inviteSasText(x.sas) });
+			if (equalBytes(x.peer, peer)) out.push({ id: inviteRecordId(r), label: r.label, time: x.time, until: x.until });
 		}
 	}
 	return out;

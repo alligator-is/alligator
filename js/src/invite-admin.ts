@@ -9,7 +9,7 @@ import { equalBytes } from "./bytes.ts";
 import { CODE } from "./callstate.ts";
 import { isUint, type Value } from "./cbor.ts";
 import { parsePeerId } from "./identity.ts";
-import { inviteSasText, omittedAddrs } from "./invite.ts";
+import { omittedAddrs } from "./invite.ts";
 import { KIND } from "./manifest.ts";
 import { multiaddrText } from "./multiaddr.ts";
 import type { NodeSetup } from "./node.ts";
@@ -170,7 +170,7 @@ export function adminInviteMethods(n: NodeSetup, s: AdminState, ids = ADMIN_INVI
 			if (back !== undefined && (!Array.isArray(back) || !back.every(isName))) throw bad("back-groups must be a list of group names");
 			if (!dial) throw callError(CODE.unreachable, "node cannot dial");
 			const r = await acceptInviteWith({ dial, setup: n }, text, back === undefined ? {} : { backGroups: back as string[] });
-			return { peer: r.peer, root: r.rootId, ref: r.ref, sas: inviteSasText(r.sas), back: r.back, device: r.device };
+			return { peer: r.peer, root: r.rootId, ref: r.ref, back: r.back, device: r.device };
 		}),
 		{
 			name: "admin.invites.pending",

@@ -66,7 +66,7 @@ fn hello() -> Vec<Value> {
 async fn joins_calls_and_starts_again_without_the_invitation() {
     let (a, b) = (folder("service"), folder("app"));
     let (service, invitation) = service(&a.0).await;
-    join_network(&b.0, &invitation, |_| {}).await.unwrap();
+    join_network(&b.0, &invitation).await.unwrap();
     let first = start_app(&b.0).await.unwrap();
     let answer = call_service(&first, "my-app.show", hello()).await;
     assert_eq!(answer.unwrap(), Value::Bool(true));
@@ -88,8 +88,8 @@ async fn joins_calls_and_starts_again_without_the_invitation() {
 async fn an_invitation_counts_once() {
     let (a, b, c) = (folder("inviting"), folder("one"), folder("two"));
     let (service, invitation) = service(&a.0).await;
-    join_network(&b.0, &invitation, |_| {}).await.unwrap();
-    let refused = join_network(&c.0, &invitation, |_| {}).await;
+    join_network(&b.0, &invitation).await.unwrap();
+    let refused = join_network(&c.0, &invitation).await;
     assert!(refused.unwrap_err().to_string().contains("refused"));
     stop_node(&service).await;
 }

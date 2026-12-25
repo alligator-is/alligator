@@ -24,7 +24,6 @@ type InvitePending struct {
 	Peer   PeerID
 	Label  *string
 	Groups []string
-	SAS    uint32
 	Since  time.Time
 }
 
@@ -35,7 +34,7 @@ func InvitePendingValue(p InvitePending, end int64) map[string]any {
 	for i, g := range p.Groups {
 		groups[i] = g
 	}
-	m := map[string]any{"id": p.ID, "peer": []byte(p.Peer), "label": textOrNil(p.Label), "groups": groups, "sas": InviteSASText(p.SAS), "since": uint64(p.Since.UnixMilli())}
+	m := map[string]any{"id": p.ID, "peer": []byte(p.Peer), "label": textOrNil(p.Label), "groups": groups, "since": uint64(p.Since.UnixMilli())}
 	if end > 0 {
 		m["end"] = uint64(end)
 	}

@@ -397,8 +397,8 @@ export const SigningServiceIdentity = createIdentity<ISigningService>("SigningSe
 
 /** Reads invitations in the Rust part (the code stays there) and receives `alligator://` links (deep link). */
 export interface IInviteService {
-	/** Who invites, until when, the flags; with `own` (peer ID of the redeeming node) the comparison number. */
-	inspect(text: string, own?: string): Promise<InviteInspect>
+	/** Who invites, until when, the flags. */
+	inspect(text: string): Promise<InviteInspect>
 	/** What a token from an invitation allows the node with `node.json` at `node` (`ref`: token-ref as `hex:…`). */
 	heldInfo(node: string, ref: string): Promise<HeldInfo>
 	/** The last link that opened the app and is not handled yet; the view that takes it sets it back. */

@@ -43,7 +43,7 @@ test("invite watch: one live stream per inviting node, new ones reported", async
 	const w = watchPending(network, (p) => fresh.push(p))
 	await tick()
 	assert.deepEqual([...streams.keys()], [1], "only the node with invite and the method")
-	const item = { id: "aa", peer: "hex:01", label: "Anna", groups: ["chat"], sas: "012 345", since: 10 }
+	const item = { id: "aa", peer: "hex:01", label: "Anna", groups: ["chat"], since: 10 }
 	streams.get(1)!({ item })
 	await tick()
 	assert.deepEqual(w.pending.get(), [{ ...item, node: 1 }])

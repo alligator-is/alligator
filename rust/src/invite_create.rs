@@ -6,7 +6,7 @@ use crate::config::InviteConfig;
 use crate::identity::parse_peer_id;
 use crate::invite::{
     INVITE_CODE_LEN, INVITE_CONFIRM, INVITE_DEVICE, INVITE_MUTUAL, Invite, MAX_INVITE_CHARS,
-    fit_invite, invite_code_hash, invite_sas_text,
+    fit_invite, invite_code_hash,
 };
 use crate::invite_devices::own_devices;
 use crate::invite_records::{InviteRecord, int, save_invite_record, text_or_null};
@@ -150,7 +150,6 @@ pub fn invite_info(r: &InviteRecord) -> Value {
                 (t("peer"), Value::Bytes(x.peer.clone())),
                 (t("time"), int(x.time)),
                 (t("until"), int(x.until)),
-                (t("sas"), t(&invite_sas_text(x.sas as u32))),
             ])
         })
         .collect();

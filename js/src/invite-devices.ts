@@ -247,7 +247,7 @@ export async function renewForDevice(n: NodeSetup, peer: PeerId, ref: Uint8Array
 		created: nowS,
 		label: null,
 		net: null,
-		redeemed: [{ peer: peer.slice(), time: nowS, sas: 0, until: nowS + validS, tokens: [tok] }],
+		redeemed: [{ peer: peer.slice(), time: nowS, until: nowS + validS, tokens: [tok] }],
 	};
 	saveInviteRecord(dirname(n.path), r);
 	if (n.rpc.audit) audit(n.rpc.audit, "invite", { peer, detail: `renew ${inviteRecordId(r)}` });

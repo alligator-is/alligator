@@ -35,8 +35,8 @@ type RunOptions struct {
 	// (SPEC 9.3; default: check).
 	SkipOutputCheck bool
 	// OnInvite decides a redemption of an invitation with confirm (PLANUNG EL14): show
-	// label, peer and comparison number to a human; true confirms. admin.invites.confirm may
-	// decide as well, the first decision counts; without one it is declined after 110 s.
+	// label, peer and groups to a human; true confirms. admin.invites.confirm may decide as
+	// well, the first decision counts; without one it is declined after 110 s.
 	OnInvite func(p InvitePending) bool
 	// WSTimers shorten ping and dead times of the WebSocket listeners (tests, SPEC 3.1).
 	WSTimers WSTimers
