@@ -6021,7 +6021,10 @@ Idee**, nicht gebaut und auch nicht im Versuch zu QUIC und UDX gemessen):
 
 **Oder ganz über UDP** (Wunsch des Nutzers 2026-12-25: „wie QUIC“, aber klein und über `dgram`): Noise direkt über UDP ohne TCP davor,
 ein Stream je Aufruf, nur fehlende Pakete wiederholen, eine einfache bekannte Tempo-Regelung, sonst TCP. Das wäre das eigene
-zuverlässige Protokoll, das die Tabelle oben ablehnt. **Entscheid des Nutzers: erst den Versuch mit UDX abwarten**, dann neu ansehen.
+zuverlässige Protokoll, das die Tabelle oben ablehnt. Der Versuch mit UDX ist fertig und UDX verworfen; der große Gewinn bei
+Paketverlust kam von **BBR**, der Art, das Tempo zu bestimmen (QU4t). **Entscheid des Nutzers 2026-12-25:** ein eigenes Protokoll mit BBR
+als Versuch in TypeScript bauen und messen, in `interop/`, ohne fremde Pakete (Abschnitt QU5). Danach entscheidet der Nutzer, ob es
+gebaut wird und ob es QUIC ersetzt.
 
 Kurz gemessen in Node.js 24.19 unter Windows, über `127.0.0.1`, ohne Verschlüsselung und ohne Verlust, ein Durchgang; andere Bauten
 können daneben gelaufen sein:
