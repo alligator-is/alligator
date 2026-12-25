@@ -6178,20 +6178,20 @@ Windows 11, 2026-12-25, fünf Runden je 5 s (TS je 8 s), es gilt der Median:
 | Speicher je Verbindung, `pq` | 83 KiB | 122 KiB | 32 KiB |
 | Speicher je Verbindung, `classic` | 28 KiB | 111 KiB | 19 KiB |
 
-Linux (Container mit Alpine unter Docker Desktop), 2026-12-25, drei Runden je 4 s:
+Linux (Container mit Alpine unter Docker Desktop), 2026-12-25, drei Runden je 4 s, Rust mit `mimalloc` (HL14):
 
 | Alligator | TS | Go | Rust |
 |---|---|---|---|
-| Ein Aufruf nach dem anderen | 8 001 (0,10 / 0,36) | 9 133 (0,11 / 0,22) | 10 722 (0,09 / 0,16) |
-| 64 Aufrufe zugleich | 42 051 (1,48 / 2,25) | 93 161 (0,64 / 1,46) | 57 259 (1,10 / 1,84) |
-| 64 zugleich von je 4 Peers | 100 085 (2,37 / 4,15) | 143 307 (1,70 / 4,04) | 91 246 (2,82 / 4,12) |
-| Stream, Stücke von 60 KiB | 64 MB | 564 MB | 197 MB |
-| Neue Verbindung, `pq` | 53 (18,81 / 24,27) | 381 (2,54 / 3,33) | 504 (1,98 / 2,45) |
-| Neue Verbindung, `classic` | 63 (15,59 / 20,21) | 528 (1,83 / 2,55) | 651 (1,52 / 1,98) |
-| Ein Aufruf nach dem anderen, Relay | 2 278 (0,41 / 0,90) | 3 932 (0,25 / 0,41) | 4 097 (0,24 / 0,36) |
-| 64 Aufrufe zugleich, Relay | 30 757 (1,99 / 4,22) | 37 879 (1,68 / 3,54) | 39 332 (1,61 / 2,54) |
-| Speicher je Verbindung, `pq` | 74 KiB | 82 KiB | 30 KiB |
-| Speicher je Verbindung, `classic` | 24 KiB | 59 KiB | 18 KiB |
+| Ein Aufruf nach dem anderen | 8 001 (0,10 / 0,36) | 9 133 (0,11 / 0,22) | 9 813 (0,10 / 0,16) |
+| 64 Aufrufe zugleich | 42 051 (1,48 / 2,25) | 93 161 (0,64 / 1,46) | 131 766 (0,48 / 0,86) |
+| 64 zugleich von je 4 Peers | 100 085 (2,37 / 4,15) | 143 307 (1,70 / 4,04) | 333 773 (0,74 / 1,60) |
+| Stream, Stücke von 60 KiB | 64 MB | 564 MB | 676 MB |
+| Neue Verbindung, `pq` | 53 (18,81 / 24,27) | 381 (2,54 / 3,33) | 569 (1,75 / 2,58) |
+| Neue Verbindung, `classic` | 63 (15,59 / 20,21) | 528 (1,83 / 2,55) | 732 (1,33 / 2,10) |
+| Ein Aufruf nach dem anderen, Relay | 2 278 (0,41 / 0,90) | 3 932 (0,25 / 0,41) | 4 286 (0,22 / 0,38) |
+| 64 Aufrufe zugleich, Relay | 30 757 (1,99 / 4,22) | 37 879 (1,68 / 3,54) | 47 660 (0,99 / 2,98) |
+| Speicher je Verbindung, `pq` | 74 KiB | 82 KiB | 49 KiB |
+| Speicher je Verbindung, `classic` | 24 KiB | 59 KiB | 33 KiB |
 
 Mit drei Runden je 4 s wichen zwei Läufe unter Windows bei TS und bei neuen Verbindungen um bis zu 24 % voneinander ab, darum die längeren Runden. Zwei Läufe mit den eingetragenen Werten liegen höchstens 14 % auseinander. Einzelne Runden in TS weichen bis zu 44 % ab, sobald nebenher etwas läuft. Neue Verbindungen werden höchstens 2 s je Runde gemessen: Jede belegt ihren Port noch minutenlang, und Windows hat nur 16 384.
 
@@ -6203,7 +6203,7 @@ Erledigt HL.3 (2026-12-25): `node interop/load-nodes.ts` prüft HL7 und HL8. **�
 | HL11 | **Viele solche Aufrufe** (HL2): Ablehnungen wegen einer Grenze stehen nicht im Cache, jeder Aufruf kostet also neu bis zum Doppelten der Zeitgrenze. Darum 8 zu lange Prüfungen je Peer und Sekunde, danach `429` ohne Auswertung. Gemessen mit 64 solchen Aufrufen zugleich, 5 s lang, und einem zweiten Peer, der normal aufruft (Antwortzeit Median / 99 %): TS 0,9 / 2,3 ms ohne und 1,2 / 9,5 ms mit Angriff, Go 0,5 / 1,0 und 1,3 / 5,3 ms, Rust ohne Optimierung 0,8 / 1,8 und 1,3 / 211 ms. |
 | HL12 | **`403` und `429` je nach Bibliothek:** Das Token `bomb` erzeugt durch eine Regel zu viele Facts. In Go endet das in der Zeitgrenze (`429`), in JS und Rust an der Zahl der Facts (`403`). Beides ist richtig, denn erlaubt ist der Aufruf nie; in den Vektoren steht dort `"busy": null`. |
 | HL13 | **Gäste am Relay:** Ein Peer, dessen Prüfung zu lange dauert, bekommt `429` und nicht still die kleineren Grenzen eines Gastes. |
-| HL14 | **Rust ist mit Alpine zwei- bis viermal langsamer.** Das Programm nimmt dort die Speicherverwaltung der C-Bibliothek musl, und die ist mit mehreren Threads langsam. Mit demselben Programm und einem anderen Allocator (per `LD_PRELOAD`): 64 Aufrufe zugleich 59 000/s mit musl, 139 000/s mit `mimalloc`, 179 000/s mit `jemalloc`; Stream 199, 666 und 481 MB/s. Die veröffentlichten Programme für Linux sind nicht betroffen, sie entstehen auf Ubuntu mit glibc. Betroffen ist das Dockerfile, das `alligator new` für Rust schreibt (`rust:1-alpine`, dann `alpine:3`). **Vorschlag:** dort Debian statt Alpine, das Image wird größer. Offen, der Nutzer entscheidet. |
+| HL14 | **Rust war mit Alpine zwei- bis viermal langsamer, behoben.** Das Programm nimmt dort die Speicherverwaltung der C-Bibliothek musl, und die ist mit mehreren Threads langsam. Das Dockerfile, das `alligator new` für Rust schreibt, bleibt bei Alpine (Entscheid des Nutzers 2026-12-25) und nimmt jetzt das Alpine-Paket `mimalloc`: Das Programm wird dynamisch gebunden, `LD_PRELOAD` setzt die andere Speicherverwaltung ein, kein neues Crate. Gemessen vorher und nachher: 64 Aufrufe zugleich 57 000 und 132 000/s, von je 4 Peers 91 000 und 334 000/s, Stream 197 und 676 MB/s; dafür braucht der Prozess mehr Speicher (mit 600 Verbindungen 52 statt 27 MiB). Das Image ist 39,8 MB groß. Go und TypeScript betrifft es nicht, die veröffentlichten Programme für Linux auch nicht, sie entstehen auf Ubuntu mit glibc. Ohne `mimalloc` misst `interop/load-docker.ts` mit `--allocator musl`. |
 | HL15 | **Neue Verbindungen in TS** dauern 13 bis 19 ms, in Go und Rust 2 bis 4 ms: X25519 rechnet in reinem JavaScript (0,9 ms je Austausch, mit `node:crypto` 0,14 ms). Für kleine Nachrichten ist JavaScript dagegen schneller als `node:crypto` (1,6 statt 22 µs für 64 Byte), für Stücke von 60 KiB halb so schnell. **Vorschlag für nach der Alpha:** unter Node X25519 mit `node:crypto`, im Browser bleibt es, wie es ist. |
 | HL16 | **Relay:** Die Grenze von 1 MB/s je Verbindung und Richtung (9.2) ist Absicht. Für Streams zeigt eine Messung über ein Relay nur diese Grenze, darum gibt es sie nicht; auch 64 kleine Aufrufe zugleich kommen ihr schon nahe. |
 | HL17 | **Überlast braucht einen Peer, der sich nicht an die Regeln hält:** Die Bibliotheken warten selbst auf einen freien Platz (`maxOutbound`), mit ihnen gibt es nie `429`. Der Angreifer in der Prüfung hebt die eigene Grenze auf. |

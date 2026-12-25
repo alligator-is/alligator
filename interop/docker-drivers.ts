@@ -36,7 +36,8 @@ export function copyLibrary(out: string): void {
 /**
  * Builds the drivers `names` as `<name>-go` and `<name>-rust` into the folder `out`: Go here,
  * Rust in `rust:1-alpine` (musl, static; crates from the local Cargo cache, offline). With
- * `release` Rust is built with optimization: for measuring times. Under Linux the Rust drivers
+ * `release` Rust is built with optimization and linked dynamically, so that mimalloc can take the
+ * place of the allocator of musl, as in the Dockerfile of `alligator new`: for measuring times. Under Linux the Rust drivers
  * belong to root, so nothing here may change them; they are executable already.
  */
 export async function buildDrivers(out: string, names: string[], release = false): Promise<void> {
@@ -81,12 +82,12 @@ cp -r /host-cargo/cache /host-cargo/index /usr/local/cargo/registry/
 exec 9>/target/drivers.lock
 flock 9
 cd /src
-h=$( (cat Cargo.toml Cargo.lock; find rust -path rust/tests -prune -o -type f \\( -name '*.rs' -o -name '*.toml' \\) -print | sort | xargs cat) | sha256sum | cut -c1-32)-${kind}
+h=$( (cat Cargo.toml Cargo.lock; find rust -path rust/tests -prune -o -type f \\( -name '*.rs' -o -name '*.toml' \\) -print | sort | xargs cat) | sha256sum | cut -c1-32)-${release ? "release-dynamic" : kind}
 build=
 for d in ${all}; do [ -f /target/$d/$h ] || build=1; done
 if [ -n "$build" ]; then
   rm -rf /target/${kind}/.fingerprint/alligator-is-*
-  cargo build --quiet --offline --locked -p alligator-is ${names.map((n) => `--bin ${n}`).join(" ")} --target-dir /target${release ? " --release" : ""}
+  ${release ? 'RUSTFLAGS="-C target-feature=-crt-static" ' : ""}cargo build --quiet --offline --locked -p alligator-is ${names.map((n) => `--bin ${n}`).join(" ")} --target-dir /target${release ? " --release" : ""}
   for d in ${all}; do
     mkdir -p /target/$d
     strip -o /target/$d.new /target/${kind}/$d

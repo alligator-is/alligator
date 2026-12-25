@@ -26,12 +26,12 @@ const exe = process.platform === "win32" ? ".exe" : "";
 export type Driver = [cmd: string, args: string[]];
 /** `--quick`: does the program still work? Then Rust as interop/run.ts builds it, that is faster. */
 const quick = process.argv.includes("--quick");
-/** In a container ALLIGATOR_LOADTEST names the folder with `loadtest-go` and `loadtest-rust`. */
+/** In a container ALLIGATOR_LOADTEST names the folder with `loadtest-go` and `loadtest-rust`, ALLIGATOR_PRELOAD the allocator for Rust. */
 const built = process.env.ALLIGATOR_LOADTEST;
 export const DRIVERS: Record<Lang, Driver> = {
 	ts: [process.execPath, ["--no-warnings", root + "js/src/bin/loadtest.ts"]],
 	go: [built ? join(built, "loadtest-go") : root + `go/bin/loadtest${exe}`, []],
-	rust: [built ? join(built, "loadtest-rust") : root + `target/${quick ? "debug" : "release"}/loadtest${exe}`, []],
+	rust: built ? ["env", [`LD_PRELOAD=${process.env.ALLIGATOR_PRELOAD ?? ""}`, join(built, "loadtest-rust")]] : [root + `target/${quick ? "debug" : "release"}/loadtest${exe}`, []],
 };
 
 /** The value behind `--<name>` on the command line. */

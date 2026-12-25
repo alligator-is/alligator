@@ -840,4 +840,5 @@ Phase 3b (Admin-API, Schritte in PLANUNG.md, Abschnitt 5b):
 - Schritte HL.2 und HL.3 (2026-12-25): Zwei Programme messen in allen drei Sprachen, was ein Knoten schafft
   (`interop/load.ts`), und wie er sich bei viel zu vielen Aufrufen und mit hundert Knoten verhält (`interop/load-nodes.ts`).
   Bei Überlast bekommt der eine Peer `429`, alle anderen werden weiter bedient. Hundert Knoten finden sich allein über ihre
-  Peer-ID. Die Werte stehen im Plan.
+  Peer-ID. Die Werte stehen im Plan. Dabei gefunden: Rust war in einem Image mit Alpine zwei- bis viermal langsamer. Das
+  Dockerfile von `alligator new` nimmt jetzt das Alpine-Paket `mimalloc`, damit ist das behoben.
