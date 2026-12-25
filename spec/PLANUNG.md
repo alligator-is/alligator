@@ -6016,7 +6016,7 @@ entschieden: trotzdem bauen.** Was gilt und in welchen Schritten, steht unten be
 | QU4r | **Adressen und alte Knoten** | `/udp/<port>/quic-v1` wird in Records, Tickets, Einladungen und `announce` gültig und wählbar, auch vor `/alg-relay/…`. **Befund** (DB21, im Code nachgesehen): Knoten von heute verwerfen einen Record mit `udp` ganz, fänden einen Knoten mit QUIC also gar nicht mehr. |
 
 **Zwei Dinge lohnen sich schon vor `2.0.0-alpha.2`**, weil sie jetzt wenige Zeilen kosten und später Knoten voneinander
-trennen würden. Beide liegen in Dateien, an denen GS arbeitet; der Nutzer entscheidet, ob sie dort mitkommen:
+trennen würden. Beide liegen in Dateien, an denen GS arbeitet, und kommen dort mit (QU4.1):
 
 1. In fremden Records, Tickets und Einladungen ist `/udp/<port>/quic-v1` erlaubt und wird übersprungen (QU4r).
 2. Die obersten zwei Bits jeder DHT-Nonce sind 0 (QU4h). Empfänger nehmen weiter jede Nonce an.
@@ -6206,7 +6206,8 @@ bei TCP die Reihenfolge erledigt: Endet ein Stream vor dem `END` oder `ERROR` de
 | QU4.6 | Hole Punching, `node.nat.dialback`, Port-Weiterleitung, Netzwechsel (QU4i, QU4j) | `interop/docker-nat.ts`: UDP gegen TCP je Art von NAT, Wechsel des Netzes bei offener Verbindung |
 | QU4.7 | Befehl, App, Anleitungen, `interop/`, Lastmessung | wie im Versuch, dazu `load.ts`; Werte ohne andere Bauten auf dem Rechner |
 
-QU4.1 hängt nicht am Rest und lohnt sich vor `2.0.0-alpha.2` (oben); ob GS es mitnimmt, ist offen. Zeigt QU4.6, dass UDP beim
+QU4.1 hängt nicht am Rest. Der Nutzer hat am 2026-12-25 entschieden, dass GS es mitnimmt, damit es in `2.0.0-alpha.2` ist.
+Dort geht es nur um Lesen und Überspringen; `listen` und `announce` mit `quic-v1` bleiben ein Fehler bis QU4.5. Zeigt QU4.6, dass UDP beim
 Hole Punching nicht öfter gelingt als TCP, wird mit dem Nutzer neu entschieden, bevor QU4.7 beginnt.
 
 #### UDX noch einmal angesehen (Frage des Nutzers, 2026-12-25)
