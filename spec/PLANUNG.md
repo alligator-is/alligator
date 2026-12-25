@@ -6090,7 +6090,7 @@ er fast nichts.
 | GS.4 ✅ | Befehl: im Projekt erneuern und die Datei verteilen. Damit ist OF4 erledigt | Ein Projekt mit mehreren Services wechselt ohne Unterbrechung |
 | GS.5 ✅ | Übergabe über Verbindungen (GS1, GS13, GS14) | Angriffe: Ausgeschlossener fragt, widerrufenes und abgelaufenes Token, Zettel ohne Recht, verlorenes Gerät erneuert |
 | GS.6 ✅ | Knoten erneuern selbst: verlorenes Gerät, Server mit dem Recht (GS2, GS5) | Zwei zugleich, geteiltes Netz, viele Ausschlüsse in einer Woche |
-| GS.7 | App: Anzeige, Erneuern, Frage bei „Gerät verloren“ | Abnahme der App |
+| GS.7 ✅ | App: Anzeige, Erneuern, Frage bei „Gerät verloren“ | Abnahme der App |
 | GS.8 | Geräte, die lange weg waren, in allen drei Sprachen miteinander; Anleitungen | `interop/`, jeder Befehl wirklich gelaufen |
 
 Vor der Beta gehört GS zur Prüfung von außen, wie Biscuit, Post-Quanten und Noise.
@@ -6187,6 +6187,16 @@ ein verlorenes Gerät erneuert; ein Dieb sperrt die Geräte des Besitzers aus; e
 | GS75 | Schloss ein Dieb jemanden mit einer Zeit bis zu 5 min in der Zukunft aus und wurde dann ausgeschlossen, konnte bis dahin niemand erneuern: Der übernommene Ausschluss war jünger als der neue Zettel. | Die Zeit eines neuen Zettels liegt auch über denen aus weggefallenen. |
 | GS76 | Mit genau 1000 bekannten Ausschlüssen und einem neuen fiel der älteste echte weg statt eines erfundenen, und wer 1000 auf einmal ausschloss und selbst ausgeschlossen war, verlor einen davon ohne Fehler. | Die Reihenfolge gilt immer; mehr als 1000 Änderungen auf einmal lehnt der Knoten ab. |
 | GS77 | Drei absichtlich eingebaute Fehler fielen mit den gemeinsamen Testdaten nicht auf: gleichzeitig ausgeschlossen und wieder zugelassen, das eigene Wort neben einer Abschrift desselben Signierenden, eine volle Erneuerung, deren Signierender etwas wissentlich wegließ. | Dafür haben alle drei Sprachen eigene Tests. |
+
+Erledigt GS.7 (2026-12-25): Die App zeigt unter „Zugang“ den Netzschlüssel: seit wann er gilt, ab wann der neue, wer ausgeschlossen ist und wer darauf
+wartet. Von dort aus erneuert sie ihn, schließt aus und lässt wieder zu. Wer Rechte widerruft, wird gefragt, ob das Gerät auch aus dem Netz soll; bei einem
+verlorenen Gerät geschieht es ohne Frage. Den Schlüssel selbst bekommt die Oberfläche nie zu sehen. Am Protokoll ändert sich nichts.
+
+| Nr. | Befund | Lösung |
+|---|---|---|
+| GS53 | In einem Netz mit eigenem Root darf der Knoten oft nicht erneuern, der Betreiber mit dem Hauptschlüssel aber schon. | Dann signiert der Rust-Teil der App mit dem Hauptschlüssel und legt die Erneuerung in den Ordner des eigenen Knotens; der liest und verteilt sie. Die Passphrase wird nur durchgereicht. |
+| GS54 | Ein Widerruf und ein Ausschluss sind zwei Dinge (GS36), wer jemandem die Rechte nimmt, denkt aber selten an das zweite. | Die Frage steht im selben Dialog und ist angekreuzt. Ein zweiter Ausschluss in derselben Woche wartet auf den nächsten Schlüssel, damit nicht jeder Widerruf einen neuen macht. |
+| GS78 | In der App ließ sich niemand ausschließen: Sie schickt Bytes als Text `hex:…`, und umgewandelt wurde nur ein ganzes Argument, nicht die Peer-ID innerhalb von `{out: […]}`. Gefunden hat es die Abnahme mit echten Knoten. | Bei den eingebauten Verwaltungsmethoden sagt die Beschreibung der Methode, wo Bytes stehen (`ui/src-tauri/src/call_args.rs`). Ein Text, der nur mit `hex:` beginnt, bleibt einer. Scheitert es, bleibt der Dialog mit dem Eingegebenen offen. |
 
 ### PW Port-Weiterleitung für fremde Programme (umgesetzt 2026-12-25, SPEC 0.153)
 

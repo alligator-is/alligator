@@ -32,7 +32,7 @@ The Cargo workspace and `target/` are in the root folder.
 | Rust | `CARGO_BUILD_JOBS=2 cargo test -p alligator-is` (or `-p alligator-is-cli`, `-p alligator-ui`), plus `cargo clippy` and `cargo fmt --check` |
 | Check the app | `cd ui && npm run check && npm test` |
 | Build the app | `cd ui && node node_modules/@tauri-apps/cli/tauri.js build --debug --no-bundle` → `target/debug/alligator-ui.exe` |
-| App acceptance | `cd ui && npm run acceptance` (`-- --no-build --profile pq`); the app must not be running. Invitations `ali1…` have their own script: `node scripts/invite-check.ts` (`--no-build`) |
+| App acceptance | `cd ui && npm run acceptance` (`-- --no-build --profile pq`); the app must not be running, except with `ACCEPTANCE_BESIDE=1` (also in the build): then it gets folders of its own. Invitations `ali1…` have their own script: `node scripts/invite-check.ts` (`--no-build`) |
 | Licenses of the dependencies | `node ui/scripts/licenses.ts --check` (as in CI) after a new or updated package; a license that is not in `ui/scripts/licenses/spdx.ts` stops it: read it first |
 | Website | `cd website && npm ci && npm run build` → `website/out/`; preview `npm run serve` |
 | Text pages of the guides | `node website/scripts/docs.ts` after each change to `website/lib/start.ts`, `lib/examples.ts`, `lib/measurements.ts`, `lib/i18n/{en,de}.ts`, `website/content/` or `cli/templates/`; `--check` as in CI |

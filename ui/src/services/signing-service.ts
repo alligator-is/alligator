@@ -113,6 +113,7 @@ export function createSigningService(
 			}
 			return r
 		},
+		renewKey: (root, node, o) => run("netkey.failed", "network_key_renew", { root, node, fast: o.fast === true, out: o.out ?? [], back: o.back ?? [] }),
 		createTicket: (node, addrs, staticEk) => run("signing.ticketFailed", "ticket_create", { node, addrs, staticEk }),
 		inspectTicket: (ticket) => run("signing.ticketFailed", "ticket_inspect", { ticket }),
 		qr: (text) => run("signing.ticketFailed", "qr_text", { text }),

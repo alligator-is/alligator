@@ -22,7 +22,7 @@ export const GUIDES: Guide[] = [
 	{ id: "address", steps: ["network", undefined], related: ["invite", "connect"] },
 	{ id: "groups", steps: ["access", undefined, undefined, undefined, undefined], related: ["invite", "check"] },
 	{ id: "check", steps: ["access", undefined, undefined, undefined], related: ["revoke", "groups"] },
-	{ id: "revoke", steps: ["access", undefined, undefined, undefined], related: ["invite", "check"] },
+	{ id: "revoke", steps: ["access", undefined, undefined, undefined, undefined], related: ["invite", "check"] },
 	{ id: "load", steps: ["overview", undefined, undefined, undefined], related: ["try", "log"] },
 	{ id: "own", steps: [undefined, undefined, "network", undefined], related: ["try", "groups", "load"] },
 	{ id: "try", steps: ["network", undefined, undefined], related: ["own", "check", "log"] },

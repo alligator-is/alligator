@@ -5,6 +5,7 @@
 pub mod admin;
 pub mod autostart;
 pub mod backup;
+pub mod call_args;
 pub mod deeplink;
 pub mod editor;
 pub mod invites;
@@ -275,6 +276,21 @@ async fn token_revoke(
 ) -> Result<String, AppError> {
     blocking(&keys, move |k| {
         signing::token_revoke(k, &root, &what, block, until_ms, &out)
+    })
+    .await
+}
+
+#[tauri::command]
+async fn network_key_renew(
+    keys: State<'_, Arc<Keys>>,
+    root: String,
+    node: String,
+    fast: bool,
+    out: Vec<String>,
+    back: Vec<String>,
+) -> Result<String, AppError> {
+    blocking(&keys, move |k| {
+        signing::network_key_renew(k, &root, &node, fast, &out, &back)
     })
     .await
 }
@@ -672,6 +688,7 @@ pub fn run() {
             token_inspect,
             token_attenuate,
             token_revoke,
+            network_key_renew,
             ticket_create,
             ticket_inspect,
             qr_text,

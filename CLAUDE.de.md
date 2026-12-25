@@ -32,7 +32,7 @@ Cargo-Workspace und `target/` liegen im Wurzelordner.
 | Rust | `CARGO_BUILD_JOBS=2 cargo test -p alligator-is` (bzw. `-p alligator-is-cli`, `-p alligator-ui`), dazu `cargo clippy` und `cargo fmt --check` |
 | App prüfen | `cd ui && npm run check && npm test` |
 | App bauen | `cd ui && node node_modules/@tauri-apps/cli/tauri.js build --debug --no-bundle` → `target/debug/alligator-ui.exe` |
-| Abnahme der App | `cd ui && npm run acceptance` (`-- --no-build --profile pq`); die App darf dabei nicht laufen. Einladungen `ali1…` haben ein eigenes Skript: `node scripts/invite-check.ts` (`--no-build`) |
+| Abnahme der App | `cd ui && npm run acceptance` (`-- --no-build --profile pq`); die App darf dabei nicht laufen, außer mit `ACCEPTANCE_BESIDE=1` (auch beim Bauen): dann bekommt sie eigene Ordner. Einladungen `ali1…` haben ein eigenes Skript: `node scripts/invite-check.ts` (`--no-build`) |
 | Lizenzen der Abhängigkeiten | `node ui/scripts/licenses.ts --check` (wie in der CI) nach einem neuen oder aktualisierten Paket; bei einer Lizenz, die nicht in `ui/scripts/licenses/spdx.ts` steht, bricht es ab: erst lesen |
 | Website | `cd website && npm ci && npm run build` → `website/out/`; Vorschau `npm run serve` |
 | Textseiten der Anleitungen | `node website/scripts/docs.ts` nach jeder Änderung an `website/lib/start.ts`, `lib/examples.ts`, `lib/measurements.ts`, `lib/i18n/{en,de}.ts`, `website/content/` oder `cli/templates/`; `--check` wie in der CI |

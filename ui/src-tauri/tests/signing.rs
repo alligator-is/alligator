@@ -3,7 +3,9 @@
 
 use alligator::identity::{Profile, create_identity, peer_id_text};
 use alligator::issue::decrypt_root_file;
+use alligator::renewals::{is_excluded, load_key_ring, ring_at};
 use alligator::revocations::verify_revocation;
+use alligator_ui::admin::AppError;
 use alligator_ui::signing::*;
 use serde_json::Value as J;
 use std::path::PathBuf;
@@ -169,6 +171,66 @@ fn root_token_revocation() {
         "alreadyRevoked"
     );
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// A network that a master key manages: the app signs the renewal, next to node.json lies what the node reads.
+#[test]
+fn renew_the_network_key() {
+    let dir = temp_dir("netkey");
+    let keys = create_keys();
+    let root = |name: &str| {
+        let path = dir.join(name).to_string_lossy().to_string();
+        let info = json(&root_init(&keys, &path, "classic", PASS).unwrap());
+        (path, info["rootId"].as_str().unwrap().to_string())
+    };
+    let ((own, id), (other, _)) = (root("own.root"), root("other.root"));
+    std::fs::write(dir.join("node.seed"), "67".repeat(32)).unwrap();
+    let node = dir.join("node.json");
+    std::fs::write(
+        &node,
+        serde_json::json!({
+            "v": 1, "seed": "node.seed", "appKey": "first", "profile": "classic", "mdns": false,
+            "listen": ["/ip4/127.0.0.1/tcp/4100"], "roots": [id],
+        })
+        .to_string(),
+    )
+    .unwrap();
+    let node = node.to_string_lossy().to_string();
+    let file = dir.join("renewals.key");
+    let peer = |b: u8| create_identity(&[b; 32], Profile::Classic).unwrap().peer_id;
+    let text = |b: u8| peer_id_text(&peer(b));
+    let ring = || load_key_ring(&file, "first").unwrap();
+    let renew = |root: &str, fast: bool, out: &[String], back: &[String]| {
+        network_key_renew(&keys, root, &node, fast, out, back)
+    };
+    let code = |r: Result<String, AppError>| r.unwrap_err().code;
+
+    // refused: a root this node does not know, the node itself, no peer ID; nothing is written
+    assert_eq!(code(renew(&other, false, &[], &[])), "keyOtherRoot");
+    assert_eq!(code(renew(&own, false, &[text(0x67)], &[])), "keyOwnNode");
+    assert_eq!(code(renew(&own, false, &["b".into()], &[])), "peerInvalid");
+    assert!(!file.exists());
+
+    // 7 days ahead, with somebody excluded; no key in the answer
+    let answer = renew(&own, false, &[text(5)], &[]).unwrap();
+    let from = json(&answer)["from"].as_u64().unwrap() as i64;
+    let days = (from - now_ms()) as f64 / 86_400_000.0;
+    assert!((6.9..7.1).contains(&days), "{days}");
+    assert_eq!(json(&answer).as_object().unwrap().len(), 1);
+    assert!(is_excluded(&ring(), &peer(5).0) && !is_excluded(&ring(), &peer(6).0));
+    let now = ring_at(&ring(), now_ms() as u64);
+    assert_eq!((now.active.as_str(), now.accept.len()), ("first", 2));
+
+    // after a theft in one hour, and the excluded one back
+    let answer = renew(&own, true, &[], &[text(5)]).unwrap();
+    let hours = (json(&answer)["from"].as_u64().unwrap() as i64 - now_ms()) as f64 / 3_600_000.0;
+    assert!((0.9..1.1).contains(&hours), "{hours}");
+    assert!(!is_excluded(&ring(), &peer(5).0));
+
+    // locked: nothing is signed
+    root_lock(&keys, &own);
+    assert!(renew(&own, false, &[], &[]).is_err());
+    std::fs::remove_dir_all(&dir).unwrap();
 }
 
 #[test]

@@ -893,3 +893,5 @@ Phase 3b (Admin-API, Schritte in PLANUNG.md, Abschnitt 5b):
   folgt dem Knoten, durch den er ins Netz kam; die eigenen Geräte kann ihm aber keiner nehmen. Ein Ausschluss geht nie
   verloren, und ein Dieb kann sich nicht im Voraus wieder zulassen, auch nicht mit einem zweiten zusammen. `alligator node key` zeigt bei
   einem laufenden Knoten, seit wann der Schlüssel gilt und wer ausgeschlossen ist, und erneuert ihn. SPEC 0.156.
+- Schritt GS.7 (2026-12-25): Die App zeigt unter „Zugang“ den Netzschlüssel, erneuert ihn, schließt aus und lässt wieder zu. Beim
+  Widerrufen fragt sie, ob das Gerät auch aus dem Netz soll. Der Schlüssel selbst kommt nie in die Oberfläche.

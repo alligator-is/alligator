@@ -23,7 +23,8 @@
  *   ACCEPTANCE_HELP_SHOTS=1 npm run acceptance   (pictures for the help guides into ui/public/help, then build again)
  *   ACCEPTANCE_LANG=fr ACCEPTANCE_DARK=1 npm run acceptance   (the app in French and dark)
  *
- * The app must not be running (WebView2 would reuse its browser process without the DevTools port).
+ * The app must not be running (WebView2 would reuse its browser process without the DevTools port), except
+ * with ACCEPTANCE_BESIDE=1, which builds one with folders of its own. With --no-build set it as in the build.
  * Nodes listen only on 127.0.0.1.
  */
 import assert from "node:assert/strict"
@@ -445,7 +446,10 @@ async function acceptance(profile: "pq" | "classic", base: string): Promise<void
 		await page(`A.until(() => document.querySelector("[data-access-section=device]"), "who may do what")`)
 		await helpShot(profile, "revoke")
 		for (let i = 0; i < nodes.length; i++) {
-			await act(`A.click(${q(t("access.revoke"))}, document.querySelector("[data-access-section=device]"))`, t("access.revokedDone"))
+			await page(`A.click(${q(t("access.revoke"))}, document.querySelector("[data-access-section=device]"))`)
+			// only the rights: this app stays in the network, the next steps still call the nodes
+			await page(`(async () => { const b = await A.until(() => document.querySelector("input[data-netkey-exclude]"), "question about the network"); if (b.checked) b.click(); return true })()`)
+			await act(`(async () => { (await A.until(() => document.querySelector("[data-netkey-do]:enabled"), "revoke")).click() })()`, t("access.revokedDone"))
 			await sleep(300)
 		}
 		const left = await page<number>(`[...document.querySelectorAll("[data-access-section=device] button")].filter((b) => A.visible(b) && b.innerText.includes(${q(t("access.revoke"))})).length`)

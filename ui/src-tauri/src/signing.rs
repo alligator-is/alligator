@@ -20,6 +20,10 @@ use alligator::issue::{
 };
 use alligator::multiaddr::{multiaddr_text, multiaddr_unspecified, parse_multiaddr};
 use alligator::qr::{Ecc, QrError, qr_encode, qr_svg};
+use alligator::renewals::{
+    RENEWALS_FILE, RenewalChange, RenewalSigner, RenewalTrust, TakeResult, make_renewal, ring_keys,
+    room_for_renewal, save_key_ring, take_renewal,
+};
 use alligator::roots::{
     parse_root_id_text, parse_token_text, root_id_profile, root_id_text, token_text, verify_seal,
 };
@@ -462,6 +466,77 @@ pub fn token_revoke(
     .to_string())
 }
 
+/// `profile` of a node.json; without one `pq`.
+fn profile_of(name: &str) -> Profile {
+    if name == "classic" {
+        Profile::Classic
+    } else {
+        Profile::Pq
+    }
+}
+
+/// Renews the network key with an unlocked root, for a network that a root manages (SPEC 2.6): makes a
+/// renewal with what the node on this computer knows and puts it next to its `node.json`, like
+/// `alligator network renew`. The running node notices it within 10 s and passes it on to the others.
+/// Returns from when the new key applies; the key itself never goes to the UI.
+pub fn network_key_renew(
+    keys: &Keys,
+    root_path: &str,
+    node: &str,
+    fast: bool,
+    out: &[String],
+    back: &[String],
+) -> Result<String, AppError> {
+    let root = unlocked(keys, root_path)?;
+    let path = Path::new(node.trim());
+    let n =
+        load_node_config(path).map_err(|e| app_error("nodeConfig", &[("text", &e.to_string())]))?;
+    let id = root_id_text(&root.root_id);
+    if !(n.config.roots.iter()).any(|r| r.scope.is_none() && r.id == id) {
+        return Err(app_error("keyOtherRoot", &[]));
+    }
+    let peers = |l: &[String]| -> Result<Vec<Vec<u8>>, AppError> {
+        l.iter()
+            .map(|p| {
+                let id = parse_peer_id_text(p.trim()).map_err(|_| app_error("peerInvalid", &[]))?;
+                Ok(id.0)
+            })
+            .collect()
+    };
+    // what the roots of the settings have signed stays, whoever has excluded them
+    let firm: Vec<Vec<u8>> = (n.config.roots.iter())
+        .filter(|r| r.scope.is_none())
+        .filter_map(|r| parse_root_id_text(&r.id))
+        .collect();
+    let change = RenewalChange {
+        fast,
+        out: peers(out)?,
+        back: peers(back)?,
+        firm: firm.clone(),
+    };
+    let own = create_identity(&n.seed, profile_of(&n.config.profile))
+        .map_err(|e| app_error("identity", &[("text", &e.to_string())]))?;
+    if change.out.contains(&own.peer_id.0) {
+        return Err(app_error("keyOwnNode", &[]));
+    }
+    let file = path.parent().unwrap_or(Path::new(".")).join(RENEWALS_FILE);
+    let now = now_ms() as u64;
+    let mut ring = n.ring;
+    // whoever is to be excluded does not wait: a thief could use up the room itself
+    if change.out.is_empty() && !room_for_renewal(&ring, now) {
+        return Err(app_error("keyTooOften", &[]));
+    }
+    let (entry, key) =
+        make_renewal(&ring, &RenewalSigner::Root(&root), now, &change, None).map_err(sign_error)?;
+    let trust = RenewalTrust { by: vec![], firm };
+    if take_renewal(&mut ring, &entry, &[key], now, |_, _| Some(trust)) != TakeResult::Ok {
+        // the last renewal is from the future: one of the clocks is wrong
+        return Err(app_error("keyClock", &[]));
+    }
+    save_key_ring(&file, &ring).map_err(|e| io_error(&file, e))?;
+    Ok(json!({ "from": ring_keys(&ring)[0].from }).to_string())
+}
+
 /// QR code of a ticket as SVG (upper case fits the alphanumeric mode), or null when too long.
 fn qr_of(ticket: &str) -> J {
     match qr_encode(&ticket.to_uppercase(), Ecc::M) {
@@ -505,11 +580,7 @@ pub fn ticket_create(node: &str, addrs: &[String], static_ek: bool) -> Result<St
     let path = Path::new(node.trim());
     let cfg =
         load_node_config(path).map_err(|e| app_error("nodeConfig", &[("text", &e.to_string())]))?;
-    let profile = if cfg.config.profile == "classic" {
-        Profile::Classic
-    } else {
-        Profile::Pq
-    };
+    let profile = profile_of(&cfg.config.profile);
     let id = create_identity(&cfg.seed, profile)
         .map_err(|e| app_error("identity", &[("text", &e.to_string())]))?;
     let given: Vec<&String> = addrs.iter().filter(|a| !a.trim().is_empty()).collect();

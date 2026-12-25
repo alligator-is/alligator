@@ -10,7 +10,8 @@
  *    to the running one; "Einladung annehmen" with B, again without a question.
  * 6. Invitation 3 from the command with `--confirm`: A asks (label, peer, groups), admitted there.
  * 7. Access → Invitations: redeemed by device; the second revoked (a used-up one then is gone).
- * 8. Dialog "Eigenes Gerät hinzufügen" (picture only); nodes stopped, app closed.
+ * 8. Access → Network key: B excluded (a new key, its connection closed) and admitted again.
+ * 9. Dialog "Eigenes Gerät hinzufügen" (picture only); nodes stopped, app closed.
  *
  *   node scripts/invite-check.ts                       (builds app and command first)
  *   node scripts/invite-check.ts --no-build
@@ -25,6 +26,7 @@ import { execFileSync, spawn } from "node:child_process"
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
+import { createIdentity, peerIdText } from "../../js/src/identity.ts"
 import { act, APP, appReady, appRunning, build, exe, freePorts, head, helpShot, page, q, repo, restoreScheme, saveScheme, send, setLook, sleep, startApp, step, stepNo, stopApp, t, workspace } from "./app-driver.ts"
 
 const argv = process.argv.slice(2)
@@ -218,7 +220,10 @@ async function check(base: string): Promise<void> {
 		await page(`(${item("Bea")}.scrollIntoView(), 1)`)
 		await shot("list")
 		await page(`A.click(${q(t("inv.revoke"))}, ${item("Link")})`)
-		await act(`A.click(${q(t("view.sure"))}, ${item("Link")})`, head("inv.revoked"))
+		// B keeps its rights from the first invitation, so it stays in the network
+		await page(`(async () => { const b = await A.until(() => document.querySelector("input[data-netkey-exclude]"), "question about the network"); if (b.checked) b.click(); return true })()`)
+		await shot("entziehen")
+		await act(`(async () => { (await A.until(() => document.querySelector("[data-netkey-do]:enabled"), "revoke")).click() })()`, head("inv.revoked"))
 		// a used-up invitation without redemptions is gone at the node by itself; else "Löschen"
 		await page(`A.until(() => !${item("Link")}?.querySelector("[data-redemption]"), "redemption gone").then(() => true)`)
 		if (await page<boolean>(`!!${item("Link")}`)) {
@@ -228,6 +233,29 @@ async function check(base: string): Promise<void> {
 		}
 		assert.ok(await page<boolean>(`!!${item("Bea")}.querySelector("[data-redemption]")`), "the first one stays")
 		await shot("widerrufen")
+	})
+
+	await step("Zugang → Netzschlüssel: B ausgeschlossen (neuer Schlüssel) und wieder zugelassen", async () => {
+		const b = peerIdText(createIdentity(new Uint8Array(Buffer.from(readFileSync(join(dirB, "node.seed"), "utf8").trim(), "hex")), "pq").peerId)
+		const leads = `document.querySelector("[data-access-section=netkey] [data-netkey=leads]")`
+		await page(`A.until(() => ${leads}, "A renews the key", 30000).then(() => true)`)
+		assert.ok(!existsSync(join(dirA, "renewals.key")), "never renewed")
+		const failures = [t("netkey.failed")]
+		await page(`(${leads}.scrollIntoView(), 1)`)
+		await page(`A.click(${q(t("netkey.excludeOpen"))}, ${leads})`)
+		await page(`A.set(${q(t("netkey.peer"))}, ${q(b)})`)
+		await shot("ausschliessen")
+		await act(`(async () => { (await A.until(() => document.querySelector("[data-netkey-do]:enabled"), "exclude")).click() })()`, head("netkey.excludedDone"), failures)
+		const line = `${leads}?.querySelector(${q(`[data-netkey-out="${b}"]`)})`
+		await page(`A.until(() => ${line}, "B in the list").then(() => true)`)
+		assert.ok(existsSync(join(dirA, "renewals.key")), "A has the new key")
+		const text = await page<string>(`${leads}.innerText`)
+		assert.ok(text.includes(head("netkey.next")), `from when the new key applies: ${text}`)
+		await shot("ausgeschlossen")
+		// the others hear of it with the next key, which A makes at once
+		await page(`A.click(${q(t("netkey.back"))}, ${line})`)
+		await act(`A.click(${q(t("view.sure"))}, ${line})`, t("netkey.backDone"), failures)
+		await page(`A.until(() => !${line}, "B admitted again", 30000).then(() => true)`)
 	})
 
 	await step("Eigenes Gerät hinzufügen: alle Gruppen, 15 min, Hinweis zum Root-Tausch", async () => {
