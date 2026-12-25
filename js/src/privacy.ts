@@ -1,6 +1,6 @@
 /**
- * Access and deletion (SPEC 14.4, PLANUNG 3b.6, RF26): `admin.privacy.export` and
- * `admin.privacy.delete`. Ordinary admin methods; a node stores for a peer ID:
+ * Access and deletion (SPEC 14.4, PLANUNG 3b.6, RF26): `admin.privacy.export`,
+ * `admin.privacy.log` and `admin.privacy.delete`. Ordinary admin methods; a node stores for a peer ID:
  * tokens in the store `tokens/` (and the same ones in the authorizer), entries in the audit log (as
  * pseudonym, 14.3), the static ML-KEM key in the cache, open connections, redemptions of
  * invitations, its address record, failed setups and, with the DHT on, its address as contact
@@ -13,12 +13,12 @@
 import { bundleValue, storeEntries, storeRemove } from "./access.ts";
 import { forgetAddressRecord, getAddressRecord } from "./addrrecord.ts";
 import { addressText, addrTexts, type AdminState, ADMIN_DESCRIBE, peerValue, readConfig } from "./admin.ts";
-import { AUDIT_KEEP_MS, type AuditEntry, auditEntryValue, auditPseudonym, readAudit } from "./audit.ts";
+import { auditDays, auditEntries, type AuditEntry, auditEntryValue, auditPseudonym, readAuditDay } from "./audit.ts";
 import { removePeer, type TokenBundle } from "./authorizer.ts";
 import { tokenHolders, tokenRevocationIds } from "./biscuit.ts";
 import { equalBytes, fromHex, toHex } from "./bytes.ts";
 import { CODE } from "./callstate.ts";
-import type { Value } from "./cbor.ts";
+import { encodeValue, type Value } from "./cbor.ts";
 import { keepPeer } from "./config-check.ts";
 import { dhtBootstrapTarget } from "./config-dht.ts";
 import { rootEntryId } from "./config.ts";
@@ -27,6 +27,7 @@ import { dhtForgetPeer, dhtKnownPeer } from "./dht-run.ts";
 import { dhtVerifyKnown } from "./dht-verify.ts";
 import { ipText } from "./dht-service.ts";
 import { parsePeerId, peerIdEd25519 } from "./identity.ts";
+import { KIND } from "./manifest.ts";
 import { DEVICE_OP_LOST, type InviteDevice, loadInviteDevices } from "./invite-devices.ts";
 import { forgetInviteRedemptions, inviteRedemptionsOf } from "./invites.ts";
 import { parseMultiaddr, relayBase } from "./multiaddr.ts";
@@ -38,8 +39,10 @@ import { revokedIds } from "./revocations.ts";
 import { parseRootIdText, rootIdEd25519 } from "./roots.ts";
 import { callError, type ServiceMethod } from "./rpc.ts";
 
-/** IDs of the two methods if the caller picks no others (after 40–54). */
-export const ADMIN_PRIVACY_IDS = { export: 55, delete: 56 } as const;
+/** IDs of the three methods if the caller picks no others. */
+export const ADMIN_PRIVACY_IDS = { export: 55, delete: 56, log: 85 } as const;
+/** `admin.privacy.export` names the latest entries of the log as long as the answer has at most this many bytes; one message takes 65519 (5). */
+export const PRIVACY_EXPORT_BYTES = 60_000;
 
 function holds(b: TokenBundle, peer: Uint8Array): boolean {
 	try {
@@ -58,12 +61,34 @@ function tokensOf(n: NodeSetup, peer: Uint8Array): Array<{ ref: Uint8Array; bund
 		.sort((a, b) => (toHex(a.ref) < toHex(b.ref) ? -1 : 1));
 }
 
-/** Audit log entries for this peer: pseudonym with every existing log-key (14.3). */
-function logOf(n: NodeSetup, peer: Uint8Array): AuditEntry[] {
+/** Audit log entries for this peer, day by day: pseudonym with every existing log-key (14.3). */
+function* logOf(n: NodeSetup, peer: Uint8Array): Generator<AuditEntry[]> {
 	const log = n.rpc.audit;
-	if (!log) return [];
-	const names = log.keys.map((k) => toHex(auditPseudonym(k.key, peer)));
-	return readAudit(log, 0).filter((e) => e.peer !== null && names.includes(toHex(e.peer)));
+	if (!log) return;
+	const names = new Set(log.keys.map((k) => toHex(auditPseudonym(k.key, peer))));
+	const own = (entries: AuditEntry[]) => entries.filter((e) => e.peer !== null && names.has(toHex(e.peer)));
+	if (!log.dir) yield own(auditEntries(log));
+	for (const day of auditDays(log)) yield own(readAuditDay(log, day));
+}
+
+/** The latest entries of this peer that fit into `room` bytes, oldest first, and how many there are. */
+function latestLog(n: NodeSetup, peer: Uint8Array, room: number): { log: Value[]; total: number } {
+	let latest: Array<{ value: Value; size: number }> = [];
+	let bytes = 0;
+	let total = 0;
+	for (const entries of logOf(n, peer)) {
+		total += entries.length;
+		for (const e of entries) {
+			const value = auditEntryValue(e);
+			const size = encodeValue(value).length;
+			latest.push({ value, size });
+			bytes += size;
+		}
+		let first = 0;
+		while (first < latest.length && bytes > room) bytes -= latest[first++]!.size;
+		latest = latest.slice(first);
+	}
+	return { log: latest.map((x) => x.value), total };
 }
 
 /** Known revocations of blocks of these tokens. */
@@ -140,13 +165,14 @@ function peerArg(args: Value[]): Uint8Array {
 }
 
 /**
- * Access: `{peer-id, tokens: [* token-bundle], log: [* audit-entry],
+ * Access: `{peer-id, tokens: [* token-bundle], log: [* audit-entry], log-total,
  * connections: [* peer-info], keys: [* bstr], invites: [* {id, label, time, until, sas}],
  * devices: [? {root, lost}], reports: [* {to, about, kind}], from: [* {ref, peer, time, devices,
  * lost}], config: [* {path, value}], records: [? {addresses, time, until}], attempts: [? {dial,
  * punch, addresses}], revocations, ? dht: [? {address, seen}], ? dht-verify: [? {until, failed}]}`
  * (Appendix C, `privacy-export`; invites since PLANUNG EL19, devices to revocations and dht-verify
- * since RF26).
+ * since RF26). `log` holds the latest entries that fit (`PRIVACY_EXPORT_BYTES`), `log-total` their
+ * number in the log; `admin.privacy.log` sends them all.
  */
 export function privacyExport(n: NodeSetup, s: AdminState, peer: Uint8Array): Value {
 	const ek = keyCacheOf(n.handshake).keys.get(toHex(peer))?.ek;
@@ -157,10 +183,11 @@ export function privacyExport(n: NodeSetup, s: AdminState, peer: Uint8Array): Va
 	const { device, reports } = devicesOf(n, peer);
 	const record = getAddressRecord(n.lookup.book, peer, Date.now())?.record;
 	const tried = s.manager && managerAttempts(s.manager, peer);
-	return {
+	const out: { [key: string]: Value } = {
 		"peer-id": peer,
 		tokens: tokens.map((e) => bundleValue(e.bundle)),
-		log: logOf(n, peer).map(auditEntryValue),
+		log: [],
+		"log-total": 0,
 		connections: [...s.conns.values()].filter((r) => equalBytes(r.peer, peer)).map((r) => peerValue(r)),
 		keys: ek ? [ek.slice()] : [],
 		invites: inviteRedemptionsOf(dirname(n.path), peer),
@@ -176,6 +203,9 @@ export function privacyExport(n: NodeSetup, s: AdminState, peer: Uint8Array): Va
 			"dht-verify": checks ? [{ until: checks.until, failed: checks.failed.map(dhtText).sort() }] : [],
 		}),
 	};
+	// the length of the list and the number take up to 12 bytes more than now
+	const { log, total } = latestLog(n, peer, PRIVACY_EXPORT_BYTES - encodeValue(out).length - 12);
+	return { ...out, log, "log-total": total };
 }
 
 /**
@@ -203,13 +233,17 @@ export function privacyDelete(n: NodeSetup, s: AdminState, peer: Uint8Array): Va
 	const key = forgetStaticKey(keyCacheOf(n.handshake), peer) ? 1 : 0;
 	const records = !equalBytes(peer, n.identity.peerId) && forgetAddressRecord(n.lookup.book, peer) ? 1 : 0;
 	const attempts = s.manager && managerForget(s.manager, peer) ? 1 : 0;
-	const log = logOf(n, peer);
-	const last = log.reduce((m, e) => Math.max(m, e.time), -1);
+	let log = 0;
+	let last = -1;
+	for (const entries of logOf(n, peer)) {
+		log += entries.length;
+		last = entries.reduce((m, e) => Math.max(m, e.time), last);
+	}
 	return {
 		deleted: { tokens: deleted, keys: key, invites, records, attempts, ...(s.dht ? { dht: dhtForgetPeer(s.dht, peer) ? 1 : 0 } : {}) },
 		retained: {
-			log: log.length,
-			"log-until": last < 0 ? null : last + AUDIT_KEEP_MS,
+			log,
+			"log-until": last < 0 ? null : last + n.rpc.audit!.periods.keepMs,
 			revocations,
 			connections: [...s.conns.values()].filter((r) => equalBytes(r.peer, peer)).length,
 			devices: device ? 1 : 0,
@@ -220,8 +254,8 @@ export function privacyDelete(n: NodeSetup, s: AdminState, peer: Uint8Array): Va
 	};
 }
 
-/** The two methods for a node from node.json. */
-export function adminPrivacyMethods(n: NodeSetup, s: AdminState, ids: { export: number; delete: number } = ADMIN_PRIVACY_IDS): ServiceMethod[] {
+/** The three methods for a node from node.json. */
+export function adminPrivacyMethods(n: NodeSetup, s: AdminState, ids: { export: number; delete: number; log: number } = ADMIN_PRIVACY_IDS): ServiceMethod[] {
 	return [
 		{
 			name: "admin.privacy.export",
@@ -234,6 +268,20 @@ export function adminPrivacyMethods(n: NodeSetup, s: AdminState, ids: { export: 
 			describe: ADMIN_DESCRIBE["admin.privacy.delete"]!,
 			id: ids.delete,
 			handler: (c) => privacyDelete(n, s, peerArg(c.args)),
+		},
+		{
+			name: "admin.privacy.log",
+			describe: ADMIN_DESCRIBE["admin.privacy.log"]!,
+			id: ids.log,
+			kind: KIND.output,
+			stream: async (c, _in, out) => {
+				let count = 0;
+				for (const entries of logOf(n, peerArg(c.args))) {
+					for (const e of entries) await out(auditEntryValue(e));
+					count += entries.length;
+				}
+				return count;
+			},
 		},
 	];
 }

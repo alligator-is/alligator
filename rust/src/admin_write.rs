@@ -13,6 +13,7 @@ use crate::config::{
     check_root_scope, is_name, root_ids,
 };
 use crate::config_dht::DhtConfig;
+use crate::config_log::LogConfig;
 use crate::config_mainline::MainlineConfig;
 use crate::node::{NodeAdmin, NodeSetup, held_dir, save_held, write_atomic};
 use crate::revocations::{
@@ -21,9 +22,10 @@ use crate::revocations::{
 };
 use crate::roots::{parse_root_id, parse_root_id_text, parse_token_text, root_id_text};
 use crate::rpc::{
-    CODE_BAD_REQUEST, CODE_INTERNAL, CODE_NOT_FOUND, Call, CallError, ServiceMethod, call_error,
-    handler,
+    CODE_BAD_REQUEST, CODE_FORBIDDEN, CODE_INTERNAL, CODE_NOT_FOUND, Call, CallError,
+    ServiceMethod, call_error, handler,
 };
+use crate::rpc_access::audit_conn;
 use serde_json::{Map, Value as J};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
@@ -67,7 +69,7 @@ pub const ADMIN_WRITE_IDS: AdminWriteIds = AdminWriteIds {
 };
 
 /// Keys that `admin.config.set` may change.
-pub const CONFIG_SET_KEYS: [&str; 7] = [
+pub const CONFIG_SET_KEYS: [&str; 8] = [
     "mode",
     "listen",
     "limits",
@@ -75,7 +77,10 @@ pub const CONFIG_SET_KEYS: [&str; 7] = [
     "adminRemote",
     "trustGroupsFrom",
     "invite",
+    "log",
 ];
+/// Of these, the keys that only a call over the local transport may change (11.1, PLANUNG LF3).
+pub const CONFIG_LOCAL_KEYS: [&str; 1] = ["log"];
 
 struct Ctx {
     path: PathBuf,
@@ -129,6 +134,13 @@ fn mainline_value(c: &MainlineConfig) -> Value {
         (text("on"), Value::Bool(c.on)),
         (text("bootstrap"), Value::Array(boot)),
         (text("port"), port),
+    ])
+}
+
+fn log_value(c: &LogConfig) -> Value {
+    Value::Map(vec![
+        (text("keepDays"), Value::Int(c.keep_days.into())),
+        (text("ipDays"), Value::Int(c.ip_days.into())),
     ])
 }
 
@@ -248,6 +260,7 @@ pub fn config_value(c: &NodeConfigFile) -> Value {
         ),
         (text("dht"), dht_value(&c.dht)),
         (text("mainline"), mainline_value(&c.mainline)),
+        (text("log"), log_value(&c.log)),
         (text("load"), Value::Bool(c.load)),
         (
             text("nat"),
@@ -796,6 +809,13 @@ fn config_set(x: &Ctx, _: &mut NodeAdmin, c: &Call) -> R {
     let Some(Value::Map(m)) = c.args.first() else {
         return Err(bad("argument must be a map"));
     };
+    // whoever takes over a node from far away must not delete the traces (LF3)
+    let local = |k: &Value| matches!(k, Value::Text(k) if CONFIG_LOCAL_KEYS.contains(&k.as_str()));
+    if c.conn.access.is_some() && m.iter().any(|(k, _)| local(k)) {
+        audit_conn(&c.conn, "forbidden", "admin.config.set");
+        let text = "\"log\" can only be changed at the node itself";
+        return Err(call_error(CODE_FORBIDDEN, Some(text)));
+    }
     let mut set = Vec::new();
     for (k, v) in m {
         match k {
@@ -809,8 +829,8 @@ fn config_set(x: &Ctx, _: &mut NodeAdmin, c: &Call) -> R {
     let cfg = update_node_json(&x.path, |raw| {
         for (k, v) in set {
             match (k.as_str(), v) {
-                // limits and invite: the given keys change, the others stay (invite since BA8)
-                ("limits" | "invite", J::Object(lm)) => {
+                // limits, invite and log: the given keys change, the others stay (invite since BA8)
+                ("limits" | "invite" | "log", J::Object(lm)) => {
                     let mut merged = raw
                         .get(&k)
                         .and_then(J::as_object)

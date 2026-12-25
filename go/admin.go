@@ -395,23 +395,39 @@ func AdminMethods(s *AdminState, ids AdminMethodIDs) []ServiceMethod {
 				}
 				return follow(ctx, f, out)
 			}
-			entries, stop := WatchAudit(s.Audit, int64(since), func(e AuditEntry) {
+			days, last, stop := WatchAudit(s.Audit, int64(since), func(e AuditEntry) {
 				if live {
 					f.push(AuditEntryValue(e))
 				}
 			})
 			defer stop()
-			for _, e := range entries {
-				if err := out(AuditEntryValue(e)); err != nil {
+			// day by day, a long retention period does not fit into memory (PLANUNG LF6)
+			sent := uint64(0)
+			for _, day := range days {
+				if err := sendEntries(ReadAuditDay(s.Audit, day, int64(since)), out, &sent); err != nil {
 					return nil, err
 				}
 			}
+			if err := sendEntries(last, out, &sent); err != nil {
+				return nil, err
+			}
 			if !live {
-				return uint64(len(entries)), nil
+				return sent, nil
 			}
 			return follow(ctx, f, out)
 		}},
 	}
+}
+
+// sendEntries sends entries of the audit log as items of a stream and counts them.
+func sendEntries(entries []AuditEntry, out func(any) error, sent *uint64) error {
+	for _, e := range entries {
+		if err := out(AuditEntryValue(e)); err != nil {
+			return err
+		}
+		*sent++
+	}
+	return nil
 }
 
 type relayEntry struct {

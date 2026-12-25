@@ -7194,6 +7194,22 @@ Einträge, 7 Tage bis zur gekürzten IP-Adresse.
 
 **Reihenfolge:** nach MB und vor NR1. Nicht zugleich mit AK: Beide ändern `node.json` und `vectors/config.json`.
 
+Erledigt LF.1 (2026-12-25, SPEC 0.QQQ): `log` in `node.json` mit `keepDays` und `ipDays` in TS, Go und Rust, höchstens
+16 MiB am Tag, Lesen und Aufräumen Tag für Tag. Eigene kleine Dateien: `config-log.ts` / `config_log.go` / `config_log.rs`,
+`audit-entry` und `audit-days` ebenso. Geprüft mit 17 neuen Konfig-Vektoren, mit Abläufen in `vectors/audit.json` (andere
+Fristen, voller Tag, gestellte Uhr) und mit eigenen Tests je Sprache (Auskunft mit dem ältesten Schlüssel, `403` über das
+Netz, fertige Tage werden nicht mehr gelesen). Knoten mit 0.146 und 0.QQQ verstehen sich: Auf der Leitung ist nur
+`admin.privacy.log` neu, ein alter Knoten antwortet darauf mit `404` und auf `log` in `admin.config.set` mit `400`.
+
+| Nr. | Befund | Lösung |
+|---|---|---|
+| LF16 | **Die Auskunft brach schon vorher ab**: `admin.privacy.export` antwortet mit einer einzigen Nachricht (höchstens 65 519 Byte). Ab ungefähr 1000 Einträgen zu einem Peer kam nur `500`, ausgerechnet bei dem, über den viel im Log steht. Mit längeren Fristen wird das häufiger. | `log` enthält die neuesten Einträge, die in 60 000 Byte passen, `log-total` nennt die ganze Zahl. Alle schickt die neue Methode `admin.privacy.log` (ID 85) als Stream. Eine eigene Methode und kein Argument von `admin.log`: Wer nur das Log lesen darf, soll kein Pseudonym auflösen können. |
+| LF17 | **Ein Schreibfehler des Logs traf den Aufrufer**: Volle Platte oder gelöschter Ordner, und in TS schlug der Aufruf fehl, der den Eintrag auslöste. Go und Rust übergingen den Fehler, zählten ihn aber nicht. | Überall gleich: Der Knoten läuft weiter, der Eintrag zählt als verworfen. |
+| LF18 | **Wann ist ein Tag voll?** Einträge sind verschieden groß. Ließe man nach dem ersten, der nicht mehr passt, noch kleinere zu, hinge vom Zufall ab, was fehlt. | Der erste Eintrag ohne Platz schließt den Tag. Der erste Eintrag des nächsten Tages mit Platz nennt die Zahl (`dropped`). |
+| LF19 | **Fertig gekürzte Tage merken**: Ohne Merkzettel müsste jeder Start alle Tage lesen, um das zu wissen. | Die Datei `audit/truncated` nennt den letzten Tag, dessen Adressen alle gekürzt sind. Schreibt der Knoten nach einer zurückgestellten Uhr doch noch in so einen Tag, geht der Merkzettel zurück. Fehlt die Datei, liest er jeden Tag einmal. |
+| LF20 | **Ein Versuch, die Fristen aus der Ferne zu ändern**, ist selbst verdächtig. | Er bekommt `403` und steht als `forbidden` im Log. |
+| LF21 | **Ein halb geschriebener Eintrag** (Platte voll) machte alles unlesbar, was am selben Tag danach kam, und das nächste Aufräumen hätte es gelöscht. Älter als LF. | Nach einem Schreibfehler schneidet der Knoten die Datei auf die letzte gute Länge zurück. Eine volle Platte haben wir nicht nachgestellt. |
+
 **Zwei Befunde dabei**, vom Nutzer am 2026-12-24 beide zum Einplanen angenommen:
 
 - **LF8 Zugriffe:** Das Log enthält nur Abgelehntes, Fehler und Einladungen (9.3), keine gelungenen Verbindungen und

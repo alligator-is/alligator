@@ -1,7 +1,7 @@
 package alligator
 
-// Data access and erasure (SPEC 14.4, PLANUNG 3b.6, RF26): admin.privacy.export and
-// admin.privacy.delete. A node stores for a peer ID: tokens in the store tokens/
+// Data access and erasure (SPEC 14.4, PLANUNG 3b.6, RF26): admin.privacy.export,
+// admin.privacy.log and admin.privacy.delete. A node stores for a peer ID: tokens in the store tokens/
 // (and the same ones in the authorizer), entries in the audit log (as pseudonym, 14.3), the
 // static ML-KEM key in the cache, open connections, redemptions of invitations, its address
 // record, failed setups and, with the DHT on, its address as contact there (2.4). The operator's
@@ -16,6 +16,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"iter"
 	"maps"
 	"net"
 	"os"
@@ -26,11 +27,15 @@ import (
 	"time"
 )
 
-// AdminPrivacyMethodIDs are the IDs of admin.privacy.export and .delete.
-type AdminPrivacyMethodIDs struct{ Export, Delete uint64 }
+// AdminPrivacyMethodIDs are the IDs of admin.privacy.export, .delete and .log.
+type AdminPrivacyMethodIDs struct{ Export, Delete, Log uint64 }
 
-// DefaultAdminPrivacyIDs: after 40–54.
-var DefaultAdminPrivacyIDs = AdminPrivacyMethodIDs{Export: 55, Delete: 56}
+// DefaultAdminPrivacyIDs are the IDs when the caller chooses no others.
+var DefaultAdminPrivacyIDs = AdminPrivacyMethodIDs{Export: 55, Delete: 56, Log: 85}
+
+// PrivacyExportBytes: admin.privacy.export names the latest entries of the log as long as the
+// answer has at most this many bytes; one message takes 65519 (5).
+const PrivacyExportBytes = 60_000
 
 // TokenRevocationIDs returns the revocation IDs (8.8) directly from the protobuf: the
 // signature of each block, authority first. Without checking the signatures.
@@ -133,26 +138,54 @@ func tokensOf(n *NodeSetup, peer []byte) []heldToken {
 	return out
 }
 
-// logOf: entries of the audit log for this peer, pseudonym with every existing log-key.
-func logOf(n *NodeSetup, peer []byte) []AuditEntry {
-	l := n.RPC.Audit
-	if l == nil {
-		return nil
-	}
-	l.mu.Lock()
-	names := map[string]bool{}
-	for _, k := range l.keys {
-		names[string(AuditPseudonym(k.key, peer))] = true
-	}
-	entries := l.read(0)
-	l.mu.Unlock()
-	var out []AuditEntry
-	for _, e := range entries {
-		if e.Peer != nil && names[string(e.Peer)] {
-			out = append(out, e)
+// logOf: entries of the audit log for this peer, day by day: pseudonym with every existing
+// log-key (14.3).
+func logOf(n *NodeSetup, peer []byte) iter.Seq[[]AuditEntry] {
+	return func(yield func([]AuditEntry) bool) {
+		l := n.RPC.Audit
+		if l == nil {
+			return
+		}
+		names := map[string]bool{}
+		l.mu.Lock()
+		for _, k := range l.keys {
+			names[string(AuditPseudonym(k.key, peer))] = true
+		}
+		l.mu.Unlock()
+		own := func(entries []AuditEntry) []AuditEntry {
+			return slices.DeleteFunc(entries, func(e AuditEntry) bool { return e.Peer == nil || !names[string(e.Peer)] })
+		}
+		if l.dir == "" {
+			yield(own(AuditEntries(l, 0)))
+			return
+		}
+		for _, day := range AuditDays(l, 0) {
+			if !yield(own(ReadAuditDay(l, day, 0))) {
+				return
+			}
 		}
 	}
-	return out
+}
+
+// latestLog: the latest entries of this peer that fit into room bytes, oldest first, and how many
+// there are.
+func latestLog(n *NodeSetup, peer []byte, room int) ([]any, uint64) {
+	latest, sizes := []any{}, []int{}
+	used, total := 0, uint64(0)
+	for entries := range logOf(n, peer) {
+		total += uint64(len(entries))
+		for _, e := range entries {
+			size := len(encodeEntry(e))
+			latest, sizes = append(latest, AuditEntryValue(e)), append(sizes, size)
+			used += size
+		}
+		first := 0
+		for ; first < len(sizes) && used > room; first++ {
+			used -= sizes[first]
+		}
+		latest, sizes = slices.Clone(latest[first:]), slices.Clone(sizes[first:])
+	}
+	return latest, total
 }
 
 func connsOf(s *AdminState, peer []byte) []*PeerRecord {
@@ -310,13 +343,15 @@ func configOf(n *NodeSetup, peer []byte, device *OwnDevice) ([]any, error) {
 	return out, nil
 }
 
-// PrivacyExport: {peer-id, tokens: [* token-bundle], log: [* audit-entry],
+// PrivacyExport: {peer-id, tokens: [* token-bundle], log: [* audit-entry], log-total,
 // connections: [* peer-info], keys: [* bstr], invites: [* {id, label, time, until, sas}],
 // devices: [? {root, lost}], reports: [* {to, about, kind}], from: [* {ref, peer, time, devices,
 // lost}], config: [* {path, value}], records: [? {addresses, time, until}], attempts: [? {dial,
 // punch, addresses}], revocations, ? dht: [? {address, seen}], ? dht-verify: [? {until, failed}]}
 // (Appendix C, privacy-export;
-// invites since PLANUNG EL19, devices to revocations since RF26).
+// invites since PLANUNG EL19, devices to revocations since RF26). log holds the latest entries
+// that fit (PrivacyExportBytes), log-total their number in the log; admin.privacy.log sends them
+// all.
 func PrivacyExport(n *NodeSetup, s *AdminState, peer []byte) (map[string]any, error) {
 	settings, err := peerSettings(n, peer)
 	if err != nil {
@@ -326,10 +361,6 @@ func PrivacyExport(n *NodeSetup, s *AdminState, peer []byte) (map[string]any, er
 	tokens := []any{}
 	for _, t := range held {
 		tokens = append(tokens, BundleValue(t.bundle))
-	}
-	log := []any{}
-	for _, e := range logOf(n, peer) {
-		log = append(log, AuditEntryValue(e))
 	}
 	conns := []any{}
 	for _, r := range connsOf(s, peer) {
@@ -352,7 +383,7 @@ func PrivacyExport(n *NodeSetup, s *AdminState, peer []byte) (map[string]any, er
 			tried = append(tried, map[string]any{"dial": uint64(a.dial), "punch": uint64(a.punch), "addresses": multiaddrTexts(a.addrs)})
 		}
 	}
-	out := map[string]any{"peer-id": append([]byte{}, peer...), "tokens": tokens, "log": log, "connections": conns, "keys": keys, "invites": invites,
+	out := map[string]any{"peer-id": append([]byte{}, peer...), "tokens": tokens, "log": []any{}, "log-total": uint64(0), "connections": conns, "keys": keys, "invites": invites,
 		"devices": settings.devices, "reports": settings.reports, "from": settings.from, "config": settings.config,
 		"records": records, "attempts": tried, "revocations": revocationsOf(n, held)}
 	if r := adminDHT(s); r != nil {
@@ -370,6 +401,12 @@ func PrivacyExport(n *NodeSetup, s *AdminState, peer []byte) (map[string]any, er
 		}
 		out["dht"], out["dht-verify"] = contacts, checks
 	}
+	rest, err := EncodeValue(out)
+	if err != nil {
+		return nil, err
+	}
+	// the length of the list and the number take up to 12 bytes more than now
+	out["log"], out["log-total"] = latestLog(n, peer, PrivacyExportBytes-len(rest)-12)
 	return out, nil
 }
 
@@ -426,14 +463,16 @@ func PrivacyDelete(n *NodeSetup, s *AdminState, peer []byte) (map[string]any, er
 	if m := adminManager(s); m != nil && managerForget(m, PeerID(peer)) {
 		tried = 1
 	}
-	log := logOf(n, peer)
-	var until any
-	if len(log) > 0 {
-		last := log[0].Time
-		for _, e := range log {
+	log, last := uint64(0), int64(0)
+	for entries := range logOf(n, peer) {
+		log += uint64(len(entries))
+		for _, e := range entries {
 			last = max(last, e.Time)
 		}
-		until = uint64(last + AuditKeep.Milliseconds())
+	}
+	var until any
+	if log > 0 {
+		until = uint64(last + n.RPC.Audit.periods.keepMs)
 	}
 	gone := map[string]any{"tokens": deleted, "keys": key, "invites": uint64(invites), "records": record, "attempts": tried}
 	if r := adminDHT(s); r != nil {
@@ -445,7 +484,7 @@ func PrivacyDelete(n *NodeSetup, s *AdminState, peer []byte) (map[string]any, er
 	return map[string]any{
 		"deleted": gone,
 		"retained": map[string]any{
-			"log":         uint64(len(log)),
+			"log":         log,
 			"log-until":   until,
 			"revocations": revokedCount,
 			"connections": uint64(len(connsOf(s, peer))),
@@ -457,19 +496,13 @@ func PrivacyDelete(n *NodeSetup, s *AdminState, peer []byte) (map[string]any, er
 	}, nil
 }
 
-// AdminPrivacyMethods are the two methods for a node from node.json.
+// AdminPrivacyMethods are the three methods for a node from node.json.
 func AdminPrivacyMethods(n *NodeSetup, s *AdminState, ids AdminPrivacyMethodIDs) []ServiceMethod {
 	method := func(name string, id uint64, f func(*NodeSetup, *AdminState, []byte) (map[string]any, error)) ServiceMethod {
 		return ServiceMethod{Name: name, ID: id, Describe: AdminDescribe[name], Handler: func(_ context.Context, r Request) (any, error) {
-			if len(r.Args) != 1 {
-				return nil, badRequest("[peer-id]")
-			}
-			p, ok := r.Args[0].([]byte)
-			if !ok {
-				return nil, badRequest("peer-id must be bstr")
-			}
-			if _, err := ParsePeerID(p); err != nil {
-				return nil, badRequest("not a valid peer ID")
+			p, err := peerArg(r.Args)
+			if err != nil {
+				return nil, err
 			}
 			return f(n, s, p)
 		}}
@@ -477,5 +510,18 @@ func AdminPrivacyMethods(n *NodeSetup, s *AdminState, ids AdminPrivacyMethodIDs)
 	return []ServiceMethod{
 		method("admin.privacy.export", ids.Export, PrivacyExport),
 		method("admin.privacy.delete", ids.Delete, PrivacyDelete),
+		{Name: "admin.privacy.log", ID: ids.Log, Kind: KindOutput, Describe: AdminDescribe["admin.privacy.log"], Stream: func(_ context.Context, r Request, _ iter.Seq2[any, error], out func(any) error) (any, error) {
+			p, err := peerArg(r.Args)
+			if err != nil {
+				return nil, err
+			}
+			sent := uint64(0)
+			for entries := range logOf(n, p) {
+				if err := sendEntries(entries, out, &sent); err != nil {
+					return nil, err
+				}
+			}
+			return sent, nil
+		}},
 	}
 }

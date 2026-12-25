@@ -804,3 +804,7 @@ Phase 3b (Admin-API, Schritte in PLANUNG.md, Abschnitt 5b):
 - Schritt MB, dritter Teil (2026-12-24): App und `alligator node methods` fragen in ihrer Sprache nach den Texten,
   die App erst, wenn jemand die Methoden ansieht. Verteiler und `alligator types` fragen weiter ohne Sprache.
   Beispiele stehen in den Vorlagen von `alligator new` und in den Anleitungen der Website. SPEC 0.146.
+- Schritt LF, erster Teil (2026-12-25): Die Fristen des Audit-Logs sind einstellbar: `log` in `node.json` mit
+  `keepDays` (1 bis 730 Tage, Standard 30) und `ipDays` (Standard 7). Ändern geht nur am Knoten selbst, über das
+  Netz kommt `403`. Höchstens 16 MiB am Tag, gelesen und aufgeräumt wird Tag für Tag. Die Auskunft zu einer Peer-ID
+  brach bei sehr vielen Einträgen ab, jetzt nennt sie die Zahl, und `admin.privacy.log` schickt alle. SPEC 0.QQQ.

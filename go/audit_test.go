@@ -37,20 +37,29 @@ type auditVectors struct {
 		CBOR   string  `json:"cbor"`
 	} `json:"entries"`
 	Log struct {
-		Rate  int `json:"rate"`
-		Steps []struct {
-			At  int64 `json:"at"`
-			Add *struct {
-				Kind   string  `json:"kind"`
-				Peer   *string `json:"peer"`
-				IP     *string `json:"ip"`
-				Detail string  `json:"detail"`
-			} `json:"add"`
-			Expect  string   `json:"expect"`
-			Prune   *int64   `json:"prune"`
-			Entries []string `json:"entries"`
-		} `json:"steps"`
+		Rate  int         `json:"rate"`
+		Steps []auditStep `json:"steps"`
 	} `json:"log"`
+	Logs []struct {
+		Name string `json:"name"`
+		LogConfig
+		Rate     int         `json:"rate"`
+		DayBytes int         `json:"dayBytes"`
+		Steps    []auditStep `json:"steps"`
+	} `json:"logs"`
+}
+
+type auditStep struct {
+	At  int64 `json:"at"`
+	Add *struct {
+		Kind   string  `json:"kind"`
+		Peer   *string `json:"peer"`
+		IP     *string `json:"ip"`
+		Detail string  `json:"detail"`
+	} `json:"add"`
+	Expect  string   `json:"expect"`
+	Prune   *int64   `json:"prune"`
+	Entries []string `json:"entries"`
 }
 
 func str(p *string) string {
@@ -100,8 +109,9 @@ func TestAuditVectors(t *testing.T) {
 	}
 }
 
-func runAuditSteps(t *testing.T, v auditVectors, l *AuditLog, upTo int) {
-	for i, s := range v.Log.Steps[:upTo] {
+func runAuditSteps(t *testing.T, l *AuditLog, steps []auditStep, read func(*AuditLog, int64) []AuditEntry) {
+	t.Helper()
+	for i, s := range steps {
 		switch {
 		case s.Add != nil:
 			var peer []byte
@@ -115,7 +125,7 @@ func runAuditSteps(t *testing.T, v auditVectors, l *AuditLog, upTo int) {
 			PruneAudit(l, time.UnixMilli(*s.Prune))
 		default:
 			got := []string{}
-			for _, e := range AuditEntries(l, 0) {
+			for _, e := range read(l, 0) {
 				got = append(got, entryHex(e))
 			}
 			if !slices.Equal(got, append([]string{}, s.Entries...)) {
@@ -129,7 +139,28 @@ func TestAuditSteps(t *testing.T) {
 	var v auditVectors
 	readJSON(t, "../spec/vectors/audit.json", &v)
 	l, _ := NewAuditLog(AuditOptions{Rate: v.Log.Rate, Key: unhexT(t, v.LogKey)}, time.UnixMilli(v.Log.Steps[0].At))
-	runAuditSteps(t, v, l, len(v.Log.Steps))
+	runAuditSteps(t, l, v.Log.Steps, AuditEntries)
+}
+
+// other periods and a full day, in memory and on disk (PLANUNG LF1, LF5)
+func TestAuditPeriodVectors(t *testing.T) {
+	var v auditVectors
+	readJSON(t, "../spec/vectors/audit.json", &v)
+	if len(v.Logs) == 0 {
+		t.Fatal("no sequences")
+	}
+	for _, x := range v.Logs {
+		t.Run(x.Name, func(t *testing.T) {
+			o := AuditOptions{Log: &x.LogConfig, Rate: x.Rate, DayBytes: x.DayBytes, Key: unhexT(t, v.LogKey)}
+			for _, disk := range []bool{false, true} {
+				read := AuditEntries
+				if disk {
+					o.Dir, read = t.TempDir(), ReadAudit
+				}
+				runAuditSteps(t, newLog(t, o, x.Steps[0].At), x.Steps, read)
+			}
+		})
+	}
 }
 
 func TestAuditDisk(t *testing.T) {
@@ -141,7 +172,7 @@ func TestAuditDisk(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	runAuditSteps(t, v, l, 7)
+	runAuditSteps(t, l, v.Log.Steps[:7], AuditEntries)
 	names := func() []string {
 		fs, _ := os.ReadDir(dir)
 		var out []string

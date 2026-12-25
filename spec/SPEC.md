@@ -1,4 +1,4 @@
-# Alligator v2 – Protokoll-Spezifikation (Entwurf 0.146)
+# Alligator v2 – Protokoll-Spezifikation (Entwurf 0.QQQ)
 
 Ziel: verschlüsseltes Peer-to-Peer-RPC mit **minimalem Traffic**, nativ implementierbar in
 Rust, Go und JS/TS ohne FFI. Nachfolger von Alligator 1.x (secret-handshake +
@@ -2817,6 +2817,7 @@ Jeder Knoten MUSS die folgenden Ressourcen begrenzen. Die Werte sind Empfehlunge
 | Argumente von `$invite` (seit 0.84) | 32 Byte, mit `back` 12 288 Byte (CBOR der Liste) | `ERROR 400` |
 | Relay: Reservierungen | 128 | `ERROR 429` |
 | Audit-Log: Einträge | 100 pro Sekunde (festes Fenster ab dem ersten Eintrag) | verwerfen und zählen; Eintrag `dropped` (9.3) |
+| Audit-Log: Größe (seit 0.QQQ) | 16 777 216 Byte (16 MiB) je Tag (UTC) | bis zum Ende des Tages verwerfen und zählen; alte Einträge verdrängt das nie, sonst könnte ein Angreifer Spuren überschreiben (9.3) |
 | Rückstand eines Live-Streams der Admin-API (11.1) | 1024 Items | Stream mit `ERROR 429` beenden |
 | Relay: weitergeleitete Verbindungen (ohne die der Gäste) | 256 | `ERROR 429` |
 | Relay: Verbindungen von Gästen (13.3, seit 0.125) | je IPv4-Adresse, IPv6-/64 bzw. Relay-Peer 10 Versuche pro Minute (auch gescheiterte; festes Fenster) und 4 zugleich; 8 zugleich je Ziel; 32 zugleich im Knoten | `ERROR 429` `guests` |
@@ -2918,15 +2919,20 @@ Verbindung belegen.
     | `rejected` | Abruf statischer Schlüssel pro IP (9.2, seit 0.101) | `keyFetch` | ja | ja |
     | `rejected` | Frist der Zulassung abgelaufen (8.10) | `admission` | ja | ja |
     | `invite` | Einlösen einer Einladung mit `$invite` (2, seit 0.83; geschrieben seit 0.84) | Grund `ok`, `unknown`, `expired`, `used`, `declined`, `rate`, bei bekannter Einladung ` <id>`; nie der Code | ja | nein |
-    | `dropped` | erster Eintrag nach verworfenen (Rate-Limit) | Zahl als Text | nein | nein |
+    | `dropped` | erster Eintrag nach verworfenen (9.2), der wieder Platz hat | Zahl als Text | nein | nein |
 
   - **Sparsam** (14): Die IP-Adresse steht nur bei Ereignissen der Verbindung (`conn`,
     `rejected`). Argumente kommen nie ins Log. Ein normales Verbindungsende, Fehler des
     Sockets und gescheiterte Handshakes (ohne Peer-ID, meist Scanner; begrenzt durch
     9.2) kommen nicht ins Log. Ein NOTIFY vor der Zulassung wird ohne Eintrag verworfen.
-  - Fehler beim Schreiben des Logs halten den Knoten nicht an.
+  - **Voller Tag** (seit 0.QQQ): Passt ein Eintrag nicht mehr unter die Grenze des Tages (9.2), kommt an
+    diesem Tag keiner mehr hinein, auch kein kürzerer. Der erste Eintrag des nächsten Tages nennt davor
+    die Zahl der verworfenen. Beim Start gilt die Größe der Datei von heute.
+  - Fehler beim Schreiben des Logs halten den Knoten nicht an. Was sich nicht schreiben lässt, zählt als
+    verworfen.
   - **Lesen** (`admin.log`, 11.1): mit Ordner aus den Tagesdateien ab dem Tag von
-    `since`, sonst aus dem Speicher. Eine Datei mit kaputtem Ende (Abbruch beim
+    `since`, sonst aus dem Speicher. Ein Knoten SOLL Tag für Tag lesen und senden, nie alle Tage zugleich
+    im Speicher halten (seit 0.QQQ). Eine Datei mit kaputtem Ende (Abbruch beim
     Schreiben) wird bis zum ersten Eintrag gelesen, der sich nicht lesen lässt.
 - **Lieferkette**: möglichst wenige Abhängigkeiten, Lockfiles mit festen Versionen,
   regelmäßige Prüfung auf bekannte Lücken (z. B. `npm audit`, `govulncheck`,
@@ -2939,8 +2945,8 @@ Verbindung belegen.
 - **Geheimnisse**: Seeds, `dk` und abgeleitete Schlüssel werden nach Gebrauch
   überschrieben, soweit die Sprache das zulässt.
 - **Logs sind Metadaten**: Ein Log mit Peer-IDs und Methoden zeigt, wer wann was getan
-  hat. Logs MÜSSEN nach höchstens 30 Tagen gelöscht werden (14.3); Inhalte von
-  Argumenten gehören nicht ins Log.
+  hat. Logs MÜSSEN nach 30 Tagen gelöscht werden, wenn der Betreiber nicht ausdrücklich eine andere Frist
+  einstellt (14.3); Inhalte von Argumenten gehören nicht ins Log.
 
 ### 9.4 Ernstfall: gestohlene Schlüssel
 
@@ -3243,7 +3249,8 @@ stehen im Manifest, ihre IDs vergibt der Knoten wie bei allen Anwendungsmethoden
 der Authorizer prüft sie nach Abschnitt 8. Ein Admin bekommt Zugriff z. B. mit
 `right_prefix("admin.")`. Die Implementierungen vergeben ohne andere Wahl die IDs 40 bis
 54 in der Reihenfolge der Tabelle (`admin.status` 40 bis `admin.config.set` 54, ohne
-`admin.privacy.*`), dazu `admin.privacy.export` 55 und `admin.privacy.delete` 56,
+`admin.privacy.*`), dazu `admin.privacy.export` 55, `admin.privacy.delete` 56 und
+`admin.privacy.log` 85 (seit 0.QQQ),
 `admin.roots.info` 83 und `admin.roots.scope` 84 (0.96; 57–65 sind für `node.load.*`,
 `node.nat.*` und `node.relay.*` vergeben, 66–81 für Einladungen und eigene Geräte, 82 für
 `node.conn.hold`, 90–92 für die DHT: `node.dht.info` 90, `node.dht.join` 91, `admin.dht.lookup` 92); eine Anwendung DARF
@@ -3252,8 +3259,9 @@ Admin-Methode `desc`, `args`, bei Streams `item`, und `result` (7.2); die Schema
 in `vectors/schema.json` (`admin`) und sind in allen Implementierungen dieselben Bytes.
 `admin.config.set` nimmt ein `struct` mit `mode` (`open`/`closed`), `listen`, `limits`
 (Map mit `uint`), `metadata` (`uint`, 0–2), `adminRemote`, `trustGroupsFrom` (Liste
-von Root-IDs oder `null`, 0.95) und `invite` (Map, seit 0.107); jeder andere Schlüssel ist
-`unknown`. `limits` und `invite` ändern nur die angegebenen Schlüssel, die übrigen bleiben;
+von Root-IDs oder `null`, 0.95), `invite` (Map, seit 0.107) und `log` (Map, seit 0.QQQ, nur über den lokalen
+Transport); jeder andere Schlüssel ist
+`unknown`. `limits`, `invite` und `log` ändern nur die angegebenen Schlüssel, die übrigen bleiben;
 geprüft wird die ganze `node.json` danach (11.4).
 
 | Methode | kind | Argumente | Ergebnis bzw. Items |
@@ -3274,6 +3282,7 @@ geprüft wird die ganze `node.json` danach (11.4).
 | `admin.tokens.remove` | 0 | `[token-ref]` | `null`; `ERROR 404`, wenn unbekannt; löscht auch `held/<token-ref>.root` und `.from` (seit 0.86) |
 | `admin.revocations.put` | 0 | `[eintrag]` | `null`, wenn neu oder schon bekannt; sonst `ERROR 400` mit Grund (ungültig, unbekannter Root, abgelaufen) |
 | `admin.privacy.export` / `.delete` | 0 | `[peer-id]` | `privacy-export` bzw. `privacy-delete` (Anhang C); Auskunft bzw. Löschung (14.4); eine ungültige Peer-ID gibt `ERROR 400` |
+| `admin.privacy.log` | 2 | `[peer-id]` | Items: alle Einträge des Audit-Logs zu dieser Peer-ID (`audit-entry`), die ältesten zuerst; Ergebnis: Zahl der Items (14.4, seit 0.QQQ); eine ungültige Peer-ID gibt `ERROR 400` |
 | `admin.dht.lookup` | 0 | `[peer-id]` | `address-record / null` (2, als `bstr`): der Record mit der höchsten `seq`, gesucht nur in der DHT (2.4, seit 0.128), höchstens 10 s lang; `null` = nicht gefunden. Nur mit `dht` im Manifest; `ERROR 400` bei ungültiger Peer-ID, `503`, solange die DHT noch startet |
 | `admin.invites.ls` | 0 | `[]` | `[* invite-info]` (Anhang C) nach `id` sortiert, nie der Code; ohne `invite` `[]` (2, seit 0.83) |
 | `admin.invites.create` | 0 | `[invite-create]` (Anhang C) | `{"id", "text", "expires", ? "omitted"}`; `omitted` (seit 0.127): die Adressen als Text, die nicht in die Einladung passten (2), in der Reihenfolge der Kandidaten; fehlt, wenn alle passen; Fehler `ERROR 400` mit Pfad, z. B. `args[0].groups[1]: scope` für eine Gruppe außerhalb von `invite.groups`; ohne `invite` `ERROR 400` (2, seit 0.83) |
@@ -3335,7 +3344,7 @@ geprüft wird die ganze `node.json` danach (11.4).
   Revocation-ID sofort in den Authorizer und gibt den Eintrag über `$revocations`
   weiter. So kommt ein Widerruf, den ein Root offline signiert hat, ins Netz.
 - **Einstellungen**: `admin.config.set` ändert nur `mode`, `listen`, `limits`,
-  `metadata`, `adminRemote` und `trustGroupsFrom` (11.4); jeder andere Schlüssel gibt
+  `metadata`, `adminRemote`, `trustGroupsFrom`, `invite` und `log` (11.4); jeder andere Schlüssel gibt
   `ERROR 400`. `trustGroupsFrom` wirkt sofort und leert den Zwischenspeicher der Gruppen
   (13.5).
   `seed`, `appKey`, `appKeyFile` und `profile` gehören zur Identität, `roots` und `access` haben
@@ -3345,6 +3354,10 @@ geprüft wird die ganze `node.json` danach (11.4).
   Neustart; `admin.config.get` zeigt schon die neue Datei. `announce` und `local` zeigt
   nur `admin.config.get`: Eine falsche Adresse machte den Knoten unauffindbar bzw.
   schnitte den lokalen Zugang ab.
+- **`log` nur am Knoten selbst** (seit 0.QQQ): Ein `admin.config.set` mit `log` MUSS der Knoten über das Netz ganz
+  ablehnen (`ERROR 403` mit dem Text `"log" can only be changed at the node itself`, Eintrag `forbidden` im Audit-Log), auch
+  mit `adminRemote` und `right("admin.config.set")`: Wer einen Knoten aus der Ferne übernimmt, könnte sonst mit einer
+  kurzen Frist seine Spuren löschen lassen. Es geht nur über den lokalen Transport oder in `node.json`.
 - **Lokaler Zugang**: Ein Knoten MUSS die Admin-API auch über einen lokalen Transport
   anbieten (Unix-Socket bzw. Named Pipe unter Windows), auf den nur der
   Betriebssystem-Benutzer des Knotens zugreifen kann. Aufrufe über diesen Transport
@@ -3496,6 +3509,7 @@ bleibt die Prüfung nach diesem Abschnitt.
 | `adminRemote` | nein | `false` | `true` oder `false`: `admin.roots.*` und `admin.config.set` auch über das Netz (11.1) |
 | `trustGroupsFrom` | nein | `null` | Von welchen Roots der Knoten Gruppen glaubt (13.5, seit 0.95): `null` = von allen Roots, denen er vertraut; sonst eine Liste von Root-IDs in Textform (8.11), keine doppelt, Profil-Regeln wie bei `roots`; leer = von keinem. Fehler `trustGroupsFrom` `type` bzw. `trustGroupsFrom[i]` `format`/`duplicate`. Ein Eintrag, der nicht unter `roots` steht (auch nicht der eigene Schlüssel), ist erlaubt, zählt aber nichts; `node check` warnt davor und bei mehreren Roots ohne `trustGroupsFrom`. In `admin.config.get` und `.set` |
 | `local` | nein | `null` | Lokaler Transport (11.1): `null` = Standardadresse, Pfad (relativ zu `node.json`; unter Windows mit `\\.\pipe\` am Anfang) oder `false` = aus |
+| `log` | nein | `{"keepDays": 30, "ipDays": 7}` | Fristen des Audit-Logs in Tagen (14.3, seit 0.QQQ): `keepDays` 1–730, so lange bleibt ein Eintrag; `ipDays` 0–730, so lange steht seine IP-Adresse ganz darin, 0 = schon beim Schreiben gekürzt. Fehlt `ipDays`, gilt 7 oder `keepDays`, wenn das kleiner ist. Fehler: kein Objekt (auch `null`) `type` an `log`; `log.<k>` `unknown`, `type`, `range`; `ipDays` größer als `keepDays` `conflict` an `log.ipDays` (nur, wenn beide für sich gültig sind). In `admin.config.get`; in `.set` nur über den lokalen Transport (11.1) |
 | `load` | nein | `false` | `true` oder `false`: `node.load.get` und `node.load.watch` anbieten (13.5, 14.2). In `admin.config.get`, nicht in `.set` |
 | `nat` | nein | `true` | NAT-Hilfe und Hole Punching (13.2, 13.4): `true` (alles), `false` (nichts) oder einzeln `{"observe", "dialback", "punch"}` mit je `true`/`false`, fehlende Einträge `true` (seit 0.78, PLANUNG Y1–Y5). `observe` bietet `node.nat.observed` an, `dialback` `node.nat.dialback`, `punch` `node.nat.punch` und `node.nat.sync` und erlaubt Hole Punching. In der geprüften Konfiguration immer als Objekt. In `admin.config.get`, nicht in `.set` |
 | `portMapping` | nein | `false` | `true` oder `false`: den Router per UPnP-IGD um eine Weiterleitung des eigenen Ports bitten (13.2), nur für die IPv4-Adressen aus `listen`. In `admin.config.get`, nicht in `.set` |
@@ -3585,9 +3599,12 @@ bleibt die Prüfung nach diesem Abschnitt.
   Datei `JJJJ-MM-TT` mit den Einträgen als CBOR-Folge (`audit-entry` hintereinander),
   angehängt. Die log-keys (14.3) liegen in `audit/keys` als CBOR
   `[* [beginn-ms: uint, key: bstr .size 32]]`. Zum Kürzen wird eine Datei über eine
-  temporäre Datei und Umbenennen neu geschrieben. Beim Aufräumen liest der Knoten jede
-  Tagesdatei bis zum ersten kaputten Eintrag und schreibt sie ohne den kaputten Rest neu;
-  ist nichts lesbar, löscht er sie.
+  temporäre Datei und Umbenennen neu geschrieben. Beim Aufräumen geht der Knoten Datei für Datei vor und
+  liest nur (seit 0.QQQ): die von heute und gestern, die mit fälligen IP-Adressen und die, deren erste Einträge
+  zu alt sind. Er liest sie bis zum ersten kaputten Eintrag und schreibt sie ohne den kaputten Rest neu;
+  ist nichts lesbar, löscht er sie. Die Datei `audit/truncated` nennt den letzten Tag (`JJJJ-MM-TT` und Zeilenende), an dem
+  und vor dem alle IP-Adressen gekürzt sind; diese Tage liest er dafür nicht mehr. Fehlt sie oder ist sie kaputt,
+  liest er jeden Tag noch einmal. Schreibt er in einen solchen Tag (zurückgestellte Uhr), nennt sie danach den Tag davor.
 - **Eigene Tokens** (SOLL, 11.1): Tokens, die der Knoten als Holder vorlegt, liegen im
   Unterordner `held/` neben `node.json`, Name und Inhalt wie in `tokens/`. Beim Start
   lädt er sie und prüft den Hash wie dort. Ein Token eines fremden Roots (Einladung,
@@ -4504,7 +4521,7 @@ technische Einordnung, keine Rechtsberatung.
 | Peer-ID | pseudonym; personenbezogen, sobald ein Gerät einer Person zugeordnet ist | Handshake, Tokens, Logs, Records |
 | IP-Adressen | personenbezogen | Verbindungen, Adress-Records, Logs, `node.nat.observed`, `admin.peers` |
 | Tokens | Peer-ID mit Gruppen und Rechten | Token-Cache, `$token` |
-| Audit-Log | wer wann welche Methode aufgerufen hat | jeder Knoten (9.3) |
+| Audit-Log | wer wann abgewiesen wurde und bei welcher Methode, ungültige Tokens, Fehler der Verbindung und Einlösungen von Einladungen; gelungene Verbindungen und Aufrufe stehen nicht darin. Peer-ID als Pseudonym, bei Verbindungen die IP-Adresse | jeder Knoten, `audit/` (9.3, 11.4) |
 | Widerrufe | indirekt einem Holder zuordenbar | alle Knoten (8.8) |
 | Adress-Records | Peer-ID, IP-Adressen, Zeitpunkte | Cache, `$lookup`, pkarr |
 | Einlösungen von Einladungen (seit 0.84) | Peer-ID, Notiz, Zeit | `invites/<id>` (2, 11.4) |
@@ -4554,7 +4571,7 @@ konfiguriert werden:
 
 | Gespeichert | Frist |
 |---|---|
-| Audit-Log | 30 Tage; IP-Adressen darin nach 7 Tagen gekürzt (IPv4 auf /24, IPv6 auf /48) |
+| Audit-Log | 30 Tage; IP-Adressen darin nach 7 Tagen gekürzt (IPv4 auf /24, IPv6 auf /48). Einstellbar mit `log` in `node.json` (11.4, seit 0.QQQ) |
 | Token-Cache | bis zum Ablauf des Tokens |
 | Adress-Records | bis zu ihrem Ablauf (2) |
 | Einlösungen von Einladungen | bis zum Ablauf ihres Tokens oder bis zum Widerruf (11.4) |
@@ -4578,32 +4595,35 @@ konfiguriert werden:
 - **Pseudonyme Logs**: Peer-IDs stehen im Log nicht im Klartext, sondern als
   `BLAKE2s-128(key = log-key, peer-id)`: BLAKE2s mit Schlüsselparameter (RFC 7693),
   16 Byte Ausgabe, über die binäre Peer-ID (`vectors/audit.json`). Der `log-key` ist ein
-  Zufallswert (32 Byte), der nur auf dem Knoten liegt und alle 30 Tage wechselt; ein
-  alter Schlüssel wird gelöscht, wenn sein Nachfolger älter als 30 Tage ist (dann sind
+  Zufallswert (32 Byte), der nur auf dem Knoten liegt und alle 30 Tage wechselt, auch bei einer anderen
+  Frist; ein alter Schlüssel wird gelöscht, wenn sein Nachfolger älter als `keepDays` ist (Standard 30 Tage; dann sind
   die Logs seines Zeitraums weg). Wer eine bestimmte Peer-ID sucht (Auskunft,
   Untersuchung), berechnet ihren Hash mit den vorhandenen Schlüsseln.
 - **IP-Adressen** im Log: IPv4 mit Punkten, IPv6 nach RFC 5952 (klein, ohne führende
   Nullen, die längste Folge von mindestens zwei Nullgruppen als `::`), IPv4 in IPv6
   (`::ffff:a.b.c.d`) als IPv4, ohne Zone. Gekürzt: `a.b.c.0/24` bzw. die ersten drei
   Gruppen mit `::/48` (z. B. `2001:db8:1::/48`).
-- Fristen gelten ab der Zeit des Eintrags: gekürzt, wenn er älter als 7 Tage ist,
-  gelöscht, wenn er älter als 30 Tage ist. Eine Tagesdatei (11.4) wird gelöscht, wenn
-  ihr ganzer Tag älter als 30 Tage ist.
+- Fristen gelten ab der Zeit des Eintrags: gekürzt, wenn er älter als `ipDays` ist (Standard 7 Tage, bei 0 schon beim
+  Schreiben), gelöscht, wenn er älter als `keepDays` ist (Standard 30 Tage). Eine Tagesdatei (11.4) wird gelöscht, wenn
+  ihr ganzer Tag älter als `keepDays` ist.
 - Eine Implementierung MUSS die Fristen selbst durchsetzen (Löschen beim Start und
   mindestens täglich, auch wenn nichts Neues geschrieben wird; die Bibliotheken prüfen
-  stündlich, ob das letzte Aufräumen 24 h her ist). Ein Betreiber KANN sie verkürzen,
-  Verlängerungen MÜSSEN ausdrücklich konfiguriert werden.
+  stündlich, ob das letzte Aufräumen 24 h her ist). Ein Betreiber KANN sie mit `log` (11.4) verkürzen,
+  Verlängerungen MÜSSEN ausdrücklich konfiguriert werden: Für mehr als 30 Tage braucht er einen Grund, etwa eine
+  Vorschrift. Eine neue Frist gilt ab dem nächsten Start: Eine kürzere löscht dann, was älter ist, eine längere bringt
+  nichts zurück, weder gelöschte Einträge noch gekürzte Adressen.
 - **Zähler für Grenzen** (seit 0.132): Ein laufender Knoten MUSS mindestens einmal pro Minute die
   Einträge entfernen, die nichts mehr begrenzen, auch wenn sich niemand mehr meldet. An den Grenzen
   ändert das nichts: Wer gerade gebremst ist, bleibt es.
 
 ### 14.4 Auskunft und Löschung
 
-Die Admin-API (11.1) hat dafür zwei Methoden:
+Die Admin-API (11.1) hat dafür drei Methoden:
 
 | Methode | kind | Argumente | Ergebnis |
 |---|---|---|---|
 | `admin.privacy.export` | 0 | `[peer-id]` | `privacy-export` (Anhang C): alles, was der Knoten zu dieser Peer-ID speichert |
+| `admin.privacy.log` | 2 | `[peer-id]` | alle Einträge im Audit-Log zu dieser Peer-ID, für den Fall, dass sie nicht in eine Antwort passen (seit 0.QQQ) |
 | `admin.privacy.delete` | 0 | `[peer-id]` | `privacy-delete` (Anhang C): was gelöscht wurde, und wie viel bis zum Ende der Frist oder in den Einstellungen des Betreibers bleibt |
 
 - **Umfang**: Tokens mit der Peer-ID als `holder` (aufsteigend nach token-ref), Einträge
@@ -4633,7 +4653,10 @@ Die Admin-API (11.1) hat dafür zwei Methoden:
   dazukommt.
 - **Log**: Der Knoten sucht die Einträge über das Pseudonym mit **jedem** vorhandenen
   log-key (14.3), also auch im vorigen Zeitraum. Die Auskunft zeigt die Einträge wie
-  gespeichert, mit dem Pseudonym.
+  gespeichert, mit dem Pseudonym. Ein Ergebnis hat höchstens 65 519 Byte (5), so viel sind rund 1000 Einträge.
+  Darum nennt `log` nur die jüngsten, mit denen die ganze Auskunft höchstens 60 000 Byte hat, und `log-total` die Zahl
+  aller; alle liefert `admin.privacy.log` als Strom (seit 0.QQQ). Vorher scheiterte die Auskunft mit `ERROR 500`, sobald es
+  zu viele waren.
 - **Löschung**: Tokens (Speicher und Authorizer), der statische Schlüssel, seit 0.130 auch der
   Adress-Record und die gescheiterten Verbindungen gehen sofort. Den eigenen Adress-Record behält
   der Knoten, `$lookup` antwortet damit (2). Einlösungen von Einladungen (seit 0.84) widerruft er
@@ -4641,7 +4664,7 @@ Die Admin-API (11.1) hat dafür zwei Methoden:
   `admin.invites.revoke` und entfernt sie dann aus den Datensätzen; die Widerrufe zählen
   einmal unter `retained.revocations`. Es bleiben bis zum Ende ihrer Frist (14.3) alle Einträge im Audit-Log (jede Art
   dient der Sicherheit, 9.3) und die Widerrufe; das Ergebnis nennt ihre Zahl,
-  `log-until` (jüngster Eintrag plus 30 Tage, in ms) und die Widerrufe zu Blöcken der
+  `log-until` (jüngster Eintrag plus `keepDays`, in ms) und die Widerrufe zu Blöcken der
   gelöschten Tokens. Offene Verbindungen bleiben offen, aber ohne Tokens.
 - **Was der Betreiber selbst entfernt** (seit 0.130): Eigene Geräte, wartende Meldungen, `.from` und
   Einträge in `node.json` löscht die Methode nicht, sie zählt sie unter `retained` (`devices`,
@@ -6347,12 +6370,13 @@ Noch offen:
   Modell in Python (`vectors/mainline.py`).
 - Schemas (`vectors/schema.json`, erstellt): 76 Fälle (Schema als JSON, Wert als
   CBOR-Hex) mit erstem Verstoß (Pfad, Grund, Meldung) und die Beschreibungen der
-  30 Admin-Methoden (7.2, 9.3, 11.1). Seit 0.146 dazu Texte in mehreren Sprachen (7.2): `texts` (Wahl
+  31 Admin-Methoden (7.2, 9.3, 11.1). Seit 0.146 dazu Texte in mehreren Sprachen (7.2): `texts` (Wahl
   eines Textes), `answers` (ganze Antworten) und `asks` (Argumente von `$describe`).
 - Datenschutz: Widerrufseintrag mit `until`.
 - Audit-Log (`vectors/audit.json`, erstellt): `log-key`, Pseudonyme zweier Peers, 23
   Adressen (15 gültig mit Schreibweise und Kürzung, 8 ungültig), 6 Einträge als CBOR
-  und ein Ablauf von 16 Schritten (Rate 3: Verwerfen, `dropped`, Kürzen, Löschen).
+  und ein Ablauf von 16 Schritten (Rate 3: Verwerfen, `dropped`, Kürzen, Löschen); seit 0.QQQ drei weitere mit anderen
+  Fristen (`ipDays` 0; 30 und 365 Tage) und einem vollen Tag.
 - Relay-Adresse als Multiaddr; Items von `node.relay.connect` als Byte-Stream mit innerem
   Handshake; Ablauf `node.nat.punch`/`node.nat.sync`.
 - Lastverteilung: Auswahl nach Rendezvous-Hashing für feste Schlüssel und Anbieterlisten
@@ -6520,6 +6544,7 @@ node-config = {"profile": "pq" / "classic", "mode": "closed" / "open", "listen":
                        "bootstrap": [0*16 tstr], "scope": "public" / "lan", "verify": bool,
                        "paths": 1..4, "perSubnet": 0..20},   ; seit 0.121
                "mainline": {"on": bool, "bootstrap": [0*8 tstr], "port": port / null},   ; 2.5, seit 0.142
+               "log": {"keepDays": 1..730, "ipDays": 0..730},   ; 14.3, seit 0.QQQ
                "nat": {"observe": bool, "dialback": bool, "punch": bool},
                "portMapping": bool, "relay": {"serve": bool, "guests": bool, "use": [0*4 tstr]},
                                                           ; diese drei hier seit 0.111, guests seit 0.125
@@ -6554,6 +6579,7 @@ invite-pending = {"id": tstr, "peer": peer-id, "label": tstr / null, "groups": [
 
 ; Auskunft und Löschung (14.4)
 privacy-export = {"peer-id": bstr, "tokens": [* token-bundle], "log": [* audit-entry],
+                  "log-total": uint,     ; seit 0.QQQ; "log" nennt davon die jüngsten, die passen (14.4)
                   "connections": [* peer-info], "keys": [* bstr],
                   "invites": [* {"id": tstr, "label": tstr / null, "time": uint,
                                  "until": uint, "sas": tstr}],     ; "invites" seit 0.84

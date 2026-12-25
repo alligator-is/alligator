@@ -139,6 +139,8 @@ func CheckNodeConfig(raw any) (*NodeConfigFile, []ConfigIssue) {
 	if metadata == 2 && mainline.On {
 		add("mainline", "conflict", "in metadata level 2 the Mainline DHT is off (SPEC 5.3)")
 	}
+	logRaw, logPresent := obj["log"]
+	log := parseLog(logRaw, logPresent, add)
 	natRaw, natPresent := obj["nat"]
 	nat := parseNat(natRaw, natPresent, add)
 	ws := parseWS(obj["ws"], add)
@@ -443,7 +445,7 @@ func CheckNodeConfig(raw any) (*NodeConfigFile, []ConfigIssue) {
 	if len(issues) > 0 {
 		return nil, issues
 	}
-	return &NodeConfigFile{V: 1, Seed: seed, AppKey: appKey, AppKeyFile: appKeyFile, Profile: profile, Listen: listen, Announce: announce, Roots: roots, Mode: mode, Access: access, Limits: limits, Metadata: metadata, Local: local, AdminRemote: adminRemote, TrustGroupsFrom: trustGroupsFrom, MDNS: mdns, Connect: connect, Peers: peers, Pkarr: pkarr, DHT: dht, Mainline: mainline, Load: load, Nat: nat, PortMapping: portMapping, Relay: relay, Hw: hw, Invite: invite, WS: ws, Proxy: proxy}, nil
+	return &NodeConfigFile{V: 1, Seed: seed, AppKey: appKey, AppKeyFile: appKeyFile, Profile: profile, Listen: listen, Announce: announce, Roots: roots, Mode: mode, Access: access, Limits: limits, Metadata: metadata, Local: local, AdminRemote: adminRemote, TrustGroupsFrom: trustGroupsFrom, MDNS: mdns, Connect: connect, Peers: peers, Pkarr: pkarr, DHT: dht, Mainline: mainline, Log: log, Load: load, Nat: nat, PortMapping: portMapping, Relay: relay, Hw: hw, Invite: invite, WS: ws, Proxy: proxy}, nil
 }
 
 // parseMDNS reads "mdns": true (both), false or an object; missing entries and the

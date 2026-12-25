@@ -415,3 +415,51 @@ pub async fn describe_methods(
         .collect();
     Ok(format!("[{}]", items.join(",")))
 }
+
+/// Access request for a peer ID (SPEC 14.4): `admin.privacy.export`, whose `log` has only the
+/// latest entries when there are many; then `admin.privacy.log` gives all of them. The second
+/// value says why that did not work (no right for it, an older node): `log` stays as it came then.
+pub async fn privacy_export_all(
+    c: &crate::rpc::RpcConn,
+    peer: &[u8],
+) -> Result<(Value, Option<crate::rpc::CallError>), crate::rpc::CallError> {
+    let args = vec![Value::Bytes(peer.to_vec())];
+    let mut v = crate::rpc::invoke_name(c, "admin.privacy.export", args.clone()).await?;
+    let has = match map_get(&v, "log") {
+        Some(Value::Array(log)) => log.len() as i128,
+        _ => 0,
+    };
+    if !matches!(map_get(&v, "log-total"), Some(Value::Int(total)) if *total > has) {
+        return Ok((v, None));
+    }
+    let log = match whole_log(c, args).await {
+        Ok(log) => log,
+        Err(e) => return Ok((v, Some(e))),
+    };
+    // in place, so that the order of the keys stays
+    let mut log = Some(log);
+    if let Value::Map(m) = &mut v {
+        let total = log.as_ref().map_or(0, |l| l.len() as i128);
+        for (k, x) in m {
+            match k {
+                Value::Text(k) if k == "log-total" => *x = Value::Int(total),
+                Value::Text(k) if k == "log" => *x = Value::Array(log.take().unwrap_or_default()),
+                _ => {}
+            }
+        }
+    }
+    Ok((v, None))
+}
+
+async fn whole_log(
+    c: &crate::rpc::RpcConn,
+    args: Vec<Value>,
+) -> Result<Vec<Value>, crate::rpc::CallError> {
+    let s = crate::stream::open_stream_name(c, "admin.privacy.log", args).await?;
+    let mut log = Vec::new();
+    while let Some(v) = crate::stream::stream_recv(&s).await? {
+        log.push(v);
+    }
+    crate::stream::stream_result(&s).await?;
+    Ok(log)
+}

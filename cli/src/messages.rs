@@ -973,6 +973,16 @@ pub const MESSAGES: &[(&str, &str, &str)] = &[
         "node config get | set key=value…",
     ),
     (
+        "localOnly",
+        "{m}: 403 {text}: auf dem Rechner des Knotens aufrufen, mit --node <node.json>",
+        "{m}: 403 {text}: run this on the computer of the node, with --node <node.json>",
+    ),
+    (
+        "logIncomplete",
+        "Hinweis: „log“ enthält nur die neuesten Einträge, „log-total“ sagt, wie viele es sind ({reason})",
+        "note: \"log\" has only the latest entries, \"log-total\" says how many there are ({reason})",
+    ),
+    (
         "usagePrivacy",
         "node privacy export | delete <peer-id>",
         "node privacy export | delete <peer-id>",
@@ -1695,6 +1705,11 @@ pub const MESSAGES: &[(&str, &str, &str)] = &[
         "method.admin.privacy.export",
         "Auskunft: alles, was der Knoten zu dieser Peer-ID gespeichert hat",
         "export: everything the node stores about this peer ID",
+    ),
+    (
+        "method.admin.privacy.log",
+        "Einträge im Audit-Log zu dieser Peer-ID, älteste zuerst",
+        "audit log entries of this peer ID, oldest first",
     ),
     (
         "method.admin.privacy.delete",

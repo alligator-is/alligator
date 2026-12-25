@@ -7,7 +7,9 @@
 //! commands take it from there if no target options are given. Keys never leave the process.
 
 use alligator::addrrecord::parse_address_record;
-use alligator::admin_client::{json_text, json_text_at, key_text, map_get, parse_arg, plain_json};
+use alligator::admin_client::{
+    json_text, json_text_at, key_text, map_get, parse_arg, plain_json, privacy_export_all,
+};
 use alligator::api::source;
 use alligator::app_key::names_of;
 use alligator::cbor::Value;
@@ -21,7 +23,7 @@ use serde_json::Value as J;
 
 use crate::app_key::weak_app_key_text;
 use crate::args::{Args, duration_ms, flag, one};
-use crate::i18n::{Fail, R, fail, lang_code, method_text, msg, text};
+use crate::i18n::{Fail, R, error_text, fail, lang_code, method_text, msg, text};
 use crate::node_access::{groups, revocations, roots, tokens};
 use crate::node_balance::balance_cmd;
 use crate::node_stream::{Via, kind_of, run_method, stream_input, until_ctrl_c};
@@ -450,7 +452,16 @@ fn config(a: &Args, io: &mut Io) -> R<()> {
                 print_map(io, &v);
             }
             "set" if !pairs.is_empty() => {
-                invoke(c, "admin.config.set", vec![config_args(&pairs)?]).await?;
+                let m = "admin.config.set";
+                let r = invoke_name(c, m, vec![config_args(&pairs)?]).await;
+                r.map_err(|e| match e {
+                    // a right does not help here (SPEC 11.1): the node says which key it is
+                    CallError {
+                        code: 403,
+                        message: Some(t),
+                    } => fail("localOnly", p!("m" => m, "text" => t)),
+                    e => call_failed(m, e),
+                })?;
                 io.err(&msg(io.lang, "configSaved", &p!()));
             }
             _ => return Err(fail("usageConfig", p!())),
@@ -468,7 +479,17 @@ fn privacy(a: &Args, io: &mut Io) -> R<()> {
     let id = crate::node_target::peer_arg(peer, io)?.id;
     with_node(a, io, async |c, _, io| {
         let m = format!("admin.privacy.{cmd}");
-        let v = invoke(c, &m, vec![Value::Bytes(id.0)]).await?;
+        if cmd == "delete" {
+            let v = invoke(c, &m, vec![Value::Bytes(id.0)]).await?;
+            io.out(&show(&v));
+            return Ok(());
+        }
+        let r = privacy_export_all(c, &id.0).await;
+        let (v, missing) = r.map_err(|e| call_failed(&m, e))?;
+        if let Some(e) = missing {
+            let reason = error_text(io.lang, &call_failed("admin.privacy.log", e));
+            io.err(&msg(io.lang, "logIncomplete", &p!("reason" => reason)));
+        }
         io.out(&show(&v));
         Ok(())
     })

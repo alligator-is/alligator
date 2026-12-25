@@ -19,6 +19,7 @@ export * from "./roots.ts";
 export * from "./config.ts";
 export * from "./config-dht.ts";
 export * from "./config-mainline.ts";
+export * from "./config-log.ts";
 export * from "./authorizer.ts";
 export * from "./access.ts";
 export * from "./revocations.ts";

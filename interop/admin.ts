@@ -415,10 +415,15 @@ async function acceptance(): Promise<{ checks: number; lines: number }> {
 			["admin.revocations.put", [new Uint8Array([1, 2, 3])]],
 			["admin.privacy.export", [stranger]],
 			["admin.privacy.delete", [stranger]],
+			["admin.privacy.log", [stranger]],
 			// a classic root ID has the bytes of a peer ID: the export names the root in node.json (RF26)
 			["admin.privacy.export", [rootBytes]],
 			["admin.privacy.delete", [rootBytes]],
 			["admin.config.set", [{ limits: { admissionS: 5 } }]],
+			// the periods of the log (LF): allowed at the node itself, ipDays follows keepDays
+			["admin.config.set", [{ log: { keepDays: 5, ipDays: 6 } }]],
+			["admin.config.set", [{ log: { keepDays: 731 } }]],
+			["admin.config.set", [{ log: { keepDays: 5 } }]],
 			["admin.config.get", []],
 		];
 		// invalid arguments: one element too many or a wrong type

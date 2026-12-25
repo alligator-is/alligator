@@ -318,7 +318,11 @@ fn the_export_names_every_store_with_the_peer() {
         "records",
         "attempts",
     ];
-    let mut empty = vec![("peer-id", p(11)), ("revocations", n(0))];
+    let mut empty = vec![
+        ("peer-id", p(11)),
+        ("log-total", n(0)),
+        ("revocations", n(0)),
+    ];
     empty.extend(parts.map(|k| (k, list(vec![]))));
     same(
         "unknown peer",
@@ -474,7 +478,7 @@ const STORES: &[(&str, &str)] = &[
         "file admin_write",
         "node.json: config; access.datalog names only groups",
     ),
-    ("file audit", "audit/: log, by pseudonym"),
+    ("file audit_days", "audit/: log, by pseudonym"),
     ("file config_load", "node.seed: the node itself"),
     ("file dht_cache", "dht.cache: dht"),
     ("file invite_devices", "invites/devices: devices, reports"),

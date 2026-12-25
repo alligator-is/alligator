@@ -117,6 +117,7 @@ export const FR: Record<string, string> = {
 	"method.admin.revocations.put": "Ajouter une révocation",
 	"method.admin.privacy.export": "Export : tout ce que le nœud conserve sur cet ID de pair",
 	"method.admin.privacy.delete": "Suppression : ce qui a été supprimé, et ce qui reste jusqu'à la fin du délai ou dans les réglages de l'exploitant",
+	"method.admin.privacy.log": "Export : toutes les entrées du journal d'audit sur cet ID de pair, jour par jour",
 	"method.admin.config.get": "Réglages de node.json avec les valeurs par défaut",
 	"method.admin.config.set": "Modifier les réglages ; prend effet après un redémarrage",
 	"method.admin.dht.lookup": "Chercher les adresses d'un pair dans la DHT, seulement là",

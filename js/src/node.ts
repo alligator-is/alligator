@@ -207,7 +207,7 @@ export async function nodeFromConfig(n: LoadedNode): Promise<NodeSetup> {
 	revoke(authorizer, revokedIds(store));
 	const held = loadHeld(heldDir(n.path));
 	const access = createAccess(authorizer, { mode: c.mode, store: createTokenStore(join(dir, "tokens")), admissionMs: l.admissionS * 1000, trustGroupsFrom: c.trustGroupsFrom?.map(parseRootIdText) ?? null });
-	const audit = createAuditLog({ dir: join(dir, "audit") });
+	const audit = createAuditLog({ dir: join(dir, "audit"), ...c.log });
 	startAuditTimer(audit); // retention daily even without new entries (14.3)
 	// Own record: addresses from announce, otherwise the public ones from listen (SPEC 2, 11.4)
 	const announce = c.announce ? c.announce.map(parseMultiaddr) : publishableAddrs(c.listen.map(parseMultiaddr));

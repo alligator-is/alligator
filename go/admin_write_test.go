@@ -3,11 +3,14 @@ package alligator
 import (
 	"bytes"
 	"context"
+	"encoding/json"
+	"errors"
 	"math"
 	"net"
 	"os"
 	"path/filepath"
 	"reflect"
+	"strings"
 	"testing"
 	"time"
 
@@ -140,6 +143,84 @@ func revocationIDOf(t *testing.T, tok []byte) []byte {
 		t.Fatal(err)
 	}
 	return b.RevocationIds()[0]
+}
+
+// The log settings change only at the node itself, also with adminRemote (PLANUNG LF3).
+func TestLogSettingsOnlyLocal(t *testing.T) {
+	dir := writeDir(t, `, "adminRemote": true`)
+	w := startWriteNode(t, dir)
+	file := func() map[string]any {
+		raw, err := os.ReadFile(filepath.Join(dir, "node.json"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		out := map[string]any{}
+		if err := json.Unmarshal(raw, &out); err != nil {
+			t.Fatal(err)
+		}
+		return out
+	}
+	admin := dialSeed(t, w.tn, w.svc, seedOf(1), []TokenBundle{nodeToken(t, seedOf(7), peerOf(1), `right_prefix("admin."); right("admin.config.set");`)})
+	set := func(c *RPCConn, m map[any]any) *CallError {
+		t.Helper()
+		_, err := InvokeName(context.Background(), c, "admin.config.set", []any{m})
+		var ce *CallError
+		if err != nil && !errors.As(err, &ce) {
+			t.Fatal(err)
+		}
+		return ce
+	}
+	e := set(admin, map[any]any{"metadata": uint64(0), "log": map[any]any{"keepDays": uint64(1)}})
+	if e == nil || e.Code != CodeForbidden || e.Message != `"log" can only be changed at the node itself` {
+		t.Fatal(e)
+	}
+	if f := file(); f["log"] != nil || f["metadata"] != nil {
+		t.Fatal("something of it was taken over", f)
+	}
+	if log := ReadAudit(w.n.RPC.Audit, 0); len(log) != 1 || log[0].Kind != "forbidden" || log[0].Detail != "admin.config.set" || log[0].Peer == nil || log[0].IP != "" {
+		t.Fatal(log)
+	}
+	if e := set(admin, map[any]any{"metadata": uint64(0)}); e != nil {
+		t.Fatal(e)
+	}
+	// over the local transport: the given keys change, the others stay
+	path := shortLocalPath(t)
+	lln, err := ListenLocal(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	t.Cleanup(cancel)
+	go ServeLocal(ctx, lln, w.svc, NodeConfig{Accept: AcceptConfig{Handshake: w.n.Handshake, FailureDelay: -1}, Limits: w.n.Limits, RPCFunc: func() RPCConfig { return NodeRPC(w.n) }})
+	here, err := dialLocal(t, &localNode{path: path, svc: w.svc}, seedOf(5), w.n.Identity.PeerID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, x := range []map[any]any{{"keepDays": uint64(180)}, {"ipDays": uint64(30)}} {
+		if e := set(here, map[any]any{"log": x}); e != nil {
+			t.Fatal(e)
+		}
+	}
+	if got := file()["log"]; !reflect.DeepEqual(got, map[string]any{"keepDays": 180.0, "ipDays": 30.0}) {
+		t.Fatal(got)
+	}
+	if got := strMap(strMap(must(t, here, "admin.config.get"))["log"]); !reflect.DeepEqual(got, map[string]any{"keepDays": uint64(180), "ipDays": uint64(30)}) {
+		t.Fatal(got)
+	}
+	if e := set(here, map[any]any{"log": map[any]any{"keepDays": uint64(10)}}); e == nil || e.Code != CodeBadRequest || !strings.HasPrefix(e.Message, "log.ipDays: ") {
+		t.Fatal(e)
+	}
+	loaded, err := LoadNodeConfig(filepath.Join(dir, "node.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	again, err := NodeFromConfig(loaded, time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if again.RPC.Audit.periods != (auditPeriods{keepMs: 180 * dayMs, ipMs: 30 * dayMs}) {
+		t.Fatal(again.RPC.Audit.periods)
+	}
 }
 
 func TestAdminWritePersists(t *testing.T) {

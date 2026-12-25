@@ -10,6 +10,7 @@ import type { Profile } from "./identity.ts";
 import { NAME_PATTERN } from "./roots.ts";
 import type { DhtConfig } from "./config-dht.ts";
 import type { MainlineConfig } from "./config-mainline.ts";
+import type { LogConfig } from "./config-log.ts";
 import { isObject } from "./config-values.ts";
 export { isRelayUrl, isOrigin, isTrustedProxy, isProxyUrl, isListenAddr, isWsListen, listenHostPort, configSummary } from "./config-values.ts";
 export { checkNodeConfig, NAT_KEYS, MAX_RELAY_USE } from "./config-check.ts";
@@ -127,6 +128,8 @@ export type NodeConfigFile = {
 	dht: DhtConfig;
 	/** Mainline DHT (2.5); off without `"mainline"`. */
 	mainline: MainlineConfig;
+	/** How long the audit log keeps its entries and the whole IP addresses in them (14.3). */
+	log: LogConfig;
 	/** Offer `node.load.get` and `node.load.watch` (13.5, 14.2); default `false`. */
 	load: boolean;
 	/**

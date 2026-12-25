@@ -117,6 +117,7 @@ export const ES: Record<string, string> = {
 	"method.admin.revocations.put": "Añadir una revocación",
 	"method.admin.privacy.export": "Exportación: todo lo que el nodo guarda sobre este ID de par",
 	"method.admin.privacy.delete": "Borrado: qué se ha borrado y cuánto queda hasta el final del plazo o en los ajustes del operador",
+	"method.admin.privacy.log": "Exportación: todas las entradas del registro de auditoría sobre este ID de par, día a día",
 	"method.admin.config.get": "Ajustes de node.json con los valores por defecto",
 	"method.admin.config.set": "Cambiar ajustes; surte efecto tras un reinicio",
 	"method.admin.dht.lookup": "Buscar las direcciones de un par en la DHT, solo allí",

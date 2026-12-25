@@ -114,7 +114,7 @@ test("the export names every store with the peer (RF26)", async (t) => {
 	assert.equal(e.revocations, 1);
 	// a peer the node does not know: every part is there, and empty
 	const other = privacyExport(n, s, peerOf(11)) as Obj;
-	assert.deepEqual(other, { "peer-id": peerOf(11), tokens: [], log: [], connections: [], keys: [], invites: [], devices: [], reports: [], from: [], config: [], records: [], attempts: [], revocations: 0 });
+	assert.deepEqual(other, { "peer-id": peerOf(11), tokens: [], log: [], "log-total": 0, connections: [], keys: [], invites: [], devices: [], reports: [], from: [], config: [], records: [], attempts: [], revocations: 0 });
 });
 
 test("the deletion says what stays, and no other file names the peer (RF26)", async (t) => {
@@ -169,7 +169,7 @@ const APP = "belongs to the application, not to the node";
 const STORES: Record<string, string> = {
 	"file access": "tokens/: tokens",
 	"file admin": "node.json: config; access.datalog names only groups",
-	"file audit": "audit/: log, by pseudonym",
+	"file audit-days": "audit/: log, by pseudonym",
 	"file config-load": "node.seed: the node itself",
 	"file dht-cache": "dht.cache: dht",
 	"file invite-devices": "invites/devices: devices, reports",

@@ -31,7 +31,11 @@ type AdminWriteMethodIDs struct {
 var AdminWriteIDs = AdminWriteMethodIDs{43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 83, 84}
 
 // ConfigSetKeys: keys that admin.config.set may change.
-var ConfigSetKeys = []string{"mode", "listen", "limits", "metadata", "adminRemote", "trustGroupsFrom", "invite"}
+var ConfigSetKeys = []string{"mode", "listen", "limits", "metadata", "adminRemote", "trustGroupsFrom", "invite", "log"}
+
+// ConfigLocalKeys: of these, the keys that only a call over the local transport may change (11.1,
+// PLANUNG LF3).
+var ConfigLocalKeys = []string{"log"}
 
 func badRequest(format string, a ...any) error {
 	return NewCallError(CodeBadRequest, fmt.Sprintf(format, a...))
@@ -140,7 +144,7 @@ func ConfigValue(c *NodeConfigFile) map[string]any {
 		use[i] = x
 	}
 	nat := map[string]any{"observe": c.Nat.Observe, "dialback": c.Nat.Dialback, "punch": c.Nat.Punch}
-	return map[string]any{"profile": c.Profile, "mode": c.Mode, "listen": listen, "announce": announce, "roots": roots, "access": access, "limits": limits, "metadata": uint64(c.Metadata), "local": c.Local, "adminRemote": c.AdminRemote, "trustGroupsFrom": trust, "mdns": map[string]any{"answer": c.MDNS.Answer, "ask": c.MDNS.Ask}, "connect": connectValue(c.Connect), "peers": peers, "pkarr": pkarr, "dht": dhtValue(c.DHT), "mainline": mainlineValue(c.Mainline), "load": c.Load, "nat": nat, "portMapping": c.PortMapping, "relay": map[string]any{"serve": c.Relay.Serve, "guests": c.Relay.Guests, "use": use}, "hw": hwOrNil(c.Hw), "invite": inviteValue(c.Invite), "ws": wsValue(c.WS), "proxy": c.Proxy}
+	return map[string]any{"profile": c.Profile, "mode": c.Mode, "listen": listen, "announce": announce, "roots": roots, "access": access, "limits": limits, "metadata": uint64(c.Metadata), "local": c.Local, "adminRemote": c.AdminRemote, "trustGroupsFrom": trust, "mdns": map[string]any{"answer": c.MDNS.Answer, "ask": c.MDNS.Ask}, "connect": connectValue(c.Connect), "peers": peers, "pkarr": pkarr, "dht": dhtValue(c.DHT), "mainline": mainlineValue(c.Mainline), "log": logValue(c.Log), "load": c.Load, "nat": nat, "portMapping": c.PortMapping, "relay": map[string]any{"serve": c.Relay.Serve, "guests": c.Relay.Guests, "use": use}, "hw": hwOrNil(c.Hw), "invite": inviteValue(c.Invite), "ws": wsValue(c.WS), "proxy": c.Proxy}
 }
 
 func mainlineValue(c MainlineConfig) map[string]any {
@@ -697,7 +701,7 @@ func AdminWriteMethods(n *NodeSetup, ids AdminWriteMethodIDs) []ServiceMethod {
 			}
 			return ConfigValue(cfg), nil
 		}),
-		call("admin.config.set", ids.ConfigSet, 1, "[{* tstr => any}]", func(a []any) (any, error) {
+		guardLocalKeys(call("admin.config.set", ids.ConfigSet, 1, "[{* tstr => any}]", func(a []any) (any, error) {
 			m, ok := a[0].(map[any]any)
 			if !ok {
 				return nil, badRequest("argument must be a map")
@@ -716,8 +720,8 @@ func AdminWriteMethods(n *NodeSetup, ids AdminWriteMethodIDs) []ServiceMethod {
 			}
 			cfg, err := UpdateNodeJSON(n.Path, func(raw map[string]any) error {
 				for k, v := range set {
-					// limits and invite: the given keys change, the others stay (invite since BA8)
-					if lm, ok := v.(map[string]any); ok && (k == "limits" || k == "invite") {
+					// limits, invite and log: the given keys change, the others stay (invite since BA8)
+					if lm, ok := v.(map[string]any); ok && (k == "limits" || k == "invite" || k == "log") {
 						old, _ := raw[k].(map[string]any)
 						merged := map[string]any{}
 						for x, y := range old {
@@ -738,6 +742,26 @@ func AdminWriteMethods(n *NodeSetup, ids AdminWriteMethodIDs) []ServiceMethod {
 				SetTrustGroupsFrom(n.RPC.Access, rootIDsOf(cfg.TrustGroupsFrom))
 			}
 			return nil, err
-		}),
+		})),
 	}
+}
+
+// guardLocalKeys: admin.config.set changes ConfigLocalKeys only for a call over the local
+// transport, which has no access check: whoever takes over a node from far away must not delete
+// the traces (LF3). A refused call changes nothing at all.
+func guardLocalKeys(m ServiceMethod) ServiceMethod {
+	next := m.Handler
+	m.Handler = func(ctx context.Context, r Request) (any, error) {
+		if len(r.Args) == 1 && r.Conn != nil && r.Conn.cfg.Access != nil {
+			set, _ := r.Args[0].(map[any]any)
+			for _, k := range ConfigLocalKeys {
+				if _, ok := set[k]; ok {
+					auditConn(r.Conn, "forbidden", "admin.config.set")
+					return nil, NewCallError(CodeForbidden, "\""+k+"\" can only be changed at the node itself")
+				}
+			}
+		}
+		return next(ctx, r)
+	}
+	return m
 }

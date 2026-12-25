@@ -3,6 +3,7 @@
 use alligator::*;
 use biscuit_auth::{Algorithm, Biscuit, PrivateKey};
 use serde_json::Value as J;
+use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use tokio::io::AsyncWriteExt;
@@ -60,11 +61,8 @@ fn vectors_match() {
     assert_eq!(audit_entry_from_value(&bad), None);
 }
 
-fn run_steps(v: &J, l: &mut AuditLog, up_to: usize) {
-    for (i, s) in v["log"]["steps"].as_array().unwrap()[..up_to]
-        .iter()
-        .enumerate()
-    {
+fn run_steps(steps: &[J], l: &mut AuditLog, read: fn(&AuditLog, i64) -> Vec<AuditEntry>) {
+    for (i, s) in steps.iter().enumerate() {
         if let Some(a) = s.get("add") {
             let peer = a["peer"].as_str().map(unhex);
             let got = audit(
@@ -79,7 +77,7 @@ fn run_steps(v: &J, l: &mut AuditLog, up_to: usize) {
         } else if let Some(p) = s.get("prune") {
             prune_audit(l, p.as_i64().unwrap());
         } else {
-            let got: Vec<String> = audit_entries(l, 0).iter().map(entry_hex).collect();
+            let got: Vec<String> = read(l, 0).iter().map(entry_hex).collect();
             let want: Vec<String> = s["entries"]
                 .as_array()
                 .unwrap()
@@ -91,11 +89,12 @@ fn run_steps(v: &J, l: &mut AuditLog, up_to: usize) {
     }
 }
 
-fn opts(v: &J, dir: Option<std::path::PathBuf>) -> AuditOptions {
+fn opts(v: &J, dir: Option<PathBuf>) -> AuditOptions {
     AuditOptions {
         dir,
         rate: v["log"]["rate"].as_u64().unwrap() as usize,
         key: Some(unhex(v["logKey"].as_str().unwrap())),
+        ..Default::default()
     }
 }
 
@@ -104,8 +103,243 @@ fn sequence() {
     let v = vectors();
     let t0 = v["log"]["steps"][0]["at"].as_i64().unwrap();
     let mut l = create_audit_log(opts(&v, None), t0).unwrap();
-    let n = v["log"]["steps"].as_array().unwrap().len();
-    run_steps(&v, &mut l, n);
+    run_steps(v["log"]["steps"].as_array().unwrap(), &mut l, audit_entries);
+}
+
+/// Other periods and a full day, in memory and on disk (PLANUNG LF1, LF5).
+#[test]
+fn sequences_with_other_periods() {
+    let v = vectors();
+    let all = v["logs"].as_array().unwrap();
+    assert!(!all.is_empty());
+    for s in all {
+        let num = |k: &str| s[k].as_u64().unwrap();
+        let steps = s["steps"].as_array().unwrap();
+        let t0 = steps[0]["at"].as_i64().unwrap();
+        let open = |dir: Option<PathBuf>| {
+            let o = AuditOptions {
+                dir,
+                log: Some(LogConfig {
+                    keep_days: num("keepDays") as u32,
+                    ip_days: num("ipDays") as u32,
+                }),
+                rate: num("rate") as usize,
+                day_bytes: num("dayBytes") as usize,
+                key: Some(unhex(v["logKey"].as_str().unwrap())),
+            };
+            create_audit_log(o, t0).unwrap()
+        };
+        println!("{}", s["name"]);
+        run_steps(steps, &mut open(None), audit_entries);
+        let dir = temp_dir("periods");
+        run_steps(steps, &mut open(Some(dir.0.clone())), read_audit);
+    }
+}
+
+struct Dir(PathBuf);
+
+impl Drop for Dir {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+/// An empty folder that goes away after the test.
+fn temp_dir(name: &str) -> Dir {
+    let dir = std::env::temp_dir().join(format!("alligator-audit-{name}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    Dir(dir)
+}
+
+/// 2027-01-01T00:00:00Z
+const T0: i64 = 1_798_761_600_000;
+
+fn open(dir: &Dir, keep_days: u32, ip_days: u32, now: i64) -> AuditLog {
+    let o = AuditOptions {
+        dir: Some(dir.0.clone()),
+        log: Some(LogConfig { keep_days, ip_days }),
+        ..Default::default()
+    };
+    create_audit_log(o, now).unwrap()
+}
+
+fn details(entries: &[AuditEntry]) -> Vec<&str> {
+    entries.iter().map(|e| e.detail.as_str()).collect()
+}
+
+/// PLANUNG LF5
+#[test]
+fn a_day_stays_full_after_a_restart_and_old_entries_stay() {
+    let dir = temp_dir("full");
+    let open = || {
+        let o = AuditOptions {
+            dir: Some(dir.0.clone()),
+            day_bytes: 100,
+            ..Default::default()
+        };
+        create_audit_log(o, T0 + 1000).unwrap()
+    };
+    let put = |l: &mut AuditLog, at: i64| audit(l, "forbidden", None, None, "contacts.put", at);
+    let entry = |time: i64| AuditEntry {
+        time,
+        kind: "forbidden".into(),
+        peer: None,
+        ip: None,
+        detail: "contacts.put".into(),
+    };
+    let size = entry_hex(&entry(T0)).len() / 2;
+    let fits = (100 / size) as i64;
+    let mut l = open();
+    for i in 0..fits + 5 {
+        let want = if i < fits { "ok" } else { "dropped" };
+        assert_eq!(put(&mut l, T0 + i), want, "{i}");
+    }
+    let mut again = open();
+    assert_eq!(put(&mut again, T0 + 2000), "dropped");
+    let want: Vec<AuditEntry> = (0..fits).map(|i| entry(T0 + i)).collect();
+    assert_eq!(read_audit(&again, 0), want);
+    assert_eq!(put(&mut again, T0 + DAY_MS), "ok");
+    let next: Vec<(String, String)> = read_audit(&again, T0 + DAY_MS)
+        .into_iter()
+        .map(|e| (e.kind, e.detail))
+        .collect();
+    let row = |k: &str, d: &str| (k.to_string(), d.to_string());
+    assert_eq!(
+        next,
+        [row("dropped", "1"), row("forbidden", "contacts.put")]
+    );
+}
+
+/// PLANUNG LF6
+#[test]
+fn cleanup_reads_only_the_days_in_which_something_is_due() {
+    let dir = temp_dir("days");
+    let mut l = open(&dir, 60, 7, T0);
+    let put = |l: &mut AuditLog, ip: &str, at: i64| {
+        assert_eq!(audit(l, "rejected", None, Some(ip), "rate", at), "ok");
+    };
+    for i in 0..20 {
+        put(&mut l, "192.0.2.7", T0 + i * DAY_MS);
+    }
+    let mark = || std::fs::read_to_string(dir.0.join("truncated")).unwrap();
+    let ips = |l: &AuditLog| -> Vec<String> {
+        let entries = read_audit(l, 0).into_iter();
+        entries.map(|e| e.ip.unwrap()).collect()
+    };
+    let now = T0 + 20 * DAY_MS;
+    prune_audit(&mut l, now);
+    // days 0 to 11 are over for more than 7 days
+    assert_eq!(mark(), "2027-01-12\n");
+    let mut want = vec!["192.0.2.0/24"; 13];
+    want.extend(["192.0.2.7"; 7]);
+    assert_eq!(ips(&l), want);
+    // A done day is not read again, not even after a restart: a broken end there stays.
+    let day3 = dir.0.join("2027-01-04");
+    let whole = std::fs::read(&day3).unwrap();
+    let broken = [&whole[..], &[0x85, 0xff]].concat();
+    std::fs::write(&day3, &broken).unwrap();
+    let mut again = open(&dir, 60, 7, now + DAY_MS);
+    assert_eq!(std::fs::read(&day3).unwrap(), broken);
+    assert_eq!(mark(), "2027-01-13\n");
+    // A shorter period truncates the days since, a longer one brings nothing back.
+    open(&dir, 60, 0, now);
+    assert_eq!(mark(), "2027-01-19\n");
+    let all_truncated = |l: &AuditLog| ips(l).iter().all(|ip| ip == "192.0.2.0/24");
+    assert!(all_truncated(&again));
+    open(&dir, 60, 60, now);
+    assert_eq!(mark(), "2027-01-19\n");
+    // A clock that was set back writes into a done day: its new addresses are truncated later.
+    put(&mut again, "192.0.2.9", T0 + 5 * DAY_MS + 5);
+    assert_eq!(mark(), "2027-01-05\n");
+    prune_audit(&mut again, now);
+    assert!(all_truncated(&again));
+    // Without the mark, or with a broken one, every day is read once.
+    std::fs::write(dir.0.join("truncated"), "yesterday").unwrap();
+    open(&dir, 60, 7, now);
+    assert_eq!(mark(), "2027-01-12\n");
+    assert_eq!(std::fs::read(&day3).unwrap(), whole);
+    // Nor does a mark that looks like a day but is none.
+    put(&mut again, "192.0.2.9", T0 + 5 * DAY_MS + 6);
+    std::fs::write(dir.0.join("truncated"), "2027-99-99").unwrap();
+    assert!(all_truncated(&open(&dir, 60, 7, now)));
+    assert_eq!(mark(), "2027-01-12\n");
+}
+
+/// PLANUNG LF4
+#[test]
+fn a_log_key_stays_until_its_successor_is_older_than_keep_days() {
+    let dir = temp_dir("keys");
+    let mut l = open(&dir, 90, 7, T0);
+    let peer = [3u8; 34];
+    for day in [0, 31, 62] {
+        audit(
+            &mut l,
+            "forbidden",
+            Some(&peer),
+            None,
+            "echo",
+            T0 + day * DAY_MS,
+        );
+    }
+    // log-keys, and entries that one of them names
+    let state = |l: &AuditLog| {
+        let names: Vec<_> = l
+            .keys
+            .iter()
+            .map(|k| audit_pseudonym(&k.1, &peer))
+            .collect();
+        let entries = read_audit(l, 0).into_iter();
+        let known = entries.filter(|e| names.contains(e.peer.as_ref().unwrap()));
+        (l.keys.len(), known.count())
+    };
+    assert_eq!(state(&l), (3, 3));
+    assert_eq!(state(&open(&dir, 90, 7, T0 + 90 * DAY_MS)), (3, 3));
+    prune_audit(&mut l, T0 + 121 * DAY_MS);
+    assert_eq!(state(&l), (3, 2));
+    prune_audit(&mut l, T0 + 121 * DAY_MS + 1);
+    assert_eq!(state(&l), (2, 1));
+}
+
+/// PLANUNG LF6
+#[test]
+fn watch_audit_gives_the_latest_day_at_once_and_the_days_before_one_by_one() {
+    let dir = temp_dir("watch");
+    let mut l = open(&dir, 30, 7, T0);
+    let put = |l: &mut AuditLog, i: i64, at: i64| {
+        audit(l, "forbidden", None, None, &i.to_string(), at);
+    };
+    for i in 0..6 {
+        put(&mut l, i, T0 + i * (DAY_MS / 2));
+    }
+    let live = Arc::new(Mutex::new(Vec::new()));
+    let live2 = live.clone();
+    let since = T0 + DAY_MS / 2;
+    let f = move |e: &AuditEntry| live2.lock().unwrap().push(e.detail.clone());
+    let w = watch_audit(&mut l, since, Box::new(f));
+    assert_eq!(w.days, ["2027-01-01", "2027-01-02"]);
+    let day = |i: usize| read_audit_day(&l, &w.days[i], since);
+    assert_eq!(
+        (details(&day(0)), details(&day(1))),
+        (vec!["1"], vec!["2", "3"])
+    );
+    assert_eq!(details(&w.last), ["4", "5"]);
+    put(&mut l, 6, T0 + 3 * DAY_MS);
+    unwatch_audit(&mut l, w.id);
+    put(&mut l, 7, T0 + 3 * DAY_MS + 1);
+    assert_eq!(*live.lock().unwrap(), ["6"]);
+}
+
+/// SPEC 9.3
+#[test]
+fn a_folder_that_cannot_be_written_does_not_stop_the_node() {
+    let dir = temp_dir("error");
+    let mut l = open(&dir, 30, 7, T0);
+    std::fs::remove_dir_all(&dir.0).unwrap();
+    let r = audit(&mut l, "forbidden", Some(&[0; 34]), None, "echo", T0 + 1);
+    assert_eq!(r, "dropped");
+    prune_audit(&mut l, T0 + DAY_MS);
+    assert_eq!(read_audit(&l, 0), []);
 }
 
 #[test]
@@ -115,7 +349,8 @@ fn on_disk() {
     let dir = std::env::temp_dir().join(format!("alligator-audit-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     let mut l = create_audit_log(opts(&v, Some(dir.clone())), t0).unwrap();
-    run_steps(&v, &mut l, 7);
+    let steps = v["log"]["steps"].as_array().unwrap();
+    run_steps(&steps[..7], &mut l, audit_entries);
     let names = || {
         let mut n: Vec<String> = std::fs::read_dir(&dir)
             .unwrap()

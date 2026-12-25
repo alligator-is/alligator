@@ -769,6 +769,7 @@ pub fn check_node_config(raw: &J) -> Result<NodeConfigFile, Vec<ConfigIssue>> {
         let text = "the Mainline DHT is off at metadata level 2 (SPEC 5.3)";
         add("mainline", "conflict", text.into());
     }
+    let log = crate::config_log::log_config(obj.get("log"), &mut add);
     let mut limits = default_node_limits();
     match obj.get("limits") {
         None => {}
@@ -820,6 +821,7 @@ pub fn check_node_config(raw: &J) -> Result<NodeConfigFile, Vec<ConfigIssue>> {
         pkarr,
         dht,
         mainline,
+        log,
         load,
         nat,
         port_mapping,

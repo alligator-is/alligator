@@ -117,6 +117,7 @@ export const DE: Record<string, string> = {
 	"method.admin.revocations.put": "Widerruf hinzufügen",
 	"method.admin.privacy.export": "Auskunft: alles, was der Knoten zu dieser Peer-ID gespeichert hat",
 	"method.admin.privacy.delete": "Löschung: was gelöscht wurde, und wie viel bis zum Ende der Frist oder in den Einstellungen des Betreibers bleibt",
+	"method.admin.privacy.log": "Auskunft: alle Einträge des Audit-Logs zu dieser Peer-ID, Tag für Tag",
 	"method.admin.config.get": "Einstellungen aus node.json mit den Standardwerten",
 	"method.admin.config.set": "Einstellungen ändern; gilt nach einem Neustart",
 	"method.admin.dht.lookup": "Adressen eines Peers in der DHT suchen, nur dort",

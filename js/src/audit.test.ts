@@ -17,8 +17,10 @@ import {
 	DAY_MS,
 	pruneAudit,
 	readAudit,
+	readAuditDay,
 	startAuditTimer,
 	truncateIp,
+	watchAudit,
 	type AuditLog,
 } from "./audit.ts";
 import { fromHex, toHex } from "./bytes.ts";
@@ -35,8 +37,17 @@ type Vectors = {
 	pseudonyms: Array<{ peerId: string; pseudonym: string }>;
 	ips: Array<{ input: string; canonical: string | null; truncated: string | null }>;
 	entries: Array<{ time: number; kind: string; peer: string | null; ip: string | null; detail: string; cbor: string }>;
-	log: { rate: number; steps: Array<Record<string, any>> };
+	log: { rate: number; steps: Step[] };
+	logs: Array<{ name: string; keepDays: number; ipDays: number; rate: number; dayBytes: number; steps: Step[] }>;
 };
+type Step = Record<string, any>;
+/** A folder that goes away after the test. */
+function tempDir(t: { after: (f: () => void) => void }, prefix: string): string {
+	const dir = mkdtempSync(join(tmpdir(), prefix));
+	t.after(() => rmSync(dir, { recursive: true, force: true }));
+	return dir;
+}
+
 const v: Vectors = JSON.parse(readFileSync(new URL("../../spec/vectors/audit.json", import.meta.url), "utf8"));
 
 test("vectors: pseudonyms, IP addresses, entries", () => {
@@ -56,8 +67,8 @@ test("vectors: pseudonyms, IP addresses, entries", () => {
 	assert.equal(auditEntryFromValue([-0, "conn", null, null, ""]), undefined, "time as float -0.0");
 });
 
-function runSteps(log: AuditLog, clock: { now: number }): void {
-	for (const s of v.log.steps) {
+function runSteps(log: AuditLog, clock: { now: number }, steps: Step[], read = auditEntries): void {
+	for (const s of steps) {
 		if (s.add) {
 			clock.now = s.at;
 			const r = audit(log, s.add.kind, { peer: s.add.peer ? fromHex(s.add.peer) : undefined, ip: s.add.ip ?? undefined, detail: s.add.detail }, s.at);
@@ -65,13 +76,122 @@ function runSteps(log: AuditLog, clock: { now: number }): void {
 		} else if (s.prune !== undefined) {
 			clock.now = s.prune;
 			pruneAudit(log, s.prune);
-		} else assert.deepEqual(auditEntries(log).map((e) => toHex(encodeValue(auditEntryValue(e)))), s.entries);
+		} else assert.deepEqual(read(log).map((e) => toHex(encodeValue(auditEntryValue(e)))), s.entries);
 	}
 }
 
 test("vectors: sequence with rate limit and retention periods", () => {
 	const clock = { now: v.log.steps[0]!.at as number };
-	runSteps(createAuditLog({ rate: v.log.rate, key: fromHex(v.logKey), now: () => clock.now }), clock);
+	runSteps(createAuditLog({ rate: v.log.rate, key: fromHex(v.logKey), now: () => clock.now }), clock, v.log.steps);
+});
+
+test("vectors: other periods and a full day, in memory and on disk (PLANUNG LF1, LF5)", (t) => {
+	for (const { name, steps, ...o } of v.logs) {
+		t.diagnostic(name);
+		const clock = { now: steps[0]!.at as number };
+		const more = { ...o, key: fromHex(v.logKey), now: () => clock.now };
+		runSteps(createAuditLog(more), clock, steps);
+		const dir = tempDir(t, "alligator-audit-periods-");
+		clock.now = steps[0]!.at;
+		runSteps(createAuditLog({ ...more, dir }), clock, steps, readAudit);
+	}
+});
+
+test("a day stays full after a restart, and old entries stay (LF5)", (t) => {
+	const dir = tempDir(t, "alligator-audit-full-");
+	const day = Date.parse("2027-01-01T00:00:00Z");
+	const open = () => createAuditLog({ dir, dayBytes: 100, now: () => day + 1000 });
+	const log = open();
+	const put = (l: AuditLog, at: number) => audit(l, "forbidden", { detail: "contacts.put" }, at);
+	const size = encodeValue(auditEntryValue({ time: day, kind: "forbidden", peer: null, ip: null, detail: "contacts.put" })).length;
+	const fits = Math.floor(100 / size);
+	for (let i = 0; i < fits + 5; i++) assert.equal(put(log, day + i), i < fits ? "ok" : "dropped");
+	const again = open();
+	assert.equal(put(again, day + 2000), "dropped");
+	assert.deepEqual(readAudit(again).map((e) => e.time), Array.from({ length: fits }, (_, i) => day + i));
+	assert.equal(put(again, day + DAY_MS), "ok");
+	assert.deepEqual(readAudit(again, day + DAY_MS).map((e) => [e.kind, e.detail]), [["dropped", "1"], ["forbidden", "contacts.put"]]);
+});
+
+test("cleanup reads only the days in which something is due (LF6)", (t) => {
+	const dir = tempDir(t, "alligator-audit-days-");
+	const t0 = Date.parse("2027-01-01T00:00:00Z");
+	const clock = { now: t0 };
+	const log = createAuditLog({ dir, keepDays: 60, ipDays: 7, now: () => clock.now });
+	for (let i = 0; i < 20; i++) {
+		clock.now = t0 + i * DAY_MS;
+		audit(log, "rejected", { ip: "192.0.2.7", detail: "rate" });
+	}
+	const file = (i: number) => join(dir, new Date(t0 + i * DAY_MS).toISOString().slice(0, 10));
+	const mark = () => readFileSync(join(dir, "truncated"), "utf8");
+	clock.now = t0 + 20 * DAY_MS;
+	pruneAudit(log, clock.now);
+	// days 0 to 11 are over for more than 7 days
+	assert.equal(mark(), "2027-01-12\n");
+	assert.deepEqual(readAudit(log).map((e) => e.ip), Array.from({ length: 20 }, (_, i) => (i <= 12 ? "192.0.2.0/24" : "192.0.2.7")));
+	// A done day is not read again, not even after a restart: a broken end there stays.
+	const broken = Buffer.concat([readFileSync(file(3)), new Uint8Array([0x85, 0xff])]);
+	writeFileSync(file(3), broken);
+	const again = createAuditLog({ dir, keepDays: 60, ipDays: 7, now: () => clock.now + DAY_MS });
+	assert.deepEqual(readFileSync(file(3)), broken);
+	assert.equal(mark(), "2027-01-13\n");
+	// A shorter period truncates the days since, a longer one brings nothing back.
+	assert.equal(createAuditLog({ dir, keepDays: 60, ipDays: 0, now: () => clock.now }).days.truncated, "2027-01-19");
+	assert.ok(readAudit(again).every((e) => e.ip === "192.0.2.0/24"));
+	createAuditLog({ dir, keepDays: 60, ipDays: 60, now: () => clock.now });
+	assert.equal(mark(), "2027-01-19\n");
+	// A clock that was set back writes into a done day: its new addresses are truncated later.
+	audit(again, "rejected", { ip: "192.0.2.9", detail: "rate" }, t0 + 5 * DAY_MS + 5);
+	assert.equal(mark(), "2027-01-05\n");
+	pruneAudit(again, clock.now);
+	assert.ok(readAudit(again).every((e) => e.ip === "192.0.2.0/24"));
+	// Without the mark, or with a broken one, every day is read once.
+	for (const broken of ["yesterday", "2027-99-99"]) {
+		writeFileSync(join(dir, "truncated"), broken);
+		assert.equal(createAuditLog({ dir, keepDays: 60, ipDays: 7, now: () => clock.now }).days.truncated, "2027-01-12", broken);
+	}
+	assert.equal(readFileSync(file(3)).length, broken.length - 2);
+});
+
+test("a log-key stays until its successor is older than keepDays (LF4)", (t) => {
+	const dir = tempDir(t, "alligator-audit-keys-");
+	const t0 = Date.parse("2027-01-01T00:00:00Z");
+	const log = createAuditLog({ dir, keepDays: 90, now: () => t0 });
+	const peer = new Uint8Array(34).fill(3);
+	for (const day of [0, 31, 62]) audit(log, "forbidden", { peer, detail: "echo" }, t0 + day * DAY_MS);
+	const known = (l: AuditLog) => readAudit(l).filter((e) => l.keys.some((k) => toHex(auditPseudonym(k.key, peer)) === toHex(e.peer!))).length;
+	assert.equal(log.keys.length, 3);
+	assert.equal(known(createAuditLog({ dir, keepDays: 90, now: () => t0 + 90 * DAY_MS })), 3);
+	pruneAudit(log, t0 + 121 * DAY_MS);
+	assert.deepEqual([log.keys.length, known(log)], [3, 2]);
+	pruneAudit(log, t0 + 121 * DAY_MS + 1);
+	assert.deepEqual([log.keys.length, known(log)], [2, 1]);
+});
+
+test("watchAudit: the latest day at once, the days before one by one (LF6)", (t) => {
+	const dir = tempDir(t, "alligator-audit-watch-");
+	const t0 = Date.parse("2027-01-01T00:00:00Z");
+	const log = createAuditLog({ dir, now: () => t0 });
+	for (let i = 0; i < 6; i++) audit(log, "forbidden", { detail: String(i) }, t0 + i * (DAY_MS / 2));
+	const live: string[] = [];
+	const w = watchAudit(log, t0 + DAY_MS / 2, (e) => live.push(e.detail));
+	assert.deepEqual(w.days, ["2027-01-01", "2027-01-02"]);
+	assert.deepEqual(w.days.map((d) => readAuditDay(log, d, t0 + DAY_MS / 2).map((e) => e.detail)), [["1"], ["2", "3"]]);
+	assert.deepEqual(w.last.map((e) => e.detail), ["4", "5"]);
+	audit(log, "forbidden", { detail: "6" }, t0 + 3 * DAY_MS);
+	w.stop();
+	audit(log, "forbidden", { detail: "7" }, t0 + 3 * DAY_MS + 1);
+	assert.deepEqual(live, ["6"]);
+});
+
+test("a folder that cannot be written does not stop the node (9.3)", (t) => {
+	const dir = tempDir(t, "alligator-audit-error-");
+	const t0 = Date.parse("2027-01-01T00:00:00Z");
+	const log = createAuditLog({ dir, now: () => t0 });
+	rmSync(dir, { recursive: true });
+	assert.equal(audit(log, "forbidden", { peer: new Uint8Array(34), detail: "echo" }, t0 + 1), "dropped");
+	pruneAudit(log, t0 + DAY_MS);
+	assert.deepEqual(readAudit(log), []);
 });
 
 test("on disk: daily files, truncation, deletion, log-key", (t) => {

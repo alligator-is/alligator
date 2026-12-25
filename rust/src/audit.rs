@@ -1,47 +1,41 @@
-//! Audit log (SPEC 9.3, 14.3; PLANUNG 3.6): denied calls (403), invalid tokens,
-//! connection errors (5.1) and rejected connections (9.2, 8.10). Peer IDs appear only
-//! as pseudonyms (`BLAKE2s-128(key = log-key, peer-id)`), IP addresses are truncated after 7
-//! days, entries deleted after 30 days. The log has a rate limit.
+//! Audit log (SPEC 9.3, 14.3; PLANUNG 3.6, LF): denied calls (403), invalid tokens, connection
+//! errors (5.1) and rejected connections (9.2, 8.10). Peer IDs appear only as pseudonyms
+//! (`BLAKE2s-128(key = log-key, peer-id)`). Entries are deleted after 30 days, IP addresses in
+//! them truncated after 7; `"log"` in node.json changes both. The log has a rate limit and takes
+//! at most 16 MiB a day.
 //!
-//! Entry: CBOR `[time-ms, kind, peer (16 bytes) / null, ip / null, detail]`. Same
-//! behaviour as js/src/audit.ts and go/audit.go (vectors/audit.json).
+//! Entry: CBOR `[time-ms, kind, peer (16 bytes) / null, ip / null, detail]` (audit_entry.rs),
+//! stored in daily files (audit_days.rs). Same behaviour as js/src/audit.ts and go/audit.go
+//! (vectors/audit.json).
 
-use crate::cbor::{Value, decode_sequence_prefix, decode_value, encode_value};
-use blake2::Blake2sMac;
-use blake2::digest::consts::U16;
-use blake2::digest::{KeyInit, Mac};
-use std::io::Write;
-use std::net::IpAddr;
-use std::path::PathBuf;
+use crate::audit_days::{
+    AuditDays, append_day, list_days, open_days, prune_days, read_day, replace_file,
+};
+use crate::cbor::{Value, decode_value, encode_value};
+use crate::config_log::LogConfig;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
 
-/// One day in milliseconds.
-pub const DAY_MS: i64 = 86_400_000;
-/// Retention period for entries and rotation of the log-key (14.3).
-pub const AUDIT_KEEP_MS: i64 = 30 * DAY_MS;
-/// After this, IP addresses are truncated (14.3).
-pub const AUDIT_IP_MS: i64 = 7 * DAY_MS;
+pub use crate::audit_days::{AUDIT_MEMORY, AuditPeriods, DAY_MS};
+pub use crate::audit_entry::*;
+
+/// The log-key rotates after this time (14.3).
+pub const AUDIT_KEY_MS: i64 = 30 * DAY_MS;
 /// Rate limit: entries per second (9.3).
 pub const DEFAULT_AUDIT_RATE: usize = 100;
-/// Entries in memory (for admin.log).
-pub const AUDIT_MEMORY: usize = 10_000;
+/// The log takes at most this many bytes a day (UTC); after that entries are only counted (9.2).
+pub const AUDIT_DAY_BYTES: usize = 16 * 1024 * 1024;
 
-/// An entry; `peer` is the pseudonym (16 bytes).
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct AuditEntry {
-    pub time: i64,
-    pub kind: String,
-    pub peer: Option<Vec<u8>>,
-    pub ip: Option<String>,
-    pub detail: String,
-}
-
-/// The log of a node. The caller puts it in a mutex.
+/// The log of a node: daily files or memory only, retention periods, limits per second and day,
+/// log-keys for the pseudonyms and the listeners of `admin.log`. The caller puts it in a mutex.
 pub struct AuditLog {
-    dir: Option<PathBuf>,
     rate: usize,
+    day_bytes: usize,
+    /// how long entries and the whole IP addresses in them stay
+    pub periods: AuditPeriods,
     /// log-keys with the start of their period; the last one is current
     pub keys: Vec<(i64, Vec<u8>)>,
-    entries: Vec<AuditEntry>,
+    days: AuditDays,
     window: i64,
     count: usize,
     dropped: usize,
@@ -55,177 +49,6 @@ pub struct AuditLog {
 /// Receiver of new entries, see [`watch_audit`].
 pub type AuditListener = Box<dyn Fn(&AuditEntry) + Send>;
 
-/// Pseudonym of a peer ID: BLAKE2s-128 with the log-key as key (14.3).
-pub fn audit_pseudonym(key: &[u8], peer_id: &[u8]) -> Vec<u8> {
-    let mut m = <Blake2sMac<U16> as KeyInit>::new_from_slice(key).expect("log-key 1–32 bytes");
-    m.update(peer_id);
-    m.finalize().into_bytes().to_vec()
-}
-
-/// 8 groups per RFC 5952.
-fn format_ipv6(g: [u16; 8]) -> String {
-    let (mut best, mut n) = (usize::MAX, 0);
-    let mut i = 0;
-    while i < 8 {
-        if g[i] != 0 {
-            i += 1;
-            continue;
-        }
-        let mut j = i;
-        while j < 8 && g[j] == 0 {
-            j += 1;
-        }
-        if j - i > n && j - i >= 2 {
-            (best, n) = (i, j - i);
-        }
-        i = j;
-    }
-    let hex = |a: &[u16]| {
-        a.iter()
-            .map(|x| format!("{x:x}"))
-            .collect::<Vec<_>>()
-            .join(":")
-    };
-    if best == usize::MAX {
-        hex(&g)
-    } else {
-        format!("{}::{}", hex(&g[..best]), hex(&g[best + n..]))
-    }
-}
-
-fn parse_ip(s: &str) -> Option<IpAddr> {
-    let s = s.split('%').next().unwrap_or("");
-    let a: IpAddr = s.parse().ok()?;
-    Some(match a {
-        IpAddr::V6(v6) => v6.to_ipv4_mapped().map_or(a, IpAddr::V4),
-        v4 => v4,
-    })
-}
-
-/// Uniform form for the log: IPv4 with dots, IPv6 per RFC 5952, IPv4 in IPv6 as
-/// IPv4, without zone. `None` for an invalid address.
-pub fn canonical_ip(address: &str) -> Option<String> {
-    Some(match parse_ip(address)? {
-        IpAddr::V4(v4) => v4.to_string(),
-        IpAddr::V6(v6) => format_ipv6(v6.segments()),
-    })
-}
-
-/// Truncation per 14.3: IPv4 to /24, IPv6 to /48. Already truncated ones stay the same.
-pub fn truncate_ip(ip: &str) -> String {
-    if ip.contains('/') {
-        return ip.to_string();
-    }
-    match parse_ip(ip) {
-        Some(IpAddr::V4(v4)) => {
-            let o = v4.octets();
-            format!("{}.{}.{}.0/24", o[0], o[1], o[2])
-        }
-        Some(IpAddr::V6(v6)) => {
-            let g = v6.segments();
-            format!("{}/48", format_ipv6([g[0], g[1], g[2], 0, 0, 0, 0, 0]))
-        }
-        None => ip.to_string(),
-    }
-}
-
-/// An entry as CBOR `[time-ms, kind, peer / null, ip / null, detail]`, as stored in
-/// the log files and returned by admin.log.
-pub fn audit_entry_value(e: &AuditEntry) -> Value {
-    Value::Array(vec![
-        Value::Int(e.time as i128),
-        Value::Text(e.kind.clone()),
-        e.peer.clone().map_or(Value::Null, Value::Bytes),
-        e.ip.clone().map_or(Value::Null, Value::Text),
-        Value::Text(e.detail.clone()),
-    ])
-}
-
-const KINDS: [&str; 6] = [
-    "forbidden",
-    "token",
-    "conn",
-    "rejected",
-    "invite",
-    "dropped",
-];
-
-/// Reads an entry in the form of [`audit_entry_value`]; `None` for a wrong shape, a
-/// time outside 0 to 2^53−1, an unknown kind or a pseudonym that is not 16 bytes.
-pub fn audit_entry_from_value(v: &Value) -> Option<AuditEntry> {
-    let Value::Array(a) = v else { return None };
-    let [
-        Value::Int(t),
-        Value::Text(kind),
-        peer,
-        ip,
-        Value::Text(detail),
-    ] = a.as_slice()
-    else {
-        return None;
-    };
-    if !(0..=(1i128 << 53) - 1).contains(t) || !KINDS.contains(&kind.as_str()) {
-        return None;
-    }
-    let peer = match peer {
-        Value::Null => None,
-        Value::Bytes(p) if p.len() == 16 => Some(p.clone()),
-        _ => return None,
-    };
-    let ip = match ip {
-        Value::Null => None,
-        Value::Text(s) => Some(s.clone()),
-        _ => return None,
-    };
-    Some(AuditEntry {
-        time: *t as i64,
-        kind: kind.clone(),
-        peer,
-        ip,
-        detail: detail.clone(),
-    })
-}
-
-fn encode_entry(e: &AuditEntry) -> Vec<u8> {
-    encode_value(&audit_entry_value(e)).unwrap_or_default()
-}
-
-/// Day (UTC) of a point in time as YYYY-MM-DD.
-fn day_name(t: i64) -> String {
-    let days = t.div_euclid(DAY_MS);
-    // Civil from days (Howard Hinnant)
-    let z = days + 719_468;
-    let era = z.div_euclid(146_097);
-    let doe = z - era * 146_097;
-    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
-    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
-    let mp = (5 * doy + 2) / 153;
-    let d = doy - (153 * mp + 2) / 5 + 1;
-    let m = if mp < 10 { mp + 3 } else { mp - 9 };
-    let y = yoe + era * 400 + i64::from(m <= 2);
-    format!("{y:04}-{m:02}-{d:02}")
-}
-
-/// Start of a day YYYY-MM-DD in milliseconds; `None` if the name does not match.
-fn day_start(name: &str) -> Option<i64> {
-    let b = name.as_bytes();
-    if b.len() != 10 || b[4] != b'-' || b[7] != b'-' {
-        return None;
-    }
-    let num = |s: &str| {
-        s.parse::<i64>()
-            .ok()
-            .filter(|_| s.bytes().all(|c| c.is_ascii_digit()))
-    };
-    let (y, m, d) = (num(&name[0..4])?, num(&name[5..7])?, num(&name[8..10])?);
-    let (y, m) = if m <= 2 { (y - 1, m + 9) } else { (y, m - 3) };
-    let era = y.div_euclid(400);
-    let yoe = y - era * 400;
-    let doy = (153 * m + 2) / 5 + d - 1;
-    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
-    Some((era * 146_097 + doe - 719_468) * DAY_MS)
-}
-
 fn random_key() -> Vec<u8> {
     let mut k = vec![0u8; 32];
     getrandom::fill(&mut k).expect("randomness");
@@ -233,25 +56,35 @@ fn random_key() -> Vec<u8> {
 }
 
 /// Options: `dir` stores day files `<dir>/YYYY-MM-DD` (CBOR sequence) and the log-keys in
-/// `<dir>/keys`; `rate` 0 = default; `key` only for tests (fixed log-key).
+/// `<dir>/keys`; `log` is `"log"` of node.json (11.4), `None` = its defaults. `rate` and
+/// `day_bytes` (0 = default) and `key` (fixed log-key) are for tests.
 #[derive(Default)]
 pub struct AuditOptions {
     pub dir: Option<PathBuf>,
+    pub log: Option<LogConfig>,
     pub rate: usize,
+    pub day_bytes: usize,
     pub key: Option<Vec<u8>>,
 }
 
 /// Creates the log and enforces the retention periods. `now` in milliseconds since 1970.
 pub fn create_audit_log(o: AuditOptions, now: i64) -> std::io::Result<AuditLog> {
+    let or = |n: usize, default: usize| if n == 0 { default } else { n };
+    let log = o.log.unwrap_or_default();
+    let mut keys = Vec::new();
+    if let Some(d) = &o.dir {
+        create_private_dir(d)?;
+        keys = load_keys(d);
+    }
     let mut l = AuditLog {
-        dir: o.dir,
-        rate: if o.rate == 0 {
-            DEFAULT_AUDIT_RATE
-        } else {
-            o.rate
+        rate: or(o.rate, DEFAULT_AUDIT_RATE),
+        day_bytes: or(o.day_bytes, AUDIT_DAY_BYTES),
+        periods: AuditPeriods {
+            keep_ms: i64::from(log.keep_days) * DAY_MS,
+            ip_ms: i64::from(log.ip_days) * DAY_MS,
         },
-        keys: Vec::new(),
-        entries: Vec::new(),
+        keys,
+        days: open_days(o.dir),
         window: 0,
         count: 0,
         dropped: 0,
@@ -259,10 +92,6 @@ pub fn create_audit_log(o: AuditOptions, now: i64) -> std::io::Result<AuditLog> 
         listeners: Vec::new(),
         next_id: 0,
     };
-    if let Some(d) = &l.dir {
-        std::fs::create_dir_all(d)?;
-        l.keys = load_keys(d);
-    }
     if let Some(k) = o.key {
         l.keys = vec![(now, k)];
         save_keys(&l);
@@ -271,23 +100,31 @@ pub fn create_audit_log(o: AuditOptions, now: i64) -> std::io::Result<AuditLog> 
     Ok(l)
 }
 
+/// Creates a folder that only the user of the node may open.
+fn create_private_dir(d: &Path) -> std::io::Result<()> {
+    let mut b = std::fs::DirBuilder::new();
+    b.recursive(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::DirBuilderExt;
+        b.mode(0o700);
+    }
+    b.create(d)
+}
+
 fn save_keys(l: &AuditLog) {
-    let Some(d) = &l.dir else { return };
+    let Some(d) = &l.days.dir else { return };
     let list = l
         .keys
         .iter()
         .map(|(s, k)| Value::Array(vec![Value::Int(*s as i128), Value::Bytes(k.clone())]))
         .collect();
-    let Ok(b) = encode_value(&Value::Array(list)) else {
-        return;
-    };
-    let (file, tmp) = (d.join("keys"), d.join("keys.tmp"));
-    if std::fs::write(&tmp, b).is_ok() {
-        let _ = std::fs::rename(&tmp, &file);
+    if let Ok(b) = encode_value(&Value::Array(list)) {
+        replace_file(&d.join("keys"), &b);
     }
 }
 
-fn load_keys(d: &std::path::Path) -> Vec<(i64, Vec<u8>)> {
+fn load_keys(d: &Path) -> Vec<(i64, Vec<u8>)> {
     let Ok(raw) = std::fs::read(d.join("keys")) else {
         return Vec::new();
     };
@@ -305,9 +142,10 @@ fn load_keys(d: &std::path::Path) -> Vec<(i64, Vec<u8>)> {
         .collect()
 }
 
+/// The current log-key; rotates after 30 days (14.3).
 fn current_key(l: &mut AuditLog, now: i64) -> Vec<u8> {
     if let Some((start, k)) = l.keys.last()
-        && now - start < AUDIT_KEEP_MS
+        && now - start < AUDIT_KEY_MS
     {
         return k.clone();
     }
@@ -317,28 +155,21 @@ fn current_key(l: &mut AuditLog, now: i64) -> Vec<u8> {
     k
 }
 
-fn store(l: &mut AuditLog, e: AuditEntry) {
-    if let Some(d) = &l.dir
-        && let Ok(mut f) = std::fs::OpenOptions::new()
-            .create(true)
-            .append(true)
-            .open(d.join(day_name(e.time)))
-    {
-        let _ = f.write_all(&encode_entry(&e));
+/// Stores an entry and tells the listeners; false if the day is full or the file cannot be
+/// written.
+fn store(l: &mut AuditLog, e: &AuditEntry) -> bool {
+    if !append_day(&mut l.days, e, l.day_bytes) {
+        return false;
     }
     for (_, f) in &l.listeners {
-        f(&e);
+        f(e);
     }
-    l.entries.push(e);
-    if l.entries.len() > AUDIT_MEMORY {
-        let cut = l.entries.len() - AUDIT_MEMORY;
-        l.entries.drain(..cut);
-    }
+    true
 }
 
-/// Writes an entry: `peer` is the real peer ID (gets pseudonymised), `ip` an
-/// address in any form. Above the rate limit entries are discarded and counted; the first
-/// entry of the next second gives the count (`dropped`). Result "ok" or "dropped".
+/// Writes an entry: `peer` is the real peer ID (gets pseudonymised), `ip` an address in any form.
+/// Above the limits (per second and per day) entries are dropped and counted; the first entry of
+/// a later second that has room states the count (`dropped`). Result "ok" or "dropped".
 pub fn audit(
     l: &mut AuditLog,
     kind: &str,
@@ -353,18 +184,16 @@ pub fn audit(
     if now - l.window >= 1000 {
         (l.window, l.count) = (now, 0);
         if l.dropped > 0 {
-            let n = l.dropped.to_string();
-            store(
-                l,
-                AuditEntry {
-                    time: now,
-                    kind: "dropped".into(),
-                    peer: None,
-                    ip: None,
-                    detail: n,
-                },
-            );
-            l.dropped = 0;
+            let e = AuditEntry {
+                time: now,
+                kind: "dropped".into(),
+                peer: None,
+                ip: None,
+                detail: l.dropped.to_string(),
+            };
+            if store(l, &e) {
+                l.dropped = 0;
+            }
         }
     }
     if l.count >= l.rate {
@@ -372,60 +201,80 @@ pub fn audit(
         return "dropped";
     }
     l.count += 1;
-    let peer = peer.map(|p| audit_pseudonym(&current_key(l, now), p));
-    let ip = ip.and_then(canonical_ip);
-    store(
-        l,
-        AuditEntry {
-            time: now,
-            kind: kind.into(),
-            peer,
-            ip,
-            detail: detail.into(),
-        },
-    );
-    "ok"
-}
-
-/// All entries with `time >= since` for admin.log (11.1): with a directory from the day files
-/// (a file with a broken end up to the first broken entry), otherwise from memory.
-pub fn read_audit(l: &AuditLog, since: i64) -> Vec<AuditEntry> {
-    let Some(dir) = &l.dir else {
-        return audit_entries(l, since);
-    };
-    let first = day_name(since.max(0));
-    let mut days: Vec<String> = std::fs::read_dir(dir)
-        .map(|r| {
-            r.filter_map(|e| e.ok()?.file_name().into_string().ok())
-                .filter(|n| day_start(n).is_some() && *n >= first)
-                .collect()
-        })
-        .unwrap_or_default();
-    days.sort();
-    let mut out = Vec::new();
-    for d in days {
-        let Ok(raw) = std::fs::read(dir.join(&d)) else {
-            continue;
-        };
-        for v in decode_sequence_prefix(&raw) {
-            if let Some(e) = audit_entry_from_value(&v)
-                && e.time >= since
-            {
-                out.push(e);
-            }
-        }
+    let mut ip = ip.and_then(canonical_ip);
+    if l.periods.ip_ms == 0 {
+        ip = ip.map(|ip| truncate_ip(&ip));
     }
-    out
+    let e = AuditEntry {
+        time: now,
+        kind: kind.into(),
+        peer: peer.map(|p| audit_pseudonym(&current_key(l, now), p)),
+        ip,
+        detail: detail.into(),
+    };
+    if store(l, &e) {
+        return "ok";
+    }
+    l.dropped += 1;
+    "dropped"
 }
 
-/// Like [`read_audit`], and afterwards `f` receives every new entry until [`unwatch_audit`]
-/// with the returned ID. Reading and registering happen under the same mutex, without a gap.
-pub fn watch_audit(l: &mut AuditLog, since: i64, f: AuditListener) -> (Vec<AuditEntry>, u64) {
-    let entries = read_audit(l, since);
+/// Entries in memory with `time >= since` (for admin.log, 11.1).
+pub fn audit_entries(l: &AuditLog, since: i64) -> Vec<AuditEntry> {
+    let entries = l.days.entries.iter();
+    entries.filter(|e| e.time >= since).cloned().collect()
+}
+
+/// The days with entries from the day of `since` on, ascending, to read them one after the other
+/// with [`read_audit_day`]; empty without a folder ([`audit_entries`] has them all then).
+pub fn audit_days(l: &AuditLog, since: i64) -> Vec<String> {
+    list_days(&l.days, since)
+}
+
+/// The entries of one day with `time >= since`; a file with a broken end up to the first broken
+/// entry.
+pub fn read_audit_day(l: &AuditLog, day: &str, since: i64) -> Vec<AuditEntry> {
+    read_day(&l.days, day, since)
+}
+
+/// Whether the log keeps its entries only in memory.
+pub(crate) fn audit_in_memory(l: &AuditLog) -> bool {
+    l.days.dir.is_none()
+}
+
+/// All entries with `time >= since` at once: with a folder from the daily files, otherwise from
+/// memory. With a long retention period this is a lot; [`audit_days`] goes day by day.
+pub fn read_audit(l: &AuditLog, since: i64) -> Vec<AuditEntry> {
+    if audit_in_memory(l) {
+        return audit_entries(l, since);
+    }
+    let days = audit_days(l, since).into_iter();
+    days.flat_map(|d| read_audit_day(l, &d, since)).collect()
+}
+
+/// What [`watch_audit`] found: `last` holds the entries of the latest day; those of the `days`
+/// before it are still to be read with [`read_audit_day`].
+pub struct AuditWatch {
+    pub days: Vec<String>,
+    pub last: Vec<AuditEntry>,
+    /// for [`unwatch_audit`]
+    pub id: u64,
+}
+
+/// The entries with `time >= since` for admin.log (11.1), and afterwards `f` receives every new
+/// entry until [`unwatch_audit`]. Reading the latest day and registering happen under the same
+/// mutex, without a gap in between.
+pub fn watch_audit(l: &mut AuditLog, since: i64, f: AuditListener) -> AuditWatch {
+    let mut days = audit_days(l, since);
+    let last = match days.pop() {
+        Some(day) => read_audit_day(l, &day, since),
+        None if audit_in_memory(l) => audit_entries(l, since),
+        None => Vec::new(),
+    };
     let id = l.next_id;
     l.next_id += 1;
     l.listeners.push((id, f));
-    (entries, id)
+    AuditWatch { days, last, id }
 }
 
 /// Removes the listener registered by [`watch_audit`] under `id`; unknown IDs are
@@ -439,31 +288,11 @@ pub fn audit_listeners(l: &AuditLog) -> usize {
     l.listeners.len()
 }
 
-/// Entries in memory with `time >= since` (for admin.log, 11.1).
-pub fn audit_entries(l: &AuditLog, since: i64) -> Vec<AuditEntry> {
-    l.entries
-        .iter()
-        .filter(|e| e.time >= since)
-        .cloned()
-        .collect()
-}
-
-fn fix(e: &AuditEntry, now: i64) -> Option<AuditEntry> {
-    if now - e.time > AUDIT_KEEP_MS {
-        return None;
-    }
-    let mut f = e.clone();
-    if now - e.time > AUDIT_IP_MS {
-        f.ip = f.ip.map(|ip| truncate_ip(&ip));
-    }
-    Some(f)
-}
-
 /// Enforces the retention periods daily even when the node writes nothing (14.3): checks
 /// hourly whether the last cleanup was 24 h ago. The thread does not keep the log alive;
 /// once it is gone, the thread ends.
-pub fn start_audit_timer(log: &std::sync::Arc<std::sync::Mutex<AuditLog>>) {
-    let w = std::sync::Arc::downgrade(log);
+pub fn start_audit_timer(log: &Arc<Mutex<AuditLog>>) {
+    let w = Arc::downgrade(log);
     std::thread::spawn(move || {
         loop {
             std::thread::sleep(std::time::Duration::from_secs(3600));
@@ -477,55 +306,21 @@ pub fn start_audit_timer(log: &std::sync::Arc<std::sync::Mutex<AuditLog>>) {
     });
 }
 
-/// Enforce retention periods (14.3): at startup and at least daily. Reads every day file and
-/// cuts off a broken end.
+/// Enforces the retention periods (14.3): at start and at least daily. Reads only the daily files
+/// in which something is due, one after the other, and cuts off a broken end.
 pub fn prune_audit(l: &mut AuditLog, now: i64) {
     l.last_prune = now;
-    l.entries = l.entries.iter().filter_map(|e| fix(e, now)).collect();
     // log-keys: a key is needed until the entries of its period are gone
     let n = l.keys.len();
     let keep: Vec<(i64, Vec<u8>)> = (0..n)
-        .filter(|&i| i == n - 1 || now - l.keys[i + 1].0 <= AUDIT_KEEP_MS)
+        .filter(|&i| i + 1 == n || now - l.keys[i + 1].0 <= l.periods.keep_ms)
         .map(|i| l.keys[i].clone())
         .collect();
     if keep.len() != n {
         l.keys = keep;
         save_keys(l);
     }
-    let Some(d) = l.dir.clone() else { return };
-    let Ok(rd) = std::fs::read_dir(&d) else {
-        return;
-    };
-    for f in rd.flatten() {
-        let name = f.file_name().to_string_lossy().into_owned();
-        let Some(day) = day_start(&name) else {
-            continue;
-        };
-        let file = d.join(&name);
-        if now - (day + DAY_MS) > AUDIT_KEEP_MS {
-            let _ = std::fs::remove_file(&file); // all entries older than the retention period
-            continue;
-        }
-        let Ok(raw) = std::fs::read(&file) else {
-            continue;
-        };
-        // A broken end (write aborted) is cut off, otherwise all later
-        // entries of the day behind it would be unreadable. Without a readable entry the file goes.
-        let mut out = Vec::new();
-        for v in decode_sequence_prefix(&raw) {
-            if let Some(g) = audit_entry_from_value(&v).and_then(|e| fix(&e, now)) {
-                out.extend(encode_entry(&g));
-            }
-        }
-        if out.is_empty() {
-            let _ = std::fs::remove_file(&file);
-        } else if out != raw {
-            let tmp = d.join(format!("{name}.tmp"));
-            if std::fs::write(&tmp, out).is_ok() {
-                let _ = std::fs::rename(&tmp, &file);
-            }
-        }
-    }
+    prune_days(&mut l.days, now, l.periods);
 }
 
 /// Now in milliseconds since 1970.

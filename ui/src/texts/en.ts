@@ -117,6 +117,7 @@ export const EN: Record<string, string> = {
 	"method.admin.revocations.put": "Add a revocation",
 	"method.admin.privacy.export": "Export: everything the node stores about this peer ID",
 	"method.admin.privacy.delete": "Deletion: what was deleted, and how much stays until the end of the period or in the operator's settings",
+	"method.admin.privacy.log": "Export: all entries of the audit log about this peer ID, day by day",
 	"method.admin.config.get": "Settings from node.json with the defaults",
 	"method.admin.config.set": "Change settings; takes effect after a restart",
 	"method.admin.dht.lookup": "Look for the addresses of a peer in the DHT, only there",
