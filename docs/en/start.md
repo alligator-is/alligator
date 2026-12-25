@@ -20,6 +20,8 @@ Shell:
 cargo install alligator-is-cli@2.0.0-alpha.1
 ```
 
+For Windows and Linux there is also a ready-made command, without Rust: [release on GitHub](https://github.com/alligator-is/alligator/releases/tag/app/v0.1.0).
+
 Alligator is still in development, so there may be bugs. This is an alpha: format and API may still change. So use the same version for all nodes.
 
 You also need the tool of your language: Node.js 24.12, Go 1.27 or Rust 1.89, or newer. If it is missing, the command tells you where to get it.
@@ -324,7 +326,7 @@ error: greeter.count: 400 args[0]: type
 
 ### Or with the desktop app
 
-The app cannot be downloaded yet, it follows later. Then this works, too:
+The app is there for Windows and Linux: [release on GitHub](https://github.com/alligator-is/alligator/releases/tag/app/v0.1.0). This is how it works there:
 
 1. In the workspace “Nodes”, click “Connect device”.
 2. Under “Or a node on this computer (node.json)”, choose the file `networks/dev/greeter/node.json` and click “Connect”.

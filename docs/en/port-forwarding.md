@@ -34,7 +34,7 @@ SSH program         Second device                          Node                 
 ## What you need
 
 - The tutorial “Your first node”: the folder `first-node` with the node, and the second device in `device-b`.
-- The command in a version after `2.0.0-alpha.1`. Until it is out, build it from the repository: `cargo install --git https://github.com/alligator-is/alligator alligator-is-cli`.
+- The command in a version after `2.0.0-alpha.1`. The one that comes with the app `0.1.0` (releases on GitHub) is new enough, or build it from the repository: `cargo install --git https://github.com/alligator-is/alligator alligator-is-cli`.
 - An SSH server on the computer of the node. Without one, take another program with a TCP port.
 
 The command `alligator`. You install it with Rust, which takes a few minutes:

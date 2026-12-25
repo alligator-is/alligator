@@ -6098,7 +6098,7 @@ Alligator-Verbindung erreichen: verschlüsselt, durch NAT und Relay, und nur fü
 | PW9 | Bricht eine Seite ab, sah das für das Programm zuerst wie ein normales Ende aus: Eine halbe Datei wirkt dann vollständig. | Ein Ende mit Fehler zeigt der Aufrufer als Abbruch (RST), geprüft in allen drei Sprachen. |
 | PW10 | Ein Recht mit einem weiten Präfix (`node.`) umfasst auch die Weiterleitung. | Gilt nur, wo jemand `forward` einträgt; steht in SPEC 12.6. |
 | PW11 | `ProxyCommand` startet im Ordner, in dem man gerade ist: Der Befehl fand dort weder Schlüssel noch Token und legte `admin.keys.json` ab. | `--dir <ordner>`: Der Befehl arbeitet in diesem Ordner. |
-| PW12 | Die Anleitungen im Repository sind neuer als die veröffentlichte Alpha: `node forward` (PW) und `token revoke --node` (KP) gibt es in `2.0.0-alpha.1` noch nicht. | Beide Anleitungen sagen, wie man den Befehl aus dem Repository baut. **Mit der nächsten Alpha diesen Satz wieder entfernen** (`website/lib/i18n/{de,en}.ts`). |
+| PW12 | Die Anleitungen im Repository sind neuer als die veröffentlichte Alpha: `node forward` (PW) und `token revoke --node` (KP) gibt es in `2.0.0-alpha.1` noch nicht. | Beide Anleitungen sagen, wie man den Befehl aus dem Repository baut. Seit 2026-12-25 nennen sie zuerst den Befehl aus der App `0.1.0`, der neu genug ist. **Mit der nächsten Alpha diesen Satz wieder entfernen** (`website/lib/i18n/{de,en}.ts`). |
 
 **Geprüft:** alle Sprachpaare, direkt und über ein Relay, Halbschluss, 1 MB je Richtung, falscher Name, fehlendes Recht
 (`interop/forward.ts`); der Befehl gegen einen echten SSH-Server. Einzelheiten in SPEC A.5. Alte und neue Knoten verstehen sich.
@@ -6532,12 +6532,12 @@ Erledigt NR1: ein Skript für alle Verweise in SPEC, vier Übersetzungen, Code, 
 | PUB5 | **`release.yml` ließ sich nicht wiederholen:** Die erste Version einer Crate geht nur von Hand hinaus, der Lauf zum Tag wäre daran gescheitert. Er überspringt jetzt, was es schon gibt, bei npm ebenso. |
 | PUB6 | **Testprogramme im Crate:** `src/bin/` (nur für `interop/`) lag mit im Paket, `cargo install alligator-is` hätte fünf Testprogramme installiert. Sie sind draußen. |
 | PUB7 | **Eine vergessene Versionsnummer** schickt Leute zu einer Version, die es nicht gibt. `js/src/versions.test.ts` vergleicht alle Stellen: Pakete, `Cargo.lock`, READMEs, Website. |
-| PUB8 | **App und fertige Programme** gehörten nicht zur ersten Alpha: Sie brauchen einen eigenen Tag (`app/v…`) und unter Windows eine Signatur, sonst warnt das System. **Entschieden 2026-12-25 vom Nutzer:** Die App erscheint auch als Alpha, mit fertigen Programmen auf GitHub. Vorbereitung: siehe „App als Alpha“ unten. |
+| PUB8 | **App und fertige Programme** gehörten nicht zur ersten Alpha: Sie brauchen einen eigenen Tag (`app/v…`) und unter Windows eine Signatur, sonst warnt das System. **Entschieden 2026-12-25 vom Nutzer:** Die App erscheint auch als Alpha, mit fertigen Programmen auf GitHub. **Erledigt 2026-12-25:** `app/v0.1.0`, siehe „App als Alpha“ unten. |
 | PUB9 | **Übersetzungen der Spezifikation veraltet:** Jede README verweist jetzt auf die Spezifikation in ihrer Sprache, die Übersetzungen standen aber auf 0.111. Die englische ist seit 2026-12-25 auf dem Stand des Originals (UE), Französisch, Italienisch und Spanisch folgen später; die Website sagt über ihnen, dass sie älter sind. |
 | PUB10 | **npm empfiehlt „staged publishing“:** Der Ablauf legt eine Version nur bereit (`npm stage publish`), veröffentlicht wird sie erst mit der Zwei-Faktor-Anmeldung auf npm. Bei uns gibt der Nutzer den Ablauf schon in GitHub frei, deshalb bleibt es bei `npm publish`. Nachrüsten geht jederzeit: ein Haken bei npm und eine Zeile in `release.yml`. |
 | PUB11 | **Ein neuer „Trusted Publisher“ läuft bei npm nach zwei Tagen ab,** wenn bis dahin nichts damit veröffentlicht wurde; erst die erste Veröffentlichung bindet ihn fest an das Repository. Der Eintrag vom 2026-12-25 gilt bis 2026-12-27, 08:14 UTC. Kommt die Alpha später, legt der Nutzer ihn am selben Tag neu an, das dauert eine Minute. **Erledigt 2026-12-25**, die Alpha ging darüber hinaus. |
 
-#### App als Alpha (PUB8, vorbereitet 2026-12-25)
+#### App als Alpha (PUB8, veröffentlicht 2026-12-25)
 
 **Nummer:** Die App behält ihre eigene, `0.1.0`. Der Tag heißt `app/v0.1.0`, auf GitHub steht sie als Vorabversion mit „(alpha)“
 im Titel. Eine Nummer wie `0.1.0-alpha.1` ginge nicht: Die Updates der App kennen nur drei Zahlen (SPEC 11.5).
@@ -6551,11 +6551,14 @@ im Titel. Eine Nummer wie `0.1.0-alpha.1` ginge nicht: Die Updates der App kenne
 
 **Ablauf:** Der Tag `app/v0.1.0` startet zuerst alle Prüfungen, dann den Bau, und legt einen **Entwurf** an, den nur der Nutzer
 sieht (`release.yml`, Text aus `.github/app-release.md`). Er probiert die Dateien aus und veröffentlicht selbst. Erst danach
-sagen Website, README und `docs/`, dass es die App zum Herunterladen gibt.
+sagen Website, README und `docs/`, dass es die App zum Herunterladen gibt. Bei der nächsten Version gehört dazu die Nummer in
+`website/lib/install.ts` (`APP_NUMBER`), dann `node website/scripts/docs.ts`; die READMEs verweisen auf alle Releases.
+
+**Veröffentlicht 2026-12-25** vom Nutzer, als Vorabversion, mit zehn Dateien; die Prüfsummen in `SHA256SUMS` stimmen mit denen von
+GitHub überein. Der Ablauf lief beim ersten Mal durch, in 30 Minuten. OF6 und OF7 kamen erst danach und sind noch nicht dabei.
 
 **Ausprobiert 2026-12-25:** deb und rpm, gebaut auf Ubuntu 22.04, in sauberen Containern installiert (Debian 12, Ubuntu 22.04,
-Fedora 45): Befehl und App starten. Der Windows-Installer baut, eingerichtet wurde er noch nicht. Der Ablauf auf GitHub selbst
-lief noch nie; ein Entwurf lässt sich löschen.
+Fedora 45): Befehl und App starten. Der Windows-Installer baut, eingerichtet wurde er noch nicht.
 
 ### CI1 GitHub Actions: prüfen und veröffentlichen (geplant 2026-12-22)
 

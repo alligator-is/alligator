@@ -33,6 +33,7 @@ const { services, STEPS } = await import("../lib/start.ts")
 const { dict, fill } = await import("../lib/i18n/index.ts")
 const { langOf } = await import("../lib/code.ts")
 const { REPO } = await import("../lib/site.ts")
+const { APP_RELEASE } = await import("../lib/install.ts")
 const { slug: anchorOf } = await import("../lib/slug.ts")
 const { sketchHtml, sequenceHtml } = await import("../lib/sequence.ts")
 const { sketchOf, sketchText } = await import("../lib/sketch.ts")
@@ -172,6 +173,7 @@ function start(lang: Lang): string {
 	const code = services()
 	const terminal = (n: number, text: string) => block(fill(all.examples.terminal, { n }), text, "sh")
 	const output = (text: string) => block(t.output, text, "text")
+	const downloads = `[${all.downloads.release}](${APP_RELEASE})`
 	const readme = { ts: "js/README.md", go: "go", rust: "rust/README.md" }
 	return page([
 		...head(lang, "start.md"),
@@ -181,6 +183,7 @@ function start(lang: Lang): string {
 		`## ${t.installTitle}`,
 		fill(inline(t.installText), { cmd: "`alligator`" }),
 		block("Shell", STEPS.cli, "sh"),
+		fill(inline(t.installReady), { downloads }),
 		inline(t.alpha),
 		inline(t.tools),
 		`## ${t.projectTitle}`,
@@ -208,7 +211,7 @@ function start(lang: Lang): string {
 		terminal(2, STEPS.wrong),
 		output(STEPS.wrongOutput),
 		`### ${t.appTitle}`,
-		inline(t.appNote),
+		fill(inline(t.appNote), { downloads }),
 		t.appSteps.map((s, i) => `${i + 1}. ${inline(s)}`).join("\n"),
 		`## ${t.addTitle}`,
 		inline(t.addText),

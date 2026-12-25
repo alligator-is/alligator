@@ -14,6 +14,7 @@ API may still change; use the same version for all your nodes.
 
 | Part | Install |
 |---|---|
+| Desktop app (Windows, Linux) | [installers on GitHub](https://github.com/alligator-is/alligator/releases), the command is included and also there as a single file |
 | Command `alligator` | `cargo install alligator-is-cli@2.0.0-alpha.1` |
 | TypeScript | `npm install alligator@next` (without `@next` you get 1.x, the predecessor) |
 | Go | `go get alligator.is/go` |
@@ -70,8 +71,8 @@ To fix or extend something, see [CONTRIBUTING.md](CONTRIBUTING.md).
     (`alligator run`), lets them call each other (`alligator allow`, `alligator deny`), writes types
     and typed calls for the methods of a running node (`alligator types`), starts nodes without
     own methods, manages nodes, and issues roots, tokens and tickets;
-  - the desktop app (Tauri + React, German/English) does the same with a UI. Keys stay in its
-    Rust part.
+  - the desktop app (Tauri + React, in German, English, French, Italian and Spanish) does the same
+    with a UI. Keys stay in its Rust part.
 
 ## Layout
 

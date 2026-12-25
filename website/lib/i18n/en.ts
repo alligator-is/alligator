@@ -20,7 +20,7 @@ export const en = {
 			start: "Install, a first project in TS, Go and Rust, streams.",
 			app: "Step-by-step guides for the desktop app.",
 			examples: "First node, methods in TS, Go and Rust, streams, invitations.",
-			downloads: "Install from npm, Go and Rust. Ready-made programs follow later.",
+			downloads: "The app for Windows and Linux, the command, and the libraries for npm, Go and Rust.",
 		},
 		whatTitle: "What it does",
 		features: [
@@ -45,11 +45,27 @@ export const en = {
 	},
 	downloads: {
 		title: "Downloads",
-		description: "The libraries for npm, Go and Rust and the command alligator. Ready-made programs follow later.",
-		comingTitle: "Programs to download",
-		comingText: "There are no ready-made programs yet. Later you will find here:",
-		app: "the desktop app, with an installer and signed updates;",
-		cmd: "the command alligator.",
+		description: "The desktop app for Windows and Linux, the command alligator and the libraries for npm, Go and Rust.",
+		programsTitle: "Programs to download",
+		programsText: "The desktop app, version {version}, is an alpha: still in development, so there may be bugs. The command {cmd} is in every installer and also there as a single file.",
+		system: "System",
+		file: "File",
+		files: {
+			windows: "Windows 10 or 11",
+			deb: "Debian 12, Ubuntu 22.04 or newer",
+			rpm: "Fedora",
+			cmdWindows: "Only the command, Windows",
+			cmdLinux: "Only the command, Linux",
+		},
+		more: "Checksums, licenses and how to install each file: {release}.",
+		release: "release on GitHub",
+		notesTitle: "Good to know",
+		notes: [
+			"Windows warns before the start, because the installer has no paid signature. Compare the checksum first; then “More info” and “Run anyway” starts it.",
+			"Rename the single file to `alligator` (Windows: `alligator.exe`) and put it into a folder of your `PATH`. Under Linux, make it executable first with `chmod +x`.",
+			"The app does not look for new versions yet.",
+			"There is no app for macOS yet. The command can be built there with Rust, see below.",
+		],
 		libsTitle: "Libraries and command",
 		libsText: "This is how you get them:",
 	},
@@ -113,7 +129,7 @@ export const en = {
 	},
 	app: {
 		title: "Desktop app",
-		get: "The app cannot be downloaded yet, it follows later: {downloads}.",
+		get: "The app is there as an alpha for Windows and Linux: {downloads}.",
 	},
 	start: {
 		title: "Get started",
@@ -126,6 +142,7 @@ export const en = {
 		],
 		installTitle: "1. Install Alligator",
 		installText: "You need the {cmd} command. You install it with Rust, which compiles it; that takes a few minutes:",
+		installReady: "For Windows and Linux there is also a ready-made command, without Rust: {downloads}.",
 		alpha: "Alligator is still in development, so there may be bugs. This is an alpha: format and API may still change. So use the same version for all nodes.",
 		tools: "You also need the tool of your language: Node.js 24.12, Go 1.27 or Rust 1.89, or newer. If it is missing, the command tells you where to get it.",
 		projectTitle: "2. Create a project",
@@ -146,7 +163,7 @@ export const en = {
 		connectText: "You need not type `--node` every time: `node connect` remembers the service for this folder, in the file `admin.target.json`. It is always just one; for another service keep giving `--node` or connect again.",
 		wrongText: "If an argument does not fit, the service refuses the call before your code runs. Here `x` is not a number:",
 		appTitle: "Or with the desktop app",
-		appNote: "The app cannot be downloaded yet, it follows later. Then this works, too:",
+		appNote: "The app is there for Windows and Linux: {downloads}. This is how it works there:",
 		appSteps: [
 			"In the workspace “Nodes”, click “Connect device”.",
 			"Under “Or a node on this computer (node.json)”, choose the file `networks/dev/greeter/node.json` and click “Connect”.",
@@ -637,7 +654,7 @@ export const en = {
 				intro: "All instances share one key. From outside they are therefore a single node with one peer ID and one address, and Kubernetes may start and stop instances as it likes. This suits services that store nothing themselves, for example for converting or computing.",
 				needs: [
 					"The tutorial “A service in Docker”: the network `prod`, the key in `networks/prod/greeter` and the caller's folder with token and app key.",
-					"The command in a version after `2.0.0-alpha.1`. Until it is out, build it from the repository: `cargo install --git https://github.com/alligator-is/alligator alligator-is-cli`.",
+					"The command in a version after `2.0.0-alpha.1`. The one that comes with the app `0.1.0` (releases on GitHub) is new enough, or build it from the repository: `cargo install --git https://github.com/alligator-is/alligator alligator-is-cli`.",
 					"A Kubernetes cluster of version 1.30 or newer and `kubectl`. The cluster in Docker Desktop is enough to try it.",
 				],
 				steps: [
@@ -830,7 +847,7 @@ export const en = {
 				sides: ["SSH program", "Second device", "Node", "SSH server"],
 				notes: ["only on this computer", "with the token for “ssh”", "the node connects", "the bytes of SSH", "", "another target", "not in the token: refused"],
 				intro: "A node can lead its peers to programs that run on its computer or in its network. It names them in node.json; everything else stays closed, because the caller gives only the name, never an address. The connection is encrypted, gets through routers and over a relay, and each one needs the right to it. The example takes SSH; a database or a web server works the same way. It works with TCP only.",
-				needs: ["The tutorial “Your first node”: the folder `first-node` with the node, and the second device in `device-b`.", "The command in a version after `2.0.0-alpha.1`. Until it is out, build it from the repository: `cargo install --git https://github.com/alligator-is/alligator alligator-is-cli`.", "An SSH server on the computer of the node. Without one, take another program with a TCP port."],
+				needs: ["The tutorial “Your first node”: the folder `first-node` with the node, and the second device in `device-b`.", "The command in a version after `2.0.0-alpha.1`. The one that comes with the app `0.1.0` (releases on GitHub) is new enough, or build it from the repository: `cargo install --git https://github.com/alligator-is/alligator alligator-is-cli`.", "An SSH server on the computer of the node. Without one, take another program with a TCP port."],
 				steps: [
 					{
 						title: "Name the target",

@@ -11,6 +11,7 @@ usa la stessa versione per tutti i nodi.
 
 | Parte | Installare |
 |---|---|
+| App desktop (Windows, Linux) | [programmi di installazione su GitHub](https://github.com/alligator-is/alligator/releases), con il comando, che c'è anche come file singolo |
 | Comando `alligator` | `cargo install alligator-is-cli@2.0.0-alpha.1` |
 | TypeScript | `npm install alligator@next` (senza `@next` arriva 1.x, il predecessore) |
 | Go | `go get alligator.is/go` |
