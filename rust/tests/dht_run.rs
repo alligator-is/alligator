@@ -81,6 +81,16 @@ fn client(n: u8) -> DhtServiceOptions {
     }
 }
 
+/// The clock of the service at noon: in the first hour of a day a search looks for the entry of
+/// yesterday too, and that finds more contacts.
+fn at_noon(o: DhtServiceOptions) -> DhtServiceOptions {
+    let now = u64::from(DAY) * 24 * HOUR + 12 * HOUR;
+    DhtServiceOptions {
+        now: Some(Arc::new(move || now)),
+        ..o
+    }
+}
+
 /// Options of the loop of node `n`: it publishes `text(n, 4100)`.
 fn publishes(n: u8, bootstrap: Vec<String>) -> DhtRunOptions {
     let own = vec![addr(n, 4100)];
@@ -179,14 +189,14 @@ async fn eleven_nodes_find_each_other() {
 async fn a_start_contact_that_is_alone() {
     let ms = Arc::new(AtomicU64::new(0));
     let at = ms.clone();
-    let a = start(service(1), publishes(1, vec![]));
+    let a = start(at_noon(service(1)), publishes(1, vec![]));
     let with_clock = DhtServiceOptions {
         clock: Some(Arc::new(move || at.load(SeqCst))),
-        ..client(2)
+        ..at_noon(client(2))
     };
     let c = start(with_clock, publishes(2, start_at(&a, true)));
     until("C is ready", || async { state(&c).1 == 1 }).await;
-    let [b, d] = [3, 4].map(|n| start(service(n), publishes(n, start_at(&a, true))));
+    let [b, d] = [3, 4].map(|n| start(at_noon(service(n)), publishes(n, start_at(&a, true))));
     // who published when it knew only one of the others does so again after a minute
     let known = |r: &Arc<DhtRun>| contacts(r) == 2 && state(r).1 > 0;
     until("the servers know each other", || async {
@@ -213,10 +223,6 @@ async fn a_start_contact_that_is_alone() {
 #[tokio::test]
 async fn attackers_keep_one_path_for_themselves_not_three() {
     let now = u64::from(DAY) * 24 * HOUR + 12 * HOUR;
-    let at_noon = |o: DhtServiceOptions| DhtServiceOptions {
-        now: Some(Arc::new(move || now)),
-        ..o
-    };
     let k_net = net_key("dht-test");
     let own = [addr(99, 4100)];
     let entry = create_dht_entry(&id_of(99), &k_net, &own, 3600, now, DAY, &random()).unwrap();

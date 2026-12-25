@@ -85,6 +85,13 @@ func dhtState(r *DHTRun) string { return DHTRunStatusOf(r).State }
 
 func dhtClient(o *DHTServiceOptions) { o.Server = func() bool { return false } }
 
+// dhtNoon: in the first hour of a day a search looks for the entry of yesterday too, and that finds
+// more contacts.
+func dhtNoon(o *DHTServiceOptions) {
+	noon := time.UnixMilli(dhtTestDay*dhtDayMs + 12*dhtTestHour)
+	o.Now = func() time.Time { return noon }
+}
+
 func TestDHTFindEachOther(t *testing.T) {
 	all := []*DHTRun{dhtLoop(t, 1, DHTRunOptions{}, nil)}
 	for n := byte(2); n <= 11; n++ {
@@ -131,15 +138,16 @@ func TestDHTOneServer(t *testing.T) {
 // Who starts while its start contact is alone knows the others soon.
 func TestDHTStartContactAlone(t *testing.T) {
 	var ms atomic.Int64
-	a := dhtLoop(t, 1, DHTRunOptions{}, nil)
+	a := dhtLoop(t, 1, DHTRunOptions{}, dhtNoon)
 	at := DHTRunOptions{Bootstrap: dhtStartAt(a, true)}
 	c := dhtLoop(t, 2, at, func(o *DHTServiceOptions) {
 		dhtClient(o)
+		dhtNoon(o)
 		o.Clock = ms.Load
 	})
 	contacts := func(r *DHTRun) int { return DHTRunStatusOf(r).Contacts }
 	dhtUntil(t, "C is ready", func() bool { return dhtPublished(c) == 1 })
-	b, d := dhtLoop(t, 3, at, nil), dhtLoop(t, 4, at, nil)
+	b, d := dhtLoop(t, 3, at, dhtNoon), dhtLoop(t, 4, at, dhtNoon)
 	// who published when it knew only one of the others does so again after a minute
 	dhtUntil(t, "the servers know each other", func() bool {
 		return !slices.ContainsFunc([]*DHTRun{a, b, d}, func(r *DHTRun) bool { return contacts(r) != 2 || dhtPublished(r) == 0 })

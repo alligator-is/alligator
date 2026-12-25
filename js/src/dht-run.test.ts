@@ -19,6 +19,8 @@ import { multiaddrText, parseMultiaddr } from "./multiaddr.ts";
 
 const kNet = netKey("dht-run-test");
 const DAY = 86_400_000;
+/** In the first hour of a day a search looks for the entry of yesterday too, and that finds more contacts. */
+const noon = () => 20_834 * DAY + 12 * 3_600_000;
 const LOOP = ipBytes("127.0.0.1")!;
 const idOf = (n: number) => createIdentity(new Uint8Array(32).fill(n), "classic");
 const addrOf = (n: number, port = 4100) => parseMultiaddr(`/ip4/192.0.2.${n}/tcp/${port}`);
@@ -81,10 +83,10 @@ test("one server is enough: it keeps its own entry and reads its own store", asy
 
 test("who starts while its start contact is alone knows the others soon", async (t) => {
 	let ms = 0;
-	const a = await run(t, 1);
-	const c = await run(t, 2, { bootstrap: startAt(a) }, { server: () => false, clock: () => ms });
+	const a = await run(t, 1, {}, { now: noon });
+	const c = await run(t, 2, { bootstrap: startAt(a) }, { server: () => false, clock: () => ms, now: noon });
 	await until("C is ready", () => c.published === 1);
-	const [b, d] = [await run(t, 3, { bootstrap: startAt(a) }), await run(t, 4, { bootstrap: startAt(a) })];
+	const [b, d] = [await run(t, 3, { bootstrap: startAt(a) }, { now: noon }), await run(t, 4, { bootstrap: startAt(a) }, { now: noon })];
 	// who published when it knew only one of the others does so again after a minute
 	await until("the servers know each other", () => [a, b, d].every((r) => dhtRunStatus(r).contacts === 2 && r.published > 0));
 	assert.equal(await find(c, 3), "/ip4/192.0.2.3/tcp/4100");

@@ -176,6 +176,13 @@ type mainlineClientOptions struct {
 	cache string
 }
 
+// mainlineNoon: in the first hour of a day each search asks for yesterday too, in the last one the
+// entry of tomorrow goes out.
+func mainlineNoon() (uint64, func() time.Time) {
+	noon := uint64(DHTDay(nowMs()))*86_400_000 + 43_200_000
+	return noon, func() time.Time { return time.UnixMilli(int64(noon)) }
+}
+
 func mainlineAt(addrs ...string) func() []string { return func() []string { return addrs } }
 
 // mainlineClient runs a client with its loop. A set clock must go on, or the requests per second
@@ -233,9 +240,10 @@ func mainlinePublished(t *testing.T, r *MainlineRun) {
 func TestMainlineFindEachOther(t *testing.T) {
 	t.Parallel()
 	w := mainlineNetwork(t, 12)
-	a := mainlineClient(t, 1, w.bootstrap, mainlineClientOptions{addrs: mainlineAt(mainlineTestAt)})
+	_, now := mainlineNoon()
+	a := mainlineClient(t, 1, w.bootstrap, mainlineClientOptions{addrs: mainlineAt(mainlineTestAt), now: now})
 	mainlinePublished(t, a)
-	b := mainlineClient(t, 2, w.bootstrap, mainlineClientOptions{})
+	b := mainlineClient(t, 2, w.bootstrap, mainlineClientOptions{now: now})
 	mainlineReady(t, b)
 	wantEqual(t, "found", mainlineFindTexts(t, b, dhtTestNet, 1, nil), []string{mainlineTestAt})
 	wantEqual(t, "unknown peer", mainlineFindTexts(t, b, dhtTestNet, 3, nil), []string(nil))
@@ -264,9 +272,9 @@ func TestMainlineFindEachOther(t *testing.T) {
 func TestMainlineLies(t *testing.T) {
 	t.Parallel()
 	w := mainlineNetwork(t, 12)
-	a := mainlineClient(t, 1, w.bootstrap, mainlineClientOptions{addrs: mainlineAt(mainlineTestAt)})
+	now, clock := mainlineNoon()
+	a := mainlineClient(t, 1, w.bootstrap, mainlineClientOptions{addrs: mainlineAt(mainlineTestAt), now: clock})
 	mainlinePublished(t, a)
-	now := nowMs()
 	other, err := CreateMainlineEntry(dhtTestID(t, 9), dhtTestNet, [][]byte{mustMA(t, "/ip4/198.51.100.1/tcp/1")}, now*1000+1, DHTDay(now), make([]byte, 12))
 	if err != nil {
 		t.Fatal(err)
@@ -286,7 +294,7 @@ func TestMainlineLies(t *testing.T) {
 		func(map[string]any) any { return bytes.Repeat([]byte("l"), 20_000) },
 		func(map[string]any) any { return nil },
 	}
-	b := mainlineClient(t, 2, w.bootstrap, mainlineClientOptions{})
+	b := mainlineClient(t, 2, w.bootstrap, mainlineClientOptions{now: clock})
 	mainlineReady(t, b)
 	w.with(func() {
 		i := 0
@@ -316,7 +324,7 @@ func TestMainlineLies(t *testing.T) {
 func TestMainlineLaterEntryWins(t *testing.T) {
 	t.Parallel()
 	w := mainlineNetwork(t, 8)
-	now := nowMs()
+	now, clock := mainlineNoon()
 	day := DHTDay(now)
 	for i, n := range w.nodes {
 		more := 0
@@ -331,7 +339,7 @@ func TestMainlineLaterEntryWins(t *testing.T) {
 			n.items[string(MainlineTarget(e.K))] = map[string]any{"k": e.K, "seq": int64(e.Seq), "sig": e.Sig, "v": e.V}
 		})
 	}
-	b := mainlineClient(t, 2, w.bootstrap, mainlineClientOptions{})
+	b := mainlineClient(t, 2, w.bootstrap, mainlineClientOptions{now: clock})
 	mainlineReady(t, b)
 	var found []string
 	wantEqual(t, "found", mainlineFindTexts(t, b, dhtTestNet, 1, func(x []string) { found = append(found, x...) }), []string{"/ip4/203.0.113.7/tcp/4101"})

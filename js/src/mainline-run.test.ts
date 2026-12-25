@@ -91,16 +91,19 @@ async function client(t: TestContext, id: Identity, bootstrap: string[], o: { ad
 }
 
 const ADDR = "/ip4/203.0.113.7/tcp/4100";
+/** In the first hour of a day each search asks for yesterday too, in the last one the entry of tomorrow goes out. */
+const noon = () => Math.floor(Date.now() / 86_400_000) * 86_400_000 + 43_200_000;
 const texts = (a: Uint8Array[] | null) => a?.map(multiaddrText) ?? null;
 const keyOf = (id: Identity, day: number) => toHex(mainlineTarget(mainlineKey(kNet, id.peerId, day)));
 
 test("one publishes, another finds it only with the peer ID; every search shows another ID", async (t) => {
 	const net = await network(t, 12);
-	const a = await client(t, identity(1), net.bootstrap, { addrs: [ADDR] });
+	const now = noon();
+	const a = await client(t, identity(1), net.bootstrap, { addrs: [ADDR], now: () => now });
 	await until("published", () => a.published > 0);
 	assert.equal(a.published, 8);
 	assert.equal(mainlineRunStatus(a).state, "ready");
-	const b = await client(t, identity(2), net.bootstrap);
+	const b = await client(t, identity(2), net.bootstrap, { now: () => now });
 	await until("ready", () => b.state === "ready");
 	assert.deepEqual(texts(await mainlineLookup(b.service, kNet, identity(1).peerId)), [ADDR]);
 	assert.equal(await mainlineLookup(b.service, kNet, identity(3).peerId), null);
@@ -116,8 +119,8 @@ test("one publishes, another finds it only with the peer ID; every search shows 
 test("nodes that lie change nothing: one honest one of eight is enough", async (t) => {
 	const net = await network(t, 12);
 	const peer = identity(1);
-	const now = Date.now();
-	const a = await client(t, peer, net.bootstrap, { addrs: [ADDR] });
+	const now = noon();
+	const a = await client(t, peer, net.bootstrap, { addrs: [ADDR], now: () => now });
 	await until("published", () => a.published === 8);
 	const other = createMainlineEntry(identity(9), kNet, [parseMultiaddr("/ip4/198.51.100.1/tcp/1")], now * 1000 + 1, Math.floor(now / 86_400_000), new Uint8Array(12));
 	const lies: ((r: Dict) => Dict | Uint8Array | undefined)[] = [
@@ -131,7 +134,7 @@ test("nodes that lie change nothing: one honest one of eight is enough", async (
 	];
 	const holders = net.nodes.filter((n) => n.items.size > 0);
 	assert.equal(holders.length, 8);
-	const b = await client(t, identity(2), net.bootstrap);
+	const b = await client(t, identity(2), net.bootstrap, { now: () => now });
 	await until("ready", () => b.state === "ready");
 	lies.forEach((lie, i) => (holders[i]!.answer = (q, r) => (q === "get" ? lie(r) : r)));
 	const found: (string[] | null)[] = [];
@@ -142,13 +145,13 @@ test("nodes that lie change nothing: one honest one of eight is enough", async (
 test("the later entry wins, and each better one is passed on at once", async (t) => {
 	const net = await network(t, 8);
 	const peer = identity(1);
-	const now = Date.now();
+	const now = noon();
 	const day = Math.floor(now / 86_400_000);
 	net.nodes.forEach((n, i) => {
 		const more = i === 5 ? 1 : 0;
 		n.items.set(keyOf(peer, day), dict(createMainlineEntry(peer, kNet, [parseMultiaddr(`/ip4/203.0.113.7/tcp/${4100 + more}`)], now * 1000 + more, day, new Uint8Array(12))));
 	});
-	const b = await client(t, identity(2), net.bootstrap);
+	const b = await client(t, identity(2), net.bootstrap, { now: () => now });
 	await until("ready", () => b.state === "ready");
 	const found: string[] = [];
 	assert.deepEqual(texts(await mainlineLookup(b.service, kNet, peer.peerId, { found: (x) => found.push(...texts(x)!) })), ["/ip4/203.0.113.7/tcp/4101"]);
@@ -190,7 +193,7 @@ test("an entry goes out again with new addresses and after an hour, that of tomo
 
 test("after a restart with a clock that is behind, seq still grows", async (t) => {
 	const net = await network(t, 8);
-	const now = Math.floor(Date.now() / 86_400_000) * 86_400_000 + 43_200_000;
+	const now = noon();
 	const a = await client(t, identity(1), net.bootstrap, { addrs: [ADDR], now: () => now });
 	await until("published", () => a.published === 8);
 	await closeMainlineRun(a);

@@ -31,6 +31,19 @@ struct With {
     timeout: Option<Duration>,
 }
 
+/// In the first hour of a day each search asks for yesterday too, in the last one the entry of
+/// tomorrow goes out.
+fn noon() -> u64 {
+    u64::from(dht_day(unix_ms())) * 86_400_000 + 43_200_000
+}
+
+fn at(now: u64, w: With) -> With {
+    With {
+        now: Some(Arc::new(move || now)),
+        ..w
+    }
+}
+
 fn publishes(list: &[&str]) -> With {
     With {
         addrs: Arc::new(Mutex::new(addrs(list))),
@@ -107,9 +120,10 @@ fn collect() -> (Arc<Mutex<Vec<Vec<String>>>>, MainlineFound) {
 #[tokio::test]
 async fn one_publishes_another_finds_it_only_with_the_peer_id() {
     let net = network(12).await;
-    let one = client(1, &net.bootstrap, publishes(&[AT]));
+    let now = noon();
+    let one = client(1, &net.bootstrap, at(now, publishes(&[AT])));
     one.published().await;
-    let two = client(2, &net.bootstrap, With::default());
+    let two = client(2, &net.bootstrap, at(now, With::default()));
     two.ready().await;
     assert_eq!(two.find(&k_net(), 1, None).await, [AT]);
     assert!(two.find(&k_net(), 3, None).await.is_empty());
@@ -127,10 +141,10 @@ async fn one_publishes_another_finds_it_only_with_the_peer_id() {
 #[tokio::test]
 async fn nodes_that_lie_change_nothing() {
     let net = network(12).await;
-    let now = unix_ms();
-    let one = client(1, &net.bootstrap, publishes(&[AT]));
+    let now = noon();
+    let one = client(1, &net.bootstrap, at(now, publishes(&[AT])));
     one.published().await;
-    let two = client(2, &net.bootstrap, With::default());
+    let two = client(2, &net.bootstrap, at(now, With::default()));
     two.ready().await;
     let elsewhere = addrs(&["/ip4/198.51.100.1/tcp/1"]);
     let (seq, day) = (now * 1000 + 1, dht_day(now));
@@ -182,7 +196,7 @@ async fn nodes_that_lie_change_nothing() {
 #[tokio::test]
 async fn the_later_entry_wins_and_each_better_one_is_passed_on() {
     let net = network(8).await;
-    let (now, id) = (unix_ms(), id_of(1));
+    let (now, id) = (noon(), id_of(1));
     let day = dht_day(now);
     for (i, n) in net.nodes.lock().unwrap().iter_mut().enumerate() {
         let (at, more) = if i == 5 { (AT2, 1) } else { (AT, 0) };
@@ -196,7 +210,7 @@ async fn the_later_entry_wins_and_each_better_one_is_passed_on() {
         ]);
         n.items.insert(mainline_target(&e.k).to_vec(), item);
     }
-    let two = client(2, &net.bootstrap, With::default());
+    let two = client(2, &net.bootstrap, at(now, With::default()));
     two.ready().await;
     let (all, found) = collect();
     assert_eq!(two.find(&k_net(), 1, Some(found)).await, [AT2]);
