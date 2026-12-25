@@ -6019,6 +6019,22 @@ Idee**, nicht gebaut und auch nicht im Versuch zu QUIC und UDX gemessen):
 - Eine wiederholte Frage darf einen Aufruf nicht zweimal ausführen: Der Empfänger merkt sich die Nummern und schickt die alte
   Antwort noch einmal.
 
+**Oder ganz über UDP** (Wunsch des Nutzers 2026-12-25: „wie QUIC“, aber klein und über `dgram`): Noise direkt über UDP ohne TCP davor,
+ein Stream je Aufruf, nur fehlende Pakete wiederholen, eine einfache bekannte Tempo-Regelung, sonst TCP. Das wäre das eigene
+zuverlässige Protokoll, das die Tabelle oben ablehnt. **Entscheid des Nutzers: erst den Versuch mit UDX abwarten**, dann neu ansehen.
+
+Kurz gemessen in Node.js 24.19 unter Windows, über `127.0.0.1`, ohne Verschlüsselung und ohne Verlust, ein Durchgang; andere Bauten
+können daneben gelaufen sein:
+
+| | TCP | `dgram` |
+|---|---|---|
+| ein Aufruf nach dem anderen, Median / p99 | 41 / 164 µs | 43 / 168 µs |
+| 64 Aufrufe zugleich, je Sekunde | 74 500 | 63 100 |
+| Daten (Pakete zu 1200 Byte, Fenster 128 / 512) | 3,7 Gbit/s | 0,67 / 0,76 Gbit/s |
+
+UDP allein ist in Node.js also nicht schneller, bei großen Daten bremst das einzelne Senden jedes Pakets. Ein Gewinn ist nur bei
+Paketverlust und beim Verbinden zu erwarten (wohl zwei Umläufe bis zur ersten Antwort statt drei); beides ist nicht gemessen.
+
 **Vor einer Entscheidung klären:**
 
 - Reichen Datagramme in QUIC (RFC 9221)? Die gibt es mit Phase 7 ohnehin, dann aber mit TLS und nicht in jeder Sprache
