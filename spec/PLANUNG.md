@@ -6148,7 +6148,7 @@ nur, wenn auf dem Rechner sonst nichts baut.
 | HL6 | **Verlässliche Werte**: Der Rechner baut oft nebenher, und GitHub-Rechner schwanken stark. | Eigener Befehl `node interop/load.ts`, jede Messung dreimal, es gilt der Median. In CI läuft nur eine kurze Probe, ob das Programm noch geht; nie wird ein Test rot, weil ein Rechner langsam ist. |
 | HL7 | **Verhalten bei Überlast**: Wichtiger als der Höchstwert ist, dass nichts umfällt. | Ein Peer schickt weit mehr, als erlaubt ist: Er bekommt `429`, ein zweiter Peer wird weiter bedient, der Speicher bleibt begrenzt, danach geht alles wieder normal. |
 | HL8 | **Viele Services**: Getestet sind 27 Pods. | Hundert Knoten in wenigen Prozessen auf einem Rechner: finden sich alle über die eigene DHT, wie viele Bytes kostet das im Leerlauf, verteilt der Verteiler gleichmäßig? |
-| HL9 | **Was mit den Werten geschieht** | Sie stehen mit Rechner und Datum in PLANUNG. Kein Werbesatz im README. **Entscheid des Nutzers 2026-12-25:** keine Anleitung dazu und kein Text, der Alligator mit anderen Protokollen vergleicht, auch keine Werte für HTTPS. |
+| HL9 | **Was mit den Werten geschieht** | Sie stehen mit Rechner und Datum in PLANUNG. Kein Werbesatz im README. **Entscheid des Nutzers 2026-12-25:** Website und `docs/` zeigen die Werte von Alligator und HTTPS nebeneinander (Anleitung `performance`, auf der Website als Balken), ohne einen Satz, was wofür besser ist. Dort steht auch, was nicht verglichen wird: andere Knoten finden, Router, Relay. gRPC ist nicht gemessen: Es läuft über HTTP/2 und bräuchte in jeder Sprache ein neues Paket. |
 
 | Schritt | Inhalt | Prüfung |
 |---|---|---|
@@ -6161,7 +6161,7 @@ damit etwas schneller wird, gehören nicht dazu; sie kommen als eigener Schritt 
 
 Erledigt HL.1 (2026-12-25, SPEC 0.150): `429` `busy` statt eines falschen `403`, die Art `busy` im Audit-Log, Texte in Befehl und App, dazu die Grenzen aus HL10 und HL11. Gemeinsame Vektoren (Token `slow`, neuer Ablauf), je Sprache ein Test über eine echte Verbindung (`busy.test.ts`, `busy_test.go`, `busy.rs`), und in `interop/balance.ts` alle neun Paare aus Knoten und Aufrufer. Knoten mit 0.149 und 0.150 verstehen sich. Ein älterer Knoten liest eine Log-Datei mit `busy` nur bis zum ersten solchen Eintrag, das betrifft nur den Rückweg zu einer älteren Version.
 
-Erledigt HL.2 (2026-12-25): `node interop/load.ts` misst HL4 mit dem Programm `loadtest` in allen drei Sprachen. Dieselben Aufrufe über HTTPS (HL5) misst es nur auf Wunsch (`--only https`), deren Werte stehen hier nicht (HL9). In der CI läuft nur `--quick`, ohne auf die Geschwindigkeit zu achten. Unter Linux in einem Container ohne Netz: `node interop/load-docker.ts load`. Rechner: Notebook mit Intel Core i7-12700H, 16 GB, alles auf diesem einen Rechner über 127.0.0.1. Angaben: Aufrufe, Verbindungen oder MB pro Sekunde, in Klammern die Antwortzeit in ms (Median / 99 %).
+Erledigt HL.2 (2026-12-25): `node interop/load.ts` misst HL4 mit dem Programm `loadtest` in allen drei Sprachen. Dieselben Aufrufe über HTTPS (HL5) misst es nur auf Wunsch (`--only https`), mit den Bordmitteln von Node und Go (HTTP/1.1 mit 64 Verbindungen, HTTP/2 mit einer). In der CI läuft nur `--quick`, ohne auf die Geschwindigkeit zu achten. Unter Linux in einem Container ohne Netz: `node interop/load-docker.ts load`. Rechner: Notebook mit Intel Core i7-12700H, 16 GB, alles auf diesem einen Rechner über 127.0.0.1. Angaben: Aufrufe, Verbindungen oder MB pro Sekunde, in Klammern die Antwortzeit in ms (Median / 99 %).
 
 Windows 11, 2026-12-25, fünf Runden je 5 s (TS je 8 s), es gilt der Median:
 
@@ -6178,6 +6178,13 @@ Windows 11, 2026-12-25, fünf Runden je 5 s (TS je 8 s), es gilt der Median:
 | Speicher je Verbindung, `pq` | 83 KiB | 122 KiB | 32 KiB |
 | Speicher je Verbindung, `classic` | 28 KiB | 111 KiB | 19 KiB |
 
+| HTTPS zum Vergleich | Node, HTTP/1.1 | Node, HTTP/2 | Go, HTTP/1.1 | Go, HTTP/2 |
+|---|---|---|---|---|
+| Ein Aufruf nach dem anderen | 7 443 (0,11 / 0,37) | 6 042 (0,14 / 0,46) | 12 959 (0,07 / 0,20) | 9 353 (0,10 / 0,26) |
+| 64 Aufrufe zugleich | 14 453 (4,06 / 9,77) | 31 525 (1,80 / 5,13) | 92 540 (0,53 / 3,34) | 16 894 (3,61 / 6,01) |
+| Stream, Stücke von 60 KiB | 479 MB | 392 MB | 671 MB | 630 MB |
+| Neue Verbindung | 429 (2,23 / 4,18) | 412 (2,23 / 4,92) | 691 (1,31 / 2,90) | 621 (1,40 / 3,37) |
+
 Linux (Container mit Alpine unter Docker Desktop), 2026-12-25, drei Runden je 4 s, Rust mit `mimalloc` (HL14):
 
 | Alligator | TS | Go | Rust |
@@ -6192,6 +6199,13 @@ Linux (Container mit Alpine unter Docker Desktop), 2026-12-25, drei Runden je 4 
 | 64 Aufrufe zugleich, Relay | 30 757 (1,99 / 4,22) | 37 879 (1,68 / 3,54) | 47 660 (0,99 / 2,98) |
 | Speicher je Verbindung, `pq` | 74 KiB | 82 KiB | 49 KiB |
 | Speicher je Verbindung, `classic` | 24 KiB | 59 KiB | 33 KiB |
+
+| HTTPS zum Vergleich | Node, HTTP/1.1 | Node, HTTP/2 | Go, HTTP/1.1 | Go, HTTP/2 |
+|---|---|---|---|---|
+| Ein Aufruf nach dem anderen | 6 796 (0,12 / 0,41) | 5 522 (0,15 / 0,44) | 7 857 (0,12 / 0,23) | 6 188 (0,16 / 0,27) |
+| 64 Aufrufe zugleich | 14 106 (4,10 / 11,54) | 28 763 (1,96 / 6,40) | 113 162 (0,34 / 2,66) | 30 825 (2,07 / 3,48) |
+| Stream, Stücke von 60 KiB | 758 MB | 422 MB | 2 375 MB | 1 052 MB |
+| Neue Verbindung | 493 (1,93 / 3,66) | 497 (1,92 / 3,52) | 955 (1,02 / 1,56) | 867 (1,11 / 1,71) |
 
 Mit drei Runden je 4 s wichen zwei Läufe unter Windows bei TS und bei neuen Verbindungen um bis zu 24 % voneinander ab, darum die längeren Runden. Zwei Läufe mit den eingetragenen Werten liegen höchstens 14 % auseinander. Einzelne Runden in TS weichen bis zu 44 % ab, sobald nebenher etwas läuft. Neue Verbindungen werden höchstens 2 s je Runde gemessen: Jede belegt ihren Port noch minutenlang, und Windows hat nur 16 384.
 

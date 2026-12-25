@@ -185,7 +185,7 @@ export const en = {
 			start: { title: "Getting started", text: "No code, just the command `alligator`: this is where you meet nodes, roots and tokens. Start here." },
 			languages: { title: "Your own methods", text: "The same two methods in three languages. Pick the one you know; one is enough." },
 			more: { title: "Doing more", text: "Streams, invitations, several services, load balancing and the browser. Each tutorial says at the top what it builds on." },
-			run: { title: "Running it", text: "Bring a service to a server: first with Docker, then many times over with Kubernetes. And know which data about others it keeps." },
+			run: { title: "Running it", text: "Bring a service to a server: first with Docker, then many times over with Kubernetes. And know which data about others it keeps and how much it manages." },
 		},
 		stepCount: "{n} steps",
 		goal: "At the end you have",
@@ -221,6 +221,8 @@ export const en = {
 		prev: "Previous tutorial",
 		next: "Next tutorial",
 		pagerLabel: "More tutorials",
+		charts: "Measurements",
+		system: "Operating system",
 		steps: "Step by step",
 		test: "Test it",
 		stop: "Stop and clean up",
@@ -745,6 +747,29 @@ export const en = {
 					},
 				],
 			},
+			performance: {
+				title: "Measurements: Alligator and HTTPS",
+				summary: "The same calls over Alligator and over HTTPS, measured on the same computer.",
+				goal: "The measurements of Alligator and HTTPS side by side, and the program that takes them on your computer.",
+				sides: ["Caller", "Node", "HTTPS server"],
+				notes: ["a short text there", "… and back", "", "the same over HTTPS", ""],
+				intro: "How many calls does a node manage? A program in the repository measures it and makes the same calls over HTTPS too, so that you can place the numbers. Only the call itself is compared, over a direct, encrypted connection. Finding other nodes and the way through routers or over a relay are not part of it.",
+				needs: ["To measure yourself: Go 1.27 and Rust 1.89 or newer."],
+				charts: [
+					{ title: "One call after the other", text: "Calls per second. Each starts after the answer to the one before.", unit: "/s" },
+					{ title: "64 calls at once", text: "Calls per second. Alligator and HTTP/2 use one connection for this, HTTP/1.1 opens 64.", unit: "/s" },
+					{ title: "Answer time with 64 calls at once", text: "Milliseconds, less is faster. First value: half of the answers came this fast. Second: 99 of 100 came this fast.", unit: " ms" },
+					{ title: "Throughput", text: "This much data goes over one connection per second, in items of 60 KiB. With Alligator this is a stream.", unit: " MB/s" },
+					{ title: "New connection with one call", text: "Milliseconds, less is faster. With Alligator (profile `pq`) both sides check each other, with HTTPS only the caller checks the server.", unit: " ms" },
+				],
+				steps: [
+					{ title: "Measure everything", text: "In the folder of the clone. The program first builds what it needs and then measures for about 12 minutes. Every measurement runs three times, the median counts. Let nothing heavy run beside it. Your values are different: they depend on the computer." },
+					{ title: "Measure only a part", text: "`--only` picks the languages, `https` in it adds HTTPS. `--what` picks the measurement: `one`, `many`, `data` or `dial`." },
+				],
+				test: [
+					{ title: "Try it briefly", text: "With `--quick` every measurement runs only once and short. This shows that everything works; the values do not count." },
+				],
+			},
 			"load-balancing": {
 				title: "Load balancing",
 				summary: "Three nodes offer the same method; calls go to the one with the most room, to a group, or to a zone.",
@@ -831,7 +856,7 @@ export const en = {
 			},
 		} as Record<
 			string,
-			{ title: string; summary: string; intro: string; goal: string; sides: string[]; notes: string[]; needs: string[]; steps: { title: string; text: string }[]; test: { title: string; text: string }[] }
+			{ title: string; summary: string; intro: string; goal: string; sides: string[]; notes: string[]; needs: string[]; charts?: { title: string; text: string; unit: string }[]; steps: { title: string; text: string }[]; test: { title: string; text: string }[] }
 		>,
 	},
 	footer: {

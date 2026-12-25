@@ -27,6 +27,7 @@ registerHooks({
 		return next(specifier, context)
 	},
 })
+const { PROTOCOLS, SYSTEMS, valueText } = await import("../lib/measurements.ts")
 const { BEFORE_RELEASE, EXAMPLES, findExample, GITIGNORE, GROUPS, inOrder } = await import("../lib/examples.ts")
 const { services, STEPS, TS_BEFORE_RELEASE } = await import("../lib/start.ts")
 const { dict, fill } = await import("../lib/i18n/index.ts")
@@ -103,6 +104,23 @@ function sketch(e: Example, lang: Lang): string {
 	return `\`\`\`text\n${text}\n\`\`\``
 }
 
+/** Measurements as tables, what the website draws as bars: a line for each system and language. */
+function charts(e: Example, lang: Lang): string[] {
+	const t = dict(lang).examples
+	const words = t.items[e.slug]?.charts
+	if (words?.length !== e.charts?.length) throw new Error(`docs: ${e.slug} in ${lang}: texts and charts do not match`)
+	if (!e.charts || !words) return []
+	const table = (chart: NonNullable<Example["charts"]>[number], unit: string) =>
+		[
+			`| | ${PROTOCOLS.join(" | ")} |`,
+			`|---|${"---:|".repeat(PROTOCOLS.length)}`,
+			...(Object.keys(SYSTEMS) as (keyof typeof SYSTEMS)[]).flatMap((system) =>
+				chart[system].map(([language, ...values]) => `| ${SYSTEMS[system]}, ${language} | ${PROTOCOLS.map((_, i) => (values[i] === undefined ? "–" : valueText(values[i], unit, lang))).join(" | ")} |`),
+			),
+		].join("\n")
+	return [`## ${t.charts}`, ...e.charts.flatMap((c, i) => [`### ${words[i]!.title}`, inline(words[i]!.text), table(c, words[i]!.unit)])]
+}
+
 /** One tutorial: goal, sketch, what it needs, its steps, how to test it, how to stop, what next. */
 function tutorial(e: Example, lang: Lang): string {
 	const t = dict(lang).examples
@@ -124,6 +142,7 @@ function tutorial(e: Example, lang: Lang): string {
 		inline(text.intro),
 		terms(e, "intro", t),
 		`**${t.goal}:** ${inline(text.goal)}`,
+		...charts(e, lang),
 		`## ${t.sketchTitle}`,
 		t.sketchText,
 		sketch(e, lang),

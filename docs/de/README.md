@@ -34,8 +34,9 @@ Streams, Einladungen, mehrere Services, Lastverteilung und der Browser. Jede Anl
 
 ## Betreiben
 
-Einen Service auf einen Server bringen: zuerst mit Docker, dann mehrfach mit Kubernetes. Und wissen, welche Daten über andere er aufbewahrt.
+Einen Service auf einen Server bringen: zuerst mit Docker, dann mehrfach mit Kubernetes. Und wissen, welche Daten über andere er aufbewahrt und wie viel er schafft.
 
 - [Ein Service in Docker](docker.md): Einen Service als Container bauen, starten und einem anderen Rechner den Aufruf erlauben.
 - [Mehrere Instanzen in Kubernetes](kubernetes.md): Einen Service mehrfach hinter einer Adresse betreiben und automatisch skalieren.
 - [Datenschutz: Fristen, Auskunft, Löschen](privacy.md): Sehen, was ein Knoten über andere aufschreibt, die Fristen einstellen, Auskunft geben und löschen.
+- [Messwerte: Alligator und HTTPS](performance.md): Dieselben Aufrufe über Alligator und über HTTPS, gemessen auf demselben Rechner.

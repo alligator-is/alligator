@@ -283,6 +283,6 @@ target/
 - [SPEC 9.3 Requirements for implementations](../../spec/SPEC.en.md#93-requirements-for-implementations)
 - [SPEC 13. Privacy](../../spec/SPEC.en.md#13-privacy)
 
-Previous tutorial: [Several instances in Kubernetes](kubernetes.md)
+Previous tutorial: [Several instances in Kubernetes](kubernetes.md) · Next tutorial: [Measurements: Alligator and HTTPS](performance.md)
 
 [All guides](README.md)

@@ -1,0 +1,150 @@
+/* Measurements as bars (components/measurements.tsx): green is Alligator, HTTPS has two colors of its own. */
+.charts {
+	--bar-1: #6ba832;
+	--bar-2: #3987e5;
+	--bar-3: #d55181;
+	display: grid;
+	gap: 1rem;
+	margin: 1rem 0 1.5rem;
+}
+
+.chart {
+	background: var(--raised);
+	border: 1px solid var(--border);
+	border-radius: var(--radius-lg);
+	padding: 1.1rem 1.25rem 1rem;
+}
+
+.prose .chart h3 {
+	margin: 0;
+}
+
+.prose .chart p {
+	margin: 0.25rem 0 0.75rem;
+	color: var(--muted);
+	font-size: 0.9rem;
+}
+
+.prose .chart table {
+	table-layout: fixed;
+}
+
+.prose .chart :is(th, td) {
+	background: none;
+	border: 0;
+	padding: 0.12rem 0;
+	line-height: 1.5;
+	vertical-align: middle;
+	font-variant-numeric: tabular-nums;
+}
+
+.prose .chart th {
+	font-weight: 400;
+	color: var(--muted);
+	width: 5rem;
+}
+
+.prose .chart th[scope="rowgroup"] {
+	width: 6.5rem;
+	font-weight: 650;
+	color: var(--strong);
+	vertical-align: top;
+}
+
+/* Air between the languages, more than between the bars of one. */
+.prose .chart tbody + tbody tr:first-child > * {
+	padding-top: 0.75rem;
+}
+
+.prose .chart tbody tr {
+	background: none;
+}
+
+.prose .chart tbody tr:hover :is(th[scope="row"], td) {
+	color: var(--strong);
+}
+
+.value-line {
+	display: flex;
+	align-items: center;
+	gap: 0.6rem;
+	white-space: nowrap;
+}
+
+/* The whole bar is the longer time, its solid part the shorter one; with one value both are equal. */
+.value-bar {
+	flex: none;
+	min-width: 3px;
+	height: 0.85rem;
+	border-radius: 0 4px 4px 0;
+	overflow: hidden;
+	background: color-mix(in srgb, var(--bar) 38%, transparent);
+	transform-origin: left;
+	animation: value-grow 0.6s ease-out;
+}
+
+.value-bar > span {
+	display: block;
+	height: 100%;
+	background: var(--bar);
+}
+
+.value-1 {
+	--bar: var(--bar-1);
+}
+
+.value-2 {
+	--bar: var(--bar-2);
+}
+
+.value-3 {
+	--bar: var(--bar-3);
+}
+
+tr:hover .value-bar {
+	filter: brightness(1.2);
+}
+
+@keyframes value-grow {
+	from {
+		transform: scaleX(0);
+	}
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.value-bar {
+		animation: none;
+	}
+}
+
+@media (max-width: 40em) {
+	.chart {
+		padding: 0.9rem 0.9rem 0.8rem;
+	}
+
+	/* The language on a line of its own leaves the bars more room. */
+	.prose .chart :is(table, tbody) {
+		display: block;
+	}
+
+	.prose .chart tr {
+		display: grid;
+		grid-template-columns: 4.4rem 1fr;
+	}
+
+	.prose .chart tr > th[scope="rowgroup"] {
+		grid-column: 1 / -1;
+		width: auto;
+	}
+
+	.prose .chart tbody tr:first-child > :not([scope="rowgroup"]) {
+		padding-top: 0.12rem;
+	}
+}
+
+/* Colors of the system: the bars keep an edge to be seen by. */
+@media (forced-colors: active) {
+	.value-bar {
+		border: 1px solid CanvasText;
+	}
+}

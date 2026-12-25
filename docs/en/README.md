@@ -34,8 +34,9 @@ Streams, invitations, several services, load balancing and the browser. Each tut
 
 ## Running it
 
-Bring a service to a server: first with Docker, then many times over with Kubernetes. And know which data about others it keeps.
+Bring a service to a server: first with Docker, then many times over with Kubernetes. And know which data about others it keeps and how much it manages.
 
 - [A service in Docker](docker.md): Build a service as a container, start it and allow another computer to call it.
 - [Several instances in Kubernetes](kubernetes.md): Run a service several times behind one address and scale it automatically.
 - [Privacy: periods, access requests, deletion](privacy.md): See what a node writes down about others, set how long it stays, answer requests and delete.
+- [Measurements: Alligator and HTTPS](performance.md): The same calls over Alligator and over HTTPS, measured on the same computer.

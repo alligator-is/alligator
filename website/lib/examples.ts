@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs"
 import { join } from "node:path"
+import { type Chart, MEASUREMENTS } from "./measurements.ts"
 
 /**
  * The tutorials: what each step runs or writes and what it prints. Their texts, in every language,
@@ -62,6 +63,8 @@ export type Example = {
 	tools?: string[]
 	/** Per place the terms it explains: `intro`, `step-<n>` or `test-<n>`. */
 	terms: Record<string, Term[]>
+	/** Measurements, shown before everything else; their words are `charts` in `lib/i18n`. */
+	charts?: Chart[]
 	sketch: Line[]
 	steps: Step[]
 	/** Steps that show it works. */
@@ -1011,6 +1014,21 @@ export const EXAMPLES: Example[] = [
 		],
 		spec: ["9.3", "13"],
 		files: [],
+	},
+	{
+		slug: "performance",
+		needs: ["ts"],
+		group: "run",
+		terms: { intro: ["node", "stream"] },
+		charts: MEASUREMENTS,
+		sketch: [[0, 1, "CALL echo"], [1, 0, "DONE …"], "break", [0, 2, "POST /echo"], [2, 0, "200 …"]],
+		steps: [
+			{ code: [{ terminal: 1, text: lines("cd /path/to/alligator", "node interop/load.ts --only ts,go,rust,https") }] },
+			{ code: [{ terminal: 1, text: "node interop/load.ts --only go,https --what many" }] },
+		],
+		test: [{ code: [{ terminal: 1, text: "node interop/load.ts --only ts,go,rust,https --quick" }] }],
+		spec: ["5"],
+		files: ["interop/load.ts"],
 	},
 	{
 		slug: "load-balancing",

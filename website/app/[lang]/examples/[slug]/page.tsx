@@ -5,6 +5,7 @@ import { notFound } from "next/navigation"
 import { CodeBlock } from "@/components/code-block"
 import { langOf } from "@/lib/code"
 import { InlineCode } from "@/components/inline-code"
+import { Measurements } from "@/components/measurements"
 import { alternates, dict, fill } from "@/lib/i18n"
 import { BEFORE_RELEASE, EXAMPLES, type Example, findExample, GITIGNORE, inOrder, type Code, type Step } from "@/lib/examples"
 import { sketchHtml } from "@/lib/sequence"
@@ -49,6 +50,7 @@ export default async function ExamplePage({ params }: Props) {
 	if (text.steps.length !== e.steps.length || text.test.length !== e.test.length) {
 		throw new Error(`examples.items.${slug} in ${lang}: ${text.steps.length}/${text.test.length} texts for ${e.steps.length}/${e.test.length} steps`)
 	}
+	if (text.charts?.length !== e.charts?.length) throw new Error(`examples.items.${slug} in ${lang}: texts and charts do not match`)
 	const sketch = sketchOf(e, text, `examples.items.${slug} in ${lang}`)
 	const order = inOrder()
 	const at = order.indexOf(e)
@@ -126,6 +128,13 @@ export default async function ExamplePage({ params }: Props) {
 					<InlineCode text={text.goal} />
 				</p>
 			</div>
+
+			{e.charts && text.charts && (
+				<>
+					<h2>{t.charts}</h2>
+					<Measurements charts={e.charts} words={text.charts} lang={lang} label={t.system} />
+				</>
+			)}
 
 			<h2>{t.sketchTitle}</h2>
 			<p className="sketch-text">{t.sketchText}</p>
