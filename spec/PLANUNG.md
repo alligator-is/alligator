@@ -6174,7 +6174,7 @@ QUIC kommt in Go und Rust, **standardmäßig aus**, und **Noise verschlüsselt i
 - Der Handshake läuft auf dem ersten Stream wie über TCP (SPEC 4), der Prologue bleibt gleich. Am Ende hat jede Richtung
   einen Schlüssel `k`, in `pq` nach dem Einmischen von ML-KEM.
 - Über QUIC verschlüsselt `k` selbst nie. Jeder Stream hat je Richtung einen eigenen Schlüssel: BLAKE2s mit `k` als
-  Schlüssel über `"alligator/2 quic stream"` und die Stream-ID (8 Byte, big endian). Das gilt auch für den Steuer-Stream
+  Schlüssel über `"alligator/2 stream"` und die Stream-ID (8 Byte, big endian). Das gilt auch für den Steuer-Stream
   nach dem Handshake.
 - Eine Nachricht ist aufgebaut wie über TCP: 2 Byte Länge, dann ChaCha20-Poly1305 mit einem Zähler ab 0 je Stream und
   Richtung. Padding Stufe 1 (5.3) wie heute.
@@ -6199,7 +6199,7 @@ bei TCP die Reihenfolge erledigt: Endet ein Stream vor dem `END` oder `ERROR` de
 | Schritt | Inhalt | Prüfung |
 |---|---|---|
 | QU4.1 | Adressen `/udp/<port>/quic-v1` gültig und übersprungen (QU4r), oberste zwei Bits der DHT-Nonce 0 (QU4h), in TS, Go und Rust | Vektoren; Record mit QUIC- und TCP-Adresse in allen drei Sprachen; alte Nonces gehen weiter |
-| QU4.2 | Schlüssel je Stream und Rahmen als reine Funktionen in Go und Rust | Vektoren in `spec/vectors/`; vertauschte Streams, veränderte und wiederholte Nachrichten |
+| QU4.2 ✅ | Schlüssel je Stream und Rahmen als reine Funktionen in Go und Rust | Vektoren in `spec/vectors/`; vertauschte Streams, veränderte, wiederholte und ausgelassene Nachrichten, abgeschnittene Streams |
 | QU4.3 | Transport: Endpunkt, TLS, Handshake auf dem ersten Stream | Go gegen Rust, `classic` und `pq`; Müll am Port, halb offene Verbindungen, `Retry` (QU4q) |
 | QU4.4 | Aufrufe: ein Stream je Aufruf, Steuer-Stream, `$goaway`, Fenster (QU4e bis QU4g) | alle RPC-Tests auch über QUIC; abgeschnittene und zurückgehaltene Streams; mehr Aufrufe als erlaubte Streams |
 | QU4.5 | Knoten: `listen`, `connect.quic`, Wettlauf mit TCP, geteilter Port mit der DHT, Grenzen, `admin.status` (QU4h, QU4k, QU4l, QU4n, QU4q) | UDP gesperrt, nur QUIC, beide Wege; Knoten ohne QUIC merken nichts |
@@ -6209,6 +6209,22 @@ bei TCP die Reihenfolge erledigt: Endet ein Stream vor dem `END` oder `ERROR` de
 QU4.1 hängt nicht am Rest. Der Nutzer hat am 2026-12-25 entschieden, dass GS es mitnimmt, damit es in `2.0.0-alpha.2` ist.
 Dort geht es nur um Lesen und Überspringen; `listen` und `announce` mit `quic-v1` bleiben ein Fehler bis QU4.5. Zeigt QU4.6, dass UDP beim
 Hole Punching nicht öfter gelingt als TCP, wird mit dem Nutzer neu entschieden, bevor QU4.7 beginnt.
+
+**Erledigt QU4.2** (2026-12-25): `go/transport_stream.go` und `rust/src/transport_stream.rs`, noch von nichts benutzt. Die
+Vektoren in `spec/vectors/transport-stream.json` kommen aus einem eigenen Modell in Python (`transport-stream.py`). Der Nutzer
+wollte den Schritt sofort; GS war dabei noch nicht in `master`. Darum nur neue Dateien und zwei Zeilen in `rust/src/lib.rs`.
+Der Text für die SPEC und die Zeile in Anhang B kommen, wenn GS in `master` ist, mit der nächsten Entwurfsnummer.
+
+- **Befund QU4s, abgeschnittene Streams:** Die Funktionen zum Lesen einer Nachricht melden heute nicht genau, ob ein Stream an
+  einer Grenze endet: Go nennt es auch dann ein sauberes Ende, wenn er direkt nach dem Längenfeld abbricht, Rust
+  unterscheidet gar nicht. Über TCP schadet das nicht. Über QUIC kann jemand in der Mitte einen einzelnen Stream beenden, denn
+  TLS beweist hier nichts. Die neuen Funktionen lesen darum selbst und unterscheiden „zu Ende“ und „abgeschnitten“. Auch ein Ende
+  an einer Grenze beweist nichts; ob ein Aufruf fertig ist, sagen nur seine Frames (QU4.4).
+- **Für jeden Transport mit mehreren Streams:** An QUIC hängt nichts, darum heißt es auch nicht so. Der Transport muss nur
+  jedem Stream eine Zahl geben, die beide Seiten kennen und die in einer Verbindung nur einmal vorkommt. Bei QUIC ist das die
+  Stream-ID; andere Transporte müssen sie selbst festlegen.
+- Nach einem Fehler gibt die Richtung nichts mehr heraus, auch keine richtige Nachricht. Der Fehler beendet die ganze
+  Verbindung (5.1), nicht nur den Stream.
 
 #### UDX noch einmal angesehen (Frage des Nutzers, 2026-12-25)
 
