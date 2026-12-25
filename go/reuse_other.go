@@ -7,7 +7,7 @@ import (
 	"syscall"
 )
 
-// reuseControl: without port sharing no hole punching (13.4); the relay stays.
+// reuseControl: without port sharing no hole punching (12.4); the relay stays.
 func reuseControl(_, _ string, _ syscall.RawConn) error {
 	return errors.New("alligator: port sharing not supported")
 }

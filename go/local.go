@@ -17,7 +17,7 @@ const LocalPipePrefix = `\\.\pipe\alligator-`
 
 // isLocalAddr: address of a connection over the local transport.
 func isLocalAddr(a net.Addr) bool {
-	// "relay": a relayed connection has no IP either (13.3, R8); trust comes only from ServeLocal
+	// "relay": a relayed connection has no IP either (12.3, R8); trust comes only from ServeLocal
 	return a != nil && (a.Network() == "pipe" || a.Network() == "unix" || a.Network() == "unixpacket" || a.Network() == "relay")
 }
 

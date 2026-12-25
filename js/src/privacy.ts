@@ -1,8 +1,8 @@
 /**
- * Access and deletion (SPEC 14.4, PLANUNG 3b.6, RF26): `admin.privacy.export`,
+ * Access and deletion (SPEC 13.4, PLANUNG 3b.6, RF26): `admin.privacy.export`,
  * `admin.privacy.log` and `admin.privacy.delete`. Ordinary admin methods; a node stores for a peer ID:
  * tokens in the store `tokens/` (and the same ones in the authorizer), entries in the audit log (as
- * pseudonym, 14.3), the static ML-KEM key in the cache, open connections, redemptions of
+ * pseudonym, 13.3), the static ML-KEM key in the cache, open connections, redemptions of
  * invitations, its address record, failed setups and, with the DHT on, its address as contact
  * there (2.4). The operator's own settings name peers too: own devices (`invites/devices`), the
  * inviting node of own tokens (`held/<ref>.from`) and node.json. The deletion keeps those and
@@ -61,7 +61,7 @@ function tokensOf(n: NodeSetup, peer: Uint8Array): Array<{ ref: Uint8Array; bund
 		.sort((a, b) => (toHex(a.ref) < toHex(b.ref) ? -1 : 1));
 }
 
-/** Audit log entries for this peer, day by day: pseudonym with every existing log-key (14.3). */
+/** Audit log entries for this peer, day by day: pseudonym with every existing log-key (13.3). */
 function* logOf(n: NodeSetup, peer: Uint8Array): Generator<AuditEntry[]> {
 	const log = n.rpc.audit;
 	if (!log) return;
@@ -211,7 +211,7 @@ export function privacyExport(n: NodeSetup, s: AdminState, peer: Uint8Array): Va
 /**
  * Deletion: tokens (store and authorizer), the static key, the peer's redemptions of
  * invitations (after revoking their tokens, EL19), its address record, its failed setups and its
- * contact in the DHT with its checks there go immediately. Until the end of their retention period (14.3) the audit
+ * contact in the DHT with its checks there go immediately. Until the end of their retention period (13.3) the audit
  * log entries and the revocations concerning the peer's tokens remain; open connections stay
  * open, but without tokens. Own devices, waiting messages, `.from` of own tokens and node.json
  * stay too and are only counted: the protection against lost devices and the operator's settings

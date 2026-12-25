@@ -1,5 +1,5 @@
 /**
- * `"log"` in node.json (SPEC 11.4, 14.3, PLANUNG LF1, LF10): how long the audit log keeps its entries
+ * `"log"` in node.json (SPEC 11.4, 13.3, PLANUNG LF1, LF10): how long the audit log keeps its entries
  * and the whole IP addresses in them, and whether it also has every access. `node.ts` starts the log with it. Same rules as
  * go/config_log.go and rust/src/config_log.rs.
  */

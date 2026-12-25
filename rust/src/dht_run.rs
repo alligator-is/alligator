@@ -222,7 +222,7 @@ pub fn dht_run_status(r: &DhtRun) -> DhtRunStatus {
 }
 
 /// Forgets the contact with this peer ID, in the table, in `dht.cache` and as server with the own
-/// entry, and its checks (14.4). True if there was any of it.
+/// entry, and its checks (13.4). True if there was any of it.
 pub fn dht_forget_peer(r: &DhtRun, peer: &PeerId) -> bool {
     let mut st = lock(r);
     let before = st.cached.len();
@@ -242,7 +242,7 @@ pub fn dht_forget_peer(r: &DhtRun, peer: &PeerId) -> bool {
     known || cached || took
 }
 
-/// The contact with this peer ID in the table or in `dht.cache` (14.4), replacements included, or
+/// The contact with this peer ID in the table or in `dht.cache` (13.4), replacements included, or
 /// that of a server with the own entry.
 pub fn dht_known_peer(r: &DhtRun, peer: &PeerId) -> Option<DhtCached> {
     let mut all = dht_cache_merge(&contacts(r), &lock(r).cached, now(&r.service));

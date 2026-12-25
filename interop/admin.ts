@@ -255,7 +255,7 @@ async function nodeChecks(lang: Lang): Promise<number> {
 		check();
 		lines.push(await ok("node", "groups", "ls"));
 		lines.push(await ok("node", "tokens", "ls"));
-		// export and deletion for the own peer ID (14.4): the admin's token, log, connection
+		// export and deletion for the own peer ID (13.4): the admin's token, log, connection
 		const ex = JSON.parse(await ok("node", "privacy", "export", me));
 		assert.equal(ex["peer-id"], me);
 		assert.ok(ex.log.some((e: unknown[]) => e[1] === "forbidden" && e[4] === "admin.roots.add"));

@@ -93,7 +93,7 @@ fn take(w: &mut Window, key: &[u8], max: usize, length_ms: u64, clock_ms: u64) -
     ok
 }
 
-/// Removes the counters per IP that limit nothing any more, because their window is over (14.3).
+/// Removes the counters per IP that limit nothing any more, because their window is over (13.3).
 /// Whoever is limited now stays limited.
 pub fn dht_guard_sweep(g: &mut DhtGuard, clock_ms: u64) {
     if over(&g.requests, REQUESTS_MS, clock_ms) {

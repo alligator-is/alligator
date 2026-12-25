@@ -197,7 +197,7 @@ func DHTCheckForget(c *DHTChecks, key string) {
 	delete(c.failed, key)
 }
 
-// DHTCheckSweep forgets the sources whose failed checks count no more (14.3); nothing else changes
+// DHTCheckSweep forgets the sources whose failed checks count no more (13.3); nothing else changes
 // by it.
 func DHTCheckSweep(c *DHTChecks, clockMs int64) {
 	maps.DeleteFunc(c.sources, func(_ string, s dhtSourceFails) bool { return clockMs-s.at >= DHTCheckSource.Milliseconds() })

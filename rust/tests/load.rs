@@ -1,5 +1,5 @@
 //! Load reports (step 4e.2) like js/src/load.test.ts: `node.load.get` and `node.load.watch` only with
-//! `"load": true`, rights as in 13.5 (PLANUNG L10), measuring (L12) and when watch sends (L13).
+//! `"load": true`, rights as in 12.5 (PLANUNG L10), measuring (L12) and when watch sends (L13).
 
 use alligator::run::{RunOptions, RunningNode, close_node, run_node};
 use alligator::*;

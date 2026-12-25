@@ -136,7 +136,7 @@ test("verified ends with the token, after a day, and at once with a revocation",
 	net.version++;
 	assert.deepEqual([dhtStatus(a).contacts, known(a), [...a.verify!.ended]], [1, peers(3), peers(2)]);
 	const until24 = now + DHT_VERIFIED_MS;
-	assert.deepEqual([dhtVerifyKnown(a, idOf(2).peerId), dhtVerifyKnown(a, idOf(3).peerId)], [undefined, { until: until24, failed: [] }], "for the access (14.4)");
+	assert.deepEqual([dhtVerifyKnown(a, idOf(2).peerId), dhtVerifyKnown(a, idOf(3).peerId)], [undefined, { until: until24, failed: [] }], "for the access (13.4)");
 	pass(DHT_VERIFIED_MS - 1);
 	assert.equal(dhtStatus(a).verified, 1);
 	assert.equal(dhtVerifyKnown(a, idOf(3).peerId)!.until, until24);
@@ -150,7 +150,7 @@ test("verified ends with the token, after a day, and at once with a revocation",
 	assert.equal(dhtStatus(a).verified, 1);
 	pass(1);
 	assert.deepEqual([dhtStatus(a).verified, [...a.verify!.ended].sort()], [0, peers(2, 3)]);
-	// a deletion (14.4) forgets that it was verified too
+	// a deletion (13.4) forgets that it was verified too
 	net.until = now + 60_000;
 	await until("once more", back);
 	assert.equal(dhtVerifyKnown(a, idOf(3).peerId)!.until, net.until, "its token ends first");
@@ -192,7 +192,7 @@ test("a check that fails waits a minute, unless the other side shows its token",
 	net.allowed.add(2);
 	assert.equal(await dhtCheck(a, node, { urgent: true }), false, "pauses");
 	assert.equal(net.calls.length, 1);
-	assert.deepEqual(dhtVerifyKnown(a, node.peerId)?.failed.map((x) => x.port), [b.port], "for the access (14.4)");
+	assert.deepEqual(dhtVerifyKnown(a, node.peerId)?.failed.map((x) => x.port), [b.port], "for the access (13.4)");
 	dhtGrant(a, node.peerId, { until: Infinity, holds: () => true });
 	await until("asked again at once", () => known(a).length === 1);
 	a.verify!.peers.clear();
@@ -219,7 +219,7 @@ test("the source of a failed check is forgotten an hour later, the contact is no
 	assert.deepEqual(kept(), [1, 1], "it still counts");
 	ms++;
 	dhtRenew(a);
-	assert.deepEqual(kept(), [0, 1], "the next pause of the contact doubles (14.3)");
+	assert.deepEqual(kept(), [0, 1], "the next pause of the contact doubles (13.3)");
 });
 
 // ---- nodes ----

@@ -70,7 +70,7 @@ func serve(addr string, cfg alligator.HandshakeConfig, profile alligator.Profile
 			fail("join: " + err.Error())
 		}
 	}
-	// mDNS (4.6): only with -mdns; can be switched off in node.json with "mdns": false
+	// mDNS (step 4.6): only with -mdns; can be switched off in node.json with "mdns": false
 	mdnsAt := ""
 	if mdnsFlag != "" && !mdnsOff {
 		a := ln.Addr().(*net.TCPAddr)
@@ -85,7 +85,7 @@ func serve(addr string, cfg alligator.HandshakeConfig, profile alligator.Profile
 		}
 		mdnsAt = fmt.Sprintf(" mdns=%d", r.Addr().(*net.UDPAddr).Port)
 	}
-	// pkarr (4.7): only with -pkarr or "pkarr" in node.json; the addresses of the own
+	// pkarr (step 4.7): only with -pkarr or "pkarr" in node.json; the addresses of the own
 	// record, then again every 45 min
 	relays := pkarrRelays
 	if pkarrFlag != "" {

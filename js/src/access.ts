@@ -94,7 +94,7 @@ export function storePut(s: TokenStore, b: TokenBundle): void {
 
 /**
  * All readable tokens in the store with their ref, without changing the order of use
- * (disclosure, 14.4). Broken entries are skipped.
+ * (disclosure, 13.4). Broken entries are skipped.
  */
 export function storeEntries(s: TokenStore): Array<{ ref: Uint8Array; bundle: TokenBundle }> {
 	const out: Array<{ ref: Uint8Array; bundle: TokenBundle }> = [];
@@ -111,7 +111,7 @@ export function storeEntries(s: TokenStore): Array<{ ref: Uint8Array; bundle: To
 	return out;
 }
 
-/** Removes a token from the store (deletion, 14.4); `false` if it was missing. */
+/** Removes a token from the store (deletion, 13.4); `false` if it was missing. */
 export function storeRemove(s: TokenStore, ref: Uint8Array): boolean {
 	const key = toHex(ref);
 	if (!s.entries.delete(key)) return false;

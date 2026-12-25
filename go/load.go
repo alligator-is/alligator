@@ -1,7 +1,7 @@
 package alligator
 
-// Load reports of a provider (SPEC 13.5, PLANUNG 65 step 4e.2): node.load.get and node.load.watch, only
-// with "load": true in node.json (14.2), otherwise they are not in the manifest (404).
+// Load reports of a provider (SPEC 12.5, PLANUNG 65 step 4e.2): node.load.get and node.load.watch, only
+// with "load": true in node.json (13.2), otherwise they are not in the manifest (404).
 // Measures the free CPU and RAM of the system and the free bandwidth from hw.net.up minus what
 // this process sent (PLANUNG L12); what cannot be measured is left out (L11). Same as
 // js/src/load.ts and rust/src/load.rs.
@@ -22,7 +22,7 @@ var LoadIDs = struct{ Get, Watch uint64 }{57, 58}
 const (
 	// WatchCheck: node.load.watch checks this often …
 	WatchCheck = time.Second
-	// WatchGap: … and sends at most this often (13.5).
+	// WatchGap: … and sends at most this often (12.5).
 	WatchGap = 5 * time.Second
 )
 
@@ -32,11 +32,11 @@ var bytesSent atomic.Uint64
 func BytesSent() uint64 { return bytesSent.Load() }
 
 var loadDescribe = map[string]map[string]any{
-	"node.load.get":   {"desc": "free resources and equipment (13.5)", "args": tupleS(), "result": sm{"t": "map"}},
-	"node.load.watch": {"desc": "free resources whenever they change noticeably, at most every 5 s (13.5)", "args": tupleS(), "item": sm{"t": "map"}, "result": nullS},
+	"node.load.get":   {"desc": "free resources and equipment (12.5)", "args": tupleS(), "result": sm{"t": "map"}},
+	"node.load.watch": {"desc": "free resources whenever they change noticeably, at most every 5 s (12.5)", "args": tupleS(), "item": sm{"t": "map"}, "result": nullS},
 }
 
-// CountsAsLoad says whether an incoming call counts as open in a load report (13.5, PLANUNG
+// CountsAsLoad says whether an incoming call counts as open in a load report (12.5, PLANUNG
 // BA7): only calls of the application, not the protocol methods ($…) and not the node's own
 // (admin.…, node.…, among them node.load.watch itself).
 func CountsAsLoad(name string) bool {
@@ -133,7 +133,7 @@ func LoadChanged(a, b *Load) bool {
 		a.Max != b.Max || math.Abs(float64(a.Open)-float64(b.Open)) >= math.Max(1, math.Ceil(float64(a.Max)*0.1))
 }
 
-// LoadMethods: node.load.get and node.load.watch (13.5) for a node with "load": true.
+// LoadMethods: node.load.get and node.load.watch (12.5) for a node with "load": true.
 func LoadMethods(m *LoadMeter) []ServiceMethod {
 	return []ServiceMethod{
 		{Name: "node.load.get", ID: LoadIDs.Get, Describe: loadDescribe["node.load.get"], Handler: func(_ context.Context, r Request) (any, error) {
@@ -183,7 +183,7 @@ func LoadMethods(m *LoadMeter) []ServiceMethod {
 	}
 }
 
-// loadAllowed: may the peer call node.load.* (13.5, PLANUNG L10)? With its own right, or when it may
+// loadAllowed: may the peer call node.load.* (12.5, PLANUNG L10)? With its own right, or when it may
 // call at least one application method of the node (not admin.*, not node.*), checked with
 // empty arguments.
 func loadAllowed(c *RPCConn, m ServiceMethod) bool {
@@ -202,7 +202,7 @@ func loadAllowed(c *RPCConn, m ServiceMethod) bool {
 }
 
 // permitted: the right rule of a method (8.5); load methods have their own (PLANUNG L10),
-// node.nat.* is open to every admitted peer (13.2).
+// node.nat.* is open to every admitted peer (12.2).
 func permitted(c *RPCConn, m ServiceMethod, args []any) bool {
 	switch {
 	case IsLoadMethod(m.Name):

@@ -1,4 +1,4 @@
-//! Reachability of the own node (SPEC 13.2, PLANUNG 67 step 4b.2, E1–E6): helpers are
+//! Reachability of the own node (SPEC 12.2, PLANUNG 67 step 4b.2, E1–E6): helpers are
 //! connected peers that offer `node.nat.dialback`; three of them dial each candidate back,
 //! the majority decides; only addresses that work stay in the own record.
 
@@ -18,12 +18,12 @@ pub const REACH_CALL_TIMEOUT: Duration = Duration::from_secs(10);
 pub const REACH_MAX_CANDIDATES: usize = 8;
 /// A new check after this long, after `unknown` already after `REACH_RETRY` (E1).
 pub const REACH_EVERY: Duration = Duration::from_secs(30 * 60);
-/// After the result `unknown`, the next check comes after this long (13.2).
+/// After the result `unknown`, the next check comes after this long (12.2).
 pub const REACH_RETRY: Duration = Duration::from_secs(5 * 60);
 /// How often the node looks whether a check is due (no traffic, E1).
 pub const REACH_TICK: Duration = Duration::from_secs(30);
 
-/// Reachability (13.2): at least one candidate address is reachable from outside.
+/// Reachability (12.2): at least one candidate address is reachable from outside.
 pub const REACH_PUBLIC: &str = "public";
 /// Reachability: candidates were checked and none of them is reachable; the node uses a
 /// relay.
@@ -160,7 +160,7 @@ pub async fn observed_addrs(helpers: &[RpcConn]) -> Vec<Option<Vec<u8>>> {
 }
 
 /// The helpers (by index) that see the node from the IP of the candidate `ma`, at most 3
-/// (PLANUNG J5): `node.nat.dialback` only tests that IP (13.2), the others would answer 403.
+/// (PLANUNG J5): `node.nat.dialback` only tests that IP (12.2), the others would answer 403.
 pub fn helpers_for(observed: &[Option<Vec<u8>>], ma: &[u8]) -> Vec<usize> {
     let Some(ip) = ip_of(ma) else {
         return Vec::new();

@@ -35,7 +35,7 @@ fn now_secs() -> i64 {
         .map_or(0, |d| d.as_secs() as i64)
 }
 
-/// May the peer call `node.load.*` (13.5, PLANUNG L10)? With its own right, or when it may call at
+/// May the peer call `node.load.*` (12.5, PLANUNG L10)? With its own right, or when it may call at
 /// least one application method of the node (not `admin.*`, not `node.*`), checked with empty
 /// arguments.
 pub(crate) fn load_allowed(c: &RpcConn, name: &str, kind: u8) -> bool {
@@ -203,7 +203,7 @@ fn admitting(c: &RpcConn) -> Admitting {
     Admitting(c.clone())
 }
 
-/// The source whose limits a guest of this relay counts for (13.3, RF2), if the method is open to
+/// The source whose limits a guest of this relay counts for (12.3, RF2), if the method is open to
 /// guests; same key as for the brake of `$invite`, `None` over the local transport.
 pub(crate) fn guest_from(c: &RpcConn, method: u64) -> Option<String> {
     if c.access.is_none() || c.peer.is_none() || !c.service.guests.contains(&method) {

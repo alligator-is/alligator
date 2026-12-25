@@ -1,6 +1,6 @@
-//! Hole punching by the connection manager itself (SPEC 13.4, PLANUNG VM7, step 4f.6): when
+//! Hole punching by the connection manager itself (SPEC 12.4, PLANUNG VM7, step 4f.6): when
 //! the preferred connection to a peer runs over a relay and this node is its Noise initiator
-//! (only A starts, 13.4), the manager punches without the application, if `"nat": {"punch":
+//! (only A starts, 12.4), the manager punches without the application, if `"nat": {"punch":
 //! true}` and `"connect": {"punch": true}` and the other side offers `node.nat.punch`. On
 //! success the direct connection is preferred and the relayed one goes away (`$goaway` 4, by
 //! the pool). After a failure it waits 30 min, doubled up to 24 h (`punch_wait.rs`); a kept
@@ -52,7 +52,7 @@ pub(crate) fn punch_failures(a: &AutoPunch, peer: &PeerId) -> Option<u32> {
     a.waits.get(peer).map(|w| w.failures)
 }
 
-/// Forgets the failed hole punchings to the peer (14.4).
+/// Forgets the failed hole punchings to the peer (13.4).
 pub(crate) fn punch_forget(a: &mut AutoPunch, peer: &PeerId) {
     punch_succeeded(&mut a.waits, peer);
 }

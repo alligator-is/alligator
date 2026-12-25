@@ -197,7 +197,7 @@ pub async fn connect_admin_with(
             AdminAddr::Local(path) => connect_hello_local(path, &cfg, &hello)
                 .await
                 .map_err(failed),
-            // the own tokens also go to a relay on the way (13.3, PLANUNG U7)
+            // the own tokens also go to a relay on the way (12.3, PLANUNG U7)
             AdminAddr::Multiaddrs(mas) => connect_addrs_with(
                 mas,
                 &cfg,
@@ -251,7 +251,7 @@ pub async fn connect_admin_with(
     Err(last)
 }
 
-/// Keys under which bytes are a peer ID, also in a list (SPEC 11.1, 14.4).
+/// Keys under which bytes are a peer ID, also in a list (SPEC 11.1, 13.4).
 const PEER_KEYS: [&str; 6] = ["peer-id", "peer", "to", "about", "devices", "lost"];
 
 /// Value as plain JSON: bytes as `hex:…`, peer IDs (under `PEER_KEYS`) in text form.
@@ -416,7 +416,7 @@ pub async fn describe_methods(
     Ok(format!("[{}]", items.join(",")))
 }
 
-/// Access request for a peer ID (SPEC 14.4): `admin.privacy.export`, whose `log` has only the
+/// Access request for a peer ID (SPEC 13.4): `admin.privacy.export`, whose `log` has only the
 /// latest entries when there are many; then `admin.privacy.log` gives all of them. The second
 /// value says why that did not work (no right for it, an older node): `log` stays as it came then.
 pub async fn privacy_export_all(

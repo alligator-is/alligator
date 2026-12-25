@@ -60,7 +60,7 @@ export type AdminState = {
 	conns: Map<RpcConn, PeerRecord>;
 	/** live streams of admin.peers: new connection or end (`end`) */
 	watchers: Set<(r: PeerRecord, end?: number) => void>;
-	/** reachability (13.2, E5) and the addresses of the own record */
+	/** reachability (12.2, E5) and the addresses of the own record */
 	reach: { state: string; addrs: Uint8Array[] };
 	/** the bound TCP addresses without 0.0.0.0 and ::, for invitations (PLANUNG BA8) */
 	listen: Uint8Array[];
@@ -76,7 +76,7 @@ export type AdminState = {
 	weakKey?: boolean;
 	/** The Mainline DHT, only with `"mainline"` on (DH24). */
 	mainline?: NodeMainline;
-	/** The connection manager of a running node: its failed attempts per peer (14.4). */
+	/** The connection manager of a running node: its failed attempts per peer (13.4). */
 	manager?: Manager;
 	/** The kept peers and their state, only with `connect.keep` (VM18, in admin.status). */
 	keep?: () => Array<{ peer: string; state: string; retryInS?: number }>;

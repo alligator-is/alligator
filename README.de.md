@@ -230,7 +230,7 @@ Phase 3b (Admin-API, Schritte in PLANUNG.md, Abschnitt 5b):
   oder über das Netz (`--peer`, `--addr`, `--token`). Test im Admin gegen frische Knoten in
   TS, Go und Rust, gleiche Ausgaben. Befunde in PLANUNG.md, Abschnitt 43, übernommen in
   SPEC 0.35.
-- 3b.6 Auskunft und Löschung: `admin.privacy.export` und `.delete` (14.4) in allen drei
+- 3b.6 Auskunft und Löschung: `admin.privacy.export` und `.delete` (13.4) in allen drei
   Sprachen; Tokens, Log-Einträge (über das Pseudonym), Verbindungen und statischer
   Schlüssel. Löschen entfernt Tokens und Schlüssel, Log und Widerrufe bleiben bis zum Ende
   ihrer Frist. `alligator-admin node privacy export|delete` mit gleichen Zeilen gegen TS,
@@ -269,16 +269,16 @@ Phase 3b (Admin-API, Schritte in PLANUNG.md, Abschnitt 5b):
   und kürzt kaputte Tagesdateien; Widerrufe mit lückenloser `seq` und Vergessen nach
   `bis`; Schemas werden beim Anlegen geprüft, Items gegen `input`; JS bricht übrige
   Verbindungsversuche ab. PLANUNG.md, Abschnitt 51; SPEC 0.45.
-- `$lookup` (4.5): Jeder Knoten erstellt seinen eigenen Adress-Record (`announce` in
+- `$lookup` (Schritt 4.5): Jeder Knoten erstellt seinen eigenen Adress-Record (`announce` in
   `node.json`, sonst die öffentlichen Adressen aus `listen`) und beantwortet `$lookup` aus
   dem Speicher oder mit einem Hop über eine direkte Verbindung. Adressbereiche nach
   Tabelle; Interop „A findet C über B“ in 18 Kombinationen. Test-Peers und Admin nehmen
   Multiaddrs. PLANUNG.md, Abschnitt 52; SPEC 0.46.
-- mDNS (4.6), selbst gebaut: Ein Knoten antwortet im LAN nur auf gezielte Fragen nach
+- mDNS (Schritt 4.6), selbst gebaut: Ein Knoten antwortet im LAN nur auf gezielte Fragen nach
   seiner täglich wechselnden verdeckten ID, per Unicast mit Port und Adressen. Getestet
   per Loopback unter Windows und mit echtem Multicast in Kubernetes
   (`node interop/k8s-mdns.ts`). PLANUNG.md, Abschnitt 53; SPEC 0.47.
-- pkarr (4.7), selbst gebaut und standardmäßig aus: Ein Knoten legt sein Ticket
+- pkarr (Schritt 4.7), selbst gebaut und standardmäßig aus: Ein Knoten legt sein Ticket
   verschlüsselt und signiert bei einem pkarr-Relay ab (`pkarr` in `node.json`); wer den
   `appKey` hat, findet ihn weltweit nur mit der Peer-ID. Getestet mit einem eigenen Relay
   auf 127.0.0.1. PLANUNG.md, Abschnitt 54; SPEC 0.48.
@@ -615,7 +615,7 @@ Phase 3b (Admin-API, Schritte in PLANUNG.md, Abschnitt 5b):
   Aufrufer auf. `allow` merkt sich dafür neben dem Root Ablauf und Revocation-ID jedes Tokens, nie das
   Token. `alligator allow ls` zeigt je Netz, wer wen aufrufen darf und bis wann, dazu die Rechte der
   Gruppen. SPEC 0.117.
-- Workflows gestrichen: Der Entwurf (Abschnitt 12 der SPEC) war nie umgesetzt. Ein Ablauf über mehrere
+- Workflows gestrichen: Der Entwurf (damals Abschnitt 12 der SPEC) war nie umgesetzt. Ein Ablauf über mehrere
   Services ist gewöhnlicher Code in einem Service. SPEC 0.119.
 - Abnahme des Verbindungsmanagers in Docker (Schritt 4f.8): `node interop/docker-nat.ts` prüft
   46 Szenarien in gut 2 min: Finden nur mit der Peer-ID, Relay, dann direkt; symmetrisches NAT;
@@ -718,7 +718,7 @@ Phase 3b (Admin-API, Schritte in PLANUNG.md, Abschnitt 5b):
 - Erledigt: IP-Adressen in Zählern bleiben nicht mehr bis zum Neustart im Arbeitsspeicher (PV19, PV24). Ein
   Knoten zählt je Adresse zum Beispiel neue Verbindungen, falsche Einladungs-Codes, Gäste am Relay und
   Anfragen an die DHT. Einmal pro Minute entfernt er jetzt, was nichts mehr begrenzt; wer gerade gebremst
-  ist, bleibt gebremst. Die Fristen stehen in SPEC 14.3. SPEC 0.132.
+  ist, bleibt gebremst. Die Fristen stehen in SPEC 13.3. SPEC 0.132.
 - Erledigt: Wer eine Einladung gleich nach einem Fehlschlag noch einmal annimmt, erfährt wieder den Grund
   des Relays statt nur „nicht erreichbar“ (RF17). SPEC 0.133.
 - Eigene DHT, Abnahme in Docker (Schritt 4d.6): 21 Server in drei Sprachen, ein Relay, zwei Clients
@@ -821,3 +821,7 @@ Phase 3b (Admin-API, Schritte in PLANUNG.md, Abschnitt 5b):
   Einladung weitergibt: als QR-Code vom Bildschirm oder über einen Messenger mit Ende-zu-Ende-Verschlüsselung, an einen Server über
   SSH. Mit `--confirm` oder `invite.confirm` fragt der einladende Knoten weiter nach und zeigt dabei die Peer-ID. Alte und neue
   Knoten verstehen sich, alte Einladungen bleiben widerrufbar. SPEC 0.148.
+- Schritt NR1 (2026-12-25): Die Abschnitte der Spezifikation haben keine Lücke mehr. Der leere Abschnitt 12 ist weg,
+  Verbindungsaufbau, NAT-Traversal und Lastverteilung sind jetzt 12, der Datenschutz ist 13. Alle Verweise in Code,
+  Übersetzungen und Website sind angepasst; ein Test findet jeden Verweis auf einen Abschnitt, den es nicht gibt.
+  Am Protokoll ändert sich nichts. SPEC 0.149.

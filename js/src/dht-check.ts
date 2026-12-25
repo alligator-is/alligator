@@ -130,7 +130,7 @@ export function dhtCheckForget(c: DhtChecks, key: string): void {
 	c.failed.delete(key);
 }
 
-/** Forgets the sources whose failed checks count no more (14.3); nothing else changes by it. */
+/** Forgets the sources whose failed checks count no more (13.3); nothing else changes by it. */
 export function dhtCheckSweep(c: DhtChecks, clockMs: number): void {
 	for (const [source, s] of c.sources) if (clockMs - s.at >= DHT_CHECK_SOURCE_MS) c.sources.delete(source);
 }

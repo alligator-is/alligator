@@ -136,7 +136,7 @@ export function dhtGrant(s: DhtService, peerId: PeerId, grant: DhtGrant): void {
 
 const failedOf = (v: DhtVerify, peerId: PeerId) => [...v.checks.failed.keys()].filter((k) => k.startsWith(`${toHex(peerId)} `));
 
-/** What is kept of the checks of a peer (14.4): until when it is verified (Unix time in ms), and where a check has failed. */
+/** What is kept of the checks of a peer (13.4): until when it is verified (Unix time in ms), and where a check has failed. */
 export function dhtVerifyKnown(s: DhtService, peerId: PeerId): { until: number | null; failed: DhtNode[] } | undefined {
 	const v = s.verify;
 	if (!v) return undefined;
@@ -147,7 +147,7 @@ export function dhtVerifyKnown(s: DhtService, peerId: PeerId): { until: number |
 	return { until: p ? Math.min(p.until, s.now() + DHT_VERIFIED_MS - (s.clock() - p.at)) : null, failed };
 }
 
-/** Forgets that a peer is verified, with its tokens, and its failed checks (14.4). True if there was any of it. */
+/** Forgets that a peer is verified, with its tokens, and its failed checks (13.4). True if there was any of it. */
 export function dhtVerifyForget(s: DhtService, peerId: PeerId): boolean {
 	const v = s.verify;
 	if (!v) return false;

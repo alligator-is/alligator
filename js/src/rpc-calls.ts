@@ -47,7 +47,7 @@ export type CallEntry = {
 	waiters: Array<() => void>;
 	/** Holds the connection open without being a sign of life: no `$ping` for it (`node.conn.hold`, PLANUNG VM10). */
 	quiet?: boolean;
-	/** callee: a call of the application, counted as `open` in `node.load.*` (13.5, PLANUNG BA7) */
+	/** callee: a call of the application, counted as `open` in `node.load.*` (12.5, PLANUNG BA7) */
 	load?: boolean;
 	/** callee: cancel the handler */
 	ac?: AbortController;

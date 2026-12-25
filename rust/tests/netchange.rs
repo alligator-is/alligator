@@ -397,7 +397,7 @@ async fn net_change_punches_again_despite_waiting_time() {
         RunOptions::default(),
     )
     .await;
-    // a node with A's peer ID uses up B's node.nat.punch for A (3 per minute, 13.4) ...
+    // a node with A's peer ID uses up B's node.nat.punch for A (3 per minute, 12.4) ...
     let c = node(
         "punch-c",
         42,

@@ -1,5 +1,5 @@
-//! Load reports of a provider (SPEC 13.5, PLANUNG 65 step 4e.2): `node.load.get` and `node.load.watch`,
-//! only with `"load": true` in node.json (14.2), otherwise they are not in the manifest (404).
+//! Load reports of a provider (SPEC 12.5, PLANUNG 65 step 4e.2): `node.load.get` and `node.load.watch`,
+//! only with `"load": true` in node.json (13.2), otherwise they are not in the manifest (404).
 //! Measures the free CPU and RAM of the system and the free bandwidth from `hw.net.up` minus
 //! what this process sent (PLANUNG L12); what cannot be measured is left out (L11). Same as
 //! js/src/load.ts and go/load.go.
@@ -19,11 +19,11 @@ use std::time::Duration;
 
 /// Default IDs (PLANUNG L9); the caller takes them from the manifest.
 pub const LOAD_GET_ID: u64 = 57;
-/// Default ID of `node.load.watch` (13.5).
+/// Default ID of `node.load.watch` (12.5).
 pub const LOAD_WATCH_ID: u64 = 58;
 /// `node.load.watch` checks this often …
 pub const WATCH_CHECK_MS: f64 = 1000.0;
-/// … and sends at most this often (13.5).
+/// … and sends at most this often (12.5).
 pub const WATCH_GAP_MS: f64 = 5000.0;
 
 static BYTES_SENT: AtomicU64 = AtomicU64::new(0);
@@ -38,7 +38,7 @@ pub fn bytes_sent() -> u64 {
     BYTES_SENT.load(Ordering::Relaxed)
 }
 
-/// Does an incoming call count as `open` in a load report (13.5, PLANUNG BA7)? Only calls of
+/// Does an incoming call count as `open` in a load report (12.5, PLANUNG BA7)? Only calls of
 /// the application: not the protocol methods (`$…`) and not the node's own (`admin.…`,
 /// `node.…`, among them `node.load.watch` itself).
 pub fn counts_as_load(name: &str) -> bool {
@@ -218,17 +218,17 @@ async fn watch(m: Arc<LoadMeter>, c: Call, o: Output) -> Result<Value, CallError
 
 fn describe(name: &str) -> Value {
     let d = match name {
-        "node.load.get" => serde_json::json!({"desc": "free resources and equipment (13.5)",
+        "node.load.get" => serde_json::json!({"desc": "free resources and equipment (12.5)",
             "args": {"t": "tuple", "elems": []}, "result": {"t": "map"}}),
         _ => {
-            serde_json::json!({"desc": "free resources whenever they change noticeably, at most every 5 s (13.5)",
+            serde_json::json!({"desc": "free resources whenever they change noticeably, at most every 5 s (12.5)",
             "args": {"t": "tuple", "elems": []}, "item": {"t": "map"}, "result": {"t": "null"}})
         }
     };
     crate::schema::json_value(&d)
 }
 
-/// `node.load.get` and `node.load.watch` (13.5) for a node with `"load": true`.
+/// `node.load.get` and `node.load.watch` (12.5) for a node with `"load": true`.
 pub fn load_methods(m: Arc<LoadMeter>) -> Vec<ServiceMethod> {
     let (a, b) = (m.clone(), m);
     vec![

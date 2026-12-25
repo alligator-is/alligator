@@ -62,7 +62,7 @@ fn json_conversions_keep_order() {
         json_text(&v),
         r#"{"z":1,"a":"hex:ab01","big":"1152921504606846976"}"#
     );
-    // peer IDs in text form, also in the lists of the data export (14.4)
+    // peer IDs in text form, also in the lists of the data export (13.4)
     let id = create_identity(&[5; 32], Profile::Classic).unwrap().peer_id;
     let peer = || Value::Bytes(id.0.clone());
     let e = Value::Map(vec![

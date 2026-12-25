@@ -75,7 +75,7 @@ func TestNatObservedAndDialback(t *testing.T) {
 	if v, err := InvokeName(ctx, dial(4, `right("admin.status");`), "node.nat.dialback", []any{target}); err != nil || v != false {
 		t.Fatal("dialback to a foreign identity:", v, err)
 	}
-	// the node counts them where it also removes them (14.3)
+	// the node counts them where it also removes them (13.3)
 	n.dialbacks.mu.Lock()
 	defer n.dialbacks.mu.Unlock()
 	if len(n.dialbacks.last) != 2 {

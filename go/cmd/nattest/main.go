@@ -3,13 +3,13 @@
 //	nattest run <node.json> [connect <peer> <multiaddr>]... [reach] [dial <peer> <multiaddr> [punch] [measure] | find <peer> | watch]
 //
 // It runs the node and prints {"peer": …}; connects to helpers, waits with reach until the
-// reachability is known (13.2) and prints {"reach": …}, dials the target (also over a relay
+// reachability is known (12.2) and prints {"reach": …}, dials the target (also over a relay
 // address), calls echo, tries hole punching and prints one JSON line. With measure it prints
 // {"phase": "ready"} before dialing and {"phase": "relay"} before hole punching and each time
 // waits for a line on stdin, so the environment can read its byte counters (step 4b.7). The
 // node folders come from the Rust driver (nattest init).
 //
-// Connection manager (step 4f.8): watch prints every state of a peer (13.1) and takes
+// Connection manager (step 4f.8): watch prints every state of a peer (12.1) and takes
 // commands from stdin, find <peer> is watch with a first command; see watch.go.
 //
 // WebSocket (PLANUNG WS.6): the first line also names the URLs of the WebSocket listeners;

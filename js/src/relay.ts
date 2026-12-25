@@ -1,5 +1,5 @@
 /**
- * Relay (SPEC 13.3, PLANUNG 67 step 4b.3, R1–R9): a node with `"relay": {"serve": true}`
+ * Relay (SPEC 12.3, PLANUNG 67 step 4b.3, R1–R9): a node with `"relay": {"serve": true}`
  * connects two peers that cannot reach each other directly. The target holds
  * `node.relay.reserve` open; the caller calls `node.relay.connect`; the target takes the wish
  * with `node.relay.accept`. The relay passes the `bstr` items of both duplex calls on
@@ -75,7 +75,7 @@ async function pump(from: AsyncIterator<Value>, to: (v: Value) => Promise<void>,
 
 /**
  * Settings of {@link relayMethods}: with `guests` peers without a right may connect too (RF1); limits only for tests.
- * `book`: the counters of the guests, for a node that removes from them what is over (14.3).
+ * `book`: the counters of the guests, for a node that removes from them what is over (13.3).
  */
 export type RelayOptions = { guests?: boolean; limits?: Partial<GuestLimits>; book?: GuestBook };
 
@@ -198,14 +198,14 @@ export function relayMethods(o: RelayOptions = {}): ServiceMethod[] {
 			name: "node.relay.reserve",
 			id: RELAY_IDS.reserve,
 			kind: KIND.output,
-			describe: { desc: "holds a reservation: every connection wish comes as an item [conn-id, from]; ends after 1 h (13.3)", args: { t: "tuple", elems: [] }, item: { t: "tuple", elems: [{ t: "uint" }, { t: "peer-id" }] }, result: { t: "null" } },
+			describe: { desc: "holds a reservation: every connection wish comes as an item [conn-id, from]; ends after 1 h (12.3)", args: { t: "tuple", elems: [] }, item: { t: "tuple", elems: [{ t: "uint" }, { t: "peer-id" }] }, result: { t: "null" } },
 			stream: (c, _in, out, signal) => reserve(c, out, signal),
 		},
 		{
 			name: "node.relay.connect",
 			id: RELAY_IDS.connect,
 			kind: KIND.duplex,
-			describe: { desc: "connects to a peer with a reservation; items are the bytes of the inner connection (13.3)", args: { t: "tuple", elems: [{ t: "peer-id" }] }, input: bytes, item: { t: "bytes" }, result: { t: "null" } },
+			describe: { desc: "connects to a peer with a reservation; items are the bytes of the inner connection (12.3)", args: { t: "tuple", elems: [{ t: "peer-id" }] }, input: bytes, item: { t: "bytes" }, result: { t: "null" } },
 			stream: connectAny,
 			...(o.guests ? { guests: true } : {}),
 		},
@@ -213,7 +213,7 @@ export function relayMethods(o: RelayOptions = {}): ServiceMethod[] {
 			name: "node.relay.accept",
 			id: RELAY_IDS.accept,
 			kind: KIND.duplex,
-			describe: { desc: "takes a connection wish of the own reservation (13.3)", args: { t: "tuple", elems: [{ t: "uint" }] }, input: bytes, item: { t: "bytes" }, result: { t: "null" } },
+			describe: { desc: "takes a connection wish of the own reservation (12.3)", args: { t: "tuple", elems: [{ t: "uint" }] }, input: bytes, item: { t: "bytes" }, result: { t: "null" } },
 			stream: accept,
 		},
 	];

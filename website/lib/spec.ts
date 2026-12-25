@@ -154,12 +154,12 @@ export function loadSpec(lang = "de"): Spec {
 	return spec
 }
 
-/** The section with a number such as "6" ("6. Aufrufmodell …") or "13.5" ("13.5 Lastverteilung"). */
+/** The section with a number such as "6" ("6. Aufrufmodell …") or "12.5" ("12.5 Lastverteilung"). */
 export function findSpecSection(number: string, lang = "de"): SpecSection | undefined {
 	return loadSpec(lang).sections.find((s) => s.title.startsWith(`${number} `) || s.title.startsWith(`${number}. `))
 }
 
-/** The anchor of a numbered section, e.g. `specAnchor("13.5")` → `#135-lastverteilung`. */
+/** The anchor of a numbered section, e.g. `specAnchor("12.5")` → `#125-lastverteilung`. */
 export function specAnchor(number: string, lang = "de"): string {
 	const section = findSpecSection(number, lang)
 	if (!section) throw new Error(`no section ${number} in the specification (${specLang(lang)})`)

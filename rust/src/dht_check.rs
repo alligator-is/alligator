@@ -184,7 +184,7 @@ pub fn dht_check_forget<K: Eq + Hash, S>(c: &mut DhtChecks<K, S>, key: &K) {
     c.failed.remove(key);
 }
 
-/// Forgets the sources whose failed checks count no more (14.3); nothing else changes by it.
+/// Forgets the sources whose failed checks count no more (13.3); nothing else changes by it.
 pub fn dht_check_sweep<K, S: Eq + Hash>(c: &mut DhtChecks<K, S>, clock_ms: u64) {
     c.sources
         .retain(|_, (_, at)| clock_ms.saturating_sub(*at) < DHT_CHECK_SOURCE_MS);

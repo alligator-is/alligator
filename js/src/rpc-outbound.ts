@@ -149,7 +149,7 @@ export function describe(c: RpcConn, signal?: AbortSignal): Promise<Value> {
 
 /**
  * Like `describe`, with the texts in `lang` (e.g. `de` or `de-CH`) where the remote side has them.
- * Only for people who look at the methods: the language says something about them (SPEC 14.2). `en` and
+ * Only for people who look at the methods: the language says something about them (SPEC 13.2). `en` and
  * "" ask without a language, which gives the same texts. An older node refuses a language
  * with 400: then the standard texts.
  */

@@ -499,7 +499,7 @@ fn scope_or_null(opt: bool) -> serde_json::Value {
     s
 }
 
-/// Result of `admin.privacy.export` (14.4, Appendix C).
+/// Result of `admin.privacy.export` (13.4, Appendix C).
 fn privacy_export_schema() -> serde_json::Value {
     use serde_json::json;
     let list = |of: serde_json::Value| json!({"t": "array", "items": of});
@@ -533,7 +533,7 @@ fn privacy_export_schema() -> serde_json::Value {
         "dht-verify": verify}})
 }
 
-/// Result of `admin.privacy.delete` (14.4, Appendix C).
+/// Result of `admin.privacy.delete` (13.4, Appendix C).
 fn privacy_delete_schema() -> serde_json::Value {
     use serde_json::json;
     let u = json!({"t": "uint"});

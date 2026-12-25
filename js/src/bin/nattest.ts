@@ -2,14 +2,14 @@
  * TS driver for the NAT test environment (PLANUNG 67 step 4b.6, D3):
  * `node nattest.ts run <node.json> [connect <peer> <multiaddr>]… [reach] [dial <peer> <multiaddr> [punch] [measure] | find <peer> | watch]`
  * runs the node and prints `{"peer": …}`; connects to helpers, waits with `reach` until the
- * reachability is known (13.2) and prints `{"reach": …}`, dials the target (also over a relay
- * address), calls echo, tries hole punching (13.4, 4b.6b) and prints one JSON line. With
+ * reachability is known (12.2) and prints `{"reach": …}`, dials the target (also over a relay
+ * address), calls echo, tries hole punching (12.4, 4b.6b) and prints one JSON line. With
  * `measure` it prints `{"phase": "ready"}` before dialing and `{"phase": "relay"}` before hole
  * punching and each time waits for a line on stdin, so the environment can read its byte
  * counters (step 4b.7).
  * The node folders come from the Rust driver (`nattest init`).
  *
- * Connection manager (step 4f.8): `watch` prints every state of a peer (13.1) as
+ * Connection manager (step 4f.8): `watch` prints every state of a peer (12.1) as
  * `{"state", "peer", "at"}` (`at` in Unix ms; a network change as `peer` `net` with the parts
  * reached) and takes commands from stdin, one per line, each
  * answered with one JSON line; the end of stdin stops the node. `find <peer>` is `watch` with

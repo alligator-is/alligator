@@ -1,7 +1,7 @@
 /**
- * Load of a node for the app (SPEC 13.5, PLANUNG 64 K5): how much of CPU, GPU, RAM, bandwidth
+ * Load of a node for the app (SPEC 12.5, PLANUNG 64 K5): how much of CPU, GPU, RAM, bandwidth
  * and open calls is in use, from what the node reports with `node.load.*`. The values are only
- * shown, never kept (no history, SPEC 14.2).
+ * shown, never kept (no history, SPEC 13.2).
  */
 
 /** `load` as the app's Rust part passes it (free values; `null` = not measured). */
@@ -47,7 +47,7 @@ export function levelOf(used: number): Level {
 }
 
 /**
- * How busy a node is: the bottleneck among `important` (SPEC 13.5: `cpu`, `gpu`, `ram`, `net`)
+ * How busy a node is: the bottleneck among `important` (SPEC 12.5: `cpu`, `gpu`, `ram`, `net`)
  * plus the open calls; without `important` all parts count.
  */
 export function usageOf(load: LoadInfo, hw?: HwInfo | null, important?: string[]): Usage {
@@ -71,7 +71,7 @@ export function freeText(part: Part, load: LoadInfo): string {
 	}
 }
 
-/** `load` from a `node.load.get` answer (`{cpu?, ram?, …, hw?}`, SPEC 13.5); `undefined` if it is none. */
+/** `load` from a `node.load.get` answer (`{cpu?, ram?, …, hw?}`, SPEC 12.5); `undefined` if it is none. */
 export function loadFromAnswer(v: unknown): { load: LoadInfo, hw: HwInfo | null } | undefined {
 	if (typeof v !== "object" || v === null) return undefined
 	const o = v as Record<string, unknown>

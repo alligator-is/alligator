@@ -1,6 +1,6 @@
 package alligator
 
-// Load balancing on the caller (SPEC 13.5, PLANUNG 65 step 4e.1): reading load, hw and needs,
+// Load balancing on the caller (SPEC 12.5, PLANUNG 65 step 4e.1): reading load, hw and needs,
 // filtering by must, tiers by should and by the limit max, the expected waiting time cost,
 // drawing two weighted by f, fixed by key (rendezvous), pauses after failures and whether a
 // call may be repeated. Only data and functions; the same as balance.ts and balance.rs,
@@ -19,26 +19,26 @@ import (
 	"golang.org/x/crypto/blake2s"
 )
 
-// Constants of 13.5 and PLANUNG L6.
+// Constants of 12.5 and PLANUNG L6.
 const (
-	// LoadStaleMs: a load report older than this (in ms) counts as unknown (13.5).
+	// LoadStaleMs: a load report older than this (in ms) counts as unknown (12.5).
 	LoadStaleMs = 30_000
-	// FailsToPause: this many failures in a row pause a provider (13.5).
+	// FailsToPause: this many failures in a row pause a provider (12.5).
 	FailsToPause = 3
-	// PauseMs is how long a provider stays paused, in ms; then one test call decides (13.5).
+	// PauseMs is how long a provider stays paused, in ms; then one test call decides (12.5).
 	PauseMs = 30_000
-	// Avoid429Ms is how long a provider is avoided after 429, in ms (13.5).
+	// Avoid429Ms is how long a provider is avoided after 429, in ms (12.5).
 	Avoid429Ms = 5_000
-	// MeasuredFrom: from this many calls on, the measured duration replaces the estimate (13.5).
+	// MeasuredFrom: from this many calls on, the measured duration replaces the estimate (12.5).
 	MeasuredFrom = 5
-	// EwmaWeight is the weight of a new duration in the moving average (13.5):
+	// EwmaWeight is the weight of a new duration in the moving average (12.5):
 	// new = old + 0.2 × (measured − old).
 	EwmaWeight = 0.2
-	// MaxRetries: at most this many retries at another provider, within the call's deadline (13.5).
+	// MaxRetries: at most this many retries at another provider, within the call's deadline (12.5).
 	MaxRetries = 2
 )
 
-// ErrBalanceFormat: load, hw or needs do not have the form of 13.5.
+// ErrBalanceFormat: load, hw or needs do not have the form of 12.5.
 var ErrBalanceFormat = errors.New("alligator: balance-format")
 
 // Resources that can decide the choice.
@@ -122,7 +122,7 @@ type Requirement struct {
 	Unknown []string `json:"unknown,omitempty"`
 }
 
-// Needs of a method ($describe, 13.5).
+// Needs of a method ($describe, 12.5).
 type Needs struct {
 	Must      *Requirement `json:"must,omitempty"`
 	Should    *Requirement `json:"should,omitempty"`
@@ -280,7 +280,7 @@ var GroupName = regexp.MustCompile(`^[A-Za-z0-9_.:/-]{1,128}$`)
 // Limits of groups in a requirement (PLANUNG GZ7).
 const (
 	MaxGroups = 16
-	// MaxGroupLists: at most this many inner lists in groups; MaxGroups bounds all names (13.5).
+	// MaxGroupLists: at most this many inner lists in groups; MaxGroups bounds all names (12.5).
 	MaxGroupLists = 8
 )
 
@@ -362,7 +362,7 @@ func balScore(n uint64, what string) (uint64, error) {
 	return n, nil
 }
 
-// ParseHw reads hw (13.5); scores must be powers of two times 25.
+// ParseHw reads hw (12.5); scores must be powers of two times 25.
 func ParseHw(v any) (*Hw, error) {
 	m, err := balMap(v, "hw", "cpu", "ram", "gpu", "net")
 	if err != nil {
@@ -438,7 +438,7 @@ func ParseHw(v any) (*Hw, error) {
 	return out, nil
 }
 
-// ParseLoad reads load with an optional hw (13.5).
+// ParseLoad reads load with an optional hw (12.5).
 func ParseLoad(v any) (*Load, *Hw, error) {
 	m, err := balMap(v, "load", "cpu", "ram", "net", "open", "max", "gpu", "vram", "hw")
 	if err != nil {
@@ -567,7 +567,7 @@ func balIsNumber(v any) bool {
 	return false
 }
 
-// ParseNeeds reads needs from $describe (13.5). The form of 0.8, {cpu, ram, net} with
+// ParseNeeds reads needs from $describe (12.5). The form of 0.8, {cpu, ram, net} with
 // numbers, means {"should": {"cpu": {"free": …}, "ram": …, "net": {"up": …}}}.
 func ParseNeeds(v any) (*Needs, error) {
 	if m, err := balMap(v, "needs", "cpu", "ram", "net"); err == nil && len(m) > 0 {
@@ -664,7 +664,7 @@ func HwValue(h *Hw) map[string]any {
 	return m
 }
 
-// LoadValue is load as a value, with hw if given (13.5).
+// LoadValue is load as a value, with hw if given (12.5).
 func LoadValue(l *Load, hw *Hw) map[string]any {
 	m := map[string]any{"open": l.Open, "max": l.Max}
 	for k, v := range map[string]*uint64{"cpu": l.CPU, "ram": l.RAM, "net": l.Net, "gpu": l.GPU, "vram": l.Vram} {
@@ -730,7 +730,7 @@ func fittingGpus(c *Candidate, req *ReqGPU) []Gpu {
 }
 
 // Meets: does the provider meet a requirement? Unknown equipment counts as not met, unknown
-// free values as met (13.5, PLANUNG L3). Keys of a later version count as not met when strict
+// free values as met (12.5, PLANUNG L3). Keys of a later version count as not met when strict
 // (under must), else they are skipped (should, L8).
 func Meets(c *Candidate, req *Requirement, strict bool) bool {
 	if req == nil {
@@ -809,7 +809,7 @@ func asked(n *Needs, pick func(*Requirement) *uint64) (float64, bool) {
 	return best, ok
 }
 
-// Power is power(r) of 13.5; unknown values count as 50 % (CPU, GPU) or 0.5 (RAM, net; PLANUNG L2).
+// Power is power(r) of 12.5; unknown values count as 50 % (CPU, GPU) or 0.5 (RAM, net; PLANUNG L2).
 func Power(r string, c *Candidate, n *Needs) float64 {
 	l := fresh(c)
 	switch r {
@@ -951,7 +951,7 @@ func bestTier(ranked []Ranked) []Ranked {
 	return best
 }
 
-// PickTwo is the default choice of 13.5: among the best tier draw two, weighted by
+// PickTwo is the default choice of 12.5: among the best tier draw two, weighted by
 // max(0.05, f), with the random numbers u1 and u2 in [0, 1), and take the one with the
 // smaller cost (PLANUNG L5). Nil when there is nobody.
 func PickTwo(ranked []Ranked, u1, u2 float64) *Ranked {
@@ -1095,7 +1095,7 @@ func (h *Health) EndProbe(id []byte) {
 	}
 }
 
-// MayRetry: may a call that ended like this be repeated at another provider (13.5)? Surely not
+// MayRetry: may a call that ended like this be repeated at another provider (12.5)? Surely not
 // executed (conn, 429, 404): yes; otherwise only when idempotent. Streams only before the first ITEM.
 func MayRetry(outcome string, idempotent, itemSeen bool) bool {
 	if outcome == "ok" || itemSeen {

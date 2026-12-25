@@ -224,7 +224,7 @@ const service = createService([
 			]
 		: []),
 	// Load balancing (PLANUNG 4e.4): lb.work answers --work or the error --work-fail;
-	// --load offers node.load.get and node.load.watch (13.5)
+	// --load offers node.load.get and node.load.watch (12.5)
 	...(a.work !== undefined
 		? [
 				{
@@ -278,14 +278,14 @@ if (listenAt) {
 			const j = serveRpc(sc, service, rpc);
 			await lookupPeer(j, sc.remotePeerId!).catch((e: Error) => fail(`join: ${e.message}`));
 		}
-		// mDNS (4.6): only with --mdns (multicast with "multicast", otherwise unicast to host:port for
+		// mDNS (step 4.6): only with --mdns (multicast with "multicast", otherwise unicast to host:port for
 		// testing); can be switched off in node.json with "mdns": false
 		let mdnsAt = "";
 		if (a.mdns && (node?.config.mdns.answer ?? true)) {
 			const r = await serveMdns({ kNet: netKey(cfg.appKey), peer: id.peerId, tcpPort: addr.port, ips: () => localIps(addr.address), bind: a.mdns === "multicast" ? undefined : hostPort(a.mdns) }).catch((e: Error) => fail(`mDNS: ${e.message}`));
 			mdnsAt = ` mdns=${r.port}`;
 		}
-		// pkarr (4.7): only with --pkarr <relay> or "pkarr" in node.json; publishes the
+		// pkarr (step 4.7): only with --pkarr <relay> or "pkarr" in node.json; publishes the
 		// addresses of its own record, then again every 45 min
 		const relays = a.pkarr ? [a.pkarr] : (node?.config.pkarr ?? []);
 		let pkarrAt = "";

@@ -77,12 +77,12 @@ pub fn key_cache_of<'a>(cfg: &HandshakeConfig<'a>) -> &'a KeyCache {
     key_cache(cfg)
 }
 
-/// Static key of a peer, without counting the use (data access, 14.4).
+/// Static key of a peer, without counting the use (data access, 13.4).
 pub fn peek_static_key(c: &KeyCache, p: &PeerId) -> Option<Vec<u8>> {
     c.inner.lock().unwrap().keys.get(p).map(|e| e.ek.clone())
 }
 
-/// Removes the static key of a peer (erasure, 14.4); `false` if there was none.
+/// Removes the static key of a peer (erasure, 13.4); `false` if there was none.
 pub fn forget_static_key(c: &KeyCache, p: &PeerId) -> bool {
     c.inner.lock().unwrap().keys.remove(p).is_some()
 }

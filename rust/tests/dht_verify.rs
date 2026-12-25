@@ -275,7 +275,7 @@ async fn verified_ends_with_the_token_after_a_day_and_with_a_revocation() {
     assert_eq!(dht_status(&a).contacts, 2, "nobody has said so yet");
     net.version.fetch_add(1, SeqCst);
     assert_eq!(dht_status(&a).contacts, 1);
-    // for the access (14.4)
+    // for the access (13.4)
     let kept = |n: u8| dht_verify_known(&a, &peer(n));
     let in_a_day = (a.options.now.as_ref().unwrap())() + DHT_VERIFIED_MS;
     assert_eq!(kept(2), None);
@@ -297,7 +297,7 @@ async fn verified_ends_with_the_token_after_a_day_and_with_a_revocation() {
     assert_eq!(dht_status(&a).verified, Some(1));
     net.passed.fetch_add(1, SeqCst);
     assert_eq!(dht_status(&a).verified, Some(0), "its token has ended");
-    // a deletion (14.4) forgets that it was verified too: the table does not take it without a check
+    // a deletion (13.4) forgets that it was verified too: the table does not take it without a check
     net.until.fetch_add(60_000, SeqCst);
     until("once more", back).await;
     let (ends, failed) = (Some(net.until.load(SeqCst)), vec![]);
@@ -330,7 +330,7 @@ async fn a_check_that_fails_waits_a_minute() {
     dht_hint(&a, &contact(&b));
     sleep(100).await;
     assert_eq!((calls(), dht_status(&a).contacts), (1, 0), "pauses");
-    let known = dht_verify_known(&a, &peer(2)).unwrap(); // for the access (14.4)
+    let known = dht_verify_known(&a, &peer(2)).unwrap(); // for the access (13.4)
     let ports: Vec<u16> = known.failed.iter().map(|f| f.port()).collect();
     assert_eq!((known.until, ports), (None, vec![b.port]));
     net.passed.fetch_add(60_000, SeqCst);

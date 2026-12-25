@@ -27,7 +27,7 @@ export const LIMIT_GROUPS: LimitGroup[] = [
 	{ key: "dht", more: true, limits: { dhtRequestsPerIp: count, dhtStoresPerIp: count, dhtEntries: { unit: "count", zero: "none" } } },
 ]
 
-/** The retention periods of the audit log (`log` in `node.json`, SPEC 14.3, PLANUNG LF1). */
+/** The retention periods of the audit log (`log` in `node.json`, SPEC 13.3, PLANUNG LF1). */
 export const LOG_PERIODS: Record<"keepDays" | "ipDays", LimitUnit> = { keepDays: { unit: "days" }, ipDays: { unit: "days", zero: "atOnce" } }
 /** Keeping the entries longer than this needs a reason (PLANUNG LF7). */
 export const LOG_REASON_DAYS = 30

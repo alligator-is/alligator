@@ -82,7 +82,7 @@ test("node.nat.observed and node.nat.dialback without a right", async (t) => {
 	// another caller: there listens the identity of 3, not of 4 → false
 	const c4 = await dial(t, n, 4, ["admin.status"]);
 	assert.equal(await invokeName(c4, "node.nat.dialback", [target]), false);
-	// hole punching only over a relay (13.4, P1)
+	// hole punching only over a relay (12.4, P1)
 	assert.equal(await code(invokeName(c, "node.nat.punch", [[target]])), 403);
 });
 
@@ -94,7 +94,7 @@ test("nat false removes the methods", async (t) => {
 	assert.equal(await code(invokeName(c, "node.nat.punch", [[]])), 404);
 });
 
-test("node.nat.punch only with a TCP address to listen on (13.4, P1)", async (t) => {
+test("node.nat.punch only with a TCP address to listen on (12.4, P1)", async (t) => {
 	const a = await node(t, { mode: "open" });
 	const b = await node(t, { mode: "open", listen: [] }, 3);
 	const [host, port] = a.addresses[0]!.split(":");

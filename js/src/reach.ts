@@ -1,5 +1,5 @@
 /**
- * Reachability of the own node (SPEC 13.2, PLANUNG 67 step 4b.2, E1–E6): helpers are
+ * Reachability of the own node (SPEC 12.2, PLANUNG 67 step 4b.2, E1–E6): helpers are
  * connected peers that offer `node.nat.dialback`; three of them dial each candidate back,
  * the majority decides; only addresses that work stay in the own record.
  */
@@ -115,7 +115,7 @@ function ipOf(ma: Uint8Array | undefined): string | undefined {
 
 /**
  * The helpers (by index) that see the node from the IP of the candidate `ma`, at most 3
- * (PLANUNG J5): `node.nat.dialback` only tests that IP (13.2), the others would answer 403.
+ * (PLANUNG J5): `node.nat.dialback` only tests that IP (12.2), the others would answer 403.
  */
 export function helpersFor(observed: (Uint8Array | undefined)[], ma: Uint8Array): number[] {
 	const ip = ipOf(ma);

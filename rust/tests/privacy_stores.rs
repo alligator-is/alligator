@@ -1,4 +1,4 @@
-//! Export and deletion cover every store of a node that names a peer (SPEC 14.4, PLANUNG RF26),
+//! Export and deletion cover every store of a node that names a peer (SPEC 13.4, PLANUNG RF26),
 //! like js/src/privacy-stores.test.ts: own devices, `.from` of own tokens, node.json, address
 //! records, failed setups. The last test reminds of the two methods when a new store appears.
 
@@ -669,7 +669,7 @@ fn a_new_store_belongs_into_both_methods() {
     let new: Vec<_> = found.difference(&known).collect();
     assert!(
         new.is_empty(),
-        "new store {new:?}: if it keeps a peer ID or an IP address, it belongs into admin.privacy.export and .delete and into SPEC 14.1, 14.3 and 14.4 (also in TS and Go); then enter it in STORES with the reason"
+        "new store {new:?}: if it keeps a peer ID or an IP address, it belongs into admin.privacy.export and .delete and into SPEC 13.1, 13.3 and 13.4 (also in TS and Go); then enter it in STORES with the reason"
     );
     let gone: Vec<_> = known.difference(&found).collect();
     assert!(

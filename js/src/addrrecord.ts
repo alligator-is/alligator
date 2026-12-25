@@ -171,7 +171,7 @@ export function getAddressRecord(b: AddressBook, peer: PeerId, nowMs: number): {
 	return { rec: e.rec, record: e.r };
 }
 
-/** Removes the record of a peer (deletion, 14.4); `false` if there was none. */
+/** Removes the record of a peer (deletion, 13.4); `false` if there was none. */
 export function forgetAddressRecord(b: AddressBook, peer: PeerId): boolean {
 	return b.entries.delete(toHex(peer));
 }

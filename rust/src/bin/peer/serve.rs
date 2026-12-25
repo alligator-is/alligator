@@ -74,7 +74,7 @@ pub(crate) async fn serve(
             .unwrap_or_else(|e| fail(&format!("join: {e}")));
         _join = Some(j);
     }
-    // mDNS (4.6): only with --mdns; with node.json only with "mdns": {"answer": true} (or true)
+    // mDNS (step 4.6): only with --mdns; with node.json only with "mdns": {"answer": true} (or true)
     let mut mdns_at = String::new();
     let mut _mdns = None;
     if let Some(m) = arg(&args, "--mdns")
@@ -93,7 +93,7 @@ pub(crate) async fn serve(
         mdns_at = format!(" mdns={}", r.addr.port());
         _mdns = Some(r);
     }
-    // pkarr (4.7): only with --pkarr or "pkarr" in node.json; the addresses of the own
+    // pkarr (step 4.7): only with --pkarr or "pkarr" in node.json; the addresses of the own
     // record, then again every 45 min
     let relays = arg(&args, "--pkarr")
         .map(|r| vec![r])

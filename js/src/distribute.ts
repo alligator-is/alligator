@@ -1,5 +1,5 @@
 /**
- * Distributed calls (SPEC 13.5, PLANUNG 65 step 4e.3): the caller names a method instead of a
+ * Distributed calls (SPEC 12.5, PLANUNG 65 step 4e.3): the caller names a method instead of a
  * peer, and a balancer picks one of the providers with the selection from balance.ts.
  *
  *   const b = createBalancer({ conns: () => myConns });
@@ -11,9 +11,9 @@
  * kind, plus a list of the application (dialed when needed); with `only` just that list
  * (PLANUNG L17). Per provider the balancer follows `node.load.watch` (if offered), measures
  * the round trip with one `$describe`, counts its own open calls and the duration until
- * `DONE`; pauses after failures and retries at another provider as 13.5 allows.
+ * `DONE`; pauses after failures and retries at another provider as 12.5 allows.
  *
- * Load values stay in memory only while they hold (30 s) and are never logged (14.2).
+ * Load values stay in memory only while they hold (30 s) and are never logged (13.2).
  * Same in Go (`distribute.go`) and Rust (`distribute.rs`).
  */
 import {
@@ -209,7 +209,7 @@ export function providerState(b: Balancer, peer: PeerId): HealthState {
 	return healthState(b.health, peer, b.now());
 }
 
-/** How a failed call ended, as far as the choice is concerned (13.5). */
+/** How a failed call ended, as far as the choice is concerned (12.5). */
 export function outcomeOf(e: unknown): Outcome {
 	if (isCallError(e)) {
 		switch (e.callCode) {
@@ -398,7 +398,7 @@ function candidateOf(b: Balancer, p: Provider, name: string, now: number): Candi
 			c.load = i.load;
 			c.loadAgeMs = age;
 		} else {
-			i.load = undefined; // older than 30 s: not kept (14.2)
+			i.load = undefined; // older than 30 s: not kept (13.2)
 			i.loadAt = undefined;
 		}
 	}
@@ -488,7 +488,7 @@ function note(b: Balancer, p: Provider, name: string, started: number | undefine
 }
 
 /**
- * Runs `attempt` at a chosen provider and retries elsewhere as 13.5 allows: at most twice,
+ * Runs `attempt` at a chosen provider and retries elsewhere as 12.5 allows: at most twice,
  * only before the first item flowed (`flowed` tells). The duration is measured only for
  * kind 0 (PLANUNG L18).
  */
@@ -524,7 +524,7 @@ export function balancedCall(b: Balancer, name: string, args: Value[] = [], opts
 	return withRetries(b, name, KIND.call, opts, (p) => invoke(p.conn, p.id, args, opts.signal));
 }
 
-/** NOTIFY (kind 4) to a chosen provider; there is no answer, so nothing is retried (13.5). */
+/** NOTIFY (kind 4) to a chosen provider; there is no answer, so nothing is retried (12.5). */
 export async function balancedNotify(b: Balancer, name: string, args: Value[] = [], opts: BalanceOptions = {}): Promise<void> {
 	const { p } = await choose(b, name, KIND.notify, opts, new Set());
 	try {
@@ -633,7 +633,7 @@ function sourceFrom(opened: Promise<Opened>, ac: AbortController, signal: AbortS
 }
 
 /**
- * Call with output (kind 2) at a chosen provider. The stream stays with it (13.5); it is
+ * Call with output (kind 2) at a chosen provider. The stream stays with it (12.5); it is
  * retried elsewhere only if it ends with an error before the first item.
  */
 export function balancedSource(b: Balancer, name: string, args: Value[] = [], opts: BalanceOptions = {}): SourceCall {

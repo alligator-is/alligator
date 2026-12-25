@@ -1,4 +1,4 @@
-//! Port mapping (SPEC 13.2, PLANUNG 67 step 4b.6, D7): with `"portMapping": true` the node asks
+//! Port mapping (SPEC 12.2, PLANUNG 67 step 4b.6, D7): with `"portMapping": true` the node asks
 //! the router per UPnP-IGD for a TCP forwarding of its own port (external port = own port,
 //! 1 h, renewed after 30 min, deleted at the end), with the own DHT also for one of its UDP port
 //! (PLANUNG DU11). The external TCP address becomes a candidate for the reachability check (E2);

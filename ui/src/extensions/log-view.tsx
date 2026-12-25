@@ -1,7 +1,7 @@
 /**
  * Workspace "Log": what the app reports itself (its messages, connects and disconnects) and the audit
  * logs of all answering nodes in one list, newest first, live; with filters by source, level and text,
- * and copy. Nothing is written to disk (SPEC 14.2); IDs are masked when hidden.
+ * and copy. Nothing is written to disk (SPEC 13.2); IDs are masked when hidden.
  */
 import { useEffect, useMemo, useState, type ReactElement } from "react"
 import {

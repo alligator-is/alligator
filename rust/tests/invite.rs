@@ -314,7 +314,7 @@ fn invite_candidates_with_listen() {
         "/ip6/fe80::1/tcp/4103",
     ];
     assert_eq!(texts(), direct);
-    // behind a NAT the own record names the relay too (13.3): it comes only once (4c.9)
+    // behind a NAT the own record names the relay too (12.3): it comes only once (4c.9)
     let relay = format!(
         "/ip4/203.0.113.10/tcp/4100/alg-relay/{}",
         peer_id_text(&admin.peer_id)

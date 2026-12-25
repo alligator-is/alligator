@@ -1,7 +1,7 @@
 /**
  * Load in the app (PLANUNG 64, step 4e.5): bars for how busy a node is (K5) and, at a method,
  * the candidates of a distributed call over all connected nodes (K1–K4). Values are only shown,
- * never kept (SPEC 14.2); IDs follow "hide IDs".
+ * never kept (SPEC 13.2); IDs follow "hide IDs".
  */
 import { useCallback, useEffect, useMemo, useState } from "react"
 import {

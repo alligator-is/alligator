@@ -98,7 +98,7 @@ func main() {
 	pkarrRelay := flag.String("pkarr-relay", "", "client with -pkarr-find: URL of the pkarr relay")
 	flag.StringVar(&workName, "work", "", "server: offer lb.work, which answers this text (PLANUNG 4e.4)")
 	flag.IntVar(&workFail, "work-fail", 0, "server with -work: lb.work answers this error code instead")
-	flag.BoolVar(&loadFlag, "load", false, "server: offer node.load.get and node.load.watch (13.5)")
+	flag.BoolVar(&loadFlag, "load", false, "server: offer node.load.get and node.load.watch (12.5)")
 	balance := flag.String("balance", "", "client: host:port=peer,… distribute -calls calls of lb.work over them")
 	calls := flag.Int("calls", 9, "client with -balance: number of calls")
 	heldText := flag.String("held", "", "server: own token (hex or text form alt1…), its ref goes into HELLO_R (PLANUNG 4e.6)")

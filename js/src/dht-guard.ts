@@ -73,7 +73,7 @@ function take(w: Window, key: string, max: number, lengthMs: number, clockMs: nu
 }
 
 /**
- * Removes the counters per IP that limit nothing any more, because their window is over (14.3).
+ * Removes the counters per IP that limit nothing any more, because their window is over (13.3).
  * Whoever is limited now stays limited.
  */
 export function dhtGuardSweep(g: DhtGuard, clockMs: number): void {

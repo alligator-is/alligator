@@ -63,7 +63,7 @@ async fn call(
     admin::call(&c, id, &method, &args).await
 }
 
-/// Candidates of a distributed call over all connected nodes (SPEC 13.5, PLANUNG 64).
+/// Candidates of a distributed call over all connected nodes (SPEC 12.5, PLANUNG 64).
 #[tauri::command]
 async fn candidates(
     c: State<'_, Connections>,

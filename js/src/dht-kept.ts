@@ -57,7 +57,7 @@ export function dhtPlaced(s: DhtService, day: number, target: Uint8Array, seq: n
 	return { day, target, seq, at: s.clock(), takers, watched: takers.filter((n) => well(s.table, n)) };
 }
 
-/** The same without a server that is to be forgotten (14.4); undefined if no other has the entry. */
+/** The same without a server that is to be forgotten (13.4); undefined if no other has the entry. */
 export function dhtPlacedWithout(p: DhtPlaced, peer: PeerId): DhtPlaced | undefined {
 	const others = (n: DhtNode) => !equalBytes(n.peerId, peer);
 	const takers = p.takers.filter(others);

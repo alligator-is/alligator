@@ -64,7 +64,7 @@ pub struct NodeSetup {
     pub invite_lock: Arc<Mutex<()>>,
     /// Redemptions waiting for confirmation (EL14); the hook and the admin API share them.
     pub invite_waiting: Arc<crate::invites::InviteWaiting>,
-    /// Brake of `$invite` (EL11); a running node removes from it what is over (14.3).
+    /// Brake of `$invite` (EL11); a running node removes from it what is over (13.3).
     pub(crate) invite_brake: Arc<Mutex<crate::invite_redeem::InviteBrake>>,
 }
 
@@ -378,7 +378,7 @@ pub fn node_from_config(n: &LoadedNode, now_ms: i64) -> Result<NodeSetup, String
         revocations: Arc::new(Mutex::new(revs)),
         audit: {
             let a = Arc::new(Mutex::new(audit));
-            start_audit_timer(&a); // retention periods daily even without new entries (14.3)
+            start_audit_timer(&a); // retention periods daily even without new entries (13.3)
             a
         },
         max_inbound: l("inboundCalls") as usize,

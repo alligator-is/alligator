@@ -40,7 +40,7 @@ export type NodeLimits = {
 	datalogTimeMs: number;
 	/** Deadline for admission in closed mode (8.10), seconds. */
 	admissionS: number;
-	/** Concurrent own connection attempts (13.1, PLANUNG VM17). */
+	/** Concurrent own connection attempts (12.1, PLANUNG VM17). */
 	dials: number;
 	/** Own connection attempts per target IP (IPv6 /64) and minute (VM17). */
 	dialsPerIp: number;
@@ -119,7 +119,7 @@ export type NodeConfigFile = {
 	 * addresses are hints of every connection to it; `namedPeer` returns the peer ID.
 	 */
 	peers: Record<string, string>;
-	/** pkarr relays (SPEC 2): publish the encrypted ticket there; `[]` = off (default, 14.2). */
+	/** pkarr relays (SPEC 2): publish the encrypted ticket there; `[]` = off (default, 13.2). */
 	pkarr: string[];
 	/**
 	 * The own DHT (SPEC 2.1–2.4, PLANUNG DH1), off by default: finds peers only by their peer ID
@@ -128,32 +128,32 @@ export type NodeConfigFile = {
 	dht: DhtConfig;
 	/** Mainline DHT (2.5); off without `"mainline"`. */
 	mainline: MainlineConfig;
-	/** How long the audit log keeps its entries and the whole IP addresses in them (14.3). */
+	/** How long the audit log keeps its entries and the whole IP addresses in them (13.3). */
 	log: LogConfig;
-	/** Offer `node.load.get` and `node.load.watch` (13.5, 14.2); default `false`. */
+	/** Offer `node.load.get` and `node.load.watch` (12.5, 13.2); default `false`. */
 	load: boolean;
 	/**
-	 * Reachability help and hole punching (13.2, 13.4, PLANUNG Y1–Y5), each on its own:
+	 * Reachability help and hole punching (12.2, 12.4, PLANUNG Y1–Y5), each on its own:
 	 * `observe` offers `node.nat.observed`, `dialback` offers `node.nat.dialback`, `punch`
 	 * offers `node.nat.punch`/`node.nat.sync` and allows `nodeHolePunch`. In `node.json`
 	 * `true`, `false` or an object; missing entries are `true`.
 	 */
 	nat: NatConfig;
-	/** Ask the router per UPnP-IGD for a forwarding of the own port (13.2, D7); default `false`. */
+	/** Ask the router per UPnP-IGD for a forwarding of the own port (12.2, D7); default `false`. */
 	portMapping: boolean;
 	/**
-	 * Relay (13.3): `serve` offers `node.relay.*` to peers with the right, `guests` also lets
+	 * Relay (12.3): `serve` offers `node.relay.*` to peers with the right, `guests` also lets
 	 * peers without a right connect for a short time, so that they can redeem an invitation
 	 * (PLANUNG RF1–RF8); both default off. `use`: relays to hold a reservation at.
 	 */
 	relay: { serve: boolean; guests: boolean; use: string[] };
-	/** Equipment for `node.load.*` (13.5); `null` = none given. */
+	/** Equipment for `node.load.*` (12.5); `null` = none given. */
 	hw: Hw | null;
 	/** WebSocket (3.1): allowed browser origins, trusted proxies, TLS when listening. */
 	ws: WsConfig;
 	/** HTTP proxy for outgoing connections (3.1): `null` = from the environment, `false` = none. */
 	proxy: string | false | null;
-	/** Invitations (PLANUNG 68, EL4); `null` = off (default, 14.2). */
+	/** Invitations (PLANUNG 68, EL4); `null` = off (default, 13.2). */
 	invite: InviteConfig | null;
 };
 
@@ -300,7 +300,7 @@ export function checkRootScope(v: unknown, path: string, add: (path: string, cod
 }
 
 /**
- * Reachability help and hole punching (13.2, 13.4): `observe` offers `node.nat.observed`,
+ * Reachability help and hole punching (12.2, 12.4): `observe` offers `node.nat.observed`,
  * `dialback` offers `node.nat.dialback`, `punch` offers `node.nat.punch`/`node.nat.sync` and
  * allows hole punching.
  */

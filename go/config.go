@@ -29,7 +29,7 @@ type NodeLimits struct {
 	DatalogTimeMs     int64 `json:"datalogTimeMs"`
 	// AdmissionS is the deadline until admission in closed mode (8.10).
 	AdmissionS int64 `json:"admissionS"`
-	// Dials: concurrent own connection attempts (13.1, PLANUNG VM17).
+	// Dials: concurrent own connection attempts (12.1, PLANUNG VM17).
 	Dials int64 `json:"dials"`
 	// DialsPerIP: own connection attempts per target IP (IPv6 /64) and minute (VM17).
 	DialsPerIP int64 `json:"dialsPerIp"`
@@ -247,7 +247,7 @@ type NodeConfigFile struct {
 	// Peers: other nodes by name (11.4), each a peer ID in text form (11.2) or a ticket alg1…
 	// (2) whose addresses are hints of every connection to it; NamedPeer returns the peer ID.
 	Peers map[string]string `json:"peers"`
-	// Pkarr: pkarr relays (SPEC 2); empty = off (default, 14.2).
+	// Pkarr: pkarr relays (SPEC 2); empty = off (default, 13.2).
 	Pkarr []string `json:"pkarr"`
 	// DHT: the own DHT (SPEC 2.1–2.4, PLANUNG DH1), off by default: finds peers only by their
 	// peer ID and publishes the own addresses, encrypted.
@@ -255,25 +255,25 @@ type NodeConfigFile struct {
 	// Mainline: the public Mainline DHT (SPEC 2.5, PLANUNG DH21), off by default: publishes the own
 	// addresses there, encrypted, and looks for peers there.
 	Mainline MainlineConfig `json:"mainline"`
-	// Log: how long the audit log keeps its entries and the whole IP addresses in them (14.3).
+	// Log: how long the audit log keeps its entries and the whole IP addresses in them (13.3).
 	Log LogConfig `json:"log"`
-	// Load: offer node.load.get and node.load.watch (13.5, 14.2); default false.
+	// Load: offer node.load.get and node.load.watch (12.5, 13.2); default false.
 	Load bool `json:"load"`
-	// Nat: reachability help and hole punching, each on its own (13.2, 13.4, PLANUNG Y1–Y5).
+	// Nat: reachability help and hole punching, each on its own (12.2, 12.4, PLANUNG Y1–Y5).
 	Nat NatConfig `json:"nat"`
-	// PortMapping: ask the router per UPnP-IGD for a forwarding (13.2, D7); default false.
+	// PortMapping: ask the router per UPnP-IGD for a forwarding (12.2, D7); default false.
 	PortMapping bool `json:"portMapping"`
-	// Relay (13.3): Serve offers node.relay.* to peers with the right, Guests also lets others
+	// Relay (12.3): Serve offers node.relay.* to peers with the right, Guests also lets others
 	// connect for a short time (RF1); default off.
 	Relay RelayConfig `json:"relay"`
-	// Hw: equipment for node.load.* (13.5); nil = none given.
+	// Hw: equipment for node.load.* (12.5); nil = none given.
 	Hw *Hw `json:"hw"`
 	// WS: allowed browser origins, trusted proxies and TLS when listening (3.1).
 	WS WSConfig `json:"ws"`
 	// Proxy: HTTP proxy for outgoing connections (3.1): nil = from the environment,
 	// false = none, otherwise "http://host:port".
 	Proxy any `json:"proxy"`
-	// Invite: invitations (PLANUNG 68, EL4); nil = off (default, 14.2).
+	// Invite: invitations (PLANUNG 68, EL4); nil = off (default, 13.2).
 	Invite *InviteConfig `json:"invite"`
 }
 
@@ -307,7 +307,7 @@ const MaxWSOrigins = 64
 // MaxTrustedProxies is the largest number of entries in ws.trustedProxies.
 const MaxTrustedProxies = 16
 
-// hwKeys are the known keys of hw (13.5); others are "unknown" in node.json.
+// hwKeys are the known keys of hw (12.5); others are "unknown" in node.json.
 var hwKeys = map[string][]string{"": {"cpu", "ram", "gpu", "net"}, "cpu": {"cores", "score"}, "gpu": {"vram", "score", "api"}, "net": {"up", "down"}}
 
 // ConfigIssue is a finding of the check. Code: missing, type, range, format, unknown,

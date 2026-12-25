@@ -35,7 +35,7 @@ const (
 	// DHTSweep is how often a server drops expired entries.
 	DHTSweep = time.Minute
 	// DHTKeepStore: a server that becomes client keeps the entries for others this long. After a
-	// network change its reachability is unknown for a short time (13.2); back in time, it still
+	// network change its reachability is unknown for a short time (12.2); back in time, it still
 	// has them.
 	DHTKeepStore = 10 * time.Minute
 	// DHTSolicited: a request from an address the node itself has asked within this time says
@@ -654,7 +654,7 @@ func dhtAskValid(ctx context.Context, s *DHTService, to DHTAddress, q DHTQuery, 
 }
 
 // DHTForget removes the contact with this peer ID from the table, and what "verify" keeps about it
-// (14.4); true if there was any of it.
+// (13.4); true if there was any of it.
 func DHTForget(s *DHTService, peer PeerID) bool {
 	id := DHTNodeID(s.Options.KNet, peer)
 	s.mu.Lock()

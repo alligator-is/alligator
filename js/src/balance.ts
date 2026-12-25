@@ -1,5 +1,5 @@
 /**
- * Load balancing on the caller (SPEC 13.5, PLANUNG 65 step 4e.1): reading `load`, `hw` and
+ * Load balancing on the caller (SPEC 12.5, PLANUNG 65 step 4e.1): reading `load`, `hw` and
  * `needs`, filtering by `must`, tiers by `should` and by the limit `max`, the expected
  * waiting time `cost`, drawing two weighted by `f`, fixed by key (rendezvous), pauses after
  * failures and whether a call may be repeated. Only data and functions, no network; the same
@@ -10,19 +10,19 @@ import { compareBytes } from "./bytes.ts";
 import { isUint, type Value } from "./cbor.ts";
 import { alligatorError } from "./errors.ts";
 
-/** A load report is stale after this long and counts as unknown (13.5). */
+/** A load report is stale after this long and counts as unknown (12.5). */
 export const LOAD_STALE_MS = 30_000;
-/** Failures in a row that pause a provider, and how long (13.5). */
+/** Failures in a row that pause a provider, and how long (12.5). */
 export const FAILS_TO_PAUSE = 3;
-/** How long a provider stays paused after `FAILS_TO_PAUSE` failures in a row (ms, 13.5). */
+/** How long a provider stays paused after `FAILS_TO_PAUSE` failures in a row (ms, 12.5). */
 export const PAUSE_MS = 30_000;
 /** How long a provider is avoided after `429`. */
 export const AVOID_429_MS = 5_000;
-/** Measured durations replace the estimate from this many calls on (13.5, PLANUNG L6). */
+/** Measured durations replace the estimate from this many calls on (12.5, PLANUNG L6). */
 export const MEASURED_FROM = 5;
 /** Weight of a new duration in the moving average (PLANUNG L6). */
 export const EWMA_WEIGHT = 0.2;
-/** Retries at another provider per call (13.5). */
+/** Retries at another provider per call (12.5). */
 export const MAX_RETRIES = 2;
 
 /** A resource that can decide the choice (`important` in `needs`). */
@@ -36,7 +36,7 @@ export const RESOURCES: readonly Resource[] = ["cpu", "gpu", "ram", "net"];
  */
 export type Gpu = { vram: number; score: number; api: string[] };
 /**
- * Equipment of a provider (`hw` in `node.load.*`, SPEC 13.5): CPU cores and score per core
+ * Equipment of a provider (`hw` in `node.load.*`, SPEC 12.5): CPU cores and score per core
  * (100 = reference), total RAM in MB, GPUs and the connection's bandwidth `up`/`down` in KB/s.
  */
 export type Hw = { cpu?: { cores?: number; score?: number }; ram?: number; gpu?: Gpu[]; net?: { up?: number; down?: number } };
@@ -44,7 +44,7 @@ export type Hw = { cpu?: { cores?: number; score?: number }; ram?: number; gpu?:
 /** Free resources; what a node cannot measure it leaves out (`cpu`, `ram`, `net` optional since 0.63/0.64, PLANUNG L7, L11). */
 export type Load = { cpu?: number; ram?: number; net?: number; open: number; max: number; gpu?: number; vram?: number };
 /**
- * A requirement under `must` or `should` (13.5): CPU (cores, score, free %), free RAM in MB,
+ * A requirement under `must` or `should` (12.5): CPU (cores, score, free %), free RAM in MB,
  * GPU (VRAM in MB, score, APIs, free %), bandwidth in KB/s (`up` free, `down` of the
  * connection) and groups.
  */
@@ -62,7 +62,7 @@ export type Requirement = {
 	unknown?: string[];
 };
 /**
- * Needs of a method (`needs` in `$describe`, 13.5): `must` is a hard limit, `should` a soft
+ * Needs of a method (`needs` in `$describe`, 12.5): `must` is a hard limit, `should` a soft
  * one, `important` names the resources that decide the choice (default `["cpu"]`).
  */
 export type Needs = { must?: Requirement; should?: Requirement; important?: Resource[] };
@@ -171,7 +171,7 @@ export function parseGroups(v: Value, what: string): string[][] {
 	return out;
 }
 
-/** Reads `hw` (13.5); scores must be powers of two times 25. */
+/** Reads `hw` (12.5); scores must be powers of two times 25. */
 export function parseHw(v: Value): Hw {
 	obj(v, "hw");
 	const out: Hw = {};
@@ -225,7 +225,7 @@ export function hwValue(h: Hw): Value {
 	return m;
 }
 
-/** `load` as a value, with `hw` if given (13.5). */
+/** `load` as a value, with `hw` if given (12.5). */
 export function loadValue(l: Load, hw?: Hw): Value {
 	const m: { [k: string]: Value } = {};
 	for (const k of ["cpu", "ram", "net", "open", "max", "gpu", "vram"] as const) if (l[k] !== undefined) m[k] = l[k]!;
@@ -233,7 +233,7 @@ export function loadValue(l: Load, hw?: Hw): Value {
 	return m;
 }
 
-/** Reads `load` with an optional `hw` (13.5); returns both. */
+/** Reads `load` with an optional `hw` (12.5); returns both. */
 export function parseLoad(v: Value): { load: Load; hw?: Hw } {
 	obj(v, "load");
 	const load: Load = { open: uint(field(v, "open"), "load.open"), max: uint(field(v, "max"), "load.max") };
@@ -297,7 +297,7 @@ export function parseRequirement(v: Value, what: string): Requirement {
 }
 
 /**
- * Reads `needs` from `$describe` (13.5). The form of 0.8, `{cpu, ram, net}` with numbers,
+ * Reads `needs` from `$describe` (12.5). The form of 0.8, `{cpu, ram, net}` with numbers,
  * means `{"should": {"cpu": {"free": …}, "ram": …, "net": {"up": …}}}`.
  */
 export function parseNeeds(v: Value): Needs {
@@ -352,7 +352,7 @@ function fittingGpus(c: Candidate, req: Requirement["gpu"]): Gpu[] {
 
 /**
  * Does the provider meet a requirement? Unknown equipment (`cores`, `score`, `vram`, `api`,
- * `net.down`, PLANUNG L3) counts as not met, unknown free values as met (13.5). Keys of a later
+ * `net.down`, PLANUNG L3) counts as not met, unknown free values as met (12.5). Keys of a later
  * version count as not met when `strict` (under `must`), else they are skipped (`should`, L8).
  */
 export function meets(c: Candidate, req: Requirement | undefined, strict = true): boolean {
@@ -393,7 +393,7 @@ function asked(needs: Needs, pick: (r: Requirement) => number | undefined): numb
 	return xs.length ? Math.max(...xs) : undefined;
 }
 
-/** `power(r)` of 13.5; unknown values count as 50 % (CPU, GPU) or 0.5 (RAM, net; PLANUNG L2). */
+/** `power(r)` of 12.5; unknown values count as 50 % (CPU, GPU) or 0.5 (RAM, net; PLANUNG L2). */
 export function power(r: Resource, c: Candidate, needs: Needs): number {
 	const load = fresh(c);
 	switch (r) {
@@ -460,7 +460,7 @@ export function rank(candidates: Candidate[], needs: Needs = {}, baseline?: Requ
 }
 
 /**
- * The default choice of 13.5: among the best tier draw two, weighted by `max(0.05, f)`, with the
+ * The default choice of 12.5: among the best tier draw two, weighted by `max(0.05, f)`, with the
  * random numbers `u1` and `u2` in [0, 1), and take the one with the smaller `cost` (PLANUNG L5).
  */
 export function pickTwo(ranked: Ranked[], u1: number, u2: number): Ranked | undefined {
@@ -575,7 +575,7 @@ export function endProbe(h: Health, id: Uint8Array): void {
 }
 
 /**
- * May a call that ended like this be repeated at another provider (13.5)? Surely not executed
+ * May a call that ended like this be repeated at another provider (12.5)? Surely not executed
  * (no connection, `421`, `429`, `404`): yes; otherwise only when idempotent. Streams only before the first `ITEM`.
  */
 export function mayRetry(outcome: Outcome, idempotent: boolean, itemSeen = false): boolean {

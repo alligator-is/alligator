@@ -174,7 +174,7 @@ func TestInviteCandidatesWithListen(t *testing.T) {
 	if got := texts(); !slices.Equal(got, want) {
 		t.Fatal(got)
 	}
-	// behind a NAT the own record names the relay too (13.3): it comes only once (4c.9)
+	// behind a NAT the own record names the relay too (12.3): it comes only once (4c.9)
 	relay := "/ip4/203.0.113.10/tcp/4100/alg-relay/" + PeerIDText(PeerID(peerOf(2)))
 	s.SetRelays([]string{relay})
 	s.SetReserved(0, true)

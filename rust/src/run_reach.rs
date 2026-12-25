@@ -1,4 +1,4 @@
-//! What a running node does in the background for its own record (SPEC 2, 13.2, 13.3,
+//! What a running node does in the background for its own record (SPEC 2, 12.2, 12.3,
 //! PLANUNG E1–E5, U1–U6): checks its reachability, holds reservations at relays while it is
 //! not directly reachable and publishes its record at pkarr relays. A network change (VM14)
 //! makes the check due at once and wakes the relays. Part of `run.rs`.

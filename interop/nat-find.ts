@@ -323,7 +323,7 @@ async function idleRead(w: World, h: string): Promise<Idle> {
 /**
  * (6) Bytes while idle with `keep`: only TCP keepalive, no message, all connections stay. On
  * the connection to the relay the open reservation asks for a `$ping` after 30 s without a
- * message (5, 13.3): at most one per side, two packets each.
+ * message (5, 12.3): at most one per side, two packets each.
  */
 export function idleScenarios(p: Init, minutes: number): Scenario[] {
 	const { b: B, h1: H1, h2: H2 } = p.peers as Record<"b" | "h1" | "h2", string>;
@@ -336,7 +336,7 @@ export function idleScenarios(p: Init, minutes: number): Scenario[] {
 			await publicSide(w);
 			const d = await startPair(w, p, a, b);
 			await state(d.a, B, "direct", 40_000);
-			// until the first check of the reachability is over (30 s, 13.2)
+			// until the first check of the reachability is over (30 s, 12.2)
 			await sleep(75_000);
 			await Promise.all([idleSetup(w, "a"), idleSetup(w, "b")]);
 			const t0 = Date.now();

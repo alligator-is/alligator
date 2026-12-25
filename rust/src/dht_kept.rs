@@ -82,7 +82,7 @@ pub(crate) fn dht_placed(
     }
 }
 
-/// The same without a server that is to be forgotten (14.4); `None` if no other has the entry.
+/// The same without a server that is to be forgotten (13.4); `None` if no other has the entry.
 pub(crate) fn dht_placed_without(p: &DhtPlaced, peer: &PeerId) -> Option<DhtPlaced> {
     let mut p = p.clone();
     p.takers.retain(|n| n.peer_id != *peer);

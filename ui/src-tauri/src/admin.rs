@@ -221,7 +221,7 @@ type Streams = Arc<Mutex<HashMap<u32, (u32, AbortHandle)>>>;
 
 type Open = Arc<std::sync::Mutex<HashMap<u32, RpcConn>>>;
 
-/// Open connections and streams by handle; one balancer over all open connections (SPEC 13.5,
+/// Open connections and streams by handle; one balancer over all open connections (SPEC 12.5,
 /// PLANUNG 64).
 pub struct Connections {
     pub seed: [u8; 32],
@@ -849,7 +849,7 @@ pub async fn close_all(c: &Connections) {
     }
 }
 
-// ---------- load balancing over the open connections (SPEC 13.5, PLANUNG 64) ----------
+// ---------- load balancing over the open connections (SPEC 12.5, PLANUNG 64) ----------
 
 /// The handle of the open connection to `peer` (the first, if there are several).
 fn handle_of(c: &Connections, peer: &[u8]) -> Option<u32> {

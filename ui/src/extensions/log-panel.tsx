@@ -12,7 +12,7 @@ import { LiveBadge } from "./peers-panel.tsx"
 const MAX = 2000
 const reduce = logReducer(MAX)
 
-/** Panel "Log": the node's audit log (SPEC 14), from the last hour on and live. */
+/** Panel "Log": the node's audit log (SPEC 13), from the last hour on and live. */
 export function LogPanel() {
 	const mask = useIdMask()
 	const styles = useViewStyles()

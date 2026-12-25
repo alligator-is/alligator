@@ -47,7 +47,7 @@ enum Input {
     Stdin,
 }
 
-/// How a method is reached: over one connection or distributed (SPEC 13.5).
+/// How a method is reached: over one connection or distributed (SPEC 12.5).
 pub(crate) enum Via<'a> {
     Conn(&'a RpcConn),
     Balance(

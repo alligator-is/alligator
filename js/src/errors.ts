@@ -6,7 +6,7 @@ export function alligatorError(code: string, message: string): AlligatorError {
 	return Object.assign(new Error(message), { code });
 }
 
-/** Code of a connection setup that failed at the relay (13.3, PLANUNG RF6); the text says why. */
+/** Code of a connection setup that failed at the relay (12.3, PLANUNG RF6); the text says why. */
 export const RELAY_ERROR = "relay";
 
 /** Checks whether `e` is an {@link AlligatorError}, optionally with a specific `code`. */

@@ -512,7 +512,7 @@ pub fn revocations_gapless(s: &RevocationStore, root_id: &[u8]) -> Option<u64> {
     s.roots.get(root_id).map(|r| r.gapless)
 }
 
-/// Deletes expired entries (`until` passed, not 0; 8.8, 14.3). Returns the count.
+/// Deletes expired entries (`until` passed, not 0; 8.8, 13.3). Returns the count.
 pub fn prune_revocations(s: &mut RevocationStore, now_secs: i64) -> usize {
     let dir = s.dir.clone();
     let mut n = 0;

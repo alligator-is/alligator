@@ -249,7 +249,7 @@ test("connectBrowser: without a WebSocket address it fails at once", async () =>
 	await assert.rejects(connectBrowser({ appKey: "test", peer: p, addrs: ["/ip4/127.0.0.1/tcp/1"] }), /no address a browser can dial/);
 });
 
-test("connectBrowser over a relay reached by /ws (13.3)", async (t) => {
+test("connectBrowser over a relay reached by /ws (12.3)", async (t) => {
 	const r = await node(t, "classic", { relay: { serve: true } });
 	const relayTcp = `/ip4/127.0.0.1/tcp/${r.addresses[0]!.split(":")[1]}/alg-relay/${r.peer}`;
 	// B holds a reservation over TCP; the browser comes over the relay's WebSocket

@@ -1,4 +1,4 @@
-//! Audit log (SPEC 9.3, 14.3; PLANUNG 3.6, LF): denied calls (403), invalid tokens, connection
+//! Audit log (SPEC 9.3, 13.3; PLANUNG 3.6, LF): denied calls (403), invalid tokens, connection
 //! errors (5.1) and rejected connections (9.2, 8.10). Peer IDs appear only as pseudonyms
 //! (`BLAKE2s-128(key = log-key, peer-id)`). Entries are deleted after 30 days, IP addresses in
 //! them truncated after 7; `"log"` in node.json changes both. The log has a rate limit and takes
@@ -22,7 +22,7 @@ use std::sync::{Arc, Mutex};
 pub use crate::audit_days::{AUDIT_MEMORY, AuditPeriods, DAY_MS};
 pub use crate::audit_entry::*;
 
-/// The log-key rotates after this time (14.3).
+/// The log-key rotates after this time (13.3).
 pub const AUDIT_KEY_MS: i64 = 30 * DAY_MS;
 /// Rate limit: entries per second (9.3).
 pub const DEFAULT_AUDIT_RATE: usize = 100;
@@ -162,7 +162,7 @@ fn load_keys(d: &Path) -> Vec<(i64, Vec<u8>)> {
         .collect()
 }
 
-/// The current log-key; rotates after 30 days (14.3).
+/// The current log-key; rotates after 30 days (13.3).
 fn current_key(l: &mut AuditLog, now: i64) -> Vec<u8> {
     if let Some((start, k)) = l.keys.last()
         && now - start < AUDIT_KEY_MS
@@ -354,7 +354,7 @@ pub fn audit_listeners(l: &AuditLog) -> usize {
     l.listeners.len()
 }
 
-/// Enforces the retention periods daily even when the node writes nothing (14.3): checks
+/// Enforces the retention periods daily even when the node writes nothing (13.3): checks
 /// hourly whether the last cleanup was 24 h ago. The thread does not keep the log alive;
 /// once it is gone, the thread ends.
 pub fn start_audit_timer(log: &Arc<Mutex<AuditLog>>) {
@@ -372,7 +372,7 @@ pub fn start_audit_timer(log: &Arc<Mutex<AuditLog>>) {
     });
 }
 
-/// Enforces the retention periods (14.3): at start and at least daily. Reads only the daily files
+/// Enforces the retention periods (13.3): at start and at least daily. Reads only the daily files
 /// in which something is due, one after the other, and cuts off a broken end.
 pub fn prune_audit(l: &mut AuditLog, now: i64) {
     l.last_prune = now;

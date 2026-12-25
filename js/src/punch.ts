@@ -1,5 +1,5 @@
 /**
- * Hole punching in TS (SPEC 13.4, PLANUNG 67 step 4b.6b, P1–P9 and X1–X7): Node.js cannot
+ * Hole punching in TS (SPEC 12.4, PLANUNG 67 step 4b.6b, P1–P9 and X1–X7): Node.js cannot
  * listen and dial on one port, so the node punches from an own free port X without a
  * listener (TCP simultaneous open). Before `node.nat.punch` (A) or its answer (B) it learns
  * the public address of X with a probe connection from X to a helper (`node.nat.observed`).
@@ -71,7 +71,7 @@ export function createPunch(o: { hs: HandshakeConfig; hello: (peer: Uint8Array) 
 }
 
 /**
- * Removes what limits nothing any more (14.3): calls of `node.nat.punch` over a minute old and the
+ * Removes what limits nothing any more (13.3): calls of `node.nat.punch` over a minute old and the
  * candidates of the other side for which `node.nat.sync` comes too late (P4).
  */
 export function sweepPunch(p: PunchCtx, now = Date.now()): void {
@@ -286,12 +286,12 @@ async function prepare(p: PunchCtx, relayed: RpcConn): Promise<{ x: number; own:
 
 const describe = {
 	"node.nat.punch": {
-		desc: "exchanges candidates for a direct connection; only over a relay (13.4)",
+		desc: "exchanges candidates for a direct connection; only over a relay (12.4)",
 		args: { t: "tuple", elems: [{ t: "array", items: { t: "bytes", max: 64 }, max: PUNCH_MAX_ADDRS }] },
 		result: { t: "array", items: { t: "bytes" } },
 		timeoutS: 10,
 	},
-	"node.nat.sync": { desc: "both sides dial now (13.4)", args: { t: "tuple", elems: [] } },
+	"node.nat.sync": { desc: "both sides dial now (12.4)", args: { t: "tuple", elems: [] } },
 };
 
 /** `node.nat.punch` and `node.nat.sync` (P1). */
@@ -362,7 +362,7 @@ export async function punchConn(p: PunchCtx, relayed: RpcConn, signal?: AbortSig
 		if (!targets) break;
 		const c = await punchOnce(p, relayed, peer, x, targets, rtt, signal);
 		if (c) {
-			// calls still running over the relay finish first (5.2, 13.4)
+			// calls still running over the relay finish first (5.2, 12.4)
 			void goawayRpc(relayed, GOAWAY.direct);
 			return c;
 		}

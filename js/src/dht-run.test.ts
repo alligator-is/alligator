@@ -162,7 +162,7 @@ test("servers that have lost its entry: the owner notices and publishes again (K
 	assert.deepEqual([0, 1, 2, 9].map((n) => dhtLookMs(n, 0.5) / 60_000), [5, 5, 10, 45], "from the second on twice as long");
 });
 
-test("a server with its entry is to be forgotten (14.4)", async (t) => {
+test("a server with its entry is to be forgotten (13.4)", async (t) => {
 	const { a, c } = await owner(t, () => 0);
 	const peer = a.options.identity.peerId;
 	dhtForget(c.service, peer); // no contact any more, only a server with the entry

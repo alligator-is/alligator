@@ -52,7 +52,7 @@ const (
 	KeyFetchesPerIP = 10
 	// KeyFetchWindow is the window of KeyFetchesPerIP: one minute.
 	KeyFetchWindow = time.Minute
-	// CounterSweep is how often counters per IP that limit nothing any more are removed (14.3,
+	// CounterSweep is how often counters per IP that limit nothing any more are removed (13.3,
 	// PLANUNG PV19).
 	CounterSweep = time.Minute
 
@@ -74,7 +74,7 @@ func NewGate(l Limits) *Gate {
 }
 
 // SweepGate removes the counters per IP that limit nothing any more, because their window is
-// over (14.3): handshakes per second and fetches of the static key. Whoever is limited now stays
+// over (13.3): handshakes per second and fetches of the static key. Whoever is limited now stays
 // limited.
 func SweepGate(g *Gate) {
 	g.mu.Lock()
@@ -94,7 +94,7 @@ func allOlder(ts []time.Time, now time.Time, window time.Duration) bool {
 }
 
 // counterSweep calls sweep once a minute (CounterSweep) until ctx ends, so that no counter
-// keeps an IP address until the restart (14.3).
+// keeps an IP address until the restart (13.3).
 func counterSweep(ctx context.Context, sweep func()) {
 	t := time.NewTicker(CounterSweep)
 	defer t.Stop()
@@ -337,7 +337,7 @@ func newTCPServer(svc *Service, cfg NodeConfig) *tcpServer {
 }
 
 // serveListenerWith accepts for s; a connection that a running hole punch waits for goes
-// to it (13.4, P6).
+// to it (12.4, P6).
 func serveListenerWith(ctx context.Context, ln net.Listener, s *tcpServer) error {
 	go func() {
 		<-ctx.Done()

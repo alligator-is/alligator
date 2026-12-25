@@ -1,4 +1,4 @@
-//! Distributed calls (SPEC 13.5, PLANUNG 65 step 4e.3): the caller names a method instead of a
+//! Distributed calls (SPEC 12.5, PLANUNG 65 step 4e.3): the caller names a method instead of a
 //! peer, and a balancer picks one of the providers with the selection from `balance.rs`.
 //!
 //! ```ignore
@@ -10,8 +10,8 @@
 //! has the method with the right kind, plus a list of the application (dialed when needed);
 //! with `only` just that list (PLANUNG L17). Per connection one `$describe` (its duration is
 //! the round trip) and `node.load.watch`, if offered; own open calls, the duration until `DONE`
-//! (kind 0), pauses after failures and retries at another provider as 13.5 allows (PLANUNG L18).
-//! Load values stay in memory only while they hold (30 s) and are never logged (14.2).
+//! (kind 0), pauses after failures and retries at another provider as 12.5 allows (PLANUNG L18).
+//! Load values stay in memory only while they hold (30 s) and are never logged (13.2).
 //! Same in TS (`distribute.ts`) and Go (`distribute.go`).
 
 use crate::access::trust_groups_from_of;
@@ -179,7 +179,7 @@ pub fn provider_state(b: &Balancer, peer: &PeerId) -> &'static str {
     b.st.lock().unwrap().health.state(&peer.0, now)
 }
 
-/// How a failed call ended, as far as the choice is concerned (13.5).
+/// How a failed call ended, as far as the choice is concerned (12.5).
 pub fn outcome_of(e: &CallError) -> &'static str {
     match e.code {
         421 => "421",
@@ -470,7 +470,7 @@ fn candidate_of(
             c.load = Some(load.clone());
             c.load_age_ms = age;
         } else {
-            i.load = None; // older than 30 s: not kept (14.2)
+            i.load = None; // older than 30 s: not kept (13.2)
         }
     }
     drop(i);
@@ -658,7 +658,7 @@ impl Drop for Attempt<'_> {
     }
 }
 
-/// Runs `attempt` at a chosen provider and retries elsewhere as 13.5 allows: at most twice,
+/// Runs `attempt` at a chosen provider and retries elsewhere as 12.5 allows: at most twice,
 /// only before the first item flowed (`attempt` returns whether one did with its error).
 async fn with_retries<T, F, Fut>(
     b: &Balancer,
@@ -713,7 +713,7 @@ pub async fn balanced_call(
     .await
 }
 
-/// NOTIFY (kind 4) to a chosen provider; there is no answer, so nothing is retried (13.5).
+/// NOTIFY (kind 4) to a chosen provider; there is no answer, so nothing is retried (12.5).
 pub async fn balanced_notify(
     b: &Balancer,
     name: &str,
@@ -740,7 +740,7 @@ fn watch_end(b: &Balancer, p: &Provider, name: &str, s: &Stream) {
     });
 }
 
-/// Call with output (kind 2) at a chosen provider. The stream stays with it (13.5); it is
+/// Call with output (kind 2) at a chosen provider. The stream stays with it (12.5); it is
 /// retried elsewhere only if it ends with an error before the first item.
 pub async fn balanced_source(
     b: &Balancer,

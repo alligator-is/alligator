@@ -1,5 +1,5 @@
 //! Multiaddr (SPEC 2): binary a sequence of (varint code, value), in text `/name/value/…`.
-//! Only the subset from Phase 4, the relay address (SPEC 13.3), WebSocket (SPEC 3.1) and the start
+//! Only the subset from Phase 4, the relay address (SPEC 12.3), WebSocket (SPEC 3.1) and the start
 //! contacts of the own DHT; without a third-party crate.
 
 use crate::access::token_refs_of;
@@ -32,7 +32,7 @@ pub const MA_DNS4: u64 = 0x36;
 pub const MA_DNS6: u64 = 0x37;
 /// Multiaddr code `unix`: path of the local transport (11.1); only as the last part.
 pub const MA_UNIX: u64 = 0x0190;
-/// Multiaddr code `alg-relay`: peer ID of the relay whose address comes before it (13.3);
+/// Multiaddr code `alg-relay`: peer ID of the relay whose address comes before it (12.3);
 /// from the private-use range of the multicodec table.
 pub const MA_ALG_RELAY: u64 = 0x30_0003;
 /// Multiaddr code `tls`: no value; only directly before `ws`.
@@ -391,7 +391,7 @@ fn decimal_ip4(s: &str) -> Option<()> {
     (f.len() == 4 && f.iter().all(|x| decimal(x, 255).is_some())).then_some(())
 }
 
-/// A relay address split into the address of the relay and its peer ID (13.3); `None` for
+/// A relay address split into the address of the relay and its peer ID (12.3); `None` for
 /// any other multiaddr or a relay that is not reached over tcp or WebSocket.
 pub fn relay_base(b: &[u8]) -> Option<(Vec<u8>, PeerId)> {
     let cs = multiaddr_components(b).ok()?;
@@ -492,13 +492,13 @@ pub enum DialTarget {
     Local { path: String },
     /// WebSocket (3.1).
     Ws(WsTarget),
-    /// Over a relay (13.3): `via` reaches the relay with the peer ID `relay`.
+    /// Over a relay (12.3): `via` reaches the relay with the peer ID `relay`.
     Relay { via: Box<DialTarget>, relay: PeerId },
 }
 
 /// Dialable are `<ip4|ip6|dns|dns4|dns6>/tcp`, WebSocket (`…/tcp/…/[tls/]ws`, 3.1),
 /// `unix` (`/unix/\\.\pipe\…` is a named pipe on Windows) and the first two with
-/// `/alg-relay/<peer-id>` (13.3).
+/// `/alg-relay/<peer-id>` (12.3).
 pub fn dial_target(b: &[u8]) -> Result<DialTarget, MultiaddrError> {
     if let Ok(t) = web_socket_target(b) {
         return Ok(DialTarget::Ws(t));
@@ -693,7 +693,7 @@ pub fn dial_attempt<'a>(
 pub struct DialOptions {
     /// Offset between two attempts (Happy Eyeballs).
     pub delay: Duration,
-    /// Tokens presented to a relay (`node.relay.connect`, 13.3); without them the token
+    /// Tokens presented to a relay (`node.relay.connect`, 12.3); without them the token
     /// refs of the HELLO.
     pub tokens: Vec<TokenBundle>,
     /// The own tokens for the own connection to a relay, by its peer ID; replaces `tokens`

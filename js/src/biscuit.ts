@@ -227,7 +227,7 @@ export function tokenGroups(token: Uint8Array): string[] {
 
 /**
  * Revocation IDs (8.8) directly from the protobuf: the signature of each block, authority
- * first. Without checking the signatures; for data access and erasure (14.4).
+ * first. Without checking the signatures; for data access and erasure (13.4).
  */
 export function tokenRevocationIds(token: Uint8Array): Uint8Array[] {
 	const top = protoFields(token);

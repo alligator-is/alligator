@@ -56,12 +56,12 @@ export function withMetadataLevel(features: bigint, level: number): bigint {
 
 /**
  * Bit 2 of `features` in HELLO_I: this connection only asks a question (e.g. the probe for the
- * public address of a port, 13.4) and closes again; it never competes with others (5.2).
+ * public address of a port, 12.4) and closes again; it never competes with others (5.2).
  */
 export const FEATURE_PROBE = 4n;
 
 /**
- * Bit 3 of `features`: this node is a relay with guests (13.3, PLANUNG RF2). It answers
+ * Bit 3 of `features`: this node is a relay with guests (12.3, PLANUNG RF2). It answers
  * `node.relay.connect` (ID 64) and, if it offers it, `node.nat.observed` (ID 59) also for
  * peers that are not admitted, under exactly these IDs.
  */

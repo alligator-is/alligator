@@ -1,6 +1,6 @@
 package alligator
 
-// Limits for the node's own dialing (SPEC 9.2, 13.1, PLANUNG VM8, VM17; step 4f.4): waiting
+// Limits for the node's own dialing (SPEC 9.2, 12.1, PLANUNG VM8, VM17; step 4f.4): waiting
 // time per peer after a failed setup, concurrent attempts (limits.dials) and attempts per
 // target IP and minute (limits.dialsPerIp).
 //
@@ -24,7 +24,7 @@ const (
 	// BackoffMax is the longest waiting time, before the random part (VM8).
 	BackoffMax = 300 * time.Second
 	// BackoffJitter is the random part of each waiting time: ±20 %, uniformly distributed
-	// (13.1).
+	// (12.1).
 	BackoffJitter = 0.2
 	// DialsPerIPWindow is the window of limits.dialsPerIp.
 	DialsPerIPWindow = time.Minute
@@ -40,7 +40,7 @@ var ErrLimit = errors.New("alligator: limit")
 // BackoffError is the error backoff with the time left until the next attempt.
 type BackoffError struct {
 	RetryIn time.Duration
-	// Reason: why a relay did not connect at the last attempt (13.3), e.g. ErrRelayAbsent; nil
+	// Reason: why a relay did not connect at the last attempt (12.3), e.g. ErrRelayAbsent; nil
 	// if no relay was in the way.
 	Reason error
 }
@@ -171,7 +171,7 @@ func DialIPKey(addr []byte) (string, bool) {
 }
 
 // SweepDialLimits removes the counters per target IP that limit nothing any more, because their
-// last attempt is over a minute old (14.3). Whoever is limited now stays limited.
+// last attempt is over a minute old (13.3). Whoever is limited now stays limited.
 func SweepDialLimits(d *DialLimits) {
 	d.mu.Lock()
 	defer d.mu.Unlock()

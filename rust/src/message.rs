@@ -2,7 +2,7 @@
 //! (WebSocket, later WebTransport) is shaped like the byte streams of the other transports.
 //! Towards handshake and call layer every message gets its 2-byte length again, only inside
 //! the process, never on the wire. So handshake, backpressure, half-close and limits stay the
-//! same for every transport (PLANUNG WS.1). Like `relay_stream` (13.3).
+//! same for every transport (PLANUNG WS.1). Like `relay_stream` (12.3).
 
 use crate::transport::{BoxStream, MAX_NOISE_MESSAGE, TransportError};
 use std::future::Future;

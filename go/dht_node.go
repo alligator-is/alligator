@@ -53,7 +53,7 @@ type dhtNodeOptions struct {
 }
 
 // startNodeDHT starts the DHT of the node: bound are its TCP addresses (not WebSocket), they give
-// the port; ips those of all its listeners, there it listens too; reach its reachability (13.2),
+// the port; ips those of all its listeners, there it listens too; reach its reachability (12.2),
 // announce the addresses of its record. nil with "dht": false: then there is no UDP socket and
 // nothing is published.
 //

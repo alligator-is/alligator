@@ -105,7 +105,7 @@ func TestCallThroughTheRelay(t *testing.T) {
 	}
 }
 
-// First contact in profile pq over a relay (4.1, 13.3): the first connection only fetches the
+// First contact in profile pq over a relay (4.1, 12.3): the first connection only fetches the
 // static key. Its end must not overtake HELLO_R with the key (found in 4c.9: a hard close sent
 // CANCEL at once, and the relay dropped what it had not passed on yet).
 func TestKeyFetchThroughTheRelay(t *testing.T) {
@@ -256,7 +256,7 @@ func heldNode(t *testing.T, extra string, seed byte, code string) *RunningNode {
 	return n
 }
 
-// Hole punching (13.4, PLANUNG P1–P9): A and B know each other only over the relay; after
+// Hole punching (12.4, PLANUNG P1–P9): A and B know each other only over the relay; after
 // HolePunch A has a direct TCP connection to B and the relayed one closes.
 func TestHolePunchGivesADirectConnection(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
@@ -309,7 +309,7 @@ func TestHolePunchGivesADirectConnection(t *testing.T) {
 	case <-time.After(5 * time.Second):
 		t.Fatal("B did not dial after node.nat.sync")
 	}
-	// a call that runs over the relay meanwhile still gets its answer (13.4; finding of 4c.9)
+	// a call that runs over the relay meanwhile still gets its answer (12.4; finding of 4c.9)
 	slow := make(chan error, 1)
 	go func() { _, err := InvokeName(ctx, relayed, "slow", nil); slow <- err }()
 	time.Sleep(50 * time.Millisecond)

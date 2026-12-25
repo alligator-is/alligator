@@ -2255,7 +2255,7 @@ fn held_files(node_dir: &Path) -> Vec<String> {
     v
 }
 
-/// Accepting says why the relay in the invitation did not connect (SPEC 13.3): with a stopped
+/// Accepting says why the relay in the invitation did not connect (SPEC 12.3): with a stopped
 /// node the command dials itself, with a running one the node does.
 #[test]
 fn invite_accept_names_the_reason_of_the_relay() {

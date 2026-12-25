@@ -202,7 +202,7 @@ export function acceptProblem(e: unknown): { key: string, params?: Record<string
 	if (code === "429") return { key: "accept.tooMany" }
 	if (code === "404") return { key: "accept.notInviting" }
 	if (code === "503") {
-		// the last three: what the relay said (SPEC 13.3)
+		// the last three: what the relay said (SPEC 12.3)
 		const known: Record<string, string> = {
 			"node cannot dial": "accept.cannotDial", "relay lets no guests through": "accept.relayGuests",
 			"relay busy": "accept.relayBusy", "peer not at the relay": "accept.relayAbsent",

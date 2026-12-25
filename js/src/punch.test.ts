@@ -53,11 +53,11 @@ async function overRelay(t: T): Promise<{ a: Awaited<ReturnType<typeof node>>; r
 	return { a, relayed };
 }
 
-test("hole punching from TS: direct connection, the relayed one closes (13.4, X1–X6)", async (t) => {
+test("hole punching from TS: direct connection, the relayed one closes (12.4, X1–X6)", async (t) => {
 	const { a, relayed } = await overRelay(t);
 	assert.ok(isRelayed(relayed.sc.socket));
 	assert.equal(await invokeName(relayed, "echo", ["r"]), "r");
-	// a call that runs over the relay meanwhile still gets its answer (13.4; finding of 4c.9)
+	// a call that runs over the relay meanwhile still gets its answer (12.4; finding of 4c.9)
 	const slow = invokeName(relayed, "slow", []);
 	slow.catch(() => {});
 	const direct = await nodeHolePunch(a, relayed);
@@ -69,7 +69,7 @@ test("hole punching from TS: direct connection, the relayed one closes (13.4, X1
 	await relayed.done; // closed gracefully (P8)
 });
 
-test("a running node forgets the calls of node.nat.punch after a minute (14.3)", async (t) => {
+test("a running node forgets the calls of node.nat.punch after a minute (13.3)", async (t) => {
 	const started = t.mock.method(globalThis, "setInterval");
 	const { a, relayed } = await overRelay(t);
 	const caller = Buffer.from(a.peerId).toString("hex");

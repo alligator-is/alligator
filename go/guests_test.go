@@ -183,7 +183,7 @@ func TestGuestInOpenMode(t *testing.T) {
 	if _, err := relayTo(c, 32, 31); !errors.Is(err, ErrRelayBusy) {
 		t.Fatal(err)
 	}
-	// the node counts them where it also removes them (14.3)
+	// the node counts them where it also removes them (13.3)
 	r.guests.mu.Lock()
 	defer r.guests.mu.Unlock()
 	if len(r.guests.tries) != 1 {

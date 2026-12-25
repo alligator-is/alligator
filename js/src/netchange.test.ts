@@ -156,7 +156,7 @@ test("after a network change the node tries hole punching again at once, despite
 	const r = await node(t, 40, { relay: { serve: true } }, []);
 	const relayAddr = `/ip4/127.0.0.1/tcp/${r.addresses[0]!.split(":")[1]}/alg-relay/${r.peer}`;
 	const b = await node(t, 41, { relay: { use: [relayAddr] } }, ["node.relay.reserve", "node.relay.accept"]);
-	// a node with A's peer ID uses up B's node.nat.punch for A (3 per minute, 13.4) ...
+	// a node with A's peer ID uses up B's node.nat.punch for A (3 per minute, 12.4) ...
 	const c = await node(t, 42, { connect: { punch: false } }, ["node.relay.connect"]);
 	let viaRelay: RpcConn | undefined;
 	for (let i = 0; i < 100 && !viaRelay; i++) viaRelay = await nodeDial(c, b.peerId, [parseMultiaddr(relayAddr)]).catch(() => sleep(50).then(() => undefined));

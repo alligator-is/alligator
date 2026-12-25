@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Alligator v2</title>
-<meta name="claude:search" content="Zusammenfassung der Protokoll-Spezifikation Alligator v2, Entwurf 0.148: ein verschlüsseltes Peer-to-Peer-RPC-Protokoll mit Noise-Handshake, ML-KEM gegen Quantencomputer, CBOR-Frames, Biscuit-Berechtigungen und dem Verwaltungswerkzeug alligator-admin. Die Seite liest sich wie ein Fachartikel mit Ablaufdiagramm des Verbindungsaufbaus, Byte-Balken und kompakten Tabellen. Auch: Protokoll-Übersicht, Spec-Zusammenfassung, Whitepaper.">
+<meta name="claude:search" content="Zusammenfassung der Protokoll-Spezifikation Alligator v2, Entwurf 0.149: ein verschlüsseltes Peer-to-Peer-RPC-Protokoll mit Noise-Handshake, ML-KEM gegen Quantencomputer, CBOR-Frames, Biscuit-Berechtigungen und dem Verwaltungswerkzeug alligator-admin. Die Seite liest sich wie ein Fachartikel mit Ablaufdiagramm des Verbindungsaufbaus, Byte-Balken und kompakten Tabellen. Auch: Protokoll-Übersicht, Spec-Zusammenfassung, Whitepaper.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Spectral:wght@500;600&display=swap" rel="stylesheet">
@@ -85,7 +85,7 @@ footer{color:var(--mute);font-size:14px}
 
 <header class="band">
 <div class="wrap">
-<p class="meta">Protokoll-Spezifikation · Entwurf 0.148 · Stand 25. Dezember 2026 · Zusammenfassung von SPEC.md</p>
+<p class="meta">Protokoll-Spezifikation · Entwurf 0.149 · Stand 25. Dezember 2026 · Zusammenfassung von SPEC.md</p>
 <h1>Alligator v2</h1>
 <p class="lead">Ein verschlüsseltes Peer-to-Peer-RPC-Protokoll: Knoten bieten APIs an, und Berechtigungen legen fest, wer sie aufrufen darf. Es ist der Nachfolger von Alligator 1.x, wird nativ in Rust, Go und JS/TS umgesetzt und spart Traffic, wo es geht. Gegen Quantencomputer ist es standardmäßig hybrid geschützt, und Metadaten werden standardmäßig verschleiert.</p>
 
@@ -118,10 +118,10 @@ footer{color:var(--mute);font-size:14px}
 <text x="380" y="244" text-anchor="middle" font-size="12.5">Schlüssel = HKDF(h, k1 ‖ k2 ‖ ss-e ‖ ss-r ‖ ss-i)</text>
 
 <line x1="112" y1="282" x2="646" y2="282" stroke="currentColor" stroke-width="1.5" marker-end="url(#ar)"/>
-<text x="380" y="274" text-anchor="middle" font-size="13.5">CALL echo("hi") · 26 Byte</text>
+<text x="380" y="274" text-anchor="middle" font-size="12.5">CALL echo("hi") · 26 Byte</text>
 <line x1="648" y1="318" x2="114" y2="318" stroke="currentColor" stroke-width="1.5" marker-end="url(#ar)"/>
-<text x="380" y="310" text-anchor="middle" font-size="13.5">DONE "hi" · 24 Byte</text>
-<text x="380" y="360" text-anchor="middle" font-size="13.5" opacity=".7">Leerlauf · 0 Byte, kein Ping</text>
+<text x="380" y="310" text-anchor="middle" font-size="12.5">DONE "hi" · 24 Byte</text>
+<text x="380" y="360" text-anchor="middle" font-size="12.5" opacity=".7">Leerlauf · 0 Byte, kein Ping</text>
 <text x="30" y="132" font-size="12.5" opacity=".7" text-anchor="start">1 Round Trip</text>
 </g>
 </svg>
@@ -484,7 +484,7 @@ alligator token revoke &lt;datei&gt;</code></pre>
 <p style="font-size:15px">Bündelung bei 100 gleichzeitigen Aufrufen: TypeScript 1 Nachricht pro Richtung, Rust 1–2, Go 5–21. Im Profil <code>pq</code> prüfen 5 Testvektoren (<code>vectors/noise-ik-pq.json</code>) jede Sprache bytegleich, als Initiator und als Responder.</p>
 </div>
 <div>
-<h3>Was die Umsetzung gezeigt hat <span class="tag">in SPEC 0.11 bis 0.148</span></h3>
+<h3>Was die Umsetzung gezeigt hat <span class="tag">in SPEC 0.11 bis 0.149</span></h3>
 <ul style="font-size:15px">
 <li><b>Wertemodell</b> (5.4): JS kennt nur <code>number</code>. Deshalb wird 1.0 als Ganzzahl codiert, Frame-Felder gehen höchstens bis 2<sup>53</sup> − 1, und der Decoder lehnt jede nicht kanonische Form ab. Jede Sprache hat einen eigenen kleinen CBOR-Codec.</li>
 <li><b>HELLO</b>: Mit Padding sind es 498 statt 496 Byte, gemessen bestätigt.</li>
@@ -611,6 +611,7 @@ alligator token revoke &lt;datei&gt;</code></pre>
 <li><b>Zugriffe im Log, auf Wunsch</b> (0.147): Mit <code>log.access</code> schreibt ein Knoten auch auf, wer sich verbunden und wer welche Methode aufgerufen hat, nie den Inhalt. Standard ist aus, denn das sind mehr Daten über andere. Diese Einträge haben eigene Dateien und Grenzen, damit viele erlaubte Aufrufe die Meldungen über abgelehnte nicht verdrängen.</li>
 <li><b>Übersicht zum Datenschutz</b> (0.147): <code>alligator privacy report</code> liest <code>node.json</code>, ohne den Knoten zu starten, und sagt je Knoten, welche Daten über Personen er speichert, wo, wie lange und wer sie bekommt; in einem Projekt für alle Knoten. Sie ist die Grundlage für das Verzeichnis der Verarbeitungen (Art. 30 DSGVO, Art. 12 DSG). Zweck, Rechtsgrund und Verantwortliche kennt nur der Betreiber; dafür stehen Lücken darin. Schlüssel, Tokens, Peer-IDs und Namen kommen nie hinein. Auf der Leitung ändert sich nichts.</li>
 <li><b>Einladungen ohne Vergleichszahl</b> (0.148): Die sechs Ziffern, die beide Seiten vergleichen sollten, sind weg: Niemand tat es, und ein Knoten auf einem Server hat keinen Bildschirm dafür. Der Schutz hängt am Weg der Einladung, und das steht jetzt offen in der Spezifikation. Befehl und App sagen beim Erstellen, wie man sie weitergibt: als QR-Code vom Bildschirm oder über einen Messenger mit Ende-zu-Ende-Verschlüsselung. Auf der Leitung ändert sich nichts.</li>
+<li><b>Abschnitte ohne Lücke</b> (0.149): Der leere Abschnitt 12 ist weg. Verbindungsaufbau, NAT-Traversal und Lastverteilung sind jetzt 12, der Datenschutz ist 13. Ein Test findet jeden Verweis auf einen Abschnitt, den es nicht gibt. Am Protokoll ändert sich nichts.</li>
 </ul>
 </div>
 </div>
@@ -653,7 +654,7 @@ alligator token revoke &lt;datei&gt;</code></pre>
 </ul>
 </div></section>
 
-<footer class="band"><div class="wrap">Zusammenfassung von <code>alligator/spec/SPEC.md</code>, Entwurf 0.148. Verbindlich ist die Spezifikation selbst. Gemessen sind die Größen der Handshakes in beiden Profilen (<code>classic</code> 222 bzw. 498 Byte; <code>pq</code> 4720 bzw. 4994 Byte, erster Kontakt 9632 Byte, 5906 Byte im Unit-Test) und <code>echo("hi")</code> mit 26/24 bzw. 82/82 Byte, in allen 9 Sprachkombinationen, dazu 100 × „hi“ in einem Stream mit 6 Nachrichten und 709 Byte, ein Biscuit-Token mit 319–321 Byte und seine Textform mit 521 bzw. 8948 Zeichen; die übrigen Zahlen sind berechnet.</div></footer>
+<footer class="band"><div class="wrap">Zusammenfassung von <code>alligator/spec/SPEC.md</code>, Entwurf 0.149. Verbindlich ist die Spezifikation selbst. Gemessen sind die Größen der Handshakes in beiden Profilen (<code>classic</code> 222 bzw. 498 Byte; <code>pq</code> 4720 bzw. 4994 Byte, erster Kontakt 9632 Byte, 5906 Byte im Unit-Test) und <code>echo("hi")</code> mit 26/24 bzw. 82/82 Byte, in allen 9 Sprachkombinationen, dazu 100 × „hi“ in einem Stream mit 6 Nachrichten und 709 Byte, ein Biscuit-Token mit 319–321 Byte und seine Textform mit 521 bzw. 8948 Zeichen; die übrigen Zahlen sind berechnet.</div></footer>
 
 </body>
 </html>

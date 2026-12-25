@@ -66,7 +66,7 @@ pub(crate) struct NodeDhtOptions<'a> {
     pub path: &'a Path,
     /// The addresses of the own record.
     pub announce: Arc<dyn Fn() -> Vec<Vec<u8>> + Send + Sync>,
-    /// Reachability of the node (13.2).
+    /// Reachability of the node (12.2).
     pub reach: Arc<dyn Fn() -> &'static str + Send + Sync>,
     /// How contacts are checked; counts only with `"verify": true`.
     pub verify: DhtVerifyOptions,

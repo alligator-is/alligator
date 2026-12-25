@@ -122,7 +122,7 @@ fn trim(s: &mut TokenStore) {
 }
 
 /// All readable tokens in the store with their ref, without changing the order of
-/// use (access request, 14.4). Broken entries are skipped.
+/// use (access request, 13.4). Broken entries are skipped.
 pub fn store_entries(s: &TokenStore) -> Vec<(Vec<u8>, TokenBundle)> {
     let mut keys: Vec<_> = s.entries.iter().collect();
     keys.sort_by_key(|(_, (t, _))| *t);
@@ -146,7 +146,7 @@ pub fn store_entries(s: &TokenStore) -> Vec<(Vec<u8>, TokenBundle)> {
     out
 }
 
-/// Removes a token from the store (erasure, 14.4); `false` if it was missing.
+/// Removes a token from the store (erasure, 13.4); `false` if it was missing.
 pub fn store_remove(s: &mut TokenStore, r: &[u8]) -> bool {
     let key = hex(r);
     if !s.entries.contains_key(&key) {

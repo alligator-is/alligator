@@ -351,7 +351,7 @@ func DHTFailed(t *DHTTable, node DHTNode) *DHTNode {
 	return dhtMoveUp(t, b, &DHTTableContact{Node: *c.Moved, LastSeen: c.LastSeen})
 }
 
-// DHTRemove removes a node from the table (14.4). Returns the replacement that moved up,
+// DHTRemove removes a node from the table (13.4). Returns the replacement that moved up,
 // for a ping.
 func DHTRemove(t *DHTTable, id []byte) *DHTNode {
 	b := dhtBucketOf(t, id)

@@ -19,9 +19,8 @@ Componenti:
 | Metadati      | livelli di padding e traffico di copertura (sezione 5.3), ID oscurati nella discovery |
 | Schema        | CDDL (RFC 8610), vedi Appendice C; schemi degli argomenti dei metodi in `$describe` (7.2) |
 | Amministrazione | API di amministrazione, formato testuale dei token, file della chiave della root (sezione 11) |
-| Connessioni   | gestore delle connessioni, raggiungibilità, relay, hole punching, bilanciamento del carico (sezione 13) |
-| Protezione dei dati | impostazioni predefinite, periodi di conservazione, log pseudonimi, accesso e cancellazione (sezione 14) |
-| Workflow      | opzionale, ancora aperto: collegare funzioni in un grafo e offrirle come nuovo metodo (sezione 12) |
+| Connessioni   | gestore delle connessioni, raggiungibilità, relay, hole punching, bilanciamento del carico (sezione 12) |
+| Protezione dei dati | impostazioni predefinite, periodi di conservazione, log pseudonimi, accesso e cancellazione (sezione 13) |
 | Sicurezza     | modello di minaccia, limiti e protezione post-quantistica nella sezione 9 |
 
 Le parole chiave DEVE, DOVREBBE e PUÒ vanno intese come MUST, SHOULD e MAY nella RFC 2119.
@@ -175,7 +174,7 @@ La compatibilità con le chiavi e gli indirizzi di Alligator precedenti **non** 
     `/unix/<pfad>` (trasporto locale, 11.1), WebSocket
     `<ip4|ip6|dns|dns4|dns6>/tcp/<port>/ws` o `…/tcp/<port>/tls/ws`, ciascuno opzionalmente con
     `/http-path/<pfad>` (3.1, da 0.87), e gli indirizzi relay: ognuna di queste forme TCP o
-    WebSocket seguita da `/alg-relay/<peer-id>` (13.3, da 0.74; tramite WebSocket da 0.87).
+    WebSocket seguita da `/alg-relay/<peer-id>` (12.3, da 0.74; tramite WebSocket da 0.87).
     `dns4` e `dns6` risolvono rispettivamente solo IPv4 o IPv6. Le altre forme sono leggibili,
     ma vengono saltate quando si tenta la connessione. Un browser usa solo le forme WebSocket
     (3.1).
@@ -189,9 +188,9 @@ La compatibilità con le chiavi e gli indirizzi di Alligator precedenti **non** 
     seguito DEVE essere chiusa. Eccezione (dalla 0.108): se vince una via attraverso un
     relay, i tentativi diretti già avviati POSSONO proseguire fino alla loro scadenza
     dell'handshake. Se uno riesce, secondo 5.2 viene preferito e la connessione tramite il
-    relay viene dismessa (13.1). Il gestore delle connessioni ordina in anticipo gli indirizzi
+    relay viene dismessa (12.1). Il gestore delle connessioni ordina in anticipo gli indirizzi
     provenienti dalle sue fonti e dà alle vie dirette un vantaggio maggiore su quelle tramite
-    un relay (13.1).
+    un relay (12.1).
   - Per questo le implementazioni non hanno bisogno di una libreria Multiaddr. I codici
     provengono dalla tabella multicodec (`alg-relay` dall'area per uso privato); `unix`
     è compatibile con `go-multiaddr`. I vettori sono in `vectors/multiaddr.json`.
@@ -335,8 +334,8 @@ La compatibilità con le chiavi e gli indirizzi di Alligator precedenti **non** 
     `invite` il nodo non carica il file, che però resta dov'è.
   - **Creazione** (`admin.invites.create`, 11.1): il nodo verifica gli input, estrae
     il codice, crea il record di dati e restituisce il testo; in seguito il codice non
-    è più recuperabile. Indirizzi: con raggiungibilità `private` o `unknown` (13.2) prima i
-    relay con una prenotazione attiva (13.3), poi gli indirizzi del proprio record, poi gli
+    è più recuperabile. Indirizzi: con raggiungibilità `private` o `unknown` (12.2) prima i
+    relay con una prenotazione attiva (12.3), poi gli indirizzi del proprio record, poi gli
     indirizzi di ascolto vincolati (bind) esclusi `0.0.0.0` e `::` (dalla 0.107; altrimenti un
     nodo nella LAN o su 127.0.0.1 senza `announce` non ne ha nessuno), senza duplicati, tanti
     quanti ne stanno in 300 caratteri. `device` imposta anche `mutual`; con `net` o `device`
@@ -406,7 +405,7 @@ La compatibilità con le chiavi e gli indirizzi di Alligator precedenti **non** 
     aperte; in seguito il riscatto viene rimosso dal record di dati.
   - **Rinnovo** (da 0.86, PLANUNG EL17, IR1–IR6): `node.invite.renew [? token-ref]`
     (ID 66, kind 0) esiste solo su un nodo con `invite`; ogni peer ammesso può
-    chiamarlo senza un diritto proprio (come `node.nat.*`, 13.2). A cerca un riscatto del
+    chiamarlo senza un diritto proprio (come `node.nat.*`, 12.2). A cerca un riscatto del
     chiamante non ancora scaduto (con `token-ref` quello con questo token, altrimenti
     quello dovuto che termina per primo), e rinnova solo se resta al massimo un terzo di
     `valid-s`: `(until − jetzt) · 3 ≤ valid-s`. Altrimenti `ERROR 403` `no
@@ -465,7 +464,7 @@ La compatibilità con le chiavi e gli indirizzi di Alligator precedenti **non** 
 - **Chiave di rete** per la discovery oscurata: `k_net = BLAKE2s-256(key =
   "alligator/2 net", UTF-8(appKey))`. Protegge solo finché l'`appKey` è segreto.
 - La **discovery** ha quattro fonti. Il gestore delle connessioni le interroga
-  contemporaneamente (13.1); i numeri non sono un ordine di precedenza:
+  contemporaneamente (12.1); i numeri non sono un ordine di precedenza:
   1. la rubrica locale degli indirizzi (cache dei record di indirizzi),
   2. mDNS nella LAN (solo con `mdns`, disattivato per impostazione predefinita, 11.4; vettori `vectors/mdns.json`). Al posto del peer ID compare ovunque un
      **ID oscurato** che cambia ogni giorno:
@@ -495,13 +494,13 @@ La compatibilità con le chiavi e gli indirizzi di Alligator precedenti **non** 
        pertinente una risposta con lo stesso ID, QR, opcode 0, RCODE 0 e un SRV per uno
        dei tre nomi; gli indirizzi provengono da A/AAAA per il target SRV.
      - **Chiedere con parsimonia** (dalla 0.100): un nodo chiede solo se ha bisogno di una
-       connessione e non ne ha nessuna aperta (13.1), mai in anticipo e mai al livello di
+       connessione e non ne ha nessuna aperta (12.1), mai in anticipo e mai al livello di
        metadati 2. Se una ricerca resta senza risposta, per 10 min non chiede più di quel
-       peer; dopo un cambio di rete (13.1) chiede di nuovo subito.
+       peer; dopo un cambio di rete (12.1) chiede di nuovo subito.
      - Dopodiché chi cerca si connette agli indirizzi con il peer ID: Noise IK verifica la
        chiave, una risposta falsificata costa solo un tentativo. Il record di indirizzi
        lo richiede, se necessario, attraverso la connessione (`$lookup`).
-  3. pkarr (opzionale, **disattivato per impostazione predefinita**, 14.2; vettori
+  3. pkarr (opzionale, **disattivato per impostazione predefinita**, 13.2; vettori
      `vectors/pkarr.json`): in pkarr un peer si trova tramite la chiave pubblica Ed25519,
      codificata in z-base32, ricavata dal suo peer ID
      (52 caratteri, alfabeto `ybndrfg8ejkmcpqxot1uwisza345h769`, bit di riempimento a zero).
@@ -532,7 +531,7 @@ La compatibilità con le chiavi e gli indirizzi di Alligator precedenti **non** 
      - Resta visibile solo *che* e *quando* questa chiave pubblica e, per
        il relay, gli indirizzi IP di chi pubblica e di chi cerca. Al livello di metadati 2
        pkarr è disattivato.
-  4. metodo `$lookup` presso peer connessi, prima i relay (7.1, 13.1).
+  4. metodo `$lookup` presso peer connessi, prima i relay (7.1, 12.1).
 
 ## 3. Framing di trasporto
 
@@ -609,7 +608,7 @@ chiamano, i browser chiamano soltanto.
   l'IP (dalla 0.91).
   Tali connessioni contano nei limiti di 9.2 solo a partire dall'intestazione della richiesta,
   tutte le altre dall'accettazione TCP (dalla 0.89).
-  `node.nat.observed` risponde allora `null` (13.2).
+  `node.nat.observed` risponde allora `null` (12.2).
 - **TLS nel chiamare**: i client nativi verificano il certificato rispetto
   all'archivio dei certificati del sistema (valgono quindi anche le CA aziendali), nome da
   `dns*`, ALPN `http/1.1`; la verifica non si può disattivare (senza un vero certificato vale
@@ -638,7 +637,7 @@ chiamano, i browser chiamano soltanto.
     lo stato, senza ulteriore attesa; tutto conta nei 10 s dell'handshake.
   - Nessuna autenticazione presso il proxy. Vale per le connessioni del nodo (`node.dial`,
     relay) e del client di amministrazione del comando e dell'app (lì soltanto l'ambiente),
-    non per l'hole punching e la richiamata (13.2).
+    non per l'hole punching e la richiamata (12.2).
 - **Browser**: chiama soltanto `/ws` e `/tls/ws` (anche con `alg-relay`), da una pagina
   `https://` `/ws` soltanto verso il loopback, ed è solo initiator. Detiene soltanto la propria
   chiave di peer e i token, mai un file root, una chiave root o la relativa
@@ -868,8 +867,8 @@ e non richiede firme PQ per i peer.
   trasporto (keepalive TCP/QUIC, idle timeout). L'inattività produce 0 byte.
   Le connessioni DOVREBBERO essere chiuse dopo un idle timeout e instaurate di nuovo
   quando serve; prima di chiuderle viene inviato una volta `$goaway` (motivo 1, 6.6). Vengono mantenute
-  aperte solo le connessioni verso relay con una prenotazione (13.3) e verso peer permanenti
-  (13.1).
+  aperte solo le connessioni verso relay con una prenotazione (12.3) e verso peer permanenti
+  (12.1).
 - **Vitalità su tre livelli** (dalla 0.70; PLANUNG 66):
   1. Ogni trasporto DEVE riconoscere un lato remoto morto entro circa 60 s, a
      modo proprio e senza byte nel protocollo: TCP con keepalive su entrambi i lati (dopo
@@ -896,10 +895,10 @@ e non richiede firme PQ per i peer.
      aperte (6.5), altrimenti flussi silenziosi potrebbero bloccarlo. A `$ping` si risponde
      sempre, anche prima dell'ammissione (8.10) e senza verifica dei diritti; dopo il proprio
      `$goaway` con `ERROR 421` (6.6), e anche questo è un segno di vita. In inattività
-     restano 0 byte. Questo copre i relay (13.3; il keepalive lì arriva solo fino al relay) e
+     restano 0 byte. Questo copre i relay (12.3; il keepalive lì arriva solo fino al relay) e
      i programmi bloccati il cui computer risponde ancora ai keepalive. Un lettore in pausa,
      ma vivo, risponde al ping; la pausa resta quindi consentita. Un `node.conn.hold` aperto
-     (13.1) qui non conta: non provoca alcun `$ping`, affinché una connessione mantenuta resti
+     (12.1) qui non conta: non provoca alcun `$ping`, affinché una connessione mantenuta resti
      a 0 byte quando è inattiva (dalla 0.102).
 
 ### 5.1 Errori di connessione
@@ -926,7 +925,7 @@ contemporaneamente, o perché una via diretta riesce più tardi), una di esse vi
 dismesse.
 Entrambi i lati la determinano senza accordarsi, nell'ordine:
 
-1. Una connessione diretta ha la precedenza su una tramite un relay (13.3). Entrambi i lati
+1. Una connessione diretta ha la precedenza su una tramite un relay (12.3). Entrambi i lati
    sanno se la loro connessione passa per un relay.
 2. Altrimenti ha la precedenza la connessione il cui initiator ha il peer ID minore nel
    confronto byte per byte.
@@ -945,15 +944,15 @@ Entrambi i lati la determinano senza accordarsi, nell'ordine:
   arriva alcun `$goaway`, solo dopo 2 s senza chiamate aperte e senza traffico.
 - Il lato remoto può ancora chiamare sulla connessione soccombente prima di aver letto il
   `$goaway`. Questa chiamata riceve `ERROR 421`, il suo handler non è stato eseguito (6.4).
-  Può essere ripetuta sulla connessione preferita; `nodeCall` lo fa da sé (13.1).
+  Può essere ripetuta sulla connessione preferita; `nodeCall` lo fa da sé (12.1).
 - **Nota**: se un programma apre con la stessa chiave due connessioni verso lo stesso nodo
   (per es. l'app e il comando con la stessa identità), il nodo ne dismette una. Le nuove
   chiamate su di essa terminano con `421`; chi gestisce da sé le connessioni chiama allora
   attraverso l'altra.
 - Se in via eccezionale i due lati considerano preferite connessioni diverse (per es. due
   quasi contemporanee dello stesso initiator), ciascuno può dismettere l'altra. In tal caso
-  ne nasce una nuova la prossima volta che serve, per i peer permanenti subito (13.1).
-- Come si raggiunge un peer lo regola il gestore delle connessioni (13.1). Un pool senza di
+  ne nasce una nuova la prossima volta che serve, per i peer permanenti subito (12.1).
+- Come si raggiunge un peer lo regola il gestore delle connessioni (12.1). Un pool senza di
   esso riceve a tale scopo dall'applicazione una funzione di contatto, che instaura la
   connessione. Richieste contemporanee verso lo stesso peer DOVREBBERO instaurarla una volta
   sola.
@@ -1226,7 +1225,7 @@ ERROR [4,5,499]          ──────────▶
 | 429  | troppe chiamate aperte (sezione 6.5)      |
 | 499  | annullata dal chiamante                   |
 | 500  | errore nell'handler                       |
-| 503  | destinazione non raggiungibile (relay, sezione 13.3) |
+| 503  | destinazione non raggiungibile (relay, sezione 12.3) |
 | 504  | durata massima dell'handler superata o troppo a lungo senza crediti (4, 9.2) |
 | 502  | connessione persa – **solo locale**, non viene mai inviato (sezione 5.1) |
 
@@ -1292,9 +1291,9 @@ direzione:
 | 1 | inattività | idle timeout (5, 9.2) |
 | 2 | doppia | viene preferita un'altra connessione verso lo stesso peer (5.2) |
 | 3 | limite | è raggiunto un limite (9.2) |
-| 4 | diretta | una connessione diretta sostituisce quella tramite un relay (5.2, 13.1) |
+| 4 | diretta | una connessione diretta sostituisce quella tramite un relay (5.2, 12.1) |
 
-- Il motivo dice soltanto quanto presto conviene riconnettersi (13.1). Un motivo sconosciuto,
+- Il motivo dice soltanto quanto presto conviene riconnettersi (12.1). Un motivo sconosciuto,
   mancante o errato conta come 0.
 - **Dopo il proprio `$goaway`** un lato risponde a ogni nuovo `CALL` con `ERROR 421`, anche a
   `$ping`, e non avvia alcun handler. Lo verifica prima del limite per le chiamate aperte
@@ -1426,8 +1425,8 @@ all'avvio di un servizio, e una chiamata a un tale ID senza un metodo definito d
   ad es. per una CLI o per l'admin. Un nodo PUÒ fornire una map vuota.
 - **Prefissi del nodo** (0.64): i nomi che iniziano con `admin.` o `node.`
   appartengono al nodo stesso: `admin.` per l'amministrazione (11.1), `node.` per funzioni
-  del nodo che i peer autorizzati utilizzano (`node.load.*`, 13.5; `node.nat.*` e
-  `node.relay.*`, 13.2–13.4; `node.conn.hold`, 13.1, dalla 0.102, ID 82;
+  del nodo che i peer autorizzati utilizzano (`node.load.*`, 12.5; `node.nat.*` e
+  `node.relay.*`, 12.2–12.4; `node.conn.hold`, 12.1, dalla 0.102, ID 82;
   `node.invite.renew`, 2, dalla 0.86, ID 66;
   `node.devices.revoke`, `node.devices.lost` e `node.invite.gone`, 2, dalla 0.94,
   ID 75–77). I metodi propri di un'applicazione NON DEVONO iniziare così; le librerie li
@@ -1438,13 +1437,13 @@ all'avvio di un servizio, e una chiamata a un tale ID senza un metodo definito d
   `storage-1/node.load.get`, perché al nome nudo risponde sempre il gateway stesso (ad es.
   con il proprio carico). Se metodi applicativi omonimi di due nodi raggruppati fanno cose
   diverse, li ripropone anch'essi con un prefisso; se fanno la stessa cosa, sotto un unico
-  nome e distribuiti (13.5).
+  nome e distribuiti (12.5).
   **Un nome non è una prova di provenienza** (0.65): qualsiasi nodo può offrire un metodo
   `storage-1/node.load.get` o `image.render`. Chi risponde è accertato soltanto tramite il
   peer ID (Noise, 4); di quale nodo un chiamante si fidi lo regolano root e token
   (8, 8.10). Nel bilanciamento del carico il chiamante sceglie perciò solo tra i fornitori
   che ammette: una lista fissa oppure gruppi sotto `must` attestati da un token di un
-  proprio root (13.5, 0.95).
+  proprio root (12.5, 0.95).
 - Con `$present` un peer presenta ulteriori token durante una connessione in corso
   (sezione 8.7). I riferimenti valgono in aggiunta a quelli dello HELLO. Il nodo risponde
   solo dopo aver recuperato e verificato i token (risultato `null`). Se uno è valido, da
@@ -1461,8 +1460,8 @@ description = {? "desc": tstr, ? "usage": tstr,
                 ? "item": schema,     ; item del flusso di uscita (kind 2, 3)
                 ? "input": schema,    ; item del flusso di ingresso (kind 1, 3)
                 ? "result": schema,
-                ? "idempotent": bool, ; eseguirlo più volte non fa danni (13.1, 13.5)
-                ? "needs": needs,   ; must, should, important (13.5)
+                ? "idempotent": bool, ; eseguirlo più volte non fa danni (12.1, 12.5)
+                ? "needs": needs,   ; must, should, important (12.5)
                 ? "timeoutS": 0..86400} ; durata massima in s, 0 = mai (4)
 ```
 
@@ -1526,7 +1525,7 @@ medientyp = tstr   ; RFC 6838 in minuscole, il sottotipo può essere "*": "image
   e `result`; `args` DEVE essere una tupla. Messaggio come in 9.3 con la chiave come
   radice, ad es. `args.elems[1]: opt`.
 - Lo stesso schema viene controllato dal nodo prima dell'handler (sezione 9.3). Strumenti
-  come l'admin ne generano moduli e controllano i collegamenti nei workflow (sezione 12).
+  come l'admin ne generano moduli.
 
 ## 8. Permessi: token Biscuit
 
@@ -1674,7 +1673,7 @@ segnaposto della libreria (`biscuit-wasm` 0.7.0 si interrompe con un panic WASM 
 e data, A.5).
 
 I token NON DOVREBBERO contenere nomi reali, indirizzi e-mail o altri identificatori diretti di
-persone (14.4). I nomi di gruppi e di diritti descrivono ruoli, non persone.
+persone (13.4). I nomi di gruppi e di diritti descrivono ruoli, non persone.
 
 I facts dei blocchi di attenuazione **non** concedono diritti, perché le policy dell'Authorizer
 per impostazione predefinita si fidano solo del blocco authority e dell'Authorizer stesso.
@@ -1705,14 +1704,14 @@ comment   = "//" fino a fine riga        ; spazi bianchi: spazio, tab, CR, LF
 - Al massimo 10 000 facts. Un errore indica la riga; il nodo in tal caso non si avvia.
 - **Un nome, un significato** (0.95): un nome di gruppo significa la stessa cosa in tutta la rete:
   nel token l'appartenenza (8.3), qui i diritti del gruppo, nel fabbisogno di una
-  chiamata distribuita la selezione (13.5). Se un nodo ha `group_right("zone:ch", …)`,
+  chiamata distribuita la selezione (12.5). Se un nodo ha `group_right("zone:ch", …)`,
   ogni token con `group("zone:ch")` ottiene lì questi diritti. I gruppi che descrivono
   soltanto dove si trova un nodo o per che cosa conta (zone) non ricevono perciò qui
   alcun diritto; la loro appartenenza sta preferibilmente in un token proprio e ristretto
   (solo `holder`, `group`, scadenza), separato dai token con diritti. Una
   organizzazione come gruppo può al tempo stesso avere diritti.
 - I token di un root con ambito attestano solo i gruppi del suo ambito, sia per i
-  diritti qui (mai per `admin.*`) sia per la prova in 13.5 (8.12, dalla 0.96).
+  diritti qui (mai per `admin.*`) sia per la prova in 12.5 (8.12, dalla 0.96).
 
 ### 8.5 Policy dell'Authorizer (normative)
 
@@ -1789,7 +1788,7 @@ versione successiva.
   connessione; un token aggiunto con `admin.tokens.put` lo presenta sulle connessioni aperte
   con `$present` (11.1), dove rientra nella selezione (punto successivo). Così anche l'iniziatore
   può verificare i token del responder, ad es. i gruppi di un fornitore nel bilanciamento del
-  carico (13.5).
+  carico (12.5).
 - **Selezione per peer remoto** (dalla 0.97, PLANUNG EL26): un nodo comunica a un peer remoto
   P soltanto i propri token che possono valere presso P: prima quelli di un invito il cui
   nodo invitante, o uno dei dispositivi di quest'ultimo, è P (`held/<ref>.from`, 11.4,
@@ -1858,7 +1857,7 @@ versione successiva.
   (`until` superato: non memorizzata, ma fa avanzare la più alta `seq` nota), `root` (root
   non configurato), `invalid`.
 - `until` è la scadenza più tarda del token revocato (tempo Unix in secondi). Dopo di essa
-  il token è comunque non valido, e ogni nodo DOVREBBE eliminare la voce (14.3). Così
+  il token è comunque non valido, e ogni nodo DOVREBBE eliminare la voce (13.3). Così
   l'elenco non cresce per sempre. Il root DEVE impostare `until` almeno alla scadenza del
   token, altrimenti dopo l'eliminazione tornerebbe valido. Per un token senza
   scadenza imposta `until = 0`; tali voci non vengono mai eliminate. Gli strumenti DOVREBBERO
@@ -2086,9 +2085,9 @@ stesso root in modi diversi. Dalla 0.96 sono così unificati anche i root con am
   ambito fa ammettere il peer anche se non consente alcun metodo. La propria chiave
   non figura in `roots` e non ha mai un ambito.
 - **Efficacia immediata**: se un ambito cambia (API di amministrazione o riavvio),
-  l'Authorizer svuota la cache delle decisioni (8.5) e la cache dei gruppi (13.5);
+  l'Authorizer svuota la cache delle decisioni (8.5) e la cache dei gruppi (12.5);
   i token caricati restano caricati.
-- **Prova dei gruppi** (13.5): di ogni token contano solo i gruppi nell'ambito
+- **Prova dei gruppi** (12.5): di ogni token contano solo i gruppi nell'ambito
   del suo root, dopodiché `trustGroupsFrom` agisce come finora. I root di partner e di
   organizzazioni è preferibile registrarli con un ambito anziché con
   `trustGroupsFrom`.
@@ -2127,9 +2126,8 @@ La specifica deve proteggere dai seguenti attaccanti:
 | Attaccante con un computer quantistico | rompe X25519 ed Ed25519, attivamente o retroattivamente | profilo `pq`: riservatezza e autenticazione ibride (4.1), root ibridi (8.11) |
 | Osservatore di metadati | vede dimensioni, istanti, voci di discovery | livelli di metadati (5.3), ID oscurati (2), fallimento uniforme (4) |
 | Peer con diritti di amministratore attraverso la rete | vuole prendere il controllo di un nodo | elenco dei root e impostazioni per impostazione predefinita solo in locale (11.1); nessun accesso completo senza token (8.1) |
-| Abuso di `node.nat.dialback` | vuole far contattare computer altrui | solo l'IP del chiamante, 4 test al minuto, lo stesso indirizzo 1 volta (13.2) |
-| Utente di un relay | vuole consumare banda o leggere il traffico | diritto necessario, limiti; all'interno cifratura end-to-end (13.3) |
-| Chiamante di un workflow | vuole raggiungere attraverso il flow più di quanto gli sia consentito direttamente | token del flow solo con i diritti del flow, limitato ai nodi di destinazione; nessuna chiamata `admin.`, `$` o `flow.` dai flow (12.2, 12.3) |
+| Abuso di `node.nat.dialback` | vuole far contattare computer altrui | solo l'IP del chiamante, 4 test al minuto, lo stesso indirizzo 1 volta (12.2) |
+| Utente di un relay | vuole consumare banda o leggere il traffico | diritto necessario, limiti; all'interno cifratura end-to-end (12.3) |
 | Attaccante attivo nella rete | modifica, ripete o scarta pacchetti | chiavi autenticate, AEAD, blocco d'invio del responder (4) |
 | Estraneo senza `appKey` | raggiunge le porte | il messaggio 1 fallisce; limiti (9.2) |
 | Partecipante senza diritti | completa handshake, genera un numero arbitrario di peer ID | modalità chiusa (8.10), limiti (9.2) |
@@ -2141,7 +2139,7 @@ La specifica deve proteggere dai seguenti attaccanti:
 
 **Non obiettivi** (rischi residui):
 - **Chi parla con chi**: i livelli di metadati (5.3) nascondono contenuto, dimensione e, al
-  livello 2, anche l'attività, ma non gli indirizzi IP degli interlocutori. Un relay (13.3)
+  livello 2, anche l'attività, ma non gli indirizzi IP degli interlocutori. Un relay (12.3)
   nasconde gli indirizzi IP dell'uno all'altro, ma vede esso stesso chi è connesso con chi.
   Lo nasconde completamente soltanto una rete di anonimizzazione.
 - **Copie di token ristrette contro i computer quantistici**: vedi il rischio residuo in 8.11.
@@ -2165,7 +2163,7 @@ e possono essere configurati (nomi e intervalli ammessi in 11.4).
 | nuovi handshake per IP (escluso il trasporto locale, 11.1) | 10 al secondo | chiudere la nuova connessione |
 | Durata di un handshake (su WebSocket dall'accettazione TCP, upgrade compreso, 3.1) | 10 s | chiudere la connessione |
 | Tempo fino all'ammissione (8.10) | 10 s | chiudere la connessione |
-| Timeout di inattività | 5 min senza chiamate aperte, incluse le `NOTIFY` in ingresso con handler in esecuzione (6.5); un `node.conn.hold` aperto (13.1) conta come chiamata aperta (non al livello di metadati 2 per i peer configurati) | `$goaway` con motivo 1 (6.6), poi chiudere |
+| Timeout di inattività | 5 min senza chiamate aperte, incluse le `NOTIFY` in ingresso con handler in esecuzione (6.5); un `node.conn.hold` aperto (12.1) conta come chiamata aperta (non al livello di metadati 2 per i peer configurati) | `$goaway` con motivo 1 (6.6), poi chiudere |
 | chiamate in ingresso aperte per connessione | 64 | `ERROR 429` (6.5) |
 | byte in buffer per connessione (DEVE, 6.5) | 8 MB (item che l'applicazione non ha ancora prelevato; la dimensione può essere stimata) | non leggere più dal socket finché l'applicazione non ha elaborato dati (backpressure tramite il trasporto; nessun deadlock, perché il prelievo svuota il buffer; nota per le applicazioni in 6.5) |
 | Token per peer | 8 | ignorare gli ulteriori |
@@ -2179,7 +2177,7 @@ e possono essere configurati (nomi e intervalli ammessi in 11.4).
 | Cache delle chiavi ML-KEM statiche | 10 000 voci | rimuovere quelle usate meno di recente |
 | Recupero di chiavi statiche (4.1) per IP (escluso il trasporto locale) | 10 al minuto | chiudere la connessione senza risposta; voce `rejected` con `keyFetch` (9.3) |
 | Ricostruzione per chiavi statiche (4.1) | 2 per richiesta di connessione | errore di connessione |
-| tentativi di connessione contemporanei del gestore delle connessioni (13.1; anche con `"connect": false`; un tentativo tramite un relay conta come uno solo, contattare il relay a tal fine non occupa un altro posto) | 8 | attendere, nell'ordine in cui sono partiti |
+| tentativi di connessione contemporanei del gestore delle connessioni (12.1; anche con `"connect": false`; un tentativo tramite un relay conta come uno solo, contattare il relay a tal fine non occupa un altro posto) | 8 | attendere, nell'ordine in cui sono partiti |
 | `node.nat.dialback` per chiamante | 4 al minuto, lo stesso indirizzo 1 volta | `ERROR 429` |
 | `node.nat.dialback` contemporanei nel nodo | 4 | `ERROR 429` |
 | `node.load.watch` per connessione | 1 | `ERROR 429` |
@@ -2192,11 +2190,8 @@ e possono essere configurati (nomi e intervalli ammessi in 11.4).
 | Relay: connessioni inoltrate | 256 | `ERROR 429` |
 | Relay: velocità dei dati per connessione | 1 MB/s | non leggere più (backpressure) |
 | Relay: durata di una prenotazione | 1 h, poi rinnovare | terminare la chiamata con `DONE` |
-| Esecuzione di un workflow | 100 passi, 60 s, 16 sottochiamate parallele, 8 MB, 10 000 unità di costo CEL | `ERROR 500` (12.4) |
-| Workflow per flow host | 1000 | rifiutare `admin.flows.put` con `ERROR 429` |
-| esecuzioni di workflow contemporanee per host | 256 | `ERROR 429` |
 | Tentativi di connessione del gestore delle connessioni per IP di destinazione (IPv6 per /64, un nome DNS a sé; compresi i suggerimenti dell'applicazione; tramite un relay conta l'IP del relay, se a tal fine il gestore deve prima contattarlo) | 10 al minuto | saltare il tentativo |
-| `node.conn.hold` aperti (13.1) | 1 per connessione, 256 nel nodo | `ERROR 429` |
+| `node.conn.hold` aperti (12.1) | 1 per connessione, 256 nel nodo | `ERROR 429` |
 
 Sulla valutazione Datalog: per il limite dei fatti le librerie contano tutti i fatti della
 valutazione, anche quelli locali (8.4, fino a 10 000) e quelli della chiamata, ma li
@@ -2257,10 +2252,10 @@ connessione.
   metodo, gli errori di connessione (5.1), i token non validi, le connessioni respinte
   (9.2, 8.10). Il log stesso ha un rate limit (9.2). I peer ID vi compaiono in forma
   pseudonima; i periodi di conservazione e il troncamento degli indirizzi IP sono nella
-  sezione 14.3.
+  sezione 13.3.
   - **Voce** (DOVREBBE, `vectors/audit.json`): CBOR `audit-entry` (Appendice C), cioè
-    `[zeit-ms, art, peer, ip, detail]`. `peer` è lo pseudonimo (16 byte, 14.3) oppure
-    `null`, `ip` l'indirizzo nella notazione di 14.3 oppure `null` (sempre `null` per le
+    `[zeit-ms, art, peer, ip, detail]`. `peer` è lo pseudonimo (16 byte, 13.3) oppure
+    `null`, `ip` l'indirizzo nella notazione di 13.3 oppure `null` (sempre `null` per le
     connessioni sul trasporto locale, 11.1).
   - **Tipi**:
 
@@ -2277,7 +2272,7 @@ connessione.
     | `invite` | riscatto di un invito con `$invite` (2, dalla 0.83; scritto dalla 0.84) | motivo `ok`, `unknown`, `expired`, `used`, `declined`, `rate`, per un invito noto ` <id>`; mai il codice | sì | no |
     | `dropped` | prima voce dopo quelle scartate (rate limit) | numero come testo | no | no |
 
-  - **Parsimonia** (14): l'indirizzo IP compare solo negli eventi della connessione
+  - **Parsimonia** (13): l'indirizzo IP compare solo negli eventi della connessione
     (`conn`, `rejected`). Gli argomenti non finiscono mai nel log. Una normale fine della
     connessione, gli errori del socket e gli handshake falliti (senza peer ID, per lo più
     scanner; limitati da 9.2) non finiscono nel log. Una NOTIFY prima dell'ammissione
@@ -2298,7 +2293,7 @@ connessione.
 - **Segreti**: i seed, `dk` e le chiavi derivate vengono sovrascritti dopo l'uso, per
   quanto il linguaggio lo consenta.
 - **I log sono metadati**: un log con peer ID e metodi mostra chi ha fatto cosa e quando.
-  I log DEVONO essere cancellati al più tardi dopo 30 giorni (14.3); i contenuti degli
+  I log DEVONO essere cancellati al più tardi dopo 30 giorni (13.3); i contenuti degli
   argomenti non vanno nel log.
 
 ### 9.4 Emergenza: chiavi rubate
@@ -2311,7 +2306,7 @@ connessione.
   perdita non riguardi tutto.
 - **Dati personali**: verificare se sono coinvolti dati personali e, in tal caso,
   rispettare gli obblighi di notifica (GDPR 72 h, LPD svizzera il più rapidamente
-  possibile; sezione 14.5).
+  possibile; sezione 13.5).
 
 ### 9.5 Ora
 
@@ -2364,7 +2359,6 @@ un'opzione di transizione.
 | Metadati                  | dimensioni e peer ID visibili                 | padding predefinito, traffico di copertura selezionabile, ID oscurati |
 | Amministrazione           | app di amministrazione, identità e gruppi tramite replica | API di amministrazione uniforme, token firmabili offline |
 | Raggiungibilità           | non fa parte di Alligator 1.x                 | instaurazione automatica, relay, hole punching, bilanciamento del carico |
-| Workflow                  | no                                            | collegare funzioni in un grafo, offrirle come nuovo metodo |
 | Protezione dal sovraccarico | nessuna                                     | limiti per connessioni, chiamate, byte, token |
 
 ## 11. Amministrazione
@@ -2440,7 +2434,7 @@ La riga di comando raggiunge un nodo in esecuzione tramite l'API di amministrazi
   `$describe` descrive come multiaddr (ad es. `node.nat.observed`) come testo.
   `node methods --own` mostra solo i metodi senza `admin.` e `node.`. `node call` chiama i
   metodi di protocollo `$manifest`, `$lookup`, `$describe` e `$ping` tramite il loro ID fisso
-  (7.3). La tabella di `--candidates` ha colonne allineate e peer ID abbreviati (6 caratteri …
+  (7.1). La tabella di `--candidates` ha colonne allineate e peer ID abbreviati (6 caratteri …
   6 caratteri, come l'app). Le descrizioni dei metodi integrati (`desc` in `$describe`) non
   riportano numeri di PLANUNG.
 - **Chiamare come un nodo** (dalla 0.107): attraverso la rete (`--peer`),
@@ -2470,7 +2464,7 @@ La riga di comando raggiunge un nodo in esecuzione tramite l'API di amministrazi
   contano, fine con Ctrl+Z o Ctrl+D); un duplex mostra le risposte mentre invia. Dopo un
   flusso segue il risultato come ultima riga, a meno che sia `null` (sempre per un sink).
   `--in` vale solo per sink e duplex, `--out` solo per source e duplex. Con `--balance`
-  (13.5) vale lo stesso; un sink distribuito riceve il suo input in anticipo come lista,
+  (12.5) vale lo stesso; un sink distribuito riceve il suo input in anticipo come lista,
   perché può ricominciare altrove. Alla fine il comando chiude le sue connessioni in modo
   ordinato (6.6), così anche una notify viene inviata con certezza (dalla 0.69; prima
   attendeva a tal fine una risposta di `$describe`).
@@ -2530,7 +2524,7 @@ l'intero `node.json` che ne risulta (11.4).
 | `admin.tokens.put` | 0 | `[token-text, ? root-id]` (11.2) | `token-ref`; un token rifiutato dà `ERROR 400` con il motivo (`token rejected: <grund>`); con `root-id`, un token di un root di cui il nodo non si fida (dalla 0.84) |
 | `admin.tokens.remove` | 0 | `[token-ref]` | `null`; `ERROR 404` se sconosciuto; cancella anche `held/<token-ref>.root` e `.from` (dalla 0.86) |
 | `admin.revocations.put` | 0 | `[eintrag]` | `null` se nuova o già nota; altrimenti `ERROR 400` con il motivo (non valida, root sconosciuto, scaduta) |
-| `admin.privacy.export` / `.delete` | 0 | `[peer-id]` | `privacy-export` o `privacy-delete` (Appendice C); accesso o cancellazione (14.4); un peer ID non valido dà `ERROR 400` |
+| `admin.privacy.export` / `.delete` | 0 | `[peer-id]` | `privacy-export` o `privacy-delete` (Appendice C); accesso o cancellazione (13.4); un peer ID non valido dà `ERROR 400` |
 | `admin.invites.ls` | 0 | `[]` | `[* invite-info]` (Appendice C) ordinati per `id`, mai il codice; senza `invite` `[]` (2, dalla 0.83) |
 | `admin.invites.create` | 0 | `[invite-create]` (Appendice C) | `{"id", "text", "expires"}`; errori `ERROR 400` con percorso, ad es. `args[0].groups[1]: scope` per un gruppo al di fuori di `invite.groups`; senza `invite` `ERROR 400` (2, dalla 0.83) |
 | `admin.invites.remove` | 0 | `[id]` | `null`; cancella un invito aperto; `id` che non sia di 16 caratteri esadecimali minuscoli `ERROR 400`, sconosciuto `ERROR 404`, con token ancora validi di un riscatto `ERROR 400` (in tal caso revoca) |
@@ -2543,15 +2537,13 @@ l'intero `node.json` che ne risulta (11.4).
 | `admin.invites.devices` | 0 | `[]` | `[* invite-device-info]` (Appendice C): i dispositivi propri con root ID, perso sì/no e numero dei messaggi in attesa (2, dalla 0.94) |
 | `admin.config.get` | 0 | `[]` | `node-config` (Appendice C): i valori di `node.json` con tutti i valori predefiniti |
 | `admin.config.set` | 0 | `[{* tstr => any}]` | `null` |
-| `admin.flows.ls` / `.put` / `.remove` | 0 | `[]` / `[flow]` / `[name]` | workflow (sezione 12), solo sui flow host |
-| `admin.flows.runs` | 2 | `[name / null, live: bool]` | Item: esecuzioni con durata, risultato o errore e passo; solo sui flow host |
 
 - **Metodi di lettura**: `admin.status` riporta come `version` la versione del protocollo
   `"alligator/2"` (non quella della libreria), affinché tutte le implementazioni rispondano
   allo stesso modo. `admin.peers` fornisce ogni connessione, anche quella del chiamante
   stesso (`offene-aufrufe` almeno 1); `adresse` è `ip:port` con l'IP nella forma di 9.3,
   IPv6 tra parentesi quadre. `admin.status` indica in `groups` (0.95) i gruppi dei propri
-  token in `held/`, ordinati, validi come in 13.5 (prova), ma rispetto ai root **propri**;
+  token in `held/`, ordinati, validi come in 12.5 (prova), ma rispetto ai root **propri**;
   è solo un'indicazione per il gestore, perché se un chiamante li riconosce dipende dai
   suoi root. Senza authorizer la chiave manca.
 - **Risposte identiche**: a parità di stato tutte le implementazioni rispondono con gli
@@ -2594,7 +2586,7 @@ l'intero `node.json` che ne risulta (11.4).
   firmata offline da un root arriva nella rete.
 - **Impostazioni**: `admin.config.set` modifica solo `mode`, `listen`, `limits`,
   `metadata`, `adminRemote` e `trustGroupsFrom` (11.4); ogni altra chiave dà `ERROR 400`.
-  `trustGroupsFrom` ha effetto immediato e svuota la cache dei gruppi (13.5).
+  `trustGroupsFrom` ha effetto immediato e svuota la cache dei gruppi (12.5).
   `seed`, `appKey` e `profile` fanno parte dell'identità, `roots` e `access` hanno metodi
   propri. `limits` viene unito ai limiti precedenti. Il nuovo file è controllato secondo
   11.4; in presenza di un errore rimane invariato e la risposta è `ERROR 400` con tutti i
@@ -2728,24 +2720,24 @@ il controllo secondo questa sezione.
 | `profile` | no | `pq` | `pq` o `classic` |
 | `listen` | no | `[]` | testo multiaddr `/ip4/…`, `/ip6/…`, `/dns/…`, `/dns4/…` o `/dns6/…`, seguito da `/tcp/<port>`; dalla 0.87 poi facoltativamente `/ws` o `/tls/ws` e quindi facoltativamente `/http-path/<pfad>` (3.1). Una voce con `/tls/ws` (scritta anche come `/wss`) richiede `ws.tls` (altrimenti `conflict` su questa voce). `/ip4/0.0.0.0/…` ascolta solo su IPv4, `/ip6/::/…` solo su IPv6 (dalla 0.79, PLANUNG J1); per entrambe le famiglie due voci, volentieri con la stessa porta |
 | `announce` | no | `null` | indirizzi del proprio record (2): lista di testi multiaddr (sottoinsieme di 2), al massimo 16, nessuno doppio; `null` = quelli pubblici di `listen`. In `admin.config.get`, non in `.set` |
-| `mdns` | no | disattivato | mDNS nella LAN (2, dalla 0.100): `true` = `{"answer": true, "ask": true}`, `false` o assente = entrambi disattivati, oppure un oggetto con `answer` (rispondere alle richieste dell'ID oscurato) e `ask` (chiedere da sé quando serve una connessione; dopo una ricerca senza risposta, nessun'altra per lo stesso peer per 10 min, dopo un cambio di rete, 13.1, di nuovo subito); parti mancanti `false`. Errori `mdns` `type`, `mdns.<k>` `unknown`/`type`; `ask` con `metadata: 2` è un errore `conflict` su `mdns`. `admin.config.get` mostra sempre l'oggetto; non in `.set` |
-| `connect` | no | attivato | Gestore delle connessioni (13.1, dalla 0.100): `true` o assente = `{"pkarr": true, "lookup": true, "punch": true, "keep": []}`, `false` = il gestore non cerca nulla e contatta solo i suggerimenti dell'applicazione (dalla 0.102; tempi di attesa e limiti restano validi), oppure un oggetto con `pkarr` (consultare i relay sotto `pkarr`, mai al livello di metadati 2), `lookup` (`$lookup` presso al massimo tre peer connessi, prima i relay), `punch` (hole punching avviato da sé, dalla 0.108; ha effetto solo con `"nat": {"punch": true}`) e `keep` (peer permanenti, dalla 0.102: al massimo 16, ciascuno un peer ID in forma testuale o un ticket `alg1…`, nessun peer ID doppio, non il proprio); parti mancanti come con `true`. Errori come per `nat`; `keep` non è una lista o una voce non è testo `type`, non valido `format`, doppio `duplicate`, più di 16 `range`, il proprio peer ID all'avvio. `admin.config.get` mostra l'oggetto o `false`; non in `.set` |
-| `pkarr` | no | `[]` | Al massimo 8 URL di relay pkarr (`http://` o `https://`, poi un host; al massimo 256 caratteri, ASCII visibile senza `?` e `#`); vuoto = pkarr disattivato (2, 14.2). Con `metadata: 2` è un errore (`conflict`). In `admin.config.get`, non in `.set` |
+| `mdns` | no | disattivato | mDNS nella LAN (2, dalla 0.100): `true` = `{"answer": true, "ask": true}`, `false` o assente = entrambi disattivati, oppure un oggetto con `answer` (rispondere alle richieste dell'ID oscurato) e `ask` (chiedere da sé quando serve una connessione; dopo una ricerca senza risposta, nessun'altra per lo stesso peer per 10 min, dopo un cambio di rete, 12.1, di nuovo subito); parti mancanti `false`. Errori `mdns` `type`, `mdns.<k>` `unknown`/`type`; `ask` con `metadata: 2` è un errore `conflict` su `mdns`. `admin.config.get` mostra sempre l'oggetto; non in `.set` |
+| `connect` | no | attivato | Gestore delle connessioni (12.1, dalla 0.100): `true` o assente = `{"pkarr": true, "lookup": true, "punch": true, "keep": []}`, `false` = il gestore non cerca nulla e contatta solo i suggerimenti dell'applicazione (dalla 0.102; tempi di attesa e limiti restano validi), oppure un oggetto con `pkarr` (consultare i relay sotto `pkarr`, mai al livello di metadati 2), `lookup` (`$lookup` presso al massimo tre peer connessi, prima i relay), `punch` (hole punching avviato da sé, dalla 0.108; ha effetto solo con `"nat": {"punch": true}`) e `keep` (peer permanenti, dalla 0.102: al massimo 16, ciascuno un peer ID in forma testuale o un ticket `alg1…`, nessun peer ID doppio, non il proprio); parti mancanti come con `true`. Errori come per `nat`; `keep` non è una lista o una voce non è testo `type`, non valido `format`, doppio `duplicate`, più di 16 `range`, il proprio peer ID all'avvio. `admin.config.get` mostra l'oggetto o `false`; non in `.set` |
+| `pkarr` | no | `[]` | Al massimo 8 URL di relay pkarr (`http://` o `https://`, poi un host; al massimo 256 caratteri, ASCII visibile senza `?` e `#`); vuoto = pkarr disattivato (2, 13.2). Con `metadata: 2` è un errore (`conflict`). In `admin.config.get`, non in `.set` |
 | `roots` | no | `[]` | root ID in forma testuale (8.11) o oggetti `{"id", "scope"}` con ambito (8.12, dalla 0.96; la forma `{"id", "groups"}` della 0.82 è un errore `unknown`), nessun ID doppio, neppure nelle due forme; nel profilo `pq` nessuno di `classic`. Errori con percorso: `roots[i]` `type`; `roots[i].id` `missing`/`format`/`profile`/`duplicate`; `roots[i].scope` `type`; chiave sconosciuta `roots[i].x` o `roots[i].scope.x` `unknown`; `roots[i].scope.prefixes[j]` o `…groups[j]` `format`/`duplicate`, più di 32 `range` |
 | `mode` | no | `closed` | `closed` o `open` (8.10) |
 | `metadata` | no | `1` | livello di metadati 0–2 (5.3); bit 0–1 delle features nell'HELLO |
 | `access` | no | `null` | percorso di `access.datalog` (8.4); `null` = nessun diritto di gruppo locale |
 | `limits` | no | 9.2 | oggetto con i limiti riportati sotto |
 | `adminRemote` | no | `false` | `true` o `false`: `admin.roots.*` e `admin.config.set` anche attraverso la rete (11.1) |
-| `trustGroupsFrom` | no | `null` | Da quali root il nodo accetta per buoni i gruppi (13.5, dalla 0.95): `null` = da tutti i root di cui si fida; altrimenti una lista di root ID in forma testuale (8.11), nessuno doppio, regole di profilo come per `roots`; vuota = da nessuno. Errore `trustGroupsFrom` `type` o `trustGroupsFrom[i]` `format`/`duplicate`. Una voce che non figura in `roots` (nemmeno la chiave propria) è ammessa, ma non conta nulla; `node check` avverte di ciò e, in caso di più root, dell'assenza di `trustGroupsFrom`. In `admin.config.get` e `.set` |
+| `trustGroupsFrom` | no | `null` | Da quali root il nodo accetta per buoni i gruppi (12.5, dalla 0.95): `null` = da tutti i root di cui si fida; altrimenti una lista di root ID in forma testuale (8.11), nessuno doppio, regole di profilo come per `roots`; vuota = da nessuno. Errore `trustGroupsFrom` `type` o `trustGroupsFrom[i]` `format`/`duplicate`. Una voce che non figura in `roots` (nemmeno la chiave propria) è ammessa, ma non conta nulla; `node check` avverte di ciò e, in caso di più root, dell'assenza di `trustGroupsFrom`. In `admin.config.get` e `.set` |
 | `local` | no | `null` | trasporto locale (11.1): `null` = indirizzo predefinito, percorso (relativo a `node.json`; su Windows con `\\.\pipe\` all'inizio) o `false` = disattivato |
-| `load` | no | `false` | `true` o `false`: offrire `node.load.get` e `node.load.watch` (13.5, 14.2). In `admin.config.get`, non in `.set` |
-| `nat` | no | `true` | Assistenza NAT e hole punching (13.2, 13.4): `true` (tutto), `false` (nulla) o singolarmente `{"observe", "dialback", "punch"}` ciascuno con `true`/`false`, voci mancanti `true` (dalla 0.78, PLANUNG Y1–Y5). `observe` offre `node.nat.observed`, `dialback` `node.nat.dialback`, `punch` `node.nat.punch` e `node.nat.sync` e consente l'hole punching. Nella configurazione controllata sempre come oggetto. In `admin.config.get`, non in `.set` |
-| `portMapping` | no | `false` | `true` o `false`: chiedere al router tramite UPnP-IGD l'inoltro della propria porta (13.2), solo per gli indirizzi IPv4 di `listen`. In `admin.config.get`, non in `.set` |
-| `relay` | no | `{"serve": false, "use": []}` | oggetto; `serve`: offrire `node.relay.*` ai peer che ne hanno il diritto; `use`: al massimo 4 indirizzi di relay `…/tcp/<port>/alg-relay/<peer-id>`, nessuno doppio, presso i quali il nodo mantiene una prenotazione (13.3; anche su WebSocket, 2). In `admin.config.get`, non in `.set` |
+| `load` | no | `false` | `true` o `false`: offrire `node.load.get` e `node.load.watch` (12.5, 13.2). In `admin.config.get`, non in `.set` |
+| `nat` | no | `true` | Assistenza NAT e hole punching (12.2, 12.4): `true` (tutto), `false` (nulla) o singolarmente `{"observe", "dialback", "punch"}` ciascuno con `true`/`false`, voci mancanti `true` (dalla 0.78, PLANUNG Y1–Y5). `observe` offre `node.nat.observed`, `dialback` `node.nat.dialback`, `punch` `node.nat.punch` e `node.nat.sync` e consente l'hole punching. Nella configurazione controllata sempre come oggetto. In `admin.config.get`, non in `.set` |
+| `portMapping` | no | `false` | `true` o `false`: chiedere al router tramite UPnP-IGD l'inoltro della propria porta (12.2), solo per gli indirizzi IPv4 di `listen`. In `admin.config.get`, non in `.set` |
+| `relay` | no | `{"serve": false, "use": []}` | oggetto; `serve`: offrire `node.relay.*` ai peer che ne hanno il diritto; `use`: al massimo 4 indirizzi di relay `…/tcp/<port>/alg-relay/<peer-id>`, nessuno doppio, presso i quali il nodo mantiene una prenotazione (12.3; anche su WebSocket, 2). In `admin.config.get`, non in `.set` |
 | `ws` | no | `{"origins": [], "trustedProxies": [], "tls": null}` | oggetto (3.1, dalla 0.87); le voci mancanti ricevono il valore predefinito. `origins`: al massimo 64 origin `http://` o `https://` con host e porta facoltativa, senza percorso, nessuna doppia, oppure esattamente `["*"]`; vuoto = nessun browser. `trustedProxies`: al massimo 16 indirizzi IP o prefissi (`a.b.c.d/n`, `ip6/n`), nessuno doppio. `tls`: `null` o `{"cert": pfad, "key": pfad}` con file PEM, entrambi non vuoti. Dalla 0.88 con maggiore precisione: host come in 2 (nome DNS, IPv4 o `[IPv6]`), porta 1–65535 senza zero iniziale, lunghezza del prefisso 0–32 o 0–128 senza zero iniziale; le voci restano come sono scritte, e «doppio» significa stesso testo (il nodo confronta anche `Origin` come testo, 3.1). In `admin.config.get`, non in `.set` |
 | `proxy` | no | `null` | proxy HTTP per le connessioni in uscita (3.1, dalla 0.87): `null` = dalle variabili d'ambiente `HTTPS_PROXY`/`HTTP_PROXY` con `NO_PROXY`, `false` = nessuno, oppure `http://host:port` (ASCII visibile, al massimo 256 caratteri; host e porta come per `ws.origins`, dalla 0.88 espressamente senza utente e senza percorso). In `admin.config.get`, non in `.set` |
-| `hw` | no | `null` | dotazione per `node.load.*` nella forma `hw` di 13.5 (punti potenza di due per 25); non è un oggetto: `type`, chiave sconosciuta al suo interno: `unknown` con percorso come `hw.cpu.smt`, ogni altro errore `format` su `hw`. In `admin.config.get`, non in `.set` |
+| `hw` | no | `null` | dotazione per `node.load.*` nella forma `hw` di 12.5 (punti potenza di due per 25); non è un oggetto: `type`, chiave sconosciuta al suo interno: `unknown` con percorso come `hw.cpu.smt`, ogni altro errore `format` su `hw`. In `admin.config.get`, non in `.set` |
 | `invite` | no | `null` | inviti (2, dalla 0.83): `null` = disattivati, altrimenti `{"groups": [1*16 name], "confirm": false}`: i gruppi che gli inviti possono assegnare (ambito del root degli inviti) e se ogni riscatto deve essere confermato. Errori come per i root con ambito, con i percorsi `invite.groups` e `invite.groups[i]`; `confirm` non booleano `type`; altra chiave `unknown`; non è un oggetto `type` su `invite`. In `admin.config.get`, non in `.set` |
 
 | Limite | Predefinito | Intervallo | | Limite | Predefinito | Intervallo |
@@ -2758,8 +2750,8 @@ il controllo secondo questa sezione.
 | `idleTimeoutS` | 300 | 0–86 400 (0 = mai) | | `datalogIterations` | 100 | 1–10 000 |
 | `inboundCalls` | 64 | 1–4096 | | `datalogTimeMs` | 5 | 1–1000 |
 | `admissionS` | 10 | 1–60 (scadenza fino all'ammissione, 8.10) | | `handlerTimeoutS` | 300 | 0–86 400 (0 = mai; durata massima, 4) |
-| `dials` | 8 | 1–256 (tentativi di connessione contemporanei, 13.1; dalla 0.101) | | `dialsPerIp` | 10 | 1–1000 (tentativi al minuto per IP di destinazione; dalla 0.101) |
-| `keyFetchesPerIp` | 10 | 1–10 000 (recuperi di chiavi statiche al minuto per IP, 4.1; dalla 0.101) | | `holds` | 256 | 0–65 536 (`node.conn.hold` aperti nel nodo, 13.1; 0 = nessuno; dalla 0.102) |
+| `dials` | 8 | 1–256 (tentativi di connessione contemporanei, 12.1; dalla 0.101) | | `dialsPerIp` | 10 | 1–1000 (tentativi al minuto per IP di destinazione; dalla 0.101) |
+| `keyFetchesPerIp` | 10 | 1–10 000 (recuperi di chiavi statiche al minuto per IP, 4.1; dalla 0.101) | | `holds` | 256 | 0–65 536 (`node.conn.hold` aperti nel nodo, 12.1; 0 = nessuno; dalla 0.102) |
 
 - **Rigoroso**: le chiavi sconosciute, anche in `limits`, sono errori; così emergono gli
   errori di battitura. I valori mancanti ricevono il valore predefinito.
@@ -2809,7 +2801,7 @@ il controllo secondo questa sezione.
   quelle scadute; prima di ogni interrogazione cancella di nuovo quelle scadute.
 - **Log di audit** (DOVREBBE, 9.3): sottocartella `audit/` accanto a `node.json`. Per ogni
   giorno (UTC) un file `JJJJ-MM-TT` con le voci come sequenza CBOR (`audit-entry` una di
-  seguito all'altra), in accodamento. Le log-key (14.3) si trovano in `audit/keys` come
+  seguito all'altra), in accodamento. Le log-key (13.3) si trovano in `audit/keys` come
   CBOR `[* [beginn-ms: uint, key: bstr .size 32]]`. Per accorciarlo, un file viene
   riscritto tramite un file temporaneo e una ridenominazione. Durante la pulizia il nodo
   legge ogni file giornaliero fino alla prima voce danneggiata e lo riscrive senza il resto
@@ -2906,105 +2898,12 @@ root a sé, non il root di una rete.
   (`node`, `go`) terminano con essi, anche dopo un crash (Windows: job object con
   `KILL_ON_JOB_CLOSE`; Linux e macOS seguiranno).
 
-## 12. Workflow (facoltativi, non ancora decisi)
-
-> **Stato:** questa sezione è una bozza. Se un sistema di flow abbia senso è ancora una
-> questione aperta. I workflow si appoggiano soltanto sul protocollo e non cambiano nulla nel
-> formato wire; un'implementazione di Alligator v2 non DEVE necessariamente offrirli. Se viene
-> realizzato un sistema di flow, vale questa sezione.
-
-Un **workflow** («flow») collega metodi che esistono già nella rete in un nuovo metodo. Per i
-suoi chiamanti è un metodo ordinario. Un nodo con un motore di flow, il **flow host**, lo
-esegue chiamando esso stesso i metodi di altri nodi. Per questo il protocollo wire rimane
-invariato.
-
-```
-Chiamante ──CALL flow.bestellung──▶ Flow host ──CALL lager.reservieren──▶ Nodo A
-                                        │     ──CALL preis.berechnen───▶ Nodo B
-          ◀──────DONE (risultato)───────┘
-```
-
-### 12.1 Documento del flow
-
-```
-flow = {"name": tstr,                    ; il metodo si chiama poi flow.<name>
-        "kind": 0..3,
-        ? "desc": tstr,
-        "args": schema, "result": schema, ; come in 7.2
-        ? "item": schema, ? "input": schema,
-        "steps": {+ step-id => step},
-        "result-expr": cel,               ; risultato del flow
-        ? "layout": any}                  ; posizioni nell'editor, non fa parte dell'hash
-step = {"call": [[+ peer-id], methode: tstr],
-        "args": cel,                       ; deve produrre un array
-        ? "if": cel,                       ; eseguire il passo solo se vero
-        ? "each": cel,                     ; per ogni elemento di una lista o del flusso di ingresso
-        ? "out": bool,                     ; i risultati diventano item del flusso di uscita
-        ? "timeout-ms": uint, ? "retry": 0..5,
-        ? "fallback": cel}                 ; valore sostitutivo se il passo fallisce
-step-id = tstr                             ; lettere, cifre, _
-cel     = tstr                             ; espressione in CEL
-```
-
-- Il flow è codificato in modo deterministico (5.4); `flow-hash =
-  BLAKE2s-256(Bytes ohne "layout")[0..16]` è la sua versione.
-- Le **espressioni** sono scritte in **CEL** (Common Expression Language). CEL non è
-  Turing-completo, viene eseguito in isolamento e ha un limite di costo. Sono disponibili:
-  `args` (argomenti del flow), `steps.<id>.result`, `steps.<id>.items` (item di un flusso
-  di uscita, come lista), `item` (all'interno di `each`), `input` (flusso di ingresso, solo
-  in `each`) e `caller` (peer ID del chiamante come byte).
-- **Ordine**: un passo dipende da tutti i passi che le sue espressioni usano tramite
-  `steps.<id>`. I cicli sono un errore. I passi indipendenti vengono eseguiti in parallelo.
-- **Destinazione**: i peer ID in `call` vengono provati nell'ordine. Si passa al successivo
-  se la connessione fallisce o la chiamata termina con 404, 429, 500 o 502.
-- Un flow con kind 2 ha al massimo un passo con `"out": true`.
-
-### 12.2 Messa a disposizione
-
-- L'amministratore invia il flow al flow host con `admin.flows.put`. L'host DEVE verificarlo
-  prima di salvarlo: schema, cicli, compilabilità delle espressioni CEL, limiti (12.4).
-- L'host lo offre poi come metodo `flow.<name>`. Il metodo riceve un nuovo ID (aggiunto in
-  coda, 7), il manifest un nuovo hash, `$describe` gli schemi del flow. Se un flow viene
-  sostituito, conserva il suo ID.
-- Un flow NON DEVE chiamare metodi `$`, metodi `admin.` né metodi `flow.`. Questo impedisce
-  cicli attraverso più host e l'abuso di un flow per l'amministrazione. I flow annidati sono
-  previsti per una versione successiva.
-
-### 12.3 Diritti
-
-- **Chiamare il flow** richiede un diritto ordinario presso l'host, ad es.
-  `right("flow.bestellung")`.
-- **Il flow** chiama i metodi con l'identità dell'host. Per questo l'host ha bisogno di un
-  token con esattamente questi diritti (**flow token**). L'amministratore li ricava dal flow
-  al momento della messa a disposizione e fa emettere il token dal root, con `right(...)` per
-  ogni metodo chiamato e una restrizione ai nodi di destinazione:
-  `check if node($n), {hex:…, hex:…}.contains($n);`.
-- Chi può chiamare il flow attiva così i metodi che stanno dietro, ma solo nel modo
-  stabilito dal flow (come una stored procedure). Gli strumenti DEVONO mostrare, al momento
-  della messa a disposizione, quali diritti un flow trasmette in questo modo.
-- Proseguire le chiamate a nome del chiamante originario sarebbe possibile solo con blocchi
-  di terze parti (Datalog v3.2). Questi non sono consentiti nella v2.0 (8.2). L'host DEVE
-  invece registrare ogni esecuzione, insieme al chiamante, nel log di audit.
-
-### 12.4 Esecuzione e limiti
-
-- Se un passo fallisce e non ha un `fallback`, il flow termina con `ERROR`: codice del passo
-  in caso di 4xx, altrimenti 500; il messaggio indica lo `step-id`.
-- Se il chiamante annulla (499), l'host DEVE annullare con 499 tutte le sotto-chiamate in
-  corso.
-- Limiti per esecuzione (raccomandazioni, sezione 9.2): 100 passi, 60 s di durata,
-  16 sotto-chiamate contemporanee, 8 MB di dati intermedi, 10 000 unità di costo per ogni
-  espressione CEL. Se uno di essi viene superato, l'esecuzione termina con `ERROR 500`.
-- Un'esecuzione vive solo quanto la chiamata. Workflow di lunga durata con stato salvato,
-  attivazioni pianificate a orario e codice proprio nei passi sono previsti per versioni
-  successive.
-
-## 13. Instaurazione della connessione, NAT traversal e bilanciamento del carico
+## 12. Instaurazione della connessione, NAT traversal e bilanciamento del carico
 
 Questi elementi si appoggiano sul protocollo: chiamate, flussi, token e record di indirizzo.
 Non richiedono nuovi tipi di frame.
 
-### 13.1 Gestore delle connessioni
+### 12.1 Gestore delle connessioni
 
 Ogni implementazione DOVREBBE offrire un gestore delle connessioni. L'applicazione indica
 soltanto un peer ID; il gestore trova gli indirizzi, instaura la connessione, la mantiene e la
@@ -3059,7 +2958,7 @@ accettate, si trovano in un pool per ogni peer ID; quale di esse sia preferita l
   tramite un relay inizia al più presto 500 ms dopo il primo diretto. Vince il primo handshake
   completo.
 - **Condividere la connessione al relay**: per una via attraverso un relay il gestore usa una
-  connessione aperta verso questo relay, anche quella della prenotazione (13.3). Se deve aprirne
+  connessione aperta verso questo relay, anche quella della prenotazione (12.3). Se deve aprirne
   una apposta, la chiude in modo ordinato (`$goaway`, motivo 0) non appena termina l'ultima
   connessione interna che vi passa.
 - **Primo messaggio**: su ogni connessione avviata da sé, il nodo chiama `$manifest` subito dopo
@@ -3074,7 +2973,7 @@ accettate, si trovano in un pool per ogni peer ID; quale di esse sia preferita l
   | `connecting` | nessuna connessione utilizzabile, è in corso un'instaurazione |
   | `direct` | la connessione preferita è diretta |
   | `relayed` | la connessione preferita passa per un relay |
-  | `punching` | come `relayed`, ed è in corso l'hole punching (13.4) |
+  | `punching` | come `relayed`, ed è in corso l'hole punching (12.4) |
   | `backoff` | l'ultima instaurazione è fallita, è in corso il tempo di attesa |
   | `closing` | l'ultima connessione rimasta viene dismessa (6.6), non ce n'è un'altra |
 - **Riconnessione**: il tempo di attesa tra i tentativi verso lo stesso peer cresce in modo
@@ -3098,7 +2997,7 @@ accettate, si trovano in un pool per ogni peer ID; quale di esse sia preferita l
   dopo un `$goaway` per un altro motivo subito. Un `$goaway` dovuto a un limite (motivo 3)
   conta come un'instaurazione fallita; dopo di essa il gestore la ristabilisce non
   appena è trascorso il tempo di attesa. Nessuno deve chiederlo. I relay di `relay.use` sono
-  mantenuti dal nodo finché vi detiene una prenotazione (13.3); la connessione della
+  mantenuti dal nodo finché vi detiene una prenotazione (12.3); la connessione della
   prenotazione viene dal gestore, e se viene meno (`$goaway`, ad es. come connessione doppia
   secondo 5.2), il nodo prenota subito di nuovo tramite quella preferita. Tutte le altre
   connessioni nascono su richiesta e si chiudono dopo il timeout di inattività (9.2).
@@ -3117,7 +3016,7 @@ accettate, si trovano in un pool per ogni peer ID; quale di esse sia preferita l
   dell'handshake; se uno riesce, viene preferito, e la connessione tramite il relay termina con
   `$goaway` (motivo 4). Se la connessione preferita verso un peer passa per un relay, se il nodo
   ne è l'iniziatore e se il lato remoto offre `node.nat.punch`, il gestore avvia da sé l'hole
-  punching (13.4), purché valgano `"nat": {"punch": true}` e `"connect": {"punch": true}`. Lo
+  punching (12.4), purché valgano `"nat": {"punch": true}` e `"connect": {"punch": true}`. Lo
   avvia solo l'iniziatore, affinché non lo facciano entrambi contemporaneamente. Se fallisce (3
   tentativi), il nodo attende per questo peer 30 min, dopo ogni ulteriore insuccesso il doppio,
   fino al massimo a 24 h, senza casualità. Un peer permanente che resta connesso tramite il
@@ -3128,13 +3027,13 @@ accettate, si trovano in un pool per ogni peer ID; quale di esse sia preferita l
 - **Disattivare** (dalla 0.102): con `"connect": false` il gestore non cerca indirizzi: usa
   una connessione esistente o contatta solo i suggerimenti dell'applicazione. In tal caso non ci
   sono peer permanenti, e il gestore non avvia da sé l'hole punching. Tempi di attesa, limiti,
-  `$goaway` e le prenotazioni presso i relay (13.3) restano validi.
+  `$goaway` e le prenotazioni presso i relay (12.3) restano validi.
 - **Cambio di rete** (dalla 0.109): ogni 30 s il nodo legge gli indirizzi delle proprie
   interfacce, senza traffico di rete. Un cambio è un insieme diverso di indirizzi (l'ordine non
   conta) che vale ancora alla lettura successiva, oppure la perdita di tutte le connessioni
   dirette attraverso la rete entro 5 s (almeno due, senza `$goaway`). Allora: un nuovo record
   proprio con `seq` più alto, anche a indirizzi invariati; verificare subito di nuovo la
-  raggiungibilità (13.2, fino ad allora `unknown`); ripubblicare pkarr; le prenotazioni in
+  raggiungibilità (12.2, fino ad allora `unknown`); ripubblicare pkarr; le prenotazioni in
   attesa presso i relay subito, con il tempo di attesa più breve; azzerare tutti i tempi di
   attesa (anche quelli dell'hole punching e della ricerca mDNS); instaurare subito di nuovo i
   peer permanenti, anche accanto a una connessione aperta. Le risposte mDNS indicano comunque gli
@@ -3145,7 +3044,7 @@ accettate, si trovano in un pool per ogni peer ID; quale di esse sia preferita l
   30 min senza cambi di nuovo 60 s.
 - Limiti nella sezione 9.2 (tentativi contemporanei, tentativi per IP di destinazione).
 
-### 13.2 Verifica della raggiungibilità
+### 12.2 Verifica della raggiungibilità
 
 Un nodo DOVREBBE sapere se gli altri possono raggiungerlo direttamente, e pubblicare
 soltanto indirizzi che funzionano.
@@ -3162,7 +3061,7 @@ soltanto indirizzi che funzionano.
    mapping vale solo per IPv4 (dalla 0.79, PLANUNG J4): per IPv6 il nodo non chiede al
    router alcuna apertura (nessun pinhole PCP, nessun `AddPinhole` UPnP-IGD), perché essa
    apre la porta all'intera Internet e l'hole punching dietro un firewall IPv6 di norma
-   riesce (13.4); chi ha bisogno che un nodo sia permanentemente raggiungibile apre la porta
+   riesce (12.4); chi ha bisogno che un nodo sia permanentemente raggiungibile apre la porta
    a mano nel router.
 2. **`node.nat.observed`** (ID 59, kind 0, `[]` → `multiaddr / null`): restituisce
    l'indirizzo da cui proviene la connessione del chiamante, così come lo vede il nodo:
@@ -3189,7 +3088,7 @@ soltanto indirizzi che funzionano.
    - Gli **helper** sono peer connessi il cui manifest contiene `node.nat.dialback`, uno
      per peer ID. Il nodo esegue la verifica non appena ci sono per la prima volta 3 helper,
      poi ogni 30 min, e dopo il risultato `unknown` già dopo 5 min, dopo un cambio di rete
-     (13.1) subito. Senza connessioni non interroga nessuno (0 byte).
+     (12.1) subito. Senza connessioni non interroga nessuno (0 byte).
    - **Candidati** (al massimo 8): gli indirizzi TCP pubblici del proprio record e ogni IP
      pubblico ottenuto da `node.nat.observed` con ogni propria porta TCP della stessa
      famiglia su cui il nodo è in ascolto (la porta osservata appartiene alla connessione in
@@ -3215,10 +3114,10 @@ Un nodo li offre finché `"nat"` in `node.json` non li disattiva (11.4: del tutt
 (`404`). Gli interruttori regolano soltanto ciò che il nodo offre e fa esso stesso;
 chiedere ad altri il proprio indirizzo gli è sempre consentito. Fino alla 0.70 si chiamavano
 `nat.*` e `relay.*`; dalla 0.64 però appartengono al nodo solo i nomi con `admin.`
-e `node.` (7.1), perciò tutti i metodi di 13.2–13.4 portano il prefisso `node.`
+e `node.` (7.1), perciò tutti i metodi di 12.2–12.4 portano il prefisso `node.`
 (PLANUNG N1).
 
-### 13.3 Relay
+### 12.3 Relay
 
 Un nodo raggiungibile pubblicamente PUÒ fungere da relay se in `node.json` c'è
 `"relay": {"serve": true}` (11.4); altrimenti i tre metodi mancano (`404`). ID predefiniti
@@ -3263,8 +3162,8 @@ A ◀═══════ connessione Alligator v2 interna, cifrata end-to-end 
   La vitalità (4) vale all'interno come all'esterno.
 - `node.relay.*` richiede un diritto presso il relay (ad es.
   `right_prefix("node.relay.")`), perché un relay costa banda.
-- Un nodo usa soltanto relay della propria lista configurata (14.2). Un relay non salva log
-  delle connessioni, solo contatori senza peer ID (14.3).
+- Un nodo usa soltanto relay della propria lista configurata (13.2). Un relay non salva log
+  delle connessioni, solo contatori senza peer ID (13.3).
 - Un nodo dietro NAT DOVREBBE inviare keepalive TCP sulla connessione verso il relay
   (consigliato ogni 60–120 s), affinché l'associazione NAT non scada. Questo costa circa
   80–160 KB al giorno, solo per questa connessione.
@@ -3277,8 +3176,8 @@ A ◀═══════ connessione Alligator v2 interna, cifrata end-to-end 
 **Usare i relay** (dalla 0.74, PLANUNG U1–U8):
 - In `node.json`, sotto `"relay": {"use": [...]}`, ci sono al massimo 4 indirizzi di relay
   (11.4). Il nodo mantiene presso ciascuno una prenotazione finché non è considerato
-  **pubblico** (13.2: negli stati `private` e `unknown`); se diventa pubblico, le termina.
-- La connessione necessaria viene dal gestore delle connessioni (13.1, dalla 0.102): una già
+  **pubblico** (12.2: negli stati `private` e `unknown`); se diventa pubblico, le termina.
+- La connessione necessaria viene dal gestore delle connessioni (12.1, dalla 0.102): una già
   aperta verso questo relay o una nuova (peer ID dall'indirizzo, token propri da `held/` con
   `node.relay.reserve` e `node.relay.accept`). Se la prenotazione termina dopo 1 h, per
   sostituzione o perché la connessione dice `$goaway`, prenota subito di nuovo, tramite quella
@@ -3286,19 +3185,19 @@ A ◀═══════ connessione Alligator v2 interna, cifrata end-to-end 
   ogni volta fino a 5 min, sempre con ±20 % di casualità.
 - Tratta le connessioni accettate come quelle in entrata su TCP; `admin.peers` mostra come
   indirizzo `relay`.
-- **Record**: senza `announce`, dopo gli indirizzi diretti (13.2) stanno gli indirizzi dei
+- **Record**: senza `announce`, dopo gli indirizzi diretti (12.2) stanno gli indirizzi dei
   relay con una prenotazione mantenuta, in totale al massimo 16. Con `announce` il record
   rimane come configurato.
 - **Comporre** tramite un indirizzo di relay: connessione al relay, `node.relay.connect` con
   il peer ID della destinazione, al suo interno la connessione interna. Più connessioni interne
   condividono la connessione al relay; questa viene chiusa solo se è stata aperta apposta
-  (13.1). Per il relay chi compone fornisce i propri token.
+  (12.1). Per il relay chi compone fornisce i propri token.
 
-### 13.4 Hole punching
+### 12.4 Hole punching
 
 Se entrambi i peer sono dietro NAT, si connettono dapprima tramite un relay. Sulla
 connessione interna tentano poi una connessione diretta; lo avvia da sé il gestore delle
-connessioni (13.1, dalla 0.108):
+connessioni (12.1, dalla 0.108):
 
 1. A chiama presso B `node.nat.punch` (ID 61, kind 0, `[[* multiaddr]]` → `[* multiaddr]`):
    A invia i propri candidati, B risponde con i suoi. Nel frattempo A misura il tempo di
@@ -3316,13 +3215,13 @@ connessioni (13.1, dalla 0.108):
    (motivo 4) non appena è vuota. Dopo 3 tentativi falliti si resta sul relay.
 
 Regole (dalla 0.75, PLANUNG P1–P9):
-- Entrambi i metodi senza diritto, come gli altri `node.nat.*` (13.2), ma solo su una
+- Entrambi i metodi senza diritto, come gli altri `node.nat.*` (12.2), ma solo su una
   connessione senza indirizzo IP (relay); su TCP `403`. Offerti da nodi con `"nat"` e
   `punch` attivi (impostazione predefinita) e almeno un indirizzo TCP di ascolto. Con
   `"punch": false` il nodo non tenta l'hole punching nemmeno di propria iniziativa (errore
   «non pronto» („nicht bereit“)).
 - **Candidati**: al massimo 8 per lato, solo `ip4`/`ip6` con `tcp`: i propri indirizzi di
-  ascolto (con `0.0.0.0`/`::` quelli delle interfacce) e ogni IP pubblico osservato (13.2)
+  ascolto (con `0.0.0.0`/`::` quelli delle interfacce) e ogni IP pubblico osservato (12.2)
   con ogni propria porta. Senza multicast, link-local, indirizzi non specificati e porta 0;
   **loopback solo se il nodo stesso è in ascolto soltanto su loopback**, affinché nessuno
   possa far contattare a un nodo i suoi servizi locali. Una lista vuota, più di 8 voci o
@@ -3331,7 +3230,7 @@ Regole (dalla 0.75, PLANUNG P1–P9):
   tentativi in corso, altrimenti `429`. `node.nat.sync` vale solo entro 10 s dall'ultimo
   `node.nat.punch` dello stesso chiamante sulla stessa connessione, altrimenti viene
   scartato.
-- **Attivazione** (dalla 0.108): il gestore delle connessioni lo avvia da sé (13.1).
+- **Attivazione** (dalla 0.108): il gestore delle connessioni lo avvia da sé (12.1).
   Un'applicazione può anche farlo essa stessa, con `nodeHolePunch` (TS), `HolePunch` (Go) o
   `node_hole_punch` (Rust) per una connessione tramite un relay. In tal caso imposta
   `"connect": {"punch": false}`, affinché non ci provino entrambi contemporaneamente con lo
@@ -3382,24 +3281,24 @@ restano gli stessi. Il protocollo rimane invariato.
 - I candidati per `::` sono gli indirizzi delle interfacce (globali e ULA, senza link-local,
   loopback e multicast; Rust prende l'indirizzo sorgente che il sistema sceglie per una
   destinazione globale) e ogni IPv6 pubblico osservato con ogni propria porta IPv6.
-  Nel record (13.2) entrano solo quelli pubblici; ULA è `lan` (2).
+  Nel record (12.2) entrano solo quelli pubblici; ULA è `lan` (2).
 - Indirizzi di privacy (RFC 8981): le connessioni in uscita usano l'indirizzo sorgente
   scelto dal sistema, di solito quello temporaneo; gli helper vedono lo stesso, e da esso il
-  nodo compone nell'hole punching (vincola solo la porta). Se cambia, vale 13.1 «Cambio di
+  nodo compone nell'hole punching (vincola solo la porta). Se cambia, vale 12.1 «Cambio di
   rete».
 - Candidati misti: ogni lato compone ogni candidato del lato remoto dal proprio indirizzo
   della stessa famiglia (o da X); se non ne ha, lo salta. Vince la prima connessione con
   handshake completo, di qualunque famiglia. Nella modalità di sola composizione TS cerca X
   su `::`, affinché la porta sia libera in entrambe le famiglie.
-- Nessuna apertura automatica del firewall (13.2). Se scarta tutto ciò che è in entrata, si
+- Nessuna apertura automatica del firewall (12.2). Se scarta tutto ciò che è in entrata, si
   resta sul relay.
 
 Con NAT simmetrici (ad es. molte reti mobili) l'hole punching di solito non riesce; si resta
 sul relay. Le implementazioni che non sono in grado di farlo usano solo il relay e
-rispondono a `node.nat.punch` con `404`. Con il port mapping (13.2), un nodo dietro un
+rispondono a `node.nat.punch` con `404`. Con il port mapping (12.2), un nodo dietro un
 router adatto è raggiungibile direttamente anche senza hole punching.
 
-### 13.5 Bilanciamento del carico
+### 12.5 Bilanciamento del carico
 
 Se più nodi offrono lo stesso metodo, l'applicazione PUÒ chiamarli per nome anziché presso
 un peer ID. Il fornitore lo sceglie un bilanciatore presso il chiamante; non esiste un load
@@ -3453,7 +3352,7 @@ balancer centrale.
   `open/max`, CPU, RAM e banda libere) e i fornitori esclusi con il motivo. Un nodo non
   raggiungibile viene segnalato ed escluso; se nessuno è raggiungibile, il comando termina
   con un errore. I valori compaiono solo nell'output e non vengono salvati da nessuna parte
-  (14.2).
+  (13.2).
   **Gruppi** (0.95): `--group a,b` aggiunge a `must.groups` una lista interna (virgola =
   uno di essi; ripetuta = e), ad es. `--group org:klinik-nord,org:klinik-sued --group
   zone:de`. Le connessioni ricevono un authorizer con i root da `--root
@@ -3474,7 +3373,7 @@ balancer centrale.
   l'occupazione è `1 − frei/Ausstattung` (CPU e GPU in %, RAM rispetto a `hw.ram`, banda
   rispetto a `hw.net.up`) e `open/max`; sotto il 50 % verde, sotto l'80 % giallo, altrimenti
   rosso; decide il collo di bottiglia tra gli `important` (e sempre `open`). L'app
-  interroga ogni 5 s e conserva solo l'ultimo valore, nessuna cronologia (14.2).
+  interroga ogni 5 s e conserva solo l'ultimo valore, nessuna cronologia (13.2).
   **Zone** (0.95): le connessioni dell'app verificano i gruppi rispetto ai root che l'app
   stessa ha creato o sbloccato (ne memorizza gli ID), non rispetto ad `admin.roots.ls` del
   nodo connesso, perché allora ci si fiderebbe proprio del nodo che si vuole verificare.
@@ -3546,7 +3445,7 @@ balancer centrale.
   piccolo item al massimo ogni 5 s.
 - **Protezione dei dati nei rapporti di carico** (0.62): il carico e la dotazione hardware
   di un dispositivo che appartiene a una persona (ad es. un telefono) sono, tramite il peer
-  ID, dati personali (14.1). Perciò un nodo segnala `node.load.*` solo se lo offre
+  ID, dati personali (13.1). Perciò un nodo segnala `node.load.*` solo se lo offre
   espressamente (chiave `load` in `node.json`, predefinito `false`, 11.4); altrimenti
   `node.load.get` e `node.load.watch` mancano nel manifest e rispondono con `404` come ogni
   metodo mancante. I server e i nodi di calcolo che devono essere chiamati in modo bilanciato
@@ -3750,7 +3649,7 @@ balancer centrale.
   - **`notify`** (kind 4): viene inviato a un fornitore scelto; poiché non c'è risposta,
     nulla viene ripetuto.
 
-## 14. Protezione dei dati
+## 13. Protezione dei dati
 
 «Conforme» al GDPR o alla legge svizzera sulla protezione dei dati (LPD) non è un protocollo,
 bensì l'**esercizio** di una rete: chi la gestisce è il titolare del trattamento e disciplina
@@ -3760,7 +3659,7 @@ predefinite rispettose della privacy (art. 25 GDPR, art. 7 LPD), sicurezza del t
 (art. 32 GDPR, art. 8 LPD) e strumenti per l'accesso, la cancellazione e le notifiche. Questa
 sezione è un inquadramento tecnico, non una consulenza legale.
 
-### 14.1 Dati personali nel protocollo
+### 13.1 Dati personali nel protocollo
 
 | Dati | Riferimento a persone | Dove |
 |---|---|---|
@@ -3770,12 +3669,11 @@ sezione è un inquadramento tecnico, non una consulenza legale.
 | Log di audit | chi ha chiamato quale metodo e quando | ogni nodo (9.3) |
 | Revoche | indirettamente riconducibili a un holder | tutti i nodi (8.8) |
 | Record di indirizzo | peer ID, indirizzi IP, istanti | cache, `$lookup`, pkarr |
-| Relay | chi è connesso con chi e quando | relay (13.3) |
-| Rapporti di carico | utilizzo e dotazione di un dispositivo (classi grossolane, nessun nome di modello) | `node.load.*` (13.5) |
-| Esecuzioni di workflow | chiamante e istante | flow host (12) |
+| Relay | chi è connesso con chi e quando | relay (12.3) |
+| Rapporti di carico | utilizzo e dotazione di un dispositivo (classi grossolane, nessun nome di modello) | `node.load.*` (12.5) |
 | Contenuti delle chiamate | qualsiasi, di competenza dell'applicazione | in transito sempre cifrati |
 
-### 14.2 Impostazioni predefinite
+### 13.2 Impostazioni predefinite
 
 Un nodo DEVE avviarsi con questi valori; le deviazioni DEVONO essere configurate
 esplicitamente:
@@ -3784,24 +3682,23 @@ esplicitamente:
 - **pkarr disattivato**: pkarr pubblica in una DHT mondiale (2);
 - **mDNS disattivato** (dalla 0.100): né rispondere né chiedere finché `mdns` non lo attiva
   (11.4); nella LAN una domanda rivela chi si sta cercando, una risposta che il nodo c'è;
-- **relay solo da un elenco configurato** (13.3), nessun relay trovato automaticamente;
-- rapporti di carico disattivati; se attivati, solo verso peer autorizzati (13.5);
-- i gruppi dei fornitori (13.5) solo dal vivo: nessun log, nessuna scrittura su disco, non
+- **relay solo da un elenco configurato** (12.3), nessun relay trovato automaticamente;
+- rapporti di carico disattivati; se attivati, solo verso peer autorizzati (12.5);
+- i gruppi dei fornitori (12.5) solo dal vivo: nessun log, nessuna scrittura su disco, non
   vanno inoltrati, come i rapporti di carico. Un nome di gruppo descrive un ruolo o un luogo,
   non una persona, ma associato a un peer ID è un metadato. A `$token` un nodo risponde prima
   dell'ammissione (7.1); chi conosce l'`appKey` può leggere i suoi token, quindi anche la zona.
   Token di zona propri e ristretti (8.4) rivelano solo la zona. Un gateway che inoltra deve
   rispettare esso stesso una zona; un root gli dà il token di zona soltanto in tal caso;
-- log pseudonimi (14.3);
+- log pseudonimi (13.3);
 - l'API di amministrazione (11.1) solo per token che ne nominano i metodi; `admin.peers`
   mostra peer ID e indirizzi IP, non pseudonimizzati.
 
-### 14.3 Periodi di conservazione e log pseudonimi
+### 13.3 Periodi di conservazione e log pseudonimi
 
 | Dato memorizzato | Periodo |
 |---|---|
 | Log di audit | 30 giorni; indirizzi IP in esso troncati dopo 7 giorni (IPv4 a /24, IPv6 a /48) |
-| Esecuzioni di workflow | 30 giorni |
 | Cache dei token | fino alla scadenza del token |
 | Record di indirizzo | fino alla loro scadenza (2) |
 | Cache delle chiavi ML-KEM statiche | 90 giorni dopo l'ultima connessione |
@@ -3829,7 +3726,7 @@ esplicitamente:
   controllano ogni ora se l'ultima pulizia risale a 24 h prima). Un gestore PUÒ abbreviarli,
   le estensioni DEVONO essere configurate esplicitamente.
 
-### 14.4 Accesso e cancellazione
+### 13.4 Accesso e cancellazione
 
 L'API di amministrazione (11.1) ha a questo scopo due metodi:
 
@@ -3841,16 +3738,16 @@ L'API di amministrazione (11.1) ha a questo scopo due metodi:
 - **Ambito**: token con il peer ID come `holder` (in ordine crescente di token-ref), voci
   del log di audit, connessioni aperte (`peer-info`) e la chiave ML-KEM statica, per quanto
   il nodo ne disponga; dalla 0.84 i riscatti di inviti (`invites/`, 2: `id`, nota, ora,
-  scadenza, numero di confronto); inoltre, non appena esisteranno, record di indirizzo,
-  esecuzioni di workflow e prenotazioni presso il relay. Ogni nuovo archivio con dati
+  scadenza, numero di confronto); inoltre, non appena esisteranno, record di indirizzo
+  e prenotazioni presso il relay. Ogni nuovo archivio con dati
   personali DEVE essere incluso in entrambi i metodi.
 - **Log**: il nodo cerca le voci tramite lo pseudonimo con **ogni** log-key esistente
-  (14.3), quindi anche nel periodo precedente. L'accesso mostra le voci così come sono
+  (13.3), quindi anche nel periodo precedente. L'accesso mostra le voci così come sono
   memorizzate, con lo pseudonimo.
 - **Cancellazione**: i token (archivio e authorizer) e la chiave statica vengono rimossi
   subito. I riscatti di inviti (dalla 0.84) il nodo prima li revoca come
   `admin.invites.revoke` e poi li rimuove dai record di dati; le revoche sono contate una
-  sola volta sotto `retained.revocations`. Restano fino alla fine del loro periodo (14.3)
+  sola volta sotto `retained.revocations`. Restano fino alla fine del loro periodo (13.3)
   tutte le voci del log di audit (ogni tipo serve alla sicurezza, 9.3) e le revoche; il
   risultato ne indica il numero, `log-bis` (voce più recente più 30 giorni, in ms) e le
   revoche relative a blocchi dei token cancellati. Le connessioni aperte restano aperte, ma
@@ -3865,7 +3762,7 @@ L'API di amministrazione (11.1) ha a questo scopo due metodi:
 - I token NON DOVREBBERO contenere nomi reali, indirizzi e-mail o altri identificativi
   diretti di persone (8.3). I nomi vanno nell'elenco dell'amministratore, non nella rete.
 
-### 14.5 Registro dei trattamenti, notifiche, estero
+### 13.5 Registro dei trattamenti, notifiche, estero
 
 - **Registro delle attività di trattamento**: `alligator privacy report` genera dalla
   configurazione dei nodi un riepilogo: quali dati, su quali nodi, per quanto tempo,
@@ -3876,7 +3773,7 @@ L'API di amministrazione (11.1) ha a questo scopo due metodi:
   effettuata entro 72 h (art. 33), secondo la LPD il più presto possibile (art. 24). A tal
   fine l'amministratore elenca dai log i peer e i periodi interessati.
 - **Estero**: relay e relay pkarr possono trovarsi all'estero; la DHT di pkarr è
-  mondiale. Un gestore sceglie perciò i relay consapevolmente (14.2) e lo documenta nel
+  mondiale. Un gestore sceglie perciò i relay consapevolmente (13.2) e lo documenta nel
   registro.
 
 ---
@@ -3888,9 +3785,9 @@ L'API di amministrazione (11.1) ha a questo scopo due metodi:
 | Punto | Proposta |
 |---|---|
 | Trasporto | **deciso (0.87):** TCP e trasporto locale, più WebSocket (3.1; TLS solo dove necessario); QUIC più avanti |
-| Protezione dei dati | **deciso (0.9):** impostazioni predefinite, periodi di conservazione, log pseudonimi, accesso e cancellazione (sezione 14) |
-| Relay, NAT traversal, bilanciamento del carico | **deciso (0.8):** componenti propri di Alligator v2 (sezione 13) |
-| Bilanciamento del carico in base alla dotazione | **deciso (0.10):** CPU, GPU, memoria e rete con `must`/`should`/`important` e durata misurata (13.5) |
+| Protezione dei dati | **deciso (0.9):** impostazioni predefinite, periodi di conservazione, log pseudonimi, accesso e cancellazione (sezione 13) |
+| Relay, NAT traversal, bilanciamento del carico | **deciso (0.8):** componenti propri di Alligator v2 (sezione 12) |
+| Bilanciamento del carico in base alla dotazione | **deciso (0.10):** CPU, GPU, memoria e rete con `must`/`should`/`important` e durata misurata (12.5) |
 | Fallback XX | più avanti |
 | Profilo `pq` | **deciso (0.4):** profilo predefinito, realizzato come fase 1b subito dopo `classic` (sezione 4.1) |
 | Linguaggi | **deciso (0.4):** JS, Go e Rust fin dall'inizio, tutti e tre in ogni fase; matrice di interoperabilità 3 × 3 |
@@ -3898,7 +3795,6 @@ L'API di amministrazione (11.1) ha a questo scopo due metodi:
 | Autenticazione PQ, root ibridi | **deciso (0.5):** ora invece che nella v3 (4.1, 8.11) |
 | Livello di metadati | **deciso (0.5):** livello 1 come predefinito (5.3) |
 | Amministrazione | **deciso (0.6, 0.53):** `alligator` come riga di comando in Rust (prima TypeScript); interfaccia come app desktop con Tauri e React, che usa direttamente la libreria Rust; API di amministrazione (11) |
-| Workflow | **aperto:** se un sistema di flussi abbia senso; bozza nella sezione 12 |
 
 ### A.2 Fasi
 
@@ -3915,17 +3811,15 @@ L'API di amministrazione (11.1) ha a questo scopo due metodi:
 3. **Biscuit**: authorizer, `$token`, `$present`, cache dei token, gruppi, accesso locale,
    revoca con `$revocations`, modalità chiusa (8.10), limiti (9.2), log di audit (9.3),
    root ibridi con sigillo PQ e revoche con due firme (8.11);
-   revoche con `until`, periodi di conservazione e log pseudonimi (14.3).
+   revoche con `until`, periodi di conservazione e log pseudonimi (13.3).
    Inoltre i primi comandi di `alligator`: creare un root, emettere, limitare e revocare
    token (11.2, 11.3).
    Poi **fase 3b**: API di amministrazione (11.1) con trasporto locale in tutte e tre le
    implementazioni, schemi in `$describe` (7.2), comandi `alligator node …`;
-   accesso e cancellazione (14.4), `alligator privacy …` (14.5).
-   **Fase 3c (aperta, solo se si decidono i workflow)**: motore di flussi in JS (12),
-   `admin.flows.*`, distribuzione da riga di comando.
+   accesso e cancellazione (13.4), `alligator privacy …` (13.5).
 4. **Indirizzi**: forma testuale del peer ID, Multiaddr, record di indirizzo (con
    `static-ek`), ticket, `$lookup`, mDNS con ID oscurato, voci pkarr cifrate;
-   gestore delle connessioni (13.1) e bilanciamento del carico (13.5).
+   gestore delle connessioni (12.1) e bilanciamento del carico (12.5).
    Prima di ciò il **comando comune `alligator`** (✅ 0.52, in Rust ✅ 0.53):
    `alligator run [node.json]` avvia un nodo in Rust, Node.js o Go (`--engine`),
    `alligator root|token|ticket|node …` lo amministra;
@@ -3936,7 +3830,7 @@ L'API di amministrazione (11.1) ha a questo scopo due metodi:
    (✅ 0.63–0.67).
    Poi **fase 4b, NAT** (PLANUNG 67; 4b.1 ✅ 0.71, 4b.2 ✅ 0.72, 4b.3 ✅ 0.73, 4b.4 ✅ 0.74, 4b.5 ✅ 0.75, 4b.6 ✅ 0.76 con
    port mapping e ambiente di test in Docker, 4b.6b ✅ 0.77 hole punching in TS, 4b.6d ✅ 0.78 hole punching e aiuto NAT attivabili singolarmente, 4b.6c ✅ 0.79 IPv6 dietro il firewall del router, senza apertura automatica, 4b.7 ✅ 0.80 misurazione, fase 4b collaudata): port mapping, `node.nat.observed`, `node.nat.dialback`, relay,
-   hole punching (13.2–13.4). Testato con network namespace di Linux e NAT
+   hole punching (12.2–12.4). Testato con network namespace di Linux e NAT
    (indipendente dall'endpoint e simmetrico).
    Poi **fase 4c, inviti** (PLANUNG 68; 4c.1 ✅ 0.81 formato, 4c.2 ✅ 0.82 ambito dei root, 4c.3 ✅ 0.83 inviti presso chi invita, 4c.4 ✅ 0.84 riscatto, 4c.5 ✅ 0.85 conferma e controinvito, 4c.6 ✅ 0.86 rinnovo, 4c.6b ✅ 0.94 dispositivi propri): codice QR di invito con ticket senza `static-ek` e
    codice monouso, riscatto tramite la connessione (`$invite`), token dal
@@ -3944,7 +3838,7 @@ L'API di amministrazione (11.1) ha a questo scopo due metodi:
    Poi **fase 4d, DHT propria** solo per la propria rete (chiavi oscurate,
    record cifrati, UDP senza handshake, disattivata per impostazione predefinita;
    PLANUNG 20.3).
-   Indipendentemente da ciò **fase 4f, gestore delle connessioni** (13.1, PLANUNG «fase 4f»;
+   Indipendentemente da ciò **fase 4f, gestore delle connessioni** (12.1, PLANUNG «fase 4f»;
    4f.1 ✅ `$goaway` e `421`, 4f.2 ✅ pool nel nodo, 4f.3 ✅ 0.100 trovare indirizzi, 4f.4 ✅ 0.101
    tempo di attesa e limiti, 4f.5 ✅ 0.102 peer permanenti, 4f.6 ✅ 0.108 via diretta invece del
    relay, 4f.7 ✅ 0.109 cambio di rete, 4f.8 collaudo in Docker, 4f.9 ✅ 0.111 inserimento in
@@ -3960,7 +3854,6 @@ L'API di amministrazione (11.1) ha a questo scopo due metodi:
    Tauri (Windows MSI/NSIS, macOS `.app`/`.dmg`, Linux `.deb`/`.rpm`/AppImage) con icona
    dell'app, voce nel menu Start o sotto Applicazioni, a richiesta icona sul desktop, icona
    nell'area di notifica (stato, avvio/arresto del nodo) e aggiornamenti firmati.
-   Editor a grafo (React Flow) solo se si decidono i workflow.
    Inoltre il **trasporto WebSocket** per app puramente browser senza Tauri e per reti che
    lasciano passare solo HTTP(S), anche come mascheramento tramite TLS sulla porta 443
    (stabilito nella 0.87: 2 e 3.1; passi WS.1–WS.9 in PLANUNG, sezione «Trasporto WebSocket»
@@ -3980,7 +3873,7 @@ Verificato:
 - JS `@noble/hashes` (`blake2s`, `hmac`) e `@noble/ciphers` (`chacha20poly1305`)
   bastano per un'implementazione propria di Noise.
 
-Usato (con «più avanti» e per i workflow: solo previsto):
+Usato (con «più avanti»: solo previsto):
 
 | Scopo | Go | Rust | JS |
 |---|---|---|---|
@@ -3995,17 +3888,15 @@ Usato (con «più avanti» e per i workflow: solo previsto):
 | Biscuit | `github.com/eclipse-biscuit/biscuit-go/v2` v2.2.3 (solo Datalog v3.0) | `biscuit-auth` 7.0.0 | `@biscuit-auth/biscuit-wasm` 0.7.0 (WASM) |
 | ML-KEM (pq) | `crypto/mlkem` (libreria standard da Go 1.24; `mlkemtest` per i vettori da 1.26; `NewDecapsulationKey768(seed)` per la derivazione da `d ‖ z`) | `ml-kem` | `@noble/post-quantum` (`ml_kem768.keygen(seed)`) |
 | ML-DSA-65 (root) | `crypto/mldsa` (libreria standard) | `ml-dsa` 0.1.3 (RustCrypto, senza feature standard, con `alloc`; `ExpandedSigningKey::from_seed(ξ)`, `sign_deterministic`, `verify_with_context`) | `@noble/post-quantum` (`ml_dsa65`; contesto e firma deterministica verificati) |
-| CEL (workflow) | `github.com/google/cel-go` | `cel-interpreter` | `cel-js` o simile (da scegliere) |
 | Argon2id, XChaCha20 (file del root) | `golang.org/x/crypto` | `argon2`, `chacha20poly1305` | `@noble/hashes`, `@noble/ciphers` |
 | Port mapping (UPnP, NAT-PMP) | `github.com/huin/goupnp` (dalla 0.76), `github.com/jackpal/go-nat-pmp` (più avanti) | `igd-next` (dalla 0.76) | `@achingbrain/nat-port-mapper` (dalla 0.76) |
 | Socket per hole punching | `net.ListenConfig`/`net.Dialer` con `Control` | `socket2` | `node:net` |
 | WebSocket (3.1, dalla 0.87) | **sottoinsieme proprio** su `net/http` (`Hijack`), `crypto/sha1`, `encoding/base64` | **sottoinsieme proprio** su `tokio`; `sha1` 0.11 (RustCrypto, famiglia di `sha2`), Base64 proprio | **sottoinsieme proprio** su `node:http`/`node:net`, `node:crypto`; nel browser il `WebSocket` integrato |
 | TLS per `/tls/ws` (3.1, dalla 0.87) | `crypto/tls`, archivio dei certificati di sistema tramite `crypto/x509` | `rustls` 0.23 (senza feature standard, `ring`, `std`, `tls12`) con `tokio-rustls` 0.26, `rustls-platform-verifier` 0.7, `rustls-pki-types` 1 (dalla 0.91, PLANUNG WS.7); `ring` arriva tramite `rustls`. `rustls` marca il provider `ring` come deprecato dalla 0.23.48, perché in TLS non ha uno scambio di chiavi post-quantistico; l'handshake Noise al suo interno lo ha nel profilo `pq` | `node:tls`; nel browser il browser |
 | File del root, codice QR, passphrase (comando `alligator`) | – | `argon2`, `chacha20poly1305`; codice QR realizzazione propria (`qr.rs`); immissione nascosta tramite la console di sistema, senza ulteriori crate | – |
-| Interfaccia desktop (`alligator ui`, fase 5) | – | Tauri 2 (2.13, feature `tray-icon` per l'icona nell'area di notifica; `@tauri-apps/api`, `@tauri-apps/cli`; `tauri-plugin-dialog` 2.9 per la scelta di cartelle e file, chiamato solo dalla parte Rust); installer con NSIS 3.13 tramite il bundler di Tauri (scarica NSIS alla prima build); aggiornamenti, avvio automatico e job object con realizzazione propria senza ulteriori crate | React con componenti funzionali e hook, Vite come passo di build solo per l'interfaccia |
+| Interfaccia desktop (`alligator ui`, fase 5) | – | Tauri 2.13 (feature `tray-icon` per l'icona nell'area di notifica; `@tauri-apps/api`, `@tauri-apps/cli`; `tauri-plugin-dialog` 2.9 per la scelta di cartelle e file, chiamato solo dalla parte Rust); installer con NSIS 3.13 tramite il bundler di Tauri (scarica NSIS alla prima build); aggiornamenti, avvio automatico e job object con realizzazione propria senza ulteriori crate | React con componenti funzionali e hook, Vite come passo di build solo per l'interfaccia |
 | Controlli dell'interfaccia | – | – | Fluent UI v9 (`@fluentui/react-components`, `@fluentui/react-icons`) |
 | Editor (Datalog, `node.json`, argomenti) | – | – | Monaco (`monaco-editor` 0.58.0), caricato solo all'apertura, solo editor e JSON; locale nell'installer, senza rete. `dompurify` fissato a 3.5.2 tramite `overrides` (la 3.4.17 inclusa ha GHSA-qm7q-q8h9-jg8q) |
-| Editor a grafo (interfaccia) | – | – | React Flow (`@xyflow/react`), solo se si decidono i workflow |
 
 ### A.4 Metodo di misurazione
 
@@ -4071,7 +3962,7 @@ Verificato nel codice (fase 2, 2026-12-20):
 - `go test -race` richiede cgo e perciò non gira sotto Windows senza un compilatore C.
   Finché non ci sarà una CI sotto Linux, esecuzioni ripetute dei test sostituiscono il race
   detector.
-- Fuzzing (2.7): Go fa fuzzing guidato dalla copertura con `go test -fuzz`; TS e Rust usano
+- Fuzzing (passo 2.7): Go fa fuzzing guidato dalla copertura con `go test -fuzz`; TS e Rust usano
   un piccolo mutatore proprio con seme fisso, senza pacchetti aggiuntivi.
   `cargo-fuzz` richiede Rust nightly e libFuzzer e sotto Windows funziona solo in modo
   sperimentale. Nessun errore in 7 bersagli (CBOR, frame, HELLO, manifest, peer ID,
@@ -4086,7 +3977,7 @@ Verificato nel codice (fase 2, 2026-12-20):
   ricodificandole e confrontandole, perché le librerie le accettano in decodifica.
 - ML-KEM: chiavi deterministiche da `d ‖ z` uguali in tutti e tre i linguaggi
   (Go `NewDecapsulationKey768`, Rust `ml-kem` 0.3 `from_seed`, JS `ml_kem768.keygen`).
-- Interoperabilità fase 2 (2.8): `node interop/run.ts` verifica in tutte le 18 combinazioni
+- Interoperabilità fase 2 (passo 2.8): `node interop/run.ts` verifica in tutte le 18 combinazioni
   source e sink con 10 000 item, duplex, `notify`, annullamento e 100 flussi annullati
   (nessun handler resta bloccato), il lettore lento (il mittente si ferma esattamente alla
   finestra di credito, nulla viene bufferizzato) e 65 chiamate contemporanee; contro ogni
@@ -4186,7 +4077,7 @@ Verificato nel codice (fase 3, passo 3.5, 2026-12-20):
   combinazione richiede perciò un proprio token.
 
 Verificato nel codice (fase 3, passo 3.6, 2026-12-20):
-- Log di audit (9.3, 11.4, 14.3) in tutti e tre i linguaggi con gli stessi byte rispetto a
+- Log di audit (9.3, 11.4, 13.3) in tutti e tre i linguaggi con gli stessi byte rispetto a
   `vectors/audit.json`: pseudonimi, 23 indirizzi (notazione e troncamento, anche
   zeri iniziali, `::1.2.3.4`, zone), 5 voci e una sequenza di 16 passi
   (limite di frequenza con `dropped`, troncamento dopo 7 e cancellazione dopo 30 giorni). Go
@@ -4286,7 +4177,7 @@ Verificato nel codice (fase 3b, passo 3b.5, 2026-12-21):
   0.35.
 
 Verificato nel codice (fase 3b, passo 3b.6, 2026-12-21):
-- `admin.privacy.export` e `.delete` (14.4) in tutti e tre i linguaggi: peer con due
+- `admin.privacy.export` e `.delete` (13.4) in tutti e tre i linguaggi: peer con due
   token e una chiamata vietata, accesso, un token revocato, cancellazione (2
   token, resta 1 revoca), poi 403 sulla stessa connessione; cancellazione ripetibile.
   ID di revoca presi direttamente dal protobuf, uguali a quelli delle librerie Biscuit.
@@ -4320,11 +4211,11 @@ TS, Go e Rust per 8.10 e un controllo in più ciascuno in Go e Rust per `node.na
 - Port mapping: B in Rust, Go e TS con `"portMapping": true` dietro NAT2 ottiene
   l'inoltro da `miniupnpd`, A chiama B direttamente tramite l'indirizzo pubblico, alla
   chiusura l'inoltro viene rimosso.
-- Trovato e corretto: B scartava `node.nat.sync` (authorizer su `NOTIFY`, 13.4); B dietro
-  NAT non conosceva il proprio IP pubblico (13.4, D5); Go ascoltava su `0.0.0.0` con
-  entrambi i protocolli e perdeva i candidati IPv4 (13.4); un nodo in modalità chiusa
+- Trovato e corretto: B scartava `node.nat.sync` (authorizer su `NOTIFY`, 12.4); B dietro
+  NAT non conosceva il proprio IP pubblico (12.4, D5); Go ascoltava su `0.0.0.0` con
+  entrambi i protocolli e perdeva i candidati IPv4 (12.4); un nodo in modalità chiusa
   chiudeva dopo 10 s la propria connessione al relay (8.10); `alligator run` con
-  Ctrl+C non cancellava l'inoltro (13.2).
+  Ctrl+C non cancellava l'inoltro (12.2).
 
 Verificato nel codice (fase 4b, passo 4b.6b, 0.77, 2026-12-21), in TS 3 test in più e
 nell'ambiente Docker di 4b.6 (11 scenari verdi):
@@ -4343,7 +4234,7 @@ nell'ambiente Docker di 4b.6 (11 scenari verdi):
   in entrambi subito riutilizzabile.
 - Trovato e corretto: una connessione tardiva di B alla porta di ascolto di A, dopo la
   vittoria, restava appesa fino alla scadenza dell'handshake; ora A chiude tali connessioni
-  fino alla scadenza (13.4).
+  fino alla scadenza (12.4).
 
 Verificato nel codice (fase 4b, passo 4b.6d, 0.78, 2026-12-21), in TS, Go e Rust un
 test in più ciascuno e 68 vettori di configurazione (4 nuovi):
@@ -5099,7 +4990,7 @@ Verificato nel codice (configurazione, audit, revoche, schemi, 2026-12-21):
   (`vectors/config.json`, 34 casi).
 - Audit log: un timer (orario, non tiene in vita il processo) fa pulizia quando l'ultima
   pulizia risale a 24 h prima; i file giornalieri con una coda danneggiata vengono troncati,
-  quelli del tutto illeggibili cancellati (14.3, 11.4). Testato con timer mock (JS) e file
+  quelli del tutto illeggibili cancellati (13.3, 11.4). Testato con timer mock (JS) e file
   danneggiati in tutti e tre i linguaggi.
 - Revoche: `seq` senza lacune per root, interrogate a partire da lì; vettori
   `revocation.json` con passi `gapless`. Le voci cancellate dopo `until` scompaiono anche
@@ -5255,15 +5146,12 @@ Ancora aperto:
 - pkarr: un relay proprio come servizio (finora solo il relay di test in memoria); in Rust
   `https://` solo con TLS (Fase 5).
 - Accesso, cancellazione e revoche su tutti i nodi di una rete (`alligator
-  privacy …`, 14.4; revoche a nodi senza connessione tra loro) mancano ancora;
+  privacy …`, 13.4; revoche a nodi senza connessione tra loro) mancano ancora;
   finora un nodo alla volta.
 - Trasporto locale sotto Unix: Go verificato solo con `GOOS=linux go vet`, Rust solo
   scritto (nessun target Linux installato); è stata eseguita solo la named pipe. Da far girare
   in CI sotto Linux.
 - Rate limit per `$revocations` (8.8, PUÒ) insieme agli altri rate limit.
-- CEL: confrontare le librerie in tutti e tre i linguaggi (stessi risultati, limite di costo,
-  trattamento di byte e valori CBOR). Per l'engine prima in JS.
-- Editor di grafi: provare Drawflow, Rete.js, LiteGraph.js senza passo di build.
 - Hole punching: percentuale di successo con TCP fuori dall'ambiente di test (router veri,
   rete mobile), anche per la modalità di sola chiamata in TS (dalla 0.77).
 - YubiKey: se i blocchi Biscuit si possano firmare con una chiave Ed25519 sulla
@@ -5332,8 +5220,6 @@ Ancora aperto:
 - Bilanciamento del carico: selezione con rendezvous hashing per chiavi fisse ed elenchi di
   fornitori (stessa scelta in tutti e tre i linguaggi); filtro secondo `must` e valore `f` per
   esempi composti da `load`, `hw` e `needs`.
-- Workflow: documento flow con `flow-hash`; ordine dei passi; espressioni CEL con
-  risultati attesi in tutti e tre i linguaggi.
 - Macchina a stati (Appendice E): sequenze di eventi con stati e frame attesi.
 
 ## Appendice C: CDDL
@@ -5401,23 +5287,23 @@ invite-renew-args   = [? token-ref]                           ; node.invite.rene
 invite-renew-result = [root-id, token-result, ? devices: [+ peer-id]]   ; devices dalla 0.94
 device-args   = [peer-id]          ; node.devices.revoke (75) → uint, .lost (76) e node.invite.gone (77) → null, dalla 0.94
 
-; log di audit (9.3, 14.3); file in audit/ come sequenza CBOR (11.4)
+; log di audit (9.3, 13.3); file in audit/ come sequenza CBOR (11.4)
 audit-entry = [time-ms: uint, kind: "forbidden" / "token" / "conn" / "rejected" / "invite" / "dropped",
                peer: bstr .size 16 / null, ip: tstr / null, detail: tstr]
 
 ; API di amministrazione, parte in lettura (11.1)
 admin-status = {"version": tstr, "profile": "pq" / "classic", "metadata-level": 0..2,
                 "peer-id": bstr, "uptime-s": uint, "connections": uint,
-                ? "reach": "public" / "private" / "unknown",   ; 13.2, dalla 0.72
+                ? "reach": "public" / "private" / "unknown",   ; 12.2, dalla 0.72
                 ? "addresses": [* tstr],       ; indirizzi del proprio record in forma testuale
-                ? "relays": [* {"address": tstr, "reserved": bool}],  ; 13.3, solo con "use", dalla 0.74
+                ? "relays": [* {"address": tstr, "reserved": bool}],  ; 12.3, solo con "use", dalla 0.74
                 ? "groups": [* tstr],          ; gruppi dei propri token (11.1), dalla 0.95
-                ? "keep": [* {"peer": tstr, "state": peer-state, ? "retryInS": uint}]}  ; 13.1, solo con connect.keep, dalla 0.102
+                ? "keep": [* {"peer": tstr, "state": peer-state, ? "retryInS": uint}]}  ; 12.1, solo con connect.keep, dalla 0.102
                                                ; retryInS solo nello stato "backoff"
-peer-state   = "idle" / "connecting" / "direct" / "relayed" / "punching" / "backoff" / "closing"   ; 13.1
+peer-state   = "idle" / "connecting" / "direct" / "relayed" / "punching" / "backoff" / "closing"   ; 12.1
 peer-info    = {"peer-id": bstr, "address": tstr, "since": uint, "direction": "in" / "out",
                 "open-calls": uint, ? "end": uint,     ; tempi in ms; "end" solo con live
-                "via": "direct" / "relay", "keep": bool}  ; 13.1, qui dalla 0.102; keep: peer permanente
+                "via": "direct" / "relay", "keep": bool}  ; 12.1, qui dalla 0.102; keep: peer permanente
 
 ; API di amministrazione, parte in scrittura (11.1)
 group       = [name: tstr, methods: [* tstr], prefixes: [* tstr]]
@@ -5464,7 +5350,7 @@ invites-lost-result = {"revoked": uint, "waiting": uint}
 invite-pending = {"id": tstr, "peer": peer-id, "label": tstr / null, "groups": [* tstr],
                   "sas": tstr, "since": uint, ? "end": uint}   ; dalla 0.85; ms; "end" solo con live
 
-; accesso e cancellazione (14.4)
+; accesso e cancellazione (13.4)
 privacy-export = {"peer-id": bstr, "tokens": [* token-bundle], "log": [* audit-entry],
                   "connections": [* peer-info], "keys": [* bstr],
                   "invites": [* {"id": tstr, "label": tstr / null, "time": uint,
@@ -5489,7 +5375,7 @@ requirement = {? "cpu" => {? "cores" => uint, ? "score" => uint, ? "free" => 0..
                ? "ram" => uint,
                ? "gpu" => {? "vram" => uint, ? "score" => uint, ? "api" => [* tstr], ? "free" => 0..100},
                ? "net" => {? "up" => uint, ? "down" => uint},
-               ? "groups" => [+ tstr] / [+ [+ tstr]]}       ; 13.5, dalla 0.95
+               ? "groups" => [+ tstr] / [+ [+ tstr]]}       ; 12.5, dalla 0.95
 resource   = "cpu" / "gpu" / "ram" / "net"
 schema = {"t" => "str" / "bytes" / "int" / "uint" / "float" / "bool" / "null" / "any"
                / "array" / "map" / "struct" / "tuple" / "enum" / "peer-id",
@@ -5502,8 +5388,8 @@ token-text = tstr                         ; "alt1" ‖ base32(cbor token-result)
 root-file = {"v" => 1, "kdf" => ["argon2id", bstr .size 16, uint, uint, uint],
               "nonce" => bstr .size 24, "ct" => bstr}
 
-; connessioni (sezione 13)
-hold-args      = []                                 ; node.conn.hold (13.1), nessun item, risultato null
+; connessioni (sezione 12)
+hold-args      = []                                 ; node.conn.hold (12.1), nessun item, risultato null
 relay-request  = [conn-id: uint, from: peer-id]      ; item di relay.reserve
 punch-args     = [[* multiaddr]]                    ; nat.punch, il risultato ha la stessa struttura
 load           = {"cpu" => 0..100, "ram" => uint, "net" => uint, "open" => uint, "max" => uint,
@@ -5513,12 +5399,6 @@ hw             = {? "cpu" => {"cores" => uint, "score" => uint}, ? "ram" => uint
                   ? "net" => {"up" => uint, "down" => uint}}
 ; indirizzo relay: <multiaddr del relay>/alg-relay/<peer-id del relay>, codice 0x300003
 
-; workflow (sezione 12, facoltativo)
-flow = {"name" => tstr, "kind" => 0..3, ? "desc" => tstr,
-        "args" => schema, "result" => schema, ? "item" => schema, ? "input" => schema,
-        "steps" => {+ tstr => step}, "result-expr" => tstr, ? "layout" => any}
-step = {"call" => [[+ peer-id], tstr], "args" => tstr, ? "if" => tstr, ? "each" => tstr,
-        ? "out" => bool, ? "timeout-ms" => uint, ? "retry" => 0..5, ? "fallback" => tstr}
 present-args    = [[* token-ref]]
 ```
 
@@ -5541,21 +5421,21 @@ Descrive ciò che il codice in TS, Go e Rust fa dai passi da 4f.1 a 4f.7:
   arrivo; dopo il proprio `$goaway` esse ricevono ora `421`.
 - **2**: Le fonti della discovery non sono più in un ordine; chiedere con parsimonia tramite
   mDNS.
-- **13.1**: Funzioni delle librerie, svolgimento, fonti, gara con classi, condivisione della
+- **12.1**: Funzioni delle librerie, svolgimento, fonti, gara con classi, condivisione della
   connessione al relay, primo messaggio `$manifest`, stati. `nodeCall` ripete esattamente una
   volta e solo dopo `421`; prima il gestore poteva ripetere anche le chiamate idempotenti.
 - **9.2**: `dials` e `dialsPerIp` più precisi: Entrambi valgono anche con `"connect": false`
   (per `dials` finora nel codice non era così); contattare un relay non occupa un posto proprio.
-- **13.3, 13.4**: La connessione della prenotazione viene dal gestore; l'hole punching lo avvia
+- **12.3, 12.4**: La connessione della prenotazione viene dal gestore; l'hole punching lo avvia
   il gestore, un'applicazione può ancora farlo essa stessa. Anche TS offre ora `node.nat.punch`
-  solo con un indirizzo TCP di ascolto, come richiede 13.4.
-- **13.5**: `closeBalancer` chiude in modo ordinato; `421` viene sempre ripetuto altrove e non
+  solo con un indirizzo TCP di ascolto, come richiede 12.4.
+- **12.5**: `closeBalancer` chiude in modo ordinato; `421` viene sempre ripetuto altrove e non
   conta come errore. Se la chiamata di prova termina senza dire nulla sul fornitore, la chiamata
   successiva è la chiamata di prova (nel codice prima il fornitore restava in pausa per sempre).
 - **11.4, Appendice C**: `admin.config.get` indica ora anche `nat`, `portMapping` e `relay`, come
   11.4 già richiedeva; `node-config` completo.
-- **13.2**: Corretto il nome precedente dei metodi (`nat.*`, `relay.*`).
-- **1, 8.11, 13.3, A.5**: I codici da `0x300001` a `0x300003` dell'area private-use valgono in
+- **12.2**: Corretto il nome precedente dei metodi (`nat.*`, `relay.*`).
+- **1, 8.11, 12.3, A.5**: I codici da `0x300001` a `0x300003` dell'area private-use valgono in
   modo permanente; una registrazione non è più prevista.
 - **2, 9.6**: Chiarito che i record di indirizzo e le voci pkarr sono firmati solo con Ed25519,
   anche nel profilo `pq`, e perché.
@@ -5573,21 +5453,21 @@ Descrive ciò che il codice in TS, Go e Rust fa dai passi da 4f.1 a 4f.7:
 
 ### 0.108 → 0.109 (cambio di rete, PLANUNG 4f.7)
 
-- **13.1**: Cambio di rete: Leggere le interfacce ogni 30 s senza traffico di rete; un cambio
+- **12.1**: Cambio di rete: Leggere le interfacce ogni 30 s senza traffico di rete; un cambio
   (insieme diverso, confermato alla lettura successiva, oppure tutte le connessioni dirette perse
   entro 5 s) porta un nuovo record con `seq` più alto, una nuova verifica della raggiungibilità,
   subito di nuovo pkarr, prenotazioni e peer permanenti, e azzera tutti i tempi di attesa.
   Periodo di blocco contro l'instabilità da 60 s a 30 min.
-- **13.1**: Un cambio di rete annulla il tempo di attesa verso un peer. **13.2**: Dopo un cambio
+- **12.1**: Un cambio di rete annulla il tempo di attesa verso un peer. **12.2**: Dopo un cambio
   di rete il nodo verifica subito la propria raggiungibilità. **11.4** (`mdns.ask`): Dopo un
   cambio di rete mDNS cerca di nuovo subito i peer senza risposta.
 
 ### 0.107 → 0.108 (via diretta invece del relay, PLANUNG 4f.6)
 
-- **2, 13.1**: Se vince una via attraverso un relay, i tentativi diretti già avviati proseguono
+- **2, 12.1**: Se vince una via attraverso un relay, i tentativi diretti già avviati proseguono
   fino alla loro scadenza dell'handshake; un successo tardivo viene preferito, la connessione
   tramite il relay termina con `$goaway` (motivo 4).
-- **13.1, 13.4**: Il gestore avvia da sé l'hole punching quando la connessione preferita passa per
+- **12.1, 12.4**: Il gestore avvia da sé l'hole punching quando la connessione preferita passa per
   un relay e il nodo ne è l'iniziatore. Dopo un insuccesso 30 min di pausa, raddoppiati fino a
   24 h; i peer permanenti ci riprovano poi da sé; un cambio di rete e un successo azzerano
   l'attesa.
@@ -5616,7 +5496,7 @@ Descrive ciò che il codice in TS, Go e Rust fa dai passi da 4f.1 a 4f.7:
 
 ### 0.104 → 0.105 (rapporto di carico senza le proprie interrogazioni, PLANUNG BA7)
 
-- **13.5**: `open` in `node.load.get` e `node.load.watch` conta ormai solo le chiamate in arrivo
+- **12.5**: `open` in `node.load.get` e `node.load.watch` conta ormai solo le chiamate in arrivo
   dell'applicazione in corso. Prima contavano anche l'interrogazione stessa, ogni
   `node.load.watch` aperto e gli hold, cosicché un nodo che segnala, in modalità `cost`, finiva
   dietro ai nodi senza segnalazione. Uguale in TS, Go e Rust, con un test per linguaggio. La
@@ -5651,7 +5531,7 @@ Descrive ciò che il codice in TS, Go e Rust fa dai passi da 4f.1 a 4f.7:
 
 ### 0.101 → 0.102 (peer permanenti, PLANUNG 4f.5)
 
-- **13.1**: Il gestore instaura all'avvio i peer permanenti di `connect.keep`, li mantiene e
+- **12.1**: Il gestore instaura all'avvio i peer permanenti di `connect.keep`, li mantiene e
   li ristabilisce da sé dopo una perdita (1 s ±20 %, dopo un `$goaway` subito, dopo un
   fallimento o un `$goaway` dovuto a un limite dopo il tempo di attesa). Nuovo metodo
   `node.conn.hold` (ID 82, kind 2, senza diritto): mantiene aperta la connessione senza
@@ -5667,7 +5547,7 @@ Descrive ciò che il codice in TS, Go e Rust fa dai passi da 4f.1 a 4f.7:
 
 ### 0.100 → 0.101 (tempo di attesa e limiti del gestore delle connessioni, PLANUNG 4f.4)
 
-- **13.1**: Durante il tempo di attesa dopo un tentativo di connessione fallito arriva subito
+- **12.1**: Durante il tempo di attesa dopo un tentativo di connessione fallito arriva subito
   l'errore `backoff` con il tempo residuo, senza traffico di rete. Nuovi suggerimenti lo
   annullano: un nuovo indirizzo dell'applicazione o un record con `seq` più alto.
 - **9.2, 11.4**: Nuovi limiti `limits.dials` (8, 1–256), `limits.dialsPerIp` (10,
@@ -5680,9 +5560,9 @@ Descrive ciò che il codice in TS, Go e Rust fa dai passi da 4f.1 a 4f.7:
 
 ### 0.99 → 0.100 (trovare indirizzi, PLANUNG 4f.3)
 
-- **11.4, 14.2**: `mdns` è un oggetto `{"answer", "ask"}` (sempre anche `true`/`false`) ed è
+- **11.4, 13.2**: `mdns` è un oggetto `{"answer", "ask"}` (sempre anche `true`/`false`) ed è
   **disattivato per impostazione predefinita** (prima `true`; decisione dell'utente su VM22,
-  in 14.2 tra le impostazioni predefinite). `ask` con il livello di metadati 2 è un errore
+  in 13.2 tra le impostazioni predefinite). `ask` con il livello di metadati 2 è un errore
   `conflict`. Nuova chiave `connect` con `pkarr` e `lookup` (entrambi attivi per
   impostazione predefinita). `admin.config.get` li mostra entrambi come oggetto;
   `vectors/config.json` ora ha 138 casi.
@@ -5742,7 +5622,7 @@ Descrive ciò che il codice in TS, Go e Rust fa dai passi da 4f.1 a 4f.7:
   sono eliminati: un token poteva portare con sé `allowed_group` da solo. Il root di invito e
   i root dei dispositivi propri ora hanno `{"prefixes": [], "groups": invite.groups}`
   (2, 8.12).
-- **8.1, 8.4, 8.10**: Rimandi a 8.12. **13.5**: Gruppi soltanto nell'ambito; i root con
+- **8.1, 8.4, 8.10**: Rimandi a 8.12. **12.5**: Gruppi soltanto nell'ambito; i root con
   ambito non contano per l'avviso «più root».
 - **11.1**: `admin.roots.info` (83) e `admin.roots.scope` (84); `admin.roots.add` con
   ambito facoltativo per un nuovo root invece di `groups`; `admin.roots.ls` di nuovo solo
@@ -5756,7 +5636,7 @@ Descrive ciò che il codice in TS, Go e Rust fa dai passi da 4f.1 a 4f.7:
 
 ### 0.94 → 0.95 (gruppi e zone, passo 4e.6)
 
-- **13.5**: `groups` nel fabbisogno (forma semplice e forma AND), prova soltanto da token di un
+- **12.5**: `groups` nel fabbisogno (forma semplice e forma AND), prova soltanto da token di un
   root del chiamante, cache di 60 s, `trustGroupsFrom`, `must` predefinito del
   distributore, nessun ripiego, motivo `groups`, comando (`--group`, `--root`,
   `--trust-groups-from`) e app (zone).
@@ -5765,7 +5645,7 @@ Descrive ciò che il codice in TS, Go e Rust fa dai passi da 4f.1 a 4f.7:
 - **8.7**: Entrambi i lati presentano i propri token, il responder in HELLO_R.
 - **11.1**: `admin.status.groups`; `admin.config.set` con `trustGroupsFrom`; nuovo token
   dopo `admin.tokens.put` con `$present` sulle connessioni aperte.
-- **11.4**: `trustGroupsFrom`. **14.2**: I gruppi soltanto live.
+- **11.4**: `trustGroupsFrom`. **13.2**: I gruppi soltanto live.
 - **Appendice C**: `requirement.groups`, `admin-status.groups`, `node-config.trustGroupsFrom`.
 - **A.5**: Verifica 4e.6.
 
@@ -5776,7 +5656,7 @@ Descrive ciò che il codice in TS, Go e Rust fa dai passi da 4f.1 a 4f.7:
   (PLANUNG EL23–EL25, IG1–IG13).
 - **7.1**: `node.devices.revoke`, `.lost` e `node.invite.gone` (ID 75–77) tra i
   prefissi del nodo. **8.10**: i dispositivi propri e i nodi invitanti sono ammessi.
-  **13.2**: i tre senza un diritto proprio.
+  **12.2**: i tre senza un diritto proprio.
 - **11.1**: `admin.invites.lost` (78) e `.devices` (79); `.accept` con `device`.
   **11.4**: `invites/devices`, righe `devices` e `lost` in `.from`.
 - **Appendice B, C**: `schema.json` con le due nuove descrizioni (27); `invite-result`
@@ -5840,7 +5720,7 @@ Descrive ciò che il codice in TS, Go e Rust fa dai passi da 4f.1 a 4f.7:
   nessun sottoprotocollo, incapsulamento in frame, mascheramento, Origin, tempi, ping, chiusura,
   backpressure, proxy, TLS nel dial e in ascolto, proxy `CONNECT`, identità del browser senza
   chiave root (PLANUNG WS6–WS21, F2–F10).
-- **4, 5.3, 9.2, 13.2**: Ping secondo 3.1; mimetizzazione tramite `/tls/ws` con avvertenza sulla
+- **4, 5.3, 9.2, 12.2**: Ping secondo 3.1; mimetizzazione tramite `/tls/ws` con avvertenza sulla
   doppia cifratura; upgrade compreso nella durata dell'handshake; IP dietro
   proxy fidati; `node.nat.observed` dietro un proxy `null`.
 - **11.4**: `listen` con `/ws`, `/tls/ws`, `/http-path`; nuove chiavi `ws` (`origins`,
@@ -5852,7 +5732,7 @@ Descrive ciò che il codice in TS, Go e Rust fa dai passi da 4f.1 a 4f.7:
 
 - **2**: Rinnovo con `node.invite.renew` (ID 66) nell'ultimo terzo del periodo di validità,
   entrambi i token nel riscatto, rinnovo automatico presso B (PLANUNG EL17, IR1–IR6).
-- **7.1**: `node.invite.renew` tra i prefissi del nodo. **13.2**: senza un diritto proprio
+- **7.1**: `node.invite.renew` tra i prefissi del nodo. **12.2**: senza un diritto proprio
   come `node.nat.*`.
 - **11.1**: `admin.tokens.remove` cancella anche `.from`. **11.4**: `held/<token-ref>.from`.
 - **Appendice C**: `invite-renew-args`, `invite-renew-result`. Appendice B invariata.
@@ -5881,7 +5761,7 @@ Descrive ciò che il codice in TS, Go e Rust fa dai passi da 4f.1 a 4f.7:
   scritto.
 - **11.1**: `admin.tokens.put` con `root-id`, `admin.invites.revoke` (70) e `.accept`
   (73) (EL21, IE9–IE11). **11.4**: `held/<token-ref>.root`.
-- **14.4**: I riscatti in accesso e cancellazione (EL19, IE12).
+- **13.4**: I riscatti in accesso e cancellazione (EL19, IE12).
 - **Appendice B, C**: `manifest.json` e `schema.json` estesi; `invite-args`,
   `invite-result`, `invites-accept-result`, `privacy-export` e `privacy-delete` con
   `invites`.
@@ -5928,28 +5808,28 @@ Descrive ciò che il codice in TS, Go e Rust fa dai passi da 4f.1 a 4f.7:
 
 ### 0.78 → 0.79 (fase 4b, passo 4b.6c)
 
-- **11.4, 13.4**: `/ip6/::/…` ascolta soltanto su IPv6, `/ip4/0.0.0.0/…` soltanto su IPv4, in
+- **11.4, 12.4**: `/ip6/::/…` ascolta soltanto su IPv6, `/ip4/0.0.0.0/…` soltanto su IPv4, in
   tutti e tre i linguaggi e anche senza hole punching; entrambe le famiglie con due voci
   (PLANUNG J1).
-- **13.2**: Candidati soltanto con porte della stessa famiglia (J6); per ogni candidato soltanto
+- **12.2**: Candidati soltanto con porte della stessa famiglia (J6); per ogni candidato soltanto
   helper che vedono il nodo dal suo IP, almeno 2, altrimenti non verificato; `private` soltanto
   con almeno un candidato verificato (J5). Port mapping solo IPv4, nessuna apertura automatica
   per IPv6 (J4).
-- **13.4**: IPv6 dietro il firewall di un router senza NAT: candidati, indirizzi di privacy,
+- **12.4**: IPv6 dietro il firewall di un router senza NAT: candidati, indirizzi di privacy,
   famiglie miste (J2, J3, J7).
 - **A.2, A.5**: 4b.6c implementato; ambiente Docker con IPv6. Riscontro aperto su B7 e 8.10:
   un nodo che effettua il dial e tace dopo l'handshake viene disconnesso dopo 10 s (A.5).
 
 ### 0.77 → 0.78 (fase 4b, passo 4b.6d)
 
-- **11.4, 13.2, 13.4**: `nat` anche singolarmente: `{"observe", "dialback", "punch"}`, le voci
+- **11.4, 12.2, 12.4**: `nat` anche singolarmente: `{"observe", "dialback", "punch"}`, le voci
   mancanti valgono `true`; `true`/`false` commutano tutto (PLANUNG Y1–Y5). Senza `punch` niente
   hole punching e nessuna porta condivisa.
 - **A.2, A.5**: 4b.6d implementato; 4 nuovi vettori di configurazione.
 
 ### 0.76 → 0.77 (fase 4b, passo 4b.6b)
 
-- **13.4**: Modalità di solo dial per implementazioni senza porta condivisa (TS): porta propria
+- **12.4**: Modalità di solo dial per implementazioni senza porta condivisa (TS): porta propria
   X senza listener, indirizzo pubblico tramite una sonda da X, candidati prima con X,
   ripetizione dopo RST, sotto Windows uno dopo l'altro (PLANUNG X1–X7); `nodeHolePunch`.
 - **A.2, A.5**: 4b.6b implementato; verifica in Docker con TS su entrambi i lati.
@@ -5959,22 +5839,22 @@ Descrive ciò che il codice in TS, Go e Rust fa dai passi da 4f.1 a 4f.7:
 - **8.10**: Le proprie connessioni in uscita non vengono chiuse dopo la scadenza; il
   peer non ammesso riceve `403`.
 - **11.4**: `portMapping`.
-- **13.2**: Port mapping tramite UPnP-IGD con durata, rinnovo e cancellazione (PLANUNG D7).
-- **13.4**: B richiede il proprio IP pubblico prima della risposta (D5); `node.nat.sync` senza
+- **12.2**: Port mapping tramite UPnP-IGD con durata, rinnovo e cancellazione (PLANUNG D7).
+- **12.4**: B richiede il proprio IP pubblico prima della risposta (D5); `node.nat.sync` senza
   diritto anche come `NOTIFY`; ascolto su `0.0.0.0` soltanto su IPv4; dial con identità propria
   (`node_dial`, `NodeDial`, `nodeDial`); TS più tardi con modalità di solo dial (4b.6b).
 - **A.2, A.3, A.5**: 4b.6 implementato; librerie; verifica in Docker con NAT reale.
 
 ### 0.74 → 0.75 (fase 4b, passo 4b.5)
 
-- **13.4**: Hole punching precisato: ID, ruoli, chi vince, regole per i candidati,
+- **12.4**: Hole punching precisato: ID, ruoli, chi vince, regole per i candidati,
   limiti, soltanto tramite un relay, attivazione, Windows (PLANUNG P1–P9).
 - **A.2, A.5**: 4b.5 implementato (Go, Rust; TS senza); verifica.
 
 ### 0.73 → 0.74 (fase 4b, passo 4b.4)
 
 - **2**: Gli indirizzi relay sono utilizzabili per il dial, dopo tutti quelli diretti.
-- **13.3**: Conferma come primo item di `node.relay.reserve`; «uso dei relay»:
+- **12.3**: Conferma come primo item di `node.relay.reserve`; «uso dei relay»:
   quando prenotare, rinnovare, record, dial (PLANUNG U1–U8).
 - **11.4**: `relay.use`.
 - **Appendice C**: `admin-status` con `relays`.
@@ -5982,7 +5862,7 @@ Descrive ciò che il codice in TS, Go e Rust fa dai passi da 4f.1 a 4f.7:
 
 ### 0.72 → 0.73 (fase 4b, passo 4b.3)
 
-- **13.3**: Relay specificato con precisione: attivazione con `"relay": {"serve": true}`,
+- **12.3**: Relay specificato con precisione: attivazione con `"relay": {"serve": true}`,
   ID 63–65, prenotazione per peer ID, codici di errore, inoltro, flusso di byte con item vuoto
   come fine di una direzione, connessione interna senza IP (PLANUNG R1–R9).
 - **11.4**: Chiave `relay`.
@@ -5990,7 +5870,7 @@ Descrive ciò che il codice in TS, Go e Rust fa dai passi da 4f.1 a 4f.7:
 
 ### 0.71 → 0.72 (fase 4b, passo 4b.2)
 
-- **13.2**: Raggiungibilità specificata con precisione: helper, candidati, maggioranza, stato,
+- **12.2**: Raggiungibilità specificata con precisione: helper, candidati, maggioranza, stato,
   record (PLANUNG E1–E4). Richiamata: 4 al minuto per chiamante, lo stesso indirizzo 1 volta (E6).
 - **9.1, 9.2**: Limite per `node.nat.dialback` adeguato.
 - **Appendice C**: `admin-status` con `reach` e `addresses`.
@@ -5998,7 +5878,7 @@ Descrive ciò che il codice in TS, Go e Rust fa dai passi da 4f.1 a 4f.7:
 
 ### 0.70 → 0.71 (fase 4b, passo 4b.1)
 
-- **13.2–13.4**: I metodi si chiamano `node.nat.*` e `node.relay.*` (prefisso del nodo,
+- **12.2–12.4**: I metodi si chiamano `node.nat.*` e `node.relay.*` (prefisso del nodo,
   7.1; PLANUNG N1). `node.nat.observed` (ID 59) e `node.nat.dialback` (ID 60) definiti con
   precisione: forma dell'indirizzo, `null` sul trasporto locale, soltanto `ip4`/`ip6` con
   `tcp`, scadenza 5 s, controlli prima del conteggio.
@@ -6031,19 +5911,19 @@ Descrive ciò che il codice in TS, Go e Rust fa dai passi da 4f.1 a 4f.7:
 
 ### 0.66 → 0.67 (app, passo 4e.5)
 
-- **13.5**: `onChoose`; candidati e carico nell'app.
+- **12.5**: `onChoose`; candidati e carico nell'app.
 - **A.5**: Verifica 4e.5.
 
 ### 0.65 → 0.66 (comando e interop, passo 4e.4)
 
-- **13.5**: `alligator node call --balance` e `--candidates`; `providerState`.
+- **12.5**: `alligator node call --balance` e `--candidates`; `providerState`.
 - **A.5**: Verifica 4e.4 (interop fra tre linguaggi, comando).
 
 ### 0.64 → 0.65 (chiamate distribuite, passo 4e.3)
 
 - **7.1**: Un nome non è una prova di provenienza; nel bilanciamento del carico soltanto
   fornitori ammessi.
-- **13.5**: Chiamate distribuite nelle librerie (funzioni, opzioni, provenienza di
+- **12.5**: Chiamate distribuite nelle librerie (funzioni, opzioni, provenienza di
   `needs` e `idempotent`, RTT, primo messaggio, `only`); ripetizione per i flussi precisata.
 - **A.5**: Verifica 4e.3.
 
@@ -6051,9 +5931,9 @@ Descrive ciò che il codice in TS, Go e Rust fa dai passi da 4f.1 a 4f.7:
 
 - **7.1**: I prefissi `admin.` e `node.` appartengono al nodo; i metodi propri non devono
   iniziare così.
-- **13.5**: I rapporti di carico si chiamano `node.load.get` e `node.load.watch` (prima
+- **12.5**: I rapporti di carico si chiamano `node.load.get` e `node.load.watch` (prima
   `load.get` e `load.watch`), affinché `load` resti un nome libero per le applicazioni.
-- **13.5**: ID 57 e 58 come predefiniti; `ram` e `net` in `load` facoltativi; misurazione,
+- **12.5**: ID 57 e 58 come predefiniti; `ram` e `net` in `load` facoltativi; misurazione,
   arrotondamento e quando `node.load.watch` invia, precisati; diritti per `node.load.*`
   precisati; `open` su tutte le connessioni, `max` = `limits.inboundCalls`.
 - **11.4**: Chiavi `load` e `hw`; entrambe in `admin.config.get`.
@@ -6061,7 +5941,7 @@ Descrive ciò che il codice in TS, Go e Rust fa dai passi da 4f.1 a 4f.7:
 
 ### 0.62 → 0.63 (bilanciamento del carico, passo 4e.1)
 
-- **13.5**: `cpu` in `load` facoltativo (senza misurazione si omette); `hw` vale per la
+- **12.5**: `cpu` in `load` facoltativo (senza misurazione si omette); `hw` vale per la
   connessione; valori sconosciuti definiti con precisione (dotazione, `net.down` compreso,
   non soddisfatta, valori liberi soddisfatti, RAM e rete senza rapporto 0,5); livelli 0–2 con
   un livello apposito per i fornitori al loro limite; estrazione definita con precisione; media
@@ -6078,7 +5958,7 @@ Descrive ciò che il codice in TS, Go e Rust fa dai passi da 4f.1 a 4f.7:
 - **11**: moduli con voci, campi facoltativi e forme, anche per `input`;
   i segreti mascherati, gli ID su richiesta. L'app mostra al centro ciò che appartiene
   all'area di lavoro e, nella panoramica, schede per ogni nodo con valori in tempo reale.
-- **13.5, 14.2**: rapporti di carico (`load.*`) disattivati per impostazione predefinita, solo
+- **12.5, 13.2**: rapporti di carico (`load.*`) disattivati per impostazione predefinita, solo
   su esplicita richiesta del nodo (chiave `load`, prevista); il chiamante usa i valori soltanto
   per la selezione e non li memorizza.
 - **A.5**: verifica.
@@ -6132,7 +6012,7 @@ Descrive ciò che il codice in TS, Go e Rust fa dai passi da 4f.1 a 4f.7:
 
 ### 0.54 → 0.55 (app desktop, passo 5.1; chiavi del bilanciamento del carico in inglese)
 
-- **13.5**: tutte le chiavi del bilanciamento del carico sono in inglese come gli altri
+- **12.5**: tutte le chiavi del bilanciamento del carico sono in inglese come gli altri
   attributi del protocollo: `needs` con `must`/`should`/`important`, `requirement` con `cores`,
   `score`, `free`, `net` con `up`/`down`; formula con `cost` e `power`. Sul filo non cambia
   nulla, perché per questo non esisteva ancora codice.
@@ -6152,7 +6032,7 @@ Descrive ciò che il codice in TS, Go e Rust fa dai passi da 4f.1 a 4f.7:
 - **11, A.1, A.2**: `alligator` è un programma Rust e sostituisce la versione TS;
   `alligator run` con `--engine rust|node|go` e `--program`; ogni engine si annuncia
   con una riga JSON.
-- **A.2, A.3**: app desktop come app Tauri con React (fase 5), editor di grafi React Flow;
+- **A.2, A.3**: app desktop come app Tauri con React (fase 5);
   WebSocket solo per le app puramente da browser, WebTransport più avanti con QUIC.
 - **A.3**: `argon2` di Rust per il file del root; codice QR e inserimento nascosto senza
   ulteriori crate.
@@ -6160,7 +6040,7 @@ Descrive ciò che il codice in TS, Go e Rust fa dai passi da 4f.1 a 4f.7:
 
 ### 0.51 → 0.52 (comando `alligator`)
 
-- **11, 14, A.2**: lo strumento si chiama `alligator` (prima `alligator-admin`); nuovo:
+- **11, 13, A.2**: lo strumento si chiama `alligator` (prima `alligator-admin`); nuovo:
   `alligator run [node.json] [--module datei.ts]…` avvia un nodo.
 - **A.2**: corretta la frase sull'ordine (comando, vitalità, gestore delle connessioni).
 - **A.5**: `alligator run` verificato.
@@ -6171,7 +6051,7 @@ Descrive ciò che il codice in TS, Go e Rust fa dai passi da 4f.1 a 4f.7:
   item rispetto a `result`/`item` (violazione → `ERROR 500` senza testo, la posizione a
   `onHandlerError`); il chiamante PUÒ verificare con `validate` (`$describe` per connessione,
   annullamento con 499). Nuovi vettori `vectors/output.json`.
-- **13.5**: bilanciamento del carico solo su richiesta; la chiamata diretta a un peer ID è il
+- **12.5**: bilanciamento del carico solo su richiesta; la chiamata diretta a un peer ID è il
   caso normale; entrambe funzionano per lo stesso metodo, decide il chiamante per ogni
   chiamata. Nome CDDL `load` invece di `last`.
 - **4, 6.4, 7.1, A.2**: vitalità prevista su tre livelli (keepalive per ogni trasporto,
@@ -6249,7 +6129,7 @@ Descrive ciò che il codice in TS, Go e Rust fa dai passi da 4f.1 a 4f.7:
   annullare l'handler.
 - **11.4**: chiave `local`; file delle revoche con una terza posizione (`seq` senza lacune);
   i file giornalieri dell'audit log vengono troncati o cancellati.
-- **14.3**: pulizia anche senza nuove voci (controllo orario).
+- **13.3**: pulizia anche senza nuove voci (controllo orario).
 - **A.5**: relativi riscontri; JS annulla i restanti tentativi di connessione.
 
 ### 0.43 → 0.44 (ML-DSA-65 in Rust, collaudi nel profilo pq)
@@ -6324,7 +6204,7 @@ Descrive ciò che il codice in TS, Go e Rust fa dai passi da 4f.1 a 4f.7:
 
 ### 0.35 → 0.36 (riscontri dal passo 3b.6)
 
-- **14.4**: portata di accesso e cancellazione (per quanto il nodo possieda i dati; i nuovi
+- **13.4**: portata di accesso e cancellazione (per quanto il nodo possieda i dati; i nuovi
   archivi DEVONO esservi inclusi), log su tutte le log-key, l'intero audit log rimane fino alla
   fine del periodo, revoche per i token cancellati, le connessioni aperte restano;
   «La cancellazione non è una revoca».
@@ -6396,7 +6276,7 @@ Descrive ciò che il codice in TS, Go e Rust fa dai passi da 4f.1 a 4f.7:
 - **11.1**: forma di `admin.status` e `admin.peers` (CDDL `admin-status`,
   `peer-info`), risultato dei flussi, `version` = versione del protocollo, `live`.
 - **11.4**: chiave `metadata` in `node.json` (predefinito 1).
-- **14.1, 14.2**: `admin.peers` mostra indirizzi IP; l'API di amministrazione solo per i token
+- **13.1, 13.2**: `admin.peers` mostra indirizzi IP; l'API di amministrazione solo per i token
   che ne nominano i metodi.
 - **Appendice A**: `admin-status`, `peer-info`.
 - **A.5**: risultati di 3b.1; `admin.log` legge i file (fatto), `metadata` aperto.
@@ -6425,7 +6305,7 @@ Descrive ciò che il codice in TS, Go e Rust fa dai passi da 4f.1 a 4f.7:
 - **9.3**: formato delle voci, tipi con `detail`, peer e IP; che cosa non entra nel log.
 - **11.1**: `since` di `admin.log` in millisecondi.
 - **11.4**: cartella `audit/` con file giornalieri e `keys`.
-- **14.3**: BLAKE2s con parametro chiave; rotazione e cancellazione della `log-key`;
+- **13.3**: BLAKE2s con parametro chiave; rotazione e cancellazione della `log-key`;
   notazione e troncamento degli indirizzi IP; periodi «più vecchi di».
 - **CDDL**: `audit-entry`.
 - **A.5, Appendice B**: risultati del passo 3.6; `vectors/audit.json`; restano aperti il timer
@@ -6470,7 +6350,7 @@ Descrive ciò che il codice in TS, Go e Rust fa dai passi da 4f.1 a 4f.7:
 - **8.5**: i token valgono per peer, non per connessione; cache per (peer, metodo);
   i rifiuti dovuti a un limite di esecuzione non vengono mai memorizzati; un nuovo token
   svuota la cache del peer, una revoca l'intera cache.
-- **8.6, 12.3**: insiemi con `{…}` invece di `[…]`.
+- **8.6**: insiemi con `{…}` invece di `[…]`.
 - **8.7**: ordine delle verifiche alla presentazione di un token.
 - **9.2**: il limite dei fact vale per i fact provenienti dai token (alla libreria ne viene
   passato uno più alto); il limite di passi di biscuit-auth DEVE essere disattivato.
@@ -6642,18 +6522,18 @@ Descrive ciò che il codice in TS, Go e Rust fa dai passi da 4f.1 a 4f.7:
 
 ### 0.9 → 0.10
 
-- **Bilanciamento del carico in base alla dotazione** (13.5): i fornitori comunicano in
+- **Bilanciamento del carico in base alla dotazione** (12.5): i fornitori comunicano in
   aggiunta la loro dotazione `hw` (core CPU e classe di prestazioni, memoria di lavoro, GPU
   con VRAM, classe di prestazioni e interfacce, collegamento di rete), solo in classi
   grossolane senza nomi di modello; `load` riceve `gpu` e `vram`.
-- **Fabbisogno di un metodo** (7.2, 13.5): `must` (limite rigido), `should` (limite morbido),
+- **Fabbisogno di un metodo** (7.2, 12.5): `must` (limite rigido), `should` (limite morbido),
   `important` (quale risorsa è decisiva, anche più di una); la forma della 0.8 resta valida
   e vale come `should`.
   Esempi a seconda del tipo di peer.
-- **Selezione** (13.5): filtrare secondo `must`, valutare secondo il collo di bottiglia delle
+- **Selezione** (12.5): filtrare secondo `must`, valutare secondo il collo di bottiglia delle
   risorse importanti, misurare la durata effettiva per fornitore e metodo (a partire da
   5 misurazioni sostituisce la stima), limite massimo per le prestazioni dichiarate.
-- Protezione dei dati (14.1): dotazione come metadato; adeguata l'Appendice C.
+- Protezione dei dati (13.1): dotazione come metadato; adeguata l'Appendice C.
 
 ### 0.9, aggiunta del 2026-12-20
 
@@ -6662,7 +6542,7 @@ Descrive ciò che il codice in TS, Go e Rust fa dai passi da 4f.1 a 4f.7:
 
 ### 0.8 → 0.9
 
-- **Protezione dei dati** (nuova 14): dati personali nel protocollo, impostazioni predefinite
+- **Protezione dei dati** (nuova 13): dati personali nel protocollo, impostazioni predefinite
   (pkarr disattivato, relay solo da un elenco), periodi di conservazione, log pseudonimi con
   chiave a rotazione, troncamento degli indirizzi IP dopo 7 giorni, accesso e cancellazione
   tramite `admin.privacy.export/delete`, registro dei trattamenti, obblighi di notifica,
@@ -6671,11 +6551,11 @@ Descrive ciò che il codice in TS, Go e Rust fa dai passi da 4f.1 a 4f.7:
 - Voci di revoca con `until` (8.8), affinché possano essere cancellate.
 - Nessun nome reale nei token (8.3); i log DEVONO essere cancellati dopo 30 giorni (9.3);
   obblighi di notifica in caso di emergenza (9.4); elenco dei relay e nessun log delle
-  connessioni sul relay (13.3).
+  connessioni sul relay (12.3).
 
 ### 0.7 → 0.8
 
-- **Connessioni** (nuova 13):
+- **Connessioni** (nuova 12):
   - Gestore delle connessioni: instaurazione automatica in base al peer ID (Happy Eyeballs),
     ripristino con attesa crescente, peer permanenti, nessuna ripetizione automatica tranne
     per `idempotent`.
@@ -6709,9 +6589,6 @@ Descrive ciò che il codice in TS, Go e Rust fa dai passi da 4f.1 a 4f.7:
   elenco dei root e impostazioni, per impostazione predefinita, solo in locale. Formato
   testuale per i token (`alt1…`) e file cifrato della chiave del root (Argon2id,
   XChaCha20-Poly1305).
-- **Workflow** (nuova 12, **facoltativa e non ancora decisa**): collegare in un grafo metodi
-  della rete e offrirli come nuovo metodo `flow.<name>` su un flow host; espressioni in CEL;
-  token di flusso con esattamente i diritti necessari; limiti per esecuzione.
 - Integrati modello di minaccia (9.1), limiti (9.2), confronto (10) e appendici A–C.
 
 ### 0.4 → 0.5

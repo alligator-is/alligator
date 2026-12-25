@@ -1,6 +1,6 @@
 /**
- * Load reports of a provider (SPEC 13.5, PLANUNG 65 step 4e.2): `node.load.get` and `node.load.watch`,
- * only with `"load": true` in node.json (14.2), otherwise they are not in the manifest (404).
+ * Load reports of a provider (SPEC 12.5, PLANUNG 65 step 4e.2): `node.load.get` and `node.load.watch`,
+ * only with `"load": true` in node.json (13.2), otherwise they are not in the manifest (404).
  * Measures the free CPU and RAM of the system and the free bandwidth from `hw.net.up` minus
  * what this process sent (PLANUNG L12); what cannot be measured is left out (L11).
  *
@@ -18,12 +18,12 @@ import { bytesSent } from "./transport.ts";
 export const LOAD_IDS = { get: 57, watch: 58 } as const;
 /** `node.load.watch` checks this often … */
 export const WATCH_CHECK_MS = 1000;
-/** … and sends at most this often (13.5). */
+/** … and sends at most this often (12.5). */
 export const WATCH_GAP_MS = 5000;
 
 const LOAD_DESCRIBE: Record<string, { [k: string]: Value }> = {
-	"node.load.get": { desc: "free resources and equipment (13.5)", args: { t: "tuple", elems: [] }, result: { t: "map" } },
-	"node.load.watch": { desc: "free resources whenever they change noticeably, at most every 5 s (13.5)", args: { t: "tuple", elems: [] }, item: { t: "map" }, result: { t: "null" } },
+	"node.load.get": { desc: "free resources and equipment (12.5)", args: { t: "tuple", elems: [] }, result: { t: "map" } },
+	"node.load.watch": { desc: "free resources whenever they change noticeably, at most every 5 s (12.5)", args: { t: "tuple", elems: [] }, item: { t: "map" }, result: { t: "null" } },
 };
 
 /** Names of the load methods: they have their own right rule (PLANUNG L10). */
@@ -34,7 +34,7 @@ export function isLoadMethod(name: string): boolean {
 type Snap = { at: number; idle: number; total: number; sent: number };
 
 /**
- * Measures the free resources of the own node for `node.load.*` (13.5): equipment, the limit
+ * Measures the free resources of the own node for `node.load.*` (12.5): equipment, the limit
  * and count of open calls, and the last CPU and bandwidth sample as the base for the next
  * measurement.
  */
@@ -105,7 +105,7 @@ function sleep(ms: number, signal: AbortSignal): Promise<void> {
 	});
 }
 
-/** `node.load.get` and `node.load.watch` (13.5) for a node with `"load": true`. */
+/** `node.load.get` and `node.load.watch` (12.5) for a node with `"load": true`. */
 export function loadMethods(m: LoadMeter, ids: { get: number; watch: number } = LOAD_IDS): ServiceMethod[] {
 	return [
 		{

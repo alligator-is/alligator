@@ -240,7 +240,7 @@ export function config(w: World, dir: string, change: (c: Json) => void): void {
 	writeFileSync(p, JSON.stringify(c));
 }
 
-/** Public side: R (Go), H1 (Rust), H2 (TS), all with "nat" (13.2). */
+/** Public side: R (Go), H1 (Rust), H2 (TS), all with "nat" (12.2). */
 export async function publicSide(w: World): Promise<Record<"r" | "h1" | "h2", Driver>> {
 	const p = { r: start(w, "r", "go", "r"), h1: start(w, "h1", "rust", "h1"), h2: start(w, "h2", "ts", "h2") };
 	await Promise.all([first(p.r), first(p.h1), first(p.h2)]);

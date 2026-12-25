@@ -1,4 +1,4 @@
-//! An entry of the audit log (SPEC 9.3, 14.3) and how it is written: the pseudonym of the peer,
+//! An entry of the audit log (SPEC 9.3, 13.3) and how it is written: the pseudonym of the peer,
 //! the forms of IP addresses and the CBOR value. `audit.rs` keeps the log. Same in
 //! js/src/audit-entry.ts and go/audit_entry.go (vectors/audit.json).
 
@@ -20,7 +20,7 @@ pub struct AuditEntry {
     pub detail: String,
 }
 
-/// Pseudonym of a peer ID: BLAKE2s-128 with the log-key as key (14.3).
+/// Pseudonym of a peer ID: BLAKE2s-128 with the log-key as key (13.3).
 pub fn audit_pseudonym(key: &[u8], peer_id: &[u8]) -> Vec<u8> {
     let mut m = <Blake2sMac<U16> as KeyInit>::new_from_slice(key).expect("log-key 1–32 bytes");
     m.update(peer_id);
@@ -76,7 +76,7 @@ pub fn canonical_ip(address: &str) -> Option<String> {
     })
 }
 
-/// Truncation per 14.3: IPv4 to /24, IPv6 to /48. Already truncated ones stay the same.
+/// Truncation per 13.3: IPv4 to /24, IPv6 to /48. Already truncated ones stay the same.
 pub fn truncate_ip(ip: &str) -> String {
     if ip.contains('/') {
         return ip.to_string();

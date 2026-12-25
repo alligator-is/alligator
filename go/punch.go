@@ -1,6 +1,6 @@
 package alligator
 
-// Hole punching (SPEC 13.4, PLANUNG 67 step 4b.5, P1–P9): two nodes connected over a relay
+// Hole punching (SPEC 12.4, PLANUNG 67 step 4b.5, P1–P9): two nodes connected over a relay
 // try a direct connection. A calls node.nat.punch at B (both learn each other's
 // candidates, A measures the RTT), then sends node.nat.sync; B dials at once, A after
 // RTT/2. Both dial from the port they listen on (TCP simultaneous open). A is the Noise
@@ -29,7 +29,7 @@ const (
 	PunchAttempts = 3
 	// PunchPerCaller per minute and PunchParallel in the node (P4).
 	PunchPerCaller = 3
-	// PunchParallel: at most this many hole punching attempts at once in the node (SPEC 13.4).
+	// PunchParallel: at most this many hole punching attempts at once in the node (SPEC 12.4).
 	PunchParallel = 4
 	// PunchSyncWindow: node.nat.sync counts only this long after node.nat.punch (P4).
 	PunchSyncWindow = 10 * time.Second
@@ -63,7 +63,7 @@ func newPunchCtx() *punchCtx {
 	return &punchCtx{calls: map[PeerID][]time.Time{}, pending: map[PeerID]punchPending{}}
 }
 
-// sweepPunch removes what limits nothing any more (14.3): calls of node.nat.punch over a minute
+// sweepPunch removes what limits nothing any more (13.3): calls of node.nat.punch over a minute
 // old and the candidates of the other side for which node.nat.sync comes too late (P4).
 func sweepPunch(p *punchCtx, now time.Time) {
 	p.mu.Lock()
@@ -253,10 +253,10 @@ func localFor(listen []netip.AddrPort, target netip.AddrPort) (netip.AddrPort, b
 }
 
 var punchDescribe = map[string]map[string]any{
-	"node.nat.punch": {"desc": "exchanges candidates for a direct connection; only over a relay (13.4)",
+	"node.nat.punch": {"desc": "exchanges candidates for a direct connection; only over a relay (12.4)",
 		"args":   map[string]any{"t": "tuple", "elems": []any{map[string]any{"t": "array", "items": map[string]any{"t": "bytes", "max": uint64(64)}, "max": uint64(PunchMaxAddrs)}}},
 		"result": map[string]any{"t": "array", "items": map[string]any{"t": "bytes"}}, "timeoutS": uint64(10)},
-	"node.nat.sync": {"desc": "both sides dial now (13.4)", "args": map[string]any{"t": "tuple", "elems": []any{}}},
+	"node.nat.sync": {"desc": "both sides dial now (12.4)", "args": map[string]any{"t": "tuple", "elems": []any{}}},
 }
 
 // punchMethods: node.nat.punch and node.nat.sync (P1).
@@ -335,7 +335,7 @@ func punchMethods(p *punchCtx) []ServiceMethod {
 	}
 }
 
-// refreshObserved asks up to 3 peers connected over TCP how they see this node (13.2)
+// refreshObserved asks up to 3 peers connected over TCP how they see this node (12.2)
 // and keeps the public IPs.
 func (p *punchCtx) refreshObserved(ctx context.Context) {
 	conns := PoolAll(p.n.mgr.pool)
@@ -401,7 +401,7 @@ func HolePunch(ctx context.Context, n *RunningNode, relayed *RPCConn) (*RPCConn,
 			return nil, ErrPunchFailed
 		}
 		if c := punchOnce(ctx, n, relayed, peer, listen, targets, rtt); c != nil {
-			// calls still running over the relay finish first (5.2, 13.4)
+			// calls still running over the relay finish first (5.2, 12.4)
 			GoawayRPC(relayed, GoawayDirect, 0, 0)
 			return c, nil
 		}

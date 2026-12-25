@@ -161,7 +161,7 @@ export function LiveChart({ title, series, spanS, height = 80, plain }: { title:
 }
 
 /**
- * Open calls of a node: the sum of `open-calls` over its connections (`admin.peers` live, SPEC 14), and their
+ * Open calls of a node: the sum of `open-calls` over its connections (`admin.peers` live, SPEC 13), and their
  * history, one value per sample of the metrics (so both lines of a chart share the time axis).
  */
 export function useOpenCalls(id: number, list: MetricSample[], on = true): { now: number | undefined, values: number[] } {
@@ -584,7 +584,7 @@ function LoadCell({ used, title }: { used: number | undefined, title: string }) 
 }
 
 /**
- * Who serves a method best right now (the same ranking a distributed call uses, SPEC 13.5): for the own
+ * Who serves a method best right now (the same ranking a distributed call uses, SPEC 12.5): for the own
  * methods that several connected nodes offer, refreshed every few seconds.
  */
 function BestFor({ nodes }: { nodes: NodeEntry[] }) {
@@ -634,7 +634,7 @@ function BestFor({ nodes }: { nodes: NodeEntry[] }) {
 
 /**
  * Nodes on this computer that do not report their load (`"load": false` in `node.json`, the default, SPEC
- * 14.2): one click sets `"load": true` and restarts the node if this app started it (`load` is not
+ * 13.2): one click sets `"load": true` and restarts the node if this app started it (`load` is not
  * changeable while running); a node started elsewhere takes it at its next start.
  */
 function LoadSwitch({ nodes }: { nodes: NodeEntry[] }) {

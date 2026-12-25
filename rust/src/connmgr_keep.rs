@@ -1,4 +1,4 @@
-//! Kept peers of the connection manager (SPEC 13.1, PLANUNG VM9, VM10, VM18; step 4f.5): set
+//! Kept peers of the connection manager (SPEC 12.1, PLANUNG VM9, VM10, VM18; step 4f.5): set
 //! up at once, held with `node.conn.hold` and set up again after a loss: after 1 s ±20 %, at once
 //! when the other node ends, after a failure when the waiting time is over. Part of `connmgr.rs`.
 //!

@@ -1,4 +1,4 @@
-// Access and deletion cover every store of a node that names a peer (SPEC 14.4, PLANUNG RF26):
+// Access and deletion cover every store of a node that names a peer (SPEC 13.4, PLANUNG RF26):
 // own devices, .from of own tokens, node.json, address records, failed setups. The last test
 // reminds of the two methods when a new store appears.
 import assert from "node:assert/strict";
@@ -138,7 +138,7 @@ test("the deletion says what stays, and no other file names the peer (RF26)", as
 	assert.notEqual(getAddressRecord(n.lookup.book, n.identity.peerId, Date.now()), undefined);
 });
 
-test("failed setups with their addresses are in both methods (RF26, 13.1)", async (t) => {
+test("failed setups with their addresses are in both methods (RF26, 12.1)", async (t) => {
 	const listen = "/ip4/127.0.0.1/tcp/0";
 	const a = folder(t, 1, { listen: [listen], connect: { lookup: false } });
 	const n = await runNode(join(a, "node.json"), { dialLoopback: true });
@@ -239,7 +239,7 @@ const STORES: Record<string, string> = {
 	"websocket.headers": "one request",
 };
 
-test("a new store belongs into both methods (SPEC 14.4)", () => {
+test("a new store belongs into both methods (SPEC 13.4)", () => {
 	const src = import.meta.dirname;
 	const found = new Set<string>();
 	for (const file of readdirSync(src).filter((f) => f.endsWith(".ts") && !f.endsWith(".test.ts"))) {
@@ -254,7 +254,7 @@ test("a new store belongs into both methods (SPEC 14.4)", () => {
 	assert.deepEqual(
 		[...found].filter((x) => !(x in STORES)),
 		[],
-		"new store: if it keeps a peer ID or an IP address, it belongs into admin.privacy.export and .delete and into SPEC 14.1, 14.3 and 14.4 (also in Go and Rust); then enter it in STORES with the reason",
+		"new store: if it keeps a peer ID or an IP address, it belongs into admin.privacy.export and .delete and into SPEC 13.1, 13.3 and 13.4 (also in Go and Rust); then enter it in STORES with the reason",
 	);
 	assert.deepEqual(Object.keys(STORES).filter((x) => !found.has(x)), [], "gone from the code: take it out of STORES");
 });

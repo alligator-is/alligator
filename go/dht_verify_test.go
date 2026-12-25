@@ -254,7 +254,7 @@ func TestDHTVerifiedEnds(t *testing.T) {
 	wantEqual(t, "nobody has said so yet", DHTStatusOf(a).Contacts, 2)
 	r.version.Add(1)
 	wantEqual(t, "revoked", fmt.Sprintln(DHTStatusOf(a).Contacts, dhtKnown(a), dhtEnded(a)), "1 [3] [2]\n")
-	kept := func(peer PeerID) string { // for the access (14.4)
+	kept := func(peer PeerID) string { // for the access (13.4)
 		until, failed, ok := dhtVerifyKnown(a, peer)
 		return fmt.Sprintln(until, failed, ok)
 	}
@@ -277,7 +277,7 @@ func TestDHTVerifiedEnds(t *testing.T) {
 	wantEqual(t, "the last ms", DHTStatusOf(a).Verified, 1)
 	c.pass(1)
 	wantEqual(t, "its token has ended", fmt.Sprintln(DHTStatusOf(a).Verified, dhtEnded(a)), "0 [2 3]\n")
-	// a deletion (14.4) forgets that it was verified too
+	// a deletion (13.4) forgets that it was verified too
 	end := c.now().Add(time.Minute)
 	r.end(end)
 	dhtUntil(t, "once more", back)
@@ -332,7 +332,7 @@ func TestDHTVerifyPause(t *testing.T) {
 	wantEqual(t, "pauses", dhtCheck(ctx, a, node, false), false)
 	wantEqual(t, "one call", r.count(all), 1)
 	if until, failed, ok := dhtVerifyKnown(a, node.PeerID); !ok || until != nil || len(failed) != 1 || failed[0].Port != b.Port {
-		t.Error("for the access (14.4):", until, failed, ok)
+		t.Error("for the access (13.4):", until, failed, ok)
 	}
 	dhtGrant(a, node.PeerID, DHTGrant{Until: r.until, Holds: func() bool { return true }})
 	dhtUntil(t, "asked again at once", func() bool { return dhtKnown(a) == "[2]" })
@@ -351,7 +351,7 @@ func TestDHTVerifyPause(t *testing.T) {
 	wantEqual(t, "without a TCP port there is no check", dhtCheck(ctx, a, other, false), false)
 }
 
-// The source of a failed check is forgotten an hour later, the contact is not (14.3).
+// The source of a failed check is forgotten an hour later, the contact is not (13.3).
 func TestDHTVerifySourceForgotten(t *testing.T) {
 	r := dhtNewRules(1)
 	c := &dhtTestClock{start: time.Now()}

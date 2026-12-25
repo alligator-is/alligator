@@ -47,7 +47,7 @@ type NodeSetup struct {
 	InviteRoot *RootKey
 	// waiting: redemptions waiting for confirmation (EL14); hook and admin API share them.
 	waiting *inviteWaiting
-	// brake of $invite (EL11); a running node removes from it what is over (14.3)
+	// brake of $invite (EL11); a running node removes from it what is over (13.3)
 	brake *inviteBrake
 
 	mu     sync.Mutex
@@ -319,7 +319,7 @@ func NodeFromConfig(n *LoadedNode, now time.Time) (*NodeSetup, error) {
 	}
 	log, err := NewAuditLog(AuditOptions{Dir: filepath.Join(dir, "audit"), Log: &c.Log}, now)
 	if err == nil {
-		StartAuditTimer(log) // deadlines daily even without new entries (14.3)
+		StartAuditTimer(log) // deadlines daily even without new entries (13.3)
 	}
 	if err != nil {
 		return nil, err

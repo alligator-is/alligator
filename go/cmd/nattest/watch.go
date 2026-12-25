@@ -1,7 +1,7 @@
 package main
 
 // Commands for the checks of the connection manager (PLANUNG step 4f.8). Every state of a
-// peer (13.1) is printed as {"state", "peer", "at"} (at in Unix ms); stdin takes one command per
+// peer (12.1) is printed as {"state", "peer", "at"} (at in Unix ms); stdin takes one command per
 // line, each answered with one JSON line; the end of stdin stops the node:
 //
 //	find <peer>    connects with nothing but the peer ID: {"find", "start", "ms", "via"},

@@ -1,6 +1,6 @@
 package alligator
 
-// Relay (SPEC 13.3, PLANUNG 67 step 4b.3, R1–R9): a node with "relay": {"serve": true}
+// Relay (SPEC 12.3, PLANUNG 67 step 4b.3, R1–R9): a node with "relay": {"serve": true}
 // connects two peers that cannot reach each other directly. The target holds
 // node.relay.reserve open; the caller calls node.relay.connect; the target takes the wish
 // with node.relay.accept. The relay passes the bstr items of both duplex calls on
@@ -288,13 +288,13 @@ func (st *relayState) accept(ctx context.Context, r Request, in iter.Seq2[any, e
 }
 
 var relayDescribe = map[string]map[string]any{
-	"node.relay.reserve": {"desc": "holds a reservation: every connection wish comes as an item [conn-id, from]; ends after 1 h (13.3)",
+	"node.relay.reserve": {"desc": "holds a reservation: every connection wish comes as an item [conn-id, from]; ends after 1 h (12.3)",
 		"args": map[string]any{"t": "tuple", "elems": []any{}},
 		"item": map[string]any{"t": "tuple", "elems": []any{map[string]any{"t": "uint"}, map[string]any{"t": "peer-id"}}}, "result": map[string]any{"t": "null"}},
-	"node.relay.connect": {"desc": "connects to a peer with a reservation; items are the bytes of the inner connection (13.3)",
+	"node.relay.connect": {"desc": "connects to a peer with a reservation; items are the bytes of the inner connection (12.3)",
 		"args":  map[string]any{"t": "tuple", "elems": []any{map[string]any{"t": "peer-id"}}},
 		"input": map[string]any{"t": "bytes", "max": uint64(RelayChunk)}, "item": map[string]any{"t": "bytes"}, "result": map[string]any{"t": "null"}},
-	"node.relay.accept": {"desc": "takes a connection wish of the own reservation (13.3)",
+	"node.relay.accept": {"desc": "takes a connection wish of the own reservation (12.3)",
 		"args":  map[string]any{"t": "tuple", "elems": []any{map[string]any{"t": "uint"}}},
 		"input": map[string]any{"t": "bytes", "max": uint64(RelayChunk)}, "item": map[string]any{"t": "bytes"}, "result": map[string]any{"t": "null"}},
 }
@@ -310,7 +310,7 @@ func RelayMethods() []ServiceMethod {
 type RelayOptions struct {
 	Guests bool
 	Limits GuestLimits
-	// book: the counters of the guests, for a node that removes from them what is over (14.3)
+	// book: the counters of the guests, for a node that removes from them what is over (13.3)
 	book *guestBook
 }
 

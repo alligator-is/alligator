@@ -1,6 +1,6 @@
 /**
  * Multiaddr (SPEC 2): binary a sequence of (varint code, value), as text `/name/value/…`.
- * Only the subset from Phase 4, the relay address (SPEC 13.3), WebSocket (SPEC 3.1) and the start
+ * Only the subset from Phase 4, the relay address (SPEC 12.3), WebSocket (SPEC 3.1) and the start
  * contacts of the own DHT; without a third-party library.
  */
 import { alligatorError } from "./errors.ts";
@@ -412,7 +412,7 @@ function componentsLength(cs: MaComponent[]): number {
 }
 
 /**
- * A relay address (13.3) split into the address of the relay and its peer ID; `undefined`
+ * A relay address (12.3) split into the address of the relay and its peer ID; `undefined`
  * for any other multiaddr or a relay that is not reached over tcp or WebSocket.
  */
 export function relayBase(b: Uint8Array): { base: Uint8Array; relay: Uint8Array } | undefined {

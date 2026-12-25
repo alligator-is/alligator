@@ -1,6 +1,6 @@
 package alligator
 
-// The daily files of the audit log (SPEC 9.3, 11.4, 14.3, PLANUNG LF5, LF6): <dir>/YYYY-MM-DD
+// The daily files of the audit log (SPEC 9.3, 11.4, 13.3, PLANUNG LF5, LF6): <dir>/YYYY-MM-DD
 // (UTC) with the entries as a CBOR sequence. A day takes a limited number of bytes. Reading and
 // cleaning up go file by file, and a day whose IP addresses are all truncated is not read again:
 // <dir>/truncated names the last one. audit.go keeps the log. Same in js/src/audit-days.ts and
@@ -39,7 +39,7 @@ type dayFiles struct {
 	truncated string
 }
 
-// auditPeriods are the retention periods in ms (14.3).
+// auditPeriods are the retention periods in ms (13.3).
 type auditPeriods struct{ keepMs, ipMs int64 }
 
 // dayName is the name of the daily file for a time, YYYY-MM-DD in UTC.
@@ -192,7 +192,7 @@ func keptEntry(e AuditEntry, now int64, p auditPeriods) (AuditEntry, bool) {
 	return e, true
 }
 
-// pruneDays enforces the retention periods (14.3), file by file. A day that is too old as a whole
+// pruneDays enforces the retention periods (13.3), file by file. A day that is too old as a whole
 // is deleted without reading it. Only these days are read: today and yesterday (a broken end is
 // cut off), those with IP addresses to truncate, and the one whose first entries are too old.
 func pruneDays(d *dayFiles, now int64, p auditPeriods) {

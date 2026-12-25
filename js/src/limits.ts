@@ -41,7 +41,7 @@ export type Gate = {
 export const KEY_FETCH_WINDOW_MS = 60_000;
 /** Window of `limits.handshakeRate`: handshakes per IP and second (9.2). */
 const HANDSHAKE_RATE_WINDOW_MS = 1000;
-/** How often counters per IP that limit nothing any more are removed (14.3, PLANUNG PV19). */
+/** How often counters per IP that limit nothing any more are removed (13.3, PLANUNG PV19). */
 export const COUNTER_SWEEP_MS = 60_000;
 
 /**
@@ -67,7 +67,7 @@ export function ipKey(address: string): string {
 }
 
 /**
- * Removes the counters per IP that limit nothing any more, because their window is over (14.3):
+ * Removes the counters per IP that limit nothing any more, because their window is over (13.3):
  * handshakes per second and fetches of the static key. Whoever is limited now stays limited.
  */
 export function sweepGate(g: Gate): void {
@@ -78,7 +78,7 @@ export function sweepGate(g: Gate): void {
 
 /**
  * Calls `sweep` once a minute (`COUNTER_SWEEP_MS`), so that no counter keeps an IP address until
- * the restart (14.3). Does not keep the process alive; the returned function stops the timer.
+ * the restart (13.3). Does not keep the process alive; the returned function stops the timer.
  */
 export function startCounterSweep(sweep: () => void): () => void {
 	const t = setInterval(sweep, COUNTER_SWEEP_MS);
@@ -217,7 +217,7 @@ export type NodeConfig = {
 	rpc?: RpcConfig;
 	limits?: Limits;
 	onConn?: (c: RpcConn) => void;
-	/** Takes an accepted connection before the handshake, e.g. for a running hole punch (13.4, P6); true if taken. */
+	/** Takes an accepted connection before the handshake, e.g. for a running hole punch (12.4, P6); true if taken. */
 	take?: (socket: Socket) => boolean;
 	/** Shared counters of all listeners of a node (TCP and WebSocket, 9.2); default one per server. */
 	gate?: Gate;

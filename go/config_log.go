@@ -1,6 +1,6 @@
 package alligator
 
-// "log" in node.json (SPEC 11.4, 14.3, PLANUNG LF1, LF10): how long the audit log keeps its entries
+// "log" in node.json (SPEC 11.4, 13.3, PLANUNG LF1, LF10): how long the audit log keeps its entries
 // and the whole IP addresses in them, and whether it also has every access. Part of config.go; node.go starts the log with it. Same rules as
 // js/src/config-log.ts and rust/src/config_log.rs.
 

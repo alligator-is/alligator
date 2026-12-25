@@ -470,7 +470,7 @@ fn config(a: &Args, io: &mut Io) -> R<()> {
     })
 }
 
-/// Export or deletion for a peer ID on this node (SPEC 14.4).
+/// Export or deletion for a peer ID on this node (SPEC 13.4).
 fn privacy(a: &Args, io: &mut Io) -> R<()> {
     let cmd = a.positional.first().cloned().unwrap_or_default();
     let (true, Some(peer)) = (cmd == "export" || cmd == "delete", a.positional.get(1)) else {
@@ -589,7 +589,7 @@ fn mainline_lines(lang: crate::i18n::Lang, e: &Value) -> Vec<String> {
 }
 
 const KIND_NAMES: [&str; 5] = ["call", "sink", "source", "duplex", "notify"];
-/// Prefixes of the methods every node brings along (SPEC 11.1, 13).
+/// Prefixes of the methods every node brings along (SPEC 11.1, 12).
 pub(crate) const BUILT_IN: [&str; 2] = ["admin.", "node."];
 const SCHEMA_KEYS: [&str; 4] = ["args", "input", "item", "result"];
 
@@ -642,7 +642,7 @@ fn methods(a: &Args, io: &mut Io) -> R<()> {
 }
 
 /// `node call`. A plain call is repeated once over a new connection after 421, like `nodeCall`
-/// (SPEC 13.1, PLANUNG PN9); a stream is not, its input may be read already.
+/// (SPEC 12.1, PLANUNG PN9); a stream is not, its input may be read already.
 fn call_cmd(a: &Args, io: &mut Io) -> R<()> {
     let mut again = true;
     match call_once(a, io, &mut again) {
@@ -664,7 +664,7 @@ fn call_once(a: &Args, io: &mut Io, again: &mut bool) -> R<()> {
         *again = false; // the balancer repeats by itself
         return balance_cmd(a, io, &m, args);
     }
-    // protocol methods are not in the manifest: by their fixed ID (SPEC 7.3, PLANUNG BA4)
+    // protocol methods are not in the manifest: by their fixed ID (SPEC 7.1, PLANUNG BA4)
     if let Some(id) = protocol_method(&m) {
         return with_node(a, io, async |c, _, io| {
             let v = until_ctrl_c(&m, async {

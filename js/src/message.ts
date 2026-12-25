@@ -3,7 +3,7 @@
  * (WebSocket, later WebTransport) is shaped like the byte streams of the other transports.
  * Towards handshake and call layer every message gets its 2-byte length again, only inside
  * the process, never on the wire. So handshake, backpressure, half-close and limits stay
- * the same for every transport (PLANUNG WS.1). Like `relaySocket` (13.3).
+ * the same for every transport (PLANUNG WS.1). Like `relaySocket` (12.3).
  */
 import type { Socket } from "node:net";
 import { Duplex } from "node:stream";

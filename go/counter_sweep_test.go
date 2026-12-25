@@ -1,6 +1,6 @@
 package alligator
 
-// Counters per IP address do not stay until the restart (SPEC 14.3, PLANUNG PV19, PV24): what limits
+// Counters per IP address do not stay until the restart (SPEC 13.3, PLANUNG PV19, PV24): what limits
 // nothing any more goes, whoever is limited stays limited, and the timer ends with the listener.
 // The same cases in js/src/counter-sweep.test.ts and in the modules of the Rust library.
 

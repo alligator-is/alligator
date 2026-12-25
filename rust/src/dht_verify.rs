@@ -204,7 +204,7 @@ pub fn dht_grant(s: &Arc<DhtService>, peer: &PeerId, grant: DhtGrant) {
     }
 }
 
-/// Forgets that a peer is verified, with its tokens, and its failed checks (14.4).
+/// Forgets that a peer is verified, with its tokens, and its failed checks (13.4).
 /// True if there was any of it.
 pub(crate) fn dht_verify_forget(st: &mut State, peer: &PeerId) -> bool {
     let Some(v) = &mut st.verify else {
@@ -215,7 +215,7 @@ pub(crate) fn dht_verify_forget(st: &mut State, peer: &PeerId) -> bool {
     v.peers.remove(peer).is_some() || v.checks.failed.len() < before
 }
 
-/// What is kept of the checks of a peer (14.4).
+/// What is kept of the checks of a peer (13.4).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct DhtVerifyKnown {
     /// Until when it is verified (Unix time in ms); `None`: it is not.
@@ -419,7 +419,7 @@ mod tests {
         }
     }
 
-    /// The source of a failed check is forgotten an hour later, the contact is not (14.3).
+    /// The source of a failed check is forgotten an hour later, the contact is not (13.3).
     #[tokio::test]
     async fn the_source_of_a_failed_check_is_forgotten() {
         let ms = Arc::new(AtomicU64::new(0));

@@ -1,4 +1,4 @@
-//! Reachability help for other nodes (SPEC 13.2, PLANUNG 67 step 4b.1, N1–N5):
+//! Reachability help for other nodes (SPEC 12.2, PLANUNG 67 step 4b.1, N1–N5):
 //! `node.nat.observed` returns the address a caller comes from, `node.nat.dialback` dials
 //! the caller back and reports whether the handshake succeeds.
 
@@ -19,7 +19,7 @@ use std::time::{Duration, Instant};
 
 /// Default IDs (SPEC 7.1: the caller takes them from the manifest).
 pub const NAT_OBSERVED_ID: u64 = 59;
-/// Default ID of `node.nat.dialback [multiaddr]` (13.2): dial the caller back at an
+/// Default ID of `node.nat.dialback [multiaddr]` (12.2): dial the caller back at an
 /// address and report whether the handshake succeeded.
 pub const NAT_DIALBACK_ID: u64 = 60;
 /// Window for the dialbacks of a caller (SPEC 9.2, PLANUNG E6).
@@ -31,7 +31,7 @@ pub const DIALBACK_PARALLEL: usize = 4;
 /// Deadline for the handshake of a dialback (PLANUNG N4).
 pub const DIALBACK_TIMEOUT: Duration = Duration::from_secs(5);
 
-/// Is this one of the methods any admitted peer may call without a right (13.2)?
+/// Is this one of the methods any admitted peer may call without a right (12.2)?
 pub fn is_nat_method(name: &str) -> bool {
     matches!(
         name,
@@ -56,7 +56,7 @@ pub(crate) struct Dialbacks {
     running: usize,
 }
 
-/// Removes the dialbacks that limit nothing any more, because they are over a minute old (14.3).
+/// Removes the dialbacks that limit nothing any more, because they are over a minute old (13.3).
 pub(crate) fn sweep_dialbacks(d: &Mutex<Dialbacks>, now: Instant) {
     drop_dialbacks(&mut d.lock().unwrap(), now);
 }
@@ -157,11 +157,11 @@ async fn dialback(
 fn describe(name: &str) -> Value {
     json_value(&match name {
         "node.nat.observed" => serde_json::json!({
-            "desc": "the address the caller comes from, as this node sees it (13.2)",
+            "desc": "the address the caller comes from, as this node sees it (12.2)",
             "args": {"t": "tuple", "elems": []},
             "result": {"t": "any", "desc": "multiaddr, null over the local transport"}}),
         _ => serde_json::json!({
-            "desc": "dials the caller back at this address of its own and reports whether the handshake succeeds (13.2)",
+            "desc": "dials the caller back at this address of its own and reports whether the handshake succeeds (12.2)",
             "args": {"t": "tuple", "elems": [{"t": "bytes", "max": 64}]},
             "result": {"t": "bool"},
             "timeoutS": 10}),
@@ -174,7 +174,7 @@ pub fn nat_methods(hs: HandshakeConfig<'static>) -> Vec<ServiceMethod> {
     nat_methods_of(hs, Arc::default())
 }
 
-/// `nat_methods` for a node that removes from `state` what is over (14.3).
+/// `nat_methods` for a node that removes from `state` what is over (13.3).
 pub(crate) fn nat_methods_of(
     hs: HandshakeConfig<'static>,
     state: Arc<Mutex<Dialbacks>>,

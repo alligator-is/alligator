@@ -1,6 +1,6 @@
 package alligator
 
-// Reachability help for other nodes (SPEC 13.2, PLANUNG 67 step 4b.1, N1–N5):
+// Reachability help for other nodes (SPEC 12.2, PLANUNG 67 step 4b.1, N1–N5):
 // node.nat.observed returns the address a caller comes from, node.nat.dialback dials the
 // caller back and reports whether the handshake succeeds.
 
@@ -29,7 +29,7 @@ const (
 	DialbackTimeout = 5 * time.Second
 )
 
-// IsNatMethod: methods any admitted peer may call without a right (13.2).
+// IsNatMethod: methods any admitted peer may call without a right (12.2).
 func IsNatMethod(name string) bool {
 	switch name {
 	case "node.nat.observed", "node.nat.dialback", "node.nat.punch", "node.nat.sync":
@@ -62,9 +62,9 @@ func tcpRemote(c *RPCConn) (netip.AddrPort, bool) {
 }
 
 var natDescribe = map[string]map[string]any{
-	"node.nat.observed": {"desc": "the address the caller comes from, as this node sees it (13.2)",
+	"node.nat.observed": {"desc": "the address the caller comes from, as this node sees it (12.2)",
 		"args": map[string]any{"t": "tuple", "elems": []any{}}, "result": map[string]any{"t": "any", "desc": "multiaddr, null over the local transport"}},
-	"node.nat.dialback": {"desc": "dials the caller back at this address of its own and reports whether the handshake succeeds (13.2)",
+	"node.nat.dialback": {"desc": "dials the caller back at this address of its own and reports whether the handshake succeeds (12.2)",
 		"args":   map[string]any{"t": "tuple", "elems": []any{map[string]any{"t": "bytes", "max": uint64(64)}}},
 		"result": map[string]any{"t": "bool"}, "timeoutS": uint64(10)},
 }
@@ -84,7 +84,7 @@ type dialed struct {
 func newDialbacks() *dialbacks { return &dialbacks{last: map[PeerID][]dialed{}} }
 
 // sweepDialbacks removes the dialbacks that limit nothing any more, because they are over a
-// minute old (14.3).
+// minute old (13.3).
 func sweepDialbacks(d *dialbacks, now time.Time) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
@@ -103,7 +103,7 @@ func dropDialbacks(d *dialbacks, now time.Time) {
 // (hs.Remote is set per call).
 func NatMethods(hs HandshakeConfig) []ServiceMethod { return natMethods(hs, newDialbacks()) }
 
-// natMethods is NatMethods for a node that removes from d what is over (14.3).
+// natMethods is NatMethods for a node that removes from d what is over (13.3).
 func natMethods(hs HandshakeConfig, d *dialbacks) []ServiceMethod {
 	// admit checks a dialback (N4, N5) and returns the target.
 	admit := func(r Request) (string, error) {

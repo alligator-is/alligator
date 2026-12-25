@@ -284,7 +284,7 @@ func TestDialedConnectionStaysOpenInClosedMode(t *testing.T) {
 	}
 }
 
-// node.nat.punch only with a TCP address to listen on (13.4, P1).
+// node.nat.punch only with a TCP address to listen on (12.4, P1).
 func TestPunchOnlyWithListener(t *testing.T) {
 	ctx := context.Background()
 	a := connNode(t, "", 35, `right("echo");`, nil)

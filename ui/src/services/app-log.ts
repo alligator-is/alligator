@@ -1,7 +1,7 @@
 /**
  * The "Log" workspace: what the app itself reports (its notifications, connects and disconnects) and the
- * audit logs (`admin.log`, SPEC 14) of the answering nodes in one list, newest first. Only shown, kept in
- * memory while the app runs, never written anywhere (SPEC 14.2).
+ * audit logs (`admin.log`, SPEC 13) of the answering nodes in one list, newest first. Only shown, kept in
+ * memory while the app runs, never written anywhere (SPEC 13.2).
  */
 import type { NotificationEntry } from "../core/identities.ts"
 import type { LogItem } from "./live.ts"
@@ -18,7 +18,7 @@ export type LogRow = {
 	text: string, peer?: string, ip?: string,
 }
 
-/** Node log kinds (SPEC 14) that mean something was refused; the node logs no errors of its own. */
+/** Node log kinds (SPEC 13) that mean something was refused; the node logs no errors of its own. */
 const NODE_WARN = new Set(["forbidden", "rejected", "dropped"])
 
 export function appRow(e: NotificationEntry): LogRow {

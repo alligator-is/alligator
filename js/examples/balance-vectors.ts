@@ -1,5 +1,5 @@
 /**
- * Generates vectors/balance.json: the choice of a provider on the caller (SPEC 13.5, PLANUNG 65
+ * Generates vectors/balance.json: the choice of a provider on the caller (SPEC 12.5, PLANUNG 65
  * step 4e.1). Go and Rust must leave out the same providers, rank the rest in the same order with
  * the same `f`, `d` and `cost`, draw the same with the given random numbers, pick the same by key,
  * reach the same pause states and the same retry answers. Values are JSON (maps as objects).
@@ -327,7 +327,7 @@ const durations = [100, 200, 50, 400, 100, 100].map((ms) => {
 // JSON.stringify writes -0 as 0, but here it must stay a float (SPEC 5.4)
 const negZero = (_: string, x: unknown) => (Object.is(x, -0) ? "<-0.0>" : x);
 const json = JSON.stringify({
-	about: "SPEC 13.5, PLANUNG 65 (L1–L7) and step 4e.6 (GZ7–GZ10): choice of a provider on the caller. Peer IDs as hex; groups of a provider are the proven ones, sorted; baseline is the default of the balancer; f, d and cost rounded to 6 places (compare with tolerance 1e-6).",
+	about: "SPEC 12.5, PLANUNG 65 (L1–L7) and step 4e.6 (GZ7–GZ10): choice of a provider on the caller. Peer IDs as hex; groups of a provider are the proven ones, sorted; baseline is the default of the balancer; f, d and cost rounded to 6 places (compare with tolerance 1e-6).",
 	constants: { loadStaleMs: 30000, failsToPause: 3, pauseMs: 30000, avoid429Ms: 5000, measuredFrom: 5, ewmaWeight: 0.2, maxRetries: 2 },
 	choice: choiceCases, parse: parseCases, health: healthCases, retry, durations,
 }, negZero, "\t").replaceAll('"<-0.0>"', "-0.0");

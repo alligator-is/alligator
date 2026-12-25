@@ -300,7 +300,7 @@ pub fn dht_failed(t: &mut DhtTable, node: &DhtNode) -> Option<DhtNode> {
     move_up(t.options.per_subnet, b, moved)
 }
 
-/// Removes a node from the table (14.4). Returns the replacement that moved up, for a
+/// Removes a node from the table (13.4). Returns the replacement that moved up, for a
 /// `ping`.
 pub fn dht_remove(t: &mut DhtTable, id: &[u8]) -> Option<DhtNode> {
     let b = t.buckets.get_mut(dht_common_bits(&t.self_id, id))?;

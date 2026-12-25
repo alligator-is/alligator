@@ -1,5 +1,5 @@
 /**
- * Limits for the node's own dialing (SPEC 9.2, 13.1, PLANUNG VM8, VM17; step 4f.4):
+ * Limits for the node's own dialing (SPEC 9.2, 12.1, PLANUNG VM8, VM17; step 4f.4):
  * waiting time per peer after a failed setup, concurrent attempts (`limits.dials`) and
  * attempts per target IP and minute (`limits.dialsPerIp`).
  *
@@ -13,7 +13,7 @@ import { multiaddrText } from "./multiaddr.ts";
 export const BACKOFF_MIN_MS = 1_000;
 /** Longest waiting time, before the random part (VM8). */
 export const BACKOFF_MAX_MS = 300_000;
-/** Random part of each waiting time: ±20 %, uniformly distributed (13.1). */
+/** Random part of each waiting time: ±20 %, uniformly distributed (12.1). */
 export const BACKOFF_JITTER = 0.2;
 /** Window of `limits.dialsPerIp`. */
 export const DIALS_PER_IP_WINDOW_MS = 60_000;
@@ -31,7 +31,7 @@ export function backoffDelay(failures: number, random: () => number): number {
 
 /**
  * The error `backoff` with the time left until the next attempt. `reason`: why a relay did not
- * connect at the last one (13.3), if it was in the way.
+ * connect at the last one (12.3), if it was in the way.
  */
 export type BackoffError = AlligatorError & { retryInMs: number; reason?: string };
 
@@ -106,7 +106,7 @@ export function dialIpKey(addr: Uint8Array): string | undefined {
 
 /**
  * Removes the counters per target IP that limit nothing any more, because their last attempt is
- * over a minute old (14.3). Whoever is limited now stays limited.
+ * over a minute old (13.3). Whoever is limited now stays limited.
  */
 export function sweepDialLimits(d: DialLimits): void {
 	const now = d.now();

@@ -440,7 +440,7 @@ func RevocationsGapless(s *RevocationStore, rootID []byte) (gapless uint64, know
 	return 0, false
 }
 
-// PruneRevocations deletes expired entries (until passed, not 0; 8.8, 14.3).
+// PruneRevocations deletes expired entries (until passed, not 0; 8.8, 13.3).
 func PruneRevocations(s *RevocationStore, now time.Time) int {
 	s.mu.Lock()
 	defer s.mu.Unlock()

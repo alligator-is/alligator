@@ -68,7 +68,7 @@ export function inviteFrom(c: RpcConn): string | undefined {
 }
 
 /**
- * The source whose limits a guest of this relay counts for (13.3, RF2), if the method is open to
+ * The source whose limits a guest of this relay counts for (12.3, RF2), if the method is open to
  * guests; same key as for the brake of `$invite`, undefined over the local transport.
  */
 export function guestFrom(c: RpcConn, method: number): string | undefined {
@@ -83,7 +83,7 @@ export function allowed(c: RpcConn, m: ServiceMethod, args: Value[]): boolean {
 }
 
 /**
- * Does an incoming call count as `open` in a load report (13.5, PLANUNG BA7)? Only calls of the
+ * Does an incoming call count as `open` in a load report (12.5, PLANUNG BA7)? Only calls of the
  * application: not the protocol methods (`$…`) and not the node's own (`admin.…`, `node.…`,
  * among them `node.load.watch` itself).
  */
@@ -92,10 +92,10 @@ export function countsAsLoad(name: string): boolean {
 }
 
 export const isLoadName = (name: string) => name === "node.load.get" || name === "node.load.watch";
-/** node.nat.* is open to every admitted peer (13.2); same test as isNatMethod in nat.ts. */
+/** node.nat.* is open to every admitted peer (12.2); same test as isNatMethod in nat.ts. */
 const isNatName = (name: string) => name === "node.nat.observed" || name === "node.nat.dialback" || name === "node.nat.punch" || name === "node.nat.sync";
 /**
- * Open to every admitted peer, the method checks the caller itself: node.nat.* (13.2),
+ * Open to every admitted peer, the method checks the caller itself: node.nat.* (12.2),
  * node.invite.renew (EL17), node.devices.revoke/lost and node.invite.gone (EL24, EL25),
  * node.conn.hold (PLANUNG VM10), node.dht.info (DH17).
  */
@@ -103,7 +103,7 @@ const FREE_NAMES = new Set(["node.invite.renew", "node.devices.revoke", "node.de
 export const isFreeName = (name: string) => isNatName(name) || FREE_NAMES.has(name);
 
 /**
- * May the peer call `node.load.*` (13.5, PLANUNG L10)? With its own right, or when it may call at
+ * May the peer call `node.load.*` (12.5, PLANUNG L10)? With its own right, or when it may call at
  * least one application method of the node (not `admin.*`, not `node.*`), checked with empty
  * arguments.
  */

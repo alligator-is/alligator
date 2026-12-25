@@ -37,7 +37,7 @@ import { isRelayUrl, isOrigin, isTrustedProxy, isProxyUrl, isObject, isListenAdd
 
 const TOP_KEYS = ["v", "seed", "appKey", "appKeyFile", "profile", "listen", "announce", "mdns", "connect", "peers", "pkarr", "dht", "mainline", "roots", "mode", "metadata", "local", "access", "limits", "adminRemote", "trustGroupsFrom", "log", "load", "nat", "portMapping", "relay", "hw", "invite", "ws", "proxy"];
 
-/** Known keys of `hw` (13.5); others are `unknown` in node.json, where typing errors should show. */
+/** Known keys of `hw` (12.5); others are `unknown` in node.json, where typing errors should show. */
 const HW_KEYS = { top: ["cpu", "ram", "gpu", "net"], cpu: ["cores", "score"], gpu: ["vram", "score", "api"], net: ["up", "down"] };
 
 /** An `appKey` has at most this many bytes (4). */

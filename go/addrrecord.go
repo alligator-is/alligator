@@ -230,7 +230,7 @@ func GetAddressRecord(b *AddressBook, peer PeerID, nowMs uint64) ([]byte, Addres
 	return e.rec, e.r, true
 }
 
-// ForgetAddressRecord removes the record of a peer (deletion, 14.4); false if there was none.
+// ForgetAddressRecord removes the record of a peer (deletion, 13.4); false if there was none.
 func ForgetAddressRecord(b *AddressBook, peer PeerID) bool {
 	b.mu.Lock()
 	defer b.mu.Unlock()

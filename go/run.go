@@ -133,7 +133,7 @@ type RunningNode struct {
 	// own dialing: concurrent attempts and attempts per target IP (VM17); checkLimits for the
 	// checks of the DHT (2.3)
 	dialLimits, checkLimits *DialLimits
-	// what the relay counts for its guests, and the dialbacks for others (13.2, 13.3)
+	// what the relay counts for its guests, and the dialbacks for others (12.2, 12.3)
 	guests    *guestBook
 	dialbacks *dialbacks
 	// renewing of invitation tokens (EL17): one run at a time, last attempt per token
@@ -164,7 +164,7 @@ func RunNode(path string, opts RunOptions) (*RunningNode, error) {
 	c := loaded.Config
 	for _, m := range opts.Methods {
 		if c.Relay.Guests && m.ID == NatIDs.Observed { // who calls such a relay uses the fixed ID (RF2)
-			return nil, fmt.Errorf("alligator: method %s: ID %d belongs to node.nat.observed at a relay with guests (SPEC 13.3)", m.Name, m.ID)
+			return nil, fmt.Errorf("alligator: method %s: ID %d belongs to node.nat.observed at a relay with guests (SPEC 12.3)", m.Name, m.ID)
 		}
 	}
 	setup, err := NodeFromConfig(loaded, time.Now())
@@ -201,14 +201,14 @@ func RunNode(path string, opts RunOptions) (*RunningNode, error) {
 	methods = append(methods, AdminInviteMethods(setup, admin, AdminInviteIDs, func(ctx context.Context, p PeerID, a [][]byte) (*RPCConn, error) {
 		return inviteConnect(self)(ctx, p, a)
 	})...)
-	if c.Load { // load reports only on request of the node (13.5, 14.2)
+	if c.Load { // load reports only on request of the node (12.5, 13.2)
 		methods = append(methods, LoadMethods(NewLoadMeter(c.Hw, uint64(c.Limits.InboundCalls), admin.OpenIncoming))...)
 	}
 	guests, dialbacks := newGuestBook(DefaultGuestLimits), newDialbacks()
-	if c.Relay.Serve { // relay for others, only on request (13.3, 14.2)
+	if c.Relay.Serve { // relay for others, only on request (12.3, 13.2)
 		methods = append(methods, RelayMethodsWith(RelayOptions{Guests: c.Relay.Guests, book: guests})...)
 	}
-	// reachability help for other nodes, each part only if switched on (13.2, PLANUNG Y2)
+	// reachability help for other nodes, each part only if switched on (12.2, PLANUNG Y2)
 	for _, m := range natMethods(setup.Handshake, dialbacks) {
 		if m.Name == "node.nat.observed" && c.Nat.Observe || m.Name == "node.nat.dialback" && c.Nat.Dialback {
 			// a guest of the relay asks for its own address before it punches (RF2)
@@ -228,7 +228,7 @@ func RunNode(path string, opts RunOptions) (*RunningNode, error) {
 		methods = append(methods, DHTJoinMethod(join, DefaultDHTIDs.Join))
 	}
 	var punch *punchCtx
-	if c.Nat.Punch && len(setup.Listen) > 0 { // hole punching over a relay (13.4, P1)
+	if c.Nat.Punch && len(setup.Listen) > 0 { // hole punching over a relay (12.4, P1)
 		punch = newPunchCtx()
 		methods = append(methods, punchMethods(punch)...)
 	}
@@ -362,7 +362,7 @@ func RunNode(path string, opts RunOptions) (*RunningNode, error) {
 	return n, nil
 }
 
-// sweepNode removes the counters per IP of a running node that limit nothing any more (14.3);
+// sweepNode removes the counters per IP of a running node that limit nothing any more (13.3);
 // those of its gate go with its listeners (sweepListener), those of the DHT with its service.
 func sweepNode(n *RunningNode) {
 	now := time.Now()
@@ -376,7 +376,7 @@ func sweepNode(n *RunningNode) {
 	}
 }
 
-// NodeDial: the node dials peer itself (13.1, PLANUNG D4), with its own identity and its own
+// NodeDial: the node dials peer itself (12.1, PLANUNG D4), with its own identity and its own
 // tokens from held/ for peer (HeldFor, PLANUNG EL26), also over relay addresses (over an
 // open connection to the relay, VM6c). The connection serves the node's functions, goes
 // into the node's pool and shows in admin.peers as out.
@@ -511,7 +511,7 @@ func startRunNode(ctx context.Context, n *RunningNode, loaded *LoadedNode, opts 
 	if err != nil {
 		return parts, err
 	}
-	// reachability (13.2, E1–E5): only with connections, otherwise 0 bytes
+	// reachability (12.2, E1–E5): only with connections, otherwise 0 bytes
 	var bound []netip.AddrPort
 	var ips []string
 	var ports []uint16 // port mapping only for IPv4 (PLANUNG J4)
@@ -571,7 +571,7 @@ func startRunNode(ctx context.Context, n *RunningNode, loaded *LoadedNode, opts 
 		n.Admin.mainline = n.mainline
 		n.Admin.mu.Unlock()
 	}
-	if c.PortMapping { // forwarding at the router (13.2, D7), only on request; for the DHT its UDP port too
+	if c.PortMapping { // forwarding at the router (12.2, D7), only on request; for the DHT its UDP port too
 		rec.mapper = &portMapper{done: make(chan struct{})}
 		n.mapper = rec.mapper
 		go portMapLoop(ctx, rec.mapper, ports, udp)
@@ -579,7 +579,7 @@ func startRunNode(ctx context.Context, n *RunningNode, loaded *LoadedNode, opts 
 	recheck, rechecks := reachRecheck()
 	parts.recheck = recheck
 	go reachLoop(ctx, rec, bound, rechecks)
-	// relays (13.3, PLANUNG U1–U6): a reservation at each, not while public
+	// relays (12.3, PLANUNG U1–U6): a reservation at each, not while public
 	n.Admin.SetRelays(c.Relay.Use)
 	wake := newRelayWake()
 	for i := range rec.relays {

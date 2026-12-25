@@ -436,7 +436,7 @@ async fn over_a_relay_one_place_is_enough() {
     assert!(rpc_relayed(&c));
 }
 
-/// `node.nat.punch` only with a TCP address to listen on (13.4, P1).
+/// `node.nat.punch` only with a TCP address to listen on (12.4, P1).
 #[tokio::test]
 async fn punch_only_with_a_listener() {
     let code = r#"right("echo");"#;

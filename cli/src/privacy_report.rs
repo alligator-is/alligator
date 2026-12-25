@@ -1,4 +1,4 @@
-//! `alligator privacy report` (SPEC 14.5, PLANUNG LF14, LF15): which personal data the nodes keep,
+//! `alligator privacy report` (SPEC 13.5, PLANUNG LF14, LF15): which personal data the nodes keep,
 //! where, for how long and who gets them, from their `node.json` alone. It is the basis for the
 //! records of processing (Art. 30 GDPR, Art. 12 Swiss DSG), not a finished document: what only the
 //! operator knows is a named gap. Never an `appKey`, a key, a token, a ticket or the name of a peer.
@@ -14,7 +14,7 @@ use crate::new::{folders, networks, project_dir};
 use crate::{Io, p};
 
 /// Everything a node may keep about people, in the order of the report. Texts: `privacy.<id>` (name),
-/// `.what`, `.where`, `.keep`. A test compares them with the tables of SPEC 14.1 and 14.3.
+/// `.what`, `.where`, `.keep`. A test compares them with the tables of SPEC 13.1 and 13.3.
 const KINDS: &[&str] = &[
     "connections",
     "log",
@@ -371,7 +371,7 @@ pub fn report_cmd(a: &Args, io: &mut Io) -> R<()> {
 mod tests {
     use super::*;
 
-    /// The rows of SPEC 14.1 and of 14.3 every kind stands for.
+    /// The rows of SPEC 13.1 and of 13.3 every kind stands for.
     type Rows = (
         &'static str,
         &'static [&'static str],
@@ -447,7 +447,7 @@ mod tests {
             .collect()
     }
 
-    /// PLANUNG LF14: red if 14.1 or 14.3 has a row that is missing in the report, or the other way round.
+    /// PLANUNG LF14: red if 13.1 or 13.3 has a row that is missing in the report, or the other way round.
     #[test]
     fn every_kind_of_data_of_the_spec_is_in_the_report() {
         let file = Path::new(env!("CARGO_MANIFEST_DIR")).join("../spec/SPEC.md");
@@ -461,8 +461,8 @@ mod tests {
         let of = |f: fn(&Rows) -> &'static [&'static str]| {
             sorted(ROWS.iter().flat_map(f).map(|x| x.to_string()).collect())
         };
-        assert_eq!(sorted(rows(&spec, "14.1 ")), of(|r| r.1));
-        let mut kept = rows(&spec, "14.3 ");
+        assert_eq!(sorted(rows(&spec, "13.1 ")), of(|r| r.1));
+        let mut kept = rows(&spec, "13.3 ");
         // the only thing stored that says nothing about people
         kept.retain(|r| r != "Manifeste");
         assert_eq!(sorted(kept), of(|r| r.2));

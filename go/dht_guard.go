@@ -88,7 +88,7 @@ func dhtTake(w *dhtWindow, key string, max int, lengthMs, clockMs int64) bool {
 }
 
 // DHTGuardSweep removes the counters per IP that limit nothing any more, because their window is
-// over (14.3). Whoever is limited now stays limited.
+// over (13.3). Whoever is limited now stays limited.
 func DHTGuardSweep(g *DHTGuard, clockMs int64) {
 	if dhtOver(&g.requests, dhtRequestsMs, clockMs) {
 		clear(g.requests.counts)

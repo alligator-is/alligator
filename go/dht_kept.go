@@ -76,7 +76,7 @@ func dhtPlace(s *DHTService, day uint32, target []byte, seq uint64, takers []DHT
 	return p
 }
 
-// dhtWithout is the same without a server that is to be forgotten (14.4); nil if no other has the
+// dhtWithout is the same without a server that is to be forgotten (13.4); nil if no other has the
 // entry. A copy, because the loop may be asking the servers just now.
 func dhtWithout(p *dhtPlaced, peer PeerID) *dhtPlaced {
 	is := func(n DHTNode) bool { return n.PeerID == peer }

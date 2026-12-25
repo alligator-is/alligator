@@ -1,4 +1,4 @@
-// Counters per IP address do not stay until the restart (SPEC 14.3, PLANUNG PV19, PV24): what limits
+// Counters per IP address do not stay until the restart (SPEC 13.3, PLANUNG PV19, PV24): what limits
 // nothing any more goes, whoever is limited stays limited, and the timer ends with the node.
 // The same cases in go/counter_sweep_test.go and in the modules of the Rust library.
 import assert from "node:assert/strict";

@@ -96,7 +96,7 @@ static ADMIN: std::sync::OnceLock<Arc<AdminState>> = std::sync::OnceLock::new();
 static NODE: std::sync::OnceLock<Arc<NodeSetup>> = std::sync::OnceLock::new();
 
 /// Load balancing (PLANUNG 4e.4): `--work <text>` offers `lb.work`, `--work-fail <code>` makes
-/// it answer that error, `--load` offers `node.load.get` and `node.load.watch` (13.5).
+/// it answer that error, `--load` offers `node.load.get` and `node.load.watch` (12.5).
 static WORK: std::sync::OnceLock<(String, u64)> = std::sync::OnceLock::new();
 static LOAD: AtomicBool = AtomicBool::new(false);
 

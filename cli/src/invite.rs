@@ -134,7 +134,7 @@ fn invite_error(m: &str, e: CallError) -> Fail {
         (CODE_FORBIDDEN, "invite") => fail("inviteRefused", p!()),
         (CODE_TOO_MANY, _) => fail("inviteTooMany", p!()),
         (CODE_UNREACHABLE, "inviting node unreachable") => fail("inviteUnreachable", p!()),
-        // what the relay in the invitation said (13.3)
+        // what the relay in the invitation said (12.3)
         (CODE_UNREACHABLE, "relay lets no guests through") => fail("inviteRelayGuests", p!()),
         (CODE_UNREACHABLE, "relay busy") => fail("inviteRelayBusy", p!()),
         (CODE_UNREACHABLE, "peer not at the relay") => fail("inviteRelayAbsent", p!()),
@@ -784,7 +784,7 @@ fn dialer(s: Arc<NodeSetup>) -> InviteDial {
                 proxy: s.proxy.clone(),
                 ..DialOptions::default()
             };
-            // the text and not `{:?}`: the library tells by it why a relay did not connect (13.3)
+            // the text and not `{:?}`: the library tells by it why a relay did not connect (12.3)
             let sc = connect_addrs_with(&addrs, &cfg, &hello, &opts)
                 .await
                 .map_err(|e| e.to_string())?;

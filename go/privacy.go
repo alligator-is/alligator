@@ -1,8 +1,8 @@
 package alligator
 
-// Data access and erasure (SPEC 14.4, PLANUNG 3b.6, RF26): admin.privacy.export,
+// Data access and erasure (SPEC 13.4, PLANUNG 3b.6, RF26): admin.privacy.export,
 // admin.privacy.log and admin.privacy.delete. A node stores for a peer ID: tokens in the store tokens/
-// (and the same ones in the authorizer), entries in the audit log (as pseudonym, 14.3), the
+// (and the same ones in the authorizer), entries in the audit log (as pseudonym, 13.3), the
 // static ML-KEM key in the cache, open connections, redemptions of invitations, its address
 // record, failed setups and, with the DHT on, its address as contact there (2.4). The operator's
 // own settings name peers too: own devices (invites/devices), the inviting node of own tokens
@@ -65,7 +65,7 @@ func TokenRevocationIDs(token []byte) ([][]byte, error) {
 }
 
 // StoreEntries returns all readable tokens in the store with their ref, without
-// changing the order of use (data access, 14.4).
+// changing the order of use (data access, 13.4).
 func StoreEntries(s *TokenStore) [][2]any {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -86,7 +86,7 @@ func StoreEntries(s *TokenStore) [][2]any {
 	return out
 }
 
-// StoreRemove removes a token from the store (erasure, 14.4); false if it was missing.
+// StoreRemove removes a token from the store (erasure, 13.4); false if it was missing.
 func StoreRemove(s *TokenStore, ref []byte) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -101,7 +101,7 @@ func StoreRemove(s *TokenStore, ref []byte) bool {
 // KeyCacheOf is the cache that handshakes with this configuration use.
 func KeyCacheOf(cfg HandshakeConfig) *KeyCache { return keyCache(cfg) }
 
-// ForgetStaticKey removes the static key of a peer (erasure, 14.4).
+// ForgetStaticKey removes the static key of a peer (erasure, 13.4).
 func ForgetStaticKey(c *KeyCache, p PeerID) bool {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -139,7 +139,7 @@ func tokensOf(n *NodeSetup, peer []byte) []heldToken {
 }
 
 // logOf: entries of the audit log for this peer, day by day: pseudonym with every existing
-// log-key (14.3).
+// log-key (13.3).
 func logOf(n *NodeSetup, peer []byte) iter.Seq[[]AuditEntry] {
 	return func(yield func([]AuditEntry) bool) {
 		l := n.RPC.Audit
@@ -421,7 +421,7 @@ func peekStaticKey(c *KeyCache, p PeerID) []byte {
 
 // PrivacyDelete: tokens (store and authorizer), the static key, the peer's redemptions of
 // invitations (after revoking their tokens, EL19), its address record, its failed setups and its
-// contact in the DHT go immediately. Until the end of their retention period (14.3) the entries
+// contact in the DHT go immediately. Until the end of their retention period (13.3) the entries
 // in the audit log and the revocations concerning the peer's tokens stay; open connections stay,
 // without tokens. Own devices, waiting messages, .from of own tokens and node.json stay too and
 // are only counted: the protection against lost devices and the operator's settings depend on

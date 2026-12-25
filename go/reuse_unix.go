@@ -7,7 +7,7 @@ import "syscall"
 // soReusePort is SO_REUSEPORT; syscall does not name it on every system.
 const soReusePort = soReusePortValue
 
-// reuseControl lets a dialing socket share the port of the listener (13.4, P5).
+// reuseControl lets a dialing socket share the port of the listener (12.4, P5).
 func reuseControl(_, _ string, c syscall.RawConn) error {
 	var serr error
 	err := c.Control(func(fd uintptr) {

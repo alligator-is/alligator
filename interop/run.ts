@@ -841,15 +841,15 @@ for (const prof of profiles) {
 }
 await relay.close();
 
-console.log("\nFinding addresses (4.5, $lookup via B, one hop): profile, B, C, A:");
+console.log("\nFinding addresses (step 4.5, $lookup via B, one hop): profile, B, C, A:");
 for (const r of lookupRows) console.log(`${r.profile.padEnd(9)}${r.b.padEnd(6)}${r.c.padEnd(6)}${r.a.padEnd(6)}${r.cell.ok ? "ok" : `ERROR ✗  ${r.cell.detail}`}`);
 const lookupFailed = lookupRows.filter((r) => !r.cell.ok).length;
 console.log(lookupFailed === 0 ? `$lookup: all ${lookupRows.length} combinations passed` : `$lookup: ${lookupFailed} errors`);
-console.log("\nmDNS (4.6, unicast on loopback): profile, server, client:");
+console.log("\nmDNS (step 4.6, unicast on loopback): profile, server, client:");
 for (const r of mdnsRows) if (!r.cell.ok) console.log(`${r.profile.padEnd(9)}${r.server.padEnd(6)}${r.client.padEnd(6)}ERROR ✗  ${r.cell.detail}`);
 const mdnsFailed = mdnsRows.filter((r) => !r.cell.ok).length;
 const mdnsPairs = mdnsRows.length - profiles.length * langs.length;
-console.log("\npkarr (4.7, test relay on loopback): profile, server, client:");
+console.log("\npkarr (step 4.7, test relay on loopback): profile, server, client:");
 for (const r of pkarrRows) if (!r.cell.ok) console.log(`${r.profile.padEnd(9)}${r.server.padEnd(6)}${r.client.padEnd(6)}ERROR ✗  ${r.cell.detail}`);
 const pkarrFailed = pkarrRows.filter((r) => !r.cell.ok).length;
 const pkarrPairs = pkarrRows.length - profiles.length * langs.length;

@@ -494,7 +494,7 @@ fn relay_addresses_are_dialed_last() {
     assert!(dial_target(&bad).is_err());
 }
 
-/// Hole punching (13.4, PLANUNG P1–P9): A and B know each other only over the relay; after
+/// Hole punching (12.4, PLANUNG P1–P9): A and B know each other only over the relay; after
 /// `node_hole_punch` A has a direct TCP connection to B and the relayed one closes.
 #[tokio::test]
 async fn hole_punch_gives_a_direct_connection() {
@@ -560,7 +560,7 @@ async fn hole_punch_gives_a_direct_connection() {
         .await
         .expect("B dials after node.nat.sync")
         .unwrap();
-    // a call that runs over the relay meanwhile still gets its answer (13.4; finding of 4c.9)
+    // a call that runs over the relay meanwhile still gets its answer (12.4; finding of 4c.9)
     let slow = tokio::spawn({
         let relayed = relayed.clone();
         async move { invoke_name(&relayed, "slow", vec![]).await }

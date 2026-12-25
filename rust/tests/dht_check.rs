@@ -20,7 +20,7 @@ fn forgetting_old_sources_changes_no_answer() {
     replay(true);
 }
 
-/// `sweep`: before each step the sources that count no more are forgotten (14.3).
+/// `sweep`: before each step the sources that count no more are forgotten (13.3).
 fn replay(sweep: bool) {
     let v = vectors();
     let cases = v["cases"].as_array().unwrap();

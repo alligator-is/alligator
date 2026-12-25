@@ -1,4 +1,4 @@
-//! The audit log in `alligator node …` (SPEC 11.1, 14.4): `node privacy export` completes a long
+//! The audit log in `alligator node …` (SPEC 11.1, 13.4): `node privacy export` completes a long
 //! log, and the settings of the log change only at the node itself. Everything on 127.0.0.1.
 
 mod common;

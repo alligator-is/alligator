@@ -1,6 +1,6 @@
-//! Access request and erasure (SPEC 14.4, PLANUNG 3b.6, RF26): `admin.privacy.export`,
+//! Access request and erasure (SPEC 13.4, PLANUNG 3b.6, RF26): `admin.privacy.export`,
 //! `admin.privacy.log` and `admin.privacy.delete`. A node stores for a peer ID: tokens in the store
-//! `tokens/` (and the same ones in the authorizer), entries in the audit log (as pseudonym, 14.3),
+//! `tokens/` (and the same ones in the authorizer), entries in the audit log (as pseudonym, 13.3),
 //! the static ML-KEM key in the cache, open connections, redemptions of invitations, its address
 //! record, failed setups and, with the DHT on, its address as contact there (2.4). The operator's
 //! own settings name peers too: own devices (`invites/devices`), the inviting node of own tokens
@@ -407,7 +407,7 @@ pub fn privacy_export(x: &PrivacyCtx, peer: &[u8]) -> Result<Value, CallError> {
 
 /// Erasure: tokens (store and authorizer), the static key, the peer's redemptions of
 /// invitations (after revoking their tokens, EL19), its address record, its failed setups and
-/// its contact in the DHT go immediately. Until the end of their retention period (14.3), the
+/// its contact in the DHT go immediately. Until the end of their retention period (13.3), the
 /// audit log entries and the revocations concerning the peer's tokens remain; open connections
 /// remain, but without tokens. Own devices, waiting messages, `.from` of own tokens and node.json
 /// stay too and are only counted: the protection against lost devices and the operator's settings

@@ -165,7 +165,7 @@ export function dhtRunStatus(r: DhtRun): DhtRunStatus {
 	return { mode: s.server ? "server" : "client", state: r.state, contacts: s.contacts, verified: s.verified, stored: s.stored, published: r.published, inbound: s.inbound };
 }
 
-/** Forgets the contact with this peer ID, in the table, in `dht.cache` and as server with the own entry, and its checks (14.4). True if there was any of it. */
+/** Forgets the contact with this peer ID, in the table, in `dht.cache` and as server with the own entry, and its checks (13.4). True if there was any of it. */
 export function dhtForgetPeer(r: DhtRun, peer: PeerId): boolean {
 	const cached = r.cached.some((c) => equalBytes(c.peerId, peer));
 	r.cached = r.cached.filter((c) => !equalBytes(c.peerId, peer));
@@ -181,7 +181,7 @@ export function dhtForgetPeer(r: DhtRun, peer: PeerId): boolean {
 	return known || cached || took;
 }
 
-/** The address of `dht.cache` or the table for a peer (14.4), replacements included, or that of a server with the own entry. */
+/** The address of `dht.cache` or the table for a peer (13.4), replacements included, or that of a server with the own entry. */
 export function dhtKnownPeer(r: DhtRun, peer: PeerId): { ip: Uint8Array; port: number; seen: number } | undefined {
 	const table = r.service.table.buckets.flatMap((b) => [...b.contacts, ...b.replacements].map(cachedOf));
 	const takers = [...r.placed.values()].flatMap((p) => p.takers.map((n) => ({ peerId: n.peerId, ip: n.ip, port: n.port, seen: p.seq })));

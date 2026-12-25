@@ -1,5 +1,5 @@
 {
-	"about": "SPEC 13.5, PLANUNG 65 (L1–L7) and step 4e.6 (GZ7–GZ10): choice of a provider on the caller. Peer IDs as hex; groups of a provider are the proven ones, sorted; baseline is the default of the balancer; f, d and cost rounded to 6 places (compare with tolerance 1e-6).",
+	"about": "SPEC 12.5, PLANUNG 65 (L1–L7) and step 4e.6 (GZ7–GZ10): choice of a provider on the caller. Peer IDs as hex; groups of a provider are the proven ones, sorted; baseline is the default of the balancer; f, d and cost rounded to 6 places (compare with tolerance 1e-6).",
 	"constants": {
 		"loadStaleMs": 30000,
 		"failsToPause": 3,

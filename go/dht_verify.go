@@ -207,7 +207,7 @@ func dhtGrant(s *DHTService, peer PeerID, grant DHTGrant) {
 	}
 }
 
-// dhtVerifyKnown is what is kept of the checks of a peer (14.4): until when it is verified (Unix
+// dhtVerifyKnown is what is kept of the checks of a peer (13.4): until when it is verified (Unix
 // time in ms, nil if it is not), and where a check has failed. False if there is nothing. Call it
 // without holding mu.
 func dhtVerifyKnown(s *DHTService, peer PeerID) (until any, failed []DHTNode, ok bool) {
@@ -233,7 +233,7 @@ func dhtVerifyKnown(s *DHTService, peer PeerID) (until any, failed []DHTNode, ok
 	return until, failed, until != nil || len(failed) > 0
 }
 
-// dhtVerifyForget forgets that a peer is verified, with its tokens, and its failed checks (14.4).
+// dhtVerifyForget forgets that a peer is verified, with its tokens, and its failed checks (13.4).
 // True if there was any of it. The caller holds mu.
 func dhtVerifyForget(s *DHTService, peer PeerID) bool {
 	if s.verify == nil {

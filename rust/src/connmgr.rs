@@ -1,4 +1,4 @@
-//! Connection manager of a running node (SPEC 13.1, PLANUNG VM1–VM3, VM6, VM16, VM21; step
+//! Connection manager of a running node (SPEC 12.1, PLANUNG VM1–VM3, VM6, VM16, VM21; step
 //! 4f.2): all connections of the node go into one pool (5.2, a direct one before one over a
 //! relay); `node_connect` returns the preferred connection to a peer or dials it once, also
 //! when several ask at the same time; `node_call` calls over it and tries once more on 421.
@@ -49,7 +49,7 @@ pub const PEER_RELAYED: &str = "relayed";
 /// The preferred connection goes over a relay and the manager tries hole punching (VM7).
 pub const PEER_PUNCHING: &str = "punching";
 /// No usable connection: a dial to the peer failed, and the next one waits until its
-/// waiting time is over (13.1).
+/// waiting time is over (12.1).
 pub const PEER_BACKOFF: &str = "backoff";
 /// Connections are still open but all of them are being drained (5.2), and no dial is
 /// running.
@@ -70,7 +70,7 @@ pub enum ConnectError {
     /// no connection within the deadline
     Timeout,
     /// the last setup failed; the time left until the next attempt (VM8), and why a relay did
-    /// not connect at the last one (13.3), if it was in the way
+    /// not connect at the last one (12.3), if it was in the way
     Backoff(Duration, Option<RelayRefusal>),
     /// a limit of the node's own connections or attempts (VM17)
     Limit(&'static str),
@@ -309,7 +309,7 @@ pub(crate) struct Attempts {
     pub(crate) addrs: Vec<Vec<u8>>,
 }
 
-/// Failed attempts with a peer and the addresses tried, for access (14.4); `None` without any.
+/// Failed attempts with a peer and the addresses tried, for access (13.4); `None` without any.
 pub(crate) fn manager_attempts(m: &Manager, peer: &PeerId) -> Option<Attempts> {
     let punch = punch_failures(&m.punching.lock().unwrap(), peer);
     let g = m.backoff.lock().unwrap();
@@ -326,7 +326,7 @@ pub(crate) fn manager_attempts(m: &Manager, peer: &PeerId) -> Option<Attempts> {
     })
 }
 
-/// Forgets the failed attempts with a peer (deletion, 14.4); `false` without any. The next one
+/// Forgets the failed attempts with a peer (deletion, 13.4); `false` without any. The next one
 /// waits as after a first failure; a kept peer is set up again at once.
 pub(crate) fn manager_forget(m: &Manager, peer: &PeerId) -> bool {
     if manager_attempts(m, peer).is_none() {

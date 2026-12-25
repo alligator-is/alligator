@@ -143,7 +143,7 @@ pub(crate) struct InviteBrake {
     shares: HashMap<String, Share>,
 }
 
-/// Removes what brakes nothing any more (14.3): failed attempts whose window is over and shares
+/// Removes what brakes nothing any more (13.3): failed attempts whose window is over and shares
 /// without a running redemption whose minute is over. Whoever is braked now stays braked.
 pub(crate) fn sweep_invite_brake(b: &Mutex<InviteBrake>, now: Instant) {
     let mut b = b.lock().unwrap();

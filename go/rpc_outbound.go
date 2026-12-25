@@ -195,7 +195,7 @@ func Describe(ctx context.Context, c *RPCConn) (any, error) {
 
 // DescribeIn is like Describe, with the texts in lang (e.g. de or de-CH) where the other side has
 // them. Only for people who look at the methods: the language says something about them (SPEC
-// 14.2). "en" and "" ask without a language, which gives the same texts. An older node
+// 13.2). "en" and "" ask without a language, which gives the same texts. An older node
 // refuses a language with 400: then the standard texts.
 func DescribeIn(ctx context.Context, c *RPCConn, lang string) (any, error) {
 	if lang == "" || lowerLang(lang) == standardLang {

@@ -1,6 +1,6 @@
 package alligator
 
-// Distributed calls (SPEC 13.5, PLANUNG 65 step 4e.3): the caller names a method instead of a
+// Distributed calls (SPEC 12.5, PLANUNG 65 step 4e.3): the caller names a method instead of a
 // peer, and a balancer picks one of the providers with the selection from balance.go.
 //
 //	b := NewBalancer(BalancerOptions{Conns: func() []*RPCConn { return conns }})
@@ -10,8 +10,8 @@ package alligator
 // has the method with the right kind, plus a list of the application (dialed when needed);
 // with Only just that list (PLANUNG L17). Per connection one $describe (its duration is the
 // round trip) and node.load.watch, if offered; own open calls, the duration until DONE (kind 0),
-// pauses after failures and retries at another provider as 13.5 allows (PLANUNG L18).
-// Load values stay in memory only while they hold (30 s) and are never logged (14.2).
+// pauses after failures and retries at another provider as 12.5 allows (PLANUNG L18).
+// Load values stay in memory only while they hold (30 s) and are never logged (13.2).
 // Same in TS (distribute.ts) and Rust (distribute.rs).
 
 import (
@@ -136,7 +136,7 @@ func ProviderState(b *Balancer, peer PeerID) string {
 	return b.health.State([]byte(peer), b.o.Now())
 }
 
-// OutcomeOf: how a failed call ended, as far as the choice is concerned (13.5).
+// OutcomeOf: how a failed call ended, as far as the choice is concerned (12.5).
 func OutcomeOf(err error) string {
 	var ce *CallError
 	if !errors.As(err, &ce) {
@@ -427,7 +427,7 @@ func candidateOf(b *Balancer, p provider, name string, now float64) *Candidate {
 		if age := now - i.loadAt; age <= LoadStaleMs {
 			c.Load, c.LoadAgeMs = i.load, age
 		} else {
-			i.load = nil // older than 30 s: not kept (14.2)
+			i.load = nil // older than 30 s: not kept (13.2)
 		}
 	}
 	if m := b.measured[peerHex(p.conn.Peer)+"/"+name]; m != nil {
@@ -596,7 +596,7 @@ func note(ctx context.Context, b *Balancer, p provider, name string, started flo
 	return outcome
 }
 
-// withRetries runs attempt at a chosen provider and retries elsewhere as 13.5 allows: at most
+// withRetries runs attempt at a chosen provider and retries elsewhere as 12.5 allows: at most
 // twice, only before the first item flowed (attempt reports it with flowed).
 func withRetries[T any](ctx context.Context, b *Balancer, name string, kind uint8, o BalanceOptions, attempt func(p provider, flowed func()) (T, error)) (T, error) {
 	tried := map[string]bool{}
@@ -697,7 +697,7 @@ func streamWaitFirst(ctx context.Context, s *Stream) error {
 }
 
 // BalancedSource: call with output (kind 2) at a chosen provider. The stream stays with it
-// (13.5); it is retried elsewhere only if it ends with an error before the first item.
+// (12.5); it is retried elsewhere only if it ends with an error before the first item.
 func BalancedSource(ctx context.Context, b *Balancer, name string, args []any, o BalanceOptions) (*Stream, error) {
 	return withRetries(ctx, b, name, KindOutput, o, func(p provider, _ func()) (*Stream, error) {
 		s, err := OpenStream(ctx, p.conn, p.id, KindOutput, args)

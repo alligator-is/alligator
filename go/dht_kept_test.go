@@ -83,7 +83,7 @@ func TestDHTEntryLost(t *testing.T) {
 	}
 }
 
-// A server with its entry is to be forgotten (14.4).
+// A server with its entry is to be forgotten (13.4).
 func TestDHTForgetTaker(t *testing.T) {
 	var ms atomic.Int64
 	a, _, c, _ := dhtOwner(t, &ms, 0)

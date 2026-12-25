@@ -264,7 +264,7 @@ export function revocationsGapless(s: RevocationStore, rootId: Uint8Array): numb
 	return root && equalBytes(root.rootId, rootId) ? root.gapless : null;
 }
 
-/** Deletes expired entries (`until` passed, not 0; SPEC 8.8, 14.3). Returns the count. */
+/** Deletes expired entries (`until` passed, not 0; SPEC 8.8, 13.3). Returns the count. */
 export function pruneRevocations(s: RevocationStore, now = new Date()): number {
 	let n = 0;
 	for (const root of s.roots.values()) {

@@ -1,6 +1,6 @@
 package alligator
 
-// Guests at a relay (SPEC 13.3, PLANUNG 68.9, RF1–RF8): with "relay": {"serve": true, "guests":
+// Guests at a relay (SPEC 12.3, PLANUNG 68.9, RF1–RF8): with "relay": {"serve": true, "guests":
 // true} also peers without a right may call node.relay.connect for a short time, so that who has
 // nothing but an invitation reaches the inviting node. The relay says so in its HELLO; then the
 // caller uses the fixed IDs and needs no manifest, which a node in closed mode shows only to
@@ -148,7 +148,7 @@ type GuestLimits struct {
 // DefaultGuestLimits are the GuestLimits of a relay.
 var DefaultGuestLimits = GuestLimits{Bytes: 256 * 1024, Time: 180 * time.Second, PerMinute: 10, PerSource: 4, PerTarget: 8, Total: 32}
 
-// guestBook is what a relay counts for its guests; nothing of it is stored (14.3).
+// guestBook is what a relay counts for its guests; nothing of it is stored (13.3).
 type guestBook struct {
 	limits GuestLimits
 	mu     sync.Mutex
@@ -177,7 +177,7 @@ func (b *guestBook) attempt(source string, now time.Time) bool {
 	return true
 }
 
-// sweepGuests removes the attempts of the guests once their minute is over (14.3). Whoever is
+// sweepGuests removes the attempts of the guests once their minute is over (13.3). Whoever is
 // limited now stays limited.
 func sweepGuests(b *guestBook, now time.Time) {
 	b.mu.Lock()

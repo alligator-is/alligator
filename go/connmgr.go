@@ -1,6 +1,6 @@
 package alligator
 
-// Connection manager of a running node (SPEC 13.1, PLANUNG VM1–VM3, VM6, VM16, VM21; step
+// Connection manager of a running node (SPEC 12.1, PLANUNG VM1–VM3, VM6, VM16, VM21; step
 // 4f.2): all connections of the node go into one pool (5.2, a direct one before one over a
 // relay); NodeConnect returns the preferred connection to a peer or dials it once, also when
 // several ask at the same time; NodeCall calls over it and tries once more on 421. Over a
@@ -34,13 +34,13 @@ const (
 	PeerConnecting = "connecting"
 	// PeerDirect: the preferred connection to the peer is direct.
 	PeerDirect = "direct"
-	// PeerRelayed: the preferred connection to the peer goes over a relay (13.3).
+	// PeerRelayed: the preferred connection to the peer goes over a relay (12.3).
 	PeerRelayed = "relayed"
 	// PeerPunching: the preferred connection goes over a relay and this node is trying a
-	// direct one by hole punching (13.4, PLANUNG VM7).
+	// direct one by hole punching (12.4, PLANUNG VM7).
 	PeerPunching = "punching"
 	// PeerBackoff: no usable connection; a dial to the peer failed, and the next one waits
-	// until its waiting time is over (13.1).
+	// until its waiting time is over (12.1).
 	PeerBackoff = "backoff"
 	// PeerClosing: no usable connection left; the remaining ones are still closing.
 	PeerClosing = "closing"
@@ -228,7 +228,7 @@ type attempts struct {
 	addrs       [][]byte
 }
 
-// managerAttempts: failed attempts with a peer and the addresses tried, for access (14.4);
+// managerAttempts: failed attempts with a peer and the addresses tried, for access (13.4);
 // false without any.
 func managerAttempts(m *manager, peer PeerID) (attempts, bool) {
 	var a attempts
@@ -248,7 +248,7 @@ func managerAttempts(m *manager, peer PeerID) (attempts, bool) {
 	return a, b != nil || waits
 }
 
-// managerForget forgets the failed attempts with a peer (deletion, 14.4); false without any.
+// managerForget forgets the failed attempts with a peer (deletion, 13.4); false without any.
 // The next one waits as after a first failure; a kept peer is set up again at once.
 func managerForget(m *manager, peer PeerID) bool {
 	if _, ok := managerAttempts(m, peer); !ok {
@@ -543,7 +543,7 @@ func managerClose(m *manager) {
 	}
 }
 
-// NodeConnect returns the preferred connection of the node to peer (13.1, PLANUNG VM2): an
+// NodeConnect returns the preferred connection of the node to peer (12.1, PLANUNG VM2): an
 // open one, also one the peer dialed or one over a relay, otherwise it dials the hints in
 // o.Addrs and the addresses of all sources once (race with supply, 4f.3), also when several
 // ask at the same time.

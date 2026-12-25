@@ -60,11 +60,11 @@ func MetadataLevel(features uint64) (int, error) {
 }
 
 // FeatureProbe is bit 2 of features in HELLO_I: this connection only asks a question (e.g. the
-// probe for the public address of a port, 13.4) and closes again; it never competes with
+// probe for the public address of a port, 12.4) and closes again; it never competes with
 // others (5.2).
 const FeatureProbe uint64 = 4
 
-// FeatureGuests is bit 3 of features: this node is a relay with guests (13.3, PLANUNG RF2). It
+// FeatureGuests is bit 3 of features: this node is a relay with guests (12.3, PLANUNG RF2). It
 // answers node.relay.connect (ID 64) and, if it offers it, node.nat.observed (ID 59) also for
 // peers that are not admitted, under exactly these IDs.
 const FeatureGuests uint64 = 8

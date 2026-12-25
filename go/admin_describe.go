@@ -21,7 +21,7 @@ var nullS = sm{"t": "null"}
 func structS(fields sm) sm { return sm{"t": "struct", "fields": fields} }
 func arrayS(items sm) sm   { return sm{"t": "array", "items": items} }
 
-// privacyExportS and privacyDeleteS: results of admin.privacy.* (14.4, Appendix C).
+// privacyExportS and privacyDeleteS: results of admin.privacy.* (13.4, Appendix C).
 var (
 	privacyExportS = func() sm {
 		str, uint, bytes := sm{"t": "str"}, sm{"t": "uint"}, sm{"t": "bytes"}

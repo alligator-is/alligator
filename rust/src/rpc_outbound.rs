@@ -233,7 +233,7 @@ pub async fn describe(c: &RpcConn) -> Result<Value, CallError> {
 }
 
 /// Like [`describe`], with the texts in `lang` (e.g. `de` or `de-CH`) where the other side has them.
-/// Only for people who look at the methods: the language says something about them (SPEC 14.2). `en`
+/// Only for people who look at the methods: the language says something about them (SPEC 13.2). `en`
 /// and "" ask without a language, which gives the same texts. An older node refuses a language
 /// with 400: then the standard texts.
 pub async fn describe_in(c: &RpcConn, lang: &str) -> Result<Value, CallError> {

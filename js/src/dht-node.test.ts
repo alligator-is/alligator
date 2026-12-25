@@ -1,4 +1,4 @@
-// The DHT in a running node (SPEC 2.4, 11.1, 13.1, PLANUNG DH15, DH17, DH19, DH20): discovery,
+// The DHT in a running node (SPEC 2.4, 11.1, 12.1, PLANUNG DH15, DH17, DH19, DH20): discovery,
 // node.dht.info, admin.status, admin.dht.lookup and the privacy methods.
 import assert from "node:assert/strict";
 import { createSocket } from "node:dgram";

@@ -52,7 +52,7 @@ const code = (p: Promise<unknown>) =>
 		(e) => (isCallError(e) ? e.callCode : -1),
 	);
 
-test("node.load.get and node.load.watch: only with load true, rights as in 13.5 (PLANUNG L10)", async (t) => {
+test("node.load.get and node.load.watch: only with load true, rights as in 12.5 (PLANUNG L10)", async (t) => {
 	const n = await node(t, { load: true, hw: HW });
 	const app = await dial(t, n, 3, ["echo", "slow"]);
 	const v = (await invokeName(app, "node.load.get", [])) as { [k: string]: Value };

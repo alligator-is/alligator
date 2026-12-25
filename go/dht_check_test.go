@@ -29,7 +29,7 @@ func TestDHTCheckVectors(t *testing.T) {
 	if err := json.Unmarshal(b, &v); err != nil || len(v.Cases) == 0 || len(v.Renewals) == 0 {
 		t.Fatalf("%d cases, %d renewals, %v", len(v.Cases), len(v.Renewals), err)
 	}
-	// every second time the sources that count no more are forgotten before each step (14.3); the
+	// every second time the sources that count no more are forgotten before each step (13.3); the
 	// answers stay the same
 	for n := range 2 * len(v.Cases) {
 		c, sweep := v.Cases[n/2], n%2 == 1

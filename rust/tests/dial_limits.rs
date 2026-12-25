@@ -415,7 +415,7 @@ async fn at_most_ten_fetches_of_the_static_key_per_ip_and_minute() {
     assert_eq!(got, want);
 }
 
-// PV19: counters per target IP go once they limit nothing any more (SPEC 14.3).
+// PV19: counters per target IP go once they limit nothing any more (SPEC 13.3).
 #[test]
 fn sweep_of_the_attempts_per_target_ip() {
     let time = Arc::new(AtomicU64::new(1_000_000));

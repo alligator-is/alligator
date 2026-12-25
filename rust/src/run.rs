@@ -172,7 +172,7 @@ pub async fn sync_invites(n: &RunningNode) -> usize {
     crate::invites::sync_invites(&p.setup, &conns).await
 }
 
-/// The node dials `peer` itself (13.1, PLANUNG D4): with its own identity and its own tokens
+/// The node dials `peer` itself (12.1, PLANUNG D4): with its own identity and its own tokens
 /// from `held/`, also over relay addresses (an open connection to the relay is used, VM6c).
 /// The connection serves the node's functions, goes into the pool and shows in
 /// `admin.peers` as `out`. `node_connect` uses an open connection instead.
@@ -293,7 +293,7 @@ pub(crate) fn adopt_idle(
     conn
 }
 
-/// The preferred connection of the node to `peer` (13.1, PLANUNG VM2): an open one, also one
+/// The preferred connection of the node to `peer` (12.1, PLANUNG VM2): an open one, also one
 /// the peer dialed or one over a relay, otherwise it collects addresses (the hints in
 /// `o.addrs` and the sources of node.json, 4f.3) and dials once, also when several ask at
 /// the same time. `ConnectError::NoAddress` when no source knows an address,
@@ -352,7 +352,7 @@ pub fn node_conns(n: &RunningNode, peer: &PeerId) -> Vec<RpcConn> {
     crate::connmgr::manager_conns(&n.mgr, peer)
 }
 
-/// Tries a direct connection to the peer of a connection over a relay (13.4, PLANUNG P8);
+/// Tries a direct connection to the peer of a connection over a relay (12.4, PLANUNG P8);
 /// needs `"nat"` and a TCP listener. On success the relayed connection is closed gently.
 pub async fn node_hole_punch(
     n: &RunningNode,
@@ -392,7 +392,7 @@ pub async fn run_node(path: &Path, opts: RunOptions) -> Result<RunningNode, Stri
         && c.relay_guests
     {
         return Err(format!(
-            "method {}: ID {observed} belongs to node.nat.observed at a relay with guests (SPEC 13.3)",
+            "method {}: ID {observed} belongs to node.nat.observed at a relay with guests (SPEC 12.3)",
             m.name
         ));
     }
@@ -485,7 +485,7 @@ pub async fn run_node(path: &Path, opts: RunOptions) -> Result<RunningNode, Stri
         Some(dial),
     ));
     if c.load {
-        // load reports only on request of the node (13.5, 14.2)
+        // load reports only on request of the node (12.5, 13.2)
         let a = admin.clone();
         let open = move || {
             let conns: Vec<RpcConn> = a
@@ -505,16 +505,16 @@ pub async fn run_node(path: &Path, opts: RunOptions) -> Result<RunningNode, Stri
         );
         methods.extend(crate::load::load_methods(Arc::new(meter)));
     }
-    // what the relay and the dialbacks count, so that the node can remove what is over (14.3)
+    // what the relay and the dialbacks count, so that the node can remove what is over (13.3)
     let relay = crate::relay::relay_state(crate::guests::GUEST_LIMITS);
     let dialbacks = Arc::new(Mutex::new(crate::nat::Dialbacks::default()));
     if c.relay_serve {
-        // relay for others, only on request (13.3, 14.2)
+        // relay for others, only on request (12.3, 13.2)
         methods.extend(crate::relay::relay_methods_of(relay.clone()));
     }
     let punch = (c.nat.punch && !setup.listen.is_empty())
         .then(|| Arc::new(crate::punch::PunchCtx::default()));
-    // reachability help for other nodes, each part only if switched on (13.2, PLANUNG Y2)
+    // reachability help for other nodes, each part only if switched on (12.2, PLANUNG Y2)
     methods.extend(
         crate::nat::nat_methods_of(setup.handshake, dialbacks.clone())
             .into_iter()
@@ -524,7 +524,7 @@ pub async fn run_node(path: &Path, opts: RunOptions) -> Result<RunningNode, Stri
             }),
     );
     if let Some(p) = &punch {
-        // hole punching over a relay (13.4, PLANUNG P1)
+        // hole punching over a relay (12.4, PLANUNG P1)
         methods.extend(crate::punch::punch_methods(p.clone()));
     }
     // holding connections without bytes (PLANUNG VM10): at most limits.holds in the node
@@ -749,7 +749,7 @@ pub async fn run_node(path: &Path, opts: RunOptions) -> Result<RunningNode, Stri
         }
         let _ = parts_cell.set(Arc::downgrade(&parts));
         n.parts = Some(parts.clone());
-        // counters per IP go once they limit nothing any more (14.3); those of the gate go with
+        // counters per IP go once they limit nothing any more (13.3); those of the gate go with
         // its listeners, those of the DHT with its service
         let (brake, punch) = (setup.invite_brake.clone(), punch.clone());
         n.tasks.push(tokio::spawn(crate::limits::counter_sweep(
@@ -780,7 +780,7 @@ pub async fn run_node(path: &Path, opts: RunOptions) -> Result<RunningNode, Stri
                 crate::invites::sync_invites(&parts.setup, &conns).await;
             }
         }));
-        // reachability (13.2, PLANUNG E1–E5): only with connections, otherwise 0 bytes
+        // reachability (12.2, PLANUNG E1–E5): only with connections, otherwise 0 bytes
         let bound: Vec<std::net::SocketAddr> = n
             .addresses
             .iter()
@@ -867,7 +867,7 @@ pub async fn run_node(path: &Path, opts: RunOptions) -> Result<RunningNode, Stri
             bound,
             recheck.clone(),
         )));
-        // relays (13.3, PLANUNG U1–U6): a reservation at each, not while public
+        // relays (12.3, PLANUNG U1–U6): a reservation at each, not while public
         *admin.relays.lock().unwrap() = c.relay_use.iter().map(|t| (t.clone(), false)).collect();
         // the connection to the relay from the manager (4f.5), like dialing over it (VM6c);
         // started once the manager can dial
@@ -934,7 +934,7 @@ pub async fn run_node(path: &Path, opts: RunOptions) -> Result<RunningNode, Stri
     }
 }
 
-/// Reachability of the running node (13.2, E5): `public`, `private` or `unknown`.
+/// Reachability of the running node (12.2, E5): `public`, `private` or `unknown`.
 pub fn node_reach(n: &RunningNode) -> &'static str {
     n.parts.as_ref().map_or(crate::reach::REACH_UNKNOWN, |p| {
         p.admin.reach.lock().unwrap().0

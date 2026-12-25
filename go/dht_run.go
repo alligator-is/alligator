@@ -156,7 +156,7 @@ func DHTRunStatusOf(r *DHTRun) DHTRunStatus {
 }
 
 // DHTForgetPeer forgets the contact with this peer ID, in the table, in dht.cache and as server with
-// the own entry, and its checks (14.4). True if there was any of it.
+// the own entry, and its checks (13.4). True if there was any of it.
 func DHTForgetPeer(r *DHTRun, peer PeerID) bool {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -175,7 +175,7 @@ func DHTForgetPeer(r *DHTRun, peer PeerID) bool {
 	return known
 }
 
-// DHTKnownPeer returns the contact with this peer ID in the table or in dht.cache (14.4),
+// DHTKnownPeer returns the contact with this peer ID in the table or in dht.cache (13.4),
 // replacements included, or that of a server with the own entry.
 func DHTKnownPeer(r *DHTRun, peer PeerID) (DHTCached, bool) {
 	r.mu.Lock()

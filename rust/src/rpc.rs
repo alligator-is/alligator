@@ -51,7 +51,7 @@ pub const CODE_CANCELED: u64 = 499;
 pub const CODE_INTERNAL: u64 = 500;
 /// Local only, never sent.
 pub const CODE_CONNECTION_LOST: u64 = 502;
-/// Target not reachable (relay, SPEC 13.3).
+/// Target not reachable (relay, SPEC 12.3).
 pub const CODE_UNREACHABLE: u64 = 503;
 /// The handler ran longer than allowed, or waited that long for credits (SPEC 4, 6.4).
 pub const CODE_TIMEOUT: u64 = 504;
@@ -209,7 +209,7 @@ pub(crate) struct EntryData {
     /// Holds the connection open without being a sign of life: no `$ping` for it
     /// (`node.conn.hold`, PLANUNG VM10).
     pub(crate) quiet: bool,
-    /// callee: a call of the application, counted as `open` in `node.load.*` (13.5, PLANUNG BA7)
+    /// callee: a call of the application, counted as `open` in `node.load.*` (12.5, PLANUNG BA7)
     pub(crate) load: bool,
 }
 
@@ -273,7 +273,7 @@ pub(crate) struct State {
 /// State of one connection of the call layer; used through [`RpcConn`].
 pub struct RpcInner {
     pub peer: Option<PeerId>,
-    /// runs over a relay (13.3, PLANUNG VM6b)
+    /// runs over a relay (12.3, PLANUNG VM6b)
     pub(crate) relayed: std::sync::atomic::AtomicBool,
     /// called once when one side says `$goaway` (connection manager)
     pub(crate) on_going_away: Mutex<Option<Arc<dyn Fn() + Send + Sync>>>,

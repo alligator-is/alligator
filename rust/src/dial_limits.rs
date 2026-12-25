@@ -1,4 +1,4 @@
-//! Limits for the node's own dialing (SPEC 9.2, 13.1, PLANUNG VM8, VM17; step 4f.4): waiting
+//! Limits for the node's own dialing (SPEC 9.2, 12.1, PLANUNG VM8, VM17; step 4f.4): waiting
 //! time per peer after a failed setup, concurrent attempts (`limits.dials`) and attempts per
 //! target IP and minute (`limits.dialsPerIp`).
 //!
@@ -18,7 +18,7 @@ use crate::multiaddr::{MA_DNS, MA_DNS4, MA_DNS6, MA_IP4, MA_IP6, multiaddr_compo
 pub const BACKOFF_MIN: Duration = Duration::from_secs(1);
 /// Longest waiting time, before the random part (VM8).
 pub const BACKOFF_MAX: Duration = Duration::from_secs(300);
-/// Random part of each waiting time: ±20 %, uniformly distributed (13.1).
+/// Random part of each waiting time: ±20 %, uniformly distributed (12.1).
 pub const BACKOFF_JITTER: f64 = 0.2;
 /// Window of `limits.dialsPerIp`.
 pub const DIALS_PER_IP_WINDOW: Duration = Duration::from_secs(60);
@@ -175,7 +175,7 @@ pub fn dial_ip_key(addr: &[u8]) -> Option<Vec<u8>> {
 }
 
 /// Removes the counters per target IP that limit nothing any more, because their last attempt is
-/// over a minute old (14.3). Whoever is limited now stays limited.
+/// over a minute old (13.3). Whoever is limited now stays limited.
 pub fn sweep_dial_limits(d: &DialLimits) {
     sweep_state(&mut d.state.lock().unwrap(), (d.now)());
 }

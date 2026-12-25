@@ -101,4 +101,4 @@ console.log(await invokeName(conn, "echo", ["hello"]));
 
 Über ein Relay geht es, wenn das Ticket eine Adresse wie
 `/dns/relay.example/tcp/443/tls/ws/alg-relay/<relay>` enthält; das Token braucht dann auch
-`node.relay.connect` (13.3).
+`node.relay.connect` (12.3).

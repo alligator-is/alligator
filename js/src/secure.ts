@@ -162,7 +162,7 @@ export function withTimeout<T>(p: Promise<T>, ms: number, socket: Socket, signal
 	});
 }
 
-/** Any other byte stream (e.g. over a relay, 13.3): `open` is called once per attempt. */
+/** Any other byte stream (e.g. over a relay, 12.3): `open` is called once per attempt. */
 export type Opener = { open: () => Socket };
 
 /** Handshake as initiator over a byte stream from `o` (relay, WebSocket); `signal` aborts the setup. */

@@ -1,4 +1,4 @@
-//! Guests at a relay (SPEC 13.3, PLANUNG 68.9, RF1–RF8): with `"relay": {"serve": true, "guests":
+//! Guests at a relay (SPEC 12.3, PLANUNG 68.9, RF1–RF8): with `"relay": {"serve": true, "guests":
 //! true}` also peers without a right may call `node.relay.connect` for a short time, so that who
 //! has nothing but an invitation reaches the inviting node. The relay says so in its HELLO; then
 //! the caller uses the fixed IDs and needs no manifest, which a node in closed mode shows only
@@ -155,7 +155,7 @@ pub const GUEST_LIMITS: GuestLimits = GuestLimits {
     total: 32,
 };
 
-/// What a relay counts for its guests; nothing of it is stored (14.3).
+/// What a relay counts for its guests; nothing of it is stored (13.3).
 pub(crate) struct GuestBook {
     pub(crate) limits: GuestLimits,
     minute: Option<Instant>,
@@ -192,7 +192,7 @@ pub(crate) fn guest_attempt(b: &mut GuestBook, source: &str, now: Instant) -> bo
     true
 }
 
-/// Removes the attempts of the guests once their minute is over (14.3). Whoever is limited now
+/// Removes the attempts of the guests once their minute is over (13.3). Whoever is limited now
 /// stays limited.
 pub(crate) fn sweep_guests(b: &mut GuestBook, now: Instant) {
     if b.minute

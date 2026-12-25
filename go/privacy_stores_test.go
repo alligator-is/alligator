@@ -1,6 +1,6 @@
 package alligator
 
-// Data access and erasure cover every store of a node that names a peer (SPEC 14.4, PLANUNG
+// Data access and erasure cover every store of a node that names a peer (SPEC 13.4, PLANUNG
 // RF26), like js/src/privacy-stores.test.ts: own devices, .from of own tokens, node.json, address
 // records, failed setups. The last test reminds of the two methods when a new store appears.
 
@@ -355,7 +355,7 @@ func TestPrivacyKnowsEveryStore(t *testing.T) {
 	}
 	for x := range found {
 		if knownStores[x] == "" {
-			t.Errorf("new store %q: if it keeps a peer ID or an IP address, it belongs into admin.privacy.export and .delete and into SPEC 14.1, 14.3 and 14.4 (also in TS and Rust); then enter it in knownStores with the reason", x)
+			t.Errorf("new store %q: if it keeps a peer ID or an IP address, it belongs into admin.privacy.export and .delete and into SPEC 13.1, 13.3 and 13.4 (also in TS and Rust); then enter it in knownStores with the reason", x)
 		}
 	}
 	for x := range knownStores {

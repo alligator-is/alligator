@@ -1,5 +1,5 @@
 //! `node call --balance` and `--candidates`: one call distributed over several nodes
-//! (SPEC 13.5), the groups of the providers checked against the caller's roots (4e.6).
+//! (SPEC 12.5), the groups of the providers checked against the caller's roots (4e.6).
 
 use alligator::cbor::Value;
 use alligator::config::load_node_config;
@@ -154,7 +154,7 @@ fn group_args(a: &Args) -> R<Vec<Vec<String>>> {
         .map_err(|e| text(format!("--group: {}", e.0)))
 }
 
-/// `node call <method> --balance`: distributes the call over several nodes (SPEC 13.5) with
+/// `node call <method> --balance`: distributes the call over several nodes (SPEC 12.5) with
 /// `--mode cost|roundRobin|key`, `--key`, `--needs json`, `--group a,b`, `--idempotent` and
 /// `--repeat n`; `--candidates` shows the ranking instead of calling. The connections check the
 /// groups of the providers against `--root` and the roots of the `--node` files (4e.6). A node

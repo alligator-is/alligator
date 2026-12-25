@@ -1,5 +1,5 @@
 /**
- * Connection manager of a running node (SPEC 13.1, PLANUNG VM1–VM3, VM6, VM16, VM21; step
+ * Connection manager of a running node (SPEC 12.1, PLANUNG VM1–VM3, VM6, VM16, VM21; step
  * 4f.2): all connections of the node go into one pool (5.2, a direct one before one over a
  * relay); `nodeConnect` returns the preferred connection to a peer or dials it once, also
  * when several ask at the same time; `nodeCall` calls over it and tries once more on `421`.
@@ -162,7 +162,7 @@ function succeeded(m: Manager, key: string): void {
 /** What the node keeps about failed setups with a peer (VM8) and failed hole punchings (VM7), each in a row. */
 export type Attempts = { dial: number; punch: number; addrs: Uint8Array[] };
 
-/** Failed attempts with a peer and the addresses tried, for access (14.4); `undefined` without any. */
+/** Failed attempts with a peer and the addresses tried, for access (13.4); `undefined` without any. */
 export function managerAttempts(m: Manager, peer: PeerId): Attempts | undefined {
 	const b = m.backoff.get(toHex(peer));
 	const w = m.punchWaits.get(toHex(peer));
@@ -170,7 +170,7 @@ export function managerAttempts(m: Manager, peer: PeerId): Attempts | undefined 
 }
 
 /**
- * Forgets the failed attempts with a peer (deletion, 14.4); `false` without any. The next one
+ * Forgets the failed attempts with a peer (deletion, 13.4); `false` without any. The next one
  * waits as after a first failure; a kept peer is set up again at once.
  */
 export function managerForget(m: Manager, peer: PeerId): boolean {
@@ -226,7 +226,7 @@ export function managerAdd(m: Manager, c: RpcConn): void {
 
 /**
  * Hole punching by itself (VM7): the preferred connection runs over a relay, this node is
- * its initiator (only A starts, 13.4), punching is on and the other side offers
+ * its initiator (only A starts, 12.4), punching is on and the other side offers
  * `node.nat.punch`, and no waiting time runs. Success: the direct connection is preferred and
  * the relayed one goes away (`$goaway` 4, by the pool). Failure: 30 min, doubled up to 24 h;
  * a kept peer then tries again by itself, others at their next relayed connection.

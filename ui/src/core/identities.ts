@@ -225,7 +225,7 @@ export interface IConnectionService {
 	 * texts in `lang` where the node has them; without `lang` nothing about the language is sent.
 	 */
 	describe(id: number, lang?: string): Promise<MethodInfo[]>
-	/** Candidates of a distributed call over all connected nodes, ranked like the choice (SPEC 13.5). */
+	/** Candidates of a distributed call over all connected nodes, ranked like the choice (SPEC 12.5). */
 	candidates(method: string, kind: number, needs?: string): Promise<CandidateList>
 	/** A distributed call over all connected nodes; names the node that answered. */
 	balancedCall(method: string, args: unknown[], options?: BalanceInput): Promise<BalancedResult>
@@ -727,7 +727,7 @@ export interface IMetricsService {
 	/** Checks all nodes now. */
 	sample(): Promise<void>
 }
-/** What a node reports with `node.load.get` (SPEC 13.5). */
+/** What a node reports with `node.load.get` (SPEC 12.5). */
 export type NodeLoad = { load: LoadInfo, hw: HwInfo | null }
 /** Identity of the {@link IMetricsService}. */
 export const MetricsServiceIdentity = createIdentity<IMetricsService>("MetricsService")

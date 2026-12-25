@@ -6,13 +6,13 @@
 //!       JSON
 //!   nattest run <node.json> [connect <peer> <multiaddr>]... [reach] [dial <peer> <multiaddr> [punch] [measure] | find <peer> | watch]
 //!       runs the node, prints {"peer": …}; connects to helpers, waits with reach until the
-//!       reachability is known (13.2) and prints {"reach": …}, dials the target (also over a
+//!       reachability is known (12.2) and prints {"reach": …}, dials the target (also over a
 //!       relay address), calls echo, tries hole punching and prints one JSON line; with
 //!       measure it prints {"phase": "ready"} before dialing and {"phase": "relay"} before
 //!       hole punching and each time waits for a line on stdin, so the environment can read
 //!       its byte counters (step 4b.7)
 //!
-//! Connection manager (step 4f.8): `watch` prints every state of a peer (13.1) as
+//! Connection manager (step 4f.8): `watch` prints every state of a peer (12.1) as
 //! `{"state", "peer", "at"}` (`at` in Unix ms) and takes commands from stdin, one per line, each
 //! answered with one JSON line; the end of stdin stops the node. `find <peer>` is `watch`
 //! with this first command:

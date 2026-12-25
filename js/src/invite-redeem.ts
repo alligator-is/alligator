@@ -58,7 +58,7 @@ export function createInviteBrake(): InviteBrake {
 }
 
 /**
- * Removes what brakes nothing any more (14.3): failed attempts whose window is over and shares
+ * Removes what brakes nothing any more (13.3): failed attempts whose window is over and shares
  * without a running redemption whose minute is over. Whoever is braked now stays braked.
  */
 export function sweepInviteBrake(b: InviteBrake, now = Date.now()): void {

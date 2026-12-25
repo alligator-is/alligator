@@ -710,7 +710,7 @@ export const EXAMPLES: Example[] = [
 				),
 			},
 		],
-		spec: ["11", "11.4", "13.1"],
+		spec: ["11", "11.4", "12.1"],
 		files: ["interop/new-allow.ts"],
 	},
 	{
@@ -914,7 +914,7 @@ export const EXAMPLES: Example[] = [
 			{ code: [{ terminal: 1, text: lines("kubectl delete -f autoscale.yaml -f greeter.yaml", "kubectl delete secret greeter") }] },
 			{ code: [{ terminal: 1, text: lines("kubectl delete -f peers.yaml", "kubectl delete secret greeter-peers", "kubectl delete pvc -l app=greeter-peers") }] },
 		],
-		spec: ["2", "9.2", "11.4", "13.5"],
+		spec: ["2", "9.2", "11.4", "12.5"],
 		files: ["cli/templates/go/Dockerfile", "interop/k8s-dht.ts"],
 	},
 	{
@@ -1009,7 +1009,7 @@ export const EXAMPLES: Example[] = [
 				output: lines("…", "…Z forbidden peer=8756… admin.config.set", "… entries", "saved; takes effect after the node restarts"),
 			},
 		],
-		spec: ["9.3", "14"],
+		spec: ["9.3", "13"],
 		files: [],
 	},
 	{
@@ -1108,7 +1108,7 @@ export const EXAMPLES: Example[] = [
 				),
 			},
 		],
-		spec: ["13.5", "11.4", "8.4"],
+		spec: ["12.5", "11.4", "8.4"],
 		files: [],
 	},
 	{

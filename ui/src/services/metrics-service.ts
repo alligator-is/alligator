@@ -25,7 +25,7 @@ export function addSamples(
 
 /**
  * Checks the connected nodes regularly (`admin.status`, quietly) and keeps their numbers for live charts;
- * of nodes that offer `node.load.get` (SPEC 13.5) only the current load, no history (14.2).
+ * of nodes that offer `node.load.get` (SPEC 12.5) only the current load, no history (13.2).
  */
 export function createMetricsService(network: INetworkService, now: () => number = Date.now, everyMs = SAMPLE_MS): IMetricsService & IDisposable {
 	const samples = createStore<Record<number, MetricSample[]>>({})

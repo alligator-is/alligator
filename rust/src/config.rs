@@ -33,7 +33,7 @@ pub const LIMITS: [(&str, i64, i64, i64); 23] = [
     ("datalogIterations", 100, 1, 10_000),
     ("datalogTimeMs", 5, 1, 1000),
     ("admissionS", 10, 1, 60),
-    // concurrent own connection attempts (13.1, PLANUNG VM17)
+    // concurrent own connection attempts (12.1, PLANUNG VM17)
     ("dials", 8, 1, 256),
     // own connection attempts per target IP (IPv6 /64) and minute (VM17)
     ("dialsPerIp", 10, 1, 1000),
@@ -299,7 +299,7 @@ pub struct NodeConfigFile {
     /// Other nodes by name (11.4), each a peer ID in text form (11.2) or a ticket `alg1…` (2)
     /// whose addresses are hints of every connection to it; `named_peer` returns the peer ID.
     pub peers: BTreeMap<String, String>,
-    /// pkarr relays (SPEC 2); empty = off (default, 14.2).
+    /// pkarr relays (SPEC 2); empty = off (default, 13.2).
     pub pkarr: Vec<String>,
     /// The own DHT (SPEC 2.1–2.4, PLANUNG DH1), off by default: finds peers only by their peer ID
     /// and publishes the own addresses, encrypted.
@@ -307,29 +307,29 @@ pub struct NodeConfigFile {
     /// The public Mainline DHT (SPEC 2.5, PLANUNG DH21), off by default: publishes the own addresses
     /// there, encrypted, and looks for peers there.
     pub mainline: crate::config_mainline::MainlineConfig,
-    /// How long the audit log keeps its entries and the whole IP addresses in them (14.3).
+    /// How long the audit log keeps its entries and the whole IP addresses in them (13.3).
     pub log: crate::config_log::LogConfig,
-    /// Offer `node.load.get` and `node.load.watch` (13.5, 14.2); default `false`.
+    /// Offer `node.load.get` and `node.load.watch` (12.5, 13.2); default `false`.
     pub load: bool,
-    /// Reachability help and hole punching, each on its own (13.2, 13.4, PLANUNG Y1–Y5).
+    /// Reachability help and hole punching, each on its own (12.2, 12.4, PLANUNG Y1–Y5).
     pub nat: NatConfig,
-    /// Ask the router per UPnP-IGD for a forwarding of the own port (13.2, D7); default `false`.
+    /// Ask the router per UPnP-IGD for a forwarding of the own port (12.2, D7); default `false`.
     pub port_mapping: bool,
-    /// Relay (13.3): `serve` offers `node.relay.*` to peers with the right; default off.
+    /// Relay (12.3): `serve` offers `node.relay.*` to peers with the right; default off.
     pub relay_serve: bool,
     /// With `serve`: also peers without a right may connect for a short time, so that they can
     /// redeem an invitation (PLANUNG RF1–RF8); default off.
     pub relay_guests: bool,
-    /// Relays this node holds a reservation at (13.3, PLANUNG U1), as written.
+    /// Relays this node holds a reservation at (12.3, PLANUNG U1), as written.
     pub relay_use: Vec<String>,
-    /// Equipment for `node.load.*` (13.5); `None` = none given.
+    /// Equipment for `node.load.*` (12.5); `None` = none given.
     pub hw: Option<crate::balance::Hw>,
     /// WebSocket (3.1): allowed browser origins, trusted proxies, TLS when listening.
     pub ws: WsConfig,
     /// HTTP proxy for outgoing connections (3.1): `None` = from the environment,
     /// `Some(None)` = none (`false`), otherwise `http://host:port`.
     pub proxy: Option<Option<String>>,
-    /// Invitations (PLANUNG 68, EL4); `None` = off (default, 14.2).
+    /// Invitations (PLANUNG 68, EL4); `None` = off (default, 13.2).
     pub invite: Option<InviteConfig>,
 }
 
@@ -422,7 +422,7 @@ pub const MAX_RELAY_USE: usize = 4;
 /// At most this many pkarr relays.
 pub const MAX_PKARR_RELAYS: usize = 8;
 
-/// Known keys of `hw` (13.5); others are `unknown` in node.json.
+/// Known keys of `hw` (12.5); others are `unknown` in node.json.
 pub(crate) const HW_TOP: [&str; 4] = ["cpu", "ram", "gpu", "net"];
 pub(crate) const HW_CPU: [&str; 2] = ["cores", "score"];
 pub(crate) const HW_GPU: [&str; 3] = ["vram", "score", "api"];

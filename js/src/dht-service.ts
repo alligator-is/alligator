@@ -35,7 +35,7 @@ export const DHT_TIMEOUT_MS = 2000;
 export const DHT_SWEEP_MS = 60_000;
 /**
  * A server that becomes client keeps the entries for others this long. After a network change its
- * reachability is unknown for a short time (13.2); back in time, it still has them.
+ * reachability is unknown for a short time (12.2); back in time, it still has them.
  */
 export const DHT_KEEP_STORE_MS = 600_000;
 /** A request from an address the node itself has asked within this time says nothing about its firewall. */
@@ -412,7 +412,7 @@ export async function dhtAsk(s: DhtService, to: DhtAddress, query: DhtQuery, val
 	return r;
 }
 
-/** Removes the contact with this peer ID from the table, and what `verify` keeps about it (14.4); true if there was any of it. */
+/** Removes the contact with this peer ID from the table, and what `verify` keeps about it (13.4); true if there was any of it. */
 export function dhtForget(s: DhtService, peerId: PeerId): boolean {
 	const id = dhtNodeId(s.options.kNet, peerId);
 	const known = s.table.buckets.some((b) => [...b.contacts, ...b.replacements].some((c) => equalBytes(c.node.id, id)));

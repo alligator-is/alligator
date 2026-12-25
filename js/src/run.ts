@@ -137,7 +137,7 @@ export type RunningNode = {
 	dial(peer: PeerId, addrs: Uint8Array[], signal?: AbortSignal): Promise<RpcConn>;
 	/** Hole punching over a relayed connection; see `nodeHolePunch`. */
 	holePunch(relayed: RpcConn, signal?: AbortSignal): Promise<RpcConn>;
-	/** Reachability (13.2, E5): `public`, `private` or `unknown`. */
+	/** Reachability (12.2, E5): `public`, `private` or `unknown`. */
 	reach(): string;
 	/** Accepts an invitation; see `acceptInvite`. */
 	acceptInvite(text: string, opts?: InviteAcceptOptions): Promise<InviteAccepted>;
@@ -212,7 +212,7 @@ export function nodeConns(n: RunningNode, peer: PeerId): RpcConn[] {
 }
 
 /**
- * The preferred connection of the node to `peer` (13.1, PLANUNG VM2): an open one, also one
+ * The preferred connection of the node to `peer` (12.1, PLANUNG VM2): an open one, also one
  * the peer dialed or one over a relay, otherwise it dials the hints in `addrs` once, also
  * when several ask at the same time.
  */
@@ -257,7 +257,7 @@ export function acceptInvite(n: RunningNode, text: string, opts?: InviteAcceptOp
 }
 
 /**
- * The node dials `peer` itself (13.1, PLANUNG D4): with its own identity and its own tokens
+ * The node dials `peer` itself (12.1, PLANUNG D4): with its own identity and its own tokens
  * from `held/`, also over relay addresses (over an open connection to the relay, VM6c). The
  * connection serves the node's functions, goes into the node's pool and shows in
  * `admin.peers` as `out`.
@@ -279,7 +279,7 @@ function listen(server: Server, host: string, port: number): Promise<string> {
 }
 
 /**
- * Hole punching (13.4, PLANUNG 4b.6b): tries a direct connection to the peer of `relayed`
+ * Hole punching (12.4, PLANUNG 4b.6b): tries a direct connection to the peer of `relayed`
  * (a connection over a relay), at most 3 times; needs `"nat": {"punch": true}` (the default)
  * and a TCP listening address.
  * On success the direct connection serves the node's functions and the relayed one closes
@@ -305,7 +305,7 @@ export async function runNode(path: string, opts: RunOptions = {}): Promise<Runn
 	const c = loaded.config;
 	// who calls a relay with guests uses the fixed ID of node.nat.observed (RF2)
 	const taken = c.relay.guests ? (opts.methods ?? []).find((m) => m.id === NAT_IDS.observed) : undefined;
-	if (taken) throw alligatorError("manifest", `method ${taken.name}: ID ${taken.id} belongs to node.nat.observed at a relay with guests (SPEC 13.3)`);
+	if (taken) throw alligatorError("manifest", `method ${taken.name}: ID ${taken.id} belongs to node.nat.observed at a relay with guests (SPEC 12.3)`);
 	const setup = await nodeFromConfig(loaded);
 	const id = setup.identity;
 	const onInvite = opts.onInvite;
@@ -326,7 +326,7 @@ export async function runNode(path: string, opts: RunOptions = {}): Promise<Runn
 	// holding connections without bytes (PLANUNG VM10): at most limits.holds in the node
 	const holds = createHolds(c.limits.holds);
 	admin.groups = () => heldGroups(setup.authorizer, id.peerId, setup.held, new Date());
-	// Load reports only on request of the node (13.5, 14.2)
+	// Load reports only on request of the node (12.5, 13.2)
 	const load = c.load
 		? loadMethods(createLoadMeter({ hw: c.hw ?? undefined, max: c.limits.inboundCalls, open: () => [...admin.conns.keys()].reduce((n, conn) => n + loadCalls(conn), 0) }))
 		: [];
@@ -346,7 +346,7 @@ export async function runNode(path: string, opts: RunOptions = {}): Promise<Runn
 	});
 	let dialCheck = (_node: DhtNode, _signal: AbortSignal): Promise<RpcConn> => Promise.reject(new Error("not started"));
 	const meet = (conn: RpcConn) => void (dht && dhtMeetConn(dht, conn));
-	// what the relay and the dialbacks count, so that the node can remove what is over (14.3)
+	// what the relay and the dialbacks count, so that the node can remove what is over (13.3)
 	const guests = createGuestBook();
 	const dialbacks = createDialbacks();
 	const punch = createPunch({ hs: setup.handshake, hello, tokens: tokensFor, conns: () => [...admin.conns.keys()] });
@@ -358,7 +358,7 @@ export async function runNode(path: string, opts: RunOptions = {}): Promise<Runn
 		...adminInviteMethods(setup, admin, ADMIN_INVITE_IDS, (p, a, s) => connectVia(p, a, s)),
 		...load,
 		...(c.relay.serve ? relayMethods({ guests: c.relay.guests, book: guests }) : []),
-		// reachability help and hole punching, each only if switched on (13.2, 13.4, Y2);
+		// reachability help and hole punching, each only if switched on (12.2, 12.4, Y2);
 		// punching also needs a TCP address to listen on (P1)
 		// a guest of the relay asks for its own address before it punches (RF2)
 		...natMethods(setup.handshake, dialbacks)
@@ -385,7 +385,7 @@ export async function runNode(path: string, opts: RunOptions = {}): Promise<Runn
 		...(c.nat.punch && connect?.punch ? { punch: (r: RpcConn, s: AbortSignal) => punchConn(punch, r, s) } : {}),
 	});
 	// the addresses of the tickets in node.json are hints of every connection to their peers:
-	// first those of kept peers (13.1), then those of other nodes by name (11.4)
+	// first those of kept peers (12.1), then those of other nodes by name (11.4)
 	for (const s of [...(connect?.keep ?? []), ...Object.keys(c.peers).sort().map((name) => c.peers[name]!)]) managerTicket(mgr, keepPeer(s), keepHints(s));
 	const names = new Map(Object.entries(c.peers).map(([name, s]) => [name, keepPeer(s)]));
 	const named = (name: string) => {
@@ -460,7 +460,7 @@ export async function runNode(path: string, opts: RunOptions = {}): Promise<Runn
 			servers.push(server);
 			webSockets.push(`${t.tls ? "wss" : "ws"}://${await listen(server, t.address.host, t.address.port)}${t.path}`);
 		}
-		// reachability (13.2, E1–E5): only with connections, otherwise 0 bytes
+		// reachability (12.2, E1–E5): only with connections, otherwise 0 bytes
 		const base = [...setup.lookup.announce];
 		admin.reach = { state: "unknown", addrs: base };
 		const record: OwnRecord = { admin, lookup: setup.lookup, base, direct: base, fixed: !!c.announce, relays: c.relay.use.map(parseMultiaddr) };
@@ -491,7 +491,7 @@ export async function runNode(path: string, opts: RunOptions = {}): Promise<Runn
 		// a check of the DHT: only this address, with attempts per IP of its own, so that contacts nobody
 		// knows cannot use up those of the application; closed again soon if nobody else uses it
 		const checkLimits = createDialLimits(DHT_CHECKS, c.limits.dialsPerIp, clock);
-		// counters per IP go once they limit nothing any more (14.3); those of the gate go with its
+		// counters per IP go once they limit nothing any more (13.3); those of the gate go with its
 		// listeners, those of the DHT with its service
 		stops.push(startCounterSweep(() => {
 			for (const d of [dialLimits, checkLimits]) sweepDialLimits(d);
@@ -536,7 +536,7 @@ export async function runNode(path: string, opts: RunOptions = {}): Promise<Runn
 			admin.mainline = mainline;
 			discovery.push("mainline");
 		}
-		// port mapping (13.2, D7): only with "portMapping"; for the DHT its UDP port too
+		// port mapping (12.2, D7): only with "portMapping"; for the DHT its UDP port too
 		const udp = run && c.dht.mode !== "client" && (ports.length > 0 || bound.length === 0) ? [run.service.port] : [];
 		const mapper = c.portMapping ? startPortMap(ports, udp) : undefined;
 		if (mapper) stops.push(mapper.stop);
@@ -553,7 +553,7 @@ export async function runNode(path: string, opts: RunOptions = {}): Promise<Runn
 			},
 		});
 		stops.push(reachLoop.stop);
-		// relays (13.3, PLANUNG U1–U6): a reservation at each, not while public
+		// relays (12.3, PLANUNG U1–U6): a reservation at each, not while public
 		admin.relays = c.relay.use.map((address) => ({ address, reserved: false }));
 		let mdnsPort: number | undefined;
 		if (c.mdns.answer && first) {
@@ -644,7 +644,7 @@ export async function runNode(path: string, opts: RunOptions = {}): Promise<Runn
 			});
 			stops.push(relayLoops.stop);
 		}
-		// hole punching (13.4, X5): B serves its new connections like incoming ones
+		// hole punching (12.4, X5): B serves its new connections like incoming ones
 		const punchServer = serveNode(service, nodeCfg);
 		punch.serve = (s) => punchServer.emit("connection", s);
 		punch.adopt = adopt;

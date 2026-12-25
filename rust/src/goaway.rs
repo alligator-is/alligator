@@ -65,7 +65,7 @@ fn open_in(st: &State) -> usize {
     st.inbound.len() + st.out.len() + st.notes.len() + st.pending.len()
 }
 
-/// Open incoming calls of the application, for `open` in `node.load.*` (13.5, PLANUNG BA7):
+/// Open incoming calls of the application, for `open` in `node.load.*` (12.5, PLANUNG BA7):
 /// without protocol methods, `admin.…` and `node.…`, without own calls and notify handlers.
 pub fn load_calls(c: &RpcConn) -> usize {
     let st = c.state.lock().unwrap();

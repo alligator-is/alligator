@@ -1,5 +1,5 @@
 /**
- * Load balancing across languages (PLANUNG 65, step 4e.4; SPEC 13.5): a caller in each
+ * Load balancing across languages (PLANUNG 65, step 4e.4; SPEC 12.5): a caller in each
  * language (TS, Go, Rust) distributes calls of `lb.work` over providers in all three languages.
  *
  * - Providers: one test peer per language with `--work <lang> --load` (answers its language,

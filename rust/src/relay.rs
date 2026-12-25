@@ -1,4 +1,4 @@
-//! Relay (SPEC 13.3, PLANUNG 67 step 4b.3, R1–R9): a node with `"relay": {"serve": true}`
+//! Relay (SPEC 12.3, PLANUNG 67 step 4b.3, R1–R9): a node with `"relay": {"serve": true}`
 //! connects two peers that cannot reach each other directly. The target holds
 //! `node.relay.reserve` open; the caller calls `node.relay.connect`; the target takes the
 //! wish with `node.relay.accept`. The relay passes the `bstr` items of both duplex calls on
@@ -37,9 +37,9 @@ use tokio::task::JoinHandle;
 
 /// Default IDs (SPEC 7.1; 61 and 62 are for `node.nat.punch` and `node.nat.sync`).
 pub const RELAY_RESERVE_ID: u64 = 63;
-/// Default ID of `node.relay.connect [target]` (13.3): connect to a peer over the relay.
+/// Default ID of `node.relay.connect [target]` (12.3): connect to a peer over the relay.
 pub const RELAY_CONNECT_ID: u64 = 64;
-/// Default ID of `node.relay.accept [conn-id]` (13.3): accept a connection request.
+/// Default ID of `node.relay.accept [conn-id]` (12.3): accept a connection request.
 pub const RELAY_ACCEPT_ID: u64 = 65;
 /// Limits of a relay (SPEC 9.2).
 pub const RELAY_MAX_RESERVATIONS: usize = 128;
@@ -91,7 +91,7 @@ pub(crate) fn relay_state(guests: GuestLimits) -> Arc<Mutex<RelayState>> {
     }))
 }
 
-/// Removes what limits the guests no more (14.3).
+/// Removes what limits the guests no more (13.3).
 pub(crate) fn sweep_relay(state: &Mutex<RelayState>, now: Instant) {
     sweep_guests(&mut state.lock().unwrap().guests, now);
 }
@@ -314,16 +314,16 @@ async fn accept(
 fn describe(name: &str) -> Value {
     json_value(&match name {
         "node.relay.reserve" => serde_json::json!({
-            "desc": "holds a reservation: every connection wish comes as an item [conn-id, from]; ends after 1 h (13.3)",
+            "desc": "holds a reservation: every connection wish comes as an item [conn-id, from]; ends after 1 h (12.3)",
             "args": {"t": "tuple", "elems": []},
             "item": {"t": "tuple", "elems": [{"t": "uint"}, {"t": "peer-id"}]},
             "result": {"t": "null"}}),
         "node.relay.connect" => serde_json::json!({
-            "desc": "connects to a peer with a reservation; items are the bytes of the inner connection (13.3)",
+            "desc": "connects to a peer with a reservation; items are the bytes of the inner connection (12.3)",
             "args": {"t": "tuple", "elems": [{"t": "peer-id"}]},
             "input": {"t": "bytes", "max": RELAY_CHUNK}, "item": {"t": "bytes"}, "result": {"t": "null"}}),
         _ => serde_json::json!({
-            "desc": "takes a connection wish of the own reservation (13.3)",
+            "desc": "takes a connection wish of the own reservation (12.3)",
             "args": {"t": "tuple", "elems": [{"t": "uint"}]},
             "input": {"t": "bytes", "max": RELAY_CHUNK}, "item": {"t": "bytes"}, "result": {"t": "null"}}),
     })
@@ -341,7 +341,7 @@ pub fn relay_methods_with(guests: GuestLimits) -> Vec<ServiceMethod> {
     relay_methods_of(relay_state(guests))
 }
 
-/// `relay_methods` with a state of its own, for a node that removes from it what is over (14.3).
+/// `relay_methods` with a state of its own, for a node that removes from it what is over (13.3).
 pub(crate) fn relay_methods_of(state: Arc<Mutex<RelayState>>) -> Vec<ServiceMethod> {
     let (s1, s2, s3) = (state.clone(), state.clone(), state);
     vec![

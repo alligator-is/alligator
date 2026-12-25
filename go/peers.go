@@ -75,7 +75,7 @@ func peerNames(peers map[string]string) map[string]PeerID {
 }
 
 // managerTickets makes the addresses of the tickets in node.json hints of every connection to
-// their peers: first those of kept peers (13.1), then those of other nodes by name (11.4).
+// their peers: first those of kept peers (12.1), then those of other nodes by name (11.4).
 // Before the manager is used.
 func managerTickets(m *manager, keep []string, peers map[string]string) {
 	list := slices.Clone(keep)

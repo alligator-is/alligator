@@ -57,7 +57,7 @@ export type NodeSetup = {
 	inviteRoot: Root | null;
 	/** Redemptions waiting for confirmation (EL14); the hook and the admin API share them. */
 	inviteWaiting: InviteWaiting;
-	/** Brake of `$invite` (EL11); a running node removes from it what is over (14.3). */
+	/** Brake of `$invite` (EL11); a running node removes from it what is over (13.3). */
 	inviteBrake: InviteBrake;
 };
 
@@ -208,7 +208,7 @@ export async function nodeFromConfig(n: LoadedNode): Promise<NodeSetup> {
 	const held = loadHeld(heldDir(n.path));
 	const access = createAccess(authorizer, { mode: c.mode, store: createTokenStore(join(dir, "tokens")), admissionMs: l.admissionS * 1000, trustGroupsFrom: c.trustGroupsFrom?.map(parseRootIdText) ?? null });
 	const audit = createAuditLog({ dir: join(dir, "audit"), ...c.log });
-	startAuditTimer(audit); // retention daily even without new entries (14.3)
+	startAuditTimer(audit); // retention daily even without new entries (13.3)
 	// Own record: addresses from announce, otherwise the public ones from listen (SPEC 2, 11.4)
 	const announce = c.announce ? c.announce.map(parseMultiaddr) : publishableAddrs(c.listen.map(parseMultiaddr));
 	const lookup = createLookup(identity, createAddressBook(), announce);

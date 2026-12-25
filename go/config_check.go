@@ -591,7 +591,7 @@ func parseNat(v any, present bool, add func(path, code, msg string)) NatConfig {
 	return nat
 }
 
-// RelayConfig is "relay" in node.json (13.3): Serve offers node.relay.* to peers with the right
+// RelayConfig is "relay" in node.json (12.3): Serve offers node.relay.* to peers with the right
 // (default off), Use lists the relays to hold a reservation at.
 type RelayConfig struct {
 	Serve bool `json:"serve"`

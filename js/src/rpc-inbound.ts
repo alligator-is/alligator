@@ -243,7 +243,7 @@ function handleNotify(c: RpcConn, method: number, args: Value[]): void {
 	const m = c.service.handlers.get(method);
 	if (!m?.handler || m.kind !== KIND.notify || c.in.size + c.notes.size >= c.maxInbound) return;
 	if (!c.admitted) return; // before admission: silently discard (8.10)
-	// node.nat.* without a right also as NOTIFY (13.2, 13.4; finding in 4b.6)
+	// node.nat.* without a right also as NOTIFY (12.2, 12.4; finding in 4b.6)
 	if (!isFreeName(m.name) && !allowed(c, m, args)) {
 		auditConn(c, "forbidden", m.name); // silently discard, but log (8.5, 9.3)
 		return;

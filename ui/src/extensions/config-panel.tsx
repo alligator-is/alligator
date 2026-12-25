@@ -119,7 +119,7 @@ const isPeriods = (v: unknown): v is LogPeriods =>
 type Days = "keepDays" | "ipDays"
 
 /**
- * How long the node keeps its audit log and the whole IP addresses in it (SPEC 14.3, PLANUNG LF7), and whether
+ * How long the node keeps its audit log and the whole IP addresses in it (SPEC 13.3, PLANUNG LF7), and whether
  * it also writes down every access (LF10).
  * `here`: connected at the node itself; over the network it refuses these changes.
  */

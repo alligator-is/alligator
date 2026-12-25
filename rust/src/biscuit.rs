@@ -328,7 +328,7 @@ fn first_bytes<'a>(fields: &[Field<'a>], no: u64) -> Option<&'a [u8]> {
 }
 
 /// Revocation IDs (8.8) directly from the protobuf: the signature of each block, authority
-/// first. Without checking the signatures; for data access and erasure (14.4).
+/// first. Without checking the signatures; for data access and erasure (13.4).
 pub fn token_revocation_ids(token: &[u8]) -> Result<Vec<Vec<u8>>, TokenError> {
     let top = proto_fields(token)?;
     let mut out = Vec::new();

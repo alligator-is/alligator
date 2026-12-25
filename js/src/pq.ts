@@ -35,7 +35,7 @@ export function keyCacheOf(cfg: HandshakeConfig): KeyCache {
 }
 const keyCache = keyCacheOf;
 
-/** Removes a peer's static key (deletion, 14.4); `false` if there was none. */
+/** Removes a peer's static key (deletion, 13.4); `false` if there was none. */
 export function forgetStaticKey(c: KeyCache, p: PeerId): boolean {
 	return c.keys.delete(toHex(p));
 }

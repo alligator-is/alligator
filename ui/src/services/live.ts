@@ -71,7 +71,7 @@ export const peersReducer: Reducer<PeerItem> = (items, item) => {
 	return copy
 }
 
-/** An entry of the audit log, item of `admin.log`: `[time ms, kind, peer, ip, detail]` (SPEC 14). */
+/** An entry of the audit log, item of `admin.log`: `[time ms, kind, peer, ip, detail]` (SPEC 13). */
 export type LogItem = { time: number, kind: string, peer?: string, ip?: string, detail: string }
 
 /** Reads a log item; peer pseudonyms as hex without the `hex:` prefix. */

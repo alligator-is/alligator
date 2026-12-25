@@ -46,7 +46,7 @@ function cleanText(text: string): string {
 			const kept = cleanParens(inner)
 			return kept === undefined ? "" : `${/^\s/.test(whole) ? whole[0] : ""}(${kept})`
 		})
-		// Outside a parenthesis: "Constants of 13.5 and PLANUNG L6.", "The IDs from PLANUNG EL21."
+		// Outside a parenthesis: "Constants of 12.5 and PLANUNG L6.", "The IDs from PLANUNG EL21."
 		.replace(/\s+(?:and|from|of|in|see)\s+PLANUNG\s+[A-Za-z0-9.–-]+?(?=[.,;:]?(?:\s|$))/g, "")
 		.replace(/ +([.,;:])(?=\s|$)/g, "$1")
 }

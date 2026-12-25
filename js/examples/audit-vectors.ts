@@ -1,5 +1,5 @@
 /**
- * Generates vectors/audit.json (SPEC 9.3, 14.3; PLANUNG 3.6): pseudonyms with a fixed
+ * Generates vectors/audit.json (SPEC 9.3, 13.3; PLANUNG 3.6): pseudonyms with a fixed
  * log key, forms and truncation of IP addresses, encoding of entries and sequences with
  * rate limit, limit per day and retention periods (PLANUNG LF1, LF5).
  *
@@ -162,7 +162,7 @@ writeFileSync(
 	out,
 	JSON.stringify(
 		{
-			description: "Audit log (SPEC 9.3, 14.3): pseudonym = BLAKE2s-128(key = log key, peer-id); IP addresses canonical (IPv4 dotted, IPv6 per RFC 5952, IPv4 in IPv6 as IPv4, without zone) and truncated (IPv4 /24, IPv6 /48); entry = CBOR [time-ms, kind, peer / null, ip / null, detail]; sequence with rate 3 per second (window starts at the first entry), truncation after more than 7 days, deletion after more than 30 days; logs = the same with other settings (keepDays, ipDays, rate per second, dayBytes = limit per day in UTC; the first entry without room fills the day; access = also write open and call, which have their own rate and bytes per day, entries are read by time and at the same time those of the other kinds first).",
+			description: "Audit log (SPEC 9.3, 13.3): pseudonym = BLAKE2s-128(key = log key, peer-id); IP addresses canonical (IPv4 dotted, IPv6 per RFC 5952, IPv4 in IPv6 as IPv4, without zone) and truncated (IPv4 /24, IPv6 /48); entry = CBOR [time-ms, kind, peer / null, ip / null, detail]; sequence with rate 3 per second (window starts at the first entry), truncation after more than 7 days, deletion after more than 30 days; logs = the same with other settings (keepDays, ipDays, rate per second, dayBytes = limit per day in UTC; the first entry without room fills the day; access = also write open and call, which have their own rate and bytes per day, entries are read by time and at the same time those of the other kinds first).",
 			logKey: toHex(key),
 			pseudonyms: peers.map((p) => ({ peerId: toHex(p), pseudonym: toHex(auditPseudonym(key, p)) })),
 			ips,

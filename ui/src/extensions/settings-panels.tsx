@@ -1,6 +1,6 @@
 /**
  * Privacy of the selected node (PLANUNG 61, step 5.2), shown as a fold-out section in the node view: export or
- * deletion of what the node keeps about a peer (`admin.privacy.*`, SPEC 14.4).
+ * deletion of what the node keeps about a peer (`admin.privacy.*`, SPEC 13.4).
  */
 import { useState } from "react"
 import { Button, Caption1, Field } from "@fluentui/react-components"
@@ -13,7 +13,7 @@ import { useText } from "../shell/Shell.tsx"
 import { ConfirmButton, IdInput, NoNode, useIdMask, useSelectedNode, useViewStyles } from "./node-view.tsx"
 import { PathInput } from "./path-input.tsx"
 
-/** Panel "Privacy": what the node keeps about a peer – export, or delete (SPEC 14.4). */
+/** Panel "Privacy": what the node keeps about a peer – export, or delete (SPEC 13.4). */
 export function PrivacyPanel() {
 	const mask = useIdMask()
 	const styles = useViewStyles()

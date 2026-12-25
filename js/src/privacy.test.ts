@@ -33,7 +33,7 @@ test("tokenRevocationIds matches the revocation IDs of the library", async () =>
 	assert.deepEqual(tokenRevocationIds(t.token).map(toHex), info.blocks.map((b) => toHex(b.revocationId)));
 });
 
-test("admin.privacy.export and .delete (14.4)", async (t) => {
+test("admin.privacy.export and .delete (13.4)", async (t) => {
 	const dir = mkdtempSync(join(tmpdir(), "alligator-privacy-"));
 	t.after(() => rmSync(dir, { recursive: true, force: true }));
 	writeFileSync(join(dir, "node.seed"), "02".repeat(32) + "\n");

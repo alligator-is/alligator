@@ -1,5 +1,5 @@
 /**
- * Guests at a relay (SPEC 13.3, PLANUNG 68.9, RF1–RF8): with `"relay": {"serve": true,
+ * Guests at a relay (SPEC 12.3, PLANUNG 68.9, RF1–RF8): with `"relay": {"serve": true,
  * "guests": true}` also peers without a right may call `node.relay.connect` for a short time,
  * so that who has nothing but an invitation reaches the inviting node. The relay says so in
  * its HELLO; then the caller uses the fixed IDs and needs no manifest, which a node in closed
@@ -18,7 +18,7 @@ import { CODE, invoke, invokeName, isCallError, openStream, openStreamName, stre
 
 /** Default IDs (SPEC 7.1; 61 and 62 are for `node.nat.punch` and `node.nat.sync`). */
 export const RELAY_IDS = { reserve: 63, connect: 64, accept: 65 } as const;
-/** ID of `node.nat.observed` (13.2); fixed at a relay with guests, like that of `node.relay.connect`. */
+/** ID of `node.nat.observed` (12.2); fixed at a relay with guests, like that of `node.relay.connect`. */
 export const OBSERVED_ID = 59;
 
 /** Does the other side say that it is a relay with guests ({@link FEATURE_GUESTS})? */
@@ -48,7 +48,7 @@ export const RELAY_REFUSED = {
 
 /**
  * The reason of a relay in the error of a failed setup (RF6), `undefined` if none was in the way.
- * During the waiting time after it (13.1) `backoff` repeats the reason of the last attempt (RF17).
+ * During the waiting time after it (12.1) `backoff` repeats the reason of the last attempt (RF17).
  */
 export function relayReason(e: unknown): string | undefined {
 	if (isAlligatorError(e, RELAY_ERROR)) return e.message;
@@ -124,7 +124,7 @@ export type GuestLimits = {
 /** The {@link GuestLimits} of a relay. */
 export const GUEST_LIMITS: GuestLimits = { bytes: 256 * 1024, ms: 180_000, perMinute: 10, perSource: 4, perTarget: 8, total: 32 };
 
-/** What a relay counts for its guests; nothing of it is stored (14.3). */
+/** What a relay counts for its guests; nothing of it is stored (13.3). */
 export type GuestBook = { limits: GuestLimits; minute: { start: number; n: Map<string, number> }; open: Map<string, number>; total: number };
 
 /** An empty {@link GuestBook}. */
@@ -141,7 +141,7 @@ export function guestAttempt(b: GuestBook, source: string, now: number): boolean
 	return true;
 }
 
-/** Removes the attempts of the guests once their minute is over (14.3). Whoever is limited now stays limited. */
+/** Removes the attempts of the guests once their minute is over (13.3). Whoever is limited now stays limited. */
 export function sweepGuests(b: GuestBook, now = Date.now()): void {
 	if (now - b.minute.start >= 60_000) b.minute.n.clear();
 }

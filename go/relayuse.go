@@ -19,7 +19,7 @@ import (
 const (
 	// RelayRetryMin and RelayRetryMax: waiting after a failed reservation, doubling (U4).
 	RelayRetryMin = 10 * time.Second
-	// RelayRetryMax is the longest wait before a new reservation after failures (SPEC 13.3).
+	// RelayRetryMax is the longest wait before a new reservation after failures (SPEC 12.3).
 	RelayRetryMax = 5 * time.Minute
 	// RecordMaxAddrs is the most addresses of the own record (SPEC 2).
 	RecordMaxAddrs = 16

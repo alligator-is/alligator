@@ -27,7 +27,7 @@ export function isCallError(e: unknown, callCode?: number): e is CallError {
 
 /**
  * An incoming call for the handler. `guest` is set for a caller without a right at a relay with
- * guests (13.3, RF2): the source its limits count for.
+ * guests (12.3, RF2): the source its limits count for.
  */
 export type Call = { peer: PeerId | undefined; method: string; args: Value[]; conn: RpcConn; guest?: string };
 /** Handler for kind 0; `signal` fires on cancellation or end of the connection. */
@@ -52,7 +52,7 @@ export type ServiceMethod = {
 	describe?: { [key: string]: Value };
 	/** An open call of this method triggers no `$ping` (`node.conn.hold`, PLANUNG VM10). */
 	quiet?: boolean;
-	/** Also for peers without a right and before the admission: a relay with guests (13.3, RF2). */
+	/** Also for peers without a right and before the admission: a relay with guests (12.3, RF2). */
 	guests?: boolean;
 };
 

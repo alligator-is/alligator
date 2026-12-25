@@ -121,7 +121,7 @@ function check(c: Checks, what: string, ok: boolean, got?: unknown): void {
 }
 const refused = (r: Json, code: number, message: string) => r.ok === false && r.code === code && r.message === message;
 
-/** Starts the relay, with guests if wanted (13.3). */
+/** Starts the relay, with guests if wanted (12.3). */
 async function startRelay(w: World, profile: Profile, engine: Engine, guests = false): Promise<Driver> {
 	if (guests) config(w, `${profile}-r`, (x) => (x.relay = { serve: true, guests: true }));
 	const d = start(w, "r", engine, `${profile}-r`);
@@ -345,7 +345,7 @@ function sym(nets: Record<string, Net>, profile: Profile, a: Engine, b: Engine, 
 				const g = await startGuest(w, profile, b, "puncher");
 				const r = await accept(g, await invite(h));
 				check(c, "accept", r.ok === true && r.via === "relay", r);
-				// three attempts of 5 s each (13.4) run beside it
+				// three attempts of 5 s each (12.4) run beside it
 				await sleep(17_000);
 				await checkRights(c, g, h.peer);
 				const end = await command(g, `call ${h.peer} chat.send`);
@@ -501,7 +501,7 @@ function time(nets: Record<string, Net>, profile: Profile, a: Engine, b: Engine,
 	};
 }
 
-/** The invitation brings no right at the relay (13.3): the guest learns why it does not get on (RF6). */
+/** The invitation brings no right at the relay (12.3): the guest learns why it does not get on (RF6). */
 function withoutToken(nets: Record<string, Net>, profile: Profile, a: Engine, b: Engine, r: Engine): Scenario {
 	return {
 		name: `token ${profile}: relay ${r} without guests, guest ${b}`,

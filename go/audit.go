@@ -1,6 +1,6 @@
 package alligator
 
-// Audit log (SPEC 9.3, 14.3; PLANUNG 3.6, LF): rejected calls (403), invalid tokens, connection
+// Audit log (SPEC 9.3, 13.3; PLANUNG 3.6, LF): rejected calls (403), invalid tokens, connection
 // errors (5.1) and refused connections (9.2, 8.10). Peer IDs appear only pseudonymously
 // (BLAKE2s-128(key = log-key, peer-id)). Entries are deleted after 30 days, IP addresses in them
 // truncated after 7; "log" in node.json changes both. The log has a rate limit and takes at most
@@ -27,7 +27,7 @@ import (
 )
 
 const (
-	// AuditKey: the log-key rotates after this time (14.3).
+	// AuditKey: the log-key rotates after this time (13.3).
 	AuditKey = 30 * auditDay
 	// DefaultAuditRate: entries per second (9.3).
 	DefaultAuditRate = 100
@@ -155,7 +155,7 @@ func NewAuditLog(o AuditOptions, now time.Time) (*AuditLog, error) {
 	return l, nil
 }
 
-// currentKey is the current log-key; it rotates after 30 days (14.3).
+// currentKey is the current log-key; it rotates after 30 days (13.3).
 func (l *AuditLog) currentKey(now int64) []byte {
 	if n := len(l.keys); n > 0 && now-l.keys[n-1].start < AuditKey.Milliseconds() {
 		return l.keys[n-1].key
@@ -330,7 +330,7 @@ func AuditListeners(l *AuditLog) int {
 }
 
 // StartAuditTimer enforces the retention periods daily even when the node writes
-// nothing (14.3): checks hourly whether the last cleanup is 24 h ago. The timer does not
+// nothing (13.3): checks hourly whether the last cleanup is 24 h ago. The timer does not
 // keep the log alive; once it is gone, the timer ends.
 func StartAuditTimer(l *AuditLog) {
 	w := weak.Make(l)
@@ -351,7 +351,7 @@ func StartAuditTimer(l *AuditLog) {
 	}()
 }
 
-// PruneAudit enforces the retention periods (14.3): at start and at least daily. Reads only the
+// PruneAudit enforces the retention periods (13.3): at start and at least daily. Reads only the
 // daily files in which something is due, one after the other, and cuts off a broken end.
 func PruneAudit(l *AuditLog, now time.Time) {
 	l.mu.Lock()

@@ -82,7 +82,7 @@ pub(crate) fn peer_names(peers: &BTreeMap<String, String>) -> BTreeMap<String, P
 }
 
 /// Makes the addresses of the tickets in node.json hints of every connection to their peers:
-/// first those of kept peers (13.1), then those of other nodes by name (11.4). Once, before the
+/// first those of kept peers (12.1), then those of other nodes by name (11.4). Once, before the
 /// manager is used.
 pub(crate) fn manager_tickets(m: &Manager, keep: &[String], peers: &BTreeMap<String, String>) {
     let mut tickets: HashMap<PeerId, Vec<Vec<u8>>> = HashMap::new();

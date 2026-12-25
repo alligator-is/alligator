@@ -1,6 +1,6 @@
 package alligator
 
-// An entry of the audit log (SPEC 9.3, 14.3): CBOR
+// An entry of the audit log (SPEC 9.3, 13.3): CBOR
 // [time-ms, kind, peer (16 bytes) / null, ip / null, detail]. Peer IDs appear only as pseudonyms,
 // IP addresses canonical and later truncated. audit.go keeps the log. Same in
 // js/src/audit-entry.ts and rust/src/audit_entry.rs (vectors/audit.json).
@@ -23,7 +23,7 @@ type AuditEntry struct {
 	Detail string
 }
 
-// AuditPseudonym: BLAKE2s-128 with the log-key as key (14.3).
+// AuditPseudonym: BLAKE2s-128 with the log-key as key (13.3).
 func AuditPseudonym(key, peerID []byte) []byte {
 	h, err := blake2s.New128(key)
 	if err != nil {
@@ -96,7 +96,7 @@ func CanonicalIP(address string) (string, bool) {
 	return formatIPv6(groups(a)), true
 }
 
-// TruncateIP truncates according to 14.3: IPv4 to /24, IPv6 to /48. Already truncated ones stay the same.
+// TruncateIP truncates according to 13.3: IPv4 to /24, IPv6 to /48. Already truncated ones stay the same.
 func TruncateIP(ip string) string {
 	if strings.Contains(ip, "/") {
 		return ip

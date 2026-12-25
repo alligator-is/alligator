@@ -1,6 +1,6 @@
 package alligator
 
-// Reachability of the own node (SPEC 13.2, PLANUNG 67 step 4b.2, E1–E6): helpers are
+// Reachability of the own node (SPEC 12.2, PLANUNG 67 step 4b.2, E1–E6): helpers are
 // connected peers that offer node.nat.dialback; three of them dial each candidate back,
 // the majority decides; only addresses that work stay in the own record.
 
@@ -21,12 +21,12 @@ const (
 	ReachMaxCandidates = 8
 	// ReachEvery: a new check after this long, after unknown already after ReachRetry (E1).
 	ReachEvery = 30 * time.Minute
-	// ReachRetry: after the result unknown, the next check comes after this long (SPEC 13.2).
+	// ReachRetry: after the result unknown, the next check comes after this long (SPEC 12.2).
 	ReachRetry = 5 * time.Minute
 	// ReachTick: how often the node looks whether a check is due (no traffic, E1).
 	ReachTick = 30 * time.Second
 
-	// ReachPublic: a candidate is reachable; the node publishes direct addresses (SPEC 13.2).
+	// ReachPublic: a candidate is reachable; the node publishes direct addresses (SPEC 12.2).
 	ReachPublic = "public"
 	// ReachPrivate: all checked candidates are unreachable; the node publishes relay addresses.
 	ReachPrivate = "private"
@@ -143,7 +143,7 @@ func ObservedAddrs(ctx context.Context, helpers []*RPCConn) [][]byte {
 }
 
 // helpersFor (PLANUNG J5): the helpers that see the node from the IP of the candidate, at
-// most 3; node.nat.dialback only tests that IP (13.2), the others would answer 403.
+// most 3; node.nat.dialback only tests that IP (12.2), the others would answer 403.
 func helpersFor(helpers []*RPCConn, observed [][]byte, ma []byte) []*RPCConn {
 	ip, ok := maIP(ma)
 	var out []*RPCConn

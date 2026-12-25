@@ -50,7 +50,7 @@ type Request struct {
 	Args   []any
 	// Conn is the connection over which the call came (e.g. for callbacks).
 	Conn *RPCConn
-	// guest is set for a caller without a right at a relay with guests (13.3, RF2): the source
+	// guest is set for a caller without a right at a relay with guests (12.3, RF2): the source
 	// its limits count for.
 	guest string
 }
@@ -76,7 +76,7 @@ type ServiceMethod struct {
 	// Quiet: an open call of this method triggers no $ping (node.conn.hold, PLANUNG VM10).
 	Quiet bool
 	// Guests: also for peers without a right and before the admission, at a relay with guests
-	// (13.3, RF2).
+	// (12.3, RF2).
 	Guests bool
 }
 

@@ -230,7 +230,7 @@ export function browserWsOpener(url: string): Opener {
 	};
 }
 
-/** Largest item of a relayed stream (as relay.ts, 13.3). */
+/** Largest item of a relayed stream (as relay.ts, 12.3). */
 const RELAY_CHUNK = 16 * 1024;
 
 /** Bytes over the items of an own duplex call through a relay (R7), as `relaySocket` with `setup` without Node. */
@@ -363,7 +363,7 @@ export async function connectBrowser(o: BrowserConnectOptions): Promise<RpcConn>
 	return serveRpc(sc, o.service, { ...o.rpc, tokens });
 }
 
-/** Over a relay (13.3): own connection to it, then `node.relay.connect` and the inner handshake. */
+/** Over a relay (12.3): own connection to it, then `node.relay.connect` and the inner handshake. */
 async function viaRelay(base: Uint8Array, relay: PeerId, cfg: HandshakeConfig, local: Omit<Hello, "peerId">, tokens: TokenBundle[], signal: AbortSignal): Promise<SecureConn> {
 	const target = cfg.remote!;
 	const opener = browserWsOpener(webSocketTarget(base).url);

@@ -1,5 +1,5 @@
 /**
- * An entry of the audit log (SPEC 9.3, 14.3) and how it is written: the pseudonym of the peer,
+ * An entry of the audit log (SPEC 9.3, 13.3) and how it is written: the pseudonym of the peer,
  * the forms of IP addresses and the CBOR value. `audit.ts` keeps the log. Same in
  * go/audit_entry.go and rust/src/audit_entry.rs (vectors/audit.json).
  */
@@ -19,7 +19,7 @@ export type AuditKind = "forbidden" | "token" | "conn" | "rejected" | "invite" |
  */
 export type AuditEntry = { time: number; kind: AuditKind; peer: Uint8Array | null; ip: string | null; detail: string };
 
-/** Pseudonym of a peer ID: BLAKE2s-128 keyed with the log-key (14.3). */
+/** Pseudonym of a peer ID: BLAKE2s-128 keyed with the log-key (13.3). */
 export function auditPseudonym(key: Uint8Array, peerId: Uint8Array): Uint8Array {
 	return blake2s(peerId, { key, dkLen: 16 });
 }
@@ -81,7 +81,7 @@ export function canonicalIp(address: string): string | undefined {
 	return formatIpv6(g);
 }
 
-/** Truncation per 14.3: IPv4 to /24, IPv6 to /48. Already truncated ones stay the same. */
+/** Truncation per 13.3: IPv4 to /24, IPv6 to /48. Already truncated ones stay the same. */
 export function truncateIp(ip: string): string {
 	if (ip.includes("/")) return ip;
 	const v4 = ipv4(ip);

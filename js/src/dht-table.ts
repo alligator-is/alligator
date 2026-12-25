@@ -246,7 +246,7 @@ export function dhtFailed(t: DhtTable, node: DhtNode): DhtNode | undefined {
 	return moveUp(t, b, c.moved && { node: c.moved, lastSeen: c.lastSeen, fails: 0 });
 }
 
-/** Removes a node from the table (14.4). Returns the replacement that moved up, for a `ping`. */
+/** Removes a node from the table (13.4). Returns the replacement that moved up, for a `ping`. */
 export function dhtRemove(t: DhtTable, id: Uint8Array): DhtNode | undefined {
 	const b = t.buckets[dhtCommonBits(t.self, id)];
 	if (!b) return undefined;

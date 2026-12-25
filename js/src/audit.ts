@@ -1,5 +1,5 @@
 /**
- * Audit log (SPEC 9.3, 14.3; PLANUNG 3.6, LF): denied calls (403), invalid tokens, connection
+ * Audit log (SPEC 9.3, 13.3; PLANUNG 3.6, LF): denied calls (403), invalid tokens, connection
  * errors (5.1) and rejected connections (9.2, 8.10). Peer IDs appear only as pseudonyms
  * (`BLAKE2s-128(key = log-key, peer-id)`). Entries are deleted after 30 days, IP addresses in
  * them truncated after 7; `"log"` in node.json changes both. The log has a rate limit and takes
@@ -24,7 +24,7 @@ import { installRpcParts } from "./rpc.ts";
 export * from "./audit-entry.ts";
 export { AUDIT_MEMORY, DAY_MS } from "./audit-days.ts";
 
-/** The log-key rotates after this time (14.3). */
+/** The log-key rotates after this time (13.3). */
 export const AUDIT_KEY_MS = 30 * DAY_MS;
 /** Rate limit: entries per second (9.3). */
 export const DEFAULT_AUDIT_RATE = 100;
@@ -110,7 +110,7 @@ export function createAuditLog(o: { dir?: string; keepDays?: number; ipDays?: nu
 	return log;
 }
 
-/** The current log-key; rotates after 30 days (14.3). */
+/** The current log-key; rotates after 30 days (13.3). */
 function currentKey(log: AuditLog, now: number): Uint8Array {
 	const last = log.keys.at(-1);
 	if (last && now - last.start < AUDIT_KEY_MS) return last.key;
@@ -210,7 +210,7 @@ export function watchAudit(log: AuditLog, since: number, f: (e: AuditEntry) => v
 }
 
 /**
- * Enforces the retention periods daily even when the node writes nothing (14.3): checks
+ * Enforces the retention periods daily even when the node writes nothing (13.3): checks
  * hourly whether the last cleanup was 24 h ago. Does not keep the process alive; the
  * returned function stops the timer.
  */
@@ -224,7 +224,7 @@ export function startAuditTimer(log: AuditLog): () => void {
 }
 
 /**
- * Enforces the retention periods (14.3): at start and at least daily. Reads only the daily files
+ * Enforces the retention periods (13.3): at start and at least daily. Reads only the daily files
  * in which something is due, one after the other, and cuts off a broken tail.
  */
 export function pruneAudit(log: AuditLog, now: number): void {

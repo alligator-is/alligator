@@ -1,5 +1,5 @@
-//! `alligator privacy report` (SPEC 14.5, PLANUNG LF14, LF15): a node with the defaults, one with
-//! everything on, a whole project, and that no secret is in it. The rows of SPEC 14.1 and 14.3 are
+//! `alligator privacy report` (SPEC 13.5, PLANUNG LF14, LF15): a node with the defaults, one with
+//! everything on, a whole project, and that no secret is in it. The rows of SPEC 13.1 and 13.3 are
 //! compared in `src/privacy_report.rs`.
 
 use std::path::{Path, PathBuf};

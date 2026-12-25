@@ -1,5 +1,5 @@
 /**
- * UPnP-IGD without a library (SPEC 13.2, PLANUNG 67 step 4b.6, D7): only what port mapping needs.
+ * UPnP-IGD without a library (SPEC 12.2, PLANUNG 67 step 4b.6, D7): only what port mapping needs.
  *
  * - Search per SSDP: M-SEARCH to 239.255.255.250:1900 from every private IPv4 address of this
  *   machine, for Internet Gateway Devices v1 and v2 and their WAN connection services.

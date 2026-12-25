@@ -1,4 +1,4 @@
-//! Load balancing on the caller (SPEC 13.5, PLANUNG 65 step 4e.1): reading `load`, `hw` and
+//! Load balancing on the caller (SPEC 12.5, PLANUNG 65 step 4e.1): reading `load`, `hw` and
 //! `needs`, filtering by `must`, tiers by `should` and by the limit `max`, the expected waiting
 //! time `cost`, drawing two weighted by `f`, fixed by key (rendezvous), pauses after failures and
 //! whether a call may be repeated. Only data and functions; the same as balance.ts and
@@ -9,11 +9,11 @@ use blake2::{Blake2s256, Digest};
 use std::collections::HashMap;
 use std::fmt;
 
-/// A load report is stale after this long and counts as unknown (13.5).
+/// A load report is stale after this long and counts as unknown (12.5).
 pub const LOAD_STALE_MS: f64 = 30_000.0;
-/// Failures in a row that pause a provider, and how long (13.5).
+/// Failures in a row that pause a provider, and how long (12.5).
 pub const FAILS_TO_PAUSE: u32 = 3;
-/// How long a provider stays paused after [`FAILS_TO_PAUSE`] failures in a row (ms, 13.5).
+/// How long a provider stays paused after [`FAILS_TO_PAUSE`] failures in a row (ms, 12.5).
 pub const PAUSE_MS: f64 = 30_000.0;
 /// How long a provider is avoided after `429`.
 pub const AVOID_429_MS: f64 = 5_000.0;
@@ -21,13 +21,13 @@ pub const AVOID_429_MS: f64 = 5_000.0;
 pub const MEASURED_FROM: u32 = 5;
 /// Weight of a new duration in the moving average (PLANUNG L6).
 pub const EWMA_WEIGHT: f64 = 0.2;
-/// Retries at another provider per call (13.5).
+/// Retries at another provider per call (12.5).
 pub const MAX_RETRIES: u32 = 2;
 
 /// Resources that can decide the choice.
 pub const RESOURCES: [&str; 4] = ["cpu", "gpu", "ram", "net"];
 
-/// `load`, `hw` or `needs` do not have the form of 13.5.
+/// `load`, `hw` or `needs` do not have the form of 12.5.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct BalanceFormat(pub String);
 
@@ -41,7 +41,7 @@ impl std::error::Error for BalanceFormat {}
 
 type R<T> = Result<T, BalanceFormat>;
 
-/// One GPU in `hw.gpu` (13.5): VRAM in MB, points (100 = reference) and the supported
+/// One GPU in `hw.gpu` (12.5): VRAM in MB, points (100 = reference) and the supported
 /// APIs (`cuda`, `rocm`, `metal`, `vulkan`, `webgpu`).
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Gpu {
@@ -50,14 +50,14 @@ pub struct Gpu {
     pub api: Vec<String>,
 }
 
-/// `hw.cpu` (13.5): number of cores and points per core (100 = reference).
+/// `hw.cpu` (12.5): number of cores and points per core (100 = reference).
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct HwCpu {
     pub cores: Option<u64>,
     pub score: Option<u64>,
 }
 
-/// `hw.net` (13.5): the provider's connection upstream and downstream in KB/s.
+/// `hw.net` (12.5): the provider's connection upstream and downstream in KB/s.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct HwNet {
     pub up: u64,
@@ -86,7 +86,7 @@ pub struct Load {
     pub vram: Option<u64>,
 }
 
-/// CPU part of a requirement (13.5): at least `cores` cores, `score` points per core and
+/// CPU part of a requirement (12.5): at least `cores` cores, `score` points per core and
 /// `free` percent free CPU.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct ReqCpu {
@@ -95,7 +95,7 @@ pub struct ReqCpu {
     pub free: Option<u64>,
 }
 
-/// GPU part of a requirement (13.5): one GPU with at least `vram` MB VRAM and `score`
+/// GPU part of a requirement (12.5): one GPU with at least `vram` MB VRAM and `score`
 /// points that offers one of the APIs in `api`, and `free` percent free GPU. Any GPU
 /// requirement also needs proof that there is a GPU.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -106,7 +106,7 @@ pub struct ReqGpu {
     pub free: Option<u64>,
 }
 
-/// Network part of a requirement (13.5) in KB/s: `up` is compared with the free
+/// Network part of a requirement (12.5) in KB/s: `up` is compared with the free
 /// bandwidth from `load.net`, `down` with the connection `hw.net.down`.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct ReqNet {
@@ -128,7 +128,7 @@ pub struct Requirement {
     pub unknown: Vec<String>,
 }
 
-/// The needs of a method (`$describe`, 13.5).
+/// The needs of a method (`$describe`, 12.5).
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Needs {
     pub must: Option<Requirement>,
@@ -311,7 +311,7 @@ fn score(n: u64, what: &str) -> R<u64> {
     Ok(n)
 }
 
-/// Reads `hw` (13.5); scores must be powers of two times 25; keys of later versions are read over.
+/// Reads `hw` (12.5); scores must be powers of two times 25; keys of later versions are read over.
 pub fn parse_hw(v: &Value) -> R<Hw> {
     let m = map(v, "hw")?;
     let mut out = Hw::default();
@@ -355,7 +355,7 @@ pub fn parse_hw(v: &Value) -> R<Hw> {
     Ok(out)
 }
 
-/// Reads `load` with an optional `hw` (13.5).
+/// Reads `load` with an optional `hw` (12.5).
 pub fn parse_load(v: &Value) -> R<(Load, Option<Hw>)> {
     let m = map(v, "load")?;
     let load = Load {
@@ -425,7 +425,7 @@ pub fn parse_requirement(v: &Value, what: &str) -> R<Requirement> {
     Ok(out)
 }
 
-/// Reads `needs` from `$describe` (13.5). The form of 0.8, `{cpu, ram, net}` with numbers, means
+/// Reads `needs` from `$describe` (12.5). The form of 0.8, `{cpu, ram, net}` with numbers, means
 /// `{"should": {"cpu": {"free": …}, "ram": …, "net": {"up": …}}}`. Resources of later versions in
 /// `important` are skipped (PLANUNG L8).
 pub fn parse_needs(v: &Value) -> R<Needs> {
@@ -524,7 +524,7 @@ pub fn hw_value(h: &Hw) -> Value {
     Value::Map(m)
 }
 
-/// `load` as a value, with `hw` if given (13.5).
+/// `load` as a value, with `hw` if given (12.5).
 pub fn load_value(l: &Load, hw: Option<&Hw>) -> Value {
     let mut m = Vec::new();
     for (k, v) in [
@@ -610,7 +610,7 @@ fn fitting_gpus(c: &Candidate, req: Option<&ReqGpu>) -> Vec<Gpu> {
 }
 
 /// Does the provider meet a requirement? Unknown equipment counts as not met, unknown free values
-/// as met (13.5, PLANUNG L3). Keys of a later version count as not met when `strict` (under
+/// as met (12.5, PLANUNG L3). Keys of a later version count as not met when `strict` (under
 /// `must`), else they are skipped (`should`, L8).
 pub fn meets(c: &Candidate, req: Option<&Requirement>, strict: bool) -> bool {
     let Some(req) = req else { return true };
@@ -683,7 +683,7 @@ fn asked(needs: &Needs, pick: impl Fn(&Requirement) -> Option<u64>) -> Option<f6
         .reduce(f64::max)
 }
 
-/// `power(r)` of 13.5; unknown values count as 50 % (CPU, GPU) or 0.5 (RAM, net; PLANUNG L2).
+/// `power(r)` of 12.5; unknown values count as 50 % (CPU, GPU) or 0.5 (RAM, net; PLANUNG L2).
 pub fn power(r: &str, c: &Candidate, needs: &Needs) -> f64 {
     let load = fresh(c);
     match r {
@@ -823,7 +823,7 @@ fn best_tier(ranked: &[Ranked]) -> Vec<&Ranked> {
     best
 }
 
-/// The default choice of 13.5: among the best tier draw two, weighted by `max(0.05, f)`, with the
+/// The default choice of 12.5: among the best tier draw two, weighted by `max(0.05, f)`, with the
 /// random numbers `u1` and `u2` in [0, 1), and take the one with the smaller `cost` (PLANUNG L5).
 pub fn pick_two(ranked: &[Ranked], u1: f64, u2: f64) -> Option<&Ranked> {
     if ranked.is_empty() {
@@ -968,7 +968,7 @@ impl Health {
     }
 }
 
-/// May a call that ended like this be repeated at another provider (13.5)? Surely not executed
+/// May a call that ended like this be repeated at another provider (12.5)? Surely not executed
 /// (`conn`, `429`, `404`): yes; otherwise only when idempotent. Streams only before the first `ITEM`.
 pub fn may_retry(outcome: &str, idempotent: bool, item_seen: bool) -> bool {
     if outcome == "ok" || item_seen {

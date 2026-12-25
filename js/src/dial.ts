@@ -1,5 +1,5 @@
 /**
- * Dialing multiaddrs in Node (SPEC 2, 3.1, 13.3): TCP, local transport, WebSocket and over a
+ * Dialing multiaddrs in Node (SPEC 2, 3.1, 12.3): TCP, local transport, WebSocket and over a
  * relay, through an HTTP proxy if one applies. The parsing lives in multiaddr.ts, the race of
  * the attempts in secure.ts; the browser dials with browser.ts.
  */
@@ -34,7 +34,7 @@ export type DialOptions = {
 	delayMs?: number;
 	/** Aborts all attempts. */
 	signal?: AbortSignal;
-	/** Tokens presented to a relay (`node.relay.connect`, 13.3); without them the token refs of the HELLO. */
+	/** Tokens presented to a relay (`node.relay.connect`, 12.3); without them the token refs of the HELLO. */
 	tokens?: TokenBundle[];
 	/** `proxy` as in node.json (3.1); default: from the environment. */
 	proxy?: ProxySetting;

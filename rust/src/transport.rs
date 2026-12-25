@@ -56,7 +56,7 @@ pub enum TransportError {
     /// Nothing listens at the address: TCP connection refused, no named pipe or Unix socket
     /// (for a tool: the node is not running there, PLANUNG BA3).
     Unreachable,
-    /// The relay did not connect to the peer (13.3, PLANUNG RF6).
+    /// The relay did not connect to the peer (12.3, PLANUNG RF6).
     Relay(crate::guests::RelayRefusal),
 }
 
@@ -89,7 +89,7 @@ pub struct SecureConn {
     pub stream: BoxStream,
     /// Address of the other side; `None` for the local transport (11.1) and over a relay.
     pub remote_addr: Option<SocketAddr>,
-    /// Runs over a relay (13.3); both sides know it (PLANUNG VM6b).
+    /// Runs over a relay (12.3); both sides know it (PLANUNG VM6b).
     pub relayed: bool,
     pub transport: Transport,
     /// Static X25519 key of the other side.

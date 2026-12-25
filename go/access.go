@@ -636,7 +636,7 @@ func inviteFrom(c *RPCConn) string {
 	return ip.Mask(net.CIDRMask(64, 128)).String() + "/64"
 }
 
-// guestFrom is the source whose limits a guest of this relay counts for (13.3, RF2), if the
+// guestFrom is the source whose limits a guest of this relay counts for (12.3, RF2), if the
 // method is open to guests; same key as for the brake of $invite, "" over the local transport.
 func guestFrom(c *RPCConn, method uint64) string {
 	if c.cfg.Access == nil || c.Peer == "" || c.svc == nil || !c.svc.handlers[method].Guests {

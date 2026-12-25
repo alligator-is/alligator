@@ -193,7 +193,7 @@ pub async fn stream_recv(s: &Stream) -> Result<Option<Value>, CallError> {
 }
 
 /// Waits until an item is there or the call has ended; the call's error if it ended with one
-/// before any item (so that a refusal can still go to another provider, 13.5).
+/// before any item (so that a refusal can still go to another provider, 12.5).
 pub async fn stream_wait_first(s: &Stream) -> Result<(), CallError> {
     loop {
         let mut rx = s.e.changed.subscribe();

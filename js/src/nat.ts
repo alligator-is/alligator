@@ -1,5 +1,5 @@
 /**
- * Reachability help for other nodes (SPEC 13.2, PLANUNG 67 step 4b.1, N1–N5):
+ * Reachability help for other nodes (SPEC 12.2, PLANUNG 67 step 4b.1, N1–N5):
  * `node.nat.observed` returns the address a caller comes from, `node.nat.dialback` dials
  * the caller back and reports whether the handshake succeeds.
  */
@@ -22,7 +22,7 @@ export const DIALBACK_PARALLEL = 4;
 /** Deadline for the handshake of a dialback (N4). */
 export const DIALBACK_TIMEOUT_MS = 5_000;
 
-/** Methods any admitted peer may call without a right (13.2). */
+/** Methods any admitted peer may call without a right (12.2). */
 export const isNatMethod = (name: string) => name === "node.nat.observed" || name === "node.nat.dialback" || name === "node.nat.punch" || name === "node.nat.sync";
 
 /** Multiaddr of an IP address and port (IPv4 in IPv6 as `ip4`). */
@@ -40,12 +40,12 @@ export function tcpRemote(c: RpcConn): { ip: string; port: number } | undefined 
 
 const describe = {
 	"node.nat.observed": {
-		desc: "the address the caller comes from, as this node sees it (13.2)",
+		desc: "the address the caller comes from, as this node sees it (12.2)",
 		args: { t: "tuple", elems: [] },
 		result: { t: "any", desc: "multiaddr, null over the local transport" },
 	},
 	"node.nat.dialback": {
-		desc: "dials the caller back at this address of its own and reports whether the handshake succeeds (13.2)",
+		desc: "dials the caller back at this address of its own and reports whether the handshake succeeds (12.2)",
 		args: { t: "tuple", elems: [{ t: "bytes", max: 64 }] },
 		result: { t: "bool" },
 		timeoutS: 10,
@@ -60,7 +60,7 @@ export function createDialbacks(): Dialbacks {
 	return { last: new Map(), running: 0 };
 }
 
-/** Removes the dialbacks that limit nothing any more, because they are over a minute old (14.3). */
+/** Removes the dialbacks that limit nothing any more, because they are over a minute old (13.3). */
 export function sweepDialbacks(d: Dialbacks, now = Date.now()): void {
 	for (const [p, v] of d.last) {
 		const kept = v.filter((x) => now - x.at < DIALBACK_GAP_MS);
@@ -71,7 +71,7 @@ export function sweepDialbacks(d: Dialbacks, now = Date.now()): void {
 
 /**
  * `node.nat.observed` and `node.nat.dialback` with the own identity of the node (`hs.remote` is
- * set per call); `d` for a node that removes from it what is over (14.3).
+ * set per call); `d` for a node that removes from it what is over (13.3).
  */
 export function natMethods(hs: HandshakeConfig, d: Dialbacks = createDialbacks()): ServiceMethod[] {
 	/** Checks a dialback (N4, N5) and returns the target. */

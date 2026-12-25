@@ -1,5 +1,5 @@
 /**
- * Finding and dialing the addresses of a peer for the connection manager (SPEC 2, 13.1,
+ * Finding and dialing the addresses of a peer for the connection manager (SPEC 2, 12.1,
  * PLANUNG VM3–VM5, VM15, VM22; step 4f.3).
  *
  * Sources start at once and do not wait for each other: hints of the application, the

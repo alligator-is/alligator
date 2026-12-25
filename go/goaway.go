@@ -258,7 +258,7 @@ func BufferedBytes(c *RPCConn) int {
 // calls closes (SPEC 5.2).
 const DefaultDrainGrace = 2 * time.Second
 
-// LoadCalls counts the open incoming calls of the application, for open in node.load.* (13.5,
+// LoadCalls counts the open incoming calls of the application, for open in node.load.* (12.5,
 // PLANUNG BA7): without protocol methods, admin.… and node.…, without own calls and notify
 // handlers.
 func LoadCalls(c *RPCConn) int {
@@ -293,7 +293,7 @@ func Draining(c *RPCConn) bool {
 	return c.drain
 }
 
-// OpenOutgoing: own calls on the connection that are still open (for the choice of a provider, 13.5).
+// OpenOutgoing: own calls on the connection that are still open (for the choice of a provider, 12.5).
 func OpenOutgoing(c *RPCConn) int {
 	c.mu.Lock()
 	defer c.mu.Unlock()

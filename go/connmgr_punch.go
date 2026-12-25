@@ -13,7 +13,7 @@ import (
 )
 
 // autoPunch starts hole punching to peer by itself (VM7) when the preferred connection runs
-// over a relay, this node is its initiator (only A starts, 13.4), punching is on and the
+// over a relay, this node is its initiator (only A starts, 12.4), punching is on and the
 // other side offers node.nat.punch, and no waiting time runs. Success: the direct connection
 // is preferred and the relayed one goes away. Failure: 30 min, doubled up to 24 h; a kept
 // peer then tries again by itself, others at their next relayed connection.

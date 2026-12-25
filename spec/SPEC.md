@@ -1,4 +1,4 @@
-# Alligator v2 – Protokoll-Spezifikation (Entwurf 0.148)
+# Alligator v2 – Protokoll-Spezifikation (Entwurf 0.149)
 
 Ziel: verschlüsseltes Peer-to-Peer-RPC mit **minimalem Traffic**, nativ implementierbar in
 Rust, Go und JS/TS ohne FFI. Nachfolger von Alligator 1.x (secret-handshake +
@@ -18,8 +18,8 @@ Bausteine:
 | Metadaten     | Padding-Stufen und Deck-Traffic (Abschnitt 5.3), verdeckte IDs in der Discovery |
 | Schema        | CDDL (RFC 8610), siehe Anhang C; Argument-Schemas der Methoden in `$describe` (7.2) |
 | Verwaltung    | Admin-API, Token-Textformat, Schlüsseldatei des Roots (Abschnitt 11) |
-| Verbindungen  | Verbindungsmanager, Erreichbarkeit, Relay, Hole Punching, Lastverteilung (Abschnitt 13) |
-| Datenschutz   | Voreinstellungen, Speicherfristen, pseudonyme Logs, Auskunft und Löschung (Abschnitt 14) |
+| Verbindungen  | Verbindungsmanager, Erreichbarkeit, Relay, Hole Punching, Lastverteilung (Abschnitt 12) |
+| Datenschutz   | Voreinstellungen, Speicherfristen, pseudonyme Logs, Auskunft und Löschung (Abschnitt 13) |
 | Sicherheit    | Bedrohungsmodell, Grenzen und Post-Quanten-Schutz in Abschnitt 9 |
 
 Die Schlüsselwörter MUSS, SOLL, KANN sind wie MUST/SHOULD/MAY in RFC 2119 zu lesen.
@@ -183,7 +183,7 @@ Kompatibilität mit den bisherigen Alligator-Schlüsseln und -Adressen ist **kei
     (lokaler Transport, 11.1), WebSocket `<ip4|ip6|dns|dns4|dns6>/tcp/<port>/ws` bzw.
     `…/tcp/<port>/tls/ws`, jeweils optional mit `/http-path/<pfad>` (3.1, seit 0.87), und
     Relay-Adressen: jede dieser TCP- oder WebSocket-Formen gefolgt von
-    `/alg-relay/<peer-id>` (13.3, seit 0.74; über WebSocket seit 0.87). `dns4` und `dns6`
+    `/alg-relay/<peer-id>` (12.3, seit 0.74; über WebSocket seit 0.87). `dns4` und `dns6`
     lösen nur IPv4 bzw. IPv6 auf. Andere Formen sind lesbar, werden aber beim Wählen
     übersprungen. Ein Browser wählt nur die WebSocket-Formen (3.1).
   - **Mehrere Adressen** (Happy Eyeballs, wie RFC 8305): Ein Initiator probiert die
@@ -196,8 +196,8 @@ Kompatibilität mit den bisherigen Alligator-Schlüsseln und -Adressen ist **kei
     kommt, MUSS geschlossen werden. Ausnahme (seit 0.108): Gewinnt ein Weg über ein Relay,
     DÜRFEN schon gestartete direkte Versuche bis zu ihrer Handshake-Frist weiterlaufen.
     Gelingt einer, wird er nach 5.2 bevorzugt und die Verbindung über das Relay abgebaut
-    (13.1). Der Verbindungsmanager ordnet die Adressen aus seinen Quellen vorher und lässt
-    direkten Wegen mehr Vorsprung vor denen über ein Relay (13.1).
+    (12.1). Der Verbindungsmanager ordnet die Adressen aus seinen Quellen vorher und lässt
+    direkten Wegen mehr Vorsprung vor denen über ein Relay (12.1).
   - Implementierungen brauchen dafür keine Multiaddr-Bibliothek. Die Codes stammen aus
     der Multicodec-Tabelle (`alg-relay` und `alg-dht` aus dem Bereich für private Nutzung); `unix`
     ist mit `go-multiaddr` verträglich. Die Vektoren stehen in `vectors/multiaddr.json`.
@@ -346,8 +346,8 @@ Kompatibilität mit den bisherigen Alligator-Schlüsseln und -Adressen ist **kei
     `invite` lädt der Knoten die Datei nicht, sie bleibt aber liegen.
   - **Erstellen** (`admin.invites.create`, 11.1): Der Knoten prüft die Eingaben, zieht
     den Code, legt den Datensatz an und gibt den Text zurück; danach ist der Code nicht
-    mehr abrufbar. Adressen: bei Erreichbarkeit `private` oder `unknown` (13.2) zuerst die
-    Relays mit gehaltener Reservierung (13.3), dann die Adressen des eigenen Records, dann
+    mehr abrufbar. Adressen: bei Erreichbarkeit `private` oder `unknown` (12.2) zuerst die
+    Relays mit gehaltener Reservierung (12.3), dann die Adressen des eigenen Records, dann
     die gebundenen Listen-Adressen außer `0.0.0.0` und `::` (seit 0.107; ein Knoten im LAN
     oder auf 127.0.0.1 ohne `announce` hat sonst keine), ohne doppelte, so viele wie in
     300 Zeichen passen. Die übrigen nennt der Knoten in der Antwort (`omitted`, seit 0.127).
@@ -421,7 +421,7 @@ Kompatibilität mit den bisherigen Alligator-Schlüsseln und -Adressen ist **kei
     Verbindungen; danach fällt die Einlösung aus dem Datensatz.
   - **Erneuern** (seit 0.86, PLANUNG EL17, IR1–IR6): `node.invite.renew [? token-ref]`
     (ID 66, kind 0) gibt es nur bei einem Knoten mit `invite`; jeder zugelassene Peer darf
-    sie ohne eigenes Recht aufrufen (wie `node.nat.*`, 13.2). A sucht eine Einlösung des
+    sie ohne eigenes Recht aufrufen (wie `node.nat.*`, 12.2). A sucht eine Einlösung des
     Aufrufers, die noch nicht abgelaufen ist (mit `token-ref` die mit diesem Token, sonst
     die fällige, die zuerst endet), und erneuert nur, wenn höchstens ein Drittel von
     `valid-s` übrig ist: `(until − jetzt) · 3 ≤ valid-s`. Sonst `ERROR 403` `no
@@ -478,7 +478,7 @@ Kompatibilität mit den bisherigen Alligator-Schlüsseln und -Adressen ist **kei
   - Vektoren: `records` und `invalid_records` in `vectors/invite.json`.
 - **Netzschlüssel** für verdeckte Discovery: `k_net = BLAKE2s-256(key =
   "alligator/2 net", UTF-8(appKey))`. Er schützt nur, solange der `appKey` geheim ist.
-- **Discovery** hat fünf Quellen. Der Verbindungsmanager fragt sie gleichzeitig (13.1); die
+- **Discovery** hat fünf Quellen. Der Verbindungsmanager fragt sie gleichzeitig (12.1); die
   Nummern sind keine Rangfolge:
   1. das lokale Adressbuch (Cache der Adress-Records),
   2. mDNS im LAN (nur mit `mdns`, standardmäßig aus, 11.4; Vektoren `vectors/mdns.json`). Statt der Peer-ID steht überall eine
@@ -510,13 +510,13 @@ Kompatibilität mit den bisherigen Alligator-Schlüsseln und -Adressen ist **kei
        ist eine Antwort mit gleicher ID, QR, Opcode 0, RCODE 0 und einem SRV zu einem
        der drei Namen; die Adressen kommen aus A/AAAA zum SRV-Ziel.
      - **Sparsam fragen** (seit 0.100): Ein Knoten fragt nur, wenn er eine Verbindung braucht
-       und keine offene hat (13.1), nie auf Vorrat und nie in Metadaten-Stufe 2. Bleibt eine
+       und keine offene hat (12.1), nie auf Vorrat und nie in Metadaten-Stufe 2. Bleibt eine
        Suche ohne Antwort, fragt er 10 min lang nicht mehr nach diesem Peer, nach einem
-       Netzwechsel (13.1) sofort wieder.
+       Netzwechsel (12.1) sofort wieder.
      - Danach wählt der Sucher die Adressen mit der Peer-ID: Noise IK prüft den
        Schlüssel, eine gefälschte Antwort kostet nur einen Versuch. Den Adress-Record
        holt er bei Bedarf über die Verbindung (`$lookup`).
-  3. pkarr (optional, **standardmäßig aus**, 14.2; Vektoren `vectors/pkarr.json`): Unter
+  3. pkarr (optional, **standardmäßig aus**, 13.2; Vektoren `vectors/pkarr.json`): Unter
      pkarr wird ein Peer mit dem z-base32-codierten Ed25519-Public-Key aus seiner Peer-ID
      gefunden (52 Zeichen, Alphabet `ybndrfg8ejkmcpqxot1uwisza345h769`, Füllbits null).
      - **Paket**: eine DNS-Nachricht (ID 0, Flags `0x8400`, ohne Namenskompression) mit
@@ -547,10 +547,10 @@ Kompatibilität mit den bisherigen Alligator-Schlüsseln und -Adressen ist **kei
      - Sichtbar bleibt nur, *dass* und *wann* dieser Schlüssel veröffentlicht, und für
        den Relay die IP-Adressen von Veröffentlichendem und Suchendem. In Metadaten-Stufe 2
        ist pkarr ausgeschaltet.
-  4. Methode `$lookup` bei verbundenen Peers, Relays zuerst (7.1, 13.1).
-  5. die eigene DHT (2.1–2.4, seit 0.128; standardmäßig aus, 14.2): findet einen Peer desselben
+  4. Methode `$lookup` bei verbundenen Peers, Relays zuerst (7.1, 12.1).
+  5. die eigene DHT (2.1–2.4, seit 0.128; standardmäßig aus, 13.2): findet einen Peer desselben
      Netzes nur mit seiner Peer-ID, ohne Relay und ohne gemeinsame Bekannte.
-  6. die öffentliche Mainline-DHT (2.5, seit 0.142; standardmäßig aus, 14.2): dasselbe ohne einen
+  6. die öffentliche Mainline-DHT (2.5, seit 0.142; standardmäßig aus, 13.2): dasselbe ohne einen
      einzigen eigenen Server, dafür sehen fremde Knoten weltweit die IP.
 
 ### 2.1 DHT: Schlüssel und Formate (seit 0.121)
@@ -710,11 +710,11 @@ höchstens eine Antwort, einen Handshake gibt es nicht, und kein Paket wird wied
 **Rolle**:
 - Ein **Server** beantwortet Anfragen, speichert Einträge (2.2) und nennt sich in seinen Anfragen.
   Ein **Client** fragt nur: Er beantwortet nichts, nennt sich nicht und speichert nichts.
-- `"mode": "auto"`: Server, solange die Erreichbarkeit (13.2) `public` ist, mit `"scope": "lan"`
+- `"mode": "auto"`: Server, solange die Erreichbarkeit (12.2) `public` ist, mit `"scope": "lan"`
   immer; sonst Client.
 - Wird ein Server zum Client, gibt er die Einträge für andere nicht mehr heraus und vergisst sie erst
   nach 10 min (seit 0.128). Nach einem Netzwechsel ist die Erreichbarkeit nämlich kurz unbekannt
-  (13.2), und danach ist er meist wieder Server. Seine Kontakte behält er.
+  (12.2), und danach ist er meist wieder Server. Seine Kontakte behält er.
 
 **Port und Adressen**:
 - Der Dienst lauscht auf denselben IPs wie die Adressen aus `listen`, seit 0.142 auch die mit
@@ -788,7 +788,7 @@ Verbindung ein Token mit dem Recht auf `node.dht.join` gezeigt haben, empfohlen
   weiter suchen und veröffentlichen.
 - **Ablauf einer Prüfung**: Hat ein Kandidat auf `ping` gültig geantwortet, ruft der Knoten bei ihm
   `node.dht.join` auf, über eine offene direkte Verbindung oder eine neue zur IP der Antwort und zum
-  TCP-Port darin, mit der eigenen Identität und den eigenen Tokens (13.1). So geht eine Verbindung nur
+  TCP-Port darin, mit der eigenen Identität und den eigenen Tokens (12.1). So geht eine Verbindung nur
   an eine IP, die dem Knoten selbst geantwortet hat und nach 2 für fremde Adressen erlaubt ist. Ein
   Server ohne TCP-Port lässt sich nicht prüfen. Eine Verbindung nur für die Prüfung schließt nach
   10 s ohne Nutzung.
@@ -866,7 +866,7 @@ trifft, lenkt so nicht die ganze Suche um:
   zugleich unter dem von gestern. Ein Server sieht vorher in seinem eigenen Speicher nach.
 - Ein Eintrag zählt nur, wenn er nach 2.1 gültig ist. Ein ungültiger gilt als keine Antwort, auch in
   der Tabelle (2.2): Wer nur Falsches liefert, fällt nach 3 Versuchen heraus.
-- Der erste gültige Record genügt, um mit dem Wählen zu beginnen (13.1). Die Suche geht trotzdem bis zum
+- Der erste gültige Record genügt, um mit dem Wählen zu beginnen (12.1). Die Suche geht trotzdem bis zum
   Ende weiter, denn ein näherer Server kann einen neueren haben: Es gilt der mit der höchsten `seq`, und
   seine Adressen kommen in den laufenden Wettlauf dazu (seit 0.136). Steht die Verbindung, bricht der
   Knoten die Suche ab.
@@ -941,7 +941,7 @@ sucht mit `find_node` 8 Server nahe am Ziel und schickt jedem `store`:
 - Wird ein Client zum Server, sucht er noch einmal seine eigene ID, damit die anderen ihn aufnehmen.
 
 **`node.dht.info`** (ID 90, kind 0, `[]` → `[port, server]`): der UDP-Port der DHT und ob der Knoten
-gerade Server ist. Jeder zugelassene Peer darf es aufrufen, ohne eigenes Recht (13.2). Argumente geben
+gerade Server ist. Jeder zugelassene Peer darf es aufrufen, ohne eigenes Recht (12.2). Argumente geben
 `400`; solange die DHT noch startet, kommt `503`; ohne `dht` fehlt die Methode (`404`).
 
 **Zustand** in `admin.status` (Anhang C, `dht`): `starting`, solange der erste Versuch läuft; `ready` mit
@@ -956,7 +956,7 @@ ein Paket mitliest, probiert kurze Schlüssel beliebig schnell durch, ohne einen
 ### 2.5 Mainline-DHT (seit 0.142)
 
 Die Mainline-DHT ist das öffentliche Netz von BitTorrent (BEP 5). Ein Knoten mit `mainline` (11.4,
-**standardmäßig aus**, 14.2) legt dort seine Adressen ab, verschlüsselt und unter einem Schlüssel, der jeden
+**standardmäßig aus**, 13.2) legt dort seine Adressen ab, verschlüsselt und unter einem Schlüssel, der jeden
 Tag wechselt, und findet andere Peers seines Netzes nur mit ihrer Peer-ID. Dafür braucht es keinen eigenen
 Server, nur einen erreichbaren Startkontakt. Der Knoten ist dort **nur Client**: Er fragt, beantwortet nichts und
 speichert nichts für andere. Mit der eigenen DHT (2.1–2.4) teilt er nur die Regeln für Tabelle und Suche; Schlüssel,
@@ -1018,7 +1018,7 @@ Knoten dort `alone`.
 und 15 s, höchstens 4 zugleich, und zusammen gehen höchstens 20 Anfragen pro Sekunde hinaus. Weitere warten.
 - **Einen Peer suchen**: `get` unter dem Ziel von heute, in der ersten Stunde des Tages zugleich unter dem von gestern.
   Wer einen ungültigen Eintrag liefert, gilt als ausgefallen. Es gilt der mit der höchsten `seq`. Der erste gültige
-  genügt zum Wählen, jeder spätere kommt in den laufenden Wettlauf dazu (13.1).
+  genügt zum Wählen, jeder spätere kommt in den laufenden Wettlauf dazu (12.1).
 - **Veröffentlichen**: erst `get` auf das eigene Ziel, dann `put` mit dem `token` jedes der bis zu 8 gefundenen Knoten.
   `seq` ist die Zeit, aber immer höher als jede eigene, die dabei auftaucht; so gewinnt der neue Eintrag auch nach
   einem Neustart mit falscher Uhr. Das geschieht nach dem Start, bei neuen Adressen und alle 60 min; mit dem
@@ -1114,7 +1114,7 @@ wählen, Browser wählen nur.
   0.91).
   Solche Verbindungen zählen erst ab dem Kopf in die Grenzen aus 9.2, alle anderen ab der
   TCP-Annahme (seit 0.89).
-  `node.nat.observed` antwortet dann `null` (13.2).
+  `node.nat.observed` antwortet dann `null` (12.2).
 - **TLS beim Wählen**: Native Clients prüfen das Zertifikat gegen den
   Zertifikatsspeicher des Systems (damit gelten auch Firmen-CAs), Name aus `dns*`, ALPN
   `http/1.1`; die Prüfung lässt sich nicht abschalten (ohne echtes Zertifikat gilt
@@ -1143,7 +1143,7 @@ wählen, Browser wählen nur.
     weiteres Warten; alles zählt in die 10 s des Handshakes.
   - Ohne Anmeldung am Proxy. Es gilt für die Verbindungen des Knotens (`node.dial`,
     Relay) und des Admin-Clients von Befehl und App (dort nur die Umgebung), nicht für
-    Hole Punching und die Rückwahl (13.2).
+    Hole Punching und die Rückwahl (12.2).
 - **Browser**: wählt nur `/ws` und `/tls/ws` (auch mit `alg-relay`), von einer
   `https://`-Seite `/ws` nur zu Loopback, und ist nur Initiator. Er hält nur seinen eigenen
   Peer-Schlüssel und Tokens, nie eine Root-Datei, einen Root-Schlüssel oder deren
@@ -1200,10 +1200,10 @@ CALL [1,5,8,["hi"]]      ──────────▶  (weiß erst jetzt, d
   Verbindungsfehler (5.1). Unterstützt ein Knoten die gewünschte Stufe nicht, scheitert
   der Handshake; bis Stufe 2 umgesetzt ist, SOLL ein Knoten sie nicht anbieten.
   **Bit 2** (seit 0.120) gilt nur in `HELLO_I` und ohne Gegenstück in `HELLO_R`: Der Initiator
-  stellt nur eine Frage (z. B. die Probe in 13.4) und schließt wieder; die Verbindung nimmt an
+  stellt nur eine Frage (z. B. die Probe in 12.4) und schließt wieder; die Verbindung nimmt an
   der Auswahl in 5.2 nicht teil. Wer das Bit nicht kennt, behandelt sie wie jede andere.
   **Bit 3** (seit 0.125) sagt in `HELLO_I` und `HELLO_R`, ebenfalls ohne Gegenstück: Dieser Knoten
-  ist ein Relay mit Gästen (13.3). Die Bits sind verschlüsselt und kosten kein zusätzliches Byte.
+  ist ein Relay mit Gästen (12.3). Die Bits sind verschlüsselt und kosten kein zusätzliches Byte.
   Weitere Bits sind nicht definiert. Die Protokollversion selbst steht im Prologue: Eine andere Version
   scheitert bereits an der 1. Nachricht.
 - **Feste Größe ab Metadaten-Stufe 1**: Die Liste der `token-ref`s ist dann Pflicht,
@@ -1307,7 +1307,7 @@ HELLO_R = [features, manifest-hash, [* token-ref],
 - **Der Initiator kennt `ek-r` nicht** (Abruf): Er sendet `kem-ct-r = null`. Der
   Responder antwortet mit `kem-ct` wie immer, `kem-ct-i = null` und `static-ek-r` und
   schließt danach die Verbindung, aber so, dass die Antwort noch ankommt (über ein Relay
-  zuerst nur die eigene Richtung, 13.3). Der Initiator prüft den Schlüssel gegen die Peer-ID
+  zuerst nur die eigene Richtung, 12.3). Der Initiator prüft den Schlüssel gegen die Peer-ID
   und nach FIPS 203, speichert ihn und baut die Verbindung neu auf. Passt der Schlüssel nicht,
   ist die Peer-ID falsch (z. B. vertippt): Er baut nicht neu auf und SOLL das der Anwendung
   als eigenen Fehler melden, nicht als „nicht erreichbar“.
@@ -1410,8 +1410,8 @@ und braucht bei Peers keine PQ-Signaturen.
   Transport (TCP-/QUIC-Keepalive, Idle-Timeout). Ein Leerlauf erzeugt 0 Byte.
   Verbindungen SOLLEN nach einem Idle-Timeout geschlossen und bei Bedarf neu
   aufgebaut werden; davor geht einmal `$goaway` (Grund 1, 6.6) hinaus. Offen gehalten werden
-  nur die Verbindungen zu Relays mit einer Reservierung (13.3) und zu dauerhaften Peers
-  (13.1).
+  nur die Verbindungen zu Relays mit einer Reservierung (12.3) und zu dauerhaften Peers
+  (12.1).
 - **Lebendigkeit in drei Ebenen** (seit 0.70; PLANUNG 66):
   1. Jeder Transport MUSS eine tote Gegenstelle innerhalb von etwa 60 s erkennen, auf
      seine Art und ohne Bytes im Protokoll: TCP mit Keepalive auf beiden Seiten (nach
@@ -1437,10 +1437,10 @@ und braucht bei Peers keine PQ-Signaturen.
      ruhige Streams ihn aufhalten. `$ping` wird immer beantwortet, auch vor der Zulassung
      (8.10) und ohne Prüfung der Rechte; nach dem eigenen `$goaway` mit `ERROR 421` (6.6),
      auch das ist ein Lebenszeichen. Im Leerlauf bleibt es bei 0 Byte. Das deckt
-     Relays (13.3; das Keepalive reicht dort nur bis zum Relay) und hängende Programme ab,
+     Relays (12.3; das Keepalive reicht dort nur bis zum Relay) und hängende Programme ab,
      deren Rechner noch Keepalives beantwortet. Ein pausierter, aber lebender Leser
      beantwortet den Ping; die Pause bleibt also erlaubt. Ein offener `node.conn.hold`
-     (13.1) zählt hier nicht: Er löst keinen `$ping` aus, damit eine gehaltene Verbindung im
+     (12.1) zählt hier nicht: Er löst keinen `$ping` aus, damit eine gehaltene Verbindung im
      Leerlauf bei 0 Byte bleibt (seit 0.102).
 
 ### 5.1 Verbindungsfehler
@@ -1468,8 +1468,8 @@ ohne Absprache, der Reihe nach:
 
 1. Eine Verbindung, die mehr als 20 s jünger ist, geht vor (seit 0.120), gleich über welchen Weg
    und von welchem Initiator. Zugleich gewählte liegen höchstens 15 s auseinander (Frist des
-   Aufbaus, 13.1); wer später noch einmal wählt, hat die alte verloren.
-2. Sonst geht eine direkte Verbindung vor eine über ein Relay (13.3). Beide Seiten wissen, ob
+   Aufbaus, 12.1); wer später noch einmal wählt, hat die alte verloren.
+2. Sonst geht eine direkte Verbindung vor eine über ein Relay (12.3). Beide Seiten wissen, ob
    ihre Verbindung über ein Relay läuft.
 3. Sonst geht die Verbindung vor, deren Initiator die bytewise kleinere Peer-ID hat.
 4. Haben beide denselben Initiator (z. B. ein Neuaufbau nach einem Netzwechsel), geht die
@@ -1496,15 +1496,15 @@ ohne Absprache, der Reihe nach:
   Verkehr.
 - Die Gegenseite kann noch über die unterlegene Verbindung rufen, bevor sie das `$goaway`
   gelesen hat. Dieser Aufruf bekommt `ERROR 421`, sein Handler lief nicht (6.4). Er darf auf
-  der bevorzugten Verbindung wiederholt werden; `nodeCall` tut das selbst (13.1).
+  der bevorzugten Verbindung wiederholt werden; `nodeCall` tut das selbst (12.1).
 - **Hinweis**: Öffnet ein Programm mit demselben Schlüssel zwei Verbindungen zum selben Knoten
   (z. B. die App und der Befehl mit derselben Identität), baut der Knoten eine davon ab. Neue
   Aufrufe darauf enden mit `421`; wer Verbindungen selbst verwaltet, ruft dann über die andere
   auf.
 - Sehen beide Seiten ausnahmsweise verschiedene Verbindungen als bevorzugt (z. B. zwei fast
   gleichzeitige vom selben Initiator), kann jede die andere abbauen. Dann entsteht beim
-  nächsten Bedarf eine neue, bei dauerhaften Peers nach etwa 1 s (13.1).
-- Wie ein Peer erreicht wird, regelt der Verbindungsmanager (13.1). Ein Pool ohne ihn bekommt
+  nächsten Bedarf eine neue, bei dauerhaften Peers nach etwa 1 s (12.1).
+- Wie ein Peer erreicht wird, regelt der Verbindungsmanager (12.1). Ein Pool ohne ihn bekommt
   dafür eine Wählfunktion der Anwendung. Gleichzeitige Anfragen zum selben Peer SOLLEN nur
   einmal wählen.
 
@@ -1798,7 +1798,7 @@ ERROR [4,5,499]          ──────────▶
 | 429  | zu viele offene Aufrufe (Abschnitt 6.5)   |
 | 499  | vom Aufrufer abgebrochen                  |
 | 500  | Fehler im Handler                         |
-| 503  | Ziel nicht erreichbar (Relay, Abschnitt 13.3) |
+| 503  | Ziel nicht erreichbar (Relay, Abschnitt 12.3) |
 | 504  | Höchstdauer des Handlers überschritten oder zu lange ohne Credits (4, 9.2) |
 | 502  | Verbindung verloren – **nur lokal**, wird nie gesendet (Abschnitt 5.1) |
 
@@ -1862,9 +1862,9 @@ unterwegs ist. Es ist ein `NOTIFY` mit einem Grund, höchstens eines je Richtung
 | 1 | Leerlauf | Idle-Timeout (5, 9.2) |
 | 2 | doppelt | eine andere Verbindung zum selben Peer wird bevorzugt (5.2) |
 | 3 | Grenze | eine Grenze (9.2) ist erreicht |
-| 4 | direkt | eine direkte Verbindung ersetzt die über ein Relay (5.2, 13.1) |
+| 4 | direkt | eine direkte Verbindung ersetzt die über ein Relay (5.2, 12.1) |
 
-- Der Grund sagt nur, wie schnell es sich lohnt, neu zu verbinden (13.1). Ein unbekannter,
+- Der Grund sagt nur, wie schnell es sich lohnt, neu zu verbinden (12.1). Ein unbekannter,
   fehlender oder falscher Grund zählt wie 0.
 - **Nach dem eigenen `$goaway`** beantwortet eine Seite jeden neuen `CALL` mit `ERROR 421`,
   auch `$ping`, und startet keinen Handler. Das prüft sie vor der Grenze für offene Aufrufe
@@ -1997,8 +1997,8 @@ eines Dienstes ab, und ein Aufruf einer solchen ID ohne definierte Methode gibt 
   kommen `desc` und `usage` in dieser Sprache, soweit es sie gibt (7.2, seit 0.146).
 - **Präfixe des Knotens** (0.64): Namen, die mit `admin.` oder `node.` beginnen,
   gehören dem Knoten selbst: `admin.` für die Verwaltung (11.1), `node.` für Funktionen
-  des Knotens, die berechtigte Peers nutzen (`node.load.*`, 13.5; `node.nat.*` und
-  `node.relay.*`, 13.2–13.4; `node.conn.hold`, 13.1, seit 0.102, ID 82; `node.dht.info`, 2.4,
+  des Knotens, die berechtigte Peers nutzen (`node.load.*`, 12.5; `node.nat.*` und
+  `node.relay.*`, 12.2–12.4; `node.conn.hold`, 12.1, seit 0.102, ID 82; `node.dht.info`, 2.4,
   seit 0.128, ID 90; `node.dht.join`, 2.3, seit 0.129, ID 91; `node.invite.renew`, 2, seit 0.86, ID 66; `node.devices.revoke`, `node.devices.lost` und `node.invite.gone`, 2, seit 0.94, IDs 75–77). Eigene Methoden einer
   Anwendung DÜRFEN nicht so beginnen; die Bibliotheken lehnen sie beim Start des Knotens
   ab. Alle anderen Namen, z. B. `load`, `load.datei` oder `nodes.liste`, sind frei.
@@ -2007,13 +2007,13 @@ eines Dienstes ab, und ein Aufruf einer solchen ID ohne definierte Methode gibt 
   Knotens nur unter einem eigenen Vorsatz wie `storage-1/node.load.get`, denn unter dem
   bloßen Namen antwortet immer der Gateway selbst (z. B. mit seiner eigenen Last). Tun
   gleichnamige Anwendungsmethoden zweier gebündelter Knoten Verschiedenes, gibt er sie
-  ebenfalls mit Vorsatz weiter; tun sie dasselbe, unter einem Namen und verteilt (13.5).
+  ebenfalls mit Vorsatz weiter; tun sie dasselbe, unter einem Namen und verteilt (12.5).
   **Ein Name ist kein Herkunftsnachweis** (0.65): Jeder Knoten kann eine Methode
   `storage-1/node.load.get` oder `image.render` anbieten. Wer antwortet, steht nur über die
   Peer-ID fest (Noise, 4); welchen Knoten ein Aufrufer vertraut, regeln Roots und Tokens
   (8, 8.10). Bei der Lastverteilung wählt der Aufrufer deshalb nur unter Anbietern, die er
   zulässt: eine feste Liste oder Gruppen unter `must`, die ein Token eines eigenen Roots
-  belegt (13.5, 0.95).
+  belegt (12.5, 0.95).
 - Mit `$present` reicht ein Peer während einer laufenden Verbindung weitere Tokens nach
   (Abschnitt 8.7). Die Referenzen gelten zusätzlich zu denen aus dem HELLO. Der Knoten
   antwortet erst, wenn er die Tokens geholt und geprüft hat (Ergebnis `null`). Gilt
@@ -2030,8 +2030,8 @@ description = {? "desc": tstr, ? "usage": tstr,
                 ? "item": schema,     ; Items des Ausgabe-Streams (kind 2, 3)
                 ? "input": schema,    ; Items des Eingabe-Streams (kind 1, 3)
                 ? "result": schema,
-                ? "idempotent": bool, ; mehrfach ausführen schadet nicht (13.1, 13.5)
-                ? "needs": needs,   ; must, should, important (13.5)
+                ? "idempotent": bool, ; mehrfach ausführen schadet nicht (12.1, 12.5)
+                ? "needs": needs,   ; must, should, important (12.5)
                 ? "timeoutS": 0..86400} ; Höchstdauer in s, 0 = nie (4)
 ```
 
@@ -2125,8 +2125,8 @@ sprache = tstr .size (1..35)          ; BCP 47: "de", "de-CH", "zh-Hant"
   und klein nicht zählt (sonst `key`). Ihre Werte sind Texte (sonst `value`). Die Sprache steht im
   Pfad: `desc.de: value`. In der Beschreibung prüft die Bibliothek erst `timeoutS`, dann `desc` und
   `usage`, dann die Schemas.
-- **Datenschutz**: Die Sprache sagt etwas über den Menschen, der fragt (14.1). Ein Programm DARF sie nur
-  senden, wenn ein Mensch die Beschreibungen ansieht (App, `alligator node methods`). Der Verteiler (13.5)
+- **Datenschutz**: Die Sprache sagt etwas über den Menschen, der fragt (13.1). Ein Programm DARF sie nur
+  senden, wenn ein Mensch die Beschreibungen ansieht (App, `alligator node methods`). Der Verteiler (12.5)
   und `alligator types` (11) fragen immer mit `[]`.
 
 ## 8. Berechtigungen: Biscuit-Tokens
@@ -2285,7 +2285,7 @@ Platzhalter der Bibliothek verwenden (`biscuit-wasm` 0.7.0 bricht bei Bytes und 
 mit einem WASM-Panic ab, A.5).
 
 Tokens SOLLEN keine Klarnamen, E-Mail-Adressen oder anderen direkten Kennungen von
-Personen enthalten (14.4). Gruppen- und Rechtenamen beschreiben Rollen, nicht Personen.
+Personen enthalten (13.4). Gruppen- und Rechtenamen beschreiben Rollen, nicht Personen.
 
 Facts aus Attenuation-Blöcken gewähren **keine** Rechte, weil Authorizer-Policies
 standardmäßig nur dem Authority-Block und dem Authorizer selbst vertrauen.
@@ -2316,14 +2316,14 @@ kommentar = "//" bis zum Zeilenende      ; Leerraum: Leerzeichen, Tab, CR, LF
 - Höchstens 10 000 Facts. Ein Fehler nennt die Zeile; der Knoten startet dann nicht.
 - **Ein Name, eine Bedeutung** (0.95): Ein Gruppenname bedeutet im ganzen Netz dasselbe:
   im Token die Mitgliedschaft (8.3), hier die Rechte der Gruppe, im Bedarf eines
-  verteilten Aufrufs die Auswahl (13.5). Hat ein Knoten `group_right("zone:ch", …)`,
+  verteilten Aufrufs die Auswahl (12.5). Hat ein Knoten `group_right("zone:ch", …)`,
   bekommt jedes Token mit `group("zone:ch")` dort diese Rechte. Gruppen, die nur
   beschreiben, wo ein Knoten steht oder wofür er zählt (Zonen), bekommen deshalb hier
   keine Rechte; ihre Mitgliedschaft steht am besten in einem eigenen, schmalen Token
   (nur `holder`, `group`, Ablauf), getrennt von den Tokens mit Rechten. Eine
   Organisation als Gruppe darf zugleich Rechte haben.
 - Tokens eines Roots mit Bereich bestätigen nur die Gruppen seines Bereichs, für die
-  Rechte hier (nie für `admin.*`) wie für den Nachweis in 13.5 (8.12, seit 0.96).
+  Rechte hier (nie für `admin.*`) wie für den Nachweis in 12.5 (8.12, seit 0.96).
 
 ### 8.5 Authorizer-Policies (normativ)
 
@@ -2399,7 +2399,7 @@ spätere Version geplant.
   (`held/`, 11.4) als Initiator ins HELLO_I und als Responder ins HELLO_R, je Verbindung
   neu; ein Token, das mit `admin.tokens.put` dazukommt, legt er auf offenen Verbindungen
   mit `$present` vor (11.1), wo es zur Auswahl gehört (nächster Punkt). So kann auch der Initiator die Tokens des Responders prüfen,
-  z. B. die Gruppen eines Anbieters bei der Lastverteilung (13.5).
+  z. B. die Gruppen eines Anbieters bei der Lastverteilung (12.5).
 - **Auswahl je Gegenstelle** (seit 0.97, PLANUNG EL26): Ein Knoten nennt einer Gegenstelle
   P nur die eigenen Tokens, die bei P gelten können: zuerst die einer Einladung, deren
   einladender Knoten oder eines von dessen eigenen Geräten P ist (`held/<ref>.from`, 11.4,
@@ -2467,7 +2467,7 @@ spätere Version geplant.
   (`until` vorbei: nicht gespeichert, hebt aber die höchste bekannte `seq`), `root` (Root
   nicht konfiguriert), `invalid`.
 - `until` ist der späteste Ablauf des widerrufenen Tokens (Unix-Zeit in Sekunden). Danach
-  ist das Token ohnehin ungültig, und jeder Knoten SOLL den Eintrag löschen (14.3). So
+  ist das Token ohnehin ungültig, und jeder Knoten SOLL den Eintrag löschen (13.3). So
   wächst die Liste nicht für immer. Der Root MUSS `until` mindestens auf den Ablauf des
   Tokens setzen, sonst würde es nach dem Löschen wieder gültig. Für ein Token ohne
   Ablauf setzt er `until = 0`; solche Einträge werden nie gelöscht. Werkzeuge SOLLEN
@@ -2573,7 +2573,7 @@ Beschreibungen ausspähen kann.
   die Frist, höchstens 120 s ab dem Beginn des Aufrufs; danach läuft sie mit dem Rest
   weiter. Laufen mehrere, ruht sie bis zum Ende des letzten. Hat das Einlösen Erfolg, gilt
   das neue Token als vorgelegt, und der Peer ist zugelassen, bevor die Frist weiterläuft.
-- **Gäste eines Relays** (seit 0.125, PLANUNG RF2): Ein Relay mit `guests` (13.3) beantwortet
+- **Gäste eines Relays** (seit 0.125, PLANUNG RF2): Ein Relay mit `guests` (12.3) beantwortet
   `node.relay.connect` und, falls angeboten, `node.nat.observed` auch vor der Zulassung, aber erst,
   wenn es die Tokens aus dem HELLO geholt hat: Wer das Recht hat, ist kein Gast. Alles andere
   stellt es weiter zurück. Solange eine Verbindung eines Gastes läuft, ruht die Frist, höchstens
@@ -2721,9 +2721,9 @@ Einladungs-Root und die Roots eigener Geräte, 2) vereinheitlicht (PLANUNG ZB1).
   Bereich lässt den Peer zu, auch wenn es keine Methode erlaubt. Der eigene Schlüssel
   steht nicht in `roots` und hat nie einen Bereich.
 - **Sofort wirksam**: Ändert sich ein Bereich (Admin-API oder Neustart), leert der
-  Authorizer den Entscheidungs-Cache (8.5) und den Zwischenspeicher der Gruppen (13.5);
+  Authorizer den Entscheidungs-Cache (8.5) und den Zwischenspeicher der Gruppen (12.5);
   geladene Tokens bleiben geladen.
-- **Nachweis von Gruppen** (13.5): Von jedem Token zählen nur die Gruppen im Bereich
+- **Nachweis von Gruppen** (12.5): Von jedem Token zählen nur die Gruppen im Bereich
   seines Roots, danach wirkt `trustGroupsFrom` wie bisher. Partner- und
   Organisations-Roots werden am besten mit Bereich eingetragen statt mit
   `trustGroupsFrom`.
@@ -2762,8 +2762,8 @@ Die Spezifikation soll gegen folgende Angreifer schützen:
 | Angreifer mit Quantencomputer | bricht X25519 und Ed25519, aktiv oder rückwirkend | Profil `pq`: hybride Vertraulichkeit und Authentisierung (4.1), hybride Roots (8.11) |
 | Beobachter von Metadaten | sieht Größen, Zeitpunkte, Discovery-Einträge | Metadaten-Stufen (5.3), verdeckte IDs (2), einheitliches Scheitern (4) |
 | Peer mit Admin-Rechten über das Netz | will einen Knoten übernehmen | Root-Liste und Einstellungen standardmäßig nur lokal (11.1); kein Vollzugriff ohne Token (8.1) |
-| Missbrauch von `node.nat.dialback` | will fremde Rechner anwählen lassen | nur die IP des Aufrufers, 4 Tests pro Minute, dieselbe Adresse 1 Mal (13.2) |
-| Nutzer eines Relays | will Bandbreite verbrauchen oder mitlesen | Recht nötig, Grenzen; innen Ende-zu-Ende verschlüsselt (13.3) |
+| Missbrauch von `node.nat.dialback` | will fremde Rechner anwählen lassen | nur die IP des Aufrufers, 4 Tests pro Minute, dieselbe Adresse 1 Mal (12.2) |
+| Nutzer eines Relays | will Bandbreite verbrauchen oder mitlesen | Recht nötig, Grenzen; innen Ende-zu-Ende verschlüsselt (12.3) |
 | Aktiver Angreifer im Netz | ändert, wiederholt oder verwirft Pakete | Authentisierte Schlüssel, AEAD, Sendesperre des Responders (4) |
 | Fremder ohne `appKey` | erreicht die Ports | Nachricht 1 scheitert; Grenzen (9.2) |
 | Teilnehmer ohne Rechte | schließt Handshakes ab, erzeugt beliebig viele Peer-IDs | geschlossener Modus (8.10), Grenzen (9.2) |
@@ -2778,7 +2778,7 @@ Die Spezifikation soll gegen folgende Angreifer schützen:
 **Nicht-Ziele** (Restrisiken):
 - **Wer mit wem spricht**: Die Metadaten-Stufen (5.3) verbergen Inhalt, Größe und in
   Stufe 2 auch die Aktivität, aber nicht die IP-Adressen der Gesprächspartner. Ein
-  Relay (13.3) verbirgt die IP-Adressen voreinander, sieht aber selbst, wer mit wem
+  Relay (12.3) verbirgt die IP-Adressen voreinander, sieht aber selbst, wer mit wem
   verbunden ist. Vollständig verbirgt das nur ein Anonymisierungsnetz.
 - **Mainline-DHT** (2.5): Wer dort genug Knoten nahe an einem Ziel betreibt, kann einen Eintrag verschwinden lassen,
   aber keinen fälschen. Einen Schutz wie `verify` gibt es in einem öffentlichen Netz nicht.
@@ -2803,7 +2803,7 @@ Jeder Knoten MUSS die folgenden Ressourcen begrenzen. Die Werte sind Empfehlunge
 | neue Handshakes pro IP (ohne den lokalen Transport, 11.1) | 10 pro Sekunde | neue Verbindung schließen |
 | Dauer eines Handshakes (über WebSocket ab der TCP-Annahme, mit dem Upgrade, 3.1) | 10 s | Verbindung schließen |
 | Zeit bis zur Zulassung (8.10) | 10 s | Verbindung schließen |
-| Idle-Timeout | 5 min ohne offene Aufrufe, eingehende `NOTIFY`s mit laufendem Handler eingeschlossen (6.5); ein offener `node.conn.hold` (13.1) zählt als offener Aufruf (nicht in Metadaten-Stufe 2 für konfigurierte Peers) | `$goaway` mit Grund 1 (6.6), dann schließen |
+| Idle-Timeout | 5 min ohne offene Aufrufe, eingehende `NOTIFY`s mit laufendem Handler eingeschlossen (6.5); ein offener `node.conn.hold` (12.1) zählt als offener Aufruf (nicht in Metadaten-Stufe 2 für konfigurierte Peers) | `$goaway` mit Grund 1 (6.6), dann schließen |
 | offene eingehende Aufrufe pro Verbindung | 64 | `ERROR 429` (6.5) |
 | gepufferte Bytes pro Verbindung (MUSS, 6.5) | 8 MB (Items, die die Anwendung noch nicht abgeholt hat; Größe darf geschätzt sein) | nicht mehr vom Socket lesen, bis die Anwendung Daten verarbeitet hat (Gegendruck über den Transport; kein Deadlock, weil das Abholen den Puffer leert; Hinweis für Anwendungen in 6.5) |
 | Tokens pro Peer | 8 | weitere ignorieren |
@@ -2817,7 +2817,7 @@ Jeder Knoten MUSS die folgenden Ressourcen begrenzen. Die Werte sind Empfehlunge
 | Cache statischer ML-KEM-Schlüssel | 10 000 Einträge | am längsten nicht benutzten verdrängen |
 | Abruf statischer Schlüssel (4.1) pro IP (ohne den lokalen Transport) | 10 pro Minute | Verbindung ohne Antwort schließen; Eintrag `rejected` mit `keyFetch` (9.3) |
 | Neuaufbau für statische Schlüssel (4.1) | 2 pro Verbindungswunsch | Verbindungsfehler |
-| gleichzeitige Verbindungsversuche des Verbindungsmanagers (13.1; auch mit `"connect": false`; ein Versuch über ein Relay ist einer, das Wählen des Relays dafür belegt keinen weiteren Platz) | 8 | warten, in der Reihenfolge ihres Starts |
+| gleichzeitige Verbindungsversuche des Verbindungsmanagers (12.1; auch mit `"connect": false`; ein Versuch über ein Relay ist einer, das Wählen des Relays dafür belegt keinen weiteren Platz) | 8 | warten, in der Reihenfolge ihres Starts |
 | `node.nat.dialback` pro Aufrufer | 4 pro Minute, dieselbe Adresse 1 Mal | `ERROR 429` |
 | `node.nat.dialback` gleichzeitig im Knoten | 4 | `ERROR 429` |
 | `node.load.watch` pro Verbindung | 1 | `ERROR 429` |
@@ -2829,7 +2829,7 @@ Jeder Knoten MUSS die folgenden Ressourcen begrenzen. Die Werte sind Empfehlunge
 | Audit-Log: Größe (seit 0.147) | 16 777 216 Byte (16 MiB) je Tag (UTC), Zugriffe eigene 16 777 216 Byte | bis zum Ende des Tages verwerfen und zählen; alte Einträge verdrängt das nie, sonst könnte ein Angreifer Spuren überschreiben (9.3) |
 | Rückstand eines Live-Streams der Admin-API (11.1) | 1024 Items | Stream mit `ERROR 429` beenden |
 | Relay: weitergeleitete Verbindungen (ohne die der Gäste) | 256 | `ERROR 429` |
-| Relay: Verbindungen von Gästen (13.3, seit 0.125) | je IPv4-Adresse, IPv6-/64 bzw. Relay-Peer 10 Versuche pro Minute (auch gescheiterte; festes Fenster) und 4 zugleich; 8 zugleich je Ziel; 32 zugleich im Knoten | `ERROR 429` `guests` |
+| Relay: Verbindungen von Gästen (12.3, seit 0.125) | je IPv4-Adresse, IPv6-/64 bzw. Relay-Peer 10 Versuche pro Minute (auch gescheiterte; festes Fenster) und 4 zugleich; 8 zugleich je Ziel; 32 zugleich im Knoten | `ERROR 429` `guests` |
 | Relay: eine Verbindung eines Gastes (seit 0.125) | 256 KiB in beiden Richtungen zusammen, 180 s ab der Annahme durch das Ziel | beide Aufrufe mit `ERROR 429` `guest limit` beenden |
 | DHT: Kontakte je Bucket (2.2, seit 0.122) | 20, dazu 4 Ersatzkandidaten; 2 pro /24 (IPv4) bzw. /48 (IPv6) | nicht aufnehmen, nicht fragen |
 | DHT: gespeicherte Einträge (2.2, seit 0.122) | 10 000, davon 256 pro IPv4-Adresse bzw. IPv6-/64 | Ergebnis `full` |
@@ -2849,9 +2849,9 @@ Jeder Knoten MUSS die folgenden Ressourcen begrenzen. Die Werte sind Empfehlunge
 | Relay: Datenrate pro Verbindung | 1 MB/s | nicht mehr lesen (Gegendruck) |
 | Relay: Dauer einer Reservierung | 1 h, dann erneuern | Aufruf mit `DONE` beenden |
 | Verbindungsversuche des Verbindungsmanagers pro Ziel-IP (IPv6 je /64, ein DNS-Name für sich; Hinweise der Anwendung mitgezählt; über ein Relay zählt die IP des Relays, wenn er es dafür erst wählt) | 10 pro Minute | Versuch auslassen |
-| offene `node.conn.hold` (13.1) | 1 pro Verbindung, 256 im Knoten | `ERROR 429` |
+| offene `node.conn.hold` (12.1) | 1 pro Verbindung, 256 im Knoten | `ERROR 429` |
 
-Zähler je IP-Adresse behält ein Knoten nur, solange sie etwas begrenzen; die Fristen stehen in 14.3
+Zähler je IP-Adresse behält ein Knoten nur, solange sie etwas begrenzen; die Fristen stehen in 13.3
 (seit 0.132).
 
 Zur Datalog-Auswertung: Die Bibliotheken zählen für die Facts-Grenze alle Facts der
@@ -2910,10 +2910,10 @@ Verbindung belegen.
 - **Audit-Log**: Ein Knoten SOLL protokollieren: abgelehnte Aufrufe (403) mit Peer-ID
   und Methode, Verbindungsfehler (5.1), ungültige Tokens, abgewiesene Verbindungen
   (9.2, 8.10). Das Log selbst hat ein Rate-Limit (9.2). Peer-IDs stehen darin pseudonym,
-  Fristen und Kürzung der IP-Adressen in Abschnitt 14.3.
+  Fristen und Kürzung der IP-Adressen in Abschnitt 13.3.
   - **Eintrag** (SOLL, `vectors/audit.json`): CBOR `audit-entry` (Anhang C), also
-    `[zeit-ms, art, peer, ip, detail]`. `peer` ist das Pseudonym (16 Byte, 14.3) oder
-    `null`, `ip` die Adresse in der Schreibweise aus 14.3 oder `null` (immer `null` bei
+    `[zeit-ms, art, peer, ip, detail]`. `peer` ist das Pseudonym (16 Byte, 13.3) oder
+    `null`, `ip` die Adresse in der Schreibweise aus 13.3 oder `null` (immer `null` bei
     Verbindungen über den lokalen Transport, 11.1).
   - **Arten**:
 
@@ -2932,7 +2932,7 @@ Verbindung belegen.
     | `open` | Peer zugelassen (8.10), nur mit `log.access` (seit 0.147) | `in`: er hat sich verbunden, `out`: dieser Knoten sich mit ihm, `local`: über den lokalen Transport (11.1) | ja | ja |
     | `call` | CALL oder NOTIFY angenommen, nur mit `log.access` (seit 0.147) | Methodenname | ja | nein |
 
-  - **Zugriffe** (`open`, `call`, seit 0.147): nur, wenn der Betreiber `log.access` einschaltet (11.4, 14.2). `open` steht
+  - **Zugriffe** (`open`, `call`, seit 0.147): nur, wenn der Betreiber `log.access` einschaltet (11.4, 13.2). `open` steht
     einmal je Verbindung darin, sobald der Peer zugelassen ist: im geschlossenen Modus mit dem ersten gültigen Token, im
     offenen und über den lokalen Transport sofort. `call` steht darin, wenn Recht und Argumente geprüft sind, also bevor
     die Methode läuft; ob sie gelingt, steht nicht im Log. Nicht hinein kommen die Methoden des Protokolls (`$…`) und
@@ -2941,7 +2941,7 @@ Verbindung belegen.
     könnte jemand mit vielen erlaubten Aufrufen die Meldungen über abgelehnte aus dem Log halten. Gelesen werden beide
     Teile zusammen, nach Zeit; bei gleicher Zeit zuerst die übrigen Einträge.
 
-  - **Sparsam** (14): Die IP-Adresse steht nur bei Ereignissen der Verbindung (`conn`,
+  - **Sparsam** (13): Die IP-Adresse steht nur bei Ereignissen der Verbindung (`conn`,
     `rejected`, `open`). Argumente kommen nie ins Log. Ein normales Verbindungsende, Fehler des
     Sockets und gescheiterte Handshakes (ohne Peer-ID, meist Scanner; begrenzt durch
     9.2) kommen nicht ins Log. Ein NOTIFY vor der Zulassung wird ohne Eintrag verworfen.
@@ -2966,7 +2966,7 @@ Verbindung belegen.
   überschrieben, soweit die Sprache das zulässt.
 - **Logs sind Metadaten**: Ein Log mit Peer-IDs und Methoden zeigt, wer wann was getan
   hat. Logs MÜSSEN nach 30 Tagen gelöscht werden, wenn der Betreiber nicht ausdrücklich eine andere Frist
-  einstellt (14.3); Inhalte von Argumenten gehören nicht ins Log.
+  einstellt (13.3); Inhalte von Argumenten gehören nicht ins Log.
 
 ### 9.4 Ernstfall: gestohlene Schlüssel
 
@@ -2977,7 +2977,7 @@ Verbindung belegen.
 - Netze SOLLEN getrennte Roots pro Zuständigkeit verwenden, damit ein Verlust nicht
   alles betrifft.
 - **Personendaten**: prüfen, ob Personendaten betroffen sind, und falls ja, die
-  Meldepflichten einhalten (DSGVO 72 h, DSG so rasch als möglich; Abschnitt 14.5).
+  Meldepflichten einhalten (DSGVO 72 h, DSG so rasch als möglich; Abschnitt 13.5).
 
 ### 9.5 Uhrzeit
 
@@ -3184,7 +3184,7 @@ node …`, informativ):
   Eintrag, der nicht zu ihr passt, zählt nicht. Kommt schon beim Holen keine Antwort, sagt der
   Befehl das und nennt die möglichen Gründe; welcher es war, kann er nicht wissen.
 - **Wiederholen** (seit 0.115): `node call` wiederholt einen Aufruf nach `421` einmal über eine
-  neue Verbindung wie `nodeCall` (13.1), Streams nicht.
+  neue Verbindung wie `nodeCall` (12.1), Streams nicht.
 - **Neuer Knoten aus einer Einladung** (seit 0.115): `node init --invite` trägt ohne `--listen`
   keine Adresse zum Lauschen ein; ein solcher Knoten ruft nur andere auf.
 - **Ziel ohne Angabe** (seit 0.104): erst die Optionen, dann das gemerkte Ziel, dann die
@@ -3204,7 +3204,7 @@ node …`, informativ):
   die `$describe` als Multiaddr beschreibt (z. B. `node.nat.observed`), als Text.
   `node methods --own` zeigt nur die Methoden ohne `admin.` und `node.`. `node call`
   ruft die Protokoll-Methoden `$manifest`, `$lookup`, `$describe` und `$ping` über ihre
-  feste ID (7.3). `node methods` fragt den Knoten in der Sprache des Befehls (7.2, seit 0.146); für die
+  feste ID (7.1). `node methods` fragt den Knoten in der Sprache des Befehls (7.2, seit 0.146); für die
   eingebauten Methoden haben Befehl und App eigene Texte. `node status` zeigt die DHT in Worten (seit 0.128): Rolle, Zustand, Kontakte, bei
   wie vielen Servern der eigene Eintrag liegt; mit `verify` sagt es, dass die Kontakte geprüft sind
   (seit 0.129). Die Tabelle von `--candidates` hat ausgerichtete Spalten und gekürzte
@@ -3239,7 +3239,7 @@ node …`, informativ):
   Ende mit Strg+Z bzw. Strg+D); ein Duplex zeigt die Antworten, während er sendet. Nach
   einem Stream folgt das Ergebnis als letzte Zeile, außer es ist `null` (bei Sink immer).
   `--in` passt nur zu Sink und Duplex, `--out` nur zu Source und Duplex. Mit `--balance`
-  (13.5) gilt dasselbe; ein verteilter Sink nimmt seine Eingabe vorab als Liste, weil er
+  (12.5) gilt dasselbe; ein verteilter Sink nimmt seine Eingabe vorab als Liste, weil er
   woanders neu beginnen kann. Am Ende schließt der Befehl seine Verbindungen sanft (6.6),
   so geht auch ein Notify sicher hinaus (seit 0.69; vorher wartete er dafür auf eine
   Antwort von `$describe`).
@@ -3301,8 +3301,8 @@ geprüft wird die ganze `node.json` danach (11.4).
 | `admin.tokens.put` | 0 | `[token-text, ? root-id]` (11.2) | `token-ref`; ein abgelehntes Token gibt `ERROR 400` mit Grund (`token rejected: <grund>`); mit `root-id` ein Token eines Roots, dem der Knoten nicht vertraut (seit 0.84) |
 | `admin.tokens.remove` | 0 | `[token-ref]` | `null`; `ERROR 404`, wenn unbekannt; löscht auch `held/<token-ref>.root` und `.from` (seit 0.86) |
 | `admin.revocations.put` | 0 | `[eintrag]` | `null`, wenn neu oder schon bekannt; sonst `ERROR 400` mit Grund (ungültig, unbekannter Root, abgelaufen) |
-| `admin.privacy.export` / `.delete` | 0 | `[peer-id]` | `privacy-export` bzw. `privacy-delete` (Anhang C); Auskunft bzw. Löschung (14.4); eine ungültige Peer-ID gibt `ERROR 400` |
-| `admin.privacy.log` | 2 | `[peer-id]` | Items: alle Einträge des Audit-Logs zu dieser Peer-ID (`audit-entry`), die ältesten zuerst; Ergebnis: Zahl der Items (14.4, seit 0.147); eine ungültige Peer-ID gibt `ERROR 400` |
+| `admin.privacy.export` / `.delete` | 0 | `[peer-id]` | `privacy-export` bzw. `privacy-delete` (Anhang C); Auskunft bzw. Löschung (13.4); eine ungültige Peer-ID gibt `ERROR 400` |
+| `admin.privacy.log` | 2 | `[peer-id]` | Items: alle Einträge des Audit-Logs zu dieser Peer-ID (`audit-entry`), die ältesten zuerst; Ergebnis: Zahl der Items (13.4, seit 0.147); eine ungültige Peer-ID gibt `ERROR 400` |
 | `admin.dht.lookup` | 0 | `[peer-id]` | `address-record / null` (2, als `bstr`): der Record mit der höchsten `seq`, gesucht nur in der DHT (2.4, seit 0.128), höchstens 10 s lang; `null` = nicht gefunden. Nur mit `dht` im Manifest; `ERROR 400` bei ungültiger Peer-ID, `503`, solange die DHT noch startet |
 | `admin.invites.ls` | 0 | `[]` | `[* invite-info]` (Anhang C) nach `id` sortiert, nie der Code; ohne `invite` `[]` (2, seit 0.83) |
 | `admin.invites.create` | 0 | `[invite-create]` (Anhang C) | `{"id", "text", "expires", ? "omitted"}`; `omitted` (seit 0.127): die Adressen als Text, die nicht in die Einladung passten (2), in der Reihenfolge der Kandidaten; fehlt, wenn alle passen; Fehler `ERROR 400` mit Pfad, z. B. `args[0].groups[1]: scope` für eine Gruppe außerhalb von `invite.groups`; ohne `invite` `ERROR 400` (2, seit 0.83) |
@@ -3310,7 +3310,7 @@ geprüft wird die ganze `node.json` danach (11.4).
 | `admin.invites.revoke` | 0 | `[id, ? peer-id]` | `uint`: Zahl der Widerrufseinträge; widerruft die Tokens aller bzw. einer Einlösung und entfernt sie aus dem Datensatz (2, seit 0.84); unbekannt `ERROR 404` `unknown invitation`, Peer ohne Einlösung `ERROR 404` `peer did not redeem this invitation`, ungültige Peer-ID `ERROR 400` |
 | `admin.invites.pending` | 2 | `[live: bool]` | Strom von `invite-pending` (Anhang C), die wartenden Einlösungen (älteste zuerst); mit `live` folgen neue und beendete (mit `end`); Ergebnis die Anzahl (2, seit 0.85) |
 | `admin.invites.confirm` | 0 | `[id, peer-id, ok: bool]` | `null`; bestätigt bzw. lehnt eine wartende Einlösung ab; keine passende `ERROR 404` `no waiting redemption`, sonst `ERROR 400` mit Pfad (2, seit 0.85) |
-| `admin.invites.accept` | 0 | `[invite-text, ? back-groups: [0*4 name]]` | `invites-accept-result` (Anhang C): der Knoten wählt A mit eigener Identität und eigenen Tokens und löst ein (2, seit 0.84); mit `back-groups` und dem Bit `mutual` mit Gegen-Token (seit 0.85; Gruppen außerhalb von `invite.groups` `ERROR 400` `back-groups[i]: scope`). Fehler: `400` (Text ungültig, `invitation for another network`), `503` `inviting node unreachable`, `node cannot dial` oder der Grund des Relays (13.3, seit 0.125), `500` `invalid answer to $invite` bzw. `token of the invitation rejected: <grund>`; Fehler von A (`403`, `429`, `404`) unverändert; `device` sagt, ob B ein eigenes Gerät von A wurde (seit 0.94) |
+| `admin.invites.accept` | 0 | `[invite-text, ? back-groups: [0*4 name]]` | `invites-accept-result` (Anhang C): der Knoten wählt A mit eigener Identität und eigenen Tokens und löst ein (2, seit 0.84); mit `back-groups` und dem Bit `mutual` mit Gegen-Token (seit 0.85; Gruppen außerhalb von `invite.groups` `ERROR 400` `back-groups[i]: scope`). Fehler: `400` (Text ungültig, `invitation for another network`), `503` `inviting node unreachable`, `node cannot dial` oder der Grund des Relays (12.3, seit 0.125), `500` `invalid answer to $invite` bzw. `token of the invitation rejected: <grund>`; Fehler von A (`403`, `429`, `404`) unverändert; `device` sagt, ob B ein eigenes Gerät von A wurde (seit 0.94) |
 | `admin.invites.root` | 0 | `[]` | `[root-id, ? root-pq-key]` des Einladungs-Roots zum Eintragen bei anderen Knoten; ohne `invite` `ERROR 400` |
 | `admin.invites.lost` | 0 | `[peer-id]` | `{"revoked": uint, "waiting": uint}`: meldet ein eigenes Gerät als verloren (2, seit 0.94): Root weg, Einlösungen widerrufen, übrige Geräte und Kontakte benachrichtigt; `waiting` = noch nicht zugestellte Meldungen. Kein eigenes Gerät `ERROR 404` `unknown device`, schon verloren `ERROR 400` `device already lost` |
 | `admin.invites.devices` | 0 | `[]` | `[* invite-device-info]` (Anhang C): die eigenen Geräte mit Root-ID, verloren ja/nein und Zahl der wartenden Meldungen (2, seit 0.94) |
@@ -3322,7 +3322,7 @@ geprüft wird die ganze `node.json` danach (11.4).
   antworten. `admin.peers` liefert jede Verbindung, auch die des Aufrufers selbst
   (`offene-aufrufe` mindestens 1); `adresse` ist `ip:port` mit der IP in der Form aus
   9.3, IPv6 in Klammern. `admin.status` nennt unter `groups` (0.95) die Gruppen der
-  eigenen Tokens in `held/`, sortiert, gültig wie in 13.5 (Nachweis), aber gegen die
+  eigenen Tokens in `held/`, sortiert, gültig wie in 12.5 (Nachweis), aber gegen die
   **eigenen** Roots; das ist nur ein Hinweis für den Betreiber, denn ob ein Aufrufer sie
   anerkennt, hängt an dessen Roots. Ohne Authorizer fehlt der Schlüssel.
 - **Gleiche Antworten**: Bei gleichem Zustand antworten alle Implementierungen mit
@@ -3366,7 +3366,7 @@ geprüft wird die ganze `node.json` danach (11.4).
 - **Einstellungen**: `admin.config.set` ändert nur `mode`, `listen`, `limits`,
   `metadata`, `adminRemote`, `trustGroupsFrom`, `invite` und `log` (11.4); jeder andere Schlüssel gibt
   `ERROR 400`. `trustGroupsFrom` wirkt sofort und leert den Zwischenspeicher der Gruppen
-  (13.5).
+  (12.5).
   `seed`, `appKey`, `appKeyFile` und `profile` gehören zur Identität, `roots` und `access` haben
   eigene Methoden. `limits` wird mit den bisherigen Grenzen zusammengeführt. Die neue
   Datei wird nach 11.4 geprüft; mit einem Fehler bleibt sie unverändert, und die
@@ -3515,10 +3515,10 @@ bleibt die Prüfung nach diesem Abschnitt.
 | `profile` | nein | `pq` | `pq` oder `classic` |
 | `listen` | nein | `[]` | Multiaddr-Text `/ip4/…`, `/ip6/…`, `/dns/…`, `/dns4/…` oder `/dns6/…`, gefolgt von `/tcp/<port>`; seit 0.87 danach optional `/ws` oder `/tls/ws` und dann optional `/http-path/<pfad>` (3.1). Ein Eintrag mit `/tls/ws` (auch als `/wss` geschrieben) braucht `ws.tls` (sonst `conflict` an diesem Eintrag). `/ip4/0.0.0.0/…` lauscht nur über IPv4, `/ip6/::/…` nur über IPv6 (seit 0.79, PLANUNG J1); für beide Familien zwei Einträge, gern mit demselben Port |
 | `announce` | nein | `null` | Adressen des eigenen Records (2): Liste von Multiaddr-Texten (Teilmenge aus 2), höchstens 16, keine doppelt; `null` = die öffentlichen aus `listen`. In `admin.config.get`, nicht in `.set` |
-| `mdns` | nein | aus | mDNS im LAN (2, seit 0.100): `true` = `{"answer": true, "ask": true}`, `false` oder fehlt = beides aus, oder ein Objekt mit `answer` (auf Fragen nach der verdeckten ID antworten) und `ask` (selbst fragen, wenn eine Verbindung gebraucht wird; nach einer Suche ohne Antwort 10 min keine weitere nach demselben Peer, nach einem Netzwechsel, 13.1, wieder sofort); fehlende Teile `false`. Fehler `mdns` `type`, `mdns.<k>` `unknown`/`type`; `ask` mit `metadata: 2` ist ein Fehler `conflict` an `mdns`. `admin.config.get` zeigt immer das Objekt; nicht in `.set` |
-| `connect` | nein | an | Verbindungsmanager (13.1, seit 0.100): `true` oder fehlt = `{"pkarr": true, "lookup": true, "punch": true, "keep": []}`, `false` = Manager sucht nichts, wählt nur Hinweise der Anwendung (seit 0.102; Wartezeiten und Grenzen gelten weiter), oder ein Objekt mit `pkarr` (bei den Relays unter `pkarr` nachsehen, seit 0.142 mit `mainline` auch in der Mainline-DHT, nie in Stufe 2), `lookup` (`$lookup` bei bis zu drei verbundenen Peers, Relays zuerst), `punch` (Hole Punching von selbst, seit 0.108; wirkt nur mit `"nat": {"punch": true}`) und `keep` (dauerhafte Peers, seit 0.102: höchstens 16, je eine Peer-ID in Textform oder ein Ticket `alg1…`, dessen Adressen Hinweise für jede Verbindung zu diesem Peer sind (seit 0.118), keine Peer-ID doppelt, nicht die eigene); fehlende Teile wie bei `true`. Fehler wie bei `nat`; `keep` keine Liste oder Eintrag kein Text `type`, ungültig `format`, doppelt `duplicate`, mehr als 16 `range`, die eigene Peer-ID beim Start. `admin.config.get` zeigt das Objekt oder `false`; nicht in `.set` |
-| `peers` | nein | `{}` | Andere Knoten beim Namen (seit 0.112, PLANUNG PF5): Objekt von einem Namen auf eine Peer-ID in Textform oder ein Ticket `alg1…` (2), höchstens 64 Einträge. Ein Name hat 1 bis 64 Zeichen aus `A–Z a–z 0–9 - _ .`; zwei Namen dürfen denselben Peer meinen. Die Bibliothek liefert die Peer-ID zu einem Namen (13.1, `namedPeer`); die Adressen eines Tickets sind Hinweise für jede Verbindung zu diesem Peer. Ein Eintrag gibt keine Rechte. Fehler: `peers` kein Objekt `type`, mehr als 64 `range`; `peers.<name>` ungültiger Name `format`, kein Text `type`, weder Peer-ID noch Ticket `format`; die eigene Peer-ID beim Start. In `admin.config.get`, nicht in `.set` |
-| `pkarr` | nein | `[]` | Höchstens 8 URLs von pkarr-Relays (`http://` oder `https://`, dann ein Host; höchstens 256 Zeichen, sichtbares ASCII ohne `?` und `#`); leer = pkarr aus (2, 14.2). Mit `metadata: 2` ein Fehler (`conflict`). In `admin.config.get`, nicht in `.set` |
+| `mdns` | nein | aus | mDNS im LAN (2, seit 0.100): `true` = `{"answer": true, "ask": true}`, `false` oder fehlt = beides aus, oder ein Objekt mit `answer` (auf Fragen nach der verdeckten ID antworten) und `ask` (selbst fragen, wenn eine Verbindung gebraucht wird; nach einer Suche ohne Antwort 10 min keine weitere nach demselben Peer, nach einem Netzwechsel, 12.1, wieder sofort); fehlende Teile `false`. Fehler `mdns` `type`, `mdns.<k>` `unknown`/`type`; `ask` mit `metadata: 2` ist ein Fehler `conflict` an `mdns`. `admin.config.get` zeigt immer das Objekt; nicht in `.set` |
+| `connect` | nein | an | Verbindungsmanager (12.1, seit 0.100): `true` oder fehlt = `{"pkarr": true, "lookup": true, "punch": true, "keep": []}`, `false` = Manager sucht nichts, wählt nur Hinweise der Anwendung (seit 0.102; Wartezeiten und Grenzen gelten weiter), oder ein Objekt mit `pkarr` (bei den Relays unter `pkarr` nachsehen, seit 0.142 mit `mainline` auch in der Mainline-DHT, nie in Stufe 2), `lookup` (`$lookup` bei bis zu drei verbundenen Peers, Relays zuerst), `punch` (Hole Punching von selbst, seit 0.108; wirkt nur mit `"nat": {"punch": true}`) und `keep` (dauerhafte Peers, seit 0.102: höchstens 16, je eine Peer-ID in Textform oder ein Ticket `alg1…`, dessen Adressen Hinweise für jede Verbindung zu diesem Peer sind (seit 0.118), keine Peer-ID doppelt, nicht die eigene); fehlende Teile wie bei `true`. Fehler wie bei `nat`; `keep` keine Liste oder Eintrag kein Text `type`, ungültig `format`, doppelt `duplicate`, mehr als 16 `range`, die eigene Peer-ID beim Start. `admin.config.get` zeigt das Objekt oder `false`; nicht in `.set` |
+| `peers` | nein | `{}` | Andere Knoten beim Namen (seit 0.112, PLANUNG PF5): Objekt von einem Namen auf eine Peer-ID in Textform oder ein Ticket `alg1…` (2), höchstens 64 Einträge. Ein Name hat 1 bis 64 Zeichen aus `A–Z a–z 0–9 - _ .`; zwei Namen dürfen denselben Peer meinen. Die Bibliothek liefert die Peer-ID zu einem Namen (12.1, `namedPeer`); die Adressen eines Tickets sind Hinweise für jede Verbindung zu diesem Peer. Ein Eintrag gibt keine Rechte. Fehler: `peers` kein Objekt `type`, mehr als 64 `range`; `peers.<name>` ungültiger Name `format`, kein Text `type`, weder Peer-ID noch Ticket `format`; die eigene Peer-ID beim Start. In `admin.config.get`, nicht in `.set` |
+| `pkarr` | nein | `[]` | Höchstens 8 URLs von pkarr-Relays (`http://` oder `https://`, dann ein Host; höchstens 256 Zeichen, sichtbares ASCII ohne `?` und `#`); leer = pkarr aus (2, 13.2). Mit `metadata: 2` ein Fehler (`conflict`). In `admin.config.get`, nicht in `.set` |
 | `dht` | nein | `false` | Eigene DHT (2.1–2.4, seit 0.121). Der Knoten öffnet damit einen UDP-Port (seit 0.126), veröffentlicht seine Adressen und findet andere nur mit der Peer-ID (seit 0.128). `false` = aus, `true` = an mit allen Standardwerten, oder ein Objekt (auch `{}`) = an mit `mode` (`auto`, `server` oder `client`, Standard `auto`: Server, solange der Knoten von außen erreichbar ist), `port` (UDP-Port eines Servers, 1–65535, oder `null` = die Nummer der ersten TCP-Adresse aus `listen`, Standard; Regeln in 2.3), `bootstrap` (höchstens 16 Startkontakte `<ip4\|ip6\|dns\|dns4\|dns6>/udp/<port>`, optional mit `/alg-dht/<peer-id>`, Port nicht 0, keiner doppelt; Standard `[]`), `scope` (`public`, Standard, oder `lan` für Netze, die ganz privat sind), `verify` (nur Kontakte, die ein Token mit dem Recht auf `node.dht.join` zeigen, Standard `false`; 2.3, wirkt seit 0.129), `paths` (getrennte Pfade je Suche, 1–4, Standard 1; 2.4, wirkt seit 0.129) und `perSubnet` (Kontakte je /24 bzw. /48 und Bucket, 0–20, 0 = ohne Grenze, Standard 2). Fehler: `dht` `type` (auch bei `null`); `dht.<k>` `unknown`, `type`, `range`, bei `mode` und `scope` `format`; `dht.bootstrap` `type`/`range`, `dht.bootstrap[i]` `type`/`format`/`duplicate`. Eingeschaltet mit `metadata: 2` ein Fehler `conflict` an `dht`. `admin.config.get` zeigt immer das Objekt mit allen Werten und dazu `on`; in `node.json` gibt es `on` nicht. Nicht in `.set` |
 | `mainline` | nein | `false` | Öffentliche Mainline-DHT, nur als Client (2.5, seit 0.142), unabhängig von `dht` und `pkarr`. Fremde Knoten weltweit sehen damit die IP des Knotens. `false` = aus, `true` = an mit allen Standardwerten, oder ein Objekt (auch `{}`) = an mit `port` (eigener UDP-Port, 1–65535, oder `null` = irgendeiner, Standard; ist er nicht frei, startet der Knoten nicht) und `bootstrap` (höchstens 8 Startkontakte `<host>:<port>` mit DNS-Name oder IPv4-Adresse, Port nicht 0, keiner doppelt; `[]` = nur `mainline.cache`; Standard `router.bittorrent.com:6881`, `dht.transmissionbt.com:6881`, `dht.libtorrent.org:25401`). Fehler: `mainline` `type` (auch bei `null`); `mainline.<k>` `unknown`, `type`, `range`; `mainline.bootstrap` `type`/`range`, `mainline.bootstrap[i]` `type`/`format`/`duplicate`. Eingeschaltet mit `metadata: 2` ein Fehler `conflict` an `mainline`. `admin.config.get` zeigt immer das Objekt mit allen Werten und dazu `on`. Nicht in `.set` |
 | `roots` | nein | `[]` | Root-IDs in Textform (8.11) oder Objekte `{"id", "scope"}` mit Bereich (8.12, seit 0.96; die Form `{"id", "groups"}` aus 0.82 ist ein Fehler `unknown`), keine ID doppelt, auch nicht in beiden Formen; im Profil `pq` keine aus `classic`. Fehler mit Pfad: `roots[i]` `type`; `roots[i].id` `missing`/`format`/`profile`/`duplicate`; `roots[i].scope` `type`; unbekannter Schlüssel `roots[i].x` bzw. `roots[i].scope.x` `unknown`; `roots[i].scope.prefixes[j]` bzw. `…groups[j]` `format`/`duplicate`, mehr als 32 `range` |
@@ -3527,16 +3527,16 @@ bleibt die Prüfung nach diesem Abschnitt.
 | `access` | nein | `null` | Pfad von `access.datalog` (8.4); `null` = keine lokalen Gruppenrechte |
 | `limits` | nein | 9.2 | Objekt mit den Grenzen unten |
 | `adminRemote` | nein | `false` | `true` oder `false`: `admin.roots.*` und `admin.config.set` auch über das Netz (11.1) |
-| `trustGroupsFrom` | nein | `null` | Von welchen Roots der Knoten Gruppen glaubt (13.5, seit 0.95): `null` = von allen Roots, denen er vertraut; sonst eine Liste von Root-IDs in Textform (8.11), keine doppelt, Profil-Regeln wie bei `roots`; leer = von keinem. Fehler `trustGroupsFrom` `type` bzw. `trustGroupsFrom[i]` `format`/`duplicate`. Ein Eintrag, der nicht unter `roots` steht (auch nicht der eigene Schlüssel), ist erlaubt, zählt aber nichts; `node check` warnt davor und bei mehreren Roots ohne `trustGroupsFrom`. In `admin.config.get` und `.set` |
+| `trustGroupsFrom` | nein | `null` | Von welchen Roots der Knoten Gruppen glaubt (12.5, seit 0.95): `null` = von allen Roots, denen er vertraut; sonst eine Liste von Root-IDs in Textform (8.11), keine doppelt, Profil-Regeln wie bei `roots`; leer = von keinem. Fehler `trustGroupsFrom` `type` bzw. `trustGroupsFrom[i]` `format`/`duplicate`. Ein Eintrag, der nicht unter `roots` steht (auch nicht der eigene Schlüssel), ist erlaubt, zählt aber nichts; `node check` warnt davor und bei mehreren Roots ohne `trustGroupsFrom`. In `admin.config.get` und `.set` |
 | `local` | nein | `null` | Lokaler Transport (11.1): `null` = Standardadresse, Pfad (relativ zu `node.json`; unter Windows mit `\\.\pipe\` am Anfang) oder `false` = aus |
-| `log` | nein | `{"keepDays": 30, "ipDays": 7, "access": false}` | Audit-Log (9.3, seit 0.147). Fristen in Tagen (14.3): `keepDays` 1–730, so lange bleibt ein Eintrag; `ipDays` 0–730, so lange steht seine IP-Adresse ganz darin, 0 = schon beim Schreiben gekürzt. Fehlt `ipDays`, gilt 7 oder `keepDays`, wenn das kleiner ist. `access`: `true` schreibt auch jede zugelassene Verbindung und jeden angenommenen Aufruf hinein; das sind mehr Personendaten (14.1). Fehler: kein Objekt (auch `null`) `type` an `log`; `log.<k>` `unknown`, `type`, `range`; `ipDays` größer als `keepDays` `conflict` an `log.ipDays` (nur, wenn beide für sich gültig sind). In `admin.config.get`; in `.set` nur über den lokalen Transport (11.1) |
-| `load` | nein | `false` | `true` oder `false`: `node.load.get` und `node.load.watch` anbieten (13.5, 14.2). In `admin.config.get`, nicht in `.set` |
-| `nat` | nein | `true` | NAT-Hilfe und Hole Punching (13.2, 13.4): `true` (alles), `false` (nichts) oder einzeln `{"observe", "dialback", "punch"}` mit je `true`/`false`, fehlende Einträge `true` (seit 0.78, PLANUNG Y1–Y5). `observe` bietet `node.nat.observed` an, `dialback` `node.nat.dialback`, `punch` `node.nat.punch` und `node.nat.sync` und erlaubt Hole Punching. In der geprüften Konfiguration immer als Objekt. In `admin.config.get`, nicht in `.set` |
-| `portMapping` | nein | `false` | `true` oder `false`: den Router per UPnP-IGD um eine Weiterleitung des eigenen Ports bitten (13.2), nur für die IPv4-Adressen aus `listen`. In `admin.config.get`, nicht in `.set` |
-| `relay` | nein | `{"serve": false, "guests": false, "use": []}` | Objekt; `serve`: `node.relay.*` für Peers mit Recht anbieten; `guests` (seit 0.125, nur mit `serve`): `node.relay.connect` kurz auch für Peers ohne Recht; `use`: höchstens 4 Relay-Adressen `…/tcp/<port>/alg-relay/<peer-id>`, keine doppelt, bei denen der Knoten eine Reservierung hält (13.3; auch über WebSocket, 2). In `admin.config.get`, nicht in `.set` |
+| `log` | nein | `{"keepDays": 30, "ipDays": 7, "access": false}` | Audit-Log (9.3, seit 0.147). Fristen in Tagen (13.3): `keepDays` 1–730, so lange bleibt ein Eintrag; `ipDays` 0–730, so lange steht seine IP-Adresse ganz darin, 0 = schon beim Schreiben gekürzt. Fehlt `ipDays`, gilt 7 oder `keepDays`, wenn das kleiner ist. `access`: `true` schreibt auch jede zugelassene Verbindung und jeden angenommenen Aufruf hinein; das sind mehr Personendaten (13.1). Fehler: kein Objekt (auch `null`) `type` an `log`; `log.<k>` `unknown`, `type`, `range`; `ipDays` größer als `keepDays` `conflict` an `log.ipDays` (nur, wenn beide für sich gültig sind). In `admin.config.get`; in `.set` nur über den lokalen Transport (11.1) |
+| `load` | nein | `false` | `true` oder `false`: `node.load.get` und `node.load.watch` anbieten (12.5, 13.2). In `admin.config.get`, nicht in `.set` |
+| `nat` | nein | `true` | NAT-Hilfe und Hole Punching (12.2, 12.4): `true` (alles), `false` (nichts) oder einzeln `{"observe", "dialback", "punch"}` mit je `true`/`false`, fehlende Einträge `true` (seit 0.78, PLANUNG Y1–Y5). `observe` bietet `node.nat.observed` an, `dialback` `node.nat.dialback`, `punch` `node.nat.punch` und `node.nat.sync` und erlaubt Hole Punching. In der geprüften Konfiguration immer als Objekt. In `admin.config.get`, nicht in `.set` |
+| `portMapping` | nein | `false` | `true` oder `false`: den Router per UPnP-IGD um eine Weiterleitung des eigenen Ports bitten (12.2), nur für die IPv4-Adressen aus `listen`. In `admin.config.get`, nicht in `.set` |
+| `relay` | nein | `{"serve": false, "guests": false, "use": []}` | Objekt; `serve`: `node.relay.*` für Peers mit Recht anbieten; `guests` (seit 0.125, nur mit `serve`): `node.relay.connect` kurz auch für Peers ohne Recht; `use`: höchstens 4 Relay-Adressen `…/tcp/<port>/alg-relay/<peer-id>`, keine doppelt, bei denen der Knoten eine Reservierung hält (12.3; auch über WebSocket, 2). In `admin.config.get`, nicht in `.set` |
 | `ws` | nein | `{"origins": [], "trustedProxies": [], "tls": null}` | Objekt (3.1, seit 0.87); fehlende Einträge bekommen den Standard. `origins`: höchstens 64 Origins `http://` oder `https://` mit Host und optional Port, ohne Pfad, keine doppelt, oder genau `["*"]`; leer = kein Browser. `trustedProxies`: höchstens 16 IP-Adressen oder Präfixe (`a.b.c.d/n`, `ip6/n`), keine doppelt. `tls`: `null` oder `{"cert": pfad, "key": pfad}` mit PEM-Dateien, beide nicht leer. Seit 0.88 genauer: Host wie in 2 (DNS-Name, IPv4 oder `[IPv6]`), Port 1–65535 ohne führende Null, Präfixlänge 0–32 bzw. 0–128 ohne führende Null; Einträge bleiben, wie sie geschrieben sind, und „doppelt“ heißt gleicher Text (der Knoten vergleicht `Origin` ebenso als Text, 3.1). In `admin.config.get`, nicht in `.set` |
 | `proxy` | nein | `null` | HTTP-Proxy für ausgehende Verbindungen (3.1, seit 0.87): `null` = aus den Umgebungsvariablen `HTTPS_PROXY`/`HTTP_PROXY` mit `NO_PROXY`, `false` = keiner, oder `http://host:port` (sichtbares ASCII, höchstens 256 Zeichen; Host und Port wie bei `ws.origins`, seit 0.88 ausdrücklich ohne Benutzer und ohne Pfad). In `admin.config.get`, nicht in `.set` |
-| `hw` | nein | `null` | Ausstattung für `node.load.*` in der Form `hw` aus 13.5 (Punkte Zweierpotenz mal 25); kein Objekt: `type`, unbekannter Schlüssel darin: `unknown` mit Pfad wie `hw.cpu.smt`, jeder andere Fehler `format` an `hw`. In `admin.config.get`, nicht in `.set` |
+| `hw` | nein | `null` | Ausstattung für `node.load.*` in der Form `hw` aus 12.5 (Punkte Zweierpotenz mal 25); kein Objekt: `type`, unbekannter Schlüssel darin: `unknown` mit Pfad wie `hw.cpu.smt`, jeder andere Fehler `format` an `hw`. In `admin.config.get`, nicht in `.set` |
 | `invite` | nein | `null` | Einladungen (2, seit 0.83): `null` = aus, sonst `{"groups": [1*16 name], "confirm": false}`: die Gruppen, die Einladungen vergeben dürfen (Bereich des Einladungs-Roots), und ob jede Einlösung bestätigt werden muss. Fehler wie bei Roots mit Bereich mit den Pfaden `invite.groups` und `invite.groups[i]`; `confirm` kein Bool `type`; anderer Schlüssel `unknown`; kein Objekt `type` an `invite`. In `admin.config.get`, nicht in `.set` |
 
 | Grenze | Standard | Bereich | | Grenze | Standard | Bereich |
@@ -3549,8 +3549,8 @@ bleibt die Prüfung nach diesem Abschnitt.
 | `idleTimeoutS` | 300 | 0–86 400 (0 = nie) | | `datalogIterations` | 100 | 1–10 000 |
 | `inboundCalls` | 64 | 1–4096 | | `datalogTimeMs` | 5 | 1–1000 |
 | `admissionS` | 10 | 1–60 (Frist bis zur Zulassung, 8.10) | | `handlerTimeoutS` | 300 | 0–86 400 (0 = nie; Höchstdauer, 4) |
-| `dials` | 8 | 1–256 (gleichzeitige Verbindungsversuche, 13.1; seit 0.101) | | `dialsPerIp` | 10 | 1–1000 (Versuche pro Minute und Ziel-IP; seit 0.101) |
-| `keyFetchesPerIp` | 10 | 1–10 000 (Abrufe statischer Schlüssel pro Minute und IP, 4.1; seit 0.101) | | `holds` | 256 | 0–65 536 (offene `node.conn.hold` im Knoten, 13.1; 0 = keiner; seit 0.102) |
+| `dials` | 8 | 1–256 (gleichzeitige Verbindungsversuche, 12.1; seit 0.101) | | `dialsPerIp` | 10 | 1–1000 (Versuche pro Minute und Ziel-IP; seit 0.101) |
+| `keyFetchesPerIp` | 10 | 1–10 000 (Abrufe statischer Schlüssel pro Minute und IP, 4.1; seit 0.101) | | `holds` | 256 | 0–65 536 (offene `node.conn.hold` im Knoten, 12.1; 0 = keiner; seit 0.102) |
 | `dhtRequestsPerIp` | 50 | 1–10 000 (Anfragen an die eigene DHT pro Sekunde und IP, 2.3; seit 0.126) | | `dhtStoresPerIp` | 30 | 1–10 000 (`store` pro Minute und IP, 2.3; seit 0.126) |
 | `dhtEntries` | 10 000 | 0–1 000 000 (Einträge für andere, 2.2; 0 = keine; seit 0.126) | | | | |
 
@@ -3618,7 +3618,7 @@ bleibt die Prüfung nach diesem Abschnitt.
 - **Audit-Log** (SOLL, 9.3): Unterordner `audit/` neben `node.json`. Pro Tag (UTC) eine
   Datei `JJJJ-MM-TT` mit den Einträgen als CBOR-Folge (`audit-entry` hintereinander),
   angehängt. Zugriffe (`open`, `call`, seit 0.147) liegen ebenso in `audit/access/`, mit eigenem `truncated`; ausgeschaltet
-  liest und kürzt der Knoten, was dort noch liegt. Die log-keys (14.3) liegen in `audit/keys` als CBOR
+  liest und kürzt der Knoten, was dort noch liegt. Die log-keys (13.3) liegen in `audit/keys` als CBOR
   `[* [beginn-ms: uint, key: bstr .size 32]]`. Zum Kürzen wird eine Datei über eine
   temporäre Datei und Umbenennen neu geschrieben. Beim Aufräumen geht der Knoten Datei für Datei vor und
   liest nur (seit 0.147): die von heute und gestern, die mit fälligen IP-Adressen und die, deren erste Einträge
@@ -3719,16 +3719,12 @@ eigener Root sein, nicht der Root eines Netzes.
   (`node`, `go`), enden mit ihnen, auch nach einem Absturz (Windows: Job-Objekt mit
   `KILL_ON_JOB_CLOSE`; Linux und macOS folgen).
 
-## 12. (entfallen)
-
-Entfallen seit 0.119. Die Nummer bleibt frei, damit Verweise auf die Abschnitte danach stimmen.
-
-## 13. Verbindungsaufbau, NAT-Traversal und Lastverteilung
+## 12. Verbindungsaufbau, NAT-Traversal und Lastverteilung
 
 Diese Bausteine setzen auf dem Protokoll auf: Aufrufe, Streams, Tokens und
 Adress-Records. Sie brauchen keine neuen Frame-Typen.
 
-### 13.1 Verbindungsmanager
+### 12.1 Verbindungsmanager
 
 Jede Implementierung SOLL einen Verbindungsmanager anbieten. Die Anwendung nennt nur
 eine Peer-ID; der Manager findet die Adressen, baut die Verbindung auf, hält sie und baut
@@ -3790,7 +3786,7 @@ angenommene, liegen in einem Pool je Peer-ID; welche davon bevorzugt wird, sagt 
   250 ms nach Versuch i−1, oder sofort, wenn keiner mehr läuft. Ein Versuch über ein Relay
   beginnt frühestens 500 ms nach dem ersten direkten. Der erste vollständige Handshake gewinnt.
 - **Relay-Verbindung mitbenutzen**: Für einen Weg über ein Relay nimmt der Manager eine offene
-  Verbindung zu diesem Relay, auch die der Reservierung (13.3). Muss er eine eigens dafür
+  Verbindung zu diesem Relay, auch die der Reservierung (12.3). Muss er eine eigens dafür
   öffnen, schließt er sie sanft (`$goaway`, Grund 0), sobald die letzte innere Verbindung
   darüber endet.
 - **Erste Nachricht**: Über jede selbst gewählte Verbindung, die er behält, sendet der Knoten
@@ -3806,7 +3802,7 @@ angenommene, liegen in einem Pool je Peer-ID; welche davon bevorzugt wird, sagt 
   | `connecting` | keine nutzbare Verbindung, ein Aufbau läuft |
   | `direct` | die bevorzugte Verbindung ist direkt |
   | `relayed` | die bevorzugte Verbindung läuft über ein Relay |
-  | `punching` | wie `relayed`, und Hole Punching (13.4) läuft |
+  | `punching` | wie `relayed`, und Hole Punching (12.4) läuft |
   | `backoff` | der letzte Aufbau ist gescheitert, die Wartezeit läuft |
   | `closing` | die letzte Verbindung wird abgebaut (6.6), eine andere gibt es nicht |
 - **Neu verbinden**: Die Wartezeit zwischen Versuchen zum selben Peer wächst
@@ -3814,7 +3810,7 @@ angenommene, liegen in einem Pool je Peer-ID; welche davon bevorzugt wird, sagt 
   beginnt sie wieder bei 1 s. Sie beginnt nach einem gescheiterten Aufbau, nicht nach dem
   Ende einer Verbindung. Solange sie läuft, wählt der Manager diesen Peer nicht: Ein
   Bedarf bekommt sofort den Fehler `backoff` mit der Restzeit, ohne Netzverkehr; hat beim letzten
-  Versuch ein Relay nicht verbunden, nennt der Fehler auch dessen Grund (13.3, seit 0.133). Neue
+  Versuch ein Relay nicht verbunden, nennt der Fehler auch dessen Grund (12.3, seit 0.133). Neue
   Hinweise heben sie auf (seit 0.101): eine Adresse der Anwendung, die beim letzten
   Versuch nicht dabei war, ein Record des Peers mit höherer `seq` oder ein Netzwechsel
   (seit 0.109). Auch jede Verbindung zu diesem Peer beendet sie, gleich welche Seite gewählt
@@ -3832,7 +3828,7 @@ angenommene, liegen in einem Pool je Peer-ID; welche davon bevorzugt wird, sagt 
   sofort, dann wählte er ohne Pause, wenn die Gegenseite jede neue für doppelt hielt).
   `$goaway` wegen einer Grenze (Grund 3) zählt wie ein gescheiterter Aufbau; danach baut er neu
   auf, sobald die Wartezeit um ist. Niemand muss fragen. Relays aus `relay.use` hält der
-  Knoten, solange er bei ihnen reserviert (13.3); die Verbindung
+  Knoten, solange er bei ihnen reserviert (12.3); die Verbindung
   der Reservierung kommt aus dem Manager, und geht sie weg (`$goaway`, etwa als doppelte
   Verbindung nach 5.2), reserviert er sofort über die bevorzugte neu. Alle anderen
   Verbindungen entstehen bei Bedarf und schließen nach dem Idle-Timeout (9.2).
@@ -3851,7 +3847,7 @@ angenommene, liegen in einem Pool je Peer-ID; welche davon bevorzugt wird, sagt 
   er bevorzugt, und die Verbindung über das Relay endet mit `$goaway` (Grund 4). Ist die
   bevorzugte Verbindung zu einem Peer eine über ein Relay, ist der Knoten auf ihr der
   Initiator und bietet die Gegenseite `node.nat.punch` an, startet der Manager von selbst
-  Hole Punching (13.4), sofern `"nat": {"punch": true}` und `"connect": {"punch": true}`
+  Hole Punching (12.4), sofern `"nat": {"punch": true}` und `"connect": {"punch": true}`
   gelten. Nur der Initiator löst aus, damit nicht beide zugleich punchen. Fällt die
   Verbindung über das Relay währenddessen weg, zählt der Versuch nicht. Scheitert es (3
   Versuche), wartet der Knoten bei diesem Peer 30 min, nach jedem weiteren Fehlschlag doppelt
@@ -3863,13 +3859,13 @@ angenommene, liegen in einem Pool je Peer-ID; welche davon bevorzugt wird, sagt 
   der DHT (die der Knoten sonst weiter betreibt, 2.4):
   Er nimmt eine bestehende Verbindung oder wählt nur die Hinweise der Anwendung. Dauerhafte
   Peers gibt es dann nicht, und Hole Punching löst er nicht von selbst aus. Wartezeiten,
-  Grenzen, `$goaway` und die Reservierungen bei Relays (13.3) gelten weiter.
+  Grenzen, `$goaway` und die Reservierungen bei Relays (12.3) gelten weiter.
 - **Netzwechsel** (seit 0.109): Der Knoten liest alle 30 s die Adressen seiner
   Schnittstellen, ohne Netzverkehr. Ein Wechsel ist eine andere Menge von Adressen (die
   Reihenfolge zählt nicht), die beim nächsten Lesen noch gilt, oder dass alle direkten
   Verbindungen über das Netz binnen 5 s verloren gehen (mindestens zwei, ohne `$goaway`).
   Dann: ein neuer eigener Record mit höherer `seq`, auch bei gleichen Adressen; die
-  Erreichbarkeit sofort neu prüfen (13.2, bis dahin `unknown`); pkarr neu veröffentlichen; in der DHT
+  Erreichbarkeit sofort neu prüfen (12.2, bis dahin `unknown`); pkarr neu veröffentlichen; in der DHT
   neu veröffentlichen, wenn sich die Adressen geändert haben (2.4);
   wartende Reservierungen bei Relays sofort, mit der kürzesten Wartezeit; alle Wartezeiten
   zurück (auch die des Hole Punching und der mDNS-Suche); dauerhafte Peers sofort neu
@@ -3881,7 +3877,7 @@ angenommene, liegen in einem Pool je Peer-ID; welche davon bevorzugt wird, sagt 
   verdoppelt mit jedem weiteren bis 30 min, nach weiteren 30 min ohne Wechsel wieder 60 s.
 - Grenzen in Abschnitt 9.2 (gleichzeitige Versuche, Versuche pro Ziel-IP).
 
-### 13.2 Erreichbarkeit prüfen
+### 12.2 Erreichbarkeit prüfen
 
 Ein Knoten SOLL wissen, ob andere ihn direkt erreichen, und nur Adressen
 veröffentlichen, die funktionieren.
@@ -3899,7 +3895,7 @@ veröffentlichen, die funktionieren.
    Adresse des Routers liefern die Standardbibliotheken nicht. Port-Mapping gilt nur für
    IPv4 (seit 0.79, PLANUNG J4): Für IPv6 bittet der Knoten den Router nicht um eine
    Freigabe (kein PCP-Pinhole, kein UPnP-IGD `AddPinhole`), weil sie den Port für das ganze
-   Internet öffnet und Hole Punching hinter einer IPv6-Firewall meist gelingt (13.4); wer
+   Internet öffnet und Hole Punching hinter einer IPv6-Firewall meist gelingt (12.4); wer
    einen Knoten dauerhaft erreichbar braucht, gibt den Port von Hand im Router frei.
    Mit `dht` bittet der Knoten auch um eine Weiterleitung für den UDP-Port der DHT (seit 0.128, 2.3),
    außer mit `"mode": "client"`. Sie gilt nicht als Adresse; ob sie wirkt, zeigt `inbound` (2.4).
@@ -3927,7 +3923,7 @@ veröffentlichen, die funktionieren.
    Relay-Adresse veröffentlichen) oder **unbekannt** (beides). Genau (0.72, PLANUNG E1–E5):
    - **Helfer** sind verbundene Peers, deren Manifest `node.nat.dialback` enthält, einer
      je Peer-ID. Der Knoten prüft, sobald es zum ersten Mal 3 Helfer gibt, danach alle
-     30 min, nach dem Ergebnis `unknown` schon nach 5 min, nach einem Netzwechsel (13.1)
+     30 min, nach dem Ergebnis `unknown` schon nach 5 min, nach einem Netzwechsel (12.1)
      sofort. Ohne Verbindungen fragt er niemanden (0 Byte).
    - **Kandidaten** (höchstens 8): die öffentlichen TCP-Adressen des eigenen Records und
      jede öffentliche IP aus `node.nat.observed` mit jedem eigenen TCP-Port derselben
@@ -3954,9 +3950,9 @@ Ein Knoten bietet sie an, solange `"nat"` in `node.json` sie nicht ausschaltet (
 (`404`). Die Schalter regeln nur, was der Knoten anbietet und selbst tut; andere nach der
 eigenen Adresse fragen darf er immer. Bis 0.70 hießen sie `nat.*` und `relay.*`; seit 0.64
 gehören dem Knoten aber nur Namen mit `admin.` und `node.` (7.1), deshalb tragen alle
-Methoden aus 13.2–13.4 das Präfix `node.` (PLANUNG N1).
+Methoden aus 12.2–12.4 das Präfix `node.` (PLANUNG N1).
 
-### 13.3 Relay
+### 12.3 Relay
 
 Ein öffentlich erreichbarer Knoten KANN als Relay dienen, wenn in `node.json`
 `"relay": {"serve": true}` steht (11.4); sonst fehlen die drei Methoden (`404`). Standard-IDs
@@ -4011,8 +4007,8 @@ A                                   Relay                                   B
   Relay Bandbreite kostet. Zum Wählen genügt `right("node.relay.connect")`. Eine Einladung (2)
   bringt kein Recht beim Relay mit: Ohne eigenes erreicht der Eingeladene einen Knoten, der nur
   über dieses Relay erreichbar ist, nur als Gast (unten).
-- Ein Knoten verwendet nur Relays aus seiner konfigurierten Liste (14.2). Ein Relay
-  speichert keine Verbindungsprotokolle, nur Zähler ohne Peer-IDs (14.3).
+- Ein Knoten verwendet nur Relays aus seiner konfigurierten Liste (13.2). Ein Relay
+  speichert keine Verbindungsprotokolle, nur Zähler ohne Peer-IDs (13.3).
 - Ein Knoten hinter NAT SOLL auf der Verbindung zum Relay TCP-Keepalives senden
   (empfohlen alle 60–120 s), damit die NAT-Zuordnung nicht verfällt. Das kostet etwa
   80–160 KB pro Tag, nur für diese Verbindung.
@@ -4024,20 +4020,20 @@ A                                   Relay                                   B
 **Relays benutzen** (seit 0.74, PLANUNG U1–U8):
 - In `node.json` stehen unter `"relay": {"use": [...]}` höchstens 4 Relay-Adressen (11.4).
   Der Knoten hält bei jedem eine Reservierung, solange er nicht als **öffentlich** gilt
-  (13.2: im Zustand `private` und `unknown`); wird er öffentlich, beendet er sie.
-- Die Verbindung dafür kommt aus dem Verbindungsmanager (13.1, seit 0.102): eine offene zu
+  (12.2: im Zustand `private` und `unknown`); wird er öffentlich, beendet er sie.
+- Die Verbindung dafür kommt aus dem Verbindungsmanager (12.1, seit 0.102): eine offene zu
   diesem Relay oder eine neue (Peer-ID aus der Adresse, eigene Tokens aus `held/` mit
   `node.relay.reserve` und `node.relay.accept`). Endet die Reservierung nach 1 h, durch Ersatz
   oder weil die Verbindung `$goaway` sagt, reserviert er sofort neu, über die dann bevorzugte;
   nach Fehlern (auch `403`) nach 10 s, dann doppelt so lang bis 5 min, je ±20 % Zufall.
 - Angenommene Verbindungen behandelt er wie eingehende über TCP; `admin.peers` zeigt als
   Adresse `relay`.
-- **Record**: Ohne `announce` stehen hinter den direkten Adressen (13.2) die Adressen der
+- **Record**: Ohne `announce` stehen hinter den direkten Adressen (12.2) die Adressen der
   Relays mit gehaltener Reservierung, zusammen höchstens 16. Mit `announce` bleibt der
   Record, wie konfiguriert.
 - **Wählen** über eine Relay-Adresse: Verbindung zum Relay, `node.relay.connect` mit der
   Peer-ID des Ziels, darin die innere Verbindung. Mehrere innere Verbindungen teilen sich die
-  Verbindung zum Relay; geschlossen wird sie nur, wenn sie eigens dafür geöffnet wurde (13.1).
+  Verbindung zum Relay; geschlossen wird sie nur, wenn sie eigens dafür geöffnet wurde (12.1).
   Für das Relay gibt der Wählende eigene Tokens mit.
 
 **Gäste** (seit 0.125, PLANUNG RF1–RF8): Mit `"relay": {"serve": true, "guests": true}` dürfen auch
@@ -4046,7 +4042,7 @@ einer Einladung hat. Der Betreiber schaltet das ausdrücklich ein (Standard `fal
 trägt dann Verkehr von Unbekannten.
 
 - Ein Gast darf nur `node.relay.connect`, dazu `node.nat.observed`, wenn das Relay es anbietet: Seine
-  öffentliche Adresse braucht er für Hole Punching (13.4). `node.relay.reserve` und
+  öffentliche Adresse braucht er für Hole Punching (12.4). `node.relay.reserve` und
   `node.relay.accept` brauchen weiter ein Recht. Im geschlossenen Modus gilt beides vor der
   Zulassung (8.10). Über den lokalen Transport gibt es keine Gäste.
 - **Ohne Manifest**: Ein nicht zugelassener Peer bekommt das Manifest nicht (8.10) und kann die ID
@@ -4061,7 +4057,7 @@ trägt dann Verkehr von Unbekannten.
 - **Danach**: Gelingt Hole Punching, braucht der Eingeladene das Relay nicht mehr. Sonst (etwa mit
   symmetrischem NAT) hat er nur kurze Verbindungen als Gast. Endet eine, baut der
   Verbindungsmanager beim nächsten Aufruf eine neue auf, wenn die Anwendung die Adressen aus der
-  Einladung mitgibt (13.1). Für dauernden Verkehr braucht er ein eigenes Recht beim Relay.
+  Einladung mitgibt (12.1). Für dauernden Verkehr braucht er ein eigenes Recht beim Relay.
 - Das Ziel stimmt nicht eigens zu: Es ist dann erreichbar wie ein Knoten mit öffentlicher Adresse,
   geschützt durch den geschlossenen Modus und die Grenzen aus 9.2.
 
@@ -4079,14 +4075,14 @@ Von mehreren gescheiterten Adressen zählt zuerst ein falscher statischer Schlü
 solcher Grund, dann alles andere.
 
 Der Grund gilt, bis der nächste Versuch läuft (seit 0.133): Wer es während der Wartezeit nach dem
-gescheiterten Aufbau (13.1) noch einmal versucht, bekommt denselben Grund, auch beim Annehmen einer
+gescheiterten Aufbau (12.1) noch einmal versucht, bekommt denselben Grund, auch beim Annehmen einer
 Einladung. Scheitert der nächste Versuch an etwas anderem, ist er weg.
 
-### 13.4 Hole Punching
+### 12.4 Hole Punching
 
 Sind beide Peers hinter NAT, verbinden sie sich zuerst über ein Relay. Über die innere
 Verbindung versuchen sie dann eine direkte; der Verbindungsmanager startet das von selbst
-(13.1, seit 0.108):
+(12.1, seit 0.108):
 
 1. A ruft bei B `node.nat.punch` auf (ID 61, kind 0, `[[* multiaddr]]` → `[* multiaddr]`):
    A sendet seine Kandidaten, B antwortet mit seinen. A misst dabei die Laufzeit `RTT`.
@@ -4103,13 +4099,13 @@ Verbindung versuchen sie dann eine direkte; der Verbindungsmanager startet das v
    sie leer ist. Nach 3 erfolglosen Versuchen bleibt es beim Relay.
 
 Regeln (seit 0.75, PLANUNG P1–P9):
-- Beide Methoden ohne Recht wie die übrigen `node.nat.*` (13.2), aber nur über eine
+- Beide Methoden ohne Recht wie die übrigen `node.nat.*` (12.2), aber nur über eine
   Verbindung ohne IP-Adresse (Relay); über TCP `403`. Angeboten von Knoten mit `"nat"` und `punch`
   an (Standard) und mindestens einer TCP-Adresse zum Lauschen. Mit `"punch": false` versucht
   der Knoten auch selbst kein Hole Punching (Fehler „nicht bereit“).
 - **Kandidaten**: höchstens 8 je Seite, nur `ip4`/`ip6` mit `tcp`: die eigenen Adressen
   zum Lauschen (bei `0.0.0.0`/`::` die der Schnittstellen) und jede beobachtete
-  öffentliche IP (13.2) mit jedem eigenen Port. Ohne Multicast, Link-local, unspezifizierte
+  öffentliche IP (12.2) mit jedem eigenen Port. Ohne Multicast, Link-local, unspezifizierte
   Adressen und Port 0; **Loopback nur, wenn der Knoten selbst nur auf Loopback lauscht**, damit
   niemand einen Knoten seine lokalen Dienste anwählen lässt. Eine leere Liste, mehr als 8
   Einträge oder andere Formen geben `400`.
@@ -4117,7 +4113,7 @@ Regeln (seit 0.75, PLANUNG P1–P9):
   laufende Versuche, sonst `429`. `node.nat.sync` gilt nur innerhalb von 10 s nach dem
   letzten `node.nat.punch` desselben Aufrufers über dieselbe Verbindung, sonst wird es
   verworfen.
-- **Auslösen** (seit 0.108): Der Verbindungsmanager löst es von selbst aus (13.1). Eine
+- **Auslösen** (seit 0.108): Der Verbindungsmanager löst es von selbst aus (12.1). Eine
   Anwendung kann es auch selbst tun, mit `nodeHolePunch` (TS), `HolePunch` (Go) bzw.
   `node_hole_punch` (Rust) für eine Verbindung über ein Relay. Sie setzt dann
   `"connect": {"punch": false}`, damit nicht beide zugleich denselben Peer versuchen. Die
@@ -4169,23 +4165,23 @@ Protokoll bleibt unverändert.
 - Kandidaten für `::` sind die Adressen der Schnittstellen (globale und ULA, ohne
   Link-local, Loopback und Multicast; Rust nimmt die Quelladresse, die das System für ein
   globales Ziel wählt) und jede beobachtete öffentliche IPv6 mit jedem eigenen IPv6-Port.
-  In den Record (13.2) kommen nur öffentliche; ULA ist `lan` (2).
+  In den Record (12.2) kommen nur öffentliche; ULA ist `lan` (2).
 - Privacy-Adressen (RFC 8981): Ausgehende Verbindungen nehmen die Quelladresse, die das
   System wählt, meist die temporäre; dieselbe sehen die Helfer, und von ihr wählt der Knoten
-  beim Hole Punching (er bindet nur den Port). Wechselt sie, gilt 13.1 „Netzwechsel“.
+  beim Hole Punching (er bindet nur den Port). Wechselt sie, gilt 12.1 „Netzwechsel“.
 - Gemischte Kandidaten: Jede Seite wählt jeden Kandidaten der Gegenseite von ihrer Adresse
   derselben Familie (bzw. von X); hat sie keine, lässt sie ihn aus. Die erste Verbindung mit
   vollständigem Handshake gewinnt, gleich welche Familie. Im reinen Wähl-Modus sucht TS X auf
   `::`, damit der Port in beiden Familien frei ist.
-- Keine automatische Freigabe der Firewall (13.2). Verwirft sie alles Eingehende, bleibt es
+- Keine automatische Freigabe der Firewall (12.2). Verwirft sie alles Eingehende, bleibt es
   beim Relay.
 
 Bei symmetrischen NATs (z. B. vielen Mobilfunknetzen) gelingt Hole Punching meist nicht;
 es bleibt beim Relay. Implementierungen, die es nicht können, verwenden nur das Relay und
-antworten auf `node.nat.punch` mit `404`. Mit Port-Mapping (13.2) ist ein Knoten hinter
+antworten auf `node.nat.punch` mit `404`. Mit Port-Mapping (12.2) ist ein Knoten hinter
 einem passenden Router auch ohne Hole Punching direkt erreichbar.
 
-### 13.5 Lastverteilung
+### 12.5 Lastverteilung
 
 Bieten mehrere Knoten dieselbe Methode an, KANN die Anwendung sie beim Namen statt bei
 einer Peer-ID aufrufen. Den Anbieter wählt ein Verteiler beim Aufrufer; es gibt keinen
@@ -4240,7 +4236,7 @@ zentralen Load-Balancer.
   `open/max`, freie CPU, RAM und Bandbreite) und die ausgelassenen Anbieter mit Grund. Ein
   Knoten, der nicht erreichbar ist, wird gemeldet und ausgelassen; ist keiner erreichbar,
   endet der Befehl mit einem Fehler. Die Werte erscheinen nur in der Ausgabe und werden
-  nirgends gespeichert (14.2).
+  nirgends gespeichert (13.2).
   **Gruppen** (0.95): `--group a,b` ergänzt `must.groups` um eine innere Liste (Komma =
   eine davon; mehrfach = und), z. B. `--group org:klinik-nord,org:klinik-sued --group
   zone:de`. Die Verbindungen bekommen einen Authorizer mit den Roots aus `--root
@@ -4261,7 +4257,7 @@ zentralen Load-Balancer.
   belegt ist `1 − frei/Ausstattung` (CPU und GPU in %, RAM gegen `hw.ram`, Bandbreite
   gegen `hw.net.up`) und `open/max`; unter 50 % grün, unter 80 % gelb, sonst rot; der
   Engpass unter `important` (und immer `open`) entscheidet. Die App fragt alle 5 s nach
-  und hält nur den letzten Wert, keinen Verlauf (14.2).
+  und hält nur den letzten Wert, keinen Verlauf (13.2).
   **Zonen** (0.95): Die Verbindungen der App prüfen Gruppen gegen die Roots, die die App
   selbst angelegt oder entsperrt hat (sie merkt sich deren IDs), nicht gegen
   `admin.roots.ls` des verbundenen Knotens, denn dann vertraute man dem Knoten, den man
@@ -4329,7 +4325,7 @@ zentralen Load-Balancer.
   kleines Item höchstens alle 5 s.
 - **Datenschutz der Lastmeldungen** (0.62): Auslastung und Ausstattung eines Geräts,
   das einer Person gehört (z. B. ein Handy), sind über die Peer-ID personenbezogen
-  (14.1). Deshalb meldet ein Knoten `node.load.*` nur, wenn er es ausdrücklich anbietet
+  (13.1). Deshalb meldet ein Knoten `node.load.*` nur, wenn er es ausdrücklich anbietet
   (Schlüssel `load` in `node.json`, Standard `false`, 11.4); sonst fehlen `node.load.get` und
   `node.load.watch` im Manifest und antworten mit `404` wie jede fehlende Methode. Server und Rechenknoten, die verteilt aufgerufen werden sollen,
   schalten es ein. Der Aufrufer DARF die Werte nur für die Auswahl verwenden: im
@@ -4525,7 +4521,7 @@ zentralen Load-Balancer.
   - **`notify`** (kind 4): wird an einen gewählten Anbieter gesendet; weil es keine
     Antwort gibt, wird nichts wiederholt.
 
-## 14. Datenschutz
+## 13. Datenschutz
 
 „Konform“ mit der DSGVO bzw. dem Schweizer DSG ist nicht ein Protokoll, sondern der
 **Betrieb** eines Netzes: Wer es betreibt, ist Verantwortlicher und regelt Zweck,
@@ -4535,7 +4531,7 @@ dabei hilft: Datenschutz durch Technik und datenschutzfreundliche Voreinstellung
 und Werkzeuge für Auskunft, Löschung und Meldungen. Dieser Abschnitt ist eine
 technische Einordnung, keine Rechtsberatung.
 
-### 14.1 Personendaten im Protokoll
+### 13.1 Personendaten im Protokoll
 
 | Daten | Personenbezug | Wo |
 |---|---|---|
@@ -4550,7 +4546,7 @@ technische Einordnung, keine Rechtsberatung.
 | Eigene Geräte (seit 0.94) | Peer-ID und Root-ID der Geräte des Betreibers, ob verloren; dazu wartende Meldungen, auch an Kontakte und über sie | `invites/devices` (2, 11.4) |
 | Herkunft eigener Tokens (seit 0.86) | Peer-ID des einladenden Knotens und seiner Geräte, Zeit | `held/<token-ref>.from` (11.4) |
 | Einstellungen | Peer-IDs, Namen und Tickets mit Adressen, die der Betreiber einträgt | `node.json`: `peers`, `connect.keep`, `relay.use`, `dht.bootstrap`, `roots`, `trustGroupsFrom` (11.4) |
-| Gescheiterte Verbindungen | Peer-ID, versuchte Adressen, Zahl der Fehlschläge | Verbindungsmanager, nur im Arbeitsspeicher (13.1, 13.4) |
+| Gescheiterte Verbindungen | Peer-ID, versuchte Adressen, Zahl der Fehlschläge | Verbindungsmanager, nur im Arbeitsspeicher (12.1, 12.4) |
 | Zähler für Grenzen (seit 0.132 genannt) | IP-Adresse (IPv6 als /64) und Zeitpunkte: wer sich verbindet, statische Schlüssel abruft, die DHT fragt, als Gast über das Relay will oder bei `$invite` einen falschen Code schickt (über ein Relay dessen Peer-ID), und wohin der Knoten selbst wählt (auch DNS-Name). Mit Peer-ID, IP-Adresse und Port: wer `node.nat.dialback` oder `node.nat.punch` aufruft | jeder Knoten, nur im Arbeitsspeicher (9.2) |
 | DHT: Kontakte (seit 0.128) | Peer-ID, IP-Adresse und Port der Server, die der Knoten kennt; jeder Teilnehmer des Netzes erfährt sie. Seit 0.136 auch, wer davon den eigenen Eintrag genommen hat | Tabelle, `dht.cache`, Arbeitsspeicher (2.2, 2.4) |
 | DHT: Einträge für andere (seit 0.128) | Adress-Records, verschlüsselt und unter täglich wechselnden Schlüsseln; lesbar nur, wer `appKey` und Peer-ID kennt. Dazu die IP-Adresse, von der ein Eintrag kam, für die Grenzen je Adresse | Speicher der Server (2.1, 2.2) |
@@ -4558,12 +4554,12 @@ technische Einordnung, keine Rechtsberatung.
 | DHT: Prüfungen mit `verify` (seit 0.129) | geprüfte Peers: Peer-ID, Tokens, Ende; gescheiterte Prüfungen: Peer-ID und Adresse, dazu je IP-Adresse (IPv6 als /64) Zahl und Zeit | nur im Arbeitsspeicher (2.3) |
 | Mainline-DHT (seit 0.142) | IP-Adresse des Knotens, Ziel jeder Anfrage; im Eintrag die eigenen Adressen, verschlüsselt und unter täglich wechselnden Schlüsseln, lesbar nur, wer `appKey` und Peer-ID kennt | jeder gefragte Knoten, **fremd und weltweit** (2.5) |
 | Mainline-DHT: Kontakte (seit 0.142) | IP-Adressen und Ports fremder Knoten mit ihrer zufälligen ID; keine Peer-IDs | Tabelle und `mainline.cache` (2.5, 11.4) |
-| Relay | wer mit wem wann verbunden ist | Relay (13.3) |
-| Lastmeldungen | Auslastung und Ausstattung eines Geräts (grobe Klassen, keine Modellnamen) | `node.load.*` (13.5) |
+| Relay | wer mit wem wann verbunden ist | Relay (12.3) |
+| Lastmeldungen | Auslastung und Ausstattung eines Geräts (grobe Klassen, keine Modellnamen) | `node.load.*` (12.5) |
 | Sprache bei `$describe` (seit 0.146) | Sprache des Menschen, der die Methoden ansieht, z. B. `de-CH` | nur beim gefragten Knoten, der sie nicht speichert (7.2) |
 | Inhalte der Aufrufe | beliebig, Sache der Anwendung | unterwegs immer verschlüsselt |
 
-### 14.2 Voreinstellungen
+### 13.2 Voreinstellungen
 
 Ein Knoten MUSS mit diesen Werten starten; Abweichungen MÜSSEN ausdrücklich
 konfiguriert werden:
@@ -4575,22 +4571,22 @@ konfiguriert werden:
   und App sagen, solange sie an ist, dass Fremde weltweit die IP des Knotens sehen, und warnen bei kurzem `appKey`;
 - **mDNS aus** (seit 0.100): weder antworten noch fragen, bis `mdns` es einschaltet (11.4);
   eine Frage verrät im LAN, nach wem gesucht wird, eine Antwort, dass der Knoten da ist;
-- **Relays nur aus einer konfigurierten Liste** (13.3), kein automatisch gefundenes
+- **Relays nur aus einer konfigurierten Liste** (12.3), kein automatisch gefundenes
   Relay;
-- Lastmeldungen aus; eingeschaltet nur an berechtigte Peers (13.5);
-- Gruppen der Anbieter (13.5) nur live: kein Log, keine Platte, nicht weitergeben, wie
+- Lastmeldungen aus; eingeschaltet nur an berechtigte Peers (12.5);
+- Gruppen der Anbieter (12.5) nur live: kein Log, keine Platte, nicht weitergeben, wie
   Lastmeldungen. Ein Gruppenname beschreibt eine Rolle oder einen Ort, nicht eine Person,
   ist an einer Peer-ID aber ein Metadatum. `$token` beantwortet ein Knoten vor der
   Zulassung (7.1); wer den `appKey` kennt, kann seine Tokens lesen, also auch die Zone.
   Eigene, schmale Zonen-Tokens (8.4) verraten nur die Zone. Ein Gateway, das weiterreicht,
   muss eine Zone selbst einhalten; ein Root gibt ihm das Zonen-Token nur dann;
-- pseudonyme Logs (14.3), **Zugriffe nicht darin** (`log.access` aus, 9.3, seit 0.147): Wer wann was aufgerufen hat, schreibt
+- pseudonyme Logs (13.3), **Zugriffe nicht darin** (`log.access` aus, 9.3, seit 0.147): Wer wann was aufgerufen hat, schreibt
   ein Knoten nur auf ausdrücklichen Wunsch auf;
 - `$describe` ohne Sprache, außer ein Mensch sieht die Methoden an (7.2, seit 0.146);
 - die Admin-API (11.1) nur für Tokens, die ihre Methoden nennen; `admin.peers` zeigt
   Peer-IDs und IP-Adressen, nicht pseudonym.
 
-### 14.3 Speicherfristen und pseudonyme Logs
+### 13.3 Speicherfristen und pseudonyme Logs
 
 | Gespeichert | Frist |
 |---|---|
@@ -4604,7 +4600,7 @@ konfiguriert werden:
 | Herkunft eigener Tokens | so lange wie das Token in `held/` |
 | Einstellungen in `node.json` | bis der Betreiber sie ändert |
 | Gescheiterte Verbindungen | bis zur nächsten gelungenen Verbindung oder zum Neustart; nur im Arbeitsspeicher |
-| Zähler für Grenzen (9.2, seit 0.132) | solange sie etwas begrenzen, danach höchstens 1 min; nur im Arbeitsspeicher. Begrenzt wird 1 s bei neuen Handshakes und Anfragen an die DHT (2.3); 1 min bei `store` in der DHT und Versuchen von Gästen am Relay (13.3); 1 min ab dem letzten gezählten Versuch bei Abrufen statischer Schlüssel, eigenen Verbindungsversuchen (auch für Prüfungen der DHT, 2.3), `node.nat.dialback` und `node.nat.punch`; 10 min ab dem ersten falschen Code bei `$invite`. Die Kandidaten aus `node.nat.punch` gelten 10 s (13.4) |
+| Zähler für Grenzen (9.2, seit 0.132) | solange sie etwas begrenzen, danach höchstens 1 min; nur im Arbeitsspeicher. Begrenzt wird 1 s bei neuen Handshakes und Anfragen an die DHT (2.3); 1 min bei `store` in der DHT und Versuchen von Gästen am Relay (12.3); 1 min ab dem letzten gezählten Versuch bei Abrufen statischer Schlüssel, eigenen Verbindungsversuchen (auch für Prüfungen der DHT, 2.3), `node.nat.dialback` und `node.nat.punch`; 10 min ab dem ersten falschen Code bei `$invite`. Die Kandidaten aus `node.nat.punch` gelten 10 s (12.4) |
 | DHT: Kontakte | `dht.cache` 7 Tage nach der letzten Antwort; in der Tabelle, solange sie antworten (2.2, 2.4); wer den eigenen Eintrag genommen hat, bis zum nächsten Veröffentlichen, höchstens 25 h |
 | DHT: Einträge für andere | bis zu ihrem Ablauf, normal 1 h, höchstens 26 h; nur im Arbeitsspeicher (2.2) |
 | DHT: Anfragen | keine Protokolle; Zähler je IP-Adresse wie „Zähler für Grenzen“ (2.3) |
@@ -4640,7 +4636,7 @@ konfiguriert werden:
   Einträge entfernen, die nichts mehr begrenzen, auch wenn sich niemand mehr meldet. An den Grenzen
   ändert das nichts: Wer gerade gebremst ist, bleibt es.
 
-### 14.4 Auskunft und Löschung
+### 13.4 Auskunft und Löschung
 
 Die Admin-API (11.1) hat dafür drei Methoden:
 
@@ -4654,7 +4650,7 @@ Die Admin-API (11.1) hat dafür drei Methoden:
   im Audit-Log, offene Verbindungen (`peer-info`) und der statische ML-KEM-Schlüssel,
   soweit der Knoten sie hat; seit 0.84 die Einlösungen von Einladungen (`invites/`, 2:
   `id`, Notiz, Zeit, Ablauf); seit 0.128 mit `dht` der Kontakt in Tabelle und
-  `dht.cache` (Adresse und Zeit der letzten Antwort), seit 0.136 auch als Server mit dem eigenen Eintrag. Eine Reservierung am Relay (13.3) lebt nur in
+  `dht.cache` (Adresse und Zeit der letzten Antwort), seit 0.136 auch als Server mit dem eigenen Eintrag. Eine Reservierung am Relay (12.3) lebt nur in
   ihrem offenen Aufruf und steht mit ihrer Verbindung in der Auskunft.
 - **Weitere Teile** (seit 0.130):
 
@@ -4673,10 +4669,10 @@ Die Admin-API (11.1) hat dafür drei Methoden:
   seines Eintrags unter `devices` ist. `node.json` liest der Knoten bei jedem Aufruf neu; ist die
   Datei unlesbar, scheitern beide Methoden, die Löschung, bevor sie etwas entfernt.
 - **Neue Speicher**: Jeder neue Speicher mit Personendaten MUSS in beide Methoden. Er gehört auch in
-  14.1 und 14.3. In jeder Bibliothek erinnert ein Test daran, sobald ein neuer Speicher
+  13.1 und 13.3. In jeder Bibliothek erinnert ein Test daran, sobald ein neuer Speicher
   dazukommt.
 - **Log**: Der Knoten sucht die Einträge über das Pseudonym mit **jedem** vorhandenen
-  log-key (14.3), also auch im vorigen Zeitraum. Die Auskunft zeigt die Einträge wie
+  log-key (13.3), also auch im vorigen Zeitraum. Die Auskunft zeigt die Einträge wie
   gespeichert, mit dem Pseudonym. Ein Ergebnis hat höchstens 65 519 Byte (5), so viel sind rund 1000 Einträge.
   Darum nennt `log` nur die jüngsten, mit denen die ganze Auskunft höchstens 60 000 Byte hat, und `log-total` die Zahl
   aller; alle liefert `admin.privacy.log` als Strom (seit 0.147). Vorher scheiterte die Auskunft mit `ERROR 500`, sobald es
@@ -4686,7 +4682,7 @@ Die Admin-API (11.1) hat dafür drei Methoden:
   der Knoten, `$lookup` antwortet damit (2). Einlösungen von Einladungen (seit 0.84) widerruft er
   zuerst wie
   `admin.invites.revoke` und entfernt sie dann aus den Datensätzen; die Widerrufe zählen
-  einmal unter `retained.revocations`. Es bleiben bis zum Ende ihrer Frist (14.3) alle Einträge im Audit-Log (jede Art
+  einmal unter `retained.revocations`. Es bleiben bis zum Ende ihrer Frist (13.3) alle Einträge im Audit-Log (jede Art
   dient der Sicherheit, 9.3) und die Widerrufe; das Ergebnis nennt ihre Zahl,
   `log-until` (jüngster Eintrag plus `keepDays`, in ms) und die Widerrufe zu Blöcken der
   gelöschten Tokens. Offene Verbindungen bleiben offen, aber ohne Tokens.
@@ -4705,7 +4701,7 @@ Die Admin-API (11.1) hat dafür drei Methoden:
   1, wenn etwas davon da war (seit 0.130). Der Kontakt kann wiederkommen, sobald sein Knoten sich
   meldet; wer das nicht will, schaltet dort `dht` aus. Einträge, die der Knoten für andere speichert,
   nennt die Auskunft nicht: Er weiß nicht, wem sie gehören, und kann sie nicht lesen. Sie laufen von
-  selbst ab (14.3).
+  selbst ab (13.3).
 - **Mainline-DHT** (seit 0.142): Beide Methoden nennen und löschen dort nichts. Die Kontakte sind fremde Knoten mit
   zufälligen IDs; zu einer Peer-ID gehört keiner. Die Adressen eines gefundenen Peers behält der Knoten nur für den
   einen Verbindungsaufbau.
@@ -4718,7 +4714,7 @@ Die Admin-API (11.1) hat dafür drei Methoden:
 - Tokens SOLLEN keine Klarnamen, E-Mail-Adressen oder anderen direkten Kennungen von
   Personen enthalten (8.3). Namen gehören in das Verzeichnis des Admins, nicht ins Netz.
 
-### 14.5 Verzeichnis, Meldungen, Ausland
+### 13.5 Verzeichnis, Meldungen, Ausland
 
 - **Verzeichnis der Verarbeitungen**: `alligator privacy report [<ordner>…]` (umgesetzt seit 0.147) erstellt aus der
   Konfiguration der Knoten eine Übersicht: welche Daten, auf welchen Knoten, wie lange,
@@ -4727,7 +4723,7 @@ Die Admin-API (11.1) hat dafür drei Methoden:
   - Der Befehl liest nur `node.json`, der Knoten muss nicht laufen; er legt nichts an und fragt niemanden. Ein Ordner ist der eines
     Knotens, eines Services oder ein Projekt, dann stehen alle Knoten seiner Netze darin. Ohne Angabe gilt der Ordner, in dem man ist, in
     einem Projekt das ganze Projekt.
-  - Jede Zeile aus 14.1 und 14.3, die auf den Knoten zutrifft, steht darin, die Fristen des Logs mit den eingestellten Werten. Ist etwas
+  - Jede Zeile aus 13.1 und 13.3, die auf den Knoten zutrifft, steht darin, die Fristen des Logs mit den eingestellten Werten. Ist etwas
     ausgeschaltet, liegt aber noch auf der Platte (Zugriffe, Einladungen, Kontakte einer DHT), steht es trotzdem darin.
   - Was nur der Betreiber weiß, ist eine benannte Lücke: Verantwortliche, Zweck, Rechtsgrund, betroffene Personen, Inhalte seiner
     Methoden, wer hinter den Empfängern steht, Ausland, Schutz der Rechner.
@@ -4738,7 +4734,7 @@ Die Admin-API (11.1) hat dafür drei Methoden:
   72 h fällig (Art. 33), nach DSG so rasch als möglich (Art. 24). Der Admin listet dafür
   betroffene Peers und Zeiträume aus den Logs.
 - **Ausland**: Relays und pkarr-Relays können im Ausland stehen; die Mainline-DHT (2.5) ist
-  weltweit, und wer dort die IP-Adressen sieht, lässt sich nicht auswählen. Ein Betreiber wählt Relays deshalb bewusst (14.2) und dokumentiert das im
+  weltweit, und wer dort die IP-Adressen sieht, lässt sich nicht auswählen. Ein Betreiber wählt Relays deshalb bewusst (13.2) und dokumentiert das im
   Verzeichnis. Auch die eigene DHT (2.1) gehört hinein: Jeder Server des Netzes sieht die IP-Adressen
   der Fragenden, und ein Netz kann Server in mehreren Ländern haben.
 
@@ -4751,9 +4747,9 @@ Die Admin-API (11.1) hat dafür drei Methoden:
 | Punkt | Vorschlag |
 |---|---|
 | Transport | **entschieden (0.87):** TCP und lokaler Transport, dazu WebSocket (3.1; TLS nur, wo nötig); QUIC später |
-| Datenschutz | **entschieden (0.9):** Voreinstellungen, Fristen, pseudonyme Logs, Auskunft und Löschung (Abschnitt 14) |
-| Relay, NAT-Traversal, Lastverteilung | **entschieden (0.8):** eigene Bausteine von Alligator v2 (Abschnitt 13) |
-| Lastverteilung nach Ausstattung | **entschieden (0.10):** CPU, GPU, Arbeitsspeicher und Netz mit `must`/`should`/`important` und gemessener Dauer (13.5) |
+| Datenschutz | **entschieden (0.9):** Voreinstellungen, Fristen, pseudonyme Logs, Auskunft und Löschung (Abschnitt 13) |
+| Relay, NAT-Traversal, Lastverteilung | **entschieden (0.8):** eigene Bausteine von Alligator v2 (Abschnitt 12) |
+| Lastverteilung nach Ausstattung | **entschieden (0.10):** CPU, GPU, Arbeitsspeicher und Netz mit `must`/`should`/`important` und gemessener Dauer (12.5) |
 | XX-Fallback | später |
 | Profil `pq` | **entschieden (0.4):** Standardprofil, umgesetzt als Phase 1b direkt nach `classic` (Abschnitt 4.1) |
 | Sprachen | **entschieden (0.4):** JS, Go und Rust von Anfang an, in jeder Phase alle drei; Interop-Matrix 3 × 3 |
@@ -4777,15 +4773,15 @@ Die Admin-API (11.1) hat dafür drei Methoden:
 3. **Biscuit**: Authorizer, `$token`, `$present`, Token-Cache, Gruppen, lokaler Zugang,
    Widerruf mit `$revocations`, geschlossener Modus (8.10), Grenzen (9.2), Audit-Log (9.3),
    hybride Roots mit PQ-Siegel und Widerrufen mit zwei Signaturen (8.11);
-   Widerrufe mit `until`, Speicherfristen und pseudonyme Logs (14.3).
+   Widerrufe mit `until`, Speicherfristen und pseudonyme Logs (13.3).
    Dazu die ersten Befehle von `alligator`: Root anlegen, Tokens ausstellen,
    einschränken und widerrufen (11.2, 11.3).
    Danach **Phase 3b**: Admin-API (11.1) samt lokalem Transport in allen drei
    Implementierungen, Schemas in `$describe` (7.2), Befehle `alligator node …`;
-   Auskunft und Löschung (14.4), `alligator privacy …` (14.5).
+   Auskunft und Löschung (13.4), `alligator privacy …` (13.5).
 4. **Adressen**: Peer-ID-Textform, Multiaddr, Adress-Records (mit `static-ek`), Tickets,
    `$lookup`, mDNS mit verdeckter ID, verschlüsselte pkarr-Einträge;
-   Verbindungsmanager (13.1) und Lastverteilung (13.5).
+   Verbindungsmanager (12.1) und Lastverteilung (12.5).
    Davor der **gemeinsame Befehl `alligator`** (✅ 0.52, in Rust ✅ 0.53):
    `alligator run [node.json]` startet einen Knoten in Rust, Node.js oder Go (`--engine`),
    `alligator root|token|ticket|node …` verwaltet ihn;
@@ -4795,7 +4791,7 @@ Die Admin-API (11.1) hat dafür drei Methoden:
    offenen Aufrufen), erst dann Verbindungsmanager und Lastverteilung (✅ 0.63–0.67).
    Danach **Phase 4b, NAT** (PLANUNG 67; 4b.1 ✅ 0.71, 4b.2 ✅ 0.72, 4b.3 ✅ 0.73, 4b.4 ✅ 0.74, 4b.5 ✅ 0.75, 4b.6 ✅ 0.76 mit
    Port-Mapping und Testumgebung in Docker, 4b.6b ✅ 0.77 Hole Punching in TS, 4b.6d ✅ 0.78 Hole Punching und NAT-Hilfe einzeln schaltbar, 4b.6c ✅ 0.79 IPv6 hinter Router-Firewall, ohne automatische Freigabe, 4b.7 ✅ 0.80 Messung, Phase 4b abgenommen): Port-Mapping, `node.nat.observed`, `node.nat.dialback`, Relay,
-   Hole Punching (13.2–13.4). Getestet mit Linux-Network-Namespaces und NAT
+   Hole Punching (12.2–12.4). Getestet mit Linux-Network-Namespaces und NAT
    (endpunktunabhängig und symmetrisch).
    Danach **Phase 4c, Einladungen** (PLANUNG 68; 4c.1 ✅ 0.81 Format, 4c.2 ✅ 0.82 Bereich der Roots, 4c.3 ✅ 0.83 Einladungen beim Einladenden, 4c.4 ✅ 0.84 Einlösen, 4c.5 ✅ 0.85 Bestätigung und Gegeneinladung, 4c.6 ✅ 0.86 Erneuern, 4c.6b ✅ 0.94 Eigene Geräte, 4c.9 ✅ 0.116 Messung, Phase 4c abgenommen, 4c.10 ✅ 0.125 Gäste am Relay): Einladungs-QR mit Ticket ohne `static-ek` und
    Einmal-Code, Einlösen über die Verbindung (`$invite`), Token vom
@@ -4806,7 +4802,7 @@ Die Admin-API (11.1) hat dafür drei Methoden:
    4d.3 ✅ 0.126 UDP-Dienst; 4d.4 ✅ 0.128 Suche, Veröffentlichen, Startkontakte; 4d.5 ✅ 0.129
    Schutz mit Tokens und getrennte Pfade; 4d.6 ✅ 0.134 Abnahme in Docker; 4d.7 ✅ 0.136
    Abnahme in Kubernetes; 4d.8 ✅ 0.142 Mainline-DHT als Client, standardmäßig aus).
-   Unabhängig davon **Phase 4f, Verbindungsmanager** (13.1, PLANUNG „Phase 4f“; 4f.1 ✅ `$goaway` und
+   Unabhängig davon **Phase 4f, Verbindungsmanager** (12.1, PLANUNG „Phase 4f“; 4f.1 ✅ `$goaway` und
    `421`, 4f.2 ✅ Pool im Knoten, 4f.3 ✅ 0.100 Adressen finden, 4f.4 ✅ 0.101 Wartezeit und
    Grenzen, 4f.5 ✅ 0.102 Dauerhafte Peers, 4f.6 ✅ 0.108 Direkt statt Relay, 4f.7 ✅ 0.109
    Netzwechsel, 4f.8 ✅ 0.120 Abnahme in Docker, 4f.9 ✅ 0.111 Übernahme in diese Spezifikation).
@@ -4862,7 +4858,7 @@ Verwendet (mit „später“: nur vorgesehen):
 | WebSocket (3.1, seit 0.87) | **eigene Teilmenge** über `net/http` (`Hijack`), `crypto/sha1`, `encoding/base64` | **eigene Teilmenge** auf `tokio`; `sha1` 0.11 (RustCrypto, Familie von `sha2`), Base64 eigen | **eigene Teilmenge** über `node:http`/`node:net`, `node:crypto`; im Browser das eingebaute `WebSocket` |
 | TLS für `/tls/ws` (3.1, seit 0.87) | `crypto/tls`, Zertifikatsspeicher des Systems über `crypto/x509` | `rustls` 0.23 (ohne Standard-Features, `ring`, `std`, `tls12`) mit `tokio-rustls` 0.26, `rustls-platform-verifier` 0.7, `rustls-pki-types` 1 (seit 0.91, PLANUNG WS.7); `ring` kommt über `rustls`. `rustls` markiert den Anbieter `ring` seit 0.23.48 als veraltet, weil er im TLS keinen Post-Quanten-Schlüsseltausch hat; der Noise-Handshake darin hat ihn im Profil `pq` | `node:tls`; im Browser der Browser |
 | Root-Datei, QR-Code, Passphrase (Befehl `alligator`) | – | `argon2`, `chacha20poly1305`; QR-Code eigene Umsetzung (`qr.rs`); verdeckte Eingabe über die Konsole des Systems, ohne weitere Kiste | – |
-| Desktop-Oberfläche (`alligator ui`, Phase 5) | – | Tauri 2 (2.13, Feature `tray-icon` für das Symbol im Infobereich; `@tauri-apps/api`, `@tauri-apps/cli`; `tauri-plugin-dialog` 2.9 für die Auswahl von Ordnern und Dateien, nur aus dem Rust-Teil aufgerufen); Installer mit NSIS 3.13 über den Tauri-Bundler (lädt NSIS beim ersten Bauen); Updates, Autostart und Job-Objekt eigene Umsetzung ohne weitere Kisten | React mit Funktionskomponenten und Hooks, Vite als Build-Schritt nur für die Oberfläche |
+| Desktop-Oberfläche (`alligator ui`, Phase 5) | – | Tauri 2.13 (Feature `tray-icon` für das Symbol im Infobereich; `@tauri-apps/api`, `@tauri-apps/cli`; `tauri-plugin-dialog` 2.9 für die Auswahl von Ordnern und Dateien, nur aus dem Rust-Teil aufgerufen); Installer mit NSIS 3.13 über den Tauri-Bundler (lädt NSIS beim ersten Bauen); Updates, Autostart und Job-Objekt eigene Umsetzung ohne weitere Kisten | React mit Funktionskomponenten und Hooks, Vite als Build-Schritt nur für die Oberfläche |
 | Bedienelemente der Oberfläche | – | – | Fluent UI v9 (`@fluentui/react-components`, `@fluentui/react-icons`) |
 | Editor (Datalog, `node.json`, Argumente) | – | – | Monaco (`monaco-editor` 0.58.0), erst beim Öffnen geladen, nur Editor und JSON; im Installer lokal, ohne Netz. `dompurify` per `overrides` auf 3.5.2 (die mitgelieferte 3.4.17 hat GHSA-qm7q-q8h9-jg8q) |
 
@@ -4928,7 +4924,7 @@ Im Code geprüft (Phase 2, 2026-12-20):
   (Sender bleibt nach 16 Items stehen, `CREDIT 8` nach dem 8. abgeholten Item).
 - `go test -race` braucht cgo und läuft deshalb nicht unter Windows ohne C-Compiler.
   Bis es eine CI unter Linux gibt, ersetzen wiederholte Testläufe den Race-Detektor.
-- Fuzzing (2.7): Go fuzzt abdeckungsgesteuert mit `go test -fuzz`; TS und Rust nutzen
+- Fuzzing (Schritt 2.7): Go fuzzt abdeckungsgesteuert mit `go test -fuzz`; TS und Rust nutzen
   einen kleinen eigenen Mutator mit festem Startwert, ohne zusätzliche Pakete.
   `cargo-fuzz` braucht Rust nightly und libFuzzer und läuft unter Windows nur
   experimentell. Kein Fehler in 7 Zielen (CBOR, Frames, HELLO, Manifest, Peer-ID,
@@ -4946,7 +4942,7 @@ Im Code geprüft (Phase 2, 2026-12-20):
   Codieren und Vergleichen ab, weil die Bibliotheken sie beim Decodieren annehmen.
 - ML-KEM: deterministische Schlüssel aus `d ‖ z` in allen drei Sprachen gleich
   (Go `NewDecapsulationKey768`, Rust `ml-kem` 0.3 `from_seed`, JS `ml_kem768.keygen`).
-- Interop Phase 2 (2.8): `node interop/run.ts` prüft in allen 18 Kombinationen Source
+- Interop Phase 2 (Schritt 2.8): `node interop/run.ts` prüft in allen 18 Kombinationen Source
   und Sink mit 10 000 Items, Duplex, `notify`, Abbruch und 100 abgebrochene Streams
   (kein Handler bleibt hängen), den langsamen Leser (der Sender hält genau beim
   Credit-Fenster an, es wird nichts gepuffert) und 65 gleichzeitige Aufrufe; gegen jeden
@@ -5044,7 +5040,7 @@ Im Code geprüft (Phase 3, Schritt 3.5, 2026-12-20):
   braucht darum ein eigenes Token.
 
 Im Code geprüft (Phase 3, Schritt 3.6, 2026-12-20):
-- Audit-Log (9.3, 11.4, 14.3) in allen drei Sprachen mit denselben Bytes gegen
+- Audit-Log (9.3, 11.4, 13.3) in allen drei Sprachen mit denselben Bytes gegen
   `vectors/audit.json`: Pseudonyme, 23 Adressen (Schreibweise und Kürzung, auch
   führende Nullen, `::1.2.3.4`, Zonen), 5 Einträge und ein Ablauf von 16 Schritten
   (Rate-Limit mit `dropped`, Kürzen nach 7 und Löschen nach 30 Tagen). Go (`netip`) und
@@ -5141,7 +5137,7 @@ Im Code geprüft (Phase 3b, Schritt 3b.5, 2026-12-21):
   lokalen Verbindungen zusammen wie eine Adresse zählten; daher 9.2 und 11.1 in 0.35.
 
 Im Code geprüft (Phase 3b, Schritt 3b.6, 2026-12-21):
-- `admin.privacy.export` und `.delete` (14.4) in allen drei Sprachen: Peer mit zwei
+- `admin.privacy.export` und `.delete` (13.4) in allen drei Sprachen: Peer mit zwei
   Tokens und einem verbotenen Aufruf, Auskunft, ein Token widerrufen, Löschung (2
   Tokens, 1 Widerruf bleibt), danach 403 auf derselben Verbindung; Löschen wiederholbar.
   Revocation-IDs direkt aus dem Protobuf, gleich denen der Biscuit-Bibliotheken.
@@ -5187,11 +5183,11 @@ Test mehr für 8.10 und in Go und Rust je eine Prüfung mehr für `node.nat.sync
 - Port-Mapping: B in Rust, Go und TS mit `"portMapping": true` hinter NAT2 bekommt die
   Weiterleitung von `miniupnpd`, A wählt B direkt über die öffentliche Adresse an, beim
   Beenden ist die Weiterleitung wieder weg.
-- Gefunden und behoben: B verwarf `node.nat.sync` (Authorizer bei `NOTIFY`, 13.4); B kannte
-  hinter NAT seine öffentliche IP nicht (13.4, D5); Go lauschte auf `0.0.0.0` über beide
-  Protokolle und verlor die IPv4-Kandidaten (13.4); ein Knoten im geschlossenen Modus
+- Gefunden und behoben: B verwarf `node.nat.sync` (Authorizer bei `NOTIFY`, 12.4); B kannte
+  hinter NAT seine öffentliche IP nicht (12.4, D5); Go lauschte auf `0.0.0.0` über beide
+  Protokolle und verlor die IPv4-Kandidaten (12.4); ein Knoten im geschlossenen Modus
   trennte nach 10 s seine eigene Verbindung zum Relay (8.10); `alligator run` löschte bei
-  Strg+C die Weiterleitung nicht (13.2).
+  Strg+C die Weiterleitung nicht (12.2).
 
 Im Code geprüft (Phase 4b, Schritt 4b.6b, 0.77, 2026-12-21), in TS 3 Tests mehr und in der
 Docker-Umgebung aus 4b.6 (11 Szenarien grün):
@@ -5210,7 +5206,7 @@ Docker-Umgebung aus 4b.6 (11 Szenarien grün):
   nutzbar.
 - Gefunden und behoben: Eine späte Verbindung von B an As Port zum Lauschen hing nach dem
   Gewinn bis zur Handshake-Frist; A schließt solche Verbindungen jetzt bis zur Frist
-  (13.4).
+  (12.4).
 
 Im Code geprüft (Phase 4b, Schritt 4b.6d, 0.78, 2026-12-21), in TS, Go und Rust je ein
 Test mehr und 68 Konfig-Vektoren (4 neue):
@@ -5301,7 +5297,7 @@ A und B halten ihre Reservierung bei R schon; Profil `classic`; je Szenario ein 
 - Die Werte schwanken zwischen Läufen um einige Dutzend ms: Ein Probelauf vor dem Go-Fix
   ergab 23 bis 74 ms bis zum Relay und Bytes innerhalb von etwa 10 % dieser Tabelle.
 
-Im Code geprüft (Phase 4c, Schritt 4c.10, 0.125, 2026-12-23), Gäste am Relay (13.3) in derselben
+Im Code geprüft (Phase 4c, Schritt 4c.10, 0.125, 2026-12-23), Gäste am Relay (12.3) in derselben
 Umgebung (`node interop/docker-nat.ts invite`, jetzt 69 Szenarien, PLANUNG „Erledigt 4c.10“), in
 beiden Profilen. Das Relay läuft dabei in Go, Rust und TS:
 
@@ -6008,7 +6004,7 @@ Im Code geprüft (Konfiguration, Audit, Widerrufe, Schemas, 2026-12-21):
   (`vectors/config.json`, 34 Fälle).
 - Audit-Log: Ein Timer (stündlich, hält den Prozess nicht am Leben) räumt auf, wenn das
   letzte Aufräumen 24 h her ist; Tagesdateien mit kaputtem Rest werden gekürzt, ganz
-  unlesbare gelöscht (14.3, 11.4). Getestet mit Mock-Timern (JS) und kaputten Dateien
+  unlesbare gelöscht (13.3, 11.4). Getestet mit Mock-Timern (JS) und kaputten Dateien
   in allen drei Sprachen.
 - Widerrufe: lückenlose `seq` pro Root, abgefragt ab dort; Vektoren
   `revocation.json` mit Schritten `gapless`. Nach `until` gelöschte Einträge verschwinden
@@ -6306,7 +6302,7 @@ Noch offen:
 - pkarr: ein eigener Relay als Dienst (bisher nur der Test-Relay im Speicher); in Rust
   `https://` erst mit TLS (Phase 5).
 - Auskunft, Löschung und Widerrufe über alle Knoten eines Netzes (`alligator
-  privacy …`, 14.4; Widerrufe an Knoten ohne Verbindung untereinander) fehlen noch;
+  privacy …`, 13.4; Widerrufe an Knoten ohne Verbindung untereinander) fehlen noch;
   bisher ein Knoten zur Zeit.
 - Lokaler Transport unter Unix: Go nur mit `GOOS=linux go vet` geprüft, Rust nur
   geschrieben (kein Linux-Ziel installiert); gelaufen ist nur die Named Pipe. In CI unter
@@ -6456,7 +6452,7 @@ manifest-hash  = hash16
 
 features = uint                           ; Bits 0–1: Metadaten-Stufe 0–2 (3 ungültig); Bit 2, nur
                                           ; in HELLO_I: stellt nur eine Frage (5.2); Bit 3:
-                                          ; Relay mit Gästen (13.3); sonst 0
+                                          ; Relay mit Gästen (12.3); sonst 0
 pad      = bstr
 
 hello-i = hello-i-classic / hello-i-pq
@@ -6531,18 +6527,18 @@ invite-renew-args   = [? token-ref]                           ; node.invite.rene
 invite-renew-result = [root-id, token-result, ? devices: [+ peer-id]]   ; devices seit 0.94
 device-args   = [peer-id]          ; node.devices.revoke (75) → uint, .lost (76) und node.invite.gone (77) → null, seit 0.94
 
-; Audit-Log (9.3, 14.3); Dateien in audit/ als CBOR-Folge (11.4)
+; Audit-Log (9.3, 13.3); Dateien in audit/ als CBOR-Folge (11.4)
 audit-entry = [time-ms: uint, kind: "forbidden" / "token" / "conn" / "rejected" / "invite" / "dropped" / "open" / "call",
                peer: bstr .size 16 / null, ip: tstr / null, detail: tstr]
 
 ; Admin-API, lesender Teil (11.1)
 admin-status = {"version": tstr, "profile": "pq" / "classic", "metadata-level": 0..2,
                 "peer-id": bstr, "uptime-s": uint, "connections": uint,
-                ? "reach": "public" / "private" / "unknown",   ; 13.2, seit 0.72
+                ? "reach": "public" / "private" / "unknown",   ; 12.2, seit 0.72
                 ? "addresses": [* tstr],       ; Adressen des eigenen Records in Textform
-                ? "relays": [* {"address": tstr, "reserved": bool}],  ; 13.3, nur mit "use", seit 0.74
+                ? "relays": [* {"address": tstr, "reserved": bool}],  ; 12.3, nur mit "use", seit 0.74
                 ? "groups": [* tstr],          ; Gruppen der eigenen Tokens (11.1), seit 0.95
-                ? "keep": [* {"peer": tstr, "state": peer-state, ? "retryInS": uint}],  ; 13.1, nur mit connect.keep, seit 0.102
+                ? "keep": [* {"peer": tstr, "state": peer-state, ? "retryInS": uint}],  ; 12.1, nur mit connect.keep, seit 0.102
                                                ; retryInS nur im Zustand "backoff"
                 ? "dht": {"mode": "server" / "client", "state": "starting" / "ready" / "alone",
                           "contacts": uint, "verified": uint / null, "stored": uint,
@@ -6553,10 +6549,10 @@ admin-status = {"version": tstr, "profile": "pq" / "classic", "metadata-level": 
 mainline-status = {"state": "starting" / "ready" / "alone", "contacts": uint,
                 "published": uint, "weak-key": bool,   ; weak-key: appKey hat weniger als 20 Zeichen
                 "too-large": bool}     ; die eigenen Adressen passen in keinen Eintrag
-peer-state   = "idle" / "connecting" / "direct" / "relayed" / "punching" / "backoff" / "closing"   ; 13.1
+peer-state   = "idle" / "connecting" / "direct" / "relayed" / "punching" / "backoff" / "closing"   ; 12.1
 peer-info    = {"peer-id": bstr, "address": tstr, "since": uint, "direction": "in" / "out",
                 "open-calls": uint, ? "end": uint,     ; Zeiten in ms; "end" nur mit live
-                "via": "direct" / "relay", "keep": bool}  ; 13.1, seit 0.102 hier; keep: dauerhafter Peer
+                "via": "direct" / "relay", "keep": bool}  ; 12.1, seit 0.102 hier; keep: dauerhafter Peer
 
 ; Admin-API, schreibender Teil (11.1)
 group       = [name: tstr, methods: [* tstr], prefixes: [* tstr]]
@@ -6578,7 +6574,7 @@ node-config = {"profile": "pq" / "classic", "mode": "closed" / "open", "listen":
                        "bootstrap": [0*16 tstr], "scope": "public" / "lan", "verify": bool,
                        "paths": 1..4, "perSubnet": 0..20},   ; seit 0.121
                "mainline": {"on": bool, "bootstrap": [0*8 tstr], "port": port / null},   ; 2.5, seit 0.142
-               "log": {"keepDays": 1..730, "ipDays": 0..730, "access": bool},   ; 9.3, 14.3, seit 0.147
+               "log": {"keepDays": 1..730, "ipDays": 0..730, "access": bool},   ; 9.3, 13.3, seit 0.147
                "nat": {"observe": bool, "dialback": bool, "punch": bool},
                "portMapping": bool, "relay": {"serve": bool, "guests": bool, "use": [0*4 tstr]},
                                                           ; diese drei hier seit 0.111, guests seit 0.125
@@ -6612,9 +6608,9 @@ invites-lost-result = {"revoked": uint, "waiting": uint}
 invite-pending = {"id": tstr, "peer": peer-id, "label": tstr / null, "groups": [* tstr],
                   "since": uint, ? "end": uint}   ; seit 0.85; ms; "end" nur mit live
 
-; Auskunft und Löschung (14.4)
+; Auskunft und Löschung (13.4)
 privacy-export = {"peer-id": bstr, "tokens": [* token-bundle], "log": [* audit-entry],
-                  "log-total": uint,     ; seit 0.147; "log" nennt davon die jüngsten, die passen (14.4)
+                  "log-total": uint,     ; seit 0.147; "log" nennt davon die jüngsten, die passen (13.4)
                   "connections": [* peer-info], "keys": [* bstr],
                   "invites": [* {"id": tstr, "label": tstr / null, "time": uint,
                                  "until": uint}],     ; "invites" seit 0.84
@@ -6655,7 +6651,7 @@ requirement = {? "cpu" => {? "cores" => uint, ? "score" => uint, ? "free" => 0..
                ? "ram" => uint,
                ? "gpu" => {? "vram" => uint, ? "score" => uint, ? "api" => [* tstr], ? "free" => 0..100},
                ? "net" => {? "up" => uint, ? "down" => uint},
-               ? "groups" => [+ tstr] / [+ [+ tstr]]}       ; 13.5, seit 0.95
+               ? "groups" => [+ tstr] / [+ [+ tstr]]}       ; 12.5, seit 0.95
 resource   = "cpu" / "gpu" / "ram" / "net"
 schema = {"t" => "str" / "bytes" / "int" / "uint" / "float" / "bool" / "null" / "any"
                / "array" / "map" / "struct" / "tuple" / "enum" / "peer-id",
@@ -6668,8 +6664,8 @@ token-text = tstr                         ; "alt1" ‖ base32(cbor token-result)
 root-file = {"v" => 1, "kdf" => ["argon2id", bstr .size 16, uint, uint, uint],
               "nonce" => bstr .size 24, "ct" => bstr}
 
-; Verbindungen (Abschnitt 13)
-hold-args      = []                                 ; node.conn.hold (13.1), keine Items, Ergebnis null
+; Verbindungen (Abschnitt 12)
+hold-args      = []                                 ; node.conn.hold (12.1), keine Items, Ergebnis null
 relay-request  = [conn-id: uint, from: peer-id]      ; Item von relay.reserve
 punch-args     = [[* multiaddr]]                    ; nat.punch, Ergebnis gleich aufgebaut
 load           = {"cpu" => 0..100, "ram" => uint, "net" => uint, "open" => uint, "max" => uint,

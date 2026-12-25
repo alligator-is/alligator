@@ -73,7 +73,7 @@ pub struct AdminState {
     pub started: i64,
     pub audit: Option<Arc<Mutex<AuditLog>>>,
     pub conns: Mutex<AdminConns>,
-    /// Reachability (13.2, PLANUNG E5): state and the addresses of the own record.
+    /// Reachability (12.2, PLANUNG E5): state and the addresses of the own record.
     pub reach: Mutex<(&'static str, Vec<Vec<u8>>)>,
     /// The bound TCP addresses without 0.0.0.0 and ::, for invitations (PLANUNG BA8).
     pub listen: Mutex<Vec<Vec<u8>>>,

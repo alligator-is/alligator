@@ -272,7 +272,7 @@ func TestNetChangePunchesAgain(t *testing.T) {
 	relayText := "/ip4/127.0.0.1/tcp/" + strconv.Itoa(portOfNode(r)) + "/alg-relay/" + r.Peer
 	relayAddr := mustMA(t, relayText)
 	b := findNode(t, 41, map[string]any{"relay": map[string]any{"use": []string{relayText}}}, `right("echo"); right("node.relay.reserve"); right("node.relay.accept");`, RunOptions{})
-	// a node with A's peer ID uses up B's node.nat.punch for A (3 per minute, 13.4) ...
+	// a node with A's peer ID uses up B's node.nat.punch for A (3 per minute, 12.4) ...
 	c := findNode(t, 42, map[string]any{"connect": map[string]any{"punch": false}}, `right("echo"); right("node.relay.connect");`, RunOptions{})
 	viaRelay := dialOverRelay(t, c, b, relayAddr)
 	for range 3 {

@@ -1,4 +1,4 @@
-//! The daily files of the audit log (SPEC 9.3, 11.4, 14.3, PLANUNG LF5, LF6): `<dir>/YYYY-MM-DD`
+//! The daily files of the audit log (SPEC 9.3, 11.4, 13.3, PLANUNG LF5, LF6): `<dir>/YYYY-MM-DD`
 //! (UTC) with the entries as a CBOR sequence. A day takes a limited number of bytes. Reading and
 //! cleaning up go file by file, and a day whose IP addresses are all truncated is not read again:
 //! `<dir>/truncated` names the last one. `audit.rs` keeps the log. Same in js/src/audit-days.ts
@@ -30,7 +30,7 @@ pub(crate) struct AuditDays {
     truncated: String,
 }
 
-/// The retention periods in ms (14.3).
+/// The retention periods in ms (13.3).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct AuditPeriods {
     /// how long an entry stays
@@ -223,7 +223,7 @@ fn kept(mut e: AuditEntry, now: i64, p: AuditPeriods) -> Option<AuditEntry> {
     Some(e)
 }
 
-/// Enforces the retention periods (14.3), file by file. A day that is too old as a whole is
+/// Enforces the retention periods (13.3), file by file. A day that is too old as a whole is
 /// deleted without reading it. Only these days are read: today and yesterday (a broken end is cut
 /// off), those with IP addresses to truncate, and the one whose first entries are too old.
 pub(crate) fn prune_days(d: &mut AuditDays, now: i64, p: AuditPeriods) {

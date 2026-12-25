@@ -58,7 +58,7 @@ pub const KEY_FETCHES_PER_IP: usize = 10;
 pub const KEY_FETCH_WINDOW: Duration = Duration::from_secs(60);
 /// Window of `handshake_rate` (9.2).
 const HANDSHAKE_RATE_WINDOW: Duration = Duration::from_secs(1);
-/// How often counters per IP that limit nothing any more are removed (14.3, PLANUNG PV19).
+/// How often counters per IP that limit nothing any more are removed (13.3, PLANUNG PV19).
 pub const COUNTER_SWEEP: Duration = Duration::from_secs(60);
 
 /// Applies [`Limits`] to incoming connections; shared by all connections of a listener.
@@ -91,7 +91,7 @@ pub fn create_gate(limits: Limits) -> Gate {
     }
 }
 
-/// Removes the counters per IP that limit nothing any more, because their window is over (14.3):
+/// Removes the counters per IP that limit nothing any more, because their window is over (13.3):
 /// handshakes per second and fetches of the static key. Whoever is limited now stays limited.
 pub fn sweep_gate(g: &Gate, now: Instant) {
     sweep_state(&mut g.state.lock().unwrap(), now);
@@ -105,7 +105,7 @@ fn sweep_state(st: &mut GateState, now: Instant) {
 }
 
 /// Calls `sweep` again and again after `every`, normally [`COUNTER_SWEEP`], so that no counter
-/// keeps an IP address until the restart (14.3). Ends when the future is dropped.
+/// keeps an IP address until the restart (13.3). Ends when the future is dropped.
 pub(crate) async fn counter_sweep(every: Duration, sweep: impl Fn()) {
     loop {
         tokio::time::sleep(every).await;
@@ -309,7 +309,7 @@ pub async fn serve_listener(ln: TcpListener, service: Arc<Service>, cfg: NodeCon
 }
 
 /// Like `serve_listener` with a prepared node; a connection that a running hole punch
-/// waits for goes to it (13.4, P6).
+/// waits for goes to it (12.4, P6).
 pub async fn serve_listener_shared(ln: TcpListener, node: NodeShared) {
     let port = ln.local_addr().map(|a| a.port()).unwrap_or(0);
     with_sweep(&node.gate, COUNTER_SWEEP, async {
@@ -367,7 +367,7 @@ pub fn invite_key(addr: Option<SocketAddr>) -> Option<String> {
     })
 }
 
-/// A connection over a relay (13.3): no IP; the brake of `$invite` counts per relay peer
+/// A connection over a relay (12.3): no IP; the brake of `$invite` counts per relay peer
 /// (EL11).
 pub fn serve_conn_relayed(node: &NodeShared, stream: BoxStream, relay: Option<&PeerId>) {
     let key = relay.map_or(String::new(), |p| {

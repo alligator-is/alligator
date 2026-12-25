@@ -14,7 +14,7 @@ import (
 )
 
 // Multiaddr (SPEC 2): binary a sequence of (varint code, value); as text /name/value/…
-// Only the subset from Phase 4, the relay address (SPEC 13.3), WebSocket (SPEC 3.1) and the start
+// Only the subset from Phase 4, the relay address (SPEC 12.3), WebSocket (SPEC 3.1) and the start
 // contacts of the own DHT are supported.
 
 // Protocol codes (multicodec table; alg-relay and alg-dht from the range for private use).
@@ -33,7 +33,7 @@ const (
 	// MaUnix is unix: the path of the local transport, a Unix socket or a named pipe; only as the
 	// last part.
 	MaUnix = 0x0190
-	// MaAlgRelay is alg-relay: the peer ID of a relay reached at the address before it (SPEC 13.3).
+	// MaAlgRelay is alg-relay: the peer ID of a relay reached at the address before it (SPEC 12.3).
 	MaAlgRelay = 0x300003
 	// MaTLS is tls, without a value; only directly before ws.
 	MaTLS = 0x01c0
@@ -524,7 +524,7 @@ func WebSocketTarget(b []byte) (WSTarget, error) {
 // HappyEyeballsDelay is the offset between two connection attempts (SPEC 2).
 const HappyEyeballsDelay = 250 * time.Millisecond
 
-// RelayBase splits a relay address (13.3) into the address of the relay and its peer ID;
+// RelayBase splits a relay address (12.3) into the address of the relay and its peer ID;
 // ok is false for any other multiaddr or a relay that is not reached over tcp or WebSocket.
 func RelayBase(b []byte) (base []byte, relay PeerID, ok bool) {
 	cs, err := MultiaddrComponents(b)
@@ -559,7 +559,7 @@ func componentBytes(c MaComponent) []byte {
 type DialOptions struct {
 	// Delay between two attempts (Happy Eyeballs); 0 means HappyEyeballsDelay.
 	Delay time.Duration
-	// Tokens presented to a relay (node.relay.connect, 13.3); without them the token refs
+	// Tokens presented to a relay (node.relay.connect, 12.3); without them the token refs
 	// of the HELLO.
 	Tokens []TokenBundle
 	// TokensFor, if set, gives the tokens for the relay by its peer ID and replaces Tokens:

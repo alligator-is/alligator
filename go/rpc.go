@@ -27,8 +27,8 @@ const (
 	// CodeInternal: the handler failed; received codes that must not be sent count as this.
 	CodeInternal       = 500
 	CodeConnectionLost = 502 // local only, never sent
-	// CodeUnreachable: the target cannot be reached, e.g. no reservation at a relay (SPEC 13.3) or
-	// no provider for a balanced call (SPEC 13.5).
+	// CodeUnreachable: the target cannot be reached, e.g. no reservation at a relay (SPEC 12.3) or
+	// no provider for a balanced call (SPEC 12.5).
 	CodeUnreachable = 503
 	CodeTimeout     = 504 // handler too long or blocked sending too long (SPEC 4, 6.4)
 	// FirstAppErrorCode is the first code free for applications; 400–599 are reserved (SPEC 6.4).
@@ -137,7 +137,7 @@ type callEntry struct {
 	// quiet: holds the connection open without being a sign of life, no $ping for it
 	// (node.conn.hold, PLANUNG VM10)
 	quiet bool
-	// load: callee, a call of the application, counted as open in node.load.* (13.5, PLANUNG BA7)
+	// load: callee, a call of the application, counted as open in node.load.* (12.5, PLANUNG BA7)
 	load bool
 }
 

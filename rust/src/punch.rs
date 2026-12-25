@@ -1,4 +1,4 @@
-//! Hole punching (SPEC 13.4, PLANUNG 67 step 4b.5, P1–P9): two nodes connected over a relay
+//! Hole punching (SPEC 12.4, PLANUNG 67 step 4b.5, P1–P9): two nodes connected over a relay
 //! try a direct connection. A calls `node.nat.punch` at B (both learn each other's
 //! candidates, A measures the RTT), then sends `node.nat.sync`; B dials at once, A after
 //! RTT/2. Both dial from the port they listen on (TCP simultaneous open). A is the Noise
@@ -25,7 +25,7 @@ use tokio::sync::mpsc;
 
 /// Default IDs (SPEC 7.1).
 pub const NAT_PUNCH_ID: u64 = 61;
-/// Default ID of `node.nat.sync` (13.4): NOTIFY that starts the simultaneous dialing.
+/// Default ID of `node.nat.sync` (12.4): NOTIFY that starts the simultaneous dialing.
 pub const NAT_SYNC_ID: u64 = 62;
 /// At most this many candidates per side (P3).
 pub const PUNCH_MAX_ADDRS: usize = 8;
@@ -47,7 +47,7 @@ const MINUTE: Duration = Duration::from_secs(60);
 pub struct PunchCtx {
     /// bound TCP addresses the node listens on
     pub listen: Mutex<Vec<SocketAddr>>,
-    /// public IPs others saw (13.2), e.g. from the relay
+    /// public IPs others saw (12.2), e.g. from the relay
     pub observed: Mutex<Vec<IpAddr>>,
     /// weak: the node's methods hold this, and the parts hold them
     pub node: OnceLock<Weak<NodeParts>>,
@@ -78,7 +78,7 @@ struct PunchState {
     running: usize,
 }
 
-/// Removes what limits nothing any more (14.3): calls of `node.nat.punch` over a minute old and
+/// Removes what limits nothing any more (13.3): calls of `node.nat.punch` over a minute old and
 /// the candidates of the other side for which `node.nat.sync` comes too late (P4).
 pub(crate) fn sweep_punch(ctx: &PunchCtx, now: Instant) {
     drop_punch(&mut ctx.state.lock().unwrap(), now);
@@ -352,11 +352,11 @@ async fn sync(ctx: Arc<PunchCtx>, call: Call) -> Result<Value, CallError> {
 fn describe(name: &str) -> Value {
     crate::schema::json_value(&match name {
         "node.nat.punch" => serde_json::json!({
-            "desc": "exchanges candidates for a direct connection; only over a relay (13.4)",
+            "desc": "exchanges candidates for a direct connection; only over a relay (12.4)",
             "args": {"t": "tuple", "elems": [{"t": "array", "items": {"t": "bytes", "max": 64}, "max": PUNCH_MAX_ADDRS}]},
             "result": {"t": "array", "items": {"t": "bytes"}}, "timeoutS": 10}),
         _ => serde_json::json!({
-            "desc": "both sides dial now (13.4)",
+            "desc": "both sides dial now (12.4)",
             "args": {"t": "tuple", "elems": []}}),
     })
 }
@@ -380,7 +380,7 @@ pub fn punch_methods(ctx: Arc<PunchCtx>) -> Vec<ServiceMethod> {
     ]
 }
 
-/// Asks up to 3 peers connected over TCP how they see this node (13.2) and keeps the
+/// Asks up to 3 peers connected over TCP how they see this node (12.2) and keeps the
 /// public IPs.
 pub async fn refresh_observed(ctx: &PunchCtx, conns: &[RpcConn]) {
     let mut ips = Vec::new();
@@ -510,7 +510,7 @@ pub async fn hole_punch(ctx: &PunchCtx, relayed: &RpcConn) -> Result<RpcConn, Pu
         if let Some(sc) = won {
             // later winners are closed when their task's sender is gone
             let conn = crate::run::adopt(&node, sc);
-            // calls still running over the relay finish first (5.2, 13.4)
+            // calls still running over the relay finish first (5.2, 12.4)
             goaway_rpc(relayed, GOAWAY_DIRECT, DEFAULT_DRAIN_GRACE, None);
             return Ok(conn);
         }
@@ -568,7 +568,7 @@ async fn initiate(
     r.unwrap_or(Err(TransportError::Handshake))
 }
 
-/// Whether a method name belongs to the hole punching (13.4); the same names as
+/// Whether a method name belongs to the hole punching (12.4); the same names as
 /// `is_nat_method`.
 pub fn is_punch_method(name: &str) -> bool {
     is_nat_method(name)

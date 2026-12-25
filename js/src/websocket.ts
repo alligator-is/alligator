@@ -434,7 +434,7 @@ export function serveWs(service: Service, cfg: NodeConfig, o: WsServeOptions = {
 			if (!a) return clearTimeout(timer);
 			clearTimeout(timer);
 			socket.write(`HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: ${wsAcceptKey(r)}\r\n\r\n`);
-			// behind a proxy the port of the client is unknown (13.2: node.nat.observed null)
+			// behind a proxy the port of the client is unknown (12.2: node.nat.observed null)
 			const address: MessageAddress = fwd ? { remoteAddress: fwd, remoteFamily: isIPv4(fwd) ? "IPv4" : "IPv6" } : { remoteAddress: socket.remoteAddress, remotePort: socket.remotePort, remoteFamily: socket.remoteFamily };
 			const ms = messageSocket((ev) => wsLink(socket, true, ev, h.rest, o.timers), address);
 			socket.resume();

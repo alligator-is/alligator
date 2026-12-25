@@ -231,7 +231,7 @@ test("on disk: daily files, truncation, deletion, log-key", (t) => {
 	assert.ok(!readdirSync(dir).includes("2027-04-02"));
 });
 
-test("retention without new entries: timer cleans up after 24 h (14.3)", (t) => {
+test("retention without new entries: timer cleans up after 24 h (13.3)", (t) => {
 	const dir = mkdtempSync(join(tmpdir(), "alligator-audit-timer-"));
 	t.after(() => rmSync(dir, { recursive: true, force: true }));
 	let now = Date.parse("2027-01-01T00:00:00Z");

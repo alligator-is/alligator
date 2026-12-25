@@ -58,7 +58,7 @@ pub const DHT_TIMEOUT: Duration = Duration::from_secs(2);
 /// How often a server drops expired entries.
 pub const DHT_SWEEP: Duration = Duration::from_secs(60);
 /// A server that becomes client keeps the entries for others this long. After a network change
-/// its reachability is unknown for a short time (13.2); back in time, it still has them.
+/// its reachability is unknown for a short time (12.2); back in time, it still has them.
 pub const DHT_KEEP_STORE_MS: u64 = 600_000;
 /// A request from an address the node itself has asked within this time says nothing about its
 /// firewall.
@@ -693,7 +693,7 @@ pub(crate) async fn dht_ask_valid(
 }
 
 /// Removes the contact with this peer ID from the table, and what `"verify"` keeps about it
-/// (14.4); true if there was any of it. Inside a tokio runtime.
+/// (13.4); true if there was any of it. Inside a tokio runtime.
 pub fn dht_forget(s: &Arc<DhtService>, peer_id: &PeerId) -> bool {
     let id = dht_node_id(&s.options.k_net, peer_id);
     let (known, next) = {
@@ -896,7 +896,7 @@ mod tests {
     use crate::dht_guard::counted_ips;
     use std::sync::atomic::{AtomicU64, Ordering};
 
-    // PV24: the service removes counters per IP whose window is over (14.3).
+    // PV24: the service removes counters per IP whose window is over (13.3).
     #[tokio::test]
     async fn the_service_sweeps_its_guard() {
         let time = Arc::new(AtomicU64::new(100_000));

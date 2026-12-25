@@ -61,7 +61,7 @@ type AdminState struct {
 	weakKey  bool          // appKey is short enough to guess (IsWeakAppKey), in admin.status next to the DHT (PLANUNG AK8)
 	mainline *nodeMainline // the Mainline DHT, only with "mainline" on (DH24); see adminMainline
 	manager  *manager      // the connection manager of a running node, for admin.privacy.*; see adminManager
-	reach    string        // reachability (13.2, E5); "" = unknown
+	reach    string        // reachability (12.2, E5); "" = unknown
 	addrs    [][]byte      // addresses of the own record
 	listen   [][]byte      // bound TCP addresses without 0.0.0.0 and ::, for invitations (BA8)
 	relays   []relayEntry  // relays from "relay": {"use"} (PLANUNG U8)
@@ -71,7 +71,7 @@ type AdminState struct {
 }
 
 // OpenIncoming sums the open incoming calls of the application over all connections in
-// admin.peers (for node.load.*, 13.5, PLANUNG BA7).
+// admin.peers (for node.load.*, 12.5, PLANUNG BA7).
 func (s *AdminState) OpenIncoming() uint64 {
 	s.mu.Lock()
 	conns := make([]*RPCConn, len(s.conns))
@@ -94,7 +94,7 @@ func NewAdmin(peerID PeerID, profile Profile, level int, audit *AuditLog, now ti
 // AddressText: "ip:port" (IPv6 in brackets), IP in the form from 9.3.
 func AddressText(a net.Addr) string {
 	if a != nil && a.Network() == "relay" {
-		return "relay" // relayed connection (13.3, PLANUNG U5): no IP address
+		return "relay" // relayed connection (12.3, PLANUNG U5): no IP address
 	}
 	if isLocalAddr(a) {
 		return "local" // named pipe or Unix socket: no IP address
