@@ -53,6 +53,8 @@ Punkt ist am Code geprüft: vor der Arbeit daran nachsehen, ob er noch gilt.
 | SA1 bis SA5 | PN1 | Den laufenden Knoten mit dem Aufruf übergeben; `held/` im Betrieb neu lesen; klarer Grund ohne Token; `dev` für mehrere Entwickler; ein Name für mehrere Instanzen. |
 | Schritt 8 | PN1 | Ob `alligator dev <app>` auch Apps starten soll. |
 | MB25 | MB | Tests suchen einen freien Port und geben ihn kurz frei; unter Last nimmt ihn selten ein anderes Programm. |
+| HL21 | – | **Langsamer seit den Prüfungen:** Go schafft über TCP rund 10 % weniger Aufrufe (Linux 14 bis 17 %), eine neue Verbindung dauert in TypeScript gut 2 ms länger. Vier Stände abwechselnd gemessen: TypeScript zwischen SPEC 0.157 und 0.166, Go zum Teil dort, zum Teil mit 0.170. Rust und QUIC sind nicht betroffen. In Arbeit. |
+| QU4zzh | – | Ein Go-Knoten mit QUIC schreibt unter Linux einen Hinweis von `quic-go` zur Größe des Puffers neben das eigene Log. Harmlos; im `interop/` abgeschaltet. In Arbeit. |
 | – | – | **Tests mit engen Zeiten** in TypeScript: Läuft die ganze Suite in mehreren Teilen zugleich, scheitert ab und zu einer, einzeln nie: `mdns` (falsche Antwort zuerst; fünf Antworten je Sekunde), `mainline-run` („not in time: tomorrow“), `websocket` („only after the second period“). |
 
 **Bewusst so gelassen** (Gründe im Archiv)
@@ -655,8 +657,9 @@ QUIC-Adressen mit `400`. Alte und neue Knoten verstehen sich: QUIC-Adressen gehe
 - **Geprüft:** alle 160 Szenarien von `interop/docker-nat.ts` (neu in `interop/nat-punch.ts`: zehn Arten von Routern, Netzwechsel, UPnP, Erreichbarkeit
   über QUIC), die Einladungen hinter NAT, `interop/run.ts`, alle Tests in Go, Rust und TypeScript, die von Go auch mit `-race`. Zwei Szenarien waren im
   ersten Lauf rot und sind es allein nicht mehr: „LAN mit mDNS“ verträgt nichts neben sich, und das neue mit UPnP wartete nicht auf den Test-Router.
-- **Alter Test, der manchmal scheitert** (noch offen): `TestDHTAsksStartContactsAgain` fällt unter Linux mit `-race` in etwa jedem fünften Lauf durch, vor
-  diesem Schritt genauso (45 von 200, danach 35 von 200). Vermutlich kommt eine späte Nachricht von A an, nachdem der Test A vergessen ließ.
+- **Alter Test, der manchmal scheiterte** (behoben 2026-12-26): `TestDHTAsksStartContactsAgain` fiel unter Linux mit `-race` immer wieder durch, vor
+  diesem Schritt genauso (45 von 200, danach 35 von 200): Eine späte Nachricht von A machte A wieder bekannt, nachdem der Test A vergessen ließ. Er
+  vergisst A jetzt, bis es dabei bleibt, in allen drei Sprachen. Danach 100 von 100 grün, vorher am selben Tag 95.
 - **Anders als in QU4i geplant:** Das Bit im HELLO ist Bit 6, denn Bit 4 gehört seit 0.156 `node.key.sync`. Und es wählt nur eine Seite: Würden beide
   wählen, entstünden zwei Verbindungen, und bei QUIC gibt es kein gleichzeitiges Öffnen wie bei TCP. Die andere öffnet nur ihren Router.
 - **QU4zs, Wechsel zwischen öffentlich und privat:** `s2n-quic` lässt eine neue Adresse nur zu, wenn sie dieselbe Reichweite hat wie die alte
@@ -727,6 +730,19 @@ QUIC-Adressen mit `400`. Alte und neue Knoten verstehen sich: QUIC-Adressen gehe
 
   Bei neuen Verbindungen sind es nur etwa 38 je Lauf; das p99 ist dort die langsamste. Beim Stream macht den Unterschied zwischen Go und Rust
   die Steuerung: BBR in Rust, NewReno in Go. Mit den Werten aus QU5 sind diese nicht direkt vergleichbar, denn dort liefen andere Programme daneben.
+- **Noch einmal gemessen mit SPEC 0.174** (2026-12-26, nach den Korrekturen der Prüfungen, sonst wie oben), **TCP / QUIC**:
+
+  | Messung | Go, Windows | Rust, Windows | Go, Linux | Rust, Linux |
+  |---|---|---|---|---|
+  | ein Aufruf nach dem anderen, je Sekunde | 14 981 / 5 766 | 13 319 / 8 242 | 8 625 / 3 963 | 9 894 / 4 815 |
+  | 64 zugleich, je Sekunde | 128 360 / 40 865 | 140 927 / 49 192 | 80 434 / 30 760 | 134 142 / 31 318 |
+  | 64 zugleich von je 4 Peers, je Sekunde | 204 849 / 63 339 | 295 651 / 97 667 | 129 143 / 57 766 | 337 033 / 88 685 |
+  | ein Stream, MB/s | 373 / 98 | 653 / 142 | 505 / 305 | 684 / 446 |
+  | neue Verbindung `pq`, Median in ms | 4,0 / 3,7 | 3,2 / 3,4 | 3,2 / 4,2 | 2,0 / 2,7 |
+  | Speicher je offener Verbindung `pq`, KiB | 118 / 189 | 34 / 74 | 71 / 132 | 50 / 82 |
+
+  Mit Verzögerung und Verlust sind die Werte wie oben. Überlast und hundert Knoten (`interop/load-nodes.ts`) bestehen unter Windows und Linux.
+  Go ist über TCP langsamer geworden, siehe HL21.
 - **QU4zg beantwortet:** Bei 64 Aufrufen zugleich schafft ein Knoten ohne Verzögerung über TCP 2,5- bis 4,2-mal so viele Aufrufe wie über QUIC, bei einem nach
   dem anderen 1,8- bis 2,6-mal. Dazu tragen bei: ein Stream je Aufruf, zweimal
   Verschlüsseln und bei vielen zugleich das fehlende Bündeln. Die Anteile sind nicht getrennt gemessen. Sobald Laufzeit dazukommt, ist davon
