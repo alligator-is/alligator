@@ -345,7 +345,11 @@ func TestDHTAsksStartContactsAgain(t *testing.T) {
 	c := dhtLoop(t, 3, DHTRunOptions{Bootstrap: []string{fmt.Sprintf("/ip4/127.0.0.1/udp/%d", a.Port)}}, clock)
 	dhtUntil(t, "C is ready", func() bool { return dhtPublished(c) == 1 })
 	dhtReach(context.Background(), c.Service, dhtAt(d))
-	DHTForget(c.Service, a.Options.Identity.PeerID)
+	dhtUntil(t, "A stays forgotten", func() bool { // what A still has under way makes it known again
+		DHTForget(c.Service, a.Options.Identity.PeerID)
+		time.Sleep(200 * time.Millisecond)
+		return contacts(c) == 1
+	})
 	ms.Store(4_999)
 	time.Sleep(150 * time.Millisecond)
 	wantEqual(t, "D knows nobody else", contacts(c), 1)

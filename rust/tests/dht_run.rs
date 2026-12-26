@@ -543,8 +543,13 @@ async fn who_has_lost_the_others_asks_its_start_contacts() {
     dht_ask(&c.service, &address(&d), DhtQuery::Ping)
         .await
         .unwrap();
-    dht_forget(&c.service, &peer(1));
     let contacts = || dht_status(&c.service).contacts;
+    until("A stays forgotten", || async {
+        dht_forget(&c.service, &peer(1)); // again while what A still has under way makes it known again
+        sleep(200).await;
+        contacts() == 1
+    })
+    .await;
     ms.store(4_999, SeqCst);
     sleep(150).await;
     assert_eq!(contacts(), 1, "D knows nobody else");

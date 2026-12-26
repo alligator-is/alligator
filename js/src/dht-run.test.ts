@@ -107,7 +107,10 @@ test("who has lost the others asks its start contacts again, not only the contac
 	const c = await run(t, 3, { bootstrap: [`/ip4/127.0.0.1/udp/${a.port}`] }, { clock: () => ms });
 	await until("C is ready", () => c.published === 1);
 	await dhtReach(c.service, at(d));
-	dhtForget(c.service, idOf(1).peerId);
+	do {
+		dhtForget(c.service, idOf(1).peerId); // again while what A still has under way makes it known again
+		await sleep(200);
+	} while (dhtRunStatus(c).contacts !== 1);
 	ms = 4999;
 	await sleep(150);
 	assert.equal(dhtRunStatus(c).contacts, 1, "D knows nobody else");
