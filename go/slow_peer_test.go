@@ -54,14 +54,15 @@ func stall(t *testing.T, c *RPCConn, sc *SecureConn) {
 	untilOK(t, "output waits", func() bool { return WaitingBytes(c) > SendHigh })
 }
 
-// settled is the number once it stays: the buffers of the system still grow for a while.
-func settled(n *atomic.Int64) int64 {
-	for before := int64(-1); ; time.Sleep(300 * time.Millisecond) {
-		now := n.Load()
-		if now == before {
-			return now
+// settled gives the items sent and the bytes that wait, once both stay: the buffers of the system still
+// grow for a while, and on a slow computer the node writes for some time before the stream has its turn.
+func settled(n *atomic.Int64, c *RPCConn) (sent int64, waiting int) {
+	for sent = -1; ; time.Sleep(300 * time.Millisecond) {
+		s, w := n.Load(), WaitingBytes(c)
+		if s == sent && w == waiting {
+			return sent, waiting
 		}
-		before = now
+		sent, waiting = s, w
 	}
 }
 
@@ -71,6 +72,9 @@ func TestSlowPeerAnswers(t *testing.T) { // IN2, IN3
 	sc := rawPeer(t, n)
 	for i := range 2000 {
 		sendFrames(t, sc, Frame{Type: FrameCall, ID: uint64(1 + 2*i), Method: 8, Args: []any{}})
+		if i%32 == 31 {
+			time.Sleep(time.Millisecond) // more than 64 open at once would be refused
+		}
 	}
 	c := <-n.conns
 	most := 0
@@ -88,8 +92,8 @@ func TestSlowPeerStream(t *testing.T) { // IN2: credits, but nothing read
 	sendFrames(t, sc, Frame{Type: FrameCall, ID: 1, Method: 11, Args: []any{}}, Frame{Type: FrameCredit, ID: 1, N: 1_000_000})
 	c := <-n.conns
 	untilOK(t, "full", func() bool { return WaitingBytes(c) > SendHigh })
-	stopped := settled(&sent)
-	if w := WaitingBytes(c); stopped >= slowItems || w <= SendHigh || w > SendHigh+61_000 {
+	stopped, w := settled(&sent, c)
+	if stopped >= slowItems || w <= SendHigh || w > SendHigh+61_000 {
 		t.Error("sent and waiting:", stopped, w)
 	}
 	// a NOTIFY of the application waits as well
