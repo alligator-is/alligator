@@ -389,8 +389,9 @@ func TestInviteRedeemAdmission(t *testing.T) {
 	if del["deleted"].(map[string]any)["invites"] != uint64(1) || del["retained"].(map[string]any)["revocations"] != uint64(1) {
 		t.Fatal(del)
 	}
+	// the invitation is closed with it, although one use was left: whoever lost its token knows the text
 	if n := len(LoadInviteRecords(dir)); n != 0 {
-		t.Fatal("the invitation is closed with it (IW4)", n)
+		t.Fatal("record kept", n)
 	}
 }
 

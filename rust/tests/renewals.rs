@@ -235,7 +235,7 @@ fn the_order_in_which_renewals_arrive_changes_nothing() {
 #[test]
 fn renewals_todo() {
     let v = vectors();
-    assert_eq!(list(&v["todos"]).len(), 13);
+    assert_eq!(list(&v["todos"]).len(), 21);
     for c in list(&v["todos"]) {
         let (name, bytes) = (&c["name"], unhex(&c["hex"]));
         let got = decode_key_todo(&bytes);
@@ -252,10 +252,16 @@ fn renewals_todo() {
         };
         let want = KeyTodo {
             guest: c["guest"].as_bool().unwrap(),
+            founder: c["founder"].as_bool().unwrap(),
             peers: c["peers"].as_array().unwrap().iter().map(peer).collect(),
         };
         assert_eq!(got.unwrap(), want, "{name}");
-        assert_eq!(encode_key_todo(&want).unwrap(), bytes, "{name}");
+        // the form before 0.163 is read, never written
+        let written = encode_key_todo(&want).unwrap();
+        match c["old"].as_bool() {
+            Some(true) => assert_eq!(written[..2], [0x84, 2], "{name}"),
+            _ => assert_eq!(written, bytes, "{name}"),
+        }
     }
 }
 

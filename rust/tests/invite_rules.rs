@@ -34,6 +34,8 @@ fn from(peer: PeerId) -> HeldFrom {
         devices: vec![],
         lost: vec![],
         key: false,
+        guest: false,
+        settled: false,
         inviter: None,
         back: None,
     }

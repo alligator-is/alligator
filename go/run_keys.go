@@ -44,7 +44,7 @@ func publishNodePkarr(ctx context.Context, setup *NodeSetup, relays []string, no
 // newNodeRenewals prepares the handover of renewals and the renewing by the node itself; self returns
 // the node once it is there.
 func newNodeRenewals(c *NodeConfigFile, setup *NodeSetup, admin *AdminState, self func() *RunningNode, part *float64) (*KeyShare, *KeyRenew, error) {
-	if err := NoteInviter(setup); err != nil {
+	if err := NoteRole(setup); err != nil {
 		return nil, nil, err
 	}
 	own, err := OwnRootOf(setup)

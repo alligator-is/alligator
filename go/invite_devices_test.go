@@ -248,7 +248,8 @@ func TestInviteDevices(t *testing.T) {
 			})
 			CloseNode(h)
 
-			// H lost on L: H's root goes, L revokes its token for H, B is told and revokes its counter-token
+			// H lost on L: H's root goes, L revokes its token for H and the one it gave B for a token of H's root
+			// (a thief with H could have asked for one like it), B is told and revokes its counter-token
 			v, err := call(l, "admin.invites.lost", []byte(h.PeerID))
 			if err != nil {
 				t.Fatal(err)
@@ -256,6 +257,9 @@ func TestInviteDevices(t *testing.T) {
 			// the token for H, and the one L renewed for it; B got node.invite.gone at once, and the network gets a new key
 			if m := v.(map[string]any); m["revoked"] != uint64(2) || m["waiting"] != uint64(0) || m["renewed"] != true {
 				t.Fatal(m)
+			}
+			if redeemedBy(lDir, []byte(b.PeerID)) != 0 {
+				t.Fatal("L has no record for B any more")
 			}
 			if got := roots(lDir); got != "[]" {
 				t.Fatal(got)
@@ -291,6 +295,14 @@ func TestInviteDevices(t *testing.T) {
 				t.Fatal("B still calls at L", err)
 			}
 			wantEqual(t, "renewals at B", len(watchRead(t, b).Renewals), 0)
+			// a new one brings it back
+			if _, err := AcceptInvite(ctx, b, textOf(l, lDir, InviteCreate{}), nil); err != nil {
+				t.Fatal(err)
+			}
+			eventually(t, "B heard of it", func() bool { return IsExcluded(watchRead(t, b), []byte(h.PeerID)) })
+			if _, err := tryTokenClient(t, b.Addresses[0], prof, b.PeerID, seed, hHeld); !errors.Is(err, ErrHandshake) {
+				t.Fatal("H reaches B", err)
+			}
 		})
 	}
 }

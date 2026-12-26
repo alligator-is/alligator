@@ -72,7 +72,7 @@ async function filled(t: TestContext): Promise<{ dir: string; n: NodeSetup; s: A
 	assert.equal(takeRenewal(ring, renewed.entry, [renewed.key], now, () => ({ by: [renewalMark(peerOf(13))] })), "ok");
 	saveKeyRing(join(dir, RENEWALS_FILE), ring);
 	// and this node has peer 7 on its list
-	saveKeyTodo(dir, { guest: false, peers: [{ peer: peerOf(5), since: now, state: "done" }, { peer: peerOf(7), since: now, state: "wait" }] });
+	saveKeyTodo(dir, { guest: false, founder: false, peers: [{ peer: peerOf(5), since: now, state: "done" }, { peer: peerOf(7), since: now, state: "wait" }] });
 	const n = await nodeFromConfig(await loadNodeConfig(join(dir, "node.json")));
 	const s = createAdmin({ peerId: n.identity.peerId, profile: "classic", level: 0, audit: n.rpc.audit });
 	saveInviteDevices(dir, {

@@ -1109,26 +1109,38 @@ for round in range(MORE):
     for x in runs:
         x.file(now)
 
-# renewals.todo: whether the node is a guest, and whom it excludes
+# renewals.todo: whether the node is a guest or one that never becomes a guest, and whom it excludes.
+# The form before 0.163 (`old`) is still read, never written.
 todos = []
 
 
 def todo(name, value, ok=True, raw=None):
-    todos.append({"name": name, "hex": (raw or cbor(value)).hex(), "valid": ok} | ({"guest": value[1], "peers": [{"peer": p.hex(), "since": t, "state": s} for p, t, s in value[2]]} if ok else {}))
+    old = ok and value[0] == 1
+    guest, founder, peers = (None, None, []) if not ok else (value[1], False, value[2]) if old else value[1:]
+    said = {"guest": guest, "founder": founder, "peers": [{"peer": p.hex(), "since": t, "state": s} for p, t, s in peers]} | ({"old": True} if old else {})
+    todos.append({"name": name, "hex": (raw or cbor(value)).hex(), "valid": ok} | (said if ok else {}))
 
 
-todo("nobody", [1, False, []])
-todo("a guest", [1, True, []])
-todo("one of each", [1, False, [[ANNA, T0, 0], [BEN, T0 + 1, 1], [CARL, 0, 2]]])
-todo("version 2", [2, False, []], False)
-todo("guest is a number", [1, 0, []], False)
-todo("too short", [1, False], False)
-todo("too long", [1, False, [], 0], False)
-todo("unknown state", [1, False, [[ANNA, T0, 3]]], False)
-todo("negative time", [1, False, [[ANNA, -1, 0]]], False)
-todo("no peer ID", [1, False, [[ANNA[:5], T0, 0]]], False)
-todo("entry too short", [1, False, [[ANNA, T0]]], False)
-todo("1001 entries", [1, False, [[ANNA, T0, 0]] * 1001], False)
+todo("nobody", [2, False, False, []])
+todo("a guest", [2, True, False, []])
+todo("a founder", [2, False, True, []])
+todo("one of each", [2, False, True, [[ANNA, T0, 0], [BEN, T0 + 1, 1], [CARL, 0, 2]]])
+todo("before 0.163: nobody", [1, False, []])
+todo("before 0.163: a guest", [1, True, []])
+todo("before 0.163: one of each", [1, False, [[ANNA, T0, 0], [BEN, T0 + 1, 1], [CARL, 0, 2]]])
+todo("guest and founder", [2, True, True, []], False)
+todo("version 3", [3, False, False, []], False)
+todo("version 1 with founder", [1, False, False, []], False)
+todo("version 2 without founder", [2, False, []], False)
+todo("guest is a number", [2, 0, False, []], False)
+todo("founder is a number", [2, False, 0, []], False)
+todo("too short", [2, False, False], False)
+todo("too long", [2, False, False, [], 0], False)
+todo("unknown state", [2, False, False, [[ANNA, T0, 3]]], False)
+todo("negative time", [2, False, False, [[ANNA, -1, 0]]], False)
+todo("no peer ID", [2, False, False, [[ANNA[:5], T0, 0]]], False)
+todo("entry too short", [2, False, False, [[ANNA, T0]]], False)
+todo("1001 entries", [2, False, False, [[ANNA, T0, 0]] * 1001], False)
 todo("not CBOR", None, False, b"\xff")
 
 out = {

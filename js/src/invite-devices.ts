@@ -16,6 +16,7 @@ import { CODE } from "./callstate.ts";
 import { decodeValue, encodeValue, isUint, type Value } from "./cbor.ts";
 import { parsePeerId, type PeerId } from "./identity.ts";
 import { INVITE_CODE_LEN, INVITE_VALID_S, inviteCodeHash } from "./invite.ts";
+import { noteFounder } from "./key-todo.ts";
 import { type HeldFrom, heldDir, loadHeldFrom, loadHeldRoot, type NodeSetup, removeHeld, saveHeldFrom } from "./node.ts";
 import { excludedBy, isExcluded, renewalMark } from "./renewals.ts";
 import { inspectToken } from "./roots.ts";
@@ -202,6 +203,8 @@ export async function addDevice(n: NodeSetup, peer: PeerId, rootId: Uint8Array, 
 		if (x) Object.assign(x, { rootId: rootId.slice(), lost: false });
 		else d.devices.push({ peer: peer.slice(), rootId: rootId.slice(), lost: false, todo: [] });
 	});
+	// with an own device this node is none that comes into a network through somebody else (2.6)
+	noteFounder(dirname(n.path), n.keyTodo);
 	refreshKnownPeers(n);
 	if (n.rpc.audit) audit(n.rpc.audit, "invite", { peer, detail: "device" });
 }

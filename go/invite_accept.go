@@ -180,7 +180,10 @@ func acceptInviteWith(ctx context.Context, dial InviteDial, n *NodeSetup, text s
 	fresh := false
 	n.mu.Lock()
 	// before the own record of back: does this node come into the network through this invitation (2.6)?
-	first, err := followsInviter(n, inv.PeerID)
+	first := false
+	if err = noteRole(n); err == nil {
+		first, err = followsInviter(n, inv.PeerID)
+	}
 	if err == nil && backGroups != nil && inv.Flags&InviteMutual != 0 {
 		var r InviteRecord
 		if r, fresh, err = backToken(n, inv.PeerID, backGroups, time.Now(), device); err == nil {
@@ -220,9 +223,11 @@ func acceptInviteWith(ctx context.Context, dial InviteDial, n *NodeSetup, text s
 	}
 	n.mu.Lock()
 	key := first && !followsAnother(n, inv.PeerID)
-	ref, err := keepInviteToken(n, rootID, b, heldFrom{Peer: inv.PeerID, At: uint64(time.Now().Unix()), Devices: devices, Key: key})
+	// a node that others came in through never becomes a guest, also not of one it follows already
+	guest := key && !n.KeyTodo.Founder && (!device || inv.Flags&InviteGuest != 0)
+	ref, err := keepInviteToken(n, rootID, b, heldFrom{Peer: inv.PeerID, At: uint64(time.Now().Unix()), Devices: devices, Key: key, Guest: guest, Settled: true})
 	if err == nil {
-		if key && (!device || inv.Flags&InviteGuest != 0) {
+		if guest {
 			n.KeyTodo.Guest = true
 		}
 		err = SaveKeyTodo(filepath.Dir(n.Path), n.KeyTodo)

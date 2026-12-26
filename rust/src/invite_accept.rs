@@ -17,8 +17,8 @@ use crate::invite_redeem::{
     InviteShared, invite_shared, revoke_redemptions, store_invite_record, with_root_key,
 };
 use crate::invites::{INVITE_VALID_S, InviteGrant, MAX_INVITE_GROUPS, bad, issue_invite_token};
-use crate::key_todo::save_key_todo;
-use crate::key_trust::{follows_another, follows_inviter};
+use crate::key_todo::{note_founder, save_key_todo};
+use crate::key_trust::{follows_another, follows_inviter, note_role};
 use crate::manifest::METHOD_INVITE;
 use crate::node::NodeSetup;
 use crate::node::{HeldFrom, keep_foreign_token};
@@ -236,12 +236,17 @@ fn keep_answer(
         // counts
         let mut todo = x.key_todo.lock().unwrap();
         let key = first && !follows_another(n, &inv.peer_id);
+        // a node that others came in through never becomes a guest, also not of one it follows
+        // already
+        let guest = key && !todo.founder && (!device || inv.flags & INVITE_GUEST != 0);
         let from = HeldFrom {
             peer: inv.peer_id.clone(),
             at: now_s(),
             devices: got.devices.clone(),
             lost: Vec::new(),
             key,
+            guest,
+            settled: true,
             inviter: None,
             back: None,
         };
@@ -249,14 +254,19 @@ fn keep_answer(
         let r = keep_foreign_token(&x.path, &mut node, &got.root_id, &got.bundle)
             .and_then(|r| crate::node::save_held_from(&x.path, &r, &from).map(|_| r))
             .map_err(internal)?;
-        todo.guest |= key && (!device || inv.flags & INVITE_GUEST != 0);
+        todo.guest |= guest;
         save_key_todo(&x.dir, &todo).map_err(internal)?;
         r
     };
     if device {
-        let _g = x.lock.lock().unwrap();
-        let pq_key = got.bundle.root_pq_key.clone();
-        add_device(x, &inv.peer_id.0, &got.root_id, pq_key)?;
+        {
+            let _g = x.lock.lock().unwrap();
+            let pq_key = got.bundle.root_pq_key.clone();
+            add_device(x, &inv.peer_id.0, &got.root_id, pq_key)?;
+        }
+        // with an own device this node is none that comes into a network through somebody else
+        // (2.6); not under the invitation lock, which comes after that of the list
+        note_founder(&x.dir, &mut x.key_todo.lock().unwrap()).map_err(internal)?;
     }
     refresh_known_peers(x);
     Ok(r)
@@ -317,6 +327,7 @@ pub async fn accept_invite_with(
         })?;
     // before the own record of `back`: does this node come into the network through this
     // invitation (2.6)?
+    note_role(n).map_err(|e| call_error(CODE_INTERNAL, Some(&e.to_string())))?;
     let first = follows_inviter(n, &inv.peer_id)?;
     let mut args = vec![Value::Bytes(inv.code.clone())];
     let mut back = None;

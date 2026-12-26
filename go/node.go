@@ -143,16 +143,20 @@ func keepForeignToken(n *NodeSetup, rootID []byte, b TokenBundle) ([]byte, error
 }
 
 // heldFrom is held/<ref>.from (PLANUNG IR5, IG3): the node that issued the token through an
-// invitation, when it came, its other own devices and those of them reported lost. Key: through this
-// invitation the node came into the network, so it follows that node when the appKey is renewed (2.6).
-// Inviter: who invited, if another of its devices has renewed the token since. Back: a counter-token,
-// given by Peer for the own invitation with this ID (PLANUNG IW3); then Peer is no inviting node.
+// invitation, when it came, its other own devices and those of them reported lost. Key: this node
+// follows that one when the appKey is renewed; Guest: it came into the network as a guest through it;
+// Settled: what this node is for the key is written down since this file was written (2.6), a file
+// without it is from before 0.163. Inviter: who invited, if another of its devices has renewed the
+// token since. Back: a counter-token, given by Peer for the own invitation with this ID (PLANUNG IW3);
+// then Peer is no inviting node.
 type heldFrom struct {
 	Peer    PeerID
 	At      uint64
 	Devices []PeerID
 	Lost    []PeerID
 	Key     bool
+	Guest   bool
+	Settled bool
 	Inviter PeerID // "" = Peer
 	Back    string // "" = no counter-token
 }
@@ -168,7 +172,7 @@ func keepInviteToken(n *NodeSetup, rootID []byte, b TokenBundle, from heldFrom) 
 }
 
 // saveHeldFrom writes held/<ref>.from: `<peer-id> <unix-s>`, then `devices …`, `lost …`, `key`,
-// `inviter <peer-id>` and `back <id>`.
+// `guest`, `settled`, `inviter <peer-id>` and `back <id>`.
 func saveHeldFrom(dir string, ref []byte, f heldFrom) error {
 	text := fmt.Sprintf("%s %d\n", PeerIDText(f.Peer), f.At)
 	line := func(k string, ps []PeerID) {
@@ -185,6 +189,12 @@ func saveHeldFrom(dir string, ref []byte, f heldFrom) error {
 	line("lost", f.Lost)
 	if f.Key {
 		text += "key\n"
+	}
+	if f.Guest {
+		text += "guest\n"
+	}
+	if f.Settled {
+		text += "settled\n"
 	}
 	if f.Inviter != "" {
 		text += "inviter " + PeerIDText(f.Inviter) + "\n"
@@ -223,6 +233,10 @@ func loadHeldFrom(dir string, ref []byte) (heldFrom, bool) {
 			f.Lost, err = peersFromText(parts[1:])
 		case "key":
 			f.Key = true
+		case "guest":
+			f.Guest = true
+		case "settled":
+			f.Settled = true
 		case "inviter":
 			f.Inviter, err = ParsePeerIDText(strings.Join(parts[1:min(2, len(parts))], ""))
 		case "back":

@@ -11,7 +11,7 @@ use crate::authorizer::{TokenBundle, token_ref};
 use crate::cbor::Value;
 use crate::identity::{PeerId, parse_peer_id};
 use crate::invite_devices::{OwnDevice, from_group};
-use crate::invite_records::load_invite_records;
+use crate::invite_records::{InviteRecord, load_invite_records};
 use crate::key_todo::{
     KeyTodo, KeyTodoPeer, KeyTodoState, drop_key_todo, put_key_todo, save_key_todo, waiting_of,
 };
@@ -413,11 +413,18 @@ fn settle_todo(w: &mut Work, mut lost: Vec<OwnDevice>) -> Result<(), CallError> 
         }
     }
     if peers.iter().any(|x| x.state != KeyTodoState::Done) {
-        let redeemed: Vec<(Vec<u8>, u64)> = {
+        // who redeemed what when, and when that invitation was made
+        let redeemed: Vec<(Vec<u8>, u64, u64)> = {
             let _g = n.invite_lock.lock().unwrap();
             let records = load_invite_records(&dir_of(&n));
-            let all = records.into_iter().flat_map(|r| r.redeemed);
-            all.map(|d| (d.peer, d.time.saturating_mul(1000))).collect()
+            let ms = |s: u64| s.saturating_mul(1000);
+            let of = |r: InviteRecord| {
+                let made = ms(r.created);
+                r.redeemed
+                    .into_iter()
+                    .map(move |d| (d.peer, ms(d.time), made))
+            };
+            records.into_iter().flat_map(of).collect()
         };
         let ring = n.keys.ring.lock().unwrap();
         for x in peers.iter_mut().filter(|x| x.state != KeyTodoState::Done) {
@@ -425,10 +432,13 @@ fn settle_todo(w: &mut Work, mut lost: Vec<OwnDevice>) -> Result<(), CallError> 
                 x.state = KeyTodoState::Done;
             }
         }
+        // invited again: only an invitation made after that counts, an older one the peer may have
+        // known all along
         let again = |x: &KeyTodoPeer| {
-            redeemed
-                .iter()
-                .any(|(p, at)| *p == x.peer.0 && *at > x.since)
+            let newer = |(p, at, made): &(Vec<u8>, u64, u64)| {
+                *p == x.peer.0 && *at > x.since && *made > x.since
+            };
+            redeemed.iter().any(newer)
         };
         peers.retain(|x| x.state == KeyTodoState::Done || !again(x));
     }

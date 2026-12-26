@@ -311,6 +311,10 @@ func addDevice(n *NodeSetup, peer PeerID, rootID, pqKey []byte) error {
 	}); err != nil {
 		return err
 	}
+	// with an own device this node is none that comes into a network through somebody else (2.6)
+	if err := noteFounder(filepath.Dir(n.Path), &n.KeyTodo); err != nil {
+		return err
+	}
 	refreshKnownPeers(n)
 	if n.RPC.Audit != nil {
 		Audit(n.RPC.Audit, "invite", []byte(peer), "", "device", time.Now())

@@ -289,7 +289,7 @@ func renewHeldAt(ctx context.Context, n *NodeSetup, c *RPCConn, ref, rootID []by
 	if len(a) == 3 {
 		devices = devicesArg(a[2])
 	}
-	next := heldFrom{Peer: c.Peer, At: nowS, Devices: devices, Lost: from.Lost, Key: from.Key}
+	next := heldFrom{Peer: c.Peer, At: nowS, Devices: devices, Lost: from.Lost, Key: from.Key, Guest: from.Guest, Settled: true}
 	if p := inviterOf(from); p != c.Peer {
 		next.Inviter = p
 	}

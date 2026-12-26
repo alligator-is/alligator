@@ -16,9 +16,9 @@ import { createInvite, loadInviteDevices, saveInviteDevices } from "./invites.ts
 import { saveInviteRecord } from "./invite-records.ts";
 import { adminKeyMethods, createKeyRenew, deviceLost, KEY_RENEW_EVERY_MS, KEY_RENEW_LOST_MS, KEY_RENEW_SPREAD_MS, type KeyRenew, type KeyRenewRequest, keyDuty, keyStatus, requestRenewal } from "./key-renew.ts";
 import { decodeKeyTodo, encodeKeyTodo, KEY_TODO_FILE, loadKeyTodo, putKeyTodo, saveKeyTodo } from "./key-todo.ts";
-import { followsInviter, keyRole, noteInviter, offeredRenewals, ownRootOf, trustsRenewal } from "./key-trust.ts";
+import { followsInviter, keyRole, noteRole, offeredRenewals, ownRootOf, trustsRenewal } from "./key-trust.ts";
 import { parseMultiaddr } from "./multiaddr.ts";
-import { loadHeldFrom, nodeFromConfig, saveHeldFrom } from "./node.ts";
+import { loadHeldFrom, nodeFromConfig, saveHeld, saveHeldFrom, saveHeldRoot } from "./node.ts";
 import { appKeyId, createKeyRing, isExcluded, type KeyRing, makeRenewal, MAX_RENEWAL_KEYS, MAX_RENEWAL_MARKS, RENEWAL_FAST_MS, RENEWAL_GRACE_MS, RENEWAL_MARK_KEEP_MS, RENEWAL_SPREAD_MS, ringAt, ringKey, ringKeys, takeRenewal } from "./renewals.ts";
 import { createRoot, issueToken, type Root, rootIdText } from "./roots.ts";
 import { isCallError } from "./rpc.ts";
@@ -157,7 +157,12 @@ test("whoever was excluded by somebody else or invited again does not wait any m
 	const { entry, key } = makeRenewal(ringOf(x), { root: deviceRoot(2) }, x.now, { out: [peer(8)] });
 	assert.equal(takeRenewal(ringOf(x), entry, [key], x.now, (r, e) => trustsRenewal(x.k.trust, undefined, r, e)), "ok");
 	const s = Math.floor(x.now / 1000);
-	saveInviteRecord(x.dir, { codeHash: inviteCodeHash(new Uint8Array(16)), groups: ["family"], uses: 0, expires: s + 60, validS: 60, flags: 0, anywhere: false, created: s, label: null, net: null, redeemed: [{ peer: peer(9), time: s + 1, until: s + 60, tokens: [] }] });
+	const record = (b: number, created: number) => ({ codeHash: inviteCodeHash(new Uint8Array(16).fill(b)), groups: ["family"], uses: 0, expires: s + 60, validS: 60, flags: 0, anywhere: false, created, label: null, net: null, redeemed: [{ peer: peer(9), time: s + 1, until: s + 60, tokens: [] }] });
+	// an invitation that was there before does not count: the peer may have known it all along
+	saveInviteRecord(x.dir, record(1, s));
+	keyDuty(x.k);
+	assert.deepEqual(loadKeyTodo(x.dir).peers, [{ peer: peer(8), since: x.now, state: "done" }, { peer: peer(9), since: x.now, state: "wait" }]);
+	saveInviteRecord(x.dir, record(2, s + 1));
 	keyDuty(x.k);
 	assert.deepEqual(loadKeyTodo(x.dir).peers, [{ peer: peer(8), since: x.now, state: "done" }]);
 	x.now += RENEWAL_MARK_KEEP_MS;
@@ -308,21 +313,68 @@ test("through whom a node came into the network decides who renews, also from de
 	await invite(tablet, guest, {});
 	assert.equal(await invite(guest, phone, { device: true }), INVITE_MUTUAL | INVITE_DEVICE | INVITE_GUEST);
 	await invite(guest, founder, {});
-	const roles = dirs.map(async (dir) => {
-		const setup = await nodeFromConfig(await loadNodeConfig(join(dir, "node.json")));
-		return keyRole({ setup, ownRoot: ownRootOf(setup), named: new Set(), calls: () => [] }).role;
-	});
-	assert.deepEqual(await Promise.all(roles), ["leads", "leads", "follows", "follows"], "the founder stays it, although the guest has invited it, too");
+	const setupOf = async (dir: string) => nodeFromConfig(await loadNodeConfig(join(dir, "node.json")));
+	const roles = () =>
+		Promise.all(
+			dirs.map(async (dir) => {
+				const setup = await setupOf(dir);
+				return keyRole({ setup, ownRoot: ownRootOf(setup), named: new Set(), calls: () => [] }).role;
+			}),
+		);
+	const noted = () => dirs.map((dir) => (({ guest, founder }) => (guest ? "guest" : founder ? "founder" : ""))(loadKeyTodo(dir)));
+	assert.deepEqual(await roles(), ["leads", "leads", "follows", "follows"], "the founder stays it, although the guest has invited it, too");
+	assert.deepEqual(noted(), ["founder", "founder", "guest", "guest"]);
+	await Promise.all(nodes.map((n) => n.close()));
 
-	// a folder from before 0.156, without the notes about it
-	const setup = async () => nodeFromConfig(await loadNodeConfig(join(dirs[guest]!, "node.json")));
-	const ref = tokenRef((await setup()).held.find((b) => loadHeldFrom(join(dirs[guest]!, "held"), tokenRef(b.token))?.key)!.token);
-	const { key, ...old } = loadHeldFrom(join(dirs[guest]!, "held"), ref)!;
-	assert.equal(key, true);
-	saveHeldFrom(join(dirs[guest]!, "held"), ref, old);
-	rmSync(join(dirs[guest]!, KEY_TODO_FILE));
-	noteInviter(await setup());
-	assert.deepEqual([loadKeyTodo(dirs[guest]!).guest, loadHeldFrom(join(dirs[guest]!, "held"), ref)], [true, { ...old, key: true }]);
+	// renewals.todo is gone: every node reads from its tokens what it was, nothing is guessed
+	const start = async () => {
+		for (const dir of dirs) noteRole(await setupOf(dir));
+	};
+	for (const dir of dirs) rmSync(join(dir, KEY_TODO_FILE));
+	await start();
+	assert.deepEqual([noted(), await roles()], [["founder", "founder", "guest", "guest"], ["leads", "leads", "follows", "follows"]]);
+
+	// folders from before 0.156, without any note: the guest came in through the first whose invitation it
+	// accepted, the founder had a device before it accepted one, and a device cannot know better
+	const froms = async (dir: string) => (await setupOf(dir)).held.map((b) => tokenRef(b.token)).filter((ref) => ((f) => f && !f.back)(loadHeldFrom(join(dir, "held"), ref)));
+	for (const dir of dirs) {
+		for (const ref of await froms(dir)) {
+			const { key: _key, guest: _guest, settled: _settled, ...old } = loadHeldFrom(join(dir, "held"), ref)!;
+			saveHeldFrom(join(dir, "held"), ref, { ...old, at: dir === dirs[guest] ? old.at - 10 : old.at });
+		}
+		rmSync(join(dir, KEY_TODO_FILE));
+	}
+	await start();
+	assert.deepEqual([noted(), await roles()], [["founder", "founder", "guest", "founder"], ["leads", "leads", "follows", "leads"]]);
+	const lines = async (dir: string) => (await froms(dir)).map((ref) => (({ key, guest, settled }) => [key ?? false, guest ?? false, settled ?? false])(loadHeldFrom(join(dir, "held"), ref)!));
+	assert.deepEqual(await Promise.all(dirs.map(lines)), [[[false, false, true]], [[false, false, true]], [[true, true, true]], [[false, false, true]]]);
+	// once settled it stays so: the same folders without renewals.todo a second time
+	for (const dir of dirs) rmSync(join(dir, KEY_TODO_FILE));
+	await start();
+	assert.deepEqual(noted(), ["founder", "founder", "guest", "founder"]);
+});
+
+test("a token that is only bound to a node is no invitation; one of an invitation the node did not follow makes it a founder", async (t) => {
+	const kept = async (b: number, invited: boolean) => {
+		const x = await bench(t, b);
+		const token = await issueToken(root, { holder: peer(b), rights: ["echo"], expires: new Date(T0 + 60 * DAY) });
+		const [held, ref] = [join(x.dir, "held"), tokenRef(token.token)];
+		saveHeld(held, token);
+		if (invited) {
+			saveHeldRoot(held, ref, root.rootId);
+			// as 0.157 left it when the node accepted an invitation
+			saveKeyTodo(x.dir, { guest: false, founder: false, peers: [] });
+		}
+		saveHeldFrom(held, ref, { peer: peer(9), at: 1 });
+		const setup = await nodeFromConfig(await loadNodeConfig(join(x.dir, "node.json")), () => T0);
+		noteRole(setup);
+		const { guest, founder } = loadKeyTodo(x.dir);
+		return [guest, founder, loadHeldFrom(held, ref)!.settled ?? false, followsInviter(setup, peer(5))];
+	};
+	// as `alligator allow` leaves it: the node still comes into a network through the first invitation
+	assert.deepEqual(await kept(1, false), [false, false, false, true]);
+	// others had come in through it, although no record says so any more
+	assert.deepEqual(await kept(2, true), [false, true, true, false]);
 });
 
 test("two invitations accepted at the same time: the node follows only one of them", async (t) => {
@@ -345,13 +397,14 @@ test("two invitations accepted at the same time: the node follows only one of th
 
 test("renewals.todo: strict, and never grows without end", async (t) => {
 	const x = await bench(t, 1);
-	const todo = { guest: true, peers: [{ peer: peer(7), since: T0, state: "wait" as const }, { peer: peer(8), since: T0, state: "done" as const }] };
+	const todo = { guest: true, founder: false, peers: [{ peer: peer(7), since: T0, state: "wait" as const }, { peer: peer(8), since: T0, state: "done" as const }] };
 	saveKeyTodo(x.dir, todo);
 	assert.deepEqual(loadKeyTodo(x.dir), todo);
 	assert.deepEqual(new Uint8Array(readFileSync(join(x.dir, KEY_TODO_FILE))), encodeKeyTodo(todo));
-	for (const bad of [[2, false, []], [1, 0, []], [1, false], [1, false, [[peer(7), T0, 3]]], [1, false, [[peer(7), -1, 0]]], [1, false, [[new Uint8Array(4), T0, 0]]], [1, false, [[peer(7), T0]]]] as Value[])
+	assert.deepEqual(decodeKeyTodo(encodeValue([1, true, [[peer(7), T0, 0]]])), { guest: true, founder: false, peers: [todo.peers[0]] }, "the form before 0.163");
+	for (const bad of [[3, false, false, []], [2, false, []], [1, false, false, []], [2, true, true, []], [2, 0, false, []], [2, false, 0, []], [1, false], [2, false, false, [[peer(7), T0, 3]]], [2, false, false, [[peer(7), -1, 0]]], [2, false, false, [[new Uint8Array(4), T0, 0]]], [2, false, false, [[peer(7), T0]]]] as Value[])
 		assert.throws(() => decodeKeyTodo(encodeValue(bad)), /renewals\.todo is broken/);
-	const long = { guest: false, peers: [{ peer: peer(1), since: 0, state: "wait" as const }] };
+	const long = { guest: false, founder: false, peers: [{ peer: peer(1), since: 0, state: "wait" as const }] };
 	for (let i = 0; i <= MAX_RENEWAL_MARKS; i++) putKeyTodo(long, { peer: createIdentity(new Uint8Array(32).map((_, j) => (j === 0 ? i & 255 : j === 1 ? i >> 8 : 77)), "classic").peerId, since: i, state: "done" });
 	assert.deepEqual([long.peers.length, long.peers[0]!.state], [MAX_RENEWAL_MARKS, "wait"], "who still waits stays");
 });

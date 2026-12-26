@@ -84,6 +84,8 @@ fn keep(dir: &Path, b: &TokenBundle, from: Option<(&PeerId, Vec<PeerId>, Vec<Pee
             devices,
             lost,
             key: false,
+            guest: false,
+            settled: false,
             inviter: None,
             back: None,
         };

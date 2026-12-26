@@ -16,7 +16,7 @@ use crate::identity::PeerId;
 use crate::invite_devices::{
     OwnDevice, devices_unreadable, from_group, inviter_of, known_group, read_invite_devices,
 };
-use crate::invite_records::load_invite_records;
+use crate::invite_records::{is_invitation, load_invite_records};
 use crate::key_todo::{KEY_TODO_FILE, save_key_todo};
 use crate::node::{HeldFrom, NodeSetup, load_held_from, load_held_root, save_held_from};
 use crate::renewals::{
@@ -100,15 +100,19 @@ fn followed(n: &NodeSetup) -> Vec<(Vec<u8>, HeldFrom)> {
 
 /// Does the inviting node `peer` count for the key from now on? Only the one through which this
 /// node comes into the network: not if it already follows another one, and not if others came in
-/// through it. Otherwise two nodes that invite each other could exclude each other's devices.
+/// through it. Otherwise two nodes that invite each other could exclude each other's devices. That
+/// others came in through it is written down (`founder`): the records that show it can go.
 pub fn follows_inviter(n: &NodeSetup, peer: &PeerId) -> Result<bool, CallError> {
     let devices = devices_to_ask(n)?;
     let now = followed(n);
     if !now.is_empty() {
         return Ok(now.iter().any(|(_, f)| from_group(f).contains(peer)));
     }
-    let guest = n.key_todo.lock().unwrap().guest;
-    Ok(guest || (devices.is_empty() && redeemed_here(n).is_empty()))
+    let (guest, founder) = {
+        let todo = n.key_todo.lock().unwrap();
+        (todo.guest, todo.founder)
+    };
+    Ok(guest || (!founder && devices.is_empty() && redeemed_here(n).is_empty()))
 }
 
 /// Does this node follow another inviting node already? Two invitations may be accepted at the same
@@ -118,27 +122,75 @@ pub fn follows_another(n: &NodeSetup, peer: &PeerId) -> bool {
     !now.is_empty() && !now.iter().any(|(_, f)| from_group(f).contains(peer))
 }
 
-/// Before 0.156 a node did not note through whom it came into the network. Made up for once, as
-/// long as `renewals.todo` is missing: it was the first one whose invitation it redeemed, unless
-/// that is an own device or came in through this node. Not without the list of the own devices: one
-/// of them could pass for the inviting node.
-pub fn note_inviter(n: &NodeSetup) -> std::io::Result<()> {
+/// Settles what this node is for the key of the network and writes it down (2.6): at the start, and
+/// before it accepts an invitation. A guest stays a guest, and a node that is none never becomes
+/// one.
+///
+/// - What the own tokens say counts first (`guest` in `.from`, or `key` from a node that is no own
+///   device): also if `renewals.todo` is gone.
+/// - A folder from before 0.156 says nothing: no `renewals.todo`, and no `.from` with `key` or
+///   `settled`. There the node came in through the first one whose invitation it accepted, if
+///   nobody had redeemed an invitation of this node before. An own device is never that one, nor is
+///   who came in through this node.
+/// - Otherwise a node with own devices, with accepted invitations or with redeemed ones of its own
+///   is a `founder`.
+///
+/// After that every `.from` of an invitation says `settled`, so this is never read from the files a
+/// second time. A token that is only bound to a node (`.from` without `.root`, as `alligator allow`
+/// writes it) is no invitation and says nothing. Not without the list of the own devices: one of
+/// them could pass for the inviting node.
+pub fn note_role(n: &NodeSetup) -> std::io::Result<()> {
     let dir = dir_of(n);
-    let Some(devices) = read_devices(n).filter(|_| !dir.join(KEY_TODO_FILE).exists()) else {
+    let Some(devices) = read_devices(n) else {
         return Ok(());
     };
-    let mut own = redeemed_here(n);
-    own.extend(devices.into_iter().map(|d| d.peer));
-    let mut files = invited_by(n);
-    files.retain(|(_, f)| f.back.is_none() && !own.contains(&f.peer.0));
-    let Some((r, mut from)) = files.into_iter().min_by_key(|(_, f)| f.at) else {
-        return Ok(());
-    };
-    from.key = true;
-    save_held_from(&n.path, &r, &from)?;
+    let devices: Vec<Vec<u8>> = devices.into_iter().map(|d| d.peer).collect();
+    // locked before the invitation lock, as when the node renews the key
     let mut todo = n.key_todo.lock().unwrap();
-    todo.guest = true;
-    save_key_todo(&dir, &todo)
+    let missing = !dir.join(KEY_TODO_FILE).exists();
+    let before = (todo.guest, todo.founder);
+    let mut files = invited_by(n);
+    files.retain(|(r, f)| f.back.is_none() && load_held_root(&n.path, r).is_some());
+    if !todo.guest && !todo.founder {
+        // who redeemed an invitation of this node; its counter-tokens and what it renewed for a
+        // device are none
+        let through: Vec<_> = {
+            let _g = n.invite_lock.lock().unwrap();
+            let records = load_invite_records(&dir).into_iter().filter(is_invitation);
+            records.flat_map(|r| r.redeemed).collect()
+        };
+        let device = |f: &HeldFrom| devices.contains(&f.peer.0);
+        if files.iter().any(|(_, f)| f.guest || (f.key && !device(f))) {
+            todo.guest = true;
+        } else if missing && !files.iter().any(|(_, f)| f.key || f.settled) {
+            let came = |f: &HeldFrom| !device(f) && !through.iter().any(|x| x.peer == f.peer.0);
+            let all = files.iter_mut().map(|(_, f)| f);
+            if let Some(f) = all.filter(|f| came(f)).min_by_key(|f| f.at)
+                && through.iter().all(|x| f.at < x.time)
+            {
+                f.key = true;
+                todo.guest = true;
+            }
+        }
+        let known = !devices.is_empty() || !files.is_empty() || !through.is_empty();
+        todo.founder = !todo.guest && known;
+    }
+    for (r, f) in &mut files {
+        let guest = f.guest || (todo.guest && f.key);
+        if f.settled && guest == f.guest {
+            continue;
+        }
+        (f.guest, f.settled) = (guest, true);
+        // a token that was renewed meanwhile is gone with its file, and the new one says it already
+        let _node = n.admin.lock().unwrap();
+        if load_held_from(&n.path, r).is_some() {
+            save_held_from(&n.path, r, f)?;
+        }
+    }
+    if before != (todo.guest, todo.founder) {
+        save_key_todo(&dir, &todo)?;
+    }
+    Ok(())
 }
 
 /// Peer IDs and roots of lost devices, the own ones and those of inviting nodes; `None` if the list

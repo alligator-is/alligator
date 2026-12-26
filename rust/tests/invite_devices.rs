@@ -426,7 +426,9 @@ async fn own_devices_h_l_contact_b() {
         .await;
         close_node(&h);
 
-        // H lost on L: H's root goes, L revokes its token for H, B is told and revokes its counter-token
+        // H lost on L: H's root goes, L revokes its token for H and the one it gave B for a token of
+        // H's root (a thief with H could have asked for one like it), B is told and revokes its
+        // counter-token
         let lost = invoke_name(
             &adm_l,
             "admin.invites.lost",
@@ -438,6 +440,10 @@ async fn own_devices_h_l_contact_b() {
             get(&lost, "revoked"),
             &Value::Int(2),
             "the token for H, and the one L renewed for it"
+        );
+        assert!(
+            redeemed_by(&ld.dir, &b.peer_id.0).is_empty(),
+            "L has no record for B any more"
         );
         assert_eq!(
             get(&lost, "waiting"),
@@ -480,19 +486,36 @@ async fn own_devices_h_l_contact_b() {
             "404 unknown device"
         );
 
-        // H can no longer report L lost: it is excluded, L does not even finish the handshake (2.6)
-        let (hs, hello) = (hs(profile, seed(1), &l.peer_id), Hello::default());
-        let r = connect_hello(&l.addresses[0], &hs, &hello).await;
-        assert!(matches!(r.err(), Some(TransportError::Handshake)));
+        // H can no longer report L lost: it is excluded, L and B do not even finish the handshake
+        // (2.6)
+        let refused = async |n: &RunningNode| {
+            let (hs, hello) = (hs(profile, seed(1), &n.peer_id), Hello::default());
+            let r = connect_hello(&n.addresses[0], &hs, &hello).await;
+            assert!(matches!(r.err(), Some(TransportError::Handshake)));
+        };
+        refused(&l).await;
         let ring = |d: &Node| load_key_ring(&d.dir.join(RENEWALS_FILE), "test").unwrap();
         assert!(is_excluded(&ring(&ld), &h.peer_id.0));
-        // all B had rested on the word of H: it needs a new invitation, and does not get the new
-        // key (IW1)
+        // all B had rested on the word of H: it does not get the new key (IW1); a new invitation
+        // brings it back
         assert_eq!(
             text_of(invoke_name(&b_to_l2, "echo", vec![t("l3")]).await),
             CODE_FORBIDDEN.to_string()
         );
         assert!(ring(&bd).renewals.is_empty());
+        let again = invite_text(&ld, &l, InviteCreate::default());
+        accept_invite(&b, &again, None).await.unwrap();
+        for _ in 0..500 {
+            if is_excluded(&ring(&bd), &h.peer_id.0) {
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+        }
+        assert!(
+            is_excluded(&ring(&bd), &h.peer_id.0),
+            "B did not hear of it"
+        );
+        refused(&b).await;
         for c in [&adm_l, &c, &cl, &dc] {
             close_rpc(c);
         }

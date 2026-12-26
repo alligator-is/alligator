@@ -407,14 +407,11 @@ fn lose_device(x: &InviteShared, peer: &[u8], tell_devices: bool) -> Result<u64,
     }
     // whose token goes with the device is to hear of it, too
     let mut contacts: Vec<Vec<u8>> = Vec::new();
-    for r in load_invite_records(&x.dir) {
-        for e in r.redeemed {
-            if e.peer != x.peer_id.0
-                && !d.devices.iter().any(|o| o.peer == e.peer)
-                && !contacts.contains(&e.peer)
-            {
-                contacts.push(e.peer);
-            }
+    let records = load_invite_records(&x.dir);
+    let redeemed = records.into_iter().flat_map(|r| r.redeemed);
+    for p in redeemed.map(|e| e.peer) {
+        if p != x.peer_id.0 && !d.devices.iter().any(|o| o.peer == p) && !contacts.contains(&p) {
+            contacts.push(p);
         }
     }
     let (_, revoked) = forget_redemptions(x, peer, true)?;

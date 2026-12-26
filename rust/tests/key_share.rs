@@ -320,6 +320,8 @@ fn a_guest_follows_the_node_through_which_it_came() {
             devices: vec![peer(from + 1), peer(from + 2)],
             lost: vec![peer(from + 2)],
             key,
+            guest: false,
+            settled: false,
             inviter: None,
             back: None,
         };
@@ -329,7 +331,7 @@ fn a_guest_follows_the_node_through_which_it_came() {
     invited(ROOT, 21, false);
     let guest = KeyTodo {
         guest: true,
-        peers: vec![],
+        ..Default::default()
     };
     save_key_todo(&dir.0, &guest).unwrap();
     let k = trust_of(&dir);
@@ -375,6 +377,8 @@ fn the_inviting_node_is_excluded_its_other_devices_are_strangers_too_unless_it_i
             devices: vec![peer(from + 1)],
             lost: vec![],
             key,
+            guest: false,
+            settled: false,
             inviter: None,
             back: None,
         };
@@ -384,6 +388,7 @@ fn the_inviting_node_is_excluded_its_other_devices_are_strangers_too_unless_it_i
     invited(ROOT, 21, false);
     let guest = KeyTodo {
         guest: true,
+        founder: false,
         peers: vec![],
     };
     save_key_todo(&dir.0, &guest).unwrap();
@@ -730,13 +735,15 @@ fn guest_of(b: u8, from: u8, r: &Root, devices: &[u8]) -> (KeyTrust, Dir) {
         devices: devices.iter().map(|d| peer(*d)).collect(),
         lost: vec![],
         key: true,
+        guest: false,
+        settled: false,
         inviter: None,
         back: None,
     };
     save_held_from(&path, &of, &f).unwrap();
     let guest = KeyTodo {
         guest: true,
-        peers: vec![],
+        ..Default::default()
     };
     save_key_todo(&dir.0, &guest).unwrap();
     (trust_of(&dir), dir)

@@ -254,6 +254,23 @@ pub fn load_invite_records(dir: &Path) -> Vec<InviteRecord> {
     out
 }
 
+/// Is it the record of an invitation somebody could redeem? Not a counter-token (EL15) and not what
+/// was renewed for a token of another own device (EL24): those are made without uses and already
+/// expired.
+pub(crate) fn is_invitation(r: &InviteRecord) -> bool {
+    r.expires > r.created
+}
+
+/// Does the record hold what was renewed on the word of the own device `peer` (EL24)? One from
+/// before 0.162 does not say which device that was (no flags, no uses, expired when it was made): it
+/// counts for each of them.
+pub(crate) fn renewed_for(r: &InviteRecord, peer: &[u8]) -> bool {
+    if r.via.is_empty() {
+        return r.flags == 0 && r.uses == 0 && r.expires == r.created;
+    }
+    r.via.iter().any(|p| p == peer)
+}
+
 /// The invitation can no longer be redeemed and none of its tokens is valid any more; then
 /// the record is deleted (EL19).
 pub fn invite_record_done(r: &InviteRecord, now_s: u64) -> bool {

@@ -233,6 +233,8 @@ async fn renew_held_at(
             devices: Vec::new(),
             lost: Vec::new(),
             key: false,
+            guest: false,
+            settled: false,
             inviter: None,
             back: Some(id.clone()),
         },
@@ -243,6 +245,8 @@ async fn renew_held_at(
             devices: devices_arg(a.get(2)),
             lost: from.lost.clone(),
             key: from.key,
+            guest: from.guest,
+            settled: true,
             back: None,
         },
     };

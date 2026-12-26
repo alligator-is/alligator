@@ -198,10 +198,12 @@ func redeemable(n *NodeSetup, id string, hash []byte, peer PeerID, now time.Time
 }
 
 // NewInviteHook is the handler of $invite for a node with invite (EL9–EL11, EL13–EL15, EL19):
-// order arguments, brake, code hash, expiry, uses, back, confirmation, issue. The same peer
-// gets its token again without a new use while the record exists. Record and tokens change
+// order arguments, brake, code hash, expiry, uses, excluded, back, confirmation, issue. The same
+// peer gets its token again without a new use while the record exists. Record and tokens change
 // under n.mu, so of two redemptions with uses 1 exactly one wins; the wait for a human runs
-// outside, and after it the record is checked again.
+// outside, and after it the record is checked again. An invitation that somebody redeemed who is
+// excluded from the network, or is to be, is closed: that one knows its text and could come back
+// with a new key pair (2.6).
 func NewInviteHook(n *NodeSetup, now func() time.Time) InviteHook {
 	return newInviteHook(n, now, InviteConfirmWait)
 }
@@ -213,6 +215,13 @@ func newInviteHook(n *NodeSetup, now func() time.Time, confirmWait time.Duration
 		if n.RPC.Audit != nil {
 			Audit(n.RPC.Audit, "invite", []byte(peer), "", detail, now())
 		}
+	}
+	// excluded from the network, or waiting for the next key to be: then only an invitation made after
+	// that is for it (2.6). Under n.mu.
+	out := func(r InviteRecord, p PeerID) bool {
+		return IsExcluded(NodeRing(n.Keys), []byte(p)) || slices.ContainsFunc(n.KeyTodo.Peers, func(x KeyTodoPeer) bool {
+			return x.State != KeyTodoDone && x.Peer == p && r.Created*1000 <= x.Since
+		})
 	}
 	return func(ctx context.Context, q InviteQuery) (any, TokenBundle, error) {
 		code, back, err := InviteArgs(q.Args)
@@ -301,6 +310,12 @@ func newInviteHook(n *NodeSetup, now func() time.Time, confirmWait time.Duration
 			case r.Uses == 0:
 				v, tok, err = refuse("used " + id)
 				return
+			case out(r, q.Peer) || slices.ContainsFunc(r.Redeemed, func(x InviteRedemption) bool { return out(r, PeerID(x.Peer)) }):
+				r.Uses = 0
+				if err = SaveInviteRecord(dir, r); err == nil {
+					v, tok, err = refuse("closed " + id)
+				}
+				return
 			}
 			// the groups may have been taken out of node.json since it was created
 			groups := inviteGroupsNow(n, r.Groups)
@@ -332,6 +347,10 @@ func newInviteHook(n *NodeSetup, now func() time.Time, confirmWait time.Duration
 			r.Uses--
 			r.Redeemed = append(r.Redeemed, InviteRedemption{Peer: []byte(q.Peer), Time: nowS, Until: nowS + r.ValidS, Tokens: []TokenBundle{tk}})
 			if err = SaveInviteRecord(dir, r); err != nil {
+				return
+			}
+			// somebody came into the network through this node: it never becomes a guest (2.6)
+			if err = noteFounder(dir, &n.KeyTodo); err != nil {
 				return
 			}
 			if err = keep(); err != nil {
@@ -404,6 +423,9 @@ func revokeRedemptions(n *NodeSetup, r *InviteRecord, which func(InviteRedemptio
 	}
 	_, seq, _ := RevocationsSince(store, root.ID, 0)
 	count := 0
+	if slices.ContainsFunc(r.Redeemed, which) {
+		r.Uses = 0
+	}
 	var keep []InviteRedemption
 	for _, x := range r.Redeemed {
 		if !which(x) {
@@ -465,7 +487,7 @@ func inviteRedemptionsOf(dir string, peer []byte) []any {
 func forgetInviteRedemptions(n *NodeSetup, peer []byte, via bool) (found, revoked int, err error) {
 	dir := filepath.Dir(n.Path)
 	for _, r := range LoadInviteRecords(dir) {
-		all := via && hasID(r.Via, peer)
+		all := via && renewedFor(r, peer)
 		of := func(x InviteRedemption) bool { return all || bytes.Equal(x.Peer, peer) }
 		k := 0
 		for _, x := range r.Redeemed {

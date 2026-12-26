@@ -235,6 +235,21 @@ func LoadInviteRecords(dir string) []InviteRecord {
 	return out
 }
 
+// isInvitation: is it the record of an invitation somebody could redeem? Not a counter-token (EL15)
+// and not what was renewed for a token of another own device (EL24): those are made without uses and
+// already expired.
+func isInvitation(r InviteRecord) bool { return r.Expires > r.Created }
+
+// renewedFor: does the record hold what was renewed on the word of the own device peer (EL24)? One from
+// before 0.162 does not say which device that was (no flags, no uses, expired when it was made): it
+// counts for each of them.
+func renewedFor(r InviteRecord, peer []byte) bool {
+	if len(r.Via) > 0 {
+		return hasID(r.Via, peer)
+	}
+	return r.Flags == 0 && r.Uses == 0 && r.Expires == r.Created
+}
+
 // InviteRecordDone: the invitation can no longer be redeemed (expired or used up) and
 // none of its tokens is valid any more; then the record is deleted (EL19).
 func InviteRecordDone(r InviteRecord, now time.Time) bool {

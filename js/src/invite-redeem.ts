@@ -19,7 +19,9 @@ import { addRevocation, revocationsSince } from "./revocations.ts";
 import { signRevocation } from "./roots.ts";
 import { callError, type InviteHook } from "./rpc.ts";
 import { INVITE_DIR, issueInviteToken } from "./invites.ts";
-import { bad, MAX_INVITE_DEVICES, type InviteRedemption, type InviteRecord, inviteRecordId, decodeInviteRecord, saveInviteRecord, loadInviteRecords, inviteRecordDone } from "./invite-records.ts";
+import { bad, MAX_INVITE_DEVICES, type InviteRedemption, type InviteRecord, inviteRecordId, decodeInviteRecord, saveInviteRecord, loadInviteRecords, inviteRecordDone, renewedFor } from "./invite-records.ts";
+import { noteFounder } from "./key-todo.ts";
+import { isExcluded } from "./renewals.ts";
 import { INVITE_CONFIRM_MS, type InvitePending, inviteLocked, waitConfirm } from "./invite-confirm.ts";
 import { ownDevices, addDevice } from "./invite-devices.ts";
 
@@ -110,10 +112,12 @@ export type InviteHookOptions = { now?: () => number; confirmMs?: number };
 
 /**
  * The handler of `$invite` for a node with `invite` (EL9–EL11, EL13–EL15, EL19): order
- * arguments, brake, code hash, expiry, uses, `back`, confirmation, issue. The same peer gets
- * its token again without a new use while the record exists. Checks and issuing of one
- * invitation run one after the other, so of two with `uses: 1` exactly one wins; the wait
- * for a human runs outside, and after it the record is checked again.
+ * arguments, brake, code hash, expiry, uses, excluded, `back`, confirmation, issue. The same
+ * peer gets its token again without a new use while the record exists. Checks and issuing of
+ * one invitation run one after the other, so of two with `uses: 1` exactly one wins; the wait
+ * for a human runs outside, and after it the record is checked again. An invitation that
+ * somebody redeemed who is excluded from the network, or is to be, is closed: that one knows
+ * its text and could come back with a new key pair (2.6).
  */
 export function createInviteHook(n: NodeSetup, o: InviteHookOptions = {}): InviteHook {
 	const now = o.now ?? Date.now;
@@ -128,6 +132,8 @@ export function createInviteHook(n: NodeSetup, o: InviteHookOptions = {}): Invit
 		log(peer, "rate");
 		return callError(CODE.tooMany, INVITE_TOO_MANY);
 	};
+	// excluded from the network, or waiting for the next key to be: then only an invitation made after that is for it (2.6)
+	const out = (r: InviteRecord, p: PeerId) => isExcluded(n.keys.ring, p) || n.keyTodo.peers.some((x) => x.state !== "done" && equalBytes(x.peer, p) && r.created * 1000 <= x.since);
 	return async ({ peer, from, args, signal }) => {
 		const { code, back } = inviteArgs(args);
 		const t = now();
@@ -187,6 +193,11 @@ export function createInviteHook(n: NodeSetup, o: InviteHookOptions = {}): Invit
 				}
 				if (r.expires <= nowS) throw refuse(`expired ${id}`);
 				if (r.uses <= 0) throw refuse(`used ${id}`);
+				if (out(r, peer) || r.redeemed.some((x) => out(r, x.peer))) {
+					r.uses = 0;
+					saveInviteRecord(dir, r);
+					throw refuse(`closed ${id}`);
+				}
 				// the groups may have been taken out of node.json since it was created
 				const groups = r.groups.filter((g) => n.invite!.groups.includes(g));
 				if (groups.length === 0) throw refuse(`scope ${id}`);
@@ -199,6 +210,8 @@ export function createInviteHook(n: NodeSetup, o: InviteHookOptions = {}): Invit
 				r.uses--;
 				r.redeemed.push({ peer: peer.slice(), time: nowS, until: nowS + r.validS, tokens: [tok] });
 				saveInviteRecord(dir, r);
+				// somebody came into the network through this node: it never becomes a guest (2.6)
+				noteFounder(dir, n.keyTodo);
 				if (b) keepBack(n, b, id, peer, nowS);
 				log(peer, `ok ${id}`);
 				return { done: result(tok), ...(device ? { device } : {}) };
@@ -328,7 +341,7 @@ export async function forgetInviteRedemptions(n: NodeSetup, peer: PeerId, via = 
 		await inviteLocked(n.inviteWaiting, id, async () => {
 			const r = recordOf(dir, id, codeHash);
 			if (!r) return;
-			const all = via && r.via?.some((p) => equalBytes(p, peer));
+			const all = via && renewedFor(r, peer);
 			const k = r.redeemed.filter((x) => all || equalBytes(x.peer, peer)).length;
 			if (k === 0) return;
 			found += k;

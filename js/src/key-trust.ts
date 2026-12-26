@@ -10,7 +10,7 @@ import { equalBytes, toHex } from "./bytes.ts";
 import { CODE } from "./callstate.ts";
 import type { PeerId } from "./identity.ts";
 import { fromGroup, inviterOf, type InviteDevice, knownGroup, loadInviteDevices, readInviteDevices } from "./invite-devices.ts";
-import { loadInviteRecords } from "./invite-records.ts";
+import { isInvitation, loadInviteRecords } from "./invite-records.ts";
 import { KEY_TODO_FILE, saveKeyTodo } from "./key-todo.ts";
 import { type HeldFrom, heldDir, loadHeldFrom, loadHeldRoot, type NodeSetup, saveHeldFrom } from "./node.ts";
 import { isExcluded, isMarkedOut, type KnownRenewal, MAX_RENEWAL_PATH, type Renewal, type RenewalEntry, renewalMark, type RenewalSigner, type RenewalTrust, sayAll } from "./renewals.ts";
@@ -53,13 +53,14 @@ function followed(n: NodeSetup): Array<{ from: HeldFrom; rootId: Uint8Array | un
 /**
  * Does the inviting node `peer` count for the key from now on? Only the one through which this node
  * comes into the network: not if it already follows another one, and not if others came in through
- * it. Otherwise two nodes that invite each other could exclude each other's devices.
+ * it. Otherwise two nodes that invite each other could exclude each other's devices. That others came
+ * in through it is written down (`founder`): the records that show it can go.
  */
 export function followsInviter(n: NodeSetup, peer: PeerId): boolean {
 	if (!readInviteDevices(dirname(n.path))) throw callError(CODE.internal, "invites/devices cannot be read");
 	const now = followed(n);
 	if (now.length > 0) return now.some((f) => among(fromGroup(f.from), peer));
-	return n.keyTodo.guest || (devicesOf(n).length === 0 && !loadInviteRecords(dirname(n.path)).some((r) => r.redeemed.length > 0));
+	return n.keyTodo.guest || (!n.keyTodo.founder && devicesOf(n).length === 0 && !loadInviteRecords(dirname(n.path)).some((r) => r.redeemed.length > 0));
 }
 
 /** Does this node follow another inviting node already? Two invitations may be accepted at the same time. */
@@ -69,26 +70,56 @@ export function followsAnother(n: NodeSetup, peer: PeerId): boolean {
 }
 
 /**
- * Before 0.156 a node did not note through whom it came into the network. Made up for once, as long as
- * `renewals.todo` is missing: it was the first one whose invitation it redeemed, unless that is an own
- * device or came in through this node.
+ * Settles what this node is for the key of the network and writes it down (2.6): at the start, and
+ * before it accepts an invitation. A guest stays a guest, and a node that is none never becomes one.
+ *
+ * - What the own tokens say counts first (`guest` in `.from`, or `key` from a node that is no own
+ *   device): also if `renewals.todo` is gone.
+ * - A folder from before 0.156 says nothing: no `renewals.todo`, and no `.from` with `key` or
+ *   `settled`. There the node came in through the first one whose invitation it accepted, if nobody
+ *   had redeemed an invitation of this node before. An own device is never that one, nor is who came
+ *   in through this node.
+ * - Otherwise a node with own devices, with accepted invitations or with redeemed ones of its own
+ *   is a `founder`.
+ *
+ * After that every `.from` of an invitation says `settled`, so this is never read from the files a
+ * second time. A token that is only bound to a node (`.from` without `.root`, as `alligator allow`
+ * writes it) is no invitation and says nothing.
  */
-export function noteInviter(n: NodeSetup): void {
+export function noteRole(n: NodeSetup): void {
 	const dir = dirname(n.path);
+	const list = readInviteDevices(dir);
 	// without the list an own device could pass for the inviting node
-	if (existsSync(join(dir, KEY_TODO_FILE)) || !readInviteDevices(dir)) return;
-	const redeemed = loadInviteRecords(dir).flatMap((r) => r.redeemed.map((x) => x.peer));
-	const own = [...devicesOf(n).map((d) => d.peer), ...redeemed];
+	if (!list) return;
+	const t = n.keyTodo;
+	const missing = !existsSync(join(dir, KEY_TODO_FILE));
+	const before = [t.guest, t.founder];
+	const devices = list.devices.map((d) => d.peer);
 	const files = n.held.flatMap((b) => {
 		const ref = tokenRef(b.token);
-		const from = loadHeldFrom(heldDir(n.path), ref);
+		const from = loadHeldRoot(heldDir(n.path), ref) && loadHeldFrom(heldDir(n.path), ref);
 		return from && !from.back ? [{ ref, from }] : [];
 	});
-	const first = files.filter((f) => !among(own, f.from.peer)).sort((a, b) => a.from.at - b.from.at)[0];
-	if (!first) return;
-	saveHeldFrom(heldDir(n.path), first.ref, { ...first.from, key: true });
-	n.keyTodo.guest = true;
-	saveKeyTodo(dir, n.keyTodo);
+	if (!t.guest && !t.founder) {
+		// who redeemed an invitation of this node; its counter-tokens and what it renewed for a device are none
+		const through = loadInviteRecords(dir).filter(isInvitation).flatMap((r) => r.redeemed);
+		if (files.some((f) => f.from.guest || (f.from.key && !among(devices, f.from.peer)))) t.guest = true;
+		else if (missing && !files.some((f) => f.from.key || f.from.settled)) {
+			const own = [...devices, ...through.map((x) => x.peer)];
+			const first = files.filter((f) => !among(own, f.from.peer)).sort((a, b) => a.from.at - b.from.at)[0];
+			if (first && through.every((x) => first.from.at < x.time)) {
+				first.from = { ...first.from, key: true };
+				t.guest = true;
+			}
+		}
+		if (!t.guest && (devices.length > 0 || files.length > 0 || through.length > 0)) t.founder = true;
+	}
+	for (const f of files) {
+		const guest = f.from.guest || (t.guest && f.from.key === true);
+		if (f.from.settled && guest === (f.from.guest ?? false)) continue;
+		saveHeldFrom(heldDir(n.path), f.ref, { ...f.from, ...(guest ? { guest } : {}), settled: true });
+	}
+	if (t.guest !== before[0] || t.founder !== before[1]) saveKeyTodo(dir, t);
 }
 
 /**

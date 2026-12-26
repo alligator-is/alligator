@@ -167,9 +167,13 @@ pub struct HeldFrom {
     pub at: u64,
     pub devices: Vec<PeerId>,
     pub lost: Vec<PeerId>,
-    /// Through this invitation the node came into the network, so it follows that node when the
-    /// `appKey` is renewed (2.6).
+    /// This node follows that one when the `appKey` is renewed (2.6).
     pub key: bool,
+    /// It came into the network as a guest through that node (2.6).
+    pub guest: bool,
+    /// What this node is for the key is written down since this file was written (2.6); a file
+    /// without it is from before 0.163.
+    pub settled: bool,
     /// Who invited, if another of its devices has renewed the token since.
     pub inviter: Option<PeerId>,
     /// A counter-token, given by `peer` for the own invitation with this ID (PLANUNG IW3); then
@@ -177,8 +181,8 @@ pub struct HeldFrom {
     pub back: Option<String>,
 }
 
-/// Writes `held/<token-ref>.from`: `<peer-id> <unix-s>`, then `devices …`, `lost …`, `key`,
-/// `inviter …` and `back <id>`.
+/// Writes `held/<token-ref>.from`: `<peer-id> <unix-s>`, then `devices …`, `lost …`, `key`, `guest`,
+/// `settled`, `inviter …` and `back <id>`.
 pub fn save_held_from(path: &Path, r: &[u8], f: &HeldFrom) -> std::io::Result<()> {
     use crate::identity::peer_id_text;
     let mut text = format!("{} {}\n", peer_id_text(&f.peer), f.at);
@@ -188,8 +192,10 @@ pub fn save_held_from(path: &Path, r: &[u8], f: &HeldFrom) -> std::io::Result<()
             text += &format!("{k} {}\n", list.join(" "));
         }
     }
-    if f.key {
-        text += "key\n";
+    for (k, on) in [("key", f.key), ("guest", f.guest), ("settled", f.settled)] {
+        if on {
+            text += &format!("{k}\n");
+        }
     }
     if let Some(p) = &f.inviter {
         text += &format!("inviter {}\n", peer_id_text(p));
@@ -215,6 +221,8 @@ pub fn load_held_from(path: &Path, r: &[u8]) -> Option<HeldFrom> {
         devices: Vec::new(),
         lost: Vec::new(),
         key: false,
+        guest: false,
+        settled: false,
         inviter: None,
         back: None,
     };
@@ -229,6 +237,8 @@ pub fn load_held_from(path: &Path, r: &[u8]) -> Option<HeldFrom> {
             "devices" => f.devices = peers()?,
             "lost" => f.lost = peers()?,
             "key" => f.key = true,
+            "guest" => f.guest = true,
+            "settled" => f.settled = true,
             "inviter" => f.inviter = peers()?.into_iter().next(),
             "back" => f.back = (!rest.is_empty()).then(|| rest.to_string()),
             _ => {}

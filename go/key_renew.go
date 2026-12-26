@@ -370,8 +370,9 @@ func settleKeyTodo(n *NodeSetup) error {
 		case IsExcluded(ring, []byte(x.Peer)) && !lost[x.Peer]:
 			i := slices.IndexFunc(n.KeyTodo.Peers, func(y KeyTodoPeer) bool { return y.Peer == x.Peer })
 			n.KeyTodo.Peers[i].State = KeyTodoDone
+		// invited again: only an invitation made after that counts, an older one the peer may have known all along
 		case slices.ContainsFunc(records, func(r InviteRecord) bool {
-			return slices.ContainsFunc(r.Redeemed, func(y InviteRedemption) bool { return PeerID(y.Peer) == x.Peer && y.Time*1000 > x.Since })
+			return r.Created*1000 > x.Since && slices.ContainsFunc(r.Redeemed, func(y InviteRedemption) bool { return PeerID(y.Peer) == x.Peer && y.Time*1000 > x.Since })
 		}):
 			DropKeyTodo(&n.KeyTodo, x.Peer)
 		default:

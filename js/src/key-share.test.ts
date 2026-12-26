@@ -309,7 +309,7 @@ test("a guest follows the node through which it came, not another one that invit
 	};
 	await invited(other, 11, true);
 	await invited(root, 21, false);
-	saveKeyTodo(dir, { guest: true, peers: [] });
+	saveKeyTodo(dir, { guest: true, founder: false, peers: [] });
 	const k = await trustOf(dir);
 	assert.equal(takes(k, { identity: id(11) }, 11), true);
 	assert.equal(takes(k, { identity: id(11) }, 9), true, "signed by the inviting node, a stranger brings it");
@@ -338,7 +338,7 @@ test("the inviting node of a group is excluded: its other devices are strangers 
 	};
 	await invited(other, 11, true);
 	await invited(root, 21, false);
-	saveKeyTodo(dir, { guest: true, peers: [] });
+	saveKeyTodo(dir, { guest: true, founder: false, peers: [] });
 	const known = (k: KeyTrust) => (refreshKnownPeers(k.setup), [11, 12, 21, 22].map((b) => [mayHaveKeys(k, id(b).peerId), k.setup.rpc.access!.known!.has(toHex(id(b).peerId))]).flat());
 	const hear = (k: KeyTrust, signer: RenewalSigner, out: number) => {
 		const { entry } = makeRenewal(k.setup.keys.ring, signer, Date.now(), { out: [id(out).peerId] }, "two");
@@ -520,7 +520,7 @@ async function guestOf(t: TestContext, b: number, from: number, r: Root, devices
 	await hold(dir, token);
 	saveHeldRoot(join(dir, "held"), tokenRef(token.token), r.rootId);
 	saveHeldFrom(join(dir, "held"), tokenRef(token.token), { peer: id(from).peerId, at: 1, devices: devices.map((d) => id(d).peerId), key: true });
-	saveKeyTodo(dir, { guest: true, peers: [] });
+	saveKeyTodo(dir, { guest: true, founder: false, peers: [] });
 	return trustOf(dir);
 }
 

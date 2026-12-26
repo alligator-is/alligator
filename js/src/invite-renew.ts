@@ -170,7 +170,7 @@ export async function renewHeldInvites(n: NodeSetup, conns: Iterable<RpcConn>, a
 				const inviter = equalBytes(conn.peer!, inviterOf(from)) ? {} : { inviter: inviterOf(from) };
 				const next: HeldFrom = from.back
 					? { peer: from.peer, at: nowS, back: from.back }
-					: { peer: conn.peer!.slice(), at: nowS, devices, ...(from.lost ? { lost: from.lost } : {}), ...(from.key ? { key: true } : {}), ...inviter };
+					: { peer: conn.peer!.slice(), at: nowS, devices, ...(from.lost ? { lost: from.lost } : {}), ...(from.key ? { key: true } : {}), ...(from.guest ? { guest: true } : {}), settled: true, ...inviter };
 				keepForeignToken(n, newRoot, nb, next);
 				removeHeld(dir, ref);
 				const i = n.held.findIndex((x) => equalBytes(tokenRef(x.token), ref));
