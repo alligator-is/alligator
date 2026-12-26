@@ -1,6 +1,10 @@
 # Alligator v2 – Planung
 
-Stand: 2026-12-20. Bezieht sich auf [SPEC.md](SPEC.md) (jetzt Entwurf 0.9).
+Bezieht sich auf [SPEC.md](SPEC.md); welcher Entwurf gilt, steht dort in der ersten Zeile. Was zuletzt fertig wurde, steht in
+[README.de.md](../README.de.md) unter „Stand“.
+
+Die Abschnitte entstanden nacheinander, ältere behalten ihre Namen von damals: `alligator-admin` heißt seit SPEC 0.52
+`alligator` (Abschnitt 58).
 
 Dieses Dokument enthält:
 
@@ -10,10 +14,11 @@ Dieses Dokument enthält:
 - **Abschnitt 7:** Formulierungen für die offenen L-Punkte (Vorschlag für SPEC 0.4)
 - **Abschnitt 8:** Sicherheit: Bedrohungsmodell, Härtung (S1–S12), Quantencomputer (Q1–Q3),
   Schutz der Metadaten (8.8, M1–M10) und die vorgezogene PQ-Authentisierung (8.9)
-- **Abschnitt 9:** `alligator-admin`, das neue Verwaltungswerkzeug (Vorschlag)
+- **Abschnitt 9:** `alligator-admin`, das Verwaltungswerkzeug (heute `alligator`)
 - **Abschnitt 10:** Verbindungen: automatischer Aufbau, NAT-Traversal, Lastverteilung (ohne libp2p)
 - **Abschnitt 11:** Datenschutz: DSGVO und Schweizer DSG
 - **Abschnitt 12:** was ich von dir brauche
+- **Ab Abschnitt 13:** Befunde und Schritte, in der Reihenfolge, in der sie entstanden
 
 Reihenfolge der Phasen: 1 → **1b (`pq` mit PQ-Authentisierung)** → 2 → **2b (Metadaten-Stufe 2)**
 → 3 → **3b (`alligator-admin`, Admin-API; Schritte in 5b)** → 4 mit Verbindungsmanager und Lastverteilung
