@@ -25,6 +25,8 @@ const (
 	MaxWaiting = 16 << 20
 	// DefaultWriteTimeout: something waits and the transport takes nothing for this long: lost.
 	DefaultWriteTimeout = 30 * time.Second
+	// spareFrames: a list of at most this many waiting frames is used again.
+	spareFrames = 128
 	// frameCost is what a waiting frame costs besides its bytes, so that many small ones do not
 	// pass for free.
 	frameCost = 256
@@ -49,8 +51,17 @@ func send(c *RPCConn, l *lane, f Frame) {
 		shutdown(c)
 		return
 	}
+	sendEncoded(c, l, f, b, false)
+}
+
+// sendEncoded is send for a frame that is encoded already. step: it comes from the step of a call and
+// counts in c.unsent until now.
+func sendEncoded(c *RPCConn, l *lane, f Frame, b []byte, step bool) {
 	last := l.stream != nil && !ownID(c, f.ID) && (f.Type == FrameDone || f.Type == FrameError)
 	c.mu.Lock()
+	if step {
+		c.unsent--
+	}
 	if l.stream != nil && l.answered {
 		// nothing follows the answer: a handler may still send an ITEM while the other side cancels
 		c.mu.Unlock()
@@ -161,17 +172,30 @@ func openRoom(l *lane) {
 // takeMessage takes as many frames as fit together into one message of 65519 bytes. cost is what
 // written gives back; n = 0: nothing waits.
 func takeMessage(o *outbox, l *lane) (msg []byte, n, cost int) {
+	size := 0
 	o.mu.Lock()
-	defer o.mu.Unlock()
-	for n < len(l.frames) && (n == 0 || len(msg)+len(l.frames[n]) <= MaxPlaintext) {
-		msg = append(msg, l.frames[n]...)
-		l.frames[n] = nil
+	for n < len(l.frames) && (n == 0 || size+len(l.frames[n]) <= MaxPlaintext) {
+		size += len(l.frames[n])
 		n++
 	}
-	if l.frames = l.frames[n:]; len(l.frames) == 0 {
-		l.frames = nil
+	taken := l.frames[:n]
+	all := n == len(l.frames)
+	if l.frames = l.frames[n:]; all {
+		l.frames, l.spare = l.spare, nil
 	}
-	return msg, n, len(msg) + n*frameCost
+	o.mu.Unlock()
+	if n == 0 {
+		return nil, 0, 0
+	}
+	msg = make([]byte, 0, PadTarget(size)) // with room for the padding
+	for i, b := range taken {
+		msg = append(msg, b...)
+		taken[i] = nil
+	}
+	if all && cap(taken) <= spareFrames { // otherwise the frames that still wait are in the same list
+		l.spare = taken[:0]
+	}
+	return msg, n, size + n*frameCost
 }
 
 // written: the transport has taken a message of n frames.

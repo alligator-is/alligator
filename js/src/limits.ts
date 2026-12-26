@@ -270,6 +270,12 @@ export function serveAdmitted(service: Service, cfg: NodeConfig, g: Gate, socket
 	// with tokensFor those for this peer (PLANUNG EL26)
 	const own = local.tokenRefs.length > 0 ? local : { ...local, tokenRefs: tokenRefsOf(cfg.rpc?.tokens ?? []) };
 	const tokensFor = local.tokenRefs.length > 0 ? undefined : cfg.rpc?.tokensFor;
+	let rpc = cfg.rpc;
+	const refsFor = (peer: Uint8Array) => {
+		const tokens = tokensFor!(peer);
+		rpc = { ...cfg.rpc, tokens, tokensFor: undefined }; // $token and $present use the same choice
+		return tokenRefsOf(tokens);
+	};
 	acceptHello(socket, accept, own, (h) => {
 		cfg.heard?.(h.peerId!);
 		if (h.kem && !h.kemStatic && !admitKeyFetch(g, a.ip)) {
@@ -277,7 +283,7 @@ export function serveAdmitted(service: Service, cfg: NodeConfig, g: Gate, socket
 			throw alligatorError("limit", "too many fetches of the static key from this IP");
 		}
 		if (peerFull(g, h.peerId!)) throw tooMany(h.peerId!);
-	}, tokensFor && ((peer) => tokenRefsOf(tokensFor(peer))))
+	}, tokensFor && refsFor)
 		.then(async (sc) => {
 			await awaitPeer(sc, Math.max(1, end - Date.now()));
 			const peer = sc.remotePeerId!;
@@ -289,7 +295,7 @@ export function serveAdmitted(service: Service, cfg: NodeConfig, g: Gate, socket
 				throw gone ? connectionError() : tooMany(peer);
 			}
 			handshakeDone(g, a);
-			const c = serveRpc(sc, service, cfg.rpc);
+			const c = serveRpc(sc, service, rpc);
 			void c.done.then(() => releaseConn(g, a));
 			cfg.onConn?.(c);
 		})

@@ -64,7 +64,12 @@ const nextTick: (f: () => void) => void = typeof setImmediate === "function" ? (
  */
 export function sendFrame(c: RpcConn, f: Frame): void {
 	if (c.closed || c.ended) return;
-	const b = encodeFrames([f]);
+	sendEncoded(c, encodeFrames([f]));
+}
+
+/** `sendFrame` with the bytes of the frame, for those who have encoded it already to see whether it fits. */
+export function sendEncoded(c: RpcConn, b: Uint8Array): void {
+	if (c.closed || c.ended) return;
 	if (b.length > MAX_PLAINTEXT) return closeRpc(c);
 	c.outbox.frames.push(b);
 	c.outbox.waiting += b.length + FRAME_COST;
@@ -74,6 +79,15 @@ export function sendFrame(c: RpcConn, f: Frame): void {
 		nextTick(() => flush(c));
 	}
 }
+
+/** Resolves in the next round of the event loop, once what has been queued until then has gone out. */
+export const afterSending = (c: RpcConn): Promise<void> =>
+	new Promise((r) =>
+		nextTick(() => {
+			if (!c.closed) flush(c);
+			r();
+		}),
+	);
 
 /** Hands on what the transport may have; the rest follows as soon as it has taken that. */
 export function flush(c: RpcConn): void {

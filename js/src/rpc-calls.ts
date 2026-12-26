@@ -8,7 +8,7 @@ import { stepCall, type CallEvent, type CallState, type CallStep } from "./calls
 import type { RpcConn } from "./rpc.ts";
 import { callError } from "./rpc-service.ts";
 import { valueSize, releaseBytes } from "./goaway.ts";
-import { sendFrame } from "./outbox.ts";
+import { sendEncoded, sendFrame } from "./outbox.ts";
 
 /**
  * A call on one side: the state from callstate.ts and what the application still
@@ -54,8 +54,11 @@ export type CallEntry = {
  * Applies an event to a call, turns the result into a notice to the application and
  * sends the step's frames.
  */
-/** `message`: text of a received ERROR or of the sent one on `fail`. */
-export function stepEntry(c: RpcConn, e: CallEntry, ev: CallEvent, message?: string): CallStep {
+/**
+ * `message`: text of a received ERROR or of the sent one on `fail`. `encoded`: the bytes of the frame, for
+ * an event that sends one.
+ */
+export function stepEntry(c: RpcConn, e: CallEntry, ev: CallEvent, message?: string, encoded?: Uint8Array): CallStep {
 	const [st, r] = stepCall(e.st, ev);
 	const canceled = !e.callee && st.phase === "aborting" && e.st.phase !== "aborting";
 	e.st = st;
@@ -90,7 +93,8 @@ export function stepEntry(c: RpcConn, e: CallEntry, ev: CallEvent, message?: str
 			c.waiters.shift()?.();
 		}
 	}
-	for (const f of r.send) sendFrame(c, ev.type === "fail" && message && f.type === "error" ? { ...f, message } : f);
+	if (encoded && r.send.length === 1) sendEncoded(c, encoded);
+	else for (const f of r.send) sendFrame(c, ev.type === "fail" && message && f.type === "error" ? { ...f, message } : f);
 	if (canceled) c.waiters.shift()?.(); // its slot is free, once the cancellation is on its way
 	if (!r.local) for (const w of e.waiters.splice(0)) w();
 	return r;

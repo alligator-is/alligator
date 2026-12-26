@@ -523,15 +523,14 @@ func stepEntry(c *RPCConn, e *callEntry, ev CallEvent) CallStep {
 
 // sendAll sends the frames of steps of one call (without c.mu locked).
 func sendAll(c *RPCConn, l *lane, fs []Frame) {
-	if len(fs) == 0 {
-		return
-	}
 	for _, f := range fs {
-		send(c, l, f)
+		b, err := EncodeFrames(f)
+		if err != nil || len(b) > MaxPlaintext {
+			shutdown(c)
+			return
+		}
+		sendEncoded(c, l, f, b, true)
 	}
-	c.mu.Lock()
-	c.unsent -= len(fs)
-	c.mu.Unlock()
 }
 
 // ownID says whether an ID belongs to the own calls (initiator odd, SPEC 6.1).

@@ -164,10 +164,11 @@ export function heldFor(n: NodeSetup, peer: PeerId): TokenBundle[] {
 	const hd = heldDir(n.path);
 	const mine: TokenBundle[] = [];
 	const open: TokenBundle[] = [];
-	const own = ownDevices(dirname(n.path));
+	// only for a counter-token, as every connection comes here
+	const isOwn = (peer: PeerId) => ownDevices(dirname(n.path)).some((p) => equalBytes(p, peer));
 	for (const b of n.held) {
 		const f = loadHeldFrom(hd, tokenRef(b.token));
-		if (!f || (f.back && own.some((p) => equalBytes(p, f.peer)))) open.push(b);
+		if (!f || (f.back && isOwn(f.peer))) open.push(b);
 		else if ((f.back ? [f.peer] : fromGroup(f)).some((p) => equalBytes(p, peer))) mine.push(b);
 	}
 	return [...mine, ...open].slice(0, HELLO_TOKEN_SLOTS);

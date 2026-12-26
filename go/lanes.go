@@ -18,6 +18,7 @@ type lane struct {
 
 	// Under outbox.mu.
 	frames  [][]byte      // encoded, they wait for the writer (batching, SPEC 5)
+	spare   [][]byte      // of the writer: the emptied list, for the next frames
 	count   int           // of them and of those that are being written
 	waiting int           // their bytes, with frameCost each
 	over    bool          // the writer has ended, further frames go nowhere

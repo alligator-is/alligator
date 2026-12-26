@@ -220,7 +220,7 @@ async function runHandler(c: RpcConn, e: CallEntry, m: ServiceMethod, call: Call
 		try {
 			const b = encodeFrames([{ type: "done", id: e.id, result: result ?? null }]);
 			if (b.length <= MAX_PLAINTEXT) {
-				stepEntry(c, e, { type: "finish", value: result ?? null }); // after cancellation: discarded
+				stepEntry(c, e, { type: "finish", value: result ?? null }, undefined, b); // after cancellation: discarded
 				return;
 			}
 		} catch {

@@ -57,6 +57,15 @@ export function encodeFrames(frames: Frame[]): Uint8Array {
 	return concatBytes(...frames.map((f) => encodeValue(frameValue(f))));
 }
 
+/**
+ * Puts another ID into a CALL that was encoded alone with `Number.MAX_SAFE_INTEGER` as its ID, without
+ * encoding the arguments again.
+ */
+export function callWithId(b: Uint8Array, id: number): Uint8Array {
+	// array of 4, type 1, then the ID: one byte of head and eight of the number
+	return concatBytes(b.subarray(0, 2), encodeValue(id), b.subarray(11));
+}
+
 function frameError() {
 	return alligatorError("cbor", "frame does not conform to Appendix C");
 }

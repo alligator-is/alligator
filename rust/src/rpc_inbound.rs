@@ -3,7 +3,7 @@
 use crate::callstate::{CallEvent, call_active, new_call_state};
 use crate::cbor::Value;
 use crate::describe_text::{describe_lang, descriptions_in};
-use crate::frames::{Frame, decode_frames, encode_frames};
+use crate::frames::{Frame, decode_frames};
 use crate::goaway::{on_goaway, refuse_hopeless};
 use crate::lanes::{LaneRef, break_off, end_soon, on_lane, own_lanes, wait_for_room};
 use crate::manifest::{
@@ -14,12 +14,12 @@ use crate::manifest::{
     KIND_OUTPUT, METHOD_GOAWAY, METHOD_INVITE, METHOD_LOOKUP, METHOD_PING, METHOD_REVOCATIONS,
 };
 use crate::noise::decrypt;
-use crate::outbox::send_all;
+use crate::outbox::{encode_fitting, send_all};
 use crate::quic::quic_closed;
 use crate::rpc::{
     CODE_BAD_REQUEST, CODE_CANCELED, CODE_FORBIDDEN, CODE_GOING_AWAY, CODE_INTERNAL,
     CODE_NOT_FOUND, CODE_TIMEOUT, CODE_TOO_MANY, Entry, EntryData, EntryRef, RpcConn, close_rpc,
-    own_id, step_done, step_entry, step_locked,
+    own_id, step_done, step_encoded, step_entry, step_locked,
 };
 use crate::rpc_access::{
     Right, audit_call, guest_from, invite_answer, lookup_handler, may_fetch, present_answer,
@@ -31,7 +31,7 @@ use crate::rpc_service::{
 };
 use crate::stream::{Stream, check_result};
 use crate::transport::BoxStream;
-use crate::transport::{MAX_PLAINTEXT, TransportError, read_frame};
+use crate::transport::{TransportError, read_frame};
 use crate::waiting::{hold_call, hold_frame, take_waiting};
 use std::collections::VecDeque;
 use std::sync::{Arc, Mutex};
@@ -504,16 +504,21 @@ fn finish_call(c: &RpcConn, e: &EntryRef, method: &str, res: Result<Value, CallE
     let res = res.and_then(|v| {
         let f = Frame::Done {
             id: e.id,
-            result: Some(v.clone()),
+            result: Some(v),
         };
-        match encode_frames(std::slice::from_ref(&f)) {
-            Ok(b) if b.len() <= MAX_PLAINTEXT => Ok(v),
+        match (encode_fitting(&f), f) {
+            (
+                Some(b),
+                Frame::Done {
+                    result: Some(v), ..
+                },
+            ) => Ok((v, b)),
             _ => Err(call_error(CODE_INTERNAL, None)),
         }
     });
     // after cancellation: result dropped (Appendix E)
     match res {
-        Ok(v) => step_entry(c, e, CallEvent::Finish(v), None),
+        Ok((v, b)) => step_encoded(c, e, CallEvent::Finish(v), b),
         Err(err) if sendable_code(err.code) => {
             step_entry(c, e, CallEvent::Fail(err.code), err.message)
         }
