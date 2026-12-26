@@ -11,7 +11,6 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
-	"maps"
 	"math"
 	"regexp"
 	"slices"
@@ -20,7 +19,6 @@ import (
 	"time"
 
 	"github.com/eclipse-biscuit/biscuit-go/v2"
-	"github.com/eclipse-biscuit/biscuit-go/v2/datalog"
 	"github.com/eclipse-biscuit/biscuit-go/v2/parser"
 	"golang.org/x/crypto/blake2s"
 )
@@ -59,13 +57,6 @@ const (
 	DecisionCache = 60 * time.Second
 	// MaxDecisionCache: above this the cache is cleared.
 	MaxDecisionCache = 10_000
-	// BusyChecks: this many checks of a peer per BusyWindow may end because of time; then none
-	// starts until the window ends (9.2, PLANUNG HL2).
-	BusyChecks = 8
-	BusyWindow = time.Second
-	// BusyShare: these checks may take this part of the time (one quarter), however slow the
-	// computer is (PLANUNG HL20).
-	BusyShare = 4
 	// MaxArgFacts: at most this many arguments become arg facts.
 	MaxArgFacts = 16
 	// MaxArgString: longest string that is taken over as an arg fact (bytes UTF-8).
@@ -92,62 +83,8 @@ type azRoot struct {
 	id    []byte
 	key   ed25519.PublicKey
 	pqKey []byte
-	// scope of a restricted root (PLANUNG BR1–BR5, ZB1), nil = unrestricted; scoped: local facts
-	// with the policies of the scope (direct, groups, both), parsed when the scope or
-	// access.datalog changes.
-	scope  *RootScope
-	scoped [3]biscuit.ParsedAuthorizer
-}
-
-// ScopePolicies returns the policies for tokens of a root with a scope (PLANUNG BR5, ZB1):
-// with direct the rules for right and right_prefix, with groups the rules over groups only for
-// the groups in the scope, as constants in the policy, one rule each, so that no fact in a token
-// can widen them (no allowed_group facts: a token could bring them itself). Which of them apply
-// to a call is decided in code before (ScopeRules).
-func ScopePolicies(scope RootScope, direct, groups bool) string {
-	lines := []string{}
-	if direct {
-		lines = append(lines,
-			"allow if peer($p), holder($p), method($m), right($m);",
-			"allow if peer($p), holder($p), method($m), right_prefix($x), $m.starts_with($x);")
-	}
-	if groups {
-		for _, g := range scope.Groups {
-			lines = append(lines,
-				fmt.Sprintf(`allow if peer($p), holder($p), method($m), group("%s"), group_right("%s", $m);`, g, g),
-				fmt.Sprintf(`allow if peer($p), holder($p), method($m), group("%s"), group_prefix("%s", $x), $m.starts_with($x);`, g, g))
-		}
-	}
-	lines = append(lines, "deny if true;")
-	return strings.Join(lines, "\n")
-}
-
-// ScopeRules reports which rules of a restricted root apply to a method (PLANUNG ZB1, SPEC
-// 8.12): direct rights only under a prefix of the scope (for admin.* only a prefix that itself
-// begins with "admin."), group rights for every method except admin.*, never the takeover
-// methods.
-func ScopeRules(scope RootScope, method string) (direct, groups bool) {
-	if IsTakeoverMethod(method) {
-		return false, false
-	}
-	admin := strings.HasPrefix(method, "admin.")
-	direct = slices.ContainsFunc(scope.Prefixes, func(p string) bool {
-		return strings.HasPrefix(method, p) && (!admin || strings.HasPrefix(p, "admin."))
-	})
-	return direct, !admin && len(scope.Groups) > 0
-}
-
-// parseScope parses the three policy sets of a root's scope with the local facts.
-func (az *Authorizer) parseScope(s RootScope) ([3]biscuit.ParsedAuthorizer, error) {
-	var out [3]biscuit.ParsedAuthorizer
-	for i, dg := range [3][2]bool{{true, false}, {false, true}, {true, true}} {
-		a, err := parser.FromStringAuthorizer(az.accessCode + "\n" + ScopePolicies(s, dg[0], dg[1]))
-		if err != nil {
-			return out, err
-		}
-		out[i] = a
-	}
-	return out, nil
+	// scope of a restricted root (PLANUNG BR1–BR5, ZB1), nil = unrestricted.
+	scope *RootScope
 }
 
 type storedToken struct {
@@ -171,22 +108,6 @@ type groupCacheEntry struct {
 	until   time.Time
 }
 
-// busyChecks are the checks of a peer that ended because of time: the start of the first, how many,
-// and how long they took.
-type busyChecks struct {
-	from time.Time
-	n    int
-	took time.Duration
-}
-
-// busyUntil: until when the counter counts, a window long enough that its checks took at most the share.
-func busyUntil(w busyChecks) time.Time { return w.from.Add(max(BusyWindow, w.took*BusyShare)) }
-
-// busyLimited: no further check starts, too many or they took too long together.
-func busyLimited(w busyChecks, now time.Time) bool {
-	return now.Before(busyUntil(w)) && (w.n >= BusyChecks || w.took*BusyShare >= BusyWindow)
-}
-
 type decisionEntry struct {
 	allow bool
 	until time.Time
@@ -203,8 +124,10 @@ type Authorizer struct {
 	strict biscuit.ParsedAuthorizer
 	// adminRemote from node.json: methods under takeover protection over the network (11.1)
 	adminRemote bool
-	// accessCode: canonical text of the local facts, for the policies per scope (PLANUNG BR5).
-	accessCode string
+	// rights: the local facts by group, for roots with a scope (8.12, PLANUNG TK1).
+	rights map[string]GroupRights
+	// scoped: parsed policies for roots with a scope, by their text (scopedPolicies).
+	scoped map[string][]biscuit.Policy
 	// localFacts do not count against limits.Facts (9.2).
 	localFacts int
 	limits     AuthorizerLimits
@@ -213,8 +136,11 @@ type Authorizer struct {
 	cache      map[string]decisionEntry
 	// groupCache: groups per peer, 60 s like decisions (PLANUNG GZ5).
 	groupCache map[string]groupCacheEntry
-	// busy: checks per peer that ended because of time, in a window of BusyWindow (9.2, PLANUNG HL2).
+	// busy: checks per peer that ended because of time or cost much, in a window of BusyWindow (9.2,
+	// PLANUNG HL2, TK4).
 	busy map[string]busyChecks
+	// slow: how many checks ended because of time so far, of all peers.
+	slow int
 	// version counts the changes of roots, scopes, group rights and revocations: a TokenGrant from
 	// before is to be looked at again.
 	version uint64
@@ -248,7 +174,7 @@ func NewAuthorizer(o AuthorizerOptions) (*Authorizer, error) {
 	if err != nil {
 		return nil, err
 	}
-	az := &Authorizer{profile: o.Profile, node: bytes.Clone(o.Node), local: local, strict: strict, adminRemote: o.AdminRemote, accessCode: AccessCode(o.Access), localFacts: len(o.Access), limits: DefaultAuthorizerLimits,
+	az := &Authorizer{profile: o.Profile, node: bytes.Clone(o.Node), local: local, strict: strict, adminRemote: o.AdminRemote, rights: groupRights(o.Access), scoped: map[string][]biscuit.Policy{}, localFacts: len(o.Access), limits: DefaultAuthorizerLimits,
 		revoked: map[string]bool{}, peers: map[string][]*storedToken{}, cache: map[string]decisionEntry{}, groupCache: map[string]groupCacheEntry{}, busy: map[string]busyChecks{}}
 	if o.Limits != nil {
 		az.limits = *o.Limits
@@ -358,14 +284,7 @@ func SetAccess(az *Authorizer, facts []AccessFact) error {
 	}
 	az.mu.Lock()
 	defer az.mu.Unlock()
-	az.local, az.strict, az.localFacts, az.accessCode = local, strict, len(facts), AccessCode(facts)
-	for _, r := range az.roots {
-		if r.scope != nil {
-			if r.scoped, err = az.parseScope(*r.scope); err != nil {
-				return err
-			}
-		}
-	}
+	az.local, az.strict, az.localFacts, az.rights = local, strict, len(facts), groupRights(facts)
 	az.clearCaches()
 	return nil
 }
@@ -380,14 +299,13 @@ func SetRootScope(az *Authorizer, id []byte, scope *RootScope) bool {
 			continue
 		}
 		if scope == nil {
-			r.scope, r.scoped = nil, [3]biscuit.ParsedAuthorizer{}
+			r.scope = nil
 		} else {
 			s := RootScope{Prefixes: slices.Clone(scope.Prefixes), Groups: slices.Clone(scope.Groups)}
-			scoped, err := az.parseScope(s)
-			if err != nil {
-				return false
+			if _, err := az.scopedPolicies(true, s.Groups); err != nil {
+				return false // a group that no policy can name
 			}
-			r.scope, r.scoped = &s, scoped
+			r.scope = &s
 		}
 		az.clearCaches()
 		return true
@@ -525,11 +443,8 @@ func CheckForeignToken(az *Authorizer, rootID, peer []byte, t TokenBundle) strin
 	if _, err := ParseRootID(rootID); err != nil || (az.profile == ProfilePQ && RootIDProfile(rootID) != "pq") {
 		return "root"
 	}
-	tok, err := biscuit.Unmarshal(t.Token)
-	if err != nil {
-		return "root"
-	}
-	if _, err := tok.Authorizer(newAzRoot(rootID, nil).key); err != nil {
+	tok, root := signedBy(t.Token, []*azRoot{newAzRoot(rootID, nil)})
+	if root == nil {
 		return "root"
 	}
 	if az.profile == ProfilePQ {
@@ -564,23 +479,17 @@ func (az *Authorizer) verifyToken(peer []byte, t TokenBundle, list []*storedToke
 	if len(list) >= az.limits.TokensPerPeer {
 		return nil, "limit"
 	}
-	tok, err := biscuit.Unmarshal(t.Token)
-	if err != nil {
-		return nil, "root"
-	}
-	var root *azRoot
-	for _, r := range az.roots {
-		if _, err := tok.Authorizer(r.key); err == nil {
-			root = r
-			break
-		}
-	}
+	tok, root := signedBy(t.Token, az.roots)
 	if root == nil {
 		return nil, "root"
 	}
 	var ids []string
 	for _, id := range tok.RevocationIds() {
 		ids = append(ids, hex.EncodeToString(id))
+	}
+	// The same blocks can be written with other bytes, and so with another ref (8.7, PLANUNG TK6).
+	if slices.ContainsFunc(list, func(x *storedToken) bool { return slices.Equal(x.revocationIDs, ids) }) {
+		return nil, "duplicate"
 	}
 	if slices.ContainsFunc(ids, func(id string) bool { return az.revoked[id] }) {
 		return nil, "revoked"
@@ -729,7 +638,10 @@ func ArgLiteral(v any) (string, bool) {
 			return fmt.Sprint(x), true
 		}
 	case []byte:
-		return "hex:" + hex.EncodeToString(x), true
+		// Empty bytes are left out: not every Datalog parser reads hex: without digits (PLANUNG TK2).
+		if len(x) > 0 {
+			return "hex:" + hex.EncodeToString(x), true
+		}
 	case string:
 		if len(x) <= MaxArgString && !argBad.MatchString(x) {
 			return `"` + x + `"`, true
@@ -765,70 +677,6 @@ func CallFactsText(az *Authorizer, c CallFacts) (string, bool) {
 // callFactsMax: maximum facts of a call (peer, node, method, kind, time, arg).
 const callFactsMax = 5 + MaxArgFacts
 
-// run evaluates a token of peer and returns allow, deny, limit (too many facts or iterations) or
-// busy: it took too long, which says nothing about the right (8.5, PLANUNG HL1). limit and busy
-// are never cached: which limit takes effect first depends on library and load.
-// If the evaluation ends because of time, it is repeated once (9.2: wall-clock time under load).
-// The library reads the clock also within a rule; TS and Rust need a limit of steps for that.
-// extra: local facts besides access.datalog. full: the peer had too many such checks; a decision
-// over several tokens asks once before the first, so a slow token never hides a good one.
-func (az *Authorizer) run(peer []byte, t *storedToken, facts biscuit.ParsedBlock, local biscuit.ParsedAuthorizer, extra int, full bool) string {
-	if full {
-		return "busy"
-	}
-	p, now := hex.EncodeToString(peer), time.Now()
-	w, ok := az.busy[p]
-	o := az.runOnce(t, facts, local, extra)
-	if o == "time" {
-		o = az.runOnce(t, facts, local, extra)
-	}
-	if o != "time" {
-		return o
-	}
-	if !ok || !now.Before(busyUntil(w)) {
-		w = busyChecks{from: now}
-	}
-	w.n++
-	w.took += time.Since(now)
-	az.busy[p] = w
-	return "busy"
-}
-
-func (az *Authorizer) isFull(peer []byte) bool {
-	w, ok := az.busy[hex.EncodeToString(peer)]
-	return ok && busyLimited(w, time.Now())
-}
-
-// SweepBusyChecks removes the counters of BusyChecks that limit nothing any more (13.3).
-func SweepBusyChecks(az *Authorizer, now time.Time) {
-	az.mu.Lock()
-	defer az.mu.Unlock()
-	maps.DeleteFunc(az.busy, func(_ string, w busyChecks) bool { return !now.Before(busyUntil(w)) })
-}
-
-func (az *Authorizer) runOnce(t *storedToken, facts biscuit.ParsedBlock, local biscuit.ParsedAuthorizer, extra int) string {
-	// MaxFacts counts all facts of the world; but the limit applies to those from the token (9.2).
-	a, err := t.biscuit.Authorizer(t.root.key, biscuit.WithWorldOptions(
-		datalog.WithMaxFacts(az.limits.Facts+az.localFacts+extra+callFactsMax),
-		datalog.WithMaxIterations(az.limits.Iterations),
-		datalog.WithMaxDuration(time.Duration(az.limits.TimeMs)*time.Millisecond)))
-	if err != nil {
-		return "deny"
-	}
-	a.AddBlock(facts)
-	a.AddAuthorizer(local)
-	switch err := a.Authorize(); {
-	case err == nil:
-		return "allow"
-	case errors.Is(err, datalog.ErrWorldRunLimitTimeout):
-		return "time"
-	case errors.Is(err, datalog.ErrWorldRunLimitMaxFacts), errors.Is(err, datalog.ErrWorldRunLimitMaxIterations):
-		return "limit"
-	default:
-		return "deny"
-	}
-}
-
 // Authorize decides a call (8.5). Without a token nothing is allowed.
 func Authorize(az *Authorizer, c CallFacts) Decision {
 	az.mu.Lock()
@@ -841,15 +689,14 @@ func Authorize(az *Authorizer, c CallFacts) Decision {
 	list := az.peers[p]
 	allow, limited, busy := false, false, false
 	full := az.isFull(c.Peer)
-	for _, t := range list {
-		o := az.evaluate(t, c, full)
-		if o == "allow" {
-			allow = true
-			break
-		}
-		limited = limited || o != "deny"
-		busy = busy || o == "busy"
-	}
+	allow = counted(az, c.Peer, func() bool {
+		return slices.ContainsFunc(list, func(t *storedToken) bool {
+			o := az.evaluate(t, c, full)
+			limited = limited || o == "limit" || o == "busy"
+			busy = busy || o == "busy"
+			return o == "allow"
+		})
+	})
 	// Do not cache: tokens with arg (8.5) and rejections due to a run limit.
 	if !slices.ContainsFunc(list, func(t *storedToken) bool { return t.usesArg }) && (allow || !limited) {
 		if len(az.cache) >= MaxDecisionCache {
@@ -882,20 +729,24 @@ func PeerGroups(az *Authorizer, peer []byte, now time.Time, roots [][]byte) Peer
 	} else {
 		limited := false
 		text := fmt.Sprintf("peer(hex:%s);\nnode(hex:%x);\ntime(%s);", p, az.node, now.UTC().Truncate(time.Second).Format(time.RFC3339))
-		if facts, err := parser.FromStringBlock(text); err == nil {
+		if facts, err := parseFacts(text); err == nil {
 			full := az.isFull(peer)
-			for _, t := range az.peers[p] {
-				groups := scopedGroups(t)
-				if len(groups) == 0 {
-					continue
+			limited = counted(az, peer, func() bool {
+				limited := false
+				for _, t := range az.peers[p] {
+					groups := scopedGroups(t)
+					if len(groups) == 0 {
+						continue
+					}
+					switch az.run(t, facts, groupPolicy, 0, full) {
+					case "allow":
+						entries = append(entries, groupEntry{root: hex.EncodeToString(t.root.id), groups: groups})
+					case "limit", "busy":
+						limited = true
+					}
 				}
-				switch az.run(peer, t, facts, groupPolicy, 0, full) {
-				case "allow":
-					entries = append(entries, groupEntry{root: hex.EncodeToString(t.root.id), groups: groups})
-				case "limit", "busy":
-					limited = true
-				}
-			}
+				return limited
+			})
 		}
 		if !limited {
 			if len(az.groupCache) >= MaxDecisionCache {
@@ -928,7 +779,7 @@ func HeldGroups(az *Authorizer, peer []byte, bundles []TokenBundle, now time.Tim
 	defer az.mu.Unlock()
 	out := []string{}
 	text := fmt.Sprintf("peer(hex:%x);\nnode(hex:%x);\ntime(%s);", peer, az.node, now.UTC().Truncate(time.Second).Format(time.RFC3339))
-	facts, err := parser.FromStringBlock(text)
+	facts, err := parseFacts(text)
 	if err != nil {
 		return out
 	}
@@ -941,7 +792,7 @@ func HeldGroups(az *Authorizer, peer []byte, bundles []TokenBundle, now time.Tim
 		if len(groups) == 0 {
 			continue
 		}
-		if az.run(peer, st, facts, groupPolicy, 0, az.isFull(peer)) == "allow" {
+		if counted(az, peer, func() string { return az.run(st, facts, groupPolicy, 0, az.isFull(peer)) }) == "allow" {
 			for _, g := range groups {
 				if !slices.Contains(out, g) {
 					out = append(out, g)

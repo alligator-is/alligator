@@ -26,6 +26,10 @@ import { installRpcParts } from "./rpc.ts";
 
 /** Poll interval per root (SPEC 8.8: at least every 15 min). */
 export const REVOCATION_POLL_MS = 15 * 60_000;
+/** The whole answer to one poll of a root has to be there after this time (SPEC 8.8, PLANUNG TK3). */
+export const REVOCATION_ANSWER_MS = 30_000;
+/** The clock may go back by this much before deleted entries are fetched again (SPEC 8.8, 9.5). */
+const CLOCK_SLACK_S = 300;
 
 /**
  * Result of storing an entry: `ok`, `known` (this `seq` is already present), `expired`,
@@ -47,7 +51,9 @@ export type RevocationRoot = {
 	seen: Set<number>;
 	/** seq → entry */
 	entries: Map<number, { entry: Uint8Array; r: Revocation }>;
-	/** last started poll (ms), so polling happens at most once per interval */
+	/** the latest time by the own clock (s) at which an entry was deleted or left out as expired; 0 = never (8.8) */
+	dropped: number;
+	/** last started poll (ms, monotonic), so polling happens at most once per interval */
 	lastPoll: number;
 	polling: boolean;
 	/**
@@ -59,11 +65,12 @@ export type RevocationRoot = {
 
 /**
  * Store of revocations per root (key: root ID hex), optionally with a directory for the
- * files, and the poll interval in ms.
+ * files, the poll interval and the time for one answer in ms.
  */
 export type RevocationStore = {
 	dir?: string;
 	pollMs: number;
+	answerMs: number;
 	roots: Map<string, RevocationRoot>;
 	/** write learned ML-DSA keys there as `<root-id hex>.pq` (11.4) */
 	keysDir?: string;
@@ -114,6 +121,7 @@ export function learnRootPqKeys(s: RevocationStore, keyOf: (rootId: Uint8Array) 
 		const k = keyOf(root.rootId);
 		if (!k || !rootPqKeyMatches(root.rootId, k)) continue;
 		root.rootPqKey = k;
+		root.lastPoll = 0; // until now no entry of it could be verified: ask at once (8.8)
 		if (s.keysDir) {
 			mkdirSync(s.keysDir, { recursive: true });
 			const file = join(s.keysDir, `${toHex(root.rootId)}.pq`);
@@ -134,8 +142,8 @@ export function learnRootPqKeys(s: RevocationStore, keyOf: (rootId: Uint8Array) 
 }
 
 /** Creates the store for the configured roots; with `dir` existing files are loaded and verified. */
-export function createRevocationStore(roots: RevocationRootConfig[], o: { dir?: string; pollMs?: number; now?: Date } = {}): RevocationStore {
-	const s: RevocationStore = { dir: o.dir, pollMs: o.pollMs ?? REVOCATION_POLL_MS, roots: new Map() };
+export function createRevocationStore(roots: RevocationRootConfig[], o: { dir?: string; pollMs?: number; answerMs?: number; now?: Date } = {}): RevocationStore {
+	const s: RevocationStore = { dir: o.dir, pollMs: o.pollMs ?? REVOCATION_POLL_MS, answerMs: o.answerMs ?? REVOCATION_ANSWER_MS, roots: new Map() };
 	for (const r of roots) s.roots.set(toHex(r.rootId), newRoot(r));
 	if (!o.dir) return s;
 	mkdirSync(o.dir, { recursive: true });
@@ -145,7 +153,7 @@ export function createRevocationStore(roots: RevocationRootConfig[], o: { dir?: 
 }
 
 function newRoot(r: RevocationRootConfig): RevocationRoot {
-	return { rootId: r.rootId.slice(), rootPqKey: r.rootPqKey, maxSeq: 0, gapless: 0, seen: new Set(), entries: new Map(), lastPoll: 0, polling: false };
+	return { rootId: r.rootId.slice(), rootPqKey: r.rootPqKey, maxSeq: 0, gapless: 0, seen: new Set(), entries: new Map(), dropped: 0, lastPoll: 0, polling: false };
 }
 
 /** Raise `gapless` as far as the seqs above it are known without gaps. */
@@ -157,9 +165,31 @@ function advance(root: RevocationRoot): void {
 	}
 }
 
-/** Remembers a known seq without a stored entry. */
-function sawSeq(root: RevocationRoot, q: number): void {
+/** Remembers a known seq without a stored entry, and when the own clock said that it has expired. */
+function dropSeq(root: RevocationRoot, q: number, now: Date): void {
 	if (q > root.gapless) root.seen.add(q);
+	root.dropped = Math.max(root.dropped, nowSecs(now));
+}
+
+/** Was the clock ahead when an entry was deleted or left out: is that time still to come? */
+const clockWasAhead = (dropped: number, now: Date) => dropped > nowSecs(now) + CLOCK_SLACK_S;
+
+/**
+ * If the own clock was ahead when entries of a root were deleted, they may still be needed: forgets
+ * which are known, so that the next poll asks for all again, at once (8.8, PLANUNG TK5).
+ */
+export function refetchAfterClock(s: RevocationStore, now = new Date()): void {
+	for (const root of s.roots.values()) {
+		if (!clockWasAhead(root.dropped, now)) continue;
+		root.dropped = 0;
+		root.gapless = 0;
+		root.seen.clear();
+		// what waits for the key of a pq root says no more than the file did
+		if (root.pending) root.pending.gapless = 0;
+		root.lastPoll = 0;
+		advance(root);
+		save(s, root);
+	}
 }
 
 function loadRoot(dir: string, root: RevocationRoot, now: Date): void {
@@ -169,9 +199,12 @@ function loadRoot(dir: string, root: RevocationRoot, now: Date): void {
 	} catch {
 		return; // missing or broken: start empty
 	}
-	// [maxSeq, [* entry], gapless]; without gapless (older files) catch-up starts at 0
-	if (!Array.isArray(v) || (v.length !== 2 && v.length !== 3) || !isUint(v[0]) || !Array.isArray(v[1])) return;
-	const gapless = isUint(v[2]) && v[2] <= v[0] ? v[2] : 0;
+	// [maxSeq, [* entry], gapless, ? dropped]; without gapless (older files) catch-up starts at 0
+	if (!Array.isArray(v) || v.length < 2 || v.length > 4 || !isUint(v[0]) || !Array.isArray(v[1])) return;
+	const dropped = isUint(v[3]) ? v[3] : 0;
+	const ahead = clockWasAhead(dropped, now);
+	const gapless = !ahead && isUint(v[2]) && v[2] <= v[0] ? v[2] : 0;
+	root.dropped = ahead ? 0 : dropped;
 	if (waitsForKey(root)) {
 		root.pending = { entries: v[1].filter((e): e is Uint8Array => e instanceof Uint8Array), maxSeq: v[0], gapless };
 		return;
@@ -211,7 +244,7 @@ function addToRoot(root: RevocationRoot, entry: Uint8Array, now: Date): { result
 	if (root.entries.has(r.seq)) return { result: "known", revocation: r };
 	root.maxSeq = Math.max(root.maxSeq, r.seq);
 	if (expired(r, now)) {
-		sawSeq(root, r.seq);
+		dropSeq(root, r.seq, now);
 		advance(root);
 		return { result: "expired", revocation: r };
 	}
@@ -224,7 +257,7 @@ function save(s: RevocationStore, root: RevocationRoot): void {
 	if (!s.dir || waitsForKey(root)) return; // without a key the file stays as it is (11.4)
 	const entries = [...root.entries.keys()].sort((a, b) => a - b).map((k) => root.entries.get(k)!.entry);
 	const file = join(s.dir, toHex(root.rootId));
-	writeFileSync(`${file}.tmp`, encodeValue([root.maxSeq, entries, root.gapless]));
+	writeFileSync(`${file}.tmp`, encodeValue([root.maxSeq, entries, root.gapless, ...(root.dropped ? [root.dropped] : [])]));
 	renameSync(`${file}.tmp`, file);
 }
 
@@ -272,7 +305,7 @@ export function pruneRevocations(s: RevocationStore, now = new Date()): number {
 		for (const [q, e] of root.entries)
 			if (expired(e.r, now)) {
 				root.entries.delete(q);
-				sawSeq(root, q);
+				dropSeq(root, q, now);
 			}
 		if (root.entries.size !== before) {
 			n += before - root.entries.size;
@@ -283,4 +316,4 @@ export function pruneRevocations(s: RevocationStore, now = new Date()): number {
 }
 
 // the call layer reaches the store only through here (WS21)
-installRpcParts({ revocations: { addRevocation, learnRootPqKeys, pruneRevocations, revocationsSince, revokedIds } });
+installRpcParts({ revocations: { addRevocation, learnRootPqKeys, pruneRevocations, refetchAfterClock, revocationsSince, revokedIds } });

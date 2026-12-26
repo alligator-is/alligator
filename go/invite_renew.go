@@ -154,16 +154,24 @@ func inviteRenewMethod(n *NodeSetup, id uint64, now func() time.Time) ServiceMet
 
 var tokenExpiryPattern = regexp.MustCompile(`time\(\$t\), \$t < (\d{4}-\d\d-\d\dT[\d:]+(?:Z|[+-]\d\d:\d\d))`)
 
-// tokenExpiry is the expiry from the authority block (check if time($t), $t < …); String
-// shows the authority block first (Code leaves it out).
+// authorityText is the authority block of a token as text; String shows it first (Code leaves it
+// out). Also from a timer (RenewHeldInvites), so guarded.
+func authorityText(token []byte) (string, error) {
+	return guarded(func() (string, error) {
+		tok, err := biscuit.Unmarshal(token)
+		if err != nil {
+			return "", err
+		}
+		text, _, _ := strings.Cut(tok.String(), "blocks:")
+		return text, nil
+	})
+}
+
+// tokenExpiry is the expiry from the authority block (check if time($t), $t < …).
 func tokenExpiry(token []byte) (time.Time, bool) {
-	tok, err := biscuit.Unmarshal(token)
+	text, err := authorityText(token)
 	if err != nil {
 		return time.Time{}, false
-	}
-	text := tok.String()
-	if i := strings.Index(text, "blocks:"); i >= 0 {
-		text = text[:i]
 	}
 	m := tokenExpiryPattern.FindStringSubmatch(text)
 	if m == nil {

@@ -1,4 +1,4 @@
-# Alligator v2 – Protokoll-Spezifikation (Entwurf 0.157)
+# Alligator v2 – Protokoll-Spezifikation (Entwurf 0.161)
 
 Ziel: verschlüsseltes Peer-to-Peer-RPC mit **minimalem Traffic**, nativ implementierbar in
 Rust, Go und JS/TS ohne FFI. Nachfolger von Alligator 1.x (secret-handshake +
@@ -2443,6 +2443,7 @@ Gruppen- oder Identitätsdatenbanken mehr.
   | `$a != $b`, `$a !== $b` (v3.1, v3.3) | `!($a === $b)` |
   | `["a", "b"]` (Array, v3.3) | `{"a", "b"}` (Menge) |
   | `A \|\| B` (v3.3) | `A or B` zwischen zwei Abfragen eines Checks |
+  | `$a + 5 < $b` (seit 0.161 verboten) | `$a < $b - 5` |
 - Ein Authorizer MUSS Tokens ablehnen, die einen Block mit einer anderen Version als 3
   enthalten. Die Bibliotheken für Rust und JS können neuere Versionen lesen, die für Go
   nicht. Ohne diese Regel würde dasselbe Token je nach Sprache anders entschieden.
@@ -2462,7 +2463,7 @@ Gruppen- oder Identitätsdatenbanken mehr.
 
   | Nachricht | erlaubte Felder (Nummer, Typ) |
   |---|---|
-  | Biscuit | 1 `rootKeyId` (Varint), 2 `authority` und 3 `blocks` (SignedBlock), 4 `proof` (Bytes) |
+  | Biscuit | 2 `authority` und 3 `blocks` (SignedBlock), 4 `proof` (Bytes) |
   | SignedBlock | 1 `block` (Block), 2 `nextKey` (PublicKey), 3 `signature` (Bytes) |
   | PublicKey | 1 `algorithm` (Varint, nur 0 = Ed25519), 2 `key` (Bytes) |
   | Block | 1 `symbols`, 2 `context` (Bytes), 3 `version` (Varint), 4 Facts (Fact), 5 Rules (Rule), 6 Checks (Check) |
@@ -2474,7 +2475,7 @@ Gruppen- oder Identitätsdatenbanken mehr.
   | Set | 1 Elemente (Term ohne Feld 7); nicht leer, alle mit derselben Feldnummer |
   | Expression | 1 Operationen (Op) |
   | Op, **genau ein Feld** | 1 Wert (Term), 2 unär, 3 binär |
-  | unär, binär | 1 Art (Varint): unär 0–2, binär 0–16 |
+  | unär, binär | 1 Art (Varint): unär 0–2, binär 0–7 und 10–14 |
 
   Ein Feld, das nicht in der Liste steht, ein zu großer Wert für `algorithm` oder eine
   Art, eine leere Menge oder eine Menge mit gemischten Typen: Fehler `token-version`.
@@ -2483,6 +2484,12 @@ Gruppen- oder Identitätsdatenbanken mehr.
   würde so ein `check all` (v3.1, Feld `kind` im Check) als `check if` lesen und
   Signaturen Dritter (Feld 4 im SignedBlock) übergehen; leere oder gemischte Mengen
   lehnt es ab, biscuit-auth nicht.
+  Feld 1 `rootKeyId` im Biscuit ist seit 0.161 nicht mehr erlaubt (`token-version`): Alligator braucht es nicht,
+  keine Signatur schützt es, und so konnte jeder aus einem Token beliebig viele mit eigener `token-ref` machen (TK6).
+  **Verbotene Operationen** (seit 0.161, `token-version`): `.matches()` (8), `+` (9, fügt auch Texte zusammen), `.intersection()` (15)
+  und `.union()` (16) gehören zu v3.0, aber eine einzige davon kann beliebig lange dauern, und biscuit-auth sieht erst danach wieder auf die
+  Uhr. Mit einem regulären Ausdruck in einem Token von 432 Byte stand ein Knoten in JS 58 s lang, und den Check kann
+  jeder Holder selbst anhängen (8.6). Mit `.starts_with()`, `.ends_with()`, `.contains()`, Vergleichen, `-`, `*` und `/` lässt sich sagen, was ein Token braucht.
 - **Kein Feld doppelt** (seit 0.145): Mehrfach vorkommen dürfen nur die Listen, also
   `blocks` im Biscuit, `symbols`, Facts, Rules und Checks im Block, Rumpf und Ausdrücke
   einer Rule, die Abfragen eines Checks, die Terme eines Prädikats, die Elemente einer
@@ -2533,7 +2540,7 @@ diese Werte (5.4):
 |---|---|---|
 | `int` | Integer | −2⁶³ (vorsorglich: das Literal liest nicht jeder Parser gleich) und Werte außerhalb von 64 Bit |
 | `bool` | `true` / `false` | – |
-| `bytes` | `hex:…` | – |
+| `bytes` | `hex:…` | leere Bytes (seit 0.161: `hex:` ohne Ziffer liest nicht jeder Parser) |
 | `str` | `"…"` | mehr als 1024 Byte UTF-8, oder mit `"`, `\`, U+0000–U+001F oder U+007F (Datalog-Strings haben keine Escapes, die Parser unterscheiden sich darin) |
 | `float`, `null`, Array, Map | – | immer |
 
@@ -2615,6 +2622,8 @@ deny if true;
 - Für die Protokoll-Methoden gilt die Spalte „Berechtigung“ in Abschnitt 7.1.
 - Für Tokens eines Roots mit Bereich prüft der Authorizer zuerst im Code die Methode und
   wertet sie dann mit eigenen Policies aus (8.12).
+- Lässt sich die Auswertung eines Tokens nicht beginnen oder endet sie mit einem Fehler, gewährt es für diesen Aufruf
+  keine Rechte. Ein Fehler der Biscuit-Bibliothek DARF weder die Verbindung noch den Knoten beenden (seit 0.161).
 - Ein nicht erlaubter `CALL` wird mit `ERROR 403` beantwortet, ein nicht erlaubter
   `NOTIFY` still verworfen.
 - **Zu lange geprüft** (seit 0.150): Erlaubt kein Token den Aufruf und endete die Prüfung mindestens eines
@@ -2696,7 +2705,8 @@ spätere Version geplant.
   Signaturen erst danach prüfen (Vorprüfung in 8.2, Grenzen in Abschnitt 9.2).
 - Beim Vorlegen prüft der Authorizer in dieser Reihenfolge: Vorprüfung (8.2), schon
   vorhanden (gleiche `token-ref`), Zahl der Tokens des Peers (9.2), Signatur eines
-  vertrauenswürdigen Roots, Widerruf (8.8), im Profil `pq` das Siegel (8.11), zuletzt
+  vertrauenswürdigen Roots, noch einmal schon vorhanden (seit 0.161: dieselben Revocation-IDs aller
+  Blöcke in derselben Reihenfolge, 8.8; dieselben Blöcke lassen sich mit anderen Bytes schreiben), Widerruf (8.8), im Profil `pq` das Siegel (8.11), zuletzt
   ob `holder` im Authority-Block die Peer-ID des Vorlegenden enthält. Ein Token eines
   anderen Peers zählt nicht (es belegt keinen Platz und lässt nicht zu). Den Holder
   liest der Knoten ohne Auswertung aus dem Protobuf: Facts `holder` mit genau einem
@@ -2756,6 +2766,8 @@ spätere Version geplant.
   `admin.revocations.put`), bleibt die lückenlose `seq` bei 5, bis 6 da ist.
 - Enthält ein Token eine widerrufene ID, ist es ungültig. Ein Widerruf eines späteren
   Attenuation-Blocks trifft nur die eingeschränkte Kopie.
+- Ein Widerruf gilt ab dem nächsten Aufruf. Was schon läuft, endet dadurch nicht; nur eine Port-Weiterleitung
+  prüft das Recht nach (12.6). Ein Handler, der lange Streams sendet, SOLL sie selbst begrenzen.
 - Löscht der Speicher einen Eintrag nach `until`, vergisst auch der Authorizer dessen
   Revocation-ID (das Token ist ohnehin abgelaufen). So wächst auch die Menge der
   widerrufenen IDs nicht für immer.
@@ -2776,6 +2788,19 @@ spätere Version geplant.
   `ERROR 404` schon. Nach `null` fragt er dieselbe Verbindung nach diesem Root erst nach dem
   Intervall wieder (seit 0.120), sonst kostete ein Root, den die Gegenseite nicht kennt, jede
   Minute Nachrichten. Eine Abfrage nimmt höchstens 10 000 Einträge an (9.2).
+- **Eine Abfrage hält keine andere auf** (seit 0.161): Solange eine läuft, fragt der Knoten zu diesem Root niemanden
+  sonst. Darum MUSS sie enden: Ist die Antwort nach 30 s nicht ganz da oder ist ein Eintrag ungültig (`invalid`),
+  bricht der Knoten sie ab. Das zählt nicht als Abfrage, eine andere Verbindung darf gleich fragen; dieselbe fragt er
+  nach diesem Root erst nach dem Intervall wieder, außer sie hat bis dahin neue Einträge geliefert. Sonst könnte der
+  Inhaber eines widerrufenen Tokens verhindern, dass der Knoten je davon erfährt: Er antwortet einfach nie. Neue
+  Einträge gehen gleich nach der Abfrage eines Roots in den Authorizer, nicht erst nach der aller Roots.
+- **Die Uhr ging vor** (seit 0.161): Löscht der Knoten einen Eintrag nach `until`, oder nimmt er ihn als `expired`
+  nicht auf, merkt er sich zum Root die Uhrzeit, zu der er das tat (die späteste, 11.4). Liegt die eigene Uhr später mehr
+  als 5 min davor, ging sie damals falsch: Er setzt die lückenlose `seq` des Roots auf 0, vergisst die gemerkte Zeit und
+  fragt ohne Rücksicht auf das Intervall wieder, also beim nächsten Nachsehen (jede Minute). Die Einträge kommen dann noch einmal, und die widerrufenen Tokens bleiben ungültig. Geprüft wird
+  beim Laden und vor jeder Abfrage. Den Abstand zweier Abfragen misst der Knoten mit einer Uhr, die niemand stellt.
+- Lernt der Knoten den ML-DSA-65-Schlüssel eines Roots (8.11), fragt er nach dessen Widerrufen ohne Rücksicht auf das
+  Intervall (seit 0.161): Bis dahin konnte er keinen prüfen.
 - Ein Knoten kann Widerrufe zurückhalten. Der Widerruf ist deshalb eine Ergänzung,
   kein Ersatz für kurze Laufzeiten: Tokens SOLLEN höchstens 90 Tage gültig sein.
 
@@ -2969,24 +2994,23 @@ Einladungs-Root und die Roots eigener Geräte, 2) vereinheitlicht (PLANUNG ZB1).
   entscheidet er im Code, welche Regeln für die Methode gelten: die direkten, wenn sie mit
   einem Präfix des Bereichs beginnt, bei `admin.*` nur mit einem Präfix, der selbst mit
   `admin.` beginnt (`""` zählt dort nicht); die über Gruppen, wenn sie nicht mit `admin.`
-  beginnt und der Bereich Gruppen hat. Gilt keine, wird das Token für diesen Aufruf
+  beginnt, und dann nur für die Gruppen des Bereichs, denen `access.datalog` diese Methode gibt
+  (`group_right` genau, `group_prefix` als Präfix, 8.4; seit 0.161 im Code). Gilt keine, wird das Token für diesen Aufruf
   übersprungen. Das gilt für alle Methoden, auch `$lookup`, `node.*` und `node.load.*`.
   Kein Fact im Token kann diese Entscheidung beeinflussen.
-- **Gruppen in der Policy**: Statt der Policies aus 8.5 gilt für solche Tokens eine
-  Variante, in der jede Gruppe des Bereichs als Konstante steht, je Gruppe:
+- **Gruppen in der Policy** (seit 0.161, TK1): Statt der Policies aus 8.5 gilt für solche Tokens eine
+  Variante mit einer Regel je Gruppe, die der Code für diese Methode gefunden hat. Die Gruppe steht als
+  Konstante darin, die Methode und die Gruppenrechte gar nicht:
 
   ```
-  allow if peer($p), holder($p), method($m), group("org:partner"), group_right("org:partner", $m);
-  allow if peer($p), holder($p), method($m), group("org:partner"), group_prefix("org:partner", $x), $m.starts_with($x);
+  allow if peer($p), holder($p), group("org:partner");
   ```
 
   dazu, wenn die direkten Regeln gelten, die beiden Regeln für `right` und `right_prefix`
-  aus 8.5, und `deny if true;`. Gelten die Gruppen-Regeln nicht, fehlen sie. Nicht über
-  Facts wie `allowed_group(…)` oder `scope_group(…)`: Facts im Authority-Block wirken wie
-  die des Authorizers, ein beschränkter Root könnte sie selbst ins Token schreiben; eine
-  Konstante in der Policy kann kein Token ändern. Der Authorizer erzeugt die drei
-  Varianten (direkt, Gruppen, beide) je Root einmal und hält sie, bis sich der Bereich
-  oder `access.datalog` ändert.
+  aus 8.5, und `deny if true;`. Das Token bestätigt also nur noch den Holder, die Mitgliedschaft und seine
+  Checks. Grund: Facts im Authority-Block wirken wie die des Authorizers. Bis 0.160 las die Policy
+  `method`, `group_right` und `group_prefix` aus Facts; ein beschränkter Root schrieb `group_prefix("org:partner", "")`
+  oder die Methode, die seine Gruppe darf, als `method("…")` ins Token und bekam jede Methode außer `admin.*`.
 - **Übernahme-Schutz**: Tokens eines Roots mit Bereich erlauben **nie** `admin.roots.*`
   und `admin.config.set` (11.1), auch nicht mit `adminRemote` und passendem Präfix; sonst
   könnte er sich über `admin.roots.scope` selbst entgrenzen. Über Gruppen erlauben sie
@@ -3086,10 +3110,11 @@ Jeder Knoten MUSS die folgenden Ressourcen begrenzen. Die Werte sind Empfehlunge
 | Größe eines Tokens | 4 KB | Token ignorieren |
 | Blöcke pro Token | 8 | Token ignorieren |
 | Datalog-Auswertung | 1000 Facts aus den Tokens, 100 Iterationen, 5 ms (immer ausdrücklich setzen, die Standardwerte der Bibliotheken unterscheiden sich) | Token gewährt für diesen Aufruf keine Rechte; nicht zwischenspeichern (8.5). Die Zeit ist Wanduhr-Zeit und reicht unter Last nicht immer: Endet die Auswertung wegen der Zeit, SOLL der Knoten sie einmal wiederholen; dauert sie wieder zu lange, gilt sie als zu lange geprüft: `ERROR 429` `busy` (8.5, seit 0.150) |
-| Schritte einer Auswertung, wenn die Bibliothek die Zeit nur zwischen den Regeln misst (seit 0.150) | 10 000 je ms der Zeitgrenze | wie zu lange geprüft, ohne Wiederholung |
-| zu lange Prüfungen pro Peer (seit 0.150) | 8 pro Sekunde (festes Fenster ab der ersten) und zusammen höchstens ein Viertel der Zeit (seit 0.151): Haben sie 250 ms gedauert, beginnt keine mehr, und das Fenster ist viermal so lang wie ihre Dauer, mindestens 1 s | bis zum Ende des Fensters keine neue Auswertung für diesen Peer: jede gilt als zu lange geprüft. Gespeicherte Entscheidungen gelten weiter |
+| Schritte einer Auswertung, wenn die Bibliothek die Zeit nur zwischen den Regeln misst (seit 0.150) | 10 000 je ms der Zeitgrenze, geteilt durch das Gewicht des Tokens (unten) | wie zu lange geprüft, ohne Wiederholung |
+| zu lange Prüfungen pro Peer (seit 0.150) | 8 pro Sekunde (festes Fenster ab der ersten) und zusammen höchstens ein Viertel der Zeit (seit 0.151): Haben sie 250 ms gedauert, beginnt keine mehr, und das Fenster ist viermal so lang wie ihre Dauer, mindestens 1 s. Zu dieser Dauer zählt seit 0.161 auch jede Entscheidung, die mindestens ein Fünftel der Zeitgrenze (1 ms) dauert, über alle Tokens des Peers | bis zum Ende des Fensters keine neue Auswertung für diesen Peer: jede gilt als zu lange geprüft. Gespeicherte Entscheidungen gelten weiter |
 | Token-Cache | 10 000 Einträge | am längsten nicht benutzten verdrängen |
 | Einträge pro Abfrage von `$revocations` (8.8) | 10 000 | Abfrage abbrechen, beim nächsten Intervall weiter |
+| Dauer einer Abfrage von `$revocations`, je Root (8.8, seit 0.161) | 30 s | Abfrage abbrechen, eine andere Verbindung fragen |
 | Manifest-Cache | 1 000 Einträge | am längsten nicht benutzten verdrängen |
 | Adress-Record | 16 Adressen, 1 KB (ohne `static-ek`) | Record verwerfen |
 | Cache statischer ML-KEM-Schlüssel | 10 000 Einträge | am längsten nicht benutzten verdrängen |
@@ -3152,11 +3177,21 @@ der Zeit schafft. Der Standardwert der Bibliothek (1000) ist zu klein: Schon 300
 2000 lokale Facts überschreiten ihn. Was die Schritte beenden, wird nicht wiederholt, denn daran ist das
 Token schuld und nicht die Last.
 
+**Ein Schritt ist nicht immer gleich teuer** (seit 0.161). biscuit-auth kopiert mit jedem Fact alle Variablen der Regel und mit ihnen
+die Mengen, für die sie stehen, und `.contains()` liest einen Text bis zum Ende. Eine Regel mit 200 Variablen hielt einen Knoten in JS 14 s an.
+Wer Schritte zählt, teilt sie darum durch das **Gewicht** des Tokens, immer abgerundet, mindestens ein Schritt:
+`1 + v²/256 + v·m/32 + t/512`. `v` ist die größte Zahl von Variablen im Rumpf einer Regel oder Abfrage, jedes Vorkommen zählt, mindestens 1;
+`m` die Zahl der Elemente aller Mengen; `t` die Länge des längsten Symbols in Byte. Ein gewöhnliches Token hat das Gewicht 1, eines
+mit einer Liste von 100 Peers 4. So dauert auch die teuerste gemessene Prüfung in JS unter 0,1 s statt vieler Sekunden, und sie zählt wie jede zu lange.
+
 Auch so kostet eine zu lange Prüfung bis zum Doppelten der Zeitgrenze, in JS etwas mehr, und Ablehnungen wegen einer
 Grenze werden nicht gespeichert (8.5). Darum ist ihre Zahl je Peer begrenzt: Sonst könnte ein Peer mit einem gültigen
 Token den Knoten mit immer neuen Aufrufen beschäftigen. Die Zahl allein genügt nicht (seit 0.151): Auf einem
 langsamen oder überlasteten Rechner dauert eine Prüfung so lange, dass keine 8 in eine Sekunde passen, und die Grenze
-griffe nie. Darum zählt auch ihre Dauer. Der Knoten MUSS die Grenze vor einer Entscheidung prüfen und nicht zwischen den
+griffe nie. Darum zählt auch ihre Dauer. Und es genügt nicht, nur zu zählen, was die Grenze erreicht (seit 0.161):
+Ein Token, das knapp darunter bleibt, kostet mit 8 Tokens fast 40 ms je Aufruf. Eine gewöhnliche Prüfung dauert
+0,1 bis 0,2 ms und zählt nicht. Die Zeitgrenze gilt für die ganze Prüfung eines Tokens. Misst die Bibliothek sie je Block
+neu (`biscuit-go`), bekommt jeder Block nur seinen Teil, mindestens 1 ms. Der Knoten MUSS die Grenze vor einer Entscheidung prüfen und nicht zwischen den
 Tokens desselben Peers: Sonst verdeckte ein teures Token ein gutes, das den Aufruf erlaubt (8.5). Ein Knoten SOLL Policies und lokale Facts (8.4) nur einmal
 parsen und den Authorizer beim Start einmal mit einem Probe-Token auswerten, das
 denselben Pfad nimmt wie echte Aufrufe (Policies, lokale Facts, Facts des Aufrufs,
@@ -3282,6 +3317,9 @@ eines Knotens verstellen kann (z. B. über gefälschtes NTP), kann abgelaufene T
 verlängern. Knoten SOLLEN deshalb authentisierte Zeit verwenden (NTS statt NTP). Weicht
 die eigene Uhr um mehr als 5 min von den `seq`-Zeiten frischer Adress-Records anderer
 Peers ab, SOLL der Knoten das im Log melden.
+
+Eine Uhr, die nur kurz vorging, lässt den Knoten Widerrufe löschen, die noch gebraucht werden. Er holt sie nach,
+sobald die Uhr wieder stimmt (8.8, seit 0.161), aber nur, wenn er einen Peer erreicht, der sie kennt.
 
 ### 9.6 Quantencomputer
 
@@ -3735,7 +3773,7 @@ geprüft wird die ganze `node.json` danach (11.4).
     erreicht nur der Benutzer des Knotens, und ein Werkzeug öffnet für jeden Befehl eine
     neue Verbindung. `connections` und `handshakes` gelten weiter.
 - **Übernahme-Schutz**: `admin.roots.*` und `admin.config.set`
-  entscheiden, wer überhaupt Rechte bekommen kann. Sie MÜSSEN standardmäßig nur über
+  entscheiden, wem der Knoten überhaupt glaubt. Sie MÜSSEN standardmäßig nur über
   den lokalen Transport erreichbar sein. Über das Netz nur mit `adminRemote: true`
   (11.4), und dann nur mit einem Token, das die Methode mit `right("…")` einzeln nennt.
   `right_prefix`, `group_right` und `group_prefix` genügen dafür nicht. Der Authorizer
@@ -3743,6 +3781,9 @@ geprüft wird die ganze `node.json` danach (11.4).
   das Netz als abgelehnt (`ERROR 403`), mit `adminRemote` nur die erste Policy aus 8.5
   (`right($m)`). Über den lokalen Transport gilt der Schutz nicht. Tokens eines Roots mit
   Bereich erreichen diese Methoden nie (8.12).
+  Der Schutz ist keine Grenze für Betreiber: Wer `admin.groups.set` und eine Gruppe hat, kann ihr jede andere Methode
+  geben, und wer `admin.invites.create` hat, kann Tokens für die Gruppen aus `invite.groups` ausstellen lassen.
+  `right_prefix("admin.")` gehört nur in Tokens von Betreibern.
 
 ### 11.2 Textformat für Tokens
 
@@ -3923,9 +3964,11 @@ bleibt die Prüfung nach diesem Abschnitt.
   der letzten Benutzung, beim Start nach der Änderungszeit der Dateien.
 - **Widerrufs-Speicher** (SOLL, 8.8): Einträge liegen im Unterordner `revocations/`
   neben `node.json`, eine Datei pro Root. Name: `root-id` als kleine Hex-Zeichen.
-  Inhalt: CBOR `[höchste seq, [* eintrag], lückenlose seq]`, Einträge nach `seq`
+  Inhalt: CBOR `[höchste seq, [* eintrag], lückenlose seq, ? gelöscht um]`, Einträge nach `seq`
   aufsteigend. Eine ältere Datei mit zwei Elementen gilt als lückenlos bis 0 (der Knoten
-  fragt einmal alles neu ab).
+  fragt einmal alles neu ab). `gelöscht um` (Unix-Zeit in Sekunden, seit 0.161) steht nur da, wenn der Knoten
+  schon einen Eintrag als abgelaufen gelöscht oder übergangen hat: die späteste Uhrzeit dabei (8.8). Ein Knoten vor
+  0.161 liest eine solche Datei nicht und fragt alles neu ab.
   Geschrieben wird über eine temporäre Datei und Umbenennen. Die Datei ist nicht
   vertrauenswürdig: Beim Start prüft der Knoten jeden Eintrag erneut (8.8) und löscht
   abgelaufene; vor jeder Abfrage löscht er abgelaufene erneut.
@@ -6800,7 +6843,7 @@ Noch offen:
 - Root-ID, ML-DSA-65-Siegel und Widerruf mit zwei Signaturen.
 - Token-Text (`alt1…`), Schlüsseldatei des Roots mit fester Passphrase und festem Salt.
 - Biscuit (erstellt): Vorprüfung nach 8.2 mit der Positivliste für v3.0
-  (`vectors/token-precheck.json`, 42 Fälle, davon 14 mit einem doppelten Feld); Tokens und
+  (`vectors/token-precheck.json`, 47 Fälle, davon 14 mit einem doppelten Feld); Tokens und
   Widerruf (Profil `classic`) aus
   `alligator` mit Entscheidungen nach 8.5 (`vectors/tokens.json`).
 - Authorizer (`vectors/authorizer.json`, erstellt): Abläufe aus Vorlegen, Aufrufen und

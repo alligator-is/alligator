@@ -21,7 +21,7 @@ import { sendFrame } from "./rpc-calls.ts";
 import { refuseHopeless, refuseWaiting, releaseBytes } from "./goaway.ts";
 import { handleCall, handleFrame } from "./rpc-inbound.ts";
 import { invoke } from "./rpc-outbound.ts";
-import { openStream, streamResult, streamCancel, items } from "./stream.ts";
+import { openStream, streamResult, items } from "./stream.ts";
 
 // ---- Access (SPEC 8.5, 8.7, 8.10) ----
 
@@ -33,7 +33,7 @@ import { openStream, streamResult, streamCancel, items } from "./stream.ts";
  */
 export type RpcParts = {
 	access?: Pick<typeof AccessFns, "accessOpened" | "accessClosed" | "storeGet" | "storePut"> & Pick<typeof AuthorizerFns, "authorize" | "peerTokenCount" | "addToken" | "revoke" | "forgetRevoked" | "rootPqKeyOf">;
-	revocations?: Pick<typeof RevocationFns, "addRevocation" | "learnRootPqKeys" | "pruneRevocations" | "revocationsSince" | "revokedIds">;
+	revocations?: Pick<typeof RevocationFns, "addRevocation" | "learnRootPqKeys" | "pruneRevocations" | "refetchAfterClock" | "revocationsSince" | "revokedIds">;
 	audit?: Pick<typeof AuditFns, "audit">;
 	lookup?: Pick<typeof LookupFns, "lookupAnswer" | "lookupArgs" | "lookupConnClosed" | "lookupConnOpened">;
 };
@@ -276,6 +276,18 @@ export function inviteAnswer(c: RpcConn, args: Value[], signal?: AbortSignal): P
 }
 
 /**
+ * A deferred CALL and what arrived for it; `false`: the connection has to close. This often runs in a
+ * timer, where nobody would catch an error: it would end the process (PLANUNG TK2).
+ */
+function runDeferred(c: RpcConn, p: RpcConn["pending"][number]): boolean {
+	try {
+		return handleCall(c, p.id, p.method, p.args) && p.frames.every((f) => handleFrame(c, f));
+	} catch {
+		return false;
+	}
+}
+
+/**
  * Process deferred CALLs as soon as the peer is admitted and the HELLO tokens are there; those
  * of {@link runsUnadmitted} also without admission. What arrived for them follows.
  */
@@ -285,7 +297,7 @@ function flushPending(c: RpcConn): void {
 	c.pending = c.admitted ? [] : c.pending.filter((p) => !ready.includes(p));
 	for (const p of ready) {
 		releaseBytes(c, p, p.held);
-		if (!handleCall(c, p.id, p.method, p.args) || !p.frames.every((f) => handleFrame(c, f))) {
+		if (!runDeferred(c, p)) {
 			closeRpc(c);
 			return;
 		}
@@ -419,51 +431,63 @@ export function startRevocationPoll(c: RpcConn): void {
 export async function pollRevocations(c: RpcConn, force = false): Promise<number> {
 	const s = c.revocations;
 	if (!s || c.closed) return 0;
-	// Also forget deleted entries (past `until`) in the authorizer (8.8)
 	const rv = part("revocations");
+	rv.refetchAfterClock(s);
+	// Also forget deleted entries (past `until`) in the authorizer (8.8)
 	const before = new Map(rv.revokedIds(s).map((id) => [toHex(id), id]));
 	rv.pruneRevocations(s);
 	for (const id of rv.revokedIds(s)) before.delete(toHex(id));
 	if (c.access && before.size) part("access").forgetRevoked(c.access.authorizer, [...before.values()]);
-	const added: Uint8Array[] = [];
+	let count = 0;
+	const revoked = (ids: Uint8Array[]) => {
+		count += ids.length;
+		if (ids.length > 0 && c.access) part("access").revoke(c.access.authorizer, ids);
+	};
 	if (c.access) {
 		const az = c.access.authorizer;
-		added.push(...rv.learnRootPqKeys(s, (id) => part("access").rootPqKeyOf(az, id)));
+		revoked(rv.learnRootPqKeys(s, (id) => part("access").rootPqKeyOf(az, id)));
 	}
 	for (const root of s.roots.values()) {
-		const now = Date.now();
+		const now = monotonicNow();
 		const hex = toHex(root.rootId);
-		if (root.polling || (!force && (now - root.lastPoll < s.pollMs || monotonicNow() - (c.unknownRoots.get(hex) ?? -Infinity) < s.pollMs))) continue;
+		if (root.polling || (!force && (now - root.lastPoll < s.pollMs || now - (c.unknownRoots.get(hex) ?? -Infinity) < s.pollMs))) continue;
 		root.polling = true;
 		const prev = root.lastPoll;
 		root.lastPoll = now;
-		try {
-			// from the highest gapless seq, so that a gap is filled next time
-			const st = await openStream(c, METHOD.revocations, KIND.output, [root.rootId, root.gapless]);
-			let n = 0;
-			for await (const v of items(st)) {
-				if (++n > MAX_REVOCATIONS_PER_POLL) {
-					streamCancel(st);
-					break;
-				}
-				if (!(v instanceof Uint8Array)) continue;
-				const r = rv.addRevocation(s, v);
-				if (r.result === "ok") added.push(r.revocation!.revocationId);
-			}
-			// Root unknown (null) or error: another connection may try right away.
-			// 404: the remote side does not offer $revocations; counts as a poll.
-			if (n <= MAX_REVOCATIONS_PER_POLL && (await streamResult(st)) === null) {
-				root.lastPoll = prev;
-				c.unknownRoots.set(hex, monotonicNow());
-			}
-		} catch (e) {
-			if (!isCallError(e, CODE.notFound)) root.lastPoll = prev;
-		} finally {
-			root.polling = false;
-		}
+		const added: Uint8Array[] = [];
+		const answer = await pollRoot(c, s, root.rootId, root.gapless, added);
+		root.polling = false;
+		// The authorizer learns them now: the poll of the next root may take long (PLANUNG TK3).
+		revoked(added);
+		if (answer === "counts") continue;
+		root.lastPoll = prev; // another connection may try right away
+		if (answer === "unknown" || (answer === "useless" && added.length === 0)) c.unknownRoots.set(hex, monotonicNow());
 	}
-	if (added.length > 0 && c.access) part("access").revoke(c.access.authorizer, added);
-	return added.length;
+	return count;
+}
+
+/**
+ * Reads one answer to `$revocations` from the gapless `seq` on, so that a gap is filled next time, and
+ * adds the IDs of new entries to `added`. `counts`: as a poll of this root; `unknown`: the other side
+ * does not know the root; `useless`: not there in time or with an invalid entry; `failed`: any other
+ * error. 404 counts: the other side does not offer `$revocations`.
+ */
+async function pollRoot(c: RpcConn, s: RevocationFns.RevocationStore, rootId: Uint8Array, since: number, added: Uint8Array[]): Promise<"counts" | "unknown" | "useless" | "failed"> {
+	const limit = AbortSignal.timeout(s.answerMs);
+	try {
+		const st = await openStream(c, METHOD.revocations, KIND.output, [rootId, since], limit);
+		let n = 0;
+		for await (const v of items(st, limit)) {
+			if (++n > MAX_REVOCATIONS_PER_POLL) return "counts"; // leaving the loop cancels the call
+			const r = v instanceof Uint8Array ? part("revocations").addRevocation(s, v) : undefined;
+			if (r?.result === "ok") added.push(r.revocation!.revocationId);
+			if (!r || r.result === "invalid") return "useless"; // a node stores only what it has verified
+		}
+		return (await streamResult(st, limit)) === null ? "unknown" : "counts";
+	} catch (e) {
+		if (limit.aborted) return "useless";
+		return isCallError(e, CODE.notFound) ? "counts" : "failed";
+	}
 }
 
 /**

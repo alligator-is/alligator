@@ -16,8 +16,6 @@ import (
 	"regexp"
 	"slices"
 	"time"
-
-	"github.com/eclipse-biscuit/biscuit-go/v2"
 )
 
 const (
@@ -356,13 +354,9 @@ func renewForDevice(n *NodeSetup, peer PeerID, ref []byte, now time.Time) (Token
 	if !inviteRenewDue(uint64(exp.Unix()), MaxInviteValidS, nowS) {
 		return TokenBundle{}, NewCallError(CodeForbidden, "not due")
 	}
-	tok, err := biscuit.Unmarshal(old.Token)
+	text, err := authorityText(old.Token)
 	if err != nil {
 		return TokenBundle{}, none
-	}
-	text := tok.String()
-	if i := bytes.Index([]byte(text), []byte("blocks:")); i >= 0 {
-		text = text[:i]
 	}
 	var groups []string
 	for _, m := range tokenGroupPattern.FindAllStringSubmatch(text, -1) {

@@ -157,7 +157,7 @@ pub fn token_precheck(token: &[u8], limits: TokenLimits) -> Result<Vec<u64>, Tok
         .collect::<Result<Vec<_>, _>>()?;
     // The version alone is not enough: biscuit-auth writes e.g. arrays ([…], Datalog 3.3)
     // into blocks with version 3. So all fields are checked against v3.0.
-    check_v30(token, Msg::Biscuit)?;
+    check_v30(token, Msg::Biscuit, &mut |_, _| {})?;
     Ok(versions)
 }
 
@@ -183,16 +183,24 @@ enum Msg {
 enum Rule {
     Varint,
     VarintMax(u64),
+    /// One of these values, one bit each.
+    VarintOf(u64),
     Bytes,
     Sub(Msg),
 }
+
+/// Binary operations a token may use (SPEC 8.2): comparisons, `contains`, `starts_with`, `ends_with`,
+/// `-`, `*`, `/`, `and`, `or`. Not `matches` (8), `+` (9, it also joins strings), `intersection` (15)
+/// and `union` (16): each may take any time, and the library counts it as one step (PLANUNG TK7).
+const BINARY_OPS: u64 = 0b0111_1100_1111_1111;
 
 /// Allowed fields per message: Datalog v3.0 as in the schema of biscuit-go v2.2.3.
 fn v30_rule(m: Msg, no: u64) -> Option<Rule> {
     use Msg as M;
     use Rule::*;
     Some(match (m, no) {
-        (M::Biscuit, 1) => Varint,
+        // Without field 1, rootKeyId: no signature covers it, so anybody could write one token in
+        // many ways (PLANUNG TK6).
         (M::Biscuit, 2 | 3) => Sub(M::SignedBlock),
         (M::Biscuit, 4) => Bytes,
         (M::SignedBlock, 1) => Sub(M::Block),
@@ -220,7 +228,7 @@ fn v30_rule(m: Msg, no: u64) -> Option<Rule> {
         (M::Op, 2) => Sub(M::Unary),
         (M::Op, 3) => Sub(M::Binary),
         (M::Unary, 1) => VarintMax(2),
-        (M::Binary, 1) => VarintMax(16),
+        (M::Binary, 1) => VarintOf(BINARY_OPS),
         _ => return None,
     })
 }
@@ -242,7 +250,8 @@ fn v30_repeated(m: Msg, no: u64) -> bool {
     )
 }
 
-fn check_v30(buf: &[u8], m: Msg) -> Result<(), TokenError> {
+/// Checks a message and those in it; `look` sees the fields of each one.
+fn check_v30(buf: &[u8], m: Msg, look: &mut dyn FnMut(Msg, &[Field])) -> Result<(), TokenError> {
     let fields = proto_fields(buf)?;
     if matches!(m, Msg::Term | Msg::SetTerm | Msg::Op) && fields.len() != 1 {
         return Err(TokenError::Format);
@@ -264,6 +273,7 @@ fn check_v30(buf: &[u8], m: Msg) -> Result<(), TokenError> {
             return Err(TokenError::Version);
         }
     }
+    look(m, &fields);
     let mut seen = Vec::new();
     for f in &fields {
         let no = f.no();
@@ -282,7 +292,12 @@ fn check_v30(buf: &[u8], m: Msg) -> Result<(), TokenError> {
                     return Err(TokenError::Version);
                 }
             }
-            (Rule::Sub(sub), Field::Bytes(_, b)) => check_v30(b, sub)?,
+            (Rule::VarintOf(set), Field::Varint(_, v)) => {
+                if *v > 63 || (set >> v) & 1 == 0 {
+                    return Err(TokenError::Version);
+                }
+            }
+            (Rule::Sub(sub), Field::Bytes(_, b)) => check_v30(b, sub, look)?,
             _ => return Err(TokenError::Format),
         }
     }
@@ -315,6 +330,41 @@ pub fn token_symbols(token: &[u8]) -> Result<Vec<String>, TokenError> {
         }
     }
     Ok(out)
+}
+
+/// How much more than an ordinary one a step of the library may cost with this token (SPEC 9.2, PLANUNG
+/// TK7): with every fact it looks at, it copies all variables of the rule, and with them the sets they
+/// stand for; `contains` reads a string to its end. 1 for an ordinary token. Expects a prechecked
+/// token.
+pub fn token_weight(token: &[u8]) -> Result<u64, TokenError> {
+    let (mut vars, mut elems, mut longest) = (1, 0, 0);
+    check_v30(token, Msg::Biscuit, &mut |m, fields| match m {
+        Msg::Set => elems += fields.len(),
+        Msg::Block => {
+            for f in fields {
+                if let Field::Bytes(1, b) = f {
+                    longest = longest.max(b.len());
+                }
+            }
+        }
+        // how often a variable stands in the body
+        Msg::Rule => vars = vars.max(fields.iter().map(variables_in).sum()),
+        _ => {}
+    })?;
+    Ok(1 + (vars * vars / 256 + vars * elems / 32 + longest / 512) as u64)
+}
+
+/// The variables among the terms of a predicate in the body of a rule; 0 for its other fields.
+fn variables_in(f: &Field) -> usize {
+    let Field::Bytes(2, pred) = f else { return 0 };
+    let is_variable = |f: &Field| match f {
+        Field::Bytes(2, term) => {
+            matches!(proto_fields(term).as_deref(), Ok([Field::Varint(1, _), ..]))
+        }
+        _ => false,
+    };
+    let terms = proto_fields(pred).unwrap_or_default();
+    terms.iter().filter(|f| is_variable(f)).count()
 }
 
 /// First symbol of a block; 0–27 are Biscuit's fixed symbols.

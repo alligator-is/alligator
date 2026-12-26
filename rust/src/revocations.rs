@@ -14,6 +14,10 @@ use std::time::{Duration, Instant};
 
 /// Poll interval per root (SPEC 8.8: at least every 15 min).
 pub const REVOCATION_POLL: Duration = Duration::from_secs(15 * 60);
+/// The whole answer to one poll of a root has to be there after this time (SPEC 8.8, PLANUNG TK3).
+pub const REVOCATION_ANSWER: Duration = Duration::from_secs(30);
+/// The clock may go back by this much (s) before deleted entries are fetched again (SPEC 8.8, 9.5).
+const CLOCK_SLACK: u64 = 300;
 /// A poll accepts at most this many entries.
 pub const MAX_REVOCATIONS_PER_POLL: usize = 10_000;
 /// Limit as in JS (`Number.MAX_SAFE_INTEGER`), so that all three decide the same.
@@ -179,6 +183,7 @@ pub fn learn_root_pq_keys(
             let _ = crate::node::write_atomic(&d.join(format!("{}.pq", hex(&r.id))), &k);
         }
         r.pq_key = Some(k);
+        r.last_poll = None; // until now no entry of it could be checked: ask at once (8.8)
         r.max_seq = r.max_seq.max(r.pending_max);
         r.gapless = r.gapless.max(r.pending_gapless);
         for e in std::mem::take(&mut r.pending) {
@@ -232,6 +237,9 @@ pub(crate) struct RevRoot {
     /// Known seqs above `gapless` without a stored entry.
     seen: std::collections::HashSet<u64>,
     entries: HashMap<u64, (Vec<u8>, Revocation)>,
+    /// The latest time by the own clock (s) at which an entry was deleted or left out as expired;
+    /// 0 = never (8.8).
+    dropped: u64,
     pub(crate) last_poll: Option<Instant>,
     pub(crate) polling: bool,
     /// Entries from the file of a pq root while its ML-DSA key is missing (11.4);
@@ -253,11 +261,13 @@ impl RevRoot {
         }
     }
 
-    /// Remembers a known seq without a stored entry.
-    fn saw(&mut self, q: u64) {
+    /// Remembers a known seq without a stored entry, and when the own clock said that it has
+    /// expired.
+    fn drop_seq(&mut self, q: u64, now_secs: i64) {
         if q > self.gapless {
             self.seen.insert(q);
         }
+        self.dropped = self.dropped.max(now_secs.max(0) as u64);
     }
 
     /// pq root without ML-DSA key: its revocations cannot be checked.
@@ -270,6 +280,8 @@ impl RevRoot {
 pub struct RevocationStore {
     dir: Option<PathBuf>,
     pub(crate) poll: Duration,
+    /// Time for the whole answer to one poll of a root, `REVOCATION_ANSWER`.
+    pub answer: Duration,
     pub(crate) roots: HashMap<Vec<u8>, RevRoot>,
     /// Write learned ML-DSA keys there as `<root-id hex>.pq` (11.4).
     pub keys_dir: Option<PathBuf>,
@@ -296,6 +308,28 @@ fn expired(r: &Revocation, now_secs: i64) -> bool {
     r.until != 0 && (r.until as i64) < now_secs
 }
 
+/// Was the clock ahead when an entry was deleted or left out: is that time still to come?
+fn clock_was_ahead(dropped: u64, now_secs: i64) -> bool {
+    dropped > now_secs.max(0) as u64 + CLOCK_SLACK
+}
+
+/// If the own clock was ahead when entries of a root were deleted, they may still be needed:
+/// forgets which are known, so that the next poll asks for all again, at once (8.8, PLANUNG TK5).
+pub fn refetch_after_clock(s: &mut RevocationStore, now_secs: i64) {
+    for root in s.roots.values_mut() {
+        if !clock_was_ahead(root.dropped, now_secs) {
+            continue;
+        }
+        root.dropped = 0;
+        root.gapless = 0;
+        root.pending_gapless = 0;
+        root.seen.clear();
+        root.last_poll = None;
+        root.advance();
+        save(&s.dir, root);
+    }
+}
+
 /// Creates the store; with `dir`, existing files are loaded and checked again.
 pub fn create_revocation_store(
     roots: Vec<RevocationRootConfig>,
@@ -306,6 +340,7 @@ pub fn create_revocation_store(
     let mut s = RevocationStore {
         dir,
         poll,
+        answer: REVOCATION_ANSWER,
         roots: HashMap::new(),
         keys_dir: None,
     };
@@ -327,6 +362,7 @@ fn load_root(dir: &Option<PathBuf>, r: RevocationRootConfig, now_secs: i64) -> R
         gapless: 0,
         seen: Default::default(),
         entries: HashMap::new(),
+        dropped: 0,
         last_poll: None,
         polling: false,
         pending: Vec::new(),
@@ -339,16 +375,20 @@ fn load_root(dir: &Option<PathBuf>, r: RevocationRootConfig, now_secs: i64) -> R
     else {
         return root;
     };
-    // [maxSeq, [* entry], gapless]; without gapless (older files) it catches up from 0
+    // [maxSeq, [* entry], gapless, ? dropped]; without gapless (older files) it catches up from 0
     if let Ok(Value::Array(a)) = decode_value(&raw)
         && let [Value::Int(max), Value::Array(list), rest @ ..] = a.as_slice()
-        && rest.len() <= 1
+        && rest.len() <= 2
     {
         let max = (*max).clamp(0, MAX_UINT) as u64;
-        let gapless = match rest {
-            [Value::Int(g)] if *g >= 0 && (*g as u64) <= max => *g as u64,
+        let uint = |i: usize| match rest.get(i) {
+            Some(Value::Int(n)) if (0..=MAX_UINT).contains(n) => *n as u64,
             _ => 0,
         };
+        let dropped = uint(1);
+        let ahead = clock_was_ahead(dropped, now_secs);
+        let gapless = if ahead || uint(0) > max { 0 } else { uint(0) };
+        root.dropped = if ahead { 0 } else { dropped };
         let list = list.iter().filter_map(|e| match e {
             Value::Bytes(b) => Some(b.clone()),
             _ => None,
@@ -412,7 +452,7 @@ fn add_to_root(
     }
     root.max_seq = root.max_seq.max(r.seq);
     if expired(&r, now_secs) {
-        root.saw(r.seq);
+        root.drop_seq(r.seq, now_secs);
         root.advance();
         return (RevocationResult::Expired, Some(r));
     }
@@ -441,11 +481,15 @@ fn save(dir: &Option<PathBuf>, root: &RevRoot) {
         .into_iter()
         .map(|q| Value::Bytes(root.entries[&q].0.clone()))
         .collect();
-    let Ok(raw) = encode_value(&Value::Array(vec![
+    let mut file = vec![
         Value::Int(root.max_seq as i128),
         Value::Array(list),
         Value::Int(root.gapless as i128),
-    ])) else {
+    ];
+    if root.dropped > 0 {
+        file.push(Value::Int(root.dropped as i128));
+    }
+    let Ok(raw) = encode_value(&Value::Array(file)) else {
         return;
     };
     let file = d.join(hex(&root.id));
@@ -520,7 +564,7 @@ pub fn prune_revocations(s: &mut RevocationStore, now_secs: i64) -> usize {
             .collect();
         for q in gone {
             root.entries.remove(&q);
-            root.saw(q);
+            root.drop_seq(q, now_secs);
         }
         if root.entries.len() != before {
             n += before - root.entries.len();

@@ -905,3 +905,7 @@ Phase 3b (Admin-API, Schritte in PLANUNG.md, Abschnitt 5b):
 - Schritt QU4.1 (2026-12-25): Vorbereitung für QUIC. Knoten nehmen Adressen mit `quic-v1` an und überspringen sie beim Wählen, und
   Pakete der DHT lassen sich an einem gemeinsamen Port von QUIC unterscheiden. QUIC selbst gibt es noch nicht. Alte und neue
   Knoten verstehen sich. SPEC 0.157.
+- Tokens und Widerrufe durchgesehen (2026-12-26): Ein Root mit Bereich kann sich über eigene Facts keine weiteren Methoden mehr geben,
+  leere Bytes als Argument halten keinen Knoten in TypeScript mehr an, und eine Gegenseite, die nicht antwortet, verhindert nicht mehr,
+  dass ein Knoten von Widerrufen erfährt. Ein Check im Token, z. B. ein regulärer Ausdruck, hält keinen Knoten mehr an. Ging die Uhr eines Knotens einmal vor, holt er gelöschte Widerrufe nach. Alte und neue
+  Knoten verstehen sich. SPEC 0.161.

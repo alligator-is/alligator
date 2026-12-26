@@ -56,12 +56,20 @@ function protoFields(buf: Uint8Array): Field[] {
 }
 
 /**
- * Allowed fields per protobuf message: Datalog v3.0, as in the schema of biscuit-go v2.2.3.
- * Entry: [wire type, submessage or largest enum value].
+ * Binary operations a token may use (SPEC 8.2): comparisons, `contains`, `starts_with`, `ends_with`, `-`, `*`,
+ * `/`, `and`, `or`. Not `matches` (8), `+` (9, it also joins strings), `intersection` (15) and `union` (16):
+ * each may take any time, and the library counts it as one step (PLANUNG TK7).
  */
-type Rule = [wire: number, sub?: string | number];
+const BINARY = new Set([0, 1, 2, 3, 4, 5, 6, 7, 10, 11, 12, 13, 14]);
+
+/**
+ * Allowed fields per protobuf message: Datalog v3.0, as in the schema of biscuit-go v2.2.3.
+ * Entry: [wire type, submessage, largest enum value or all allowed ones].
+ */
+type Rule = [wire: number, sub?: string | number | ReadonlySet<number>];
 const V30: Record<string, Record<number, Rule>> = {
-	Biscuit: { 1: [0], 2: [2, "SignedBlock"], 3: [2, "SignedBlock"], 4: [2] },
+	// Without field 1, rootKeyId: no signature covers it, so anybody could write one token in many ways (PLANUNG TK6).
+	Biscuit: { 2: [2, "SignedBlock"], 3: [2, "SignedBlock"], 4: [2] },
 	SignedBlock: { 1: [2, "Block"], 2: [2, "PublicKey"], 3: [2] },
 	PublicKey: { 1: [0, 0], 2: [2] },
 	Block: { 1: [2], 2: [2], 3: [0], 4: [2, "Fact"], 5: [2, "Rule"], 6: [2, "Check"] },
@@ -75,7 +83,7 @@ const V30: Record<string, Record<number, Rule>> = {
 	Expression: { 1: [2, "Op"] },
 	Op: { 1: [2, "Term"], 2: [2, "Unary"], 3: [2, "Binary"] },
 	Unary: { 1: [0, 2] },
-	Binary: { 1: [0, 16] },
+	Binary: { 1: [0, BINARY] },
 };
 const ONE_OF = new Set(["Term", "SetTerm", "Op"]);
 /**
@@ -92,7 +100,8 @@ const V30_REPEATED: Record<string, number[]> = {
 	Expression: [1],
 };
 
-function checkV30(buf: Uint8Array, type: string): void {
+/** Checks a message and those in it; `look` sees the fields of each one. */
+function checkV30(buf: Uint8Array, type: string, look?: (type: string, fields: Field[]) => void): void {
 	const rules = V30[type]!;
 	const fields = protoFields(buf);
 	if (ONE_OF.has(type) && fields.length !== 1) throw alligatorError("token-format", `${type} needs exactly one content`);
@@ -101,6 +110,7 @@ function checkV30(buf: Uint8Array, type: string): void {
 		const kinds = new Set(fields.map((f) => protoFields(f.bytes ?? new Uint8Array()).map((x) => x.no).join()));
 		if (fields.length === 0 || kinds.size !== 1) throw alligatorError("token-version", "set empty or with mixed types");
 	}
+	look?.(type, fields);
 	const seen = new Set<number>();
 	for (const f of fields) {
 		const rule = rules[f.no];
@@ -109,8 +119,8 @@ function checkV30(buf: Uint8Array, type: string): void {
 		if (seen.has(f.no) && !V30_REPEATED[type]?.includes(f.no)) throw alligatorError("token-format", `${type}: field ${f.no} more than once`);
 		seen.add(f.no);
 		const sub = rule[1];
-		if (typeof sub === "number" && f.varint! > sub) throw alligatorError("token-version", `${type}: value ${f.varint} is not part of Datalog v3.0`);
-		if (typeof sub === "string") checkV30(f.bytes!, sub);
+		if ((typeof sub === "number" && f.varint! > sub) || (sub instanceof Set && !sub.has(f.varint))) throw alligatorError("token-version", `${type}: value ${f.varint} is not part of Datalog v3.0`);
+		if (typeof sub === "string") checkV30(f.bytes!, sub, look);
 	}
 }
 
@@ -162,6 +172,25 @@ export function tokenSymbols(token: Uint8Array): string[] {
 		}
 	}
 	return out;
+}
+
+/**
+ * How much more than an ordinary one a step of the library may cost with this token (SPEC 9.2, PLANUNG TK7):
+ * with every fact it looks at, it copies all variables of the rule, and with them the sets they stand
+ * for; `contains` reads a string to its end. 1 for an ordinary token. Expects a prechecked token.
+ */
+export function tokenWeight(token: Uint8Array): number {
+	const most = { vars: 1, longest: 0 };
+	let elems = 0;
+	checkV30(token, "Biscuit", (type, fields) => {
+		if (type === "Set") elems += fields.length;
+		if (type === "Block") for (const f of fields) if (f.no === 1) most.longest = Math.max(most.longest, f.bytes?.length ?? 0);
+		if (type !== "Rule") return;
+		// how often a variable stands in the body
+		const terms = fields.flatMap((f) => (f.no === 2 && f.bytes ? protoFields(f.bytes) : [])).filter((f) => f.no === 2 && f.bytes);
+		most.vars = Math.max(most.vars, terms.filter((t) => protoFields(t.bytes!)[0]?.no === 1).length);
+	});
+	return 1 + Math.floor(most.vars ** 2 / 256) + Math.floor((most.vars * elems) / 32) + Math.floor(most.longest / 512);
 }
 
 /** First symbol of a block; 0–27 are Biscuit's fixed symbols. */

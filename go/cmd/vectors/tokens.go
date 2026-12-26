@@ -160,7 +160,7 @@ func repeatVectors(one, two []byte) []precheckVec {
 		{Name: "every list with more than one element", Token: h(lists), Versions: []int{3}},
 		{Name: "unsigned block in front of the signed one", Token: withExtra(one, front, nil, 2), Error: "format"},
 		{Name: "unsigned block in front, second block", Token: withExtra(two, front, nil, 3), Error: "format"},
-		twice("root key ID", "08010801"),
+		{Name: "root key ID (Biscuit field 1)", Token: withExtra(two, nil, unhex("0801")), Error: "version"},
 		twice("proof", "2200"),
 		twice("next key", "1200", 2),
 		twice("signature", "1a00", 2),
@@ -172,8 +172,9 @@ func repeatVectors(one, two []byte) []precheckVec {
 		twice("name of a predicate", "0800", 2, 1, 4, 1),
 		twice("head of a rule", "0a020800", 3, 1, 6, 1),
 		twice("kind of an operation", "0806", 3, 1, 6, 1, 3, 1, 3),
-		{Name: "varint with more than 64 bits", Token: withExtra(one, unhex("08ffffffffffffffffff02"), nil), Error: "format"},
-		{Name: "varint with 64 bits (limit)", Token: withExtra(one, unhex("08ffffffffffffffffff01"), nil), Versions: []int{3}},
+		// One more fact with the integer -1, once with a bit too many.
+		{Name: "varint with more than 64 bits", Token: h(withBlockBytes(one, 0, "22110a0f0800120b10ffffffffffffffffff02")), Error: "format"},
+		{Name: "varint with 64 bits (limit)", Token: h(withBlockBytes(one, 0, "22110a0f0800120b10ffffffffffffffffff01")), Versions: []int{3}},
 	}
 }
 
@@ -232,6 +233,11 @@ func tokenVectors() tokensFile {
 		{Name: "array (term 9, v3.3) with version 3", Token: h(withBlockBytes(one, 0, "22080a06080012024a00")), Error: "version"},
 		{Name: "check all (v3.1)", Token: h(withBlockBytes(two, 1, "32021001")), Error: "version"},
 		{Name: "BitwiseAnd (operation 17, v3.1)", Token: h(withBlockBytes(two, 1, "320e0a0c0a0208001a060a041a020811")), Error: "version"},
+		{Name: "matches (operation 8)", Token: h(withBlockBytes(two, 1, "320e0a0c0a0208001a060a041a020808")), Error: "version"},
+		{Name: "addition (operation 9)", Token: h(withBlockBytes(two, 1, "320e0a0c0a0208001a060a041a020809")), Error: "version"},
+		{Name: "intersection (operation 15)", Token: h(withBlockBytes(two, 1, "320e0a0c0a0208001a060a041a02080f")), Error: "version"},
+		{Name: "union (operation 16)", Token: h(withBlockBytes(two, 1, "320e0a0c0a0208001a060a041a020810")), Error: "version"},
+		{Name: "every allowed binary operation", Token: h(withBlockBytes(two, 1, "32560a540a0208001a4e0a041a0208000a041a0208010a041a0208020a041a0208030a041a0208040a041a0208050a041a0208060a041a0208070a041a02080a0a041a02080b0a041a02080c0a041a02080d0a041a02080e")), Versions: []int{3, 3}},
 		{Name: "set with mixed types", Token: h(withBlockBytes(one, 0, "22100a0e0800120a3a080a0210010a021800")), Error: "version"},
 		{Name: "empty set", Token: h(withBlockBytes(one, 0, "22080a06080012023a00")), Error: "version"},
 		{Name: "key with algorithm 1 (P-256)", Token: h(editSigned(two, 1, func(s *pb.SignedBlock) { s.NextKey.Algorithm = pb.PublicKey_Algorithm(1).Enum() })), Error: "version"},

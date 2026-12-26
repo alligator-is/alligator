@@ -8,8 +8,9 @@ import type { AddressInfo } from "node:net";
 import { test } from "node:test";
 import { createAccess, createTokenStore, tokenRefsOf } from "./access.ts";
 import { auditEntries, createAuditLog } from "./audit.ts";
-import { addToken, authorize, type Authorizer, BUSY_CHECKS, BUSY_WINDOW_MS, busyLimited, createAuthorizer, sweepBusyChecks, type TokenBundle } from "./authorizer.ts";
+import { addToken, authorize, type Authorizer, BUSY_CHECKS, BUSY_SHARE, BUSY_WINDOW_MS, busyLimited, createAuthorizer, sweepBusyChecks, type TokenBundle } from "./authorizer.ts";
 import { fromHex } from "./bytes.ts";
+import { monotonicNow } from "./clock.ts";
 import { createIdentity } from "./identity.ts";
 import { DEFAULT_LIMITS, serveNode } from "./limits.ts";
 import { closeRpc, createService, invokeName, isCallError, notifyName, serveRpc, type RpcConfig, type RpcConn } from "./rpc.ts";
@@ -59,6 +60,29 @@ test("slow checks are limited by their time, however few they are (HL20)", () =>
 	// one check of 400 ms: the next one after 1600 ms, so a quarter of the time
 	assert.equal(at(1, 400, 2599), true);
 	assert.equal(at(1, 400, 2600), false);
+});
+
+test("a decision that costs much counts, even if it ends in time (TK4)", async () => {
+	const at = (timeMs: number) => createAuthorizer({ profile: "classic", node: server, roots: [root.rootId], limits: { timeMs, facts: 10_000 } });
+	const measure = await at(10_000);
+	assert.equal(addToken(measure, other, bundle("join")), "ok");
+	const times = Array.from({ length: 6 }, (_, i) => {
+		const from = performance.now();
+		assert.deepEqual(ask(measure, other, `m${i}`), { allow: false, cached: false, busy: false });
+		return performance.now() - from;
+	});
+	assert.equal(measure.busy.size, 0, "far below a fifth of 10 s");
+	// a limit at which this token takes about a quarter of the time
+	const az = await at(Math.ceil(Math.min(...times) * 4));
+	assert.equal(addToken(az, other, bundle("join")), "ok");
+	let asked = 0;
+	// not the first `busy`: on a loaded computer that may be a single check that took too long
+	const full = () => [...az.busy.values()].some((w) => busyLimited(w, monotonicNow()));
+	while (!full() && asked < 100_000) ask(az, other, `n${asked++}`);
+	const w = [...az.busy.values()][0]!;
+	assert.ok(asked > 1, "not after the first");
+	assert.ok(w.ms * BUSY_SHARE >= BUSY_WINDOW_MS, `after a quarter of a second: ${w.ms} ms, ${asked} calls`);
+	assert.ok(w.n < BUSY_CHECKS, `${w.n} of them reached the limit`);
 });
 
 test("a slow token does not hide a good one of the same call, only the next call is limited (HL20)", async () => {

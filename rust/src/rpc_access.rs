@@ -13,7 +13,7 @@ use crate::manifest::{FIRST_APP_METHOD_ID, KIND_CALL, METHOD_PRESENT, METHOD_TOK
 use crate::manifest::{KIND_OUTPUT, METHOD_REVOCATIONS};
 use crate::revocations::{
     MAX_REVOCATIONS_PER_POLL, RevocationResult, RevocationStore, add_revocation,
-    learn_root_pq_keys, prune_revocations, revocations_since, revoked_ids,
+    learn_root_pq_keys, prune_revocations, refetch_after_clock, revocations_since, revoked_ids,
 };
 use crate::rpc::{
     CODE_BAD_REQUEST, CODE_FORBIDDEN, CODE_NOT_FOUND, CODE_TOO_MANY, INVITE_REST_MAX, InviteQuery,
@@ -22,9 +22,9 @@ use crate::rpc::{
 use crate::rpc_inbound::handle_call;
 use crate::rpc_outbound::invoke;
 use crate::rpc_service::{CallError, Output, call_error, handler_kind, output_send};
-use crate::stream::{open_stream, stream_cancel, stream_recv, stream_result};
+use crate::stream::{open_stream, stream_recv, stream_result};
 use crate::waiting::take_all_waiting;
-use std::sync::{Arc, Mutex};
+use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
 // ---- Access (SPEC 8.5, 8.7, 8.10) ----
@@ -458,8 +458,13 @@ fn learn_pq_keys(c: &RpcConn) {
         let az = a.authorizer.lock().unwrap();
         learn_root_pq_keys(&mut st, |id| root_pq_key(&az, id))
     };
-    if !ids.is_empty() {
-        crate::authorizer::revoke(&mut a.authorizer.lock().unwrap(), &ids);
+    revoke_new(c, &ids);
+}
+
+/// The authorizer learns new revocations of the store.
+fn revoke_new(c: &RpcConn, ids: &[Vec<u8>]) {
+    if let (false, Some(a)) = (ids.is_empty(), &c.access) {
+        crate::authorizer::revoke(&mut a.authorizer.lock().unwrap(), ids);
     }
 }
 
@@ -595,7 +600,7 @@ pub(crate) fn start_revocation_poll(c: &RpcConn) {
 /// all connections) is at least one interval ago, or immediately with `force`. A side that
 /// does not know a root is asked for it again only after one interval, other connections at
 /// once: otherwise a root nobody knows costs messages on every connection every minute. New
-/// entries go into the store and into the authorizer. Returns their number.
+/// entries go into the store and, after each root, into the authorizer. Returns their number.
 pub async fn poll_revocations(c: &RpcConn, force: bool) -> usize {
     let Some(s) = c.revocations.clone() else {
         return 0;
@@ -603,9 +608,10 @@ pub async fn poll_revocations(c: &RpcConn, force: bool) -> usize {
     if rpc_closed(c) {
         return 0;
     }
-    let mut added = Vec::new();
+    let mut learned = Vec::new();
     let ids: Vec<Vec<u8>> = {
         let mut st = s.lock().unwrap();
+        refetch_after_clock(&mut st, now_secs());
         // Forget deleted entries (past `until`) in the authorizer as well (8.8)
         let before: std::collections::HashSet<Vec<u8>> = revoked_ids(&st).into_iter().collect();
         prune_revocations(&mut st, now_secs());
@@ -616,93 +622,147 @@ pub async fn poll_revocations(c: &RpcConn, force: bool) -> usize {
         }
         if let Some(a) = &c.access {
             let az = a.authorizer.lock().unwrap();
-            added = learn_root_pq_keys(&mut st, |id| root_pq_key(&az, id));
+            learned = learn_root_pq_keys(&mut st, |id| root_pq_key(&az, id));
         }
         st.roots.keys().cloned().collect()
     };
+    revoke_new(c, &learned);
+    let mut count = learned.len();
     for id in ids {
-        let (since, prev) = {
-            let mut st = s.lock().unwrap();
-            let poll = st.poll;
-            let Some(root) = st.roots.get_mut(&id) else {
-                continue;
-            };
-            let unknown = c.unknown_roots.lock().unwrap().get(&id).copied();
-            let due = [root.last_poll, unknown]
-                .iter()
-                .all(|t| t.is_none_or(|t| t.elapsed() >= poll));
-            if root.polling || (!force && !due) {
-                continue;
-            }
-            root.polling = true;
-            let prev = root.last_poll.replace(Instant::now());
-            // from the highest gapless seq: this way a gap gets filled (8.8)
-            (root.gapless, prev)
-        };
-        let again = poll_root(c, &s, &id, since, &mut added).await;
-        let mut st = s.lock().unwrap();
-        if let Some(root) = st.roots.get_mut(&id) {
-            if again {
-                root.last_poll = prev; // another connection may try right away
-            }
-            root.polling = false;
+        if let Some((mut poll, since, limit)) = start_poll(c, &s, &id, force) {
+            let answer = poll_root(c, &s, &id, since, &mut poll.added);
+            // not there in time: dropping the call cancels it
+            let answer = tokio::time::timeout(limit, answer).await;
+            poll.answer = answer.unwrap_or(PollAnswer::Useless);
+            count += poll.added.len();
         }
     }
-    if let (false, Some(a)) = (added.is_empty(), &c.access) {
-        crate::authorizer::revoke(&mut a.authorizer.lock().unwrap(), &added);
-    }
-    added.len()
+    count
 }
 
-/// Reads a stream; `true` if the poll does not count (error, root unknown).
-/// 404 means "does not offer `$revocations`" and counts.
+/// What an answer to `$revocations` is worth.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum PollAnswer {
+    /// It counts as a poll of this root.
+    Counts,
+    /// The other side does not know the root.
+    Unknown,
+    /// Not there in time or with an invalid entry.
+    Useless,
+    /// Any other error, or nobody waited for the end.
+    Failed,
+}
+
+/// A running poll of one root. Its end is in `drop`, so that the root is free again and the new
+/// entries reach the authorizer even if nobody waits for the poll any more.
+struct RootPoll<'a> {
+    c: &'a RpcConn,
+    s: &'a Mutex<RevocationStore>,
+    id: &'a [u8],
+    started: Instant,
+    /// The last poll before this one.
+    before: Option<Instant>,
+    /// Revocation IDs of new entries.
+    added: Vec<Vec<u8>>,
+    answer: PollAnswer,
+}
+
+/// Starts the poll of a root if it is due (always with `force`) and none runs, with the `since` to
+/// ask from and the time for the answer.
+fn start_poll<'a>(
+    c: &'a RpcConn,
+    s: &'a Mutex<RevocationStore>,
+    id: &'a [u8],
+    force: bool,
+) -> Option<(RootPoll<'a>, u64, Duration)> {
+    let mut st = s.lock().unwrap();
+    let (interval, limit) = (st.poll, st.answer);
+    let root = st.roots.get_mut(id)?;
+    let unknown = c.unknown_roots.lock().unwrap().get(id).copied();
+    let due = [root.last_poll, unknown]
+        .iter()
+        .all(|t| t.is_none_or(|t| t.elapsed() >= interval));
+    if root.polling || (!force && !due) {
+        return None;
+    }
+    root.polling = true;
+    let started = Instant::now();
+    let poll = RootPoll {
+        c,
+        s,
+        id,
+        started,
+        before: root.last_poll.replace(started),
+        added: Vec::new(),
+        answer: PollAnswer::Failed,
+    };
+    // from the highest gapless seq: this way a gap gets filled (8.8)
+    Some((poll, root.gapless, limit))
+}
+
+impl Drop for RootPoll<'_> {
+    fn drop(&mut self) {
+        if let Some(root) = self.s.lock().unwrap().roots.get_mut(self.id) {
+            root.polling = false;
+            // another connection may try right away
+            if self.answer != PollAnswer::Counts && root.last_poll == Some(self.started) {
+                root.last_poll = self.before;
+            }
+        }
+        let useless = self.answer == PollAnswer::Useless && self.added.is_empty();
+        if useless || self.answer == PollAnswer::Unknown {
+            let mut unknown = self.c.unknown_roots.lock().unwrap();
+            unknown.insert(self.id.to_vec(), Instant::now());
+        }
+        // The authorizer learns them now: the poll of the next root may take long (PLANUNG TK3).
+        revoke_new(self.c, &self.added);
+    }
+}
+
+/// Reads one answer to `$revocations` and adds the IDs of new entries to `added`. 404 counts: the
+/// other side does not offer `$revocations`. Leaving early cancels the call.
 async fn poll_root(
     c: &RpcConn,
-    s: &Arc<Mutex<RevocationStore>>,
+    s: &Mutex<RevocationStore>,
     id: &[u8],
     since: u64,
     added: &mut Vec<Vec<u8>>,
-) -> bool {
-    let again = |e: CallError| e.code != CODE_NOT_FOUND;
-    let st = match open_stream(
-        c,
-        METHOD_REVOCATIONS,
-        KIND_OUTPUT,
-        vec![Value::Bytes(id.to_vec()), Value::Int(since as i128)],
-    )
-    .await
-    {
+) -> PollAnswer {
+    let failed = |e: CallError| match e.code {
+        CODE_NOT_FOUND => PollAnswer::Counts,
+        _ => PollAnswer::Failed,
+    };
+    let args = vec![Value::Bytes(id.to_vec()), Value::Int(since as i128)];
+    let st = match open_stream(c, METHOD_REVOCATIONS, KIND_OUTPUT, args).await {
         Ok(st) => st,
-        Err(e) => return again(e),
+        Err(e) => return failed(e),
     };
     let mut n = 0;
     loop {
-        match stream_recv(&st).await {
-            Ok(Some(v)) => {
-                n += 1;
-                if n > MAX_REVOCATIONS_PER_POLL {
-                    stream_cancel(&st);
-                    return false;
-                }
-                if let Value::Bytes(b) = v {
-                    let (res, r) = add_revocation(&mut s.lock().unwrap(), &b, now_secs());
-                    if let (RevocationResult::Ok, Some(r)) = (res, r) {
-                        added.push(r.revocation_id);
-                    }
-                }
-            }
+        let entry = match stream_recv(&st).await {
+            Ok(Some(Value::Bytes(b))) => Some(b),
+            Ok(Some(_)) => None,
             Ok(None) => break,
-            Err(e) => return again(e),
+            Err(e) => return failed(e),
+        };
+        n += 1;
+        if n > MAX_REVOCATIONS_PER_POLL {
+            return PollAnswer::Counts;
+        }
+        let Some(b) = entry else {
+            return PollAnswer::Useless;
+        };
+        match add_revocation(&mut s.lock().unwrap(), &b, now_secs()) {
+            (RevocationResult::Ok, Some(r)) => added.push(r.revocation_id),
+            // a node stores only what it has checked
+            (RevocationResult::Invalid, _) => return PollAnswer::Useless,
+            _ => {}
         }
     }
     match stream_result(&st).await {
-        Ok(Value::Null) => {
-            let mut unknown = c.unknown_roots.lock().unwrap();
-            unknown.insert(id.to_vec(), Instant::now());
-            true
-        }
-        Ok(_) => false,
-        Err(e) => again(e),
+        Ok(Value::Null) => PollAnswer::Unknown,
+        Ok(_) => PollAnswer::Counts,
+        Err(e) => failed(e),
     }
 }
 

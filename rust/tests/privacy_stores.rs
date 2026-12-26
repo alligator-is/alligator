@@ -622,8 +622,13 @@ const STORES: &[(&str, &str)] = &[
     ("authorizer.group_cache", "decisions, at most 1 min"),
     (
         "authorizer.busy",
-        "counter of checks that took too long, at most 1 min",
+        "counter of checks that took too long or cost much, at most 1 min",
     ),
+    (
+        "authorizer.rights",
+        "from access.datalog: groups and their methods, no peer",
+    ),
+    ("authorizer.methods", "methods in authorizer.rights"),
     ("balance.m", APP),
     (
         "config.forward",

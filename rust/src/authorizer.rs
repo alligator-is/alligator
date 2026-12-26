@@ -9,6 +9,7 @@ pub use token_grant::*;
 
 use crate::biscuit::{
     TokenError, TokenLimits, token_groups, token_holders, token_precheck, token_symbols,
+    token_weight,
 };
 use crate::cbor::Value;
 use crate::config::{AccessFact, RootScope, access_code, is_right_name};
@@ -86,17 +87,16 @@ struct AzRoot {
     key: PublicKey,
     /// ML-DSA-65 key (profile `pq`), remembered from the first valid token (8.11).
     pq_key: Option<Vec<u8>>,
-    /// Scope of a restricted root with its policies (PLANUNG BR1–BR5, ZB1): direct, groups,
-    /// both; `None` = unrestricted.
-    scope: Option<(RootScope, [String; 3])>,
+    /// Scope of a restricted root (PLANUNG BR1–BR5, ZB1); `None` = unrestricted.
+    scope: Option<RootScope>,
 }
 
-/// Policies for tokens of a root with a scope (PLANUNG BR5, ZB1): with `direct` the rules for
-/// `right` and `right_prefix`, with `groups` the rules over groups only for the groups in the
-/// scope, as constants in the policy, one rule each, so that no fact in a token can widen them
-/// (no `allowed_group` facts: a token could bring them itself). Which of them apply to a call is
-/// decided in code before (`scope_rules`).
-pub fn scope_policies(scope: &RootScope, direct: bool, groups: bool) -> String {
+/// Policies for tokens of a root with a scope (8.12, PLANUNG BR5, TK1): with `direct` the rules for
+/// `right` and `right_prefix`, and one rule for each of `groups`, the groups of the scope that give
+/// the method of this call. The policy names neither the method nor the rights of a group: facts of
+/// the authority block count like those of the authorizer, so a restricted root could write them
+/// into its own token. Which groups those are is decided in code before (`scope_rules`).
+pub fn scope_policies(direct: bool, groups: &[&str]) -> String {
     let mut lines = Vec::new();
     if direct {
         lines.push("allow if peer($p), holder($p), method($m), right($m);".to_string());
@@ -105,32 +105,59 @@ pub fn scope_policies(scope: &RootScope, direct: bool, groups: bool) -> String {
                 .to_string(),
         );
     }
-    if groups {
-        for g in &scope.groups {
-            lines.push(format!(
-                "allow if peer($p), holder($p), method($m), group(\"{g}\"), group_right(\"{g}\", $m);"
-            ));
-            lines.push(format!("allow if peer($p), holder($p), method($m), group(\"{g}\"), group_prefix(\"{g}\", $x), $m.starts_with($x);"));
-        }
+    for g in groups {
+        lines.push(format!("allow if peer($p), holder($p), group(\"{g}\");"));
     }
     lines.push("deny if true;".to_string());
     lines.join("\n")
 }
 
+/// The rights of a group from access.datalog (8.4), looked up in code for roots with a scope (8.12).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct GroupRights {
+    pub methods: HashSet<String>,
+    pub prefixes: Vec<String>,
+}
+
+/// The facts of access.datalog by group.
+pub fn group_rights(facts: &[AccessFact]) -> HashMap<String, GroupRights> {
+    let mut out = HashMap::<String, GroupRights>::new();
+    for f in facts {
+        let r = out.entry(f.group.clone()).or_default();
+        if f.kind == "group_right" {
+            r.methods.insert(f.value.clone());
+        } else {
+            r.prefixes.push(f.value.clone());
+        }
+    }
+    out
+}
+
 /// Which rules of a restricted root apply to a method (PLANUNG ZB1, SPEC 8.12): `(direct,
 /// groups)`. Direct rights only under a prefix of the scope (for `admin.*` only a prefix that
-/// itself begins with `admin.`), group rights for every method except `admin.*`, never the
-/// takeover methods.
-pub fn scope_rules(scope: &RootScope, method: &str) -> (bool, bool) {
+/// itself begins with `admin.`), group rights for every method except `admin.*` and only for the
+/// groups of the scope to which access.datalog gives the method, never the takeover methods.
+pub fn scope_rules<'a>(
+    scope: &'a RootScope,
+    method: &str,
+    rights: &HashMap<String, GroupRights>,
+) -> (bool, Vec<&'a str>) {
     if is_takeover_method(method) {
-        return (false, false);
+        return (false, Vec::new());
     }
     let admin = method.starts_with("admin.");
     let direct = scope
         .prefixes
         .iter()
         .any(|p| method.starts_with(p.as_str()) && (!admin || p.starts_with("admin.")));
-    (direct, !admin && !scope.groups.is_empty())
+    let gives = |g: &&String| {
+        !admin
+            && rights.get(*g).is_some_and(|r| {
+                r.methods.contains(method) || r.prefixes.iter().any(|p| method.starts_with(p))
+            })
+    };
+    let groups = scope.groups.iter().filter(gives).map(String::as_str);
+    (direct, groups.collect())
 }
 
 #[derive(Clone)]
@@ -140,6 +167,8 @@ struct StoredToken {
     biscuit: Biscuit,
     revocation_ids: Vec<Vec<u8>>,
     uses_arg: bool,
+    /// It gets this part of the steps (`token_weight`).
+    weight: u64,
     /// Group facts of the authority block (PLANUNG GZ3); valid only after evaluation.
     groups: Vec<String>,
 }
@@ -154,6 +183,8 @@ pub struct Authorizer {
     node: Vec<u8>,
     roots: Vec<AzRoot>,
     local: String,
+    /// The same facts by group, for roots with a scope (8.12).
+    rights: HashMap<String, GroupRights>,
     /// `adminRemote` from node.json: methods under takeover protection over the network (11.1).
     admin_remote: bool,
     /// Root IDs that `add_own_root` has already added.
@@ -166,7 +197,8 @@ pub struct Authorizer {
     cache: HashMap<(Vec<u8>, String), (bool, i64)>,
     /// Groups per peer, 60 s like decisions (PLANUNG GZ5).
     group_cache: HashMap<Vec<u8>, (Vec<GroupEntry>, i64)>,
-    /// Checks per peer that ended because of time, in a window of `BUSY_WINDOW` (9.2, PLANUNG HL2).
+    /// Checks per peer that ended because of time or cost much, in a window of `BUSY_WINDOW` (9.2,
+    /// PLANUNG HL2, TK4).
     busy: Mutex<HashMap<Vec<u8>, BusyChecks>>,
     /// See `authorizer_version`.
     version: u64,
@@ -203,6 +235,7 @@ pub fn new_authorizer(
         node: node.to_vec(),
         roots: az_roots,
         local: access_code(access),
+        rights: group_rights(access),
         admin_remote: false,
         own_roots: Vec::new(),
         local_facts: access.len() as u64,
@@ -234,26 +267,14 @@ pub fn set_root_scope(az: &mut Authorizer, id: &[u8], scope: Option<&RootScope>)
     let Some(r) = az.roots.iter_mut().find(|r| r.id == id) else {
         return false;
     };
-    r.scope = scope.map(|s| {
-        (
-            s.clone(),
-            [
-                scope_policies(s, true, false),
-                scope_policies(s, false, true),
-                scope_policies(s, true, true),
-            ],
-        )
-    });
+    r.scope = scope.cloned();
     clear_caches(az);
     true
 }
 
 /// Scope of a root; `None` = unrestricted or unknown.
 pub fn root_scope(az: &Authorizer, id: &[u8]) -> Option<RootScope> {
-    az.roots
-        .iter()
-        .find(|r| r.id == id)
-        .and_then(|r| r.scope.as_ref().map(|s| s.0.clone()))
+    az.roots.iter().find(|r| r.id == id)?.scope.clone()
 }
 
 /// Root IDs without a scope, the own ones included.
@@ -270,7 +291,7 @@ fn scoped_groups(az: &Authorizer, t: &StoredToken) -> Vec<String> {
         .and_then(|r| r.scope.as_ref())
     {
         None => t.groups.clone(),
-        Some((s, _)) => t
+        Some(s) => t
             .groups
             .iter()
             .filter(|g| s.groups.contains(g))
@@ -314,6 +335,7 @@ pub fn remove_root(az: &mut Authorizer, id: &[u8]) {
 /// Replaces the local group rights (`admin.groups.*`).
 pub fn set_access(az: &mut Authorizer, facts: &[AccessFact]) {
     az.local = access_code(facts);
+    az.rights = group_rights(facts);
     az.local_facts = facts.len() as u64;
     clear_caches(az);
 }
@@ -493,6 +515,10 @@ fn verify_token(
     };
     let root = az_root.id.clone();
     let ids = biscuit.revocation_identifiers();
+    // The same blocks can be written with other bytes, and so with another ref (8.7, PLANUNG TK6).
+    if slot && list.iter().any(|x| x.revocation_ids == ids) {
+        return Err(AddResult::Duplicate);
+    }
     if ids.iter().any(|id| az.revoked.contains(id)) {
         return Err(AddResult::Revoked);
     }
@@ -519,12 +545,16 @@ fn verify_token(
     let Ok(groups) = token_groups(&t.token) else {
         return Err(AddResult::Precheck(TokenError::Format));
     };
+    let Ok(weight) = token_weight(&t.token) else {
+        return Err(AddResult::Precheck(TokenError::Format));
+    };
     Ok(StoredToken {
         token_ref: r,
         root,
         biscuit,
         revocation_ids: ids,
         uses_arg: symbols.iter().any(|s| s == "arg"),
+        weight,
         groups,
     })
 }
@@ -617,7 +647,8 @@ pub fn arg_literal(v: &Value) -> Option<String> {
         Value::Int(i) if *i > i128::from(i64::MIN) && *i <= i128::from(i64::MAX) => {
             Some(i.to_string())
         }
-        Value::Bytes(b) => Some(format!("hex:{}", hex(b))),
+        // Empty bytes are left out: not every Datalog parser reads `hex:` without digits (PLANUNG TK2).
+        Value::Bytes(b) if !b.is_empty() => Some(format!("hex:{}", hex(b))),
         Value::Text(s)
             if s.len() <= MAX_ARG_STRING
                 && !s
@@ -694,8 +725,13 @@ pub const BUSY_WINDOW: Duration = Duration::from_secs(1);
 /// These checks may take this part of the time (one quarter), however slow the computer is
 /// (PLANUNG HL20).
 pub const BUSY_SHARE: u32 = 4;
+/// A decision that takes at least this part of the time limit (a fifth) counts for that quarter
+/// too, even if no check of it reached the limit: 8 tokens just below it cost almost 40 ms
+/// (PLANUNG TK4).
+pub const COSTLY_SHARE: u32 = 5;
 
-/// Checks of a peer that ended because of time: the start of the first, how many, how long they took.
+/// Checks of a peer that ended because of time or cost much: the start of the first, how many ended,
+/// how long all took.
 #[derive(Clone, Copy)]
 struct BusyChecks {
     from: Instant,
@@ -713,43 +749,59 @@ fn busy_limited(w: &BusyChecks, now: Instant) -> bool {
     now < busy_until(w) && (w.n >= BUSY_CHECKS || w.took * BUSY_SHARE >= BUSY_WINDOW)
 }
 
-/// Evaluates a token of `peer`. Ended because of time: once more, for the computer may have been
-/// busy (9.2: wall-clock time); ended because of its steps: not, the token is to blame.
-/// `extra`: local facts besides access.datalog. `full`: the peer had too many such checks; a
-/// decision over several tokens asks once before the first, so a slow token never hides a good one.
-fn run(
-    az: &Authorizer,
-    peer: &[u8],
-    t: &StoredToken,
-    code: &str,
-    extra: u64,
+/// One question about the tokens of a peer, see `counted`.
+struct Question {
+    /// The peer had too many such checks: none starts. Asked once before the first token, so a slow
+    /// one never hides a good one.
     full: bool,
-) -> Outcome {
-    if full {
+    /// How many checks ended because of time.
+    slow: u32,
+}
+
+/// Evaluates a token inside `counted`. Ended because of time: once more, for the computer may have
+/// been busy (9.2: wall-clock time); ended because of its steps: not, the token is to blame.
+/// `extra`: local facts besides access.datalog.
+fn run(az: &Authorizer, t: &StoredToken, code: &str, extra: u64, q: &mut Question) -> Outcome {
+    if q.full {
         return Outcome::Busy;
     }
-    let now = Instant::now();
-    let used = az.busy.lock().unwrap().get(peer).copied();
-    let used = used.filter(|w| now < busy_until(w));
     let o = run_once(az, t, code, extra).or_else(|| run_once(az, t, code, extra));
     if let Some(o) = o.filter(|o| *o != Outcome::Busy) {
         return o;
     }
+    q.slow += 1;
+    Outcome::Busy
+}
+
+/// Runs `f`, one question about the tokens of `peer`, and counts what it cost: always if a check in
+/// it ended because of time, otherwise from `COSTLY_SHARE` of the time limit on (9.2).
+fn counted<T>(az: &Authorizer, peer: &[u8], f: impl FnOnce(&mut Question) -> T) -> T {
+    let mut q = Question {
+        full: is_full(az, peer),
+        slow: 0,
+    };
+    let now = Instant::now();
+    let r = f(&mut q);
     let took = now.elapsed();
-    let w = match used {
-        Some(w) => BusyChecks {
-            n: w.n + 1,
+    if q.slow == 0 && took * COSTLY_SHARE < Duration::from_millis(az.limits.time_ms) {
+        return r;
+    }
+    let mut busy = az.busy.lock().unwrap();
+    let before = busy.get(peer).filter(|w| now < busy_until(w)).copied();
+    let w = before.unwrap_or(BusyChecks {
+        from: now,
+        n: 0,
+        took: Duration::ZERO,
+    });
+    busy.insert(
+        peer.to_vec(),
+        BusyChecks {
+            n: w.n + q.slow,
             took: w.took + took,
             ..w
         },
-        None => BusyChecks {
-            from: now,
-            n: 1,
-            took,
-        },
-    };
-    az.busy.lock().unwrap().insert(peer.to_vec(), w);
-    Outcome::Busy
+    );
+    r
 }
 
 fn is_full(az: &Authorizer, peer: &[u8]) -> bool {
@@ -771,7 +823,7 @@ fn run_once(az: &Authorizer, t: &StoredToken, code: &str, extra: u64) -> Option<
         max_facts: az.limits.facts + az.local_facts + extra + 5 + MAX_ARG_FACTS as u64,
         max_iterations: az.limits.iterations,
         max_time: Duration::from_millis(az.limits.time_ms),
-        max_steps: az.limits.time_ms.saturating_mul(STEPS_PER_MS),
+        max_steps: (az.limits.time_ms.saturating_mul(STEPS_PER_MS) / t.weight).max(1),
     };
     match AuthorizerBuilder::new()
         .set_limits(limits)
@@ -787,34 +839,30 @@ fn run_once(az: &Authorizer, t: &StoredToken, code: &str, extra: u64) -> Option<
     }
 }
 
-/// What one token says about a call. `full` as with `run`.
-fn evaluate(az: &Authorizer, t: &StoredToken, c: &CallFacts, full: bool) -> Outcome {
+/// What one token says about a call, inside `counted`.
+fn evaluate(az: &Authorizer, t: &StoredToken, c: &CallFacts, q: &mut Question) -> Outcome {
     let takeover = is_takeover_method(c.method);
     let root = az.roots.iter().find(|r| r.id == t.root);
     let facts = call_facts(az, c).filter(|_| !takeover || az.admin_remote);
     let (Some(root), Some(facts)) = (root, facts) else {
         return Outcome::Deny;
     };
-    // PLANUNG ZB1: a restricted root grants direct rights only within its prefixes and group
-    // rights only outside admin.*; never the takeover methods.
+    // PLANUNG ZB1, TK1: a restricted root grants direct rights only within its prefixes and group
+    // rights only outside admin.* and as access.datalog says; never the takeover methods.
+    let scoped;
     let policies = match &root.scope {
-        Some((s, p)) => match scope_rules(s, c.method) {
-            (true, true) => &p[2],
-            (false, true) => &p[1],
-            (true, false) => &p[0],
-            (false, false) => return Outcome::Deny,
-        },
+        Some(s) => {
+            let (direct, groups) = scope_rules(s, c.method, &az.rights);
+            if !direct && groups.is_empty() {
+                return Outcome::Deny;
+            }
+            scoped = scope_policies(direct, &groups);
+            &scoped
+        }
         None if takeover => STRICT_POLICIES,
         None => POLICIES,
     };
-    run(
-        az,
-        c.peer,
-        t,
-        &format!("{facts}\n{}\n{policies}", az.local),
-        0,
-        full,
-    )
+    run(az, t, &format!("{facts}\n{}\n{policies}", az.local), 0, q)
 }
 
 /// Decides a call (8.5). Without a token nothing is allowed.
@@ -831,18 +879,19 @@ pub fn authorize(az: &mut Authorizer, c: &CallFacts) -> Decision {
     }
     let list = az.peers.get(c.peer).map(Vec::as_slice).unwrap_or(&[]);
     let (mut allow, mut limited, mut busy) = (false, false, false);
-    let full = is_full(az, c.peer);
-    for t in list {
-        match evaluate(az, t, c, full) {
-            Outcome::Allow => {
-                allow = true;
-                break;
+    counted(az, c.peer, |q| {
+        for t in list {
+            match evaluate(az, t, c, q) {
+                Outcome::Allow => {
+                    allow = true;
+                    break;
+                }
+                Outcome::Limit => limited = true,
+                Outcome::Busy => (limited, busy) = (true, true),
+                Outcome::Deny => {}
             }
-            Outcome::Limit => limited = true,
-            Outcome::Busy => (limited, busy) = (true, true),
-            Outcome::Deny => {}
         }
-    }
+    });
     // Do not cache: tokens with `arg` (8.5) and denials due to a run limit.
     if !list.iter().any(|t| t.uses_arg) && (allow || !limited) {
         if az.cache.len() >= MAX_DECISION_CACHE {
@@ -891,18 +940,19 @@ pub fn peer_groups(
             let code = holder_code(az, peer, now);
             let mut entries = Vec::new();
             let mut limited = false;
-            let full = is_full(az, peer);
-            for t in az.peers.get(peer).map(Vec::as_slice).unwrap_or(&[]) {
-                let groups = scoped_groups(az, t);
-                if groups.is_empty() {
-                    continue;
+            counted(az, peer, |q| {
+                for t in az.peers.get(peer).map(Vec::as_slice).unwrap_or(&[]) {
+                    let groups = scoped_groups(az, t);
+                    if groups.is_empty() {
+                        continue;
+                    }
+                    match run(az, t, &code, 0, q) {
+                        Outcome::Allow => entries.push((t.root.clone(), groups)),
+                        Outcome::Limit | Outcome::Busy => limited = true,
+                        Outcome::Deny => {}
+                    }
                 }
-                match run(az, peer, t, &code, 0, full) {
-                    Outcome::Allow => entries.push((t.root.clone(), groups)),
-                    Outcome::Limit | Outcome::Busy => limited = true,
-                    Outcome::Deny => {}
-                }
-            }
+            });
             if !limited {
                 if az.group_cache.len() >= MAX_DECISION_CACHE {
                     az.group_cache.clear();
@@ -936,7 +986,7 @@ pub fn held_groups(az: &Authorizer, peer: &[u8], bundles: &[TokenBundle], now: i
             continue;
         };
         let groups = scoped_groups(az, &t);
-        if !groups.is_empty() && run(az, peer, &t, &code, 0, is_full(az, peer)) == Outcome::Allow {
+        if !groups.is_empty() && counted(az, peer, |q| run(az, &t, &code, 0, q)) == Outcome::Allow {
             out.extend(groups);
         }
     }

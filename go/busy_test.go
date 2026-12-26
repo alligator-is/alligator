@@ -1,16 +1,22 @@
 package alligator
 
 // A check of the rights that takes too long is no missing right: 429 busy, and it holds nobody else
-// up (SPEC 8.5, 9.2, PLANUNG HL1 to HL3, HL10). The same cases as in js/src/busy.test.ts.
+// up (SPEC 8.5, 9.2, PLANUNG HL1 to HL3, HL10, TK4). The same cases as in js/src/busy.test.ts.
 
 import (
 	"context"
+	"crypto/rand"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"slices"
 	"testing"
 	"time"
+
+	"github.com/eclipse-biscuit/biscuit-go/v2"
+	"github.com/eclipse-biscuit/biscuit-go/v2/parser"
 )
 
 // slowToken for the client (seed 1): a check over 200^3 combinations.
@@ -93,6 +99,116 @@ func TestBusyChecksAreLimitedByTime(t *testing.T) {
 		if got := busyLimited(busyChecks{from: from, n: c.n, took: c.took}, from.Add(c.after)); got != c.limited {
 			t.Error(c, got)
 		}
+	}
+}
+
+// costlyToken for peer 2: numbers in the authority block, and in every block a check over all pairs of
+// them that does not hold.
+func costlyToken(t *testing.T, blocks int) TokenBundle {
+	t.Helper()
+	const check = " check if n($a), n($b), $a - $b > 1000000;"
+	code := `right("echo");`
+	for i := range 90 {
+		code += fmt.Sprintf(" n(%d);", i)
+	}
+	tok, err := biscuit.Unmarshal(nodeToken(t, seedOf(7), peerOf(2), code+check).Token)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for range blocks - 1 {
+		blk, err := parser.FromStringBlock(check)
+		if err != nil {
+			t.Fatal(err)
+		}
+		b := tok.CreateBlock()
+		b.AddBlock(blk)
+		if tok, err = tok.Append(rand.Reader, b.Build()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	data, err := tok.Serialize()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return TokenBundle{Token: data}
+}
+
+// costlyAsk gives an authorizer with this token and time limit, and a way to ask it: the decision and
+// how long it took.
+func costlyAsk(t *testing.T, tok TokenBundle, limit time.Duration) (*Authorizer, func(i int) (Decision, time.Duration)) {
+	t.Helper()
+	az := newAccess(t, false, "", time.Second).Authorizer
+	az.limits.TimeMs = int(limit / time.Millisecond)
+	if r := AddToken(az, peerOf(2), tok); r != "ok" {
+		t.Fatal(r)
+	}
+	return az, func(i int) (Decision, time.Duration) {
+		from := shortClock()
+		d := Authorize(az, CallFacts{Peer: peerOf(2), Method: fmt.Sprint("m", i), Now: time.Now()})
+		return d, shortClock() - from
+	}
+}
+
+// fastest of six: without what else the computer does.
+func fastest(t *testing.T, tok TokenBundle) time.Duration {
+	t.Helper()
+	az, ask := costlyAsk(t, tok, 100*time.Second)
+	best := time.Hour
+	for i := range 6 {
+		d, took := ask(i)
+		if d != (Decision{}) {
+			t.Fatal(d)
+		}
+		best = min(best, took)
+	}
+	if len(az.busy) != 0 {
+		t.Error("counted far below a fifth of the limit")
+	}
+	return best
+}
+
+// A decision that costs much counts, even if it ends in time (TK4).
+func TestCostlyDecisionCounts(t *testing.T) {
+	tok := costlyToken(t, 1)
+	// a limit at which this token takes about a quarter of the time
+	limit := 4*fastest(t, tok) + time.Millisecond
+	az, ask := costlyAsk(t, tok, limit)
+	peer := peerOf(2)
+	p, asked := hex.EncodeToString(peer), 0
+	for ; asked < 1000 && !az.isFull(peer); asked++ {
+		before := az.busy[p]
+		// one may also be faster than all before, or reach the limit on a busy computer
+		if d, took := ask(asked); !d.Busy && az.busy[p] == before && took*CostlyShare > limit*5/4 {
+			t.Fatal("not counted:", took, "of", limit)
+		}
+	}
+	if asked < 2 || asked == 1000 {
+		t.Errorf("limited after %d calls: %+v", asked, az.busy[p])
+	}
+}
+
+// The blocks of a token share the time limit: none of these reaches it alone (TK4).
+func TestBlocksShareTheTimeLimit(t *testing.T) {
+	tok := costlyToken(t, 8)
+	all := fastest(t, tok)
+	limit := all / 4 // twice what one block takes
+	_, ask := costlyAsk(t, tok, limit)
+	d, took := ask(0)
+	if d != (Decision{Busy: true}) || took > 3*limit {
+		t.Errorf("%+v after %v, the limit is %v, without one %v", d, took, limit, all)
+	}
+	for _, c := range []struct {
+		limit  time.Duration
+		blocks int
+		want   time.Duration
+	}{
+		{5 * time.Millisecond, 1, 5 * time.Millisecond},
+		{5 * time.Millisecond, 2, 2500 * time.Microsecond},
+		{5 * time.Millisecond, 8, time.Millisecond},
+		{80 * time.Millisecond, 8, 10 * time.Millisecond},
+		{0, 8, 0},
+	} {
+		wantEqual(t, fmt.Sprint(c.limit, c.blocks), blockTime(c.limit, c.blocks), c.want)
 	}
 }
 

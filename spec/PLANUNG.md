@@ -7889,3 +7889,26 @@ andere aufruft.
 erst nach Ablauf der Frist. Jetzt beendet beides den Knoten sauber, ebenso `alligator node forward` (Test unter Linux in
 `cli/tests/run.rs`). Nicht geändert: Mit `--engine node` oder `--engine go` läuft der Knoten in einem eigenen Prozess, und der
 Befehl gibt SIGTERM nicht an ihn weiter. Services aus `alligator new` betrifft das nicht, sie nehmen es selbst an.
+
+### TK Tokens und Widerrufe: Durchsicht vor der nächsten Alpha (umgesetzt 2026-12-26, SPEC 0.161)
+
+Bei einer gezielten Durchsicht des Codes für Tokens und Widerrufe gefunden, jeder Punkt mit einem Test nachgestellt. TK1
+und TK2 betreffen auch `2.0.0-alpha.1`. 0.158 bis 0.160 gehören dem Zweig für QUIC.
+
+| Nr. | Befund | Lösung |
+|---|---|---|
+| TK1 | **Ein Root mit Bereich konnte sich mehr geben, als sein Bereich erlaubt.** Facts im Authority-Block zählen wie die des Authorizers, und die Policy las daraus, was eine Gruppe darf und welche Methode gerufen wird. Damit reichte ein Zugang über eine Gruppe für jede Methode außer `admin.*`. | Der Code entscheidet vorher, welche Gruppen des Bereichs die Methode haben (aus `access.datalog`); die Policy fragt nur noch nach Holder und Mitgliedschaft in genau diesen (8.12). |
+| TK2 | **Leere Bytes als Argument** ergaben ein Fact, das nicht jede Bibliothek liest. Go ließ das Fact weg, Rust lehnte den Aufruf ab, in TS warf die Bibliothek, und in einem Timer endete der ganze Prozess. **Negative Zahlen als Argument** lehnte nur Go immer ab: Seine Bibliothek liest sie als Text nicht. | Leere Bytes ergeben kein Fact (8.3). Ein Fehler der Bibliothek lehnt nur das Token für diesen Aufruf ab; nichts davon kommt mehr aus einem Timer. Go übergibt Argumente als Werte, nicht als Text. |
+| TK3 | **Eine Gegenseite, die auf `$revocations` nie antwortet, hielt alle anderen auf**: Je Root läuft nur eine Abfrage. Wer ein widerrufenes Token hat, konnte so verhindern, dass der Knoten davon erfährt. | 30 s für die ganze Antwort, ein ungültiger Eintrag beendet sie. Danach fragt gleich eine andere Verbindung, diese erst nach dem Intervall. Neue Einträge zählen gleich nach jedem Root (8.8, 9.2). |
+| TK4 | **Teure Prüfungen knapp unter der Zeitgrenze zählten nicht**, und in Go galt die Grenze je Block, also bis zu achtmal. | Jede Entscheidung über 1 ms zählt mit ihrer Dauer zum Viertel der Zeit; in Go bekommt jeder Block seinen Teil (9.2). |
+| TK5 | **Ging die Uhr einmal vor, waren Widerrufe für immer weg**: gelöscht nach `until`, und gefragt wird nur ab der lückenlosen `seq`. | Der Knoten merkt sich, wann er etwas als abgelaufen gelöscht hat. Liegt die Uhr später davor, fragt er alles noch einmal ab (8.8, 9.5, 11.4). |
+| TK6 | **Dasselbe Token ließ sich mit anderen Bytes beliebig oft vorlegen** (`rootKeyId`, Reihenfolge der Felder, Längen mit unnötigen Bytes) und belegte so alle Plätze eines Peers. | `rootKeyId` ist nicht mehr erlaubt, und gleiche Revocation-IDs sind dasselbe Token (8.2, 8.7). |
+| TK7 | **Ein Check im Token konnte einen Knoten beliebig lange anhalten**, trotz der Zeitgrenze: biscuit-auth zählt eine Operation als einen Schritt, gleich wie lange sie dauert. Gemessen in JS: `matches` 58 s mit 432 Byte, `+` auf Texten über 60 s, `union` 3 s, eine Regel mit 200 Variablen 14 s, eine Menge mit 700 Elementen 0,8 s. Jeder Holder kann so einen Check selbst anhängen. Go sieht auch innerhalb einer Regel auf die Uhr. | Die Vorprüfung lehnt `matches`, `+`, `intersection` und `union` in allen Sprachen ab. In TS und Rust bekommt ein Token umso weniger Schritte, je mehr Variablen, Mengen und lange Texte darin stehen (Gewicht, 9.2). Danach 5 bis 60 ms. |
+
+Dazu: `alligator token revoke` schrieb seine eigene Liste ohne temporäre Datei, jetzt wie alle anderen Dateien. SPEC 8.8 sagt, dass
+ein Widerruf laufende Streams nicht beendet (außer Port-Weiterleitungen), und 11.1, dass der Übernahme-Schutz keine Grenze
+für Betreiber ist.
+
+Vektoren: vier neue Abläufe und ein Fall für Facts in `authorizer.json` (`--own-facts`), `token-precheck.json` mit `rootKeyId` als
+`version`. Auf der Leitung ändert sich nichts, alte und neue Knoten verstehen sich; Tokens mit `rootKeyId` hat keine unserer
+Bibliotheken je geschrieben.

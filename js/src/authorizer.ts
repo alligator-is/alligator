@@ -9,7 +9,7 @@
  * unless a token uses `arg`.
  */
 import { blake2s } from "@noble/hashes/blake2.js";
-import { type BiscuitLib, loadBiscuit, tokenGroups, tokenHolders, tokenPrecheck, tokenSymbols } from "./biscuit.ts";
+import { type BiscuitLib, loadBiscuit, tokenGroups, tokenHolders, tokenPrecheck, tokenSymbols, tokenWeight } from "./biscuit.ts";
 import { equalBytes, toHex } from "./bytes.ts";
 import type { Value } from "./cbor.ts";
 import { monotonicNow } from "./clock.ts";
@@ -40,42 +40,53 @@ deny if true;`;
 export const GROUP_POLICY = "allow if peer($p), holder($p);";
 
 /**
- * Policies for tokens of a root with a scope (PLANUNG BR5, ZB1): `direct` with the rules for
- * `right` and `right_prefix`, `groups` with the rules over groups only for the groups in the
- * scope, as constants in the policy, one rule each, so that no fact in a token can widen them
- * (no `allowed_group` facts: a token could bring them itself). Which of them apply to a call is
- * decided in code before (`scopeRules`).
+ * Policies for tokens of a root with a scope (8.12, PLANUNG BR5, TK1): with `direct` the rules for
+ * `right` and `right_prefix`, and one rule for each of `groups`, the groups of the scope that give
+ * the method of this call. The policy names neither the method nor the rights of a group: facts of
+ * the authority block count like those of the authorizer, so a restricted root could write them into
+ * its own token. Which groups those are is decided in code before (`scopeRules`).
  */
-export function scopePolicies(scope: RootScope, direct: boolean, groups: boolean): string {
+export function scopePolicies(direct: boolean, groups: string[]): string {
 	const lines: string[] = [];
 	if (direct) {
 		lines.push("allow if peer($p), holder($p), method($m), right($m);");
 		lines.push("allow if peer($p), holder($p), method($m), right_prefix($x), $m.starts_with($x);");
 	}
-	if (groups) {
-		for (const g of scope.groups) {
-			lines.push(`allow if peer($p), holder($p), method($m), group("${g}"), group_right("${g}", $m);`);
-			lines.push(`allow if peer($p), holder($p), method($m), group("${g}"), group_prefix("${g}", $x), $m.starts_with($x);`);
-		}
-	}
+	for (const g of groups) lines.push(`allow if peer($p), holder($p), group("${g}");`);
 	lines.push("deny if true;");
 	return lines.join("\n");
 }
 
-/** The three policy sets of a restricted root, built once per scope. */
-type ScopedPolicies = { direct: string; groups: string; both: string };
+/** The rights of a group from access.datalog (8.4), looked up in code for roots with a scope (8.12). */
+type GroupRights = { methods: Set<string>; prefixes: string[] };
+
+function groupRights(facts: AccessFact[]): Map<string, GroupRights> {
+	const out = new Map<string, GroupRights>();
+	for (const f of facts) {
+		const r = out.get(f.group) ?? { methods: new Set<string>(), prefixes: [] };
+		if (f.kind === "group_right") r.methods.add(f.value);
+		else r.prefixes.push(f.value);
+		out.set(f.group, r);
+	}
+	return out;
+}
 
 /**
  * Which rules of a restricted root apply to a method (PLANUNG ZB1, SPEC 8.12): direct rights
  * only under a prefix of the scope (for `admin.*` only a prefix that itself begins with
- * `admin.`), group rights for every method except `admin.*`, never the takeover methods.
+ * `admin.`), group rights for every method except `admin.*` and only for the groups of the scope to
+ * which access.datalog gives the method, never the takeover methods.
  */
-export function scopeRules(scope: RootScope, method: string): { direct: boolean; groups: boolean } {
-	if (isTakeoverMethod(method)) return { direct: false, groups: false };
+export function scopeRules(scope: RootScope, method: string, rights: Map<string, GroupRights>): { direct: boolean; groups: string[] } {
+	if (isTakeoverMethod(method)) return { direct: false, groups: [] };
 	const admin = method.startsWith("admin.");
+	const gives = (g: string) => {
+		const r = rights.get(g);
+		return r !== undefined && (r.methods.has(method) || r.prefixes.some((p) => method.startsWith(p)));
+	};
 	return {
 		direct: scope.prefixes.some((p) => method.startsWith(p) && (!admin || p.startsWith("admin."))),
-		groups: !admin && scope.groups.length > 0,
+		groups: admin ? [] : scope.groups.filter(gives),
 	};
 }
 
@@ -113,8 +124,8 @@ import { tokenRef, type TokenBundle } from "./token.ts";
 export type { TokenBundle } from "./token.ts";
 export { tokenRef } from "./token.ts";
 
-/** A trusted root; `scope` and its `policies` only for a restricted root (PLANUNG BR1–BR5, ZB1). */
-type Root = { id: Uint8Array; key: unknown; pqKey?: Uint8Array; scope?: RootScope; policies?: ScopedPolicies };
+/** A trusted root; `scope` only for a restricted root (PLANUNG BR1–BR5, ZB1). */
+type Root = { id: Uint8Array; key: unknown; pqKey?: Uint8Array; scope?: RootScope };
 
 type StoredToken = {
 	ref: string;
@@ -122,6 +133,8 @@ type StoredToken = {
 	biscuit: unknown;
 	revocationIds: string[];
 	usesArg: boolean;
+	/** It gets this part of the steps (`tokenWeight`). */
+	weight: number;
 	/** Group facts of the authority block (PLANUNG GZ3); valid only after evaluation. */
 	groups: string[];
 };
@@ -139,6 +152,8 @@ export type Authorizer = {
 	node: Uint8Array;
 	roots: Root[];
 	local: string;
+	/** The same facts by group, for roots with a scope (8.12). */
+	rights: Map<string, GroupRights>;
 	/** Number of local facts; they do not count against `limits.facts` (9.2). */
 	localFacts: number;
 	limits: AuthorizerLimits;
@@ -147,8 +162,10 @@ export type Authorizer = {
 	cache: Map<string, { allow: boolean; until: number }>;
 	/** Groups per peer, 60 s like decisions (PLANUNG GZ5). */
 	groupCache: Map<string, { entries: GroupEntry[]; until: number }>;
-	/** Checks per peer that ended because of time, in a window of `BUSY_WINDOW_MS` (9.2, PLANUNG HL2). */
+	/** Checks per peer that ended because of time or cost much, in a window of `BUSY_WINDOW_MS` (9.2, PLANUNG HL2, TK4). */
 	busy: Map<string, BusyChecks>;
+	/** How many checks ended because of time so far, of all peers. */
+	slow: number;
 	/** `adminRemote` from node.json: methods under takeover protection over the network (11.1). */
 	adminRemote: boolean;
 	/** Counts the changes of roots, scopes, group rights and revocations: a `TokenGrant` from before is to be looked at again. */
@@ -189,6 +206,7 @@ export async function createAuthorizer(o: AuthorizerOptions): Promise<Authorizer
 		node: o.node.slice(),
 		roots,
 		local: accessCode(o.access ?? []),
+		rights: groupRights(o.access ?? []),
 		localFacts: (o.access ?? []).length,
 		limits: { ...DEFAULT_AUTHORIZER_LIMITS, ...o.limits },
 		revoked: new Set((o.revoked ?? []).map(toHex)),
@@ -196,6 +214,7 @@ export async function createAuthorizer(o: AuthorizerOptions): Promise<Authorizer
 		cache: new Map(),
 		groupCache: new Map(),
 		busy: new Map(),
+		slow: 0,
 		adminRemote: o.adminRemote ?? false,
 		version: 0,
 	};
@@ -212,7 +231,7 @@ function warmUp(az: Authorizer): void {
 	builder.addCode(`holder(hex:00); right("probe"); right_prefix("probe."); group("probe"); check if time($t), $t < 2100-01-01T00:00:00Z;`);
 	const t = builder.build(key);
 	const code = (m: string) => `peer(hex:00);\nnode(hex:00);\nmethod("${m}");\nkind(0);\ntime(2000-01-01T00:00:00Z);\narg(0, "probe");\n${az.local}\n${POLICIES}`;
-	for (const m of ["probe", "probe.x", "other", "probe"]) runOnce(az, t, code(m), 0, 1000);
+	for (const m of ["probe", "probe.x", "other", "probe"]) runOnce(az, { biscuit: t, weight: 1 }, code(m), 0, 1000);
 }
 
 /**
@@ -266,13 +285,8 @@ export function addRoot(az: Authorizer, id: Uint8Array, pqKey?: Uint8Array): boo
 export function setRootScope(az: Authorizer, id: Uint8Array, scope: RootScope | null): boolean {
 	const r = az.roots.find((x) => equalBytes(x.id, id));
 	if (!r) return false;
-	if (scope) {
-		r.scope = { prefixes: [...scope.prefixes], groups: [...scope.groups] };
-		r.policies = { direct: scopePolicies(r.scope, true, false), groups: scopePolicies(r.scope, false, true), both: scopePolicies(r.scope, true, true) };
-	} else {
-		delete r.scope;
-		delete r.policies;
-	}
+	if (scope) r.scope = { prefixes: [...scope.prefixes], groups: [...scope.groups] };
+	else delete r.scope;
 	clearCaches(az);
 	return true;
 }
@@ -308,6 +322,7 @@ export function removeRoot(az: Authorizer, id: Uint8Array): void {
 /** Replaces the local group rights (admin.groups.*). */
 export function setAccess(az: Authorizer, facts: AccessFact[]): void {
 	az.local = accessCode(facts);
+	az.rights = groupRights(facts);
 	az.localFacts = facts.length;
 	clearCaches(az);
 }
@@ -351,6 +366,9 @@ function verifyToken(az: Authorizer, peer: Uint8Array, t: TokenBundle, list: Sto
 	}
 	if (!found) return "root";
 	const ids = revocationIds(found.biscuit as { getRevocationIdentifiers(): unknown[] });
+	// The same blocks can be written with other bytes, and so with another ref (8.7, PLANUNG TK6).
+	const same = ids.map(toHex).join();
+	if (list.some((x) => x.revocationIds.join() === same)) return "duplicate";
 	if (ids.some((id) => az.revoked.has(toHex(id)))) return "revoked";
 	if (az.profile === "pq") {
 		const root = found.root;
@@ -361,7 +379,7 @@ function verifyToken(az: Authorizer, peer: Uint8Array, t: TokenBundle, list: Sto
 	}
 	// Only tokens of this peer take a slot and admit it (8.10).
 	if (!tokenHolders(t.token).some((h) => equalBytes(h, peer))) return "holder";
-	return { ref, root: found.root.id, biscuit: found.biscuit, revocationIds: ids.map(toHex), usesArg: tokenSymbols(t.token).includes("arg"), groups: tokenGroups(t.token) };
+	return { ref, root: found.root.id, biscuit: found.biscuit, revocationIds: ids.map(toHex), usesArg: tokenSymbols(t.token).includes("arg"), weight: tokenWeight(t.token), groups: tokenGroups(t.token) };
 }
 
 /**
@@ -459,7 +477,8 @@ export function argLiteral(v: Value): string | undefined {
 	// −2^63 is left out: not every Datalog parser reads the literal (sign separate).
 	if (typeof v === "bigint") return v > -(1n << 63n) && v < 1n << 63n ? v.toString() : undefined;
 	if (typeof v === "number") return Number.isSafeInteger(v) && !Object.is(v, -0) ? String(v) : undefined;
-	if (v instanceof Uint8Array) return `hex:${toHex(v)}`;
+	// Empty bytes are left out: not every Datalog parser reads `hex:` without digits (PLANUNG TK2).
+	if (v instanceof Uint8Array) return v.length ? `hex:${toHex(v)}` : undefined;
 	if (typeof v === "string") {
 		// No escapes in Datalog: strings with " \ or control characters do not become a fact.
 		if (utf8.encode(v).length > MAX_ARG_STRING || /["\\\u0000-\u001f\u007f]/.test(v)) return undefined;
@@ -499,13 +518,22 @@ const CALL_FACTS = 5 + MAX_ARG_FACTS;
  * (9.2, PLANUNG HL10). They are meant to be a little more than a computer manages in the time.
  */
 export const STEPS_PER_MS = 10_000;
+
+/** What of a token is evaluated: with the part of the steps it gets. */
+type Evaluated = Pick<StoredToken, "biscuit" | "weight">;
+
 /** This many checks of a peer per window may end because of time; then none starts until the window ends (9.2, PLANUNG HL2). */
 export const BUSY_CHECKS = 8;
 export const BUSY_WINDOW_MS = 1000;
 /** These checks may take this part of the time (one quarter), however slow the computer is (PLANUNG HL20). */
 export const BUSY_SHARE = 4;
+/**
+ * A decision that takes longer than this part of the time limit (a fifth) counts for that quarter too,
+ * even if no check of it reached the limit: 8 tokens just below it cost almost 40 ms (PLANUNG TK4).
+ */
+export const COSTLY_SHARE = 5;
 
-/** Checks of a peer that ended because of time: the start of the first, how many, how many ms they took. */
+/** Checks of a peer that ended because of time or cost much: the start of the first, how many ended, how many ms all took. */
 export type BusyChecks = { from: number; n: number; ms: number };
 
 /** Until when the counter counts: a window long enough that its checks took at most the share. */
@@ -516,22 +544,33 @@ export const busyLimited = (w: BusyChecks, now: number): boolean =>
 	now < busyUntil(w) && (w.n >= BUSY_CHECKS || w.ms * BUSY_SHARE >= BUSY_WINDOW_MS);
 
 /**
- * Evaluates a token of the peer `p` (hex). Ended because of time: once more, for the computer may
+ * Evaluates a token of the peer `p` (hex), inside `counted`. Ended because of time: once more, for the computer may
  * have been busy (9.2: wall-clock time); ended because of its steps: not, the token is to blame.
  * `extra`: local facts besides access.datalog. `full`: the peer had too many such checks; a decision
  * over several tokens asks once before the first, so a slow token never hides a good one.
  */
-function run(az: Authorizer, p: string, biscuit: unknown, code: string, extra = 0, full = isFull(az, p)): Outcome {
+function run(az: Authorizer, p: string, t: Evaluated, code: string, extra = 0, full = isFull(az, p)): Outcome {
 	if (full) return "busy";
-	const w = az.busy.get(p);
-	const now = monotonicNow();
-	let o = runOnce(az, biscuit, code, extra, az.limits.timeMs);
-	if (o === "time") o = runOnce(az, biscuit, code, extra, az.limits.timeMs);
+	let o = runOnce(az, t, code, extra, az.limits.timeMs);
+	if (o === "time") o = runOnce(az, t, code, extra, az.limits.timeMs);
 	if (o !== "time" && o !== "steps") return o;
-	const ms = monotonicNow() - now;
-	if (w && now < busyUntil(w)) az.busy.set(p, { from: w.from, n: w.n + 1, ms: w.ms + ms });
-	else az.busy.set(p, { from: now, n: 1, ms });
+	az.slow++;
 	return "busy";
+}
+
+/**
+ * Runs `f`, one question about the tokens of the peer `p` (hex), and counts what it cost: always if a
+ * check in it ended because of time, otherwise from `COSTLY_SHARE` of the time limit on (9.2).
+ */
+function counted<T>(az: Authorizer, p: string, f: () => T): T {
+	const [slow, now] = [az.slow, monotonicNow()];
+	const r = f();
+	const [n, ms] = [az.slow - slow, monotonicNow() - now];
+	if (n === 0 && ms * COSTLY_SHARE < az.limits.timeMs) return r;
+	const w = az.busy.get(p);
+	if (w && now < busyUntil(w)) az.busy.set(p, { from: w.from, n: w.n + n, ms: w.ms + ms });
+	else az.busy.set(p, { from: now, n, ms });
+	return r;
 }
 
 function isFull(az: Authorizer, p: string): boolean {
@@ -544,14 +583,14 @@ export function sweepBusyChecks(az: Authorizer, now = monotonicNow()): void {
 	for (const [p, w] of az.busy) if (now >= busyUntil(w)) az.busy.delete(p);
 }
 
-function runOnce(az: Authorizer, biscuit: unknown, code: string, extra: number, timeMs: number): "allow" | "deny" | "limit" | "time" | "steps" {
+function runOnce(az: Authorizer, t: Evaluated, code: string, extra: number, timeMs: number): "allow" | "deny" | "limit" | "time" | "steps" {
 	const ab = new az.b.AuthorizerBuilder();
 	// max_facts counts all facts of the world; the limit however applies to those from the token (9.2).
 	const maxFacts = az.limits.facts + az.localFacts + extra + CALL_FACTS;
-	ab.setLimits({ max_facts: maxFacts, max_iterations: az.limits.iterations, max_time_micro: timeMs * 1000, max_steps: timeMs * STEPS_PER_MS });
-	ab.addCode(code);
+	ab.setLimits({ max_facts: maxFacts, max_iterations: az.limits.iterations, max_time_micro: timeMs * 1000, max_steps: Math.max(1, Math.floor((timeMs * STEPS_PER_MS) / t.weight)) });
 	try {
-		ab.buildAuthenticated(biscuit).authorize();
+		ab.addCode(code);
+		ab.buildAuthenticated(t.biscuit).authorize();
 		return "allow";
 	} catch (e) {
 		const err = e as { type?: string; value?: { type?: string } } | undefined;
@@ -568,13 +607,18 @@ function evaluate(az: Authorizer, t: StoredToken, c: CallFacts, full?: boolean):
 	if (!root || facts === undefined || (takeover && !az.adminRemote)) return "deny";
 	let policies = takeover ? STRICT_POLICIES : POLICIES;
 	if (root.scope) {
-		// PLANUNG ZB1: a restricted root grants direct rights only within its prefixes and group
-		// rights only outside admin.*; never the takeover methods.
-		const r = scopeRules(root.scope, c.method);
-		if (!r.direct && !r.groups) return "deny";
-		policies = r.direct && r.groups ? root.policies!.both : r.direct ? root.policies!.direct : root.policies!.groups;
+		// PLANUNG ZB1, TK1: a restricted root grants direct rights only within its prefixes and group
+		// rights only outside admin.* and as access.datalog says; never the takeover methods.
+		const r = scopeRules(root.scope, c.method, az.rights);
+		if (!r.direct && r.groups.length === 0) return "deny";
+		policies = scopePolicies(r.direct, r.groups);
 	}
-	return run(az, toHex(c.peer), t.biscuit, `${facts}\n${az.local}\n${policies}`, 0, full);
+	return run(az, toHex(c.peer), t, `${facts}\n${az.local}\n${policies}`, 0, full);
+}
+
+/** `evaluate` for a question of its own: asks the limit before and counts what it cost. */
+function ask(az: Authorizer, t: StoredToken, c: CallFacts): Outcome {
+	return counted(az, toHex(c.peer), () => evaluate(az, t, c));
 }
 
 /** Decides a call (8.5). Without a token nothing is allowed (local transport: caller). */
@@ -589,15 +633,17 @@ export function authorize(az: Authorizer, c: CallFacts): Decision {
 	let limited = false;
 	let busy = false;
 	const full = isFull(az, p);
-	for (const t of list) {
-		const o = evaluate(az, t, c, full);
-		if (o === "allow") {
-			allow = true;
-			break;
+	counted(az, p, () => {
+		for (const t of list) {
+			const o = evaluate(az, t, c, full);
+			if (o === "allow") {
+				allow = true;
+				break;
+			}
+			if (o === "busy") busy = true;
+			if (o !== "deny") limited = true;
 		}
-		if (o === "busy") busy = true;
-		if (o !== "deny") limited = true;
-	}
+	});
 	// Do not cache: tokens with `arg` (8.5) and denials due to a run limit.
 	if (!list.some((t) => t.usesArg) && (allow || !limited)) {
 		if (az.cache.size >= MAX_CACHE) az.cache.clear();
@@ -622,14 +668,14 @@ export type TokenGrant = { until: number; holds: (now: Date) => boolean };
 export function tokenGrant(az: Authorizer, peer: Uint8Array, method: string, now: Date, maxS: number): TokenGrant | undefined {
 	const at = (s: number): CallFacts => ({ peer, method, kind: 0, args: [], now: new Date(s * 1000) });
 	const start = Math.floor(now.getTime() / 1000);
-	const tokens = (az.peers.get(toHex(peer)) ?? []).filter((t) => evaluate(az, t, at(start)) === "allow");
+	const tokens = (az.peers.get(toHex(peer)) ?? []).filter((t) => ask(az, t, at(start)) === "allow");
 	if (tokens.length === 0) return undefined;
 	const end = (t: StoredToken): number => {
-		if (evaluate(az, t, at(start + maxS)) === "allow") return start + maxS;
+		if (ask(az, t, at(start + maxS)) === "allow") return start + maxS;
 		let [good, bad] = [start, start + maxS];
 		while (bad - good > 1) {
 			const mid = Math.floor((good + bad) / 2);
-			if (evaluate(az, t, at(mid)) === "allow") good = mid;
+			if (ask(az, t, at(mid)) === "allow") good = mid;
 			else bad = mid;
 		}
 		return bad;
@@ -637,7 +683,7 @@ export function tokenGrant(az: Authorizer, peer: Uint8Array, method: string, now
 	const holds = (d: Date) => {
 		const s = Math.floor(d.getTime() / 1000);
 		// a run limit reached under load takes nothing away that has been given
-		return tokens.some((t) => !t.revocationIds.some((id) => az.revoked.has(id)) && evaluate(az, t, at(s)) !== "deny");
+		return tokens.some((t) => !t.revocationIds.some((id) => az.revoked.has(id)) && ask(az, t, at(s)) !== "deny");
 	};
 	return { until: Math.max(...tokens.map(end)) * 1000, holds };
 }
@@ -649,7 +695,7 @@ export function tokenGrant(az: Authorizer, peer: Uint8Array, method: string, now
 export function bundleAllows(az: Authorizer, peer: Uint8Array, t: TokenBundle, method: string, now: Date, roots: Uint8Array[]): boolean {
 	const st = verifyToken(az, peer, t, []);
 	if (typeof st === "string" || !roots.some((r) => equalBytes(r, st.root))) return false;
-	return evaluate(az, st, { peer, method, kind: 0, args: [], now }) === "allow";
+	return ask(az, st, { peer, method, kind: 0, args: [], now }) === "allow";
 }
 
 /**
@@ -660,7 +706,9 @@ export function bundleAllows(az: Authorizer, peer: Uint8Array, t: TokenBundle, m
 export function holdsValidToken(az: Authorizer, peer: Uint8Array, now: Date, calls: Array<Omit<CallFacts, "peer" | "now">> = []): boolean {
 	const p = toHex(peer);
 	const code = `peer(hex:${p});\nnode(hex:${toHex(az.node)});\ntime(${datalogTime(now)});\n${GROUP_POLICY}`;
-	return (az.peers.get(p) ?? []).some((t) => run(az, p, t.biscuit, code) === "allow" || calls.some((c) => evaluate(az, t, { ...c, peer, now }) === "allow"));
+	// asked once: a slow token does not hide a good one behind it (9.2)
+	const full = isFull(az, p);
+	return counted(az, p, () => (az.peers.get(p) ?? []).some((t) => run(az, p, t, code, 0, full) === "allow" || calls.some((c) => evaluate(az, t, { ...c, peer, now }, full) === "allow")));
 }
 
 /** Groups a peer proves (PLANUNG GZ3–GZ5), and whether they came from the cache. */
@@ -687,13 +735,15 @@ export function peerGroups(az: Authorizer, peer: Uint8Array, now: Date, roots?: 
 		let limited = false;
 		const code = `peer(hex:${p});\nnode(hex:${toHex(az.node)});\ntime(${datalogTime(now)});\n${GROUP_POLICY}`;
 		const full = isFull(az, p);
-		for (const st of az.peers.get(p) ?? []) {
-			const groups = scopedGroups(az, st);
-			if (!groups.length) continue;
-			const o = run(az, p, st.biscuit, code, 0, full);
-			if (o === "allow") entries.push({ root: toHex(st.root), groups });
-			else if (o !== "deny") limited = true;
-		}
+		counted(az, p, () => {
+			for (const st of az.peers.get(p) ?? []) {
+				const groups = scopedGroups(az, st);
+				if (!groups.length) continue;
+				const o = run(az, p, st, code, 0, full);
+				if (o === "allow") entries.push({ root: toHex(st.root), groups });
+				else if (o !== "deny") limited = true;
+			}
+		});
 		if (!limited) {
 			if (az.groupCache.size >= MAX_CACHE) az.groupCache.clear();
 			az.groupCache.set(p, { entries, until: t + DECISION_CACHE_MS });
@@ -717,7 +767,7 @@ export function heldGroups(az: Authorizer, peer: Uint8Array, bundles: TokenBundl
 		const st = verifyToken(az, peer, b, []);
 		if (typeof st === "string") continue;
 		const groups = scopedGroups(az, st);
-		if (groups.length && run(az, toHex(peer), st.biscuit, code) === "allow") for (const g of groups) out.add(g);
+		if (groups.length && counted(az, toHex(peer), () => run(az, toHex(peer), st, code)) === "allow") for (const g of groups) out.add(g);
 	}
 	return [...out].sort();
 }

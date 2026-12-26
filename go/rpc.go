@@ -174,8 +174,8 @@ type RPCConn struct {
 	conce       sync.Once
 	last        time.Time
 	opened      time.Time // when it was set up (for 5.2)
-	// roots the other side does not know, with the time of its answer (8.8; under the lock
-	// of cfg.Revocations)
+	// roots the other side does not know or gave a useless answer for, with the time of its
+	// answer (8.8; under the lock of cfg.Revocations)
 	unknownRoots map[string]time.Time
 	lastRecv     time.Time // last received message (for $ping, LB2)
 	pinging      bool      // a $ping is under way

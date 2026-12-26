@@ -20,11 +20,16 @@ fn bundle(token: Vec<u8>) -> TokenBundle {
     }
 }
 
-/// Token of the client (seed 1) with a check over 200^3 combinations.
-fn slow_token() -> TokenBundle {
+/// A token from the vectors.
+fn vector_token(name: &str) -> TokenBundle {
     let raw = std::fs::read_to_string("../spec/vectors/authorizer.json").unwrap();
     let v: serde_json::Value = serde_json::from_str(&raw).unwrap();
-    bundle(hex::decode(v["tokens"]["slow"]["token"].as_str().unwrap()).unwrap())
+    bundle(hex::decode(v["tokens"][name]["token"].as_str().unwrap()).unwrap())
+}
+
+/// Token of the client (seed 1) with a check over 200^3 combinations.
+fn slow_token() -> TokenBundle {
+    vector_token("slow")
 }
 
 fn good_token() -> TokenBundle {
@@ -73,6 +78,55 @@ fn busy_checks_are_limited() {
     let again = Instant::now();
     assert_eq!(authorize(&mut az, &facts), busy);
     assert!(again.elapsed() > Duration::from_millis(1), "evaluated");
+}
+
+/// A decision that costs much counts, even if it ends in time (TK4).
+#[test]
+fn costly_checks_count() {
+    // three joined facts of a token of seed 2; it does not give the methods asked for
+    let peer = id(2).0;
+    let at = |time_ms: u64| {
+        let mut az = authorizer(AuthorizerLimits {
+            time_ms,
+            facts: 10_000,
+            ..DEFAULT_AUTHORIZER_LIMITS
+        });
+        let join = vector_token("join");
+        assert_eq!(add_token(&mut az, &peer, &join), AddResult::Ok);
+        az
+    };
+    let ask = |az: &mut Authorizer, i: usize| {
+        let facts = CallFacts {
+            peer: &peer,
+            method: &format!("m{i}"),
+            kind: 0,
+            args: &[],
+            now: 1_798_761_600,
+        };
+        let from = Instant::now();
+        let d = authorize(az, &facts);
+        assert!(!d.allow && !d.cached);
+        (d.busy, from.elapsed())
+    };
+    // far below a fifth of 10 s: never limited
+    let mut free = at(10_000);
+    let times: Vec<_> = (0..6).map(|i| ask(&mut free, i)).collect();
+    assert!(times.iter().all(|(busy, _)| !busy));
+    let one = times.iter().map(|(_, t)| *t).min().unwrap();
+    // a limit in whole ms at which this token takes more than a fifth of the time, but not all of it
+    let mut az = at((one.as_micros() as u64 * 9 / 2000).max(1));
+    let from = Instant::now();
+    let mut asked = 0;
+    while !ask(&mut az, asked).0 {
+        asked += 1;
+        assert!(
+            from.elapsed() < 5 * BUSY_WINDOW,
+            "{asked} calls, one {one:?}"
+        );
+    }
+    assert!(asked > 1, "not after the first");
+    let quarter = BUSY_WINDOW / BUSY_SHARE;
+    assert!(from.elapsed() >= quarter, "{:?}", from.elapsed());
 }
 
 /// A slow token does not hide a good one of the same call, only the next call is limited (HL20).
