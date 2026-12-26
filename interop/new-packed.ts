@@ -13,7 +13,7 @@ import { pathToFileURL } from "node:url";
 type Lang = "rust" | "ts" | "go";
 const GO_MODULE = "alligator.is/go";
 /** The first version of the Go module, only for this check; a release is a tag. */
-const GO_VERSION = "v0.1.0-alpha.1";
+const GO_VERSION = "v0.1.0-alpha.2";
 
 export type Packed = {
 	/** More environment for all programs. */

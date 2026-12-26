@@ -8,10 +8,16 @@ Alligator is still in development, so there may be bugs. This is an alpha: the f
 and the API may still change. Use the same version for all your nodes.
 
 ```sh
-cargo install alligator-is-cli@2.0.0-alpha.1
+cargo install alligator-is-cli@2.0.0-alpha.2
 ```
 
-Cargo takes a pre-release only if you name its version.
+Cargo takes a pre-release only if you name its version. With
+[cargo-binstall](https://github.com/cargo-bins/cargo-binstall), the command comes ready-made for Windows and
+every Linux, and nothing is compiled:
+
+```sh
+cargo binstall alligator-is-cli@2.0.0-alpha.2
+```
 
 A project with a first service:
 

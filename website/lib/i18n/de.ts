@@ -667,7 +667,7 @@ export const de: Dict = {
 				intro: "Alle Instanzen teilen sich einen Schlüssel. Nach außen sind sie dadurch ein einziger Knoten mit einer Peer-ID und einer Adresse, und Kubernetes darf Instanzen starten und beenden, wie es will. Das passt für Services, die nichts bei sich speichern, zum Beispiel zum Umwandeln oder Rechnen.",
 				needs: [
 					"Die Anleitung „Ein Service in Docker“: das Netz `prod`, den Schlüssel in `networks/prod/greeter` und den Ordner des Aufrufers mit Token und App-Key.",
-					"Den Befehl in einer Version nach `2.0.0-alpha.1`. Der Befehl aus der App `0.1.0` (Releases auf GitHub) ist neu genug, oder du baust ihn aus dem Repository: `cargo install --git https://github.com/alligator-is/alligator alligator-is-cli`.",
+					"Den Befehl `alligator` ab Version `2.0.0-alpha.2`.",
 					"Einen Kubernetes-Cluster ab Version 1.30 und `kubectl`. Zum Ausprobieren reicht der Cluster in Docker Desktop.",
 				],
 				steps: [
@@ -860,7 +860,7 @@ export const de: Dict = {
 				sides: ["SSH-Programm", "Zweites Gerät", "Knoten", "SSH-Server"],
 				notes: ["nur auf diesem Rechner", "mit dem Token für „ssh“", "der Knoten verbindet", "die Bytes von SSH", "", "ein anderes Ziel", "nicht im Token: abgelehnt"],
 				intro: "Ein Knoten kann seine Peers zu Programmen führen, die auf seinem Rechner oder in seinem Netz laufen. Er nennt sie in node.json mit einem Namen; alles andere bleibt zu, denn wer aufruft, gibt nur den Namen an, nie eine Adresse. Die Verbindung ist verschlüsselt, kommt auch durch Router und über ein Relay, und jede braucht das Recht dazu. Das Beispiel nimmt SSH; eine Datenbank oder ein Webserver geht genauso. Es geht nur mit TCP.",
-				needs: ["Die Anleitung „Dein erster Knoten“: den Ordner `first-node` mit dem Knoten und das zweite Gerät in `device-b`.", "Den Befehl in einer Version nach `2.0.0-alpha.1`. Der Befehl aus der App `0.1.0` (Releases auf GitHub) ist neu genug, oder du baust ihn aus dem Repository: `cargo install --git https://github.com/alligator-is/alligator alligator-is-cli`.", "Einen SSH-Server auf dem Rechner des Knotens. Ohne ihn nimmst du ein anderes Programm mit einem TCP-Port."],
+				needs: ["Die Anleitung „Dein erster Knoten“: den Ordner `first-node` mit dem Knoten und das zweite Gerät in `device-b`.", "Den Befehl `alligator` ab Version `2.0.0-alpha.2`.", "Einen SSH-Server auf dem Rechner des Knotens. Ohne ihn nimmst du ein anderes Programm mit einem TCP-Port."],
 				steps: [
 					{
 						title: "Das Ziel nennen",
@@ -900,7 +900,7 @@ export const de: Dict = {
 				intro: "QUIC bringt Daten zuverlässig ans Ziel wie TCP, läuft aber über UDP. Jeder Aufruf hat darin einen eigenen Strom: Geht ein Paket verloren, wartet nur der Aufruf, zu dem es gehört. Über TCP warten alle. Du schaltest QUIC mit einer zweiten Adresse in node.json ein; Methoden, Tokens und Verschlüsselung bleiben dieselben. Das können Knoten in Rust und Go, der Befehl `alligator` und die App. Node.js und Browser überspringen die Adresse und nehmen TCP oder WebSocket.",
 				needs: [
 					"Die Anleitung „Dein erster Knoten“: den Ordner `first-node` mit dem Knoten und das zweite Gerät in `device-b`.",
-					"Den Befehl in einer Version nach `2.0.0-alpha.1`. Bis sie erscheint, baust du ihn aus dem Repository: `cargo install --git https://github.com/alligator-is/alligator alligator-is-cli`. Dafür braucht Rust einen C-Compiler.",
+					"Den Befehl `alligator` ab Version `2.0.0-alpha.2`. Zum Bauen braucht Rust einen C-Compiler.",
 				],
 				panels: "Verlorene Pakete:",
 				charts: [
@@ -930,7 +930,7 @@ export const de: Dict = {
 				intro: "Alle Knoten eines Netzes haben denselben App-Key. Wer ihn kennt, findet sie und sieht, wann sie laufen. Aufrufen kann er damit nichts, dafür braucht es ein Token. Geht ein Mensch oder ein Gerät, soll auch das Finden enden: Du gibst dem Netz einen neuen Schlüssel. Er gilt nach 7 Tagen und geht bis dahin von Knoten zu Knoten, an alle mit einem gültigen Token. Ausgeschlossene bekommen ihn nicht.",
 				needs: [
 					"Die Anleitung „Mehrere Services in einem Projekt“: das Projekt `my-stack` mit `greeter` und `guests`; `alligator dev` läuft in Terminal 1.",
-					"Den Befehl in einer Version nach `2.0.0-alpha.1`. Bis sie erscheint, baust du ihn aus dem Repository: `cargo install --git https://github.com/alligator-is/alligator alligator-is-cli`.",
+					"Den Befehl `alligator` ab Version `2.0.0-alpha.2`.",
 				],
 				steps: [
 					{

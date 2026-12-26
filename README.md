@@ -15,10 +15,10 @@ API may still change; use the same version for all your nodes.
 | Part | Install |
 |---|---|
 | Desktop app (Windows, Linux) | [installers on GitHub](https://github.com/alligator-is/alligator/releases), the command is included and also there as a single file |
-| Command `alligator` | `cargo install alligator-is-cli@2.0.0-alpha.1` |
+| Command `alligator` | `cargo install alligator-is-cli@2.0.0-alpha.2`, or ready-made: `cargo binstall alligator-is-cli@2.0.0-alpha.2` |
 | TypeScript | `npm install alligator@next` (without `@next` you get 1.x, the predecessor) |
 | Go | `go get alligator.is/go` |
-| Rust | `cargo add alligator-is@2.0.0-alpha.1` |
+| Rust | `cargo add alligator-is@2.0.0-alpha.2` |
 
 **Start here:** [Get started](docs/en/start.md) creates your first service in a few minutes; the
 [guides](docs/en/README.md) go on from there, step by step.

@@ -101,14 +101,14 @@ Zweites Gerät             Knoten
 ## Was du brauchst
 
 - Die Anleitung „Dein erster Knoten“: den Ordner `first-node` mit dem Knoten und das zweite Gerät in `device-b`.
-- Den Befehl in einer Version nach `2.0.0-alpha.1`. Bis sie erscheint, baust du ihn aus dem Repository: `cargo install --git https://github.com/alligator-is/alligator alligator-is-cli`. Dafür braucht Rust einen C-Compiler.
+- Den Befehl `alligator` ab Version `2.0.0-alpha.2`. Zum Bauen braucht Rust einen C-Compiler.
 
 Den Befehl `alligator`. Du installierst ihn mit Rust, das dauert ein paar Minuten:
 
 Shell:
 
 ```sh
-cargo install alligator-is-cli@2.0.0-alpha.1
+cargo install alligator-is-cli@2.0.0-alpha.2
 ```
 
 **Gut zu wissen:**

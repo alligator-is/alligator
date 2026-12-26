@@ -101,14 +101,14 @@ Second device             Node
 ## What you need
 
 - The tutorial “Your first node”: the folder `first-node` with the node, and the second device in `device-b`.
-- The command in a version after `2.0.0-alpha.1`. Until it is out, build it from the repository: `cargo install --git https://github.com/alligator-is/alligator alligator-is-cli`. Rust needs a C compiler for it.
+- The command `alligator` from version `2.0.0-alpha.2` on. Rust needs a C compiler to build it.
 
 The command `alligator`. You install it with Rust, which takes a few minutes:
 
 Shell:
 
 ```sh
-cargo install alligator-is-cli@2.0.0-alpha.1
+cargo install alligator-is-cli@2.0.0-alpha.2
 ```
 
 **Good to know:**

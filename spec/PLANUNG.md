@@ -1310,10 +1310,12 @@ Nummer; veröffentlichte lassen sich bei npm und crates.io nicht noch einmal ver
 - Die Nummern kommen wie beim ersten Mal in einen eigenen Branch und erst am Tag der Veröffentlichung auf GitHub (PUB3).
 - Die App hat keinen Zusatz in der Nummer (SPEC 11.5). „Alpha“ steht im Titel des Release und seit 2026-12-25 in der App selbst, in
   den Einstellungen neben der Version (`system.version`); mit der ersten stabilen App kommt es dort wieder weg.
-- Dazu gehören: den Satz aus PW12 entfernen, `APP_NUMBER` erst nach der Veröffentlichung der App ändern, und die Texte zum Release
-  sagen, ob sich alte und neue Knoten verstehen.
-- Zum Tag `v2.0.0-alpha.2` entsteht auch ein Entwurf mit den fertigen Programmen des Befehls (FP): ausprobieren und veröffentlichen,
-  und `cargo binstall alligator-is-cli@2.0.0-alpha.2` in die READMEs aufnehmen.
+- **Vorbereitet 2026-12-26** im Branch `alpha-2`, nur lokal: alle Nummern, der Satz aus PW12 ist weg (die Anleitungen sagen „ab Version
+  `2.0.0-alpha.2`“), und der Text zum Release (`.github/app-release.md`) nennt, was neu ist und was alte und neue Knoten miteinander können.
+  `APP_NUMBER` in `website/lib/install.ts` ändert sich erst, wenn die App veröffentlicht ist.
+- Zum Tag `v2.0.0-alpha.2` entsteht auch ein Entwurf mit den fertigen Programmen des Befehls (FP). `cargo binstall` steht schon in den
+  READMEs, in „Erste Schritte“ und auf der Seite „Downloads“.
+- Kommt vor der Veröffentlichung noch etwas nach `master`, wird es in `alpha-2` übernommen, und die Prüfungen laufen noch einmal.
 
 #### App als Alpha (PUB8, veröffentlicht 2026-12-25)
 
@@ -1486,4 +1488,4 @@ Tag `v2.…`, und den setzt nur der Nutzer.
 
 **Am Tag der Veröffentlichung:** Das Release zu `v2.…` ist zuerst ein Entwurf, den nur der Nutzer sieht. Bis er ihn veröffentlicht,
 übersetzt `cargo binstall`. Website und `docs/` nennen den Weg von selbst, sobald `VERSION` in `website/lib/install.ts` neuer ist
-als `2.0.0-alpha.1` (`READY_MADE`), danach `node website/scripts/docs.ts`. In die READMEs kommt die Zeile dann von Hand.
+als `2.0.0-alpha.1` (`READY_MADE`), danach `node website/scripts/docs.ts`. In die READMEs kam die Zeile von Hand, im Branch `alpha-2`.

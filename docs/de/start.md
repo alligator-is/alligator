@@ -17,7 +17,15 @@ Du brauchst den Befehl `alligator`. Du installierst ihn mit Rust; er wird dabei 
 Shell:
 
 ```sh
-cargo install alligator-is-cli@2.0.0-alpha.1
+cargo install alligator-is-cli@2.0.0-alpha.2
+```
+
+Schneller geht es mit [cargo-binstall](https://github.com/cargo-bins/cargo-binstall): Es holt den fertigen Befehl für Windows und Linux und übersetzt nur auf anderen Systemen:
+
+Shell:
+
+```sh
+cargo binstall alligator-is-cli@2.0.0-alpha.2
 ```
 
 Für Windows und Linux gibt es den Befehl auch fertig, ohne Rust: [Release auf GitHub](https://github.com/alligator-is/alligator/releases/tag/app/v0.1.0).

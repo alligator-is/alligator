@@ -869,7 +869,7 @@ export const es: Dict = {
 				sides: ["Cliente SSH", "Segundo dispositivo", "Nodo", "Servidor SSH"],
 				notes: ["solo en este equipo", "con el token para «ssh»", "el nodo se conecta", "los bytes de SSH", "", "otro destino", "no está en el token: rechazado"],
 				intro: "Un nodo puede llevar a sus pares a programas que funcionan en su equipo o en su red. Les da un nombre en node.json; todo lo demás queda cerrado, porque quien llama solo indica el nombre, nunca una dirección. La conexión está cifrada, pasa también a través de routers y por un relay, y cada una necesita el derecho correspondiente. El ejemplo usa SSH; con una base de datos o un servidor web funciona igual. Solo funciona con TCP.",
-				needs: ["El tutorial «Tu primer nodo»: la carpeta `first-node` con el nodo y el segundo dispositivo en `device-b`.", "El comando en una versión posterior a `2.0.0-alpha.1`. El que viene con la aplicación `0.1.0` (releases en GitHub) es lo bastante reciente; si no, compílalo desde el repositorio: `cargo install --git https://github.com/alligator-is/alligator alligator-is-cli`.", "Un servidor SSH en el equipo del nodo. Si no tienes, usa otro programa con un puerto TCP."],
+				needs: ["El tutorial «Tu primer nodo»: la carpeta `first-node` con el nodo y el segundo dispositivo en `device-b`.", "El comando `alligator` a partir de la versión `2.0.0-alpha.2`.", "Un servidor SSH en el equipo del nodo. Si no tienes, usa otro programa con un puerto TCP."],
 				steps: [
 					{
 						title: "Indicar el destino",
@@ -909,7 +909,7 @@ export const es: Dict = {
 				intro: "QUIC entrega los datos de forma fiable como TCP, pero va sobre UDP. Cada llamada tiene su propio flujo: si se pierde un paquete, solo espera la llamada a la que pertenece. Con TCP esperan todas. Activas QUIC con una segunda dirección en node.json; los métodos, los tokens y el cifrado siguen siendo los mismos. Lo saben hacer los nodos en Rust y Go, el comando `alligator` y la app. Node.js y los navegadores se saltan la dirección y toman TCP o WebSocket.",
 				needs: [
 					"El tutorial «Tu primer nodo»: la carpeta `first-node` con el nodo y el segundo dispositivo en `device-b`.",
-					"El comando en una versión posterior a `2.0.0-alpha.1`. Hasta que salga, compílalo desde el repositorio: `cargo install --git https://github.com/alligator-is/alligator alligator-is-cli`. Para eso Rust necesita un compilador de C.",
+					"El comando `alligator` a partir de la versión `2.0.0-alpha.2`. Para compilarlo, Rust necesita un compilador de C.",
 				],
 				panels: "Paquetes perdidos:",
 				charts: [
@@ -939,7 +939,7 @@ export const es: Dict = {
 				intro: "Todos los nodos de una red tienen la misma app key. Quien la conoce los encuentra y ve cuándo funcionan. Con ella no puede llamar a nada; para eso hace falta un token. Cuando una persona o un dispositivo se va, tampoco debe poder encontrar ya los nodos: le das a la red una clave nueva. Vale a los 7 días y hasta entonces pasa de nodo en nodo, a todos los que tienen un token válido. Los excluidos no la reciben.",
 				needs: [
 					"El tutorial «Varios servicios en un proyecto»: el proyecto `my-stack` con `greeter` y `guests`; `alligator dev` está en marcha en el terminal 1.",
-					"El comando en una versión posterior a `2.0.0-alpha.1`. Hasta que salga, compílalo desde el repositorio: `cargo install --git https://github.com/alligator-is/alligator alligator-is-cli`.",
+					"El comando `alligator` a partir de la versión `2.0.0-alpha.2`.",
 				],
 				steps: [
 					{

@@ -12,10 +12,10 @@ Traffic. Umsetzung in TypeScript, Go und Rust.
 | Teil | Installieren |
 |---|---|
 | Desktop-App (Windows, Linux) | [Installer auf GitHub](https://github.com/alligator-is/alligator/releases), der Befehl ist dabei und liegt dort auch als einzelne Datei |
-| Befehl `alligator` | `cargo install alligator-is-cli@2.0.0-alpha.1` |
+| Befehl `alligator` | `cargo install alligator-is-cli@2.0.0-alpha.2`, oder fertig gebaut: `cargo binstall alligator-is-cli@2.0.0-alpha.2` |
 | TypeScript | `npm install alligator@next` (ohne `@next` kommt 1.x, der Vorgänger) |
 | Go | `go get alligator.is/go` |
-| Rust | `cargo add alligator-is@2.0.0-alpha.1` |
+| Rust | `cargo add alligator-is@2.0.0-alpha.2` |
 
 **Hier anfangen:** [Loslegen](docs/de/start.md) führt in wenigen Minuten zum ersten eigenen Service, die
 [Anleitungen](docs/de/README.md) gehen von da an Schritt für Schritt weiter.

@@ -872,7 +872,7 @@ export const fr: Dict = {
 				sides: ["Client SSH", "Deuxième appareil", "Nœud", "Serveur SSH"],
 				notes: ["seulement sur cet ordinateur", "avec le jeton pour « ssh »", "le nœud se connecte", "les octets de SSH", "", "une autre cible", "absent du jeton : refusé"],
 				intro: "Un nœud peut mener ses pairs à des programmes qui tournent sur son ordinateur ou dans son réseau. Il leur donne un nom dans node.json ; tout le reste demeure fermé, car l’appelant n’indique que ce nom, jamais une adresse. La connexion est chiffrée, passe aussi à travers les routeurs et par un relais, et chacune exige le droit correspondant. L’exemple prend SSH ; une base de données ou un serveur web fonctionne de la même façon. Cela ne marche qu’avec TCP.",
-				needs: ["Le tutoriel « Votre premier nœud » : le dossier `first-node` avec le nœud, et le deuxième appareil dans `device-b`.", "La commande dans une version postérieure à `2.0.0-alpha.1`. Celle fournie avec l’application `0.1.0` (releases sur GitHub) est assez récente ; sinon, compilez-la depuis le dépôt : `cargo install --git https://github.com/alligator-is/alligator alligator-is-cli`.", "Un serveur SSH sur l’ordinateur du nœud. Si vous n’en avez pas, prenez un autre programme avec un port TCP."],
+				needs: ["Le tutoriel « Votre premier nœud » : le dossier `first-node` avec le nœud, et le deuxième appareil dans `device-b`.", "La commande `alligator` à partir de la version `2.0.0-alpha.2`.", "Un serveur SSH sur l’ordinateur du nœud. Si vous n’en avez pas, prenez un autre programme avec un port TCP."],
 				steps: [
 					{
 						title: "Nommer la cible",
@@ -912,7 +912,7 @@ export const fr: Dict = {
 				intro: "QUIC achemine les données de façon fiable comme TCP, mais passe par UDP. Chaque appel y a son propre flux : si un paquet se perd, seul l’appel auquel il appartient attend. Avec TCP, tous attendent. Vous activez QUIC avec une deuxième adresse dans node.json ; les méthodes, les jetons et le chiffrement restent les mêmes. Les nœuds en Rust et en Go, la commande `alligator` et l’application savent le faire. Node.js et les navigateurs ignorent cette adresse et prennent TCP ou WebSocket.",
 				needs: [
 					"Le tutoriel « Votre premier nœud » : le dossier `first-node` avec le nœud et le deuxième appareil dans `device-b`.",
-					"La commande dans une version postérieure à `2.0.0-alpha.1`. En attendant sa parution, compilez-la depuis le dépôt : `cargo install --git https://github.com/alligator-is/alligator alligator-is-cli`. Rust a besoin pour cela d’un compilateur C.",
+					"La commande `alligator` à partir de la version `2.0.0-alpha.2`. Pour la compiler, Rust a besoin d’un compilateur C.",
 				],
 				panels: "Paquets perdus :",
 				charts: [
@@ -942,7 +942,7 @@ export const fr: Dict = {
 				intro: "Tous les nœuds d’un réseau ont la même clé d’application. Qui la connaît les trouve et voit quand ils fonctionnent. Elle ne permet pas d’appeler quoi que ce soit ; pour cela, il faut un jeton. Quand une personne ou un appareil s’en va, il ne doit plus pouvoir trouver les nœuds non plus : vous donnez au réseau une nouvelle clé. Elle vaut après 7 jours et passe d’ici là de nœud en nœud, à tous ceux qui ont un jeton valide. Les exclus ne la reçoivent pas.",
 				needs: [
 					"Le tutoriel « Plusieurs services dans un projet » : le projet `my-stack` avec `greeter` et `guests` ; `alligator dev` tourne dans le terminal 1.",
-					"La commande dans une version postérieure à `2.0.0-alpha.1`. Jusqu’à sa parution, compilez-la depuis le dépôt : `cargo install --git https://github.com/alligator-is/alligator alligator-is-cli`.",
+					"La commande `alligator` à partir de la version `2.0.0-alpha.2`.",
 				],
 				steps: [
 					{

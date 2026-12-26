@@ -657,7 +657,7 @@ export const en = {
 				intro: "All instances share one key. From outside they are therefore a single node with one peer ID and one address, and Kubernetes may start and stop instances as it likes. This suits services that store nothing themselves, for example for converting or computing.",
 				needs: [
 					"The tutorial “A service in Docker”: the network `prod`, the key in `networks/prod/greeter` and the caller's folder with token and app key.",
-					"The command in a version after `2.0.0-alpha.1`. The one that comes with the app `0.1.0` (releases on GitHub) is new enough, or build it from the repository: `cargo install --git https://github.com/alligator-is/alligator alligator-is-cli`.",
+					"The command `alligator` from version `2.0.0-alpha.2` on.",
 					"A Kubernetes cluster of version 1.30 or newer and `kubectl`. The cluster in Docker Desktop is enough to try it.",
 				],
 				steps: [
@@ -850,7 +850,7 @@ export const en = {
 				sides: ["SSH program", "Second device", "Node", "SSH server"],
 				notes: ["only on this computer", "with the token for “ssh”", "the node connects", "the bytes of SSH", "", "another target", "not in the token: refused"],
 				intro: "A node can lead its peers to programs that run on its computer or in its network. It names them in node.json; everything else stays closed, because the caller gives only the name, never an address. The connection is encrypted, gets through routers and over a relay, and each one needs the right to it. The example takes SSH; a database or a web server works the same way. It works with TCP only.",
-				needs: ["The tutorial “Your first node”: the folder `first-node` with the node, and the second device in `device-b`.", "The command in a version after `2.0.0-alpha.1`. The one that comes with the app `0.1.0` (releases on GitHub) is new enough, or build it from the repository: `cargo install --git https://github.com/alligator-is/alligator alligator-is-cli`.", "An SSH server on the computer of the node. Without one, take another program with a TCP port."],
+				needs: ["The tutorial “Your first node”: the folder `first-node` with the node, and the second device in `device-b`.", "The command `alligator` from version `2.0.0-alpha.2` on.", "An SSH server on the computer of the node. Without one, take another program with a TCP port."],
 				steps: [
 					{
 						title: "Name the target",
@@ -890,7 +890,7 @@ export const en = {
 				intro: "QUIC delivers data reliably like TCP, but runs over UDP. Every call has a stream of its own in it: when a packet is lost, only the call it belongs to waits. Over TCP all of them wait. You turn QUIC on with a second address in node.json; methods, tokens and encryption stay the same. Nodes in Rust and Go, the command `alligator` and the app can do it. Node.js and browsers skip the address and take TCP or WebSocket.",
 				needs: [
 					"The tutorial “Your first node”: the folder `first-node` with the node, and the second device in `device-b`.",
-					"The command in a version after `2.0.0-alpha.1`. Until it is out, build it from the repository: `cargo install --git https://github.com/alligator-is/alligator alligator-is-cli`. Rust needs a C compiler for it.",
+					"The command `alligator` from version `2.0.0-alpha.2` on. Rust needs a C compiler to build it.",
 				],
 				panels: "Packets lost:",
 				charts: [
@@ -920,7 +920,7 @@ export const en = {
 				intro: "All nodes of a network have the same app key. Whoever knows it finds them and sees when they run. It does not let anybody call anything; that takes a token. When a person or a device goes, finding should end, too: you give the network a new key. It applies after 7 days, and until then it goes from node to node, to everybody with a valid token. Whoever is excluded does not get it.",
 				needs: [
 					"The tutorial “Several services in one project”: the project `my-stack` with `greeter` and `guests`; `alligator dev` runs in terminal 1.",
-					"The command in a version after `2.0.0-alpha.1`. Until it is out, build it from the repository: `cargo install --git https://github.com/alligator-is/alligator alligator-is-cli`.",
+					"The command `alligator` from version `2.0.0-alpha.2` on.",
 				],
 				steps: [
 					{

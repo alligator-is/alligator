@@ -33,14 +33,14 @@ You                                    greeter                    guests
 ## What you need
 
 - The tutorial “Several services in one project”: the project `my-stack` with `greeter` and `guests`; `alligator dev` runs in terminal 1.
-- The command in a version after `2.0.0-alpha.1`. Until it is out, build it from the repository: `cargo install --git https://github.com/alligator-is/alligator alligator-is-cli`.
+- The command `alligator` from version `2.0.0-alpha.2` on.
 
 The command `alligator`. You install it with Rust, which takes a few minutes:
 
 Shell:
 
 ```sh
-cargo install alligator-is-cli@2.0.0-alpha.1
+cargo install alligator-is-cli@2.0.0-alpha.2
 ```
 
 **Good to know:**
