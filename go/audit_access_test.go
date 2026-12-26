@@ -280,8 +280,9 @@ func TestAuditAccessOpenOwnLocal(t *testing.T) {
 		return l
 	}
 	svc, log, own, local := accessCallService(t), logOf(), logOf(), logOf()
-	dialNode(t, startNode(t, svc, RPCConfig{Access: newAccess(t, true, "", time.Second), Audit: log}, Limits{}), svc,
+	mine := dialNode(t, startNode(t, svc, RPCConfig{Access: newAccess(t, true, "", time.Second), Audit: log}, Limits{}), svc,
 		RPCConfig{Access: newAccess(t, true, "", time.Second), Audit: own})
+	send(mine, Frame{Type: FramePad}) // it counts at the other side from its first message on
 	// without access checks, as over the local transport (11.1)
 	c := dialAccess(t, startNode(t, svc, RPCConfig{Audit: local}, Limits{}), svc, nil, nil)
 	if _, err := InvokeName(ctx, c, "admin.status", nil); err != nil {

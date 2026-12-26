@@ -440,6 +440,7 @@ func TestInviteRedeemDialed(t *testing.T) {
 	if _, err := NodeDial(context.Background(), a, b.PeerID, [][]byte{addrOfNode(t, b)}); err != nil {
 		t.Fatal(err)
 	}
+	eventually(t, "B knows the connection", func() bool { return len(NodeConns(b, a.PeerID)) == 1 })
 	// nobody answers at the address of the invitation: only the open connection is left
 	_, text := inviteTextOf(t, dir, a.PeerID, "127.0.0.1:1", InviteCreate{})
 	r, err := AcceptInvite(context.Background(), b, text, nil)

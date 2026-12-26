@@ -6,7 +6,6 @@ package alligator
 
 import (
 	"bytes"
-	"maps"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -311,7 +310,7 @@ func TestKeyRenewReadmitsUnheard(t *testing.T) {
 	x.request(KeyRenewRequest{Back: peersOf(9)})
 	ChangeRing(y.n.Keys, func(r *KeyRing) {
 		for _, z := range x.ring().Renewals {
-			wantEqual(t, "told", TakeRenewal(r, z.Entry, slices.Collect(maps.Values(x.ring().Keys)), y.now(), anySigner), "ok")
+			wantEqual(t, "told", TakeRenewal(r, z.Entry, keysIn(x.ring()), y.now(), anySigner), "ok")
 		}
 	})
 	wantEqual(t, "excluded at 2", y.out(9), false)

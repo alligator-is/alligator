@@ -150,14 +150,23 @@ func TestKeyWatchFile(t *testing.T) {
 		}
 		x.look(t, "a broken file")
 		if left, _ := os.ReadFile(x.file); string(left) != string(bad) {
-			t.Error("a broken file is not written over: somebody may still need it")
+			t.Error("somebody may just be copying it: only if it is still the same at the next look")
+		}
+		x.look(t, "still broken")
+		if left, _ := os.ReadFile(x.file); string(left) != string(whole) {
+			t.Error("a file that stays broken is not replaced")
 		}
 	}
+	// without the file the node would know nothing of all this at the next start
 	if err := os.Remove(x.file); err != nil {
 		t.Fatal(err)
 	}
 	x.look(t, "no file any more")
+	if left, _ := os.ReadFile(x.file); string(left) != string(whole) {
+		t.Error("the file is not written again")
+	}
 	wantEqual(t, "the ring stays", len(x.accept()), 4)
+	wantEqual(t, "nothing is left over", namesIn(t, filepath.Dir(x.file)), []string{RenewalsFile})
 	// only signed once more: no other key, but the file is newer
 	again := NewNodeKeys(NodeRing(x.keys), nil)
 	e, err := ResignRenewal(NodeRing(again), classicSigner(t, seedOf(90)), now()+5)
@@ -179,6 +188,22 @@ func TestKeyWatchFile(t *testing.T) {
 	watchSave(t, x.file, foreign)
 	x.look(t, "another network")
 	wantEqual(t, "nobody is excluded by it", IsExcluded(NodeRing(x.keys), peerOf(6)), false)
+}
+
+// Without a renewal nothing is written: neither is a missing file made, nor a broken one replaced.
+func TestKeyWatchNeverRenewed(t *testing.T) {
+	x := watchStart(t)
+	x.look(t, "no file")
+	x.look(t, "still no file")
+	wantEqual(t, "no file is made", namesIn(t, filepath.Dir(x.file)), []string(nil))
+	if err := os.WriteFile(x.file, []byte("broken"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for range 3 {
+		x.look(t, "a broken file")
+	}
+	left, err := os.ReadFile(x.file)
+	wantEqual(t, "it stays", []any{string(left), err}, []any{"broken", nil})
 }
 
 // News that could not be written is written later, also what came before the start of the watch.

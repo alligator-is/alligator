@@ -204,15 +204,19 @@ async fn both_sides_dial_and_keep_the_same() {
     );
     x.unwrap();
     y.unwrap();
-    eventually("one connection left on both sides", || {
-        node_conns(&a.n, &b.n.peer_id).len() == 1 && node_conns(&b.n, &a.n.peer_id).len() == 1
+    // the same connection: dialed on one side, accepted on the other
+    eventually("the same connection left on both sides", || {
+        let (x, y) = (
+            node_conns(&a.n, &b.n.peer_id),
+            node_conns(&b.n, &a.n.peer_id),
+        );
+        x.len() == 1 && y.len() == 1 && x[0].initiator != y[0].initiator
     })
     .await;
     let (x, y) = (
         node_conns(&a.n, &b.n.peer_id).remove(0),
         node_conns(&b.n, &a.n.peer_id).remove(0),
     );
-    // the same connection: dialed on one side, accepted on the other
     assert_ne!(x.initiator, y.initiator);
     // the one the smaller peer ID dialed (5.2)
     assert_eq!(x.initiator, a.n.peer_id.0 < b.n.peer_id.0);

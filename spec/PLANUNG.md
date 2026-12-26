@@ -541,7 +541,7 @@ Diese Texte sind so geschrieben, dass sie direkt in die SPEC übernommen werden 
 |---|---|---|
 | Mitlesen (A1) | Noise, Forward Secrecy, optional `pq` | – |
 | MITM, Pakete ändern (A2) | Authentisierte Schlüssel, AEAD | – |
-| Replay von Nachricht 1 (A2) | Antwort nur mit privatem Schlüssel lesbar; Sendesperre des Responders (B7) | – |
+| Replay von Nachricht 1 (A2) | Antwort nur mit privatem Schlüssel lesbar; Sendesperre des Responders (B7); die Verbindung zählt erst ab der ersten gültigen Nachricht (HS1) | – |
 | Downgrade des Profils (A2) | Profil im Prologue, keine Aushandlung | – |
 | Schwache Schlüssel (A4) | Prüfung kanonisch/kleine Ordnung, DH ≠ 0 (B4) | – |
 | Scannen und Handshake-Flut (A3, A4) | Ohne `appKey` scheitert Nachricht 1 | **S1**: keine Grenzen für Verbindungen und Handshakes |
@@ -7942,3 +7942,49 @@ wie bisher.
 
 Vektoren: Datensätze mit `via` in `invite.json`, je vier Fälle zu Leerraum und Großschreibung in `invite.json` und `ticket.json`,
 `admin.invites.close` in `schema.json`.
+
+### NS Netzschlüssel: Durchsicht vor der nächsten Alpha (umgesetzt 2026-12-26, SPEC 0.164)
+
+Bei einer gezielten Durchsicht des Codes zu GS gefunden, jeder Punkt mit einem Test nachgestellt. Der neue Netzschlüssel ist
+noch in keiner veröffentlichten Version. NS1 bis NS3 (was ein Dieb nach der Meldung behält, wer führt, offene Einladungen eines
+Ausgeschlossenen) stehen unter GS83 bis GS89.
+
+| Nr. | Befund | Lösung |
+|---|---|---|
+| NS4 | **Das zweite Gerät eines Ausgeschlossenen bekam den neuen Schlüssel**, ohne Token, von jedem, der eine Einladung des Ausgeschlossenen angenommen hatte: Ein Zettel nennt nur ein Gerät. | Ist der Einladende ausgeschlossen, sind auch seine anderen Geräte Fremde, außer eines davon hat ihn selbst ausgeschlossen: Dann ist er nur ein verlorenes Gerät. `admin.key.renew` nennt in `also`, welche Geräte derselben Person noch im Netz sind; die App fragt nach ihnen. |
+| NS6 | **Ein einzelner Zettel konnte einem Knoten den gültigen Schlüssel nehmen**: Fiel der letzte weg, der ihn nannte, benutzte der Knoten wieder den ersten Schlüssel, den niemand mehr annimmt, und schrieb eine `renewals.key`, mit der er nicht mehr startete. | Der bisherige bleibt aktiv, bis ein anderer an der Reihe ist (`last`). Was der Ring schreibt, liest er auch wieder; das prüfen alle Vektoren nach jedem Schritt. `takeRenewal` meldet `ok`, sobald sich der Ring ändert. |
+| NS7 | **Eine falsche Uhr beim Erneuernden** beendete bei allen die alten Schlüssel auf einmal (Uhr nach) oder sperrte jede weitere Erneuerung, ohne es zu sagen (Uhr vor). | Die 90 Tage eines abgelösten Schlüssels zählen frühestens ab dem Moment, in dem der Knoten den neuen selbst bekommen hat; dafür steht in der Datei, seit wann er ihn hat. Liegt der letzte Zettel in der Zukunft, sagt der Knoten das (`400`, `future`) und versucht es nicht bei jedem Nachsehen. |
+| NS8 | **`alligator network renew` übernahm ungeprüft**, was in den Dateien der Services stand, und der Root des Netzes signierte es weiter. Wer in den Ordner eines Service schreiben konnte, bekam so Ausschlüsse mit dessen Unterschrift. | Nur was ein Root des Netzes oder ein Peer mit einem Token für `node.key.renew` signiert hat; vor dem Rest warnt der Befehl. Gelesen wird noch einmal nach der Passphrase. |
+| NS9 | **`admin.target.json` enthielt seit 0.156 die Netzschlüssel des Ziels**, mit gewöhnlichen Rechten; die SPEC sagte „nur öffentliche Angaben“. | Geschrieben wie `renewals.key`, SPEC berichtigt (11.1). |
+| NS10 | Eine im Betrieb gelöschte `renewals.key` schrieb der Knoten nicht wieder: Beim nächsten Start hätte er mit dem ersten Schlüssel angefangen. | Beim nächsten Nachsehen (10 s) steht sie wieder da. |
+| NS11 | `renewals.todo` sagte „ausgeschlossen“, bevor `renewals.key` es wusste. Endete der Knoten dazwischen, holte es niemand nach. | Zuerst der Ring, dann die Liste; und wer dort als ausgeschlossen steht, ohne dass der Ring es weiß, wartet wieder. |
+| NS12 | Eine kaputte `renewals.key` wurde im Betrieb nie ersetzt, obwohl die SPEC es sagt. | Ist sie beim nächsten Nachsehen noch dieselbe, schreibt der Knoten seine. |
+| NS13 | Kleine Unterschiede zwischen den Sprachen: Scheiterte die Erneuerung nach `later`, blieb der Peer in TypeScript und Go vorgemerkt, obwohl der Aufrufer einen Fehler hörte; doppelte Peers in `out` zählten mehrfach; ein übergebener Schlüssel durfte beliebig lang sein; nicht überall war begrenzt, wie lange die Suche nach einem gültigen Token den Knoten beschäftigt. | In allen drei gleich: nichts vorgemerkt, einmal gezählt, 1 bis 256 Byte. Zu lange Prüfungen dauern bei dieser Suche zusammen höchstens so lang wie in einem Fenster von 9.2, jedes Token bekommt seinen Teil. |
+| NS14 | Die temporäre Datei hatte einen festen Namen, und Knoten, Befehl und App schreiben. Unter Windows scheiterte bei zwei gleichzeitigen gut die Hälfte. Der Befehl brach nach der ersten Kopie ab, die nicht ging. | Ein eigener Name je Schreiben, nie über eine vorhandene Datei, bei einem Fehler gelöscht. `*.tmp` steht in der `.gitignore` neuer Projekte. Eine gescheiterte Kopie hält die anderen nicht auf. |
+
+Auf der Leitung ändert sich nur die Antwort von `admin.key.renew` und `admin.key.status` (je ein Feld mehr). **Alte und neue Knoten
+verstehen sich.** Eine `renewals.key` von vor 0.164 (`[1, …]`) liest der Knoten nicht mehr; es gab sie in keiner Veröffentlichung.
+Wer schon damit gearbeitet hat, löscht sie auf allen Knoten und erneuert noch einmal.
+
+Vektoren: 8 neue Ringe in `renewal.json` (zusammen 154 mit 1942 Schritten), darunter der Zettel aus NS6, Uhren, die 10 Tage vor- und
+nachgehen, und ein Schlüssel, den der Knoten nicht hat.
+
+### HS Handshake: Durchsicht vor der nächsten Alpha (umgesetzt 2026-12-26, SPEC 0.165)
+
+Bei einer gezielten Durchsicht des eigenen Noise-Codes und der Zustände des Handshakes gefunden, jeder Punkt mit einem Test
+nachgestellt. Die Kryptografie selbst und die Vektoren sind unverändert.
+
+| Nr. | Befund | Lösung |
+|---|---|---|
+| HS1 | **Eine wiederholte Nachricht 1 zählte als Verbindung des Peers.** Wer eine mitschnitt und viermal wiederholte, belegte alle vier Plätze dieses Peers, und die Anwendung sah ihn als verbunden, obwohl niemand etwas gesendet hatte. | Eine angenommene Verbindung bleibt ein laufender Handshake, bis die erste gültige Nachricht da ist, mit derselben Frist. Erst dann zählt sie zum Peer, und erst dann erfährt die Anwendung von ihr. Wer 2 s nach dem Handshake nichts zu sagen hatte, sendet eine leere Nachricht. |
+| HS2 | **64 Verbindungen, die nichts senden, hielten jeden anderen fern**, bis zu 10 s lang und immer wieder: War die Tabelle voll, wies der Knoten den Neuen ab. | Der älteste laufende Handshake macht Platz. |
+| HS3 | **Länge 0 und die abgelaufene Frist schlossen sofort**, alle anderen Fehler nach einer zufälligen Zeit: So waren die Gründe zu unterscheiden. In TypeScript konnte ein Knoten nach dem Scheitern noch antworten. | Dieselbe zufällige Zeit für alle, danach liest und sendet der Knoten nichts mehr. |
+| HS4 | Scheiterte in TypeScript und Rust das Schreiben einer Nachricht, ließ sich mit demselben Zustand weitermachen. | Der Zustand ist danach beendet, wie in Go. |
+| HS5 | **Beim Umbau gefunden:** Erneuerte ein Knoten seinen Netzschlüssel zum ersten Mal zwischen seinem HELLO und der ersten Nachricht des anderen, fragte keine Seite danach. | Der Angewählte fragt dann selbst: Er vergleicht, was er im HELLO gesagt hat, mit dem, was jetzt gilt (2.6). |
+
+Geprüft und so gelassen: Beim Abruf statischer Schlüssel (4.1) steht der eigene ML-KEM-Schlüssel weiter in HELLO_I; ohne ihn müsste
+der Gefragte noch einmal nachfragen. Wer angewählt wird und den `appKey` nicht kennt, kann einen kurzen an Nachricht 1 ohne
+weitere Verbindung durchprobieren; das steht jetzt in 9.1. Befehl und App erzeugen seit 0.144 nur zufällige.
+
+**Alte und neue Knoten verstehen sich.** Ein eigenes Programm mit der Bibliothek von vor 0.165, das wählt und 10 s lang nichts
+sendet, trennt ein neuer Knoten nach der Frist; wer ruft, merkt nichts davon. Knoten senden seit 0.120 sofort eine leere Nachricht.

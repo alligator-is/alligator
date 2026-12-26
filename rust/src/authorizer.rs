@@ -751,9 +751,14 @@ fn busy_until(w: &BusyChecks) -> Instant {
     w.from + BUSY_WINDOW.max(w.took * BUSY_SHARE)
 }
 
-/// No further check starts: too many, or they took too long together.
+/// Too many checks, or they took too long together.
+fn is_spent(w: &BusyChecks) -> bool {
+    w.n >= BUSY_CHECKS || w.took * BUSY_SHARE >= BUSY_WINDOW
+}
+
+/// No further check starts, as long as the window lasts.
 fn busy_limited(w: &BusyChecks, now: Instant) -> bool {
-    now < busy_until(w) && (w.n >= BUSY_CHECKS || w.took * BUSY_SHARE >= BUSY_WINDOW)
+    now < busy_until(w) && is_spent(w)
 }
 
 /// One question about the tokens of a peer, see `counted`.
@@ -783,15 +788,27 @@ fn run(az: &Authorizer, t: &StoredToken, code: &str, extra: u64, q: &mut Questio
 /// Runs `f`, one question about the tokens of `peer`, and counts what it cost: always if a check in
 /// it ended because of time, otherwise from `COSTLY_SHARE` of the time limit on (9.2).
 fn counted<T>(az: &Authorizer, peer: &[u8], f: impl FnOnce(&mut Question) -> T) -> T {
-    let mut q = Question {
-        full: is_full(az, peer),
-        slow: 0,
-    };
+    counted_too(az, peer, is_full(az, peer), None, f)
+}
+
+/// Like `counted`, with `full` as asked before; adds what it cost to `own` as well, if there is one.
+fn counted_too<T>(
+    az: &Authorizer,
+    peer: &[u8],
+    full: bool,
+    own: Option<&mut BusyChecks>,
+    f: impl FnOnce(&mut Question) -> T,
+) -> T {
+    let mut q = Question { full, slow: 0 };
     let now = Instant::now();
     let r = f(&mut q);
     let took = now.elapsed();
     if q.slow == 0 && took * COSTLY_SHARE < Duration::from_millis(az.limits.time_ms) {
         return r;
+    }
+    if let Some(own) = own {
+        own.n += q.slow;
+        own.took += took;
     }
     let mut busy = az.busy.lock().unwrap();
     let before = busy.get(peer).filter(|w| now < busy_until(w)).copied();

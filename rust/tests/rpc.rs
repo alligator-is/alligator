@@ -252,18 +252,13 @@ async fn responder_waits_for_initiator() {
     let svc = test_service(&gates());
     let mut n = start_node(svc.clone(), 64, None, DEFAULT_LIMITS).await;
     let c = dial(&n, &svc, None, None).await;
-    let s = n.conns.recv().await.unwrap();
-    let early = tokio::time::timeout(
-        Duration::from_millis(100),
-        invoke(&s, 8, vec![text("too early")]),
-    )
-    .await;
+    tokio::time::sleep(Duration::from_millis(100)).await;
     assert!(
-        early.is_err(),
-        "responder was allowed to send before the first message"
+        n.conns.try_recv().is_err(),
+        "nobody hears of a connection before"
     );
-    assert_eq!(outbound_len(&s), 0);
     invoke(&c, 8, vec![text("x")]).await.unwrap();
+    let s = n.conns.recv().await.unwrap();
     assert_eq!(invoke(&s, 8, vec![text("now")]).await, Ok(text("now")));
 }
 
@@ -507,29 +502,30 @@ fn limits() {
         handshake_rate: 100,
         key_fetches_per_ip: 10,
     });
-    let mut a1 = admit_conn(&g, ip("192.0.2.1"), now).unwrap();
+    let a1 = admit_conn(&g, ip("192.0.2.1"), now).unwrap();
     assert!(admit_conn(&g, ip("::ffff:192.0.2.1"), now).is_some());
     assert!(admit_conn(&g, ip("192.0.2.1"), now).is_none(), "per IPv4");
-    let mut a3 = admit_conn(&g, ip("2001:db8::1"), now).unwrap();
+    let a3 = admit_conn(&g, ip("2001:db8::1"), now).unwrap();
     assert!(admit_conn(&g, ip("2001:db8::ffff"), now).is_none(), "total");
-    release_conn(&g, &mut a1);
-    release_conn(&g, &mut a1);
-    let mut a4 = admit_conn(&g, ip("2001:db8::ffff"), now).expect("after release");
+    release_conn(&g, &a1);
+    release_conn(&g, &a1);
+    let a4 = admit_conn(&g, ip("2001:db8::ffff"), now).expect("after release");
     assert_eq!(ip_key(ip("2001:db8::1")), ip_key(ip("2001:db8::ffff:1")));
     assert_ne!(ip_key(ip("2001:db8::1")), ip_key(ip("2001:db8:0:1::1")));
     let p = create_identity(&S1, Profile::Classic).unwrap().peer_id;
-    assert!(admit_peer(&g, &mut a3, &p));
-    assert!(!admit_peer(&g, &mut a4, &p), "per peer");
-    release_conn(&g, &mut a3);
-    assert!(admit_peer(&g, &mut a4, &p));
+    assert!(admit_peer(&g, &a3, &p));
+    assert!(!admit_peer(&g, &a4, &p), "per peer");
+    release_conn(&g, &a3);
+    assert!(admit_peer(&g, &a4, &p));
+    assert!(!admit_peer(&g, &a3, &p), "already released");
 
     let g = create_gate(Limits {
         handshake_rate: 2,
         ..DEFAULT_LIMITS
     });
     for _ in 0..2 {
-        let mut a = admit_conn(&g, ip("192.0.2.1"), now).unwrap();
-        handshake_done(&g, &mut a);
+        let a = admit_conn(&g, ip("192.0.2.1"), now).unwrap();
+        assert!(handshake_done(&g, &a));
     }
     assert!(admit_conn(&g, ip("192.0.2.1"), now).is_none(), "Rate");
     assert!(admit_conn(&g, ip("192.0.2.1"), now + Duration::from_secs(1)).is_some());
@@ -538,12 +534,12 @@ fn limits() {
         handshakes: 1,
         ..DEFAULT_LIMITS
     });
-    let mut a = admit_conn(&g, ip("192.0.2.1"), now).unwrap();
+    let a = admit_conn(&g, ip("192.0.2.1"), now).unwrap();
     assert!(
         admit_conn(&g, ip("192.0.2.2"), now).is_none(),
-        "running handshakes"
+        "running handshakes, and none of them can be closed"
     );
-    handshake_done(&g, &mut a);
+    assert!(handshake_done(&g, &a));
     assert!(admit_conn(&g, ip("192.0.2.2"), now).is_some());
 }
 
@@ -560,7 +556,8 @@ async fn listener_limit_per_peer() {
         },
     )
     .await;
-    let _c = dial(&n, &svc, None, None).await;
+    let c = dial(&n, &svc, None, None).await;
+    invoke(&c, 8, vec![text("x")]).await.unwrap(); // it counts from its first message on
     assert!(matches!(
         dial_sc(&n, svc.manifest_hash.clone()).await,
         Err(TransportError::Handshake)

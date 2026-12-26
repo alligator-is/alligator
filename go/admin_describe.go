@@ -127,13 +127,17 @@ var AdminDescribe = map[string]map[string]any{
 			"out":     sm{"t": "array", "items": sm{"t": "struct", "fields": sm{"peer": sm{"t": "union", "elems": []any{sm{"t": "bytes"}, sm{"t": "null"}}}, "time": sm{"t": "uint"}}}},
 			"waiting": sm{"t": "array", "items": sm{"t": "struct", "fields": sm{"peer": sm{"t": "bytes"}, "time": sm{"t": "uint"}}}},
 			"renews":  uintOrNull,
+			"future":  sm{"t": "uint", "opt": true, "desc": "the last renewal is from the future: a clock is wrong, and until then no other one is possible"},
 		}}},
 	"admin.key.renew": {"desc": "renew the network key; excluded peers do not get the new one and no connection any more", "args": tupleS(sm{"t": "struct", "opt": true, "fields": sm{
 		"fast":  sm{"t": "bool", "opt": true, "desc": "takes over after 1 hour, not 7 days"},
 		"later": sm{"t": "bool", "opt": true, "desc": "no second new key within 7 days: exclusions wait until then"},
 		"out":   sm{"t": "array", "items": sm{"t": "bytes"}, "opt": true, "desc": "peer IDs to exclude"},
 		"back":  sm{"t": "array", "items": sm{"t": "bytes"}, "opt": true, "desc": "peer IDs to admit again"},
-	}}), "result": sm{"t": "struct", "fields": sm{"from": uintOrNull}}},
+	}}), "result": sm{"t": "struct", "fields": sm{
+		"from": uintOrNull,
+		"also": sm{"t": "array", "items": sm{"t": "bytes"}, "desc": "other known devices of the excluded peers: they stay unless they are excluded too"},
+	}}},
 	"admin.config.set": {"desc": "change settings; takes effect after restart", "args": tupleS(sm{"t": "struct", "fields": sm{
 		"mode":            sm{"t": "enum", "enum": []any{"open", "closed"}, "opt": true},
 		"listen":          sm{"t": "array", "items": sm{"t": "str"}, "opt": true},

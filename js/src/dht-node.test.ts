@@ -17,7 +17,7 @@ import { multiaddrText, parseMultiaddr } from "./multiaddr.ts";
 import { heldDir, saveHeld } from "./node.ts";
 import { createRoot, issueToken, rootIdText } from "./roots.ts";
 import { isCallError } from "./rpc.ts";
-import { nodeCall, nodeConnect, nodeDhtLookup, runNode, type RunningNode, type RunOptions } from "./run.ts";
+import { nodeCall, nodeConnect, nodeConns, nodeDhtLookup, runNode, type RunningNode, type RunOptions } from "./run.ts";
 
 const seed = (b: number) => new Uint8Array(32).fill(b);
 const root = createRoot(seed(7), "classic");
@@ -103,6 +103,8 @@ test("a connected server is a start contact, for both sides (DH17)", async (t) =
 	const c = await node(t, 3, true); // reachability unknown: client
 	const state = async (m: Made) => ((await nodeCall(m.n, peerOf(m === a ? 2 : 1), "admin.status")) as Obj).dht as Obj;
 	await nodeConnect(b.n, peerOf(1), { addrs: [parseMultiaddr(`/ip4/127.0.0.1/tcp/${a.port}`)] });
+	// whoever was dialed has the connection from its first message on
+	await until("A has it too", () => nodeConns(a.n, peerOf(2)).length === 1);
 	await until("both have each other", async () => (await state(a)).contacts === 1 && (await state(b)).contacts === 1);
 	await nodeConnect(a.n, peerOf(3), { addrs: [parseMultiaddr(`/ip4/127.0.0.1/tcp/${c.port}`)] });
 	await until("C is in the DHT", async () => addrs(await nodeDhtLookup(b.n, peerOf(3))) !== null);

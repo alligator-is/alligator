@@ -61,6 +61,36 @@ func TestBusyChecksAreLimited(t *testing.T) {
 	}
 }
 
+// Whether a peer holds a valid token is asked for many methods at once: slow tokens end at the same limit
+// there (NS13).
+func TestHoldsValidTokenIsLimited(t *testing.T) {
+	az := newAccess(t, false, "", time.Second).Authorizer
+	if r := AddToken(az, clientID(t), slowToken(t)); r != "ok" {
+		t.Fatal(r)
+	}
+	calls := make([]CallFacts, 800)
+	for i := range calls {
+		calls[i].Method = fmt.Sprintf("m%d", i)
+	}
+	from := time.Now()
+	if holdsValidToken(az, clientID(t), time.Now(), calls) {
+		t.Error("a slow token counts as valid")
+	}
+	if d := time.Since(from); d > 3*time.Second { // each of them alone may take 5 ms, and once more
+		t.Error("800 methods:", d)
+	}
+	// a good one behind it is found all the same, also one that is only for one of the last methods
+	later, id := newAccess(t, false, "", time.Second).Authorizer, clientID(t)
+	later.limits.TimeMs = 50
+	good := accessCode(t, fmt.Sprintf(`holder(hex:%x); right("m30"); check if method("m30");`, id))
+	for _, b := range []TokenBundle{slowToken(t), good} {
+		if r := AddToken(later, id, b); r != "ok" {
+			t.Fatal(r)
+		}
+	}
+	wantEqual(t, "behind a slow one", []bool{holdsValidToken(later, id, time.Now(), calls[:40]), holdsValidToken(later, id, time.Now(), calls[:30])}, []bool{true, false})
+}
+
 // A slow token does not hide a good one of the same call, only the next call is limited (HL20).
 func TestSlowTokenHidesNoGoodOne(t *testing.T) {
 	az := newAccess(t, false, "", time.Second).Authorizer
@@ -170,8 +200,8 @@ func fastest(t *testing.T, tok TokenBundle) time.Duration {
 // A decision that costs much counts, even if it ends in time (TK4).
 func TestCostlyDecisionCounts(t *testing.T) {
 	tok := costlyToken(t, 1)
-	// a limit at which this token takes about a quarter of the time
-	limit := 4*fastest(t, tok) + time.Millisecond
+	// a limit at which this token takes about a third of the time
+	limit := 3*fastest(t, tok) + time.Millisecond
 	az, ask := costlyAsk(t, tok, limit)
 	peer := peerOf(2)
 	p, asked := hex.EncodeToString(peer), 0

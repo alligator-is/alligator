@@ -34,10 +34,11 @@ type rateWindow struct {
 
 // Gate counts connections and handshakes. Safe for multiple goroutines.
 type Gate struct {
-	mu         sync.Mutex
-	limits     Limits
-	total      int
-	handshakes int
+	mu     sync.Mutex
+	limits Limits
+	total  int
+	// the running handshakes, the oldest first
+	handshakes []*Admission
 	perIP      map[string]int
 	perPeer    map[PeerID]int
 	rate       map[string]*rateWindow
@@ -62,10 +63,12 @@ const (
 
 // Admission is an admitted connection; ReleaseConn frees it.
 type Admission struct {
-	ip        string
-	peer      PeerID
-	handshake bool
-	released  bool
+	ip string
+	// once it counts for the peer
+	peer     PeerID
+	released bool
+	// how to close it while its handshake runs; nil: it cannot make room for another one
+	close func()
 }
 
 // NewGate creates a counter for the limits.
@@ -144,17 +147,31 @@ func ipKey(addr net.Addr) string {
 // AdmitConn checks a new connection before the handshake: in total, per IP, running
 // handshakes and handshakes per IP and second. false = close immediately. For the local
 // transport (11.1) only Total and Handshakes apply, not the limits per IP (9.2).
-func AdmitConn(g *Gate, remote net.Addr) (*Admission, bool) {
+func AdmitConn(g *Gate, remote net.Addr) (*Admission, bool) { return admitConn(g, remote, nil) }
+
+// admitConn is AdmitConn for a connection that close ends if its handshake has to make room for another one.
+func admitConn(g *Gate, remote net.Addr, close func()) (*Admission, bool) {
+	a := &Admission{ip: ipKey(remote), close: close}
+	oldest, ok := enterGate(g, a)
+	if oldest != nil {
+		oldest.close()
+	}
+	if !ok {
+		return nil, false
+	}
+	return a, true
+}
+
+// enterGate counts a if the limits allow it; oldest is the handshake that has made room for it.
+func enterGate(g *Gate, a *Admission) (oldest *Admission, ok bool) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
-	ip := ipKey(remote)
+	ip := a.ip
 	if ip == "" {
-		if g.total >= g.limits.Total || g.handshakes >= g.limits.Handshakes {
+		if g.total >= g.limits.Total {
 			return nil, false
 		}
-		g.total++
-		g.handshakes++
-		return &Admission{ip: ip, handshake: true}, true
+		return startHandshake(g, a)
 	}
 	now := g.now()
 	w := g.rate[ip]
@@ -166,14 +183,30 @@ func AdmitConn(g *Gate, remote net.Addr) (*Admission, bool) {
 		g.rate[ip] = w
 	}
 	l := g.limits
-	if g.total >= l.Total || g.perIP[ip] >= l.PerIP || g.handshakes >= l.Handshakes || w.n >= l.HandshakeRate {
+	if g.total >= l.Total || g.perIP[ip] >= l.PerIP || w.n >= l.HandshakeRate {
 		return nil, false
 	}
-	w.n++
+	if oldest, ok = startHandshake(g, a); ok {
+		w.n++
+		g.perIP[ip]++
+	}
+	return oldest, ok
+}
+
+// startHandshake counts a as a running handshake (under g.mu). If there is no room, the oldest one goes: a
+// handshake takes a few round trips, so what has been there longest is most likely a connection that sends
+// nothing, and those must not keep others out (9.2, PLANUNG HS2). The caller closes it.
+func startHandshake(g *Gate, a *Admission) (oldest *Admission, ok bool) {
+	if len(g.handshakes) >= g.limits.Handshakes {
+		if len(g.handshakes) == 0 || g.handshakes[0].close == nil {
+			return nil, false
+		}
+		oldest = g.handshakes[0]
+		releaseConn(g, oldest)
+	}
 	g.total++
-	g.perIP[ip]++
-	g.handshakes++
-	return &Admission{ip: ip, handshake: true}, true
+	g.handshakes = append(g.handshakes, a)
+	return oldest, true
 }
 
 // RejectReason says which limit made AdmitConn reject (for the audit log, 9.3):
@@ -186,7 +219,7 @@ func RejectReason(g *Gate, remote net.Addr) string {
 	switch {
 	case g.total >= l.Total:
 		return "total"
-	case g.handshakes >= l.Handshakes:
+	case len(g.handshakes) >= l.Handshakes:
 		return "handshakes"
 	case g.perIP[ip] >= l.PerIP:
 		return "ip"
@@ -194,11 +227,18 @@ func RejectReason(g *Gate, remote net.Addr) string {
 	return "rate"
 }
 
-// AdmitPeer counts the peer ID after the HELLO. false = let the handshake fail silently.
+// PeerFull: has this peer as many connections as it may have? Then its HELLO is not answered.
+func PeerFull(g *Gate, peer PeerID) bool {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	return g.perPeer[peer] >= g.limits.PerPeer
+}
+
+// AdmitPeer counts the peer ID once the peer has sent a valid message. false = close the connection.
 func AdmitPeer(g *Gate, a *Admission, peer PeerID) bool {
 	g.mu.Lock()
 	defer g.mu.Unlock()
-	if g.perPeer[peer] >= g.limits.PerPeer {
+	if a.released || g.perPeer[peer] >= g.limits.PerPeer {
 		return false
 	}
 	g.perPeer[peer]++
@@ -263,9 +303,13 @@ func CountOwnConn(g *Gate, peer PeerID) func() {
 func HandshakeDone(g *Gate, a *Admission) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
-	if a.handshake {
-		a.handshake = false
-		g.handshakes--
+	endHandshake(g, a)
+}
+
+// endHandshake is HandshakeDone under g.mu.
+func endHandshake(g *Gate, a *Admission) {
+	if i := slices.Index(g.handshakes, a); i >= 0 {
+		g.handshakes = slices.Delete(g.handshakes, i, i+1)
 	}
 }
 
@@ -273,13 +317,16 @@ func HandshakeDone(g *Gate, a *Admission) {
 func ReleaseConn(g *Gate, a *Admission) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
+	releaseConn(g, a)
+}
+
+// releaseConn is ReleaseConn under g.mu.
+func releaseConn(g *Gate, a *Admission) {
 	if a.released {
 		return
 	}
 	a.released = true
-	if a.handshake {
-		g.handshakes--
-	}
+	endHandshake(g, a)
 	g.total--
 	if a.ip != "" {
 		if g.perIP[a.ip]--; g.perIP[a.ip] <= 0 {
@@ -378,15 +425,17 @@ func (s *tcpServer) serveConn(conn net.Conn) {
 // admit counts a new connection from remote (9.2); if a limit is reached it logs the
 // rejection, closes conn and returns false.
 func (s *tcpServer) admit(conn net.Conn, remote net.Addr) (*Admission, bool) {
-	a, ok := AdmitConn(s.g, remote)
-	if ok {
-		return a, true
+	reject := func(detail string) {
+		if log := s.rpc().Audit; log != nil {
+			Audit(log, "rejected", nil, hostOf(remote), detail, time.Now())
+		}
+		conn.Close()
 	}
-	if log := s.rpc().Audit; log != nil {
-		Audit(log, "rejected", nil, hostOf(remote), RejectReason(s.g, remote), time.Now())
+	a, ok := admitConn(s.g, remote, func() { reject("handshakes") })
+	if !ok {
+		reject(RejectReason(s.g, remote))
 	}
-	conn.Close()
-	return nil, false
+	return a, ok
 }
 
 func (s *tcpServer) rpc() RPCConfig {
@@ -396,12 +445,24 @@ func (s *tcpServer) rpc() RPCConfig {
 	return s.cfg.RPC
 }
 
-// serveAdmitted exchanges the HELLOs on an admitted connection, serves it and releases
-// it at the end.
+// serveAdmitted exchanges the HELLOs on an admitted connection, waits for the first message of the
+// peer, serves the connection and releases it at the end. Until that first message the handshake may be
+// the replay of an old one: it stays a running handshake with its limit and its deadline, and nobody hears
+// of a connection to this peer (SPEC 4, PLANUNG HS1).
 func (s *tcpServer) serveAdmitted(conn net.Conn, a *Admission, accept AcceptConfig) {
 	g := s.g
+	defer ReleaseConn(g, a)
+	if accept.Timeout == 0 {
+		accept.Timeout = HandshakeTimeout
+	}
+	deadline := time.Now().Add(accept.Timeout)
 	rpc := s.rpc()
 	log := rpc.Audit
+	tooMany := func(peer PeerID) {
+		if log != nil {
+			Audit(log, "rejected", []byte(peer), hostOf(conn.RemoteAddr()), "peer", time.Now())
+		}
+	}
 	// HELLO_R carries the refs of the own tokens (8.7), as they are now (admin.tokens.put);
 	// with TokensFor those for this peer, once HELLO_I names it (PLANUNG EL26).
 	local := s.local
@@ -424,23 +485,32 @@ func (s *tcpServer) serveAdmitted(conn net.Conn, a *Admission, accept AcceptConf
 			}
 			return ErrHello
 		}
-		if !AdmitPeer(g, a, h.PeerID) {
-			if log != nil {
-				Audit(log, "rejected", []byte(h.PeerID), hostOf(conn.RemoteAddr()), "peer", time.Now())
-			}
+		if PeerFull(g, h.PeerID) {
+			tooMany(h.PeerID)
 			return ErrHello
 		}
 		return nil
 	}, refsFor)
-	HandshakeDone(g, a)
-	if err != nil {
-		ReleaseConn(g, a)
+	if err != nil || awaitPeer(sc, deadline) != nil {
 		return
 	}
+	// in the meantime the peer may have been excluded (2.6), others of it may have come, or this one has had
+	// to make room
+	if refuseExcluded(accept.Handshake.Net, sc.RemotePeerID) != nil {
+		conn.Close()
+		return
+	}
+	if !AdmitPeer(g, a, sc.RemotePeerID) {
+		conn.Close()
+		if PeerFull(g, sc.RemotePeerID) {
+			tooMany(sc.RemotePeerID)
+		}
+		return
+	}
+	HandshakeDone(g, a)
 	c := ServeRPC(sc, s.svc, rpc)
 	if s.cfg.OnConn != nil {
 		s.cfg.OnConn(c)
 	}
 	<-RPCDone(c)
-	ReleaseConn(g, a)
 }

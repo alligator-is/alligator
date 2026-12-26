@@ -51,10 +51,14 @@ export type SecureConn = {
 	initiator: boolean;
 	/** The responder has received a valid transport message from the initiator (B7). */
 	live: boolean;
+	/** That first message, already read by {@link awaitPeer}: `recv` gives it out next. */
+	first?: Uint8Array;
 	/** HELLO of the remote side and applied metadata level (only after connectHello/acceptHello). */
 	remoteHello?: Hello;
 	/** Peer ID of the remote side (after connectHello/acceptHello). */
 	remotePeerId?: PeerId;
+	/** At the accepting side: the features it has named in its own HELLO. */
+	named?: bigint;
 	level: number;
 	/** Of a node: did it come about with an `appKey` that has been replaced by now (2.6)? */
 	oldKey?: boolean;
@@ -87,8 +91,9 @@ export function encodeFrame(msg: Uint8Array): Uint8Array {
 }
 
 /**
- * Starts reading length-prefixed Noise messages from the socket. A length of 0 destroys the
- * socket; above `MAX_BUFFERED` unread bytes the socket is paused.
+ * Starts reading length-prefixed Noise messages from the socket. A length of 0 is an error; whoever reads
+ * closes the socket, during the handshake as late as for any other error (SPEC 4). Above `MAX_BUFFERED`
+ * unread bytes the socket is paused.
  */
 export function createFrameReader(socket: Socket): FrameReader {
 	const r: FrameReader = { socket, pending: EMPTY, messages: [], buffered: 0, waiters: [], error: undefined };
@@ -105,7 +110,7 @@ function onData(r: FrameReader, chunk: Uint8Array): void {
 	while (r.pending.length >= 2) {
 		const n = (r.pending[0]! << 8) | r.pending[1]!;
 		if (n === 0) {
-			r.socket.destroy();
+			r.pending = EMPTY;
 			fail(r, connectionError());
 			return;
 		}
@@ -120,6 +125,11 @@ function onData(r: FrameReader, chunk: Uint8Array): void {
 		}
 	}
 	if (r.buffered + r.pending.length > MAX_BUFFERED) r.socket.pause();
+}
+
+/** Reads nothing more: a handshake that has failed is not to go on while its socket still waits to be closed. */
+export function stopReader(r: FrameReader): void {
+	fail(r, connectionError());
 }
 
 function fail(r: FrameReader, e: Error): void {
@@ -141,19 +151,16 @@ export function readFrame(r: FrameReader): Promise<Uint8Array> {
 }
 
 /**
- * Waits for `p` at most `ms` and until `signal` aborts; otherwise destroys the socket and
- * throws `handshake`.
+ * Waits for `p` at most `ms` and until `signal` aborts; otherwise throws `handshake`. The caller closes the
+ * socket: who dials at once, who accepts after a random time (SPEC 4).
  */
-export function withTimeout<T>(p: Promise<T>, ms: number, socket: Socket, signal?: AbortSignal): Promise<T> {
+export function withTimeout<T>(p: Promise<T>, ms: number, signal?: AbortSignal): Promise<T> {
 	let timer: ReturnType<typeof setTimeout> | undefined;
 	let onAbort: (() => void) | undefined;
 	const t = new Promise<never>((_, reject) => {
-		const fail = () => {
-			socket.destroy();
-			reject(alligatorError("handshake", "handshake failed"));
-		};
+		const fail = () => reject(alligatorError("handshake", "handshake failed"));
 		timer = setTimeout(fail, ms);
-		// Aborted from outside (e.g. another attempt won): close the socket right away
+		// aborted from outside, e.g. another attempt won
 		if (signal?.aborted) fail();
 		onAbort = fail;
 		signal?.addEventListener("abort", onAbort, { once: true });
@@ -172,7 +179,7 @@ export async function connectOpener(o: Opener, cfg: HandshakeConfig, hello: Uint
 	const socket = o.open();
 	const reader = createFrameReader(socket);
 	try {
-		return await withTimeout(initiate(socket, reader, Promise.resolve(), cfg, hello), timeoutMs, socket, signal);
+		return await withTimeout(initiate(socket, reader, Promise.resolve(), cfg, hello), timeoutMs, signal);
 	} catch (e) {
 		socket.destroy();
 		throw e;
@@ -212,7 +219,15 @@ export function send(conn: SecureConn, plaintext: Uint8Array): void {
 
 /** Next message. MAC errors and invalid lengths close the connection silently (SPEC 5.1). */
 export async function recv(conn: SecureConn): Promise<Uint8Array> {
-	const ct = await readFrame(conn.reader);
+	const { first } = conn;
+	if (first) {
+		delete conn.first;
+		return first;
+	}
+	const ct = await readFrame(conn.reader).catch((e: unknown) => {
+		if (isAlligatorError(e, "connection")) conn.socket.destroy();
+		throw e;
+	});
 	try {
 		const pt = decryptWithAd(conn.transport.recv, EMPTY, ct);
 		conn.live = true;
@@ -220,6 +235,21 @@ export async function recv(conn: SecureConn): Promise<Uint8Array> {
 	} catch {
 		conn.socket.destroy();
 		throw connectionError();
+	}
+}
+
+/**
+ * At the accepting side: waits until the peer has proven with a first valid message that it is there, and
+ * keeps this message for {@link recv}. Before that the handshake may be the replay of an old message 1, and
+ * the connection must not count for anything (SPEC 4, 5.2). Not there within `ms`: throws, and the socket
+ * is closed.
+ */
+export async function awaitPeer(conn: SecureConn, ms: number): Promise<void> {
+	try {
+		conn.first = await withTimeout(recv(conn), ms);
+	} catch (e) {
+		conn.socket.destroy();
+		throw e;
 	}
 }
 

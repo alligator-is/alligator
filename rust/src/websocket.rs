@@ -860,10 +860,11 @@ fn serve_ws_conn(node: &NodeShared, stream: TcpStream, addr: SocketAddr, o: Arc<
         }
     }
     let node = node.clone();
-    tokio::spawn(async move {
+    let gone = a.as_ref().map(|a| a.gone.clone());
+    let serve = async move {
         let free = |node: &NodeShared, a: Option<crate::limits::Admission>| {
-            if let Some(mut a) = a {
-                release(node, &mut a);
+            if let Some(a) = a {
+                release(node, &a);
             }
         };
         let sock = socket_handle(&stream);
@@ -922,6 +923,16 @@ fn serve_ws_conn(node: &NodeShared, stream: TcpStream, addr: SocketAddr, o: Arc<
             Some(left),
             invite_key(Some(remote)),
         );
+    };
+    tokio::spawn(async move {
+        match gone {
+            Some(gone) => tokio::select! {
+                // it had to make room for another handshake: its stream is dropped
+                () = gone.notified() => {}
+                () = serve => {}
+            },
+            None => serve.await,
+        }
     });
 }
 

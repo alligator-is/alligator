@@ -913,3 +913,10 @@ Phase 3b (Admin-API, Schritte in PLANUNG.md, Abschnitt 5b):
   und geht das ausstellende Gerät verloren, gilt auch das verlängerte nicht mehr. Ein Kontakt kann niemanden mehr aussperren, indem er
   ihn als sein verlorenes Gerät meldet. Ein Widerruf schließt die Einladung, `invite close` schließt sie auch ohne. Eine Einladung für
   ein eigenes Gerät nimmt der Knoten nur an, wenn die Person das bestätigt. Alte und neue Knoten verstehen sich. SPEC 0.162.
+- Netzschlüssel durchgesehen (2026-12-26): Wer ausgeschlossen ist, bekommt den neuen Schlüssel auch über seine anderen Geräte nicht mehr,
+  und die App fragt, ob diese mitgehen sollen. Ein Knoten verliert den gültigen Schlüssel nicht mehr, wenn eine Erneuerung wegfällt oder
+  irgendwo eine Uhr falsch geht, und eine gelöschte oder kaputte `renewals.key` schreibt er wieder. `alligator network renew` übernimmt aus den
+  Ordnern der Services nur noch, was ein Berechtigter signiert hat. Alte und neue Knoten verstehen sich. SPEC 0.164.
+- Handshake durchgesehen (2026-12-26): Eine Verbindung zählt beim Angewählten erst, wenn die erste gültige Nachricht da ist; eine
+  mitgeschnittene und wiederholte Anmeldung belegt keinem Peer mehr seine Plätze. Sind alle Plätze für laufende Handshakes voll, macht
+  der älteste Platz, statt dass niemand mehr hereinkommt. Alte und neue Knoten verstehen sich. SPEC 0.165.

@@ -133,7 +133,12 @@ func closeExcluded(n *RunningNode, conn *RPCConn) {
 	}
 }
 
+// closeAllExcluded follows from a ring that says something new. Without the lock of the node.
 func closeAllExcluded(n *RunningNode) {
+	// who came here with somebody excluded now is a stranger again
+	n.Setup.mu.Lock()
+	refreshKnownPeers(n.Setup)
+	n.Setup.mu.Unlock()
 	for _, conn := range n.Admin.Conns() {
 		closeExcluded(n, conn)
 	}

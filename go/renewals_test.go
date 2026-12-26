@@ -156,6 +156,15 @@ func ringIDs(r *KeyRing) []string {
 	return out
 }
 
+// keysIn are the keys this ring has got from others.
+func keysIn(r *KeyRing) []string {
+	var out []string
+	for _, k := range r.Keys {
+		out = append(out, k.Key)
+	}
+	return out
+}
+
 func anySigner(Renewal, RenewalEntry) (RenewalTrust, bool) { return RenewalTrust{}, true }
 
 func unhexAll(t *testing.T, list []string) [][]byte {
@@ -288,8 +297,12 @@ func TestRenewalVectorsPQ(t *testing.T) {
 
 func TestRingVectors(t *testing.T) {
 	v := loadRenewalVectors(t)
-	if len(v.Rings) < 146 {
-		t.Fatalf("%d rings", len(v.Rings))
+	steps := 0
+	for _, c := range v.Rings {
+		steps += len(c.Steps)
+	}
+	if len(v.Rings) != 154 || steps != 1942 {
+		t.Fatalf("%d rings with %d steps", len(v.Rings), steps)
 	}
 	for _, c := range v.Rings {
 		r := CreateKeyRing(c.Start)
@@ -317,6 +330,12 @@ func runRingStep(t *testing.T, r *KeyRing, start string, s renewalStep, wrong fu
 		}
 	case s.Make != nil:
 		c := RenewalChange{Fast: s.Fast, Out: unhexAll(t, s.Out), Back: unhexAll(t, s.Back), Firm: unhexAll(t, s.Firm)}
+		if string(s.Expect) == "null" {
+			if _, _, err := MakeRenewal(r, classicSigner(t, unhexT(t, s.Seed)), s.Now, c, *s.Make); !errors.Is(err, ErrRenewalFuture) {
+				wrong("make: %v, expected that it is refused", err)
+			}
+			return
+		}
 		e, _ := mustMakeRenewal(t, r, classicSigner(t, unhexT(t, s.Seed)), s.Now, c, *s.Make)
 		if got := hex.EncodeToString(e.Note); got != expected[string](t, s.Expect) {
 			wrong("make: %s", got)
@@ -565,19 +584,13 @@ func TestKeyRingFile(t *testing.T) {
 	if got := TakeRenewal(r, e, []string{key}, renewNow, anySigner); got != "ok" {
 		t.Fatal(got)
 	}
-	// left behind by somebody, readable for all
-	if err := os.WriteFile(file+".tmp", []byte("old"), 0o644); err != nil {
-		t.Fatal(err)
-	}
 	if err := SaveKeyRing(file, r); err != nil {
 		t.Fatal(err)
 	}
 	if info, err := os.Stat(file); err != nil || (runtime.GOOS != "windows" && info.Mode().Perm() != 0o600) {
 		t.Errorf("%v, %v", info, err)
 	}
-	if _, err := os.Stat(file + ".tmp"); !errors.Is(err, os.ErrNotExist) {
-		t.Errorf("temporary file: %v", err)
-	}
+	wantEqual(t, "nothing is left over", namesIn(t, filepath.Dir(file)), []string{RenewalsFile})
 	later := uint64(renewNow + 8*86_400_000)
 	if got, want := RingAt(load("start"), later), RingAt(r, later); !reflect.DeepEqual(got, want) || got.Active != key {
 		t.Error("another ring after reading")
@@ -590,6 +603,46 @@ func TestKeyRingFile(t *testing.T) {
 	if got := load("other"); !reflect.DeepEqual(got, CreateKeyRing("other")) {
 		t.Error("the renewals of another network count")
 	}
+}
+
+// namesIn are the names of the files in this folder.
+func namesIn(t *testing.T, dir string) []string {
+	t.Helper()
+	files, err := os.ReadDir(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out []string
+	for _, f := range files {
+		out = append(out, f.Name())
+	}
+	return out
+}
+
+// The node, the command and the app may write a private file at the same time: each has a temporary file of
+// its own, and none is left, also if the place cannot be written.
+func TestWritePrivateAtOnce(t *testing.T) {
+	dir := t.TempDir()
+	file := filepath.Join(dir, KeyTodoFile)
+	// the file somebody else is just writing stays as it is
+	if err := os.WriteFile(file+".tmp", []byte("of somebody else"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := WritePrivate(file, []byte("mine")); err != nil {
+		t.Fatal(err)
+	}
+	got, err := os.ReadFile(file)
+	other, err2 := os.ReadFile(file + ".tmp")
+	wantEqual(t, "both", []any{string(got), err, string(other), err2}, []any{"mine", nil, "of somebody else", nil})
+	// a folder in its place cannot be replaced
+	folder := filepath.Join(dir, "folder")
+	if err := os.Mkdir(folder, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if WritePrivate(folder, []byte("x")) == nil {
+		t.Error("a folder was replaced")
+	}
+	wantEqual(t, "nothing is left over", namesIn(t, dir), []string{"folder", KeyTodoFile, KeyTodoFile + ".tmp"})
 }
 
 // A broken renewals.key is an error, not a ring without renewals.
@@ -612,26 +665,41 @@ func TestKeyRingFileBroken(t *testing.T) {
 		}
 		return b
 	}
-	left := func(v ...any) []byte { t.Helper(); return encoded(1, id, []any{entry}, []any{key}, v) }
+	at := []any{key, renewNow}
+	other, _ := mustMakeRenewal(t, CreateKeyRing("another"), classicSigner(t, seedOf(7)), renewNow, RenewalChange{}, "")
+	foreign := []any{RenewalEntryValue(other), none}
+	left := func(v ...any) []byte { t.Helper(); return encoded(2, id, []any{entry}, []any{at}, v, nil) }
 	row := func(marks ...any) []any { return []any{id, marks} }
+	held := func(keys ...any) []byte { t.Helper(); return encoded(2, id, []any{entry}, keys, none, nil) }
+	last := func(v any) []byte { t.Helper(); return encoded(2, id, []any{entry}, []any{at}, none, v) }
+	renewals := func(v ...any) []byte { t.Helper(); return encoded(2, id, v, []any{at}, none, nil) }
 	for name, b := range map[string][]byte{
 		"empty":                            {},
 		"cut":                              whole[:len(whole)-1],
-		"another version":                  encoded(2, id, none, none, none),
-		"no ID":                            encoded(1, nil, none, none, none),
-		"renewal with a wrong signature":   encoded(1, id, []any{[]any{[]any{[]byte{1, 2}, nil, nil}, none}}, none, none),
-		"renewal without a path":           encoded(1, id, []any{RenewalEntryValue(e)}, []any{key}, none),
-		"a path that is none":              encoded(1, id, []any{[]any{RenewalEntryValue(e), nil}}, []any{key}, none),
-		"a path with a short mark":         encoded(1, id, []any{[]any{RenewalEntryValue(e), []any{mark[1:]}}}, []any{key}, none),
-		"a path that is too long":          encoded(1, id, []any{[]any{RenewalEntryValue(e), slices.Repeat([]any{mark}, MaxRenewalPath+1)}}, []any{key}, none),
-		"something after the path":         encoded(1, id, []any{[]any{RenewalEntryValue(e), none, nil}}, []any{key}, none),
-		"the newest key is missing":        encoded(1, id, []any{entry}, []any{"start"}, none),
-		"a key is not text":                encoded(1, id, []any{entry}, []any{key, 1}, none),
-		"too many renewals":                encoded(1, id, slices.Repeat([]any{entry}, 17), []any{key}, none),
+		"another version":                  encoded(1, id, none, none, none, nil),
+		"the version before":               encoded(1, id, []any{entry}, []any{key}, none),
+		"no ID":                            encoded(2, nil, none, none, none, nil),
+		"renewal with a wrong signature":   renewals([]any{[]any{[]byte{1, 2}, nil, nil}, none}),
+		"renewal without a path":           renewals(RenewalEntryValue(e)),
+		"a path that is none":              renewals([]any{RenewalEntryValue(e), nil}),
+		"a path with a short mark":         renewals([]any{RenewalEntryValue(e), []any{mark[1:]}}),
+		"a path that is too long":          renewals([]any{RenewalEntryValue(e), slices.Repeat([]any{mark}, MaxRenewalPath+1)}),
+		"something after the path":         renewals([]any{RenewalEntryValue(e), none, nil}),
+		"no key that a renewal names":      encoded(2, id, []any{foreign}, []any{[]any{"other", 0}}, none, nil),
+		"a key is not text":                held(at, []any{1, 0}),
+		"a key without a time":             held([]any{key}),
+		"a key that is only text":          held(key),
+		"a key since a negative time":      held([]any{key, -1}),
+		"a key since beyond 2^53 - 1":      held([]any{key, uint64(maxSafeInt + 1)}),
+		"too many renewals":                renewals(slices.Repeat([]any{entry}, 17)...),
 		"a key is not UTF-8":               []byte(strings.Replace(string(whole), key, "\xff"+key[1:], 1)),
-		"nothing about what is left":       encoded(1, id, []any{entry}, []any{key}),
-		"something after what is left":     encoded(1, id, []any{entry}, []any{key}, none, none),
-		"left is no list":                  encoded(1, id, []any{entry}, []any{key}, nil),
+		"the last key is not there":        last([]any{RenewalID(e.Note), 0, 0}),
+		"the last key without a time":      last([]any{AppKeyID(key)}),
+		"the last key at a negative time":  last([]any{AppKeyID(key), -1, 0}),
+		"the last key is only text":        last(key),
+		"nothing about the last key":       encoded(2, id, []any{entry}, []any{at}, none),
+		"something after the last key":     encoded(2, id, []any{entry}, []any{at}, none, nil, nil),
+		"nothing about what is left":       encoded(2, id, []any{entry}, []any{at}, nil, nil),
 		"left by nobody":                   left([]any{nil, none}),
 		"left without marks":               left([]any{id}),
 		"left with marks that are none":    left([]any{id, nil}),
@@ -653,7 +721,8 @@ func TestKeyRingFileBroken(t *testing.T) {
 	}
 	for name, b := range map[string][]byte{
 		"whole":                         whole,
-		"the longest path":              encoded(1, id, []any{[]any{RenewalEntryValue(e), slices.Repeat([]any{mark}, MaxRenewalPath)}}, []any{key}, none),
+		"the last key":                  last([]any{AppKeyID(key), renewNow, renewNow}),
+		"the longest path":              renewals([]any{RenewalEntryValue(e), slices.Repeat([]any{mark}, MaxRenewalPath)}),
 		"as much as can be left by one": left(row(slices.Repeat([]any{[]any{mark, renewNow, true}}, MaxRenewalMarks)...)),
 	} {
 		if err := os.WriteFile(file, b, 0o600); err != nil {

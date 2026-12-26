@@ -132,7 +132,9 @@ func bundleAllows(az *Authorizer, peer []byte, t TokenBundle, method string, now
 
 // holdsValidToken: has the peer presented a token that is valid at this moment, whatever it is for
 // (2.6)? Without the caches: a decision may be a minute old. A token only for certain methods counts
-// if one of calls is among them; their Peer and Now do not count.
+// if one of calls is among them; their Peer and Now do not count. These may be many: together the tokens
+// may take as long as calls that follow each other, each its part of it, so that a slow one does not hide a
+// good one behind it (9.2, PLANUNG NS13).
 func holdsValidToken(az *Authorizer, peer []byte, now time.Time, calls []CallFacts) bool {
 	facts, err := parseFacts(fmt.Sprintf("peer(hex:%x);\nnode(hex:%x);\ntime(%s);", peer, az.node, now.UTC().Truncate(time.Second).Format(time.RFC3339)))
 	if err != nil {
@@ -140,13 +142,14 @@ func holdsValidToken(az *Authorizer, peer []byte, now time.Time, calls []CallFac
 	}
 	az.mu.Lock()
 	defer az.mu.Unlock()
-	full := az.isFull(peer)
-	return counted(az, peer, func() bool {
-		return slices.ContainsFunc(az.peers[hex.EncodeToString(peer)], func(t *storedToken) bool {
-			return az.run(t, facts, groupPolicy, 0, full) == "allow" || slices.ContainsFunc(calls, func(c CallFacts) bool {
-				c.Peer, c.Now = peer, now
-				return az.evaluate(t, c, full) == "allow"
-			})
+	full, list := az.isFull(peer), az.peers[hex.EncodeToString(peer)]
+	return slices.ContainsFunc(list, func(t *storedToken) bool {
+		// at least two: a single one may have ended because the computer was busy
+		own := busyChecks{n: BusyChecks - max(2, BusyChecks/len(list)), took: BusyWindow/BusyShare - BusyWindow/BusyShare/time.Duration(len(list))}
+		holds := func(f func() string) bool { return !isSpent(own) && countedToo(az, peer, &own, f) == "allow" }
+		return holds(func() string { return az.run(t, facts, groupPolicy, 0, full) }) || slices.ContainsFunc(calls, func(c CallFacts) bool {
+			c.Peer, c.Now = peer, now
+			return holds(func() string { return az.evaluate(t, c, full) })
 		})
 	})
 }

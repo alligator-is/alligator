@@ -641,10 +641,12 @@ pub async fn run_node(path: &Path, opts: RunOptions) -> Result<RunningNode, Stri
     };
     let on_conn = {
         let (admin, mgr, setup) = (admin.clone(), mgr.clone(), setup.clone());
+        let share = keys.share.clone();
         Arc::new(move |conn: RpcConn| {
             track_conn(&admin, &conn, "in");
             close_excluded(&setup.keys, &conn);
             manager_add(&mgr, &conn);
+            meet_keys(&share, &conn);
             sync_soon(setup.clone(), mgr.clone());
             meet(&admin, &conn);
         }) as Arc<dyn Fn(RpcConn) + Send + Sync>
@@ -932,7 +934,7 @@ pub async fn run_node(path: &Path, opts: RunOptions) -> Result<RunningNode, Stri
         let mut relays = None;
         if !record.relays.is_empty() {
             let (tasks, wake) =
-                crate::run_reach::start_relays(&record, svc.clone(), node_cfg(), &mgr);
+                crate::run_reach::start_relays(&record, svc.clone(), node_cfg(), &mgr, &keys.share);
             n.tasks.extend(tasks);
             relays = Some(wake);
         }

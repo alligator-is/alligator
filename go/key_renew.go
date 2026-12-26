@@ -6,7 +6,7 @@ package alligator
 // rust/src/key_renew.rs.
 //
 // Everything here runs under n.mu, so that a request, a lost device and the duty of the node come one
-// after the other; Changed is called without it.
+// after the other; Changed is called without it, and only then renewals.todo is saved (tellRenewed).
 
 import (
 	"cmp"
@@ -102,30 +102,35 @@ func ownPeers(n *NodeSetup, devices []OwnDevice) []PeerID {
 
 // renewKey renews the key now and excludes everybody who was waiting for it. The own devices come back
 // if somebody has excluded them, e.g. a thief with one of them. Returns from when the new key applies.
-// If renewed is true, the ring has it and the caller calls Changed, also after an error: then only
-// renewals.todo could not be saved. Under n.mu.
-func renewKey(k *KeyRenew, c KeyRenewRequest) (from uint64, renewed bool, err error) {
+// Without an error the ring has it, and tellRenewed has to follow. Under n.mu.
+func renewKey(k *KeyRenew, c KeyRenewRequest) (from uint64, err error) {
 	n := k.Trust.Setup
 	now := n.Keys.Now()
 	nowMs := uint64(now.UnixMilli())
 	role, signer := keyRole(k.Trust, now)
 	if role != KeyLeads {
-		return 0, false, badRequest("%s", keyRefused[role])
+		return 0, badRequest("%s", keyRefused[role])
+	}
+	if fromFuture(NodeRing(n.Keys), nowMs) > 0 {
+		return 0, badRequest("%s", renewalFuture)
 	}
 	// without the list a lost device would keep its root, and an own one could stay excluded
 	list, ok := ReadInviteDevices(filepath.Dir(n.Path))
 	if !ok {
-		return 0, false, NewCallError(CodeInternal, inviteDevicesUnreadable)
+		return 0, NewCallError(CodeInternal, inviteDevicesUnreadable)
 	}
 	devices := list.Devices
 	own := ownPeers(n, devices)
-	peers := slices.Clone(c.Out)
+	asked := slices.Clone(c.Out)
 	for _, x := range waitingPeers(&n.KeyTodo) {
-		if !slices.Contains(c.Out, x.Peer) {
-			peers = append(peers, x.Peer)
+		asked = append(asked, x.Peer)
+	}
+	var peers []PeerID
+	for _, p := range asked {
+		if !slices.Contains(peers, p) && !slices.Contains(c.Back, p) && !slices.Contains(own, p) {
+			peers = append(peers, p)
 		}
 	}
-	peers = slices.DeleteFunc(peers, func(p PeerID) bool { return slices.Contains(c.Back, p) || slices.Contains(own, p) })
 	trust := RenewalTrust{Firm: FirmIDs(k.Trust)}
 	change := RenewalChange{Fast: c.Fast, Out: excludedIDs(devices, peers), Firm: trust.Firm}
 	ChangeRing(n.Keys, func(ring *KeyRing) {
@@ -148,7 +153,7 @@ func renewKey(k *KeyRenew, c KeyRenewRequest) (from uint64, renewed bool, err er
 		from = RingKeys(ring)[0].From
 	})
 	if err != nil {
-		return 0, false, err
+		return 0, err
 	}
 	for _, p := range peers {
 		PutKeyTodo(&n.KeyTodo, KeyTodoPeer{Peer: p, Since: nowMs, State: KeyTodoDone})
@@ -160,42 +165,80 @@ func renewKey(k *KeyRenew, c KeyRenewRequest) (from uint64, renewed bool, err er
 	if n.RPC.Audit != nil {
 		Audit(n.RPC.Audit, "invite", nil, "", fmt.Sprintf("key renewed, %d out", len(peers)), time.Now())
 	}
-	return from, true, saveNodeTodo(n)
+	return from, nil
 }
 
 func saveNodeTodo(n *NodeSetup) error { return SaveKeyTodo(filepath.Dir(n.Path), n.KeyTodo) }
 
-// RequestRenewal is admin.key.renew: checks the request; with Later it may only note who is to be
-// excluded. Not too many in a row. Returns from when the new key applies; false: there is none yet. After
-// an error true means that there is a new key all the same.
-func RequestRenewal(k *KeyRenew, c KeyRenewRequest) (uint64, bool, error) {
+// tellRenewed is what follows renewKey: first the ring is written and the others hear of it, then the list
+// is saved. If the node ends between the two, nobody is written down as excluded who is not. Without n.mu.
+func tellRenewed(k *KeyRenew) error {
 	n := k.Trust.Setup
+	k.Changed()
 	n.mu.Lock()
-	from, renewed, err := requestRenewal(k, c)
-	n.mu.Unlock()
-	if renewed {
-		k.Changed()
-	}
-	return from, renewed, err
+	defer n.mu.Unlock()
+	return saveNodeTodo(n)
 }
 
-func requestRenewal(k *KeyRenew, c KeyRenewRequest) (from uint64, renewed bool, err error) {
+// alsoKnown: whom this node knows as other devices of somebody who is to be excluded, and who stays: an
+// exclusion names a peer, not a person. The caller hears of them and may exclude them too. own are this
+// node and its devices. Under n.mu.
+func alsoKnown(n *NodeSetup, out, own []PeerID) []PeerID {
+	ring, also := NodeRing(n.Keys), []PeerID{}
+	for _, h := range heldOrigins(n) {
+		group := fromGroup(h.from)
+		if !slices.ContainsFunc(group, func(p PeerID) bool { return slices.Contains(out, p) }) {
+			continue
+		}
+		for _, p := range group {
+			if !slices.Contains(also, p) && !slices.Contains(out, p) && !slices.Contains(own, p) && !IsExcluded(ring, []byte(p)) {
+				also = append(also, p)
+			}
+		}
+	}
+	return also
+}
+
+// KeyRenewAnswer is the answer to a KeyRenewRequest.
+type KeyRenewAnswer struct {
+	// From when the new key applies (Unix time in ms); 0: there is none yet.
+	From uint64
+	// Also are other known devices of the excluded peers: they stay unless they are excluded too.
+	Also []PeerID
+}
+
+// RequestRenewal is admin.key.renew: checks the request; with Later it may only note who is to be
+// excluded. Not too many in a row. After an error a From says that there is a new key all the same: only
+// renewals.todo could not be saved.
+func RequestRenewal(k *KeyRenew, c KeyRenewRequest) (KeyRenewAnswer, error) {
+	n := k.Trust.Setup
+	n.mu.Lock()
+	a, err := requestRenewal(k, c)
+	n.mu.Unlock()
+	if a.From > 0 {
+		err = tellRenewed(k)
+	}
+	return a, err
+}
+
+// requestRenewal is RequestRenewal under n.mu; with a From tellRenewed has to follow.
+func requestRenewal(k *KeyRenew, c KeyRenewRequest) (a KeyRenewAnswer, err error) {
 	n := k.Trust.Setup
 	now := n.Keys.Now()
 	nowMs := uint64(now.UnixMilli())
 	if role, _ := keyRole(k.Trust, now); role != KeyLeads {
-		return 0, false, badRequest("%s", keyRefused[role])
+		return a, badRequest("%s", keyRefused[role])
 	}
 	if isShutOut(k.Trust) {
-		return 0, false, badRequest("this node is excluded itself: somebody else has to readmit it")
+		return a, badRequest("this node is excluded itself: somebody else has to readmit it")
 	}
 	own := ownPeers(n, inviteDevices(n))
 	for _, p := range c.Out {
 		if p == n.Identity.PeerID {
-			return 0, false, badRequest("this node cannot exclude itself")
+			return a, badRequest("this node cannot exclude itself")
 		}
 		if slices.Contains(own, p) {
-			return 0, false, badRequest("an own device: report it lost instead")
+			return a, badRequest("an own device: report it lost instead")
 		}
 	}
 	ring := NodeRing(n.Keys)
@@ -204,10 +247,12 @@ func requestRenewal(k *KeyRenew, c KeyRenewRequest) (from uint64, renewed bool, 
 	// Before anything is noted. Who is to be excluded now does not wait: a thief could use up the room.
 	urgent := !c.Later && len(c.Out) > 0
 	if !room && !urgent && (!c.Later || len(back) > 0) {
-		return 0, false, NewCallError(CodeTooMany, "renewed too often: wait until the next key applies")
+		return a, NewCallError(CodeTooMany, "renewed too often: wait until the next key applies")
 	}
+	a.Also = alsoKnown(n, c.Out, own)
 	if !c.Later {
-		return renewKey(k, c)
+		a.From, err = renewKey(k, c)
+		return a, err
 	}
 	before := slices.Clone(n.KeyTodo.Peers)
 	for _, p := range c.Out {
@@ -221,17 +266,28 @@ func requestRenewal(k *KeyRenew, c KeyRenewRequest) (from uint64, renewed bool, 
 	if err := saveNodeTodo(n); err != nil {
 		// the caller hears that it failed: then nobody is excluded later either
 		n.KeyTodo.Peers = before
-		return 0, false, err
+		return a, err
 	}
 	if len(back) == 0 && (!room || nowMs < nextOwnRenewal(ring)) {
-		return 0, false, nil
+		return a, nil
 	}
 	c.Back = back
-	return renewKey(k, c)
+	if a.From, err = renewKey(k, c); err != nil {
+		// the same if it could not renew
+		n.KeyTodo.Peers = before
+		return a, cmp.Or(saveNodeTodo(n), err)
+	}
+	return a, nil
 }
 
 // nextOwnRenewal: from when on this node renews by itself again.
-func nextOwnRenewal(r *KeyRing) uint64 { return RingKeys(r)[0].Seq + durationMs(KeyRenewEvery) }
+func nextOwnRenewal(r *KeyRing) uint64 {
+	seq := RingKeys(r)[0].Seq
+	if r.Last != nil {
+		seq = max(seq, r.Last.Seq)
+	}
+	return seq + durationMs(KeyRenewEvery)
+}
 
 // DeviceLost: an own device is lost: where it was reported, the key is renewed at once and takes over
 // after an hour. The other own devices wait whether that one could do it. True if there is a new key.
@@ -241,7 +297,7 @@ func DeviceLost(k *KeyRenew, peer PeerID, reported bool) (bool, error) {
 	renewed, err := deviceLost(k, peer, reported)
 	n.mu.Unlock()
 	if renewed {
-		k.Changed()
+		err = tellRenewed(k)
 	}
 	return renewed, err
 }
@@ -255,14 +311,11 @@ func deviceLost(k *KeyRenew, peer PeerID, reported bool) (bool, error) {
 	if !reported {
 		return false, saveNodeTodo(n)
 	}
-	_, renewed, err := renewKey(k, KeyRenewRequest{Fast: true})
-	if err != nil && slices.ContainsFunc(n.KeyTodo.Peers, func(x KeyTodoPeer) bool { return x.State == KeyTodoSoon }) {
+	if _, err := renewKey(k, KeyRenewRequest{Fast: true}); err != nil {
 		// made up for by KeyDuty, also after a new start
-		if e := saveNodeTodo(n); e != nil {
-			err = e
-		}
+		return false, cmp.Or(saveNodeTodo(n), err)
 	}
-	return renewed, err
+	return true, nil
 }
 
 // settleKeyTodo takes out who has been excluded meanwhile by somebody else, or invited again, and whose
@@ -289,6 +342,21 @@ func settleKeyTodo(n *NodeSetup) error {
 	for i := range n.KeyTodo.Peers {
 		if x := &n.KeyTodo.Peers[i]; x.State == KeyTodoDone && lost[x.Peer] {
 			x.State, x.Since = KeyTodoSoon, nowMs
+			changed = true
+		}
+	}
+	// Done, but the ring says nothing about it: renewals.key was not written any more, or it is gone. Not
+	// at the very end, when the ring has already dropped it.
+	told := map[string]bool{}
+	if slices.ContainsFunc(n.KeyTodo.Peers, func(x KeyTodoPeer) bool { return x.State == KeyTodoDone }) {
+		for _, m := range RingMarks(ring) {
+			told[string(m.Who)] = true
+		}
+	}
+	for i := range n.KeyTodo.Peers {
+		x := &n.KeyTodo.Peers[i]
+		if x.State == KeyTodoDone && x.Since+durationMs(RenewalMarkKeep-24*time.Hour) > nowMs && !told[string(RenewalMarkOf([]byte(x.Peer)))] {
+			x.State = KeyTodoWait
 			changed = true
 		}
 	}
@@ -322,41 +390,48 @@ func settleKeyTodo(n *NodeSetup) error {
 func KeyDuty(k *KeyRenew) error {
 	n := k.Trust.Setup
 	n.mu.Lock()
-	news, err := keyDuty(k)
+	news, renewed, err := keyDuty(k)
 	n.mu.Unlock()
-	if news {
+	switch {
+	case renewed:
+		return tellRenewed(k)
+	case news:
 		k.Changed()
 	}
 	return err
 }
 
-// keyDuty is KeyDuty under n.mu; true: Changed is to be called.
-func keyDuty(k *KeyRenew) (bool, error) {
+// keyDuty is KeyDuty under n.mu. renewed: there is a new key, and tellRenewed has to follow; news: the
+// ring was only signed once more, and Changed is to be called.
+func keyDuty(k *KeyRenew) (news, renewed bool, err error) {
 	n := k.Trust.Setup
 	// as long as nobody knows who is lost, no renewal seems to count: it would sign with every look
 	if _, ok := ReadInviteDevices(filepath.Dir(n.Path)); !ok {
-		return false, nil
+		return false, false, nil
 	}
 	if err := settleKeyTodo(n); err != nil {
-		return false, err
+		return false, false, err
 	}
-	ring := NodeRing(n.Keys)
+	ring, nowMs := NodeRing(n.Keys), keysNowMs(n.Keys)
+	// as long as the last renewal is from the future, none can follow it: the status says so
+	if fromFuture(ring, nowMs) > 0 {
+		return false, false, nil
+	}
 	waiting := waitingPeers(&n.KeyTodo)
-	nowMs := keysNowMs(n.Keys)
 	missing := MissesExclusion(ring, nowMs)
 	if !missing {
 		k.missing = 0
 	}
 	if len(waiting) == 0 && len(ring.Renewals) == 0 {
-		return false, nil
+		return false, false, nil
 	}
 	role, signer := keyRole(k.Trust, n.Keys.Now())
 	if role != KeyLeads || isShutOut(k.Trust) {
-		return false, nil
+		return false, false, nil
 	}
-	renew := func(fast bool) (bool, error) {
-		_, renewed, err := renewKey(k, KeyRenewRequest{Fast: fast})
-		return renewed, err
+	renew := func(fast bool) (news, renewed bool, err error) {
+		_, err = renewKey(k, KeyRenewRequest{Fast: fast})
+		return false, err == nil, err
 	}
 	// is this so long ago that the part of d of this node is over?
 	over := func(since uint64, d time.Duration) bool { return float64(nowMs) >= float64(since)+partMs(k.Part, d) }
@@ -374,7 +449,7 @@ func keyDuty(k *KeyRenew) (bool, error) {
 			fast, wait = true, KeyRenewLost
 		}
 		if !over(k.missing, wait) {
-			return false, nil
+			return false, false, nil
 		}
 		return renew(fast)
 	}
@@ -382,9 +457,10 @@ func keyDuty(k *KeyRenew) (bool, error) {
 		return renew(false)
 	}
 	if len(ring.Renewals) == 0 {
-		return false, nil
+		return false, false, nil
 	}
-	return resignKeys(k, signer, nowMs)
+	news, err = resignKeys(k, signer, nowMs)
+	return news, false, err
 }
 
 // resignKeys signs once more what the ring says if the word of its renewals does not last: who hears of
@@ -424,16 +500,17 @@ func KeyStatus(k *KeyRenew) map[string]any {
 	n.mu.Lock()
 	defer n.mu.Unlock()
 	ring, nowMs := NodeRing(n.Keys), keysNowMs(n.Keys)
-	keys := RingKeys(ring)
-	i := max(slices.IndexFunc(keys, func(x RenewalKey) bool { return x.From <= nowMs }), 0)
 	role, _ := keyRole(k.Trust, n.Keys.Now())
-	s := map[string]any{"role": string(role), "since": keys[i].From, "next": nil, "old": nil, "renews": nil}
-	if i > 0 {
-		// of several to come the earliest: after a theft the newest one overtakes the one before it
-		s["next"] = slices.MinFunc(keys[:i], func(a, b RenewalKey) int { return cmp.Compare(a.From, b.From) }).From
+	since, next, old := keyTimes(ring, nowMs)
+	s := map[string]any{"role": string(role), "since": since, "next": nil, "old": nil, "renews": nil}
+	if next > 0 {
+		s["next"] = next
 	}
-	if end := keys[i].From + durationMs(RenewalGrace); len(keys) > i+1 && nowMs < end {
-		s["old"] = end
+	if old > 0 {
+		s["old"] = old
+	}
+	if at := fromFuture(ring, nowMs); at > 0 {
+		s["future"] = at
 	}
 	known := map[string][]byte{} // by mark
 	var roots [][]byte
@@ -530,14 +607,19 @@ func AdminKeyMethods(k *KeyRenew, ids AdminKeyMethodIDs) []ServiceMethod {
 			if err != nil {
 				return nil, err
 			}
-			from, renewed, err := RequestRenewal(k, c)
+			a, err := RequestRenewal(k, c)
 			if err != nil {
 				return nil, err
 			}
-			if !renewed {
-				return map[string]any{"from": nil}, nil
+			also := make([]any, len(a.Also))
+			for i, p := range a.Also {
+				also[i] = []byte(p)
 			}
-			return map[string]any{"from": from}, nil
+			answer := map[string]any{"from": nil, "also": also}
+			if a.From > 0 {
+				answer["from"] = a.From
+			}
+			return answer, nil
 		}},
 	}
 }

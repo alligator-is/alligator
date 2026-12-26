@@ -215,6 +215,19 @@ func fromGroup(f heldFrom) []PeerID {
 	return out
 }
 
+// knownGroup is fromGroup, as long as these count here by this ring; rootID is the invitation root of the
+// inviting node, nil if it is not known. An exclusion names a peer, but it means a person: once the inviting
+// node is excluded, its other devices are strangers too, and none of them gets the key any more. Unless one
+// of them says so itself: then the inviting node is only a lost device (PLANUNG NS4).
+func knownGroup(r *KeyRing, f heldFrom, rootID []byte) []PeerID {
+	group, by := fromGroup(f), excludedBy(r, []byte(f.Peer))
+	says := func(id []byte) bool { return hasID(by, RenewalMarkOf(id)) }
+	if len(by) == 0 || rootID != nil && says(rootID) || slices.ContainsFunc(group, func(p PeerID) bool { return says([]byte(p)) }) {
+		return group
+	}
+	return nil
+}
+
 // HeldFor returns the own tokens for a connection to peer (SPEC 8.7, PLANUNG EL26): first
 // those of an invitation whose inviting node or one of its own devices (not lost) is peer
 // (held/<ref>.from), then those without .from; a token bound only to other nodes stays out.
@@ -249,8 +262,8 @@ func heldFor(n *NodeSetup, peer PeerID) []TokenBundle {
 }
 
 // refreshKnownPeers: peers admitted without a token (IG9) are the own devices that are not
-// lost and, for every own token of an invitation, the inviting node with its own devices.
-// They get no rights by this. Under n.mu.
+// lost and, for every own token of an invitation, the inviting node with its own devices, without
+// whom somebody has excluded. They get no rights by this. Under n.mu.
 func refreshKnownPeers(n *NodeSetup) {
 	a := n.RPC.Access
 	if a == nil {
@@ -262,10 +275,10 @@ func refreshKnownPeers(n *NodeSetup) {
 			known[hex.EncodeToString(x.Peer)] = true
 		}
 	}
-	dir := HeldDir(n.Path)
-	for _, b := range n.held {
-		if f, ok := loadHeldFrom(dir, TokenRef(b.Token)); ok {
-			for _, p := range fromGroup(f) {
+	ring := NodeRing(n.Keys)
+	for _, h := range heldOrigins(n) {
+		for _, p := range knownGroup(ring, h.from, h.rootID) {
+			if !IsExcluded(ring, []byte(p)) {
 				known[hex.EncodeToString([]byte(p))] = true
 			}
 		}

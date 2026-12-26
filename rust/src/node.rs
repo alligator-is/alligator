@@ -265,26 +265,31 @@ pub fn write_atomic(file: &Path, data: &[u8]) -> std::io::Result<()> {
 
 /// Like [`write_atomic`] into an existing folder, readable only for the user, also while it is
 /// being written, and on the disk before it takes the place of the old one.
-pub(crate) fn write_private(file: &Path, data: &[u8]) -> std::io::Result<()> {
+pub fn write_private(file: &Path, data: &[u8]) -> std::io::Result<()> {
+    // a name of its own: the node, the command and the app may write at the same time
+    let mut b = [0u8; 4];
+    getrandom::fill(&mut b).map_err(std::io::Error::other)?;
     let mut tmp = file.as_os_str().to_owned();
-    tmp.push(".tmp");
-    // one left over from before could be readable for others, also while it is written again
-    match std::fs::remove_file(&tmp) {
-        Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(e),
-        _ => {}
+    tmp.push(format!(".{}.tmp", hex(&b)));
+    let done = write_new(Path::new(&tmp), data).and_then(|()| std::fs::rename(&tmp, file));
+    if done.is_err() {
+        let _ = std::fs::remove_file(&tmp);
     }
+    done
+}
+
+/// Writes a file that must not exist yet, readable only for the user.
+fn write_new(file: &Path, data: &[u8]) -> std::io::Result<()> {
     let mut o = std::fs::OpenOptions::new();
-    o.write(true).create(true).truncate(true);
+    o.write(true).create_new(true);
     #[cfg(unix)]
     {
         use std::os::unix::fs::OpenOptionsExt;
         o.mode(0o600);
     }
-    let mut f = o.open(&tmp)?;
+    let mut f = o.open(file)?;
     std::io::Write::write_all(&mut f, data)?;
-    f.sync_all()?;
-    drop(f);
-    std::fs::rename(&tmp, file)
+    f.sync_all()
 }
 
 /// Builds a node from `node.json`. The seed is kept for the lifetime of the process

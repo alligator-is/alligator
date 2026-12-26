@@ -54,6 +54,8 @@ struct WatchState {
     /// The ring has something the file lacks. If it cannot be written now, e.g. because another
     /// program has the file open: with every look again.
     unwritten: bool,
+    /// The file as in `seen` could not be decoded.
+    broken: bool,
     /// What `names` was called for last.
     published: Vec<Vec<u8>>,
 }
@@ -71,6 +73,7 @@ pub fn start_key_watch(options: KeyWatchOptions) -> Arc<KeyWatch> {
         seen: None,
         first: true,
         unwritten: false,
+        broken: false,
         published: published_of(&options.keys),
     };
     let w = Arc::new(KeyWatch {
@@ -143,19 +146,28 @@ pub fn keys_changed(w: &KeyWatch) {
 /// replaced if it has not changed by the next look. An older one gets back what it does not know.
 fn read_newer(w: &KeyWatch, st: &mut WatchState) -> Option<bool> {
     let keys = &w.options.keys;
-    let start = keys.ring.lock().unwrap().start.clone();
+    let (start, renewed) = {
+        let ring = keys.ring.lock().unwrap();
+        (ring.start.clone(), !ring.renewals.is_empty())
+    };
     let from = match std::fs::read(&w.options.file) {
-        Ok(file) if st.seen.as_ref() == Some(&file) => return Some(false),
+        Ok(file) if st.seen.as_ref() == Some(&file) => {
+            // broken, and nobody is just copying it: with it the node would not start any more
+            st.unwritten |= st.broken && renewed;
+            return Some(false);
+        }
         Ok(file) => {
             st.first = false;
             let from = decode_key_ring(&file, &start).ok();
-            st.seen = Some(file);
+            (st.seen, st.broken) = (Some(file), from.is_none());
             from?
         }
-        // missing: only at the first look the ring may know more than it came with
+        // missing: the ring may know more than it came with, and without the file the node would know
+        // nothing of a renewal at its next start
         Err(e) if e.kind() == ErrorKind::NotFound => {
-            st.seen = None;
+            (st.seen, st.broken) = (None, false);
             if !std::mem::take(&mut st.first) {
+                st.unwritten |= renewed;
                 return Some(false);
             }
             create_key_ring(&start)
@@ -180,6 +192,6 @@ fn write_ring(w: &KeyWatch, st: &mut WatchState) {
     let ring = w.options.keys.ring.lock().unwrap().clone();
     st.unwritten = save_key_ring(&w.options.file, &ring).is_err();
     if !st.unwritten {
-        st.seen = encode_key_ring(&ring).ok();
+        (st.seen, st.broken) = (encode_key_ring(&ring).ok(), false);
     }
 }

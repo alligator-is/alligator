@@ -64,7 +64,7 @@ import { startNetWatch } from "./netchange.ts";
 import { reachRecord, startReach } from "./reach.ts";
 import { publishRecord, startRelays, type OwnRecord, type RelayLoops } from "./relayuse.ts";
 import { adminPrivacyMethods } from "./privacy.ts";
-import { acceptInviteWith, ADMIN_INVITE_IDS, adminInviteMethods, confirmInvite, heldFor, INVITE_RENEW_CHECK_MS, listenMultiaddrs, renewHeldInvites, sweepInviteBrake, syncInvites, type InviteAccepted, type InviteAcceptOptions, type InvitePending } from "./invites.ts";
+import { acceptInviteWith, ADMIN_INVITE_IDS, adminInviteMethods, confirmInvite, heldFor, INVITE_RENEW_CHECK_MS, listenMultiaddrs, refreshKnownPeers, renewHeldInvites, sweepInviteBrake, syncInvites, type InviteAccepted, type InviteAcceptOptions, type InvitePending } from "./invites.ts";
 import { closeRpc, createService, loadCalls, remoteManifest, serveRpc, type RpcConn, type ServiceMethod } from "./rpc.ts";
 import type { Value } from "./cbor.ts";
 import { KIND } from "./manifest.ts";
@@ -403,6 +403,8 @@ export async function runNode(path: string, opts: RunOptions = {}): Promise<Runn
 		if (conn.peer && isExcluded(setup.keys.ring, conn.peer)) closeRpc(conn);
 	};
 	const closeAll = () => {
+		// who came here with somebody excluded now is a stranger again
+		refreshKnownPeers(setup);
 		for (const conn of admin.conns.keys()) closeExcluded(conn);
 	};
 	const punch = createPunch({ hs: setup.handshake, hello, tokens: tokensFor, conns: () => [...admin.conns.keys()] });
@@ -485,6 +487,7 @@ export async function runNode(path: string, opts: RunOptions = {}): Promise<Runn
 			closeExcluded(conn);
 			managerAdd(mgr, conn);
 			netConn(conn);
+			meetKeys(share, conn);
 			syncSoon();
 			meet(conn);
 		},

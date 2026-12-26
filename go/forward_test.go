@@ -74,7 +74,7 @@ func startForward(t *testing.T, targets map[string]string, code string, limits F
 	n := startNode(t, svc, RPCConfig{Access: a, Audit: l}, Limits{})
 	tok := nodeToken(t, seedOf(7), clientID(t), code)
 	c := dialAccess(t, n, svc, []TokenBundle{tok}, TokenRefsOf([]TokenBundle{tok}))
-	return forwardNode{c, <-n.conns, a, l, tok}
+	return forwardNode{c, accepted(n, c), a, l, tok}
 }
 
 func (n forwardNode) details(kind string) (out []string) {

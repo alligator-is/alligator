@@ -114,7 +114,7 @@ func TestGoawayReceivedRunningCallsFinish(t *testing.T) {
 		}
 		res <- v
 	}()
-	s := <-n.conns
+	s := accepted(n, c)
 	waitUntil(t, "call arrived", func() bool { return OpenCalls(s) == 1 })
 	GoawayRPC(s, GoawayIdle, 0, 0)
 	waitUntil(t, "$goaway arrived", func() bool { r, ok := GoawayReceived(c); return ok && r == GoawayIdle })
@@ -147,14 +147,14 @@ func TestGoawayIdleAndGracefulClose(t *testing.T) {
 	if r, ok := GoawayReceived(c); !ok || r != GoawayIdle {
 		t.Fatalf("reason %d %v", r, ok)
 	}
-	<-n.conns
+	accepted(n, c)
 
 	d := dialNode(t, n, svc, RPCConfig{})
 	if _, err := Invoke(ctx, d, 31, []any{2}); err != nil {
 		t.Fatal(err)
 	}
 	<-got
-	s := <-n.conns
+	s := accepted(n, d)
 	CloseRPCGracefully(d, 2*time.Second)
 	waitDone(t, "server side not closed", s)
 	if r, ok := GoawayReceived(s); !ok || r != GoawayEnd {
@@ -174,8 +174,19 @@ func TestGoawayIdleAndGracefulClose(t *testing.T) {
 }
 
 func TestCloseBalancerWaitsForRunningCall(t *testing.T) {
-	got, release := make(chan any, 8), make(chan struct{})
-	svc := goawayService(t, got, release)
+	arrived, release := make(chan struct{}, 1), make(chan struct{})
+	svc, err := NewService([]ServiceMethod{{Name: "wait", ID: 32, Handler: func(ctx context.Context, _ Request) (any, error) {
+		arrived <- struct{}{}
+		select {
+		case <-release:
+			return "done", nil
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		}
+	}}})
+	if err != nil {
+		t.Fatal(err)
+	}
 	n := startNode(t, svc, RPCConfig{}, Limits{})
 	hc, _ := cfgs(t)
 	var own *RPCConn
@@ -196,7 +207,7 @@ func TestCloseBalancerWaitsForRunningCall(t *testing.T) {
 		res <- v
 	}()
 	s := <-n.conns
-	waitUntil(t, "call arrived", func() bool { return OpenCalls(s) == 1 })
+	<-arrived // not only `$manifest`, which comes before it
 	closed := make(chan struct{})
 	go func() { CloseBalancer(b); close(closed) }()
 	time.Sleep(50 * time.Millisecond)
@@ -232,6 +243,10 @@ func TestGoawayWaitsForFramesOnTheirWay(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer sc.Conn.Close()
+	pad, _ := EncodeFrames(Frame{Type: FramePad})
+	if err := Send(sc, pad); err != nil {
+		t.Fatal(err)
+	}
 	s := <-n.conns
 	s.mu.Lock()
 	s.unsent++ // the step of a call is done, its answer not queued yet

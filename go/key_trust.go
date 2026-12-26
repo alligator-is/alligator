@@ -231,7 +231,10 @@ func trustsRenewal(t *KeyTrust, ring *KeyRing, from PeerID, r Renewal, e Renewal
 	}
 	bring := from != "" && hasID(own, []byte(from))
 	for _, f := range followed(n) {
-		group := fromGroup(f.from)
+		group := knownGroup(ring, f.from, f.rootID)
+		if len(group) == 0 {
+			continue
+		}
 		if slices.Contains(group, PeerID(r.Signer)) || (f.rootID != nil && bytes.Equal(f.rootID, r.Signer)) {
 			return firm, true
 		}

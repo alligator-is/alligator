@@ -37,21 +37,33 @@ use std::time::Instant;
 use tokio::io::ReadHalf;
 use tokio::sync::{OwnedSemaphorePermit, watch};
 
-pub(crate) async fn read_loop(c: RpcConn, mut read: ReadHalf<BoxStream>) {
+/// Next message; `None` ends the connection. Only protocol errors go into the audit log: length 0
+/// or decryption (transport), frames (protocol); not the end of the connection.
+async fn next_message(c: &RpcConn, read: &mut ReadHalf<BoxStream>) -> Option<Vec<u8>> {
+    let pt = match read_frame(read).await {
+        Ok(ct) => decrypt(&mut c.transport.lock().unwrap(), &ct).ok(),
+        Err(TransportError::Connection) => None,
+        Err(_) => return None,
+    };
+    if pt.is_none() {
+        audit_conn(c, "conn", "transport");
+    }
+    pt
+}
+
+/// `first`: the message that has been read already (`SecureConn::first`).
+pub(crate) async fn read_loop(
+    c: RpcConn,
+    mut read: ReadHalf<BoxStream>,
+    mut first: Option<Vec<u8>>,
+) {
     loop {
-        // Only protocol errors go into the audit log: length 0 or decryption
-        // (transport), frames (protocol); not the end of the connection.
-        let ct = match read_frame(&mut read).await {
-            Ok(ct) => ct,
-            Err(TransportError::Connection) => {
-                audit_conn(&c, "conn", "transport");
-                break;
-            }
-            Err(_) => break,
-        };
-        let Ok(pt) = decrypt(&mut c.transport.lock().unwrap(), &ct) else {
-            audit_conn(&c, "conn", "transport");
-            break;
+        let pt = match first.take() {
+            Some(pt) => pt,
+            None => match next_message(&c, &mut read).await {
+                Some(pt) => pt,
+                None => break,
+            },
         };
         c.live.send_replace(true); // lift the send block (B7)
         {

@@ -1006,6 +1006,10 @@ async fn redeem_over_a_connection_the_inviting_node_has_dialed() {
     let port = f.addresses[0].rsplit(':').next().unwrap();
     let at = parse_multiaddr(&format!("/ip4/127.0.0.1/tcp/{port}")).unwrap();
     let conn = node_dial(&g, &f.peer_id, &[at]).await.unwrap();
+    // F knows of it with the first message
+    while node_conns(&f, &g.peer_id).is_empty() {
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
     // nobody answers at the address of the invitation: only the open connection is left
     let nowhere = "127.0.0.1:1";
     let inv = new_invite(

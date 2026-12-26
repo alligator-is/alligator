@@ -15,6 +15,7 @@ use alligator::app_key::names_of;
 use alligator::cbor::Value;
 use alligator::identity::{create_identity, peer_id_text};
 use alligator::multiaddr::multiaddr_text;
+use alligator::node::write_private;
 use alligator::rpc::{
     CallError, RpcConn, close_rpc_gracefully, describe_in, invoke_name, remote_manifest,
     stream_recv, stream_result,
@@ -247,7 +248,8 @@ fn connect(a: &Args, io: &mut Io) -> R<()> {
             };
             learn(&mut t, &c, io).await;
             let path = io.path(&one(a, "target")?.unwrap_or(DEFAULT_TARGET.into()));
-            std::fs::write(&path, target_json(&t)).map_err(text)?;
+            // the network key is in it, also the next one
+            write_private(&path, target_json(&t).as_bytes()).map_err(text)?;
             let kind = msg(
                 io.lang,
                 if matches!(t, Target::Local { .. }) {

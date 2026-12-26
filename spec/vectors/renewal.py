@@ -202,6 +202,8 @@ class Ring:
     def __init__(self, start):
         self.start, self.notes, self.keys, self.last = start, {}, {key_id(start): start}, 0
         self.by, self.heard, self.firm = {}, {}, set()
+        # when each key came here; the key that was in use before and that no renewal names now: (ID, seq, from)
+        self.since_when, self.spare = {key_id(start): 0}, None
 
     def named(self, notes=None):
         """ID -> (seq, from); for one ID the highest counts."""
@@ -211,20 +213,30 @@ class Ring:
                 out[i] = max(out.get(i, (-1, -1)), (seq, frm))
         return out if self.notes else {key_id(self.start): (0, 0)}
 
-    def order(self):
+    def all(self):
+        """The same with the spare key."""
         n = self.named()
+        return n if self.spare is None or self.spare[0] in n else n | {self.spare[0]: self.spare[1:]}
+
+    def order(self, n=None):
+        n = self.named() if n is None else n
         return sorted(n, key=lambda i: (n[i][0], i), reverse=True)
 
     def live(self, now):
-        n, o = self.named(), self.order()
-        return [i for k, i in enumerate(o) if all(now < n[j][1] + GRACE for j in o[:k])]
+        """The keys that are here until 90 days after a newer one that is here has taken over, not before it came."""
+        n = self.all()
+        o = [i for i in self.order(n) if i in self.keys]
+        return [i for k, i in enumerate(o) if all(now < max(n[j][1], self.since_when[j]) + GRACE for j in o[:k])]
+
+    def used(self, now):
+        named, n, have = self.named(), self.all(), self.live(now)
+        running = [i for i in have if i in named and n[i][1] <= now]
+        return running[0] if running else self.spare[0] if self.spare else have[0]
 
     def at(self, now):
-        n = self.named()
-        have = [i for i in self.live(now) if i in self.keys]
-        running = [i for i in have if n[i][1] <= now]
-        active = running[0] if running else have[0]
-        coming = [i for i in have[: have.index(active)] if n[i][1] > now]
+        n, have, active = self.all(), self.live(now), self.used(now)
+        spare = self.spare is not None and active == self.spare[0]
+        coming = [i for k, i in enumerate(have) if n[i][1] > now and i != active and (spare or k < have.index(active))]
         nxt = min(coming, key=lambda i: (n[i][1], have.index(i))) if coming else None
         return {"active": self.keys[active], "accept": [self.keys[i] for i in have],
                 "next": nxt and {"key": self.keys[nxt], "from": n[nxt][1]}}
@@ -325,7 +337,7 @@ class Ring:
 
     def keep(self, notes):
         self.notes = {n: v for n, v in self.notes.items() if n in notes}
-        self.keys = {i: k for i, k in self.keys.items() if i in self.named() or k == self.start}
+        self.keys = {i: k for i, k in self.keys.items() if i in self.all() or k == self.start}
 
     def refuses(self, note, by, firm):
         """As a node does: nothing that rests on somebody excluded."""
@@ -346,6 +358,9 @@ class Ring:
             return "key"
         self.last = now
         before, keys_before, grown = self.kept(now) if self.notes else [], {i for i in self.keys}, False
+        used = self.used(now)
+        self.spare = (used, *self.all()[used])
+        self.since_when |= {i: now for i in have if i not in self.keys}
         self.keys |= have
         if note not in self.notes:
             grown = self.excludes()
@@ -357,14 +372,18 @@ class Ring:
                 self.keep(self.kept(now))
             grown = any(t > grown.get(w, -1) for w, t in self.excludes().items())
         fresh = {i for i in have if i not in keys_before and i in self.live(now)}
-        return "ok" if fresh or grown or set(self.kept(now)) - set(before) else "known"
+        kept = self.kept(now)
+        named = self.named([self.notes[n] for n in kept])
+        if any(i in named and named[i][1] <= now for i in self.live(now)):
+            self.spare = None
+        return "ok" if fresh or grown or set(kept) != set(before) else "known"
 
     def missing(self, now):
-        """Does a renewal that names the newest key lack an exclusion the ring knows? A full one only counts if a new one
+        """Does a renewal that names the newest key that is live lack an exclusion the ring knows? A full one only counts if a new one
         would name it, and nobody else says so or one whose own key it does not name."""
         kept = [self.notes[n] for n in self.kept(self.last)] if self.notes else []
         out = {w: t for w, (t, o) in self.marks().items() if o and t > now - MARK_KEEP}
-        newest, usual = self.order()[0], self.fitting(now, MAX_KEYS)
+        newest, usual = self.live(now)[0], self.fitting(now, MAX_KEYS)
         for _, keys, ms in kept:
             names = [k[0] for k in keys]
             lacks = set(out) - {w for w, _, o in ms if o}
@@ -378,13 +397,15 @@ class Ring:
 
     def fitting(self, now, most):
         """The newest ones, but the key in use is always among them."""
-        n, live = self.named(), self.live(now)
-        used = next((k for k, i in enumerate(live) if n[i][1] <= now), 0)
+        live = self.live(now)
+        used = live.index(self.used(now))
         return live[:most] if used < most else live[: most - 1] + [live[used]]
 
     def make(self, signer, now, key=None, fast=False, out=(), back=(), firm=()):
-        n = self.named()
-        at = max([now] + [t + 1 for t, _, _ in self.notes.values()] + [t + 1 for ms in (self.left(now) if self.notes else {}).values() for t, _ in ms.values()])
+        n = self.all()
+        at = max([now] + ([self.spare[1] + 1] if self.spare else []) + [t + 1 for t, _, _ in self.notes.values()] + [t + 1 for ms in (self.left(now) if self.notes else {}).values() for t, _ in ms.values()])
+        if at > now + AHEAD:
+            return None, None
         named = [[i, *n[i]] for i in self.fitting(now, MAX_KEYS - 1 if key else MAX_KEYS)]
         if key:
             named = [[key_id(key), at, at + (FAST if fast else SPREAD)]] + named
@@ -409,9 +430,9 @@ class Ring:
     def file(self, now):
         # the start key also when it no longer opens anything: it is in the settings anyway
         said = self.named([self.notes[n] for n in self.kept(now)])
-        names = [i for i in self.order() if i in self.live(now) or (i == key_id(self.start) and i in said)]
-        return cbor([1, key_id(self.start), [[[n, None, None], list(self.by[n])] for n in self.kept(now)], [self.keys[i] for i in names if i in self.keys],
-                     [[w, [[x, t, o] for x, (t, o) in sorted(ms.items())]] for w, ms in sorted(self.left(now).items())] if self.notes else []])
+        names = [i for i in self.order(self.all()) if i in self.live(now) or (i == key_id(self.start) and i in said)]
+        return cbor([2, key_id(self.start), [[[n, None, None], list(self.by[n])] for n in self.kept(now)], [[self.keys[i], self.since_when[i]] for i in names if i in self.keys],
+                     [[w, [[x, t, o] for x, (t, o) in sorted(ms.items())]] for w, ms in sorted(self.left(now).items())] if self.notes else [], list(self.spare) if self.spare else None])
 
 
 rings, SAID, SIGNED = [], {}, {}
@@ -432,6 +453,9 @@ class Run:
 
     def make(self, signer, now, key, fast=False, out=(), back=(), take=True, firm=()):
         note, said = self.ring.make(signer, now, key, fast, out, back, firm)
+        if note is None:
+            self.steps.append({"make": key, "seed": signer.seed.hex(), "now": now, "fast": fast, "out": [], "back": [], "firm": [], "expect": None})
+            return None
         SAID[note], SIGNED[note] = said, signer.id
         self.steps.append({"make": key, "seed": signer.seed.hex(), "now": now, "fast": fast, "out": [p.hex() for p in out], "back": [p.hex() for p in back], "firm": [i.hex() for i in firm], "expect": note.hex()})
         if take:
@@ -939,6 +963,66 @@ r.take(n, ["without"], T0 + 380 * DAY, want="ok")
 r.out(PEER.id)
 r.look(T0 + 380 * DAY, T0 + 388 * DAY)
 r.file(T0 + 380 * DAY)
+
+r = Run("signed with a clock that is 100 days slow: the key before it opens for 90 days all the same", "start")
+n = r.make(ROOT, T0 - 100 * DAY, "slow", take=False)
+r.take(n, ["slow"], T0, want="ok")
+r.look(T0, *around(T0 + GRACE))
+r.file(T0)
+
+r = Run("a key that is not here replaces none", "start")
+o = Run("the others meanwhile", "start")
+o.make(ROOT, T0, "one")
+n = o.make(ROOT, T0 + 90 * DAY, "two")
+r.take(n, ["two"], T0 + 91 * DAY, want="ok")
+r.look(T0 + 91 * DAY, *around(T0 + 97 * DAY), *around(T0 + 97 * DAY + GRACE))
+r.file(T0 + 91 * DAY)
+r.take(n, ["one"], T0 + 92 * DAY, want="ok")
+r.look(T0 + 92 * DAY, *around(T0 + 97 * DAY), *around(T0 + 97 * DAY + GRACE))
+
+r = Run("whoever made the key in use is excluded, and the one before is long over: it stays in use", "start")
+far = fresh(ROOT, T0 + 100 * DAY, "far away", out=[SERVER.id])
+r.make(SERVER, T0, "in use")
+r.look(T0 + 99 * DAY)
+r.take(far, ["far away"], T0 + 100 * DAY, want="ok")
+r.look(T0 + 100 * DAY, *around(T0 + 107 * DAY), *around(T0 + 107 * DAY + GRACE))
+r.file(T0 + 100 * DAY)
+r.resign(ROOT, T0 + 101 * DAY)
+r.take(far, ["far away"], T0 + 101 * DAY, want="known")
+r.file(T0 + 101 * DAY)
+r.make(ROOT, T0 + 110 * DAY, "later")
+r.look(T0 + 110 * DAY, T0 + 118 * DAY)
+r.file(T0 + 110 * DAY)
+
+r = Run("the same, but the one before still opens: back to that one", "start")
+r.make(SERVER, T0, "in use", fast=True)
+r.take(fresh(ROOT, T0 + 50 * DAY, "far away", out=[SERVER.id]), ["far away"], T0 + 50 * DAY, want="ok")
+r.look(T0 + 50 * DAY, *around(T0 + 57 * DAY))
+r.file(T0 + 50 * DAY)
+
+r = Run("on the word of the one it excludes: gone with the next one, but its key stays in use", "start")
+n = r.make(A1, T0, "first", out=[ANNA])
+r.take(fresh(A2, T0 + DAY, "without that one", out=[BEN]), ["without that one"], T0 + DAY, want="ok", by=[who(BEN)])
+r.out(ANNA, BEN)
+r.take(fresh(ROOT, T0 + 99 * DAY, "a third"), [], T0 + 99 * DAY, want="key")
+r.take(fresh(ROOT, T0 + 60_000, "an old one"), ["an old one"], T0 + 100 * DAY, want="ok")
+r.look(T0 + 100 * DAY)
+r.file(T0 + 100 * DAY)
+r = Run("the same with only one that says nothing new: the ring has changed all the same", "start")
+r.make(A1, T0, "first", out=[ANNA])
+r.take(fresh(A2, T0 + DAY, "without that one", out=[BEN]), ["without that one"], T0 + DAY, want="ok", by=[who(BEN)])
+r.look(T0 + 100 * DAY)
+n = r.resign(A1, T0 + 100 * DAY)
+r.take(n, [], T0 + 100 * DAY, want="ok")
+r.look(T0 + 100 * DAY)
+r.file(T0 + 100 * DAY)
+
+r = Run("the clock was 10 days fast when it renewed: until then no other one", "start")
+r.make(ROOT, T0 + 10 * DAY, "too early")
+assert r.make(ROOT, T0, "refused") is None
+assert r.make(ROOT, T0 + 10 * DAY - AHEAD, "still refused") is None
+r.make(ROOT, T0 + 10 * DAY - AHEAD + 1, "again")
+r.look(T0 + 20 * DAY)
 
 # two renewals at the same time in a split network: every order must end the same
 orders = []

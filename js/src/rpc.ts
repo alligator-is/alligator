@@ -171,6 +171,7 @@ export type RpcConn = {
 	handlerTimeoutMs: number;
 	pingTimer?: ReturnType<typeof setInterval>;
 	idleTimer?: ReturnType<typeof setInterval>;
+	firstTimer?: ReturnType<typeof setTimeout>;
 	/** Is draining (SPEC 5.2) or going away: no new own calls, closes once nothing is open. */
 	draining: boolean;
 	drainTimer?: ReturnType<typeof setInterval>;
@@ -228,6 +229,9 @@ export type RpcConn = {
 export function ownTokens(cfg: Pick<RpcConfig, "tokens" | "tokensFor">, peer: PeerId | undefined): TokenBundle[] {
 	return cfg.tokensFor && peer ? cfg.tokensFor(peer) : (cfg.tokens ?? []);
 }
+
+/** A dialed connection over which nothing has gone out by then sends an empty message (ms). */
+export const FIRST_MESSAGE_AFTER_MS = 2000;
 
 /** Starts the call layer on a connection after the HELLO. */
 export function serveRpc(sc: SecureConn, service: Service | undefined, cfg: RpcConfig = {}): RpcConn {
@@ -299,6 +303,14 @@ export function serveRpc(sc: SecureConn, service: Service | undefined, cfg: RpcC
 		}, Math.max(10, c.idleTimeoutMs / 4));
 		c.idleTimer.unref?.();
 	}
+	// The other side counts a connection only from the first message on and closes it if none comes (SPEC 4,
+	// PLANUNG HS1). A pool sends one at once over the connection it keeps; this is for everybody else.
+	if (sc.initiator) {
+		c.firstTimer = setTimeout(() => {
+			if (!c.closed && c.sentMessages === 0) sendFrame(c, { type: "pad", bytes: new Uint8Array(0) });
+		}, FIRST_MESSAGE_AFTER_MS);
+		c.firstTimer.unref?.();
+	}
 	// Sign of life while calls are open (SPEC 4, LB2); idle connections never ping (0 bytes).
 	if (c.pingAfterMs > 0) {
 		c.pingTimer = setInterval(() => {
@@ -366,6 +378,7 @@ export function closeRpc(c: RpcConn): void {
 	c.pending.length = 0;
 	if (c.idleTimer) clearInterval(c.idleTimer);
 	if (c.pingTimer) clearInterval(c.pingTimer);
+	if (c.firstTimer) clearTimeout(c.firstTimer);
 	if (c.drainTimer) clearInterval(c.drainTimer);
 	c.sc.socket.destroy();
 	for (const e of [...c.out.values(), ...c.in.values()]) stepEntry(c, e, { type: "conn_lost" });

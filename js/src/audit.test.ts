@@ -29,6 +29,7 @@ import { createIdentity } from "./identity.ts";
 import { DEFAULT_LIMITS, serveNode } from "./limits.ts";
 import type { HandshakeConfig } from "./noise.ts";
 import { createRoot, issueToken } from "./roots.ts";
+import { sendFrame } from "./rpc-calls.ts";
 import { closeRpc, CODE, createService, invokeName, isCallError, notifyName, serveRpc, type RpcConn } from "./rpc.ts";
 import { connectHello, send, type AcceptOptions } from "./transport.ts";
 
@@ -290,7 +291,7 @@ test("entries: 403, NOTIFY, invalid token, admission deadline, rejected connecti
 	// (rate per IP), even when the whole suite runs in parallel.
 	const c = await dial(t, port, [tok, foreign]);
 	// other peer without token: deadline 300 ms, then closed
-	await dial(t, port, [], { ...clientCfg, seed: seed(3) });
+	sendFrame(await dial(t, port, [], { ...clientCfg, seed: seed(3) }), { type: "pad", bytes: new Uint8Array(0) });
 	const s = connect(port, "127.0.0.1");
 	s.on("error", () => {});
 	assert.equal(await invokeName(c, "echo", ["a"]), "a");

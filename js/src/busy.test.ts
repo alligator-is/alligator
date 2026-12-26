@@ -8,13 +8,13 @@ import type { AddressInfo } from "node:net";
 import { test } from "node:test";
 import { createAccess, createTokenStore, tokenRefsOf } from "./access.ts";
 import { auditEntries, createAuditLog } from "./audit.ts";
-import { addToken, authorize, type Authorizer, BUSY_CHECKS, BUSY_SHARE, BUSY_WINDOW_MS, busyLimited, createAuthorizer, sweepBusyChecks, type TokenBundle } from "./authorizer.ts";
+import { addToken, authorize, type Authorizer, BUSY_CHECKS, BUSY_SHARE, BUSY_WINDOW_MS, busyLimited, createAuthorizer, holdsValidToken, sweepBusyChecks, type TokenBundle } from "./authorizer.ts";
 import { fromHex } from "./bytes.ts";
 import { monotonicNow } from "./clock.ts";
 import { createIdentity } from "./identity.ts";
 import { DEFAULT_LIMITS, serveNode } from "./limits.ts";
 import { closeRpc, createService, invokeName, isCallError, notifyName, serveRpc, type RpcConfig, type RpcConn } from "./rpc.ts";
-import { createRoot, issueToken } from "./roots.ts";
+import { createRoot, issueToken, issueTokenCode } from "./roots.ts";
 import { connectHello } from "./transport.ts";
 
 type T = { after: (f: () => void) => void };
@@ -107,6 +107,21 @@ async function dial(t: T, port: number, rpc: RpcConfig, tokens: TokenBundle[]): 
 	t.after(() => closeRpc(c));
 	return c;
 }
+
+test("whether a peer holds a valid token is asked for many methods at once: slow tokens end at the same limit (NS13)", async () => {
+	const az = await make();
+	assert.equal(addToken(az, client, bundle("slow")), "ok");
+	const calls = Array.from({ length: 800 }, (_, i) => ({ method: `m${i}`, kind: 0, args: [] }));
+	const from = performance.now();
+	assert.equal(holdsValidToken(az, client, now, calls), false);
+	const took = performance.now() - from; // each of them alone may take 5 ms, and once more
+	assert.ok(took < 3000, `${took} ms`);
+	// a good one behind it is found all the same, also one that is only for one of the last methods
+	const later = await createAuthorizer({ profile: "classic", node: server, roots: [root.rootId], limits: { timeMs: 50 } });
+	const only = `holder(hex:${Buffer.from(client).toString("hex")}); right("m30"); check if method("m30"); check if time($t), $t < 2027-02-01T00:00:00Z;`;
+	for (const b of [bundle("slow"), await issueTokenCode(root, only)]) assert.equal(addToken(later, client, b), "ok");
+	assert.deepEqual([holdsValidToken(later, client, now, calls.slice(0, 40)), holdsValidToken(later, client, now, calls.slice(0, 30))], [true, false]);
+});
 
 test("over a connection: 429 busy instead of 403, an own kind in the log, NOTIFY stays silent (HL1, HL3)", async (t) => {
 	const log = createAuditLog({});

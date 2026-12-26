@@ -138,7 +138,7 @@ fn show_exclude_and_readmit() {
     assert!(!out.contains(&five) && out.contains(&six), "{out}");
     assert!(!is_excluded(&ring(), &peer(5).0));
     // the keys themselves never come out
-    for k in ring().keys.values().filter(|k| *k != "one") {
+    for k in ring().keys.values().map(|k| &k.key).filter(|k| *k != "one") {
         assert!(!out.contains(k.as_str()));
     }
 }

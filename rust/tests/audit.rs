@@ -533,6 +533,11 @@ fn server() -> &'static PeerId {
     Box::leak(Box::new(id(&S2)))
 }
 
+async fn say_something(sc: &mut SecureConn) {
+    let pad = encode_frames(&[Frame::Pad(vec![])]).unwrap();
+    send(sc, &pad).await.unwrap();
+}
+
 async fn dial(addr: &str, seed: &'static [u8; 32], tokens: Vec<TokenBundle>) -> RpcConn {
     let svc = service();
     let hello = Hello {
@@ -540,9 +545,11 @@ async fn dial(addr: &str, seed: &'static [u8; 32], tokens: Vec<TokenBundle>) -> 
         token_refs: token_refs_of(&tokens),
         ..Hello::default()
     };
-    let sc = connect_hello(addr, &hs(seed, Some(server())), &hello)
+    let mut sc = connect_hello(addr, &hs(seed, Some(server())), &hello)
         .await
         .unwrap();
+    // it counts at the other side from its first message on
+    say_something(&mut sc).await;
     serve_rpc(
         sc,
         Some(svc),
@@ -619,6 +626,7 @@ async fn connection_errors() {
     let mut sc = connect_hello(&addr, &hs(&S1, Some(server())), &hello)
         .await
         .unwrap();
+    say_something(&mut sc).await;
     sc.stream.write_all(&[0, 0]).await.unwrap(); // length 0 (5.1)
     tokio::time::sleep(Duration::from_millis(200)).await;
     let mut sc2 = connect_hello(&addr, &hs(&S1, Some(server())), &hello)

@@ -72,8 +72,14 @@ export type RenewalTrust = { by?: Uint8Array[]; firm?: Uint8Array[] };
  * signer, as in {@link renewalMark}. Not always the signer: a thief can invent as many as it wants.
  */
 export type LeftMarks = { by: Uint8Array; marks: Array<{ who: Uint8Array; at: number; own: boolean }> };
-/** What a node knows about the keys of its network: the `appKey` of its settings, the renewals, their keys (by ID in hex) and what is left of others. */
-export type KeyRing = { start: string; renewals: KnownRenewal[]; keys: Map<string, string>; left: LeftMarks[] };
+/** A key the node has got from others, and since when by its own clock (Unix time in ms). */
+export type HeldKey = { key: string; since: number };
+/**
+ * What a node knows about the keys of its network: the `appKey` of its settings, the renewals, their keys
+ * (by ID in hex) and what is left of others. `last`: the key in use, if no renewal names it any more and
+ * none of the named ones applies yet or still.
+ */
+export type KeyRing = { start: string; renewals: KnownRenewal[]; keys: Map<string, HeldKey>; left: LeftMarks[]; last?: RenewalKey };
 /** Who signs a renewal: a root, or a node with its own key and, if it needs one, its token for the right. */
 export type RenewalSigner = { root: Root } | { identity: Identity; token?: TokenBundle };
 
@@ -206,7 +212,7 @@ export const createKeyRing = (start: string): KeyRing => ({ start, renewals: [],
 
 /** The key with this ID, if the node has it. */
 export function ringKey(r: KeyRing, id: Uint8Array): string | undefined {
-	return r.keys.get(toHex(id)) ?? (equalBytes(appKeyId(r.start), id) ? r.start : undefined);
+	return r.keys.get(toHex(id))?.key ?? (equalBytes(appKeyId(r.start), id) ? r.start : undefined);
 }
 
 /** All keys named in the renewals, newest first; for one ID the highest `(seq, from)` counts. Without renewals the start key. */
@@ -277,18 +283,32 @@ export function isMarkedOut(r: KeyRing, who: Uint8Array): boolean {
 }
 
 /**
- * Did somebody make the newest key without knowing an exclusion the ring has? Then the excluded peer
+ * On whose word is this peer or root excluded? The marks (hex) of everybody on whom a renewal rests that
+ * says so; empty if it is not excluded.
+ */
+export function excludedBy(r: KeyRing, id: Uint8Array): string[] {
+	if (!isExcluded(r, id)) return [];
+	const who = renewalMark(id);
+	return [
+		...r.renewals.filter((x) => x.renewal.marks.some((m) => m.out && equalBytes(m.who, who))).flatMap(restsOn),
+		...r.left.filter((l) => l.marks.some((m) => equalBytes(m.who, who))).map((l) => toHex(l.by)),
+	];
+}
+
+/**
+ * Did somebody make the newest key that still applies without knowing an exclusion the ring has? Then the excluded peer
  * may have got it, and only one more renewal helps (PLANUNG GS5): two have renewed at the same time.
  * A full renewal cannot name everybody: there it is only a reason if a new one would name the peer, and
  * if its signer did not know of it: no renewal of the ring says so, or only one whose own key it does
  * not name either.
  */
 export function missesExclusion(r: KeyRing, now: number): boolean {
-	const newest = ringKeys(r)[0]!.id;
+	const newest = liveKeys(r, now)[0]?.id;
+	if (!newest) return false;
 	const marks = ringMarks(r).filter((m) => m.out && m.at > now - RENEWAL_MARK_KEEP_MS);
 	const out = marks.map((m) => toHex(m.who));
 	const all = r.renewals.map(({ renewal: x }) => ({ x, key: toHex(x.keys[0]!.id), out: saidBy([x], true) }));
-	const named = new Set(fitting(liveKeys(ringKeys(r), now), now, MAX_RENEWAL_KEYS).map((k) => toHex(k.id)));
+	const named = new Set(fitting(r, now, MAX_RENEWAL_KEYS).map((k) => toHex(k.id)));
 	return all.some(({ x, out: said }) => {
 		if (!x.keys.some((k) => equalBytes(k.id, newest))) return false;
 		const lacks = out.filter((who) => !said.has(who));
@@ -299,14 +319,32 @@ export function missesExclusion(r: KeyRing, now: number): boolean {
 	});
 }
 
-/** The keys that still open the handshake: until 90 days after a newer one has taken over. */
-function liveKeys(keys: RenewalKey[], now: number): RenewalKey[] {
+/** The keys this node has out of these and `last`, newest first. A key that it lacks replaces no other one here. */
+function heldKeys(r: KeyRing, named: RenewalKey[], last = r.last): RenewalKey[] {
+	const all = last && !named.some((k) => equalBytes(k.id, last.id)) ? [...named, last].sort(newerFirst) : named;
+	return all.filter((k) => ringKey(r, k.id) !== undefined);
+}
+
+/**
+ * Those of {@link heldKeys} that still open the handshake: until 90 days after a newer one has taken over.
+ * That one does so at `from`, but here not before this node has it: whoever renews with a clock that is
+ * slow, or names a key as if it were old, does not end the keys before it at once.
+ */
+function liveKeys(r: KeyRing, now: number, named = ringKeys(r), last = r.last): RenewalKey[] {
 	let taken = Number.POSITIVE_INFINITY;
-	return keys.filter((k) => {
+	return heldKeys(r, named, last).filter((k) => {
 		const live = now < taken + RENEWAL_GRACE_MS;
-		taken = Math.min(taken, k.from);
+		taken = Math.min(taken, Math.max(k.from, r.keys.get(toHex(k.id))?.since ?? 0));
 		return live;
 	});
+}
+
+/**
+ * The key in use: the newest one that a renewal names and that applies. If there is none, `last`; only
+ * without that one a key that is still to come.
+ */
+function keyInUse(live: RenewalKey[], now: number, last: RenewalKey | undefined): RenewalKey | undefined {
+	return live.find((k) => k.from <= now && k !== last) ?? last ?? live[0];
 }
 
 /**
@@ -317,17 +355,26 @@ export type KeysNow = { active: string; accept: string[]; next?: { key: string; 
 
 /** Which keys apply at `now` (Unix time in ms)? */
 export function ringAt(r: KeyRing, now: number): KeysNow {
-	const live = liveKeys(ringKeys(r), now)
-		.map((k) => ({ ...k, key: ringKey(r, k.id) }))
-		.filter((k): k is RenewalKey & { key: string } => k.key !== undefined);
-	if (live.length === 0) return { active: r.start, accept: [r.start] };
-	const i = live.findIndex((k) => k.from <= now);
-	const active = live[i < 0 ? 0 : i]!;
-	let next: (typeof live)[number] | undefined;
+	const live = liveKeys(r, now);
+	const active = keyInUse(live, now, r.last);
+	if (!active) return { active: r.start, accept: [r.start] };
+	let next: RenewalKey | undefined;
 	// of several to come the earliest is next, at the same time the newest
-	for (const k of live.slice(0, Math.max(i, 0))) if (!next || k.from < next.from) next = k;
-	return { active: active.key, accept: live.map((k) => k.key), ...(next ? { next: { key: next.key, from: next.from } } : {}) };
+	for (const k of live) if (k.from > now && !equalBytes(k.id, active.id) && (active === r.last || newerFirst(k, active) < 0) && (!next || k.from < next.from)) next = k;
+	const key = (k: RenewalKey) => ringKey(r, k.id)!;
+	return { active: key(active), accept: live.map(key), ...(next ? { next: { key: key(next), from: next.from } } : {}) };
 }
+
+/** Since when the key in use applies here, when the next one takes over, and how long an older one still opens the handshake (ms). */
+export function keyTimes(r: KeyRing, now: number): { since: number; next: number | null; old: number | null } {
+	const live = liveKeys(r, now);
+	const used = keyInUse(live, now, r.last);
+	if (!used) return { since: 0, next: null, old: null };
+	const since = Math.max(used.from, r.keys.get(toHex(used.id))?.since ?? 0);
+	return { since, next: ringAt(r, now).next?.from ?? null, old: live.some((k) => newerFirst(used, k) < 0) ? since + RENEWAL_GRACE_MS : null };
+}
+
+const usedKey = (r: KeyRing, now: number): RenewalKey | undefined => keyInUse(liveKeys(r, now), now, r.last);
 
 const marksOf = (ids: Uint8Array[]): string[] => ids.map((id) => toHex(renewalMark(id)));
 
@@ -388,11 +435,13 @@ function saysMore(said: Said, x: Renewal, live: Set<string>, since: number): boo
  * one may be excluded later. Of more than 16 the peer on whose word the most are here gives one up, of
  * these again the next one on the path, down to the signer; first those that only repeat others, then
  * the oldest. Otherwise a thief could push out what others have said, also with invented signers. The
- * exclusions of all that go, also of those in `gone`, stay in `left`, except those of `firm`.
+ * exclusions of all that go, also of those in `gone`, stay in `left`, except those of `firm`. `used` is
+ * the key that was in use before: it stays as `last` if no renewal gives the node another one, so it
+ * never goes back to a key that was replaced long ago and that nobody else accepts any more.
  */
-function settle(r: KeyRing, now: number, firm: Uint8Array[], gone: KnownRenewal[] = []): void {
+function settle(r: KeyRing, now: number, firm: Uint8Array[], gone: KnownRenewal[] = [], used = usedKey(r, now)): void {
 	const sorted = [...r.renewals].sort((a, b) => b.renewal.at - a.renewal.at || compareBytes(b.entry.note, a.entry.note));
-	const live = new Set(liveKeys(mergedKeys(sorted.map((x) => x.renewal)), now).map((k) => toHex(k.id)));
+	const live = new Set(liveKeys(r, now, r.renewals.length > 0 ? mergedKeys(sorted.map((x) => x.renewal)) : undefined, used).map((k) => toHex(k.id)));
 	const since = marksSince(sorted.map((x) => x.renewal));
 	const nothing = (): Said => ({ keys: new Map(), out: new Map(), back: new Map() });
 	const all = nothing();
@@ -418,7 +467,11 @@ function settle(r: KeyRing, now: number, firm: Uint8Array[], gone: KnownRenewal[
 	}
 	r.renewals = kept.map((k) => k.x);
 	const names = new Set(ringKeys(r).map((k) => toHex(k.id)));
-	for (const h of [...r.keys.keys()]) if (!live.has(h) || !names.has(h)) r.keys.delete(h);
+	const applies = liveKeys(r, now, undefined, used).some((k) => k.from <= now && names.has(toHex(k.id)));
+	if (applies || !used) delete r.last;
+	else r.last = used;
+	const last = r.last && toHex(r.last.id);
+	for (const h of [...r.keys.keys()]) if (h !== last && !(live.has(h) && names.has(h))) r.keys.delete(h);
 	const goes = [...gone, ...sorted.filter((x) => !r.renewals.includes(x))].sort((a, b) => a.renewal.at - b.renewal.at || compareBytes(a.entry.note, b.entry.note));
 	leave(r, goes.map(outOf), new Set(marksOf(firm)));
 }
@@ -481,9 +534,9 @@ function leave(r: KeyRing, more: LeftMarks[], except: Set<string>): void {
 }
 
 /**
- * Result of {@link takeRenewal}: `ok` (something new), `known`, or why not: `invalid` (form or
- * signature), `time` (from the future), `signer` (may not renew here), `network` (names no key this
- * node has), `key` (the new key itself is missing).
+ * Result of {@link takeRenewal}: `ok` (the ring says something else than before), `known`, or why not:
+ * `invalid` (form or signature), `time` (from the future), `signer` (may not renew here), `network`
+ * (names no key this node has), `key` (the new key itself is missing).
  */
 export type TakeResult = "ok" | "known" | "invalid" | "time" | "signer" | "network" | "key";
 
@@ -509,6 +562,7 @@ export function takeRenewal(r: KeyRing, e: RenewalEntry, keys: string[], now: nu
 	if (ringKey(r, newest) === undefined && !fresh.has(toHex(newest))) return "key";
 	const had = new Set(r.renewals.map((k) => toHex(k.entry.note)));
 	const before = exclusions(r);
+	const used = usedKey(r, now);
 	let gone: KnownRenewal[] = [];
 	if (!had.has(toHex(e.note))) {
 		const known = { renewal: x, entry: e, by };
@@ -518,11 +572,12 @@ export function takeRenewal(r: KeyRing, e: RenewalEntry, keys: string[], now: nu
 		gone = r.renewals.filter((y) => y !== known && !good.has(y));
 		r.renewals = r.renewals.filter((y) => !gone.includes(y));
 	}
-	for (const [id, key] of fresh) r.keys.set(id, key);
-	settle(r, now, firm, gone);
+	for (const [id, key] of fresh) r.keys.set(id, { key, since: now });
+	settle(r, now, firm, gone, used);
 	const learned = [...fresh.keys()].some((id) => r.keys.has(id));
 	const excludes = [...exclusions(r)].some(([who, at]) => at > (before.get(who) ?? 0));
-	return learned || excludes || r.renewals.some((k) => !had.has(toHex(k.entry.note))) ? "ok" : "known";
+	const has = new Set(r.renewals.map((k) => toHex(k.entry.note)));
+	return learned || excludes || has.size !== had.size || [...has].some((n) => !had.has(n)) ? "ok" : "known";
 }
 
 /**
@@ -540,7 +595,7 @@ export function mergeKeyRing(ring: KeyRing, from: KeyRing, now: number, firm: Ui
 	};
 	const [old, next] = [copy(ring), copy(from)];
 	const stay = new Set(marksOf(firm));
-	const keys = [old.start, ...old.keys.values()];
+	const keys = [old.start, ...[...old.keys.values()].map((k) => k.key)];
 	const rest = [...old.left];
 	for (const x of [...old.renewals].reverse()) {
 		const counts = restsOn(x).every((who) => stay.has(who) || !isMarkedOut(next, fromHex(who)));
@@ -548,6 +603,13 @@ export function mergeKeyRing(ring: KeyRing, from: KeyRing, now: number, firm: Ui
 		if (took !== "ok" && took !== "known") rest.push(outOf(x));
 	}
 	leave(next, rest, new Set([...stay, ...from.renewals.flatMap(restsOn)]));
+	// what this node has had and used it knows better than the file
+	const used = usedKey(old, now);
+	const h = used && toHex(used.id);
+	if (h && !next.keys.has(h) && old.keys.has(h)) next.keys.set(h, old.keys.get(h)!);
+	for (const [id, k] of old.keys) if (next.keys.has(id)) next.keys.set(id, k);
+	settle(next, now, firm, [], used);
+	delete ring.last; // `next` may have none
 	Object.assign(ring, next);
 	return !equalBytes(encodeKeyRing(old), encodeKeyRing(next));
 }
@@ -556,9 +618,10 @@ export function mergeKeyRing(ring: KeyRing, from: KeyRing, now: number, firm: Ui
 export type RenewalChange = { fast?: boolean; out?: Uint8Array[]; back?: Uint8Array[]; firm?: Uint8Array[] };
 
 /** The keys that fit into a renewal, newest first. The one in use is always among them: whoever only gets this renewal would switch at once otherwise. */
-function fitting(keys: RenewalKey[], now: number, max: number): RenewalKey[] {
-	const used = keys.findIndex((k) => k.from <= now);
-	return used < max ? keys.slice(0, max) : [...keys.slice(0, max - 1), keys[used]!];
+function fitting(r: KeyRing, now: number, max: number): RenewalKey[] {
+	const keys = liveKeys(r, now);
+	const used = keyInUse(keys, now, r.last);
+	return !used || keys.indexOf(used) < max ? keys.slice(0, max) : [...keys.slice(0, max - 1), used];
 }
 
 /**
@@ -570,8 +633,24 @@ export function roomForRenewal(r: KeyRing, now: number): boolean {
 }
 
 /** Time of the next renewal: now, but later than everything the ring already names. */
-function nextAt(r: KeyRing, now: number): number {
-	return Math.max(now, ...r.renewals.map((x) => x.renewal.at + 1), ...r.left.flatMap((l) => l.marks.map((m) => m.at + 1)));
+export function nextAt(r: KeyRing, now: number): number {
+	return Math.max(now, ...r.renewals.map((x) => x.renewal.at + 1), ...r.left.flatMap((l) => l.marks.map((m) => m.at + 1)), ...(r.last ? [r.last.seq + 1] : []));
+}
+
+/** The time of the last renewal, if it is from the future: no other one is possible until then. */
+export function fromFuture(r: KeyRing, now: number): number | undefined {
+	const at = nextAt(r, now);
+	return at > now + MAX_RENEWAL_FUTURE_MS ? at - 1 : undefined;
+}
+
+/**
+ * The time for a new renewal. If the ring names one more than 5 minutes ahead, nobody would take a later
+ * one now, this node neither: its clock is slow, or somebody has renewed with one that was fast.
+ */
+function newAt(r: KeyRing, now: number): number {
+	const at = nextAt(r, now);
+	if (fromFuture(r, now) !== undefined) throw alligatorError("renewal", "the last renewal is from the future: a clock is wrong");
+	return at;
 }
 
 /**
@@ -629,17 +708,17 @@ function ownMarks(r: KeyRing, signer: RenewalSigner, at: number, c: RenewalChang
  * {@link takeRenewal}. `key` only for test vectors.
  */
 export function makeRenewal(r: KeyRing, signer: RenewalSigner, now: number, c: RenewalChange = {}, key = newAppKey()): { entry: RenewalEntry; key: string } {
-	const at = nextAt(r, now);
+	const at = newAt(r, now);
 	const marks = ownMarks(r, signer, at, c);
 	if (marks.length > MAX_RENEWAL_MARKS) throw alligatorError("renewal", `at most ${MAX_RENEWAL_MARKS} exclusions and readmissions at once`);
-	const keys = [{ id: appKeyId(key), seq: at, from: at + (c.fast ? RENEWAL_FAST_MS : RENEWAL_SPREAD_MS) }, ...fitting(liveKeys(ringKeys(r), now), now, MAX_RENEWAL_KEYS - 1)];
+	const keys = [{ id: appKeyId(key), seq: at, from: at + (c.fast ? RENEWAL_FAST_MS : RENEWAL_SPREAD_MS) }, ...fitting(r, now, MAX_RENEWAL_KEYS - 1)];
 	return { entry: signRenewal(signer, { at, keys, marks: passedOn(r, now, signerId(signer), marks, c.firm) }), key };
 }
 
 /** Signs what the ring already says once more, without a new key: when the token of the last signer runs out. */
 export function resignRenewal(r: KeyRing, signer: RenewalSigner, now: number): RenewalEntry {
-	const at = nextAt(r, now);
-	return signRenewal(signer, { at, keys: fitting(liveKeys(ringKeys(r), now), now, MAX_RENEWAL_KEYS), marks: passedOn(r, now, signerId(signer), ownMarks(r, signer, at)) });
+	const at = newAt(r, now);
+	return signRenewal(signer, { at, keys: fitting(r, now, MAX_RENEWAL_KEYS), marks: passedOn(r, now, signerId(signer), ownMarks(r, signer, at)) });
 }
 
 /**
@@ -652,17 +731,18 @@ export function sayAll(r: KeyRing, by: Renewal[], now: number, signer?: RenewalS
 	const said = saidBy(r.renewals.map((x) => x.renewal), true);
 	const marks = signer ? passedOn(r, now, signerId(signer)) : ringMarks(r).filter((m) => m.out).map((m) => ({ ...m, at: said.get(toHex(m.who)) ?? 0 }));
 	return (
-		fitting(liveKeys(ringKeys(r), now), now, MAX_RENEWAL_KEYS).every((k) => keys.some((x) => equalBytes(x.id, k.id) && higherKey(x, k) === 0)) &&
+		fitting(r, now, MAX_RENEWAL_KEYS).every((k) => keys.some((x) => equalBytes(x.id, k.id) && higherKey(x, k) === 0)) &&
 		marks.every((m) => ((m.out ? out : back).get(toHex(m.who)) ?? 0) >= m.at)
 	);
 }
 
 // ---- File ----
 
-/** `[1, start: key-id, [* [renewal-entry, renewal-path]], [* appKey], [* [by, [* [who, at, own]]]]]` (appendix C). */
+/** `[2, start: key-id, [* [renewal-entry, renewal-path]], [* [appKey, since]], [* [by, [* [who, at, own]]]], last: [key-id, seq, from] / null]` (appendix C). */
 export function encodeKeyRing(r: KeyRing): Uint8Array {
-	const keys = ringKeys(r).flatMap((k) => ringKey(r, k.id) ?? []);
-	return encodeValue([1, appKeyId(r.start), r.renewals.map((x) => [renewalEntryValue(x.entry), x.by]), keys, r.left.map((l) => [l.by, l.marks.map((m) => [m.who, m.at, m.own])])]);
+	const keys = heldKeys(r, ringKeys(r)).map((k) => [ringKey(r, k.id)!, r.keys.get(toHex(k.id))?.since ?? 0]);
+	const left = r.left.map((l) => [l.by, l.marks.map((m) => [m.who, m.at, m.own])]);
+	return encodeValue([2, appKeyId(r.start), r.renewals.map((x) => [renewalEntryValue(x.entry), x.by]), keys, left, r.last ? [r.last.id, r.last.seq, r.last.from] : null]);
 }
 
 function leftFromValue(v: Value | undefined): LeftMarks[] | undefined {
@@ -696,7 +776,7 @@ export function decodeKeyRing(b: Uint8Array, start: string): KeyRing {
 	} catch {
 		throw bad();
 	}
-	if (!Array.isArray(v) || v.length !== 5 || v[0] !== 1 || !(v[1] instanceof Uint8Array) || !Array.isArray(v[2]) || !Array.isArray(v[3])) throw bad();
+	if (!Array.isArray(v) || v.length !== 6 || v[0] !== 2 || !(v[1] instanceof Uint8Array) || !Array.isArray(v[2]) || !Array.isArray(v[3])) throw bad();
 	const r = createKeyRing(start);
 	for (const x of v[2]) {
 		const [raw, path] = Array.isArray(x) && x.length === 2 ? x : [];
@@ -707,17 +787,23 @@ export function decodeKeyRing(b: Uint8Array, start: string): KeyRing {
 		r.renewals.push({ renewal, entry, by });
 	}
 	for (const k of v[3]) {
-		if (typeof k !== "string") throw bad();
-		r.keys.set(toHex(appKeyId(k)), k);
+		const [key, since] = Array.isArray(k) && k.length === 2 ? k : [];
+		if (typeof key !== "string" || !isUint(since)) throw bad();
+		r.keys.set(toHex(appKeyId(key)), { key, since });
 	}
 	const left = leftFromValue(v[4]);
 	if (!left) throw bad();
 	r.left = left;
-	const id = appKeyId(start);
+	if (v[5] !== null) {
+		const [id, seq, from] = Array.isArray(v[5]) && v[5].length === 3 ? v[5] : [];
+		if (!(id instanceof Uint8Array) || !isUint(seq) || !isUint(from) || !r.keys.has(toHex(id))) throw bad();
+		r.last = { id, seq, from };
+	}
 	if (r.renewals.length === 0) return createKeyRing(start);
-	const names = ringKeys(r);
-	if (!equalBytes(v[1], id) && !names.some((k) => equalBytes(k.id, id))) return createKeyRing(start);
-	if (ringKey(r, names[0]!.id) === undefined) throw bad();
+	const id = appKeyId(start);
+	const keys = ringKeys(r);
+	if (!equalBytes(v[1], id) && ![...keys, ...(r.last ? [r.last] : [])].some((k) => equalBytes(k.id, id))) return createKeyRing(start);
+	if (heldKeys(r, keys).length === 0) throw bad();
 	return r;
 }
 
@@ -741,8 +827,13 @@ export const saveKeyRing = (file: string, r: KeyRing): void => writePrivate(file
 
 /** Writes a file as {@link saveKeyRing} does. */
 export function writePrivate(file: string, b: Uint8Array): void {
-	// one left over from before could be readable for others, also while it is written again
-	rmSync(`${file}.tmp`, { force: true });
-	writeFileSync(`${file}.tmp`, b, { mode: 0o600, flush: true });
-	renameSync(`${file}.tmp`, file);
+	// a name of its own: the node, the command and the app may write at the same time
+	const tmp = `${file}.${toHex(randomBytes(4))}.tmp`;
+	try {
+		writeFileSync(tmp, b, { mode: 0o600, flush: true, flag: "wx" });
+		renameSync(tmp, file);
+	} catch (e) {
+		rmSync(tmp, { force: true });
+		throw e;
+	}
 }

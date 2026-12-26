@@ -160,7 +160,7 @@ func takeInto(ring *KeyRing, v any, nowMs uint64, trusted func(x Renewal, e Rene
 	}
 	keys := make([]string, len(list))
 	for i, k := range list {
-		if keys[i], ok = k.(string); !ok {
+		if keys[i], ok = k.(string); !ok || keys[i] == "" || len(keys[i]) > maxAppKey {
 			return "invalid"
 		}
 	}
@@ -414,10 +414,17 @@ func startSync(s *KeyShare, c *RPCConn) {
 	}
 }
 
-// MeetKeys: a new connection this node has dialed: it asks if one of the two sides has renewals. In a
+// MeetKeys: a new connection: whoever dialed it asks if one of the two sides has renewals. The other one
+// asks only if the first renewal has come since its HELLO: the one who dialed does not know of it. In a
 // network that has never renewed its key, nothing is sent.
 func MeetKeys(s *KeyShare, c *RPCConn) {
-	if saysFeature(c, FeatureRenewed) || len(shareRing(s).Renewals) > 0 {
+	asks := len(shareRing(s).Renewals) > 0
+	if c.SC.Initiator {
+		asks = asks || saysFeature(c, FeatureRenewed)
+	} else {
+		asks = asks && c.SC.named&FeatureRenewed == 0
+	}
+	if asks {
 		startSync(s, c)
 	}
 }

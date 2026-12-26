@@ -12,6 +12,7 @@ import { toHex } from "./bytes.ts";
 import { createIdentity } from "./identity.ts";
 import { DEFAULT_LIMITS, serveNode } from "./limits.ts";
 import { createRoot, issueToken } from "./roots.ts";
+import { sendFrame } from "./rpc-calls.ts";
 import { closeRpc, CODE, createService, invokeName, isCallError, notifyName, presentTokens, serveRpc, type RpcConn, type RpcConfig } from "./rpc.ts";
 import { connectHello } from "./transport.ts";
 
@@ -166,7 +167,8 @@ test("open mode, own connections and the local transport", async (t) => {
 	const log = createAuditLog({ access: true });
 	const own = createAuditLog({ access: true });
 	const port = await start(t, { access: await access("open"), audit: log });
-	await dial(t, port, [], { access: await access("open"), audit: own });
+	// it counts at the other side from its first message on
+	sendFrame(await dial(t, port, [], { access: await access("open"), audit: own }), { type: "pad", bytes: new Uint8Array(0) });
 	// without access checks, as over the local transport (11.1)
 	const local = createAuditLog({ access: true });
 	const c = await dial(t, await start(t, { audit: local }), []);

@@ -5,23 +5,23 @@ package alligator
 
 import (
 	"bytes"
+	"crypto/rand"
 	"encoding/hex"
 	"errors"
 	"os"
 )
 
-// EncodeKeyRing is [1, start: key-id, [* [renewal-entry, renewal-path]], [* appKey], [* [by, [* [who, at,
-// own]]]]] (appendix C).
+// EncodeKeyRing is [2, start: key-id, [* [renewal-entry, renewal-path]], [* [appKey, since]], [* [by, [*
+// [who, at, own]]]], last: [key-id, seq, from] / null] (appendix C).
 func EncodeKeyRing(r *KeyRing) ([]byte, error) {
 	entries := make([]any, len(r.Renewals))
 	for i, x := range r.Renewals {
 		entries[i] = []any{RenewalEntryValue(x.Entry), renewalPathValue(x.By)}
 	}
 	keys := []any{}
-	for _, k := range RingKeys(r) {
-		if key, ok := RingKey(r, k.ID); ok {
-			keys = append(keys, key)
-		}
+	for _, k := range heldKeys(r, RingKeys(r), r.Last) {
+		key, _ := RingKey(r, k.ID)
+		keys = append(keys, []any{key, heldSince(r, k.ID)})
 	}
 	left := make([]any, len(r.Left))
 	for i, l := range r.Left {
@@ -31,7 +31,11 @@ func EncodeKeyRing(r *KeyRing) ([]byte, error) {
 		}
 		left[i] = []any{l.By, marks}
 	}
-	return EncodeValue([]any{uint64(1), AppKeyID(r.Start), entries, keys, left})
+	var last any
+	if r.Last != nil {
+		last = []any{r.Last.ID, r.Last.Seq, r.Last.From}
+	}
+	return EncodeValue([]any{uint64(2), AppKeyID(r.Start), entries, keys, left, last})
 }
 
 // leftFromValue reads [* [by, [* [who, at, own]]]], each with at most 1000 marks; false if it does not fit.
@@ -76,7 +80,7 @@ func leftFromValue(v any) ([]LeftMarks, bool) {
 func DecodeKeyRing(b []byte, start string) (*KeyRing, error) {
 	v, err := DecodeValue(b)
 	a, ok := v.([]any)
-	if err != nil || !ok || len(a) != 5 || a[0] != uint64(1) {
+	if err != nil || !ok || len(a) != 6 || a[0] != uint64(2) {
 		return nil, ErrRenewalsFile
 	}
 	was, ok1 := a[1].([]byte)
@@ -105,23 +109,47 @@ func DecodeKeyRing(b []byte, start string) (*KeyRing, error) {
 		r.Renewals = append(r.Renewals, KnownRenewal{Renewal: renewal, Entry: e, By: by})
 	}
 	for _, x := range keys {
-		key, ok := x.(string)
-		if !ok {
+		a, _ := x.([]any)
+		if len(a) != 2 {
 			return nil, ErrRenewalsFile
 		}
-		r.Keys[hex.EncodeToString(AppKeyID(key))] = key
+		key, ok1 := a[0].(string)
+		since, ok2 := renewalUint(a[1])
+		if !ok1 || !ok2 {
+			return nil, ErrRenewalsFile
+		}
+		r.Keys[hex.EncodeToString(AppKeyID(key))] = HeldKey{Key: key, Since: since}
+	}
+	if a[5] != nil {
+		last, ok := parseRenewalLast(a[5])
+		if _, held := r.Keys[hex.EncodeToString(last.ID)]; !ok || !held {
+			return nil, ErrRenewalsFile
+		}
+		r.Last = &last
 	}
 	if len(r.Renewals) == 0 {
 		return CreateKeyRing(start), nil
 	}
 	id, names := AppKeyID(start), RingKeys(r)
-	if !bytes.Equal(was, id) && !namesKey(names, id) {
+	if !bytes.Equal(was, id) && !namesKey(names, id) && (r.Last == nil || !bytes.Equal(r.Last.ID, id)) {
 		return CreateKeyRing(start), nil
 	}
-	if _, ok := RingKey(r, names[0].ID); !ok {
+	if len(heldKeys(r, names, r.Last)) == 0 {
 		return nil, ErrRenewalsFile
 	}
 	return r, nil
+}
+
+// parseRenewalLast reads [key-id, seq, from]; unlike in a renewal the two times may be any.
+func parseRenewalLast(v any) (RenewalKey, bool) {
+	a, _ := v.([]any)
+	if len(a) != 3 {
+		return RenewalKey{}, false
+	}
+	id, ok1 := id16(a[0])
+	seq, ok2 := renewalUint(a[1])
+	from, ok3 := renewalUint(a[2])
+	return RenewalKey{ID: id, Seq: seq, From: from}, ok1 && ok2 && ok3
 }
 
 // LoadKeyRing reads renewals.key; a missing file is a ring without renewals, a broken one an error.
@@ -149,20 +177,22 @@ func SaveKeyRing(file string, r *KeyRing) error {
 
 // WritePrivate writes a file as SaveKeyRing does.
 func WritePrivate(file string, b []byte) error {
-	tmp := file + ".tmp"
-	// one left over from before could be readable for others, also while it is written again
-	if err := os.Remove(tmp); err != nil && !errors.Is(err, os.ErrNotExist) {
-		return err
-	}
-	f, err := os.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o600)
+	// a name of its own: the node, the command and the app may write at the same time
+	name := make([]byte, 4)
+	rand.Read(name)
+	tmp := file + "." + hex.EncodeToString(name) + ".tmp"
+	f, err := os.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
 	if err != nil {
 		return err
 	}
 	if _, err = f.Write(b); err == nil {
 		err = f.Sync()
 	}
-	if err := errors.Join(err, f.Close()); err != nil {
-		return err
+	if err = errors.Join(err, f.Close()); err == nil {
+		err = os.Rename(tmp, file)
 	}
-	return os.Rename(tmp, file)
+	if err != nil {
+		_ = os.Remove(tmp) // the first error says more
+	}
+	return err
 }

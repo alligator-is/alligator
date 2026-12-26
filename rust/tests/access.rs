@@ -469,8 +469,8 @@ async fn stream_of_a_deferred_call_is_kept() {
 
     // not admitted yet: a cancelled call is answered at once and never runs
     let d = dial(&addr, &svc, vec![], vec![]).await;
-    let node = conns.recv().await.unwrap();
     let gone = send(&d, "xyz").await;
+    let node = conns.recv().await.unwrap();
     tokio::time::sleep(Duration::from_millis(100)).await;
     assert!(buffered_bytes(&node) > 0, "counts in the byte budget");
     stream_cancel(&gone);
@@ -534,8 +534,9 @@ async fn own_connection_stays_open_and_answers_403() {
             ..RpcConfig::default()
         },
     );
+    // the other side has the connection from the first message on
+    assert!(describe(&own).await.is_ok());
     let back = rx.recv().await.unwrap();
-    assert!(describe(&own).await.is_ok()); // lifts the responder's send block (B7)
     let early = tokio::spawn({
         let back = back.clone();
         async move { code(invoke_name(&back, "echo", vec![Value::Text("x".into())]).await) }

@@ -331,6 +331,9 @@ func TestKeyShareNonsense(t *testing.T) {
 	refused("changed", CodeBadRequest, ids, shareItem(changed, "two"))
 	refused("no renewal", CodeBadRequest, ids, []any{"nothing"})
 	refused("more than the callee has asked for", CodeBadRequest, ids, shareItem(e), shareItem(e))
+	refused("a key longer than node.json allows", CodeBadRequest, ids, shareItem(e, strings.Repeat("x", 257)))
+	refused("an empty key", CodeBadRequest, ids, shareItem(e, ""))
+	ignored("the longest key, but a wrong one", ids, shareItem(e, strings.Repeat("x", 256)))
 	ignored("without its key", ids, shareItem(e))
 	ignored("with a wrong key", ids, shareItem(e, "three"))
 	foreign, _ := mustMakeRenewal(t, CreateKeyRing("their key"), root, nowMs(), RenewalChange{}, "theirs")
@@ -707,12 +710,15 @@ func TestKeyShareNeverRenewed(t *testing.T) {
 	trust := shareTrust(t, shareDir(t, 1, nil))
 	n := trust.Setup
 	// does MeetKeys ask a peer with these bits?
-	met := func(features uint64) bool {
+	met := func(features uint64, named ...uint64) bool {
 		t.Helper()
 		s := NewKeyShare(context.Background(), KeyShareOptions{Trust: trust, Conns: func() []*RPCConn { return nil }, Changed: func() {}})
 		defer StopKeyShare(s)
 		// a connection on which nothing ever comes: the comparison waits for the tokens of the HELLO
-		c := &RPCConn{Peer: storesPeer(2), SC: &SecureConn{RemoteHello: Hello{Features: features}}}
+		c := &RPCConn{Peer: storesPeer(2), SC: &SecureConn{Initiator: len(named) == 0, RemoteHello: Hello{Features: features}}}
+		if len(named) > 0 {
+			c.SC.named = named[0]
+		}
 		MeetKeys(s, c)
 		over := make(chan struct{})
 		go func() {
@@ -737,16 +743,61 @@ func TestKeyShareNeverRenewed(t *testing.T) {
 	}
 	wantEqual(t, "bits", RenewalFeatures(n), FeatureKeySync)
 	wantEqual(t, "asked", []bool{met(0), met(FeatureKeySync), met(FeatureKeySync | FeatureRenewed)}, []bool{false, false, true})
+	// whoever was dialed leaves the asking to the other side
+	wantEqual(t, "dialed", []bool{met(FeatureKeySync, FeatureKeySync), met(FeatureKeySync|FeatureRenewed, FeatureKeySync)}, []bool{false, false})
 	renewed := shareRenewed(t, CreateKeyRing("one"), "two", RenewalSigner{Root: shareRoot(t, 90)}, RenewalChange{}, nowMs())
 	ChangeRing(n.Keys, func(r *KeyRing) { *r = *renewed })
 	wantEqual(t, "bits", RenewalFeatures(n), FeatureKeySync|FeatureRenewed)
 	wantEqual(t, "asked", []bool{met(0), met(FeatureKeySync)}, []bool{false, true})
+	// unless its first renewal has come since its HELLO: the other side does not know that there is one
+	wantEqual(t, "dialed", []bool{met(FeatureKeySync, FeatureKeySync|FeatureRenewed), met(FeatureKeySync, FeatureKeySync)}, []bool{false, true})
+}
+
+// The first renewal comes between the HELLO and the first message: whoever was dialed asks (HS5).
+func TestKeyShareFirstRenewalAfterHello(t *testing.T) {
+	server := shareStart(t, shareDir(t, 1, nil), nil)
+	var asked atomic.Int32
+	svc, err := NewService([]ServiceMethod{{Name: KeySync, ID: KeySyncID, Kind: KindDuplex, Stream: func(context.Context, Request, iter.Seq2[any, error], func(any) error) (any, error) {
+		asked.Add(1)
+		return nil, nil
+	}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg := HandshakeConfig{Profile: ProfileClassic, AppKey: "one", Seed: seedOf(2), Remote: server.PeerID}
+	open := func() *SecureConn {
+		t.Helper()
+		sc, err := DialHello(context.Background(), "tcp", server.Addresses[0], cfg, Hello{Features: FeatureKeySync, ManifestHash: svc.ManifestHash})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return sc
+	}
+	speak := func(sc *SecureConn) {
+		c := ServeRPC(sc, svc, RPCConfig{})
+		t.Cleanup(func() { CloseRPC(c) })
+		send(c, Frame{Type: FramePad})
+	}
+	before := open()
+	watchReplace(t, server, shareRenewed(t, CreateKeyRing("one"), "two", RenewalSigner{Root: shareRoot(t, 90)}, RenewalChange{}, nowMs()))
+	after := open()
+	for after.RemoteHello.Features&FeatureRenewed == 0 {
+		after.Conn.Close()
+		time.Sleep(150 * time.Millisecond) // at most 10 handshakes per second
+		after = open()
+	}
+	speak(before)
+	dhtUntil(t, "asked", func() bool { return asked.Load() == 1 })
+	// who knows from the HELLO that there is something asks by itself
+	speak(after)
+	shareQuiet()
+	wantEqual(t, "asked", asked.Load(), int32(1))
 }
 
 // The node closes while comparisons run: nothing is left, and closing twice is fine.
 func TestKeyShareStops(t *testing.T) {
 	trust := shareTrust(t, shareDir(t, 1, nil))
-	c := &RPCConn{Peer: storesPeer(2), SC: &SecureConn{RemoteHello: Hello{Features: FeatureKeySync | FeatureRenewed}}}
+	c := &RPCConn{Peer: storesPeer(2), SC: &SecureConn{Initiator: true, RemoteHello: Hello{Features: FeatureKeySync | FeatureRenewed}}}
 	s := NewKeyShare(context.Background(), KeyShareOptions{Trust: trust, Conns: func() []*RPCConn { return []*RPCConn{c} }, Changed: func() {}})
 	MeetKeys(s, c)
 	dhtUntil(t, "it runs", func() bool {

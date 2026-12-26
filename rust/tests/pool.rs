@@ -163,7 +163,9 @@ async fn simultaneous_dial_keeps_same_connection() {
     assert_eq!(a.dials.load(Ordering::SeqCst), 1);
     assert_eq!(b.dials.load(Ordering::SeqCst), 1);
     wait_for("one connection each", || {
-        pool_conns(&a.pool, &b.id).len() == 1 && pool_conns(&b.pool, &a.id).len() == 1
+        pool_conns(&a.pool, &b.id).len() == 1
+            && pool_conns(&b.pool, &a.id).len() == 1
+            && !pool_peek(&b.pool, &a.id).unwrap().initiator
     })
     .await;
     let keep_a = pool_conns(&a.pool, &b.id).remove(0);
@@ -277,23 +279,17 @@ async fn raw_dial(from: &Node, to: &Node, features: u64) -> RpcConn {
 async fn acceptor_waits_which_one_the_initiator_keeps() {
     let (a, b) = two_nodes().await;
     let first = raw_dial(&a, &b, 0).await;
-    wait_for("b sees the first", || pool_conns(&b.pool, &a.id).len() == 1).await;
-    let in_first = pool_conns(&b.pool, &a.id).remove(0);
     let second = raw_dial(&a, &b, 0).await;
-    wait_for("b sees both", || pool_conns(&b.pool, &a.id).len() == 2).await;
     tokio::time::sleep(Duration::from_millis(120)).await; // longer than drain_grace
-    assert!(
-        pool_conns(&b.pool, &a.id).iter().all(|c| !rpc_draining(c)),
-        "b drops none by itself"
-    );
+    assert!(pool_conns(&b.pool, &a.id).is_empty(), "neither counts yet");
     // a keeps the older one and closes the other without a word
     pool_add(&a.pool, first.clone());
     close_rpc(&second);
-    wait_for("one left", || pool_conns(&b.pool, &a.id).len() == 1).await;
+    wait_for("b sees it", || pool_conns(&b.pool, &a.id).len() == 1).await;
     // b may send too, without a call of a
     let c = pool_get(&b.pool, &a.id).await.unwrap();
     assert_eq!(text(call(&c, "who", vec![]).await.unwrap()), a.name);
-    assert!(Arc::ptr_eq(&c, &in_first));
+    assert_eq!(pool_conns(&b.pool, &a.id).len(), 1);
     assert!(!rpc_draining(&first) && !rpc_closed(&first));
     assert_eq!(b.dials.load(Ordering::SeqCst), 0);
     pool_close(&a.pool);
@@ -308,9 +304,12 @@ async fn new_one_counts_with_its_first_message() {
     wait_for("b counts it", || pool_peek(&b.pool, &a.id).is_some()).await;
     let in_old = pool_peek(&b.pool, &a.id).unwrap();
     let fresh = raw_dial(&a, &b, 0).await;
-    wait_for("b sees both", || pool_conns(&b.pool, &a.id).len() == 2).await;
     tokio::time::sleep(Duration::from_millis(120)).await;
-    assert!(Arc::ptr_eq(&pool_peek(&b.pool, &a.id).unwrap(), &in_old));
+    let conns = pool_conns(&b.pool, &a.id);
+    assert!(
+        conns.len() == 1 && Arc::ptr_eq(&conns[0], &in_old),
+        "still the old one"
+    );
     assert!(!rpc_draining(&old) && !rpc_closed(&old));
     pool_add(&a.pool, fresh);
     wait_for("the old one is gone", || rpc_closed(&old)).await;

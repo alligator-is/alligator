@@ -10,6 +10,7 @@ use tokio::sync::{Notify, watch};
 use tokio::task::JoinHandle;
 
 use crate::connmgr::{Manager, manager_add, manager_relay};
+use crate::key_share::{KeyShare, meet_keys};
 use crate::netchange::NetHook;
 use crate::node_keys::{SWITCH_AHEAD_MS, announce_keys};
 use crate::pkarr_relay::{create_pkarr, publish_pkarr};
@@ -160,13 +161,16 @@ pub(crate) fn start_relays(
     svc: Arc<crate::rpc::Service>,
     mut cfg: crate::limits::NodeConfig,
     mgr: &Arc<Manager>,
+    share: &Arc<KeyShare>,
 ) -> (Vec<JoinHandle<()>>, NetHook) {
     let (admin, m, keys) = (r.admin.clone(), mgr.clone(), r.setup.keys.clone());
+    let share = share.clone();
     cfg.on_conn = Some(Arc::new(move |conn: RpcConn| {
         crate::rpc::mark_relayed(&conn);
         crate::admin::track_conn_as(&admin, &conn, "in", Some("relay"));
         crate::run_keys::close_excluded(&keys, &conn);
         manager_add(&m, &conn);
+        meet_keys(&share, &conn);
     }));
     let relayed = crate::limits::start_node(svc, cfg);
     let (tx, _) = watch::channel(0u64);

@@ -4,10 +4,12 @@
 //! `holdsValidToken` in `js/src/authorizer.ts` and as `go/token_grant.go`.
 
 use super::{
-    Authorizer, CallFacts, Outcome, Question, StoredToken, TokenBundle, counted, evaluate,
-    holder_code, run, verify_token,
+    Authorizer, BUSY_CHECKS, BUSY_SHARE, BUSY_WINDOW, BusyChecks, CallFacts, Outcome, Question,
+    StoredToken, TokenBundle, counted, counted_too, evaluate, holder_code, is_full, is_spent, run,
+    verify_token,
 };
 use crate::cbor::Value;
+use std::time::Instant;
 
 /// A right of a peer to call one method, from the tokens it has presented on its connection.
 pub struct TokenGrant {
@@ -106,7 +108,9 @@ pub struct CallOf {
 
 /// Has the peer presented a token that is valid at this moment, whatever it is for (2.6)? Without
 /// the caches: a decision may be a minute old. A token only for certain methods counts if one of
-/// `calls` is among them.
+/// `calls` is among them. These may be many: together the tokens may take as long as calls that follow
+/// each other, each its part of it, so that a slow one does not hide a good one behind it (9.2, PLANUNG
+/// NS13).
 pub fn holds_valid_token(az: &Authorizer, peer: &[u8], now: i64, calls: &[CallOf]) -> bool {
     let code = holder_code(az, peer, now);
     let tokens = az.peers.get(peer).map(Vec::as_slice).unwrap_or(&[]);
@@ -120,9 +124,19 @@ pub fn holds_valid_token(az: &Authorizer, peer: &[u8], now: i64, calls: &[CallOf
         };
         evaluate(az, t, &call, q) == Outcome::Allow
     };
-    counted(az, peer, |q| {
-        tokens.iter().any(|t| {
-            run(az, t, &code, 0, q) == Outcome::Allow || calls.iter().any(|c| allows(t, c, q))
-        })
+    let (full, len) = (is_full(az, peer), tokens.len().max(1) as u32);
+    // at least two: a single one may have ended because the computer was busy
+    let (n, took) = ((BUSY_CHECKS / len).max(2), BUSY_WINDOW / BUSY_SHARE);
+    tokens.iter().any(|t| {
+        let mut own = BusyChecks {
+            from: Instant::now(),
+            n: BUSY_CHECKS - n,
+            took: took - took / len,
+        };
+        let mut holds = |f: &dyn Fn(&mut Question) -> bool| {
+            !is_spent(&own) && counted_too(az, peer, full, Some(&mut own), |q| f(q))
+        };
+        holds(&|q| run(az, t, &code, 0, q) == Outcome::Allow)
+            || calls.iter().any(|c| holds(&|q| allows(t, c, q)))
     })
 }

@@ -86,6 +86,10 @@ type SecureConn struct {
 	readMu  sync.Mutex
 	// live: the responder has received a valid transport message from the initiator (B7).
 	live atomic.Bool
+	// first: that message, already read by awaitPeer; Recv gives it out next (under readMu).
+	first *[]byte
+	// named: at the accepting side the features it has named in its own HELLO.
+	named uint64
 }
 
 // ComesWithOldKey: does the other side still use an appKey that has been replaced (2.6)?
@@ -277,6 +281,11 @@ func Send(c *SecureConn, plaintext []byte) error {
 func Recv(c *SecureConn) ([]byte, error) {
 	c.readMu.Lock()
 	defer c.readMu.Unlock()
+	if c.first != nil {
+		first := *c.first
+		c.first = nil
+		return first, nil
+	}
 	ct, err := ReadFrame(c.Conn)
 	if err != nil {
 		if errors.Is(err, ErrFrameLength) {
@@ -292,6 +301,24 @@ func Recv(c *SecureConn) ([]byte, error) {
 	}
 	c.live.Store(true)
 	return pt, nil
+}
+
+// awaitPeer waits at the accepting side until the peer has proven with a first valid message that it is
+// there, and keeps this message for Recv. Before that the handshake may be the replay of an old message 1,
+// and the connection must not count for anything (SPEC 4, 5.2). Not there by deadline: the connection is
+// closed.
+func awaitPeer(c *SecureConn, deadline time.Time) error {
+	c.Conn.SetDeadline(deadline)
+	first, err := Recv(c)
+	if err != nil {
+		c.Conn.Close()
+		return err
+	}
+	c.Conn.SetDeadline(time.Time{})
+	c.readMu.Lock()
+	defer c.readMu.Unlock()
+	c.first = &first
+	return nil
 }
 
 // DialHello establishes a connection as initiator and exchanges HELLOs. local.PeerID
@@ -456,6 +483,7 @@ func AcceptHelloFor(conn net.Conn, cfg AcceptConfig, local Hello, check func(Hel
 	var remote Hello
 	var pq *pqResponse
 	level := 0
+	named := uint64(0)
 	hc := cfg.Handshake
 	sc, err := Accept(conn, cfg, func(helloI, rs []byte) ([]byte, error) {
 		h, err := DecodeHello(helloI, true, hc.Profile)
@@ -484,6 +512,7 @@ func AcceptHelloFor(conn net.Conn, cfg AcceptConfig, local Hello, check func(Hel
 		r := local
 		r.PeerID = ""
 		r.Features = WithMetadataLevel(local.Features, level)
+		named = r.Features
 		if refsFor != nil {
 			// the own token-refs for this peer, known only after HELLO_I (PLANUNG EL26)
 			r.TokenRefs = refsFor(h.PeerID)
@@ -516,5 +545,6 @@ func AcceptHelloFor(conn net.Conn, cfg AcceptConfig, local Hello, check func(Hel
 	sc.RemoteHello = remote
 	sc.RemotePeerID = remote.PeerID
 	sc.Level = level
+	sc.named = named
 	return sc, nil
 }

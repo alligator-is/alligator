@@ -14,7 +14,7 @@ use crate::authorizer::{
 };
 use crate::identity::PeerId;
 use crate::invite_devices::{
-    OwnDevice, devices_unreadable, from_group, inviter_of, read_invite_devices,
+    OwnDevice, devices_unreadable, from_group, inviter_of, known_group, read_invite_devices,
 };
 use crate::invite_records::load_invite_records;
 use crate::key_todo::{KEY_TODO_FILE, save_key_todo};
@@ -249,10 +249,15 @@ pub fn trusts_renewal(
     if r.marks.iter().any(|m| m.out && marks.contains(&m.who)) {
         return None;
     }
-    let groups: Vec<_> = followed(n)
-        .into_iter()
-        .map(|(token, f)| (from_group(&f), load_held_root(&n.path, &token)))
-        .collect();
+    let groups: Vec<_> = {
+        let ring = n.keys.ring.lock().unwrap();
+        let group = |(token, f): (Vec<u8>, HeldFrom)| {
+            let root = load_held_root(&n.path, &token);
+            let group = known_group(&ring, &f, root.as_deref());
+            (!group.is_empty()).then_some((group, root))
+        };
+        followed(n).into_iter().filter_map(group).collect()
+    };
     let signed = |(group, root): &(Vec<PeerId>, Option<Vec<u8>>)| {
         group.iter().any(|p| p.0 == *signer) || root.as_ref() == Some(signer)
     };

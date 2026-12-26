@@ -47,10 +47,15 @@ const (
 	RenewalsFile = "renewals.key"
 )
 
+const renewalFuture = "the last renewal is from the future: a clock is wrong"
+
 var (
 	renewAAD = []byte("alligator/2 renew")
 	// ErrRenewal: a renewal whose form or signature is wrong.
 	ErrRenewal = errors.New("alligator: invalid renewal")
+	// ErrRenewalFuture: the ring names a renewal more than MaxRenewalFuture ahead, so nobody would take a
+	// new one now.
+	ErrRenewalFuture = errors.New("alligator: " + renewalFuture)
 	// ErrRenewalsFile: a broken renewals.key.
 	ErrRenewalsFile = errors.New("alligator: invalid renewals.key")
 )
@@ -111,14 +116,22 @@ type LeftMarks struct {
 	Marks []RenewalMark
 }
 
+// HeldKey is a key the node has got from others, and since when by its own clock (Unix time in ms).
+type HeldKey struct {
+	Key   string
+	Since uint64
+}
+
 // KeyRing is what a node knows about the keys of its network: the appKey of its settings, the
-// renewals, their keys (by ID in hex) and what is left of other renewals. Plain data without a lock: the
-// caller guards it.
+// renewals, their keys (by ID in hex) and what is left of other renewals. Last is the key in use, if no
+// renewal names it any more and none of the named ones applies yet or still; otherwise nil. Plain data
+// without a lock: the caller guards it.
 type KeyRing struct {
 	Start    string
 	Renewals []KnownRenewal
-	Keys     map[string]string
+	Keys     map[string]HeldKey
 	Left     []LeftMarks
+	Last     *RenewalKey
 }
 
 // RenewalSigner signs a renewal: a root, or a node with its own key and, if it needs one, its

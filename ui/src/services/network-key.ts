@@ -14,16 +14,19 @@ export type KeyPeer = { peer: string | null, time: number }
 export type KeyStatus = {
 	role: KeyRole, since: number, next: number | null, old: number | null,
 	out: KeyPeer[], waiting: { peer: string, time: number }[], renews: number | null,
+	/** The time of the last renewal if a clock is wrong: until then no other one is possible (since SPEC 0.164). */
+	future?: number,
 }
 
 /** One line about the key: a text key with a time. */
 export type KeyLine = { text: string, time?: number }
 
-/** What applies now and next, for a person: at most three lines. */
+/** What applies now and next, for a person: at most four lines. */
 export function keyLines(s: KeyStatus): KeyLine[] {
 	const lines: KeyLine[] = [s.since === 0 ? { text: "netkey.first" } : { text: "netkey.since", time: s.since }]
 	if (s.next !== null) lines.push({ text: "netkey.next", time: s.next })
 	if (s.old !== null) lines.push({ text: "netkey.old", time: s.old })
+	if (s.future !== undefined) lines.push({ text: "netkey.future", time: s.future })
 	return lines
 }
 
@@ -47,6 +50,15 @@ export function renewArg(o: { fast?: boolean, later?: boolean, out?: string[], b
 	if (o.out?.length) arg.out = o.out.map(peerArg)
 	if (o.back?.length) arg.back = o.back.map(peerArg)
 	return arg
+}
+
+/**
+ * The answer of `admin.key.renew`: from when the new key applies, and which other devices of somebody excluded are still in
+ * the network. A node from before SPEC 0.164 names none.
+ */
+export function renewed(r: unknown): { from: number | null, also: string[] } {
+	const { from, also } = r as { from: number | null, also?: string[] }
+	return { from, also: (also ?? []).map(peerText) }
 }
 
 /** One entry of `admin.invites.devices` (`invite-device-info`, SPEC Anhang C). */

@@ -7,9 +7,10 @@ use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex};
 
 use crate::audit::{audit, now_ms};
+use crate::authorizer::{TokenBundle, token_ref};
 use crate::cbor::Value;
 use crate::identity::{PeerId, parse_peer_id};
-use crate::invite_devices::OwnDevice;
+use crate::invite_devices::{OwnDevice, from_group};
 use crate::invite_records::load_invite_records;
 use crate::key_todo::{
     KeyTodo, KeyTodoPeer, KeyTodoState, drop_key_todo, put_key_todo, save_key_todo, waiting_of,
@@ -18,9 +19,10 @@ use crate::key_trust::{
     KeyRole, KeySigner, KeyTrust, counts_at, devices_of, devices_to_ask, dir_of, firm_ids,
     is_shut_out, read_devices, role_of, signer_of,
 };
+use crate::node::load_held_from;
 use crate::renewals::{
-    KeyRing, MAX_RENEWAL_MARKS, RENEWAL_FAST_MS, RENEWAL_GRACE_MS, RENEWAL_MARK_KEEP_MS, Renewal,
-    RenewalChange, RenewalTrust, TakeResult, is_excluded, make_renewal, misses_exclusion,
+    KeyRing, MAX_RENEWAL_MARKS, RENEWAL_FAST_MS, RENEWAL_MARK_KEEP_MS, Renewal, RenewalChange,
+    RenewalTrust, TakeResult, from_future, is_excluded, key_times, make_renewal, misses_exclusion,
     renewal_mark, resign_renewal, ring_keys, ring_marks, room_for_renewal, say_all, take_renewal,
 };
 use crate::rpc::{
@@ -122,6 +124,8 @@ struct Work<'a> {
     now: u64,
     /// The ring has changed.
     news: bool,
+    /// The list has to be written, but only after the ring.
+    unsaved: bool,
 }
 
 fn work<T>(
@@ -129,21 +133,27 @@ fn work<T>(
     f: impl FnOnce(&mut Work) -> Result<T, CallError>,
 ) -> Result<T, CallError> {
     let n = &k.trust.setup;
-    let (r, news) = {
+    let (r, news, unsaved) = {
         let mut todo = n.key_todo.lock().unwrap();
         let mut w = Work {
             k,
             todo: &mut todo,
             now: (n.keys.now)(),
             news: false,
+            unsaved: false,
         };
-        (f(&mut w), w.news)
+        (f(&mut w), w.news, w.unsaved)
     };
     // also after an error: the ring has the new key, whatever else went wrong
     if news {
         (k.changed)();
     }
-    r
+    // first the ring: if the node ends between the two, nobody is written down as excluded who is not
+    let saved = match unsaved {
+        true => save_key_todo(&dir_of(n), &n.key_todo.lock().unwrap()).map_err(internal),
+        false => Ok(()),
+    };
+    r.and_then(|r| saved.map(|()| r))
 }
 
 fn save(w: &Work) -> Result<(), CallError> {
@@ -183,6 +193,10 @@ fn renew(w: &mut Work, c: &KeyRenewRequest) -> Result<u64, CallError> {
     let n = w.k.trust.setup.clone();
     let signer = role(w, w.now).map_err(refused)?;
     let signer = signer_of(&n, &signer).ok_or_else(|| refused(KeyRole::Alone))?;
+    if from_future(&n.keys.ring.lock().unwrap(), w.now).is_some() {
+        let text = "the last renewal is from the future: a clock is wrong";
+        return Err(bad(text));
+    }
     // without the list a lost device would keep its root, and an own one could stay excluded
     let devices = devices_to_ask(&n)?;
     let firm = firm_ids(&w.k.trust);
@@ -219,7 +233,7 @@ fn renew(w: &mut Work, c: &KeyRenewRequest) -> Result<u64, CallError> {
         }
         ring_keys(&ring)[0].from
     };
-    w.news = true;
+    (w.news, w.unsaved) = (true, true);
     *w.k.missing.lock().unwrap() = None;
     for p in &peers {
         put(w, p, KeyTodoState::Done);
@@ -236,14 +250,40 @@ fn renew(w: &mut Work, c: &KeyRenewRequest) -> Result<u64, CallError> {
         &detail,
         now_ms(),
     );
-    save(w)?;
     Ok(from)
 }
 
-/// `admin.key.renew`: checks the request; with `later` it may only note who is to be excluded, then
-/// `None`, otherwise from when the new key applies. Not too many in a row. After an error everything
-/// is as before.
-pub fn request_renewal(k: &KeyRenew, c: &KeyRenewRequest) -> Result<Option<u64>, CallError> {
+/// The answer to [`request_renewal`].
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct KeyRenewed {
+    /// From when the new key applies; `None` if it was only noted who is to be excluded.
+    pub from: Option<u64>,
+    /// Other known devices of the excluded peers.
+    pub also: Vec<PeerId>,
+}
+
+/// Whom this node knows as other devices of somebody who is to be excluded, and who stays: an
+/// exclusion names a peer, not a person. The caller hears of them and may exclude them too.
+fn also_known(w: &Work, out: &[PeerId]) -> Vec<PeerId> {
+    let n = &w.k.trust.setup;
+    let held = n.admin.lock().unwrap().held.clone();
+    let from = |b: &TokenBundle| load_held_from(&n.path, &token_ref(&b.token));
+    let groups = held.iter().filter_map(from).map(|f| from_group(&f));
+    let groups = groups.filter(|g| g.iter().any(|p| out.contains(p)));
+    let mut also: Vec<PeerId> = groups.flatten().collect();
+    let own = own_peers(w, &devices_of(n));
+    let ring = n.keys.ring.lock().unwrap();
+    let mut seen = HashSet::new();
+    also.retain(|p| {
+        let stays = !out.contains(p) && !own.contains(p) && !is_excluded(&ring, &p.0);
+        stays && seen.insert(p.clone())
+    });
+    also
+}
+
+/// `admin.key.renew`: checks the request; with `later` it may only note who is to be excluded. Not
+/// too many in a row. After an error everything is as before.
+pub fn request_renewal(k: &KeyRenew, c: &KeyRenewRequest) -> Result<KeyRenewed, CallError> {
     work(k, |w| {
         let before = w.todo.clone();
         let r = request(w, c);
@@ -254,7 +294,7 @@ pub fn request_renewal(k: &KeyRenew, c: &KeyRenewRequest) -> Result<Option<u64>,
     })
 }
 
-fn request(w: &mut Work, c: &KeyRenewRequest) -> Result<Option<u64>, CallError> {
+fn request(w: &mut Work, c: &KeyRenewRequest) -> Result<KeyRenewed, CallError> {
     let n = w.k.trust.setup.clone();
     role(w, w.now).map_err(refused)?;
     if is_shut_out(&w.k.trust) {
@@ -281,8 +321,13 @@ fn request(w: &mut Work, c: &KeyRenewRequest) -> Result<Option<u64>, CallError> 
         let text = "renewed too often: wait until the next key applies";
         return Err(call_error(CODE_TOO_MANY, Some(text)));
     }
+    let also = also_known(w, &c.out);
+    let renewed = |from: u64| {
+        let from = Some(from);
+        KeyRenewed { from, also }
+    };
     if !c.later {
-        return renew(w, c).map(Some);
+        return renew(w, c).map(renewed);
     }
     for p in &c.out {
         put(w, p, KeyTodoState::Wait);
@@ -293,15 +338,22 @@ fn request(w: &mut Work, c: &KeyRenewRequest) -> Result<Option<u64>, CallError> 
         }
     }
     if !back.is_empty() || (room && w.now >= next) {
-        return renew(w, &KeyRenewRequest { back, ..c.clone() }).map(Some);
+        return renew(w, &KeyRenewRequest { back, ..c.clone() }).map(renewed);
     }
     save(w)?;
-    Ok(None)
+    Ok(KeyRenewed {
+        from: None,
+        ..renewed(0)
+    })
 }
 
 /// From when on a node renews by itself again.
 fn next_renewal(ring: &KeyRing) -> u64 {
-    ring_keys(ring)[0].seq.saturating_add(KEY_RENEW_EVERY_MS)
+    let last = ring.last.map_or(0, |k| k.seq);
+    ring_keys(ring)[0]
+        .seq
+        .max(last)
+        .saturating_add(KEY_RENEW_EVERY_MS)
 }
 
 /// An own device is lost: where it was `reported`, the key is renewed at once and takes over after
@@ -349,6 +401,17 @@ fn settle_todo(w: &mut Work, mut lost: Vec<OwnDevice>) -> Result<(), CallError> 
             (x.state, x.since) = (KeyTodoState::Soon, now);
         }
     }
+    // Done, but the ring says nothing about it: renewals.key was not written any more, or it is gone.
+    // Not at the very end, when the ring has already dropped it.
+    if peers.iter().any(|x| x.state == KeyTodoState::Done) {
+        let told = ring_marks(&n.keys.ring.lock().unwrap());
+        let told: HashSet<_> = told.iter().map(|m| m.who).collect();
+        let young = |x: &KeyTodoPeer| x.since.saturating_add(RENEWAL_MARK_KEEP_MS - DAY_MS) > now;
+        let done = peers.iter_mut().filter(|x| x.state == KeyTodoState::Done);
+        for x in done.filter(|x| young(x) && !told.contains(&renewal_mark(&x.peer.0))) {
+            x.state = KeyTodoState::Wait;
+        }
+    }
     if peers.iter().any(|x| x.state != KeyTodoState::Done) {
         let redeemed: Vec<(Vec<u8>, u64)> = {
             let _g = n.invite_lock.lock().unwrap();
@@ -393,13 +456,18 @@ fn duty(w: &mut Work) -> Result<(), CallError> {
     };
     settle_todo(w, devices)?;
     let ring = &k.trust.setup.keys.ring;
+    // as long as the last renewal is from the future, none can follow it: the status says so
+    if from_future(&ring.lock().unwrap(), now).is_some() {
+        return Ok(());
+    }
     let waiting: Vec<_> = waiting_of(w.todo).cloned().collect();
-    let (missing, never, newest) = {
+    let (missing, never, newest, next) = {
         let ring = ring.lock().unwrap();
         (
             misses_exclusion(&ring, now),
             ring.renewals.is_empty(),
             ring_keys(&ring)[0],
+            next_renewal(&ring),
         )
     };
     if !missing {
@@ -436,7 +504,6 @@ fn duty(w: &mut Work) -> Result<(), CallError> {
         }
         return Ok(());
     }
-    let next = newest.seq.saturating_add(KEY_RENEW_EVERY_MS);
     if waiting.iter().any(|x| x.state == KeyTodoState::Wait) && due(next, KEY_RENEW_SPREAD_MS) {
         return renew(w, &KeyRenewRequest::default()).map(drop);
     }
@@ -489,16 +556,11 @@ pub fn key_status(k: &KeyRenew) -> Value {
     let todo = n.key_todo.lock().unwrap().clone();
     let now = (n.keys.now)();
     let role = role_of(&k.trust, todo.guest, now).err();
-    let (keys, mut marks) = {
+    let (times, renews, future, mut marks) = {
         let ring = n.keys.ring.lock().unwrap();
-        (ring_keys(&ring), ring_marks(&ring))
+        let (renews, future) = (next_renewal(&ring).max(now), from_future(&ring, now));
+        (key_times(&ring, now), renews, future, ring_marks(&ring))
     };
-    let i = keys.iter().position(|x| x.from <= now).unwrap_or(0);
-    let since = keys[i].from;
-    let over = since.saturating_add(RENEWAL_GRACE_MS);
-    let old = (keys.len() > i + 1 && now < over).then_some(over);
-    // of several to come the earliest: after a theft the newest one overtakes the one before it
-    let next = keys[..i].iter().map(|x| x.from).min();
     let mut known = HashMap::new();
     let peers = todo.peers.iter().map(|x| &x.peer.0);
     for p in peers.chain(devices.iter().map(|d| &d.peer)) {
@@ -521,17 +583,18 @@ pub fn key_status(k: &KeyRenew) -> Value {
         ])
     });
     let wait = waiting_of(&todo).any(|x| x.state == KeyTodoState::Wait);
-    let renews = wait.then(|| keys[0].seq.saturating_add(KEY_RENEW_EVERY_MS).max(now));
     let or_null = |x: Option<u64>| x.map_or(Value::Null, int);
-    Value::Map(vec![
+    let mut fields = vec![
         (t("role"), t(role.unwrap_or(KeyRole::Leads).code())),
-        (t("since"), int(since)),
-        (t("next"), or_null(next)),
-        (t("old"), or_null(old)),
+        (t("since"), int(times.since)),
+        (t("next"), or_null(times.next)),
+        (t("old"), or_null(times.old)),
         (t("out"), Value::Array(out.collect())),
         (t("waiting"), Value::Array(waiting.collect())),
-        (t("renews"), or_null(renews)),
-    ])
+        (t("renews"), or_null(wait.then_some(renews))),
+    ];
+    fields.extend(future.map(|at| (t("future"), int(at))));
+    Value::Map(fields)
 }
 
 fn peers_arg(v: &Value, name: &str) -> Result<Vec<PeerId>, CallError> {
@@ -600,9 +663,12 @@ pub fn admin_key_methods(k: &Arc<KeyRenew>, ids: &AdminKeyIds) -> Vec<ServiceMet
             if c.args.len() > 1 {
                 return Err(bad("[? {}]"));
             }
-            let from = request_renewal(k, &request_arg(c.args.first())?)?;
-            let from = from.map_or(Value::Null, int);
-            Ok(Value::Map(vec![(t("from"), from)]))
+            let r = request_renewal(k, &request_arg(c.args.first())?)?;
+            let also = r.also.into_iter().map(|p| Value::Bytes(p.0)).collect();
+            Ok(Value::Map(vec![
+                (t("from"), r.from.map_or(Value::Null, int)),
+                (t("also"), Value::Array(also)),
+            ]))
         }),
     ]
 }

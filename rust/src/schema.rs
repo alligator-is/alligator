@@ -687,7 +687,8 @@ pub fn admin_describe(name: &str) -> Option<Value> {
                 "old": {"t": "union", "elems": [{"t": "uint"}, {"t": "null"}]},
                 "out": {"t": "array", "items": {"t": "struct", "fields": {"peer": {"t": "union", "elems": [{"t": "bytes"}, {"t": "null"}]}, "time": {"t": "uint"}}}},
                 "waiting": {"t": "array", "items": {"t": "struct", "fields": {"peer": {"t": "bytes"}, "time": {"t": "uint"}}}},
-                "renews": {"t": "union", "elems": [{"t": "uint"}, {"t": "null"}]}}}})
+                "renews": {"t": "union", "elems": [{"t": "uint"}, {"t": "null"}]},
+                "future": {"t": "uint", "opt": true, "desc": "the last renewal is from the future: a clock is wrong, and until then no other one is possible"}}}})
         }
         "admin.key.renew" => {
             json!({"desc": "renew the network key; excluded peers do not get the new one and no connection any more",
@@ -696,7 +697,9 @@ pub fn admin_describe(name: &str) -> Option<Value> {
                 "later": {"t": "bool", "opt": true, "desc": "no second new key within 7 days: exclusions wait until then"},
                 "out": {"t": "array", "items": {"t": "bytes"}, "opt": true, "desc": "peer IDs to exclude"},
                 "back": {"t": "array", "items": {"t": "bytes"}, "opt": true, "desc": "peer IDs to admit again"}}})]),
-            "result": {"t": "struct", "fields": {"from": {"t": "union", "elems": [{"t": "uint"}, {"t": "null"}]}}}})
+            "result": {"t": "struct", "fields": {
+                "from": {"t": "union", "elems": [{"t": "uint"}, {"t": "null"}]},
+                "also": {"t": "array", "items": {"t": "bytes"}, "desc": "other known devices of the excluded peers: they stay unless they are excluded too"}}}})
         }
         "admin.config.get" => json!({"desc": "settings from node.json with defaults",
             "args": tuple(vec![]), "result": {"t": "map"}}),

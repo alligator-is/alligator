@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"net"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -106,7 +107,8 @@ func TestPoolSimultaneousDial(t *testing.T) {
 		t.Fatalf("dialed: %d %d", a.dials.Load(), b.dials.Load())
 	}
 	waitFor(t, "one connection each", func() bool {
-		return len(PoolConns(a.pool, b.id)) == 1 && len(PoolConns(b.pool, a.id)) == 1
+		in := PoolPeek(b.pool, a.id)
+		return len(PoolConns(a.pool, b.id)) == 1 && len(PoolConns(b.pool, a.id)) == 1 && in != nil && !in.SC.Initiator
 	})
 	keepA, keepB := PoolConns(a.pool, b.id)[0], PoolConns(b.pool, a.id)[0]
 	if !keepA.SC.Initiator || keepB.SC.Initiator {
@@ -220,22 +222,17 @@ func mustCall(t *testing.T, c *RPCConn, want string) {
 func TestPoolRaceWaitsForInitiator(t *testing.T) {
 	a, b := twoPoolNodes(t)
 	first := rawDial(t, a, b, 0)
-	waitFor(t, "b sees the first", func() bool { return len(PoolConns(b.pool, a.id)) == 1 })
-	inFirst := PoolConns(b.pool, a.id)[0]
 	second := rawDial(t, a, b, 0)
-	waitFor(t, "b sees both", func() bool { return len(PoolConns(b.pool, a.id)) == 2 })
 	time.Sleep(120 * time.Millisecond) // longer than DrainGrace
-	for _, c := range PoolConns(b.pool, a.id) {
-		if Draining(c) {
-			t.Fatal("b must not drop one by itself")
-		}
+	if n := len(PoolConns(b.pool, a.id)); n != 0 {
+		t.Fatal("neither counts yet:", n)
 	}
 	// a keeps the older one and closes the other without a word
 	PoolAdd(a.pool, first)
 	CloseRPC(second)
-	waitFor(t, "one left", func() bool { return len(PoolConns(b.pool, a.id)) == 1 })
+	waitFor(t, "b sees it", func() bool { return len(PoolConns(b.pool, a.id)) == 1 })
 	mustCall(t, mustPoolGet(t, b.pool, a.id), a.name) // b may send too, without a call of a
-	if PoolPeek(b.pool, a.id) != inFirst || Draining(first) || Closed(first) || b.dials.Load() != 0 {
+	if len(PoolConns(b.pool, a.id)) != 1 || Draining(first) || Closed(first) || b.dials.Load() != 0 {
 		t.Fatal("the one kept by a must stay")
 	}
 }
@@ -247,9 +244,8 @@ func TestPoolNewOneCountsWithFirstMessage(t *testing.T) {
 	waitFor(t, "b counts it", func() bool { return PoolPeek(b.pool, a.id) != nil })
 	inOld := PoolPeek(b.pool, a.id)
 	fresh := rawDial(t, a, b, 0)
-	waitFor(t, "b sees both", func() bool { return len(PoolConns(b.pool, a.id)) == 2 })
 	time.Sleep(120 * time.Millisecond)
-	if PoolPeek(b.pool, a.id) != inOld || Draining(old) || Closed(old) {
+	if !slices.Equal(PoolConns(b.pool, a.id), []*RPCConn{inOld}) || Draining(old) || Closed(old) {
 		t.Fatal("still the old one")
 	}
 	PoolAdd(a.pool, fresh)
@@ -265,20 +261,17 @@ func TestPoolNewOneCountsWithFirstMessage(t *testing.T) {
 func TestPoolAddTellsAfterwards(t *testing.T) {
 	a, b := twoPoolNodes(t)
 	c := rawDial(t, a, b, 0)
-	waitFor(t, "b sees it", func() bool { return len(PoolConns(b.pool, a.id)) == 1 })
-	in := PoolConns(b.pool, a.id)[0]
 	a.pool.mu.Lock()
 	added := make(chan struct{})
 	go func() { PoolAdd(a.pool, c); close(added) }()
-	select {
-	case <-in.live:
-		a.pool.mu.Unlock()
-		t.Fatal("b was told before the connection was in the pool of a")
-	case <-time.After(150 * time.Millisecond):
-	}
+	time.Sleep(150 * time.Millisecond)
+	told := len(PoolConns(b.pool, a.id)) > 0
 	a.pool.mu.Unlock()
 	<-added
-	waitFor(t, "b counts it", func() bool { return PoolPeek(b.pool, a.id) == in })
+	if told {
+		t.Fatal("b was told before the connection was in the pool of a")
+	}
+	waitFor(t, "b counts it", func() bool { return PoolPeek(b.pool, a.id) != nil })
 }
 
 // A much newer connection replaces the old one, whoever dialed it (SPEC 5.2, PLANUNG 4f.8).

@@ -126,23 +126,47 @@ func IsMarkedOut(r *KeyRing, who []byte) bool {
 	return excluded && out >= back && markLasts(out, newest)
 }
 
-// MissesExclusion: did somebody make the newest key without knowing an exclusion the ring has? Then
-// the excluded peer may have got it, and only one more renewal helps (PLANUNG GS5): two have renewed
-// at the same time. A full renewal cannot name everybody: there it is only a reason if a new one would
+// excludedBy: on whose word is this peer or root excluded? The marks of everybody on whom a renewal rests
+// that says so (as in RenewalMarkOf); none if it is not excluded.
+func excludedBy(r *KeyRing, id []byte) [][]byte {
+	if !IsExcluded(r, id) {
+		return nil
+	}
+	who := RenewalMarkOf(id)
+	var by [][]byte
+	for _, x := range r.Renewals {
+		if marksOut(x.Renewal, who) {
+			by = append(by, restsOn(x)...)
+		}
+	}
+	for _, l := range r.Left {
+		if slices.ContainsFunc(l.Marks, func(m RenewalMark) bool { return bytes.Equal(m.Who, who) }) {
+			by = append(by, l.By)
+		}
+	}
+	return by
+}
+
+// MissesExclusion: did somebody make the newest key that still applies without knowing an exclusion the
+// ring has? Then the excluded peer may have got it, and only one more renewal helps (PLANUNG GS5): two
+// have renewed at the same time. A full renewal cannot name everybody: there it is only a reason if a new one would
 // name the peer, and if its signer did not know of it: no renewal of the ring says so, or only one whose
 // own key it does not name either.
 func MissesExclusion(r *KeyRing, nowMs uint64) bool {
-	keys := RingKeys(r)
+	live := liveKeys(r, nowMs)
+	if len(live) == 0 {
+		return false
+	}
 	out := slices.DeleteFunc(RingMarks(r), func(m RenewalMark) bool { return !m.Out || !markLasts(m.At, nowMs) })
 	said := make([]marksAt, len(r.Renewals))
 	for i, x := range r.Renewals {
 		said[i] = saidBy([]Renewal{x.Renewal}, true, nil)
 	}
 	says := func(i int, m RenewalMark) bool { _, ok := said[i][string(m.Who)]; return ok }
-	named := fittingKeys(liveKeys(keys, nowMs), nowMs, MaxRenewalKeys)
+	named := fittingKeys(r, nowMs, MaxRenewalKeys)
 	var would []RenewalMark // what a new one would name
 	for i, x := range r.Renewals {
-		if !namesKey(x.Renewal.Keys, keys[0].ID) {
+		if !namesKey(x.Renewal.Keys, live[0].ID) {
 			continue
 		}
 		if len(x.Renewal.Marks) < MaxRenewalMarks {
@@ -269,13 +293,15 @@ func saysMore(said *renewalsSaid, x Renewal, live []RenewalKey, newest uint64) b
 // settleRing puts the ring in order: it leaves out renewals that say nothing the newer ones of the same
 // signer do not say as well, and keys that no longer open anything. What only another one repeats stays:
 // that one may be excluded later. Beyond 16 one after the other goes (oneTooMany). The exclusions of all
-// that go, also of those in gone, stay in r.Left, except those of firm.
-func settleRing(r *KeyRing, nowMs uint64, firm [][]byte, gone []KnownRenewal) {
+// that go, also of those in gone, stay in r.Left, except those of firm. used is the key that was in use
+// before (usedKey): it stays as r.Last if no renewal gives the node another one, so it never goes back to a
+// key that was replaced long ago and that nobody else accepts any more.
+func settleRing(r *KeyRing, nowMs uint64, firm [][]byte, gone []KnownRenewal, used *RenewalKey) {
 	sorted := slices.SortedStableFunc(slices.Values(r.Renewals), func(a, b KnownRenewal) int {
 		return cmp.Or(cmp.Compare(b.Renewal.At, a.Renewal.At), bytes.Compare(b.Entry.Note, a.Entry.Note))
 	})
 	rs := renewalsOnly(sorted)
-	live, newest := liveKeys(sortedKeys(mergedKeys(rs)), nowMs), newestAt(rs)
+	live, newest := liveWith(r, nowMs, used), newestAt(rs)
 	all, each := newRenewalsSaid(), map[string]*renewalsSaid{}
 	repeats := make([]bool, len(rs))
 	var kept []int // in sorted
@@ -303,11 +329,17 @@ func settleRing(r *KeyRing, nowMs uint64, firm [][]byte, gone []KnownRenewal) {
 			gone = append(gone, x)
 		}
 	}
-	names := map[string]bool{} // by ID in hex, as r.Keys
-	for _, k := range RingKeys(r) {
-		names[hex.EncodeToString(k.ID)] = namesKey(live, k.ID)
+	names := RingKeys(r)
+	stays := map[string]bool{} // by ID in hex, as r.Keys
+	for _, k := range names {
+		stays[hex.EncodeToString(k.ID)] = namesKey(live, k.ID)
 	}
-	maps.DeleteFunc(r.Keys, func(id, _ string) bool { return !names[id] })
+	r.Last = nil
+	if used != nil && !slices.ContainsFunc(liveWith(r, nowMs, used), func(k RenewalKey) bool { return k.From <= nowMs && namesKey(names, k.ID) }) {
+		r.Last = used
+		stays[hex.EncodeToString(used.ID)] = true
+	}
+	maps.DeleteFunc(r.Keys, func(id string, _ HeldKey) bool { return !stays[id] })
 	slices.SortStableFunc(gone, func(a, b KnownRenewal) int {
 		return cmp.Or(cmp.Compare(a.Renewal.At, b.Renewal.At), bytes.Compare(a.Entry.Note, b.Entry.Note))
 	})
@@ -442,10 +474,13 @@ func MergeKeyRing(r, from *KeyRing, nowMs uint64, firm [][]byte) bool {
 		return false
 	}
 	old, next := copyRing(r), copyRing(from)
-	settleRing(old, nowMs, firm, nil)
-	settleRing(next, nowMs, firm, nil)
+	settleRing(old, nowMs, firm, nil, usedKey(old, nowMs))
+	settleRing(next, nowMs, firm, nil, usedKey(next, nowMs))
 	stay := marksOfIDs(firm)
-	keys := append([]string{old.Start}, slices.Sorted(maps.Values(old.Keys))...)
+	keys := []string{old.Start}
+	for _, k := range old.Keys {
+		keys = append(keys, k.Key)
+	}
 	rest := slices.Clone(old.Left)
 	for _, x := range slices.Backward(old.Renewals) {
 		took := ""
@@ -463,6 +498,17 @@ func MergeKeyRing(r, from *KeyRing, nowMs uint64, firm [][]byte) bool {
 		except = append(except, restsOn(x)...)
 	}
 	leaveMarks(next, rest, except)
+	// what this node has had and used it knows better than the file
+	used := usedKey(old, nowMs)
+	for id, k := range old.Keys {
+		if _, ok := next.Keys[id]; ok || (used != nil && id == hex.EncodeToString(used.ID)) {
+			next.Keys[id] = k
+		}
+	}
+	if used == nil {
+		used = usedKey(next, nowMs)
+	}
+	settleRing(next, nowMs, firm, nil, used)
 	before, err1 := EncodeKeyRing(old)
 	after, err2 := EncodeKeyRing(next)
 	*r = *next

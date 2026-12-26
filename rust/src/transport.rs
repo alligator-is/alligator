@@ -10,7 +10,7 @@ use crate::identity::{PeerId, Profile, create_identity, peer_id_profile};
 use crate::node_keys::keys_to_try;
 use crate::noise::{
     HandshakeConfig, NetworkKeys, Transport, create_initiator, decrypt, encrypt, finish_handshake,
-    read_first_message, read_handshake, write_handshake,
+    read_first_message, read_handshake, remote_static, write_handshake,
 };
 use crate::pq::{
     PqError, PqResponse, kem_random, pq_finish_initiator, pq_hello_i, pq_hello_r, rekey,
@@ -107,14 +107,20 @@ pub struct SecureConn {
     pub initiator: bool,
     /// The responder has received a valid transport message from the initiator (B7).
     pub live: bool,
+    /// That first message, already read by [`await_peer`]: [`recv`] gives it out next.
+    pub first: Option<Vec<u8>>,
     /// HELLO of the other side and applied metadata level (only after `connect_hello`/`accept_hello`).
     pub remote_hello: Option<Hello>,
     /// Peer ID of the other side (after `connect_hello`/`accept_hello`).
     pub remote_peer_id: Option<PeerId>,
+    /// At the accepting side: the features it has named in its own HELLO.
+    pub named: u64,
     pub level: u8,
     /// Of a node: did the connection come about with an `appKey` that had been replaced by then
     /// (2.6)?
     pub old_key: bool,
+    /// An error of the connection (SPEC 5.1): nothing more is read from it.
+    failed: bool,
 }
 
 /// Has a newer key taken over from this one?
@@ -131,7 +137,7 @@ fn key_features(net: Option<&NetworkKeys>) -> u64 {
 }
 
 /// Is the peer excluded from the network (2.6)?
-fn excluded(net: Option<&NetworkKeys>, peer: Option<&PeerId>) -> bool {
+pub(crate) fn excluded(net: Option<&NetworkKeys>, peer: Option<&PeerId>) -> bool {
     matches!((net, peer), (Some(n), Some(p)) if (n.excluded)(p))
 }
 
@@ -263,10 +269,7 @@ pub async fn initiate_stream(
         .await
         .map_err(|_| TransportError::Handshake)?;
     let hello_r = read_handshake(&mut hs, &m2).map_err(hs_err)?;
-    let remote_static = hs
-        .get_remote_static()
-        .map(<[u8]>::to_vec)
-        .unwrap_or_default();
+    let remote_static = remote_static(&hs).map(<[u8]>::to_vec).unwrap_or_default();
     let transport = finish_handshake(hs).map_err(hs_err)?;
     Ok((
         SecureConn {
@@ -278,10 +281,13 @@ pub async fn initiate_stream(
             remote_static,
             initiator: true,
             live: true,
+            first: None,
             remote_hello: None,
             remote_peer_id: None,
+            named: 0,
             level: 0,
             old_key: false,
+            failed: false,
         },
         hello_r,
     ))
@@ -326,10 +332,13 @@ where
             remote_static,
             initiator: false,
             live: false,
+            first: None,
             remote_hello: None,
             remote_peer_id: None,
+            named: 0,
             level: 0,
             old_key: is_old_key(cfg.net, &app_key),
+            failed: false,
         }),
         _ => {
             fail_silently(stream, opts.failure_delay).await;
@@ -353,8 +362,7 @@ where
         None => vec![cfg.app_key.to_string()],
     };
     let (mut hs, hello_i, app_key) = read_first_message(cfg, &keys, &m1).map_err(e)?;
-    let rs = hs
-        .get_remote_static()
+    let rs = remote_static(&hs)
         .ok_or(TransportError::Handshake)?
         .to_vec();
     let hello_r = respond(&hello_i, &rs).map_err(|_| TransportError::Handshake)?;
@@ -381,20 +389,49 @@ pub async fn send(conn: &mut SecureConn, plaintext: &[u8]) -> Result<(), Transpo
     write_frame(&mut conn.stream, &ct).await
 }
 
-/// Next message. MAC errors and invalid lengths close the connection (SPEC 5.1).
+/// Next message. MAC errors and invalid lengths close the connection (SPEC 5.1): what comes after
+/// them is not read any more.
 pub async fn recv(conn: &mut SecureConn) -> Result<Vec<u8>, TransportError> {
+    if let Some(first) = conn.first.take() {
+        return Ok(first);
+    }
+    if conn.failed {
+        return Err(TransportError::Connection);
+    }
     let r = match read_frame(&mut conn.stream).await {
         Ok(ct) => decrypt(&mut conn.transport, &ct).map_err(|_| TransportError::Connection),
         Err(e) => Err(e),
     };
     match r {
         Ok(_) => conn.live = true,
-        Err(TransportError::Connection) => {
-            conn.stream.shutdown().await.ok();
-        }
+        Err(TransportError::Connection) => give_up(conn).await,
         Err(_) => {}
     }
     r
+}
+
+/// Closes the connection after an error; nothing more is read from it.
+async fn give_up(conn: &mut SecureConn) {
+    conn.failed = true;
+    conn.stream.shutdown().await.ok();
+}
+
+/// At the accepting side: waits until the peer has proven with a first valid message that it is
+/// there, and keeps this message for [`recv`]. Before that the handshake may be the replay of an old
+/// message 1, and the connection must not count for anything (SPEC 4, 5.2). Not there within `wait`:
+/// an error, and the connection is closed.
+pub async fn await_peer(conn: &mut SecureConn, wait: Duration) -> Result<(), TransportError> {
+    let first = tokio::time::timeout(wait, recv(conn)).await;
+    match first.unwrap_or(Err(TransportError::Handshake)) {
+        Ok(first) => {
+            conn.first = Some(first);
+            Ok(())
+        }
+        Err(e) => {
+            give_up(conn).await;
+            Err(e)
+        }
+    }
 }
 
 /// Connects as initiator and exchanges HELLOs; the peer ID is set from the
@@ -639,7 +676,7 @@ pub async fn accept_hello_stream_for<F>(
 where
     F: FnOnce(&Hello) -> Result<(), ()>,
 {
-    let mut got: Option<(Hello, u8)> = None;
+    let mut got: Option<(Hello, u8, u64)> = None;
     let mut pq: PqResponse = None;
     let profile = cfg.profile;
     let mut conn = accept_stream(stream, remote_addr, cfg, opts, |hello_i, rs| {
@@ -671,7 +708,7 @@ where
             let mut rnd = kem_random(cfg);
             pq = pq_hello_r(cfg, &id, &h, &mut r, &mut rnd).map_err(|_| ())?;
         }
-        got = Some((h, level));
+        got = Some((h, level, r.features));
         encode_hello(&r, false).map_err(|_| ())
     })
     .await?;
@@ -683,10 +720,11 @@ where
         };
         rekey(&mut conn.transport, &ss_e, &ss_r, &ss_i);
     }
-    if let Some((h, level)) = got {
+    if let Some((h, level, named)) = got {
         conn.remote_peer_id = h.peer_id.clone();
         conn.remote_hello = Some(h);
         conn.level = level;
+        conn.named = named;
     }
     Ok(conn)
 }

@@ -60,6 +60,8 @@ pub const CODE_TIMEOUT: u64 = 504;
 pub const DEFAULT_PING_AFTER: Duration = Duration::from_secs(30);
 /// No answer to `$ping` for this long: the connection is lost.
 pub const DEFAULT_PING_TIMEOUT: Duration = Duration::from_secs(30);
+/// A dialed connection over which nothing has gone out by then sends an empty message.
+pub const FIRST_MESSAGE_AFTER: Duration = Duration::from_secs(2);
 /// Maximum duration of a handler for calls and NOTIFY, and of a blocked send (SPEC 4,
 /// `limits.handlerTimeoutS`).
 pub const DEFAULT_HANDLER_TIMEOUT: Duration = Duration::from_secs(300);
@@ -284,6 +286,8 @@ pub struct RpcInner {
     /// true once one side has said `$goaway` (e.g. a hold ends then, PLANUNG VM10)
     pub(crate) away: watch::Sender<bool>,
     pub initiator: bool,
+    /// At the accepting side: the features it has named in its own HELLO.
+    pub(crate) named: u64,
     /// when it was set up (for 5.2)
     pub(crate) opened: Instant,
     /// roots the other side does not know, with the time of its answer (8.8)
@@ -369,6 +373,7 @@ pub fn serve_rpc(conn: SecureConn, service: Option<Arc<Service>>, cfg: RpcConfig
         on_going_away: Mutex::new(None),
         away: watch::Sender::new(false),
         initiator: conn.initiator,
+        named: conn.named,
         opened: Instant::now(),
         unknown_roots: Mutex::new(HashMap::new()),
         remote_hello: conn.remote_hello,
@@ -434,7 +439,7 @@ pub fn serve_rpc(conn: SecureConn, service: Option<Arc<Service>>, cfg: RpcConfig
     if admitted {
         audit_open(&c); // open mode and the local transport admit at once
     }
-    let reader = tokio::spawn(read_loop(c.clone(), read));
+    let reader = tokio::spawn(read_loop(c.clone(), read, conn.first));
     tokio::spawn(write_loop(c.clone(), rx, write));
     c.state.lock().unwrap().reader = Some(reader.abort_handle());
     if let Some(t) = cfg.idle_timeout {
@@ -443,9 +448,25 @@ pub fn serve_rpc(conn: SecureConn, service: Option<Arc<Service>>, cfg: RpcConfig
     if let Some(t) = cfg.ping_after {
         tokio::spawn(ping_loop(c.clone(), t));
     }
+    if c.initiator {
+        tokio::spawn(first_message(c.clone()));
+    }
     start_access(&c);
     start_revocation_poll(&c);
     c
+}
+
+/// The other side counts a connection only from the first message on and closes it if none comes
+/// (SPEC 4, PLANUNG HS1). A pool sends one at once over the connection it keeps; this is for
+/// everybody else.
+async fn first_message(c: RpcConn) {
+    tokio::select! {
+        () = tokio::time::sleep(FIRST_MESSAGE_AFTER) => {}
+        () = rpc_done(&c) => return,
+    }
+    if sent_stats(&c).0 == 0 {
+        send_frame(&c, &Frame::Pad(Vec::new()));
+    }
 }
 
 /// May this side send its own calls yet: it is the initiator, or the first message of the

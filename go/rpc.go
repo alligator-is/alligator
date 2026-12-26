@@ -195,7 +195,8 @@ type RPCConn struct {
 	helloLoad  bool                   // tokens from the HELLO are still being loaded (8.7); under mu
 	helloToks  chan struct{}          // closed once the tokens from the HELLO are loaded (or failed)
 	admitTimer *time.Timer
-	admitting  int // what runs and may still admit the peer: loading the tokens of its HELLO, $present, $invite; under mu
+	firstTimer *time.Timer // see FirstMessageAfter; set before the loops start
+	admitting  int         // what runs and may still admit the peer: loading the tokens of its HELLO, $present, $invite; under mu
 	// admission deadline and its rest while calls run ($invite, guests of a relay; EL12, RF2);
 	// under mu
 	admitDeadline time.Time
@@ -235,6 +236,11 @@ func rpcFor(cfg RPCConfig, peer PeerID) RPCConfig {
 	cfg.TokensFor = nil
 	return cfg
 }
+
+// FirstMessageAfter: a dialed connection over which nothing has gone out by then sends an empty message.
+// The other side counts the connection only from the first message on and closes it if none comes (SPEC 4,
+// PLANUNG HS1).
+const FirstMessageAfter = 2 * time.Second
 
 // ServeRPC starts the call layer on a connection after the HELLO. svc = nil: no
 // own methods.
@@ -292,6 +298,14 @@ func ServeRPC(sc *SecureConn, svc *Service, cfg RPCConfig) *RPCConn {
 	}
 	if c.admitted { // open mode and the local transport admit at once
 		auditOpen(c)
+	}
+	if sc.Initiator {
+		// A pool sends one at once over the connection it keeps; this is for everybody else.
+		c.firstTimer = time.AfterFunc(FirstMessageAfter, func() {
+			if !isClosed(c) && c.sentMessages.Load() == 0 {
+				send(c, Frame{Type: FramePad})
+			}
+		})
 	}
 	startAccess(c)
 	startRevocationPoll(c)
@@ -354,6 +368,9 @@ func shutdown(c *RPCConn) {
 		c.SC.Conn.Close()
 		if c.admitTimer != nil {
 			c.admitTimer.Stop()
+		}
+		if c.firstTimer != nil {
+			c.firstTimer.Stop()
 		}
 		if c.counted {
 			accessClosed(c.cfg.Access, []byte(c.Peer))

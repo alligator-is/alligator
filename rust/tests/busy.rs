@@ -33,7 +33,11 @@ fn slow_token() -> TokenBundle {
 }
 
 fn good_token() -> TokenBundle {
-    let code = format!("holder(hex:{}); right(\"echo\");", hex::encode(id(1).0));
+    own_token("right(\"echo\");")
+}
+
+fn own_token(more: &str) -> TokenBundle {
+    let code = format!("holder(hex:{}); {more}", hex::encode(id(1).0));
     let key = PrivateKey::from_bytes(&[7; 32], Algorithm::Ed25519).unwrap();
     let b = Biscuit::builder().code(code.as_str()).unwrap();
     bundle(b.build(&key).unwrap().to_vec().unwrap())
@@ -157,6 +161,38 @@ fn slow_token_hides_no_good_one() {
     };
     assert_eq!(ask("echo"), d(true, false));
     assert_eq!(ask("other"), d(false, true));
+}
+
+/// Whether a peer holds a valid token is asked for many methods at once: slow tokens end at the same
+/// limit there (NS13).
+#[test]
+fn many_methods_in_one_question_are_limited_too() {
+    let mut az = authorizer(DEFAULT_AUTHORIZER_LIMITS);
+    let peer = id(1).0;
+    assert_eq!(add_token(&mut az, &peer, &slow_token()), AddResult::Ok);
+    let call = |i: usize| CallOf {
+        method: format!("m{i}"),
+        kind: 0,
+        args: vec![],
+    };
+    let calls: Vec<_> = (0..800).map(call).collect();
+    let from = Instant::now();
+    assert!(!holds_valid_token(&az, &peer, 1_798_804_800, &calls));
+    // each of them alone may take 5 ms, and once more
+    let took = from.elapsed();
+    assert!(took < Duration::from_secs(3), "{took:?}");
+
+    // a good one behind it is found all the same, also one that is only for one of the last methods
+    let mut az = authorizer(AuthorizerLimits {
+        time_ms: 50,
+        ..DEFAULT_AUTHORIZER_LIMITS
+    });
+    let only = "right(\"m30\"); check if method(\"m30\");";
+    for b in [slow_token(), own_token(only)] {
+        assert_eq!(add_token(&mut az, &peer, &b), AddResult::Ok);
+    }
+    let holds = |n: usize| holds_valid_token(&az, &peer, 1_798_804_800, &calls[..n]);
+    assert_eq!((holds(40), holds(30)), (true, false));
 }
 
 fn service() -> Arc<Service> {

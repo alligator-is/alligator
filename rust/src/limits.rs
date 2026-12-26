@@ -5,12 +5,16 @@ use crate::hello::Hello;
 use crate::identity::PeerId;
 use crate::noise::HandshakeConfig;
 use crate::rpc::{RpcConfig, RpcConn, Service, rpc_done, serve_rpc};
-use crate::transport::{AcceptOptions, BoxStream, RefsFor, accept_hello_stream_for};
-use std::collections::HashMap;
+use crate::transport::{
+    AcceptOptions, BoxStream, RefsFor, TransportError, accept_hello_stream_for, await_peer,
+    excluded,
+};
+use std::collections::{BTreeSet, HashMap};
 use std::net::{IpAddr, Ipv6Addr, SocketAddr};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use tokio::net::TcpListener;
+use tokio::sync::Notify;
 
 /// Limits for incoming connections and handshakes (SPEC 9.2).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -43,7 +47,12 @@ pub const DEFAULT_LIMITS: Limits = Limits {
 /// handshakes and the handshake rate per IP.
 pub struct GateState {
     total: usize,
-    handshakes: usize,
+    /// what has been admitted and not been released yet, by its number
+    admitted: HashMap<u64, Admitted>,
+    /// the running handshakes, the oldest first
+    handshakes: BTreeSet<u64>,
+    /// number of the next admission
+    next: u64,
     per_ip: HashMap<Vec<u8>, usize>,
     per_peer: HashMap<PeerId, usize>,
     rate: HashMap<Vec<u8>, (Instant, usize)>,
@@ -70,10 +79,21 @@ pub struct Gate {
 /// A connection admitted by [`admit_conn`]; give it back with [`release_conn`].
 #[derive(Debug)]
 pub struct Admission {
+    number: u64,
+    /// told when its handshake had to make room for another one
+    pub(crate) gone: Arc<Notify>,
+}
+
+/// Closes a connection while its handshake runs.
+type Close = Box<dyn FnOnce() + Send>;
+
+/// What the gate knows about an [`Admission`].
+struct Admitted {
     ip: Vec<u8>,
+    /// once it counts for the peer
     peer: Option<PeerId>,
-    handshake: bool,
-    released: bool,
+    /// `None`: it cannot make room for another one
+    close: Option<Close>,
 }
 
 /// Creates a gate with these limits and no connections.
@@ -82,7 +102,9 @@ pub fn create_gate(limits: Limits) -> Gate {
         limits,
         state: Mutex::new(GateState {
             total: 0,
-            handshakes: 0,
+            admitted: HashMap::new(),
+            handshakes: BTreeSet::new(),
+            next: 0,
             per_ip: HashMap::new(),
             per_peer: HashMap::new(),
             rate: HashMap::new(),
@@ -136,47 +158,78 @@ pub fn ip_key(ip: IpAddr) -> Vec<u8> {
 /// at once. The local transport (11.1) comes with the address `::`: only `total` and
 /// `handshakes` apply to it, not the per-IP limits (9.2).
 pub fn admit_conn(g: &Gate, ip: IpAddr, now: Instant) -> Option<Admission> {
-    let mut st = g.state.lock().unwrap();
-    if ip.is_unspecified() {
-        if st.total >= g.limits.total || st.handshakes >= g.limits.handshakes {
+    admit(g, ip, now, Arc::default(), None)
+}
+
+/// `admit_conn` for a connection that `close` ends if its handshake has to make room for another
+/// one; `gone` is told by it.
+fn admit(
+    g: &Gate,
+    ip: IpAddr,
+    now: Instant,
+    gone: Arc<Notify>,
+    close: Option<Close>,
+) -> Option<Admission> {
+    let (number, oldest) = enter(&mut g.state.lock().unwrap(), &g.limits, ip, now, close)?;
+    if let Some(close) = oldest {
+        close();
+    }
+    Some(Admission { number, gone })
+}
+
+/// Counts a connection if the limits allow it: its number, and what closes the handshake that has
+/// made room for it.
+fn enter(
+    st: &mut GateState,
+    l: &Limits,
+    ip: IpAddr,
+    now: Instant,
+    close: Option<Close>,
+) -> Option<(u64, Option<Close>)> {
+    let local = ip.is_unspecified();
+    let key = if local { Vec::new() } else { ip_key(ip) };
+    if !local {
+        if st.rate.len() > 10_000 {
+            sweep_state(st, now);
+        }
+        let w = st.rate.entry(key.clone()).or_insert((now, 0));
+        if now.duration_since(w.0) >= HANDSHAKE_RATE_WINDOW {
+            *w = (now, 0);
+        }
+        let rate_full = w.1 >= l.handshake_rate;
+        if rate_full || st.per_ip.get(&key).copied().unwrap_or(0) >= l.per_ip {
             return None;
         }
-        st.total += 1;
-        st.handshakes += 1;
-        return Some(Admission {
-            ip: Vec::new(),
-            peer: None,
-            handshake: true,
-            released: false,
-        });
     }
-    let key = ip_key(ip);
-    if st.rate.len() > 10_000 {
-        sweep_state(&mut st, now);
-    }
-    let w = st.rate.entry(key.clone()).or_insert((now, 0));
-    if now.duration_since(w.0) >= HANDSHAKE_RATE_WINDOW {
-        *w = (now, 0);
-    }
-    let rate_full = w.1 >= g.limits.handshake_rate;
-    let l = g.limits;
-    if st.total >= l.total
-        || st.per_ip.get(&key).copied().unwrap_or(0) >= l.per_ip
-        || st.handshakes >= l.handshakes
-        || rate_full
-    {
+    if st.total >= l.total {
         return None;
     }
-    st.rate.get_mut(&key).unwrap().1 += 1;
+    let oldest = handshake_slot(st, l)?;
+    if !local {
+        st.rate.get_mut(&key).unwrap().1 += 1;
+        *st.per_ip.entry(key.clone()).or_insert(0) += 1;
+    }
+    let number = st.next;
+    st.next += 1;
     st.total += 1;
-    st.handshakes += 1;
-    *st.per_ip.entry(key.clone()).or_insert(0) += 1;
-    Some(Admission {
-        ip: key,
-        peer: None,
-        handshake: true,
-        released: false,
-    })
+    st.handshakes.insert(number);
+    let (ip, peer) = (key, None);
+    st.admitted.insert(number, Admitted { ip, peer, close });
+    Some((number, oldest))
+}
+
+/// Room for one more running handshake; `None`: there is none. If the table is full, the oldest one
+/// goes, and the caller closes it: a handshake takes a few round trips, so what has been there
+/// longest is most likely a connection that sends nothing, and those must not keep others out (9.2,
+/// PLANUNG HS2).
+fn handshake_slot(st: &mut GateState, l: &Limits) -> Option<Option<Close>> {
+    if st.handshakes.len() < l.handshakes {
+        return Some(None);
+    }
+    let oldest = *st.handshakes.first()?;
+    let close = st.admitted.get_mut(&oldest)?.close.take()?;
+    release_state(st, oldest);
+    Some(Some(close))
 }
 
 /// Which limit made `admit_conn` reject (for the audit log, 9.3): total, handshakes,
@@ -186,7 +239,7 @@ pub fn reject_reason(g: &Gate, ip: IpAddr) -> &'static str {
     let l = g.limits;
     if st.total >= l.total {
         "total"
-    } else if st.handshakes >= l.handshakes {
+    } else if st.handshakes.len() >= l.handshakes {
         "handshakes"
     } else if st.per_ip.get(&ip_key(ip)).copied().unwrap_or(0) >= l.per_ip {
         "ip"
@@ -195,15 +248,27 @@ pub fn reject_reason(g: &Gate, ip: IpAddr) -> &'static str {
     }
 }
 
-/// After the HELLO: limit per peer ID. false = let the handshake fail silently.
-pub fn admit_peer(g: &Gate, a: &mut Admission, peer: &PeerId) -> bool {
+fn is_peer_full(st: &GateState, l: &Limits, peer: &PeerId) -> bool {
+    st.per_peer.get(peer).copied().unwrap_or(0) >= l.per_peer
+}
+
+/// Has this peer as many connections as it may have? Then its HELLO is not answered.
+pub fn peer_full(g: &Gate, peer: &PeerId) -> bool {
+    is_peer_full(&g.state.lock().unwrap(), &g.limits, peer)
+}
+
+/// Once the peer has sent a valid message: limit per peer ID. false = close the connection; also
+/// after it has been released.
+pub fn admit_peer(g: &Gate, a: &Admission, peer: &PeerId) -> bool {
     let mut st = g.state.lock().unwrap();
-    let n = st.per_peer.entry(peer.clone()).or_insert(0);
-    if *n >= g.limits.per_peer {
+    if is_peer_full(&st, &g.limits, peer) {
         return false;
     }
-    *n += 1;
-    a.peer = Some(peer.clone());
+    let Some(x) = st.admitted.get_mut(&a.number) else {
+        return false;
+    };
+    x.peer = Some(peer.clone());
+    *st.per_peer.entry(peer.clone()).or_insert(0) += 1;
     true
 }
 
@@ -231,7 +296,7 @@ pub fn admit_key_fetch(g: &Gate, ip: &[u8], now: Instant) -> bool {
 /// `connections` and `connectionsPerPeer` like accepted ones (9.2, PLANUNG VM17).
 pub fn own_conn_allowed(g: &Gate, peer: &PeerId) -> bool {
     let st = g.state.lock().unwrap();
-    st.total < g.limits.total && st.per_peer.get(peer).copied().unwrap_or(0) < g.limits.per_peer
+    st.total < g.limits.total && !is_peer_full(&st, &g.limits, peer)
 }
 
 /// Counts an own connection; the returned function releases it when it ends.
@@ -245,46 +310,41 @@ pub fn count_own_conn(g: &Arc<Gate>, peer: &PeerId) -> impl FnOnce() + Send + 's
     move || {
         let mut st = g.state.lock().unwrap();
         st.total -= 1;
-        if let Some(n) = st.per_peer.get_mut(&peer) {
-            *n -= 1;
-            if *n == 0 {
-                st.per_peer.remove(&peer);
-            }
+        count_down(&mut st.per_peer, &peer);
+    }
+}
+
+fn count_down<K: Eq + std::hash::Hash>(counts: &mut HashMap<K, usize>, key: &K) {
+    if let Some(n) = counts.get_mut(key) {
+        *n -= 1;
+        if *n == 0 {
+            counts.remove(key);
         }
     }
 }
 
-/// The handshake of the connection has ended: it no longer counts as running.
-/// Calling it again does nothing.
-pub fn handshake_done(g: &Gate, a: &mut Admission) {
-    if a.handshake {
-        a.handshake = false;
-        g.state.lock().unwrap().handshakes -= 1;
-    }
-}
-
-/// Releases a connection (also after a failed handshake).
-pub fn release_conn(g: &Gate, a: &mut Admission) {
-    if a.released {
-        return;
-    }
-    handshake_done(g, a);
-    a.released = true;
+/// Ends counting the connection as a running handshake; calling it again does nothing. false: it had
+/// to make room for another one, or it was released.
+pub fn handshake_done(g: &Gate, a: &Admission) -> bool {
     let mut st = g.state.lock().unwrap();
+    st.handshakes.remove(&a.number);
+    st.admitted.contains_key(&a.number)
+}
+
+/// Releases a connection (also after a failed handshake); calling it again does nothing.
+pub fn release_conn(g: &Gate, a: &Admission) {
+    release_state(&mut g.state.lock().unwrap(), a.number);
+}
+
+fn release_state(st: &mut GateState, number: u64) {
+    let Some(a) = st.admitted.remove(&number) else {
+        return;
+    };
+    st.handshakes.remove(&number);
     st.total -= 1;
-    if let Some(n) = st.per_ip.get_mut(&a.ip) {
-        *n -= 1;
-        if *n == 0 {
-            st.per_ip.remove(&a.ip);
-        }
-    }
-    if let Some(p) = &a.peer
-        && let Some(n) = st.per_peer.get_mut(p)
-    {
-        *n -= 1;
-        if *n == 0 {
-            st.per_peer.remove(p);
-        }
+    count_down(&mut st.per_ip, &a.ip);
+    if let Some(p) = &a.peer {
+        count_down(&mut st.per_peer, p);
     }
 }
 
@@ -298,7 +358,7 @@ pub struct NodeConfig {
     pub limits: Limits,
     /// Creates the settings of each connection.
     pub rpc: Arc<dyn Fn() -> RpcConfig + Send + Sync>,
-    /// Called for each established connection (optional).
+    /// Called for each connection whose peer has sent a first valid message (optional).
     pub on_conn: Option<Arc<dyn Fn(RpcConn) + Send + Sync>>,
 }
 
@@ -400,37 +460,52 @@ impl NodeShared {
     }
 }
 
-/// Counts a new connection from `addr` (9.2); if a limit is reached it logs the
-/// rejection and returns `None` (the caller closes the connection).
-pub fn admit_or_close(node: &NodeShared, addr: Option<SocketAddr>) -> Option<Admission> {
-    let ip = addr.map_or(LOCAL_IP, |a| a.ip());
-    let a = admit_conn(&node.gate, ip, Instant::now());
-    if a.is_none()
-        && let Some(l) = &(node.cfg.rpc)().audit
-    {
+/// Writes a rejected connection into the audit log (9.3).
+fn log_rejected(rpc: &RpcConfig, peer: Option<&PeerId>, addr: Option<SocketAddr>, detail: &str) {
+    if let Some(l) = &rpc.audit {
         audit(
             &mut l.lock().unwrap(),
             "rejected",
-            None,
+            peer.map(|p| p.0.as_slice()),
             addr.map(|a| a.ip().to_string()).as_deref(),
-            reject_reason(&node.gate, ip),
+            detail,
             now_ms(),
         );
+    }
+}
+
+/// Counts a new connection from `addr` (9.2); if a limit is reached it logs the
+/// rejection and returns `None` (the caller closes the connection). The caller also closes it once
+/// `gone` tells that it had to make room, up to [`serve_admitted`].
+pub fn admit_or_close(node: &NodeShared, addr: Option<SocketAddr>) -> Option<Admission> {
+    let ip = addr.map_or(LOCAL_IP, |a| a.ip());
+    let gone = Arc::new(Notify::new());
+    let (cfg, told) = (node.cfg.clone(), gone.clone());
+    let close = Box::new(move || {
+        log_rejected(&(cfg.rpc)(), None, addr, "handshakes");
+        told.notify_one();
+    });
+    let a = admit(&node.gate, ip, Instant::now(), gone, Some(close));
+    if a.is_none() {
+        log_rejected(&(node.cfg.rpc)(), None, addr, reject_reason(&node.gate, ip));
     }
     a
 }
 
 /// Frees an admitted connection that is not served.
-pub fn release(node: &NodeShared, a: &mut Admission) {
+pub fn release(node: &NodeShared, a: &Admission) {
     release_conn(&node.gate, a);
 }
 
-/// Exchanges the HELLOs on an admitted connection, serves it and releases it at the end;
-/// `timeout` replaces the time of the handshake (WebSocket: what is left after the upgrade);
-/// `invite_from` is the key of the brake of `$invite` (EL11).
+/// Exchanges the HELLOs on an admitted connection, waits for the first message of the peer, serves
+/// the connection and releases it at the end. Until that first message the handshake may be the
+/// replay of an old one: it stays a running handshake with its limit and its deadline, and nobody
+/// hears of a connection to this peer (SPEC 4, PLANUNG HS1). `timeout` replaces the time of the
+/// handshake (WebSocket: what is left after the upgrade); `invite_from` is the key of the brake of
+/// `$invite` (EL11).
 pub fn serve_admitted(
     node: &NodeShared,
-    mut a: Admission,
+    a: Admission,
     stream: BoxStream,
     addr: Option<SocketAddr>,
     timeout: Option<Duration>,
@@ -442,9 +517,7 @@ pub fn serve_admitted(
         local,
         service,
     } = node.clone();
-    let ip_text = addr.map(|a| a.ip().to_string());
     let mut rpc = (cfg.rpc)();
-    let log = rpc.audit.clone();
     // HELLO_R carries the refs of the own tokens (8.7), as they are now (admin.tokens.put),
     // with `tokens_for` those for this peer (PLANUNG EL26)
     let tokens_for = rpc
@@ -464,75 +537,62 @@ pub fn serve_admitted(
             timeout: timeout.unwrap_or(cfg.accept.timeout),
             failure_delay: cfg.accept.failure_delay,
         };
-        let adm = Arc::new(Mutex::new(Admission {
-            ip: a.ip.clone(),
-            peer: None,
-            handshake: true,
-            released: true, // only a carrier for the peer ID; counting is done via `a`
-        }));
-        let adm2 = adm.clone();
-        let g2 = g.clone();
+        let end = Instant::now() + opts.timeout;
         let refs_for = tokens_for
             .map(|f| move |p: &PeerId| -> Vec<Vec<u8>> { crate::access::token_refs_of(&f(p)) });
-        let check = move |h: &Hello| {
+        let check = |h: &Hello| {
             let peer = h.peer_id.as_ref().ok_or(())?;
-            let mut x = adm2.lock().unwrap();
+            let ip = addr.map_or(Vec::new(), |a| ip_key(a.ip()));
             // a fetch of the static key: at most 10 per IP and minute (Q9)
             if h.kem.is_some()
                 && h.kem_static.is_none()
-                && !admit_key_fetch(&g2, &x.ip, Instant::now())
+                && !admit_key_fetch(&g, &ip, Instant::now())
             {
-                if let Some(l) = &log {
-                    audit(
-                        &mut l.lock().unwrap(),
-                        "rejected",
-                        Some(&peer.0),
-                        ip_text.as_deref(),
-                        "keyFetch",
-                        now_ms(),
-                    );
-                }
+                log_rejected(&rpc, Some(peer), addr, "keyFetch");
                 return Err(());
             }
-            if admit_peer(&g2, &mut x, peer) {
-                Ok(())
-            } else {
-                if let Some(l) = &log {
-                    audit(
-                        &mut l.lock().unwrap(),
-                        "rejected",
-                        Some(&peer.0),
-                        ip_text.as_deref(),
-                        "peer",
-                        now_ms(),
-                    );
-                }
-                Err(())
+            if peer_full(&g, peer) {
+                log_rejected(&rpc, Some(peer), addr, "peer");
+                return Err(());
             }
+            Ok(())
         };
-        let r = accept_hello_stream_for(
-            stream,
-            addr,
-            &cfg.handshake,
-            &opts,
-            &local,
-            check,
-            refs_for.as_ref().map(|f| f as RefsFor<'_>),
-        )
-        .await;
-        a.peer = adm.lock().unwrap().peer.clone();
-        handshake_done(&g, &mut a);
-        let Ok(sc) = r else {
-            release_conn(&g, &mut a);
-            return;
+        let handshake = async {
+            let refs_for = refs_for.as_ref().map(|f| f as RefsFor<'_>);
+            let hs = &cfg.handshake;
+            let mut sc =
+                accept_hello_stream_for(stream, addr, hs, &opts, &local, check, refs_for).await?;
+            await_peer(&mut sc, end.saturating_duration_since(Instant::now())).await?;
+            Ok::<_, TransportError>(sc)
         };
-        rpc.invite_from = invite_from;
-        let c = serve_rpc(sc, Some(service), rpc);
-        if let Some(f) = &cfg.on_conn {
-            f(c.clone());
+        let sc = tokio::select! {
+            // it had to make room: with the handshake its stream is dropped, and so closed
+            () = a.gone.notified() => None,
+            sc = handshake => sc.ok(),
+        };
+        let mut ready = None;
+        if let Some(sc) = sc
+            && let Some(peer) = &sc.remote_peer_id
+            // in the meantime this one may have had to make room, the peer may have been excluded
+            // (2.6), or others of it may have come
+            && handshake_done(&g, &a)
+            && !excluded(cfg.handshake.net, Some(peer))
+        {
+            if admit_peer(&g, &a, peer) {
+                ready = Some(sc);
+            } else {
+                log_rejected(&rpc, Some(peer), addr, "peer");
+            }
         }
-        rpc_done(&c).await;
-        release_conn(&g, &mut a);
+        if let Some(sc) = ready {
+            rpc.invite_from = invite_from;
+            let c = serve_rpc(sc, Some(service), rpc);
+            if let Some(f) = &cfg.on_conn {
+                f(c.clone());
+            }
+            rpc_done(&c).await;
+        }
+        release_conn(&g, &a);
     });
 }
 
@@ -584,6 +644,52 @@ mod tests {
         assert!(rates(&g).is_empty() && fetches(&g).is_empty());
         let open = g.state.lock().unwrap().per_ip.get(&old).copied();
         assert_eq!(open, Some(2), "open connections still count");
+    }
+
+    // HS2: the oldest running handshake makes room and gives back all it has counted for.
+    #[test]
+    fn a_handshake_makes_room() {
+        let g = create_gate(Limits {
+            handshakes: 2,
+            per_ip: 3,
+            total: 4,
+            ..DEFAULT_LIMITS
+        });
+        let now = Instant::now();
+        let closed = Arc::new(Mutex::new(vec![]));
+        let enter = |name: &'static str, ip: IpAddr| {
+            let of = closed.clone();
+            let close: Close = Box::new(move || of.lock().unwrap().push(name));
+            admit(&g, ip, now, Arc::default(), Some(close))
+        };
+        let peer = PeerId(vec![7; 34]);
+        let counts = || {
+            let st = g.state.lock().unwrap();
+            let peers = st.per_peer.values().sum::<usize>();
+            let of = |ip| st.per_ip.get(&ip_key(ip)).copied().unwrap_or(0);
+            (st.total, st.handshakes.len(), of(OLD), of(NEW), peers)
+        };
+        let done = enter("done", OLD).unwrap();
+        assert!(handshake_done(&g, &done) && admit_peer(&g, &done, &peer));
+        let first = enter("first", OLD).unwrap();
+        let second = enter("second", OLD).unwrap();
+        assert_eq!(counts(), (3, 2, 3, 0, 1));
+        // whoever is refused for another reason takes nobody's place
+        assert!(enter("too many of one IP", OLD).is_none());
+        assert!(closed.lock().unwrap().is_empty());
+        let third = enter("third", NEW).unwrap();
+        assert_eq!(*closed.lock().unwrap(), ["first"]);
+        assert_eq!(counts(), (3, 2, 2, 1, 1));
+        // what has made room is gone, whatever comes from it still
+        assert!(!admit_peer(&g, &first, &peer) && !handshake_done(&g, &first));
+        release_conn(&g, &first);
+        assert_eq!(counts(), (3, 2, 2, 1, 1));
+        for a in [&second, &third, &done] {
+            release_conn(&g, a);
+        }
+        assert_eq!(counts(), (0, 0, 0, 0, 0));
+        assert!(g.state.lock().unwrap().admitted.is_empty());
+        assert_eq!(*closed.lock().unwrap(), ["first"]);
     }
 
     // The sweep runs with the listener and ends with it.

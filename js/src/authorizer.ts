@@ -546,9 +546,11 @@ export type BusyChecks = { from: number; n: number; ms: number };
 /** Until when the counter counts: a window long enough that its checks took at most the share. */
 const busyUntil = (w: BusyChecks): number => w.from + Math.max(BUSY_WINDOW_MS, w.ms * BUSY_SHARE);
 
-/** No further check starts: too many, or they took too long together. */
-export const busyLimited = (w: BusyChecks, now: number): boolean =>
-	now < busyUntil(w) && (w.n >= BUSY_CHECKS || w.ms * BUSY_SHARE >= BUSY_WINDOW_MS);
+/** Too many checks, or they took too long together. */
+const isSpent = (w: BusyChecks): boolean => w.n >= BUSY_CHECKS || w.ms * BUSY_SHARE >= BUSY_WINDOW_MS;
+
+/** No further check starts, as long as the window lasts. */
+export const busyLimited = (w: BusyChecks, now: number): boolean => now < busyUntil(w) && isSpent(w);
 
 /**
  * Evaluates a token of the peer `p` (hex), inside `counted`. Ended because of time: once more, for the computer may
@@ -567,13 +569,15 @@ function run(az: Authorizer, p: string, t: Evaluated, code: string, extra = 0, f
 
 /**
  * Runs `f`, one question about the tokens of the peer `p` (hex), and counts what it cost: always if a
- * check in it ended because of time, otherwise from `COSTLY_SHARE` of the time limit on (9.2).
+ * check in it ended because of time, otherwise from `COSTLY_SHARE` of the time limit on (9.2). `own` counts
+ * it as well.
  */
-function counted<T>(az: Authorizer, p: string, f: () => T): T {
+function counted<T>(az: Authorizer, p: string, f: () => T, own?: BusyChecks): T {
 	const [slow, now] = [az.slow, monotonicNow()];
 	const r = f();
 	const [n, ms] = [az.slow - slow, monotonicNow() - now];
 	if (n === 0 && ms * COSTLY_SHARE < az.limits.timeMs) return r;
+	if (own) [own.n, own.ms] = [own.n + n, own.ms + ms];
 	const w = az.busy.get(p);
 	if (w && now < busyUntil(w)) az.busy.set(p, { from: w.from, n: w.n + n, ms: w.ms + ms });
 	else az.busy.set(p, { from: now, n, ms });
@@ -708,14 +712,20 @@ export function bundleAllows(az: Authorizer, peer: Uint8Array, t: TokenBundle, m
 /**
  * Has the peer presented a token that is valid at this moment, whatever it is for (2.6)? Without the
  * caches: a decision may be a minute old. A token only for certain methods counts if one of `calls`
- * is among them.
+ * is among them. These may be many: together the tokens may take as long as calls that follow each other,
+ * each its part of it, so that a slow one does not hide a good one behind it (9.2, PLANUNG NS13).
  */
 export function holdsValidToken(az: Authorizer, peer: Uint8Array, now: Date, calls: Array<Omit<CallFacts, "peer" | "now">> = []): boolean {
 	const p = toHex(peer);
 	const code = `peer(hex:${p});\nnode(hex:${toHex(az.node)});\ntime(${datalogTime(now)});\n${GROUP_POLICY}`;
-	// asked once: a slow token does not hide a good one behind it (9.2)
-	const full = isFull(az, p);
-	return counted(az, p, () => (az.peers.get(p) ?? []).some((t) => run(az, p, t, code, 0, full) === "allow" || calls.some((c) => evaluate(az, t, { ...c, peer, now }, full) === "allow")));
+	const [full, list] = [isFull(az, p), az.peers.get(p) ?? []];
+	// at least two: a single one may have ended because the computer was busy
+	const [n, ms] = [Math.max(2, Math.floor(BUSY_CHECKS / list.length)), BUSY_WINDOW_MS / BUSY_SHARE / list.length];
+	return list.some((t) => {
+		const own: BusyChecks = { from: 0, n: BUSY_CHECKS - n, ms: BUSY_WINDOW_MS / BUSY_SHARE - ms };
+		const holds = (f: () => Outcome) => !isSpent(own) && counted(az, p, f, own) === "allow";
+		return holds(() => run(az, p, t, code, 0, full)) || calls.some((c) => holds(() => evaluate(az, t, { ...c, peer, now }, full)));
+	});
 }
 
 /** Groups a peer proves (PLANUNG GZ3–GZ5), and whether they came from the cache. */

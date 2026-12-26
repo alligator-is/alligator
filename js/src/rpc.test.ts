@@ -130,11 +130,10 @@ test("responder waits for the initiator's first message", async (t) => {
 	const svc = testService();
 	const n = await startNode(t, svc);
 	const c = await dial(t, n, svc);
-	const s = await n.next();
-	await assert.rejects(invoke(s, 8, ["too early"], AbortSignal.timeout(100)));
-	assert.equal(s.out.size, 0, "no CALL sent");
+	await new Promise((r) => setTimeout(r, 100));
+	assert.equal(n.conns.length, 0, "nobody hears of a connection before");
 	await invoke(c, 8, ["x"]);
-	assert.equal(await invoke(s, 8, ["now"]), "now");
+	assert.equal(await invoke(await n.next(), 8, ["now"]), "now");
 });
 
 test("too many incoming calls: 429", async (t) => {
@@ -267,6 +266,7 @@ test("limits per 9.2", () => {
 	assert.ok(admitPeer(g, a3, p));
 	assert.ok(!admitPeer(g, a4, p), "per peer");
 	releaseConn(g, a3);
+	assert.ok(!admitPeer(g, a3, p), "one that is gone counts no more");
 	assert.ok(admitPeer(g, a4, p));
 
 	let now = 1_000_000;
@@ -288,7 +288,7 @@ test("limits per 9.2", () => {
 test("listener: limit per peer ID", async (t) => {
 	const svc = testService();
 	const n = await startNode(t, svc, {}, { ...DEFAULT_LIMITS, perPeer: 1 });
-	await dial(t, n, svc);
+	await invoke(await dial(t, n, svc), 8, ["x"]); // it counts from its first message on
 	await assert.rejects(
 		connectHello({ host: "127.0.0.1", port: n.port }, clientCfg, { features: 0n, manifestHash: svc.manifestHash, tokenRefs: [] }),
 		(e) => (e as { code?: string }).code === "handshake",

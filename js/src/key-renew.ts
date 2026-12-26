@@ -11,12 +11,14 @@ import { equalBytes } from "./bytes.ts";
 import { CODE } from "./callstate.ts";
 import type { Value } from "./cbor.ts";
 import { parsePeerId, type PeerId } from "./identity.ts";
-import { loadInviteDevices, readInviteDevices } from "./invite-devices.ts";
+import { fromGroup, loadInviteDevices, readInviteDevices } from "./invite-devices.ts";
 import { loadInviteRecords } from "./invites.ts";
 import { countsAt, firmIds, isShutOut, type KeyRole, keyRole, type KeyTrust } from "./key-trust.ts";
 import { dropKeyTodo, putKeyTodo, saveKeyTodo } from "./key-todo.ts";
-import { isExcluded, makeRenewal, MAX_RENEWAL_MARKS, missesExclusion, RENEWAL_FAST_MS, RENEWAL_GRACE_MS, RENEWAL_MARK_KEEP_MS, renewalMark, resignRenewal, ringKeys, ringMarks, roomForRenewal, sayAll, takeRenewal } from "./renewals.ts";
+import { heldDir, loadHeldFrom } from "./node.ts";
+import { fromFuture, isExcluded, keyTimes, makeRenewal, MAX_RENEWAL_MARKS, missesExclusion, RENEWAL_FAST_MS, RENEWAL_GRACE_MS, RENEWAL_MARK_KEEP_MS, renewalMark, resignRenewal, ringKeys, ringMarks, roomForRenewal, sayAll, takeRenewal } from "./renewals.ts";
 import { callError, type ServiceMethod } from "./rpc.ts";
+import { tokenRef } from "./token.ts";
 
 /** IDs of the two admin methods if the caller picks no others. */
 export const ADMIN_KEY_IDS = { status: 95, renew: 96 } as const;
@@ -76,13 +78,14 @@ function renew(k: KeyRenew, c: KeyRenewRequest): number {
 	const now = n.keys.now();
 	const { role, signer } = keyRole(k.trust);
 	if (!signer) throw bad(REFUSED[role as Exclude<KeyRole, "leads">]);
+	if (fromFuture(ring, now) !== undefined) throw bad("the last renewal is from the future: a clock is wrong");
 	// without the list a lost device would keep its root, and an own one could stay excluded
 	if (!readInviteDevices(dirname(n.path))) throw callError(CODE.internal, "invites/devices cannot be read");
 	const own = ownPeers(k);
 	// who is named is readmitted in any case: others may have heard of an exclusion that this node has not
 	const back = [...(c.back ?? []).flatMap((p) => idsOf(k, p)), ...own.flatMap((p) => idsOf(k, p)).filter((id) => isExcluded(ring, id))];
 	const waiting = n.keyTodo.peers.filter((x) => x.state !== "done").map((x) => x.peer);
-	const peers = [...(c.out ?? []), ...waiting.filter((p) => !isIn(c.out ?? [], p))].filter((p) => !isIn(c.back ?? [], p) && !isIn(own, p));
+	const peers = [...(c.out ?? []), ...waiting].filter((p, i, all) => !isIn(all.slice(0, i), p) && !isIn(c.back ?? [], p) && !isIn(own, p));
 	const out = peers.flatMap((p) => idsOf(k, p));
 	// one place is for the node itself, if somebody has excluded it
 	if (out.length + back.length >= MAX_RENEWAL_MARKS) throw bad(`at most ${MAX_RENEWAL_MARKS - 1} exclusions and readmissions at once`);
@@ -94,17 +97,25 @@ function renew(k: KeyRenew, c: KeyRenewRequest): number {
 	for (const p of c.back ?? []) dropKeyTodo(n.keyTodo, p);
 	delete k.missing;
 	if (n.rpc.audit) audit(n.rpc.audit, "invite", { detail: `key renewed, ${peers.length} out` });
-	try {
-		saveKeyTodo(dirname(n.path), n.keyTodo);
-	} finally {
-		// the ring has the new key, whatever else went wrong
-		k.changed();
-	}
+	// first the ring: if the node ends between the two, nobody is written down as excluded who is not
+	k.changed();
+	saveKeyTodo(dirname(n.path), n.keyTodo);
 	return ringKeys(ring)[0]!.from;
 }
 
+/**
+ * Whom this node knows as other devices of somebody who is to be excluded, and who stays: an exclusion
+ * names a peer, not a person. The caller hears of them and may exclude them too.
+ */
+function alsoKnown(k: KeyRenew, out: PeerId[]): PeerId[] {
+	const n = k.trust.setup;
+	const groups = n.held.flatMap((b) => loadHeldFrom(heldDir(n.path), tokenRef(b.token)) ?? []).map(fromGroup);
+	const also = groups.filter((g) => out.some((p) => isIn(g, p))).flat();
+	return also.filter((p, i) => !isIn(also.slice(0, i), p) && !isIn(out, p) && !isIn(ownPeers(k), p) && !isExcluded(n.keys.ring, p));
+}
+
 /** `admin.key.renew`: checks the request; with `later` it may only note who is to be excluded. Not too many in a row. */
-export function requestRenewal(k: KeyRenew, c: KeyRenewRequest): { from: number | null } {
+export function requestRenewal(k: KeyRenew, c: KeyRenewRequest): { from: number | null; also: PeerId[] } {
 	const n = k.trust.setup;
 	const { role } = keyRole(k.trust);
 	if (role !== "leads") throw bad(REFUSED[role]);
@@ -117,8 +128,10 @@ export function requestRenewal(k: KeyRenew, c: KeyRenewRequest): { from: number 
 	// Before anything is noted. Who is to be excluded now does not wait: a thief could use up the room.
 	const urgent = !c.later && (c.out ?? []).length > 0;
 	if (!room && !urgent && (!c.later || back.length > 0)) throw callError(CODE.tooMany, "renewed too often: wait until the next key applies");
-	if (!c.later) return { from: renew(k, c) };
+	const also = alsoKnown(k, c.out ?? []);
+	if (!c.later) return { from: renew(k, c), also };
 	const before = n.keyTodo.peers.map((x) => ({ ...x }));
+	const [newest] = n.keys.ring.renewals;
 	for (const p of c.out ?? []) putKeyTodo(n.keyTodo, { peer: p, since: now, state: "wait" });
 	for (const p of c.back ?? []) if (n.keyTodo.peers.some((x) => x.state !== "done" && equalBytes(x.peer, p))) dropKeyTodo(n.keyTodo, p);
 	try {
@@ -128,11 +141,24 @@ export function requestRenewal(k: KeyRenew, c: KeyRenewRequest): { from: number 
 		n.keyTodo.peers = before;
 		throw e;
 	}
-	return { from: back.length > 0 || (room && now >= nextRenewal(k)) ? renew(k, { ...c, back }) : null };
+	if (back.length === 0 && !(room && now >= nextRenewal(k))) return { from: null, also };
+	try {
+		return { from: renew(k, { ...c, back }), also };
+	} catch (e) {
+		// the same if it could not renew; once it has a new key, the request counts
+		if (n.keys.ring.renewals[0] === newest) {
+			n.keyTodo.peers = before;
+			saveKeyTodo(dirname(n.path), n.keyTodo);
+		}
+		throw e;
+	}
 }
 
 /** From when on this node renews by itself again. */
-const nextRenewal = (k: KeyRenew): number => ringKeys(k.trust.setup.keys.ring)[0]!.seq + KEY_RENEW_EVERY_MS;
+function nextRenewal(k: KeyRenew): number {
+	const { ring } = k.trust.setup.keys;
+	return Math.max(ringKeys(ring)[0]!.seq, ring.last?.seq ?? 0) + KEY_RENEW_EVERY_MS;
+}
 
 /**
  * An own device is lost: where it was `reported`, the key is renewed at once and takes over after
@@ -176,6 +202,14 @@ function settleTodo(k: KeyRenew): void {
 		x.since = n.keys.now();
 		changed = true;
 	}
+	// Done, but the ring says nothing about it: renewals.key was not written any more, or it is gone. Not
+	// at the very end, when the ring has already dropped it.
+	const told = n.keyTodo.peers.some((x) => x.state === "done") ? ringMarks(n.keys.ring).map((m) => m.who) : [];
+	for (const x of n.keyTodo.peers) {
+		if (x.state !== "done" || x.since <= n.keys.now() - RENEWAL_MARK_KEEP_MS + 86_400_000 || isIn(told, renewalMark(x.peer))) continue;
+		x.state = "wait";
+		changed = true;
+	}
 	const waiting = n.keyTodo.peers.filter((x) => x.state !== "done");
 	const records = waiting.length > 0 ? loadInviteRecords(dir) : [];
 	for (const x of waiting) {
@@ -194,6 +228,8 @@ export function keyDuty(k: KeyRenew): void {
 	// as long as nobody knows who is lost, no renewal seems to count: it would sign with every look
 	if (!readInviteDevices(dirname(n.path))) return;
 	settleTodo(k);
+	// as long as the last renewal is from the future, none can follow it: the status says so
+	if (fromFuture(ring, n.keys.now()) !== undefined) return;
 	const waiting = n.keyTodo.peers.filter((x) => x.state !== "done");
 	const missing = missesExclusion(ring, n.keys.now());
 	if (!missing) delete k.missing;
@@ -225,10 +261,6 @@ export function keyStatus(k: KeyRenew): Value {
 	const n = k.trust.setup;
 	const { ring } = n.keys;
 	const now = n.keys.now();
-	const keys = ringKeys(ring);
-	const i = Math.max(keys.findIndex((x) => x.from <= now), 0);
-	// of several to come the earliest: after a theft the newest one overtakes the one before it
-	const coming = keys.slice(0, i).map((x) => x.from);
 	const known = [...n.keyTodo.peers.map((x) => x.peer), ...loadInviteDevices(dirname(n.path)).devices.map((d) => d.peer)];
 	const roots = loadInviteDevices(dirname(n.path)).devices.map((d) => renewalMark(d.rootId));
 	const out = ringMarks(ring)
@@ -236,14 +268,14 @@ export function keyStatus(k: KeyRenew): Value {
 		.sort((a, b) => b.at - a.at)
 		.map((m) => ({ peer: known.find((p) => equalBytes(renewalMark(p), m.who)) ?? null, time: m.at }));
 	const waiting = n.keyTodo.peers.filter((x) => x.state !== "done");
+	const future = fromFuture(ring, now);
 	return {
 		role: keyRole(k.trust).role,
-		since: keys[i]!.from,
-		next: coming.length > 0 ? Math.min(...coming) : null,
-		old: keys.length > i + 1 && now < keys[i]!.from + RENEWAL_GRACE_MS ? keys[i]!.from + RENEWAL_GRACE_MS : null,
+		...keyTimes(ring, now),
 		out,
 		waiting: waiting.map((x) => ({ peer: x.peer, time: x.since })),
 		renews: waiting.some((x) => x.state === "wait") ? Math.max(nextRenewal(k), now) : null,
+		...(future === undefined ? {} : { future }),
 	};
 }
 

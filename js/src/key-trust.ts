@@ -9,7 +9,7 @@ import { type Authorizer, bundleAllows, type CallFacts, holdsValidToken, rootSco
 import { equalBytes, toHex } from "./bytes.ts";
 import { CODE } from "./callstate.ts";
 import type { PeerId } from "./identity.ts";
-import { fromGroup, inviterOf, type InviteDevice, loadInviteDevices, readInviteDevices } from "./invite-devices.ts";
+import { fromGroup, inviterOf, type InviteDevice, knownGroup, loadInviteDevices, readInviteDevices } from "./invite-devices.ts";
 import { loadInviteRecords } from "./invite-records.ts";
 import { KEY_TODO_FILE, saveKeyTodo } from "./key-todo.ts";
 import { type HeldFrom, heldDir, loadHeldFrom, loadHeldRoot, type NodeSetup, saveHeldFrom } from "./node.ts";
@@ -151,7 +151,7 @@ export function trustsRenewal(t: KeyTrust, from: PeerId | undefined, r: Renewal,
 	const own = ownIds(t);
 	if (among(own, signer)) return { firm };
 	if (own.some((id) => r.marks.some((m) => m.out && equalBytes(m.who, renewalMark(id))))) return false;
-	const groups = followed(n).map((f) => ({ group: fromGroup(f.from), rootId: f.rootId }));
+	const groups = followed(n).map((f) => ({ group: knownGroup(n, f.from, f.rootId), rootId: f.rootId })).filter((g) => g.group.length > 0);
 	if (groups.some((g) => among(g.group, signer) || (g.rootId !== undefined && equalBytes(g.rootId, signer)))) return { firm };
 	if (!from || !(among(own, from) || groups.some((g) => among(g.group, from)))) return false;
 	const by = [renewalMark(from), ...path];

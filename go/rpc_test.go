@@ -86,6 +86,13 @@ func dialNode(t *testing.T, n *testNode, svc *Service, rpc RPCConfig) *RPCConn {
 	return c
 }
 
+// accepted returns the other end of c, a connection of dialNode over which nothing has gone out: an empty
+// message, as a pool sends it, makes it count there (SPEC 4).
+func accepted(n *testNode, c *RPCConn) *RPCConn {
+	send(c, Frame{Type: FramePad})
+	return <-n.conns
+}
+
 func code(err error) uint64 {
 	var ce *CallError
 	if errors.As(err, &ce) {
@@ -165,16 +172,15 @@ func TestRPCResponderWaitsForInitiator(t *testing.T) {
 	svc := testService(t, nil, nil)
 	n := startNode(t, svc, RPCConfig{}, Limits{})
 	c := dialNode(t, n, svc, RPCConfig{})
-	s := <-n.conns
-	ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
-	defer cancel()
-	if _, err := Invoke(ctx, s, 8, []any{"too early"}); !errors.Is(err, context.DeadlineExceeded) {
-		t.Fatalf("responder was allowed to send before the first message: %v", err)
+	select {
+	case <-n.conns:
+		t.Fatal("somebody hears of a connection before its first message")
+	case <-time.After(100 * time.Millisecond):
 	}
 	if _, err := Invoke(context.Background(), c, 8, []any{"x"}); err != nil {
 		t.Fatal(err)
 	}
-	r, err := Invoke(context.Background(), s, 8, []any{"now"})
+	r, err := Invoke(context.Background(), <-n.conns, 8, []any{"now"})
 	if err != nil || r != "now" {
 		t.Fatalf("Responder → Initiator: %v %v", r, err)
 	}
@@ -423,6 +429,9 @@ func TestGateLimits(t *testing.T) {
 		t.Fatal("limit per peer ID")
 	}
 	ReleaseConn(g, a3)
+	if AdmitPeer(g, a3, p) {
+		t.Fatal("one that is gone counts")
+	}
 	if !AdmitPeer(g, a4, p) {
 		t.Fatal("peer after release")
 	}
@@ -462,7 +471,7 @@ func TestListenerPerPeerLimit(t *testing.T) {
 	l := DefaultLimits()
 	l.PerPeer = 1
 	n := startNode(t, svc, RPCConfig{}, l)
-	dialNode(t, n, svc, RPCConfig{})
+	accepted(n, dialNode(t, n, svc, RPCConfig{}))
 	hc, _ := cfgs(t)
 	if _, err := DialHello(context.Background(), "tcp", n.addr, hc, Hello{ManifestHash: svc.ManifestHash}); !errors.Is(err, ErrHandshake) {
 		t.Fatalf("second connection of the same peer: %v", err)

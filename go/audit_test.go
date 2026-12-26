@@ -299,6 +299,7 @@ func TestAuditConnections(t *testing.T) {
 	if sc, err := DialHello(ctx, "tcp", n.addr, hc, Hello{ManifestHash: svc.ManifestHash}); err == nil {
 		other := ServeRPC(sc, svc, RPCConfig{})
 		t.Cleanup(func() { CloseRPC(other) })
+		send(other, Frame{Type: FramePad})
 	} else {
 		t.Fatal(err)
 	}

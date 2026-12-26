@@ -8,20 +8,23 @@ import { dirname, join } from "node:path";
 import { test, type TestContext } from "node:test";
 import { revoke } from "./authorizer.ts";
 import { CODE } from "./callstate.ts";
+import { KIND } from "./manifest.ts";
 import type { Value } from "./cbor.ts";
 import { loadNodeConfig } from "./config-load.ts";
 import { toHex } from "./bytes.ts";
 import { FEATURE_KEY_SYNC, FEATURE_RENEWED } from "./hello.ts";
 import { createIdentity, type Identity, peerIdText } from "./identity.ts";
-import { saveInviteDevices } from "./invites.ts";
-import { createKeyShare, KEY_SYNC, KEY_SYNC_PER_MINUTE, keySweep, learnKeys, meetKeys, renewalFeatures, syncKeys } from "./key-share.ts";
+import { refreshKnownPeers, saveInviteDevices } from "./invites.ts";
+import { createKeyShare, KEY_SYNC, KEY_SYNC_ID, KEY_SYNC_PER_MINUTE, keySweep, learnKeys, meetKeys, renewalFeatures, syncKeys } from "./key-share.ts";
 import { saveKeyTodo } from "./key-todo.ts";
 import { followsInviter, keyRole, type KeyTrust, mayHaveKeys, offeredRenewals, ownRootOf, trustsRenewal } from "./key-trust.ts";
 import { nodeFromConfig, saveHeld, saveHeldFrom, saveHeldRoot } from "./node.ts";
 import { createKeyRing, isExcluded, type KeyRing, loadKeyRing, makeRenewal, MAX_RENEWAL_PATH, RENEWAL_SPREAD_MS, type RenewalChange, type RenewalEntry, renewalEntryValue, renewalId, renewalMark, type RenewalSigner, RENEWALS_FILE, ringAt, saveKeyRing, takeRenewal } from "./renewals.ts";
-import { createRoot, inspectToken, issueToken, type Root, rootIdText } from "./roots.ts";
-import { closeRpc, isCallError, openStreamName, type RpcConn, serveRpc, streamCloseSend, streamRecv, streamResult, streamSend } from "./rpc.ts";
+import { createRoot, inspectToken, issueToken, issueTokenCode, type Root, rootIdText } from "./roots.ts";
+import { sendFrame } from "./rpc-calls.ts";
+import { closeRpc, createService, isCallError, openStreamName, type RpcConn, serveRpc, streamCloseSend, streamRecv, streamResult, streamSend } from "./rpc.ts";
 import { nodeConns, nodeDial, type RunningNode, runNode } from "./run.ts";
+import type { SecureConn } from "./secure.ts";
 import { tokenRef, tokenRefsOf, type TokenBundle } from "./token.ts";
 import { connectHello } from "./transport.ts";
 import { parseMultiaddr } from "./multiaddr.ts";
@@ -160,8 +163,8 @@ test("a token only for one port forwarding is a valid one too", async (t) => {
 	const s = folder(t, 1, { forward: { ssh: "127.0.0.1:22" } });
 	const c = folder(t, 2);
 	put(s, renewed(one(), "two", { root }));
-	const only = { holder: id(2).peerId, rights: ["node.forward.open"], expires: hour(1), checks: ['check if method("node.forward.open"), arg(0, "ssh")'] };
-	await hold(c, await issueToken(root, only as Parameters<typeof issueToken>[1]));
+	const only = 'right("node.forward.open"); check if method("node.forward.open"), arg(0, "ssh");';
+	await hold(c, await issueTokenCode(root, `holder(hex:${toHex(id(2).peerId)}); ${only} check if time($t), $t < ${hour(1).toISOString().slice(0, 19)}Z;`));
 	const [server, client] = [await start(t, s), await start(t, c)];
 	await dial(client, server);
 	await until("it has the new key", () => existsSync(join(c, RENEWALS_FILE)));
@@ -224,6 +227,10 @@ test("a changed renewal, a wrong or missing key, another network and a flood of 
 	await assert.rejects(ask(conn, ids, [["nothing"]]), refused(CODE.badRequest));
 	// more than the callee has asked for
 	await assert.rejects(ask(conn, ids, [[renewalEntryValue(entry), [], []], [renewalEntryValue(entry), [], []]]), refused(CODE.badRequest));
+	// a key longer than node.json allows
+	await assert.rejects(ask(conn, ids, [[renewalEntryValue(entry), ["x".repeat(257)], []]]), refused(CODE.badRequest));
+	const empty = makeRenewal(one(), { root }, Date.now(), {}, "").entry;
+	await assert.rejects(ask(conn, [renewalId(empty.note)], [[renewalEntryValue(empty), [""], []]]), refused(CODE.badRequest));
 	for (const keys of [[], ["three"]]) assert.deepEqual((await ask(conn, ids, [[renewalEntryValue(entry), keys, []]])).items, []);
 	const foreign = makeRenewal(createKeyRing("their key"), { root }, Date.now(), {}, "theirs").entry;
 	assert.deepEqual((await ask(conn, [renewalId(foreign.note)], [[renewalEntryValue(foreign), ["theirs"], []]])).items, []);
@@ -321,6 +328,65 @@ test("a guest follows the node through which it came, not another one that invit
 	assert.deepEqual([followsInviter(k.setup, id(12).peerId), followsInviter(k.setup, id(21).peerId)], [true, false]);
 });
 
+test("the inviting node of a group is excluded: its other devices are strangers too, unless it is only lost", async (t) => {
+	const dir = folder(t, 5, { roots: [], invite: { groups: ["family"] } });
+	const invited = async (r: Root, from: number, key: boolean) => {
+		const token = await grant(r, 5, ["echo"], hour(1));
+		await hold(dir, token);
+		saveHeldRoot(join(dir, "held"), tokenRef(token.token), r.rootId);
+		saveHeldFrom(join(dir, "held"), tokenRef(token.token), { peer: id(from).peerId, at: 1, devices: [id(from + 1).peerId], ...(key ? { key } : {}) });
+	};
+	await invited(other, 11, true);
+	await invited(root, 21, false);
+	saveKeyTodo(dir, { guest: true, peers: [] });
+	const known = (k: KeyTrust) => (refreshKnownPeers(k.setup), [11, 12, 21, 22].map((b) => [mayHaveKeys(k, id(b).peerId), k.setup.rpc.access!.known!.has(toHex(id(b).peerId))]).flat());
+	const hear = (k: KeyTrust, signer: RenewalSigner, out: number) => {
+		const { entry } = makeRenewal(k.setup.keys.ring, signer, Date.now(), { out: [id(out).peerId] }, "two");
+		assert.equal(takeRenewal(k.setup.keys.ring, entry, ["two"], Date.now(), (x, e) => trustsRenewal(k, id(11).peerId, x, e)), "ok");
+	};
+	let k = await trustOf(dir);
+	assert.deepEqual(known(k), Array(8).fill(true));
+	hear(k, { identity: id(11) }, 21);
+	assert.deepEqual(known(k), [true, true, true, true, false, false, false, false], "nobody has named the second device, but who invited here is gone");
+	// also if only the word of who excluded it is left
+	const { ring } = k.setup.keys;
+	ring.left = [{ by: renewalMark(id(11).peerId), marks: ring.renewals[0]!.renewal.marks.filter((m) => m.out) }];
+	const { entry } = makeRenewal(one(), { root: other }, Date.now(), {}, "two");
+	ring.renewals = [];
+	assert.equal(takeRenewal(ring, entry, ["two"], Date.now(), () => true), "ok");
+	assert.deepEqual(known(k), [true, true, true, true, false, false, false, false]);
+	// its own other device says so: then only this one is lost
+	k = await trustOf(dir);
+	hear(k, { identity: id(12) }, 11);
+	assert.deepEqual(known(k), [false, false, true, true, true, true, true, true]);
+	assert.equal(takes(k, { identity: id(12) }, 12), true);
+});
+
+test("a running node hears that who invited it is excluded: its other devices are strangers at once", async (t) => {
+	const dir = folder(t, 5, { limits: { admissionS: 1 } });
+	const token = await grant(root, 5, ["echo"], hour(1));
+	await hold(dir, token);
+	saveHeldRoot(join(dir, "held"), tokenRef(token.token), root.rootId);
+	saveHeldFrom(join(dir, "held"), tokenRef(token.token), { peer: id(11).peerId, at: 1, devices: [id(12).peerId] });
+	const n = await start(t, dir);
+	const [host, port] = n.addresses[0]!.split(":");
+	const service = createService([]);
+	/** The other device comes without a token. Does it get in? */
+	const knock = async () => {
+		const sc = await connectHello({ host: host!, port: Number(port) }, { profile: "classic", appKey: "one", seed: seed(12), remote: n.peerId }, { features: 0n, manifestHash: service.manifestHash, tokenRefs: [] });
+		const c = serveRpc(sc, service);
+		sendFrame(c, { type: "pad", bytes: new Uint8Array(0) });
+		await Promise.race([c.done, new Promise((r) => setTimeout(r, 1500))]);
+		const stays = !c.closed;
+		closeRpc(c);
+		return stays;
+	};
+	assert.equal(await knock(), true);
+	put(dir, renewed(one(), "two", deviceRoot(1), { out: [id(11).peerId] }));
+	await quiet(); // it looks at its file every 20 ms
+	assert.equal(await knock(), false);
+});
+
 test("with a root of the network neither devices nor inviting nodes count, only it and its tokens", async (t) => {
 	const strict = await trustOf(folder(t, 6));
 	assert.equal(takes(strict, { root }, 9), true);
@@ -401,16 +467,50 @@ test("in a network that has never renewed its key nothing is sent", async (t) =>
 	const trust = await trustOf(folder(t, 1));
 	const s = createKeyShare({ trust, conns: () => [], changed: () => {} });
 	const { setup } = trust;
-	const met = (features: bigint) => {
-		const c = { peer: id(2).peerId, closed: false, sc: { remoteHello: { features } } } as unknown as RpcConn;
+	const met = (features: bigint, named?: bigint) => {
+		const c = { peer: id(2).peerId, closed: false, sc: { initiator: named === undefined, named, remoteHello: { features } } } as unknown as RpcConn;
 		meetKeys(s, c);
 		return s.running.delete(c);
 	};
 	assert.equal(renewalFeatures(setup), FEATURE_KEY_SYNC);
 	assert.deepEqual([met(0n), met(FEATURE_KEY_SYNC), met(FEATURE_KEY_SYNC | FEATURE_RENEWED)], [false, false, true]);
+	// whoever was dialed leaves the asking to the other side
+	assert.deepEqual([met(FEATURE_KEY_SYNC, FEATURE_KEY_SYNC), met(FEATURE_KEY_SYNC | FEATURE_RENEWED, FEATURE_KEY_SYNC)], [false, false]);
 	setup.keys.ring = renewed(one(), "two", { root });
 	assert.equal(renewalFeatures(setup), FEATURE_KEY_SYNC | FEATURE_RENEWED);
 	assert.deepEqual([met(0n), met(FEATURE_KEY_SYNC)], [false, true], "an older node is not asked");
+	// unless its first renewal has come since its HELLO: the other side does not know that there is one
+	assert.deepEqual([met(FEATURE_KEY_SYNC, FEATURE_KEY_SYNC | FEATURE_RENEWED), met(FEATURE_KEY_SYNC, FEATURE_KEY_SYNC)], [false, true]);
+});
+
+test("the first renewal comes between the HELLO and the first message: whoever was dialed asks (HS5)", async (t) => {
+	const s = folder(t, 1);
+	const server = await start(t, s);
+	const [host, port] = server.addresses[0]!.split(":");
+	let asked = 0;
+	const service = createService([{ name: KEY_SYNC, id: KEY_SYNC_ID, kind: KIND.duplex, stream: async () => (asked++, null) }]);
+	const cfg = { profile: "classic" as const, appKey: "one", seed: seed(2), remote: server.peerId };
+	const hello = { features: FEATURE_KEY_SYNC, manifestHash: service.manifestHash, tokenRefs: [] };
+	const open = () => connectHello({ host: host!, port: Number(port) }, cfg, hello);
+	const speak = (sc: SecureConn) => {
+		const c = serveRpc(sc, service);
+		t.after(() => closeRpc(c));
+		sendFrame(c, { type: "pad", bytes: new Uint8Array(0) });
+	};
+	const before = await open();
+	put(s, renewed(one(), "two", { root }));
+	let after = await open();
+	while (!(after.remoteHello!.features & FEATURE_RENEWED)) {
+		after.socket.destroy();
+		await new Promise((r) => setTimeout(r, 150)); // at most 10 handshakes per second
+		after = await open();
+	}
+	speak(before);
+	await until("asked", () => asked === 1);
+	// who knows from the HELLO that there is something asks by itself
+	speak(after);
+	await quiet();
+	assert.equal(asked, 1);
 });
 
 /** A guest of the node `from` with the invitation root `r`; `devices`: those of `from`. */

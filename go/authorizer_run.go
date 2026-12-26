@@ -113,10 +113,11 @@ type busyChecks struct {
 // busyUntil: until when the counter counts, a window long enough that its checks took at most the share.
 func busyUntil(w busyChecks) time.Time { return w.from.Add(max(BusyWindow, w.took*BusyShare)) }
 
-// busyLimited: no further check starts, too many or they took too long together.
-func busyLimited(w busyChecks, now time.Time) bool {
-	return now.Before(busyUntil(w)) && (w.n >= BusyChecks || w.took*BusyShare >= BusyWindow)
-}
+// isSpent: too many checks, or they took too long together.
+func isSpent(w busyChecks) bool { return w.n >= BusyChecks || w.took*BusyShare >= BusyWindow }
+
+// busyLimited: no further check starts, as long as the window lasts.
+func busyLimited(w busyChecks, now time.Time) bool { return now.Before(busyUntil(w)) && isSpent(w) }
 
 func (az *Authorizer) isFull(peer []byte) bool {
 	w, ok := az.busy[hex.EncodeToString(peer)]
@@ -133,12 +134,18 @@ func SweepBusyChecks(az *Authorizer, now time.Time) {
 // counted runs f, one question about the tokens of peer, and counts what it cost: always if a check in
 // it ended because of time, otherwise from CostlyShare of the time limit on (9.2). The caller holds
 // az.mu.
-func counted[T any](az *Authorizer, peer []byte, f func() T) T {
+func counted[T any](az *Authorizer, peer []byte, f func() T) T { return countedToo(az, peer, nil, f) }
+
+// countedToo adds what it cost to own as well, if there is one.
+func countedToo[T any](az *Authorizer, peer []byte, own *busyChecks, f func() T) T {
 	slow, from, start := az.slow, time.Now(), shortClock()
 	r := f()
 	n, took := az.slow-slow, shortClock()-start
 	if n == 0 && took*CostlyShare < az.timeLimit() {
 		return r
+	}
+	if own != nil {
+		own.n, own.took = own.n+n, own.took+took
 	}
 	p := hex.EncodeToString(peer)
 	w, ok := az.busy[p]

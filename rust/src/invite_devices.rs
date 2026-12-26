@@ -11,7 +11,8 @@ use crate::invite_create::t;
 use crate::invite_records::{MAX_INVITE_DEVICES, int, load_invite_records, uint};
 use crate::invite_redeem::{InviteShared, forget_redemptions, invite_shared};
 use crate::invites::{INVITE_DIR, bad};
-use crate::node::{HeldFrom, NodeSetup, load_held_from, write_atomic};
+use crate::node::{HeldFrom, NodeSetup, load_held_from, load_held_root, write_atomic};
+use crate::renewals::{KeyRing, excluded_by, is_excluded, renewal_mark};
 use crate::rpc::{CODE_FORBIDDEN, CODE_TOO_MANY, RpcConn, invoke};
 use crate::rpc::{
     CODE_INTERNAL, CODE_NOT_FOUND, Call, CallError, ServiceMethod, call_error, handler,
@@ -190,6 +191,18 @@ pub(crate) fn from_group(f: &HeldFrom) -> Vec<PeerId> {
     out
 }
 
+/// [`from_group`], as long as these count here. An exclusion names a peer, but it means a person:
+/// once the inviting node is excluded, its other devices are strangers too, and none of them gets the
+/// key any more. Unless one of them says so itself: then the inviting node is only a lost device
+/// (PLANUNG NS4). `root_id`: the root of its invitations.
+pub(crate) fn known_group(ring: &KeyRing, f: &HeldFrom, root_id: Option<&[u8]>) -> Vec<PeerId> {
+    let group = from_group(f);
+    let by = excluded_by(ring, &inviter_of(f).0);
+    let ids = group.iter().map(|p| p.0.as_slice()).chain(root_id);
+    let own = by.is_empty() || ids.into_iter().any(|id| by.contains(&renewal_mark(id)));
+    if own { group } else { Vec::new() }
+}
+
 /// The own tokens for a connection to `peer` (SPEC 8.7, PLANUNG EL26): first those of an
 /// invitation whose inviting node or one of its own devices is `peer` (`held/<ref>.from`),
 /// then those without such a binding, never one bound only to other nodes; at most 8 (the
@@ -252,8 +265,13 @@ pub fn refresh_known_peers(x: &InviteShared) {
         .collect();
     let held = x.node.lock().unwrap().held.clone();
     for b in held {
-        if let Some(f) = load_held_from(&x.path, &token_ref(&b.token)) {
-            known.extend(from_group(&f).into_iter().map(|p| p.0));
+        let r = token_ref(&b.token);
+        if let Some(f) = load_held_from(&x.path, &r) {
+            let root = load_held_root(&x.path, &r);
+            let ring = x.keys.ring.lock().unwrap();
+            let group = known_group(&ring, &f, root.as_deref());
+            let group = group.into_iter().map(|p| p.0);
+            known.extend(group.filter(|p| !is_excluded(&ring, p)));
         }
     }
     *x.access.known.lock().unwrap() = known;

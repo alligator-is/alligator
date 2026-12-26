@@ -105,25 +105,24 @@ func (x *renewBench) states() []KeyTodoState {
 	return out
 }
 
-// request is RequestRenewal: from when the new key applies, 0 if there is none yet.
+// request is RequestRenewal: from when the new key applies, 0 if there is none yet. No other devices of
+// those to exclude are known here.
 func (x *renewBench) request(c KeyRenewRequest) uint64 {
 	x.t.Helper()
-	from, renewed, err := RequestRenewal(x.k, c)
+	a, err := RequestRenewal(x.k, c)
 	if err != nil {
 		x.t.Fatal(err)
 	}
-	if !renewed && from != 0 {
-		x.t.Fatal("no new key, but a time for it")
-	}
-	return from
+	wantEqual(x.t, "also", a.Also, []PeerID{})
+	return a.From
 }
 
 // refused checks the error of a request.
 func (x *renewBench) refused(c KeyRenewRequest, code uint64, text string) {
 	x.t.Helper()
-	_, renewed, err := RequestRenewal(x.k, c)
-	if renewed || codeOfErr(err) != code || !strings.Contains(err.Error(), text) {
-		x.t.Errorf("%v %v, expected %d %s", renewed, err, code, text)
+	a, err := RequestRenewal(x.k, c)
+	if a.From != 0 || codeOfErr(err) != code || !strings.Contains(err.Error(), text) {
+		x.t.Errorf("%v %v, expected %d %s", a.From, err, code, text)
 	}
 }
 
@@ -315,10 +314,10 @@ func TestKeyRenewListNotSaved(t *testing.T) {
 	if err := os.Mkdir(filepath.Join(x.dir, KeyTodoFile), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	_, renewed, err := RequestRenewal(x.k, KeyRenewRequest{Out: peersOf(9)})
-	wantEqual(t, "on request", []any{renewed, err != nil, x.told, x.out(9)}, []any{true, true, 1, true})
+	a, err := RequestRenewal(x.k, KeyRenewRequest{Out: peersOf(9)})
+	wantEqual(t, "on request", []any{a.From, err != nil, x.told, x.out(9)}, []any{renewT0 + renewSpread, true, 1, true})
 	x.devices([]byte{2}, 2)
-	renewed, err = DeviceLost(x.k, storesPeer(2), true)
+	renewed, err := DeviceLost(x.k, storesPeer(2), true)
 	wantEqual(t, "a lost device", []any{renewed, err != nil, x.told, x.out(2)}, []any{true, true, 2, true})
 }
 
@@ -339,8 +338,8 @@ func TestKeyRenewNoRoom(t *testing.T) {
 	if err := errors.Join(os.Remove(file), os.Mkdir(file, 0o700)); err != nil {
 		t.Fatal(err)
 	}
-	if _, renewed, err := RequestRenewal(x.k, KeyRenewRequest{Later: true, Out: peersOf(7), Back: peersOf(8)}); renewed || err == nil {
-		t.Errorf("a list that cannot be saved: %v %v", renewed, err)
+	if a, err := RequestRenewal(x.k, KeyRenewRequest{Later: true, Out: peersOf(7), Back: peersOf(8)}); a.From != 0 || err == nil {
+		t.Errorf("a list that cannot be saved: %v %v", a.From, err)
 	}
 	if err := os.Remove(file); err != nil {
 		t.Fatal(err)

@@ -129,7 +129,10 @@ async fn dial(n: &Node, seed: &'static [u8; 32], tokens: Vec<TokenBundle>) -> Rp
         kem_random: None,
         net: None,
     };
-    let sc = connect_hello(&n.addr, &hs, &hello).await.unwrap();
+    let mut sc = connect_hello(&n.addr, &hs, &hello).await.unwrap();
+    // it counts at the other side from its first message on
+    let pad = encode_frames(&[Frame::Pad(vec![])]).unwrap();
+    send(&mut sc, &pad).await.unwrap();
     serve_rpc(
         sc,
         Some(n.svc.clone()),

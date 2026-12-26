@@ -92,10 +92,9 @@ test("both sides dial each other at the same time and keep the same one (5.2)", 
 	const b = await node(t, 3);
 	const [ca, cb] = await Promise.all([nodeDial(a, b.peerId, [addrOf(b)]), nodeDial(b, a.peerId, [addrOf(a)])]);
 	assert.ok(ca && cb);
-	await until("one connection left on both sides", () => nodeConns(a, b.peerId).length === 1 && nodeConns(b, a.peerId).length === 1);
-	const [x] = nodeConns(a, b.peerId);
-	const [y] = nodeConns(b, a.peerId);
-	assert.equal(x!.sc.socket.localPort, y!.sc.socket.remotePort, "the same connection");
+	const ends = () => [nodeConns(a, b.peerId), nodeConns(b, a.peerId)] as const;
+	await until("the same connection left on both sides", () => ends().every((l) => l.length === 1) && ends()[0][0]!.sc.socket.localPort === ends()[1][0]!.sc.socket.remotePort);
+	const [[x], [y]] = ends();
 	// it is the one the smaller peer ID dialed (5.2)
 	const smaller = Buffer.compare(Buffer.from(a.peerId), Buffer.from(b.peerId)) < 0 ? x! : y!;
 	assert.equal(smaller.sc.initiator, true);
@@ -180,7 +179,7 @@ test("onPeer reports closing and idle after $goaway (VM2)", async (t) => {
 	const states: string[] = [];
 	const a = await node(t, 3, {}, ["echo"], (p, s) => states.push(`${peerIdText(p) === b.peer ? "b" : "?"}:${s}`));
 	const c = await nodeConnect(a, b.peerId, { addrs: [addrOf(b)] });
-	await nodeConnect(b, a.peerId).then((x) => x.closed); // B has it too
+	await until("B has it too", () => nodeConns(b, a.peerId).length === 1);
 	const bs = nodeConns(b, a.peerId)[0]!;
 	const { goawayRpc, GOAWAY } = await import("./rpc.ts");
 	await goawayRpc(bs, GOAWAY.idle);

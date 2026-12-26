@@ -121,7 +121,7 @@ fn check_renewals_of_pq_roots() {
 #[test]
 fn rings_step_by_step() {
     let v = vectors();
-    assert!(list(&v["rings"]).len() >= 146);
+    assert!(list(&v["rings"]).len() >= 154);
     for c in list(&v["rings"]) {
         let start = c["start"].as_str().unwrap();
         let mut r = create_key_ring(start);
@@ -148,6 +148,12 @@ fn step(r: &mut KeyRing, s: &J, start: &str, at: &str) {
         assert_eq!(kept(r), s["kept"], "{at}");
     } else if has("make") {
         let root = classic(&unhex(&s["seed"]));
+        if s["expect"].is_null() {
+            let signer = RenewalSigner::Root(&root);
+            let e = make_renewal(r, &signer, now(), &no_change(), None).unwrap_err();
+            assert!(e.message.contains("from the future"), "{at}: {}", e.message);
+            return;
+        }
         let change = RenewalChange {
             fast: s["fast"].as_bool().unwrap(),
             out: ids("out"),
@@ -478,8 +484,6 @@ fn renewals_key_written_and_read() {
     take_renewal(&mut r, &e, std::slice::from_ref(&key), NOW, |_, _| {
         Some(Default::default())
     });
-    // one left over from a crash
-    std::fs::write(dir.0.join("renewals.key.tmp"), "old").unwrap();
     save_key_ring(&file, &r).unwrap();
     save_key_ring(&file, &r).unwrap();
     assert_eq!(std::fs::read_dir(&dir.0).unwrap().count(), 1);
@@ -516,66 +520,109 @@ fn a_broken_renewals_key_is_an_error() {
     let whole = encode_key_ring(&r).unwrap();
     let entry = renewal_entry_value(&e);
     let wrong = renewal_entry_value(&self::entry(vec![1, 2]));
-    let text = |s: &str| Value::Text(s.into());
-    let whole_of = |version: i128, id: Value, entries: Vec<Value>, keys: Vec<Value>, left| {
+    let key_at = |key: Value, since: i128| Value::Array(vec![key, Value::Int(since)]);
+    let held = |s: &str| key_at(Value::Text(s.into()), NOW.into());
+    let whole_of = |version: i128, id: Value, entries: Vec<Value>, keys: Vec<Value>, more| {
         let mut v = vec![
             Value::Int(version),
             id,
             Value::Array(entries),
             Value::Array(keys),
         ];
-        v.extend(left);
+        v.extend::<Vec<Value>>(more);
         encode_value(&Value::Array(v)).unwrap()
     };
     let pack = |version, id, entries, keys| {
-        whole_of(version, id, entries, keys, Some(Value::Array(vec![])))
+        whole_of(
+            version,
+            id,
+            entries,
+            keys,
+            vec![Value::Array(vec![]), Value::Null],
+        )
     };
     let id = || Value::Bytes(app_key_id("start").to_vec());
     let on = |e: &Value, path: Value| Value::Array(vec![e.clone(), path]);
     let marks = |n: usize| Value::Array(vec![Value::Bytes(vec![8; 16]); n]);
     let one = || vec![on(&entry, marks(MAX_RENEWAL_PATH))];
     let short = Value::Array(vec![Value::Bytes(vec![8; 15])]);
-    let bad_path = |path| pack(1, id(), vec![on(&entry, path)], vec![text(&key)]);
+    let bad_path = |path| pack(2, id(), vec![on(&entry, path)], vec![held(&key)]);
+    let foreign = first_renewal(&create_key_ring("another"), vec![]).0;
+    let foreign = renewal_entry_value(&foreign);
+    let last = |of: Vec<Value>| {
+        let more = vec![Value::Array(vec![]), Value::Array(of)];
+        whole_of(2, id(), one(), vec![held(&key)], more)
+    };
+    let of_key = |id: [u8; 16]| Value::Bytes(id.to_vec());
     let cases = [
         ("empty", vec![]),
         ("cut", whole[..whole.len() - 1].to_vec()),
         ("a byte more", [&whole[..], &[0]].concat()),
-        ("another version", pack(2, id(), vec![], vec![])),
-        ("no ID", pack(1, Value::Null, vec![], vec![])),
+        ("another version", pack(1, id(), vec![], vec![])),
+        ("no ID", pack(2, Value::Null, vec![], vec![])),
         (
             "wrong signature",
-            pack(1, id(), vec![on(&wrong, marks(0))], vec![]),
+            pack(2, id(), vec![on(&wrong, marks(0))], vec![]),
         ),
         (
             "no path",
-            pack(1, id(), vec![entry.clone()], vec![text(&key)]),
+            pack(2, id(), vec![entry.clone()], vec![held(&key)]),
         ),
         ("path is null", bad_path(Value::Null)),
         ("a short mark in the path", bad_path(short)),
         ("path too long", bad_path(marks(MAX_RENEWAL_PATH + 1))),
         (
-            "newest key missing",
-            pack(1, id(), one(), vec![text("start")]),
+            "no key that a renewal names",
+            pack(2, id(), vec![on(&foreign, marks(0))], vec![held("other")]),
         ),
         (
             "a key is not text",
-            pack(1, id(), one(), vec![text(&key), Value::Int(1)]),
+            pack(2, id(), one(), vec![held(&key), key_at(Value::Int(1), 0)]),
+        ),
+        (
+            "a key without a time",
+            pack(
+                2,
+                id(),
+                one(),
+                vec![Value::Array(vec![Value::Text(key.clone())])],
+            ),
+        ),
+        (
+            "a key since a negative time",
+            pack(2, id(), one(), vec![key_at(Value::Text(key.clone()), -1)]),
+        ),
+        (
+            "the last key is not there",
+            last(vec![
+                of_key(renewal_id(&e.note)),
+                Value::Int(0),
+                Value::Int(0),
+            ]),
+        ),
+        (
+            "the last key without a time",
+            last(vec![of_key(app_key_id(&key))]),
+        ),
+        (
+            "nothing about the last key",
+            whole_of(2, id(), one(), vec![held(&key)], vec![Value::Array(vec![])]),
         ),
         (
             "too many renewals",
-            pack(1, id(), vec![on(&entry, marks(0)); 17], vec![text(&key)]),
+            pack(2, id(), vec![on(&entry, marks(0)); 17], vec![held(&key)]),
         ),
     ];
     let all = |x: &[Value]| Value::Array(x.to_vec());
     let who = |n: usize| Value::Bytes(vec![7; n]);
     let own = Value::Bool(true);
     let mark = |at: i128| all(&[who(16), Value::Int(at), own.clone()]);
-    let left = |of: Value| whole_of(1, id(), one(), vec![text(&key)], Some(of));
+    let left = |of: Value| whole_of(2, id(), one(), vec![held(&key)], vec![of, Value::Null]);
     let by_one = |marks: Vec<Value>| left(all(&[all(&[who(16), Value::Array(marks)])]));
     let broken_left = [
         (
             "nothing about what is left",
-            whole_of(1, id(), one(), vec![text(&key)], None),
+            whole_of(2, id(), one(), vec![held(&key)], vec![]),
         ),
         ("left is null", left(Value::Null)),
         (

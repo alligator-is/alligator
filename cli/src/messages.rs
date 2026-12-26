@@ -625,6 +625,16 @@ pub const MESSAGES: &[(&str, &str, &str)] = &[
         "readmitted: {back}",
     ),
     (
+        "renewLeft",
+        "Nicht übernommen aus {path}: eine Erneuerung, die weder ein Root des Netzes noch jemand mit dem Recht node.key.renew signiert hat.",
+        "not taken over from {path}: a renewal signed neither by a root of the network nor by anybody with the right node.key.renew.",
+    ),
+    (
+        "renewNoCopy",
+        "Keine Kopie in {path}: {error}. Kopiere {from} von Hand dorthin.",
+        "no copy in {path}: {error}. Copy {from} there by hand.",
+    ),
+    (
         "renewWithout",
         "Ausgeschlossen und darum ohne Kopie: {without}",
         "excluded and therefore without a copy: {without}",

@@ -2,7 +2,7 @@
 //! counts, and taking over renewals. Same behaviour as js/src/renewals.ts and go/renewals_ring.go.
 
 use crate::renewals::{
-    KeyRing, KnownRenewal, LeftMark, LeftMarks, MAX_LEFT_MARKS, MAX_RENEWAL_FUTURE_MS,
+    HeldKey, KeyRing, KnownRenewal, LeftMark, LeftMarks, MAX_LEFT_MARKS, MAX_RENEWAL_FUTURE_MS,
     MAX_RENEWAL_MARKS, MAX_RENEWALS, RENEWAL_GRACE_MS, RENEWAL_MARK_KEEP_MS, Renewal, RenewalEntry,
     RenewalKey, RenewalMark, RenewalTrust, app_key_id, encode_key_ring, newer_first, renewal_mark,
     verify_renewal,
@@ -17,13 +17,14 @@ pub fn create_key_ring(start: &str) -> KeyRing {
         renewals: Vec::new(),
         keys: HashMap::new(),
         left: Vec::new(),
+        last: None,
     }
 }
 
 /// The key with this ID, if the node has it.
 pub fn ring_key<'a>(r: &'a KeyRing, id: &[u8; 16]) -> Option<&'a str> {
-    let start = || (app_key_id(&r.start) == *id).then_some(&r.start);
-    r.keys.get(id).or_else(start).map(String::as_str)
+    let start = || (app_key_id(&r.start) == *id).then_some(r.start.as_str());
+    r.keys.get(id).map(|k| k.key.as_str()).or_else(start)
 }
 
 /// Remembers what counts most for each ID; false if that is known already.
@@ -138,15 +139,74 @@ pub fn is_marked_out(r: &KeyRing, who: &[u8; 16]) -> bool {
     out.is_some_and(|at| back.is_none_or(|b| at >= b) && mark_counts(at, newest_at(r)))
 }
 
-/// The keys that still open the handshake: until 90 days after a newer one has taken over.
-pub(crate) fn live_keys(keys: Vec<RenewalKey>, now: u64) -> Vec<RenewalKey> {
+/// On whose word is this peer or root excluded? The marks of everybody on whom a renewal rests that
+/// says so; empty if it is not excluded.
+pub fn excluded_by(r: &KeyRing, id: &[u8]) -> Vec<[u8; 16]> {
+    if !is_excluded(r, id) {
+        return Vec::new();
+    }
+    let who = renewal_mark(id);
+    let says = |x: &&KnownRenewal| x.renewal.marks.iter().any(|m| m.out && m.who == who);
+    let left = r.left.iter();
+    let left = left.filter(|l| l.marks.iter().any(|m| m.who == who));
+    let by = r.renewals.iter().filter(says).flat_map(rests_on);
+    by.chain(left.map(|l| l.by)).collect()
+}
+
+/// A key of the ring, and whether it is there only as [`KeyRing::last`].
+pub(crate) type Held = (RenewalKey, bool);
+
+/// The keys this node has out of `named` and `last`, newest first. A key that it lacks replaces no
+/// other one here.
+pub(crate) fn held_keys(
+    r: &KeyRing,
+    named: Vec<RenewalKey>,
+    last: Option<RenewalKey>,
+) -> Vec<Held> {
+    let last = last.filter(|l| !named.iter().any(|k| k.id == l.id));
+    let named = named.into_iter().map(|k| (k, false));
+    let mut all: Vec<Held> = named.chain(last.map(|k| (k, true))).collect();
+    all.sort_by(|a, b| newer_first(&a.0, &b.0));
+    all.retain(|k| ring_key(r, &k.0.id).is_some());
+    all
+}
+
+/// Those of [`held_keys`] that still open the handshake: until 90 days after a newer one has taken
+/// over. That one does so at `from`, but here not before this node has it: whoever renews with a
+/// clock that is slow, or names a key as if it were old, does not end the keys before it at once.
+pub(crate) fn live_keys(
+    r: &KeyRing,
+    now: u64,
+    named: Vec<RenewalKey>,
+    last: Option<RenewalKey>,
+) -> Vec<Held> {
     let mut taken: Option<u64> = None;
-    let live = |k: &RenewalKey| {
+    let mut all = held_keys(r, named, last);
+    all.retain(|(k, _)| {
         let live = taken.is_none_or(|t| now < t.saturating_add(RENEWAL_GRACE_MS));
-        taken = Some(taken.map_or(k.from, |t| t.min(k.from)));
+        let from = since_when(r, k);
+        taken = Some(taken.map_or(from, |t| t.min(from)));
         live
-    };
-    keys.into_iter().filter(live).collect()
+    });
+    all
+}
+
+/// From when on a key can apply here: not before this node has it.
+fn since_when(r: &KeyRing, k: &RenewalKey) -> u64 {
+    k.from.max(r.keys.get(&k.id).map_or(0, |k| k.since))
+}
+
+/// The key in use: the newest one that a renewal names and that applies. If there is none, `last`;
+/// only without that one a key that is still to come.
+pub(crate) fn key_in_use(live: &[Held], now: u64, last: Option<RenewalKey>) -> Option<Held> {
+    let applies = live.iter().find(|(k, last)| k.from <= now && !last);
+    let first = || live.first().copied();
+    applies.copied().or(last.map(|k| (k, true))).or_else(first)
+}
+
+fn used_key(r: &KeyRing, now: u64) -> Option<RenewalKey> {
+    let live = live_keys(r, now, ring_keys(r), r.last);
+    key_in_use(&live, now, r.last).map(|k| k.0)
 }
 
 /// The keys of a node at a moment: `active` is used to dial, to announce and to search, `accept`
@@ -170,22 +230,48 @@ impl std::fmt::Debug for KeysNow {
 
 /// Which keys apply at `now` (Unix time in ms)?
 pub fn ring_at(r: &KeyRing, now: u64) -> KeysNow {
-    let live: Vec<(&str, u64)> = live_keys(ring_keys(r), now)
-        .iter()
-        .filter_map(|k| Some((ring_key(r, &k.id)?, k.from)))
-        .collect();
-    let i = live.iter().position(|k| k.1 <= now).unwrap_or(0);
+    let live = live_keys(r, now, ring_keys(r), r.last);
+    let Some(active) = key_in_use(&live, now, r.last) else {
+        return KeysNow {
+            active: r.start.clone(),
+            accept: vec![r.start.clone()],
+            next: None,
+        };
+    };
+    let key = |k: &RenewalKey| ring_key(r, &k.id).unwrap_or(&r.start).to_string();
+    let later = |k: &&Held| {
+        let newer = active.1 || newer_first(&k.0, &active.0).is_lt();
+        k.0.from > now && k.0.id != active.0.id && newer
+    };
+    // of several to come the earliest is next, at the same time the newest
+    let next = live.iter().filter(later).min_by_key(|k| k.0.from);
     KeysNow {
-        active: live.get(i).map_or(r.start.as_str(), |k| k.0).into(),
-        accept: match live.is_empty() {
-            true => vec![r.start.clone()],
-            false => live.iter().map(|k| k.0.into()).collect(),
-        },
-        // of several to come the earliest is next, at the same time the newest
-        next: live[..i]
-            .iter()
-            .min_by_key(|k| k.1)
-            .map(|k| (k.0.into(), k.1)),
+        active: key(&active.0),
+        accept: live.iter().map(|k| key(&k.0)).collect(),
+        next: next.map(|k| (key(&k.0), k.0.from)),
+    }
+}
+
+/// Since when the key in use applies here, when the next one takes over, and how long an older one
+/// still opens the handshake (ms).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct KeyTimes {
+    pub since: u64,
+    pub next: Option<u64>,
+    pub old: Option<u64>,
+}
+
+pub fn key_times(r: &KeyRing, now: u64) -> KeyTimes {
+    let live = live_keys(r, now, ring_keys(r), r.last);
+    let Some((used, _)) = key_in_use(&live, now, r.last) else {
+        return KeyTimes::default();
+    };
+    let since = since_when(r, &used);
+    let older = live.iter().any(|k| newer_first(&used, &k.0).is_lt());
+    KeyTimes {
+        since,
+        next: ring_at(r, now).next.map(|n| n.1),
+        old: older.then(|| since.saturating_add(RENEWAL_GRACE_MS)),
     }
 }
 
@@ -277,12 +363,20 @@ fn says_more(said: &mut Said, x: &Renewal, live: &HashSet<[u8; 16]>, newest: u64
 /// Puts the ring in order: it leaves out renewals that say nothing the newer ones of the same signer
 /// do not say as well, and keys that no longer open anything. What only another one repeats stays:
 /// that one may be excluded later. More than 16 are too many, see [`gives_up`]. The exclusions of all
-/// that go, also of those in `gone`, stay in `left`, except those of `firm`.
-fn settle(r: &mut KeyRing, now: u64, firm: &[Vec<u8>], mut gone: Vec<KnownRenewal>) {
+/// that go, also of those in `gone`, stay in `left`, except those of `firm`. `used` is the key that
+/// was in use before: it stays as `last` if no renewal gives the node another one, so it never goes
+/// back to a key that was replaced long ago and that nobody else accepts any more.
+fn settle(
+    r: &mut KeyRing,
+    now: u64,
+    firm: &[Vec<u8>],
+    mut gone: Vec<KnownRenewal>,
+    used: Option<RenewalKey>,
+) {
     let sorted = &mut r.renewals;
     sorted.sort_by(|a, b| (b.renewal.at, &b.entry.note).cmp(&(a.renewal.at, &a.entry.note)));
-    let live = live_keys(merged_keys(payloads(r)), now);
-    let live: HashSet<[u8; 16]> = live.iter().map(|k| k.id).collect();
+    let live = live_keys(r, now, ring_keys(r), used);
+    let live: HashSet<[u8; 16]> = live.iter().map(|k| k.0.id).collect();
     let newest = newest_at(r);
     let mut all = Said::default();
     let mut each: HashMap<Vec<u8>, Said> = HashMap::new();
@@ -301,8 +395,12 @@ fn settle(r: &mut KeyRing, now: u64, firm: &[Vec<u8>], mut gone: Vec<KnownRenewa
     }
     r.renewals = kept.into_iter().map(|(x, _)| x).collect();
     let names: HashSet<_> = ring_keys(r).iter().map(|k| k.id).collect();
+    let mut still = live_keys(r, now, ring_keys(r), used).into_iter();
+    let applies = still.any(|(k, _)| k.from <= now && names.contains(&k.id));
+    r.last = used.filter(|_| !applies);
+    let last = r.last.map(|k| k.id);
     r.keys
-        .retain(|id, _| live.contains(id) && names.contains(id));
+        .retain(|id, _| Some(*id) == last || (live.contains(id) && names.contains(id)));
     gone.sort_by(|a, b| (a.renewal.at, &a.entry.note).cmp(&(b.renewal.at, &b.entry.note)));
     leave(r, gone.iter().map(out_of).collect(), &marks_of(firm));
 }
@@ -426,7 +524,7 @@ fn leave(r: &mut KeyRing, more: Vec<LeftMarks>, except: &HashSet<[u8; 16]>) {
 /// Result of [`take_renewal`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TakeResult {
-    /// Something new.
+    /// The ring says something else than before.
     Ok,
     Known,
     /// Form or signature.
@@ -488,10 +586,13 @@ pub fn take_renewal(
     if !x.keys.first().is_some_and(has) {
         return TakeResult::Key;
     }
-    let had = r.renewals.iter().any(|k| k.entry.note == e.note);
-    let before = exclusions(r);
+    let notes = |r: &KeyRing| -> HashSet<Vec<u8>> {
+        let notes = r.renewals.iter().map(|k| k.entry.note.clone());
+        notes.collect()
+    };
+    let (had, before, used) = (notes(r), exclusions(r), used_key(r, now));
     let mut gone = Vec::new();
-    if !had {
+    if !had.contains(&e.note) {
         r.renewals.push(KnownRenewal {
             renewal: x,
             entry: e.clone(),
@@ -508,13 +609,14 @@ pub fn take_renewal(
         }
     }
     for (id, key) in &fresh {
-        r.keys.insert(*id, key.to_string());
+        let key = key.to_string();
+        r.keys.insert(*id, HeldKey { key, since: now });
     }
-    settle(r, now, &trust.firm, gone);
+    settle(r, now, &trust.firm, gone, used);
     let learned = fresh.keys().any(|id| r.keys.contains_key(id));
     let earlier = |who| before.get(who).copied().unwrap_or(0);
     let excludes = exclusions(r).iter().any(|(who, at)| *at > earlier(who));
-    if learned || excludes || (!had && r.renewals.iter().any(|k| k.entry.note == e.note)) {
+    if learned || excludes || notes(r) != had {
         TakeResult::Ok
     } else {
         TakeResult::Known
@@ -531,14 +633,15 @@ pub fn merge_key_ring(ring: &mut KeyRing, from: &KeyRing, now: u64, firm: &[Vec<
     }
     let copy = |r: &KeyRing| {
         let mut r = r.clone();
-        settle(&mut r, now, firm, vec![]);
+        let used = used_key(&r, now);
+        settle(&mut r, now, firm, vec![], used);
         r
     };
     let (old, mut next) = (copy(ring), copy(from));
     let mut stay = marks_of(firm);
     let keys: Vec<String> = [&old.start]
         .into_iter()
-        .chain(old.keys.values())
+        .chain(old.keys.values().map(|k| &k.key))
         .cloned()
         .collect();
     let mut rest = old.left.clone();
@@ -555,6 +658,14 @@ pub fn merge_key_ring(ring: &mut KeyRing, from: &KeyRing, now: u64, firm: &[Vec<
     }
     stay.extend(from.renewals.iter().flat_map(rests_on));
     leave(&mut next, rest, &stay);
+    // what this node has had and used it knows better than the file
+    let used = used_key(&old, now);
+    for (id, k) in &old.keys {
+        if next.keys.contains_key(id) || used.is_some_and(|u| u.id == *id) {
+            next.keys.insert(*id, k.clone());
+        }
+    }
+    settle(&mut next, now, firm, vec![], used);
     let news = encode_key_ring(&old).ok() != encode_key_ring(&next).ok();
     *ring = next;
     news

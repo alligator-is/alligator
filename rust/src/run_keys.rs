@@ -15,6 +15,7 @@ use crate::dht_run::DhtRun;
 use crate::dht_switch::dht_runs;
 use crate::forward::FORWARD_OPEN;
 use crate::identity::PeerId;
+use crate::invites::{InviteShared, invite_shared, refresh_known_peers};
 use crate::key_renew::{
     ADMIN_KEY_IDS, KeyRenew, admin_key_methods, create_key_renew, device_lost, key_duty,
 };
@@ -46,10 +47,12 @@ pub(crate) fn close_excluded(keys: &NodeKeys, conn: &RpcConn) {
     }
 }
 
-/// [`close_excluded`] for all open connections.
-fn close_all(keys: &NodeKeys, admin: &Weak<AdminState>) {
+/// [`close_excluded`] for all open connections. Who came here with somebody excluded now is a
+/// stranger again.
+fn close_all(x: &InviteShared, admin: &Weak<AdminState>) {
+    refresh_known_peers(x);
     let conns = conns_of(admin);
-    conns.iter().for_each(|c| close_excluded(keys, c));
+    conns.iter().for_each(|c| close_excluded(&x.keys, c));
 }
 
 fn conns_of(admin: &Weak<AdminState>) -> Vec<RpcConn> {
@@ -85,11 +88,12 @@ pub(crate) fn run_keys(
     let watch: Arc<OnceLock<Weak<KeyWatch>>> = Arc::default();
     // weak: the connections hold the service with its methods, and those this
     let admin = Arc::downgrade(admin);
-    let (w, keys, a) = (watch.clone(), setup.keys.clone(), admin.clone());
+    let (w, a) = (watch.clone(), admin.clone());
+    let shared = Arc::new(invite_shared(setup));
     // until the watch looks for the first time, it only closes: then it compares ring and file
     let written = move || match w.get().and_then(Weak::upgrade) {
         Some(w) => keys_changed(&w),
-        None => close_all(&keys, &a),
+        None => close_all(&shared, &a),
     };
     let share = create_key_share(
         trust.clone(),
@@ -152,14 +156,14 @@ pub(crate) fn watch_keys(
     pkarr: Option<NetHook>,
     tick: Option<Duration>,
 ) -> Arc<KeyWatch> {
-    let keys = &r.share.trust.setup.keys;
-    let (of, admin) = (keys.clone(), Arc::downgrade(admin));
+    let setup = &r.share.trust.setup;
+    let (shared, admin) = (invite_shared(setup), Arc::downgrade(admin));
     let (share, renew) = (r.share.clone(), r.renew.clone());
     let trust = r.share.trust.clone();
     let watch = start_key_watch(KeyWatchOptions {
-        keys: keys.clone(),
+        keys: setup.keys.clone(),
         file: path.with_file_name(RENEWALS_FILE),
-        changed: Box::new(move || close_all(&of, &admin)),
+        changed: Box::new(move || close_all(&shared, &admin)),
         read: Some(Box::new(move || share_keys(&share, None))),
         firm: Some(Box::new(move || firm_ids(&trust))),
         // after an error, e.g. a file that is locked at this moment, the next look tries again

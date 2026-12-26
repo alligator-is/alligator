@@ -27,7 +27,7 @@ import { nodeFromConfig, type NodeSetup } from "./node.ts";
 import { privacyDelete, privacyExport } from "./privacy.ts";
 import { closeRpc, CODE, createService, invoke, invokeName, isCallError, type RpcConn, serveRpc, type ServiceMethod } from "./rpc.ts";
 import { tokenText } from "./roots.ts";
-import { acceptInvite, runNode } from "./run.ts";
+import { acceptInvite, nodeConns, runNode } from "./run.ts";
 import { connectHello, type Address } from "./transport.ts";
 
 type T = { after: (f: () => void) => void };
@@ -225,6 +225,7 @@ test("over a connection the inviting node has dialed itself: answered, and the b
 	const [a, b] = [await runNode(join(aDir, "node.json"), { methods }), await runNode(join(nodeDir(t, 2, "classic"), "node.json"))];
 	for (const n of [a, b]) t.after(() => void n.close());
 	await a.dial(b.peerId, [parseMultiaddr(`/ip4/127.0.0.1/tcp/${b.addresses[0]!.split(":").at(-1)}`)]);
+	for (let i = 0; i < 200 && nodeConns(b, a.peerId).length === 0; i++) await new Promise((r) => setTimeout(r, 10));
 	// nobody answers at the address of the invitation: only the open connection is left
 	const r = await acceptInvite(b, invite(aDir, a.peerId, "127.0.0.1:1"));
 	assert.equal(await invokeName(r.conn, "echo", ["hi"]), "hi");

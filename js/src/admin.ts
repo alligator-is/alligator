@@ -339,6 +339,7 @@ export const ADMIN_DESCRIBE: { [name: string]: { [key: string]: Value } } = {
 				out: { t: "array", items: { t: "struct", fields: { peer: { t: "union", elems: [{ t: "bytes" }, { t: "null" }] }, time: { t: "uint" } } } },
 				waiting: { t: "array", items: { t: "struct", fields: { peer: { t: "bytes" }, time: { t: "uint" } } } },
 				renews: { t: "union", elems: [{ t: "uint" }, { t: "null" }] },
+				future: { t: "uint", opt: true, desc: "the last renewal is from the future: a clock is wrong, and until then no other one is possible" },
 			},
 		},
 	},
@@ -354,7 +355,13 @@ export const ADMIN_DESCRIBE: { [name: string]: { [key: string]: Value } } = {
 				back: { t: "array", items: { t: "bytes" }, opt: true, desc: "peer IDs to admit again" },
 			},
 		}),
-		result: { t: "struct", fields: { from: { t: "union", elems: [{ t: "uint" }, { t: "null" }] } } },
+		result: {
+			t: "struct",
+			fields: {
+				from: { t: "union", elems: [{ t: "uint" }, { t: "null" }] },
+				also: { t: "array", items: { t: "bytes" }, desc: "other known devices of the excluded peers: they stay unless they are excluded too" },
+			},
+		},
 	},
 	"admin.config.set": {
 		desc: "change settings; takes effect after restart",

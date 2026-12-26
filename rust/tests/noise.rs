@@ -168,3 +168,55 @@ fn cacophony() {
         }
     }
 }
+
+/// Settings of the two ends for the tests of a handshake that fails.
+fn ends(remote: &PeerId) -> (HandshakeConfig<'_>, HandshakeConfig<'_>) {
+    let end = |seed, remote| HandshakeConfig {
+        profile: Profile::Classic,
+        app_key: "test",
+        seed,
+        remote,
+        ephemeral: None,
+        keys: None,
+        kem_random: None,
+        net: None,
+    };
+    (end(&[1; 32], Some(remote)), end(&[2; 32], None))
+}
+
+/// After a message that could not be written or read, a handshake is good for nothing any more
+/// (SPEC 4, PLANUNG HS4).
+#[test]
+fn a_failed_handshake_cannot_go_on() {
+    let remote = create_identity(&[2; 32], Profile::Classic).unwrap().peer_id;
+    let (i, r) = ends(&remote);
+    // writing: more than fits into one message
+    let mut hi = create_initiator(&i).unwrap();
+    assert!(write_handshake(&mut hi, &vec![0; 65_536]).is_err());
+    assert!(write_handshake(&mut hi, b"x").is_err());
+    assert!(finish_handshake(hi).is_err());
+    // the same at the answering side, after a good message 1
+    let mut hi = create_initiator(&i).unwrap();
+    let mut hr = create_responder(&r).unwrap();
+    let m1 = write_handshake(&mut hi, b"x").unwrap();
+    assert_eq!(read_handshake(&mut hr, &m1).unwrap(), b"x");
+    assert!(write_handshake(&mut hr, &vec![0; 65_536]).is_err());
+    assert!(write_handshake(&mut hr, b"y").is_err());
+    assert!(remote_static(&hr).is_none());
+    assert!(finish_handshake(hr).is_err());
+    // reading: the good message 1 after a changed one
+    let mut hr = create_responder(&r).unwrap();
+    let mut bad = m1.clone();
+    *bad.last_mut().unwrap() ^= 1;
+    assert!(read_handshake(&mut hr, &bad).is_err());
+    assert!(read_handshake(&mut hr, &m1).is_err());
+    // and the good message 2 after a changed one
+    let mut hr = create_responder(&r).unwrap();
+    read_handshake(&mut hr, &m1).unwrap();
+    let m2 = write_handshake(&mut hr, b"y").unwrap();
+    let mut bad = m2.clone();
+    *bad.last_mut().unwrap() ^= 1;
+    assert!(read_handshake(&mut hi, &bad).is_err());
+    assert!(read_handshake(&mut hi, &m2).is_err());
+    assert!(finish_handshake(hi).is_err());
+}

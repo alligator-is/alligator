@@ -614,6 +614,150 @@ fn no_room_for_one_more_key_who_is_to_be_excluded_waits_and_nothing_is_noted_by_
     assert_eq!((x.todo(), x.out(8)), (vec![DONE, DONE], true));
 }
 
+#[test]
+fn later_and_the_renewal_that_follows_fails_nobody_waits() {
+    let x = bench(1, &[]);
+    x.renew(out(&[8]));
+    x.wait(RENEWAL_SPREAD_MS);
+    let invites = x.dir.0.join("invites");
+    std::fs::create_dir_all(&invites).unwrap();
+    std::fs::write(invites.join("devices"), "broken").unwrap();
+    let both = KeyRenewRequest {
+        back: vec![peer(8)],
+        ..later(out(&[9]))
+    };
+    let e = request_renewal(&x.k, &both).unwrap_err();
+    assert!(e.message.unwrap().contains("cannot be read"));
+    assert_eq!((x.told(), x.todo()), (1, vec![DONE]));
+    assert_eq!(x.status("waiting"), list(vec![]));
+    std::fs::remove_file(invites.join("devices")).unwrap();
+    x.renew(KeyRenewRequest {
+        fast: true,
+        ..Default::default()
+    });
+    assert_eq!((x.out(8), x.out(9)), (true, false));
+    // whoever was waiting before still does, although the request that failed would have taken them
+    // out
+    x.renew(later(out(&[7])));
+    std::fs::write(invites.join("devices"), "broken").unwrap();
+    let back = KeyRenewRequest {
+        back: vec![peer(7), peer(8)],
+        ..Default::default()
+    };
+    let e = request_renewal(&x.k, &later(back)).unwrap_err();
+    assert!(e.message.unwrap().contains("cannot be read"));
+    assert_eq!(x.todo(), [DONE, WAIT]);
+    let Value::Array(waiting) = x.status("waiting") else {
+        panic!("no list")
+    };
+    let waiting: Vec<_> = waiting.iter().map(|w| get(w, "peer")).collect();
+    assert_eq!(waiting, [Value::Bytes(peer(7).0)]);
+}
+
+#[test]
+fn the_node_ended_before_renewals_key_was_written_who_was_excluded_is_excluded_once_more() {
+    let x = bench(1, &[]);
+    x.renew(out(&[7, 7]));
+    x.renew(out(&[8]));
+    x.renew(KeyRenewRequest {
+        back: vec![peer(8)],
+        ..Default::default()
+    });
+    let named = |v: Value| matches!(v, Value::Array(v) if v.len() == 1);
+    assert!(named(x.status("out")));
+    assert_eq!(x.todo(), [DONE]);
+    // the same folder without the ring
+    let y = again(x);
+    assert!(!y.out(7));
+    y.duty();
+    assert_eq!((y.told(), y.out(7), y.out(8)), (1, true, false));
+    assert_eq!(y.todo(), [DONE]);
+    y.duty();
+    assert_eq!(y.told(), 1, "once");
+    // what the ring has dropped after its time does not come back
+    y.wait(RENEWAL_MARK_KEEP_MS - 3_600_000);
+    y.duty();
+    assert_eq!(y.todo(), [DONE]);
+    y.wait(DAY);
+    y.duty();
+    assert_eq!(y.todo(), []);
+}
+
+#[test]
+fn a_renewal_from_the_future_the_status_says_until_when_nothing_else_is_possible() {
+    let x = bench(1, &[]);
+    let future = || {
+        let Value::Map(m) = key_status(&x.k) else {
+            panic!()
+        };
+        let name = Value::Text("future".into());
+        m.into_iter().find(|(k, _)| *k == name).map(|(_, v)| v)
+    };
+    x.wait(3 * DAY);
+    x.renew(Default::default());
+    assert_eq!(future(), None);
+    // the clock is set right again
+    x.at.store(T0, SeqCst);
+    assert_eq!(future(), Some(n(T0 + 3 * DAY)));
+    x.refuses(out(&[9]), "from the future");
+    assert_eq!((x.told(), x.todo()), (1, vec![]));
+    let waits = KeyTodoPeer {
+        peer: peer(9),
+        since: T0 - 60 * DAY,
+        state: WAIT,
+    };
+    put_key_todo(&mut x.setup().key_todo.lock().unwrap(), waits);
+    x.duty();
+    assert_eq!((x.told(), x.out(9)), (1, false));
+    x.wait(3 * DAY);
+    x.renew(out(&[9]));
+    assert_eq!((x.told(), x.out(9), future()), (2, true, None));
+}
+
+#[test]
+fn the_answer_names_the_other_devices_of_somebody_excluded() {
+    let x = bench(1, &[2]);
+    let contact = |inviter: u8, devices: &[u8], lost: &[u8]| {
+        let grant = Grant {
+            holder: peer(1).0,
+            rights: vec!["echo".into()],
+            expires: Some((T0 + 90 * DAY) as i64 / 1000),
+            ..Default::default()
+        };
+        let r = device_root(inviter);
+        let token = issue_token(&r, &grant).unwrap();
+        let path = x.dir.0.join("node.json");
+        let mut admin = x.setup().admin.lock().unwrap();
+        let of = keep_foreign_token(&path, &mut admin, &r.root_id, &token).unwrap();
+        let from = HeldFrom {
+            peer: peer(inviter),
+            at: 1,
+            devices: devices.iter().map(|b| peer(*b)).collect(),
+            lost: lost.iter().map(|b| peer(*b)).collect(),
+            key: false,
+            inviter: None,
+            back: None,
+        };
+        save_held_from(&path, &of, &from).unwrap();
+    };
+    contact(3, &[4, 5, 6], &[6]);
+    contact(7, &[8], &[]);
+    let also = |c: KeyRenewRequest| {
+        let number = |p: PeerId| (1..9).find(|b| peer(*b) == p).unwrap();
+        x.also(c).into_iter().map(number).collect::<Vec<u8>>()
+    };
+    assert!(also(out(&[9])).is_empty());
+    assert_eq!(also(later(out(&[3]))), [4, 5]);
+    assert_eq!(also(out(&[3, 4])), [5]);
+    let what = "who is excluded already is not named";
+    assert_eq!(also(out(&[5, 8])), [7], "{what}");
+    let back = KeyRenewRequest {
+        back: vec![peer(5)],
+        ..Default::default()
+    };
+    assert!(also(back).is_empty());
+}
+
 /// Is the device out, with its invitation root?
 fn both_out(x: &Bench, b: u8) -> bool {
     x.out(b) && is_excluded(&x.ring(), &device_root(b).root_id)
@@ -813,7 +957,7 @@ fn whoever_is_named_is_readmitted_also_if_only_others_have_heard_of_the_exclusio
         ..Default::default()
     });
     let (from, mut ring) = (x.ring(), y.ring());
-    let keys: Vec<String> = from.keys.values().cloned().collect();
+    let keys = keys_of(&from);
     for e in &from.renewals {
         let trust = Some(Default::default());
         let got = take_renewal(&mut ring, &e.entry, &keys, x.now(), |_, _| trust);

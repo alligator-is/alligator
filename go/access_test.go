@@ -24,6 +24,12 @@ func accessToken(t *testing.T, holder []byte, rights ...string) TokenBundle {
 	for _, r := range rights {
 		code += fmt.Sprintf(` right(%q);`, r)
 	}
+	return accessCode(t, code)
+}
+
+// accessCode is a token of the same root with this code, for 30 days.
+func accessCode(t *testing.T, code string) TokenBundle {
+	t.Helper()
 	code += fmt.Sprintf(` check if time($t), $t < %s;`, time.Now().Add(30*24*time.Hour).UTC().Format(time.RFC3339))
 	b := biscuit.NewBuilder(ed25519.NewKeyFromSeed(seedOf(7)))
 	blk, err := parser.FromStringBlock(code)
@@ -346,14 +352,14 @@ func TestAccessDeferredStream(t *testing.T) {
 	}
 	// the node still has to fetch the token from the HELLO when the items arrive
 	c := dialAccess(t, n, svc, []TokenBundle{tok}, [][]byte{TokenRef(tok.Token)})
-	<-n.conns
+	accepted(n, c)
 	result(send(c, "abc"), "abc")
 	CloseRPC(c)
 	time.Sleep(100 * time.Millisecond)
 
 	// not admitted yet: a cancelled call is answered at once and its ID is free again
 	d := dialAccess(t, n, svc, nil, nil)
-	node := <-n.conns
+	node := accepted(n, d)
 	gone := send(d, "xyz")
 	time.Sleep(100 * time.Millisecond)
 	if BufferedBytes(node) == 0 {

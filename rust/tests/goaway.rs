@@ -15,6 +15,7 @@ fn text(s: &str) -> Value {
 
 struct Probe {
     seen: mpsc::UnboundedSender<Value>,
+    arrived: Signal,
     release: Signal,
 }
 
@@ -42,6 +43,7 @@ fn goaway_service(p: Arc<Probe>) -> Arc<Service> {
             handler(move |_c: Call| {
                 let p = p2.clone();
                 async move {
+                    p.arrived.notify_one();
                     p.release.notified().await;
                     Ok(text("done"))
                 }
@@ -117,6 +119,7 @@ fn probe() -> (Arc<Probe>, mpsc::UnboundedReceiver<Value>) {
     (
         Arc::new(Probe {
             seen,
+            arrived: Signal::new(),
             release: Signal::new(),
         }),
         rx,
@@ -307,7 +310,8 @@ async fn close_balancer_waits_for_running_call() {
         balanced_call(&b2, "wait", vec![], &BalanceOptions::default()).await
     });
     let s = next(&mut srv.conns).await;
-    wait_until("call arrived", || open_calls(&s) == 1).await;
+    // the handler itself: an open call may still be $manifest
+    p.arrived.notified().await;
     let own = own.lock().unwrap().clone().unwrap();
     let b3 = b.clone();
     let closing = tokio::spawn(async move { close_balancer(&b3).await });

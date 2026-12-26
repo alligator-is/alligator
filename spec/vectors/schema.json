@@ -2735,6 +2735,11 @@
                 "t": "null"
               }
             ]
+          },
+          "future": {
+            "t": "uint",
+            "opt": true,
+            "desc": "the last renewal is from the future: a clock is wrong, and until then no other one is possible"
           }
         }
       }
@@ -2791,6 +2796,13 @@
                 "t": "null"
               }
             ]
+          },
+          "also": {
+            "t": "array",
+            "items": {
+              "t": "bytes"
+            },
+            "desc": "other known devices of the excluded peers: they stay unless they are excluded too"
           }
         }
       }

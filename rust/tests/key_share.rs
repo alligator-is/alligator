@@ -201,6 +201,10 @@ async fn a_changed_renewal_a_wrong_key_another_network_and_a_flood_of_calls() {
     let more = vec![item(&e, &[]), item(&e, &[])];
     let what = "more than the callee has asked for";
     assert_eq!(ask(&conn, ids(), more).await, bad, "{what}");
+    let long = "x".repeat(257);
+    let long = vec![item(&e, &[&long])];
+    let what = "a key longer than node.json allows";
+    assert_eq!(ask(&conn, ids(), long).await, bad, "{what}");
     let foreign = made(&create_key_ring("their key"), &signer, real_now(), "theirs");
     let future = made(&one(), &signer, real_now() + DAY, "two");
     for (what, e, keys) in [
@@ -353,6 +357,63 @@ fn a_guest_follows_the_node_through_which_it_came() {
     assert_eq!(key_role(&k, real_now()), KeyRole::Follows);
     let follows = [12, 21].map(|b| follows_inviter(&k.setup, &peer(b)).unwrap());
     assert_eq!(follows, [true, false]);
+}
+
+#[test]
+fn the_inviting_node_is_excluded_its_other_devices_are_strangers_too_unless_it_is_only_lost() {
+    let family = json!({"roots": [], "invite": {"groups": ["family"]}});
+    let dir = folder(5, family);
+    let path = dir.0.join("node.json");
+    let invited = |r: u8, from: u8, key: bool| {
+        let token = grant(r, 5, "echo", 1);
+        let setup = trust_of(&dir).setup;
+        let mut n = setup.admin.lock().unwrap();
+        let of = keep_foreign_token(&path, &mut n, &root(r).root_id, &token).unwrap();
+        let f = HeldFrom {
+            peer: peer(from),
+            at: 1,
+            devices: vec![peer(from + 1)],
+            lost: vec![],
+            key,
+            inviter: None,
+            back: None,
+        };
+        save_held_from(&path, &of, &f).unwrap();
+    };
+    invited(OTHER, 11, true);
+    invited(ROOT, 21, false);
+    let guest = KeyTodo {
+        guest: true,
+        peers: vec![],
+    };
+    save_key_todo(&dir.0, &guest).unwrap();
+    let known = |k: &KeyTrust| {
+        refresh_known_peers(&invite_shared(&k.setup));
+        [11, 12, 21, 22].map(|b| {
+            let known = k.setup.access.known.lock().unwrap().contains(&peer(b).0);
+            (may_have_keys(k, &peer(b)), known)
+        })
+    };
+    let hear = |k: &KeyTrust, signer: &RenewalSigner, b: u8| {
+        let ring = k.setup.keys.ring.lock().unwrap().clone();
+        let now = real_now();
+        let (e, key) =
+            make_renewal(&ring, signer, now, &out(peer(b).0), Some("two".into())).unwrap();
+        let r = take_trusted(k, Some(&peer(11)), &e, &[], &[key], now);
+        assert_eq!(r, TakeResult::Ok);
+    };
+    let (yes, no) = ((true, true), (false, false));
+    let (eleven, twelve) = (id(11), id(12));
+    let k = trust_of(&dir);
+    assert_eq!(known(&k), [yes; 4]);
+    hear(&k, &itself(&eleven), 21);
+    let what = "nobody has named the second device, but who invited here is gone";
+    assert_eq!(known(&k), [yes, yes, no, no], "{what}");
+    // its own other device says so: then only this one is lost
+    let k = trust_of(&dir);
+    hear(&k, &itself(&twelve), 11);
+    assert_eq!(known(&k), [no, yes, yes, yes]);
+    assert!(takes(&k, &itself(&twelve), 12));
 }
 
 #[test]
@@ -575,6 +636,71 @@ async fn in_a_network_that_has_never_renewed_its_key_nothing_is_sent() {
     assert!(met(None, both).await);
     assert!(!met(Some(&ring), 0).await, "an older node is not asked");
     assert!(met(Some(&ring), FEATURE_KEY_SYNC).await);
+}
+
+/// Whoever was dialed leaves the asking to the other side, unless its first renewal has come since
+/// its HELLO: the other side does not know that there is one.
+#[tokio::test]
+async fn a_dialed_node_asks_only_if_its_hello_did_not_name_its_renewal() {
+    let ring = by_root(&one(), "two", Default::default());
+    // was the peer asked that dials a node, with a renewal before the HELLO, after it or never?
+    let met = async |before: bool, after: bool, says: u64| {
+        let dir = folder(1, json!({}));
+        if before {
+            put(&dir, &ring);
+        }
+        let n = start(&dir).await;
+        let asked = Arc::new(AtomicUsize::new(0));
+        let count = asked.clone();
+        let sync = stream_handler(KIND_DUPLEX, move |_, _, _| {
+            count.fetch_add(1, SeqCst);
+            async { Ok(Value::Null) }
+        });
+        let service = create_service(vec![ServiceMethod {
+            name: KEY_SYNC.into(),
+            id: KEY_SYNC_ID,
+            handler: sync,
+            describe: None,
+        }]);
+        let service = service.unwrap();
+        let server = peer(1);
+        let port = n.0.addresses[0].rsplit(':').next().unwrap();
+        let hello = Hello {
+            features: says,
+            manifest_hash: service.manifest_hash.clone(),
+            ..Hello::default()
+        };
+        let to = format!("127.0.0.1:{port}");
+        let hs = handshake(&[2; 32], "one", Some(&server));
+        let mut sc = connect_hello(to, &hs, &hello).await.unwrap();
+        if after {
+            put(&dir, &ring);
+            // it is known once a new connection hears of it
+            let dials = async || {
+                let c = call(3, "one", vec![], &n).await;
+                let known = c.remote_hello.as_ref().unwrap().features & FEATURE_RENEWED != 0;
+                close_rpc(&c);
+                known
+            };
+            while !dials().await {
+                tokio::time::sleep(Duration::from_millis(50)).await;
+            }
+        }
+        let pad = encode_frames(&[Frame::Pad(vec![])]).unwrap();
+        send(&mut sc, &pad).await.unwrap();
+        let _c = serve_rpc(sc, Some(service), RpcConfig::default());
+        until("the connection counts", || {
+            node_conns(&n.0, &peer(2)).len() == 1
+        })
+        .await;
+        quiet().await;
+        asked.load(SeqCst) > 0
+    };
+    let both = FEATURE_KEY_SYNC | FEATURE_RENEWED;
+    assert!(!met(false, false, FEATURE_KEY_SYNC).await);
+    assert!(!met(false, false, both).await, "the other side asks");
+    assert!(!met(true, false, FEATURE_KEY_SYNC).await);
+    assert!(met(false, true, FEATURE_KEY_SYNC).await);
 }
 
 fn family() -> J {

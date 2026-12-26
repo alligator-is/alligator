@@ -17,6 +17,7 @@ import { decodeValue, encodeValue, isUint, type Value } from "./cbor.ts";
 import { parsePeerId, type PeerId } from "./identity.ts";
 import { INVITE_CODE_LEN, INVITE_VALID_S, inviteCodeHash } from "./invite.ts";
 import { type HeldFrom, heldDir, loadHeldFrom, loadHeldRoot, type NodeSetup, removeHeld, saveHeldFrom } from "./node.ts";
+import { excludedBy, isExcluded, renewalMark } from "./renewals.ts";
 import { inspectToken } from "./roots.ts";
 import { callError, invoke, isCallError, pollRevocations, type RpcConn, type ServiceMethod } from "./rpc.ts";
 import { INVITE_DIR, issueInviteToken } from "./invites.ts";
@@ -141,6 +142,17 @@ export function fromGroup(f: HeldFrom): PeerId[] {
 }
 
 /**
+ * {@link fromGroup}, as long as these count here. An exclusion names a peer, but it means a person: once
+ * the inviting node is excluded, its other devices are strangers too, and none of them gets the key any
+ * more. Unless one of them says so itself: then the inviting node is only a lost device (PLANUNG NS4).
+ */
+export function knownGroup(n: NodeSetup, f: HeldFrom, rootId?: Uint8Array): PeerId[] {
+	const group = fromGroup(f);
+	const by = excludedBy(n.keys.ring, inviterOf(f));
+	return by.length === 0 || [...group, ...(rootId ? [rootId] : [])].some((p) => by.includes(toHex(renewalMark(p)))) ? group : [];
+}
+
+/**
  * The own tokens for a connection to `peer` (SPEC 8.7, PLANUNG EL26): first those of an
  * invitation whose inviting node or one of its own devices is `peer` (`.from`), then those
  * without such a binding, never one bound only to other nodes; at most 8 (the HELLO has room
@@ -173,7 +185,7 @@ export function refreshKnownPeers(n: NodeSetup): void {
 	const hd = heldDir(n.path);
 	for (const b of n.held) {
 		const f = loadHeldFrom(hd, tokenRef(b.token));
-		if (f) for (const p of fromGroup(f)) known.add(toHex(p));
+		if (f) for (const p of knownGroup(n, f, loadHeldRoot(hd, tokenRef(b.token)))) if (!isExcluded(n.keys.ring, p)) known.add(toHex(p));
 	}
 	a.known = known;
 }

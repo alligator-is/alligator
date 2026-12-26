@@ -37,6 +37,8 @@ export type KeyWatch = {
 	seen: string | undefined;
 	/** The ring has something the file lacks. If it cannot be written now, e.g. because another program has the file open: with every look again. */
 	unwritten: boolean;
+	/** State of the file when it could not be decoded; undefined: it could. */
+	broken?: string | undefined;
 	/** What `names` was called for last. */
 	published: string;
 	timer: NodeJS.Timeout;
@@ -86,9 +88,13 @@ export function keyWatchTick(w: KeyWatch): void {
 	const { keys, file } = w.options;
 	const state = stateOf(file);
 	let read: boolean | undefined = state === LOCKED ? undefined : false;
+	// Gone, or broken and still the same as at the last look: with the next start the node would know
+	// nothing of a renewal, or not start at all.
+	if (keys.ring.renewals.length > 0 && w.seen !== undefined && (state === "" || (state === w.seen && state === w.broken))) w.unwritten = true;
 	if (state !== w.seen) {
 		const first = w.seen === undefined;
 		w.seen = state;
+		w.broken = undefined;
 		if (state !== LOCKED && (first || state !== "")) read = readNewer(w);
 	}
 	// never over a file that says something this node has not read
@@ -122,7 +128,8 @@ function readNewer(w: KeyWatch): boolean | undefined {
 	try {
 		from = loadKeyRing(file, keys.ring.start);
 	} catch (e) {
-		if (!isAlligatorError(e)) w.seen = LOCKED;
+		if (isAlligatorError(e)) w.broken = w.seen;
+		else w.seen = LOCKED;
 		return undefined;
 	}
 	const news = mergeKeyRing(keys.ring, from, keys.now(), w.options.firm?.());
@@ -135,6 +142,7 @@ function writeRing(w: KeyWatch): void {
 	try {
 		saveKeyRing(file, keys.ring);
 		w.seen = stateOf(file);
+		w.broken = undefined;
 		w.unwritten = false;
 	} catch {
 		// with the next look; a secret of Kubernetes is never writable: then the ring stays in memory until the end

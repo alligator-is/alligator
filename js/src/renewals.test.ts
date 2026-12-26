@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -78,6 +78,10 @@ test("vectors: rings step by step", () => {
 				assert.equal(takeRenewal(r, { note: fromHex(s.take) }, s.keys!, s.now!, () => s.trusted! && { by: s.by!.map(fromHex), firm: s.firm!.map(fromHex) }), s.expect, at);
 				assert.deepEqual(kept(r), s.kept, at);
 			} else if (s.make !== undefined) {
+				if (s.expect === null) {
+					assert.throws(() => makeRenewal(r, seeded(s.seed!), s.now!, {}, s.make), /from the future/, at);
+					return;
+				}
 				const m = makeRenewal(r, seeded(s.seed!), s.now!, { fast: s.fast!, out: s.out!.map(fromHex), back: s.back!.map(fromHex), firm: s.firm!.map(fromHex) }, s.make);
 				assert.equal(toHex(m.entry.note), s.expect, at);
 			} else if (s.resign !== undefined) assert.equal(toHex(resignRenewal(r, seeded(s.resign), s.now!).note), s.expect, at);
@@ -213,7 +217,7 @@ test("the key of a thief goes with its renewal", () => {
 	const [thief, honest] = [alone("21", NOW, []), alone("07", NOW + 1, [rootOf("21")])];
 	assert.equal(takeRenewal(r, thief.entry, [thief.key], NOW + 1, yes), "ok");
 	assert.equal(takeRenewal(r, honest.entry, [honest.key], NOW + 1, yes), "ok");
-	assert.deepEqual([...r.keys.values()], [honest.key]);
+	assert.deepEqual([...r.keys.values()].map((k) => k.key), [honest.key]);
 	assert.throws(() => makeRenewal(r, seeded("21".repeat(32)), NOW, { out: Array.from({ length: 1000 }, (_, i) => made(i)) }), /at most 1000/);
 });
 
@@ -311,7 +315,7 @@ test("the own word of a signer stays, although a renewal of the same signer has 
 	const first = makeRenewal(r, one, NOW, { out: [made(72)] });
 	for (const ring of [r, second]) assert.equal(takeRenewal(ring, first.entry, [first.key], NOW, yes), "ok");
 	const copied = makeRenewal(second, seeded("22".repeat(32)), NOW + 1);
-	assert.equal(takeRenewal(third, copied.entry, [copied.key], NOW + 1, yes), "ok");
+	assert.equal(takeRenewal(third, copied.entry, [copied.key, first.key], NOW + 1, yes), "ok");
 	// it no longer knows that the word is its own, e.g. after its folder was lost
 	const later = makeRenewal(third, one, NOW + 2);
 	assert.equal(takeRenewal(r, later.entry, [later.key], NOW + 2, yes), "ok");
@@ -328,7 +332,11 @@ test("renewals.key: written and read, readable only for the user", (t) => {
 	const r = createKeyRing("start");
 	const m = makeRenewal(r, seeded("07".repeat(32)), NOW);
 	takeRenewal(r, m.entry, [m.key], NOW, yes);
+	mkdirSync(`${file}.tmp`); // each one writes under a name of its own
 	saveKeyRing(file, r);
+	mkdirSync(join(dir, "full", "renewals.key", "x"), { recursive: true });
+	assert.throws(() => saveKeyRing(join(dir, "full", "renewals.key"), r));
+	assert.deepEqual(readdirSync(join(dir, "full")), ["renewals.key"], "nothing is left over from an attempt");
 	if (process.platform !== "win32") assert.equal(statSync(file).mode & 0o777, 0o600);
 	const got = loadKeyRing(file, "start");
 	assert.deepEqual(state(got, NOW + 8 * 86_400_000), state(r, NOW + 8 * 86_400_000));
@@ -350,27 +358,34 @@ test("a broken renewals.key is an error, not a ring without renewals", (t) => {
 	const whole = encodeKeyRing(r);
 	const id = appKeyId("start");
 	const entry = renewalEntryValue(m.entry);
+	const foreign = renewalEntryValue(makeRenewal(createKeyRing("another"), seeded("07".repeat(32)), NOW).entry);
+	const key = [m.key, NOW];
 	const cases: Array<[string, Uint8Array]> = [
 		["empty", new Uint8Array()],
 		["cut", whole.subarray(0, whole.length - 1)],
-		["another version", encodeValue([2, id, [], [], []])],
-		["no ID", encodeValue([1, null, [], [], []])],
-		["renewal with a wrong signature", encodeValue([1, id, [[[new Uint8Array([1, 2]), null, null], []]], [], []])],
-		["the newest key is missing", encodeValue([1, id, [[entry, []]], ["start"], []])],
-		["a key is not text", encodeValue([1, id, [[entry, []]], [m.key, 1], []])],
-		["too many renewals", encodeValue([1, id, Array(17).fill([entry, []]), [m.key], []])],
-		["a renewal without a path", encodeValue([1, id, [entry], [m.key], []])],
-		["a path that is too long", encodeValue([1, id, [[entry, Array(17).fill(id)]], [m.key], []])],
-		["nothing about what is left", encodeValue([1, id, [[entry, []]], [m.key]])],
-		["left by nobody", encodeValue([1, id, [[entry, []]], [m.key], [[null, []]]])],
-		["left without a time", encodeValue([1, id, [[entry, []]], [m.key], [[id, [[id]]]]])],
-		["left with a negative time", encodeValue([1, id, [[entry, []]], [m.key], [[id, [[id, -1, true]]]]])],
-		["left without whose word it was", encodeValue([1, id, [[entry, []]], [m.key], [[id, [[id, NOW]]]]])],
-		["left with a mark that is too short", encodeValue([1, id, [[entry, []]], [m.key], [[id, [[id.subarray(1), NOW, true]]]]])],
-		["too many left by one", encodeValue([1, id, [[entry, []]], [m.key], [[id, Array(1001).fill([id, NOW, true])]]])],
-		["left by too many", encodeValue([1, id, [[entry, []]], [m.key], Array(16_001).fill([id, []])])],
+		["another version", encodeValue([1, id, [], [], [], null])],
+		["no ID", encodeValue([2, null, [], [], [], null])],
+		["renewal with a wrong signature", encodeValue([2, id, [[[new Uint8Array([1, 2]), null, null], []]], [], [], null])],
+		["no key that a renewal names", encodeValue([2, id, [[foreign, []]], [["other", 0]], [], null])],
+		["a key is not text", encodeValue([2, id, [[entry, []]], [key, [1, 0]], [], null])],
+		["a key without a time", encodeValue([2, id, [[entry, []]], [[m.key]], [], null])],
+		["a key since a negative time", encodeValue([2, id, [[entry, []]], [[m.key, -1]], [], null])],
+		["the last key is not there", encodeValue([2, id, [[entry, []]], [key], [], [renewalId(m.entry.note), 0, 0]])],
+		["the last key without a time", encodeValue([2, id, [[entry, []]], [key], [], [appKeyId(m.key)]])],
+		["nothing about the last key", encodeValue([2, id, [[entry, []]], [key], []])],
+		["too many renewals", encodeValue([2, id, Array(17).fill([entry, []]), [key], [], null])],
+		["a renewal without a path", encodeValue([2, id, [entry], [key], [], null])],
+		["a path that is too long", encodeValue([2, id, [[entry, Array(17).fill(id)]], [key], [], null])],
+		["nothing about what is left", encodeValue([2, id, [[entry, []]], [key], null, null])],
+		["left by nobody", encodeValue([2, id, [[entry, []]], [key], [[null, []]], null])],
+		["left without a time", encodeValue([2, id, [[entry, []]], [key], [[id, [[id]]]], null])],
+		["left with a negative time", encodeValue([2, id, [[entry, []]], [key], [[id, [[id, -1, true]]]], null])],
+		["left without whose word it was", encodeValue([2, id, [[entry, []]], [key], [[id, [[id, NOW]]]], null])],
+		["left with a mark that is too short", encodeValue([2, id, [[entry, []]], [key], [[id, [[id.subarray(1), NOW, true]]]], null])],
+		["too many left by one", encodeValue([2, id, [[entry, []]], [key], [[id, Array(1001).fill([id, NOW, true])]], null])],
+		["left by too many", encodeValue([2, id, [[entry, []]], [key], Array(16_001).fill([id, []]), null])],
 	];
-	writeFileSync(file, encodeValue([1, id, [[entry, [id]]], [m.key], [[id, [[id, NOW, true]]]]]));
+	writeFileSync(file, encodeValue([2, id, [[entry, [id]]], [key], [[id, [[id, NOW, true]]]], null]));
 	assert.deepEqual([loadKeyRing(file, "start").renewals.length, loadKeyRing(file, "start").left], [1, [{ by: id, marks: [{ who: id, at: NOW, own: true }] }]]);
 	for (const [name, b] of cases) {
 		writeFileSync(file, b);

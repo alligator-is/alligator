@@ -335,7 +335,10 @@ func RunNode(path string, opts RunOptions) (*RunningNode, error) {
 		RPC:      rpc(),
 		RPCFunc:  rpc,
 		Limits:   setup.Limits,
-		OnConn:   func(conn *RPCConn) { trackRunConn(n, conn) },
+		OnConn: func(conn *RPCConn) {
+			trackRunConn(n, conn)
+			MeetKeys(n.share, conn)
+		},
 		// one counter for TCP, WebSocket and relays (WSB6); own connections count for
 		// connections and connectionsPerPeer (VM17)
 		Gate: NewGate(setup.Limits),

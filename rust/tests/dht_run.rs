@@ -9,7 +9,8 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use alligator::run::{
-    RunOptions, RunningNode, close_node, node_call, node_connect, node_dht_lookup, run_node,
+    RunOptions, RunningNode, close_node, node_call, node_connect, node_conns, node_dht_lookup,
+    run_node,
 };
 use alligator::*;
 use biscuit_auth::{Algorithm, Biscuit, PrivateKey};
@@ -831,6 +832,11 @@ async fn a_connected_server_is_a_start_contact() {
         field(&field(&v, "dht").unwrap(), "contacts").unwrap()
     };
     connect(&b, &a).await;
+    // whoever was dialed has the connection from its first message on
+    until("A has it too", || async {
+        node_conns(&a.n, &b.n.peer_id).len() == 1
+    })
+    .await;
     until("both have each other (DH17)", || async {
         known(&a, &b).await == Value::Int(1) && known(&b, &a).await == Value::Int(1)
     })

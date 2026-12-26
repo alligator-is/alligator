@@ -6,6 +6,7 @@ import { audit } from "./audit.ts";
 import { alligatorError } from "./errors.ts";
 import type { Hello } from "./hello.ts";
 import { serveRpc, type RpcConfig, type RpcConn, type Service } from "./rpc.ts";
+import { awaitPeer, connectionError, HANDSHAKE_TIMEOUT_MS } from "./secure.ts";
 import { acceptHello, type AcceptOptions } from "./transport.ts";
 
 /** Connection limits of a node (SPEC 9.2); the values are recommendations and configurable. */
@@ -28,7 +29,8 @@ export const DEFAULT_LIMITS: Limits = { total: 1024, perPeer: 4, perIp: 16, hand
 export type Gate = {
 	limits: Limits;
 	total: number;
-	handshakes: number;
+	/** the running handshakes, the oldest first */
+	handshakes: Set<Admission>;
 	perIp: Map<string, number>;
 	perPeer: Map<string, number>;
 	rate: Map<string, { start: number; n: number }>;
@@ -45,14 +47,14 @@ const HANDSHAKE_RATE_WINDOW_MS = 1000;
 export const COUNTER_SWEEP_MS = 60_000;
 
 /**
- * An admitted connection: its IP key, the peer ID (hex) once known, whether its handshake is
- * still counted, and whether it was released; `releaseConn` frees it.
+ * An admitted connection: its IP key, the peer ID (hex) once it counts for the peer, whether it was
+ * released, and how to close it while its handshake runs; `releaseConn` frees it.
  */
-export type Admission = { ip: string; peer?: string; handshake: boolean; released: boolean };
+export type Admission = { ip: string; peer?: string; released: boolean; close?: () => void };
 
 /** Creates the counters for the limits (default `DEFAULT_LIMITS`). */
 export function createGate(limits: Limits = DEFAULT_LIMITS): Gate {
-	return { limits, total: 0, handshakes: 0, perIp: new Map(), perPeer: new Map(), rate: new Map(), keyFetches: new Map(), now: Date.now };
+	return { limits, total: 0, handshakes: new Set(), perIp: new Map(), perPeer: new Map(), rate: new Map(), keyFetches: new Map(), now: Date.now };
 }
 
 /** IPv4 address or /64 prefix of an IPv6 address. */
@@ -111,12 +113,7 @@ function dec(m: Map<string, number>, k: string): void {
 export function admitConn(g: Gate, address: string): Admission | undefined {
 	const ip = ipKey(address);
 	const l = g.limits;
-	if (ip === "") {
-		if (g.total >= l.total || g.handshakes >= l.handshakes) return undefined;
-		g.total++;
-		g.handshakes++;
-		return { ip, handshake: true, released: false };
-	}
+	if (ip === "") return g.total < l.total && handshakeSlot(g) ? enter(g, ip) : undefined;
 	const now = g.now();
 	let w = g.rate.get(ip);
 	if (!w || now - w.start >= HANDSHAKE_RATE_WINDOW_MS) {
@@ -124,12 +121,31 @@ export function admitConn(g: Gate, address: string): Admission | undefined {
 		w = { start: now, n: 0 };
 		g.rate.set(ip, w);
 	}
-	if (g.total >= l.total || (g.perIp.get(ip) ?? 0) >= l.perIp || g.handshakes >= l.handshakes || w.n >= l.handshakeRate) return undefined;
+	if (g.total >= l.total || (g.perIp.get(ip) ?? 0) >= l.perIp || w.n >= l.handshakeRate || !handshakeSlot(g)) return undefined;
 	w.n++;
-	g.total++;
-	g.handshakes++;
 	inc(g.perIp, ip);
-	return { ip, handshake: true, released: false };
+	return enter(g, ip);
+}
+
+function enter(g: Gate, ip: string): Admission {
+	const a: Admission = { ip, released: false };
+	g.total++;
+	g.handshakes.add(a);
+	return a;
+}
+
+/**
+ * Room for one more running handshake. If there is none, the oldest one goes: a handshake takes a few round
+ * trips, so what has been there longest is most likely a connection that sends nothing, and those must not
+ * keep others out (9.2, PLANUNG HS2).
+ */
+function handshakeSlot(g: Gate): boolean {
+	if (g.handshakes.size < g.limits.handshakes) return true;
+	const [oldest] = g.handshakes;
+	if (!oldest?.close) return false;
+	releaseConn(g, oldest);
+	oldest.close();
+	return true;
 }
 
 /** Which limit made `admitConn` reject (for the audit log, 9.3): total, handshakes, ip or rate. */
@@ -137,17 +153,21 @@ export function rejectReason(g: Gate, address: string): string {
 	const ip = ipKey(address);
 	const l = g.limits;
 	if (g.total >= l.total) return "total";
-	if (g.handshakes >= l.handshakes) return "handshakes";
+	if (g.handshakes.size >= l.handshakes) return "handshakes";
 	if ((g.perIp.get(ip) ?? 0) >= l.perIp) return "ip";
 	return "rate";
 }
 
-/** After the HELLO: limit per peer ID. false = let the handshake fail silently. */
+/** Has this peer as many connections as it may have? Then its HELLO is not answered. */
+export function peerFull(g: Gate, peer: Uint8Array): boolean {
+	return (g.perPeer.get(toHex(peer)) ?? 0) >= g.limits.perPeer;
+}
+
+/** Once the peer has sent a valid message: limit per peer ID. false = close the connection. */
 export function admitPeer(g: Gate, a: Admission, peer: Uint8Array): boolean {
-	const k = toHex(peer);
-	if ((g.perPeer.get(k) ?? 0) >= g.limits.perPeer) return false;
-	inc(g.perPeer, k);
-	a.peer = k;
+	if (a.released || peerFull(g, peer)) return false;
+	a.peer = toHex(peer);
+	inc(g.perPeer, a.peer);
 	return true;
 }
 
@@ -172,7 +192,7 @@ export function admitKeyFetch(g: Gate, ip: string): boolean {
  * `connections` and `connectionsPerPeer` like accepted ones (9.2, PLANUNG VM17).
  */
 export function ownConnAllowed(g: Gate, peer: Uint8Array): boolean {
-	return g.total < g.limits.total && (g.perPeer.get(toHex(peer)) ?? 0) < g.limits.perPeer;
+	return g.total < g.limits.total && !peerFull(g, peer);
 }
 
 /** Counts an own connection; the returned function releases it when it ends. */
@@ -191,9 +211,7 @@ export function countOwnConn(g: Gate, peer: Uint8Array): () => void {
 
 /** Ends counting the connection as a running handshake; calling it again does nothing. */
 export function handshakeDone(g: Gate, a: Admission): void {
-	if (!a.handshake) return;
-	a.handshake = false;
-	g.handshakes--;
+	g.handshakes.delete(a);
 }
 
 /** Releases a connection (also after a failed handshake). */
@@ -224,13 +242,20 @@ export type NodeConfig = {
 };
 
 /**
- * After admission: handshake with HELLO, limit per peer, then the call layer; releases the
- * admission when the connection ends. `address` is the IP for the audit log.
+ * After admission: handshake with HELLO, then the first message of the peer, limit per peer, call layer;
+ * releases the admission when the connection ends. Until that first message the handshake may be the replay
+ * of an old one: it stays a running handshake with its limit and its deadline, and nobody hears of a
+ * connection to this peer (SPEC 4, PLANUNG HS1). `address` is the IP for the audit log.
  */
 export function serveAdmitted(service: Service, cfg: NodeConfig, g: Gate, socket: Socket, a: Admission, address: string, timeoutMs?: number): void {
 	const local = { features: 0n, tokenRefs: [], ...cfg.hello, manifestHash: service.manifestHash };
 	const log = cfg.rpc?.audit;
+	const end = Date.now() + (timeoutMs ?? cfg.accept.timeoutMs ?? HANDSHAKE_TIMEOUT_MS);
 	const accept = timeoutMs === undefined ? cfg.accept : { ...cfg.accept, timeoutMs };
+	const tooMany = (peer: Uint8Array) => {
+		if (log) audit(log, "rejected", { peer, ip: address, detail: "peer" });
+		return alligatorError("limit", "too many connections from this peer");
+	};
 	// HELLO_R carries the refs of the own tokens (8.7), as they are now (admin.tokens.put),
 	// with tokensFor those for this peer (PLANUNG EL26)
 	const own = local.tokenRefs.length > 0 ? local : { ...local, tokenRefs: tokenRefsOf(cfg.rpc?.tokens ?? []) };
@@ -240,29 +265,36 @@ export function serveAdmitted(service: Service, cfg: NodeConfig, g: Gate, socket
 			if (log) audit(log, "rejected", { peer: h.peerId!, ip: address, detail: "keyFetch" });
 			throw alligatorError("limit", "too many fetches of the static key from this IP");
 		}
-		if (!admitPeer(g, a, h.peerId!)) {
-			if (log) audit(log, "rejected", { peer: h.peerId!, ip: address, detail: "peer" });
-			throw alligatorError("limit", "too many connections from this peer");
-		}
-	}, tokensFor && ((peer) => tokenRefsOf(tokensFor(peer)))).then(
-		(sc) => {
+		if (peerFull(g, h.peerId!)) throw tooMany(h.peerId!);
+	}, tokensFor && ((peer) => tokenRefsOf(tokensFor(peer))))
+		.then(async (sc) => {
+			await awaitPeer(sc, Math.max(1, end - Date.now()));
+			const peer = sc.remotePeerId!;
+			// in the meantime this one may have had to make room, the peer may have been excluded (2.6), or
+			// others of it may have come
+			const gone = a.released || !!cfg.accept.handshake.net?.excluded(peer);
+			if (gone || !admitPeer(g, a, peer)) {
+				socket.destroy();
+				throw gone ? connectionError() : tooMany(peer);
+			}
 			handshakeDone(g, a);
 			const c = serveRpc(sc, service, cfg.rpc);
 			void c.done.then(() => releaseConn(g, a));
 			cfg.onConn?.(c);
-		},
-		() => releaseConn(g, a),
-	);
+		})
+		.catch(() => releaseConn(g, a));
 }
 
 /** Admission before the handshake (9.2); undefined = rejected, logged and closed. */
 export function admitOrClose(cfg: NodeConfig, g: Gate, socket: Socket, address: string): Admission | undefined {
 	const a = admitConn(g, address);
-	if (!a) {
+	const reject = (detail: string) => {
 		const log = cfg.rpc?.audit;
-		if (log) audit(log, "rejected", { ip: address, detail: rejectReason(g, address) });
+		if (log) audit(log, "rejected", { ip: address, detail });
 		socket.destroy();
-	}
+	};
+	if (a) a.close = () => reject("handshakes");
+	else reject(rejectReason(g, address));
 	return a;
 }
 

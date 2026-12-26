@@ -265,7 +265,7 @@ func TestRingLeftOwnWord(t *testing.T) {
 		wantEqual(t, "taken", TakeRenewal(x, e, []string{key}, renewNow, anySigner), "ok")
 	}
 	copied, key2 := mustMakeRenewal(t, second, leftSigner(t, 2), renewNow+1, RenewalChange{}, "")
-	wantEqual(t, "taken", TakeRenewal(third, copied, []string{key2}, renewNow+1, anySigner), "ok")
+	wantEqual(t, "taken", TakeRenewal(third, copied, []string{key2, key}, renewNow+1, anySigner), "ok")
 	later, key3 := mustMakeRenewal(t, third, one, renewNow+2, RenewalChange{}, "")
 	wantEqual(t, "taken", TakeRenewal(r, later, []string{key3}, renewNow+2, anySigner), "ok")
 	wantEqual(t, "a copy", r.Renewals[0].Renewal.Marks, []RenewalMark{{Who: who, At: renewNow, Out: true}})
