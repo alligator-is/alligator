@@ -3,25 +3,29 @@
 //! something else was copied meanwhile. Elsewhere the web part copies it like any other text.
 
 /// How long a secret stays in the clipboard.
-#[cfg(windows)]
 const CLEAR_AFTER: std::time::Duration = std::time::Duration::from_secs(60);
 
 /// Copies `text`; false where this system has no way for it (then nothing was copied).
 pub fn copy_secret(text: &str) -> bool {
+    copy_for(text, CLEAR_AFTER)
+}
+
+/// Like [`copy_secret`], cleared after `time`.
+pub fn copy_for(text: &str, time: std::time::Duration) -> bool {
     #[cfg(windows)]
     {
         let Some(mark) = sys::copy(text) else {
             return false;
         };
         std::thread::spawn(move || {
-            std::thread::sleep(CLEAR_AFTER);
+            std::thread::sleep(time);
             sys::clear(mark);
         });
         true
     }
     #[cfg(not(windows))]
     {
-        let _ = text;
+        let _ = (text, time);
         false
     }
 }
@@ -38,6 +42,21 @@ mod sys {
         fn SetClipboardData(format: u32, mem: *mut c_void) -> *mut c_void;
         fn RegisterClipboardFormatW(name: *const u16) -> u32;
         fn GetClipboardSequenceNumber() -> u32;
+        fn CreateWindowExW(
+            ex_style: u32,
+            class: *const u16,
+            name: *const u16,
+            style: u32,
+            x: i32,
+            y: i32,
+            width: i32,
+            height: i32,
+            parent: *mut c_void,
+            menu: *mut c_void,
+            instance: *mut c_void,
+            param: *mut c_void,
+        ) -> *mut c_void;
+        fn DestroyWindow(window: *mut c_void) -> i32;
     }
     #[link(name = "kernel32")]
     unsafe extern "system" {
@@ -60,11 +79,46 @@ mod sys {
         s.encode_utf16().chain(std::iter::once(0)).collect()
     }
 
+    /// A window nobody sees (`HWND_MESSAGE`): without an owner the clipboard takes nothing after it
+    /// has been emptied.
+    struct Owner(*mut c_void);
+
+    impl Drop for Owner {
+        fn drop(&mut self) {
+            // SAFETY: made by this thread, which also drops it.
+            unsafe { DestroyWindow(self.0) };
+        }
+    }
+
+    fn owner() -> Option<Owner> {
+        const HWND_MESSAGE: isize = -3;
+        let none = std::ptr::null_mut;
+        let class = wide("STATIC");
+        // SAFETY: NUL-terminated name of a class of the system; everything else may be empty.
+        let w = unsafe {
+            CreateWindowExW(
+                0,
+                class.as_ptr(),
+                std::ptr::null(),
+                0,
+                0,
+                0,
+                0,
+                0,
+                HWND_MESSAGE as *mut c_void,
+                none(),
+                none(),
+                none(),
+            )
+        };
+        (!w.is_null()).then_some(Owner(w))
+    }
+
     /// Another program may have it open for a moment.
-    fn open() -> bool {
+    fn open(owner: &Owner) -> bool {
         (0..10).any(|_| {
-            // SAFETY: no owner window: the clipboard belongs to this thread until it is closed.
-            let ok = unsafe { OpenClipboard(std::ptr::null_mut()) } != 0;
+            // SAFETY: a window of this thread.
+            let ok = unsafe { OpenClipboard(owner.0) } != 0;
             if !ok {
                 std::thread::sleep(std::time::Duration::from_millis(20));
             }
@@ -99,7 +153,8 @@ mod sys {
 
     /// Copies the text; the number of this content, to see later whether it is still there.
     pub(super) fn copy(text: &str) -> Option<u32> {
-        if !open() {
+        let owner = owner()?;
+        if !open(&owner) {
             return None;
         }
         // SAFETY: the clipboard is open; NUL-terminated names.
@@ -121,9 +176,10 @@ mod sys {
 
     /// Clears the clipboard if it still holds the content with this number.
     pub(super) fn clear(mark: u32) {
+        let Some(owner) = owner() else { return };
         // SAFETY: only while the clipboard is open.
         unsafe {
-            if GetClipboardSequenceNumber() == mark && open() {
+            if GetClipboardSequenceNumber() == mark && open(&owner) {
                 if GetClipboardSequenceNumber() == mark {
                     EmptyClipboard();
                 }

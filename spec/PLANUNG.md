@@ -8125,7 +8125,7 @@ was der Web-Teil der App darf, falls eines seiner Pakete einmal schlecht ist.
 | RA15 | Einen Port von `node forward --listen` kann jeder Benutzer des Computers nutzen. | Die Hilfe sagt es; die Anleitung folgt. |
 | RA16 | Ein eingefügter Text, der ein Pfad ist, wurde als Datei gelesen, auch von einem anderen Computer. | Nicht bei Schlüsseldateien und nicht von anderen Computern. |
 | RA17 | `instance` und die Verbindungen lagen im Ordner, der unter Windows mit dem Benutzer wandert. | `instance` liegt im lokalen Ordner. |
-| RA18 | Ein `--app-key` steht in der Befehlszeile, die andere Programme sehen. | Der Befehl weist einmal darauf hin und nennt `app.key`. |
+| RA18 | Ein `--app-key` steht in der Befehlszeile, die andere Programme sehen. | Der Befehl weist in einem Terminal darauf hin und nennt `--app-key-file`. |
 
 Bewusst offen:
 

@@ -3,6 +3,7 @@
 //! has a copy next to its `node.json`, because only that folder comes to the server. The command
 //! never shows a key, only the path of its file.
 
+use std::io::IsTerminal;
 use std::path::{Path, PathBuf};
 
 use alligator::app_key::{
@@ -18,14 +19,15 @@ use crate::new::{DEV, folders};
 use crate::{Io, p, write_new};
 
 /// The key from `--app-key` or from the file in `--app-key-file`, which keeps it out of the
-/// history of the shell (`--app-key` says so once); both together are an error.
+/// history of the shell (`--app-key` says so once, to a person at a terminal); both together are an
+/// error.
 pub fn app_key_arg(a: &Args, io: &Io) -> R<Option<String>> {
     match (one(a, "app-key")?, one(a, "app-key-file")?) {
         (Some(_), Some(_)) => Err(fail("appKeyTwice", p!())),
         (None, Some(f)) => read_app_key(&io.path(&f)).map(Some),
         (k, None) => {
             static SAID: std::sync::Once = std::sync::Once::new();
-            if k.is_some() {
+            if k.is_some() && std::io::stderr().is_terminal() {
                 SAID.call_once(|| eprintln!("{}", msg(io.lang, "appKeyShown", &p!())));
             }
             Ok(k)
