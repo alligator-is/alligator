@@ -568,6 +568,17 @@ func TestWSTrustedProxies(t *testing.T) {
 	want([]string{`Forwarded: for=192.0.2.1, for="[2001:db8::1]:4711"`}, "2001:db8::1")
 	want([]string{"Forwarded: for=192.0.2.9:80;proto=https"}, "192.0.2.9")
 	want(nil, "") // without the head the proxy's address
+	// a proxy sets one head and passes on the other as the client wrote it (IN8)
+	limits := DefaultLimits()
+	limits.PerPeer = 100
+	n = startWSNode(t, WSServeOptions{TrustedProxies: proxies}, NodeConfig{Limits: limits})
+	want([]string{"Forwarded: for=192.0.2.66", "X-Forwarded-For: 203.0.113.7"}, "")
+	want([]string{"Forwarded: for=unknown", "X-Forwarded-For: 203.0.113.7"}, "")
+	want([]string{"Forwarded: proto=https", "X-Forwarded-For: 203.0.113.7"}, "")
+	want([]string{"Forwarded: for=\u00fc\u00fc\u00fc", "X-Forwarded-For: \u00fc"}, "")
+	want([]string{"Forwarded: for=203.0.113.7", "X-Forwarded-For: 1.2.3.4, 203.0.113.7"}, "203.0.113.7")
+	want([]string{`Forwarded: for="[2001:DB8:0::1]"`, "X-Forwarded-For: 2001:db8::1"}, "2001:db8::1")
+	want([]string{"X-Forwarded-For: ::ffff:cb00:7107"}, "203.0.113.7")
 	direct := startWSNode(t, WSServeOptions{}, NodeConfig{})
 	dialWSRaw(t, direct.port, "X-Forwarded-For: 203.0.113.7")
 	if _, ok := nextConn(t, direct).SC.Conn.RemoteAddr().(*net.TCPAddr); !ok {

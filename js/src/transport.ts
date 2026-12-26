@@ -6,6 +6,7 @@
  */
 import { randomInt } from "node:crypto";
 import { connect as netConnect, type Socket } from "node:net";
+import { isPipePath } from "./multiaddr.ts";
 import { alligatorError, isAlligatorError } from "./errors.ts";
 import { appliedLevel, checkHelloI, decodeHello, encodeHello, SUPPORTED_METADATA_LEVEL, withMetadataLevel, type Hello } from "./hello.ts";
 import { createIdentity, peerIdProfile, type PeerId } from "./identity.ts";
@@ -59,6 +60,8 @@ export async function connect(address: Address | Opener, cfg: HandshakeConfig, h
 		}
 	}
 	if ("open" in address) return connectOpener(address, cfg, hello, timeoutMs, signal);
+	// on Windows any other path could lead to another machine (11.1)
+	if ("path" in address && process.platform === "win32" && !isPipePath(address.path)) throw alligatorError("address", "only a named pipe of this machine");
 	const socket = "path" in address ? netConnect({ path: address.path }) : netConnect({ host: address.host, port: address.port, noDelay: true, keepAlive: true, keepAliveInitialDelay: KEEPALIVE_IDLE_MS, ...(address.family ? { family: address.family } : {}) });
 	const reader = createFrameReader(socket);
 	const opened = new Promise<void>((resolve, reject) => {

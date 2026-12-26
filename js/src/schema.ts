@@ -7,7 +7,7 @@
  * children. Arrays and tuples by index; maps and structs by their keys in the
  * order of W5 (bytewise by the CBOR encoding of the key), for structs the
  * keys from schema and value together. Reasons: `type`, `enum`, `min`, `max`,
- * `missing` (required field or element missing), `unknown` (extra field or element).
+ * `missing` (required field or element missing), `unknown` (extra field or element), `work` (too much to check).
  * A `union` matches if one of its `elems` matches (else `type`); `media` on `bytes` is a
  * hint for tools (SPEC 0.62), the node does not check it.
  */
@@ -18,8 +18,17 @@ import { parsePeerId } from "./identity.ts";
 
 /** Position in a value: field names and array or tuple indexes from the outside in. */
 export type SchemaPath = Array<string | number>;
-/** First violation of a schema: where it is and why (`type`, `enum`, `min`, `max`, `missing`, `unknown`). */
-export type SchemaError = { path: SchemaPath; reason: "type" | "enum" | "min" | "max" | "missing" | "unknown" };
+/** First violation of a schema: where it is and why (`type`, `enum`, `min`, `max`, `missing`, `unknown`, `work`). */
+export type SchemaError = { path: SchemaPath; reason: "type" | "enum" | "min" | "max" | "missing" | "unknown" | "work" };
+
+/**
+ * Most steps of one check (9.2). With `validate` the other side chooses the schema and the value, and many
+ * forms of a `union` times many elements would hold up the program for a long time.
+ */
+export const MAX_SCHEMA_STEPS = 1_000_000;
+
+/** One check: the steps so far, and the values of each `enum` as encoded bytes, for a quick look-up. */
+type Check = { steps: number; enums: Map<Value[], Set<string>> };
 
 type Obj = { [key: string]: Value };
 
@@ -33,22 +42,41 @@ function isMap(v: Value): v is Map<string | number | bigint, Value> | Obj {
 	return v instanceof Map || (v !== null && typeof v === "object" && !Array.isArray(v) && !(v instanceof Uint8Array));
 }
 
-/** Entries of a map in the order of W5. */
-function entries(v: Map<string | number | bigint, Value> | Obj): Array<[string | number | bigint, Value]> {
-	const e: Array<[string | number | bigint, Value]> = v instanceof Map ? [...v.entries()] : Object.entries(v);
-	return e.sort((a, b) => compareBytes(encodeValue(a[0] as Value), encodeValue(b[0] as Value)));
+type Key = string | number | bigint;
+
+/** In the order of W5; each key is encoded once. */
+function w5<T>(list: T[], key: (x: T) => Key): T[] {
+	return list
+		.map((x): [Uint8Array, T] => [encodeValue(key(x) as Value), x])
+		.sort((a, b) => compareBytes(a[0], b[0]))
+		.map((x) => x[1]);
 }
 
-function sameValue(a: Value, b: Value): boolean {
-	return compareBytes(encodeValue(a), encodeValue(b)) === 0;
+/** Entries of a map in the order of W5. */
+function entries(v: Map<Key, Value> | Obj): Array<[Key, Value]> {
+	return w5<[Key, Value]>(v instanceof Map ? [...v] : Object.entries(v), (e) => e[0]);
 }
+
+/** The encoding of a value as a key: the same exactly for the same values. */
+const keyOf = (v: Value) => new TextDecoder("latin1").decode(encodeValue(v));
+
+function inEnum(c: Check, en: Value[], v: Value): boolean {
+	let keys = c.enums.get(en);
+	if (!keys) c.enums.set(en, (keys = new Set(en.map(keyOf))));
+	const key = keyOf(v);
+	c.steps += key.length >> 6;
+	return keys.has(key);
+}
+
+/** Entries of a map or fields of an object. */
+const count = (v: Map<string | number | bigint, Value> | Obj) => (v instanceof Map ? v.size : Object.keys(v).length);
 
 /** Length or value against which `min`/`max` are measured; `undefined` = no limit. */
 function measure(t: string, v: Value): number | bigint | undefined {
 	if (t === "str") return new TextEncoder().encode(v as string).length;
 	if (t === "bytes" || t === "peer-id") return (v as Uint8Array).length;
 	if (t === "array") return (v as Value[]).length;
-	if (t === "map" || t === "struct") return entries(v as Obj).length;
+	if (t === "map" || t === "struct") return count(v as Obj);
 	if (t === "int" || t === "uint" || t === "float") return v as number | bigint;
 	return undefined;
 }
@@ -78,7 +106,7 @@ function typeOk(t: string, v: Value): boolean {
 		case "map":
 			return isMap(v);
 		case "struct":
-			return isMap(v) && entries(v).every(([k]) => typeof k === "string");
+			return isMap(v) && (!(v instanceof Map) || [...v.keys()].every((k) => typeof k === "string"));
 		case "peer-id":
 			if (!(v instanceof Uint8Array)) return false;
 			try {
@@ -96,19 +124,39 @@ function num(v: Value | undefined): number | bigint | undefined {
 	return typeof v === "number" || typeof v === "bigint" ? v : undefined;
 }
 
-/** First violation of `schema` by `v`, otherwise `undefined`. */
+/** First violation of `schema` by `v`, otherwise `undefined`. `work`: more than {@link MAX_SCHEMA_STEPS} steps. */
 export function checkSchema(schema: Value, v: Value, path: SchemaPath = []): SchemaError | undefined {
+	return checkAt({ steps: 0, enums: new Map() }, schema, v, path);
+}
+
+const childCount = (v: Value | undefined) => (Array.isArray(v) ? v.length : v !== undefined && isMap(v) ? count(v) : 0);
+
+/**
+ * Steps, the same in all languages: one for each value against each schema, and more where that looks at more:
+ * one for each entry of a map, for each of the `fields` and `elems` of the schema (of a `union` they count
+ * themselves), for every 8 keys of the schema, and with `enum` for every 64 bytes of the encoded value.
+ */
+function checkAt(c: Check, schema: Value, v: Value, path: SchemaPath): SchemaError | undefined {
+	c.steps += 1 + (isMap(v) ? count(v) : 0) + (isMap(schema) ? count(schema) >> 3 : 0);
+	if (get(schema, "t") !== "union") c.steps += childCount(get(schema, "fields")) + childCount(get(schema, "elems"));
+	if (c.steps > MAX_SCHEMA_STEPS) return { path, reason: "work" };
 	const t = get(schema, "t");
 	if (t === "union") {
 		const alts = get(schema, "elems");
-		if (!Array.isArray(alts) || !alts.some((a) => checkSchema(a, v, path) === undefined)) return { path, reason: "type" };
+		let fits = false;
+		for (const a of Array.isArray(alts) ? alts : []) {
+			const e = checkAt(c, a, v, path);
+			if (e?.reason === "work") return e;
+			if ((fits = e === undefined)) break;
+		}
+		if (!fits) return { path, reason: "type" };
 		const en = get(schema, "enum");
-		if (Array.isArray(en) && !en.some((x) => sameValue(x, v))) return { path, reason: "enum" };
+		if (Array.isArray(en) && !inEnum(c, en, v)) return { path, reason: "enum" };
 		return undefined;
 	}
 	if (typeof t !== "string" || !typeOk(t, v)) return { path, reason: "type" };
 	const en = get(schema, "enum");
-	if (Array.isArray(en) && !en.some((x) => sameValue(x, v))) return { path, reason: "enum" };
+	if (Array.isArray(en) && !inEnum(c, en, v)) return { path, reason: "enum" };
 	const n = measure(t, v);
 	const min = num(get(schema, "min"));
 	const max = num(get(schema, "max"));
@@ -119,7 +167,7 @@ export function checkSchema(schema: Value, v: Value, path: SchemaPath = []): Sch
 	if (t === "array") {
 		const items = get(schema, "items");
 		if (items !== undefined) for (const [i, x] of (v as Value[]).entries()) {
-			const e = checkSchema(items, x, [...path, i]);
+			const e = checkAt(c, items, x, [...path, i]);
 			if (e) return e;
 		}
 	} else if (t === "tuple") {
@@ -131,27 +179,28 @@ export function checkSchema(schema: Value, v: Value, path: SchemaPath = []): Sch
 				if (get(elems[i]!, "opt") === true) continue;
 				return { path: [...path, i], reason: "missing" };
 			}
-			const e = checkSchema(elems[i]!, a[i]!, [...path, i]);
+			const e = checkAt(c, elems[i]!, a[i]!, [...path, i]);
 			if (e) return e;
 		}
 	} else if (t === "map") {
 		const values = get(schema, "values");
 		if (values !== undefined) for (const [k, x] of entries(v as Obj)) {
-			const e = checkSchema(values, x, [...path, typeof k === "bigint" ? Number(k) : k]);
+			const e = checkAt(c, values, x, [...path, typeof k === "bigint" ? Number(k) : k]);
 			if (e) return e;
 		}
 	} else if (t === "struct") {
 		const fields = get(schema, "fields");
-		const f: Obj = fields !== undefined && isMap(fields) ? (fields instanceof Map ? Object.fromEntries(fields) : fields) as Obj : {};
-		const value = Object.fromEntries(entries(v as Obj)) as Obj;
-		const keys = [...new Set([...Object.keys(f), ...Object.keys(value)])].sort((a, b) => compareBytes(encodeValue(a), encodeValue(b)));
+		const own = (x: Value | undefined) => (x instanceof Map ? Object.fromEntries(x) : x ?? {}) as Obj;
+		const f = own(fields !== undefined && isMap(fields) ? fields : undefined);
+		const value = own(v);
+		const keys = w5([...new Set([...Object.keys(f), ...Object.keys(value)])], (k) => k);
 		for (const k of keys) {
-			if (!(k in f)) return { path: [...path, k], reason: "unknown" };
-			if (!(k in value)) {
+			if (!Object.hasOwn(f, k)) return { path: [...path, k], reason: "unknown" };
+			if (!Object.hasOwn(value, k)) {
 				if (get(f[k]!, "opt") === true) continue;
 				return { path: [...path, k], reason: "missing" };
 			}
-			const e = checkSchema(f[k]!, value[k]!, [...path, k]);
+			const e = checkAt(c, f[k]!, value[k]!, [...path, k]);
 			if (e) return e;
 		}
 	}

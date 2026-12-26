@@ -11,13 +11,24 @@ import { utf8Length } from "./bytes.ts";
 import { type RpcConn, closeRpcGracefully } from "./rpc.ts";
 import { MAX_WAITING, sendFrame } from "./outbox.ts";
 import type { CallEntry } from "./rpc-calls.ts";
+import { callActive } from "./callstate.ts";
 
 /** Wait time before a draining connection without open calls closes (SPEC 5.2). */
 export const DEFAULT_DRAIN_GRACE_MS = 2_000;
 
-/** Own calls that take a slot under maxOutbound (not the `$ping`). */
+/** This many canceled calls without an answer take no slot; every further one keeps its own (SPEC 6.5). */
+export const MAX_ABORTING = 1024;
+
+/**
+ * Own calls that take a slot under maxOutbound: not the `$ping`, and not those this side has canceled. The
+ * callee answers them in the order it reads, so before the next CALL (6.2); one that never does must not
+ * take all slots.
+ */
 export function slotsUsed(c: RpcConn): number {
-	return c.out.size - (c.pingId !== undefined && c.out.has(c.pingId) ? 1 : 0);
+	let aborting = 0;
+	for (const e of c.out.values()) if (!callActive(e.st)) aborting++;
+	const ping = c.pingId === undefined ? undefined : c.out.get(c.pingId);
+	return c.out.size - Math.min(aborting, MAX_ABORTING) - (ping && callActive(ping.st) ? 1 : 0);
 }
 
 /**

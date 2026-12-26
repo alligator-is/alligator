@@ -489,8 +489,10 @@ func checkWSUpgrade(h *wsHead, path string, origins []string) (int, string) {
 	return 0, key
 }
 
-// wsForwardedFor is the client behind a trusted proxy (WS15): the last entry of
-// Forwarded for=, otherwise of X-Forwarded-For.
+// wsForwardedFor is the client behind a trusted proxy (WS15): the last entry of Forwarded for= or
+// X-Forwarded-For. A proxy sets one of them and may pass on the other as the client sent it: if both are
+// there, they have to name the same address. Otherwise, or if one holds no IP, false: the address of the
+// proxy counts.
 func wsForwardedFor(h *wsHead) (netip.Addr, bool) {
 	strip := func(v string) (netip.Addr, bool) {
 		x := strings.Trim(strings.TrimSpace(v), `"`)
@@ -506,25 +508,30 @@ func wsForwardedFor(h *wsHead) (netip.Addr, bool) {
 		a, err := netip.ParseAddr(x)
 		return a.Unmap(), err == nil && a.Zone() == ""
 	}
-	split := func(name string) []string {
-		var out []string
-		for _, v := range h.headers[name] {
-			out = append(out, strings.Split(v, ",")...)
+	last := func(name string) (string, bool) {
+		vs := h.headers[name]
+		if len(vs) == 0 {
+			return "", false
 		}
-		return out
+		v := vs[len(vs)-1]
+		return v[strings.LastIndexByte(v, ',')+1:], true
 	}
-	if fwd := split("forwarded"); len(fwd) > 0 {
-		for _, part := range strings.Split(fwd[len(fwd)-1], ";") {
-			part = strings.TrimSpace(part)
-			if len(part) > 4 && strings.EqualFold(part[:4], "for=") {
-				if a, ok := strip(part[4:]); ok {
-					return a, true
-				}
-			}
+	xff, hasXFF := last("x-forwarded-for")
+	fwd, hasFwd := last("forwarded")
+	if !hasFwd {
+		return strip(xff)
+	}
+	for _, part := range strings.Split(fwd, ";") {
+		part = strings.TrimSpace(part)
+		if len(part) < 4 || !strings.EqualFold(part[:4], "for=") {
+			continue
 		}
-	}
-	if xff := split("x-forwarded-for"); len(xff) > 0 {
-		return strip(xff[len(xff)-1])
+		a, ok := strip(part[4:])
+		if ok && hasXFF {
+			b, ok := strip(xff)
+			return a, ok && a == b
+		}
+		return a, ok
 	}
 	return netip.Addr{}, false
 }

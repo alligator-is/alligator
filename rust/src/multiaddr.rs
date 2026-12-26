@@ -502,6 +502,16 @@ fn component_bytes(c: &MaComponent<'_>) -> Vec<u8> {
     out
 }
 
+/// Is this a named pipe of this machine: `\\.\pipe\<name>`? Any other path that begins with two
+/// slashes leads to another machine, and Windows signs in there with the account of the user.
+pub(crate) fn is_pipe_path(p: &str) -> bool {
+    const PRE: &str = r"\\.\pipe\";
+    p.get(..PRE.len())
+        .is_some_and(|x| x.eq_ignore_ascii_case(PRE))
+        && p.len() > PRE.len()
+        && !p[PRE.len()..].contains(['\\', '/'])
+}
+
 /// How a multiaddr is dialed.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum DialTarget {
@@ -545,6 +555,9 @@ pub fn dial_target(b: &[u8]) -> Result<DialTarget, MultiaddrError> {
     if cs.len() == 1 && cs[0].code == MA_UNIX {
         let p = std::str::from_utf8(cs[0].value).expect("checked");
         let p = if p.starts_with("/\\\\") { &p[1..] } else { p };
+        if p.starts_with(['\\', '/']) && p[1..].starts_with(['\\', '/']) && !is_pipe_path(p) {
+            return err("not dialable");
+        }
         return Ok(DialTarget::Local { path: p.into() });
     }
     if cs.len() != 2 || cs[1].code != MA_TCP {

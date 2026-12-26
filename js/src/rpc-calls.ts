@@ -57,6 +57,7 @@ export type CallEntry = {
 /** `message`: text of a received ERROR or of the sent one on `fail`. */
 export function stepEntry(c: RpcConn, e: CallEntry, ev: CallEvent, message?: string): CallStep {
 	const [st, r] = stepCall(e.st, ev);
+	const canceled = !e.callee && st.phase === "aborting" && e.st.phase !== "aborting";
 	e.st = st;
 	switch (r.app?.type) {
 		case "item": {
@@ -90,6 +91,7 @@ export function stepEntry(c: RpcConn, e: CallEntry, ev: CallEvent, message?: str
 		}
 	}
 	for (const f of r.send) sendFrame(c, ev.type === "fail" && message && f.type === "error" ? { ...f, message } : f);
+	if (canceled) c.waiters.shift()?.(); // its slot is free, once the cancellation is on its way
 	if (!r.local) for (const w of e.waiters.splice(0)) w();
 	return r;
 }

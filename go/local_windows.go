@@ -15,7 +15,6 @@ import (
 	"io"
 	"net"
 	"os"
-	"strings"
 	"sync"
 	"time"
 	"unsafe"
@@ -34,7 +33,7 @@ func LocalPath(peer PeerID, dir string) string {
 func ConfigLocalPath(local any, peer PeerID, dir string) (string, error) {
 	switch v := local.(type) {
 	case string:
-		if !strings.HasPrefix(strings.ToLower(v), `\\.\pipe\`) {
+		if !isPipePath(v) {
 			return "", fmt.Errorf(`local: on Windows a named pipe (\\.\pipe\…), not %s`, v)
 		}
 		return v, nil
@@ -43,6 +42,8 @@ func ConfigLocalPath(local any, peer PeerID, dir string) (string, error) {
 	}
 	return LocalPath(peer, dir), nil
 }
+
+var errNoPipe = errors.New(`local: on Windows only a named pipe of this machine (\\.\pipe\…)`)
 
 type pipeAddr string
 
@@ -280,6 +281,9 @@ func (l *pipeListener) Addr() net.Addr { return pipeAddr(l.name) }
 
 // DialLocal connects to the local transport of a node.
 func DialLocal(ctx context.Context, path string) (net.Conn, error) {
+	if !isPipePath(path) {
+		return nil, errNoPipe
+	}
 	p, err := windows.UTF16PtrFromString(path)
 	if err != nil {
 		return nil, err

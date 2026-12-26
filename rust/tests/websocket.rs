@@ -582,7 +582,7 @@ async fn trusted_proxies() {
         ..Default::default()
     };
     let (port, mut rx) = ws_node(o, Duration::from_secs(10)).await;
-    let cases: [(&'static [&'static str], Option<&str>); 4] = [
+    let cases: [(&'static [&'static str], Option<&str>); 11] = [
         (
             &["X-Forwarded-For: 198.51.100.1, 203.0.113.7"],
             Some("203.0.113.7:0"),
@@ -596,6 +596,44 @@ async fn trusted_proxies() {
             Some("192.0.2.9:0"),
         ),
         (&[], None), // without the head the proxy's address
+        // a proxy sets one head and passes on the other as the client wrote it (IN8, IN13)
+        (
+            &["Forwarded: for=192.0.2.66", "X-Forwarded-For: 203.0.113.7"],
+            None,
+        ),
+        (
+            &["Forwarded: for=unknown", "X-Forwarded-For: 203.0.113.7"],
+            None,
+        ),
+        (
+            &["Forwarded: proto=https", "X-Forwarded-For: 203.0.113.7"],
+            None,
+        ),
+        (
+            &[
+                "Forwarded: fo\u{fc}=\u{fc}\u{fc}",
+                "X-Forwarded-For: \u{fc}",
+            ],
+            None,
+        ),
+        (
+            &[
+                "Forwarded: for=203.0.113.7",
+                "X-Forwarded-For: 1.2.3.4, 203.0.113.7",
+            ],
+            Some("203.0.113.7:0"),
+        ),
+        (
+            &[
+                r#"Forwarded: for="[2001:DB8:0::1]""#,
+                "X-Forwarded-For: 2001:db8::1",
+            ],
+            Some("[2001:db8::1]:0"),
+        ),
+        (
+            &["X-Forwarded-For: ::ffff:cb00:7107"],
+            Some("203.0.113.7:0"),
+        ),
     ];
     for (extra, want) in cases {
         let _c = dial_raw(port, extra).await;

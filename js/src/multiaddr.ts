@@ -356,6 +356,14 @@ function textValue(n: MaName, s: string): Uint8Array {
 export type DialTarget = { network: "tcp" | "tcp4" | "tcp6" | "unix"; address: Address };
 
 /**
+ * Is this a named pipe of this machine: `\\.\pipe\<name>`? Any other path that begins with two slashes
+ * leads to another machine, and Windows signs in there with the account of the user.
+ */
+export function isPipePath(p: string): boolean {
+	return /^\\\\\.\\pipe\\[^\\/]+$/i.test(p);
+}
+
+/**
  * How a multiaddr is dialed. In Phase 4 only `<ip4|ip6|dns|dns4|dns6>/tcp` is dialable
  * and `unix` (local transport; `/unix/\\.\pipe\…` is a named pipe on Windows).
  */
@@ -364,6 +372,7 @@ export function dialTarget(b: Uint8Array): DialTarget {
 	if (cs.length === 1 && cs[0]!.name === "unix") {
 		let p = new TextDecoder().decode(cs[0]!.value);
 		if (p.startsWith("/\\\\")) p = p.slice(1);
+		if (/^[\\/]{2}/.test(p) && !isPipePath(p)) throw maError("not dialable");
 		return { network: "unix", address: { path: p } };
 	}
 	if (cs.length !== 2 || cs[1]!.name !== "tcp") throw maError("not dialable");

@@ -13,6 +13,7 @@ import { connect as netConnect, type Server } from "node:net";
 import { isAbsolute, join } from "node:path";
 import { peerIdText, type PeerId } from "./identity.ts";
 import { serveNode, type NodeConfig } from "./limits.ts";
+import { isPipePath } from "./multiaddr.ts";
 import type { Service } from "./rpc.ts";
 
 /** Prefix of the named pipes on Windows. */
@@ -57,7 +58,7 @@ export function configLocalPath(local: string | false | null, peerId: PeerId, di
 	if (local === false) return undefined;
 	if (local === null) return localPath(peerId, dir);
 	if (process.platform === "win32") {
-		if (!local.toLowerCase().startsWith(PIPE_ROOT)) throw new Error(`local: on Windows a named pipe (${PIPE_ROOT}…), not ${local}`);
+		if (!isPipePath(local)) throw new Error(`local: on Windows a named pipe (${PIPE_ROOT}…), not ${local}`);
 		return local;
 	}
 	return isAbsolute(local) ? local : join(dir, local);

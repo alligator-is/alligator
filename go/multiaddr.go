@@ -435,6 +435,13 @@ func decimal(s string, max int) (int, bool) {
 	return n, n <= max
 }
 
+// isPipePath: is this a named pipe of this machine, \\.\pipe\<name>? Any other path that begins with two
+// slashes leads to another machine, and Windows signs in there with the account of the user.
+func isPipePath(p string) bool {
+	const pre = `\\.\pipe\`
+	return len(p) > len(pre) && strings.EqualFold(p[:len(pre)], pre) && !strings.ContainsAny(p[len(pre):], `\/`)
+}
+
 // DialTarget says how a multiaddr is dialed: network is "tcp", "tcp4", "tcp6"
 // or "unix" (local transport); address is "host:port" or the path. Dialable in
 // Phase 4 are only <ip4|ip6|dns|dns4|dns6>/tcp and unix.
@@ -447,6 +454,9 @@ func DialTarget(b []byte) (network, address string, err error) {
 		p := string(cs[0].Value)
 		if strings.HasPrefix(p, `/\\`) {
 			p = p[1:] // named pipe on Windows: /\\.\pipe\…
+		}
+		if len(p) > 1 && strings.Trim(p[:2], `\/`) == "" && !isPipePath(p) {
+			return "", "", maErr("not dialable")
 		}
 		return "unix", p, nil
 	}

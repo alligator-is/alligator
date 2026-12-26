@@ -262,6 +262,7 @@ test("limits per 9.2", () => {
 	assert.ok(a4, "after release");
 	assert.equal(ipKey("2001:db8::1"), ipKey("2001:0db8:0000:0000:ffff::1"));
 	assert.notEqual(ipKey("2001:db8::1"), ipKey("2001:db8:0:1::1"));
+	assert.deepEqual(["::ffff:192.0.2.1", "::ffff:c000:201", "0:0:0:0:0:FFFF:c000:0201"].map(ipKey), Array(3).fill("192.0.2.1"));
 	const p = createIdentity(seed(1), "classic").peerId;
 	assert.ok(admitPeer(g, a3, p));
 	assert.ok(!admitPeer(g, a4, p), "per peer");

@@ -16,8 +16,8 @@ use crate::noise::decrypt;
 use crate::outbox::{MAX_WAITING, send_frame, waiting_bytes};
 use crate::rpc::{
     CODE_BAD_REQUEST, CODE_CANCELED, CODE_FORBIDDEN, CODE_GOING_AWAY, CODE_INTERNAL,
-    CODE_NOT_FOUND, CODE_TIMEOUT, CODE_TOO_MANY, Entry, EntryData, EntryRef, MESSAGE_MAX, RpcConn,
-    close_rpc, own_id, rpc_closed, send_all, step_done, step_entry, step_locked,
+    CODE_NOT_FOUND, CODE_TIMEOUT, CODE_TOO_MANY, Entry, EntryData, EntryRef, RpcConn, close_rpc,
+    own_id, rpc_closed, send_all, step_done, step_entry, step_locked,
 };
 use crate::rpc_access::{
     Right, audit_call, audit_conn, guest_from, invite_answer, lookup_handler, present_answer,
@@ -36,7 +36,7 @@ use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
 use tokio::io::ReadHalf;
-use tokio::sync::{OwnedSemaphorePermit, watch};
+use tokio::sync::watch;
 
 /// Next message; `None` ends the connection. Only protocol errors go into the audit log: length 0
 /// or decryption (transport), frames (protocol); not the end of the connection.
@@ -174,13 +174,7 @@ fn abort_handler(e: &EntryRef) {
     }
 }
 
-pub(crate) fn new_entry(
-    id: u64,
-    callee: bool,
-    kind: u8,
-    slot: Option<OwnedSemaphorePermit>,
-    input: Option<Value>,
-) -> EntryRef {
+pub(crate) fn new_entry(id: u64, callee: bool, kind: u8, input: Option<Value>) -> EntryRef {
     Arc::new(Entry {
         id,
         callee,
@@ -196,7 +190,7 @@ pub(crate) fn new_entry(
             item_schema: None,
             result_schema: None,
             out_fault: None,
-            slot,
+            slot: false,
             send_timeout: None,
             quiet: false,
             load: false,
@@ -228,6 +222,9 @@ pub(crate) fn handle_call(
             || (!waited && st.pending.iter().any(|w| w.id == id))
         {
             return false; // wrong parity or ID active (SPEC 5.1)
+        }
+        if st.closed {
+            return true; // its waiting calls are gone too
         }
         if st.goaway_sent {
             drop(st);
@@ -361,7 +358,6 @@ pub(crate) fn handle_call(
         id,
         true,
         handler_kind(&h),
-        None,
         c.service.inputs.get(&method).cloned(),
     );
     if c.check_output {
@@ -487,12 +483,9 @@ fn finish_call(c: &RpcConn, e: &EntryRef, method: &str, res: Result<Value, CallE
     // after cancellation: result dropped (Appendix E)
     match res {
         Ok(v) => step_entry(c, e, CallEvent::Finish(v), None),
-        Err(err) if sendable_code(err.code) => step_entry(
-            c,
-            e,
-            CallEvent::Fail(err.code),
-            err.message.map(|m| truncate(&m, MESSAGE_MAX)),
-        ),
+        Err(err) if sendable_code(err.code) => {
+            step_entry(c, e, CallEvent::Fail(err.code), err.message)
+        }
         Err(err) => {
             if call_active(&e.data.lock().unwrap().st) {
                 report_handler_error(c, method, &err); // only goes out as 500
@@ -500,14 +493,6 @@ fn finish_call(c: &RpcConn, e: &EntryRef, method: &str, res: Result<Value, CallE
             step_entry(c, e, CallEvent::Fail(CODE_INTERNAL), None) // no details (9.3)
         }
     };
-}
-
-fn truncate(s: &str, max: usize) -> String {
-    let mut end = s.len().min(max);
-    while !s.is_char_boundary(end) {
-        end -= 1;
-    }
-    s[..end].to_string()
 }
 
 /// Starts the handler of a method with kind 4. Everything else is silently dropped:

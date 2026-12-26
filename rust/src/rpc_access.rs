@@ -407,6 +407,8 @@ async fn load_tokens(c: &RpcConn, mut refs: Vec<Vec<u8>>) {
         return;
     };
     refs.truncate(tokens_per_peer(&a.authorizer.lock().unwrap()));
+    // a peer that never answers must not keep those waiting who need its tokens (IN15)
+    let until = tokio::time::Instant::now() + 3 * a.admission;
     let mut set = tokio::task::JoinSet::new();
     for r in refs.into_iter().filter(|r| r.len() == 16) {
         let (c, a, peer) = (c.clone(), a.clone(), peer.0.clone());
@@ -416,7 +418,10 @@ async fn load_tokens(c: &RpcConn, mut refs: Vec<Vec<u8>>) {
             let b = match stored {
                 Some(b) => b,
                 None => {
-                    let asked = invoke(&c, METHOD_TOKEN, vec![Value::Bytes(r.clone())]).await;
+                    let asked = invoke(&c, METHOD_TOKEN, vec![Value::Bytes(r.clone())]);
+                    let Ok(asked) = tokio::time::timeout_at(until, asked).await else {
+                        return;
+                    };
                     let Some(b) = asked.ok().as_ref().and_then(bundle_from_value) else {
                         return;
                     };

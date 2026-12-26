@@ -1,5 +1,5 @@
 /** Frames of the data phase (SPEC 6.1, Appendix C) as a CBOR sequence. */
-import { concatBytes } from "./bytes.ts";
+import { concatBytes, utf8Length } from "./bytes.ts";
 import { decodeSequence, encodeValue, isUint, type Value } from "./cbor.ts";
 import { alligatorError } from "./errors.ts";
 
@@ -16,6 +16,22 @@ export type Frame =
 
 const TYPES = ["notify", "call", "item", "done", "error", "credit", "pad"] as const;
 
+/** Longest text of an ERROR in bytes; sender and receiver cut off the rest (SPEC 6.4). */
+const MESSAGE_MAX = 1024;
+
+/** Truncates a text to at most max bytes of UTF-8, at a character boundary (SPEC 6.4). */
+export function truncateUtf8(s: string, max: number): string {
+	if (utf8Length(s) <= max) return s;
+	let out = "";
+	let n = 0;
+	for (const ch of s) {
+		const len = utf8Length(ch);
+		if (n + len > max) break;
+		out += ch;
+		n += len;
+	}
+	return out;
+}
 /** CBOR structure of a frame. */
 export function frameValue(f: Frame): Value[] {
 	switch (f.type) {
@@ -28,7 +44,7 @@ export function frameValue(f: Frame): Value[] {
 		case "done":
 			return "result" in f && f.result !== undefined ? [3, f.id, f.result] : [3, f.id];
 		case "error":
-			return f.message !== undefined ? [4, f.id, f.code, f.message] : [4, f.id, f.code];
+			return f.message !== undefined ? [4, f.id, f.code, truncateUtf8(f.message, MESSAGE_MAX)] : [4, f.id, f.code];
 		case "credit":
 			return [5, f.id, f.n];
 		case "pad":
@@ -78,7 +94,7 @@ function parseFrame(v: Value): Frame {
 			const f: Frame = { type, id: uint(v[1]), code: uint(v[2]) };
 			if (len === 4) {
 				if (typeof v[3] !== "string") break;
-				f.message = v[3];
+				f.message = truncateUtf8(v[3], MESSAGE_MAX);
 			}
 			return f;
 		}

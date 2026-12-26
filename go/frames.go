@@ -63,7 +63,7 @@ func FrameValue(f Frame) []any {
 		return []any{t, f.ID}
 	case FrameError:
 		if f.HasMessage {
-			return []any{t, f.ID, f.Code, f.Message}
+			return []any{t, f.ID, f.Code, truncateUTF8(f.Message, errorMessageMaxSize)}
 		}
 		return []any{t, f.ID, f.Code}
 	case FrameCredit:
@@ -160,6 +160,7 @@ func parseFrame(v any) (Frame, error) {
 		ok = ok && ok2
 		if len(a) == 4 {
 			f.Message, f.HasMessage = a[3].(string)
+			f.Message = truncateUTF8(f.Message, errorMessageMaxSize) // the sender should have (6.4)
 			ok = ok && f.HasMessage
 		}
 	case FrameCredit:

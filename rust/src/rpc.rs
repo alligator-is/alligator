@@ -26,7 +26,7 @@ use std::pin::Pin;
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
-use tokio::sync::{OwnedSemaphorePermit, Semaphore, watch};
+use tokio::sync::{Semaphore, watch};
 use tokio::task::AbortHandle;
 
 pub use crate::goaway::*;
@@ -77,7 +77,6 @@ pub const DEFAULT_MAX_OUTBOUND: usize = 64;
 pub const DEFAULT_IDLE_TIMEOUT: Duration = Duration::from_secs(300);
 /// Byte budget per connection for ITEMs not yet picked up (SPEC 6.5, 9.2).
 pub const DEFAULT_MAX_BUFFERED: usize = 8 << 20;
-pub(crate) const MESSAGE_MAX: usize = 1024;
 
 /// Settings of the call layer for one connection; [`Default`] gives the recommendations.
 pub struct RpcConfig {
@@ -210,8 +209,8 @@ pub(crate) struct EntryData {
     pub(crate) result_schema: Option<Value>,
     /// first violation of `item_schema`/`result_schema`; the call ends with it
     pub(crate) out_fault: Option<CallError>,
-    /// caller: slot under `max_outbound`, freed together with the ID
-    pub(crate) slot: Option<OwnedSemaphorePermit>,
+    /// caller: takes a slot under `max_outbound`, see `free_slot`
+    pub(crate) slot: bool,
     /// callee: longest wait for credits when sending (PLANUNG LB4); `None` = no limit
     pub(crate) send_timeout: Option<Duration>,
     /// Holds the connection open without being a sign of life: no `$ping` for it
@@ -256,6 +255,8 @@ pub(crate) struct State {
     pub(crate) last: Instant,
     /// last received message (for `$ping`, PLANUNG LB2)
     pub(crate) last_recv: Instant,
+    /// own calls canceled and not answered yet; see `free_slot`
+    aborting: usize,
     /// a `$ping` is under way
     pinging: bool,
     /// the read loop waits (6.5), and until when it last did: what the peer sent meanwhile was not
@@ -412,6 +413,7 @@ pub fn serve_rpc(conn: SecureConn, service: Option<Arc<Service>>, cfg: RpcConfig
             unsent: 0,
             last: Instant::now(),
             last_recv: Instant::now(),
+            aborting: 0,
             pinging: false,
             paused: false,
             last_pause: None,
@@ -565,6 +567,31 @@ pub(crate) fn step_entry(
 
 /// First half of `step_entry`, with the state of the connection locked; `step_done` follows
 /// after unlocking.
+/// This many canceled own calls without an answer take no slot; every further one keeps its own
+/// (SPEC 6.5).
+pub const MAX_ABORTING: usize = 1024;
+
+/// Frees the slot of an own call under `max_outbound` once it is over, or already when this side
+/// cancels it: the callee answers in the order it reads, so before the next CALL (6.2), and one that
+/// never does must not take all slots.
+fn free_slot(c: &RpcConn, st: &mut State, was: CallPhase, now: CallPhase) {
+    let free = match (was, now) {
+        (CallPhase::Aborting, CallPhase::Closed) => {
+            st.aborting -= 1;
+            st.aborting >= MAX_ABORTING
+        }
+        (was, now) if was == now => false,
+        (_, CallPhase::Aborting) => {
+            st.aborting += 1;
+            st.aborting <= MAX_ABORTING
+        }
+        (_, now) => now == CallPhase::Closed,
+    };
+    if free {
+        c.slots.add_permits(1);
+    }
+}
+
 pub(crate) fn step_locked(
     c: &RpcConn,
     st: &mut State,
@@ -575,7 +602,11 @@ pub(crate) fn step_locked(
     let fail = matches!(ev, CallEvent::Fail(_));
     let mut d = e.data.lock().unwrap();
     let (next, r) = step_call(d.st.clone(), ev);
+    let was = d.st.phase;
     d.st = next;
+    if !e.callee && d.slot {
+        free_slot(c, st, was, d.st.phase);
+    }
     match &r.app {
         Some(AppEvent::Item(v)) => {
             let n = value_size(v);
@@ -611,7 +642,6 @@ pub(crate) fn step_locked(
         if map.get(&e.id).is_some_and(|x| Arc::ptr_eq(x, e)) {
             map.remove(&e.id);
         }
-        d.slot = None;
     }
     st.unsent += r.send.len();
     r

@@ -9,6 +9,7 @@
 use crate::hello::Hello;
 use crate::identity::{PeerId, peer_id_text};
 use crate::limits::{NodeConfig, serve_conn, start_node};
+use crate::multiaddr::is_pipe_path;
 use crate::noise::HandshakeConfig;
 use crate::rpc::{RpcConfig, Service};
 use crate::transport::{SecureConn, TransportError, connect_hello_with};
@@ -41,7 +42,7 @@ pub fn config_local_path(
         None => Ok(Some(local_path(peer, dir))),
         Some(None) => Ok(None),
         Some(Some(p)) if cfg!(windows) => {
-            if p.to_lowercase().starts_with(r"\\.\pipe\") {
+            if is_pipe_path(p) {
                 Ok(Some(p.clone()))
             } else {
                 Err(format!(
@@ -266,6 +267,9 @@ mod sys {
     pub(super) async fn dial(
         path: String,
     ) -> Result<(BoxStream, Option<SocketAddr>), TransportError> {
+        if !is_pipe_path(&path) {
+            return Err(TransportError::Unreachable); // it could lead to another machine
+        }
         loop {
             match ClientOptions::new()
                 .security_qos_flags(SQOS_IDENTIFICATION)

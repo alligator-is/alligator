@@ -534,3 +534,9 @@ func TestRootOnlyGroups(t *testing.T) {
 		t.Fatal("token of the removed root", c)
 	}
 }
+
+func sameCBOR(a, b any) bool {
+	x, err1 := EncodeValue(a)
+	y, err2 := EncodeValue(b)
+	return err1 == nil && err2 == nil && bytes.Equal(x, y)
+}

@@ -14,7 +14,7 @@ import { BlockList, connect as netConnect, createServer, isIP, isIPv4, type Serv
 import { connect as tlsConnect, createServer as createTlsServer, getCACertificates } from "node:tls";
 import { type ByteQueue, dropBytes, newByteQueue, peekBytes, pushBytes, queuedBytes } from "./bytes.ts";
 import { alligatorError } from "./errors.ts";
-import { admitOrClose, createGate, DEFAULT_LIMITS, releaseConn, serveAdmitted, sweepListener, type NodeConfig } from "./limits.ts";
+import { admitOrClose, createGate, DEFAULT_LIMITS, plainIp, releaseConn, serveAdmitted, sweepListener, type NodeConfig } from "./limits.ts";
 import { messageSocket, type MessageAddress, type MessageEvents, type MessageLink } from "./message.ts";
 import type { WsTarget } from "./multiaddr.ts";
 import { connectProxy, proxyFor, type ProxySetting } from "./proxy.ts";
@@ -345,28 +345,27 @@ export function checkUpgrade(h: Head, path: string | undefined, origins: string[
 }
 
 /**
- * Address of the client behind a trusted proxy (WS15): the last entry of `Forwarded: for=`,
- * otherwise of `X-Forwarded-For`; undefined if neither holds an IP.
+ * Address of the client behind a trusted proxy (WS15): the last entry of `Forwarded: for=` or
+ * `X-Forwarded-For`. A proxy sets one of them and may pass on the other as the client sent it: if both are
+ * there, they have to name the same address. Otherwise, or if one holds no IP, undefined: the address of
+ * the proxy counts.
  */
 export function forwardedFor(h: Head): string | undefined {
-	const strip = (v: string) => {
-		let x = v.trim().replace(/^"|"$/g, "");
+	const strip = (v: string | undefined) => {
+		let x = (v ?? "").trim().replace(/^"|"$/g, "");
 		if (x.startsWith("[")) x = x.slice(1, x.indexOf("]"));
 		else if (isIPv4(x.split(":")[0]!) && x.includes(":")) x = x.split(":")[0]!;
-		return isIP(x) ? x : undefined;
+		return isIP(x) && !x.includes("%") ? plainIp(x) : undefined;
 	};
-	const fwd = (h.headers.get("forwarded") ?? []).flatMap((v) => v.split(","));
-	const last = fwd.at(-1);
-	if (last !== undefined) {
-		const f = last
-			.split(";")
-			.map((x) => x.trim())
-			.find((x) => x.toLowerCase().startsWith("for="));
-		const ip = f && strip(f.slice(4));
-		if (ip) return ip;
-	}
-	const xff = (h.headers.get("x-forwarded-for") ?? []).flatMap((v) => v.split(","));
-	return xff.length ? strip(xff.at(-1)!) : undefined;
+	const last = (name: string) => h.headers.get(name)?.flatMap((v) => v.split(",")).at(-1);
+	const fwd = last("forwarded");
+	const xff = last("x-forwarded-for");
+	const param = fwd
+		?.split(";")
+		.map((x) => x.trim())
+		.find((x) => x.toLowerCase().startsWith("for="));
+	const a = fwd === undefined ? strip(xff) : strip(param?.slice(4));
+	return fwd !== undefined && xff !== undefined && a !== strip(xff) ? undefined : a;
 }
 
 /** Matcher for `ws.trustedProxies` (IP addresses and prefixes). */

@@ -24,7 +24,7 @@ import { GOAWAY, sendGoaway, goawayRpc, wakeReader } from "./goaway.ts";
 import { auditOpen, part, startAccess, startRevocationPoll } from "./rpc-access.ts";
 import type { WaitingCall } from "./waiting.ts";
 export { type CallError, callError, isCallError, type Call, type Handler, type StreamHandler, type ServiceMethod, type Service, createService } from "./rpc-service.ts";
-export { truncateUtf8 } from "./rpc-inbound.ts";
+export { truncateUtf8 } from "./frames.ts";
 export { notifyId, notifyName, invoke, remoteManifest, invokeName, describe, describeIn, remoteDescription, sameValue } from "./rpc-outbound.ts";
 export { type Stream, openStream, openStreamName, streamSend, streamCloseSend, streamRecv, streamResult, checkResult, validateStream, describedSchema, streamCancel, streamEnded, items, streamBuffered } from "./stream.ts";
 export { DEFAULT_WRITE_TIMEOUT_MS, MAX_WAITING, SEND_HIGH, waitingBytes } from "./outbox.ts";

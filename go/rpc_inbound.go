@@ -336,7 +336,7 @@ func runHandler(c *RPCConn, e *callEntry, ctx context.Context, m ServiceMethod, 
 	code, msg := uint64(CodeInternal), "" // no details to the outside (9.3)
 	var ce *CallError
 	if errors.As(err, &ce) && SendableCode(ce.Code) {
-		code, msg = ce.Code, truncateUTF8(ce.Message, errorMessageMaxSize)
+		code, msg = ce.Code, ce.Message
 	} else if ctx.Err() == nil {
 		reportHandlerError(c, m.Name, err) // goes out only as 500
 	}

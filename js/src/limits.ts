@@ -57,9 +57,17 @@ export function createGate(limits: Limits = DEFAULT_LIMITS): Gate {
 	return { limits, total: 0, handshakes: new Set(), perIp: new Map(), perPeer: new Map(), rate: new Map(), keyFetches: new Map(), now: Date.now };
 }
 
+/** One text for each IP address: IPv6 in its shortest form, IPv4 in IPv6 as IPv4. */
+export function plainIp(address: string): string {
+	if (!isIPv6(address) || address.includes("%")) return address;
+	const ip = new URL(`http://[${address}]`).hostname.slice(1, -1);
+	const v4 = /^::ffff:([0-9a-f]+):([0-9a-f]+)$/.exec(ip)?.slice(1).map((x) => parseInt(x, 16));
+	return v4 ? v4.flatMap((x) => [x >> 8, x & 255]).join(".") : ip;
+}
+
 /** IPv4 address or /64 prefix of an IPv6 address. */
-export function ipKey(address: string): string {
-	if (address.startsWith("::ffff:") && isIPv4(address.slice(7))) return address.slice(7);
+export function ipKey(raw: string): string {
+	const address = plainIp(raw);
 	if (isIPv4(address) || !isIPv6(address)) return address;
 	const [head = "", tail = ""] = address.split("::");
 	const h = head ? head.split(":") : [];

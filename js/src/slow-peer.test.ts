@@ -159,3 +159,27 @@ test("who does not read because its budget is full does not count the silence (I
 	for (let i = 0; i < 400; i++) assert.equal((await streamRecv(s)).done, false);
 	assert.equal(c.closed, false);
 });
+
+test("a peer that never ends canceled calls takes no slot away (IN17)", { timeout: 20_000 }, async (t) => {
+	const { dial, conns } = await pair(t);
+	const sc = await dial();
+	say(sc, { type: "pad", bytes: new Uint8Array(0) });
+	await until("connected", () => conns.length === 1);
+	const c = conns[0]!;
+	for (let i = 0; i < 64 + 1024; i += 64) {
+		const ac = new AbortController();
+		const calls = Array.from({ length: 64 }, () => invoke(c, 8, [], ac.signal).catch(() => "canceled"));
+		await sleep(1);
+		ac.abort();
+		assert.deepEqual(new Set(await Promise.all(calls)), new Set(["canceled"]));
+	}
+	assert.equal(c.out.size, 64 + 1024);
+	// now they count again: the next call waits for an answer to one of them
+	const waits = invoke(c, 8);
+	await sleep(50);
+	assert.equal(c.out.size, 64 + 1024);
+	say(sc, { type: "error", id: 0, code: 499 });
+	await until("the call goes out", () => c.out.get(0)?.st.phase === "open");
+	say(sc, { type: "done", id: 0, result: 7 });
+	assert.equal(await waits, 7);
+});

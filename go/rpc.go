@@ -153,8 +153,9 @@ type RPCConn struct {
 	mu  sync.Mutex
 	// opening is held for reading from the check that an own call may start until its CALL is
 	// queued: the own $goaway waits for it and so never overtakes a CALL. Taken before mu.
-	opening sync.RWMutex
-	unsent  int // frames of finished steps that are not queued yet; the connection stays open for them
+	opening  sync.RWMutex
+	aborting int // own calls canceled and not answered yet; see freeSlot
+	unsent   int // frames of finished steps that are not queued yet; the connection stays open for them
 	// lookupConn is the registration with cfg.Lookup for the single hop (lookup.go)
 	lookupConn  *LookupConn
 	out         map[uint64]*callEntry // own calls, until the ID is free
@@ -402,11 +403,39 @@ func shutdown(c *RPCConn) {
 	})
 }
 
+// MaxAborting: this many canceled own calls without an answer take no slot; every further one keeps its own
+// (SPEC 6.5).
+const MaxAborting = 1024
+
+// freeSlot frees the slot of an own call under MaxOutbound once it is over, or already when this side cancels
+// it: the callee answers in the order it reads, so before the next CALL (6.2), and one that never does must
+// not take all slots. c.mu is locked.
+func freeSlot(c *RPCConn, was, now CallPhase) {
+	switch {
+	case was == now:
+	case now == PhaseAborting:
+		if c.aborting++; c.aborting <= MaxAborting {
+			<-c.slots
+		}
+	case now != PhaseClosed:
+	case was != PhaseAborting:
+		<-c.slots
+	default:
+		if c.aborting--; c.aborting >= MaxAborting {
+			<-c.slots
+		}
+	}
+}
+
 // stepEntry applies an event to a call (c.mu is locked) and carries out the
 // notification to the application. The caller sends the frames after unlocking.
 func stepEntry(c *RPCConn, e *callEntry, ev CallEvent) CallStep {
 	st, r := StepCall(e.st, ev)
+	was := e.st.Phase
 	e.st = st
+	if !e.callee && !e.noSlot {
+		freeSlot(c, was, st.Phase)
+	}
 	switch r.App.Type {
 	case AppItem:
 		n := ValueSize(r.App.Value)
@@ -432,9 +461,6 @@ func stepEntry(c *RPCConn, e *callEntry, ev CallEvent) CallStep {
 			}
 		} else if c.out[st.ID] == e {
 			delete(c.out, st.ID) // ID free
-			if !e.noSlot {
-				<-c.slots
-			}
 		}
 	}
 	if r.Local == nil {

@@ -1,4 +1,4 @@
-# Alligator v2 – Protokoll-Spezifikation (Entwurf 0.170)
+# Alligator v2 – Protokoll-Spezifikation (Entwurf 0.171)
 
 Ziel: verschlüsseltes Peer-to-Peer-RPC mit **minimalem Traffic**, nativ implementierbar in
 Rust, Go und JS/TS ohne FFI. Nachfolger von Alligator 1.x (secret-handshake +
@@ -191,7 +191,10 @@ Kompatibilität mit den bisherigen Alligator-Schlüsseln und -Adressen ist **kei
     Relay-Adressen: jede dieser TCP- oder WebSocket-Formen gefolgt von
     `/alg-relay/<peer-id>` (12.3, seit 0.74; über WebSocket seit 0.87). `dns4` und `dns6`
     lösen nur IPv4 bzw. IPv6 auf. Andere Formen sind lesbar, werden aber beim Wählen
-    übersprungen. Ein Browser wählt nur die WebSocket-Formen (3.1).
+    übersprungen. Ein Browser wählt nur die WebSocket-Formen (3.1). Ein `<pfad>`, der mit zwei Schrägstrichen
+    beginnt (`/` oder `\`), ist nur in der Form `\\.\pipe\<name>` wählbar, ohne weitere Schrägstriche im Namen (seit 0.171):
+    Alle anderen führen unter Windows zu einem fremden Rechner, bei dem sich Windows mit dem Konto des
+    Benutzers anmeldet. Die Adressen kommen auch aus Einladungen und Records, also von Fremden.
   - **Mehrere Adressen** (Happy Eyeballs, wie RFC 8305): Ein Initiator probiert die
     wählbaren Adressen in ihrer Reihenfolge, Relay-Adressen erst nach allen direkten.
     Versuch i beginnt 250 ms nach Versuch
@@ -1444,6 +1447,9 @@ wählen, Browser wählen nur.
 - **Hinter Proxys**: Kommt die TCP-Verbindung von einer Adresse aus `ws.trustedProxies`
   (11.4), gilt der letzte Eintrag aus `Forwarded: for=` bzw. `X-Forwarded-For` als IP des
   Clients (Grenzen 9.2, Audit-Log 9.3, `admin.peers`); sonst werden beide Köpfe ignoriert.
+  Ein Proxy setzt meist nur einen der beiden und reicht den anderen so weiter, wie ihn der Client geschrieben hat. Sind
+  beide da, gelten sie darum nur, wenn sie dieselbe Adresse nennen (seit 0.171). Sonst, oder wenn dort keine IP
+  steht, zählt die Adresse des Proxys. Wer einen Proxy betreibt, SOLL den Kopf löschen lassen, den dieser nicht setzt.
   Der Port des Clients ist dann unbekannt: `address` in `admin.peers` ist nur die IP (seit
   0.91).
   Solche Verbindungen zählen erst ab dem Kopf in die Grenzen aus 9.2, alle anderen ab der
@@ -2153,7 +2159,7 @@ ERROR [4,5,499]          ──────────▶
 Codes 400–599 sind für das Protokoll reserviert. Codes ab 1000 sind frei für
 Anwendungen. Codes 0–399, 502 und 600–999 DÜRFEN nicht gesendet werden. Ein Empfänger
 behandelt sie wie 500. `message` ist höchstens 1024 Byte lang; ein Sender kürzt längere
-Texte an einer Zeichengrenze.
+Texte an einer Zeichengrenze, und ein Empfänger ebenso (seit 0.171).
 
 ### 6.5 Grenzen
 
@@ -2166,6 +2172,10 @@ Texte an einer Zeichengrenze.
 - Ein **Aufrufer** SOLL pro Verbindung nicht mehr als 64 eigene Aufrufe offen haben;
   weitere SOLLEN lokal warten. Sonst bekommt ein gebündelter Burst (5) für alles über
   der Grenze des Gegenübers `ERROR 429`.
+  Ein Aufruf, den der Aufrufer selbst abgebrochen hat, SOLL dabei nicht mehr mitzählen, auch wenn die Antwort noch
+  aussteht (seit 0.171). Sonst belegt ein Peer, der auf `ERROR 499` nie antwortet, nach und nach alle Plätze. Das Gegenüber
+  liest den Abbruch vor dem nächsten `CALL`, seine Grenze wird also nicht überschritten. Höchstens 1024 solche Aufrufe
+  dürfen offen bleiben, weitere behalten ihren Platz. Ihre ID bleibt vergeben, bis die Antwort da ist (6.1).
 - Zusammen mit den Credits (Abschnitt 6.3), der Frame-Größe (Abschnitt 5) und dem
   Byte-Budget pro Verbindung (Abschnitt 9.2) ist damit der Speicher begrenzt, den ein
   Peer beim Gegenüber belegen kann. Credits allein reichen dafür nicht: 64 Aufrufe ×
@@ -2439,7 +2449,7 @@ medientyp = tstr   ; RFC 6838 in Kleinbuchstaben, Untertyp darf "*" sein: "image
   Schlüsseln in der Reihenfolge von W5 (5.4, bytewise nach der CBOR-Codierung), bei
   Structs die Schlüssel aus `fields` und aus dem Wert zusammen. Gründe: `type`, `enum`,
   `min`, `max`, `missing` (Pflichtfeld bzw. -element fehlt), `unknown` (Feld bzw. Element
-  zu viel).
+  zu viel), `work` (zu viele Schritte, siehe unten).
   - `str`: `min`/`max` zählen UTF-8-Bytes, nicht Zeichen.
   - `int`/`uint` nehmen nur Ganzzahlen (`-0` ist Gleitkomma, W3), `float` beides.
     `min`/`max` vergleichen exakt über Ganzzahl und Gleitkomma; NaN erfüllt keine Grenze.
@@ -2450,6 +2460,12 @@ medientyp = tstr   ; RFC 6838 in Kleinbuchstaben, Untertyp darf "*" sein: "image
   - `enum` vergleicht die kanonische Codierung und DARF auch neben einem anderen Typ
     stehen.
   - Fehlt `t` oder ist der Typ unbekannt, passt kein Wert (`type`).
+  - **Schritte** (MUSS, seit 0.171): Eine Prüfung hat höchstens 1 000 000 Schritte (9.2); der Schritt darüber ist der
+    Verstoß `work` an der Stelle, an der sie gerade ist, auch mitten in einer `union`. Mit `validate` (9.3) kommen Schema und
+    Wert vom Peer, und eine `union` mit tausend Formen auf jedem von 60 000 Elementen hielte ein Programm sonst
+    lange an. Jeder Wert, der gegen ein Schema geprüft wird, zählt 1, dazu: 1 je Eintrag, wenn der Wert eine Map ist; 1 je
+    8 Schlüssel des Schemas; 1 je Eintrag in `fields` und in `elems` des Schemas (nicht bei `union`, dort zählt
+    jede geprüfte Form selbst); mit `enum` 1 je 64 Byte der Codierung des Werts, gezählt beim Vergleich. Geteilt wird abgerundet.
 - **Schemas selbst prüfen** (SOLL, `vectors/schema.json`, `wellformed` und `describes`):
   Eine Bibliothek prüft jede Beschreibung schon beim Anlegen des Dienstes und legt ihn
   mit einem kaputten Schema nicht an. Erster Fehler in dieser Reihenfolge: kein Map
@@ -2801,6 +2817,9 @@ spätere Version geplant.
 - Kennt der Authorizer eine Referenz nicht, ruft er beim Peer `$token(token-ref)` auf.
   Er MUSS den Hash prüfen und SOLL das Token (mit Siegel) dauerhaft unter seiner
   Referenz speichern. Der Hash geht nur über `token-bytes`.
+  Auf alle Antworten zusammen SOLL er höchstens dreimal die Zeit bis zur Zulassung warten (9.2, seit 0.171) und danach
+  ohne die fehlenden Tokens weitermachen. Sonst hält ein Peer, der nicht antwortet, alles auf, was auf seine
+  Tokens wartet, zum Beispiel die Weitergabe des Netzschlüssels (2.6).
 - Ab der zweiten Verbindung kosten Rechte damit nur noch 17 Byte pro Token.
 - Ein Authorizer MUSS Größenlimits prüfen, bevor er ein Token deserialisiert, und
   Signaturen erst danach prüfen (Vorprüfung in 8.2, Grenzen in Abschnitt 9.2).
@@ -3206,11 +3225,14 @@ Jeder Knoten MUSS die folgenden Ressourcen begrenzen. Die Werte sind Empfehlunge
 | neue Handshakes pro IP (ohne den lokalen Transport, 11.1) | 10 pro Sekunde | neue Verbindung schließen |
 | Dauer eines Handshakes (über WebSocket ab der TCP-Annahme, mit dem Upgrade, 3.1; bis zur ersten gültigen Transport-Nachricht, 4) | 10 s | Verbindung schließen |
 | Zeit bis zur Zulassung (8.10) | 10 s | Verbindung schließen |
+| Antworten auf `$token` für die Referenzen aus dem HELLO (8.7, seit 0.171) | dreimal die Zeit bis zur Zulassung | ohne diese Tokens weiter |
 | Idle-Timeout | 5 min ohne offene Aufrufe, eingehende `NOTIFY`s mit laufendem Handler eingeschlossen (6.5); ein offener `node.conn.hold` (12.1) zählt als offener Aufruf (nicht in Metadaten-Stufe 2 für konfigurierte Peers) | `$goaway` mit Grund 1 (6.6), dann schließen |
 | offene eingehende Aufrufe pro Verbindung | 64 | `ERROR 429` (6.5) |
 | gepufferte Bytes pro Verbindung (MUSS, 6.5) | 8 MB (Items, die die Anwendung noch nicht abgeholt hat, und zurückgestellte Aufrufe; geschätzt, was es im Speicher belegt) | nicht mehr vom Socket lesen, bis die Anwendung Daten verarbeitet hat (Gegendruck über den Transport; kein Deadlock, weil das Abholen den Puffer leert; Hinweis für Anwendungen in 6.5); ein zurückgestellter Aufruf bekommt `ERROR 429` |
 | Bytes pro Verbindung, die auf das Senden warten (MUSS, 6.5, seit 0.170) | 1 MiB für Items und `NOTIFY`s der Anwendung, 16 MiB insgesamt | die Anwendung wartet; ab 16 MiB nicht mehr vom Socket lesen |
 | etwas wartet auf das Senden, und der Peer nimmt nichts ab (6.5, seit 0.170) | 30 s | Verbindung schließen |
+| eigene Aufrufe, abgebrochen und noch ohne Antwort (6.5, seit 0.171) | 1024 | weitere zählen als offene eigene Aufrufe |
+| Schritte einer Prüfung gegen ein Schema (7.2, seit 0.171) | 1 000 000 | Verstoß `work` |
 | Tokens pro Peer | 8 | weitere ignorieren |
 | Größe eines Tokens | 4 KB | Token ignorieren |
 | Blöcke pro Token | 8 | Token ignorieren |

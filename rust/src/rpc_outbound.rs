@@ -119,7 +119,9 @@ pub(crate) async fn open_call_with(
         while st.out.contains_key(&id) {
             id += 2; // smallest free ID (SPEC 6.1)
         }
-        let e = new_entry(id, false, kind, slot, None);
+        let e = new_entry(id, false, kind, None);
+        e.data.lock().unwrap().slot = slot.is_some();
+        slot.into_iter().for_each(|p| p.forget()); // `free_slot` gives it back
         e.data.lock().unwrap().quiet = quiet;
         st.out.insert(id, e.clone());
         let sent = queue_frame(c, &mut st, &Frame::Call { id, method, args });

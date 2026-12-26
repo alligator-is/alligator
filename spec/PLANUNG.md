@@ -8010,7 +8010,7 @@ weitere Verbindung durchprobieren; das steht jetzt in 9.1. Befehl und App erzeug
 **Alte und neue Knoten verstehen sich.** Ein eigenes Programm mit der Bibliothek von vor 0.165, das wählt und 10 s lang nichts
 sendet, trennt ein neuer Knoten nach der Frist; wer ruft, merkt nichts davon. Knoten senden seit 0.120 sofort eine leere Nachricht.
 
-### IN Fremde Daten lesen: Durchsicht vor der nächsten Alpha (umgesetzt 2026-12-26, SPEC 0.170)
+### IN Fremde Daten lesen: Durchsicht vor der nächsten Alpha (umgesetzt 2026-12-26, SPEC 0.170 und 0.171)
 
 Bei einer gezielten Durchsicht gefunden: Was macht ein Knoten mit allem, was ein Fremder schickt, und mit einem, der nichts mehr
 liest? Jeder Punkt mit einem Test nachgestellt. IN1 bis IN5 und IN19 betreffen auch die Alpha.
@@ -8035,3 +8035,29 @@ Der Durchsatz ist gleich geblieben (gemessen in TypeScript mit `interop/load.ts`
 
 **Alte und neue Knoten verstehen sich.** Ein alter Knoten, der einem neuen sehr große Argumente schickt, bevor dieser ihn zugelassen hat, kann
 `429` bekommen; das heißt wie immer: später noch einmal.
+
+**Zweiter Teil (SPEC 0.171):** Hier geht es darum, wie viel Arbeit ein Fremder auslöst und was er über sich selbst behaupten kann.
+
+| Nr. | Befund | Lösung |
+|---|---|---|
+| IN6 | **Go und Rust belegten beim Lesen so viel Speicher, wie die Nachricht behauptet**: 39 ineinander liegende Arrays, die alle den Rest der Nachricht für sich ansagen, verlangten aus 64 KB rund 100 MB, bevor der Fehler auffiel. | Vorab gibt es höchstens Platz für 256 Einträge, der Rest wächst mit dem, was wirklich kommt. |
+| IN7 | Rust suchte doppelte Schlüssel einer Map in allen bisherigen; bei 20 000 Schlüsseln war das spürbar. | Die Schlüssel kommen sortiert (W5). Ein Vergleich mit dem vorigen genügt und findet auch doppelte. |
+| IN8 | **Hinter einem Proxy konnte ein Client seine Adresse selbst wählen**, wenn der Proxy nur `X-Forwarded-For` setzt und `Forwarded` weiterreicht: Letzterer hatte Vorrang. Damit fielen die Grenzen pro IP. | Sind beide Köpfe da, müssen sie dasselbe sagen; sonst zählt die Adresse des Proxys (3.1). |
+| IN9 | **Mit `validate` konnte ein Peer den Aufrufer minutenlang anhalten**: Schema und Wert kommen beide von ihm, und eine `union` mit vielen Formen auf vielen Elementen multipliziert sich. | Eine Prüfung hat höchstens eine Million Schritte, in allen Sprachen gleich gezählt; Grund `work` (7.2). `enum` wird nachgeschlagen statt der Reihe nach verglichen. |
+| IN10 | **Eine Einladung konnte unter Windows zu einem fremden Rechner führen**: `/unix/` nahm auch `\\rechner\pipe\…`, und Windows meldet sich dort mit dem Konto des Benutzers an. | Wählbar ist nur `\\.\pipe\<name>`; geprüft beim Lesen der Adresse und noch einmal beim Wählen. |
+| IN12 | Der Text eines `ERROR` hatte beim Empfänger keine Grenze. | Auch der Empfänger kürzt auf 1024 Byte. |
+| IN13 | In Rust beendete ein `Forwarded` mit Umlauten an der falschen Stelle die Aufgabe dieser einen Verbindung mit einer Panik. | Teilen nur an einer Zeichengrenze. |
+| IN14 | TypeScript nannte Schlüssel wie `toString` in einem Struct `type` statt `unknown`. Durch kam nichts. | Nur eigene Schlüssel des Schemas zählen. |
+| IN15 | Wer im HELLO Tokens nennt und auf `$token` nie antwortet, hielt alles auf, was auf seine Tokens wartet. | Frist: dreimal die Zeit bis zur Zulassung (8.7). |
+| IN17 | **Abgebrochene Aufrufe belegten ihren Platz, bis das Gegenüber antwortet.** Antwortete es nie, ging nach 64 Abbrüchen kein Aufruf mehr hinaus. | Sie zählen nicht mehr mit, bis zu 1024 (6.5). |
+| IN18 | In Rust konnte eine Rechnung unter null gehen, wenn die Verbindung genau dann zugeht, wenn ein zurückgestellter Aufruf beginnt. Nur gelesen, nicht nachgestellt. | Ist die Verbindung zu, läuft er nicht mehr. |
+
+Zu IN9: Gezählt wird Arbeit und nicht Zeit, damit alle Sprachen bei derselben Nachricht dasselbe sagen. Eine Million reicht für jedes
+gewöhnliche Schema: Eine Nachricht hat höchstens rund 65 000 Werte, jeder darf also gegen 15 Formen geprüft werden. Eine Prüfung an
+der Grenze dauert in TypeScript unter 2 s, meist weit unter 0,2 s.
+
+Zu IN17: Eine Frist nach dem Abbruch wäre die andere Möglichkeit gewesen. Sie müsste aber die ID wieder freigeben, und eine späte
+Antwort träfe dann den nächsten Aufruf mit derselben ID.
+
+**Alte und neue Knoten verstehen sich.** Wer hinter einem Proxy beide Köpfe mit verschiedenen Adressen bekommt, sieht jetzt die Adresse des
+Proxys, und alle Clients dahinter teilen sich die Grenzen pro IP, bis der Proxy den zweiten Kopf löscht.

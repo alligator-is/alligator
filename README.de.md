@@ -928,3 +928,6 @@ Phase 3b (Admin-API, Schritte in PLANUNG.md, Abschnitt 5b):
   anderen Verbindungen anhalten; nimmt er 30 s lang nichts ab, schließt der Knoten. Das Byte-Budget zählt, was ein Wert im Speicher belegt, auch
   bei Aufrufen, die auf die Zulassung warten. Viele leere Teile eines WebSocket-Rahmens halten keinen Knoten in TypeScript mehr an.
   Alte und neue Knoten verstehen sich. SPEC 0.170.
+- Fremde Daten, zweiter Teil (2026-12-26): Eine Prüfung gegen ein Schema endet nach einer Million Schritten, eine Einladung führt unter Windows
+  nie zur Pipe eines fremden Rechners, und hinter einem Proxy kann kein Client seine Adresse selbst wählen. Wer auf Abbrüche oder nach seinen
+  Tokens gefragt nie antwortet, belegt damit keine Plätze mehr und hält nichts mehr auf. Alte und neue Knoten verstehen sich. SPEC 0.171.

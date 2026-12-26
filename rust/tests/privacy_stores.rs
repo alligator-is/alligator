@@ -790,6 +790,7 @@ const STORES: &[(&str, &str)] = &[
     ("revocations.roots", "revocations"),
     ("rpc.unknown_roots", CONN),
     ("rpc.own", "the own tokens"),
+    ("schema.enums", "values of one check against a schema"),
     ("run.names", "from peers in node.json: config"),
     (
         "run.renew_attempts",

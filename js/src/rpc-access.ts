@@ -310,6 +310,8 @@ function flushPending(c: RpcConn): void {
  */
 async function loadTokens(c: RpcConn, refs: Uint8Array[]): Promise<void> {
 	const a = c.access!;
+	// a peer that never answers must not keep those waiting who need its tokens (IN15)
+	const signal = AbortSignal.timeout(3 * a.admissionMs);
 	await Promise.all(
 		refs.slice(0, a.authorizer.limits.tokensPerPeer).map(async (ref) => {
 			if (!(ref instanceof Uint8Array) || ref.length !== 16) return;
@@ -317,7 +319,7 @@ async function loadTokens(c: RpcConn, refs: Uint8Array[]): Promise<void> {
 			let fetched = false;
 			if (!b) {
 				try {
-					b = bundleFromValue(await invoke(c, METHOD.token, [ref]));
+					b = bundleFromValue(await invoke(c, METHOD.token, [ref], signal));
 					fetched = true;
 				} catch {
 					return;

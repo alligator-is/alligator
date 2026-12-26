@@ -146,3 +146,30 @@ test("items of the input stream against input (7.2): first violation ends with 4
 	assert.equal(err, "400 input.n: type");
 	assert.equal(seen, 0, "the wrong item does not reach the handler");
 });
+
+test("a check ends after a million steps, also with a foreign schema (IN9, IN14)", () => {
+	const forms = (n: number) => ({ t: "union", elems: [...Array.from({ length: n - 1 }, () => ({ t: "null" })), { t: "int" }] });
+	const ones = (n: number) => new Array<Value>(n).fill(1);
+	// 1 for the array, then for each element 1 and 1000 forms: exactly a million
+	const schema = { t: "array", items: forms(1000) };
+	assert.equal(checkSchema(schema, ones(999)), undefined);
+	assert.deepEqual(checkSchema(schema, ones(1000)), { path: [999], reason: "work" });
+	const map = (n: number, v: (i: number) => Value) => new Map(Array.from({ length: n }, (_, i): [string, Value] => [`k${i}`, v(i)]));
+	const start = Date.now();
+	const texts = Array.from({ length: 20_000 }, (_, i) => i + 10);
+	const wide = { t: "union", elems: Array.from({ length: 7000 }, () => ({ t: "struct", fields: {} })) };
+	const fields = { t: "struct", fields: map(5000, () => ({ t: "int", opt: true })) };
+	const optional = { t: "tuple", elems: Array.from({ length: 5000 }, () => ({ t: "int", opt: true })) };
+	const big = { t: "union", elems: Array.from({ length: 5000 }, () => ({ t: "enum", enum: [1] })) };
+	const keys = map(20_000, () => 1).set("t", "int");
+	assert.equal(checkSchema({ t: "array", items: { t: "enum", enum: texts } }, new Array<Value>(20_000).fill(20_009)), undefined);
+	assert.equal(checkSchema({ t: "array", items: { t: "enum", enum: texts } }, ones(20_000))?.reason, "enum");
+	assert.equal(checkSchema(wide, map(10_000, () => 1))?.reason, "work");
+	assert.equal(checkSchema({ t: "array", items: fields }, Array.from({ length: 5000 }, () => new Map()))?.reason, "work");
+	assert.equal(checkSchema({ t: "array", items: optional }, Array.from({ length: 5000 }, () => []))?.reason, "work");
+	assert.equal(checkSchema(big, new Uint8Array(60_000))?.reason, "work");
+	assert.equal(checkSchema({ t: "array", items: keys }, ones(5000))?.reason, "work");
+	assert.ok(Date.now() - start < 10_000, `${Date.now() - start} ms`);
+	for (const k of ["toString", "constructor", "__proto__"]) assert.deepEqual(checkSchema({ t: "struct", fields: {} }, new Map([[k, 1]])), { path: [k], reason: "unknown" }, k);
+	assert.deepEqual(checkSchema({ t: "struct", fields: { toString: { t: "int" } } }, {}), { path: ["toString"], reason: "missing" });
+});

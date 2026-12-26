@@ -19,7 +19,6 @@ import { onGoaway, readingRests, refuseHopeless } from "./goaway.ts";
 import { holdCall, holdFrame } from "./waiting.ts";
 import { inviteFrom, guestFrom, runsUnadmitted, countsAsLoad, isLoadName, isFreeName, rightTo, rightToLoad, BUSY_TEXT, inviteAnswer, tokenAnswer, presentAnswer, lookupHandler, revocationsAnswer, auditCall, auditConn } from "./rpc-access.ts";
 
-const MESSAGE_MAX = 1024;
 
 /** Does the ID belong to the own calls? Initiator odd, responder even (SPEC 6.1). */
 function ownId(c: RpcConn, id: number): boolean {
@@ -233,7 +232,7 @@ async function runHandler(c: RpcConn, e: CallEntry, m: ServiceMethod, call: Call
 	let message: string | undefined;
 	if (isCallError(error) && sendableCode(error.callCode)) {
 		code = error.callCode;
-		message = error.callMessage ? truncateUtf8(error.callMessage, MESSAGE_MAX) : undefined;
+		message = error.callMessage || undefined;
 	} else if (callActive(e.st)) {
 		reportHandlerError(c, m.name, error); // only goes out as 500
 	}
@@ -295,19 +294,3 @@ function reportHandlerError(c: RpcConn, method: string, error: unknown): void {
 
 /** Input without items (handler with kind 2). */
 async function* noItems(): AsyncGenerator<Value, void, undefined> {}
-
-const utf8 = new TextEncoder();
-
-/** Truncates a text to at most max bytes of UTF-8, at a character boundary (SPEC 6.4). */
-export function truncateUtf8(s: string, max: number): string {
-	if (utf8.encode(s).length <= max) return s;
-	let out = "";
-	let n = 0;
-	for (const ch of s) {
-		const len = utf8.encode(ch).length;
-		if (n + len > max) break;
-		out += ch;
-		n += len;
-	}
-	return out;
-}
