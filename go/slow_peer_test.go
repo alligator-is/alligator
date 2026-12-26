@@ -16,7 +16,14 @@ import (
 
 var bigValue = make([]byte, 60_000)
 
-// slowService: big answers with 60 KB, echo, note counts, flood sends 400 items of 60 KB.
+// More than the buffers of the system take on both sides, some 10 MB under Linux: what is beyond waits
+// in the node.
+const (
+	slowCalls = 1000
+	slowItems = 800
+)
+
+// slowService: big answers with 60 KB, echo, note counts, flood sends slowItems of 60 KB.
 func slowService(t *testing.T, notes, sent *atomic.Int64) *Service {
 	t.Helper()
 	svc, err := NewService([]ServiceMethod{
@@ -24,7 +31,7 @@ func slowService(t *testing.T, notes, sent *atomic.Int64) *Service {
 		{Name: "echo", ID: 9, Handler: func(_ context.Context, r Request) (any, error) { return r.Args[0], nil }},
 		{Name: "note", ID: 10, Kind: KindNotify, Handler: func(context.Context, Request) (any, error) { notes.Add(1); return nil, nil }},
 		{Name: "flood", ID: 11, Kind: KindOutput, Stream: func(_ context.Context, _ Request, _ iter.Seq2[any, error], out func(any) error) (any, error) {
-			for ; sent.Load() < 400; sent.Add(1) {
+			for ; sent.Load() < slowItems; sent.Add(1) {
 				if err := out(bigValue); err != nil {
 					return nil, err
 				}
@@ -39,14 +46,23 @@ func slowService(t *testing.T, notes, sent *atomic.Int64) *Service {
 }
 
 // stall: the peer sends calls and never reads, until the node waits with a full transport.
-func stall(t *testing.T, c *RPCConn, sc *SecureConn, calls int) {
+func stall(t *testing.T, c *RPCConn, sc *SecureConn) {
 	t.Helper()
-	fs := make([]Frame, calls)
-	for i := range fs {
-		fs[i] = Frame{Type: FrameCall, ID: uint64(1 + 2*i), Method: 8, Args: []any{}}
+	for i := range slowCalls {
+		sendFrames(t, sc, Frame{Type: FrameCall, ID: uint64(1 + 2*i), Method: 8, Args: []any{}})
 	}
-	sendFrames(t, sc, fs...)
 	untilOK(t, "output waits", func() bool { return WaitingBytes(c) > SendHigh })
+}
+
+// settled is the number once it stays: the buffers of the system still grow for a while.
+func settled(n *atomic.Int64) int64 {
+	for before := int64(-1); ; time.Sleep(300 * time.Millisecond) {
+		now := n.Load()
+		if now == before {
+			return now
+		}
+		before = now
+	}
 }
 
 func TestSlowPeerAnswers(t *testing.T) { // IN2, IN3
@@ -72,10 +88,9 @@ func TestSlowPeerStream(t *testing.T) { // IN2: credits, but nothing read
 	sendFrames(t, sc, Frame{Type: FrameCall, ID: 1, Method: 11, Args: []any{}}, Frame{Type: FrameCredit, ID: 1, N: 1_000_000})
 	c := <-n.conns
 	untilOK(t, "full", func() bool { return WaitingBytes(c) > SendHigh })
-	time.Sleep(200 * time.Millisecond)
-	stopped := sent.Load()
-	if w := WaitingBytes(c); w > SendHigh+61_000 {
-		t.Error("waiting:", w)
+	stopped := settled(&sent)
+	if w := WaitingBytes(c); stopped >= slowItems || w <= SendHigh || w > SendHigh+61_000 {
+		t.Error("sent and waiting:", stopped, w)
 	}
 	// a NOTIFY of the application waits as well
 	ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
@@ -86,7 +101,7 @@ func TestSlowPeerStream(t *testing.T) { // IN2: credits, but nothing read
 	if now := sent.Load(); now != stopped {
 		t.Error("the stream goes on:", stopped, now)
 	}
-	for items := 0; items < 400; {
+	for items := 0; items < slowItems; {
 		msg, err := Recv(sc)
 		if err != nil {
 			t.Fatal(err)
@@ -104,7 +119,7 @@ func TestSlowPeerHoldsNobodyUp(t *testing.T) { // IN3
 	sc := rawPeer(t, n)
 	sendFrames(t, sc, Frame{Type: FramePad})
 	c := <-n.conns
-	stall(t, c, sc, 60)
+	stall(t, c, sc)
 	quick := func(what string, f func()) {
 		t.Helper()
 		start := time.Now()
@@ -226,7 +241,7 @@ func TestFullBudgetIsNoSilence(t *testing.T) { // IN16
 	}
 	untilOK(t, "full", func() bool { return BufferedBytes(c) > 50_000 })
 	time.Sleep(500 * time.Millisecond)
-	for i := range 400 {
+	for i := range slowItems {
 		if _, err := StreamRecv(context.Background(), s); err != nil {
 			t.Fatal(i, err)
 		}

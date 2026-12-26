@@ -243,6 +243,24 @@ mod tests {
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
     use tokio::net::TcpListener;
 
+    /// Reads one request to its end: closed with something unread, a connection counts as broken off.
+    async fn read_request(s: &mut tokio::net::TcpStream) {
+        let (mut got, mut part) = (Vec::new(), [0; 4096]);
+        while let Ok(n @ 1..) = s.read(&mut part).await {
+            got.extend_from_slice(&part[..n]);
+            let text = String::from_utf8_lossy(&got).to_ascii_lowercase();
+            let Some((head, _)) = text.split_once("\r\n\r\n") else {
+                continue;
+            };
+            let len = (head.lines())
+                .find_map(|l| l.strip_prefix("content-length:"))
+                .map_or(0, |v| v.trim().parse().unwrap());
+            if got.len() >= head.len() + 4 + len {
+                return;
+            }
+        }
+    }
+
     /// A server that answers each request with these bytes and counts them.
     async fn server(answer: impl Fn() -> Vec<u8> + Send + 'static) -> (String, Arc<AtomicUsize>) {
         let ln = TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -253,7 +271,7 @@ mod tests {
             loop {
                 let (mut s, _) = ln.accept().await.unwrap();
                 count.fetch_add(1, SeqCst);
-                let _ = s.read(&mut [0; 4096]).await;
+                read_request(&mut s).await;
                 let _ = s.write_all(&answer()).await;
             }
         });

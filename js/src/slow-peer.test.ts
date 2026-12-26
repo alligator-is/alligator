@@ -19,6 +19,9 @@ type T = { after: (f: () => void) => void };
 const seed = (b: number) => new Uint8Array(32).fill(b);
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const big = new Uint8Array(60_000);
+// More than the buffers of the system take on both sides, some 10 MB under Linux: what is beyond waits in the node.
+const CALLS = 1000;
+const ITEMS = 800;
 const until = async (what: string, ok: () => boolean, ms = 8000) => {
 	for (const end = Date.now() + ms; !ok(); await sleep(5)) assert.ok(Date.now() < end, what);
 };
@@ -35,7 +38,7 @@ async function pair(t: T, rpc: RpcConfig = {}) {
 			id: 11,
 			kind: KIND.output,
 			stream: async (_c, _in, out) => {
-				for (; got.sent < 400; got.sent++) await out(big);
+				for (; got.sent < ITEMS; got.sent++) await out(big);
 				return null;
 			},
 		},
@@ -52,6 +55,15 @@ async function pair(t: T, rpc: RpcConfig = {}) {
 	return { service, got, conns, dial };
 }
 const say = (sc: SecureConn, ...frames: Frame[]) => send(sc, encodeFrames(frames));
+/** Many calls with big answers that nobody takes. */
+const askMuch = (sc: SecureConn) => {
+	for (let i = 0; i < CALLS; i++) say(sc, { type: "call", id: 1 + 2 * i, method: 8, args: [] });
+};
+/** The number once it stays: the buffers of the system still grow for a while. */
+const settled = async (n: () => number) => {
+	for (let before = -1; before !== n(); await sleep(300)) before = n();
+	return n();
+};
 
 test("answers a peer never takes: the node stops reading, then it closes (IN2)", { timeout: 20_000 }, async (t) => {
 	const { conns, dial } = await pair(t, { writeTimeoutMs: 1500 });
@@ -74,8 +86,8 @@ test("a peer that gives credits and does not read: the stream waits, then goes o
 	await until("connected", () => conns.length === 1);
 	const c = conns[0]!;
 	await until("full", () => c.outbox.waiting > SEND_HIGH);
-	await sleep(200);
-	const stopped = got.sent;
+	const stopped = await settled(() => got.sent);
+	assert.ok(stopped < ITEMS && c.outbox.waiting > SEND_HIGH, `sent: ${stopped}`);
 	assert.ok(c.outbox.waiting <= SEND_HIGH + 61_000, `waiting: ${c.outbox.waiting}`);
 	await sleep(100);
 	assert.equal(got.sent, stopped);
@@ -85,9 +97,9 @@ test("a peer that gives credits and does not read: the stream waits, then goes o
 	await sleep(50);
 	assert.equal(noted, false);
 	sc.socket.resume();
-	for (let items = 0; items < 400; ) items += (await recv(sc)).length > 50_000 ? 1 : 0;
+	for (let items = 0; items < ITEMS; ) items += (await recv(sc)).length > 50_000 ? 1 : 0;
 	await note;
-	assert.equal(got.sent, 400);
+	assert.equal(got.sent, ITEMS);
 });
 
 test("graceful close: what waits still arrives, and a peer that does not read holds nobody up (6.6)", { timeout: 20_000 }, async (t) => {
@@ -100,7 +112,7 @@ test("graceful close: what waits still arrives, and a peer that does not read ho
 	await until("all arrived", () => got.notes === notes);
 	const slow = await dial();
 	slow.socket.pause();
-	say(slow, ...Array.from({ length: 60 }, (_, i): Frame => ({ type: "call", id: 1 + 2 * i, method: 8, args: [] })));
+	askMuch(slow);
 	await until("waits", () => conns.length === 2 && conns[1]!.outbox.waiting > SEND_HIGH);
 	const start = Date.now();
 	await closeRpcGracefully(conns[1]!, 300);
@@ -156,7 +168,7 @@ test("who does not read because its budget is full does not count the silence (I
 	await until("full", () => c.readWaiter !== undefined);
 	await sleep(500);
 	assert.equal(c.closed, false);
-	for (let i = 0; i < 400; i++) assert.equal((await streamRecv(s)).done, false);
+	for (let i = 0; i < ITEMS; i++) assert.equal((await streamRecv(s)).done, false);
 	assert.equal(c.closed, false);
 });
 

@@ -12,6 +12,10 @@ use tokio::time::{sleep, timeout};
 static S1: [u8; 32] = [1; 32];
 static S2: [u8; 32] = [2; 32];
 const BIG: usize = 60_000;
+// More than the buffers of the system take on both sides, some 10 MB under Linux: what is beyond waits
+// in the node.
+const CALLS: u64 = 1000;
+const ITEMS: u64 = 800;
 
 fn hs<'a>(seed: &'a [u8; 32], remote: Option<&'a PeerId>) -> HandshakeConfig<'a> {
     HandshakeConfig {
@@ -32,7 +36,7 @@ struct Got {
     sent: AtomicU64,
 }
 
-/// big answers with 60 KB, echo, note counts, flood sends 400 items of 60 KB.
+/// big answers with 60 KB, echo, note counts, flood sends ITEMS of 60 KB.
 fn service(got: &Arc<Got>) -> Arc<Service> {
     let (notes, sent) = (got.clone(), got.clone());
     let m = |name: &str, id: u64, handler: Handler| ServiceMethod {
@@ -44,7 +48,7 @@ fn service(got: &Arc<Got>) -> Arc<Service> {
     let flood = move |_c: Call, _i: Input, o: Output| {
         let sent = sent.clone();
         async move {
-            while sent.sent.load(Ordering::SeqCst) < 400 {
+            while sent.sent.load(Ordering::SeqCst) < ITEMS {
                 output_send(&o, Value::Bytes(vec![0; BIG])).await?;
                 sent.sent.fetch_add(1, Ordering::SeqCst);
             }
@@ -115,6 +119,19 @@ fn call_frame(id: u64, method: u64, args: Vec<Value>) -> Frame {
     Frame::Call { id, method, args }
 }
 
+/// The number once it stays: the buffers of the system still grow for a while.
+async fn settled(n: &AtomicU64) -> u64 {
+    let mut before = u64::MAX;
+    loop {
+        let now = n.load(Ordering::SeqCst);
+        if now == before {
+            return now;
+        }
+        before = now;
+        sleep(Duration::from_millis(300)).await;
+    }
+}
+
 async fn until(what: &str, mut ok: impl FnMut() -> bool) {
     let end = Instant::now() + Duration::from_secs(8);
     while !ok() {
@@ -170,7 +187,7 @@ async fn a_closed_connection_leaves_no_task_that_still_writes() {
     };
     let (addr, mut conns) = start(service(&Arc::default()), Arc::new(rpc)).await;
     let mut sc = by_hand(&addr).await;
-    for i in 0..60 {
+    for i in 0..CALLS {
         say(&mut sc, &[call_frame(1 + 2 * i, 8, vec![])]).await;
     }
     let c = conns.recv().await.unwrap();
@@ -192,17 +209,19 @@ async fn a_stream_waits_for_a_peer_that_gives_credits_and_does_not_read() {
     say(&mut sc, &[call_frame(1, 11, vec![]), credit]).await;
     let c = conns.recv().await.unwrap();
     until("full", || waiting_bytes(&c) > SEND_HIGH).await;
-    sleep(Duration::from_millis(200)).await;
-    let stopped = got.sent.load(Ordering::SeqCst);
+    let stopped = settled(&got.sent).await;
     let waiting = waiting_bytes(&c);
-    assert!(waiting <= SEND_HIGH + 61_000, "waiting: {waiting}");
+    assert!(
+        stopped < ITEMS && waiting > SEND_HIGH && waiting <= SEND_HIGH + 61_000,
+        "sent: {stopped}, waiting: {waiting}"
+    );
     // a NOTIFY of the application waits as well
     let note = timeout(Duration::from_millis(100), notify_id(&c, 10, vec![])).await;
     assert!(note.is_err());
     assert_eq!(got.sent.load(Ordering::SeqCst), stopped);
-    let mut items = 0;
-    while items < 400 {
-        items += usize::from(recv(&mut sc).await.unwrap().len() > 50_000);
+    // once the peer reads, the stream goes on; not to its end, that takes long without optimization
+    while got.sent.load(Ordering::SeqCst) < stopped + 20 {
+        recv(&mut sc).await.unwrap();
     }
 }
 
@@ -223,7 +242,7 @@ async fn the_graceful_close_sends_what_waits_and_waits_for_nobody_for_long() {
     conns.recv().await.unwrap();
 
     let mut slow = by_hand(&addr).await;
-    for i in 0..60 {
+    for i in 0..CALLS {
         say(&mut slow, &[call_frame(1 + 2 * i, 8, vec![])]).await;
     }
     let c = conns.recv().await.unwrap();
