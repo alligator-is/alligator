@@ -26,6 +26,10 @@ import (
 // MaxDepth is the largest nesting depth of a frame (the frame array counts as 1).
 const MaxDepth = 40
 
+// cborPrealloc: at most this many entries are allocated for the count a message claims; the rest grows as
+// they come. Otherwise 64 KB of nested counts would take about 100 MB before the first error.
+const cborPrealloc = 256
+
 // ErrCBOR stands for invalid or non-canonical CBOR (connection error, SPEC 5.1).
 var ErrCBOR = errors.New("alligator: invalid or non-canonical CBOR")
 
@@ -338,7 +342,7 @@ func decode(b []byte, depth int) (any, int, error) {
 		if n > rest {
 			return nil, 0, ErrCBOR
 		}
-		arr := make([]any, 0, n)
+		arr := make([]any, 0, min(n, cborPrealloc))
 		for i := uint64(0); i < n; i++ {
 			v, m, err := decode(b[p:], depth+1)
 			if err != nil {
@@ -352,7 +356,7 @@ func decode(b []byte, depth int) (any, int, error) {
 		if n > rest/2 {
 			return nil, 0, ErrCBOR
 		}
-		m := make(map[any]any, n)
+		m := make(map[any]any, min(n, cborPrealloc))
 		for i := uint64(0); i < n; i++ {
 			k, kn, err := decode(b[p:], depth+1)
 			if err != nil {

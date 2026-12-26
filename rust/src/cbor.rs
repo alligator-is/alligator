@@ -222,6 +222,10 @@ fn read_head(r: &mut Reader) -> Result<(u8, u8, u64), CborError> {
     Ok((major, ai, n))
 }
 
+/// At most this many entries are allocated for the count a message claims; the rest grows as they
+/// come. Otherwise 64 KB of nested counts would ask for about 80 MB before the first error.
+const PREALLOC: usize = 256;
+
 fn decode_at(r: &mut Reader, depth: usize) -> Result<Value, CborError> {
     if depth > MAX_DEPTH {
         return Err(CborError::Invalid);
@@ -243,19 +247,24 @@ fn decode_at(r: &mut Reader, depth: usize) -> Result<Value, CborError> {
             }
         }
         4 if n <= rest => {
-            let mut a = Vec::with_capacity(n as usize);
+            let mut a = Vec::with_capacity((n as usize).min(PREALLOC));
             for _ in 0..n {
                 a.push(decode_at(r, depth + 1)?);
             }
             Ok(Value::Array(a))
         }
         5 if n <= rest / 2 => {
-            let mut m: Vec<(Value, Value)> = Vec::with_capacity(n as usize);
+            let mut m: Vec<(Value, Value)> = Vec::with_capacity((n as usize).min(PREALLOC));
+            let mut last: &[u8] = &[];
             for _ in 0..n {
+                let start = r.p;
                 let k = decode_at(r, depth + 1)?;
-                if !matches!(k, Value::Int(_) | Value::Text(_)) || m.iter().any(|(x, _)| *x == k) {
+                // canonical: ascending by their bytes, so a key that comes twice shows here too
+                let key = &r.b[start..r.p];
+                if !matches!(k, Value::Int(_) | Value::Text(_)) || key <= last {
                     return Err(CborError::Invalid);
                 }
+                last = key;
                 let e = decode_at(r, depth + 1)?;
                 m.push((k, e));
             }

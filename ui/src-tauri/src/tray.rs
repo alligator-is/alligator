@@ -30,6 +30,11 @@ pub fn default_texts() -> TrayTexts {
     )))
 }
 
+/// Language of the web part, as it sent it with its texts.
+pub fn language<R: Runtime>(app: &AppHandle<R>) -> String {
+    text(app, "lang")
+}
+
 fn text<R: Runtime>(app: &AppHandle<R>, key: &str) -> String {
     let t = app.state::<TrayTexts>();
     let g = t.0.lock().unwrap();

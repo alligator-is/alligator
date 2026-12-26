@@ -2,8 +2,9 @@
 
 use crate::cbor::Value;
 use crate::frames::Frame;
-use crate::lanes::{own_lanes, send_frame};
+use crate::lanes::own_lanes;
 use crate::manifest::METHOD_GOAWAY;
+use crate::outbox::{send_frame, unwritten};
 use crate::rpc::{CODE_GOING_AWAY, EntryData, RpcConn, State, close_rpc_gracefully};
 use crate::rpc_outbound::wait_live;
 use crate::waiting::{refuse_waiting, take_all_waiting};
@@ -16,20 +17,19 @@ pub fn outbound_len(c: &RpcConn) -> usize {
     c.state.lock().unwrap().out.len()
 }
 
-/// Estimated encoded size of a value in bytes; for the byte budget (SPEC 6.5) the
-/// order of magnitude is enough.
+/// Roughly what a value takes in memory, for the byte budget (SPEC 6.5). Not as encoded: an empty
+/// map is one byte on the wire and 32 here.
 pub fn value_size(v: &Value) -> usize {
+    const ITSELF: usize = std::mem::size_of::<Value>();
     match v {
-        Value::Bytes(b) => b.len() + 3,
-        Value::Text(s) => s.len() + 3,
-        Value::Array(a) => a.iter().map(value_size).sum::<usize>() + 3,
+        Value::Bytes(b) => ITSELF + 16 + b.len(),
+        Value::Text(s) => ITSELF + 16 + s.len(),
+        Value::Array(a) => ITSELF + a.iter().map(value_size).sum::<usize>(),
         Value::Map(m) => {
-            m.iter()
-                .map(|(k, x)| value_size(k) + value_size(x))
-                .sum::<usize>()
-                + 3
+            let entries = m.iter().map(|(k, x)| value_size(k) + value_size(x));
+            ITSELF + entries.sum::<usize>()
         }
-        _ => 9,
+        _ => ITSELF,
     }
 }
 
@@ -63,8 +63,8 @@ fn open_in(st: &State) -> usize {
 }
 
 /// No call is open and everything has gone out.
-fn nothing_open(st: &State) -> bool {
-    open_in(st) + st.unsent + st.unwritten == 0
+fn nothing_open(c: &RpcConn, st: &State) -> bool {
+    open_in(st) + st.unsent + unwritten(c) == 0
 }
 
 /// The other side has said `$goaway`, and all its calls are here. Only over QUIC can one still be on
@@ -276,7 +276,7 @@ fn start_closing(c: &RpcConn, grace: Duration, max_wait: Option<Duration>) {
         }
         if st.watching && max_wait.is_none() {
             // already watched: after $goaway on both sides with nothing open, at once
-            let now = st.goaway_sent && all_arrived(&st) && nothing_open(&st);
+            let now = st.goaway_sent && all_arrived(&st) && nothing_open(c, &st);
             drop(st);
             if now {
                 let c = c.clone();
@@ -299,7 +299,8 @@ fn start_closing(c: &RpcConn, grace: Duration, max_wait: Option<Duration>) {
                 if st.closed {
                     return;
                 }
-                let quiet = nothing_open(&st) && (all_arrived(&st) || st.last.elapsed() >= grace);
+                let quiet =
+                    nothing_open(&c, &st) && (all_arrived(&st) || st.last.elapsed() >= grace);
                 quiet || max_wait.is_some_and(|m| start.elapsed() >= m)
             };
             if close {
@@ -316,8 +317,8 @@ mod tests {
     use crate::frames::{decode_frames, encode_frames};
     use crate::hello::Hello;
     use crate::identity::{Profile, create_identity};
-    use crate::lanes::send_all;
     use crate::noise::HandshakeConfig;
+    use crate::outbox::send_all;
     use crate::rpc::{RpcConfig, rpc_closed, serve_rpc};
     use crate::transport::{AcceptOptions, accept_hello, connect_hello, recv, send};
 

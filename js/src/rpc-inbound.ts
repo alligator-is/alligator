@@ -12,13 +12,13 @@ import { MAX_PLAINTEXT, recv } from "./secure.ts";
 import { callActive, CODE, newCallState, sendableCode, type CallEvent } from "./callstate.ts";
 import { type RpcConn, closeRpc } from "./rpc.ts";
 import { callError, isCallError, type Call, type ServiceMethod } from "./rpc-service.ts";
-import { type CallEntry, stepEntry, sendFrame } from "./rpc-calls.ts";
+import { sendFrame } from "./outbox.ts";
+import { type CallEntry, stepEntry } from "./rpc-calls.ts";
 import { type Stream, streamSend, items } from "./stream.ts";
-import { onGoaway, refuseHopeless } from "./goaway.ts";
-import { holdFrame } from "./waiting.ts";
+import { onGoaway, readingRests, refuseHopeless } from "./goaway.ts";
+import { holdCall, holdFrame } from "./waiting.ts";
 import { inviteFrom, guestFrom, runsUnadmitted, countsAsLoad, isLoadName, isFreeName, rightTo, rightToLoad, BUSY_TEXT, inviteAnswer, tokenAnswer, presentAnswer, lookupHandler, revocationsAnswer, auditCall, auditConn } from "./rpc-access.ts";
 
-const MESSAGE_MAX = 1024;
 
 /** Does the ID belong to the own calls? Initiator odd, responder even (SPEC 6.1). */
 function ownId(c: RpcConn, id: number): boolean {
@@ -37,9 +37,9 @@ export async function readLoop(c: RpcConn): Promise<void> {
 					auditConn(c, "conn", "protocol");
 					return;
 				}
-			// Byte budget (SPEC 6.5): do not read further until the application has taken items.
-			// The transport pauses the socket as soon as its own buffer is full.
-			while (c.buffered > c.maxBuffered && !c.closed) await new Promise<void>((r) => (c.readWaiter = r));
+			// Byte budgets (SPEC 6.5): do not read further until the application has taken items and the
+			// peer what waits for it. The transport pauses the socket as soon as its own buffer is full.
+			while (readingRests(c)) await new Promise<void>((r) => (c.readWaiter = r));
 			if (c.closed) return;
 		}
 	} catch (e) {
@@ -124,7 +124,7 @@ export function handleCall(c: RpcConn, id: number, method: number, args: Value[]
 		return true;
 	}
 	if ((!open || c.helloLoading) && !early) {
-		c.pending.push({ id, method, args, frames: [], held: 0 });
+		holdCall(c, id, method, args);
 		refuseHopeless(c);
 		return true;
 	}
@@ -232,7 +232,7 @@ async function runHandler(c: RpcConn, e: CallEntry, m: ServiceMethod, call: Call
 	let message: string | undefined;
 	if (isCallError(error) && sendableCode(error.callCode)) {
 		code = error.callCode;
-		message = error.callMessage ? truncateUtf8(error.callMessage, MESSAGE_MAX) : undefined;
+		message = error.callMessage || undefined;
 	} else if (callActive(e.st)) {
 		reportHandlerError(c, m.name, error); // only goes out as 500
 	}
@@ -294,19 +294,3 @@ function reportHandlerError(c: RpcConn, method: string, error: unknown): void {
 
 /** Input without items (handler with kind 2). */
 async function* noItems(): AsyncGenerator<Value, void, undefined> {}
-
-const utf8 = new TextEncoder();
-
-/** Truncates a text to at most max bytes of UTF-8, at a character boundary (SPEC 6.4). */
-export function truncateUtf8(s: string, max: number): string {
-	if (utf8.encode(s).length <= max) return s;
-	let out = "";
-	let n = 0;
-	for (const ch of s) {
-		const len = utf8.encode(ch).length;
-		if (n + len > max) break;
-		out += ch;
-		n += len;
-	}
-	return out;
-}

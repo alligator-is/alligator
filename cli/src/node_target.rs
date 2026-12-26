@@ -16,10 +16,11 @@ use alligator::invites::held_for_in;
 use alligator::key_share::learn_keys;
 use alligator::local::config_local_path;
 use alligator::multiaddr::{multiaddr_text, parse_multiaddr};
-use alligator::node::{held_dir, load_held};
+use alligator::node::{held_dir, load_held, write_private};
 use alligator::renewals::{KeyRing, create_key_ring, decode_key_ring, encode_key_ring, ring_at};
 use alligator::roots::parse_token_text;
 use alligator::rpc::RpcConn;
+use alligator::text::{lower_text, trim_text};
 use alligator::ticket::{TICKET_PREFIX, parse_ticket};
 use serde_json::Value as J;
 
@@ -192,14 +193,11 @@ pub(crate) struct PeerArg {
 pub(crate) fn peer_arg(s: &str, io: &Io) -> R<PeerArg> {
     let p = io.path(s);
     let v = if !s.is_empty() && p.is_file() {
-        std::fs::read_to_string(&p)
-            .map_err(text)?
-            .trim()
-            .to_string()
+        trim_text(&std::fs::read_to_string(&p).map_err(text)?).to_string()
     } else {
-        s.trim().to_string()
+        trim_text(s).to_string()
     };
-    if v.to_ascii_lowercase().starts_with(TICKET_PREFIX) {
+    if lower_text(&v).starts_with(TICKET_PREFIX) {
         let t = parse_ticket(&v).map_err(|_| fail("ticketInvalid", p!()))?;
         let addrs = t
             .addrs
@@ -541,8 +539,8 @@ pub(crate) async fn open_with(
     if let (Ok(c), Target::Network { file: Some(f), .. }) = (&opened, t) {
         let mut t = t.clone();
         if learn(&mut t, c, io).await {
-            // in place: its permissions stay. Not writable: the next command asks again
-            let _ = std::fs::write(f, target_json(&t));
+            // not writable: the next command asks again
+            let _ = write_private(f, target_json(&t).as_bytes());
         }
     }
     opened.map_err(|e| match e {

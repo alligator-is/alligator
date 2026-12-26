@@ -16,16 +16,18 @@ import type { RevocationStore } from "./revocations.ts";
 import type { AuditLog } from "./audit.ts";
 import type { Lookup, LookupConn } from "./lookup.ts";
 import { isCallError, type Service, createService } from "./rpc-service.ts";
-import { type CallEntry, stepEntry, sendFrame, flush } from "./rpc-calls.ts";
+import { DEFAULT_WRITE_TIMEOUT_MS, dropOutbox, endOutbox, newOutbox, type Outbox, sendFrame } from "./outbox.ts";
+import { type CallEntry, stepEntry } from "./rpc-calls.ts";
 import { readLoop } from "./rpc-inbound.ts";
 import { finalOf, invoke } from "./rpc-outbound.ts";
-import { GOAWAY, sendGoaway, goawayRpc } from "./goaway.ts";
+import { GOAWAY, sendGoaway, goawayRpc, wakeReader } from "./goaway.ts";
 import { auditOpen, part, startAccess, startRevocationPoll } from "./rpc-access.ts";
 import type { WaitingCall } from "./waiting.ts";
 export { type CallError, callError, isCallError, type Call, type Handler, type StreamHandler, type ServiceMethod, type Service, createService } from "./rpc-service.ts";
-export { truncateUtf8 } from "./rpc-inbound.ts";
+export { truncateUtf8 } from "./frames.ts";
 export { notifyId, notifyName, invoke, remoteManifest, invokeName, describe, describeIn, remoteDescription, sameValue } from "./rpc-outbound.ts";
 export { type Stream, openStream, openStreamName, streamSend, streamCloseSend, streamRecv, streamResult, checkResult, validateStream, describedSchema, streamCancel, streamEnded, items, streamBuffered } from "./stream.ts";
+export { DEFAULT_WRITE_TIMEOUT_MS, MAX_WAITING, SEND_HIGH, waitingBytes } from "./outbox.ts";
 export { DEFAULT_DRAIN_GRACE_MS, valueSize, bufferedBytes, openCalls, loadCalls, drainRpc, GOAWAY, sendGoaway, goawayRpc, goingAway } from "./goaway.ts";
 export { type RpcParts, installRpcParts, admitIfTokens, INVITE_REST_MS, lookupPeer, presentTokens, MAX_REVOCATIONS_PER_POLL, pollRevocations } from "./rpc-access.ts";
 
@@ -109,6 +111,8 @@ export type RpcConfig = {
 	pingAfterMs?: number;
 	/** No answer to `$ping` for this long → connection lost (502 locally); default 30 s. */
 	pingTimeoutMs?: number;
+	/** Something waits to go out and the peer takes nothing for this long → connection lost (SPEC 6.5); default 30 s. */
+	writeTimeoutMs?: number;
 	/**
 	 * Maximum duration of handlers for calls and NOTIFY, and of a blocked send in a stream
 	 * (PLANUNG LB3/LB4); `timeoutS` in `$describe` replaces it per method. Default 5 min, 0 = never.
@@ -143,6 +147,8 @@ export type RpcConn = {
 	maxBuffered: number;
 	/** Read loop waits until the budget is free again */
 	readWaiter?: () => void;
+	/** until when it last waited: what the peer sent meanwhile was not read, so no `$ping` counts against it */
+	lastPause: number;
 	cache: ManifestCache;
 	/** own calls, until the ID is free */
 	out: Map<number, CallEntry>;
@@ -171,6 +177,7 @@ export type RpcConn = {
 	handlerTimeoutMs: number;
 	pingTimer?: ReturnType<typeof setInterval>;
 	idleTimer?: ReturnType<typeof setInterval>;
+	firstTimer?: ReturnType<typeof setTimeout>;
 	/** Is draining (SPEC 5.2) or going away: no new own calls, closes once nothing is open. */
 	draining: boolean;
 	drainTimer?: ReturnType<typeof setInterval>;
@@ -185,9 +192,8 @@ export type RpcConn = {
 	setAway: () => void;
 	/** The write side is closed (graceful close): nothing more goes out. */
 	ended: boolean;
-	/** Encoded frames produced in the same tick (bundling, SPEC 5). */
-	queue: Uint8Array[];
-	flushQueued: boolean;
+	/** what waits to go out (SPEC 5, 6.5) */
+	outbox: Outbox;
 	sentMessages: number;
 	sentFrames: number;
 	access?: Access;
@@ -229,6 +235,9 @@ export function ownTokens(cfg: Pick<RpcConfig, "tokens" | "tokensFor">, peer: Pe
 	return cfg.tokensFor && peer ? cfg.tokensFor(peer) : (cfg.tokens ?? []);
 }
 
+/** A dialed connection over which nothing has gone out by then sends an empty message (ms). */
+export const FIRST_MESSAGE_AFTER_MS = 2000;
+
 /** Starts the call layer on a connection after the HELLO. */
 export function serveRpc(sc: SecureConn, service: Service | undefined, cfg: RpcConfig = {}): RpcConn {
 	let setLive!: () => void;
@@ -261,13 +270,13 @@ export function serveRpc(sc: SecureConn, service: Service | undefined, cfg: RpcC
 		opened: monotonicNow(),
 		unknownRoots: new Map(),
 		lastRecv: Date.now(),
+		lastPause: 0,
 		pingAfterMs: cfg.pingAfterMs ?? DEFAULT_PING_AFTER_MS,
 		pingTimeoutMs: cfg.pingTimeoutMs || DEFAULT_PING_TIMEOUT_MS,
 		handlerTimeoutMs: cfg.handlerTimeoutMs ?? DEFAULT_HANDLER_TIMEOUT_MS,
 		draining: false,
 		ended: false,
-		queue: [],
-		flushQueued: false,
+		outbox: newOutbox(cfg.writeTimeoutMs || DEFAULT_WRITE_TIMEOUT_MS),
 		sentMessages: 0,
 		sentFrames: 0,
 		access: cfg.access,
@@ -299,10 +308,18 @@ export function serveRpc(sc: SecureConn, service: Service | undefined, cfg: RpcC
 		}, Math.max(10, c.idleTimeoutMs / 4));
 		c.idleTimer.unref?.();
 	}
+	// The other side counts a connection only from the first message on and closes it if none comes (SPEC 4,
+	// PLANUNG HS1). A pool sends one at once over the connection it keeps; this is for everybody else.
+	if (sc.initiator) {
+		c.firstTimer = setTimeout(() => {
+			if (!c.closed && c.sentMessages === 0) sendFrame(c, { type: "pad", bytes: new Uint8Array(0) });
+		}, FIRST_MESSAGE_AFTER_MS);
+		c.firstTimer.unref?.();
+	}
 	// Sign of life while calls are open (SPEC 4, LB2); idle connections never ping (0 bytes).
 	if (c.pingAfterMs > 0) {
 		c.pingTimer = setInterval(() => {
-			if (c.pingId === undefined && pingWanted(c) && Date.now() - c.lastRecv >= c.pingAfterMs) void ping(c);
+			if (c.pingId === undefined && !c.readWaiter && pingWanted(c) && Date.now() - c.lastRecv >= c.pingAfterMs) void ping(c);
 		}, Math.max(5, c.pingAfterMs / 4));
 		c.pingTimer.unref?.();
 	}
@@ -328,9 +345,12 @@ async function ping(c: RpcConn): Promise<void> {
 	c.out.set(id, e);
 	sendFrame(c, { type: "call", id, method: METHOD.ping, args: [] });
 	const signal = AbortSignal.timeout(c.pingTimeoutMs);
+	const start = Date.now();
 	try {
 		await finalOf(c, e, signal);
 	} catch (err) {
+		// this side has not read meanwhile (6.5): the answer may be waiting
+		if (signal.aborted && (c.readWaiter || c.lastPause >= start)) return;
 		if (signal.aborted || isCallError(err, CODE.connectionLost)) return closeRpc(c); // lost: open calls end with 502
 	} finally {
 		if (c.pingId === id) c.pingId = undefined;
@@ -345,10 +365,8 @@ export async function closeRpcGracefully(c: RpcConn, timeoutMs = 2000): Promise<
 	if (c.closed) return;
 	if (c.ended) return void (await c.done);
 	sendGoaway(c, GOAWAY.end); // the other side learns that later CALLs were not run (VM12)
-	flush(c);
+	endOutbox(c); // Node also ends the write side of a named pipe (local transport, 11.1)
 	if (c.closed) return;
-	c.ended = true;
-	c.sc.socket.end(); // Node also ends the write side of a named pipe (local transport, 11.1)
 	let timer: ReturnType<typeof setTimeout> | undefined;
 	await Promise.race([c.done, new Promise<void>((r) => (timer = setTimeout(r, timeoutMs)))]);
 	clearTimeout(timer);
@@ -366,12 +384,14 @@ export function closeRpc(c: RpcConn): void {
 	c.pending.length = 0;
 	if (c.idleTimer) clearInterval(c.idleTimer);
 	if (c.pingTimer) clearInterval(c.pingTimer);
+	if (c.firstTimer) clearTimeout(c.firstTimer);
 	if (c.drainTimer) clearInterval(c.drainTimer);
 	c.sc.socket.destroy();
 	for (const e of [...c.out.values(), ...c.in.values()]) stepEntry(c, e, { type: "conn_lost" });
 	for (const ac of c.notes) ac.abort();
 	for (const w of c.waiters.splice(0)) w();
-	c.readWaiter?.();
+	dropOutbox(c);
+	wakeReader(c);
 	c.setDone();
 }
 

@@ -4,13 +4,13 @@
 use crate::app_key::new_app_key;
 use crate::issue::IssueError;
 use crate::renewals::{
-    KeyRing, MAX_RENEWAL_KEYS, MAX_RENEWAL_MARKS, RENEWAL_FAST_MS, RENEWAL_SPREAD_MS, Renewal,
-    RenewalEntry, RenewalKey, RenewalMark, RenewalSigner, app_key_id, err, renewal_mark,
-    sign_renewal, signer_id,
+    KeyRing, MAX_RENEWAL_FUTURE_MS, MAX_RENEWAL_KEYS, MAX_RENEWAL_MARKS, RENEWAL_FAST_MS,
+    RENEWAL_SPREAD_MS, Renewal, RenewalEntry, RenewalKey, RenewalMark, RenewalSigner, app_key_id,
+    err, renewal_mark, sign_renewal, signer_id,
 };
 use crate::renewals_ring::{
-    Since, counting, exclusions, in_order, is_excluded, live_keys, mark_counts, merged_keys,
-    payloads, raise, ring_keys, ring_marks, said_by, still_out, words_of,
+    Since, counting, exclusions, in_order, is_excluded, key_in_use, live_keys, mark_counts,
+    merged_keys, payloads, raise, ring_keys, ring_marks, said_by, still_out, words_of,
 };
 use std::cmp::Reverse;
 use std::collections::{HashMap, HashSet};
@@ -27,14 +27,16 @@ pub struct RenewalChange {
 
 /// The keys that fit into a renewal, newest first. The one in use is always among them: whoever
 /// only gets this renewal would switch at once otherwise.
-fn fitting(mut keys: Vec<RenewalKey>, now: u64, max: usize) -> Vec<RenewalKey> {
-    if let Some(used) = keys.iter().position(|k| k.from <= now)
-        && used >= max
+fn fitting(r: &KeyRing, now: u64, max: usize) -> Vec<RenewalKey> {
+    let mut keys = live_keys(r, now, ring_keys(r), r.last);
+    let used = key_in_use(&keys, now, r.last);
+    if let Some(i) = keys.iter().position(|k| Some(*k) == used)
+        && i >= max
     {
-        keys.swap(max - 1, used);
+        keys.swap(max - 1, i);
     }
     keys.truncate(max);
-    keys
+    keys.into_iter().map(|k| k.0).collect()
 }
 
 /// May the key be renewed now on request? Not while so many new keys are still to come that they
@@ -45,19 +47,43 @@ pub fn room_for_renewal(r: &KeyRing, now: u64) -> bool {
 }
 
 /// Time of the next renewal: now, but later than everything the ring already names.
-fn next_at(r: &KeyRing, now: u64) -> u64 {
+pub(crate) fn next_at(r: &KeyRing, now: u64) -> u64 {
     let left = r.left.iter().flat_map(|l| &l.marks).map(|m| m.at);
     let named = payloads(r).map(|x| x.at).chain(left);
+    let named = named.chain(r.last.map(|k| k.seq));
     named.map(|at| at.saturating_add(1)).fold(now, u64::max)
 }
 
-/// Did somebody make the newest key without knowing an exclusion the ring has? Then the excluded
+/// The time of the last renewal, if it is from the future: no other one is possible until then.
+pub fn from_future(r: &KeyRing, now: u64) -> Option<u64> {
+    let at = next_at(r, now);
+    (at > now.saturating_add(MAX_RENEWAL_FUTURE_MS)).then_some(at.saturating_sub(1))
+}
+
+/// The time for a new renewal. If the ring names one more than 5 minutes ahead, nobody would take a
+/// later one now, this node neither: its clock is slow, or somebody has renewed with one that was
+/// fast.
+fn new_at(r: &KeyRing, now: u64) -> Result<u64, IssueError> {
+    match from_future(r, now) {
+        Some(_) => Err(err(
+            "renewal",
+            "the last renewal is from the future: a clock is wrong",
+        )),
+        None => Ok(next_at(r, now)),
+    }
+}
+
+/// Did somebody make the newest key that still applies without knowing an exclusion the ring has? Then the excluded
 /// peer may have got it, and only one more renewal helps (PLANUNG GS5): two have renewed at the same
 /// time. A full renewal cannot name everybody: there it is only a reason if a new one would name the
 /// peer, and if its signer did not know of it: no renewal of the ring says so, or only one whose own
 /// key it does not name either.
 pub fn misses_exclusion(r: &KeyRing, now: u64) -> bool {
-    let newest = ring_keys(r)[0].id;
+    let Some((RenewalKey { id: newest, .. }, _)) =
+        live_keys(r, now, ring_keys(r), r.last).first().copied()
+    else {
+        return false;
+    };
     let mut out = ring_marks(r);
     out.retain(|m| m.out && mark_counts(m.at, now));
     let said: Vec<Since> = payloads(r)
@@ -204,7 +230,7 @@ pub fn make_renewal(
     c: &RenewalChange,
     key: Option<String>,
 ) -> Result<(RenewalEntry, String), IssueError> {
-    let (at, id) = (next_at(r, now), signer_id(signer));
+    let (at, id) = (new_at(r, now)?, signer_id(signer));
     let marks = own_marks(r, id, at, c);
     if marks.len() > MAX_RENEWAL_MARKS {
         let text = format!("at most {MAX_RENEWAL_MARKS} exclusions and readmissions at once");
@@ -221,8 +247,7 @@ pub fn make_renewal(
         seq: at,
         from: at.saturating_add(wait),
     }];
-    let live = live_keys(ring_keys(r), now);
-    keys.extend(fitting(live, now, MAX_RENEWAL_KEYS - 1));
+    keys.extend(fitting(r, now, MAX_RENEWAL_KEYS - 1));
     let marks = passed_on(r, now, id, marks, &c.firm);
     let entry = sign_renewal(signer, at, keys, marks)?;
     Ok((entry, key))
@@ -235,13 +260,13 @@ pub fn resign_renewal(
     signer: &RenewalSigner,
     now: u64,
 ) -> Result<RenewalEntry, IssueError> {
-    let (at, id) = (next_at(r, now), signer_id(signer));
+    let (at, id) = (new_at(r, now)?, signer_id(signer));
     let marks = passed_on(r, now, id, own_marks(r, id, at, &Default::default()), &[]);
     sign_renewal(signer, at, named_keys(r, now), marks)
 }
 
 fn named_keys(r: &KeyRing, now: u64) -> Vec<RenewalKey> {
-    fitting(live_keys(ring_keys(r), now), now, MAX_RENEWAL_KEYS)
+    fitting(r, now, MAX_RENEWAL_KEYS)
 }
 
 /// Do these renewals of the ring say everything [`resign_renewal`] of this signer would say now?

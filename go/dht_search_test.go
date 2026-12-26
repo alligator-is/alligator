@@ -106,6 +106,8 @@ func TestDHTSearchVectors(t *testing.T) {
 			switch st.Event {
 			case "answered":
 				DHTSearchAnswered(s, node(st.ID), nodes(st.Named))
+			case "slow":
+				DHTSearchSlow(s, node(st.ID))
 			case "failed":
 				DHTSearchFailed(s, node(st.ID))
 			}
@@ -161,6 +163,8 @@ func TestDHTSubnetVectors(t *testing.T) {
 			switch st.Event {
 			case "answered":
 				DHTSearchAnswered(s, node(st.ID), nodes(st.Named))
+			case "slow":
+				DHTSearchSlow(s, node(st.ID))
 			case "failed":
 				DHTSearchFailed(s, node(st.ID))
 			}

@@ -240,18 +240,21 @@ fn from_of(x: &PrivacyCtx, peer: &[u8]) -> Vec<Value> {
     refs.into_iter()
         .filter_map(|r| Some((load_held_from(&x.invites.path, &r)?, r)))
         .filter(|(f, _)| {
-            let mut all = [&f.peer].into_iter().chain(&f.devices).chain(&f.lost);
-            all.any(|p| p.0 == peer)
+            let all = [&f.peer].into_iter().chain(&f.devices).chain(&f.lost);
+            all.chain(&f.inviter).any(|p| p.0 == peer)
         })
         .map(|(f, r)| {
-            Value::Map(vec![
+            let mut m = vec![
                 (text("ref"), Value::Bytes(r)),
                 (text("peer"), Value::Bytes(f.peer.0.clone())),
                 (text("time"), int(f.at as i64)),
                 (text("devices"), ids(&f.devices)),
                 (text("lost"), ids(&f.lost)),
                 (text("key"), Value::Bool(f.key)),
-            ])
+            ];
+            m.extend(f.inviter.map(|p| (text("inviter"), Value::Bytes(p.0))));
+            m.extend(f.back.map(|id| (text("back"), Value::Text(id))));
+            Value::Map(m)
         })
         .collect()
 }

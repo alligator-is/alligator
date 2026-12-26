@@ -324,10 +324,7 @@ func startAccess(c *RPCConn) {
 	c.counted = true
 	peer := []byte(c.Peer)
 	refs := c.SC.RemoteHello.TokenRefs
-	d := a.Admission
-	if d <= 0 {
-		d = DefaultAdmission
-	}
+	d := admissionOf(a)
 	c.mu.Lock()
 	c.helloLoad = len(refs) > 0
 	admittedNow := c.admitted
@@ -459,6 +456,13 @@ func flushPending(c *RPCConn) {
 	}
 }
 
+func admissionOf(a *Access) time.Duration {
+	if a.Admission <= 0 {
+		return DefaultAdmission
+	}
+	return a.Admission
+}
+
 // loadTokens loads tokens for the refs: from the store or with $token from the peer (hash
 // checked, 8.7), then AddToken. At most TokensPerPeer refs; errors of single tokens
 // do not count.
@@ -467,6 +471,9 @@ func loadTokens(ctx context.Context, c *RPCConn, refs [][]byte) {
 	if n := a.Authorizer.limits.TokensPerPeer; len(refs) > n {
 		refs = refs[:n]
 	}
+	// a peer that never answers must not keep those waiting who need its tokens (IN15)
+	ctx, cancel := context.WithTimeout(ctx, 3*admissionOf(a))
+	defer cancel()
 	var wg sync.WaitGroup
 	for _, ref := range refs {
 		if len(ref) != 16 {

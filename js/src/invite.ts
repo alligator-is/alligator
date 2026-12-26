@@ -6,7 +6,7 @@
  */
 import { blake2s } from "@noble/hashes/blake2.js";
 import { MAX_RECORD_ADDRS, MAX_RECORD_LEN } from "./addrrecord.ts";
-import { base32Decode, base32Encode, equalBytes, toHex } from "./bytes.ts";
+import { base32Decode, base32Encode, equalBytes, lowerText, toHex, trimText } from "./bytes.ts";
 import { decodeValue, encodeValue, isUint, type Value } from "./cbor.ts";
 import { alligatorError, isAlligatorError } from "./errors.ts";
 import { parsePeerId, type PeerId } from "./identity.ts";
@@ -118,7 +118,7 @@ function inviteFromLink(s: string): string | undefined {
 	if (i < 0) return s;
 	const h = s.indexOf("#");
 	if (h >= 0) return s.slice(h + 1);
-	const scheme = s.slice(0, i).toLowerCase();
+	const scheme = lowerText(s.slice(0, i));
 	if (scheme === "http" || scheme === "https") return undefined;
 	return s.slice(s.lastIndexOf("/") + 1);
 }
@@ -130,7 +130,8 @@ function inviteFromLink(s: string): string | undefined {
  * 256 bytes, at most 1024 bytes of CBOR. The expiry is not checked here.
  */
 export function parseInvite(s: string): Invite {
-	const l = inviteFromLink(s.trim())?.toLowerCase();
+	const link = inviteFromLink(trimText(s));
+	const l = link === undefined ? undefined : lowerText(link);
 	const raw = l?.startsWith(INVITE_PREFIX) ? base32Decode(l.slice(INVITE_PREFIX.length)) : undefined;
 	if (!raw || raw.length === 0 || raw.length > MAX_RECORD_LEN) throw bad();
 	let v: Value;

@@ -169,12 +169,22 @@ pub struct HeldFrom {
     pub at: u64,
     pub devices: Vec<PeerId>,
     pub lost: Vec<PeerId>,
-    /// Through this invitation the node came into the network, so it follows that node when the
-    /// `appKey` is renewed (2.6).
+    /// This node follows that one when the `appKey` is renewed (2.6).
     pub key: bool,
+    /// It came into the network as a guest through that node (2.6).
+    pub guest: bool,
+    /// What this node is for the key is written down since this file was written (2.6); a file
+    /// without it is from before 0.163.
+    pub settled: bool,
+    /// Who invited, if another of its devices has renewed the token since.
+    pub inviter: Option<PeerId>,
+    /// A counter-token, given by `peer` for the own invitation with this ID (PLANUNG IW3); then
+    /// `peer` is no inviting node.
+    pub back: Option<String>,
 }
 
-/// Writes `held/<token-ref>.from`: `<peer-id> <unix-s>`, then `devices …`, `lost …` and `key`.
+/// Writes `held/<token-ref>.from`: `<peer-id> <unix-s>`, then `devices …`, `lost …`, `key`, `guest`,
+/// `settled`, `inviter …` and `back <id>`.
 pub fn save_held_from(path: &Path, r: &[u8], f: &HeldFrom) -> std::io::Result<()> {
     use crate::identity::peer_id_text;
     let mut text = format!("{} {}\n", peer_id_text(&f.peer), f.at);
@@ -184,8 +194,16 @@ pub fn save_held_from(path: &Path, r: &[u8], f: &HeldFrom) -> std::io::Result<()
             text += &format!("{k} {}\n", list.join(" "));
         }
     }
-    if f.key {
-        text += "key\n";
+    for (k, on) in [("key", f.key), ("guest", f.guest), ("settled", f.settled)] {
+        if on {
+            text += &format!("{k}\n");
+        }
+    }
+    if let Some(p) = &f.inviter {
+        text += &format!("inviter {}\n", peer_id_text(p));
+    }
+    if let Some(id) = &f.back {
+        text += &format!("back {id}\n");
     }
     write_atomic(
         &held_dir(path).join(format!("{}.from", hex(r))),
@@ -205,17 +223,26 @@ pub fn load_held_from(path: &Path, r: &[u8]) -> Option<HeldFrom> {
         devices: Vec::new(),
         lost: Vec::new(),
         key: false,
+        guest: false,
+        settled: false,
+        inviter: None,
+        back: None,
     };
     for l in lines {
-        let mut parts = l.split(' ');
-        let k = parts.next()?;
-        let ps = parts
-            .map(|t| parse_peer_id_text(t).ok())
-            .collect::<Option<Vec<_>>>()?;
+        let (k, rest) = l.split_once(' ').unwrap_or((l, ""));
+        let peers = || {
+            rest.split(' ')
+                .map(|t| parse_peer_id_text(t).ok())
+                .collect::<Option<Vec<_>>>()
+        };
         match k {
-            "devices" => f.devices = ps,
-            "lost" => f.lost = ps,
+            "devices" => f.devices = peers()?,
+            "lost" => f.lost = peers()?,
             "key" => f.key = true,
+            "guest" => f.guest = true,
+            "settled" => f.settled = true,
+            "inviter" => f.inviter = peers()?.into_iter().next(),
+            "back" => f.back = (!rest.is_empty()).then(|| rest.to_string()),
             _ => {}
         }
     }
@@ -237,39 +264,42 @@ pub fn remove_held(path: &Path, n: &mut NodeAdmin, r: &[u8]) {
     }
 }
 
-/// Writes via a temporary file and rename.
+/// Writes via a temporary file and rename, readable only for the user (tokens, invitations,
+/// settings; PLANUNG RA11); creates the folder.
 pub fn write_atomic(file: &Path, data: &[u8]) -> std::io::Result<()> {
     if let Some(d) = file.parent() {
         std::fs::create_dir_all(d)?;
     }
-    let mut tmp = file.as_os_str().to_owned();
-    tmp.push(".tmp");
-    std::fs::write(&tmp, data)?;
-    std::fs::rename(&tmp, file)
+    write_private(file, data)
 }
 
 /// Like [`write_atomic`] into an existing folder, readable only for the user, also while it is
 /// being written, and on the disk before it takes the place of the old one.
-pub(crate) fn write_private(file: &Path, data: &[u8]) -> std::io::Result<()> {
+pub fn write_private(file: &Path, data: &[u8]) -> std::io::Result<()> {
+    // a name of its own: the node, the command and the app may write at the same time
+    let mut b = [0u8; 4];
+    getrandom::fill(&mut b).map_err(std::io::Error::other)?;
     let mut tmp = file.as_os_str().to_owned();
-    tmp.push(".tmp");
-    // one left over from before could be readable for others, also while it is written again
-    match std::fs::remove_file(&tmp) {
-        Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(e),
-        _ => {}
+    tmp.push(format!(".{}.tmp", hex(&b)));
+    let done = write_new(Path::new(&tmp), data).and_then(|()| std::fs::rename(&tmp, file));
+    if done.is_err() {
+        let _ = std::fs::remove_file(&tmp);
     }
+    done
+}
+
+/// Writes a file that must not exist yet, readable only for the user.
+fn write_new(file: &Path, data: &[u8]) -> std::io::Result<()> {
     let mut o = std::fs::OpenOptions::new();
-    o.write(true).create(true).truncate(true);
+    o.write(true).create_new(true);
     #[cfg(unix)]
     {
         use std::os::unix::fs::OpenOptionsExt;
         o.mode(0o600);
     }
-    let mut f = o.open(&tmp)?;
+    let mut f = o.open(file)?;
     std::io::Write::write_all(&mut f, data)?;
-    f.sync_all()?;
-    drop(f);
-    std::fs::rename(&tmp, file)
+    f.sync_all()
 }
 
 /// Builds a node from `node.json`. The seed is kept for the lifetime of the process

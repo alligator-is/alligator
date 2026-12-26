@@ -99,7 +99,10 @@ test("wrong codes of invitations", async (t) => {
 	assert.equal(await wrong("relay:r2"), INVITE_REFUSED);
 	sweepInviteBrake(b, now);
 	assert.deepEqual([...b.fails.keys()], [OLD, "relay:r1", NEW, "relay:r2"], "the window still runs");
-	assert.deepEqual([...b.shares.keys()].sort(), ["", "relay:r2"], "a share counts one minute");
+	assert.deepEqual([...b.shares.keys()], [], "a wrong code uses up no share");
+	for (const [k, ago] of [["", 0], ["relay:r1", 60_000], ["relay:r2", 59_000]] as const) b.shares.set(k, { running: 0, minute: { start: now - ago, n: 1 } });
+	sweepInviteBrake(b, now);
+	assert.deepEqual([...b.shares.keys()], ["", "relay:r2"], "a share counts one minute");
 	now += INVITE_LIMITS.windowMs / 2;
 	b.shares.get("relay:r2")!.running = 1;
 	sweepInviteBrake(b, now);
@@ -125,7 +128,7 @@ test("attempts of guests at a relay", () => {
 
 test("requests to the DHT and its store", () => {
 	const g = createDhtGuard({ requestsPerIp: 1, storesPerIp: 1 });
-	const ask = (ip: string, clockMs: number) => dhtAdmit(g, ip, `${ip} ${clockMs}`, 1000, 1000, clockMs);
+	const ask = (ip: string, clockMs: number) => dhtAdmit(g, ip, ip, `${ip} ${clockMs}`, 1000, 1000, clockMs);
 	assert.equal(ask(OLD, 100_000), "ok");
 	assert.ok(dhtAdmitStore(g, OLD, 100_000));
 	dhtGuardSweep(g, 100_999);

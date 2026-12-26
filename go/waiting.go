@@ -15,9 +15,22 @@ type waitingCall struct {
 	held   int
 }
 
-// frameBytes is what a kept frame counts besides its value, so that many small ones do not
+// frameBytes is what a kept frame counts besides its values, so that many small ones do not
 // pass for free.
-const frameBytes = 64
+const frameBytes = 128
+
+// holdCall lets a call wait (c.mu is locked). false: its arguments no longer fit into the byte budget
+// (6.5), and it is to be refused. Reading no further, as for items, would also keep away the tokens the
+// call is waiting for.
+func holdCall(c *RPCConn, l *lane, f Frame) bool {
+	held := frameBytes + ValueSize(f.Args)
+	if c.buffered+held > c.cfg.MaxBufferedBytes {
+		return false
+	}
+	c.pending = append(c.pending, &waitingCall{lane: l, call: f, held: held})
+	c.buffered += held
+	return true
+}
 
 // findWaiting gives the waiting call with this ID (c.mu is locked), nil if there is none.
 func findWaiting(c *RPCConn, id uint64) *waitingCall {
@@ -32,15 +45,20 @@ func findWaiting(c *RPCConn, id uint64) *waitingCall {
 // holdFrame keeps a frame of the caller for a waiting call (c.mu is locked) and returns what to
 // send after unlocking.
 func holdFrame(c *RPCConn, w *waitingCall, f Frame) []Frame {
-	if f.Type == FrameError {
-		// cancelled by the caller: it never runs, the answer frees the ID (6.2)
+	n := frameBytes
+	if f.Type == FrameItem || f.Type == FrameDone {
+		n += ValueSize(f.Value)
+	}
+	if f.Type == FrameError || c.buffered+n > c.cfg.MaxBufferedBytes {
+		// cancelled by the caller, or too much for the byte budget: it never runs, the answer
+		// frees the ID (6.2)
+		code := uint64(CodeTooMany)
+		if f.Type == FrameError {
+			code = CodeCanceled
+		}
 		dropWaiting(c, w)
 		c.unsent++
-		return []Frame{{Type: FrameError, ID: f.ID, Code: CodeCanceled}}
-	}
-	n := frameBytes
-	if f.Type == FrameItem {
-		n += ValueSize(f.Value)
+		return []Frame{{Type: FrameError, ID: f.ID, Code: code}}
 	}
 	w.frames = append(w.frames, f)
 	w.held += n

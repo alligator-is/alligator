@@ -241,6 +241,16 @@ pub async fn check_update(
     Ok(version_newer(&u.version, current).then_some(u))
 }
 
+/// Names that Windows gives to devices, with any ending (`NUL.exe`).
+fn device_name(name: &str) -> bool {
+    let stem = name.split('.').next().unwrap_or("").to_ascii_uppercase();
+    let numbered = |p: &str| {
+        stem.strip_prefix(p)
+            .is_some_and(|n| n.len() == 1 && n.bytes().all(|b| b.is_ascii_digit()))
+    };
+    matches!(stem.as_str(), "CON" | "PRN" | "AUX" | "NUL") || numbered("COM") || numbered("LPT")
+}
+
 /// File name for a downloaded installer: the last part of the URL, only safe characters.
 fn file_name(url: &str, version: &str) -> String {
     let last = url.rsplit(['/', '\\']).next().unwrap_or("");
@@ -248,15 +258,16 @@ fn file_name(url: &str, version: &str) -> String {
         .chars()
         .filter(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_'))
         .collect();
-    if clean.is_empty() || clean.starts_with('.') {
+    if clean.is_empty() || clean.starts_with('.') || device_name(&clean) {
         format!("alligator-{version}-setup")
     } else {
         clean
     }
 }
 
-/// Downloads the installer for `target` into `dir` and checks size and SHA-256 against the
-/// signed manifest; returns the path of the checked file.
+/// Downloads the installer for `target` into a new folder in `dir` and checks size and SHA-256
+/// against the signed manifest; returns the path of the checked file. Who starts it checks it once
+/// more ([`open_checked`]).
 pub async fn download_update(u: &Update, target: &str, dir: &Path) -> Result<PathBuf, UpdateError> {
     let f = u
         .files
@@ -274,8 +285,46 @@ pub async fn download_update(u: &Update, target: &str, dir: &Path) -> Result<Pat
     if sha256(&bytes) != f.sha256 {
         return Err(fail("hash", f.url.clone()));
     }
-    std::fs::create_dir_all(dir).map_err(|e| fail("write", e.to_string()))?;
-    let path = dir.join(file_name(&f.url, &u.version));
-    std::fs::write(&path, &bytes).map_err(|e| fail("write", e.to_string()))?;
-    Ok(path)
+    let write = || -> std::io::Result<PathBuf> {
+        // a folder nobody could prepare: nothing in it is taken over or followed (PLANUNG RA7)
+        let mut b = [0u8; 8];
+        getrandom::fill(&mut b).map_err(std::io::Error::other)?;
+        let name: String = b.iter().map(|x| format!("{x:02x}")).collect();
+        std::fs::create_dir_all(dir)?;
+        let own = dir.join(name);
+        std::fs::create_dir(&own)?;
+        let path = own.join(file_name(&f.url, &u.version));
+        let mut o = std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&path)?;
+        std::io::Write::write_all(&mut o, &bytes)?;
+        o.sync_all()?;
+        Ok(path)
+    };
+    write().map_err(|e| fail("write", e.to_string()))
+}
+
+/// Opens the downloaded installer and checks its SHA-256 again. As long as the file stays open,
+/// nobody can change or replace it on Windows, so what was checked is what gets started.
+pub fn open_checked(path: &Path, sha: &[u8; 32]) -> Result<std::fs::File, UpdateError> {
+    let read = || -> std::io::Result<(std::fs::File, Vec<u8>)> {
+        let mut o = std::fs::OpenOptions::new();
+        o.read(true);
+        #[cfg(windows)]
+        {
+            use std::os::windows::fs::OpenOptionsExt;
+            const FILE_SHARE_READ: u32 = 1;
+            o.share_mode(FILE_SHARE_READ);
+        }
+        let mut f = o.open(path)?;
+        let mut bytes = Vec::new();
+        std::io::Read::read_to_end(&mut f, &mut bytes)?;
+        Ok((f, bytes))
+    };
+    let (f, bytes) = read().map_err(|e| fail("write", e.to_string()))?;
+    if sha256(&bytes) != *sha {
+        return Err(fail("hash", path.display().to_string()));
+    }
+    Ok(f)
 }

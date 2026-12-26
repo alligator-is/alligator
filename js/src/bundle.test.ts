@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import type { AddressInfo } from "node:net";
 import { test } from "node:test";
 import { toHex } from "./bytes.ts";
-import { bundle, padFrames, padMessage, padme, padTarget } from "./bundle.ts";
+import { bundleNext, padFrames, padMessage, padme, padTarget } from "./bundle.ts";
 import { decodeFrames, encodeFrames } from "./frames.ts";
 import { withMetadataLevel } from "./hello.ts";
 import { createIdentity } from "./identity.ts";
@@ -41,12 +41,12 @@ test("PAD frames for every length", () => {
 });
 
 test("bundles", () => {
-	const got = bundle([new Uint8Array(40000), new Uint8Array(25519), new Uint8Array(1), new Uint8Array(1)]);
+	const frames = [new Uint8Array(40000), new Uint8Array(25519), new Uint8Array(1), new Uint8Array(1)];
+	const got = [bundleNext(frames, 0), bundleNext(frames, 2), bundleNext(frames, 3)];
 	assert.deepEqual(
-		got.map((m) => m.length),
-		[MAX_PLAINTEXT, 2],
+		got.map((m) => [m.message.length, m.next]),
+		[[MAX_PLAINTEXT, 2], [2, 4], [1, 4]],
 	);
-	assert.deepEqual(bundle([]), []);
 });
 
 const seed = (b: number) => new Uint8Array(32).fill(b);

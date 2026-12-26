@@ -153,8 +153,8 @@ fn filled(name: &str) -> Filled {
         state,
     };
     let todo = KeyTodo {
-        guest: false,
         peers: vec![entry(5, KeyTodoState::Done), entry(7, KeyTodoState::Wait)],
+        ..Default::default()
     };
     save_key_todo(&dir.0, &todo).unwrap();
     let n = Arc::new(node_from_config(&load_node_config(&path).unwrap(), now as i64).unwrap());
@@ -189,6 +189,10 @@ fn filled(name: &str) -> Filled {
             devices: devices.into_iter().map(peer).collect(),
             lost: lost.into_iter().map(peer).collect(),
             key: false,
+            guest: false,
+            settled: false,
+            inviter: None,
+            back: None,
         };
         save_held_from(&path, &r, &f).unwrap();
         r
@@ -268,6 +272,61 @@ fn files_naming(dir: &Path, peer: &PeerId) -> Vec<String> {
         .collect();
     out.sort();
     out
+}
+
+// Who invited, when another of its devices has renewed the token, and who gave a counter-token (11.4,
+// PLANUNG IW1, IW3).
+#[test]
+fn the_export_names_who_invited_and_who_gave_a_counter_token() {
+    let x = filled("inviter");
+    let keep = |right: &str, who: u8, at: u64, inviter: Option<u8>, back: Option<&str>| {
+        let path = x.dir.0.join("node.json");
+        let tok = issue_token(&root(16), &hold(2, right)).unwrap();
+        let mut node = x.n.admin.lock().unwrap();
+        let r = keep_foreign_token(&path, &mut node, &root(16).root_id, &tok).unwrap();
+        let f = HeldFrom {
+            peer: peer(who),
+            at,
+            devices: vec![],
+            lost: vec![],
+            key: false,
+            guest: false,
+            settled: false,
+            inviter: inviter.map(peer),
+            back: back.map(Into::into),
+        };
+        save_held_from(&path, &r, &f).unwrap();
+        r
+    };
+    let id = "00112233445566ff";
+    let fits = get(&admin_describe("admin.privacy.export").unwrap(), "result");
+    for (r, who, time, about, more) in [
+        (
+            keep("d", 8, 1, Some(14), None),
+            8,
+            1,
+            14,
+            ("inviter", p(14)),
+        ),
+        (keep("e", 12, 2, None, Some(id)), 12, 2, 12, ("back", t(id))),
+    ] {
+        let e = ask(&x, "admin.privacy.export", p(about));
+        let want = map(vec![
+            ("ref", b(&r)),
+            ("peer", p(who)),
+            ("time", n(time)),
+            ("devices", list(vec![])),
+            ("lost", list(vec![])),
+            ("key", Value::Bool(false)),
+            more,
+        ]);
+        same(
+            &format!("from of {about}"),
+            get(&e, "from"),
+            list(vec![want]),
+        );
+        assert_eq!(check_schema(&fits, &e), None);
+    }
 }
 
 #[test]
@@ -622,8 +681,13 @@ const STORES: &[(&str, &str)] = &[
     ("authorizer.group_cache", "decisions, at most 1 min"),
     (
         "authorizer.busy",
-        "counter of checks that took too long, at most 1 min",
+        "counter of checks that took too long or cost much, at most 1 min",
     ),
+    (
+        "authorizer.rights",
+        "from access.datalog: groups and their methods, no peer",
+    ),
+    ("authorizer.methods", "methods in authorizer.rights"),
     ("balance.m", APP),
     (
         "config.forward",
@@ -641,6 +705,10 @@ const STORES: &[(&str, &str)] = &[
     ("dht_check.failed", "dht-verify"),
     ("dht_check.sources", COUNT),
     ("dht_guard.counts", COUNT),
+    (
+        "dht_guard.nets",
+        "networks of the requests of the last 2 min",
+    ),
     ("dht_guard.seen", "nonces of packets, at most minutes"),
     ("dht_service.open", "own requests, at most seconds"),
     ("dht_service.pings", "own requests, at most seconds"),
@@ -718,6 +786,10 @@ const STORES: &[(&str, &str)] = &[
         "quic_node.dial",
         "the own ports to dial from, by the own address",
     ),
+    (
+        "reach.peers",
+        "helpers of the running check, at most seconds",
+    ),
     ("relay.reservations", CONN),
     ("renewals.keys", "the keys of the network"),
     (
@@ -731,6 +803,7 @@ const STORES: &[(&str, &str)] = &[
     ("revocations.roots", "revocations"),
     ("rpc.unknown_roots", CONN),
     ("rpc.own", "the own tokens"),
+    ("schema.enums", "values of one check against a schema"),
     ("run.names", "from peers in node.json: config"),
     (
         "run.renew_attempts",

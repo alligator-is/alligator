@@ -322,9 +322,17 @@ async fn a_newer_file_is_taken_over_an_older_one_completed_a_broken_one_ignored(
     for bad in [&whole[..40], &[]] {
         std::fs::write(&file, bad).unwrap();
         assert_eq!(look(), nothing);
+        // somebody may just be copying it: only if it is still the same at the next look
+        assert_eq!(std::fs::read(&file).unwrap(), bad);
+        assert_eq!(look(), nothing);
+        assert_eq!(std::fs::read(&file).unwrap(), whole);
     }
+    // without the file the node would know nothing of all this at the next start
     std::fs::remove_file(&file).unwrap();
     assert_eq!(look(), nothing);
+    assert_eq!(std::fs::read(&file).unwrap(), whole);
+    let files = std::fs::read_dir(&dir.0).unwrap().count();
+    assert_eq!(files, 1, "nothing is left over");
     assert_eq!(accept().len(), 4);
     // only signed once more: no other key, but the file is newer
     let (mut again, root) = (mine(), root());
@@ -476,6 +484,54 @@ fn a_file_that_excludes_whoever_signed_what_the_ring_says_has_the_last_word() {
     let mut kept = from.clone();
     assert!(!merge_key_ring(&mut kept, &evil, now, &[root().root_id]));
     assert_eq!(ring_at(&kept, now).accept, ["good", "one"]);
+}
+
+#[test]
+fn the_last_key_of_a_ring_goes_with_it_when_a_file_brings_one_that_applies() {
+    let now = real_now();
+    let id = create_identity(&[8; 32], Profile::Classic).unwrap();
+    let signer = RenewalSigner::Identity {
+        identity: &id,
+        token: None,
+    };
+    let mut ring = create_key_ring("one");
+    let (before, key) = (now - 100 * DAY, "in use".to_string());
+    let (e, key) = make_renewal(&ring, &signer, before, &Default::default(), Some(key)).unwrap();
+    let r = take_renewal(&mut ring, &e, &[key], before, |_, _| {
+        Some(Default::default())
+    });
+    assert_eq!(r, TakeResult::Ok);
+    let far = renewed(&create_key_ring("one"), "far away", now, out(8));
+    assert!(merge_key_ring(&mut ring, &far, now, &[]));
+    assert_eq!(ring_at(&ring, now).active, "in use");
+    assert!(ring.last.is_some());
+    let fast = RenewalChange {
+        fast: true,
+        ..Default::default()
+    };
+    let soon = renewed(&far, "applies", now + 1, fast);
+    let then = now + 2 * RENEWAL_FAST_MS;
+    assert!(merge_key_ring(&mut ring, &soon, then, &[]));
+    assert_eq!(ring_at(&ring, then).active, "applies");
+    assert!(ring.last.is_none());
+    // what is written can be read again
+    let read = decode_key_ring(&encode_key_ring(&ring).unwrap(), "one").unwrap();
+    assert!(ring_at(&read, then) == ring_at(&ring, then));
+}
+
+#[test]
+fn a_renewal_that_names_the_key_in_use_brings_no_next_one() {
+    let now = real_now();
+    let mut ring = create_key_ring("two");
+    let (from, by) = (create_key_ring("one"), root());
+    let signer = RenewalSigner::Root(&by);
+    let (e, key) =
+        make_renewal(&from, &signer, now, &Default::default(), Some("two".into())).unwrap();
+    let r = take_renewal(&mut ring, &e, &[key], now, |_, _| Some(Default::default()));
+    assert_eq!(r, TakeResult::Ok);
+    let at = ring_at(&ring, now);
+    assert_eq!((at.active.as_str(), at.next), ("two", None));
+    assert_eq!(key_times(&ring, now).next, None);
 }
 
 #[test]

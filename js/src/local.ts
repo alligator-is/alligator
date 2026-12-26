@@ -6,13 +6,15 @@
  * call layer runs without access control (`access`). Who may connect is controlled by the
  * operating system: Unix socket with 0600, named pipe only for the creator (Node.js cannot set
  * the access list; the default list gives other users read-only access, and the
- * node sends nothing before the client has written).
+ * node sends nothing before the client has written. It cannot refuse clients from another
+ * computer either: Windows asks them for the account of this user or of an administrator, 11.1).
  */
-import { chmodSync, existsSync, unlinkSync } from "node:fs";
+import { chmodSync, lstatSync, unlinkSync } from "node:fs";
 import { connect as netConnect, type Server } from "node:net";
 import { isAbsolute, join } from "node:path";
 import { peerIdText, type PeerId } from "./identity.ts";
 import { serveNode, type NodeConfig } from "./limits.ts";
+import { isPipePath } from "./multiaddr.ts";
 import type { Service } from "./rpc.ts";
 
 /** Prefix of the named pipes on Windows. */
@@ -57,7 +59,7 @@ export function configLocalPath(local: string | false | null, peerId: PeerId, di
 	if (local === false) return undefined;
 	if (local === null) return localPath(peerId, dir);
 	if (process.platform === "win32") {
-		if (!local.toLowerCase().startsWith(PIPE_ROOT)) throw new Error(`local: on Windows a named pipe (${PIPE_ROOT}…), not ${local}`);
+		if (!isPipePath(local)) throw new Error(`local: on Windows a named pipe (${PIPE_ROOT}…), not ${local}`);
 		return local;
 	}
 	return isAbsolute(local) ? local : join(dir, local);
@@ -76,19 +78,48 @@ function socketAlive(path: string): Promise<boolean> {
 }
 
 /**
+ * Removes a socket nobody listens on any more. Anything else at this path stays (11.1): a mistyped
+ * `local` in node.json must not cost a file.
+ */
+async function removeLeftover(path: string): Promise<void> {
+	const st = lstatSync(path, { throwIfNoEntry: false });
+	if (st === undefined) return;
+	if (!st.isSocket()) throw new Error(`local transport ${path}: there is a file that is not a socket. Set "local" in node.json to another path`);
+	if (!(await socketAlive(path))) unlinkSync(path);
+}
+
+/**
+ * `listen` with a umask that gives others nothing: between the bind and the chmod nobody else can
+ * connect. Node.js binds inside `listen`, so no other code runs meanwhile; a worker may not set it.
+ */
+function listenPrivate(listen: () => void): void {
+	let old: number | undefined;
+	try {
+		old = process.umask(0o077);
+	} catch {
+		// worker thread: the chmod after it has to do
+	}
+	try {
+		listen();
+	} finally {
+		if (old !== undefined) process.umask(old);
+	}
+}
+
+/**
  * Listens on the local transport. Like `serveNode`, but without access control: every call is
  * allowed. If the address is taken (another node or a foreign process), the start
  * fails.
  */
 export async function serveLocal(service: Service, cfg: NodeConfig, path: string): Promise<Server> {
-	if (process.platform !== "win32" && existsSync(path) && !(await socketAlive(path))) unlinkSync(path);
+	if (process.platform !== "win32") await removeLeftover(path);
 	const server = serveNode(service, { ...cfg, rpc: { ...cfg.rpc, access: undefined } });
 	await new Promise<void>((resolve, reject) => {
 		server.once("error", reject);
-		server.listen({ path, readableAll: false, writableAll: false }, () => {
+		listenPrivate(() => server.listen({ path, readableAll: false, writableAll: false }, () => {
 			server.off("error", reject);
 			resolve();
-		});
+		}));
 	});
 	if (process.platform !== "win32") chmodSync(path, 0o600);
 	return server;

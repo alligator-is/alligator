@@ -1,6 +1,6 @@
 //! `renewals.todo` next to node.json (SPEC 2.6, 11.4): whether this node came into the network as a
-//! guest, and whom it is to exclude or has excluded. Same bytes as js/src/key-todo.ts and
-//! go/key_todo.go.
+//! guest or is one that never becomes a guest, and whom it is to exclude or has excluded. Same bytes
+//! as js/src/key-todo.ts and go/key_todo.go.
 
 use std::io;
 use std::path::Path;
@@ -40,6 +40,10 @@ pub struct KeyTodoPeer {
 pub struct KeyTodo {
     /// Somebody else renews the key: this node or the device that brought it in was invited.
     pub guest: bool,
+    /// This node never becomes a guest: others came into the network through it, or it has own
+    /// devices. It is written down, because the records that showed it can go (revoked, expired,
+    /// deleted). Never together with `guest`.
+    pub founder: bool,
     /// In the order they came, no peer twice.
     pub peers: Vec<KeyTodoPeer>,
 }
@@ -49,7 +53,7 @@ pub(crate) fn waiting_of(t: &KeyTodo) -> impl Iterator<Item = &KeyTodoPeer> {
     t.peers.iter().filter(|x| x.state != KeyTodoState::Done)
 }
 
-/// `[1, guest, [* [peer-id, since, state]]]` (appendix C).
+/// `[2, guest, founder, [* [peer-id, since, state]]]` (appendix C).
 pub fn encode_key_todo(t: &KeyTodo) -> io::Result<Vec<u8>> {
     let peer = |p: &KeyTodoPeer| {
         Value::Array(vec![
@@ -59,14 +63,16 @@ pub fn encode_key_todo(t: &KeyTodo) -> io::Result<Vec<u8>> {
         ])
     };
     let v = Value::Array(vec![
-        Value::Int(1),
+        Value::Int(2),
         Value::Bool(t.guest),
+        Value::Bool(t.founder),
         Value::Array(t.peers.iter().map(peer).collect()),
     ]);
     encode_value(&v).map_err(io::Error::other)
 }
 
-/// Reads the content of `renewals.todo`; an error if it is broken.
+/// Reads the content of `renewals.todo`, also the form before 0.163 (`[1, guest, peers]`); an error
+/// if it is broken.
 pub fn decode_key_todo(b: &[u8]) -> io::Result<KeyTodo> {
     read_key_todo(b).ok_or_else(|| {
         let text = format!("{KEY_TODO_FILE} is broken");
@@ -78,15 +84,23 @@ fn read_key_todo(b: &[u8]) -> Option<KeyTodo> {
     let Value::Array(v) = decode_value(b).ok()? else {
         return None;
     };
-    let [Value::Int(1), Value::Bool(guest), Value::Array(peers)] = v.as_slice() else {
-        return None;
+    let (guest, founder, peers) = match v.as_slice() {
+        [Value::Int(1), Value::Bool(g), Value::Array(p)] => (*g, false, p),
+        [
+            Value::Int(2),
+            Value::Bool(g),
+            Value::Bool(f),
+            Value::Array(p),
+        ] => (*g, *f, p),
+        _ => return None,
     };
-    if peers.len() > MAX_RENEWAL_MARKS {
+    if (guest && founder) || peers.len() > MAX_RENEWAL_MARKS {
         return None;
     }
     let peers = peers.iter().map(read_peer).collect::<Option<_>>()?;
     Some(KeyTodo {
-        guest: *guest,
+        guest,
+        founder,
         peers,
     })
 }
@@ -108,7 +122,8 @@ fn read_peer(v: &Value) -> Option<KeyTodoPeer> {
     })
 }
 
-/// The file in the folder of node.json; without one nobody is waiting, and the node is no guest.
+/// The file in the folder of node.json; without one nobody is waiting, and what the node is has to
+/// be settled (`note_role`).
 pub fn load_key_todo(dir: &Path) -> io::Result<KeyTodo> {
     match std::fs::read(dir.join(KEY_TODO_FILE)) {
         Ok(b) => decode_key_todo(&b),
@@ -120,6 +135,16 @@ pub fn load_key_todo(dir: &Path) -> io::Result<KeyTodo> {
 /// Writes the file, readable only for the user.
 pub fn save_key_todo(dir: &Path, t: &KeyTodo) -> io::Result<()> {
     write_private(&dir.join(KEY_TODO_FILE), &encode_key_todo(t)?)
+}
+
+/// Others came into the network through this node, or it has an own device: from now on it never
+/// becomes a guest. A guest stays one.
+pub fn note_founder(dir: &Path, t: &mut KeyTodo) -> io::Result<()> {
+    if t.guest || t.founder {
+        return Ok(());
+    }
+    t.founder = true;
+    save_key_todo(dir, t)
 }
 
 /// Enters a peer or changes its entry; the oldest `Done` ones go first when there are too many.

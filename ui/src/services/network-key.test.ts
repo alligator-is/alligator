@@ -1,15 +1,21 @@
 import { test } from "node:test"
 import assert from "node:assert/strict"
-import { deviceRows, excluded, isPeerId, keyLines, type KeyStatus, renewArg } from "./network-key.ts"
+import { deviceRows, excluded, isPeerId, keyLines, type KeyStatus, renewArg, renewed } from "./network-key.ts"
 import { peerArg } from "./invitations.ts"
 
 const A = `b${"a".repeat(55)}`
 const status = (o: Partial<KeyStatus> = {}): KeyStatus => ({ role: "leads", since: 0, next: null, old: null, out: [], waiting: [], renews: null, ...o })
 
-test("network key: what applies, in at most three lines", () => {
+test("network key: what applies, in at most four lines", () => {
 	assert.deepEqual(keyLines(status()), [{ text: "netkey.first" }])
 	assert.deepEqual(keyLines(status({ next: 7 })), [{ text: "netkey.first" }, { text: "netkey.next", time: 7 }])
 	assert.deepEqual(keyLines(status({ since: 5, next: 7, old: 9 })), [{ text: "netkey.since", time: 5 }, { text: "netkey.next", time: 7 }, { text: "netkey.old", time: 9 }])
+	assert.deepEqual(keyLines(status({ future: 8 })), [{ text: "netkey.first" }, { text: "netkey.future", time: 8 }])
+})
+
+test("network key: the answer names the other devices of somebody excluded, an older node none", () => {
+	assert.deepEqual(renewed({ from: null }), { from: null, also: [] })
+	assert.deepEqual(renewed({ from: 5, also: [peerArg(A)] }), { from: 5, also: [A] })
 })
 
 test("network key: excluded ones without a peer ID are only counted", () => {

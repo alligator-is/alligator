@@ -260,6 +260,38 @@ async fn wrong_node_and_address_in_use() {
     assert_eq!(e, Value::Int(1));
 }
 
+/// A file that is not a socket stays (11.1, PLANUNG RA13); the leftover of an ended node goes. From
+/// the first moment the socket is only for this user.
+#[cfg(unix)]
+#[tokio::test]
+async fn files_stay_and_leftovers_go() {
+    use std::os::unix::fs::PermissionsExt;
+    let n = start("local-files").await;
+    let cfg = load_node_config(&n.dir.join("node.json")).unwrap();
+    let setup = Arc::new(node_from_config(&cfg, now_ms()).unwrap());
+    let admin = create_admin(setup.identity.peer_id.clone(), Profile::Classic, 0, None);
+    let serve = |p: &std::path::Path| {
+        serve_local(
+            &p.to_string_lossy(),
+            n.svc.clone(),
+            node_config(&setup, &admin),
+        )
+    };
+
+    let file = n.dir.join("notes.txt");
+    std::fs::write(&file, "mine").unwrap();
+    let e = serve(&file).unwrap_err();
+    assert!(e.to_string().contains("not a socket"), "{e}");
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), "mine");
+
+    let old = n.dir.join("old.sock");
+    drop(std::os::unix::net::UnixListener::bind(&old).unwrap());
+    let task = serve(&old).unwrap();
+    let mode = std::fs::metadata(&old).unwrap().permissions().mode();
+    assert_eq!(mode & 0o777, 0o600);
+    task.abort();
+}
+
 #[test]
 fn default_address() {
     let p = local_path(&id(&S2), std::path::Path::new("x"));

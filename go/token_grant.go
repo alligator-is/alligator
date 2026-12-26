@@ -2,8 +2,8 @@ package alligator
 
 // A right that outlives the connection its token came over (SPEC 2.3, PLANUNG DH14): until when
 // the tokens of a peer give it, and whether they still do; and what a token says at this moment,
-// without the cache for decisions (2.6). Same behaviour as tokenGrant, bundleAllows and
-// holdsValidToken in js/src/authorizer.ts and rust/src/token_grant.rs.
+// without the cache for decisions (2.6, 11.5). Same behaviour as tokenGrant, bundleAllows,
+// holdsValidToken and tokenHere in js/src/authorizer.ts and rust/src/token_grant.rs.
 
 import (
 	"bytes"
@@ -11,8 +11,6 @@ import (
 	"fmt"
 	"slices"
 	"time"
-
-	"github.com/eclipse-biscuit/biscuit-go/v2/parser"
 )
 
 // TokenGrant is a right of a peer: Until is when its tokens end, at most the time asked for;
@@ -39,7 +37,7 @@ func NewTokenGrant(az *Authorizer, peer []byte, method string, now time.Time, ah
 	defer az.mu.Unlock()
 	start, last := now.Unix(), now.Unix()+int64(ahead/time.Second)
 	at := func(t *storedToken, s int64) string {
-		return az.evaluate(t, CallFacts{Peer: peer, Method: method, Now: time.Unix(s, 0)}, az.isFull(peer))
+		return az.ask(t, CallFacts{Peer: peer, Method: method, Now: time.Unix(s, 0)})
 	}
 	var tokens []*storedToken
 	until := start
@@ -72,16 +70,15 @@ func NewTokenGrant(az *Authorizer, peer []byte, method string, now time.Time, ah
 	return TokenGrant{time.Unix(until, 0), holds}, len(tokens) > 0
 }
 
-// evaluate is what one token says about a call: allow, deny, limit or busy. full as with run. The
-// caller holds az.mu.
+// evaluate is what one token says about a call, inside counted: allow, deny, limit or busy. full as with
+// run. The caller holds az.mu.
 func (az *Authorizer) evaluate(t *storedToken, c CallFacts, full bool) string {
-	text, ok := CallFactsText(az, c)
 	takeover := IsTakeoverMethod(c.Method)
 	i := slices.IndexFunc(az.roots, func(r *azRoot) bool { return bytes.Equal(r.id, t.root.id) })
-	if !ok || i < 0 || (takeover && !az.adminRemote) {
+	if i < 0 || (takeover && !az.adminRemote) {
 		return "deny"
 	}
-	facts, err := parser.FromStringBlock(text)
+	facts, err := az.callBlock(c)
 	if err != nil {
 		return "deny"
 	}
@@ -90,20 +87,22 @@ func (az *Authorizer) evaluate(t *storedToken, c CallFacts, full bool) string {
 		local = az.strict
 	}
 	if root := az.roots[i]; root.scope != nil {
-		// PLANUNG ZB1: a restricted root grants direct rights only within its prefixes and group
-		// rights only outside admin.*; never the takeover methods.
-		switch direct, groups := ScopeRules(*root.scope, c.Method); {
-		case direct && groups:
-			local = root.scoped[2]
-		case groups:
-			local = root.scoped[1]
-		case direct:
-			local = root.scoped[0]
-		default:
+		// PLANUNG ZB1, TK1: a restricted root grants direct rights only within its prefixes and group
+		// rights only outside admin.* and as access.datalog says; never the takeover methods.
+		direct, groups := ScopeRules(*root.scope, c.Method, az.rights)
+		if !direct && len(groups) == 0 {
+			return "deny"
+		}
+		if local, err = az.scopedPolicies(direct, groups); err != nil {
 			return "deny"
 		}
 	}
-	return az.run(c.Peer, t, facts, local, 0, full)
+	return az.run(t, facts, local, 0, full)
+}
+
+// ask is evaluate for a question of its own: it asks the limit before and counts what it cost.
+func (az *Authorizer) ask(t *storedToken, c CallFacts) string {
+	return counted(az, c.Peer, func() string { return az.evaluate(t, c, az.isFull(c.Peer)) })
 }
 
 // unscopedRoots are the IDs of the trusted roots without a scope.
@@ -128,26 +127,48 @@ func bundleAllows(az *Authorizer, peer []byte, t TokenBundle, method string, now
 	if r != "ok" || !hasID(roots, st.root.id) {
 		return false
 	}
-	return az.evaluate(st, CallFacts{Peer: peer, Method: method, Now: now}, az.isFull(peer)) == "allow"
+	return az.ask(st, CallFacts{Peer: peer, Method: method, Now: now}) == "allow"
 }
 
 // holdsValidToken: has the peer presented a token that is valid at this moment, whatever it is for
 // (2.6)? Without the caches: a decision may be a minute old. A token only for certain methods counts
-// if one of calls is among them; their Peer and Now do not count.
+// if one of calls is among them; their Peer and Now do not count. These may be many: together the tokens
+// may take as long as calls that follow each other, each its part of it, so that a slow one does not hide a
+// good one behind it (9.2, PLANUNG NS13).
 func holdsValidToken(az *Authorizer, peer []byte, now time.Time, calls []CallFacts) bool {
-	facts, err := parser.FromStringBlock(fmt.Sprintf("peer(hex:%x);\nnode(hex:%x);\ntime(%s);", peer, az.node, now.UTC().Truncate(time.Second).Format(time.RFC3339)))
+	facts, err := parseFacts(fmt.Sprintf("peer(hex:%x);\nnode(hex:%x);\ntime(%s);", peer, az.node, now.UTC().Truncate(time.Second).Format(time.RFC3339)))
 	if err != nil {
 		return false
 	}
 	az.mu.Lock()
 	defer az.mu.Unlock()
-	full := az.isFull(peer)
-	return slices.ContainsFunc(az.peers[hex.EncodeToString(peer)], func(t *storedToken) bool {
-		return az.run(peer, t, facts, groupPolicy, 0, full) == "allow" || slices.ContainsFunc(calls, func(c CallFacts) bool {
+	full, list := az.isFull(peer), az.peers[hex.EncodeToString(peer)]
+	return slices.ContainsFunc(list, func(t *storedToken) bool {
+		// at least two: a single one may have ended because the computer was busy
+		own := busyChecks{n: BusyChecks - max(2, BusyChecks/len(list)), took: BusyWindow/BusyShare - BusyWindow/BusyShare/time.Duration(len(list))}
+		holds := func(f func() string) bool { return !isSpent(own) && countedToo(az, peer, &own, f) == "allow" }
+		return holds(func() string { return az.run(t, facts, groupPolicy, 0, full) }) || slices.ContainsFunc(calls, func(c CallFacts) bool {
 			c.Peer, c.Now = peer, now
-			return az.evaluate(t, c, full) == "allow"
+			return holds(func() string { return az.evaluate(t, c, full) })
 		})
 	})
+}
+
+// tokenHere is a token the peer has presented, by its ref, if it holds on this node at now (EL24): its
+// root and the groups it gives here. Without the caches: a decision may be a minute old.
+func tokenHere(az *Authorizer, peer, ref []byte, now time.Time) (root []byte, groups []string, ok bool) {
+	facts, err := parseFacts(fmt.Sprintf("peer(hex:%x);\nnode(hex:%x);\ntime(%s);", peer, az.node, now.UTC().Truncate(time.Second).Format(time.RFC3339)))
+	if err != nil {
+		return nil, nil, false
+	}
+	az.mu.Lock()
+	defer az.mu.Unlock()
+	r, list := hex.EncodeToString(ref), az.peers[hex.EncodeToString(peer)]
+	i := slices.IndexFunc(list, func(t *storedToken) bool { return t.ref == r })
+	if i < 0 || counted(az, peer, func() string { return az.run(list[i], facts, groupPolicy, 0, az.isFull(peer)) }) != "allow" {
+		return nil, nil, false
+	}
+	return bytes.Clone(list[i].root.id), slices.Clone(scopedGroups(list[i])), true
 }
 
 func hasID(list [][]byte, id []byte) bool {

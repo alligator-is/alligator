@@ -14,12 +14,12 @@ import { createIdentity, type Identity, type PeerId } from "./identity.ts";
 import { INVITE_DEVICE, INVITE_GUEST, INVITE_MUTUAL, inviteCodeHash, parseInvite } from "./invite.ts";
 import { createInvite, loadInviteDevices, saveInviteDevices } from "./invites.ts";
 import { saveInviteRecord } from "./invite-records.ts";
-import { adminKeyMethods, createKeyRenew, deviceLost, KEY_RENEW_EVERY_MS, KEY_RENEW_LOST_MS, KEY_RENEW_SPREAD_MS, type KeyRenew, keyDuty, keyStatus, requestRenewal } from "./key-renew.ts";
+import { adminKeyMethods, createKeyRenew, deviceLost, KEY_RENEW_EVERY_MS, KEY_RENEW_LOST_MS, KEY_RENEW_SPREAD_MS, type KeyRenew, type KeyRenewRequest, keyDuty, keyStatus, requestRenewal } from "./key-renew.ts";
 import { decodeKeyTodo, encodeKeyTodo, KEY_TODO_FILE, loadKeyTodo, putKeyTodo, saveKeyTodo } from "./key-todo.ts";
-import { followsInviter, keyRole, noteInviter, offeredRenewals, ownRootOf, trustsRenewal } from "./key-trust.ts";
+import { followsInviter, keyRole, noteRole, offeredRenewals, ownRootOf, trustsRenewal } from "./key-trust.ts";
 import { parseMultiaddr } from "./multiaddr.ts";
-import { loadHeldFrom, nodeFromConfig, saveHeldFrom } from "./node.ts";
-import { createKeyRing, isExcluded, makeRenewal, MAX_RENEWAL_KEYS, MAX_RENEWAL_MARKS, RENEWAL_FAST_MS, RENEWAL_GRACE_MS, RENEWAL_MARK_KEEP_MS, RENEWAL_SPREAD_MS, ringAt, ringKey, ringKeys, takeRenewal } from "./renewals.ts";
+import { loadHeldFrom, nodeFromConfig, saveHeld, saveHeldFrom, saveHeldRoot } from "./node.ts";
+import { appKeyId, createKeyRing, isExcluded, type KeyRing, makeRenewal, MAX_RENEWAL_KEYS, MAX_RENEWAL_MARKS, RENEWAL_FAST_MS, RENEWAL_GRACE_MS, RENEWAL_MARK_KEEP_MS, RENEWAL_SPREAD_MS, ringAt, ringKey, ringKeys, takeRenewal } from "./renewals.ts";
 import { createRoot, issueToken, type Root, rootIdText } from "./roots.ts";
 import { isCallError } from "./rpc.ts";
 import { runNode } from "./run.ts";
@@ -51,20 +51,21 @@ async function bench(t: TestContext, b: number, o: { extra?: object; devices?: n
 	return x;
 }
 const ringOf = (x: Bench) => x.k.trust.setup.keys.ring;
+const keysOf = (r: KeyRing) => [...r.keys.values()].map((k) => k.key);
 const outOf = (x: Bench, b: number) => isExcluded(ringOf(x), peer(b));
 const todoOf = (x: Bench) => loadKeyTodo(x.dir).peers.map((p) => p.state);
 const status = (x: Bench) => keyStatus(x.k) as { [key: string]: Value };
 /** Hands over what `from` knows, as `node.key.sync` does. */
 function tell(from: Bench, to: Bench): string[] {
 	const by = from.k.trust.setup.identity.peerId;
-	return offeredRenewals(from.k.trust).map((e) => takeRenewal(ringOf(to), e.entry, [...ringOf(from).keys.values()], to.now, (r, y) => trustsRenewal(to.k.trust, by, r, y, e.by)));
+	return offeredRenewals(from.k.trust).map((e) => takeRenewal(ringOf(to), e.entry, keysOf(ringOf(from)), to.now, (r, y) => trustsRenewal(to.k.trust, by, r, y, e.by)));
 }
 const refused = (message: RegExp) => (e: unknown) => isCallError(e) && message.test(e.message);
 
 test("renew on request: 7 days, fast 1 hour, exclude and admit again", async (t) => {
 	const x = await bench(t, 1);
 	assert.deepEqual(status(x), { role: "leads", since: 0, next: null, old: null, out: [], waiting: [], renews: null });
-	assert.deepEqual(requestRenewal(x.k, { out: [peer(9)] }), { from: T0 + RENEWAL_SPREAD_MS });
+	assert.deepEqual(requestRenewal(x.k, { out: [peer(9)] }), { from: T0 + RENEWAL_SPREAD_MS, also: [] });
 	assert.equal(x.told, 1);
 	assert.ok(outOf(x, 9), "excluded at once, not only with the switch");
 	assert.equal(ringAt(ringOf(x), T0).active, "one");
@@ -72,7 +73,7 @@ test("renew on request: 7 days, fast 1 hour, exclude and admit again", async (t)
 	x.now = T0 + RENEWAL_SPREAD_MS;
 	assert.notEqual(ringAt(ringOf(x), x.now).active, "one");
 	assert.equal(status(x)["old"], x.now + RENEWAL_GRACE_MS, "so long the old key still opens the handshake");
-	assert.deepEqual(requestRenewal(x.k, { fast: true, back: [peer(9)] }), { from: x.now + RENEWAL_FAST_MS });
+	assert.deepEqual(requestRenewal(x.k, { fast: true, back: [peer(9)] }), { from: x.now + RENEWAL_FAST_MS, also: [] });
 	assert.equal(outOf(x, 9), false);
 	assert.deepEqual([status(x)["out"], loadKeyTodo(x.dir).peers], [[], []]);
 	x.now += RENEWAL_FAST_MS + RENEWAL_GRACE_MS;
@@ -84,11 +85,11 @@ test("later: exclusions are collected, at most one new key in 7 days by itself",
 	const x = await bench(t, 1);
 	assert.notEqual(requestRenewal(x.k, { later: true, out: [peer(7)] }).from, null, "the first one at once");
 	x.now += DAY;
-	assert.deepEqual(requestRenewal(x.k, { later: true, out: [peer(8)] }), { from: null });
-	assert.deepEqual(requestRenewal(x.k, { later: true, out: [peer(9)] }), { from: null });
+	assert.deepEqual(requestRenewal(x.k, { later: true, out: [peer(8)] }), { from: null, also: [] });
+	assert.deepEqual(requestRenewal(x.k, { later: true, out: [peer(9)] }), { from: null, also: [] });
 	assert.deepEqual([outOf(x, 8), todoOf(x)], [false, ["done", "wait", "wait"]]);
 	assert.equal(status(x)["renews"], T0 + KEY_RENEW_EVERY_MS);
-	assert.deepEqual(requestRenewal(x.k, { later: true, back: [peer(9)] }), { from: null }, "whoever only waits is simply taken out");
+	assert.deepEqual(requestRenewal(x.k, { later: true, back: [peer(9)] }), { from: null, also: [] }, "whoever only waits is simply taken out");
 	assert.deepEqual(todoOf(x), ["done", "wait"]);
 	x.now = T0 + KEY_RENEW_EVERY_MS + KEY_RENEW_SPREAD_MS / 2 - 1;
 	keyDuty(x.k);
@@ -100,6 +101,10 @@ test("later: exclusions are collected, at most one new key in 7 days by itself",
 	x.now += 30 * DAY;
 	keyDuty(x.k);
 	assert.equal(x.told, told, "without a reason there is no new key");
+	// the key in use counts for the waiting time as well, although no renewal names it any more
+	ringOf(x).last = { id: appKeyId("in use"), seq: x.now - DAY, from: x.now - DAY };
+	assert.equal(requestRenewal(x.k, { later: true, out: [peer(4)] }).from, null);
+	delete ringOf(x).last;
 	// a request without `later` does not wait
 	requestRenewal(x.k, { later: true, out: [peer(6)] });
 	assert.notEqual(requestRenewal(x.k, { out: [peer(5)] }).from, null);
@@ -110,7 +115,7 @@ test("many renewals in a row: the key in use stays, and a thief cannot delay tha
 	const x = await bench(t, 1, { devices: [2] });
 	for (let i = 0; i < MAX_RENEWAL_KEYS - 1; i++, x.now += 60_000) requestRenewal(x.k, {});
 	for (const c of [{}, { fast: true }, { back: [peer(9)] }]) assert.throws(() => requestRenewal(x.k, c), (e: unknown) => isCallError(e, CODE.tooMany));
-	assert.deepEqual([requestRenewal(x.k, { later: true, out: [peer(9)] }), todoOf(x)], [{ from: null }, ["wait"]]);
+	assert.deepEqual([requestRenewal(x.k, { later: true, out: [peer(9)] }), todoOf(x)], [{ from: null, also: [] }, ["wait"]]);
 	assert.equal(ringAt(ringOf(x), x.now).active, "one");
 	// whoever is to be excluded now does not wait: the thief itself may have used up the room
 	const z = await bench(t, 1);
@@ -152,7 +157,12 @@ test("whoever was excluded by somebody else or invited again does not wait any m
 	const { entry, key } = makeRenewal(ringOf(x), { root: deviceRoot(2) }, x.now, { out: [peer(8)] });
 	assert.equal(takeRenewal(ringOf(x), entry, [key], x.now, (r, e) => trustsRenewal(x.k.trust, undefined, r, e)), "ok");
 	const s = Math.floor(x.now / 1000);
-	saveInviteRecord(x.dir, { codeHash: inviteCodeHash(new Uint8Array(16)), groups: ["family"], uses: 0, expires: s + 60, validS: 60, flags: 0, anywhere: false, created: s, label: null, net: null, redeemed: [{ peer: peer(9), time: s + 1, until: s + 60, tokens: [] }] });
+	const record = (b: number, created: number) => ({ codeHash: inviteCodeHash(new Uint8Array(16).fill(b)), groups: ["family"], uses: 0, expires: s + 60, validS: 60, flags: 0, anywhere: false, created, label: null, net: null, redeemed: [{ peer: peer(9), time: s + 1, until: s + 60, tokens: [] }] });
+	// an invitation that was there before does not count: the peer may have known it all along
+	saveInviteRecord(x.dir, record(1, s));
+	keyDuty(x.k);
+	assert.deepEqual(loadKeyTodo(x.dir).peers, [{ peer: peer(8), since: x.now, state: "done" }, { peer: peer(9), since: x.now, state: "wait" }]);
+	saveInviteRecord(x.dir, record(2, s + 1));
 	keyDuty(x.k);
 	assert.deepEqual(loadKeyTodo(x.dir).peers, [{ peer: peer(8), since: x.now, state: "done" }]);
 	x.now += RENEWAL_MARK_KEEP_MS;
@@ -295,7 +305,7 @@ test("through whom a node came into the network decides who renews, also from de
 	const invite = async (from: number, to: number, o: object) => {
 		const at = parseMultiaddr(`/ip4/127.0.0.1/tcp/${nodes[from]!.addresses[0]!.split(":").at(-1)}`);
 		const { text } = createInvite(dirs[from]!, { groups: ["family"], confirm: false }, nodes[from]!.peerId, "one", [at], { groups: ["family"], ...o }, Math.floor(Date.now() / 1000));
-		await nodes[to]!.acceptInvite(text);
+		await nodes[to]!.acceptInvite(text, { device: (o as { device?: boolean }).device === true });
 		return parseInvite(text).flags;
 	};
 	const [founder, tablet, guest, phone] = [0, 1, 2, 3] as const;
@@ -303,21 +313,68 @@ test("through whom a node came into the network decides who renews, also from de
 	await invite(tablet, guest, {});
 	assert.equal(await invite(guest, phone, { device: true }), INVITE_MUTUAL | INVITE_DEVICE | INVITE_GUEST);
 	await invite(guest, founder, {});
-	const roles = dirs.map(async (dir) => {
-		const setup = await nodeFromConfig(await loadNodeConfig(join(dir, "node.json")));
-		return keyRole({ setup, ownRoot: ownRootOf(setup), named: new Set(), calls: () => [] }).role;
-	});
-	assert.deepEqual(await Promise.all(roles), ["leads", "leads", "follows", "follows"], "the founder stays it, although the guest has invited it, too");
+	const setupOf = async (dir: string) => nodeFromConfig(await loadNodeConfig(join(dir, "node.json")));
+	const roles = () =>
+		Promise.all(
+			dirs.map(async (dir) => {
+				const setup = await setupOf(dir);
+				return keyRole({ setup, ownRoot: ownRootOf(setup), named: new Set(), calls: () => [] }).role;
+			}),
+		);
+	const noted = () => dirs.map((dir) => (({ guest, founder }) => (guest ? "guest" : founder ? "founder" : ""))(loadKeyTodo(dir)));
+	assert.deepEqual(await roles(), ["leads", "leads", "follows", "follows"], "the founder stays it, although the guest has invited it, too");
+	assert.deepEqual(noted(), ["founder", "founder", "guest", "guest"]);
+	await Promise.all(nodes.map((n) => n.close()));
 
-	// a folder from before 0.156, without the notes about it
-	const setup = async () => nodeFromConfig(await loadNodeConfig(join(dirs[guest]!, "node.json")));
-	const ref = tokenRef((await setup()).held.find((b) => loadHeldFrom(join(dirs[guest]!, "held"), tokenRef(b.token)))!.token);
-	const { key, ...old } = loadHeldFrom(join(dirs[guest]!, "held"), ref)!;
-	assert.equal(key, true);
-	saveHeldFrom(join(dirs[guest]!, "held"), ref, old);
-	rmSync(join(dirs[guest]!, KEY_TODO_FILE));
-	noteInviter(await setup());
-	assert.deepEqual([loadKeyTodo(dirs[guest]!).guest, loadHeldFrom(join(dirs[guest]!, "held"), ref)], [true, { ...old, key: true }]);
+	// renewals.todo is gone: every node reads from its tokens what it was, nothing is guessed
+	const start = async () => {
+		for (const dir of dirs) noteRole(await setupOf(dir));
+	};
+	for (const dir of dirs) rmSync(join(dir, KEY_TODO_FILE));
+	await start();
+	assert.deepEqual([noted(), await roles()], [["founder", "founder", "guest", "guest"], ["leads", "leads", "follows", "follows"]]);
+
+	// folders from before 0.156, without any note: the guest came in through the first whose invitation it
+	// accepted, the founder had a device before it accepted one, and a device cannot know better
+	const froms = async (dir: string) => (await setupOf(dir)).held.map((b) => tokenRef(b.token)).filter((ref) => ((f) => f && !f.back)(loadHeldFrom(join(dir, "held"), ref)));
+	for (const dir of dirs) {
+		for (const ref of await froms(dir)) {
+			const { key: _key, guest: _guest, settled: _settled, ...old } = loadHeldFrom(join(dir, "held"), ref)!;
+			saveHeldFrom(join(dir, "held"), ref, { ...old, at: dir === dirs[guest] ? old.at - 10 : old.at });
+		}
+		rmSync(join(dir, KEY_TODO_FILE));
+	}
+	await start();
+	assert.deepEqual([noted(), await roles()], [["founder", "founder", "guest", "founder"], ["leads", "leads", "follows", "leads"]]);
+	const lines = async (dir: string) => (await froms(dir)).map((ref) => (({ key, guest, settled }) => [key ?? false, guest ?? false, settled ?? false])(loadHeldFrom(join(dir, "held"), ref)!));
+	assert.deepEqual(await Promise.all(dirs.map(lines)), [[[false, false, true]], [[false, false, true]], [[true, true, true]], [[false, false, true]]]);
+	// once settled it stays so: the same folders without renewals.todo a second time
+	for (const dir of dirs) rmSync(join(dir, KEY_TODO_FILE));
+	await start();
+	assert.deepEqual(noted(), ["founder", "founder", "guest", "founder"]);
+});
+
+test("a token that is only bound to a node is no invitation; one of an invitation the node did not follow makes it a founder", async (t) => {
+	const kept = async (b: number, invited: boolean) => {
+		const x = await bench(t, b);
+		const token = await issueToken(root, { holder: peer(b), rights: ["echo"], expires: new Date(T0 + 60 * DAY) });
+		const [held, ref] = [join(x.dir, "held"), tokenRef(token.token)];
+		saveHeld(held, token);
+		if (invited) {
+			saveHeldRoot(held, ref, root.rootId);
+			// as 0.157 left it when the node accepted an invitation
+			saveKeyTodo(x.dir, { guest: false, founder: false, peers: [] });
+		}
+		saveHeldFrom(held, ref, { peer: peer(9), at: 1 });
+		const setup = await nodeFromConfig(await loadNodeConfig(join(x.dir, "node.json")), () => T0);
+		noteRole(setup);
+		const { guest, founder } = loadKeyTodo(x.dir);
+		return [guest, founder, loadHeldFrom(held, ref)!.settled ?? false, followsInviter(setup, peer(5))];
+	};
+	// as `alligator allow` leaves it: the node still comes into a network through the first invitation
+	assert.deepEqual(await kept(1, false), [false, false, false, true]);
+	// others had come in through it, although no record says so any more
+	assert.deepEqual(await kept(2, true), [false, true, true, false]);
 });
 
 test("two invitations accepted at the same time: the node follows only one of them", async (t) => {
@@ -340,13 +397,14 @@ test("two invitations accepted at the same time: the node follows only one of th
 
 test("renewals.todo: strict, and never grows without end", async (t) => {
 	const x = await bench(t, 1);
-	const todo = { guest: true, peers: [{ peer: peer(7), since: T0, state: "wait" as const }, { peer: peer(8), since: T0, state: "done" as const }] };
+	const todo = { guest: true, founder: false, peers: [{ peer: peer(7), since: T0, state: "wait" as const }, { peer: peer(8), since: T0, state: "done" as const }] };
 	saveKeyTodo(x.dir, todo);
 	assert.deepEqual(loadKeyTodo(x.dir), todo);
 	assert.deepEqual(new Uint8Array(readFileSync(join(x.dir, KEY_TODO_FILE))), encodeKeyTodo(todo));
-	for (const bad of [[2, false, []], [1, 0, []], [1, false], [1, false, [[peer(7), T0, 3]]], [1, false, [[peer(7), -1, 0]]], [1, false, [[new Uint8Array(4), T0, 0]]], [1, false, [[peer(7), T0]]]] as Value[])
+	assert.deepEqual(decodeKeyTodo(encodeValue([1, true, [[peer(7), T0, 0]]])), { guest: true, founder: false, peers: [todo.peers[0]] }, "the form before 0.163");
+	for (const bad of [[3, false, false, []], [2, false, []], [1, false, false, []], [2, true, true, []], [2, 0, false, []], [2, false, 0, []], [1, false], [2, false, false, [[peer(7), T0, 3]]], [2, false, false, [[peer(7), -1, 0]]], [2, false, false, [[new Uint8Array(4), T0, 0]]], [2, false, false, [[peer(7), T0]]]] as Value[])
 		assert.throws(() => decodeKeyTodo(encodeValue(bad)), /renewals\.todo is broken/);
-	const long = { guest: false, peers: [{ peer: peer(1), since: 0, state: "wait" as const }] };
+	const long = { guest: false, founder: false, peers: [{ peer: peer(1), since: 0, state: "wait" as const }] };
 	for (let i = 0; i <= MAX_RENEWAL_MARKS; i++) putKeyTodo(long, { peer: createIdentity(new Uint8Array(32).map((_, j) => (j === 0 ? i & 255 : j === 1 ? i >> 8 : 77)), "classic").peerId, since: i, state: "done" });
 	assert.deepEqual([long.peers.length, long.peers[0]!.state], [MAX_RENEWAL_MARKS, "wait"], "who still waits stays");
 });
@@ -357,7 +415,7 @@ test("no room for one more key: who is to be excluded waits, and nothing is note
 	for (let i = 0; i < MAX_RENEWAL_KEYS - 2; i++, x.now += 60_000) requestRenewal(x.k, {});
 	assert.throws(() => requestRenewal(x.k, { later: true, out: [peer(7)], back: [peer(9)] }), (e: unknown) => isCallError(e, CODE.tooMany));
 	assert.deepEqual([todoOf(x), outOf(x, 9)], [["done"], true]);
-	assert.deepEqual(requestRenewal(x.k, { later: true, out: [peer(8)] }), { from: null });
+	assert.deepEqual(requestRenewal(x.k, { later: true, out: [peer(8)] }), { from: null, also: [] });
 	assert.deepEqual([todoOf(x), outOf(x, 8)], [["done", "wait"], false]);
 	// what cannot be saved is not done later either: the caller has heard that it failed
 	rmSync(join(x.dir, KEY_TODO_FILE));
@@ -368,6 +426,85 @@ test("no room for one more key: who is to be excluded waits, and nothing is note
 	x.now += KEY_RENEW_EVERY_MS + KEY_RENEW_SPREAD_MS;
 	keyDuty(x.k);
 	assert.deepEqual([todoOf(x), outOf(x, 8)], [["done", "done"], true]);
+});
+
+test("later, and the renewal that follows fails: nobody waits, the caller has heard that it failed", async (t) => {
+	const x = await bench(t, 1);
+	requestRenewal(x.k, { out: [peer(8)] });
+	x.now += RENEWAL_SPREAD_MS;
+	mkdirSync(join(x.dir, "invites"), { recursive: true });
+	writeFileSync(join(x.dir, "invites", "devices"), "broken");
+	assert.throws(() => requestRenewal(x.k, { later: true, out: [peer(9)], back: [peer(8)] }), refused(/cannot be read/));
+	assert.deepEqual([x.told, todoOf(x), status(x)["waiting"]], [1, ["done"], []]);
+	rmSync(join(x.dir, "invites", "devices"));
+	requestRenewal(x.k, { fast: true });
+	assert.deepEqual([outOf(x, 8), outOf(x, 9)], [true, false]);
+	// whoever was waiting before still does, although the request that failed would have taken them out
+	requestRenewal(x.k, { later: true, out: [peer(7)] });
+	writeFileSync(join(x.dir, "invites", "devices"), "broken");
+	assert.throws(() => requestRenewal(x.k, { later: true, back: [peer(7), peer(8)] }), refused(/cannot be read/));
+	assert.deepEqual([todoOf(x), (status(x)["waiting"] as Array<{ peer: PeerId }>).map((w) => w.peer)], [["done", "wait"], [peer(7)]]);
+});
+
+test("the node ended before renewals.key was written, or the file is gone: who was excluded is excluded once more", async (t) => {
+	const x = await bench(t, 1);
+	requestRenewal(x.k, { out: Array.from({ length: MAX_RENEWAL_MARKS }, () => peer(7)) }); // the same one counts once
+	requestRenewal(x.k, { out: [peer(8)] });
+	requestRenewal(x.k, { back: [peer(8)] });
+	assert.deepEqual([(status(x)["out"] as Value[]).length, todoOf(x)], [1, ["done"]]);
+	// the same folder without the ring
+	const y: Bench = { ...x, told: 0 };
+	const setup = await nodeFromConfig(await loadNodeConfig(join(x.dir, "node.json")), () => y.now);
+	y.k = createKeyRenew({ trust: { ...x.k.trust, setup }, changed: () => y.told++, part: 0.5 });
+	assert.equal(outOf(y, 7), false);
+	keyDuty(y.k);
+	assert.deepEqual([y.told, outOf(y, 7), outOf(y, 8), todoOf(y)], [1, true, false, ["done"]]);
+	keyDuty(y.k);
+	assert.equal(y.told, 1, "once");
+	// what the ring has dropped after its time does not come back
+	y.now += RENEWAL_MARK_KEEP_MS - 3_600_000;
+	keyDuty(y.k);
+	assert.deepEqual(todoOf(y), ["done"]);
+	y.now += DAY;
+	keyDuty(y.k);
+	assert.deepEqual(todoOf(y), []);
+});
+
+test("a renewal from the future: the status says until when nothing else is possible, and nothing is renewed by itself", async (t) => {
+	const x = await bench(t, 1);
+	x.now += 3 * DAY;
+	requestRenewal(x.k, {});
+	assert.equal("future" in status(x), false);
+	// the clock is set right again
+	x.now -= 3 * DAY;
+	assert.equal(status(x)["future"], x.now + 3 * DAY);
+	assert.throws(() => requestRenewal(x.k, { out: [peer(9)] }), refused(/from the future/));
+	assert.deepEqual([x.told, todoOf(x)], [1, []]);
+	putKeyTodo(x.k.trust.setup.keyTodo, { peer: peer(9), since: x.now - 60 * DAY, state: "wait" });
+	keyDuty(x.k);
+	assert.deepEqual([x.told, outOf(x, 9)], [1, false]);
+	x.now += 3 * DAY;
+	requestRenewal(x.k, { out: [peer(9)] });
+	assert.deepEqual([x.told, outOf(x, 9), "future" in status(x)], [2, true, false]);
+});
+
+test("the answer names the other devices of somebody excluded, as far as this node knows them", async (t) => {
+	const x = await bench(t, 1, { devices: [2] });
+	const n = x.k.trust.setup;
+	const contact = async (inviter: number, devices: number[], lost: number[] = []) => {
+		const b = await issueToken(deviceRoot(inviter), { holder: peer(1), rights: ["echo"], expires: new Date(T0 + 90 * DAY) });
+		n.held.push(b);
+		mkdirSync(join(x.dir, "held"), { recursive: true });
+		saveHeldFrom(join(x.dir, "held"), tokenRef(b.token), { peer: peer(inviter), at: 1, devices: devices.map(peer), lost: lost.map(peer) });
+	};
+	await contact(3, [4, 5, 6, 2, 1], [6]); // the own ones are never named
+	await contact(7, [8]);
+	const also = (c: KeyRenewRequest) => requestRenewal(x.k, c).also.map((p) => [1, 2, 3, 4, 5, 6, 7, 8].find((b) => toHex(peer(b)) === toHex(p)));
+	assert.deepEqual(also({ out: [peer(9)] }), []);
+	assert.deepEqual(also({ out: [peer(3)], later: true }), [4, 5]);
+	assert.deepEqual(also({ out: [peer(3), peer(4)] }), [5]);
+	assert.deepEqual(also({ out: [peer(5), peer(8)] }), [7], "who is excluded already is not named");
+	assert.deepEqual(also({ back: [peer(5)] }), []);
 });
 
 test("a list of devices that cannot be read: no new key, no signing with every look, made up for later", async (t) => {
@@ -443,7 +580,7 @@ test("whoever is named is readmitted, also if only others have heard of the excl
 	assert.equal(takeRenewal(ringOf(y), entry, [key], T0, () => true), "ok");
 	x.now += DAY;
 	requestRenewal(x.k, { back: [peer(9)] });
-	for (const e of ringOf(x).renewals) assert.equal(takeRenewal(ringOf(y), e.entry, [...ringOf(x).keys.values()], x.now, () => true), "ok");
+	for (const e of ringOf(x).renewals) assert.equal(takeRenewal(ringOf(y), e.entry, keysOf(ringOf(x)), x.now, () => true), "ok");
 	assert.equal(outOf(y, 9), false);
 });
 

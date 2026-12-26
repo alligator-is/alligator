@@ -25,7 +25,7 @@ import { FEATURE_PROBE } from "./hello.ts";
 import type { PeerId } from "./identity.ts";
 import { isMessageSocket } from "./message.ts";
 import { isRelayed } from "./relay.ts";
-import { sendFrame } from "./rpc-calls.ts";
+import { sendFrame } from "./outbox.ts";
 import { closeRpc, DEFAULT_DRAIN_GRACE_MS, drainRpc, GOAWAY, type RpcConn } from "./rpc.ts";
 import { mayInitiate } from "./secure.ts";
 

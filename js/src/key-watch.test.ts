@@ -2,10 +2,10 @@
 // older or broken one does no harm, excluded peers are cut off, and pkarr hears of the new key in
 // time. Same cases in go/key_watch_test.go and rust/tests/key_watch.rs.
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { type AddressInfo, createServer } from "node:net";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { test, type TestContext } from "node:test";
 import { createIdentity } from "./identity.ts";
 import { keysChanged, keyWatchTick, startKeyWatch, stopKeyWatch } from "./key-watch.ts";
@@ -13,7 +13,7 @@ import { netKey } from "./mdns.ts";
 import { parseMultiaddr } from "./multiaddr.ts";
 import { activeKey, type NodeKeys } from "./node-keys.ts";
 import { findPkarr, servePkarrRelay } from "./pkarr-relay.ts";
-import { createKeyRing, isExcluded, type KeyRing, loadKeyRing, makeRenewal, mergeKeyRing, type RenewalChange, RENEWALS_FILE, resignRenewal, ringAt, saveKeyRing, takeRenewal } from "./renewals.ts";
+import { createKeyRing, decodeKeyRing, encodeKeyRing, fromFuture, isExcluded, type KeyRing, keyTimes, loadKeyRing, makeRenewal, mergeKeyRing, RENEWAL_FAST_MS, type RenewalChange, RENEWALS_FILE, resignRenewal, ringAt, saveKeyRing, takeRenewal } from "./renewals.ts";
 import { createRoot, rootIdText } from "./roots.ts";
 import { nodeConnect, nodeConns, nodeDial, runNode, type RunningNode } from "./run.ts";
 import { acceptHello } from "./transport.ts";
@@ -105,10 +105,17 @@ test("a newer renewals.key is taken over, an older one completed, a broken one i
 	for (const bad of [whole.subarray(0, 40), Buffer.alloc(0)]) {
 		writeFileSync(file, bad);
 		assert.deepEqual(look(), []);
+		// somebody may just be copying it: only if it is still the same at the next look
+		assert.deepEqual(new Uint8Array(readFileSync(file)), new Uint8Array(bad));
+		assert.deepEqual(look(), []);
+		assert.deepEqual(new Uint8Array(readFileSync(file)), new Uint8Array(whole));
 	}
+	// without the file the node would know nothing of all this at the next start
 	rmSync(file);
 	assert.deepEqual(look(), []);
+	assert.deepEqual(new Uint8Array(readFileSync(file)), new Uint8Array(whole));
 	assert.equal(ringAt(keys.ring, now).accept.length, 4);
+	assert.deepEqual(readdirSync(dirname(file)), [RENEWALS_FILE], "nothing is left over");
 	// only signed once more: no other key, but the file is newer
 	const again = { ...keys.ring, renewals: [...keys.ring.renewals] };
 	assert.equal(takeRenewal(again, resignRenewal(again, { root }, now + 5), [], now + 5, () => true), "ok");
@@ -220,6 +227,33 @@ test("a file that excludes whoever signed what the ring says has the last word, 
 	const kept = structuredClone(from);
 	assert.equal(mergeKeyRing(kept, evil(), now, [root.rootId]), false);
 	assert.deepEqual(ringAt(kept, now).accept, ["good", "one"]);
+});
+
+test("the last key of a ring goes with it when a file brings one that applies, and what is written can be read again", () => {
+	const now = Date.now();
+	const signer = { identity: createIdentity(new Uint8Array(32).fill(8), "classic") };
+	const ring = createKeyRing("one");
+	const before = now - 100 * 86_400_000;
+	assert.equal(takeRenewal(ring, makeRenewal(ring, signer, before, {}, "in use").entry, ["in use"], before, () => true), "ok");
+	const far = renewed(createKeyRing("one"), "far away", now, { out: [peer(8)] });
+	assert.equal(mergeKeyRing(ring, far, now), true);
+	assert.deepEqual([ringAt(ring, now).active, ring.last !== undefined], ["in use", true]);
+	// somebody who has taken over this key as the appKey of the settings keeps the renewals, and a new key has to be newer
+	assert.equal(ringAt(decodeKeyRing(encodeKeyRing(ring), "in use"), now).next?.key, "far away");
+	assert.equal(fromFuture({ ...ring, last: { ...ring.last!, seq: now + 86_400_000 } }, now), now + 86_400_000);
+	const soon = renewed(structuredClone(far), "applies", now + 1, { fast: true });
+	const then = now + 2 * RENEWAL_FAST_MS;
+	assert.equal(mergeKeyRing(ring, soon, then), true);
+	assert.deepEqual([ringAt(ring, then).active, ring.last], ["applies", undefined]);
+	assert.deepEqual(ringAt(decodeKeyRing(encodeKeyRing(ring), "one"), then), ringAt(ring, then));
+});
+
+test("a renewal that names the key in use brings no next one", () => {
+	const now = Date.now();
+	const ring = createKeyRing("two");
+	const x = makeRenewal(createKeyRing("one"), { root }, now, {}, "two");
+	assert.equal(takeRenewal(ring, x.entry, ["two"], now, () => true), "ok");
+	assert.deepEqual([ringAt(ring, now).active, ringAt(ring, now).next, keyTimes(ring, now).next], ["two", undefined, null]);
 });
 
 test("whom somebody has excluded whom the file excludes stays out, but nobody who has signed what the file says", () => {

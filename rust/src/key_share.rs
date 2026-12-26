@@ -14,6 +14,7 @@ use std::time::Duration;
 use crate::audit::{audit, now_ms};
 use crate::cbor::Value;
 use crate::clock::monotonic_now;
+use crate::config_check::MAX_APP_KEY;
 use crate::hello::{FEATURE_KEY_SYNC, FEATURE_RENEWED};
 use crate::identity::PeerId;
 use crate::key_trust::{KeyTrust, may_have_keys, offered_renewals, take_trusted};
@@ -165,7 +166,7 @@ fn read_item(v: &Value) -> Option<(RenewalEntry, Vec<String>, Vec<[u8; 16]>)> {
         return None;
     }
     let text = |k: &Value| match k {
-        Value::Text(k) => Some(k.clone()),
+        Value::Text(k) if (1..=MAX_APP_KEY).contains(&k.len()) => Some(k.clone()),
         _ => None,
     };
     let keys = keys.iter().map(text).collect::<Option<_>>()?;
@@ -424,10 +425,16 @@ pub fn start_sync(s: &Arc<KeyShare>, c: &RpcConn) {
     }
 }
 
-/// A new connection this node has dialed: it asks if one of the two sides has renewals. In a network
-/// that has never renewed its key, nothing is sent.
+/// A new connection: whoever dialed it asks if one of the two sides has renewals. The other one asks
+/// only if the first renewal has come since its HELLO: the one who dialed does not know of it. In a
+/// network that has never renewed its key, nothing is sent.
 pub fn meet_keys(s: &Arc<KeyShare>, c: &RpcConn) {
-    if says(c, FEATURE_RENEWED) || has_renewals(&s.trust.setup) {
+    let own = has_renewals(&s.trust.setup);
+    let asks = match c.initiator {
+        true => own || says(c, FEATURE_RENEWED),
+        false => own && c.named & FEATURE_RENEWED == 0,
+    };
+    if asks {
         start_sync(s, c);
     }
 }

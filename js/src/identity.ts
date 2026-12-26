@@ -7,7 +7,7 @@ import { blake2s } from "@noble/hashes/blake2.js";
 import { hmac } from "@noble/hashes/hmac.js";
 import { sha512 } from "@noble/hashes/sha2.js";
 import { ml_kem768 } from "@noble/post-quantum/ml-kem.js";
-import { base32Decode, base32Encode, concatBytes, equalBytes, startsWith } from "./bytes.ts";
+import { base32Decode, base32Encode, concatBytes, equalBytes, lowerText, startsWith } from "./bytes.ts";
 import { alligatorError } from "./errors.ts";
 
 /** Profile of a network (SPEC 1.1). `pq` is the default. */
@@ -154,7 +154,7 @@ export function parsePeerId(b: Uint8Array): PeerId {
 
 /** Reads the text form: multibase `b` + base32; case-insensitive, canonical only. */
 export function parsePeerIdText(s: string): PeerId {
-	const l = s.toLowerCase();
+	const l = lowerText(s);
 	const b = l.length >= 2 && l[0] === "b" ? base32Decode(l.slice(1)) : undefined;
 	if (!b) throw alligatorError("peer-id-text", "text form of the peer ID invalid");
 	return parsePeerId(b);

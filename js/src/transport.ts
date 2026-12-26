@@ -6,13 +6,14 @@
  */
 import { randomInt } from "node:crypto";
 import { connect as netConnect, type Socket } from "node:net";
+import { isPipePath } from "./multiaddr.ts";
 import { alligatorError, isAlligatorError } from "./errors.ts";
 import { appliedLevel, checkHelloI, decodeHello, encodeHello, SUPPORTED_METADATA_LEVEL, withMetadataLevel, type Hello } from "./hello.ts";
 import { createIdentity, peerIdProfile, type PeerId } from "./identity.ts";
 import { kemRandom, pqHelloR, rekey, type PqResponse } from "./pq.ts";
 import { connectProxy } from "./proxy.ts";
 import { readFirstMessage, writeHandshake, type HandshakeConfig, type NetworkKeys } from "./noise.ts";
-import { connectHelloOnceVia, connectHelloVia, connectOpener, createFrameReader, encodeFrame, HANDSHAKE_TIMEOUT_MS, initiate, MAX_FAILURE_DELAY_MS, readFrame, withTimeout, type FrameReader, type Opener, type SecureConn } from "./secure.ts";
+import { connectHelloOnceVia, connectHelloVia, connectOpener, createFrameReader, encodeFrame, HANDSHAKE_TIMEOUT_MS, initiate, MAX_FAILURE_DELAY_MS, readFrame, stopReader, withTimeout, type FrameReader, type Opener, type SecureConn } from "./secure.ts";
 
 export * from "./secure.ts";
 
@@ -52,13 +53,15 @@ export async function connect(address: Address | Opener, cfg: HandshakeConfig, h
 		const reader = createFrameReader(socket);
 		socket.resume(); // connectProxy hands it over paused
 		try {
-			return await withTimeout(initiate(socket, reader, Promise.resolve(), cfg, hello), Math.max(1, timeoutMs - (Date.now() - start)), socket, signal);
+			return await withTimeout(initiate(socket, reader, Promise.resolve(), cfg, hello), Math.max(1, timeoutMs - (Date.now() - start)), signal);
 		} catch (e) {
 			socket.destroy();
 			throw e;
 		}
 	}
 	if ("open" in address) return connectOpener(address, cfg, hello, timeoutMs, signal);
+	// on Windows any other path could lead to another machine (11.1)
+	if ("path" in address && process.platform === "win32" && !isPipePath(address.path)) throw alligatorError("address", "only a named pipe of this machine");
 	const socket = "path" in address ? netConnect({ path: address.path }) : netConnect({ host: address.host, port: address.port, noDelay: true, keepAlive: true, keepAliveInitialDelay: KEEPALIVE_IDLE_MS, ...(address.family ? { family: address.family } : {}) });
 	const reader = createFrameReader(socket);
 	const opened = new Promise<void>((resolve, reject) => {
@@ -66,7 +69,7 @@ export async function connect(address: Address | Opener, cfg: HandshakeConfig, h
 		socket.once("error", reject);
 	});
 	try {
-		return await withTimeout(initiate(socket, reader, opened, cfg, hello), timeoutMs, socket, signal);
+		return await withTimeout(initiate(socket, reader, opened, cfg, hello), timeoutMs, signal);
 	} catch (e) {
 		socket.destroy();
 		throw e;
@@ -79,8 +82,9 @@ export async function accept(socket: Socket, opts: AcceptOptions, respond: Respo
 	socket.setKeepAlive(true, KEEPALIVE_IDLE_MS); // nothing for the local transport (pipe)
 	const reader = createFrameReader(socket);
 	try {
-		return await withTimeout(respondHandshake(socket, reader, opts.handshake, respond), opts.timeoutMs ?? HANDSHAKE_TIMEOUT_MS, socket);
+		return await withTimeout(respondHandshake(socket, reader, opts.handshake, respond), opts.timeoutMs ?? HANDSHAKE_TIMEOUT_MS);
 	} catch {
+		stopReader(reader);
 		const max = opts.failureDelayMs ?? MAX_FAILURE_DELAY_MS;
 		if (max > 0) await new Promise((r) => setTimeout(r, randomInt(max)));
 		socket.destroy();
@@ -165,6 +169,7 @@ export async function connectHelloOnce(address: Address | Opener, cfg: Handshake
 export async function acceptHello(socket: Socket, opts: AcceptOptions, local: Omit<Hello, "peerId">, check?: (h: Hello) => void, refsFor?: (peer: Uint8Array) => Uint8Array[]): Promise<SecureConn> {
 	let remote: Hello | undefined;
 	let level = 0;
+	let named = 0n;
 	let pq: PqResponse;
 	const cfg = opts.handshake;
 	const conn = await accept(socket, opts, (helloI, rs) => {
@@ -178,6 +183,7 @@ export async function acceptHello(socket: Socket, opts: AcceptOptions, local: Om
 		if (level > SUPPORTED_METADATA_LEVEL) throw alligatorError("hello", "metadata level not supported");
 		// the own token-refs for this peer (8.7, PLANUNG EL26): known only after HELLO_I
 		const r: Hello = { ...local, ...(refsFor ? { tokenRefs: refsFor(h.peerId!) } : {}), features: withMetadataLevel(local.features, level) };
+		named = r.features;
 		if (cfg.profile === "pq") pq = pqHelloR(cfg, createIdentity(cfg.seed, "pq"), h, r, kemRandom(cfg));
 		return encodeHello(r, false);
 	});
@@ -192,5 +198,6 @@ export async function acceptHello(socket: Socket, opts: AcceptOptions, local: Om
 	conn.remoteHello = remote;
 	conn.remotePeerId = remote?.peerId;
 	conn.level = level;
+	conn.named = named;
 	return conn;
 }

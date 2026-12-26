@@ -45,8 +45,8 @@ func TestInviteRenew(t *testing.T) {
 			}
 			oldRef := hex.EncodeToString(acc.Ref)
 			raw, err := os.ReadFile(filepath.Join(bDir, "held", oldRef+".from"))
-			// it came into the network through a (2.6)
-			if err != nil || !regexp.MustCompile(`^\S+ \d+\nkey\n$`).Match(raw) {
+			// it came into the network through a, as a guest (2.6)
+			if err != nil || !regexp.MustCompile(`^\S+ \d+\nkey\nguest\nsettled\n$`).Match(raw) {
 				t.Fatalf("%q %v", raw, err)
 			}
 			renew := func(c *RPCConn, args ...any) string {
@@ -93,7 +93,7 @@ func TestInviteRenew(t *testing.T) {
 					t.Fatal("new token missing", ext)
 				}
 			}
-			if raw, _ := os.ReadFile(filepath.Join(bDir, "held", newRef+".from")); !strings.HasSuffix(string(raw), "\nkey\n") {
+			if raw, _ := os.ReadFile(filepath.Join(bDir, "held", newRef+".from")); !strings.HasSuffix(string(raw), "\nkey\nguest\nsettled\n") {
 				t.Fatalf("it does not say any more through whom it came: %q", raw)
 			}
 			tok, _ := biscuit.Unmarshal(held[0].Token)

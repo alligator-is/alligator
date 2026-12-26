@@ -232,9 +232,22 @@ pub fn put_address_record(
     rec: &[u8],
     now_ms: u64,
 ) -> (PutResult, Option<AddressRecord>) {
+    put_address_record_of(b, rec, now_ms, None)
+}
+
+/// `put_address_record`; with `peer` only a record of this peer is right, any other is `Invalid`.
+pub(crate) fn put_address_record_of(
+    b: &mut AddressBook,
+    rec: &[u8],
+    now_ms: u64,
+    peer: Option<&PeerId>,
+) -> (PutResult, Option<AddressRecord>) {
     let Ok(r) = parse_address_record(rec) else {
         return (PutResult::Invalid, None);
     };
+    if peer.is_some_and(|p| *p != r.peer_id) {
+        return (PutResult::Invalid, None);
+    }
     if r.seq > now_ms + MAX_RECORD_FUTURE_MS {
         return (PutResult::Future, Some(r));
     }

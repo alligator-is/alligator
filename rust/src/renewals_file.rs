@@ -4,15 +4,16 @@
 use crate::cbor::{CborError, Value, decode_value, encode_value};
 use crate::issue::IssueError;
 use crate::renewals::{
-    KeyRing, KnownRenewal, LeftMark, LeftMarks, MAX_LEFT_MARKS, MAX_RENEWAL_MARKS, MAX_RENEWALS,
-    RENEWALS_FILE, app_key_id, create_key_ring, err, id16, renewal_entry_from_value,
-    renewal_entry_value, renewal_path_from_value, renewal_path_value, ring_key, ring_keys, uint,
-    verify_renewal,
+    HeldKey, KeyRing, KnownRenewal, LeftMark, LeftMarks, MAX_LEFT_MARKS, MAX_RENEWAL_MARKS,
+    MAX_RENEWALS, RENEWALS_FILE, RenewalKey, app_key_id, create_key_ring, err, id16,
+    renewal_entry_from_value, renewal_entry_value, renewal_path_from_value, renewal_path_value,
+    ring_key, ring_keys, uint, verify_renewal,
 };
+use crate::renewals_ring::held_keys;
 use std::path::Path;
 
-/// `[1, start: key-id, [* [renewal-entry, renewal-path]], [* appKey],
-/// [* [by, [* [who, at, own]]]]]` (appendix C).
+/// `[2, start: key-id, [* [renewal-entry, renewal-path]], [* [appKey, since]],
+/// [* [by, [* [who, at, own]]]], last: [key-id, seq, from] / null]` (appendix C).
 pub fn encode_key_ring(r: &KeyRing) -> Result<Vec<u8>, CborError> {
     let entry = |x: &KnownRenewal| {
         Value::Array(vec![
@@ -29,14 +30,22 @@ pub fn encode_key_ring(r: &KeyRing) -> Result<Vec<u8>, CborError> {
         let marks = l.marks.iter().map(mark).collect();
         Value::Array(vec![id(l.by), Value::Array(marks)])
     };
-    let keys = ring_keys(r);
-    let keys = keys.iter().filter_map(|k| ring_key(r, &k.id));
+    let int = |n: u64| Value::Int(n.into());
+    let key = |k: &RenewalKey| {
+        let since = r.keys.get(&k.id).map_or(0, |k| k.since);
+        let key = ring_key(r, &k.id)?.into();
+        Some(Value::Array(vec![Value::Text(key), int(since)]))
+    };
+    let keys = held_keys(r, ring_keys(r), r.last);
+    let last =
+        |k: &RenewalKey| Value::Array(vec![Value::Bytes(k.id.to_vec()), int(k.seq), int(k.from)]);
     encode_value(&Value::Array(vec![
-        Value::Int(1),
+        Value::Int(2),
         Value::Bytes(app_key_id(&r.start).to_vec()),
         Value::Array(entries.collect()),
-        Value::Array(keys.map(|k| Value::Text(k.into())).collect()),
+        Value::Array(keys.iter().filter_map(|k| key(&k.0)).collect()),
         Value::Array(r.left.iter().map(left).collect()),
+        r.last.as_ref().map_or(Value::Null, last),
     ]))
 }
 
@@ -79,11 +88,12 @@ fn read_key_ring(b: &[u8], start: &str) -> Option<KeyRing> {
         return None;
     };
     let [
-        Value::Int(1),
+        Value::Int(2),
         Value::Bytes(of),
         Value::Array(entries),
         Value::Array(keys),
         left,
+        last,
     ] = v.as_slice()
     else {
         return None;
@@ -105,19 +115,33 @@ fn read_key_ring(b: &[u8], start: &str) -> Option<KeyRing> {
         });
     }
     for k in keys {
-        let Value::Text(k) = k else { return None };
-        r.keys.insert(app_key_id(k), k.clone());
+        let Value::Array(k) = k else { return None };
+        let [Value::Text(key), since] = k.as_slice() else {
+            return None;
+        };
+        let (id, since) = (app_key_id(key), uint(since)?);
+        let key = key.clone();
+        r.keys.insert(id, HeldKey { key, since });
     }
     r.left = left_from_value(left)?;
+    if *last != Value::Null {
+        let Value::Array(k) = last else { return None };
+        let [id, seq, from] = k.as_slice() else {
+            return None;
+        };
+        let (id, seq, from) = (id16(id)?, uint(seq)?, uint(from)?);
+        r.keys.get(&id)?;
+        r.last = Some(RenewalKey { id, seq, from });
+    }
     if r.renewals.is_empty() {
         return Some(create_key_ring(start));
     }
     let id = app_key_id(start);
     let names = ring_keys(&r);
-    if *of != id && !names.iter().any(|k| k.id == id) {
+    if *of != id && !names.iter().chain(&r.last).any(|k| k.id == id) {
         return Some(create_key_ring(start));
     }
-    ring_key(&r, &names.first()?.id)?;
+    held_keys(&r, names, r.last).first()?;
     Some(r)
 }
 

@@ -63,6 +63,8 @@ export async function startApp(webData = WEB_DATA): Promise<void> {
 	app = spawn(APP, [], {
 		env: {
 			...process.env,
+			// no questions of the system (the script cannot answer them), and no kept connections
+			ALLIGATOR_APP_ACCEPTANCE: "1",
 			WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: `--remote-debugging-port=${PORT} --remote-allow-origins=http://127.0.0.1`,
 			WEBVIEW2_USER_DATA_FOLDER: webData,
 		},
@@ -371,7 +373,7 @@ export async function setLook(): Promise<void> {
 const SCHEME_KEY = "HKCU\\Software\\Classes\\alligator"
 
 /**
- * The app registers the scheme `alligator` for itself at every start (deep link, Windows): its registration
+ * The app registers the scheme `alligator` for itself when no other program has it (deep link, Windows): its registration
  * before a run, exported to a file in `dir`, or undefined when there was none.
  */
 export function saveScheme(dir: string): string | undefined {

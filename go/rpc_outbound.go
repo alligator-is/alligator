@@ -42,6 +42,14 @@ func notifyID(ctx context.Context, c *RPCConn, method uint64, args []any) error 
 	if err := waitLive(ctx, c, f); err != nil {
 		return err
 	}
+	// not more than the peer takes (6.5)
+	for wait := noRoom(c, c.lane); wait != nil; wait = noRoom(c, c.lane) {
+		select {
+		case <-wait:
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+	}
 	if GoingAway(c) {
 		return NewCallError(CodeGoingAway, "connection going away")
 	}
@@ -114,7 +122,12 @@ func openCallWith(ctx context.Context, c *RPCConn, method uint64, kind uint8, ar
 		}
 		go readCall(c, l)
 	}
+	first := c.SC.Initiator && ownLanes(c) && !c.greeted
+	c.greeted = true
 	c.mu.Unlock()
+	if first { // the other side takes streams only after a message on the first one (5.6)
+		send(c, c.lane, Frame{Type: FramePad})
+	}
 	send(c, l, Frame{Type: FrameCall, ID: id, Method: method, Args: args})
 	return e, nil
 }

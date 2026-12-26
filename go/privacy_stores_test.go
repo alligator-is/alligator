@@ -155,6 +155,37 @@ func filesNaming(t *testing.T, dir string, peer PeerID) []string {
 	return out
 }
 
+// Who invited, when another of its devices has renewed the token, and who gave a counter-token (11.4,
+// PLANUNG IW1, IW3).
+func TestPrivacyExportInviterAndBack(t *testing.T) {
+	x := storesFilled(t)
+	keep := func(right string, f heldFrom) []byte {
+		ref, err := keepInviteToken(x.n, storesRoot(16), nodeToken(t, seedOf(16), []byte(x.n.Identity.PeerID), fmt.Sprintf("right(%q);", right)), f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return ref
+	}
+	ref := keep("d", heldFrom{Peer: storesPeer(8), At: 1, Inviter: storesPeer(14)})
+	e, err := PrivacyExport(x.n, x.s, peerOf(14))
+	if err != nil {
+		t.Fatal(err)
+	}
+	empty := []any{}
+	wantEqual(t, "inviter", e["from"], []any{map[string]any{"ref": ref, "peer": peerOf(8), "time": uint64(1), "devices": empty, "lost": empty, "key": false, "inviter": peerOf(14)}})
+	ref = keep("e", heldFrom{Peer: storesPeer(12), At: 2, Back: "00112233445566ff"})
+	back, err := PrivacyExport(x.n, x.s, peerOf(12))
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantEqual(t, "back", back["from"], []any{map[string]any{"ref": ref, "peer": peerOf(12), "time": uint64(2), "devices": empty, "lost": empty, "key": false, "back": "00112233445566ff"}})
+	for _, v := range []map[string]any{e, back} {
+		if bad := CheckSchema(AdminDescribe["admin.privacy.export"]["result"], v); bad != nil {
+			t.Errorf("the answer does not fit its description: %+v", *bad)
+		}
+	}
+}
+
 func TestPrivacyExportNamesEveryStore(t *testing.T) {
 	x := storesFilled(t)
 	e, err := PrivacyExport(x.n, x.s, peerOf(5))
@@ -314,7 +345,9 @@ var knownStores = map[string]string{
 	"authorizer.peers":      "the presented ones of tokens, until the connection ends",
 	"authorizer.cache":      "decisions, at most 1 min",
 	"authorizer.groupCache": "decisions, at most 1 min",
-	"authorizer.busy":       "counter of checks that took too long, at most 1 min",
+	"authorizer.busy":       "counter of checks that took too long or cost much, at most 1 min",
+	"authorizer.rights":     "from access.datalog: groups and their methods, no peer",
+	"authorizer.scoped":     "parsed policies, by groups of a scope in node.json",
 	"config.Forward":        "own targets of node.json, by name: config",
 	"config.Peers":          "node.json: config",
 	"config_load.Scopes":    "roots of node.json: config",
@@ -330,6 +363,7 @@ var knownStores = map[string]string{
 	"dht_check.failed":      "dht-verify",
 	"dht_check.sources":     storeCount,
 	"dht_guard.counts":      storeCount,
+	"dht_guard.nets":        "networks of the requests of the last 2 min",
 	"dht_service.open":      "own requests, at most seconds",
 	"dht_service.pings":     "own requests, at most seconds",
 	"dht_service.later":     "own requests that wait for seconds, deleted with the contact",
@@ -363,6 +397,7 @@ var knownStores = map[string]string{
 	"pq.keys":                "keys",
 	"punch.calls":            "times of calls per peer, for a limit of 1 min",
 	"punch.pending":          "a running hole punching, at most 10 s",
+	"reach.peers":            "helpers of the running check, at most seconds",
 	"relay.reservations":     storeConn,
 	"renewals.Keys":          "the keys of the network",
 	"renewals_marks.keys":    "only while the ring is put in order",
@@ -371,6 +406,7 @@ var knownStores = map[string]string{
 	"rpc.own":                "the own tokens",
 	"rpc_service.describe":   "descriptions of the own methods",
 	"rpc_service.Describe":   "descriptions of methods",
+	"scope_policies.methods": "methods in authorizer.rights",
 	"run.names":              "from peers in node.json: config",
 	"run.renewAttempts":      "own tokens and the time of the last renewal",
 	"websocket.headers":      "one request",

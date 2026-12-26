@@ -44,6 +44,7 @@ func ticketVectors() ticketFile {
 		"valid: peer_id (from seed and profile), addrs (multiaddr text) and static_ek yield exactly text; ParseTicket(text) returns the same fields.",
 		"aliases: text MUST be accepted and yield the same ticket as is (upper and lower case, outer whitespace).",
 		"invalid MUST be rejected; name is only a hint.",
+		textComment,
 	}}
 	b32 := base32.StdEncoding.WithPadding(base32.NoPadding)
 	txt := func(raw []byte) string { return "alg1" + strings.ToLower(b32.EncodeToString(raw)) }
@@ -95,6 +96,7 @@ func ticketVectors() ticketFile {
 		{"mixed", "ALG1" + a[4:], a},
 		{"outer whitespace", "  " + a + "\r\n", a},
 	}
+	f.Aliases = append(f.Aliases, textAliases(a)...)
 
 	pid := []byte(c1.PeerID)
 	addrs := []any{}
@@ -131,7 +133,7 @@ func ticketVectors() ticketFile {
 		panic("ticket does not start with 0x82")
 	}
 	nonCanon := append([]byte{0x98, 0x02}, good[1:]...) // array length in 1 byte instead of in the head
-	for _, x := range []tkInvalid{
+	for _, x := range append([]tkInvalid{
 		{"empty", ""},
 		{"prefix only", "alg1"},
 		{"prefix of a token", "alt1" + txt(good)[4:]},
@@ -160,7 +162,7 @@ func ticketVectors() ticketFile {
 		{"static-ek of a different key", txt(enc([]any{[]byte(q1.PeerID), addrs, ekQ9}))},
 		{"static-ek too short", txt(enc([]any{[]byte(q1.PeerID), addrs, ekQ1[:1183]}))},
 		{"static-ek as text", txt(enc([]any{[]byte(q1.PeerID), addrs, "ek"}))},
-	} {
+	}, textInvalid(a)...) {
 		if _, err := alligator.ParseTicket(x.Text); err == nil {
 			panic("ticket accepted: " + x.Name)
 		}

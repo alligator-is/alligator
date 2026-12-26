@@ -174,6 +174,15 @@ test("$revocations: answer, unknown root, wrong arguments", async (t) => {
 	// Afterwards (or by hand) it has the server's entry.
 	await pollRevocations(c, true);
 	assert.equal(revocationsSince(clientStore, root.rootId, 0).maxSeq, 7);
+	// another connection is asking about the root right now, perhaps one that knows less: who needs the
+	// revocations of this side asks all the same (PLANUNG IW1)
+	assert.equal(addRevocation(serverStore, signRevocation(root, 8, new Uint8Array(64).fill(2), 0)).result, "ok");
+	const state = clientStore.roots.get(toHex(root.rootId))!;
+	state.polling = true;
+	assert.equal(await pollRevocations(c, true), 0);
+	assert.equal(await pollRevocations(c, true, root.rootId), 1);
+	assert.equal(state.polling, true); // the other one is still running
+	assert.equal(revocationsSince(clientStore, root.rootId, 0).maxSeq, 8);
 	await assert.rejects(invoke(c, METHOD.revocations, [root.rootId, 0]), (e) => isCallError(e)); // kind 0 to kind 2
 });
 

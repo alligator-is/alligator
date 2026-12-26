@@ -70,6 +70,11 @@ pub struct RawHandshakeConfig<'a> {
     pub ephemeral: Option<&'a [u8]>,
 }
 
+/// A running handshake. After an error while writing or reading a message it is over: its state is
+/// gone, and nothing goes on with it (SPEC 4, PLANUNG HS4).
+#[derive(Debug)]
+pub struct Handshake(Option<HandshakeState>);
+
 /// Keys after the handshake.
 pub struct Transport {
     pub state: TransportState,
@@ -96,14 +101,14 @@ pub fn prologue(profile: Profile, app_key: &str) -> Vec<u8> {
 }
 
 /// Starts a handshake as initiator; the target is determined by its peer ID.
-pub fn create_initiator(c: &HandshakeConfig) -> Result<HandshakeState, HandshakeError> {
+pub fn create_initiator(c: &HandshakeConfig) -> Result<Handshake, HandshakeError> {
     let rs = peer_id_x25519(c.remote.ok_or(HandshakeError)?).ok_or(HandshakeError)?;
     create(c, true, Some(&rs))
 }
 
 /// Starts a handshake as responder; the initiator's static key arrives in its first
 /// message.
-pub fn create_responder(c: &HandshakeConfig) -> Result<HandshakeState, HandshakeError> {
+pub fn create_responder(c: &HandshakeConfig) -> Result<Handshake, HandshakeError> {
     create(c, false, None)
 }
 
@@ -111,7 +116,7 @@ fn create(
     c: &HandshakeConfig,
     initiator: bool,
     rs: Option<&[u8]>,
-) -> Result<HandshakeState, HandshakeError> {
+) -> Result<Handshake, HandshakeError> {
     let p = prologue(c.profile, c.app_key);
     let s = x25519_private(c.seed);
     create_handshake_raw(&RawHandshakeConfig {
@@ -124,7 +129,7 @@ fn create(
 }
 
 /// Starts a handshake from raw keys and prologue; the initiator needs `remote_static`.
-pub fn create_handshake_raw(r: &RawHandshakeConfig) -> Result<HandshakeState, HandshakeError> {
+pub fn create_handshake_raw(r: &RawHandshakeConfig) -> Result<Handshake, HandshakeError> {
     let params = NOISE_PROTOCOL.parse().map_err(|_| HandshakeError)?;
     let mut b = Builder::with_resolver(params, Box::new(CheckedResolver))
         .local_private_key(r.static_secret)
@@ -134,32 +139,43 @@ pub fn create_handshake_raw(r: &RawHandshakeConfig) -> Result<HandshakeState, Ha
     if let Some(e) = r.ephemeral {
         b = b.fixed_ephemeral_key_for_testing_only(e);
     }
-    if r.initiator {
+    let state = if r.initiator {
         b.remote_public_key(r.remote_static.ok_or(HandshakeError)?)
             .map_err(|_| HandshakeError)?
             .build_initiator()
-            .map_err(|_| HandshakeError)
     } else {
-        b.build_responder().map_err(|_| HandshakeError)
-    }
+        b.build_responder()
+    };
+    Ok(Handshake(Some(state.map_err(|_| HandshakeError)?)))
+}
+
+/// One message of the handshake. `snow` puts its state back after an error, so that one could go on;
+/// here it is taken out before and only comes back if all went well.
+fn next_message(
+    hs: &mut Handshake,
+    message: impl FnOnce(&mut HandshakeState, &mut [u8]) -> Result<usize, snow::Error>,
+) -> Result<Vec<u8>, HandshakeError> {
+    let mut state = hs.0.take().ok_or(HandshakeError)?;
+    let mut buf = vec![0u8; MAX_MESSAGE];
+    let n = message(&mut state, &mut buf).map_err(|_| HandshakeError)?;
+    hs.0 = Some(state);
+    buf.truncate(n);
+    Ok(buf)
 }
 
 /// Writes the next handshake message.
-pub fn write_handshake(hs: &mut HandshakeState, payload: &[u8]) -> Result<Vec<u8>, HandshakeError> {
-    let mut buf = vec![0u8; MAX_MESSAGE];
-    let n = hs
-        .write_message(payload, &mut buf)
-        .map_err(|_| HandshakeError)?;
-    buf.truncate(n);
-    Ok(buf)
+pub fn write_handshake(hs: &mut Handshake, payload: &[u8]) -> Result<Vec<u8>, HandshakeError> {
+    next_message(hs, |state, buf| state.write_message(payload, buf))
 }
 
 /// Reads the next handshake message and returns the payload.
-pub fn read_handshake(hs: &mut HandshakeState, msg: &[u8]) -> Result<Vec<u8>, HandshakeError> {
-    let mut buf = vec![0u8; MAX_MESSAGE];
-    let n = hs.read_message(msg, &mut buf).map_err(|_| HandshakeError)?;
-    buf.truncate(n);
-    Ok(buf)
+pub fn read_handshake(hs: &mut Handshake, msg: &[u8]) -> Result<Vec<u8>, HandshakeError> {
+    next_message(hs, |state, buf| state.read_message(msg, buf))
+}
+
+/// Static key of the other side; the responder knows it from message 1 on.
+pub fn remote_static(hs: &Handshake) -> Option<&[u8]> {
+    hs.0.as_ref()?.get_remote_static()
 }
 
 /// Reads message 1 as responder of a network with several keys (2.6): the first of `app_keys` that
@@ -168,7 +184,7 @@ pub fn read_first_message(
     c: &HandshakeConfig,
     app_keys: &[String],
     msg: &[u8],
-) -> Result<(HandshakeState, Vec<u8>, String), HandshakeError> {
+) -> Result<(Handshake, Vec<u8>, String), HandshakeError> {
     let app_key = match app_keys {
         [one] => one,
         _ => fitting_key(c, app_keys, msg).ok_or(HandshakeError)?,
@@ -208,7 +224,8 @@ fn fitting_key<'a>(c: &HandshakeConfig, app_keys: &'a [String], msg: &[u8]) -> O
 }
 
 /// Finishes the handshake after the last message.
-pub fn finish_handshake(mut hs: HandshakeState) -> Result<Transport, HandshakeError> {
+pub fn finish_handshake(hs: Handshake) -> Result<Transport, HandshakeError> {
+    let mut hs = hs.0.ok_or(HandshakeError)?;
     if !hs.is_handshake_finished() {
         return Err(HandshakeError);
     }

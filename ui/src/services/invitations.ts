@@ -146,6 +146,25 @@ export function removable(row: InviteRow): boolean {
 	return row.active.length === 0
 }
 
+/** Whether `admin.invites.close` makes sense: others could still redeem it, and somebody already has (else delete it). */
+export function closable(row: InviteRow): boolean {
+	return row.state === "open" && row.active.length > 0
+}
+
+/** Arguments of `admin.invites.accept` (SPEC 11.1); a node before SPEC 0.162 knows only the first two. */
+export function acceptArgs(text: string, back: string[], device: boolean): unknown[] {
+	return device ? [text, null, true] : back.length ? [text, back] : [text]
+}
+
+/**
+ * Whether a node refused only the third argument because it is older than SPEC 0.162. It takes an own
+ * device without being told that the person has confirmed it; here they have.
+ */
+export function olderAccept(e: unknown): boolean {
+	const err = e as AppError | undefined
+	return err?.code === "callFailed" && String(err.params?.code) === "400" && ["args[1]: type", "args[2]: unknown"].includes(String(err.params?.text))
+}
+
 /** A waiting redemption of `admin.invites.pending` (`invite-pending`; peer as text, times in ms). */
 export type Pending = { id: string, peer: string, label: string | null, groups: string[], since: number, end?: number }
 

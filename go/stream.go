@@ -98,20 +98,24 @@ func StreamSend(ctx context.Context, s *Stream, v any) error {
 		if ctx.Err() != nil {
 			return abort(ctx, s) // check cancellation before every step (SPEC 6, 0.16)
 		}
-		s.c.mu.Lock()
-		r := stepEntry(s.c, s.e, CallEvent{Type: EvSendItem, Value: v})
-		switch r.Local {
-		case nil:
+		// The peer may give credits and still not take what waits already (6.5)
+		wait := noRoom(s.c, s.e.lane)
+		if wait == nil {
+			s.c.mu.Lock()
+			r := stepEntry(s.c, s.e, CallEvent{Type: EvSendItem, Value: v})
+			switch r.Local {
+			case nil:
+				s.c.mu.Unlock()
+				sendAll(s.c, s.e.lane, r.Send)
+				return nil
+			case ErrInvalid:
+				err := endErr(s)
+				s.c.mu.Unlock()
+				return err
+			}
+			wait = s.e.changed // ErrBlocked: wait for CREDIT or end (SPEC 6.3)
 			s.c.mu.Unlock()
-			sendAll(s.c, s.e.lane, r.Send)
-			return nil
-		case ErrInvalid:
-			err := endErr(s)
-			s.c.mu.Unlock()
-			return err
 		}
-		wait := s.e.changed // ErrBlocked: wait for CREDIT or end (SPEC 6.3)
-		s.c.mu.Unlock()
 		select {
 		case <-wait:
 		case <-ctx.Done():

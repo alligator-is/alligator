@@ -7,7 +7,7 @@
 use std::path::{Path, PathBuf};
 
 use alligator::roots::{parse_root_id_text, root_id_profile, root_id_text, root_pq_key_matches};
-use alligator::update::{UpdateError, check_update, download_update, update_target};
+use alligator::update::{UpdateError, check_update, download_update, open_checked, update_target};
 use serde_json::{Value as J, json};
 
 use crate::admin::{AppError, app_error};
@@ -181,27 +181,41 @@ pub async fn update_check(config_dir: &Path, version: &str) -> Result<String, Ap
     .to_string())
 }
 
-/// Checks again and downloads the installer into `download_dir`; returns its path once size
-/// and hash fit the signed manifest.
+/// A downloaded installer and the hash it must have.
+#[derive(Clone, Debug)]
+pub struct Installer {
+    pub path: PathBuf,
+    pub sha256: [u8; 32],
+}
+
+/// Checks again and downloads the installer into `download_dir` (what is there from earlier goes);
+/// returns it once size and hash fit the signed manifest.
 pub async fn update_download(
     config_dir: &Path,
     download_dir: &Path,
     version: &str,
-) -> Result<PathBuf, AppError> {
+) -> Result<Installer, AppError> {
     let c = update_config(config_dir).ok_or_else(|| app_error("updateNotConfigured", &[]))?;
     let u = check_update(&c.url, &c.root_id, c.root_pq_key.as_deref(), version)
         .await
         .map_err(update_error)?
         .ok_or_else(|| app_error("updateNone", &[]))?;
-    download_update(&u, &update_target(), download_dir)
+    let _ = std::fs::remove_dir_all(download_dir);
+    let target = update_target();
+    let path = download_update(&u, &target, download_dir)
         .await
-        .map_err(update_error)
+        .map_err(update_error)?;
+    let sha256 = u.files[&target].sha256;
+    Ok(Installer { path, sha256 })
 }
 
-/// Starts the checked installer. Windows: the NSIS installer of the app passive, as an update,
+/// Starts the installer after checking it once more (PLANUNG RA7). Windows: the NSIS installer of the app passive, as an update,
 /// and it restarts the app (`/P /UPDATE /R`); the caller ends the app right after. Elsewhere the
 /// file is opened for the user.
-pub fn launch_installer(path: &Path) -> Result<(), AppError> {
+pub fn launch_installer(i: &Installer) -> Result<(), AppError> {
+    let path = &i.path;
+    // open until it runs: nobody can put another one in its place
+    let _open = open_checked(path, &i.sha256).map_err(update_error)?;
     let r = if cfg!(windows) {
         std::process::Command::new(path)
             .args(["/P", "/UPDATE", "/R"])

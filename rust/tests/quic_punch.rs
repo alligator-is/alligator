@@ -327,6 +327,47 @@ async fn dialback_over_quic() {
     assert_eq!(r, Err(400), "a node that does not dial over QUIC");
 }
 
+/// Listeners over TCP and QUIC with the identity of `seed`, and what they hear.
+async fn heard_at(seed: &'static [u8; 32]) -> (Vec<u8>, Vec<u8>, Arc<ReachHeard>) {
+    let heard = Arc::new(ReachHeard::default());
+    let h = heard.clone();
+    let hear: HeardFn = Arc::new(move |p, quic| reach_heard(&h, p, quic));
+    let cfg = NodeConfig {
+        handshake: HandshakeConfig {
+            profile: Profile::Classic,
+            app_key: "test",
+            net: None,
+            seed,
+            remote: None,
+            ephemeral: None,
+            keys: None,
+            kem_random: None,
+        },
+        accept: AcceptOptions {
+            timeout: Duration::from_secs(10),
+            failure_delay: Duration::ZERO,
+        },
+        hello: Hello::default(),
+        limits: Limits {
+            handshake_rate: 1000,
+            ..DEFAULT_LIMITS
+        },
+        rpc: Arc::new(move || RpcConfig {
+            heard: Some(hear.clone()),
+            ..RpcConfig::default()
+        }),
+        on_conn: None,
+    };
+    let node = start_node(create_service(vec![]).unwrap(), cfg);
+    let ln = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let (e, _) = open_quic(&quic_options("127.0.0.1:0".parse().unwrap(), true)).unwrap();
+    let tcp = socket_multiaddr(&ln.local_addr().unwrap());
+    let quic = quic_multiaddr(&e.addr);
+    tokio::spawn(serve_listener_shared(ln, node.clone()));
+    tokio::spawn(async move { serve_quic_shared(&e, node).await });
+    (tcp, quic, heard)
+}
+
 /// Only TCP makes a node public (12.2), and only helpers with QUIC are asked for QUIC.
 #[tokio::test]
 async fn reach_over_quic() {
@@ -372,7 +413,7 @@ async fn reach_over_quic() {
     let closed = TcpListener::bind("127.0.0.1:0").unwrap().local_addr();
     let closed = socket_multiaddr(&closed.unwrap());
     let blocked = || silent_udp().1;
-    let (quic, tcp) = (quic_addr(&a.n), tcp_addr(&a.n));
+    let (tcp, quic, heard) = heard_at(&[1; 32]).await; // as the node itself
     let with = 0..3;
     for (name, addrs, want) in [
         (
@@ -389,13 +430,13 @@ async fn reach_over_quic() {
             REACH_UNKNOWN,
         ),
     ] {
-        let r = check_reach(&helpers[with.clone()], &seen[with.clone()], &addrs).await;
+        let r = check_reach(&helpers[with.clone()], &seen[with.clone()], &addrs, &heard).await;
         assert_eq!(r.state, want, "{name}: {r:?}");
         if name == "QUIC, but not TCP" {
             assert_eq!(r.reachable, vec![quic.clone()], "it goes into the record");
         }
     }
-    let r = check_reach(&helpers[3..], &seen[3..], &[quic]).await;
+    let r = check_reach(&helpers[3..], &seen[3..], &[quic], &heard).await;
     let none = (REACH_UNKNOWN, 0, 0);
     let got = (r.state, r.reachable.len(), r.unreachable.len());
     assert_eq!(got, none, "helpers without QUIC are not asked");

@@ -78,8 +78,8 @@ func dhtVectors() dhtFile {
 			"entries: the peer (seed, profile) makes the entry hex from addrs, ttl (s), now (ms, = seq), day and nonce; kept: how many addresses fit into the record of at most 768 bytes. record: the address record in it.",
 			"opened: opening hex as the entry of peer_id for day at now (ms) gives result, empty = valid. The first check that fails counts: key, signature, future, expired, exp, decrypt, record, seq, exp. verifies: whether the signature holds, all that a server can check. All of them have the right form.",
 			"bad_entries: bytes that MUST NOT be accepted as a dht-entry.",
-			"messages: request or answer <-> hex; nonce and packet_key give packet. An answer is signed with seed. tcp_port null = none, sender null = a client.",
-			"bad_signatures: answers of the right form whose signature MUST NOT hold.",
+			"messages: request or answer <-> hex; nonce and packet_key give packet. An answer is signed with seed and answers the request to (hex): its signature covers it. tcp_port null = none, sender null = a client.",
+			"bad_signatures: answers of the right form whose signature MUST NOT hold as answer to the request to.",
 			"bad_messages: bytes that MUST NOT be accepted as a message. bad_packets: packets that MUST be dropped.",
 		},
 		Derived: dhtDerivedVectors(pq, classic),
@@ -136,6 +136,7 @@ func dhtVectors() dhtFile {
 		add(x.name, dhtMessageVec{Request: dhtRequestJSON(x.r)}, b)
 	}
 	answers := map[string][]byte{}
+	toOf := map[string]string{alligator.DHTPing: "ping of a server", alligator.DHTFindNode: "find_node", alligator.DHTFindValue: "find_value", alligator.DHTStoreCall: "store of a client"}
 	type answer struct {
 		name string
 		id   alligator.Identity
@@ -153,24 +154,26 @@ func dhtVectors() dhtFile {
 		list = append(list, answer{"store: " + r, server, alligator.DHTReply{Kind: alligator.DHTStoreCall, Result: r}})
 	}
 	for _, x := range list {
-		a, err := alligator.CreateDHTAnswer(x.id, txid, x.r)
+		to := requests[toOf[x.r.Kind]]
+		a, err := alligator.CreateDHTAnswer(x.id, to, txid, x.r)
 		must(err)
 		b, err := alligator.EncodeDHTAnswer(a)
 		must(err)
-		if !alligator.VerifyDHTAnswer(a) {
+		if !alligator.VerifyDHTAnswer(to, a) {
 			panic("signature: " + x.name)
 		}
 		answers[x.name] = b
-		add(x.name, dhtMessageVec{Answer: dhtAnswerJSON(a), Seed: hex.EncodeToString(x.id.Seed[:])}, b)
+		add(x.name, dhtMessageVec{Answer: dhtAnswerJSON(a), Seed: hex.EncodeToString(x.id.Seed[:]), To: hex.EncodeToString(to)}, b)
 	}
-	f.BadSignatures = dhtBadSignatures(answers, server, classic)
+	f.BadSignatures = dhtBadSignatures(requests, answers, classic)
 	f.BadMessages = dhtBadMessages(requests, answers, contacts)
 	f.BadPackets = dhtBadPackets(kDHT, requests, answers)
 	return f
 }
 
-func dhtBadSignatures(answers map[string][]byte, server, classic alligator.Identity) []dhtBadVec {
+func dhtBadSignatures(requests, answers map[string][]byte, classic alligator.Identity) []dhtBadSig {
 	pong, stored := answers["pong"], answers["store: ok"]
+	ping, store := requests["ping of a server"], requests["store of a client"]
 	sigOf := func(b []byte) any {
 		v, err := alligator.DecodeValue(b)
 		must(err)
@@ -178,24 +181,27 @@ func dhtBadSignatures(answers map[string][]byte, server, classic alligator.Ident
 	}
 	flipped := bytes.Clone(sigOf(pong).([]byte))
 	flipped[0] ^= 1
-	var out []dhtBadVec
+	var out []dhtBadSig
 	for _, x := range []struct {
-		name string
-		b    []byte
+		name  string
+		to, b []byte
 	}{
-		{"signature changed", dhtChanged(pong, dhtSet(4, flipped))},
-		{"signature zero", dhtChanged(pong, dhtSet(4, make([]byte, 64)))},
-		{"other txid", dhtChanged(pong, dhtSet(1, []byte{1, 2, 3, 4, 5, 6, 7, 9}))},
-		{"other peer ID", dhtChanged(pong, dhtSet(3, []byte(classic.PeerID)))},
-		{"other result", dhtChanged(stored, dhtSet(2, []any{uint64(1)}))},
-		{"signature of another answer", dhtChanged(stored, dhtSet(4, sigOf(pong)))},
+		{"signature changed", ping, dhtChanged(pong, dhtSet(4, flipped))},
+		{"signature zero", ping, dhtChanged(pong, dhtSet(4, make([]byte, 64)))},
+		{"other txid", ping, dhtChanged(pong, dhtSet(1, []byte{1, 2, 3, 4, 5, 6, 7, 9}))},
+		{"other peer ID", ping, dhtChanged(pong, dhtSet(3, []byte(classic.PeerID)))},
+		{"other result", store, dhtChanged(stored, dhtSet(2, []any{uint64(1)}))},
+		{"signature of another answer", store, dhtChanged(stored, dhtSet(4, sigOf(pong)))},
+		{"answer to another ping with the same txid", requests["ping of a client"], pong},
+		{"answer to a question for another target", dhtChanged(requests["find_node"], dhtSet(3, []any{bytes.Repeat([]byte{7}, 32)})), answers["eight contacts"]},
+		{"answer to the same question at another time", dhtChanged(requests["find_node"], dhtSet(2, dhtNoon/1000+1)), answers["eight contacts"]},
 	} {
 		m, err := alligator.DecodeDHTMessage(x.b)
 		must(err)
-		if alligator.VerifyDHTAnswer(*m.Answer) {
+		if alligator.VerifyDHTAnswer(x.to, *m.Answer) {
 			panic("signature holds: " + x.name)
 		}
-		out = append(out, dhtBadVec{x.name, hex.EncodeToString(x.b)})
+		out = append(out, dhtBadSig{x.name, hex.EncodeToString(x.to), hex.EncodeToString(x.b)})
 	}
 	return out
 }

@@ -6,7 +6,7 @@ import type { Value } from "./cbor.ts";
 import { decodeFrames, encodeFrames, type Frame } from "./frames.ts";
 import { HASH_SIZE } from "./hello.ts";
 import { createIdentity } from "./identity.ts";
-import { admitConn, admitPeer, createGate, DEFAULT_LIMITS, handshakeDone, ipKey, releaseConn, serveNode, type Limits } from "./limits.ts";
+import { admitConn, admitPeer, createGate, DEFAULT_LIMITS, handshakeDone, ipKey, rejectReason, releaseConn, serveNode, type Limits } from "./limits.ts";
 import { createManifestCache, METHOD } from "./manifest.ts";
 import type { HandshakeConfig } from "./noise.ts";
 import { callError, closeRpc, CODE, createService, describe, invoke, invokeName, isCallError, serveRpc, truncateUtf8, type RpcConfig, type RpcConn, type Service } from "./rpc.ts";
@@ -130,11 +130,10 @@ test("responder waits for the initiator's first message", async (t) => {
 	const svc = testService();
 	const n = await startNode(t, svc);
 	const c = await dial(t, n, svc);
-	const s = await n.next();
-	await assert.rejects(invoke(s, 8, ["too early"], AbortSignal.timeout(100)));
-	assert.equal(s.out.size, 0, "no CALL sent");
+	await new Promise((r) => setTimeout(r, 100));
+	assert.equal(n.conns.length, 0, "nobody hears of a connection before");
 	await invoke(c, 8, ["x"]);
-	assert.equal(await invoke(s, 8, ["now"]), "now");
+	assert.equal(await invoke(await n.next(), 8, ["now"]), "now");
 });
 
 test("too many incoming calls: 429", async (t) => {
@@ -263,10 +262,12 @@ test("limits per 9.2", () => {
 	assert.ok(a4, "after release");
 	assert.equal(ipKey("2001:db8::1"), ipKey("2001:0db8:0000:0000:ffff::1"));
 	assert.notEqual(ipKey("2001:db8::1"), ipKey("2001:db8:0:1::1"));
+	assert.deepEqual(["::ffff:192.0.2.1", "::ffff:c000:201", "0:0:0:0:0:FFFF:c000:0201"].map(ipKey), Array(3).fill("192.0.2.1"));
 	const p = createIdentity(seed(1), "classic").peerId;
 	assert.ok(admitPeer(g, a3, p));
 	assert.ok(!admitPeer(g, a4, p), "per peer");
 	releaseConn(g, a3);
+	assert.ok(!admitPeer(g, a3, p), "one that is gone counts no more");
 	assert.ok(admitPeer(g, a4, p));
 
 	let now = 1_000_000;
@@ -281,14 +282,22 @@ test("limits per 9.2", () => {
 	g = createGate({ ...DEFAULT_LIMITS, handshakes: 1 });
 	const a = admitConn(g, "192.0.2.1")!;
 	assert.equal(admitConn(g, "192.0.2.2"), undefined, "running handshakes");
+	assert.equal(rejectReason(g, "192.0.2.2"), "handshakes");
 	handshakeDone(g, a);
 	assert.ok(admitConn(g, "192.0.2.2"));
+
+	// what the audit log says, also while the table of handshakes is full
+	for (const [limits, why] of [[{ perIp: 2, handshakeRate: 100 }, "ip"], [{ perIp: 100, handshakeRate: 2 }, "rate"]] as const) {
+		g = createGate({ ...DEFAULT_LIMITS, ...limits, handshakes: 2 });
+		for (let i = 0; i < 2; i++) assert.ok(admitConn(g, "192.0.2.1"));
+		assert.deepEqual([admitConn(g, "192.0.2.1"), rejectReason(g, "192.0.2.1")], [undefined, why]);
+	}
 });
 
 test("listener: limit per peer ID", async (t) => {
 	const svc = testService();
 	const n = await startNode(t, svc, {}, { ...DEFAULT_LIMITS, perPeer: 1 });
-	await dial(t, n, svc);
+	await invoke(await dial(t, n, svc), 8, ["x"]); // it counts from its first message on
 	await assert.rejects(
 		connectHello({ host: "127.0.0.1", port: n.port }, clientCfg, { features: 0n, manifestHash: svc.manifestHash, tokenRefs: [] }),
 		(e) => (e as { code?: string }).code === "handshake",

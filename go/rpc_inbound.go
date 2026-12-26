@@ -34,13 +34,30 @@ func readLoop(c *RPCConn) {
 		// Byte budget (SPEC 6.5): do not read further until the application has picked up. Over QUIC
 		// every call does this for itself (readCall).
 		c.mu.Lock()
-		for !ownLanes(c) && c.buffered > c.cfg.MaxBufferedBytes && !isClosed(c) {
-			c.bufFree.Wait()
-		}
+		waitForPeer(c, func() bool { return !ownLanes(c) && c.buffered > c.cfg.MaxBufferedBytes })
 		c.mu.Unlock()
 		if isClosed(c) {
 			return
 		}
+	}
+}
+
+// waitForPeer reads no further (SPEC 6.5) while the application has to pick up (held) or the peer to take
+// what waits for it; c.mu is locked.
+func waitForPeer(c *RPCConn, held func() bool) {
+	for !isClosed(c) {
+		full := WaitingBytes(c) > MaxWaiting
+		if !full && !held() {
+			break
+		}
+		// over QUIC the budget holds up only the stream of a call, and the answer to a $ping has its own
+		if full || !ownLanes(c) {
+			c.paused = true
+		}
+		c.bufFree.Wait()
+	}
+	if c.paused && WaitingBytes(c) <= MaxWaiting {
+		c.paused, c.lastPause, c.lastRecv = false, time.Now(), time.Now()
 	}
 }
 
@@ -194,8 +211,12 @@ func handleCall(c *RPCConn, l *lane, f Frame, held []Frame) bool {
 		return true
 	}
 	if (!open || c.helloLoad) && !tokenMethod && f.Method != MethodPing {
-		c.pending = append(c.pending, &waitingCall{call: f, lane: l})
+		fits := holdCall(c, l, f)
 		c.mu.Unlock()
+		if !fits {
+			sendError(c, l, f.ID, CodeTooMany)
+			return true
+		}
 		refuseHopeless(c)
 		return true
 	}
@@ -356,7 +377,7 @@ func runHandler(c *RPCConn, e *callEntry, ctx context.Context, m ServiceMethod, 
 	code, msg := uint64(CodeInternal), "" // no details to the outside (9.3)
 	var ce *CallError
 	if errors.As(err, &ce) && SendableCode(ce.Code) {
-		code, msg = ce.Code, truncateUTF8(ce.Message, errorMessageMaxSize)
+		code, msg = ce.Code, ce.Message
 	} else if ctx.Err() == nil {
 		reportHandlerError(c, m.Name, err) // goes out only as 500
 	}

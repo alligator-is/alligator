@@ -106,11 +106,12 @@ type DHTAddress struct {
 
 // dhtOpen is an open request: where it went and what must come back.
 type dhtOpen struct {
-	ip     net.IP
-	port   uint16
-	kind   string
-	peerID PeerID
-	done   chan dhtOutcome // buffered; whoever takes it out of DHTService.open sends once
+	ip      net.IP
+	port    uint16
+	kind    string
+	request []byte // the message as sent: the signature of the answer covers it
+	peerID  PeerID
+	done    chan dhtOutcome // buffered; whoever takes it out of DHTService.open sends once
 }
 
 type dhtOutcome struct {
@@ -393,7 +394,7 @@ func dhtExchange(ctx context.Context, s *DHTService, to DHTAddress, q DHTQuery) 
 		return DHTAnswer{}, err
 	}
 	key := string(r.TxID)
-	o := &dhtOpen{ip: ip, port: to.Port, kind: q.Kind, peerID: to.PeerID, done: make(chan dhtOutcome, 1)}
+	o := &dhtOpen{ip: ip, port: to.Port, kind: q.Kind, request: message, peerID: to.PeerID, done: make(chan dhtOutcome, 1)}
 	s.mu.Lock()
 	if s.closed {
 		s.mu.Unlock()
@@ -604,11 +605,11 @@ func dhtReceive(s *DHTService, at dhtBound, packet []byte, from netip.AddrPort) 
 	if err != nil {
 		return false
 	}
-	dhtReceiveMessage(s, at, packet, m, from, server)
+	dhtReceiveMessage(s, at, packet, message, m, from, server)
 	return true
 }
 
-func dhtReceiveMessage(s *DHTService, at dhtBound, packet []byte, m DHTMessage, from netip.AddrPort, server bool) {
+func dhtReceiveMessage(s *DHTService, at dhtBound, packet, message []byte, m DHTMessage, from netip.AddrPort, server bool) {
 	ip := net.IP(from.Addr().WithZone("").Unmap().AsSlice())
 	if m.Answer != nil {
 		dhtReceiveAnswer(s, *m.Answer, ip, from.Port())
@@ -619,12 +620,14 @@ func dhtReceiveMessage(s *DHTService, at dhtBound, packet []byte, m DHTMessage, 
 		return
 	}
 	r := *m.Request
-	dhtPrune(s)
 	s.mu.Lock()
-	if DHTAdmit(s.guard, source, string(packet[:12]), r.T, uint64(dhtNow(s).Unix()), dhtClock(s)) != DHTOk {
-		s.mu.Unlock()
+	verdict := DHTAdmit(s.guard, source, dhtNetOf(source), string(packet[:12]), r.T, uint64(dhtNow(s).Unix()), dhtClock(s))
+	s.mu.Unlock()
+	if verdict != DHTOk {
 		return
 	}
+	dhtPrune(s)
+	s.mu.Lock()
 	if at, known := s.asked[dhtAddressKey(ip, from.Port())]; !known || dhtClock(s)-at >= DHTSolicited.Milliseconds() {
 		s.inbound[dhtMinute(s)]++
 	}
@@ -633,7 +636,7 @@ func dhtReceiveMessage(s *DHTService, at dhtBound, packet []byte, m DHTMessage, 
 	if !ok {
 		return
 	}
-	if answer, err := CreateDHTAnswer(s.Options.Identity, r.TxID, reply); err == nil {
+	if answer, err := CreateDHTAnswer(s.Options.Identity, message, r.TxID, reply); err == nil {
 		if b, err := EncodeDHTAnswer(answer); err == nil {
 			if p, err := SealDHTPacket(s.kDHT, b, dhtPacketNonce()); err == nil {
 				at.conn.WriteToUDPAddrPort(p, from)
@@ -660,7 +663,7 @@ func dhtReceiveAnswer(s *DHTService, a DHTAnswer, ip net.IP, port uint16) {
 	}
 	delete(s.open, key)
 	s.mu.Unlock()
-	if a.Reply.Kind != o.kind || (o.peerID != "" && o.peerID != a.PeerID) || !VerifyDHTAnswer(a) {
+	if a.Reply.Kind != o.kind || (o.peerID != "" && o.peerID != a.PeerID) || !VerifyDHTAnswer(o.request, a) {
 		o.done <- dhtOutcome{err: ErrDHTAnswer}
 		return
 	}

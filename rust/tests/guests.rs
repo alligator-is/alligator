@@ -490,6 +490,7 @@ async fn redeem_over_a_relay() {
     }
 }
 
+// Wrong codes lock out no valid one, and a relay has its own share (RF5, IW7).
 #[tokio::test]
 async fn brake_over_a_relay() {
     let dir = node_dir("brake", 1, INVITE, "");
@@ -535,7 +536,7 @@ async fn brake_over_a_relay() {
     let got = redeem("relay:r1", &code(None), 4).await;
     assert_eq!(got, "ok", "a valid one goes through");
     let got = redeem("192.0.2.1", &code(None), 4).await;
-    assert_eq!(got, braked, "not from a single address");
+    assert_eq!(got, "ok", "nor for an address: others are behind it, too");
     // attempts per minute: one relay uses up neither the share of another nor that of the node
     let many = code(Some(3));
     for _ in 0..INVITE_PER_MINUTE {

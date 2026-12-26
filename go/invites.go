@@ -154,10 +154,14 @@ type InviteGrant struct {
 	// Node: peer ID of A for check if node(…); nil = anywhere (EL13).
 	Node   []byte
 	ValidS uint64
+	// Via: renewed for these own devices; on the word of each of them the token rests (EL24,
+	// PLANUNG IW1).
+	Via [][]byte
 }
 
-// InviteTokenCode is the authority block of an invitation token (EL13): holder, one
-// group fact per group, the expiry and (without anywhere) the node check, in this order.
+// InviteTokenCode is the authority block of an invitation token (EL13): holder, one group fact
+// per group, the validity and via for the renewal at another own device (EL24), the expiry and
+// (without anywhere) the node check, in this order.
 func InviteTokenCode(g InviteGrant, now time.Time) (string, error) {
 	if _, err := ParsePeerID(g.Holder); err != nil {
 		return "", err
@@ -171,6 +175,13 @@ func InviteTokenCode(g InviteGrant, now time.Time) (string, error) {
 			return "", fmt.Errorf("name not allowed: %q", x)
 		}
 		lines = append(lines, `group("`+x+`");`)
+	}
+	lines = append(lines, fmt.Sprintf("valid_s(%d);", g.ValidS))
+	for _, v := range g.Via {
+		if _, err := ParsePeerID(v); err != nil {
+			return "", err
+		}
+		lines = append(lines, fmt.Sprintf("via(hex:%x);", v))
 	}
 	until := time.Unix(now.Unix()+int64(g.ValidS), 0).UTC()
 	lines = append(lines, "check if time($t), $t < "+until.Format(time.RFC3339)+";")

@@ -5,11 +5,13 @@
 //! Order: at each position first the type, then `enum`, then `min`/`max`, then the
 //! children. Arrays and tuples by index; maps and structs by their keys in the
 //! order of W5 (bytewise by CBOR encoding), for structs the keys of
-//! schema and value together. Reasons: `type`, `enum`, `min`, `max`, `missing`, `unknown`.
+//! schema and value together. Reasons: `type`, `enum`, `min`, `max`, `missing`, `unknown`, and
+//! `work` when a check takes more than [`MAX_SCHEMA_STEPS`].
 
 use crate::cbor::{Value, encode_value};
 use crate::describe_text::is_lang;
 use crate::identity::parse_peer_id;
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 /// A step in the path: index (array, tuple) or key (map, struct).
 #[derive(Clone, Debug, PartialEq)]
@@ -42,7 +44,7 @@ fn enc(v: &Value) -> Vec<u8> {
 /// Entries of a map in W5 order.
 fn w5(m: &[(Value, Value)]) -> Vec<&(Value, Value)> {
     let mut e: Vec<_> = m.iter().collect();
-    e.sort_by_key(|(k, _)| enc(k));
+    e.sort_by_cached_key(|(k, _)| enc(k));
     e
 }
 
@@ -140,38 +142,92 @@ fn opt(s: &Value) -> bool {
     matches!(get(s, "opt"), Some(Value::Bool(true)))
 }
 
-/// First violation of `schema` by `v`, otherwise `None`.
-pub fn check_schema(schema: &Value, v: &Value) -> Option<SchemaError> {
-    check_at(schema, v, &[])
+/// Most steps of one check (9.2). With `validate` the other side chooses the schema and the value,
+/// and many forms of a `union` times many elements would hold up the program for a long time.
+pub const MAX_SCHEMA_STEPS: usize = 1_000_000;
+
+/// One check: the steps so far, and the values of each `enum` as encoded bytes, for a quick look-up.
+#[derive(Default)]
+struct Check {
+    steps: usize,
+    enums: HashMap<*const Value, HashSet<Vec<u8>>>,
 }
 
-fn check_at(schema: &Value, v: &Value, path: &[PathStep]) -> Option<SchemaError> {
-    let Some(Value::Text(t)) = get(schema, "t") else {
-        return err(path, "type");
+/// Does the schema have no `enum`, or is `v` in it? Every 64 bytes of `v` cost a step.
+fn in_enum(c: &mut Check, schema: &Value, v: &Value) -> bool {
+    let Some(Value::Array(list)) = get(schema, "enum") else {
+        return true;
     };
-    let t = t.as_str();
+    let known = c
+        .enums
+        .entry(list.as_ptr())
+        .or_insert_with(|| list.iter().map(enc).collect());
+    let x = enc(v);
+    c.steps += x.len() / 64;
+    known.contains(&x)
+}
+
+/// Entries of a map, 0 for anything else.
+fn entries(v: &Value) -> usize {
+    match v {
+        Value::Map(m) => m.len(),
+        _ => 0,
+    }
+}
+
+/// First violation of `schema` by `v`, otherwise `None`. Reason `work`: more than
+/// [`MAX_SCHEMA_STEPS`] steps.
+pub fn check_schema(schema: &Value, v: &Value) -> Option<SchemaError> {
+    check_at(&mut Check::default(), schema, v, &[])
+}
+
+/// Counts steps, the same in all languages: one for each value against each schema, and more where
+/// that looks at more: one for each entry of a map, for each of the `fields` and `elems` of the
+/// schema (of a `union` they count themselves), for every 8 keys of the schema, and with `enum` for
+/// every 64 bytes of the encoded value.
+fn check_at(c: &mut Check, schema: &Value, v: &Value, path: &[PathStep]) -> Option<SchemaError> {
+    let t = match get(schema, "t") {
+        Some(Value::Text(t)) => t.as_str(),
+        _ => "", // matches nothing
+    };
+    c.steps += 1 + entries(v) + entries(schema) / 8;
+    if t != "union" {
+        c.steps += get(schema, "fields").map_or(0, entries);
+        if let Some(Value::Array(e)) = get(schema, "elems") {
+            c.steps += e.len();
+        }
+    }
+    if c.steps > MAX_SCHEMA_STEPS {
+        return err(path, "work");
+    }
     if t == "union" {
         // one of the forms must match (SPEC 0.62); then only `enum` of the union itself
-        let fits = matches!(get(schema, "elems"), Some(Value::Array(alts)) if alts.iter().any(|a| check_at(a, v, path).is_none()));
+        let mut fits = false;
+        if let Some(Value::Array(alts)) = get(schema, "elems") {
+            for a in alts {
+                match check_at(c, a, v, path) {
+                    None => {
+                        fits = true;
+                        break;
+                    }
+                    Some(e) if e.reason == "work" => return Some(e),
+                    Some(_) => {}
+                }
+            }
+        }
         if !fits {
             return err(path, "type");
         }
-        if let Some(Value::Array(list)) = get(schema, "enum") {
-            let x = enc(v);
-            if !list.iter().any(|e| enc(e) == x) {
-                return err(path, "enum");
-            }
+        if !in_enum(c, schema, v) {
+            return err(path, "enum");
         }
         return None;
     }
     if !type_ok(t, v) {
         return err(path, "type");
     }
-    if let Some(Value::Array(list)) = get(schema, "enum") {
-        let x = enc(v);
-        if !list.iter().any(|e| enc(e) == x) {
-            return err(path, "enum");
-        }
+    if !in_enum(c, schema, v) {
+        return err(path, "enum");
     }
     if let Some(n) = measure(t, v) {
         if let Some(m) = get(schema, "min").and_then(num)
@@ -189,7 +245,7 @@ fn check_at(schema: &Value, v: &Value, path: &[PathStep]) -> Option<SchemaError>
         ("array", Value::Array(a)) => {
             if let Some(items) = get(schema, "items") {
                 for (i, x) in a.iter().enumerate() {
-                    if let Some(e) = check_at(items, x, &with(path, PathStep::Index(i))) {
+                    if let Some(e) = check_at(c, items, x, &with(path, PathStep::Index(i))) {
                         return Some(e);
                     }
                 }
@@ -209,7 +265,7 @@ fn check_at(schema: &Value, v: &Value, path: &[PathStep]) -> Option<SchemaError>
                     None if opt(&elems[i]) => {}
                     None => return err(&p, "missing"),
                     Some(x) => {
-                        if let Some(e) = check_at(&elems[i], x, &p) {
+                        if let Some(e) = check_at(c, &elems[i], x, &p) {
                             return Some(e);
                         }
                     }
@@ -219,7 +275,7 @@ fn check_at(schema: &Value, v: &Value, path: &[PathStep]) -> Option<SchemaError>
         ("map", Value::Map(m)) => {
             if let Some(values) = get(schema, "values") {
                 for (k, x) in w5(m) {
-                    if let Some(e) = check_at(values, x, &with(path, PathStep::Key(k.clone()))) {
+                    if let Some(e) = check_at(c, values, x, &with(path, PathStep::Key(k.clone()))) {
                         return Some(e);
                     }
                 }
@@ -230,20 +286,23 @@ fn check_at(schema: &Value, v: &Value, path: &[PathStep]) -> Option<SchemaError>
                 Some(Value::Map(f)) => f,
                 _ => &[],
             };
-            let mut keys: Vec<&Value> = fields.iter().chain(m.iter()).map(|(k, _)| k).collect();
-            keys.sort_by_key(|k| enc(k));
-            keys.dedup_by_key(|k| enc(k));
-            let find = |l: &'_ [(Value, Value)], k: &Value| {
-                l.iter().find(|(x, _)| x == k).map(|(_, v)| v.clone())
-            };
-            for k in keys {
+            // the keys of both in W5 order, each with its field and its value
+            type Both<'a> = (&'a Value, Option<&'a Value>, Option<&'a Value>);
+            let mut keys: BTreeMap<Vec<u8>, Both> = BTreeMap::new();
+            for (k, f) in fields {
+                keys.insert(enc(k), (k, Some(f), None));
+            }
+            for (k, x) in m {
+                keys.entry(enc(k)).or_insert((k, None, None)).2 = Some(x);
+            }
+            for (k, f, x) in keys.into_values() {
                 let p = with(path, PathStep::Key(k.clone()));
-                match (find(fields, k), find(m, k)) {
+                match (f, x) {
                     (None, _) => return err(&p, "unknown"),
-                    (Some(f), None) if opt(&f) => {}
+                    (Some(f), None) if opt(f) => {}
                     (Some(_), None) => return err(&p, "missing"),
                     (Some(f), Some(x)) => {
-                        if let Some(e) = check_at(&f, &x, &p) {
+                        if let Some(e) = check_at(c, f, x, &p) {
                             return Some(e);
                         }
                     }
@@ -524,7 +583,8 @@ fn privacy_export_schema() -> serde_json::Value {
         "invites": row(json!({"id": s, "label": {"t": "union", "elems": [s, {"t": "null"}]}, "time": u, "until": u})),
         "devices": row(json!({"root": b, "lost": {"t": "bool"}})),
         "reports": row(json!({"to": b, "about": b, "kind": {"t": "enum", "enum": ["revoke", "lost", "gone"]}})),
-        "from": row(json!({"ref": b, "peer": b, "time": u, "devices": list(b.clone()), "lost": list(b.clone()), "key": {"t": "bool"}})),
+        "from": row(json!({"ref": b, "peer": b, "time": u, "devices": list(b.clone()), "lost": list(b.clone()), "key": {"t": "bool"},
+            "inviter": {"t": "bytes", "opt": true}, "back": {"t": "str", "opt": true}})),
         "config": row(json!({"path": s, "value": s})),
         "records": row(json!({"addresses": list(s.clone()), "time": u, "until": u})),
         "attempts": row(json!({"dial": u, "punch": u, "addresses": list(s.clone()), "tcp-until": {"t": "uint", "opt": true}})),
@@ -644,13 +704,20 @@ pub fn admin_describe(name: &str) -> Option<Value> {
         }
         "admin.invites.remove" => json!({"desc": "remove an open invitation",
             "args": tuple(vec![str_("id")]), "result": nul}),
+        "admin.invites.close" => {
+            json!({"desc": "close an invitation: nobody redeems it any more, the tokens stay valid",
+            "args": tuple(vec![str_("id")]), "result": nul})
+        }
         "admin.invites.revoke" => {
-            json!({"desc": "revoke the tokens of an invitation, of all or one peer",
+            json!({"desc": "revoke the tokens of an invitation, of all or one peer, and close it",
             "args": tuple(vec![str_("id"), json!({"t": "bytes", "opt": true, "desc": "peer-id"})]), "result": {"t": "uint"}})
         }
         "admin.invites.accept" => {
             json!({"desc": "redeem an invitation of another node; the token goes to held/",
-            "args": tuple(vec![str_("invite-text"), json!({"t": "array", "items": {"t": "str"}, "max": crate::invites::MAX_INVITE_GROUPS, "opt": true, "desc": "back-groups"})]),
+            "args": tuple(vec![str_("invite-text"),
+                json!({"t": "union", "elems": [{"t": "array", "items": {"t": "str"}, "max": crate::invites::MAX_INVITE_GROUPS}, nul], "opt": true, "desc": "back-groups"}),
+                json!({"t": "bool", "opt": true, "desc": "device"}),
+                json!({"t": "bool", "opt": true, "desc": "follow"})]),
             "result": {"t": "struct", "fields": {"peer": {"t": "bytes"}, "root": {"t": "bytes"}, "ref": {"t": "bytes"}, "back": {"t": "bool"}, "device": {"t": "bool"}}}})
         }
         "admin.invites.pending" => {
@@ -680,7 +747,8 @@ pub fn admin_describe(name: &str) -> Option<Value> {
                 "old": {"t": "union", "elems": [{"t": "uint"}, {"t": "null"}]},
                 "out": {"t": "array", "items": {"t": "struct", "fields": {"peer": {"t": "union", "elems": [{"t": "bytes"}, {"t": "null"}]}, "time": {"t": "uint"}}}},
                 "waiting": {"t": "array", "items": {"t": "struct", "fields": {"peer": {"t": "bytes"}, "time": {"t": "uint"}}}},
-                "renews": {"t": "union", "elems": [{"t": "uint"}, {"t": "null"}]}}}})
+                "renews": {"t": "union", "elems": [{"t": "uint"}, {"t": "null"}]},
+                "future": {"t": "uint", "opt": true, "desc": "the last renewal is from the future: a clock is wrong, and until then no other one is possible"}}}})
         }
         "admin.key.renew" => {
             json!({"desc": "renew the network key; excluded peers do not get the new one and no connection any more",
@@ -689,7 +757,9 @@ pub fn admin_describe(name: &str) -> Option<Value> {
                 "later": {"t": "bool", "opt": true, "desc": "no second new key within 7 days: exclusions wait until then"},
                 "out": {"t": "array", "items": {"t": "bytes"}, "opt": true, "desc": "peer IDs to exclude"},
                 "back": {"t": "array", "items": {"t": "bytes"}, "opt": true, "desc": "peer IDs to admit again"}}})]),
-            "result": {"t": "struct", "fields": {"from": {"t": "union", "elems": [{"t": "uint"}, {"t": "null"}]}}}})
+            "result": {"t": "struct", "fields": {
+                "from": {"t": "union", "elems": [{"t": "uint"}, {"t": "null"}]},
+                "also": {"t": "array", "items": {"t": "bytes"}, "desc": "other known devices of the excluded peers: they stay unless they are excluded too"}}}})
         }
         "admin.config.get" => json!({"desc": "settings from node.json with defaults",
             "args": tuple(vec![]), "result": {"t": "map"}}),

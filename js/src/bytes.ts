@@ -17,6 +17,46 @@ export function utf8Length(s: string): number {
 	return n;
 }
 
+/**
+ * Bytes that arrive in pieces: a piece costs only its own length, however many and however small they
+ * are. `own` says whether `buf` belongs to the queue, or is still the piece somebody else has made.
+ */
+export type ByteQueue = { buf: Uint8Array; start: number; end: number; own: boolean };
+
+export function newByteQueue(): ByteQueue {
+	return { buf: new Uint8Array(0), start: 0, end: 0, own: false };
+}
+
+/** Appends a piece; a single one is only kept, not copied. */
+export function pushBytes(q: ByteQueue, piece: Uint8Array): void {
+	if (piece.length === 0) return;
+	const n = queuedBytes(q);
+	if (n === 0) return void Object.assign(q, { buf: piece, start: 0, end: piece.length, own: false });
+	if (!q.own || q.end + piece.length > q.buf.length) {
+		// room for as much again: so every byte is copied only a few times
+		const buf = new Uint8Array(2 * (n + piece.length));
+		buf.set(peekBytes(q));
+		Object.assign(q, { buf, start: 0, end: n, own: true });
+	}
+	q.buf.set(piece, q.end);
+	q.end += piece.length;
+}
+
+export function queuedBytes(q: ByteQueue): number {
+	return q.end - q.start;
+}
+
+/** What is in the queue, without a copy: valid until the next {@link pushBytes}. */
+export function peekBytes(q: ByteQueue): Uint8Array {
+	return q.buf.subarray(q.start, q.end);
+}
+
+/** Removes the first `n` bytes; an empty queue holds no memory. */
+export function dropBytes(q: ByteQueue, n: number): void {
+	q.start += n;
+	if (q.start >= q.end) Object.assign(q, newByteQueue());
+}
+
 export function concatBytes(...parts: Uint8Array[]): Uint8Array {
 	const out = new Uint8Array(parts.reduce((n, p) => n + p.length, 0));
 	let o = 0;
@@ -74,12 +114,17 @@ export function base32Encode(b: Uint8Array): string {
 	return out;
 }
 
+/** Lowers A to Z and nothing else, so that every language reads the same (2, PLANUNG IW8). */
+export const lowerText = (s: string): string => s.replace(/[A-Z]+/g, (x) => x.toLowerCase());
+/** Removes spaces, tabs, CR and LF around a text that somebody has copied, and nothing else. */
+export const trimText = (s: string): string => s.replace(/^[ \t\r\n]+/, "").replace(/[ \t\r\n]+$/, "");
+
 /**
  * base32 without padding, case-insensitive. Returns `undefined` for foreign
  * characters, impossible length or non-zero fill bits (canonical encoding only).
  */
 export function base32Decode(s: string): Uint8Array | undefined {
-	const l = s.toLowerCase();
+	const l = lowerText(s);
 	if ([1, 3, 6].includes(l.length % 8)) return undefined;
 	const out = new Uint8Array(Math.floor((l.length * 5) / 8));
 	let bits = 0;

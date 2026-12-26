@@ -493,7 +493,7 @@ export const en = {
 					},
 					{
 						title: "Your own devices",
-						text: "`--device` invites a device of your own: both nodes exchange their invitation roots and may call each other's groups. So this one gets an address with `--listen`. Take special care when you pass on such an invitation: the device may do everything your other devices may.",
+						text: "`--device` invites a device of your own: both nodes exchange their invitation roots and may call each other's groups. So this one gets an address with `--listen`. When you accept, `--device` confirms that the invitation comes from a device of your own. Take special care when you pass on such an invitation: the device may do everything your other devices may.",
 					},
 					{
 						title: "Behind a router: a relay",

@@ -8,9 +8,12 @@ package alligator
 import (
 	"context"
 	"errors"
+	"fmt"
+	"io/fs"
 	"net"
 	"os"
 	"path/filepath"
+	"sync"
 	"syscall"
 	"time"
 )
@@ -36,17 +39,34 @@ func ConfigLocalPath(local any, peer PeerID, dir string) (string, error) {
 	return LocalPath(peer, dir), nil
 }
 
-// ListenLocal listens on the local transport. A file without a listening node
-// behind it is a leftover and is removed; if one is already listening, it fails.
+// umaskMu: the umask belongs to the whole process.
+var umaskMu sync.Mutex
+
+// listenPrivate binds with a umask that gives others nothing: between the bind and the chmod nobody
+// else can connect.
+func listenPrivate(path string) (net.Listener, error) {
+	umaskMu.Lock()
+	defer umaskMu.Unlock()
+	old := syscall.Umask(0o077)
+	defer syscall.Umask(old)
+	return net.Listen("unix", path)
+}
+
+// ListenLocal listens on the local transport. A socket without a listening node
+// behind it is a leftover and is removed; if one is already listening, it fails. Anything else at
+// this path stays (11.1): a mistyped `local` in node.json must not cost a file.
 func ListenLocal(path string) (net.Listener, error) {
-	if _, err := os.Stat(path); err == nil {
+	if st, err := os.Lstat(path); err == nil {
+		if st.Mode()&fs.ModeSocket == 0 {
+			return nil, fmt.Errorf(`there is a file that is not a socket. Set "local" in node.json to another path`)
+		}
 		if c, err := net.DialTimeout("unix", path, time.Second); err == nil {
 			c.Close()
 		} else {
 			os.Remove(path)
 		}
 	}
-	ln, err := net.Listen("unix", path)
+	ln, err := listenPrivate(path)
 	if err != nil {
 		return nil, err
 	}

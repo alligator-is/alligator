@@ -6,6 +6,7 @@ use crate::addrrecord::{MAX_RECORD_ADDRS, MAX_RECORD_LEN, STATIC_EK_OVERHEAD};
 use crate::cbor::{Value, decode_value, encode_value};
 use crate::identity::{PeerId, base32_decode, base32_encode, parse_peer_id, verify_static_key};
 use crate::multiaddr::check_peer_addr;
+use crate::text::{lower_text, trim_text};
 
 /// Precedes every ticket (case-insensitive when reading).
 pub const TICKET_PREFIX: &str = "alg1";
@@ -51,7 +52,7 @@ pub fn ticket_text(t: &Ticket) -> Result<String, TicketError> {
 /// in profile pq and matching the peer ID, at most 1024 bytes without static-ek.
 pub fn parse_ticket(s: &str) -> Result<Ticket, TicketError> {
     let e = TicketError;
-    let l = s.trim().to_ascii_lowercase();
+    let l = lower_text(trim_text(s));
     let raw = base32_decode(l.strip_prefix(TICKET_PREFIX).ok_or(e)?).ok_or(e)?;
     let v = decode_value(&raw).map_err(|_| e)?;
     if encode_value(&v).ok().as_deref() != Some(raw.as_slice()) {

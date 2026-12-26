@@ -2030,6 +2030,14 @@
                 },
                 "key": {
                   "t": "bool"
+                },
+                "inviter": {
+                  "t": "bytes",
+                  "opt": true
+                },
+                "back": {
+                  "t": "str",
+                  "opt": true
                 }
               }
             }
@@ -2438,8 +2446,23 @@
         "t": "null"
       }
     },
+    "admin.invites.close": {
+      "desc": "close an invitation: nobody redeems it any more, the tokens stay valid",
+      "args": {
+        "t": "tuple",
+        "elems": [
+          {
+            "t": "str",
+            "desc": "id"
+          }
+        ]
+      },
+      "result": {
+        "t": "null"
+      }
+    },
     "admin.invites.revoke": {
-      "desc": "revoke the tokens of an invitation, of all or one peer",
+      "desc": "revoke the tokens of an invitation, of all or one peer, and close it",
       "args": {
         "t": "tuple",
         "elems": [
@@ -2468,13 +2491,31 @@
             "desc": "invite-text"
           },
           {
-            "t": "array",
-            "items": {
-              "t": "str"
-            },
-            "max": 4,
+            "t": "union",
+            "elems": [
+              {
+                "t": "array",
+                "items": {
+                  "t": "str"
+                },
+                "max": 4
+              },
+              {
+                "t": "null"
+              }
+            ],
             "opt": true,
             "desc": "back-groups"
+          },
+          {
+            "t": "bool",
+            "opt": true,
+            "desc": "device"
+          },
+          {
+            "t": "bool",
+            "opt": true,
+            "desc": "follow"
           }
         ]
       },
@@ -2703,6 +2744,11 @@
                 "t": "null"
               }
             ]
+          },
+          "future": {
+            "t": "uint",
+            "opt": true,
+            "desc": "the last renewal is from the future: a clock is wrong, and until then no other one is possible"
           }
         }
       }
@@ -2759,6 +2805,13 @@
                 "t": "null"
               }
             ]
+          },
+          "also": {
+            "t": "array",
+            "items": {
+              "t": "bytes"
+            },
+            "desc": "other known devices of the excluded peers: they stay unless they are excluded too"
           }
         }
       }

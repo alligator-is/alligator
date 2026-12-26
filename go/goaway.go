@@ -157,7 +157,7 @@ func goingAwayHook(c *RPCConn, first bool) func() {
 
 // nothingOpen: no call is open and everything has gone out; c.mu is locked.
 func nothingOpen(c *RPCConn) bool {
-	return openCalls(c)+c.unsent+c.unwritten == 0
+	return openCalls(c)+c.unsent+unwritten(c) == 0
 }
 
 // allArrived: the other side has said $goaway, and all its calls are here; c.mu is locked. Only over
@@ -223,35 +223,43 @@ func startClosing(c *RPCConn, grace, maxWait time.Duration) {
 	}()
 }
 
-// ValueSize estimates the encoded size of a value in bytes; for the byte budget
-// (SPEC 6.5) the order of magnitude is enough.
+// ValueSize is roughly what a value takes in memory, for the byte budget (SPEC 6.5). Not as
+// encoded: an empty map is one byte on the wire and 64 here.
 func ValueSize(v any) int {
 	switch x := v.(type) {
 	case []byte:
-		return len(x) + 3
+		return len(x) + 48
 	case string:
-		return len(x) + 3
+		return len(x) + 32
 	case []any:
-		n := 3
+		n := 40
 		for _, y := range x {
 			n += ValueSize(y)
 		}
 		return n
 	case map[any]any:
-		n := 3
+		n := mapSize(len(x))
 		for k, y := range x {
 			n += ValueSize(k) + ValueSize(y)
 		}
 		return n
 	case map[string]any:
-		n := 3
+		n := mapSize(len(x))
 		for k, y := range x {
-			n += len(k) + 3 + ValueSize(y)
+			n += len(k) + 32 + ValueSize(y)
 		}
 		return n
 	default:
-		return 9
+		return 24
 	}
+}
+
+// mapSize is what a map takes besides its entries: the first one brings a whole group of slots.
+func mapSize(entries int) int {
+	if entries == 0 {
+		return 64
+	}
+	return 320
 }
 
 // releaseBytes frees bytes of a call in the budget (c.mu is locked) and wakes

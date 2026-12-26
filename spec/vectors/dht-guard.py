@@ -3,7 +3,7 @@ from Go, TS and Rust. Generates vectors/dht-guard.json:
 python vectors/dht-guard.py vectors/dht-guard.json"""
 import ipaddress, json, random, sys
 
-WINDOW_S, NONCES, REQUESTS, STORES, PINGS = 60, 100_000, 50, 30, 20
+WINDOW_S, NONCES, PER_NET, REQUESTS, STORES, PINGS = 60, 100_000, 100, 50, 30, 20
 T0 = 1_800_000_000  # Unix time in s at clock 0
 
 
@@ -14,14 +14,19 @@ def source(ip):
     return str(a) if a.version == 4 else str(ipaddress.ip_network((a, 64), strict=False))
 
 
+def network(ip):
+    s = source(ip)
+    return s if ":" not in s else str(ipaddress.ip_network(s).supernet(new_prefix=48))
+
+
 # The model keeps plain lists of everything that was accepted and counts anew each time.
 class Case:
-    def __init__(self, what, requests=REQUESTS, stores=STORES, nonces=NONCES, pings=PINGS):
-        self.head = dict(what=what, requestsPerIp=requests, storesPerIp=stores, nonces=nonces, pings=pings)
+    def __init__(self, what, requests=REQUESTS, stores=STORES, nonces=NONCES, pings=PINGS, per_net=PER_NET):
+        self.head = dict(what=what, requestsPerIp=requests, storesPerIp=stores, nonces=nonces, noncesPerNet=per_net, pings=pings)
         self.max = dict(request=(requests, 1000), store=(stores, 60_000), ping=(pings, 1000))
         self.used = dict(request=[], store=[], ping=[])  # (key) of the running window
         self.start = dict(request=0, store=0, ping=0)
-        self.accepted = []  # (t, nonce)
+        self.accepted = []  # (t, nonce, network)
         self.clock, self.shift, self.steps = 1_000_000, 0, []
         cases.append(self)
 
@@ -52,14 +57,16 @@ class Case:
             want = "time"
         else:
             self.accepted = [a for a in self.accepted if a[0] + WINDOW_S >= now]
-            if (t, nonce) in self.accepted:
+            mine = sum(a[2] == network(ip) for a in self.accepted)
+            room = self.head["nonces"] - len(self.accepted)
+            if any(a[:2] == (t, nonce) for a in self.accepted):
                 want = "replay"
             elif not self.count("request", source(ip)):
                 want = "rate"
-            elif len(self.accepted) >= self.head["nonces"]:
+            elif room <= 0 or (room <= self.head["nonces"] / 2 and mine >= self.head["noncesPerNet"]):
                 want = "full"
             else:
-                self.accepted.append((t, nonce))
+                self.accepted.append((t, nonce, network(ip)))
                 want = "ok"
         self.steps.append(dict(event="request", ip=ip, nonce=nonce, t=t, now=now, clock=self.clock, want=want, remembered=len(self.accepted)))
         return self
@@ -95,6 +102,22 @@ c.request("a").request("b").request("b").wait(1000).request("b")
 c = Case("no room for more nonces", nonces=3)
 c.request("a").request("b").request("c").request("d").request("a").wait(61_000).request("d").request("a", dt=-61)
 
+c = Case("half full: from then on a network has its share, the others go on", nonces=10, per_net=3)
+for i in range(8):
+    c.request(f"a{i}")
+c.request("b0", ip="192.0.2.2").request("b1", ip="192.0.2.2").request("b2", ip="::ffff:192.0.2.2").request("b3", ip="192.0.2.2").request("c0", ip="192.0.2.3").request("c1", ip="192.0.2.3").request("d", ip="192.0.2.4")
+c.wait(60_000).request("a8").wait(1000).request("a8").request("a9")
+
+c = Case("a network of IPv6 is the /48", nonces=8, per_net=2)
+for i in range(6):
+    c.request(f"a{i}", ip=f"2001:db8:0:{i}::1")
+c.request("b0", ip="2001:db8:1::1").request("b1", ip="2001:db8:1:1::1").request("b2", ip="2001:db8:1:2::1").request("e", ip="192.0.2.1")
+
+c = Case("an odd limit", nonces=5, per_net=1)
+for i in range(4):
+    c.request(f"a{i}")
+c.request("b", ip="192.0.2.2").request("c", ip="192.0.2.3").request("d", ip="192.0.2.4")
+
 c = Case("repetitions and wrong times do not count for the limit per IP", requests=2)
 c.request("a").request("a").request("x", dt=99).request("a").request("b").request("c")
 
@@ -125,13 +148,20 @@ for step in range(400):
     else:
         c.ping()
 
+rnd = random.Random(6)
+c = Case("random walk, few places", requests=1000, nonces=60, per_net=6)
+for step in range(400):
+    c.wait(rnd.choice([0, 100, 1000, 3000]))
+    ip = rnd.choice(["192.0.2.1"] * 5 + [f"192.0.2.{rnd.randrange(2, 20)}", f"2001:db8:{rnd.randrange(4)}:{rnd.randrange(9)}::1"])
+    c.request(f"n{step}", ip=ip, dt=rnd.choice([0, 0, -30, 30]))
+
 COMMENT = [
     "Alligator v2, what a node of the DHT accepts (SPEC 2.3; PLANUNG 69: DH5, DH16). The expectations come from an independent model (dht-guard.py) outside the three implementations.",
     "Each case starts with an empty memory and its own limits. ip is the source of the packet; now is the Unix time in s, clock another clock in ms that is never set back.",
-    "request: a request that was decrypted and read, with the nonce of its packet and its time t. want: ok, time (outside the window), replay (this packet was here), rate (too many from this IP) or full (no room for the nonce); remembered: how many nonces are kept afterwards (after time: as before).",
+    "request: a request that was decrypted and read, with the nonce of its packet and its time t. want: ok, time (outside the window), replay (this packet was here), rate (too many from this IP) or full (no room for the nonce: nonces are kept, or half of them and noncesPerNet from this network, the IPv4 address or IPv6 /48); remembered: how many nonces are kept afterwards (after time: as before).",
     "store: may this IP store one more entry in this minute? ping: may the node send one more ping in this second?",
 ]
-limits = dict(timeWindowS=WINDOW_S, requestsPerIp=REQUESTS, storesPerIp=STORES, nonces=NONCES, pings=PINGS)
+limits = dict(timeWindowS=WINDOW_S, requestsPerIp=REQUESTS, storesPerIp=STORES, nonces=NONCES, noncesPerNet=PER_NET, pings=PINGS)
 
 
 def line(v):

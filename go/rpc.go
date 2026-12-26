@@ -100,6 +100,9 @@ type RPCConfig struct {
 	PingAfter time.Duration
 	// PingTimeout: no answer to $ping for this long → connection lost (502 locally); 0 = 30 s.
 	PingTimeout time.Duration
+	// WriteTimeout: something waits to go out and the peer takes nothing for this long →
+	// connection lost (SPEC 6.5); 0 = 30 s.
+	WriteTimeout time.Duration
 	// HandlerTimeout is the maximum duration of handlers for calls and NOTIFY, and of a
 	// blocked send in a stream (PLANUNG LB3/LB4); timeoutS in $describe replaces it per
 	// method. 0 = 5 min, < 0 = never.
@@ -133,6 +136,7 @@ type callEntry struct {
 	outFault     error // first violation of item/result; the call ends with it
 
 	noSlot      bool          // caller: $ping, no slot under MaxOutbound
+	canceled    bool          // caller: canceled and among RPCConn.aborting
 	sendTimeout time.Duration // callee: longest wait for credits (LB4); 0 = none
 	// quiet: holds the connection open without being a sign of life, no $ping for it
 	// (node.conn.hold, PLANUNG VM10)
@@ -151,15 +155,16 @@ type RPCConn struct {
 	mu  sync.Mutex
 	// opening is held for reading from the check that an own call may start until its CALL is
 	// queued: the own $goaway waits for it and so never overtakes a CALL. Taken before mu.
-	opening sync.RWMutex
-	unsent  int // frames of finished steps that are not queued yet; the connection stays open for them
-	// Over QUIC, where each call has a stream (lanes.go): frames that are queued but not written; the
-	// CALLs sent and received, without $ping, and how many the other side says it has sent
-	// ($goaway); and whether the connection ends as soon as the last answer is here.
-	unwritten       int
+	opening  sync.RWMutex
+	aborting int // own calls canceled and not answered yet that need no slot anymore; see freeSlot
+	unsent   int // frames of finished steps that are not queued yet; the connection stays open for them
+	// Over QUIC, where each call has a stream (lanes.go): the CALLs sent and received, without $ping, and
+	// how many the other side says it has sent ($goaway); and whether the connection ends as soon as the
+	// last answer is here.
 	called, arrived uint64
 	announced       uint64
 	endingSoon      bool
+	greeted         bool // something went out on the lane of the connection, which comes first (5.6)
 	// lookupConn is the registration with cfg.Lookup for the single hop (lookup.go)
 	lookupConn  *LookupConn
 	out         map[uint64]*callEntry // own calls, until the ID is free
@@ -181,15 +186,20 @@ type RPCConn struct {
 	conce       sync.Once
 	last        time.Time
 	opened      time.Time // when it was set up (for 5.2)
-	// roots the other side does not know, with the time of its answer (8.8; under the lock
-	// of cfg.Revocations)
+	// roots the other side does not know or gave a useless answer for, with the time of its
+	// answer (8.8; under the lock of cfg.Revocations)
 	unknownRoots map[string]time.Time
 	lastRecv     time.Time // last received message (for $ping, LB2)
 	pinging      bool      // a $ping is under way
-	once         sync.Once
-	lonce        sync.Once
+	// the read loop waits (6.5), and until when it last did: what the peer sent meanwhile was not
+	// read, so no $ping counts against it
+	paused    bool
+	lastPause time.Time
+	once      sync.Once
+	lonce     sync.Once
 
 	lane         *lane         // frames of the connection, over QUIC only NOTIFYs
+	outbox       outbox        // what waits to go out (SPEC 5, 6.5)
 	slots        chan struct{} // one entry per own open call (SPEC 6.5)
 	sentMessages atomic.Uint64
 	sentFrames   atomic.Uint64
@@ -202,7 +212,8 @@ type RPCConn struct {
 	helloLoad  bool                   // tokens from the HELLO are still being loaded (8.7); under mu
 	helloToks  chan struct{}          // closed once the tokens from the HELLO are loaded (or failed)
 	admitTimer *time.Timer
-	admitting  int // what runs and may still admit the peer: loading the tokens of its HELLO, $present, $invite; under mu
+	firstTimer *time.Timer // see FirstMessageAfter; set before the loops start
+	admitting  int         // what runs and may still admit the peer: loading the tokens of its HELLO, $present, $invite; under mu
 	// admission deadline and its rest while calls run ($invite, guests of a relay; EL12, RF2);
 	// under mu
 	admitDeadline time.Time
@@ -243,6 +254,11 @@ func rpcFor(cfg RPCConfig, peer PeerID) RPCConfig {
 	return cfg
 }
 
+// FirstMessageAfter: a dialed connection over which nothing has gone out by then sends an empty message.
+// The other side counts the connection only from the first message on and closes it if none comes (SPEC 4,
+// PLANUNG HS1).
+const FirstMessageAfter = 2 * time.Second
+
 // ServeRPC starts the call layer on a connection after the HELLO. svc = nil: no
 // own methods.
 func ServeRPC(sc *SecureConn, svc *Service, cfg RPCConfig) *RPCConn {
@@ -267,6 +283,9 @@ func ServeRPC(sc *SecureConn, svc *Service, cfg RPCConfig) *RPCConn {
 	if cfg.PingTimeout <= 0 {
 		cfg.PingTimeout = DefaultPingTimeout
 	}
+	if cfg.WriteTimeout <= 0 {
+		cfg.WriteTimeout = DefaultWriteTimeout
+	}
 	if cfg.HandlerTimeout == 0 {
 		cfg.HandlerTimeout = DefaultHandlerTimeout
 	}
@@ -280,10 +299,12 @@ func ServeRPC(sc *SecureConn, svc *Service, cfg RPCConfig) *RPCConn {
 		SC: sc, Peer: sc.RemotePeerID, svc: svc, cfg: cfg,
 		out: map[uint64]*callEntry{}, in: map[uint64]*callEntry{},
 		live: make(chan struct{}), done: make(chan struct{}), closing: make(chan struct{}), away: make(chan struct{}), last: time.Now(), opened: time.Now(), lastRecv: time.Now(),
-		lane: &lane{queue: make(chan queued, 256)}, slots: make(chan struct{}, cfg.MaxOutbound),
+		lane: newLane(nil), slots: make(chan struct{}, cfg.MaxOutbound),
 		helloToks: make(chan struct{}),
 	}
 	c.bufFree = sync.NewCond(&c.mu)
+	c.outbox.stalled = time.AfterFunc(time.Hour, func() { checkStalled(c) })
+	c.outbox.stalled.Stop()
 	c.own = map[string]TokenBundle{}
 	for _, b := range ownTokens(cfg, c.Peer) {
 		c.own[string(TokenRef(b.Token))] = b
@@ -302,6 +323,14 @@ func ServeRPC(sc *SecureConn, svc *Service, cfg RPCConfig) *RPCConn {
 	}
 	if c.admitted { // open mode and the local transport admit at once
 		auditOpen(c)
+	}
+	if sc.Initiator {
+		// A pool sends one at once over the connection it keeps; this is for everybody else.
+		c.firstTimer = time.AfterFunc(FirstMessageAfter, func() {
+			if !isClosed(c) && c.sentMessages.Load() == 0 {
+				send(c, c.lane, Frame{Type: FramePad})
+			}
+		})
 	}
 	startAccess(c)
 	startRevocationPoll(c)
@@ -368,6 +397,9 @@ func shutdown(c *RPCConn) {
 		if c.admitTimer != nil {
 			c.admitTimer.Stop()
 		}
+		if c.firstTimer != nil {
+			c.firstTimer.Stop()
+		}
 		if c.counted {
 			accessClosed(c.cfg.Access, []byte(c.Peer))
 		}
@@ -388,14 +420,71 @@ func shutdown(c *RPCConn) {
 		close(c.done)
 		c.bufFree.Broadcast()
 		c.mu.Unlock()
+		dropOutbox(c)
 	})
+}
+
+const (
+	// MaxAborting: this many canceled own calls without an answer take no slot; every further one keeps its
+	// own (SPEC 6.5). Over QUIC only as many as leave streams for others (5.6).
+	MaxAborting = 1024
+	// CanceledSlotAfter: over QUIC a canceled own call gives its slot back after this time at the latest.
+	CanceledSlotAfter = 10 * time.Second
+)
+
+func maxAborting(c *RPCConn) int {
+	if ownLanes(c) {
+		return max(QUICCalls-c.cfg.MaxOutbound, 0)
+	}
+	return MaxAborting
+}
+
+// freeSlot frees the slot of an own call under MaxOutbound once it is over, or already when this side cancels
+// it: the callee answers in the order it reads, so before the next CALL (6.2), and one that never does must
+// not take all slots. Over QUIC the next CALL may overtake the ERROR on another stream, so there the
+// answer frees it, or CanceledSlotAfter. c.mu is locked.
+func freeSlot(c *RPCConn, e *callEntry, was, now CallPhase) {
+	switch {
+	case was == now:
+	case now == PhaseAborting:
+		if !ownLanes(c) {
+			freeCanceled(c, e)
+			return
+		}
+		time.AfterFunc(CanceledSlotAfter, func() {
+			c.mu.Lock()
+			defer c.mu.Unlock()
+			if e.st.Phase == PhaseAborting {
+				freeCanceled(c, e)
+			}
+		})
+	case now != PhaseClosed:
+	case !e.canceled:
+		<-c.slots
+	default:
+		if c.aborting--; c.aborting >= maxAborting(c) {
+			<-c.slots
+		}
+	}
+}
+
+// freeCanceled: a canceled call needs no slot anymore, unless there are too many of them; c.mu is locked.
+func freeCanceled(c *RPCConn, e *callEntry) {
+	e.canceled = true
+	if c.aborting++; c.aborting <= maxAborting(c) {
+		<-c.slots
+	}
 }
 
 // stepEntry applies an event to a call (c.mu is locked) and carries out the
 // notification to the application. The caller sends the frames after unlocking.
 func stepEntry(c *RPCConn, e *callEntry, ev CallEvent) CallStep {
 	st, r := StepCall(e.st, ev)
+	was := e.st.Phase
 	e.st = st
+	if !e.callee && !e.noSlot {
+		freeSlot(c, e, was, st.Phase)
+	}
 	switch r.App.Type {
 	case AppItem:
 		n := ValueSize(r.App.Value)
@@ -421,9 +510,6 @@ func stepEntry(c *RPCConn, e *callEntry, ev CallEvent) CallStep {
 			}
 		} else if c.out[st.ID] == e {
 			delete(c.out, st.ID) // ID free
-			if !e.noSlot {
-				<-c.slots
-			}
 		}
 	}
 	if r.Local == nil {
@@ -464,14 +550,15 @@ func pingLoop(c *RPCConn) {
 			return
 		case <-tick.C:
 			c.mu.Lock()
-			due := !c.pinging && pingWanted(c) && time.Since(c.lastRecv) >= c.cfg.PingAfter
+			due := !c.pinging && !c.paused && pingWanted(c) && time.Since(c.lastRecv) >= c.cfg.PingAfter
 			if due {
 				c.pinging = true
 			}
 			c.mu.Unlock()
 			if due {
 				go func() {
-					if pingWithin(c, c.cfg.PingTimeout) {
+					start := time.Now()
+					if pingWithin(c, c.cfg.PingTimeout) || pausedSince(c, start) {
 						c.mu.Lock()
 						c.pinging = false
 						c.mu.Unlock()
@@ -482,6 +569,13 @@ func pingLoop(c *RPCConn) {
 			}
 		}
 	}
+}
+
+// pausedSince: this side has not read all the time since start (6.5), so an answer may be waiting.
+func pausedSince(c *RPCConn, start time.Time) bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return !isClosed(c) && (c.paused || c.lastPause.After(start))
 }
 
 // pingWanted: calls are open that want a sign of life; a hold does not (PLANUNG VM10: 0 bytes

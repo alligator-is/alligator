@@ -7,12 +7,14 @@ mod common;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
+use alligator::authorizer::TokenBundle;
 use alligator::identity::{PeerId, Profile, create_identity, peer_id_text};
 use alligator::renewals::{
-    KeyRing, RENEWAL_FAST_MS, RENEWAL_SPREAD_MS, RENEWALS_FILE, app_key_id, is_excluded,
-    load_key_ring, ring_at, ring_keys,
+    KeyRing, RENEWAL_FAST_MS, RENEWAL_SPREAD_MS, RENEWALS_FILE, RenewalChange, RenewalSigner,
+    RenewalTrust, TakeResult, app_key_id, is_excluded, load_key_ring, make_renewal, ring_at,
+    ring_keys, save_key_ring, take_renewal,
 };
-use alligator::roots::parse_root_id_text;
+use alligator::roots::{parse_root_id_text, parse_token_text};
 
 const PASS: &str = "richtig-lange-passphrase";
 
@@ -87,7 +89,8 @@ fn stranger(n: u8) -> PeerId {
 
 /// Every key of the ring but the one everybody starts with, for the check that none is shown.
 fn secrets(r: &KeyRing) -> Vec<String> {
-    r.keys.values().cloned().chain([r.start.clone()]).collect()
+    let keys = r.keys.values().map(|k| k.key.clone());
+    keys.chain([r.start.clone()]).collect()
 }
 
 #[test]
@@ -188,6 +191,64 @@ fn what_a_service_has_heard_of_in_the_meantime_counts_too() {
         let r = ring(&dir);
         assert!(is_excluded(&r, &stranger(9).0));
         assert_eq!(ring_keys(&r).len(), 3);
+    }
+}
+
+/// A service writes what it has signed itself into its own folder: everybody else in the network would
+/// refuse it, so the root does not sign it either. With the right to it the same renewal counts.
+#[test]
+fn a_service_cannot_get_something_signed_through_its_file() {
+    let (d, net) = project();
+    ok(&d, "stack", &["network", "renew"]);
+    let file = net.join("splat").join(RENEWALS_FILE);
+    let start = start_key(&net);
+    let me = create_identity(&[5; 32], Profile::Pq).unwrap();
+    let signed = |token: Option<TokenBundle>, out: u8, at: u64| {
+        let mut r = load_key_ring(&file, &start).unwrap();
+        let by = RenewalSigner::Identity {
+            identity: &me,
+            token: token.as_ref(),
+        };
+        let c = RenewalChange {
+            out: vec![stranger(out).0],
+            ..RenewalChange::default()
+        };
+        let (e, key) = make_renewal(&r, &by, at, &c, None).unwrap();
+        let trust = |_: &_, _: &_| Some(RenewalTrust::default());
+        assert_eq!(take_renewal(&mut r, &e, &[key], at, trust), TakeResult::Ok);
+        save_key_ring(&file, &r).unwrap();
+    };
+    signed(None, 9, now());
+    let out = ok(&d, "stack", &["network", "renew"]);
+    assert!(out.contains("not taken over from"), "{out}");
+    for dir in [net.clone(), net.join("splat")] {
+        let r = ring(&dir);
+        assert!(!is_excluded(&r, &stranger(9).0));
+        assert_eq!((ring_keys(&r).len(), r.renewals.len()), (3, 1));
+    }
+
+    // a token of the root of the network with the right to it
+    let id = peer_id_text(&me.peer_id);
+    let to = d.0.join("work/right.token");
+    let args = ["token", "issue", &id, "--right", "node.key.renew", "--out"];
+    let root = d.0.join("home/stack-dev.root");
+    let more = [to.to_str().unwrap(), "--file", root.to_str().unwrap()];
+    ok(&d, "", &[&args[..], &more].concat());
+    let text = std::fs::read_to_string(&to).unwrap();
+    signed(Some(parse_token_text(text.trim()).unwrap()), 8, now());
+    let out = ok(&d, "stack", &["network", "renew"]);
+    assert!(!out.contains("not taken over"), "{out}");
+    for dir in [net.clone(), net.join("images"), net.join("splat")] {
+        assert!(is_excluded(&ring(&dir), &stranger(8).0));
+    }
+    // nothing is left over from writing
+    let left = |x: &Path| x.to_string_lossy().ends_with(".tmp");
+    for dir in [net.clone(), net.join("splat")] {
+        assert!(
+            !std::fs::read_dir(dir)
+                .unwrap()
+                .any(|e| left(&e.unwrap().path()))
+        );
     }
 }
 

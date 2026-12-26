@@ -84,3 +84,11 @@ test("objects and maps", () => {
 	assert.throws(() => encodeValue(undefined as unknown as Value), (e) => isAlligatorError(e, "value"));
 	assert.throws(() => encodeValue("\ud800"), (e) => isAlligatorError(e, "value"));
 });
+
+test("the text of an ERROR has at most 1024 bytes, when sent and when read (IN12)", () => {
+	const long = "\u00fc".repeat(2000);
+	const sent = encodeFrames([{ type: "error", id: 1, code: 400, message: long }]);
+	const f = { type: "error", id: 1, code: 400, message: "\u00fc".repeat(512) };
+	assert.deepEqual([decodeFrames(sent), sent.length < 1040], [[f], true]);
+	assert.deepEqual(decodeFrames(encodeValue([4, 1, 400, long])), [f]);
+});

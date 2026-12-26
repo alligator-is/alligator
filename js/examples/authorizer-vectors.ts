@@ -33,6 +33,11 @@
  *
  * adds (or replaces) the token `slow` and the scenario on checks that take too long (PLANUNG HL1,
  * HL10), and marks `busy` in the one on the time limit.
+ *
+ *   node examples/authorizer-vectors.ts ../spec/vectors/authorizer.json --own-facts
+ *
+ * adds (or replaces) the tokens `f_*` and the scenarios on facts that a restricted root writes into
+ * its own token (PLANUNG TK1), on empty bytes and negative numbers as an argument (TK2) and on one token with other bytes (TK6).
  */
 import { readFileSync, writeFileSync } from "node:fs";
 import {
@@ -344,7 +349,7 @@ if (process.argv.includes("--busy")) {
 	const old = JSON.parse(readFileSync(file, "utf8")) as Old;
 	// One check over 200^3 combinations, added by the holder: far more than any time limit.
 	const facts = Array.from({ length: 200 }, (_, i) => `a(${i});`).join("\n");
-	const slow = custom(rootA, `holder(hex:${toHex(P1)}); right("echo"); right("slow.only");`, [`${facts}\ncheck if a($x), a($y), a($z), $x + $y + $z === 9999;`]);
+	const slow = custom(rootA, `holder(hex:${toHex(P1)}); right("echo"); right("slow.only");`, [`${facts}\ncheck if a($x), a($y), a($z), $x - $y - $z === 9999;`]);
 	const bundles: Record<string, TokenBundle> = { slow: { token: slow }, basis: { token: fromHex(old.tokens["basis"]!.token) } };
 	const limits = { facts: 1000, iterations: 100, timeMs: 50 };
 	const name = "A check that takes too long: busy, not forbidden (HL1)";
@@ -369,6 +374,67 @@ if (process.argv.includes("--busy")) {
 	comment[line] = "call: args as CBOR (hex); expects allow, cached (decision from the cache, 60 s, not with arg) and busy (429 instead of 403: a check took too long, 8.5; missing = false, null = depends on the library: too many facts or too long). The limit of such checks per peer (9.2) does not count here: reset it before each call.";
 	writeFileSync(file, JSON.stringify(old, null, 2) + "\n");
 	console.log(`authorizer.json: ${steps.map((x) => ("expect" in x ? JSON.stringify(x.expect) : "")).join(" ")}`);
+	process.exit(0);
+}
+
+if (process.argv.includes("--own-facts")) {
+	const file = process.argv[2]!;
+	const old = JSON.parse(readFileSync(file, "utf8")) as Old;
+	const access = `${ACCESS}\ngroup_right("org:x", "echo");\ngroup_prefix("org:x", "chat.");\ngroup_right("other", "vault.read");`;
+	const h = (p: Uint8Array) => `hex:${toHex(p)}`;
+	const again = custom(rootA, `holder(${h(P1)}); right("echo");`);
+	// The same fields in another order, and the length of the first one with one byte more than it needs.
+	const [first, rest] = ((): [Uint8Array, Uint8Array] => {
+		const n = (again[1]! & 0x7f) | (again[2]! << 7);
+		if (again[0] !== 0x12 || again[1]! < 0x80 || again[2]! > 0x7f) throw new Error("the first field is not as expected");
+		return [again.slice(0, 3 + n), again.slice(3 + n)];
+	})();
+	const f: Record<string, Uint8Array> = {
+		f_prefix: custom(rootB, `holder(${h(P1)}); group("org:x"); group_prefix("org:x", "");`),
+		f_right: custom(rootB, `holder(${h(P1)}); group("org:x"); group_right("org:x", "vault.read"); group_right("org:x", "status");`),
+		f_method: custom(rootB, `holder(${h(P2)}); group("org:x"); method("echo"); method("chat.send");`),
+		f_rule: custom(rootB, `holder(${h(P3)}); group("org:x"); group_right("org:x", $m) <- method($m); group_prefix($g, "") <- group($g); right($m) <- method($m);`),
+		f_same: again,
+		f_same_order: Uint8Array.from([...rest, ...first]),
+		f_same_length: Uint8Array.from([first[0]!, first[1]!, first[2]! | 0x80, 0, ...first.slice(3), ...rest]),
+		f_arg: custom(rootA, `holder(${h(P2)}); right("chat.send"); check if arg(0, $k), {hex:aa01, hex:bb02}.contains($k);`),
+		f_negative: custom(rootA, `holder(${h(P2)}); right("echo"); check if arg(0, $n), 0 - $n === 7;`),
+	};
+	const scope: RootScope = { prefixes: ["compute."], groups: ["org:x"] };
+	const scoped = (p: string) => ["echo", "chat.send", "vault.read", "status", "admin.status", "compute.start"].map((m) => call(p, m));
+	const empty = [new Uint8Array()];
+	const plans: Array<{ name: string; scoped: boolean; steps: Array<[string, string] | ReturnType<typeof call> | { revoke: string }> }> = [
+		{ name: "A restricted root gives itself nothing with facts of its own (TK1)", scoped: true, steps: [add("P1", "f_prefix"), add("P1", "f_right"), ...scoped("P1"), add("P2", "f_method"), ...scoped("P2"), add("P3", "f_rule"), ...scoped("P3")] },
+		{ name: "Empty bytes as an argument (TK2)", scoped: false, steps: [add("P1", "f_same"), call("P1", "echo", T1, empty), add("P2", "f_arg"), call("P2", "chat.send", T1, empty), call("P2", "chat.send", T1, [fromHex("aa01")])] },
+		{ name: "Negative numbers as an argument (TK2)", scoped: false, steps: [add("P1", "f_same"), call("P1", "echo", T1, [-7]), add("P2", "f_negative"), call("P2", "echo", T1, [-7]), call("P2", "echo", T1, [-8]), call("P2", "echo", T1, [7])] },
+		{ name: "The same token with other bytes (TK6)", scoped: false, steps: [add("P1", "f_same"), add("P1", "f_same_order"), add("P1", "f_same_length"), call("P1", "echo"), { revoke: "f_same" }, call("P1", "echo"), add("P1", "f_same_order"), add("P1", "f_same_length")] },
+	];
+	const made = [];
+	for (const plan of plans) {
+		const roots = [toHex(rootA.rootId), ...(plan.scoped ? [toHex(rootB.rootId)] : [])];
+		const az = await createAuthorizer({ profile: "classic", node: NODE, roots: roots.map(fromHex), access: parseAccess(access), limits: { timeMs: 1000, tokensPerPeer: 8 } });
+		if (plan.scoped) setRootScope(az, rootB.rootId, scope);
+		const steps: Step[] = [];
+		for (const s of plan.steps) {
+			if (Array.isArray(s)) steps.push({ add: { peer: s[0], token: s[1] }, expect: addToken(az, hexPeer[s[0]]!, { token: f[s[1]]! }) });
+			else if ("revoke" in s) {
+				const id = (await inspectToken(f[s.revoke]!, rootA.rootId)).blocks[0]!.revocationId;
+				revoke(az, [id]);
+				steps.push({ revoke: [toHex(id)] });
+			} else steps.push({ call: { peer: s.p, method: s.method, kind: s.kind, args: toHex(encodeValue(s.args)), time: s.time }, expect: shownDecision(authorize(az, { peer: hexPeer[s.p]!, method: s.method, kind: s.kind, args: s.args, now: new Date(s.time) })) });
+		}
+		made.push({ name: plan.name, profile: "classic", roots, ...(plan.scoped ? { scopes: [{ root: toHex(rootB.rootId), scope }] } : {}), tokensPerPeer: 8, access, steps });
+	}
+	old.scenarios = [...old.scenarios.filter((x) => !plans.some((p) => p.name === x.name)), ...made];
+	for (const [k, t] of Object.entries(f)) old.tokens[k] = { token: toHex(t) };
+	const time = "2027-01-01T00:00:00Z";
+	const name = "empty bytes";
+	const args: Value[] = [new Uint8Array(), "a", new Uint8Array(1)];
+	const azF = await createAuthorizer({ profile: "classic", node: NODE, roots: [] });
+	const fact = { name, peer: toHex(P1), method: "echo", kind: 0, args: toHex(encodeValue(args)), time, facts: callFacts(azF, { peer: P1, method: "echo", kind: 0, args, now: new Date(time) }) ?? null };
+	old["facts"] = [...(old["facts"] as Array<{ name: string }>).filter((x) => x.name !== name), fact];
+	writeFileSync(file, JSON.stringify(old, null, 2) + "\n");
+	for (const m of made) console.log(`${m.name}: ${m.steps.map((x) => ("call" in x ? `${x.call.method}=${(x.expect as { allow: boolean }).allow}` : "expect" in x ? x.expect : "revoke")).join(" ")}`);
 	process.exit(0);
 }
 
@@ -552,6 +618,7 @@ const factCases: Array<[string, string, number, Value[], string]> = [
 	["empty method name", "", 0, [], "2027-01-01T00:00:00Z"],
 	["method name with umlaut", "grüße", 0, [], "2027-01-01T00:00:00Z"],
 	["long string", "echo", 0, ["x".repeat(1024), "y".repeat(1025)], "2027-01-01T00:00:00Z"],
+	["empty bytes", "echo", 0, [new Uint8Array(), "a", new Uint8Array(1)], "2027-01-01T00:00:00Z"],
 ];
 const facts = factCases.map(([name, method, kind, args, time]) => {
 	const enc = encodeValue(args);

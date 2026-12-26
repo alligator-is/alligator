@@ -271,13 +271,20 @@ func TestReachOverQUIC(t *testing.T) {
 		{"TCP, but not QUIC", [][]byte{tcpAddrOf(t, a), silentUDP(t)}, ReachPublic},
 		{"nothing decided about TCP", [][]byte{closed, silentUDP(t)}, ReachUnknown}, // the same address again: 429
 	} {
-		r := CheckReach(ctx, helpers, seen, x.addrs)
+		r := CheckReach(ctx, helpers, seen, x.addrs, &a.heard)
 		if r.State != x.want {
 			t.Fatalf("%s: %+v", x.name, r)
 		}
 		if x.name == "QUIC, but not TCP" && (len(r.Reachable) != 1 || !isQUICAddr(r.Reachable[0])) {
 			t.Fatal("the address over QUIC goes into the record:", addrTexts(t, r.Reachable))
 		}
+	}
+	// a handshake over the other transport proves nothing
+	a.heard.begin(false)
+	a.heard.addQUIC(helpers[0].Peer)
+	a.heard.add(helpers[1].Peer)
+	if got := a.heard.end(); len(got) != 1 || !got[helpers[1].Peer] {
+		t.Fatal("heard for TCP:", got)
 	}
 	for _, c := range helpers {
 		c.SC.RemoteHello.Features &^= FeatureQUIC

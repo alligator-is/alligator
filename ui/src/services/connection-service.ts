@@ -1,7 +1,7 @@
 import { defineService } from "../core/service-container.ts"
 import {
 	ConnectionServiceIdentity,
-	type AppError, type BalancedResult, type CandidateList, type ConnectionInfo, type IConnectionService, type Invoke, type MakeChannel, type MethodInfo, type StreamEvent,
+	type AppError, type BalancedResult, type CandidateList, type ConnectionInfo, type IConnectionService, type Invoke, type KeptConnection, type MakeChannel, type MethodInfo, type StreamEvent,
 } from "../core/identities.ts"
 import { plainTexts } from "./method-text.ts"
 
@@ -39,6 +39,13 @@ export function createConnectionService(invoke: Invoke | undefined, channel?: Ma
 		async disconnect(id) {
 			await run("disconnect", { id })
 		},
+		async keep(target, peer) {
+			await run("kept_add", { target, peer })
+		},
+		kept: () => run<KeptConnection[]>("kept_list"),
+		async forget(peer, kind) {
+			await run("kept_remove", { peer, kind })
+		},
 		async call(id, method, args) {
 			return JSON.parse(await run<string>("call", { id, method, args: args.map(argText) }))
 		},
@@ -64,6 +71,7 @@ export function createConnectionService(invoke: Invoke | undefined, channel?: Ma
 		async closeStream(stream) {
 			await run("close_stream", { stream })
 		},
+		copySecret: (text) => run<boolean>("copy_secret", { text }),
 		async admin(id, op, args) {
 			return JSON.parse(await run<string>("admin", { id, op, args }))
 		},

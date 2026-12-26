@@ -2,6 +2,7 @@
 
 use alligator::app_key::{APP_KEY_FILE, names_of, new_app_key};
 use alligator::config::{LoadedNode, NodeInit, config_summary, load_node_config, node_init_json};
+use alligator::text::trim_text;
 
 use crate::app_key::{app_key_arg, node_files_with_key, weak_app_key_text, write_app_key};
 use crate::args::{Args, flag, many, one, parse_args, split_dashes};
@@ -58,10 +59,7 @@ fn node_init(a: &Args, io: &mut Io) -> R<()> {
         .map(|r| {
             let p = io.path(r);
             if p.is_file() {
-                std::fs::read_to_string(p)
-                    .unwrap_or_default()
-                    .trim()
-                    .to_string()
+                trim_text(&std::fs::read_to_string(p).unwrap_or_default()).to_string()
             } else {
                 r.clone()
             }

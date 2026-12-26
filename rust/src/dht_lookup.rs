@@ -2,6 +2,7 @@
 //! other for nearer ones, in the order of `dht_search`, and opens the entry of a peer. Same
 //! behaviour as `js/src/dht-lookup.ts` and `go/dht_lookup.go`.
 
+use std::collections::VecDeque;
 use std::net::SocketAddr;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -15,7 +16,7 @@ use crate::dht_message::{DhtQuery, DhtReply};
 use crate::dht_schedule::dht_search_days;
 use crate::dht_search::{
     create_dht_search, dht_search_answered, dht_search_done, dht_search_failed, dht_search_found,
-    dht_search_next,
+    dht_search_next, dht_search_slow,
 };
 use crate::dht_service::{
     DhtAskError, DhtService, address_of, clock, dht_ask_valid, dht_reach, is_server, kept, lock,
@@ -30,15 +31,18 @@ pub const DHT_SEARCHES: usize = 8;
 /// Deadline of one search, without the time it waited.
 pub const DHT_SEARCH_TIME: Duration = Duration::from_secs(10);
 
-/// Gets every entry a search finds and says whether it is valid.
-pub type DhtTake = Arc<dyn Fn(&DhtEntry) -> bool + Send + Sync>;
+/// A server that has not answered after this long gives its place in the search to the next one.
+pub const DHT_SLOW: Duration = Duration::from_millis(500);
+
+/// Gets every entry a search finds.
+pub type DhtTake = Arc<dyn Fn(&DhtEntry) + Send + Sync>;
 /// Gets a record at once that is later than those before.
 pub type DhtFound = Arc<dyn Fn(&[u8]) + Send + Sync>;
 
 /// One search: the nearest servers to `target` that have answered, up to 8 per path, nearest
-/// first. With `take` it asks for the entry of the target; an invalid one counts as no answer. The
-/// search goes on to its end, because a nearer server may have a later entry; dropping the future
-/// ends it early.
+/// first. With `take` it asks for the entry of the target. Whether it can be opened is not the
+/// server's affair, which sees only the signature. The search goes on to its end, because a nearer
+/// server may have a later entry; dropping the future ends it early.
 pub async fn dht_find(
     s: &Arc<DhtService>,
     target: &[u8; 32],
@@ -60,6 +64,7 @@ pub async fn dht_find(
     };
     // the answers come here; a request goes on after the end of the search, for the table
     let (tx, mut results) = mpsc::unbounded_channel();
+    let mut slow = VecDeque::new(); // when the servers asked count as slow
     while !dht_search_done(&q) {
         for n in dht_search_next(&mut q) {
             let (s, tx, take) = (s.clone(), tx.clone(), take.clone());
@@ -67,15 +72,10 @@ pub async fn dht_find(
                 Some(_) => DhtQuery::FindValue(*target),
                 None => DhtQuery::FindNode(*target),
             };
+            slow.push_back((Instant::now() + DHT_SLOW, n.clone()));
             tokio::spawn(async move {
                 // with `verify` only the answers of verified servers count
-                let valid = |r: &DhtReply| {
-                    dht_verified_now(&s, &n.peer_id)
-                        && match (r, &take) {
-                            (DhtReply::Found(e), Some(take)) => take(e),
-                            _ => true,
-                        }
-                };
+                let valid = |_: &DhtReply| dht_verified_now(&s, &n.peer_id);
                 let to = address_of(&n);
                 let known = dht_verified_now(&s, &n.peer_id) || dht_reach(&s, &to).await.is_some();
                 let r = match known {
@@ -85,9 +85,22 @@ pub async fn dht_find(
                 let _ = tx.send((n, r));
             });
         }
-        let Ok(Some((n, r))) = tokio::time::timeout_at(end, results.recv()).await else {
-            break;
+        let wake = slow.front().map_or(end, |(at, _)| end.min(*at));
+        let (n, r) = match tokio::time::timeout_at(wake, results.recv()).await {
+            Ok(Some(x)) => x,
+            Err(_) if wake < end => {
+                if let Some((_, n)) = slow.pop_front() {
+                    dht_search_slow(&mut q, &n);
+                }
+                continue;
+            }
+            _ => break,
         };
+        if let (Ok(a), Some(take)) = (&r, &take)
+            && let DhtReply::Found(e) = &a.reply
+        {
+            take(e);
+        }
         match r.map(|a| a.reply) {
             Err(_) if lock(s).closed => break,
             Err(_) => dht_search_failed(&mut q, &n),
@@ -141,7 +154,7 @@ pub async fn dht_lookup(
         let (of, peer, best, found) = (s.clone(), peer.clone(), best.clone(), found.clone());
         let take: DhtTake = Arc::new(move |e| {
             let Ok(record) = open_dht_entry(e, &of.options.k_net, &peer, day, now(&of)) else {
-                return false;
+                return;
             };
             let mut b = best.lock().unwrap();
             if !b.over && b.record.as_ref().is_none_or(|(_, seq)| e.seq > *seq) {
@@ -150,7 +163,6 @@ pub async fn dht_lookup(
                 }
                 b.record = Some((record, e.seq));
             }
-            true
         });
         let s = s.clone();
         searches.spawn(async move {
@@ -175,6 +187,7 @@ mod tests {
     use crate::dht_service::{
         DhtServiceOptions, close_dht, dht_hint, dht_service_options, dht_status, random, start_dht,
     };
+    use crate::dht_table::dht_answered;
     use crate::identity::{Profile, create_identity};
     use std::net::{IpAddr, Ipv4Addr};
     use std::sync::atomic::{AtomicBool, Ordering};
@@ -188,6 +201,45 @@ mod tests {
                 b"k".to_vec(),
             )
         }
+    }
+
+    // Servers that do not exist do not use up the time of a search.
+    #[tokio::test]
+    async fn slow_servers() {
+        let s = start_dht(DhtServiceOptions {
+            timeout: Some(Duration::from_secs(2)),
+            ..options(1)
+        })
+        .unwrap();
+        let mut others = Vec::new();
+        let mut contact = |n: u8, server: bool, id: Option<Vec<u8>>| {
+            let o = DhtServiceOptions {
+                server: Arc::new(move || server),
+                ..options(n)
+            };
+            let b = start_dht(o).unwrap();
+            let addr = SocketAddr::new(Ipv4Addr::LOCALHOST.into(), b.port);
+            let mut node = node_of(&s, &b.options.identity.peer_id, addr, None);
+            node.id = id.unwrap_or(node.id);
+            dht_answered(&mut lock(&s).table, &node, now(&s));
+            others.push(b);
+        };
+        let target: [u8; 32] = random();
+        for i in 0..6 {
+            contact(10 + i, true, None);
+        }
+        // 8 contacts that do not answer, nearer than all others
+        for i in 0..8 {
+            let mut id = target;
+            id[31] ^= i + 1;
+            contact(30 + i, false, Some(id.to_vec()));
+        }
+        let began = Instant::now();
+        let found = dht_find(&s, &target, None).await;
+        assert_eq!(found.len(), 6, "all servers that exist");
+        // before, each three of the eight took 2 s
+        assert!(began.elapsed() < Duration::from_millis(3500));
+        others.iter().chain([&s]).for_each(|s| close_dht(s));
     }
 
     #[tokio::test]

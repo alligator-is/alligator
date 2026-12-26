@@ -5,7 +5,7 @@ package alligator
 //
 //   - Network key k_net and blinded ID bid (new every day) from peer ID and appKey.
 //   - The searcher asks via multicast (224.0.0.251:5353) from an arbitrary port for the
-//     SRV record <bid>._alligator._tcp.local for today and the two neighbouring days.
+//     SRV record <bid>._alligator._tcp.local for today, around midnight (UTC) also for the neighbouring day.
 //   - The peer searched for answers via unicast to the sender (like "legacy unicast",
 //     RFC 6762 6.7): SRV with the TCP port and A/AAAA for <bid>.local, TTL 10 s.
 
@@ -16,6 +16,7 @@ import (
 	"errors"
 	"math/rand/v2"
 	"net"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -38,6 +39,11 @@ const (
 	MDNSMaxAddrs = 16
 	// MDNSRepliesPerS is the most answers a responder sends per second.
 	MDNSRepliesPerS = 20
+	// MDNSRepliesPerIP is the most of these to one IP, so that one that repeats a question does not
+	// use up all.
+	MDNSRepliesPerIP = 5
+	// MDNSAnswers: a search takes the answers of so many senders.
+	MDNSAnswers = 4
 
 	// DNSTypeA is the record type A: an IPv4 address.
 	DNSTypeA = 1
@@ -279,11 +285,25 @@ func DecodeDNS(b []byte) (DNSMessage, bool) {
 	return m, off == len(b)
 }
 
-// MDNSQuery is the question for peer: SRV for today, yesterday and tomorrow, with QU bit.
-func MDNSQuery(kNet []byte, peer PeerID, day uint32, id uint16) ([]byte, []string) {
+// MDNSDays are the days a question names: today, in the first hour (UTC) also yesterday, in the last
+// one tomorrow, for clocks that differ a little. Not always all three: a listener could follow the
+// same peer from day to day.
+func MDNSDays(nowMs int64) []uint32 {
+	day := MDNSDay(nowMs)
+	switch nowMs/3_600_000 - int64(day)*24 {
+	case 0:
+		return []uint32{day, day - 1}
+	case 23:
+		return []uint32{day, day + 1}
+	}
+	return []uint32{day}
+}
+
+// MDNSQuery is the question for peer: SRV for each of these days (MDNSDays), with QU bit.
+func MDNSQuery(kNet []byte, peer PeerID, days []uint32, id uint16) ([]byte, []string) {
 	names := []string{}
 	m := DNSMessage{ID: id}
-	for _, d := range []uint32{day, day - 1, day + 1} {
+	for _, d := range days {
 		n := MDNSInstance(BlindedID(kNet, peer, d))
 		names = append(names, n)
 		m.Questions = append(m.Questions, DNSQuestion{n, DNSTypeSRV, dnsClassIN | dnsQU})
@@ -334,9 +354,26 @@ func MDNSAddrs(ips [][]byte, viaLoopback bool) [][]byte {
 	return out
 }
 
+// sameNet: the same /24 (IPv4) or /64 (IPv6)?
+func sameNet(a, b []byte) bool {
+	n := 3
+	if len(a) == net.IPv6len {
+		n = 8
+	}
+	return len(a) == len(b) && bytes.Equal(a[:n], b[:n])
+}
+
+// MDNSNear: does an IP belong to the LAN: a private address, or one next to an address of this node
+// (own)? mDNS is only for the LAN, so nobody outside gets an answer, and an answer names nobody
+// outside.
+func MDNSNear(ip []byte, own [][]byte) bool {
+	scope := AddrScope(IPTCPMultiaddr(ip, 1))
+	return scope == ScopeLAN || scope == ScopeLoopback || slices.ContainsFunc(own, func(o []byte) bool { return sameNet(o, ip) })
+}
+
 // MDNSReply is the reply to a question for the own name (today's bid) with
 // type SRV or ANY and class IN; nil otherwise (also without a usable address).
-func MDNSReply(query []byte, bid string, port uint16, ips [][]byte, viaLoopback bool) []byte {
+func MDNSReply(query []byte, bid string, port uint16, ips func() [][]byte, viaLoopback bool) []byte {
 	q, ok := DecodeDNS(query)
 	if !ok || q.Flags&0xfa00 != 0 {
 		return nil
@@ -349,8 +386,11 @@ func MDNSReply(query []byte, bid string, port uint16, ips [][]byte, viaLoopback 
 			break
 		}
 	}
-	addrs := MDNSAddrs(ips, viaLoopback)
-	if hit == nil || len(addrs) == 0 {
+	if hit == nil {
+		return nil
+	}
+	addrs := MDNSAddrs(ips(), viaLoopback)
+	if len(addrs) == 0 {
 		return nil
 	}
 	host := MDNSHost(bid)
@@ -456,6 +496,18 @@ func LocalIPs(listenHost string) [][]byte {
 	return out
 }
 
+// udpIP returns the IP of a sender as 4 or 16 bytes.
+func udpIP(a net.Addr) []byte {
+	u, ok := a.(*net.UDPAddr)
+	if !ok {
+		return nil
+	}
+	if v4 := u.IP.To4(); v4 != nil {
+		return v4
+	}
+	return u.IP.To16()
+}
+
 func isLoopbackAddr(a net.Addr) bool {
 	u, ok := a.(*net.UDPAddr)
 	return ok && u.IP.IsLoopback()
@@ -520,6 +572,7 @@ func ServeMDNS(o MDNSServeOptions) (*MDNSResponder, error) {
 		buf := make([]byte, MDNSMaxMessage+1)
 		var window int64
 		count := 0
+		perIP := map[string]int{}
 		for {
 			n, from, err := r.in.ReadFrom(buf)
 			if err != nil {
@@ -528,14 +581,20 @@ func ServeMDNS(o MDNSServeOptions) (*MDNSResponder, error) {
 			t := now()
 			if s := t.Unix(); s != window {
 				window, count = s, 0
+				clear(perIP)
 			}
-			if count >= MDNSRepliesPerS {
+			ip := udpIP(from)
+			if ip == nil || count >= MDNSRepliesPerS || perIP[string(ip)] >= MDNSRepliesPerIP {
 				continue
 			}
 			for _, kNet := range o.KNets() {
 				bid := BlindedID(kNet, o.Peer, MDNSDay(t.UnixMilli()))
-				if rep := MDNSReply(buf[:n], bid, o.TCPPort, o.IPs(), isLoopbackAddr(from)); rep != nil {
+				if rep := MDNSReply(buf[:n], bid, o.TCPPort, o.IPs, isLoopbackAddr(from)); rep != nil {
+					if !MDNSNear(ip, LocalIPs("")) {
+						break
+					}
 					count++
+					perIP[string(ip)]++
 					r.out.WriteTo(rep, from)
 					break
 				}
@@ -552,10 +611,14 @@ type MDNSFindOptions struct {
 	To      string
 	Timeout time.Duration
 	Now     func() time.Time
+	// Found gets the addresses of each answer at once (optional).
+	Found func(addrs [][]byte)
 }
 
-// FindMDNS looks for peer in the LAN: question immediately and again after 1 s; the first
-// reply with addresses wins. Without a reply until timeout (default 3 s): empty list.
+// FindMDNS looks for peer in the LAN: question immediately and, without an answer, again after 1 s.
+// Whoever sees the question can answer it, so the first answer does not decide: until timeout
+// (default 3 s) it takes one from each of the first 4 senders, and only addresses of the LAN. Returns
+// all of them.
 func FindMDNS(ctx context.Context, o MDNSFindOptions) ([][]byte, error) {
 	now := o.Now
 	if now == nil {
@@ -566,7 +629,7 @@ func FindMDNS(ctx context.Context, o MDNSFindOptions) ([][]byte, error) {
 		timeout = 3 * time.Second
 	}
 	id := uint16(rand.IntN(0x10000))
-	query, names := MDNSQuery(o.KNet, o.Peer, MDNSDay(now().UnixMilli()), id)
+	query, names := MDNSQuery(o.KNet, o.Peer, MDNSDays(now().UnixMilli()), id)
 	to := o.To
 	if to == "" {
 		to = net.JoinHostPort(MDNSGroup, "5353")
@@ -596,16 +659,34 @@ func FindMDNS(ctx context.Context, o MDNSFindOptions) ([][]byte, error) {
 	again := time.AfterFunc(time.Second, func() { c.WriteTo(query, dst) })
 	defer again.Stop()
 	buf := make([]byte, MDNSMaxMessage+1)
-	for {
+	found, senders := [][]byte{}, map[string]bool{}
+	for len(senders) < MDNSAnswers {
 		n, from, err := c.ReadFrom(buf)
 		if err != nil {
 			if ctx.Err() != nil {
-				return [][]byte{}, nil
+				return found, nil
 			}
 			return nil, err
 		}
-		if r, ok := MDNSResult(buf[:n], id, names, isLoopbackAddr(from)); ok && len(r) > 0 {
-			return r, nil
+		r, ok := MDNSResult(buf[:n], id, names, isLoopbackAddr(from))
+		if !ok || senders[from.String()] {
+			continue
+		}
+		own, news := LocalIPs(""), [][]byte{}
+		for _, a := range r {
+			if cs, err := MultiaddrComponents(a); err == nil && MDNSNear(cs[0].Value, own) && !containsAddr(found, a) {
+				news = append(news, a)
+			}
+		}
+		if len(news) == 0 {
+			continue
+		}
+		again.Stop()
+		senders[from.String()] = true
+		found = append(found, news...)
+		if o.Found != nil {
+			o.Found(news)
 		}
 	}
+	return found, nil
 }

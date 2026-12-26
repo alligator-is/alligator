@@ -9,7 +9,7 @@ import {
 } from "@fluentui/react-components"
 import { CopyRegular, EditRegular, EyeOffRegular, EyeRegular, SparkleRegular } from "@fluentui/react-icons"
 import {
-	AppearanceServiceIdentity, I18nServiceIdentity, NetworkServiceIdentity, NicknameServiceIdentity, NotificationServiceIdentity, SelectionServiceIdentity, ShellServiceIdentity,
+	AppearanceServiceIdentity, ConnectionServiceIdentity, I18nServiceIdentity, NetworkServiceIdentity, NicknameServiceIdentity, NotificationServiceIdentity, SelectionServiceIdentity, ShellServiceIdentity,
 	type INetworkService, type NodeEntry,
 } from "../core/identities.ts"
 import { createStore } from "../core/store.ts"
@@ -181,16 +181,25 @@ export function shortId(id: string, keep = 10): string {
 	return id.length > 2 * keep + 1 ? `${id.slice(0, keep)}…${id.slice(-keep)}` : id
 }
 
-/** Copies a text (ID, token, ticket, passphrase) to the clipboard; the click goes no further (list rows). */
-export function CopyButton({ text, disabled, onCopied }: { text: string, disabled?: boolean, onCopied?: () => void }) {
+/**
+ * Copies a text (ID, token, ticket) to the clipboard; the click goes no further (list rows). A `secret`
+ * (passphrase, app key) is cleared from it again after a minute where the system allows (PLANUNG RA9).
+ */
+export function CopyButton({ text, disabled, secret, onCopied }: { text: string, disabled?: boolean, secret?: boolean, onCopied?: () => void }) {
 	const t = useText()
+	const connection = useOptionalService(ConnectionServiceIdentity)
+	const copy = async () => {
+		if (secret && await connection?.copySecret(text).catch(() => false)) return "signing.copiedSecret"
+		await navigator.clipboard.writeText(text)
+		return "signing.copied"
+	}
 	const notifications = useOptionalService(NotificationServiceIdentity)
 	return (
 		<Tooltip content={t("signing.copy")} relationship="label">
 			<Button size="small" appearance="subtle" icon={<CopyRegular />} disabled={disabled} onClick={(e) => {
 				e.stopPropagation()
-				void navigator.clipboard.writeText(text).then(
-					() => { notifications?.notify({ intent: "success", title: t("signing.copied") }); onCopied?.() },
+				void copy().then(
+					(done) => { notifications?.notify({ intent: "success", title: t(done) }); onCopied?.() },
 					() => notifications?.notify({ intent: "error", title: t("signing.copyFailed") }),
 				)
 			}} />
@@ -332,7 +341,7 @@ export function SecretText({ text, onCopied }: { text: string, onCopied?: () => 
 		<span style={{ display: "inline-flex", alignItems: "center", minWidth: 0, maxWidth: "100%" }}>
 			<Text className={styles.mono} data-secret={open ? undefined : ""}>{open ? text : maskSecret(text)}</Text>
 			<EyeButton open={open} onToggle={setOpen} secret />
-			<CopyButton text={text} onCopied={onCopied} />
+			<CopyButton text={text} secret onCopied={onCopied} />
 		</span>
 	)
 }
@@ -383,7 +392,7 @@ export function SecretInput({ onGenerate, generateLabel, revealed, ...props }: O
 					</Tooltip>
 				) : null}
 				<EyeButton open={open} onToggle={setOpen} secret />
-				<CopyButton text={props.value} disabled={!props.value} />
+				<CopyButton text={props.value} secret disabled={!props.value} />
 			</>} />
 	)
 }

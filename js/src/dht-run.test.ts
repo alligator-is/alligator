@@ -12,7 +12,7 @@ import { dhtLookMs } from "./dht-kept.ts";
 import { dhtLookup, dhtFind } from "./dht-lookup.ts";
 import { closeDhtRun, DHT_GROWN_MS, dhtFewMs, dhtForgetPeer, dhtKnownPeer, dhtRunStatus, dhtWake, startDhtRun, type DhtRun, type DhtRunOptions } from "./dht-run.ts";
 import { closeDht, dhtAsk, dhtContactCount, dhtForget, dhtHint, dhtReach, startDht, type DhtService, type DhtServiceOptions } from "./dht-service.ts";
-import { dhtCompareDistance } from "./dht-table.ts";
+import { dhtAnswered, dhtCompareDistance } from "./dht-table.ts";
 import { createIdentity, peerIdText } from "./identity.ts";
 import { ipBytes, netKey } from "./mdns.ts";
 import { multiaddrText, parseMultiaddr } from "./multiaddr.ts";
@@ -309,7 +309,7 @@ test("without an answer it tries again after 5, 10, 20 s … 10 min (DX2); a new
 	await until("A knows the new server", () => a.table.buckets.flatMap((x) => x.contacts).length === 1);
 });
 
-test("an entry that is not the peer's counts as no answer", async (t) => {
+test("an entry that cannot be opened is no fault of the server that keeps it", async (t) => {
 	const [a, b] = [await service(t, 1), await service(t, 2, { timeoutMs: 500 })];
 	const now = Date.now();
 	const day = Math.floor(now / DAY);
@@ -317,10 +317,28 @@ test("an entry that is not the peer's counts as no answer", async (t) => {
 	const target = dhtTarget(other.blindKey);
 	await dhtAsk(b, at(a), { kind: "store", entry: other });
 	assert.equal(b.table.buckets.flatMap((x) => x.contacts).length, 1);
-	for (let i = 1; i <= 3; i++) {
-		assert.deepEqual(await dhtFind(b, target, { take: () => false }), []);
-		assert.equal(b.table.buckets.flatMap((x) => x.contacts)[0]?.fails, i === 3 ? undefined : i, "a failed attempt each time");
+	for (let i = 0; i < 4; i++) {
+		let got = 0;
+		assert.equal((await dhtFind(b, target, { take: () => void got++ })).length, 1);
+		assert.equal(got, 1);
+		assert.equal(await dhtLookup(b, idOf(8).peerId), null);
 	}
+	assert.equal(b.table.buckets.flatMap((x) => x.contacts)[0]?.fails, 0);
+});
+
+test("servers that do not exist do not use up the time of a search", async (t) => {
+	const s = await service(t, 1, { timeoutMs: 2000 });
+	const target = crypto.getRandomValues(new Uint8Array(32));
+	const servers = await Promise.all(Array.from({ length: 6 }, (_, i) => service(t, 10 + i)));
+	for (const x of servers) await dhtAsk(s, at(x), { kind: "ping" });
+	// 8 contacts that nobody listens at, nearer than all others
+	const silent = await Promise.all(Array.from({ length: 8 }, (_, i) => service(t, 30 + i, { server: () => false })));
+	const near = silent.map((x, i) => ({ id: target.map((b, j) => (j === 31 ? b ^ (i + 1) : b)), peerId: idOf(30 + i).peerId, ip: at(x).ip, port: x.port, tcpPort: null }));
+	for (const n of near) dhtAnswered(s.table, n, Date.now());
+	const t0 = Date.now();
+	const found = await dhtFind(s, target);
+	assert.equal(found.length, 6, "all that exist");
+	assert.ok(Date.now() - t0 < 3500, `${Date.now() - t0} ms: before, each three of the eight took 2 s`);
 });
 
 test("at most 8 searches at once, the others wait; the signal ends both", async (t) => {

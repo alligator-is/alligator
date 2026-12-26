@@ -9,10 +9,14 @@ use crate::cbor::Value;
 use crate::frames::Frame;
 use crate::hello::Hello;
 use crate::identity::PeerId;
-use crate::lanes::{LaneRef, Out, accept_lanes, create_lane, end_quic, send_frame, write_loop};
+use crate::lanes::{LaneRef, Out, accept_lanes, create_lane, end_quic, own_lanes};
+use crate::limits::{invite_key, invite_key_relayed};
 use crate::manifest::METHOD_PING;
 use crate::manifest::{KIND_CALL, ManifestCache, create_manifest_cache};
 use crate::noise::Transport;
+use crate::outbox::{
+    DEFAULT_WRITE_TIMEOUT, Outbox, drop_outbox, new_outbox, send_frame, write_loop,
+};
 use crate::quic::{QuicStreams, quic_remote};
 use crate::revocations::RevocationStore;
 use crate::rpc_inbound::read_loop;
@@ -24,7 +28,7 @@ use std::pin::Pin;
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
-use tokio::sync::{OwnedSemaphorePermit, Semaphore, watch};
+use tokio::sync::{Semaphore, watch};
 use tokio::task::AbortHandle;
 
 pub use crate::goaway::*;
@@ -58,6 +62,8 @@ pub const CODE_TIMEOUT: u64 = 504;
 pub const DEFAULT_PING_AFTER: Duration = Duration::from_secs(30);
 /// No answer to `$ping` for this long: the connection is lost.
 pub const DEFAULT_PING_TIMEOUT: Duration = Duration::from_secs(30);
+/// A dialed connection over which nothing has gone out by then sends an empty message.
+pub const FIRST_MESSAGE_AFTER: Duration = Duration::from_secs(2);
 /// Maximum duration of a handler for calls and NOTIFY, and of a blocked send (SPEC 4,
 /// `limits.handlerTimeoutS`).
 pub const DEFAULT_HANDLER_TIMEOUT: Duration = Duration::from_secs(300);
@@ -74,7 +80,9 @@ pub const DEFAULT_MAX_OUTBOUND: usize = 64;
 pub const DEFAULT_IDLE_TIMEOUT: Duration = Duration::from_secs(300);
 /// Byte budget per connection for ITEMs not yet picked up (SPEC 6.5, 9.2).
 pub const DEFAULT_MAX_BUFFERED: usize = 8 << 20;
-pub(crate) const MESSAGE_MAX: usize = 1024;
+
+/// Hears of each peer whose handshake arrives at a listener, and whether over QUIC.
+pub type HeardFn = Arc<dyn Fn(&PeerId, bool) + Send + Sync>;
 
 /// Settings of the call layer for one connection; [`Default`] gives the recommendations.
 pub struct RpcConfig {
@@ -122,6 +130,9 @@ pub struct RpcConfig {
     pub ping_after: Option<Duration>,
     /// No answer to `$ping` for this long: the connection is lost (`502` locally).
     pub ping_timeout: Duration,
+    /// Something waits to go out and the peer takes nothing for this long: the connection is lost
+    /// (SPEC 6.5); default 30 s.
+    pub write_timeout: Duration,
     /// Maximum duration of handlers for calls and NOTIFY, and of a blocked send in a
     /// stream (SPEC 4, PLANUNG LB3/LB4); `timeoutS` in `$describe` replaces it per method.
     /// `None` = no limit.
@@ -130,8 +141,13 @@ pub struct RpcConfig {
     /// by the node from node.json with `invite`.
     pub invite: Option<InviteHook>,
     /// Key of the brake for `$invite` (EL11): IPv4 address, IPv6 /64 or `relay:<peer-id
-    /// hex>`; set by `serve_conn`. `None` (local transport, own connections): no `$invite`.
+    /// hex>`; set by `serve_conn`. `None`: from the address of the other side or, for a connection
+    /// set up through a relay, from that relay (PLANUNG IW10); the local transport has neither, so
+    /// no `$invite` there.
     pub invite_from: Option<String>,
+    /// Hears of each peer whose handshake arrives at a listener, before it counts as a connection
+    /// (12.2: a helper that dials back).
+    pub heard: Option<HeardFn>,
 }
 
 /// One `$invite` (PLANUNG EL9): the caller, the key of the brake (EL11) and the arguments.
@@ -172,9 +188,11 @@ impl Default for RpcConfig {
             lookup: None,
             ping_after: Some(DEFAULT_PING_AFTER),
             ping_timeout: DEFAULT_PING_TIMEOUT,
+            write_timeout: DEFAULT_WRITE_TIMEOUT,
             handler_timeout: Some(DEFAULT_HANDLER_TIMEOUT),
             invite: None,
             invite_from: None,
+            heard: None,
         }
     }
 }
@@ -201,8 +219,10 @@ pub(crate) struct EntryData {
     pub(crate) result_schema: Option<Value>,
     /// first violation of `item_schema`/`result_schema`; the call ends with it
     pub(crate) out_fault: Option<CallError>,
-    /// caller: slot under `max_outbound`, freed together with the ID
-    pub(crate) slot: Option<OwnedSemaphorePermit>,
+    /// caller: takes a slot under `max_outbound`, see `free_slot`
+    pub(crate) slot: bool,
+    /// caller: canceled, and counted in `aborting`
+    pub(crate) canceled: bool,
     /// callee: longest wait for credits when sending (PLANUNG LB4); `None` = no limit
     pub(crate) send_timeout: Option<Duration>,
     /// Holds the connection open without being a sign of life: no `$ping` for it
@@ -249,8 +269,6 @@ pub(crate) struct State {
     pub(crate) watching: bool,
     /// frames of finished steps that are not queued yet; the connection stays open for them
     pub(crate) unsent: usize,
-    /// Over QUIC, where each call has a stream (lanes.rs): frames that are queued but not written.
-    pub(crate) unwritten: usize,
     /// the CALLs sent and received over QUIC, without `$ping`
     pub(crate) called: u64,
     pub(crate) arrived: u64,
@@ -258,11 +276,19 @@ pub(crate) struct State {
     pub(crate) announced: u64,
     /// the connection ends as soon as the last answer is here
     pub(crate) ending_soon: bool,
+    /// something has gone out on the first lane
+    pub(crate) greeted: bool,
     pub(crate) last: Instant,
     /// last received message (for `$ping`, PLANUNG LB2)
     pub(crate) last_recv: Instant,
+    /// own calls canceled and not answered yet; see `free_slot`
+    aborting: usize,
     /// a `$ping` is under way
     pinging: bool,
+    /// the read loop waits (6.5), and until when it last did: what the peer sent meanwhile was not
+    /// read, so no `$ping` counts against it
+    pub(crate) paused: bool,
+    pub(crate) last_pause: Option<Instant>,
     reader: Option<AbortHandle>,
     /// closed mode: peer admitted (8.10)
     pub(crate) admitted: bool,
@@ -296,6 +322,8 @@ pub struct RpcInner {
     /// true once one side has said `$goaway` (e.g. a hold ends then, PLANUNG VM10)
     pub(crate) away: watch::Sender<bool>,
     pub initiator: bool,
+    /// At the accepting side: the features it has named in its own HELLO.
+    pub(crate) named: u64,
     /// when it was set up (for 5.2)
     pub(crate) opened: Instant,
     /// roots the other side does not know, with the time of its answer (8.8)
@@ -315,13 +343,17 @@ pub struct RpcInner {
     pub(crate) lane: LaneRef,
     /// Over QUIC every call has a stream of its own (SPEC 5.6).
     pub(crate) streams: Option<Arc<QuicStreams>>,
+    /// what waits to go out (SPEC 5, 6.5)
+    pub(crate) outbox: Outbox,
     pub(crate) transport: Mutex<Transport>,
     pub(crate) sent_messages: AtomicU64,
     pub(crate) sent_frames: AtomicU64,
     /// bytes of ITEMs not picked up, and the budget (SPEC 6.5)
     pub(crate) buffered: AtomicUsize,
     pub(crate) max_buffered: usize,
-    /// wakes whoever reads when the budget frees up
+    /// how many canceled own calls take no slot
+    max_aborting: usize,
+    /// wakes whoever reads when one of the budgets frees up
     pub(crate) buf_free: tokio::sync::Notify,
     pub(crate) state: Mutex<State>,
     pub(crate) live: watch::Sender<bool>,
@@ -364,16 +396,22 @@ pub fn serve_rpc(conn: SecureConn, service: Option<Arc<Service>>, cfg: RpcConfig
     let remote_addr = conn.remote_addr;
     let relayed = conn.relayed;
     let web_socket = crate::message::is_message_stream(&conn.stream);
+    let invite_from = cfg.invite_from.clone().or_else(|| match relayed {
+        true => Some(invite_key_relayed(conn.relay.as_ref())),
+        false => invite_key(remote_addr),
+    });
     let own = own_tokens(&cfg, conn.remote_peer_id.as_ref())
         .into_iter()
         .map(|b| (token_ref(&b.token), b))
         .collect();
     let (read, write) = tokio::io::split(conn.stream);
-    let (lane, rx) = create_lane(false);
     let streams = conn.streams;
-    let max_outbound = match streams {
-        Some(_) => cfg.max_outbound.min(QUIC_CALLS),
-        None => cfg.max_outbound,
+    let (max_outbound, max_aborting) = match streams {
+        Some(_) => {
+            let own = cfg.max_outbound.min(QUIC_CALLS);
+            (own, QUIC_CALLS - own) // streams are left for others (5.6)
+        }
+        None => (cfg.max_outbound, MAX_ABORTING),
     };
     // whoever comes with a replaced network key needs a token also in open mode (2.6)
     let open = |a: &Arc<Access>| a.open && !conn.old_key;
@@ -386,6 +424,7 @@ pub fn serve_rpc(conn: SecureConn, service: Option<Arc<Service>>, cfg: RpcConfig
         on_going_away: Mutex::new(None),
         away: watch::Sender::new(false),
         initiator: conn.initiator,
+        named: conn.named,
         opened: Instant::now(),
         unknown_roots: Mutex::new(HashMap::new()),
         remote_hello: conn.remote_hello,
@@ -397,13 +436,15 @@ pub fn serve_rpc(conn: SecureConn, service: Option<Arc<Service>>, cfg: RpcConfig
         on_handler_error: cfg.on_handler_error,
         check_output: cfg.check_output,
         described: Mutex::new(None),
-        lane,
+        lane: create_lane(false),
         streams,
+        outbox: new_outbox(cfg.write_timeout),
         transport: Mutex::new(conn.transport),
         sent_messages: AtomicU64::new(0),
         sent_frames: AtomicU64::new(0),
         buffered: AtomicUsize::new(0),
         max_buffered: cfg.max_buffered_bytes,
+        max_aborting,
         buf_free: tokio::sync::Notify::new(),
         state: Mutex::new(State {
             out: HashMap::new(),
@@ -417,15 +458,18 @@ pub fn serve_rpc(conn: SecureConn, service: Option<Arc<Service>>, cfg: RpcConfig
             goaway_recv: None,
             watching: false,
             unsent: 0,
-            unwritten: 0,
             called: 0,
             arrived: 0,
             starting: Vec::new(),
             announced: 0,
             ending_soon: false,
+            greeted: false,
             last: Instant::now(),
             last_recv: Instant::now(),
+            aborting: 0,
             pinging: false,
+            paused: false,
+            last_pause: None,
             reader: None,
             admitted,
             refused: false,
@@ -447,7 +491,7 @@ pub fn serve_rpc(conn: SecureConn, service: Option<Arc<Service>>, cfg: RpcConfig
         own: Mutex::new(own),
         lookup: cfg.lookup,
         invite: cfg.invite,
-        invite_from: cfg.invite_from,
+        invite_from,
         admit_wake: tokio::sync::Notify::new(),
         ping_timeout: cfg.ping_timeout,
         handler_timeout: cfg.handler_timeout,
@@ -458,8 +502,8 @@ pub fn serve_rpc(conn: SecureConn, service: Option<Arc<Service>>, cfg: RpcConfig
     if admitted {
         audit_open(&c); // open mode and the local transport admit at once
     }
-    let reader = tokio::spawn(read_loop(c.clone(), read));
-    let writer = tokio::spawn(write_loop(c.clone(), c.lane.clone(), rx, Out::Conn(write)));
+    let reader = tokio::spawn(read_loop(c.clone(), read, conn.first));
+    let writer = tokio::spawn(write_loop(c.clone(), c.lane.clone(), Out::Conn(write)));
     if let Some(s) = &c.streams {
         tokio::spawn(end_quic(c.clone(), s.clone(), writer));
         tokio::spawn(accept_lanes(c.clone(), s.clone()));
@@ -471,9 +515,25 @@ pub fn serve_rpc(conn: SecureConn, service: Option<Arc<Service>>, cfg: RpcConfig
     if let Some(t) = cfg.ping_after {
         tokio::spawn(ping_loop(c.clone(), t));
     }
+    if c.initiator {
+        tokio::spawn(first_message(c.clone()));
+    }
     start_access(&c);
     start_revocation_poll(&c);
     c
+}
+
+/// The other side counts a connection only from the first message on and closes it if none comes
+/// (SPEC 4, PLANUNG HS1). A pool sends one at once over the connection it keeps; this is for
+/// everybody else.
+async fn first_message(c: RpcConn) {
+    tokio::select! {
+        () = tokio::time::sleep(FIRST_MESSAGE_AFTER) => {}
+        () = rpc_done(&c) => return,
+    }
+    if sent_stats(&c).0 == 0 {
+        send_frame(&c, &c.lane, &Frame::Pad(Vec::new()));
+    }
 }
 
 /// May this side send its own calls yet: it is the initiator, or the first message of the
@@ -544,6 +604,7 @@ pub fn close_rpc(c: &RpcConn) {
         step_entry(c, &e, CallEvent::ConnLost, None);
     }
     c.done.send_replace(true); // also ends the write tasks
+    drop_outbox(c);
     c.buf_free.notify_waiters();
 }
 
@@ -562,6 +623,60 @@ pub(crate) fn step_entry(
     r
 }
 
+/// This many canceled own calls without an answer take no slot; every further one keeps its own
+/// (SPEC 6.5). Over QUIC only as many as leave streams for others (5.6).
+pub const MAX_ABORTING: usize = 1024;
+/// Over QUIC a canceled own call gives its slot back after this time at the latest.
+pub const CANCELED_SLOT_AFTER: Duration = Duration::from_secs(10);
+
+/// Frees the slot of an own call under `max_outbound` once it is over, or already when this side
+/// cancels it: the callee answers in the order it reads, so before the next CALL (6.2), and one that
+/// never does must not take all slots. Over QUIC the next CALL may overtake the ERROR on another
+/// stream, so there the answer frees it, or [`CANCELED_SLOT_AFTER`].
+fn free_slot(c: &RpcConn, st: &mut State, e: &EntryRef, d: &mut EntryData, was: CallPhase) {
+    let free = match d.st.phase {
+        now if now == was => false,
+        CallPhase::Aborting if own_lanes(c) => {
+            free_later(c, e);
+            false
+        }
+        CallPhase::Aborting => canceled(c, st, d),
+        CallPhase::Closed if d.canceled => {
+            st.aborting -= 1;
+            st.aborting >= c.max_aborting
+        }
+        now => now == CallPhase::Closed,
+    };
+    if free {
+        c.slots.add_permits(1);
+    }
+}
+
+/// A canceled call needs no slot anymore, unless there are too many of them.
+fn canceled(c: &RpcConn, st: &mut State, d: &mut EntryData) -> bool {
+    d.canceled = true;
+    st.aborting += 1;
+    st.aborting <= c.max_aborting
+}
+
+fn free_later(c: &RpcConn, e: &EntryRef) {
+    let (c, e) = (c.clone(), e.clone());
+    let wait = async move {
+        tokio::select! {
+            () = tokio::time::sleep(CANCELED_SLOT_AFTER) => {}
+            () = rpc_done(&c) => return,
+        }
+        let mut st = c.state.lock().unwrap();
+        let mut d = e.data.lock().unwrap();
+        if d.st.phase == CallPhase::Aborting && canceled(&c, &mut st, &mut d) {
+            c.slots.add_permits(1);
+        }
+    };
+    if let Ok(rt) = tokio::runtime::Handle::try_current() {
+        rt.spawn(wait);
+    }
+}
+
 /// First half of `step_entry`, with the state of the connection locked; `step_done` follows
 /// after unlocking.
 pub(crate) fn step_locked(
@@ -574,7 +689,11 @@ pub(crate) fn step_locked(
     let fail = matches!(ev, CallEvent::Fail(_));
     let mut d = e.data.lock().unwrap();
     let (next, r) = step_call(d.st.clone(), ev);
+    let was = d.st.phase;
     d.st = next;
+    if !e.callee && d.slot {
+        free_slot(c, st, e, &mut d, was);
+    }
     match &r.app {
         Some(AppEvent::Item(v)) => {
             let n = value_size(v);
@@ -610,7 +729,6 @@ pub(crate) fn step_locked(
         if map.get(&e.id).is_some_and(|x| Arc::ptr_eq(x, e)) {
             map.remove(&e.id);
         }
-        d.slot = None;
     }
     st.unsent += r.send.len();
     r
@@ -667,7 +785,8 @@ async fn ping_loop(c: RpcConn, after: Duration) {
             if st.closed {
                 return;
             }
-            let due = !st.pinging && ping_wanted(&st) && st.last_recv.elapsed() >= after;
+            let due =
+                !st.pinging && !st.paused && ping_wanted(&st) && st.last_recv.elapsed() >= after;
             if due {
                 st.pinging = true;
             }
@@ -676,7 +795,8 @@ async fn ping_loop(c: RpcConn, after: Duration) {
         if due {
             let c2 = c.clone();
             tokio::spawn(async move {
-                if ping(&c2, c2.ping_timeout).await {
+                let start = Instant::now();
+                if ping(&c2, c2.ping_timeout).await || paused_since(&c2, start) {
                     c2.state.lock().unwrap().pinging = false;
                 } else {
                     close_rpc(&c2); // lost: open calls end with 502
@@ -684,6 +804,12 @@ async fn ping_loop(c: RpcConn, after: Duration) {
             });
         }
     }
+}
+
+/// This side has not read all the time since `start` (6.5): an answer may be waiting.
+fn paused_since(c: &RpcConn, start: Instant) -> bool {
+    let st = c.state.lock().unwrap();
+    !st.closed && (st.paused || st.last_pause.is_some_and(|t| t >= start))
 }
 
 /// Calls are open that want a sign of life; a hold does not (PLANUNG VM10: 0 bytes while

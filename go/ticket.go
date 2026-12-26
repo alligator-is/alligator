@@ -47,7 +47,7 @@ func TicketText(t Ticket) (string, error) {
 // bits, deterministic CBOR, valid peer ID, at most 16 valid multiaddrs, static-ek only
 // in profile pq and matching the peer ID, without static-ek at most 1024 bytes.
 func ParseTicket(s string) (Ticket, error) {
-	l := strings.ToLower(strings.TrimSpace(s))
+	l := lowerText(trimText(s))
 	if !strings.HasPrefix(l, TicketPrefix) {
 		return Ticket{}, ErrTicket
 	}

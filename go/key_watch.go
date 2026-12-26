@@ -51,6 +51,7 @@ type KeyWatch struct {
 	// The ring has something the file lacks. If it cannot be written now, e.g. because another program has
 	// the file open: with every look again.
 	unwritten bool
+	broken    bool   // the file could not be decoded in the state of seen
 	published string // what Names was called for last
 }
 
@@ -102,9 +103,16 @@ func KeyWatchTick(w *KeyWatch) {
 	w.mu.Lock()
 	state := keyFileState(w.Options.File)
 	news, read := false, !state.locked
-	if !w.looked || !sameKeyFile(state, w.seen) {
+	same := w.looked && sameKeyFile(state, w.seen)
+	// Gone, or broken and still the same as at the last look: with the next start the node would know
+	// nothing of a renewal, or not start at all.
+	gone := state.info == nil && !state.locked
+	if w.looked && (gone || same && w.broken) && len(NodeRing(w.Options.Keys).Renewals) > 0 {
+		w.unwritten = true
+	}
+	if !same {
 		first := !w.looked
-		w.looked, w.seen = true, state
+		w.looked, w.seen, w.broken = true, state, false
 		if !state.locked && (first || state.info != nil) {
 			news, read = readNewerRing(w, firm)
 		}
@@ -173,7 +181,9 @@ func readNewerRing(w *KeyWatch, firm [][]byte) (news, read bool) {
 	k := w.Options.Keys
 	from, err := LoadKeyRing(w.Options.File, NodeRing(k).Start)
 	if err != nil {
-		if !errors.Is(err, ErrRenewalsFile) {
+		if errors.Is(err, ErrRenewalsFile) {
+			w.broken = true
+		} else {
 			w.seen = keyFile{locked: true}
 		}
 		return false, false
@@ -192,6 +202,6 @@ func readNewerRing(w *KeyWatch, firm [][]byte) (news, read bool) {
 // w.mu.
 func writeKeyRing(w *KeyWatch) {
 	if SaveKeyRing(w.Options.File, NodeRing(w.Options.Keys)) == nil {
-		w.unwritten, w.seen = false, keyFileState(w.Options.File)
+		w.unwritten, w.broken, w.seen = false, false, keyFileState(w.Options.File)
 	}
 }

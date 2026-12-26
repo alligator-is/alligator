@@ -10,7 +10,9 @@ use alligator::invite::{
     INVITE_CONFIRM, INVITE_DEVICE, INVITE_MUTUAL, Invite, invite_link, invite_text,
 };
 use alligator::multiaddr::parse_multiaddr;
-use alligator_ui::deeplink::{forward, is_link, link_arg, register, registered, serve, unregister};
+use alligator_ui::deeplink::{
+    Wish, ended, forward, is_link, link_arg, may_register, register, registered, serve, unregister,
+};
 use alligator_ui::invites::{held_info, invite_inspect, invite_net};
 use alligator_ui::runner::{InitInput, node_init};
 use serde_json::Value as J;
@@ -102,7 +104,9 @@ fn new_node_from_an_invitation_takes_key_and_profile() {
     })
     .unwrap();
     let cfg: J = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
-    assert_eq!(cfg["appKey"], "netz-1");
+    assert_eq!(cfg["appKeyFile"], "app.key");
+    let key = std::fs::read_to_string(d.join("b/app.key")).unwrap();
+    assert_eq!(key, "netz-1\n");
     assert_eq!(cfg["profile"], "classic");
     // without net there is nothing to join
     let (_, plain) = invite(Profile::Pq, 0, None);
@@ -145,6 +149,9 @@ fn links_from_arguments() {
     assert!(is_link("ALLIGATOR://INVITE/ALI1X"));
     assert!(!is_link("alligator://"));
     assert!(!is_link("https://example.org/#ali1x"));
+    // Windows puts it into a command line (PLANUNG RA14)
+    assert!(!is_link("alligator://invite/ali1x\" \"--autostart"));
+    assert!(!is_link("alligator://invite/ali1x --autostart"));
     assert!(!is_link(&format!(
         "alligator://invite/{}",
         "a".repeat(3000)
@@ -154,27 +161,80 @@ fn links_from_arguments() {
 #[test]
 fn second_start_hands_the_link_to_the_running_app() {
     let d = temp("ui-links");
+    let link = |s: &str| Wish::Link(format!("alligator://invite/{s}"));
     // nobody running: the second start goes on by itself
-    assert!(!forward(&d, "alligator://invite/ali1a"));
+    assert!(!forward(&d, &link("ali1a")));
     let (tx, rx) = mpsc::channel();
-    serve(&d, move |l| tx.send(l).unwrap()).unwrap();
-    assert!(forward(&d, "alligator://invite/ali1a"));
-    assert_eq!(
-        rx.recv_timeout(Duration::from_secs(5)).unwrap(),
-        "alligator://invite/ali1a"
-    );
+    let mine = serve(&d, move |l| tx.send(l).unwrap()).unwrap();
+    for wish in [link("ali1a"), Wish::Show, Wish::Quiet] {
+        assert!(forward(&d, &wish));
+        assert_eq!(rx.recv_timeout(Duration::from_secs(5)).unwrap(), wish);
+    }
     // a wrong secret or no link is refused
     let text = std::fs::read_to_string(d.join("instance")).unwrap();
     let port = text.split_whitespace().next().unwrap();
     std::fs::write(d.join("instance"), format!("{port} {}\n", "0".repeat(32))).unwrap();
-    assert!(!forward(&d, "alligator://invite/ali1b"));
+    assert!(!forward(&d, &link("ali1b")));
     std::fs::write(d.join("instance"), &text).unwrap();
-    assert!(!forward(&d, "https://example.org/#ali1c"));
+    let other = Wish::Link("https://example.org/#ali1c".into());
+    assert!(!forward(&d, &other));
     assert!(rx.recv_timeout(Duration::from_millis(300)).is_err());
     // a stale file of an ended app: no answer, no hand-over
     std::fs::write(d.join("instance"), "1 00\n").unwrap();
-    assert!(!forward(&d, "alligator://invite/ali1d"));
+    assert!(!forward(&d, &link("ali1d")));
+    // the app removes its file when it ends, not that of a later one
+    ended(&d, &mine);
+    assert!(d.join("instance").exists());
+    std::fs::write(d.join("instance"), &mine).unwrap();
+    ended(&d, &mine);
+    assert!(!d.join("instance").exists());
     let _ = std::fs::remove_dir_all(&d);
+}
+
+/// Somebody else on this computer has taken the port of an app that ended (PLANUNG RA4): they see
+/// random numbers, neither the secret nor the link.
+#[test]
+fn a_link_does_not_go_to_a_stranger_on_the_old_port() {
+    use std::io::{Read, Write};
+    let d = temp("ui-links-old");
+    let stranger = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = stranger.local_addr().unwrap().port();
+    let secret = "ab".repeat(16);
+    std::fs::write(d.join("instance"), format!("{port} {secret}\n")).unwrap();
+    let seen = std::thread::spawn(move || {
+        let (mut s, _) = stranger.accept().unwrap();
+        let mut got = vec![0u8; 1024];
+        let n = s.read(&mut got).unwrap();
+        s.write_all(format!("{} {}\n", "0".repeat(32), "0".repeat(64)).as_bytes())
+            .unwrap();
+        let _ = s.set_read_timeout(Some(Duration::from_secs(5)));
+        let more = s.read(&mut got[n..]).unwrap_or(0);
+        String::from_utf8_lossy(&got[..n + more]).into_owned()
+    });
+    assert!(!forward(&d, &Wish::Link("alligator://invite/ali1a".into())));
+    let seen = seen.join().unwrap();
+    assert_eq!(seen.trim().len(), 32, "only a random number: {seen}");
+    assert!(!seen.contains(&secret) && !seen.contains("ali1"));
+    let _ = std::fs::remove_dir_all(&d);
+}
+
+/// Who may take the scheme (PLANUNG RA14): not a build of a developer from an installed app.
+#[test]
+fn a_development_build_leaves_the_scheme_to_the_installed_app() {
+    let me = std::env::current_exe().unwrap();
+    let entry = |p: &std::path::Path| format!("\"{}\" \"%1\"", p.display());
+    let (built, installed) = (
+        temp("scheme").join("target/debug/app"),
+        temp("scheme2").join("app"),
+    );
+    assert!(may_register(None, &built));
+    assert!(
+        may_register(Some(&entry(&installed)), &built),
+        "its program is gone"
+    );
+    assert!(!may_register(Some(&entry(&me)), &built));
+    assert!(may_register(Some(&entry(&me)), &installed));
+    assert!(may_register(Some(&entry(&me)), &me));
 }
 
 #[test]

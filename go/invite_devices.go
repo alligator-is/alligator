@@ -8,16 +8,12 @@ package alligator
 import (
 	"bytes"
 	"context"
-	"crypto/rand"
 	"encoding/hex"
 	"errors"
 	"os"
 	"path/filepath"
-	"regexp"
 	"slices"
 	"time"
-
-	"github.com/eclipse-biscuit/biscuit-go/v2"
 )
 
 const (
@@ -196,22 +192,48 @@ func ownDevices(dir string, except []byte) []any {
 	return out
 }
 
-// fromGroup: the inviting node and its own devices from a .from, without the lost ones.
+// inviterOf: who invited, the first one, also after another of its devices has renewed the token.
+func inviterOf(f heldFrom) PeerID {
+	if f.Inviter != "" {
+		return f.Inviter
+	}
+	return f.Peer
+}
+
+// fromGroup: the inviting node and its own devices from a .from, without the lost ones (IG9); nobody for
+// a counter-token.
 func fromGroup(f heldFrom) []PeerID {
+	if f.Back != "" {
+		return nil
+	}
 	var out []PeerID
-	for _, p := range append([]PeerID{f.Peer}, f.Devices...) {
-		if !slices.Contains(f.Lost, p) {
+	for _, p := range append([]PeerID{inviterOf(f), f.Peer}, f.Devices...) {
+		if !slices.Contains(f.Lost, p) && !slices.Contains(out, p) {
 			out = append(out, p)
 		}
 	}
 	return out
 }
 
+// knownGroup is fromGroup, as long as these count here by this ring; rootID is the invitation root of the
+// inviting node, nil if it is not known. An exclusion names a peer, but it means a person: once the inviting
+// node is excluded, its other devices are strangers too, and none of them gets the key any more. Unless one
+// of them says so itself: then the inviting node is only a lost device (PLANUNG NS4).
+func knownGroup(r *KeyRing, f heldFrom, rootID []byte) []PeerID {
+	group, by := fromGroup(f), excludedBy(r, []byte(f.Peer))
+	says := func(id []byte) bool { return hasID(by, RenewalMarkOf(id)) }
+	if len(by) == 0 || rootID != nil && says(rootID) || slices.ContainsFunc(group, func(p PeerID) bool { return says([]byte(p)) }) {
+		return group
+	}
+	return nil
+}
+
 // HeldFor returns the own tokens for a connection to peer (SPEC 8.7, PLANUNG EL26): first
 // those of an invitation whose inviting node or one of its own devices (not lost) is peer
 // (held/<ref>.from), then those without .from; a token bound only to other nodes stays out.
-// At most HelloTokenSlots, as many refs as a HELLO holds from metadata level 1 on. The
-// HELLO, $token and $present use the same choice.
+// At most HelloTokenSlots, as many refs as a HELLO holds from metadata level 1 on. A
+// counter-token goes only to the one who gave it, except that of an own device: it holds on all of
+// them (PLANUNG IW3). The HELLO, $token and $present use the same choice.
 func HeldFor(n *NodeSetup, peer PeerID) []TokenBundle {
 	n.mu.Lock()
 	defer n.mu.Unlock()
@@ -221,11 +243,17 @@ func HeldFor(n *NodeSetup, peer PeerID) []TokenBundle {
 // heldFor is HeldFor under n.mu.
 func heldFor(n *NodeSetup, peer PeerID) []TokenBundle {
 	dir := HeldDir(n.Path)
+	own := ownDevices(filepath.Dir(n.Path), nil)
+	isOwn := func(p PeerID) bool {
+		return slices.ContainsFunc(own, func(x any) bool { return bytes.Equal(x.([]byte), []byte(p)) })
+	}
 	var mine, open []TokenBundle
 	for _, b := range n.held {
-		if f, ok := loadHeldFrom(dir, TokenRef(b.Token)); !ok {
+		f, ok := loadHeldFrom(dir, TokenRef(b.Token))
+		switch {
+		case !ok || f.Back != "" && isOwn(f.Peer):
 			open = append(open, b)
-		} else if slices.Contains(fromGroup(f), peer) {
+		case f.Back != "" && f.Peer == peer, slices.Contains(fromGroup(f), peer):
 			mine = append(mine, b)
 		}
 	}
@@ -234,8 +262,8 @@ func heldFor(n *NodeSetup, peer PeerID) []TokenBundle {
 }
 
 // refreshKnownPeers: peers admitted without a token (IG9) are the own devices that are not
-// lost and, for every own token of an invitation, the inviting node with its own devices.
-// They get no rights by this. Under n.mu.
+// lost and, for every own token of an invitation, the inviting node with its own devices, without
+// whom somebody has excluded. They get no rights by this. Under n.mu.
 func refreshKnownPeers(n *NodeSetup) {
 	a := n.RPC.Access
 	if a == nil {
@@ -247,10 +275,10 @@ func refreshKnownPeers(n *NodeSetup) {
 			known[hex.EncodeToString(x.Peer)] = true
 		}
 	}
-	dir := HeldDir(n.Path)
-	for _, b := range n.held {
-		if f, ok := loadHeldFrom(dir, TokenRef(b.Token)); ok {
-			for _, p := range fromGroup(f) {
+	ring := NodeRing(n.Keys)
+	for _, h := range heldOrigins(n) {
+		for _, p := range knownGroup(ring, h.from, h.rootID) {
+			if !IsExcluded(ring, []byte(p)) {
 				known[hex.EncodeToString([]byte(p))] = true
 			}
 		}
@@ -262,11 +290,11 @@ func refreshKnownPeers(n *NodeSetup) {
 // roots with a scope of the own invite.groups and no direct rights (PLANUNG ZB1), the device
 // into invites/devices. Under n.mu.
 func addDevice(n *NodeSetup, peer PeerID, rootID, pqKey []byte) error {
-	var scope *RootScope
+	scope := RootScope{Prefixes: []string{}, Groups: []string{}}
 	if n.Invite != nil {
-		scope = &RootScope{Prefixes: []string{}, Groups: slices.Clone(n.Invite.Groups)}
+		scope.Groups = append(scope.Groups, n.Invite.Groups...)
 	}
-	ok, err := addNodeRoot(n, rootID, pqKey, scope)
+	ok, err := addNodeRoot(n, rootID, pqKey, &scope)
 	if err != nil {
 		return err
 	}
@@ -283,6 +311,10 @@ func addDevice(n *NodeSetup, peer PeerID, rootID, pqKey []byte) error {
 	}); err != nil {
 		return err
 	}
+	// with an own device this node is none that comes into a network through somebody else (2.6)
+	if err := noteFounder(filepath.Dir(n.Path), &n.KeyTodo); err != nil {
+		return err
+	}
 	refreshKnownPeers(n)
 	if n.RPC.Audit != nil {
 		Audit(n.RPC.Audit, "invite", []byte(peer), "", "device", time.Now())
@@ -290,11 +322,11 @@ func addDevice(n *NodeSetup, peer PeerID, rootID, pqKey []byte) error {
 	return nil
 }
 
-// devicesArg: devices of a result, a list of peer IDs; otherwise none.
+// devicesArg: devices of a result, a list of peer IDs; otherwise none. At most 16, more nobody has.
 func devicesArg(v any) []PeerID {
 	list, _ := v.([]any)
 	var out []PeerID
-	for _, x := range list {
+	for _, x := range list[:min(len(list), MaxInviteDevices)] {
 		if b, ok := x.([]byte); ok {
 			if p, err := ParsePeerID(b); err == nil {
 				out = append(out, p)
@@ -319,82 +351,13 @@ func peerArg(args []any) ([]byte, error) {
 }
 
 // ownDeviceCaller: the caller must be an own device that is not lost (EL24, EL25).
-func ownDeviceCaller(n *NodeSetup, peer PeerID) error {
-	if peer != "" && slices.ContainsFunc(LoadInviteDevices(filepath.Dir(n.Path)).Devices, func(x OwnDevice) bool { return !x.Lost && bytes.Equal(x.Peer, []byte(peer)) }) {
-		return nil
-	}
-	return NewCallError(CodeForbidden, "not an own device")
-}
-
-var tokenGroupPattern = regexp.MustCompile(`group\("([^"]+)"\)`)
-
-// renewForDevice renews for a token of another own device (EL24, IG5): the caller presented
-// the token ref of the invitation root of an own device that is not lost; it is due when at
-// most a third of the longest validity is left. The new token comes from the own root with
-// the token's groups inside the own invite.groups, anywhere and 90 days, in a record of its
-// own. Under n.mu.
-func renewForDevice(n *NodeSetup, peer PeerID, ref []byte, now time.Time) (TokenBundle, error) {
-	none := NewCallError(CodeForbidden, "no redemption")
-	dir := filepath.Dir(n.Path)
-	root := n.InviteRoot
-	rootID, ok := PeerTokenRoot(n.Authorizer, []byte(peer), ref)
-	if !ok || !slices.ContainsFunc(LoadInviteDevices(dir).Devices, func(x OwnDevice) bool { return !x.Lost && bytes.Equal(x.RootID, rootID) }) {
-		return TokenBundle{}, none
-	}
-	if n.RPC.Access == nil || n.RPC.Access.Store == nil {
-		return TokenBundle{}, none
-	}
-	old, ok := StoreGet(n.RPC.Access.Store, ref)
-	if !ok {
-		return TokenBundle{}, none
-	}
-	exp, ok := tokenExpiry(old.Token)
-	if !ok {
-		return TokenBundle{}, none
-	}
-	nowS := uint64(now.Unix())
-	if !inviteRenewDue(uint64(exp.Unix()), MaxInviteValidS, nowS) {
-		return TokenBundle{}, NewCallError(CodeForbidden, "not due")
-	}
-	tok, err := biscuit.Unmarshal(old.Token)
-	if err != nil {
-		return TokenBundle{}, none
-	}
-	text := tok.String()
-	if i := bytes.Index([]byte(text), []byte("blocks:")); i >= 0 {
-		text = text[:i]
-	}
-	var groups []string
-	for _, m := range tokenGroupPattern.FindAllStringSubmatch(text, -1) {
-		if slices.Contains(n.Invite.Groups, m[1]) && !slices.Contains(groups, m[1]) {
-			groups = append(groups, m[1])
+func ownDeviceCaller(n *NodeSetup, peer PeerID) (OwnDevice, error) {
+	for _, x := range LoadInviteDevices(filepath.Dir(n.Path)).Devices {
+		if peer != "" && !x.Lost && bytes.Equal(x.Peer, []byte(peer)) {
+			return x, nil
 		}
 	}
-	if len(groups) == 0 {
-		return TokenBundle{}, none
-	}
-	validS := uint64(DefaultInviteValidS)
-	issued, err := IssueInviteToken(root, InviteGrant{Holder: []byte(peer), Groups: groups, ValidS: validS}, time.Unix(int64(nowS), 0))
-	if err != nil {
-		return TokenBundle{}, err
-	}
-	t := TokenBundle{Token: issued.Token, Seal: issued.Seal}
-	code := make([]byte, InviteCodeLen)
-	if _, err := rand.Read(code); err != nil {
-		return TokenBundle{}, err
-	}
-	r := InviteRecord{CodeHash: InviteCodeHash(code), Groups: groups, Expires: nowS, ValidS: validS, Anywhere: true, Created: nowS,
-		Redeemed: []InviteRedemption{{Peer: []byte(peer), Time: nowS, Until: nowS + validS, Tokens: []TokenBundle{t}}}}
-	if err := SaveInviteRecord(dir, r); err != nil {
-		return TokenBundle{}, err
-	}
-	if n.RPC.Audit != nil {
-		Audit(n.RPC.Audit, "invite", []byte(peer), "", "renew "+r.ID(), now)
-	}
-	if t.Seal != nil {
-		t.RootPQKey = bytes.Clone(root.PQKey)
-	}
-	return t, nil
+	return OwnDevice{}, NewCallError(CodeForbidden, "not an own device")
 }
 
 // contactsOf: peers of the own records that are no own devices (EL25 (4)).
@@ -414,7 +377,8 @@ func contactsOf(dir string, d InviteDevices, self []byte) [][]byte {
 
 // loseDevice: a device is lost (EL25, IG7): (1) its root leaves roots and own tokens of it
 // leave held/, it is marked lost; (2) with tellDevices the other own devices get
-// node.devices.lost (waiting until reachable); (3) the own tokens for it are revoked; (4)
+// node.devices.lost (waiting until reachable); (3) the own tokens for it are revoked, and those
+// renewed for it: with its root a thief can make up everything they rest on (PLANUNG IW1); (4)
 // every contact gets node.invite.gone. Returns the number of revocation entries. Under n.mu.
 func loseDevice(n *NodeSetup, peer []byte, tellDevices bool) (int, error) {
 	dir := filepath.Dir(n.Path)
@@ -449,21 +413,14 @@ func loseDevice(n *NodeSetup, peer []byte, tellDevices bool) (int, error) {
 			removeHeld(n, ref)
 		}
 	}
-	revoked := 0
-	for _, r := range LoadInviteRecords(dir) {
-		k, err := revokeRedemptions(n, &r, func(x InviteRedemption) bool { return bytes.Equal(x.Peer, peer) })
-		if err != nil {
-			return revoked, err
-		}
-		if k > 0 {
-			revoked += k
-			if err := storeInviteRecord(dir, r, time.Now()); err != nil {
-				return revoked, err
-			}
-		}
+	// whose token goes with the device is to hear of it, too
+	contacts := contactsOf(dir, LoadInviteDevices(dir), []byte(n.Identity.PeerID))
+	_, revoked, err := forgetInviteRedemptions(n, peer, true)
+	if err != nil {
+		return revoked, err
 	}
 	if err := devicesLocked(dir, func(d *InviteDevices) bool {
-		for _, c := range contactsOf(dir, *d, []byte(n.Identity.PeerID)) {
+		for _, c := range contacts {
 			if !slices.ContainsFunc(d.Gone, func(g DeviceGone) bool { return bytes.Equal(g.Contact, c) && bytes.Equal(g.Lost, peer) }) {
 				d.Gone = append(d.Gone, DeviceGone{Contact: c, Lost: bytes.Clone(peer)})
 			}
@@ -603,36 +560,36 @@ func inviteDeviceMethods(n *NodeSetup, ids AdminInviteMethodIDs) []ServiceMethod
 		out = append(out,
 			ServiceMethod{Name: "node.devices.revoke", ID: ids.DevicesRevoke, Describe: map[string]any{
 				"desc": "an own device revokes a contact here too", "args": deviceArgs, "result": map[string]any{"t": "uint", "desc": "revocation entries"},
-			}, Handler: locked(func(q Request) (any, error) {
-				if err := ownDeviceCaller(n, q.Peer); err != nil {
+			}, Handler: func(ctx context.Context, q Request) (any, error) {
+				n.mu.Lock()
+				device, err := ownDeviceCaller(n, q.Peer)
+				n.mu.Unlock()
+				if err != nil {
 					return nil, err
 				}
 				peer, err := peerArg(q.Args)
 				if err != nil {
 					return nil, err
 				}
+				// first what that device has revoked: with its old token the peer could have a new one renewed here
+				if q.Conn != nil {
+					pollRevocations(ctx, q.Conn, true, device.RootID)
+				}
+				n.mu.Lock()
+				defer n.mu.Unlock()
 				if n.RPC.Audit != nil {
 					Audit(n.RPC.Audit, "invite", peer, "", "device revoke", time.Now())
 				}
-				revoked := 0
-				for _, r := range LoadInviteRecords(dir) {
-					k, err := revokeRedemptions(n, &r, func(x InviteRedemption) bool { return bytes.Equal(x.Peer, peer) })
-					if err != nil {
-						return nil, err
-					}
-					if k > 0 {
-						revoked += k
-						if err := storeInviteRecord(dir, r, time.Now()); err != nil {
-							return nil, err
-						}
-					}
+				_, revoked, err := forgetInviteRedemptions(n, peer, false)
+				if err != nil {
+					return nil, err
 				}
 				return uint64(revoked), nil
-			})},
+			}},
 			ServiceMethod{Name: "node.devices.lost", ID: ids.DevicesLost, Describe: map[string]any{
 				"desc": "an own device reports another own device lost", "args": deviceArgs, "result": map[string]any{"t": "null"},
 			}, Handler: withLoss(n, locked(func(q Request) (any, error) {
-				if err := ownDeviceCaller(n, q.Peer); err != nil {
+				if _, err := ownDeviceCaller(n, q.Peer); err != nil {
 					return nil, err
 				}
 				peer, err := peerArg(q.Args)
@@ -662,35 +619,29 @@ func inviteDeviceMethods(n *NodeSetup, ids AdminInviteMethodIDs) []ServiceMethod
 		}
 		target := PeerID(peer)
 		hd := HeldDir(n.Path)
-		type entry struct {
-			ref []byte
-			f   heldFrom
-		}
-		var files []entry
+		both, invited := 0, false
 		for _, b := range n.held {
 			ref := TokenRef(b.Token)
-			if f, ok := loadHeldFrom(hd, ref); ok {
-				files = append(files, entry{ref, f})
-			}
-		}
-		ok := q.Peer != "" && q.Peer != target && slices.ContainsFunc(files, func(e entry) bool {
-			g := fromGroup(e.f)
-			return slices.Contains(g, q.Peer) && slices.Contains(g, target)
-		})
-		if !ok {
-			return nil, NewCallError(CodeForbidden, "not a device of your inviting node")
-		}
-		for _, e := range files {
-			if !slices.Contains(append([]PeerID{e.f.Peer}, e.f.Devices...), target) || slices.Contains(e.f.Lost, target) {
+			f, ok := loadHeldFrom(hd, ref)
+			g := fromGroup(f)
+			if !ok || q.Peer == target || !slices.Contains(g, q.Peer) || !slices.Contains(g, target) {
 				continue
 			}
-			e.f.Lost = append(e.f.Lost, target)
-			if err := saveHeldFrom(hd, e.ref, e.f); err != nil {
+			both++
+			invited = invited || inviterOf(f) == target
+			f.Lost = append(f.Lost, target)
+			if err := saveHeldFrom(hd, ref, f); err != nil {
 				return nil, err
 			}
 		}
-		if _, err := forgetInviteRedemptions(n, peer); err != nil {
-			return nil, err
+		if both == 0 {
+			return nil, NewCallError(CodeForbidden, "not a device of your inviting node")
+		}
+		// only who invited has named the caller as its device; whom others name, nobody has checked (PLANUNG IW2)
+		if invited {
+			if _, _, err := forgetInviteRedemptions(n, peer, false); err != nil {
+				return nil, err
+			}
 		}
 		refreshKnownPeers(n)
 		if n.RPC.Audit != nil {

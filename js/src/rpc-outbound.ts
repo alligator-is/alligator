@@ -12,7 +12,8 @@ import { callActive, CODE, newCallState } from "./callstate.ts";
 import { type RpcConn, closeRpc } from "./rpc.ts";
 import { callError, isCallError } from "./rpc-service.ts";
 import { lowerLang, STANDARD_LANG } from "./describe-text.ts";
-import { type CallEntry, stepEntry, sendFrame } from "./rpc-calls.ts";
+import { roomToSend, sendFrame } from "./outbox.ts";
+import { type CallEntry, stepEntry } from "./rpc-calls.ts";
 import { isDescription } from "./stream.ts";
 import { slotsUsed, goingAway } from "./goaway.ts";
 
@@ -43,6 +44,7 @@ async function waitLive(c: RpcConn, signal?: AbortSignal): Promise<void> {
 export async function notifyId(c: RpcConn, method: number, args: Value[] = [], signal?: AbortSignal): Promise<void> {
 	if (encodeFrames([{ type: "notify", method, args }]).length > MAX_PLAINTEXT) throw alligatorError("value", "NOTIFY larger than 65519 bytes");
 	await waitLive(c, signal);
+	if (!(await roomToSend(c, signal))) throw abortReason(signal);
 	checkOpen(c);
 	sendFrame(c, { type: "notify", method, args });
 }
@@ -57,10 +59,15 @@ export async function notifyName(c: RpcConn, name: string, args: Value[] = [], s
 
 /** Waits for the next change of a call or the cancellation via `signal`. */
 export function changed(e: CallEntry, signal: AbortSignal | undefined): Promise<boolean> {
+	return waitIn(e.waiters, signal);
+}
+
+/** Waits until somebody calls what this adds to `waiters`; false when `signal` aborts before. */
+export function waitIn(waiters: Array<() => void>, signal: AbortSignal | undefined): Promise<boolean> {
 	return new Promise((resolve) => {
 		const onAbort = () => {
-			const i = e.waiters.indexOf(wake);
-			if (i >= 0) e.waiters.splice(i, 1);
+			const i = waiters.indexOf(wake);
+			if (i >= 0) waiters.splice(i, 1);
 			resolve(false);
 		};
 		const wake = () => {
@@ -68,7 +75,7 @@ export function changed(e: CallEntry, signal: AbortSignal | undefined): Promise<
 			resolve(true);
 		};
 		if (signal?.aborted) return resolve(false);
-		e.waiters.push(wake);
+		waiters.push(wake);
 		signal?.addEventListener("abort", onAbort, { once: true });
 	});
 }

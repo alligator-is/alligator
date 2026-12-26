@@ -8,7 +8,7 @@ use std::sync::Arc;
 use std::sync::atomic::Ordering::SeqCst;
 
 use alligator::issue::{Grant, issue_token};
-use alligator::run::{RunOptions, RunningNode, accept_invite, close_node, run_node};
+use alligator::run::{RunOptions, RunningNode, accept_device, accept_invite, close_node, run_node};
 use alligator::*;
 use key_bench::*;
 use serde_json::json;
@@ -172,33 +172,41 @@ fn whoever_was_excluded_by_somebody_else_or_invited_again_does_not_wait() {
     let (e, key) = make_renewal(&x.ring(), &signer, x.now(), &change, None).unwrap();
     assert_eq!(x.take(None, &e, &key), TakeResult::Ok);
     let s = x.now() / 1000;
-    let again = InviteRecord {
-        code_hash: invite_code_hash(&[0; 16]).to_vec(),
-        groups: vec!["family".into()],
-        uses: 0,
-        expires: s + 60,
-        valid_s: 60,
-        flags: 0,
-        anywhere: false,
-        created: s,
-        label: None,
-        net: None,
-        redeemed: vec![InviteRedemption {
-            peer: peer(9).0,
-            time: s + 1,
-            until: s + 60,
-            tokens: vec![],
-        }],
+    let record = |b: u8, created: u64| {
+        let again = InviteRecord {
+            code_hash: invite_code_hash(&[b; 16]).to_vec(),
+            groups: vec!["family".into()],
+            uses: 0,
+            expires: s + 60,
+            valid_s: 60,
+            flags: 0,
+            anywhere: false,
+            created,
+            label: None,
+            net: None,
+            redeemed: vec![InviteRedemption {
+                peer: peer(9).0,
+                time: s + 1,
+                until: s + 60,
+                tokens: vec![],
+            }],
+            via: vec![],
+        };
+        save_invite_record(&x.dir.0, &again).unwrap();
     };
-    save_invite_record(&x.dir.0, &again).unwrap();
-    x.duty();
-    let left = load_key_todo(&x.dir.0).unwrap().peers;
-    let eight = KeyTodoPeer {
-        peer: peer(8),
+    let entry = |b: u8, state| KeyTodoPeer {
+        peer: peer(b),
         since: x.now(),
-        state: DONE,
+        state,
     };
-    assert_eq!(left, [eight]);
+    let left = || load_key_todo(&x.dir.0).unwrap().peers;
+    // an invitation that was there before does not count: the peer may have known it all along
+    record(1, s);
+    x.duty();
+    assert_eq!(left(), [entry(8, DONE), entry(9, WAIT)]);
+    record(2, s + 1);
+    x.duty();
+    assert_eq!(left(), [entry(8, DONE)]);
     x.wait(RENEWAL_MARK_KEEP_MS);
     x.duty();
     assert_eq!(x.todo(), [], "its peer ID is not kept longer");
@@ -493,7 +501,12 @@ async fn through_whom_a_node_came_into_the_network_decides_who_renews() {
     let nodes = family(4).await;
     let invite = async |from: usize, to: usize, device: bool| {
         let text = invitation(&nodes[from], device);
-        accept_invite(&nodes[to].0, &text, None).await.unwrap();
+        let node = &nodes[to].0;
+        match device {
+            true => accept_device(node, &text).await,
+            false => accept_invite(node, &text, None).await,
+        }
+        .unwrap();
         parse_invite(&text).unwrap().flags
     };
     let [founder, tablet, guest, phone] = [0, 1, 2, 3];
@@ -503,30 +516,123 @@ async fn through_whom_a_node_came_into_the_network_decides_who_renews() {
     assert_eq!(invite(guest, phone, true).await, own | INVITE_GUEST);
     invite(guest, founder, false).await;
     let load = |i: usize| setup_of(&nodes[i].1.0, Arc::new(|| now_ms() as u64));
-    let role = |i: usize| key_role(&trust_of(load(i)), now_ms() as u64);
+    let all = [founder, tablet, guest, phone];
+    let roles = || all.map(|i| key_role(&trust_of(load(i)), now_ms() as u64));
+    let noted = || {
+        all.map(|i| {
+            let t = load_key_todo(&nodes[i].1.0).unwrap();
+            match (t.guest, t.founder) {
+                (true, _) => "guest",
+                (_, true) => "founder",
+                _ => "",
+            }
+        })
+    };
     let (leads, follows) = (KeyRole::Leads, KeyRole::Follows);
     // the founder stays it, although the guest has invited it, too
-    let roles = [founder, tablet, guest, phone].map(role);
-    assert_eq!(roles, [leads, leads, follows, follows]);
-
-    // a folder from before 0.156, without the notes about it
-    let dir = &nodes[guest].1.0;
-    let path = dir.join("node.json");
-    let held = load_held(&held_dir(&path)).unwrap();
-    let mut refs = held.iter().map(|b| token_ref(&b.token));
-    let of = refs.find(|r| load_held_from(&path, r).is_some()).unwrap();
-    let from = load_held_from(&path, &of).unwrap();
-    assert!(from.key);
-    let old = HeldFrom {
-        key: false,
-        ..from.clone()
-    };
-    save_held_from(&path, &of, &old).unwrap();
-    std::fs::remove_file(dir.join(KEY_TODO_FILE)).unwrap();
-    note_inviter(&load(guest)).unwrap();
-    assert!(load_key_todo(dir).unwrap().guest);
-    assert_eq!(load_held_from(&path, &of).unwrap(), from);
+    assert_eq!(roles(), [leads, leads, follows, follows]);
+    assert_eq!(noted(), ["founder", "founder", "guest", "guest"]);
     nodes.iter().for_each(|(n, _)| close_node(n));
+
+    // renewals.todo is gone: every node reads from its tokens what it was, nothing is guessed
+    let start = || all.iter().for_each(|i| note_role(&load(*i)).unwrap());
+    let drop_todo = || {
+        for (_, dir) in &nodes {
+            std::fs::remove_file(dir.0.join(KEY_TODO_FILE)).unwrap();
+        }
+    };
+    drop_todo();
+    start();
+    assert_eq!(noted(), ["founder", "founder", "guest", "guest"]);
+    assert_eq!(roles(), [leads, leads, follows, follows]);
+
+    // folders from before 0.156, without any note: the guest came in through the first whose
+    // invitation it accepted, the founder had a device before it accepted one, and a device cannot
+    // know better
+    let froms = |i: usize| {
+        let path = nodes[i].1.0.join("node.json");
+        let held = load_held(&held_dir(&path)).unwrap();
+        let refs = held.iter().map(|b| token_ref(&b.token));
+        let with = refs.filter_map(|r| load_held_from(&path, &r).map(|f| (r, f)));
+        let with = with.filter(|(_, f)| f.back.is_none());
+        with.collect::<Vec<_>>()
+    };
+    for i in all {
+        let path = nodes[i].1.0.join("node.json");
+        for (r, f) in froms(i) {
+            let old = HeldFrom {
+                at: f.at - if i == guest { 10 } else { 0 },
+                key: false,
+                guest: false,
+                settled: false,
+                ..f
+            };
+            save_held_from(&path, &r, &old).unwrap();
+        }
+    }
+    drop_todo();
+    start();
+    assert_eq!(noted(), ["founder", "founder", "guest", "founder"]);
+    assert_eq!(roles(), [leads, leads, follows, leads]);
+    let lines = |i: usize| {
+        let of = |(_, f): &(_, HeldFrom)| (f.key, f.guest, f.settled);
+        froms(i).iter().map(of).collect::<Vec<_>>()
+    };
+    let (no, yes) = (vec![(false, false, true)], vec![(true, true, true)]);
+    assert_eq!(all.map(lines), [no.clone(), no.clone(), yes, no]);
+    // once settled it stays so: the same folders without renewals.todo a second time
+    drop_todo();
+    start();
+    assert_eq!(noted(), ["founder", "founder", "guest", "founder"]);
+}
+
+#[test]
+fn a_token_only_bound_to_a_node_is_no_invitation_and_an_invitation_not_followed_makes_a_founder() {
+    let network = root(90);
+    let kept = |b: u8, invited: bool| {
+        let dir = folder(b, json!({}));
+        let path = dir.0.join("node.json");
+        let g = Grant {
+            holder: peer(b).0,
+            rights: vec!["echo".into()],
+            expires: Some(((T0 + 60 * DAY) / 1000) as i64),
+            ..Default::default()
+        };
+        let token = issue_token(&network, &g).unwrap();
+        let r = token_ref(&token.token);
+        if invited {
+            // as 0.157 left it when the node accepted an invitation
+            let before = setup_of(&dir.0, Arc::new(|| T0));
+            let mut n = before.admin.lock().unwrap();
+            keep_foreign_token(&path, &mut n, &network.root_id, &token).unwrap();
+            save_key_todo(&dir.0, &KeyTodo::default()).unwrap();
+        } else {
+            save_held(&held_dir(&path), &token).unwrap();
+        }
+        let from = HeldFrom {
+            peer: peer(9),
+            at: 1,
+            devices: vec![],
+            lost: vec![],
+            key: false,
+            guest: false,
+            settled: false,
+            inviter: None,
+            back: None,
+        };
+        save_held_from(&path, &r, &from).unwrap();
+        let setup = setup_of(&dir.0, Arc::new(|| T0));
+        note_role(&setup).unwrap();
+        let todo = load_key_todo(&dir.0).unwrap();
+        let settled = load_held_from(&path, &r).unwrap().settled;
+        let follows = follows_inviter(&setup, &peer(5)).unwrap();
+        (todo.guest, todo.founder, settled, follows)
+    };
+    // as `alligator allow` leaves it: the node still comes into a network through the first
+    // invitation
+    assert_eq!(kept(1, false), (false, false, false, true));
+    // others had come in through it, although no record says so any more
+    assert_eq!(kept(2, true), (false, true, true, false));
 }
 
 #[test]
@@ -535,6 +641,7 @@ fn renewals_todo_is_strict_and_never_grows_without_end() {
     let entry = |peer: PeerId, since: u64, state| KeyTodoPeer { peer, since, state };
     let todo = KeyTodo {
         guest: true,
+        founder: false,
         peers: vec![entry(peer(7), T0, WAIT), entry(peer(8), T0, DONE)],
     };
     save_key_todo(&dir.0, &todo).unwrap();
@@ -542,13 +649,29 @@ fn renewals_todo_is_strict_and_never_grows_without_end() {
     let raw = std::fs::read(dir.0.join(KEY_TODO_FILE)).unwrap();
     assert_eq!(raw, encode_key_todo(&todo).unwrap());
     let int = |x: i128| Value::Int(x);
-    let no = || Value::Bool(false);
-    let of = |p: Vec<Value>| list(vec![int(1), no(), list(vec![list(p)])]);
+    let (no, yes) = (|| Value::Bool(false), || Value::Bool(true));
+    let of = |p: Vec<Value>| list(vec![int(2), no(), no(), list(vec![list(p)])]);
     let seven = || Value::Bytes(peer(7).0);
     let at = || n(T0);
+    // the form before 0.163
+    let before = list(vec![
+        int(1),
+        yes(),
+        list(vec![list(vec![seven(), at(), int(0)])]),
+    ]);
+    let read = decode_key_todo(&encode_value(&before).unwrap()).unwrap();
+    let first = KeyTodo {
+        peers: todo.peers[..1].to_vec(),
+        ..todo.clone()
+    };
+    assert_eq!(read, first);
     for bad in [
+        list(vec![int(3), no(), no(), list(vec![])]),
         list(vec![int(2), no(), list(vec![])]),
-        list(vec![int(1), int(0), list(vec![])]),
+        list(vec![int(1), no(), no(), list(vec![])]),
+        list(vec![int(2), yes(), yes(), list(vec![])]),
+        list(vec![int(2), int(0), no(), list(vec![])]),
+        list(vec![int(2), no(), int(0), list(vec![])]),
         list(vec![int(1), no()]),
         of(vec![seven(), at(), int(3)]),
         of(vec![seven(), int(-1), int(0)]),
@@ -559,8 +682,8 @@ fn renewals_todo_is_strict_and_never_grows_without_end() {
         assert!(e.to_string().contains("renewals.todo is broken"), "{e}");
     }
     let mut long = KeyTodo {
-        guest: false,
         peers: vec![entry(peer(1), 0, WAIT)],
+        ..Default::default()
     };
     for i in 0..=MAX_RENEWAL_MARKS {
         let mut seed = [77; 32];
@@ -605,6 +728,152 @@ fn no_room_for_one_more_key_who_is_to_be_excluded_waits_and_nothing_is_noted_by_
     x.wait(KEY_RENEW_EVERY_MS + KEY_RENEW_SPREAD_MS);
     x.duty();
     assert_eq!((x.todo(), x.out(8)), (vec![DONE, DONE], true));
+}
+
+#[test]
+fn later_and_the_renewal_that_follows_fails_nobody_waits() {
+    let x = bench(1, &[]);
+    x.renew(out(&[8]));
+    x.wait(RENEWAL_SPREAD_MS);
+    let invites = x.dir.0.join("invites");
+    std::fs::create_dir_all(&invites).unwrap();
+    std::fs::write(invites.join("devices"), "broken").unwrap();
+    let both = KeyRenewRequest {
+        back: vec![peer(8)],
+        ..later(out(&[9]))
+    };
+    let e = request_renewal(&x.k, &both).unwrap_err();
+    assert!(e.message.unwrap().contains("cannot be read"));
+    assert_eq!((x.told(), x.todo()), (1, vec![DONE]));
+    assert_eq!(x.status("waiting"), list(vec![]));
+    std::fs::remove_file(invites.join("devices")).unwrap();
+    x.renew(KeyRenewRequest {
+        fast: true,
+        ..Default::default()
+    });
+    assert_eq!((x.out(8), x.out(9)), (true, false));
+    // whoever was waiting before still does, although the request that failed would have taken them
+    // out
+    x.renew(later(out(&[7])));
+    std::fs::write(invites.join("devices"), "broken").unwrap();
+    let back = KeyRenewRequest {
+        back: vec![peer(7), peer(8)],
+        ..Default::default()
+    };
+    let e = request_renewal(&x.k, &later(back)).unwrap_err();
+    assert!(e.message.unwrap().contains("cannot be read"));
+    assert_eq!(x.todo(), [DONE, WAIT]);
+    let Value::Array(waiting) = x.status("waiting") else {
+        panic!("no list")
+    };
+    let waiting: Vec<_> = waiting.iter().map(|w| get(w, "peer")).collect();
+    assert_eq!(waiting, [Value::Bytes(peer(7).0)]);
+}
+
+#[test]
+fn the_node_ended_before_renewals_key_was_written_who_was_excluded_is_excluded_once_more() {
+    let x = bench(1, &[]);
+    x.renew(out(&[7, 7]));
+    x.renew(out(&[8]));
+    x.renew(KeyRenewRequest {
+        back: vec![peer(8)],
+        ..Default::default()
+    });
+    let named = |v: Value| matches!(v, Value::Array(v) if v.len() == 1);
+    assert!(named(x.status("out")));
+    assert_eq!(x.todo(), [DONE]);
+    // the same folder without the ring
+    let y = again(x);
+    assert!(!y.out(7));
+    y.duty();
+    assert_eq!((y.told(), y.out(7), y.out(8)), (1, true, false));
+    assert_eq!(y.todo(), [DONE]);
+    y.duty();
+    assert_eq!(y.told(), 1, "once");
+    // what the ring has dropped after its time does not come back
+    y.wait(RENEWAL_MARK_KEEP_MS - 3_600_000);
+    y.duty();
+    assert_eq!(y.todo(), [DONE]);
+    y.wait(DAY);
+    y.duty();
+    assert_eq!(y.todo(), []);
+}
+
+#[test]
+fn a_renewal_from_the_future_the_status_says_until_when_nothing_else_is_possible() {
+    let x = bench(1, &[]);
+    let future = || {
+        let Value::Map(m) = key_status(&x.k) else {
+            panic!()
+        };
+        let name = Value::Text("future".into());
+        m.into_iter().find(|(k, _)| *k == name).map(|(_, v)| v)
+    };
+    x.wait(3 * DAY);
+    x.renew(Default::default());
+    assert_eq!(future(), None);
+    // the clock is set right again
+    x.at.store(T0, SeqCst);
+    assert_eq!(future(), Some(n(T0 + 3 * DAY)));
+    x.refuses(out(&[9]), "from the future");
+    assert_eq!((x.told(), x.todo()), (1, vec![]));
+    let waits = KeyTodoPeer {
+        peer: peer(9),
+        since: T0 - 60 * DAY,
+        state: WAIT,
+    };
+    put_key_todo(&mut x.setup().key_todo.lock().unwrap(), waits);
+    x.duty();
+    assert_eq!((x.told(), x.out(9)), (1, false));
+    x.wait(3 * DAY);
+    x.renew(out(&[9]));
+    assert_eq!((x.told(), x.out(9), future()), (2, true, None));
+}
+
+#[test]
+fn the_answer_names_the_other_devices_of_somebody_excluded() {
+    let x = bench(1, &[2]);
+    let contact = |inviter: u8, devices: &[u8], lost: &[u8]| {
+        let grant = Grant {
+            holder: peer(1).0,
+            rights: vec!["echo".into()],
+            expires: Some((T0 + 90 * DAY) as i64 / 1000),
+            ..Default::default()
+        };
+        let r = device_root(inviter);
+        let token = issue_token(&r, &grant).unwrap();
+        let path = x.dir.0.join("node.json");
+        let mut admin = x.setup().admin.lock().unwrap();
+        let of = keep_foreign_token(&path, &mut admin, &r.root_id, &token).unwrap();
+        let from = HeldFrom {
+            peer: peer(inviter),
+            at: 1,
+            devices: devices.iter().map(|b| peer(*b)).collect(),
+            lost: lost.iter().map(|b| peer(*b)).collect(),
+            key: false,
+            guest: false,
+            settled: false,
+            inviter: None,
+            back: None,
+        };
+        save_held_from(&path, &of, &from).unwrap();
+    };
+    contact(3, &[4, 5, 6], &[6]);
+    contact(7, &[8], &[]);
+    let also = |c: KeyRenewRequest| {
+        let number = |p: PeerId| (1..9).find(|b| peer(*b) == p).unwrap();
+        x.also(c).into_iter().map(number).collect::<Vec<u8>>()
+    };
+    assert!(also(out(&[9])).is_empty());
+    assert_eq!(also(later(out(&[3]))), [4, 5]);
+    assert_eq!(also(out(&[3, 4])), [5]);
+    let what = "who is excluded already is not named";
+    assert_eq!(also(out(&[5, 8])), [7], "{what}");
+    let back = KeyRenewRequest {
+        back: vec![peer(5)],
+        ..Default::default()
+    };
+    assert!(also(back).is_empty());
 }
 
 /// Is the device out, with its invitation root?
@@ -806,7 +1075,7 @@ fn whoever_is_named_is_readmitted_also_if_only_others_have_heard_of_the_exclusio
         ..Default::default()
     });
     let (from, mut ring) = (x.ring(), y.ring());
-    let keys: Vec<String> = from.keys.values().cloned().collect();
+    let keys = keys_of(&from);
     for e in &from.renewals {
         let trust = Some(Default::default());
         let got = take_renewal(&mut ring, &e.entry, &keys, x.now(), |_, _| trust);

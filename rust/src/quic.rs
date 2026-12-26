@@ -530,6 +530,11 @@ pub async fn recv_quic(s: &mut QuicRecv) -> Result<Option<Vec<u8>>, TransportErr
     r
 }
 
+/// Waits until the other side has confirmed all that was sent on this stream, also its end.
+pub(crate) async fn flush_quic(s: &mut QuicSend) -> bool {
+    s.stream.flush().await.is_ok()
+}
+
 /// Says that no more messages follow; the other direction stays open.
 pub fn finish_quic(s: &mut QuicSend) -> Result<(), TransportError> {
     s.stream.finish().map_err(|_| TransportError::Closed)

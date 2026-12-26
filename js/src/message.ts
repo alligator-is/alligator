@@ -7,6 +7,7 @@
  */
 import type { Socket } from "node:net";
 import { Duplex } from "node:stream";
+import { dropBytes, newByteQueue, peekBytes, pushBytes, queuedBytes } from "./bytes.ts";
 import { alligatorError } from "./errors.ts";
 import { MAX_NOISE_MESSAGE } from "./transport.ts";
 
@@ -45,7 +46,7 @@ function lengthError(): Error {
  * and returns the link; it is called once, right away.
  */
 export function messageSocket(open: (ev: MessageEvents) => MessageLink, address: MessageAddress = {}): Socket {
-	let pending: Buffer = Buffer.alloc(0); // written bytes of an incomplete length-prefixed message
+	const pending = newByteQueue(); // written bytes of an incomplete length-prefixed message
 	let link: MessageLink | undefined;
 	const d = new Duplex({
 		allowHalfOpen: true,
@@ -53,21 +54,22 @@ export function messageSocket(open: (ev: MessageEvents) => MessageLink, address:
 			link?.resume();
 		},
 		write(chunk: Buffer, _enc, cb) {
-			pending = pending.length ? Buffer.concat([pending, chunk]) : chunk;
+			pushBytes(pending, chunk);
 			const out: Uint8Array[] = [];
-			while (pending.length >= 2) {
-				const n = pending.readUInt16BE(0);
+			while (queuedBytes(pending) >= 2) {
+				const p = peekBytes(pending);
+				const n = (p[0]! << 8) | p[1]!;
 				if (n === 0) return cb(lengthError());
-				if (pending.length < 2 + n) break;
-				out.push(new Uint8Array(pending.subarray(2, 2 + n)));
-				pending = pending.subarray(2 + n);
+				if (p.length < 2 + n) break;
+				out.push(new Uint8Array(p.subarray(2, 2 + n)));
+				dropBytes(pending, 2 + n);
 			}
 			(async () => {
 				for (const m of out) await link!.send(m);
 			})().then(() => cb(), cb);
 		},
 		final(cb) {
-			if (pending.length) return cb(lengthError());
+			if (queuedBytes(pending)) return cb(lengthError());
 			Promise.resolve(link!.end()).then(() => cb(), cb);
 		},
 		destroy(err, cb) {

@@ -141,13 +141,16 @@ func TestBothSidesDialAndKeepTheSame(t *testing.T) {
 	go func() { defer wg.Done(); NodeDial(ctx, a, b.PeerID, [][]byte{addrOfNode(t, b)}) }()
 	go func() { defer wg.Done(); NodeDial(ctx, b, a.PeerID, [][]byte{addrOfNode(t, a)}) }()
 	wg.Wait()
-	eventually(t, "one connection left on both sides", func() bool {
-		return len(NodeConns(a, b.PeerID)) == 1 && len(NodeConns(b, a.PeerID)) == 1
+	// each side sees that of the other one a moment later than its own
+	var x, y *RPCConn
+	eventually(t, "the same connection left on both sides", func() bool {
+		as, bs := NodeConns(a, b.PeerID), NodeConns(b, a.PeerID)
+		if len(as) != 1 || len(bs) != 1 {
+			return false
+		}
+		x, y = as[0], bs[0]
+		return x.SC.Conn.LocalAddr().String() == y.SC.Conn.RemoteAddr().String()
 	})
-	x, y := NodeConns(a, b.PeerID)[0], NodeConns(b, a.PeerID)[0]
-	if x.SC.Conn.LocalAddr().String() != y.SC.Conn.RemoteAddr().String() {
-		t.Fatal("not the same connection:", x.SC.Conn.LocalAddr(), y.SC.Conn.RemoteAddr())
-	}
 	smaller := x
 	if bytes.Compare([]byte(b.PeerID), []byte(a.PeerID)) < 0 {
 		smaller = y

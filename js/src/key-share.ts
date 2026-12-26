@@ -8,6 +8,7 @@
  *   the renewal that names them, and so does on whose word it counts here.
  * - Each side decides for itself whether the other may have the keys, at this very moment.
  */
+import { MAX_APP_KEY } from "./config-check.ts";
 import { audit } from "./audit.ts";
 import { fromHex, toHex } from "./bytes.ts";
 import { CODE } from "./callstate.ts";
@@ -92,7 +93,7 @@ function takeInto(ring: KeyRing, v: Value, now: number, trusted: (r: Renewal, e:
 	const [entry, keys, by] = Array.isArray(v) && v.length === 3 ? v : [];
 	const path = renewalPathFromValue(by);
 	const e = entry === undefined ? undefined : renewalEntryFromValue(entry);
-	if (!e || !path || !Array.isArray(keys) || keys.length > 16 || !keys.every((k) => typeof k === "string")) return "invalid";
+	if (!e || !path || !Array.isArray(keys) || keys.length > 16 || !keys.every((k) => typeof k === "string" && k !== "" && new TextEncoder().encode(k).length <= MAX_APP_KEY)) return "invalid";
 	return takeRenewal(ring, e, keys as string[], now, (x, y) => trusted(x, y, path));
 }
 
@@ -250,11 +251,14 @@ export async function syncKeys(s: KeyShare, c: RpcConn): Promise<void> {
 }
 
 /**
- * A new connection this node has dialed: it asks if one of the two sides has renewals. In a network
- * that has never renewed its key, nothing is sent.
+ * A new connection: whoever dialed it asks if one of the two sides has renewals. The other one asks only if
+ * the first renewal has come since its HELLO: the one who dialed does not know of it. In a network that has
+ * never renewed its key, nothing is sent.
  */
 export function meetKeys(s: KeyShare, c: RpcConn): void {
-	if (says(c, FEATURE_RENEWED) || s.trust.setup.keys.ring.renewals.length > 0) void syncKeys(s, c);
+	const own = s.trust.setup.keys.ring.renewals.length > 0;
+	const { initiator, named = 0n } = c.sc;
+	if (initiator ? own || says(c, FEATURE_RENEWED) : own && !(named & FEATURE_RENEWED)) void syncKeys(s, c);
 }
 
 /** Something new: every connected peer hears of it, except the one it came from. */

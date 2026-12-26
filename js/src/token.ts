@@ -3,7 +3,7 @@
  * `$token`. Without the authorizer and without files, so that the browser can use it (WS21).
  */
 import { blake2s } from "@noble/hashes/blake2.js";
-import { base32Decode, base32Encode } from "./bytes.ts";
+import { base32Decode, base32Encode, lowerText, trimText } from "./bytes.ts";
 import { decodeValue, encodeValue, type Value } from "./cbor.ts";
 import { alligatorError } from "./errors.ts";
 
@@ -55,7 +55,7 @@ export function tokenText(t: TokenBundle, opts: { withKey?: boolean } = {}): str
  * allowed) into token, seal and ML-DSA key. Only the structure is checked, not the token.
  */
 export function parseTokenText(s: string): TokenBundle {
-	const l = s.trim().toLowerCase();
+	const l = lowerText(trimText(s));
 	const raw = l.startsWith(TOKEN_TEXT_PREFIX) ? base32Decode(l.slice(TOKEN_TEXT_PREFIX.length)) : undefined;
 	const v = raw ? decodeValue(raw) : undefined;
 	const ok = Array.isArray(v) && v.length >= 1 && v.length <= 3 && v.every((x) => x instanceof Uint8Array);

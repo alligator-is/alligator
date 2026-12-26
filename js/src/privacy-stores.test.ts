@@ -72,7 +72,7 @@ async function filled(t: TestContext): Promise<{ dir: string; n: NodeSetup; s: A
 	assert.equal(takeRenewal(ring, renewed.entry, [renewed.key], now, () => ({ by: [renewalMark(peerOf(13))] })), "ok");
 	saveKeyRing(join(dir, RENEWALS_FILE), ring);
 	// and this node has peer 7 on its list
-	saveKeyTodo(dir, { guest: false, peers: [{ peer: peerOf(5), since: now, state: "done" }, { peer: peerOf(7), since: now, state: "wait" }] });
+	saveKeyTodo(dir, { guest: false, founder: false, peers: [{ peer: peerOf(5), since: now, state: "done" }, { peer: peerOf(7), since: now, state: "wait" }] });
 	const n = await nodeFromConfig(await loadNodeConfig(join(dir, "node.json")));
 	const s = createAdmin({ peerId: n.identity.peerId, profile: "classic", level: 0, audit: n.rpc.audit });
 	saveInviteDevices(dir, {
@@ -153,19 +153,19 @@ test("the deletion says what stays, and no other file names the peer (RF26)", as
 	const from = refs.map((r) => `held/${toHex(r)}.from`).sort();
 	const stay = [...from, `${INVITE_DIR}/${INVITE_DEVICES_FILE}`, "node.json", KEY_TODO_FILE];
 	assert.deepEqual(filesNaming(dir, peerOf(5)), [...stay, `tokens/${toHex(tokenRef(mine.token))}`]);
-	const d = privacyDelete(n, s, peerOf(5)) as { deleted: Obj; retained: Obj };
+	const d = (await privacyDelete(n, s, peerOf(5))) as { deleted: Obj; retained: Obj };
 	assert.deepEqual(d, {
 		deleted: { tokens: 1, keys: 0, invites: 0, records: 1, attempts: 0 },
 		retained: { log: 0, "log-until": null, revocations: 1, connections: 0, devices: 1, reports: 3, from: 2, config: 6, renewals: 1 },
 	});
 	assert.deepEqual(filesNaming(dir, peerOf(5)), stay);
 	assert.equal(getAddressRecord(n.lookup.book, peerOf(5), Date.now()), undefined);
-	const again = privacyDelete(n, s, peerOf(5)) as { deleted: Obj; retained: Obj };
+	const again = (await privacyDelete(n, s, peerOf(5))) as { deleted: Obj; retained: Obj };
 	assert.deepEqual(again.deleted, { tokens: 0, keys: 0, invites: 0, records: 0, attempts: 0 });
 	// the own record is no data about another peer: it stays for $lookup
 	ownRecord(n.lookup, Date.now());
 	assert.equal((privacyExport(n, s, n.identity.peerId) as Obj).records instanceof Array, true);
-	assert.equal(((privacyDelete(n, s, n.identity.peerId) as Obj).deleted as Obj).records, 0);
+	assert.equal((((await privacyDelete(n, s, n.identity.peerId)) as Obj).deleted as Obj).records, 0);
 	assert.notEqual(getAddressRecord(n.lookup.book, n.identity.peerId, Date.now()), undefined);
 });
 
@@ -217,7 +217,9 @@ const STORES: Record<string, string> = {
 	"authorizer.peers": "the presented ones of tokens, until the connection ends",
 	"authorizer.cache": "decisions, at most 1 min",
 	"authorizer.groupCache": "decisions, at most 1 min",
-	"authorizer.busy": "counter of checks that took too long, at most 1 min",
+	"authorizer.busy": "counter of checks that took too long or cost much, at most 1 min",
+	"authorizer.rights": "from access.datalog: groups and their methods, no peer",
+	"authorizer.methods": "methods in authorizer.rights",
 	"connmgr.states": CONN,
 	"connmgr.backoff": "attempts",
 	"connmgr.hints": "attempts",
@@ -230,6 +232,7 @@ const STORES: Record<string, string> = {
 	"dht-check.failed": "dht-verify",
 	"dht-check.sources": COUNT,
 	"dht-guard.counts": COUNT,
+	"dht-guard.nets": "networks of the requests of the last 2 min",
 	"dht-service.open": "own requests, at most seconds",
 	"dht-service.pings": "own requests, at most seconds",
 	"dht-service.later": "own requests that wait for seconds, deleted with the contact",
@@ -268,6 +271,7 @@ const STORES: Record<string, string> = {
 	"punch.calls": "times of calls per peer, for a limit of 1 min",
 	"punch.pending": "a running hole punching, at most 10 s",
 	"punch.waiters": "a running hole punching, at most 10 s",
+	"reach.peers": "helpers of the running check, at most seconds",
 	"renewals.keys": "the keys of the network",
 	"revocations.roots": "revocations",
 	"rpc.unknownRoots": CONN,

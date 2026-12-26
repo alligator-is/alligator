@@ -46,8 +46,8 @@ type Vectors = {
 	opened: Array<{ name: string; hex: string; app_key: string; peer_id: string; day: number; now: number; verifies: boolean; result: string }>;
 	bad_entries: Bad;
 	packet_key: string;
-	messages: Array<{ name: string; seed?: string; hex: string; nonce: string; packet: string; request?: unknown; answer?: unknown }>;
-	bad_signatures: Bad;
+	messages: Array<{ name: string; seed?: string; to?: string; hex: string; nonce: string; packet: string; request?: unknown; answer?: unknown }>;
+	bad_signatures: Array<{ name: string; to: string; hex: string }>;
 	bad_messages: Bad;
 	bad_packets: Bad;
 };
@@ -129,9 +129,10 @@ test("DHT: messages and packets", () => {
 		assert.deepEqual(json(m), x.request ?? x.answer, x.name);
 		if ("request" in m) assert.equal(toHex(encodeDhtRequest(m.request)), x.hex, x.name);
 		else {
-			assert.ok(verifyDhtAnswer(m.answer), x.name);
+			const to = fromHex(x.to!);
+			assert.ok(verifyDhtAnswer(to, m.answer), x.name);
 			const id = createIdentity(fromHex(x.seed!), peerIdProfile(m.answer.peerId));
-			assert.equal(toHex(encodeDhtAnswer(createDhtAnswer(id, m.answer.txid, m.answer.reply))), x.hex, x.name);
+			assert.equal(toHex(encodeDhtAnswer(createDhtAnswer(id, to, m.answer.txid, m.answer.reply))), x.hex, x.name);
 		}
 		const p = sealDhtPacket(key, b, fromHex(x.nonce));
 		assert.equal(toHex(p), x.packet, x.name);
@@ -139,7 +140,7 @@ test("DHT: messages and packets", () => {
 	}
 	for (const x of v.bad_signatures) {
 		const m = decodeDhtMessage(fromHex(x.hex));
-		assert.ok("answer" in m && !verifyDhtAnswer(m.answer), x.name);
+		assert.ok("answer" in m && !verifyDhtAnswer(fromHex(x.to), m.answer), x.name);
 	}
 	for (const x of v.bad_messages) assert.throws(() => decodeDhtMessage(fromHex(x.hex)), code("dht-message"), x.name);
 	for (const x of v.bad_packets) assert.throws(() => openDhtPacket(key, fromHex(x.hex)), code("dht-packet"), x.name);
@@ -161,13 +162,14 @@ test("DHT: the largest messages fit, and an answer is at most three times the re
 		[{ kind: "store", entry }, large, [{ kind: "store", result: "full" }], small],
 	];
 	for (const [query, size, replies, answer] of cases) {
-		const p = sealDhtPacket(key, encodeDhtRequest({ txid, t: max, query, sender: { peerId: id.peerId, tcpPort: 65535 } }), nonce);
+		const request = encodeDhtRequest({ txid, t: max, query, sender: { peerId: id.peerId, tcpPort: 65535 } });
+		const p = sealDhtPacket(key, request, nonce);
 		assert.equal(p.length, size, query.kind);
-		for (const r of replies) assert.equal(sealDhtPacket(key, encodeDhtAnswer(createDhtAnswer(id, txid, r)), nonce).length, answer, r.kind);
+		for (const r of replies) assert.equal(sealDhtPacket(key, encodeDhtAnswer(createDhtAnswer(id, request, txid, r)), nonce).length, answer, r.kind);
 		assert.ok(answer <= 3 * size);
 	}
 	assert.equal(DHT_SEALED_RECORD_LEN, 798);
-	assert.throws(() => encodeDhtAnswer(createDhtAnswer(id, txid, { kind: "find_node", contacts: [...contacts, contacts[0]!] })), code("dht-message"));
+	assert.throws(() => encodeDhtAnswer(createDhtAnswer(id, target, txid, { kind: "find_node", contacts: [...contacts, contacts[0]!] })), code("dht-message"));
 });
 
 test("DHT: start contacts", () => {

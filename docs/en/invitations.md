@@ -152,7 +152,7 @@ groups          users
 
 ### 5. Your own devices
 
-`--device` invites a device of your own: both nodes exchange their invitation roots and may call each other's groups. So this one gets an address with `--listen`. Take special care when you pass on such an invitation: the device may do everything your other devices may.
+`--device` invites a device of your own: both nodes exchange their invitation roots and may call each other's groups. So this one gets an address with `--listen`. When you accept, `--device` confirms that the invitation comes from a device of your own. Take special care when you pass on such an invitation: the device may do everything your other devices may.
 
 Terminal 2:
 
@@ -163,7 +163,7 @@ alligator invite create --device --group users --label phone
 Terminal 3:
 
 ```sh
-alligator node init --invite ali1… --group users --listen /ip4/127.0.0.1/tcp/4101 --dir phone
+alligator node init --invite ali1… --device --group users --listen /ip4/127.0.0.1/tcp/4101 --dir phone
 ```
 
 Output:

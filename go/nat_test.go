@@ -16,7 +16,7 @@ import (
 )
 
 // natListener: a plain node with the identity of seed client that accepts handshakes.
-func natListener(t *testing.T, client byte) int {
+func natListener(t *testing.T, client byte, heard func(PeerID)) int {
 	t.Helper()
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
@@ -26,7 +26,7 @@ func natListener(t *testing.T, client byte) int {
 	t.Cleanup(cancel)
 	svc, _ := NewService(nil)
 	ac := AcceptConfig{Handshake: HandshakeConfig{Profile: ProfileClassic, AppKey: "test", Seed: seedOf(client)}, FailureDelay: -1}
-	go ServeListener(ctx, ln, svc, NodeConfig{Accept: ac})
+	go ServeListener(ctx, ln, svc, NodeConfig{Accept: ac, Heard: heard})
 	return ln.Addr().(*net.TCPAddr).Port
 }
 
@@ -63,7 +63,7 @@ func TestNatObservedAndDialback(t *testing.T) {
 			t.Fatal(x.args, code)
 		}
 	}
-	port := natListener(t, 3)
+	port := natListener(t, 3, nil)
 	target := mustMa(t, "/ip4/127.0.0.1/tcp/"+strconv.Itoa(port))
 	if v, err := InvokeName(ctx, c, "node.nat.dialback", []any{target}); err != nil || v != true {
 		t.Fatal("dialback:", v, err)
@@ -77,7 +77,7 @@ func TestNatObservedAndDialback(t *testing.T) {
 	}
 	// eight addresses in a minute (9.2)
 	for range 7 {
-		if v, err := InvokeName(ctx, c, "node.nat.dialback", []any{mustMa(t, "/ip4/127.0.0.1/tcp/"+strconv.Itoa(natListener(t, 3)))}); err != nil || v != true {
+		if v, err := InvokeName(ctx, c, "node.nat.dialback", []any{mustMa(t, "/ip4/127.0.0.1/tcp/"+strconv.Itoa(natListener(t, 3, nil)))}); err != nil || v != true {
 			t.Fatal("dialback:", v, err)
 		}
 	}
@@ -149,23 +149,32 @@ func TestReachabilityByMajority(t *testing.T) {
 	if len(observed) != 3 || len(ReachCandidates(nil, observed, []netip.AddrPort{netip.MustParseAddrPort("0.0.0.0:4001")}, nil)) != 0 {
 		t.Fatal("loopback is no candidate (E2)", len(observed))
 	}
-	own := natListener(t, 3)
+	var heard reachHeard
+	own := natListener(t, 3, heard.add)
 	a := mustMa(t, "/ip4/127.0.0.1/tcp/"+strconv.Itoa(own))
 	b := mustMa(t, "/ip4/127.0.0.1/tcp/"+strconv.Itoa(freePort(t)))
-	r := CheckReach(ctx, conns, observed, [][]byte{a, b})
+	r := CheckReach(ctx, conns, observed, [][]byte{a, b}, &heard)
 	if r.State != ReachPublic || len(r.Reachable) != 1 || !bytes.Equal(r.Reachable[0], a) || len(r.Unreachable) != 1 || !bytes.Equal(r.Unreachable[0], b) {
 		t.Fatalf("%+v", r)
 	}
 	c := mustMa(t, "/ip4/127.0.0.1/tcp/"+strconv.Itoa(freePort(t)))
-	if r := CheckReach(ctx, conns, observed, [][]byte{c}); r.State != ReachPrivate {
+	if r := CheckReach(ctx, conns, observed, [][]byte{c}, &heard); r.State != ReachPrivate {
 		t.Fatalf("private: %+v", r)
 	}
 	// the same address again within a minute: 429 from every helper, so open (E6)
-	if r := CheckReach(ctx, conns, observed, [][]byte{c}); r.State != ReachUnknown {
+	if r := CheckReach(ctx, conns, observed, [][]byte{c}, &heard); r.State != ReachUnknown {
 		t.Fatalf("again: %+v", r)
 	}
-	if r := CheckReach(ctx, conns[:2], observed, [][]byte{a}); r.State != ReachUnknown || len(r.Reachable)+len(r.Unreachable) != 0 {
+	if r := CheckReach(ctx, conns[:2], observed, [][]byte{a}, &heard); r.State != ReachUnknown || len(r.Reachable)+len(r.Unreachable) != 0 {
 		t.Fatalf("two helpers: %+v", r)
+	}
+	// the helpers say that they reach it, but nobody has come: the word alone does not count
+	d := mustMa(t, "/ip4/127.0.0.1/tcp/"+strconv.Itoa(natListener(t, 3, nil)))
+	if r := CheckReach(ctx, conns, observed, [][]byte{d}, &heard); r.State != ReachUnknown || len(r.Reachable)+len(r.Unreachable) != 0 {
+		t.Fatalf("nobody has come: %+v", r)
+	}
+	if heard.peers != nil {
+		t.Fatal("kept after the check")
 	}
 }
 

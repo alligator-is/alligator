@@ -5,8 +5,9 @@
 use crate::cbor::Value;
 use crate::frames::Frame;
 use crate::goaway::value_size;
-use crate::lanes::{LaneRef, send_all};
-use crate::rpc::{CODE_CANCELED, RpcConn, State};
+use crate::lanes::LaneRef;
+use crate::outbox::send_all;
+use crate::rpc::{CODE_CANCELED, CODE_TOO_MANY, RpcConn, State};
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
 
@@ -22,8 +23,35 @@ pub(crate) struct WaitingCall {
     pub started: bool,
 }
 
-/// What a kept frame counts besides its value, so that many small ones do not pass for free.
-const FRAME_BYTES: usize = 64;
+/// What a kept frame counts besides its values, so that many small ones do not pass for free.
+const FRAME_BYTES: usize = 128;
+
+/// Lets a call wait. false: its arguments no longer fit into the byte budget (6.5), and it is to be
+/// refused. Reading no further, as for items, would also keep away the tokens it is waiting for.
+pub(crate) fn hold_call(
+    c: &RpcConn,
+    st: &mut State,
+    l: &LaneRef,
+    id: u64,
+    method: u64,
+    args: Vec<Value>,
+) -> bool {
+    let held = FRAME_BYTES + args.iter().map(value_size).sum::<usize>();
+    if c.buffered.load(Ordering::SeqCst) + held > c.max_buffered {
+        return false;
+    }
+    c.buffered.fetch_add(held, Ordering::SeqCst);
+    st.pending.push(WaitingCall {
+        lane: l.clone(),
+        id,
+        method,
+        args,
+        frames: Vec::new(),
+        held,
+        started: false,
+    });
+    true
+}
 
 /// Keeps a frame of the caller for the waiting call `id`. Gives the frame back if none waits,
 /// otherwise what to send after unlocking (`send_all`).
@@ -38,21 +66,28 @@ pub(crate) fn hold_frame(
     let Some(w) = st.pending.iter_mut().find(found) else {
         return Err(f);
     };
-    if matches!(f, Frame::Error { .. }) && !w.started {
-        // cancelled by the caller: it never runs, the answer frees the ID (6.2)
+    let n = FRAME_BYTES
+        + match &f {
+            Frame::Item { value, .. } => value_size(value),
+            Frame::Done { result, .. } => result.as_ref().map_or(0, value_size),
+            _ => 0,
+        };
+    let canceled = matches!(f, Frame::Error { .. });
+    let full = c.buffered.load(Ordering::SeqCst) + n > c.max_buffered;
+    if (canceled || full) && !w.started {
+        // cancelled by the caller, or too much for the byte budget: it never runs, the answer
+        // frees the ID (6.2)
         take_waiting(c, st, id);
         st.unsent += 1;
         return Ok(Some(Frame::Error {
             id,
-            code: CODE_CANCELED,
+            code: match canceled {
+                true => CODE_CANCELED,
+                false => CODE_TOO_MANY,
+            },
             message: None,
         }));
     }
-    let n = FRAME_BYTES
-        + match &f {
-            Frame::Item { value, .. } => value_size(value),
-            _ => 0,
-        };
     w.frames.push(f);
     w.held += n;
     c.buffered.fetch_add(n, Ordering::SeqCst);

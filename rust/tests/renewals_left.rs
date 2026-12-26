@@ -206,7 +206,7 @@ fn a_full_renewal_is_only_a_reason_if_its_signer_did_not_know_who_says_more() {
     assert!(!misses_exclusion(&r, NOW + 100 * DAY), "{what}");
     let of = other.clone();
     let late = say(&of, &mut other, 7, NOW + 5, &out(some(5000, 1)));
-    let keys: Vec<String> = other.keys.values().cloned().collect();
+    let keys: Vec<String> = other.keys.values().map(|k| k.key.clone()).collect();
     let got = take_renewal(&mut r, &late, &keys, NOW + 20, |_, _| {
         Some(Default::default())
     });
@@ -301,7 +301,16 @@ fn the_own_word_of_a_signer_stays_although_its_later_renewal_has_it_as_a_copy() 
         let got = take_renewal(ring, &first, std::slice::from_ref(&key), NOW, |_, _| trust);
         assert_eq!(got, TakeResult::Ok);
     }
-    say(&second, &mut third, 0x22, NOW + 1, &no_change());
+    let root = classic(&[0x22; 32]);
+    let signer = RenewalSigner::Root(&root);
+    let (e, key) = make_renewal(&second, &signer, NOW + 1, &no_change(), None).unwrap();
+    // with the keys of both
+    let keys: Vec<String> = second.keys.values().map(|k| k.key.clone()).collect();
+    let keys = [vec![key], keys].concat();
+    let got = take_renewal(&mut third, &e, &keys, NOW + 1, |_, _| {
+        Some(Default::default())
+    });
+    assert_eq!(got, TakeResult::Ok);
     // it no longer knows that the word is its own, e.g. after its folder was lost
     say(&third, &mut r, 0x21, NOW + 2, &no_change());
     let who = renewal_mark(&made(72));

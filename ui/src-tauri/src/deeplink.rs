@@ -1,9 +1,11 @@
 //! Links `alligator://invite/ali1…` (SPEC 2, PLANUNG EL8, 68.6): the system starts the app
 //! with the link as argument. The app registers the scheme for the user at every start
 //! (Windows: `HKCU\Software\Classes\alligator`; Linux: an XDG desktop entry; macOS: not yet).
-//! A second start with a link hands it to the running app and ends: the running app listens
-//! on 127.0.0.1 (random port), and the file `instance` in the app data folder (only for this
-//! user) holds port and a random secret. No extra crate (SPEC A.3, like autostart).
+//! A second start hands its link to the running app and ends; without a link the running app only
+//! comes to the front. The running app listens on 127.0.0.1 (random port), and the file `instance` in
+//! the app's local data folder (only for this user) holds port and a random secret. Both sides prove
+//! that they know the secret before the link goes over: after the app has ended, somebody else on this
+//! computer may listen on its port (PLANUNG RA4). No extra crate (SPEC A.3, like autostart).
 
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{Ipv4Addr, SocketAddr, TcpListener, TcpStream};
@@ -17,10 +19,12 @@ pub const INSTANCE_FILE: &str = "instance";
 /// Longest link taken (an invitation has at most 300 characters).
 pub const MAX_LINK: usize = 2048;
 
-/// Whether `s` is a link of the scheme (case ignored, also as a QR code gives it).
+/// Whether `s` is a link of the scheme (case ignored, also as a QR code gives it). None has a space or
+/// a quotation mark: Windows puts the link into a command line (PLANUNG RA14).
 pub fn is_link(s: &str) -> bool {
-    let s = s.trim();
+    let s = alligator::trim_text(s);
     s.len() <= MAX_LINK
+        && !s.contains(|c: char| c.is_whitespace() || c.is_control() || c == '"')
         && s.len() > SCHEME.len() + 3
         && s[..SCHEME.len() + 3].eq_ignore_ascii_case(&format!("{SCHEME}://"))
 }
@@ -30,39 +34,91 @@ pub fn link_arg(args: impl IntoIterator<Item = String>) -> Option<String> {
     args.into_iter()
         .skip(1)
         .find(|a| is_link(a))
-        .map(|a| a.trim().to_string())
+        .map(|a| alligator::trim_text(&a).to_string())
 }
 
 fn hex(b: &[u8]) -> String {
     b.iter().map(|x| format!("{x:02x}")).collect()
 }
 
-/// Hands `link` to the app running for this user (data folder `dir`); false if none answers.
-pub fn forward(dir: &Path, link: &str) -> bool {
-    let Ok(text) = std::fs::read_to_string(dir.join(INSTANCE_FILE)) else {
-        return false;
-    };
+/// What a second start says without a link: it only wants the running app in front, or nothing.
+const SHOW: &str = "show";
+const QUIET: &str = "quiet";
+
+/// What a second start wants from the running app.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Wish {
+    /// Show this link.
+    Link(String),
+    /// Come to the front.
+    Show,
+    /// Nothing: started by the system at login while it runs already.
+    Quiet,
+}
+
+fn wish_line(w: &Wish) -> &str {
+    match w {
+        Wish::Link(l) => l.trim(),
+        Wish::Show => SHOW,
+        Wish::Quiet => QUIET,
+    }
+}
+
+fn wish_of(line: &str) -> Option<Wish> {
+    match line.trim() {
+        SHOW => Some(Wish::Show),
+        QUIET => Some(Wish::Quiet),
+        l if is_link(l) => Some(Wish::Link(l.to_string())),
+        _ => None,
+    }
+}
+
+fn random_hex() -> std::io::Result<String> {
+    let mut raw = [0u8; 16];
+    getrandom::fill(&mut raw).map_err(|e| std::io::Error::other(e.to_string()))?;
+    Ok(hex(&raw))
+}
+
+/// Proof of knowing the secret, for one side (`who`) and the random numbers of both.
+fn proof(secret: &str, who: &str, starter: &str, app: &str) -> String {
+    use alligator::update::sha256;
+    let inner = sha256(format!("{secret}\n{who}\n{starter}\n{app}").as_bytes());
+    hex(&sha256(format!("{secret}\n{}", hex(&inner)).as_bytes()))
+}
+
+/// Hands a wish to the app running for this user (folder `dir`); false if none answers, or somebody
+/// who does not know the secret.
+pub fn forward(dir: &Path, wish: &Wish) -> bool {
+    hand_over(dir, wish).is_some()
+}
+
+fn hand_over(dir: &Path, wish: &Wish) -> Option<()> {
+    let text = std::fs::read_to_string(dir.join(INSTANCE_FILE)).ok()?;
     let mut parts = text.split_whitespace();
-    let (Some(port), Some(secret)) = (
-        parts.next().and_then(|p| p.parse::<u16>().ok()),
-        parts.next(),
-    ) else {
-        return false;
-    };
+    let port: u16 = parts.next()?.parse().ok()?;
+    let secret = parts.next()?;
     let addr = SocketAddr::from((Ipv4Addr::LOCALHOST, port));
-    let Ok(mut s) = TcpStream::connect_timeout(&addr, Duration::from_secs(2)) else {
-        return false;
-    };
+    let mut s = TcpStream::connect_timeout(&addr, Duration::from_secs(1)).ok()?;
     let _ = s.set_read_timeout(Some(Duration::from_secs(5)));
     let _ = s.set_write_timeout(Some(Duration::from_secs(5)));
-    if s.write_all(format!("{secret}\n{}\n", link.trim()).as_bytes())
-        .is_err()
-    {
-        return false;
+    let mine = random_hex().ok()?;
+    s.write_all(format!("{mine}\n").as_bytes()).ok()?;
+    let mut r = BufReader::new(s.try_clone().ok()?.take(1024));
+    let mut line = String::new();
+    r.read_line(&mut line).ok()?;
+    let (theirs, shown) = line.trim().split_once(' ')?;
+    if !same(
+        shown.as_bytes(),
+        proof(secret, "app", &mine, theirs).as_bytes(),
+    ) {
+        return None;
     }
-    let mut answer = String::new();
-    let _ = BufReader::new(s).read_line(&mut answer);
-    answer.trim() == "ok"
+    let answer = proof(secret, "start", &mine, theirs);
+    s.write_all(format!("{answer}\n{}\n", wish_line(wish)).as_bytes())
+        .ok()?;
+    line.clear();
+    r.read_line(&mut line).ok()?;
+    (line.trim() == "ok").then_some(())
 }
 
 /// Equal in constant time (the secret).
@@ -70,40 +126,81 @@ fn same(a: &[u8], b: &[u8]) -> bool {
     a.len() == b.len() && a.iter().zip(b).fold(0u8, |d, (x, y)| d | (x ^ y)) == 0
 }
 
-/// One connection of `forward`: secret, then the link; `on_link` gets a valid link.
-fn take(s: TcpStream, secret: &str, on_link: &(dyn Fn(String) + Send + Sync)) {
+/// One connection of `forward`; `on_wish` gets what the starter wants once it has proved itself.
+fn take(s: TcpStream, secret: &str, on_wish: &(dyn Fn(Wish) + Send + Sync)) -> Option<()> {
     let _ = s.set_read_timeout(Some(Duration::from_secs(5)));
-    let Ok(mut w) = s.try_clone() else { return };
-    let mut r = BufReader::new(s.take((MAX_LINK + 128) as u64));
-    let (mut got, mut link) = (String::new(), String::new());
-    let ok = r.read_line(&mut got).is_ok()
-        && same(got.trim().as_bytes(), secret.as_bytes())
-        && r.read_line(&mut link).is_ok()
-        && is_link(&link);
-    let _ = w.write_all(if ok { b"ok\n" } else { b"no\n" });
-    if ok {
-        on_link(link.trim().to_string());
+    let _ = s.set_write_timeout(Some(Duration::from_secs(5)));
+    let mut w = s.try_clone().ok()?;
+    let mut r = BufReader::new(s.take((MAX_LINK + 256) as u64));
+    let mut line = String::new();
+    r.read_line(&mut line).ok()?;
+    let theirs = line.trim().to_string();
+    let mine = random_hex().ok()?;
+    let shown = proof(secret, "app", &theirs, &mine);
+    w.write_all(format!("{mine} {shown}\n").as_bytes()).ok()?;
+    line.clear();
+    r.read_line(&mut line).ok()?;
+    let known = same(
+        line.trim().as_bytes(),
+        proof(secret, "start", &theirs, &mine).as_bytes(),
+    );
+    line.clear();
+    let wish = known
+        .then(|| r.read_line(&mut line).ok().and_then(|_| wish_of(&line)))
+        .flatten();
+    let _ = w.write_all(if wish.is_some() { b"ok\n" } else { b"no\n" });
+    on_wish(wish?);
+    Some(())
+}
+
+/// Listens for later starts and writes port and secret to `dir/instance` (replacing a file left by
+/// an app that was killed). `on_wish` runs on the listening thread. The result is what the file holds,
+/// for [`ended`].
+pub fn serve(
+    dir: &Path,
+    on_wish: impl Fn(Wish) + Send + Sync + 'static,
+) -> std::io::Result<String> {
+    let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0))?;
+    let port = listener.local_addr()?.port();
+    let secret = random_hex()?;
+    std::fs::create_dir_all(dir)?;
+    let text = format!("{port} {secret}\n");
+    alligator::node::write_private(&dir.join(INSTANCE_FILE), text.as_bytes())?;
+    std::thread::spawn(move || {
+        for s in listener.incoming().flatten() {
+            take(s, &secret, &on_wish);
+        }
+    });
+    Ok(text)
+}
+
+/// Removes the file of this app when it ends, unless a later one has written its own.
+pub fn ended(dir: &Path, text: &str) {
+    let file = dir.join(INSTANCE_FILE);
+    if std::fs::read_to_string(&file).is_ok_and(|t| t == text) {
+        let _ = std::fs::remove_file(&file);
     }
 }
 
-/// Listens for links of later starts and writes port and secret to `dir/instance` (replacing a
-/// file left by an ended app). `on_link` runs on the listening thread.
-pub fn serve(dir: &Path, on_link: impl Fn(String) + Send + Sync + 'static) -> std::io::Result<u16> {
-    let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0))?;
-    let port = listener.local_addr()?.port();
-    let mut raw = [0u8; 16];
-    getrandom::fill(&mut raw).map_err(|e| std::io::Error::other(e.to_string()))?;
-    let secret = hex(&raw);
-    std::fs::create_dir_all(dir)?;
-    let file = dir.join(INSTANCE_FILE);
-    let _ = std::fs::remove_file(&file);
-    crate::admin::write_secret(&file, format!("{port} {secret}\n").as_bytes())?;
-    std::thread::spawn(move || {
-        for s in listener.incoming().flatten() {
-            take(s, &secret, &on_link);
-        }
-    });
-    Ok(port)
+/// Whether this start may register its program for the scheme (PLANUNG RA14): always if nobody is
+/// registered or the program of the entry is gone; a build of a developer never takes it from another.
+pub fn may_register(entry: Option<&str>, exe: &Path) -> bool {
+    let Some(e) = entry else { return true };
+    // Windows: `"<program>" "%1"`; Linux: the path of the entry, which holds the program
+    let program = match std::fs::read_to_string(e) {
+        Ok(desktop) if e.ends_with(".desktop") => desktop
+            .lines()
+            .find_map(|l| l.strip_prefix("Exec=\""))
+            .and_then(|l| l.split('"').next())
+            .map(str::to_string),
+        _ => e.split('"').nth(1).map(str::to_string),
+    };
+    let Some(program) = program else { return true };
+    let program = Path::new(&program);
+    if program == exe || !program.is_file() {
+        return true;
+    }
+    !exe.components().any(|c| c.as_os_str() == "target")
 }
 
 /// Registers the scheme `scheme` for the user: the system starts `exe` with the link.

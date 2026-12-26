@@ -6,6 +6,7 @@
  */
 import { chacha20poly1305 } from "@noble/ciphers/chacha.js";
 import { ed25519 } from "@noble/curves/ed25519.js";
+import { blake2s } from "@noble/hashes/blake2.js";
 import { concatBytes } from "./bytes.ts";
 import { decodeValue, encodeValue, isUint, type Value } from "./cbor.ts";
 import { type DhtEntry, dhtEntryOf, dhtEntryValue, dhtPad, dhtUnpad } from "./dht-entry.ts";
@@ -94,29 +95,33 @@ function replyValue(r: DhtReply): Value[] {
 	return r.kind === "find_node" ? [contactsValue(r.contacts)] : [0, contactsValue(r.contacts)];
 }
 
-/** `[typ + 128, txid, body]`, what the signature of an answer covers. */
-const signedPart = (txid: Uint8Array, r: DhtReply): Value[] => [KINDS.indexOf(r.kind) + ANSWER, txid, replyValue(r)];
-const answerTbs = (txid: Uint8Array, r: DhtReply) => concatBytes(MESSAGE_LABEL, encodeValue(signedPart(txid, r)));
+/** `[typ + 128, txid, body]`, the first part of an answer. */
+const answerPart = (txid: Uint8Array, r: DhtReply): Value[] => [KINDS.indexOf(r.kind) + ANSWER, txid, replyValue(r)];
+/**
+ * What the signature of an answer covers: also the whole request, as its hash. Otherwise somebody in
+ * between could pass on the honest answer to another question.
+ */
+const answerTbs = (request: Uint8Array, txid: Uint8Array, r: DhtReply) => concatBytes(MESSAGE_LABEL, encodeValue([...answerPart(txid, r), blake2s(request)]));
 
 /** Returns the bytes of a signed answer; throws if `decodeDhtMessage` would reject them. */
-export const encodeDhtAnswer = (a: DhtAnswer): Uint8Array => checked([...signedPart(a.txid, a.reply), a.peerId, a.sig]);
+export const encodeDhtAnswer = (a: DhtAnswer): Uint8Array => checked([...answerPart(a.txid, a.reply), a.peerId, a.sig]);
 
 /**
- * Signs an answer to the request with this `txid`. The signature is fresh because the asking node
- * has chosen the `txid`.
+ * Signs an answer to `request`, the message from its packet; `txid` is the one in it. The signature
+ * is fresh because the asking node has chosen the `txid`.
  */
-export const createDhtAnswer = (id: Identity, txid: Uint8Array, reply: DhtReply): DhtAnswer => ({
+export const createDhtAnswer = (id: Identity, request: Uint8Array, txid: Uint8Array, reply: DhtReply): DhtAnswer => ({
 	txid,
 	reply,
 	peerId: id.peerId,
-	sig: ed25519.sign(answerTbs(txid, reply), id.seed),
+	sig: ed25519.sign(answerTbs(request, txid, reply), id.seed),
 });
 
 /**
- * Checks the signature with the key from the peer ID in the answer (strictly, SPEC 1). It costs
- * more than everything before it: only for an answer to an own open `txid`.
+ * Checks the signature of an answer to `request` with the key from the peer ID in it (strictly,
+ * SPEC 1). It costs more than everything before it: only for an answer to an own open `txid`.
  */
-export const verifyDhtAnswer = (a: DhtAnswer): boolean => verifyEd25519(a.sig, answerTbs(a.txid, a.reply), peerIdEd25519(a.peerId));
+export const verifyDhtAnswer = (request: Uint8Array, a: DhtAnswer): boolean => verifyEd25519(a.sig, answerTbs(request, a.txid, a.reply), peerIdEd25519(a.peerId));
 
 /** Encodes a message and reads it again, so that nothing goes out that others reject. */
 function checked(m: Value[]): Uint8Array {

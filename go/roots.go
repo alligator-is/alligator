@@ -37,7 +37,7 @@ func ParseRootID(b []byte) ([]byte, error) {
 
 // ParseRootIDText reads the text form as for the peer ID ("b" + base32).
 func ParseRootIDText(s string) ([]byte, error) {
-	l := strings.ToLower(s)
+	l := lowerText(s)
 	if len(l) < 2 || l[0] != 'b' {
 		return nil, ErrRootID
 	}
@@ -69,7 +69,7 @@ func TokenText(b TokenBundle) string {
 
 // ParseTokenText reads the text form (11.2); case-insensitive.
 func ParseTokenText(s string) (TokenBundle, error) {
-	l := strings.ToLower(strings.TrimSpace(s))
+	l := lowerText(trimText(s))
 	if !strings.HasPrefix(l, "alt1") {
 		return TokenBundle{}, ErrTokenText
 	}

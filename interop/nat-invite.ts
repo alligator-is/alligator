@@ -307,8 +307,8 @@ function refuse(nets: Record<string, Net>, profile: Profile, a: Engine, b: Engin
 				check(c, "the first guest still calls", still.ok === true, still);
 				const o2 = await accept(await startGuest(w, profile, b, "other"), next);
 				check(c, "another peer over the same relay", o2.ok === true, o2);
-				// a direct address, forwarded by hand, is a source of its own (EL11): there the brake
-				// stops a valid code too
+				// a direct address, forwarded by hand, is a source of its own (EL11): there, too, wrong codes
+				// do not stop a valid one (PLANUNG IW7)
 				await forwardPort(w);
 				const byAddress = (t: string) => inviteText({ ...parseInvite(t), addrs: [parseMultiaddr(HOST_ADDRESS)] });
 				const p = await startGuest(w, profile, b, "puncher");
@@ -316,13 +316,15 @@ function refuse(nets: Record<string, Net>, profile: Profile, a: Engine, b: Engin
 					const r = await accept(p, byAddress(wrong(direct)));
 					check(c, `wrong code ${i + 1} directly`, refused(r, 403, "invite"), r);
 				}
-				const braked = await accept(p, byAddress(direct));
-				check(c, "valid code directly while braked", refused(braked, 429, "too many invite attempts"), braked);
+				const w7 = await accept(p, byAddress(wrong(direct)));
+				check(c, "sixth attempt directly", refused(w7, 429, "too many invite attempts"), w7);
+				const d2 = await accept(p, byAddress(direct));
+				check(c, "valid code directly while braked", d2.ok === true, d2);
 
-				// the refused attempts used nothing up: only the three redeemed invitations are spent
+				// the refused attempts used nothing up: only the four redeemed invitations are spent
 				const list = (await invokeName(h.admin, "admin.invites.ls")) as Array<{ uses: number; redeemed: unknown[] } | Map<string, Value>>;
 				const uses = list.map((x) => (x instanceof Map ? Number(x.get("uses")) : x.uses)).sort();
-				check(c, "uses left", uses.filter((x) => x === 0).length === 3, uses);
+				check(c, "uses left", uses.filter((x) => x === 0).length === 4, uses);
 				return result(c, { wrongMs: times });
 			} finally {
 				closeRpc(h.admin);

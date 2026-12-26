@@ -75,6 +75,9 @@ export function createNetworkService(
 			nodes.set((list) => list.filter((node) => node.id !== id))
 			await guarded("network.disconnectFailed", () => connection.disconnect(id))
 		},
+		keep: (target, peer) => noted("network.keepFailed", () => connection.keep(target, peer)).catch(() => {}),
+		kept: () => connection.kept(),
+		forget: (peer, kind) => noted("network.keepFailed", () => connection.forget(peer, kind)).catch(() => {}),
 		async refresh(id, quiet) {
 			try {
 				const status = await connection.call(id, "admin.status", []) as Record<string, unknown>

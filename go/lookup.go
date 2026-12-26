@@ -93,11 +93,12 @@ func ipScope(ip []byte) string {
 	return ip6Scope(ip)
 }
 
-// AddrScope returns the kind of a multiaddr by its first part; unix is "local".
+// AddrScope returns the kind of a multiaddr by its first part; unix is "local", and so is one that
+// cannot be read: nobody dials or publishes it.
 func AddrScope(ma []byte) string {
 	cs, err := MultiaddrComponents(ma)
 	if err != nil || len(cs) == 0 {
-		return ScopePublic
+		return ScopeLocal
 	}
 	switch h := cs[0]; h.Code {
 	case MaIP4:
@@ -250,8 +251,9 @@ func LookupArgs(args []any) (PeerID, bool) {
 	return p, err == nil
 }
 
-// TakeLookupResult takes records from an answer into the store; returns the
-// valid record of peer, if included.
+// TakeLookupResult takes the record of peer from an answer into the store and returns it, if it is
+// there and valid. Others in it do not get into the store: nobody has asked for them, and they could
+// push out all honest ones.
 func TakeLookupResult(book *AddressBook, peer PeerID, result any, nowMs uint64) (AddressRecord, bool) {
 	list, ok := result.([]any)
 	if !ok || len(list) > MaxLookupRecords {
@@ -263,8 +265,8 @@ func TakeLookupResult(book *AddressBook, peer PeerID, result any, nowMs uint64) 
 		if !ok {
 			continue
 		}
-		r, res := PutAddressRecord(book, rec, nowMs)
-		if (res == "ok" || res == "known" || res == "old") && r.PeerID == peer {
+		_, res := putAddressRecordOf(book, rec, nowMs, &peer)
+		if res == "ok" || res == "known" || res == "old" {
 			found = true
 		}
 	}

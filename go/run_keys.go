@@ -14,11 +14,7 @@ import (
 // publishNodePkarr hands the own entry to the relays; before a switch also under the new key, so
 // that the node is found there at once.
 func publishNodePkarr(ctx context.Context, setup *NodeSetup, relays []string, now time.Time) error {
-	type entry struct {
-		name    string
-		payload []byte
-	}
-	var entries []entry
+	var entries []pkarrEntry
 	for _, kNet := range AnnounceKeys(setup.Keys, 0, SwitchAhead) {
 		nonce := make([]byte, 12)
 		rand.Read(nonce)
@@ -26,25 +22,15 @@ func publishNodePkarr(ctx context.Context, setup *NodeSetup, relays []string, no
 		if err != nil {
 			return err
 		}
-		entries = append(entries, entry{name, payload})
+		entries = append(entries, pkarrEntry{name, payload})
 	}
-	for _, r := range relays {
-		for _, e := range entries {
-			pctx, cancel := context.WithTimeout(ctx, 10*time.Second)
-			err := PublishPkarr(pctx, r, e.name, e.payload)
-			cancel()
-			if err != nil {
-				return err
-			}
-		}
-	}
-	return nil
+	return handToRelays(ctx, relays, entries)
 }
 
 // newNodeRenewals prepares the handover of renewals and the renewing by the node itself; self returns
 // the node once it is there.
 func newNodeRenewals(c *NodeConfigFile, setup *NodeSetup, admin *AdminState, self func() *RunningNode, part *float64) (*KeyShare, *KeyRenew, error) {
-	if err := NoteInviter(setup); err != nil {
+	if err := NoteRole(setup); err != nil {
 		return nil, nil, err
 	}
 	own, err := OwnRootOf(setup)
@@ -133,7 +119,12 @@ func closeExcluded(n *RunningNode, conn *RPCConn) {
 	}
 }
 
+// closeAllExcluded follows from a ring that says something new. Without the lock of the node.
 func closeAllExcluded(n *RunningNode) {
+	// who came here with somebody excluded now is a stranger again
+	n.Setup.mu.Lock()
+	refreshKnownPeers(n.Setup)
+	n.Setup.mu.Unlock()
 	for _, conn := range n.Admin.Conns() {
 		closeExcluded(n, conn)
 	}

@@ -5,7 +5,7 @@ use crate::cbor::Value;
 use crate::describe_text::{describe_lang, descriptions_in};
 use crate::frames::{Frame, decode_frames, encode_frames};
 use crate::goaway::{on_goaway, refuse_hopeless};
-use crate::lanes::{LaneRef, break_off, end_soon, on_lane, own_lanes, send_all, wait_for_room};
+use crate::lanes::{LaneRef, break_off, end_soon, on_lane, own_lanes, wait_for_room};
 use crate::manifest::{
     FIRST_APP_METHOD_ID, KIND_INPUT, KIND_NOTIFY, METHOD_DESCRIBE, METHOD_MANIFEST, METHOD_PRESENT,
     METHOD_TOKEN,
@@ -14,11 +14,12 @@ use crate::manifest::{
     KIND_OUTPUT, METHOD_GOAWAY, METHOD_INVITE, METHOD_LOOKUP, METHOD_PING, METHOD_REVOCATIONS,
 };
 use crate::noise::decrypt;
+use crate::outbox::send_all;
 use crate::quic::quic_closed;
 use crate::rpc::{
     CODE_BAD_REQUEST, CODE_CANCELED, CODE_FORBIDDEN, CODE_GOING_AWAY, CODE_INTERNAL,
-    CODE_NOT_FOUND, CODE_TIMEOUT, CODE_TOO_MANY, Entry, EntryData, EntryRef, MESSAGE_MAX, RpcConn,
-    close_rpc, own_id, step_done, step_entry, step_locked,
+    CODE_NOT_FOUND, CODE_TIMEOUT, CODE_TOO_MANY, Entry, EntryData, EntryRef, RpcConn, close_rpc,
+    own_id, step_done, step_entry, step_locked,
 };
 use crate::rpc_access::{
     Right, audit_call, guest_from, invite_answer, lookup_handler, present_answer, refuse_right,
@@ -31,27 +32,47 @@ use crate::rpc_service::{
 use crate::stream::{Stream, check_result};
 use crate::transport::BoxStream;
 use crate::transport::{MAX_PLAINTEXT, TransportError, read_frame};
-use crate::waiting::{WaitingCall, hold_frame, take_waiting};
+use crate::waiting::{hold_call, hold_frame, take_waiting};
 use std::collections::VecDeque;
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
 use tokio::io::ReadHalf;
-use tokio::sync::{OwnedSemaphorePermit, watch};
+use tokio::sync::watch;
 
-pub(crate) async fn read_loop(c: RpcConn, mut read: ReadHalf<BoxStream>) {
-    loop {
-        // Only protocol errors go into the audit log: length 0 or decryption
-        // (transport), frames (protocol); not the end of the connection.
-        let ct = match read_frame(&mut read).await {
-            Ok(ct) => ct,
-            Err(TransportError::Connection) => return break_off(&c, "transport"),
-            Err(_) if c.streams.as_ref().is_some_and(|s| !quic_closed(s)) => {
-                return end_soon(&c); // answers may still be on their way on the other streams
+/// Next message; `None`: the connection has ended, or ends soon. Only protocol errors go into the audit
+/// log: length 0 or decryption (transport), frames (protocol); not the end of the connection.
+async fn next_message(c: &RpcConn, read: &mut ReadHalf<BoxStream>) -> Option<Vec<u8>> {
+    let pt = match read_frame(read).await {
+        Ok(ct) => decrypt(&mut c.transport.lock().unwrap(), &ct).ok(),
+        Err(TransportError::Connection) => None,
+        Err(_) => {
+            if c.streams.as_ref().is_some_and(|s| !quic_closed(s)) {
+                end_soon(c); // answers may still be on their way on the other streams
+            } else {
+                close_rpc(c);
             }
-            Err(_) => return close_rpc(&c),
-        };
-        let Ok(pt) = decrypt(&mut c.transport.lock().unwrap(), &ct) else {
-            return break_off(&c, "transport");
+            return None;
+        }
+    };
+    if pt.is_none() {
+        break_off(c, "transport");
+    }
+    pt
+}
+
+/// `first`: the message that has been read already (`SecureConn::first`).
+pub(crate) async fn read_loop(
+    c: RpcConn,
+    mut read: ReadHalf<BoxStream>,
+    mut first: Option<Vec<u8>>,
+) {
+    loop {
+        let pt = match first.take() {
+            Some(pt) => pt,
+            None => match next_message(&c, &mut read).await {
+                Some(pt) => pt,
+                None => return,
+            },
         };
         if !receive(&c, &c.lane, &pt) {
             return;
@@ -159,7 +180,6 @@ pub(crate) fn new_entry(
     id: u64,
     callee: bool,
     kind: u8,
-    slot: Option<OwnedSemaphorePermit>,
     input: Option<Value>,
 ) -> EntryRef {
     Arc::new(Entry {
@@ -178,7 +198,8 @@ pub(crate) fn new_entry(
             item_schema: None,
             result_schema: None,
             out_fault: None,
-            slot,
+            slot: false,
+            canceled: false,
             send_timeout: None,
             quiet: false,
             load: false,
@@ -218,6 +239,9 @@ pub(crate) fn handle_call(
         {
             return false; // wrong parity or ID active (SPEC 5.1)
         }
+        if st.closed {
+            return true; // its waiting calls are gone too
+        }
         if !waited {
             st.arrived += u64::from(method != METHOD_PING);
         }
@@ -240,16 +264,11 @@ pub(crate) fn handle_call(
         }
         // Closed mode (8.10): until admission only $token and $present.
         if !waited && !full && (!open || st.hello_load) && !open_method {
-            st.pending.push(WaitingCall {
-                lane: l.clone(),
-                id,
-                method,
-                args,
-                frames: Vec::new(),
-                held: 0,
-                started: false,
-            });
+            let fits = hold_call(c, &mut st, l, id, method, args);
             drop(st);
+            if !fits {
+                return refused(CODE_TOO_MANY, None);
+            }
             refuse_hopeless(c);
             return true;
         }
@@ -363,7 +382,6 @@ pub(crate) fn handle_call(
         id,
         true,
         handler_kind(&h),
-        None,
         c.service.inputs.get(&method).cloned(),
     );
     if c.check_output {
@@ -494,12 +512,9 @@ fn finish_call(c: &RpcConn, e: &EntryRef, method: &str, res: Result<Value, CallE
     // after cancellation: result dropped (Appendix E)
     match res {
         Ok(v) => step_entry(c, e, CallEvent::Finish(v), None),
-        Err(err) if sendable_code(err.code) => step_entry(
-            c,
-            e,
-            CallEvent::Fail(err.code),
-            err.message.map(|m| truncate(&m, MESSAGE_MAX)),
-        ),
+        Err(err) if sendable_code(err.code) => {
+            step_entry(c, e, CallEvent::Fail(err.code), err.message)
+        }
         Err(err) => {
             if call_active(&e.data.lock().unwrap().st) {
                 report_handler_error(c, method, &err); // only goes out as 500
@@ -507,14 +522,6 @@ fn finish_call(c: &RpcConn, e: &EntryRef, method: &str, res: Result<Value, CallE
             step_entry(c, e, CallEvent::Fail(CODE_INTERNAL), None) // no details (9.3)
         }
     };
-}
-
-fn truncate(s: &str, max: usize) -> String {
-    let mut end = s.len().min(max);
-    while !s.is_char_boundary(end) {
-        end -= 1;
-    }
-    s[..end].to_string()
 }
 
 /// Starts the handler of a method with kind 4. Everything else is silently dropped:

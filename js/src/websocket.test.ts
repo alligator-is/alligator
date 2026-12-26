@@ -40,7 +40,7 @@ async function listen(t: T, server: Server): Promise<number> {
 async function wsNode(t: T, o: WsServeOptions = {}, extra: Partial<NodeConfig> = {}): Promise<{ port: number; conns: RpcConn[] }> {
 	const conns: RpcConn[] = [];
 	// many test connections from 127.0.0.1 within a second
-	const limits = { ...DEFAULT_LIMITS, handshakeRate: 1000 };
+	const limits = { ...DEFAULT_LIMITS, handshakeRate: 1000, perPeer: 100 };
 	const cfg: NodeConfig = { accept: { handshake: { profile: "classic", appKey: "test", seed: seed(2) }, failureDelayMs: 0 }, limits, onConn: (c) => conns.push(c), ...extra };
 	const port = await listen(t, serveWs(service, cfg, o));
 	t.after(() => conns.forEach(closeRpc));
@@ -370,6 +370,21 @@ test("WebSocket: trusted proxies pass the client address on, others are ignored"
 	assert.deepEqual(seen[0], ["203.0.113.7", undefined], "last entry, port unknown");
 	assert.deepEqual(seen[1], ["2001:db8::1", undefined]);
 	assert.equal(seen[2]![0], "127.0.0.1", "without the head the proxy's address");
+	// a proxy sets one head and passes on the other as the client wrote it (IN8)
+	const both: Array<[string[], string]> = [
+		[["Forwarded: for=192.0.2.66", "X-Forwarded-For: 203.0.113.7"], "127.0.0.1"],
+		[["Forwarded: for=unknown", "X-Forwarded-For: 203.0.113.7"], "127.0.0.1"],
+		[["Forwarded: proto=https", "X-Forwarded-For: 203.0.113.7"], "127.0.0.1"],
+		[["Forwarded: for=\u00fc\u00fc\u00fc", "X-Forwarded-For: \u00fc"], "127.0.0.1"],
+		[["Forwarded: for=203.0.113.7", "X-Forwarded-For: 1.2.3.4, 203.0.113.7"], "203.0.113.7"],
+		[['Forwarded: for="[2001:DB8:0::1]"', "X-Forwarded-For: 2001:db8::1"], "2001:db8::1"],
+		[["X-Forwarded-For: ::ffff:cb00:7107"], "203.0.113.7"],
+	];
+	for (const [extra] of both) await dial(viaProxy.port, extra);
+	assert.deepEqual(
+		viaProxy.conns.slice(3).map((c) => c.sc.socket.remoteAddress),
+		both.map(([, want]) => want),
+	);
 	const direct = await wsNode(t, {});
 	await dial(direct.port, ["X-Forwarded-For: 203.0.113.7"]);
 	assert.equal(direct.conns[0]!.sc.socket.remoteAddress, "127.0.0.1", "head of an untrusted sender is ignored");

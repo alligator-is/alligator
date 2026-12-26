@@ -534,6 +534,7 @@ pub async fn relay_connect_then(
     }
     r.map(|mut sc| {
         sc.relayed = true;
+        sc.relay = relay.peer.clone();
         sc
     })
 }

@@ -9,7 +9,8 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use alligator::run::{
-    RunOptions, RunningNode, close_node, node_call, node_connect, node_dht_lookup, run_node,
+    RunOptions, RunningNode, close_node, node_call, node_connect, node_conns, node_dht_lookup,
+    run_node,
 };
 use alligator::*;
 use biscuit_auth::{Algorithm, Biscuit, PrivateKey};
@@ -589,11 +590,10 @@ async fn lost_contacts_are_asked_every_hour() {
     others.iter().for_each(|s| close_dht(s));
 }
 
+/// An entry that cannot be opened is no fault of the server that keeps it.
 #[tokio::test]
-async fn a_foreign_entry_counts_as_no_answer() {
+async fn a_foreign_entry_is_no_fault_of_the_server() {
     let a = start_dht(service(1)).unwrap();
-    // B is a client: A would ping a server, B might then ping A before the answer to store is in
-    // its table, and a late pong between two searches rightly sets the failed attempts to 0
     let b = start_dht(client(2)).unwrap();
     let (now, k) = (now_ms(), net_key("dht-test"));
     let own = [addr(9, 4100)];
@@ -601,10 +601,16 @@ async fn a_foreign_entry_counts_as_no_answer() {
     let target = dht_target(&e.blind_key);
     let r = dht_ask(&b, &address(&a), DhtQuery::Store(e)).await;
     assert_eq!(r.unwrap().reply, DhtReply::Stored("ok"));
-    for left in [1, 1, 0] {
-        assert_eq!(dht_status(&b).contacts, 1);
-        assert_eq!(dht_find(&b, &target, Some(Arc::new(|_| false))).await, []);
-        assert_eq!(dht_status(&b).contacts, left, "out after three");
+    for _ in 0..4 {
+        let got = Arc::new(AtomicU64::new(0));
+        let n = got.clone();
+        let take = Arc::new(move |_: &DhtEntry| {
+            n.fetch_add(1, SeqCst);
+        });
+        assert_eq!(dht_find(&b, &target, Some(take)).await.len(), 1);
+        assert_eq!(got.load(SeqCst), 1);
+        assert_eq!(dht_lookup(&b, &peer(8), None).await, None);
+        assert_eq!(dht_status(&b).contacts, 1, "it stays");
     }
     [a, b].iter().for_each(|s| close_dht(s));
 }
@@ -831,6 +837,11 @@ async fn a_connected_server_is_a_start_contact() {
         field(&field(&v, "dht").unwrap(), "contacts").unwrap()
     };
     connect(&b, &a).await;
+    // whoever was dialed has the connection from its first message on
+    until("A has it too", || async {
+        node_conns(&a.n, &b.n.peer_id).len() == 1
+    })
+    .await;
     until("both have each other (DH17)", || async {
         known(&a, &b).await == Value::Int(1) && known(&b, &a).await == Value::Int(1)
     })

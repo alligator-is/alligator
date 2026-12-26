@@ -25,9 +25,11 @@ use alligator::rpc::{
     CallError, RpcConn, Stream, close_rpc, close_rpc_gracefully, invoke_name, stream_close_send,
     stream_ended, stream_recv, stream_result, stream_send,
 };
+use alligator::text::trim_text;
 use alligator::ticket::parse_ticket;
 
 use crate::call_args::fit_args;
+use crate::guard::{is_key_file, is_remote};
 use serde::{Deserialize, Serialize};
 use std::io::{Read, Write};
 use tokio::sync::Mutex;
@@ -52,9 +54,15 @@ pub fn app_error(code: &str, params: &[(&str, &str)]) -> AppError {
 }
 
 /// A node as the UI gives it (`TargetInput` in ui/src/core/identities.ts).
-#[derive(Clone, Debug, Deserialize)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "lowercase")]
 pub enum TargetInput {
+    /// A connection from `connections.json` (kept.rs).
+    Kept {
+        peer: String,
+        /// `local` or `network`.
+        way: String,
+    },
     Local {
         node: String,
     },
@@ -92,6 +100,8 @@ fn connect_error(e: ConnectError, to: &str) -> AppError {
 /// ID with address; token files are read here (never in the UI).
 pub fn resolve(input: &TargetInput) -> Result<Resolved, AppError> {
     match input {
+        // the command looks it up first
+        TargetInput::Kept { .. } => Err(app_error("targetMissing", &[])),
         TargetInput::Local { node } => {
             let target = local_target(Path::new(node))
                 .map_err(|e| app_error("nodeConfig", &[("text", &e)]))?
@@ -663,13 +673,14 @@ pub async fn open_streams(c: &Connections) -> usize {
 
 /// A value given directly or the content of a file (root ID `….id`, token file, key).
 fn value_or_file(s: &str) -> String {
-    let p = Path::new(s.trim());
-    if !s.trim().is_empty() && p.is_file() {
+    let s = trim_text(s);
+    let p = Path::new(s);
+    if !s.is_empty() && !is_key_file(p) && !is_remote(p) && p.is_file() {
         std::fs::read_to_string(p)
-            .map(|t| t.trim().to_string())
+            .map(|t| trim_text(&t).to_string())
             .unwrap_or_default()
     } else {
-        s.trim().to_string()
+        s.to_string()
     }
 }
 

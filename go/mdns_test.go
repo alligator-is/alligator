@@ -5,7 +5,12 @@ import (
 	"context"
 	"encoding/hex"
 	"encoding/json"
+	"net"
 	"os"
+	"slices"
+	"strconv"
+	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -16,9 +21,18 @@ type mdnsVectors struct {
 		AppKey, Seed, Profile, Bid string
 		Day                        uint32
 	} `json:"bid"`
+	Days []struct {
+		NowMs int64
+		Days  []uint32
+	} `json:"days"`
+	Near []struct {
+		IP   string
+		Own  []string
+		Near bool
+	} `json:"near"`
 	Query []struct {
 		AppKey, Seed, Profile, Hex string
-		Day                        uint32
+		NowMs                      int64
 		ID                         uint16
 		Names                      []string
 	} `json:"query"`
@@ -71,9 +85,23 @@ func TestMDNSVectors(t *testing.T) {
 			t.Errorf("bid %s %d: %s", c.AppKey, c.Day, got)
 		}
 	}
+	for _, c := range v.Days {
+		if got := MDNSDays(c.NowMs); !slices.Equal(got, c.Days) {
+			t.Errorf("days at %d: %v", c.NowMs, got)
+		}
+	}
+	for _, c := range v.Near {
+		var own [][]byte
+		for _, s := range c.Own {
+			own = append(own, IPBytes(s))
+		}
+		if MDNSNear(IPBytes(c.IP), own) != c.Near {
+			t.Errorf("near: %s, %v", c.IP, c.Own)
+		}
+	}
 	for _, c := range v.Query {
-		b, names := MDNSQuery(NetKey(c.AppKey), mdnsPeer(t, c.Seed, c.Profile), c.Day, c.ID)
-		if hex.EncodeToString(b) != c.Hex || len(names) != 3 || names[0] != c.Names[0] || names[2] != c.Names[2] {
+		b, names := MDNSQuery(NetKey(c.AppKey), mdnsPeer(t, c.Seed, c.Profile), MDNSDays(c.NowMs), c.ID)
+		if hex.EncodeToString(b) != c.Hex || !slices.Equal(names, c.Names) {
 			t.Errorf("question")
 		}
 	}
@@ -83,7 +111,7 @@ func TestMDNSVectors(t *testing.T) {
 		for _, s := range c.IPs {
 			ips = append(ips, IPBytes(s))
 		}
-		r := MDNSReply(q, c.Bid, c.Port, ips, c.ViaLoopback)
+		r := MDNSReply(q, c.Bid, c.Port, func() [][]byte { return ips }, c.ViaLoopback)
 		got := (*string)(nil)
 		if r != nil {
 			s := hex.EncodeToString(r)
@@ -140,7 +168,7 @@ func TestMDNSLoopback(t *testing.T) {
 	defer CloseMDNS(r)
 	to := r.Addr().String()
 	ctx := context.Background()
-	found, err := FindMDNS(ctx, MDNSFindOptions{KNet: kNet, Peer: peer, To: to, Timeout: 2 * time.Second})
+	found, err := FindMDNS(ctx, MDNSFindOptions{KNet: kNet, Peer: peer, To: to, Timeout: 300 * time.Millisecond})
 	if err != nil || len(found) != 2 {
 		t.Fatalf("found: %v %v", found, err)
 	}
@@ -150,8 +178,133 @@ func TestMDNSLoopback(t *testing.T) {
 	if f, _ := FindMDNS(ctx, MDNSFindOptions{KNet: NetKey("other"), Peer: peer, To: to, Timeout: 300 * time.Millisecond}); len(f) != 0 {
 		t.Errorf("wrong appKey: %v", f)
 	}
-	yesterday := func() time.Time { return time.Now().Add(-24 * time.Hour) }
-	if f, _ := FindMDNS(ctx, MDNSFindOptions{KNet: kNet, Peer: peer, To: to, Timeout: 2 * time.Second, Now: yesterday}); len(f) != 2 {
-		t.Errorf("neighbouring day: %v", f)
+}
+
+var mdnsMidnight = time.Unix(20_808*86_400, 0)
+
+// TestMDNSMidnight: around midnight a clock that is off by a few minutes finds the peer nevertheless.
+func TestMDNSMidnight(t *testing.T) {
+	peer, kNet := dhtTestID(t, 2).PeerID, NetKey("test")
+	var node atomic.Int64
+	node.Store(120)
+	r, err := ServeMDNS(MDNSServeOptions{KNets: func() [][]byte { return [][]byte{kNet} }, Peer: peer, TCPPort: 4100, IPs: func() [][]byte { return [][]byte{IPBytes("127.0.0.1")} },
+		Bind: "127.0.0.1:0", Now: func() time.Time { return mdnsMidnight.Add(time.Duration(node.Load()) * time.Second) }})
+	if err != nil {
+		t.Fatal(err)
 	}
+	defer CloseMDNS(r)
+	at := func(s int) int {
+		f, _ := FindMDNS(context.Background(), MDNSFindOptions{KNet: kNet, Peer: peer, To: r.Addr().String(), Timeout: 200 * time.Millisecond,
+			Now: func() time.Time { return mdnsMidnight.Add(time.Duration(s) * time.Second) }})
+		return len(f)
+	}
+	if at(-60) != 1 {
+		t.Error("the clock of the searcher is behind")
+	}
+	node.Store(-60)
+	if at(120) != 1 {
+		t.Error("the clock of the searcher is ahead")
+	}
+	if at(43_200) != 0 {
+		t.Error("by day only the name of today")
+	}
+}
+
+// TestMDNSFalseAnswers: a false answer that comes first does not hide the real one, and nobody outside
+// the LAN is dialled.
+func TestMDNSFalseAnswers(t *testing.T) {
+	peer, kNet := dhtTestID(t, 2).PeerID, NetKey("test")
+	listen := func() net.PacketConn {
+		c, err := net.ListenPacket("udp4", "127.0.0.1:0")
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { c.Close() })
+		return c
+	}
+	s := listen()
+	var others []net.PacketConn
+	for range 6 {
+		others = append(others, listen())
+	}
+	type send func(from net.PacketConn, ip string)
+	var script atomic.Pointer[func(send)]
+	go func() {
+		buf := make([]byte, 9001)
+		for {
+			n, from, err := s.ReadFrom(buf)
+			if err != nil {
+				return
+			}
+			q := bytes.Clone(buf[:n])
+			(*script.Load())(func(c net.PacketConn, ip string) {
+				c.WriteTo(MDNSReply(q, BlindedID(kNet, peer, MDNSDay(time.Now().UnixMilli())), 4100, func() [][]byte { return [][]byte{IPBytes(ip)} }, false), from)
+			})
+		}
+	}()
+	find := func(timeout time.Duration, f func(send)) []string {
+		script.Store(&f)
+		var parts []string
+		all, err := FindMDNS(context.Background(), MDNSFindOptions{KNet: kNet, Peer: peer, To: s.LocalAddr().String(), Timeout: timeout, Found: func(a [][]byte) {
+			for _, x := range a {
+				text, _ := MultiaddrText(x)
+				parts = append(parts, strings.TrimSuffix(strings.TrimPrefix(text, "/ip4/"), "/tcp/4100"))
+			}
+		}})
+		if err != nil || len(all) != len(parts) {
+			t.Fatal(all, parts, err)
+		}
+		return parts
+	}
+	later := func(send send) { time.Sleep(50 * time.Millisecond); send(s, "192.168.1.9") }
+	short := 250 * time.Millisecond
+	wantEqual(t, "both", find(short, func(send send) { send(others[0], "10.9.9.9"); later(send) }), []string{"10.9.9.9", "192.168.1.9"})
+	wantEqual(t, "one sender counts once", find(short, func(send send) {
+		for i := range 8 {
+			send(others[0], "10.9.9."+strconv.Itoa(i+1))
+		}
+		later(send)
+	}), []string{"10.9.9.1", "192.168.1.9"})
+	wantEqual(t, "outside the LAN", find(short, func(send send) {
+		for _, o := range others {
+			send(o, "203.0.113.9")
+		}
+		later(send)
+	}), []string{"192.168.1.9"})
+	began := time.Now()
+	if got := find(5*time.Second, func(send send) {
+		for i, o := range others {
+			send(o, "10.9.9."+strconv.Itoa(i+1))
+		}
+	}); len(got) != MDNSAnswers || time.Since(began) > 3*time.Second {
+		t.Errorf("four senders are enough: %v after %v", got, time.Since(began))
+	}
+}
+
+// TestMDNSRepeats: one that repeats a question gets at most five answers in a second.
+func TestMDNSRepeats(t *testing.T) {
+	peer, kNet := dhtTestID(t, 2).PeerID, NetKey("test")
+	r, err := ServeMDNS(MDNSServeOptions{KNets: func() [][]byte { return [][]byte{kNet} }, Peer: peer, TCPPort: 4100, IPs: func() [][]byte { return [][]byte{IPBytes("127.0.0.1")} },
+		Bind: "127.0.0.1:0", Now: func() time.Time { return mdnsMidnight.Add(12 * time.Hour) }})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer CloseMDNS(r)
+	c, err := net.Dial("udp4", r.Addr().String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	q, _ := MDNSQuery(kNet, peer, []uint32{20_808}, 7)
+	for range 12 {
+		c.Write(q)
+	}
+	c.SetReadDeadline(time.Now().Add(300 * time.Millisecond))
+	got := 0
+	for buf := make([]byte, 9001); ; got++ {
+		if _, err := c.Read(buf); err != nil {
+			break
+		}
+	}
+	wantEqual(t, "answers", got, MDNSRepliesPerIP)
 }

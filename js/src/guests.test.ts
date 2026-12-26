@@ -255,7 +255,7 @@ test("redeeming over a relay, with and without guests (RF1, RF6)", async (t) => 
 	}
 });
 
-test("over a relay wrong codes lock out no valid one, and a relay has its own share (RF5)", async (t) => {
+test("wrong codes lock out no valid one, and a relay has its own share (RF5, IW7)", async (t) => {
 	const dir = nodeDir(t, 1, { invite: { groups: ["chat"] } });
 	const n = await nodeFromConfig(await loadNodeConfig(join(dir, "node.json")));
 	const hook = createInviteHook(n);
@@ -269,7 +269,7 @@ test("over a relay wrong codes lock out no valid one, and a relay has its own sh
 	assert.equal(await redeem("relay:r1", used, 4), braked, "a used code of another peer counts as wrong");
 	assert.equal(await redeem("relay:r1", used), "ok", "the same peer gets its token again");
 	assert.equal(await redeem("relay:r1", code(), 4), "ok", "a valid one goes through");
-	assert.equal(await redeem("192.0.2.1", code(), 4), braked, "not from a single address");
+	assert.equal(await redeem("192.0.2.1", code(), 4), "ok", "nor for an address: others are behind it, too (IW7)");
 	// 60 attempts per minute: one relay uses up neither the share of another nor that of the node
 	const many = code({ uses: 3 });
 	for (let i = 0; i < 60; i++) await redeem("relay:r2", many);

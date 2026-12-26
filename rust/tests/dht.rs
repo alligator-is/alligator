@@ -181,9 +181,10 @@ fn messages_and_packets() {
         let (want, again) = match &m {
             DhtMessage::Request(r) => (&x["request"], encode_dht_request(r)),
             DhtMessage::Answer(a) => {
-                assert!(verify_dht_answer(a), "{name}");
+                let to = unhex(&x["to"]);
+                assert!(verify_dht_answer(&to, a), "{name}");
                 let id = create_identity(&unhex(&x["seed"]), peer_id_profile(&a.peer_id)).unwrap();
-                let a = create_dht_answer(&id, a.txid, a.reply.clone()).unwrap();
+                let a = create_dht_answer(&id, &to, a.txid, a.reply.clone()).unwrap();
                 (&x["answer"], encode_dht_answer(&a))
             }
         };
@@ -195,7 +196,9 @@ fn messages_and_packets() {
     }
     for x in list(&v, "bad_signatures", 5) {
         match decode_dht_message(&unhex(&x["hex"])) {
-            Ok(DhtMessage::Answer(a)) => assert!(!verify_dht_answer(&a), "{}", x["name"]),
+            Ok(DhtMessage::Answer(a)) => {
+                assert!(!verify_dht_answer(&unhex(&x["to"]), &a), "{}", x["name"])
+            }
             other => panic!("{}: {other:?}", x["name"]),
         }
     }
@@ -269,14 +272,14 @@ fn sizes() {
         let p = seal_dht_packet(&[7; 32], &encode_dht_request(&r).unwrap(), &[0; 12]).unwrap();
         assert_eq!(p.len(), request, "{r:?}");
         for reply in replies {
-            let a = create_dht_answer(&id, [6; 8], reply).unwrap();
+            let a = create_dht_answer(&id, &[], [6; 8], reply).unwrap();
             let p = seal_dht_packet(&[7; 32], &encode_dht_answer(&a).unwrap(), &[0; 12]).unwrap();
             assert_eq!(p.len(), answer, "{a:?}");
         }
         assert!(answer <= 3 * request);
     }
     let nine = DhtReply::Nodes(vec![contact; DHT_MAX_CONTACTS + 1]);
-    let a = create_dht_answer(&id, [6; 8], nine).unwrap();
+    let a = create_dht_answer(&id, &[], [6; 8], nine).unwrap();
     assert_eq!(encode_dht_answer(&a), Err(DhtError::Message));
 }
 

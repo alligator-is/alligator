@@ -7,19 +7,21 @@ import { readFileSync, rmSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { bundleFromValue, bundleValue } from "./access.ts";
 import { audit } from "./audit.ts";
-import { checkForeignToken, revoke, type TokenBundle } from "./authorizer.ts";
+import { checkForeignToken, revoke, tokenRef, type TokenBundle } from "./authorizer.ts";
 import { tokenRevocationIds } from "./biscuit.ts";
 import { equalBytes, toHex } from "./bytes.ts";
 import { CODE } from "./callstate.ts";
 import { encodeValue, type Value } from "./cbor.ts";
 import type { PeerId } from "./identity.ts";
 import { INVITE_CODE_LEN, INVITE_CONFIRM, INVITE_DEVICE, INVITE_MUTUAL, inviteCodeHash } from "./invite.ts";
-import { keepForeignToken, type NodeSetup } from "./node.ts";
+import { heldDir, keepForeignToken, loadHeldFrom, type NodeSetup, removeHeld } from "./node.ts";
 import { addRevocation, revocationsSince } from "./revocations.ts";
 import { signRevocation } from "./roots.ts";
 import { callError, type InviteHook } from "./rpc.ts";
 import { INVITE_DIR, issueInviteToken } from "./invites.ts";
-import { bad, type InviteRedemption, type InviteRecord, inviteRecordId, decodeInviteRecord, saveInviteRecord, loadInviteRecords, inviteRecordDone } from "./invite-records.ts";
+import { bad, MAX_INVITE_DEVICES, type InviteRedemption, type InviteRecord, inviteRecordId, decodeInviteRecord, saveInviteRecord, loadInviteRecords, inviteRecordDone, renewedFor } from "./invite-records.ts";
+import { noteFounder } from "./key-todo.ts";
+import { isExcluded } from "./renewals.ts";
 import { INVITE_CONFIRM_MS, type InvitePending, inviteLocked, waitConfirm } from "./invite-confirm.ts";
 import { ownDevices, addDevice } from "./invite-devices.ts";
 
@@ -28,13 +30,13 @@ import { ownDevices, addDevice } from "./invite-devices.ts";
 
 /** Brakes of `$invite` (EL11, SPEC 9.2): fixed, not in `limits`. */
 export const INVITE_LIMITS = {
-	/** failed attempts per IPv4 address, IPv6 /64 or relay peer (there a valid code still goes through, RF5) … */
+	/** failed attempts per IPv4 address, IPv6 /64 or relay peer (a valid code still goes through, RF5, IW7) … */
 	failures: 5,
 	/** … within this window (ms), then 429 until it ends */
 	windowMs: 600_000,
 	/** redemptions at the same time in the node, and at each relay on its own */
 	concurrent: 4,
-	/** attempts per minute in the node, and at each relay on its own */
+	/** attempts with a valid code per minute in the node, and at each relay on its own */
 	perMinute: 60,
 	/** CBOR size of the arguments without `back` */
 	args: 32,
@@ -110,10 +112,12 @@ export type InviteHookOptions = { now?: () => number; confirmMs?: number };
 
 /**
  * The handler of `$invite` for a node with `invite` (EL9–EL11, EL13–EL15, EL19): order
- * arguments, brake, code hash, expiry, uses, `back`, confirmation, issue. The same peer gets
- * its token again without a new use while the record exists. Checks and issuing of one
- * invitation run one after the other, so of two with `uses: 1` exactly one wins; the wait
- * for a human runs outside, and after it the record is checked again.
+ * arguments, brake, code hash, expiry, uses, excluded, `back`, confirmation, issue. The same
+ * peer gets its token again without a new use while the record exists. Checks and issuing of
+ * one invitation run one after the other, so of two with `uses: 1` exactly one wins; the wait
+ * for a human runs outside, and after it the record is checked again. An invitation that
+ * somebody redeemed who is excluded from the network, or is to be, is closed: that one knows
+ * its text and could come back with a new key pair (2.6).
  */
 export function createInviteHook(n: NodeSetup, o: InviteHookOptions = {}): InviteHook {
 	const now = o.now ?? Date.now;
@@ -128,6 +132,8 @@ export function createInviteHook(n: NodeSetup, o: InviteHookOptions = {}): Invit
 		log(peer, "rate");
 		return callError(CODE.tooMany, INVITE_TOO_MANY);
 	};
+	// excluded from the network, or waiting for the next key to be: then only an invitation made after that is for it (2.6)
+	const out = (r: InviteRecord, p: PeerId) => isExcluded(n.keys.ring, p) || n.keyTodo.peers.some((x) => x.state !== "done" && equalBytes(x.peer, p) && r.created * 1000 <= x.since);
 	return async ({ peer, from, args, signal }) => {
 		const { code, back } = inviteArgs(args);
 		const t = now();
@@ -135,20 +141,29 @@ export function createInviteHook(n: NodeSetup, o: InviteHookOptions = {}): Invit
 		if (f && t - f.start >= INVITE_LIMITS.windowMs) brake.fails.delete(from);
 		const hash = inviteCodeHash(code);
 		const id = toHex(hash.subarray(0, 8));
-		// everyone who comes over a relay is one source: there the wrong codes of one must not
-		// lock out the valid code of another (RF5)
-		const relayed = from.startsWith("relay:");
-		if ((brake.fails.get(from)?.n ?? 0) >= INVITE_LIMITS.failures && !(relayed && redeemable(dir, id, hash, peer, t))) throw tooMany(peer);
-		const share = brake.shares.get(relayed ? from : "") ?? { running: 0, minute: { start: 0, n: 0 } };
-		brake.shares.set(relayed ? from : "", share);
-		if (share.running >= INVITE_LIMITS.concurrent) throw tooMany(peer);
-		if (t - share.minute.start >= 60_000) share.minute = { start: t, n: 0 };
-		if (share.minute.n >= INVITE_LIMITS.perMinute) throw tooMany(peer);
-		share.minute.n++;
-		const refuse = (reason: string) => {
+		// everyone behind an address or a relay is one source: the wrong codes of one must not lock
+		// out the valid code of another, nor use up the share of the node (RF5, PLANUNG IW7)
+		const valid = redeemable(dir, id, hash, peer, t);
+		const failed = () => {
 			const e = brake.fails.get(from);
 			if (e) e.n++;
 			else brake.fails.set(from, { start: t, n: 1 });
+		};
+		if (!valid) {
+			if ((brake.fails.get(from)?.n ?? 0) >= INVITE_LIMITS.failures) throw tooMany(peer);
+			failed(); // at once, so that many at the same time are not more either
+		}
+		const relay = from.startsWith("relay:") ? from : "";
+		const share: InviteShare = (valid ? brake.shares.get(relay) : undefined) ?? { running: 0, minute: { start: 0, n: 0 } };
+		if (valid) {
+			brake.shares.set(relay, share);
+			if (share.running >= INVITE_LIMITS.concurrent) throw tooMany(peer);
+			if (t - share.minute.start >= 60_000) share.minute = { start: t, n: 0 };
+			if (share.minute.n >= INVITE_LIMITS.perMinute) throw tooMany(peer);
+			share.minute.n++;
+		}
+		const refuse = (reason: string) => {
+			if (valid) failed();
 			log(peer, reason);
 			return callError(CODE.forbidden, INVITE_REFUSED);
 		};
@@ -156,7 +171,7 @@ export function createInviteHook(n: NodeSetup, o: InviteHookOptions = {}): Invit
 		const result = (tok: { token: Uint8Array; seal?: Uint8Array }) => {
 			const bundle: TokenBundle = { token: tok.token, ...(tok.seal ? { seal: tok.seal, rootPqKey: root.mldsa!.publicKey } : {}) };
 			// the other own devices, so that B reaches them and takes their reports (EL23)
-			const devices = ownDevices(dir, peer);
+			const devices = ownDevices(dir, peer).slice(0, MAX_INVITE_DEVICES);
 			return { value: devices.length ? [root.rootId, bundleValue(bundle), devices] : [root.rootId, bundleValue(bundle)], bundle };
 		};
 		type Done = { done: { value: Value; bundle: TokenBundle }; device?: InviteBack };
@@ -172,22 +187,32 @@ export function createInviteHook(n: NodeSetup, o: InviteHookOptions = {}): Invit
 				const device = (r.flags & INVITE_DEVICE) !== 0 ? b : undefined;
 				const again = redeemedBy(r, peer, nowS);
 				if (again) {
-					if (b) keepBack(n, b);
+					if (b) keepBack(n, b, id, peer, nowS);
 					log(peer, `ok ${id}`);
 					return { done: result(again.tokens.at(-1)!), ...(device ? { device } : {}) };
 				}
 				if (r.expires <= nowS) throw refuse(`expired ${id}`);
 				if (r.uses <= 0) throw refuse(`used ${id}`);
+				if (out(r, peer) || r.redeemed.some((x) => out(r, x.peer))) {
+					r.uses = 0;
+					saveInviteRecord(dir, r);
+					throw refuse(`closed ${id}`);
+				}
+				// the groups may have been taken out of node.json since it was created
+				const groups = r.groups.filter((g) => n.invite!.groups.includes(g));
+				if (groups.length === 0) throw refuse(`scope ${id}`);
 				if (b) checkBack(n, b);
 				// an own device brings its invitation root (EL23)
 				if (r.flags & INVITE_DEVICE && !b) throw bad("device needs back");
 				if (r.flags & INVITE_CONFIRM && !confirmed) return { wait: r };
-				const issued = await issueInviteToken(root, { holder: peer, groups: r.groups, ...(r.anywhere ? {} : { node: n.identity.peerId }), validS: r.validS }, nowS);
+				const issued = await issueInviteToken(root, { holder: peer, groups, ...(r.anywhere ? {} : { node: n.identity.peerId }), validS: r.validS }, nowS);
 				const tok = { token: issued.token, ...(issued.seal ? { seal: issued.seal } : {}) };
 				r.uses--;
 				r.redeemed.push({ peer: peer.slice(), time: nowS, until: nowS + r.validS, tokens: [tok] });
 				saveInviteRecord(dir, r);
-				if (b) keepBack(n, b);
+				// somebody came into the network through this node: it never becomes a guest (2.6)
+				noteFounder(dir, n.keyTodo);
+				if (b) keepBack(n, b, id, peer, nowS);
 				log(peer, `ok ${id}`);
 				return { done: result(tok), ...(device ? { device } : {}) };
 			});
@@ -223,10 +248,26 @@ function checkBack(n: NodeSetup, back: InviteBack): void {
 	if (res !== "ok") throw bad(`back rejected: ${res}`);
 }
 
-/** Keeps the checked counter-token in `held/` with `.root` (EL15). */
-function keepBack(n: NodeSetup, back: InviteBack): void {
+/**
+ * Keeps the checked counter-token of `peer` in `held/` with `.root` (EL15), one per redemption: a new one
+ * takes the place of the one before. `.from` binds it to the peer that gave it, so that it takes nobody
+ * else's place among the 8 of a connection (PLANUNG IW3). One that is there already for another reason
+ * stays as it is.
+ */
+function keepBack(n: NodeSetup, back: InviteBack, id: string, peer: PeerId, nowS: number): void {
 	checkBack(n, back);
-	keepForeignToken(n, back.rootId, back.bundle);
+	const dir = heldDir(n.path);
+	const ref = tokenRef(back.bundle.token);
+	const bound = loadHeldFrom(dir, ref);
+	if (n.held.some((x) => equalBytes(tokenRef(x.token), ref)) && !bound?.back) return;
+	for (const b of [...n.held]) {
+		const old = tokenRef(b.token);
+		const from = loadHeldFrom(dir, old);
+		if (from?.back !== id || !equalBytes(from.peer, peer) || equalBytes(old, ref)) continue;
+		removeHeld(dir, old);
+		n.held.splice(n.held.indexOf(b), 1);
+	}
+	keepForeignToken(n, back.rootId, back.bundle, { peer: peer.slice(), at: nowS, back: id });
 }
 
 function timingSafeEqual(a: Uint8Array, b: Uint8Array): boolean {
@@ -239,8 +280,9 @@ function timingSafeEqual(a: Uint8Array, b: Uint8Array): boolean {
 /**
  * Revokes the tokens of the redemptions `which` of a record with the invitation root (EL18):
  * one entry per token (`seq` after the highest of the root, `until` = expiry of the
- * redemption), taken over at once, then the redemptions leave the record. Returns the
- * number of entries.
+ * redemption), taken over at once, then the redemptions leave the record and the invitation is
+ * closed: who was revoked still knows the code, and a new peer ID costs nothing (PLANUNG IW4).
+ * Returns the number of entries.
  */
 export function revokeRedemptions(n: NodeSetup, r: InviteRecord, which: (x: InviteRedemption) => boolean): number {
 	const root = n.inviteRoot;
@@ -261,7 +303,9 @@ export function revokeRedemptions(n: NodeSetup, r: InviteRecord, which: (x: Invi
 			count++;
 		}
 	}
-	r.redeemed = r.redeemed.filter((x) => !which(x));
+	const left = r.redeemed.filter((x) => !which(x));
+	if (left.length < r.redeemed.length) r.uses = 0;
+	r.redeemed = left;
 	return count;
 }
 
@@ -284,19 +328,26 @@ export function inviteRedemptionsOf(dir: string, peer: PeerId): Value[] {
 
 /**
  * Deletion for admin.privacy.delete (EL19): the peer's redemptions leave the records,
- * their tokens are revoked first. Returns `[redemptions, revocations]`.
+ * their tokens are revoked first; with `via` also all that were renewed for this own device (EL24).
+ * Returns `[redemptions, revocations]`.
  */
-export function forgetInviteRedemptions(n: NodeSetup, peer: PeerId): [number, number] {
+export async function forgetInviteRedemptions(n: NodeSetup, peer: PeerId, via = false): Promise<[number, number]> {
 	const dir = dirname(n.path);
 	const nowS = Math.floor(Date.now() / 1000);
 	let found = 0;
 	let revoked = 0;
-	for (const r of loadInviteRecords(dir)) {
-		const k = r.redeemed.filter((x) => equalBytes(x.peer, peer)).length;
-		if (k === 0) continue;
-		found += k;
-		revoked += revokeRedemptions(n, r, (x) => equalBytes(x.peer, peer));
-		storeInviteRecord(dir, r, nowS);
+	for (const { codeHash } of loadInviteRecords(dir)) {
+		const id = toHex(codeHash.subarray(0, 8));
+		await inviteLocked(n.inviteWaiting, id, async () => {
+			const r = recordOf(dir, id, codeHash);
+			if (!r) return;
+			const all = via && renewedFor(r, peer);
+			const k = r.redeemed.filter((x) => all || equalBytes(x.peer, peer)).length;
+			if (k === 0) return;
+			found += k;
+			revoked += revokeRedemptions(n, r, (x) => all || equalBytes(x.peer, peer));
+			storeInviteRecord(dir, r, nowS);
+		});
 	}
 	return [found, revoked];
 }

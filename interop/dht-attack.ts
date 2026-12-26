@@ -91,14 +91,15 @@ const request = (txid: Uint8Array, query: DhtQuery, sender: Attacker | null) => 
 for (const a of all) {
 	a.socket.on("message", (packet, from) => {
 		try {
-			const m = decodeDhtMessage(openDhtPacket(kDht, new Uint8Array(packet)));
+			const raw = openDhtPacket(kDht, new Uint8Array(packet));
+			const m = decodeDhtMessage(raw);
 			if ("answer" in m) return waiting.get(toHex(m.answer.txid))?.(m.answer.reply);
 			const q = m.request.query;
 			stats.asked++;
 			if (q.kind === "store") stats.stores++;
 			const reply: DhtReply =
 				q.kind === "ping" ? { kind: "ping", observed: { ip: ipBytes(from.address)!, port: from.port }, tcpPort: c.tcp === "none" ? null : a.port } : q.kind === "store" ? { kind: "store", result: "ok" } : { kind: q.kind, contacts: nearest(q.target, a) };
-			send(a, encodeDhtAnswer(createDhtAnswer(a.id, m.request.txid, reply)), from.address, from.port);
+			send(a, encodeDhtAnswer(createDhtAnswer(a.id, raw, m.request.txid, reply)), from.address, from.port);
 		} catch {
 			// not for the attackers
 		}

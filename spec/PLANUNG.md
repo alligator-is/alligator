@@ -541,7 +541,7 @@ Diese Texte sind so geschrieben, dass sie direkt in die SPEC übernommen werden 
 |---|---|---|
 | Mitlesen (A1) | Noise, Forward Secrecy, optional `pq` | – |
 | MITM, Pakete ändern (A2) | Authentisierte Schlüssel, AEAD | – |
-| Replay von Nachricht 1 (A2) | Antwort nur mit privatem Schlüssel lesbar; Sendesperre des Responders (B7) | – |
+| Replay von Nachricht 1 (A2) | Antwort nur mit privatem Schlüssel lesbar; Sendesperre des Responders (B7); die Verbindung zählt erst ab der ersten gültigen Nachricht (HS1) | – |
 | Downgrade des Profils (A2) | Profil im Prologue, keine Aushandlung | – |
 | Schwache Schlüssel (A4) | Prüfung kanonisch/kleine Ordnung, DH ≠ 0 (B4) | – |
 | Scannen und Handshake-Flut (A3, A4) | Ohne `appKey` scheitert Nachricht 1 | **S1**: keine Grenzen für Verbindungen und Handshakes |
@@ -3372,14 +3372,14 @@ die Mainline-DHT ist seit 4d.8 ein eigener Schalter, standardmäßig aus; pkarr 
 | EL15 | Gegeneinladung (`mutual`) | Für Messenger: Beide sollen einander aufrufen dürfen. Mit Bit `mutual` stellt B vor dem Aufruf mit seinem eigenen Einladungs-Root ein Token für die Peer-ID von A aus (Gruppen aus seinem `invite.groups`, die die Anwendung wählt, Frist wie bei sich) und gibt es als `back` mit. A prüft es wie `admin.tokens.put` (EL16) und legt es in `held/`. Ohne Bit `mutual` ignoriert A `back`. Hat B kein `invite`, fehlt `back`; A bekommt dann keine Rechte bei B. |
 | EL16 | Speichern bei B (**Befund**) | `admin.tokens.put` verlangt einen bekannten Root (11.1); B vertraut dem Einladungs-Root von A aber nicht (er soll bei B nichts erlauben). Darum liefert `$invite` die `root-id` mit, und B prüft selbst: Vorprüfung (8.2), Ed25519-Signatur mit dem Schlüssel aus der Root-ID, im Profil `pq` `root-pq-key` gegen den Hash und das Siegel, `holder` = eigene Peer-ID. Dann legt B es in `held/` (11.4) mit einer Begleitdatei `held/<token-ref>.root` (Root-ID), und `admin.tokens.put` nimmt künftig ebenso ein Token eines fremden Roots, wenn die Root-ID mitkommt (`[token-text, ? root-id]`). Der Authorizer von B lernt dadurch keinen Root. |
 | EL17 | Erneuern | `node.invite.renew` (ID 66, kind 0, `[]` → `[root-id, token-result, ? devices]`) für jeden zugelassenen Peer ohne eigenes Recht (wie N2), aber nur bei Knoten mit `invite`. A antwortet nur, wenn der Aufrufer ein gültiges, nicht widerrufenes Token seines Einladungs-Roots hält, das A bei einer noch bestehenden Einlösung ausgestellt hat, und höchstens ein Drittel der Frist übrig ist; sonst `403`. Das neue Token hat dieselben Gruppen und Checks und eine neue Frist; das alte bleibt bis zu seinem Ablauf (beide stehen im Datensatz, ein Widerruf trifft beide). B erneuert von selbst, wenn er mit A verbunden ist; höchstens einmal pro Stunde je Token. Ist A nicht erreichbar, erneuert ein anderes eigenes Gerät von Person 1 (EL24). |
-| EL18 | Widerruf und Übersicht | Offene Einladung: `admin.invites.remove` löscht den Datensatz (kein Widerruf nötig, es gibt noch kein Token). Eingelöste: `admin.invites.revoke [id, ? peer-id]` signiert mit dem Einladungs-Root Widerrufseinträge (8.8; `seq` aus `revocations/<root-id>`, `until` = Ablauf des Tokens) für alle Tokens dieser Einlösung(en), übernimmt sie sofort und gibt sie über `$revocations` weiter; danach wird die Einlösung aus dem Datensatz gelöscht. Den ganzen Einladungs-Root entfernt ein Admin mit `admin.roots.remove` bei den anderen Knoten; ein neuer Einladungs-Root entsteht durch Löschen von `invites/root.seed` (offene Frage 1). `admin.invites.ls` zeigt je Einladung `id`, Gruppen, übrige Nutzungen, Frist, Notiz, Flags und die Einlösungen (Peer-ID, Zeit, Ablauf, Vergleichszahl), nie den Code. |
+| EL18 | Widerruf und Übersicht | Offene Einladung: `admin.invites.remove` löscht den Datensatz (kein Widerruf nötig, es gibt noch kein Token). Eingelöste: `admin.invites.revoke [id, ? peer-id]` signiert mit dem Einladungs-Root Widerrufseinträge (8.8; `seq` aus `revocations/<root-id>`, `until` = Ablauf des Tokens) für alle Tokens dieser Einlösung(en), übernimmt sie sofort und gibt sie über `$revocations` weiter; danach wird die Einlösung aus dem Datensatz gelöscht. Den ganzen Einladungs-Root entfernt ein Admin mit `admin.roots.remove` bei den anderen Knoten; ein neuer Einladungs-Root entsteht durch Löschen von `invites/root.seed` (offene Frage 1). `admin.invites.ls` zeigt je Einladung `id`, Gruppen, übrige Nutzungen, Frist, Notiz, Flags und die Einlösungen (Peer-ID, Zeit, Ablauf, Vergleichszahl), nie den Code. Seit 0.163 schließt jeder Widerruf einer Einlösung die Einladung (GS85). |
 | EL19 | Audit und Datenschutz | Neue Art `invite` im Audit-Log (9.3): `detail` = Grund (`ok`, `unknown`, `expired`, `used`, `declined`, `rate`) und bei bekannter Einladung ` <id>`; `peer` ja, `ip` nein; nie der Code. Datensätze in `invites/` enthalten Peer-IDs und die Notiz (die eine Person nennen kann): sie gehören zu Auskunft und Löschung (13.4, `admin.privacy.*`) und werden gelöscht, sobald die Einladung abgelaufen oder aufgebraucht ist und alle ihre Tokens abgelaufen oder widerrufen sind. |
 | EL20 | Profil `pq` zusammen | Gegen Quantencomputer schützen: Peer-ID mit ML-KEM-Hash in der Einladung und Prüfung des geholten Schlüssels (1, 4.1; erster Kontakt mit Abruf, etwa 9,6 KB Handshake, 4.1), Code nur in Transport-Nachrichten mit hybriden Schlüsseln (EL9), hybrider Einladungs-Root mit ML-DSA-65-Siegel auf jedem Token (8.11) und Widerrufen mit zwei Signaturen (8.8), Gegeneinladung ebenso. Klassisch bleiben nur Adress-Records (DoS, 8.11) und die Zuordnung von HELLO_I (1.1). |
 | EL21 | Admin-API und IDs | `admin.invites.ls` (67, kind 0), `.create` (68, `[struct]` → `{"id", "text", "expires"}`), `.remove` (69), `.revoke` (70), `.pending` (71, kind 2, `[live: bool]`: wartende Einlösungen mit Vergleichszahl), `.confirm` (72, `[id, peer-id, bool]`), `.accept` (73, `[invite-text, ? back-groups]`: der laufende Knoten wählt A mit eigener Identität und eigenen Tokens wie D4 und löst ein), `.root` (74, `[]` → `[root-id, ? root-pq-key]` zum Eintragen bei anderen Knoten). Rechte wie bei jeder Admin-Methode (11.1); `invite.groups` ändert nur `node.json` (Übernahme-Schutz). Schemas in `schema.json`. Für eigene Geräte dazu `node.devices.revoke` (75), `node.devices.lost` (76), `node.invite.gone` (77), `admin.invites.lost` (78) und `admin.invites.devices` (79, `[]` → eigene Geräte mit Peer-ID, Root-ID, verloren ja/nein) (EL23–EL25). |
 | EL22 | Nummern für spätere Protokoll-Methoden (entschieden 2026-12-21) | Weil `$invite` die letzte reservierte ID 7 belegt, gehören die IDs **2^20 bis 2^21 − 1** (1 048 576 bis 2 097 151) ebenfalls dem Protokoll. Ein Knoten DARF sie im Manifest nicht vergeben; ein Manifest mit so einer ID ist ungültig (7, wie die anderen Regeln für Manifeste) und ein Aufruf einer solchen ID ohne definierte Methode `ERROR 404` (wie 7.1). Die nächste Protokoll-Methode bekommt 2^20. Eine ID dort kostet im Aufruf 5 statt 1 Byte, das ist für seltene Aufrufe egal. Heute vergibt keine Implementierung so große IDs, darum bricht die Regel keinen bestehenden Knoten. Mit 4c.4 in SPEC 7 und 7.1 und als Fälle in `manifest.json`. |
 | EL23 | Eigene Geräte, ein Root je Gerät (entschieden 2026-12-21) | Hat Person 1 mehrere Geräte (Handy H, Laptop L), behält **jedes seinen eigenen Einladungs-Root**; Seeds werden nie kopiert. Grund: Ein gestohlenes Gerät trifft nur seinen Root und nur die, die es eingeladen hat. Ein eigenes Gerät lädt man mit `device` ein (Flag-Bit 2; setzt `mutual` und `net`). Beim Einlösen tauschen beide ihre Einladungs-Roots: A trägt die Root-ID aus `back`, B die aus dem Ergebnis in `roots` ein, mit dem Bereich `invite.groups` des eintragenden Geräts (EL3), und beide merken sich das andere als eigenes Gerät in `invites/devices` (Peer-ID, Root-ID). Damit gilt ein Token eines eigenen Geräts mit `anywhere` genau auf den eigenen Geräten; sobald es eigene Geräte gibt, ist `anywhere` der Standard für neue Einladungen. `$invite` und `node.invite.renew` liefern in `devices` die Peer-IDs der übrigen eigenen Geräte (ohne verlorene), damit Kontakte sie erreichen und ihre Meldungen annehmen (EL25). Ein Root kommt auf diesem Weg nur mit dem Bit `device`, das der Mensch beim Erstellen setzt, und nur beim Einlösen in `roots`; sonst bleibt der Übernahme-Schutz (11.1). |
-| EL24 | Erneuern durch ein anderes eigenes Gerät (entschieden 2026-12-21) | Ist H weg oder nicht erreichbar, erneuert L: `node.invite.renew` bei L gilt auch für ein Token vom Einladungs-Root eines eigenen Geräts, das nicht als verloren markiert ist, mit denselben Regeln wie EL17 (gültig, nicht widerrufen, letztes Drittel). L stellt das neue Token mit **seinem** Root aus (den Schlüssel von H hat er nicht), mit denselben Gruppen und `anywhere`, und legt einen eigenen Datensatz an. Ein Widerruf eines Kontakts auf einem eigenen Gerät gilt für alle: Das Gerät ruft bei jedem erreichbaren eigenen Gerät `node.devices.revoke [peer-id]` (ID 75, nur für eigene Geräte, sonst `403`) auf, das alle eigenen Tokens dieses Peers widerruft (EL18); nicht erreichbare bekommen es beim nächsten Kontakt (Liste offener Widerrufe in `invites/devices`). B fragt beim Erneuern zuerst das ausstellende Gerät, dann die übrigen aus `devices`. |
-| EL25 | Gerät verloren (entschieden 2026-12-21) | Auf einem anderen eigenen Gerät (App, Befehl, `admin.invites.lost [peer-id]`, ID 78): (1) Root des verlorenen Geräts aus `roots` entfernen und es in `invites/devices` als verloren markieren, sofort; (2) dasselbe bei jedem erreichbaren eigenen Gerät mit `node.devices.lost [peer-id]` (ID 76, nur von eigenen, nicht verlorenen Geräten, sonst `403`), nicht erreichbare beim nächsten Kontakt; (3) eigene Tokens für das verlorene Gerät widerrufen (EL18); (4) jedem Kontakt, der von einem eigenen Gerät eingeladen wurde oder ein Gegen-Token gab, `node.invite.gone [peer-id]` (ID 77) schicken. Ein Kontakt nimmt die Meldung nur von einem Peer an, der für ihn zu denselben eigenen Geräten gehört (`devices` aus EL23) und nicht selbst als verloren gemeldet ist (sonst `403`); dann widerruft er seine Tokens für das verlorene Gerät (mit seinem Einladungs-Root, EL18), streicht es aus der Liste und antwortet `null`. Ein als verloren gemeldetes Gerät kann danach niemanden mehr als verloren melden. Rest: Ein Dieb, der zuerst meldet, kann ein echtes Gerät aussperren (DoS, keine Rechte; offene Frage 7). Bis jemand den Verlust bemerkt, bleibt die Frist von 90 Tagen die Grenze. |
+| EL24 | Erneuern durch ein anderes eigenes Gerät (entschieden 2026-12-21) | Ist H weg oder nicht erreichbar, erneuert L: `node.invite.renew` bei L gilt auch für ein Token vom Einladungs-Root eines eigenen Geräts, das nicht als verloren markiert ist, mit denselben Regeln wie EL17 (gültig, nicht widerrufen, letztes Drittel). L stellt das neue Token mit **seinem** Root aus (den Schlüssel von H hat er nicht), mit denselben Gruppen und `anywhere`, und legt einen eigenen Datensatz an. Ein Widerruf eines Kontakts auf einem eigenen Gerät gilt für alle: Das Gerät ruft bei jedem erreichbaren eigenen Gerät `node.devices.revoke [peer-id]` (ID 75, nur für eigene Geräte, sonst `403`) auf, das alle eigenen Tokens dieses Peers widerruft (EL18); nicht erreichbare bekommen es beim nächsten Kontakt (Liste offener Widerrufe in `invites/devices`). B fragt beim Erneuern zuerst das ausstellende Gerät, dann die übrigen aus `devices`. Seit 0.162 nennt der Datensatz das Gerät, auf dessen Wort er beruht (`via`), und sein Token geht, sobald dieses verloren ist (GS83). |
+| EL25 | Gerät verloren (entschieden 2026-12-21) | Auf einem anderen eigenen Gerät (App, Befehl, `admin.invites.lost [peer-id]`, ID 78): (1) Root des verlorenen Geräts aus `roots` entfernen und es in `invites/devices` als verloren markieren, sofort; (2) dasselbe bei jedem erreichbaren eigenen Gerät mit `node.devices.lost [peer-id]` (ID 76, nur von eigenen, nicht verlorenen Geräten, sonst `403`), nicht erreichbare beim nächsten Kontakt; (3) eigene Tokens für das verlorene Gerät widerrufen (EL18); (4) jedem Kontakt, der von einem eigenen Gerät eingeladen wurde oder ein Gegen-Token gab, `node.invite.gone [peer-id]` (ID 77) schicken. Ein Kontakt nimmt die Meldung nur von einem Peer an, der für ihn zu denselben eigenen Geräten gehört (`devices` aus EL23) und nicht selbst als verloren gemeldet ist (sonst `403`); dann widerruft er seine Tokens für das verlorene Gerät (mit seinem Einladungs-Root, EL18), streicht es aus der Liste und antwortet `null`. Ein als verloren gemeldetes Gerät kann danach niemanden mehr als verloren melden. Rest: Ein Dieb, der zuerst meldet, kann ein echtes Gerät aussperren (DoS, keine Rechte; offene Frage 7). Bis jemand den Verlust bemerkt, bleibt die Frist von 90 Tagen die Grenze. Seit 0.163 widerruft jedes Gerät dabei auch, was es nach EL24 gab (GS83). |
 
 ### 68.4 Ablauf
 
@@ -6473,6 +6473,31 @@ QUIC-Adressen mit `400`. Alte und neue Knoten verstehen sich: QUIC-Adressen gehe
   `network-key`. Neu ist: Verweist eine Anleitung auf einen Abschnitt, den eine ältere Übersetzung der SPEC nicht hat, fällt nur dieser Verweis weg.
 - **Noch offen:** Die Vorlagen von `alligator new` bekommen QUIC, wenn eine Alpha damit gelaufen ist (QU4n).
 
+**Mit der Durchsicht zusammengeführt** (2026-12-26, SPEC 0.174: 5.6, 6.5, 9.2, 12.2): Während QU4 entstand, bekamen TCP und WebSocket neue Regeln
+(HS, IN, DS). Sie gelten jetzt auch über QUIC. Dieselben Fälle prüfen `go/quic_limits_test.go` und `rust/tests/quic_limits.rs`.
+
+- **HS1, die Verbindung zählt erst mit der ersten Nachricht:** Der Initiator MUSS sie auf dem ersten Stream senden, bisher durfte es jeder sein. Sonst
+  müsste der Responder auf alle Streams zugleich warten, und ein Aufruf liefe womöglich, bevor die Verbindung zählt. Wer gleich etwas
+  aufruft, sendet dort davor einen leeren `PAD`: rund 20 Byte, keine Wartezeit. **Knoten der QUIC-Entwürfe 0.160 bis 0.169 und die ab 0.174 verstehen
+  sich über QUIC darum nicht sicher**; keiner davon ist veröffentlicht oder in `master`. Über TCP und WebSocket ändert sich nichts.
+- **HS2, der älteste Handshake macht Platz:** gilt auch für eine Verbindung über QUIC, sobald ihr QUIC-Handshake fertig ist.
+- **IN2 bis IN4, was hinausgeht:** gezählt über alle Streams zusammen. Über 1 MiB wartet aber nur ein Aufruf, dessen eigener Stream noch etwas liegen
+  hat, sonst hielte einer, den niemand liest, alle anderen an (QU4.4). Das ist je Aufruf höchstens eine Nachricht mehr. Verloren ist die Verbindung erst,
+  wenn 30 s auf keinem Stream etwas vorangeht.
+- **IN2 in der Bibliothek für Rust, behoben:** `s2n-quic` hält bis zu 4 MiB je Stream, bis der Peer sie bestätigt. Mit 12 Streams, die niemand las, nahm ein
+  Knoten 59 MB an, mit den erlaubten 64 wären es rund 300 MB gewesen. Jetzt halten alle zusammen höchstens 16 MiB: Ist das erreicht, wartet ein
+  Stream vor der nächsten Nachricht, bis seine bisherigen bestätigt sind. Bis zu drei volle Streams zugleich merken davon nichts. Bei `quic-go`
+  begrenzt schon die Steuerung, was unbestätigt unterwegs ist (10 000 Pakete, rund 13 MB).
+- **IN17, abgebrochene Aufrufe:** Über TCP geben sie ihren Platz sofort frei, weil der Aufgerufene den Abbruch vor dem nächsten `CALL` liest. Streams überholen
+  einander, darum gibt hier erst die Antwort den Platz frei, oder 10 s.
+- **DS, erreichbar von außen:** Ein Handshake über QUIC beweist nur eine Adresse für QUIC, einer über TCP oder WebSocket nur eine für TCP.
+- **QU4zzf, das Fenster der ganzen Verbindung ist knapp** (noch offen): Es ist 8 MB groß, das eines Streams 4 MB (9.2). Zwei Streams, die eine Anwendung mit eigenem
+  QUIC-Stapel gar nicht liest, füllen es und halten dann doch alle anderen an. In Go beginnen beide Fenster mit 512 KB und wachsen erst beim Lesen; dort
+  genügt am Anfang ein Stream. Unsere Knoten trifft es kaum: Ein Stream hat höchstens 16 Items ohne Credits, knapp 1 MB.
+- **QU4zzg, halb offene Verbindungen machen keinen Platz** (noch offen): Solange der QUIC-Handshake läuft, sieht der Knoten die Verbindung nicht. Von denen gibt es höchstens
+  64, ab 16 nur mit bewiesener Adresse (3.2). Sind sie voll, weist der Knoten neue ab, statt die älteste zu schließen, und die Grenzen je IP gelten dort noch
+  nicht. Weder `quic-go` noch `s2n-quic` lässt den Knoten dort eingreifen. Nach 10 s sind solche Plätze wieder frei, und TCP ist nicht betroffen.
+
 #### UDX noch einmal angesehen (Frage des Nutzers, 2026-12-25)
 
 Nur nachgelesen, nicht gemessen. Seit der Tabelle in QU1 ist einiges dazugekommen:
@@ -7090,6 +7115,7 @@ er fast nichts.
 | GS.6 ✅ | Knoten erneuern selbst: verlorenes Gerät, Server mit dem Recht (GS2, GS5) | Zwei zugleich, geteiltes Netz, viele Ausschlüsse in einer Woche |
 | GS.7 ✅ | App: Anzeige, Erneuern, Frage bei „Gerät verloren“ | Abnahme der App |
 | GS.8 ✅ | Geräte, die lange weg waren, in allen drei Sprachen miteinander; Anleitungen | `interop/`, jeder Befehl wirklich gelaufen |
+| GS.9 ✅ | Wer draußen ist, bleibt draußen: drei schwere Befunde der eigenen Prüfung (GS83 bis GS85) | Je Befund ein Angriff mit echten Knoten, in allen drei Sprachen |
 
 Vor der Beta gehört GS zur Prüfung von außen, wie Biscuit, Post-Quanten und Noise.
 
@@ -7204,6 +7230,23 @@ Erledigt GS.8 (2026-12-25): Damit ist GS fertig. `interop/keys.ts` lässt Gerät
 mit dem alten Schlüssel zurückkommen, in allen drei Sprachen miteinander und in beiden Profilen: eigenes Gerät, Gast und Service holen sich den neuen, ein Fremder mit dem alten Schlüssel, ein
 Ausgeschlossener und einer mit abgelaufenem Token bekommen ihn nicht. Neue Anleitung „Den Netzschlüssel erneuern“ (`docs/de/network-key.md`), jeder Befehl darin ist so gelaufen, außer `scp`.
 Wie die übrige Kryptografie wartet auch das auf die Prüfung von außen vor der Beta (`REVIEW.md`).
+
+Erledigt GS.9 (2026-12-26, SPEC 0.163): Eine eigene Prüfung von GS fand drei schwere Lücken. Alle drei ließen jemanden im Netz, der
+draußen sein sollte. Sie sind in TypeScript, Go und Rust behoben, je mit denselben fünf Tests (`key-out.test.ts`, `key_out_test.go`,
+`key_out.rs`): Die Angriffe gelingen dort nicht mehr. Auf der Leitung ändert sich nichts, Knoten von 0.163 und die davor verstehen sich.
+Neu sind nur Dateien des eigenen Knotens: `renewals.todo` in Fassung 2 (die alte wird gelesen; ein älterer Knoten liest die neue nicht,
+zurück geht es also nur ohne diese Datei) und in `.from` die Zeilen `guest` und `settled` (ältere Knoten übergehen sie). Vektoren: 21 Fälle für `renewals.todo` statt 13.
+
+| Nr. | Befund | Lösung |
+|---|---|---|
+| GS83 | **Ein Dieb behielt Zugang.** Mit einem gestohlenen Gerät L stellte er sich mit L's Einladungs-Root ein Token für ein eigenes Schlüsselpaar aus und ließ es bei einem anderen eigenen Gerät H erneuern (EL24). Dieses Token kam von H's Root. Nach der Meldung „L verloren“ galt es weiter, und der Dieb bekam damit den neuen `appKey`. | Der Datensatz nennt die Geräte, auf deren Wort das Token beruht (`via`, siehe IW1). Jedes Gerät, das den Verlust meldet oder davon hört, widerruft alles, was auf dem verlorenen beruht. Datensätze von vor 0.162 nennen keines; der Knoten erkennt sie an ihrer Form und widerruft sie beim Verlust jedes eigenen Geräts. |
+| GS84 | **Der Gründer wurde Gast seines Gasts.** Ob jemand durch einen Knoten ins Netz kam, las er nur aus den Datensätzen seiner Einladungen. Die gehen mit Widerruf, Löschung und Ablauf. Nahm der Gründer danach eine Einladung seines Gasts an, folgte er ihm, und der Gast konnte ihm den Schlüssel erneuern und Geräte ausschließen. Dasselbe, wenn `renewals.todo` fehlte. | `renewals.todo` hält fest, dass der Knoten nie Gast wird (`founder`), sobald jemand bei ihm einlöst oder er ein eigenes Gerät hat. `.from` hält fest, ob er durch diese Einladung Gast wurde (`guest`). Fehlt `renewals.todo`, liest er es aus seinen Tokens. Geraten wird nur noch in Ordnern von vor 0.156, und nur einmal (`settled`). |
+| GS85 | **Ein Ausgeschlossener kam über eine offene Einladung zurück.** Eine Einladung für mehrere blieb offen, wenn einer von ihnen ausgeschlossen wurde: Mit einem neuen Schlüsselpaar löste er sie noch einmal ein. Und wer auf den Ausschluss wartete, löste irgendeine offene Einladung ein und fiel damit von der Liste. | Jeder Widerruf einer Einlösung schließt die Einladung. Ebenso schließt A sie, wenn ein Ausgeschlossener oder Wartender sie eingelöst hat oder einlösen will. Von der Liste nimmt nur eine Einladung, die es erst seit dem Eintrag gibt. |
+| GS86 | Beim Beheben: Ein Token von `alligator allow` hat auch ein `.from`. Der Knoten hätte es für eine angenommene Einladung gehalten und sich als Gründer notiert, ein Ordner von vor 0.156 sogar als Gast des Services. | Für den Schlüssel zählen nur Tokens aus Einladungen, also `.from` mit `.root`. |
+| GS87 | Nach „Gerät verloren“ verlieren auch ehrliche Kontakte ihr Token, wenn sie es bei einem anderen eigenen Gerät erneuert hatten. Kontakte eines Geräts, das nicht verloren ist, trifft es nur bei Datensätzen von vor 0.162. | Bleibt so: Im Zweifel bekommt niemand den Schlüssel. Wer noch ein anderes gültiges Token hat, merkt nichts, die anderen brauchen eine neue Einladung. |
+| GS88 | Eine Einladung für viele ist zu, sobald einer von ihnen sein Token verliert. | Bleibt so, der Text der Einladung ist dann bekannt. Der Betreiber macht eine neue; wer schon eingelöst hat, behält sein Token. |
+| GS89 | Was sich nicht mehr feststellen lässt: Ein Knoten ohne `renewals.todo`, ohne eigene Geräte, ohne Tokens aus Einladungen und ohne Datensätze beginnt neu, auch wenn er einmal Gründer war. Ein Gründer von vor 0.156, dessen Datensätze schon vor dem Update alle weg waren und der eine Einladung angenommen hatte, gilt als Gast. Ein Gerät eines Gasts von vor 0.156 gilt als Gründer. | Bleibt so. Ab 0.163 steht es in den Dateien, bevor ein Datensatz gehen kann. Wer betroffen ist, löscht `renewals.todo` und die Zeile `key` nicht von Hand, sondern nimmt eine neue Einladung an bzw. lädt neu ein. |
+| GS90 | Beim Beheben, nur Rust (dasselbe wie IW10): Ein Knoten beantwortete `$invite` nur auf Verbindungen, die er angenommen hatte. Auf einer, die er selbst gewählt hatte, kam `404` wie über den lokalen Transport. Hatte G schon eine Verbindung zu F gewählt und nahm F dann eine Einladung von G an, scheiterte das. TypeScript und Go antworten dort. Dieselbe Herkunft zählt für Gäste eines Relays (12.3), sie fehlte dort ebenso. | Rust setzt die Herkunft (EL11) auch bei einer selbst gewählten Verbindung: die Adresse, über ein Relay dessen Peer-ID. Kein neuer Entwurf. |
 
 Erledigt QU4.1 (2026-12-25, SPEC 0.157), Vorbereitung für QUIC (Phase 7), damit Knoten ab dieser Version schon damit umgehen
 können. Kein QUIC im Code, kein neues Paket:
@@ -7614,6 +7657,23 @@ Entscheid des Nutzers: ein Repository (Monorepo), daraus mehrere Pakete. Bis der
     - Noise: die eigene Umsetzung in TypeScript, dazu der Zugriff auf die Split-Schlüssel in Rust (`snow`, `risky-raw-split`).
     - Vorschlag, noch nicht entschieden: auch die verdeckten Schlüssel der DHT (4d.0), weil das ebenfalls eigener Kryptocode ist.
     - Entschieden 2026-12-24 vom Nutzer: Eine Alpha darf vorher erscheinen (PUB2). Die Bedingung gilt ab der Beta. Für Prüfer gibt es die Seite `spec/REVIEW.md` (Englisch): was geschützt ist und was nicht, wo man zuerst liest, zehn Fragen.
+    - **Noise IK bleibt, `Noise_XK` ist verworfen** (Entscheid des Nutzers 2026-12-26, vor der Prüfung). Der Anlass: Mit IK steht die Peer-ID des
+      Anrufers in Nachricht 1, geschützt nur durch den festen X25519-Schlüssel des Angerufenen (L14). Wer den später bekommt oder X25519
+      bricht, liest aus Aufzeichnungen, wer angerufen hat, nicht den Inhalt.
+      - XK: Der Anrufer nennt sich erst in der dritten Nachricht, mit Forward Secrecy. Der Angerufene bleibt wie bei IK verborgen (anders als bei XX).
+        In `classic` kann der erste Aufruf mit der dritten Nachricht mitgehen, kostet also keinen weiteren Umlauf. SHS aus 1.x schützt gleich gut,
+        braucht aber 2 Umläufe und kennt keinen Schutz vor Quantencomputern.
+      - **Befund für `pq`** (auf Papier angesehen 2026-12-26): Der Angerufene kann erst nach der dritten Nachricht an den ML-KEM-Schlüssel des
+        Anrufers verschlüsseln (`kem-ct-i`), denn vorher kennt er ihn nicht. Damit bleibt nur: der erste Aufruf wartet **einen Umlauf länger**, oder er
+        wird ausgeführt, obwohl der Anrufer bis dahin nur klassisch ausgewiesen ist. Heute mit IK gibt es beides nicht (4.1).
+      - Gegen einen späteren Quantencomputer hilft XK allein auch nicht: Der Schlüssel des Anrufers in Nachricht 3 ist in Noise nur mit X25519
+        geschützt. Die ganze Nachricht müsste noch einmal mit einem Schlüssel aus `ss-e` und `ss-r` verschlüsselt werden.
+      - Preis: Der Angerufene kennt den Anrufer erst nach der dritten Nachricht und hält so lange halb offene Verbindungen von Unbekannten; der Teil
+        mit ML-KEM (4.1) und HELLO_I müssten neu entworfen werden; alte und neue Knoten verstünden sich nicht.
+      - Der Ausschlag: `pq` ist der Standard, und der Gewinn betrifft nur, wer angerufen hat. Die Prüfer bekommen den Handshake, wie er ist; die
+        Grenze steht für sie schon in `REVIEW.md`.
+      - `IKpsk2` (WireGuard) hilft hier nicht: Der gemeinsame Schlüssel käme erst mit Nachricht 2 dazu. In `pq` fließt der `appKey` über `h` ohnehin
+        schon in die Schlüssel ein.
     - Offen: wer prüft, Kosten und Termin.
   - Abläufe für Prüfen und Veröffentlichen über GitHub Actions (CI1); mit Trusted Publishing braucht es für npm und crates.io kein Token auf dem Rechner.
 
@@ -8851,3 +8911,232 @@ Befehl gibt SIGTERM nicht an ihn weiter. Services aus `alligator new` betrifft d
 - **AV3, Reihenfolge:** In den Anleitungen und auf der Webseite kommt zuerst Rust, dann Go, dann Node.js (TypeScript): Befehle, Reiter,
   Tabellen, Listen und Sätze, in allen fünf Sprachen. „Mehrere Services“ zeigt den neuen Service jetzt in Rust und danach in Go
   und TypeScript. „Streams“ und „Lastverteilung“ haben ihren Code weiter nur in TypeScript.
+
+### TK Tokens und Widerrufe: Durchsicht vor der nächsten Alpha (umgesetzt 2026-12-26, SPEC 0.161)
+
+Bei einer gezielten Durchsicht des Codes für Tokens und Widerrufe gefunden, jeder Punkt mit einem Test nachgestellt. TK1
+und TK2 betreffen auch `2.0.0-alpha.1`. 0.158 bis 0.160 gehören dem Zweig für QUIC.
+
+| Nr. | Befund | Lösung |
+|---|---|---|
+| TK1 | **Ein Root mit Bereich konnte sich mehr geben, als sein Bereich erlaubt.** Facts im Authority-Block zählen wie die des Authorizers, und die Policy las daraus, was eine Gruppe darf und welche Methode gerufen wird. Damit reichte ein Zugang über eine Gruppe für jede Methode außer `admin.*`. | Der Code entscheidet vorher, welche Gruppen des Bereichs die Methode haben (aus `access.datalog`); die Policy fragt nur noch nach Holder und Mitgliedschaft in genau diesen (8.12). |
+| TK2 | **Leere Bytes als Argument** ergaben ein Fact, das nicht jede Bibliothek liest. Go ließ das Fact weg, Rust lehnte den Aufruf ab, in TS warf die Bibliothek, und in einem Timer endete der ganze Prozess. **Negative Zahlen als Argument** lehnte nur Go immer ab: Seine Bibliothek liest sie als Text nicht. | Leere Bytes ergeben kein Fact (8.3). Ein Fehler der Bibliothek lehnt nur das Token für diesen Aufruf ab; nichts davon kommt mehr aus einem Timer. Go übergibt Argumente als Werte, nicht als Text. |
+| TK3 | **Eine Gegenseite, die auf `$revocations` nie antwortet, hielt alle anderen auf**: Je Root läuft nur eine Abfrage. Wer ein widerrufenes Token hat, konnte so verhindern, dass der Knoten davon erfährt. | 30 s für die ganze Antwort, ein ungültiger Eintrag beendet sie. Danach fragt gleich eine andere Verbindung, diese erst nach dem Intervall. Neue Einträge zählen gleich nach jedem Root (8.8, 9.2). |
+| TK4 | **Teure Prüfungen knapp unter der Zeitgrenze zählten nicht**, und in Go galt die Grenze je Block, also bis zu achtmal. | Jede Entscheidung über 1 ms zählt mit ihrer Dauer zum Viertel der Zeit; in Go bekommt jeder Block seinen Teil (9.2). |
+| TK5 | **Ging die Uhr einmal vor, waren Widerrufe für immer weg**: gelöscht nach `until`, und gefragt wird nur ab der lückenlosen `seq`. | Der Knoten merkt sich, wann er etwas als abgelaufen gelöscht hat. Liegt die Uhr später davor, fragt er alles noch einmal ab (8.8, 9.5, 11.4). |
+| TK6 | **Dasselbe Token ließ sich mit anderen Bytes beliebig oft vorlegen** (`rootKeyId`, Reihenfolge der Felder, Längen mit unnötigen Bytes) und belegte so alle Plätze eines Peers. | `rootKeyId` ist nicht mehr erlaubt, und gleiche Revocation-IDs sind dasselbe Token (8.2, 8.7). |
+| TK7 | **Ein Check im Token konnte einen Knoten beliebig lange anhalten**, trotz der Zeitgrenze: biscuit-auth zählt eine Operation als einen Schritt, gleich wie lange sie dauert. Gemessen in JS: `matches` 58 s mit 432 Byte, `+` auf Texten über 60 s, `union` 3 s, eine Regel mit 200 Variablen 14 s, eine Menge mit 700 Elementen 0,8 s. Jeder Holder kann so einen Check selbst anhängen. Go sieht auch innerhalb einer Regel auf die Uhr. | Die Vorprüfung lehnt `matches`, `+`, `intersection` und `union` in allen Sprachen ab. In TS und Rust bekommt ein Token umso weniger Schritte, je mehr Variablen, Mengen und lange Texte darin stehen (Gewicht, 9.2). Danach 5 bis 60 ms. |
+
+Dazu: `alligator token revoke` schrieb seine eigene Liste ohne temporäre Datei, jetzt wie alle anderen Dateien. SPEC 8.8 sagt, dass
+ein Widerruf laufende Streams nicht beendet (außer Port-Weiterleitungen), und 11.1, dass der Übernahme-Schutz keine Grenze
+für Betreiber ist.
+
+Vektoren: vier neue Abläufe und ein Fall für Facts in `authorizer.json` (`--own-facts`), `token-precheck.json` mit `rootKeyId` als
+`version`. Auf der Leitung ändert sich nichts, alte und neue Knoten verstehen sich; Tokens mit `rootKeyId` hat keine unserer
+Bibliotheken je geschrieben.
+
+### IW Eigene Geräte und Einladungen: Durchsicht vor der nächsten Alpha (umgesetzt 2026-12-26, SPEC 0.162)
+
+Bei einer gezielten Durchsicht des Codes gefunden, jeder Punkt mit einem Test nachgestellt. IW1 bis IW5 betreffen auch
+`2.0.0-alpha.1`.
+
+| Nr. | Befund | Lösung |
+|---|---|---|
+| IW1 | **Ein Token für eine Stunde wurde auf einem anderen eigenen Gerät zu einem für 90 Tage.** Erneuern ging dort für jedes Token eines eigenen Geräts, auch für eines mit weiteren Checks, und nach dem Verlust des Geräts galten die so erneuerten weiter. | Das Token muss jetzt gelten, nur die Zeit prüfen, seine Frist nennen (neues Fact `valid_s`) und im letzten Drittel sein. Das neue gilt gleich lang und nennt die Geräte, auf deren Wort es beruht (`via`, im Token und im Datensatz). Geht eines davon verloren, wird es widerrufen (2, 11.4). |
+| IW2 | **Ein Kontakt konnte fremde Peers aussperren**, indem er sie als „mein verlorenes Gerät“ meldete: `node.invite.gone` widerrief beim Empfänger die Tokens jedes genannten Peers. | Der Empfänger markiert nur in den Gruppen, in denen Melder und Ziel zusammen stehen, und widerruft nur, wenn das Ziel ihn selbst eingeladen hat. Der Netzschlüssel folgt so einer Meldung nur dann auch (2.6). |
+| IW3 | **Ein Gast konnte beliebig viele Gegen-Tokens ablegen** und so die Tokens anderer Peers verdrängen; und ein Gegen-Token wurde nie erneuert, nach 90 Tagen war „gegenseitig“ zu Ende. | Ein Gegen-Token je Einlösung, das neue ersetzt das alte, vorgelegt nur dem, der es gab. Es wird erneuert wie jedes andere. |
+| IW4 | **Ein Widerruf ließ die Einladung offen.** Wer den Code hatte, löste gleich noch einmal ein. | `admin.invites.close` schließt eine Einladung, die Tokens bleiben. Jeder Widerruf schließt sie auch. Eine Einladung für ein eigenes Gerät hat genau eine Nutzung. |
+| IW5 | **Das Bit `device` setzt, wer die Einladung schreibt.** Wer eine gewöhnliche Einladung zu bekommen glaubte, machte den anderen damit zu seinem eigenen Gerät. | Annehmen nur, wenn die Person hier sagt, dass es ihr eigenes Gerät ist: `device` in `admin.invites.accept`, `--device` beim Befehl, eine Frage in der App, `acceptDevice` in der Bibliothek. |
+| IW6 | **Eine engere `invite.groups` galt nur für neue Einladungen**, nicht für offene und nicht beim Erneuern. | Geprüft wird beim Einlösen und beim Erneuern. |
+| IW7 | **Falsche Codes konnten `$invite` für alle sperren**: Sie zählten zum gemeinsamen Anteil von 60 pro Minute. | Der Anteil zählt nur gültige Codes, falsche bremst der Knoten je Absender. |
+| IW8 | **Leerraum und Großschreibung** las jede Sprache etwas anders (z. B. geschütztes Leerzeichen, `K` als Kelvin-Zeichen). | Nur Leerzeichen, Tabulator, CR und LF, nur A bis Z; gilt für alle Texte der Art `ali1…`, `alg1…`, Peer-IDs, Roots und Tokens. |
+| IW9 | **Bei einer ungültigen Antwort auf `$invite` blieb das Gegen-Token gültig**, das der Annehmende vorher ausgestellt hatte. | Es wird in jedem Fall widerrufen, in dem das Annehmen scheitert. |
+| IW10 | **In Rust antwortete ein Knoten auf `$invite` mit `404`**, wenn er die Verbindung selbst gewählt hatte. Zwischen zwei Knoten, die schon verbunden waren, ließ sich eine Einladung so nicht einlösen. | Die Bremse nimmt dann die Adresse, die der Knoten gewählt hat, oder das Relay, wie in TypeScript und Go. |
+
+Dazu: `Debug` einer Einladung zeigt in Rust weder Code noch App-Key.
+
+**Folge für Betreiber:** Wer von einem Gerät eingeladen wurde, das später verloren geht, braucht eine neue Einladung und bekommt
+den neuen Netzschlüssel nicht mehr. Vorher blieb er drin, aber ein Dieb des Geräts auch.
+
+**Alte und neue Knoten verstehen sich.** Ein Token von vor 0.162 nennt keine Frist; es erneuert nur das Gerät, das es ausgestellt
+hat. Ein alter Knoten kennt `admin.invites.close` nicht und lehnt beim Annehmen das dritte Argument ab; ohne `device` geht alles
+wie bisher.
+
+Vektoren: Datensätze mit `via` in `invite.json`, je vier Fälle zu Leerraum und Großschreibung in `invite.json` und `ticket.json`,
+`admin.invites.close` in `schema.json`.
+
+### NS Netzschlüssel: Durchsicht vor der nächsten Alpha (umgesetzt 2026-12-26, SPEC 0.164, NS5 in 0.166)
+
+Bei einer gezielten Durchsicht des Codes zu GS gefunden, jeder Punkt mit einem Test nachgestellt. Der neue Netzschlüssel ist
+noch in keiner veröffentlichten Version. NS1 bis NS3 (was ein Dieb nach der Meldung behält, wer führt, offene Einladungen eines
+Ausgeschlossenen) stehen unter GS83 bis GS89.
+
+| Nr. | Befund | Lösung |
+|---|---|---|
+| NS4 | **Das zweite Gerät eines Ausgeschlossenen bekam den neuen Schlüssel**, ohne Token, von jedem, der eine Einladung des Ausgeschlossenen angenommen hatte: Ein Zettel nennt nur ein Gerät. | Ist der Einladende ausgeschlossen, sind auch seine anderen Geräte Fremde, außer eines davon hat ihn selbst ausgeschlossen: Dann ist er nur ein verlorenes Gerät. `admin.key.renew` nennt in `also`, welche Geräte derselben Person noch im Netz sind; die App fragt nach ihnen. |
+| NS5 | **Die Gäste eines Ausgeschlossenen fielen still aus dem Netz.** Sie folgen nur ihm und nehmen den Zettel, der ihn ausschließt, von niemandem an. Auch eine neue Einladung des Gründers half nicht, denn wer schon jemandem folgte, folgte keinem anderen. 90 Tage nach dem Wechsel öffnete ihr Schlüssel nichts mehr. | Ist der bisherige Einladende abgelaufen oder als ausgeschlossen bekannt, zählt die nächste Einladung von selbst. Sonst entscheidet der Mensch beim Annehmen mit `follow` (`--follow`). Von allein folgt ein Gast niemand anderem: Sonst könnte sich jeder an die Stelle des Einladenden setzen. Die App bietet `follow` noch nicht an; dort geht es mit dem Befehl. |
+| NS6 | **Ein einzelner Zettel konnte einem Knoten den gültigen Schlüssel nehmen**: Fiel der letzte weg, der ihn nannte, benutzte der Knoten wieder den ersten Schlüssel, den niemand mehr annimmt, und schrieb eine `renewals.key`, mit der er nicht mehr startete. | Der bisherige bleibt aktiv, bis ein anderer an der Reihe ist (`last`). Was der Ring schreibt, liest er auch wieder; das prüfen alle Vektoren nach jedem Schritt. `takeRenewal` meldet `ok`, sobald sich der Ring ändert. |
+| NS7 | **Eine falsche Uhr beim Erneuernden** beendete bei allen die alten Schlüssel auf einmal (Uhr nach) oder sperrte jede weitere Erneuerung, ohne es zu sagen (Uhr vor). | Die 90 Tage eines abgelösten Schlüssels zählen frühestens ab dem Moment, in dem der Knoten den neuen selbst bekommen hat; dafür steht in der Datei, seit wann er ihn hat. Liegt der letzte Zettel in der Zukunft, sagt der Knoten das (`400`, `future`) und versucht es nicht bei jedem Nachsehen. |
+| NS8 | **`alligator network renew` übernahm ungeprüft**, was in den Dateien der Services stand, und der Root des Netzes signierte es weiter. Wer in den Ordner eines Service schreiben konnte, bekam so Ausschlüsse mit dessen Unterschrift. | Nur was ein Root des Netzes oder ein Peer mit einem Token für `node.key.renew` signiert hat; vor dem Rest warnt der Befehl. Gelesen wird noch einmal nach der Passphrase. |
+| NS9 | **`admin.target.json` enthielt seit 0.156 die Netzschlüssel des Ziels**, mit gewöhnlichen Rechten; die SPEC sagte „nur öffentliche Angaben“. | Geschrieben wie `renewals.key`, SPEC berichtigt (11.1). |
+| NS10 | Eine im Betrieb gelöschte `renewals.key` schrieb der Knoten nicht wieder: Beim nächsten Start hätte er mit dem ersten Schlüssel angefangen. | Beim nächsten Nachsehen (10 s) steht sie wieder da. |
+| NS11 | `renewals.todo` sagte „ausgeschlossen“, bevor `renewals.key` es wusste. Endete der Knoten dazwischen, holte es niemand nach. | Zuerst der Ring, dann die Liste; und wer dort als ausgeschlossen steht, ohne dass der Ring es weiß, wartet wieder. |
+| NS12 | Eine kaputte `renewals.key` wurde im Betrieb nie ersetzt, obwohl die SPEC es sagt. | Ist sie beim nächsten Nachsehen noch dieselbe, schreibt der Knoten seine. |
+| NS13 | Kleine Unterschiede zwischen den Sprachen: Scheiterte die Erneuerung nach `later`, blieb der Peer in TypeScript und Go vorgemerkt, obwohl der Aufrufer einen Fehler hörte; doppelte Peers in `out` zählten mehrfach; ein übergebener Schlüssel durfte beliebig lang sein; nicht überall war begrenzt, wie lange die Suche nach einem gültigen Token den Knoten beschäftigt. | In allen drei gleich: nichts vorgemerkt, einmal gezählt, 1 bis 256 Byte. Zu lange Prüfungen dauern bei dieser Suche zusammen höchstens so lang wie in einem Fenster von 9.2, jedes Token bekommt seinen Teil. |
+| NS14 | Die temporäre Datei hatte einen festen Namen, und Knoten, Befehl und App schreiben. Unter Windows scheiterte bei zwei gleichzeitigen gut die Hälfte. Der Befehl brach nach der ersten Kopie ab, die nicht ging. | Ein eigener Name je Schreiben, nie über eine vorhandene Datei, bei einem Fehler gelöscht. `*.tmp` steht in der `.gitignore` neuer Projekte. Eine gescheiterte Kopie hält die anderen nicht auf. |
+
+Auf der Leitung ändert sich nur die Antwort von `admin.key.renew` und `admin.key.status` (je ein Feld mehr) und ein viertes Argument
+von `admin.invites.accept`, das ein alter Knoten ablehnt. **Alte und neue Knoten
+verstehen sich.** Eine `renewals.key` von vor 0.164 (`[1, …]`) liest der Knoten nicht mehr; es gab sie in keiner Veröffentlichung.
+Wer schon damit gearbeitet hat, löscht sie auf allen Knoten und erneuert noch einmal.
+
+Vektoren: 8 neue Ringe in `renewal.json` (zusammen 154 mit 1942 Schritten), darunter der Zettel aus NS6, Uhren, die 10 Tage vor- und
+nachgehen, und ein Schlüssel, den der Knoten nicht hat.
+
+### HS Handshake: Durchsicht vor der nächsten Alpha (umgesetzt 2026-12-26, SPEC 0.165)
+
+Bei einer gezielten Durchsicht des eigenen Noise-Codes und der Zustände des Handshakes gefunden, jeder Punkt mit einem Test
+nachgestellt. Die Kryptografie selbst und die Vektoren sind unverändert.
+
+| Nr. | Befund | Lösung |
+|---|---|---|
+| HS1 | **Eine wiederholte Nachricht 1 zählte als Verbindung des Peers.** Wer eine mitschnitt und viermal wiederholte, belegte alle vier Plätze dieses Peers, und die Anwendung sah ihn als verbunden, obwohl niemand etwas gesendet hatte. | Eine angenommene Verbindung bleibt ein laufender Handshake, bis die erste gültige Nachricht da ist, mit derselben Frist. Erst dann zählt sie zum Peer, und erst dann erfährt die Anwendung von ihr. Wer 2 s nach dem Handshake nichts zu sagen hatte, sendet eine leere Nachricht. |
+| HS2 | **64 Verbindungen, die nichts senden, hielten jeden anderen fern**, bis zu 10 s lang und immer wieder: War die Tabelle voll, wies der Knoten den Neuen ab. | Der älteste laufende Handshake macht Platz. |
+| HS3 | **Länge 0 und die abgelaufene Frist schlossen sofort**, alle anderen Fehler nach einer zufälligen Zeit: So waren die Gründe zu unterscheiden. In TypeScript konnte ein Knoten nach dem Scheitern noch antworten. | Dieselbe zufällige Zeit für alle, danach liest und sendet der Knoten nichts mehr. |
+| HS4 | Scheiterte in TypeScript und Rust das Schreiben einer Nachricht, ließ sich mit demselben Zustand weitermachen. | Der Zustand ist danach beendet, wie in Go. |
+| HS5 | **Beim Umbau gefunden:** Erneuerte ein Knoten seinen Netzschlüssel zum ersten Mal zwischen seinem HELLO und der ersten Nachricht des anderen, fragte keine Seite danach. | Der Angewählte fragt dann selbst: Er vergleicht, was er im HELLO gesagt hat, mit dem, was jetzt gilt (2.6). |
+| HS6 | Seit HS2 stand im Audit-Log bei voller Tabelle `handshakes`, auch wenn die Grenze je IP oder die Rate abgelehnt hatte (seit 0.166 behoben). | Erst `ip` und `rate` prüfen: Eine volle Tabelle allein lehnt niemanden mehr ab. |
+
+Geprüft und so gelassen: Beim Abruf statischer Schlüssel (4.1) steht der eigene ML-KEM-Schlüssel weiter in HELLO_I; ohne ihn müsste
+der Gefragte noch einmal nachfragen. Wer angewählt wird und den `appKey` nicht kennt, kann einen kurzen an Nachricht 1 ohne
+weitere Verbindung durchprobieren; das steht jetzt in 9.1. Befehl und App erzeugen seit 0.144 nur zufällige.
+
+**Alte und neue Knoten verstehen sich.** Ein eigenes Programm mit der Bibliothek von vor 0.165, das wählt und 10 s lang nichts
+sendet, trennt ein neuer Knoten nach der Frist; wer ruft, merkt nichts davon. Knoten senden seit 0.120 sofort eine leere Nachricht.
+
+### IN Fremde Daten lesen: Durchsicht vor der nächsten Alpha (umgesetzt 2026-12-26, SPEC 0.170 und 0.171)
+
+Bei einer gezielten Durchsicht gefunden: Was macht ein Knoten mit allem, was ein Fremder schickt, und mit einem, der nichts mehr
+liest? Jeder Punkt mit einem Test nachgestellt. IN1 bis IN5 und IN19 betreffen auch die Alpha.
+
+| Nr. | Befund | Lösung |
+|---|---|---|
+| IN1 | **Viele winzige Teile eines WebSocket-Rahmens belegten in TypeScript das Hundertfache ihrer Länge** und hielten den Knoten an, auch vor dem Handshake: Jedes Teil blieb ein eigenes Objekt, leere Teile kosteten gar nichts, und bei jedem wurde alles Bisherige kopiert. | Alle Leser sammeln in einem Puffer, der mit der Länge wächst (`js/src/bytes.ts`): Ein Teil kostet nur seine Bytes. Go und Rust taten das schon; leere Teile prüfen jetzt alle drei. |
+| IN2 | **Wer ruft und die Antworten nie liest, füllte den Speicher** (TypeScript und Rust): Was hinausging, hatte keine Grenze. Mit vielen Credits ging es auch mit einem einzigen Stream. | Die drei Stufen aus 6.5: Ab 1 MiB wartet die Anwendung, ab 16 MiB liest der Knoten nicht weiter, und nach 30 s ohne Fortschritt schließt er. |
+| IN3 | **In Go hielt ein Peer, der nichts abnimmt, den ganzen Knoten an.** Die Warteschlange hatte 256 Plätze; war sie voll, wartete jedes Senden, auch mit der Sperre des Verbindungspools. Fristen von Aufrufen und das sanfte Schließen griffen nicht. | Senden wartet nie. Die Schlange zählt Bytes statt Plätze (`go/outbox.go`). |
+| IN4 | **In Rust blieb nach dem Schließen etwas übrig**: Hing das Schreiben, liefen die Aufgabe, der Socket und die Warteschlange weiter, solange der andere wollte. | Das Schließen beendet auch ein Schreiben, das gerade hängt. |
+| IN5 | **Das Byte-Budget zählte die Länge auf der Leitung.** 64 KB aus leeren Maps sind im Speicher bis zu 12 MB, also waren 8 MB Budget über 1 GB. Vor der Zulassung zählten die Argumente gar nicht: Ein Fremder ohne Token konnte 64 Aufrufe voll davon abstellen. | Gezählt wird, was ein Wert je Sprache wirklich belegt (gemessen). Zurückgestellte Aufrufe zählen ganz mit; was nicht mehr hineinpasst, bekommt `429`. |
+| IN11 | Kam eine Nachricht Byte für Byte, kopierte TypeScript jedes Mal alles Bisherige. | Derselbe Puffer wie in IN1. |
+| IN16 | Wer selbst nicht weiterliest, weil sein Budget voll ist, hielt die Stille für den Tod des anderen und schloss nach 60 s die Verbindung, obwohl die Antwort auf `$ping` schon da lag. | Diese Zeit zählt nicht als Stille. |
+| IN19 | **In Go bekam ein Knoten keine Widerrufe mehr**, wenn der gerade gefragte Peer nichts abnahm: Die Abfrage hing beim Senden, und für diese Root fragte er niemand anderen. | Folgt aus IN3: Die Frist der Abfrage greift wieder. Eigener Test. |
+
+Geprüft und so gelassen: Die Argumente **laufender** Aufrufe zählen nicht zum Budget. Sie gehören der Anwendung, und ihre Zahl ist
+auf 64 begrenzt; wer zugelassen ist, kann damit höchstens 64 Nachrichten belegen. Die 16 MiB sind nicht einstellbar: Ein
+kleinerer Wert könnte zwei Knoten aufeinander warten lassen, die sich gleichzeitig viel schicken.
+
+Der Durchsatz ist gleich geblieben (gemessen in TypeScript mit `interop/load.ts`, abwechselnd mit dem Stand davor). TypeScript
+übergibt dem Socket jetzt höchstens 256 KiB auf einmal; so ist zu sehen, ob der andere etwas abnimmt.
+
+**Alte und neue Knoten verstehen sich.** Ein alter Knoten, der einem neuen sehr große Argumente schickt, bevor dieser ihn zugelassen hat, kann
+`429` bekommen; das heißt wie immer: später noch einmal.
+
+**Zweiter Teil (SPEC 0.171):** Hier geht es darum, wie viel Arbeit ein Fremder auslöst und was er über sich selbst behaupten kann.
+
+| Nr. | Befund | Lösung |
+|---|---|---|
+| IN6 | **Go und Rust belegten beim Lesen so viel Speicher, wie die Nachricht behauptet**: 39 ineinander liegende Arrays, die alle den Rest der Nachricht für sich ansagen, verlangten aus 64 KB rund 100 MB, bevor der Fehler auffiel. | Vorab gibt es höchstens Platz für 256 Einträge, der Rest wächst mit dem, was wirklich kommt. |
+| IN7 | Rust suchte doppelte Schlüssel einer Map in allen bisherigen; bei 20 000 Schlüsseln war das spürbar. | Die Schlüssel kommen sortiert (W5). Ein Vergleich mit dem vorigen genügt und findet auch doppelte. |
+| IN8 | **Hinter einem Proxy konnte ein Client seine Adresse selbst wählen**, wenn der Proxy nur `X-Forwarded-For` setzt und `Forwarded` weiterreicht: Letzterer hatte Vorrang. Damit fielen die Grenzen pro IP. | Sind beide Köpfe da, müssen sie dasselbe sagen; sonst zählt die Adresse des Proxys (3.1). |
+| IN9 | **Mit `validate` konnte ein Peer den Aufrufer minutenlang anhalten**: Schema und Wert kommen beide von ihm, und eine `union` mit vielen Formen auf vielen Elementen multipliziert sich. | Eine Prüfung hat höchstens eine Million Schritte, in allen Sprachen gleich gezählt; Grund `work` (7.2). `enum` wird nachgeschlagen statt der Reihe nach verglichen. |
+| IN10 | **Eine Einladung konnte unter Windows zu einem fremden Rechner führen**: `/unix/` nahm auch `\\rechner\pipe\…`, und Windows meldet sich dort mit dem Konto des Benutzers an. | Wählbar ist nur `\\.\pipe\<name>`; geprüft beim Lesen der Adresse und noch einmal beim Wählen. |
+| IN12 | Der Text eines `ERROR` hatte beim Empfänger keine Grenze. | Auch der Empfänger kürzt auf 1024 Byte. |
+| IN13 | In Rust beendete ein `Forwarded` mit Umlauten an der falschen Stelle die Aufgabe dieser einen Verbindung mit einer Panik. | Teilen nur an einer Zeichengrenze. |
+| IN14 | TypeScript nannte Schlüssel wie `toString` in einem Struct `type` statt `unknown`. Durch kam nichts. | Nur eigene Schlüssel des Schemas zählen. |
+| IN15 | Wer im HELLO Tokens nennt und auf `$token` nie antwortet, hielt alles auf, was auf seine Tokens wartet. | Frist: dreimal die Zeit bis zur Zulassung (8.7). |
+| IN17 | **Abgebrochene Aufrufe belegten ihren Platz, bis das Gegenüber antwortet.** Antwortete es nie, ging nach 64 Abbrüchen kein Aufruf mehr hinaus. | Sie zählen nicht mehr mit, bis zu 1024 (6.5). |
+| IN18 | In Rust konnte eine Rechnung unter null gehen, wenn die Verbindung genau dann zugeht, wenn ein zurückgestellter Aufruf beginnt. Nur gelesen, nicht nachgestellt. | Ist die Verbindung zu, läuft er nicht mehr. |
+
+Zu IN9: Gezählt wird Arbeit und nicht Zeit, damit alle Sprachen bei derselben Nachricht dasselbe sagen. Eine Million reicht für jedes
+gewöhnliche Schema: Eine Nachricht hat höchstens rund 65 000 Werte, jeder darf also gegen 15 Formen geprüft werden. Eine Prüfung an
+der Grenze dauert in TypeScript unter 2 s, meist weit unter 0,2 s.
+
+Zu IN17: Eine Frist nach dem Abbruch wäre die andere Möglichkeit gewesen. Sie müsste aber die ID wieder freigeben, und eine späte
+Antwort träfe dann den nächsten Aufruf mit derselben ID.
+
+**Alte und neue Knoten verstehen sich.** Wer hinter einem Proxy beide Köpfe mit verschiedenen Adressen bekommt, sieht jetzt die Adresse des
+Proxys, und alle Clients dahinter teilen sich die Grenzen pro IP, bis der Proxy den zweiten Kopf löscht.
+
+### DS Knoten finden: Durchsicht vor der nächsten Alpha (umgesetzt 2026-12-26, SPEC 0.172)
+
+Durchgesehen wurde, wie Knoten einander finden: mDNS, pkarr, `$lookup`, die eigene DHT, Mainline und die Prüfung der Erreichbarkeit.
+Keine der Stellen ließ jemanden mitlesen oder sich als anderer Knoten ausgeben, denn jede Adresse zählt erst nach dem Handshake. Es
+ging darum, dass ein Knoten nicht gefunden wird, dass ein Server voll läuft oder dass jemand mehr sieht, als er soll.
+
+| Nr. | Befund | Lösung |
+|---|---|---|
+| DS1 | **Bei mDNS gewann die erste Antwort.** Die Frage sieht jeder im LAN, also konnte auch jeder antworten, ohne Schlüssel, und Adressen irgendwo im Internet nennen. | Der Sucher nimmt bis zum Ende der Frist je eine Antwort von den ersten 4 Absendern, wählt sofort und nur Adressen aus dem LAN (2). |
+| DS2 | Eine Frage nannte die Namen von drei Tagen. Wer mithörte, konnte die Suche nach demselben Peer von Tag zu Tag verfolgen. | Nur der Name von heute, um Mitternacht auch der des Nachbartags. |
+| DS3 | Wer dieselbe Frage oft wiederholte, verbrauchte allein die 20 Antworten pro Sekunde, auch von außerhalb des LAN. | Höchstens 5 pro IP, und nur an Absender im LAN. |
+| DS4 | **Zwei Server mit erfundenen Nachbarn hielten eine Suche an**: 16 Adressen nahe am Ziel, die nie antworten, kosteten die ganzen 10 s. | Wer 500 ms nicht antwortet, gibt seinen Platz frei; seine Antwort zählt weiter (2.4). Dasselbe bei Mainline. |
+| DS5 | **Der Speicher eines Servers ließ sich füllen**, mit 40 Adressen in 9 Minuten; danach nahm er von niemandem mehr etwas an. | Das Netz mit den meisten Einträgen macht Platz (2.2). |
+| DS6 | **Mit 17 Adressen schwieg ein Server für alle**: Sein Gedächtnis für Nonces war voll. | Ab der Hälfte hat jedes Netz höchstens 100 (2.3). |
+| DS7 | **Eine signierte Antwort galt auch für eine andere Frage.** Wer dazwischen saß, konnte einem Knoten die ehrliche Antwort auf eine fremde Frage geben, auch mit `verify`. | Die Signatur schließt die ganze Anfrage ein (2.1). |
+| DS8 | Ein Eintrag, den niemand öffnen kann, zählte als Fehlversuch des Servers. Wer Peer-ID und `appKey` eines anderen kannte, warf so ehrliche Server aus den Tabellen. | Ein Server, der gültig antwortet, hat geantwortet. |
+| DS9 | Eine Antwort auf `$lookup` konnte das Adressbuch mit Records erfundener Peers füllen. | Nur der Record des gefragten Peers kommt hinein. |
+| DS10 | TypeScript und Go lasen von einem pkarr-Relay beliebig viel und folgten Weiterleitungen; TypeScript hatte beim Senden keine Frist. | Feste Grenze, keine Weiterleitung, 10 s. |
+| DS11 | **Zwei Helfer, die lügen, konnten einem Knoten hinter NAT sagen, er sei öffentlich.** Er gab dann sein Relay auf und war nicht mehr erreichbar. | Ein `true` zählt nur, wenn der Handshake des Helfers hier angekommen ist (12.2). |
+| DS12 | Mit dem `ping` an einen neuen Kandidaten geht bis zum 3,6fachen der Anfrage zurück; hier stand das 3fache. | Der Text sagt es jetzt (2.3). Der `ping` bleibt, denn ohne ihn lernt niemand neue Server kennen. |
+| DS13 | Antwortete lange niemand, warf ein Knoten auch Kontakte weg, die er gar nicht gefragt hatte. Der `::ffff:`-Fall fehlte in TypeScript bei den Kandidaten, und Go und Rust hielten eine unlesbare Adresse für öffentlich. | Berichtigt, in allen drei Sprachen gleich. |
+| DS14 | In Go und Rust bekam kein weiteres pkarr-Relay den Eintrag, wenn eines davor nicht antwortete; beim Start hieß das: kein Knoten. | Alle zugleich. Ein Knoten startet auch ohne sein Relay, meldet es und versucht es weiter (2). |
+| DS15 | In TypeScript fragte eine beendete Suche weiter, wenn noch eine Antwort kam. | Nach dem Ende fragt sie niemanden mehr. |
+
+Bewusst offen:
+
+- **DS5**: Ein Nachweis, dass der Absender eines `store` wirklich an seiner Adresse sitzt, wäre stärker als das Verdrängen, kostet aber einen
+  Schritt mehr bei jedem Veröffentlichen. Wer Absender fälschen kann, braucht dafür auch den `appKey`.
+- **DS11**: Zwei Helfer, die zusammen lügen, können weiterhin eine erreichbare Adresse „nicht erreichbar“ nennen, und bei einem Knoten, der
+  schon öffentlich ist, eine zweite dazu erfinden. Beides kostet Verbindungen, aber keine Vertraulichkeit.
+- **DS13**, kleinere Beobachtungen: Ein alter Eintrag bei pkarr oder Mainline hat kein Höchstalter (er kostet einen Versuch). Eine Anfrage an
+  die DHT nennt ihren Empfänger nicht; das zu ändern bräche die Verständigung noch einmal. Ein Startkontakt mit DNS-Namen und ohne
+  Peer-ID gilt, wer immer dort antwortet. Wer den `appKey` hat und viele Server betreibt, sieht, wer wann nach welchem Ziel fragt.
+  Rust spricht mit pkarr-Relays nur `http://`, bis es TLS gibt (A.3).
+
+**Alte und neue Knoten verstehen sich in der eigenen DHT nicht mehr** (DS7): Jeder hält die Signatur des anderen für falsch. Alles andere
+geht weiter: Verbindungen, Aufrufe, mDNS, pkarr, `$lookup` und Mainline. Die eigene DHT ist standardmäßig aus.
+
+### RA App und Befehl: Durchsicht vor der nächsten Alpha (umgesetzt 2026-12-26, SPEC 0.173)
+
+Durchgesehen wurden der Befehl `alligator`, die Desktop-App, ihre Updates und die Links für Einladungen. Kein Knoten im Netz konnte damit
+etwas übernehmen. Es ging um Texte fremder Knoten, um Programme, die der Befehl startet, um andere Benutzer desselben Computers und darum,
+was der Web-Teil der App darf, falls eines seiner Pakete einmal schlecht ist.
+
+| Nr. | Befund | Lösung |
+|---|---|---|
+| RA1 | **`ALLIGATOR_PASSPHRASE` ging an jedes Programm, das der Befehl startet**, auch an `npm` und die Skripte fremder Pakete. | Der Befehl nimmt sie als Erstes aus seiner Umgebung, die App auch (11.3). |
+| RA2 | **Steuerzeichen aus Texten fremder Knoten kamen ungefiltert ins Terminal.** Eine Beschreibung konnte Zeilen löschen oder eine Ausgabe vortäuschen. | Der Befehl zeigt sie als `\u001b`, und ein fremder Text bleibt in seiner Zeile (11). |
+| RA3 | **Der Rust-Teil der App gab dem Web-Teil jede Datei und den Start jedes Programms.** | Schlüsseldateien nie; schreiben nur, wo der Benutzer gewählt hat; sonst und vor Programmen fragt der Rust-Teil selbst (11.5). |
+| RA4 | **Ein Link ging an einen alten Port**, mit Geheimnis und Einladung. Nach dem Ende der App konnte ein anderer Benutzer des Computers dort lauschen. | Beide Seiten weisen sich aus, das Geheimnis geht nie hinüber. Beim Beenden löscht die App die Datei. |
+| RA5 | Der HTTP-Abruf in Rust stürzte bei einer abgeschnittenen Antwort ab; der neue Test fand dazu einen Überlauf bei einer riesigen Länge. | Beides ist ein Fehler statt eines Absturzes. |
+| RA6 | `update.json` ersetzte den eingebauten Vertrauensanker ohne Rückfrage. | Die App fragt mit einem Dialog des Systems. |
+| RA7 | Zwischen dem Prüfen und dem Starten eines Updates konnte jemand die Datei tauschen. | Neuer Ordner mit zufälligem Namen, zweite Prüfung an der geöffneten Datei (11.5). |
+| RA8 | Ticket, Tokens und `appKey` lagen im Speicher des Web-Teils, schon beim Tippen. | Der Rust-Teil hält sie, nur für diesen Benutzer. Was von früher da ist, zieht beim ersten Start um. |
+| RA9 | Eine kopierte Passphrase oder ein kopiertes Token blieb in der Zwischenablage und im Verlauf von Windows. | Unter Windows nicht im Verlauf und nach 60 s gelöscht, wenn nichts anderes kopiert wurde. |
+| RA10 | Ein entsperrter Root blieb länger als 15 Minuten im Speicher, wenn niemand nach ihm fragte. | Die App prüft es alle 30 s. |
+| RA11 | Neue Knoten der App hatten den `appKey` offen in `node.json`; einige Dateien mit Tokens hatten die Standardrechte und eine Zwischendatei mit festem Namen. | `app.key` wie beim Befehl; Rechte nur für den Benutzer, zufälliger Name. |
+| RA12 | Die Sicherung enthält Seeds und `appKey` unverschlüsselt, und die App sagte es nicht. | Sie sagt es. |
+| RA13 | **Eine Datei an der Stelle des lokalen Sockets wurde gelöscht**, auch wenn sie kein Socket war. Zwischen Binden und Setzen der Rechte war er für andere offen. | Nur ein Socket wird entfernt; die Rechte gelten von Anfang an (11.1). |
+| RA14 | Unter Windows konnte ein Link mit Anführungszeichen weitere Argumente anhängen; jeder Start trug sich neu ein, auch ein selbst gebauter; zwei Apps liefen zugleich. | Solche Links nimmt die App nicht; Eintrag nur, wenn es keinem anderen gehört; der zweite Start gibt an den ersten ab. |
+| RA15 | Einen Port von `node forward --listen` kann jeder Benutzer des Computers nutzen. | Die Hilfe sagt es; die Anleitung folgt. |
+| RA16 | Ein eingefügter Text, der ein Pfad ist, wurde als Datei gelesen, auch von einem anderen Computer. | Nicht bei Schlüsseldateien und nicht von anderen Computern. |
+| RA17 | `instance` und die Verbindungen lagen im Ordner, der unter Windows mit dem Benutzer wandert. | `instance` liegt im lokalen Ordner. |
+| RA18 | Ein `--app-key` steht in der Befehlszeile, die andere Programme sehen. | Der Befehl weist in einem Terminal darauf hin und nennt `--app-key-file`. |
+
+Bewusst offen:
+
+- **RA6**: Ein Ablaufdatum im Manifest, damit niemand ein altes Update als neuestes ausgeben kann, kommt mit dem Release-Root (PUB15).
+- **RA10**: Den Speicher eines gesperrten Roots überschreiben die Bibliotheken nicht überall.
+- **RA11**: Unter Windows gelten die Rechte des Ordners; eigene Zugriffslisten für Dateien setzt Alligator nicht. Im Ordner des Benutzers genügt das.
+- **RA13**: Node.js kann unter Windows Clients über das Netz nicht abweisen. Das geht nur mit dem Konto dieses Benutzers oder eines Administrators (11.1).
+- **RA17**: Der Seed der App bleibt, wo er ist: Ein Umzug hieße für manche eine neue Peer-ID.
+
+Alte und neue Knoten verstehen sich; am Protokoll hat sich nichts geändert.

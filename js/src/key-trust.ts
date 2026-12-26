@@ -5,16 +5,16 @@
  */
 import { existsSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { type Authorizer, bundleAllows, type CallFacts, holdsValidToken, rootScopeOf, tokenRef } from "./authorizer.ts";
+import { type Authorizer, bundleAllows, type CallFacts, holdsValidToken, rootScopeOf, type TokenBundle, tokenRef } from "./authorizer.ts";
 import { equalBytes, toHex } from "./bytes.ts";
 import { CODE } from "./callstate.ts";
 import type { PeerId } from "./identity.ts";
-import { fromGroup, type InviteDevice, loadInviteDevices, readInviteDevices } from "./invite-devices.ts";
-import { loadInviteRecords } from "./invite-records.ts";
+import { fromGroup, inviterOf, type InviteDevice, knownGroup, loadInviteDevices, readInviteDevices } from "./invite-devices.ts";
+import { isInvitation, loadInviteRecords } from "./invite-records.ts";
 import { KEY_TODO_FILE, saveKeyTodo } from "./key-todo.ts";
 import { type HeldFrom, heldDir, loadHeldFrom, loadHeldRoot, type NodeSetup, saveHeldFrom } from "./node.ts";
 import { isExcluded, isMarkedOut, type KnownRenewal, MAX_RENEWAL_PATH, type Renewal, type RenewalEntry, renewalMark, type RenewalSigner, type RenewalTrust, sayAll } from "./renewals.ts";
-import { createRoot } from "./roots.ts";
+import { createRoot, inspectToken, tokenExpiry } from "./roots.ts";
 import { callError } from "./rpc.ts";
 
 /** The right to renew the key of the network, given by a root without a scope. There is no method of this name. */
@@ -40,61 +40,133 @@ function strictRoots(az: Authorizer, ownRoot: Uint8Array): Uint8Array[] {
 
 const devicesOf = (n: NodeSetup): InviteDevice[] => loadInviteDevices(dirname(n.path)).devices;
 
+type Followed = { bundle: TokenBundle; ref: Uint8Array; from: HeldFrom; rootId: Uint8Array | undefined };
+
 /** The inviting nodes through which this one came into the network (`key` in `.from`), with their invitation root. */
-function followed(n: NodeSetup): Array<{ from: HeldFrom; rootId: Uint8Array | undefined }> {
+function followed(n: NodeSetup): Followed[] {
 	const dir = heldDir(n.path);
-	return n.held.flatMap((b) => {
-		const ref = tokenRef(b.token);
+	return n.held.flatMap((bundle) => {
+		const ref = tokenRef(bundle.token);
 		const from = loadHeldFrom(dir, ref);
-		return from?.key ? [{ from, rootId: loadHeldRoot(dir, ref) }] : [];
+		return from?.key ? [{ bundle, ref, from, rootId: loadHeldRoot(dir, ref) }] : [];
 	});
+}
+
+/**
+ * The tokens (their ref as hex) through which this node follows somebody who is gone: the token has run
+ * out, or the inviting node is excluded and is not only a lost device. Then nothing keeps this node from
+ * following another one (2.6, PLANUNG NS5).
+ */
+export async function goneInviters(n: NodeSetup): Promise<Set<string>> {
+	const gone = new Set<string>();
+	for (const f of followed(n)) {
+		const until = f.rootId && (await inspectToken(f.bundle.token, f.rootId).then(tokenExpiry, () => undefined));
+		if (!until || until.getTime() <= n.keys.now() || knownGroup(n, f.from, f.rootId).length === 0) gone.add(toHex(f.ref));
+	}
+	return gone;
+}
+
+/** Those it still follows. */
+const stillFollowed = (n: NodeSetup, gone: ReadonlySet<string>): Followed[] => followed(n).filter((f) => !gone.has(toHex(f.ref)));
+
+/** A guest whose inviting node is gone: nobody renews its key any more, until it follows another one. */
+export const isOrphan = (n: NodeSetup, gone: ReadonlySet<string>): boolean => n.keyTodo.guest && stillFollowed(n, gone).length === 0;
+
+/** From now on this node follows `peer` and its devices only: the others lose `key` and `guest`. */
+export function followOnly(n: NodeSetup, peer: PeerId): void {
+	for (const { ref, from } of followed(n)) {
+		if (among(fromGroup(from), peer)) continue;
+		const { key: _key, guest: _guest, ...rest } = from;
+		saveHeldFrom(heldDir(n.path), ref, rest);
+	}
 }
 
 /**
  * Does the inviting node `peer` count for the key from now on? Only the one through which this node
  * comes into the network: not if it already follows another one, and not if others came in through
- * it. Otherwise two nodes that invite each other could exclude each other's devices.
+ * it. Otherwise two nodes that invite each other could exclude each other's devices. That others came
+ * in through it is written down (`founder`): the records that show it can go. `gone`: {@link goneInviters}.
  */
-export function followsInviter(n: NodeSetup, peer: PeerId): boolean {
+export function followsInviter(n: NodeSetup, peer: PeerId, gone: ReadonlySet<string> = new Set()): boolean {
 	if (!readInviteDevices(dirname(n.path))) throw callError(CODE.internal, "invites/devices cannot be read");
-	const now = followed(n);
+	const now = stillFollowed(n, gone);
 	if (now.length > 0) return now.some((f) => among(fromGroup(f.from), peer));
-	return n.keyTodo.guest || (devicesOf(n).length === 0 && !loadInviteRecords(dirname(n.path)).some((r) => r.redeemed.length > 0));
+	return n.keyTodo.guest || (!n.keyTodo.founder && devicesOf(n).length === 0 && !loadInviteRecords(dirname(n.path)).some((r) => r.redeemed.length > 0));
 }
 
 /** Does this node follow another inviting node already? Two invitations may be accepted at the same time. */
-export function followsAnother(n: NodeSetup, peer: PeerId): boolean {
-	const now = followed(n);
+export function followsAnother(n: NodeSetup, peer: PeerId, gone: ReadonlySet<string> = new Set()): boolean {
+	const now = stillFollowed(n, gone);
 	return now.length > 0 && !now.some((f) => among(fromGroup(f.from), peer));
 }
 
 /**
- * Before 0.156 a node did not note through whom it came into the network. Made up for once, as long as
- * `renewals.todo` is missing: it was the first one whose invitation it redeemed, unless that is an own
- * device or came in through this node.
+ * Settles what this node is for the key of the network and writes it down (2.6): at the start, and
+ * before it accepts an invitation. A guest stays a guest, and a node that is none never becomes one.
+ *
+ * - What the own tokens say counts first (`guest` in `.from`, or `key` from a node that is no own
+ *   device): also if `renewals.todo` is gone.
+ * - A folder from before 0.156 says nothing: no `renewals.todo`, and no `.from` with `key` or
+ *   `settled`. There the node came in through the first one whose invitation it accepted, if nobody
+ *   had redeemed an invitation of this node before. An own device is never that one, nor is who came
+ *   in through this node.
+ * - Otherwise a node with own devices, with accepted invitations or with redeemed ones of its own
+ *   is a `founder`.
+ *
+ * After that every `.from` of an invitation says `settled`, so this is never read from the files a
+ * second time. A token that is only bound to a node (`.from` without `.root`, as `alligator allow`
+ * writes it) is no invitation and says nothing.
  */
-export function noteInviter(n: NodeSetup): void {
+export function noteRole(n: NodeSetup): void {
 	const dir = dirname(n.path);
+	const list = readInviteDevices(dir);
 	// without the list an own device could pass for the inviting node
-	if (existsSync(join(dir, KEY_TODO_FILE)) || !readInviteDevices(dir)) return;
-	const redeemed = loadInviteRecords(dir).flatMap((r) => r.redeemed.map((x) => x.peer));
-	const own = [...devicesOf(n).map((d) => d.peer), ...redeemed];
+	if (!list) return;
+	const t = n.keyTodo;
+	const missing = !existsSync(join(dir, KEY_TODO_FILE));
+	const before = [t.guest, t.founder];
+	const devices = list.devices.map((d) => d.peer);
 	const files = n.held.flatMap((b) => {
 		const ref = tokenRef(b.token);
-		const from = loadHeldFrom(heldDir(n.path), ref);
-		return from ? [{ ref, from }] : [];
+		const from = loadHeldRoot(heldDir(n.path), ref) && loadHeldFrom(heldDir(n.path), ref);
+		return from && !from.back ? [{ ref, from }] : [];
 	});
-	const first = files.filter((f) => !among(own, f.from.peer)).sort((a, b) => a.from.at - b.from.at)[0];
-	if (!first) return;
-	saveHeldFrom(heldDir(n.path), first.ref, { ...first.from, key: true });
-	n.keyTodo.guest = true;
-	saveKeyTodo(dir, n.keyTodo);
+	if (!t.guest && !t.founder) {
+		// who redeemed an invitation of this node; its counter-tokens and what it renewed for a device are none
+		const through = loadInviteRecords(dir).filter(isInvitation).flatMap((r) => r.redeemed);
+		if (files.some((f) => f.from.guest || (f.from.key && !among(devices, f.from.peer)))) t.guest = true;
+		else if (missing && !files.some((f) => f.from.key || f.from.settled)) {
+			const own = [...devices, ...through.map((x) => x.peer)];
+			const first = files.filter((f) => !among(own, f.from.peer)).sort((a, b) => a.from.at - b.from.at)[0];
+			if (first && through.every((x) => first.from.at < x.time)) {
+				first.from = { ...first.from, key: true };
+				t.guest = true;
+			}
+		}
+		if (!t.guest && (devices.length > 0 || files.length > 0 || through.length > 0)) t.founder = true;
+	}
+	for (const f of files) {
+		const guest = f.from.guest || (t.guest && f.from.key === true);
+		if (f.from.settled && guest === (f.from.guest ?? false)) continue;
+		saveHeldFrom(heldDir(n.path), f.ref, { ...f.from, ...(guest ? { guest } : {}), settled: true });
+	}
+	if (t.guest !== before[0] || t.founder !== before[1]) saveKeyTodo(dir, t);
 }
 
-/** Peer IDs and roots of lost devices, the own ones and those of inviting nodes. */
+/**
+ * Peer IDs and roots of lost devices, the own ones and those of inviting nodes. Whom an inviting node
+ * names as its device nobody has checked, so its word counts here only for the node that invited, or if
+ * this node follows it with the key anyway; about the own devices nobody else decides (PLANUNG IW2).
+ */
 function lostIds(n: NodeSetup): Uint8Array[] {
 	const dir = heldDir(n.path);
-	return [...devicesOf(n).filter((d) => d.lost).flatMap((d) => [d.peer, d.rootId]), ...n.held.flatMap((b) => loadHeldFrom(dir, tokenRef(b.token))?.lost ?? [])];
+	const devices = devicesOf(n);
+	const own = devices.filter((d) => !d.lost).map((d) => d.peer);
+	const reported = n.held.flatMap((b) => {
+		const f = loadHeldFrom(dir, tokenRef(b.token));
+		return (f?.lost ?? []).filter((p) => (f!.key || equalBytes(p, inviterOf(f!))) && !among(own, p));
+	});
+	return [...devices.filter((d) => d.lost).flatMap((d) => [d.peer, d.rootId]), ...reported];
 }
 
 /**
@@ -141,7 +213,7 @@ export function trustsRenewal(t: KeyTrust, from: PeerId | undefined, r: Renewal,
 	const own = ownIds(t);
 	if (among(own, signer)) return { firm };
 	if (own.some((id) => r.marks.some((m) => m.out && equalBytes(m.who, renewalMark(id))))) return false;
-	const groups = followed(n).map((f) => ({ group: fromGroup(f.from), rootId: f.rootId }));
+	const groups = followed(n).map((f) => ({ group: knownGroup(n, f.from, f.rootId), rootId: f.rootId })).filter((g) => g.group.length > 0);
 	if (groups.some((g) => among(g.group, signer) || (g.rootId !== undefined && equalBytes(g.rootId, signer)))) return { firm };
 	if (!from || !(among(own, from) || groups.some((g) => among(g.group, from)))) return false;
 	const by = [renewalMark(from), ...path];

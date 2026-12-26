@@ -402,6 +402,7 @@ func TestRedeemOverARelay(t *testing.T) {
 	}
 }
 
+// Wrong codes lock out no valid one, and a relay has its own share (RF5, IW7).
 func TestInviteBrakeOverARelay(t *testing.T) {
 	dir := guestDir(t, 1, map[string]any{"invite": map[string]any{"groups": []string{"visitors"}}}, "")
 	loaded, err := LoadNodeConfig(filepath.Join(dir, "node.json"))
@@ -440,7 +441,7 @@ func TestInviteBrakeOverARelay(t *testing.T) {
 	check("a used code of another peer counts as wrong", braked, "relay:r1", used, 4)
 	check("the same peer gets its token again", "ok", "relay:r1", used, 3)
 	check("a valid one goes through", "ok", "relay:r1", code(1), 4)
-	check("not from a single address", braked, "192.0.2.1", code(1), 4)
+	check("nor for an address: others are behind it, too (IW7)", "ok", "192.0.2.1", code(1), 4)
 	// attempts per minute: one relay uses up neither the share of another nor that of the node
 	many := code(3)
 	for range InvitePerMinute {

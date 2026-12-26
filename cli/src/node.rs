@@ -15,10 +15,12 @@ use alligator::app_key::names_of;
 use alligator::cbor::Value;
 use alligator::identity::{create_identity, peer_id_text};
 use alligator::multiaddr::multiaddr_text;
+use alligator::node::write_private;
 use alligator::rpc::{
     CallError, RpcConn, close_rpc_gracefully, describe_in, invoke_name, remote_manifest,
     stream_recv, stream_result,
 };
+use alligator::text::trim_text;
 use serde_json::Value as J;
 
 use crate::app_key::weak_app_key_text;
@@ -32,6 +34,7 @@ use crate::node_target::{
     target_json,
 };
 use crate::p;
+use crate::shown::on_one_line;
 use crate::ticket::profile_of;
 use crate::time::{iso_ms, parse_date_ms};
 use crate::{Io, to_hex};
@@ -65,7 +68,10 @@ const GOING_AWAY: &str = "code421";
 /// A failed call as `method: code message`; codes that say little by themselves get a plain
 /// explanation (PLANUNG BA3).
 pub(crate) fn call_failed(m: &str, e: CallError) -> Fail {
-    let tail = e.message.map(|x| format!(" {x}")).unwrap_or_default();
+    let tail = e
+        .message
+        .map(|x| format!(" {}", on_one_line(&x)))
+        .unwrap_or_default();
     let key = match e.code {
         // the distributed call names its reason itself ("no provider for … fits")
         503 if !tail.is_empty() => return text(format!("{m}: 503{tail}")),
@@ -156,7 +162,7 @@ fn print_status(io: &mut Io, v: &Value, weak: Option<String>) {
 /// A value on one line: text as it is, everything else as JSON.
 fn one_line(k: &str, x: &Value) -> String {
     match plain(x, Some(k)) {
-        J::String(s) => s,
+        J::String(s) => on_one_line(&s),
         _ => json_line(x, Some(k)),
     }
 }
@@ -246,7 +252,8 @@ fn connect(a: &Args, io: &mut Io) -> R<()> {
             };
             learn(&mut t, &c, io).await;
             let path = io.path(&one(a, "target")?.unwrap_or(DEFAULT_TARGET.into()));
-            std::fs::write(&path, target_json(&t)).map_err(text)?;
+            // the network key is in it, also the next one
+            write_private(&path, target_json(&t).as_bytes()).map_err(text)?;
             let kind = msg(
                 io.lang,
                 if matches!(t, Target::Local { .. }) {
@@ -385,7 +392,7 @@ fn log(a: &Args, io: &mut Io) -> R<()> {
             _ => 0,
         };
         let s = |i: usize| match x.get(i) {
-            Some(Value::Text(s)) => s.clone(),
+            Some(Value::Text(s)) => on_one_line(s),
             _ => String::new(),
         };
         let peer = match x.get(2) {
@@ -408,12 +415,9 @@ fn log(a: &Args, io: &mut Io) -> R<()> {
 pub(crate) fn read_arg(s: &str, io: &Io) -> String {
     let p = io.path(s);
     if p.is_file() {
-        std::fs::read_to_string(p)
-            .unwrap_or_default()
-            .trim()
-            .to_string()
+        trim_text(&std::fs::read_to_string(p).unwrap_or_default()).to_string()
     } else {
-        s.trim().to_string()
+        trim_text(s).to_string()
     }
 }
 
@@ -627,17 +631,18 @@ fn methods(a: &Args, io: &mut Io) -> R<()> {
             .map(|m| m.name.chars().count())
             .max()
             .unwrap_or(0);
+        // names and texts come from the node: one line each (PLANUNG RA2)
         for m in &list {
             let d = get(&described, &m.name);
             // built-in ones have texts of the command, others come from the node (MB1)
             let desc = match d.and_then(|d| get(d, "desc")) {
-                Some(Value::Text(t)) => method_text(io.lang, &m.name).unwrap_or(t),
-                _ => "",
+                Some(Value::Text(t)) => on_one_line(method_text(io.lang, &m.name).unwrap_or(t)),
+                _ => String::new(),
             };
             let kind = KIND_NAMES
                 .get(m.kind as usize)
                 .map_or(m.kind.to_string(), |k| k.to_string());
-            io.out(format!("{:<w$}  {kind:<6}  {desc}", m.name).trim_end());
+            io.out(format!("{:<w$}  {kind:<6}  {desc}", on_one_line(&m.name)).trim_end());
             // --schema: the schemas from $describe (SPEC 7.2), one line each
             if schema {
                 for k in SCHEMA_KEYS {

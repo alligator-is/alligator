@@ -19,7 +19,8 @@ fn guard_vectors() {
     let v: J = serde_json::from_str(include_str!("../../spec/vectors/dht-guard.json")).unwrap();
     let d = DhtGuardLimits::default();
     let limits = json!({ "timeWindowS": DHT_TIME_WINDOW_S, "requestsPerIp": d.requests_per_ip,
-        "storesPerIp": d.stores_per_ip, "nonces": d.nonces, "pings": d.pings });
+        "storesPerIp": d.stores_per_ip, "nonces": d.nonces,
+        "noncesPerNet": d.nonces_per_net, "pings": d.pings });
     assert_eq!(v["limits"], limits);
     for c in v["cases"].as_array().unwrap() {
         let of = |k: &str| c["case"][k].as_u64().unwrap() as usize;
@@ -27,6 +28,7 @@ fn guard_vectors() {
             requests_per_ip: of("requestsPerIp"),
             stores_per_ip: of("storesPerIp"),
             nonces: of("nonces"),
+            nonces_per_net: of("noncesPerNet"),
             pings: of("pings"),
         });
         for (i, s) in c["steps"].as_array().unwrap().iter().enumerate() {
@@ -40,7 +42,9 @@ fn guard_vectors() {
                     let mut nonce = [0u8; 12];
                     let text = s["nonce"].as_str().unwrap().as_bytes();
                     nonce[..text.len()].copy_from_slice(text);
-                    let r = dht_admit(&mut g, &source(), &nonce, n("t"), n("now"), n("clock"));
+                    let (source, now) = (source(), n("now"));
+                    let net = &source[..source.len().min(6)];
+                    let r = dht_admit(&mut g, &source, net, &nonce, n("t"), now, n("clock"));
                     assert_eq!(g.remembered as u64, n("remembered"), "{at}");
                     json!(r.to_string())
                 }
@@ -268,7 +272,7 @@ async fn no_answer_to_foreign_old_repeated_and_broken_packets() {
     let first = ping(now);
     w.send(&first, s.port).await;
     until("an answer", || w.got().len() == 1).await;
-    let answer = create_dht_answer(&id_of(3), random(), DhtReply::Stored("ok")).unwrap();
+    let answer = create_dht_answer(&id_of(3), b"", random(), DhtReply::Stored("ok")).unwrap();
     let mut changed = ping(now);
     changed[100] ^= 1;
     for p in [
@@ -427,8 +431,9 @@ async fn only_the_node_that_was_asked_can_answer() {
         observed: (LOOP, 1),
         tcp_port: None,
     };
-    // asks, answers with what `make` says for the txid from `from`, returns how the request ended
-    let run = async |peer: Option<u8>, from: &Wire, make: &dyn Fn([u8; 8]) -> Option<DhtAnswer>| {
+    // asks, answers with what `make` says for the request from `from`, returns how the request ended
+    type Make<'a> = &'a dyn Fn(&DhtRequest) -> Option<DhtAnswer>;
+    let run = async |peer: Option<u8>, from: &Wire, make: Make<'_>| {
         let n = w.got().len();
         let to = DhtAddress {
             ip: LOOP,
@@ -441,7 +446,7 @@ async fn only_the_node_that_was_asked_can_answer() {
             let DhtMessage::Request(r) = decode_dht_message(&message).unwrap() else {
                 panic!("no request");
             };
-            if let Some(a) = make(r.txid) {
+            if let Some(a) = make(&r) {
                 let p = seal(&encode_dht_answer(&a).unwrap(), "dht-test");
                 from.send(&p, s.port).await;
             }
@@ -449,9 +454,14 @@ async fn only_the_node_that_was_asked_can_answer() {
         let (r, ()) = tokio::join!(dht_ask(&s, &to, DhtQuery::Ping), reply);
         r.map(|a| a.peer_id)
     };
-    let by = |n: u8, reply: DhtReply| move |t| create_dht_answer(&id_of(n), t, reply.clone()).ok();
-    let forged = |t| {
-        by(6, pong())(t).map(|a| DhtAnswer {
+    let by = |n: u8, reply: DhtReply| {
+        move |r: &DhtRequest| {
+            let request = encode_dht_request(r).ok()?;
+            create_dht_answer(&id_of(n), &request, r.txid, reply.clone()).ok()
+        }
+    };
+    let forged = |r: &DhtRequest| {
+        by(6, pong())(r).map(|a| DhtAnswer {
             peer_id: id_of(5).peer_id,
             ..a
         })
@@ -461,6 +471,14 @@ async fn only_the_node_that_was_asked_can_answer() {
     assert_eq!(run(Some(5), &w, &forged).await, wrong, "wrong signature");
     let stored = by(5, DhtReply::Stored("ok"));
     assert_eq!(run(Some(5), &w, &stored).await, wrong, "other question");
+    let another = |r: &DhtRequest| {
+        by(5, pong())(&DhtRequest {
+            query: DhtQuery::FindNode(random()),
+            ..r.clone()
+        })
+    };
+    let r = run(Some(5), &w, &another).await;
+    assert_eq!(r, wrong, "signed for another request with the same txid");
     let timeout = Err(DhtAskError::Timeout);
     let right = by(5, pong());
     assert_eq!(run(Some(5), &other, &right).await, timeout, "other address");

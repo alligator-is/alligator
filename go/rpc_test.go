@@ -91,6 +91,13 @@ func dialNode(t *testing.T, n *testNode, svc *Service, rpc RPCConfig) *RPCConn {
 	return c
 }
 
+// accepted returns the other end of c, a connection of dialNode over which nothing has gone out: an empty
+// message, as a pool sends it, makes it count there (SPEC 4).
+func accepted(n *testNode, c *RPCConn) *RPCConn {
+	send(c, c.lane, Frame{Type: FramePad})
+	return <-n.conns
+}
+
 func code(err error) uint64 {
 	var ce *CallError
 	if errors.As(err, &ce) {
@@ -170,16 +177,15 @@ func TestRPCResponderWaitsForInitiator(t *testing.T) {
 	svc := testService(t, nil, nil)
 	n := startNode(t, svc, RPCConfig{}, Limits{})
 	c := dialNode(t, n, svc, RPCConfig{})
-	s := <-n.conns
-	ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
-	defer cancel()
-	if _, err := Invoke(ctx, s, 8, []any{"too early"}); !errors.Is(err, context.DeadlineExceeded) {
-		t.Fatalf("responder was allowed to send before the first message: %v", err)
+	select {
+	case <-n.conns:
+		t.Fatal("somebody hears of a connection before its first message")
+	case <-time.After(100 * time.Millisecond):
 	}
 	if _, err := Invoke(context.Background(), c, 8, []any{"x"}); err != nil {
 		t.Fatal(err)
 	}
-	r, err := Invoke(context.Background(), s, 8, []any{"now"})
+	r, err := Invoke(context.Background(), <-n.conns, 8, []any{"now"})
 	if err != nil || r != "now" {
 		t.Fatalf("Responder → Initiator: %v %v", r, err)
 	}
@@ -428,6 +434,9 @@ func TestGateLimits(t *testing.T) {
 		t.Fatal("limit per peer ID")
 	}
 	ReleaseConn(g, a3)
+	if AdmitPeer(g, a3, p) {
+		t.Fatal("one that is gone counts")
+	}
 	if !AdmitPeer(g, a4, p) {
 		t.Fatal("peer after release")
 	}
@@ -456,10 +465,24 @@ func TestGateLimits(t *testing.T) {
 	if _, ok := AdmitConn(g, ip2); ok {
 		t.Fatal("limit of running handshakes")
 	}
+	wantEqual(t, "why", RejectReason(g, ip2), "handshakes")
 	HandshakeDone(g, a)
 	if _, ok := AdmitConn(g, ip2); !ok {
 		t.Fatal("after handshake end")
 	}
+	// what the audit log says, also while the table of handshakes is full
+	g = NewGate(Limits{Total: 100, PerPeer: 4, PerIP: 2, Handshakes: 2, HandshakeRate: 100})
+	for range 2 {
+		AdmitConn(g, ip1)
+	}
+	_, ok = AdmitConn(g, ip1)
+	wantEqual(t, "per IP", []any{ok, RejectReason(g, ip1)}, []any{false, "ip"})
+	g = NewGate(Limits{Total: 100, PerPeer: 4, PerIP: 100, Handshakes: 2, HandshakeRate: 2})
+	for range 2 {
+		AdmitConn(g, ip1)
+	}
+	_, ok = AdmitConn(g, ip1)
+	wantEqual(t, "rate", []any{ok, RejectReason(g, ip1)}, []any{false, "rate"})
 }
 
 func TestListenerPerPeerLimit(t *testing.T) {
@@ -467,7 +490,7 @@ func TestListenerPerPeerLimit(t *testing.T) {
 	l := DefaultLimits()
 	l.PerPeer = 1
 	n := startNode(t, svc, RPCConfig{}, l)
-	dialNode(t, n, svc, RPCConfig{})
+	accepted(n, dialNode(t, n, svc, RPCConfig{}))
 	hc, _ := cfgs(t)
 	if _, err := dialTest(context.Background(), n, hc, Hello{ManifestHash: svc.ManifestHash}); !errors.Is(err, ErrHandshake) {
 		t.Fatalf("second connection of the same peer: %v", err)

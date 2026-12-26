@@ -572,6 +572,7 @@ async fn mdns_names_the_first_tcp_port() {
         to: Some(([127, 0, 0, 1], b.n.mdns_port.unwrap()).into()),
         timeout: Duration::from_secs(3),
         now_ms: None,
+        found: None,
     })
     .await
     .unwrap();

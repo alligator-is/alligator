@@ -347,6 +347,7 @@ async fn around_a_switch_a_node_is_found_in_the_lan_under_both_keys() {
             to: Some(r.addr),
             timeout: Duration::from_millis(300),
             now_ms: None,
+            found: None,
         });
         !found.await.unwrap().is_empty()
     };

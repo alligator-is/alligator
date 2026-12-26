@@ -145,6 +145,14 @@ async fn dial(e: &QuicEndpoint, n: &Node) -> QuicConn {
     (dial_quic(e, n.addr, &hs(&CLIENT, Some(&id)), &hello).await).unwrap()
 }
 
+/// Like `dial`, for calls written by hand: the node takes them after a first message (SPEC 5.6).
+async fn raw(e: &QuicEndpoint, n: &Node) -> QuicConn {
+    let mut c = dial(e, n).await;
+    let pad = encode_frames(&[Frame::Pad(vec![])]).unwrap();
+    send(&mut c.control, &pad).await.unwrap();
+    c
+}
+
 /// A caller with the call layer, and a server that only does what the test writes.
 async fn raw_server() -> (RpcConn, QuicConn, [QuicEndpoint; 2]) {
     let (from, to) = (open(false), open(true));
@@ -216,7 +224,7 @@ fn code<T: std::fmt::Debug>(r: Result<T, CallError>) -> u64 {
 async fn a_stream_for_each_call() {
     let (svc, p) = service();
     let (e, n) = (open(false), start(svc, 64));
-    let c = dial(&e, &n).await;
+    let c = raw(&e, &n).await;
     // a stream that was opened and never used does no harm
     let mut unused = open_quic_stream(&c.streams).await.unwrap();
     finish_quic(&mut unused.send).unwrap();
@@ -250,15 +258,15 @@ async fn frames_in_the_wrong_place() {
         ("second CALL", vec![waits.clone(), echo(3)]),
         ("frame of another call", vec![waits.clone(), canceled(3)]),
     ] {
-        let c = dial(&e, &n).await;
+        let c = raw(&e, &n).await;
         let _s = raw_call(&c, &frames).await;
         closed(what, &c).await;
     }
-    let mut c = dial(&e, &n).await;
+    let mut c = raw(&e, &n).await;
     let b = encode_frames(&[echo(1)]).unwrap();
     send(&mut c.control, &b).await.unwrap();
     closed("CALL on the first stream", &c).await;
-    let c = dial(&e, &n).await;
+    let c = raw(&e, &n).await;
     let _a = raw_call(&c, std::slice::from_ref(&waits)).await;
     sleep(Duration::from_millis(50)).await;
     let _b = raw_call(&c, std::slice::from_ref(&waits)).await;
@@ -304,7 +312,7 @@ async fn cut_off_with_a_reset() {
 async fn cut_off_at_the_callee() {
     let (svc, p) = service();
     let (e, n) = (open(false), start(svc, 64));
-    let c = dial(&e, &n).await;
+    let c = raw(&e, &n).await;
     let mut s = raw_call(&c, &[call_frame(1, WAIT, vec![])]).await;
     until("not started", || p.started.load(SeqCst) == 1).await;
     finish_quic(&mut s.send).unwrap();
@@ -322,7 +330,7 @@ async fn goaway_waits_for_calls() {
         args: vec![Value::Int(GOAWAY_END.into()), Value::Int(1)],
     }])
     .unwrap();
-    let mut c = dial(&e, &n).await;
+    let mut c = raw(&e, &n).await;
     send(&mut c.control, &bye).await.unwrap();
     sleep(Duration::from_millis(200)).await;
     let mut s = raw_call(&c, &[call_frame(1, ECHO, vec![text("late")])]).await;
@@ -333,7 +341,7 @@ async fn goaway_waits_for_calls() {
     assert!(start.elapsed() < DEFAULT_DRAIN_GRACE);
     n.conns.recv().await.unwrap();
 
-    let mut c = dial(&e, &n).await;
+    let mut c = raw(&e, &n).await;
     send(&mut c.control, &bye).await.unwrap(); // the CALL is held back forever
     let s = n.conns.recv().await.unwrap();
     // 2 s of silence, then 2 s for the graceful close, which nobody answers
@@ -446,7 +454,7 @@ async fn limit_with_many_streams() {
 async fn same_id_at_the_same_moment() {
     for _ in 0..30 {
         let (e, n) = (open(false), start(service().0, 64)); // each its own node: 10 handshakes per second
-        let c = dial(&e, &n).await;
+        let c = raw(&e, &n).await;
         let waits = [call_frame(1, WAIT, vec![])];
         let b = encode_frames(&waits).unwrap();
         let one = || async {

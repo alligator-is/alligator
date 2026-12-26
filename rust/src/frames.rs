@@ -42,6 +42,18 @@ fn u(n: u64) -> Value {
     Value::Int(n as i128)
 }
 
+/// Longest text of an ERROR in bytes; sender and receiver cut off the rest (SPEC 6.4).
+const MESSAGE_MAX: usize = 1024;
+
+/// At most `MESSAGE_MAX` bytes of `s`, ending at a character boundary.
+fn truncate(s: &str) -> String {
+    let mut end = s.len().min(MESSAGE_MAX);
+    while !s.is_char_boundary(end) {
+        end -= 1;
+    }
+    s[..end].to_string()
+}
+
 /// CBOR structure of a frame.
 pub fn frame_value(f: &Frame) -> Value {
     Value::Array(match f {
@@ -64,7 +76,7 @@ pub fn frame_value(f: &Frame) -> Value {
             id,
             code,
             message: Some(m),
-        } => vec![u(4), u(*id), u(*code), Value::Text(m.clone())],
+        } => vec![u(4), u(*id), u(*code), Value::Text(truncate(m))],
         Frame::Credit { id, n } => vec![u(5), u(*id), u(*n)],
         Frame::Pad(b) => vec![u(6), Value::Bytes(b.clone())],
     })
@@ -132,7 +144,7 @@ fn parse_frame(v: Value) -> Result<Frame, CborError> {
             Value::Text(m) => Ok(Frame::Error {
                 id: uint(&a[1])?,
                 code: uint(&a[2])?,
-                message: Some(m.clone()),
+                message: Some(truncate(m)), // the sender should have (6.4)
             }),
             _ => bad,
         },

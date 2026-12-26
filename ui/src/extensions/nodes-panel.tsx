@@ -7,7 +7,7 @@ import { createStore, subscribeAll } from "../core/store.ts"
 import { nodeRows, samePath, toConnect, toDisconnect, type NodeRow } from "../services/node-rows.ts"
 import { lanOf, withLan } from "../services/lan.ts"
 import { parseInvitation } from "../services/invite.ts"
-import { forget, missing, remember, REMEMBERED_KEY, type Remembered } from "../services/remembered.ts"
+import { draftOf, missing, moveKept } from "../services/remembered.ts"
 import { NewNode, StartForm } from "./run-panels.tsx"
 import { useAction } from "./access-panels.tsx"
 import { defineService, type IDisposable } from "../core/service-container.ts"
@@ -64,7 +64,7 @@ export function targetOf(form: ConnectForm): TargetInput | undefined {
 	return undefined
 }
 
-/** What the connect form holds (remembered in the settings, without anything secret). */
+/** What the connect form holds (a draft in the settings, without ticket, app key and permissions). */
 export type ConnectForm = {
 	kind: "local" | "network"
 	node: string
@@ -119,7 +119,7 @@ function NodeItem({ row, selected, onSelect }: { row: NodeRow, selected: boolean
 									<Tooltip content={t("nodes.disconnect")} relationship="label">
 										<Button size="small" appearance="subtle" icon={<DismissRegular />} onClick={(e) => {
 											e.stopPropagation()
-											settings?.set(REMEMBERED_KEY, forget(settings.get<Remembered[]>(REMEMBERED_KEY, []), c))
+											void network.forget(c.peer, c.kind)
 											void network.disconnect(c.id).catch(() => { })
 										}} />
 									</Tooltip>
@@ -152,7 +152,7 @@ function NodeItem({ row, selected, onSelect }: { row: NodeRow, selected: boolean
 						e.stopPropagation()
 						// the row and the same node reached another way (one row, see nodeRows)
 						for (const c of [row.conn!, ...(row.also ?? [])]) {
-							settings?.set(REMEMBERED_KEY, forget(settings.get<Remembered[]>(REMEMBERED_KEY, []), c))
+							void network.forget(c.peer, c.kind)
 							void network.disconnect(c.id).catch(() => { })
 						}
 					}} />
@@ -204,7 +204,7 @@ function ConnectDevice({ onDone }: { onDone: () => void }) {
 	const [more, setMore] = useState(false)
 	const setForm = (patch: Partial<ConnectForm>) => setFormState((f) => {
 		const next = { ...f, ...patch }
-		settings?.set(FORM_KEY, next)
+		settings?.set(FORM_KEY, draftOf(next))
 		return next
 	})
 	const target = targetOf(form)
@@ -215,7 +215,7 @@ function ConnectDevice({ onDone }: { onDone: () => void }) {
 		setBusy(true)
 		try {
 			const node = await network.connect(target)
-			settings?.set(REMEMBERED_KEY, remember(settings.get<Remembered[]>(REMEMBERED_KEY, []), target, node.peer))
+			void network.keep(target, node.peer)
 			selection.node.set(node.id)
 			notifications?.notify({ intent: "success", title: t("nodes.connected", { peer: hidden || nicknames?.names.get()[node.peer] ? idLabel(node.peer, hidden, nicknames?.names.get()) : shortPeer(node.peer) }) })
 			onDone()
@@ -419,8 +419,12 @@ export function autoConnect(run: IRunService, network: INetworkService): IDispos
 
 /** Makes the kept connections again, one after the other, without error messages (a node may be off). */
 export async function reconnect(network: INetworkService, settings: ISettingsService): Promise<void> {
-	for (const r of missing(settings.get<Remembered[]>(REMEMBERED_KEY, []), network.nodes.get())) {
-		await network.connect(r.target, true).catch(() => { })
+	// drafts and targets of version 0.1 held tickets, app keys and permissions here
+	const draft = settings.get<ConnectForm | undefined>(FORM_KEY, undefined)
+	if (draft) settings.set(FORM_KEY, draftOf(draft))
+	await moveKept(network, settings)
+	for (const r of missing(await network.kept().catch(() => []), network.nodes.get())) {
+		await network.connect({ kind: "kept", peer: r.peer, way: r.kind }, true).catch(() => { })
 	}
 }
 

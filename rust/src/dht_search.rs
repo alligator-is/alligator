@@ -13,6 +13,7 @@
 //!   Otherwise attackers with many IDs near the target, but few networks, would take every place.
 //! - A path ends when all servers in play have answered: nobody has named a nearer one. The search
 //!   ends with its last path.
+//! - A server that takes long gives its place to the next one; its answer still counts.
 //! - A path asks each server at most once, under the address it heard first. The same server under
 //!   another address counts as another one until it has answered: otherwise a path of attackers
 //!   could take an honest server away from the others by naming a wrong address for it.
@@ -34,6 +35,7 @@ pub const DHT_SEARCH_REQUESTS: usize = 100;
 enum State {
     New,
     Asked,
+    Slow,
     Answered,
     Failed,
 }
@@ -95,7 +97,7 @@ fn taken(s: &DhtSearch, n: &DhtNode) -> bool {
     all.any(|(x, state)| match state {
         State::New => false,
         State::Answered => x.id == n.id,
-        State::Asked | State::Failed => same(x, n),
+        State::Asked | State::Slow | State::Failed => same(x, n),
     })
 }
 
@@ -129,7 +131,14 @@ fn best<'a>(s: &DhtSearch, p: &'a Path, takes: fn(State) -> bool) -> Vec<&'a (Dh
     first
 }
 
+/// The nearest 8 that count at the moment: a slow server has given its place to the next one.
 fn in_play<'a>(s: &DhtSearch, p: &'a Path) -> Vec<&'a (DhtNode, State)> {
+    best(s, p, |x| !matches!(x, State::Failed | State::Slow))
+}
+
+/// The nearest 8 with the slow ones: the search does not end before one of these has answered or
+/// failed.
+fn awaited<'a>(s: &DhtSearch, p: &'a Path) -> Vec<&'a (DhtNode, State)> {
     best(s, p, |x| x != State::Failed)
 }
 
@@ -193,7 +202,8 @@ pub fn dht_search_next(s: &mut DhtSearch) -> Vec<DhtNode> {
 
 /// The path that waits for the answer of this server, and its place there.
 fn waiting(s: &DhtSearch, n: &DhtNode) -> Option<(usize, usize)> {
-    let at = |p: &Path| (p.servers.iter()).position(|x| x.1 == State::Asked && same(&x.0, n));
+    let waits = |x: State| matches!(x, State::Asked | State::Slow);
+    let at = |p: &Path| (p.servers.iter()).position(|x| waits(x.1) && same(&x.0, n));
     let mut all = s.paths.iter().enumerate();
     all.find_map(|(i, p)| Some((i, at(p)?)))
 }
@@ -224,11 +234,23 @@ pub fn dht_search_failed(s: &mut DhtSearch, node: &DhtNode) {
     }
 }
 
+/// A server has not answered for `DHT_SLOW`: its answer still counts, but the search asks others
+/// meanwhile. Otherwise a few invented servers near the target would use up its whole time.
+pub fn dht_search_slow(s: &mut DhtSearch, node: &DhtNode) {
+    if let Some((path, at)) = waiting(s, node) {
+        s.paths[path].servers[at].1 = State::Slow;
+    }
+}
+
 /// Is the search over? An open request to a server that is no longer in play does not count.
 pub fn dht_search_done(s: &DhtSearch) -> bool {
     s.paths.iter().all(|p| {
+        let slow = |x: &(DhtNode, State)| x.1 == State::Slow;
+        if spent(s, p) && open_requests(p) == 0 && !p.servers.iter().any(slow) {
+            return true;
+        }
         let mut servers = in_play(s, p).into_iter();
-        servers.all(|x| x.1 == State::Answered) || (spent(s, p) && open_requests(p) == 0)
+        servers.all(|x| x.1 == State::Answered) && !awaited(s, p).into_iter().any(slow)
     })
 }
 

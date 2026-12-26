@@ -8,7 +8,9 @@
     "invalid MUST be rejected; name is only a hint.",
     "records: record of an invitation in invites/\u003cid\u003e (PLANUNG IA2): the fields yield exactly record (CBOR hex) and reading record returns the fields; id = first 8 bytes of code_hash in hex (the file name). Tokens in records are not checked when reading. The third field of a redemption is no longer used and always written as 0.",
     "old_records: reading old (older nodes wrote a number into the unused field) MUST yield the same record as reading record; writing it back yields record.",
-    "invalid_records MUST be rejected when reading; name is only a hint."
+    "invalid_records MUST be rejected when reading; name is only a hint.",
+    "via in records: the own devices (peer IDs in hex) the record was renewed for, the 12th element of record; without via the record has 11 (SPEC 2, PLANUNG IW1).",
+    "Around a text only space, tab, CR and LF are ignored, and only A to Z count as upper case (PLANUNG IW8): no other whitespace, and no other letter that Unicode maps to one of a to z."
   ],
   "valid": [
     {
@@ -261,6 +263,16 @@
       "name": "https link with the invite in the fragment",
       "text": "https://chat.example/i#ali1qsbfqixnagfiry65oqe7dfp5klns2pf2lvzmuzyjx4ozieq36n2iqanub5xvzacqaaaqeayeaudaocajbifqydiob4ngwnxmqaaa",
       "is": "ali1qsbfqixnagfiry65oqe7dfp5klns2pf2lvzmuzyjx4ozieq36n2iqanub5xvzacqaaaqeayeaudaocajbifqydiob4ngwnxmqaaa"
+    },
+    {
+      "name": "space, tab, CR and LF on both sides",
+      "text": " \t\r\nali1qsbfqixnagfiry65oqe7dfp5klns2pf2lvzmuzyjx4ozieq36n2iqanub5xvzacqaaaqeayeaudaocajbifqydiob4ngwnxmqaaa \t\r\n",
+      "is": "ali1qsbfqixnagfiry65oqe7dfp5klns2pf2lvzmuzyjx4ozieq36n2iqanub5xvzacqaaaqeayeaudaocajbifqydiob4ngwnxmqaaa"
+    },
+    {
+      "name": "upper case, space, tab, CR and LF on both sides",
+      "text": "\n\r\t ALI1QSBFQIXNAGFIRY65OQE7DFP5KLNS2PF2LVZMUZYJX4OZIEQ36N2IQANUB5XVZACQAAAQEAYEAUDAOCAJBIFQYDIOB4NGWNXMQAAA\n\r\t ",
+      "is": "ali1qsbfqixnagfiry65oqe7dfp5klns2pf2lvzmuzyjx4ozieq36n2iqanub5xvzacqaaaqeayeaudaocajbifqydiob4ngwnxmqaaa"
     }
   ],
   "invalid": [
@@ -411,6 +423,14 @@
     {
       "name": "https link with the invite in the query",
       "text": "https://chat.example/i?ali1=qsbfqixnagfiry65oqe7dfp5klns2pf2lvzmuzyjx4ozieq36n2iqanub5xvzacqaaaqeayeaudaocajbifqydiob4ngwnxmqaaa"
+    },
+    {
+      "name": "no-break space U+00A0 on both sides",
+      "text": " ali1qsbfqixnagfiry65oqe7dfp5klns2pf2lvzmuzyjx4ozieq36n2iqanub5xvzacqaaaqeayeaudaocajbifqydiob4ngwnxmqaaa "
+    },
+    {
+      "name": "Kelvin sign U+212A instead of a k",
+      "text": "ali1qsbfqixnagfiry65oqe7dfp5Klns2pf2lvzmuzyjx4ozieq36n2iqanub5xvzacqaaaqeayeaudaocajbifqydiob4ngwnxmqaaa"
     }
   ],
   "records": [
@@ -477,6 +497,118 @@
         }
       ],
       "record": "8b582018f9dc56887481781841145a1a601ccd775fb4b877efddd933e94b2e0626f4a88464636861746a66696c65732e7265616469612f623a632d645f65617818621a6b4b23801a0076a7000ff51a6b49d20070416e6e612c2070686f6e6520f09f93b16a6d792d6e6574776f726b82855822ed01fd1724385aa0c75b64fb78cd602fa1d991fdebf76b13c58ed702eac835e9f6181a6b49d264001a6bc079648181430102038558448180c001fd1724385aa0c75b64fb78cd602fa1d991fdebf76b13c58ed702eac835e9f6182e7a0413107d01610be9730a27d42fa65bb65f7466bba5d9557980c74cfe87d41a6b49d2c8001a6bc079c882824204054106814107"
+    },
+    {
+      "name": "renewed for the token of an own device",
+      "id": "18f9dc5688748178",
+      "code_hash": "18f9dc56887481781841145a1a601ccd775fb4b877efddd933e94b2e0626f4a8",
+      "groups": [
+        "chat"
+      ],
+      "uses": 0,
+      "expires": 1800000000,
+      "valid_s": 3600,
+      "flags": 0,
+      "anywhere": true,
+      "created": 1800000000,
+      "label": null,
+      "net": null,
+      "redeemed": [
+        {
+          "peer": "ed01fd1724385aa0c75b64fb78cd602fa1d991fdebf76b13c58ed702eac835e9f618",
+          "time": 1800000000,
+          "until": 1800003600,
+          "tokens": [
+            {
+              "token": "010203"
+            }
+          ]
+        }
+      ],
+      "via": [
+        "ed0120828bf5c5bdcacb684863336c202fb5599da48be5596615742170705beca9f7"
+      ],
+      "record": "8c582018f9dc56887481781841145a1a601ccd775fb4b877efddd933e94b2e0626f4a8816463686174001a6b49d200190e1000f51a6b49d200f6f681855822ed01fd1724385aa0c75b64fb78cd602fa1d991fdebf76b13c58ed702eac835e9f6181a6b49d200001a6b49e010818143010203815822ed0120828bf5c5bdcacb684863336c202fb5599da48be5596615742170705beca9f7"
+    },
+    {
+      "name": "renewed over two own devices, one in profile pq",
+      "id": "18f9dc5688748178",
+      "code_hash": "18f9dc56887481781841145a1a601ccd775fb4b877efddd933e94b2e0626f4a8",
+      "groups": [
+        "chat"
+      ],
+      "uses": 0,
+      "expires": 1800000000,
+      "valid_s": 3600,
+      "flags": 0,
+      "anywhere": true,
+      "created": 1800000000,
+      "label": null,
+      "net": null,
+      "redeemed": [
+        {
+          "peer": "ed01fd1724385aa0c75b64fb78cd602fa1d991fdebf76b13c58ed702eac835e9f618",
+          "time": 1800000000,
+          "until": 1800003600,
+          "tokens": [
+            {
+              "token": "010203"
+            }
+          ]
+        }
+      ],
+      "via": [
+        "8180c001fd1724385aa0c75b64fb78cd602fa1d991fdebf76b13c58ed702eac835e9f6182e7a0413107d01610be9730a27d42fa65bb65f7466bba5d9557980c74cfe87d4",
+        "ed0120828bf5c5bdcacb684863336c202fb5599da48be5596615742170705beca9f7"
+      ],
+      "record": "8c582018f9dc56887481781841145a1a601ccd775fb4b877efddd933e94b2e0626f4a8816463686174001a6b49d200190e1000f51a6b49d200f6f681855822ed01fd1724385aa0c75b64fb78cd602fa1d991fdebf76b13c58ed702eac835e9f6181a6b49d200001a6b49e0108181430102038258448180c001fd1724385aa0c75b64fb78cd602fa1d991fdebf76b13c58ed702eac835e9f6182e7a0413107d01610be9730a27d42fa65bb65f7466bba5d9557980c74cfe87d45822ed0120828bf5c5bdcacb684863336c202fb5599da48be5596615742170705beca9f7"
+    },
+    {
+      "name": "renewed over 16 own devices, the most",
+      "id": "18f9dc5688748178",
+      "code_hash": "18f9dc56887481781841145a1a601ccd775fb4b877efddd933e94b2e0626f4a8",
+      "groups": [
+        "chat"
+      ],
+      "uses": 0,
+      "expires": 1800000000,
+      "valid_s": 3600,
+      "flags": 0,
+      "anywhere": true,
+      "created": 1800000000,
+      "label": null,
+      "net": null,
+      "redeemed": [
+        {
+          "peer": "ed01fd1724385aa0c75b64fb78cd602fa1d991fdebf76b13c58ed702eac835e9f618",
+          "time": 1800000000,
+          "until": 1800003600,
+          "tokens": [
+            {
+              "token": "010203"
+            }
+          ]
+        }
+      ],
+      "via": [
+        "ed0120828bf5c5bdcacb684863336c202fb5599da48be5596615742170705beca9f7",
+        "ed01d54207da194977dcf46adbfec2bc2e75b52d5a8a42184fedfdc00024f0e3e8da",
+        "ed01511c34a1a2cb521df16bb246b8de8e7997ce235c7e76b22a3d7503a24819dd8a",
+        "ed0131debe55d37c722768b137131caa6087080b2e0b60b94bd785d14575cfa498bc",
+        "ed0153470962558a6e0839022ae65c6b2723b32772e5c0c5f4776cb8e6a3e10ba2f3",
+        "ed0131f3322d4923d36c41c109bdb0099193187bed99942096e4926a24c77efd0d2f",
+        "ed0164c30815ff26d5c4aff8e11274a38ed6dd0553049da4c10372a9575b7a776909",
+        "ed011e2a137c7fe2279f9d7f0644030a0e9c0b45f781dce71ae4519c0f4384031654",
+        "ed01b4088cd3b8962e64a8ac3716fb86fc7e7ae1d025f1eb562155ab663611b2cc28",
+        "ed01e8da63a40ca687c87cfce05cb24a786c7e75cc49c70db5573f026f1c6a86ceaa",
+        "ed01acdb0e29743f0ccb8686d0a104cb96e05abefec1538765e7595869f7dc8c49aa",
+        "ed0143046bfe4092b3e94994eada15dcc20d8aaa07b658fd3954eb8e0efb8bdca5de",
+        "ed014ed32f63bf35f0eeefcb25f28a2e1fbdc873ae2835671b0c9460f5f12e4556a8",
+        "ed01884b8857f4eaa1613c61504db34d4beaf346517a0e31de3cddd4d9b4201d9d0b",
+        "ed01a09aa5f47a6759802ff955f8dc2d2a14a5c99d23be97f864127ff9383455a4f0",
+        "ed0174f85cda34d1c27c4621484731e91579c3d9c6cfc0d94b281aa11e9162058aa9"
+      ],
+      "record": "8c582018f9dc56887481781841145a1a601ccd775fb4b877efddd933e94b2e0626f4a8816463686174001a6b49d200190e1000f51a6b49d200f6f681855822ed01fd1724385aa0c75b64fb78cd602fa1d991fdebf76b13c58ed702eac835e9f6181a6b49d200001a6b49e010818143010203905822ed0120828bf5c5bdcacb684863336c202fb5599da48be5596615742170705beca9f75822ed01d54207da194977dcf46adbfec2bc2e75b52d5a8a42184fedfdc00024f0e3e8da5822ed01511c34a1a2cb521df16bb246b8de8e7997ce235c7e76b22a3d7503a24819dd8a5822ed0131debe55d37c722768b137131caa6087080b2e0b60b94bd785d14575cfa498bc5822ed0153470962558a6e0839022ae65c6b2723b32772e5c0c5f4776cb8e6a3e10ba2f35822ed0131f3322d4923d36c41c109bdb0099193187bed99942096e4926a24c77efd0d2f5822ed0164c30815ff26d5c4aff8e11274a38ed6dd0553049da4c10372a9575b7a7769095822ed011e2a137c7fe2279f9d7f0644030a0e9c0b45f781dce71ae4519c0f43840316545822ed01b4088cd3b8962e64a8ac3716fb86fc7e7ae1d025f1eb562155ab663611b2cc285822ed01e8da63a40ca687c87cfce05cb24a786c7e75cc49c70db5573f026f1c6a86ceaa5822ed01acdb0e29743f0ccb8686d0a104cb96e05abefec1538765e7595869f7dc8c49aa5822ed0143046bfe4092b3e94994eada15dcc20d8aaa07b658fd3954eb8e0efb8bdca5de5822ed014ed32f63bf35f0eeefcb25f28a2e1fbdc873ae2835671b0c9460f5f12e4556a85822ed01884b8857f4eaa1613c61504db34d4beaf346517a0e31de3cddd4d9b4201d9d0b5822ed01a09aa5f47a6759802ff955f8dc2d2a14a5c99d23be97f864127ff9383455a4f05822ed0174f85cda34d1c27c4621484731e91579c3d9c6cfc0d94b281aa11e9162058aa9"
     }
   ],
   "old_records": [
@@ -570,6 +702,18 @@
     {
       "name": "not deterministic (uses in two bytes)",
       "record": "8b582018f9dc56887481781841145a1a601ccd775fb4b877efddd933e94b2e0626f4a881646368617418011a6b4b23801a0076a70000f41a6b49d200f6f680"
+    },
+    {
+      "name": "via without a device",
+      "record": "8c582018f9dc56887481781841145a1a601ccd775fb4b877efddd933e94b2e0626f4a8816463686174011a6b4b23801a0076a70000f41a6b49d200f6f68080"
+    },
+    {
+      "name": "via with 17 devices",
+      "record": "8c582018f9dc56887481781841145a1a601ccd775fb4b877efddd933e94b2e0626f4a8816463686174011a6b4b23801a0076a70000f41a6b49d200f6f680915822ed0120828bf5c5bdcacb684863336c202fb5599da48be5596615742170705beca9f75822ed01d54207da194977dcf46adbfec2bc2e75b52d5a8a42184fedfdc00024f0e3e8da5822ed01511c34a1a2cb521df16bb246b8de8e7997ce235c7e76b22a3d7503a24819dd8a5822ed0131debe55d37c722768b137131caa6087080b2e0b60b94bd785d14575cfa498bc5822ed0153470962558a6e0839022ae65c6b2723b32772e5c0c5f4776cb8e6a3e10ba2f35822ed0131f3322d4923d36c41c109bdb0099193187bed99942096e4926a24c77efd0d2f5822ed0164c30815ff26d5c4aff8e11274a38ed6dd0553049da4c10372a9575b7a7769095822ed011e2a137c7fe2279f9d7f0644030a0e9c0b45f781dce71ae4519c0f43840316545822ed01b4088cd3b8962e64a8ac3716fb86fc7e7ae1d025f1eb562155ab663611b2cc285822ed01e8da63a40ca687c87cfce05cb24a786c7e75cc49c70db5573f026f1c6a86ceaa5822ed01acdb0e29743f0ccb8686d0a104cb96e05abefec1538765e7595869f7dc8c49aa5822ed0143046bfe4092b3e94994eada15dcc20d8aaa07b658fd3954eb8e0efb8bdca5de5822ed014ed32f63bf35f0eeefcb25f28a2e1fbdc873ae2835671b0c9460f5f12e4556a85822ed01884b8857f4eaa1613c61504db34d4beaf346517a0e31de3cddd4d9b4201d9d0b5822ed01a09aa5f47a6759802ff955f8dc2d2a14a5c99d23be97f864127ff9383455a4f05822ed0174f85cda34d1c27c4621484731e91579c3d9c6cfc0d94b281aa11e9162058aa95822ed0158936604abda112bc94933569c82f8d0cc0ddf92a3f8329f2f448f7f484a594c"
+    },
+    {
+      "name": "via with an invalid peer ID",
+      "record": "8c582018f9dc56887481781841145a1a601ccd775fb4b877efddd933e94b2e0626f4a8816463686174011a6b4b23801a0076a70000f41a6b49d200f6f680825822ed0120828bf5c5bdcacb684863336c202fb5599da48be5596615742170705beca9f7420102"
     }
   ]
 }

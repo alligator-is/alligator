@@ -159,7 +159,7 @@ func ParsePeerID(b []byte) (PeerID, error) {
 // ParsePeerIDText reads the text form: multibase "b" + base32 lowercase, without padding.
 // Upper/lower case does not matter; only the canonical encoding is accepted.
 func ParsePeerIDText(s string) (PeerID, error) {
-	l := strings.ToLower(s)
+	l := lowerText(s)
 	if len(l) < 2 || l[0] != 'b' {
 		return "", ErrPeerIDText
 	}

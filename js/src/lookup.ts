@@ -166,14 +166,17 @@ export function lookupArgs(args: Value[]): PeerId | undefined {
 	}
 }
 
-/** Takes records from a response; returns the valid record of `peer`, if included. */
+/**
+ * Takes the record of `peer` from a response, if it is there and valid. Others in it do not get into the
+ * address book: nobody has asked for them, and they could push out all honest ones.
+ */
 export function takeLookupResult(book: AddressBook, peer: PeerId, result: Value, nowMs: number): AddressRecord | undefined {
 	if (!Array.isArray(result) || result.length > MAX_LOOKUP_RECORDS) return undefined;
 	let found: AddressRecord | undefined;
 	for (const r of result) {
 		if (!(r instanceof Uint8Array)) continue;
-		const { result: res, record } = putAddressRecord(book, r, nowMs);
-		if ((res === "ok" || res === "known" || res === "old") && record && equalBytes(record.peerId, peer)) found = getAddressRecord(book, peer, nowMs)?.record;
+		const { result: res, record } = putAddressRecord(book, r, nowMs, peer);
+		if ((res === "ok" || res === "known" || res === "old") && record) found = getAddressRecord(book, peer, nowMs)?.record;
 	}
 	return found;
 }

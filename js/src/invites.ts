@@ -76,11 +76,14 @@ export type InviteGrant = {
 	/** Peer ID of A for `check if node(…)`; undefined = anywhere (EL13). */
 	node?: PeerId;
 	validS: number;
+	/** Renewed for these own devices: on the word of each of them the token rests (EL24, PLANUNG IW1). */
+	via?: PeerId[];
 };
 
 /**
- * Authority block of an invitation token (EL13): holder, one group fact per group, the
- * expiry and (without anywhere) the node check, in this order.
+ * Authority block of an invitation token (EL13): holder, one group fact per group, the validity
+ * and `via` for the renewal at another own device (EL24), the expiry and (without anywhere) the
+ * node check, in this order.
  */
 export function inviteTokenCode(g: InviteGrant, nowS: number): string {
 	parsePeerId(g.holder);
@@ -90,6 +93,8 @@ export function inviteTokenCode(g: InviteGrant, nowS: number): string {
 		if (!isName(x)) throw new Error(`name not allowed: ${JSON.stringify(x)}`);
 		lines.push(`group("${x}");`);
 	}
+	lines.push(`valid_s(${g.validS});`);
+	for (const v of g.via ?? []) lines.push(`via(hex:${toHex(parsePeerId(v))});`);
 	lines.push(`check if time($t), $t < ${new Date((nowS + g.validS) * 1000).toISOString().replace(/\.\d{3}Z$/, "Z")};`);
 	if (g.node) lines.push(`check if node(hex:${toHex(parsePeerId(g.node))});`);
 	return lines.join("\n");

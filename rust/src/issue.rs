@@ -618,8 +618,9 @@ pub fn revocation_log_path(root_file: &std::path::Path) -> std::path::PathBuf {
     p.into()
 }
 
-/// Signs a revocation of `revocation_id` with the next `seq` of the log and appends it there
-/// (`<root file>.revocations`). Errors: `log` (unreadable or an invalid entry),
+/// Signs a revocation of `revocation_id` with the next `seq` of the log and adds it there
+/// (`<root file>.revocations`, written as a whole next to it and renamed: half an entry would make
+/// the log unreadable). Errors: `log` (unreadable or an invalid entry),
 /// `already-revoked`. Returns `seq` and the signed entry (the content of a `.rev` file).
 pub fn revoke_logged(
     root: &Root,
@@ -628,12 +629,13 @@ pub fn revoke_logged(
     until: u64,
 ) -> Result<(u64, Vec<u8>), IssueError> {
     let log_path = revocation_log_path(root_file);
-    let log = match std::fs::read(&log_path) {
-        Ok(b) => {
-            crate::cbor::decode_sequence(&b).map_err(|_| err("log", "revocation log unreadable"))?
-        }
-        Err(_) => vec![],
+    let mut raw = match std::fs::read(&log_path) {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Vec::new(),
+        // never take it for empty: it is written again as a whole
+        r => r.map_err(|e| err("log", e.to_string()))?,
     };
+    let log =
+        crate::cbor::decode_sequence(&raw).map_err(|_| err("log", "revocation log unreadable"))?;
     let pq_key = root.mldsa.as_ref().map(|m| m.public_key.as_slice());
     let mut seen = Vec::new();
     for e in &log {
@@ -649,13 +651,7 @@ pub fn revoke_logged(
     }
     let seq = seen.len() as u64 + 1;
     let entry = sign_revocation(root, seq, revocation_id, until)?;
-    let bytes =
-        encode_value(&Value::Bytes(entry.clone())).map_err(|e| err("log", e.to_string()))?;
-    let mut f = std::fs::OpenOptions::new()
-        .create(true)
-        .append(true)
-        .open(&log_path)
-        .map_err(|e| err("log", e.to_string()))?;
-    std::io::Write::write_all(&mut f, &bytes).map_err(|e| err("log", e.to_string()))?;
+    raw.extend(encode_value(&Value::Bytes(entry.clone())).map_err(|e| err("log", e.to_string()))?);
+    crate::node::write_private(&log_path, &raw).map_err(|e| err("log", e.to_string()))?;
     Ok((seq, entry))
 }

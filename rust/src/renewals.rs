@@ -134,6 +134,21 @@ pub struct LeftMarks {
     pub marks: Vec<LeftMark>,
 }
 
+/// A key the node has got from others, and since when by its own clock (Unix time in ms).
+#[derive(Clone, PartialEq, Eq)]
+pub struct HeldKey {
+    pub key: String,
+    pub since: u64,
+}
+
+impl std::fmt::Debug for HeldKey {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("HeldKey")
+            .field("since", &self.since)
+            .finish_non_exhaustive()
+    }
+}
+
 /// What a node knows about the keys of its network: the `appKey` of its settings, the renewals,
 /// their keys (by ID) and what is left of others. Plain data without a lock; its debug output shows
 /// no key.
@@ -141,8 +156,11 @@ pub struct LeftMarks {
 pub struct KeyRing {
     pub start: String,
     pub renewals: Vec<KnownRenewal>,
-    pub keys: HashMap<[u8; 16], String>,
+    pub keys: HashMap<[u8; 16], HeldKey>,
     pub left: Vec<LeftMarks>,
+    /// The key in use, if no renewal names it any more and none of the named ones applies yet or
+    /// still.
+    pub last: Option<RenewalKey>,
 }
 
 impl std::fmt::Debug for KeyRing {

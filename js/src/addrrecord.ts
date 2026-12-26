@@ -130,15 +130,17 @@ export function createAddressBook(max = DEFAULT_ADDRESS_BOOK_SIZE): AddressBook 
 
 /**
  * Verifies a record and takes it over if seq is greater than the stored one's. If the
- * store is full, the entry that expires earliest is evicted.
+ * store is full, the entry that expires earliest is evicted. With `peer` only a record of this peer
+ * is right, any other is `invalid`.
  */
-export function putAddressRecord(b: AddressBook, rec: Uint8Array, nowMs: number): { result: PutResult; record?: AddressRecord } {
+export function putAddressRecord(b: AddressBook, rec: Uint8Array, nowMs: number, peer?: PeerId): { result: PutResult; record?: AddressRecord } {
 	let r: AddressRecord;
 	try {
 		r = parseAddressRecord(rec);
 	} catch {
 		return { result: "invalid" };
 	}
+	if (peer && !equalBytes(r.peerId, peer)) return { result: "invalid", record: r };
 	if (r.seq > nowMs + MAX_RECORD_FUTURE_MS) return { result: "future", record: r };
 	if (recordExpired(r, nowMs)) return { result: "expired", record: r };
 	const k = toHex(r.peerId);

@@ -19,7 +19,7 @@ import { createStore } from "../core/store.ts"
 import { rootInfos } from "../services/admin-forms.ts"
 import { peerArg } from "../services/invitations.ts"
 import { invites } from "../services/invite-watch.ts"
-import { deviceRows, excluded, isPeerId, keyLines, renewArg, type DeviceInfo, type KeyStatus } from "../services/network-key.ts"
+import { deviceRows, excluded, isPeerId, keyLines, renewArg, renewed, type DeviceInfo, type KeyStatus } from "../services/network-key.ts"
 import { errorText } from "../services/network-service.ts"
 import { useOptionalService, useService, useStore } from "../shell/use-store.ts"
 import { useText } from "../shell/Shell.tsx"
@@ -45,6 +45,17 @@ const NO_NAMES = createStore<Record<string, string>>({})
 /** Counts the changes: what shows the key or the devices loads them again. */
 const changes = createStore(0)
 const changed = () => changes.set(changes.get() + 1)
+
+/** Other devices of somebody just excluded that are still in the network: whether they go too is a question of its own. */
+const more = createStore<{ node: NodeEntry, peers: string[], later: boolean } | undefined>(undefined)
+
+/** Takes the answer of `admin.key.renew`: from when the new key applies, and what else there is to ask. */
+function heard(node: NodeEntry, r: unknown): number | null {
+	const { from, also } = renewed(r)
+	// the question of before closes first
+	if (also.length > 0) setTimeout(() => more.set({ node, peers: also, later: from === null }), 0)
+	return from
+}
 
 /** The answer of a method without arguments, again every 10 s and after a change; `undefined` while there is none. */
 function useAnswer<T>(node: NodeEntry, method: string, wanted = true): T | undefined {
@@ -101,7 +112,7 @@ function useRenewer(node: NodeEntry, status: KeyStatus | undefined): Renewer {
 		// exclusions are collected: at most one new key in 7 days
 		return {
 			can: true,
-			renew: (o, done) => act("admin.key.renew", [renewArg({ ...o, later: !!(o.out ?? o.back) })], "netkey.failed", (r) => done((r as { from: number | null }).from)),
+			renew: (o, done) => act("admin.key.renew", [renewArg({ ...o, later: !!(o.out ?? o.back) })], "netkey.failed", (r) => done(heard(node, r))),
 		}
 	}
 	const rootId = bySigning ? rootInfos(roots).find((r) => !r.scope && known.includes(r.id))?.id : undefined
@@ -121,7 +132,7 @@ function useRenewer(node: NodeEntry, status: KeyStatus | undefined): Renewer {
 export function useExclude(node: NodeEntry): (peer: string) => Promise<boolean> {
 	const act = useAct(node)
 	const done = useExcluded()
-	return (peer) => act("admin.key.renew", [renewArg({ later: true, out: [peer] })], "netkey.failed", (r) => done((r as { from: number | null }).from))
+	return (peer) => act("admin.key.renew", [renewArg({ later: true, out: [peer] })], "netkey.failed", (r) => done(heard(node, r)))
 }
 
 /** What to say after excluding: from when the new key applies, or that it waits for the next one. */
@@ -139,7 +150,7 @@ export async function excludeAt(network: INetworkService, signing: ISigningServi
 	const roles = await Promise.all(nodes.map((n) => network.call(n.id, "admin.key.status", []).then((s) => (s as KeyStatus).role, () => undefined)))
 	const [leads, local] = [nodes.find((_, i) => roles[i] === "leads"), nodes.find((n, i) => roles[i] === "right" && n.kind === "local")]
 	try {
-		if (leads) await network.call(leads.id, "admin.key.renew", [renewArg({ later: true, out: [peer] })])
+		if (leads) heard(leads, await network.call(leads.id, "admin.key.renew", [renewArg({ later: true, out: [peer] })]))
 		else if (local) await signing.renewKey(root, local.to, { out: [peer] })
 		else return false
 	} catch {
@@ -223,6 +234,22 @@ function ExcludeDialog({ by, onClose }: { by: Renewer, onClose: () => void }) {
 	)
 }
 
+/** An exclusion names one device: whether the others of the same person go too. */
+function MoreDialog({ node, peers, later }: { node: NodeEntry, peers: string[], later: boolean }) {
+	const styles = useStyles()
+	const t = useText()
+	const act = useAct(node)
+	const done = useExcluded()
+	// not later than the first one: they get every key until then
+	const exclude = () => act("admin.key.renew", [renewArg({ later, out: peers })], "netkey.failed", (r) => done(heard(node, r)))
+	return (
+		<Ask title={t("netkey.moreTitle")} action={t("netkey.moreDo")} onDo={exclude} onClose={() => more.set(undefined)}>
+			<Body1>{t("netkey.moreHint")}</Body1>
+			<div className={styles.section} data-netkey-more="">{peers.map((p) => <IdText key={p} id={p} peer size={300} />)}</div>
+		</Ask>
+	)
+}
+
 function PeerLine({ peer, text, action, onDo }: { peer: string, text: string, action?: string, onDo: () => void }) {
 	const styles = useStyles()
 	return (
@@ -277,6 +304,7 @@ export function NetworkKeySection({ name }: { name: (n: NodeEntry) => string }) 
 	const styles = useStyles()
 	const t = useText()
 	const nodes = useStore(useService(NetworkServiceIdentity).nodes).filter((n) => invites(n, "admin.key.status"))
+	const asked = useStore(more)
 	if (nodes.length === 0) return null
 	return (
 		<div className={styles.section} data-access-section="netkey">
@@ -286,6 +314,7 @@ export function NetworkKeySection({ name }: { name: (n: NodeEntry) => string }) 
 			</div>
 			<Caption1 className={styles.hint}>{t("netkey.hint")}</Caption1>
 			{nodes.map((n) => <NodeKey key={n.id} node={n} title={nodes.length > 1 ? name(n) : undefined} />)}
+			{asked ? <MoreDialog key={asked.peers.join()} {...asked} /> : null}
 		</div>
 	)
 }

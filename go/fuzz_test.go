@@ -274,7 +274,7 @@ func FuzzDHTMessage(f *testing.F) {
 		if m.Request != nil {
 			re, err = EncodeDHTRequest(*m.Request)
 		} else {
-			VerifyDHTAnswer(*m.Answer)
+			VerifyDHTAnswer(b, *m.Answer)
 			re, err = EncodeDHTAnswer(*m.Answer)
 		}
 		if err != nil || !bytes.Equal(re, b) {

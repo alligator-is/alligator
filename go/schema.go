@@ -207,32 +207,90 @@ func schemaMeasure(t string, v any) *big.Float {
 	return nil
 }
 
-func sameCBOR(a, b any) bool {
-	x, err1 := EncodeValue(a)
-	y, err2 := EncodeValue(b)
-	return err1 == nil && err2 == nil && bytes.Equal(x, y)
+// MaxSchemaSteps is the most steps of one check (9.2). With WithValidate the other side chooses the schema and
+// the value, and many forms of a union times many elements would hold up the program for a long time.
+const MaxSchemaSteps = 1_000_000
+
+// schemaCheck is one check: the steps so far, and the values of each enum as encoded bytes, for a quick look-up.
+type schemaCheck struct {
+	steps int
+	enums map[*any]map[string]bool
+}
+
+// inEnum: does the schema have no enum, or is v in it? Every 64 bytes of v cost a step.
+func inEnum(c *schemaCheck, schema, v any) bool {
+	en, _ := schemaGet(schema, "enum")
+	list, ok := en.([]any)
+	if !ok || len(list) == 0 {
+		return !ok
+	}
+	keys := c.enums[&list[0]]
+	if keys == nil {
+		keys = make(map[string]bool, len(list))
+		for _, x := range list {
+			if b, err := EncodeValue(x); err == nil {
+				keys[string(b)] = true
+			}
+		}
+		if c.enums == nil {
+			c.enums = map[*any]map[string]bool{}
+		}
+		c.enums[&list[0]] = keys
+	}
+	b, err := EncodeValue(v)
+	c.steps += len(b) >> 6
+	return err == nil && keys[string(b)]
+}
+
+// entryCount: entries of a map, 0 for anything else.
+func entryCount(v any) int {
+	switch m := v.(type) {
+	case map[any]any:
+		return len(m)
+	case map[string]any:
+		return len(m)
+	}
+	return 0
 }
 
 func withPath(p []any, k any) []any {
 	return append(append([]any{}, p...), k)
 }
 
-// CheckSchema returns the first violation of v against schema, otherwise nil.
+// CheckSchema returns the first violation of v against schema, otherwise nil. Reason work: more than
+// MaxSchemaSteps steps.
 func CheckSchema(schema, v any) *SchemaError {
-	return checkSchemaAt(schema, v, []any{})
+	return checkSchemaAt(&schemaCheck{}, schema, v, []any{})
 }
 
-func checkSchemaAt(schema, v any, path []any) *SchemaError {
+// checkSchemaAt counts steps, the same in all languages: one for each value against each schema, and more where
+// that looks at more: one for each entry of a map, for each of the fields and elems of the schema (of a union
+// they count themselves), for every 8 keys of the schema, and with enum for every 64 bytes of the encoded value.
+func checkSchemaAt(c *schemaCheck, schema, v any, path []any) *SchemaError {
 	tv, _ := schemaGet(schema, "t")
 	t, ok := tv.(string)
+	c.steps += 1 + entryCount(v) + entryCount(schema)>>3
+	if t != "union" {
+		for _, k := range []string{"fields", "elems"} {
+			x, _ := schemaGet(schema, k)
+			list, _ := x.([]any)
+			c.steps += entryCount(x) + len(list)
+		}
+	}
+	if c.steps > MaxSchemaSteps {
+		return &SchemaError{Path: path, Reason: "work"}
+	}
 	if ok && t == "union" {
 		// one of the forms must match (SPEC 0.62); then only enum of the union itself
 		fits := false
 		if alts, ok := schemaGet(schema, "elems"); ok {
 			if list, ok := alts.([]any); ok {
 				for _, a := range list {
-					if checkSchemaAt(a, v, path) == nil {
-						fits = true
+					e := checkSchemaAt(c, a, v, path)
+					if e != nil && e.Reason == "work" {
+						return e
+					}
+					if fits = e == nil; fits {
 						break
 					}
 				}
@@ -241,32 +299,16 @@ func checkSchemaAt(schema, v any, path []any) *SchemaError {
 		if !fits {
 			return &SchemaError{Path: path, Reason: "type"}
 		}
-		if en, ok := schemaGet(schema, "enum"); ok {
-			if list, ok := en.([]any); ok {
-				found := false
-				for _, x := range list {
-					found = found || sameCBOR(x, v)
-				}
-				if !found {
-					return &SchemaError{Path: path, Reason: "enum"}
-				}
-			}
+		if !inEnum(c, schema, v) {
+			return &SchemaError{Path: path, Reason: "enum"}
 		}
 		return nil
 	}
 	if !ok || !schemaTypeOK(t, v) {
 		return &SchemaError{Path: path, Reason: "type"}
 	}
-	if en, ok := schemaGet(schema, "enum"); ok {
-		if list, ok := en.([]any); ok {
-			found := false
-			for _, x := range list {
-				found = found || sameCBOR(x, v)
-			}
-			if !found {
-				return &SchemaError{Path: path, Reason: "enum"}
-			}
-		}
+	if !inEnum(c, schema, v) {
+		return &SchemaError{Path: path, Reason: "enum"}
 	}
 	if n := schemaMeasure(t, v); n != nil {
 		nan := false
@@ -288,7 +330,7 @@ func checkSchemaAt(schema, v any, path []any) *SchemaError {
 	case "array":
 		if items, ok := schemaGet(schema, "items"); ok {
 			for i, x := range v.([]any) {
-				if e := checkSchemaAt(items, x, withPath(path, i)); e != nil {
+				if e := checkSchemaAt(c, items, x, withPath(path, i)); e != nil {
 					return e
 				}
 			}
@@ -307,7 +349,7 @@ func checkSchemaAt(schema, v any, path []any) *SchemaError {
 				}
 				return &SchemaError{Path: withPath(path, i), Reason: "missing"}
 			}
-			if e := checkSchemaAt(elems[i], a[i], withPath(path, i)); e != nil {
+			if e := checkSchemaAt(c, elems[i], a[i], withPath(path, i)); e != nil {
 				return e
 			}
 		}
@@ -319,7 +361,7 @@ func checkSchemaAt(schema, v any, path []any) *SchemaError {
 				keys = append(keys, k)
 			}
 			for _, k := range w5Keys(keys) {
-				if e := checkSchemaAt(values, m[k], withPath(path, k)); e != nil {
+				if e := checkSchemaAt(c, values, m[k], withPath(path, k)); e != nil {
 					return e
 				}
 			}
@@ -350,7 +392,7 @@ func checkSchemaAt(schema, v any, path []any) *SchemaError {
 				}
 				return &SchemaError{Path: withPath(path, k), Reason: "missing"}
 			}
-			if e := checkSchemaAt(f, x, withPath(path, k)); e != nil {
+			if e := checkSchemaAt(c, f, x, withPath(path, k)); e != nil {
 				return e
 			}
 		}

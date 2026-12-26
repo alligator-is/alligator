@@ -127,6 +127,19 @@ pub fn bench_with(b: u8, o: Extra) -> Bench {
     Bench { k, dir, at, told }
 }
 
+/// The node started again from its folder: what it had not written is gone.
+pub fn again(x: Bench) -> Bench {
+    let of = x.at.clone();
+    let setup = setup_of(&x.dir.0, Arc::new(move || of.load(SeqCst)));
+    let told = Arc::new(AtomicUsize::new(0));
+    let of = told.clone();
+    let changed = Box::new(move || {
+        of.fetch_add(1, SeqCst);
+    });
+    let k = create_key_renew(Arc::new(trust_of(setup)), changed, Some(0.5));
+    Bench { k, told, ..x }
+}
+
 pub fn bench(b: u8, devices: &[u8]) -> Bench {
     let devices = devices.to_vec();
     bench_with(
@@ -199,7 +212,12 @@ impl Bench {
     }
 
     pub fn renew(&self, c: KeyRenewRequest) -> Option<u64> {
-        request_renewal(&self.k, &c).unwrap()
+        request_renewal(&self.k, &c).unwrap().from
+    }
+
+    /// The other devices the answer names.
+    pub fn also(&self, c: KeyRenewRequest) -> Vec<PeerId> {
+        request_renewal(&self.k, &c).unwrap().also
     }
 
     pub fn refuses(&self, c: KeyRenewRequest, why: &str) {
@@ -231,10 +249,15 @@ impl Bench {
     }
 }
 
+/// All keys the ring has.
+pub fn keys_of(r: &KeyRing) -> Vec<String> {
+    r.keys.values().map(|k| k.key.clone()).collect()
+}
+
 /// Hands over what `from` knows, as `node.key.sync` does.
 pub fn tell(from: &Bench, to: &Bench) -> Vec<TakeResult> {
     let by = &from.setup().identity.peer_id;
-    let keys: Vec<String> = from.ring().keys.values().cloned().collect();
+    let keys = keys_of(&from.ring());
     let take =
         |x: &KnownRenewal| take_trusted(&to.k.trust, Some(by), &x.entry, &x.by, &keys, to.now());
     offered_renewals(&from.k.trust).iter().map(take).collect()

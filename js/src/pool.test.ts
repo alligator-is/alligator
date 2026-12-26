@@ -70,7 +70,7 @@ test("simultaneous dialing: both sides keep the same connection (SPEC 5.2)", asy
 	assert.equal(a.dials, 1);
 	assert.equal(b.dials, 1);
 	// Preferred is the connection that a (smaller peer ID) dialed.
-	await waitFor("one connection each", () => poolConns(a.pool, b.id).length === 1 && poolConns(b.pool, a.id).length === 1);
+	await waitFor("one connection each", () => poolConns(a.pool, b.id).length === 1 && poolConns(b.pool, a.id).length === 1 && !poolPeek(b.pool, a.id)!.sc.initiator);
 	const [keepA] = poolConns(a.pool, b.id);
 	const [keepB] = poolConns(b.pool, a.id);
 	assert.equal(keepA!.sc.initiator, true, "a dialed");
@@ -126,18 +126,15 @@ async function rawDial(from: Node, to: Node, features = 0n): Promise<RpcConn> {
 test("two dialed at once: the acceptor waits which one the initiator keeps (SPEC 5.2, PLANUNG 4f.8)", async (t) => {
 	const [a, b] = await twoNodes(t);
 	const first = await rawDial(a, b);
-	await waitFor("b sees the first", () => poolConns(b.pool, a.id).length === 1);
-	const inFirst = poolConns(b.pool, a.id)[0]!;
 	const second = await rawDial(a, b);
-	await waitFor("b sees both", () => poolConns(b.pool, a.id).length === 2);
 	await sleep(120); // longer than drainGraceMs
-	assert.ok(poolConns(b.pool, a.id).every((c) => !c.draining), "b drops none by itself");
+	assert.equal(poolConns(b.pool, a.id).length, 0, "neither counts yet");
 	// a keeps the older one and closes the other without a word
 	poolAdd(a.pool, first);
 	closeRpc(second);
-	await waitFor("one left", () => poolConns(b.pool, a.id).length === 1);
+	await waitFor("b sees it", () => poolConns(b.pool, a.id).length === 1);
 	assert.equal(await call(await poolGet(b.pool, a.id), "who"), a.name, "b may send too, without a call of a");
-	assert.equal(poolPeek(b.pool, a.id), inFirst);
+	assert.equal(poolConns(b.pool, a.id).length, 1);
 	assert.ok(!first.draining && !first.closed);
 	assert.equal(b.dials, 0);
 });
@@ -148,9 +145,8 @@ test("a new accepted connection replaces the old one only with its first message
 	await waitFor("b counts it", () => poolPeek(b.pool, a.id) !== undefined);
 	const inOld = poolPeek(b.pool, a.id)!;
 	const fresh = await rawDial(a, b);
-	await waitFor("b sees both", () => poolConns(b.pool, a.id).length === 2);
 	await sleep(120);
-	assert.equal(poolPeek(b.pool, a.id), inOld, "still the old one");
+	assert.deepEqual(poolConns(b.pool, a.id), [inOld], "still the old one");
 	assert.ok(!old.draining && !old.closed);
 	poolAdd(a.pool, fresh);
 	await waitFor("the old one is gone", () => old.closed);

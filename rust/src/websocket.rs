@@ -610,8 +610,10 @@ pub fn check_ws_upgrade(h: &WsHead, path: Option<&str>, origins: &[String]) -> R
     Ok(key.to_string())
 }
 
-/// The client behind a trusted proxy (WS15): the last entry of `Forwarded: for=`, otherwise
-/// of `X-Forwarded-For`.
+/// The client behind a trusted proxy (WS15): the last entry of `Forwarded: for=` or
+/// `X-Forwarded-For`. A proxy sets one of them and may pass on the other as the client sent it: if
+/// both are there, they have to name the same address. Otherwise, or if one holds no IP, `None`: the
+/// address of the proxy counts.
 pub fn ws_forwarded_for(h: &WsHead) -> Option<IpAddr> {
     let strip = |v: &str| -> Option<IpAddr> {
         let mut x = v.trim().trim_matches('"');
@@ -624,24 +626,17 @@ pub fn ws_forwarded_for(h: &WsHead) -> Option<IpAddr> {
         }
         x.parse::<IpAddr>().ok().map(|a| a.to_canonical())
     };
-    let split = |name: &str| -> Vec<String> {
-        h.headers
-            .get(name)
-            .into_iter()
-            .flatten()
-            .flat_map(|v| v.split(',').map(str::to_string))
-            .collect()
+    let last = |name: &str| h.headers.get(name)?.last()?.split(',').next_back();
+    let xff = last("x-forwarded-for");
+    let Some(fwd) = last("forwarded") else {
+        return strip(xff?);
     };
-    if let Some(last) = split("forwarded").last() {
-        let f = last
-            .split(';')
-            .map(str::trim)
-            .find(|p| p.len() > 4 && p[..4].eq_ignore_ascii_case("for="));
-        if let Some(ip) = f.and_then(|p| strip(&p[4..])) {
-            return Some(ip);
-        }
-    }
-    split("x-forwarded-for").last().and_then(|v| strip(v))
+    let ip = fwd.split(';').map(str::trim).find_map(|p| {
+        let (name, v) = p.split_at_checked(4)?;
+        name.eq_ignore_ascii_case("for=").then_some(v)
+    });
+    let ip = strip(ip?)?;
+    xff.is_none_or(|x| strip(x) == Some(ip)).then_some(ip)
 }
 
 /// `ws.trustedProxies` as prefixes (address, length).
@@ -860,10 +855,11 @@ fn serve_ws_conn(node: &NodeShared, stream: TcpStream, addr: SocketAddr, o: Arc<
         }
     }
     let node = node.clone();
-    tokio::spawn(async move {
+    let gone = a.as_ref().map(|a| a.gone.clone());
+    let serve = async move {
         let free = |node: &NodeShared, a: Option<crate::limits::Admission>| {
-            if let Some(mut a) = a {
-                release(node, &mut a);
+            if let Some(a) = a {
+                release(node, &a);
             }
         };
         let sock = socket_handle(&stream);
@@ -922,6 +918,16 @@ fn serve_ws_conn(node: &NodeShared, stream: TcpStream, addr: SocketAddr, o: Arc<
             Some(left),
             invite_key(Some(remote)),
         );
+    };
+    tokio::spawn(async move {
+        match gone {
+            Some(gone) => tokio::select! {
+                // it had to make room for another handshake: its stream is dropped
+                () = gone.notified() => {}
+                () = serve => {}
+            },
+            None => serve.await,
+        }
     });
 }
 

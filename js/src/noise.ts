@@ -228,6 +228,15 @@ function finish(hs: HandshakeState): Transport {
  * Writes the next handshake message. After message 2 (responder) `transport` is set.
  */
 export function writeHandshake(hs: HandshakeState, payload: Uint8Array): { message: Uint8Array; transport?: Transport } {
+	try {
+		return writeNext(hs, payload);
+	} catch (e) {
+		hs.step = -1; // as after an error while reading
+		throw e;
+	}
+}
+
+function writeNext(hs: HandshakeState, payload: Uint8Array): { message: Uint8Array; transport?: Transport } {
 	const ss = hs.ss;
 	if (hs.initiator && hs.step === 0) {
 		// -> e, es, s, ss

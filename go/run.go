@@ -103,6 +103,9 @@ type RunningNode struct {
 	QUIC []string
 	// Local is the path of the local transport (11.1); "" = off.
 	Local string
+	// PkarrError is what went wrong when the node handed its entry to the pkarr relays at the start; nil:
+	// nothing. It tries again. Worth a line in the log.
+	PkarrError error
 	// Discovery is what runs besides TCP: "mdns", "pkarr", "dht",
 	// "mainline".
 	Discovery []string
@@ -124,6 +127,7 @@ type RunningNode struct {
 	svc       *Service
 	nc        NodeConfig
 	listeners []net.Listener
+	heard     reachHeard // for the reachability check (12.2)
 	mdns      *MDNSResponder
 	dht       *NodeDHT      // with "dht" (2.3, 2.4)
 	mainline  *nodeMainline // with "mainline" (2.5)
@@ -346,7 +350,11 @@ func RunNode(path string, opts RunOptions) (*RunningNode, error) {
 		RPC:      rpc(),
 		RPCFunc:  rpc,
 		Limits:   setup.Limits,
-		OnConn:   func(conn *RPCConn) { trackRunConn(n, conn) },
+		OnConn: func(conn *RPCConn) {
+			trackRunConn(n, conn)
+			MeetKeys(n.share, conn)
+		},
+		Heard: n.heard.add,
 		// one counter for TCP, WebSocket and relays (WSB6); own connections count for
 		// connections and connectionsPerPeer (VM17)
 		Gate: NewGate(setup.Limits),
@@ -643,7 +651,7 @@ func startRunNode(ctx context.Context, n *RunningNode, loaded *LoadedNode, opts 
 	}
 	recheck, rechecks := reachRecheck()
 	parts.recheck = recheck
-	go reachLoop(ctx, rec, bound, quic, rechecks)
+	go reachLoop(ctx, rec, bound, quic, &n.heard, rechecks)
 	// relays (12.3, PLANUNG U1–U6): a reservation at each, not while public
 	n.Admin.SetRelays(c.Relay.Use)
 	wake := newRelayWake()
@@ -669,22 +677,10 @@ func startRunNode(ctx context.Context, n *RunningNode, loaded *LoadedNode, opts 
 	}
 	if len(c.Pkarr) > 0 {
 		publish := func() error { return publishNodePkarr(ctx, setup, c.Pkarr, n.find.now()) }
-		if err := publish(); err != nil {
-			return parts, fmt.Errorf("pkarr: %w", err)
-		}
+		// a relay that does not answer is no reason not to start: the others have the entry, and the node
+		// tries again
+		n.PkarrError = startPkarrLoop(ctx, publish, PkarrRetry)
 		parts.pkarr = publish
-		go func() {
-			t := time.NewTicker(PkarrRepublish)
-			defer t.Stop()
-			for {
-				select {
-				case <-ctx.Done():
-					return
-				case <-t.C:
-					publish()
-				}
-			}
-		}()
 		n.Discovery = append(n.Discovery, "pkarr")
 	}
 	startNodeKeyWatch(n, loaded.Path, parts.pkarr, opts.KeyTick)

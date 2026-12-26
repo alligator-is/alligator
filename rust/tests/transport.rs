@@ -108,6 +108,33 @@ async fn mac_error_closes_the_connection() {
     assert_eq!(recv(&mut c).await.err(), Some(TransportError::Closed));
 }
 
+/// The nonce does not move on after a MAC error: the next message could still be opened.
+#[tokio::test]
+async fn nothing_is_read_any_more_after_a_mac_error() {
+    let remote = server_id();
+    let (addr, h) = serve(opts(), true).await;
+    let (mut c, _) = connect(&addr, &client_cfg(&remote, "test"), b"x")
+        .await
+        .unwrap();
+    let (mut s, _) = h.await.unwrap().unwrap();
+    write_frame(&mut c.stream, &[7u8; 40]).await.unwrap();
+    send(&mut c, b"after it").await.unwrap();
+    for _ in 0..2 {
+        assert_eq!(recv(&mut s).await.err(), Some(TransportError::Connection));
+    }
+    // the same for the first message (HS1)
+    let (addr, h) = serve(opts(), true).await;
+    let (mut c, _) = connect(&addr, &client_cfg(&remote, "test"), b"x")
+        .await
+        .unwrap();
+    let (mut s, _) = h.await.unwrap().unwrap();
+    write_frame(&mut c.stream, &[7u8; 40]).await.unwrap();
+    send(&mut c, b"after it").await.unwrap();
+    let wait = Duration::from_secs(5);
+    assert!(await_peer(&mut s, wait).await.is_err());
+    assert!(recv(&mut s).await.is_err());
+}
+
 #[tokio::test]
 async fn length_zero_is_a_connection_error() {
     let remote = server_id();

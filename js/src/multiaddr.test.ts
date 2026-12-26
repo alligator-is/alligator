@@ -123,3 +123,11 @@ test("connectAddrs: Happy Eyeballs with 250 ms delay", async (t) => {
 	for (const a of quic) await assert.rejects(connectAddrs([a], cfg, local), (e) => isAlligatorError(e, "multiaddr") && /not dialable/.test((e as Error).message));
 	await assert.rejects(connectAddrs([], cfg, local), (e) => isAlligatorError(e, "multiaddr"));
 });
+
+test("a local path never leads to another machine (IN10)", () => {
+	const path = (s: string) => (dialTarget(parseMultiaddr(`/unix/${s}`)).address as { path: string }).path;
+	assert.equal(path("\\\\.\\pipe\\alligator-1"), "\\\\.\\pipe\\alligator-1");
+	assert.equal(path("run/node.sock"), "/run/node.sock");
+	const other = ["\\\\host\\pipe\\x", "/host/pipe/x", "\\\\.\\UNC\\host\\pipe\\x", "\\\\.\\pipe\\..\\UNC\\host\\pipe\\x", "\\\\.\\pipe\\a/../x", "\\\\?\\UNC\\host\\pipe\\x", "\\\\.\\pipe\\"];
+	for (const s of other) assert.throws(() => path(s), (e) => isAlligatorError(e, "multiaddr") && /not dialable/.test(e.message), s);
+});

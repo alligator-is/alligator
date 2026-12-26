@@ -109,6 +109,8 @@ func quicReaches(e *QUICEndpoint, to netip.AddrPort) bool {
 // listenQUIC opens the QUIC addresses from "listen" and serves them with the limits of 9.2.
 func listenQUIC(ctx context.Context, n *RunningNode) ([]netip.AddrPort, error) {
 	var out []netip.AddrPort
+	nc := n.nc
+	nc.Heard = n.heard.addQUIC
 	for _, addr := range n.Setup.QUICListen {
 		e, err := OpenQUIC(QUICOptions{Addr: addr, Listen: true, Seed: n.quic.seed})
 		if err != nil {
@@ -117,7 +119,7 @@ func listenQUIC(ctx context.Context, n *RunningNode) ([]netip.AddrPort, error) {
 		n.quic.mu.Lock()
 		n.quic.listen = append(n.quic.listen, e)
 		n.quic.mu.Unlock()
-		n.serving.Go(func() { ServeQUIC(ctx, e, n.svc, n.nc) })
+		n.serving.Go(func() { ServeQUIC(ctx, e, n.svc, nc) })
 		n.QUIC = append(n.QUIC, e.Addr.String())
 		out = append(out, unmapped(e.Addr.AddrPort()))
 	}

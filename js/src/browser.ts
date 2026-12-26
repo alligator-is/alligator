@@ -6,7 +6,7 @@
  * as bytes), no listening, no mDNS, no pkarr. Shipped as `.js` by stripping the types
  * (`npm run build:browser`).
  */
-import { concatBytes } from "./bytes.ts";
+import { dropBytes, newByteQueue, peekBytes, pushBytes, queuedBytes } from "./bytes.ts";
 import { byteSocket } from "./bytesocket.ts";
 import { alligatorError } from "./errors.ts";
 import { lateRefusal, openRelayed, watchRelaying, type Relaying } from "./guests.ts";
@@ -174,27 +174,35 @@ export function browserWsOpener(url: string): Opener {
 		open: () => {
 			const ws = new WebSocket(url);
 			ws.binaryType = "arraybuffer";
-			let pending: Uint8Array = EMPTY;
-			const queue: Uint8Array<ArrayBuffer>[] = [];
+			const pending = newByteQueue();
+			const queue: Array<{ msg: Uint8Array<ArrayBuffer>; written?: () => void }> = [];
 			let endWanted = false;
 			let timer: ReturnType<typeof setTimeout> | undefined;
 			const pump = () => {
 				timer = undefined;
 				if (ws.readyState !== WebSocket.OPEN) return;
-				while (queue.length && ws.bufferedAmount <= WS_SEND_HIGH) ws.send(queue.shift()!);
+				while (queue.length && ws.bufferedAmount <= WS_SEND_HIGH) {
+					const q = queue.shift()!;
+					ws.send(q.msg);
+					if (q.written) queueMicrotask(q.written);
+				}
 				// a WebSocket cannot half-close: the own end closes it (3.1)
 				if (queue.length) timer = setTimeout(pump, 10);
 				else if (endWanted) ws.close(1000);
 			};
 			const b = byteSocket({
-				write(chunk) {
-					pending = pending.length ? concatBytes(pending, chunk) : chunk;
-					while (pending.length >= 2) {
-						const n = (pending[0]! << 8) | pending[1]!;
-						if (pending.length < 2 + n) break;
-						queue.push(pending.slice(2, 2 + n));
-						pending = pending.subarray(2 + n);
+				write(chunk, written) {
+					pushBytes(pending, chunk);
+					while (queuedBytes(pending) >= 2) {
+						const p = peekBytes(pending);
+						const n = (p[0]! << 8) | p[1]!;
+						if (p.length < 2 + n) break;
+						queue.push({ msg: new Uint8Array(p.subarray(2, 2 + n)) });
+						dropBytes(pending, 2 + n);
 					}
+					const last = queue.at(-1);
+					if (last) last.written = written;
+					else queueMicrotask(written);
 					if (!timer) pump();
 				},
 				end() {
@@ -256,11 +264,12 @@ function streamSocket(opened: Promise<Stream>, onEnd: () => void) {
 		}
 	};
 	const b = byteSocket({
-		write(chunk) {
+		write(chunk, written) {
 			const c = chunk.slice();
 			chain = chain.then(async () => {
 				const s = await opened;
 				for (let i = 0; i < c.length; i += RELAY_CHUNK) await streamSend(s, c.subarray(i, i + RELAY_CHUNK));
+				written();
 			});
 			chain.catch((e: unknown) => b.fail(e instanceof Error ? e : linkError()));
 		},

@@ -11,6 +11,7 @@ mod deny;
 mod dev;
 mod i18n;
 mod invite;
+mod invite_device;
 mod json_edit;
 mod known_keys;
 mod messages;
@@ -32,6 +33,7 @@ mod release;
 mod roots;
 mod run;
 mod service;
+mod shown;
 mod ticket;
 mod time;
 mod types;
@@ -39,8 +41,21 @@ mod ui;
 
 use std::io::Write;
 use std::path::{Path, PathBuf};
+use std::sync::OnceLock;
 
 use i18n::{Lang, R, detect_lang, fail, system_locale, text};
+
+/// The value of `ALLIGATOR_PASSPHRASE`, taken out of the environment at the start.
+static GIVEN_PASSPHRASE: OnceLock<Option<String>> = OnceLock::new();
+
+/// Takes the passphrase out of the environment, so that no program the command starts gets it
+/// (build tools with scripts of other packages, a service, the app; PLANUNG RA1).
+fn take_passphrase() {
+    let given = std::env::var("ALLIGATOR_PASSPHRASE").ok();
+    // SAFETY: called first in `main`, while there is only this thread.
+    unsafe { std::env::remove_var("ALLIGATOR_PASSPHRASE") };
+    let _ = GIVEN_PASSPHRASE.set(given);
+}
 
 /// Input and output of a command.
 pub struct Io {
@@ -51,10 +66,10 @@ pub struct Io {
 impl Io {
     pub fn out(&mut self, s: &str) {
         let mut o = std::io::stdout().lock();
-        let _ = writeln!(o, "{s}");
+        let _ = writeln!(o, "{}", shown::shown(s));
     }
     pub fn err(&mut self, s: &str) {
-        let _ = writeln!(std::io::stderr().lock(), "{s}");
+        let _ = writeln!(std::io::stderr().lock(), "{}", shown::shown(s));
     }
     pub fn flush(&mut self) {
         let _ = std::io::stdout().flush();
@@ -84,8 +99,8 @@ impl Io {
     /// The passphrase: `ALLIGATOR_PASSPHRASE` or read hidden from the terminal
     /// (`confirm`: ask twice). It is never printed and never stored.
     pub fn passphrase(&mut self, prompt: &str, confirm: bool) -> R<String> {
-        if let Ok(p) = std::env::var("ALLIGATOR_PASSPHRASE") {
-            return Ok(p);
+        if let Some(Some(p)) = GIVEN_PASSPHRASE.get() {
+            return Ok(p.clone());
         }
         let p = passphrase::prompt_hidden(prompt)?;
         if confirm && passphrase::prompt_hidden(&i18n::msg(self.lang, "again", &p!()))? != p {
@@ -130,6 +145,7 @@ pub fn write_new(path: &Path, data: &[u8], secret: bool) -> R<()> {
 }
 
 fn main() {
+    take_passphrase();
     let argv: Vec<String> = std::env::args().skip(1).collect();
     // --lang also for the prompts; cli::run checks the value
     let own = args::split_dashes(&argv).0;

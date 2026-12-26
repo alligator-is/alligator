@@ -1,7 +1,8 @@
 //! mDNS (PLANUNG 4.6): vectors from vectors/mdns.json and search over loopback.
 
 use alligator::*;
-use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering::SeqCst};
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 fn peer(seed: &str, profile: &str) -> PeerId {
@@ -39,12 +40,22 @@ fn vectors() {
         let day = c["day"].as_u64().unwrap() as u32;
         assert_eq!(blinded_id(&net_key(s(&c["appKey"])), &p, day), s(&c["bid"]));
     }
+    for c in v["days"].as_array().unwrap() {
+        let days = serde_json::json!(mdns_days(c["nowMs"].as_u64().unwrap()));
+        assert_eq!(days, c["days"], "{}", c["nowMs"]);
+    }
+    for c in v["near"].as_array().unwrap() {
+        let own = names(&c["own"]);
+        let own: Vec<Vec<u8>> = own.iter().map(|x| ip_bytes(x).unwrap()).collect();
+        let near = mdns_near(&ip_bytes(s(&c["ip"])).unwrap(), &own);
+        assert_eq!(near, c["near"].as_bool().unwrap(), "{c}");
+    }
     for c in v["query"].as_array().unwrap() {
         let p = peer(s(&c["seed"]), s(&c["profile"]));
         let (b, n) = mdns_query(
             &net_key(s(&c["appKey"])),
             &p,
-            c["day"].as_u64().unwrap() as u32,
+            &mdns_days(c["nowMs"].as_u64().unwrap()),
             c["id"].as_u64().unwrap() as u16,
         );
         assert_eq!(hex::encode(b), s(&c["hex"]));
@@ -61,7 +72,7 @@ fn vectors() {
             &hex::decode(s(&c["query"])).unwrap(),
             s(&c["bid"]),
             c["port"].as_u64().unwrap() as u16,
-            &ips,
+            &|| ips.clone(),
             c["viaLoopback"].as_bool().unwrap(),
         );
         assert_eq!(
@@ -127,9 +138,10 @@ async fn over_loopback() {
             to: Some(r.addr),
             timeout: Duration::from_millis(ms),
             now_ms: now,
+            found: None,
         })
     };
-    let found = find(k.clone(), p.clone(), 2000, None).await.unwrap();
+    let found = find(k.clone(), p.clone(), 300, None).await.unwrap();
     let texts: Vec<String> = found.iter().map(|a| multiaddr_text(a).unwrap()).collect();
     assert_eq!(
         texts,
@@ -143,11 +155,139 @@ async fn over_loopback() {
     );
     let other = peer(&"01".repeat(32), "classic");
     assert!(find(k.clone(), other, 300, None).await.unwrap().is_empty());
-    let yesterday = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .unwrap()
-        .as_millis() as u64
-        - 86_400_000;
-    assert_eq!(find(k, p, 2000, Some(yesterday)).await.unwrap().len(), 2);
     close_mdns(&r);
+}
+
+const MIDNIGHT: u64 = 20_808 * 86_400_000;
+
+/// Around midnight a clock that is off by a few minutes finds the peer nevertheless.
+#[tokio::test]
+async fn midnight() {
+    let (p, k) = (peer(&"02".repeat(32), "classic"), net_key("test"));
+    let node = Arc::new(AtomicU64::new(MIDNIGHT + 120_000));
+    let r = serve(&p, &k, node.clone()).await;
+    let at = async |now: u64| {
+        let o = MdnsFindOptions {
+            k_net: k.clone(),
+            peer: p.clone(),
+            to: Some(r.addr),
+            timeout: Duration::from_millis(200),
+            now_ms: Some(now),
+            found: None,
+        };
+        find_mdns(o).await.unwrap().len()
+    };
+    assert_eq!(at(MIDNIGHT - 60_000).await, 1, "the searcher is behind");
+    node.store(MIDNIGHT - 60_000, SeqCst);
+    assert_eq!(at(MIDNIGHT + 120_000).await, 1, "the searcher is ahead");
+    assert_eq!(at(MIDNIGHT + 43_200_000).await, 0, "by day only today");
+    close_mdns(&r);
+}
+
+async fn serve(p: &PeerId, k: &[u8], now: Arc<AtomicU64>) -> MdnsResponder {
+    let own = k.to_vec();
+    serve_mdns(MdnsServeOptions {
+        k_nets: Arc::new(move || vec![own.clone()]),
+        peer: p.clone(),
+        tcp_port: 4100,
+        ips: Arc::new(|| vec![ip_bytes("127.0.0.1").unwrap()]),
+        bind: Some("127.0.0.1:0".parse().unwrap()),
+        now: Some(Arc::new(move || now.load(SeqCst))),
+    })
+    .await
+    .unwrap()
+}
+
+/// One that repeats a question gets at most five answers in a second.
+#[tokio::test]
+async fn who_repeats_a_question() {
+    let (p, k) = (peer(&"02".repeat(32), "classic"), net_key("test"));
+    let r = serve(&p, &k, Arc::new(AtomicU64::new(MIDNIGHT + 43_200_000))).await;
+    let c = tokio::net::UdpSocket::bind("127.0.0.1:0").await.unwrap();
+    let (q, _) = mdns_query(&k, &p, &[20_808], 7);
+    for _ in 0..12 {
+        c.send_to(&q, r.addr).await.unwrap();
+    }
+    let (mut n, mut buf) = (0, [0; 9001]);
+    let more = Duration::from_millis(300);
+    while tokio::time::timeout(more, c.recv_from(&mut buf))
+        .await
+        .is_ok()
+    {
+        n += 1;
+    }
+    assert_eq!(n, MDNS_REPLIES_PER_IP);
+    close_mdns(&r);
+}
+
+/// What a script sends as answers: which socket, which address, after how many ms.
+type Script = Vec<(usize, String, u64)>;
+
+/// Answers one search with the script; socket 0 is the one the query goes to.
+async fn answered(script: Script, timeout: u64) -> (Vec<String>, Duration) {
+    let (p, k) = (peer(&"02".repeat(32), "classic"), net_key("test"));
+    let mut socks = Vec::new();
+    for _ in 0..7 {
+        socks.push(tokio::net::UdpSocket::bind("127.0.0.1:0").await.unwrap());
+    }
+    let to = socks[0].local_addr().unwrap();
+    let (p2, k2) = (p.clone(), k.clone());
+    let task = tokio::spawn(async move {
+        let mut buf = vec![0; 9001];
+        loop {
+            let (n, from) = socks[0].recv_from(&mut buf).await.unwrap();
+            let now = std::time::SystemTime::now();
+            let now = now.duration_since(std::time::UNIX_EPOCH).unwrap();
+            let bid = blinded_id(&k2, &p2, mdns_day(now.as_millis() as u64));
+            for (i, ip, wait) in &script {
+                tokio::time::sleep(Duration::from_millis(*wait)).await;
+                let ips = || vec![ip_bytes(ip).unwrap()];
+                let a = mdns_reply(&buf[..n], &bid, 4100, &ips, false).unwrap();
+                socks[*i].send_to(&a, from).await.unwrap();
+            }
+        }
+    });
+    let parts: Arc<Mutex<Vec<String>>> = Arc::default();
+    let own = parts.clone();
+    let began = std::time::Instant::now();
+    let all = find_mdns(MdnsFindOptions {
+        k_net: k,
+        peer: p,
+        to: Some(to),
+        timeout: Duration::from_millis(timeout),
+        now_ms: None,
+        found: Some(Arc::new(move |l: &[Vec<u8>]| {
+            let text = l.iter().map(|a| multiaddr_text(a).unwrap());
+            own.lock().unwrap().extend(text);
+        })),
+    })
+    .await
+    .unwrap();
+    task.abort();
+    let parts = parts.lock().unwrap().clone();
+    let all: Vec<String> = all.iter().map(|a| multiaddr_text(a).unwrap()).collect();
+    assert_eq!(all, parts, "each answer at once");
+    let ip = |a: &String| a.split('/').nth(2).unwrap().to_string();
+    (parts.iter().map(ip).collect(), began.elapsed())
+}
+
+/// A false answer that comes first does not hide the real one, and nobody outside the LAN is dialled.
+#[tokio::test]
+async fn false_answers() {
+    let real = (0, "192.168.1.9".to_string(), 50);
+    let from = |i: usize, ip: &str| (i, ip.to_string(), 0);
+    let (got, _) = answered(vec![from(1, "10.9.9.9"), real.clone()], 250).await;
+    assert_eq!(got, ["10.9.9.9", "192.168.1.9"], "both");
+    let mut many: Script = (1..9).map(|n| from(1, &format!("10.9.9.{n}"))).collect();
+    many.push(real.clone());
+    let (got, _) = answered(many, 250).await;
+    assert_eq!(got, ["10.9.9.1", "192.168.1.9"], "one sender counts once");
+    let mut outside: Script = (1..7).map(|i| from(i, "203.0.113.9")).collect();
+    outside.push(real);
+    let (got, _) = answered(outside, 250).await;
+    assert_eq!(got, ["192.168.1.9"], "outside the LAN");
+    let six = (1..7).map(|i| from(i, &format!("10.9.9.{i}"))).collect();
+    let (got, took) = answered(six, 5000).await;
+    assert_eq!(got.len(), MDNS_ANSWERS);
+    assert!(took < Duration::from_secs(3), "four senders are enough");
 }

@@ -14,7 +14,7 @@ use std::sync::{Arc, Mutex, Weak};
 
 use crate::addrrecord::{
     AddressBook, AddressRecord, AddressRecordError, PutResult, create_address_record,
-    get_address_record, put_address_record,
+    get_address_record, put_address_record, put_address_record_of,
 };
 use crate::audit::now_ms as now_ms_i64;
 use crate::cbor::Value;
@@ -96,13 +96,14 @@ pub(crate) fn ip_scope(ip: IpAddr) -> &'static str {
     }
 }
 
-/// Kind of a multiaddr by its first part; `unix` is `local`.
+/// Kind of a multiaddr by its first part; `unix` is `local`, and so is one that cannot be read:
+/// nobody dials or publishes it.
 pub fn addr_scope(ma: &[u8]) -> &'static str {
     let Ok(cs) = multiaddr_components(ma) else {
-        return SCOPE_PUBLIC;
+        return SCOPE_LOCAL;
     };
     let Some(h) = cs.first() else {
-        return SCOPE_PUBLIC;
+        return SCOPE_LOCAL;
     };
     match h.code {
         MA_IP4 => ip4_scope(h.value),
@@ -242,8 +243,9 @@ pub fn lookup_args(args: &[Value]) -> Option<PeerId> {
     }
 }
 
-/// Takes records from an answer into the store; returns the valid record of
-/// `peer` if included.
+/// Takes the record of `peer` from an answer into the store and returns it, if it is there and valid.
+/// Others in it do not get into the store: nobody has asked for them, and they could push out all
+/// honest ones.
 pub fn take_lookup_result(
     book: &mut AddressBook,
     peer: &PeerId,
@@ -259,12 +261,8 @@ pub fn take_lookup_result(
     let mut found = false;
     for x in list {
         let Value::Bytes(rec) = x else { continue };
-        let (res, r) = put_address_record(book, rec, now_ms);
-        if matches!(res, PutResult::Ok | PutResult::Known | PutResult::Old)
-            && r.is_some_and(|r| r.peer_id == *peer)
-        {
-            found = true;
-        }
+        let (res, _) = put_address_record_of(book, rec, now_ms, Some(peer));
+        found |= matches!(res, PutResult::Ok | PutResult::Known | PutResult::Old);
     }
     if !found {
         return None;

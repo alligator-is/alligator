@@ -133,6 +133,9 @@ pub struct RunningNode {
     pub local: Option<String>,
     /// What runs besides TCP: `mdns`, `pkarr`, `dht`, `mainline`.
     pub discovery: Vec<String>,
+    /// What went wrong when the node handed its entry to the pkarr relays at the start; it tries
+    /// again. Worth a line in the log.
+    pub pkarr_error: Option<String>,
     /// UDP port of the mDNS answers, if on.
     pub mdns_port: Option<u16>,
     /// UDP port of the own DHT, if on (2.3).
@@ -222,11 +225,43 @@ pub async fn node_dial(
 /// Accepts an invitation (PLANUNG EL9, EL14–EL16): the node dials the inviting node like
 /// `node_dial`, redeems the code with `$invite` (with the bit mutual and `back_groups` with a
 /// counter-token for A), checks the token and keeps it in `held/` with
-/// `held/<token-ref>.root`. The returned connection is admitted at once (EL12).
+/// `held/<token-ref>.root`. The returned connection is admitted at once (EL12). An invitation for
+/// an own device is refused, see [`accept_device`].
 pub async fn accept_invite(
     n: &RunningNode,
     text: &str,
     back_groups: Option<Vec<String>>,
+) -> Result<crate::invites::InviteAccepted, crate::rpc::CallError> {
+    accept_as(n, text, back_groups, false, false).await
+}
+
+/// Accepts an invitation like [`accept_invite`], and from now on this node takes the key of the
+/// network from the inviting node, instead of the one through whom it came in (2.6): for a guest whose
+/// inviting node is excluded. A node that renews the key itself refuses.
+pub async fn accept_following(
+    n: &RunningNode,
+    text: &str,
+    back_groups: Option<Vec<String>>,
+) -> Result<crate::invites::InviteAccepted, crate::rpc::CallError> {
+    accept_as(n, text, back_groups, false, true).await
+}
+
+/// Accepts an invitation for an own device (EL23): each node takes the other as a device of the same
+/// person. It may use all groups of `invite.groups` here from then on and report other devices as
+/// lost, so ask before calling this. [`accept_invite`] refuses such an invitation.
+pub async fn accept_device(
+    n: &RunningNode,
+    text: &str,
+) -> Result<crate::invites::InviteAccepted, crate::rpc::CallError> {
+    accept_as(n, text, None, true, false).await
+}
+
+async fn accept_as(
+    n: &RunningNode,
+    text: &str,
+    back_groups: Option<Vec<String>>,
+    device: bool,
+    follow: bool,
 ) -> Result<crate::invites::InviteAccepted, crate::rpc::CallError> {
     let Some(p) = n.parts.clone() else {
         return Err(crate::rpc::call_error(
@@ -234,10 +269,12 @@ pub async fn accept_invite(
             Some("node cannot dial"),
         ));
     };
-    crate::invites::accept_invite_with(&p.setup.clone(), &dial_partser(p), text, back_groups).await
+    let setup = p.setup.clone();
+    let dial = dial_partser(p);
+    crate::invites::accept_invite_with(&setup, &dial, text, back_groups, device, follow).await
 }
 
-/// The dialing of `accept_invite` and `admin.invites.accept`: the preferred connection of
+/// The dialing of `accept_invite`, `accept_device` and `admin.invites.accept`: the preferred connection of
 /// the node, dialing the addresses of the invitation only without one; a new one of its own
 /// could be closed at once as a duplicate (SPEC 5.2, PLANUNG ZBB5).
 fn dial_partser(p: Arc<crate::punch::NodeParts>) -> crate::invites::InviteDial {
@@ -615,14 +652,19 @@ pub async fn run_node(path: &Path, opts: RunOptions) -> Result<RunningNode, Stri
         dials_per_ip,
         clock,
     );
+    let heard = Arc::new(crate::reach::ReachHeard::default());
     let rpc = {
         let (setup, hook, skip) = (setup.clone(), opts.on_handler_error, opts.skip_output_check);
+        let h = heard.clone();
+        let hear = Arc::new(move |p: &PeerId, quic: bool| crate::reach::reach_heard(&h, p, quic))
+            as crate::rpc::HeardFn;
         let ping_after = opts.ping_after;
         Arc::new(move || {
             let base = node_rpc_config(&setup);
             RpcConfig {
                 on_handler_error: hook.clone(),
                 check_output: !skip,
+                heard: Some(hear.clone()),
                 ping_after: ping_after.or(base.ping_after),
                 ..base
             }
@@ -630,10 +672,12 @@ pub async fn run_node(path: &Path, opts: RunOptions) -> Result<RunningNode, Stri
     };
     let on_conn = {
         let (admin, mgr, setup) = (admin.clone(), mgr.clone(), setup.clone());
+        let share = keys.share.clone();
         Arc::new(move |conn: RpcConn| {
             track_conn(&admin, &conn, "in");
             close_excluded(&setup.keys, &conn);
             manager_add(&mgr, &conn);
+            meet_keys(&share, &conn);
             sync_soon(setup.clone(), mgr.clone());
             meet(&admin, &conn);
         }) as Arc<dyn Fn(RpcConn) + Send + Sync>
@@ -659,6 +703,7 @@ pub async fn run_node(path: &Path, opts: RunOptions) -> Result<RunningNode, Stri
         quic: Vec::new(),
         local: None,
         discovery: Vec::new(),
+        pkarr_error: None,
         tasks: Vec::new(),
         mdns_port: None,
         dht_port: None,
@@ -941,6 +986,7 @@ pub async fn run_node(path: &Path, opts: RunOptions) -> Result<RunningNode, Stri
             base,
             bound,
             quic,
+            heard.clone(),
             recheck.clone(),
         )));
         // relays (12.3, PLANUNG U1–U6): a reservation at each, not while public
@@ -950,7 +996,7 @@ pub async fn run_node(path: &Path, opts: RunOptions) -> Result<RunningNode, Stri
         let mut relays = None;
         if !record.relays.is_empty() {
             let (tasks, wake) =
-                crate::run_reach::start_relays(&record, svc.clone(), node_cfg(), &mgr);
+                crate::run_reach::start_relays(&record, svc.clone(), node_cfg(), &mgr, &keys.share);
             n.tasks.extend(tasks);
             relays = Some(wake);
         }
@@ -972,9 +1018,9 @@ pub async fn run_node(path: &Path, opts: RunOptions) -> Result<RunningNode, Stri
         }
         let mut pkarr = None;
         if !c.pkarr.is_empty() {
-            let (task, again) = crate::run_reach::start_pkarr(setup.clone(), c.pkarr.clone())
-                .await
-                .map_err(|e| format!("pkarr: {e}"))?;
+            let (task, again, error) =
+                crate::run_reach::start_pkarr(setup.clone(), c.pkarr.clone()).await;
+            n.pkarr_error = error;
             n.tasks.push(task);
             pkarr = Some(again);
             n.discovery.push("pkarr".into());

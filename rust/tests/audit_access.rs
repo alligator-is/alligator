@@ -265,9 +265,12 @@ async fn dial(addr: &str, rpc: RpcConfig) -> RpcConn {
         ..Hello::default()
     };
     let server: &'static PeerId = Box::leak(Box::new(id(&S2)));
-    let sc = connect_hello(addr, &hs(&S1, Some(server)), &hello)
+    let mut sc = connect_hello(addr, &hs(&S1, Some(server)), &hello)
         .await
         .unwrap();
+    // it counts at the other side from its first message on
+    let pad = encode_frames(&[Frame::Pad(vec![])]).unwrap();
+    send(&mut sc, &pad).await.unwrap();
     serve_rpc(sc, Some(svc), rpc)
 }
 

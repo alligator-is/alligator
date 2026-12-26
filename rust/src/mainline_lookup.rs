@@ -2,7 +2,7 @@
 //! (`dht_search`) with one path, other limits and IDs of 20 bytes. Same behaviour as
 //! `js/src/mainline-lookup.ts` and `go/mainline_lookup.go`.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -10,10 +10,11 @@ use tokio::sync::mpsc;
 use tokio::task::JoinSet;
 use tokio::time::Instant;
 
+use crate::dht_lookup::DHT_SLOW;
 use crate::dht_schedule::dht_search_days;
 use crate::dht_search::{
     create_dht_search, dht_search_answered, dht_search_done, dht_search_failed, dht_search_found,
-    dht_search_next,
+    dht_search_next, dht_search_slow,
 };
 use crate::dht_table::{DHT_BUCKET_SIZE, DHT_PER_SUBNET, DhtNode, dht_nearest, dht_usable};
 use crate::identity::PeerId;
@@ -70,10 +71,12 @@ pub(crate) async fn mainline_find(
     let (tx, mut results) = mpsc::unbounded_channel();
     let mut tokens: HashMap<Vec<u8>, Vec<u8>> = HashMap::new();
     let (mut answers, mut failures) = (0, 0);
+    let mut slow = VecDeque::new(); // when the nodes asked count as slow
     while !dht_search_done(&q) {
         for n in dht_search_next(&mut q) {
             let (s, tx, query) = (s.clone(), tx.clone(), query.clone());
             let wanted = Arc::downgrade(&wanted);
+            slow.push_back((Instant::now() + DHT_SLOW, n.clone()));
             tokio::spawn(async move {
                 let a = match address_of(&n) {
                     Some(to) => mainline_ask_for(&s, &to, &id, &query, &wanted).await,
@@ -82,8 +85,16 @@ pub(crate) async fn mainline_find(
                 let _ = tx.send((n, a));
             });
         }
-        let Ok(Some((n, a))) = tokio::time::timeout_at(end, results.recv()).await else {
-            break;
+        let wake = slow.front().map_or(end, |(at, _)| end.min(*at));
+        let (n, a) = match tokio::time::timeout_at(wake, results.recv()).await {
+            Ok(Some(x)) => x,
+            Err(_) if wake < end => {
+                if let Some((_, n)) = slow.pop_front() {
+                    dht_search_slow(&mut q, &n);
+                }
+                continue;
+            }
+            _ => break,
         };
         if lock(s).closed {
             break;

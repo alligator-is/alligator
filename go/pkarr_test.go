@@ -9,10 +9,14 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
+	"time"
 )
 
 type pkarrVectors struct {
@@ -238,4 +242,85 @@ func TestPkarrRelay(t *testing.T) {
 	// who does not know the network key finds nothing; an older key is asked after the new one (2.6)
 	wantEqual(t, "without the key", find(midnight+120_000, other), "")
 	wantEqual(t, "an older key too", find(midnight+120_000, other, kNet), "/ip4/203.0.113.10/tcp/4100")
+}
+
+// TestPkarrRelayLimits: a relay gets no more memory than an entry needs, and sends nobody elsewhere.
+func TestPkarrRelayLimits(t *testing.T) {
+	ctx := context.Background()
+	endless := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		for range 1000 {
+			if _, err := w.Write(make([]byte, 65_536)); err != nil {
+				return
+			}
+		}
+	}))
+	defer endless.Close()
+	if _, err := FetchPkarr(ctx, endless.URL, "x"); err == nil || !strings.Contains(err.Error(), "too long") {
+		t.Error("endless answer:", err)
+	}
+	var elsewhere atomic.Int32
+	other := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { elsewhere.Add(1) }))
+	defer other.Close()
+	redirect := httptest.NewServer(http.RedirectHandler(other.URL, http.StatusFound))
+	defer redirect.Close()
+	if _, err := FetchPkarr(ctx, redirect.URL, "x"); err == nil {
+		t.Error("GET followed")
+	}
+	if err := PublishPkarr(ctx, redirect.URL, "x", make([]byte, 100)); err == nil || elsewhere.Load() != 0 {
+		t.Error("PUT followed", err)
+	}
+}
+
+// TestPkarrOtherRelays: one relay that fails keeps the entry from no other, and the node tries again
+// soon.
+func TestPkarrOtherRelays(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	var up atomic.Bool
+	var got atomic.Int32
+	good := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { got.Add(1); w.WriteHeader(204) }))
+	defer good.Close()
+	bad := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		if up.Load() {
+			w.WriteHeader(204)
+		} else {
+			w.WriteHeader(500)
+		}
+	}))
+	defer bad.Close()
+	entries := []pkarrEntry{{"a", make([]byte, 100)}, {"b", make([]byte, 100)}}
+	err := handToRelays(ctx, []string{bad.URL, "http://127.0.0.1:1", good.URL}, entries)
+	if err == nil || !strings.Contains(err.Error(), bad.URL+": 500") || !strings.Contains(err.Error(), "pkarr relay http://127.0.0.1:1: ") || got.Load() != 2 {
+		t.Fatal(err, got.Load())
+	}
+	if err := startPkarrLoop(ctx, func() error { return handToRelays(ctx, []string{bad.URL, good.URL}, entries) }, 20*time.Millisecond); err == nil {
+		t.Fatal("no error of the first time")
+	}
+	up.Store(true)
+	n := got.Load()
+	time.Sleep(300 * time.Millisecond)
+	if got.Load() != n+2 {
+		t.Error("once more, then after the usual time:", got.Load()-n)
+	}
+}
+
+// TestRunNodeWithoutRelay: a node starts also if a pkarr relay does not answer.
+func TestRunNodeWithoutRelay(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "node.seed"), []byte(strings.Repeat("01", 32)), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cfg, _ := json.Marshal(map[string]any{"v": 1, "seed": "node.seed", "appKey": "test", "profile": "classic", "mode": "open", "mdns": false, "local": false,
+		"listen": []string{"/ip4/127.0.0.1/tcp/0"}, "pkarr": []string{"http://127.0.0.1:1"}})
+	if err := os.WriteFile(filepath.Join(dir, "node.json"), cfg, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	n, err := RunNode(filepath.Join(dir, "node.json"), RunOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer CloseNode(n)
+	if len(n.Addresses) != 1 || !slices.Contains(n.Discovery, "pkarr") || n.PkarrError == nil || !strings.Contains(n.PkarrError.Error(), "http://127.0.0.1:1") {
+		t.Fatal(n.Addresses, n.Discovery, n.PkarrError)
+	}
 }

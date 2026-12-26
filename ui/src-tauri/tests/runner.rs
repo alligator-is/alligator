@@ -64,7 +64,9 @@ fn new_node(dir: &Path) -> String {
     })
     .unwrap();
     let text = config_read(&path).unwrap();
-    assert!(text.contains("\"appKey\": \"ui-test\""), "{text}");
+    // the key in a file of its own, like the command (PLANUNG RA11)
+    assert!(!text.contains("ui-test"), "{text}");
+    assert_eq!(app_key_read(&path).unwrap(), "ui-test");
     let with = text.replace(
         "\"mode\": \"closed\",",
         "\"mode\": \"closed\",\n  \"mdns\": false,",
@@ -417,8 +419,6 @@ async fn a_node_from_a_project_with_its_app_key_in_a_file() {
     std::fs::write(project.join("project.json"), r#"{"name": "my-stack"}"#).unwrap();
     let path = new_node(&dir);
     let mut c = json(&config_read(&path).unwrap());
-    c.as_object_mut().unwrap().remove("appKey");
-    c["appKeyFile"] = "app.key".into();
     c["dht"] = serde_json::json!({"mode": "server", "scope": "lan"});
     config_write(&path, &c.to_string()).unwrap();
 
@@ -428,8 +428,9 @@ async fn a_node_from_a_project_with_its_app_key_in_a_file() {
         ..Default::default()
     };
     // as after `git clone`
-    let e = node_start(&r, start()).await.unwrap_err();
     let file = dir.join("app.key");
+    std::fs::remove_file(&file).unwrap();
+    let e = node_start(&r, start()).await.unwrap_err();
     assert_eq!(e.code, "appKeyFileMissing");
     assert_eq!(e.params["path"], file.display().to_string());
     assert!(!file.exists());

@@ -159,6 +159,22 @@ func TestLookupOneHop(t *testing.T) {
 	if _, _, ok := GetAddressRecord(b.rpc.Lookup.Book, c.id.PeerID, nowMs()); !ok {
 		t.Fatal("B did not store C")
 	}
+	// records nobody asked for do not get in, however many there are
+	full, answer := NewAddressBook(3), []any{}
+	for i := range 5 {
+		x := dhtTestID(t, byte(100+i))
+		rec, err := CreateAddressRecord(x, [][]byte{mustMa(t, "/ip4/203.0.113.66/tcp/1")}, 86_400, nowMs(), false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		answer = append(answer, rec)
+	}
+	if _, ok := TakeLookupResult(full, b.id.PeerID, answer, nowMs()); ok || len(full.entries) != 0 {
+		t.Fatal("foreign records:", len(full.entries))
+	}
+	if _, ok := TakeLookupResult(full, c.id.PeerID, append(answer, recs[0]), nowMs()); !ok || len(full.entries) != 1 {
+		t.Fatal("own record among foreign ones:", ok, len(full.entries))
+	}
 	if _, ok := TakeLookupResult(NewAddressBook(0), c.id.PeerID, []any{recs[0]}, nowMs()); !ok {
 		t.Fatal("A does not take over the record")
 	}

@@ -59,6 +59,34 @@ function sourceKey(ip: Uint8Array): string {
 	return toHex(c.length === 16 ? c.subarray(0, 8) : c);
 }
 
+/** Key of the network of an IP, for limits that a whole IPv6 prefix shares: the IPv4 address or the /48, as hex. */
+export function dhtNet(ip: Uint8Array): string {
+	const c = dhtCanonicalIp(ip);
+	return toHex(c.length === 16 ? c.subarray(0, 6) : c);
+}
+
+/** The network of a source key: the first 6 bytes of a /64. */
+const netOf = (source: string) => source.slice(0, 12);
+
+/**
+ * Whose entry gives way to a new one from `source` when the store is full: the network with the most
+ * entries, if it has at least two more than that of `source`, and of these the one that ends first.
+ * So nobody can keep the others out by filling the store. With equal numbers the smaller key counts.
+ */
+function givesWay(s: DhtStore, source: string): string | undefined {
+	const nets = new Map<string, number>();
+	for (const [k, n] of s.sources) nets.set(netOf(k), (nets.get(netOf(k)) ?? 0) + n);
+	let most: [string, number] = ["", (nets.get(netOf(source)) ?? 0) + 1];
+	for (const [k, n] of nets) if (n > most[1] || (n === most[1] && most[0] !== "" && k < most[0])) most = [k, n];
+	if (most[0] === "") return undefined;
+	let first: [string, number] | undefined;
+	for (const [k, e] of s.entries) {
+		if (netOf(e.source) !== most[0]) continue;
+		if (!first || e.exp < first[1] || (e.exp === first[1] && k < first[0])) first = [k, e.exp];
+	}
+	return first![0];
+}
+
 /** Still valid? An `exp` too far ahead means that the clock has jumped back since. */
 const alive = (e: DhtStored, nowMs: number) => nowMs <= e.exp && e.exp <= nowMs + DHT_MAX_EXP_AHEAD_MS;
 
@@ -80,7 +108,8 @@ function lookUp(s: DhtStore, key: string, nowMs: number): DhtStored | undefined 
 /**
  * Stores an entry if every rule allows it. `valid` checks signature and form; it is called
  * last and at most once, so that everything cheap is refused before. A higher `seq`
- * replaces the entry also when the store is full; it still counts for its first source.
+ * replaces the entry also when the store is full; it still counts for its first source. A new one
+ * takes the place of another when the store is full (`givesWay`).
  */
 export function dhtStorePut(s: DhtStore, p: DhtPut, valid: () => boolean, nowMs: number): DhtStoreResult {
 	if (nowMs > p.exp) return "expired";
@@ -92,8 +121,11 @@ export function dhtStorePut(s: DhtStore, p: DhtPut, valid: () => boolean, nowMs:
 	if (old) {
 		if (equalBytes(old.entry, p.entry)) return "known";
 		if (p.seq <= old.seq) return "old";
-	} else if (s.entries.size >= s.max || (s.sources.get(source) ?? 0) >= s.perIp) return "full";
+	} else if ((s.sources.get(source) ?? 0) >= s.perIp) return "full";
+	const loser = !old && s.entries.size >= s.max ? givesWay(s, source) : undefined;
+	if (!old && s.entries.size >= s.max && loser === undefined) return "full";
 	if (!valid()) return "invalid";
+	if (loser !== undefined) drop(s, loser, s.entries.get(loser)!);
 	if (!old) s.sources.set(source, (s.sources.get(source) ?? 0) + 1);
 	s.entries.set(key, { seq: p.seq, exp: p.exp, entry: p.entry.slice(), source });
 	return "ok";

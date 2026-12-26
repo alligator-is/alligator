@@ -4,9 +4,9 @@
  * go/mainline_lookup.go and rust/src/mainline_lookup.rs.
  */
 import { toHex } from "./bytes.ts";
-import { takeSearchPlace } from "./dht-lookup.ts";
+import { DHT_SLOW_MS, takeSearchPlace } from "./dht-lookup.ts";
 import { dhtSearchDays } from "./dht-schedule.ts";
-import { createDhtSearch, dhtSearchAnswered, dhtSearchDone, dhtSearchFailed, dhtSearchFound, dhtSearchNext } from "./dht-search.ts";
+import { createDhtSearch, dhtSearchAnswered, dhtSearchDone, dhtSearchFailed, dhtSearchFound, dhtSearchNext, dhtSearchSlow } from "./dht-search.ts";
 import { DHT_BUCKET_SIZE, DHT_PER_SUBNET, dhtNearest, type DhtNode, dhtUsable } from "./dht-table.ts";
 import type { PeerId } from "./identity.ts";
 import { mainlineKey, mainlineTarget, openMainlineEntry } from "./mainline-entry.ts";
@@ -50,13 +50,24 @@ export async function mainlineFind(s: MainlineService, target: Uint8Array, o: { 
 	};
 	try {
 		await new Promise<void>((resolve) => {
+			let ended = false; // an answer after the end asks nobody any more
 			const end = () => {
+				ended = true;
 				over.removeEventListener("abort", end);
 				resolve();
 			};
 			const step = () => {
+				if (ended) return;
 				if (over.aborted || s.closed || dhtSearchDone(q)) return end();
-				for (const n of dhtSearchNext(q)) void ask(n).then(step);
+				for (const n of dhtSearchNext(q)) {
+					const slow = setTimeout(() => {
+						dhtSearchSlow(q, n);
+						step();
+					}, DHT_SLOW_MS);
+					void ask(n)
+						.finally(() => clearTimeout(slow))
+						.then(step);
+				}
 			};
 			over.addEventListener("abort", end);
 			step();

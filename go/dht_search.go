@@ -15,6 +15,7 @@ package alligator
 //     Otherwise attackers with many IDs near the target, but few networks, would take every place.
 //   - A path ends when all servers in play have answered: nobody has named a nearer one. The
 //     search ends with its last path.
+//   - A server that takes long gives its place to the next one; its answer still counts.
 //   - A path asks each server at most once, under the address it heard first. The same server
 //     under another address counts as another one until it has answered: otherwise a path of
 //     attackers could take an honest server away from the others by naming a wrong address for it.
@@ -42,6 +43,7 @@ type dhtSearchState int
 const (
 	dhtServerNew dhtSearchState = iota
 	dhtServerAsked
+	dhtServerSlow
 	dhtServerAnswered
 	dhtServerFailed
 )
@@ -147,7 +149,15 @@ func dhtBest(s *DHTSearch, p *dhtPath, takes func(dhtSearchState) bool) []int {
 	return all[:min(len(all), DHTSearchWidth)]
 }
 
+// dhtInPlay: the nearest 8 that count at the moment: a slow server has given its place to the next
+// one.
 func dhtInPlay(s *DHTSearch, p *dhtPath) []int {
+	return dhtBest(s, p, func(x dhtSearchState) bool { return x != dhtServerFailed && x != dhtServerSlow })
+}
+
+// dhtAwaited: the nearest 8 with the slow ones: the search does not end before one of these has
+// answered or failed.
+func dhtAwaited(s *DHTSearch, p *dhtPath) []int {
 	return dhtBest(s, p, func(x dhtSearchState) bool { return x != dhtServerFailed })
 }
 
@@ -223,7 +233,7 @@ func DHTSearchNext(s *DHTSearch) []DHTNode {
 func dhtSearchWaiting(s *DHTSearch, n DHTNode) (*dhtPath, *dhtSearchServer) {
 	for _, p := range s.paths {
 		for i := range p.servers {
-			if x := &p.servers[i]; x.state == dhtServerAsked && dhtSameServer(x.node, n) {
+			if x := &p.servers[i]; (x.state == dhtServerAsked || x.state == dhtServerSlow) && dhtSameServer(x.node, n) {
 				return p, x
 			}
 		}
@@ -251,6 +261,15 @@ func DHTSearchAnswered(s *DHTSearch, n DHTNode, named []DHTNode) {
 	dhtSearchAdd(s, p, named)
 }
 
+// DHTSearchSlow: a server has not answered for DHTSlow: its answer still counts, but the search
+// asks others meanwhile. Otherwise a few invented servers near the target would use up its whole
+// time.
+func DHTSearchSlow(s *DHTSearch, n DHTNode) {
+	if _, x := dhtSearchWaiting(s, n); x != nil {
+		x.state = dhtServerSlow
+	}
+}
+
 // DHTSearchFailed: a server that was asked has not answered, or not validly.
 func DHTSearchFailed(s *DHTSearch, n DHTNode) {
 	if _, x := dhtSearchWaiting(s, n); x != nil {
@@ -262,8 +281,12 @@ func DHTSearchFailed(s *DHTSearch, n DHTNode) {
 // not count.
 func DHTSearchDone(s *DHTSearch) bool {
 	return !slices.ContainsFunc(s.paths, func(p *dhtPath) bool {
-		waits := slices.ContainsFunc(dhtInPlay(s, p), func(i int) bool { return p.servers[i].state != dhtServerAnswered })
-		return waits && (!dhtPathSpent(s, p) || dhtOpenRequests(p) > 0)
+		slow := func(x dhtSearchServer) bool { return x.state == dhtServerSlow }
+		if dhtPathSpent(s, p) && dhtOpenRequests(p) == 0 && !slices.ContainsFunc(p.servers, slow) {
+			return false
+		}
+		return slices.ContainsFunc(dhtInPlay(s, p), func(i int) bool { return p.servers[i].state != dhtServerAnswered }) ||
+			slices.ContainsFunc(dhtAwaited(s, p), func(i int) bool { return slow(p.servers[i]) })
 	})
 }
 

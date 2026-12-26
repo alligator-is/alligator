@@ -12,7 +12,7 @@ import { blake2s } from "@noble/hashes/blake2.js";
 import { randomBytes } from "@noble/hashes/utils.js";
 import { ml_dsa65 } from "@noble/post-quantum/ml-dsa.js";
 import { loadBiscuit, tokenPrecheck } from "./biscuit.ts";
-import { base32Decode, base32Encode, concatBytes, equalBytes, startsWith, toHex } from "./bytes.ts";
+import { base32Decode, base32Encode, concatBytes, equalBytes, lowerText, startsWith, toHex } from "./bytes.ts";
 import { decodeValue, encodeValue, isUint, type Value } from "./cbor.ts";
 import { alligatorError } from "./errors.ts";
 import { checkEd25519Key, noiseHkdf, verifyEd25519, PEER_ID_LENGTH, PREFIX_CLASSIC, type PeerId, type Profile, parsePeerId } from "./identity.ts";
@@ -72,7 +72,7 @@ export function rootIdText(id: Uint8Array): string {
 
 /** Reads a root ID in text form (`b` + base32, case-insensitive) and checks it. */
 export function parseRootIdText(s: string): Uint8Array {
-	const l = s.toLowerCase();
+	const l = lowerText(s);
 	const b = l.length >= 2 && l[0] === "b" ? base32Decode(l.slice(1)) : undefined;
 	if (!b) throw alligatorError("root-id-text", "invalid text form of root ID");
 	return parseRootId(b);

@@ -927,3 +927,42 @@ Phase 3b (Admin-API, Schritte in PLANUNG.md, Abschnitt 5b):
   der App zeigen, worüber eine Verbindung läuft. Neue Anleitung „QUIC neben TCP“ (`docs/de/quic.md`) mit Messwerten bei Verzögerung und
   Verlust; `node interop/load.ts` misst Go und Rust auch über QUIC, `node interop/load-docker.ts net` mit Verzögerung und Verlust. Damit ist QUIC
   in Go und Rust fertig; die Vorlagen von `alligator new` bekommen es nach einer Alpha. Alte und neue Knoten verstehen sich. SPEC 0.169.
+- Tokens und Widerrufe durchgesehen (2026-12-26): Ein Root mit Bereich kann sich über eigene Facts keine weiteren Methoden mehr geben,
+  leere Bytes als Argument halten keinen Knoten in TypeScript mehr an, und eine Gegenseite, die nicht antwortet, verhindert nicht mehr,
+  dass ein Knoten von Widerrufen erfährt. Ein Check im Token, z. B. ein regulärer Ausdruck, hält keinen Knoten mehr an. Ging die Uhr eines Knotens einmal vor, holt er gelöschte Widerrufe nach. Alte und neue
+  Knoten verstehen sich. SPEC 0.161.
+- Eigene Geräte und Einladungen durchgesehen (2026-12-26): Ein anderes eigenes Gerät verlängert ein Token nur noch um dieselbe Frist,
+  und geht das ausstellende Gerät verloren, gilt auch das verlängerte nicht mehr. Ein Kontakt kann niemanden mehr aussperren, indem er
+  ihn als sein verlorenes Gerät meldet. Ein Widerruf schließt die Einladung, `invite close` schließt sie auch ohne. Eine Einladung für
+  ein eigenes Gerät nimmt der Knoten nur an, wenn die Person das bestätigt. Alte und neue Knoten verstehen sich. SPEC 0.162.
+- Schritt GS.9 (2026-12-26): Wer ein Netz gegründet hat, wird nie Gast seines Gasts. Und wer ausgeschlossen ist, kommt nicht über eine
+  Einladung zurück, die er kennt: Sie wird geschlossen. Alte und neue Knoten verstehen sich. SPEC 0.163.
+- Netzschlüssel durchgesehen (2026-12-26): Wer ausgeschlossen ist, bekommt den neuen Schlüssel auch über seine anderen Geräte nicht mehr,
+  und die App fragt, ob diese mitgehen sollen. Ein Knoten verliert den gültigen Schlüssel nicht mehr, wenn eine Erneuerung wegfällt oder
+  irgendwo eine Uhr falsch geht, und eine gelöschte oder kaputte `renewals.key` schreibt er wieder. `alligator network renew` übernimmt aus den
+  Ordnern der Services nur noch, was ein Berechtigter signiert hat. Alte und neue Knoten verstehen sich. SPEC 0.164.
+- Handshake durchgesehen (2026-12-26): Eine Verbindung zählt beim Angewählten erst, wenn die erste gültige Nachricht da ist; eine
+  mitgeschnittene und wiederholte Anmeldung belegt keinem Peer mehr seine Plätze. Sind alle Plätze für laufende Handshakes voll, macht
+  der älteste Platz, statt dass niemand mehr hereinkommt. Alte und neue Knoten verstehen sich. SPEC 0.165.
+- Gäste eines Ausgeschlossenen (2026-12-26): Sie müssen nicht mit ihm gehen. Mit einer neuen Einladung und `alligator invite accept … --follow`
+  nehmen sie den Netzschlüssel ab jetzt von einem anderen. Alte und neue Knoten verstehen sich. SPEC 0.166.
+- Fremde Daten durchgesehen (2026-12-26): Wer ruft und die Antworten nie liest, kann einem Knoten weder den Speicher füllen noch in Go die
+  anderen Verbindungen anhalten; nimmt er 30 s lang nichts ab, schließt der Knoten. Das Byte-Budget zählt, was ein Wert im Speicher belegt, auch
+  bei Aufrufen, die auf die Zulassung warten. Viele leere Teile eines WebSocket-Rahmens halten keinen Knoten in TypeScript mehr an.
+  Alte und neue Knoten verstehen sich. SPEC 0.170.
+- Fremde Daten, zweiter Teil (2026-12-26): Eine Prüfung gegen ein Schema endet nach einer Million Schritten, eine Einladung führt unter Windows
+  nie zur Pipe eines fremden Rechners, und hinter einem Proxy kann kein Client seine Adresse selbst wählen. Wer auf Abbrüche oder nach seinen
+  Tokens gefragt nie antwortet, belegt damit keine Plätze mehr und hält nichts mehr auf. Alte und neue Knoten verstehen sich. SPEC 0.171.
+- Durchgesehen, wie Knoten einander finden (2026-12-26): Eine falsche Antwort im LAN hält die richtige nicht mehr auf.
+  In der eigenen DHT halten erfundene Server eine Suche nicht mehr an, niemand füllt allein den Speicher eines Servers, und
+  eine signierte Antwort gilt nur noch für die Frage, auf die sie antwortet. Ein Knoten hinter NAT hält sich nur für
+  öffentlich, wenn wirklich jemand bei ihm ankommt, und er startet auch, wenn ein pkarr-Relay nicht antwortet. Alte und neue Knoten
+  verstehen sich in der eigenen DHT nicht mehr, sonst schon. SPEC 0.172.
+- App und Befehl durchgesehen (2026-12-26): Der Befehl gibt die Passphrase aus der Umgebung an kein anderes Programm weiter, und Texte fremder
+  Knoten steuern das Terminal nicht mehr. In der App prüft der Teil, der die Schlüssel hält, selbst, welche Dateien und Programme der Web-Teil
+  nutzen darf, und fragt den Benutzer. Ein Link mit einer Einladung geht nur noch an die eigene App. Alte und neue Knoten verstehen sich.
+  SPEC 0.173.
+- QUIC mit den Regeln aus der Durchsicht zusammengeführt (2026-12-26): Auch über QUIC zählt eine Verbindung erst mit ihrer ersten gültigen
+  Nachricht, der älteste laufende Handshake macht Platz, und wer nichts abnimmt, belegt nicht beliebig viel Speicher. Ein Stream, den
+  niemand liest, hält die anderen nicht auf. Alte und neue Knoten verstehen sich über TCP und WebSocket; über QUIC muss die erste
+  Nachricht jetzt auf dem ersten Stream kommen, das war in keiner Veröffentlichung anders. SPEC 0.174.

@@ -38,6 +38,7 @@ func rawQUIC(t *testing.T, n *testNode) *QUICConn {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { CloseQUIC(c) })
+	sendFrames(t, c.Control, Frame{Type: FramePad}) // before anything else (5.6)
 	return c
 }
 

@@ -55,9 +55,12 @@ async fn dial(addr: &str, remote: PeerId, tokens: Vec<TokenBundle>) -> RpcConn {
         ..Hello::default()
     };
     let remote: &'static PeerId = Box::leak(Box::new(remote));
-    let sc = connect_hello(addr, &hs(&CLIENT, Some(remote)), &hello)
+    let mut sc = connect_hello(addr, &hs(&CLIENT, Some(remote)), &hello)
         .await
         .unwrap();
+    // it counts at the other side from its first message on
+    let pad = encode_frames(&[Frame::Pad(vec![])]).unwrap();
+    send(&mut sc, &pad).await.unwrap();
     let cfg = RpcConfig {
         tokens,
         ..RpcConfig::default()

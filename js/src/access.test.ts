@@ -271,3 +271,17 @@ test("token store: upper bound evicts the oldest", async () => {
 	assert.equal(storeGet(s, tokenRef(toks[0]!.token)), undefined);
 	assert.ok(storeGet(s, tokenRef(toks[2]!.token)));
 });
+
+test("a peer that never answers $token keeps nobody waiting for its tokens (IN15)", async (t) => {
+	const conns: RpcConn[] = [];
+	const port = await start(t, await access({ mode: "open", admissionMs: 100 }), conns);
+	const tok = await echoToken();
+	const sc = await connectHello({ host: "127.0.0.1", port }, clientCfg, { features: 0n, manifestHash: service.manifestHash, tokenRefs: tokenRefsOf([tok]) });
+	t.after(() => sc.socket.destroy());
+	send(sc, encodeFrames([{ type: "pad", bytes: new Uint8Array(0) }]));
+	for (const end = Date.now() + 3000; !conns[0]; await new Promise((r) => setTimeout(r, 5))) assert.ok(Date.now() < end);
+	const from = Date.now();
+	await conns[0].helloTokens;
+	assert.ok(Date.now() - from < 2000);
+	assert.equal(conns[0].closed, false);
+});

@@ -160,6 +160,25 @@ async fn one_hop() {
         "/ip4/203.0.113.9/tcp/1"
     );
     assert!(get_address_record(&mut b.lookup.book.lock().unwrap(), &c.id, now()).is_some());
+    // records nobody asked for do not get in, however many there are
+    let mut full = create_address_book(3);
+    let id_of = |n: u8| create_identity(&[100 + n; 32], Profile::Classic).unwrap();
+    let kept = |book: &mut AddressBook| {
+        let ids = (0..5).map(|n| id_of(n).peer_id);
+        ids.filter(|id| get_address_record(book, id, now()).is_some())
+            .count()
+    };
+    let foreign = |n: u8| {
+        let id = id_of(n);
+        let addrs = [parse_multiaddr("/ip4/203.0.113.66/tcp/1").unwrap()];
+        Value::Bytes(create_address_record(&id, &addrs, 86_400, now(), false).unwrap())
+    };
+    let mut answer: Vec<Value> = (0..5).map(foreign).collect();
+    let none = take_lookup_result(&mut full, &b.id, &Value::Array(answer.clone()), now());
+    assert!(none.is_none() && kept(&mut full) == 0);
+    answer.push(Value::Bytes(recs[0].clone()));
+    let own = take_lookup_result(&mut full, &c.id, &Value::Array(answer), now());
+    assert!(own.is_some() && kept(&mut full) == 0);
     let mut book = create_address_book(0);
     let list = Value::Array(vec![Value::Bytes(recs[0].clone())]);
     assert!(take_lookup_result(&mut book, &c.id, &list, now()).is_some());

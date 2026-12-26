@@ -9,6 +9,7 @@
 use crate::hello::Hello;
 use crate::identity::{PeerId, peer_id_text};
 use crate::limits::{NodeConfig, serve_conn, start_node};
+use crate::multiaddr::is_pipe_path;
 use crate::noise::HandshakeConfig;
 use crate::rpc::{RpcConfig, Service};
 use crate::transport::{SecureConn, TransportError, connect_hello_with};
@@ -41,7 +42,7 @@ pub fn config_local_path(
         None => Ok(Some(local_path(peer, dir))),
         Some(None) => Ok(None),
         Some(Some(p)) if cfg!(windows) => {
-            if p.to_lowercase().starts_with(r"\\.\pipe\") {
+            if is_pipe_path(p) {
                 Ok(Some(p.clone()))
             } else {
                 Err(format!(
@@ -266,6 +267,9 @@ mod sys {
     pub(super) async fn dial(
         path: String,
     ) -> Result<(BoxStream, Option<SocketAddr>), TransportError> {
+        if !is_pipe_path(&path) {
+            return Err(TransportError::Unreachable); // it could lead to another machine
+        }
         loop {
             match ClientOptions::new()
                 .security_qos_flags(SQOS_IDENTIFICATION)
@@ -285,23 +289,57 @@ mod sys {
     }
 }
 
-/// Unix socket with permissions 0600. Not yet compiled and tested on Linux.
+/// Unix socket with permissions 0600.
 #[cfg(not(windows))]
 mod sys {
     use super::*;
     use crate::limits::NodeShared;
     use crate::transport::BoxStream;
     use std::net::SocketAddr;
-    use std::os::unix::fs::PermissionsExt;
+    use std::os::unix::fs::{FileTypeExt, PermissionsExt};
+    use std::sync::Mutex;
     use std::time::Duration;
     use tokio::net::{UnixListener, UnixStream};
 
+    // `mode_t`, without an extra crate (the C library is part of the system).
+    #[cfg(any(target_vendor = "apple", target_os = "freebsd"))]
+    type Mode = u16;
+    #[cfg(not(any(target_vendor = "apple", target_os = "freebsd")))]
+    type Mode = u32;
+
+    unsafe extern "C" {
+        fn umask(mask: Mode) -> Mode;
+    }
+
+    /// The umask belongs to the whole process.
+    static UMASK: Mutex<()> = Mutex::new(());
+
+    /// Binds with a umask that gives others nothing: between the bind and the change of the
+    /// permissions nobody else can connect.
+    fn listen_private(path: &str) -> std::io::Result<UnixListener> {
+        let _one = UMASK.lock().unwrap_or_else(|e| e.into_inner());
+        // SAFETY: `umask` only exchanges a number of the process and cannot fail.
+        let old = unsafe { umask(0o077) };
+        let ln = UnixListener::bind(path);
+        // SAFETY: as above.
+        unsafe { umask(old) };
+        ln
+    }
+
     pub(super) fn serve(path: &str, node: NodeShared) -> std::io::Result<JoinHandle<()>> {
-        // A file without a listening node behind it is a leftover.
-        if Path::new(path).exists() && std::os::unix::net::UnixStream::connect(path).is_err() {
-            std::fs::remove_file(path)?;
+        // A socket without a listening node behind it is a leftover. Anything else at this path
+        // stays (11.1): a mistyped `local` in node.json must not cost a file.
+        if let Ok(m) = std::fs::symlink_metadata(path) {
+            if !m.file_type().is_socket() {
+                return Err(std::io::Error::other(
+                    "there is a file that is not a socket. Set \"local\" in node.json to another path",
+                ));
+            }
+            if std::os::unix::net::UnixStream::connect(path).is_err() {
+                std::fs::remove_file(path)?;
+            }
         }
-        let ln = UnixListener::bind(path)?;
+        let ln = listen_private(path)?;
         std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600))?;
         Ok(tokio::spawn(async move {
             loop {

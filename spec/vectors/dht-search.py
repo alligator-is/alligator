@@ -22,8 +22,13 @@ class Search:
         self.known |= {i for i in ids if i != self.me}
 
     def front(self):
-        alive = [i for i in self.known if self.state.get(i) != "failed"]
-        return sorted(alive, key=lambda i: i ^ self.target)[:WIDTH]
+        return self.nearest("failed", "slow")
+
+    def nearest(self, *without):
+        return sorted((i for i in self.known if self.state.get(i) not in without), key=lambda i: i ^ self.target)[:WIDTH]
+
+    def slow(self):
+        return {i for i, s in self.state.items() if s == "slow"}
 
     def open(self):
         return [i for i, s in self.state.items() if s == "asked"]
@@ -38,16 +43,17 @@ class Search:
         return out
 
     def done(self):
-        if all(self.state.get(i) == "answered" for i in self.front()):
+        # a slow server keeps nobody from asking others, but the end waits for it if it is among the nearest
+        if all(self.state.get(i) == "answered" for i in self.front()) and not self.slow() & set(self.nearest("failed")):
             return True
-        return self.count == MAX_REQUESTS and not self.open()
+        return self.count == MAX_REQUESTS and not self.open() and not self.slow()
 
     def found(self):
         return sorted((i for i, s in self.state.items() if s == "answered"), key=lambda i: i ^ self.target)[:WIDTH]
 
 
 def play(name, target, me, start, script):
-    """`script(search, open)` returns ("answered", id, named) or ("failed", id) or None (end)."""
+    """`script(search, open)` returns ("answered", id, named), ("failed", id), ("slow", id) or None (end)."""
     s = Search(target, me, start)
     steps = []
 
@@ -61,12 +67,16 @@ def play(name, target, me, start, script):
         if e is None:
             break
         if e[0] == "answered":
-            if s.state.get(e[1]) == "asked":
+            if s.state.get(e[1]) in ("asked", "slow"):
                 s.state[e[1]] = "answered"
                 s.learn(e[2])
             note("answered", id=hx(e[1]), named=[hx(i) for i in e[2]])
-        else:
+        elif e[0] == "slow":
             if s.state.get(e[1]) == "asked":
+                s.state[e[1]] = "slow"
+            note("slow", id=hx(e[1]))
+        else:
+            if s.state.get(e[1]) in ("asked", "slow"):
                 s.state[e[1]] = "failed"
             note("failed", id=hx(e[1]))
     return {"name": name, "target": hx(target), "self": hx(me), "start": [hx(i) for i in start], "steps": steps, "found": [hx(i) for i in s.found()]}
@@ -117,6 +127,52 @@ def searches():
         ids, script = network(n, dead)
         me = ids[0]
         out.append(play(f"{n} nodes, {int(dead * 100)} % dead", rnd.getrandbits(32), me, rnd.sample(ids[1:], min(4, n - 1)), script))
+    return out
+
+
+def slow_searches():
+    """A server that takes long gives its place to the next one; its answer still counts."""
+    out = []
+    t, me = 0x12345678, 0x9ABCDEF0
+    ghosts = [t ^ (i + 1) for i in range(8)]
+    good = [t ^ (0x100 * (i + 1)) for i in range(12)]
+
+    def silent(s, o):  # nobody at the 8 nearest IDs: slow first, failed much later
+        if s.done():
+            return None
+        wait = [i for i in o if i in ghosts]
+        if wait:
+            return ("slow", wait[0])
+        if o:
+            return ("answered", o[0], good[:8])
+        return ("failed", min(s.slow()))
+
+    out.append(play("nobody at the 8 nearest IDs", t, me, ghosts + good[4:6], silent))
+    late = iter([("slow", t ^ 1), ("answered", t ^ 2, []), ("answered", t ^ 1, [t ^ 3]), ("slow", t ^ 1), ("slow", t ^ 3), ("failed", t ^ 3), ("slow", t ^ 9)])
+    out.append(play("the answer of a slow server counts", t, me, [t ^ 1, t ^ 2], lambda s, o: next(late, None)))
+    far = t ^ 0xF0000000
+    first = iter([("slow", far)])
+    out.append(play("the end does not wait for a slow server that is far away", t, me, [far, t ^ 0x0F000000], lambda s, o: next(first, None) or (None if s.done() else ("answered", o[0], [t ^ (k + 1) for k in range(8)]))))
+    step = iter(range(10_000))
+    endless = lambda s, o: ("slow", o[0]) if o and len(s.slow()) < 5 else ("answered", o[-1], [t ^ (0xFFFFFF00 - 8 * k - j) for k in [next(step)] for j in range(8)]) if o else ("failed", min(s.slow())) if s.slow() else None
+    out.append(play("no request left, slow ones are open", t, me, [t ^ (0xFFFFFFFF - i) for i in range(8)], endless))
+    own = random.Random(20261226)
+    for n, dead in [(30, 0.3), (300, 0.3), (1000, 0.5)]:
+        ids = [own.getrandbits(32) for _ in range(n)]
+        gone = {i for i in ids if own.random() < dead}
+
+        def script(s, open_, ids=ids, gone=gone, n=n):
+            if s.done():
+                return None
+            i = own.choice(open_ + sorted(s.slow()))
+            if s.state[i] == "asked" and (i in gone or own.random() < 0.2):
+                return ("slow", i)
+            if i in gone:
+                return ("failed", i)
+            view = set(own.sample(ids, min(40, n))) | set(sorted(ids, key=lambda j: j ^ i)[:9])
+            return ("answered", i, sorted(view - {i}, key=lambda j: j ^ s.target)[:8])
+
+        out.append(play(f"{n} nodes, {int(dead * 100)} % dead, some slow", own.getrandbits(32), ids[0], own.sample(ids[1:], 4), script))
     return out
 
 
@@ -171,8 +227,16 @@ class Paths:
                 self.known[p][i] = a
 
     def front(self, p):
-        mine = [n for n in self.known[p].items() if self.state.get(n) != "failed"]
-        return sorted(mine, key=lambda n: n[0] ^ self.target)[:WIDTH]
+        return self.eight(self.alive(p, "failed", "slow"))
+
+    def alive(self, p, *without):
+        return [n for n in self.known[p].items() if self.state.get(n) not in without]
+
+    def eight(self, servers):
+        return sorted(servers, key=lambda n: n[0] ^ self.target)[:WIDTH]
+
+    def slow(self, p=None):
+        return {n for n, s in self.state.items() if s == "slow" and p in (None, self.owner[n])}
 
     def open(self, p=None):
         return [n for n, s in self.state.items() if s == "asked" and p in (None, self.owner[n])]
@@ -197,11 +261,15 @@ class Paths:
         return out
 
     def done(self):
-        over = lambda p: all(self.state.get(n) == "answered" for n in self.front(p)) or (self.left(p) == 0 and not self.open(p))
+        def over(p):
+            if self.left(p) == 0 and not self.open(p) and not self.slow(p):
+                return True
+            return all(self.state.get(n) == "answered" for n in self.front(p)) and not self.slow(p) & set(self.eight(self.alive(p, "failed")))
+
         return all(over(p) for p in range(self.n))
 
     def answered(self, n, named):
-        if self.state.get(n) != "asked":
+        if self.state.get(n) not in ("asked", "slow"):
             return
         if self.proven(n[0]):  # has answered another path from another address
             self.state[n] = "failed"
@@ -214,8 +282,12 @@ class Paths:
         self.hear(self.owner[n], named)
 
     def failed(self, n):
-        if self.state.get(n) == "asked":
+        if self.state.get(n) in ("asked", "slow"):
             self.state[n] = "failed"
+
+    def late(self, n):
+        if self.state.get(n) == "asked":
+            self.state[n] = "slow"
 
     def found(self):
         near = lambda n: n[0] ^ self.target
@@ -236,6 +308,9 @@ def play_paths(name, target, me, start, n, script):
         if e[0] == "answered":
             s.answered(e[1], e[2])
             note("answered", id=text(e[1]), named=[text(i) for i in e[2]])
+        elif e[0] == "slow":
+            s.late(e[1])
+            note("slow", id=text(e[1]))
         else:
             s.failed(e[1])
             note("failed", id=text(e[1]))
@@ -328,7 +403,7 @@ class Spread(Paths):
         return sorted(servers, key=lambda n: (late(n), n[0] ^ self.target))[:WIDTH]
 
     def front(self, p):
-        servers = self.eight([n for n in self.known[p].items() if self.state.get(n) != "failed"])
+        servers = self.eight(self.alive(p, "failed", "slow"))
         # the order in which they are asked: whose subnet was asked least on this path, then the nearest
         asked = collections.Counter(self.net(m) for m, q in self.owner.items() if q == p)
         times = lambda n: asked[self.net(n)] if self.net(n) else 0
@@ -353,10 +428,51 @@ def play_spread(name, target, me, start, n, limit, script):
         if e[0] == "answered":
             s.answered(e[1], e[2])
             note("answered", id=show(e[1]), named=[show(i) for i in e[2]])
+        elif e[0] == "slow":
+            s.late(e[1])
+            note("slow", id=show(e[1]))
         else:
             s.failed(e[1])
             note("failed", id=show(e[1]))
     return {"name": name, "target": hx(target), "self": hx(me), "paths": n, "perSubnet": limit, "start": [show(i) for i in start], "steps": steps, "found": [show(i) for i in s.found()]}
+
+
+def slow_paths():
+    """Slow servers on separate paths: each path waits for its own ones only."""
+    own = random.Random(20261227)
+    out = []
+    for size, dead, n in [(30, 0.3, 2), (300, 0.3, 3), (300, 0.6, 4)]:
+        ids = [own.getrandbits(32) for _ in range(size)]
+        gone = {i for i in ids if own.random() < dead}
+
+        def script(s, o, ids=ids, gone=gone, size=size):
+            if s.done():
+                return None
+            m = own.choice(o + sorted(s.slow()))
+            if s.state[m] == "asked" and (m[0] in gone or own.random() < 0.2):
+                return ("slow", m)
+            if m[0] in gone:
+                return ("failed", m)
+            view = set(own.sample(ids, min(40, size))) | set(sorted(ids, key=lambda j: j ^ m[0])[:9])
+            return ("answered", m, [at(i) for i in sorted(view - {m[0]}, key=lambda j: j ^ s.target)[:8]])
+
+        out.append(play_paths(f"{size} nodes, {int(dead * 100)} % dead, some slow, {n} paths", own.getrandbits(32), ids[0], [at(i) for i in own.sample(ids[1:], 20)], n, script))
+    return out
+
+
+def slow_spread():
+    """Servers of one /24 that do not exist: slow first, the others are asked meanwhile."""
+    t, me = 0x12345678, 0x9ABCDEF0
+    evil = [(t ^ (i + 1), f"198.51.100.{101 + i}") for i in range(8)]
+    wide = [(t ^ (0x01000000 * (i + 1)), f"198.18.{i}.1") for i in range(12)]
+
+    def script(s, o):
+        ghosts = [n for n in o if n in evil]
+        if ghosts:
+            return ("slow", ghosts[0])
+        return ("answered", o[0], (evil[:2] + wide)[:8]) if o else ("failed", min(s.slow()))
+
+    return [play_spread("servers from one /24 that do not exist, slow first", t, me, evil[:3] + wide[6:8], n, 2, script) for n in (1, 2)]
 
 
 def spread_searches():
@@ -563,7 +679,7 @@ def bad_files():
 out = {
     "comment": [
         "Alligator v2, search in the DHT, times of publishing and dht.cache (SPEC 2.4; PLANUNG 69: DB11, DH13, DH14, DH16, DH17). The expectations come from an independent model (dht-search.py) outside the three implementations.",
-        "searches: IDs are hex. The search starts with the contacts in start; after each event (start; answered: the server id has named others; failed: it has not answered) ask holds whom to ask now, in this order, and done whether the search is over. found: the result after the last event.",
+        "searches: IDs are hex. The search starts with the contacts in start; after each event (start; answered: the server id has named others; slow: it has not answered for a while and gives its place to the next one; failed: it has not answered) ask holds whom to ask now, in this order, and done whether the search is over. found: the result after the last event.",
         "buckets: [own ID, bucket, random bytes, target].",
         "schedules: each case starts empty. due: the day whose entry has to go out now or null, with a random number in [0, 1); done: the entry of day went out, ok = a server took it; changed: new addresses. days: the state after it, [day, due, failures in a row, out]. Times are Unix time in ms.",
         "searchDays: [time, days under whose keys a search looks].",
@@ -572,14 +688,14 @@ out = {
         "startRetries: [attempts in a row without a start contact, waiting time in ms].",
         "caches: table and before (contacts [peer ID, ip, port, time of the last answer]) at the time now give merged; file is its form in dht.cache. badCaches: files that must be rejected.",
     ],
-    "searches": searches(),
+    "searches": searches() + slow_searches(),
     "buckets": buckets(),
     "schedules": plans(),
     "searchDays": days(),
     "caches": caches(),
     "badCaches": bad_files(),
-    "pathSearches": path_searches(),
-    "subnetSearches": spread_searches(),
+    "pathSearches": path_searches() + slow_paths(),
+    "subnetSearches": spread_searches() + slow_spread(),
     "startRetries": [[n, min(5000 * 2 ** (n - 1), 10 * MIN)] for n in (1, 2, 3, 4, 5, 6, 7, 8, 9, 100)],
 }
 with open(sys.argv[1], "w", encoding="utf8", newline="\n") as f:

@@ -2,7 +2,7 @@
 //! and the desktop app: where the Node.js engine is, and the JSON line every engine prints
 //! when it runs (`{"peer","addresses","local","discovery","methods"}`, with `"newKey": true`
 //! after creating a missing seed file, with the own DHT `"dhtPort"` and, if it could not have the
-//! port it should have, `"dhtPortTaken"`).
+//! port it should have, `"dhtPortTaken"`, and `"pkarrError"` if a pkarr relay did not take its entry).
 
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -27,6 +27,8 @@ pub struct Started {
     pub dht_port: Option<u16>,
     /// The UDP port the DHT should have had, if it was not available.
     pub dht_port_taken: Option<u16>,
+    /// What went wrong when the node handed its entry to the pkarr relays at the start.
+    pub pkarr_error: Option<String>,
 }
 
 /// Reads the first line of an engine; `None` if it is not that JSON line.
@@ -55,6 +57,7 @@ pub fn parse_started(line: &str) -> Option<Started> {
         new_key: j.get("newKey").and_then(J::as_bool).unwrap_or(false),
         dht_port: port("dhtPort"),
         dht_port_taken: port("dhtPortTaken"),
+        pkarr_error: j.get("pkarrError").and_then(J::as_str).map(str::to_string),
     })
 }
 
@@ -219,10 +222,11 @@ mod tests {
     }
 
     #[test]
-    fn the_start_line_names_the_dht_ports() {
-        let line = r#"{"peer":"p","addresses":["127.0.0.1:4100"],"discovery":["dht"],"methods":0,"dhtPort":4101,"dhtPortTaken":4100}"#;
+    fn the_start_line_names_the_dht_ports_and_the_error_of_the_relays() {
+        let line = r#"{"peer":"p","addresses":["127.0.0.1:4100"],"discovery":["dht"],"methods":0,"dhtPort":4101,"dhtPortTaken":4100,"pkarrError":"pkarr relay x: 500"}"#;
         let s = parse_started(line).unwrap();
         assert_eq!((s.dht_port, s.dht_port_taken), (Some(4101), Some(4100)));
+        assert_eq!(s.pkarr_error.as_deref(), Some("pkarr relay x: 500"));
         let s = parse_started(r#"{"peer":"p","dhtPort":65536}"#).unwrap();
         assert_eq!((s.dht_port, s.dht_port_taken), (None, None));
         assert_eq!(parse_started("listening"), None);

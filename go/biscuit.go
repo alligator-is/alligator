@@ -107,23 +107,30 @@ func protoFields(buf []byte) ([]protoField, error) {
 	return out, nil
 }
 
-// v30Rule: wire type and sub-message or largest enum value (max >= 0).
+// v30Rule: wire type and sub-message or allowed enum values, one bit each (0 = any value).
 type v30Rule struct {
 	wire uint64
 	sub  string
-	max  int64
+	enum uint64
 }
 
-func lenTo(sub string) v30Rule { return v30Rule{2, sub, -1} }
+func lenTo(sub string) v30Rule { return v30Rule{2, sub, 0} }
+
+// binaryOps are the binary operations a token may use (SPEC 8.2): comparisons, contains, starts_with,
+// ends_with, -, *, /, and, or. Not matches (8), + (9, it also joins strings), intersection (15) and
+// union (16): each may take any time, and biscuit-auth counts it as one step (PLANUNG TK7).
+const binaryOps = 1<<17 - 1 - 1<<8 - 1<<9 - 1<<15 - 1<<16
 
 var (
-	vVarint = v30Rule{0, "", -1}
-	vBytes  = v30Rule{2, "", -1}
+	vVarint = v30Rule{0, "", 0}
+	vBytes  = v30Rule{2, "", 0}
 	// v30 are the allowed fields per message: Datalog v3.0 as in the schema of biscuit-go v2.2.3.
 	v30 = map[string]map[uint64]v30Rule{
-		"Biscuit":     {1: vVarint, 2: lenTo("SignedBlock"), 3: lenTo("SignedBlock"), 4: vBytes},
+		// Without field 1, rootKeyId: no signature covers it, so anybody could write one token in many
+		// ways (PLANUNG TK6).
+		"Biscuit":     {2: lenTo("SignedBlock"), 3: lenTo("SignedBlock"), 4: vBytes},
 		"SignedBlock": {1: lenTo("Block"), 2: lenTo("PublicKey"), 3: vBytes},
-		"PublicKey":   {1: {0, "", 0}, 2: vBytes},
+		"PublicKey":   {1: {0, "", 1}, 2: vBytes},
 		"Block":       {1: vBytes, 2: vBytes, 3: vVarint, 4: lenTo("Fact"), 5: lenTo("Rule"), 6: lenTo("Check")},
 		"Fact":        {1: lenTo("Predicate")},
 		"Rule":        {1: lenTo("Predicate"), 2: lenTo("Predicate"), 3: lenTo("Expression")},
@@ -134,8 +141,8 @@ var (
 		"SetTerm":     {1: vVarint, 2: vVarint, 3: vVarint, 4: vVarint, 5: vBytes, 6: vVarint},
 		"Expression":  {1: lenTo("Op")},
 		"Op":          {1: lenTo("Term"), 2: lenTo("Unary"), 3: lenTo("Binary")},
-		"Unary":       {1: {0, "", 2}},
-		"Binary":      {1: {0, "", 16}},
+		"Unary":       {1: {0, "", 0b111}},
+		"Binary":      {1: {0, "", binaryOps}},
 	}
 	// v30Repeated are the fields that may occur more than once. Every other field occurs at most
 	// once: of a repeated one the libraries use the last, and a reader that uses the first would see
@@ -191,7 +198,7 @@ func checkV30(buf []byte, typ string) error {
 			return fmt.Errorf("%w: %s: field %d more than once", ErrTokenFormat, typ, f.no)
 		}
 		seen[f.no] = true
-		if r.max >= 0 && f.varint > uint64(r.max) {
+		if r.enum != 0 && r.enum>>f.varint&1 == 0 {
 			return fmt.Errorf("%w: %s: value %d does not belong to Datalog v3.0", ErrTokenVersion, typ, f.varint)
 		}
 		if r.sub != "" {

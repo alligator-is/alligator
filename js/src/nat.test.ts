@@ -13,7 +13,7 @@ import { createIdentity } from "./identity.ts";
 import { serveNode } from "./limits.ts";
 import { multiaddrText, parseMultiaddr } from "./multiaddr.ts";
 import { socketMultiaddr } from "./nat.ts";
-import { checkReach, helpersFor, natHelpers, observedAddrs, reachCandidates, reachRecord } from "./reach.ts";
+import { checkReach, helpersFor, natHelpers, observedAddrs, reachCandidates, reachHeard, reachRecord, type Heard } from "./reach.ts";
 import { createRoot, issueToken, rootIdText } from "./roots.ts";
 import { closeRpc, createService, invokeName, isCallError, remoteManifest, serveRpc, type RpcConn } from "./rpc.ts";
 import { runNode } from "./run.ts";
@@ -52,8 +52,8 @@ const code = (p: Promise<unknown>) =>
 	);
 
 /** A plain node with the identity of seed `client` that accepts handshakes (the target of a dialback). */
-async function listener(t: T, client: number): Promise<number> {
-	const server = serveNode(createService([]), { accept: { handshake: { profile: "classic", appKey: "test", seed: seed(client) }, failureDelayMs: 0 } });
+async function listener(t: T, client: number, heard?: (peer: Uint8Array) => void): Promise<number> {
+	const server = serveNode(createService([]), { ...(heard ? { heard } : {}), accept: { handshake: { profile: "classic", appKey: "test", seed: seed(client) }, failureDelayMs: 0 } });
 	await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
 	t.after(() => void server.close());
 	return (server.address() as AddressInfo).port;
@@ -135,6 +135,7 @@ async function freePort(): Promise<number> {
 }
 
 test("reachability by majority (E1–E6)", async (t) => {
+	const heard: Heard = {};
 	const conns: RpcConn[] = [];
 	for (let i = 0; i < 3; i++) conns.push(await dial(t, await node(t, {}), 3, ["admin.status"]));
 	// the three nodes share a seed: one helper per peer ID (E1)
@@ -143,14 +144,18 @@ test("reachability by majority (E1–E6)", async (t) => {
 	assert.equal(observed.length, 3);
 	assert.deepEqual(reachCandidates([], observed, [{ host: "0.0.0.0", port: 4001 }]), [], "loopback is no candidate (E2)");
 
-	const a = parseMultiaddr(`/ip4/127.0.0.1/tcp/${await listener(t, 3)}`);
+	const a = parseMultiaddr(`/ip4/127.0.0.1/tcp/${await listener(t, 3, (p) => reachHeard(heard, p))}`);
 	const b = parseMultiaddr(`/ip4/127.0.0.1/tcp/${await freePort()}`);
-	assert.deepEqual(await checkReach(conns, observed, [a, b]), { state: "public", reachable: [a], unreachable: [b] });
+	assert.deepEqual(await checkReach(conns, observed, [a, b], heard), { state: "public", reachable: [a], unreachable: [b] });
 	const c = parseMultiaddr(`/ip4/127.0.0.1/tcp/${await freePort()}`);
-	assert.equal((await checkReach(conns, observed, [c])).state, "private");
+	assert.equal((await checkReach(conns, observed, [c], heard)).state, "private");
 	// the same address again within a minute: 429 from every helper, so open (E6)
-	assert.equal((await checkReach(conns, observed, [c])).state, "unknown");
-	assert.deepEqual(await checkReach(conns.slice(0, 2), observed, [a]), { state: "unknown", reachable: [], unreachable: [] });
+	assert.equal((await checkReach(conns, observed, [c], heard)).state, "unknown");
+	assert.deepEqual(await checkReach(conns.slice(0, 2), observed, [a], heard), { state: "unknown", reachable: [], unreachable: [] });
+	// the helpers say that they reach it, but nobody has come: the word alone does not count
+	const d = parseMultiaddr(`/ip4/127.0.0.1/tcp/${await listener(t, 3)}`);
+	assert.deepEqual(await checkReach(conns, observed, [d], heard), { state: "unknown", reachable: [], unreachable: [] });
+	assert.equal(heard.peers, undefined, "nothing is kept after the check");
 });
 
 test("candidates and record (E2, E4)", () => {
