@@ -42,6 +42,14 @@ func notifyID(ctx context.Context, c *RPCConn, method uint64, args []any) error 
 	if err := waitLive(ctx, c, f); err != nil {
 		return err
 	}
+	// not more than the peer takes (6.5)
+	for wait := noRoom(c); wait != nil; wait = noRoom(c) {
+		select {
+		case <-wait:
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+	}
 	if GoingAway(c) {
 		return NewCallError(CodeGoingAway, "connection going away")
 	}

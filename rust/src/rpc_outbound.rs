@@ -12,9 +12,10 @@ use crate::manifest::{
     KIND_CALL, METHOD_DESCRIBE, METHOD_MANIFEST, Method, cache_get, cache_put, find_method,
     verify_manifest,
 };
+use crate::outbox::{queue_failed, queue_frame, room_to_send, send_frame};
 use crate::rpc::{
     CODE_BAD_REQUEST, CODE_CANCELED, CODE_CONNECTION_LOST, CODE_GOING_AWAY, CODE_NOT_FOUND,
-    EntryRef, RpcConn, close_rpc, queue_failed, queue_frame, rpc_closed, send_frame, step_entry,
+    EntryRef, RpcConn, close_rpc, rpc_closed, step_entry,
 };
 use crate::rpc_inbound::new_entry;
 use crate::rpc_service::{CallError, call_error};
@@ -50,6 +51,7 @@ pub async fn notify_id(c: &RpcConn, method: u64, args: Vec<Value>) -> Result<(),
         return Err(call_error(CODE_BAD_REQUEST, Some("NOTIFY not encodable")));
     }
     wait_live(c).await?;
+    room_to_send(c).await; // not more than the peer takes (6.5)
     if going_away(c) || rpc_closed(c) {
         return Err(not_sent(c));
     }

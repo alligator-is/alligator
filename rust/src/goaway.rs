@@ -3,9 +3,8 @@
 use crate::cbor::Value;
 use crate::frames::Frame;
 use crate::manifest::METHOD_GOAWAY;
-use crate::rpc::{
-    CODE_GOING_AWAY, EntryData, RpcConn, State, close_rpc_gracefully, send_all, send_frame,
-};
+use crate::outbox::send_frame;
+use crate::rpc::{CODE_GOING_AWAY, EntryData, RpcConn, State, close_rpc_gracefully, send_all};
 use crate::rpc_outbound::wait_live;
 use crate::waiting::take_all_waiting;
 use std::sync::Arc;
@@ -17,20 +16,19 @@ pub fn outbound_len(c: &RpcConn) -> usize {
     c.state.lock().unwrap().out.len()
 }
 
-/// Estimated encoded size of a value in bytes; for the byte budget (SPEC 6.5) the
-/// order of magnitude is enough.
+/// Roughly what a value takes in memory, for the byte budget (SPEC 6.5). Not as encoded: an empty
+/// map is one byte on the wire and 32 here.
 pub fn value_size(v: &Value) -> usize {
+    const ITSELF: usize = std::mem::size_of::<Value>();
     match v {
-        Value::Bytes(b) => b.len() + 3,
-        Value::Text(s) => s.len() + 3,
-        Value::Array(a) => a.iter().map(value_size).sum::<usize>() + 3,
+        Value::Bytes(b) => ITSELF + 16 + b.len(),
+        Value::Text(s) => ITSELF + 16 + s.len(),
+        Value::Array(a) => ITSELF + a.iter().map(value_size).sum::<usize>(),
         Value::Map(m) => {
-            m.iter()
-                .map(|(k, x)| value_size(k) + value_size(x))
-                .sum::<usize>()
-                + 3
+            let entries = m.iter().map(|(k, x)| value_size(k) + value_size(x));
+            ITSELF + entries.sum::<usize>()
         }
-        _ => 9,
+        _ => ITSELF,
     }
 }
 

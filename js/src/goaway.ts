@@ -9,7 +9,8 @@ import { METHOD } from "./manifest.ts";
 import { mayInitiate } from "./secure.ts";
 import { utf8Length } from "./bytes.ts";
 import { type RpcConn, closeRpcGracefully } from "./rpc.ts";
-import { type CallEntry, sendFrame } from "./rpc-calls.ts";
+import { MAX_WAITING, sendFrame } from "./outbox.ts";
+import type { CallEntry } from "./rpc-calls.ts";
 
 /** Wait time before a draining connection without open calls closes (SPEC 5.2). */
 export const DEFAULT_DRAIN_GRACE_MS = 2_000;
@@ -20,20 +21,35 @@ export function slotsUsed(c: RpcConn): number {
 }
 
 /**
- * Estimated size of a value in bytes, roughly as encoded; for the byte budget
- * (SPEC 6.5) the order of magnitude is enough.
+ * Roughly what a value takes in memory, for the byte budget (SPEC 6.5). Not as encoded: an empty map is
+ * one byte on the wire and about 200 here.
  */
 export function valueSize(v: Value): number {
-	if (v instanceof Uint8Array) return v.length + 3;
-	if (typeof v === "string") return utf8Length(v) + 3;
-	if (Array.isArray(v)) return v.reduce<number>((n, x) => n + valueSize(x), 3);
+	if (v instanceof Uint8Array) return v.length + 208;
+	if (typeof v === "string") return utf8Length(v) + 32;
+	if (Array.isArray(v)) return v.reduce<number>((n, x) => n + valueSize(x), v.length ? 192 : 48);
 	if (v instanceof Map) {
-		let n = 3;
+		let n = 192;
 		for (const [k, x] of v) n += valueSize(k as Value) + valueSize(x);
 		return n;
 	}
-	if (v !== null && typeof v === "object") return Object.entries(v).reduce<number>((n, [k, x]) => n + utf8Length(k) + 3 + valueSize(x), 3);
-	return 9;
+	if (v !== null && typeof v === "object") return Object.entries(v).reduce<number>((n, [k, x]) => n + utf8Length(k) + 32 + valueSize(x), 192);
+	return 16;
+}
+
+/** Does the read loop wait: for the application to take items, or for the peer to take what waits (SPEC 6.5)? */
+export function readingRests(c: RpcConn): boolean {
+	return !c.closed && (c.buffered > c.maxBuffered || c.outbox.waiting > MAX_WAITING);
+}
+
+/** Lets the read loop go on if it may. */
+export function wakeReader(c: RpcConn): void {
+	const w = c.readWaiter;
+	if (!w || readingRests(c)) return;
+	c.readWaiter = undefined;
+	c.lastPause = Date.now();
+	c.lastRecv = c.lastPause;
+	w();
 }
 
 /** Releases bytes of a call in the budget and wakes the read loop. */
@@ -42,11 +58,7 @@ export function releaseBytes(c: RpcConn, e: { held: number }, n: number): void {
 	if (d <= 0) return;
 	e.held -= d;
 	c.buffered -= d;
-	if (c.buffered <= c.maxBuffered && c.readWaiter) {
-		const w = c.readWaiter;
-		c.readWaiter = undefined;
-		w();
-	}
+	wakeReader(c);
 }
 
 /** Answers every call that waits for the admission (8.10) with an error; none of them ran. */

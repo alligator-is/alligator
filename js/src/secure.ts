@@ -7,7 +7,7 @@
  * `error`).
  */
 import type { Socket } from "node:net";
-import { concatBytes } from "./bytes.ts";
+import { type ByteQueue, dropBytes, newByteQueue, peekBytes, pushBytes, queuedBytes } from "./bytes.ts";
 import { isAlligatorError, alligatorError, RELAY_ERROR } from "./errors.ts";
 import { appliedLevel, decodeHello, encodeHello, metadataLevel, SUPPORTED_METADATA_LEVEL, type Hello } from "./hello.ts";
 import { createIdentity, type PeerId } from "./identity.ts";
@@ -33,7 +33,7 @@ const EMPTY = new Uint8Array(0);
 /** Reads length-prefixed Noise messages from a socket. */
 export type FrameReader = {
 	socket: Socket;
-	pending: Uint8Array;
+	pending: ByteQueue;
 	messages: Uint8Array[];
 	buffered: number;
 	waiters: Array<{ resolve: (m: Uint8Array) => void; reject: (e: Error) => void }>;
@@ -96,7 +96,7 @@ export function encodeFrame(msg: Uint8Array): Uint8Array {
  * unread bytes the socket is paused.
  */
 export function createFrameReader(socket: Socket): FrameReader {
-	const r: FrameReader = { socket, pending: EMPTY, messages: [], buffered: 0, waiters: [], error: undefined };
+	const r: FrameReader = { socket, pending: newByteQueue(), messages: [], buffered: 0, waiters: [], error: undefined };
 	socket.on("data", (chunk: Uint8Array) => onData(r, chunk));
 	socket.on("end", () => fail(r, alligatorError("closed", "connection closed")));
 	socket.on("close", () => fail(r, alligatorError("closed", "connection closed")));
@@ -106,17 +106,18 @@ export function createFrameReader(socket: Socket): FrameReader {
 
 function onData(r: FrameReader, chunk: Uint8Array): void {
 	if (r.error) return;
-	r.pending = r.pending.length ? concatBytes(r.pending, chunk) : chunk;
-	while (r.pending.length >= 2) {
-		const n = (r.pending[0]! << 8) | r.pending[1]!;
+	pushBytes(r.pending, chunk);
+	while (queuedBytes(r.pending) >= 2) {
+		const p = peekBytes(r.pending);
+		const n = (p[0]! << 8) | p[1]!;
 		if (n === 0) {
-			r.pending = EMPTY;
+			r.pending = newByteQueue();
 			fail(r, connectionError());
 			return;
 		}
-		if (r.pending.length < 2 + n) break;
-		const msg = new Uint8Array(r.pending.subarray(2, 2 + n));
-		r.pending = r.pending.subarray(2 + n);
+		if (p.length < 2 + n) break;
+		const msg = new Uint8Array(p.subarray(2, 2 + n));
+		dropBytes(r.pending, 2 + n);
 		const w = r.waiters.shift();
 		if (w) w.resolve(msg);
 		else {
@@ -124,7 +125,7 @@ function onData(r: FrameReader, chunk: Uint8Array): void {
 			r.buffered += n;
 		}
 	}
-	if (r.buffered + r.pending.length > MAX_BUFFERED) r.socket.pause();
+	if (r.buffered + queuedBytes(r.pending) > MAX_BUFFERED) r.socket.pause();
 }
 
 /** Reads nothing more: a handshake that has failed is not to go on while its socket still waits to be closed. */
@@ -143,7 +144,7 @@ export function readFrame(r: FrameReader): Promise<Uint8Array> {
 	const m = r.messages.shift();
 	if (m) {
 		r.buffered -= m.length;
-		if (r.socket.isPaused() && r.buffered + r.pending.length <= MAX_BUFFERED) r.socket.resume();
+		if (r.socket.isPaused() && r.buffered + queuedBytes(r.pending) <= MAX_BUFFERED) r.socket.resume();
 		return Promise.resolve(m);
 	}
 	if (r.error) return Promise.reject(r.error);
@@ -209,12 +210,12 @@ export function bytesSent(): number {
 	return sent;
 }
 
-/** Encrypts a plaintext (at most 65519 bytes) and sends it. */
-export function send(conn: SecureConn, plaintext: Uint8Array): void {
+/** Encrypts a plaintext (at most 65519 bytes) and sends it; `written` runs once the transport has taken it. */
+export function send(conn: SecureConn, plaintext: Uint8Array, written?: () => void): void {
 	if (plaintext.length > MAX_PLAINTEXT) throw alligatorError("message-too-large", "plaintext larger than 65519 bytes");
 	const frame = encodeFrame(encryptWithAd(conn.transport.send, EMPTY, plaintext));
 	sent += frame.length;
-	conn.socket.write(frame);
+	conn.socket.write(frame, written);
 }
 
 /** Next message. MAC errors and invalid lengths close the connection silently (SPEC 5.1). */

@@ -21,7 +21,7 @@ import { followsInviter, keyRole, type KeyTrust, mayHaveKeys, offeredRenewals, o
 import { nodeFromConfig, saveHeld, saveHeldFrom, saveHeldRoot } from "./node.ts";
 import { createKeyRing, isExcluded, type KeyRing, loadKeyRing, makeRenewal, MAX_RENEWAL_PATH, RENEWAL_SPREAD_MS, type RenewalChange, type RenewalEntry, renewalEntryValue, renewalId, renewalMark, type RenewalSigner, RENEWALS_FILE, ringAt, saveKeyRing, takeRenewal } from "./renewals.ts";
 import { createRoot, inspectToken, issueToken, issueTokenCode, type Root, rootIdText } from "./roots.ts";
-import { sendFrame } from "./rpc-calls.ts";
+import { sendFrame } from "./outbox.ts";
 import { closeRpc, createService, isCallError, openStreamName, type RpcConn, serveRpc, streamCloseSend, streamRecv, streamResult, streamSend } from "./rpc.ts";
 import { nodeConns, nodeDial, type RunningNode, runNode } from "./run.ts";
 import type { SecureConn } from "./secure.ts";

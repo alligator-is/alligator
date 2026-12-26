@@ -241,6 +241,16 @@ func TestWSFrameSizes(t *testing.T) {
 	d.raw.Write(frame(2, make([]byte, 40000), false, true, 0))
 	d.raw.Write(frame(0, make([]byte, 30000), true, true, 0))
 	d.wantErr(t, "split too large")
+	// parts without bytes are allowed, a message of nothing else is not (IN1)
+	e := newWSPair(t, true, WSTimers{})
+	e.raw.Write(frame(2, nil, false, true, 0))
+	e.raw.Write(bytes.Repeat(frame(0, nil, false, true, 0), 1000))
+	e.raw.Write(frame(0, []byte{7, 8}, true, true, 0))
+	if m := e.wantMsg(t); !bytes.Equal(m, []byte{7, 8}) {
+		t.Fatalf("empty parts: got %x", m)
+	}
+	e.raw.Write(append(frame(2, nil, false, true, 0), frame(0, nil, true, true, 0)...))
+	e.wantErr(t, "only empty parts")
 }
 
 func TestWSFrameErrors(t *testing.T) {

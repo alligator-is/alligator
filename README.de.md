@@ -924,3 +924,7 @@ Phase 3b (Admin-API, Schritte in PLANUNG.md, Abschnitt 5b):
   der älteste Platz, statt dass niemand mehr hereinkommt. Alte und neue Knoten verstehen sich. SPEC 0.165.
 - Gäste eines Ausgeschlossenen (2026-12-26): Sie müssen nicht mit ihm gehen. Mit einer neuen Einladung und `alligator invite accept … --follow`
   nehmen sie den Netzschlüssel ab jetzt von einem anderen. Alte und neue Knoten verstehen sich. SPEC 0.166.
+- Fremde Daten durchgesehen (2026-12-26): Wer ruft und die Antworten nie liest, kann einem Knoten weder den Speicher füllen noch in Go die
+  anderen Verbindungen anhalten; nimmt er 30 s lang nichts ab, schließt der Knoten. Das Byte-Budget zählt, was ein Wert im Speicher belegt, auch
+  bei Aufrufen, die auf die Zulassung warten. Viele leere Teile eines WebSocket-Rahmens halten keinen Knoten in TypeScript mehr an.
+  Alte und neue Knoten verstehen sich. SPEC 0.170.

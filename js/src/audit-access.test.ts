@@ -12,7 +12,7 @@ import { toHex } from "./bytes.ts";
 import { createIdentity } from "./identity.ts";
 import { DEFAULT_LIMITS, serveNode } from "./limits.ts";
 import { createRoot, issueToken } from "./roots.ts";
-import { sendFrame } from "./rpc-calls.ts";
+import { sendFrame } from "./outbox.ts";
 import { closeRpc, CODE, createService, invokeName, isCallError, notifyName, presentTokens, serveRpc, type RpcConn, type RpcConfig } from "./rpc.ts";
 import { connectHello } from "./transport.ts";
 

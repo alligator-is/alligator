@@ -12,6 +12,7 @@ import { createHash, randomBytes, randomFillSync } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { BlockList, connect as netConnect, createServer, isIP, isIPv4, type Server, type Socket } from "node:net";
 import { connect as tlsConnect, createServer as createTlsServer, getCACertificates } from "node:tls";
+import { type ByteQueue, dropBytes, newByteQueue, peekBytes, pushBytes, queuedBytes } from "./bytes.ts";
 import { alligatorError } from "./errors.ts";
 import { admitOrClose, createGate, DEFAULT_LIMITS, releaseConn, serveAdmitted, sweepListener, type NodeConfig } from "./limits.ts";
 import { messageSocket, type MessageAddress, type MessageEvents, type MessageLink } from "./message.ts";
@@ -93,12 +94,13 @@ type ParserEvents = {
  * error (thrown by `feed`). `server`: frames must be masked, otherwise must not be.
  */
 export function createWsParser(server: boolean, on: ParserEvents): (chunk: Buffer) => void {
-	let buf: Buffer = Buffer.alloc(0);
-	let parts: Buffer[] | undefined; // message in continuation frames
-	let partLen = 0;
+	const queue = newByteQueue();
+	// message in continuation frames: only its bytes, a part without any must not cost memory
+	let parts: ByteQueue | undefined;
 	return (chunk) => {
-		buf = buf.length ? Buffer.concat([buf, chunk]) : chunk;
+		pushBytes(queue, chunk);
 		for (;;) {
+			const buf = peekBytes(queue);
 			if (buf.length < 2) return;
 			const b0 = buf[0]!;
 			const b1 = buf[1]!;
@@ -110,7 +112,7 @@ export function createWsParser(server: boolean, on: ParserEvents): (chunk: Buffe
 			let off = 2;
 			if (len === 126) {
 				if (buf.length < 4) return;
-				len = buf.readUInt16BE(2);
+				len = (buf[2]! << 8) | buf[3]!;
 				if (len < 126) throw wsError(); // not minimal
 				off = 4;
 			} else if (len === 127) throw wsError(); // more than 65535 bytes or not minimal
@@ -118,13 +120,13 @@ export function createWsParser(server: boolean, on: ParserEvents): (chunk: Buffe
 			if (control && (!fin || len > 125)) throw wsError();
 			if (!control && op !== OP_BINARY && op !== OP_CONT) throw wsError(); // text, unknown
 			if (op > OP_PONG || (control && op !== OP_CLOSE && op !== OP_PING && op !== OP_PONG)) throw wsError();
-			if (!control && partLen + len > MAX_NOISE_MESSAGE) throw wsError();
+			if (!control && (parts ? queuedBytes(parts) : 0) + len > MAX_NOISE_MESSAGE) throw wsError();
 			const keyOff = off;
 			if (masked) off += 4;
 			if (buf.length < off + len) return;
 			const payload = Buffer.from(buf.subarray(off, off + len));
 			if (masked) for (let i = 0; i < len; i++) payload[i]! ^= buf[keyOff + (i & 3)]!;
-			buf = buf.subarray(off + len);
+			dropBytes(queue, off + len);
 			if (op === OP_PING) on.ping(payload);
 			else if (op === OP_PONG) on.pong();
 			else if (op === OP_CLOSE) {
@@ -134,14 +136,12 @@ export function createWsParser(server: boolean, on: ParserEvents): (chunk: Buffe
 			} else {
 				if ((op === OP_BINARY) === (parts !== undefined)) throw wsError(); // new message inside one, or continuation without one
 				if (!fin) {
-					parts ??= [];
-					parts.push(payload);
-					partLen += len;
+					pushBytes((parts ??= newByteQueue()), payload);
 					continue;
 				}
-				const m = parts ? Buffer.concat([...parts, payload]) : payload;
+				if (parts) pushBytes(parts, payload);
+				const m = parts ? peekBytes(parts) : payload;
 				parts = undefined;
-				partLen = 0;
 				if (m.length === 0) throw wsError();
 				on.message(m);
 			}

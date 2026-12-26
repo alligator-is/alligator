@@ -6,6 +6,7 @@ use crate::cbor::Value;
 use crate::frames::{Frame, encode_frames};
 use crate::goaway::release_bytes;
 use crate::manifest::{KIND_DUPLEX, KIND_INPUT, find_method};
+use crate::outbox::{SEND_HIGH, room_to_send, waiting_bytes};
 use crate::rpc::{
     CODE_BAD_REQUEST, CODE_CANCELED, CODE_NOT_FOUND, CODE_SCHEMA, CODE_TIMEOUT, Entry, EntryData,
     EntryRef, RpcConn, step_entry,
@@ -106,21 +107,32 @@ pub async fn stream_send(s: &Stream, value: Value) -> Result<(), CallError> {
     };
     loop {
         let mut rx = s.e.changed.subscribe();
-        let r = step_entry(&s.c, &s.e, CallEvent::SendItem(value.clone()), None);
-        match r.local {
-            None => return Ok(()),
-            Some(LocalError::Invalid) => {
-                return Err(end_error(&s.e, &s.e.data.lock().unwrap()));
-            }
-            Some(LocalError::Blocked) => match until {
-                None => _ = rx.changed().await,
-                Some(t) => {
-                    if tokio::time::timeout_at(t, rx.changed()).await.is_err() {
-                        step_entry(&s.c, &s.e, CallEvent::Fail(CODE_TIMEOUT), None);
-                        return Err(call_error(CODE_TIMEOUT, None));
-                    }
+        // the peer may give credits and still not take what waits already (6.5)
+        let full = waiting_bytes(&s.c) > SEND_HIGH;
+        if !full {
+            let r = step_entry(&s.c, &s.e, CallEvent::SendItem(value.clone()), None);
+            match r.local {
+                None => return Ok(()),
+                Some(LocalError::Invalid) => {
+                    return Err(end_error(&s.e, &s.e.data.lock().unwrap()));
                 }
-            },
+                Some(LocalError::Blocked) => (),
+            }
+        }
+        let wait = async {
+            tokio::select! {
+                _ = rx.changed() => (),
+                _ = room_to_send(&s.c), if full => (),
+            }
+        };
+        match until {
+            None => wait.await,
+            Some(t) => {
+                if tokio::time::timeout_at(t, wait).await.is_err() {
+                    step_entry(&s.c, &s.e, CallEvent::Fail(CODE_TIMEOUT), None);
+                    return Err(call_error(CODE_TIMEOUT, None));
+                }
+            }
         }
     }
 }

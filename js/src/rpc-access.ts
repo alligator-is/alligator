@@ -17,7 +17,7 @@ import type * as AuditFns from "./audit.ts";
 import type * as LookupFns from "./lookup.ts";
 import { type RpcConn, closeRpc } from "./rpc.ts";
 import { callError, isCallError, type ServiceMethod } from "./rpc-service.ts";
-import { sendFrame } from "./rpc-calls.ts";
+import { sendFrame } from "./outbox.ts";
 import { refuseHopeless, refuseWaiting, releaseBytes } from "./goaway.ts";
 import { handleCall, handleFrame } from "./rpc-inbound.ts";
 import { invoke } from "./rpc-outbound.ts";

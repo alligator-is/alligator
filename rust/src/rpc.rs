@@ -4,20 +4,21 @@
 use crate::access::{Access, access_closed};
 use crate::audit::AuditLog;
 use crate::authorizer::{TokenBundle, token_ref};
-use crate::bundle::pad_message;
 use crate::callstate::{AppEvent, CallEvent, CallPhase, CallState, CallStep, step_call};
 use crate::cbor::Value;
-use crate::frames::{Frame, encode_frames};
+use crate::frames::Frame;
 use crate::hello::Hello;
 use crate::identity::PeerId;
 use crate::limits::{invite_key, invite_key_relayed};
 use crate::manifest::METHOD_PING;
 use crate::manifest::{KIND_CALL, ManifestCache, create_manifest_cache};
-use crate::noise::{Transport, encrypt};
+use crate::noise::Transport;
+use crate::outbox::{
+    DEFAULT_WRITE_TIMEOUT, Outbox, drop_outbox, new_outbox, send_frame, write_loop,
+};
 use crate::revocations::RevocationStore;
 use crate::rpc_inbound::read_loop;
-use crate::transport::BoxStream;
-use crate::transport::{MAX_PLAINTEXT, SecureConn, write_frame};
+use crate::transport::SecureConn;
 use crate::waiting::WaitingCall;
 use std::collections::{HashMap, VecDeque};
 use std::future::Future;
@@ -25,9 +26,7 @@ use std::pin::Pin;
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
-use tokio::io::AsyncWriteExt;
-use tokio::io::WriteHalf;
-use tokio::sync::{OwnedSemaphorePermit, Semaphore, mpsc, watch};
+use tokio::sync::{OwnedSemaphorePermit, Semaphore, watch};
 use tokio::task::AbortHandle;
 
 pub use crate::goaway::*;
@@ -126,6 +125,9 @@ pub struct RpcConfig {
     pub ping_after: Option<Duration>,
     /// No answer to `$ping` for this long: the connection is lost (`502` locally).
     pub ping_timeout: Duration,
+    /// Something waits to go out and the peer takes nothing for this long: the connection is lost
+    /// (SPEC 6.5); default 30 s.
+    pub write_timeout: Duration,
     /// Maximum duration of handlers for calls and NOTIFY, and of a blocked send in a
     /// stream (SPEC 4, PLANUNG LB3/LB4); `timeoutS` in `$describe` replaces it per method.
     /// `None` = no limit.
@@ -178,6 +180,7 @@ impl Default for RpcConfig {
             lookup: None,
             ping_after: Some(DEFAULT_PING_AFTER),
             ping_timeout: DEFAULT_PING_TIMEOUT,
+            write_timeout: DEFAULT_WRITE_TIMEOUT,
             handler_timeout: Some(DEFAULT_HANDLER_TIMEOUT),
             invite: None,
             invite_from: None,
@@ -255,6 +258,10 @@ pub(crate) struct State {
     pub(crate) last_recv: Instant,
     /// a `$ping` is under way
     pinging: bool,
+    /// the read loop waits (6.5), and until when it last did: what the peer sent meanwhile was not
+    /// read, so no `$ping` counts against it
+    pub(crate) paused: bool,
+    pub(crate) last_pause: Option<Instant>,
     reader: Option<AbortHandle>,
     /// closed mode: peer admitted (8.10)
     pub(crate) admitted: bool,
@@ -303,21 +310,21 @@ pub struct RpcInner {
     /// `$describe` of the other side, fetched once (the service does not change while
     /// connected)
     pub(crate) described: Mutex<Option<Value>>,
-    /// Encoded frames for the write task (bundling, SPEC 5).
-    queue: mpsc::UnboundedSender<Vec<u8>>,
+    /// what waits to go out (SPEC 5, 6.5)
+    pub(crate) outbox: Outbox,
     pub(crate) transport: Mutex<Transport>,
-    sent_messages: AtomicU64,
-    sent_frames: AtomicU64,
+    pub(crate) sent_messages: AtomicU64,
+    pub(crate) sent_frames: AtomicU64,
     /// bytes of ITEMs not picked up, and the budget (SPEC 6.5)
     pub(crate) buffered: AtomicUsize,
     pub(crate) max_buffered: usize,
-    /// wakes the read loop when the budget frees up
+    /// wakes the read loop when one of the budgets frees up
     pub(crate) buf_free: tokio::sync::Notify,
     pub(crate) state: Mutex<State>,
     pub(crate) live: watch::Sender<bool>,
     pub(crate) done: watch::Sender<bool>,
     /// Graceful close asked: the write task sends what is queued, then ends the write side.
-    closing: watch::Sender<bool>,
+    pub(crate) closing: watch::Sender<bool>,
     /// true once the tokens from the remote HELLO are loaded or failed (8.7)
     pub(crate) hello_tokens: watch::Sender<bool>,
     pub(crate) access: Option<Arc<Access>>,
@@ -362,7 +369,6 @@ pub fn serve_rpc(conn: SecureConn, service: Option<Arc<Service>>, cfg: RpcConfig
         .map(|b| (token_ref(&b.token), b))
         .collect();
     let (read, write) = tokio::io::split(conn.stream);
-    let (queue, rx) = mpsc::unbounded_channel();
     // whoever comes with a replaced network key needs a token also in open mode (2.6)
     let open = |a: &Arc<Access>| a.open && !conn.old_key;
     let admitted = cfg.access.as_ref().is_none_or(open);
@@ -385,7 +391,7 @@ pub fn serve_rpc(conn: SecureConn, service: Option<Arc<Service>>, cfg: RpcConfig
         on_handler_error: cfg.on_handler_error,
         check_output: cfg.check_output,
         described: Mutex::new(None),
-        queue,
+        outbox: new_outbox(cfg.write_timeout),
         transport: Mutex::new(conn.transport),
         sent_messages: AtomicU64::new(0),
         sent_frames: AtomicU64::new(0),
@@ -407,6 +413,8 @@ pub fn serve_rpc(conn: SecureConn, service: Option<Arc<Service>>, cfg: RpcConfig
             last: Instant::now(),
             last_recv: Instant::now(),
             pinging: false,
+            paused: false,
+            last_pause: None,
             reader: None,
             admitted,
             refused: false,
@@ -440,7 +448,7 @@ pub fn serve_rpc(conn: SecureConn, service: Option<Arc<Service>>, cfg: RpcConfig
         audit_open(&c); // open mode and the local transport admit at once
     }
     let reader = tokio::spawn(read_loop(c.clone(), read, conn.first));
-    tokio::spawn(write_loop(c.clone(), rx, write));
+    tokio::spawn(write_loop(c.clone(), write));
     c.state.lock().unwrap().reader = Some(reader.abort_handle());
     if let Some(t) = cfg.idle_timeout {
         tokio::spawn(idle_loop(c.clone(), t));
@@ -536,6 +544,7 @@ pub fn close_rpc(c: &RpcConn) {
         step_entry(c, &e, CallEvent::ConnLost, None);
     }
     c.done.send_replace(true); // also ends the write task
+    drop_outbox(c);
     c.buf_free.notify_one();
 }
 
@@ -639,97 +648,10 @@ pub fn sent_stats(c: &RpcConn) -> (u64, u64) {
     )
 }
 
-/// Takes a frame, lets other tasks run briefly and then drains the channel with
-/// `try_recv`. Whatever fits together into 65519 bytes becomes one message (padded at
-/// level 1 per 5.3).
-async fn write_loop(
-    c: RpcConn,
-    mut rx: mpsc::UnboundedReceiver<Vec<u8>>,
-    mut w: WriteHalf<BoxStream>,
-) {
-    let mut done = c.done.subscribe();
-    let mut closing = c.closing.subscribe();
-    let mut carry: Option<Vec<u8>> = None;
-    loop {
-        let mut msg = match carry.take() {
-            Some(m) => m,
-            None => {
-                let m = tokio::select! {
-                    m = rx.recv() => m,
-                    _ = done.wait_for(|d| *d) => None,
-                    // graceful close: what is still queued, then the end of the write side
-                    _ = closing.wait_for(|d| *d) => rx.try_recv().ok(),
-                };
-                let Some(m) = m else { break };
-                tokio::task::yield_now().await;
-                m
-            }
-        };
-        let mut n = 1u64;
-        while let Ok(b) = rx.try_recv() {
-            if msg.len() + b.len() > MAX_PLAINTEXT {
-                carry = Some(b);
-                break;
-            }
-            msg.extend(b);
-            n += 1;
-        }
-        let pt = pad_message(msg, c.level);
-        let ct = encrypt(&mut c.transport.lock().unwrap(), &pt);
-        // count before writing: otherwise the answer can arrive before it is counted
-        c.sent_messages.fetch_add(1, Ordering::Relaxed);
-        c.sent_frames.fetch_add(n, Ordering::Relaxed);
-        let ok = match ct {
-            Ok(ct) => write_frame(&mut w, &ct).await.is_ok(),
-            Err(_) => false,
-        };
-        if !ok {
-            close_rpc(&c);
-            break;
-        }
-    }
-    w.shutdown().await.ok();
-    // A named pipe cannot close only its write side; what is written still arrives, so on a
-    // graceful close it ends whole once the queue is out (SPEC 6.6).
-    if *c.closing.borrow() && !half_close(&c) {
-        close_rpc(&c);
-    }
-}
-
 /// Can the connection close only its write side? Not the local transport on Windows (named
 /// pipe; `remote_addr` is `None` there, 11.1).
-fn half_close(c: &RpcConn) -> bool {
+pub(crate) fn half_close(c: &RpcConn) -> bool {
     !(cfg!(windows) && c.remote_addr.is_none())
-}
-
-/// Queues a frame for the write task.
-pub(crate) fn send_frame(c: &RpcConn, f: &Frame) {
-    if rpc_closed(c) {
-        return;
-    }
-    let sent = queue_frame(c, &mut c.state.lock().unwrap(), f);
-    if !sent {
-        queue_failed(c);
-    }
-}
-
-/// `send_frame` with the state of the connection locked; `queue_failed` follows after unlocking if
-/// it gives false.
-pub(crate) fn queue_frame(c: &RpcConn, st: &mut State, f: &Frame) -> bool {
-    let sent = match encode_frames(std::slice::from_ref(f)) {
-        Ok(b) if b.len() <= MAX_PLAINTEXT => c.queue.send(b).is_ok(),
-        _ => false,
-    };
-    if sent {
-        st.last = Instant::now();
-    }
-    sent
-}
-
-pub(crate) fn queue_failed(c: &RpcConn) {
-    if !*c.closing.borrow() {
-        close_rpc(c); // after a graceful close nothing more goes out
-    }
 }
 
 /// Sends frames that were counted in `unsent`.
@@ -760,7 +682,8 @@ async fn ping_loop(c: RpcConn, after: Duration) {
             if st.closed {
                 return;
             }
-            let due = !st.pinging && ping_wanted(&st) && st.last_recv.elapsed() >= after;
+            let due =
+                !st.pinging && !st.paused && ping_wanted(&st) && st.last_recv.elapsed() >= after;
             if due {
                 st.pinging = true;
             }
@@ -769,7 +692,8 @@ async fn ping_loop(c: RpcConn, after: Duration) {
         if due {
             let c2 = c.clone();
             tokio::spawn(async move {
-                if ping(&c2).await {
+                let start = Instant::now();
+                if ping(&c2).await || paused_since(&c2, start) {
                     c2.state.lock().unwrap().pinging = false;
                 } else {
                     close_rpc(&c2); // lost: open calls end with 502
@@ -777,6 +701,12 @@ async fn ping_loop(c: RpcConn, after: Duration) {
             });
         }
     }
+}
+
+/// This side has not read all the time since `start` (6.5): an answer may be waiting.
+fn paused_since(c: &RpcConn, start: Instant) -> bool {
+    let st = c.state.lock().unwrap();
+    !st.closed && (st.paused || st.last_pause.is_some_and(|t| t >= start))
 }
 
 /// Calls are open that want a sign of life; a hold does not (PLANUNG VM10: 0 bytes while

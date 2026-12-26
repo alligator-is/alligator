@@ -3,7 +3,6 @@ package alligator
 import (
 	"context"
 	"errors"
-	"runtime"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -101,6 +100,9 @@ type RPCConfig struct {
 	PingAfter time.Duration
 	// PingTimeout: no answer to $ping for this long → connection lost (502 locally); 0 = 30 s.
 	PingTimeout time.Duration
+	// WriteTimeout: something waits to go out and the peer takes nothing for this long →
+	// connection lost (SPEC 6.5); 0 = 30 s.
+	WriteTimeout time.Duration
 	// HandlerTimeout is the maximum duration of handlers for calls and NOTIFY, and of a
 	// blocked send in a stream (PLANUNG LB3/LB4); timeoutS in $describe replaces it per
 	// method. 0 = 5 min, < 0 = never.
@@ -179,10 +181,14 @@ type RPCConn struct {
 	unknownRoots map[string]time.Time
 	lastRecv     time.Time // last received message (for $ping, LB2)
 	pinging      bool      // a $ping is under way
-	once         sync.Once
-	lonce        sync.Once
+	// the read loop waits (6.5), and until when it last did: what the peer sent meanwhile was not
+	// read, so no $ping counts against it
+	paused    bool
+	lastPause time.Time
+	once      sync.Once
+	lonce     sync.Once
 
-	queue        chan []byte   // encoded frames for the writer (batching, SPEC 5)
+	outbox       outbox        // what waits to go out (SPEC 5, 6.5)
 	slots        chan struct{} // one entry per own open call (SPEC 6.5)
 	sentMessages atomic.Uint64
 	sentFrames   atomic.Uint64
@@ -263,6 +269,9 @@ func ServeRPC(sc *SecureConn, svc *Service, cfg RPCConfig) *RPCConn {
 	if cfg.PingTimeout <= 0 {
 		cfg.PingTimeout = DefaultPingTimeout
 	}
+	if cfg.WriteTimeout <= 0 {
+		cfg.WriteTimeout = DefaultWriteTimeout
+	}
 	if cfg.HandlerTimeout == 0 {
 		cfg.HandlerTimeout = DefaultHandlerTimeout
 	}
@@ -276,7 +285,7 @@ func ServeRPC(sc *SecureConn, svc *Service, cfg RPCConfig) *RPCConn {
 		SC: sc, Peer: sc.RemotePeerID, svc: svc, cfg: cfg,
 		out: map[uint64]*callEntry{}, in: map[uint64]*callEntry{},
 		live: make(chan struct{}), done: make(chan struct{}), closing: make(chan struct{}), away: make(chan struct{}), last: time.Now(), opened: time.Now(), lastRecv: time.Now(),
-		queue: make(chan []byte, 256), slots: make(chan struct{}, cfg.MaxOutbound),
+		outbox: outbox{wake: make(chan struct{}, 1)}, slots: make(chan struct{}, cfg.MaxOutbound),
 		helloToks: make(chan struct{}),
 	}
 	c.bufFree = sync.NewCond(&c.mu)
@@ -389,6 +398,7 @@ func shutdown(c *RPCConn) {
 		close(c.done)
 		c.bufFree.Broadcast()
 		c.mu.Unlock()
+		dropOutbox(c)
 	})
 }
 
@@ -448,73 +458,6 @@ func sendAll(c *RPCConn, fs []Frame) {
 	c.mu.Unlock()
 }
 
-// send queues a frame for the writer. Frames that accumulate until then go out
-// batched in one Noise message.
-func send(c *RPCConn, f Frame) {
-	b, err := EncodeFrames(f)
-	if err != nil || len(b) > MaxPlaintext {
-		shutdown(c)
-		return
-	}
-	select {
-	case c.queue <- b:
-	case <-c.done:
-		return
-	}
-	c.mu.Lock()
-	c.last = time.Now()
-	c.mu.Unlock()
-}
-
-// writeLoop takes a frame, lets other goroutines run briefly and then empties the
-// queue without blocking. What fits together into 65519 bytes becomes one message
-// (padded per 5.3 at level 1).
-func writeLoop(c *RPCConn) {
-	var carry []byte
-	for {
-		msg := carry
-		carry = nil
-		if msg == nil {
-			select {
-			case msg = <-c.queue:
-			case <-c.done:
-				return
-			case <-c.closing:
-				// graceful close: what is still queued, then the end of the write side
-				select {
-				case msg = <-c.queue:
-				default:
-					closeWrite(c)
-					return
-				}
-			}
-			runtime.Gosched()
-		}
-		n := uint64(1)
-	drain:
-		for {
-			select {
-			case b := <-c.queue:
-				if len(msg)+len(b) > MaxPlaintext {
-					carry = b
-					break drain
-				}
-				msg = append(msg, b...)
-				n++
-			default:
-				break drain
-			}
-		}
-		// count before sending: otherwise the answer may arrive before it is counted
-		c.sentMessages.Add(1)
-		c.sentFrames.Add(n)
-		if err := Send(c.SC, PadMessage(msg, c.SC.Level)); err != nil {
-			shutdown(c)
-			return
-		}
-	}
-}
-
 func sendError(c *RPCConn, id, code uint64) {
 	send(c, Frame{Type: FrameError, ID: id, Code: code})
 }
@@ -536,14 +479,15 @@ func pingLoop(c *RPCConn) {
 			return
 		case <-tick.C:
 			c.mu.Lock()
-			due := !c.pinging && pingWanted(c) && time.Since(c.lastRecv) >= c.cfg.PingAfter
+			due := !c.pinging && !c.paused && pingWanted(c) && time.Since(c.lastRecv) >= c.cfg.PingAfter
 			if due {
 				c.pinging = true
 			}
 			c.mu.Unlock()
 			if due {
 				go func() {
-					if ping(c) {
+					start := time.Now()
+					if ping(c) || pausedSince(c, start) {
 						c.mu.Lock()
 						c.pinging = false
 						c.mu.Unlock()
@@ -554,6 +498,13 @@ func pingLoop(c *RPCConn) {
 			}
 		}
 	}
+}
+
+// pausedSince: this side has not read all the time since start (6.5), so an answer may be waiting.
+func pausedSince(c *RPCConn, start time.Time) bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return !isClosed(c) && (c.paused || c.lastPause.After(start))
 }
 
 // pingWanted: calls are open that want a sign of life; a hold does not (PLANUNG VM10: 0 bytes

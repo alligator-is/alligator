@@ -8009,3 +8009,29 @@ weitere Verbindung durchprobieren; das steht jetzt in 9.1. Befehl und App erzeug
 
 **Alte und neue Knoten verstehen sich.** Ein eigenes Programm mit der Bibliothek von vor 0.165, das wählt und 10 s lang nichts
 sendet, trennt ein neuer Knoten nach der Frist; wer ruft, merkt nichts davon. Knoten senden seit 0.120 sofort eine leere Nachricht.
+
+### IN Fremde Daten lesen: Durchsicht vor der nächsten Alpha (umgesetzt 2026-12-26, SPEC 0.170)
+
+Bei einer gezielten Durchsicht gefunden: Was macht ein Knoten mit allem, was ein Fremder schickt, und mit einem, der nichts mehr
+liest? Jeder Punkt mit einem Test nachgestellt. IN1 bis IN5 und IN19 betreffen auch die Alpha.
+
+| Nr. | Befund | Lösung |
+|---|---|---|
+| IN1 | **Viele winzige Teile eines WebSocket-Rahmens belegten in TypeScript das Hundertfache ihrer Länge** und hielten den Knoten an, auch vor dem Handshake: Jedes Teil blieb ein eigenes Objekt, leere Teile kosteten gar nichts, und bei jedem wurde alles Bisherige kopiert. | Alle Leser sammeln in einem Puffer, der mit der Länge wächst (`js/src/bytes.ts`): Ein Teil kostet nur seine Bytes. Go und Rust taten das schon; leere Teile prüfen jetzt alle drei. |
+| IN2 | **Wer ruft und die Antworten nie liest, füllte den Speicher** (TypeScript und Rust): Was hinausging, hatte keine Grenze. Mit vielen Credits ging es auch mit einem einzigen Stream. | Die drei Stufen aus 6.5: Ab 1 MiB wartet die Anwendung, ab 16 MiB liest der Knoten nicht weiter, und nach 30 s ohne Fortschritt schließt er. |
+| IN3 | **In Go hielt ein Peer, der nichts abnimmt, den ganzen Knoten an.** Die Warteschlange hatte 256 Plätze; war sie voll, wartete jedes Senden, auch mit der Sperre des Verbindungspools. Fristen von Aufrufen und das sanfte Schließen griffen nicht. | Senden wartet nie. Die Schlange zählt Bytes statt Plätze (`go/outbox.go`). |
+| IN4 | **In Rust blieb nach dem Schließen etwas übrig**: Hing das Schreiben, liefen die Aufgabe, der Socket und die Warteschlange weiter, solange der andere wollte. | Das Schließen beendet auch ein Schreiben, das gerade hängt. |
+| IN5 | **Das Byte-Budget zählte die Länge auf der Leitung.** 64 KB aus leeren Maps sind im Speicher bis zu 12 MB, also waren 8 MB Budget über 1 GB. Vor der Zulassung zählten die Argumente gar nicht: Ein Fremder ohne Token konnte 64 Aufrufe voll davon abstellen. | Gezählt wird, was ein Wert je Sprache wirklich belegt (gemessen). Zurückgestellte Aufrufe zählen ganz mit; was nicht mehr hineinpasst, bekommt `429`. |
+| IN11 | Kam eine Nachricht Byte für Byte, kopierte TypeScript jedes Mal alles Bisherige. | Derselbe Puffer wie in IN1. |
+| IN16 | Wer selbst nicht weiterliest, weil sein Budget voll ist, hielt die Stille für den Tod des anderen und schloss nach 60 s die Verbindung, obwohl die Antwort auf `$ping` schon da lag. | Diese Zeit zählt nicht als Stille. |
+| IN19 | **In Go bekam ein Knoten keine Widerrufe mehr**, wenn der gerade gefragte Peer nichts abnahm: Die Abfrage hing beim Senden, und für diese Root fragte er niemand anderen. | Folgt aus IN3: Die Frist der Abfrage greift wieder. Eigener Test. |
+
+Geprüft und so gelassen: Die Argumente **laufender** Aufrufe zählen nicht zum Budget. Sie gehören der Anwendung, und ihre Zahl ist
+auf 64 begrenzt; wer zugelassen ist, kann damit höchstens 64 Nachrichten belegen. Die 16 MiB sind nicht einstellbar: Ein
+kleinerer Wert könnte zwei Knoten aufeinander warten lassen, die sich gleichzeitig viel schicken.
+
+Der Durchsatz ist gleich geblieben (gemessen in TypeScript mit `interop/load.ts`, abwechselnd mit dem Stand davor). TypeScript
+übergibt dem Socket jetzt höchstens 256 KiB auf einmal; so ist zu sehen, ob der andere etwas abnimmt.
+
+**Alte und neue Knoten verstehen sich.** Ein alter Knoten, der einem neuen sehr große Argumente schickt, bevor dieser ihn zugelassen hat, kann
+`429` bekommen; das heißt wie immer: später noch einmal.

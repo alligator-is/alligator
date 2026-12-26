@@ -1,4 +1,4 @@
-# Alligator v2 – Protokoll-Spezifikation (Entwurf 0.166)
+# Alligator v2 – Protokoll-Spezifikation (Entwurf 0.170)
 
 Ziel: verschlüsseltes Peer-to-Peer-RPC mit **minimalem Traffic**, nativ implementierbar in
 Rust, Go und JS/TS ohne FFI. Nachfolger von Alligator 1.x (secret-handshake +
@@ -1772,7 +1772,7 @@ und braucht bei Peers keine PQ-Signaturen.
        ein Terminal über Duplex). `"timeoutS"` in `$describe` (7.2) ersetzt den Standard
        je Methode für jede Art (0 = nie).
      - **Blockiertes Senden**: Wartet der Aufgerufene beim Senden eines Items länger als
-       `timeoutS` der Methode auf Credits, endet der Aufruf mit `ERROR 504`. Nur mit
+       `timeoutS` der Methode auf Credits oder auf Platz (6.5), endet der Aufruf mit `ERROR 504`. Nur mit
        `timeoutS`, nicht mit dem Standard: Ein Leser, der keine Credits gibt, macht Pause
        (Video, Download), und das darf beliebig lange dauern.
   3. Lebenszeichen nur bei offenen Aufrufen: Hat eine Seite offene Aufrufe (eigene oder
@@ -1785,7 +1785,9 @@ und braucht bei Peers keine PQ-Signaturen.
      auch das ist ein Lebenszeichen. Im Leerlauf bleibt es bei 0 Byte. Das deckt
      Relays (12.3; das Keepalive reicht dort nur bis zum Relay) und hängende Programme ab,
      deren Rechner noch Keepalives beantwortet. Ein pausierter, aber lebender Leser
-     beantwortet den Ping; die Pause bleibt also erlaubt. Ein offener `node.conn.hold`
+     beantwortet den Ping; die Pause bleibt also erlaubt. Liest eine Seite selbst nicht weiter, weil eine ihrer
+     Grenzen erreicht ist (6.5), zählt diese Zeit nicht als Stille, und ein offener Ping läuft nicht ab: Die
+     Antwort kann schon da sein (seit 0.170). Ein offener `node.conn.hold`
      (12.1) zählt hier nicht: Er löst keinen `$ping` aus, damit eine gehaltene Verbindung im
      Leerlauf bei 0 Byte bleibt (seit 0.102).
 
@@ -2169,11 +2171,26 @@ Texte an einer Zeichengrenze.
   Peer beim Gegenüber belegen kann. Credits allein reichen dafür nicht: 64 Aufrufe ×
   16 Items × knapp 64 KB wären bis zu 64 MB. Das Byte-Budget von 8 MB ist deshalb
   Pflicht (MUSS), nicht nur Empfehlung.
-- Das Byte-Budget DARF die Größe eines Items schätzen (nach der codierten Größe, z. B.
-  Länge von Bytes und Text plus wenige Byte pro Wert). Über dem Budget liest die
+- Das Byte-Budget DARF die Größe eines Werts schätzen, MUSS dabei aber zählen, was er ungefähr **im
+  Speicher** belegt, nicht seine codierte Größe (seit 0.170): Eine leere Map ist auf der Leitung ein Byte
+  und im Speicher je nach Sprache 32 bis 200. Über dem Budget liest die
   Verbindung nach der aktuellen Nachricht nicht weiter; es wird also höchstens um eine
-  Nachricht (65519 Byte) überschritten. Items eines beendeten Aufrufs zählen nicht
+  Nachricht (65519 Byte auf der Leitung) überschritten. Items eines beendeten Aufrufs zählen nicht
   mehr: Sie gehören dann der Anwendung.
+- **Zurückgestellte Aufrufe** (8.7, 8.10) zählen mit ihren Argumenten und allem, was für sie ankommt, zum Budget
+  (seit 0.170). Passt etwas davon nicht mehr hinein, bekommt der Aufruf `ERROR 429` und läuft nicht. Nicht weiter
+  zu lesen hülfe hier nicht: Dann kämen auch die Tokens nicht an, auf die er wartet.
+- **Was hinausgeht** (seit 0.170), braucht ebenso eine Grenze. Sonst sammelt ein Peer beliebig viel an, der ruft und
+  die Antworten nie liest.
+  1. Senden DARF den Knoten nie anhalten: Ein Frame kommt in eine Warteschlange, auch wenn der Peer gerade
+     nichts abnimmt. Kein anderer Peer, keine Frist und kein Schließen wartet auf ihn.
+  2. Warten dort mehr als 1 MiB, SOLLEN weitere Items und `NOTIFY`s der Anwendung lokal warten, auch wenn Credits da sind.
+     Beim Aufgerufenen zählt das wie das Warten auf Credits (4).
+  3. Warten dort mehr als 16 MiB, liest die Verbindung nicht weiter, bis der Peer etwas abgenommen hat. So weit
+     kommt nur, wer die Antworten nicht liest: 64 Antworten und 64 eigene Aufrufe der größten Länge sind zusammen
+     8 MiB. Der Wert DARF nicht kleiner sein, sonst können zwei Knoten aufeinander warten.
+  4. Nimmt der Transport 30 s lang nichts ab, obwohl etwas wartet, gilt die Verbindung als verloren und schließt hart.
+     Der Socket MUSS dabei wirklich zugehen, auch mitten in einer Nachricht.
 - Puffer des Transports für noch nicht entschlüsselte Nachrichten SOLLEN klein bleiben
   (wenige Nachrichten), damit das Budget den Speicher wirklich begrenzt.
 - **Hinweis für Anwendungen**: Solange das Budget voll ist, kommen auf der ganzen
@@ -3191,7 +3208,9 @@ Jeder Knoten MUSS die folgenden Ressourcen begrenzen. Die Werte sind Empfehlunge
 | Zeit bis zur Zulassung (8.10) | 10 s | Verbindung schließen |
 | Idle-Timeout | 5 min ohne offene Aufrufe, eingehende `NOTIFY`s mit laufendem Handler eingeschlossen (6.5); ein offener `node.conn.hold` (12.1) zählt als offener Aufruf (nicht in Metadaten-Stufe 2 für konfigurierte Peers) | `$goaway` mit Grund 1 (6.6), dann schließen |
 | offene eingehende Aufrufe pro Verbindung | 64 | `ERROR 429` (6.5) |
-| gepufferte Bytes pro Verbindung (MUSS, 6.5) | 8 MB (Items, die die Anwendung noch nicht abgeholt hat; Größe darf geschätzt sein) | nicht mehr vom Socket lesen, bis die Anwendung Daten verarbeitet hat (Gegendruck über den Transport; kein Deadlock, weil das Abholen den Puffer leert; Hinweis für Anwendungen in 6.5) |
+| gepufferte Bytes pro Verbindung (MUSS, 6.5) | 8 MB (Items, die die Anwendung noch nicht abgeholt hat, und zurückgestellte Aufrufe; geschätzt, was es im Speicher belegt) | nicht mehr vom Socket lesen, bis die Anwendung Daten verarbeitet hat (Gegendruck über den Transport; kein Deadlock, weil das Abholen den Puffer leert; Hinweis für Anwendungen in 6.5); ein zurückgestellter Aufruf bekommt `ERROR 429` |
+| Bytes pro Verbindung, die auf das Senden warten (MUSS, 6.5, seit 0.170) | 1 MiB für Items und `NOTIFY`s der Anwendung, 16 MiB insgesamt | die Anwendung wartet; ab 16 MiB nicht mehr vom Socket lesen |
+| etwas wartet auf das Senden, und der Peer nimmt nichts ab (6.5, seit 0.170) | 30 s | Verbindung schließen |
 | Tokens pro Peer | 8 | weitere ignorieren |
 | Größe eines Tokens | 4 KB | Token ignorieren |
 | Blöcke pro Token | 8 | Token ignorieren |

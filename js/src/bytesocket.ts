@@ -9,7 +9,8 @@ type Listener = (...args: never[]) => void;
 
 /** What the stream below does when the transport writes, ends, destroys, pauses or resumes. */
 export type ByteSocketHooks = {
-	write: (chunk: Uint8Array) => void;
+	/** `written` says that the stream below has taken the bytes. */
+	write: (chunk: Uint8Array, written: () => void) => void;
 	/** Gentle end: own end sent, still reading. */
 	end: () => void;
 	/** Hard end: nothing more in either direction. */
@@ -71,8 +72,8 @@ export function byteSocket(h: ByteSocketHooks): ByteSocket {
 			off(ev, f);
 			return s;
 		},
-		write(chunk: Uint8Array) {
-			if (!closed && !ended) h.write(chunk);
+		write(chunk: Uint8Array, written?: () => void) {
+			if (!closed && !ended) h.write(chunk, () => written?.());
 			return true;
 		},
 		end() {

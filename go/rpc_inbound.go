@@ -39,10 +39,15 @@ func readLoop(c *RPCConn) {
 				return
 			}
 		}
-		// Byte budget (SPEC 6.5): do not read further until the application has picked up.
+		// Byte budgets (SPEC 6.5): do not read further until the application has picked up, and the
+		// peer what waits for it.
 		c.mu.Lock()
-		for c.buffered > c.cfg.MaxBufferedBytes && !Closed(c) {
+		for (c.buffered > c.cfg.MaxBufferedBytes || WaitingBytes(c) > MaxWaiting) && !Closed(c) {
+			c.paused = true
 			c.bufFree.Wait()
+		}
+		if c.paused {
+			c.paused, c.lastPause, c.lastRecv = false, time.Now(), time.Now()
 		}
 		c.mu.Unlock()
 		if Closed(c) {
@@ -165,8 +170,12 @@ func handleCall(c *RPCConn, f Frame, held []Frame) bool {
 		return true
 	}
 	if (!open || c.helloLoad) && !tokenMethod && f.Method != MethodPing {
-		c.pending = append(c.pending, &waitingCall{call: f})
+		fits := holdCall(c, f)
 		c.mu.Unlock()
+		if !fits {
+			sendError(c, f.ID, CodeTooMany)
+			return true
+		}
 		refuseHopeless(c)
 		return true
 	}

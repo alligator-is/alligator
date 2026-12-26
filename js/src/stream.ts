@@ -7,6 +7,7 @@ import { encodeFrames } from "./frames.ts";
 import type { Value } from "./cbor.ts";
 import { alligatorError } from "./errors.ts";
 import { findMethod, KIND } from "./manifest.ts";
+import { roomToSend, SEND_HIGH } from "./outbox.ts";
 import { MAX_PLAINTEXT } from "./secure.ts";
 import { callActive, CODE } from "./callstate.ts";
 import type { RpcConn } from "./rpc.ts";
@@ -57,16 +58,21 @@ export async function streamSend(s: Stream, value: Value, signal?: AbortSignal):
 	const until = e.callee && e.sendTimeoutMs ? Date.now() + e.sendTimeoutMs : undefined;
 	for (;;) {
 		if (signal?.aborted) throw abortStream(s, signal);
-		const r = stepEntry(s.conn, s.entry, { type: "send_item", value });
-		if (!r.local) return;
-		if (r.local === "invalid") throw endError(s.entry);
+		// The peer may give credits and still not take what waits already (6.5)
+		const full = s.conn.outbox.waiting > SEND_HIGH && !s.conn.closed;
+		if (!full) {
+			const r = stepEntry(s.conn, s.entry, { type: "send_item", value });
+			if (!r.local) return;
+			if (r.local === "invalid") throw endError(s.entry);
+		}
+		const ready = (sig?: AbortSignal) => (full ? roomToSend(s.conn, sig) : changed(s.entry, sig));
 		if (until === undefined) {
-			if (!(await changed(s.entry, signal))) throw abortStream(s, signal);
+			if (!(await ready(signal))) throw abortStream(s, signal);
 			continue;
 		}
 		const expire = AbortSignal.timeout(Math.max(0, until - Date.now()));
 		const both = signal ? AbortSignal.any([signal, expire]) : expire;
-		if (!(await changed(s.entry, both))) {
+		if (!(await ready(both))) {
 			if (signal?.aborted) throw abortStream(s, signal);
 			stepEntry(s.conn, e, { type: "fail", code: CODE.timeout });
 			throw callError(CODE.timeout);

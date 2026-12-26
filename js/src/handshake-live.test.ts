@@ -10,7 +10,7 @@ import { createIdentity, type PeerId, type Profile } from "./identity.ts";
 import { DEFAULT_LIMITS, createGate, serveNode, type Gate, type Limits } from "./limits.ts";
 import { createKeyCache } from "./pq.ts";
 import { createPool, poolAdd, poolClose, poolConns, poolPeek, type Pool } from "./pool.ts";
-import { sendFrame } from "./rpc-calls.ts";
+import { sendFrame } from "./outbox.ts";
 import { closeRpc, createService, invokeName, serveRpc, type RpcConn } from "./rpc.ts";
 import type { HandshakeConfig, NetworkKeys } from "./noise.ts";
 import { connectHello } from "./transport.ts";

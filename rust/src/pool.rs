@@ -31,9 +31,10 @@ use tokio::sync::watch;
 
 use crate::frames::Frame;
 use crate::identity::PeerId;
+use crate::outbox::send_frame;
 use crate::rpc::{
     DEFAULT_DRAIN_GRACE, GOAWAY_DIRECT, GOAWAY_DUPLICATE, RpcConn, close_rpc, goaway_rpc,
-    remote_addr, rpc_closed, rpc_done, rpc_draining, rpc_live, rpc_relayed, send_frame,
+    remote_addr, rpc_closed, rpc_done, rpc_draining, rpc_live, rpc_relayed,
 };
 use crate::rpc_outbound::wait_live;
 

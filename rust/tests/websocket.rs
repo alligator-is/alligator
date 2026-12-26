@@ -197,6 +197,17 @@ async fn frame_sizes() {
         .await
         .unwrap();
     assert_eq!(read_msg(&mut bs).await, Err(()), "split too large");
+    // parts without bytes are allowed, a message of nothing else is not (IN1)
+    let (mut raw, mut bs) = pair(true, WsTimers::default()).await;
+    let mut parts = frame(2, &[], false, true, 0);
+    parts.extend(frame(0, &[], false, true, 0).repeat(1000));
+    parts.extend(frame(0, &[7, 8], true, true, 0));
+    raw.write_all(&parts).await.unwrap();
+    assert_eq!(read_msg(&mut bs).await.unwrap().unwrap(), [7, 8]);
+    let mut parts = frame(2, &[], false, true, 0);
+    parts.extend(frame(0, &[], true, true, 0));
+    raw.write_all(&parts).await.unwrap();
+    assert_eq!(read_msg(&mut bs).await, Err(()), "only empty parts");
 }
 
 #[tokio::test(flavor = "multi_thread")]

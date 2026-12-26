@@ -12,10 +12,11 @@ import { MAX_PLAINTEXT, recv } from "./secure.ts";
 import { callActive, CODE, newCallState, sendableCode, type CallEvent } from "./callstate.ts";
 import { type RpcConn, closeRpc } from "./rpc.ts";
 import { callError, isCallError, type Call, type ServiceMethod } from "./rpc-service.ts";
-import { type CallEntry, stepEntry, sendFrame } from "./rpc-calls.ts";
+import { sendFrame } from "./outbox.ts";
+import { type CallEntry, stepEntry } from "./rpc-calls.ts";
 import { type Stream, streamSend, items } from "./stream.ts";
-import { onGoaway, refuseHopeless } from "./goaway.ts";
-import { holdFrame } from "./waiting.ts";
+import { onGoaway, readingRests, refuseHopeless } from "./goaway.ts";
+import { holdCall, holdFrame } from "./waiting.ts";
 import { inviteFrom, guestFrom, runsUnadmitted, countsAsLoad, isLoadName, isFreeName, rightTo, rightToLoad, BUSY_TEXT, inviteAnswer, tokenAnswer, presentAnswer, lookupHandler, revocationsAnswer, auditCall, auditConn } from "./rpc-access.ts";
 
 const MESSAGE_MAX = 1024;
@@ -37,9 +38,9 @@ export async function readLoop(c: RpcConn): Promise<void> {
 					auditConn(c, "conn", "protocol");
 					return;
 				}
-			// Byte budget (SPEC 6.5): do not read further until the application has taken items.
-			// The transport pauses the socket as soon as its own buffer is full.
-			while (c.buffered > c.maxBuffered && !c.closed) await new Promise<void>((r) => (c.readWaiter = r));
+			// Byte budgets (SPEC 6.5): do not read further until the application has taken items and the
+			// peer what waits for it. The transport pauses the socket as soon as its own buffer is full.
+			while (readingRests(c)) await new Promise<void>((r) => (c.readWaiter = r));
 			if (c.closed) return;
 		}
 	} catch (e) {
@@ -124,7 +125,7 @@ export function handleCall(c: RpcConn, id: number, method: number, args: Value[]
 		return true;
 	}
 	if ((!open || c.helloLoading) && !early) {
-		c.pending.push({ id, method, args, frames: [], held: 0 });
+		holdCall(c, id, method, args);
 		refuseHopeless(c);
 		return true;
 	}

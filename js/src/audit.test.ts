@@ -29,7 +29,7 @@ import { createIdentity } from "./identity.ts";
 import { DEFAULT_LIMITS, serveNode } from "./limits.ts";
 import type { HandshakeConfig } from "./noise.ts";
 import { createRoot, issueToken } from "./roots.ts";
-import { sendFrame } from "./rpc-calls.ts";
+import { sendFrame } from "./outbox.ts";
 import { closeRpc, CODE, createService, invokeName, isCallError, notifyName, serveRpc, type RpcConn } from "./rpc.ts";
 import { connectHello, send, type AcceptOptions } from "./transport.ts";
 

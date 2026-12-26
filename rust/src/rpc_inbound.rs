@@ -13,10 +13,11 @@ use crate::manifest::{
     KIND_OUTPUT, METHOD_GOAWAY, METHOD_INVITE, METHOD_LOOKUP, METHOD_PING, METHOD_REVOCATIONS,
 };
 use crate::noise::decrypt;
+use crate::outbox::{MAX_WAITING, send_frame, waiting_bytes};
 use crate::rpc::{
     CODE_BAD_REQUEST, CODE_CANCELED, CODE_FORBIDDEN, CODE_GOING_AWAY, CODE_INTERNAL,
     CODE_NOT_FOUND, CODE_TIMEOUT, CODE_TOO_MANY, Entry, EntryData, EntryRef, MESSAGE_MAX, RpcConn,
-    close_rpc, own_id, rpc_closed, send_all, send_frame, step_done, step_entry, step_locked,
+    close_rpc, own_id, rpc_closed, send_all, step_done, step_entry, step_locked,
 };
 use crate::rpc_access::{
     Right, audit_call, audit_conn, guest_from, invite_answer, lookup_handler, present_answer,
@@ -29,7 +30,7 @@ use crate::rpc_service::{
 use crate::stream::{Stream, check_result};
 use crate::transport::BoxStream;
 use crate::transport::{MAX_PLAINTEXT, TransportError, read_frame};
-use crate::waiting::{WaitingCall, hold_frame, take_waiting};
+use crate::waiting::{hold_call, hold_frame, take_waiting};
 use std::collections::VecDeque;
 use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex};
@@ -79,9 +80,21 @@ pub(crate) async fn read_loop(
             audit_conn(&c, "conn", "protocol");
             break;
         }
-        // Byte budget (SPEC 6.5): do not read on until the application has picked up.
-        while c.buffered.load(Ordering::SeqCst) > c.max_buffered && !rpc_closed(&c) {
-            c.buf_free.notified().await;
+        // Byte budgets (SPEC 6.5): do not read on until the application has picked up, and the
+        // peer what waits for it.
+        let rests = || {
+            let full = c.buffered.load(Ordering::SeqCst) > c.max_buffered;
+            (full || waiting_bytes(&c) > MAX_WAITING) && !rpc_closed(&c)
+        };
+        if rests() {
+            c.state.lock().unwrap().paused = true;
+            while rests() {
+                c.buf_free.notified().await;
+            }
+            let mut st = c.state.lock().unwrap();
+            st.paused = false;
+            st.last_recv = Instant::now();
+            st.last_pause = Some(st.last_recv);
         }
     }
     close_rpc(&c);
@@ -234,15 +247,11 @@ pub(crate) fn handle_call(
         }
         // Closed mode (8.10): until admission only $token and $present.
         if !waited && !full && (!open || st.hello_load) && !open_method {
-            st.pending.push(WaitingCall {
-                id,
-                method,
-                args,
-                frames: Vec::new(),
-                held: 0,
-                started: false,
-            });
+            let fits = hold_call(c, &mut st, id, method, args);
             drop(st);
+            if !fits {
+                return refused(CODE_TOO_MANY, None);
+            }
             refuse_hopeless(c);
             return true;
         }

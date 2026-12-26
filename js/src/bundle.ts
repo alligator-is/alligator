@@ -48,20 +48,10 @@ export function padMessage(msg: Uint8Array, level: number): Uint8Array {
 	return d < 3 ? msg : concatBytes(msg, padFrames(d));
 }
 
-/** Combines encoded frames in order into messages of at most 65519 bytes. */
-export function bundle(frames: Uint8Array[]): Uint8Array[] {
-	const out: Uint8Array[] = [];
-	let cur: Uint8Array[] = [];
+/** Combines encoded frames from index `from` on, in order, into one message of at most 65519 bytes. */
+export function bundleNext(frames: Uint8Array[], from: number): { message: Uint8Array; next: number } {
+	let next = from;
 	let len = 0;
-	for (const f of frames) {
-		if (len > 0 && len + f.length > MAX_PLAINTEXT) {
-			out.push(concatBytes(...cur));
-			cur = [];
-			len = 0;
-		}
-		cur.push(f);
-		len += f.length;
-	}
-	if (len > 0) out.push(concatBytes(...cur));
-	return out;
+	while (next < frames.length && (next === from || len + frames[next]!.length <= MAX_PLAINTEXT)) len += frames[next++]!.length;
+	return { message: concatBytes(...frames.slice(from, next)), next };
 }
