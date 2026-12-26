@@ -908,3 +908,6 @@ Phase 3b (Admin-API, Schritte in PLANUNG.md, Abschnitt 5b):
 - Schritt QU4.2 (2026-12-26): Die Spezifikation legt fest, wie Noise jeden Stream einzeln verschlüsselt, wenn ein Transport mehrere hat.
   Go und Rust können es schon, benutzt wird es erst mit QUIC. Ein eigenes Protokoll über UDP war ein Versuch und ist verworfen, es bleibt
   bei QUIC. Alte und neue Knoten verstehen sich. SPEC 0.158.
+- Schritt QU4.3 (2026-12-26): Die Bibliotheken für Go und Rust können sich über QUIC verbinden, auch untereinander, in beiden Profilen und
+  über denselben Port wie die DHT. Knoten benutzen es noch nicht. Rust braucht dafür `s2n-quic`: Zum Bauen gehört jetzt ein
+  C-Compiler. Die Mindestversion ist die aktuelle, Rust 1.101. Alte und neue Knoten verstehen sich. SPEC 0.159.

@@ -566,7 +566,7 @@ pub(crate) fn lib_arg(a: &Args, code: Code, io: &Io) -> R<Option<PathBuf>> {
 /// The tool of a language: program, argument for its version, oldest version.
 fn tool(c: Code) -> (&'static str, &'static str, (u32, u32)) {
     match c {
-        Code::Rust => ("cargo", "--version", (1, 89)),
+        Code::Rust => ("cargo", "--version", (1, 101)),
         Code::Ts => ("node", "--version", (24, 12)),
         Code::Go => ("go", "version", (1, 27)),
     }

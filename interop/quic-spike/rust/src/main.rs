@@ -6,6 +6,8 @@ mod cloudflare;
 mod link;
 mod port;
 mod s2n;
+mod shared;
+mod shared_check;
 mod tls;
 mod udx;
 
@@ -72,7 +74,8 @@ async fn main() -> Result<(), Fail> {
             let size = get("size", "1000000").parse()?;
             udx::raw(own, peer, part == "raw-serve", size).await
         }
-        _ => Err("serve, client, raw-serve or raw".into()),
+        Some("shared") => shared_check::check(get("seconds", "3").parse()?).await,
+        _ => Err("serve, client, raw-serve, raw or shared".into()),
     }
 }
 

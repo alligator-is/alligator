@@ -395,6 +395,7 @@ pub async fn handshake(
     let cfg = HandshakeConfig {
         profile,
         app_key: &app_key,
+        net: None,
         seed: &me.seed,
         remote: initiator.then_some(&peer.peer_id),
         ephemeral: None,

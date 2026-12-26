@@ -6033,7 +6033,7 @@ sind Sicherheitsmeldungen bei OSV, jede einmal gezählt.
 | Rust | **`quinn` 0.11.12** (mit `quinn-proto` 0.11.19) | 2026-09, `quinn-proto` 2026-09-30 | MIT oder Apache-2.0 | 85 KB, 259 KB und 46 KB (`quinn-udp`) gepackt; dazu etwa 5 kleine Kisten, der Rest ist schon im Lockfile | **Vorschlag.** Weit verbreitet, reines Rust auf `tokio`, ab Rust 1.85. Exporter, Datagramme, Migration und eigene Sockets sind da. `quinn-proto` hat 12 Meldungen, davon 10 aus 2026, alle behoben, meist Absturz oder Speicher. Man muss also zügig nachziehen. |
 | Rust | `noq` 1.7.0 | 2026-12 | MIT oder Apache-2.0 | 115 KB, dazu eigene Teile | Abspaltung von `quinn` aus dem Projekt iroh, mit Multipath und eigenem Hole Punching nach Entwürfen der IETF. Etwa jeden Monat eine neue Fassung. Keine Meldungen unter eigenem Namen. Zweite Wahl, falls uns `quinn` beim Hole Punching nicht reicht. |
 | Rust | `quiche` 0.30.2 | 2026-12 | BSD-2-Clause | 502 KB und BoringSSL | Braucht BoringSSL (C++), das erschwert das Bauen unter Windows und Alpine. |
-| Rust | `s2n-quic` 1.94.0 | 2026-12 | Apache-2.0 | 64 KB, Kern 595 KB | Verlangt Rust 1.95, wir versprechen 1.89. |
+| Rust | `s2n-quic` 1.94.0 | 2026-12 | Apache-2.0 | 64 KB, Kern 595 KB | Verlangt Rust 1.95, wir versprachen 1.89. Seit QU4.3 in der Bibliothek, statt `quinn`. |
 | Go | **`github.com/quic-go/quic-go` 0.67.0** | 2026-12-20 | MIT | 1,1 MB gepackt samt HTTP/3; dazu `golang.org/x/net` | **Vorschlag.** Reines Go, ab Go 1.26 (wir: 1.27), nutzt `crypto/tls`. Exporter, `X25519MLKEM768`, Datagramme, Migration und fremde Pakete am selben Port sind da. 8 Meldungen seit 2023, die beiden letzten nur in HTTP/3, das wir nicht einbinden. Noch 0.x: Die Schnittstelle ändert sich. |
 | Node.js | `node:quic` (eingebaut) | 24.24.0 und 26.15.1, beide 2026-12 | MIT | 0 | **Noch nicht benutzbar.** „Early development“. Der Schalter zum Starten ist da, das Modul wird aber nur mit einer eigenen Option beim Bauen von Node.js aufgenommen, auch im Hauptzweig (aus `configure.py`; mit 24.19.0 ausprobiert: Modul fehlt auch mit dem Schalter). Einen Exporter nennt die Dokumentation nicht, `pq` ginge also nicht (QU4c). |
 | Node.js | `@matrixai/quic` 2.0.9, `@infisical/quic` 1.0.8, `@currentspace/http3` 1.0.1, `@fails-components/webtransport` 1.6.14 | 2025-08 bis 2026-12 | Apache-2.0, MIT, BSD-3-Clause | 0,4 bis 3,1 MB, dazu Programme je System | Alle bringen fertige fremde Programme mit; das ist in QU.1 schon abgelehnt. |
@@ -6044,8 +6044,8 @@ sind Sicherheitsmeldungen bei OSV, jede einmal gezählt.
   beide schon da sind. Im Versuch spielt das mit `quic-go` in beide Richtungen zusammen (etwa 80 Zeilen).
 - **Zertifikat in Rust:** `rustls` erzeugt keines. Statt eines Pakets (`rcgen`) genügt eine feste kleine DER-Vorlage, die
   `ring` signiert (im Versuch etwa 40 Zeilen, `crypto/tls` nimmt es an). Go kann es mit `crypto/x509`.
-- **Kein Paket ist aufgenommen.** `quinn` und `quic-go` hat der Nutzer am 2026-12-25 nur für den Versuch erlaubt, ebenso
-  `s2n-quic` und `quiche` für den Vergleich in QU5.
+- **Aufgenommen** sind seit QU4.3 `quic-go` und `s2n-quic` (Entscheidung des Nutzers, 2026-12-26). `quinn`, `quiche` und die Pakete für
+  UDX gibt es nur im Versuch.
 
 #### Versuch
 
@@ -6169,9 +6169,11 @@ Fenster von 4 MB je Stream.
 #### Teil 2: was gilt und die Schritte (Entscheidung des Nutzers, 2026-12-25)
 
 QUIC kommt in Go und Rust, **standardmäßig aus**, und **Noise verschlüsselt in jedem Stream** (QU4d). `quic-go` und
-`quinn` kommen damit in die Bibliotheken; A.3 nennt sie mit dem ersten Schritt, der sie braucht. **Beginn erst, wenn GS in
-`master` ist:** Beide ändern Transport, Handshake, DHT und RPC. Seit 2026-12-26 ist das erfüllt. Nach dem Versuch QU5 ist in Rust
-noch offen, ob `quinn` oder `s2n-quic` in die Bibliothek kommt; für Go bleibt es bei `quic-go`.
+`s2n-quic` kommen damit in die Bibliotheken; A.3 nennt sie seit QU4.3. **Beginn erst, wenn GS in
+`master` ist:** Beide ändern Transport, Handshake, DHT und RPC. Seit 2026-12-26 ist das erfüllt. In Rust kommt nach dem
+Versuch QU5 **`s2n-quic` statt `quinn`** in die Bibliothek, mit seinem BBR (Entscheidung des Nutzers, 2026-12-26). Sie verlangt damit
+mindestens Rust 1.95 und einen C-Compiler für AWS-LC. In Go bleibt es bei `quic-go`, das mit
+NewReno sendet (im Quelltext von 0.67 nachgesehen).
 
 **Schlüssel je Stream**
 
@@ -6204,7 +6206,7 @@ bei TCP die Reihenfolge erledigt: Endet ein Stream vor dem `END` oder `ERROR` de
 |---|---|---|
 | QU4.1 ✅ | Adressen `/udp/<port>/quic-v1` gültig und übersprungen (QU4r), oberste zwei Bits der DHT-Nonce 0 (QU4h), in TS, Go und Rust | Vektoren; Record mit QUIC- und TCP-Adresse in allen drei Sprachen; alte Nonces gehen weiter |
 | QU4.2 ✅ | Schlüssel je Stream und Rahmen als reine Funktionen in Go und Rust | Vektoren in `spec/vectors/`; vertauschte Streams, veränderte, wiederholte und ausgelassene Nachrichten, abgeschnittene Streams |
-| QU4.3 | Transport: Endpunkt, TLS, Handshake auf dem ersten Stream | Go gegen Rust, `classic` und `pq`; Müll am Port, halb offene Verbindungen, `Retry` (QU4q) |
+| QU4.3 ✅ | Transport: Endpunkt, TLS, Handshake auf dem ersten Stream | Go gegen Rust, `classic` und `pq`; Müll am Port, halb offene Verbindungen, `Retry` (QU4q) |
 | QU4.4 | Aufrufe: ein Stream je Aufruf, Steuer-Stream, `$goaway`, Fenster (QU4e bis QU4g) | alle RPC-Tests auch über QUIC; abgeschnittene und zurückgehaltene Streams; mehr Aufrufe als erlaubte Streams |
 | QU4.5 | Knoten: `listen`, `connect.quic`, Wettlauf mit TCP, geteilter Port mit der DHT, Grenzen, `admin.status` (QU4h, QU4k, QU4l, QU4n, QU4q) | UDP gesperrt, nur QUIC, beide Wege; Knoten ohne QUIC merken nichts |
 | QU4.6 | Hole Punching, `node.nat.dialback`, Port-Weiterleitung, Netzwechsel (QU4i, QU4j) | `interop/docker-nat.ts`: UDP gegen TCP je Art von NAT, Wechsel des Netzes bei offener Verbindung |
@@ -6230,6 +6232,41 @@ dadurch nichts anderes. Für Stufe 2 der Metadaten ist dort noch nichts festgele
   Stream-ID; andere Transporte müssen sie selbst festlegen.
 - Nach einem Fehler gibt die Richtung nichts mehr heraus, auch keine richtige Nachricht. Der Fehler beendet die ganze
   Verbindung (5.1), nicht nur den Stream.
+
+**Erledigt QU4.3** (2026-12-26, SPEC 0.159, neuer Abschnitt 3.2): `go/quic.go` mit `quic-go` 0.67 und `rust/src/quic.rs` mit `s2n-quic`
+1.94 und dessen BBR. Beide haben einen Endpunkt mit **einem** UDP-Port zum Lauschen, zum Wählen und für die Pakete der DHT, den Handshake
+auf dem ersten Stream und Streams mit eigenen Schlüsseln (5.5). Noch benutzt es kein Knoten; alte und neue verstehen sich.
+
+- **Geprüft:** Go gegen Rust in allen vier Kombinationen, `classic` und `pq` (`interop/quic.ts`, auch in `interop/run.ts`): der erste
+  Stream, 64 Streams zugleich, ein Stream in Gegenrichtung, 20 MB hin und zurück; falscher `appKey` und falscher Peer; 4000 Pakete Müll,
+  während andere sich verbinden; 40 halb offene Verbindungen, ab der 17. ein `Retry`, und ein Neuer kommt noch hinein. Dazu Tests in
+  jeder Sprache (`go/quic_test.go`, `rust/tests/quic.rs`), unter Windows und Linux, in Go auch mit `-race`.
+- **Der gemeinsame Port in Rust ist eigener Code** (`rust/src/quic_socket.rs`). `s2n-quic` öffnet zum Lauschen und zum Wählen je einen
+  Port. Wir lesen darum selbst und verteilen: nach den obersten zwei Bits (DHT) und nach einer Marke in der ID der Verbindung (Lauscher
+  oder Wähler). Das geht ohne den Schalter „unstable“, braucht aber zwei Pakete, die das Projekt als intern bezeichnet
+  (`s2n-quic-core`, `s2n-quic-platform`). Alle drei stehen darum mit genauer Version da; bei jeder neuen Fassung läuft zuerst
+  `rust/tests/quic.rs`.
+- **C-Compiler:** AWS-LC ist in C und Assembler. Unter Windows (mit den C++ Build Tools) und Alpine (`rust:1-alpine`) baut es ohne CMake und
+  ohne NASM. macOS ist nicht geprüft. Auch `ring`, das wir für `/tls/ws` schon haben, braucht einen C-Compiler.
+- **Mindestversion ist die aktuelle, Rust 1.101** (Entscheidung des Nutzers, 2026-12-26). `s2n-quic` verlangt 1.95, vorher versprachen wir 1.89.
+  Eine neue Fassung von Rust hebt die Zahl nicht von selbst.
+- **Lizenz:** Den Paketen von `s2n-quic` fehlt die Datei mit der Lizenz (Apache-2.0). `ui/scripts/licenses.ts` legt den üblichen Text bei.
+
+Befunde, die spätere Schritte brauchen:
+
+- **QU4u, Preis des einen Ports:** Im Versuch auf 127.0.0.1 kostet er unter Windows etwa 10 % Durchsatz (679–710 statt 776–790 Mbit/s), unter
+  Linux fast nichts (1117 statt 1144). Ein Aufruf dauert gleich lang, 0,10 bis 0,16 ms.
+- **QU4v, Speicher vor dem Handshake:** `s2n-quic` kann das Fenster nicht klein beginnen lassen. Ist TLS fertig und Noise noch nicht, kann ein
+  Fremder darum je Verbindung bis zu 4 MB unterbringen; Go beginnt mit 512 KB. Die Grenzen im Endpunkt (16 und 64) zählen nur, was noch in
+  TLS steckt. Zu QU4.5: Die 64 gleichzeitigen Handshakes und die Zahl je IP-Adresse (9.2) gelten auch für diese Zeit, dann sind es
+  höchstens 256 MB, von einer Adresse 64 MB; nachmessen.
+- **QU4w, Neustart der Gegenseite:** Über TCP merkt man ihn sofort, über QUIC erst nach bis zu 60 s. Vorschlag für QU4.5: Der Knoten leitet
+  aus seinem Seed einen Schlüssel für „Stateless Reset“ (RFC 9000 10.3) ab. Beide Pakete können das.
+- **QU4x, `quic-go` und die DHT:** Es hält höchstens 32 fremde Pakete bereit und verwirft weitere. Die DHT muss sie zügig abholen (QU4.5).
+- **QU4y, Ende eines Endpunkts in Rust:** `s2n-quic` bemerkt erst beim nächsten Paket, dass ihn niemand mehr benutzt, und hielte den Port sonst
+  für immer. Wir wecken ihn beim Schließen.
+- **QU4z, letzte Bytes:** In beiden Paketen verwirft das Ende einer Verbindung, was die Gegenseite noch nicht bestätigt hat. `close` wartet
+  darum bis zu 1 s auf die Bestätigung.
 
 #### UDX noch einmal angesehen (Frage des Nutzers, 2026-12-25)
 
@@ -6396,11 +6433,11 @@ im Median zwei Drittel kürzer, Daten laufen mit 90 statt 7 Mbit/s. Ohne Verlust
 
 **Was bleibt**
 
-- **Befund QU4t, Tempo bei Verlust:** Der große Unterschied kommt von BBR. TCP und QUIC nehmen hier CUBIC und werden bei jedem
+- **Befund QU4t, Tempo bei Verlust:** Der große Unterschied kommt von BBR. TCP und `quinn` nehmen hier CUBIC, `quic-go` NewReno; alle werden bei jedem
   verlorenen Paket langsamer. `quinn` hat BBR als Schalter, nennt es selbst experimentell; `quic-go` 0.67 hat keines. Auch TCP
   könnte es, wenn das Betriebssystem es anbietet (hier nicht, also nicht gemessen). Vorsicht beim Lesen: Im Versuch gehen Pakete zufällig
   verloren, das ist der günstigste Fall für BBR. Wie es sich auf einer vollen Leitung neben anderen verhält, ist nicht gemessen.
-  Vorschlag: QU4.3 beginnt mit CUBIC, und QU4.7 misst, ob Rust BBR anbieten soll.
+  Vorschlag damals: QU4.3 beginnt mit CUBIC. Entschieden ist seit QU5 `s2n-quic` mit BBR.
   **Nachgemessen in QU5:** Auf einer vollen Leitung verdrängt das BBR von `quinn` TCP fast ganz, das von `s2n-quic` nicht.
 - **Schlüssel je Stream (QU4.2):** passen unverändert auch hier. Bestätigt ist damit, dass sie nicht an QUIC hängen.
 - **Wieder ansehen** lohnt sich erst, wenn es `libudx` auch für Go gibt, es den Absender prüft und `udx-native` ein Programm
@@ -6414,8 +6451,13 @@ Gebaut wird **nur ein Versuch in TypeScript**, in `interop/quic-spike/node/own/`
 QUIC ersetzt, ist nichts entschieden. Darum wartet QU4.3 auf dieses Ergebnis.
 
 **Entscheidung des Nutzers (2026-12-26):** Das eigene Protokoll wird nicht eingebaut, es bleibt bei QUIC (QU4). `kcpjs`, eine Übertragung von
-KCP nach JavaScript, wird auch nicht mehr gemessen. Der Versuch bleibt in `interop/quic-spike/`. Mit welchem Paket Rust QUIC spricht,
-`quinn` oder `s2n-quic`, ist noch offen.
+KCP nach JavaScript, wird auch nicht mehr gemessen. Der Versuch bleibt in `interop/quic-spike/`. In Rust kommt
+`s2n-quic` mit BBR in die Bibliothek (ebenfalls 2026-12-26).
+
+**BBR für Go angesehen** (Frage des Nutzers, 2026-12-26, nur nachgelesen): `sing-quic` steht unter GPL-3.0 und ist darum **verworfen**. Die
+Abspaltung `apernet/quic-go` (MIT) lässt einen eigenen Regler zu, das BBR von Hysteria dafür (MIT) ist aber Version 1 wie das von `quinn`
+und liegt in einem internen Paket. Go bleibt bei `quic-go`. Es sendet mit NewReno
+(RFC 9002), nicht mit CUBIC, wie hier zuerst stand; dazu bietet es nur „Prague“ an, das es selbst experimentell nennt.
 
 #### Entwurf
 
@@ -6494,7 +6536,7 @@ BBR, alle mit Noise in jedem Stream (QU4d) und denselben Fenstern. Die Bedingung
 | Eigener Code dafür | im Versuch zu QU4 enthalten | 162 Zeilen | 569 Zeilen: `quiche` rechnet nur, Socket, Timer und wartende Streams muss man selbst schreiben |
 | Verschlüsselung | `ring` | AWS-LC (C, über `aws-lc-rs`) | BoringSSL (C++); braucht zum Bauen CMake, einen C++-Compiler, `libclang`, `patch` und `git` |
 | Größe des Programms im Versuch | 5,1 MB mit TCP und UDX | 3,9 MB dazu | 2,7 MB dazu |
-| Kleinstes Rust | 1.85 | **1.95**, wir versprechen 1.89 | 1.88 |
+| Kleinstes Rust | 1.85 | **1.95**, wir versprachen damals 1.89 | 1.88 |
 | Neben unserer Bibliothek | ja | ja | **nein:** verlangt `libc` vor 0.2.190, unser `getrandom` und `socket2` eines ab 0.2.190. Der Versuch baut darum gegen eine Kopie der Bibliothek mit älteren Paketen. |
 
 BoringSSL lässt sich in Alpine bauen; der erste Bau samt AWS-LC dauert mit zwei Prozessen etwa zehn Minuten.
@@ -6536,7 +6578,8 @@ eigene Protokoll gäbe den Gewinn in allen drei Sprachen, kostet dafür den Code
 **Nicht verglichen:** Go fehlt in diesem Versuch, und das eigene Protokoll gibt es nur in TypeScript. Eigenes gegen `s2n-quic` ist darum auch ein
 Vergleich von Node.js mit Rust. `quic-go` und TCP in Go sind nur in QU4 gemessen, mit 1 MB Fenster und nicht mit diesen Werten vergleichbar.
 
-**Vor QU4.3 zu entscheiden oder zu klären, wenn es `s2n-quic` wird:**
+**Vor QU4.3 zu klären, wenn es `s2n-quic` wird** (beantwortet in „Erledigt QU4.3“: 1 hat der Nutzer angenommen, 2 geht für den Port auch ohne
+„unstable“, 3 bleibt offen):
 
 1. Wer die Bibliothek in Rust baut, braucht Rust 1.95 statt 1.89 und einen C-Compiler, je nach System auch CMake.
 2. Der gemeinsame Port mit der DHT (QU4h) und Datagramme (QU3) gehen nur über Schnittstellen, die das Projekt „unstable“ nennt.
@@ -7763,7 +7806,7 @@ sonst, was zu installieren ist. Er installiert nichts selbst.
 | Sprache | Muss installiert sein | Pakete der API |
 |---|---|---|
 | TypeScript | Node.js ab 24.12 (mit npm) | `npm install` |
-| Rust | Rust ab 1.89 mit Cargo; unter Windows dazu die C++ Build Tools von Visual Studio | holt Cargo beim Bauen |
+| Rust | Rust ab 1.101 mit Cargo; unter Windows dazu die C++ Build Tools von Visual Studio | holt Cargo beim Bauen |
 | Go | Go ab 1.27 | holt Go beim Bauen |
 
 Mit Docker braucht der Server keins davon, weil im Container gebaut wird. Ein fertig

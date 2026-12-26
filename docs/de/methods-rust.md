@@ -33,7 +33,7 @@ Befehl alligator          Dein Rust-Programm
 ## Was du brauchst
 
 - Den Befehl `alligator`.
-- Rust 1.89 oder neuer.
+- Rust 1.101 oder neuer.
 
 Den Befehl `alligator`. Du installierst ihn mit Rust, das dauert ein paar Minuten:
 
@@ -43,7 +43,7 @@ Shell:
 cargo install alligator-is-cli@2.0.0-alpha.1
 ```
 
-Rust 1.89 oder neuer.
+Rust 1.101 oder neuer.
 
 **Gut zu wissen:**
 

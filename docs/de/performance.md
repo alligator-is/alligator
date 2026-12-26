@@ -98,7 +98,7 @@ Aufrufer          Knoten  HTTPS-Server
 
 ## Was du brauchst
 
-- Zum Selbermessen: Go 1.27 und Rust 1.89 oder neuer.
+- Zum Selbermessen: Go 1.27 und Rust 1.101 oder neuer.
 
 Node.js 24.12 oder neuer.
 

@@ -24,7 +24,7 @@ Für Windows und Linux gibt es den Befehl auch fertig, ohne Rust: [Release auf G
 
 Alligator ist noch in Entwicklung, Fehler sind möglich. Das hier ist eine Alpha: Format und API dürfen sich noch ändern. Nimm deshalb für alle Knoten dieselbe Version.
 
-Dazu kommt das Werkzeug deiner Sprache: Node.js ab 24.12, Go ab 1.27 oder Rust ab 1.89. Fehlt es, sagt dir der Befehl, wo du es bekommst.
+Dazu kommt das Werkzeug deiner Sprache: Node.js ab 24.12, Go ab 1.27 oder Rust ab 1.101. Fehlt es, sagt dir der Befehl, wo du es bekommst.
 
 ## 2. Ein Projekt anlegen
 

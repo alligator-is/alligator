@@ -146,7 +146,7 @@ export const es: Dict = {
 		installText: "Necesitas el comando {cmd}. Lo instalas con Rust, que lo compila; tarda unos minutos:",
 		installReady: "Para Windows y Linux también hay un comando ya listo, sin Rust: {downloads}.",
 		alpha: "Alligator todavía está en desarrollo, puede haber errores. Esto es una alfa: el formato y la API aún pueden cambiar. Usa por eso la misma versión en todos los nodos.",
-		tools: "También necesitas la herramienta de tu lenguaje: Node.js 24.12, Go 1.27 o Rust 1.89, o posterior. Si falta, el comando te dice dónde conseguirla.",
+		tools: "También necesitas la herramienta de tu lenguaje: Node.js 24.12, Go 1.27 o Rust 1.101, o posterior. Si falta, el comando te dice dónde conseguirla.",
 		projectTitle: "2. Crear un proyecto",
 		projectText: "Un proyecto es una carpeta para todos tus servicios. El comando la crea y pide una frase de contraseña:",
 		projectRoot: "La frase de contraseña protege el root de tu red `dev`. No está en el proyecto, sino en la carpeta `.alligator` de tu carpeta de usuario; así nunca acaba en Git.",
@@ -198,7 +198,7 @@ export const es: Dict = {
 			cli: "El comando `alligator`. Lo instalas con Rust, tarda unos minutos:",
 			ts: "Node.js 24.12 o más reciente.",
 			go: "Go 1.27 o más reciente.",
-			rust: "Rust 1.89 o más reciente.",
+			rust: "Rust 1.101 o más reciente.",
 		},
 		groups: {
 			start: { title: "Primeros pasos", text: "Sin escribir código, solo con el comando `alligator`: aquí conoces los nodos, el root y los tokens. Empieza aquí." },
@@ -396,7 +396,7 @@ export const es: Dict = {
 				sides: ["Comando alligator", "Tu programa Rust"],
 				notes: ["", "", "", "tu propio código de error", "", "del esquema, antes de que se ejecute tu handler"],
 				intro: "En Rust tu programa es el nodo: el crate alligator-is (en el código `alligator`) carga node.json y ofrece tus métodos con handlers asíncronos.",
-				needs: ["El comando `alligator`.", "Rust 1.89 o más reciente."],
+				needs: ["El comando `alligator`.", "Rust 1.101 o más reciente."],
 				steps: [
 					{
 						title: "Crear un proyecto",
@@ -793,7 +793,7 @@ export const es: Dict = {
 				sides: ["Quien llama", "Nodo", "Servidor HTTPS"],
 				notes: ["un texto corto de ida", "… y de vuelta", "", "lo mismo con HTTPS", ""],
 				intro: "¿Cuántas llamadas aguanta un nodo? Un programa del repositorio lo mide y hace las mismas llamadas también con HTTPS, para poder situar los números. Solo se compara la llamada en sí, por una conexión directa y cifrada. Encontrar otros nodos y pasar por routers o por un relay no forman parte de ello.",
-				needs: ["Para medir tú mismo: Go 1.27 y Rust 1.89 o más recientes."],
+				needs: ["Para medir tú mismo: Go 1.27 y Rust 1.101 o más recientes."],
 				charts: [
 					{ title: "Una llamada tras otra", text: "Llamadas por segundo. Cada una sale después de la respuesta a la anterior.", unit: "/s" },
 					{ title: "64 llamadas a la vez", text: "Llamadas por segundo. Alligator y HTTP/2 usan para ello una conexión, HTTP/1.1 abre 64.", unit: "/s" },

@@ -42,6 +42,7 @@ mod admin;
 mod describe;
 mod discovery;
 mod phase2;
+mod quic;
 mod serve;
 
 use crate::access::{
@@ -246,6 +247,22 @@ async fn main() {
         kem_random: None,
         net: None,
     };
+    // QUIC without RPC (interop/quic.ts)
+    if let Some(at) = arg(&args, "--quic-listen") {
+        return quic::quic_server(&at, cfg, hello).await;
+    }
+    if let Some(to) = arg(&args, "--quic-connect") {
+        let remote = arg(&args, "--remote").and_then(|r| parse_peer_id_text(&r).ok());
+        let remote = remote.unwrap_or_else(|| fail("--remote missing or invalid"));
+        let cfg = HandshakeConfig {
+            remote: Some(Box::leak(Box::new(remote))),
+            ..cfg
+        };
+        return match arg(&args, "--quic-half-open").and_then(|n| n.parse().ok()) {
+            Some(n) => quic::quic_half_open(&to, n, cfg, hello).await,
+            None => quic::quic_client(&to, cfg, hello).await,
+        };
+    }
     if let Some(w) = arg(&args, "--work") {
         let code = arg(&args, "--work-fail").map_or(0, |c| {
             c.parse().unwrap_or_else(|_| fail("--work-fail invalid"))

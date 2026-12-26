@@ -1585,6 +1585,7 @@ version = "0.0.0"
 dependencies = [
  "alligator-is",
  "blake2",
+ "bytes",
  "chacha20poly1305",
  "getrandom 0.4.4",
  "libudx",
@@ -1593,8 +1594,11 @@ dependencies = [
  "ring",
  "rustls",
  "s2n-quic",
+ "s2n-quic-core",
+ "s2n-quic-platform",
  "serde_json",
  "sha2",
+ "socket2",
  "tokio",
 ]
 

@@ -1,4 +1,4 @@
-# Alligator v2 – Protokoll-Spezifikation (Entwurf 0.158)
+# Alligator v2 – Protokoll-Spezifikation (Entwurf 0.159)
 
 Ziel: verschlüsseltes Peer-to-Peer-RPC mit **minimalem Traffic**, nativ implementierbar in
 Rust, Go und JS/TS ohne FFI. Nachfolger von Alligator 1.x (secret-handshake +
@@ -1421,6 +1421,36 @@ wählen, Browser wählen nur.
     die Pakete `@noble/*` lädt die Seite über eine Import-Map.
 - Nicht unterstützt: WebSocket über HTTP/2 (RFC 8441) und HTTP/3 (RFC 9220).
 
+### 3.2 QUIC
+
+Seit 0.159 (PLANUNG, Abschnitt „QU4“). QUIC (RFC 9000, 9001, 9002) ist ein Transport über UDP: Geht ein Paket
+verloren, warten nur die Streams, deren Daten darin lagen. **Noch benutzt ihn kein Knoten:** Go und Rust
+haben Endpunkt, Handshake und Streams als Funktionen der Bibliothek; `listen`, das Wählen und die Aufrufe
+folgen. Bis dahin gelten die Regeln für `quic-v1`-Adressen aus Abschnitt 2.
+
+- **Name:** QUIC Version 1 mit ALPN `alligator/2`. Ohne diesen Namen MUSS der Lauschende ablehnen.
+- **TLS ist nur Hülle.** QUIC geht nicht ohne, aber nichts verlässt sich darauf (5.5): TLS 1.3 mit `X25519`
+  in **beiden** Profilen, denn `pq` kommt aus Noise. Der Lauschende zeigt ein Zertifikat, das nichts
+  aussagt: ECDSA P-256, bei jedem Start neu, von sich selbst signiert, Seriennummer 1, ohne Namen, gültig
+  von 2000-01-01 bis 9999-12-31. Wer wählt, DARF es NICHT prüfen und schickt weder ein eigenes noch einen
+  Servernamen (SNI). Sitzungen werden nicht fortgesetzt, damit gibt es auch kein 0-RTT.
+- **Handshake:** Wer wählt, öffnet den ersten Stream (ID 0, in beide Richtungen). Darauf läuft Abschnitt 4
+  unverändert wie auf einem Byte-Stream (3), mit demselben Prologue. Danach hat jeder Stream eigene Schlüssel
+  nach 5.5, auch der erste. Er bleibt offen; endet er, endet die Verbindung.
+- **Weitere Streams** öffnen beide Seiten nach dem Handshake, immer in beide Richtungen. Öffnet die wählende
+  Seite einen zweiten, bevor der Handshake fertig ist, beendet der Lauschende die Verbindung. Streams in nur
+  eine Richtung sind nicht erlaubt (Grenze 0).
+- **Ablehnen:** Scheitert der Handshake, endet die Verbindung mit dem Fehlercode 0, ohne Grund (5.1).
+- **Lebendigkeit:** alle 20 s ein Lebenszeichen, nach 60 s ohne Paket ist die Verbindung beendet (5).
+- **Halb offene Verbindungen:** Über UDP lässt sich der Absender fälschen. Ab 16 Verbindungen, deren
+  QUIC-Handshake noch läuft, MUSS eine neue zuerst zeigen, dass ihr ihre Adresse gehört (`Retry`, RFC 9000 8.1). Mehr
+  als 64 gibt es nicht (9.2).
+- **Ein Port:** Lauschen, Wählen und die eigene DHT (2.1) SOLLEN sich einen UDP-Port teilen. Das erste Byte
+  unterscheidet sie: Sind seine obersten zwei Bits 0, gehört das Paket der DHT, sonst QUIC (RFC 9000 17).
+  Pakete einer DHT, die diese Bits noch zufällig wählt (vor 0.157), kommen an einem solchen Port nur zu etwa
+  einem Viertel an.
+- **Fenster:** 4 MB je Stream und 8 MB je Verbindung (9.2), höchstens 256 offene Streams der Gegenseite.
+
 ## 4. Handshake (Noise IK)
 
 ```
@@ -1870,8 +1900,8 @@ Folge für Schemas (7.2): Ein Wert vom Typ `float` kann als Ganzzahl ankommen.
 
 Ein Transport wie QUIC hat in einer Verbindung viele Streams, und deren Nachrichten kommen in
 beliebiger Reihenfolge an. Ein gemeinsamer Zähler je Richtung geht dann nicht mehr. Dieser Abschnitt
-legt fest, wie Noise jeden Stream einzeln verschlüsselt. **Noch benutzt ihn kein Transport:** Er ist
-die Grundlage für QUIC (Phase 7). Über TCP, den lokalen Transport und WebSocket ändert sich nichts.
+legt fest, wie Noise jeden Stream einzeln verschlüsselt. Er gilt für QUIC (3.2, seit 0.159). Über TCP, den
+lokalen Transport und WebSocket ändert sich nichts.
 
 - **Handshake:** Er läuft auf dem ersten Stream wie in Abschnitt 4, mit demselben Prologue. Am Ende
   hat jede Richtung ihren Schlüssel `k`, im Profil `pq` ist das `k1'` bzw. `k2'` (4.1).
@@ -3109,7 +3139,7 @@ Jeder Knoten MUSS die folgenden Ressourcen begrenzen. Die Werte sind Empfehlunge
 | Verbindungen insgesamt (eigene mitgezählt, seit 0.101) | 1024 | neue Verbindung sofort schließen; eine eigene wählt der Knoten dann nicht (Fehler `limit`) |
 | Verbindungen pro Peer-ID (eigene mitgezählt, seit 0.101) | 4 | neue Verbindung schließen; eine eigene wählt der Knoten dann nicht (Fehler `limit`) |
 | Verbindungen pro IPv4-Adresse bzw. IPv6-/64 (IPv4 in IPv6, `::ffff:a.b.c.d`, zählt als IPv4; Verbindungen über den lokalen Transport zählen nicht, 11.1; hinter einem Proxy aus `ws.trustedProxies` zählt die weitergereichte IP, 3.1) | 16 | neue Verbindung schließen |
-| gleichzeitig laufende Handshakes | 64 | neue Verbindung schließen |
+| gleichzeitig laufende Handshakes | 64; über QUIC verlangt der Knoten ab 16 zuerst den Beweis der Adresse (3.2, seit 0.159) | neue Verbindung schließen |
 | neue Handshakes pro IP (ohne den lokalen Transport, 11.1) | 10 pro Sekunde | neue Verbindung schließen |
 | Dauer eines Handshakes (über WebSocket ab der TCP-Annahme, mit dem Upgrade, 3.1) | 10 s | Verbindung schließen |
 | Zeit bis zur Zulassung (8.10) | 10 s | Verbindung schließen |
@@ -5174,7 +5204,7 @@ Die Admin-API (11.1) hat dafür drei Methoden:
 
 | Punkt | Vorschlag |
 |---|---|
-| Transport | **entschieden (0.87):** TCP und lokaler Transport, dazu WebSocket (3.1; TLS nur, wo nötig); QUIC später |
+| Transport | **entschieden (0.87):** TCP und lokaler Transport, dazu WebSocket (3.1; TLS nur, wo nötig) und QUIC (3.2; Go und Rust, in Arbeit) |
 | Datenschutz | **entschieden (0.9):** Voreinstellungen, Fristen, pseudonyme Logs, Auskunft und Löschung (Abschnitt 13) |
 | Relay, NAT-Traversal, Lastverteilung | **entschieden (0.8):** eigene Bausteine von Alligator v2 (Abschnitt 12) |
 | Lastverteilung nach Ausstattung | **entschieden (0.10):** CPU, GPU, Arbeitsspeicher und Netz mit `must`/`should`/`important` und gemessener Dauer (12.5) |
@@ -5252,7 +5282,7 @@ Die Admin-API (11.1) hat dafür drei Methoden:
    gesperrt ist.
 6. **Messung** des eigenen Traffics (A.4), dazu Lasttests über Sprachen hinweg
    (Byte-Budget mit großen Items, viele Verbindungen).
-7. Später: XX-Fallback, QUIC, WebTransport für Browser.
+7. QUIC in Go und Rust (3.2, in Arbeit). Später: XX-Fallback, WebTransport für Browser.
 
 ### A.3 Bibliotheken
 
@@ -5285,6 +5315,7 @@ Verwendet (mit „später“: nur vorgesehen):
 | Sockets für Hole Punching | `net.ListenConfig`/`net.Dialer` mit `Control` | `socket2` | `node:net` |
 | WebSocket (3.1, seit 0.87) | **eigene Teilmenge** über `net/http` (`Hijack`), `crypto/sha1`, `encoding/base64` | **eigene Teilmenge** auf `tokio`; `sha1` 0.11 (RustCrypto, Familie von `sha2`), Base64 eigen | **eigene Teilmenge** über `node:http`/`node:net`, `node:crypto`; im Browser das eingebaute `WebSocket` |
 | TLS für `/tls/ws` (3.1, seit 0.87) | `crypto/tls`, Zertifikatsspeicher des Systems über `crypto/x509` | `rustls` 0.23 (ohne Standard-Features, `ring`, `std`, `tls12`) mit `tokio-rustls` 0.26, `rustls-platform-verifier` 0.7, `rustls-pki-types` 1 (seit 0.91, PLANUNG WS.7); `ring` kommt über `rustls`. `rustls` markiert den Anbieter `ring` seit 0.23.48 als veraltet, weil er im TLS keinen Post-Quanten-Schlüsseltausch hat; der Noise-Handshake darin hat ihn im Profil `pq` | `node:tls`; im Browser der Browser |
+| QUIC (3.2, seit 0.159) | `github.com/quic-go/quic-go` 0.67; Tempo mit NewReno | `s2n-quic` 1.94 mit BBR (dazu `s2n-quic-core` und `s2n-quic-platform` 0.94 für den gemeinsamen Port, alle drei auf die Version genau); TLS mit `rustls` und `aws-lc-rs`. Verlangt einen C-Compiler | – (`node:quic` fehlt in den fertigen Programmen von Node.js) |
 | Root-Datei, QR-Code, Passphrase (Befehl `alligator`) | – | `argon2`, `chacha20poly1305`; QR-Code eigene Umsetzung (`qr.rs`); verdeckte Eingabe über die Konsole des Systems, ohne weitere Kiste | – |
 | Desktop-Oberfläche (`alligator ui`, Phase 5) | – | Tauri 2.13 (Feature `tray-icon` für das Symbol im Infobereich; `@tauri-apps/api`, `@tauri-apps/cli`; `tauri-plugin-dialog` 2.9 für die Auswahl von Ordnern und Dateien, nur aus dem Rust-Teil aufgerufen); Installer mit NSIS 3.13 über den Tauri-Bundler (lädt NSIS beim ersten Bauen); Updates, Autostart und Job-Objekt eigene Umsetzung ohne weitere Kisten | React mit Funktionskomponenten und Hooks, Vite als Build-Schritt nur für die Oberfläche |
 | Bedienelemente der Oberfläche | – | – | Fluent UI v9 (`@fluentui/react-components`, `@fluentui/react-icons`) |

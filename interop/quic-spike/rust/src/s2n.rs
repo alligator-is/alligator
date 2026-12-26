@@ -31,7 +31,7 @@ pub struct S2n {
 }
 
 /// The same windows and buffers as for quinn.
-fn limits(window: u32) -> Result<Limits, Fail> {
+pub fn limits(window: u32) -> Result<Limits, Fail> {
     let stream = u64::from(window) << 20;
     Ok(Limits::new()
         .with_data_window(8 << 20)?

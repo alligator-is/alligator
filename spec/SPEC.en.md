@@ -1,5 +1,5 @@
-<!-- Translation of spec/SPEC.md, draft 0.158, git blob 568412ceb5ce936c179daf70c1ddf86057321bb9. The German original applies. To see what changed in it since: git diff 568412ceb5ce936c179daf70c1ddf86057321bb9 HEAD:spec/SPEC.md -->
-# Alligator v2 – Protocol Specification (Draft 0.158)
+<!-- Translation of spec/SPEC.md, draft 0.159, git blob 6b24b8c2b7e0fa97c70ad7a3e549cf543894b349. The German original applies. To see what changed in it since: git diff 6b24b8c2b7e0fa97c70ad7a3e549cf543894b349 HEAD:spec/SPEC.md -->
+# Alligator v2 – Protocol Specification (Draft 0.159)
 
 Goal: encrypted peer-to-peer RPC with **minimal traffic**, natively implementable in
 Rust, Go and JS/TS without FFI. Successor to Alligator 1.x (secret-handshake +
@@ -1453,6 +1453,36 @@ dial, browsers only dial.
     the page loads the `@noble/*` packages via an import map.
 - Not supported: WebSocket over HTTP/2 (RFC 8441) and HTTP/3 (RFC 9220).
 
+### 3.2 QUIC
+
+Since 0.159 (PLANUNG, section “QU4”). QUIC (RFC 9000, 9001, 9002) is a transport over UDP: when a packet
+is lost, only the streams whose data was in it wait. **No node uses it yet:** Go and Rust have the
+endpoint, the handshake and the streams as functions of the library; `listen`, dialing and the calls
+follow. Until then the rules for `quic-v1` addresses in section 2 apply.
+
+- **Name:** QUIC version 1 with ALPN `alligator/2`. Without this name the listening side MUST refuse.
+- **TLS is only a shell.** QUIC does not go without it, but nothing relies on it (5.5): TLS 1.3 with
+  `X25519` in **both** profiles, because `pq` comes from Noise. The listening side shows a certificate that
+  says nothing: ECDSA P-256, new with every start, signed by itself, serial number 1, no name, valid
+  from 2000-01-01 to 9999-12-31. The dialing side MUST NOT check it and sends neither one of its own nor
+  a server name (SNI). Sessions are not resumed, so there is no 0-RTT either.
+- **Handshake:** The dialing side opens the first stream (ID 0, in both directions). Section 4 runs on it
+  unchanged as on a byte stream (3), with the same prologue. After that every stream has its own keys
+  according to 5.5, the first one too. It stays open; when it ends, the connection ends.
+- **Further streams** are opened by both sides after the handshake, always in both directions. If the
+  dialing side opens a second one before the handshake is complete, the listening side ends the
+  connection. Streams in only one direction are not allowed (limit 0).
+- **Refusing:** If the handshake fails, the connection ends with error code 0, without a reason (5.1).
+- **Liveness:** a sign of life every 20 s; after 60 s without a packet the connection has ended (5).
+- **Half-open connections:** Over UDP the sender can be forged. From 16 connections whose QUIC handshake is
+  still running, a new one MUST first show that its address is its own (`Retry`, RFC 9000 8.1). There
+  are never more than 64 (9.2).
+- **One port:** Listening, dialing and the own DHT (2.1) SHOULD share one UDP port. The first byte tells
+  them apart: if its top two bits are 0, the packet belongs to the DHT, otherwise to QUIC (RFC 9000 17).
+  Of the packets of a DHT that still chooses these bits at random (before 0.157), only about a quarter
+  arrive at such a port.
+- **Windows:** 4 MB per stream and 8 MB per connection (9.2), at most 256 open streams of the other side.
+
 ## 4. Handshake (Noise IK)
 
 ```
@@ -1903,8 +1933,8 @@ Consequence for schemas (7.2): A value of type `float` can arrive as an integer.
 
 A transport like QUIC has many streams in one connection, and their messages arrive in any order. One
 common counter per direction no longer works then. This section defines how Noise encrypts each stream
-on its own. **No transport uses it yet:** it is the basis for QUIC (phase 7). Over TCP, the local
-transport and WebSocket nothing changes.
+on its own. It applies to QUIC (3.2, since 0.159). Over TCP, the local transport and WebSocket nothing
+changes.
 
 - **Handshake:** it runs on the first stream as in section 4, with the same prologue. At the end each
   direction has its key `k`; in the profile `pq` that is `k1'` or `k2'` (4.1).
@@ -3139,7 +3169,7 @@ and can be configured (names and permitted ranges in 11.4).
 | Connections in total (own ones included, since 0.101) | 1024 | close the new connection immediately; the node then dials none of its own (error `limit`) |
 | Connections per peer ID (own ones included, since 0.101) | 4 | close the new connection; the node then dials none of its own (error `limit`) |
 | Connections per IPv4 address or IPv6 /64 (IPv4 in IPv6, `::ffff:a.b.c.d`, counts as IPv4; connections over the local transport do not count, 11.1; behind a proxy from `ws.trustedProxies` the forwarded IP counts, 3.1) | 16 | close the new connection |
-| handshakes running concurrently | 64 | close the new connection |
+| handshakes running concurrently | 64; over QUIC the node wants proof of the address first from 16 on (3.2, since 0.159) | close the new connection |
 | new handshakes per IP (without the local transport, 11.1) | 10 per second | close the new connection |
 | Duration of a handshake (over WebSocket from TCP accept, including the upgrade, 3.1) | 10 s | close the connection |
 | Time until admission (8.10) | 10 s | close the connection |
@@ -5211,7 +5241,7 @@ The admin API (11.1) has three methods for this:
 
 | Item | Proposal |
 |---|---|
-| Transport | **decided (0.87):** TCP and local transport, plus WebSocket (3.1; TLS only where necessary); QUIC later |
+| Transport | **decided (0.87):** TCP and local transport, plus WebSocket (3.1; TLS only where necessary) and QUIC (3.2; Go and Rust, in progress) |
 | Privacy | **decided (0.9):** defaults, retention periods, pseudonymous logs, access and erasure (section 13) |
 | Relay, NAT traversal, load balancing | **decided (0.8):** Alligator v2's own building blocks (section 12) |
 | Load balancing by equipment | **decided (0.10):** CPU, GPU, memory and network with `must`/`should`/`important` and measured duration (12.5) |
@@ -5293,7 +5323,7 @@ The admin API (11.1) has three methods for this:
    WebSocket remains where WebTransport is missing or UDP is blocked.
 6. **Measurement** of its own traffic (A.4), plus load tests across languages
    (byte budget with large items, many connections).
-7. Later: XX fallback, QUIC, WebTransport for browsers.
+7. QUIC in Go and Rust (3.2, in progress). Later: XX fallback, WebTransport for browsers.
 
 ### A.3 Libraries
 
@@ -5326,6 +5356,7 @@ Used (with “later”: only planned):
 | Sockets for hole punching | `net.ListenConfig`/`net.Dialer` with `Control` | `socket2` | `node:net` |
 | WebSocket (3.1, since 0.87) | **own subset** over `net/http` (`Hijack`), `crypto/sha1`, `encoding/base64` | **own subset** on `tokio`; `sha1` 0.11 (RustCrypto, family of `sha2`), own Base64 | **own subset** over `node:http`/`node:net`, `node:crypto`; in the browser the built-in `WebSocket` |
 | TLS for `/tls/ws` (3.1, since 0.87) | `crypto/tls`, the system's certificate store via `crypto/x509` | `rustls` 0.23 (without default features, `ring`, `std`, `tls12`) with `tokio-rustls` 0.26, `rustls-platform-verifier` 0.7, `rustls-pki-types` 1 (since 0.91, PLANUNG WS.7); `ring` comes in via `rustls`. Since 0.23.48 `rustls` marks the `ring` provider as deprecated because it has no post-quantum key exchange in TLS; the Noise handshake inside it has one in profile `pq` | `node:tls`; in the browser, the browser |
+| QUIC (3.2, since 0.159) | `github.com/quic-go/quic-go` 0.67; pace with NewReno | `s2n-quic` 1.94 with BBR (plus `s2n-quic-core` and `s2n-quic-platform` 0.94 for the shared port, all three pinned to the exact version); TLS with `rustls` and `aws-lc-rs`. Requires a C compiler | – (`node:quic` is missing in the released programs of Node.js) |
 | Root file, QR code, passphrase (command `alligator`) | – | `argon2`, `chacha20poly1305`; QR code own implementation (`qr.rs`); hidden input via the system console, without an additional crate | – |
 | Desktop UI (`alligator ui`, phase 5) | – | Tauri 2.13 (feature `tray-icon` for the icon in the notification area; `@tauri-apps/api`, `@tauri-apps/cli`; `tauri-plugin-dialog` 2.9 for selecting folders and files, called only from the Rust part); installers with NSIS 3.13 via the Tauri bundler (downloads NSIS on the first build); updates, autostart and job object own implementation without additional crates | React with function components and hooks, Vite as a build step for the UI only |
 | UI controls | – | – | Fluent UI v9 (`@fluentui/react-components`, `@fluentui/react-icons`) |

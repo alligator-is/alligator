@@ -144,7 +144,7 @@ export const en = {
 		installText: "You need the {cmd} command. You install it with Rust, which compiles it; that takes a few minutes:",
 		installReady: "For Windows and Linux there is also a ready-made command, without Rust: {downloads}.",
 		alpha: "Alligator is still in development, so there may be bugs. This is an alpha: format and API may still change. So use the same version for all nodes.",
-		tools: "You also need the tool of your language: Node.js 24.12, Go 1.27 or Rust 1.89, or newer. If it is missing, the command tells you where to get it.",
+		tools: "You also need the tool of your language: Node.js 24.12, Go 1.27 or Rust 1.101, or newer. If it is missing, the command tells you where to get it.",
 		projectTitle: "2. Create a project",
 		projectText: "A project is a folder for all your services. The command creates it and asks for a passphrase:",
 		projectRoot: "The passphrase protects the root of your network `dev`. The root is not in the project but in the folder `.alligator` in your user folder, so it never ends up in Git.",
@@ -196,7 +196,7 @@ export const en = {
 			cli: "The command `alligator`. You install it with Rust, which takes a few minutes:",
 			ts: "Node.js 24.12 or newer.",
 			go: "Go 1.27 or newer.",
-			rust: "Rust 1.89 or newer.",
+			rust: "Rust 1.101 or newer.",
 		},
 		groups: {
 			start: { title: "Getting started", text: "No code, just the command `alligator`: this is where you meet nodes, roots and tokens. Start here." },
@@ -379,7 +379,7 @@ export const en = {
 				sides: ["Command alligator", "Your Rust program"],
 				notes: ["", "", "", "your own error code", "", "from the schema, before your handler runs"],
 				intro: "In Rust your program is the node: the crate alligator-is (in code `alligator`) loads node.json and offers your methods with async handlers.",
-				needs: ["The command `alligator`.", "Rust 1.89 or newer."],
+				needs: ["The command `alligator`.", "Rust 1.101 or newer."],
 				steps: [
 					{
 						title: "Create a project",
@@ -774,7 +774,7 @@ export const en = {
 				sides: ["Caller", "Node", "HTTPS server"],
 				notes: ["a short text there", "… and back", "", "the same over HTTPS", ""],
 				intro: "How many calls does a node manage? A program in the repository measures it and makes the same calls over HTTPS too, so that you can place the numbers. Only the call itself is compared, over a direct, encrypted connection. Finding other nodes and the way through routers or over a relay are not part of it.",
-				needs: ["To measure yourself: Go 1.27 and Rust 1.89 or newer."],
+				needs: ["To measure yourself: Go 1.27 and Rust 1.101 or newer."],
 				charts: [
 					{ title: "One call after the other", text: "Calls per second. Each starts after the answer to the one before.", unit: "/s" },
 					{ title: "64 calls at once", text: "Calls per second. Alligator and HTTP/2 use one connection for this, HTTP/1.1 opens 64.", unit: "/s" },

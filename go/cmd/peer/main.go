@@ -105,6 +105,9 @@ func main() {
 	scopedRoot := flag.String("scoped-root", "", "client with -balance: another root <hex>=<g1,g2> that only confirms these groups (PLANUNG BR9)")
 	groupFlag := flag.String("group", "", "client with -balance: must prove one of these groups (comma-separated) with a token of -root")
 	describeFlag := flag.String("describe", "-", "client: text of echo in these languages (comma-separated, an empty one asks with [])")
+	quicListen := flag.String("quic-listen", "", "server over QUIC, without RPC (interop/quic.ts)")
+	quicConnect := flag.String("quic-connect", "", "client over QUIC, without RPC (with -remote)")
+	quicHalf := flag.Int("quic-half-open", 0, "with -quic-connect: only dial this many times, each from its own port")
 	flag.Parse()
 	withExample = *accessText != ""
 	// -connect also as multiaddr /ip4|ip6|dns…/…/tcp/… (SPEC 2)
@@ -156,6 +159,22 @@ func main() {
 	local := alligator.Hello{Features: uint64(*level)}
 	for range *tokens {
 		local.TokenRefs = append(local.TokenRefs, bytes.Repeat([]byte{1}, alligator.HashSize))
+	}
+	if *quicListen != "" {
+		quicServer(*quicListen, cfg, local)
+		return
+	}
+	if *quicConnect != "" {
+		var err error
+		if cfg.Remote, err = alligator.ParsePeerIDText(*remote); err != nil {
+			fail(err.Error())
+		}
+		if *quicHalf > 0 {
+			quicHalfOpen(*quicConnect, *quicHalf, cfg, local)
+		} else {
+			quicClient(*quicConnect, cfg, local)
+		}
+		return
 	}
 	switch {
 	case *listen != "":

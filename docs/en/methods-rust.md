@@ -33,7 +33,7 @@ Command alligator         Your Rust program
 ## What you need
 
 - The command `alligator`.
-- Rust 1.89 or newer.
+- Rust 1.101 or newer.
 
 The command `alligator`. You install it with Rust, which takes a few minutes:
 
@@ -43,7 +43,7 @@ Shell:
 cargo install alligator-is-cli@2.0.0-alpha.1
 ```
 
-Rust 1.89 or newer.
+Rust 1.101 or newer.
 
 **Good to know:**
 

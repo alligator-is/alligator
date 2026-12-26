@@ -16,6 +16,7 @@ unexpected_cfgs = { level = "warn", check-cfg = ['cfg(feature, values("with-quic
 [dependencies]
 alligator-is = { path = "../../../rust" }
 blake2 = "0.11.0"
+bytes = "1"
 chacha20poly1305 = { version = "0.11.0", default-features = false, features = ["alloc"] }
 getrandom = "0.4.4"
 libudx = "=1.8.3"
@@ -24,8 +25,12 @@ quinn = { version = "=0.11.12", default-features = false, features = ["runtime-t
 ring = "0.17"
 rustls = { version = "0.23", default-features = false, features = ["ring", "std"] }
 s2n-quic = { version = "=1.94.0", default-features = false, features = ["provider-address-token-default", "provider-tls-rustls"] }
+# internal parts of s2n-quic, for one socket with several endpoints (src/shared.rs): only these versions
+s2n-quic-core = "=0.94.0"
+s2n-quic-platform = "=0.94.0"
 serde_json = "1.0.157"
 sha2 = "0.11.3"
+socket2 = "0.6"
 tokio = { version = "1.54.2", features = ["net", "io-util", "time", "rt-multi-thread", "macros", "sync"] }
 
 # as in the workspace of the repository

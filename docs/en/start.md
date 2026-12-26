@@ -24,7 +24,7 @@ For Windows and Linux there is also a ready-made command, without Rust: [release
 
 Alligator is still in development, so there may be bugs. This is an alpha: format and API may still change. So use the same version for all nodes.
 
-You also need the tool of your language: Node.js 24.12, Go 1.27 or Rust 1.89, or newer. If it is missing, the command tells you where to get it.
+You also need the tool of your language: Node.js 24.12, Go 1.27 or Rust 1.101, or newer. If it is missing, the command tells you where to get it.
 
 ## 2. Create a project
 

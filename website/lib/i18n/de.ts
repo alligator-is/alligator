@@ -144,7 +144,7 @@ export const de: Dict = {
 		installText: "Du brauchst den Befehl {cmd}. Du installierst ihn mit Rust; er wird dabei übersetzt, das dauert ein paar Minuten:",
 		installReady: "Für Windows und Linux gibt es den Befehl auch fertig, ohne Rust: {downloads}.",
 		alpha: "Alligator ist noch in Entwicklung, Fehler sind möglich. Das hier ist eine Alpha: Format und API dürfen sich noch ändern. Nimm deshalb für alle Knoten dieselbe Version.",
-		tools: "Dazu kommt das Werkzeug deiner Sprache: Node.js ab 24.12, Go ab 1.27 oder Rust ab 1.89. Fehlt es, sagt dir der Befehl, wo du es bekommst.",
+		tools: "Dazu kommt das Werkzeug deiner Sprache: Node.js ab 24.12, Go ab 1.27 oder Rust ab 1.101. Fehlt es, sagt dir der Befehl, wo du es bekommst.",
 		projectTitle: "2. Ein Projekt anlegen",
 		projectText: "Ein Projekt ist ein Ordner für alle deine Services. Der Befehl legt ihn an und fragt nach einer Passphrase:",
 		projectRoot: "Die Passphrase schützt den Root deines Netzes `dev`. Er liegt nicht im Projekt, sondern im Ordner `.alligator` in deinem Benutzerordner; so gerät er nie in Git.",
@@ -196,7 +196,7 @@ export const de: Dict = {
 			cli: "Den Befehl `alligator`. Du installierst ihn mit Rust, das dauert ein paar Minuten:",
 			ts: "Node.js 24.12 oder neuer.",
 			go: "Go 1.27 oder neuer.",
-			rust: "Rust 1.89 oder neuer.",
+			rust: "Rust 1.101 oder neuer.",
 		},
 		groups: {
 			start: { title: "Einstieg", text: "Ohne eine Zeile Code, nur mit dem Befehl `alligator`: Hier lernst du Knoten, Root und Token kennen. Fang hier an." },
@@ -386,7 +386,7 @@ export const de: Dict = {
 				sides: ["Befehl alligator", "Dein Rust-Programm"],
 				notes: ["", "", "", "dein eigener Fehlercode", "", "vom Schema, bevor dein Handler läuft"],
 				intro: "In Rust ist dein Programm der Knoten: Das Crate alligator-is (im Code `alligator`) lädt node.json und bietet deine Methoden mit asynchronen Handlern an.",
-				needs: ["Den Befehl `alligator`.", "Rust 1.89 oder neuer."],
+				needs: ["Den Befehl `alligator`.", "Rust 1.101 oder neuer."],
 				steps: [
 					{
 						title: "Ein Projekt anlegen",
@@ -784,7 +784,7 @@ export const de: Dict = {
 				sides: ["Aufrufer", "Knoten", "HTTPS-Server"],
 				notes: ["ein kurzer Text hin", "… und zurück", "", "dasselbe über HTTPS", ""],
 				intro: "Wie viele Aufrufe schafft ein Knoten? Ein Programm im Repository misst es und macht dieselben Aufrufe auch über HTTPS, damit du die Zahlen einordnen kannst. Verglichen wird nur der Aufruf selbst über eine direkte, verschlüsselte Verbindung. Andere Knoten zu finden und der Weg durch Router oder über ein Relay gehören nicht dazu.",
-				needs: ["Zum Selbermessen: Go 1.27 und Rust 1.89 oder neuer."],
+				needs: ["Zum Selbermessen: Go 1.27 und Rust 1.101 oder neuer."],
 				charts: [
 					{ title: "Ein Aufruf nach dem anderen", text: "Aufrufe pro Sekunde. Jeder startet nach der Antwort auf den vorigen.", unit: "/s" },
 					{ title: "64 Aufrufe zugleich", text: "Aufrufe pro Sekunde. Alligator und HTTP/2 nehmen dafür eine Verbindung, HTTP/1.1 öffnet 64.", unit: "/s" },

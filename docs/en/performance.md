@@ -98,7 +98,7 @@ Caller            Node  HTTPS server
 
 ## What you need
 
-- To measure yourself: Go 1.27 and Rust 1.89 or newer.
+- To measure yourself: Go 1.27 and Rust 1.101 or newer.
 
 Node.js 24.12 or newer.
 

@@ -12,8 +12,8 @@ resolver = "3"
 license = "MIT OR Apache-2.0"
 repository = "https://github.com/alligator-is/alligator"
 homepage = "https://alligator.is"
-# the oldest Rust the dependencies allow (ml-kem, aes, keccak)
-rust-version = "1.89"
+# the current stable Rust when this was set; the dependencies need 1.95 (s2n-quic)
+rust-version = "1.101"
 
 # Argon2id for root files is slow without optimization (also in tests)
 [profile.dev.package.argon2]
