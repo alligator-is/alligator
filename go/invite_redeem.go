@@ -12,6 +12,7 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -136,10 +137,12 @@ func redeemable(n *NodeSetup, id string, hash []byte, peer PeerID, now time.Time
 }
 
 // NewInviteHook is the handler of $invite for a node with invite (EL9–EL11, EL13–EL15, EL19):
-// order arguments, brake, code hash, expiry, uses, back, confirmation, issue. The same peer
-// gets its token again without a new use while the record exists. Record and tokens change
+// order arguments, brake, code hash, expiry, uses, excluded, back, confirmation, issue. The same
+// peer gets its token again without a new use while the record exists. Record and tokens change
 // under n.mu, so of two redemptions with uses 1 exactly one wins; the wait for a human runs
-// outside, and after it the record is checked again.
+// outside, and after it the record is checked again. An invitation that somebody redeemed who is
+// excluded from the network, or is to be, is closed: that one knows its text and could come back
+// with a new key pair (2.6).
 func NewInviteHook(n *NodeSetup, now func() time.Time) InviteHook {
 	return newInviteHook(n, now, InviteConfirmWait)
 }
@@ -151,6 +154,13 @@ func newInviteHook(n *NodeSetup, now func() time.Time, confirmWait time.Duration
 		if n.RPC.Audit != nil {
 			Audit(n.RPC.Audit, "invite", []byte(peer), "", detail, now())
 		}
+	}
+	// excluded from the network, or waiting for the next key to be: then only an invitation made after
+	// that is for it (2.6). Under n.mu.
+	out := func(r InviteRecord, p PeerID) bool {
+		return IsExcluded(NodeRing(n.Keys), []byte(p)) || slices.ContainsFunc(n.KeyTodo.Peers, func(x KeyTodoPeer) bool {
+			return x.State != KeyTodoDone && x.Peer == p && r.Created*1000 <= x.Since
+		})
 	}
 	return func(ctx context.Context, q InviteQuery) (any, TokenBundle, error) {
 		code, back, err := InviteArgs(q.Args)
@@ -260,6 +270,12 @@ func newInviteHook(n *NodeSetup, now func() time.Time, confirmWait time.Duration
 			case r.Uses == 0:
 				v, tok, err = refuse("used " + id)
 				return
+			case out(r, q.Peer) || slices.ContainsFunc(r.Redeemed, func(x InviteRedemption) bool { return out(r, PeerID(x.Peer)) }):
+				r.Uses = 0
+				if err = SaveInviteRecord(dir, r); err == nil {
+					v, tok, err = refuse("closed " + id)
+				}
+				return
 			}
 			if b != nil {
 				if err = checkBack(n, b); err != nil {
@@ -285,6 +301,10 @@ func newInviteHook(n *NodeSetup, now func() time.Time, confirmWait time.Duration
 			r.Uses--
 			r.Redeemed = append(r.Redeemed, InviteRedemption{Peer: []byte(q.Peer), Time: nowS, Until: nowS + r.ValidS, Tokens: []TokenBundle{tk}})
 			if err = SaveInviteRecord(dir, r); err != nil {
+				return
+			}
+			// somebody came into the network through this node: it never becomes a guest (2.6)
+			if err = noteFounder(dir, &n.KeyTodo); err != nil {
 				return
 			}
 			if err = keep(); err != nil {
@@ -329,7 +349,8 @@ func keepBack(n *NodeSetup, b *InviteBack) error {
 
 // revokeRedemptions revokes the tokens of the redemptions `which` of a record with the
 // invitation root (EL18): one entry per token (seq after the highest of the root, until =
-// expiry of the redemption), taken over at once, then the redemptions leave the record.
+// expiry of the redemption), taken over at once, then the redemptions leave the record. The
+// invitation cannot be redeemed any more after that: whoever lost its token knows the text.
 // Returns the number of entries. Under n.mu.
 func revokeRedemptions(n *NodeSetup, r *InviteRecord, which func(InviteRedemption) bool) (int, error) {
 	root, store := n.InviteRoot, n.RPC.Revocations
@@ -338,6 +359,9 @@ func revokeRedemptions(n *NodeSetup, r *InviteRecord, which func(InviteRedemptio
 	}
 	_, seq, _ := RevocationsSince(store, root.ID, 0)
 	count := 0
+	if slices.ContainsFunc(r.Redeemed, which) {
+		r.Uses = 0
+	}
 	var keep []InviteRedemption
 	for _, x := range r.Redeemed {
 		if !which(x) {
@@ -416,4 +440,32 @@ func forgetInviteRedemptions(n *NodeSetup, peer []byte) (int, error) {
 		}
 	}
 	return found, nil
+}
+
+// forgetDeviceRenewals: an own device is lost: every token this node gave for a token of another own
+// device (EL24) is revoked, whichever device it was. Returns the peers that held them and the number
+// of entries. Under n.mu.
+func forgetDeviceRenewals(n *NodeSetup) ([][]byte, int, error) {
+	dir := filepath.Dir(n.Path)
+	var peers [][]byte
+	revoked := 0
+	for _, r := range LoadInviteRecords(dir) {
+		if !isDeviceRenewal(r) || len(r.Redeemed) == 0 {
+			continue
+		}
+		for _, x := range r.Redeemed {
+			if !slices.ContainsFunc(peers, func(p []byte) bool { return bytes.Equal(p, x.Peer) }) {
+				peers = append(peers, x.Peer)
+			}
+		}
+		k, err := revokeRedemptions(n, &r, func(InviteRedemption) bool { return true })
+		revoked += k
+		if err != nil {
+			return peers, revoked, err
+		}
+		if err := storeInviteRecord(dir, r, time.Now()); err != nil {
+			return peers, revoked, err
+		}
+	}
+	return peers, revoked, nil
 }

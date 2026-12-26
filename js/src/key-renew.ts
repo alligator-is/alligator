@@ -180,7 +180,8 @@ function settleTodo(k: KeyRenew): void {
 	const records = waiting.length > 0 ? loadInviteRecords(dir) : [];
 	for (const x of waiting) {
 		if (isExcluded(n.keys.ring, x.peer) && !lost.some((d) => equalBytes(d.peer, x.peer))) x.state = "done";
-		else if (records.some((r) => r.redeemed.some((y) => equalBytes(y.peer, x.peer) && y.time * 1000 > x.since))) dropKeyTodo(n.keyTodo, x.peer);
+		// invited again: only an invitation made after that counts, an older one the peer may have known all along
+		else if (records.some((r) => r.created * 1000 > x.since && r.redeemed.some((y) => equalBytes(y.peer, x.peer) && y.time * 1000 > x.since))) dropKeyTodo(n.keyTodo, x.peer);
 		else continue;
 		changed = true;
 	}

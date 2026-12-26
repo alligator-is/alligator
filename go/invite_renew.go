@@ -252,7 +252,7 @@ func renewHeldAt(ctx context.Context, n *NodeSetup, c *RPCConn, ref, rootID []by
 	}
 	n.mu.Lock()
 	defer n.mu.Unlock()
-	if _, err := keepInviteToken(n, got, nb, heldFrom{Peer: c.Peer, At: nowS, Devices: devices, Lost: from.Lost, Key: from.Key}); err != nil {
+	if _, err := keepInviteToken(n, got, nb, heldFrom{Peer: c.Peer, At: nowS, Devices: devices, Lost: from.Lost, Key: from.Key, Guest: from.Guest, Settled: true}); err != nil {
 		return false
 	}
 	removeHeld(n, ref)

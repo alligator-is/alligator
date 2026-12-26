@@ -449,7 +449,11 @@ async fn redeem_admission() {
         .unwrap();
     assert_eq!(get(get(&del, "deleted"), "invites"), &Value::Int(1));
     assert_eq!(get(get(&del, "retained"), "revocations"), &Value::Int(1));
-    assert!(load_invite_records(&dir)[0].redeemed.is_empty());
+    assert!(
+        load_invite_records(&dir).is_empty(),
+        "the invitation is closed with it, although one use was left: whoever lost its token knows \
+         the text"
+    );
 }
 
 #[tokio::test]

@@ -28,6 +28,11 @@ export const INVITE_MUTUAL = 2;
 export const INVITE_DEVICE = 4;
 /** Flag bit `guest`, only with `device`: the inviting node is a guest in the network itself and does not renew its key (2.6). */
 export const INVITE_GUEST = 8;
+/**
+ * Flag bit of a record only, never of an invitation: its token was given for a token of another own
+ * device (EL24). Such tokens go when one of the own devices is lost.
+ */
+export const INVITE_RENEWED = 16;
 const MAX_INVITE_NET = 256;
 /** Groups of one invitation, its redemptions and the bytes of its local note (EL5, EL19). */
 export const MAX_INVITE_GROUPS = 4;

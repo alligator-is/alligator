@@ -19,7 +19,9 @@ import { addRevocation, revocationsSince } from "./revocations.ts";
 import { signRevocation } from "./roots.ts";
 import { callError, type InviteHook } from "./rpc.ts";
 import { INVITE_DIR, issueInviteToken } from "./invites.ts";
-import { bad, type InviteRedemption, type InviteRecord, inviteRecordId, decodeInviteRecord, saveInviteRecord, loadInviteRecords, inviteRecordDone } from "./invite-records.ts";
+import { bad, type InviteRedemption, type InviteRecord, inviteRecordId, decodeInviteRecord, saveInviteRecord, loadInviteRecords, inviteRecordDone, isDeviceRenewal } from "./invite-records.ts";
+import { noteFounder } from "./key-todo.ts";
+import { isExcluded } from "./renewals.ts";
 import { INVITE_CONFIRM_MS, type InvitePending, inviteLocked, waitConfirm } from "./invite-confirm.ts";
 import { ownDevices, addDevice } from "./invite-devices.ts";
 
@@ -110,10 +112,12 @@ export type InviteHookOptions = { now?: () => number; confirmMs?: number };
 
 /**
  * The handler of `$invite` for a node with `invite` (EL9–EL11, EL13–EL15, EL19): order
- * arguments, brake, code hash, expiry, uses, `back`, confirmation, issue. The same peer gets
- * its token again without a new use while the record exists. Checks and issuing of one
- * invitation run one after the other, so of two with `uses: 1` exactly one wins; the wait
- * for a human runs outside, and after it the record is checked again.
+ * arguments, brake, code hash, expiry, uses, excluded, `back`, confirmation, issue. The same
+ * peer gets its token again without a new use while the record exists. Checks and issuing of
+ * one invitation run one after the other, so of two with `uses: 1` exactly one wins; the wait
+ * for a human runs outside, and after it the record is checked again. An invitation that
+ * somebody redeemed who is excluded from the network, or is to be, is closed: that one knows
+ * its text and could come back with a new key pair (2.6).
  */
 export function createInviteHook(n: NodeSetup, o: InviteHookOptions = {}): InviteHook {
 	const now = o.now ?? Date.now;
@@ -128,6 +132,8 @@ export function createInviteHook(n: NodeSetup, o: InviteHookOptions = {}): Invit
 		log(peer, "rate");
 		return callError(CODE.tooMany, INVITE_TOO_MANY);
 	};
+	// excluded from the network, or waiting for the next key to be: then only an invitation made after that is for it (2.6)
+	const out = (r: InviteRecord, p: PeerId) => isExcluded(n.keys.ring, p) || n.keyTodo.peers.some((x) => x.state !== "done" && equalBytes(x.peer, p) && r.created * 1000 <= x.since);
 	return async ({ peer, from, args, signal }) => {
 		const { code, back } = inviteArgs(args);
 		const t = now();
@@ -178,6 +184,11 @@ export function createInviteHook(n: NodeSetup, o: InviteHookOptions = {}): Invit
 				}
 				if (r.expires <= nowS) throw refuse(`expired ${id}`);
 				if (r.uses <= 0) throw refuse(`used ${id}`);
+				if (out(r, peer) || r.redeemed.some((x) => out(r, x.peer))) {
+					r.uses = 0;
+					saveInviteRecord(dir, r);
+					throw refuse(`closed ${id}`);
+				}
 				if (b) checkBack(n, b);
 				// an own device brings its invitation root (EL23)
 				if (r.flags & INVITE_DEVICE && !b) throw bad("device needs back");
@@ -187,6 +198,8 @@ export function createInviteHook(n: NodeSetup, o: InviteHookOptions = {}): Invit
 				r.uses--;
 				r.redeemed.push({ peer: peer.slice(), time: nowS, until: nowS + r.validS, tokens: [tok] });
 				saveInviteRecord(dir, r);
+				// somebody came into the network through this node: it never becomes a guest (2.6)
+				noteFounder(dir, n.keyTodo);
 				if (b) keepBack(n, b);
 				log(peer, `ok ${id}`);
 				return { done: result(tok), ...(device ? { device } : {}) };
@@ -239,7 +252,8 @@ function timingSafeEqual(a: Uint8Array, b: Uint8Array): boolean {
 /**
  * Revokes the tokens of the redemptions `which` of a record with the invitation root (EL18):
  * one entry per token (`seq` after the highest of the root, `until` = expiry of the
- * redemption), taken over at once, then the redemptions leave the record. Returns the
+ * redemption), taken over at once, then the redemptions leave the record. The invitation
+ * cannot be redeemed any more after that: whoever lost its token knows the text. Returns the
  * number of entries.
  */
 export function revokeRedemptions(n: NodeSetup, r: InviteRecord, which: (x: InviteRedemption) => boolean): number {
@@ -248,6 +262,7 @@ export function revokeRedemptions(n: NodeSetup, r: InviteRecord, which: (x: Invi
 	if (!root || !store) return 0;
 	let seq = revocationsSince(store, root.rootId, 0).maxSeq ?? 0;
 	let count = 0;
+	if (r.redeemed.some(which)) r.uses = 0;
 	for (const x of r.redeemed.filter(which)) {
 		for (const t of x.tokens) {
 			let ids: Uint8Array[];
@@ -299,4 +314,22 @@ export function forgetInviteRedemptions(n: NodeSetup, peer: PeerId): [number, nu
 		storeInviteRecord(dir, r, nowS);
 	}
 	return [found, revoked];
+}
+
+/**
+ * An own device is lost: every token this node gave for a token of another own device (EL24) is
+ * revoked, whichever device it was. Returns the peers that held them and the number of entries.
+ */
+export function forgetDeviceRenewals(n: NodeSetup): [PeerId[], number] {
+	const dir = dirname(n.path);
+	const nowS = Math.floor(Date.now() / 1000);
+	const peers: PeerId[] = [];
+	let revoked = 0;
+	for (const r of loadInviteRecords(dir)) {
+		if (!isDeviceRenewal(r) || r.redeemed.length === 0) continue;
+		for (const x of r.redeemed) if (!peers.some((p) => equalBytes(p, x.peer))) peers.push(x.peer);
+		revoked += revokeRedemptions(n, r, () => true);
+		storeInviteRecord(dir, r, nowS);
+	}
+	return [peers, revoked];
 }

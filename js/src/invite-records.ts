@@ -9,7 +9,7 @@ import { equalBytes, toHex } from "./bytes.ts";
 import { CODE } from "./callstate.ts";
 import { decodeValue, encodeValue, isUint, type Value } from "./cbor.ts";
 import { parsePeerId, type PeerId } from "./identity.ts";
-import { MAX_INVITE_GROUPS } from "./invite.ts";
+import { INVITE_RENEWED, MAX_INVITE_GROUPS } from "./invite.ts";
 import { NAME_PATTERN } from "./roots.ts";
 import { callError } from "./rpc.ts";
 import { INVITE_DIR } from "./invites.ts";
@@ -135,6 +135,18 @@ export function loadInviteRecords(dir: string): InviteRecord[] {
 	}
 	return out;
 }
+
+/**
+ * Is it the record of an invitation somebody could redeem? Not a counter-token (EL15) and not what
+ * was renewed for a token of another own device (EL24): those are made without uses and already expired.
+ */
+export const isInvitation = (r: InviteRecord): boolean => r.expires > r.created;
+
+/**
+ * Was the record made for a token of another own device (EL24)? Since 0.163 it says so (`INVITE_RENEWED`);
+ * an older one has no flags, no uses and was expired when it was made.
+ */
+export const isDeviceRenewal = (r: InviteRecord): boolean => (r.flags & INVITE_RENEWED) !== 0 || (r.flags === 0 && r.uses === 0 && r.expires === r.created);
 
 /** The invitation can no longer be redeemed and none of its tokens is valid any more; then the record is deleted (EL19). */
 export function inviteRecordDone(r: InviteRecord, nowS: number): boolean {

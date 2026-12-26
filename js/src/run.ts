@@ -29,7 +29,7 @@ import { localIps, netKey, serveMdns } from "./mdns.ts";
 import { nodeFromConfig } from "./node.ts";
 import { adminKeyMethods, createKeyRenew, deviceLost, keyDuty } from "./key-renew.ts";
 import { createKeyShare, keySweep, keySyncMethod, meetKeys, renewalFeatures, shareKeys, syncKeys } from "./key-share.ts";
-import { firmIds, type KeyTrust, noteInviter, ownRootOf } from "./key-trust.ts";
+import { firmIds, type KeyTrust, noteRole, ownRootOf } from "./key-trust.ts";
 import { keysChanged, type KeyWatch, startKeyWatch, stopKeyWatch } from "./key-watch.ts";
 import { isExcluded, RENEWALS_FILE } from "./renewals.ts";
 import { activeKey, announceKeys, searchKeys, SWITCH_AHEAD_MS, SWITCH_CLOCK_MS } from "./node-keys.ts";
@@ -365,7 +365,7 @@ export async function runNode(path: string, opts: RunOptions = {}): Promise<Runn
 	const dialbacks = createDialbacks();
 	// renewals of the network key go from node to node (2.6); `watch` writes them down
 	let watch: KeyWatch | undefined;
-	noteInviter(setup);
+	noteRole(setup);
 	const trust: KeyTrust = {
 		setup,
 		ownRoot: ownRootOf(setup),

@@ -16,14 +16,15 @@ use crate::invite_create::t;
 use crate::invite_devices::{add_device, own_devices};
 use crate::invite_records::{
     InviteRecord, InviteRedemption, decode_invite_record, int, invite_record_done,
-    load_invite_records, save_invite_record, text_or_null,
+    is_device_renewal, load_invite_records, save_invite_record, text_or_null,
 };
 use crate::invites::{INVITE_DIR, InviteGrant, bad, hex, issue_invite_token};
 use crate::issue::{Root, sign_revocation};
-use crate::key_todo::KeyTodo;
+use crate::key_todo::{KeyTodo, note_founder, waiting_of};
 use crate::node::NodeSetup;
 use crate::node::{KeyHooks, NodeAdmin, keep_foreign_token};
 use crate::node_keys::NodeKeys;
+use crate::renewals::is_excluded;
 use crate::revocations::{RevocationResult, RevocationStore, add_revocation, revocations_since};
 use crate::rpc::{CODE_FORBIDDEN, CODE_TOO_MANY, InviteHook, InviteQuery};
 use crate::rpc::{CODE_INTERNAL, CallError, call_error};
@@ -177,10 +178,12 @@ fn ct_eq(a: &[u8], b: &[u8]) -> bool {
 }
 
 /// The handler of `$invite` for a node with `invite` (EL9–EL11, EL13–EL15, EL19): order
-/// arguments, brake, code hash, expiry, uses, `back`, confirmation, issue. The same peer
-/// gets its token again without a new use while the record exists. Records change under the
-/// node's invitation lock, so of two redemptions with `uses: 1` exactly one wins; the wait
-/// for a human runs outside, and after it the record is checked again.
+/// arguments, brake, code hash, expiry, uses, excluded, `back`, confirmation, issue. The same
+/// peer gets its token again without a new use while the record exists. Records change under
+/// the node's invitation lock, so of two redemptions with `uses: 1` exactly one wins; the wait
+/// for a human runs outside, and after it the record is checked again. An invitation that
+/// somebody redeemed who is excluded from the network, or is to be, is closed: that one knows
+/// its text and could come back with a new key pair (2.6).
 pub fn create_invite_hook(n: &NodeSetup) -> InviteHook {
     create_invite_hook_with(n, INVITE_CONFIRM_WAIT)
 }
@@ -343,6 +346,10 @@ fn redeem_record(
 ) -> Result<Step, CallError> {
     let hash = invite_code_hash(code);
     let id = hex(&hash[..8]);
+    // the ring as it is now, never locked together with the others; the list of those to exclude
+    // is locked before the invitation lock, as when the node renews the key
+    let ring = x.keys.ring.lock().unwrap().clone();
+    let mut todo = x.key_todo.lock().unwrap();
     let _g = x.lock.lock().unwrap();
     let Some(mut r) = record_of(x, &id, &hash) else {
         return Err(refuse("unknown".into()));
@@ -395,6 +402,18 @@ fn redeem_record(
     if r.uses == 0 {
         return Err(refuse(format!("used {id}")));
     }
+    // excluded from the network, or waiting for the next key to be: then only an invitation made
+    // after that is for it (2.6)
+    let made = r.created.saturating_mul(1000);
+    let out = |p: &[u8]| {
+        is_excluded(&ring, p) || waiting_of(&todo).any(|w| w.peer.0 == p && made <= w.since)
+    };
+    if out(&q.peer.0) || r.redeemed.iter().any(|d| out(&d.peer)) {
+        r.uses = 0;
+        save_invite_record(&x.dir, &r)
+            .map_err(|e| call_error(CODE_INTERNAL, Some(&e.to_string())))?;
+        return Err(refuse(format!("closed {id}")));
+    }
     if let Some(b) = back {
         check_back(x, b)?;
     }
@@ -426,6 +445,8 @@ fn redeem_record(
         tokens: vec![(b.token.clone(), b.seal.clone())],
     });
     save_invite_record(&x.dir, &r).map_err(|e| call_error(CODE_INTERNAL, Some(&e.to_string())))?;
+    // somebody came into the network through this node: it never becomes a guest (2.6)
+    note_founder(&x.dir, &mut todo).map_err(|e| call_error(CODE_INTERNAL, Some(&e.to_string())))?;
     if let Some(bk) = back {
         keep(bk)?;
     }
@@ -435,7 +456,8 @@ fn redeem_record(
 
 /// Revokes the tokens of the redemptions `which` of a record with the invitation root
 /// (EL18): one entry per token (`seq` after the highest of the root, `until` = expiry of
-/// the redemption), taken over at once, then the redemptions leave the record. Returns the
+/// the redemption), taken over at once, then the redemptions leave the record. The invitation
+/// cannot be redeemed any more after that: whoever lost its token knows the text. Returns the
 /// number of entries. Under the invitation lock.
 pub(crate) fn revoke_redemptions(
     x: &InviteShared,
@@ -447,6 +469,9 @@ pub(crate) fn revoke_redemptions(
     let mut seq =
         revocations_since(&x.revocations.lock().unwrap(), &root.root_id, 0).map_or(0, |(_, m)| m);
     let mut count = 0;
+    if r.redeemed.iter().any(which) {
+        r.uses = 0;
+    }
     for d in r.redeemed.iter().filter(|d| which(d)) {
         for (token, _) in &d.tokens {
             let Some(id0) = token_revocation_ids(token)
@@ -518,6 +543,27 @@ pub fn forget_invite_redemptions(x: &InviteShared, peer: &[u8]) -> Result<u64, C
         store_invite_record(&x.dir, &r)?;
     }
     Ok(found)
+}
+
+/// An own device is lost: every token this node gave for a token of another own device (EL24) is
+/// revoked, whichever device it was. Returns the peers that held them and the number of entries.
+/// Under the invitation lock.
+pub(crate) fn forget_device_renewals(x: &InviteShared) -> Result<(Vec<Vec<u8>>, u64), CallError> {
+    let mut peers: Vec<Vec<u8>> = Vec::new();
+    let mut revoked = 0;
+    for mut r in load_invite_records(&x.dir) {
+        if !is_device_renewal(&r) || r.redeemed.is_empty() {
+            continue;
+        }
+        for d in &r.redeemed {
+            if !peers.contains(&d.peer) {
+                peers.push(d.peer.clone());
+            }
+        }
+        revoked += revoke_redemptions(x, &mut r, &|_| true)?;
+        store_invite_record(&x.dir, &r)?;
+    }
+    Ok((peers, revoked))
 }
 
 #[cfg(test)]

@@ -9,7 +9,6 @@ package alligator
 
 import (
 	"bytes"
-	"cmp"
 	"encoding/hex"
 	"os"
 	"path/filepath"
@@ -88,6 +87,7 @@ func redeemedPeers(n *NodeSetup) []PeerID {
 // followsInviter: does the inviting node peer count for the key from now on? Only the one through
 // which this node comes into the network: not if it already follows another one, and not if others
 // came in through it. Otherwise two nodes that invite each other could exclude each other's devices.
+// That others came in through it is written down (Founder): the records that show it can go.
 // Under n.mu.
 func followsInviter(n *NodeSetup, peer PeerID) (bool, error) {
 	own, ok := ReadInviteDevices(filepath.Dir(n.Path))
@@ -97,7 +97,7 @@ func followsInviter(n *NodeSetup, peer PeerID) (bool, error) {
 	if now := followed(n); len(now) > 0 {
 		return slices.ContainsFunc(now, func(f heldOrigin) bool { return slices.Contains(fromGroup(f.from), peer) }), nil
 	}
-	return n.KeyTodo.Guest || (len(own.Devices) == 0 && len(redeemedPeers(n)) == 0), nil
+	return n.KeyTodo.Guest || (!n.KeyTodo.Founder && len(own.Devices) == 0 && len(redeemedPeers(n)) == 0), nil
 }
 
 // followsAnother: does this node follow another inviting node already? Two invitations may be accepted
@@ -107,36 +107,89 @@ func followsAnother(n *NodeSetup, peer PeerID) bool {
 	return len(now) > 0 && !slices.ContainsFunc(now, func(f heldOrigin) bool { return slices.Contains(fromGroup(f.from), peer) })
 }
 
-// NoteInviter: before 0.156 a node did not note through whom it came into the network. Made up for
-// once, as long as renewals.todo is missing: it was the first one whose invitation it redeemed, unless
-// that is an own device or came in through this node.
-func NoteInviter(n *NodeSetup) error {
+// NoteRole settles what this node is for the key of the network and writes it down (2.6): at the
+// start, and before it accepts an invitation. A guest stays a guest, and a node that is none never
+// becomes one.
+//
+//   - What the own tokens say counts first (guest in .from, or key from a node that is no own device):
+//     also if renewals.todo is gone.
+//   - A folder from before 0.156 says nothing: no renewals.todo, and no .from with key or settled.
+//     There the node came in through the first one whose invitation it accepted, if nobody had redeemed
+//     an invitation of this node before. An own device is never that one, nor is who came in through
+//     this node.
+//   - Otherwise a node with own devices, with accepted invitations or with redeemed ones of its own is
+//     a founder.
+//
+// After that every .from of an invitation says settled, so this is never read from the files a second
+// time. A token that is only bound to a node (.from without .root, as alligator allow writes it) is no
+// invitation and says nothing.
+func NoteRole(n *NodeSetup) error {
 	n.mu.Lock()
 	defer n.mu.Unlock()
+	return noteRole(n)
+}
+
+// noteRole is NoteRole under n.mu.
+func noteRole(n *NodeSetup) error {
 	dir := filepath.Dir(n.Path)
-	if _, err := os.Stat(filepath.Join(dir, KeyTodoFile)); err == nil {
-		return nil
-	}
 	// without the list an own device could pass for the inviting node
-	devices, ok := ReadInviteDevices(dir)
+	list, ok := ReadInviteDevices(dir)
 	if !ok {
 		return nil
 	}
-	own := redeemedPeers(n)
-	for _, d := range devices.Devices {
-		own = append(own, PeerID(d.Peer))
+	t := &n.KeyTodo
+	_, err := os.Stat(filepath.Join(dir, KeyTodoFile))
+	missing, before := err != nil, *t
+	var devices []PeerID
+	for _, d := range list.Devices {
+		devices = append(devices, PeerID(d.Peer))
 	}
-	files := slices.DeleteFunc(heldOrigins(n), func(h heldOrigin) bool { return slices.Contains(own, h.from.Peer) })
-	if len(files) == 0 {
-		return nil
+	files := slices.DeleteFunc(heldOrigins(n), func(f heldOrigin) bool { return f.rootID == nil })
+	if !t.Guest && !t.Founder {
+		// who redeemed an invitation of this node; its counter-tokens and what it renewed for a device are none
+		var through []InviteRedemption
+		for _, r := range LoadInviteRecords(dir) {
+			if isInvitation(r) {
+				through = append(through, r.Redeemed...)
+			}
+		}
+		switch {
+		case slices.ContainsFunc(files, func(f heldOrigin) bool { return f.from.Guest || (f.from.Key && !slices.Contains(devices, f.from.Peer)) }):
+			t.Guest = true
+		case missing && !slices.ContainsFunc(files, func(f heldOrigin) bool { return f.from.Key || f.from.Settled }):
+			own := slices.Clone(devices)
+			for _, x := range through {
+				own = append(own, PeerID(x.Peer))
+			}
+			first := -1
+			for i, f := range files {
+				if !slices.Contains(own, f.from.Peer) && (first < 0 || f.from.At < files[first].from.At) {
+					first = i
+				}
+			}
+			if first >= 0 && !slices.ContainsFunc(through, func(x InviteRedemption) bool { return files[first].from.At >= x.Time }) {
+				files[first].from.Key = true
+				t.Guest = true
+			}
+		}
+		if !t.Guest && (len(devices) > 0 || len(files) > 0 || len(through) > 0) {
+			t.Founder = true
+		}
 	}
-	first := slices.MinFunc(files, func(a, b heldOrigin) int { return cmp.Compare(a.from.At, b.from.At) })
-	first.from.Key = true
-	if err := saveHeldFrom(HeldDir(n.Path), first.ref, first.from); err != nil {
-		return err
+	for _, f := range files {
+		guest := f.from.Guest || (t.Guest && f.from.Key)
+		if f.from.Settled && guest == f.from.Guest {
+			continue
+		}
+		f.from.Guest, f.from.Settled = guest, true
+		if err := saveHeldFrom(HeldDir(n.Path), f.ref, f.from); err != nil {
+			return err
+		}
 	}
-	n.KeyTodo.Guest = true
-	return SaveKeyTodo(dir, n.KeyTodo)
+	if t.Guest != before.Guest || t.Founder != before.Founder {
+		return SaveKeyTodo(dir, *t)
+	}
+	return nil
 }
 
 // lostIDs are the peer IDs and roots of lost devices, the own ones and those of inviting nodes; false if

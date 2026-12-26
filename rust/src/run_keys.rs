@@ -21,7 +21,7 @@ use crate::key_renew::{
 use crate::key_share::{
     KEY_SYNC_ID, KeyShare, create_key_share, key_sync_method, share_keys, start_sync,
 };
-use crate::key_trust::{KeyTrust, firm_ids, note_inviter, own_root_of};
+use crate::key_trust::{KeyTrust, firm_ids, note_role, own_root_of};
 use crate::key_watch::{KeyWatch, KeyWatchOptions, keys_changed, start_key_watch};
 use crate::manifest::KIND_DUPLEX;
 use crate::multiaddr::{parse_multiaddr, relay_base};
@@ -71,7 +71,7 @@ pub(crate) fn run_keys(
     c: &NodeConfigFile,
     part: Option<f64>,
 ) -> Result<KeyRun, String> {
-    note_inviter(setup).map_err(|e| format!("renewals.todo: {e}"))?;
+    note_role(setup).map_err(|e| format!("renewals.todo: {e}"))?;
     let kept = c.connect.iter().flat_map(|k| &k.keep);
     let peers = kept.chain(c.peers.values()).filter_map(|s| keep_peer(s));
     let relay = |s: &String| relay_base(&parse_multiaddr(s).ok()?).map(|(_, p)| p);

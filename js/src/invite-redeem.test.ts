@@ -215,7 +215,7 @@ test("admission rests during $invite, the code is in no HELLO, audit, revoke and
 	const del = privacyDelete(s.n, s.admin, peerD) as { deleted: { invites: number }; retained: { revocations: number } };
 	assert.equal(del.deleted.invites, 1);
 	assert.equal(del.retained.revocations, 1);
-	assert.equal(loadInviteRecords(dir)[0]!.redeemed.length, 0);
+	assert.deepEqual(loadInviteRecords(dir), [], "the invitation is closed with it, although one use was left: whoever lost its token knows the text");
 });
 
 test("without invite and over the local transport $invite is 404 (EL9)", async (t) => {

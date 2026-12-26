@@ -153,8 +153,8 @@ fn filled(name: &str) -> Filled {
         state,
     };
     let todo = KeyTodo {
-        guest: false,
         peers: vec![entry(5, KeyTodoState::Done), entry(7, KeyTodoState::Wait)],
+        ..Default::default()
     };
     save_key_todo(&dir.0, &todo).unwrap();
     let n = Arc::new(node_from_config(&load_node_config(&path).unwrap(), now as i64).unwrap());
@@ -189,6 +189,8 @@ fn filled(name: &str) -> Filled {
             devices: devices.into_iter().map(peer).collect(),
             lost: lost.into_iter().map(peer).collect(),
             key: false,
+            guest: false,
+            settled: false,
         };
         save_held_from(&path, &r, &f).unwrap();
         r

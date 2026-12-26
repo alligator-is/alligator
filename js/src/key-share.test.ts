@@ -302,7 +302,7 @@ test("a guest follows the node through which it came, not another one that invit
 	};
 	await invited(other, 11, true);
 	await invited(root, 21, false);
-	saveKeyTodo(dir, { guest: true, peers: [] });
+	saveKeyTodo(dir, { guest: true, founder: false, peers: [] });
 	const k = await trustOf(dir);
 	assert.equal(takes(k, { identity: id(11) }, 11), true);
 	assert.equal(takes(k, { identity: id(11) }, 9), true, "signed by the inviting node, a stranger brings it");
@@ -420,7 +420,7 @@ async function guestOf(t: TestContext, b: number, from: number, r: Root, devices
 	await hold(dir, token);
 	saveHeldRoot(join(dir, "held"), tokenRef(token.token), r.rootId);
 	saveHeldFrom(join(dir, "held"), tokenRef(token.token), { peer: id(from).peerId, at: 1, devices: devices.map((d) => id(d).peerId), key: true });
-	saveKeyTodo(dir, { guest: true, peers: [] });
+	saveKeyTodo(dir, { guest: true, founder: false, peers: [] });
 	return trustOf(dir);
 }
 

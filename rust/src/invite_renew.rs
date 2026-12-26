@@ -216,6 +216,8 @@ async fn renew_held_at(
         devices: devices_arg(a.get(2)),
         lost: from.lost.clone(),
         key: from.key,
+        guest: from.guest,
+        settled: true,
     };
     let kept = {
         let mut node = x.node.lock().unwrap();

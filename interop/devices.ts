@@ -9,7 +9,7 @@
  * - With H stopped, B renews its H token at L (`node.invite.renew` with the ref) and gets a
  *   token of L's root that works at L, with H in `devices`.
  * - B's node holds a connection to L (it accepts a plain invitation of L); "H lost" on L:
- *   L's token for H is revoked, B gets `node.invite.gone`, marks H lost and revokes its
+ *   L's token for H and the one L renewed for B are revoked, B gets `node.invite.gone`, marks H lost and revokes its
  *   counter-token for H. L renews the key of the network, too (2.6): H with its own identity
  *   does not even get through the handshake any more.
  * - A contact of L reporting H lost: 403.
@@ -224,9 +224,9 @@ async function rotation(hl: Lang, ll: Lang, bl: Lang, profile: Profile): Promise
 		// B's node holds a connection to L; the clients with B's identity go away
 		for (const c of conns.splice(3)) closeRpc(c);
 		await invokeName(adminB, "admin.invites.accept", [(await create(adminL, l, {})).text]);
-		// "H lost" on L: L revokes its token for H, B is told at once
+		// "H lost" on L: L revokes its token for H and the one it gave B for a token of H's root, B is told at once
 		const lost = await invokeName(adminL, "admin.invites.lost", [parsePeerIdText(h.peer)]);
-		assert.equal(get(lost, "revoked"), 1, `${tag}: L's token for H revoked`);
+		assert.equal(get(lost, "revoked"), 2, `${tag}: L's token for H and what L renewed for a token of H revoked`);
 		assert.equal(get(lost, "waiting"), 0, `${tag}: B told at once`);
 		assert.equal(get(lost, "renewed"), true, `${tag}: a new key without H`);
 		assert.equal(get((await devicesOf(adminL))[0]!, "lost"), true);

@@ -14,6 +14,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"testing"
 	"time"
@@ -220,14 +221,18 @@ func TestInviteDevices(t *testing.T) {
 			})
 			CloseNode(h)
 
-			// H lost on L: H's root goes, L revokes its token for H, B is told and revokes its counter-token
+			// H lost on L: H's root goes, L revokes its token for H and the one it gave B for a token of H's root
+			// (a thief with H could have asked for one like it), B is told and revokes its counter-token
 			v, err := call(l, "admin.invites.lost", []byte(h.PeerID))
 			if err != nil {
 				t.Fatal(err)
 			}
 			// B got node.invite.gone at once, and the network gets a new key
-			if m := v.(map[string]any); m["revoked"] != uint64(1) || m["waiting"] != uint64(0) || m["renewed"] != true {
+			if m := v.(map[string]any); m["revoked"] != uint64(2) || m["waiting"] != uint64(0) || m["renewed"] != true {
 				t.Fatal(m)
+			}
+			if redeemedBy(lDir, []byte(b.PeerID)) != 0 {
+				t.Fatal("L has no record for B any more")
 			}
 			if got := roots(lDir); got != "[]" {
 				t.Fatal(got)
@@ -258,6 +263,24 @@ func TestInviteDevices(t *testing.T) {
 			}
 			if err := reaches(l); !errors.Is(err, ErrHandshake) {
 				t.Fatal("H reaches L", err)
+			}
+			// B has no valid token at L any more, so it does not get the new key; a new invitation brings it back
+			bSeed, _ := os.ReadFile(filepath.Join(bDir, "node.seed"))
+			own, _ := hex.DecodeString(string(bytes.TrimSpace(bSeed)))
+			bTokens, _ := LoadHeld(bHeld)
+			bToL3, err := tryTokenClient(t, l.Addresses[0], prof, l.PeerID, own, bTokens)
+			if err != nil {
+				t.Fatal(err)
+			}
+			// refused, or the connection without a valid token is closed already
+			if _, err := InvokeName(ctx, bToL3, "echo", []any{"l3"}); !regexp.MustCompile(`^(403|502)`).MatchString(errText(err)) {
+				t.Fatal("B still calls at L", errText(err))
+			}
+			if IsExcluded(watchRead(t, b), []byte(h.PeerID)) {
+				t.Fatal("B has the new key without a token")
+			}
+			if _, err := AcceptInvite(ctx, b, textOf(l, lDir, InviteCreate{}), nil); err != nil {
+				t.Fatal(err)
 			}
 			eventually(t, "B heard of it", func() bool {
 				return IsExcluded(watchRead(t, b), []byte(h.PeerID))

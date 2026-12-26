@@ -1,8 +1,9 @@
 package alligator
 
 // renewals.todo next to node.json (SPEC 2.6, 11.4): whether this node came into the network as a
-// guest, and whom it is to exclude or has excluded. Same bytes as js/src/key-todo.ts and
-// rust/src/key_todo.rs. In a running node the lock of NodeSetup guards the list and its file.
+// guest or is one that never becomes a guest, and whom it is to exclude or has excluded. Same bytes
+// as js/src/key-todo.ts and rust/src/key_todo.rs. In a running node the lock of NodeSetup guards the
+// list and its file.
 
 import (
 	"errors"
@@ -40,32 +41,45 @@ type KeyTodoPeer struct {
 type KeyTodo struct {
 	// Guest: somebody else renews the key: this node or the device that brought it in was invited.
 	Guest bool
+	// Founder: this node never becomes a guest: others came into the network through it, or it has
+	// own devices. It is written down, because the records that showed it can go (revoked, expired,
+	// deleted). Never together with Guest.
+	Founder bool
 	// Peers are in the order they came, no peer twice.
 	Peers []KeyTodoPeer
 }
 
-// EncodeKeyTodo is [1, guest, [* [peer-id, since, state]]] (appendix C).
+// EncodeKeyTodo is [2, guest, founder, [* [peer-id, since, state]]] (appendix C).
 func EncodeKeyTodo(t KeyTodo) ([]byte, error) {
 	peers := make([]any, len(t.Peers))
 	for i, p := range t.Peers {
 		peers[i] = []any{[]byte(p.Peer), p.Since, uint64(p.State)}
 	}
-	return EncodeValue([]any{uint64(1), t.Guest, peers})
+	return EncodeValue([]any{uint64(2), t.Guest, t.Founder, peers})
 }
 
-// DecodeKeyTodo reads the content of renewals.todo; ErrKeyTodo if it is broken.
+// DecodeKeyTodo reads the content of renewals.todo, also the form before 0.163 ([1, guest, peers]);
+// ErrKeyTodo if it is broken.
 func DecodeKeyTodo(b []byte) (KeyTodo, error) {
 	v, err := DecodeValue(b)
 	a, ok := v.([]any)
-	if err != nil || !ok || len(a) != 3 || a[0] != uint64(1) {
+	if err != nil || !ok || len(a) < 3 {
+		return KeyTodo{}, ErrKeyTodo
+	}
+	switch {
+	case a[0] == uint64(1) && len(a) == 3:
+		a = []any{a[0], a[1], false, a[2]}
+	case a[0] == uint64(2) && len(a) == 4:
+	default:
 		return KeyTodo{}, ErrKeyTodo
 	}
 	guest, ok1 := a[1].(bool)
-	peers, ok2 := a[2].([]any)
-	if !ok1 || !ok2 || len(peers) > MaxRenewalMarks {
+	founder, ok2 := a[2].(bool)
+	peers, ok3 := a[3].([]any)
+	if !ok1 || !ok2 || !ok3 || (guest && founder) || len(peers) > MaxRenewalMarks {
 		return KeyTodo{}, ErrKeyTodo
 	}
-	t := KeyTodo{Guest: guest}
+	t := KeyTodo{Guest: guest, Founder: founder}
 	for _, x := range peers {
 		p, ok := keyTodoPeer(x)
 		if !ok {
@@ -91,8 +105,8 @@ func keyTodoPeer(v any) (KeyTodoPeer, bool) {
 	return KeyTodoPeer{Peer: peer, Since: since, State: KeyTodoState(state)}, err == nil
 }
 
-// LoadKeyTodo reads the file in the folder of node.json; without one nobody is waiting, and the node
-// is no guest.
+// LoadKeyTodo reads the file in the folder of node.json; without one nobody is waiting, and what the
+// node is has to be settled (NoteRole).
 func LoadKeyTodo(dir string) (KeyTodo, error) {
 	b, err := os.ReadFile(filepath.Join(dir, KeyTodoFile))
 	if errors.Is(err, os.ErrNotExist) {
@@ -111,6 +125,16 @@ func SaveKeyTodo(dir string, t KeyTodo) error {
 		return err
 	}
 	return WritePrivate(filepath.Join(dir, KeyTodoFile), b)
+}
+
+// noteFounder: others came into the network through this node, or it has an own device: from now on
+// it never becomes a guest. A guest stays one.
+func noteFounder(dir string, t *KeyTodo) error {
+	if t.Guest || t.Founder {
+		return nil
+	}
+	t.Founder = true
+	return SaveKeyTodo(dir, *t)
 }
 
 // PutKeyTodo enters a peer or changes its entry; the oldest done ones go first when there are too

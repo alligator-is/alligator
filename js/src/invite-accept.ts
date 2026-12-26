@@ -14,7 +14,7 @@ import { relayReason } from "./guests.ts";
 import type { PeerId } from "./identity.ts";
 import { INVITE_CODE_LEN, INVITE_DEVICE, INVITE_GUEST, INVITE_MUTUAL, INVITE_VALID_S, inviteCodeHash, parseInvite, type Invite, MAX_INVITE_GROUPS } from "./invite.ts";
 import { saveKeyTodo } from "./key-todo.ts";
-import { followsAnother, followsInviter } from "./key-trust.ts";
+import { followsAnother, followsInviter, noteRole } from "./key-trust.ts";
 import { METHOD } from "./manifest.ts";
 import { keepForeignToken, type NodeSetup } from "./node.ts";
 import { keysNow } from "./node-keys.ts";
@@ -120,6 +120,7 @@ export async function acceptInviteWith(o: InviteAcceptor, text: string, opts: In
 	}
 	const nowS = Math.floor(Date.now() / 1000);
 	// before the own record of `back`: does this node come into the network through this invitation (2.6)?
+	noteRole(n);
 	const first = followsInviter(n, inv.peerId);
 	const back = groups && inv.flags & INVITE_MUTUAL ? await backToken(n, inv.peerId, groups, nowS, device) : undefined;
 	const backBundle = (r: InviteRecord): TokenBundle => {
@@ -160,8 +161,10 @@ export async function acceptInviteWith(o: InviteAcceptor, text: string, opts: In
 	if (res !== "ok") throw callError(CODE.internal, `token of the invitation rejected: ${res}`);
 	const devices = devicesArg(answer![2]);
 	const key = first && !followsAnother(n, inv.peerId);
-	const ref = keepForeignToken(n, rootId, bundle, { peer: inv.peerId, at: Math.floor(Date.now() / 1000), devices, ...(key ? { key } : {}) });
-	if (key && (!device || inv.flags & INVITE_GUEST)) n.keyTodo.guest = true;
+	// a node that others came in through never becomes a guest, also not of one it follows already
+	const guest = key && !n.keyTodo.founder && (!device || (inv.flags & INVITE_GUEST) !== 0);
+	const ref = keepForeignToken(n, rootId, bundle, { peer: inv.peerId, at: Math.floor(Date.now() / 1000), devices, ...(key ? { key } : {}), ...(guest ? { guest } : {}), settled: true });
+	if (guest) n.keyTodo.guest = true;
 	saveKeyTodo(dirname(n.path), n.keyTodo);
 	if (device) await addDevice(n, inv.peerId, rootId, bundle.rootPqKey);
 	refreshKnownPeers(n);

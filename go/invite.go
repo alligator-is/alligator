@@ -42,6 +42,9 @@ const (
 	// InviteGuest, only with InviteDevice: the inviting node is a guest in the network itself and does
 	// not renew its key (2.6).
 	InviteGuest uint64 = 1 << 3
+	// InviteRenewed is a flag bit of a record only, never of an invitation: its token was given for a
+	// token of another own device (EL24). Such tokens go when one of the own devices is lost.
+	InviteRenewed uint64 = 1 << 4
 )
 
 // ErrInvite reports an invalid invite.

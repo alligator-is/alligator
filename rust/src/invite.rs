@@ -31,6 +31,9 @@ pub const INVITE_DEVICE: u64 = 4;
 /// Bit `guest`, only with `device`: the inviting node is a guest in the network itself and does
 /// not renew its key (2.6).
 pub const INVITE_GUEST: u64 = 8;
+/// Flag bit of a record only, never of an invitation: its token was given for a token of another
+/// own device (EL24). Such tokens go when one of the own devices is lost.
+pub const INVITE_RENEWED: u64 = 16;
 /// Bound of expires and flags (exact as a number in JS).
 const MAX_INVITE_INT: u64 = (1 << 53) - 1;
 const MAX_INVITE_NET: usize = 256;

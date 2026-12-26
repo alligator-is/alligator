@@ -2,6 +2,7 @@
 
 use crate::cbor::{Value, decode_value, encode_value};
 use crate::identity::parse_peer_id;
+use crate::invite::INVITE_RENEWED;
 use crate::invites::{INVITE_DIR, MAX_INVITE_GROUPS, group_name, hex};
 use crate::node::write_atomic;
 use std::path::Path;
@@ -229,6 +230,19 @@ pub fn load_invite_records(dir: &Path) -> Vec<InviteRecord> {
         .collect();
     out.sort_by_key(InviteRecord::id);
     out
+}
+
+/// Is it the record of an invitation somebody could redeem? Not a counter-token (EL15) and not what
+/// was renewed for a token of another own device (EL24): those are made without uses and already
+/// expired.
+pub(crate) fn is_invitation(r: &InviteRecord) -> bool {
+    r.expires > r.created
+}
+
+/// Was the record made for a token of another own device (EL24)? Since 0.163 it says so
+/// (`INVITE_RENEWED`); an older one has no flags, no uses and was expired when it was made.
+pub fn is_device_renewal(r: &InviteRecord) -> bool {
+    r.flags & INVITE_RENEWED != 0 || (r.flags == 0 && r.uses == 0 && r.expires == r.created)
 }
 
 /// The invitation can no longer be redeemed and none of its tokens is valid any more; then

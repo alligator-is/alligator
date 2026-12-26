@@ -6,13 +6,15 @@ use crate::authorizer::TokenBundle;
 use crate::cbor::{Value, decode_value, encode_value};
 use crate::identity::PeerId;
 use crate::identity::parse_peer_id;
-use crate::invite::{INVITE_CODE_LEN, invite_code_hash};
+use crate::invite::{INVITE_CODE_LEN, INVITE_RENEWED, invite_code_hash};
 use crate::invite_admin::{AdminInviteIds, Ctx, args, invites_revoke};
 use crate::invite_create::t;
 use crate::invite_records::{
     InviteRecord, InviteRedemption, int, load_invite_records, save_invite_record, uint,
 };
-use crate::invite_redeem::{InviteShared, invite_shared, revoke_redemptions, store_invite_record};
+use crate::invite_redeem::{
+    InviteShared, forget_device_renewals, invite_shared, revoke_redemptions, store_invite_record,
+};
 use crate::invite_renew::invite_renew_due;
 use crate::invites::{INVITE_DIR, INVITE_VALID_S, InviteGrant, bad, issue_invite_token};
 use crate::node::{NodeSetup, write_atomic};
@@ -330,7 +332,9 @@ fn own_device_caller(x: &InviteShared, peer: Option<&PeerId>) -> Result<(), Call
 /// token `r` of the invitation root of an own device that is not lost; it is due when at
 /// most a third of the longest validity (90 days) is left. The new token comes from the own
 /// root with the token's groups inside the own `invite.groups`, anywhere and 90 days, in a
-/// record of its own. Under the invitation lock.
+/// record of its own (uses 0, the code never shown, flag `INVITE_RENEWED`). It is given on the
+/// word of that device: if one of the own devices is lost, it goes (`lose_device`). Under the
+/// invitation lock.
 pub(crate) fn renew_for_device(
     x: &InviteShared,
     peer: &PeerId,
@@ -387,7 +391,7 @@ pub(crate) fn renew_for_device(
         uses: 0,
         expires: now,
         valid_s,
-        flags: 0,
+        flags: INVITE_RENEWED,
         anywhere: true,
         created: now,
         label: None,
@@ -435,8 +439,12 @@ fn revoke_peer(x: &InviteShared, peer: &[u8]) -> Result<u64, CallError> {
 
 /// A device is lost (EL25, PLANUNG IG7): (1) its root leaves `roots` and own tokens of it
 /// leave `held/`, it is marked lost; (2) with `tell_devices` the other own devices get
-/// `node.devices.lost` (waiting until reachable); (3) the own tokens for it are revoked;
-/// (4) every contact gets `node.invite.gone`. Returns the number of revocation entries.
+/// `node.devices.lost` (waiting until reachable); (3) the own tokens for it are revoked, and
+/// so is every token this node gave for a token of another own device (EL24): a thief with the
+/// device could have asked for them, for a key pair of its own, and nobody knows for which.
+/// Every own device does that when it hears of the loss, so a token got from one of them with
+/// such a token goes as well; (4) every contact gets `node.invite.gone`, also those whose
+/// tokens went in (3): they need a new invitation. Returns the number of revocation entries.
 /// Under the invitation lock.
 fn lose_device(x: &InviteShared, peer: &[u8], tell_devices: bool) -> Result<u64, CallError> {
     let mut d = devices_to_change(x)?;
@@ -469,16 +477,15 @@ fn lose_device(x: &InviteShared, peer: &[u8], tell_devices: bool) -> Result<u64,
         }
     }
     let revoked = revoke_peer(x, peer)?;
+    let (renewed, renewals) = forget_device_renewals(x)?;
     let mut d = devices_to_change(x)?;
     let mut contacts: Vec<Vec<u8>> = Vec::new();
-    for r in load_invite_records(&x.dir) {
-        for e in r.redeemed {
-            if e.peer != x.peer_id.0
-                && !d.devices.iter().any(|o| o.peer == e.peer)
-                && !contacts.contains(&e.peer)
-            {
-                contacts.push(e.peer);
-            }
+    // who had renewed here is in no record any more, and hears of the loss like the other contacts
+    let records = load_invite_records(&x.dir);
+    let redeemed = records.into_iter().flat_map(|r| r.redeemed);
+    for p in redeemed.map(|e| e.peer).chain(renewed.iter().cloned()) {
+        if p != x.peer_id.0 && !d.devices.iter().any(|o| o.peer == p) && !contacts.contains(&p) {
+            contacts.push(p);
         }
     }
     for c in contacts {
@@ -488,15 +495,19 @@ fn lose_device(x: &InviteShared, peer: &[u8], tell_devices: bool) -> Result<u64,
     }
     save_invite_devices(&x.dir, &d)?;
     refresh_known_peers(x);
+    let detail = match renewed.len() {
+        0 => "lost".to_string(),
+        k => format!("lost, {k} renewed for a device revoked"),
+    };
     audit(
         &mut x.audit.lock().unwrap(),
         "invite",
         Some(peer),
         None,
-        "lost",
+        &detail,
         now_ms(),
     );
-    Ok(revoked)
+    Ok(revoked + renewals)
 }
 
 /// A contact's own tokens are revoked on one device: the others get it too (EL24, IG6).

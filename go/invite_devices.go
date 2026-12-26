@@ -11,6 +11,7 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -283,6 +284,10 @@ func addDevice(n *NodeSetup, peer PeerID, rootID, pqKey []byte) error {
 	}); err != nil {
 		return err
 	}
+	// with an own device this node is none that comes into a network through somebody else (2.6)
+	if err := noteFounder(filepath.Dir(n.Path), &n.KeyTodo); err != nil {
+		return err
+	}
 	refreshKnownPeers(n)
 	if n.RPC.Audit != nil {
 		Audit(n.RPC.Audit, "invite", []byte(peer), "", "device", time.Now())
@@ -332,7 +337,8 @@ var tokenGroupPattern = regexp.MustCompile(`group\("([^"]+)"\)`)
 // the token ref of the invitation root of an own device that is not lost; it is due when at
 // most a third of the longest validity is left. The new token comes from the own root with
 // the token's groups inside the own invite.groups, anywhere and 90 days, in a record of its
-// own. Under n.mu.
+// own (uses 0, the code never shown, flag InviteRenewed). It is given on the word of that device:
+// if one of the own devices is lost, it goes (loseDevice). Under n.mu.
 func renewForDevice(n *NodeSetup, peer PeerID, ref []byte, now time.Time) (TokenBundle, error) {
 	none := NewCallError(CodeForbidden, "no redemption")
 	dir := filepath.Dir(n.Path)
@@ -383,7 +389,7 @@ func renewForDevice(n *NodeSetup, peer PeerID, ref []byte, now time.Time) (Token
 	if _, err := rand.Read(code); err != nil {
 		return TokenBundle{}, err
 	}
-	r := InviteRecord{CodeHash: InviteCodeHash(code), Groups: groups, Expires: nowS, ValidS: validS, Anywhere: true, Created: nowS,
+	r := InviteRecord{CodeHash: InviteCodeHash(code), Groups: groups, Expires: nowS, ValidS: validS, Flags: InviteRenewed, Anywhere: true, Created: nowS,
 		Redeemed: []InviteRedemption{{Peer: []byte(peer), Time: nowS, Until: nowS + validS, Tokens: []TokenBundle{t}}}}
 	if err := SaveInviteRecord(dir, r); err != nil {
 		return TokenBundle{}, err
@@ -414,8 +420,12 @@ func contactsOf(dir string, d InviteDevices, self []byte) [][]byte {
 
 // loseDevice: a device is lost (EL25, IG7): (1) its root leaves roots and own tokens of it
 // leave held/, it is marked lost; (2) with tellDevices the other own devices get
-// node.devices.lost (waiting until reachable); (3) the own tokens for it are revoked; (4)
-// every contact gets node.invite.gone. Returns the number of revocation entries. Under n.mu.
+// node.devices.lost (waiting until reachable); (3) the own tokens for it are revoked, and so is
+// every token this node gave for a token of another own device (EL24): a thief with the device
+// could have asked for them, for a key pair of its own, and nobody knows for which. Every own
+// device does that when it hears of the loss, so a token got from one of them with such a token
+// goes as well; (4) every contact gets node.invite.gone, also those whose tokens went in (3):
+// they need a new invitation. Returns the number of revocation entries. Under n.mu.
 func loseDevice(n *NodeSetup, peer []byte, tellDevices bool) (int, error) {
 	dir := filepath.Dir(n.Path)
 	var rootID []byte
@@ -462,8 +472,21 @@ func loseDevice(n *NodeSetup, peer []byte, tellDevices bool) (int, error) {
 			}
 		}
 	}
+	renewed, renewals, err := forgetDeviceRenewals(n)
+	revoked += renewals
+	if err != nil {
+		return revoked, err
+	}
+	self := []byte(n.Identity.PeerID)
 	if err := devicesLocked(dir, func(d *InviteDevices) bool {
-		for _, c := range contactsOf(dir, *d, []byte(n.Identity.PeerID)) {
+		contacts := contactsOf(dir, *d, self)
+		// who had renewed here is in no record any more, and hears of the loss like the other contacts
+		for _, p := range renewed {
+			if !bytes.Equal(p, self) && !slices.ContainsFunc(d.Devices, func(e OwnDevice) bool { return bytes.Equal(e.Peer, p) }) {
+				contacts = append(contacts, p)
+			}
+		}
+		for _, c := range contacts {
 			if !slices.ContainsFunc(d.Gone, func(g DeviceGone) bool { return bytes.Equal(g.Contact, c) && bytes.Equal(g.Lost, peer) }) {
 				d.Gone = append(d.Gone, DeviceGone{Contact: c, Lost: bytes.Clone(peer)})
 			}
@@ -474,7 +497,11 @@ func loseDevice(n *NodeSetup, peer []byte, tellDevices bool) (int, error) {
 	}
 	refreshKnownPeers(n)
 	if n.RPC.Audit != nil {
-		Audit(n.RPC.Audit, "invite", peer, "", "lost", time.Now())
+		detail := "lost"
+		if len(renewed) > 0 {
+			detail = fmt.Sprintf("lost, %d renewed for a device revoked", len(renewed))
+		}
+		Audit(n.RPC.Audit, "invite", peer, "", detail, time.Now())
 	}
 	return revoked, nil
 }

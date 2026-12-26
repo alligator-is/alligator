@@ -143,14 +143,18 @@ func keepForeignToken(n *NodeSetup, rootID []byte, b TokenBundle) ([]byte, error
 }
 
 // heldFrom is held/<ref>.from (PLANUNG IR5, IG3): the node that issued the token through an
-// invitation, when it came, its other own devices and those of them reported lost. Key: through this
-// invitation the node came into the network, so it follows that node when the appKey is renewed (2.6).
+// invitation, when it came, its other own devices and those of them reported lost. Key: this node
+// follows that one when the appKey is renewed; Guest: it came into the network as a guest through it;
+// Settled: what this node is for the key is written down since this file was written (2.6), a file
+// without it is from before 0.163.
 type heldFrom struct {
 	Peer    PeerID
 	At      uint64
 	Devices []PeerID
 	Lost    []PeerID
 	Key     bool
+	Guest   bool
+	Settled bool
 }
 
 // keepInviteToken keeps a token of an invitation like keepForeignToken and writes
@@ -163,7 +167,8 @@ func keepInviteToken(n *NodeSetup, rootID []byte, b TokenBundle, from heldFrom) 
 	return ref, saveHeldFrom(HeldDir(n.Path), ref, from)
 }
 
-// saveHeldFrom writes held/<ref>.from: `<peer-id> <unix-s>`, then `devices …`, `lost …` and `key`.
+// saveHeldFrom writes held/<ref>.from: `<peer-id> <unix-s>`, then `devices …`, `lost …`, `key`,
+// `guest` and `settled`.
 func saveHeldFrom(dir string, ref []byte, f heldFrom) error {
 	text := fmt.Sprintf("%s %d\n", PeerIDText(f.Peer), f.At)
 	line := func(k string, ps []PeerID) {
@@ -180,6 +185,12 @@ func saveHeldFrom(dir string, ref []byte, f heldFrom) error {
 	line("lost", f.Lost)
 	if f.Key {
 		text += "key\n"
+	}
+	if f.Guest {
+		text += "guest\n"
+	}
+	if f.Settled {
+		text += "settled\n"
 	}
 	return writeAtomic(filepath.Join(dir, hex.EncodeToString(ref)+".from"), []byte(text))
 }
@@ -212,6 +223,10 @@ func loadHeldFrom(dir string, ref []byte) (heldFrom, bool) {
 			f.Lost, err = peersFromText(parts[1:])
 		case "key":
 			f.Key = true
+		case "guest":
+			f.Guest = true
+		case "settled":
+			f.Settled = true
 		}
 		if err != nil {
 			return heldFrom{}, false

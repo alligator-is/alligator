@@ -405,10 +405,18 @@ func TestKeyRenewSettled(t *testing.T) {
 	e, key := x.make(deviceSigner(t, 2), RenewalChange{Out: outIDs(8)})
 	wantEqual(t, "a device has excluded 8", x.take(e, 0, key), "ok")
 	s := x.now() / 1000
-	if err := SaveInviteRecord(x.dir, InviteRecord{CodeHash: InviteCodeHash(make([]byte, 16)), Groups: []string{"family"}, Expires: s + 60, ValidS: 60, Created: s,
-		Redeemed: []InviteRedemption{{Peer: peerOf(9), Time: s + 1, Until: s + 60}}}); err != nil {
-		t.Fatal(err)
+	record := func(b byte, created uint64) {
+		t.Helper()
+		if err := SaveInviteRecord(x.dir, InviteRecord{CodeHash: InviteCodeHash(bytes.Repeat([]byte{b}, 16)), Groups: []string{"family"}, Expires: s + 60, ValidS: 60, Created: created,
+			Redeemed: []InviteRedemption{{Peer: peerOf(9), Time: s + 1, Until: s + 60}}}); err != nil {
+			t.Fatal(err)
+		}
 	}
+	// an invitation that was there before does not count: the peer may have known it all along
+	record(1, s)
+	x.duty()
+	wantEqual(t, "an older invitation", x.todo(), []KeyTodoPeer{{storesPeer(8), x.now(), KeyTodoDone}, {storesPeer(9), x.now(), KeyTodoWait}})
+	record(2, s+1)
 	x.duty()
 	wantEqual(t, "left", x.todo(), []KeyTodoPeer{{storesPeer(8), x.now(), KeyTodoDone}})
 	x.later(durationMs(RenewalMarkKeep))
@@ -581,6 +589,47 @@ func TestKeyRenewRefused(t *testing.T) {
 }
 
 // Through whom a node came into the network decides who renews, also from device to device.
+// A token that is only bound to a node is no invitation; one of an invitation that the node did not
+// follow makes it a founder.
+func TestKeyRenewBoundToken(t *testing.T) {
+	kept := func(b byte, invited bool) []bool {
+		t.Helper()
+		x := renewNode(t, b)
+		token := *shareGrant(t, 90, b, "echo", inHours(24), "")
+		held, ref := filepath.Join(x.dir, "held"), TokenRef(token.Token)
+		var err error
+		if invited {
+			// as 0.157 left it when the node accepted an invitation
+			if _, err = keepForeignToken(x.n, shareRoot(t, 90).ID, token); err == nil {
+				err = SaveKeyTodo(x.dir, KeyTodo{})
+			}
+		} else {
+			err = saveHeld(held, token)
+		}
+		if err == nil {
+			err = saveHeldFrom(held, ref, heldFrom{Peer: PeerID(peerOf(9)), At: 1})
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		n := shareTrust(t, x.dir).Setup
+		if err := NoteRole(n); err != nil {
+			t.Fatal(err)
+		}
+		todo, err := LoadKeyTodo(x.dir)
+		from, ok := loadHeldFrom(held, ref)
+		follows, err2 := followsInviter(n, PeerID(peerOf(5)))
+		if err != nil || err2 != nil || !ok {
+			t.Fatal(err, err2, ok)
+		}
+		return []bool{todo.Guest, todo.Founder, from.Settled, follows}
+	}
+	// as alligator allow leaves it: the node still comes into a network through the first invitation
+	wantEqual(t, "only bound to a node", kept(1, false), []bool{false, false, false, true})
+	// others had come in through it, although no record says so any more
+	wantEqual(t, "an invitation it did not follow", kept(2, true), []bool{false, true, true, false})
+}
+
 func TestKeyRenewRoles(t *testing.T) {
 	family := map[string]any{"invite": map[string]any{"groups": []string{"family"}, "confirm": false}, "limits": map[string]any{"datalogTimeMs": 1000}}
 	const founder, tablet, guest, phone = 0, 1, 2, 3
@@ -610,46 +659,104 @@ func TestKeyRenewRoles(t *testing.T) {
 	invite(tablet, guest, false)
 	wantEqual(t, "flags of the guest", invite(guest, phone, true), InviteMutual|InviteDevice|InviteGuest)
 	invite(guest, founder, false)
-	roles := []KeyRole{}
-	for _, dir := range dirs {
-		roles = append(roles, shareRole(shareTrust(t, dir), time.Now()))
+	roles := func() []KeyRole {
+		out := []KeyRole{}
+		for _, dir := range dirs {
+			out = append(out, shareRole(shareTrust(t, dir), time.Now()))
+		}
+		return out
+	}
+	noted := func() []string {
+		out := []string{}
+		for _, dir := range dirs {
+			todo, err := LoadKeyTodo(dir)
+			if err != nil {
+				t.Fatal(err)
+			}
+			out = append(out, map[[2]bool]string{{true, false}: "guest", {false, true}: "founder"}[[2]bool{todo.Guest, todo.Founder}])
+		}
+		return out
 	}
 	// the founder stays it, although the guest has invited it, too
-	wantEqual(t, "roles", roles, []KeyRole{KeyLeads, KeyLeads, KeyFollows, KeyFollows})
+	wantEqual(t, "roles", roles(), []KeyRole{KeyLeads, KeyLeads, KeyFollows, KeyFollows})
+	wantEqual(t, "noted", noted(), []string{"founder", "founder", "guest", "guest"})
+	for _, n := range nodes {
+		CloseNode(n)
+	}
 
-	// a folder from before 0.156, without the notes about it
-	dir, held := dirs[guest], filepath.Join(dirs[guest], "held")
-	var ref []byte
-	var before heldFrom
-	for _, b := range shareTrust(t, dir).Setup.held {
-		if f, ok := loadHeldFrom(held, TokenRef(b.Token)); ok && ref == nil {
-			ref, before = TokenRef(b.Token), f
+	// renewals.todo is gone: every node reads from its tokens what it was, nothing is guessed
+	start := func() {
+		t.Helper()
+		for _, dir := range dirs {
+			if err := NoteRole(shareTrust(t, dir).Setup); err != nil {
+				t.Fatal(err)
+			}
 		}
 	}
-	wantEqual(t, "marked", before.Key, true)
-	old := before
-	old.Key = false
-	if err := errors.Join(saveHeldFrom(held, ref, old), os.Remove(filepath.Join(dir, KeyTodoFile))); err != nil {
-		t.Fatal(err)
+	forget := func() {
+		t.Helper()
+		for _, dir := range dirs {
+			if err := os.Remove(filepath.Join(dir, KeyTodoFile)); err != nil {
+				t.Fatal(err)
+			}
+		}
 	}
+	forget()
+	start()
+	wantEqual(t, "noted from the tokens", noted(), []string{"founder", "founder", "guest", "guest"})
+	wantEqual(t, "roles from the tokens", roles(), []KeyRole{KeyLeads, KeyLeads, KeyFollows, KeyFollows})
+
+	// folders from before 0.156, without any note: the guest came in through the first whose invitation it
+	// accepted, the founder had a device before it accepted one, and a device cannot know better
+	froms := func(dir string) [][]byte {
+		var out [][]byte
+		for _, b := range shareTrust(t, dir).Setup.held {
+			if _, ok := loadHeldFrom(filepath.Join(dir, "held"), TokenRef(b.Token)); ok {
+				out = append(out, TokenRef(b.Token))
+			}
+		}
+		return out
+	}
+	for i, dir := range dirs {
+		for _, ref := range froms(dir) {
+			old, _ := loadHeldFrom(filepath.Join(dir, "held"), ref)
+			old.Key, old.Guest, old.Settled = false, false, false
+			if i == guest {
+				old.At -= 10
+			}
+			if err := saveHeldFrom(filepath.Join(dir, "held"), ref, old); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	forget()
 	// without the list an own device could pass for the inviting node: not yet
-	devices := filepath.Join(dir, InviteDir, InviteDevicesFile)
+	devices := filepath.Join(dirs[guest], InviteDir, InviteDevicesFile)
 	list, err := os.ReadFile(devices)
 	if e := os.WriteFile(devices, []byte("broken"), 0o600); err != nil || e != nil {
 		t.Fatal(err, e)
 	}
-	err = NoteInviter(shareTrust(t, dir).Setup)
-	_, missing := os.Stat(filepath.Join(dir, KeyTodoFile))
+	err = NoteRole(shareTrust(t, dirs[guest]).Setup)
+	_, missing := os.Stat(filepath.Join(dirs[guest], KeyTodoFile))
 	wantEqual(t, "a list that cannot be read", []bool{err == nil, errors.Is(missing, os.ErrNotExist)}, []bool{true, true})
 	if err := os.WriteFile(devices, list, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if err := NoteInviter(shareTrust(t, dir).Setup); err != nil {
-		t.Fatal(err)
+	start()
+	wantEqual(t, "noted in old folders", noted(), []string{"founder", "founder", "guest", "founder"})
+	wantEqual(t, "roles in old folders", roles(), []KeyRole{KeyLeads, KeyLeads, KeyFollows, KeyLeads})
+	lines := [][3]bool{}
+	for _, dir := range dirs {
+		for _, ref := range froms(dir) {
+			f, _ := loadHeldFrom(filepath.Join(dir, "held"), ref)
+			lines = append(lines, [3]bool{f.Key, f.Guest, f.Settled})
+		}
 	}
-	todo, err := LoadKeyTodo(dir)
-	after, _ := loadHeldFrom(held, ref)
-	wantEqual(t, "noted once more", []any{todo.Guest, err, after}, []any{true, nil, before})
+	wantEqual(t, "what the tokens say now", lines, [][3]bool{{false, false, true}, {false, false, true}, {true, true, true}, {false, false, true}})
+	// once settled it stays so: the same folders without renewals.todo a second time
+	forget()
+	start()
+	wantEqual(t, "noted a second time", noted(), []string{"founder", "founder", "guest", "founder"})
 }
 
 // Two invitations accepted at the same time: the node follows only one of them.
@@ -718,6 +825,9 @@ func TestKeyRenewAsksAfterAccepting(t *testing.T) {
 func TestKeyTodoFile(t *testing.T) {
 	dir := t.TempDir()
 	todo := KeyTodo{Guest: true, Peers: []KeyTodoPeer{{storesPeer(7), renewT0, KeyTodoWait}, {storesPeer(8), renewT0, KeyTodoDone}}}
+	old, err := EncodeValue([]any{uint64(1), true, []any{[]any{peerOf(7), renewT0, uint64(0)}}})
+	before, e := DecodeKeyTodo(old)
+	wantEqual(t, "the form before 0.163", []any{before, err, e}, []any{KeyTodo{Guest: true, Peers: todo.Peers[:1]}, nil, nil})
 	if err := SaveKeyTodo(dir, todo); err != nil {
 		t.Fatal(err)
 	}
@@ -728,13 +838,17 @@ func TestKeyTodoFile(t *testing.T) {
 	wantEqual(t, "bytes", []any{raw, err}, []any{want, nil})
 	p := peerOf(7)
 	for i, bad := range []any{
+		[]any{uint64(3), false, false, []any{}},
 		[]any{uint64(2), false, []any{}},
-		[]any{uint64(1), uint64(0), []any{}},
+		[]any{uint64(1), false, false, []any{}},
+		[]any{uint64(2), true, true, []any{}},
+		[]any{uint64(2), uint64(0), false, []any{}},
+		[]any{uint64(2), false, uint64(0), []any{}},
 		[]any{uint64(1), false},
-		[]any{uint64(1), false, []any{[]any{p, renewT0, uint64(3)}}},
-		[]any{uint64(1), false, []any{[]any{p, int64(-1), uint64(0)}}},
-		[]any{uint64(1), false, []any{[]any{make([]byte, 4), renewT0, uint64(0)}}},
-		[]any{uint64(1), false, []any{[]any{p, renewT0}}},
+		[]any{uint64(2), false, false, []any{[]any{p, renewT0, uint64(3)}}},
+		[]any{uint64(2), false, false, []any{[]any{p, int64(-1), uint64(0)}}},
+		[]any{uint64(2), false, false, []any{[]any{make([]byte, 4), renewT0, uint64(0)}}},
+		[]any{uint64(2), false, false, []any{[]any{p, renewT0}}},
 	} {
 		b, err := EncodeValue(bad)
 		if err != nil {

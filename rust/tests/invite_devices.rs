@@ -375,7 +375,9 @@ async fn own_devices_h_l_contact_b() {
         .await;
         close_node(&h);
 
-        // H lost on L: H's root goes, L revokes its token for H, B is told and revokes its counter-token
+        // H lost on L: H's root goes, L revokes its token for H and the one it gave B for a token of
+        // H's root (a thief with H could have asked for one like it), B is told and revokes its
+        // counter-token
         let lost = invoke_name(
             &adm_l,
             "admin.invites.lost",
@@ -383,7 +385,11 @@ async fn own_devices_h_l_contact_b() {
         )
         .await
         .unwrap();
-        assert_eq!(get(&lost, "revoked"), &Value::Int(1));
+        assert_eq!(get(&lost, "revoked"), &Value::Int(2));
+        assert!(
+            redeemed_by(&ld.dir, &b.peer_id.0).is_empty(),
+            "L has no record for B any more"
+        );
         assert_eq!(
             get(&lost, "waiting"),
             &Value::Int(0),
@@ -439,6 +445,16 @@ async fn own_devices_h_l_contact_b() {
                 &h.peer_id.0,
             )
         };
+        // B has no valid token at L any more, so it does not get the new key; a new invitation brings
+        // it back
+        let held = load_held(&bd.dir.join("held")).unwrap();
+        let b_to_l3 = client(&l, profile, seed(3), held).await;
+        let no = text_of(invoke_name(&b_to_l3, "echo", vec![t("l3")]).await);
+        // refused, or the connection without a valid token is closed already
+        assert!(no.starts_with("403") || no.starts_with("502"), "{no}");
+        assert!(!heard());
+        let again = invite_text(&ld, &l, InviteCreate::default());
+        accept_invite(&b, &again, None).await.unwrap();
         for _ in 0..500 {
             if heard() {
                 break;
@@ -447,7 +463,7 @@ async fn own_devices_h_l_contact_b() {
         }
         assert!(heard(), "B did not hear of it");
         refused(&b).await;
-        for c in [&adm_l, &c, &cl, &dc] {
+        for c in [&adm_l, &c, &cl, &dc, &b_to_l3] {
             close_rpc(c);
         }
         close_node(&l);

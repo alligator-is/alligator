@@ -167,12 +167,17 @@ pub struct HeldFrom {
     pub at: u64,
     pub devices: Vec<PeerId>,
     pub lost: Vec<PeerId>,
-    /// Through this invitation the node came into the network, so it follows that node when the
-    /// `appKey` is renewed (2.6).
+    /// This node follows that one when the `appKey` is renewed (2.6).
     pub key: bool,
+    /// It came into the network as a guest through that node (2.6).
+    pub guest: bool,
+    /// What this node is for the key is written down since this file was written (2.6); a file
+    /// without it is from before 0.163.
+    pub settled: bool,
 }
 
-/// Writes `held/<token-ref>.from`: `<peer-id> <unix-s>`, then `devices …`, `lost …` and `key`.
+/// Writes `held/<token-ref>.from`: `<peer-id> <unix-s>`, then `devices …`, `lost …`, `key`, `guest`
+/// and `settled`.
 pub fn save_held_from(path: &Path, r: &[u8], f: &HeldFrom) -> std::io::Result<()> {
     use crate::identity::peer_id_text;
     let mut text = format!("{} {}\n", peer_id_text(&f.peer), f.at);
@@ -182,8 +187,10 @@ pub fn save_held_from(path: &Path, r: &[u8], f: &HeldFrom) -> std::io::Result<()
             text += &format!("{k} {}\n", list.join(" "));
         }
     }
-    if f.key {
-        text += "key\n";
+    for (k, on) in [("key", f.key), ("guest", f.guest), ("settled", f.settled)] {
+        if on {
+            text += &format!("{k}\n");
+        }
     }
     write_atomic(
         &held_dir(path).join(format!("{}.from", hex(r))),
@@ -203,6 +210,8 @@ pub fn load_held_from(path: &Path, r: &[u8]) -> Option<HeldFrom> {
         devices: Vec::new(),
         lost: Vec::new(),
         key: false,
+        guest: false,
+        settled: false,
     };
     for l in lines {
         let mut parts = l.split(' ');
@@ -214,6 +223,8 @@ pub fn load_held_from(path: &Path, r: &[u8]) -> Option<HeldFrom> {
             "devices" => f.devices = ps,
             "lost" => f.lost = ps,
             "key" => f.key = true,
+            "guest" => f.guest = true,
+            "settled" => f.settled = true,
             _ => {}
         }
     }

@@ -15,14 +15,15 @@ import { equalBytes, toHex } from "./bytes.ts";
 import { CODE } from "./callstate.ts";
 import { decodeValue, encodeValue, isUint, type Value } from "./cbor.ts";
 import { parsePeerId, type PeerId } from "./identity.ts";
-import { INVITE_CODE_LEN, INVITE_VALID_S, inviteCodeHash } from "./invite.ts";
+import { INVITE_CODE_LEN, INVITE_RENEWED, INVITE_VALID_S, inviteCodeHash } from "./invite.ts";
+import { noteFounder } from "./key-todo.ts";
 import { type HeldFrom, heldDir, loadHeldFrom, loadHeldRoot, type NodeSetup, removeHeld, saveHeldFrom } from "./node.ts";
 import { inspectToken, tokenExpiry } from "./roots.ts";
 import { callError, invoke, isCallError, type RpcConn, type ServiceMethod } from "./rpc.ts";
 import { INVITE_DIR, issueInviteToken } from "./invites.ts";
 import { bad, type InviteRecord, inviteRecordId, saveInviteRecord, loadInviteRecords } from "./invite-records.ts";
 import { ADMIN_INVITE_IDS } from "./invite-admin.ts";
-import { forgetInviteRedemptions } from "./invite-redeem.ts";
+import { forgetDeviceRenewals, forgetInviteRedemptions } from "./invite-redeem.ts";
 import { inviteLocked } from "./invite-confirm.ts";
 import { inviteRenewDue } from "./invite-renew.ts";
 
@@ -183,6 +184,8 @@ export async function addDevice(n: NodeSetup, peer: PeerId, rootId: Uint8Array, 
 		if (x) Object.assign(x, { rootId: rootId.slice(), lost: false });
 		else d.devices.push({ peer: peer.slice(), rootId: rootId.slice(), lost: false, todo: [] });
 	});
+	// with an own device this node is none that comes into a network through somebody else (2.6)
+	noteFounder(dirname(n.path), n.keyTodo);
 	refreshKnownPeers(n);
 	if (n.rpc.audit) audit(n.rpc.audit, "invite", { peer, detail: "device" });
 }
@@ -223,7 +226,8 @@ function ownDeviceCaller(n: NodeSetup, peer: PeerId | undefined): InviteDevice {
  * token `ref` of the invitation root of an own device that is not lost; it is due when at
  * most a third of the longest validity (90 days) is left. The new token comes from the own
  * root with the token's groups inside the own `invite.groups`, `anywhere` and 90 days, in a
- * record of its own (uses 0, the code never shown).
+ * record of its own (uses 0, the code never shown, flag `INVITE_RENEWED`). It is given on the
+ * word of that device: if one of the own devices is lost, it goes (`loseDevice`).
  */
 export async function renewForDevice(n: NodeSetup, peer: PeerId, ref: Uint8Array, nowS: number): Promise<TokenBundle> {
 	const none = () => callError(CODE.forbidden, "no redemption");
@@ -247,7 +251,7 @@ export async function renewForDevice(n: NodeSetup, peer: PeerId, ref: Uint8Array
 		uses: 0,
 		expires: nowS,
 		validS,
-		flags: 0,
+		flags: INVITE_RENEWED,
 		anywhere: true,
 		created: nowS,
 		label: null,
@@ -274,8 +278,12 @@ function contactsOf(dir: string, d: InviteDevices, self: PeerId): PeerId[] {
 /**
  * A device is lost (EL25, PLANUNG IG7): (1) its root leaves `roots` and own tokens of it
  * leave `held/`, it is marked lost; (2) with `tellDevices` the other own devices get
- * `node.devices.lost` (waiting until reachable); (3) the own tokens for it are revoked;
- * (4) every contact gets `node.invite.gone`. Returns the number of revocation entries.
+ * `node.devices.lost` (waiting until reachable); (3) the own tokens for it are revoked, and
+ * so is every token this node gave for a token of another own device (EL24): a thief with the
+ * device could have asked for them, for a key pair of its own, and nobody knows for which.
+ * Every own device does that when it hears of the loss, so a token got from one of them with
+ * such a token goes as well; (4) every contact gets `node.invite.gone`, also those whose
+ * tokens went in (3): they need a new invitation. Returns the number of revocation entries.
  */
 export async function loseDevice(n: NodeSetup, peer: PeerId, tellDevices: boolean): Promise<number> {
 	const dir = dirname(n.path);
@@ -299,14 +307,17 @@ export async function loseDevice(n: NodeSetup, peer: PeerId, tellDevices: boolea
 		}
 	}
 	const revoked = forgetInviteRedemptions(n, peer)[1];
+	const [renewed, renewals] = forgetDeviceRenewals(n);
 	await devicesLocked(n, (d) => {
-		for (const c of contactsOf(dir, d, n.identity.peerId)) {
+		// who had renewed here is in no record any more, and hears of the loss like the other contacts
+		const more = renewed.filter((p) => !equalBytes(p, n.identity.peerId) && !d.devices.some((e) => equalBytes(e.peer, p)));
+		for (const c of [...contactsOf(dir, d, n.identity.peerId), ...more]) {
 			if (!d.gone.some((g) => equalBytes(g.contact, c) && equalBytes(g.lost, peer))) d.gone.push({ contact: c, lost: peer.slice() });
 		}
 	});
 	refreshKnownPeers(n);
-	if (n.rpc.audit) audit(n.rpc.audit, "invite", { peer, detail: "lost" });
-	return revoked;
+	if (n.rpc.audit) audit(n.rpc.audit, "invite", { peer, detail: renewed.length > 0 ? `lost, ${renewed.length} renewed for a device revoked` : "lost" });
+	return revoked + renewals;
 }
 
 /** A contact's own tokens are revoked on one device: the others get it too (EL24, IG6). */

@@ -324,6 +324,9 @@ pub fn allow_cmd(a: &Args, io: &mut Io) -> R<()> {
         devices: Vec::new(),
         lost: Vec::new(),
         key: false,
+        guest: false,
+        // bound to a node, no invitation: it says nothing about the key of the network (2.6)
+        settled: false,
     };
     save_held_from(&from.path, &token_ref(&token.token), &bound).map_err(text)?;
     save_held(&held_dir(&from.path), &token).map_err(text)?;

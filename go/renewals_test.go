@@ -107,7 +107,10 @@ type renewalVectors struct {
 		Hex   string `json:"hex"`
 		Valid bool   `json:"valid"`
 		Guest bool   `json:"guest"`
-		Peers []struct {
+		// Founder and Old since 0.163: the form before it is read, never written
+		Founder bool `json:"founder"`
+		Old     bool `json:"old"`
+		Peers   []struct {
 			Peer  string       `json:"peer"`
 			Since uint64       `json:"since"`
 			State KeyTodoState `json:"state"`
@@ -240,7 +243,7 @@ func TestRenewalVectors(t *testing.T) {
 
 func TestKeyTodoVectors(t *testing.T) {
 	v := loadRenewalVectors(t)
-	if len(v.Todos) != 13 {
+	if len(v.Todos) != 21 {
 		t.Fatalf("%d files", len(v.Todos))
 	}
 	for _, c := range v.Todos {
@@ -251,7 +254,7 @@ func TestKeyTodoVectors(t *testing.T) {
 			}
 			continue
 		}
-		want := KeyTodo{Guest: c.Guest}
+		want := KeyTodo{Guest: c.Guest, Founder: c.Founder}
 		for _, p := range c.Peers {
 			want.Peers = append(want.Peers, KeyTodoPeer{Peer: PeerID(unhexT(t, p.Peer)), Since: p.Since, State: p.State})
 		}
@@ -261,6 +264,10 @@ func TestKeyTodoVectors(t *testing.T) {
 		b, err := EncodeKeyTodo(want)
 		if err != nil {
 			t.Fatal(err)
+		}
+		if c.Old {
+			eq(t, c.Name, b[:2], "8402")
+			continue
 		}
 		eq(t, c.Name, b, c.Hex)
 	}

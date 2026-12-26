@@ -38,7 +38,7 @@ type V = {
 	renewals: Array<{ name: string; note: string; valid: boolean; token?: string; id?: string; renewal?: { signer: string; at: number; keys: Array<{ id: string; seq: number; from: number }>; marks: Array<{ who: string; at: number; out: boolean; own: boolean }> } }>;
 	rings: Array<{ name: string; start: string; steps: Step[] }>;
 	orders: Array<{ name: string; start: string; renewals: Array<{ note: string; keys: string[] }>; now: number; at: Array<{ now: number; expect: Expect }>; excluded: Array<{ id: string; expect: boolean }>; kept: string[] }>;
-	todos: Array<{ name: string; hex: string; valid: boolean; guest?: boolean; peers?: Array<{ peer: string; since: number; state: number }> }>;
+	todos: Array<{ name: string; hex: string; valid: boolean; guest?: boolean; founder?: boolean; old?: boolean; peers?: Array<{ peer: string; since: number; state: number }> }>;
 };
 const load = (name: string) => JSON.parse(readFileSync(new URL(`../../spec/vectors/${name}`, import.meta.url), "utf8"));
 const v = load("renewal.json") as V;
@@ -115,9 +115,11 @@ test("vectors: renewals.todo", () => {
 	for (const c of v.todos) {
 		if (!c.valid) assert.throws(() => decodeKeyTodo(fromHex(c.hex)), /renewals\.todo is broken/, c.name);
 		else {
-			const want = { guest: c.guest!, peers: c.peers!.map((p) => ({ peer: fromHex(p.peer), since: p.since, state: states[p.state]! })) };
+			const want = { guest: c.guest!, founder: c.founder!, peers: c.peers!.map((p) => ({ peer: fromHex(p.peer), since: p.since, state: states[p.state]! })) };
 			assert.deepEqual(decodeKeyTodo(fromHex(c.hex)), want, c.name);
-			assert.equal(toHex(encodeKeyTodo(want)), c.hex, c.name);
+			// the form before 0.163 is read, never written
+			if (c.old) assert.equal(toHex(encodeKeyTodo(want)).slice(0, 4), "8402", c.name);
+			else assert.equal(toHex(encodeKeyTodo(want)), c.hex, c.name);
 		}
 	}
 });

@@ -122,12 +122,14 @@ export function loadHeldRoot(dir: string, ref: Uint8Array): Uint8Array | undefin
  * them reported lost (EL25). `key`: through this invitation the node came into the network, so it
  * follows that node when the `appKey` is renewed (2.6).
  */
-export type HeldFrom = { peer: Uint8Array; at: number; devices?: Uint8Array[]; lost?: Uint8Array[]; key?: boolean };
+export type HeldFrom = { peer: Uint8Array; at: number; devices?: Uint8Array[]; lost?: Uint8Array[]; key?: boolean; guest?: boolean; settled?: boolean };
 
 /**
  * Companion file `held/<token-ref>.from`: a line `<peer-id> <unix-s>`, then optionally
- * `devices <peer-id>…`, `lost <peer-id>…` and `key`, each with a line end; B renews the token
- * there (EL17, EL24).
+ * `devices <peer-id>…`, `lost <peer-id>…`, `key`, `guest` and `settled`, each with a line end; B
+ * renews the token there (EL17, EL24). `key`: B follows this node for the key of the network;
+ * `guest`: B came into the network as a guest through it; `settled`: what B is for the key is
+ * written down since this file was written (2.6), a file without it is from before 0.163.
  */
 export function saveHeldFrom(dir: string, ref: Uint8Array, from: HeldFrom): void {
 	mkdirSync(dir, { recursive: true });
@@ -136,6 +138,8 @@ export function saveHeldFrom(dir: string, ref: Uint8Array, from: HeldFrom): void
 	if (from.devices?.length) text += `devices ${from.devices.map(peerIdText).join(" ")}\n`;
 	if (from.lost?.length) text += `lost ${from.lost.map(peerIdText).join(" ")}\n`;
 	if (from.key) text += "key\n";
+	if (from.guest) text += "guest\n";
+	if (from.settled) text += "settled\n";
 	writeFileSync(file + ".tmp", text, { mode: 0o600 });
 	renameSync(file + ".tmp", file);
 }
@@ -152,6 +156,8 @@ export function loadHeldFrom(dir: string, ref: Uint8Array): HeldFrom | undefined
 			if (k === "devices") from.devices = ps.map(parsePeerIdText);
 			else if (k === "lost") from.lost = ps.map(parsePeerIdText);
 			else if (k === "key") from.key = true;
+			else if (k === "guest") from.guest = true;
+			else if (k === "settled") from.settled = true;
 		}
 		return from;
 	} catch {

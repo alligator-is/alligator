@@ -160,9 +160,11 @@ for (const profile of ["classic", "pq"] as const) {
 		await until(() => loadInviteDevices(ld.dir).devices[0]!.todo.length === 0, "delivered at the next contact");
 		await h.n.close();
 
-		// H lost on L: H's root goes, L revokes its token for H, B is told and revokes its counter-token
+		// H lost on L: H's root goes, L revokes its token for H and the one it gave B for a token of H's root
+		// (a thief with H could have asked for one like it), B is told and revokes its counter-token
 		const lost = await invokeName(adminL, "admin.invites.lost", [h.n.peerId]);
-		assert.equal(get(lost, "revoked"), 1);
+		assert.equal(get(lost, "revoked"), 2);
+		assert.equal(redeemedBy(ld.dir, b.n.peerId).length, 0, "L has no record for B any more");
 		assert.equal(get(lost, "waiting"), 0, "B got node.invite.gone at once");
 		assert.equal(get(lost, "renewed"), true, "the network gets a new key");
 		assert.equal(roots(l), "[]");
@@ -176,6 +178,11 @@ for (const profile of ["classic", "pq"] as const) {
 		const hSeed = new Uint8Array(Buffer.from(readFileSync(join(hd.dir, "node.seed"), "utf8").trim(), "hex"));
 		const hHeld = loadHeld(heldDir(join(hd.dir, "node.json")));
 		await assert.rejects(client(t, tcp(l), profile, l.n.peerId, hSeed, hHeld), /handshake failed/);
+		// B has no valid token at L any more, so it does not get the new key; a new invitation brings it back
+		const bToL3 = await client(t, tcp(l), profile, l.n.peerId, seed(3), loadHeld(bHeld));
+		assert.match(await outcome(invokeName(bToL3, "echo", ["l3"])), /^(403|502)/, "refused, or the connection without a valid token is closed already");
+		assert.equal(isExcluded(loadKeyRing(join(bd.dir, RENEWALS_FILE), "test"), h.n.peerId), false);
+		await b.n.acceptInvite(inviteText(l, {}));
 		await until(() => isExcluded(loadKeyRing(join(bd.dir, RENEWALS_FILE), "test"), h.n.peerId), "B heard of it");
 		await assert.rejects(client(t, tcp(b), profile, b.n.peerId, hSeed, hHeld), /handshake failed/);
 	});

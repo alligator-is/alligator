@@ -148,7 +148,7 @@ export async function renewHeldInvites(n: NodeSetup, conns: Iterable<RpcConn>, a
 				if (equalBytes(conn.peer!, from.peer) && !equalBytes(newRoot, rootId)) continue;
 				if (checkForeignToken(n.authorizer, newRoot, n.identity.peerId, nb) !== "ok") continue;
 				const devices = devicesArg(a[2]);
-				keepForeignToken(n, newRoot, nb, { peer: conn.peer!.slice(), at: nowS, devices, ...(from.lost ? { lost: from.lost } : {}), ...(from.key ? { key: true } : {}) });
+				keepForeignToken(n, newRoot, nb, { peer: conn.peer!.slice(), at: nowS, devices, ...(from.lost ? { lost: from.lost } : {}), ...(from.key ? { key: true } : {}), ...(from.guest ? { guest: true } : {}), settled: true });
 				removeHeld(dir, ref);
 				const i = n.held.findIndex((x) => equalBytes(tokenRef(x.token), ref));
 				if (i >= 0) n.held.splice(i, 1);
