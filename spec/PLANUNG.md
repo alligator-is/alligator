@@ -1315,7 +1315,23 @@ Nummer; veröffentlichte lassen sich bei npm und crates.io nicht noch einmal ver
   `APP_NUMBER` in `website/lib/install.ts` ändert sich erst, wenn die App veröffentlicht ist.
 - Zum Tag `v2.0.0-alpha.2` entsteht auch ein Entwurf mit den fertigen Programmen des Befehls (FP). `cargo binstall` steht schon in den
   READMEs, in „Erste Schritte“ und auf der Seite „Downloads“.
-- Kommt vor der Veröffentlichung noch etwas nach `master`, wird es in `alpha-2` übernommen, und die Prüfungen laufen noch einmal.
+- Geprüft 2026-12-27, alles grün: Services in Rust, Go und TypeScript gegen die gepackten Pakete (`interop/new.ts --packed`), `check:pack`, und der
+  Probelauf ohne Upload für npm und beide Crates.
+- Kommt vor der Veröffentlichung noch etwas nach `master`, wird es in `alpha-2` übernommen, und die Prüfungen laufen noch einmal. Einen zweiten
+  Probelauf der Crates mit derselben Nummer in einem leeren Bauordner starten (`CARGO_TARGET_DIR`) und vorher die Kopie von `alligator-is` in
+  `~/.cargo/registry/src/-*/` entfernen: Cargo nimmt sonst den Stand des ersten. Auf GitHub ist beides immer leer.
+
+**Am Tag der Veröffentlichung**, in dieser Reihenfolge. Gepusht wird nur auf das Wort des Nutzers; freigeben und die App veröffentlichen
+kann nur der Nutzer selbst:
+
+1. `alpha-2` nach `master` pushen und die CI abwarten.
+2. Tag `v2.0.0-alpha.2` pushen. **Nutzer:** den Lauf „Release“ in GitHub freigeben, für npm und für crates.io. Diesmal gehen auch die
+   Crates über „Trusted Publishing“ hinaus, ein Token braucht es nicht.
+   Derselbe Lauf legt einen Entwurf mit den fertigen Programmen des Befehls an (FP). **Nutzer:** ausprobieren, veröffentlichen.
+3. Tag `go/v0.1.0-alpha.2` pushen.
+4. Tag `app/v0.2.0` pushen. Der Lauf legt einen Entwurf mit den Installern an. **Nutzer:** herunterladen, ausprobieren, veröffentlichen.
+5. `APP_NUMBER` auf `0.2.0`, `node website/scripts/docs.ts`, dazu README.de.md und `uebersicht.html`, dann pushen.
+6. Aus leeren Ordnern nachprüfen: `cargo install`, `cargo binstall`, `npm install`, `go get` und die Anleitung „Erste Schritte“.
 
 #### App als Alpha (PUB8, veröffentlicht 2026-12-25)
 
@@ -1473,6 +1489,7 @@ Tag `v2.…`, und den setzt nur der Nutzer.
 | FP3 | **`cargo binstall alligator-is-cli@<Version>`** | Eintrag `[package.metadata.binstall]` in `cli/Cargo.toml`. Gibt es für ein System keine Datei (macOS), übersetzt es wie `cargo install`. Programme, die andere gebaut haben (QuickInstall), sind ausgeschaltet. |
 | FP4 | **Langsamer unter hoher Last.** Statisch steckt auch die Speicherverwaltung von musl darin. Mit vielen Aufrufen zugleich schaffte ein Knoten damit nur gut ein Viertel bis knapp die Hälfte dessen, was er mit `mimalloc` schafft (gemessen in HL14, nicht mit diesem Programm). Für den Befehl selbst und kleine Knoten spielt das keine Rolle. | **Entschieden 2026-12-26 vom Nutzer: bleibt vorerst so.** Alpine hat `mimalloc` auch zum festen Einbauen (`mimalloc2-dev`); das wäre fremder C-Code mehr im Programm. Wer viel Last hat, nimmt die Datei für glibc aus dem Release der App oder baut selbst. |
 | FP5 | **Lizenzen:** Im statischen Programm steckt die C-Bibliothek musl (MIT); sie steht in keiner `Cargo.lock`. | Von Hand eingetragen (`staticParts` in `ui/scripts/licenses/inside.ts`), Version 1.2.5, wie Rust 1.101 sie mitbringt. Bei einem neuen Rust nachsehen. |
+| FP6 | **Von einem anderen System aus übersetzen** (beim Probebau für ARM64 gefunden 2026-12-27): `s2n-quic-platform` baut vorab kleine Testprogramme, um zu sehen, ob es `sendmsg` gibt, und kennt dabei `RUSTFLAGS` nicht. Lassen sie sich nicht binden, bricht der Bau der Bibliothek mit „`UnixMessage` is not implemented“ ab. | Den Linker mit allen Optionen als eigenes Programm angeben (`CARGO_TARGET_<Ziel>_LINKER`), nicht über `link-arg` in `RUSTFLAGS`. Der Ablauf auf GitHub baut auf dem Zielsystem und ist nicht betroffen. |
 
 **Ausprobiert 2026-12-26**, auf dem eigenen Rechner:
 
@@ -1483,6 +1500,9 @@ Tag `v2.…`, und den setzt nur der Nutzer.
   Derselbe Versuch unter Alpine mit `qemu-aarch64`: alles in Ordnung. Auf einem echten ARM-Rechner lief es noch nicht.
 - **`cargo-binstall` 1.27** mit dem Eintrag aus `cli/Cargo.toml` gegen einen eigenen Server, der im Container als `github.com`
   antwortete: Ein Linux mit glibc nimmt das statische Programm, Windows und ARM64 finden ihre Datei, macOS findet keine.
+- **Noch einmal 2026-12-27** mit dem Stand der Alpha `2.0.0-alpha.2`, in dem auch der Befehl QUIC benutzt: x86_64 ist jetzt 32 MB groß. Unter Alpine 3,
+  Debian 11 und Debian 13, ohne Netz und als einfacher Benutzer, läuft je ein Knoten über TCP und einer nur über QUIC, `node peers` erreicht
+  beide, sauberes Ende. ARM64 wieder nur als Probe im Emulator, mit demselben Ergebnis.
 - **Nicht ausprobiert:** der Ablauf auf GitHub selbst. Er läuft zum ersten Mal beim nächsten Tag `v2.…`; geht dabei etwas schief,
   sind die Crates und npm nicht betroffen, und `cargo binstall` übersetzt.
 
