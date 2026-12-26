@@ -72,18 +72,46 @@ fn parse_response(raw: &[u8]) -> Option<(u16, Vec<u8>)> {
     if chunked {
         let (mut out, mut i) = (Vec::new(), 0);
         loop {
-            let e = i + body[i..].windows(2).position(|w| w == b"\r\n")?;
+            let e = i + body.get(i..)?.windows(2).position(|w| w == b"\r\n")?;
             let size_text = std::str::from_utf8(&body[i..e]).ok()?;
             let n = usize::from_str_radix(size_text.split(';').next()?.trim(), 16).ok()?;
             if n == 0 {
                 return Some((status, out));
             }
-            out.extend_from_slice(body.get(e + 2..e + 2 + n)?);
+            // `n` comes from the other side and may be any number
+            out.extend_from_slice(body.get(e + 2..)?.get(..n)?);
             i = e + 2 + n + 2;
         }
     }
     match len {
         Some(n) => Some((status, body.get(..n)?.to_vec())),
         None => Some((status, body.to_vec())),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn answers_cut_off_anywhere_are_refused_not_a_panic() {
+        let chunked = b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n3\r\nabc\r\n2;x\r\nde\r\n0\r\n\r\n";
+        let whole = Some((200, b"abcde".to_vec()));
+        assert_eq!(parse_response(chunked), whole);
+        // `0` and the line end after it complete the answer
+        let least = chunked.len() - 2;
+        for n in 0..chunked.len() {
+            let r = parse_response(&chunked[..n]);
+            assert_eq!(r, if n < least { None } else { whole.clone() }, "{n} bytes");
+        }
+        let sized = b"HTTP/1.1 404 Not Found\r\nContent-Length: 2\r\n\r\nno";
+        assert_eq!(parse_response(sized), Some((404, b"no".to_vec())));
+        for n in 0..sized.len() {
+            assert_eq!(parse_response(&sized[..n]), None, "{n} bytes");
+        }
+        for bad in ["zz", "ffffffffffffffff", "-1", ""] {
+            let t = format!("HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n{bad}\r\nabc");
+            assert_eq!(parse_response(t.as_bytes()), None, "{bad}");
+        }
     }
 }

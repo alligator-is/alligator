@@ -8099,3 +8099,40 @@ Bewusst offen:
 
 **Alte und neue Knoten verstehen sich in der eigenen DHT nicht mehr** (DS7): Jeder hält die Signatur des anderen für falsch. Alles andere
 geht weiter: Verbindungen, Aufrufe, mDNS, pkarr, `$lookup` und Mainline. Die eigene DHT ist standardmäßig aus.
+
+### RA App und Befehl: Durchsicht vor der nächsten Alpha (umgesetzt 2026-12-26, SPEC 0.173)
+
+Durchgesehen wurden der Befehl `alligator`, die Desktop-App, ihre Updates und die Links für Einladungen. Kein Knoten im Netz konnte damit
+etwas übernehmen. Es ging um Texte fremder Knoten, um Programme, die der Befehl startet, um andere Benutzer desselben Computers und darum,
+was der Web-Teil der App darf, falls eines seiner Pakete einmal schlecht ist.
+
+| Nr. | Befund | Lösung |
+|---|---|---|
+| RA1 | **`ALLIGATOR_PASSPHRASE` ging an jedes Programm, das der Befehl startet**, auch an `npm` und die Skripte fremder Pakete. | Der Befehl nimmt sie als Erstes aus seiner Umgebung, die App auch (11.3). |
+| RA2 | **Steuerzeichen aus Texten fremder Knoten kamen ungefiltert ins Terminal.** Eine Beschreibung konnte Zeilen löschen oder eine Ausgabe vortäuschen. | Der Befehl zeigt sie als `\u001b`, und ein fremder Text bleibt in seiner Zeile (11). |
+| RA3 | **Der Rust-Teil der App gab dem Web-Teil jede Datei und den Start jedes Programms.** | Schlüsseldateien nie; schreiben nur, wo der Benutzer gewählt hat; sonst und vor Programmen fragt der Rust-Teil selbst (11.5). |
+| RA4 | **Ein Link ging an einen alten Port**, mit Geheimnis und Einladung. Nach dem Ende der App konnte ein anderer Benutzer des Computers dort lauschen. | Beide Seiten weisen sich aus, das Geheimnis geht nie hinüber. Beim Beenden löscht die App die Datei. |
+| RA5 | Der HTTP-Abruf in Rust stürzte bei einer abgeschnittenen Antwort ab; der neue Test fand dazu einen Überlauf bei einer riesigen Länge. | Beides ist ein Fehler statt eines Absturzes. |
+| RA6 | `update.json` ersetzte den eingebauten Vertrauensanker ohne Rückfrage. | Die App fragt mit einem Dialog des Systems. |
+| RA7 | Zwischen dem Prüfen und dem Starten eines Updates konnte jemand die Datei tauschen. | Neuer Ordner mit zufälligem Namen, zweite Prüfung an der geöffneten Datei (11.5). |
+| RA8 | Ticket, Tokens und `appKey` lagen im Speicher des Web-Teils, schon beim Tippen. | Der Rust-Teil hält sie, nur für diesen Benutzer. Was von früher da ist, zieht beim ersten Start um. |
+| RA9 | Eine kopierte Passphrase oder ein kopiertes Token blieb in der Zwischenablage und im Verlauf von Windows. | Unter Windows nicht im Verlauf und nach 60 s gelöscht, wenn nichts anderes kopiert wurde. |
+| RA10 | Ein entsperrter Root blieb länger als 15 Minuten im Speicher, wenn niemand nach ihm fragte. | Die App prüft es alle 30 s. |
+| RA11 | Neue Knoten der App hatten den `appKey` offen in `node.json`; einige Dateien mit Tokens hatten die Standardrechte und eine Zwischendatei mit festem Namen. | `app.key` wie beim Befehl; Rechte nur für den Benutzer, zufälliger Name. |
+| RA12 | Die Sicherung enthält Seeds und `appKey` unverschlüsselt, und die App sagte es nicht. | Sie sagt es. |
+| RA13 | **Eine Datei an der Stelle des lokalen Sockets wurde gelöscht**, auch wenn sie kein Socket war. Zwischen Binden und Setzen der Rechte war er für andere offen. | Nur ein Socket wird entfernt; die Rechte gelten von Anfang an (11.1). |
+| RA14 | Unter Windows konnte ein Link mit Anführungszeichen weitere Argumente anhängen; jeder Start trug sich neu ein, auch ein selbst gebauter; zwei Apps liefen zugleich. | Solche Links nimmt die App nicht; Eintrag nur, wenn es keinem anderen gehört; der zweite Start gibt an den ersten ab. |
+| RA15 | Einen Port von `node forward --listen` kann jeder Benutzer des Computers nutzen. | Die Hilfe sagt es; die Anleitung folgt. |
+| RA16 | Ein eingefügter Text, der ein Pfad ist, wurde als Datei gelesen, auch von einem anderen Computer. | Nicht bei Schlüsseldateien und nicht von anderen Computern. |
+| RA17 | `instance` und die Verbindungen lagen im Ordner, der unter Windows mit dem Benutzer wandert. | `instance` liegt im lokalen Ordner. |
+| RA18 | Ein `--app-key` steht in der Befehlszeile, die andere Programme sehen. | Der Befehl weist einmal darauf hin und nennt `app.key`. |
+
+Bewusst offen:
+
+- **RA6**: Ein Ablaufdatum im Manifest, damit niemand ein altes Update als neuestes ausgeben kann, kommt mit dem Release-Root (PUB15).
+- **RA10**: Den Speicher eines gesperrten Roots überschreiben die Bibliotheken nicht überall.
+- **RA11**: Unter Windows gelten die Rechte des Ordners; eigene Zugriffslisten für Dateien setzt Alligator nicht. Im Ordner des Benutzers genügt das.
+- **RA13**: Node.js kann unter Windows Clients über das Netz nicht abweisen. Das geht nur mit dem Konto dieses Benutzers oder eines Administrators (11.1).
+- **RA17**: Der Seed der App bleibt, wo er ist: Ein Umzug hieße für manche eine neue Peer-ID.
+
+Alte und neue Knoten verstehen sich; am Protokoll hat sich nichts geändert.

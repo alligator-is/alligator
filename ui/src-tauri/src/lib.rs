@@ -6,10 +6,13 @@ pub mod admin;
 pub mod autostart;
 pub mod backup;
 pub mod call_args;
+pub mod clipboard;
 pub mod config_file;
 pub mod deeplink;
 pub mod editor;
+pub mod guard;
 pub mod invites;
+pub mod kept;
 pub mod licenses;
 mod own_program;
 pub mod runner;
@@ -17,9 +20,12 @@ pub mod signing;
 pub mod tray;
 pub mod updater;
 
+use std::path::Path;
 use std::sync::{Arc, Mutex};
 
 use admin::{AppError, Connections, TargetInput};
+use guard::{Access, Guard, Question};
+use kept::Kept;
 use runner::{InitInput, Runner, StartInput};
 use serde::Serialize;
 use signing::{IssueInput, Keys};
@@ -45,9 +51,114 @@ fn app_info(c: State<'_, Connections>) -> AppInfo {
     }
 }
 
+/// Asks the user in a dialog of the system; the web part can neither see nor answer it (RA3).
+async fn asked(window: &tauri::WebviewWindow, q: Question, path: &str) -> bool {
+    use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind};
+    if !window.state::<Guard>().asks {
+        return true;
+    }
+    let lang = tray::language(window.app_handle());
+    let (text, yes, no) = guard::question(q, &lang, path);
+    let d = window
+        .dialog()
+        .message(text)
+        .title("Alligator")
+        .kind(MessageDialogKind::Warning)
+        .parent(window)
+        .buttons(MessageDialogButtons::OkCancelCustom(yes.into(), no.into()));
+    tauri::async_runtime::spawn_blocking(move || d.blocking_show())
+        .await
+        .unwrap_or(false)
+}
+
+/// Goes on if `access` allows it or the user does.
+async fn permit(
+    window: &tauri::WebviewWindow,
+    access: Access,
+    q: Question,
+    path: &str,
+) -> Result<(), AppError> {
+    match access {
+        Access::Allowed => Ok(()),
+        Access::Never => Err(guard::key_file_error(Path::new(path))),
+        Access::Ask if asked(window, q, path).await => Ok(()),
+        Access::Ask => Err(admin::app_error("notAllowed", &[("path", path)])),
+    }
+}
+
+/// For the commands that write a file they made themselves to `out`, if given.
+async fn permit_out(window: &tauri::WebviewWindow, out: Option<&str>) -> Result<(), AppError> {
+    let Some(p) = out.map(str::trim).filter(|p| !p.is_empty()) else {
+        return Ok(());
+    };
+    let access = guard::may_put(&window.state::<Guard>(), Path::new(p));
+    permit(window, access, Question::Write, p).await
+}
+
+/// For the commands that read or change a `node.json`.
+async fn permit_config(window: &tauri::WebviewWindow, path: &str) -> Result<(), AppError> {
+    let access = guard::may_config(&window.state::<Guard>(), Path::new(path.trim()));
+    permit(window, access, Question::Read, path.trim()).await
+}
+
+/// For copies with keys: only into a folder the user chose or agrees to.
+async fn permit_copy(window: &tauri::WebviewWindow, to: &str) -> Result<(), AppError> {
+    let access = guard::may_write(&window.state::<Guard>(), Path::new(to.trim()));
+    permit(window, access, Question::Copy, to.trim()).await
+}
+
+/// For a program of the user: once allowed, always.
+async fn permit_program(
+    window: &tauri::WebviewWindow,
+    program: Option<&str>,
+) -> Result<(), AppError> {
+    let Some(p) = program.map(str::trim).filter(|p| !p.is_empty()) else {
+        return Ok(());
+    };
+    let g = window.state::<Guard>();
+    permit(
+        window,
+        guard::may_start(&g, Path::new(p)),
+        Question::Start,
+        p,
+    )
+    .await?;
+    if g.asks {
+        guard::allow_program(&g, Path::new(p))?;
+    }
+    Ok(())
+}
+
 #[tauri::command]
-async fn connect(c: State<'_, Connections>, target: TargetInput) -> Result<String, AppError> {
+async fn connect(
+    c: State<'_, Connections>,
+    kept: State<'_, Kept>,
+    target: TargetInput,
+) -> Result<String, AppError> {
+    let target = kept::kept_target(&kept, target)?;
     admin::connect(&c, &target).await
+}
+
+/// Keeps a connection for the next start; the web part only sees peer and kind (RA8).
+#[tauri::command(async)]
+fn kept_add(kept: State<'_, Kept>, target: TargetInput, peer: String) -> Result<(), AppError> {
+    kept::kept_add(&kept, target, &peer)
+}
+
+#[tauri::command(async)]
+fn kept_list(kept: State<'_, Kept>) -> Vec<kept::KeptInfo> {
+    kept::kept_list(&kept)
+}
+
+#[tauri::command(async)]
+fn kept_remove(kept: State<'_, Kept>, peer: String, kind: String) -> Result<(), AppError> {
+    kept::kept_remove(&kept, &peer, &kind)
+}
+
+/// Copies a secret so that it stays out of the history and goes away again (RA9).
+#[tauri::command(async)]
+fn copy_secret(text: String) -> bool {
+    clipboard::copy_secret(&text)
 }
 
 #[tauri::command]
@@ -105,6 +216,7 @@ async fn describe(c: State<'_, Connections>, id: u32, lang: String) -> Result<St
 /// `on_event` in order.
 #[tauri::command]
 async fn open_stream(
+    window: tauri::WebviewWindow,
     c: State<'_, Connections>,
     id: u32,
     method: String,
@@ -112,33 +224,45 @@ async fn open_stream(
     options: Option<admin::StreamOptions>,
     on_event: Channel<String>,
 ) -> Result<u32, AppError> {
-    admin::open_stream_with(
-        &c,
-        id,
-        &method,
-        &args,
-        options.unwrap_or_default(),
-        move |e| {
-            let _ = on_event.send(e);
-        },
-    )
+    let options = options.unwrap_or_default();
+    if let Some(p) = &options.in_file {
+        let access = guard::may_read(&window.state::<Guard>(), Path::new(p));
+        permit(&window, access, Question::Read, p).await?;
+    }
+    if let Some(p) = &options.out_file {
+        let access = guard::may_write(&window.state::<Guard>(), Path::new(p));
+        permit(&window, access, Question::Write, p).await?;
+    }
+    admin::open_stream_with(&c, id, &method, &args, options, move |e| {
+        let _ = on_event.send(e);
+    })
     .await
 }
 
 /// Writes bytes (hex, e.g. a call's result) to a file; the number of bytes.
 #[tauri::command]
-fn save_bytes(path: String, hex: String) -> Result<usize, AppError> {
+async fn save_bytes(
+    window: tauri::WebviewWindow,
+    path: String,
+    hex: String,
+) -> Result<usize, AppError> {
+    let access = guard::may_write(&window.state::<Guard>(), Path::new(&path));
+    permit(&window, access, Question::Write, &path).await?;
     admin::save_bytes(&path, &hex)
 }
 
 /// A small file as `hex:…` for a bytes argument (bigger ones go as a stream).
 #[tauri::command]
-fn load_bytes(path: String) -> Result<String, AppError> {
+async fn load_bytes(window: tauri::WebviewWindow, path: String) -> Result<String, AppError> {
+    let access = guard::may_read(&window.state::<Guard>(), Path::new(&path));
+    permit(&window, access, Question::Read, &path).await?;
     admin::load_bytes(&path)
 }
 
 #[tauri::command]
-fn file_head(path: String) -> Result<String, AppError> {
+async fn file_head(window: tauri::WebviewWindow, path: String) -> Result<String, AppError> {
+    let access = guard::may_read(&window.state::<Guard>(), Path::new(&path));
+    permit(&window, access, Question::Read, &path).await?;
     admin::file_head(&path)
 }
 
@@ -214,14 +338,24 @@ fn suggest_dir(app: tauri::AppHandle, name: String) -> Option<String> {
 }
 
 #[tauri::command]
-async fn copy_folder(from: String, to: String) -> Result<String, AppError> {
+async fn copy_folder(
+    window: tauri::WebviewWindow,
+    from: String,
+    to: String,
+) -> Result<String, AppError> {
+    permit_copy(&window, &to).await?;
     tauri::async_runtime::spawn_blocking(move || backup::copy_folder(&from, &to))
         .await
         .map_err(|e| admin::app_error("sign", &[("code", "task"), ("text", &e.to_string())]))?
 }
 
 #[tauri::command]
-async fn root_backup(path: String, dir: String) -> Result<String, AppError> {
+async fn root_backup(
+    window: tauri::WebviewWindow,
+    path: String,
+    dir: String,
+) -> Result<String, AppError> {
+    permit_copy(&window, &dir).await?;
     tauri::async_runtime::spawn_blocking(move || signing::root_backup(&path, &dir))
         .await
         .map_err(|e| admin::app_error("sign", &[("code", "task"), ("text", &e.to_string())]))?
@@ -238,7 +372,12 @@ fn root_list(keys: State<'_, Arc<Keys>>) -> String {
 }
 
 #[tauri::command]
-async fn token_issue(keys: State<'_, Arc<Keys>>, input: IssueInput) -> Result<String, AppError> {
+async fn token_issue(
+    window: tauri::WebviewWindow,
+    keys: State<'_, Arc<Keys>>,
+    input: IssueInput,
+) -> Result<String, AppError> {
+    permit_out(&window, input.out.as_deref()).await?;
     blocking(&keys, move |k| signing::token_issue(k, &input)).await
 }
 
@@ -253,6 +392,7 @@ async fn token_inspect(
 
 #[tauri::command]
 async fn token_attenuate(
+    window: tauri::WebviewWindow,
     keys: State<'_, Arc<Keys>>,
     token: String,
     root: String,
@@ -260,6 +400,7 @@ async fn token_attenuate(
     expires_ms: Option<i64>,
     out: Option<String>,
 ) -> Result<String, AppError> {
+    permit_out(&window, out.as_deref()).await?;
     blocking(&keys, move |_| {
         signing::token_attenuate(&token, &root, &only, expires_ms, &out)
     })
@@ -268,6 +409,7 @@ async fn token_attenuate(
 
 #[tauri::command]
 async fn token_revoke(
+    window: tauri::WebviewWindow,
     keys: State<'_, Arc<Keys>>,
     root: String,
     what: String,
@@ -275,6 +417,7 @@ async fn token_revoke(
     until_ms: Option<i64>,
     out: Option<String>,
 ) -> Result<String, AppError> {
+    permit_out(&window, out.as_deref()).await?;
     blocking(&keys, move |k| {
         signing::token_revoke(k, &root, &what, block, until_ms, &out)
     })
@@ -375,7 +518,12 @@ fn bring_to_front(app: &tauri::AppHandle) {
 }
 
 #[tauri::command]
-async fn node_start(runner: State<'_, Runner>, input: StartInput) -> Result<String, AppError> {
+async fn node_start(
+    window: tauri::WebviewWindow,
+    runner: State<'_, Runner>,
+    input: StartInput,
+) -> Result<String, AppError> {
+    permit_program(&window, input.program.as_deref()).await?;
     runner::node_start(&runner, input).await
 }
 
@@ -405,7 +553,8 @@ fn node_init(input: InitInput) -> Result<String, AppError> {
 }
 
 #[tauri::command]
-fn config_read(path: String) -> Result<String, AppError> {
+async fn config_read(window: tauri::WebviewWindow, path: String) -> Result<String, AppError> {
+    permit_config(&window, &path).await?;
     runner::config_read(&path)
 }
 
@@ -420,16 +569,23 @@ fn config_check(text: String) -> String {
 }
 
 #[tauri::command]
-fn config_write(path: String, text: String) -> Result<(), AppError> {
+async fn config_write(
+    window: tauri::WebviewWindow,
+    path: String,
+    text: String,
+) -> Result<(), AppError> {
+    permit_config(&window, &path).await?;
     runner::config_write(&path, &text)
 }
 
 /// Changes `listen`, `ws` and `proxy` in a `node.json`; returns the findings (then nothing is changed).
-#[tauri::command(async)]
-fn config_change(
+#[tauri::command]
+async fn config_change(
+    window: tauri::WebviewWindow,
     path: String,
     changes: serde_json::Map<String, serde_json::Value>,
 ) -> Result<String, AppError> {
+    permit_config(&window, &path).await?;
     config_file::config_change(&path, changes)
 }
 
@@ -440,13 +596,15 @@ fn kept_peers(path: String) -> Result<String, AppError> {
 }
 
 /// Keeps a peer connected or no longer (`connect.keep` in `node.json`).
-#[tauri::command(async)]
-fn keep_set(
+#[tauri::command]
+async fn keep_set(
+    window: tauri::WebviewWindow,
     path: String,
     peer: String,
     on: bool,
     address: Option<String>,
 ) -> Result<String, AppError> {
+    permit_config(&window, &path).await?;
     config_file::keep_set(&path, &peer, on, address.as_deref())
 }
 
@@ -492,11 +650,15 @@ fn node_autostart_list(app: tauri::AppHandle) -> Result<String, AppError> {
 }
 
 #[tauri::command]
-fn node_autostart_set(
+async fn node_autostart_set(
+    window: tauri::WebviewWindow,
     app: tauri::AppHandle,
     input: StartInput,
     on: bool,
 ) -> Result<String, AppError> {
+    if on {
+        permit_program(&window, input.program.as_deref()).await?;
+    }
     autostart::nodes_set(&autostart::nodes_file(&config_dir(&app)?), input, on)
 }
 
@@ -520,11 +682,18 @@ fn update_info(app: tauri::AppHandle) -> Result<String, AppError> {
 }
 
 #[tauri::command]
-fn update_configure(
+async fn update_configure(
+    window: tauri::WebviewWindow,
     app: tauri::AppHandle,
     url: String,
     trust: Option<String>,
 ) -> Result<(), AppError> {
+    // whose signature counts decides which program gets installed (RA6)
+    if let Some(p) = trust.as_deref().filter(|p| !p.trim().is_empty())
+        && !asked(&window, Question::Trust, p.trim()).await
+    {
+        return Err(admin::app_error("notAllowed", &[("path", p.trim())]));
+    }
     updater::update_configure(&config_dir(&app)?, &url, trust.as_deref())
 }
 
@@ -541,9 +710,10 @@ async fn update_install(app: tauri::AppHandle, runner: State<'_, Runner>) -> Res
         .app_cache_dir()
         .map_err(|e| admin::app_error("configDir", &[("text", &e.to_string())]))?
         .join("updates");
-    let file = updater::update_download(&config_dir(&app)?, &downloads, &app_version(&app)).await?;
+    let installer =
+        updater::update_download(&config_dir(&app)?, &downloads, &app_version(&app)).await?;
     runner::stop_all(&runner);
-    updater::launch_installer(&file)?;
+    updater::launch_installer(&installer)?;
     app.exit(0);
     Ok(())
 }
@@ -608,22 +778,35 @@ async fn pick_path(
     .await
     .ok()
     .flatten();
-    Ok(picked
-        .and_then(|p| p.into_path().ok())
-        .map(|p| p.to_string_lossy().into_owned()))
+    let picked = picked.and_then(|p| p.into_path().ok());
+    if let Some(p) = &picked {
+        guard::choose(&window.state::<Guard>(), p);
+    }
+    Ok(picked.map(|p| p.to_string_lossy().into_owned()))
 }
+
+/// Folder and content of the file `instance` this app wrote.
+struct Instance(std::path::PathBuf, String);
 
 /// Starts the app: own identity from the app data folder, then the window.
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .setup(|app| {
-            let dir = app.path().app_data_dir()?;
-            // a link (deep link): to the app already running for this user, if there is one
+            let paths = app.path();
+            let (dir, local_dir) = (paths.app_data_dir()?, paths.app_local_data_dir()?);
+            let config = paths.app_config_dir()?;
+            // started by the system at login: only the tray icon, no window
+            let hidden = std::env::args().any(|a| a == autostart::AUTOSTART_ARG);
+            // the app already running for this user takes over, also a link (deep link): two with the
+            // same key would be in each other's way (RA14)
             let link = deeplink::link_arg(std::env::args());
-            if let Some(l) = &link
-                && deeplink::forward(&dir, l)
-            {
+            let wish = match &link {
+                Some(l) => deeplink::Wish::Link(l.clone()),
+                None if hidden => deeplink::Wish::Quiet,
+                None => deeplink::Wish::Show,
+            };
+            if deeplink::forward(&local_dir, &wish) {
                 std::process::exit(0);
             }
             let links = Arc::new(Links::default());
@@ -631,22 +814,53 @@ pub fn run() {
                 links.push(l);
             }
             let (handle, keep) = (app.handle().clone(), links.clone());
-            if let Err(e) = deeplink::serve(&dir, move |l| {
-                keep.push(l);
-                bring_to_front(&handle);
+            match deeplink::serve(&local_dir, move |w| {
+                if let deeplink::Wish::Link(l) = &w {
+                    keep.push(l.clone());
+                }
+                if w != deeplink::Wish::Quiet {
+                    bring_to_front(&handle);
+                }
             }) {
-                eprintln!("links: {e}");
+                Ok(text) => {
+                    app.manage(Instance(local_dir.clone(), text));
+                }
+                Err(e) => eprintln!("links: {e}"),
             }
-            if let Ok(exe) = std::env::current_exe()
-                && let Err(e) = deeplink::register(deeplink::SCHEME, &exe)
-            {
-                eprintln!("scheme {}: {e}", deeplink::SCHEME);
+            if let Ok(exe) = std::env::current_exe() {
+                let entry = deeplink::registered(deeplink::SCHEME).ok().flatten();
+                if deeplink::may_register(entry.as_deref(), &exe)
+                    && let Err(e) = deeplink::register(deeplink::SCHEME, &exe)
+                {
+                    eprintln!("scheme {}: {e}", deeplink::SCHEME);
+                }
             }
             app.manage(links);
+            // nodes the user marked start with the app
+            let marked = autostart::nodes_read(&autostart::nodes_file(&config));
+            let programs: Vec<_> = (marked.iter())
+                .filter_map(|n| n.program.as_ref().map(Into::into))
+                .collect();
+            let own = vec![
+                dir.clone(),
+                local_dir,
+                config.clone(),
+                paths.app_cache_dir()?,
+            ];
+            app.manage(guard::create_guard(&config, own, &programs));
+            app.manage(kept::load_kept(&dir));
             let seed =
                 admin::load_identity(&dir).map_err(|e| format!("{}: {:?}", e.code, e.params))?;
             app.manage(admin::create_connections(seed));
-            app.manage(Arc::new(signing::create_keys()));
+            let keys = Arc::new(signing::create_keys());
+            app.manage(keys.clone());
+            // a root locks itself also while nobody asks for it (RA10)
+            std::thread::spawn(move || {
+                loop {
+                    std::thread::sleep(std::time::Duration::from_secs(30));
+                    signing::expire(&keys);
+                }
+            });
             let runner = runner::create_runner();
             let handle = app.handle().clone();
             runner::set_on_change(&runner, move || tray::update_tray(&handle));
@@ -659,17 +873,9 @@ pub fn run() {
                 tauri::WebviewWindowBuilder::from_config(app.handle(), w)?.build()?;
             }
             tray::create_tray(app.handle())?;
-            // started by the system at login: only the tray icon, no window
-            let hidden = std::env::args().any(|a| a == autostart::AUTOSTART_ARG);
             if !hidden && let Some(w) = app.get_webview_window("main") {
                 let _ = w.show();
             }
-            // nodes the user marked start with the app
-            let marked = app
-                .path()
-                .app_config_dir()
-                .map(|d| autostart::nodes_read(&autostart::nodes_file(&d)))
-                .unwrap_or_default();
             let runner = app.state::<Runner>().inner().clone();
             tauri::async_runtime::spawn(async move {
                 for input in marked {
@@ -693,6 +899,10 @@ pub fn run() {
             app_info,
             connect,
             disconnect,
+            kept_add,
+            kept_list,
+            kept_remove,
+            copy_secret,
             call,
             describe,
             candidates,
@@ -756,6 +966,9 @@ pub fn run() {
         .run(|app, event| {
             if let RunEvent::Exit = event {
                 runner::stop_all(&app.state::<Runner>());
+                if let Some(i) = app.try_state::<Instance>() {
+                    deeplink::ended(&i.0, &i.1);
+                }
             }
         });
 }

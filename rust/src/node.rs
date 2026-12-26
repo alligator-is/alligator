@@ -262,15 +262,13 @@ pub fn remove_held(path: &Path, n: &mut NodeAdmin, r: &[u8]) {
     }
 }
 
-/// Writes via a temporary file and rename.
+/// Writes via a temporary file and rename, readable only for the user (tokens, invitations,
+/// settings; PLANUNG RA11); creates the folder.
 pub fn write_atomic(file: &Path, data: &[u8]) -> std::io::Result<()> {
     if let Some(d) = file.parent() {
         std::fs::create_dir_all(d)?;
     }
-    let mut tmp = file.as_os_str().to_owned();
-    tmp.push(".tmp");
-    std::fs::write(&tmp, data)?;
-    std::fs::rename(&tmp, file)
+    write_private(file, data)
 }
 
 /// Like [`write_atomic`] into an existing folder, readable only for the user, also while it is

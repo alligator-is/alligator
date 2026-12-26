@@ -46,7 +46,8 @@ export function createRunService(
 	const timer = invoke ? setInterval(() => void refresh().catch(() => {}), REFRESH_MS) : undefined
 	const trayTexts = () => {
 		if (!invoke || !i18n) return
-		const values = Object.fromEntries(TRAY_KEYS.map((k) => [k, i18n.t(`tray.${k}`)]))
+		// with the language for the questions the Rust part asks by itself
+		const values = { ...Object.fromEntries(TRAY_KEYS.map((k) => [k, i18n.t(`tray.${k}`)])), lang: i18n.lang.get() }
 		void invoke("set_tray_texts", { values }).catch(() => {})
 	}
 	trayTexts()

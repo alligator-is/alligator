@@ -31,6 +31,7 @@ use alligator::ticket::{Ticket, parse_ticket, ticket_text};
 use serde_json::{Value as J, json};
 
 use crate::admin::{AppError, app_error};
+use crate::guard::{is_key_file, is_remote};
 
 /// An unlocked root locks itself after this long without use.
 pub const IDLE: Duration = Duration::from_secs(15 * 60);
@@ -80,7 +81,7 @@ fn profile_name(p: Profile) -> &'static str {
 fn text_or_file(s: &str) -> Result<String, AppError> {
     let t = s.trim();
     let p = Path::new(t);
-    if !t.is_empty() && p.is_file() {
+    if !t.is_empty() && !is_key_file(p) && !is_remote(p) && p.is_file() {
         return std::fs::read_to_string(p)
             .map(|x| x.trim().to_string())
             .map_err(|e| io_error(p, e));
@@ -106,8 +107,9 @@ fn id_path(path: &Path) -> PathBuf {
     p.into()
 }
 
-/// Locks roots that were not used for [`IDLE`].
-fn expire(keys: &Keys) {
+/// Locks roots that were not used for [`IDLE`]. The app calls it regularly, so that no unlocked key
+/// stays in memory while the web part sleeps (PLANUNG RA10).
+pub fn expire(keys: &Keys) {
     keys.unlocked
         .lock()
         .unwrap()
@@ -296,7 +298,9 @@ fn write_out(out: &Option<String>, text: &str) -> Result<Option<String>, AppErro
         return Ok(None);
     };
     let p = Path::new(out);
-    std::fs::write(p, format!("{text}\n")).map_err(|e| io_error(p, e))?;
+    // a token lets its holder in: only for this user (PLANUNG RA11)
+    alligator::node::write_private(p, format!("{text}\n").as_bytes())
+        .map_err(|e| io_error(p, e))?;
     Ok(Some(out.to_string()))
 }
 

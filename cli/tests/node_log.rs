@@ -118,8 +118,10 @@ fn a_long_log_is_exported_whole_and_its_settings_change_only_at_the_node() {
         &[&["token", "issue", &me][..], &rights, &token].concat(),
     );
     let to = ["--peer", &id, "--addr", &addr, "--token", "me.token"];
+    std::fs::write(dir.join("net.key"), "test\n").unwrap();
     let net = |lang: &str, args: &[&str]| {
-        run(dir, lang, &[args, &to[..], &["--app-key", "test"]].concat())
+        let key = ["--app-key-file", "net.key"];
+        run(dir, lang, &[args, &to[..], &key].concat())
     };
     let (code, out, err) = net("en", &export);
     assert_eq!(code, 0, "{err}");

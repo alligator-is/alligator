@@ -8,7 +8,9 @@ use alligator::roots::root_id_text;
 use alligator::update::{Update, UpdateFile, sha256, sign_update, update_target};
 use alligator_ui::autostart::{app_autostart_get, app_autostart_set, nodes_read, nodes_set};
 use alligator_ui::runner::StartInput;
-use alligator_ui::updater::{update_check, update_configure, update_download, update_info};
+use alligator_ui::updater::{
+    launch_installer, update_check, update_configure, update_download, update_info,
+};
 use serde_json::Value as J;
 
 fn temp(name: &str) -> std::path::PathBuf {
@@ -116,8 +118,13 @@ async fn update_from_a_signed_manifest() {
         let none: J = serde_json::from_str(&update_check(&cfg, "0.2.0").await.unwrap()).unwrap();
         assert!(none["update"].is_null());
 
-        let file = update_download(&cfg, &d.join("dl"), "0.1.0").await.unwrap();
-        assert_eq!(std::fs::read(file).unwrap(), b"new version");
+        let mut file = update_download(&cfg, &d.join("dl"), "0.1.0").await.unwrap();
+        assert_eq!(std::fs::read(&file.path).unwrap(), b"new version");
+        // replaced after the check: it is not started (PLANUNG RA7)
+        std::fs::write(&file.path, b"other thing").unwrap();
+        assert_eq!(launch_installer(&file).unwrap_err().code, "updateHash");
+        file.path = d.join("dl/gone");
+        assert_eq!(launch_installer(&file).unwrap_err().code, "updateWrite");
         assert_eq!(
             update_download(&cfg, &d.join("dl"), "0.2.0")
                 .await

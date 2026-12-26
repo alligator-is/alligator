@@ -112,16 +112,20 @@ test("holder kind: a node when it is one known here, else another device", async
 	assert.equal(holderKind("c", ["a"]), "device")
 })
 
-test("remembered connections: kept once per peer and kind, forgotten on closing, missing ones", async () => {
-	const { remember, forget, missing } = await import("./remembered.ts")
-	const local = { kind: "local" as const, node: "C:/a/node.json" }
-	const net = { kind: "network" as const, ticket: "alg1x", appKey: "k", tokens: ["alt1y"] }
-	let list = remember([], local, "p1")
-	list = remember(list, net, "p1")
-	list = remember(list, { ...local, node: "C:/b/node.json" }, "p1")
-	assert.equal(list.length, 2)
-	assert.deepEqual(missing(list, [{ peer: "p1", kind: "network" }]).map((r) => r.target.kind), ["local"])
-	assert.deepEqual(forget(list, { peer: "p1", kind: "network" }).map((r) => r.target.kind), ["local"])
+test("kept connections: the missing ones; what the web part held itself moves to the Rust part once", async () => {
+	const { draftOf, missing, moveKept, OLD_KEY } = await import("./remembered.ts")
+	assert.deepEqual(missing([{ peer: "p1", kind: "local" }, { peer: "p1", kind: "network" }], [{ peer: "p1", kind: "network" }]), [{ peer: "p1", kind: "local" }])
+	const target = { kind: "network" as const, ticket: "alg1x", appKey: "k", tokens: ["alt1y"] }
+	const values = new Map<string, unknown>([[OLD_KEY, [{ target, peer: "p1" }]]])
+	const settings = { get: <T>(k: string, d: T) => (values.get(k) as T | undefined) ?? d, set: (k: string, v: unknown) => void values.set(k, v) }
+	const kept: unknown[] = []
+	const network = { keep: async (t: unknown, peer: string) => void kept.push([t, peer]) }
+	await moveKept(network, settings)
+	await moveKept(network, settings)
+	assert.deepEqual(kept, [[target, "p1"]])
+	assert.deepEqual(values.get(OLD_KEY), [])
+	// a draft of the form holds nothing that lets someone in (PLANUNG RA8)
+	assert.deepEqual(draftOf({ peer: "p1", addr: "a:1", ticket: "alg1x", appKey: "k", tokens: "alt1y" }), { peer: "p1", addr: "a:1", ticket: "", appKey: "", tokens: "" })
 })
 
 test("overview: connections of all nodes added up, aligned at the newest sample", async () => {

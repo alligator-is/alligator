@@ -154,6 +154,11 @@ export type TargetInput =
 	| { kind: "local", node: string }
 	/** Over the network: ticket `alg1…` or peer ID with address, plus app key and token files. */
 	| { kind: "network", ticket?: string, peer?: string, addr?: string, appKey: string, profile?: "classic" | "pq", tokens: string[] }
+	/** A connection the Rust part keeps (see {@link IConnectionService.keep}). */
+	| { kind: "kept", peer: string, way: "local" | "network" }
+
+/** A connection the Rust part keeps for the next start: its target with ticket and permissions stays there. */
+export type KeptConnection = { peer: string, kind: "local" | "network" }
 
 /** An open connection to a node, as the Rust part reports it. */
 export type ConnectionInfo = {
@@ -218,6 +223,12 @@ export interface IConnectionService {
 	connect(target: TargetInput): Promise<ConnectionInfo>
 	/** Closes a connection. */
 	disconnect(id: number): Promise<void>
+	/** Keeps a target for the next start (a former one for the same peer and kind is replaced). */
+	keep(target: TargetInput, peer: string): Promise<void>
+	/** The kept connections. */
+	kept(): Promise<KeptConnection[]>
+	/** Forgets a kept connection. */
+	forget(peer: string, kind: "local" | "network"): Promise<void>
 	/** Calls a method with JSON arguments; the result as JSON (bytes as `hex:…`, keys in their order). */
 	call(id: number, method: string, args: unknown[]): Promise<unknown>
 	/**
@@ -239,6 +250,11 @@ export interface IConnectionService {
 	fileHead(path: string): Promise<{ size: number, head: string }>
 	/** Ends a stream (the node gets a cancellation); no more events. */
 	closeStream(stream: number): Promise<void>
+	/**
+	 * Copies a secret: not into the history of the clipboard, and cleared after a minute unless
+	 * something else was copied. False where the system has no way for it: then nothing was copied.
+	 */
+	copySecret(text: string): Promise<boolean>
 	/** An admin operation with texts (root IDs, peer IDs, file paths); the result as JSON. */
 	admin(id: number, op: AdminOp, args: string[]): Promise<unknown>
 }
@@ -294,6 +310,12 @@ export interface INetworkService {
 	connect(target: TargetInput, quiet?: boolean): Promise<NodeEntry>
 	/** Closes the connection to a node. */
 	disconnect(id: number): Promise<void>
+	/** Keeps a target for the next start; errors are only noted. */
+	keep(target: TargetInput, peer: string): Promise<void>
+	/** The connections kept for the next start. */
+	kept(): Promise<KeptConnection[]>
+	/** Forgets a kept connection; errors are only noted. */
+	forget(peer: string, kind: "local" | "network"): Promise<void>
 	/** Loads `admin.status` again; `quiet`: a failure is only noted in `problem` (regular checks). */
 	refresh(id: number, quiet?: boolean): Promise<void>
 	/**

@@ -1,4 +1,4 @@
-# Alligator v2 – Protokoll-Spezifikation (Entwurf 0.172)
+# Alligator v2 – Protokoll-Spezifikation (Entwurf 0.173)
 
 Ziel: verschlüsseltes Peer-to-Peer-RPC mit **minimalem Traffic**, nativ implementierbar in
 Rust, Go und JS/TS ohne FFI. Nachfolger von Alligator 1.x (secret-handshake +
@@ -3561,7 +3561,9 @@ DHT `dhtPort`, ihr UDP-Port, und `dhtPortTaken`, der gewünschte, wenn er nicht 
 Alle übrigen Zeilen der Engine, vor und nach der Start-Zeile, gibt `alligator run`
 unverändert weiter (seit 0.106; vorher ging die Standardausgabe nach der Start-Zeile
 verloren). Ohne Start-Zeile nach 15 s sagt der Befehl, worauf er wartet, und wartet
-weiter. Hat das Programm eigene Methoden, nennt der Starttext ihre Zahl. Strg+C beendet die Engine sauber (sie bekommt es selbst) und der Befehl
+weiter. Texte anderer Knoten (Namen, Beschreibungen, Fehlertexte, Ergebnisse) schreibt der Befehl nur ohne
+Steuerzeichen ins Terminal, sichtbar als `\u001b`, und eine Beschreibung bleibt in ihrer Zeile (seit 0.173).
+Hat das Programm eigene Methoden, nennt der Starttext ihre Zahl. Strg+C beendet die Engine sauber (sie bekommt es selbst) und der Befehl
 meldet „Knoten beendet“; ein zweites Strg+C beendet sie sofort.
 `alligator ui` startet die Desktop-App (`alligator-ui` neben dem Befehl, Tauri, seit 0.55);
 sie kann seit 0.57 auch signieren (Root-Datei, Tokens, Widerrufe, Tickets mit QR-Code)
@@ -3920,12 +3922,17 @@ geprüft wird die ganze `node.json` danach (11.4).
     Socket mit den Rechten `0600`. Unter Windows eine Named Pipe mit einer Zugriffsliste
     nur für die SID dieses Benutzers (`D:P(A;;GA;;;<SID>)`) und ohne Clients über das
     Netz (`PIPE_REJECT_REMOTE_CLIENTS`); der Client SOLL mit `SECURITY_IDENTIFICATION`
-    öffnen. Kann eine Umgebung die Zugriffsliste nicht setzen (Node.js), DARF sie die
+    öffnen. Die Rechte gelten vom ersten Augenblick an, unter Unix also mit einer `umask` beim
+    Binden und nicht erst danach (seit 0.173). Kann eine Umgebung die Zugriffsliste nicht setzen (Node.js), DARF sie die
     Standardliste nehmen, die anderen Benutzern nur Lesen erlaubt: Der Knoten sendet
-    erst, wenn der Client geschrieben hat (Noise IK, der Initiator beginnt).
+    erst, wenn der Client geschrieben hat (Noise IK, der Initiator beginnt). Node.js kann auch Clients über
+    das Netz nicht abweisen. Ein Knoten in Node.js unter Windows ist damit von einem anderen Computer aus erreichbar,
+    wenn dieser Computer Dateifreigaben annimmt und sich dort jemand mit dem Konto dieses Benutzers oder eines Administrators
+    anmeldet. Wer das nicht will, setzt `local: false` oder nimmt Rust oder Go.
   - **Doppelstart**: Ist die Adresse schon belegt, MUSS der Start des lokalen
     Transports scheitern (Windows: erste Instanz mit `FILE_FLAG_FIRST_PIPE_INSTANCE`).
-    Eine Socket-Datei, hinter der niemand lauscht, ist ein Rest und DARF entfernt werden.
+    Eine Socket-Datei, hinter der niemand lauscht, ist ein Rest und DARF entfernt werden. Jede andere Datei
+    an dieser Stelle MUSS bleiben, und der Start scheitert (seit 0.173): Ein Tippfehler in `local` darf keine Datei kosten.
   - **Adresse** (Standard): Windows `\\.\pipe\alligator-<peer-id als Text>`,
     sonst `node.sock` im Ordner von `node.json` (11.4). Zwei Knoten mit demselben Seed
     können darum unter Windows nicht gleichzeitig lokal lauschen.
@@ -4007,7 +4014,10 @@ geheim     = [? seed: bstr .size 32, ? mldsa-xi: bstr .size 32]
   Speicher halten, MUSS ihn aber nach einer Zeit ohne Nutzung wieder vergessen (die App:
   15 Minuten) und DARF die Passphrase nicht speichern. Der Schlüssel bleibt im Prozess,
   der signiert; eine Web-Oberfläche bekommt nur öffentliche Angaben (Root-ID, Profil,
-  `root-pq-key`).
+  `root-pq-key`). Die Zeit läuft auch ab, wenn niemand mehr nach dem Root fragt (seit 0.173).
+- Ein Werkzeug, das die Passphrase aus einer Umgebungsvariable nimmt (`ALLIGATOR_PASSPHRASE`), MUSS sie vor allem
+  anderen aus seiner Umgebung löschen (seit 0.173). Sonst bekommt sie jedes Programm, das es startet, etwa ein Werkzeug zum Bauen mit den
+  Skripten fremder Pakete.
 
 ### 11.4 Konfiguration eines Knotens
 
@@ -4241,9 +4251,13 @@ eigener Root sein, nicht der Root eines Netzes.
   Version echt größer ist als die eigene (kein Zurückstufen) und der geladene Installer
   genau Größe und SHA-256 aus dem Manifest hat. Sonst installiert sie nichts. Weil die
   Signatur den Inhalt sichert, genügt `http://` oder ein lokaler Pfad (Freigabe im
-  LAN); `https://` kommt mit TLS. Wer die Verbindung kontrolliert, kann Updates nur
-  zurückhalten, nicht fälschen.
-- **Installieren** (Windows): Die App stoppt die gestarteten Knoten, startet den
+  LAN); `https://` kommt mit TLS. Wer die Verbindung kontrolliert, kann Updates nicht
+  fälschen, aber zurückhalten und statt des neuesten ein älteres liefern, solange es neuer ist als die eigene Version: Das
+  Manifest hat noch kein Ablaufdatum.
+- **Ein anderer Vertrauensanker** entscheidet, wessen Programme installiert werden. Die App fragt darum mit einem Dialog
+  des Systems, bevor sie ihn übernimmt (seit 0.173).
+- **Installieren** (Windows): Die App lädt den Installer in einen neuen Ordner mit zufälligem Namen, öffnet ihn so, dass
+  ihn niemand mehr ändern kann, und prüft SHA-256 noch einmal, erst dann startet sie ihn (seit 0.173). Sie stoppt die gestarteten Knoten, startet den
   NSIS-Installer mit `/P /UPDATE /R` (passiv, als Update, danach neu starten) und
   beendet sich. Anderswo öffnet sie den Installer für den Benutzer.
 - **Signieren**: `alligator release sign --version 1.2.3 --installer [ziel=]datei…
@@ -4256,6 +4270,20 @@ eigener Root sein, nicht der Root eines Netzes.
 - **Kindprozesse**: Engines, die `alligator run` oder die App als eigene Prozesse startet
   (`node`, `go`), enden mit ihnen, auch nach einem Absturz (Windows: Job-Objekt mit
   `KILL_ON_JOB_CLOSE`; Linux und macOS folgen).
+- **Was der Web-Teil der App darf** (seit 0.173): Er läuft getrennt von dem Teil, der Schlüssel hält und Dateien öffnet,
+  und dieser Teil prüft selbst:
+  - Dateien mit einem Schlüssel (`*.seed`, `*.root`, `*.key`) und die Ordner der App liest und schreibt er nie für den Web-Teil.
+  - Er schreibt nur dorthin, wo der Benutzer den Ort im Dialog des Systems gewählt hat. Sonst fragt er selbst, ebenso vor einem Pfad auf
+    einem anderen Computer, vor einer Kopie mit Schlüsseln und vor dem ersten Start eines eigenen Programms. Ein erlaubtes Programm
+    steht danach in `programs.json` im Konfigurationsordner.
+  - Verbindungen, die bleiben sollen, hält er mit Ticket, Tokens und `appKey` in `connections.json` im Datenordner, nur für diesen Benutzer.
+    Der Web-Teil sieht davon Peer und Art.
+- **Links und zweiter Start**: Ein Link `alligator://…` (2) startet die App ein zweites Mal; dieser Start gibt ihn der laufenden App
+  und endet. Ohne Link holt er nur ihr Fenster nach vorn (seit 0.173). Die laufende App lauscht auf `127.0.0.1` und schreibt
+  Port und Geheimnis nach `instance` in ihren lokalen Datenordner. Beide Seiten zeigen einander, dass sie das Geheimnis kennen, ohne es zu senden;
+  erst dann geht der Link hinüber (seit 0.173). Sonst bekäme ihn, wer nach dem Ende der App denselben Port nimmt.
+  Einen Link mit Leerzeichen oder Anführungszeichen nimmt sie nicht. Beim System trägt sich die App nur ein, wenn dort kein anderes
+  vorhandenes Programm steht oder sie selbst eine installierte ist.
 
 ## 12. Verbindungsaufbau, NAT-Traversal und Lastverteilung
 

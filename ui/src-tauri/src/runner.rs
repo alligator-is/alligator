@@ -13,9 +13,10 @@ use std::process::{Child, Command, Stdio};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use alligator::app_key::{Weak, names_of, settings_with_key, weak_app_key};
+use alligator::app_key::{APP_KEY_FILE, Weak, names_of, settings_with_key, weak_app_key};
 use alligator::config::{
     NODE_FILES, NodeInit, check_node_config, load_node_config, node_config_schema, node_init_json,
+    parse_app_key_file,
 };
 use alligator::engine::{
     Started, end_with_this_process, no_console_window, parse_started, resolve_node_engine,
@@ -665,7 +666,11 @@ pub fn node_init(input: &InitInput) -> Result<String, AppError> {
     if dir.as_os_str().is_empty() {
         return Err(app_error("pathMissing", &[]));
     }
-    let files: Vec<PathBuf> = NODE_FILES.iter().map(|f| dir.join(f)).collect();
+    let files: Vec<PathBuf> = NODE_FILES
+        .iter()
+        .chain([&APP_KEY_FILE])
+        .map(|f| dir.join(f))
+        .collect();
     let there: Vec<String> = files
         .iter()
         .filter(|f| f.exists())
@@ -683,6 +688,9 @@ pub fn node_init(input: &InitInput) -> Result<String, AppError> {
         (None, "", Some(node)) => app_key_read(node)?,
         (None, k, _) => k.to_string(),
     };
+    if parse_app_key_file(app_key.as_bytes()).as_deref() != Some(app_key.as_str()) {
+        return Err(app_error("appKeyMissing", &[]));
+    }
     let profile = match &from_invite {
         Some((_, p)) => Some(p.to_string()),
         None => input.profile.clone(),
@@ -694,8 +702,9 @@ pub fn node_init(input: &InitInput) -> Result<String, AppError> {
         .filter(|l| !l.is_empty())
         .collect();
     let text = node_init_json(&NodeInit {
-        app_key: (!app_key.is_empty()).then_some(app_key),
-        app_key_file: None,
+        // the key in a file of its own, only for this user, like the command (PLANUNG RA11)
+        app_key: None,
+        app_key_file: Some(APP_KEY_FILE.into()),
         profile,
         // like the command: an invited node listens only where it is told to (PLANUNG PN2)
         listen: (from_invite.is_some() || !listen.is_empty()).then_some(listen),
@@ -723,6 +732,8 @@ pub fn node_init(input: &InitInput) -> Result<String, AppError> {
         .map_err(|e| app_error("sign", &[("code", "random"), ("text", &e.to_string())]))?;
     let hex: String = seed.iter().map(|b| format!("{b:02x}")).collect();
     write_secret(&files[0], format!("{hex}\n").as_bytes()).map_err(|e| file_error(&files[0], e))?;
+    write_secret(&files[3], format!("{app_key}\n").as_bytes())
+        .map_err(|e| file_error(&files[3], e))?;
     std::fs::write(&files[1], text).map_err(|e| file_error(&files[1], e))?;
     std::fs::write(&files[2], &input.access_template).map_err(|e| file_error(&files[2], e))?;
     Ok(files[1].display().to_string())

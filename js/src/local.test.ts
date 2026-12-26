@@ -1,9 +1,9 @@
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { linkSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { AddressInfo, Server } from "node:net";
+import { createServer, type AddressInfo, type Server } from "node:net";
 import { test } from "node:test";
 import { tokenRefsOf } from "./access.ts";
 import { adminMethods, adminWriteMethods, createAdmin, trackConn } from "./admin.ts";
@@ -144,6 +144,27 @@ test("local: graceful close sends a queued NOTIFY and does not wait for the dead
 		while (s.notes.length < i + 1 && Date.now() < end) await new Promise((r) => setTimeout(r, 5));
 		assert.equal(s.notes[i], i);
 	}
+});
+
+test("only a socket nobody listens on is removed, never a file (PLANUNG RA13)", { skip: process.platform === "win32" }, async (t) => {
+	const s = await start(t, nodeDir(t));
+	const dir = mkdtempSync(join(tmpdir(), "alg-"));
+	t.after(() => rmSync(dir, { recursive: true, force: true }));
+	const file = join(dir, "notes.txt");
+	writeFileSync(file, "mine");
+	await assert.rejects(serveLocal(s.service, s.cfg, file), /not a socket/);
+	assert.equal(readFileSync(file, "utf8"), "mine");
+	// a socket left by a node that was killed: bound, then moved, so that closing does not remove it
+	const left = join(dir, "node.sock");
+	const old = createServer();
+	await new Promise<void>((r) => old.listen(left, r));
+	linkSync(left, `${left}.kept`);
+	await new Promise<void>((r) => old.close(() => r()));
+	const before = process.umask();
+	const again = await serveLocal(s.service, s.cfg, `${left}.kept`);
+	t.after(() => again.close());
+	assert.equal(statSync(`${left}.kept`).mode & 0o777, 0o600);
+	assert.equal(process.umask(), before, "the umask is as before");
 });
 
 test("default address of the local transport", () => {

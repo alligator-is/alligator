@@ -936,3 +936,7 @@ Phase 3b (Admin-API, Schritte in PLANUNG.md, Abschnitt 5b):
   eine signierte Antwort gilt nur noch für die Frage, auf die sie antwortet. Ein Knoten hinter NAT hält sich nur für
   öffentlich, wenn wirklich jemand bei ihm ankommt, und er startet auch, wenn ein pkarr-Relay nicht antwortet. Alte und neue Knoten
   verstehen sich in der eigenen DHT nicht mehr, sonst schon. SPEC 0.172.
+- App und Befehl durchgesehen (2026-12-26): Der Befehl gibt die Passphrase aus der Umgebung an kein anderes Programm weiter, und Texte fremder
+  Knoten steuern das Terminal nicht mehr. In der App prüft der Teil, der die Schlüssel hält, selbst, welche Dateien und Programme der Web-Teil
+  nutzen darf, und fragt den Benutzer. Ein Link mit einer Einladung geht nur noch an die eigene App. Alte und neue Knoten verstehen sich.
+  SPEC 0.173.

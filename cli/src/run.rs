@@ -265,10 +265,8 @@ fn run_rust(path: &Path, io: &mut Io) -> R<()> {
             RunOptions {
                 on_handler_error: Some(std::sync::Arc::new(move |m: &str, e| {
                     let t = e.message.clone().unwrap_or_else(|| e.code.to_string());
-                    eprintln!(
-                        "{}",
-                        msg(lang, "handlerError", &p!("method" => m, "text" => t))
-                    );
+                    let line = msg(lang, "handlerError", &p!("method" => m, "text" => t));
+                    eprintln!("{}", crate::shown::shown(&line));
                 })),
                 ..RunOptions::default()
             },
