@@ -203,7 +203,7 @@ export const es: Dict = {
 		groups: {
 			start: { title: "Primeros pasos", text: "Sin escribir código, solo con el comando `alligator`: aquí conoces los nodos, el root y los tokens. Empieza aquí." },
 			languages: { title: "Tus propios métodos", text: "Los mismos dos métodos en tres lenguajes. Elige el que conozcas; con uno basta." },
-			more: { title: "Ir más allá", text: "Streams, invitaciones, varios servicios, reparto de carga, QUIC y el navegador. Cada tutorial dice arriba en qué se basa." },
+			more: { title: "Ir más allá", text: "Streams, invitaciones, varios servicios, reparto de carga, SSH a través de un nodo, QUIC y el navegador. Cada tutorial dice arriba en qué se basa." },
 			run: { title: "En producción", text: "Llevar un servicio a un servidor: primero con Docker, luego en varias instancias con Kubernetes. Y saber qué datos sobre otros conserva y cuántas llamadas aguanta." },
 		},
 		stepCount: "{n} pasos",
@@ -859,6 +859,44 @@ export const es: Dict = {
 					},
 				],
 			},
+			"port-forwarding": {
+				title: "Reenviar puertos: SSH y otros programas",
+				summary: "Llegar a través de un nodo a un programa que no conoce Alligator: SSH, una base de datos, un servidor web en la red de casa.",
+				goal: "Un inicio de sesión SSH que pasa por tu nodo, sin que el puerto de SSH esté abierto en la red, y un token que no sirve para nada más.",
+				sides: ["Cliente SSH", "Segundo dispositivo", "Nodo", "Servidor SSH"],
+				notes: ["solo en este equipo", "con el token para «ssh»", "el nodo se conecta", "los bytes de SSH", "", "otro destino", "no está en el token: rechazado"],
+				intro: "Un nodo puede llevar a sus pares a programas que funcionan en su equipo o en su red. Les da un nombre en node.json; todo lo demás queda cerrado, porque quien llama solo indica el nombre, nunca una dirección. La conexión está cifrada, pasa también a través de routers y por un relay, y cada una necesita el derecho correspondiente. El ejemplo usa SSH; con una base de datos o un servidor web funciona igual. Solo funciona con TCP.",
+				needs: ["El tutorial «Tu primer nodo»: la carpeta `first-node` con el nodo y el segundo dispositivo en `device-b`.", "El comando en una versión posterior a `2.0.0-alpha.1`. El que viene con la aplicación `0.1.0` (releases en GitHub) es lo bastante reciente; si no, compílalo desde el repositorio: `cargo install --git https://github.com/alligator-is/alligator alligator-is-cli`.", "Un servidor SSH en el equipo del nodo. Si no tienes, usa otro programa con un puerto TCP."],
+				steps: [
+					{
+						title: "Indicar el destino",
+						text: "Detén el nodo, añade `forward` en `node.json` y vuelve a arrancarlo. El nombre lo eliges tú, el destino es `<host>:<port>`. La nota de `node check` es importante: el servidor SSH solo ve tu nodo, no el dispositivo que hay detrás. Aun así, SSH pide una clave o una contraseña. Algunas bases de datos no lo hacen cuando vienes de 127.0.0.1; entonces solo las protege el token.",
+					},
+					{
+						title: "Un token solo para este destino",
+						text: "`--forward ssh` permite este reenvío y nada más, tampoco otro método del nodo. Si son varios destinos, indícalos con varios `--forward`.",
+					},
+					{
+						title: "Recordar el nodo",
+						text: "Con `node connect`, el segundo dispositivo recuerda la dirección, el token y la app key en su carpeta. Allí los demás comandos ya no necesitan esos datos.",
+					},
+					{
+						title: "A través de un puerto",
+						text: "El comando escucha en el puerto 2222, solo en este equipo, y lleva cada conexión al destino. Mientras está en marcha, cualquier programa de este equipo puede usar el puerto. Con otra dirección, por ejemplo `--listen 0.0.0.0:2222`, también pueden hacerlo otros equipos, con tu derecho; el comando te avisa de ello.",
+					},
+					{
+						title: "O sin puerto, solo para SSH",
+						text: "SSH puede llevar su conexión a través de un comando. Entonces no hay ningún puerto abierto en tu equipo y basta con `ssh home`; `scp`, `sftp` y `git` funcionan igual. En lugar de `<path>` pon la ruta completa, en Windows con `/` en vez de `\\`.",
+					},
+				],
+				test: [
+					{ title: "Otro destino se rechaza", text: "El token solo vale para `ssh`. El dispositivo no se entera de qué otros destinos tiene el nodo. El rechazo está en el registro de auditoría del nodo." },
+					{
+						title: "Revocar también termina lo que está en curso",
+						text: "Deja abierta una sesión SSH y revoca el token. El nodo la termina en unos dos segundos. Lo mismo ocurre cuando el token caduca.",
+					},
+				],
+			},
 			quic: {
 				title: "QUIC junto a TCP",
 				summary: "Hacer que un nodo sea accesible también por QUIC y ver por dónde va una conexión.",
@@ -887,6 +925,50 @@ export const es: Dict = {
 				],
 				test: [
 					{ title: "Sin UDP va por TCP", text: "Para QUIC la llamada recibe un puerto en el que nadie escucha, como detrás de un cortafuegos que bloquea UDP. Tarda un cuarto de segundo más, y el terminal 2 muestra `over=tcp`." },
+				],
+			},
+			"network-key": {
+				title: "Renovar la clave de la red",
+				summary: "Alguien se ha ido o un dispositivo ha desaparecido: dar a la red una clave nueva que se reparte sola.",
+				goal: "Una red con una clave nueva en la que un servicio excluido ya no llega a nadie, mientras todos los demás siguen sin interrupción.",
+				sides: ["Tú", "greeter", "guests"],
+				notes: ["archivo nuevo junto a node.json", "en cuanto ambos están conectados", "la clave nueva: guests tiene un token válido", "", "guests está excluido", "ya no hay respuesta"],
+				intro: "Todos los nodos de una red tienen la misma app key. Quien la conoce los encuentra y ve cuándo funcionan. Con ella no puede llamar a nada; para eso hace falta un token. Cuando una persona o un dispositivo se va, tampoco debe poder encontrar ya los nodos: le das a la red una clave nueva. Vale a los 7 días y hasta entonces pasa de nodo en nodo, a todos los que tienen un token válido. Los excluidos no la reciben.",
+				needs: [
+					"El tutorial «Varios servicios en un proyecto»: el proyecto `my-stack` con `greeter` y `guests`; `alligator dev` está en marcha en el terminal 1.",
+					"El comando en una versión posterior a `2.0.0-alpha.1`. Hasta que salga, compílalo desde el repositorio: `cargo install --git https://github.com/alligator-is/alligator alligator-is-cli`.",
+				],
+				steps: [
+					{
+						title: "Ver qué vale",
+						text: "El nodo en marcha dice desde cuándo vale su clave, quién puede renovarla y quién está excluido. La clave misma no la muestra nunca.",
+					},
+					{
+						title: "Crear una clave nueva",
+						text: "El comando pide la frase de contraseña de la red, porque la renovación se firma con el root. Durante 7 días no cambia nada. Un dispositivo que estuvo apagado más tiempo todavía entra con la clave antigua hasta 90 días después del cambio y recoge entonces la nueva.",
+					},
+					{
+						title: "Excluir a alguien",
+						text: "En lugar de un servicio también vale un ID de par. En cuanto los nodos lo saben, cierran la conexión y no aceptan ninguna más. El excluido aún puede encontrarlos hasta que valga la clave nueva. Si han robado algo, añade `--fast`: entonces vale al cabo de una hora. Quien esté apagado en ese momento solo encuentra después a los demás por direcciones que conoce. Con `--readmit` vuelves a admitir a alguien. Una exclusión se mantiene aunque más tarde excluyas a quien la decidió; por eso, después de un robo, mira la lista y vuelve a admitir a quienes haya excluido el ladrón.",
+					},
+					{
+						title: "En servidores",
+						text: "Un servidor no está en tu equipo, así que copias allí el archivo. Basta con uno si está conectado a los demás: les pasa la clave, sin reiniciar. En Kubernetes, `renewals.key` también va en el secret. Lo que una instancia sabe después por las demás lo olvida al reiniciarse y vuelve a preguntarlo.",
+					},
+					{
+						title: "Nodos de personas, sin proyecto",
+						text: "Donde alguien deja entrar a otros con invitaciones, la red no tiene root. Allí renueva la clave el nodo que invita: con `node key`, o en la aplicación en «Acceso», «Clave de la red». Si das por perdido un dispositivo tuyo, lo hace por sí solo, y la clave nueva vale al cabo de una hora. Hazlo rápido y en cada uno de tus dispositivos: hasta entonces, un ladrón puede hacer con él todo lo que puedes hacer tú, también excluir tus otros dispositivos. Si ya lo ha hecho con uno de tus invitados, este necesita una invitación nueva y una carpeta nueva.",
+					},
+				],
+				test: [
+					{
+						title: "El excluido ya no entra",
+						text: "Su token todavía vale, pero ya falla la propia conexión. No se entera del motivo.",
+					},
+					{
+						title: "Volver a admitir",
+						text: "Esto también crea una clave nueva. `guests` necesita un token de todos modos; el suyo todavía vale.",
+					},
 				],
 			},
 			browser: {

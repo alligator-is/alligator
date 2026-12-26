@@ -1,7 +1,7 @@
 import type { Metadata } from "next"
 import Link from "next/link"
 import { InlineCode } from "@/components/inline-code"
-import { alternates, dict, fill } from "@/lib/i18n"
+import { alternates, dict, fill, guideText } from "@/lib/i18n"
 import { EXAMPLES, type Example, GROUPS, type Need } from "@/lib/examples"
 
 type Props = { params: Promise<{ lang: string }> }
@@ -22,8 +22,8 @@ export default async function Examples({ params }: Props) {
 	const tile = (e: Example) => (
 		<li key={e.slug}>
 			<Link href={`/${lang}/examples/${e.slug}/`}>
-				<span className="tile-title">{t.items[e.slug]?.title}</span>
-				<span className="tile-text">{t.items[e.slug]?.summary}</span>
+				<span className="tile-title">{guideText(lang, e.slug).title}</span>
+				<span className="tile-text">{guideText(lang, e.slug).summary}</span>
 				<span className="tile-meta">
 					{[...e.needs.map((n) => NEED_NAMES[n]), ...(e.tools ?? [])].map((name) => (
 						<span key={name} className="tile-need">

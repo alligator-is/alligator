@@ -6,7 +6,7 @@ import { CodeBlock } from "@/components/code-block"
 import { langOf } from "@/lib/code"
 import { InlineCode } from "@/components/inline-code"
 import { Measurements } from "@/components/measurements"
-import { alternates, dict, fill } from "@/lib/i18n"
+import { alternates, dict, fill, guideText } from "@/lib/i18n"
 import { EXAMPLES, type Example, findExample, GET, GITIGNORE, inOrder, type Code, type Step } from "@/lib/examples"
 import { sketchHtml } from "@/lib/sequence"
 import { sketchOf } from "@/lib/sketch"
@@ -32,8 +32,8 @@ export function generateStaticParams() {
 
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
 	const { lang, slug } = await params
-	const text = dict(lang).examples.items[slug]
-	return { title: text?.title, description: text?.summary, alternates: alternates(lang, `examples/${slug}/`) }
+	const text = guideText(lang, slug)
+	return { title: text.title, description: text.summary, alternates: alternates(lang, `examples/${slug}/`) }
 }
 
 /**
@@ -45,8 +45,8 @@ export default async function ExamplePage({ params }: Props) {
 	const e = findExample(slug)
 	const all = dict(lang)
 	const t = all.examples
-	const text = t.items[slug]
-	if (!e || !text) notFound()
+	if (!e) notFound()
+	const text = guideText(lang, slug)
 	if (text.steps.length !== e.steps.length || text.test.length !== e.test.length) {
 		throw new Error(`examples.items.${slug} in ${lang}: ${text.steps.length}/${text.test.length} texts for ${e.steps.length}/${e.test.length} steps`)
 	}
@@ -103,7 +103,7 @@ export default async function ExamplePage({ params }: Props) {
 					{t[way]}
 					{way === "next" && <ArrowRight size="1em" aria-hidden />}
 				</span>
-				<span className="pager-title">{t.items[other.slug]?.title}</span>
+				<span className="pager-title">{guideText(lang, other.slug).title}</span>
 			</Link>
 		)
 	return (
