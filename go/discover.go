@@ -397,14 +397,14 @@ func AddrSources(d SourceDeps) []AddrSource {
 		return nil
 	}}
 	if m := d.MDNS; m != nil {
-		sources = append(sources, func(ctx context.Context, peer PeerID, _ func([][]byte)) [][]byte {
+		sources = append(sources, func(ctx context.Context, peer PeerID, found func([][]byte)) [][]byte {
 			m.mu.Lock()
 			quiet := d.Now().Before(m.quiet[peer])
 			m.mu.Unlock()
 			if quiet {
 				return nil // asked without answer not long ago
 			}
-			r, err := FindMDNS(ctx, MDNSFindOptions{KNet: m.KNet(), Peer: peer, To: m.To, Timeout: m.Timeout, Now: d.Now})
+			r, err := FindMDNS(ctx, MDNSFindOptions{KNet: m.KNet(), Peer: peer, To: m.To, Timeout: m.Timeout, Now: d.Now, Found: found})
 			if err != nil {
 				return nil
 			}
@@ -418,7 +418,7 @@ func AddrSources(d SourceDeps) []AddrSource {
 				m.quiet[peer] = d.Now().Add(MDNSQuiet)
 			}
 			m.mu.Unlock()
-			return r
+			return nil // found has them already
 		})
 	}
 	if p := d.Pkarr; p != nil {

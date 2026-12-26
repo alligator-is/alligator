@@ -704,6 +704,10 @@ const STORES: &[(&str, &str)] = &[
     ("dht_check.failed", "dht-verify"),
     ("dht_check.sources", COUNT),
     ("dht_guard.counts", COUNT),
+    (
+        "dht_guard.nets",
+        "networks of the requests of the last 2 min",
+    ),
     ("dht_guard.seen", "nonces of packets, at most minutes"),
     ("dht_service.open", "own requests, at most seconds"),
     ("dht_service.pings", "own requests, at most seconds"),
@@ -777,6 +781,10 @@ const STORES: &[(&str, &str)] = &[
     ("punch.pending", "a running hole punching, at most 10 s"),
     ("punch.Waiters", "a running hole punching, at most 10 s"),
     ("punch_wait.PunchWaits", "attempts"),
+    (
+        "reach.peers",
+        "helpers of the running check, at most seconds",
+    ),
     ("relay.reservations", CONN),
     ("renewals.keys", "the keys of the network"),
     (

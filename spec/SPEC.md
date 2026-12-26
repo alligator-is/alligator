@@ -1,4 +1,4 @@
-# Alligator v2 – Protokoll-Spezifikation (Entwurf 0.171)
+# Alligator v2 – Protokoll-Spezifikation (Entwurf 0.172)
 
 Ziel: verschlüsseltes Peer-to-Peer-RPC mit **minimalem Traffic**, nativ implementierbar in
 Rust, Go und JS/TS ohne FFI. Nachfolger von Alligator 1.x (secret-handshake +
@@ -283,8 +283,11 @@ Kompatibilität mit den bisherigen Alligator-Schlüsseln und -Adressen ist **kei
 - **Wählen fremder Adressen**: Adressen aus Records, die ein Knoten über `$lookup` oder
   pkarr erhalten hat, MÜSSEN verworfen werden, wenn sie in den Bereichen `loopback`,
   `unspecified`, `multicast` oder `local` liegen (`unix` zeigt immer auf den eigenen
-  Rechner). Sonst könnte ein Angreifer Knoten auf deren eigene lokale Dienste lenken.
+  Rechner), ebenso Adressen, die sich nicht lesen lassen. Sonst könnte ein Angreifer Knoten auf deren eigene lokale Dienste lenken.
   Verbindungsversuche pro Ziel-IP SOLLEN begrenzt werden (Abschnitt 9.2).
+- **Nur die gefragte Peer-ID** (seit 0.172): Aus einer Antwort auf `$lookup(P)` kommt nur der Record von `P` in
+  den eigenen Speicher. Andere darin hat niemand verlangt; genug davon könnten alle ehrlichen
+  verdrängen (9.2).
 - **Ticket** (zum Teilen, z. B. für Bootstrap, Config oder QR-Codes):
   `"alg1" ‖ base32(CBOR [peer-id, [0*16 multiaddr-bytes], ? static-ek])`.
   - base32 wie bei der Peer-ID (RFC 4648, ohne Padding, Füllbits null); erzeugt wird
@@ -542,10 +545,12 @@ Kompatibilität mit den bisherigen Alligator-Schlüsseln und -Adressen ist **kei
      `Tag = floor(Unix-Zeit / 86400)` (26 Zeichen, klein). Fremde ohne `appKey` sehen nur
      Zufallswerte.
      - **Frage**: Wer `P` sucht, schickt von einem beliebigen UDP-Port an
-       `224.0.0.251:5353` eine Nachricht mit zufälliger ID und drei Fragen nach
-       `<bid>._alligator._tcp.local`, Typ SRV, Klasse IN mit QU-Bit: `bid` von heute,
-       gestern und morgen (in dieser Reihenfolge). Ohne Antwort wiederholt er sie nach 1 s
-       und gibt nach 3 s auf.
+       `224.0.0.251:5353` eine Nachricht mit zufälliger ID und einer Frage nach
+       `<bid>._alligator._tcp.local`, Typ SRV, Klasse IN mit QU-Bit, mit dem `bid` von heute. In der
+       ersten Stunde eines Tages (UTC) kommt eine zweite mit dem von gestern dazu, in der letzten eine
+       mit dem von morgen, weil Uhren verschieden gehen (seit 0.172; vorher immer alle drei: Wer
+       mithörte, konnte so von Tag zu Tag verfolgen, dass jemand nach demselben Peer sucht). Ohne
+       Antwort wiederholt er sie nach 1 s.
      - **Antwort**: Ein Knoten antwortet nur auf eine Frage nach seinem `bid` von heute
        (Typ SRV oder ANY, Klasse IN; nicht auf Antworten, Opcodes ≠ 0 oder `TC`), und zwar
        per Unicast an Absender-IP und -Port (wie „legacy unicast“, RFC 6762 6.7): gleiche
@@ -553,7 +558,14 @@ Kompatibilität mit den bisherigen Alligator-Schlüsseln und -Adressen ist **kei
        Ziel `<bid>.local` sowie je ein A/AAAA-Eintrag dafür, TTL 10 s, ohne
        Namenskompression. Es gibt keinen TXT-, PTR- oder Rechnernamen und keine
        unaufgeforderten Ankündigungen: Wer den Knoten nicht schon sucht, sieht im LAN
-       nichts. Ein Knoten SOLL höchstens 20 Antworten pro Sekunde senden.
+       nichts. Ein Knoten antwortet nur Absendern im LAN: aus den Bereichen `lan` und `loopback`
+       oder aus demselben /24 (IPv4) bzw. /64 (IPv6) wie eine seiner Adressen. Er sendet
+       höchstens 20 Antworten pro Sekunde, davon höchstens 5 an dieselbe IP (beides seit 0.172).
+     - **Mehrere Antworten** (seit 0.172): Die Frage sieht jeder im LAN, also kann auch jeder
+       antworten. Darum entscheidet nicht die erste: Bis 3 s vorbei sind, nimmt der Sucher von den
+       ersten 4 Absendern (IP und Port) je eine Antwort und wählt ihre Adressen sofort. Adressen, die nach
+       der Regel oben nicht zum LAN gehören, übergeht er. So hält eine falsche Antwort die richtige nicht auf
+       und lenkt niemanden zu einem fremden Rechner im Internet.
      - **Adressen** in Antworten und beim Lesen: ohne unspezifizierte, Multicast und IPv6
        Link-local (ohne Zone nicht wählbar); Loopback nur, wenn die Frage bzw. Antwort
        über Loopback kam; ohne doppelte, höchstens 16. Bei `listen` auf `0.0.0.0` bzw.
@@ -563,7 +575,7 @@ Kompatibilität mit den bisherigen Alligator-Schlüsseln und -Adressen ist **kei
        frühere Stelle der Nachricht; jeder Formfehler (abgeschnitten, Rest am Ende, A/AAAA/SRV
        mit falscher Länge, Label-Typen 0x40/0x80) verwirft die ganze Nachricht. Passend
        ist eine Antwort mit gleicher ID, QR, Opcode 0, RCODE 0 und einem SRV zu einem
-       der drei Namen; die Adressen kommen aus A/AAAA zum SRV-Ziel.
+       der gefragten Namen; die Adressen kommen aus A/AAAA zum SRV-Ziel.
      - **Sparsam fragen** (seit 0.100): Ein Knoten fragt nur, wenn er eine Verbindung braucht
        und keine offene hat (12.1), nie auf Vorrat und nie in Metadaten-Stufe 2. Bleibt eine
        Suche ohne Antwort, fragt er 10 min lang nicht mehr nach diesem Peer, nach einem
@@ -600,6 +612,10 @@ Kompatibilität mit den bisherigen Alligator-Schlüsseln und -Adressen ist **kei
        Ein Knoten veröffentlicht beim Start und nach ¾ der TTL neu, unter dem Namen des Tages (UTC). Wer
        sucht, fragt nach dem von heute, in der ersten Stunde eines Tages auch nach dem von gestern; von zwei
        Einträgen gilt der neuere.
+     - **Mehrere Relays, Ausfall** (seit 0.172): Der Knoten gibt seinen Eintrag allen Relays zugleich, mit einer
+       Frist von 10 s. Nimmt einer ihn nicht, haben ihn die anderen trotzdem; der Knoten startet und versucht
+       es nach 1, 2, 4 … min wieder, höchstens alle 45 min. Was beim Start schiefging, meldet er (`pkarrError`, 11). Vom
+       Relay liest er nie mehr, als ein Eintrag haben kann, und einer Weiterleitung (`3xx`) folgt er nicht.
      - **Lesen** in dieser Reihenfolge, jeder Fehler verwirft den Eintrag: Größe
        (72 + 12 bis 72 + 1000 Byte), Signatur, Zeit (höchstens 5 min in der Zukunft), DNS
        nach den Regeln von oben, TXT `_alligator.<z32>` (Klasse genau IN, Name ohne
@@ -690,8 +706,11 @@ wechselt. Dieser Abschnitt legt die Formate fest, 2.2 Tabelle und Speicher, 2.3 
   Anfrage: `[typ, txid, t, inhalt, ? [peer-id, tcp-port / null]]`, `txid` 8 zufällige Byte,
   `t` die Unix-Zeit in Sekunden. Der letzte Teil steht nur, wenn ein Server fragt; ein Client
   nennt sich nicht. Antwort: `[typ + 128, txid, inhalt, peer-id, sig]` mit `sig` =
-  Ed25519(Schlüssel von `peer-id`, `"alligator/2 dht msg" ‖ CBOR [typ + 128, txid, inhalt]`);
-  frisch ist sie, weil der Fragende die `txid` gewählt hat. `contact = [peer-id, ip, port]` mit
+  Ed25519(Schlüssel von `peer-id`, `"alligator/2 dht msg" ‖ CBOR [typ + 128, txid, inhalt, h]`) und
+  `h` = BLAKE2s-256(Bytes der Anfrage, also der Nachricht aus ihrem Paket). `h` steht nicht in der Antwort; seit
+  0.172 gehört es zur Signatur. Sonst könnte jemand auf dem Weg die `txid` einer Anfrage in eine
+  andere setzen und die ehrliche Antwort darauf als die richtige ausgeben, etwa „diesen Eintrag habe ich nicht“.
+  Frisch ist die Antwort, weil der Fragende die `txid` gewählt hat. `contact = [peer-id, ip, port]` mit
   dem UDP-Port. Eine `ip` hat 4 oder 16 Byte, IPv4 immer 4 (`::ffff:a.b.c.d` ist ungültig);
   Ports sind 1–65535. Unbekannter `typ`, unbekanntes Ergebnis, falsche Form oder Rest nach
   der Nachricht: verworfen, ohne Antwort.
@@ -753,15 +772,19 @@ der Server in dieser Reihenfolge; die Signatur kommt zuletzt, weil sie am meiste
 | mehr als 7 eigene Kontakte sind dem Ziel näher als der Server selbst; aus einem /24 bzw. /48 zählen höchstens `perSubnet` (seit 0.134) | `far` |
 | genau dieser Eintrag ist schon da | `known` |
 | `seq` ist nicht größer als die gespeicherte | `old` |
-| neues Ziel, aber schon 10 000 Einträge oder 256 von dieser Quelle (IPv4-Adresse bzw. IPv6-/64) | `full` |
+| neues Ziel, aber schon 256 Einträge von dieser Quelle (IPv4-Adresse bzw. IPv6-/64), oder 10 000 insgesamt und niemand macht Platz (siehe unten) | `full` |
 | Signatur oder Form falsch | `invalid` |
 | sonst | `ok`, gespeichert |
 
 - Eine höhere `seq` ersetzt den Eintrag auch dann, wenn der Speicher voll ist. Er zählt weiter für
   die Quelle, die ihn zuerst gespeichert hat.
 - Abgelaufene Einträge fallen beim Lesen und einmal pro Minute weg, ebenso solche, deren `exp` nach
-  einem Rücksprung der Uhr mehr als 26 h voraus liegt. Voll bleibt voll: Kein Eintrag verdrängt
-  einen anderen.
+  einem Rücksprung der Uhr mehr als 26 h voraus liegt.
+- **Wer Platz macht** (seit 0.172): Ist der Speicher voll, verdrängt ein neuer Eintrag einen aus dem Netz mit den meisten
+  Einträgen (IPv4-Adresse bzw. IPv6-/48), wenn dieses mindestens zwei mehr hat als das Netz des neuen. Es ist der
+  mit dem frühesten `exp`; bei Gleichstand gilt jeweils der kleinere Schlüssel. Verdrängt wird erst,
+  wenn die Signatur stimmt. Bis 0.171 verdrängte niemand einen anderen: Mit 40 Adressen konnte jemand
+  den Speicher füllen, und danach nahm der Server von keinem mehr etwas an.
 - Ein Server gibt Einträge nicht von sich aus weiter; der Besitzer veröffentlicht neu.
 
 ### 2.3 DHT: UDP-Dienst (seit 0.126)
@@ -803,10 +826,13 @@ bekommt keine Antwort. Die Schritte 2 bis 5 legen die Vektoren `vectors/dht-guar
    deren `t` im Zeitfenster liegt.
 4. Von dieser Quelle (IPv4-Adresse bzw. IPv6-/64) kamen in dieser Sekunde noch keine 50 Anfragen.
    Antworten auf eigene Anfragen zählen nicht mit.
-5. Es sind noch keine 100 000 Nonces gemerkt.
+5. Es sind noch keine 100 000 Nonces gemerkt. Ist die Hälfte davon belegt, darf ein Netz (IPv4-Adresse bzw.
+   IPv6-/48) höchstens 100 haben (seit 0.172). Sonst brächten wenige, die viel fragen, den Server für alle
+   anderen zum Schweigen.
 
 - Danach antwortet der Knoten, mit Signatur, an die Adresse, von der die Anfrage kam. Eine Antwort ist
-  höchstens dreimal so groß wie die Anfrage (2.1).
+  höchstens dreimal so groß wie die Anfrage (2.1). Nennt sich der Fragende als Server und ist er neu, bekommt er dazu
+  einen `ping`, zusammen höchstens das 3,6fache.
 - `find_node` und `find_value` nennen die bis zu 8 Kontakte der Tabelle, die dem Ziel am nächsten
   sind, den nächsten zuerst, aus einem /24 bzw. /48 zuerst nur `perSubnet` (2.2). Darunter kann der
   Fragende selbst sein.
@@ -901,7 +927,11 @@ Suche, die Zeiten zum Veröffentlichen und die Form von `dht.cache` sind reine F
   einzigen Netz, aber vielen IDs nahe am Ziel, alle 8 Plätze. `perSubnet` 0 schaltet sie ab.
   Die Grenze dieses Schutzes ist die Zahl der Netze: Mit `perSubnet` 2 reichen vier fremde /24 für alle
   8 Plätze, auch bei mehreren Pfaden. Dagegen hilft nur `verify` (2.3).
-- Sie endet, wenn alle im Spiel geantwortet haben: Dann kennt keiner einen näheren. Eine offene Anfrage
+- **Langsame** (seit 0.172): Wer nach 500 ms nicht geantwortet hat, gibt seinen Platz frei, bei den 3 offenen Anfragen und
+  bei den 8 im Spiel. Seine Antwort zählt bis zu den 2 s weiter. Sonst verbrauchten einige erfundene Server
+  nahe am Ziel, die nie antworten, die ganze Zeit der Suche.
+- Sie endet, wenn alle im Spiel geantwortet haben und unter den 8 nächsten, die nicht ausgefallen sind, kein
+  langsamer mehr ist: Dann kennt keiner einen näheren. Eine offene Anfrage
   an einen Server, der nicht mehr im Spiel ist, hält sie nicht auf.
 - Jeder Server wird höchstens einmal gefragt, unter der Adresse, die die Suche zuerst gehört hat, und
   nie der Knoten selbst. Nach 100 Anfragen oder 10 s ist Schluss; dann gilt, was bis dahin da ist.
@@ -927,8 +957,9 @@ trifft, lenkt so nicht die ganze Suche um:
 **Einen Peer suchen**:
 - Der Knoten sucht mit `find_value` unter dem Ziel von heute (UTC), in der ersten Stunde des Tages
   zugleich unter dem von gestern. Ein Server sieht vorher in seinem eigenen Speicher nach.
-- Ein Eintrag zählt nur, wenn er nach 2.1 gültig ist. Ein ungültiger gilt als keine Antwort, auch in
-  der Tabelle (2.2): Wer nur Falsches liefert, fällt nach 3 Versuchen heraus.
+- Ein Eintrag zählt nur, wenn er nach 2.1 gültig ist. Lässt er sich nicht öffnen, übergeht ihn der Knoten; der
+  Server hat trotzdem geantwortet (seit 0.172). Er sieht nämlich nur Form und Signatur, und wer Peer-ID und `appKey` kennt, aber nicht den
+  Seed, könnte sonst ehrliche Server mit einem unlesbaren Eintrag aus den Tabellen der anderen werfen.
 - Der erste gültige Record genügt, um mit dem Wählen zu beginnen (12.1). Die Suche geht trotzdem bis zum
   Ende weiter, denn ein näherer Server kann einen neueren haben: Es gilt der mit der höchsten `seq`, und
   seine Adressen kommen in den laufenden Wettlauf dazu (seit 0.136). Steht die Verbindung, bricht der
@@ -990,7 +1021,7 @@ sucht mit `find_node` 8 Server nahe am Ziel und schickt jedem `store`:
 - **Niemand antwortet mehr** (seit 0.136): Haben 8 verschiedene Kontakte hintereinander nicht geantwortet
   (oder alle, wenn es weniger sind) und dazwischen auch sonst niemand (mit `verify`: niemand Geprüftes), fragt der Knoten die Startkontakte,
   die in seiner Tabelle fehlen; Namen löst er dabei neu auf. Antwortet einer, liegt es nicht am eigenen
-  Netz: Alle Kontakte, die dabei nicht geantwortet haben, fallen heraus, und der Knoten beginnt wie nach dem
+  Netz: Alle Kontakte, die dabei nicht geantwortet haben, fallen heraus (seit 0.172 nur sie; wen er nicht gefragt hat, der bleibt), und der Knoten beginnt wie nach dem
   Start, auch mit dem Veröffentlichen. Antwortet keiner, bleibt die Tabelle, wie sie ist, und er versucht
   es nach 5, 10, 20 … s, dann alle 10 min wieder. Sonst fragte ein stiller Knoten, dessen Server alle ersetzt
   sind, bei seinen nächsten Suchen nur tote Adressen, denn jede fällt erst nach 3 Versuchen heraus.
@@ -3260,15 +3291,16 @@ Jeder Knoten MUSS die folgenden Ressourcen begrenzen. Die Werte sind Empfehlunge
 | Rückstand eines Live-Streams der Admin-API (11.1) | 1024 Items | Stream mit `ERROR 429` beenden |
 | Relay: weitergeleitete Verbindungen (ohne die der Gäste) | 256 | `ERROR 429` |
 | Relay: Verbindungen von Gästen (12.3, seit 0.125) | je IPv4-Adresse, IPv6-/64 bzw. Relay-Peer 10 Versuche pro Minute (auch gescheiterte; festes Fenster) und 4 zugleich; 8 zugleich je Ziel; 32 zugleich im Knoten | `ERROR 429` `guests` |
+| mDNS: Antworten (2, seit 0.172 auch pro IP) | 20 pro Sekunde, davon 5 pro IP | nicht antworten |
 | Relay: eine Verbindung eines Gastes (seit 0.125) | 256 KiB in beiden Richtungen zusammen, 180 s ab der Annahme durch das Ziel | beide Aufrufe mit `ERROR 429` `guest limit` beenden |
 | DHT: Kontakte je Bucket (2.2, seit 0.122) | 20, dazu 4 Ersatzkandidaten; 2 pro /24 (IPv4) bzw. /48 (IPv6) | nicht aufnehmen, nicht fragen |
-| DHT: gespeicherte Einträge (2.2, seit 0.122) | 10 000, davon 256 pro IPv4-Adresse bzw. IPv6-/64 | Ergebnis `full` |
+| DHT: gespeicherte Einträge (2.2, seit 0.122) | 10 000, davon 256 pro IPv4-Adresse bzw. IPv6-/64 | ein Eintrag des Netzes mit den meisten macht Platz (seit 0.172), sonst Ergebnis `full` |
 | DHT: Anfragen pro IPv4-Adresse bzw. IPv6-/64 (2.3, seit 0.126) | 50 pro Sekunde | verwerfen, ohne Antwort |
 | DHT: `store` pro IPv4-Adresse bzw. IPv6-/64 (2.3, seit 0.126) | 30 pro Minute | Ergebnis `full` |
-| DHT: Nonces gegen Wiederholung (2.3, seit 0.126) | 100 000 | neue Anfragen verwerfen, ohne Antwort |
+| DHT: Nonces gegen Wiederholung (2.3, seit 0.126) | 100 000; ab der Hälfte 100 je Netz (IPv4-Adresse bzw. IPv6-/48, seit 0.172) | neue Anfragen verwerfen, ohne Antwort |
 | DHT: eigene `ping` (2.3, seit 0.126) | 20 pro Sekunde, je Knoten einer offen | warten (seit 0.136); höchstens 64, darüber auslassen |
 | DHT: eigene Suchen (2.4, seit 0.128) | 8 zugleich | warten |
-| DHT: eine Suche (2.4, seit 0.128) | 3 offene Anfragen je Pfad, 100 Anfragen insgesamt (gleich auf die Pfade verteilt, seit 0.129), 10 s | Suche beenden, es gilt, was da ist |
+| DHT: eine Suche (2.4, seit 0.128) | 3 offene Anfragen je Pfad, 100 Anfragen insgesamt (gleich auf die Pfade verteilt, seit 0.129), 10 s; wer nach 500 ms nicht geantwortet hat, belegt keinen Platz mehr (seit 0.172) | Suche beenden, es gilt, was da ist |
 | DHT: Prüfungen mit `node.dht.join` (2.3, seit 0.129) | 4 zugleich, davon 3 für Kontakte, auf die niemand wartet, und eine je IPv4-Adresse bzw. IPv6-/64; 10 s je Prüfung | warten, höchstens 64; darüber fällt einer der Quelle mit den meisten weg |
 | DHT: nach einer gescheiterten Prüfung (2.3, seit 0.129) | Pause 1, 2, 4 … höchstens 60 min je Kontakt; höchstens 10 000 gemerkt | nicht prüfen, kein `ping`; darüber alle vergessen |
 | DHT: `dht.cache` (2.4, seit 0.128) | 64 Kontakte, 7 Tage | die ältesten weglassen |
@@ -3524,7 +3556,8 @@ das die Bibliothek nutzt. Jede Engine meldet sich mit
 einer JSON-Zeile auf stdout (`peer`, `addresses`, `webSockets`, `local`, `discovery`,
 `methods`; `webSockets` seit 0.90: die URLs der WebSocket-Listener nach 3.1; seit 0.110
 `"newKey": true`, wenn der Knoten gerade seinen Seed angelegt hat, 11.4; seit 0.126 mit der eigenen
-DHT `dhtPort`, ihr UDP-Port, und `dhtPortTaken`, der gewünschte, wenn er nicht zu haben war, 2.3).
+DHT `dhtPort`, ihr UDP-Port, und `dhtPortTaken`, der gewünschte, wenn er nicht zu haben war, 2.3; seit 0.172
+`pkarrError`, wenn beim Start nicht jedes pkarr-Relay den Eintrag genommen hat, 2).
 Alle übrigen Zeilen der Engine, vor und nach der Start-Zeile, gibt `alligator run`
 unverändert weiter (seit 0.106; vorher ging die Standardausgabe nach der Start-Zeile
 verloren). Ohne Start-Zeile nach 15 s sagt der Befehl, worauf er wartet, und wartet
@@ -4440,7 +4473,10 @@ veröffentlichen, die funktionieren.
      Sehen ihn weniger als 2 Helfer von dieser IP, wird der Kandidat nicht geprüft (seit
      0.79, PLANUNG J5: ein Knoten mit IPv4 und IPv6 ist mit manchen Helfern über die eine,
      mit anderen über die andere Familie verbunden). 2 Mal `true`: erreichbar; 2 Mal
-     `false`: nicht erreichbar; sonst offen. Fehler zählen nicht. Zustand: `public`, wenn
+     `false`: nicht erreichbar; sonst offen. Fehler zählen nicht. Ein `true` zählt nur, wenn seit
+     der Frage wirklich ein Handshake dieses Helfers an einem eigenen TCP- oder WebSocket-Port
+     angekommen ist, nicht über ein Relay (seit 0.172): Zwei Helfer, die lügen, könnten einen Knoten hinter
+     NAT sonst dazu bringen, sein Relay aufzugeben. Zustand: `public`, wenn
      ein Kandidat erreichbar ist; `private`, wenn mindestens einer geprüft wurde und alle
      geprüften nicht erreichbar sind; sonst `unknown`.
    - **Record**: ohne `announce` die bisherigen Adressen ohne die nicht erreichbaren,

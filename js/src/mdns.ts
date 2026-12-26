@@ -14,8 +14,9 @@ import { createSocket, type RemoteInfo, type Socket } from "node:dgram";
 import { networkInterfaces } from "node:os";
 import { isIP } from "node:net";
 import { blake2s } from "@noble/hashes/blake2.js";
-import { base32Encode, concatBytes } from "./bytes.ts";
-import { ip6Bytes } from "./multiaddr.ts";
+import { base32Encode, concatBytes, equalBytes } from "./bytes.ts";
+import { ipScope } from "./lookup.ts";
+import { ip6Bytes, multiaddrComponents } from "./multiaddr.ts";
 import type { PeerId } from "./identity.ts";
 
 /** IPv4 multicast group of mDNS (RFC 6762). */
@@ -32,6 +33,10 @@ export const MDNS_MAX_MESSAGE = 9000;
 export const MDNS_MAX_ADDRS = 16;
 /** At most this many answers per second and responder. */
 export const MDNS_REPLIES_PER_S = 20;
+/** Of these at most so many to one IP, so that one that repeats a question does not use up all. */
+export const MDNS_REPLIES_PER_IP = 5;
+/** A search takes the answers of so many senders. */
+export const MDNS_ANSWERS = 4;
 
 /** DNS record types used here (RFC 1035, 2782, 3596): A, TXT, AAAA, SRV and ANY. */
 export const DNS_TYPE = { a: 1, txt: 16, aaaa: 28, srv: 33, any: 255 } as const;
@@ -184,9 +189,19 @@ export function decodeDns(b: Uint8Array): DnsMessage | undefined {
 
 // ---------- Queries and answers ----------
 
-/** Query for `peer`: SRV for today, yesterday and tomorrow, with QU bit. */
-export function mdnsQuery(kNet: Uint8Array, peer: PeerId, day: number, id: number): { bytes: Uint8Array; names: string[] } {
-	const names = [day, day - 1, day + 1].map((d) => mdnsInstance(blindedId(kNet, peer, d)));
+/**
+ * The days a query names: today, in the first hour (UTC) also yesterday, in the last one tomorrow, for clocks
+ * that differ a little. Not always all three: a listener could follow the same peer from day to day.
+ */
+export function mdnsDays(nowMs: number): number[] {
+	const day = mdnsDay(nowMs);
+	const hour = Math.floor(nowMs / 3_600_000) - day * 24;
+	return [day, ...(hour === 0 ? [day - 1] : hour === 23 ? [day + 1] : [])];
+}
+
+/** Query for `peer`: SRV for each of these days (`mdnsDays`), with QU bit. */
+export function mdnsQuery(kNet: Uint8Array, peer: PeerId, days: number[], id: number): { bytes: Uint8Array; names: string[] } {
+	const names = days.map((d) => mdnsInstance(blindedId(kNet, peer, d)));
 	const bytes = encodeDns({ id, flags: 0, questions: names.map((name) => ({ name, type: DNS_TYPE.srv, cls: CLASS_IN | QU })), answers: [], authorities: [], additionals: [] });
 	return { bytes, names };
 }
@@ -221,18 +236,33 @@ export function mdnsAddrs(ips: Uint8Array[], viaLoopback: boolean): Uint8Array[]
 	return out;
 }
 
+/** The same /24 (IPv4) or /64 (IPv6)? */
+function sameNet(a: Uint8Array, b: Uint8Array): boolean {
+	return a.length === b.length && equalBytes(a.subarray(0, a.length === 4 ? 3 : 8), b.subarray(0, a.length === 4 ? 3 : 8));
+}
+
+/**
+ * Does an IP belong to the LAN: a private address, or one next to an address of this node (`own`)? mDNS
+ * is only for the LAN, so nobody outside gets an answer, and an answer names nobody outside.
+ */
+export function mdnsNear(ip: Uint8Array, own: Uint8Array[]): boolean {
+	const scope = ipScope(ip);
+	return scope === "lan" || scope === "loopback" || own.some((o) => sameNet(o, ip));
+}
+
 /**
  * Answer to a query if a question names our own name (`bid` of today) with type SRV
  * or ANY and class IN; otherwise `undefined` (also for answers, other opcodes,
  * truncated messages or no address).
  */
-export function mdnsReply(query: Uint8Array, bid: string, port: number, ips: Uint8Array[], viaLoopback: boolean): Uint8Array | undefined {
+export function mdnsReply(query: Uint8Array, bid: string, port: number, ips: () => Uint8Array[], viaLoopback: boolean): Uint8Array | undefined {
 	const q = decodeDns(query);
 	if (!q || q.flags & 0xfa00) return undefined; // QR, Opcode, TC
 	const name = mdnsInstance(bid);
 	const hit = q.questions.find((x) => sameName(x.name, name) && (x.type === DNS_TYPE.srv || x.type === DNS_TYPE.any) && (x.cls & 0x7fff) === CLASS_IN);
-	const addrs = mdnsAddrs(ips, viaLoopback);
-	if (!hit || addrs.length === 0) return undefined;
+	if (!hit) return undefined;
+	const addrs = mdnsAddrs(ips(), viaLoopback);
+	if (addrs.length === 0) return undefined;
 	const host = mdnsHost(bid);
 	return encodeDns({
 		id: q.id,
@@ -303,14 +333,21 @@ export function serveMdns(o: MdnsServeOptions): Promise<MdnsResponder> {
 	const now = o.now ?? Date.now;
 	let window = 0;
 	let count = 0;
+	const perIp = new Map<string, number>();
 	s.on("message", (msg: Buffer, from: RemoteInfo) => {
 		const sec = Math.floor(now() / 1000);
-		if (sec !== window) [window, count] = [sec, 0];
-		if (count >= MDNS_REPLIES_PER_S) return;
+		if (sec !== window) {
+			[window, count] = [sec, 0];
+			perIp.clear();
+		}
+		const mine = perIp.get(from.address) ?? 0;
+		if (count >= MDNS_REPLIES_PER_S || mine >= MDNS_REPLIES_PER_IP) return;
 		let r: Uint8Array | undefined;
-		for (const kNet of o.kNets()) r ??= mdnsReply(new Uint8Array(msg), blindedId(kNet, o.peer, mdnsDay(now())), o.tcpPort, o.ips(), from.address.startsWith("127."));
-		if (!r) return;
+		for (const kNet of o.kNets()) r ??= mdnsReply(new Uint8Array(msg), blindedId(kNet, o.peer, mdnsDay(now())), o.tcpPort, o.ips, from.address.startsWith("127."));
+		const ip = ipBytes(from.address);
+		if (!r || !ip || !mdnsNear(ip, localIps(""))) return;
 		count++;
+		perIp.set(from.address, mine + 1);
 		s.send(r, from.port, from.address);
 	});
 	s.on("error", () => {});
@@ -336,31 +373,43 @@ export type MdnsFindOptions = {
 	timeoutMs?: number;
 	now?: () => number;
 	signal?: AbortSignal;
+	/** Gets the addresses of each answer at once. */
+	found?: (addrs: Uint8Array[]) => void;
 };
 
 /**
- * Searches for `peer` in the LAN: query immediately and again after 1 s; the first answer with
- * addresses wins. Without an answer by `timeoutMs` (default 3 s): `[]`.
+ * Searches for `peer` in the LAN: query immediately and, without an answer, again after 1 s. Whoever
+ * sees the query can answer it, so the first answer does not decide: until `timeoutMs` (default 3 s) it
+ * takes one from each of the first 4 senders, and only addresses of the LAN. Returns all of them.
  */
 export function findMdns(o: MdnsFindOptions): Promise<Uint8Array[]> {
 	const id = Math.floor(Math.random() * 0x10000);
-	const { bytes, names } = mdnsQuery(o.kNet, o.peer, mdnsDay((o.now ?? Date.now)()), id);
+	const { bytes, names } = mdnsQuery(o.kNet, o.peer, mdnsDays((o.now ?? Date.now)()), id);
 	const to = o.to ?? { host: MDNS_GROUP, port: MDNS_PORT };
 	const loop = to.host.startsWith("127.");
 	const s = createSocket("udp4");
 	return new Promise((resolve, reject) => {
 		const timers: NodeJS.Timeout[] = [];
-		const done = (v: Uint8Array[]) => {
+		const found: Uint8Array[] = [];
+		const senders = new Set<string>();
+		const done = () => {
 			timers.forEach(clearTimeout);
-			o.signal?.removeEventListener("abort", abort);
+			o.signal?.removeEventListener("abort", done);
 			s.close();
-			resolve(v);
+			resolve(found);
 		};
-		const abort = () => done([]);
-		o.signal?.addEventListener("abort", abort, { once: true });
+		o.signal?.addEventListener("abort", done, { once: true });
 		s.on("message", (msg: Buffer, from: RemoteInfo) => {
 			const r = mdnsResult(new Uint8Array(msg), id, names, from.address.startsWith("127."));
-			if (r && r.length > 0) done(r);
+			const who = `${from.address} ${from.port}`;
+			if (!r || senders.has(who)) return;
+			const own = localIps("");
+			const news = r.filter((a) => mdnsNear(multiaddrComponents(a)[0]!.value, own) && !found.some((x) => equalBytes(x, a)));
+			if (news.length === 0) return;
+			senders.add(who);
+			found.push(...news);
+			o.found?.(news);
+			if (senders.size >= MDNS_ANSWERS) done();
 		});
 		s.once("error", (e) => {
 			timers.forEach(clearTimeout);
@@ -370,7 +419,7 @@ export function findMdns(o: MdnsFindOptions): Promise<Uint8Array[]> {
 		s.bind(0, loop ? "127.0.0.1" : undefined, () => {
 			const send = () => s.send(bytes, to.port, to.host);
 			send();
-			timers.push(setTimeout(send, 1000), setTimeout(() => done([]), o.timeoutMs ?? 3000));
+			timers.push(setTimeout(() => senders.size === 0 && send(), 1000), setTimeout(done, o.timeoutMs ?? 3000));
 		});
 	});
 }

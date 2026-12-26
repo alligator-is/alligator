@@ -56,6 +56,7 @@ fn order_and_end_of_a_search() {
         for (i, st) in list(&c["steps"]).iter().enumerate() {
             match st["event"].as_str().unwrap() {
                 "answered" => dht_search_answered(&mut s, &node(&st["id"]), nodes(&st["named"])),
+                "slow" => dht_search_slow(&mut s, &node(&st["id"])),
                 "failed" => dht_search_failed(&mut s, &node(&st["id"])),
                 _ => {}
             }
@@ -110,6 +111,7 @@ fn few_of_one_subnet() {
                 "answered" => {
                     dht_search_answered(&mut s, &node_at(&st["id"]), nodes_at(&st["named"]))
                 }
+                "slow" => dht_search_slow(&mut s, &node_at(&st["id"])),
                 "failed" => dht_search_failed(&mut s, &node_at(&st["id"])),
                 _ => {}
             }

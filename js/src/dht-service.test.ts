@@ -149,7 +149,7 @@ test("no answer to foreign, old, repeated and broken packets", async (t) => {
 	const first = requestPacket(ping);
 	w.socket.send(first, s.port, "127.0.0.1");
 	await until("an answer", () => w.got.length === 1);
-	const answer = encodeDhtAnswer(createDhtAnswer(idOf(3), random(8), { kind: "store", result: "ok" }));
+	const answer = encodeDhtAnswer(createDhtAnswer(idOf(3), random(100), random(8), { kind: "store", result: "ok" }));
 	const silent: [string, Uint8Array][] = [
 		["repeated", first],
 		["wrong appKey", requestPacket(ping, { key: netKey("other") })],
@@ -262,11 +262,12 @@ test("only the node that was asked can answer; what is wrong counts as no answer
 	const w = await wire(t);
 	const other = await wire(t);
 	const k = dhtPacketKey(kNet);
-	const answer = (packet: Uint8Array, signer: number, kind: "ping" | "store" = "ping") => {
-		const m = decodeDhtMessage(openDhtPacket(k, packet));
+	const answer = (packet: Uint8Array, signer: number, kind: "ping" | "store" = "ping", request?: Uint8Array) => {
+		const raw = openDhtPacket(k, packet);
+		const m = decodeDhtMessage(raw);
 		assert.ok("request" in m);
 		const reply = kind === "ping" ? ({ kind, observed: { ip: LOOP, port: 1 }, tcpPort: null } as const) : ({ kind, result: "ok" } as const);
-		return createDhtAnswer(idOf(signer), m.request.txid, reply);
+		return createDhtAnswer(idOf(signer), request ?? raw, m.request.txid, reply);
 	};
 	const send = (from: Socket, a: Parameters<typeof encodeDhtAnswer>[0]) => from.send(sealDhtPacket(k, encodeDhtAnswer(a), random(12)), s.port, "127.0.0.1");
 	const ask = async (reply: (packet: Uint8Array) => void, peer: number | null = 5) => {
@@ -282,6 +283,12 @@ test("only the node that was asked can answer; what is wrong counts as no answer
 	assert.equal(await ask((p) => send(w.socket, answer(p, 6))), "dht-answer", "signed by another peer");
 	assert.equal(await ask((p) => send(w.socket, { ...answer(p, 6), peerId: idOf(5).peerId })), "dht-answer", "wrong signature");
 	assert.equal(await ask((p) => send(w.socket, answer(p, 5, "store"))), "dht-answer", "answer to another question");
+	const elsewhere = (p: Uint8Array) => {
+		const m = decodeDhtMessage(openDhtPacket(k, p));
+		assert.ok("request" in m);
+		return encodeDhtRequest({ ...m.request, query: { kind: "find_node", target: random(32) } });
+	};
+	assert.equal(await ask((p) => send(w.socket, answer(p, 5, "ping", elsewhere(p)))), "dht-answer", "signed for another request with the same txid");
 	assert.equal(await ask((p) => send(other.socket, answer(p, 5))), "dht-timeout", "from another address");
 	assert.equal(dhtStatus(s).contacts, 0);
 	assert.equal(await ask((p) => send(w.socket, answer(p, 5))), toHex(idOf(5).peerId));

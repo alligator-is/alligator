@@ -8061,3 +8061,41 @@ Antwort träfe dann den nächsten Aufruf mit derselben ID.
 
 **Alte und neue Knoten verstehen sich.** Wer hinter einem Proxy beide Köpfe mit verschiedenen Adressen bekommt, sieht jetzt die Adresse des
 Proxys, und alle Clients dahinter teilen sich die Grenzen pro IP, bis der Proxy den zweiten Kopf löscht.
+
+### DS Knoten finden: Durchsicht vor der nächsten Alpha (umgesetzt 2026-12-26, SPEC 0.172)
+
+Durchgesehen wurde, wie Knoten einander finden: mDNS, pkarr, `$lookup`, die eigene DHT, Mainline und die Prüfung der Erreichbarkeit.
+Keine der Stellen ließ jemanden mitlesen oder sich als anderer Knoten ausgeben, denn jede Adresse zählt erst nach dem Handshake. Es
+ging darum, dass ein Knoten nicht gefunden wird, dass ein Server voll läuft oder dass jemand mehr sieht, als er soll.
+
+| Nr. | Befund | Lösung |
+|---|---|---|
+| DS1 | **Bei mDNS gewann die erste Antwort.** Die Frage sieht jeder im LAN, also konnte auch jeder antworten, ohne Schlüssel, und Adressen irgendwo im Internet nennen. | Der Sucher nimmt bis zum Ende der Frist je eine Antwort von den ersten 4 Absendern, wählt sofort und nur Adressen aus dem LAN (2). |
+| DS2 | Eine Frage nannte die Namen von drei Tagen. Wer mithörte, konnte die Suche nach demselben Peer von Tag zu Tag verfolgen. | Nur der Name von heute, um Mitternacht auch der des Nachbartags. |
+| DS3 | Wer dieselbe Frage oft wiederholte, verbrauchte allein die 20 Antworten pro Sekunde, auch von außerhalb des LAN. | Höchstens 5 pro IP, und nur an Absender im LAN. |
+| DS4 | **Zwei Server mit erfundenen Nachbarn hielten eine Suche an**: 16 Adressen nahe am Ziel, die nie antworten, kosteten die ganzen 10 s. | Wer 500 ms nicht antwortet, gibt seinen Platz frei; seine Antwort zählt weiter (2.4). Dasselbe bei Mainline. |
+| DS5 | **Der Speicher eines Servers ließ sich füllen**, mit 40 Adressen in 9 Minuten; danach nahm er von niemandem mehr etwas an. | Das Netz mit den meisten Einträgen macht Platz (2.2). |
+| DS6 | **Mit 17 Adressen schwieg ein Server für alle**: Sein Gedächtnis für Nonces war voll. | Ab der Hälfte hat jedes Netz höchstens 100 (2.3). |
+| DS7 | **Eine signierte Antwort galt auch für eine andere Frage.** Wer dazwischen saß, konnte einem Knoten die ehrliche Antwort auf eine fremde Frage geben, auch mit `verify`. | Die Signatur schließt die ganze Anfrage ein (2.1). |
+| DS8 | Ein Eintrag, den niemand öffnen kann, zählte als Fehlversuch des Servers. Wer Peer-ID und `appKey` eines anderen kannte, warf so ehrliche Server aus den Tabellen. | Ein Server, der gültig antwortet, hat geantwortet. |
+| DS9 | Eine Antwort auf `$lookup` konnte das Adressbuch mit Records erfundener Peers füllen. | Nur der Record des gefragten Peers kommt hinein. |
+| DS10 | TypeScript und Go lasen von einem pkarr-Relay beliebig viel und folgten Weiterleitungen; TypeScript hatte beim Senden keine Frist. | Feste Grenze, keine Weiterleitung, 10 s. |
+| DS11 | **Zwei Helfer, die lügen, konnten einem Knoten hinter NAT sagen, er sei öffentlich.** Er gab dann sein Relay auf und war nicht mehr erreichbar. | Ein `true` zählt nur, wenn der Handshake des Helfers hier angekommen ist (12.2). |
+| DS12 | Mit dem `ping` an einen neuen Kandidaten geht bis zum 3,6fachen der Anfrage zurück; hier stand das 3fache. | Der Text sagt es jetzt (2.3). Der `ping` bleibt, denn ohne ihn lernt niemand neue Server kennen. |
+| DS13 | Antwortete lange niemand, warf ein Knoten auch Kontakte weg, die er gar nicht gefragt hatte. Der `::ffff:`-Fall fehlte in TypeScript bei den Kandidaten, und Go und Rust hielten eine unlesbare Adresse für öffentlich. | Berichtigt, in allen drei Sprachen gleich. |
+| DS14 | In Go und Rust bekam kein weiteres pkarr-Relay den Eintrag, wenn eines davor nicht antwortete; beim Start hieß das: kein Knoten. | Alle zugleich. Ein Knoten startet auch ohne sein Relay, meldet es und versucht es weiter (2). |
+| DS15 | In TypeScript fragte eine beendete Suche weiter, wenn noch eine Antwort kam. | Nach dem Ende fragt sie niemanden mehr. |
+
+Bewusst offen:
+
+- **DS5**: Ein Nachweis, dass der Absender eines `store` wirklich an seiner Adresse sitzt, wäre stärker als das Verdrängen, kostet aber einen
+  Schritt mehr bei jedem Veröffentlichen. Wer Absender fälschen kann, braucht dafür auch den `appKey`.
+- **DS11**: Zwei Helfer, die zusammen lügen, können weiterhin eine erreichbare Adresse „nicht erreichbar“ nennen, und bei einem Knoten, der
+  schon öffentlich ist, eine zweite dazu erfinden. Beides kostet Verbindungen, aber keine Vertraulichkeit.
+- **DS13**, kleinere Beobachtungen: Ein alter Eintrag bei pkarr oder Mainline hat kein Höchstalter (er kostet einen Versuch). Eine Anfrage an
+  die DHT nennt ihren Empfänger nicht; das zu ändern bräche die Verständigung noch einmal. Ein Startkontakt mit DNS-Namen und ohne
+  Peer-ID gilt, wer immer dort antwortet. Wer den `appKey` hat und viele Server betreibt, sieht, wer wann nach welchem Ziel fragt.
+  Rust spricht mit pkarr-Relays nur `http://`, bis es TLS gibt (A.3).
+
+**Alte und neue Knoten verstehen sich in der eigenen DHT nicht mehr** (DS7): Jeder hält die Signatur des anderen für falsch. Alles andere
+geht weiter: Verbindungen, Aufrufe, mDNS, pkarr, `$lookup` und Mainline. Die eigene DHT ist standardmäßig aus.

@@ -1,12 +1,17 @@
-import { test } from "node:test";
+import { test, type TestContext } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
+import type { AddressInfo } from "node:net";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { fromHex, toHex } from "./bytes.ts";
 import { createIdentity, type Profile } from "./identity.ts";
 import { netKey } from "./mdns.ts";
 import { multiaddrText, parseMultiaddr } from "./multiaddr.ts";
 import { pkarrKey, pkarrSignable, z32Decode, z32Encode } from "./pkarr.ts";
-import { createPkarr, fetchPkarr, findPkarr, openPkarr, pkarrDays, pkarrName, publishPkarr, servePkarrRelay } from "./pkarr-relay.ts";
+import { createPkarr, fetchPkarr, findPkarr, handToRelays, openPkarr, pkarrDays, pkarrName, publishPkarr, servePkarrRelay, startPkarrLoop } from "./pkarr-relay.ts";
+import { runNode } from "./run.ts";
 
 const v = JSON.parse(readFileSync(new URL("../../spec/vectors/pkarr.json", import.meta.url), "utf8"));
 const idOf = (seed: string, profile: Profile) => createIdentity(fromHex(seed), profile);
@@ -70,4 +75,62 @@ test("relay on loopback: publish, find under today and yesterday, reject older",
 	} finally {
 		await relay.close();
 	}
+});
+
+/** An HTTP server that answers as the test wants. */
+async function http(t: TestContext, on: (q: IncomingMessage, r: ServerResponse) => void): Promise<string> {
+	const s = createServer(on);
+	await new Promise<void>((r) => s.listen(0, "127.0.0.1", r));
+	t.after(() => (s.closeAllConnections(), s.close()));
+	return `http://127.0.0.1:${(s.address() as AddressInfo).port}`;
+}
+
+test("a relay gets no more memory than an entry needs, and sends nobody elsewhere", async (t) => {
+	let sent = 0;
+	let elsewhere = 0;
+	const endless = await http(t, (_q, r) => {
+		const more = () => {
+			if (r.destroyed || sent > 50_000_000) return;
+			sent += 65_536;
+			r.write(Buffer.alloc(65_536), more);
+		};
+		more();
+	});
+	await assert.rejects(fetchPkarr(endless, "x"), /too long/);
+	assert.ok(sent < 10_000_000, `${sent} bytes`);
+	const other = await http(t, (_q, r) => (elsewhere++, r.end("x")));
+	const redirect = await http(t, (_q, r) => r.writeHead(302, { location: other }).end());
+	await assert.rejects(fetchPkarr(redirect, "x"));
+	await assert.rejects(publishPkarr(redirect, "x", new Uint8Array(100)));
+	assert.equal(elsewhere, 0);
+});
+
+test("one relay that fails keeps the entry from no other, and the node tries again soon", async (t) => {
+	let up = false;
+	const got: string[] = [];
+	const good = await http(t, (q, r) => (got.push(q.url!), r.writeHead(204).end()));
+	const bad = await http(t, (_q, r) => r.writeHead(up ? 204 : 500).end());
+	const entries = [{ name: "a", payload: new Uint8Array(100) }, { name: "b", payload: new Uint8Array(100) }];
+	await assert.rejects(handToRelays([bad, "http://127.0.0.1:1", good], entries), (e: Error) => e.message.includes(`pkarr relay ${bad}: 500`) && e.message.includes("pkarr relay http://127.0.0.1:1: "));
+	assert.deepEqual(got, ["/a", "/b"]);
+	const loop = startPkarrLoop(() => handToRelays([bad, good], entries), 20);
+	t.after(loop.stop);
+	assert.match((await loop.first)!, /500/);
+	up = true;
+	const n = got.length;
+	await new Promise((r) => setTimeout(r, 300));
+	assert.equal(got.length, n + 2, "once more, then after the usual time");
+	loop.stop();
+	assert.equal(await startPkarrLoop(async () => {}).first, undefined);
+});
+
+test("a node starts also if a pkarr relay does not answer", async (t) => {
+	const dir = mkdtempSync(join(tmpdir(), "alg-pkarr-"));
+	t.after(() => rmSync(dir, { recursive: true, force: true }));
+	writeFileSync(join(dir, "node.seed"), "01".repeat(32));
+	writeFileSync(join(dir, "node.json"), JSON.stringify({ v: 1, seed: "node.seed", appKey: "test", profile: "classic", mode: "open", mdns: false, local: false, listen: ["/ip4/127.0.0.1/tcp/0"], pkarr: ["http://127.0.0.1:1"] }));
+	const n = await runNode(join(dir, "node.json"));
+	t.after(() => n.close());
+	assert.ok(n.addresses.length === 1 && n.discovery.includes("pkarr"));
+	assert.match(n.pkarrError!, /^pkarr relay http:\/\/127\.0\.0\.1:1: /);
 });

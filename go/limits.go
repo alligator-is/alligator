@@ -352,6 +352,9 @@ type NodeConfig struct {
 	Limits   Limits // empty = DefaultLimits()
 	// OnConn is called for every finished connection (optional).
 	OnConn func(*RPCConn)
+	// Heard, if set, hears of each peer whose handshake arrives at a listener, before it counts as a
+	// connection (12.2: a helper that dials back).
+	Heard func(PeerID)
 	// RPCFunc, if set, returns the settings of every new connection instead of RPC
 	// (e.g. NodeRPC: own tokens that change at runtime).
 	RPCFunc func() RPCConfig
@@ -480,6 +483,9 @@ func (s *tcpServer) serveAdmitted(conn net.Conn, a *Admission, accept AcceptConf
 		local.TokenRefs = TokenRefsOf(rpc.Tokens)
 	}
 	sc, err := AcceptHelloFor(conn, accept, local, func(h Hello) error {
+		if s.cfg.Heard != nil {
+			s.cfg.Heard(h.PeerID)
+		}
 		if h.KEM != nil && h.KEMStatic == nil && !AdmitKeyFetch(g, a) {
 			if log != nil {
 				Audit(log, "rejected", []byte(h.PeerID), hostOf(conn.RemoteAddr()), "keyFetch", time.Now())

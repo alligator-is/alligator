@@ -7,7 +7,7 @@
 // on stdout is JSON for the caller: {"peer", "addresses", "webSockets", "local", "discovery", "methods"},
 // with "newKey": true if the seed file was missing and has just been created, and with the own
 // DHT (SPEC 2.3) "dhtPort", its UDP port, and "dhtPortTaken", the one it should have had, if that
-// was not available. SIGINT/SIGTERM close connections and listeners and exit with 0; start
+// was not available; "pkarrError" if a pkarr relay did not take its entry. SIGINT/SIGTERM close connections and listeners and exit with 0; start
 // errors exit with 2.
 //
 // It has no own methods: those need an own program that calls alligator.RunNode.
@@ -50,6 +50,10 @@ func main() {
 	if n.Local != "" {
 		local = n.Local
 	}
+	pkarr := ""
+	if n.PkarrError != nil {
+		pkarr = n.PkarrError.Error()
+	}
 	var line bytes.Buffer
 	enc := json.NewEncoder(&line) // one line with "\n", without HTML escaping (as JSON.stringify)
 	enc.SetEscapeHTML(false)
@@ -63,7 +67,8 @@ func main() {
 		NewKey     bool     `json:"newKey,omitempty"`
 		DHTPort    int      `json:"dhtPort,omitempty"`
 		DHTTaken   int      `json:"dhtPortTaken,omitempty"`
-	}{n.Peer, n.Addresses, n.WebSockets, local, n.Discovery, 0, n.NewKey, n.DHTPort, n.DHTPortTaken})
+		PkarrError string   `json:"pkarrError,omitempty"`
+	}{n.Peer, n.Addresses, n.WebSockets, local, n.Discovery, 0, n.NewKey, n.DHTPort, n.DHTPortTaken, pkarr})
 	if err != nil {
 		fail(err.Error())
 	}

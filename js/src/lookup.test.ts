@@ -4,7 +4,7 @@ import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { createAddressBook, getAddressRecord, parseAddressRecord } from "./addrrecord.ts";
+import { createAddressBook, createAddressRecord, getAddressRecord, parseAddressRecord } from "./addrrecord.ts";
 import { toHex } from "./bytes.ts";
 import { loadNodeConfig } from "./config.ts";
 import { createIdentity, type PeerId } from "./identity.ts";
@@ -88,6 +88,12 @@ test("$lookup: A finds C via B (one hop), addresses filtered", async (t) => {
 	assert.ok(getAddressRecord(b.cfg.lookup!.book, c.id, Date.now()));
 	const book = createAddressBook();
 	assert.ok(takeLookupResult(book, c.id, recs, Date.now()));
+	// records nobody asked for do not get in, however many there are
+	const full = createAddressBook(3);
+	const invented = Array.from({ length: 5 }, (_, i) => createAddressRecord(createIdentity(seed(100 + i), "classic"), [parseMultiaddr("/ip4/203.0.113.66/tcp/1")], 86_400, Date.now()));
+	assert.ok(takeLookupResult(full, c.id, [...invented, recs[0]!, ...invented], Date.now()));
+	assert.deepEqual([...full.entries.keys()], [toHex(c.id)]);
+	assert.equal(takeLookupResult(full, b.id, invented, Date.now()), undefined);
 	// B itself; unknown peer: empty; wrong arguments: 400
 	assert.deepEqual(parseAddressRecord((await lookupPeer(a, b.id))[0]!).peerId, b.id);
 	assert.deepEqual(await lookupPeer(a, createIdentity(seed(9), "classic").peerId), []);

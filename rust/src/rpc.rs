@@ -78,6 +78,9 @@ pub const DEFAULT_IDLE_TIMEOUT: Duration = Duration::from_secs(300);
 /// Byte budget per connection for ITEMs not yet picked up (SPEC 6.5, 9.2).
 pub const DEFAULT_MAX_BUFFERED: usize = 8 << 20;
 
+/// Hears of each peer whose handshake arrives at a listener.
+pub type HeardFn = Arc<dyn Fn(&PeerId) + Send + Sync>;
+
 /// Settings of the call layer for one connection; [`Default`] gives the recommendations.
 pub struct RpcConfig {
     /// Open incoming calls (SPEC 6.5).
@@ -139,6 +142,9 @@ pub struct RpcConfig {
     /// set up through a relay, from that relay (PLANUNG IW10); the local transport has neither, so
     /// no `$invite` there.
     pub invite_from: Option<String>,
+    /// Hears of each peer whose handshake arrives at a listener, before it counts as a connection
+    /// (12.2: a helper that dials back).
+    pub heard: Option<HeardFn>,
 }
 
 /// One `$invite` (PLANUNG EL9): the caller, the key of the brake (EL11) and the arguments.
@@ -183,6 +189,7 @@ impl Default for RpcConfig {
             handler_timeout: Some(DEFAULT_HANDLER_TIMEOUT),
             invite: None,
             invite_from: None,
+            heard: None,
         }
     }
 }

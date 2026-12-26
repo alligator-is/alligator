@@ -40,7 +40,7 @@ use crate::dht_message::{
 };
 use crate::dht_store::{
     DHT_MAX_STORED, DHT_MAX_STORED_PER_IP, DhtPut, DhtStore, DhtStoreResult, create_dht_store,
-    dht_store_get, dht_store_put, dht_store_sweep,
+    dht_net_of, dht_store_get, dht_store_put, dht_store_sweep,
 };
 use crate::dht_table::{
     DhtNode, DhtTable, DhtTableOptions, create_dht_table, dht_answered, dht_candidate,
@@ -174,6 +174,8 @@ type Outcome = Result<DhtAnswer, DhtAskError>;
 struct Open {
     addr: SocketAddr,
     kind: &'static str,
+    /// The message as sent: the signature of the answer covers it.
+    request: Vec<u8>,
     peer_id: Option<PeerId>,
     done: oneshot::Sender<Outcome>,
 }
@@ -581,8 +583,8 @@ async fn send(s: &DhtService, to: &DhtAddress, query: DhtQuery) -> Outcome {
         query,
         sender,
     };
-    let packet = encode_dht_request(&request)
-        .and_then(|m| seal_dht_packet(&s.k_dht, &m, &dht_packet_nonce(random())))
+    let request = encode_dht_request(&request).map_err(DhtAskError::Request)?;
+    let packet = seal_dht_packet(&s.k_dht, &request, &dht_packet_nonce(random()))
         .map_err(DhtAskError::Request)?;
     let (done, answer) = oneshot::channel();
     let at = clock(s);
@@ -596,6 +598,7 @@ async fn send(s: &DhtService, to: &DhtAddress, query: DhtQuery) -> Outcome {
         let open = Open {
             addr,
             kind,
+            request,
             peer_id: to.peer_id.clone(),
             done,
         };
@@ -832,9 +835,9 @@ async fn read_loop(sharing: Arc<Mutex<Sharing>>, socket: Arc<UdpSocket>) {
     }
 }
 
-/// The message in a packet; `None` if it is not for this service, so that another one on the socket
+/// The message in a packet, as bytes and read; `None` if it is not for this service, so that another one on the socket
 /// may look at it.
-fn open_message(s: &DhtService, packet: &[u8], from: SocketAddr) -> Option<DhtMessage> {
+fn open_message(s: &DhtService, packet: &[u8], from: SocketAddr) -> Option<(Vec<u8>, DhtMessage)> {
     let server = is_server(s);
     let reads = {
         let st = lock(s);
@@ -843,14 +846,16 @@ fn open_message(s: &DhtService, packet: &[u8], from: SocketAddr) -> Option<DhtMe
     if !reads || from.port() == 0 {
         return None; // a client without a question: nothing to read
     }
-    decode_dht_message(&open_dht_packet(&s.k_dht, packet).ok()?).ok()
+    let raw = open_dht_packet(&s.k_dht, packet).ok()?;
+    let message = decode_dht_message(&raw).ok()?;
+    Some((raw, message))
 }
 
 /// Handles one message; the packet to send back and the server that has named itself, if any.
 fn receive(
     s: &Arc<DhtService>,
     packet: &[u8],
-    message: DhtMessage,
+    (raw, message): (Vec<u8>, DhtMessage),
     from: SocketAddr,
 ) -> Option<(Vec<u8>, Option<DhtNode>)> {
     let addr = SocketAddr::new(from.ip().to_canonical(), from.port());
@@ -865,20 +870,24 @@ fn receive(
     let source = ip_key(addr.ip());
     let nonce = packet.first_chunk::<12>()?;
     let (now_ms, clock_ms) = (now(s), clock(s));
+    let verdict = {
+        let net = dht_net_of(&source);
+        let guard = &mut lock(s).guard;
+        dht_admit(guard, &source, net, nonce, r.t, now_ms / 1000, clock_ms)
+    };
+    if verdict != DhtVerdict::Ok {
+        return None;
+    }
     dht_prune(s);
     let reply = {
         let mut st = lock(s);
-        let verdict = dht_admit(&mut st.guard, &source, nonce, r.t, now_ms / 1000, clock_ms);
-        if verdict != DhtVerdict::Ok {
-            return None;
-        }
         let asked = st.asked.get(&addr);
         if asked.is_none_or(|t| clock_ms.saturating_sub(*t) >= DHT_SOLICITED_MS) {
             *st.inbound.entry(clock_ms / 60_000).or_default() += 1;
         }
         reply_to(s, &mut st, &r.query, addr, &source, now_ms, clock_ms)?
     };
-    let answer = create_dht_answer(&s.options.identity, r.txid, reply)
+    let answer = create_dht_answer(&s.options.identity, &raw, r.txid, reply)
         .and_then(|a| encode_dht_answer(&a))
         .and_then(|m| seal_dht_packet(&s.k_dht, &m, &dht_packet_nonce(random())))
         .ok()?;
@@ -899,7 +908,7 @@ fn receive_answer(s: &DhtService, a: DhtAnswer, from: SocketAddr) {
     let Some(o) = open else { return };
     let valid = reply_kind(&a.reply) == o.kind
         && o.peer_id.is_none_or(|p| p == a.peer_id)
-        && verify_dht_answer(&a);
+        && verify_dht_answer(&o.request, &a);
     let _ = o.done.send(if valid {
         Ok(a)
     } else {

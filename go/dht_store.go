@@ -92,9 +92,41 @@ func dhtLookUp(s *DHTStore, key string, nowMs uint64) (DHTStored, bool) {
 	return e, ok
 }
 
+// dhtNetOf returns the network of a source key (raw bytes), for limits that a whole IPv6 prefix
+// shares: the IPv4 address or the /48.
+func dhtNetOf(source string) string { return source[:min(len(source), 6)] }
+
+// dhtGivesWay returns whose entry gives way to a new one from source when the store is full: the
+// network with the most entries, if it has at least two more than that of source, and of these the
+// one that ends first. So nobody can keep the others out by filling the store. With equal numbers
+// the smaller key counts.
+func dhtGivesWay(s *DHTStore, source string) (string, bool) {
+	nets := map[string]int{}
+	for k, n := range s.Sources {
+		nets[dhtNetOf(k)] += n
+	}
+	most, count := "", nets[dhtNetOf(source)]+1
+	for k, n := range nets {
+		if n > count || n == count && most != "" && k < most {
+			most, count = k, n
+		}
+	}
+	if most == "" {
+		return "", false
+	}
+	first, exp := "", uint64(0)
+	for k, e := range s.Entries {
+		if dhtNetOf(e.Source) == most && (first == "" || e.Exp < exp || e.Exp == exp && k < first) {
+			first, exp = k, e.Exp
+		}
+	}
+	return first, true
+}
+
 // DHTStorePut stores an entry if every rule allows it. valid checks signature and form; it
 // is called last and at most once, so that everything cheap is refused before. A higher seq
-// replaces the entry also when the store is full; it still counts for its first source.
+// replaces the entry also when the store is full; it still counts for its first source. A new one
+// takes the place of another when the store is full (dhtGivesWay).
 func DHTStorePut(s *DHTStore, p DHTPut, valid func() bool, nowMs uint64) string {
 	switch {
 	case nowMs > p.Exp:
@@ -115,10 +147,21 @@ func DHTStorePut(s *DHTStore, p DHTPut, valid func() bool, nowMs uint64) string 
 		return DHTStoreKnown
 	case have && p.Seq <= old.Seq:
 		return DHTStoreOld
-	case !have && (len(s.Entries) >= s.Max || s.Sources[source] >= s.PerIP):
+	case !have && s.Sources[source] >= s.PerIP:
 		return DHTStoreFull
-	case !valid():
+	}
+	loser, full := "", !have && len(s.Entries) >= s.Max
+	if full {
+		var ok bool
+		if loser, ok = dhtGivesWay(s, source); !ok {
+			return DHTStoreFull
+		}
+	}
+	if !valid() {
 		return DHTStoreInvalid
+	}
+	if full {
+		dhtDrop(s, loser, s.Entries[loser])
 	}
 	if !have {
 		s.Sources[source]++

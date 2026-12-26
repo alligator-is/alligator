@@ -147,6 +147,7 @@ fn info(id: u32, n: &NodeRun) -> J {
         "methods": s.methods,
         "dhtPort": s.dht_port,
         "dhtPortTaken": s.dht_port_taken,
+        "pkarrError": s.pkarr_error,
         "appKeyName": n.key_name,
         "exit": n.exit,
         "error": n.error.as_ref().map(|e| json!({"code": e.code, "params": e.params})),
@@ -339,6 +340,7 @@ async fn start_rust(r: &Runner, id: u32, path: &Path) -> Result<(), AppError> {
         new_key: n.new_key,
         dht_port: n.dht_port,
         dht_port_taken: n.dht_port_taken,
+        pkarr_error: n.pkarr_error.clone(),
     };
     set_state(r, id, |x| {
         x.state = "running";

@@ -426,6 +426,8 @@ export type RunNode = {
 	exit: number | null, error: AppError | null, sinceMs: number,
 	/** UDP port of the DHT, if it is on; the wanted one when it was not to be had (SPEC 2.3). */
 	dhtPort: number | null, dhtPortTaken: number | null,
+	/** What went wrong when the node handed its entry to the pkarr relays at the start; it tries again. */
+	pkarrError: string | null,
 	/** With a DHT on: a name in the app key by which it can be guessed, that of the project, the network or the service (PLANUNG AK8). */
 	appKeyName: string | null,
 	/** Number of output lines so far (numbered from 0). */

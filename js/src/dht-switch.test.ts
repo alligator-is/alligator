@@ -173,7 +173,7 @@ test("running nodes find each other before, at and after the switch; who missed 
 	others = ahead;
 	await until("the others under the new key", async () => (await dhtLookup(fresh, idOf(2).peerId)) !== null && (await dhtLookup(fresh, idOf(3).peerId)) !== null);
 	assert.equal(await dhtLookup(fresh, idOf(4).peerId), null);
-	assert.ok((await finds(missed, 2)) && (await finds(c, 4)), "still everyone under the old key");
+	await until("still everyone under the old key", async () => (await finds(missed, 2)) && (await finds(c, 4)));
 	ahead = others = 91 * 60_000;
 	await until("right after the switch", async () => !(await finds(c, 4)));
 	assert.ok((await finds(c, 2)) && (await finds(b, 3)));

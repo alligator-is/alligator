@@ -128,7 +128,7 @@ test("attempts of guests at a relay", () => {
 
 test("requests to the DHT and its store", () => {
 	const g = createDhtGuard({ requestsPerIp: 1, storesPerIp: 1 });
-	const ask = (ip: string, clockMs: number) => dhtAdmit(g, ip, `${ip} ${clockMs}`, 1000, 1000, clockMs);
+	const ask = (ip: string, clockMs: number) => dhtAdmit(g, ip, ip, `${ip} ${clockMs}`, 1000, 1000, clockMs);
 	assert.equal(ask(OLD, 100_000), "ok");
 	assert.ok(dhtAdmitStore(g, OLD, 100_000));
 	dhtGuardSweep(g, 100_999);

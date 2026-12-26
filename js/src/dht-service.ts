@@ -21,7 +21,7 @@ import { monotonicNow } from "./clock.ts";
 import { createDhtGuard, dhtAdmit, dhtAdmitPing, dhtAdmitStore, type DhtGuard, dhtGuardSweep } from "./dht-guard.ts";
 import { decodeDhtEntry, dhtNodeId, dhtPacketKey, dhtTarget, encodeDhtEntry, verifyDhtEntry, type DhtEntry } from "./dht-entry.ts";
 import { createDhtAnswer, decodeDhtMessage, DHT_MAX_CONTACTS, dhtPacketNonce, encodeDhtAnswer, encodeDhtRequest, openDhtPacket, sealDhtPacket, verifyDhtAnswer, type DhtAnswer, type DhtContact, type DhtMessage, type DhtQuery, type DhtReply, type DhtRequest } from "./dht-message.ts";
-import { createDhtStore, DHT_MAX_STORED, DHT_MAX_STORED_PER_IP, dhtStoreGet, dhtStorePut, dhtStoreSweep, type DhtStore, type DhtStoreResult } from "./dht-store.ts";
+import { createDhtStore, DHT_MAX_STORED, DHT_MAX_STORED_PER_IP, dhtNet, dhtStoreGet, dhtStorePut, dhtStoreSweep, type DhtStore, type DhtStoreResult } from "./dht-store.ts";
 import { createDhtTable, dhtAnswered, dhtCandidate, dhtCanonicalIp, dhtCloserCount, dhtFailed, dhtIsContact, dhtNearest, dhtRemove, type DhtNode, type DhtTable } from "./dht-table.ts";
 import { closeDhtVerify, createDhtVerify, dhtCheck, dhtPaused, dhtPrune, dhtVerified, dhtVerifiedCount, type DhtVerify, dhtVerifyForget, type DhtVerifyOptions } from "./dht-verify.ts";
 import { alligatorError, type AlligatorError } from "./errors.ts";
@@ -81,7 +81,7 @@ export type DhtServiceOptions = {
 };
 
 /** An open request: where it went and what must come back. */
-type Open = { ip: Uint8Array; port: number; kind: DhtQuery["kind"]; peerId?: PeerId; done: (r: Outcome) => void };
+type Open = { ip: Uint8Array; port: number; kind: DhtQuery["kind"]; request: Uint8Array; peerId?: PeerId; done: (r: Outcome) => void };
 /** A socket on one address. */
 type Bound = { socket: Socket; ip: Uint8Array };
 
@@ -334,7 +334,8 @@ function send(s: DhtService, to: DhtAddress, query: DhtQuery, valid?: (r: DhtRep
 	const txid = random(8);
 	const o = s.options;
 	const sender = dhtIsServer(s) ? { peerId: o.identity.peerId, tcpPort: o.tcpPort } : null;
-	const packet = sealDhtPacket(s.kDht, encodeDhtRequest({ txid, t: Math.floor(s.now() / 1000), query, sender }), dhtPacketNonce(random(12)));
+	const request = encodeDhtRequest({ txid, t: Math.floor(s.now() / 1000), query, sender });
+	const packet = sealDhtPacket(s.kDht, request, dhtPacketNonce(random(12)));
 	return new Promise((resolve) => {
 		const key = toHex(txid);
 		const done = (r: Outcome) => {
@@ -343,7 +344,7 @@ function send(s: DhtService, to: DhtAddress, query: DhtQuery, valid?: (r: DhtRep
 			resolve(typeof r === "string" || !valid || valid(r.reply) ? r : "dht-answer");
 		};
 		const timer = setTimeout(() => done("dht-timeout"), o.timeoutMs ?? DHT_TIMEOUT_MS);
-		s.open.set(key, { ip, port: to.port, kind: query.kind, ...(to.peerId ? { peerId: to.peerId } : {}), done });
+		s.open.set(key, { ip, port: to.port, kind: query.kind, request, ...(to.peerId ? { peerId: to.peerId } : {}), done });
 		s.asked.set(addressKey(ip, to.port), s.clock());
 		socket.send(packet, to.port, ipText(ip), () => {}); // not sent counts like no answer
 	});
@@ -453,25 +454,26 @@ function askError(code: DhtAskError): AlligatorError {
 function receive(s: DhtService, at: Bound, packet: Uint8Array, from: RemoteInfo): boolean {
 	const server = dhtIsServer(s);
 	if (s.closed || (!server && s.open.size === 0)) return false; // a client without a question: nothing to read
-	const raw = ipBytes(from.address.replace(/%.*$/, ""));
-	if (!raw || from.port === 0) return false;
+	const ip = ipBytes(from.address.replace(/%.*$/, ""));
+	if (!ip || from.port === 0) return false;
 	let m: DhtMessage;
+	let raw: Uint8Array;
 	try {
-		m = decodeDhtMessage(openDhtPacket(s.kDht, packet));
+		m = decodeDhtMessage((raw = openDhtPacket(s.kDht, packet)));
 	} catch {
 		return false;
 	}
-	receiveMessage(s, at, packet, m, dhtCanonicalIp(raw), from, server);
+	receiveMessage(s, at, packet, raw, m, dhtCanonicalIp(ip), from, server);
 	return true;
 }
 
-function receiveMessage(s: DhtService, at: Bound, packet: Uint8Array, m: DhtMessage, ip: Uint8Array, from: RemoteInfo, server: boolean): void {
+function receiveMessage(s: DhtService, at: Bound, packet: Uint8Array, raw: Uint8Array, m: DhtMessage, ip: Uint8Array, from: RemoteInfo, server: boolean): void {
 	if ("answer" in m) return receiveAnswer(s, m.answer, ip, from.port);
 	const r = m.request;
 	const source = ipKey(ipText(ip));
-	if (!server || dhtAdmit(s.guard, source, toHex(packet.subarray(0, 12)), r.t, Math.floor(s.now() / 1000), s.clock()) !== "ok") return;
+	if (!server || dhtAdmit(s.guard, source, dhtNet(ip), toHex(packet.subarray(0, 12)), r.t, Math.floor(s.now() / 1000), s.clock()) !== "ok") return;
 	if (s.clock() - (s.asked.get(addressKey(ip, from.port)) ?? -Infinity) >= DHT_SOLICITED_MS) s.inbound.set(minuteOf(s), (s.inbound.get(minuteOf(s)) ?? 0) + 1);
-	const answer = encodeDhtAnswer(createDhtAnswer(s.options.identity, r.txid, replyTo(s, r, ip, from.port, source)));
+	const answer = encodeDhtAnswer(createDhtAnswer(s.options.identity, raw, r.txid, replyTo(s, r, ip, from.port, source)));
 	at.socket.send(sealDhtPacket(s.kDht, answer, dhtPacketNonce(random(12))), from.port, from.address, () => {});
 	if (r.sender) dhtPing(s, dhtCandidate(s.table, dhtNodeAt(s, r.sender.peerId, ip, from.port, r.sender.tcpPort)));
 }
@@ -483,7 +485,7 @@ function receiveMessage(s: DhtService, at: Bound, packet: Uint8Array, m: DhtMess
 function receiveAnswer(s: DhtService, a: DhtAnswer, ip: Uint8Array, port: number): void {
 	const o = s.open.get(toHex(a.txid));
 	if (!o || o.port !== port || !equalBytes(o.ip, ip)) return;
-	const valid = a.reply.kind === o.kind && (!o.peerId || equalBytes(o.peerId, a.peerId)) && verifyDhtAnswer(a);
+	const valid = a.reply.kind === o.kind && (!o.peerId || equalBytes(o.peerId, a.peerId)) && verifyDhtAnswer(o.request, a);
 	o.done(valid ? a : "dht-answer");
 }
 

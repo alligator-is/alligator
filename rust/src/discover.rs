@@ -444,7 +444,7 @@ pub fn addr_sources(d: SourceDeps) -> Vec<AddrSource> {
     }
     if let Some(m) = d.mdns {
         let (m, now) = (Arc::new(m), d.now.clone());
-        sources.push(Box::new(move |peer, _| {
+        sources.push(Box::new(move |peer, more| {
             let (m, now, peer) = (m.clone(), now.clone(), peer.clone());
             Box::pin(async move {
                 let t = now();
@@ -457,6 +457,7 @@ pub fn addr_sources(d: SourceDeps) -> Vec<AddrSource> {
                     to: m.to,
                     timeout: m.timeout.unwrap_or(MDNS_ASK_TIMEOUT),
                     now_ms: Some(t),
+                    found: Some(Arc::new(move |addrs: &[Vec<u8>]| more(addrs.to_vec()))),
                 };
                 let Ok(r) = find_mdns(o).await else {
                     return vec![];
@@ -467,7 +468,7 @@ pub fn addr_sources(d: SourceDeps) -> Vec<AddrSource> {
                 } else {
                     quiet.remove(&peer);
                 }
-                r
+                vec![] // `more` has them already
             })
         }));
     }

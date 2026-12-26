@@ -63,9 +63,16 @@ type dhtMessageVec struct {
 	Request map[string]any `json:"request,omitempty"`
 	Answer  map[string]any `json:"answer,omitempty"`
 	Seed    string         `json:"seed,omitempty"` // of the answering server
+	To      string         `json:"to,omitempty"`   // the request it answers
 	Hex     string         `json:"hex"`
 	Nonce   string         `json:"nonce"`
 	Packet  string         `json:"packet"`
+}
+
+type dhtBadSig struct {
+	Name string `json:"name"`
+	To   string `json:"to"`
+	Hex  string `json:"hex"`
 }
 
 type dhtFile struct {
@@ -77,7 +84,7 @@ type dhtFile struct {
 	AppKey        string          `json:"app_key"`
 	PacketKey     string          `json:"packet_key"`
 	Messages      []dhtMessageVec `json:"messages"`
-	BadSignatures []dhtBadVec     `json:"bad_signatures"`
+	BadSignatures []dhtBadSig     `json:"bad_signatures"`
 	BadMessages   []dhtBadVec     `json:"bad_messages"`
 	BadPackets    []dhtBadVec     `json:"bad_packets"`
 }

@@ -4,13 +4,15 @@
 //!
 //! Same in `js/src/dht-guard.ts` and `go/dht_guard.go`, checked with vectors/dht-guard.json.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::fmt;
 
 /// The time `t` of a request may differ from the own clock by this many seconds.
 pub const DHT_TIME_WINDOW_S: u64 = 60;
 /// At most this many nonces are remembered; beyond, new requests are dropped.
 pub const DHT_MAX_NONCES: usize = 100_000;
+/// Once half of the nonces are taken, a network (IPv4 address or IPv6 /48) keeps at most this many.
+pub const DHT_NONCES_PER_NET: usize = 100;
 /// Requests per IP (IPv6 /64) and second.
 pub const DHT_REQUESTS_PER_IP: usize = 50;
 /// `store` per IP (IPv6 /64) and minute.
@@ -24,6 +26,7 @@ pub struct DhtGuardLimits {
     pub requests_per_ip: usize,
     pub stores_per_ip: usize,
     pub nonces: usize,
+    pub nonces_per_net: usize,
     pub pings: usize,
 }
 
@@ -33,6 +36,7 @@ impl Default for DhtGuardLimits {
             requests_per_ip: DHT_REQUESTS_PER_IP,
             stores_per_ip: DHT_STORES_PER_IP,
             nonces: DHT_MAX_NONCES,
+            nonces_per_net: DHT_NONCES_PER_NET,
             pings: DHT_PINGS_PER_S,
         }
     }
@@ -51,8 +55,11 @@ pub struct DhtGuard {
     pub limits: DhtGuardLimits,
     /// Number of nonces in `seen`.
     pub remembered: usize,
-    /// Nonces by the time `t` of their request: a repeated packet has the same `t`.
-    seen: HashMap<u64, HashSet<[u8; 12]>>,
+    /// Nonces by the time `t` of their request, each with the network it came from: a repeated packet
+    /// has the same `t`.
+    seen: HashMap<u64, HashMap<[u8; 12], Vec<u8>>>,
+    /// The same per network of the source.
+    nets: HashMap<Vec<u8>, usize>,
     /// Second of the last cleaning of `seen`.
     cleaned: u64,
     requests: Window,
@@ -66,6 +73,7 @@ pub fn create_dht_guard(limits: DhtGuardLimits) -> DhtGuard {
         limits,
         remembered: 0,
         seen: HashMap::new(),
+        nets: HashMap::new(),
         cleaned: 0,
         requests: Window::default(),
         stores: Window::default(),
@@ -116,9 +124,20 @@ fn clean(g: &mut DhtGuard, now_s: u64) {
         return;
     }
     g.cleaned = now_s;
-    g.seen
-        .retain(|t, _| now_s.saturating_sub(*t) <= DHT_TIME_WINDOW_S);
-    g.remembered = g.seen.values().map(HashSet::len).sum();
+    let nets = &mut g.nets;
+    g.seen.retain(|t, nonces| {
+        let keep = now_s.saturating_sub(*t) <= DHT_TIME_WINDOW_S;
+        for net in nonces.values().filter(|_| !keep) {
+            if let Some(n) = nets.get_mut(net) {
+                *n -= 1;
+                if *n == 0 {
+                    nets.remove(net);
+                }
+            }
+        }
+        keep
+    });
+    g.remembered = g.seen.values().map(HashMap::len).sum();
 }
 
 /// Whether a request is answered (`Ok`) or why it is dropped.
@@ -148,12 +167,14 @@ impl fmt::Display for DhtVerdict {
 }
 
 /// Decides on a request that has been decrypted and read, before anything expensive. `ip`: key
-/// of the source (IPv4 address or IPv6 /64), `nonce`: that of its packet, `t`: its time.
-/// `now_s` is the Unix time, `clock_ms` a clock that is never set back. Only an accepted
-/// request takes room for its nonce, so one IP cannot fill the memory beyond its limit.
+/// of the source (IPv4 address or IPv6 /64), `net`: that of its network (`dht_net_of`), `nonce`:
+/// that of its packet, `t`: its time. `now_s` is the Unix time, `clock_ms` a clock that is never set
+/// back. Only an accepted request takes room for its nonce. The second half of the room is for
+/// networks that ask little: so a few that ask much do not silence the server for everybody.
 pub fn dht_admit(
     g: &mut DhtGuard,
     ip: &[u8],
+    net: &[u8],
     nonce: &[u8; 12],
     t: u64,
     now_s: u64,
@@ -163,7 +184,7 @@ pub fn dht_admit(
         return DhtVerdict::Time;
     }
     clean(g, now_s);
-    if g.seen.get(&t).is_some_and(|n| n.contains(nonce)) {
+    if g.seen.get(&t).is_some_and(|n| n.contains_key(nonce)) {
         return DhtVerdict::Replay;
     }
     if !take(
@@ -175,10 +196,13 @@ pub fn dht_admit(
     ) {
         return DhtVerdict::Rate;
     }
-    if g.remembered >= g.limits.nonces {
+    let mine = g.nets.get(net).copied().unwrap_or(0);
+    let half = g.remembered * 2 >= g.limits.nonces;
+    if g.remembered >= g.limits.nonces || (half && mine >= g.limits.nonces_per_net) {
         return DhtVerdict::Full;
     }
-    g.seen.entry(t).or_default().insert(*nonce);
+    g.seen.entry(t).or_default().insert(*nonce, net.to_vec());
+    g.nets.insert(net.to_vec(), mine + 1);
     g.remembered += 1;
     DhtVerdict::Ok
 }
@@ -212,7 +236,7 @@ mod tests {
             ..Default::default()
         });
         let ask = |g: &mut DhtGuard, nonce: u8, clock: u64| {
-            dht_admit(g, b"old", &[nonce; 12], 1000, 1000, clock)
+            dht_admit(g, b"old", b"old", &[nonce; 12], 1000, 1000, clock)
         };
         assert_eq!(ask(&mut g, 1, 100_000), DhtVerdict::Ok);
         assert!(dht_admit_store(&mut g, b"old", 100_000));

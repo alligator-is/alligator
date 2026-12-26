@@ -9,7 +9,7 @@ import type { IssuedEntry, NodeEntry, RootInfo, RunNode } from "../core/identiti
 const node = (id: number, peer: string, kind: "local" | "network", problem?: unknown): NodeEntry =>
 	({ id, peer, kind, to: "to" + id, status: {}, methods: [], problem })
 const run = (id: number, state: RunNode["state"], exit: number | null = null) =>
-	({ id, path: "n" + id, state, exit, dhtPort: null, dhtPortTaken: null } as unknown as RunNode)
+	({ id, path: "n" + id, state, exit, dhtPort: null, dhtPortTaken: null, pkarrError: null } as unknown as RunNode)
 const entry = (holder: string, expiresMs: number, revokedMs?: number): IssuedEntry =>
 	({ issuedMs: 0, expiresMs, rootId: "r", profile: "pq", holder, rights: [], prefixes: [], groups: [], out: null, revokedMs })
 
@@ -34,6 +34,12 @@ test("warning: the DHT runs on another port than wanted", () => {
 	const dht = (id: number, state: RunNode["state"], dhtPort: number, dhtPortTaken: number | null) => ({ ...run(id, state), dhtPort, dhtPortTaken })
 	const w = warnings({ nodes: [], run: [dht(1, "running", 4101, 4100), dht(2, "running", 4200, null), dht(3, "stopped", 4301, 4300)], roots: [], issued: [], now: 0 })
 	assert.deepEqual(w, [{ level: "warning", key: "overview.warn.dhtPort", params: { path: "n1", port: 4101, taken: 4100 }, about: { run: 1 } }])
+})
+
+test("warning: a pkarr relay did not take the entry", () => {
+	const at = (id: number, state: RunNode["state"], pkarrError: string | null) => ({ ...run(id, state), pkarrError })
+	const w = warnings({ nodes: [], run: [at(1, "running", "x: 500"), at(2, "running", null), at(3, "stopped", "x")], roots: [], issued: [], now: 0 })
+	assert.deepEqual(w, [{ level: "warning", key: "overview.warn.pkarr", params: { path: "n1", text: "x: 500" }, about: { run: 1 } }])
 })
 
 test("warnings: a DHT with an app key that can be guessed, by its length or by a name in it", () => {

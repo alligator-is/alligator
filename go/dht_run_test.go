@@ -377,31 +377,53 @@ func TestDHTAsksLostContactsHourly(t *testing.T) {
 	dhtUntil(t, "it knows the lost one again", func() bool { return contacts() == 9 })
 }
 
+// TestDHTForeignEntry: an entry that cannot be opened is no fault of the server that keeps it.
 func TestDHTForeignEntry(t *testing.T) {
-	// B is a client: A would ping a server, B might then ping A before the answer to store is in
-	// its table, and a late pong between two searches rightly sets the failed attempts to 0
-	a, b := dhtStart(t, 1, nil), dhtStart(t, 2, func(o *DHTServiceOptions) {
-		o.Timeout = 500 * time.Millisecond
-		dhtClient(o)
-	})
+	a, b := dhtStart(t, 1, nil), dhtStart(t, 2, dhtClient)
 	other, target := dhtTestEntry(t, 9)
 	dhtAskOK(t, b, dhtAt(a), DHTQuery{Kind: DHTStoreCall, Entry: other})
-	wantEqual(t, "contacts", DHTStatusOf(b).Contacts, 1)
-	for i := 1; i <= 3; i++ {
-		if got := DHTFind(context.Background(), b, target, func(DHTEntry) bool { return false }); len(got) != 0 {
-			t.Errorf("found %v", got)
+	for range 4 {
+		var got atomic.Int32
+		if found := DHTFind(context.Background(), b, target, func(DHTEntry) { got.Add(1) }); len(found) != 1 || got.Load() != 1 {
+			t.Fatalf("found %v, %d entries", found, got.Load())
 		}
-		b.mu.Lock()
-		fails := -1
-		for _, x := range b.table.Buckets {
-			for _, c := range x.Contacts {
-				fails = c.Fails
+		if r := DHTLookup(context.Background(), b, dhtTestID(t, 8).PeerID, nil); r != nil {
+			t.Fatal("found the record of another one")
+		}
+	}
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	for _, x := range b.table.Buckets {
+		for _, c := range x.Contacts {
+			if c.Fails != 0 {
+				t.Errorf("%d failed attempts", c.Fails)
 			}
 		}
-		b.mu.Unlock()
-		if want := map[int]int{1: 1, 2: 2, 3: -1}[i]; fails != want {
-			t.Errorf("attempt %d: %d failed attempts, want %d", i, fails, want)
-		}
+	}
+}
+
+// TestDHTSlowServers: servers that do not exist do not use up the time of a search.
+func TestDHTSlowServers(t *testing.T) {
+	s := dhtStart(t, 1, func(o *DHTServiceOptions) { o.Timeout = 2 * time.Second })
+	target := dhtRandom(32)
+	for i := range 6 {
+		dhtAskOK(t, s, dhtAt(dhtStart(t, byte(10+i), nil)), DHTQuery{Kind: DHTPing})
+	}
+	// 8 contacts that do not answer, nearer than all others
+	for i := range 8 {
+		silent := dhtStart(t, byte(30+i), dhtClient)
+		id := bytes.Clone(target)
+		id[31] ^= byte(i + 1)
+		s.mu.Lock()
+		DHTAnswered(s.table, DHTNode{ID: id, PeerID: silent.Options.Identity.PeerID, IP: dhtLoopback, Port: silent.Port}, uint64(time.Now().UnixMilli()))
+		s.mu.Unlock()
+	}
+	began := time.Now()
+	if found := DHTFind(context.Background(), s, target, nil); len(found) != 6 {
+		t.Errorf("%d servers, want all 6 that exist", len(found))
+	}
+	if d := time.Since(began); d > 3500*time.Millisecond {
+		t.Errorf("%v: before, each three of the eight took 2 s", d)
 	}
 }
 

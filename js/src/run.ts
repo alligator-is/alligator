@@ -33,8 +33,7 @@ import { firmIds, type KeyTrust, noteRole, ownRootOf } from "./key-trust.ts";
 import { keysChanged, type KeyWatch, startKeyWatch, stopKeyWatch } from "./key-watch.ts";
 import { isExcluded, RENEWALS_FILE } from "./renewals.ts";
 import { activeKey, announceKeys, searchKeys, SWITCH_AHEAD_MS, SWITCH_CLOCK_MS } from "./node-keys.ts";
-import { PKARR_REPUBLISH_MS } from "./pkarr.ts";
-import { createPkarr, publishPkarr } from "./pkarr-relay.ts";
+import { createPkarr, handToRelays, startPkarrLoop } from "./pkarr-relay.ts";
 import { createLoadMeter, loadMethods } from "./load.ts";
 import { parseMultiaddr, relayBase } from "./multiaddr.ts";
 import { connectAddrsWith, dialAttempt } from "./dial.ts";
@@ -61,7 +60,7 @@ import { closeMainlineRun } from "./mainline-run.ts";
 import { startPortMap } from "./portmap.ts";
 import { monotonicNow } from "./clock.ts";
 import { startNetWatch } from "./netchange.ts";
-import { reachRecord, startReach } from "./reach.ts";
+import { reachHeard, reachRecord, startReach, type Heard } from "./reach.ts";
 import { publishRecord, startRelays, type OwnRecord, type RelayLoops } from "./relayuse.ts";
 import { adminPrivacyMethods } from "./privacy.ts";
 import { acceptInviteWith, ADMIN_INVITE_IDS, adminInviteMethods, confirmInvite, heldFor, INVITE_RENEW_CHECK_MS, listenMultiaddrs, refreshKnownPeers, renewHeldInvites, sweepInviteBrake, syncInvites, type InviteAccepted, type InviteAcceptOptions, type InvitePending } from "./invites.ts";
@@ -143,6 +142,8 @@ export type RunningNode = {
 	mdnsPort?: number;
 	/** UDP port of the own DHT, if on (2.3). */
 	dhtPort?: number;
+	/** What went wrong when the node handed its entry to the pkarr relays at the start; it tries again. Worth a line in the log. */
+	pkarrError?: string;
 	/** The UDP port the DHT should have had, if it was not available; worth a line in the log. */
 	dhtPortTaken?: number;
 	/** Stops listening and discovery and closes all open connections. */
@@ -480,8 +481,10 @@ export async function runNode(path: string, opts: RunOptions = {}): Promise<Runn
 	const syncSoon = () => void syncInvites(setup, admin.conns.keys()).catch(() => {});
 	// direct connections for the network watch (VM14); set once it runs
 	let netConn = (_c: RpcConn): void => {};
+	const heard: Heard = {};
 	const nodeCfg = {
 		accept: { handshake: setup.handshake },
+		heard: (peer: Uint8Array) => reachHeard(heard, peer),
 		hello: {
 			get features() {
 				return features();
@@ -639,6 +642,7 @@ export async function runNode(path: string, opts: RunOptions = {}): Promise<Runn
 			base,
 			listen: bound,
 			extra: mapper?.mapped,
+			heard,
 			done: (r) => {
 				// with announce in node.json the record stays as configured (E4, U6)
 				record.direct = reachRecord(base, r);
@@ -657,17 +661,18 @@ export async function runNode(path: string, opts: RunOptions = {}): Promise<Runn
 			discovery.push("mdns");
 			mdnsPort = m.port;
 		}
-		let pkarrPublish: (() => Promise<unknown>) | undefined;
+		let pkarrPublish: (() => Promise<void>) | undefined;
+		let pkarrError: string | undefined;
 		if (c.pkarr.length > 0) {
-			const publish = (pkarrPublish = () => {
+			const publish = (pkarrPublish = async () => {
 				// before a switch also under the new key, so that the node is found there at once (2.6)
 				const entries = announceKeys(setup.keys, 0, SWITCH_AHEAD_MS).map((kNet) => createPkarr(id, kNet, setup.lookup.announce, now() * 1000, crypto.getRandomValues(new Uint8Array(12))));
-				return Promise.all(c.pkarr.flatMap((r) => entries.map((e) => publishPkarr(r, e.name, e.payload))));
+				await handToRelays(c.pkarr, entries);
 			});
-			await publish();
-			const t = setInterval(() => publish().catch(() => {}), PKARR_REPUBLISH_MS);
-			t.unref();
-			stops.push(() => clearInterval(t));
+			// a relay that does not answer is no reason not to start: the others have the entry, and the node tries again
+			const loop = startPkarrLoop(publish);
+			pkarrError = await loop.first;
+			stops.push(loop.stop);
 			discovery.push("pkarr");
 		}
 		// a newer renewals.key, the time of a switch, excluded peers (2.6)
@@ -795,7 +800,7 @@ export async function runNode(path: string, opts: RunOptions = {}): Promise<Runn
 			return mainlineLookup(mainline.run.service, kNet(), peer);
 		};
 		const statusMainline = () => (mainline ? mainlineStatus(mainline) : null);
-		return { addRecord, dhtLookup: lookupDht, dhtStatus: statusDht, mainlineLookup: lookupMainline, mainlineStatus: statusMainline, peerId: id.peerId, peer: peerIdText(id.peerId), newKey: loaded.newKey, addresses, webSockets, local, discovery, ...(mdnsPort !== undefined ? { mdnsPort } : {}), ...(run ? { dhtPort: run.service.port } : {}), ...(run?.service.portTaken !== undefined ? { dhtPortTaken: run.service.portTaken } : {}), close, dial, holePunch, reach, acceptInvite, renewInvites, syncInvites: syncNow, connect: connectTo, call, named, conns };
+		return { addRecord, dhtLookup: lookupDht, dhtStatus: statusDht, mainlineLookup: lookupMainline, mainlineStatus: statusMainline, peerId: id.peerId, peer: peerIdText(id.peerId), newKey: loaded.newKey, addresses, webSockets, local, discovery, ...(pkarrError !== undefined ? { pkarrError } : {}), ...(mdnsPort !== undefined ? { mdnsPort } : {}), ...(run ? { dhtPort: run.service.port } : {}), ...(run?.service.portTaken !== undefined ? { dhtPortTaken: run.service.portTaken } : {}), close, dial, holePunch, reach, acceptInvite, renewInvites, syncInvites: syncNow, connect: connectTo, call, named, conns };
 	} catch (e) {
 		await close();
 		throw e;

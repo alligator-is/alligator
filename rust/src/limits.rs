@@ -543,6 +543,9 @@ pub fn serve_admitted(
             .map(|f| move |p: &PeerId| -> Vec<Vec<u8>> { crate::access::token_refs_of(&f(p)) });
         let check = |h: &Hello| {
             let peer = h.peer_id.as_ref().ok_or(())?;
+            if let Some(f) = &rpc.heard {
+                f(peer);
+            }
             let ip = addr.map_or(Vec::new(), |a| ip_key(a.ip()));
             // a fetch of the static key: at most 10 per IP and minute (Q9)
             if h.kem.is_some()

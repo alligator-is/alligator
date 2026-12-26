@@ -1107,6 +1107,7 @@ export const EN: Record<string, string> = {
 	"overview.warn.runFailed": "Node {path} could not start.",
 	"overview.warn.runEnded": "Node {path} ended (code {exit}).",
 	"overview.warn.dhtPort": "Node {path}: UDP port {taken} for the DHT is not available, it runs on {port}. For nodes outside, open this port or set \"dht.port\".",
+	"overview.warn.pkarr": "Node {path}: when it started, not every pkarr relay took its entry ({text}). It tries again.",
 	"overview.warn.mainlineKey": "Node {to}: the Mainline DHT is on, and the app key is so short that it can be guessed. Then whoever knows the peer ID finds its addresses.",
 	"overview.warn.dhtKey": "Node {to}: the DHT is on, and the app key is so short that it can be guessed. Then strangers see too which nodes there are.",
 	"overview.warn.keyName": "Node {path}: a DHT is on, and the name “{name}” is in the app key. It can be guessed, then strangers see too which nodes there are.",

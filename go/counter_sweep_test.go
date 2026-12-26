@@ -167,7 +167,7 @@ func TestSweepDHTGuard(t *testing.T) {
 	g := NewDHTGuard(l)
 	ask := func(nonce string, clock int64, want DHTVerdict) {
 		t.Helper()
-		if got := DHTAdmit(g, "old", nonce, 1000, 1000, clock); got != want {
+		if got := DHTAdmit(g, "old", "old", nonce, 1000, 1000, clock); got != want {
 			t.Fatalf("at %d: %s", clock, got)
 		}
 	}

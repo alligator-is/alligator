@@ -6,6 +6,7 @@
 use crate::cbor::{Value, decode_value, encode_value};
 use crate::dht_entry::{DhtEntry, DhtError, bytes_of, entry_of, entry_value, pad, uint_of, unpad};
 use crate::identity::{Identity, PeerId, parse_peer_id, peer_id_ed25519, verify_ed25519};
+use blake2::{Blake2s256, Digest};
 use chacha20poly1305::aead::{Aead, Payload};
 use chacha20poly1305::{ChaCha20Poly1305, KeyInit};
 use ed25519_dalek::{Signer, SigningKey};
@@ -148,8 +149,8 @@ pub fn encode_dht_request(r: &DhtRequest) -> Result<Vec<u8>, DhtError> {
     checked(m)
 }
 
-/// `[typ + 128, txid, body]`, what the signature of an answer covers.
-fn signed_part(txid: &[u8; 8], r: &DhtReply) -> Result<Vec<Value>, DhtError> {
+/// `[typ + 128, txid, body]`, the first part of an answer.
+fn answer_part(txid: &[u8; 8], r: &DhtReply) -> Result<Vec<Value>, DhtError> {
     let (typ, body) = match r {
         DhtReply::Pong { observed, tcp_port } => (
             0,
@@ -173,28 +174,32 @@ fn signed_part(txid: &[u8; 8], r: &DhtReply) -> Result<Vec<Value>, DhtError> {
     ])
 }
 
-fn answer_tbs(txid: &[u8; 8], r: &DhtReply) -> Result<Vec<u8>, DhtError> {
-    let part = Value::Array(signed_part(txid, r)?);
-    let b = encode_value(&part).map_err(|_| DhtError::Message)?;
+/// What the signature of an answer covers: also the whole request, as its hash. Otherwise somebody in
+/// between could pass on the honest answer to another question.
+fn answer_tbs(request: &[u8], txid: &[u8; 8], r: &DhtReply) -> Result<Vec<u8>, DhtError> {
+    let mut part = answer_part(txid, r)?;
+    part.push(Value::Bytes(Blake2s256::digest(request).to_vec()));
+    let b = encode_value(&Value::Array(part)).map_err(|_| DhtError::Message)?;
     Ok([MESSAGE_LABEL, &b].concat())
 }
 
 /// Returns the bytes of a signed answer; an error if `decode_dht_message` would reject them.
 pub fn encode_dht_answer(a: &DhtAnswer) -> Result<Vec<u8>, DhtError> {
-    let mut m = signed_part(&a.txid, &a.reply)?;
+    let mut m = answer_part(&a.txid, &a.reply)?;
     m.push(Value::Bytes(a.peer_id.0.clone()));
     m.push(Value::Bytes(a.sig.to_vec()));
     checked(m)
 }
 
-/// Signs an answer to the request with this `txid`. The signature is fresh because the asking
-/// node has chosen the `txid`.
+/// Signs an answer to `request`, the message from its packet; `txid` is the one in it. The signature
+/// is fresh because the asking node has chosen the `txid`.
 pub fn create_dht_answer(
     id: &Identity,
+    request: &[u8],
     txid: [u8; 8],
     reply: DhtReply,
 ) -> Result<DhtAnswer, DhtError> {
-    let tbs = answer_tbs(&txid, &reply)?;
+    let tbs = answer_tbs(request, &txid, &reply)?;
     Ok(DhtAnswer {
         txid,
         reply,
@@ -203,10 +208,10 @@ pub fn create_dht_answer(
     })
 }
 
-/// Checks the signature with the key from the peer ID in the answer (strictly, SPEC 1). It costs
-/// more than everything before it: only for an answer to an own open `txid`.
-pub fn verify_dht_answer(a: &DhtAnswer) -> bool {
-    answer_tbs(&a.txid, &a.reply)
+/// Checks the signature of an answer to `request` with the key from the peer ID in it (strictly,
+/// SPEC 1). It costs more than everything before it: only for an answer to an own open `txid`.
+pub fn verify_dht_answer(request: &[u8], a: &DhtAnswer) -> bool {
+    answer_tbs(request, &a.txid, &a.reply)
         .is_ok_and(|tbs| verify_ed25519(&a.sig, &tbs, peer_id_ed25519(&a.peer_id)))
 }
 

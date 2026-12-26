@@ -244,7 +244,7 @@ func TestDHTSilence(t *testing.T) {
 	first := dhtTestRequest(t, ping, now, dhtTestNet)
 	w.send(first, s.Port)
 	dhtUntil(t, "an answer", func() bool { return len(w.got()) == 1 })
-	answer, err := CreateDHTAnswer(dhtTestID(t, 3), dhtRandom(8), DHTReply{Kind: DHTStoreCall, Result: "ok"})
+	answer, err := CreateDHTAnswer(dhtTestID(t, 3), dhtRandom(100), dhtRandom(8), DHTReply{Kind: DHTStoreCall, Result: "ok"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -416,7 +416,7 @@ func TestDHTAnswerChecks(t *testing.T) {
 	s := dhtStart(t, 1, func(o *DHTServiceOptions) { o.Timeout = 500 * time.Millisecond })
 	w, other := dhtNewWire(t, 0), dhtNewWire(t, 0)
 	id5, id6 := dhtTestID(t, 5), dhtTestID(t, 6)
-	answer := func(packet []byte, signer Identity, kind string) DHTAnswer {
+	answer := func(packet []byte, signer Identity, kind string, change ...func(*DHTRequest)) DHTAnswer {
 		b, err := OpenDHTPacket(s.kDHT, packet)
 		if err != nil {
 			t.Fatal(err)
@@ -429,7 +429,13 @@ func TestDHTAnswerChecks(t *testing.T) {
 		if kind == DHTStoreCall {
 			r = DHTReply{Kind: kind, Result: "ok"}
 		}
-		a, err := CreateDHTAnswer(signer, m.Request.TxID, r)
+		for _, f := range change { // it answers another request with the same txid
+			f(m.Request)
+			if b, err = EncodeDHTRequest(*m.Request); err != nil {
+				t.Fatal(err)
+			}
+		}
+		a, err := CreateDHTAnswer(signer, b, m.Request.TxID, r)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -466,6 +472,9 @@ func TestDHTAnswerChecks(t *testing.T) {
 		{"signed by another peer", func(p []byte) { send(w, answer(p, id6, DHTPing)) }, ErrDHTAnswer},
 		{"wrong signature", func(p []byte) { a := answer(p, id6, DHTPing); a.PeerID = id5.PeerID; send(w, a) }, ErrDHTAnswer},
 		{"answer to another question", func(p []byte) { send(w, answer(p, id5, DHTStoreCall)) }, ErrDHTAnswer},
+		{"signed for another request with the same txid", func(p []byte) {
+			send(w, answer(p, id5, DHTPing, func(r *DHTRequest) { r.Query = DHTQuery{Kind: DHTFindNode, Target: dhtRandom(32)} }))
+		}, ErrDHTAnswer},
 		{"from another address", func(p []byte) { send(other, answer(p, id5, DHTPing)) }, ErrDHTTimeout},
 	} {
 		if _, err := ask(id5.PeerID, c.reply); err != c.want {

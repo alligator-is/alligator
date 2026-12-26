@@ -3,11 +3,14 @@
 //! the majority decides; only addresses that work stay in the own record.
 
 use crate::cbor::Value;
+use crate::identity::PeerId;
 use crate::lookup::{SCOPE_PUBLIC, addr_scope};
 use crate::manifest::find_method;
 use crate::multiaddr::{MA_IP4, MA_IP6, MA_TCP, multiaddr_components, parse_multiaddr};
 use crate::rpc::{RpcConn, invoke_name, remote_manifest};
+use std::collections::HashSet;
 use std::net::{IpAddr, SocketAddr};
+use std::sync::Mutex;
 use std::time::Duration;
 
 /// Helpers that answer per candidate; two equal answers decide (E3).
@@ -174,14 +177,39 @@ pub fn helpers_for(observed: &[Option<Vec<u8>>], ma: &[u8]) -> Vec<usize> {
         .collect()
 }
 
+/// The peers whose handshake has arrived at a listener of this node since the question about a
+/// candidate; `None`: no check runs.
+#[derive(Default)]
+pub struct ReachHeard {
+    peers: Mutex<Option<HashSet<PeerId>>>,
+}
+
+/// A handshake has arrived at a listener: `RpcConfig::heard`.
+pub fn reach_heard(h: &ReachHeard, peer: &PeerId) {
+    if let Some(peers) = h.peers.lock().unwrap().as_mut() {
+        peers.insert(peer.clone());
+    }
+}
+
+/// Ends the listening when a check ends or is dropped.
+struct Listening<'a>(&'a ReachHeard);
+
+impl Drop for Listening<'_> {
+    fn drop(&mut self) {
+        *self.0.peers.lock().unwrap() = None;
+    }
+}
+
 /// Checks the candidates (E3, PLANUNG J5): each with up to three helpers that see the node
 /// from its IP (`observed[i]` belongs to `helpers[i]`); with fewer than two such helpers the
 /// candidate is not checked. With fewer than three helpers nothing is checked and the state
-/// is `unknown`.
+/// is `unknown`. A `true` counts only if the handshake of this helper has arrived here (`heard`): so
+/// two that lie cannot tell a node behind NAT that it is public.
 pub async fn check_reach(
     helpers: &[RpcConn],
     observed: &[Option<Vec<u8>>],
     candidates: &[Vec<u8>],
+    heard: &ReachHeard,
 ) -> Reach {
     let mut r = Reach {
         state: REACH_UNKNOWN,
@@ -201,6 +229,8 @@ pub async fn check_reach(
             continue;
         }
         checked += 1;
+        *heard.peers.lock().unwrap() = Some(HashSet::new());
+        let _listening = Listening(heard);
         // the three at the same time, so that a check takes at most 10 s per candidate
         let tasks: Vec<_> = ask
             .iter()
@@ -213,7 +243,10 @@ pub async fn check_reach(
         for t in tasks {
             answers.push(t.await.ok().flatten());
         }
-        let yes = answers.iter().filter(|a| **a == Some(true)).count();
+        let came = heard.peers.lock().unwrap().take().unwrap_or_default();
+        let arrived = |h: &RpcConn| h.peer.as_ref().is_some_and(|p| came.contains(p));
+        let yes = answers.iter().zip(&ask);
+        let yes = yes.filter(|(a, h)| **a == Some(true) && arrived(h)).count();
         let no = answers.iter().filter(|a| **a == Some(false)).count();
         if yes >= 2 {
             r.reachable.push(ma.clone());

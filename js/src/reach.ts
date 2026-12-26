@@ -4,7 +4,7 @@
  * the majority decides; only addresses that work stay in the own record.
  */
 import { canonicalIp } from "./audit.ts";
-import { equalBytes } from "./bytes.ts";
+import { equalBytes, toHex } from "./bytes.ts";
 import { addrScope } from "./lookup.ts";
 import { findMethod } from "./manifest.ts";
 import { ip6Text, multiaddrComponents } from "./multiaddr.ts";
@@ -70,8 +70,8 @@ export function reachCandidates(record: Uint8Array[], observed: (Uint8Array | un
 		try {
 			const [h] = multiaddrComponents(o);
 			if (addrScope(o) !== "public" || (h?.name !== "ip4" && h?.name !== "ip6")) continue;
-			const ip = h.name === "ip4" ? h.value.join(".") : ip6Text(h.value);
-			for (const l of listen) if (l.host.includes(":") === (h.name === "ip6")) add(socketMultiaddr(ip, l.port));
+			const ip = h.name === "ip4" ? h.value.join(".") : (canonicalIp(ip6Text(h.value)) ?? ""); // ::ffff:a.b.c.d is IPv4
+			for (const l of listen) if (l.host.includes(":") === ip.includes(":")) add(socketMultiaddr(ip, l.port));
 		} catch {
 			// not readable: skipped
 		}
@@ -123,12 +123,20 @@ export function helpersFor(observed: (Uint8Array | undefined)[], ma: Uint8Array)
 	return observed.flatMap((o, i) => (ipOf(o) === ip ? [i] : [])).slice(0, REACH_HELPERS);
 }
 
+/** Peers whose handshake has arrived at a listener of this node since the question about a candidate; undefined: no check runs. */
+export type Heard = { peers?: Set<string> };
+
+/** A handshake has arrived at a listener: `NodeConfig.heard`. */
+export const reachHeard = (h: Heard, peer: Uint8Array): void => void h.peers?.add(toHex(peer));
+
 /**
  * Checks the candidates (E3, PLANUNG J5): each with up to three helpers that see the node from
  * its IP (`observed[i]` belongs to `helpers[i]`); with fewer than two such helpers the candidate
  * is not checked. With fewer than three helpers nothing is checked and the state is `unknown`.
+ * A `true` counts only if the handshake of this helper has arrived here (`heard`): so two that lie
+ * cannot tell a node behind NAT that it is public.
  */
-export async function checkReach(helpers: RpcConn[], observed: (Uint8Array | undefined)[], candidates: Uint8Array[]): Promise<Reach> {
+export async function checkReach(helpers: RpcConn[], observed: (Uint8Array | undefined)[], candidates: Uint8Array[], heard: Heard): Promise<Reach> {
 	const r: Reach = { state: "unknown", reachable: [], unreachable: [] };
 	if (helpers.length < REACH_HELPERS) return r;
 	let checked = 0;
@@ -136,9 +144,11 @@ export async function checkReach(helpers: RpcConn[], observed: (Uint8Array | und
 		const ask = helpersFor(observed, ma).flatMap((i) => (helpers[i] ? [helpers[i]] : []));
 		if (ask.length < 2) continue;
 		checked++;
+		const came = (heard.peers = new Set());
 		// errors do not count (E3)
 		const answers = await Promise.all(ask.map((h) => invokeName(h, "node.nat.dialback", [ma], timeout()).catch(() => null)));
-		const yes = answers.filter((a) => a === true).length;
+		delete heard.peers;
+		const yes = answers.filter((a, i) => a === true && came.has(toHex(ask[i]!.peer!))).length;
 		const no = answers.filter((a) => a === false).length;
 		if (yes >= 2) r.reachable.push(ma);
 		else if (no >= 2) r.unreachable.push(ma);
@@ -154,7 +164,7 @@ export type ReachLoop = { stop: () => void; recheck: () => void };
  * Checks the reachability when it is due (E1) and reports the result (E4, E5): `conns`
  * gives the open connections, `done` gets the result.
  */
-export function startReach(o: { conns: () => RpcConn[]; base: Uint8Array[]; listen: Bound[]; extra?: () => Uint8Array[]; done: (r: Reach) => void }): ReachLoop {
+export function startReach(o: { conns: () => RpcConn[]; base: Uint8Array[]; listen: Bound[]; extra?: () => Uint8Array[]; heard: Heard; done: (r: Reach) => void }): ReachLoop {
 	let last = 0;
 	let state: ReachState | undefined;
 	let busy = false;
@@ -171,7 +181,7 @@ export function startReach(o: { conns: () => RpcConn[]; base: Uint8Array[]; list
 			if (helpers.length < REACH_HELPERS) return;
 			const observed = await observedAddrs(helpers);
 			// forwarded addresses are candidates too (D7)
-			const r = await checkReach(helpers, observed, reachCandidates([...o.base, ...(o.extra?.() ?? [])], observed, o.listen));
+			const r = await checkReach(helpers, observed, reachCandidates([...o.base, ...(o.extra?.() ?? [])], observed, o.listen), o.heard);
 			o.done(r);
 			last = Date.now();
 			state = r.state;

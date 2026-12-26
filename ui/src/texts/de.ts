@@ -1107,6 +1107,7 @@ export const DE: Record<string, string> = {
 	"overview.warn.runFailed": "Knoten {path} konnte nicht starten.",
 	"overview.warn.runEnded": "Knoten {path} hat sich beendet (Code {exit}).",
 	"overview.warn.dhtPort": "Knoten {path}: Der UDP-Port {taken} für die DHT ist nicht frei, sie läuft auf {port}. Für Knoten außerhalb diesen Port freigeben oder „dht.port“ setzen.",
+	"overview.warn.pkarr": "Knoten {path}: Sein Eintrag war beim Start nicht bei jedem pkarr-Relay ({text}). Er versucht es weiter.",
 	"overview.warn.mainlineKey": "Knoten {to}: Die Mainline-DHT ist an, und der App-Key ist so kurz, dass man ihn erraten kann. Wer die Peer-ID kennt, findet dann seine Adressen.",
 	"overview.warn.dhtKey": "Knoten {to}: Die DHT ist an, und der App-Key ist so kurz, dass man ihn erraten kann. Dann sehen auch Fremde, welche Knoten es gibt.",
 	"overview.warn.keyName": "Knoten {path}: Eine DHT ist an, und im App-Key steckt der Name „{name}“. Er lässt sich erraten, dann sehen auch Fremde, welche Knoten es gibt.",

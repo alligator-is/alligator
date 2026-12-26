@@ -9,6 +9,7 @@ import (
 	"context"
 	"net/netip"
 	"slices"
+	"sync"
 	"time"
 )
 
@@ -158,11 +159,37 @@ func helpersFor(helpers []*RPCConn, observed [][]byte, ma []byte) []*RPCConn {
 	return out
 }
 
+// reachHeard keeps the peers whose handshake has arrived at a listener of this node since the question
+// about a candidate; nil: no check runs.
+type reachHeard struct {
+	mu    sync.Mutex
+	peers map[PeerID]bool
+}
+
+// add is NodeConfig.Heard.
+func (h *reachHeard) add(p PeerID) {
+	h.mu.Lock()
+	if h.peers != nil {
+		h.peers[p] = true
+	}
+	h.mu.Unlock()
+}
+
+// take returns the peers heard so far and begins anew with next.
+func (h *reachHeard) take(next map[PeerID]bool) map[PeerID]bool {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	was := h.peers
+	h.peers = next
+	return was
+}
+
 // CheckReach checks the candidates (E3, PLANUNG J5): each with up to three helpers that see
 // the node from its IP (observed[i] belongs to helpers[i]); with fewer than two such helpers
 // the candidate is not checked. With fewer than three helpers nothing is checked and the
-// state is unknown.
-func CheckReach(ctx context.Context, helpers []*RPCConn, observed, candidates [][]byte) Reach {
+// state is unknown. A true counts only if the handshake of this helper has arrived here (heard): so
+// two that lie cannot tell a node behind NAT that it is public.
+func CheckReach(ctx context.Context, helpers []*RPCConn, observed, candidates [][]byte, heard *reachHeard) Reach {
 	r := Reach{State: ReachUnknown}
 	if len(helpers) < ReachHelpers {
 		return r
@@ -174,7 +201,12 @@ func CheckReach(ctx context.Context, helpers []*RPCConn, observed, candidates []
 			continue
 		}
 		checked++
-		answers := make(chan any, len(ask))
+		heard.take(map[PeerID]bool{})
+		type answer struct {
+			peer PeerID
+			v    any
+		}
+		answers := make(chan answer, len(ask))
 		for _, h := range ask {
 			go func() {
 				cctx, cancel := context.WithTimeout(ctx, ReachCallTimeout)
@@ -183,19 +215,22 @@ func CheckReach(ctx context.Context, helpers []*RPCConn, observed, candidates []
 				if err != nil {
 					v = nil // errors do not count (E3)
 				}
-				answers <- v
+				answers <- answer{h.Peer, v}
 			}()
 		}
-		yes, no := 0, 0
+		var yes []PeerID
+		no := 0
 		for range ask {
-			switch <-answers {
+			switch a := <-answers; a.v {
 			case true:
-				yes++
+				yes = append(yes, a.peer)
 			case false:
 				no++
 			}
 		}
-		if yes >= 2 {
+		came := heard.take(nil)
+		yes = slices.DeleteFunc(yes, func(p PeerID) bool { return !came[p] })
+		if len(yes) >= 2 {
 			r.Reachable = append(r.Reachable, ma)
 		} else if no >= 2 {
 			r.Unreachable = append(r.Unreachable, ma)
@@ -225,7 +260,7 @@ func reachRecheck() (recheck func(), signal <-chan struct{}) {
 // reachLoop checks the reachability when it is due (E1) and keeps the own record and
 // admin.status up to date (E4, E5). With announce in node.json the record stays. A signal on
 // recheck makes the check due at once (reachRecheck).
-func reachLoop(ctx context.Context, rec *ownRecord, listen []netip.AddrPort, recheck <-chan struct{}) {
+func reachLoop(ctx context.Context, rec *ownRecord, listen []netip.AddrPort, heard *reachHeard, recheck <-chan struct{}) {
 	admin, base := rec.admin, rec.base
 	var last time.Time
 	state := ""
@@ -258,7 +293,7 @@ func reachLoop(ctx context.Context, rec *ownRecord, listen []netip.AddrPort, rec
 		if rec.mapper != nil { // forwarded addresses are candidates too (D7)
 			cands = append(slices.Clone(base), rec.mapper.mapped()...)
 		}
-		r := CheckReach(ctx, helpers, observed, ReachCandidates(cands, observed, listen))
+		r := CheckReach(ctx, helpers, observed, ReachCandidates(cands, observed, listen), heard)
 		rec.setDirect(r.State, ReachRecord(base, r))
 		last, state = time.Now(), r.State
 	}

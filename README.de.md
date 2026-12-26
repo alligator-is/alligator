@@ -931,3 +931,8 @@ Phase 3b (Admin-API, Schritte in PLANUNG.md, Abschnitt 5b):
 - Fremde Daten, zweiter Teil (2026-12-26): Eine Prüfung gegen ein Schema endet nach einer Million Schritten, eine Einladung führt unter Windows
   nie zur Pipe eines fremden Rechners, und hinter einem Proxy kann kein Client seine Adresse selbst wählen. Wer auf Abbrüche oder nach seinen
   Tokens gefragt nie antwortet, belegt damit keine Plätze mehr und hält nichts mehr auf. Alte und neue Knoten verstehen sich. SPEC 0.171.
+- Durchgesehen, wie Knoten einander finden (2026-12-26): Eine falsche Antwort im LAN hält die richtige nicht mehr auf.
+  In der eigenen DHT halten erfundene Server eine Suche nicht mehr an, niemand füllt allein den Speicher eines Servers, und
+  eine signierte Antwort gilt nur noch für die Frage, auf die sie antwortet. Ein Knoten hinter NAT hält sich nur für
+  öffentlich, wenn wirklich jemand bei ihm ankommt, und er startet auch, wenn ein pkarr-Relay nicht antwortet. Alte und neue Knoten
+  verstehen sich in der eigenen DHT nicht mehr, sonst schon. SPEC 0.172.

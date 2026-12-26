@@ -107,6 +107,31 @@ fn alive(e: &DhtStored, now_ms: u64) -> bool {
     now_ms <= e.exp && e.exp <= now_ms.saturating_add(DHT_MAX_EXP_AHEAD_MS)
 }
 
+/// The network of a source key, for limits that a whole IPv6 prefix shares: the IPv4 address or the
+/// first 6 bytes of a /64.
+pub(crate) fn dht_net_of(source: &[u8]) -> &[u8] {
+    &source[..source.len().min(6)]
+}
+
+/// Whose entry gives way to a new one from `source` when the store is full: the network with the most
+/// entries, if it has at least two more than that of `source`, and of these the one that ends first.
+/// So nobody can keep the others out by filling the store. With equal numbers the smaller key counts.
+fn gives_way(s: &DhtStore, source: &[u8]) -> Option<Vec<u8>> {
+    let mut nets: HashMap<&[u8], usize> = HashMap::new();
+    for (k, n) in &s.sources {
+        *nets.entry(dht_net_of(k)).or_default() += n;
+    }
+    let own = nets.get(dht_net_of(source)).copied().unwrap_or(0);
+    let most = nets.iter().filter(|(_, n)| **n >= own + 2);
+    let (net, _) = most.max_by(|a, b| a.1.cmp(b.1).then_with(|| b.0.cmp(a.0)))?;
+    let mine = s
+        .entries
+        .iter()
+        .filter(|(_, e)| dht_net_of(&e.source) == *net);
+    let first = mine.min_by(|a, b| a.1.exp.cmp(&b.1.exp).then_with(|| a.0.cmp(b.0)));
+    first.map(|(target, _)| target.clone())
+}
+
 fn remove(s: &mut DhtStore, target: &[u8]) {
     let Some(e) = s.entries.remove(target) else {
         return;
@@ -129,7 +154,8 @@ fn look_up<'a>(s: &'a mut DhtStore, target: &[u8], now_ms: u64) -> Option<&'a Dh
 
 /// Stores an entry if every rule allows it. `valid` checks signature and form; it is called
 /// last and at most once, so that everything cheap is refused before. A higher `seq`
-/// replaces the entry also when the store is full; it still counts for its first source.
+/// replaces the entry also when the store is full; it still counts for its first source. A new one
+/// takes the place of another when the store is full (`gives_way`).
 pub fn dht_store_put(
     s: &mut DhtStore,
     p: &DhtPut<'_>,
@@ -155,11 +181,21 @@ pub fn dht_store_put(
     let new = old.is_none();
     let source = old.unwrap_or_else(|| ip_key(p.ip));
     let from_source = s.sources.get(&source).copied().unwrap_or(0);
-    if new && (s.entries.len() >= s.max || from_source >= s.per_ip) {
+    if new && from_source >= s.per_ip {
         return DhtStoreResult::Full;
+    }
+    let mut loser = None;
+    if new && s.entries.len() >= s.max {
+        loser = gives_way(s, &source);
+        if loser.is_none() {
+            return DhtStoreResult::Full;
+        }
     }
     if !valid() {
         return DhtStoreResult::Invalid;
+    }
+    if let Some(target) = loser {
+        remove(s, &target);
     }
     if new {
         s.sources.insert(source.clone(), from_source + 1);

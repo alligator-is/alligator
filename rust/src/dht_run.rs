@@ -352,8 +352,11 @@ async fn nobody_answers(r: &DhtRun) {
         st.retry = clock(s) + dht_start_retry_ms(st.fails);
         return;
     }
-    dht_drop_contacts(&mut lock_service(s).table, |n| {
-        places.contains(&(n.ip, n.port))
+    // only those that were asked: the others may still be there
+    let service = &mut *lock_service(s);
+    let silent = &service.silent;
+    dht_drop_contacts(&mut service.table, |n| {
+        places.contains(&(n.ip, n.port)) || !silent.contains(&n.id)
     });
     st.state = DHT_ALONE; // from here on as after the start
 }

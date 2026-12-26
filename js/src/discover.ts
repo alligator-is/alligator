@@ -271,13 +271,13 @@ export function addrSources(d: SourceDeps): AddrSource[] {
 	const sources: AddrSource[] = [async (peer) => d.foreign(getAddressRecord(d.book, peer, d.now())?.record.addrs ?? [])];
 	const m = d.mdns;
 	if (m)
-		sources.push(async (peer, signal) => {
+		sources.push(async (peer, signal, found) => {
 			const k = toHex(peer);
 			if (d.now() < (m.quiet.get(k) ?? 0)) return []; // asked without answer not long ago
-			const r = await findMdns({ kNet: m.kNet(), peer, now: d.now, signal, ...(m.to ? { to: m.to } : {}), ...(m.timeoutMs ? { timeoutMs: m.timeoutMs } : {}) });
+			const r = await findMdns({ kNet: m.kNet(), peer, now: d.now, signal, found, ...(m.to ? { to: m.to } : {}), ...(m.timeoutMs ? { timeoutMs: m.timeoutMs } : {}) });
 			if (r.length > 0) m.quiet.delete(k);
 			else if (!signal.aborted) m.quiet.set(k, d.now() + MDNS_QUIET_MS);
-			return r;
+			return []; // `found` has them already
 		});
 	for (const relay of d.pkarr?.relays ?? []) {
 		const kNets = d.pkarr!.kNets;

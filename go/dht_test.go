@@ -42,12 +42,12 @@ type dhtVecFile struct {
 	BadEntries []dhtBadVec `json:"bad_entries"`
 	PacketKey  string      `json:"packet_key"`
 	Messages   []struct {
-		Name, Seed, Hex, Nonce, Packet string
-		Request, Answer                json.RawMessage
+		Name, Seed, To, Hex, Nonce, Packet string
+		Request, Answer                    json.RawMessage
 	}
-	BadSignatures []dhtBadVec `json:"bad_signatures"`
-	BadMessages   []dhtBadVec `json:"bad_messages"`
-	BadPackets    []dhtBadVec `json:"bad_packets"`
+	BadSignatures []struct{ Name, To, Hex string } `json:"bad_signatures"`
+	BadMessages   []dhtBadVec                      `json:"bad_messages"`
+	BadPackets    []dhtBadVec                      `json:"bad_packets"`
 }
 
 type dhtBadVec struct{ Name, Hex string }
@@ -230,12 +230,13 @@ func TestDHTMessages(t *testing.T) {
 			re, err = EncodeDHTRequest(*m.Request)
 		} else {
 			want = x.Answer
-			if !VerifyDHTAnswer(*m.Answer) {
+			to := unhexT(t, x.To)
+			if !VerifyDHTAnswer(to, *m.Answer) {
 				t.Errorf("%s: signature", x.Name)
 			}
 			profile := PeerIDProfile(m.Answer.PeerID)
 			id, _ := NewIdentity(unhexT(t, x.Seed), profile)
-			a, _ := CreateDHTAnswer(id, m.Answer.TxID, m.Answer.Reply)
+			a, _ := CreateDHTAnswer(id, to, m.Answer.TxID, m.Answer.Reply)
 			re, err = EncodeDHTAnswer(a)
 		}
 		if err != nil || !bytes.Equal(re, b) {
@@ -257,7 +258,7 @@ func TestDHTMessages(t *testing.T) {
 		}
 	}
 	for _, x := range v.BadSignatures {
-		if m, err := DecodeDHTMessage(unhexT(t, x.Hex)); err != nil || VerifyDHTAnswer(*m.Answer) {
+		if m, err := DecodeDHTMessage(unhexT(t, x.Hex)); err != nil || VerifyDHTAnswer(unhexT(t, x.To), *m.Answer) {
 			t.Errorf("%s: %v", x.Name, err)
 		}
 	}
@@ -303,12 +304,13 @@ func TestDHTSizes(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
+		request := b
 		p, err := SealDHTPacket(key, b, random(12))
 		if err != nil || len(p) != x.request {
 			t.Fatalf("%s: %d bytes, %v", x.q.Kind, len(p), err)
 		}
 		for _, r := range x.replies {
-			a, err := CreateDHTAnswer(id, txid, r)
+			a, err := CreateDHTAnswer(id, request, txid, r)
 			if err != nil {
 				t.Fatal(err)
 			}

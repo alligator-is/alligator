@@ -58,6 +58,7 @@ func MainlineFind(ctx context.Context, s *MainlineService, target []byte, take f
 	}
 	// room for all: a late answer after the end of the search holds up nobody
 	results := make(chan result, MainlineSearchRequests)
+	slow := make(chan DHTNode, MainlineSearchRequests)
 	tokens := map[string][]byte{}
 	answers, failures := 0, 0
 	step := func(r result) {
@@ -85,6 +86,8 @@ search:
 	for !DHTSearchDone(q) {
 		for _, n := range DHTSearchNext(q) {
 			if !mainlineGo(s, func() {
+				t := time.AfterFunc(DHTSlow, func() { slow <- n })
+				defer t.Stop()
 				a, ok := MainlineAsk(over, s, mainlineAddressOf(n), id, query)
 				results <- result{n, a, ok}
 			}) {
@@ -94,6 +97,8 @@ search:
 		select {
 		case <-over.Done():
 			break search
+		case n := <-slow:
+			DHTSearchSlow(q, n)
 		case r := <-results:
 			step(r)
 		}

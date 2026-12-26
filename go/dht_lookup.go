@@ -16,16 +16,19 @@ const (
 	DHTSearches = 8
 	// DHTSearchTime is the deadline of one search, without the time it waited.
 	DHTSearchTime = 10 * time.Second
+	// DHTSlow: a server that has not answered after this long gives its place in the search to the
+	// next one.
+	DHTSlow = 500 * time.Millisecond
 )
 
 var errDHTNotVerified = errors.New("alligator: DHT: the server is not verified")
 
 // DHTFind is one search: the nearest servers to target that have answered, up to 8 per path,
 // nearest first.
-// With take it asks for the entry of the target: take gets every one found and says whether it is
-// valid; an invalid one counts as no answer. The search goes on to its end, because a nearer
-// server may have a later entry; ctx ends it early.
-func DHTFind(ctx context.Context, s *DHTService, target []byte, take func(DHTEntry) bool) []DHTNode {
+// With take it asks for the entry of the target: take gets every one found. Whether it can be
+// opened is not the server's affair, which sees only the signature. The search goes on to its end,
+// because a nearer server may have a later entry; ctx ends it early.
+func DHTFind(ctx context.Context, s *DHTService, target []byte, take func(DHTEntry)) []DHTNode {
 	select {
 	case s.searches <- struct{}{}:
 		defer func() { <-s.searches }()
@@ -44,10 +47,8 @@ func DHTFind(ctx context.Context, s *DHTService, target []byte, take func(DHTEnt
 	q := NewDHTSearch(target, s.table.Self, DHTNearest(s.table, target, DHTBucketSize), s.Options.Paths, s.Options.PerSubnet)
 	s.mu.Unlock()
 	query := DHTQuery{Kind: DHTFindNode, Target: target}
-	valid := func(DHTReply) bool { return true }
 	if take != nil {
 		query.Kind = DHTFindValue
-		valid = func(r DHTReply) bool { return r.Entry == nil || take(*r.Entry) }
 	}
 	// with "verify" only the answers of verified servers count
 	ask := func(n DHTNode) (DHTReply, error) {
@@ -57,7 +58,10 @@ func DHTFind(ctx context.Context, s *DHTService, target []byte, take func(DHTEnt
 				return DHTReply{}, errDHTNotVerified
 			}
 		}
-		a, err := dhtAskValid(context.Background(), s, to, query, func(r DHTReply) bool { return dhtVerifiedNow(s, n.PeerID) && valid(r) })
+		a, err := dhtAskValid(context.Background(), s, to, query, func(DHTReply) bool { return dhtVerifiedNow(s, n.PeerID) })
+		if err == nil && a.Reply.Entry != nil {
+			take(*a.Reply.Entry)
+		}
 		return a.Reply, err
 	}
 	type result struct {
@@ -67,9 +71,12 @@ func DHTFind(ctx context.Context, s *DHTService, target []byte, take func(DHTEnt
 	}
 	// room for all: a late answer after the end of the search holds up nobody
 	results := make(chan result, DHTSearchRequests)
+	slow := make(chan DHTNode, DHTSearchRequests)
 	for !DHTSearchDone(q) {
 		for _, n := range DHTSearchNext(q) {
 			if !dhtGo(s, func() {
+				t := time.AfterFunc(DHTSlow, func() { slow <- n })
+				defer t.Stop()
 				reply, err := ask(n)
 				results <- result{n, reply, err}
 			}) {
@@ -79,6 +86,8 @@ func DHTFind(ctx context.Context, s *DHTService, target []byte, take func(DHTEnt
 		select {
 		case <-ctx.Done():
 			return DHTSearchFound(q)
+		case n := <-slow:
+			DHTSearchSlow(q, n)
 		case r := <-results:
 			if r.err != nil {
 				DHTSearchFailed(q, r.node)
@@ -113,10 +122,10 @@ func DHTLookup(ctx context.Context, s *DHTService, peer PeerID, found func(recor
 			return nil
 		}
 		target := DHTTarget(key)
-		take := func(e DHTEntry) bool {
+		take := func(e DHTEntry) {
 			record, why := OpenDHTEntry(e, s.Options.KNet, peer, day, dhtNowMs(s))
 			if why != "" {
-				return false
+				return
 			}
 			mu.Lock()
 			defer mu.Unlock()
@@ -126,7 +135,6 @@ func DHTLookup(ctx context.Context, s *DHTService, peer PeerID, found func(recor
 					found(record)
 				}
 			}
-			return true
 		}
 		searches.Go(func() {
 			if dhtIsServer(s) { // a server does not ask itself

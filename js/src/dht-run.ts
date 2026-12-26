@@ -273,7 +273,8 @@ async function nobodyAnswers(r: DhtRun): Promise<void> {
 		r.retry = s.clock() + dhtStartRetryMs(r.fails);
 		return;
 	}
-	dhtDropContacts(s.table, (n) => places.has(placeOf(n)));
+	// only those that were asked: the others may still be there
+	dhtDropContacts(s.table, (n) => places.has(placeOf(n)) || !s.silent.has(toHex(n.id)));
 	r.state = "alone"; // from here on as after the start
 }
 

@@ -5,7 +5,9 @@
  *
  * - `netKey`: `k_net` from the `appKey`.
  * - `bid`: blinded ID for peer ID (from seed and profile) and day.
- * - `query`: query for a peer (today, yesterday, tomorrow) with a fixed ID.
+ * - `days`: the days a query at `nowMs` names.
+ * - `query`: query for a peer at `nowMs` with a fixed ID.
+ * - `near`: whether an IP belongs to the LAN of a node with the addresses `own`.
  * - `reply`: a responder's reply to a query (`null` = no reply).
  * - `result`: addresses a searcher reads from a reply (`null` = no matching
  *   reply, `[]` = matching, but no usable address); also a foreign reply with
@@ -15,7 +17,7 @@
 import { writeFileSync } from "node:fs";
 import { concatBytes, fromHex, toHex } from "../src/bytes.ts";
 import { createIdentity, type Profile } from "../src/identity.ts";
-import { blindedId, decodeDns, encodeDns, ipBytes, mdnsInstance, mdnsQuery, mdnsReply, mdnsResult, netKey } from "../src/mdns.ts";
+import { blindedId, decodeDns, encodeDns, ipBytes, mdnsDays, mdnsInstance, mdnsNear, mdnsQuery, mdnsReply, mdnsResult, netKey } from "../src/mdns.ts";
 import { multiaddrText } from "../src/multiaddr.ts";
 
 const DAY = 20_808; // 2026-12-21
@@ -39,8 +41,30 @@ const bids = (
 ).map(([appKey, seed, profile, day]) => ({ appKey, seed, profile, day, bid: blindedId(netKey(appKey), peerOf(seed, profile), day) }));
 
 const target = peerOf(S2, "classic");
-const q = mdnsQuery(kNet, target, DAY, 0x1234);
-const queries = [{ appKey: APP, seed: S2, profile: "classic", day: DAY, id: 0x1234, names: q.names, hex: toHex(q.bytes) }];
+const H = 3_600_000;
+const midnight = DAY * 24 * H;
+const days = [midnight + 12 * H, midnight, midnight + H - 1, midnight + H, midnight + 23 * H - 1, midnight + 23 * H, midnight + 24 * H - 1].map((nowMs) => ({ nowMs, days: mdnsDays(nowMs) }));
+const queries = [midnight + 12 * H, midnight + 5 * 60_000, midnight + 24 * H - 1].map((nowMs) => {
+	const r = mdnsQuery(kNet, target, mdnsDays(nowMs), 0x1234);
+	return { appKey: APP, seed: S2, profile: "classic", nowMs, id: 0x1234, names: r.names, hex: toHex(r.bytes) };
+});
+const q = mdnsQuery(kNet, target, [DAY], 0x1234);
+const near = (
+	[
+		["192.168.1.20", []],
+		["10.0.0.1", ["203.0.113.5"]],
+		["169.254.7.7", []],
+		["127.0.0.1", []],
+		["fd00::20", []],
+		["203.0.113.77", ["192.168.1.2", "203.0.113.5"]],
+		["203.0.114.77", ["203.0.113.5"]],
+		["203.0.113.77", []],
+		["2001:db8:1:2::77", ["2001:db8:1:2::5"]],
+		["2001:db8:1:3::77", ["2001:db8:1:2::5"]],
+		["2001:db8:1:2::77", ["203.0.113.5"]],
+		["224.0.0.251", ["192.168.1.2"]],
+	] as Array<[string, string[]]>
+).map(([ip, own]) => ({ ip, own, near: mdnsNear(ipBytes(ip)!, own.map((x) => ipBytes(x)!)) }));
 
 const bidToday = blindedId(kNet, target, DAY);
 const bidOther = blindedId(kNet, peerOf(S1, "classic"), DAY);
@@ -73,7 +97,7 @@ const replyCases: Array<{ what: string; query: Uint8Array; bid: string; port: nu
 	{ what: "no address", query: q.bytes, bid: bidToday, port: 4100, ips: ["0.0.0.0", "fe80::1"], viaLoopback: false },
 ];
 const reply = replyCases.map((c) => {
-	const r = mdnsReply(c.query, c.bid, c.port, c.ips.map((x) => ipBytes(x)!), c.viaLoopback);
+	const r = mdnsReply(c.query, c.bid, c.port, () => c.ips.map((x) => ipBytes(x)!), c.viaLoopback);
 	return { what: c.what, query: toHex(c.query), bid: c.bid, port: c.port, ips: c.ips, viaLoopback: c.viaLoopback, reply: r ? toHex(r) : null };
 });
 
@@ -100,7 +124,7 @@ const resultCases: Array<{ what: string; response: Uint8Array; id: number; viaLo
 	{ what: "foreign, compressed", response: foreign, id: 0x1234, viaLoopback: false },
 	{ what: "loopback address, reply not via loopback", response: fromHex(reply[1]!.reply!), id: 0x1234, viaLoopback: false },
 	{ what: "loopback address via loopback", response: fromHex(reply[1]!.reply!), id: 0x1234, viaLoopback: true },
-	{ what: "other blinded ID", response: mdnsReply(question(mdnsInstance(bidOther), 33, 1, 0, 0x1234), bidOther, 1, [ipBytes("10.0.0.1")!], false)!, id: 0x1234, viaLoopback: false },
+	{ what: "other blinded ID", response: mdnsReply(question(mdnsInstance(bidOther), 33, 1, 0, 0x1234), bidOther, 1, () => [ipBytes("10.0.0.1")!], false)!, id: 0x1234, viaLoopback: false },
 	{ what: "query instead of response", response: q.bytes, id: 0x1234, viaLoopback: false },
 	{ what: "RCODE 3", response: ourReply.map((x, i) => (i === 3 ? 0x03 : x)), id: 0x1234, viaLoopback: false },
 ];
@@ -132,6 +156,6 @@ const invalid = invalidCases.map(([what, hex]) => {
 // Check: own messages can be read and re-encoded
 for (const b of [q.bytes, ourReply]) if (toHex(encodeDns(decodeDns(b)!)) !== toHex(b)) throw new Error("round trip");
 
-const out = { day: DAY, netKey: netKeys, bid: bids, query: queries, reply, result, invalid };
+const out = { day: DAY, netKey: netKeys, bid: bids, days, query: queries, near, reply, result, invalid };
 writeFileSync(process.argv[2] ?? "../spec/vectors/mdns.json", JSON.stringify(out, null, "\t") + "\n");
 console.log(`mdns.json: ${bids.length} IDs, ${reply.length} replies, ${result.length} results, ${invalid.length} invalid`);

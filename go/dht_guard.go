@@ -11,6 +11,9 @@ const (
 	DHTTimeWindowS = 60
 	// DHTMaxNonces: at most this many nonces are remembered; beyond, new requests are dropped.
 	DHTMaxNonces = 100_000
+	// DHTNoncesPerNet: once half of the nonces are taken, a network (IPv4 address or IPv6 /48) keeps
+	// at most this many.
+	DHTNoncesPerNet = 100
 	// DHTRequestsPerIP: requests per IP (IPv6 /64) and second.
 	DHTRequestsPerIP = 50
 	// DHTStoresPerIP: store per IP (IPv6 /64) and minute.
@@ -39,12 +42,13 @@ type DHTGuardLimits struct {
 	RequestsPerIP int
 	StoresPerIP   int
 	Nonces        int
+	NoncesPerNet  int
 	Pings         int
 }
 
 // DefaultDHTGuardLimits returns the limits of SPEC 2.3.
 func DefaultDHTGuardLimits() DHTGuardLimits {
-	return DHTGuardLimits{DHTRequestsPerIP, DHTStoresPerIP, DHTMaxNonces, DHTPingsPerS}
+	return DHTGuardLimits{DHTRequestsPerIP, DHTStoresPerIP, DHTMaxNonces, DHTNoncesPerNet, DHTPingsPerS}
 }
 
 // dhtWindow counts per key in a fixed window, one for all keys.
@@ -59,8 +63,9 @@ type DHTGuard struct {
 	// Remembered is the number of nonces kept.
 	Remembered int
 
-	seen     map[uint64]map[string]struct{} // nonces by the time T of their request: a repeated packet has the same T
-	cleaned  uint64                         // second of the last cleaning of seen
+	seen     map[uint64]map[string]string // nonces by the time T of their request, each with the network it came from: a repeated packet has the same T
+	nets     map[string]int               // how many of them are from each network
+	cleaned  uint64                       // second of the last cleaning of seen
 	requests dhtWindow
 	stores   dhtWindow
 	pinged   dhtWindow
@@ -69,7 +74,7 @@ type DHTGuard struct {
 // NewDHTGuard creates the empty memory of a node.
 func NewDHTGuard(limits DHTGuardLimits) *DHTGuard {
 	empty := func() dhtWindow { return dhtWindow{counts: map[string]int{}} }
-	return &DHTGuard{DHTGuardLimits: limits, seen: map[uint64]map[string]struct{}{}, requests: empty(), stores: empty(), pinged: empty()}
+	return &DHTGuard{DHTGuardLimits: limits, seen: map[uint64]map[string]string{}, nets: map[string]int{}, requests: empty(), stores: empty(), pinged: empty()}
 }
 
 func dhtOver(w *dhtWindow, lengthMs, clockMs int64) bool { return clockMs-w.start >= lengthMs }
@@ -107,16 +112,22 @@ func dhtClean(g *DHTGuard, nowS uint64) {
 	for t, nonces := range g.seen {
 		if t < nowS && nowS-t > DHTTimeWindowS {
 			g.Remembered -= len(nonces)
+			for _, network := range nonces {
+				if g.nets[network]--; g.nets[network] <= 0 {
+					delete(g.nets, network)
+				}
+			}
 			delete(g.seen, t)
 		}
 	}
 }
 
 // DHTAdmit decides on a request that has been decrypted and read, before anything expensive.
-// ip: key of the source (IPv4 address or IPv6 /64), nonce: that of its packet, t: its time.
-// nowS is the Unix time, clockMs a clock that is never set back. Only an accepted request takes
-// room for its nonce, so one IP cannot fill the memory beyond its limit.
-func DHTAdmit(g *DHTGuard, ip, nonce string, t, nowS uint64, clockMs int64) DHTVerdict {
+// ip: key of the source (IPv4 address or IPv6 /64), network: that of its network (dhtNetOf), nonce:
+// that of its packet, t: its time. nowS is the Unix time, clockMs a clock that is never set back.
+// Only an accepted request takes room for its nonce. The second half of the room is for networks
+// that ask little: so a few that ask much do not silence the server for everybody.
+func DHTAdmit(g *DHTGuard, ip, network, nonce string, t, nowS uint64, clockMs int64) DHTVerdict {
 	if max(t, nowS)-min(t, nowS) > DHTTimeWindowS {
 		return DHTTime
 	}
@@ -127,13 +138,14 @@ func DHTAdmit(g *DHTGuard, ip, nonce string, t, nowS uint64, clockMs int64) DHTV
 	if !dhtTake(&g.requests, ip, g.RequestsPerIP, dhtRequestsMs, clockMs) {
 		return DHTRate
 	}
-	if g.Remembered >= g.Nonces {
+	if g.Remembered >= g.Nonces || g.Remembered*2 >= g.Nonces && g.nets[network] >= g.NoncesPerNet {
 		return DHTFull
 	}
 	if g.seen[t] == nil {
-		g.seen[t] = map[string]struct{}{}
+		g.seen[t] = map[string]string{}
 	}
-	g.seen[t][nonce] = struct{}{}
+	g.seen[t][nonce] = network
+	g.nets[network]++
 	g.Remembered++
 	return DHTOk
 }

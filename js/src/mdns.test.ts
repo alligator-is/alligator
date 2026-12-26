@@ -1,9 +1,10 @@
+import { createSocket, type Socket } from "node:dgram";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { fromHex, toHex } from "./bytes.ts";
 import { createIdentity, type Profile } from "./identity.ts";
-import { blindedId, decodeDns, encodeDns, findMdns, ipBytes, mdnsQuery, mdnsReply, mdnsResult, netKey, serveMdns } from "./mdns.ts";
+import { MDNS_REPLIES_PER_IP, blindedId, decodeDns, encodeDns, findMdns, ipBytes, mdnsDays, mdnsNear, mdnsQuery, mdnsReply, mdnsResult, netKey, serveMdns } from "./mdns.ts";
 import { multiaddrText } from "./multiaddr.ts";
 
 const v = JSON.parse(readFileSync(new URL("../../spec/vectors/mdns.json", import.meta.url), "utf8"));
@@ -12,8 +13,10 @@ const peerOf = (seed: string, profile: Profile) => createIdentity(fromHex(seed),
 test("vectors: k_net, blinded ID, query", () => {
 	for (const c of v.netKey) assert.equal(toHex(netKey(c.appKey)), c.kNet);
 	for (const c of v.bid) assert.equal(blindedId(netKey(c.appKey), peerOf(c.seed, c.profile), c.day), c.bid, `${c.appKey} ${c.day}`);
+	for (const c of v.days) assert.deepEqual(mdnsDays(c.nowMs), c.days, String(c.nowMs));
+	for (const c of v.near) assert.equal(mdnsNear(ipBytes(c.ip)!, c.own.map((x: string) => ipBytes(x)!)), c.near, c.ip);
 	for (const c of v.query) {
-		const q = mdnsQuery(netKey(c.appKey), peerOf(c.seed, c.profile), c.day, c.id);
+		const q = mdnsQuery(netKey(c.appKey), peerOf(c.seed, c.profile), mdnsDays(c.nowMs), c.id);
 		assert.equal(toHex(q.bytes), c.hex);
 		assert.deepEqual(q.names, c.names);
 	}
@@ -21,7 +24,7 @@ test("vectors: k_net, blinded ID, query", () => {
 
 test("vectors: answers, results, invalid messages", () => {
 	for (const c of v.reply) {
-		const r = mdnsReply(fromHex(c.query), c.bid, c.port, c.ips.map((x: string) => ipBytes(x)!), c.viaLoopback);
+		const r = mdnsReply(fromHex(c.query), c.bid, c.port, () => c.ips.map((x: string) => ipBytes(x)!), c.viaLoopback);
 		assert.equal(r ? toHex(r) : null, c.reply, c.what);
 		if (r) assert.equal(toHex(encodeDns(decodeDns(r)!)), c.reply);
 	}
@@ -38,15 +41,85 @@ test("search via loopback (unicast, without multicast)", async () => {
 	const r = await serveMdns({ kNets: () => [kNet], peer, tcpPort: 4100, ips: () => [ipBytes("127.0.0.1")!, ipBytes("192.168.1.9")!], bind: { host: "127.0.0.1", port: 0 } });
 	try {
 		const to = { host: "127.0.0.1", port: r.port };
-		const found = await findMdns({ kNet, peer, to, timeoutMs: 2000 });
+		const found = await findMdns({ kNet, peer, to, timeoutMs: 300 });
 		assert.deepEqual(found.map(multiaddrText), ["/ip4/127.0.0.1/tcp/4100", "/ip4/192.168.1.9/tcp/4100"]);
 		// wrong appKey or other peer: no answer
 		assert.deepEqual(await findMdns({ kNet: netKey("other"), peer, to, timeoutMs: 300 }), []);
 		assert.deepEqual(await findMdns({ kNet, peer: peerOf("01".repeat(32), "classic"), to, timeoutMs: 300 }), []);
-		// searcher's clock one day behind: found via the neighbouring days
-		const yesterday = await findMdns({ kNet, peer, to, timeoutMs: 2000, now: () => Date.now() - 86_400_000 });
-		assert.equal(yesterday.length, 2);
 	} finally {
 		r.close();
 	}
+});
+
+test("around midnight a clock that is off by a few minutes finds the peer nevertheless", async (t) => {
+	const peer = peerOf("02".repeat(32), "classic");
+	const kNet = netKey("test");
+	const midnight = 20_808 * 86_400_000;
+	let node = midnight + 120_000;
+	const r = await serveMdns({ kNets: () => [kNet], peer, tcpPort: 4100, ips: () => [ipBytes("127.0.0.1")!], bind: { host: "127.0.0.1", port: 0 }, now: () => node });
+	t.after(() => r.close());
+	const at = async (now: number) => (await findMdns({ kNet, peer, to: { host: "127.0.0.1", port: r.port }, timeoutMs: 200, now: () => now })).length;
+	assert.equal(await at(midnight - 60_000), 1);
+	node = midnight - 60_000;
+	assert.equal(await at(midnight + 120_000), 1);
+	assert.equal(await at(midnight + 43_200_000), 0, "by day only the name of today");
+});
+
+test("a false answer that comes first does not hide the real one, and nobody outside the LAN is dialled", async (t) => {
+	const peer = peerOf("02".repeat(32), "classic");
+	const kNet = netKey("test");
+	const answer = (m: Buffer, ip: string, port = 4100) => mdnsReply(new Uint8Array(m), blindedId(kNet, peer, mdnsDays(Date.now())[0]!), port, () => [ipBytes(ip)!], false)!;
+	const others: Socket[] = [];
+	for (let i = 0; i < 6; i++) others.push(await new Promise<Socket>((ok) => { const s = createSocket("udp4"); s.bind(0, "127.0.0.1", () => ok(s)); }));
+	t.after(() => others.forEach((s) => s.close()));
+	const s = createSocket("udp4");
+	await new Promise<void>((ok) => s.bind(0, "127.0.0.1", ok));
+	t.after(() => s.close());
+	let script: (m: Buffer, to: (from: Socket, b: Uint8Array) => void) => void = () => {};
+	s.on("message", (m, from) => script(m, (sock, b) => sock.send(b, from.port, "127.0.0.1")));
+	const to = { host: "127.0.0.1", port: s.address().port };
+	const find = async (timeoutMs = 250) => {
+		const parts: string[][] = [];
+		const all = await findMdns({ kNet, peer, to, timeoutMs, found: (a) => parts.push(a.map(multiaddrText)) });
+		assert.deepEqual(all.map(multiaddrText), parts.flat());
+		return parts.flat();
+	};
+	script = (m, send) => {
+		send(others[0]!, answer(m, "10.9.9.9"));
+		setTimeout(() => send(s, answer(m, "192.168.1.9")), 50);
+	};
+	assert.deepEqual(await find(), ["/ip4/10.9.9.9/tcp/4100", "/ip4/192.168.1.9/tcp/4100"]);
+	// one sender counts once, however often it answers
+	script = (m, send) => {
+		for (let i = 1; i < 9; i++) send(others[0]!, answer(m, `10.9.9.${i}`));
+		setTimeout(() => send(s, answer(m, "192.168.1.9")), 50);
+	};
+	assert.deepEqual(await find(), ["/ip4/10.9.9.1/tcp/4100", "/ip4/192.168.1.9/tcp/4100"]);
+	// an address outside the LAN is dropped and takes no place
+	script = (m, send) => {
+		for (const o of others) send(o, answer(m, "203.0.113.9"));
+		setTimeout(() => send(s, answer(m, "192.168.1.9")), 50);
+	};
+	assert.deepEqual(await find(), ["/ip4/192.168.1.9/tcp/4100"]);
+	// four senders are enough, it does not wait for the end
+	script = (m, send) => others.forEach((o, i) => send(o, answer(m, `10.9.9.${i + 1}`)));
+	const began = Date.now();
+	assert.equal((await find(5000)).length, 4);
+	assert.ok(Date.now() - began < 3000);
+});
+
+test("one that repeats a question gets at most five answers in a second", async (t) => {
+	const peer = peerOf("02".repeat(32), "classic");
+	const kNet = netKey("test");
+	const r = await serveMdns({ kNets: () => [kNet], peer, tcpPort: 4100, ips: () => [ipBytes("127.0.0.1")!], bind: { host: "127.0.0.1", port: 0 }, now: () => 20_808 * 86_400_000 + 43_200_000 });
+	t.after(() => r.close());
+	const s = createSocket("udp4");
+	await new Promise<void>((ok) => s.bind(0, "127.0.0.1", ok));
+	t.after(() => s.close());
+	let got = 0;
+	s.on("message", () => got++);
+	const q = mdnsQuery(kNet, peer, [20_808], 7).bytes;
+	for (let i = 0; i < 12; i++) s.send(q, r.port, "127.0.0.1");
+	await new Promise((ok) => setTimeout(ok, 300));
+	assert.equal(got, MDNS_REPLIES_PER_IP);
 });

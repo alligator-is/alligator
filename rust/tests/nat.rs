@@ -119,7 +119,7 @@ static S3: [u8; 32] = [3; 32];
 static S4: [u8; 32] = [4; 32];
 
 /// A plain node with the identity of `seed` that accepts handshakes (the target of a dialback).
-async fn listener(seed: &'static [u8; 32]) -> std::net::SocketAddr {
+async fn listener(seed: &'static [u8; 32], heard: Option<Arc<ReachHeard>>) -> std::net::SocketAddr {
     let ln = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = ln.local_addr().unwrap();
     let cfg = NodeConfig {
@@ -139,7 +139,13 @@ async fn listener(seed: &'static [u8; 32]) -> std::net::SocketAddr {
         },
         hello: Hello::default(),
         limits: DEFAULT_LIMITS,
-        rpc: Arc::new(RpcConfig::default),
+        rpc: Arc::new(move || {
+            let heard = heard.clone();
+            RpcConfig {
+                heard: heard.map(|h| Arc::new(move |p: &PeerId| reach_heard(&h, p)) as _),
+                ..RpcConfig::default()
+            }
+        }),
         on_conn: None,
     };
     tokio::spawn(serve_listener(ln, create_service(vec![]).unwrap(), cfg));
@@ -174,7 +180,7 @@ async fn observed_and_dialback() {
         403
     );
 
-    let own = listener(&S3).await;
+    let own = listener(&S3, None).await;
     let target = ma(&format!("/ip4/127.0.0.1/tcp/{}", own.port()));
     assert_eq!(
         invoke_name(&c, "node.nat.dialback", vec![target.clone()])
@@ -261,22 +267,29 @@ async fn reachability_by_majority() {
     assert_eq!(observed.len(), 3);
     assert!(reach_candidates(&[], &observed, &["0.0.0.0:4001".parse().unwrap()]).is_empty());
 
-    let own = listener(&S3).await;
+    let heard = Arc::new(ReachHeard::default());
+    let own = listener(&S3, Some(heard.clone())).await;
     let a = parse_multiaddr(&format!("/ip4/127.0.0.1/tcp/{}", own.port())).unwrap();
     let b = parse_multiaddr(&format!("/ip4/127.0.0.1/tcp/{}", free_port().await)).unwrap();
-    let r = check_reach(&helpers, &observed, &[a.clone(), b.clone()]).await;
+    let r = check_reach(&helpers, &observed, &[a.clone(), b.clone()], &heard).await;
     assert_eq!(r.state, REACH_PUBLIC);
     assert_eq!(r.reachable, vec![a.clone()]);
     assert_eq!(r.unreachable, vec![b.clone()]);
 
     let c = parse_multiaddr(&format!("/ip4/127.0.0.1/tcp/{}", free_port().await)).unwrap();
-    let r = check_reach(&helpers, &observed, std::slice::from_ref(&c)).await;
+    let r = check_reach(&helpers, &observed, std::slice::from_ref(&c), &heard).await;
     assert_eq!(r.state, REACH_PRIVATE);
     // the same address again within a minute: 429 from every helper, so open (E6)
-    let r = check_reach(&helpers, &observed, std::slice::from_ref(&c)).await;
+    let r = check_reach(&helpers, &observed, std::slice::from_ref(&c), &heard).await;
     assert_eq!(r.state, REACH_UNKNOWN);
     // fewer than three helpers: nothing is checked
-    let r = check_reach(&helpers[..2], &observed, &[a]).await;
+    let r = check_reach(&helpers[..2], &observed, &[a], &heard).await;
+    assert_eq!(r.state, REACH_UNKNOWN);
+    assert!(r.reachable.is_empty() && r.unreachable.is_empty());
+    // the helpers say that they reach it, but nobody has come: the word alone does not count
+    let deaf = listener(&S3, None).await;
+    let d = parse_multiaddr(&format!("/ip4/127.0.0.1/tcp/{}", deaf.port())).unwrap();
+    let r = check_reach(&helpers, &observed, &[d], &heard).await;
     assert_eq!(r.state, REACH_UNKNOWN);
     assert!(r.reachable.is_empty() && r.unreachable.is_empty());
 

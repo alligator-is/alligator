@@ -1107,6 +1107,7 @@ export const FR: Record<string, string> = {
 	"overview.warn.runFailed": "Le nœud {path} n'a pas pu démarrer.",
 	"overview.warn.runEnded": "Le nœud {path} s'est arrêté (code {exit}).",
 	"overview.warn.dhtPort": "Nœud {path} : le port UDP {taken} pour la DHT n'est pas libre, elle utilise {port}. Pour les nœuds extérieurs, ouvrez ce port ou définissez « dht.port ».",
+	"overview.warn.pkarr": "Nœud {path} : au démarrage, certains relais pkarr n'ont pas reçu son entrée ({text}). Il réessaie.",
 	"overview.warn.mainlineKey": "Nœud {to} : la DHT Mainline est activée et la clé d'application est si courte qu'on peut la deviner. Qui connaît l'ID de pair trouve alors ses adresses.",
 	"overview.warn.dhtKey": "Nœud {to} : la DHT est activée et la clé d'application est si courte qu'elle peut être devinée. Des inconnus voient alors aussi quels nœuds existent.",
 	"overview.warn.keyName": "Nœud {path} : une DHT est activée et la clé d'application contient le nom « {name} ». Elle peut être devinée, des inconnus voient alors aussi quels nœuds existent.",

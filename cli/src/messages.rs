@@ -1421,6 +1421,11 @@ pub const MESSAGES: &[(&str, &str, &str)] = &[
         "  DHT: UDP port {taken} is not available, it runs on {port}. For nodes outside: open this port or set \"dht.port\".",
     ),
     (
+        "runPkarr",
+        "  pkarr: Der Eintrag ist nicht bei jedem Relay ({text}). Der Knoten versucht es weiter.",
+        "  pkarr: not every relay has the entry ({text}). The node tries again.",
+    ),
+    (
         "runProgram",
         "Funktionen und Streams aus {program}: {n}; beenden mit Strg+C",
         "functions and streams from {program}: {n}; stop with Ctrl+C",

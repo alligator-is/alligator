@@ -8,7 +8,7 @@ import { test } from "node:test";
 import { fromHex, toHex } from "./bytes.ts";
 import { decodeDhtCache, type DhtCached, dhtCacheMerge, encodeDhtCache, loadDhtCache, saveDhtCache } from "./dht-cache.ts";
 import { dhtRetryMs, dhtScheduleChanged, dhtScheduleDone, dhtScheduleDue, type DhtSchedule, dhtSearchDays, dhtStartRetryMs } from "./dht-schedule.ts";
-import { createDhtSearch, dhtBucketTarget, dhtSearchAnswered, dhtSearchDone, dhtSearchFailed, dhtSearchFound, dhtSearchNext } from "./dht-search.ts";
+import { createDhtSearch, dhtBucketTarget, dhtSearchAnswered, dhtSearchDone, dhtSearchFailed, dhtSearchFound, dhtSearchNext, dhtSearchSlow } from "./dht-search.ts";
 import { dhtCommonBits, type DhtNode } from "./dht-table.ts";
 import { ipText } from "./dht-service.ts";
 import { ipBytes } from "./mdns.ts";
@@ -26,6 +26,7 @@ test("order and end of a search, also on separate paths (vectors)", () => {
 		const s = createDhtSearch(fromHex(c.target), fromHex(c.self), c.start.map(node), c.paths);
 		c.steps.forEach((st: any, i: number) => {
 			if (st.event === "answered") dhtSearchAnswered(s, node(st.id), st.named.map(node));
+			if (st.event === "slow") dhtSearchSlow(s, node(st.id));
 			if (st.event === "failed") dhtSearchFailed(s, node(st.id));
 			assert.deepEqual({ ask: ids(dhtSearchNext(s)), done: dhtSearchDone(s) }, { ask: st.ask, done: st.done }, `${c.name}, step ${i}`);
 		});
@@ -43,6 +44,7 @@ test("few of one subnet: attackers with many IDs near the target do not take eve
 		const s = createDhtSearch(fromHex(c.target), fromHex(c.self), c.start.map(at), c.paths, c.perSubnet);
 		c.steps.forEach((st: any, i: number) => {
 			if (st.event === "answered") dhtSearchAnswered(s, at(st.id), st.named.map(at));
+			if (st.event === "slow") dhtSearchSlow(s, at(st.id));
 			if (st.event === "failed") dhtSearchFailed(s, at(st.id));
 			assert.deepEqual({ ask: texts(dhtSearchNext(s)), done: dhtSearchDone(s) }, { ask: st.ask, done: st.done }, `${c.name}, step ${i}`);
 		});

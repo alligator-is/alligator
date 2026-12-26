@@ -180,8 +180,14 @@ func NewAddressBook(max int) *AddressBook {
 // PutAddressRecord checks a record and accepts it if seq is greater than in the
 // stored one. If the store is full, the entry that expires earliest gives way.
 func PutAddressRecord(b *AddressBook, rec []byte, nowMs uint64) (AddressRecord, string) {
+	return putAddressRecordOf(b, rec, nowMs, nil)
+}
+
+// putAddressRecordOf is PutAddressRecord; with peer only a record of this peer is right, any other is
+// invalid.
+func putAddressRecordOf(b *AddressBook, rec []byte, nowMs uint64, peer *PeerID) (AddressRecord, string) {
 	r, err := ParseAddressRecord(rec)
-	if err != nil {
+	if err != nil || peer != nil && r.PeerID != *peer {
 		return AddressRecord{}, RecordInvalid
 	}
 	if r.Seq > nowMs+MaxRecordFutureMs {

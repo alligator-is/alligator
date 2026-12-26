@@ -13,7 +13,8 @@ use crate::connmgr::{Manager, manager_add, manager_relay};
 use crate::key_share::{KeyShare, meet_keys};
 use crate::netchange::NetHook;
 use crate::node_keys::{SWITCH_AHEAD_MS, announce_keys};
-use crate::pkarr_relay::{create_pkarr, publish_pkarr};
+use crate::pkarr_relay::{PKARR_RETRY, create_pkarr, hand_to_relays, start_pkarr_loop};
+use crate::reach::ReachHeard;
 use crate::rpc::{RpcConn, rpc_away};
 
 /// What goes into the own record (E4, U6): the direct addresses after the last check, then
@@ -172,6 +173,12 @@ pub(crate) fn start_relays(
         manager_add(&m, &conn);
         meet_keys(&share, &conn);
     }));
+    // who comes over a relay has not reached a listener of this node (12.2)
+    let rpc = cfg.rpc.clone();
+    cfg.rpc = Arc::new(move || crate::rpc::RpcConfig {
+        heard: None,
+        ..rpc()
+    });
     let relayed = crate::limits::start_node(svc, cfg);
     let (tx, _) = watch::channel(0u64);
     let tasks = (0..r.relays.len())
@@ -201,36 +208,31 @@ async fn publish_own_pkarr(setup: &crate::NodeSetup, relays: &[String]) -> Resul
             &nonce,
         )?);
     }
-    for r in relays {
-        for (name, payload) in &entries {
-            publish_pkarr(r, name, payload).await?;
-        }
-    }
-    Ok(())
+    hand_to_relays(relays, &entries).await
 }
 
-/// Publishes the own record at the pkarr relays now and again every `PKARR_REPUBLISH`;
-/// returns the task and what publishes it again at once in the background (VM14).
+/// Publishes the own record at the pkarr relays now and again every `PKARR_REPUBLISH`; returns the
+/// task, what publishes it again at once in the background (VM14) and what went wrong at first: a
+/// relay that does not answer is no reason not to start, the others have the entry, and the node
+/// tries again.
 pub(crate) async fn start_pkarr(
     setup: Arc<crate::NodeSetup>,
     relays: Vec<String>,
-) -> Result<(JoinHandle<()>, NetHook), String> {
-    publish_own_pkarr(&setup, &relays).await?;
+) -> (JoinHandle<()>, NetHook, Option<String>) {
     let own = Arc::new((setup, relays));
     let o = own.clone();
-    let task = tokio::spawn(async move {
-        loop {
-            tokio::time::sleep(crate::pkarr::PKARR_REPUBLISH).await;
-            let _ = publish_own_pkarr(&o.0, &o.1).await;
-        }
-    });
+    let publish = move || {
+        let o = o.clone();
+        async move { publish_own_pkarr(&o.0, &o.1).await }
+    };
+    let (task, error) = start_pkarr_loop(publish, PKARR_RETRY).await;
     let again: NetHook = Arc::new(move || {
         let o = own.clone();
         tokio::spawn(async move {
             let _ = publish_own_pkarr(&o.0, &o.1).await;
         });
     });
-    Ok((task, again))
+    (task, again, error)
 }
 
 /// Checks the reachability when it is due (E1) and keeps the own record and
@@ -240,6 +242,7 @@ pub(crate) async fn reach_loop(
     r: Arc<Record>,
     base: Vec<Vec<u8>>,
     listen: Vec<std::net::SocketAddr>,
+    heard: Arc<ReachHeard>,
     recheck: Arc<Notify>,
 ) {
     use crate::reach::*;
@@ -286,6 +289,7 @@ pub(crate) async fn reach_loop(
             helpers,
             &observed,
             &reach_candidates(&cands, &observed, &listen),
+            &heard,
         )
         .await;
         *r.direct.lock().unwrap() = reach_record(&base, &x);

@@ -243,6 +243,8 @@ export type NodeConfig = {
 	rpc?: RpcConfig;
 	limits?: Limits;
 	onConn?: (c: RpcConn) => void;
+	/** Hears of each peer whose handshake arrives at a listener, before it counts as a connection (12.2: a helper that dials back). */
+	heard?: (peer: Uint8Array) => void;
 	/** Takes an accepted connection before the handshake, e.g. for a running hole punch (12.4, P6); true if taken. */
 	take?: (socket: Socket) => boolean;
 	/** Shared counters of all listeners of a node (TCP and WebSocket, 9.2); default one per server. */
@@ -269,6 +271,7 @@ export function serveAdmitted(service: Service, cfg: NodeConfig, g: Gate, socket
 	const own = local.tokenRefs.length > 0 ? local : { ...local, tokenRefs: tokenRefsOf(cfg.rpc?.tokens ?? []) };
 	const tokensFor = local.tokenRefs.length > 0 ? undefined : cfg.rpc?.tokensFor;
 	acceptHello(socket, accept, own, (h) => {
+		cfg.heard?.(h.peerId!);
 		if (h.kem && !h.kemStatic && !admitKeyFetch(g, a.ip)) {
 			if (log) audit(log, "rejected", { peer: h.peerId!, ip: address, detail: "keyFetch" });
 			throw alligatorError("limit", "too many fetches of the static key from this IP");

@@ -1107,6 +1107,7 @@ export const ES: Record<string, string> = {
 	"overview.warn.runFailed": "No se pudo iniciar el nodo {path}.",
 	"overview.warn.runEnded": "El nodo {path} terminó (código {exit}).",
 	"overview.warn.dhtPort": "Nodo {path}: el puerto UDP {taken} para la DHT no está libre, usa el {port}. Para nodos externos, abra este puerto o configure «dht.port».",
+	"overview.warn.pkarr": "Nodo {path}: al iniciar, no todos los relés pkarr recibieron su entrada ({text}). Lo vuelve a intentar.",
 	"overview.warn.mainlineKey": "Nodo {to}: la DHT Mainline está activada y la clave de la app es tan corta que se puede adivinar. Quien conoce el ID de par encuentra entonces sus direcciones.",
 	"overview.warn.dhtKey": "Nodo {to}: la DHT está activada y la clave de la app es tan corta que se puede adivinar. Entonces también los desconocidos ven qué nodos hay.",
 	"overview.warn.keyName": "Nodo {path}: hay una DHT activada y la clave de la app contiene el nombre «{name}». Se puede adivinar, y entonces también los desconocidos ven qué nodos hay.",

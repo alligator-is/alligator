@@ -13,7 +13,7 @@ import { concatBytes, equalBytes } from "./bytes.ts";
 import { blindPublicKey, pkarrBlindFactor } from "./dht-blind.ts";
 import { peerIdEd25519, verifyEd25519, type Identity, type PeerId } from "./identity.ts";
 import { createBlindedEntry, openMainlineEntry, type MainlineEntryError } from "./mainline-entry.ts";
-import { PKARR_MAX_PACKET, pkarrSignable, z32Decode, z32Encode } from "./pkarr.ts";
+import { PKARR_MAX_PACKET, PKARR_REPUBLISH_MS, pkarrSignable, z32Decode, z32Encode } from "./pkarr.ts";
 
 const DAY_MS = 86_400_000;
 /** In the first hour of a day an entry may still be under the key of the day before (as in 2.5). */
@@ -95,21 +95,82 @@ export async function findPkarr(relay: string, peer: PeerId, kNets: Uint8Array[]
 	return [];
 }
 
+/** Deadline of a `PUT` to a relay. */
+export const PKARR_PUT_MS = 10_000;
+
+/** Reads the body of an answer, at most `max` bytes; undefined if there is more. */
+async function readBody(r: Response, max: number): Promise<Uint8Array | undefined> {
+	const parts: Uint8Array[] = [];
+	let n = 0;
+	for await (const part of r.body ?? []) {
+		if ((n += part.length) > max) return undefined; // leaving the loop ends the connection
+		parts.push(part);
+	}
+	return concatBytes(...parts);
+}
+
 const relayUrl = (relay: string, name: string) => `${relay.replace(/\/+$/, "")}/${name}`;
 
 /** Payload to a relay (`PUT /<z32>`); throws on any response other than 2xx (409: older than known). */
 export async function publishPkarr(relay: string, name: string, payload: Uint8Array, signal?: AbortSignal): Promise<void> {
-	const r = await fetch(relayUrl(relay, name), { method: "PUT", body: payload.slice(), signal });
-	await r.arrayBuffer();
+	const end = AbortSignal.any([AbortSignal.timeout(PKARR_PUT_MS), ...(signal ? [signal] : [])]);
+	const r = await fetch(relayUrl(relay, name), { method: "PUT", body: payload.slice(), signal: end, redirect: "error" });
+	await r.body?.cancel();
 	if (!r.ok) throw new Error(`pkarr relay ${relay}: ${r.status}`);
 }
 
-/** Payload from the relay (`GET /<z32>`); `undefined` on 404. */
+/**
+ * Hands the entries to every relay, all at the same time: one that does not answer keeps nobody waiting. Throws
+ * afterwards if one of them did not take them, with what each of these said.
+ */
+export async function handToRelays(relays: string[], entries: Array<{ name: string; payload: Uint8Array }>): Promise<void> {
+	const all = await Promise.allSettled(relays.map(async (r) => { for (const e of entries) await publishPkarr(r, e.name, e.payload); }));
+	const failed = all.flatMap((r, i) => (r.status === "rejected" ? [pkarrFault(relays[i]!, r.reason)] : []));
+	if (failed.length > 0) throw new Error(failed.join("; "));
+}
+
+/** One line that names the relay; `fetch` itself only says "fetch failed". */
+function pkarrFault(relay: string, e: unknown): string {
+	const text = e instanceof Error ? e.message : String(e);
+	const cause = e instanceof Error && e.cause instanceof Error ? `: ${e.cause.message}` : "";
+	return text.startsWith("pkarr relay ") ? text : `pkarr relay ${relay}: ${text}${cause}`;
+}
+
+/** First waiting time after a failure of `startPkarrLoop`; it doubles each time. */
+export const PKARR_RETRY_MS = 60_000;
+
+/**
+ * Runs `publish` now and then every `PKARR_REPUBLISH_MS`, after a failure sooner: after 1, 2, 4 … min.
+ * `first` says what went wrong the first time (undefined: nothing).
+ */
+export function startPkarrLoop(publish: () => Promise<void>, retryMs = PKARR_RETRY_MS): { first: Promise<string | undefined>; stop: () => void } {
+	let timer: NodeJS.Timeout | undefined;
+	let stopped = false;
+	let fails = 0;
+	const run = async (): Promise<string | undefined> => {
+		const fault = await publish().then(() => undefined, (e: Error) => e.message);
+		fails = fault === undefined ? 0 : fails + 1;
+		if (!stopped) {
+			timer = setTimeout(() => void run(), fails === 0 ? PKARR_REPUBLISH_MS : Math.min(retryMs * 2 ** Math.min(fails - 1, 10), PKARR_REPUBLISH_MS));
+			timer.unref();
+		}
+		return fault;
+	};
+	return {
+		first: run(),
+		stop: () => {
+			stopped = true;
+			clearTimeout(timer);
+		},
+	};
+}
+
+/** Payload from the relay (`GET /<z32>`), `undefined` on 404. It reads no more than an entry can have, and follows to no other URL. */
 export async function fetchPkarr(relay: string, name: string, signal?: AbortSignal): Promise<Uint8Array | undefined> {
-	const r = await fetch(relayUrl(relay, name), { signal });
-	const b = new Uint8Array(await r.arrayBuffer());
+	const r = await fetch(relayUrl(relay, name), { signal, redirect: "error" });
+	const b = await readBody(r, 72 + PKARR_MAX_PACKET);
 	if (r.status === 404) return undefined;
-	if (!r.ok) throw new Error(`pkarr relay ${relay}: ${r.status}`);
+	if (!r.ok || !b) throw new Error(`pkarr relay ${relay}: ${r.ok ? "too long" : r.status}`);
 	return b;
 }
 

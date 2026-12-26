@@ -416,8 +416,11 @@ async fn running_nodes_find_each_other_before_at_and_after_the_switch() {
     })
     .await;
     assert!(!new(4).await);
-    let old = missed.finds(2).await && c.finds(4).await;
-    assert!(old, "still everyone under the old key");
+    // their clocks jumped by an hour: an entry may be over until its owner looks at the clock
+    until("still everyone under the old key", async || {
+        missed.finds(2).await && c.finds(4).await
+    })
+    .await;
     let jump = |ms: u64| {
         ahead.store(ms, SeqCst);
         others.store(ms, SeqCst);

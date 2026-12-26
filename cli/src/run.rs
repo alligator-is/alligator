@@ -73,6 +73,9 @@ fn report(io: &mut Io, s: &Started, from: Source) {
             &p!("port" => port, "taken" => taken),
         ));
     }
+    if let Some(text) = &s.pkarr_error {
+        io.err(&msg(io.lang, "runPkarr", &p!("text" => text)));
+    }
     if s.discovery.iter().any(|d| d == "mainline") {
         io.err(&msg(io.lang, "runMainline", &p!()));
     }
@@ -288,6 +291,7 @@ fn run_rust(path: &Path, io: &mut Io) -> R<()> {
                 new_key: n.new_key,
                 dht_port: n.dht_port,
                 dht_port_taken: n.dht_port_taken,
+                pkarr_error: n.pkarr_error.clone(),
             },
             Source::Node,
         );

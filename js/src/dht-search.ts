@@ -14,6 +14,7 @@
  *   attackers with many IDs near the target, but few networks, would take every place.
  * - A path ends when all servers in play have answered: nobody has named a nearer one. The search
  *   ends with its last path.
+ * - A server that takes long gives its place to the next one; its answer still counts.
  * - A path asks each server at most once, under the address it heard first. The same server under
  *   another address counts as another one until it has answered: otherwise a path of attackers
  *   could take an honest server away from the others by naming a wrong address for it.
@@ -30,7 +31,7 @@ export const DHT_SEARCH_WIDTH = 8;
 /** Requests of one search at most, against servers that always name nearer ones; each path has the same share. */
 export const DHT_SEARCH_REQUESTS = 100;
 
-type State = "new" | "asked" | "answered" | "failed";
+type State = "new" | "asked" | "slow" | "answered" | "failed";
 type Known = { node: DhtNode; state: State };
 
 /** One path of a search: the servers it knows, nearest first, and how many it has asked. */
@@ -76,7 +77,10 @@ function best(s: DhtSearch, servers: Known[]): Known[] {
 	return [...first, ...rest].slice(0, DHT_SEARCH_WIDTH);
 }
 
-const inPlay = (s: DhtSearch, p: DhtPath) => best(s, p.servers.filter((x) => x.state !== "failed"));
+/** The nearest 8 that count at the moment: a slow server has given its place to the next one. */
+const inPlay = (s: DhtSearch, p: DhtPath) => best(s, p.servers.filter((x) => x.state !== "failed" && x.state !== "slow"));
+/** The nearest 8 with the slow ones: the search does not end before one of these has answered or failed. */
+const awaited = (s: DhtSearch, p: DhtPath) => best(s, p.servers.filter((x) => x.state !== "failed"));
 
 /** The server a path asks next: from the subnet it has asked least often, then the nearest. */
 function choose(s: DhtSearch, p: DhtPath): Known | undefined {
@@ -117,7 +121,7 @@ export function dhtSearchNext(s: DhtSearch): DhtNode[] {
 /** The path that waits for the answer of this server, with its place in the list. */
 function waiting(s: DhtSearch, node: DhtNode): { p: DhtPath; x: Known } | undefined {
 	for (const p of s.paths) {
-		const x = p.servers.find((y) => y.state === "asked" && same(y.node, node));
+		const x = p.servers.find((y) => (y.state === "asked" || y.state === "slow") && same(y.node, node));
 		if (x) return { p, x };
 	}
 	return undefined;
@@ -140,6 +144,15 @@ export function dhtSearchAnswered(s: DhtSearch, node: DhtNode, named: DhtNode[])
 	add(s, w.p, named);
 }
 
+/**
+ * A server has not answered for `DHT_SLOW_MS`: its answer still counts, but the search asks others
+ * meanwhile. Otherwise a few invented servers near the target would use up its whole time.
+ */
+export function dhtSearchSlow(s: DhtSearch, node: DhtNode): void {
+	const w = waiting(s, node);
+	if (w) w.x.state = "slow";
+}
+
 /** A server that was asked has not answered, or not validly. */
 export function dhtSearchFailed(s: DhtSearch, node: DhtNode): void {
 	const w = waiting(s, node);
@@ -148,7 +161,11 @@ export function dhtSearchFailed(s: DhtSearch, node: DhtNode): void {
 
 /** Is the search over? An open request to a server that is no longer in play does not count. */
 export function dhtSearchDone(s: DhtSearch): boolean {
-	return s.paths.every((p) => inPlay(s, p).every((x) => x.state === "answered") || (spent(s, p) && openRequests(p) === 0));
+	return s.paths.every((p) => {
+		const slow = (x: Known) => x.state === "slow";
+		if (spent(s, p) && openRequests(p) === 0 && !p.servers.some(slow)) return true;
+		return inPlay(s, p).every((x) => x.state === "answered") && !awaited(s, p).some(slow);
+	});
 }
 
 /**

@@ -14,11 +14,7 @@ import (
 // publishNodePkarr hands the own entry to the relays; before a switch also under the new key, so
 // that the node is found there at once.
 func publishNodePkarr(ctx context.Context, setup *NodeSetup, relays []string, now time.Time) error {
-	type entry struct {
-		name    string
-		payload []byte
-	}
-	var entries []entry
+	var entries []pkarrEntry
 	for _, kNet := range AnnounceKeys(setup.Keys, 0, SwitchAhead) {
 		nonce := make([]byte, 12)
 		rand.Read(nonce)
@@ -26,19 +22,9 @@ func publishNodePkarr(ctx context.Context, setup *NodeSetup, relays []string, no
 		if err != nil {
 			return err
 		}
-		entries = append(entries, entry{name, payload})
+		entries = append(entries, pkarrEntry{name, payload})
 	}
-	for _, r := range relays {
-		for _, e := range entries {
-			pctx, cancel := context.WithTimeout(ctx, 10*time.Second)
-			err := PublishPkarr(pctx, r, e.name, e.payload)
-			cancel()
-			if err != nil {
-				return err
-			}
-		}
-	}
-	return nil
+	return handToRelays(ctx, relays, entries)
 }
 
 // newNodeRenewals prepares the handover of renewals and the renewing by the node itself; self returns

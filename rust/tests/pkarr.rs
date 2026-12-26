@@ -145,3 +145,29 @@ async fn relay_on_loopback() {
     let https = publish_pkarr("https://relay.example.org", &late.0, &late.1).await;
     assert!(https.unwrap_err().contains("http://"));
 }
+
+/// A node starts also if a pkarr relay does not answer.
+#[tokio::test]
+async fn a_node_without_its_relay() {
+    let mut name = [0u8; 8];
+    getrandom::fill(&mut name).unwrap();
+    let dir = std::env::temp_dir().join(format!("alligator-pkarr-{}", hex::encode(name)));
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("node.seed"), "01".repeat(32)).unwrap();
+    let config = serde_json::json!({ "v": 1, "seed": "node.seed", "appKey": "test",
+        "profile": "classic", "mode": "open", "mdns": false, "local": false,
+        "listen": ["/ip4/127.0.0.1/tcp/0"], "pkarr": ["http://127.0.0.1:1"] });
+    std::fs::write(dir.join("node.json"), config.to_string()).unwrap();
+    let options = alligator::run::RunOptions::default();
+    let n = alligator::run::run_node(&dir.join("node.json"), options).await;
+    let n = n.unwrap();
+    assert_eq!(n.addresses.len(), 1);
+    assert_eq!(n.discovery, ["pkarr"]);
+    let error = n.pkarr_error.clone().unwrap();
+    assert!(
+        error.starts_with("pkarr relay http://127.0.0.1:1: "),
+        "{error}"
+    );
+    alligator::run::close_node(&n);
+    let _ = std::fs::remove_dir_all(dir);
+}

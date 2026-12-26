@@ -367,7 +367,11 @@ func dhtNobodyAnswers(ctx context.Context, r *DHTRun) {
 		return
 	}
 	s.mu.Lock()
-	dhtDropContacts(s.table, func(n DHTNode) bool { return places[dhtAddressKey(n.IP, n.Port)] })
+	// only those that were asked: the others may still be there
+	dhtDropContacts(s.table, func(n DHTNode) bool {
+		_, silent := s.silent[string(n.ID)]
+		return places[dhtAddressKey(n.IP, n.Port)] || !silent
+	})
 	s.mu.Unlock()
 	r.state = DHTAlone // from here on as after the start
 }

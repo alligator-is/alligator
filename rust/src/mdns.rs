@@ -8,9 +8,12 @@
 //!   RFC 6762 6.7): SRV with the TCP port and A/AAAA for `<bid>.local`, TTL 10 s.
 
 use crate::identity::{PeerId, base32_encode};
+use crate::lookup::{SCOPE_LAN, SCOPE_LOOPBACK, addr_scope};
+use crate::multiaddr::multiaddr_components;
 use blake2::Blake2sMac;
 use blake2::digest::consts::{U16, U32};
 use blake2::digest::{KeyInit, Mac};
+use std::collections::{HashMap, HashSet};
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 use std::sync::Arc;
 use std::time::Duration;
@@ -30,6 +33,10 @@ pub const MDNS_MAX_MESSAGE: usize = 9000;
 pub const MDNS_MAX_ADDRS: usize = 16;
 /// The responder sends at most this many answers per second.
 pub const MDNS_REPLIES_PER_S: u32 = 20;
+/// Of these at most so many to one IP, so that one that repeats a question does not use up all.
+pub const MDNS_REPLIES_PER_IP: u32 = 5;
+/// A search takes the answers of so many senders.
+pub const MDNS_ANSWERS: usize = 4;
 
 /// DNS record type A (IPv4 address).
 pub const DNS_TYPE_A: u16 = 1;
@@ -289,9 +296,21 @@ pub fn decode_dns(b: &[u8]) -> Option<DnsMessage> {
     (off == b.len()).then_some(m)
 }
 
-/// Query for `peer`: SRV for today, yesterday and tomorrow, with the QU bit.
-pub fn mdns_query(k_net: &[u8], peer: &PeerId, day: u32, id: u16) -> (Vec<u8>, Vec<String>) {
-    let names: Vec<String> = [day, day.wrapping_sub(1), day.wrapping_add(1)]
+/// The days a query names: today, in the first hour (UTC) also yesterday, in the last one tomorrow,
+/// for clocks that differ a little. Not always all three: a listener could follow the same peer from
+/// day to day.
+pub fn mdns_days(now_ms: u64) -> Vec<u32> {
+    let day = mdns_day(now_ms);
+    match now_ms / 3_600_000 % 24 {
+        0 => vec![day, day.wrapping_sub(1)],
+        23 => vec![day, day.wrapping_add(1)],
+        _ => vec![day],
+    }
+}
+
+/// Query for `peer`: SRV for each of these days (`mdns_days`), with the QU bit.
+pub fn mdns_query(k_net: &[u8], peer: &PeerId, days: &[u32], id: u16) -> (Vec<u8>, Vec<String>) {
+    let names: Vec<String> = days
         .iter()
         .map(|&d| mdns_instance(&blinded_id(k_net, peer, d)))
         .collect();
@@ -352,13 +371,26 @@ pub fn mdns_addrs(ips: &[Vec<u8>], via_loopback: bool) -> Vec<Vec<u8>> {
     out
 }
 
-/// Answer to a query for the own name (today's `bid`) with type SRV or ANY
-/// and class IN; `None` otherwise (also without a usable address).
+/// The same /24 (IPv4) or /64 (IPv6)?
+fn same_net(a: &[u8], b: &[u8]) -> bool {
+    let n = if a.len() == 4 { 3 } else { 8 };
+    a.len() == b.len() && a.get(..n) == b.get(..n)
+}
+
+/// Does an IP belong to the LAN: a private address, or one next to an address of this node (`own`)?
+/// mDNS is only for the LAN, so nobody outside gets an answer, and an answer names nobody outside.
+pub fn mdns_near(ip: &[u8], own: &[Vec<u8>]) -> bool {
+    let scope = addr_scope(&ip_tcp_multiaddr(ip, 1));
+    scope == SCOPE_LAN || scope == SCOPE_LOOPBACK || own.iter().any(|o| same_net(o, ip))
+}
+
+/// Answer to a query for the own name (today's `bid`) with type SRV or ANY and class IN; `None`
+/// otherwise (also without a usable address). `ips` is asked only for such a query.
 pub fn mdns_reply(
     query: &[u8],
     bid: &str,
     port: u16,
-    ips: &[Vec<u8>],
+    ips: &dyn Fn() -> Vec<Vec<u8>>,
     via_loopback: bool,
 ) -> Option<Vec<u8>> {
     let q = decode_dns(query)?;
@@ -371,7 +403,7 @@ pub fn mdns_reply(
             && (x.typ == DNS_TYPE_SRV || x.typ == DNS_TYPE_ANY)
             && x.cls & 0x7fff == CLASS_IN
     })?;
-    let addrs = mdns_addrs(ips, via_loopback);
+    let addrs = mdns_addrs(&ips(), via_loopback);
     if addrs.is_empty() {
         return None;
     }
@@ -469,9 +501,13 @@ pub fn mdns_result(
 
 /// IP bytes from text (IPv4 4 bytes, IPv6 without zone 16 bytes).
 pub fn ip_bytes(s: &str) -> Option<Vec<u8>> {
-    match s.parse::<IpAddr>().ok()? {
-        IpAddr::V4(a) => Some(a.octets().to_vec()),
-        IpAddr::V6(a) => Some(a.octets().to_vec()),
+    Some(octets(s.parse().ok()?))
+}
+
+fn octets(ip: IpAddr) -> Vec<u8> {
+    match ip {
+        IpAddr::V4(a) => a.octets().to_vec(),
+        IpAddr::V6(a) => a.octets().to_vec(),
     }
 }
 
@@ -488,10 +524,7 @@ pub fn local_ips(listen_host: &str) -> Vec<Vec<u8>> {
     let source = |bind: &str, target: SocketAddr| -> Option<Vec<u8>> {
         let s = std::net::UdpSocket::bind(bind).ok()?;
         s.connect(target).ok()?;
-        match s.local_addr().ok()?.ip() {
-            IpAddr::V4(a) => Some(a.octets().to_vec()),
-            IpAddr::V6(a) => Some(a.octets().to_vec()),
-        }
+        Some(octets(s.local_addr().ok()?.ip()))
     };
     let mut out: Vec<Vec<u8>> = source("0.0.0.0:0", SocketAddr::from((MDNS_GROUP, MDNS_PORT)))
         .into_iter()
@@ -572,6 +605,7 @@ pub async fn serve_mdns(o: MdnsServeOptions) -> std::io::Result<MdnsResponder> {
     let task = tokio::spawn(async move {
         let mut buf = vec![0u8; MDNS_MAX_MESSAGE + 1];
         let (mut window, mut count) = (0u64, 0u32);
+        let mut per_ip: HashMap<IpAddr, u32> = HashMap::new();
         loop {
             let Ok((n, from)) = sock.recv_from(&mut buf).await else {
                 return;
@@ -579,23 +613,31 @@ pub async fn serve_mdns(o: MdnsServeOptions) -> std::io::Result<MdnsResponder> {
             let now = clock();
             if now / 1000 != window {
                 (window, count) = (now / 1000, 0);
+                per_ip.clear();
             }
-            if count >= MDNS_REPLIES_PER_S {
+            let mine = per_ip.get(&from.ip()).copied().unwrap_or(0);
+            if count >= MDNS_REPLIES_PER_S || mine >= MDNS_REPLIES_PER_IP {
                 continue;
             }
             let reply = |k_net: &Vec<u8>| {
                 let bid = blinded_id(k_net, &o.peer, mdns_day(now));
                 let local = from.ip().is_loopback();
-                mdns_reply(&buf[..n], &bid, o.tcp_port, &(o.ips)(), local)
+                mdns_reply(&buf[..n], &bid, o.tcp_port, o.ips.as_ref(), local)
             };
-            if let Some(r) = (o.k_nets)().iter().find_map(reply) {
+            if let Some(r) = (o.k_nets)().iter().find_map(reply)
+                && mdns_near(&octets(from.ip()), &local_ips("::"))
+            {
                 count += 1;
+                per_ip.insert(from.ip(), mine + 1);
                 let _ = sock.send_to(&r, from).await;
             }
         }
     });
     Ok(MdnsResponder { addr, task })
 }
+
+/// Gets the addresses of each answer at once.
+pub type MdnsFound = Arc<dyn Fn(&[Vec<u8>]) + Send + Sync>;
 
 /// Settings of the search; `to` only for testing (unicast instead of to the group), `now_ms`
 /// for a different clock.
@@ -605,10 +647,12 @@ pub struct MdnsFindOptions {
     pub to: Option<SocketAddr>,
     pub timeout: Duration,
     pub now_ms: Option<u64>,
+    pub found: Option<MdnsFound>,
 }
 
-/// Searches for `peer` in the LAN: query immediately and once more after 1 s; the first answer
-/// with addresses wins. Without an answer until `timeout`: empty list.
+/// Searches for `peer` in the LAN: query immediately and, without an answer, once more after 1 s.
+/// Whoever sees the query can answer it, so the first answer does not decide: until `timeout` it
+/// takes one from each of the first 4 senders, and only addresses of the LAN. Returns all of them.
 pub async fn find_mdns(o: MdnsFindOptions) -> std::io::Result<Vec<Vec<u8>>> {
     let mut idb = [0u8; 2];
     getrandom::fill(&mut idb).map_err(|e| std::io::Error::other(e.to_string()))?;
@@ -616,7 +660,7 @@ pub async fn find_mdns(o: MdnsFindOptions) -> std::io::Result<Vec<Vec<u8>>> {
     let (query, names) = mdns_query(
         &o.k_net,
         &o.peer,
-        mdns_day(o.now_ms.unwrap_or_else(now_ms)),
+        &mdns_days(o.now_ms.unwrap_or_else(now_ms)),
         id,
     );
     let to = o.to.unwrap_or(SocketAddr::from((MDNS_GROUP, MDNS_PORT)));
@@ -630,22 +674,38 @@ pub async fn find_mdns(o: MdnsFindOptions) -> std::io::Result<Vec<Vec<u8>>> {
     let deadline = tokio::time::Instant::now() + o.timeout;
     let mut again = Some(tokio::time::Instant::now() + Duration::from_secs(1));
     let mut buf = vec![0u8; MDNS_MAX_MESSAGE + 1];
-    loop {
+    let (mut all, mut senders) = (Vec::new(), HashSet::new());
+    while senders.len() < MDNS_ANSWERS {
         let wake = again.map_or(deadline, |a| a.min(deadline));
         match tokio::time::timeout_at(wake, sock.recv_from(&mut buf)).await {
             Ok(Ok((n, from))) => {
-                if let Some(r) = mdns_result(&buf[..n], id, &names, from.ip().is_loopback())
-                    && !r.is_empty()
-                {
-                    return Ok(r);
+                let r = mdns_result(&buf[..n], id, &names, from.ip().is_loopback());
+                let Some(mut news) = r.filter(|_| !senders.contains(&from)) else {
+                    continue;
+                };
+                let own = local_ips("::");
+                news.retain(|a| {
+                    let near = |ip: &[u8]| mdns_near(ip, &own);
+                    let cs = multiaddr_components(a).unwrap_or_default();
+                    cs.first().is_some_and(|c| near(c.value)) && !all.contains(a)
+                });
+                if news.is_empty() {
+                    continue;
                 }
+                again = None;
+                senders.insert(from);
+                if let Some(found) = &o.found {
+                    found(&news);
+                }
+                all.append(&mut news);
             }
             Ok(Err(e)) => return Err(e),
-            Err(_) if tokio::time::Instant::now() >= deadline => return Ok(vec![]),
+            Err(_) if tokio::time::Instant::now() >= deadline => break,
             Err(_) => {
                 again = None;
                 sock.send_to(&query, to).await?;
             }
         }
     }
+    Ok(all)
 }

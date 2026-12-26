@@ -10,6 +10,8 @@
 export const DHT_TIME_WINDOW_S = 60;
 /** At most this many nonces are remembered; beyond, new requests are dropped. */
 export const DHT_MAX_NONCES = 100_000;
+/** Once half of the nonces are taken, a network (IPv4 address or IPv6 /48) keeps at most this many. */
+export const DHT_NONCES_PER_NET = 100;
 /** Requests per IP (IPv6 /64) and second. */
 export const DHT_REQUESTS_PER_IP = 50;
 /** `store` per IP (IPv6 /64) and minute. */
@@ -21,14 +23,16 @@ export const DHT_PINGS_PER_S = 20;
 type Window = { start: number; counts: Map<string, number> };
 
 /** Limits of `createDhtGuard`; missing ones have their default. */
-export type DhtGuardLimits = { requestsPerIp: number; storesPerIp: number; nonces: number; pings: number };
+export type DhtGuardLimits = { requestsPerIp: number; storesPerIp: number; nonces: number; noncesPerNet: number; pings: number };
 
 /** What has come in lately, for `dhtAdmit`, `dhtAdmitStore` and `dhtAdmitPing`. */
 export type DhtGuard = DhtGuardLimits & {
-	/** Nonces by the time `t` of their request: a repeated packet has the same `t`. */
-	seen: Map<number, Set<string>>;
+	/** Nonces by the time `t` of their request, each with the network it came from: a repeated packet has the same `t`. */
+	seen: Map<number, Map<string, string>>;
 	/** Number of nonces in `seen`. */
 	remembered: number;
+	/** The same per network of the source. */
+	nets: Map<string, number>;
 	/** Second of the last cleaning of `seen`. */
 	cleaned: number;
 	requests: Window;
@@ -43,10 +47,12 @@ export function createDhtGuard(limits: Partial<DhtGuardLimits> = {}): DhtGuard {
 		requestsPerIp: DHT_REQUESTS_PER_IP,
 		storesPerIp: DHT_STORES_PER_IP,
 		nonces: DHT_MAX_NONCES,
+		noncesPerNet: DHT_NONCES_PER_NET,
 		pings: DHT_PINGS_PER_S,
 		...limits,
 		seen: new Map(),
 		remembered: 0,
+		nets: new Map(),
 		cleaned: 0,
 		requests: empty(),
 		stores: empty(),
@@ -88,6 +94,11 @@ function clean(g: DhtGuard, nowS: number): void {
 	for (const [t, nonces] of g.seen) {
 		if (t >= nowS - DHT_TIME_WINDOW_S) continue;
 		g.remembered -= nonces.size;
+		for (const net of nonces.values()) {
+			const n = g.nets.get(net)! - 1;
+			if (n > 0) g.nets.set(net, n);
+			else g.nets.delete(net);
+		}
 		g.seen.delete(t);
 	}
 }
@@ -100,19 +111,22 @@ export type DhtVerdict = "ok" | "time" | "replay" | "rate" | "full";
 
 /**
  * Decides on a request that has been decrypted and read, before anything expensive. `ip`: key
- * of the source (IPv4 address or IPv6 /64), `nonce`: that of its packet as text, `t`: its
- * time. `nowS` is the Unix time, `clockMs` a clock that is never set back. Only an accepted
- * request takes room for its nonce, so one IP cannot fill the memory beyond its limit.
+ * of the source (IPv4 address or IPv6 /64), `net`: that of its network (`dhtNet`), `nonce`: that of
+ * its packet as text, `t`: its time. `nowS` is the Unix time, `clockMs` a clock that is never set
+ * back. Only an accepted request takes room for its nonce. The second half of the room is for
+ * networks that ask little: so a few that ask much do not silence the server for everybody.
  */
-export function dhtAdmit(g: DhtGuard, ip: string, nonce: string, t: number, nowS: number, clockMs: number): DhtVerdict {
+export function dhtAdmit(g: DhtGuard, ip: string, net: string, nonce: string, t: number, nowS: number, clockMs: number): DhtVerdict {
 	if (Math.abs(nowS - t) > DHT_TIME_WINDOW_S) return "time";
 	clean(g, nowS);
 	let nonces = g.seen.get(t);
 	if (nonces?.has(nonce)) return "replay";
 	if (!take(g.requests, ip, g.requestsPerIp, REQUESTS_MS, clockMs)) return "rate";
-	if (g.remembered >= g.nonces) return "full";
-	if (!nonces) g.seen.set(t, (nonces = new Set()));
-	nonces.add(nonce);
+	const mine = g.nets.get(net) ?? 0;
+	if (g.remembered >= g.nonces || (g.remembered * 2 >= g.nonces && mine >= g.noncesPerNet)) return "full";
+	if (!nonces) g.seen.set(t, (nonces = new Map()));
+	nonces.set(nonce, net);
+	g.nets.set(net, mine + 1);
 	g.remembered++;
 	return "ok";
 }

@@ -127,6 +127,9 @@ pub struct RunningNode {
     pub local: Option<String>,
     /// What runs besides TCP: `mdns`, `pkarr`, `dht`, `mainline`.
     pub discovery: Vec<String>,
+    /// What went wrong when the node handed its entry to the pkarr relays at the start; it tries
+    /// again. Worth a line in the log.
+    pub pkarr_error: Option<String>,
     /// UDP port of the mDNS answers, if on.
     pub mdns_port: Option<u16>,
     /// UDP port of the own DHT, if on (2.3).
@@ -639,14 +642,19 @@ pub async fn run_node(path: &Path, opts: RunOptions) -> Result<RunningNode, Stri
         dials_per_ip,
         clock,
     );
+    let heard = Arc::new(crate::reach::ReachHeard::default());
     let rpc = {
         let (setup, hook, skip) = (setup.clone(), opts.on_handler_error, opts.skip_output_check);
+        let h = heard.clone();
+        let hear = Arc::new(move |p: &PeerId| crate::reach::reach_heard(&h, p))
+            as Arc<dyn Fn(&PeerId) + Send + Sync>;
         let ping_after = opts.ping_after;
         Arc::new(move || {
             let base = node_rpc_config(&setup);
             RpcConfig {
                 on_handler_error: hook.clone(),
                 check_output: !skip,
+                heard: Some(hear.clone()),
                 ping_after: ping_after.or(base.ping_after),
                 ..base
             }
@@ -684,6 +692,7 @@ pub async fn run_node(path: &Path, opts: RunOptions) -> Result<RunningNode, Stri
         web_sockets: Vec::new(),
         local: None,
         discovery: Vec::new(),
+        pkarr_error: None,
         tasks: Vec::new(),
         mdns_port: None,
         dht_port: None,
@@ -938,6 +947,7 @@ pub async fn run_node(path: &Path, opts: RunOptions) -> Result<RunningNode, Stri
             record.clone(),
             base,
             bound,
+            heard.clone(),
             recheck.clone(),
         )));
         // relays (12.3, PLANUNG U1–U6): a reservation at each, not while public
@@ -969,9 +979,9 @@ pub async fn run_node(path: &Path, opts: RunOptions) -> Result<RunningNode, Stri
         }
         let mut pkarr = None;
         if !c.pkarr.is_empty() {
-            let (task, again) = crate::run_reach::start_pkarr(setup.clone(), c.pkarr.clone())
-                .await
-                .map_err(|e| format!("pkarr: {e}"))?;
+            let (task, again, error) =
+                crate::run_reach::start_pkarr(setup.clone(), c.pkarr.clone()).await;
+            n.pkarr_error = error;
             n.tasks.push(task);
             pkarr = Some(again);
             n.discovery.push("pkarr".into());

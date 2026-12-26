@@ -175,6 +175,22 @@ class Store:
             del self.rows[target]
         return self.rows.get(target)
 
+    @staticmethod
+    def network(ip):
+        a = canon(ip)
+        return a.packed.hex() if a.version == 4 else a.packed[:6].hex()
+
+    def loser(self, src):
+        """Who gives way in a full store: of the network with the most entries the one that ends first."""
+        net = lambda s: s if len(s) == 8 else s[:12]
+        count = {}
+        for r in self.rows.values():
+            count[net(r[3])] = count.get(net(r[3]), 0) + 1
+        most = min(count, key=lambda k: (-count[k], k))
+        if count[most] < count.get(net(src), 0) + 2:
+            return None
+        return min((r[1], t) for t, r in self.rows.items() if net(r[3]) == most)[1]
+
     def put(self, target, seq, exp, entry, ip, valid, closer, now):
         """Result and whether the signature had to be checked."""
         if exp < now:
@@ -191,10 +207,17 @@ class Store:
             if have[0] >= seq:
                 return "old", False
             src = have[3]
-        elif len(self.rows) >= self.most or sum(r[3] == src for r in self.rows.values()) >= self.per_ip:
+        elif sum(r[3] == src for r in self.rows.values()) >= self.per_ip:
             return "full", False
+        out = None
+        if not have and len(self.rows) >= self.most:
+            out = self.loser(src)
+            if out is None:
+                return "full", False
         if not valid:
             return "invalid", True
+        if out is not None:
+            del self.rows[out]
         self.rows[target] = (seq, exp, entry, src)
         return "ok", True
 
@@ -443,6 +466,16 @@ c.fill(7).put("8001", "e1").fill(1, first=7).put("8001", "e1").put("8001", "e2",
 Case("store: full in total", most=3).put("aa01", "e1", ip="192.0.2.1").put("aa02", "e1", ip="192.0.2.2", exp=1000) \
     .put("aa03", "e1", ip="192.0.2.3").put("aa04", "e1", ip="192.0.2.4").put("aa01", "e2", ip="192.0.2.4", seq=1) \
     .wait(1001).put("aa04", "e1", ip="192.0.2.4").read("aa02").put("aa04", "e1", ip="192.0.2.4")
+Case("store: full, the network with the most entries gives way", most=6).put("aa01", "e1", exp=9000).put("aa02", "e1", exp=5000).put("aa03", "e1", exp=5000) \
+    .put("aa04", "e1", exp=8000).put("aa05", "e1", exp=9000).put("aa06", "e1", ip="192.0.2.9", exp=1000) \
+    .put("aa07", "e1", exp=9000).put("aa08", "e1", ip="192.0.2.2", valid=False).put("aa08", "e1", ip="192.0.2.2").put("aa09", "e1", ip="192.0.2.3") \
+    .put("aa0a", "e1", ip="192.0.2.4").put("aa0b", "e1", ip="192.0.2.5").put("aa08", "e2", ip="192.0.2.5", seq=1)
+c = Case("store: full, a network of IPv6 is the /48", most=5)
+for i in range(4):
+    c.put(f"aa0{i}", "e1", ip=f"2001:db8:0:{i}::1", exp=5000 + i)
+c.put("aa08", "e1", ip="192.0.2.1", exp=100).put("aa09", "e1", ip="2001:db8:0:9::1").put("aa0a", "e1", ip="2001:db8:1::1").put("aa0b", "e1", ip="192.0.2.1").put("aa0c", "e1", ip="192.0.2.1")
+Case("store: full, two networks with the same number", most=6).put("aa01", "e1", ip="192.0.2.7").put("aa02", "e1", ip="192.0.2.7").put("aa03", "e1", ip="192.0.2.7") \
+    .put("aa04", "e1", ip="192.0.2.5").put("aa05", "e1", ip="192.0.2.5").put("aa06", "e1", ip="192.0.2.5").put("aa07", "e1", ip="192.0.2.1").put("aa08", "e1", ip="192.0.2.1").put("aa09", "e1", ip="192.0.2.1")
 Case("store: full per source", per_ip=2).put("aa01", "e1").put("aa02", "e1").put("aa03", "e1").put("aa03", "e1", ip="::ffff:192.0.2.1") \
     .put("aa03", "e1", ip="192.0.2.2").put("aa02", "e2", seq=1).put("aa03", "e2", seq=1)
 Case("store: IPv6 counts per /64", per_ip=2).put("aa01", "e1", ip="2001:db8::1").put("aa02", "e1", ip="2001:db8::ffff:0:0:1") \
@@ -496,6 +529,14 @@ for step in range(300):
     else:
         c.sweep()
 
+rnd = random.Random(4)
+c = Case("random walk, full store", most=20, per_ip=8)
+for step in range(300):
+    c.quiet = step % 50 != 49
+    c.wait(rnd.choice([1, 1000, 10_000]))
+    ip = rnd.choice(["192.0.2.1", "192.0.2.1", f"192.0.2.{rnd.randrange(2, 9)}", f"2001:db8:{rnd.randrange(3)}:{rnd.randrange(3)}::1"])
+    c.put(f"8{rnd.randrange(256):03x}", "e1", ip=ip, exp=rnd.choice([60_000, 90_000, HOUR]), valid=rnd.random() < 0.9)
+
 
 COMMENT = [
     "Alligator v2, routing table and store of the DHT (SPEC 2.2; PLANUNG 69: DH9, DH11, DH12, DH16, DX1, DX4). The expectations come from an independent model (dht-table.py) outside the three implementations.",
@@ -503,7 +544,7 @@ COMMENT = [
     "A node is [id, ip, port, tcpPort or null]; its peer ID is left out, the table knows nodes only by their ID.",
     "candidate: a node is named as server in a request or an answer. pong: it has answered an own request with a valid signature. fail: it has not answered in time. remove: the node is deleted. After each of them, ping is the node to ask next, or null.",
     "nearest: the up to n contacts closest to target, closest first, but of one public /24 or /48 all beyond perSubnet only after all others; closer: how many contacts are closer to target than self, of one such subnet at most perSubnet (0: no limit for both).",
-    "store: closer comes from the table; valid is what the check of the signature would say, checked whether it had to be asked. read: the entry or null. sweep: dropped entries.",
+    "store: closer comes from the table; in a full store the network (IPv4 address or IPv6 /48) with the most entries gives way, with the one of them that ends first, if it has at least two more than that of ip; valid is what the check of the signature would say, checked whether it had to be asked. read: the entry or null. sweep: dropped entries.",
     "table after the step (missing in the long fillings and random walks): [bucket, contacts, replacements] for every bucket that is not empty, both lists in the order of the last answer, oldest first; each contact is [id, ip, port, tcpPort, lastSeen, fails, moved], moved = [ip, port, tcpPort] or null.",
     "store after the step: entries as [target, seq, exp, entry] by target, sources as [key, number] by key (IPv4 address or IPv6 /64).",
 ]

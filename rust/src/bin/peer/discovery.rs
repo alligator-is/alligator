@@ -16,6 +16,7 @@ pub(crate) async fn mdns_client(
         to: at,
         timeout: Duration::from_secs(3),
         now_ms: None,
+        found: None,
     })
     .await
     .unwrap_or_else(|e| fail(&format!("mDNS: {e}")));

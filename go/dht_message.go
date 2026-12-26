@@ -12,6 +12,7 @@ import (
 	"net"
 	"slices"
 
+	"golang.org/x/crypto/blake2s"
 	"golang.org/x/crypto/chacha20poly1305"
 )
 
@@ -141,8 +142,8 @@ func EncodeDHTRequest(r DHTRequest) ([]byte, error) {
 	return dhtChecked(m)
 }
 
-// dhtSignedPart is [typ + 128, txid, body], what the signature of an answer covers.
-func dhtSignedPart(txid []byte, r DHTReply) ([]any, error) {
+// dhtAnswerPart is [typ + 128, txid, body], the first part of an answer.
+func dhtAnswerPart(txid []byte, r DHTReply) ([]any, error) {
 	var body []any
 	switch r.Kind {
 	case DHTPing:
@@ -167,42 +168,46 @@ func dhtSignedPart(txid []byte, r DHTReply) ([]any, error) {
 	return []any{uint64(slices.Index(dhtKinds, r.Kind)) + dhtAnswerBit, txid, body}, nil
 }
 
-func dhtAnswerTBS(part []any) ([]byte, error) {
-	b, err := EncodeValue(part)
+// dhtAnswerTBS is what the signature of an answer covers: also the whole request, as its hash.
+// Otherwise somebody in between could pass on the honest answer to another question.
+func dhtAnswerTBS(request []byte, part []any) ([]byte, error) {
+	h := blake2s.Sum256(request)
+	b, err := EncodeValue(append(slices.Clone(part), h[:]))
 	return append(bytes.Clone(dhtMessageLabel), b...), err
 }
 
 // EncodeDHTAnswer returns the bytes of a signed answer.
 func EncodeDHTAnswer(a DHTAnswer) ([]byte, error) {
-	part, err := dhtSignedPart(a.TxID, a.Reply)
+	part, err := dhtAnswerPart(a.TxID, a.Reply)
 	if err != nil {
 		return nil, err
 	}
 	return dhtChecked(append(part, []byte(a.PeerID), a.Sig))
 }
 
-// CreateDHTAnswer signs an answer to the request with this txid. The signature is fresh because
-// the asking node has chosen the txid.
-func CreateDHTAnswer(id Identity, txid []byte, r DHTReply) (DHTAnswer, error) {
-	part, err := dhtSignedPart(txid, r)
+// CreateDHTAnswer signs an answer to request, the message from its packet; txid is the one in it.
+// The signature is fresh because the asking node has chosen the txid.
+func CreateDHTAnswer(id Identity, request, txid []byte, r DHTReply) (DHTAnswer, error) {
+	part, err := dhtAnswerPart(txid, r)
 	if err != nil {
 		return DHTAnswer{}, err
 	}
-	tbs, err := dhtAnswerTBS(part)
+	tbs, err := dhtAnswerTBS(request, part)
 	if err != nil {
 		return DHTAnswer{}, err
 	}
 	return DHTAnswer{TxID: txid, Reply: r, PeerID: id.PeerID, Sig: ed25519.Sign(id.Ed25519, tbs)}, nil
 }
 
-// VerifyDHTAnswer checks the signature with the key from the peer ID in the answer (strictly,
-// SPEC 1). It costs more than everything before it: only for an answer to an own open txid.
-func VerifyDHTAnswer(a DHTAnswer) bool {
-	part, err := dhtSignedPart(a.TxID, a.Reply)
+// VerifyDHTAnswer checks the signature of an answer to request with the key from the peer ID in it
+// (strictly, SPEC 1). It costs more than everything before it: only for an answer to an own open
+// txid.
+func VerifyDHTAnswer(request []byte, a DHTAnswer) bool {
+	part, err := dhtAnswerPart(a.TxID, a.Reply)
 	if err != nil {
 		return false
 	}
-	tbs, err := dhtAnswerTBS(part)
+	tbs, err := dhtAnswerTBS(request, part)
 	return err == nil && VerifyEd25519(a.Sig, tbs, PeerIDEd25519(a.PeerID))
 }
 
