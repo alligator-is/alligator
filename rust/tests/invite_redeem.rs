@@ -2,6 +2,7 @@
 //! go/invite_redeem_test.go: `$invite` at A, `accept_invite` at B, admission, brakes, HELLO
 //! without code, revoke and privacy; confirmation and counter-token (`back`).
 
+use alligator::issue::{Grant, create_root, issue_token};
 use alligator::run::{
     RunOptions, RunningNode, accept_device, accept_invite, close_node, node_conns, node_dial,
     run_node,
@@ -631,6 +632,64 @@ async fn confirm_hook() {
         .find(|r| r.label.as_deref() == Some("nein"))
         .unwrap();
     assert_eq!(rec.uses, 1, "a refusal uses nothing");
+    close_node(&a);
+    close_node(&b);
+}
+
+#[tokio::test]
+async fn confirm_slowly() {
+    // a human takes long to confirm: the tokens of the inviting node count here all the same (8.7,
+    // PLANUNG GZ14)
+    let root = create_root(seed(90), Profile::Classic).unwrap();
+    // the node waits three times this long for tokens: it has given up before the confirmation
+    let extra = format!(
+        r#"{INVITE}, "roots": ["{}"], "limits": {{"datalogTimeMs": 1000, "admissionS": 1}}"#,
+        root_id_text(&root.root_id)
+    );
+    let a_dir = node_dir("sa", 1, "classic", INVITE);
+    let b_dir = node_dir("sb", 2, "classic", &extra);
+    let held = issue_token(
+        &root,
+        &Grant {
+            holder: create_identity(seed(1), Profile::Classic)
+                .unwrap()
+                .peer_id
+                .0,
+            rights: vec!["echo".into()],
+            expires: Some(now_s() as i64 + 3600),
+            ..Grant::default()
+        },
+    )
+    .unwrap();
+    std::fs::create_dir_all(a_dir.join("held")).unwrap();
+    save_held(&a_dir.join("held"), &held).unwrap();
+    let a = run_node(
+        &a_dir.join("node.json"),
+        RunOptions {
+            methods: methods(),
+            on_invite: Some(Arc::new(|_| {
+                Box::pin(async {
+                    tokio::time::sleep(Duration::from_millis(3300)).await;
+                    true
+                })
+            })),
+            ..RunOptions::default()
+        },
+    )
+    .await
+    .unwrap();
+    let b = run(&b_dir, methods()).await;
+    let addr = a.addresses[0].clone();
+    let inv = new_invite(&a_dir, &a.peer_id, &addr, confirm_create("slow"), now_s());
+    accept_invite(&b, &invite_text(&inv).unwrap(), None)
+        .await
+        .unwrap();
+    let back = node_conns(&a, &b.peer_id)[0].clone();
+    let end = std::time::Instant::now() + Duration::from_secs(3);
+    while invoke_name(&back, "echo", vec![t("back")]).await != Ok(t("back")) {
+        assert!(std::time::Instant::now() < end, "still no right");
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
     close_node(&a);
     close_node(&b);
 }

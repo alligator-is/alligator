@@ -276,6 +276,7 @@ const STORES: Record<string, string> = {
 	"revocations.roots": "revocations",
 	"rpc.unknownRoots": CONN,
 	"rpc.own": "the own tokens",
+	"rpc.shown": "refs of the own tokens presented over this connection",
 	"websocket.headers": "one request",
 };
 

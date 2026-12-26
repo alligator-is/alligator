@@ -95,6 +95,40 @@ func TestInviteConfirmHook(t *testing.T) {
 	}
 }
 
+// A human takes long to confirm: the tokens of the inviting node count here all the same (8.7,
+// PLANUNG GZ14).
+func TestInviteConfirmSlow(t *testing.T) {
+	rootID, _, _ := OwnRootID(seedOf(7), ProfileClassic)
+	aDir := confirmDir(t, 1, "classic")
+	// the node waits three times this long for tokens: it has given up before the confirmation
+	bDir := redeemDir(t, 2, "classic", map[string]any{"invite": map[string]any{"groups": []string{"visitors"}},
+		"roots": []string{RootIDText(rootID)}, "limits": map[string]any{"datalogTimeMs": 1000, "admissionS": 1}})
+	idA, _ := NewIdentity(seedOf(1), ProfileClassic)
+	os.Mkdir(filepath.Join(aDir, "held"), 0o700)
+	if err := saveHeld(filepath.Join(aDir, "held"), accessToken(t, []byte(idA.PeerID), "echo")); err != nil {
+		t.Fatal(err)
+	}
+	a := runOrFail(t, aDir, RunOptions{Methods: redeemMethods, OnInvite: func(InvitePending) bool {
+		time.Sleep(3300 * time.Millisecond)
+		return true
+	}})
+	b := runOrFail(t, bDir, RunOptions{Methods: redeemMethods})
+	ctx := context.Background()
+	_, text := inviteTextOf(t, aDir, a.PeerID, a.Addresses[0], InviteCreate{Confirm: true, ConfirmSet: true})
+	if _, err := AcceptInvite(ctx, b, text, nil); err != nil {
+		t.Fatal(err)
+	}
+	for end := time.Now().Add(3 * time.Second); ; time.Sleep(20 * time.Millisecond) {
+		v, err := InvokeName(ctx, NodeConns(a, b.PeerID)[0], "echo", []any{"back"})
+		if err == nil && v == "back" {
+			return
+		}
+		if time.Now().After(end) {
+			t.Fatal("still no right", v, err)
+		}
+	}
+}
+
 func TestInviteConfirmAdmin(t *testing.T) {
 	dir := confirmDir(t, 1, "classic")
 	s := serveA(t, dir)

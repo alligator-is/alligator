@@ -20,6 +20,8 @@ over_quic![
     without_valid_token_node_closes,
     own_connection_stays_open_and_answers_403,
     open_mode,
+    only_who_may_be_admitted_sees_the_tokens,
+    a_node_shows_its_tokens_to_whom_it_has_dialed,
     revocation_takes_effect_immediately,
 ];
 
@@ -111,13 +113,14 @@ async fn start_with(
     a: Arc<Access>,
     svc: Arc<Service>,
 ) -> (String, mpsc::UnboundedReceiver<RpcConn>) {
-    start_inviting(a, svc, None).await
+    start_inviting(a, svc, None, vec![]).await
 }
 
 async fn start_inviting(
     a: Arc<Access>,
     svc: Arc<Service>,
     invite: Option<InviteHook>,
+    tokens: Vec<TokenBundle>,
 ) -> (String, mpsc::UnboundedReceiver<RpcConn>) {
     let (tx, rx) = mpsc::unbounded_channel::<RpcConn>();
     let cfg = NodeConfig {
@@ -140,6 +143,7 @@ async fn start_inviting(
         rpc: Arc::new(move || RpcConfig {
             access: Some(a.clone()),
             invite: invite.clone(),
+            tokens: tokens.clone(),
             ..RpcConfig::default()
         }),
         on_conn: Some(Arc::new(move |c| {
@@ -291,7 +295,7 @@ async fn goaway_loses_no_deferred_call() {
         })
     });
     let a = access(false, None, Duration::from_secs(2));
-    let (addr, mut conns) = start_inviting(a, svc.clone(), Some(invite)).await;
+    let (addr, mut conns) = start_inviting(a, svc.clone(), Some(invite), vec![]).await;
     let duplicate = |c: &RpcConn| goaway_rpc(c, GOAWAY_DUPLICATE, DEFAULT_DRAIN_GRACE, None);
     // the own $goaway: the call did not run and may be repeated elsewhere
     let c = dial(&addr, &svc, vec![], vec![]).await;
@@ -579,6 +583,122 @@ async fn open_mode() {
         code(invoke_name(&c, "echo", vec![Value::Text("x".into())]).await),
         CODE_FORBIDDEN
     );
+}
+
+/// Asks for a token of the other side; 0 if it is this one, otherwise the code.
+async fn ask(c: &RpcConn, own: &TokenBundle) -> u64 {
+    let r = invoke(c, METHOD_TOKEN, vec![Value::Bytes(token_ref(&own.token))]).await;
+    if let Ok(v) = &r {
+        assert_eq!(*v, bundle_value(own));
+    }
+    code(r)
+}
+
+#[tokio::test]
+async fn only_who_may_be_admitted_sees_the_tokens() {
+    // 8.7, 8.10, PLANUNG GZ14
+    let svc = service();
+    let own = token(&id(&S2), &["payroll"]);
+    for open in [false, true] {
+        let a = access(open, None, Duration::from_millis(300));
+        let (addr, mut rx) = start_inviting(a.clone(), svc.clone(), None, vec![own.clone()]).await;
+        // a stranger: like any other call without admission, and also in the open mode nothing
+        let stranger = dial(&addr, &svc, vec![], vec![]).await;
+        let want = if open {
+            CODE_FORBIDDEN
+        } else {
+            CODE_CONNECTION_LOST
+        };
+        assert_eq!(ask(&stranger, &own).await, want, "open: {open}");
+        if open {
+            // but the application may show one to it, e.g. before it calls back
+            let back = rx.recv().await.unwrap();
+            present_tokens(&back, std::slice::from_ref(&own))
+                .await
+                .unwrap();
+            assert_eq!(ask(&stranger, &own).await, 0);
+        }
+        let tok = token(&id(&S1), &["echo"]);
+        let refs = token_refs_of(std::slice::from_ref(&tok));
+        let c = dial(&addr, &svc, vec![tok.clone()], refs).await;
+        assert_eq!(ask(&c, &own).await, 0, "open: {open}");
+        // once its token is revoked it stays connected, but sees nothing any more
+        let root = PrivateKey::from_bytes(&ROOT, Algorithm::Ed25519).unwrap();
+        let b = Biscuit::from(&tok.token, root.public()).unwrap();
+        revoke(
+            &mut a.authorizer.lock().unwrap(),
+            &b.revocation_identifiers()[..1],
+        );
+        assert_eq!(ask(&c, &own).await, CODE_FORBIDDEN, "open: {open}");
+    }
+    // what waits is answered as soon as the peer is admitted: with `$present`, or by an invitation
+    let tok = token(&id(&S1), &["echo"]);
+    let given = tok.clone();
+    let hook: InviteHook = Arc::new(move |_| {
+        let t = given.clone();
+        Box::pin(async move { Ok((Value::Text("in".into()), t)) })
+    });
+    for invited in [false, true] {
+        let a = access(false, None, Duration::from_secs(2));
+        let (addr, _rx) =
+            start_inviting(a, svc.clone(), Some(hook.clone()), vec![own.clone()]).await;
+        let c = dial(&addr, &svc, vec![], vec![]).await;
+        let waiting = tokio::spawn({
+            let (c, own) = (c.clone(), own.clone());
+            async move { ask(&c, &own).await }
+        });
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        assert!(!waiting.is_finished(), "answered before admission");
+        if invited {
+            let v = invoke(&c, METHOD_INVITE, vec![]).await;
+            assert_eq!(v, Ok(Value::Text("in".into())));
+        } else {
+            present_tokens(&c, std::slice::from_ref(&tok))
+                .await
+                .unwrap();
+        }
+        assert_eq!(waiting.await.unwrap(), 0, "invited: {invited}");
+    }
+}
+
+#[tokio::test]
+async fn a_node_shows_its_tokens_to_whom_it_has_dialed() {
+    // admitted or not (8.7, PLANUNG GZ14)
+    let svc = service();
+    let (addr, mut rx) = start_with(access(true, None, DEFAULT_ADMISSION), svc.clone()).await;
+    let sid = id(&S2);
+    let cfg = HandshakeConfig {
+        profile: Profile::Classic,
+        app_key: "test",
+        seed: &S1,
+        remote: Some(&sid),
+        ephemeral: None,
+        keys: None,
+        kem_random: None,
+        net: None,
+    };
+    let tok = token(&id(&S1), &["echo"]);
+    let hello = Hello {
+        manifest_hash: svc.manifest_hash.clone(),
+        token_refs: token_refs_of(std::slice::from_ref(&tok)),
+        ..Hello::default()
+    };
+    let sc = over::connect(&addr, &cfg, &hello).await.unwrap();
+    let c = serve_rpc(
+        sc,
+        Some(svc.clone()),
+        RpcConfig {
+            access: Some(access_for(&id(&S1), false, None, DEFAULT_ADMISSION)),
+            tokens: vec![tok.clone()],
+            ..RpcConfig::default()
+        },
+    );
+    let hi = || vec![Value::Text("hi".into())];
+    assert_eq!(
+        invoke_name(&c, "echo", hi()).await,
+        Ok(Value::Text("hi".into()))
+    );
+    assert_eq!(ask(&rx.recv().await.unwrap(), &tok).await, 0);
 }
 
 #[tokio::test]

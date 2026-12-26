@@ -196,8 +196,8 @@ func handleCall(c *RPCConn, l *lane, f Frame, held []Frame) bool {
 		sendError(c, l, f.ID, CodeTooMany)
 		return true
 	}
-	// Closed mode (8.10): until admission only $token and $present; in both modes
-	// CALLs wait until the tokens from the HELLO are loaded (8.7).
+	// Closed mode (8.10): until admission only $present, and $token for a peer that may see the token;
+	// in both modes CALLs wait until the tokens from the HELLO are loaded (8.7).
 	// $invite too, it brings the token (EL9)
 	tokenMethod := f.Method == MethodToken || f.Method == MethodPresent || f.Method == MethodInvite
 	withArgs := tokenMethod || f.Method == MethodRevocations || f.Method == MethodLookup || f.Method == MethodDescribe
@@ -205,12 +205,13 @@ func handleCall(c *RPCConn, l *lane, f Frame, held []Frame) bool {
 	// a relay with guests answers them without admission, once their tokens are loaded (RF2)
 	guest := guestFrom(c, f.Method)
 	open := c.admitted || runsUnadmitted(c, f.Method)
-	if c.refused && !open && !tokenMethod && f.Method != MethodPing {
+	early := f.Method == MethodPing || tokenMethod && (f.Method != MethodToken || mayFetch(c, f.Args))
+	if c.refused && !open && !early {
 		c.mu.Unlock()
 		sendError(c, l, f.ID, CodeForbidden)
 		return true
 	}
-	if (!open || c.helloLoad) && !tokenMethod && f.Method != MethodPing {
+	if (!open || c.helloLoad) && !early {
 		fits := holdCall(c, l, f)
 		c.mu.Unlock()
 		if !fits {

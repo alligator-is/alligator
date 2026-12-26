@@ -22,7 +22,7 @@ use crate::revocations::RevocationStore;
 use crate::rpc_inbound::read_loop;
 use crate::transport::SecureConn;
 use crate::waiting::WaitingCall;
-use std::collections::{HashMap, VecDeque};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::future::Future;
 use std::pin::Pin;
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
@@ -369,6 +369,8 @@ pub struct RpcInner {
     pub(crate) remote_addr: Option<std::net::SocketAddr>,
     /// own tokens by token-ref
     pub(crate) own: Mutex<HashMap<Vec<u8>, TokenBundle>>,
+    /// refs of the own tokens presented here with `$present`: the peer may fetch them (8.7)
+    pub(crate) shown: Mutex<HashSet<Vec<u8>>>,
     pub(crate) lookup: Option<Arc<crate::lookup::Lookup>>,
     pub(crate) invite: Option<InviteHook>,
     pub(crate) invite_from: Option<String>,
@@ -489,6 +491,7 @@ pub fn serve_rpc(conn: SecureConn, service: Option<Arc<Service>>, cfg: RpcConfig
         audit: cfg.audit,
         remote_addr,
         own: Mutex::new(own),
+        shown: Mutex::default(),
         lookup: cfg.lookup,
         invite: cfg.invite,
         invite_from,

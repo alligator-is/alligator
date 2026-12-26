@@ -966,3 +966,6 @@ Phase 3b (Admin-API, Schritte in PLANUNG.md, Abschnitt 5b):
   Nachricht, der älteste laufende Handshake macht Platz, und wer nichts abnimmt, belegt nicht beliebig viel Speicher. Ein Stream, den
   niemand liest, hält die anderen nicht auf. Alte und neue Knoten verstehen sich über TCP und WebSocket; über QUIC muss die erste
   Nachricht jetzt auf dem ersten Stream kommen, das war in keiner Veröffentlichung anders. SPEC 0.174.
+- Tokens nicht mehr für Fremde (2026-12-26): Wer nur den Netzschlüssel (`appKey`) kennt, kann nicht mehr lesen, welche Rechte und Gruppen ein
+  Knoten hat. Er zeigt seine Tokens nur noch, wen er selbst anruft und wer bei ihm zugelassen ist. Alte und neue Knoten verstehen sich.
+  SPEC 0.175.

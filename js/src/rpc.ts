@@ -29,7 +29,7 @@ export { notifyId, notifyName, invoke, remoteManifest, invokeName, describe, des
 export { type Stream, openStream, openStreamName, streamSend, streamCloseSend, streamRecv, streamResult, checkResult, validateStream, describedSchema, streamCancel, streamEnded, items, streamBuffered } from "./stream.ts";
 export { DEFAULT_WRITE_TIMEOUT_MS, MAX_WAITING, SEND_HIGH, waitingBytes } from "./outbox.ts";
 export { DEFAULT_DRAIN_GRACE_MS, valueSize, bufferedBytes, openCalls, loadCalls, drainRpc, GOAWAY, sendGoaway, goawayRpc, goingAway } from "./goaway.ts";
-export { type RpcParts, installRpcParts, admitIfTokens, INVITE_REST_MS, lookupPeer, presentTokens, MAX_REVOCATIONS_PER_POLL, pollRevocations } from "./rpc-access.ts";
+export { type RpcParts, installRpcParts, admitIfTokens, fetchTokens, INVITE_REST_MS, lookupPeer, presentTokens, showsTokens, MAX_REVOCATIONS_PER_POLL, pollRevocations } from "./rpc-access.ts";
 
 export { CODE, FIRST_APP_ERROR_CODE, receivedCode, sendableCode } from "./callstate.ts";
 
@@ -201,6 +201,8 @@ export type RpcConn = {
 	counted: boolean;
 	/** own tokens by token-ref (hex) */
 	own: Map<string, TokenBundle>;
+	/** refs (hex) of the own tokens presented here with `$present`: the peer may fetch them (8.7) */
+	shown: Set<string>;
 	/** closed mode: peer admitted (8.10) */
 	admitted: boolean;
 	/** tokens from the HELLO are still loading: CALLs wait (8.7), at most until the deadline */
@@ -282,6 +284,7 @@ export function serveRpc(sc: SecureConn, service: Service | undefined, cfg: RpcC
 		access: cfg.access,
 		counted: false,
 		own: new Map(ownTokens(cfg, sc.remotePeerId).map((b) => [toHex(tokenRef(b.token)), b])),
+		shown: new Set(),
 		// who still comes with a replaced appKey gets nothing without a token (2.6)
 		admitted: !cfg.access || (cfg.access.mode === "open" && !sc.oldKey),
 		helloLoading: false,

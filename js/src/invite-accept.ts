@@ -19,7 +19,7 @@ import { METHOD } from "./manifest.ts";
 import { keepForeignToken, type NodeSetup } from "./node.ts";
 import { keysNow } from "./node-keys.ts";
 import { parseRootIdText, rootIdText } from "./roots.ts";
-import { admitIfTokens, callError, invoke, isCallError, type RpcConn } from "./rpc.ts";
+import { admitIfTokens, callError, fetchTokens, invoke, isCallError, type RpcConn } from "./rpc.ts";
 import { issueInviteToken } from "./invites.ts";
 import { bad, type InviteRecord, saveInviteRecord, loadInviteRecords } from "./invite-records.ts";
 import { revokeRedemptions, storeInviteRecord } from "./invite-redeem.ts";
@@ -198,6 +198,7 @@ export async function acceptInviteWith(o: InviteAcceptor, text: string, opts: In
 		if (addToken(n.authorizer, inv.peerId, b) === "ok" && n.rpc.access) storePut(n.rpc.access.store, b);
 		admitIfTokens(conn);
 	}
+	void fetchTokens(conn).catch(() => {}); // it shows its own only now
 	// only now does this node follow the one that invited it (2.6)
 	n.onAccepted?.(conn);
 	return { conn, peer: inv.peerId, rootId, ref, bundle, back: back !== undefined, device, devices };

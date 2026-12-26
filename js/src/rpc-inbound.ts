@@ -17,7 +17,7 @@ import { type CallEntry, stepEntry } from "./rpc-calls.ts";
 import { type Stream, streamSend, items } from "./stream.ts";
 import { onGoaway, readingRests, refuseHopeless } from "./goaway.ts";
 import { holdCall, holdFrame } from "./waiting.ts";
-import { inviteFrom, guestFrom, runsUnadmitted, countsAsLoad, isLoadName, isFreeName, rightTo, rightToLoad, BUSY_TEXT, inviteAnswer, tokenAnswer, presentAnswer, lookupHandler, revocationsAnswer, auditCall, auditConn } from "./rpc-access.ts";
+import { inviteFrom, guestFrom, runsUnadmitted, countsAsLoad, isLoadName, isFreeName, rightTo, rightToLoad, mayFetch, BUSY_TEXT, inviteAnswer, tokenAnswer, presentAnswer, lookupHandler, revocationsAnswer, auditCall, auditConn } from "./rpc-access.ts";
 
 
 /** Does the ID belong to the own calls? Initiator odd, responder even (SPEC 6.1). */
@@ -112,10 +112,10 @@ export function handleCall(c: RpcConn, id: number, method: number, args: Value[]
 		sendFrame(c, { type: "error", id, code: CODE.tooMany });
 		return true;
 	}
-	// Closed mode (8.10): until admission only $token and $present; in both modes
-	// CALLs wait until the tokens from the HELLO are loaded (8.7).
+	// Closed mode (8.10): until admission only $present, and $token for a peer that may see the token;
+	// in both modes CALLs wait until the tokens from the HELLO are loaded (8.7).
 	// $ping is always answered, also before admission, without rights (SPEC 4, LB2)
-	const early = method === METHOD.token || method === METHOD.present || method === METHOD.ping || method === METHOD.invite;
+	const early = (method === METHOD.token && mayFetch(c, args)) || method === METHOD.present || method === METHOD.ping || method === METHOD.invite;
 	// a relay with guests answers them without admission, once their tokens are loaded (RF2)
 	const guest = guestFrom(c, method);
 	const open = c.admitted || runsUnadmitted(c, method);

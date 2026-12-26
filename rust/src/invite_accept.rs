@@ -23,7 +23,9 @@ use crate::manifest::METHOD_INVITE;
 use crate::node::NodeSetup;
 use crate::node::{HeldFrom, keep_foreign_token};
 use crate::node_keys::keys_now;
-use crate::rpc::{CODE_GOING_AWAY, CODE_UNREACHABLE, RpcConn, admit_if_tokens, invoke};
+use crate::rpc::{
+    CODE_GOING_AWAY, CODE_UNREACHABLE, RpcConn, admit_if_tokens, fetch_tokens, invoke,
+};
 use crate::rpc::{CODE_INTERNAL, CallError, call_error};
 use std::sync::Arc;
 
@@ -388,6 +390,8 @@ pub async fn accept_invite_with(
         }
         admit_if_tokens(&conn);
     }
+    let c = conn.clone();
+    tokio::spawn(async move { fetch_tokens(&c).await }); // it shows its own only now
     // only now does this node follow the one that invited it (2.6)
     if let Some(h) = x.key_hooks.get() {
         (h.accepted)(&conn);

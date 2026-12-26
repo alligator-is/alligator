@@ -411,6 +411,18 @@ func admitIfTokens(c *RPCConn) {
 	}
 }
 
+// fetchTokens fetches the tokens from the HELLO of the peer that are still missing, e.g. after an
+// invitation: until then the peer has shown none, and a human may take longer to confirm than this node
+// waits (8.7, PLANUNG GZ14).
+func fetchTokens(c *RPCConn) {
+	if c.cfg.Access == nil || c.Peer == "" || Closed(c) {
+		return
+	}
+	defer admitting(c)()
+	loadTokens(context.Background(), c, c.SC.RemoteHello.TokenRefs)
+	admitIfTokens(c)
+}
+
 // admit admits the peer and processes the deferred CALLs.
 func admit(c *RPCConn) {
 	c.mu.Lock()
@@ -528,6 +540,21 @@ func learnPQKeys(c *RPCConn) {
 	}
 }
 
+// showsTokens: does the peer get to see the tokens of this node (8.7, PLANUNG GZ14)? Only whom this
+// node has dialed, and who may be admitted itself, also in the open mode: they say what the node may
+// do, and in which groups it is. A single one it also shows to whom it has presented it with
+// PresentTokens.
+func showsTokens(c *RPCConn) bool {
+	a := c.cfg.Access
+	return c.SC.Initiator || a == nil || c.Peer == "" || admissible(a, []byte(c.Peer))
+}
+
+// mayFetch: may the peer fetch what these arguments of $token name? c.mu is locked.
+func mayFetch(c *RPCConn, args []any) bool {
+	ref, _ := oneRef(args)
+	return c.shown[string(ref)] || showsTokens(c)
+}
+
 // tokenAnswer: $token(token-ref) hands out an own token (7.1).
 func tokenAnswer(c *RPCConn, args []any) (any, error) {
 	ref, ok := oneRef(args)
@@ -535,8 +562,12 @@ func tokenAnswer(c *RPCConn, args []any) (any, error) {
 		return nil, NewCallError(CodeBadRequest, "token-ref expected")
 	}
 	c.mu.Lock()
+	may := mayFetch(c, args)
 	b, ok := c.own[string(ref)]
 	c.mu.Unlock()
+	if !may {
+		return nil, NewCallError(CodeForbidden, "")
+	}
 	if !ok {
 		return nil, NewCallError(CodeNotFound, "")
 	}
@@ -581,13 +612,14 @@ func presentAnswer(ctx context.Context, c *RPCConn, args []any) (any, error) {
 	return nil, nil
 }
 
-// PresentTokens presents own tokens later ($present); the other side fetches them with $token.
+// PresentTokens presents own tokens later ($present); the other side fetches them with $token, also if
+// it is not admitted here.
 func PresentTokens(ctx context.Context, c *RPCConn, bundles []TokenBundle) error {
 	refs := make([]any, len(bundles))
 	c.mu.Lock()
 	for i, b := range bundles {
 		ref := TokenRef(b.Token)
-		c.own[string(ref)] = b
+		c.own[string(ref)], c.shown[string(ref)] = b, true
 		refs[i] = ref
 	}
 	c.mu.Unlock()

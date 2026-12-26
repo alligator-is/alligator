@@ -404,6 +404,7 @@ var knownStores = map[string]string{
 	"revocations.roots":      "revocations",
 	"rpc.unknownRoots":       storeConn,
 	"rpc.own":                "the own tokens",
+	"rpc.shown":              "refs of the own tokens presented over this connection",
 	"rpc_service.describe":   "descriptions of the own methods",
 	"rpc_service.Describe":   "descriptions of methods",
 	"scope_policies.methods": "methods in authorizer.rights",

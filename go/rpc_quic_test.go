@@ -46,6 +46,7 @@ func TestCallsOverQUIC(t *testing.T) {
 		"AccessHelloTokenAndStore": TestAccessHelloTokenAndStore, "AccessClosedModeDefersCalls": TestAccessClosedModeDefersCalls, "AccessGoawayKeepsDeferredCalls": TestAccessGoawayKeepsDeferredCalls,
 		"AccessGoawayOfAStranger": TestAccessGoawayOfAStranger, "AccessDeferredStream": TestAccessDeferredStream,
 		"AccessClosedWithoutValidToken": TestAccessClosedWithoutValidToken, "AccessOwnConnectionStaysOpen": TestAccessOwnConnectionStaysOpen, "AccessOpenMode": TestAccessOpenMode, "AccessRevoke": TestAccessRevoke,
+		"AccessTokensShown": TestAccessTokensShown, "AccessTokensShownToTheDialed": TestAccessTokensShownToTheDialed,
 	} {
 		t.Run(name, test)
 	}

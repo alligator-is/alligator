@@ -268,6 +268,7 @@ func acceptInviteWith(ctx context.Context, dial InviteDial, n *NodeSetup, text s
 		}
 		admitIfTokens(conn)
 	}
+	go fetchTokens(conn) // it shows its own only now
 	if n.OnAccepted != nil {
 		// only now does this node follow the one that invited it (2.6)
 		n.OnAccepted(conn)

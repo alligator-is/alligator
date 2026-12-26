@@ -3,7 +3,7 @@
  * `admin.invites.pending` and `.confirm`, timeout, `back` with the bit mutual.
  */
 import assert from "node:assert/strict";
-import { existsSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -20,7 +20,8 @@ import { adminInviteMethods, createInvite, createInviteHook, INVITE_DIR, INVITE_
 import { serveNode } from "./limits.ts";
 import { METHOD } from "./manifest.ts";
 import { parseMultiaddr } from "./multiaddr.ts";
-import { nodeFromConfig } from "./node.ts";
+import { nodeFromConfig, saveHeld } from "./node.ts";
+import { createRoot, issueToken, rootIdText } from "./roots.ts";
 import { closeRpc, CODE, createService, invoke, invokeName, isCallError, type RpcConn, serveRpc, type ServiceMethod } from "./rpc.ts";
 import { acceptInvite, runNode } from "./run.ts";
 import { connectHello, type Address } from "./transport.ts";
@@ -36,12 +37,12 @@ const methods: ServiceMethod[] = [
 ];
 
 /** A node folder with `invite` (group visitors may call echo). */
-function nodeDir(t: T, b: number, profile: Profile = "classic"): string {
+function nodeDir(t: T, b: number, profile: Profile = "classic", extra: { [key: string]: unknown } = {}): string {
 	const dir = mkdtempSync(join(tmpdir(), "alligator-confirm-"));
 	t.after(() => rmSync(dir, { recursive: true, force: true }));
 	writeFileSync(join(dir, "node.seed"), toHex(seed(b)) + "\n");
 	writeFileSync(join(dir, "access.datalog"), 'group_right("visitors", "echo");\n');
-	const json = { v: 1, seed: "node.seed", appKey: "test", profile, listen: ["/ip4/127.0.0.1/tcp/0"], mdns: false, local: false, access: "access.datalog", limits: { datalogTimeMs: 1000 }, invite: { groups: ["visitors"] } };
+	const json = { v: 1, seed: "node.seed", appKey: "test", profile, listen: ["/ip4/127.0.0.1/tcp/0"], mdns: false, local: false, access: "access.datalog", limits: { datalogTimeMs: 1000 }, invite: { groups: ["visitors"] }, ...extra };
 	writeFileSync(join(dir, "node.json"), JSON.stringify(json));
 	return dir;
 }
@@ -93,6 +94,22 @@ test("confirmation by onInvite: A sees peer and groups, no gives 403 (EL14)", as
 	const no = invite(aDir, a.peerId, a.addresses[0]!, { confirm: true, label: "nein" });
 	assert.equal(await outcome(acceptInvite(b, no)), refused);
 	assert.equal(loadInviteRecords(aDir).find((x) => x.label === "nein")!.uses, 1, "a refusal uses nothing");
+});
+
+test("a human takes long to confirm: the tokens of the inviting node count here all the same (8.7, PLANUNG GZ14)", async (t) => {
+	const root = createRoot(seed(90), "classic");
+	const aDir = nodeDir(t, 1);
+	// the node waits three times this long for tokens: it has given up before the confirmation
+	const bDir = nodeDir(t, 2, "classic", { roots: [rootIdText(root.rootId)], limits: { datalogTimeMs: 1000, admissionS: 1 } });
+	mkdirSync(join(aDir, "held"));
+	saveHeld(join(aDir, "held"), await issueToken(root, { holder: createIdentity(seed(1), "classic").peerId, rights: ["echo"], expires: new Date(Date.now() + 3_600_000) }));
+	const a = await runNode(join(aDir, "node.json"), { methods, onInvite: () => new Promise((r) => setTimeout(() => r(true), 3300)) });
+	t.after(() => void a.close());
+	const b = await runNode(join(bDir, "node.json"), { methods });
+	t.after(() => void b.close());
+	await acceptInvite(b, invite(aDir, a.peerId, a.addresses[0]!, { confirm: true }));
+	const back = () => outcome(invokeName(a.conns(b.peerId)[0]!, "echo", ["back"]));
+	for (const end = Date.now() + 3000; (await back()) !== "ok"; await new Promise((r) => setTimeout(r, 20))) assert.ok(Date.now() < end, "still no right");
 });
 
 test("admin.invites.pending and .confirm, timeout without an answer (EL14, EL21)", async (t) => {

@@ -206,6 +206,7 @@ type RPCConn struct {
 
 	counted    bool                   // peer counted at Access
 	own        map[string]TokenBundle // own tokens by token-ref; under mu
+	shown      map[string]bool        // refs of those presented here with $present: the peer may fetch them (8.7); under mu
 	admitted   bool                   // closed mode: peer admitted (8.10); under mu
 	refused    bool                   // own connection after the deadline, not admitted: CALLs get 403; under mu
 	pending    []*waitingCall         // CALLs deferred before admission or during helloLoad, with what arrived for them; under mu
@@ -305,7 +306,7 @@ func ServeRPC(sc *SecureConn, svc *Service, cfg RPCConfig) *RPCConn {
 	c.bufFree = sync.NewCond(&c.mu)
 	c.outbox.stalled = time.AfterFunc(time.Hour, func() { checkStalled(c) })
 	c.outbox.stalled.Stop()
-	c.own = map[string]TokenBundle{}
+	c.own, c.shown = map[string]TokenBundle{}, map[string]bool{}
 	for _, b := range ownTokens(cfg, c.Peer) {
 		c.own[string(TokenRef(b.Token))] = b
 	}

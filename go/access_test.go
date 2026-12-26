@@ -449,6 +449,104 @@ func TestAccessOpenMode(t *testing.T) {
 	}
 }
 
+// Only who may be admitted sees the tokens of the node (8.7, 8.10, PLANUNG GZ14).
+func TestAccessTokensShown(t *testing.T) {
+	ctx := context.Background()
+	svc := accessService(t)
+	server, _ := NewIdentity(seedOf(2), ProfileClassic)
+	own := accessCode(t, fmt.Sprintf(`holder(hex:%x); right("payroll"); group("zone:ch");`, []byte(server.PeerID)))
+	ask := func(c *RPCConn) error {
+		v, err := Invoke(ctx, c, MethodToken, []any{c.SC.RemoteHello.TokenRefs[0]})
+		if err == nil && !bytes.Equal(v.([]any)[0].([]byte), own.Token) {
+			t.Fatal("another token")
+		}
+		return err
+	}
+	for _, open := range []bool{false, true} {
+		a := newAccess(t, open, "", 300*time.Millisecond)
+		n := startNode(t, svc, RPCConfig{Access: a, Tokens: []TokenBundle{own}}, Limits{})
+		// a stranger: like any other call without admission, and also in the open mode nothing
+		want := uint64(CodeConnectionLost)
+		if open {
+			want = CodeForbidden
+		}
+		stranger := dialAccess(t, n, svc, nil, nil)
+		if err := ask(stranger); code(err) != want {
+			t.Fatal(open, err)
+		}
+		if open {
+			// but the application may show one to it, e.g. before it calls back
+			if err := PresentTokens(ctx, <-n.conns, []TokenBundle{own}); err != nil {
+				t.Fatal(err)
+			}
+			if err := ask(stranger); err != nil {
+				t.Fatal(err)
+			}
+		}
+		tok := accessToken(t, clientID(t), "echo")
+		c := dialAccess(t, n, svc, []TokenBundle{tok}, TokenRefsOf([]TokenBundle{tok}))
+		if err := ask(c); err != nil {
+			t.Fatal(open, err)
+		}
+		// once its token is revoked it stays connected, but sees nothing any more
+		b, _ := biscuit.Unmarshal(tok.Token)
+		Revoke(a.Authorizer, [][]byte{b.RevocationIds()[0]})
+		if err := ask(c); code(err) != CodeForbidden {
+			t.Fatal(open, err)
+		}
+	}
+	// what waits is answered as soon as the peer is admitted: with $present, or by an invitation
+	tok := accessToken(t, clientID(t), "echo")
+	hook := func(context.Context, InviteQuery) (any, TokenBundle, error) { return "in", tok, nil }
+	for name, admit := range map[string]func(*RPCConn) error{
+		"$present": func(c *RPCConn) error { return PresentTokens(ctx, c, []TokenBundle{tok}) },
+		"$invite":  func(c *RPCConn) error { _, err := Invoke(ctx, c, MethodInvite, nil); return err },
+	} {
+		n := startNode(t, svc, RPCConfig{Access: newAccess(t, false, "", 2*time.Second), Tokens: []TokenBundle{own}, Invite: hook}, Limits{})
+		c := dialAccess(t, n, svc, nil, nil)
+		got := make(chan error, 1)
+		go func() { got <- ask(c) }()
+		select {
+		case err := <-got:
+			t.Fatal(name, "answered before admission:", err)
+		case <-time.After(100 * time.Millisecond):
+		}
+		if err := admit(c); err != nil {
+			t.Fatal(name, err)
+		}
+		if err := <-got; err != nil {
+			t.Fatal(name, err)
+		}
+	}
+}
+
+// A node shows its tokens to whom it has dialed, admitted or not (8.7, PLANUNG GZ14).
+func TestAccessTokensShownToTheDialed(t *testing.T) {
+	ctx := context.Background()
+	svc := accessService(t)
+	n := startNode(t, svc, RPCConfig{Access: newAccess(t, true, "", 0)}, Limits{})
+	rootID, _, _ := OwnRootID(seedOf(7), ProfileClassic)
+	az, err := NewAuthorizer(AuthorizerOptions{Profile: ProfileClassic, Node: clientID(t), Roots: [][]byte{rootID}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	store, _ := NewTokenStore("", 0)
+	tok := accessToken(t, clientID(t), "echo")
+	hc, _ := cfgs(t)
+	sc, err := dialTest(ctx, n, hc, Hello{ManifestHash: svc.ManifestHash, TokenRefs: TokenRefsOf([]TokenBundle{tok})})
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := ServeRPC(sc, svc, RPCConfig{Access: &Access{Authorizer: az, Store: store}, Tokens: []TokenBundle{tok}})
+	t.Cleanup(func() { CloseRPC(c) })
+	if v, err := InvokeName(ctx, c, "echo", []any{"hi"}); err != nil || v != "hi" {
+		t.Fatal(v, err)
+	}
+	if v, err := Invoke(ctx, <-n.conns, MethodToken, []any{TokenRef(tok.Token)}); err != nil || !bytes.Equal(v.([]any)[0].([]byte), tok.Token) {
+		t.Fatal(v, err)
+	}
+}
+
 func TestAccessRevoke(t *testing.T) {
 	ctx := context.Background()
 	a := newAccess(t, false, "", 0)

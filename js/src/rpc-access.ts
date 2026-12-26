@@ -213,6 +213,18 @@ export function admitIfTokens(c: RpcConn): void {
 }
 
 /**
+ * Fetches the tokens from the HELLO of the peer that are still missing, e.g. after an invitation: until then
+ * the peer has shown none, and a human may take longer to confirm than this node waits (8.7, PLANUNG GZ14).
+ */
+export async function fetchTokens(c: RpcConn): Promise<void> {
+	if (!c.access || !c.peer || c.closed) return;
+	await whileAdmitting(c, async () => {
+		await loadTokens(c, c.sc.remoteHello?.tokenRefs ?? []);
+		admitIfTokens(c);
+	});
+}
+
+/**
  * Admitted (8.10): with a token, or as a known peer of the invitations (PLANUNG IG9: the
  * inviting node and its own devices, own devices), then without rights.
  */
@@ -348,10 +360,25 @@ function learnPqKeys(c: RpcConn): void {
 	if (ids.length > 0) part("access").revoke(az, ids);
 }
 
+/**
+ * Does the peer get to see the tokens of this node (8.7, PLANUNG GZ14)? Only whom this node has dialed,
+ * and who may be admitted itself, also in the open mode: they say what the node may do, and in which groups it is.
+ * A single one it also shows to whom it has presented it with {@link presentTokens}.
+ */
+export function showsTokens(c: RpcConn): boolean {
+	return c.sc.initiator || !c.access || !c.peer || admissible(c.access, c.peer);
+}
+
+/** May the peer fetch what these arguments of `$token` name? */
+export function mayFetch(c: RpcConn, args: Value[]): boolean {
+	return showsTokens(c) || (args[0] instanceof Uint8Array && c.shown.has(toHex(args[0])));
+}
+
 /** `$token(token-ref)`: deliver an own token (7.1). */
 export function tokenAnswer(c: RpcConn, args: Value[]): Value {
 	const ref = args[0];
 	if (args.length !== 1 || !(ref instanceof Uint8Array) || ref.length !== 16) throw callError(CODE.badRequest, "token-ref expected");
+	if (!mayFetch(c, args)) throw callError(CODE.forbidden);
 	const b = c.own.get(toHex(ref));
 	if (!b) throw callError(CODE.notFound);
 	return bundleValue(b);
@@ -394,9 +421,13 @@ export async function lookupPeer(c: RpcConn, peer: PeerId, signal?: AbortSignal)
 	return r as Uint8Array[];
 }
 
-/** Presents own tokens later (`$present`); the remote side fetches them with `$token`. */
+/** Presents own tokens later (`$present`); the remote side fetches them with `$token`, also if it is not admitted here. */
 export async function presentTokens(c: RpcConn, bundles: TokenBundle[], signal?: AbortSignal): Promise<void> {
-	for (const b of bundles) c.own.set(toHex(tokenRef(b.token)), b);
+	for (const b of bundles) {
+		const ref = toHex(tokenRef(b.token));
+		c.own.set(ref, b);
+		c.shown.add(ref);
+	}
 	await invoke(c, METHOD.present, [bundles.map((b) => tokenRef(b.token))], signal);
 }
 

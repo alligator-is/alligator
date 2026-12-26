@@ -359,6 +359,19 @@ pub fn admit_if_tokens(c: &RpcConn) {
     }
 }
 
+/// Fetches the tokens from the HELLO of the peer that are still missing, e.g. after an invitation:
+/// until then the peer has shown none, and a human may take longer to confirm than this node waits
+/// (8.7, PLANUNG GZ14).
+pub(crate) async fn fetch_tokens(c: &RpcConn) {
+    if c.access.is_none() || c.peer.is_none() || rpc_closed(c) {
+        return;
+    }
+    let _admitting = admitting(c);
+    let refs = c.remote_hello.as_ref().map(|h| h.token_refs.clone());
+    load_tokens(c, refs.unwrap_or_default()).await;
+    admit_if_tokens(c);
+}
+
 /// Admit: process the held-back CALLs now.
 fn admit(c: &RpcConn) {
     {
@@ -502,10 +515,26 @@ pub(crate) async fn lookup_handler(c: &RpcConn, args: &[Value]) -> Result<Value,
     ))
 }
 
+/// Does the peer get to see the tokens of this node (8.7, PLANUNG GZ14)? Only whom this node has
+/// dialed, and who may be admitted itself, also in the open mode: they say what the node may do, and
+/// in which groups it is. A single one it also shows to whom it has presented it with
+/// [`present_tokens`].
+pub(crate) fn shows_tokens(c: &RpcConn) -> bool {
+    c.initiator || c.access.is_none() || c.peer.is_none() || has_tokens(c)
+}
+
+/// May the peer fetch what these arguments of `$token` name?
+pub(crate) fn may_fetch(c: &RpcConn, args: &[Value]) -> bool {
+    shows_tokens(c) || one_ref(args).is_some_and(|r| c.shown.lock().unwrap().contains(&r))
+}
+
 /// `$token(token-ref)`: deliver an own token (7.1).
 pub(crate) fn token_answer(c: &RpcConn, args: &[Value]) -> Result<Value, CallError> {
     let r =
         one_ref(args).ok_or_else(|| call_error(CODE_BAD_REQUEST, Some("token-ref expected")))?;
+    if !may_fetch(c, args) {
+        return Err(call_error(CODE_FORBIDDEN, None));
+    }
     let own = c.own.lock().unwrap();
     let b = own
         .get(&r)
@@ -535,7 +564,8 @@ pub(crate) async fn present_answer(c: &RpcConn, args: &[Value]) -> Result<Value,
     Ok(Value::Null)
 }
 
-/// Hands in own tokens later (`$present`); the other side fetches them with `$token`.
+/// Hands in own tokens later (`$present`); the other side fetches them with `$token`, also if it is
+/// not admitted here.
 pub async fn present_tokens(c: &RpcConn, bundles: &[TokenBundle]) -> Result<(), CallError> {
     let mut refs = Vec::new();
     {
@@ -543,6 +573,7 @@ pub async fn present_tokens(c: &RpcConn, bundles: &[TokenBundle]) -> Result<(), 
         for b in bundles {
             let r = token_ref(&b.token);
             own.insert(r.clone(), b.clone());
+            c.shown.lock().unwrap().insert(r.clone());
             refs.push(Value::Bytes(r));
         }
     }

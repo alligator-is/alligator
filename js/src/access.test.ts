@@ -38,8 +38,8 @@ async function access(o: { mode?: "closed" | "open"; dir?: string; admissionMs?:
 	return createAccess(az, { mode: o.mode, store: createTokenStore(o.dir), admissionMs: o.admissionMs ?? 2000 });
 }
 
-async function start(t: T, a: Access, conns: RpcConn[] = [], svc = service, invite?: InviteHook): Promise<number> {
-	const node = serveNode(svc, { accept: acceptOpts, rpc: { access: a, ...(invite ? { invite } : {}) }, onConn: (c) => conns.push(c) });
+async function start(t: T, a: Access, conns: RpcConn[] = [], svc = service, invite?: InviteHook, tokens: TokenBundle[] = []): Promise<number> {
+	const node = serveNode(svc, { accept: acceptOpts, rpc: { access: a, tokens, ...(invite ? { invite } : {}) }, onConn: (c) => conns.push(c) });
 	await new Promise<void>((r) => node.listen(0, "127.0.0.1", r));
 	t.after(() => {
 		for (const c of conns) closeRpc(c);
@@ -252,6 +252,57 @@ test("access: open mode answers $describe without token but checks methods", asy
 	const c = await dial(t, port, []);
 	assert.ok(await describe(c));
 	await assert.rejects(invokeName(c, "echo", ["x"]), (e) => codeOf(e) === CODE.forbidden);
+});
+
+test("access: only who may be admitted sees the tokens of the node (8.7, 8.10, PLANUNG GZ14)", async (t) => {
+	const own = (await issueToken(root, { holder: server, rights: ["payroll"], groups: ["zone:ch"], expires: EXP })) as TokenBundle;
+	const ask = (c: RpcConn) => invoke(c, METHOD.token, c.sc.remoteHello!.tokenRefs);
+	const shown = async (c: RpcConn) => assert.deepEqual(await ask(c), bundleValue(own));
+	for (const mode of ["closed", "open"] as const) {
+		const a = await access({ mode, admissionMs: 300 });
+		const conns: RpcConn[] = [];
+		const port = await start(t, a, conns, service, undefined, [own]);
+		// a stranger: like any other call without admission, and also in the open mode nothing
+		const stranger = await dial(t, port, []);
+		assert.equal(stranger.sc.remoteHello!.tokenRefs.length, 1);
+		await assert.rejects(ask(stranger), (e) => codeOf(e) === (mode === "open" ? CODE.forbidden : CODE.connectionLost));
+		if (mode === "open") {
+			// but the application may show one to it, e.g. before it calls back
+			await presentTokens(conns[0]!, [own]);
+			await shown(stranger);
+		}
+		const tok = await echoToken();
+		const c = await dial(t, port, [tok]);
+		await shown(c);
+		// once its token is revoked it stays connected, but sees nothing any more
+		revoke(a.authorizer, [(await inspectToken(tok.token, root.rootId)).blocks[0]!.revocationId]);
+		await assert.rejects(ask(c), (e) => codeOf(e) === CODE.forbidden);
+	}
+	// what waits is answered as soon as the peer is admitted: with `$present`, or by an invitation
+	const tok = await echoToken();
+	const port = await start(t, await access(), [], service, async () => ({ value: "in", bundle: tok }), [own]);
+	const late = await dial(t, port, []);
+	const waiting = shown(late);
+	await presentTokens(late, [tok]);
+	await waiting;
+	closeRpc(late);
+	const invited = await dial(t, await start(t, await access(), [], service, async () => ({ value: "in", bundle: tok }), [own]), []);
+	const before = shown(invited);
+	assert.equal(await invoke(invited, METHOD.invite, []), "in");
+	await before;
+});
+
+test("access: a node shows its tokens to whom it has dialed, admitted or not (8.7, PLANUNG GZ14)", async (t) => {
+	const conns: RpcConn[] = [];
+	const port = await start(t, await access({ mode: "open" }), conns);
+	const az = await createAuthorizer({ profile: "classic", node: client, roots: [root.rootId] });
+	const tok = await echoToken();
+	const sc = await connectHello({ host: "127.0.0.1", port }, clientCfg, { features: 0n, manifestHash: service.manifestHash, tokenRefs: tokenRefsOf([tok]) });
+	const c = serveRpc(sc, service, { access: createAccess(az, { store: createTokenStore() }), tokens: [tok] });
+	t.after(() => closeRpc(c));
+	assert.equal(await invokeName(c, "echo", ["hi"]), "hi");
+	assert.equal(peerTokenCount(az, server), 0);
+	assert.deepEqual(await invoke(conns[0]!, METHOD.token, [tokenRef(tok.token)]), bundleValue(tok));
 });
 
 test("access: revocation takes effect immediately", async (t) => {

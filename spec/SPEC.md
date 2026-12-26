@@ -1,4 +1,4 @@
-# Alligator v2 – Protokoll-Spezifikation (Entwurf 0.174)
+# Alligator v2 – Protokoll-Spezifikation (Entwurf 0.175)
 
 Ziel: verschlüsseltes Peer-to-Peer-RPC mit **minimalem Traffic**, nativ implementierbar in
 Rust, Go und JS/TS ohne FFI. Nachfolger von Alligator 1.x (secret-handshake +
@@ -2512,7 +2512,7 @@ eines Dienstes ab, und ein Aufruf einer solchen ID ohne definierte Methode gibt 
 | ID | Name          | kind | Argumente                   | Ergebnis                         | Berechtigung |
 |----|---------------|------|-----------------------------|----------------------------------|--------------|
 | 0  | `$manifest`   | 0    | `[]`                        | bstr: Manifest-Bytes             | immer¹       |
-| 1  | `$token`      | 0    | `[token-ref]`               | `[token-bytes, ? seal, ? root-pq-key]` (Abschnitt 8.11) | immer        |
+| 1  | `$token`      | 0    | `[token-ref]`               | `[token-bytes, ? seal, ? root-pq-key]` (Abschnitt 8.11) | wer es sehen darf (8.7, seit 0.175) |
 | 2  | `$lookup`     | 0    | `[peer-id]`                 | `[* address-record]`             | wie Anwendungsmethoden (Abschnitt 8) |
 | 3  | `$revocations`| 2    | `[root-id, since: uint]` | Items: Einträge mit `seq > since`, aufsteigend; Ergebnis: höchste `seq`, `null` bei unbekanntem Root (8.8) | immer¹ (mit Rate-Limit) |
 | 4  | `$describe`   | 0    | `[? sprache: tstr]` (`sprache` seit 0.146) | Map: Name → Beschreibung (7.2)   | immer¹       |
@@ -2530,7 +2530,8 @@ eines Dienstes ab, und ein Aufruf einer solchen ID ohne definierte Methode gibt 
   35 Byte.
 - `$token` mit etwas anderem als genau einer `bstr` von 16 Byte und `$present` mit etwas
   anderem als einer Liste solcher `bstr` werden mit `ERROR 400` beantwortet. Kennt der
-  Knoten die Referenz bei `$token` nicht als eigenes Token, antwortet er mit `ERROR 404`.
+  Knoten die Referenz bei `$token` nicht als eigenes Token, antwortet er mit `ERROR 404`,
+  wer das Token nicht sehen darf (8.7), bekommt `ERROR 403`, auch bei einer unbekannten Referenz.
 - `$revocations` mit etwas anderem als `[bstr, uint]` wird mit `ERROR 400` beantwortet.
   Ein Knoten ohne Speicher für Widerrufe antwortet mit `ERROR 404`.
 - `$lookup` mit etwas anderem als genau einer gültigen Peer-ID (1) wird mit `ERROR 400`
@@ -2994,8 +2995,23 @@ spätere Version geplant.
   für `$token` und für das Vorlegen mit `$present`; zur eigenen Verbindung mit einem Relay
   gehört die Auswahl für das Relay. Sonst könnte ein Knoten mit mehr als 8 Tokens nicht
   mehr wählen, und jede Gegenstelle erführe die Referenzen aller seiner Tokens.
+- **Wer die Tokens eines Knotens sieht** (seit 0.175, PLANUNG GZ14): Sie sagen, was er darf und zu welchen Gruppen er gehört.
+  Ein Knoten beantwortet `$token` darum nur
+  - einem Peer, den er selbst angerufen hat (Noise-Initiator): Sonst könnte er sich dort nicht ausweisen, und dessen Peer-ID hat er
+    selbst gewählt;
+  - einem Peer, der bei ihm die Bedingung der Zulassung erfüllt (8.10): mit einem gültig signierten, nicht widerrufenen Token oder als
+    bekannter Peer. Das gilt auch im offenen Modus;
+  - für ein Token, das er diesem Peer auf dieser Verbindung selbst mit `$present` vorgelegt hat. So kann ein offener Dienst sich
+    ausweisen, bevor er einen Anrufer ohne Token zurückruft.
+
+  Jeden anderen behandelt er wie bei jedem Aufruf vor der Zulassung: Er stellt `$token` zurück (8.10); im offenen Modus antwortet er
+  mit `ERROR 403`, sobald die Tokens aus dem HELLO geladen sind. Von selbst (11.1) legt er ein neues Token nur vor, wem er seine Tokens
+  auch zeigt. Über den lokalen Transport ändert sich nichts. Die `token-ref`s im HELLO sieht weiter jeder mit dem `appKey`: Sie verraten
+  keine Rechte, aber wie die Peer-ID, dass es derselbe Knoten ist.
+- Wer eine Einladung angenommen hat (`$invite`), SOLL danach die Tokens aus HELLO_R holen, die ihm noch fehlen (seit 0.175): Der
+  einladende Knoten zeigt sie erst jetzt, und bestätigt ein Mensch die Einladung, dauert das oft länger als die Wartezeit unten.
 - Bis die Tokens aus dem HELLO geladen oder abgelehnt sind, stellt der Knoten CALLs
-  zurück (außer `$token` und `$present`), in beiden Modi und höchstens bis zur Frist
+  zurück (außer `$present` und einem `$token`, das der Peer sehen darf), in beiden Modi und höchstens bis zur Frist
   der Zulassung (8.10). Sonst entscheidet der Zufall, ob ein Aufruf, den erst ein
   solches Token erlaubt, `403` bekommt. NOTIFYs werden nicht zurückgestellt.
 - Kennt der Authorizer eine Referenz nicht, ruft er beim Peer `$token(token-ref)` auf.
@@ -3166,7 +3182,7 @@ Beschreibungen ausspähen kann.
 - Mit der ersten gültigen Transport-Nachricht des Peers holt der Knoten unbekannte
   Tokens mit `$token`. Damit gilt die Sendesperre des Responders (Abschnitt 4). Sind
   alle Tokens im Cache, ist die Zulassung sofort entschieden und kostet nichts.
-- Bis zur Zulassung beantwortet der Knoten nur `$token`, `$present`, (mit `invite`, seit
+- Bis zur Zulassung beantwortet der Knoten nur `$present`, `$token` für ein Token, das der Peer sehen darf (8.7, seit 0.175), (mit `invite`, seit
   0.84) `$invite`, als Relay mit Gästen die Aufrufe unten und `node.key.sync` von einem Peer, den er selbst gewählt hat (2.6, seit 0.156). Andere Aufrufe, auch `$revocations`, stellt er zurück. Ist der Peer nach der Frist
   (`admissionS` in 11.4, Standard 10 s) nicht zugelassen, schließt der Knoten die Verbindung (gemessen beim Knoten ab dem Ende
   des Handshakes; beim Peer kommt die Laufzeit dazu). Zum Ablauf der Frist prüft er
@@ -3222,7 +3238,7 @@ Beschreibungen ausspähen kann.
   Responders aus HELLO_R holen und dessen Aufrufe (z. B. Rückrufe) prüfen.
 - Der **offene Modus**, in dem jeder mit `appKey` `$manifest` und `$describe` aufrufen
   darf, MUSS ausdrücklich eingeschaltet werden. Anwendungsmethoden prüft der
-  Authorizer in beiden Modi gleich. Wer mit einem abgelösten `appKey` kommt, für den gilt der geschlossene (2.6).
+  Authorizer in beiden Modi gleich, und die Tokens des Knotens sieht ein Fremder in keinem (8.7). Wer mit einem abgelösten `appKey` kommt, für den gilt der geschlossene (2.6).
 
 ### 8.11 Hybride Roots und PQ-Siegel (Profil `pq`)
 
@@ -5401,9 +5417,9 @@ konfiguriert werden:
 - Lastmeldungen aus; eingeschaltet nur an berechtigte Peers (12.5);
 - Gruppen der Anbieter (12.5) nur live: kein Log, keine Platte, nicht weitergeben, wie
   Lastmeldungen. Ein Gruppenname beschreibt eine Rolle oder einen Ort, nicht eine Person,
-  ist an einer Peer-ID aber ein Metadatum. `$token` beantwortet ein Knoten vor der
-  Zulassung (7.1); wer den `appKey` kennt, kann seine Tokens lesen, also auch die Zone.
-  Eigene, schmale Zonen-Tokens (8.4) verraten nur die Zone. Ein Gateway, das weiterreicht,
+  ist an einer Peer-ID aber ein Metadatum. Seine Tokens, also auch die Zone, zeigt ein Knoten nur, wen er
+  selbst anruft und wer bei ihm zugelassen ist (8.7, seit 0.175); vorher las sie jeder, der den `appKey` kennt.
+  Eigene, schmale Zonen-Tokens (8.4) verraten auch diesen nur die Zone. Ein Gateway, das weiterreicht,
   muss eine Zone selbst einhalten; ein Root gibt ihm das Zonen-Token nur dann;
 - pseudonyme Logs (13.3), **Zugriffe nicht darin** (`log.access` aus, 9.3, seit 0.147): Wer wann was aufgerufen hat, schreibt
   ein Knoten nur auf ausdrücklichen Wunsch auf;

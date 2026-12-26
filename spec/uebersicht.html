@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Alligator v2</title>
-<meta name="claude:search" content="Zusammenfassung der Protokoll-Spezifikation Alligator v2, Entwurf 0.174: ein verschlüsseltes Peer-to-Peer-RPC-Protokoll mit Noise-Handshake, ML-KEM gegen Quantencomputer, CBOR-Frames, Biscuit-Berechtigungen und dem Verwaltungswerkzeug alligator-admin. Die Seite liest sich wie ein Fachartikel mit Ablaufdiagramm des Verbindungsaufbaus, Byte-Balken und kompakten Tabellen. Auch: Protokoll-Übersicht, Spec-Zusammenfassung, Whitepaper.">
+<meta name="claude:search" content="Zusammenfassung der Protokoll-Spezifikation Alligator v2, Entwurf 0.175: ein verschlüsseltes Peer-to-Peer-RPC-Protokoll mit Noise-Handshake, ML-KEM gegen Quantencomputer, CBOR-Frames, Biscuit-Berechtigungen und dem Verwaltungswerkzeug alligator-admin. Die Seite liest sich wie ein Fachartikel mit Ablaufdiagramm des Verbindungsaufbaus, Byte-Balken und kompakten Tabellen. Auch: Protokoll-Übersicht, Spec-Zusammenfassung, Whitepaper.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Spectral:wght@500;600&display=swap" rel="stylesheet">
@@ -85,7 +85,7 @@ footer{color:var(--mute);font-size:14px}
 
 <header class="band">
 <div class="wrap">
-<p class="meta">Protokoll-Spezifikation · Entwurf 0.174 · Stand 26. Dezember 2026 · Zusammenfassung von SPEC.md</p>
+<p class="meta">Protokoll-Spezifikation · Entwurf 0.175 · Stand 26. Dezember 2026 · Zusammenfassung von SPEC.md</p>
 <h1>Alligator v2</h1>
 <p class="lead">Ein verschlüsseltes Peer-to-Peer-RPC-Protokoll: Knoten bieten APIs an, und Berechtigungen legen fest, wer sie aufrufen darf. Es ist der Nachfolger von Alligator 1.x, wird nativ in Rust, Go und JS/TS umgesetzt und spart Traffic, wo es geht. Gegen Quantencomputer ist es standardmäßig hybrid geschützt, und Metadaten werden standardmäßig verschleiert.</p>
 
@@ -288,7 +288,7 @@ PAD    = [6, bytes]</code></pre>
 <thead><tr><th>ID</th><th>Methode</th><th>Zweck</th><th>Wer darf</th></tr></thead>
 <tbody>
 <tr><td>0</td><td><code>$manifest</code></td><td>Manifest-Bytes</td><td>zugelassene Peers</td></tr>
-<tr><td>1</td><td><code>$token</code></td><td>Token zu einer Referenz, mit PQ-Siegel</td><td>immer</td></tr>
+<tr><td>1</td><td><code>$token</code></td><td>Token zu einer Referenz, mit PQ-Siegel</td><td>wer es sehen darf</td></tr>
 <tr><td>2</td><td><code>$lookup</code></td><td>Adress-Records zu einer Peer-ID</td><td>mit Recht</td></tr>
 <tr><td>3</td><td><code>$revocations</code></td><td>neue Widerrufe eines Roots (Stream)</td><td>immer, begrenzt</td></tr>
 <tr><td>4</td><td><code>$describe</code></td><td>Beschreibungen und Argument-Schemas für Werkzeuge, auf Wunsch in einer Sprache</td><td>zugelassene Peers</td></tr>
@@ -484,7 +484,7 @@ alligator token revoke &lt;datei&gt;</code></pre>
 <p style="font-size:15px">Bündelung bei 100 gleichzeitigen Aufrufen: TypeScript 1 Nachricht pro Richtung, Rust 1–2, Go 5–21. Im Profil <code>pq</code> prüfen 5 Testvektoren (<code>vectors/noise-ik-pq.json</code>) jede Sprache bytegleich, als Initiator und als Responder.</p>
 </div>
 <div>
-<h3>Was die Umsetzung gezeigt hat <span class="tag">in SPEC 0.11 bis 0.174</span></h3>
+<h3>Was die Umsetzung gezeigt hat <span class="tag">in SPEC 0.11 bis 0.175</span></h3>
 <ul style="font-size:15px">
 <li><b>Wertemodell</b> (5.4): JS kennt nur <code>number</code>. Deshalb wird 1.0 als Ganzzahl codiert, Frame-Felder gehen höchstens bis 2<sup>53</sup> − 1, und der Decoder lehnt jede nicht kanonische Form ab. Jede Sprache hat einen eigenen kleinen CBOR-Codec.</li>
 <li><b>HELLO</b>: Mit Padding sind es 498 statt 496 Byte, gemessen bestätigt.</li>
@@ -636,6 +636,7 @@ alligator token revoke &lt;datei&gt;</code></pre>
 <li><b>Knoten finden</b> (0.172): Bei mDNS entscheidet nicht mehr die erste Antwort, denn die Frage sieht jeder im LAN. In der eigenen DHT gibt ein Server, der 500 ms schweigt, seinen Platz in der Suche frei, ein voller Speicher nimmt dem Netz mit den meisten Einträgen einen weg, und die Signatur einer Antwort schließt die ganze Frage ein. Ob ein Knoten von außen erreichbar ist, glaubt er seinen Helfern nur, wenn ihr Handshake angekommen ist.</li>
 <li><b>App und Befehl</b> (0.173): Die Passphrase aus der Umgebung geht an kein Programm, das der Befehl startet, und Texte fremder Knoten steuern das Terminal nicht. In der App prüft der Teil, der die Schlüssel hält, welche Dateien und Programme der Web-Teil nutzen darf, und fragt im Zweifel mit einem Dialog des Systems. Ein Link mit einer Einladung geht erst hinüber, wenn beide Seiten sich ausgewiesen haben.</li>
 <li><b>QUIC mit denselben Grenzen</b> (0.174): Auch über QUIC zählt eine angenommene Verbindung erst ab ihrer ersten gültigen Nachricht, und die kommt immer auf dem ersten Stream. Was hinausgeht, zählt über alle Streams zusammen. Warten muss aber nur der Aufruf, dessen eigener Stream nicht vorankommt. Weil Streams einander überholen, behält ein abgebrochener Aufruf seinen Platz, bis die Antwort da ist. Und dass eine Adresse von außen erreichbar ist, zeigt nur ein Handshake über denselben Transport.</li>
+<li><b>Tokens nicht mehr für Fremde</b> (0.175): Wer nur den <code>appKey</code> kennt, kann nicht mehr lesen, welche Rechte und Gruppen ein Knoten hat. Seine Tokens zeigt er nur, wen er selbst angerufen hat und wer bei ihm zugelassen werden kann, auch im offenen Modus. Will ein offener Dienst einen Anrufer ohne Token zurückrufen, legt er ihm sein Token vorher selbst vor.</li>
 </ul>
 </div>
 </div>
@@ -680,7 +681,7 @@ alligator token revoke &lt;datei&gt;</code></pre>
 </ul>
 </div></section>
 
-<footer class="band"><div class="wrap">Zusammenfassung von <code>alligator/spec/SPEC.md</code>, Entwurf 0.174. Verbindlich ist die Spezifikation selbst. Gemessen sind die Größen der Handshakes in beiden Profilen (<code>classic</code> 222 bzw. 498 Byte; <code>pq</code> 4720 bzw. 4994 Byte, erster Kontakt 9632 Byte, 5906 Byte im Unit-Test) und <code>echo("hi")</code> mit 26/24 bzw. 82/82 Byte, in allen 9 Sprachkombinationen, dazu 100 × „hi“ in einem Stream mit 6 Nachrichten und 709 Byte, ein Biscuit-Token mit 319–321 Byte und seine Textform mit 521 bzw. 8948 Zeichen; die übrigen Zahlen sind berechnet.</div></footer>
+<footer class="band"><div class="wrap">Zusammenfassung von <code>alligator/spec/SPEC.md</code>, Entwurf 0.175. Verbindlich ist die Spezifikation selbst. Gemessen sind die Größen der Handshakes in beiden Profilen (<code>classic</code> 222 bzw. 498 Byte; <code>pq</code> 4720 bzw. 4994 Byte, erster Kontakt 9632 Byte, 5906 Byte im Unit-Test) und <code>echo("hi")</code> mit 26/24 bzw. 82/82 Byte, in allen 9 Sprachkombinationen, dazu 100 × „hi“ in einem Stream mit 6 Nachrichten und 709 Byte, ein Biscuit-Token mit 319–321 Byte und seine Textform mit 521 bzw. 8948 Zeichen; die übrigen Zahlen sind berechnet.</div></footer>
 
 </body>
 </html>

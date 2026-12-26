@@ -22,8 +22,8 @@ use crate::rpc::{
     own_id, step_done, step_entry, step_locked,
 };
 use crate::rpc_access::{
-    Right, audit_call, guest_from, invite_answer, lookup_handler, present_answer, refuse_right,
-    revocations_answer, right_to, right_to_load, runs_unadmitted, token_answer,
+    Right, audit_call, guest_from, invite_answer, lookup_handler, may_fetch, present_answer,
+    refuse_right, revocations_answer, right_to, right_to_load, runs_unadmitted, token_answer,
 };
 use crate::rpc_service::{
     Call, CallError, Handler, Input, Output, call_error, handler, handler_kind, sendable_code,
@@ -230,6 +230,8 @@ pub(crate) fn handle_call(
         send_all(c, l, &[Frame::Error { id, code, message }]);
         true
     };
+    // asked before the lock of the connection; token_answer asks again
+    let shown = method == METHOD_TOKEN && may_fetch(c, &args);
     let reject = {
         let mut st = c.state.lock().unwrap();
         if own_id(c, id)
@@ -252,7 +254,7 @@ pub(crate) fn handle_call(
         let waiting = st.pending.len() - usize::from(waited);
         let open_calls = st.inbound.len() + st.starting.len() + st.notes.len() + waiting;
         let full = open_calls >= c.max_inbound;
-        let open_method = method == METHOD_TOKEN
+        let open_method = (method == METHOD_TOKEN && shown)
             || method == METHOD_PRESENT
             || method == METHOD_PING
             || method == METHOD_INVITE;
@@ -262,7 +264,7 @@ pub(crate) fn handle_call(
             drop(st);
             return refused(CODE_FORBIDDEN, None);
         }
-        // Closed mode (8.10): until admission only $token and $present.
+        // Closed mode (8.10): until admission only $present, and $token for a peer that may see the token.
         if !waited && !full && (!open || st.hello_load) && !open_method {
             let fits = hold_call(c, &mut st, l, id, method, args);
             drop(st);

@@ -29,7 +29,7 @@ import { KIND } from "./manifest.ts";
 import type { Manager } from "./connmgr.ts";
 import { multiaddrText } from "./multiaddr.ts";
 import { type TransportName, transportOf } from "./pool.ts";
-import { callError, openCalls, presentTokens, type RpcConn, type ServiceMethod } from "./rpc.ts";
+import { callError, openCalls, presentTokens, showsTokens, type RpcConn, type ServiceMethod } from "./rpc.ts";
 import { auditConn } from "./rpc-access.ts";
 
 /** Protocol version that `admin.status` reports. */
@@ -802,9 +802,9 @@ export function adminWriteMethods(n: NodeSetup, ids: Record<keyof typeof ADMIN_W
 					saveHeld(heldDir(n.path), b);
 					n.held.push(b);
 					// Present at once on the open connections, not only on the next one (PLANUNG 4e.6).
-					// only where it is among the tokens for that peer (8.7, PLANUNG EL26)
+					// only where it is among the tokens for that peer (8.7, PLANUNG EL26), and not to strangers (GZ14)
 					const chosen = (p: Uint8Array) => (n.rpc.tokensFor ? n.rpc.tokensFor(p) : n.held).some((x) => equalBytes(tokenRef(x.token), ref));
-					for (const conn of opts.conns?.() ?? []) if (!conn.closed && conn.peer && chosen(conn.peer)) void presentTokens(conn, [b]).catch(() => {});
+					for (const conn of opts.conns?.() ?? []) if (!conn.closed && conn.peer && chosen(conn.peer) && showsTokens(conn)) void presentTokens(conn, [b]).catch(() => {});
 				}
 				return ref;
 			},
