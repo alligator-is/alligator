@@ -93,7 +93,7 @@ function nodeDir(base: string, name: string, lang: Lang, profile: Profile, extra
 	const local = process.platform === "win32" ? `${LOCAL_PIPE_PREFIX}key-${name}-${randomBytes(6).toString("hex")}` : join(dir, "node.sock");
 	const cfg = {
 		v: 1, seed: "node.seed", appKey: APP_KEY, profile, mdns: false, access: "access.datalog", listen: ["/ip4/127.0.0.1/tcp/0"], local, load: true,
-		limits: { connectionsPerPeer: 8, handshakeRate: 100, admissionS: 2 }, ...extra,
+		limits: { connectionsPerPeer: 8, handshakeRate: 100, admissionS: 2, datalogTimeMs: 1000 }, ...extra,
 	};
 	writeFileSync(join(dir, "node.json"), JSON.stringify(cfg, null, 2) + "\n");
 	return { lang, dir, local, seed, peer: peerIdText(createIdentity(seed, profile).peerId), addr: "" };

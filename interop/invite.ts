@@ -155,7 +155,7 @@ async function pair(a: Lang, b: Lang, profile: Profile): Promise<number> {
 		const aDir = join(dir, "a");
 		// every accept of B dials anew and leaves its connection open (IE11): more than 4 per peer;
 		// in profile pq each new test client needs up to three handshakes (4.1): more than 10/s
-		const aSeed = nodeDir(aDir, profile, { invite: { groups: ["visitors"] }, limits: { connectionsPerPeer: 8, handshakeRate: 100 } });
+		const aSeed = nodeDir(aDir, profile, { invite: { groups: ["visitors"] }, limits: { connectionsPerPeer: 8, handshakeRate: 100, datalogTimeMs: 1000 } });
 		const aLocal = localPath(aDir, `inv-a-${a}`);
 		const [peerBin, peerBase] = PEERS[a];
 		const pa = await start(peerBin, [...peerBase, "--config", join(aDir, "node.json"), "--local", aLocal, "--listen", "127.0.0.1:0", "--tokens", "0", "--level", "0"], `peer ${a}`);
@@ -165,7 +165,7 @@ async function pair(a: Lang, b: Lang, profile: Profile): Promise<number> {
 		// B: the node with node.json (listens too, dials A itself)
 		const bDir = join(dir, "b");
 		const bLocal = localPath(bDir, `inv-b-${b}`);
-		const bSeed = nodeDir(bDir, profile, { listen: ["/ip4/127.0.0.1/tcp/0"], local: bLocal, invite: { groups: ["visitors"] }, load: true });
+		const bSeed = nodeDir(bDir, profile, { listen: ["/ip4/127.0.0.1/tcp/0"], local: bLocal, invite: { groups: ["visitors"] }, load: true, limits: { datalogTimeMs: 1000 } });
 		// group visitors may call node.load.get at B (for A with B's counter-token; a root with a
 		// scope never grants admin.*, EL3)
 		writeFileSync(join(bDir, "access.datalog"), 'group_right("visitors", "echo");\ngroup_right("visitors", "node.load.get");\n');

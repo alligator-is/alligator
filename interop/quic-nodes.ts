@@ -68,7 +68,7 @@ function configure(name: string, entries: object): string {
 	cpSync(join(work, name), dir, { recursive: true });
 	const file = join(dir, "node.json");
 	const { relay: _, connect: __, ...json } = JSON.parse(readFileSync(file, "utf8")) as Record<string, unknown>;
-	writeFileSync(file, `${JSON.stringify({ ...json, ...entries }, null, 2)}\n`);
+	writeFileSync(file, `${JSON.stringify({ ...json, limits: { datalogTimeMs: 1000 }, ...entries }, null, 2)}\n`);
 	return file;
 }
 

@@ -102,11 +102,12 @@ async function freePort(): Promise<number> {
 	return port;
 }
 
+/** With a time for the rights as in all tests: at the default of 5 ms a busy machine answers `429` `busy` (SPEC 8.5). */
 function configure(dir: string, name: string, more: object): string {
 	const file = join(dir, name, "node.json");
 	const json = JSON.parse(readFileSync(file, "utf8"));
 	delete json.relay;
-	writeFileSync(file, JSON.stringify({ ...json, ...more }, null, 2) + "\n");
+	writeFileSync(file, JSON.stringify({ ...json, limits: { datalogTimeMs: 1000 }, ...more }, null, 2) + "\n");
 	return file;
 }
 

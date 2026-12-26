@@ -77,6 +77,7 @@ function configure(dir: string, name: string, listen: string[], relay?: object):
 	const file = join(dir, name, "node.json");
 	const json = JSON.parse(readFileSync(file, "utf8"));
 	json.listen = listen;
+	json.limits = { ...json.limits, datalogTimeMs: 1000 };
 	delete json.relay;
 	if (relay) json.relay = relay;
 	writeFileSync(file, JSON.stringify(json, null, 2) + "\n");

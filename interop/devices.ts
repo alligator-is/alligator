@@ -89,7 +89,7 @@ function nodeDir(base: string, name: string, lang: Lang, profile: Profile): Node
 	writeFileSync(join(dir, "access.datalog"), 'group_right("visitors", "node.load.get");\n');
 	const local = process.platform === "win32" ? `${LOCAL_PIPE_PREFIX}dev-${name}-${randomBytes(6).toString("hex")}` : join(dir, "node.sock");
 	// pq: every new test client needs up to three handshakes (4.1)
-	const cfg = { v: 1, seed: "node.seed", appKey: APP_KEY, profile, mdns: false, access: "access.datalog", listen: ["/ip4/127.0.0.1/tcp/0"], local, invite: { groups: ["visitors"] }, load: true, limits: { connectionsPerPeer: 8, handshakeRate: 100, admissionS: 2 } };
+	const cfg = { v: 1, seed: "node.seed", appKey: APP_KEY, profile, mdns: false, access: "access.datalog", listen: ["/ip4/127.0.0.1/tcp/0"], local, invite: { groups: ["visitors"] }, load: true, limits: { connectionsPerPeer: 8, handshakeRate: 100, admissionS: 2, datalogTimeMs: 1000 } };
 	writeFileSync(join(dir, "node.json"), JSON.stringify(cfg, null, 2) + "\n");
 	return { lang, dir, local, seed, peer: "", addr: "" };
 }

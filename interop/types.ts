@@ -83,7 +83,7 @@ async function create(name: string, methods?: string): Promise<void> {
 	const dir = join(project, "networks", "dev", name);
 	const file = join(dir, "node.json");
 	const settings = JSON.parse(readFileSync(file, "utf8"));
-	writeFileSync(file, JSON.stringify({ ...settings, listen: ["/ip4/127.0.0.1/tcp/0"], mdns: false, limits: { keyFetchesPerIp: 1000, handshakeRate: 100 } }, null, 2));
+	writeFileSync(file, JSON.stringify({ ...settings, listen: ["/ip4/127.0.0.1/tcp/0"], mdns: false, limits: { keyFetchesPerIp: 1000, handshakeRate: 100, datalogTimeMs: 1000 } }, null, 2));
 	if (methods) copyFileSync(methods, join(code, "methods.ts"));
 	await sh(code, "npm", "install", "--no-audit", "--no-fund");
 }

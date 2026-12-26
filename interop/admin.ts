@@ -121,6 +121,7 @@ async function nodeInit(ok: (...a: string[]) => Promise<string>, cwd: string, ap
 	const json = JSON.parse(readFileSync(file, "utf8"));
 	assert.deepEqual(json.listen, ["/ip4/127.0.0.1/tcp/0"]);
 	json.mdns = false;
+	json.limits = { admissionS: 10, datalogTimeMs: 1000 };
 	writeFileSync(file, JSON.stringify(json, null, 2) + "\n");
 }
 
