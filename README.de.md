@@ -908,4 +908,5 @@ Phase 3b (Admin-API, Schritte in PLANUNG.md, Abschnitt 5b):
 - Schritt GS.9 (2026-12-26): Drei schwere Lücken beim Netzschlüssel sind behoben, gefunden in einer eigenen Prüfung. Ein Dieb mit
   einem gestohlenen Gerät behält nach der Meldung nichts mehr. Wer ein Netz gegründet hat, wird nie Gast seines Gasts. Und wer
   ausgeschlossen ist, kommt nicht über eine Einladung zurück, die er kennt: Jeder Widerruf schließt die Einladung. Alte und neue
-  Knoten verstehen sich. SPEC 0.163.
+  Knoten verstehen sich. SPEC 0.163. Dazu in Rust: Ein Knoten löst eine Einladung auch auf einer Verbindung ein, die der andere
+  gewählt hat, wie in TypeScript und Go.

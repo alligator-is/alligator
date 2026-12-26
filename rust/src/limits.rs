@@ -5,7 +5,7 @@ use crate::hello::Hello;
 use crate::identity::PeerId;
 use crate::noise::HandshakeConfig;
 use crate::rpc::{RpcConfig, RpcConn, Service, rpc_done, serve_rpc};
-use crate::transport::{AcceptOptions, BoxStream, RefsFor, accept_hello_stream_for};
+use crate::transport::{AcceptOptions, BoxStream, RefsFor, SecureConn, accept_hello_stream_for};
 use std::collections::HashMap;
 use std::net::{IpAddr, Ipv6Addr, SocketAddr};
 use std::sync::{Arc, Mutex};
@@ -367,13 +367,27 @@ pub fn invite_key(addr: Option<SocketAddr>) -> Option<String> {
     })
 }
 
-/// A connection over a relay (12.3): no IP; the brake of `$invite` counts per relay peer
-/// (EL11).
-pub fn serve_conn_relayed(node: &NodeShared, stream: BoxStream, relay: Option<&PeerId>) {
+/// The same key over a relay (12.3): no IP, the brake counts per relay peer (EL11).
+fn relay_key(relay: Option<&PeerId>) -> String {
     let key = relay.map_or(String::new(), |p| {
         p.0.iter().map(|b| format!("{b:02x}")).collect::<String>()
     });
-    serve_conn_from(node, stream, None, Some(format!("relay:{key}")))
+    format!("relay:{key}")
+}
+
+/// The same key for a connection the node dialed itself: the other side may redeem an invitation
+/// there, too (2), and is a guest there as on a connection it dialed (12.3).
+pub(crate) fn invite_key_of(sc: &SecureConn) -> Option<String> {
+    match sc.relayed {
+        true => Some(relay_key(sc.relay.as_ref())),
+        false => invite_key(sc.remote_addr),
+    }
+}
+
+/// A connection over a relay (12.3): no IP; the brake of `$invite` counts per relay peer
+/// (EL11).
+pub fn serve_conn_relayed(node: &NodeShared, stream: BoxStream, relay: Option<&PeerId>) {
+    serve_conn_from(node, stream, None, Some(relay_key(relay)))
 }
 
 fn serve_conn_from(

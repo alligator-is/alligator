@@ -281,6 +281,8 @@ pub(crate) fn adopt_idle(
 ) -> RpcConn {
     let mut cfg = (p.rpc)();
     cfg.idle_timeout = idle.or(cfg.idle_timeout);
+    // `$invite` and guests count by source on a connection the node dialed as on one it accepted (EL11)
+    cfg.invite_from = crate::limits::invite_key_of(&sc);
     let conn = crate::rpc::serve_rpc(sc, Some(p.service.clone()), cfg);
     if let Some(peer) = &conn.peer {
         // own connections count for connections and connectionsPerPeer until they end (VM17)

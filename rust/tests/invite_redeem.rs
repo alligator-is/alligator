@@ -475,6 +475,47 @@ async fn redeem_not_found() {
     );
 }
 
+/// A node answers `$invite` on a connection it dialed itself as on one it accepted: whoever it
+/// called first redeems there.
+#[tokio::test]
+async fn redeem_on_a_connection_the_inviter_dialed() {
+    for name in ["classic", "pq"] {
+        let a_dir = node_dir("da", 1, name, INVITE);
+        let b_dir = node_dir("db", 2, name, "");
+        let a = run(&a_dir, methods()).await;
+        let b = run(&b_dir, vec![]).await;
+        // A dials B, which knows nothing of A yet
+        let port = b.addresses[0].rsplit(':').next().unwrap();
+        let o = alligator::connmgr::ConnectOptions {
+            addrs: vec![parse_multiaddr(&format!("/ip4/127.0.0.1/tcp/{port}")).unwrap()],
+            ..Default::default()
+        };
+        let dialed = alligator::run::node_connect(&a, &b.peer_id, &o)
+            .await
+            .unwrap();
+        assert!(dialed.initiator, "{name}");
+        let inv = new_invite(
+            &a_dir,
+            &a.peer_id,
+            &a.addresses[0],
+            InviteCreate::default(),
+            now_s(),
+        );
+        let acc = accept_invite(&b, &invite_text(&inv).unwrap(), None)
+            .await
+            .unwrap();
+        assert!(!acc.conn.initiator, "{name}: on the connection A dialed");
+        assert_eq!(
+            invoke_name(&acc.conn, "echo", vec![t("hi")]).await,
+            Ok(t("hi")),
+            "{name}"
+        );
+        assert_eq!(load_invite_records(&a_dir)[0].redeemed[0].peer, b.peer_id.0);
+        close_node(&a);
+        close_node(&b);
+    }
+}
+
 #[tokio::test]
 async fn tokens_put_foreign_root() {
     let a_dir = node_dir("fa", 1, "pq", INVITE);

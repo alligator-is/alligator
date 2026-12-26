@@ -392,6 +392,48 @@ func TestInviteRedeemAdmission(t *testing.T) {
 	}
 }
 
+// A node answers $invite on a connection it dialed itself as on one it accepted: whoever it
+// called first redeems there.
+func TestInviteRedeemDialed(t *testing.T) {
+	for _, profile := range []string{"classic", "pq"} {
+		t.Run(profile, func(t *testing.T) {
+			aDir := redeemDir(t, 1, profile, map[string]any{"invite": map[string]any{"groups": []string{"visitors"}}})
+			bDir := redeemDir(t, 2, profile, nil)
+			a, err := RunNode(filepath.Join(aDir, "node.json"), RunOptions{Methods: redeemMethods})
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer CloseNode(a)
+			b, err := RunNode(filepath.Join(bDir, "node.json"), RunOptions{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer CloseNode(b)
+			ctx := context.Background()
+			// A dials B, which knows nothing of A yet
+			_, port, _ := net.SplitHostPort(b.Addresses[0])
+			dialed, err := NodeConnect(ctx, a, b.PeerID, ConnectOptions{Addrs: [][]byte{mustMa(t, "/ip4/127.0.0.1/tcp/"+port)}})
+			if err != nil || !dialed.SC.Initiator {
+				t.Fatal("A dials B:", err)
+			}
+			text, _ := InviteText(redeemInvite(t, aDir, a.PeerID, a.Addresses[0], InviteCreate{}, time.Now()))
+			acc, err := AcceptInvite(ctx, b, text, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if acc.Conn.SC.Initiator {
+				t.Fatal("B dialed a connection of its own")
+			}
+			if v, err := InvokeName(ctx, acc.Conn, "echo", []any{"hi"}); err != nil || v != "hi" {
+				t.Fatal(v, err)
+			}
+			if recs := LoadInviteRecords(aDir); len(recs) != 1 || len(recs[0].Redeemed) != 1 || PeerID(recs[0].Redeemed[0].Peer) != b.PeerID {
+				t.Fatal("record:", len(recs))
+			}
+		})
+	}
+}
+
 func TestInviteRedeemNotFound(t *testing.T) {
 	off := serveA(t, redeemDir(t, 1, "classic", nil))
 	c := rawClient(t, "tcp", off.addr, ProfileClassic, off.n.Identity.PeerID, 3)

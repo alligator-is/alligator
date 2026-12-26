@@ -26,7 +26,7 @@ import { nodeFromConfig, type NodeSetup } from "./node.ts";
 import { privacyDelete, privacyExport } from "./privacy.ts";
 import { closeRpc, CODE, createService, invoke, invokeName, isCallError, type RpcConn, serveRpc, type ServiceMethod } from "./rpc.ts";
 import { tokenText } from "./roots.ts";
-import { acceptInvite, runNode } from "./run.ts";
+import { acceptInvite, nodeConnect, runNode } from "./run.ts";
 import { connectHello, type Address } from "./transport.ts";
 
 type T = { after: (f: () => void) => void };
@@ -217,6 +217,24 @@ test("admission rests during $invite, the code is in no HELLO, audit, revoke and
 	assert.equal(del.retained.revocations, 1);
 	assert.deepEqual(loadInviteRecords(dir), [], "the invitation is closed with it, although one use was left: whoever lost its token knows the text");
 });
+
+for (const profile of ["classic", "pq"] as const) {
+	test(`${profile}: $invite is answered on a connection the inviting node dialed itself`, async (t) => {
+		const aDir = nodeDir(t, 1, profile, { invite: { groups: ["visitors"] } });
+		const bDir = nodeDir(t, 2, profile);
+		const a = await runNode(join(aDir, "node.json"), { methods });
+		t.after(() => void a.close());
+		const b = await runNode(join(bDir, "node.json"));
+		t.after(() => void b.close());
+		// A dials B, which knows nothing of A yet
+		const dialed = await nodeConnect(a, b.peerId, { addrs: [parseMultiaddr(`/ip4/127.0.0.1/tcp/${b.addresses[0]!.split(":").at(-1)}`)] });
+		assert.equal(dialed.sc.initiator, true);
+		const r = await acceptInvite(b, invite(aDir, a.peerId, a.addresses[0]!));
+		assert.equal(r.conn.sc.initiator, false, "on the connection A dialed");
+		assert.equal(await invokeName(r.conn, "echo", ["hi"]), "hi");
+		assert.deepEqual(loadInviteRecords(aDir)[0]!.redeemed[0]!.peer, b.peerId);
+	});
+}
 
 test("without invite and over the local transport $invite is 404 (EL9)", async (t) => {
 	const off = await serveA(t, nodeDir(t, 1, "classic"));

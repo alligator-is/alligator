@@ -7,7 +7,7 @@ mod key_bench;
 use std::sync::Arc;
 use std::time::Duration;
 
-use alligator::run::{RunOptions, RunningNode, accept_invite, close_node, node_conns, run_node};
+use alligator::run::{RunOptions, RunningNode, accept_invite, close_node, run_node};
 use alligator::*;
 use key_bench::{Dir, folder, list, peer, setup_of, trust_of};
 use serde_json::json;
@@ -301,17 +301,8 @@ async fn a_founder_whose_records_are_gone_does_not_become_the_guest_of_its_guest
     let revoked = invoke_name(&adm, "admin.invites.revoke", vec![t(&id)]).await;
     assert_eq!(revoked, Ok(Value::Int(1)));
     assert!(load_invite_records(&founder.dir.0).is_empty());
-    // the guest, still in the network, invites the founder; a node answers `$invite` on a connection
-    // it accepted, so the founder dials
-    for c in node_conns(&guest.n, &founder.n.peer_id) {
-        close_rpc(&c);
-    }
-    for _ in 0..200 {
-        if node_conns(&founder.n, &guest.n.peer_id).is_empty() {
-            break;
-        }
-        tokio::time::sleep(Duration::from_millis(25)).await;
-    }
+    // the guest, still in the network, invites the founder, which redeems on the connection the
+    // guest dialed
     accept_invite(&founder.n, &text(&guest, plain()), None)
         .await
         .unwrap();

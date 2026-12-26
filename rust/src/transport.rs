@@ -98,6 +98,8 @@ pub struct SecureConn {
     pub remote_addr: Option<SocketAddr>,
     /// Runs over a relay (12.3); both sides know it (PLANUNG VM6b).
     pub relayed: bool,
+    /// The relay it runs over, on the side that dialed (12.3).
+    pub relay: Option<PeerId>,
     pub transport: Transport,
     /// Static X25519 key of the other side.
     pub remote_static: Vec<u8>,
@@ -271,6 +273,7 @@ pub async fn initiate_stream(
             stream,
             remote_addr,
             relayed: false,
+            relay: None,
             transport,
             remote_static,
             initiator: true,
@@ -318,6 +321,7 @@ where
             stream,
             remote_addr,
             relayed: false,
+            relay: None,
             transport,
             remote_static,
             initiator: false,
