@@ -1,5 +1,5 @@
-<!-- Translation of spec/SPEC.md, draft 0.162, git blob b81c708ca5af290f196c7742d58a674f0fadfafb. The German original applies. To see what changed in it since: git diff b81c708ca5af290f196c7742d58a674f0fadfafb HEAD:spec/SPEC.md -->
-# Alligator v2 – Protocol Specification (Draft 0.162)
+<!-- Translation of spec/SPEC.md, draft 0.168, git blob 0c20001f62f81c72ec7cd03b20a5f70cdda55979. The German original applies. To see what changed in it since: git diff 0c20001f62f81c72ec7cd03b20a5f70cdda55979 HEAD:spec/SPEC.md -->
+# Alligator v2 – Protocol Specification (Draft 0.168)
 
 Goal: encrypted peer-to-peer RPC with **minimal traffic**, natively implementable in
 Rust, Go and JS/TS without FFI. Successor to Alligator 1.x (secret-handshake +
@@ -181,14 +181,14 @@ Compatibility with the previous Alligator keys and addresses is **not** a goal.
     `/alg-dht/<peer-id>`. These forms are not dialable. In address records, tickets,
     invitations and `announce` they are invalid.
   - **`<ip4|ip6|dns|dns4|dns6>/udp/<port>/quic-v1`** (since 0.157), also followed by
-    `/alg-relay/<peer-id>`, is an address for QUIC (3.2) and dialable since 0.161. Whoever has no QUIC
+    `/alg-relay/<peer-id>`, is an address for QUIC (3.2) and dialable since 0.167. Whoever has no QUIC
     (TypeScript, browser) or does not dial over it there at the moment skips it and takes the others. It
     does not count as an attempt then and does not hold up a path via a relay (12.1). In `listen` it stands
     without `alg-relay`, in `dht.bootstrap` it is invalid.
   - **Dialable** are `<ip4|ip6|dns|dns4|dns6>/tcp/<port>`, `/unix/<path>` (local transport,
     11.1), WebSocket `<ip4|ip6|dns|dns4|dns6>/tcp/<port>/ws` or `…/tcp/<port>/tls/ws`, each
     optionally with `/http-path/<path>` (3.1, since 0.87), QUIC `…/udp/<port>/quic-v1` (3.2, since
-    0.161), and relay addresses: each of these TCP, WebSocket or QUIC forms followed by
+    0.167), and relay addresses: each of these TCP, WebSocket or QUIC forms followed by
     `/alg-relay/<peer-id>` (12.3, since 0.74; over WebSocket since 0.87). `dns4` and `dns6` resolve only IPv4 or IPv6 respectively. Other forms are
     readable but are skipped when dialing. A browser dials only the WebSocket forms (3.1).
   - **Multiple addresses** (Happy Eyeballs, as in RFC 8305): an initiator tries the
@@ -728,14 +728,14 @@ answer, there is no handshake, and no packet is repeated.
 
 **Port and addresses**:
 - The service listens on the same IPs as the addresses from `listen`, since 0.142 also those
-  with WebSocket, since 0.161 also those for QUIC, on all of them with the same port number; if there is none, on all addresses
+  with WebSocket, since 0.167 also those for QUIC, on all of them with the same port number; if there is none, on all addresses
   of the machine. So a node that listens only on loopback stays there here too. Sockets for
   IPv6 accept only IPv6.
 - `client` takes any port. `server` and `auto` take `dht.port`, with `null` the number of the
-  first address for QUIC (since 0.161), otherwise that of the first TCP address (WebSocket does not
+  first address for QUIC (since 0.167), otherwise that of the first TCP address (WebSocket does not
   count for this). `auto` keeps it in both roles, so that
   a change of role does not have to open or close a port.
-- **Shared port** (since 0.161): If the node also listens for QUIC on the same IP and port number, both use
+- **Shared port** (since 0.167): If the node also listens for QUIC on the same IP and port number, both use
   the same socket (3.2). When the DHT ends, QUIC goes on there.
 - If with `null` the port is not available for UDP, the node takes any one and reports this
   (`dhtPortTaken`, 11). This does happen: TCP and UDP have separate ports, and Windows blocks
@@ -1460,14 +1460,14 @@ dial, browsers only dial.
 ### 3.2 QUIC
 
 Since 0.159 (PLANUNG, section “QU4”). QUIC (RFC 9000, 9001, 9002) is a transport over UDP: when a packet
-is lost, only the streams whose data was in it wait. Nodes in Go and Rust use it since 0.161: they listen on
+is lost, only the streams whose data was in it wait. Nodes in Go and Rust use it since 0.167: they listen on
 every address from `listen` that ends with `/udp/<port>/quic-v1` (11.4), and dial such addresses (12.1).
 TypeScript has no QUIC: a node in it skips them when dialing. It does not start if one is in `listen` or
-`announce`, or if a relay in `relay.use` has no other address (error `config`). Since 0.162 the check of the
+`announce`, or if a relay in `relay.use` has no other address (error `config`). Since 0.168 the check of the
 reachability, port mapping (12.2) and hole punching (12.4) also work over QUIC. A node says in the HELLO that
 it can do QUIC (4, bit 6).
 
-- **Next to TCP** (since 0.161): Some networks do not let UDP through, and not every node has QUIC. So whoever
+- **Next to TCP** (since 0.167): Some networks do not let UDP through, and not every node has QUIC. So whoever
   listens for QUIC SHOULD also offer an address for TCP; otherwise the command warns at the start. UDP that
   does not get through is not an error: TCP wins.
 
@@ -1492,16 +1492,16 @@ it can do QUIC (4, bit 6).
   them apart: if its top two bits are 0, the packet belongs to the DHT, otherwise to QUIC (RFC 9000 17).
   Of the packets of a DHT that still chooses these bits at random (before 0.157), only about a quarter
   arrive at such a port.
-- **From which port** (since 0.161): A node dials from a port it listens on if that one reaches the target:
+- **From which port** (since 0.167): A node dials from a port it listens on if that one reaches the target:
   the family is right, and it is bound to all addresses, to that of the target or to the one the system would
   take for this target. Otherwise it opens one of its own per family when it first needs it, and keeps it.
-- **Proxy** (since 0.161): An HTTP proxy (3.1) takes only TCP. If a proxy applies to a target, the node does not
+- **Proxy** (since 0.167): An HTTP proxy (3.1) takes only TCP. If a proxy applies to a target, the node does not
   dial it over QUIC: it would see the address that the proxy is there to hide.
-- **After a restart** (since 0.161) a node SHOULD tell a peer that still sends over an old connection that this one
+- **After a restart** (since 0.167) a node SHOULD tell a peer that still sends over an old connection that this one
   no longer exists (stateless reset, RFC 9000 10.3); otherwise it notices only after 60 s. For this the node
   needs the same key every time, which only it knows. The libraries take
   `BLAKE2s-256(key = seed, "alligator/2 quic reset")`.
-- **New address with an open connection** (since 0.162): If the side that has dialed gets another address (Wi-Fi
+- **New address with an open connection** (since 0.168): If the side that has dialed gets another address (Wi-Fi
   instead of mobile), or if its router gives it another port, the connection goes on (connection migration,
   RFC 9000 9). The listening side SHOULD allow that. It MAY refuse if the new address has another reach than the old
   one (private instead of public or the other way round, RFC 9000 21.5.6); nodes in Rust do. It MAY also limit how many
@@ -1509,7 +1509,7 @@ it can do QUIC (4, bit 6).
   answer, and it has to be established anew as over TCP. The side that was dialed cannot change its address. That there
   is no network for a moment and a packet cannot leave MUST NOT end a connection. What the connection manager
   makes of this is in 12.1 ("Network change").
-- **Limits** (since 0.161): In 9.2, connections over QUIC count together with those over TCP and WebSocket.
+- **Limits** (since 0.167): In 9.2, connections over QUIC count together with those over TCP and WebSocket.
 - **Metadata level 2** (5.3) does not exist over QUIC: the node then does not dial over it, and an address for it
   in `listen` is an error (`conflict`). QUIC sends packets of its own between those at the fixed interval.
 - **Windows:** 4 MB per stream and 8 MB per connection (9.2), at most 256 open streams of the other side.
@@ -1560,7 +1560,7 @@ CALL [1,5,8,["hi"]]      ──────────▶  (only now knows that
   are encrypted; from the value 24 on, that is, with bit 5 or with bits 3 and 4 together, the
   HELLO becomes one byte longer, also from metadata level 1 on, because `pad` does not even that
   out. At most, whoever listens sees from it that the network has renewed its key before.
-  **Bit 6** (since 0.162) says in `HELLO_I` and `HELLO_R`: this node dials over QUIC, too (3.2), and understands
+  **Bit 6** (since 0.168) says in `HELLO_I` and `HELLO_R`: this node dials over QUIC, too (3.2), and understands
   addresses for it in `node.nat.punch` (12.4) and `node.nat.dialback` (12.2). It does not set it with
   `"connect": {"quic": false}` nor at metadata level 2. With it, too, the HELLO is one byte longer; whoever reads
   along sees from that at most that the node can do QUIC.
@@ -3266,7 +3266,7 @@ and can be configured (names and permitted ranges in 11.4).
 | Fetching static keys (4.1) per IP (not over the local transport) | 10 per minute | close the connection without a response; entry `rejected` with `keyFetch` (9.3) |
 | Reconnection for static keys (4.1) | 2 per connection request | connection error |
 | concurrent connection attempts of the connection manager (12.1; also with `"connect": false`; an attempt via a relay is one, dialing the relay for it takes no further slot) | 8 | wait, in the order they were started |
-| `node.nat.dialback` per caller | 8 per minute (until 0.161: 4), the same address once | `ERROR 429` |
+| `node.nat.dialback` per caller | 8 per minute (until 0.167: 4), the same address once | `ERROR 429` |
 | `node.nat.dialback` concurrently in the node | 4 | `ERROR 429` |
 | `node.load.watch` per connection | 1 | `ERROR 429` |
 | `$invite`: failed attempts (`403`) per IPv4 address, IPv6 /64 or relay peer (since 0.84) | 5 in 10 min (fixed window from the first failed attempt; `400` and `429` do not count) | `ERROR 429` until the end of the window; over a relay since 0.125 only for codes with which this peer would get no token (wrong, expired, used up): otherwise one would lock out all others that come over the same relay |
@@ -3530,7 +3530,7 @@ of your own (`alligator run <service>`, see below) and nodes without methods of 
 `alligator-node`; `--program` takes another program for `node` and `go` that uses the library.
 Each engine reports itself with one JSON line on stdout (`peer`, `addresses`, `webSockets`, `quic`,
 `local`, `discovery`, `methods`; `webSockets` since 0.90: the URLs of the WebSocket listeners
-according to 3.1; `quic` since 0.161: the addresses `ip:port` at which the node takes QUIC, 3.2, missing in
+according to 3.1; `quic` since 0.167: the addresses `ip:port` at which the node takes QUIC, 3.2, missing in
 Node.js; since 0.110 `"newKey": true` if the node has just created its seed, 11.4;
 since 0.126 with the own DHT `dhtPort`, its UDP port, and `dhtPortTaken`, the desired one if it
 was not available, 2.3). `alligator run` passes on all other lines of the engine unchanged,
@@ -4004,13 +4004,13 @@ according to this section remains authoritative.
 | `appKey` | yes, or `appKeyFile` | – | 1 to 256 bytes UTF-8 (4) |
 | `appKeyFile` | instead of `appKey` | – | path of a file with the `appKey` (since 0.144, PLANUNG AK3), so that it is not in `node.json`. Exactly one of the two: both together `conflict` at `appKeyFile`, neither `missing` at `appKey`. Empty path or unusable content `format`, file not there or not readable `missing`. Neither in `admin.config.get` nor in `.set` |
 | `profile` | no | `pq` | `pq` or `classic` |
-| `listen` | no | `[]` | multiaddr text `/ip4/…`, `/ip6/…`, `/dns/…`, `/dns4/…` or `/dns6/…`, followed by `/tcp/<port>`; since 0.87 then optionally `/ws` or `/tls/ws` and then optionally `/http-path/<path>` (3.1); or since 0.161 by `/udp/<port>/quic-v1` for QUIC (3.2; with `metadata: 2` `conflict` on this entry, a node in TypeScript does not start with it). An entry with `/tls/ws` (also written as `/wss`) needs `ws.tls` (otherwise `conflict` on this entry). `/ip4/0.0.0.0/…` listens only on IPv4, `/ip6/::/…` only on IPv6 (since 0.79, PLANUNG J1); for both families two entries, gladly with the same port |
+| `listen` | no | `[]` | multiaddr text `/ip4/…`, `/ip6/…`, `/dns/…`, `/dns4/…` or `/dns6/…`, followed by `/tcp/<port>`; since 0.87 then optionally `/ws` or `/tls/ws` and then optionally `/http-path/<path>` (3.1); or since 0.167 by `/udp/<port>/quic-v1` for QUIC (3.2; with `metadata: 2` `conflict` on this entry, a node in TypeScript does not start with it). An entry with `/tls/ws` (also written as `/wss`) needs `ws.tls` (otherwise `conflict` on this entry). `/ip4/0.0.0.0/…` listens only on IPv4, `/ip6/::/…` only on IPv6 (since 0.79, PLANUNG J1); for both families two entries, gladly with the same port |
 | `announce` | no | `null` | addresses of the node's own record (2): list of multiaddr texts (subset from 2), at most 16, none twice; `null` = the public ones from `listen`. In `admin.config.get`, not in `.set` |
 | `mdns` | no | off | mDNS on the LAN (2, since 0.100): `true` = `{"answer": true, "ask": true}`, `false` or missing = both off, or an object with `answer` (answer queries for the blinded ID) and `ask` (ask itself when a connection is needed; after a search without an answer, no further one for the same peer for 10 min, after a network change, 12.1, immediately again); missing parts `false`. Errors `mdns` `type`, `mdns.<k>` `unknown`/`type`; `ask` with `metadata: 2` is an error `conflict` at `mdns`. `admin.config.get` always shows the object; not in `.set` |
-| `connect` | no | on | Connection manager (12.1, since 0.100): `true` or missing = `{"pkarr": true, "lookup": true, "punch": true, "quic": true, "keep": []}`, `false` = the manager searches for nothing and dials only hints of the application (since 0.102; waiting times and limits still apply), or an object with `pkarr` (look at the relays under `pkarr`, since 0.142 with `mainline` also in the Mainline DHT, never at metadata level 2), `lookup` (`$lookup` at up to three connected peers, relays first), `punch` (hole punching on its own, since 0.108; takes effect only with `"nat": {"punch": true}`), `quic` (dial addresses for QUIC, 3.2, since 0.161; without effect with `metadata: 2` and in TypeScript; with `"connect": false` it applies to the hints) and `keep` (permanent peers, since 0.102: at most 16, each a peer ID in text form or a ticket `alg1…`, whose addresses are hints for every connection to this peer (since 0.118), no peer ID twice, not the own one); missing parts as with `true`. Errors as for `nat`; `keep` not a list or an entry not text `type`, invalid `format`, twice `duplicate`, more than 16 `range`, the own peer ID at start. `admin.config.get` shows the object or `false`; not in `.set` |
+| `connect` | no | on | Connection manager (12.1, since 0.100): `true` or missing = `{"pkarr": true, "lookup": true, "punch": true, "quic": true, "keep": []}`, `false` = the manager searches for nothing and dials only hints of the application (since 0.102; waiting times and limits still apply), or an object with `pkarr` (look at the relays under `pkarr`, since 0.142 with `mainline` also in the Mainline DHT, never at metadata level 2), `lookup` (`$lookup` at up to three connected peers, relays first), `punch` (hole punching on its own, since 0.108; takes effect only with `"nat": {"punch": true}`), `quic` (dial addresses for QUIC, 3.2, since 0.167; without effect with `metadata: 2` and in TypeScript; with `"connect": false` it applies to the hints) and `keep` (permanent peers, since 0.102: at most 16, each a peer ID in text form or a ticket `alg1…`, whose addresses are hints for every connection to this peer (since 0.118), no peer ID twice, not the own one); missing parts as with `true`. Errors as for `nat`; `keep` not a list or an entry not text `type`, invalid `format`, twice `duplicate`, more than 16 `range`, the own peer ID at start. `admin.config.get` shows the object or `false`; not in `.set` |
 | `peers` | no | `{}` | Other nodes by name (since 0.112, PLANUNG PF5): object from a name to a peer ID in text form or a ticket `alg1…` (2), at most 64 entries. A name has 1 to 64 characters from `A–Z a–z 0–9 - _ .`; two names may mean the same peer. The library delivers the peer ID for a name (12.1, `namedPeer`); the addresses of a ticket are hints for every connection to this peer. An entry gives no rights. Errors: `peers` not an object `type`, more than 64 `range`; `peers.<name>` invalid name `format`, not text `type`, neither peer ID nor ticket `format`; the own peer ID at start. In `admin.config.get`, not in `.set` |
 | `pkarr` | no | `[]` | At most 8 URLs of pkarr relays (`http://` or `https://`, then a host; at most 256 characters, visible ASCII without `?` and `#`); empty = pkarr off (2, 13.2). With `metadata: 2` an error (`conflict`). In `admin.config.get`, not in `.set` |
-| `dht` | no | `false` | Own DHT (2.1–2.4, since 0.121). With it the node opens a UDP port (since 0.126), publishes its addresses and finds others with only the peer ID (since 0.128). `false` = off, `true` = on with all default values, or an object (also `{}`) = on with `mode` (`auto`, `server` or `client`, default `auto`: server as long as the node is reachable from outside), `port` (UDP port of a server, 1–65535, or `null` = the number of the first address for QUIC from `listen` (since 0.161), otherwise of the first one for TCP, default; rules in 2.3), `bootstrap` (at most 16 start contacts `<ip4\|ip6\|dns\|dns4\|dns6>/udp/<port>`, optionally with `/alg-dht/<peer-id>`, port not 0, none twice; default `[]`), `scope` (`public`, default, or `lan` for networks that are entirely private), `verify` (only contacts that show a token with the right to `node.dht.join`, default `false`; 2.3, takes effect since 0.129), `paths` (separate paths per search, 1–4, default 1; 2.4, takes effect since 0.129) and `perSubnet` (contacts per /24 or /48 and bucket, 0–20, 0 = without a limit, default 2). Errors: `dht` `type` (also for `null`); `dht.<k>` `unknown`, `type`, `range`, for `mode` and `scope` `format`; `dht.bootstrap` `type`/`range`, `dht.bootstrap[i]` `type`/`format`/`duplicate`. Switched on with `metadata: 2` an error `conflict` at `dht`. `admin.config.get` always shows the object with all values and in addition `on`; in `node.json` there is no `on`. Not in `.set` |
+| `dht` | no | `false` | Own DHT (2.1–2.4, since 0.121). With it the node opens a UDP port (since 0.126), publishes its addresses and finds others with only the peer ID (since 0.128). `false` = off, `true` = on with all default values, or an object (also `{}`) = on with `mode` (`auto`, `server` or `client`, default `auto`: server as long as the node is reachable from outside), `port` (UDP port of a server, 1–65535, or `null` = the number of the first address for QUIC from `listen` (since 0.167), otherwise of the first one for TCP, default; rules in 2.3), `bootstrap` (at most 16 start contacts `<ip4\|ip6\|dns\|dns4\|dns6>/udp/<port>`, optionally with `/alg-dht/<peer-id>`, port not 0, none twice; default `[]`), `scope` (`public`, default, or `lan` for networks that are entirely private), `verify` (only contacts that show a token with the right to `node.dht.join`, default `false`; 2.3, takes effect since 0.129), `paths` (separate paths per search, 1–4, default 1; 2.4, takes effect since 0.129) and `perSubnet` (contacts per /24 or /48 and bucket, 0–20, 0 = without a limit, default 2). Errors: `dht` `type` (also for `null`); `dht.<k>` `unknown`, `type`, `range`, for `mode` and `scope` `format`; `dht.bootstrap` `type`/`range`, `dht.bootstrap[i]` `type`/`format`/`duplicate`. Switched on with `metadata: 2` an error `conflict` at `dht`. `admin.config.get` always shows the object with all values and in addition `on`; in `node.json` there is no `on`. Not in `.set` |
 | `mainline` | no | `false` | Public Mainline DHT, only as a client (2.5, since 0.142), independent of `dht` and `pkarr`. With it, nodes of strangers worldwide see the IP of the node. `false` = off, `true` = on with all default values, or an object (also `{}`) = on with `port` (UDP port of its own, 1–65535, or `null` = any, default; if it is not free, the node does not start) and `bootstrap` (at most 8 start contacts `<host>:<port>` with DNS name or IPv4 address, port not 0, none twice; `[]` = only `mainline.cache`; default `router.bittorrent.com:6881`, `dht.transmissionbt.com:6881`, `dht.libtorrent.org:25401`). Errors: `mainline` `type` (also for `null`); `mainline.<k>` `unknown`, `type`, `range`; `mainline.bootstrap` `type`/`range`, `mainline.bootstrap[i]` `type`/`format`/`duplicate`. Switched on with `metadata: 2` an error `conflict` at `mainline`. `admin.config.get` always shows the object with all values and in addition `on`. Not in `.set` |
 | `roots` | no | `[]` | root IDs in text form (8.11) or objects `{"id", "scope"}` with a scope (8.12, since 0.96; the form `{"id", "groups"}` from 0.82 is an error `unknown`), no ID twice, not even in both forms; in profile `pq` none from `classic`. Errors with path: `roots[i]` `type`; `roots[i].id` `missing`/`format`/`profile`/`duplicate`; `roots[i].scope` `type`; unknown key `roots[i].x` or `roots[i].scope.x` `unknown`; `roots[i].scope.prefixes[j]` or `…groups[j]` `format`/`duplicate`, more than 32 `range` |
 | `mode` | no | `closed` | `closed` or `open` (8.10) |
@@ -4024,7 +4024,7 @@ according to this section remains authoritative.
 | `load` | no | `false` | `true` or `false`: offer `node.load.get` and `node.load.watch` (12.5, 13.2). In `admin.config.get`, not in `.set` |
 | `nat` | no | `true` | NAT assistance and hole punching (12.2, 12.4): `true` (all), `false` (nothing) or individually `{"observe", "dialback", "punch"}` with `true`/`false` each, missing entries `true` (since 0.78, PLANUNG Y1–Y5). `observe` offers `node.nat.observed`, `dialback` `node.nat.dialback`, `punch` `node.nat.punch` and `node.nat.sync` and permits hole punching. In the checked configuration always as an object. In `admin.config.get`, not in `.set` |
 | `portMapping` | no | `false` | `true` or `false`: ask the router via UPnP-IGD to forward the node's own port (12.2), only for the IPv4 addresses from `listen`. In `admin.config.get`, not in `.set` |
-| `relay` | no | `{"serve": false, "guests": false, "use": []}` | object; `serve`: offer `node.relay.*` to peers with the right; `guests` (since 0.125, only with `serve`): `node.relay.connect` briefly also for peers without the right; `use`: at most 4 relay addresses `…/tcp/<port>/alg-relay/<peer-id>`, none twice, at which the node holds a reservation (12.3; also over WebSocket, 2, and since 0.161 over QUIC, `…/udp/<port>/quic-v1/alg-relay/<peer-id>`). Several may name the same relay, such as one for QUIC and one for TCP. In `admin.config.get`, not in `.set` |
+| `relay` | no | `{"serve": false, "guests": false, "use": []}` | object; `serve`: offer `node.relay.*` to peers with the right; `guests` (since 0.125, only with `serve`): `node.relay.connect` briefly also for peers without the right; `use`: at most 4 relay addresses `…/tcp/<port>/alg-relay/<peer-id>`, none twice, at which the node holds a reservation (12.3; also over WebSocket, 2, and since 0.167 over QUIC, `…/udp/<port>/quic-v1/alg-relay/<peer-id>`). Several may name the same relay, such as one for QUIC and one for TCP. In `admin.config.get`, not in `.set` |
 | `forward` | no | `{}` | Port forwarding (12.6, since 0.153): object from a name to a target `<host>:<port>`, at most 32 entries; empty = off. Names as in `peers`. Host as in `ws.origins` (DNS name, IPv4 or `[IPv6]`), port 1–65535 without a leading zero; two names may mean the same target. Errors: `forward` not an object `type`, more than 32 `range`; `forward.<name>` invalid name `format`, not a text `type`, not a target `format`. In `admin.config.get`, not in `.set`: whoever only manages the node from afar opens nothing in its network with it |
 | `ws` | no | `{"origins": [], "trustedProxies": [], "tls": null}` | object (3.1, since 0.87); missing entries get the default. `origins`: at most 64 origins `http://` or `https://` with host and optional port, without path, none twice, or exactly `["*"]`; empty = no browser. `trustedProxies`: at most 16 IP addresses or prefixes (`a.b.c.d/n`, `ip6/n`), none twice. `tls`: `null` or `{"cert": pfad, "key": pfad}` with PEM files, both not empty. More precisely since 0.88: host as in 2 (DNS name, IPv4 or `[IPv6]`), port 1–65535 without a leading zero, prefix length 0–32 or 0–128 without a leading zero; entries remain as written, and "twice" means identical text (the node likewise compares `Origin` as text, 3.1). In `admin.config.get`, not in `.set` |
 | `proxy` | no | `null` | HTTP proxy for outgoing connections (3.1, since 0.87): `null` = from the environment variables `HTTPS_PROXY`/`HTTP_PROXY` with `NO_PROXY`, `false` = none, or `http://host:port` (visible ASCII, at most 256 characters; host and port as for `ws.origins`, since 0.88 explicitly without user and without path). In `admin.config.get`, not in `.set` |
@@ -4241,7 +4241,7 @@ accepted ones, are in one pool per peer ID; which of them is preferred is define
 - **Course** of `nodeConnect`:
   1. If there is a preferred open connection (5.2), it is the result at once.
   2. If a setup to this peer is already running, all wait for that same one. At most one
-     runs per peer. Hints that come with later callers join the running race (since 0.161).
+     runs per peer. Hints that come with later callers join the running race (since 0.167).
   3. If the waiting time after a failed setup is still running and there are no new hints,
      the error `backoff` comes at once (below).
   4. Otherwise the manager asks all sources at the same time and dials as soon as the first
@@ -4287,7 +4287,7 @@ accepted ones, are in one pool per peer ID; which of them is preferred is define
   250 ms after attempt i−1, or immediately if none is running any more. An attempt via a
   relay starts at the earliest 500 ms after the first direct one. The first complete
   handshake wins.
-- **QUIC and TCP** (since 0.161, PLANUNG QU4k): If an address for QUIC and one for TCP or WebSocket with the same
+- **QUIC and TCP** (since 0.167, PLANUNG QU4k): If an address for QUIC and one for TCP or WebSocket with the same
   IP address or the same name wait in one class, the one for QUIC begins, whatever order they came in. If TCP or
   WebSocket wins there all the same although QUIC had begun before, the network probably does not let UDP through.
   Then TCP begins with this peer for 30 min, or until the next network change; the addresses for QUIC follow
@@ -4378,7 +4378,7 @@ accepted ones, are in one pool per peer ID; which of them is preferred is define
   until then `unknown`); publish to pkarr again; publish in the DHT again if the addresses have
   changed (2.4); waiting reservations at relays at once, with the shortest waiting time; reset
   all waiting times (including those of hole punching and of the mDNS search); re-establish
-  permanent peers at once, even alongside an open connection. **Exception** (since 0.162, PLANUNG QU4j):
+  permanent peers at once, even alongside an open connection. **Exception** (since 0.168, PLANUNG QU4j):
   If the node itself has dialed the open connection over QUIC, it first sends `$ping` on it. If the other side
   answers within 5 s, the connection goes on over the new way (3.2), and nothing is re-established; the same
   with every other connection it has dialed over QUIC, such as the one to the relay: the `$ping` shows the other
@@ -4409,7 +4409,7 @@ that work.
    router for an opening (no PCP pinhole, no UPnP-IGD `AddPinhole`), because it opens the port
    to the whole Internet and hole punching behind an IPv6 firewall usually succeeds (12.4);
    whoever needs a node to be permanently reachable opens the port in the router by hand. If the
-   node listens for QUIC, it also asks for a forwarding for that UDP port (since 0.162); the
+   node listens for QUIC, it also asks for a forwarding for that UDP port (since 0.168); the
    external address is a candidate, too. With
    `dht` the node also asks for a forwarding for the UDP port of the DHT (since 0.128, 2.3),
    except with `"mode": "client"`. It does not count as an address; `inbound` (2.4) shows
@@ -4417,7 +4417,7 @@ that work.
 2. **`node.nat.observed`** (ID 59, kind 0, `[]` → `multiaddr / null`): returns the
    address from which the caller's connection comes, as the node sees it:
    `/ip4/…/tcp/…` or `/ip6/…/tcp/…` (IPv4 in IPv6 as `ip4`), over QUIC with `/udp/…/quic-v1` at the
-   end (since 0.161); over the local transport `null`. Over WebSocket the address of the TCP connection, behind a proxy from
+   end (since 0.167); over the local transport `null`. Over WebSocket the address of the TCP connection, behind a proxy from
    `ws.trustedProxies` `null` (port unknown, 3.1). With arguments `400`.
 3. **`node.nat.dialback`** (ID 60, kind 0, `[multiaddr]` → `bool`): The called node
    dials the address with its own identity and attempts a handshake to
@@ -4425,13 +4425,13 @@ that work.
    deadline 5 s. `true` if it succeeds; it then closes the probe immediately without
    calling anything.
    - Only `ip4` or `ip6` with `tcp` are allowed, at a node with bit 6 in the HELLO (4) also with
-     `udp` and `quic-v1` (since 0.162), otherwise `ERROR 400` (no DNS: the name could point somewhere else).
-   - It dials an address for QUIC from a fresh port, never from the one it listens at (since 0.162). The caller's
+     `udp` and `quic-v1` (since 0.168), otherwise `ERROR 400` (no DNS: the name could point somewhere else).
+   - It dials an address for QUIC from a fresh port, never from the one it listens at (since 0.168). The caller's
      router may know that one from the open connection already and let it through, but not others.
    - The called node MUST refuse (`ERROR 403`) if the IP of the address is not the IP
      from which the call comes; over the local transport always. Otherwise the method
      could be misused to have other people's machines dialed.
-   - At most 8 tests per minute and caller (until 0.161: 4), the same address at most once, and
+   - At most 8 tests per minute and caller (until 0.167: 4), the same address at most once, and
      at most 4 at the same time in the node (9.2), otherwise `ERROR 429` (0.72: a node with IPv4
      and IPv6, with TCP and QUIC or with several ports needs several tests per helper). Counting happens only after the checks; `400` and `403`
      consume nothing.
@@ -4446,7 +4446,7 @@ that work.
      every public IP from `node.nat.observed` with every own TCP port of the same
      family on which the node listens (the observed port belongs to the outgoing
      connection and does not count; family since 0.79, PLANUNG J6). After them the same for QUIC with
-     its own UDP ports (since 0.162), at most 8 together.
+     its own UDP ports (since 0.168), at most 8 together.
    - The node asks all helpers (at most 8) for `node.nat.observed`. For each candidate,
      up to 3 helpers call `node.nat.dialback` at the same time (deadline 10 s), and only those
      that see it from the candidate's IP; the others would answer with `403`. Only helpers with bit 6
@@ -4457,7 +4457,7 @@ that work.
      `false`: not reachable; otherwise undetermined. Errors do not count. State: `public` if
      a candidate for TCP is reachable; `private` if at least one was checked and all
      checked ones are not reachable; otherwise `unknown`. Candidates for QUIC count towards `private` only if none
-     for TCP was checked, and never make a node `public` (since 0.162): browsers, TypeScript and networks without UDP
+     for TCP was checked, and never make a node `public` (since 0.168): browsers, TypeScript and networks without UDP
      would not get there. Even then reachable addresses for QUIC are in the record, next to those over the relay.
    - **Record**: without `announce`, the previous addresses minus the unreachable ones,
      plus the reachable candidates (at most 16). With `announce` the record stays
@@ -4544,7 +4544,7 @@ A                                   Relay                                   B
   The node holds a reservation at each of them as long as it is not considered **public**
   (12.2: in the states `private` and `unknown`); if it becomes public, it ends them.
   If several addresses name the same relay, it is one reservation, which counts for all of them; the
-  connection for it comes from a race between them (12.1, since 0.161). Before that the node held one of
+  connection for it comes from a race between them (12.1, since 0.167). Before that the node held one of
   its own for each, and they replaced each other.
 - The connection for this comes from the connection manager (12.1, since 0.102): an open one
   to this relay or a new one (peer ID from the address, own tokens from `held/` with
@@ -4653,7 +4653,7 @@ Rules (since 0.75, PLANUNG P1–P9):
 - **Both know their public IP** (B since 0.76, PLANUNG D5): If a side has no observed address yet, it asks
   up to 3 connections with `node.nat.observed`: A before it calls `node.nat.punch` (deadline 5 s), B before it
   answers that (deadline 2 s). Otherwise a side behind NAT would lack the candidate through which the other one
-  reaches it. After 1 min it asks again (since 0.162): routers change ports.
+  reaches it. After 1 min it asks again (since 0.168): routers change ports.
 - `node.nat.sync` is a `NOTIFY` and, like all `node.nat.*`, needs no right; this applies
   to `NOTIFY` too (8.5). Found in 4b.6: Previously B silently discarded the `sync` because the
   authorizer rejected it, and never dialed.
@@ -4664,7 +4664,7 @@ Rules (since 0.75, PLANUNG P1–P9):
   programs to occupy the same port. The node therefore sets it only with `punch` on;
   the Noise handshake protects the connections anyway.
 
-**Over QUIC** (since 0.162, PLANUNG QU4i): There, listening and dialing share one UDP port (3.2). So a connection
+**Over QUIC** (since 0.168, PLANUNG QU4i): There, listening and dialing share one UDP port (3.2). So a connection
 from the own listening port to another peer, such as the relay, already shows the address and the port that the
 router has assigned. That is why it also succeeds behind routers that change the port, as long as it stays the
 same for all targets.
@@ -5149,7 +5149,7 @@ section is a technical assessment, not legal advice.
 | Exclusions from the network (since 0.155) | who is excluded from the network or readmitted, only as a hash of the peer ID or of the invitation root, with time; in addition peer ID or root ID of whoever has renewed, and through whom the renewal came, also only as a hash. Of dropped renewals only who is excluded on whose word, both as a hash. Whoever knows the peer IDs can match the hashes | `renewals.key` (2.6), at every node of the network |
 | Who is being excluded (since 0.156) | peer ID, time, whether already done | `renewals.todo` (2.6), only at the node that excludes |
 | Settings | peer IDs, names and tickets with addresses that the operator enters | `node.json`: `peers`, `connect.keep`, `relay.use`, `dht.bootstrap`, `roots`, `trustGroupsFrom` (11.4) |
-| Failed connections | peer ID, addresses tried, number of failures; since 0.161 also until when TCP begins before QUIC with this peer | connection manager, only in memory (12.1, 12.4) |
+| Failed connections | peer ID, addresses tried, number of failures; since 0.167 also until when TCP begins before QUIC with this peer | connection manager, only in memory (12.1, 12.4) |
 | Counters for limits (named since 0.132) | IP address (IPv6 as /64) and points in time: who connects, fetches static keys, asks the DHT, wants to go over the relay as a guest or sends a wrong code with `$invite` (over a relay its peer ID), and where the node itself dials (also DNS name). With peer ID, IP address and port: who calls `node.nat.dialback` or `node.nat.punch`. Only with peer ID: whose calls were checked for too long (8.5, since 0.150) | every node, only in memory (9.2) |
 | DHT: contacts (since 0.128) | peer ID, IP address and port of the servers that the node knows; every participant of the network learns them. Since 0.136 also who of them has taken the node's own entry | table, `dht.cache`, memory (2.2, 2.4) |
 | DHT: entries for others (since 0.128) | address records, encrypted and under keys that change daily; readable only for those who know `appKey` and peer ID. In addition the IP address from which an entry came, for the limits per address | store of the servers (2.1, 2.2) |
@@ -5202,7 +5202,7 @@ A node MUST start with these values; deviations MUST be configured explicitly:
 | Exclusions from the network (since 0.155) | from 365 days after the exclusion they no longer go into any new renewal; with the next one after that they go away (2.6) |
 | Who is being excluded (since 0.156) | until 365 days after the exclusion, waiting until then |
 | Settings in `node.json` | until the operator changes them |
-| Failed connections | until the next successful connection or the restart; that TCP begins before QUIC (since 0.161), 30 min; only in memory |
+| Failed connections | until the next successful connection or the restart; that TCP begins before QUIC (since 0.167), 30 min; only in memory |
 | Counters for limits (9.2, since 0.132) | as long as they limit something, after that at most 1 min; only in memory. The limit lasts 1 s for new handshakes, requests to the DHT (2.3) and calls of a peer that were checked for too long (since 0.150; if the checks take long, four times as long as they do, 9.2); 1 min for `store` in the DHT and attempts of guests at the relay (12.3); 1 min from the last counted attempt for fetches of static keys, the node's own connection attempts (also for checks of the DHT, 2.3), `node.nat.dialback` and `node.nat.punch`; 10 min from the first wrong code for `$invite`. The candidates from `node.nat.punch` are valid for 10 s (12.4) |
 | DHT: contacts | `dht.cache` 7 days after the last answer; in the table as long as they answer (2.2, 2.4); who has taken the node's own entry, until the next publishing, at most 25 h |
 | DHT: entries for others | until they expire, normally 1 h, at most 26 h; only in memory (2.2) |
@@ -5264,7 +5264,7 @@ The admin API (11.1) has three methods for this:
   | `from` | every `held/<token-ref>.from` that names the peer, as inviting node, as its device or as lost: in full, ascending by token-ref |
   | `config` | every entry in `node.json` that points to the peer, with the path as in 11.4 (`peers.anna`, `connect.keep[0]`) and value, in the order `roots`, `trustGroupsFrom`, `peers` (by name), `connect.keep`, `relay.use`, `dht.bootstrap` |
   | `records` | the address record in the cache: addresses, time (`seq`) and expiry in ms |
-  | `attempts` | failed connections (`dial`) and hole punchings (`punch`) in a row, plus the addresses tried; since 0.161 `tcp-until`, as long as TCP begins before QUIC with this peer (12.1): until when, in ms |
+  | `attempts` | failed connections (`dial`) and hole punchings (`punch`) in a row, plus the addresses tried; since 0.167 `tcp-until`, as long as TCP begins before QUIC with this peer (12.1): until when, in ms |
   | `renewals` | renewals of the `appKey` (2.6, since 0.155): whether the peer is excluded (`out`: `true`) or readmitted (`false`) and since when, otherwise `null`, since when it has been waiting for that (`waiting`, since 0.156), otherwise `null`, and the times of the renewals that it has signed (`signed`) and that count on its word (`passed`, since 0.156, in addition the times of the exclusions from dropped ones that are here on its word) |
   | `revocations` | number of known revocations for blocks of the stored tokens of the peer |
   | `dht-verify` | only with `dht`: what `verify` (2.3) keeps about the peer: until when it counts as verified (`until`, `null` = it is not) and the addresses at which a check has failed (`failed`); empty without `verify` and without a check |
@@ -5358,7 +5358,7 @@ The admin API (11.1) has three methods for this:
 
 | Item | Proposal |
 |---|---|
-| Transport | **decided (0.87):** TCP and local transport, plus WebSocket (3.1; TLS only where necessary) and QUIC (3.2; Go and Rust, since 0.161 in the node, still in progress) |
+| Transport | **decided (0.87):** TCP and local transport, plus WebSocket (3.1; TLS only where necessary) and QUIC (3.2; Go and Rust, since 0.167 in the node, still in progress) |
 | Privacy | **decided (0.9):** defaults, retention periods, pseudonymous logs, access and erasure (section 13) |
 | Relay, NAT traversal, load balancing | **decided (0.8):** Alligator v2's own building blocks (section 12) |
 | Load balancing by equipment | **decided (0.10):** CPU, GPU, memory and network with `must`/`should`/`important` and measured duration (12.5) |
@@ -5440,7 +5440,7 @@ The admin API (11.1) has three methods for this:
    WebSocket remains where WebTransport is missing or UDP is blocked.
 6. **Measurement** of its own traffic (A.4), plus load tests across languages
    (byte budget with large items, many connections).
-7. QUIC in Go and Rust (3.2, in progress; since 0.161 nodes listen and dial over it, since 0.162 with hole punching). Later: XX fallback, WebTransport for browsers.
+7. QUIC in Go and Rust (3.2, in progress; since 0.167 nodes listen and dial over it, since 0.168 with hole punching). Later: XX fallback, WebTransport for browsers.
 
 ### A.3 Libraries
 
@@ -7253,7 +7253,7 @@ peer-state   = "idle" / "connecting" / "direct" / "relayed" / "punching" / "back
 peer-info    = {"peer-id": bstr, "address": tstr, "since": uint, "direction": "in" / "out",
                 "open-calls": uint, ? "end": uint,     ; times in ms; "end" only with live
                 "via": "direct" / "relay", "keep": bool,  ; 12.1, here since 0.102; keep: permanent peer
-                "transport": "tcp" / "ws" / "quic" / "local" / "relay"}   ; since 0.161
+                "transport": "tcp" / "ws" / "quic" / "local" / "relay"}   ; since 0.167
 
 ; admin API, writing part (11.1)
 group       = [name: tstr, methods: [* tstr], prefixes: [* tstr]]
@@ -7269,7 +7269,7 @@ node-config = {"profile": "pq" / "classic", "mode": "closed" / "open", "listen":
                "mdns": {"answer": bool, "ask": bool},     ; since 0.100
                "connect": {"pkarr": bool, "lookup": bool, "punch": bool, "quic": bool,
                            "keep": [0*16 tstr]} / false,
-                                                          ; since 0.100, keep and false since 0.102, quic since 0.161
+                                                          ; since 0.100, keep and false since 0.102, quic since 0.167
                "peers": {0*64 tstr => tstr},              ; name => peer ID or ticket, since 0.112
                "pkarr": [0*8 tstr], "load": bool, "hw": hw / null,
                "dht": {"on": bool, "mode": "auto" / "server" / "client", "port": port / null,
@@ -7327,7 +7327,7 @@ privacy-export = {"peer-id": bstr, "tokens": [* token-bundle], "log": [* audit-e
                   "config": [* {"path": tstr, "value": tstr}],
                   "records": [? {"addresses": [* tstr], "time": uint, "until": uint}],   ; ms
                   "attempts": [? {"dial": uint, "punch": uint, "addresses": [* tstr],
-                                  ? "tcp-until": uint}],                   ; since 0.161; ms
+                                  ? "tcp-until": uint}],                   ; since 0.167; ms
                   "renewals": [? {"out": bool / null, "time": uint / null,   ; since 0.155 (2.6); ms
                                   "waiting": uint / null,                  ; since 0.156
                                   "signed": [* uint], "passed": [* uint]}],

@@ -6307,7 +6307,10 @@ Knoten verstehen sich.
   `interop/run.ts` auf. Nach dem letzten Frame des Aufgerufenen geht jetzt nichts mehr hinaus, geprüft mit 2000 Abbrüchen je Lauf in beiden
   Sprachen.
 
-**Erledigt QU4.5** (2026-12-26, SPEC 0.161: 2, 2.3, 3.2, 11.4, 12.1, 12.3): Knoten in Go und Rust lauschen und wählen über QUIC (`go/quic_node.go`,
+**Nummern der Entwürfe:** QU4.5 und QU4.6 hießen zuerst 0.161 und 0.162, so stehen sie noch in ihren Commit-Texten. 0.161 bis 0.166 gehören
+einer anderen Arbeit, die gleichzeitig lief. Darum heißen sie jetzt 0.167 und 0.168.
+
+**Erledigt QU4.5** (2026-12-26, SPEC 0.167: 2, 2.3, 3.2, 11.4, 12.1, 12.3): Knoten in Go und Rust lauschen und wählen über QUIC (`go/quic_node.go`,
 `go/quic_dial.go`, `rust/src/quic_node.rs`, `rust/src/quic_dial.rs`). TypeScript kennt Adressen und Schalter und überspringt sie. Standardmäßig
 lauscht kein Knoten über QUIC (QU4n). Alte und neue Knoten verstehen sich; nur Knoten vor 0.157 verwerfen Records und Einladungen mit
 einer solchen Adresse (QU4r).
@@ -6342,7 +6345,7 @@ einer solchen Adresse (QU4r).
   mögliche Erklärung beim ersten: Geht beim Veröffentlichen die einzige Antwort verloren, versucht es der Knoten erst nach 1 min wieder. Der
   Test nennt beim nächsten Mal den Zustand der drei Knoten.
 
-**Erledigt QU4.6** (2026-12-26, SPEC 0.162: 3.2, 4, 9.2, 12.1, 12.2, 12.4): Hole Punching über QUIC, dazu Prüfung der Erreichbarkeit,
+**Erledigt QU4.6** (2026-12-26, SPEC 0.168: 3.2, 4, 9.2, 12.1, 12.2, 12.4): Hole Punching über QUIC, dazu Prüfung der Erreichbarkeit,
 Port-Weiterleitung und Netzwechsel (`go/quic_punch.go`, `go/quic_socket.go`, `rust/src/quic_punch.rs`). TypeScript bleibt bei TCP und antwortet auf
 QUIC-Adressen mit `400`. Alte und neue Knoten verstehen sich: QUIC-Adressen gehen nur an Knoten mit dem neuen Bit im HELLO.
 
