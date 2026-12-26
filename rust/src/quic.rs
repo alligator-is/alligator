@@ -1,10 +1,10 @@
 //! QUIC as a transport (SPEC 3.2, PLANUNG QU4): one UDP socket to listen and to dial, the handshake of
 //! SPEC 4 on the first stream, then keys for every stream (5.5). Same behaviour as go/quic.go. No
-//! node uses it yet.
+//! node uses it by itself yet.
 use std::io;
 use std::net::SocketAddr;
 use std::pin::Pin;
-use std::sync::Mutex as StdMutex;
+use std::sync::{Arc, Mutex as StdMutex};
 use std::task::{Context, Poll, ready};
 use std::time::{Duration, Instant};
 
@@ -51,7 +51,7 @@ pub const QUIC_KEEP_ALIVE: Duration = Duration::from_secs(20);
 /// Without a packet for this long the connection has ended.
 pub const QUIC_IDLE: Duration = Duration::from_secs(60);
 /// How long a connection waits at its end until the other side has the last bytes.
-const LINGER: Duration = Duration::from_secs(1);
+pub(crate) const QUIC_LINGER: Duration = Duration::from_secs(1);
 
 /// How to open an endpoint.
 #[derive(Clone, Debug)]
@@ -108,6 +108,7 @@ fn quic_limits() -> Result<Limits, s2n_quic_core::connection::limits::Validation
         .with_bidirectional_local_data_window(QUIC_STREAM_WINDOW)?
         .with_bidirectional_remote_data_window(QUIC_STREAM_WINDOW)?
         .with_max_open_remote_bidirectional_streams(QUIC_STREAMS)?
+        .with_max_open_local_bidirectional_streams(QUIC_STREAMS)?
         .with_max_open_remote_unidirectional_streams(0)?
         .with_max_send_buffer_size(QUIC_STREAM_WINDOW as u32)?
         .with_max_handshake_duration(HANDSHAKE_TIMEOUT)?
@@ -213,7 +214,7 @@ impl AsyncWrite for FirstStream {
 
     fn poll_shutdown(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<()>> {
         let this = &mut *self;
-        let ending = (this.ending).get_or_insert_with(|| Box::pin(tokio::time::sleep(LINGER)));
+        let ending = (this.ending).get_or_insert_with(|| Box::pin(tokio::time::sleep(QUIC_LINGER)));
         if let Poll::Ready(r) = Pin::new(&mut this.stream).poll_shutdown(cx) {
             return Poll::Ready(r);
         }
@@ -231,9 +232,10 @@ fn first_stream(stream: BidirectionalStream) -> BoxStream {
 
 /// A connection over QUIC after the handshake.
 pub struct QuicConn {
-    /// The first stream. It stays open and has its own keys like every stream (5.5).
+    /// The first stream. It stays open and has its own keys like every stream (5.5). `serve_rpc` takes
+    /// it and finds the others in it.
     pub control: SecureConn,
-    pub streams: QuicStreams,
+    pub streams: Arc<QuicStreams>,
 }
 
 /// The further streams of a connection.
@@ -264,12 +266,13 @@ fn quic_conn(mut control: SecureConn, handle: Handle, acceptor: StreamAcceptor) 
     } else {
         (k2, k1)
     };
-    let streams = QuicStreams {
+    let streams = Arc::new(QuicStreams {
         handle,
         acceptor: Mutex::new(acceptor),
         send,
         recv,
-    };
+    });
+    control.streams = Some(streams.clone());
     QuicConn { control, streams }
 }
 
@@ -428,6 +431,16 @@ pub async fn recv_quic(s: &mut QuicRecv) -> Result<Option<Vec<u8>>, TransportErr
 /// Says that no more messages follow; the other direction stays open.
 pub fn finish_quic(s: &mut QuicSend) -> Result<(), TransportError> {
     s.stream.finish().map_err(|_| TransportError::Closed)
+}
+
+/// Drops the own direction of a stream; the other side sees that it was not finished.
+pub fn break_quic(s: &mut QuicSend) {
+    s.stream.reset(application::Error::UNKNOWN).ok();
+}
+
+/// Has the connection ended, on either side?
+pub fn quic_closed(s: &QuicStreams) -> bool {
+    s.handle.clone().keep_alive(true).is_err() // it is on anyway
 }
 
 /// Ends the connection at once; what is still on the way is lost.

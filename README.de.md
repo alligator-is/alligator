@@ -911,3 +911,6 @@ Phase 3b (Admin-API, Schritte in PLANUNG.md, Abschnitt 5b):
 - Schritt QU4.3 (2026-12-26): Die Bibliotheken für Go und Rust können sich über QUIC verbinden, auch untereinander, in beiden Profilen und
   über denselben Port wie die DHT. Knoten benutzen es noch nicht. Rust braucht dafür `s2n-quic`: Zum Bauen gehört jetzt ein
   C-Compiler. Die Mindestversion ist die aktuelle, Rust 1.101. Alte und neue Knoten verstehen sich. SPEC 0.159.
+- Schritt QU4.4 (2026-12-26): Aufrufe laufen in Go und Rust auch über QUIC, jeder auf einem eigenen Stream. Geht ein Paket verloren oder
+  liest eine Anwendung langsam, warten die anderen Aufrufe nicht mehr mit. Knoten benutzen es noch nicht. Alte und neue Knoten
+  verstehen sich. SPEC 0.160.

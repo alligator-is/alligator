@@ -1,6 +1,9 @@
 //! Liveness in three levels (SPEC 4, PLANUNG LB1–LB6): keepalive, `$ping` while calls are
 //! open, maximum duration of handlers and blocked sends (`ERROR 504`).
 
+#[macro_use]
+mod over;
+
 use alligator::*;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -8,6 +11,15 @@ use std::time::{Duration, Instant};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::mpsc;
+
+over_quic![
+    ping_answers_null,
+    living_peer_with_quiet_call_stays_connected,
+    idle_connection_sends_nothing,
+    handler_too_long_ends_with_504,
+    timeout_s_from_describe_wins,
+    reader_without_credits_ends_with_504_only_with_timeout_s,
+];
 
 static S1: [u8; 32] = [1; 32];
 static S2: [u8; 32] = [2; 32];
@@ -93,8 +105,6 @@ fn service(ended: mpsc::UnboundedSender<&'static str>) -> Arc<Service> {
 
 /// Node with a short default maximum duration for handlers.
 async fn start(svc: Arc<Service>, handler_timeout: Duration) -> String {
-    let ln = TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let addr = ln.local_addr().unwrap().to_string();
     let cfg = NodeConfig {
         handshake: HandshakeConfig {
             profile: Profile::Classic,
@@ -118,8 +128,7 @@ async fn start(svc: Arc<Service>, handler_timeout: Duration) -> String {
         }),
         on_conn: None,
     };
-    tokio::spawn(serve_listener(ln, svc, cfg));
-    addr
+    over::serve(svc, cfg).await
 }
 
 /// TCP proxy that can freeze: then it swallows everything in both directions without
@@ -171,7 +180,7 @@ async fn dial(addr: &str, svc: &Service, cfg: RpcConfig) -> RpcConn {
         manifest_hash: svc.manifest_hash.clone(),
         ..Hello::default()
     };
-    let sc = connect_hello(addr, &hs, &hello).await.unwrap();
+    let sc = over::connect(addr, &hs, &hello).await.unwrap();
     serve_rpc(sc, None, cfg)
 }
 

@@ -1,11 +1,18 @@
 //! Streams with credits (SPEC 6.2, 6.3, Appendix E).
 
+#[macro_use]
+mod over;
+
 use alligator::*;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
-use tokio::net::TcpListener;
 use tokio::sync::mpsc;
+
+over_quic![
+    source_sink_duplex_with_result,
+    backpressure_without_credit_sender_waits,
+];
 
 static S1: [u8; 32] = [1; 32];
 static S2: [u8; 32] = [2; 32];
@@ -129,8 +136,6 @@ fn stream_service(p: Arc<Probe>) -> Arc<Service> {
 }
 
 async fn start(svc: Arc<Service>) -> String {
-    let ln = TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let addr = ln.local_addr().unwrap().to_string();
     let cfg = NodeConfig {
         handshake: HandshakeConfig {
             profile: Profile::Classic,
@@ -151,8 +156,7 @@ async fn start(svc: Arc<Service>) -> String {
         rpc: Arc::new(RpcConfig::default),
         on_conn: None,
     };
-    tokio::spawn(serve_listener(ln, svc, cfg));
-    addr
+    over::serve(svc, cfg).await
 }
 
 async fn dial_sc(addr: &str, manifest_hash: Vec<u8>) -> SecureConn {
@@ -171,7 +175,7 @@ async fn dial_sc(addr: &str, manifest_hash: Vec<u8>) -> SecureConn {
         manifest_hash,
         ..Hello::default()
     };
-    connect_hello(addr, &cfg, &hello).await.unwrap()
+    over::connect(addr, &cfg, &hello).await.unwrap()
 }
 
 async fn pair() -> (RpcConn, Arc<Probe>, mpsc::UnboundedReceiver<()>) {

@@ -144,7 +144,7 @@ func TestPaddingOnTheWire(t *testing.T) {
 	svc := testService(t, nil, nil)
 	n := startNode(t, svc, RPCConfig{}, Limits{})
 	hc, _ := cfgs(t)
-	sc, err := DialHello(context.Background(), "tcp", n.addr, hc, Hello{Features: WithMetadataLevel(0, 1), ManifestHash: make([]byte, HashSize)})
+	sc, err := dialTest(context.Background(), n, hc, Hello{Features: WithMetadataLevel(0, 1), ManifestHash: make([]byte, HashSize)})
 	if err != nil {
 		t.Fatal(err)
 	}

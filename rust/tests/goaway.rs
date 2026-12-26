@@ -1,10 +1,18 @@
 //! Clean close with `$goaway` and ERROR 421 (PLANUNG VM11–VM13, step 4f.1).
 
+#[macro_use]
+mod over;
+
 use alligator::*;
 use std::sync::Arc;
 use std::time::Duration;
-use tokio::net::TcpListener;
 use tokio::sync::{Notify as Signal, mpsc};
+
+over_quic![
+    received_goaway_running_calls_finish,
+    idle_and_graceful_close_send_goaway,
+    close_balancer_waits_for_running_call,
+];
 
 static S1: [u8; 32] = [1; 32];
 static S2: [u8; 32] = [2; 32];
@@ -57,8 +65,6 @@ struct Server {
 }
 
 async fn start(svc: Arc<Service>, idle_timeout: Option<Duration>) -> Server {
-    let ln = TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let addr = ln.local_addr().unwrap().to_string();
     let (tx, conns) = mpsc::unbounded_channel();
     let cfg = NodeConfig {
         handshake: HandshakeConfig {
@@ -85,7 +91,7 @@ async fn start(svc: Arc<Service>, idle_timeout: Option<Duration>) -> Server {
             let _ = tx.send(c);
         })),
     };
-    tokio::spawn(serve_listener(ln, svc, cfg));
+    let addr = over::serve(svc, cfg).await;
     Server { addr, conns }
 }
 
@@ -109,7 +115,7 @@ async fn dial_sc(addr: &str, manifest_hash: Vec<u8>) -> SecureConn {
         manifest_hash,
         ..Hello::default()
     };
-    connect_hello(addr, &cfg, &hello).await.unwrap()
+    over::connect(addr, &cfg, &hello).await.unwrap()
 }
 
 fn probe() -> (Arc<Probe>, mpsc::UnboundedReceiver<Value>) {

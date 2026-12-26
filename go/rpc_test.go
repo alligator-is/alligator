@@ -13,6 +13,8 @@ import (
 
 type testNode struct {
 	addr  string
+	quic  *QUICEndpoint // with testOverQUIC, instead of addr
+	from  *QUICEndpoint // who dials there
 	conns chan *RPCConn
 	stop  context.CancelFunc
 }
@@ -63,6 +65,9 @@ func testService(t *testing.T, block chan struct{}, started chan struct{}) *Serv
 func startNode(t *testing.T, svc *Service, rpc RPCConfig, limits Limits) *testNode {
 	t.Helper()
 	_, ac := cfgs(t)
+	if testOverQUIC {
+		return startQUICNode(t, svc, NodeConfig{Accept: ac, RPC: rpc, Limits: limits})
+	}
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
@@ -77,7 +82,7 @@ func startNode(t *testing.T, svc *Service, rpc RPCConfig, limits Limits) *testNo
 func dialNode(t *testing.T, n *testNode, svc *Service, rpc RPCConfig) *RPCConn {
 	t.Helper()
 	hc, _ := cfgs(t)
-	sc, err := DialHello(context.Background(), "tcp", n.addr, hc, Hello{ManifestHash: svc.ManifestHash})
+	sc, err := dialTest(context.Background(), n, hc, Hello{ManifestHash: svc.ManifestHash})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -246,7 +251,7 @@ func TestRPCCancel(t *testing.T) {
 func rawPeer(t *testing.T, n *testNode) *SecureConn {
 	t.Helper()
 	hc, _ := cfgs(t)
-	sc, err := DialHello(context.Background(), "tcp", n.addr, hc, Hello{ManifestHash: make([]byte, HashSize)})
+	sc, err := dialTest(context.Background(), n, hc, Hello{ManifestHash: make([]byte, HashSize)})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -464,7 +469,7 @@ func TestListenerPerPeerLimit(t *testing.T) {
 	n := startNode(t, svc, RPCConfig{}, l)
 	dialNode(t, n, svc, RPCConfig{})
 	hc, _ := cfgs(t)
-	if _, err := DialHello(context.Background(), "tcp", n.addr, hc, Hello{ManifestHash: svc.ManifestHash}); !errors.Is(err, ErrHandshake) {
+	if _, err := dialTest(context.Background(), n, hc, Hello{ManifestHash: svc.ManifestHash}); !errors.Is(err, ErrHandshake) {
 		t.Fatalf("second connection of the same peer: %v", err)
 	}
 }

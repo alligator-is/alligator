@@ -3,7 +3,6 @@ package alligator
 import (
 	"context"
 	"errors"
-	"runtime"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -116,6 +115,7 @@ type callResult struct {
 // application still has to pick up. All fields belong to RPCConn.mu.
 type callEntry struct {
 	id      uint64 // immutable, readable without lock
+	lane    *lane  // immutable, the way of its frames (lanes.go)
 	callee  bool   // immutable
 	st      CallState
 	items   []any              // received ITEMs; at most as many as credits were granted
@@ -153,6 +153,13 @@ type RPCConn struct {
 	// queued: the own $goaway waits for it and so never overtakes a CALL. Taken before mu.
 	opening sync.RWMutex
 	unsent  int // frames of finished steps that are not queued yet; the connection stays open for them
+	// Over QUIC, where each call has a stream (lanes.go): frames that are queued but not written; the
+	// CALLs sent and received, without $ping, and how many the other side says it has sent
+	// ($goaway); and whether the connection ends as soon as the last answer is here.
+	unwritten       int
+	called, arrived uint64
+	announced       uint64
+	endingSoon      bool
 	// lookupConn is the registration with cfg.Lookup for the single hop (lookup.go)
 	lookupConn  *LookupConn
 	out         map[uint64]*callEntry // own calls, until the ID is free
@@ -182,7 +189,7 @@ type RPCConn struct {
 	once         sync.Once
 	lonce        sync.Once
 
-	queue        chan []byte   // encoded frames for the writer (batching, SPEC 5)
+	lane         *lane         // frames of the connection, over QUIC only NOTIFYs
 	slots        chan struct{} // one entry per own open call (SPEC 6.5)
 	sentMessages atomic.Uint64
 	sentFrames   atomic.Uint64
@@ -245,6 +252,9 @@ func ServeRPC(sc *SecureConn, svc *Service, cfg RPCConfig) *RPCConn {
 	if cfg.MaxOutbound <= 0 {
 		cfg.MaxOutbound = DefaultMaxOutbound
 	}
+	if sc.Streams != nil {
+		cfg.MaxOutbound = min(cfg.MaxOutbound, QUICCalls)
+	}
 	if cfg.MaxInbound <= 0 {
 		cfg.MaxInbound = DefaultMaxInbound
 	}
@@ -270,7 +280,7 @@ func ServeRPC(sc *SecureConn, svc *Service, cfg RPCConfig) *RPCConn {
 		SC: sc, Peer: sc.RemotePeerID, svc: svc, cfg: cfg,
 		out: map[uint64]*callEntry{}, in: map[uint64]*callEntry{},
 		live: make(chan struct{}), done: make(chan struct{}), closing: make(chan struct{}), away: make(chan struct{}), last: time.Now(), opened: time.Now(), lastRecv: time.Now(),
-		queue: make(chan []byte, 256), slots: make(chan struct{}, cfg.MaxOutbound),
+		lane: &lane{queue: make(chan queued, 256)}, slots: make(chan struct{}, cfg.MaxOutbound),
 		helloToks: make(chan struct{}),
 	}
 	c.bufFree = sync.NewCond(&c.mu)
@@ -296,7 +306,10 @@ func ServeRPC(sc *SecureConn, svc *Service, cfg RPCConfig) *RPCConn {
 	startAccess(c)
 	startRevocationPoll(c)
 	go readLoop(c)
-	go writeLoop(c)
+	go writeLoop(c, c.lane)
+	if ownLanes(c) {
+		go acceptLanes(c)
+	}
 	if cfg.IdleTimeout > 0 {
 		go idleLoop(c)
 	}
@@ -362,6 +375,9 @@ func shutdown(c *RPCConn) {
 			lookupConnClosed(c.cfg.Lookup, c.lookupConn)
 		}
 		c.mu.Lock()
+		for _, l := range openLanes(c) {
+			breakLane(l)
+		}
 		c.pending = nil
 		for _, e := range c.out {
 			stepEntry(c, e, CallEvent{Type: EvConnLost})
@@ -418,88 +434,17 @@ func stepEntry(c *RPCConn, e *callEntry, ev CallEvent) CallStep {
 	return r
 }
 
-// sendAll sends the frames of steps (without c.mu locked).
-func sendAll(c *RPCConn, fs []Frame) {
+// sendAll sends the frames of steps of one call (without c.mu locked).
+func sendAll(c *RPCConn, l *lane, fs []Frame) {
 	if len(fs) == 0 {
 		return
 	}
 	for _, f := range fs {
-		send(c, f)
+		send(c, l, f)
 	}
 	c.mu.Lock()
 	c.unsent -= len(fs)
 	c.mu.Unlock()
-}
-
-// send queues a frame for the writer. Frames that accumulate until then go out
-// batched in one Noise message.
-func send(c *RPCConn, f Frame) {
-	b, err := EncodeFrames(f)
-	if err != nil || len(b) > MaxPlaintext {
-		shutdown(c)
-		return
-	}
-	select {
-	case c.queue <- b:
-	case <-c.done:
-		return
-	}
-	c.mu.Lock()
-	c.last = time.Now()
-	c.mu.Unlock()
-}
-
-// writeLoop takes a frame, lets other goroutines run briefly and then empties the
-// queue without blocking. What fits together into 65519 bytes becomes one message
-// (padded per 5.3 at level 1).
-func writeLoop(c *RPCConn) {
-	var carry []byte
-	for {
-		msg := carry
-		carry = nil
-		if msg == nil {
-			select {
-			case msg = <-c.queue:
-			case <-c.done:
-				return
-			case <-c.closing:
-				// graceful close: what is still queued, then the end of the write side
-				select {
-				case msg = <-c.queue:
-				default:
-					closeWrite(c)
-					return
-				}
-			}
-			runtime.Gosched()
-		}
-		n := uint64(1)
-	drain:
-		for {
-			select {
-			case b := <-c.queue:
-				if len(msg)+len(b) > MaxPlaintext {
-					carry = b
-					break drain
-				}
-				msg = append(msg, b...)
-				n++
-			default:
-				break drain
-			}
-		}
-		// count before sending: otherwise the answer may arrive before it is counted
-		c.sentMessages.Add(1)
-		c.sentFrames.Add(n)
-		if err := Send(c.SC, PadMessage(msg, c.SC.Level)); err != nil {
-			shutdown(c)
-			return
-		}
-	}
-}
-
-func sendError(c *RPCConn, id, code uint64) {
-	send(c, Frame{Type: FrameError, ID: id, Code: code})
 }
 
 // ownID says whether an ID belongs to the own calls (initiator odd, SPEC 6.1).

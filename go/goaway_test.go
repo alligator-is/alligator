@@ -57,7 +57,7 @@ func TestGoawayCrossingCallGets421(t *testing.T) {
 	svc := goawayService(t, got, make(chan struct{}))
 	n := startNode(t, svc, RPCConfig{}, Limits{})
 	hc, _ := cfgs(t)
-	sc, err := DialHello(context.Background(), "tcp", n.addr, hc, Hello{ManifestHash: svc.ManifestHash})
+	sc, err := dialTest(context.Background(), n, hc, Hello{ManifestHash: svc.ManifestHash})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -180,7 +180,7 @@ func TestCloseBalancerWaitsForRunningCall(t *testing.T) {
 	hc, _ := cfgs(t)
 	var own *RPCConn
 	b := NewBalancer(BalancerOptions{Providers: []PeerID{hc.Remote}, Only: true, NoWatch: true, Dial: func(ctx context.Context, peer PeerID) (*RPCConn, error) {
-		sc, err := DialHello(ctx, "tcp", n.addr, hc, Hello{})
+		sc, err := dialTest(ctx, n, hc, Hello{})
 		if err != nil {
 			return nil, err
 		}
@@ -227,7 +227,7 @@ func TestGoawayWaitsForFramesOnTheirWay(t *testing.T) {
 	svc := goawayService(t, make(chan any, 10), make(chan struct{}))
 	n := startNode(t, svc, RPCConfig{}, Limits{})
 	hc, _ := cfgs(t)
-	sc, err := DialHello(context.Background(), "tcp", n.addr, hc, Hello{ManifestHash: svc.ManifestHash})
+	sc, err := dialTest(context.Background(), n, hc, Hello{ManifestHash: svc.ManifestHash})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -244,10 +244,10 @@ func TestGoawayWaitsForFramesOnTheirWay(t *testing.T) {
 	waitUntil(t, "$goaway arrived", func() bool { _, ok := GoawayReceived(s); return ok })
 	go GoawayRPC(s, GoawayDuplicate, 0, 0)
 	time.Sleep(50 * time.Millisecond)
-	send(s, Frame{Type: FrameCall, ID: 0, Method: 31, Args: []any{"a"}})
+	send(s, s.lane, Frame{Type: FrameCall, ID: 0, Method: 31, Args: []any{"a"}})
 	s.opening.RUnlock()
 	time.Sleep(DefaultDrainGrace/4 + 100*time.Millisecond) // the watch has looked at least once
-	sendAll(s, []Frame{{Type: FrameDone, ID: 1}})
+	sendAll(s, s.lane, []Frame{{Type: FrameDone, ID: 1}})
 	sc.Conn.SetReadDeadline(time.Now().Add(3 * time.Second))
 	var types []int
 	for {

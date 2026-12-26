@@ -296,7 +296,7 @@ func TestAuditConnections(t *testing.T) {
 	// other peer without token: deadline 300 ms, then closed
 	hc, _ := cfgs(t)
 	hc.Seed = seedOf(3)
-	if sc, err := DialHello(ctx, "tcp", n.addr, hc, Hello{ManifestHash: svc.ManifestHash}); err == nil {
+	if sc, err := dialTest(ctx, n, hc, Hello{ManifestHash: svc.ManifestHash}); err == nil {
 		other := ServeRPC(sc, svc, RPCConfig{})
 		t.Cleanup(func() { CloseRPC(other) })
 	} else {

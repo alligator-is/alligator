@@ -9,6 +9,7 @@ import "slices"
 // waitingCall is a waiting call with what arrived for it; held counts in the byte budget of
 // the connection (6.5).
 type waitingCall struct {
+	lane   *lane
 	call   Frame
 	frames []Frame
 	held   int
@@ -47,16 +48,32 @@ func holdFrame(c *RPCConn, w *waitingCall, f Frame) []Frame {
 	return nil
 }
 
-// takeWaiting takes all calls off the waiting ones and frees their bytes (c.mu is locked). It
-// returns the answers, an ERROR with code each, for sendAll after unlocking: they never ran.
-func takeWaiting(c *RPCConn, code uint64) []Frame {
-	var answers []Frame
+// waitingOn gives the waiting call of a lane that belongs to a single one (c.mu is locked).
+func waitingOn(c *RPCConn, l *lane) *waitingCall {
 	for _, w := range c.pending {
-		answers = append(answers, Frame{Type: FrameError, ID: w.call.ID, Code: code})
+		if w.lane == l {
+			return w
+		}
+	}
+	return nil
+}
+
+// takeWaiting takes all calls off the waiting ones and frees their bytes (c.mu is locked). They need
+// refuseWaiting after unlocking.
+func takeWaiting(c *RPCConn) []*waitingCall {
+	taken := c.pending
+	for _, w := range taken {
 		dropWaiting(c, w)
 	}
-	c.unsent += len(answers)
-	return answers
+	c.unsent += len(taken)
+	return taken
+}
+
+// refuseWaiting answers calls that never ran with an ERROR each.
+func refuseWaiting(c *RPCConn, taken []*waitingCall, code uint64) {
+	for _, w := range taken {
+		sendAll(c, w.lane, []Frame{{Type: FrameError, ID: w.call.ID, Code: code}})
+	}
 }
 
 // dropWaiting takes a call off the waiting ones and frees its bytes in the budget (c.mu is
@@ -65,7 +82,5 @@ func dropWaiting(c *RPCConn, w *waitingCall) {
 	c.pending = slices.DeleteFunc(slices.Clone(c.pending), func(x *waitingCall) bool { return x == w })
 	c.buffered -= w.held
 	w.held = 0
-	if c.buffered <= c.cfg.MaxBufferedBytes {
-		c.bufFree.Signal()
-	}
+	c.bufFree.Broadcast()
 }

@@ -107,6 +107,7 @@ func main() {
 	describeFlag := flag.String("describe", "-", "client: text of echo in these languages (comma-separated, an empty one asks with [])")
 	quicListen := flag.String("quic-listen", "", "server over QUIC, without RPC (interop/quic.ts)")
 	quicConnect := flag.String("quic-connect", "", "client over QUIC, without RPC (with -remote)")
+	flag.BoolVar(&overQUIC, "quic", false, "with -listen and -connect: over QUIC instead of TCP")
 	quicHalf := flag.Int("quic-half-open", 0, "with -quic-connect: only dial this many times, each from its own port")
 	flag.Parse()
 	withExample = *accessText != ""

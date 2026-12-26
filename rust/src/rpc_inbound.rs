@@ -5,6 +5,7 @@ use crate::cbor::Value;
 use crate::describe_text::{describe_lang, descriptions_in};
 use crate::frames::{Frame, decode_frames, encode_frames};
 use crate::goaway::{on_goaway, refuse_hopeless};
+use crate::lanes::{LaneRef, break_off, end_soon, on_lane, own_lanes, send_all, wait_for_room};
 use crate::manifest::{
     FIRST_APP_METHOD_ID, KIND_INPUT, KIND_NOTIFY, METHOD_DESCRIBE, METHOD_MANIFEST, METHOD_PRESENT,
     METHOD_TOKEN,
@@ -13,14 +14,15 @@ use crate::manifest::{
     KIND_OUTPUT, METHOD_GOAWAY, METHOD_INVITE, METHOD_LOOKUP, METHOD_PING, METHOD_REVOCATIONS,
 };
 use crate::noise::decrypt;
+use crate::quic::quic_closed;
 use crate::rpc::{
     CODE_BAD_REQUEST, CODE_CANCELED, CODE_FORBIDDEN, CODE_GOING_AWAY, CODE_INTERNAL,
     CODE_NOT_FOUND, CODE_TIMEOUT, CODE_TOO_MANY, Entry, EntryData, EntryRef, MESSAGE_MAX, RpcConn,
-    close_rpc, own_id, rpc_closed, send_all, send_frame, step_done, step_entry, step_locked,
+    close_rpc, own_id, step_done, step_entry, step_locked,
 };
 use crate::rpc_access::{
-    Right, audit_call, audit_conn, guest_from, invite_answer, lookup_handler, present_answer,
-    refuse_right, revocations_answer, right_to, right_to_load, runs_unadmitted, token_answer,
+    Right, audit_call, guest_from, invite_answer, lookup_handler, present_answer, refuse_right,
+    revocations_answer, right_to, right_to_load, runs_unadmitted, token_answer,
 };
 use crate::rpc_service::{
     Call, CallError, Handler, Input, Output, call_error, handler, handler_kind, sendable_code,
@@ -31,7 +33,6 @@ use crate::transport::BoxStream;
 use crate::transport::{MAX_PLAINTEXT, TransportError, read_frame};
 use crate::waiting::{WaitingCall, hold_frame, take_waiting};
 use std::collections::VecDeque;
-use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
 use tokio::io::ReadHalf;
@@ -43,42 +44,46 @@ pub(crate) async fn read_loop(c: RpcConn, mut read: ReadHalf<BoxStream>) {
         // (transport), frames (protocol); not the end of the connection.
         let ct = match read_frame(&mut read).await {
             Ok(ct) => ct,
-            Err(TransportError::Connection) => {
-                audit_conn(&c, "conn", "transport");
-                break;
+            Err(TransportError::Connection) => return break_off(&c, "transport"),
+            Err(_) if c.streams.as_ref().is_some_and(|s| !quic_closed(s)) => {
+                return end_soon(&c); // answers may still be on their way on the other streams
             }
-            Err(_) => break,
+            Err(_) => return close_rpc(&c),
         };
         let Ok(pt) = decrypt(&mut c.transport.lock().unwrap(), &ct) else {
-            audit_conn(&c, "conn", "transport");
-            break;
+            return break_off(&c, "transport");
         };
-        c.live.send_replace(true); // lift the send block (B7)
-        {
-            let mut st = c.state.lock().unwrap();
-            st.last = Instant::now();
-            st.last_recv = st.last;
+        if !receive(&c, &c.lane, &pt) {
+            return;
         }
-        let Ok(frames) = decode_frames(&pt) else {
-            audit_conn(&c, "conn", "protocol");
-            break;
-        }; // connection error (SPEC 5.1)
-        if !frames.into_iter().all(|f| handle_frame(&c, f)) {
-            audit_conn(&c, "conn", "protocol");
-            break;
-        }
-        // Byte budget (SPEC 6.5): do not read on until the application has picked up.
-        while c.buffered.load(Ordering::SeqCst) > c.max_buffered && !rpc_closed(&c) {
-            c.buf_free.notified().await;
-        }
+        // Byte budget (SPEC 6.5): do not read on until the application has picked up. Over QUIC
+        // every call does this for itself (lanes.rs).
+        wait_for_room(&c, || !own_lanes(&c)).await;
     }
-    close_rpc(&c);
+}
+
+/// Handles a message that came on a lane; false: the connection has ended with an error.
+pub(crate) fn receive(c: &RpcConn, l: &LaneRef, msg: &[u8]) -> bool {
+    c.live.send_replace(true); // lift the send block (B7)
+    {
+        let mut st = c.state.lock().unwrap();
+        st.last = Instant::now();
+        st.last_recv = st.last;
+    }
+    let ok = decode_frames(msg).is_ok_and(|frames| {
+        let mut frames = frames.into_iter();
+        frames.all(|f| on_lane(c, l, &f) && handle_frame(c, l, f))
+    });
+    if !ok {
+        break_off(c, "protocol"); // connection error (SPEC 5.1)
+    }
+    ok
 }
 
 /// false = connection error.
-fn handle_frame(c: &RpcConn, f: Frame) -> bool {
+fn handle_frame(c: &RpcConn, l: &LaneRef, f: Frame) -> bool {
     let id = match f {
-        Frame::Call { id, method, args } => return handle_call(c, id, method, args, false),
+        Frame::Call { id, method, args } => return handle_call(c, l, id, method, args, false),
         Frame::Notify { method, args } => {
             handle_notify(c, method, args);
             return true;
@@ -94,14 +99,14 @@ fn handle_frame(c: &RpcConn, f: Frame) -> bool {
         if own_id(c, id) {
             Ok((st.out.get(&id).cloned(), f))
         } else {
-            match hold_frame(c, &mut st, id, f) {
+            match hold_frame(c, &mut st, l, id, f) {
                 Ok(answer) => Err(answer),
                 Err(f) => Ok((st.inbound.get(&id).cloned(), f)),
             }
         }
     };
     match found {
-        Ok((Some(e), f)) => {
+        Ok((Some(e), f)) if Arc::ptr_eq(&e.lane, l) => {
             let (ev, message) = frame_event(&e, f);
             let failed = matches!(ev, CallEvent::Fail(_));
             step_entry(c, &e, ev, message);
@@ -109,8 +114,8 @@ fn handle_frame(c: &RpcConn, f: Frame) -> bool {
                 abort_handler(&e);
             }
         }
-        Ok((None, _)) => {} // unknown ID: ignore (SPEC 6.2)
-        Err(answer) => send_all(c, answer.as_slice()),
+        Ok(_) => {} // unknown or finished ID: ignore (SPEC 6.2)
+        Err(answer) => send_all(c, l, answer.as_slice()),
     }
     true
 }
@@ -150,6 +155,7 @@ fn abort_handler(e: &EntryRef) {
 }
 
 pub(crate) fn new_entry(
+    lane: LaneRef,
     id: u64,
     callee: bool,
     kind: u8,
@@ -157,6 +163,7 @@ pub(crate) fn new_entry(
     input: Option<Value>,
 ) -> EntryRef {
     Arc::new(Entry {
+        lane,
         id,
         callee,
         input,
@@ -184,32 +191,43 @@ pub(crate) fn new_entry(
 /// among the waiting ones; what arrived for it follows before anything new for this call.
 pub(crate) fn handle_call(
     c: &RpcConn,
+    l: &LaneRef,
     id: u64,
     method: u64,
     args: Vec<Value>,
     waited: bool,
 ) -> bool {
     let refused = |code: u64, message: Option<String>| {
-        if waited {
-            take_waiting(c, &mut c.state.lock().unwrap(), id);
+        {
+            let mut st = c.state.lock().unwrap();
+            if waited {
+                take_waiting(c, &mut st, id);
+            }
+            st.starting.retain(|x| *x != id); // before the answer, which frees the ID
+            st.unsent += 1;
         }
-        send_frame(c, &Frame::Error { id, code, message });
+        send_all(c, l, &[Frame::Error { id, code, message }]);
         true
     };
     let reject = {
         let mut st = c.state.lock().unwrap();
         if own_id(c, id)
             || st.inbound.contains_key(&id)
+            || st.starting.contains(&id)
             || (!waited && st.pending.iter().any(|w| w.id == id))
         {
             return false; // wrong parity or ID active (SPEC 5.1)
+        }
+        if !waited {
+            st.arrived += u64::from(method != METHOD_PING);
         }
         if st.goaway_sent {
             drop(st);
             return refused(CODE_GOING_AWAY, None); // not run: may go elsewhere (VM11)
         }
         let waiting = st.pending.len() - usize::from(waited);
-        let full = st.inbound.len() + st.notes.len() + waiting >= c.max_inbound;
+        let open_calls = st.inbound.len() + st.starting.len() + st.notes.len() + waiting;
+        let full = open_calls >= c.max_inbound;
         let open_method = method == METHOD_TOKEN
             || method == METHOD_PRESENT
             || method == METHOD_PING
@@ -223,6 +241,7 @@ pub(crate) fn handle_call(
         // Closed mode (8.10): until admission only $token and $present.
         if !waited && !full && (!open || st.hello_load) && !open_method {
             st.pending.push(WaitingCall {
+                lane: l.clone(),
                 id,
                 method,
                 args,
@@ -233,6 +252,9 @@ pub(crate) fn handle_call(
             drop(st);
             refuse_hopeless(c);
             return true;
+        }
+        if !waited && !full {
+            st.starting.push(id); // until it is in `inbound` or refused
         }
         full
     };
@@ -337,6 +359,7 @@ pub(crate) fn handle_call(
         guest,
     };
     let e = new_entry(
+        l.clone(),
         id,
         true,
         handler_kind(&h),
@@ -380,8 +403,13 @@ pub(crate) fn handle_call(
         }
     };
     let mut st = c.state.lock().unwrap();
+    if st.closed {
+        drop(st);
+        return true; // nobody would cancel the handler any more
+    }
     let inner = tokio::spawn(fut);
     e.data.lock().unwrap().task = Some(inner.abort_handle());
+    st.starting.retain(|x| *x != id);
     st.inbound.insert(id, e.clone());
     let mut steps = Vec::new();
     if waited {
@@ -534,7 +562,7 @@ fn handle_notify(c: &RpcConn, method: u64, args: Vec<Value>) {
         return; // wrong arguments: drop silently (6.2, 9.3)
     }
     let mut st = c.state.lock().unwrap();
-    if st.closed || st.inbound.len() + st.notes.len() >= c.max_inbound {
+    if st.closed || st.inbound.len() + st.starting.len() + st.notes.len() >= c.max_inbound {
         return;
     }
     let n = st.next_note;

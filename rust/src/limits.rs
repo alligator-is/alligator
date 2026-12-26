@@ -4,6 +4,7 @@ use crate::audit::{audit, now_ms};
 use crate::hello::Hello;
 use crate::identity::PeerId;
 use crate::noise::HandshakeConfig;
+use crate::quic::{QuicIncoming, accept_quic_hello};
 use crate::rpc::{RpcConfig, RpcConn, Service, rpc_done, serve_rpc};
 use crate::transport::{AcceptOptions, BoxStream, RefsFor, accept_hello_stream_for};
 use std::collections::HashMap;
@@ -426,8 +427,33 @@ pub fn release(node: &NodeShared, a: &mut Admission) {
 /// `invite_from` is the key of the brake of `$invite` (EL11).
 pub fn serve_admitted(
     node: &NodeShared,
-    mut a: Admission,
+    a: Admission,
     stream: BoxStream,
+    addr: Option<SocketAddr>,
+    timeout: Option<Duration>,
+    invite_from: Option<String>,
+) {
+    serve_incoming(
+        node,
+        a,
+        Incoming::Stream(stream),
+        addr,
+        timeout,
+        invite_from,
+    );
+}
+
+/// A connection before its handshake.
+pub(crate) enum Incoming {
+    Stream(BoxStream),
+    Quic(Box<QuicIncoming>),
+}
+
+/// [`serve_admitted`] for every transport.
+pub(crate) fn serve_incoming(
+    node: &NodeShared,
+    mut a: Admission,
+    conn: Incoming,
     addr: Option<SocketAddr>,
     timeout: Option<Duration>,
     invite_from: Option<String>,
@@ -506,16 +532,16 @@ pub fn serve_admitted(
                 Err(())
             }
         };
-        let r = accept_hello_stream_for(
-            stream,
-            addr,
-            &cfg.handshake,
-            &opts,
-            &local,
-            check,
-            refs_for.as_ref().map(|f| f as RefsFor<'_>),
-        )
-        .await;
+        let refs = refs_for.as_ref().map(|f| f as RefsFor<'_>);
+        let own = &cfg.handshake;
+        let r = match conn {
+            Incoming::Stream(s) => {
+                accept_hello_stream_for(s, addr, own, &opts, &local, check, refs).await
+            }
+            Incoming::Quic(i) => accept_quic_hello(*i, own, &opts, &local, check, refs)
+                .await
+                .map(|c| c.control),
+        };
         a.peer = adm.lock().unwrap().peer.clone();
         handshake_done(&g, &mut a);
         let Ok(sc) = r else {

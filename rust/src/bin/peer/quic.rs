@@ -1,5 +1,6 @@
-//! Drivers for interop/quic.ts: QUIC without RPC, the same flow as go/cmd/peer/quic.go.
-use crate::fail;
+//! Drivers for interop/quic.ts, the same flow as go/cmd/peer/quic.go: calls over QUIC, and QUIC
+//! without RPC.
+use crate::{fail, service};
 use alligator::*;
 use std::net::SocketAddr;
 use std::sync::Arc;
@@ -18,6 +19,33 @@ async fn watch_progress() {
             fail(&format!("no progress for 10 s, after {before} messages"));
         }
     }
+}
+
+/// `--quic`: `--listen` and `--connect` take QUIC instead of TCP.
+pub fn over_quic() -> bool {
+    std::env::args().any(|a| a == "--quic" || a == "-quic")
+}
+
+pub async fn serve_calls(at: &str, id: &Identity, node: NodeConfig) {
+    let e = open(at, true);
+    println!("listening {} {}", e.addr, peer_id_text(&id.peer_id));
+    serve_quic(&e, service(), node).await;
+    fail("no longer listening");
+}
+
+/// Sets up the connection for the calls of the client.
+pub async fn connect(
+    to: &str,
+    cfg: &HandshakeConfig<'_>,
+    local: &Hello,
+) -> Result<SecureConn, TransportError> {
+    if !over_quic() {
+        return connect_hello(to, cfg, local).await;
+    }
+    let addr = to.parse().unwrap_or_else(|_| fail("address invalid"));
+    // open until the program ends
+    let e = Box::leak(Box::new(open("127.0.0.1:0", false)));
+    Ok(dial_quic(e, addr, cfg, local).await?.control)
 }
 
 fn open(at: &str, listen: bool) -> QuicEndpoint {
@@ -54,7 +82,6 @@ async fn serve(i: QuicIncoming, cfg: HandshakeConfig<'static>, local: Hello) {
         mut control,
         streams,
     } = c;
-    let streams = Arc::new(streams);
     tokio::spawn(async move {
         while let Ok(m) = recv(&mut control).await {
             let _ = send(&mut control, &m).await;
@@ -115,7 +142,6 @@ pub async fn quic_client(to: &str, cfg: HandshakeConfig<'static>, local: Hello) 
         mut control,
         streams,
     } = c.unwrap_or_else(|e| fail(&format!("handshake: {e}")));
-    let streams = Arc::new(streams);
     tokio::spawn(watch_progress());
     tokio::spawn(echo_streams(streams.clone()));
     for n in [0, 1, MAX_PLAINTEXT] {

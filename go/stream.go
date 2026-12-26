@@ -103,7 +103,7 @@ func StreamSend(ctx context.Context, s *Stream, v any) error {
 		switch r.Local {
 		case nil:
 			s.c.mu.Unlock()
-			sendAll(s.c, r.Send)
+			sendAll(s.c, s.e.lane, r.Send)
 			return nil
 		case ErrInvalid:
 			err := endErr(s)
@@ -133,7 +133,7 @@ func StreamCloseSend(s *Stream) error {
 		return err
 	}
 	s.c.mu.Unlock()
-	sendAll(s.c, r.Send)
+	sendAll(s.c, s.e.lane, r.Send)
 	return nil
 }
 
@@ -160,7 +160,7 @@ func StreamRecv(ctx context.Context, s *Stream) (any, error) {
 			s.e.sizes = s.e.sizes[1:]
 			r := stepEntry(s.c, s.e, CallEvent{Type: EvConsumed})
 			s.c.mu.Unlock()
-			sendAll(s.c, r.Send)
+			sendAll(s.c, s.e.lane, r.Send)
 			if !s.e.callee && s.e.item != nil {
 				if bad := CheckSchema(s.e.item, v); bad != nil {
 					bad.Root = "item"
@@ -168,7 +168,7 @@ func StreamRecv(ctx context.Context, s *Stream) (any, error) {
 					s.e.outFault = bad
 					r := stepEntry(s.c, s.e, CallEvent{Type: EvCancel}) // do not trust the rest (9.3)
 					s.c.mu.Unlock()
-					sendAll(s.c, r.Send)
+					sendAll(s.c, s.e.lane, r.Send)
 					return nil, bad
 				}
 			}

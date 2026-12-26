@@ -6207,7 +6207,7 @@ bei TCP die Reihenfolge erledigt: Endet ein Stream vor dem `END` oder `ERROR` de
 | QU4.1 ✅ | Adressen `/udp/<port>/quic-v1` gültig und übersprungen (QU4r), oberste zwei Bits der DHT-Nonce 0 (QU4h), in TS, Go und Rust | Vektoren; Record mit QUIC- und TCP-Adresse in allen drei Sprachen; alte Nonces gehen weiter |
 | QU4.2 ✅ | Schlüssel je Stream und Rahmen als reine Funktionen in Go und Rust | Vektoren in `spec/vectors/`; vertauschte Streams, veränderte, wiederholte und ausgelassene Nachrichten, abgeschnittene Streams |
 | QU4.3 ✅ | Transport: Endpunkt, TLS, Handshake auf dem ersten Stream | Go gegen Rust, `classic` und `pq`; Müll am Port, halb offene Verbindungen, `Retry` (QU4q) |
-| QU4.4 | Aufrufe: ein Stream je Aufruf, Steuer-Stream, `$goaway`, Fenster (QU4e bis QU4g) | alle RPC-Tests auch über QUIC; abgeschnittene und zurückgehaltene Streams; mehr Aufrufe als erlaubte Streams |
+| QU4.4 ✅ | Aufrufe: ein Stream je Aufruf, Steuer-Stream, `$goaway`, Fenster (QU4e bis QU4g) | alle RPC-Tests auch über QUIC; abgeschnittene und zurückgehaltene Streams; mehr Aufrufe als erlaubte Streams |
 | QU4.5 | Knoten: `listen`, `connect.quic`, Wettlauf mit TCP, geteilter Port mit der DHT, Grenzen, `admin.status` (QU4h, QU4k, QU4l, QU4n, QU4q) | UDP gesperrt, nur QUIC, beide Wege; Knoten ohne QUIC merken nichts |
 | QU4.6 | Hole Punching, `node.nat.dialback`, Port-Weiterleitung, Netzwechsel (QU4i, QU4j) | `interop/docker-nat.ts`: UDP gegen TCP je Art von NAT, Wechsel des Netzes bei offener Verbindung |
 | QU4.7 | Befehl, App, Anleitungen, `interop/`, Lastmessung | wie im Versuch, dazu `load.ts`; Werte ohne andere Bauten auf dem Rechner |
@@ -6271,6 +6271,41 @@ Befunde, die spätere Schritte brauchen:
   antwortete der Lauscher 18 statt 16 halb offenen: Nach 6 bis 10 s läuft ein Handshake ab, und wer noch wartet, bekommt den Platz; das ist so
   gewollt. Einmal war Rust gegen Rust mit Müll am Port nach 30 s nicht fertig; in über 100 Wiederholungen trat das nicht wieder auf, die
   Ursache ist also nicht bewiesen. Die Prüfung zählt jetzt je Zeitfenster von 4 s und bricht ab, wenn 10 s lang nichts zurückkommt.
+
+**Erledigt QU4.4** (2026-12-26, SPEC 0.160, neuer Abschnitt 5.6): Aufrufe laufen in Go und Rust über QUIC, jeder auf einem eigenen Stream
+(`go/lanes.go`, `rust/src/lanes.rs`). `ServeRPC` und alles darüber bleibt gleich: Es bekommt den ersten Stream und findet die anderen darin.
+Dazu lauscht `ServeQUIC` / `serve_quic` mit denselben Grenzen wie `ServeListener` (9.2). `node.json` kennt es noch nicht; alte und neue
+Knoten verstehen sich.
+
+- **Geprüft:** Die Tests der Aufrufe laufen in beiden Sprachen über TCP und noch einmal über QUIC: 30 in Go, 34 in Rust. Nicht dabei sind die,
+  die Frames von Hand schreiben; dafür gibt es eigene (`go/quic_calls_test.go`, `rust/tests/quic_calls.rs`): Frames am falschen Ort,
+  abgeschnittene und zurückgesetzte Streams auf beiden Seiten, ein zurückgehaltener `CALL` nach `$goaway`, mehr Aufrufe als Streams (306 in
+  Go, 274 in Rust), 64 Aufrufe auf einmal bei einer Grenze von 8, dieselbe ID zweimal zugleich, Abbruch mitten im Senden, eine Anwendung, die nicht liest. Beide Seiten
+  beenden die Verbindung unter Last: kein Aufruf ging verloren. `interop/quic.ts` ruft in allen vier Kombinationen und beiden Profilen, mit
+  dem ganzen Ablauf der Phase 2. Unter Windows und Linux, in Go auch mit `-race`.
+- **QU4zb, ein Stream endet zu früh:** Der Plan sagte nur, dass der Aufruf dann verloren ist. Es muss auch die Verbindung enden: Der Aufrufer
+  weiß nicht, ob die Gegenseite die ID noch für belegt hält, und die nächste Vergabe wäre dort ein Verbindungsfehler.
+- **QU4zc, freie Streams kommen gesammelt zurück:** `s2n-quic` meldet beendete Streams erst, wenn es ein Zehntel der Grenze ist (25 von 256),
+  `quic-go` sofort. Ließe ein Aufrufer nur einen Stream frei, bekäme `$ping` ihn einmal und dann nicht mehr, und die Verbindung gälte als
+  verloren. Darum sind höchstens 224 eigene Aufrufe erlaubt. `s2n-quic` öffnet selbst ohne Einstellung nur 100.
+- **QU4zd, ein einzelner zurückgehaltener Stream:** Hält jemand in der Mitte nur die Antwort eines Aufrufs zurück, merkt es `$ping` nicht, denn
+  es läuft auf einem eigenen Stream. Über TCP stünde alles, und der Aufruf endete nach 60 s mit `502`. Über QUIC wartet er, bis die Anwendung
+  abbricht. Schaden kann das nur Aufrufen ohne eigene Frist; ob es eine Frist im Protokoll braucht, ist offen.
+- **QU4ze, späte Frames über TCP:** Reiht ein Thread ein `ITEM` ein, während ein anderer gerade die Antwort liest und dieselbe ID neu vergibt,
+  landet es beim neuen Aufruf. Das gab es in Go und Rust schon vorher, es ist sehr selten und trifft TCP, WebSocket und den lokalen
+  Transport. Über QUIC geht es nicht mehr, weil jeder Aufruf seinen Stream hat. Für die anderen noch nicht behoben.
+- **QU4zf, Ende durch Fallenlassen:** Wer in Rust einen Stream von `s2n-quic` fallen lässt, beendet ihn **sauber**. Beim harten Schließen
+  setzen wir ihn darum ausdrücklich zurück.
+- **QU4zg, Bündelung:** 50 Aufrufe zugleich sind über QUIC 50 Nachrichten statt weniger. QUIC packt sie zwar in gemeinsame Pakete, aber jede
+  braucht 18 Byte für Länge und Prüfsumme. Wie viel das ausmacht, zeigt die Messung in QU4.7.
+- **QU4zh, die Grenze für offene Aufrufe in Rust:** Rust prüfte die Grenze (6.5) und die ID, gab das Schloss frei und trug den Aufruf erst nach
+  der Prüfung der Rechte ein. Über TCP liest nur ein Task, da ging es gut. Über QUIC lesen viele zugleich: Es liefen mehr Aufrufe als
+  erlaubt, und dieselbe ID kam auf zwei Streams durch. `interop/quic.ts` fand es (65 statt 64). Jetzt belegt ein Aufruf Platz und ID schon beim
+  Prüfen. Go hielt das Schloss immer. In beiden beginnt nach dem Ende der Verbindung kein Handler mehr.
+- **QU4zi, ein `ITEM` nach der Antwort:** Bricht der Aufrufer ab, während der Handler sendet, konnte dessen `ITEM` hinter dem `ERROR 499` in die
+  Schlange kommen. Über TCP wird es ignoriert (6.2), über QUIC endete daran die ganze Verbindung. Das fiel erst im zweiten Durchlauf von
+  `interop/run.ts` auf. Nach dem letzten Frame des Aufgerufenen geht jetzt nichts mehr hinaus, geprüft mit 2000 Abbrüchen je Lauf in beiden
+  Sprachen.
 
 #### UDX noch einmal angesehen (Frage des Nutzers, 2026-12-25)
 

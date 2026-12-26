@@ -31,14 +31,20 @@ func SendGoaway(c *RPCConn, reason uint64) {
 		goneAway(c)
 	}
 	hook := goingAwayHook(c, !c.goawayRecv)
-	waiting := takeWaiting(c, CodeGoingAway) // did not run: may go elsewhere (VM11)
+	waiting := takeWaiting(c)
 	c.mu.Unlock()
 	hook()
-	sendAll(c, waiting)
+	refuseWaiting(c, waiting, CodeGoingAway) // did not run: may go elsewhere (VM11)
 	say := func() {
 		c.opening.Lock() // CALLs that began before are queued now
 		defer c.opening.Unlock()
-		send(c, Frame{Type: FrameNotify, Method: MethodGoaway, Args: []any{reason}})
+		args := []any{reason}
+		if ownLanes(c) { // it may overtake a CALL on another stream (5.6)
+			c.mu.Lock()
+			args = append(args, c.called)
+			c.mu.Unlock()
+		}
+		send(c, c.lane, Frame{Type: FrameNotify, Method: MethodGoaway, Args: args})
 	}
 	if MayInitiate(c.SC) {
 		say()
@@ -86,25 +92,31 @@ func GoawayReceived(c *RPCConn) (uint64, bool) {
 	return c.recvReason, c.goawayRecv
 }
 
-// onGoaway: the other side goes away; close once nothing is open.
-func onGoaway(c *RPCConn, args []any) {
-	reason := uint64(GoawayEnd)
-	if len(args) > 0 {
-		switch r := args[0].(type) {
+// goawayArg reads a number from the arguments of $goaway; 0 without one.
+func goawayArg(args []any, i int) uint64 {
+	if i < len(args) {
+		switch n := args[i].(type) {
 		case uint64:
-			reason = r
+			return n
 		case int64:
-			if r >= 0 {
-				reason = uint64(r)
-			}
+			return uint64(max(n, 0))
 		}
 	}
+	return 0
+}
+
+// onGoaway: the other side goes away; close once nothing is open.
+func onGoaway(c *RPCConn, args []any) {
+	reason := goawayArg(args, 0)
 	c.mu.Lock()
 	if c.goawayRecv {
 		c.mu.Unlock()
 		return
 	}
 	c.goawayRecv, c.recvReason = true, reason
+	if ownLanes(c) {
+		c.announced = goawayArg(args, 1)
+	}
 	if !c.goawaySent {
 		goneAway(c)
 	}
@@ -120,12 +132,12 @@ func onGoaway(c *RPCConn, args []any) {
 // admission deadline.
 func refuseHopeless(c *RPCConn) {
 	c.mu.Lock()
-	var waiting []Frame
+	var waiting []*waitingCall
 	if c.goawayRecv && !c.admitted && c.admitting == 0 {
-		waiting = takeWaiting(c, CodeGoingAway)
+		waiting = takeWaiting(c)
 	}
 	c.mu.Unlock()
-	sendAll(c, waiting)
+	refuseWaiting(c, waiting, CodeGoingAway)
 }
 
 // goneAway: the first $goaway of either side (c.mu is locked). The connection counts as
@@ -143,10 +155,19 @@ func goingAwayHook(c *RPCConn, first bool) func() {
 	return func() {}
 }
 
-// quietToClose: nothing open and (the other side's $goaway is there or nothing came or
+// nothingOpen: no call is open and everything has gone out; c.mu is locked.
+func nothingOpen(c *RPCConn) bool {
+	return openCalls(c)+c.unsent+c.unwritten == 0
+}
+
+// allArrived: the other side has said $goaway, and all its calls are here; c.mu is locked. Only over
+// QUIC can one still be on its way.
+func allArrived(c *RPCConn) bool { return c.goawayRecv && c.arrived >= c.announced }
+
+// quietToClose: nothing open and (nothing more comes from the other side or nothing came or
 // went for grace); c.mu is locked.
 func quietToClose(c *RPCConn, grace time.Duration) bool {
-	return openCalls(c)+c.unsent == 0 && (c.goawayRecv || time.Since(c.last) >= grace)
+	return nothingOpen(c) && (allArrived(c) || time.Since(c.last) >= grace)
 }
 
 // startClosing watches a connection that goes away and closes it gracefully as soon as
@@ -162,7 +183,7 @@ func startClosing(c *RPCConn, grace, maxWait time.Duration) {
 	}
 	if c.watching && maxWait <= 0 {
 		// already watched: after $goaway on both sides with nothing open, at once
-		now := c.goawaySent && c.goawayRecv && openCalls(c)+c.unsent == 0
+		now := c.goawaySent && allArrived(c) && nothingOpen(c)
 		c.mu.Unlock()
 		if now {
 			go CloseRPCGracefully(c, DefaultDrainGrace)
@@ -234,7 +255,7 @@ func ValueSize(v any) int {
 }
 
 // releaseBytes frees bytes of a call in the budget (c.mu is locked) and wakes
-// the read loop.
+// whoever reads from the socket.
 func releaseBytes(c *RPCConn, e *callEntry, n int) {
 	d := min(n, e.held)
 	if d <= 0 {
@@ -242,9 +263,7 @@ func releaseBytes(c *RPCConn, e *callEntry, n int) {
 	}
 	e.held -= d
 	c.buffered -= d
-	if c.buffered <= c.cfg.MaxBufferedBytes {
-		c.bufFree.Signal()
-	}
+	c.bufFree.Broadcast()
 }
 
 // BufferedBytes counts the bytes of ITEMs not picked up on the connection (SPEC 6.5).

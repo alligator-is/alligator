@@ -1,4 +1,4 @@
-# Alligator v2 – Protokoll-Spezifikation (Entwurf 0.159)
+# Alligator v2 – Protokoll-Spezifikation (Entwurf 0.160)
 
 Ziel: verschlüsseltes Peer-to-Peer-RPC mit **minimalem Traffic**, nativ implementierbar in
 Rust, Go und JS/TS ohne FFI. Nachfolger von Alligator 1.x (secret-handshake +
@@ -1425,8 +1425,8 @@ wählen, Browser wählen nur.
 
 Seit 0.159 (PLANUNG, Abschnitt „QU4“). QUIC (RFC 9000, 9001, 9002) ist ein Transport über UDP: Geht ein Paket
 verloren, warten nur die Streams, deren Daten darin lagen. **Noch benutzt ihn kein Knoten:** Go und Rust
-haben Endpunkt, Handshake und Streams als Funktionen der Bibliothek; `listen`, das Wählen und die Aufrufe
-folgen. Bis dahin gelten die Regeln für `quic-v1`-Adressen aus Abschnitt 2.
+haben Endpunkt, Handshake, Streams und die Aufrufe (5.6, seit 0.160) als Funktionen der Bibliothek; `listen` und
+das Wählen folgen. Bis dahin gelten die Regeln für `quic-v1`-Adressen aus Abschnitt 2.
 
 - **Name:** QUIC Version 1 mit ALPN `alligator/2`. Ohne diesen Namen MUSS der Lauschende ablehnen.
 - **TLS ist nur Hülle.** QUIC geht nicht ohne, aber nichts verlässt sich darauf (5.5): TLS 1.3 mit `X25519`
@@ -1436,8 +1436,8 @@ folgen. Bis dahin gelten die Regeln für `quic-v1`-Adressen aus Abschnitt 2.
   Servernamen (SNI). Sitzungen werden nicht fortgesetzt, damit gibt es auch kein 0-RTT.
 - **Handshake:** Wer wählt, öffnet den ersten Stream (ID 0, in beide Richtungen). Darauf läuft Abschnitt 4
   unverändert wie auf einem Byte-Stream (3), mit demselben Prologue. Danach hat jeder Stream eigene Schlüssel
-  nach 5.5, auch der erste. Er bleibt offen; endet er, endet die Verbindung.
-- **Weitere Streams** öffnen beide Seiten nach dem Handshake, immer in beide Richtungen. Öffnet die wählende
+  nach 5.5, auch der erste. Er bleibt offen; endet er, endet die Verbindung (6.6).
+- **Weitere Streams** öffnen beide Seiten nach dem Handshake, einen für jeden Aufruf (5.6), immer in beide Richtungen. Öffnet die wählende
   Seite einen zweiten, bevor der Handshake fertig ist, beendet der Lauschende die Verbindung. Streams in nur
   eine Richtung sind nicht erlaubt (Grenze 0).
 - **Ablehnen:** Scheitert der Handshake, endet die Verbindung mit dem Fehlercode 0, ohne Grund (5.1).
@@ -1926,9 +1926,40 @@ lokalen Transport und WebSocket ändert sich nichts.
 - **Ende eines Streams:** Es ist nicht von Noise geschützt, jemand in der Mitte kann es vortäuschen. Wer
   liest, MUSS ein Ende mitten in einer Nachricht (auch direkt nach dem Längenfeld) von einem Ende
   zwischen zwei Nachrichten unterscheiden. Auch ein Ende zwischen zwei Nachrichten beweist nichts: Ob ein
-  Aufruf vollständig ist, sagen nur seine Frames (6.2).
+  Aufruf vollständig ist, sagen nur seine Frames (5.6, 6.2).
 - **Verschlüsselung des Transports:** Bringt er eine eigene mit, wie QUIC sein TLS, ist sie nur Hülle. Sie
   weist niemanden aus, und nichts in diesem Protokoll verlässt sich auf sie.
+
+### 5.6 Aufrufe über mehrere Streams (seit 0.160)
+
+Über einen Transport nach 5.5 hat jeder Aufruf einen eigenen Stream. Geht ein Paket verloren oder holt eine
+Anwendung die Items eines Aufrufs nicht ab, warten die anderen Aufrufe nicht mit. Frames, IDs und Regeln aus
+Abschnitt 6 bleiben gleich, dazu kommt:
+
+- **Erster Stream:** Nach dem Handshake trägt er nur `NOTIFY` (auch `$goaway`, 6.6) und `PAD`.
+- **Ein Stream je Aufruf** (kind 0 bis 3, auch bei Protokoll-Methoden): Der Aufrufer öffnet ihn und sendet darauf
+  zuerst `CALL`. Alle weiteren Frames des Aufrufs, in beide Richtungen, gehen über denselben Stream, dazu
+  höchstens `PAD`.
+- **Verbindungsfehler** (5.1) sind darum: auf dem ersten Stream jeder Frame mit einer ID; auf den anderen ein
+  `NOTIFY`, ein Frame vor dem `CALL`, ein zweiter `CALL`, ein Frame mit einer anderen ID und ein Frame des
+  Aufgerufenen nach seinem `DONE` oder `ERROR`.
+- **Ende:** Der Aufgerufene beendet seine Richtung gleich nach seinem `DONE` oder `ERROR`. Was sein Handler danach
+  noch sendet, etwa während der Aufrufer abbricht, verwirft er. Der Aufrufer beendet seine Richtung erst, wenn er
+  diesen Frame hat, auch nach einem eigenen `DONE` oder `ERROR`.
+- **Endet ein Stream vorher**, gleich ob sauber, mitten in einer Nachricht oder mit einem Reset, ist der Aufruf
+  verloren: Der Aufrufer meldet `502`, nie ein Ergebnis; der Aufgerufene bricht den Handler ab. Weil dann
+  offen ist, ob die Gegenseite die ID noch für belegt hält (6.1), endet auch die Verbindung: Eigene neue Aufrufe
+  enden lokal mit `421`, Antworten auf andere Aufrufe haben noch bis zu 2 s.
+- **Ein Stream ohne einen einzigen Frame** gehört zu einem Aufruf, der doch nicht begann. Er wird ignoriert.
+- **Reihenfolge** gibt es nur innerhalb eines Aufrufs und unter den `NOTIFY`s, nicht dazwischen. Wer eine braucht,
+  wartet auf die Antwort.
+- **IDs** werden wie in 6.1 neu vergeben. Ein später Frame auf dem Stream eines beendeten Aufrufs gehört nie zu
+  einem neuen Aufruf mit derselben ID.
+- **Die erste Transportnachricht des Initiators** (4) DARF auf jedem Stream kommen.
+- **Zahl der Streams:** Jede Seite erlaubt der anderen 256 (3.2). Ein Aufrufer DARF höchstens 224 eigene
+  Aufrufe offen haben, auch wenn er die 64 aus 6.5 anhebt: Die übrigen braucht er für den ersten Stream und für
+  `$ping`. Denn eine Gegenseite DARF beendete Streams gesammelt freigeben, spätestens wenn es 25 sind.
+- **Bündelung** (5) gibt es nur innerhalb eines Streams.
 
 ## 6. Aufrufmodell: ein Grundelement statt vier Typen
 
@@ -2162,6 +2193,9 @@ Texte an einer Zeichengrenze.
   blockiert sich selbst. Items also abholen (oder den Stream abbrechen), bevor man
   auf andere Aufrufe wartet. Ein Stream hält höchstens 16 Items (knapp 1 MB); das
   Budget erreichen erst mehr als 8 volle, nicht abgeholte Streams.
+- Über QUIC (5.6, seit 0.160) gilt der Hinweis nicht: Über dem Budget hören nur die Streams auf zu lesen, deren
+  Aufruf selbst Items liegen hat. Alle anderen lesen weiter. Das Budget wird damit höchstens um eine Nachricht
+  je offenem Aufruf überschritten.
 
 ### 6.6 Schließen
 
@@ -2177,6 +2211,10 @@ darum auch sanft schließen können (`closeRpcGracefully` / `CloseRPCGracefully`
    So geht nichts verloren, was die Gegenseite noch schickt, und kein Reset verwirft
    Daten, die unterwegs sind.
 3. Kommt das Ende nicht bis zur Frist, schließt sie hart.
+
+Über QUIC (5.6, seit 0.160) geht zuerst hinaus, was für die Aufrufe bereitliegt. Dann beendet die Seite die Streams der
+Aufrufe, die noch offen sind, und zuletzt den ersten Stream. Liest die Gegenseite dessen Ende, wartet sie noch bis zu 2 s auf
+Antworten, die auf anderen Streams unterwegs sind, und beendet dann die Verbindung.
 
 **`$goaway`** (seit 0.111; ID 2^20, 7.1): Vor dem sanften Schließen sagt eine Seite an, dass
 sie auf dieser Verbindung keine Aufrufe mehr annimmt. So geht kein Aufruf verloren, der gerade
@@ -2206,6 +2244,10 @@ unterwegs ist. Es ist ein `NOTIFY` mit einem Grund, höchstens eines je Richtung
   0.135): Der Aufruf ging nie hinaus und darf woanders laufen. `502` heißt, dass er vielleicht lief.
 - **Reihenfolge** (seit 0.135): Das eigene `$goaway` geht erst hinaus, wenn alle eigenen `CALL`s
   gesendet sind, die davor begannen. Sonst hielte die Gegenseite die Verbindung für fertig.
+- **Über QUIC** (5.6, seit 0.160) kann das `$goaway` einen `CALL` trotzdem überholen. Darum nennt es als zweites
+  Argument, wie viele `CALL`s die Seite auf dieser Verbindung gesendet hat, ohne `$ping`. Die Gegenseite hält die
+  Verbindung erst für fertig, wenn so viele da sind. Fehlt einer, wartet sie wie auf eine Seite, die `$goaway` nicht
+  kennt.
 - **Schließen**: Ist nichts mehr offen (Aufrufe beider Richtungen, auch zurückgestellte, und
   laufende `NOTIFY`-Handler), sind alle Antworten auf dem Weg und ist das `$goaway` der Gegenseite da,
   schließt die Seite sofort sanft wie oben. Fehlt es, weil die Gegenseite `$goaway` nicht kennt, schließt sie nach 2 s ohne
@@ -2289,7 +2331,7 @@ eines Dienstes ab, und ein Aufruf einer solchen ID ohne definierte Methode gibt 
 | 5  | `$present`    | 0    | `[[* token-ref]]`           | `null` (nach der Prüfung)        | immer        |
 | 6  | `$ping`       | 0    | `[]`                        | `null` (4)                       | immer        |
 | 7  | `$invite`     | 0    | `[code: bstr .size 16, ? back: [root-id, token-result]]` (`back` seit 0.85) | `[root-id, token-result]` (2, seit 0.84) | immer², nur über das Netz und nur mit `invite` (11.4) |
-| 2^20 | `$goaway`   | 4    | `[? reason: uint]` (6.6)    | – (keine Antwort)                | immer (seit 0.111) |
+| 2^20 | `$goaway`   | 4    | `[? reason: uint, ? calls: uint]` (6.6) | – (keine Antwort)                | immer (seit 0.111) |
 
 ¹ Im geschlossenen Modus (Abschnitt 8.10) erst, wenn der Peer zugelassen ist.
 ² Auch vor der Zulassung, mit eigenen Bremsen (9.2).
@@ -2352,7 +2394,8 @@ eines Dienstes ab, und ein Aufruf einer solchen ID ohne definierte Methode gibt 
   (Abschnitt 8.7). Die Referenzen gelten zusätzlich zu denen aus dem HELLO. Der Knoten
   antwortet erst, wenn er die Tokens geholt und geprüft hat (Ergebnis `null`). Gilt
   eines, ist der Peer danach schon zugelassen (8.10); Aufrufe direkt nach der Antwort
-  werden nicht mehr zurückgestellt.
+  werden nicht mehr zurückgestellt. Wer die Antwort nicht abwartet, bekommt über QUIC vielleicht
+  `ERROR 403`: Dort kann ein späterer Aufruf `$present` überholen (5.6).
 
 ### 7.2 Beschreibungen und Argument-Schemas
 
@@ -7162,8 +7205,10 @@ privacy-delete = {"deleted": {"tokens": uint, "keys": uint, "invites": uint,   ;
                                "renewals": 0..1}}                    ; seit 0.155
 
 ; Protokoll-Methoden (Abschnitt 7.1)
-goaway-args    = [? reason: uint]          ; $goaway (6.6), NOTIFY an 2^20; 0 Ende, 1 Leerlauf, 2 doppelt,
+goaway-args    = [? reason: uint, ? calls: uint]
+                                           ; $goaway (6.6), NOTIFY an 2^20; 0 Ende, 1 Leerlauf, 2 doppelt,
                                            ; 3 Grenze, 4 direkt; fehlend oder unbekannt wie 0; seit 0.111
+                                           ; calls: gesendete CALLs ohne $ping, nur über QUIC (5.6), seit 0.160
 describe-args   = [? language: tstr .size (0..35)]   ; seit 0.146; leer = Standardtext (7.2)
 describe-result = {* tstr => description}            ; hier ist jeder Text ein tstr, nie eine Map
 description    = {? "desc" => tstr, ? "usage" => tstr, ? "args" => schema,
@@ -7237,7 +7282,7 @@ die Credits zum Senden und die Zahl der Items, die noch empfangen werden dürfen
 | ABBRUCH | Anwendung bricht erneut ab | nichts | ABBRUCH |
 | ABBRUCH | empfängt `DONE`/`ERROR` | **ID frei** | ZU |
 | EINGABE_ZU, ABBRUCH, ZU | Anwendung sendet `ITEM` oder `DONE` | lokal ablehnen | unverändert |
-| jeder | Verbindung endet | lokal 502 (nicht nach eigenem Abbruch) | ZU |
+| jeder | Verbindung endet, über QUIC auch nur der Stream des Aufrufs (5.6) | lokal 502 (nicht nach eigenem Abbruch) | ZU |
 
 **Aufgerufener**
 
@@ -7257,4 +7302,4 @@ die Credits zum Senden und die Zahl der Items, die noch empfangen werden dürfen
 | OFFEN | Anwendung hat 8 Items verarbeitet | `CREDIT 8` senden | OFFEN |
 | ZU | Frames zur ID außer `CALL` | ignorieren | ZU |
 | ZU | Handler endet oder sendet `ITEM` | Ergebnis bzw. Item verwerfen | ZU |
-| jeder | Verbindung endet | Handler abbrechen | ZU |
+| jeder | Verbindung endet, über QUIC auch nur der Stream des Aufrufs (5.6) | Handler abbrechen | ZU |

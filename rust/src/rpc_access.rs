@@ -17,13 +17,13 @@ use crate::revocations::{
 };
 use crate::rpc::{
     CODE_BAD_REQUEST, CODE_FORBIDDEN, CODE_NOT_FOUND, CODE_TOO_MANY, INVITE_REST_MAX, InviteQuery,
-    RpcConn, close_rpc, rpc_closed, send_all,
+    RpcConn, close_rpc, rpc_closed,
 };
 use crate::rpc_inbound::handle_call;
 use crate::rpc_outbound::invoke;
 use crate::rpc_service::{CallError, Output, call_error, handler_kind, output_send};
 use crate::stream::{open_stream, stream_cancel, stream_recv, stream_result};
-use crate::waiting::take_all_waiting;
+use crate::waiting::{refuse_waiting, take_all_waiting};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -346,9 +346,9 @@ fn refuse(c: &RpcConn) {
             return;
         }
         st.refused = true;
-        take_all_waiting(c, &mut st, CODE_FORBIDDEN)
+        take_all_waiting(c, &mut st)
     };
-    send_all(c, &pending);
+    refuse_waiting(c, pending, CODE_FORBIDDEN);
 }
 
 /// Admits the peer of `c` if the authorizer has a token of it, e.g. one the node added
@@ -377,7 +377,7 @@ fn admit(c: &RpcConn) {
 /// follows.
 fn flush_pending(c: &RpcConn) {
     loop {
-        let (id, method, args) = {
+        let (lane, id, method, args) = {
             let mut st = c.state.lock().unwrap();
             if st.hello_load || st.closed {
                 return;
@@ -391,9 +391,9 @@ fn flush_pending(c: &RpcConn) {
                 return;
             };
             w.started = true;
-            (w.id, w.method, std::mem::take(&mut w.args))
+            (w.lane.clone(), w.id, w.method, std::mem::take(&mut w.args))
         };
-        if !handle_call(c, id, method, args, true) {
+        if !handle_call(c, &lane, id, method, args, true) {
             close_rpc(c);
             return;
         }

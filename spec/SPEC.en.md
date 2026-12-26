@@ -1,5 +1,5 @@
-<!-- Translation of spec/SPEC.md, draft 0.159, git blob 35e519aa3a09263df24a56b1968e289612dfc7a7. The German original applies. To see what changed in it since: git diff 35e519aa3a09263df24a56b1968e289612dfc7a7 HEAD:spec/SPEC.md -->
-# Alligator v2 – Protocol Specification (Draft 0.159)
+<!-- Translation of spec/SPEC.md, draft 0.160, git blob e41a4647738e4f0094c01630fb22decfd7942a66. The German original applies. To see what changed in it since: git diff e41a4647738e4f0094c01630fb22decfd7942a66 HEAD:spec/SPEC.md -->
+# Alligator v2 – Protocol Specification (Draft 0.160)
 
 Goal: encrypted peer-to-peer RPC with **minimal traffic**, natively implementable in
 Rust, Go and JS/TS without FFI. Successor to Alligator 1.x (secret-handshake +
@@ -1457,8 +1457,8 @@ dial, browsers only dial.
 
 Since 0.159 (PLANUNG, section “QU4”). QUIC (RFC 9000, 9001, 9002) is a transport over UDP: when a packet
 is lost, only the streams whose data was in it wait. **No node uses it yet:** Go and Rust have the
-endpoint, the handshake and the streams as functions of the library; `listen`, dialing and the calls
-follow. Until then the rules for `quic-v1` addresses in section 2 apply.
+endpoint, the handshake, the streams and the calls (5.6, since 0.160) as functions of the library; `listen`
+and dialing follow. Until then the rules for `quic-v1` addresses in section 2 apply.
 
 - **Name:** QUIC version 1 with ALPN `alligator/2`. Without this name the listening side MUST refuse.
 - **TLS is only a shell.** QUIC does not go without it, but nothing relies on it (5.5): TLS 1.3 with
@@ -1468,8 +1468,8 @@ follow. Until then the rules for `quic-v1` addresses in section 2 apply.
   a server name (SNI). Sessions are not resumed, so there is no 0-RTT either.
 - **Handshake:** The dialing side opens the first stream (ID 0, in both directions). Section 4 runs on it
   unchanged as on a byte stream (3), with the same prologue. After that every stream has its own keys
-  according to 5.5, the first one too. It stays open; when it ends, the connection ends.
-- **Further streams** are opened by both sides after the handshake, always in both directions. If the
+  according to 5.5, the first one too. It stays open; when it ends, the connection ends (6.6).
+- **Further streams** are opened by both sides after the handshake, one for each call (5.6), always in both directions. If the
   dialing side opens a second one before the handshake is complete, the listening side ends the
   connection. Streams in only one direction are not allowed (limit 0).
 - **Refusing:** If the handshake fails, the connection ends with error code 0, without a reason (5.1).
@@ -1958,9 +1958,39 @@ changes.
   gives out nothing more, not even a later correct message.
 - **End of a stream:** Noise does not protect it, somebody in the middle can fake it. Whoever reads MUST
   tell an end within a message (also directly after the length field) from an end between two messages. An
-  end between two messages proves nothing either: whether a call is complete, only its frames tell (6.2).
+  end between two messages proves nothing either: whether a call is complete, only its frames tell (5.6, 6.2).
 - **Encryption of the transport:** if it brings its own, as QUIC does with TLS, that is only a shell. It
   identifies nobody, and nothing in this protocol relies on it.
+
+### 5.6 Calls over several streams (since 0.160)
+
+Over a transport according to 5.5 every call has a stream of its own. If a packet is lost, or an application does
+not collect the items of a call, the other calls do not wait with it. Frames, IDs and rules of section 6 stay
+the same; in addition:
+
+- **First stream:** After the handshake it carries only `NOTIFY` (also `$goaway`, 6.6) and `PAD`.
+- **One stream per call** (kind 0 to 3, also for protocol methods): The caller opens it and first sends `CALL` on
+  it. All further frames of the call, in both directions, go over the same stream, besides them at most `PAD`.
+- **Connection errors** (5.1) are therefore: on the first stream every frame with an ID; on the others a
+  `NOTIFY`, a frame before the `CALL`, a second `CALL`, a frame with another ID and a frame of the callee after
+  its `DONE` or `ERROR`.
+- **End:** The callee ends its direction directly after its `DONE` or `ERROR`. It discards what its handler still
+  sends after that, for instance while the caller cancels. The caller ends its direction only once it has this frame,
+  also after a `DONE` or `ERROR` of its own.
+- **If a stream ends earlier**, no matter whether cleanly, within a message or with a reset, the call is lost: the
+  caller reports `502`, never a result; the callee cancels the handler. Since it is then open whether the remote
+  side still considers the ID taken (6.1), the connection ends too: new calls of its own end locally with `421`,
+  responses to other calls still have up to 2 s.
+- **A stream without a single frame** belongs to a call that did not begin after all. It is ignored.
+- **Order** exists only within a call and among the `NOTIFY`s, not between them. Whoever needs one waits for the
+  response.
+- **IDs** are reassigned as in 6.1. A late frame on the stream of an ended call never belongs to a new call with
+  the same ID.
+- **The first transport message of the initiator** (4) MAY arrive on any stream.
+- **Number of streams:** Each side allows the other 256 (3.2). A caller MUST NOT have more than 224 calls of its own
+  open, even if it raises the 64 of 6.5: it needs the others for the first stream and for `$ping`. For a remote
+  side MAY give back ended streams collectively, at the latest when there are 25.
+- **Batching** (5) exists only within a stream.
 
 ## 6. Call model: one primitive instead of four types
 
@@ -2185,6 +2215,9 @@ character boundary.
   themselves. So collect items (or cancel the stream) before waiting on other calls. A
   stream holds at most 16 items (just under 1 MB); only more than 8 full, uncollected
   streams reach the budget.
+- Over QUIC (5.6, since 0.160) the note does not apply: above the budget, only those streams stop reading whose
+  call itself has items lying there. All others read on. So the budget is exceeded by at most one message per open
+  call.
 
 ### 6.6 Closing
 
@@ -2200,6 +2233,10 @@ gracefully (`closeRpcGracefully` / `CloseRPCGracefully` /
    This way nothing that the remote side is still sending is lost, and no reset discards
    data that is in flight.
 3. If the end does not arrive by the deadline, it closes hard.
+
+Over QUIC (5.6, since 0.160), what is ready for the calls goes out first. Then the side ends the streams of the calls that
+are still open, and last the first stream. When the remote side reads its end, it waits up to 2 s for responses that are in
+flight on other streams, and then ends the connection.
 
 **`$goaway`** (since 0.111; ID 2^20, 7.1): Before the graceful close, a side announces that
 it accepts no more calls on this connection. This way no call that is currently in flight
@@ -2229,6 +2266,9 @@ is lost. It is a `NOTIFY` with a reason, at most one per direction:
   0.135): the call never went out and may run elsewhere. `502` means that it may have run.
 - **Order** (since 0.135): Its own `$goaway` goes out only once all its own `CALL`s that began
   before it have been sent. Otherwise the remote side would take the connection for finished.
+- **Over QUIC** (5.6, since 0.160) the `$goaway` can still overtake a `CALL`. So its second argument says how many `CALL`s
+  the side has sent on this connection, without `$ping`. The remote side takes the connection for finished only once that
+  many have arrived. If one is missing, it waits as for a side that does not know `$goaway`.
 - **Closing**: Once nothing is open any more (calls in both directions, including deferred
   ones, and running `NOTIFY` handlers), all responses are on their way and the `$goaway` of the
   remote side has arrived, the side immediately closes gracefully as above. If it is missing
@@ -2313,7 +2353,7 @@ started, and a call of such an ID without a defined method yields `ERROR
 | 5  | `$present`    | 0    | `[[* token-ref]]`           | `null` (after verification)      | always       |
 | 6  | `$ping`       | 0    | `[]`                        | `null` (4)                       | always       |
 | 7  | `$invite`     | 0    | `[code: bstr .size 16, ? back: [root-id, token-result]]` (`back` since 0.85) | `[root-id, token-result]` (2, since 0.84) | always², only over the network and only with `invite` (11.4) |
-| 2^20 | `$goaway`   | 4    | `[? reason: uint]` (6.6)     | – (no response)                  | always (since 0.111) |
+| 2^20 | `$goaway`   | 4    | `[? reason: uint, ? calls: uint]` (6.6) | – (no response)                  | always (since 0.111) |
 
 ¹ In closed mode (section 8.10) only once the peer is admitted.
 ² Also before admission, with its own throttles (9.2).
@@ -2378,7 +2418,8 @@ started, and a call of such an ID without a defined method yields `ERROR
   (section 8.7). The references apply in addition to those from HELLO. The node answers
   only once it has fetched and verified the tokens (result `null`). If one is valid, the
   peer is then already admitted (8.10); calls directly after the response are no longer
-  held back.
+  held back. Whoever does not wait for the response may get `ERROR 403` over QUIC: there a later call can overtake
+  `$present` (5.6).
 
 ### 7.2 Descriptions and argument schemas
 
@@ -7224,8 +7265,10 @@ privacy-delete = {"deleted": {"tokens": uint, "keys": uint, "invites": uint,   ;
                                "renewals": 0..1}}                    ; since 0.155
 
 ; protocol methods (section 7.1)
-goaway-args    = [? reason: uint]          ; $goaway (6.6), NOTIFY to 2^20; 0 end, 1 idle, 2 duplicate,
+goaway-args    = [? reason: uint, ? calls: uint]
+                                           ; $goaway (6.6), NOTIFY to 2^20; 0 end, 1 idle, 2 duplicate,
                                            ; 3 limit, 4 direct; missing or unknown as 0; since 0.111
+                                           ; calls: CALLs sent without $ping, only over QUIC (5.6), since 0.160
 describe-args   = [? language: tstr .size (0..35)]   ; since 0.146; empty = default text (7.2)
 describe-result = {* tstr => description}            ; here every text is a tstr, never a map
 description    = {? "desc" => tstr, ? "usage" => tstr, ? "args" => schema,
@@ -7300,7 +7343,7 @@ the credits for sending and the number of items that may still be received (6.3)
 | ABORTING | application cancels again | nothing | ABORTING |
 | ABORTING | receives `DONE`/`ERROR` | **ID free** | CLOSED |
 | INPUT_CLOSED, ABORTING, CLOSED | application sends `ITEM` or `DONE` | reject locally | unchanged |
-| any | connection ends | 502 locally (not after own cancellation) | CLOSED |
+| any | connection ends, over QUIC also only the stream of the call (5.6) | 502 locally (not after own cancellation) | CLOSED |
 
 **Callee**
 
@@ -7320,4 +7363,4 @@ the credits for sending and the number of items that may still be received (6.3)
 | OPEN | application has processed 8 items | send `CREDIT 8` | OPEN |
 | CLOSED | frames for the ID other than `CALL` | ignore | CLOSED |
 | CLOSED | handler ends or sends `ITEM` | discard result or item | CLOSED |
-| any | connection ends | cancel handler | CLOSED |
+| any | connection ends, over QUIC also only the stream of the call (5.6) | cancel handler | CLOSED |

@@ -217,7 +217,7 @@ func TestRevocationWithinInterval(t *testing.T) {
 	n := startNode(t, svc, RPCConfig{Access: a, Revocations: serverStore}, Limits{})
 	tok := accessToken(t, clientID(t), "echo")
 	hc, _ := cfgs(t)
-	sc, err := DialHello(ctx, "tcp", n.addr, hc, Hello{ManifestHash: svc.ManifestHash, TokenRefs: TokenRefsOf([]TokenBundle{tok})})
+	sc, err := dialTest(ctx, n, hc, Hello{ManifestHash: svc.ManifestHash, TokenRefs: TokenRefsOf([]TokenBundle{tok})})
 	if err != nil {
 		t.Fatal(err)
 	}

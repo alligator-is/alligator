@@ -197,7 +197,7 @@ func PoolAdd(p *Pool, c *RPCConn) {
 	if c.SC.Initiator {
 		// the one in use: the other side may count it from now on, and send too (B7, PLANUNG
 		// VM21). Only now that it is in the pool: the other side may drain an older one at once.
-		send(c, Frame{Type: FramePad})
+		send(c, c.lane, Frame{Type: FramePad})
 	}
 	settle(p, key)
 	p.mu.Unlock()

@@ -193,6 +193,7 @@ func newQUICConn(control *SecureConn, conn *quic.Conn) *QUICConn {
 	c := &QUICConn{Control: control, conn: conn, send: t.Send.UnsafeKey(), recv: t.Recv.UnsafeKey()}
 	t.Send = noise.UnsafeNewCipherState(noiseSuite, TransportStreamKey(c.send, quicFirstStream), 0)
 	t.Recv = noise.UnsafeNewCipherState(noiseSuite, TransportStreamKey(c.recv, quicFirstStream), 0)
+	control.Streams = c
 	return c
 }
 
@@ -223,6 +224,9 @@ func DialQUIC(ctx context.Context, e *QUICEndpoint, addr *net.UDPAddr, cfg Hands
 
 // QUICIncoming is a new connection before the handshake of SPEC 4.
 type QUICIncoming struct{ conn *quic.Conn }
+
+// Close refuses the connection.
+func (i *QUICIncoming) Close() error { return i.conn.CloseWithError(0, "") }
 
 // AcceptQUIC waits for the next connection. The handshake is left to AcceptQUICHello, so that a slow one
 // does not hold up the others.
@@ -283,6 +287,9 @@ func AcceptQUICHello(i *QUICIncoming, cfg AcceptConfig, local Hello, check func(
 
 // CloseQUIC ends the connection at once; what is still on the way is lost.
 func CloseQUIC(c *QUICConn) { c.conn.CloseWithError(0, "") }
+
+// QUICClosed says whether the connection has ended, on either side.
+func QUICClosed(c *QUICConn) bool { return c.conn.Context().Err() != nil }
 
 // QUICStream is one stream after the handshake, with keys and counters of its own (5.5). One goroutine
 // may send while another receives.
@@ -345,3 +352,9 @@ func RecvQUIC(s *QUICStream) ([]byte, error) {
 
 // FinishQUIC says that no more messages follow; the other direction stays open.
 func FinishQUIC(s *QUICStream) error { return s.stream.Close() }
+
+// BreakQUIC drops a stream in both directions; the other side sees that it was not finished.
+func BreakQUIC(s *QUICStream) {
+	s.stream.CancelWrite(0)
+	s.stream.CancelRead(0)
+}

@@ -2,6 +2,7 @@ package alligator
 
 import (
 	"context"
+	"io"
 	"maps"
 	"net"
 	"slices"
@@ -372,12 +373,12 @@ func (s *tcpServer) serveConn(conn net.Conn) {
 	if !ok {
 		return
 	}
-	go s.serveAdmitted(conn, a, s.cfg.Accept)
+	go s.serveAdmitted(conn.RemoteAddr(), overConn(conn), a, s.cfg.Accept)
 }
 
 // admit counts a new connection from remote (9.2); if a limit is reached it logs the
 // rejection, closes conn and returns false.
-func (s *tcpServer) admit(conn net.Conn, remote net.Addr) (*Admission, bool) {
+func (s *tcpServer) admit(conn io.Closer, remote net.Addr) (*Admission, bool) {
 	a, ok := AdmitConn(s.g, remote)
 	if ok {
 		return a, true
@@ -396,9 +397,18 @@ func (s *tcpServer) rpc() RPCConfig {
 	return s.cfg.RPC
 }
 
-// serveAdmitted exchanges the HELLOs on an admitted connection, serves it and releases
-// it at the end.
-func (s *tcpServer) serveAdmitted(conn net.Conn, a *Admission, accept AcceptConfig) {
+// helloFunc is the handshake as responder on one connection (AcceptHelloFor, AcceptQUICHello).
+type helloFunc func(cfg AcceptConfig, local Hello, check func(Hello) error, refsFor func(PeerID) [][]byte) (*SecureConn, error)
+
+func overConn(conn net.Conn) helloFunc {
+	return func(cfg AcceptConfig, local Hello, check func(Hello) error, refsFor func(PeerID) [][]byte) (*SecureConn, error) {
+		return AcceptHelloFor(conn, cfg, local, check, refsFor)
+	}
+}
+
+// serveAdmitted exchanges the HELLOs on an admitted connection from remote, serves it and
+// releases it at the end.
+func (s *tcpServer) serveAdmitted(remote net.Addr, hello helloFunc, a *Admission, accept AcceptConfig) {
 	g := s.g
 	rpc := s.rpc()
 	log := rpc.Audit
@@ -417,16 +427,16 @@ func (s *tcpServer) serveAdmitted(conn net.Conn, a *Admission, accept AcceptConf
 	} else if len(local.TokenRefs) == 0 {
 		local.TokenRefs = TokenRefsOf(rpc.Tokens)
 	}
-	sc, err := AcceptHelloFor(conn, accept, local, func(h Hello) error {
+	sc, err := hello(accept, local, func(h Hello) error {
 		if h.KEM != nil && h.KEMStatic == nil && !AdmitKeyFetch(g, a) {
 			if log != nil {
-				Audit(log, "rejected", []byte(h.PeerID), hostOf(conn.RemoteAddr()), "keyFetch", time.Now())
+				Audit(log, "rejected", []byte(h.PeerID), hostOf(remote), "keyFetch", time.Now())
 			}
 			return ErrHello
 		}
 		if !AdmitPeer(g, a, h.PeerID) {
 			if log != nil {
-				Audit(log, "rejected", []byte(h.PeerID), hostOf(conn.RemoteAddr()), "peer", time.Now())
+				Audit(log, "rejected", []byte(h.PeerID), hostOf(remote), "peer", time.Now())
 			}
 			return ErrHello
 		}

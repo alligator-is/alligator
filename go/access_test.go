@@ -74,7 +74,7 @@ func newAccess(t *testing.T, open bool, dir string, admission time.Duration) *Ac
 func dialAccess(t *testing.T, n *testNode, svc *Service, tokens []TokenBundle, refs [][]byte) *RPCConn {
 	t.Helper()
 	hc, _ := cfgs(t)
-	sc, err := DialHello(context.Background(), "tcp", n.addr, hc, Hello{ManifestHash: svc.ManifestHash, TokenRefs: refs})
+	sc, err := dialTest(context.Background(), n, hc, Hello{ManifestHash: svc.ManifestHash, TokenRefs: refs})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -242,7 +242,7 @@ func TestAccessGoawayWhileTokensAreFetched(t *testing.T) {
 	goaway := Frame{Type: FrameNotify, Method: MethodGoaway, Args: []any{uint64(GoawayDuplicate)}}
 	// the answer to call 1; a call of the node ($token) is answered with the frames of onCall
 	answer := func(refs [][]byte, first []Frame, onCall func(id uint64) []Frame) Frame {
-		sc, err := DialHello(context.Background(), "tcp", n.addr, hc, Hello{ManifestHash: svc.ManifestHash, TokenRefs: refs})
+		sc, err := dialTest(context.Background(), n, hc, Hello{ManifestHash: svc.ManifestHash, TokenRefs: refs})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -408,7 +408,7 @@ func TestAccessOwnConnectionStaysOpen(t *testing.T) {
 	}
 	store, _ := NewTokenStore("", 0)
 	hc, _ := cfgs(t)
-	sc, err := DialHello(ctx, "tcp", n.addr, hc, Hello{ManifestHash: svc.ManifestHash})
+	sc, err := dialTest(ctx, n, hc, Hello{ManifestHash: svc.ManifestHash})
 	if err != nil {
 		t.Fatal(err)
 	}

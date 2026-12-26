@@ -734,7 +734,7 @@ func serveWSConn(s *tcpServer, raw net.Conn, tlsCfg *tls.Config, o WSServeOption
 			release()
 			return
 		}
-		s.serveAdmitted(mc, a, accept)
+		s.serveAdmitted(mc.RemoteAddr(), overConn(mc), a, accept)
 	}()
 }
 

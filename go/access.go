@@ -401,9 +401,9 @@ func refuse(c *RPCConn) {
 		return
 	}
 	c.refused = true
-	waiting := takeWaiting(c, CodeForbidden)
+	waiting := takeWaiting(c)
 	c.mu.Unlock()
-	sendAll(c, waiting)
+	refuseWaiting(c, waiting, CodeForbidden)
 }
 
 // admitIfTokens admits the peer of c if the authorizer has a token of it, e.g. one the node
@@ -452,7 +452,7 @@ func flushPending(c *RPCConn) {
 		}
 		w := c.pending[i]
 		dropWaiting(c, w)
-		if !handleCall(c, w.call, w.frames) {
+		if !handleCall(c, w.lane, w.call, w.frames) {
 			shutdown(c)
 			return
 		}

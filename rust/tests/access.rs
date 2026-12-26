@@ -1,13 +1,27 @@
 //! Access (PLANUNG 3.4): token in HELLO, $token, $present, closed mode, store.
 //! Same cases as js/src/access.test.ts and go/access_test.go.
 
+#[macro_use]
+mod over;
+
 use alligator::*;
 use biscuit_auth::{Algorithm, Biscuit, PrivateKey};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::Duration;
-use tokio::net::TcpListener;
 use tokio::sync::mpsc;
+
+over_quic![
+    token_in_hello_403_and_store,
+    closed_mode_defers_present_admits,
+    goaway_loses_no_deferred_call,
+    a_stranger_that_goes_away_does_not_stay,
+    stream_of_a_deferred_call_is_kept,
+    without_valid_token_node_closes,
+    own_connection_stays_open_and_answers_403,
+    open_mode,
+    revocation_takes_effect_immediately,
+];
 
 static S1: [u8; 32] = [1; 32];
 static S2: [u8; 32] = [2; 32];
@@ -105,8 +119,6 @@ async fn start_inviting(
     svc: Arc<Service>,
     invite: Option<InviteHook>,
 ) -> (String, mpsc::UnboundedReceiver<RpcConn>) {
-    let ln = TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let addr = ln.local_addr().unwrap().to_string();
     let (tx, rx) = mpsc::unbounded_channel::<RpcConn>();
     let cfg = NodeConfig {
         handshake: HandshakeConfig {
@@ -134,7 +146,7 @@ async fn start_inviting(
             let _ = tx.send(c);
         })),
     };
-    tokio::spawn(serve_listener(ln, svc, cfg));
+    let addr = over::serve(svc, cfg).await;
     (addr, rx)
 }
 
@@ -160,7 +172,7 @@ async fn dial(
         token_refs: refs,
         ..Hello::default()
     };
-    let sc = connect_hello(addr, &cfg, &hello).await.unwrap();
+    let sc = over::connect(addr, &cfg, &hello).await.unwrap();
     serve_rpc(
         sc,
         Some(svc.clone()),
@@ -177,7 +189,11 @@ fn code(r: Result<Value, CallError>) -> u64 {
 
 #[tokio::test]
 async fn token_in_hello_403_and_store() {
-    let dir = std::env::temp_dir().join(format!("alligator-tokens-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!(
+        "alligator-tokens-{}-{:?}",
+        std::process::id(),
+        std::thread::current().id()
+    ));
     let _ = std::fs::remove_dir_all(&dir);
     let a = access(false, Some(dir.clone()), Duration::from_secs(2));
     let svc = service();
@@ -402,7 +418,7 @@ async fn answer(
         token_refs: refs,
         ..Hello::default()
     };
-    let mut sc = connect_hello(addr, &cfg, &hello).await.unwrap();
+    let mut sc = over::connect(addr, &cfg, &hello).await.unwrap();
     send(&mut sc, &encode_frames(&first).unwrap())
         .await
         .unwrap();
@@ -520,7 +536,7 @@ async fn own_connection_stays_open_and_answers_403() {
         manifest_hash: svc.manifest_hash.clone(),
         ..Hello::default()
     };
-    let sc = connect_hello(&addr, &cfg, &hello).await.unwrap();
+    let sc = over::connect(&addr, &cfg, &hello).await.unwrap();
     let own = serve_rpc(
         sc,
         Some(svc.clone()),

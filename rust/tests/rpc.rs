@@ -1,9 +1,23 @@
+#[macro_use]
+mod over;
+
 use alligator::*;
 use std::net::IpAddr;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use tokio::net::TcpListener;
 use tokio::sync::{Notify, mpsc};
+
+over_quic![
+    echo_manifest_and_describe,
+    error_codes,
+    responder_waits_for_initiator,
+    too_many_inbound_calls,
+    cancel_frees_id_only_after_499,
+    idle_timeout,
+    listener_limit_per_peer,
+    own_calls_wait,
+];
 
 static S1: [u8; 32] = [1; 32];
 static S2: [u8; 32] = [2; 32];
@@ -108,8 +122,6 @@ async fn start_node(
     idle: Option<Duration>,
     limits: Limits,
 ) -> Node {
-    let ln = TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let addr = ln.local_addr().unwrap().to_string();
     let (tx, rx) = mpsc::unbounded_channel();
     let cfg = NodeConfig {
         handshake: server_cfg(),
@@ -128,7 +140,7 @@ async fn start_node(
             let _ = tx.send(c);
         })),
     };
-    tokio::spawn(serve_listener(ln, service, cfg));
+    let addr = over::serve(service, cfg).await;
     Node { addr, conns: rx }
 }
 
@@ -148,7 +160,7 @@ async fn dial_sc(n: &Node, manifest_hash: Vec<u8>) -> Result<SecureConn, Transpo
         manifest_hash,
         ..Hello::default()
     };
-    connect_hello(&n.addr, &cfg, &hello).await
+    over::connect(&n.addr, &cfg, &hello).await
 }
 
 async fn dial(

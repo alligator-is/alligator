@@ -2,12 +2,11 @@
 
 use crate::cbor::Value;
 use crate::frames::Frame;
+use crate::lanes::{own_lanes, send_frame};
 use crate::manifest::METHOD_GOAWAY;
-use crate::rpc::{
-    CODE_GOING_AWAY, EntryData, RpcConn, State, close_rpc_gracefully, send_all, send_frame,
-};
+use crate::rpc::{CODE_GOING_AWAY, EntryData, RpcConn, State, close_rpc_gracefully};
 use crate::rpc_outbound::wait_live;
-use crate::waiting::take_all_waiting;
+use crate::waiting::{refuse_waiting, take_all_waiting};
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
 use std::time::{Duration, Instant};
@@ -34,17 +33,15 @@ pub fn value_size(v: &Value) -> usize {
     }
 }
 
-/// Releases bytes of a call in the budget and wakes the read loop.
+/// Releases bytes of a call in the budget and wakes whoever reads from the socket.
 pub(crate) fn release_bytes(c: &RpcConn, d: &mut EntryData, n: usize) {
     let n = n.min(d.held);
     if n == 0 {
         return;
     }
     d.held -= n;
-    let now = c.buffered.fetch_sub(n, Ordering::SeqCst) - n;
-    if now <= c.max_buffered {
-        c.buf_free.notify_one();
-    }
+    c.buffered.fetch_sub(n, Ordering::SeqCst);
+    c.buf_free.notify_waiters();
 }
 
 /// Bytes of ITEMs not picked up on the connection (SPEC 6.5).
@@ -62,7 +59,18 @@ pub fn open_calls(c: &RpcConn) -> usize {
 }
 
 fn open_in(st: &State) -> usize {
-    st.inbound.len() + st.out.len() + st.notes.len() + st.pending.len()
+    st.inbound.len() + st.starting.len() + st.out.len() + st.notes.len() + st.pending.len()
+}
+
+/// No call is open and everything has gone out.
+fn nothing_open(st: &State) -> bool {
+    open_in(st) + st.unsent + st.unwritten == 0
+}
+
+/// The other side has said `$goaway`, and all its calls are here. Only over QUIC can one still be on
+/// its way.
+fn all_arrived(st: &State) -> bool {
+    st.goaway_recv.is_some() && st.arrived >= st.announced
 }
 
 /// Open incoming calls of the application, for `open` in `node.load.*` (12.5, PLANUNG BA7):
@@ -132,26 +140,29 @@ pub fn send_goaway(c: &RpcConn, reason: u64) {
         st.goaway_sent = true;
         st.goaway_sent_reason = Some(reason);
         let first = st.goaway_recv.is_none();
-        let waiting = take_all_waiting(c, &mut st, CODE_GOING_AWAY); // did not run: may go elsewhere (VM11)
+        let waiting = take_all_waiting(c, &mut st);
         drop(st);
         if first {
             going_away_hook(c);
         }
         waiting
     };
-    send_all(c, &waiting);
-    let f = Frame::Notify {
-        method: METHOD_GOAWAY,
-        args: vec![Value::Int(reason as i128)],
-    };
+    refuse_waiting(c, waiting, CODE_GOING_AWAY); // did not run: may go elsewhere (VM11)
+    let mut args = vec![Value::Int(reason as i128)];
+    if own_lanes(c) {
+        // it may overtake a CALL on another stream (5.6)
+        args.push(Value::Int(c.state.lock().unwrap().called as i128));
+    }
+    let method = METHOD_GOAWAY;
+    let f = Frame::Notify { method, args };
     if *c.live.borrow() {
-        send_frame(c, &f);
+        send_frame(c, &c.lane, &f);
         return;
     }
     let c = c.clone();
     tokio::spawn(async move {
         if wait_live(&c).await.is_ok() {
-            send_frame(&c, &f);
+            send_frame(&c, &c.lane, &f);
         }
     });
 }
@@ -165,10 +176,10 @@ pub fn goaway_rpc(c: &RpcConn, reason: u64, grace: Duration, max_wait: Option<Du
     start_closing(c, grace, max_wait);
 }
 
-/// Has one side sent `$goaway`? Then no new own calls.
+/// Has one side sent `$goaway`, or does the connection end anyway? Then no new own calls.
 pub fn going_away(c: &RpcConn) -> bool {
     let st = c.state.lock().unwrap();
-    st.goaway_sent || st.goaway_recv.is_some()
+    st.goaway_sent || st.goaway_recv.is_some() || st.ending_soon
 }
 
 /// Waits until one side has said `$goaway` (e.g. a hold ends then, PLANUNG VM10); never
@@ -192,16 +203,20 @@ pub fn goaway_received(c: &RpcConn) -> Option<u64> {
 
 /// The other side goes away: close once nothing is open.
 pub(crate) fn on_goaway(c: &RpcConn, args: &[Value]) {
-    let reason = match args.first() {
-        Some(Value::Int(r)) if *r >= 0 && *r <= u64::MAX as i128 => *r as u64,
-        _ => GOAWAY_END,
+    let arg = |i: usize| match args.get(i) {
+        Some(Value::Int(n)) => u64::try_from(*n).unwrap_or(0),
+        _ => 0,
     };
+    let reason = arg(0); // GOAWAY_END without one
     {
         let mut st = c.state.lock().unwrap();
         if st.goaway_recv.is_some() {
             return;
         }
         st.goaway_recv = Some(reason);
+        if own_lanes(c) {
+            st.announced = arg(1);
+        }
         if !st.goaway_sent {
             drop(st);
             going_away_hook(c);
@@ -220,13 +235,13 @@ pub(crate) fn refuse_hopeless(c: &RpcConn) {
         if st.goaway_recv.is_none() || st.admitted || st.admitting > 0 {
             return;
         }
-        take_all_waiting(c, &mut st, CODE_GOING_AWAY)
+        take_all_waiting(c, &mut st)
     };
-    send_all(c, &waiting);
+    refuse_waiting(c, waiting, CODE_GOING_AWAY);
 }
 
 /// Calls the hook of the connection manager once one side has said `$goaway`.
-fn going_away_hook(c: &RpcConn) {
+pub(crate) fn going_away_hook(c: &RpcConn) {
     c.away.send_replace(true);
     let f = c.on_going_away.lock().unwrap().clone();
     if let Some(f) = f {
@@ -261,7 +276,7 @@ fn start_closing(c: &RpcConn, grace: Duration, max_wait: Option<Duration>) {
         }
         if st.watching && max_wait.is_none() {
             // already watched: after $goaway on both sides with nothing open, at once
-            let now = st.goaway_sent && st.goaway_recv.is_some() && open_in(&st) + st.unsent == 0;
+            let now = st.goaway_sent && all_arrived(&st) && nothing_open(&st);
             drop(st);
             if now {
                 let c = c.clone();
@@ -284,8 +299,7 @@ fn start_closing(c: &RpcConn, grace: Duration, max_wait: Option<Duration>) {
                 if st.closed {
                     return;
                 }
-                let quiet = open_in(&st) + st.unsent == 0
-                    && (st.goaway_recv.is_some() || st.last.elapsed() >= grace);
+                let quiet = nothing_open(&st) && (all_arrived(&st) || st.last.elapsed() >= grace);
                 quiet || max_wait.is_some_and(|m| start.elapsed() >= m)
             };
             if close {
@@ -302,8 +316,9 @@ mod tests {
     use crate::frames::{decode_frames, encode_frames};
     use crate::hello::Hello;
     use crate::identity::{Profile, create_identity};
+    use crate::lanes::send_all;
     use crate::noise::HandshakeConfig;
-    use crate::rpc::{RpcConfig, rpc_closed, send_all, serve_rpc};
+    use crate::rpc::{RpcConfig, rpc_closed, serve_rpc};
     use crate::transport::{AcceptOptions, accept_hello, connect_hello, recv, send};
 
     // DX18: the connection closes only once the answer of a finished call is queued, otherwise the
@@ -351,7 +366,7 @@ mod tests {
             id: 1,
             result: None,
         };
-        send_all(&s, std::slice::from_ref(&answer));
+        send_all(&s, &s.lane, std::slice::from_ref(&answer));
         let mut got = Vec::new();
         while let Ok(Ok(b)) = tokio::time::timeout(Duration::from_secs(3), recv(&mut sc)).await {
             got.extend(decode_frames(&b).unwrap());

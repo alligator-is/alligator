@@ -19,6 +19,9 @@ func serve(addr string, cfg alligator.HandshakeConfig, profile alligator.Profile
 	if err != nil {
 		fail(err.Error())
 	}
+	if overQUIC {
+		serveQUIC(addr, id, alligator.NodeConfig{Accept: alligator.AcceptConfig{Handshake: cfg}, Hello: local, RPC: rpc, Limits: limits})
+	}
 	ln, err := net.Listen("tcp", addr)
 	if err != nil {
 		fail(err.Error())
@@ -130,7 +133,7 @@ func client(addr string, cfg alligator.HandshakeConfig, local alligator.Hello, m
 	local.ManifestHash = svc.ManifestHash
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 	defer cancel()
-	sc, err := alligator.DialHello(ctx, "tcp", addr, cfg, local)
+	sc, err := dial(ctx, addr, cfg, local)
 	if err != nil {
 		fail("Handshake: " + err.Error())
 	}
@@ -220,6 +223,7 @@ func client(addr string, cfg alligator.HandshakeConfig, local alligator.Hello, m
 		}
 	}
 	m1, _ := alligator.SentStats(c)
-	check(fmt.Sprintf("bundling: %d messages for %d calls", m1-m0, burst), m1-m0 < burst)
+	// over QUIC every call has a stream and a message of its own
+	check(fmt.Sprintf("bundling: %d messages for %d calls", m1-m0, burst), m1-m0 < burst || overQUIC)
 	fmt.Printf("ok level=%d\n", sc.Level)
 }

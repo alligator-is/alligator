@@ -15,8 +15,10 @@ use crate::noise::{
 use crate::pq::{
     PqError, PqResponse, kem_random, pq_finish_initiator, pq_hello_i, pq_hello_r, rekey,
 };
+use crate::quic::QuicStreams;
 use std::future::Future;
 use std::net::SocketAddr;
+use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
@@ -98,6 +100,8 @@ pub struct SecureConn {
     pub remote_addr: Option<SocketAddr>,
     /// Runs over a relay (12.3); both sides know it (PLANUNG VM6b).
     pub relayed: bool,
+    /// Over QUIC (3.2): `stream` is only the first one, every call has one of its own.
+    pub streams: Option<Arc<QuicStreams>>,
     pub transport: Transport,
     /// Static X25519 key of the other side.
     pub remote_static: Vec<u8>,
@@ -271,6 +275,7 @@ pub async fn initiate_stream(
             stream,
             remote_addr,
             relayed: false,
+            streams: None,
             transport,
             remote_static,
             initiator: true,
@@ -318,6 +323,7 @@ where
             stream,
             remote_addr,
             relayed: false,
+            streams: None,
             transport,
             remote_static,
             initiator: false,

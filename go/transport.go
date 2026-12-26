@@ -81,7 +81,9 @@ type SecureConn struct {
 	Level       int
 	// OldKey, of a node: did the connection come about with an appKey that had been replaced by
 	// then (2.6)? Decided once, so that a switch changes nothing for connections that are open.
-	OldKey  bool
+	OldKey bool
+	// Streams, over QUIC (3.2): Conn is only the first stream, every call has one of its own.
+	Streams *QUICConn
 	writeMu sync.Mutex
 	readMu  sync.Mutex
 	// live: the responder has received a valid transport message from the initiator (B7).

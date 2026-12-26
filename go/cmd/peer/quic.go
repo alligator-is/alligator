@@ -13,7 +13,33 @@ import (
 	"alligator.is/go"
 )
 
-// Drivers for interop/quic.ts: QUIC without RPC, the same flow as rust/src/bin/peer/quic.rs.
+// Drivers for interop/quic.ts, the same flow as rust/src/bin/peer/quic.rs: calls over QUIC, and QUIC
+// without RPC.
+
+// overQUIC: -listen and -connect take QUIC instead of TCP.
+var overQUIC bool
+
+func serveQUIC(at string, id alligator.Identity, nc alligator.NodeConfig) {
+	e := openQUIC(at, true)
+	fmt.Printf("listening %s %s\n", e.Addr, alligator.PeerIDText(id.PeerID))
+	fail(fmt.Sprint(alligator.ServeQUIC(context.Background(), e, service(), nc)))
+}
+
+// dial sets up the connection for the calls of the client.
+func dial(ctx context.Context, to string, cfg alligator.HandshakeConfig, local alligator.Hello) (*alligator.SecureConn, error) {
+	if !overQUIC {
+		return alligator.DialHello(ctx, "tcp", to, cfg, local)
+	}
+	addr, err := net.ResolveUDPAddr("udp", to)
+	if err != nil {
+		return nil, err
+	}
+	c, err := alligator.DialQUIC(ctx, openQUIC("127.0.0.1:0", false), addr, cfg, local)
+	if err != nil {
+		return nil, err
+	}
+	return c.Control, nil
+}
 
 func openQUIC(at string, listen bool) *alligator.QUICEndpoint {
 	e, err := alligator.OpenQUIC(alligator.QUICOptions{Addr: at, Listen: listen})

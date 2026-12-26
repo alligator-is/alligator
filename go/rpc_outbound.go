@@ -45,7 +45,7 @@ func notifyID(ctx context.Context, c *RPCConn, method uint64, args []any) error 
 	if GoingAway(c) {
 		return NewCallError(CodeGoingAway, "connection going away")
 	}
-	send(c, f)
+	send(c, c.lane, f)
 	return nil
 }
 
@@ -72,6 +72,13 @@ func openCallWith(ctx context.Context, c *RPCConn, method uint64, kind uint8, ar
 			return nil, ctx.Err()
 		}
 	}
+	l, err := laneForCall(ctx, c)
+	if err != nil {
+		if slot {
+			<-c.slots
+		}
+		return nil, err
+	}
 	c.opening.RLock()
 	defer c.opening.RUnlock()
 	c.mu.Lock()
@@ -81,12 +88,14 @@ func openCallWith(ctx context.Context, c *RPCConn, method uint64, kind uint8, ar
 			<-c.slots
 		}
 		c.mu.Unlock()
+		dropLane(l)
 		return nil, notSent(c)
 	default:
 	}
-	if slot && (c.goawaySent || c.goawayRecv) { // not sent (VM11); the $ping still goes
+	if slot && (c.goawaySent || c.goawayRecv || c.endingSoon) { // not sent (VM11); the $ping still goes
 		<-c.slots
 		c.mu.Unlock()
+		dropLane(l)
 		return nil, NewCallError(CodeGoingAway, "connection going away")
 	}
 	id := uint64(0)
@@ -96,10 +105,17 @@ func openCallWith(ctx context.Context, c *RPCConn, method uint64, kind uint8, ar
 	for c.out[id] != nil {
 		id += 2 // prefer the smallest free ID (SPEC 6.1)
 	}
-	e := &callEntry{id: id, st: NewCallState(false, kind, id), changed: make(chan struct{}), noSlot: !slot, quiet: quiet}
+	e := &callEntry{id: id, lane: l, st: NewCallState(false, kind, id), changed: make(chan struct{}), noSlot: !slot, quiet: quiet}
 	c.out[id] = e
+	if ownLanes(c) {
+		l.id, l.started, l.call = id, true, e
+		if slot {
+			c.called++
+		}
+		go readCall(c, l)
+	}
 	c.mu.Unlock()
-	send(c, Frame{Type: FrameCall, ID: id, Method: method, Args: args})
+	send(c, l, Frame{Type: FrameCall, ID: id, Method: method, Args: args})
 	return e, nil
 }
 
@@ -109,7 +125,7 @@ func cancelEntry(c *RPCConn, e *callEntry) {
 	c.mu.Lock()
 	r := stepEntry(c, e, CallEvent{Type: EvCancel})
 	c.mu.Unlock()
-	sendAll(c, r.Send)
+	sendAll(c, e.lane, r.Send)
 }
 
 // Invoke calls a method with kind 0 by its ID. On cancellation via ctx,

@@ -1,11 +1,21 @@
 //! Call API (SPEC 6, shape of the libraries): call, notify, source, sink, duplex.
 
+#[macro_use]
+mod over;
+
 use alligator::*;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
-use tokio::net::TcpListener;
 use tokio::sync::mpsc;
+
+over_quic![
+    call_and_notify_by_name_and_id,
+    source_items_result_error_and_drop,
+    input_against_schema,
+    sink_and_duplex,
+    on_handler_error_reports_only_what_does_not_go_out,
+];
 
 static S1: [u8; 32] = [1; 32];
 static S2: [u8; 32] = [2; 32];
@@ -179,8 +189,6 @@ async fn pair() -> Pair {
         ended: ended_tx,
     });
     let svc = api_service(p.clone());
-    let ln = TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let addr = ln.local_addr().unwrap().to_string();
     let hook_probe = p.clone();
     let hook: HandlerErrorHook = Arc::new(move |m: &str, e: &CallError| {
         let text = e.message.clone().unwrap_or_default();
@@ -213,7 +221,7 @@ async fn pair() -> Pair {
         }),
         on_conn: None,
     };
-    tokio::spawn(serve_listener(ln, svc.clone(), cfg));
+    let addr = over::serve(svc.clone(), cfg).await;
     let sid = create_identity(&S2, Profile::Classic).unwrap().peer_id;
     let hs = HandshakeConfig {
         profile: Profile::Classic,
@@ -229,7 +237,7 @@ async fn pair() -> Pair {
         manifest_hash: svc.manifest_hash.clone(),
         ..Hello::default()
     };
-    let sc = connect_hello(&addr, &hs, &hello).await.unwrap();
+    let sc = over::connect(&addr, &hs, &hello).await.unwrap();
     Pair {
         c: serve_rpc(sc, Some(svc), RpcConfig::default()),
         p,

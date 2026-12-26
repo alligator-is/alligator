@@ -1,5 +1,6 @@
 //! Basic roles of the test peer: the server (`serve`) and the client flow (`client`).
 
+use crate::quic::{connect, over_quic, serve_calls};
 use crate::{ADMIN, BURST, MDNS_OFF, PKARR_RELAYS, arg, fail, phase2, service, text};
 use alligator::*;
 use std::sync::Arc;
@@ -20,6 +21,17 @@ pub(crate) async fn serve(
 ) {
     let args: Vec<String> = std::env::args().collect();
     let id = create_identity(cfg.seed, cfg.profile).unwrap_or_else(|e| fail(&e.to_string()));
+    if over_quic() {
+        let node = NodeConfig {
+            handshake: cfg,
+            accept: AcceptOptions::default(),
+            hello,
+            limits,
+            rpc,
+            on_conn: None,
+        };
+        return serve_calls(addr, &id, node).await;
+    }
     let ln = TcpListener::bind(addr)
         .await
         .unwrap_or_else(|e| fail(&e.to_string()));
@@ -162,7 +174,7 @@ pub(crate) async fn client(
     cfg.remote = Some(remote);
     let svc = service();
     hello.manifest_hash = svc.manifest_hash.clone();
-    let sc = connect_hello(addr, &cfg, &hello)
+    let sc = connect(addr, &cfg, &hello)
         .await
         .unwrap_or_else(|e| fail(&format!("Handshake: {e}")));
     let rh = sc.remote_hello.clone().unwrap_or_default();
@@ -284,7 +296,9 @@ pub(crate) async fn client(
         check("concurrent calls", t.await.unwrap_or(false));
     }
     let (m1, _) = sent_stats(&c);
-    check(&format!("batching: {} messages", m1 - m0), m1 - m0 < BURST);
+    // over QUIC every call has a stream and a message of its own
+    let batched = m1 - m0 < BURST || over_quic();
+    check(&format!("batching: {} messages", m1 - m0), batched);
     println!("ok level={level}");
     close_rpc(&c);
 }

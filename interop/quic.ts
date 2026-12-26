@@ -1,10 +1,12 @@
 /**
- * QUIC between Go and Rust (PLANUNG QU4.3, SPEC 3.2 and 5.5), without RPC and on 127.0.0.1. TypeScript has
+ * QUIC between Go and Rust (PLANUNG QU4.3 and QU4.4, SPEC 3.2, 5.5 and 5.6), on 127.0.0.1. TypeScript has
  * no QUIC yet. The drivers are the test peers (go/cmd/peer/quic.go, rust/src/bin/peer/quic.rs).
  *
  * - Connect: all four combinations in `classic` and `pq`: messages on the first stream, 64 streams at
  *   once, one stream of the side that listens, 20 MB there and back on one stream. The client also
  *   listens; the server must see its calls come from that port.
+ * - Calls: the flows of interop/run.ts once more over QUIC, in all four combinations: simple calls, 50 at
+ *   once, calls back, streams, NOTIFY, cancellation, limits.
  * - Wrong `appKey`, wrong peer ID: refused without a word.
  * - Garbage: 4000 packets of a stranger while others connect; no answer is longer than three times
  *   what was sent (RFC 9000 8.1).
@@ -61,8 +63,8 @@ function start(lang: Lang, args: string[]): ChildProcess {
 
 type Server = { child: ChildProcess; port: number; peer: string; lines: string[] };
 
-async function startServer(lang: Lang, profile: Profile): Promise<Server> {
-	const child = start(lang, ["--quic-listen", "127.0.0.1:0", "--seed", "02".repeat(32), "--profile", profile]);
+async function startServer(lang: Lang, profile: Profile, listen = ["--quic-listen"]): Promise<Server> {
+	const child = start(lang, [...listen, "127.0.0.1:0", "--seed", "02".repeat(32), "--profile", profile]);
 	child.stderr!.pipe(process.stderr);
 	const lines: string[] = [];
 	const input = createInterface({ input: child.stdout! });
@@ -75,8 +77,8 @@ async function startServer(lang: Lang, profile: Profile): Promise<Server> {
 	return { child, port: Number(addr!.split(":").pop()), peer: peer!, lines };
 }
 
-async function client(lang: Lang, profile: Profile, port: number, peer: string, extra: string[] = []): Promise<{ ok: boolean; out: string }> {
-	const child = start(lang, ["--quic-connect", `127.0.0.1:${port}`, "--remote", peer, "--seed", "01".repeat(32), "--profile", profile, ...extra]);
+async function client(lang: Lang, profile: Profile, port: number, peer: string, extra: string[] = [], connect = ["--quic-connect"]): Promise<{ ok: boolean; out: string }> {
+	const child = start(lang, [...connect, `127.0.0.1:${port}`, "--remote", peer, "--seed", "01".repeat(32), "--profile", profile, ...extra]);
 	let out = "";
 	child.stdout!.on("data", (d) => (out += d));
 	child.stderr!.on("data", (d) => (out += d));
@@ -107,6 +109,21 @@ async function connects(server: Lang, from: Lang, profile: Profile, s: Server): 
 	// the server saw the port the client listens at, and its own stream came back
 	const seen = r.ok && (await until(() => s.lines.includes(`conn ${own}`) && s.lines.includes(`served ${own}`)));
 	report(seen, `${from} → ${server}, ${profile}: ${r.out}${r.ok && !seen ? `; the server says ${s.lines.join(", ")}` : ""}`);
+}
+
+async function calls(server: Lang): Promise<void> {
+	await Promise.all(
+		profiles.map(async (profile) => {
+			const s = await startServer(server, profile, ["--quic", "--listen"]);
+			for (const from of langs) {
+				for (const flow of [[], ["--phase2"]]) {
+					const r = await client(from, profile, s.port, s.peer, flow, ["--quic", "--connect"]);
+					report(r.ok, `${from} → ${server}, ${profile}: ${flow.length ? "streams, NOTIFY, cancellation, limits" : "calls"}: ${r.out}`);
+				}
+			}
+			s.child.kill();
+		}),
+	);
 }
 
 async function refused(server: Lang, from: Lang, profile: Profile, s: Server): Promise<void> {
@@ -205,7 +222,8 @@ async function halfOpen(server: Lang, dialing: Lang): Promise<void> {
 }
 
 if (!process.argv.includes("--no-build")) build();
-console.log("QUIC between Go and Rust (PLANUNG QU4.3)");
+console.log("QUIC between Go and Rust (PLANUNG QU4.3, QU4.4)");
+await Promise.all(langs.map(calls));
 await Promise.all(
 	profiles.flatMap((profile) =>
 		langs.map(async (server) => {
