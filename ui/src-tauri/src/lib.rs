@@ -36,6 +36,9 @@ pub struct AppInfo {
     pub peer_classic: String,
 }
 
+/// The app ends after this time even if a node does not answer its goodbye.
+const LEAVE: std::time::Duration = std::time::Duration::from_secs(3);
+
 #[tauri::command]
 fn app_info(c: State<'_, Connections>) -> AppInfo {
     AppInfo {
@@ -755,6 +758,9 @@ pub fn run() {
         .expect("error while building the Alligator app")
         .run(|app, event| {
             if let RunEvent::Exit = event {
+                let open = app.state::<Connections>();
+                let leave = async { tokio::time::timeout(LEAVE, admin::close_all(&open)).await };
+                let _ = tauri::async_runtime::block_on(leave);
                 runner::stop_all(&app.state::<Runner>());
             }
         });

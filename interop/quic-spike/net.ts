@@ -8,7 +8,7 @@ export const ip = (cmd: string) => execFileSync("ip", cmd.split(" "), { stdio: "
 export const inNs = (ns: string, cmd: string) => ip(`netns exec ${ns} ${cmd}`);
 
 /** client 10.1.0.2 – router – server 10.2.0.2; a stranger at 10.3.0.2 sees nothing of the two */
-function network(): void {
+export function network(): void {
 	for (const ns of ["client", "router", "server", "stranger"]) {
 		ip(`netns add ${ns}`);
 		ip(`-n ${ns} link set lo up`);

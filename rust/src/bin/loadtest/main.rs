@@ -3,20 +3,24 @@
 //!   loadtest serve <node.json>
 //!       runs the node with `echo` (8, returns its argument), `data` (9, a source of <count>
 //!       items of <size> bytes), `wait` (10, answers after <ms>) and `who` (11, the own peer ID),
-//!       prints {"peer", "addresses"}; the end of stdin stops it
+//!       prints {"peer", "addresses", "quic"}; the end of stdin stops it
 //!   loadtest run <node.json> <peer> <multiaddr> <what> <seconds>
 //!       runs the node, measures against the peer and prints one JSON line; `what`:
 //!       - `one`   echo with 16 bytes, one call after the other
 //!       - `many`  the same, 64 calls at once
 //!       - `data`  items of 60 KiB from `data`
+//!       - `steady` 200 calls per second, whether or not the earlier ones are answered
 //!       - `dial`  connect, first answer and close, one after the other
 //!
 //!       The answer is {"perSecond", "p50", "p99"} with the times in ms, for `data`
 //!       {"mbPerSecond"}.
+//!   loadtest hold <profile> <appKey> <peer> <multiaddr> <n>
+//!       opens n connections, each as another peer, prints {"open": n}, keeps them until stdin ends
 //!   loadtest nodes <dir>
 //!       runs the node of each <dir>/<n>/node.json, prints {"peers"}; then see nodes.rs
 //!
-//! Same in js/src/bin/loadtest.ts and go/cmd/loadtest, which also know HTTPS for comparison.
+//! Same in js/src/bin/loadtest.ts, there without `steady`, and in go/cmd/loadtest, there without
+//! `hold`; both also know HTTPS for comparison.
 
 mod nodes;
 
@@ -63,13 +67,43 @@ where
     for t in tasks {
         all.extend(t.await.map_err(|e| e.to_string())??);
     }
-    let took = start.elapsed().as_secs_f64();
+    report(all, start.elapsed());
+    Ok(())
+}
+
+/// Prints how many calls there were per second and how long half and 99 of 100 took at most.
+fn report(mut all: Vec<Duration>, took: Duration) {
+    let took = took.as_secs_f64();
     all.sort_unstable();
     let at = |part: f64| all[(all.len() as f64 * part) as usize].as_secs_f64() * 1e3;
     println!(
         "{}",
         serde_json::json!({"perSecond": all.len() as f64 / took, "p50": at(0.5), "p99": at(0.99)})
     );
+}
+
+/// Starts a call every 5 ms for this time and reports how long each took.
+async fn measure_steady<F, Fut>(time: Duration, call: F) -> Result<(), String>
+where
+    F: Fn() -> Fut + Clone + Send + 'static,
+    Fut: Future<Output = Result<(), String>> + Send,
+{
+    let (start, mut tasks) = (Instant::now(), Vec::new());
+    let mut next = tokio::time::interval(Duration::from_millis(5));
+    while start.elapsed() < time {
+        next.tick().await;
+        let call = call.clone();
+        tasks.push(tokio::spawn(async move {
+            let from = Instant::now();
+            call().await?;
+            Ok::<_, String>(from.elapsed())
+        }));
+    }
+    let mut all = Vec::new();
+    for t in tasks {
+        all.push(t.await.map_err(|e| e.to_string())??);
+    }
+    report(all, start.elapsed());
     Ok(())
 }
 
@@ -108,12 +142,60 @@ async fn serve(path: &Path) -> Result<(), String> {
     .await?;
     println!(
         "{}",
-        serde_json::json!({"peer": n.peer, "addresses": n.addresses})
+        serde_json::json!({"peer": n.peer, "addresses": n.addresses, "quic": n.quic})
     );
-    let _ =
-        tokio::task::spawn_blocking(|| std::io::copy(&mut std::io::stdin(), &mut std::io::sink()))
-            .await;
+    until_end().await;
     close_node(&n);
+    Ok(())
+}
+
+/// Ends with stdin.
+async fn until_end() {
+    let read = || std::io::copy(&mut std::io::stdin(), &mut std::io::sink());
+    let _ = tokio::task::spawn_blocking(read).await;
+}
+
+async fn hold(profile: &str, app_key: &str, peer: &str, ma: &str, n: usize) -> Result<(), String> {
+    let peer = parse_peer_id_text(peer).map_err(|e| e.to_string())?;
+    let ma = parse_multiaddr(ma).map_err(|e| e.to_string())?;
+    let service = create_service(vec![]).map_err(|e| e.to_string())?;
+    let mut seed = [0; 32];
+    getrandom::fill(&mut seed).map_err(|e| e.to_string())?;
+    let opts = DialOptions {
+        quic: Some(own_quic_dialing(&seed)),
+        ..DialOptions::default()
+    };
+    let mut open = Vec::new();
+    for _ in 0..n {
+        getrandom::fill(&mut seed).map_err(|e| e.to_string())?;
+        let cfg = HandshakeConfig {
+            profile: match profile {
+                "pq" => Profile::Pq,
+                _ => Profile::Classic,
+            },
+            app_key,
+            net: None,
+            seed: &seed,
+            remote: Some(&peer),
+            ephemeral: None,
+            keys: None,
+            kem_random: None,
+        };
+        let hello = Hello {
+            features: 1,
+            manifest_hash: service.manifest_hash.clone(),
+            ..Hello::default()
+        };
+        let sc = connect_addrs_with(std::slice::from_ref(&ma), &cfg, &hello, &opts).await;
+        let sc = sc.map_err(|e| e.to_string())?;
+        let c = serve_rpc(sc, Some(service.clone()), RpcConfig::default());
+        // the one thing that needs no right
+        remote_manifest(&c).await.map_err(|e| e.to_string())?;
+        open.push(c);
+    }
+    open.retain(|c| !rpc_closed(c));
+    println!("{}", serde_json::json!({"open": open.len()}));
+    until_end().await;
     Ok(())
 }
 
@@ -154,6 +236,7 @@ async fn run(path: &Path, peer: &str, ma: &str, what: &str, time: Duration) -> R
     match what {
         "one" => measure(time, 1, call).await?,
         "many" => measure(time, AT_ONCE, call).await?,
+        "steady" => measure_steady(time, call).await?,
         "data" => {
             let args = vec![Value::Int(BLOCK as i128), Value::Int(1_000_000)];
             let s = source(&c, "data", args).await.map_err(|e| e.to_string())?;
@@ -188,13 +271,16 @@ async fn main() {
     let r = match args[..] {
         ["serve", path] => serve(Path::new(path)).await,
         ["nodes", dir] => nodes::serve(Path::new(dir)).await,
+        ["hold", profile, app_key, peer, ma, n] => {
+            hold(profile, app_key, peer, ma, n.parse().unwrap_or(1)).await
+        }
         ["run", path, peer, ma, what, s] => {
             let time = Duration::from_secs_f64(s.parse().unwrap_or(1.0));
             run(Path::new(path), peer, ma, what, time).await
         }
         _ => {
             eprintln!(
-                "usage: loadtest serve <node.json> | run <node.json> <peer> <multiaddr> one|many|data|dial <seconds> | nodes <dir>"
+                "usage: loadtest serve <node.json> | run <node.json> <peer> <multiaddr> one|many|data|steady|dial <seconds> | hold <profile> <appKey> <peer> <multiaddr> <n> | nodes <dir>"
             );
             std::process::exit(2);
         }

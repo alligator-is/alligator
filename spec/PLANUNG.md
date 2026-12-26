@@ -6210,7 +6210,7 @@ bei TCP die Reihenfolge erledigt: Endet ein Stream vor dem `END` oder `ERROR` de
 | QU4.4 ✅ | Aufrufe: ein Stream je Aufruf, Steuer-Stream, `$goaway`, Fenster (QU4e bis QU4g) | alle RPC-Tests auch über QUIC; abgeschnittene und zurückgehaltene Streams; mehr Aufrufe als erlaubte Streams |
 | QU4.5 ✅ | Knoten: `listen`, `connect.quic`, Wettlauf mit TCP, geteilter Port mit der DHT, Grenzen, `admin.status` (QU4h, QU4k, QU4l, QU4n, QU4q) | UDP gesperrt, nur QUIC, beide Wege; Knoten ohne QUIC merken nichts |
 | QU4.6 ✅ | Hole Punching, `node.nat.dialback`, Port-Weiterleitung, Netzwechsel (QU4i, QU4j) | `interop/docker-nat.ts`: UDP gegen TCP je Art von NAT, Wechsel des Netzes bei offener Verbindung |
-| QU4.7 | Befehl, App, Anleitungen, `interop/`, Lastmessung | wie im Versuch, dazu `load.ts`; Werte ohne andere Bauten auf dem Rechner |
+| QU4.7 ✅ | Befehl, App, Anleitungen, `interop/`, Lastmessung | wie im Versuch, dazu `load.ts`; Werte ohne andere Bauten auf dem Rechner |
 
 QU4.1 hängt nicht am Rest. Der Nutzer hat am 2026-12-25 entschieden, dass GS es mitnimmt, damit es in `2.0.0-alpha.2` ist.
 Dort geht es nur um Lesen und Überspringen; `listen` und `announce` mit `quic-v1` bleiben ein Fehler bis QU4.5. Zeigt QU4.6, dass UDP beim
@@ -6407,6 +6407,71 @@ QUIC-Adressen mit `400`. Alte und neue Knoten verstehen sich: QUIC-Adressen gehe
   Knoten QUIC kann.
 - **QU4zz, UPnP in Rust fragt nur einmal** (alt, noch offen): Geht die Suche nach dem Router verloren, versucht es ein Knoten in Rust erst nach
   5 min wieder. Go fragt dreimal, einmal je Sekunde. Aufgefallen, weil der Test-Router beim Start des Knotens noch nicht bereit war.
+
+**Erledigt QU4.7** (2026-12-26, SPEC 0.169: 3.2): Befehl, App, Anleitung und Lastmessung. Damit ist QU4 fertig. Alte und neue Knoten verstehen sich.
+
+- **Befehl:** `alligator node …` und `invite accept` wählen jetzt über QUIC, mit demselben Wettlauf wie ein Knoten; bisher konnten es nur Knoten. Ein
+  gestoppter Knoten nimmt eine Einladung über QUIC an, außer mit `"connect": {"quic": false}` oder Metadaten-Stufe 2. `node peers` zeigt am
+  Ende jeder Zeile, worüber die Verbindung läuft (`über=quic`).
+- **App:** wählt wie der Befehl. Die Liste der Peers nennt den Transport neben der Adresse. Lauscht ein Knoten nur über QUIC, sagt die Karte zur
+  Erreichbarkeit, wen das ausschließt. Ein selbst gestarteter Knoten zeigt auch seine QUIC-Adressen.
+- **Anleitung** „QUIC neben TCP“ in allen fünf Sprachen der Webseite, als Textseite `docs/{de,en}/quic.md`; jeder Schritt mit dem Befehl
+  durchgespielt.
+- **Lastmessung** (2026-12-26, ohne andere Bauten auf dem Rechner, je drei Läufe von 4 s, der mittlere zählt). Beide Seiten in derselben Sprache.
+
+  Ohne Verzögerung, beide Knoten auf demselben Rechner (`node interop/load.ts`, unter Linux `node interop/load-docker.ts load`), **TCP / QUIC**:
+
+  | Messung | Go, Windows | Rust, Windows | Go, Linux | Rust, Linux |
+  |---|---|---|---|---|
+  | ein Aufruf nach dem anderen, je Sekunde | 16 035 / 6 249 | 12 295 / 6 767 | 9 536 / 3 848 | 10 011 / 4 727 |
+  | 64 zugleich, je Sekunde | 145 043 / 39 904 | 118 693 / 47 474 | 96 380 / 30 958 | 129 405 / 30 486 |
+  | 64 zugleich von je 4 Peers, je Sekunde | 235 343 / 65 121 | 326 423 / 95 848 | 150 550 / 54 179 | 327 877 / 82 699 |
+  | ein Stream, MB/s | 347 / 106 | 585 / 135 | 549 / 313 | 678 / 456 |
+  | neue Verbindung `pq`, Median in ms | 3,1 / 3,3 | 3,2 / 3,8 | 2,7 / 3,8 | 1,8 / 2,7 |
+  | Speicher je offener Verbindung `pq`, KiB | 128 / 210 | 34 / 74 | 77 / 141 | 45 / 82 |
+
+  Mit 20 ms hin und zurück und Verlust in jeder Richtung (`node interop/load-docker.ts net`, Linux), **TCP / QUIC**, Zeiten in ms als Median und p99:
+
+  | Verlust | Messung | Go | Rust |
+  |---|---|---|---|
+  | 0 % | ein Aufruf nach dem anderen | 21, 22 / 21, 23 | 21, 22 / 21, 22 |
+  | | 200 Aufrufe je Sekunde | 21, 21 / 21, 22 | 21, 21 / 21, 22 |
+  | | 64 zugleich | 21, 23 / 20, 22 | 21, 23 / 20, 23 |
+  | | ein Stream, Mbit/s | 341 / 305 | 344 / 287 |
+  | | neue Verbindung `pq` | 108, 113 / 110, 115 | 105, 109 / 108, 113 |
+  | 1 % | ein Aufruf nach dem anderen | 21, 246 / 21, 69 | 21, 248 / 21, 90 |
+  | | 200 Aufrufe je Sekunde | 21, 52 / 21, 45 | 21, 50 / 21, 46 |
+  | | 64 zugleich | 22, 61 / 22, 45 | 21, 62 / 20, 41 |
+  | | ein Stream, Mbit/s | 6 / 9 | 7 / 117 |
+  | | neue Verbindung `pq` | 107, 1152 / 110, 273 | 106, 1136 / 107, 1108 |
+  | 5 % | ein Aufruf nach dem anderen | 21, 352 / 21, 70 | 21, 293 / 21, 184 |
+  | | 200 Aufrufe je Sekunde | 31, 96 / 21, 50 | 31, 277 / 21, 49 |
+  | | 64 zugleich | 41, 280 / 41, 96 | 22, 82 / 21, 46 |
+  | | ein Stream, Mbit/s | 2 / 4 | 2 / 37 |
+  | | neue Verbindung `pq` | 167, 1415 / 136, 583 | 137, 1175 / 132, 1108 |
+
+  Bei neuen Verbindungen sind es nur etwa 38 je Lauf; das p99 ist dort die langsamste. Beim Stream macht den Unterschied zwischen Go und Rust
+  die Steuerung: BBR in Rust, NewReno in Go. Mit den Werten aus QU5 sind diese nicht direkt vergleichbar, denn dort liefen andere Programme daneben.
+- **QU4zg beantwortet:** Bei 64 Aufrufen zugleich schafft ein Knoten ohne Verzögerung über TCP 2,5- bis 4,2-mal so viele Aufrufe wie über QUIC, bei einem nach
+  dem anderen 1,8- bis 2,6-mal. Dazu tragen bei: ein Stream je Aufruf, zweimal
+  Verschlüsseln und bei vielen zugleich das fehlende Bündeln. Die Anteile sind nicht getrennt gemessen. Sobald Laufzeit dazukommt, ist davon
+  nichts mehr zu sehen (0 % Verlust oben).
+- **Geprüft:** alle Tests in Rust, Go und TypeScript, `interop/run.ts`, die Abnahme der App in beiden Profilen (80 Schritte) und die der Einladungen,
+  Webseite und Textseiten. Neu sind `cli/tests/node_quic.rs` (Knoten nur mit QUIC, Einladung ohne laufenden Knoten) und in der App ein Test, dass
+  der Knoten ihr Ende sofort erfährt.
+- **QU4zza, die App verabschiedet sich:** Endet sie, schloss bisher das Betriebssystem ihre Verbindungen. Über QUIC erfährt der Knoten davon
+  nichts und zählte die App noch bis zu einer Minute mit. Jetzt schließt sie beim Beenden alle selbst und wartet höchstens 3 s.
+- **QU4zzb, kleiner Puffer unter Linux:** Üblich sind dort 208 KiB Empfangspuffer für UDP, mehr bekommt ein Programm ohne Rechte des Systems nicht.
+  `quic-go` schreibt das beim Start mit einem Link in die Ausgabe des Knotens, `s2n-quic` nicht. Die Messungen laufen mit diesem
+  Puffer. Ob ein größerer den Durchsatz ändert, ist nicht gemessen: Der Wert gilt für den ganzen Rechner.
+- **QU4zzc, die App hat keinen Schalter für `connect.quic`:** Er steht nur in node.json, wie die anderen in `connect`. Ebenso beachtet
+  `alligator node … --as <node.json>` ihn nicht. Beides nur auf Wunsch.
+- **QU4zzd, zwei alte Go-Tests vertragen keine Last** (noch offen): Läuft ein Rust-Bau daneben, scheitert manchmal `TestHolePunchGivesADirectConnection` (die
+  Schleife stößt an die Grenze der Versuche je IP, bevor das Relay bereit ist) oder `TestPoolDialOnce` (die Gegenseite schließt, bevor der Test
+  die Verbindung holt). Allein laufen beide immer durch (12- und 300-mal). Die Zeilen sind älter als QUIC.
+- **QU4zze, zwei leere Kacheln** (alt, noch offen): Auf Französisch, Italienisch und Spanisch fehlen der Webseite die Anleitungen `port-forwarding` und
+  `network-key`. Neu ist: Verweist eine Anleitung auf einen Abschnitt, den eine ältere Übersetzung der SPEC nicht hat, fällt nur dieser Verweis weg.
+- **Noch offen:** Die Vorlagen von `alligator new` bekommen QUIC, wenn eine Alpha damit gelaufen ist (QU4n).
 
 #### UDX noch einmal angesehen (Frage des Nutzers, 2026-12-25)
 

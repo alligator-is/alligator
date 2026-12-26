@@ -29,6 +29,11 @@ export function peerWay(p: Pick<PeerItem, "address" | "via">): PeerWay | undefin
 	return HERE.test(ip) ? "here" : LAN.test(ip) ? "lan" : "direct"
 }
 
+const TRANSPORTS: Record<string, string> = { tcp: "TCP", ws: "WebSocket", quic: "QUIC" }
+
+/** What a direct connection runs over; nothing for a relay, in this computer, and with a node before SPEC 0.167. */
+export const transportName = (p: Pick<PeerItem, "transport">): string | undefined => TRANSPORTS[p.transport ?? ""]
+
 /**
  * The address this node dialed, for a kept peer: `ip:port` with TCP, a multiaddr with QUIC. None over a
  * relay, over WebSocket (the connection does not tell the path) and for a connection from outside, whose
@@ -128,6 +133,12 @@ export function issuesOf(issues: ConfigIssue[], field: ReturnType<typeof issueFi
 		return [at.line ? t("config.reach.line", { n: at.line, text: i.message }) : field ? i.message : `${i.path}: ${i.message}`]
 	})
 	return list.length ? list.join("\n") : undefined
+}
+
+/** Whether every address is for QUIC: nodes without it and networks that block UDP do not reach the node (SPEC 3.2). */
+export function onlyQuic(f: ReachForm): boolean {
+	const listen = lines(f.listen)
+	return listen.length > 0 && listen.every((a) => /\/quic-v1(\/|$)/.test(a))
 }
 
 /** Entries that do nothing because no address is there for them: WebSocket, WebSocket with TLS. */

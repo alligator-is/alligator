@@ -28,6 +28,7 @@ use alligator::invites::{InviteDial, accept_invite_with};
 use alligator::issue::{inspect_token, token_expiry};
 use alligator::multiaddr::{DialOptions, connect_addrs_with, multiaddr_text};
 use alligator::node::{NodeSetup, held_dir, load_held, node_from_config, node_rpc_config};
+use alligator::quic_node::{config_dials_quic, own_quic_dialing};
 use alligator::renewals::ring_at;
 use alligator::roots::root_id_text;
 use alligator::rpc::{
@@ -784,8 +785,9 @@ fn text_err(e: impl std::fmt::Display) -> Fail {
 }
 
 /// The node's own dialing for a stopped node: its identity, its tokens from `held/`, the
-/// `proxy` from node.json (like a running node, PLANUNG D4), serving nothing.
-fn dialer(s: Arc<NodeSetup>) -> InviteDial {
+/// `proxy` from node.json and `quic`, whether it dials over QUIC (like a running node, PLANUNG
+/// D4), serving nothing.
+fn dialer(s: Arc<NodeSetup>, quic: bool) -> InviteDial {
     Arc::new(move |peer: PeerId, addrs: Vec<Vec<u8>>| {
         let s = s.clone();
         Box::pin(async move {
@@ -801,6 +803,7 @@ fn dialer(s: Arc<NodeSetup>) -> InviteDial {
             let opts = DialOptions {
                 tokens: held,
                 proxy: s.proxy.clone(),
+                quic: quic.then(|| own_quic_dialing(s.handshake.seed)),
                 ..DialOptions::default()
             };
             // the text and not `{:?}`: the library tells by it why a relay did not connect (12.3)
@@ -828,6 +831,7 @@ async fn accept_offline(
         &accepted_keys(&loaded, io),
         io.now_ms(),
     )?;
+    let quic = config_dials_quic(&loaded.config);
     let setup = Arc::new(node_from_config(&loaded, io.now_ms()).map_err(text_err)?);
     io.err(&msg(
         io.lang,
@@ -835,7 +839,7 @@ async fn accept_offline(
         &p!("path" => node_json.display()),
     ));
     announce(io, inv, &setup.identity.peer_id);
-    let acc = accept_invite_with(&setup, &dialer(setup.clone()), text, back)
+    let acc = accept_invite_with(&setup, &dialer(setup.clone(), quic), text, back)
         .await
         .map_err(|e| invite_error("$invite", e))?;
     close_rpc_gracefully(&acc.conn, CLOSE_WAIT).await;

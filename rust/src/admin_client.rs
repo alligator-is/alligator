@@ -22,6 +22,7 @@ use crate::multiaddr::{
     DialError, DialOptions, DialTarget, connect_addrs_with, dial_direct, parse_multiaddr,
 };
 use crate::noise::HandshakeConfig;
+use crate::quic_node::own_quic_dialing;
 use crate::renewals::ring_at;
 use crate::rpc::{RpcConfig, RpcConn, Service, create_service, serve_rpc};
 use crate::ticket::parse_ticket;
@@ -207,6 +208,7 @@ pub async fn connect_admin_with(
                 &hello,
                 &DialOptions {
                     tokens: tokens.clone(),
+                    quic: Some(own_quic_dialing(seed)),
                     ..DialOptions::default()
                 },
             )

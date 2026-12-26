@@ -11,7 +11,7 @@ import { EXAMPLES, type Example, findExample, GET, GITIGNORE, inOrder, type Code
 import { sketchHtml } from "@/lib/sequence"
 import { sketchOf } from "@/lib/sketch"
 import { sourceUrl } from "@/lib/api"
-import { findSpecSection, specAnchor, specLang } from "@/lib/spec"
+import { specLang, specSections } from "@/lib/spec"
 
 type Props = { params: Promise<{ lang: string; slug: string }> }
 type Words = { title: string; text: string }
@@ -50,7 +50,7 @@ export default async function ExamplePage({ params }: Props) {
 	if (text.steps.length !== e.steps.length || text.test.length !== e.test.length) {
 		throw new Error(`examples.items.${slug} in ${lang}: ${text.steps.length}/${text.test.length} texts for ${e.steps.length}/${e.test.length} steps`)
 	}
-	if (text.charts?.length !== e.charts?.length) throw new Error(`examples.items.${slug} in ${lang}: texts and charts do not match`)
+	if (text.charts?.length !== e.measured?.charts.length) throw new Error(`examples.items.${slug} in ${lang}: texts and charts do not match`)
 	const sketch = sketchOf(e, text, `examples.items.${slug} in ${lang}`)
 	const order = inOrder()
 	const at = order.indexOf(e)
@@ -129,10 +129,11 @@ export default async function ExamplePage({ params }: Props) {
 				</p>
 			</div>
 
-			{e.charts && text.charts && (
+			{e.measured && text.charts && (
 				<>
 					<h2>{t.charts}</h2>
-					<Measurements charts={e.charts} words={text.charts} lang={lang} label={t.system} />
+					{text.panels && <p>{text.panels}</p>}
+					<Measurements all={e.measured} words={text.charts} lang={lang} label={text.panels ?? t.system} />
 				</>
 			)}
 
@@ -193,9 +194,9 @@ export default async function ExamplePage({ params }: Props) {
 
 			<h2>{t.readOn}</h2>
 			<ul>
-				{e.spec.map((n) => (
-					<li key={n} lang={specLang(lang)}>
-						<Link href={`/${lang}/spec/${specAnchor(n, lang)}`}>{findSpecSection(n, lang)?.title}</Link>
+				{specSections(e.spec, lang).map(({ id, title }) => (
+					<li key={id} lang={specLang(lang)}>
+						<Link href={`/${lang}/spec/#${id}`}>{title}</Link>
 					</li>
 				))}
 				{e.files.map((f) => (

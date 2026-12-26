@@ -1,4 +1,4 @@
-# Alligator v2 – Protokoll-Spezifikation (Entwurf 0.168)
+# Alligator v2 – Protokoll-Spezifikation (Entwurf 0.169)
 
 Ziel: verschlüsseltes Peer-to-Peer-RPC mit **minimalem Traffic**, nativ implementierbar in
 Rust, Go und JS/TS ohne FFI. Nachfolger von Alligator 1.x (secret-handshake +
@@ -1432,7 +1432,8 @@ lauschen an jeder Adresse aus `listen`, die auf `/udp/<port>/quic-v1` endet (11.
 (12.1). TypeScript hat kein QUIC: Ein Knoten darin überspringt sie beim Wählen. Er startet nicht, wenn eine in
 `listen` oder `announce` steht oder ein Relay in `relay.use` nur so eine hat (Fehler `config`). Seit 0.168 gibt es
 die Prüfung der Erreichbarkeit, Port-Mapping (12.2) und Hole Punching (12.4) auch über QUIC. Dass ein Knoten
-QUIC kann, sagt er im HELLO (4, Bit 6).
+QUIC kann, sagt er im HELLO (4, Bit 6). Seit 0.169 wählen auch der Befehl `alligator` und die App über QUIC, wenn sie
+einen Knoten aufrufen, mit demselben Wettlauf (12.1) und von einem eigenen Port.
 
 - **Neben TCP** (seit 0.167): Manche Netze lassen UDP nicht durch, und nicht jeder Knoten hat QUIC. Wer für QUIC
   lauscht, SOLL darum auch eine Adresse für TCP anbieten; sonst warnt der Befehl beim Start. Dass UDP nicht

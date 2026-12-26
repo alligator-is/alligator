@@ -246,6 +246,6 @@ target/
 - [SPEC 11.4 Konfiguration eines Knotens](../../spec/SPEC.md#114-konfiguration-eines-knotens)
 - Im Repository: [`interop/keys.ts`](../../interop/keys.ts)
 
-Vorherige Anleitung: [Ports weiterleiten: SSH und andere Programme](port-forwarding.md) · Nächste Anleitung: [Im Browser über WebSocket](browser.md)
+Vorherige Anleitung: [QUIC neben TCP](quic.md) · Nächste Anleitung: [Im Browser über WebSocket](browser.md)
 
 [Alle Anleitungen](README.md)

@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs"
 import { join } from "node:path"
 import { INSTALL_CLI, VERSION } from "./install.ts"
-import { type Chart, MEASUREMENTS } from "./measurements.ts"
+import { type Measurements, NEXT_TO_HTTPS, OVER_QUIC } from "./measurements.ts"
 
 /**
  * The tutorials: what each step runs or writes and what it prints. Their texts, in every language,
@@ -64,8 +64,8 @@ export type Example = {
 	tools?: string[]
 	/** Per place the terms it explains: `intro`, `step-<n>` or `test-<n>`. */
 	terms: Record<string, Term[]>
-	/** Measurements, shown before everything else; their words are `charts` in `lib/i18n`. */
-	charts?: Chart[]
+	/** Measurements, shown before everything else; their words are `charts` in `lib/i18n`, `panels` there says what to choose. */
+	measured?: Measurements
 	sketch: Line[]
 	steps: Step[]
 	/** Steps that show it works. */
@@ -1038,7 +1038,7 @@ export const EXAMPLES: Example[] = [
 		needs: ["ts"],
 		group: "run",
 		terms: { intro: ["node", "stream"] },
-		charts: MEASUREMENTS,
+		measured: NEXT_TO_HTTPS,
 		sketch: [[0, 1, "CALL echo"], [1, 0, "DONE …"], "break", [0, 2, "POST /echo"], [2, 0, "200 …"]],
 		steps: [
 			{ code: [{ terminal: 1, text: lines("git clone https://github.com/alligator-is/alligator.git", "cd alligator", "npm ci --prefix js", "node interop/load.ts --only rust,go,ts,https") }] },
@@ -1221,6 +1221,73 @@ export const EXAMPLES: Example[] = [
 		],
 		spec: ["12.6", "8.6"],
 		files: [],
+	},
+	{
+		slug: "quic",
+		needs: ["cli"],
+		group: "more",
+		terms: { intro: ["node"], "step-1": ["multiaddr"], "step-2": ["ticket"] },
+		measured: OVER_QUIC,
+		sketch: [
+			[0, 1, "UDP 4100, QUIC", "both"],
+			[0, 1, "CALL admin.status"],
+			[1, 0, "DONE …"],
+			"break",
+			[0, 1, "UDP 4199"],
+			[0, 1, "TCP 4100", "both"],
+			[0, 1, "CALL admin.status"],
+			[1, 0, "DONE …"],
+		],
+		steps: [
+			{
+				code: [
+					{ file: "first-node/node.json", text: lines("{", "  …", '  "listen": ["/ip4/127.0.0.1/tcp/4100", "/ip4/127.0.0.1/udp/4100/quic-v1"],', "  …", "}") },
+					{ terminal: 1, text: lines("alligator node check", "alligator run node.json") },
+				],
+				output: lines(
+					"config ok: profile=pq mode=closed roots=1 facts=0 listen=/ip4/127.0.0.1/tcp/4100,/ip4/127.0.0.1/udp/4100/quic-v1",
+					"node running: <peer-id>",
+					"  listening    127.0.0.1:4100",
+					"  listening    127.0.0.1:4100 (QUIC)",
+					"…",
+				),
+			},
+			{
+				code: [
+					{ terminal: 2, text: lines("cd first-node", "alligator ticket create node.json") },
+					{ terminal: 3, text: lines("cd device-b", "alligator ticket show alg1…") },
+				],
+				output: lines("ticket ok: profile=pq addresses=2 static-ek=no chars=153", "peer-id  <peer-id>", "address  /ip4/127.0.0.1/tcp/4100", "address  /ip4/127.0.0.1/udp/4100/quic-v1"),
+			},
+			{
+				code: [{ terminal: 2, text: "alligator node peers --live" }],
+				output: "<peer-id> in local since=…Z open=1 over=local",
+			},
+			{
+				code: [{ terminal: 3, text: "alligator node status --peer alg1… --token my-net.token --app-key-file ../first-node/app.key" }],
+				output: lines("connections     2", "peer-id         <peer-id>", "…", "", "<device-peer-id> in 127.0.0.1:60399 since=…Z open=0 over=quic", "<device-peer-id> in 127.0.0.1:60399 since=…Z open=0 over=quic end=…Z"),
+			},
+			{
+				code: [
+					{ file: "first-node/node.json", text: lines("{", "  …", '  "listen": ["/ip4/0.0.0.0/tcp/4100", "/ip4/0.0.0.0/udp/4100/quic-v1"],', "  …", "}") },
+					{ terminal: 1, text: "alligator node check" },
+				],
+				output: "config ok: profile=pq mode=closed roots=1 facts=0 listen=/ip4/0.0.0.0/tcp/4100,/ip4/0.0.0.0/udp/4100/quic-v1",
+			},
+		],
+		test: [
+			{
+				code: [
+					{
+						terminal: 3,
+						text: "alligator node status --peer <peer-id> --addr /ip4/127.0.0.1/tcp/4100,/ip4/127.0.0.1/udp/4199/quic-v1 --token my-net.token --app-key-file ../first-node/app.key",
+					},
+				],
+				output: lines("connections     2", "peer-id         <peer-id>", "…", "", "<device-peer-id> in 127.0.0.1:54810 since=…Z open=0 over=tcp"),
+			},
+		],
+		spec: ["3.2", "5.6", "12.1"],
+		files: ["interop/load-net.ts"],
 	},
 	{
 		slug: "network-key",

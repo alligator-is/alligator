@@ -4,7 +4,7 @@
  */
 import { Caption1, Field, Input, Radio, RadioGroup, Subtitle2, Switch, Textarea, tokens } from "@fluentui/react-components"
 import type { ConfigIssue, PathFilter } from "../core/identities.ts"
-import { issuesOf, reachUnused, type ProxyMode, type ReachForm } from "../services/reach-form.ts"
+import { issuesOf, onlyQuic, reachUnused, type ProxyMode, type ReachForm } from "../services/reach-form.ts"
 import { useText } from "../shell/Shell.tsx"
 import { useViewStyles } from "./node-view.tsx"
 import { PathInput } from "./path-input.tsx"
@@ -36,6 +36,7 @@ export function ReachCard({ className, form, issues, here, onChange }: {
 			<Subtitle2>{t("config.group.reach")}</Subtitle2>
 			<Caption1 className={view.hint}>{t(here ? "config.reach.hint" : "config.reach.onlyHere")}</Caption1>
 			{list("listen", "/ip4/0.0.0.0/tcp/4100")}
+			{onlyQuic(form) ? <Caption1 data-reach-hint="quic">{t("config.reach.onlyQuic")}</Caption1> : null}
 			{list("origins", "https://example.org")}
 			{unused.ws ? <Caption1 data-reach-hint="ws">{t("config.reach.noWs")}</Caption1> : null}
 			{list("proxies", "127.0.0.1")}

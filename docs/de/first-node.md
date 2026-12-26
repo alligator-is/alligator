@@ -98,7 +98,7 @@ config ok: profile=pq mode=closed roots=1 facts=0 listen=/ip4/127.0.0.1/tcp/4100
 <details>
 <summary>Begriffe: Multiaddr</summary>
 
-- **Multiaddr**: Eine Adresse als Pfad: `/ip4/127.0.0.1/tcp/4100` ist die IP-Adresse 127.0.0.1 mit dem TCP-Port 4100. Ein `/ws` am Ende heißt WebSocket.
+- **Multiaddr**: Eine Adresse als Pfad: `/ip4/127.0.0.1/tcp/4100` ist die IP-Adresse 127.0.0.1 mit dem TCP-Port 4100. Ein `/ws` am Ende heißt WebSocket, und `/udp/4100/quic-v1` heißt QUIC auf dem UDP-Port 4100.
 
 </details>
 

@@ -232,6 +232,6 @@ target/
 - [SPEC 12.6 Port forwarding (since 0.153)](../../spec/SPEC.en.md#126-port-forwarding-since-0153)
 - [SPEC 8.6 Restriction by the holder (attenuation)](../../spec/SPEC.en.md#86-restriction-by-the-holder-attenuation)
 
-Previous tutorial: [Load balancing](load-balancing.md) · Next tutorial: [Renewing the network key](network-key.md)
+Previous tutorial: [Load balancing](load-balancing.md) · Next tutorial: [QUIC next to TCP](quic.md)
 
 [All guides](README.md)

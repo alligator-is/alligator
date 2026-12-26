@@ -27,7 +27,7 @@ export const en = {
 			["Calls", "One primitive for call, notify, source, sink and duplex streams, with credits, cancel and timeouts. Arguments are checked against the schemas from $describe."],
 			["Rights", "Biscuit tokens with Datalog decide who may call what: per method or prefix, through groups, for a limited time, revocable."],
 			["Encryption", "Noise IK end to end. The default profile pq adds ML-KEM-768 against quantum computers, and ML-DSA-65 seals on tokens. Little traffic: a classic handshake takes 222 bytes."],
-			["Finding each other", "Signed address records and tickets, mDNS in the LAN, relays, hole punching, port mapping, IPv6, and WebSocket also from browsers."],
+			["Finding each other", "Signed address records and tickets, mDNS in the LAN, relays, hole punching, port mapping, IPv6, QUIC next to TCP, and WebSocket also from browsers."],
 			["Invitations", "A link or QR code with a one-time code; you copy no files. Your own devices are linked."],
 			["Load balancing", "Calls go to the provider with the least load that fits what the call needs, optionally within groups and zones."],
 			["Privacy", "A pseudonymous audit log with short retention, export and deletion per peer (GDPR, Swiss DSG)."],
@@ -188,7 +188,7 @@ export const en = {
 	},
 	examples: {
 		title: "Guides",
-		description: "Step-by-step tutorials for Alligator: first node, methods in Rust, Go and TypeScript, streams, invitations, several services, Docker, Kubernetes, privacy, load balancing, browser.",
+		description: "Step-by-step tutorials for Alligator: first node, methods in Rust, Go and TypeScript, streams, invitations, several services, Docker, Kubernetes, privacy, load balancing, QUIC, browser.",
 		lead: "Step-by-step tutorials: what to install, which files to write, how to start it and how to test that it works. Every step was run against the current code; peer IDs, tickets and tokens differ on your computer.",
 		all: "All guides",
 		need: "What you need",
@@ -201,7 +201,7 @@ export const en = {
 		groups: {
 			start: { title: "Getting started", text: "No code, just the command `alligator`: this is where you meet nodes, roots and tokens. Start here." },
 			languages: { title: "Your own methods", text: "The same two methods in three languages. Pick the one you know; one is enough." },
-			more: { title: "Doing more", text: "Streams, invitations, several services, load balancing, SSH through a node and the browser. Each tutorial says at the top what it builds on." },
+			more: { title: "Doing more", text: "Streams, invitations, several services, load balancing, SSH through a node, QUIC and the browser. Each tutorial says at the top what it builds on." },
 			run: { title: "Running it", text: "Bring a service to a server: first with Docker, then many times over with Kubernetes. And know which data about others it keeps and how much it manages." },
 		},
 		stepCount: "{n} steps",
@@ -225,7 +225,7 @@ export const en = {
 			appKey: { name: "App key", text: "Keeps your network apart from others: only nodes with the same app key talk to each other; a token alone is not enough. It is random and in `app.key`." },
 			peerId: { name: "Peer ID", text: "The identifier of a node or device, computed from its secret key. Rights always belong to a peer ID; a new key is a new peer ID." },
 			ticket: { name: "Ticket", text: "A text `alg1…` or QR code with the peer ID and addresses of a node: who it is and where to reach it. It holds no rights." },
-			multiaddr: { name: "Multiaddr", text: "An address written as a path: `/ip4/127.0.0.1/tcp/4100` is the IP address 127.0.0.1 with TCP port 4100. A `/ws` at the end means WebSocket." },
+			multiaddr: { name: "Multiaddr", text: "An address written as a path: `/ip4/127.0.0.1/tcp/4100` is the IP address 127.0.0.1 with TCP port 4100. A `/ws` at the end means WebSocket, and `/udp/4100/quic-v1` means QUIC on UDP port 4100." },
 			group: { name: "Group", text: "A name for several rights, such as `users`. A token only names the group; what it allows is written at the node, in `access.datalog`." },
 			invitation: { name: "Invitation", text: "A text `ali1…`, QR code or link with a one-time code. Whoever redeems it gets a token for the invitation's groups, without you copying any files." },
 			relay: { name: "Relay", text: "A node with a public address through which two devices connect that cannot reach each other directly, for example behind routers. The relay can read nothing: the connection stays end-to-end encrypted." },
@@ -878,6 +878,36 @@ export const en = {
 					},
 				],
 			},
+			quic: {
+				title: "QUIC next to TCP",
+				summary: "Make a node reachable over QUIC as well, and see what a connection runs over.",
+				goal: "A node you reach on the same port over TCP and over QUIC, and a call that takes QUIC and falls back to TCP where UDP does not get through.",
+				sides: ["Second device", "Node"],
+				notes: ["QUIC first", "", "", "", "nobody answers here", "TCP too after 250 ms", "", ""],
+				intro: "QUIC delivers data reliably like TCP, but runs over UDP. Every call has a stream of its own in it: when a packet is lost, only the call it belongs to waits. Over TCP all of them wait. You turn QUIC on with a second address in node.json; methods, tokens and encryption stay the same. Nodes in Rust and Go, the command `alligator` and the app can do it. Node.js and browsers skip the address and take TCP or WebSocket.",
+				needs: [
+					"The tutorial “Your first node”: the folder `first-node` with the node, and the second device in `device-b`.",
+					"The command in a version after `2.0.0-alpha.1`. Until it is out, build it from the repository: `cargo install --git https://github.com/alligator-is/alligator alligator-is-cli`. Rust needs a C compiler for it.",
+				],
+				panels: "Packets lost:",
+				charts: [
+					{ title: "One call after the other", text: "Milliseconds, less is faster. First value: half of the answers came this fast. Second: 99 of 100 did. For all measurements here two nodes run under Linux on one computer; a packet takes 20 ms there and back, and as many as chosen above are lost each way.", unit: " ms" },
+					{ title: "Time to answer at 200 calls per second", text: "Milliseconds as above. Every call starts at its time, even while earlier ones wait for their answer.", unit: " ms" },
+					{ title: "64 calls at once", text: "Milliseconds as above, over one connection. Without a delay, on one computer, the work of the node is what counts: there Rust manages 129,000 calls per second over TCP and 30,000 over QUIC, Go 96,000 and 31,000.", unit: " ms" },
+					{ title: "Throughput", text: "This much data goes through a stream per second, in pieces of 60 KiB.", unit: " MB/s" },
+					{ title: "New connection with one call", text: "Milliseconds; half of them were this fast. The whole handshake is in it (profile `pq`).", unit: " ms" },
+				],
+				steps: [
+					{ title: "Add the second address", text: "Stop the node, extend `listen` in `node.json` and start it again. `/udp/4100/quic-v1` means QUIC on UDP port 4100. The number may be the same as for TCP. Leave the TCP address in place, for those who cannot do QUIC or are in a network that blocks UDP." },
+					{ title: "Create the ticket again", text: "A ticket names the addresses the node had when it was made. The new one names both. Whoever looks for the node by its peer ID alone finds both addresses in the DHT; the search in the LAN (mDNS) names only the one for TCP." },
+					{ title: "Watch who connects", text: "`node peers --live` shows every connection as it opens or closes. The end of the line says what it runs over: `over=quic`, `over=tcp` or `over=ws`. Your own command talks to the node on the same computer and is listed as `local`. Leave it running." },
+					{ title: "Call the node", text: "The second device now has two addresses and starts with QUIC. If nobody answers there for 250 ms, it tries TCP as well; the connection that is ready first stays. The last two lines appear in terminal 2." },
+					{ title: "On a server", text: "With `0.0.0.0` the node accepts connections from the network. The firewall then has to let port 4100 through for TCP and for UDP; with Docker you publish both: `-p 4100:4100 -p 4100:4100/udp`. If a node in Go says under Linux that its receive buffer is small, it runs all the same; the address in the message says how to enlarge it. If a node should never connect to others over QUIC, its node.json says `\"connect\": { \"quic\": false }`." },
+				],
+				test: [
+					{ title: "Without UDP it takes TCP", text: "For QUIC the call gets a port nobody listens on, as behind a firewall that blocks UDP. It takes a quarter of a second longer, and terminal 2 shows `over=tcp`." },
+				],
+			},
 			"network-key": {
 				title: "Renewing the network key",
 				summary: "Somebody has left or a device is gone: give the network a new key that spreads by itself.",
@@ -958,7 +988,7 @@ export const en = {
 			},
 		} as Record<
 			string,
-			{ title: string; summary: string; intro: string; goal: string; sides: string[]; notes: string[]; needs: string[]; charts?: { title: string; text: string; unit: string }[]; steps: { title: string; text: string }[]; test: { title: string; text: string }[] }
+			{ title: string; summary: string; intro: string; goal: string; sides: string[]; notes: string[]; needs: string[]; panels?: string; charts?: { title: string; text: string; unit: string }[]; steps: { title: string; text: string }[]; test: { title: string; text: string }[] }
 		>,
 	},
 	footer: {

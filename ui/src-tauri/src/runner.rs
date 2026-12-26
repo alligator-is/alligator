@@ -131,6 +131,16 @@ pub struct StartInput {
     pub program: Option<String>,
 }
 
+fn addresses(s: &Started) -> Vec<String> {
+    let quic = s.quic.iter().filter_map(|a| {
+        let ma = alligator::quic_dial::quic_multiaddr(&a.parse().ok()?);
+        alligator::multiaddr::multiaddr_text(&ma).ok()
+    });
+    (s.addresses.iter().chain(&s.web_sockets).cloned())
+        .chain(quic)
+        .collect()
+}
+
 fn info(id: u32, n: &NodeRun) -> J {
     let s = n.started.clone().unwrap_or_default();
     json!({
@@ -140,8 +150,8 @@ fn info(id: u32, n: &NodeRun) -> J {
         "program": n.program,
         "state": n.state,
         "peer": n.started.as_ref().map(|_| s.peer.clone()),
-        // TCP and WebSocket listeners in one list (WS.6)
-        "addresses": s.addresses.iter().chain(&s.web_sockets).collect::<Vec<_>>(),
+        // TCP and WebSocket listeners in one list (WS.6), and those for QUIC as multiaddrs
+        "addresses": addresses(&s),
         "local": s.local,
         "discovery": s.discovery,
         "methods": s.methods,
@@ -730,6 +740,22 @@ pub fn node_init(input: &InitInput) -> Result<String, AppError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// As the ticket of a node takes them.
+    #[test]
+    fn addresses_with_quic() {
+        let of = |v: &[&str]| v.iter().map(|a| a.to_string()).collect::<Vec<_>>();
+        let s = Started {
+            addresses: of(&["127.0.0.1:4100"]),
+            quic: of(&["127.0.0.1:4100", "[::1]:4101"]),
+            ..Started::default()
+        };
+        let quic = [
+            "/ip4/127.0.0.1/udp/4100/quic-v1",
+            "/ip6/::1/udp/4101/quic-v1",
+        ];
+        assert_eq!(addresses(&s), of(&["127.0.0.1:4100", quic[0], quic[1]]));
+    }
 
     #[test]
     fn names_of_nodes_in_the_tray() {

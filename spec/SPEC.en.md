@@ -1,5 +1,5 @@
-<!-- Translation of spec/SPEC.md, draft 0.168, git blob 0c20001f62f81c72ec7cd03b20a5f70cdda55979. The German original applies. To see what changed in it since: git diff 0c20001f62f81c72ec7cd03b20a5f70cdda55979 HEAD:spec/SPEC.md -->
-# Alligator v2 – Protocol Specification (Draft 0.168)
+<!-- Translation of spec/SPEC.md, draft 0.169, git blob ff9bcdc1cc1bdbfe6960ccace8f65dc3032cdac6. The German original applies. To see what changed in it since: git diff ff9bcdc1cc1bdbfe6960ccace8f65dc3032cdac6 HEAD:spec/SPEC.md -->
+# Alligator v2 – Protocol Specification (Draft 0.169)
 
 Goal: encrypted peer-to-peer RPC with **minimal traffic**, natively implementable in
 Rust, Go and JS/TS without FFI. Successor to Alligator 1.x (secret-handshake +
@@ -1465,7 +1465,8 @@ every address from `listen` that ends with `/udp/<port>/quic-v1` (11.4), and dia
 TypeScript has no QUIC: a node in it skips them when dialing. It does not start if one is in `listen` or
 `announce`, or if a relay in `relay.use` has no other address (error `config`). Since 0.168 the check of the
 reachability, port mapping (12.2) and hole punching (12.4) also work over QUIC. A node says in the HELLO that
-it can do QUIC (4, bit 6).
+it can do QUIC (4, bit 6). Since 0.169 the command `alligator` and the app also dial over QUIC when they call a
+node, with the same race (12.1) and from a port of their own.
 
 - **Next to TCP** (since 0.167): Some networks do not let UDP through, and not every node has QUIC. So whoever
   listens for QUIC SHOULD also offer an address for TCP; otherwise the command warns at the start. UDP that

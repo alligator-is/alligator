@@ -49,8 +49,8 @@ export function toDisconnect(run: RunNode[], conns: NodeEntry[]): NodeEntry[] {
 }
 
 /**
- * Listen address for one more node on this computer: like the first one given (same host and transport),
- * on the port after the highest in use, so it does not collide with the nodes already there. Empty when
+ * Listen address for one more node on this computer: like the first one given (same host and transport; one
+ * for QUIC only if there is no other, because not every node has QUIC), on the port after the highest in use, so it does not collide with the nodes already there. Empty when
  * none is given (the node's default then).
  */
 export function nextListen(inUse: string[]): string {
@@ -58,5 +58,6 @@ export function nextListen(inUse: string[]): string {
 	const found = inUse.map((a) => re.exec(a.trim())).filter((m): m is RegExpExecArray => m !== null)
 	if (found.length === 0) return ""
 	const port = Math.max(...found.map((m) => Number(m[2]))) + 1
-	return port > 65535 ? "" : `${found[0]![1]}${port}${found[0]![3]}`
+	const like = found.find((m) => m[1]!.endsWith("/tcp/")) ?? found[0]!
+	return port > 65535 ? "" : `${like[1]}${port}${like[3]}`
 }

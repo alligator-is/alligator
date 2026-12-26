@@ -333,6 +333,15 @@ fn peers(a: &Args, io: &mut Io) -> R<()> {
                 None => String::new(),
                 Some(_) => msg(io.lang, "peerEnd", &p!("end" => time_field(&o, "end"))),
             };
+            // a node before SPEC 0.167 does not tell it
+            let over = match o.get("transport") {
+                None => String::new(),
+                Some(_) => msg(
+                    io.lang,
+                    "peerOver",
+                    &p!("transport" => field(&o, "transport")),
+                ),
+            };
             msg(
                 io.lang,
                 "peerLine",
@@ -342,6 +351,7 @@ fn peers(a: &Args, io: &mut Io) -> R<()> {
                     "address" => field(&o, "address"),
                     "since" => time_field(&o, "since"),
                     "open" => field(&o, "open-calls"),
+                    "over" => over,
                     "end" => end
                 ),
             )

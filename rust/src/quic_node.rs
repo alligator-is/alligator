@@ -8,6 +8,7 @@ use std::sync::{Arc, Mutex};
 
 use tokio::sync::watch;
 
+use crate::config::NodeConfigFile;
 use crate::connmgr::{Manager, manager_quic_blocked, manager_tcp_first};
 use crate::identity::PeerId;
 use crate::limits::NodeShared;
@@ -158,6 +159,22 @@ pub(crate) fn quic_ports_ended(p: &QuicPorts) -> bool {
     let st = p.state.lock().unwrap();
     let free = |port: &watch::Receiver<()>| port.has_changed().is_err();
     st.closed.as_ref().is_some_and(|c| c.iter().all(free))
+}
+
+/// Does a node with this configuration dial over QUIC? Level 2 of 5.3 has no QUIC.
+pub fn config_dials_quic(c: &NodeConfigFile) -> bool {
+    c.metadata != 2 && c.connect.as_ref().is_none_or(|k| k.quic)
+}
+
+/// Dialing over QUIC without a running node, e.g. for a single command: from ports of its own, opened for
+/// the first attempt that needs them. They stay open as long as a connection over them does.
+pub fn own_quic_dialing(seed: &[u8; 32]) -> QuicDialing {
+    let ports = new_quic_ports(*seed);
+    QuicDialing {
+        from: Arc::new(move |to| quic_from(&ports, to)),
+        tcp_first: false,
+        blocked: None,
+    }
 }
 
 /// How the node dials `peer` over QUIC.

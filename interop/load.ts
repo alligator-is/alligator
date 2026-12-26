@@ -1,12 +1,13 @@
 /**
  * How much a node manages (PLANUNG HL.2): calls per second, times of answers, data per second, new
- * connections per second and memory per open connection, in TypeScript, Go and Rust, over TCP and
- * through a relay; only with `--only https` the same calls over HTTPS with what Node and Go bring along. A relay
- * passes on at most 1 MB per second and direction on purpose (SPEC 9.2), so no stream through it.
+ * connections per second and memory per open connection, in TypeScript, Go and Rust, over TCP, in Go
+ * and Rust over QUIC too, and through a relay; only with `--only https` the same calls over HTTPS with
+ * what Node and Go bring along. A relay passes on at most 1 MB per second and direction on purpose
+ * (SPEC 9.2), so no stream through it.
  *
  *   node interop/load.ts [--only ts,go,rust,https] [--seconds 4] [--rounds 3] [--json <file>] [--no-build]
  *   node interop/load.ts --what "dial pq"        only what has this in its name: one, many, data, dial,
- *                                                memory, each also with relay, pq, classic
+ *                                                memory, each also with quic, relay, pq, classic
  *   node interop/load.ts --quick     each measurement once and short: does the program still work?
  *
  * Each measurement runs --rounds times, the median counts; behind it stands how far the rounds are
@@ -21,7 +22,7 @@ import { spawnSync } from "node:child_process";
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Profile } from "../js/src/identity.ts";
-import { APP_KEY, build, cleanUp, computer, createNode, DRIVERS, has, langs, measured, memoryOf, multiaddr, option, serve, sleep, start, stop, tmp, whole, type Lang, type Measured, type Served } from "./load-world.ts";
+import { APP_KEY, build, cleanUp, computer, createNode, DRIVERS, has, hasQuic, langs, measured, memoryOf, multiaddr, option, quicAddr, serve, sleep, start, stop, tmp, whole, type Lang, type Measured, type Served } from "./load-world.ts";
 
 /** One line of the result: what was measured, in which language, and the value of each round. */
 type Row = { lang: string; what: string; rounds: Measured[] };
@@ -55,17 +56,18 @@ async function measureLang(lang: Lang): Promise<void> {
 	for (const profile of ["pq", "classic"] as const) {
 		const server = await serve(lang, profile);
 		const clients = await Promise.all(Array.from({ length: CLIENTS }, () => createNode(profile)));
-		const ma = multiaddr(server);
-		for (let i = 0; i < rounds; i++) {
-			// after the handshake both profiles do the same: calls and data once
-			if (profile === "pq") {
-				for (const what of WHATS) if (wanted(what)) record(lang, what, await run(clients[0]!.path, server, ma, what));
-				if (!wanted(`many ${CLIENTS}`)) continue;
-				const all = await Promise.all(clients.map((c) => run(c.path, server, ma, "many")));
-				record(lang, `many ${CLIENTS}`, { perSecond: all.reduce((n, m) => n + m.perSecond!, 0), p50: Math.max(...all.map((m) => m.p50!)), p99: Math.max(...all.map((m) => m.p99!)) });
+		for (const [ma, over] of [[multiaddr(server), ""], ...(hasQuic(lang) ? [[quicAddr(server), " quic"]] : [])] as [string, string][]) {
+			for (let i = 0; i < rounds; i++) {
+				// after the handshake both profiles do the same: calls and data once
+				if (profile === "pq") {
+					for (const what of WHATS) if (wanted(what + over)) record(lang, what + over, await run(clients[0]!.path, server, ma, what));
+					if (!wanted(`many ${CLIENTS}${over}`)) continue;
+					const all = await Promise.all(clients.map((c) => run(c.path, server, ma, "many")));
+					record(lang, `many ${CLIENTS}${over}`, { perSecond: all.reduce((n, m) => n + m.perSecond!, 0), p50: Math.max(...all.map((m) => m.p50!)), p99: Math.max(...all.map((m) => m.p99!)) });
+				}
 			}
+			for (let i = 0; i < rounds; i++) if (wanted(`dial ${profile}${over}`)) record(lang, `dial ${profile}${over}`, await run(clients[0]!.path, server, ma, "dial"));
 		}
-		for (let i = 0; i < rounds; i++) if (wanted(`dial ${profile}`)) record(lang, `dial ${profile}`, await run(clients[0]!.path, server, ma, "dial"));
 		if (profile === "pq") {
 			const relay = await serve(lang, profile, { relay: { serve: true } });
 			const via = `${multiaddr(relay)}/alg-relay/${relay.peer}`;
@@ -76,16 +78,19 @@ async function measureLang(lang: Lang): Promise<void> {
 		}
 		await stop(server.child);
 		if (wanted(`memory ${profile}`)) await measureMemory(lang, profile);
+		if (hasQuic(lang) && wanted(`memory ${profile} quic`)) await measureMemory(lang, profile, true);
 	}
 }
 
 /** Memory for each open connection: `HELD` peers connect, ask for the methods and stay. */
-async function measureMemory(lang: Lang, profile: Profile): Promise<void> {
+async function measureMemory(lang: Lang, profile: Profile, quic = false): Promise<void> {
 	const server = await serve(lang, profile, { roots: undefined, mode: "open" });
 	const holders = [];
+	// who holds them does not matter, but TypeScript has no QUIC
+	const [holder, at] = quic ? [DRIVERS.rust, quicAddr(server)] : [DRIVERS.ts, server.address];
 	// the first ones fill caches and pools of the node; only the later ones count
 	const hold = async (n: number) => {
-		const p = start(DRIVERS.ts, ["hold", profile, APP_KEY, server.peer, server.address, String(n)]);
+		const p = start(holder, ["hold", profile, APP_KEY, server.peer, at, String(n)]);
 		holders.push(p);
 		const { open } = await p.next<{ open: number }>();
 		if (open !== n) throw new Error(`only ${open} of ${n} connections are open`);
@@ -96,12 +101,12 @@ async function measureMemory(lang: Lang, profile: Profile): Promise<void> {
 	await hold(HELD);
 	await sleep(quick ? 100 : 2000);
 	const after = memoryOf(server.child.pid!);
-	memory.push({ lang, profile, total: after, each: (after - before) / HELD });
+	memory.push({ lang, profile, over: quic ? "QUIC" : "TCP", total: after, each: (after - before) / HELD });
 	for (const h of holders) await stop(h.child);
 	await stop(server.child);
 	process.stderr.write(".");
 }
-const memory: { lang: string; profile: Profile; total: number; each: number }[] = [];
+const memory: { lang: string; profile: Profile; over: string; total: number; each: number }[] = [];
 
 async function measureHttps(): Promise<void> {
 	const [cert, key] = [join(tmp, "cert.pem"), join(tmp, "key.pem")];
@@ -131,6 +136,7 @@ function report(): void {
 		"dial classic": "new connection, `classic`",
 		dial: "new connection",
 	};
+	for (const [what, title] of Object.entries(TITLES)) TITLES[`${what} quic`] = `${title}, QUIC`;
 	console.log(`\n${computer()}`);
 	console.log(`${rounds} rounds of ${seconds} s, the median counts; new connections at most 2 s\n`);
 	console.log("| What | Node | per second | median ms | 99 % ms | rounds apart |\n|---|---|---|---|---|---|");
@@ -144,7 +150,7 @@ function report(): void {
 	}
 	if (memory.length > 0) {
 		console.log(`\n| Memory with ${HELD + Math.ceil(HELD / 5)} open connections | Node | each connection | process |\n|---|---|---|---|`);
-		for (const m of memory) console.log(`| \`${m.profile}\` | ${m.lang} | ${whole(m.each / 1024)} KiB | ${whole(m.total / 2 ** 20)} MiB |`);
+		for (const m of memory) console.log(`| \`${m.profile}\`, ${m.over} | ${m.lang} | ${whole(m.each / 1024)} KiB | ${whole(m.total / 2 ** 20)} MiB |`);
 	}
 }
 

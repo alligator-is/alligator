@@ -4,7 +4,7 @@ import { PeopleRegular } from "@fluentui/react-icons"
 import { defineService } from "../core/service-container.ts"
 import { RunServiceIdentity, ShellServiceIdentity, type KeptPeers, type NodeEntry } from "../core/identities.ts"
 import { peersReducer, type PeerItem } from "../services/live.ts"
-import { dialedAddress, keptRows, keptStates, keptWaits, peerWay } from "../services/reach-form.ts"
+import { dialedAddress, keptRows, keptStates, keptWaits, peerWay, transportName } from "../services/reach-form.ts"
 import { useText } from "../shell/Shell.tsx"
 import { useOptionalService } from "../shell/use-store.ts"
 import { useAction } from "./access-panels.tsx"
@@ -84,12 +84,13 @@ export function PeersPanel() {
 				<tbody>
 					{peers.map((p) => {
 						const way = peerWay(p)
+						const over = transportName(p)
 						return (
 							<tr key={`${p["peer-id"]} ${p.since} ${p.address}`}>
 								<td className={styles.td}><IdText id={p["peer-id"]} size={100} peer /></td>
-								<td className={styles.td} data-way={way}>
+								<td className={styles.td} data-way={way} data-transport={p.transport}>
 									{way ? <div>{t("peers.way." + way)}</div> : null}
-									{p.address === way || p.address === "local" ? null : <div className={way ? styles.hint : undefined}>{p.address}</div>}
+									{p.address === way || p.address === "local" ? null : <div className={way ? styles.hint : undefined}>{p.address}{over ? ` · ${over}` : null}</div>}
 								</td>
 								<td className={styles.td}>{keepCell(p)}</td>
 								<td className={styles.td}>{t("peers.dir." + p.direction)}</td>

@@ -159,6 +159,17 @@ export function findSpecSection(number: string, lang = "de"): SpecSection | unde
 	return loadSpec(lang).sections.find((s) => s.title.startsWith(`${number} `) || s.title.startsWith(`${number}. `))
 }
 
+/**
+ * Those of the sections that readers of `lang` find: a translation of an older draft may lack a new one.
+ * A number the original does not have is a mistake.
+ */
+export function specSections(numbers: string[], lang = "de"): SpecSection[] {
+	return numbers.flatMap((n) => {
+		if (!findSpecSection(n)) throw new Error(`no section ${n} in the specification`)
+		return findSpecSection(n, lang) ?? []
+	})
+}
+
 /** The anchor of a numbered section, e.g. `specAnchor("12.5")` → `#125-lastverteilung`. */
 export function specAnchor(number: string, lang = "de"): string {
 	const section = findSpecSection(number, lang)

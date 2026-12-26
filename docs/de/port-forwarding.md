@@ -232,6 +232,6 @@ target/
 - [SPEC 12.6 Port-Weiterleitung (seit 0.153)](../../spec/SPEC.md#126-port-weiterleitung-seit-0153)
 - [SPEC 8.6 Einschränkung durch den Holder (Attenuation)](../../spec/SPEC.md#86-einschränkung-durch-den-holder-attenuation)
 
-Vorherige Anleitung: [Lastverteilung](load-balancing.md) · Nächste Anleitung: [Den Netzschlüssel erneuern](network-key.md)
+Vorherige Anleitung: [Lastverteilung](load-balancing.md) · Nächste Anleitung: [QUIC neben TCP](quic.md)
 
 [Alle Anleitungen](README.md)

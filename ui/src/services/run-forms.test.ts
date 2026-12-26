@@ -101,6 +101,7 @@ test("next listen address: same host and transport, port after the highest in us
 	const { nextListen } = await import("./node-rows.ts")
 	assert.equal(nextListen(["/ip4/127.0.0.1/tcp/4100", "/ip4/127.0.0.1/tcp/4102", "/ip4/0.0.0.0/udp/4101/quic-v1"]), "/ip4/127.0.0.1/tcp/4103")
 	assert.equal(nextListen(["/ip4/0.0.0.0/udp/4100/quic-v1"]), "/ip4/0.0.0.0/udp/4101/quic-v1")
+	assert.equal(nextListen(["/ip4/0.0.0.0/udp/4100/quic-v1", "/ip4/127.0.0.1/tcp/4100"]), "/ip4/127.0.0.1/tcp/4101", "not every node has QUIC")
 	assert.equal(nextListen([]), "")
 	assert.equal(nextListen(["/dns4/x/tcp/1"]), "")
 	assert.equal(nextListen(["/ip4/127.0.0.1/tcp/65535"]), "")

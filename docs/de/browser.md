@@ -110,7 +110,7 @@ In `web-node/node/node.json`: `roots` bekommt die ID, die `root init` gerade gez
 <summary>Begriffe: Root, Multiaddr</summary>
 
 - **Root**: Dein Hauptschlüssel, verschlüsselt mit einer Passphrase. Er unterschreibt Tokens, und Knoten, die ihm vertrauen, nehmen sie an. Er bleibt bei dir und muss nie auf einen Server.
-- **Multiaddr**: Eine Adresse als Pfad: `/ip4/127.0.0.1/tcp/4100` ist die IP-Adresse 127.0.0.1 mit dem TCP-Port 4100. Ein `/ws` am Ende heißt WebSocket.
+- **Multiaddr**: Eine Adresse als Pfad: `/ip4/127.0.0.1/tcp/4100` ist die IP-Adresse 127.0.0.1 mit dem TCP-Port 4100. Ein `/ws` am Ende heißt WebSocket, und `/udp/4100/quic-v1` heißt QUIC auf dem UDP-Port 4100.
 
 </details>
 

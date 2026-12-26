@@ -3,13 +3,14 @@
 //	loadtest serve <node.json>
 //	    runs the node with echo (8, returns its argument), data (9, a source of <count> items
 //	    of <size> bytes), wait (10, answers after <ms>) and who (11, the own peer ID), prints
-//	    {"peer", "addresses"}; the end of stdin stops it
+//	    {"peer", "addresses", "quic"}; the end of stdin stops it
 //	loadtest run <node.json> <peer> <multiaddr> <what> <seconds>
 //	    runs the node, measures against the peer and prints one JSON line; what:
-//	    one   echo with 16 bytes, one call after the other
-//	    many  the same, 64 calls at once
-//	    data  items of 60 KiB from data
-//	    dial  connect, first answer and close, one after the other
+//	    one    echo with 16 bytes, one call after the other
+//	    many   the same, 64 calls at once
+//	    data   items of 60 KiB from data
+//	    steady 200 calls per second, whether or not the earlier ones are answered
+//	    dial   connect, first answer and close, one after the other
 //	    The answer is {"perSecond", "p50", "p99"} with the times in ms, for data {"mbPerSecond"}.
 //	loadtest nodes <dir>
 //	    runs the node of each <dir>/<n>/node.json, prints {"peers"}; then see nodes.go
@@ -58,7 +59,7 @@ func main() {
 	case len(a) == 6 && a[0] == "http-run":
 		err = httpRun(a[1], a[2], a[3], a[4], seconds(a[5]))
 	default:
-		fmt.Fprintln(os.Stderr, "usage: loadtest serve <node.json> | run <node.json> <peer> <multiaddr> one|many|data|dial <seconds> | nodes <dir> | cert <cert> <key> | http-serve <cert> <key> | http-run <cert> <port> 1|2 <what> <seconds>")
+		fmt.Fprintln(os.Stderr, "usage: loadtest serve <node.json> | run <node.json> <peer> <multiaddr> one|many|data|steady|dial <seconds> | nodes <dir> | cert <cert> <key> | http-serve <cert> <key> | http-run <cert> <port> 1|2 <what> <seconds>")
 		os.Exit(2)
 	}
 	if err != nil {
@@ -111,9 +112,44 @@ func measure(d time.Duration, tracks int, call func() error) error {
 	if failed != nil {
 		return failed
 	}
+	report(all, took)
+	return nil
+}
+
+// report prints how many calls there were per second and how long half and 99 of 100 took at most.
+func report(all []time.Duration, took time.Duration) {
 	slices.Sort(all)
 	at := func(part float64) float64 { return float64(all[int(float64(len(all))*part)]) / 1e6 }
 	emit(map[string]any{"perSecond": float64(len(all)) / took.Seconds(), "p50": at(0.5), "p99": at(0.99)})
+}
+
+// measureSteady starts a call every 5 ms for this time and reports how long each took.
+func measureSteady(d time.Duration, call func() error) error {
+	var mu sync.Mutex
+	var all []time.Duration
+	var failed error
+	var wg sync.WaitGroup
+	next := time.NewTicker(5 * time.Millisecond)
+	defer next.Stop()
+	start := clock()
+	for clock()-start < d {
+		<-next.C
+		wg.Go(func() {
+			from := clock()
+			err := call()
+			mu.Lock()
+			defer mu.Unlock()
+			all = append(all, clock()-from)
+			if err != nil {
+				failed = err
+			}
+		})
+	}
+	wg.Wait()
+	if failed != nil {
+		return failed
+	}
+	report(all, clock()-start)
 	return nil
 }
 
@@ -148,7 +184,7 @@ func serve(path string) error {
 	if err != nil {
 		return err
 	}
-	emit(map[string]any{"peer": n.Peer, "addresses": n.Addresses})
+	emit(map[string]any{"peer": n.Peer, "addresses": n.Addresses, "quic": n.QUIC})
 	io.Copy(io.Discard, os.Stdin)
 	alligator.CloseNode(n)
 	return nil
@@ -198,6 +234,8 @@ func run(path, peerText, maText, what string, d time.Duration) error {
 		return measure(d, 1, echo)
 	case "many":
 		return measure(d, atOnce, echo)
+	case "steady":
+		return measureSteady(d, echo)
 	case "data":
 		s, err := alligator.Source(ctx, c, "data", uint64(block), uint64(1_000_000))
 		if err != nil {

@@ -39,7 +39,8 @@ use crate::node_keys::{SWITCH_AHEAD_MS, SWITCH_CLOCK_MS, active_key, announce_ke
 use crate::pool::pool_all;
 use crate::privacy::{ADMIN_PRIVACY_IDS, admin_privacy_methods};
 use crate::quic_node::{
-    QuicPorts, close_quic_ports, listen_quic, new_quic_ports, quic_ports_ended, stop_quic_ports,
+    QuicPorts, close_quic_ports, config_dials_quic, listen_quic, new_quic_ports, quic_ports_ended,
+    stop_quic_ports,
 };
 use crate::rpc::{HandlerErrorHook, RpcConfig, RpcConn, ServiceMethod, create_service_with};
 use crate::run_keys::{
@@ -425,8 +426,7 @@ pub async fn run_node(path: &Path, opts: RunOptions) -> Result<RunningNode, Stri
         None => node_from_config(&loaded, now_ms())?,
     });
     let guests = if c.relay_guests { FEATURE_GUESTS } else { 0 };
-    // level 2 of 5.3 has no QUIC; with "connect": false it is for hints
-    let dials_quic = c.metadata != 2 && c.connect.as_ref().is_none_or(|k| k.quic);
+    let dials_quic = config_dials_quic(&c); // with "connect": false it is for hints
     let quic = if dials_quic { FEATURE_QUIC } else { 0 };
     let features = c.metadata as u64 | guests | FEATURE_KEY_SYNC | quic;
     let id = &setup.identity;

@@ -218,6 +218,64 @@ async fn connect_call_describe() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// The app ends right after `close_all`: over QUIC the node must have learned it by then, as the system
+/// does not tell it (SPEC 3.2). The app has a runtime of its own here, which ends like its process.
+#[test]
+fn a_node_reached_over_quic_learns_that_the_app_ends() {
+    let dir = temp_dir("quic");
+    std::fs::write(dir.join("node.seed"), "23".repeat(32)).unwrap();
+    let json = format!(
+        r#"{{"v": 1, "seed": "node.seed", "appKey": "ui-test", "profile": "classic", "mode": "open", "listen": ["/ip4/127.0.0.1/udp/0/quic-v1"], "mdns": false{}}}"#,
+        local("quic")
+    );
+    std::fs::write(dir.join("node.json"), json).unwrap();
+    let runtime = || tokio::runtime::Runtime::new().unwrap();
+    let (node, app) = (runtime(), runtime());
+    let n = node
+        .block_on(run_node(&dir.join("node.json"), RunOptions::default()))
+        .unwrap();
+    let port = n.quic[0].rsplit(':').next().unwrap();
+    let addr = format!("/ip4/127.0.0.1/udp/{port}/quic-v1");
+
+    let watch = create_connections([5u8; 32]);
+    let own: TargetInput = serde_json::from_value(serde_json::json!({
+        "kind": "local", "node": dir.join("node.json").to_string_lossy()
+    }))
+    .unwrap();
+    let info = |text: String| serde_json::from_str::<serde_json::Value>(&text).unwrap();
+    let id = info(node.block_on(connect(&watch, &own)).unwrap())["id"]
+        .as_u64()
+        .unwrap() as u32;
+    let connections = || {
+        let status = node.block_on(call(&watch, id, "admin.status", &[]));
+        info(status.unwrap())["connections"].as_u64().unwrap()
+    };
+    assert_eq!(connections(), 1);
+
+    let c = create_connections([3u8; 32]);
+    let target: TargetInput = serde_json::from_value(serde_json::json!({
+        "kind": "network", "peer": n.peer, "addr": addr, "appKey": "ui-test", "profile": "classic"
+    }))
+    .unwrap();
+    app.block_on(connect(&c, &target)).unwrap();
+    assert_eq!(connections(), 2);
+    app.block_on(close_all(&c));
+    app.shutdown_background();
+    let end = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    while connections() > 1 {
+        assert!(
+            std::time::Instant::now() < end,
+            "the node still has the app"
+        );
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+
+    node.block_on(close_all(&watch));
+    close_node(&n);
+    drop(node);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// A local node with `"load": true` and a method `who` that answers `name`.
 async fn load_node(seed: u8, name: &'static str) -> (alligator::run::RunningNode, PathBuf) {
     use alligator::ServiceMethod;

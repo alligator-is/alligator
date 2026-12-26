@@ -923,3 +923,7 @@ Phase 3b (Admin-API, Schritte in PLANUNG.md, Abschnitt 5b):
   Wechselt der wählende Knoten das Netz, läuft seine Verbindung über QUIC nach wenigen Millisekunden weiter, über TCP nach bis zu einer Minute.
   `portMapping` und die Prüfung der Erreichbarkeit gelten auch für QUIC. Messen mit `node interop/docker-nat.ts punch`. Alte und
   neue Knoten verstehen sich. SPEC 0.168.
+- Schritt QU4.7 (2026-12-26): Auch der Befehl `alligator` und die App wählen über QUIC. `alligator node peers` und die Liste der Peers in
+  der App zeigen, worüber eine Verbindung läuft. Neue Anleitung „QUIC neben TCP“ (`docs/de/quic.md`) mit Messwerten bei Verzögerung und
+  Verlust; `node interop/load.ts` misst Go und Rust auch über QUIC, `node interop/load-docker.ts net` mit Verzögerung und Verlust. Damit ist QUIC
+  in Go und Rust fertig; die Vorlagen von `alligator new` bekommen es nach einer Alpha. Alte und neue Knoten verstehen sich. SPEC 0.169.

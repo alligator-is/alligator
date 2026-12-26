@@ -22,8 +22,8 @@ use alligator::distribute::{
 use alligator::identity::{Profile, create_identity, parse_peer_id_text, peer_id_text};
 use alligator::roots::{parse_root_id_text, parse_token_text, root_id_text, token_text};
 use alligator::rpc::{
-    CallError, RpcConn, Stream, close_rpc, invoke_name, stream_close_send, stream_ended,
-    stream_recv, stream_result, stream_send,
+    CallError, RpcConn, Stream, close_rpc, close_rpc_gracefully, invoke_name, stream_close_send,
+    stream_ended, stream_recv, stream_result, stream_send,
 };
 use alligator::ticket::parse_ticket;
 
@@ -833,7 +833,11 @@ pub async fn admin_op(
     })
 }
 
-/// Closes all connections (when the app ends).
+/// How long the app waits for its nodes when it ends.
+const LEAVE_WAIT: std::time::Duration = std::time::Duration::from_secs(1);
+
+/// Closes all connections (when the app ends) and waits until their nodes know. For TCP the system
+/// would tell them, but over QUIC they would take the connections for open for up to a minute.
 pub async fn close_all(c: &Connections) {
     for (_, (_, task)) in c.streams.lock().await.drain() {
         task.abort();
@@ -846,9 +850,11 @@ pub async fn close_all(c: &Connections) {
         .drain()
         .map(|(_, conn)| conn)
         .collect();
+    let mut leaving = tokio::task::JoinSet::new();
     for conn in all {
-        close_rpc(&conn);
+        leaving.spawn(async move { close_rpc_gracefully(&conn, LEAVE_WAIT).await });
     }
+    leaving.join_all().await;
 }
 
 // ---------- load balancing over the open connections (SPEC 12.5, PLANUNG 64) ----------

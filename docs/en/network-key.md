@@ -246,6 +246,6 @@ target/
 - [SPEC 11.4 Configuration of a node](../../spec/SPEC.en.md#114-configuration-of-a-node)
 - In the repository: [`interop/keys.ts`](../../interop/keys.ts)
 
-Previous tutorial: [Forwarding ports: SSH and other programs](port-forwarding.md) · Next tutorial: [In the browser over WebSocket](browser.md)
+Previous tutorial: [QUIC next to TCP](quic.md) · Next tutorial: [In the browser over WebSocket](browser.md)
 
 [All guides](README.md)

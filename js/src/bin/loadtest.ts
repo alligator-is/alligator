@@ -25,7 +25,8 @@
  *   node loadtest.ts http-run <cert.pem> <port> <1|2> <what> <seconds>
  *       the same measurements over HTTP/1.1 (as many connections as calls) or HTTP/2 (one connection)
  *
- * Same in go/cmd/loadtest (without `flood` and `hold`) and rust/src/bin/loadtest (without `http-…`, too).
+ * Same in go/cmd/loadtest (without `flood` and `hold`) and rust/src/bin/loadtest (without `flood` and
+ * `http-…`); both also print the addresses for QUIC and know `steady`, 200 calls per second.
  */
 import { readFileSync } from "node:fs";
 import { connect as h2connect, createSecureServer, type ClientHttp2Session } from "node:http2";

@@ -2,7 +2,7 @@ import { test } from "node:test"
 import assert from "node:assert/strict"
 import type { ConfigIssue } from "../core/identities.ts"
 import { TEXTS } from "../texts.ts"
-import { dialedAddress, issueField, issuesOf, keptRows, keptStates, keptWaits, peerWay, reachChanges, reachCount, reachForm, reachUnused } from "./reach-form.ts"
+import { dialedAddress, issueField, issuesOf, keptRows, keptStates, keptWaits, onlyQuic, peerWay, reachChanges, reachCount, reachForm, reachUnused, transportName } from "./reach-form.ts"
 
 test("connections: the way from via and address", () => {
 	const way = (address: string, via?: "direct" | "relay") => peerWay({ address, via })
@@ -20,6 +20,16 @@ test("connections: the address of a kept peer", () => {
 	assert.equal(of("192.0.2.7:4100", "quic"), "/ip4/192.0.2.7/udp/4100/quic-v1")
 	assert.equal(of("[2001:db8::1]:4100", "quic"), "/ip6/2001:db8::1/udp/4100/quic-v1")
 	for (const none of [of("192.0.2.7:443", "ws"), of("relay", "relay", { via: "relay" }), of("192.0.2.7:4100", "quic", { direction: "in" })]) assert.equal(none, undefined)
+})
+
+test("connections: what a direct one runs over", () => {
+	assert.deepEqual(["tcp", "ws", "quic", "local", "relay", "new", undefined].map((transport) => transportName({ transport })), ["TCP", "WebSocket", "QUIC", undefined, undefined, undefined, undefined])
+})
+
+test("settings: a hint when all addresses are for QUIC", () => {
+	const only = (listen: string) => onlyQuic({ ...reachForm({ listen: [], ws: {}, proxy: null })!, listen })
+	assert.equal(only("/ip4/0.0.0.0/udp/4100/quic-v1\n\n/ip6/::/udp/4100/quic-v1"), true)
+	for (const l of ["", "/ip4/0.0.0.0/tcp/4100", "/ip4/0.0.0.0/udp/4100/quic-v1\n/ip4/0.0.0.0/tcp/4100"]) assert.equal(only(l), false, l)
 })
 
 test("connections: kept peers of the file and of the running node", () => {

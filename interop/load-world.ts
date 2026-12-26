@@ -118,17 +118,23 @@ export async function createNode(profile: Profile, more: Json = {}, path = join(
 	return { path, peer: peerIdText(id.peerId) };
 }
 
-export type Served = { child: ChildProcess; peer: string; address: string };
+/** `quic`: its address for QUIC, if the language has it. */
+export type Served = { child: ChildProcess; peer: string; address: string; quic?: string };
+
+export const hasQuic = (lang: string) => lang !== "ts";
 
 /** Runs a node of this language that offers the methods of the measurements. */
 export async function serve(lang: Lang, profile: Profile, more: Json = {}): Promise<Served> {
-	const { path } = await createNode(profile, { listen: ["/ip4/127.0.0.1/tcp/0"], ...more });
+	const quic = hasQuic(lang) ? ["/ip4/127.0.0.1/udp/0/quic-v1"] : [];
+	const { path } = await createNode(profile, { listen: ["/ip4/127.0.0.1/tcp/0", ...quic], ...more });
 	const p = start(DRIVERS[lang], ["serve", path]);
-	const first = await p.next<{ peer: string; addresses: string[] }>();
-	return { child: p.child, peer: first.peer, address: first.addresses[0]! };
+	const first = await p.next<{ peer: string; addresses: string[]; quic?: string[] }>();
+	return { child: p.child, peer: first.peer, address: first.addresses[0]!, quic: first.quic?.[0] };
 }
 
-export const multiaddr = (s: Served) => `/ip4/127.0.0.1/tcp/${s.address.split(":")[1]}`;
+const portOf = (address: string) => address.split(":")[1];
+export const multiaddr = (s: Served) => `/ip4/127.0.0.1/tcp/${portOf(s.address)}`;
+export const quicAddr = (s: Served) => `/ip4/127.0.0.1/udp/${portOf(s.quic!)}/quic-v1`;
 
 /** What one measurement yields; see js/src/bin/loadtest.ts. */
 export type Measured = { perSecond?: number; p50?: number; p99?: number; mbPerSecond?: number; ok?: number; busy?: number; other?: number };
