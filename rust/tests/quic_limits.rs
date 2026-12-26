@@ -176,15 +176,15 @@ async fn until(what: &str, mut ok: impl FnMut() -> bool) {
     }
 }
 
-/// The number once it stays.
-async fn settled(n: &AtomicU64) -> u64 {
-    let mut before = u64::MAX;
+/// The items sent and the bytes that wait, once both stay.
+async fn settled(n: &AtomicU64, c: &RpcConn) -> (u64, usize) {
+    let mut before = None;
     loop {
-        let now = n.load(SeqCst);
-        if now == before {
+        let now = (n.load(SeqCst), waiting_bytes(c));
+        if before == Some(now) {
             return now;
         }
-        before = now;
+        before = Some(now);
         sleep(ms(300)).await;
     }
 }
@@ -250,7 +250,7 @@ async fn a_slow_stream() {
     let _unread = flood(&raw, 1, 1_000_000).await;
     let c = n.conns.recv().await.unwrap();
     until("full", || waiting_bytes(&c) > SEND_HIGH).await;
-    let (stopped, waiting) = (settled(&n.sent).await, waiting_bytes(&c));
+    let (stopped, waiting) = settled(&n.sent, &c).await;
     assert!(stopped < ITEMS, "sent: {stopped}");
     assert!(waiting <= SEND_HIGH + 61_000, "waiting: {waiting}");
     // another stream still sends, one item after the other; what it leaves unread must not fill the

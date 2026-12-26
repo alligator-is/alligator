@@ -132,8 +132,8 @@ func TestQUICSlowStream(t *testing.T) {
 	flood(1)
 	c := <-n.conns
 	untilOK(t, "full", func() bool { return WaitingBytes(c) > SendHigh })
-	stopped := settled(&sent)
-	if w := WaitingBytes(c); stopped >= slowItems || w > SendHigh+61_000 {
+	stopped, w := settled(&sent, c)
+	if stopped >= slowItems || w > SendHigh+61_000 {
 		t.Fatal("sent and waiting:", stopped, w)
 	}
 	// another stream still sends, one item after the other

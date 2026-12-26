@@ -119,15 +119,16 @@ fn call_frame(id: u64, method: u64, args: Vec<Value>) -> Frame {
     Frame::Call { id, method, args }
 }
 
-/// The number once it stays: the buffers of the system still grow for a while.
-async fn settled(n: &AtomicU64) -> u64 {
-    let mut before = u64::MAX;
+/// The items sent and the bytes that wait, once both stay: the buffers of the system still grow for a
+/// while, and on a slow computer the node writes for some time before the stream has its turn.
+async fn settled(got: &Got, c: &RpcConn) -> (u64, usize) {
+    let mut before = None;
     loop {
-        let now = n.load(Ordering::SeqCst);
-        if now == before {
+        let now = (got.sent.load(Ordering::SeqCst), waiting_bytes(c));
+        if before == Some(now) {
             return now;
         }
-        before = now;
+        before = Some(now);
         sleep(Duration::from_millis(300)).await;
     }
 }
@@ -209,8 +210,7 @@ async fn a_stream_waits_for_a_peer_that_gives_credits_and_does_not_read() {
     say(&mut sc, &[call_frame(1, 11, vec![]), credit]).await;
     let c = conns.recv().await.unwrap();
     until("full", || waiting_bytes(&c) > SEND_HIGH).await;
-    let stopped = settled(&got.sent).await;
-    let waiting = waiting_bytes(&c);
+    let (stopped, waiting) = settled(&got, &c).await;
     assert!(
         stopped < ITEMS && waiting > SEND_HIGH && waiting <= SEND_HIGH + 61_000,
         "sent: {stopped}, waiting: {waiting}"

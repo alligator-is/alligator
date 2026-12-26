@@ -201,15 +201,22 @@ func fastest(t *testing.T, tok TokenBundle) time.Duration {
 func TestCostlyDecisionCounts(t *testing.T) {
 	tok := costlyToken(t, 1)
 	// a limit at which this token takes about a third of the time
-	limit := 3*fastest(t, tok) + time.Millisecond
+	limitFor := func(one time.Duration) time.Duration { return 3*one + time.Millisecond }
+	limit := limitFor(fastest(t, tok))
 	az, ask := costlyAsk(t, tok, limit)
 	peer := peerOf(2)
 	p, asked := hex.EncodeToString(peer), 0
 	for ; asked < 1000 && !az.isFull(peer); asked++ {
 		before := az.busy[p]
 		// one may also be faster than all before, or reach the limit on a busy computer
-		if d, took := ask(asked); !d.Busy && az.busy[p] == before && took*CostlyShare > limit*5/4 {
+		d, took := ask(asked)
+		if !d.Busy && az.busy[p] == before && took*CostlyShare > limit*5/4 {
 			t.Fatal("not counted:", took, "of", limit)
+		}
+		// the computer was busy while measuring and is faster now: once more, with a limit for that
+		if took*CostlyShare < limit && limitFor(took) < limit {
+			limit, asked = limitFor(took), -1
+			az, ask = costlyAsk(t, tok, limit)
 		}
 	}
 	if asked < 2 || asked == 1000 {

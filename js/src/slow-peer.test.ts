@@ -59,10 +59,14 @@ const say = (sc: SecureConn, ...frames: Frame[]) => send(sc, encodeFrames(frames
 const askMuch = (sc: SecureConn) => {
 	for (let i = 0; i < CALLS; i++) say(sc, { type: "call", id: 1 + 2 * i, method: 8, args: [] });
 };
-/** The number once it stays: the buffers of the system still grow for a while. */
-const settled = async (n: () => number) => {
-	for (let before = -1; before !== n(); await sleep(300)) before = n();
-	return n();
+/**
+ * The items sent, once they and the bytes that wait stay: the buffers of the system still grow for a while,
+ * and on a slow computer the node writes for some time before the stream has its turn.
+ */
+const settled = async (got: { sent: number }, c: RpcConn) => {
+	const now = () => `${got.sent} ${c.outbox.waiting}`;
+	for (let before = ""; before !== now(); await sleep(300)) before = now();
+	return got.sent;
 };
 
 test("answers a peer never takes: the node stops reading, then it closes (IN2)", { timeout: 20_000 }, async (t) => {
@@ -86,7 +90,7 @@ test("a peer that gives credits and does not read: the stream waits, then goes o
 	await until("connected", () => conns.length === 1);
 	const c = conns[0]!;
 	await until("full", () => c.outbox.waiting > SEND_HIGH);
-	const stopped = await settled(() => got.sent);
+	const stopped = await settled(got, c);
 	assert.ok(stopped < ITEMS && c.outbox.waiting > SEND_HIGH, `sent: ${stopped}`);
 	assert.ok(c.outbox.waiting <= SEND_HIGH + 61_000, `waiting: ${c.outbox.waiting}`);
 	await sleep(100);

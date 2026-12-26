@@ -8,7 +8,7 @@ import type { AddressInfo } from "node:net";
 import { test } from "node:test";
 import { createAccess, createTokenStore, tokenRefsOf } from "./access.ts";
 import { auditEntries, createAuditLog } from "./audit.ts";
-import { addToken, authorize, type Authorizer, BUSY_CHECKS, BUSY_SHARE, BUSY_WINDOW_MS, busyLimited, createAuthorizer, holdsValidToken, sweepBusyChecks, type TokenBundle } from "./authorizer.ts";
+import { addToken, authorize, type Authorizer, BUSY_CHECKS, BUSY_SHARE, BUSY_WINDOW_MS, busyLimited, COSTLY_SHARE, createAuthorizer, holdsValidToken, sweepBusyChecks, type TokenBundle } from "./authorizer.ts";
 import { fromHex } from "./bytes.ts";
 import { monotonicNow } from "./clock.ts";
 import { createIdentity } from "./identity.ts";
@@ -73,12 +73,27 @@ test("a decision that costs much counts, even if it ends in time (TK4)", async (
 	});
 	assert.equal(measure.busy.size, 0, "far below a fifth of 10 s");
 	// a limit at which this token takes about a quarter of the time
-	const az = await at(Math.ceil(Math.min(...times) * 4));
-	assert.equal(addToken(az, other, bundle("join")), "ok");
+	let limit = Math.ceil(Math.min(...times) * 4);
+	const withLimit = async () => {
+		const az = await at(limit);
+		assert.equal(addToken(az, other, bundle("join")), "ok");
+		return az;
+	};
+	let az = await withLimit();
 	let asked = 0;
 	// not the first `busy`: on a loaded computer that may be a single check that took too long
 	const full = () => [...az.busy.values()].some((w) => busyLimited(w, monotonicNow()));
-	while (!full() && asked < 100_000) ask(az, other, `n${asked++}`);
+	while (!full() && asked < 100_000) {
+		const from = performance.now();
+		ask(az, other, `n${asked++}`);
+		const next = Math.ceil((performance.now() - from) * 4);
+		// the computer was busy while measuring and is faster now: once more, with a limit for that
+		if (next * COSTLY_SHARE < limit * 4 && next < limit) {
+			limit = next;
+			az = await withLimit();
+			asked = 0;
+		}
+	}
 	const w = [...az.busy.values()][0]!;
 	assert.ok(asked > 1, "not after the first");
 	assert.ok(w.ms * BUSY_SHARE >= BUSY_WINDOW_MS, `after a quarter of a second: ${w.ms} ms, ${asked} calls`);

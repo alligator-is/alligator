@@ -116,13 +116,24 @@ fn costly_checks_count() {
     let mut free = at(10_000);
     let times: Vec<_> = (0..6).map(|i| ask(&mut free, i)).collect();
     assert!(times.iter().all(|(busy, _)| !busy));
-    let one = times.iter().map(|(_, t)| *t).min().unwrap();
+    let mut one = times.iter().map(|(_, t)| *t).min().unwrap();
     // a limit in whole ms at which this token takes more than a fifth of the time, but not all of it
-    let mut az = at((one.as_micros() as u64 * 9 / 2000).max(1));
-    let from = Instant::now();
+    let limit = |one: Duration| (one.as_micros() as u64 * 9 / 2000).max(1);
+    let mut az = at(limit(one));
+    let mut from = Instant::now();
     let mut asked = 0;
-    while !ask(&mut az, asked).0 {
+    loop {
+        let (busy, took) = ask(&mut az, asked);
+        if busy {
+            break;
+        }
         asked += 1;
+        // the computer was busy while measuring and is faster now: once more, with a limit for that
+        if took * COSTLY_SHARE < Duration::from_millis(limit(one)) && limit(took) < limit(one) {
+            one = took;
+            az = at(limit(one));
+            (from, asked) = (Instant::now(), 0);
+        }
         assert!(
             from.elapsed() < 5 * BUSY_WINDOW,
             "{asked} calls, one {one:?}"
