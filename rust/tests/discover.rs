@@ -340,8 +340,8 @@ async fn quic_addresses_are_skipped() {
                 async { Ok("fake") }
             },
             open_relay: None,
-            delay: None,
-            relay_delay: None,
+            delay: Some(Duration::from_secs(10)),
+            relay_delay: Some(Duration::from_secs(10)),
             on_start: None,
             late: None,
             more: None,
@@ -359,7 +359,7 @@ async fn quic_addresses_are_skipped() {
         assert_eq!(r.unwrap(), "fake");
         assert_eq!(started, texts(&[want]));
         let d = t0.elapsed();
-        assert!(d < Duration::from_millis(200), "waited {d:?} for nothing");
+        assert!(d < Duration::from_secs(5), "waited {d:?} for nothing");
     }
     let (r, started) = race(&quic).await;
     match r {

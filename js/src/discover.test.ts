@@ -149,14 +149,14 @@ test("a record with quic-v1 counts, but such an address is no attempt and holds 
 	const race = (addrs: Uint8Array[], started: string[]) => {
 		const found = parseAddressRecord(createAddressRecord(id, addrs, 3600, Date.now())).addrs;
 		assert.equal(found.length, addrs.length);
-		return raceFound(id.peerId, { hints: [], sources: [async () => found], attempt: async (a) => (started.push(multiaddrText(a)), fake) });
+		return raceFound(id.peerId, { hints: [], sources: [async () => found], delayMs: 10_000, relayDelayMs: 10_000, attempt: async (a) => (started.push(multiaddrText(a)), fake) });
 	};
 	for (const want of [tcp, relayAddr]) {
 		const started: string[] = [];
 		const t0 = Date.now();
 		assert.equal(await race([...quic, want], started), fake);
 		assert.deepEqual(started, texts([want]));
-		assert.ok(Date.now() - t0 < 200, "waited for an address that nobody dials");
+		assert.ok(Date.now() - t0 < 5000, "waited for an address that nobody dials");
 	}
 	const started: string[] = [];
 	await assert.rejects(race(quic, started), { code: "multiaddr", message: /not dialable/ });

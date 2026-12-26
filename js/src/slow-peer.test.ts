@@ -166,11 +166,11 @@ test("the budget counts what a value takes in memory, also for waiting calls (IN
 
 test("who does not read because its budget is full does not count the silence (IN16)", { timeout: 20_000 }, async (t) => {
 	const { service, dial } = await pair(t);
-	const c = serveRpc(await dial(), service, { maxBufferedBytes: 50_000, pingAfterMs: 60, pingTimeoutMs: 60 });
+	const c = serveRpc(await dial(), service, { maxBufferedBytes: 50_000, pingAfterMs: 200, pingTimeoutMs: 1000 });
 	t.after(() => closeRpc(c));
 	const s = await openStream(c, 11, KIND.output);
 	await until("full", () => c.readWaiter !== undefined);
-	await sleep(500);
+	await sleep(1500); // longer than both together
 	assert.equal(c.closed, false);
 	for (let i = 0; i < ITEMS; i++) assert.equal((await streamRecv(s)).done, false);
 	assert.equal(c.closed, false);

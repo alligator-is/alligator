@@ -237,14 +237,14 @@ func TestFullBudgetIsNoSilence(t *testing.T) { // IN16
 	var notes, sent atomic.Int64
 	svc := slowService(t, &notes, &sent)
 	n := startNode(t, svc, RPCConfig{}, Limits{})
-	c := ServeRPC(rawPeer(t, n), svc, RPCConfig{MaxBufferedBytes: 50_000, PingAfter: 60 * time.Millisecond, PingTimeout: 60 * time.Millisecond})
+	c := ServeRPC(rawPeer(t, n), svc, RPCConfig{MaxBufferedBytes: 50_000, PingAfter: 200 * time.Millisecond, PingTimeout: time.Second})
 	defer CloseRPC(c)
 	s, err := OpenStream(context.Background(), c, 11, KindOutput, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	untilOK(t, "full", func() bool { return BufferedBytes(c) > 50_000 })
-	time.Sleep(500 * time.Millisecond)
+	time.Sleep(1500 * time.Millisecond) // longer than both together
 	for i := range slowItems {
 		if _, err := StreamRecv(context.Background(), s); err != nil {
 			t.Fatal(i, err)

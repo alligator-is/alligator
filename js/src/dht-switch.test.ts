@@ -25,7 +25,7 @@ const idOf = (n: number) => createIdentity(seed(n), "classic");
 const LOCAL = new Uint8Array([127, 0, 0, 1]);
 
 async function until(what: string, ok: () => boolean | Promise<boolean>): Promise<void> {
-	for (let i = 0; i < 400; i++) {
+	for (let i = 0; i < 1500; i++) {
 		if (await ok()) return;
 		await new Promise((r) => setTimeout(r, 20));
 	}
@@ -38,8 +38,8 @@ function tempDir(t: TestContext): string {
 	return dir;
 }
 
-const service = (n: number, kNet: Uint8Array, server = true, now = Date.now): Promise<DhtService> =>
-	startDht({ now, identity: idOf(n), kNet, ips: ["127.0.0.1"], port: 0, server: () => server, tcpPort: 4100, scope: "public", perSubnet: 2, limits: { requestsPerIp: 1_000_000, storesPerIp: 1_000_000 }, timeoutMs: 300 });
+const service = (n: number, kNet: Uint8Array, server = true, now = Date.now, timeoutMs = 300): Promise<DhtService> =>
+	startDht({ now, identity: idOf(n), kNet, ips: ["127.0.0.1"], port: 0, server: () => server, tcpPort: 4100, scope: "public", perSubnet: 2, limits: { requestsPerIp: 1_000_000, storesPerIp: 1_000_000 }, timeoutMs });
 
 const pingAt = (s: DhtService, n: number, port: number) => dhtAsk(s, dhtNodeAt(s, idOf(n).peerId, LOCAL, port, null), { kind: "ping" }).then(() => "answer", (e: Error & { code: string }) => e.code);
 const ping = (s: DhtService, to: DhtService) => dhtAsk(s, dhtNodeAt(s, to.options.identity.peerId, LOCAL, to.port, null), { kind: "ping" }).then(() => "answer", (e: Error & { code: string }) => e.code);
@@ -71,7 +71,8 @@ test("the servers move to the new key without a new start contact, also one that
 	const start = async (n: number, bootstrap: string[]): Promise<NodeDht> => {
 		nets.set(n, [ONE]);
 		const options = { addrs: () => [parseMultiaddr(`/ip4/192.0.2.${n}/tcp/4100`)], bootstrap, cache: join(dir, `${n}.cache`), tickMs: 50 };
-		const d = startNodeDhtRuns(await service(n, ONE), options, () => nets.get(n)!, 50);
+		// time enough for an answer also on a slow computer: after a failure the next attempt is seconds away
+		const d = startNodeDhtRuns(await service(n, ONE, true, Date.now, 3000), options, () => nets.get(n)!, 50);
 		t.after(() => closeNodeDht(d));
 		return d;
 	};

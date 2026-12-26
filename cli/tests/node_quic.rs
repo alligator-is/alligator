@@ -4,6 +4,7 @@
 use std::io::{BufRead, BufReader};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
+use std::time::Duration;
 
 use serde_json::{Value as J, json};
 
@@ -113,7 +114,15 @@ fn commands_reach_a_node_over_quic_alone() {
         vec!["--peer", &ticket],
         vec!["--peer", &peer, "--addr", &addr],
     ] {
-        let out = ok(dir, &[&["node", "peers"][..], &to, &with].concat());
+        let mut out = String::new();
+        // at once, but the message of the last one may still be on its way
+        for _ in 0..20 {
+            out = ok(dir, &[&["node", "peers"][..], &to, &with].concat());
+            if out.ends_with(" open=1 over=quic") {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(250));
+        }
         assert_eq!(out.lines().count(), 1, "the others have ended: {out}");
         assert!(out.starts_with(&format!("{me} in 127.0.0.1:")), "{out}");
         assert!(out.ends_with(" open=1 over=quic"), "{out}");

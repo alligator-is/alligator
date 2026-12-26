@@ -192,11 +192,11 @@ func TestNodeReachableOnlyThroughItsRelay(t *testing.T) {
 	hc := HandshakeConfig{Profile: ProfileClassic, AppKey: "test", Seed: seedOf(32), Remote: b.PeerID}
 	ra, _ := ParseMultiaddr(relayAddr)
 	var sc *SecureConn
-	for range 100 { // until the reservation holds
+	for range 50 { // until the reservation holds
 		if sc, err = DialAddrsWith(ctx, [][]byte{ra}, hc, Hello{TokenRefs: TokenRefsOf(tokens)}, DialOptions{Tokens: tokens}); err == nil {
 			break
 		}
-		time.Sleep(50 * time.Millisecond)
+		time.Sleep(300 * time.Millisecond) // the relay refuses an IP above ten a second
 	}
 	if err != nil {
 		t.Fatal("over the relay:", err)
@@ -271,11 +271,11 @@ func TestHolePunchGivesADirectConnection(t *testing.T) {
 	ra, _ := ParseMultiaddr(relayAddr)
 	var relayed *RPCConn
 	var err error
-	for range 100 {
+	for range 50 {
 		if relayed, err = NodeDial(ctx, a, b.PeerID, [][]byte{ra}); err == nil {
 			break
 		}
-		time.Sleep(50 * time.Millisecond)
+		time.Sleep(300 * time.Millisecond) // the relay refuses an IP above ten a second
 	}
 	if err != nil {
 		t.Fatal("over the relay:", err)

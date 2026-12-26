@@ -6475,9 +6475,9 @@ QUIC-Adressen mit `400`. Alte und neue Knoten verstehen sich: QUIC-Adressen gehe
   Puffer. Ob ein größerer den Durchsatz ändert, ist nicht gemessen: Der Wert gilt für den ganzen Rechner.
 - **QU4zzc, die App hat keinen Schalter für `connect.quic`:** Er steht nur in node.json, wie die anderen in `connect`. Ebenso beachtet
   `alligator node … --as <node.json>` ihn nicht. Beides nur auf Wunsch.
-- **QU4zzd, zwei alte Go-Tests vertragen keine Last** (noch offen): Läuft ein Rust-Bau daneben, scheitert manchmal `TestHolePunchGivesADirectConnection` (die
-  Schleife stößt an die Grenze der Versuche je IP, bevor das Relay bereit ist) oder `TestPoolDialOnce` (die Gegenseite schließt, bevor der Test
-  die Verbindung holt). Allein laufen beide immer durch (12- und 300-mal). Die Zeilen sind älter als QUIC.
+- **QU4zzd, zwei alte Go-Tests vertrugen keine Last** (behoben 2026-12-26): `TestHolePunchGivesADirectConnection` stieß an die Grenze der Versuche je IP,
+  bevor das Relay bereit war, und bei `TestPoolDialOnce` schloss die Gegenseite, bevor der Test die Verbindung holte. Danach liefen alle Tests der drei
+  Sprachen unter Linux mit der Rechenzeit eines Prozessors für ein Fünftel oder Sechstel von ihnen; was dabei nur am Tempo hing, ist mit behoben.
 - **QU4zze, zwei leere Kacheln** (alt, erledigt 2026-12-26): Auf Französisch, Italienisch und Spanisch fehlten der Webseite die Anleitungen `port-forwarding`
   und `network-key`. Es gibt sie jetzt in allen fünf Sprachen. Fehlt einer Sprache eine Anleitung, bricht der Build ab (`guideText`). Verweist eine
   Anleitung auf einen Abschnitt, den eine ältere Übersetzung der SPEC nicht hat, fällt nur dieser Verweis weg.

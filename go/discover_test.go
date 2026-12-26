@@ -211,6 +211,7 @@ func TestRaceSkipsQUIC(t *testing.T) {
 			Sources: []AddrSource{func(context.Context, PeerID, func([][]byte)) [][]byte { return rec.Addrs }},
 			OnStart: func(a []byte) { started = append(started, addrTexts(t, [][]byte{a})[0]) },
 			Attempt: func(context.Context, []byte) (*SecureConn, error) { return fake, nil },
+			Delay:   10 * time.Second, RelayDelay: 10 * time.Second,
 		})
 		return started, sc, err
 	}
@@ -220,7 +221,7 @@ func TestRaceSkipsQUIC(t *testing.T) {
 		if err != nil || sc != fake || !slices.Equal(started, addrTexts(t, [][]byte{want})) {
 			t.Fatal(started, err)
 		}
-		if d := time.Since(t0); d > 200*time.Millisecond {
+		if d := time.Since(t0); d > 5*time.Second {
 			t.Fatalf("waited %v for an address that nobody dials", d)
 		}
 	}

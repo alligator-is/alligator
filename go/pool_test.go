@@ -189,8 +189,9 @@ func TestPoolDialOnce(t *testing.T) {
 	}
 	// An error while dialing reaches all waiters.
 	a.pool.Dial = func(context.Context, PeerID) (*RPCConn, error) { return nil, errors.New("gone") }
+	last := mustPoolGet(t, a.pool, b.id) // before b closes it
 	PoolClose(b.pool)
-	CloseRPC(mustPoolGet(t, a.pool, b.id))
+	CloseRPC(last)
 	waitFor(t, "out of the pool", func() bool { return len(PoolConns(a.pool, b.id)) == 0 })
 	if _, err := PoolGet(ctx, a.pool, b.id); err == nil || err.Error() != "gone" {
 		t.Fatalf("error while dialing: %v", err)

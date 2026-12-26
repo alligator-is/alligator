@@ -336,14 +336,14 @@ async fn who_does_not_read_for_its_own_budget_does_not_count_the_silence() {
     let (addr, _conns) = start(svc.clone(), Arc::new(RpcConfig::default)).await;
     let cfg = RpcConfig {
         max_buffered_bytes: 50_000,
-        ping_after: Some(Duration::from_millis(60)),
-        ping_timeout: Duration::from_millis(60),
+        ping_after: Some(Duration::from_millis(200)),
+        ping_timeout: Duration::from_secs(1), // so that a slow computer answers in time
         ..RpcConfig::default()
     };
     let c = serve_rpc(by_hand(&addr).await, Some(svc), cfg);
     let s = open_stream(&c, 11, KIND_OUTPUT, vec![]).await.unwrap();
     until("full", || buffered_bytes(&c) > 50_000).await;
-    sleep(Duration::from_millis(500)).await;
+    sleep(Duration::from_millis(1500)).await; // longer than both together
     for i in 0..400 {
         assert!(stream_recv(&s).await.unwrap().is_some(), "{i}");
     }
