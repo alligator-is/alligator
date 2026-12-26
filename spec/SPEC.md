@@ -961,8 +961,8 @@ trifft, lenkt so nicht die ganze Suche um:
 - Der Knoten sucht mit `find_value` unter dem Ziel von heute (UTC), in der ersten Stunde des Tages
   zugleich unter dem von gestern. Ein Server sieht vorher in seinem eigenen Speicher nach.
 - Ein Eintrag zählt nur, wenn er nach 2.1 gültig ist. Lässt er sich nicht öffnen, übergeht ihn der Knoten; der
-  Server hat trotzdem geantwortet (seit 0.172). Er sieht nämlich nur Form und Signatur, und wer Peer-ID und `appKey` kennt, aber nicht den
-  Seed, könnte sonst ehrliche Server mit einem unlesbaren Eintrag aus den Tabellen der anderen werfen.
+  Server hat trotzdem geantwortet (seit 0.172). Er sieht nämlich nur Form und Signatur: Ein Peer könnte sonst unter seinem eigenen Ziel
+  einen unlesbaren Eintrag ablegen und damit ehrliche Server aus den Tabellen aller werfen, die ihn suchen.
 - Der erste gültige Record genügt, um mit dem Wählen zu beginnen (12.1). Die Suche geht trotzdem bis zum
   Ende weiter, denn ein näherer Server kann einen neueren haben: Es gilt der mit der höchsten `seq`, und
   seine Adressen kommen in den laufenden Wettlauf dazu (seit 0.136). Steht die Verbindung, bricht der
@@ -2530,8 +2530,9 @@ eines Dienstes ab, und ein Aufruf einer solchen ID ohne definierte Methode gibt 
   35 Byte.
 - `$token` mit etwas anderem als genau einer `bstr` von 16 Byte und `$present` mit etwas
   anderem als einer Liste solcher `bstr` werden mit `ERROR 400` beantwortet. Kennt der
-  Knoten die Referenz bei `$token` nicht als eigenes Token, antwortet er mit `ERROR 404`,
-  wer das Token nicht sehen darf (8.7), bekommt `ERROR 403`, auch bei einer unbekannten Referenz.
+  Knoten die Referenz bei `$token` nicht als eigenes Token, antwortet er mit `ERROR 404`.
+  Wer keine Tokens sehen darf (8.7), erfährt das nicht: Im offenen Modus bekommt er immer `ERROR 403`, sonst wartet
+  der Aufruf auf die Zulassung.
 - `$revocations` mit etwas anderem als `[bstr, uint]` wird mit `ERROR 400` beantwortet.
   Ein Knoten ohne Speicher für Widerrufe antwortet mit `ERROR 404`.
 - `$lookup` mit etwas anderem als genau einer gültigen Peer-ID (1) wird mit `ERROR 400`
@@ -4097,7 +4098,7 @@ geprüft wird die ganze `node.json` danach (11.4).
     Standardliste nehmen, die anderen Benutzern nur Lesen erlaubt: Der Knoten sendet
     erst, wenn der Client geschrieben hat (Noise IK, der Initiator beginnt). Node.js kann auch Clients über
     das Netz nicht abweisen. Ein Knoten in Node.js unter Windows ist damit von einem anderen Computer aus erreichbar,
-    wenn dieser Computer Dateifreigaben annimmt und sich dort jemand mit dem Konto dieses Benutzers oder eines Administrators
+    wenn der Computer des Knotens Dateifreigaben annimmt und sich dort jemand mit dem Konto dieses Benutzers oder eines Administrators
     anmeldet. Wer das nicht will, setzt `local: false` oder nimmt Rust oder Go.
   - **Doppelstart**: Ist die Adresse schon belegt, MUSS der Start des lokalen
     Transports scheitern (Windows: erste Instanz mit `FILE_FLAG_FIRST_PIPE_INSTANCE`).
