@@ -169,14 +169,14 @@ pub const PRIVACY: &[(&str, &str, &str)] = &[
     ),
     (
         "privacy.attempts.what",
-        "Peer-ID, versuchte Adressen und Zahl der Fehlschläge",
-        "peer ID, addresses tried and number of failures",
+        "Peer-ID, versuchte Adressen, Zahl der Fehlschläge und ob TCP vor QUIC beginnt",
+        "peer ID, addresses tried, number of failures and whether TCP begins before QUIC",
     ),
     ("privacy.attempts.where", "Arbeitsspeicher", "memory"),
     (
         "privacy.attempts.keep",
-        "bis zur nächsten gelungenen Verbindung oder zum Neustart",
-        "until the next connection that works or the next restart",
+        "bis zur nächsten gelungenen Verbindung oder zum Neustart; TCP vor QUIC: 30 min",
+        "until the next connection that works or the next restart; TCP before QUIC: 30 min",
     ),
     (
         "privacy.counters",

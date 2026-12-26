@@ -10,6 +10,8 @@ use tokio::sync::{Notify, watch};
 use tokio::task::JoinHandle;
 
 use crate::connmgr::{Manager, manager_add, manager_relay};
+use crate::identity::PeerId;
+use crate::multiaddr::relay_base;
 use crate::netchange::NetHook;
 use crate::node_keys::{SWITCH_AHEAD_MS, announce_keys};
 use crate::pkarr_relay::{create_pkarr, publish_pkarr};
@@ -49,16 +51,50 @@ fn publish_record(r: &Record) {
     r.admin.reach.lock().unwrap().1 = rec;
 }
 
-fn set_reserved(r: &Record, i: usize, on: bool) {
-    let changed = {
+/// The reservation counts for every address of the relay.
+fn set_reserved(r: &Record, u: &RelayUse, on: bool) {
+    let mut changed = false;
+    {
         let mut g = r.admin.relays.lock().unwrap();
-        let changed = g[i].1 != on;
-        g[i].1 = on;
-        changed
-    };
+        for i in &u.index {
+            changed |= g[*i].1 != on;
+            g[*i].1 = on;
+        }
+    }
     if changed {
         publish_record(r);
     }
+}
+
+/// A relay from `"relay": {"use"}` with all its addresses there, e.g. one for QUIC and one for TCP: it
+/// holds one reservation, because a second one would replace it.
+struct RelayUse {
+    relay: PeerId,
+    addrs: Vec<Vec<u8>>,
+    /// in `Record::relays`
+    index: Vec<usize>,
+}
+
+/// Groups the addresses by their relay.
+fn relay_uses(addrs: &[Vec<u8>]) -> Vec<RelayUse> {
+    let mut out: Vec<RelayUse> = Vec::new();
+    for (i, a) in addrs.iter().enumerate() {
+        let Some((base, relay)) = relay_base(a) else {
+            continue;
+        };
+        match out.iter_mut().find(|u| u.relay == relay) {
+            Some(u) => {
+                u.addrs.push(base);
+                u.index.push(i);
+            }
+            None => out.push(RelayUse {
+                relay,
+                addrs: vec![base],
+                index: vec![i],
+            }),
+        }
+    }
+    out
 }
 
 fn is_public(r: &Record) -> bool {
@@ -80,22 +116,19 @@ async fn sleep_or_wake(d: Duration, wake: &mut watch::Receiver<u64>) {
     }
 }
 
-/// Holds a reservation at relay `i` while the node is not directly reachable (U3, U4) and
+/// Holds a reservation at a relay while the node is not directly reachable (U3, U4) and
 /// serves the accepted wishes through `relayed` (U5). The connection to the relay comes from
 /// the connection manager (PLANUNG 4f.5): an open one of the pool or a new one at the relay's
 /// address; when it goes away (e.g. a duplicate after 5.2) it reserves again at once. `wake`
 /// ends every waiting at once, with the shortest wait again (VM14); a living reservation stays.
-pub(crate) async fn relay_loop(
+async fn relay_loop(
     r: Arc<Record>,
-    i: usize,
+    u: Arc<RelayUse>,
     relayed: crate::limits::NodeShared,
     mgr: Arc<Manager>,
     mut wake: watch::Receiver<u64>,
 ) {
     use crate::relay::{RELAY_RETRY_MAX, RELAY_RETRY_MIN, relay_listen};
-    let Some((base, relay)) = crate::multiaddr::relay_base(&r.relays[i]) else {
-        return;
-    };
     let mut wait = RELAY_RETRY_MIN;
     let mut seen = *wake.borrow();
     loop {
@@ -109,12 +142,12 @@ pub(crate) async fn relay_loop(
             continue;
         }
         let mut renew = false;
-        if let Ok((conn, release)) = manager_relay(&mgr, base.clone(), relay.clone()).await {
-            let r2 = r.clone();
+        if let Ok((conn, release)) = manager_relay(&mgr, u.relay.clone(), u.addrs.clone()).await {
+            let (r2, u2) = (r.clone(), u.clone());
             let mut listen = relay_listen(
                 conn.clone(),
                 relayed.clone(),
-                Some(Box::new(move || set_reserved(&r2, i, true))),
+                Some(Box::new(move || set_reserved(&r2, &u2, true))),
             );
             // the connection goes away: reserve again on the preferred one at once, new
             // wishes over the old one would get 421
@@ -135,9 +168,9 @@ pub(crate) async fn relay_loop(
                     }
                 }
             };
-            let reserved = r.admin.relays.lock().unwrap()[i].1;
+            let reserved = r.admin.relays.lock().unwrap()[u.index[0]].1;
             renew = reserved && (moved || matches!(ended, Some(Ok(Ok(())))));
-            set_reserved(&r, i, false);
+            set_reserved(&r, &u, false);
             // gently, and only one opened for it: connections dialed over it may still run
             // (VM6c)
             release();
@@ -170,10 +203,11 @@ pub(crate) fn start_relays(
     }));
     let relayed = crate::limits::start_node(svc, cfg);
     let (tx, _) = watch::channel(0u64);
-    let tasks = (0..r.relays.len())
-        .map(|i| {
+    let tasks = relay_uses(&r.relays)
+        .into_iter()
+        .map(|u| {
             let (r, relayed, mgr) = (r.clone(), relayed.clone(), mgr.clone());
-            tokio::spawn(relay_loop(r, i, relayed, mgr, tx.subscribe()))
+            tokio::spawn(relay_loop(r, Arc::new(u), relayed, mgr, tx.subscribe()))
         })
         .collect();
     (tasks, Arc::new(move || tx.send_modify(|n| *n += 1)))

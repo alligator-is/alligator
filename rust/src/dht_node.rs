@@ -15,8 +15,8 @@ use crate::dht_guard::DhtGuardLimits;
 use crate::dht_lookup::dht_lookup;
 use crate::dht_run::{DHT_TICK, DhtRun, DhtRunOptions, dht_meet, dht_run_options};
 use crate::dht_service::{
-    DhtAddress, DhtServiceOptions, contact_count, dht_listen_ips, dht_service_options, is_server,
-    lock, start_dht,
+    DhtAddress, DhtServiceOptions, QuicShares, contact_count, dht_listen_ips, dht_service_options,
+    is_server, lock, start_dht_with,
 };
 use crate::dht_switch::{NodeDht, active_dht, start_node_dht_runs};
 use crate::dht_table::DHT_BUCKET_SIZE;
@@ -77,14 +77,16 @@ pub(crate) struct NodeDhtOptions<'a> {
     pub now: Option<Clock>,
     pub random: Random,
     pub test: DhtTest,
+    /// The parts of the endpoints that listen for QUIC, to share their port (3.2).
+    pub quic: QuicShares,
 }
 
-/// Starts the DHT of the node: `bound` are its TCP addresses (not WebSocket), they give the port;
-/// `ips` those of all its listeners, there it listens too. `None` with `"dht": false`: then there
+/// Starts the DHT of the node: `bound` are its TCP addresses (not WebSocket), they give the port, or
+/// those for QUIC if there are any (3.2); `ips` those of all its listeners, there it listens too. `None` with `"dht": false`: then there
 /// is no UDP socket and nothing is published.
 ///
-/// - `client`: any port. `server` and `auto`: `port`, by default the number of the first TCP
-///   address; if that one is not available for UDP, any (`port_taken`).
+/// - `client`: any port. `server` and `auto`: `port`, by default the number of the first QUIC or
+///   else TCP address; if that one is not available for UDP, any (`port_taken`).
 /// - `auto` is server while the node is reachable from outside, with `"scope": "lan"` always. It
 ///   keeps its port in both roles. Without a port it stays client.
 pub(crate) fn start_node_dht(
@@ -99,13 +101,17 @@ pub(crate) fn start_node_dht(
         return Ok(None);
     }
     let tcp_port = bound.first().map(SocketAddr::port);
+    let quic: Vec<SocketAddr> = o.quic.iter().map(|q| q.0).collect();
     let port = match d.mode.as_str() {
         "client" => 0,
-        _ => d.port.or(tcp_port).unwrap_or(0),
+        _ => {
+            let quic = quic.first().map(SocketAddr::port);
+            d.port.or(quic).or(tcp_port).unwrap_or(0)
+        }
     };
     if d.mode == "server" && port == 0 {
         return Err(
-            "DHT: a server needs a UDP port: set \"dht.port\" or a TCP address in \"listen\""
+            "DHT: a server needs a UDP port: set \"dht.port\" or a TCP or QUIC address in \"listen\""
                 .into(),
         );
     }
@@ -115,7 +121,7 @@ pub(crate) fn start_node_dht(
     let own = create_identity(&identity.seed, identity.profile).map_err(|e| e.to_string())?;
     let reach = o.reach;
     let k_net = (o.k_nets)().swap_remove(0);
-    let service = start_dht(DhtServiceOptions {
+    let service = DhtServiceOptions {
         ips: dht_listen_ips(ips.iter().copied()),
         port,
         or_any_port: d.port.is_none(),
@@ -135,21 +141,31 @@ pub(crate) fn start_node_dht(
         timeout: o.test.timeout,
         clock: o.test.clock,
         ..dht_service_options(own, k_net)
-    })?;
-    let (announce, bound) = (o.announce, if lan { bound.to_vec() } else { Vec::new() });
+    };
+    let service = start_dht_with(service, o.quic)?;
+    let announce = o.announce;
+    let (bound, quic) = match lan {
+        true => (bound.to_vec(), quic),
+        false => Default::default(),
+    };
     let options = DhtRunOptions {
         bootstrap: d.bootstrap.clone(),
         cache: Some(o.path.with_file_name(DHT_CACHE_FILE)),
         tick: o.test.tick,
         random: o.random,
-        ..dht_run_options(Arc::new(move || dht_own_addrs(announce(), &bound)))
+        ..dht_run_options(Arc::new(move || dht_own_addrs(announce(), &bound, &quic)))
     };
     let tick = o.test.tick.unwrap_or(DHT_TICK);
     Ok(Some(start_node_dht_runs(service, options, o.k_nets, tick)))
 }
 
-/// The addresses of the own record, in a private network (`lan`) also those of its interfaces.
-fn dht_own_addrs(announce: Vec<Vec<u8>>, lan: &[SocketAddr]) -> Vec<Vec<u8>> {
+/// The addresses of the own record, in a private network (`lan` over TCP, `lan_quic`) also those of its
+/// interfaces.
+fn dht_own_addrs(
+    announce: Vec<Vec<u8>>,
+    lan: &[SocketAddr],
+    lan_quic: &[SocketAddr],
+) -> Vec<Vec<u8>> {
     let ip = |b: Vec<u8>| match b.len() {
         4 => <[u8; 4]>::try_from(b).ok().map(IpAddr::from),
         _ => <[u8; 16]>::try_from(b).ok().map(IpAddr::from),
@@ -162,9 +178,9 @@ fn dht_own_addrs(announce: Vec<Vec<u8>>, lan: &[SocketAddr]) -> Vec<Vec<u8>> {
         ips.map(|ip| SocketAddr::new(ip, b.port()))
             .collect::<Vec<_>>()
     };
-    let own: Vec<SocketAddr> = lan.iter().flat_map(of).collect();
+    let on = |bound: &[SocketAddr]| -> Vec<SocketAddr> { bound.iter().flat_map(of).collect() };
     let mut out = announce;
-    for a in listen_multiaddrs(&own) {
+    for a in listen_multiaddrs(&on(lan), &on(lan_quic)) {
         if addr_scope(&a) == SCOPE_LAN && !out.contains(&a) {
             out.push(a);
         }
@@ -274,13 +290,14 @@ mod tests {
         let own = ["/ip4/203.0.113.5/tcp/4100", "/ip4/192.168.1.5/tcp/4100"];
         let bound = "192.168.1.5:4100 10.0.0.7:4101 127.0.0.1:4102 203.0.113.9:4103 [fe80::1]:4104";
         let bound: Vec<SocketAddr> = bound.split(' ').map(|b| b.parse().unwrap()).collect();
-        let addrs = |lan: &[SocketAddr]| -> Vec<String> {
+        let addrs = |lan: &[SocketAddr], quic: &[SocketAddr]| -> Vec<String> {
             let own = own.map(|a| parse_multiaddr(a).unwrap()).to_vec();
-            let all = dht_own_addrs(own, lan);
+            let all = dht_own_addrs(own, lan, quic);
             all.iter().map(|a| multiaddr_text(a).unwrap()).collect()
         };
-        assert_eq!(addrs(&[]), own);
-        let all = [own[0], own[1], "/ip4/10.0.0.7/tcp/4101"];
-        assert_eq!(addrs(&bound), all);
+        assert_eq!(addrs(&[], &[]), own);
+        let quic = "/ip4/192.168.1.5/udp/4100/quic-v1";
+        let all = [own[0], own[1], "/ip4/10.0.0.7/tcp/4101", quic];
+        assert_eq!(addrs(&bound, &bound[..1]), all);
     }
 }

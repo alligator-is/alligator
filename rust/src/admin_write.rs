@@ -244,6 +244,7 @@ pub fn config_value(c: &NodeConfigFile) -> Value {
                     (text("pkarr"), Value::Bool(k.pkarr)),
                     (text("lookup"), Value::Bool(k.lookup)),
                     (text("punch"), Value::Bool(k.punch)),
+                    (text("quic"), Value::Bool(k.quic)),
                     (
                         text("keep"),
                         Value::Array(k.keep.iter().map(|x| text(x)).collect()),

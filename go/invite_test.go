@@ -160,7 +160,7 @@ func TestInviteCandidatesWithListen(t *testing.T) {
 	for _, a := range []string{"127.0.0.1:4100", "0.0.0.0:4101", "[::]:4102", "203.0.113.5:4001", "[fe80::1]:4103"} {
 		bound = append(bound, netip.MustParseAddrPort(a))
 	}
-	s.SetListen(ListenMultiaddrs(bound))
+	s.SetListen(ListenMultiaddrs(bound, bound[3:4]))
 	rec, _ := ParseMultiaddr("/ip4/203.0.113.5/tcp/4001")
 	s.SetReach(ReachPublic, [][]byte{rec})
 	texts := func() (got []string) {
@@ -170,7 +170,7 @@ func TestInviteCandidatesWithListen(t *testing.T) {
 		}
 		return got
 	}
-	want := []string{"/ip4/203.0.113.5/tcp/4001", "/ip4/127.0.0.1/tcp/4100", "/ip6/fe80::1/tcp/4103"}
+	want := []string{"/ip4/203.0.113.5/tcp/4001", "/ip4/127.0.0.1/tcp/4100", "/ip6/fe80::1/tcp/4103", "/ip4/203.0.113.5/udp/4001/quic-v1"}
 	if got := texts(); !slices.Equal(got, want) {
 		t.Fatal(got)
 	}

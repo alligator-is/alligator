@@ -333,6 +333,7 @@ async fn start_rust(r: &Runner, id: u32, path: &Path) -> Result<(), AppError> {
         peer: n.peer.clone(),
         addresses: n.addresses.clone(),
         web_sockets: n.web_sockets.clone(),
+        quic: n.quic.clone(),
         local: n.local.clone(),
         discovery: n.discovery.clone(),
         methods: 0,

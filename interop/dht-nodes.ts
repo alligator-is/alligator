@@ -60,15 +60,17 @@ async function freePort(): Promise<number> {
 
 /**
  * Starts a node of this language from a fresh node.json with this `dht`; it publishes its loopback
- * address. `prepare` may put more next to node.json before.
+ * address. `prepare` may put more next to node.json before. With `quic` it also listens for QUIC, on the
+ * UDP port that the DHT then shares (SPEC 3.2).
  */
-export async function startNode(lang: Lang, dht: unknown, more: object = {}, prepare?: (path: string) => void): Promise<Node> {
+export async function startNode(lang: Lang, dht: unknown, more: object = {}, prepare?: (path: string) => void, quic = false): Promise<Node> {
 	const dir = mkdtempSync(join(tmp, `${lang}-`));
 	const path = join(dir, "node.json");
 	prepare?.(path);
-	const at = [`/ip4/127.0.0.1/tcp/${await freePort()}`];
+	const port = await freePort();
+	const at = [`/ip4/127.0.0.1/tcp/${port}`, ...(quic ? [`/ip4/127.0.0.1/udp/${port}/quic-v1`] : [])];
 	writeFileSync(path, JSON.stringify({ v: 1, seed: "node.seed", appKey: APP_KEY, profile: "classic", listen: at, announce: at, mdns: false, local: false, dht, ...more }));
-	return serve(lang, path, at[0]!);
+	return serve(lang, path, at.join("+"));
 }
 
 /** Runs the node of a node.json; `send` gives it a command and returns its answer. */

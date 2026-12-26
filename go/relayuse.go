@@ -65,8 +65,13 @@ func (r *ownRecord) publish() {
 	r.admin.SetReach(r.admin.Reach(), rec)
 }
 
-func (r *ownRecord) setReserved(i int, on bool) {
-	if r.admin.SetReserved(i, on) {
+// setReserved: the reservation counts for every address of the relay.
+func (r *ownRecord) setReserved(u *relayUse, on bool) {
+	changed := false
+	for _, i := range u.index {
+		changed = r.admin.SetReserved(i, on) || changed
+	}
+	if changed {
 		r.publish()
 	}
 }
@@ -114,14 +119,36 @@ func relaySleep(ctx context.Context, w *relayWake, d time.Duration) bool {
 	return true
 }
 
-// relayLoop holds a reservation at relay i while the node is not directly reachable (U3,
+// relayUse is a relay from "relay": {"use"} with all its addresses there, e.g. one for QUIC and one for
+// TCP: it holds one reservation, because a second one would replace it.
+type relayUse struct {
+	relay PeerID
+	bases [][]byte
+	index []int // in ownRecord.relays
+}
+
+// relayUses groups the addresses by their relay.
+func relayUses(addrs [][]byte) []*relayUse {
+	var out []*relayUse
+	for i, a := range addrs {
+		base, relay, ok := RelayBase(a)
+		if !ok {
+			continue
+		}
+		at := slices.IndexFunc(out, func(u *relayUse) bool { return u.relay == relay })
+		if at < 0 {
+			at = len(out)
+			out = append(out, &relayUse{relay: relay})
+		}
+		out[at].bases, out[at].index = append(out[at].bases, base), append(out[at].index, i)
+	}
+	return out
+}
+
+// relayLoop holds a reservation at a relay while the node is not directly reachable (U3,
 // U4) and serves the accepted wishes like incoming connections (U5). A wake ends its waiting
 // at once and starts again with the shortest wait (VM14).
-func relayLoop(ctx context.Context, n *RunningNode, rec *ownRecord, i int, wake *relayWake) {
-	base, relay, ok := RelayBase(rec.relays[i])
-	if !ok {
-		return
-	}
+func relayLoop(ctx context.Context, n *RunningNode, rec *ownRecord, u *relayUse, wake *relayWake) {
 	random := n.mgr.random
 	wait := RelayRetryMin
 	seen, _ := relayWoken(wake)
@@ -138,9 +165,9 @@ func relayLoop(ctx context.Context, n *RunningNode, rec *ownRecord, i int, wake 
 		}
 		renew := false
 		// the connection to the relay from the manager, like dialing over it (VM6c)
-		if conn, release, err := managerRelay(ctx, n.mgr, base, relay); err == nil {
-			renew = holdReservation(ctx, n, rec, i, conn)
-			rec.setReserved(i, false)
+		if conn, release, err := managerRelay(ctx, n.mgr, u.relay, u.bases...); err == nil {
+			renew = holdReservation(ctx, n, rec, u, conn)
+			rec.setReserved(u, false)
 			// gently, and only one opened for it: connections dialed over it may still run (VM6c)
 			release()
 		}
@@ -158,10 +185,10 @@ func relayLoop(ctx context.Context, n *RunningNode, rec *ownRecord, i int, wake 
 // holdReservation serves one reservation until it ends; true if it held and ended normally
 // (after 1 h or replaced) or its connection goes away (e.g. a duplicate after 5.2: new wishes
 // over it would get 421), so it is renewed at once, then on the preferred connection.
-func holdReservation(ctx context.Context, n *RunningNode, rec *ownRecord, i int, conn *RPCConn) bool {
+func holdReservation(ctx context.Context, n *RunningNode, rec *ownRecord, u *relayUse, conn *RPCConn) bool {
 	lctx, cancel := context.WithCancel(ctx)
 	defer cancel()
-	ln, err := RelayListen(lctx, conn, func() { rec.setReserved(i, true) })
+	ln, err := RelayListen(lctx, conn, func() { rec.setReserved(u, true) })
 	if err != nil {
 		return false
 	}
@@ -172,9 +199,9 @@ func holdReservation(ctx context.Context, n *RunningNode, rec *ownRecord, i int,
 	for {
 		select {
 		case err := <-done:
-			return errors.Is(err, net.ErrClosed) && rec.admin.Reserved()[i] && ctx.Err() == nil
+			return errors.Is(err, net.ErrClosed) && rec.admin.Reserved()[u.index[0]] && ctx.Err() == nil
 		case <-RPCAway(conn):
-			return rec.admin.Reserved()[i] && ctx.Err() == nil
+			return rec.admin.Reserved()[u.index[0]] && ctx.Err() == nil
 		case <-t.C:
 			if rec.public() {
 				return false // directly reachable: no relay needed (U3)

@@ -31,6 +31,8 @@ type NodeSetup struct {
 	Listen []string
 	// WSListen are the WebSocket addresses from listen (SPEC 3.1).
 	WSListen []WSTarget
+	// QUICListen are the QUIC addresses from listen as host:port (SPEC 3.2).
+	QUICListen []string
 	// Proxy is `proxy` from node.json for the node's own dials (3.1): nil = from the
 	// environment, false = none, a string = that URL.
 	Proxy any
@@ -368,6 +370,7 @@ func NodeFromConfig(n *LoadedNode, now time.Time) (*NodeSetup, error) {
 		handler = -1
 	}
 	listen := []string{}
+	var quicListen []string
 	var wsListen []WSTarget
 	var listenMa [][]byte
 	for _, m := range c.Listen {
@@ -376,6 +379,10 @@ func NodeFromConfig(n *LoadedNode, now time.Time) (*NodeSetup, error) {
 			continue
 		}
 		listenMa = append(listenMa, b)
+		if _, address, err := QUICTarget(b); err == nil {
+			quicListen = append(quicListen, address)
+			continue
+		}
 		if IsWSListen(m) {
 			if t, err := WebSocketTarget(b); err == nil {
 				wsListen = append(wsListen, t)
@@ -421,6 +428,7 @@ func NodeFromConfig(n *LoadedNode, now time.Time) (*NodeSetup, error) {
 		Lookup:     lookup,
 		Listen:     listen,
 		WSListen:   wsListen,
+		QUICListen: quicListen,
 		Proxy:      c.Proxy,
 		Roots:      roots,
 		Path:       n.Path,

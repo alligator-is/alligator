@@ -2084,6 +2084,10 @@
                   "items": {
                     "t": "str"
                   }
+                },
+                "tcp-until": {
+                  "t": "uint",
+                  "opt": true
                 }
               }
             }

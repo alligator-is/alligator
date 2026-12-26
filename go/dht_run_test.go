@@ -508,6 +508,13 @@ func TestDHTDiscovery(t *testing.T) {
 	if b.DHTPort == portB {
 		t.Error("a client takes any port")
 	}
+	defer func() { // seen once in thousands of runs: nothing was published within 20 s
+		if t.Failed() {
+			for _, n := range []*RunningNode{a, b, c} {
+				t.Logf("port %d (wanted %d): %+v", n.DHTPort, n.DHTPortTaken, DHTRunStatusOf(ActiveDHT(n.dht)))
+			}
+		}
+	}()
 	dhtUntil(t, "B and C are published", func() bool {
 		return dhtNodeLookup(t, a, b.PeerID) != "none" && dhtNodeLookup(t, a, c.PeerID) != "none"
 	})
@@ -633,8 +640,8 @@ func TestDHTOwnAddrs(t *testing.T) {
 	for _, b := range bound {
 		lan = append(lan, netip.MustParseAddrPort(b))
 	}
-	wantEqual(t, "private network", texts(dhtOwnAddrs(own, lan)), []string{"/ip4/203.0.113.5/tcp/4100", "/ip4/192.168.1.5/tcp/4100", "/ip4/10.0.0.7/tcp/4101"})
-	if got := dhtOwnAddrs(own, nil); !slices.EqualFunc(got, own, bytes.Equal) {
+	wantEqual(t, "private network", texts(dhtOwnAddrs(own, lan, []netip.AddrPort{netip.MustParseAddrPort("10.0.0.7:4100")})), []string{"/ip4/203.0.113.5/tcp/4100", "/ip4/192.168.1.5/tcp/4100", "/ip4/10.0.0.7/tcp/4101", "/ip4/10.0.0.7/udp/4100/quic-v1"})
+	if got := dhtOwnAddrs(own, nil, nil); !slices.EqualFunc(got, own, bytes.Equal) {
 		t.Errorf("public network: %v", texts(got))
 	}
 }

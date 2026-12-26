@@ -2,7 +2,7 @@ import { test } from "node:test"
 import assert from "node:assert/strict"
 import type { ConfigIssue } from "../core/identities.ts"
 import { TEXTS } from "../texts.ts"
-import { issueField, issuesOf, keptRows, keptStates, keptWaits, peerWay, reachChanges, reachCount, reachForm, reachUnused } from "./reach-form.ts"
+import { dialedAddress, issueField, issuesOf, keptRows, keptStates, keptWaits, peerWay, reachChanges, reachCount, reachForm, reachUnused } from "./reach-form.ts"
 
 test("connections: the way from via and address", () => {
 	const way = (address: string, via?: "direct" | "relay") => peerWay({ address, via })
@@ -11,6 +11,15 @@ test("connections: the way from via and address", () => {
 	for (const a of ["192.168.1.7:4100", "10.0.0.3:1", "172.16.0.1:1", "172.31.9.9:1", "169.254.1.1:1", "[fe80::1]:4100", "[fd12::1]:1", "fd12::1", "192.168.1.7"]) assert.equal(way(a, "direct"), "lan", a)
 	for (const a of ["192.0.2.7:4100", "172.32.0.1:1", "100.10.1.1:1", "[2001:db8::fe80]:4100", "2001:db8::1"]) assert.equal(way(a, "direct"), "direct", a)
 	assert.equal(way("192.0.2.7:4100"), undefined, "an older node does not say it")
+})
+
+test("connections: the address of a kept peer", () => {
+	const of = (address: string, transport?: string, more: object = {}) => dialedAddress({ address, transport, via: "direct", direction: "out", ...more })
+	assert.equal(of("192.0.2.7:4100", "tcp"), "192.0.2.7:4100")
+	assert.equal(of("192.0.2.7:4100"), "192.0.2.7:4100", "an older node has only TCP and WebSocket")
+	assert.equal(of("192.0.2.7:4100", "quic"), "/ip4/192.0.2.7/udp/4100/quic-v1")
+	assert.equal(of("[2001:db8::1]:4100", "quic"), "/ip6/2001:db8::1/udp/4100/quic-v1")
+	for (const none of [of("192.0.2.7:443", "ws"), of("relay", "relay", { via: "relay" }), of("192.0.2.7:4100", "quic", { direction: "in" })]) assert.equal(none, undefined)
 })
 
 test("connections: kept peers of the file and of the running node", () => {

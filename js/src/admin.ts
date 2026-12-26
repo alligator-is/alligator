@@ -28,6 +28,7 @@ import type { Profile } from "./identity.ts";
 import { KIND } from "./manifest.ts";
 import type { Manager } from "./connmgr.ts";
 import { multiaddrText } from "./multiaddr.ts";
+import { type TransportName, transportOf } from "./pool.ts";
 import { callError, openCalls, presentTokens, type RpcConn, type ServiceMethod } from "./rpc.ts";
 import { auditConn } from "./rpc-access.ts";
 
@@ -43,7 +44,7 @@ export const ADMIN_LIVE_BACKLOG = 1024;
  * `local` or `relay`), since when it is open (Unix time in ms), the direction and whether
  * the peer is in `connect.keep` (PLANUNG VM18).
  */
-export type PeerRecord = { conn: RpcConn; peer: Uint8Array; address: string; since: number; direction: "in" | "out"; keep: boolean };
+export type PeerRecord = { conn: RpcConn; peer: Uint8Array; address: string; transport: TransportName; since: number; direction: "in" | "out"; keep: boolean };
 
 /**
  * What the admin API knows about the node: peer ID, profile, metadata level (SPEC 5.3),
@@ -107,7 +108,7 @@ export function trackConn(s: AdminState, c: RpcConn, direction: "in" | "out"): v
 	const socket = c.sc.socket;
 	// Local transport (named pipe, Unix socket) and relayed connections (U5) have no IP address
 	const address = isRelayed(socket) ? "relay" : socket.remoteAddress === undefined ? "local" : addressText(socket.remoteAddress, socket.remotePort);
-	const r: PeerRecord = { conn: c, peer: c.peer, address, since: s.now(), direction, keep: s.kept?.(c.peer) ?? false };
+	const r: PeerRecord = { conn: c, peer: c.peer, address, transport: transportOf(c), since: s.now(), direction, keep: s.kept?.(c.peer) ?? false };
 	s.conns.set(c, r);
 	for (const f of s.watchers) f(r);
 	void c.done.then(() => {
@@ -164,6 +165,7 @@ export function peerValue(r: PeerRecord, end?: number): Value {
 		"open-calls": end === undefined ? openCalls(r.conn) : 0,
 		// over a relay or direct (local transport counts as direct); kept peer (VM18)
 		via: r.address === "relay" ? "relay" : "direct",
+		transport: r.transport,
 		keep: r.keep,
 	};
 	if (end !== undefined) m.end = end;
@@ -253,7 +255,7 @@ const PRIVACY_EXPORT = struct({
 	from: listOf(struct({ ref: BYTES, peer: BYTES, time: UINT, devices: listOf(BYTES), lost: listOf(BYTES), key: { t: "bool" } })),
 	config: listOf(struct({ path: STR, value: STR })),
 	records: listOf(struct({ addresses: listOf(STR), time: UINT, until: UINT })),
-	attempts: listOf(struct({ dial: UINT, punch: UINT, addresses: listOf(STR) })),
+	attempts: listOf(struct({ dial: UINT, punch: UINT, addresses: listOf(STR), "tcp-until": { t: "uint", opt: true } })),
 	renewals: listOf(struct({ out: orNull({ t: "bool" }), time: orNull(UINT), waiting: orNull(UINT), signed: listOf(UINT), passed: listOf(UINT) })),
 	revocations: UINT,
 	dht: { ...listOf(struct({ address: STR, seen: UINT })), opt: true },

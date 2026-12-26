@@ -126,7 +126,10 @@ func nodeFind(ctx context.Context, n *RunningNode, peer PeerID, hints [][]byte, 
 	dl := nodeDialSetup(n, peer)
 	sc, err := RaceFound(ctx, peer, FindOptions{
 		Hints:   hints,
+		More:    how.more,
 		Sources: sources,
+		QUIC:    dl.opts.QUIC,
+		Proxy:   dl.opts.Proxy,
 		Attempt: func(ctx context.Context, a []byte) (*SecureConn, error) {
 			_, _, viaRelay := RelayBase(a)
 			// a relay attempt counts once: its dial to the relay takes no place of its own

@@ -6,7 +6,7 @@
 import { tokenRefsOf, type TokenBundle } from "./token.ts";
 import { alligatorError } from "./errors.ts";
 import type { Hello } from "./hello.ts";
-import { dialTarget, HAPPY_EYEBALLS_MS, isWebSocket, relayBase, webSocketTarget } from "./multiaddr.ts";
+import { dialFault, dialTarget, HAPPY_EYEBALLS_MS, isWebSocket, relayBase, webSocketTarget } from "./multiaddr.ts";
 import type { HandshakeConfig } from "./noise.ts";
 import { proxyFor, type ProxySetting } from "./proxy.ts";
 import { relayConnect, relayConnectOwned } from "./relay.ts";
@@ -89,6 +89,8 @@ async function dialRelayVia(get: NonNullable<DialOptions["relay"]>, base: Uint8A
 export function dialAttempt(a: Uint8Array, cfg: HandshakeConfig, local: Omit<Hello, "peerId">, opts: DialOptions = {}): Attempt {
 	const r = relayBase(a);
 	if (r) {
+		const fault = dialFault(a);
+		if (fault) throw fault;
 		const via = opts.relay;
 		return (s) => (via ? dialRelayVia(via, r.base, r.relay, cfg, local, s) : dialRelay(r.base, r.relay, cfg, local, opts.tokensFor ? opts.tokensFor(r.relay) : (opts.tokens ?? []), s, opts.proxy, !!opts.tokensFor));
 	}

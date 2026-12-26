@@ -633,6 +633,7 @@ const STORES: &[(&str, &str)] = &[
     ("connmgr.states", CONN),
     ("connmgr.backoff", "attempts"),
     ("connmgr.hints", "attempts"),
+    ("connmgr.tcp_first", "attempts"),
     ("connmgr.tickets", "from peers and connect.keep: config"),
     ("connmgr_punch.running", CONN),
     ("connmgr_punch.timers", "timers of kept peers: config"),
@@ -713,6 +714,10 @@ const STORES: &[(&str, &str)] = &[
     ("punch.pending", "a running hole punching, at most 10 s"),
     ("punch.Waiters", "a running hole punching, at most 10 s"),
     ("punch_wait.PunchWaits", "attempts"),
+    (
+        "quic_node.dial",
+        "the own ports to dial from, by the own address",
+    ),
     ("relay.reservations", CONN),
     ("renewals.keys", "the keys of the network"),
     (

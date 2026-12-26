@@ -75,7 +75,11 @@ type outerConn struct {
 // dialHow is how the manager dials: search asks all sources (VM4), off with "connect": false
 // (VM19); slot: each attempt takes a place among limits.dials (VM17). Dialing a relay has
 // neither: an attempt over it already holds a place, and so do others that wait for the relay.
-type dialHow struct{ search, slot bool }
+type dialHow struct {
+	search, slot bool
+	// more: hints of callers that join the running dial
+	more <-chan [][]byte
+}
 
 // managerDial dials the hints and, with how.search, the addresses of all sources (VM4), and
 // adds the connection (with managerAdd).
@@ -94,6 +98,8 @@ type manager struct {
 	// waiting time per peer after a failed setup (VM8); locked after mu and the pool's
 	bmu     sync.Mutex
 	backoff map[PeerID]*backoffEntry
+	// until when TCP begins with a peer, because QUIC did not get through (QU4k); under bmu
+	tcpFirst map[PeerID]time.Time
 	// clock and random of the waiting times (VM20); time.Now compares by its monotonic
 	// reading (CI13)
 	now    func() time.Time
@@ -155,7 +161,7 @@ type managerOptions struct {
 func newManager(self PeerID, dial managerDial, o managerOptions) *manager {
 	noDial := func(context.Context, PeerID) (*RPCConn, error) { return nil, ErrNoAddress }
 	m := &manager{pool: NewPool(self, noDial, 0), dial: dial, onPeer: o.onPeer, states: map[PeerID]string{}, outer: map[*RPCConn]*outerConn{},
-		backoff: map[PeerID]*backoffEntry{}, now: o.now, random: o.random, seqOf: o.seqOf, search: !o.noSearch, keep: map[PeerID]*kept{}, tickets: map[PeerID][][]byte{},
+		backoff: map[PeerID]*backoffEntry{}, tcpFirst: map[PeerID]time.Time{}, now: o.now, random: o.random, seqOf: o.seqOf, search: !o.noSearch, keep: map[PeerID]*kept{}, tickets: map[PeerID][][]byte{},
 		punch: o.punch, punchWaits: map[PeerID]PunchWait{}, punching: map[PeerID]context.CancelFunc{}, punchTimers: map[PeerID]*time.Timer{}}
 	if m.now == nil {
 		m.now = time.Now
@@ -226,11 +232,35 @@ func succeeded(m *manager, peer PeerID) {
 	}
 }
 
+// managerTCPFirst: should TCP begin with this peer, because QUIC did not get through lately (QU4k)?
+func managerTCPFirst(m *manager, peer PeerID) bool {
+	m.bmu.Lock()
+	defer m.bmu.Unlock()
+	return m.now().Before(m.tcpFirst[peer])
+}
+
+// managerQUICBlocked: TCP has won although QUIC had begun before; for TCPFirstFor it is the other way
+// round.
+func managerQUICBlocked(m *manager, peer PeerID) {
+	m.bmu.Lock()
+	defer m.bmu.Unlock()
+	m.tcpFirst[peer] = m.now().Add(TCPFirstFor)
+}
+
+// sweepTCPFirst forgets what no longer counts (13.3).
+func sweepTCPFirst(m *manager) {
+	m.bmu.Lock()
+	defer m.bmu.Unlock()
+	now := m.now()
+	maps.DeleteFunc(m.tcpFirst, func(_ PeerID, until time.Time) bool { return !now.Before(until) })
+}
+
 // attempts: what the node keeps about failed setups with a peer (VM8) and failed hole punchings
-// (VM7), each in a row.
+// (VM7), each in a row, and until when TCP begins because QUIC did not get through (QU4k).
 type attempts struct {
 	dial, punch int
 	addrs       [][]byte
+	tcpUntil    time.Time // zero without
 }
 
 // managerAttempts: failed attempts with a peer and the addresses tried, for access (13.4);
@@ -245,12 +275,15 @@ func managerAttempts(m *manager, peer PeerID) (attempts, bool) {
 			a.addrs = append(a.addrs, []byte(h))
 		}
 	}
+	if until := m.tcpFirst[peer]; m.now().Before(until) {
+		a.tcpUntil = until
+	}
 	m.bmu.Unlock()
 	m.pmu.Lock()
 	w, waits := m.punchWaits[peer]
 	a.punch = w.Failures
 	m.pmu.Unlock()
-	return a, b != nil || waits
+	return a, b != nil || waits || !a.tcpUntil.IsZero()
 }
 
 // managerForget forgets the failed attempts with a peer (deletion, 13.4); false without any.
@@ -260,6 +293,9 @@ func managerForget(m *manager, peer PeerID) bool {
 		return false
 	}
 	succeeded(m, peer)
+	m.bmu.Lock()
+	delete(m.tcpFirst, peer)
+	m.bmu.Unlock()
 	m.pmu.Lock()
 	PunchSucceeded(m.punchWaits, peer)
 	m.pmu.Unlock()
@@ -398,8 +434,10 @@ func connectWith(ctx context.Context, m *manager, peer PeerID, o ConnectOptions,
 				}
 				succeeded(m, peer) // new hints: back to 1 s
 			}
-			d = &poolDial{done: make(chan struct{})}
+			d = &poolDial{done: make(chan struct{}), hints: o.Addrs, more: make(chan [][]byte, dialJoins)}
 			p.dialing[key] = d
+		} else {
+			joinDial(d, o.Addrs)
 		}
 		p.mu.Unlock()
 		if !waiting {
@@ -409,14 +447,15 @@ func connectWith(ctx context.Context, m *manager, peer PeerID, o ConnectOptions,
 				timeout = ConnectTimeout
 			}
 			dctx, cancel := context.WithTimeout(ctx, timeout)
+			how.more = d.more
 			c, err := m.dial(dctx, peer, o.Addrs, how)
 			cancel()
 			p.mu.Lock()
-			closed := p.closed
+			closed, hints := p.closed, d.hints
 			p.mu.Unlock()
 			// cancelled by the caller: no failure of the peer
 			if err != nil && ctx.Err() == nil && !closed && !errors.Is(err, ErrLimit) {
-				failed(m, peer, o.Addrs, relayReason(err))
+				failed(m, peer, hints, relayReason(err))
 			}
 			p.mu.Lock()
 			delete(p.dialing, key)
@@ -461,12 +500,12 @@ func managerCall(ctx context.Context, m *manager, peer PeerID, name string, args
 }
 
 // managerRelay: a connection to a relay for dialing over it (VM6c), an open one of the node
-// or a new one. A new one closes gently when its last inner connection ends; an existing one
-// stays.
-func managerRelay(ctx context.Context, m *manager, base []byte, relay PeerID) (*RPCConn, func(), error) {
+// or a new one, at one of its addresses. A new one closes gently when its last inner connection
+// ends; an existing one stays.
+func managerRelay(ctx context.Context, m *manager, relay PeerID, bases ...[]byte) (*RPCConn, func(), error) {
 	had := PoolPeek(m.pool, relay)
-	// the relay at its address, without searching and without a place of its own (VM6c, VM17)
-	conn, err := connectWith(ctx, m, relay, ConnectOptions{Addrs: [][]byte{base}}, dialHow{})
+	// the relay at its addresses, without searching and without a place of its own (VM6c, VM17)
+	conn, err := connectWith(ctx, m, relay, ConnectOptions{Addrs: bases}, dialHow{})
 	if err != nil {
 		return nil, nil, err
 	}

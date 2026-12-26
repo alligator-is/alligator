@@ -95,7 +95,7 @@ export function checkPeerAddr(b: Uint8Array): void {
 	});
 }
 
-/** Whether a multiaddr names `quic-v1`: valid for others (SPEC 2), but this library cannot listen there. */
+/** Whether a multiaddr names `quic-v1` (SPEC 3.2). This library has no QUIC, but Go and Rust nodes do. */
 export const isQuicAddr = (b: Uint8Array): boolean => multiaddrComponents(b).some((c) => c.name === "quic-v1");
 
 /**
@@ -422,16 +422,28 @@ function componentsLength(cs: MaComponent[]): number {
 	return cs.reduce((n, c) => n + uvarint(MA[c.name]).length + (SIZE[c.name] < 0 ? uvarint(c.value.length).length : 0) + c.value.length, 0);
 }
 
+/** Whether this is a direct address over the network: for TCP, WebSocket or QUIC (3.2). */
+export function isNetAddr(b: Uint8Array): boolean {
+	if (isWebSocket(b)) return true;
+	const names = multiaddrComponents(b).map((c) => c.name);
+	if (names.length === 3 && names[1] === "udp" && names[2] === "quic-v1") return names[0] !== "unix";
+	try {
+		return dialTarget(b).network !== "unix";
+	} catch {
+		return false;
+	}
+}
+
 /**
  * A relay address (12.3) split into the address of the relay and its peer ID; `undefined`
- * for any other multiaddr or a relay that is not reached over tcp or WebSocket.
+ * for any other multiaddr or a relay that is not reached over tcp, WebSocket or QUIC.
  */
 export function relayBase(b: Uint8Array): { base: Uint8Array; relay: Uint8Array } | undefined {
 	try {
 		const cs = multiaddrComponents(b);
 		if (cs.length < 3 || cs.at(-1)!.name !== "alg-relay") return undefined;
 		const base = b.slice(0, componentsLength(cs.slice(0, -1)));
-		if (!isWebSocket(base) && dialTarget(base).network === "unix") return undefined;
+		if (!isNetAddr(base)) return undefined;
 		return { base, relay: cs.at(-1)!.value };
 	} catch {
 		return undefined;
@@ -440,9 +452,10 @@ export function relayBase(b: Uint8Array): { base: Uint8Array; relay: Uint8Array 
 
 /** Why an address cannot be dialed, neither directly nor over a relay; `undefined` if it can. */
 export function dialFault(b: Uint8Array): unknown {
-	if (isWebSocket(b) || relayBase(b)) return undefined;
+	const base = relayBase(b)?.base ?? b;
+	if (isWebSocket(base)) return undefined;
 	try {
-		dialTarget(b);
+		dialTarget(base);
 		return undefined;
 	} catch (e) {
 		return e;

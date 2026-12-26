@@ -4,7 +4,7 @@ import { PeopleRegular } from "@fluentui/react-icons"
 import { defineService } from "../core/service-container.ts"
 import { RunServiceIdentity, ShellServiceIdentity, type KeptPeers, type NodeEntry } from "../core/identities.ts"
 import { peersReducer, type PeerItem } from "../services/live.ts"
-import { keptRows, keptStates, keptWaits, peerWay } from "../services/reach-form.ts"
+import { dialedAddress, keptRows, keptStates, keptWaits, peerWay } from "../services/reach-form.ts"
 import { useText } from "../shell/Shell.tsx"
 import { useOptionalService } from "../shell/use-store.ts"
 import { useAction } from "./access-panels.tsx"
@@ -62,7 +62,7 @@ export function PeersPanel() {
 		return (
 			<Tooltip content={t(hint)} relationship="description">
 				<Switch checked={file.peers.includes(peer)} disabled={file.off || action.busy} aria-label={t("peers.keep")} data-keep={peer} style={{ marginBlock: -6 }}
-					onChange={(_, d) => keep(peer, d.checked, p.direction === "out" && p.via === "direct" ? p.address : undefined)} />
+					onChange={(_, d) => keep(peer, d.checked, dialedAddress(p))} />
 			</Tooltip>
 		)
 	}

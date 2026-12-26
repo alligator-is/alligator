@@ -21,7 +21,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock, Weak};
 use std::time::Duration;
 
-use tokio::sync::watch;
+use tokio::sync::{mpsc, watch};
 
 use crate::cbor::Value;
 use crate::connmgr_keep::keep_tick;
@@ -32,7 +32,10 @@ use crate::goaway::app_calls;
 use crate::guests::{RelayRefusal, relay_reason};
 use crate::hold::hold_end;
 use crate::identity::PeerId;
-use crate::pool::{Pool, PoolError, dial_fn, new_pool, pool_all, pool_conns, pool_peek, preferred};
+use crate::pool::{
+    Pool, PoolError, dial_fn, dial_state_with, join_dial, new_pool, pool_all, pool_conns,
+    pool_peek, preferred,
+};
 use crate::rpc::{
     CODE_GOING_AWAY, CODE_UNREACHABLE, CallError, DEFAULT_DRAIN_GRACE, GOAWAY_END, RpcConn,
     call_error, close_rpc, goaway_rpc, invoke_name, rpc_closed, rpc_done, rpc_relayed,
@@ -59,6 +62,9 @@ pub const PEER_CLOSING: &str = "closing";
 
 /// Default deadline for setting up a connection (VM3, VM-F9).
 pub const CONNECT_TIMEOUT: Duration = Duration::from_secs(15);
+/// After TCP has won although QUIC had begun before, TCP begins with this peer for so long, or until the
+/// network changes (12.1).
+pub const TCP_FIRST_FOR: Duration = Duration::from_secs(30 * 60);
 /// How long closing the node waits for open calls.
 pub const CLOSE_NODE_WAIT: Duration = Duration::from_secs(2);
 
@@ -117,10 +123,11 @@ pub(crate) type ManagerDialFuture =
 /// How the manager dials: `search` asks all sources (VM4), off with `"connect": false`
 /// (VM19); `slot`: each attempt takes a place among `limits.dials` (VM17). Dialing a relay has
 /// neither: an attempt over it already holds a place, and so do others that wait for the relay.
-#[derive(Clone, Copy, Debug)]
 pub(crate) struct DialHow {
     pub(crate) search: bool,
     pub(crate) slot: bool,
+    /// Hints of callers that join the running dial.
+    pub(crate) more: Option<mpsc::Receiver<Vec<Vec<u8>>>>,
 }
 
 /// Dials the hints and, with `search`, the addresses of all sources (VM4), and adds the
@@ -183,6 +190,8 @@ pub struct Manager {
     state: Mutex<ManagerState>,
     /// waiting time per peer after a failed setup (VM8); locked after `state` and the pool
     pub(crate) backoff: Mutex<HashMap<PeerId, Backoff>>,
+    /// until when (ms of the clock) TCP begins with a peer, because QUIC did not get through (QU4k)
+    pub(crate) tcp_first: Mutex<HashMap<PeerId, u64>>,
     pub(crate) now: Clock,
     pub(crate) random: Random,
     seq_of: SeqOf,
@@ -213,6 +222,7 @@ pub(crate) fn new_manager(self_id: PeerId, o: ManagerOptions) -> Arc<Manager> {
         on_peer: o.on_peer,
         state: Mutex::default(),
         backoff: Mutex::default(),
+        tcp_first: Mutex::default(),
         // waiting times with a monotonic clock: setting the system clock back stretches
         // nothing (CI13)
         now: o
@@ -306,20 +316,42 @@ fn succeeded(m: &Manager, peer: &PeerId) {
     }
 }
 
+/// Should TCP begin with this peer, because QUIC did not get through lately (QU4k)?
+pub(crate) fn manager_tcp_first(m: &Manager, peer: &PeerId) -> bool {
+    let now = (m.now)();
+    (m.tcp_first.lock().unwrap().get(peer)).is_some_and(|until| now < *until)
+}
+
+/// TCP has won although QUIC had begun before; for [`TCP_FIRST_FOR`] it is the other way round.
+pub(crate) fn manager_quic_blocked(m: &Manager, peer: &PeerId) {
+    let until = (m.now)() + TCP_FIRST_FOR.as_millis() as u64;
+    m.tcp_first.lock().unwrap().insert(peer.clone(), until);
+}
+
+/// Forgets what no longer counts (13.3).
+pub(crate) fn sweep_tcp_first(m: &Manager) {
+    let now = (m.now)();
+    m.tcp_first.lock().unwrap().retain(|_, until| now < *until);
+}
+
 /// What the node keeps about failed setups with a peer (VM8) and failed hole punchings (VM7),
-/// each in a row.
+/// each in a row, and until when TCP begins because QUIC did not get through (QU4k).
 pub(crate) struct Attempts {
     pub(crate) dial: u32,
     pub(crate) punch: u32,
     pub(crate) addrs: Vec<Vec<u8>>,
+    pub(crate) tcp_until: Option<u64>,
 }
 
 /// Failed attempts with a peer and the addresses tried, for access (13.4); `None` without any.
 pub(crate) fn manager_attempts(m: &Manager, peer: &PeerId) -> Option<Attempts> {
     let punch = punch_failures(&m.punching.lock().unwrap(), peer);
+    let now = (m.now)();
+    let tcp_until = m.tcp_first.lock().unwrap().get(peer).copied();
+    let tcp_until = tcp_until.filter(|until| now < *until);
     let g = m.backoff.lock().unwrap();
     let b = g.get(peer);
-    if b.is_none() && punch.is_none() {
+    if b.is_none() && punch.is_none() && tcp_until.is_none() {
         return None;
     }
     let mut addrs: Vec<_> = b.iter().flat_map(|b| b.hints.iter().cloned()).collect();
@@ -328,6 +360,7 @@ pub(crate) fn manager_attempts(m: &Manager, peer: &PeerId) -> Option<Attempts> {
         dial: b.map_or(0, |b| b.failures),
         punch: punch.unwrap_or(0),
         addrs,
+        tcp_until,
     })
 }
 
@@ -338,6 +371,7 @@ pub(crate) fn manager_forget(m: &Manager, peer: &PeerId) -> bool {
         return false;
     }
     succeeded(m, peer);
+    m.tcp_first.lock().unwrap().remove(peer);
     punch_forget(&mut m.punching.lock().unwrap(), peer);
     report(m, peer);
     true
@@ -496,6 +530,7 @@ pub(crate) fn dial_how(m: &Manager) -> DialHow {
     DialHow {
         search: m.search,
         slot: true,
+        more: None,
     }
 }
 
@@ -519,8 +554,11 @@ pub(crate) async fn connect_with(
             ) {
                 return Ok(c);
             }
-            match st.dialing.get(peer) {
-                Some(rx) => (rx.clone(), None),
+            match st.dialing.get_mut(peer) {
+                Some(d) => {
+                    join_dial(d, &o.addrs);
+                    (d.ended.clone(), None)
+                }
                 None => {
                     let mut g = m.backoff.lock().unwrap();
                     if let Some(b) = g.get(peer).filter(|b| now < b.until) {
@@ -537,12 +575,17 @@ pub(crate) async fn connect_with(
                     }
                     drop(g);
                     let (tx, rx) = watch::channel(None);
-                    st.dialing.insert(peer.clone(), rx.clone());
-                    (rx, Some(tx))
+                    let (d, more) = dial_state_with(rx.clone(), &o.addrs);
+                    st.dialing.insert(peer.clone(), d);
+                    (rx, Some((tx, more)))
                 }
             }
         };
-        if let Some(tx) = dial_here {
+        if let Some((tx, more)) = dial_here {
+            let how = DialHow {
+                more: Some(more),
+                ..how
+            };
             let guard = Dialing(m, peer);
             report(m, peer);
             let dial = m.dial.get().cloned().ok_or(ConnectError::NoAddress)?;
@@ -555,9 +598,13 @@ pub(crate) async fn connect_with(
             // not when the node is being closed or for a limit; a caller that cancels drops
             // this future before
             if let Err(e) = &r {
-                let closed = m.pool.state.lock().unwrap().closed;
+                let (closed, hints) = {
+                    let st = m.pool.state.lock().unwrap();
+                    let hints = st.dialing.get(peer).map(|d| d.hints.clone());
+                    (st.closed, hints.unwrap_or_default())
+                };
                 if !closed && !matches!(e, ConnectError::Limit(_) | ConnectError::Closed) {
-                    failed(m, peer, &o.addrs, relay_reason(&e.to_string()));
+                    failed(m, peer, &hints, relay_reason(&e.to_string()));
                 }
             }
             drop(guard);
@@ -605,23 +652,24 @@ pub(crate) async fn manager_call(
     }
 }
 
-/// A connection to a relay for dialing over it (VM6c), an open one of the node or a new one,
-/// and what to run when the inner connection ends. A new one closes gently when its last
+/// A connection to a relay for dialing over it (VM6c), an open one of the node or a new one at one of
+/// its addresses, and what to run when the inner connection ends. A new one closes gently when its last
 /// inner connection ends; an existing one stays.
 pub(crate) async fn manager_relay(
     m: &Arc<Manager>,
-    base: Vec<u8>,
     relay: PeerId,
+    addrs: Vec<Vec<u8>>,
 ) -> Result<(RpcConn, Box<dyn FnOnce() + Send>), TransportError> {
     let had = pool_peek(&m.pool, &relay);
     let o = ConnectOptions {
-        addrs: vec![base],
+        addrs,
         timeout: None,
     };
-    // the relay at its address, without searching and without a place of its own (VM6c, VM17)
+    // the relay at its addresses, without searching and without a place of its own (VM6c, VM17)
     let how = DialHow {
         search: false,
         slot: false,
+        more: None,
     };
     let conn = connect_with(m, &relay, &o, how)
         .await

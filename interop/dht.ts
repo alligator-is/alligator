@@ -14,6 +14,7 @@
  * - Twelve nodes, four per language, know only the address of the first one: each finds the
  *   addresses of each other one in the DHT, and calls it only with its peer ID. The next day
  *   (moved clocks) they still do. One per language starts again with nothing but its `dht.cache`.
+ *   Three each in Go and Rust listen for QUIC on the port of the DHT, and publish that address, too.
  * - `"verify"` and `"paths"` against nodes without a token and attackers: interop/dht-verify.ts.
  * - `"metadata": 2` with `"dht"`: refused with `conflict`.
  *
@@ -96,14 +97,14 @@ function udpSockets(pid: number): number | undefined {
  */
 const NEAREST = /^ready contacts=11 .*published=[5-8]$/;
 
-/** The searches of twelve nodes, four per language. */
+/** The searches of twelve nodes, four per language; three each in Go and Rust share the port with QUIC. */
 async function twelve(): Promise<void> {
 	const limits = { dhtRequestsPerIp: 10_000, dhtStoresPerIp: 10_000, dialsPerIp: 1000, handshakeRate: 1000, connectionsPerIp: 1000 }; // all have the same IP here
 	const more = { limits, mode: "open", connect: { lookup: false } };
 	const all: Member[] = [];
 	const add = async (i: number, bootstrap: string[]) => {
 		const lang = langs[i % 3]!;
-		all[i] = { name: `${lang}${Math.floor(i / 3) + 1}`, lang, node: await startNode(lang, { mode: "server", bootstrap }, more) };
+		all[i] = { name: `${lang}${Math.floor(i / 3) + 1}`, lang, node: await startNode(lang, { mode: "server", bootstrap }, more, undefined, i >= 3 && lang !== "ts") };
 	};
 	await add(0, []);
 	await Promise.all(Array.from({ length: 11 }, (_, i) => add(i + 1, [`/ip4/127.0.0.1/udp/${all[0]!.node.port}`])));

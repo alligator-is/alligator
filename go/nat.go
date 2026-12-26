@@ -52,13 +52,28 @@ func SocketMultiaddr(a netip.AddrPort) []byte {
 	return b
 }
 
-// tcpRemote is the address of the other side, false over the local transport.
-func tcpRemote(c *RPCConn) (netip.AddrPort, bool) {
-	t, ok := c.SC.Conn.RemoteAddr().(*net.TCPAddr)
-	if !ok || isLocalAddr(t) {
-		return netip.AddrPort{}, false
+// directRemote is the address of the other side over TCP or QUIC, false over the local transport and
+// a relay.
+func directRemote(c *RPCConn) (netip.AddrPort, bool) {
+	switch a := c.SC.Conn.RemoteAddr().(type) {
+	case *net.TCPAddr:
+		return a.AddrPort(), !isLocalAddr(a)
+	case *net.UDPAddr:
+		return a.AddrPort(), true
 	}
-	return t.AddrPort(), true
+	return netip.AddrPort{}, false
+}
+
+// remoteMultiaddr is directRemote as a multiaddr.
+func remoteMultiaddr(c *RPCConn) ([]byte, bool) {
+	a, ok := directRemote(c)
+	switch {
+	case !ok:
+		return nil, false
+	case TransportOf(c) == "quic":
+		return quicMultiaddr(a), true
+	}
+	return SocketMultiaddr(a), true
 }
 
 var natDescribe = map[string]map[string]any{
@@ -116,7 +131,7 @@ func natMethods(hs HandshakeConfig, d *dialbacks) []ServiceMethod {
 			return "", NewCallError(CodeBadRequest, "only ip4 or ip6 with tcp")
 		}
 		ip, _ := netip.AddrFromSlice(cs[0].Value)
-		from, ok := tcpRemote(r.Conn)
+		from, ok := directRemote(r.Conn)
 		if !ok || from.Addr().Unmap() != ip.Unmap() {
 			return "", NewCallError(CodeForbidden, "not the address of the caller")
 		}
@@ -139,8 +154,8 @@ func natMethods(hs HandshakeConfig, d *dialbacks) []ServiceMethod {
 			if len(r.Args) != 0 {
 				return nil, NewCallError(CodeBadRequest, "no arguments")
 			}
-			if a, ok := tcpRemote(r.Conn); ok {
-				return SocketMultiaddr(a), nil
+			if a, ok := remoteMultiaddr(r.Conn); ok {
+				return a, nil
 			}
 			return nil, nil
 		}},

@@ -333,9 +333,8 @@ func TestQUICManyHalfOpenCostNewcomersARetry(t *testing.T) {
 		t.Fatalf("%d Retry packets for the first ones", n)
 	}
 
-	through := *b
-	through.Addr = quicRelay(t, b.Addr, false, &late)
-	c, s := quicPair(t, openTestQUIC(t, QUICOptions{}), &through, ProfileClassic)
+	through := &QUICEndpoint{Addr: quicRelay(t, b.Addr, false, &late), listener: b.listener}
+	c, s := quicPair(t, openTestQUIC(t, QUICOptions{}), through, ProfileClassic)
 	if n := late.Load(); n != 1 {
 		t.Fatalf("%d Retry packets, it had to show its address first", n)
 	}

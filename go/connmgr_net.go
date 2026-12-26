@@ -11,7 +11,8 @@ import (
 	"slices"
 )
 
-// managerNetChanged: the node's network changed (VM14). Every waiting time ends (VM8, VM7),
+// managerNetChanged: the node's network changed (VM14). Every waiting time ends (VM8, VM7), also the
+// one during which TCP begins (QU4k),
 // kept peers are set up anew at once, also next to an open connection (5.2 keeps the newer
 // one, the open one stays as long as it lives), and relayed connections try hole punching
 // again. Returns the parts reached: "keep", "punch"; nothing on a closed node.
@@ -30,6 +31,7 @@ func managerNetChanged(m *manager) []string {
 		waited = append(waited, peer)
 	}
 	clear(m.backoff)
+	clear(m.tcpFirst) // UDP may get through here
 	m.bmu.Unlock()
 	// a peer reported in backoff is idle now (kept ones go on below)
 	for _, peer := range waited {

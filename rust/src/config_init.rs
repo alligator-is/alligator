@@ -102,7 +102,7 @@ pub fn node_config_schema() -> J {
         "appKey": {"type": "string", "minLength": 1, "maxLength": 256, "description": "key of the application; only nodes with the same appKey talk to each other"},
         "appKeyFile": {"type": "string", "minLength": 1, "description": "path of a file with the appKey in one line, relative to node.json, instead of appKey; never check it in"},
         "profile": {"enum": ["pq", "classic"], "default": "pq", "description": "pq: X25519 + ML-KEM-768 and ML-DSA seals; classic: X25519 and Ed25519 only"},
-        "listen": strings("addresses to listen on, e.g. /ip4/127.0.0.1/tcp/4100"),
+        "listen": strings("addresses to listen on, e.g. /ip4/127.0.0.1/tcp/4100; QUIC: /ip4/127.0.0.1/udp/4100/quic-v1"),
         "announce": {"type": ["array", "null"], "items": {"type": "string"}, "maxItems": MAX_ANNOUNCE, "description": "addresses of the own record; null = the public ones from listen"},
         "pkarr": {"type": "array", "items": {"type": "string", "pattern": "^https?://"}, "maxItems": MAX_PKARR_RELAYS, "description": "own pkarr relays; empty = off"},
         "roots": {"type": "array", "description": "root IDs whose tokens the node accepts; with a scope only these method prefixes and groups count",
@@ -149,12 +149,13 @@ pub fn node_config_schema() -> J {
         "properties": {"pkarr": {"type": "boolean", "default": true, "description": "ask the relays in pkarr and, with mainline, the Mainline DHT"},
             "lookup": {"type": "boolean", "default": true, "description": "ask up to 3 connected peers with $lookup"},
             "punch": {"type": "boolean", "default": true, "description": "try a direct connection by hole punching when one runs over a relay (only with nat.punch); after a failure again in 30 min, doubled up to 24 h"},
+            "quic": {"type": "boolean", "default": true, "description": "dial QUIC addresses of others, on the same IP address before TCP; not in a node in TypeScript and not with metadata 2"},
             "keep": {"type": "array", "items": {"type": "string", "minLength": 1}, "maxItems": MAX_KEEP, "uniqueItems": true, "default": [], "description": "peers kept connected all the time, each a peer ID or a ticket alg1… (its addresses are used for every connection to it); not the own peer ID"}}});
     let peers_schema = json!({"type": "object", "maxProperties": MAX_NAMED_PEERS, "propertyNames": {"pattern": "^[A-Za-z0-9._-]{1,64}$"}, "additionalProperties": {"type": "string", "minLength": 1}, "default": {},
         "description": "other nodes by name, each a peer ID or a ticket alg1… (its addresses are used for every connection to it); entered by alligator allow, read with named_peer; not the own peer ID"});
     let dht_schema = json!({"type": ["boolean", "object"], "default": false, "additionalProperties": false, "description": "the own DHT of the network: true (all defaults), false or an object, which means on; not with metadata 2",
         "properties": {"mode": {"enum": DHT_MODES, "default": "auto", "description": "auto: server while reachable from outside, otherwise client"},
-            "port": {"type": ["integer", "null"], "minimum": 1, "maximum": 65535, "default": null, "description": "UDP port of a server; null = the number of the first TCP address in listen"},
+            "port": {"type": ["integer", "null"], "minimum": 1, "maximum": 65535, "default": null, "description": "UDP port of a server; null = the number of the first QUIC address in listen, otherwise of the first TCP address"},
             "bootstrap": {"type": "array", "items": {"type": "string", "pattern": "/udp/"}, "maxItems": MAX_DHT_BOOTSTRAP, "uniqueItems": true, "default": [], "description": "start contacts: /ip4/<ip>/udp/<port>, optionally /alg-dht/<peer-id>"},
             "scope": {"enum": DHT_SCOPES, "default": "public", "description": "lan: also private addresses, for networks that are private as a whole"},
             "verify": {"type": "boolean", "default": false, "description": "only contacts that have shown a valid token"},

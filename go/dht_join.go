@@ -78,7 +78,7 @@ func dhtCallJoin(ctx context.Context, j *DHTJoin, c *RPCConn) error {
 func dhtJoin(ctx context.Context, j *DHTJoin, node DHTNode) (bool, error) {
 	c := j.Peek(node.PeerID)
 	if c != nil {
-		if _, direct := tcpRemote(c); !direct {
+		if _, direct := directRemote(c); !direct {
 			c = nil
 		}
 	}
@@ -106,7 +106,7 @@ func DHTJoinMethod(j *DHTJoin, id uint64) ServiceMethod {
 		if len(r.Args) != 0 {
 			return nil, badRequest("no arguments")
 		}
-		if _, direct := tcpRemote(r.Conn); !direct || r.Peer == "" {
+		if _, direct := directRemote(r.Conn); !direct || r.Peer == "" {
 			return nil, NewCallError(CodeForbidden, "only over a direct connection")
 		}
 		services := j.Services()

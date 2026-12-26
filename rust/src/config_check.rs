@@ -7,7 +7,8 @@ use crate::config::{
     default_node_limits,
 };
 use crate::config_values::{
-    check_int, is_listen_addr, is_origin, is_proxy_url, is_relay_url, is_trusted_proxy, ws_listen,
+    check_int, is_listen_addr, is_origin, is_proxy_url, is_quic_listen, is_relay_url,
+    is_trusted_proxy, ws_listen,
 };
 use crate::roots::{parse_root_id_text, root_id_profile, root_id_text};
 use serde_json::Value as J;
@@ -408,7 +409,7 @@ pub fn check_node_config(raw: &J) -> Result<NodeConfigFile, Vec<ConfigIssue>> {
                                 &path,
                                 "format",
                                 format!(
-                                    "not a relay address: {t} (…/tcp/<port>/alg-relay/<peer-id>)"
+                                    "not a relay address: {t} (…/tcp/<port>/alg-relay/<peer-id> or …/udp/<port>/quic-v1/alg-relay/<peer-id>)"
                                 ),
                             );
                             continue;
@@ -601,6 +602,11 @@ pub fn check_node_config(raw: &J) -> Result<NodeConfigFile, Vec<ConfigIssue>> {
                     format!("{s} needs \"ws.tls\" (certificate and key)"),
                 );
             }
+            if metadata == 2 && is_quic_listen(s) {
+                let text =
+                    format!("in metadata level 2 the node does not use QUIC (SPEC 5.3): {s}");
+                add(path, "conflict", text);
+            }
             Some(s.to_string())
         } else {
             add(
@@ -622,11 +628,6 @@ pub fn check_node_config(raw: &J) -> Result<NodeConfigFile, Vec<ConfigIssue>> {
                     add(path, "format", format!("not a valid multiaddr: {s}"));
                     return None;
                 };
-                if crate::multiaddr::is_quic_addr(&b) {
-                    let text = format!("this node cannot be reached over quic-v1: {s}");
-                    add(path, "format", text);
-                    return None;
-                }
                 if seen_ma.contains(&b) {
                     add(
                         path,

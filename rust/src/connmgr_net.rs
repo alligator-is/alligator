@@ -1,5 +1,5 @@
 //! The connection manager after a network change (PLANUNG VM14, step 4f.7): every waiting time
-//! ends (VM8, VM7), kept peers are set up anew at once, also next to an open connection (5.2
+//! ends (VM8, VM7), also the one during which TCP begins (QU4k), kept peers are set up anew at once, also next to an open connection (5.2
 //! keeps the newer one), and relayed connections try hole punching again.
 //!
 //! Same in TS (`connmgr.ts`) and Go (`connmgr_net.go`).
@@ -12,7 +12,7 @@ use crate::connmgr::{CONNECT_TIMEOUT, ConnectError, Manager, report};
 use crate::connmgr_keep::{Kept, keep_tick, manager_kept};
 use crate::connmgr_punch::punch_net_renew;
 use crate::identity::PeerId;
-use crate::pool::{PoolError, preferred};
+use crate::pool::{PoolError, dial_state, preferred};
 
 /// The node's network changed (VM14): every waiting time ends (VM8, VM7), kept peers are set
 /// up anew at once, also next to an open connection (5.2 keeps the newer one, the open one
@@ -29,6 +29,7 @@ pub fn manager_net_changed(m: &Arc<Manager>) -> Vec<String> {
         }
         waited.push(peer);
     }
+    m.tcp_first.lock().unwrap().clear(); // UDP may get through here
     // a peer reported in `backoff` is idle now (kept ones go on below)
     for peer in waited.iter().filter(|p| !manager_kept(m, p)) {
         report(m, peer);
@@ -74,7 +75,7 @@ fn keep_renew(m: &Arc<Manager>, k: &Arc<Kept>) {
             return keep_tick(m, k);
         }
         // like a dial of `node_connect`: others wait for it
-        st.dialing.insert(k.peer.clone(), rx);
+        st.dialing.insert(k.peer.clone(), dial_state(rx));
     }
     let guard = Renewing(m.clone(), k.peer.clone());
     let (m, k) = (m.clone(), k.clone());

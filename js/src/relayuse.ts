@@ -44,9 +44,31 @@ export function publishRecord(r: OwnRecord): void {
 	r.admin.reach = { state: r.admin.reach.state, addrs: rec };
 }
 
-function setReserved(r: OwnRecord, i: number, on: boolean): void {
-	if (r.admin.relays[i]!.reserved === on) return;
-	r.admin.relays[i]!.reserved = on;
+/**
+ * A relay from `"relay": {"use"}` with all its addresses there, e.g. one for QUIC and one for TCP: it
+ * holds one reservation, because a second one would replace it.
+ */
+export type RelayUse = { relay: PeerId; bases: Uint8Array[]; index: number[] };
+
+/** Groups the addresses by their relay; `index` is the place in `addrs`. */
+export function relayUses(addrs: Uint8Array[]): RelayUse[] {
+	const out: RelayUse[] = [];
+	addrs.forEach((a, i) => {
+		const rb = relayBase(a);
+		if (!rb) return;
+		let u = out.find((x) => same(x.relay, rb.relay));
+		if (!u) out.push((u = { relay: rb.relay, bases: [], index: [] }));
+		u.bases.push(rb.base);
+		u.index.push(i);
+	});
+	return out;
+}
+
+const isReserved = (r: OwnRecord, u: RelayUse): boolean => r.admin.relays[u.index[0]!]!.reserved;
+
+function setReserved(r: OwnRecord, u: RelayUse, on: boolean): void {
+	if (isReserved(r, u) === on) return;
+	for (const i of u.index) r.admin.relays[i]!.reserved = on;
 	publishRecord(r);
 }
 
@@ -64,7 +86,7 @@ export function startRelays(o: {
 	 * The connection to the relay from the connection manager (`managerRelay`): `release`
 	 * when the reservation ends; a connection opened for it then closes gently.
 	 */
-	connect: (base: Uint8Array, relay: PeerId, signal: AbortSignal) => Promise<{ conn: RpcConn; release: () => void }>;
+	connect: (bases: Uint8Array[], relay: PeerId, signal: AbortSignal) => Promise<{ conn: RpcConn; release: () => void }>;
 	/** Random numbers for the ±20 % of the waiting times (PLANUNG VM8, VM20); default `Math.random`. */
 	random?: () => number;
 }): RelayLoops {
@@ -86,9 +108,7 @@ export function startRelays(o: {
 			t.unref();
 			sleepers.add(done);
 		});
-	const loop = async (i: number): Promise<void> => {
-		const rb = relayBase(r.relays[i]!);
-		if (!rb) return;
+	const loop = async (u: RelayUse): Promise<void> => {
 		let wait = RELAY_RETRY_MIN_MS;
 		let seen = woken;
 		while (!stopped) {
@@ -104,7 +124,7 @@ export function startRelays(o: {
 			running.add(ac);
 			let renew = false;
 			try {
-				const { conn, release } = await o.connect(rb.base, rb.relay, ac.signal);
+				const { conn, release } = await o.connect(u.bases, u.relay, ac.signal);
 				// directly reachable: no relay needed (U3)
 				const t = setInterval(() => isPublic() && ac.abort(), REACH_TICK_MS);
 				t.unref();
@@ -116,14 +136,14 @@ export function startRelays(o: {
 					ac.abort();
 				});
 				try {
-					await relayListen(conn, o.server, ac.signal, () => setReserved(r, i, true));
-					renew = r.admin.relays[i]!.reserved && !ac.signal.aborted;
+					await relayListen(conn, o.server, ac.signal, () => setReserved(r, u, true));
+					renew = isReserved(r, u) && !ac.signal.aborted;
 				} catch {
 					// error or abort: wait below
 				} finally {
 					clearInterval(t);
-					renew ||= moved && r.admin.relays[i]!.reserved;
-					setReserved(r, i, false);
+					renew ||= moved && isReserved(r, u);
+					setReserved(r, u, false);
 					// gently, and only one opened for it: connections dialed over it may still run (VM6c)
 					release();
 				}
@@ -140,7 +160,7 @@ export function startRelays(o: {
 			wait = Math.min(wait * 2, RELAY_RETRY_MAX_MS);
 		}
 	};
-	r.admin.relays.forEach((_, i) => void loop(i));
+	for (const u of relayUses(r.relays)) void loop(u);
 	return {
 		stop: () => {
 			stopped = true;

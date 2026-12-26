@@ -47,6 +47,11 @@ struct MessageStreamEnd {
     dropped: Arc<AtomicBool>,
 }
 
+/// Was the stream made by [`message_stream`], as for WebSocket?
+pub(crate) fn is_message_stream(s: &BoxStream) -> bool {
+    (**s).as_any().is::<MessageStreamEnd>() // not the box itself, which is a stream too
+}
+
 impl Drop for MessageStreamEnd {
     fn drop(&mut self) {
         // before `inner` goes: the pump that then reads the end knows it was a drop

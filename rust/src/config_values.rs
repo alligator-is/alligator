@@ -34,13 +34,15 @@ pub fn is_right_name(s: &str) -> bool {
 }
 
 /// Multiaddr text to listen on: `/ip4|ip6|dns|dns4|dns6/<host>/tcp/<port>`, optionally
-/// followed by `/ws` or `/tls/ws` and `/http-path/<p>` (the same rules as
-/// `parse_multiaddr`, SPEC 2, 3.1).
+/// followed by `/ws` or `/tls/ws` and `/http-path/<p>`, or `…/udp/<port>/quic-v1` (the same
+/// rules as `parse_multiaddr`, SPEC 2, 3.1, 3.2).
 pub fn is_listen_addr(s: &str) -> bool {
-    is_ws_listen(s)
-        || crate::multiaddr::parse_multiaddr(s)
-            .and_then(|b| crate::multiaddr::dial_target(&b))
-            .is_ok_and(|t| matches!(t, crate::multiaddr::DialTarget::Tcp { .. }))
+    crate::multiaddr::parse_multiaddr(s).is_ok_and(|b| crate::multiaddr::is_net_addr(&b))
+}
+
+/// Whether an address from `listen` is a QUIC address (3.2).
+pub(crate) fn is_quic_listen(s: &str) -> bool {
+    crate::multiaddr::parse_multiaddr(s).is_ok_and(|b| crate::multiaddr::is_quic_addr(&b))
 }
 
 /// Whether an address from `listen` is a WebSocket address (3.1).

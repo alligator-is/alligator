@@ -10,7 +10,7 @@
 //!
 //! Code comes first when both would fit, see [`what`].
 //!
-//! Every engine prints one JSON line `{"peer","addresses","webSockets","local","discovery","methods"}`
+//! Every engine prints one JSON line `{"peer","addresses","webSockets","quic","local","discovery","methods"}`
 //! on stdout; `alligator` shows it in the user's language and runs until the engine ends. All
 //! other lines of the engine go through unchanged, before and after the start line (PLANUNG BA5).
 
@@ -60,6 +60,13 @@ fn report(io: &mut Io, s: &Started, from: Source) {
     for a in s.addresses.iter().chain(&s.web_sockets) {
         io.out(&msg(io.lang, "runListen", &p!("addr" => a)));
     }
+    for a in &s.quic {
+        let addr = format!("{a} (QUIC)");
+        io.out(&msg(io.lang, "runListen", &p!("addr" => addr)));
+    }
+    if quic_only(s) {
+        io.err(&msg(io.lang, "runQuicOnly", &p!()));
+    }
     if let Some(l) = &s.local {
         io.out(&msg(io.lang, "runLocal", &p!("path" => l)));
     }
@@ -85,6 +92,12 @@ fn report(io: &mut Io, s: &Started, from: Source) {
         _ => msg(io.lang, "runStop", &p!()),
     };
     io.err(&line);
+}
+
+/// Whether the node listens over QUIC alone: not every node has QUIC, and not every network lets UDP
+/// through (SPEC 3.2).
+fn quic_only(s: &Started) -> bool {
+    !s.quic.is_empty() && s.addresses.is_empty() && s.web_sockets.is_empty()
 }
 
 /// The file name of an engine program, without its folder.
@@ -282,6 +295,7 @@ fn run_rust(path: &Path, io: &mut Io) -> R<()> {
                 peer: n.peer.clone(),
                 addresses: n.addresses.clone(),
                 web_sockets: n.web_sockets.clone(),
+                quic: n.quic.clone(),
                 local: n.local.clone(),
                 discovery: n.discovery.clone(),
                 methods: 0,

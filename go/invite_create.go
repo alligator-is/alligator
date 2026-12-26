@@ -5,7 +5,6 @@ package alligator
 import (
 	"bytes"
 	"crypto/rand"
-	"fmt"
 	"io"
 	"net/netip"
 	"slices"
@@ -163,20 +162,18 @@ func (s *AdminState) InviteCandidates() [][]byte {
 	return out
 }
 
-// ListenMultiaddrs: bound TCP addresses as multiaddrs, without 0.0.0.0 and :: (for
+// ListenMultiaddrs: bound TCP and QUIC addresses as multiaddrs, without 0.0.0.0 and :: (for
 // invitations, PLANUNG BA8).
-func ListenMultiaddrs(bound []netip.AddrPort) [][]byte {
+func ListenMultiaddrs(tcp, quic []netip.AddrPort) [][]byte {
 	var out [][]byte
-	for _, a := range bound {
-		if a.Addr().IsUnspecified() {
-			continue
+	for _, a := range tcp {
+		if !a.Addr().IsUnspecified() {
+			out = append(out, SocketMultiaddr(a))
 		}
-		p := "ip4"
-		if a.Addr().Is6() {
-			p = "ip6"
-		}
-		if b, err := ParseMultiaddr(fmt.Sprintf("/%s/%s/tcp/%d", p, a.Addr(), a.Port())); err == nil {
-			out = append(out, b)
+	}
+	for _, a := range quic {
+		if !a.Addr().IsUnspecified() {
+			out = append(out, quicMultiaddr(a))
 		}
 	}
 	return out

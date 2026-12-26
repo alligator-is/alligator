@@ -426,7 +426,11 @@ func PrivacyExport(n *NodeSetup, s *AdminState, peer []byte) (map[string]any, er
 	tried := []any{}
 	if m := adminManager(s); m != nil {
 		if a, ok := managerAttempts(m, PeerID(peer)); ok {
-			tried = append(tried, map[string]any{"dial": uint64(a.dial), "punch": uint64(a.punch), "addresses": multiaddrTexts(a.addrs)})
+			v := map[string]any{"dial": uint64(a.dial), "punch": uint64(a.punch), "addresses": multiaddrTexts(a.addrs)}
+			if !a.tcpUntil.IsZero() {
+				v["tcp-until"] = uint64(a.tcpUntil.UnixMilli())
+			}
+			tried = append(tried, v)
 		}
 	}
 	out := map[string]any{"peer-id": append([]byte{}, peer...), "tokens": tokens, "log": []any{}, "log-total": uint64(0), "connections": conns, "keys": keys, "invites": invites,

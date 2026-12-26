@@ -6,6 +6,8 @@ use crate::Hello;
 use crate::Value;
 use crate::multiaddr::{DialTarget, dial_target, parse_multiaddr};
 use crate::noise::HandshakeConfig;
+use crate::quic_dial::quic_multiaddr;
+use crate::quic_node::transport_of;
 use crate::rpc::{
     CODE_BAD_REQUEST, CODE_FORBIDDEN, CODE_TOO_MANY, Call, CallError, ServiceMethod, call_error,
     handler, remote_addr,
@@ -82,6 +84,7 @@ fn observed(call: &Call) -> Result<Value, CallError> {
     }
     // port 0: a client behind a trusted WebSocket proxy, port unknown (3.1)
     Ok(match remote_addr(&call.conn) {
+        Some(a) if transport_of(&call.conn) == "quic" => Value::Bytes(quic_multiaddr(&a)),
         Some(a) if a.port() != 0 => Value::Bytes(socket_multiaddr(&a)),
         _ => Value::Null,
     })

@@ -321,6 +321,7 @@ var knownStores = map[string]string{
 	"connmgr.states":        storeConn,
 	"connmgr.backoff":       "attempts",
 	"connmgr.hints":         "attempts",
+	"connmgr.tcpFirst":      "attempts",
 	"connmgr.keep":          "from connect.keep: config",
 	"connmgr.tickets":       "from peers and connect.keep: config",
 	"connmgr.punchWaits":    "attempts",

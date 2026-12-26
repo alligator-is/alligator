@@ -29,6 +29,18 @@ export function peerWay(p: Pick<PeerItem, "address" | "via">): PeerWay | undefin
 	return HERE.test(ip) ? "here" : LAN.test(ip) ? "lan" : "direct"
 }
 
+/**
+ * The address this node dialed, for a kept peer: `ip:port` with TCP, a multiaddr with QUIC. None over a
+ * relay, over WebSocket (the connection does not tell the path) and for a connection from outside, whose
+ * port is not the one the peer listens on.
+ */
+export function dialedAddress(p: Pick<PeerItem, "address" | "via" | "transport" | "direction">): string | undefined {
+	if (p.direction !== "out" || p.via !== "direct" || p.transport === "ws") return undefined
+	if (p.transport !== "quic") return p.address
+	const ip = ipOf(p.address)
+	return `/${ip.includes(":") ? "ip6" : "ip4"}/${ip}/udp/${p.address.slice(p.address.lastIndexOf(":") + 1)}/quic-v1`
+}
+
 /** A kept peer as the running node reports it (`keep` in `admin.status`, SPEC 12.1). */
 export type KeptState = { peer: string, state: string, retryInS?: number }
 

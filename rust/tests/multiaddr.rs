@@ -30,8 +30,10 @@ fn dial_text(b: &[u8]) -> String {
                 format!("{net} {host}:{port}")
             }
         }
-        // over a relay (12.3) or WebSocket (3.1, own field) is not a TCP target; empty as in Go and TS
-        Ok(DialTarget::Relay { .. } | DialTarget::Ws(_)) | Err(_) => String::new(),
+        // over a relay (12.3), WebSocket (3.1, own field) or QUIC (3.2) is not a TCP target; empty as in Go and TS
+        Ok(DialTarget::Relay { .. } | DialTarget::Ws(_) | DialTarget::Quic { .. }) | Err(_) => {
+            String::new()
+        }
     }
 }
 
@@ -201,7 +203,7 @@ async fn happy_eyeballs() {
     ));
     for a in quic {
         match connect_addrs(&[a], &client, &hello).await {
-            Err(DialError::Multiaddr(e)) => assert_eq!(e.0, "not dialable"),
+            Err(DialError::Multiaddr(e)) => assert_eq!(e.0, "not dialable without QUIC"),
             _ => panic!("not skipped"),
         }
     }

@@ -69,6 +69,8 @@ pub struct NodeParts {
     pub share: Arc<crate::key_share::KeyShare>,
     /// concurrent own attempts and attempts per target IP (4f.4, VM17)
     pub dial_limits: Arc<crate::dial_limits::DialLimits>,
+    /// dialing over QUIC (3.2); not with `"connect": {"quic": false}` and in level 2 of 5.3
+    pub(crate) quic: Option<Arc<crate::quic_node::QuicPorts>>,
 }
 
 #[derive(Default)]
@@ -382,7 +384,7 @@ pub fn punch_methods(ctx: Arc<PunchCtx>) -> Vec<ServiceMethod> {
     ]
 }
 
-/// Asks up to 3 peers connected over TCP how they see this node (12.2) and keeps the
+/// Asks up to 3 peers connected over TCP or QUIC how they see this node (12.2) and keeps the
 /// public IPs.
 pub async fn refresh_observed(ctx: &PunchCtx, conns: &[RpcConn]) {
     let mut ips = Vec::new();
@@ -393,7 +395,8 @@ pub async fn refresh_observed(ctx: &PunchCtx, conns: &[RpcConn]) {
     {
         if let Ok(Ok(Value::Bytes(b))) =
             tokio::time::timeout(Duration::from_secs(5), crate::guests::ask_observed(c)).await
-            && let Ok(DialTarget::Tcp { host, .. }) = dial_target(&b)
+            && let Ok(DialTarget::Tcp { host, .. } | DialTarget::Quic { host, .. }) =
+                dial_target(&b)
             && let Ok(ip) = host.parse::<IpAddr>()
             && crate::lookup::addr_scope(&b) == crate::lookup::SCOPE_PUBLIC
             && !ips.contains(&ip)

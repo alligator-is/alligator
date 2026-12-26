@@ -29,7 +29,8 @@ use s2n_quic_platform::io::tokio::{PathHandle, cooldown};
 use s2n_quic_platform::message::default::Message;
 use s2n_quic_platform::{socket, syscall};
 use tokio::net::UdpSocket;
-use tokio::sync::mpsc;
+use tokio::sync::{mpsc, watch};
+use tokio::task::JoinHandle;
 use tokio::time::{Instant, Sleep};
 
 /// Length of our connection IDs: 8 random bytes, then 8 that say which endpoint gave the ID.
@@ -247,8 +248,21 @@ impl clock::Timer for Timer {
     }
 }
 
+/// Held by every task that has the socket.
+type Port = Arc<watch::Sender<()>>;
+
+fn spawn_at<F: Future + Send + 'static>(port: &Port, task: F) -> JoinHandle<()> {
+    let port = port.clone();
+    tokio::spawn(async move {
+        let _port = port; // goes after the task and its socket
+        let mut task = Box::pin(task);
+        (&mut task).await;
+    })
+}
+
 /// The IO of one endpoint at the shared socket.
 pub struct SharedIo {
+    port: Port,
     socket: socket2::Socket,
     from: Inbox,
 }
@@ -302,7 +316,7 @@ impl s2n_quic::provider::io::Provider for SharedIo {
         let (sent, stats) = socket::stats::channel();
         let to = into_async(self.socket)?;
         let task = socket::task::Sender::new(consumer, to, gso.clone(), cooldown("TX"), sent);
-        tokio::spawn(task);
+        spawn_at(&self.port, task);
         let tx = socket::io::tx::Tx::new(vec![producer], gso, config.max_mtu());
         e.set_mtu_config(config);
         let events = EventLoop {
@@ -313,7 +327,7 @@ impl s2n_quic::provider::io::Provider for SharedIo {
             cooldown: cooldown("ENDPOINT"),
             stats,
         };
-        tokio::spawn(events.start(local));
+        spawn_at(&self.port, events.start(local));
         Ok(local)
     }
 }
@@ -344,6 +358,8 @@ pub struct SharedSocket {
     pub listener: (SharedIo, ConnectionIds),
     pub dialer: (SharedIo, ConnectionIds),
     pub dht: DhtPackets,
+    /// Its other side is gone once no endpoint has the socket any more.
+    pub port: watch::Receiver<()>,
     /// To be dropped after the `Client` and the `Server`.
     pub wake: WakeAtEnd,
 }
@@ -364,7 +380,9 @@ pub fn open_shared_socket(at: SocketAddr) -> io::Result<SharedSocket> {
     let (sent, _) = socket::stats::channel();
     let from = into_async(s.try_clone()?)?;
     let reader = socket::task::Receiver::new(producer, from, None, cooldown("RX"), sent);
-    let reader = tokio::spawn(reader);
+    let (port, free) = watch::channel(());
+    let port = Arc::new(port);
+    let reader = spawn_at(&port, reader);
     let max = MaxMtu::try_from(len).map_err(io::Error::other)?;
     let rx = socket::io::rx::Rx::new(vec![consumer], max, SocketAddress::from(local).into());
 
@@ -374,10 +392,12 @@ pub fn open_shared_socket(at: SocketAddr) -> io::Result<SharedSocket> {
     let (listener_ids, dialer_ids) = connection_ids();
     let io = |from| -> io::Result<SharedIo> {
         let socket = s.try_clone()?;
-        Ok(SharedIo { socket, from })
+        let port = port.clone();
+        Ok(SharedIo { port, socket, from })
     };
     let shared = SharedSocket {
         addr: local,
+        port: free,
         wake: WakeAtEnd(vec![to_listener.to.clone(), to_dialer.to.clone()]),
         listener: (io(listener)?, listener_ids.clone()),
         dialer: (io(dialer)?, dialer_ids.clone()),

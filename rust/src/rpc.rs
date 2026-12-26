@@ -289,6 +289,8 @@ pub struct RpcInner {
     /// runs over a relay (12.3, PLANUNG VM6b)
     pub(crate) relayed: std::sync::atomic::AtomicBool,
     pub(crate) old_key: bool,
+    /// runs over WebSocket (3.1)
+    pub(crate) web_socket: bool,
     /// called once when one side says `$goaway` (connection manager)
     pub(crate) on_going_away: Mutex<Option<Arc<dyn Fn() + Send + Sync>>>,
     /// true once one side has said `$goaway` (e.g. a hold ends then, PLANUNG VM10)
@@ -361,6 +363,7 @@ pub fn own_tokens(cfg: &RpcConfig, peer: Option<&PeerId>) -> Vec<TokenBundle> {
 pub fn serve_rpc(conn: SecureConn, service: Option<Arc<Service>>, cfg: RpcConfig) -> RpcConn {
     let remote_addr = conn.remote_addr;
     let relayed = conn.relayed;
+    let web_socket = crate::message::is_message_stream(&conn.stream);
     let own = own_tokens(&cfg, conn.remote_peer_id.as_ref())
         .into_iter()
         .map(|b| (token_ref(&b.token), b))
@@ -379,6 +382,7 @@ pub fn serve_rpc(conn: SecureConn, service: Option<Arc<Service>>, cfg: RpcConfig
         peer: conn.remote_peer_id,
         relayed: std::sync::atomic::AtomicBool::new(relayed),
         old_key: conn.old_key,
+        web_socket,
         on_going_away: Mutex::new(None),
         away: watch::Sender::new(false),
         initiator: conn.initiator,

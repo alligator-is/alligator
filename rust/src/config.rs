@@ -95,13 +95,15 @@ pub struct ConnectConfig {
     pub pkarr: bool,
     pub lookup: bool,
     pub punch: bool,
+    /// Dial QUIC addresses of others (3.2, 12.1); with `"connect": false` those of hints.
+    pub quic: bool,
     pub keep: Vec<String>,
 }
 
 impl ConnectConfig {
     /// As JSON, as in `vectors/config.json`.
     pub fn to_json(&self) -> J {
-        json!({"pkarr": self.pkarr, "lookup": self.lookup, "punch": self.punch, "keep": self.keep})
+        json!({"pkarr": self.pkarr, "lookup": self.lookup, "punch": self.punch, "quic": self.quic, "keep": self.keep})
     }
 }
 

@@ -15,7 +15,10 @@ use crate::invites::{
 };
 use crate::key_todo::load_key_todo;
 use crate::multiaddr::parse_multiaddr;
+use crate::nat::socket_multiaddr;
+use crate::quic_dial::quic_multiaddr;
 use crate::rpc::{CODE_INTERNAL, CallError, call_error};
+use std::net::SocketAddr;
 use std::path::Path;
 
 // ---------------------------------------------------------------------------
@@ -201,14 +204,10 @@ pub fn invite_candidates(s: &AdminState) -> Vec<Vec<u8>> {
     out
 }
 
-/// Bound TCP addresses as multiaddrs, without 0.0.0.0 and :: (for invitations, PLANUNG BA8).
-pub fn listen_multiaddrs(bound: &[std::net::SocketAddr]) -> Vec<Vec<u8>> {
-    bound
-        .iter()
-        .filter(|a| !a.ip().is_unspecified())
-        .filter_map(|a| {
-            let p = if a.is_ipv4() { "ip4" } else { "ip6" };
-            parse_multiaddr(&format!("/{p}/{}/tcp/{}", a.ip(), a.port())).ok()
-        })
+/// Bound TCP and QUIC addresses as multiaddrs, without 0.0.0.0 and :: (for invitations, PLANUNG BA8).
+pub fn listen_multiaddrs(tcp: &[SocketAddr], quic: &[SocketAddr]) -> Vec<Vec<u8>> {
+    let usable = |a: &&SocketAddr| !a.ip().is_unspecified();
+    let tcp = tcp.iter().filter(usable).map(socket_multiaddr);
+    tcp.chain(quic.iter().filter(usable).map(quic_multiaddr))
         .collect()
 }

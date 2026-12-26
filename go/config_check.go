@@ -312,6 +312,9 @@ func CheckNodeConfig(raw any) (*NodeConfigFile, []ConfigIssue) {
 		if t, ok := wsListen(s); ok && t.TLS && ws.TLS == nil {
 			add(path, "conflict", s+" needs \"ws.tls\" (certificate and key)")
 		}
+		if metadata == 2 && isQUICListen(s) {
+			add(path, "conflict", "in metadata level 2 the node does not use QUIC (SPEC 5.3): "+s)
+		}
 		return s, true
 	})
 	var announce []string
@@ -321,10 +324,6 @@ func CheckNodeConfig(raw any) (*NodeConfigFile, []ConfigIssue) {
 			b, err := ParseMultiaddr(s)
 			if err != nil || CheckPeerAddr(b) != nil {
 				add(path, "format", "not a valid multiaddr: "+s)
-				return "", false
-			}
-			if isQUICAddr(b) {
-				add(path, "format", "this node cannot be reached over quic-v1: "+s)
 				return "", false
 			}
 			if seenMa[string(b)] {
@@ -485,19 +484,19 @@ func parseMDNS(v any, present bool, add func(path, code, msg string)) MDNSConfig
 }
 
 // ConnectKeys are the parts of "connect" (PLANUNG 71).
-var ConnectKeys = []string{"pkarr", "lookup", "punch", "keep"}
+var ConnectKeys = []string{"pkarr", "lookup", "punch", "quic", "keep"}
 
 // parseConnect reads "connect" (PLANUNG 71): true, false or an object; missing entries have
 // their default (like nat). false stays false: the manager is off (VM19).
 func parseConnect(v any, present bool, add func(path, code, msg string)) ConnectConfig {
-	c := ConnectConfig{Pkarr: true, Lookup: true, Punch: true, Keep: []string{}}
+	c := ConnectConfig{Pkarr: true, Lookup: true, Punch: true, QUIC: true, Keep: []string{}}
 	if !present {
 		return c
 	}
 	switch x := v.(type) {
 	case bool:
 		if !x {
-			return ConnectConfig{Off: true, Keep: []string{}}
+			return ConnectConfig{Off: true, QUIC: true, Keep: []string{}}
 		}
 	case map[string]any:
 		for k, y := range x {
@@ -513,6 +512,8 @@ func parseConnect(v any, present bool, add func(path, code, msg string)) Connect
 				c.Pkarr = b
 			case k == "lookup":
 				c.Lookup = b
+			case k == "quic":
+				c.QUIC = b
 			default:
 				c.Punch = b
 			}
@@ -727,7 +728,7 @@ func parseRelayUse(x any, add func(path, code, msg string)) []string {
 			}
 		}
 		if err != nil {
-			add(path, "format", "not a relay address: "+t+" (…/tcp/<port>/alg-relay/<peer-id>)")
+			add(path, "format", "not a relay address: "+t+" (…/tcp/<port>/alg-relay/<peer-id> or …/udp/<port>/quic-v1/alg-relay/<peer-id>)")
 			continue
 		}
 		if slices.ContainsFunc(seen, func(s []byte) bool { return bytes.Equal(s, b) }) {

@@ -9,7 +9,7 @@ use crate::ticket::{TICKET_PREFIX, parse_ticket};
 use serde_json::Value as J;
 
 /// The parts of `"connect"` (PLANUNG 71).
-pub const CONNECT_KEYS: [&str; 4] = ["pkarr", "lookup", "punch", "keep"];
+pub const CONNECT_KEYS: [&str; 5] = ["pkarr", "lookup", "punch", "quic", "keep"];
 /// At most this many kept peers (PLANUNG VM9).
 pub const MAX_KEEP: usize = 16;
 
@@ -39,6 +39,7 @@ pub(crate) fn connect_config(v: Option<&J>, add: &mut AddIssue) -> Option<Connec
         pkarr: true,
         lookup: true,
         punch: true,
+        quic: true,
         keep: Vec::new(),
     };
     let m = match v {
@@ -67,6 +68,7 @@ pub(crate) fn connect_config(v: Option<&J>, add: &mut AddIssue) -> Option<Connec
             match k.as_str() {
                 "pkarr" => on.pkarr = *b,
                 "lookup" => on.lookup = *b,
+                "quic" => on.quic = *b,
                 _ => on.punch = *b,
             }
         } else {

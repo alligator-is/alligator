@@ -19,6 +19,9 @@
 // the target's admin.peers (behind a proxy from Forwarded, WS.7); ALLIGATOR_DIAL_TRIES limits
 // the dial attempts (default 150, 200 ms apart).
 //
+// QUIC (SPEC 3.2): the first line names the addresses for TCP and QUIC, too; <multiaddr> may be several
+// with commas between them, which race; the dial reports what won as transport.
+//
 // Port forwarding (SPEC 12.6): see forward.go.
 package main
 
@@ -31,6 +34,7 @@ import (
 	"os"
 	"slices"
 	"strconv"
+	"strings"
 	"time"
 
 	alligator "alligator.is/go"
@@ -50,16 +54,21 @@ func emit(v any) {
 	fmt.Println(string(b))
 }
 
-func target(args []string, i int) (alligator.PeerID, []byte) {
+// target reads <peer> <multiaddr>[,<multiaddr>]…
+func target(args []string, i int) (alligator.PeerID, [][]byte) {
 	p, err := alligator.ParsePeerIDText(args[i])
 	if err != nil {
 		panic(err)
 	}
-	ma, err := alligator.ParseMultiaddr(args[i+1])
-	if err != nil {
-		panic(err)
+	var addrs [][]byte
+	for s := range strings.SplitSeq(args[i+1], ",") {
+		ma, err := alligator.ParseMultiaddr(s)
+		if err != nil {
+			panic(err)
+		}
+		addrs = append(addrs, ma)
 	}
-	return p, ma
+	return p, addrs
 }
 
 func run(args []string) int {
@@ -81,7 +90,7 @@ func run(args []string) int {
 		fmt.Fprintln(os.Stderr, "nattest:", err)
 		return 2
 	}
-	emit(map[string]any{"peer": n.Peer, "webSockets": n.WebSockets})
+	emit(map[string]any{"peer": n.Peer, "addresses": n.Addresses, "webSockets": n.WebSockets, "quic": n.QUIC})
 	ctx := context.Background()
 	dialed, code := false, 0
 	for i := 1; i < len(args); {
@@ -91,7 +100,7 @@ func run(args []string) int {
 			var err error
 			for range 100 {
 				var c *alligator.RPCConn
-				if c, err = alligator.NodeDial(ctx, n, peer, [][]byte{ma}); err == nil {
+				if c, err = alligator.NodeDial(ctx, n, peer, ma); err == nil {
 					// use it at once: a closed responder fetches our token only after our
 					// first message (B7) and drops a silent connection after 10 s (8.10)
 					_, err = alligator.RemoteManifest(ctx, c)
@@ -158,7 +167,7 @@ func pause(in *bufio.Reader, phase string) {
 	in.ReadString('\n')
 }
 
-func dial(ctx context.Context, n *alligator.RunningNode, peer alligator.PeerID, ma []byte, punch, measure bool) int {
+func dial(ctx context.Context, n *alligator.RunningNode, peer alligator.PeerID, ma [][]byte, punch, measure bool) int {
 	in := bufio.NewReader(os.Stdin)
 	if measure {
 		pause(in, "ready")
@@ -171,7 +180,7 @@ func dial(ctx context.Context, n *alligator.RunningNode, peer alligator.PeerID, 
 		tries = t
 	}
 	for range tries { // until the target's reservation holds
-		c, err := alligator.NodeDial(ctx, n, peer, [][]byte{ma})
+		c, err := alligator.NodeDial(ctx, n, peer, ma)
 		if err == nil {
 			conn = c
 			break
@@ -184,7 +193,7 @@ func dial(ctx context.Context, n *alligator.RunningNode, peer alligator.PeerID, 
 		return 1
 	}
 	out := map[string]any{"connected": true, "connectMs": time.Since(t0).Milliseconds(),
-		"relayed": conn.SC.Conn.RemoteAddr().Network() == "relay", "addr": conn.SC.Conn.RemoteAddr().String()}
+		"transport": alligator.TransportOf(conn), "relayed": conn.SC.Conn.RemoteAddr().Network() == "relay", "addr": conn.SC.Conn.RemoteAddr().String()}
 	_, err := alligator.InvokeName(ctx, conn, "echo", []any{"x"})
 	out["echo"] = err == nil
 	_, aerr := alligator.InvokeName(ctx, conn, "admin.status", []any{})

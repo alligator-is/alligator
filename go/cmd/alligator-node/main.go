@@ -4,10 +4,10 @@
 //	alligator-node [node.json]
 //
 // runs a node from its configuration (default node.json) with the admin API. The first line
-// on stdout is JSON for the caller: {"peer", "addresses", "webSockets", "local", "discovery", "methods"},
-// with "newKey": true if the seed file was missing and has just been created, and with the own
-// DHT (SPEC 2.3) "dhtPort", its UDP port, and "dhtPortTaken", the one it should have had, if that
-// was not available. SIGINT/SIGTERM close connections and listeners and exit with 0; start
+// on stdout is JSON for the caller: {"peer", "addresses", "webSockets", "quic", "local", "discovery",
+// "methods"}, with "newKey": true if the seed file was missing and has just been created, and with
+// the own DHT (SPEC 2.3) "dhtPort", its UDP port, and "dhtPortTaken", the one it should have had, if
+// that was not available. SIGINT/SIGTERM close connections and listeners and exit with 0; start
 // errors exit with 2.
 //
 // It has no own methods: those need an own program that calls alligator.RunNode.
@@ -57,13 +57,14 @@ func main() {
 		Peer       string   `json:"peer"`
 		Addresses  []string `json:"addresses"`
 		WebSockets []string `json:"webSockets"`
+		QUIC       []string `json:"quic"`
 		Local      any      `json:"local"`
 		Discovery  []string `json:"discovery"`
 		Methods    int      `json:"methods"`
 		NewKey     bool     `json:"newKey,omitempty"`
 		DHTPort    int      `json:"dhtPort,omitempty"`
 		DHTTaken   int      `json:"dhtPortTaken,omitempty"`
-	}{n.Peer, n.Addresses, n.WebSockets, local, n.Discovery, 0, n.NewKey, n.DHTPort, n.DHTPortTaken})
+	}{n.Peer, n.Addresses, n.WebSockets, n.QUIC, local, n.Discovery, 0, n.NewKey, n.DHTPort, n.DHTPortTaken})
 	if err != nil {
 		fail(err.Error())
 	}

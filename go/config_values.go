@@ -45,18 +45,20 @@ func isRightName(s string) bool {
 }
 
 // IsListenAddr checks multiaddr text for listening: /ip4|ip6|dns|dns4|dns6/<host>/tcp/<port>,
-// optionally followed by /ws or /tls/ws and /http-path/<p> (the same rules as
-// ParseMultiaddr, SPEC 2, 3.1).
+// optionally followed by /ws or /tls/ws and /http-path/<p>, or …/udp/<port>/quic-v1 (the same rules as
+// ParseMultiaddr, SPEC 2, 3.1, 3.2).
 func IsListenAddr(s string) bool {
 	b, err := ParseMultiaddr(s)
 	if err != nil {
 		return false
 	}
-	if _, err := WebSocketTarget(b); err == nil {
-		return true
-	}
-	n, _, err := DialTarget(b)
-	return err == nil && n != "unix"
+	return isNetAddr(b)
+}
+
+// isQUICListen says whether an address from listen is a QUIC address (3.2).
+func isQUICListen(s string) bool {
+	b, err := ParseMultiaddr(s)
+	return err == nil && isQUICAddr(b)
 }
 
 // IsWSListen says whether an address from listen is a WebSocket address (3.1).

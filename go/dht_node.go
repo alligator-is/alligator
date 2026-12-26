@@ -52,16 +52,17 @@ type dhtNodeOptions struct {
 	verify   DHTVerifyOptions
 	now      func() time.Time
 	random   func() float64
+	quic     []*QUICEndpoint // listening ones, to share their port
 	DHTTest
 }
 
-// startNodeDHT starts the DHT of the node: bound are its TCP addresses (not WebSocket), they give
-// the port; ips those of all its listeners, there it listens too; reach its reachability (12.2),
+// startNodeDHT starts the DHT of the node: bound are its TCP addresses (not WebSocket); they give
+// the port, or those for QUIC if there are any (3.2); ips those of all its listeners, there it listens too; reach its reachability (12.2),
 // announce the addresses of its record. nil with "dht": false: then there is no UDP socket and
 // nothing is published.
 //
-//   - client: any port. server and auto: port, by default the number of the first TCP address; if
-//     that one is not available for UDP, any (PortTaken).
+//   - client: any port. server and auto: port, by default the number of the first QUIC or else TCP
+//     address; if that one is not available for UDP, any (PortTaken).
 //   - auto is server while the node is reachable from outside, with "scope": "lan" always. It
 //     keeps its port in both roles. Without a port it stays client.
 //   - o.verify counts only with "verify": true.
@@ -75,6 +76,9 @@ func startNodeDHT(c *NodeConfigFile, id Identity, bound []netip.AddrPort, ips []
 		tcpPort = bound[0].Port()
 	}
 	port := tcpPort
+	if len(o.quic) > 0 {
+		port = uint16(o.quic[0].Addr.Port)
+	}
 	if d.Port != nil {
 		port = uint16(*d.Port)
 	}
@@ -82,7 +86,7 @@ func startNodeDHT(c *NodeConfigFile, id Identity, bound []netip.AddrPort, ips []
 		port = 0
 	}
 	if d.Mode == "server" && port == 0 {
-		return nil, errors.New(`DHT: a server needs a UDP port: set "dht.port" or a TCP address in "listen"`)
+		return nil, errors.New(`DHT: a server needs a UDP port: set "dht.port" or a TCP or QUIC address in "listen"`)
 	}
 	always := d.Mode == "server" || d.Scope == "lan"
 	entries := int(c.Limits.DHTEntries)
@@ -95,6 +99,7 @@ func startNodeDHT(c *NodeConfigFile, id Identity, bound []netip.AddrPort, ips []
 		KNet:          o.kNets()[0],
 		IPs:           DHTListenIPs(ips),
 		Port:          port,
+		QUIC:          o.quic,
 		OrAnyPort:     d.Port == nil,
 		Server:        func() bool { return port != 0 && (always || reach() == ReachPublic) },
 		TCPPort:       tcpPort,
@@ -112,12 +117,15 @@ func startNodeDHT(c *NodeConfigFile, id Identity, bound []netip.AddrPort, ips []
 	if err != nil {
 		return nil, err
 	}
-	var lan []netip.AddrPort
+	var lan, lanQUIC []netip.AddrPort
 	if d.Scope == "lan" {
 		lan = bound
+		for _, e := range o.quic {
+			lanQUIC = append(lanQUIC, unmapped(e.Addr.AddrPort()))
+		}
 	}
 	return StartNodeDHTRuns(s, DHTRunOptions{
-		Addrs:     func() [][]byte { return dhtOwnAddrs(o.announce(), lan) },
+		Addrs:     func() [][]byte { return dhtOwnAddrs(o.announce(), lan, lanQUIC) },
 		Bootstrap: d.Bootstrap,
 		Cache:     filepath.Join(filepath.Dir(o.path), DHTCacheFile),
 		Tick:      o.Tick,
@@ -125,20 +133,22 @@ func startNodeDHT(c *NodeConfigFile, id Identity, bound []netip.AddrPort, ips []
 	}, o.kNets, o.Tick, o.started), nil
 }
 
-// dhtOwnAddrs returns the addresses of the own record, in a private network (lan) also those of
-// its interfaces.
-func dhtOwnAddrs(announce [][]byte, lan []netip.AddrPort) [][]byte {
-	var own []netip.AddrPort
-	for _, b := range lan {
-		for _, ip := range LocalIPs(b.Addr().String()) {
-			// fe80::/10 is of no use to others: the address does not say on which interface
-			if a, ok := netip.AddrFromSlice(ip); ok && !a.Unmap().IsLinkLocalUnicast() {
-				own = append(own, netip.AddrPortFrom(a.Unmap(), b.Port()))
+// dhtOwnAddrs returns the addresses of the own record, in a private network (lan over TCP, lanQUIC) also
+// those of its interfaces.
+func dhtOwnAddrs(announce [][]byte, lan, lanQUIC []netip.AddrPort) [][]byte {
+	onInterfaces := func(bound []netip.AddrPort) (own []netip.AddrPort) {
+		for _, b := range bound {
+			for _, ip := range LocalIPs(b.Addr().String()) {
+				// fe80::/10 is of no use to others: the address does not say on which interface
+				if a, ok := netip.AddrFromSlice(ip); ok && !a.Unmap().IsLinkLocalUnicast() {
+					own = append(own, netip.AddrPortFrom(a.Unmap(), b.Port()))
+				}
 			}
 		}
+		return own
 	}
 	out := slices.Clone(announce)
-	for _, a := range ListenMultiaddrs(own) {
+	for _, a := range ListenMultiaddrs(onInterfaces(lan), onInterfaces(lanQUIC)) {
 		if AddrScope(a) == ScopeLAN && !slices.ContainsFunc(announce, func(x []byte) bool { return bytes.Equal(x, a) }) {
 			out = append(out, a)
 		}
@@ -197,7 +207,7 @@ func DHTMethods(dht func() *NodeDHT, ids DHTMethodIDs) []ServiceMethod {
 // contact, with the IP of the connection and the port it names (PLANUNG DH17). Only while the
 // table has fewer contacts than one bucket holds, and not over a relay.
 func dhtMeetConn(ctx context.Context, r *DHTRun, c *RPCConn) {
-	at, ok := tcpRemote(c)
+	at, ok := directRemote(c)
 	if !ok || c.Peer == "" || dhtCount(r.Service) >= DHTBucketSize {
 		return
 	}

@@ -14,7 +14,8 @@ import { dirname, resolve } from "node:path";
 import { ADMIN_WRITE_IDS, adminMethods, adminWriteMethods, createAdmin, trackConn } from "./admin.ts";
 import { heldGroups, sweepBusyChecks } from "./authorizer.ts";
 import { FEATURE_GUESTS } from "./hello.ts";
-import { loadNodeConfig } from "./config.ts";
+import { loadNodeConfig, type NodeConfigFile } from "./config.ts";
+import { isQuicListen } from "./config-values.ts";
 import { isWeakAppKey } from "./config-mainline.ts";
 import { keepHints, keepPeer } from "./config-check.ts";
 import { createHolds, holdMethods } from "./hold.ts";
@@ -36,7 +37,7 @@ import { activeKey, announceKeys, searchKeys, SWITCH_AHEAD_MS, SWITCH_CLOCK_MS }
 import { PKARR_REPUBLISH_MS } from "./pkarr.ts";
 import { createPkarr, publishPkarr } from "./pkarr-relay.ts";
 import { createLoadMeter, loadMethods } from "./load.ts";
-import { parseMultiaddr, relayBase } from "./multiaddr.ts";
+import { isQuicAddr, parseMultiaddr, relayBase } from "./multiaddr.ts";
 import { connectAddrsWith, dialAttempt } from "./dial.ts";
 import { addrSources, raceFound } from "./discover.ts";
 import { addrScope, dialableForeignAddrs } from "./lookup.ts";
@@ -62,7 +63,7 @@ import { startPortMap } from "./portmap.ts";
 import { monotonicNow } from "./clock.ts";
 import { startNetWatch } from "./netchange.ts";
 import { reachRecord, startReach } from "./reach.ts";
-import { publishRecord, startRelays, type OwnRecord, type RelayLoops } from "./relayuse.ts";
+import { publishRecord, relayUses, startRelays, type OwnRecord, type RelayLoops } from "./relayuse.ts";
 import { adminPrivacyMethods } from "./privacy.ts";
 import { acceptInviteWith, ADMIN_INVITE_IDS, adminInviteMethods, confirmInvite, heldFor, INVITE_RENEW_CHECK_MS, listenMultiaddrs, renewHeldInvites, sweepInviteBrake, syncInvites, type InviteAccepted, type InviteAcceptOptions, type InvitePending } from "./invites.ts";
 import { closeRpc, createService, loadCalls, remoteManifest, serveRpc, type RpcConn, type ServiceMethod } from "./rpc.ts";
@@ -307,6 +308,18 @@ export function nodeHolePunch(n: RunningNode, relayed: RpcConn, signal?: AbortSi
 export const NODE_PREFIXES = ["admin.", "node."];
 
 /**
+ * This library has no QUIC (SPEC 3.2): a clear error for a node that is to listen there, that says
+ * others reach it there, or that has a relay without another address.
+ */
+function checkNoQuic(c: NodeConfigFile): void {
+	const no = (what: string) => alligatorError("config", `${what}: a node in TypeScript has no QUIC (SPEC 3.2), use an address with /tcp/ or a node in Rust or Go`);
+	const quic = (list: string[]) => list.find((x) => isQuicListen(x) && !relayBase(parseMultiaddr(x)));
+	const at = quic(c.listen) ?? quic(c.announce ?? []);
+	if (at !== undefined) throw no(at);
+	for (const u of relayUses(c.relay.use.map(parseMultiaddr))) if (u.bases.every(isQuicAddr)) throw no(c.relay.use[u.index[0]!]!);
+}
+
+/**
  * Starts the node described by `path` and returns when it listens everywhere. On an error
  * everything started so far is stopped again.
  */
@@ -317,6 +330,7 @@ export async function runNode(path: string, opts: RunOptions = {}): Promise<Runn
 	}
 	const loaded = await loadNodeConfig(path, { createSeed: true });
 	const c = loaded.config;
+	checkNoQuic(c);
 	// who calls a relay with guests uses the fixed ID of node.nat.observed (RF2)
 	const taken = c.relay.guests ? (opts.methods ?? []).find((m) => m.id === NAT_IDS.observed) : undefined;
 	if (taken) throw alligatorError("manifest", `method ${taken.name}: ID ${taken.id} belongs to node.nat.observed at a relay with guests (SPEC 12.3)`);
@@ -662,7 +676,7 @@ export async function runNode(path: string, opts: RunOptions = {}): Promise<Runn
 		});
 		const watching = watch;
 		stops.push(() => stopKeyWatch(watching));
-		const relay = (base: Uint8Array, r: PeerId, s: AbortSignal) => managerRelay(mgr, base, r, s);
+		const relay = (base: Uint8Array, r: PeerId, s: AbortSignal) => managerRelay(mgr, [base], r, s);
 		const dial = async (peer: PeerId, addrs: Uint8Array[], signal?: AbortSignal) => {
 			const sc = await connectAddrsWith(addrs, { ...setup.handshake, remote: peer }, hello(peer), { tokensFor, relay, proxy: setup.proxy, ...(signal ? { signal } : {}) });
 			return adopt(sc);
@@ -716,7 +730,7 @@ export async function runNode(path: string, opts: RunOptions = {}): Promise<Runn
 				}
 			};
 			// a direct attempt that succeeds after a relay path won is taken as well (VM6a)
-			const sc = await raceFound(peer, { hints, sources, attempt, openRelay: (r) => poolPeek(mgr.pool, r) !== undefined, signal, late: (x) => void adopt(x) });
+			const sc = await raceFound(peer, { hints, ...(how.join ? { join: how.join } : {}), sources, attempt, openRelay: (r) => poolPeek(mgr.pool, r) !== undefined, signal, late: (x) => void adopt(x) });
 			return adopt(sc);
 		};
 		// the connection to the relay from the manager (4f.5), like dialing over it (VM6c);
@@ -726,7 +740,7 @@ export async function runNode(path: string, opts: RunOptions = {}): Promise<Runn
 			relayLoops = startRelays({
 				record,
 				server: serveNode(service, nodeCfg),
-				connect: (b, r, s) => managerRelay(mgr, b, r, s),
+				connect: (bases, r, s) => managerRelay(mgr, bases, r, s),
 				...(opts.random ? { random: opts.random } : {}),
 			});
 			stops.push(relayLoops.stop);

@@ -263,7 +263,7 @@ var punchDescribe = map[string]map[string]any{
 func punchMethods(p *punchCtx) []ServiceMethod {
 	return []ServiceMethod{
 		{Name: "node.nat.punch", ID: PunchIDs.Punch, Describe: punchDescribe["node.nat.punch"], Handler: func(_ context.Context, r Request) (any, error) {
-			if _, ok := tcpRemote(r.Conn); ok || r.Conn.SC.Conn.RemoteAddr().Network() != "relay" {
+			if _, ok := directRemote(r.Conn); ok || r.Conn.SC.Conn.RemoteAddr().Network() != "relay" {
 				return nil, NewCallError(CodeForbidden, "only over a relay")
 			}
 			p.mu.Lock()
@@ -335,14 +335,14 @@ func punchMethods(p *punchCtx) []ServiceMethod {
 	}
 }
 
-// refreshObserved asks up to 3 peers connected over TCP how they see this node (12.2)
+// refreshObserved asks up to 3 peers connected over TCP or QUIC how they see this node (12.2)
 // and keeps the public IPs.
 func (p *punchCtx) refreshObserved(ctx context.Context) {
 	conns := PoolAll(p.n.mgr.pool)
 	var ips []netip.Addr
 	asked := 0
 	for _, c := range conns {
-		if _, ok := tcpRemote(c); !ok || ProbeConn(c) || asked >= 3 {
+		if _, ok := directRemote(c); !ok || ProbeConn(c) || asked >= 3 {
 			continue
 		}
 		asked++

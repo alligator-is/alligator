@@ -18,6 +18,7 @@ import { fromHex, toHex } from "./bytes.ts";
 import { CODE } from "./callstate.ts";
 import type { Value } from "./cbor.ts";
 import { backoffDelay, backoffError, BACKOFF_MIN_MS, withJitter } from "./dial-limits.ts";
+import { type DialJoin, joinDial } from "./discover.ts";
 import { openHold, type Hold } from "./hold.ts";
 import { alligatorError, isAlligatorError } from "./errors.ts";
 import { relayReason } from "./guests.ts";
@@ -52,7 +53,12 @@ const DRAIN_TICK_MS = 20;
  * (VM19); `slot`: each attempt takes a place among `limits.dials` (VM17). Dialing a relay has
  * neither: an attempt over it already holds a place, and so do others that wait for the relay.
  */
-export type DialHow = { search: boolean; slot: boolean };
+export type DialHow = {
+	search: boolean;
+	slot: boolean;
+	/** Hints of callers that join the running dial. */
+	join?: DialJoin;
+};
 
 export type Manager = {
 	pool: Pool;
@@ -68,6 +74,8 @@ export type Manager = {
 	outer: Map<RpcConn, { inner: number; own: boolean }>;
 	/** waiting time per peer (hex) after a failed setup (VM8) */
 	backoff: Map<string, Backoff>;
+	/** how others join a running dial, per peer (hex) */
+	joins: Map<string, { join: DialJoin; hints: Uint8Array[] }>;
 	/** clock and random of the waiting times (VM20) */
 	now: () => number;
 	random: () => number;
@@ -116,6 +124,7 @@ export function createManager(self: PeerId, dial: Manager["dial"], o: ManagerOpt
 		states: new Map(),
 		outer: new Map(),
 		backoff: new Map(),
+		joins: new Map(),
 		// waiting times with a monotonic clock: setting the system clock back does not stretch them (CI13)
 		now: o.now ?? monotonicNow,
 		random: o.random ?? Math.random,
@@ -437,19 +446,29 @@ async function connectWith(m: Manager, peer: PeerId, o: ConnectOptions, how: Dia
 		if (b && !newHints(m, peer, b, hints)) throw backoffError(b.until - m.now(), b.reason);
 		if (b) succeeded(m, key); // new hints: back to 1 s
 		const signal = AbortSignal.any([AbortSignal.timeout(o.timeoutMs ?? CONNECT_TIMEOUT_MS), ...(o.signal ? [o.signal] : [])]);
-		p = m.dial(peer, hints, signal, how).then(
+		const j = { join: { queued: [] } as DialJoin, hints };
+		m.joins.set(key, j);
+		p = m.dial(peer, hints, signal, { ...how, join: j.join }).then(
 			(c) => c,
 			(e: unknown) => {
 				// aborted by the caller: no failure of the peer
-				if (!o.signal?.aborted && !m.pool.closed && !isAlligatorError(e, "limit")) failed(m, peer, hints, relayReason(e));
+				if (!o.signal?.aborted && !m.pool.closed && !isAlligatorError(e, "limit")) failed(m, peer, j.hints, relayReason(e));
 				throw e;
 			},
 		).finally(() => {
 			m.pool.dialing.delete(key);
+			m.joins.delete(key);
 			report(m, peer);
 		});
 		m.pool.dialing.set(key, p);
 		report(m, peer);
+	} else if (o.addrs?.length) {
+		// a dial runs already, perhaps at an address that never answers: these join it
+		const j = m.joins.get(key);
+		if (j) {
+			j.hints = addNew(j.hints, o.addrs);
+			joinDial(j.join, o.addrs);
+		}
 	}
 	const c = await p;
 	return poolPeek(m.pool, peer) ?? c; // meanwhile another one may be preferred
@@ -472,13 +491,13 @@ export async function managerCall(m: Manager, peer: PeerId, name: string, args: 
 }
 
 /**
- * A connection to a relay for dialing over it (VM6c): an open one of the node or a new one.
- * A new one closes gently when its last inner connection ends; an existing one stays.
+ * A connection to a relay for dialing over it (VM6c): an open one of the node or a new one, at one
+ * of its addresses. A new one closes gently when its last inner connection ends; an existing one stays.
  */
-export async function managerRelay(m: Manager, base: Uint8Array, relay: PeerId, signal: AbortSignal): Promise<{ conn: RpcConn; release: () => void }> {
+export async function managerRelay(m: Manager, bases: Uint8Array[], relay: PeerId, signal: AbortSignal): Promise<{ conn: RpcConn; release: () => void }> {
 	const had = poolPeek(m.pool, relay);
-	// the relay at its address, without searching and without a place of its own (VM6c, VM17)
-	const conn = await connectWith(m, relay, { addrs: [base], signal }, { search: false, slot: false });
+	// the relay at its addresses, without searching and without a place of its own (VM6c, VM17)
+	const conn = await connectWith(m, relay, { addrs: bases, signal }, { search: false, slot: false });
 	let e = m.outer.get(conn);
 	if (!e) {
 		const entry = { inner: 0, own: had !== conn };

@@ -12,7 +12,8 @@ package alligator
 // The race ("race with supply"): addresses not yet started wait in classes, (0) hints of the
 // application in their order, (1) LAN (also loopback and local paths), (2) other direct
 // ones, (3) over a relay with an open connection to it, (4) over other relays. Within a class
-// IPv6 first, then IPv4 and IPv6 in turn (RFC 8305). Attempt i starts 250 ms after attempt
+// IPv6 first, then IPv4 and IPv6 in turn (RFC 8305); on the same IP address QUIC before TCP, unless it
+// did not get through lately (PLANUNG QU4k). Attempt i starts 250 ms after attempt
 // i−1, or at once when none is running; an attempt over a relay starts at the earliest 500 ms
 // after the first direct one. The first complete handshake wins.
 //
@@ -93,6 +94,7 @@ type DialQueue struct {
 	classes   [5]queueClass
 	seen      map[string]bool
 	openRelay func(PeerID) bool
+	quic      *QUICDialing // for the order against TCP (placeAddr); may be nil
 }
 
 // NewDialQueue creates an empty queue; openRelay may be nil.
@@ -114,9 +116,9 @@ func QueueAdd(q *DialQueue, addrs [][]byte, hint bool) int {
 		c := &q.classes[cls]
 		// hints keep their order: one list
 		if cls != DialClassHint && AddrIsIP6(a) {
-			c.v6 = append(c.v6, a)
+			c.v6 = placeAddr(c.v6, a, q.quic)
 		} else {
-			c.v4 = append(c.v4, a)
+			c.v4 = placeAddr(c.v4, a, q.quic)
 		}
 		n++
 	}
@@ -170,6 +172,12 @@ type FindOptions struct {
 	// With it, the direct attempts already started run on up to their handshake deadline
 	// instead of being cancelled; without it a late winner is closed (SPEC 2).
 	Late func(sc *SecureConn)
+	// More gives further hints while the race runs, e.g. from another caller; nil = none.
+	More <-chan [][]byte
+	// QUIC and Proxy as in DialOptions: they decide which addresses can be dialed, and the order of
+	// QUIC and TCP.
+	QUIC  *QUICDialing
+	Proxy any
 }
 
 // RaceFound collects addresses from all sources and dials them in the race with supply
@@ -204,12 +212,13 @@ func RaceFound(ctx context.Context, peer PeerID, o FindOptions) (*SecureConn, er
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel() // cancels running relay attempts and sources
 	q := NewDialQueue(o.OpenRelay)
+	q.quic = o.QUIC
 	var lastErr error
 	found := false
 	add := func(addrs [][]byte, hint bool) {
 		// what cannot be dialed is skipped (SPEC 2): it is no attempt and holds up no relay
 		fit := slices.DeleteFunc(slices.Clone(addrs), func(a []byte) bool {
-			fault := dialFault(a)
+			fault := dialFault(a, DialOptions{QUIC: o.QUIC, Proxy: o.Proxy})
 			if fault != nil {
 				found = true
 				if lastErr == nil {
@@ -242,13 +251,15 @@ func RaceFound(ctx context.Context, peer PeerID, o FindOptions) (*SecureConn, er
 		sc    *SecureConn
 		err   error
 		relay bool
+		index int
 	}
 	results := make(chan result)
 	running := 0
+	var started [][]byte
 	// a direct one after a relay winner is handed to Late (VM6a); other late winners are
 	// closed (SPEC 2)
 	closeLate := func() {
-		keep := keepDirect
+		keep, started := keepDirect, started
 		go func(n int) {
 			defer directCancel()
 			for range n {
@@ -256,6 +267,7 @@ func RaceFound(ctx context.Context, peer PeerID, o FindOptions) (*SecureConn, er
 				switch {
 				case r.err != nil:
 				case keep && !r.relay:
+					quicWon(o.QUIC, started[:r.index], started[r.index])
 					o.Late(r.sc)
 				default:
 					r.sc.Conn.Close()
@@ -301,13 +313,15 @@ func RaceFound(ctx context.Context, peer PeerID, o FindOptions) (*SecureConn, er
 			if o.OnStart != nil {
 				o.OnStart(a)
 			}
+			index := len(started)
+			started = append(started, a)
 			go func() {
 				actx := ctx
 				if !relay {
 					actx = directCtx
 				}
 				sc, err := o.Attempt(actx, a)
-				results <- result{sc, err, relay}
+				results <- result{sc, err, relay, index}
 			}()
 		}
 		var tick <-chan time.Time
@@ -321,6 +335,7 @@ func RaceFound(ctx context.Context, peer PeerID, o FindOptions) (*SecureConn, er
 				keepDirect = r.relay && o.Late != nil
 				cancel()
 				closeLate()
+				quicWon(o.QUIC, started[:r.index], started[r.index])
 				return r.sc, nil
 			}
 			lastErr = tellingError(lastErr, r.err)
@@ -331,6 +346,8 @@ func RaceFound(ctx context.Context, peer PeerID, o FindOptions) (*SecureConn, er
 			if ctx.Err() == nil {
 				add(s.addrs, false)
 			}
+		case hints := <-o.More:
+			add(hints, true)
 		case <-tick:
 		case <-ctx.Done():
 			closeLate()

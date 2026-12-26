@@ -282,6 +282,9 @@ async fn race_with_supply_late_source_joins_relay_waits() {
         relay_delay: None,
         on_start: None,
         late: None,
+        more: None,
+        quic: None,
+        proxy: None,
     };
     assert_eq!(race_found(&peer_of(9), o).await.unwrap(), "fake");
     assert_eq!(
@@ -301,6 +304,9 @@ async fn race_with_supply_late_source_joins_relay_waits() {
         relay_delay: None,
         on_start: None,
         late: None,
+        more: None,
+        quic: None,
+        proxy: None,
     };
     assert!(matches!(
         race_found(&peer_of(9), o).await,
@@ -338,6 +344,9 @@ async fn quic_addresses_are_skipped() {
             relay_delay: None,
             on_start: None,
             late: None,
+            more: None,
+            quic: None,
+            proxy: None,
         };
         let r = race_found(&id.peer_id, o).await;
         let started = started.lock().unwrap().clone();
@@ -355,7 +364,10 @@ async fn quic_addresses_are_skipped() {
     let (r, started) = race(&quic).await;
     match r {
         Err(ConnectError::Dial(e)) => {
-            assert_eq!(e.to_string(), "invalid multiaddr: not dialable");
+            assert_eq!(
+                e.to_string(),
+                "invalid multiaddr: not dialable without QUIC"
+            );
         }
         _ => panic!("not skipped"),
     }
@@ -419,6 +431,9 @@ async fn a_later_dht_record_joins_the_race() {
             relay_delay: None,
             on_start: None,
             late: None,
+            more: None,
+            quic: None,
+            proxy: None,
         };
         assert_eq!(race_found(&id().peer_id, o).await.unwrap(), "fake");
         assert_eq!(
@@ -456,6 +471,9 @@ async fn direct_attempt_after_relay_winner_is_taken_late() {
         relay_delay: Some(Duration::from_millis(100)),
         on_start: None,
         late: Some(Arc::new(move |x| g2.lock().unwrap().push(x))),
+        more: None,
+        quic: None,
+        proxy: None,
     };
     assert_eq!(race_found(&peer_of(9), o).await.unwrap(), "via relay");
     tokio::time::sleep(Duration::from_millis(500)).await;

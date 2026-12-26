@@ -11,7 +11,7 @@ import { logConfig } from "./config-log.ts";
 import { MAX_METADATA_LEVEL } from "./hello.ts";
 import { parsePeerIdText, type Profile } from "./identity.ts";
 import { parseTicket, TICKET_PREFIX } from "./ticket.ts";
-import { checkPeerAddr, isQuicAddr, parseMultiaddr, relayBase, webSocketTarget } from "./multiaddr.ts";
+import { checkPeerAddr, parseMultiaddr, relayBase, webSocketTarget } from "./multiaddr.ts";
 import { NAME_PATTERN, parseRootIdText, rootIdProfile, rootIdText } from "./roots.ts";
 import {
 	type NodeLimits,
@@ -33,7 +33,7 @@ import {
 	type MdnsConfig,
 	type NatConfig,
 } from "./config.ts";
-import { isRelayUrl, isOrigin, isTrustedProxy, isProxyUrl, isForwardTarget, isObject, isListenAddr, isWsListen, checkInt } from "./config-values.ts";
+import { isRelayUrl, isOrigin, isTrustedProxy, isProxyUrl, isForwardTarget, isObject, isListenAddr, isQuicListen, isWsListen, checkInt } from "./config-values.ts";
 
 const TOP_KEYS = ["v", "seed", "appKey", "appKeyFile", "profile", "listen", "announce", "mdns", "connect", "peers", "pkarr", "dht", "mainline", "roots", "mode", "metadata", "local", "access", "limits", "adminRemote", "trustGroupsFrom", "log", "load", "nat", "portMapping", "relay", "forward", "hw", "invite", "ws", "proxy"];
 
@@ -172,10 +172,6 @@ export function checkNodeConfig(raw: unknown): { config?: NodeConfigFile; issues
 				add(path, "format", `not a valid multiaddr: ${s}`);
 				return undefined;
 			}
-			if (isQuicAddr(b)) {
-				add(path, "format", `this node cannot be reached over quic-v1: ${s}`);
-				return undefined;
-			}
 			const k = toHex(b);
 			if (seenMa.has(k)) {
 				add(path, "duplicate", "address appears twice in the list");
@@ -256,6 +252,7 @@ export function checkNodeConfig(raw: unknown): { config?: NodeConfigFile; issues
 		else local = raw.local;
 	}
 
+	if (metadata === 2) listen.forEach((s, i) => isQuicListen(s) && add(`listen[${i}]`, "conflict", `in metadata level 2 the node does not use QUIC (SPEC 5.3): ${s}`));
 	const mdns = mdnsConfig(raw.mdns, add);
 	if (metadata === 2 && mdns.ask) add("mdns", "conflict", "in metadata level 2 the node does not ask via mDNS (SPEC 5.3)");
 	const connect = connectConfig(raw.connect, add);
@@ -399,7 +396,7 @@ function mdnsConfig(v: unknown, add: (path: string, code: IssueCode, message: st
 }
 
 /** The parts of `"connect"` (PLANUNG 71). */
-export const CONNECT_KEYS = ["pkarr", "lookup", "punch", "keep"] as const;
+export const CONNECT_KEYS = ["pkarr", "lookup", "punch", "quic", "keep"] as const;
 /** At most this many kept peers (PLANUNG VM9). */
 export const MAX_KEEP = 16;
 
@@ -408,7 +405,7 @@ export const MAX_KEEP = 16;
  * `false` stays `false`: the manager is off (VM19).
  */
 function connectConfig(v: unknown, add: (path: string, code: IssueCode, message: string) => unknown): ConnectConfig | false {
-	const on: ConnectConfig = { pkarr: true, lookup: true, punch: true, keep: [] };
+	const on: ConnectConfig = { pkarr: true, lookup: true, punch: true, quic: true, keep: [] };
 	if (v === undefined || v === true) return on;
 	if (v === false) return false;
 	if (typeof v !== "object" || v === null || Array.isArray(v)) {
@@ -419,7 +416,7 @@ function connectConfig(v: unknown, add: (path: string, code: IssueCode, message:
 		if (!(CONNECT_KEYS as readonly string[]).includes(k)) add(`connect.${k}`, "unknown", `unknown key "${k}"`);
 		else if (k === "keep") on.keep = keepList(x, add);
 		else if (typeof x !== "boolean") add(`connect.${k}`, "type", `"connect.${k}" must be true or false`);
-		else on[k as "pkarr" | "lookup" | "punch"] = x;
+		else on[k as "pkarr" | "lookup" | "punch" | "quic"] = x;
 	}
 	return on;
 }
@@ -601,7 +598,7 @@ function relayUse(x: unknown, add: (path: string, code: IssueCode, message: stri
 		} catch {
 			b = undefined;
 		}
-		if (!b || !relayBase(b)) return add(path, "format", `not a relay address: ${v} (…/tcp/<port>/alg-relay/<peer-id>)`);
+		if (!b || !relayBase(b)) return add(path, "format", `not a relay address: ${v} (…/tcp/<port>/alg-relay/<peer-id> or …/udp/<port>/quic-v1/alg-relay/<peer-id>)`);
 		const key = Buffer.from(b).toString("hex");
 		if (seen.has(key)) return add(path, "duplicate", "relay appears twice in the list");
 		seen.add(key);

@@ -15,6 +15,7 @@ use crate::audit::{
 use crate::cbor::Value;
 use crate::identity::{PeerId, Profile};
 use crate::manifest::KIND_OUTPUT;
+use crate::quic_node::transport_of;
 use crate::rpc::{
     CODE_BAD_REQUEST, CODE_TOO_MANY, Call, CallError, Input, Output, RpcConn, ServiceMethod,
     call_error, handler, open_calls, output_send, remote_addr, rpc_done, stream_handler,
@@ -355,6 +356,7 @@ pub fn peer_value(r: &PeerRecord, end: Option<i64>) -> Value {
                 "direct"
             }),
         ),
+        (text("transport"), text(transport_of(&r.conn))),
         (text("keep"), Value::Bool(r.keep)),
     ];
     if let Some(e) = end {

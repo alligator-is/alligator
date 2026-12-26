@@ -228,7 +228,7 @@ pub(crate) fn node_dht_join(
                     remote: Some(peer),
                     ..p.setup.handshake
                 };
-                let opts = crate::discover::node_dial_options(&p);
+                let opts = crate::discover::node_dial_options(&p, peer);
                 let attempt = crate::multiaddr::dial_attempt(&at, &cfg, &hello, &opts);
                 let sc = attempt.map_err(|e| e.to_string())?.await;
                 let sc = sc.map_err(|e| e.to_string())?;

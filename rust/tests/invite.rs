@@ -297,7 +297,7 @@ fn invite_candidates_with_listen() {
     .iter()
     .map(|a| a.parse().unwrap())
     .collect();
-    *admin.listen.lock().unwrap() = listen_multiaddrs(&bound);
+    *admin.listen.lock().unwrap() = listen_multiaddrs(&bound, &bound[3..4]);
     *admin.reach.lock().unwrap() = (
         "public",
         vec![parse_multiaddr("/ip4/203.0.113.5/tcp/4001").unwrap()],
@@ -312,6 +312,7 @@ fn invite_candidates_with_listen() {
         "/ip4/203.0.113.5/tcp/4001",
         "/ip4/127.0.0.1/tcp/4100",
         "/ip6/fe80::1/tcp/4103",
+        "/ip4/203.0.113.5/udp/4001/quic-v1",
     ];
     assert_eq!(texts(), direct);
     // behind a NAT the own record names the relay too (12.3): it comes only once (4c.9)

@@ -24,6 +24,7 @@ package alligator
 import (
 	"context"
 	"errors"
+	"slices"
 	"sync"
 	"time"
 )
@@ -56,6 +57,21 @@ const DefaultReplaceAfter = 20 * time.Second
 type poolDial struct {
 	done chan struct{}
 	err  error
+	// hints of all callers; those of the later ones join the running race through more
+	hints [][]byte
+	more  chan [][]byte
+}
+
+// joinDial gives the hints of another caller to a dial that runs already. Under Pool.mu.
+func joinDial(d *poolDial, hints [][]byte) {
+	if len(hints) == 0 || d.more == nil {
+		return
+	}
+	select {
+	case d.more <- hints:
+		d.hints = append(slices.Clip(d.hints), hints...)
+	default: // so many callers at once: the first ones do
+	}
 }
 
 // RelayedConn says whether a connection runs over a relay; both sides know it, without an

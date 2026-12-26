@@ -28,6 +28,10 @@
  * address in the target's `admin.peers` (behind a proxy from `Forwarded`, WS.7);
  * `ALLIGATOR_DIAL_TRIES` limits the dial attempts (default 150, 200 ms apart).
  *
+ * QUIC (SPEC 3.2): this library has none, but the first line names the addresses for TCP, too;
+ * `<multiaddr>` may be several with commas between them, which race; the dial reports what won as
+ * `transport`.
+ *
  * Port forwarding (SPEC 12.6): `forward <peer> <multiaddr> <name>` dials and passes every
  * connection to an own TCP port on to the target `name` of the peer: `{"forward": "127.0.0.1:…"}`,
  * then one line for each connection when it ends, `{"end": "ok"}` or the error. The end of stdin
@@ -41,7 +45,7 @@ import { forwardTo } from "../forward.ts";
 import { parsePeerIdText, peerIdText } from "../identity.ts";
 import { mainlineTestOnly } from "../mainline-node.ts";
 import { parseMultiaddr } from "../multiaddr.ts";
-import { relayedConn } from "../pool.ts";
+import { relayedConn, transportOf } from "../pool.ts";
 import { closeRpcGracefully, invokeName, isCallError, remoteManifest, type RpcConn } from "../rpc.ts";
 import { nodeCall, nodeConnect, nodeConns, nodeDial, nodeHolePunch, runNode, type RunningNode } from "../run.ts";
 
@@ -52,7 +56,7 @@ let lastError = "";
 async function dialRetry(n: RunningNode, peer: string, ma: string, tries: number): Promise<RpcConn | undefined> {
 	for (let i = 0; i < tries; i++) {
 		try {
-			return await nodeDial(n, parsePeerIdText(peer), [parseMultiaddr(ma)]);
+			return await nodeDial(n, parsePeerIdText(peer), ma.split(",").map(parseMultiaddr));
 		} catch (e) {
 			lastError = e instanceof Error ? e.message : String(e);
 			await sleep(200);
@@ -77,7 +81,7 @@ async function dial(n: RunningNode, peer: string, ma: string, punch: boolean, me
 		emit({ connected: false, error: lastError, failMs: Date.now() - t0 });
 		return 1;
 	}
-	const out: Record<string, unknown> = { connected: true, connectMs: Date.now() - t0, relayed: ma.includes("/alg-relay/"), addr: conn.sc.socket.remoteAddress };
+	const out: Record<string, unknown> = { connected: true, connectMs: Date.now() - t0, transport: transportOf(conn), relayed: ma.includes("/alg-relay/"), addr: conn.sc.socket.remoteAddress };
 	const ok = (p: Promise<unknown>) =>
 		p.then(
 			() => true,
@@ -191,7 +195,7 @@ const n = await runNode(args[1]!, {
 	...(watching ? { onPeer: (peer, state) => emit({ state, peer: peerIdText(peer), at: Date.now() }), onNetChange: (parts) => emit({ state: parts.join("+"), peer: "net", at: Date.now() }) } : {}),
 	...(idle > 0 ? { wsTimers: { idleMs: idle, deadMs: idle } } : {}),
 });
-emit({ peer: n.peer, webSockets: n.webSockets });
+emit({ peer: n.peer, addresses: n.addresses, webSockets: n.webSockets });
 let dialed = false;
 let code = 0;
 for (let i = 2; i < args.length; ) {

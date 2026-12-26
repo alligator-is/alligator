@@ -65,6 +65,7 @@
           "pkarr": true,
           "lookup": true,
           "punch": true,
+          "quic": true,
           "keep": []
         },
         "peers": {},
@@ -212,6 +213,7 @@
           "pkarr": true,
           "lookup": true,
           "punch": true,
+          "quic": true,
           "keep": []
         },
         "peers": {},
@@ -330,6 +332,7 @@
           "pkarr": true,
           "lookup": true,
           "punch": true,
+          "quic": true,
           "keep": []
         },
         "peers": {},
@@ -442,6 +445,7 @@
           "pkarr": true,
           "lookup": true,
           "punch": true,
+          "quic": true,
           "keep": []
         },
         "peers": {},
@@ -545,6 +549,7 @@
           "pkarr": true,
           "lookup": true,
           "punch": true,
+          "quic": true,
           "keep": []
         },
         "peers": {},
@@ -653,6 +658,7 @@
           "pkarr": true,
           "lookup": true,
           "punch": true,
+          "quic": true,
           "keep": []
         },
         "peers": {},
@@ -767,6 +773,7 @@
           "pkarr": true,
           "lookup": true,
           "punch": true,
+          "quic": true,
           "keep": []
         },
         "peers": {},
@@ -995,6 +1002,7 @@
           "pkarr": true,
           "lookup": true,
           "punch": true,
+          "quic": true,
           "keep": []
         },
         "peers": {},
@@ -1240,6 +1248,7 @@
           "pkarr": true,
           "lookup": true,
           "punch": true,
+          "quic": true,
           "keep": []
         },
         "peers": {},
@@ -1348,6 +1357,7 @@
           "pkarr": true,
           "lookup": true,
           "punch": true,
+          "quic": true,
           "keep": []
         },
         "peers": {},
@@ -1458,14 +1468,6 @@
       },
       "issues": [
         [
-          "announce[1]",
-          "format"
-        ],
-        [
-          "announce[2]",
-          "format"
-        ],
-        [
           "announce[3]",
           "format"
         ]
@@ -1482,9 +1484,312 @@
           "/ip4/0.0.0.0/udp/1/quic-v1"
         ]
       },
+      "config": {
+        "v": 1,
+        "seed": "node.seed",
+        "appKey": "my-network",
+        "appKeyFile": null,
+        "profile": "pq",
+        "listen": [
+          "/ip4/0.0.0.0/tcp/1",
+          "/ip4/0.0.0.0/udp/1/quic-v1"
+        ],
+        "announce": null,
+        "roots": [],
+        "mode": "closed",
+        "access": null,
+        "limits": {
+          "connections": 1024,
+          "connectionsPerPeer": 4,
+          "connectionsPerIp": 16,
+          "handshakes": 64,
+          "handshakeRate": 10,
+          "idleTimeoutS": 300,
+          "handlerTimeoutS": 300,
+          "inboundCalls": 64,
+          "bufferedBytes": 8388608,
+          "tokensPerPeer": 8,
+          "tokenSize": 4096,
+          "tokenBlocks": 8,
+          "datalogFacts": 1000,
+          "datalogIterations": 100,
+          "datalogTimeMs": 5,
+          "admissionS": 10,
+          "dials": 8,
+          "dialsPerIp": 10,
+          "keyFetchesPerIp": 10,
+          "holds": 256,
+          "dhtRequestsPerIp": 50,
+          "dhtStoresPerIp": 30,
+          "dhtEntries": 10000,
+          "closeWaitS": 2
+        },
+        "metadata": 1,
+        "local": null,
+        "adminRemote": false,
+        "trustGroupsFrom": null,
+        "mdns": {
+          "answer": false,
+          "ask": false
+        },
+        "connect": {
+          "pkarr": true,
+          "lookup": true,
+          "punch": true,
+          "quic": true,
+          "keep": []
+        },
+        "peers": {},
+        "pkarr": [],
+        "dht": {
+          "on": false,
+          "mode": "auto",
+          "port": null,
+          "bootstrap": [],
+          "scope": "public",
+          "verify": false,
+          "paths": 1,
+          "perSubnet": 2
+        },
+        "mainline": {
+          "on": false,
+          "bootstrap": [
+            "router.bittorrent.com:6881",
+            "dht.transmissionbt.com:6881",
+            "dht.libtorrent.org:25401"
+          ],
+          "port": null
+        },
+        "log": {
+          "keepDays": 30,
+          "ipDays": 7,
+          "access": false
+        },
+        "load": false,
+        "nat": {
+          "observe": true,
+          "dialback": true,
+          "punch": true
+        },
+        "portMapping": false,
+        "relay": {
+          "serve": false,
+          "guests": false,
+          "use": []
+        },
+        "forward": {},
+        "hw": null,
+        "invite": null,
+        "ws": {
+          "origins": [],
+          "trustedProxies": [],
+          "tls": null
+        },
+        "proxy": null
+      }
+    },
+    {
+      "name": "only quic-v1",
+      "input": {
+        "v": 1,
+        "seed": "node.seed",
+        "appKey": "my-network",
+        "listen": [
+          "/ip6/::/udp/4100/quic-v1",
+          "/dns4/node.example.org/udp/0/quic-v1",
+          "/ip4/0.0.0.0/udp/1",
+          "/unix/udp/1/quic-v1",
+          "/ip4/1.2.3.4/udp/1/quic-v1/alg-relay/b5uarhghwfrwrurl4kg5gus27hw6s62p4vezbmimnzcmx4qll2f6zhsq"
+        ]
+      },
+      "issues": [
+        [
+          "listen[2]",
+          "format"
+        ],
+        [
+          "listen[3]",
+          "format"
+        ],
+        [
+          "listen[4]",
+          "format"
+        ]
+      ]
+    },
+    {
+      "name": "quic-v1 in metadata level 2",
+      "input": {
+        "v": 1,
+        "seed": "node.seed",
+        "appKey": "my-network",
+        "metadata": 2,
+        "mdns": {
+          "ask": false
+        },
+        "connect": {
+          "quic": true
+        },
+        "listen": [
+          "/ip4/0.0.0.0/tcp/1",
+          "/ip4/0.0.0.0/udp/1/quic-v1"
+        ],
+        "announce": [
+          "/ip4/1.2.3.4/udp/1/quic-v1"
+        ]
+      },
       "issues": [
         [
           "listen[1]",
+          "conflict"
+        ]
+      ]
+    },
+    {
+      "name": "connect without quic",
+      "input": {
+        "v": 1,
+        "seed": "node.seed",
+        "appKey": "my-network",
+        "connect": {
+          "quic": false
+        }
+      },
+      "config": {
+        "v": 1,
+        "seed": "node.seed",
+        "appKey": "my-network",
+        "appKeyFile": null,
+        "profile": "pq",
+        "listen": [],
+        "announce": null,
+        "roots": [],
+        "mode": "closed",
+        "access": null,
+        "limits": {
+          "connections": 1024,
+          "connectionsPerPeer": 4,
+          "connectionsPerIp": 16,
+          "handshakes": 64,
+          "handshakeRate": 10,
+          "idleTimeoutS": 300,
+          "handlerTimeoutS": 300,
+          "inboundCalls": 64,
+          "bufferedBytes": 8388608,
+          "tokensPerPeer": 8,
+          "tokenSize": 4096,
+          "tokenBlocks": 8,
+          "datalogFacts": 1000,
+          "datalogIterations": 100,
+          "datalogTimeMs": 5,
+          "admissionS": 10,
+          "dials": 8,
+          "dialsPerIp": 10,
+          "keyFetchesPerIp": 10,
+          "holds": 256,
+          "dhtRequestsPerIp": 50,
+          "dhtStoresPerIp": 30,
+          "dhtEntries": 10000,
+          "closeWaitS": 2
+        },
+        "metadata": 1,
+        "local": null,
+        "adminRemote": false,
+        "trustGroupsFrom": null,
+        "mdns": {
+          "answer": false,
+          "ask": false
+        },
+        "connect": {
+          "pkarr": true,
+          "lookup": true,
+          "punch": true,
+          "quic": false,
+          "keep": []
+        },
+        "peers": {},
+        "pkarr": [],
+        "dht": {
+          "on": false,
+          "mode": "auto",
+          "port": null,
+          "bootstrap": [],
+          "scope": "public",
+          "verify": false,
+          "paths": 1,
+          "perSubnet": 2
+        },
+        "mainline": {
+          "on": false,
+          "bootstrap": [
+            "router.bittorrent.com:6881",
+            "dht.transmissionbt.com:6881",
+            "dht.libtorrent.org:25401"
+          ],
+          "port": null
+        },
+        "log": {
+          "keepDays": 30,
+          "ipDays": 7,
+          "access": false
+        },
+        "load": false,
+        "nat": {
+          "observe": true,
+          "dialback": true,
+          "punch": true
+        },
+        "portMapping": false,
+        "relay": {
+          "serve": false,
+          "guests": false,
+          "use": []
+        },
+        "forward": {},
+        "hw": null,
+        "invite": null,
+        "ws": {
+          "origins": [],
+          "trustedProxies": [],
+          "tls": null
+        },
+        "proxy": null
+      }
+    },
+    {
+      "name": "connect with quic as a word",
+      "input": {
+        "v": 1,
+        "seed": "node.seed",
+        "appKey": "my-network",
+        "connect": {
+          "quic": "no"
+        }
+      },
+      "issues": [
+        [
+          "connect.quic",
+          "type"
+        ]
+      ]
+    },
+    {
+      "name": "relay over quic-v1 and tcp",
+      "input": {
+        "v": 1,
+        "seed": "node.seed",
+        "appKey": "my-network",
+        "relay": {
+          "use": [
+            "/ip4/192.0.2.7/udp/4100/quic-v1/alg-relay/b5uaw46q43uu3bn4p2e5pjrkzr7x7j3zks4lg4pfg6lspx7gnqbifx4i",
+            "/ip4/192.0.2.7/tcp/4100/alg-relay/b5uaw46q43uu3bn4p2e5pjrkzr7x7j3zks4lg4pfg6lspx7gnqbifx4i",
+            "/ip4/192.0.2.7/udp/4100/alg-relay/b5uaw46q43uu3bn4p2e5pjrkzr7x7j3zks4lg4pfg6lspx7gnqbifx4i"
+          ]
+        }
+      },
+      "issues": [
+        [
+          "relay.use[2]",
           "format"
         ]
       ]
@@ -1724,6 +2029,7 @@
           "pkarr": true,
           "lookup": true,
           "punch": true,
+          "quic": true,
           "keep": []
         },
         "peers": {},
@@ -1842,6 +2148,7 @@
           "pkarr": true,
           "lookup": true,
           "punch": true,
+          "quic": true,
           "keep": []
         },
         "peers": {},
@@ -1955,6 +2262,7 @@
           "pkarr": true,
           "lookup": true,
           "punch": true,
+          "quic": true,
           "keep": []
         },
         "peers": {},
@@ -2221,6 +2529,7 @@
           "pkarr": true,
           "lookup": true,
           "punch": true,
+          "quic": true,
           "keep": []
         },
         "peers": {},
@@ -2382,6 +2691,7 @@
           "pkarr": true,
           "lookup": true,
           "punch": true,
+          "quic": true,
           "keep": []
         },
         "peers": {},
@@ -2548,6 +2858,7 @@
           "pkarr": true,
           "lookup": true,
           "punch": true,
+          "quic": true,
           "keep": []
         },
         "peers": {},
@@ -2731,6 +3042,7 @@
           "pkarr": true,
           "lookup": true,
           "punch": true,
+          "quic": true,
           "keep": []
         },
         "peers": {},
@@ -2850,6 +3162,7 @@
           "pkarr": true,
           "lookup": true,
           "punch": true,
+          "quic": true,
           "keep": []
         },
         "peers": {},
@@ -2977,6 +3290,7 @@
           "pkarr": true,
           "lookup": true,
           "punch": true,
+          "quic": true,
           "keep": []
         },
         "peers": {},
@@ -3101,6 +3415,7 @@
           "pkarr": true,
           "lookup": true,
           "punch": true,
+          "quic": true,
           "keep": []
         },
         "peers": {},
@@ -3228,6 +3543,7 @@
           "pkarr": true,
           "lookup": true,
           "punch": true,
+          "quic": true,
           "keep": []
         },
         "peers": {},
@@ -3591,6 +3907,7 @@
           "pkarr": true,
           "lookup": true,
           "punch": true,
+          "quic": true,
           "keep": []
         },
         "peers": {},
@@ -3699,6 +4016,7 @@
           "pkarr": true,
           "lookup": true,
           "punch": true,
+          "quic": true,
           "keep": []
         },
         "peers": {},
@@ -3807,6 +4125,7 @@
           "pkarr": true,
           "lookup": true,
           "punch": true,
+          "quic": true,
           "keep": []
         },
         "peers": {},
@@ -3924,6 +4243,7 @@
           "pkarr": true,
           "lookup": true,
           "punch": true,
+          "quic": true,
           "keep": []
         },
         "peers": {},
@@ -4095,6 +4415,7 @@
           "pkarr": true,
           "lookup": true,
           "punch": true,
+          "quic": true,
           "keep": []
         },
         "peers": {},
@@ -4203,6 +4524,7 @@
           "pkarr": true,
           "lookup": true,
           "punch": true,
+          "quic": true,
           "keep": []
         },
         "peers": {},
@@ -4313,6 +4635,7 @@
           "pkarr": true,
           "lookup": true,
           "punch": true,
+          "quic": true,
           "keep": []
         },
         "peers": {},
@@ -4423,6 +4746,7 @@
           "pkarr": true,
           "lookup": true,
           "punch": true,
+          "quic": true,
           "keep": []
         },
         "peers": {},
@@ -4534,6 +4858,7 @@
           "pkarr": true,
           "lookup": true,
           "punch": true,
+          "quic": true,
           "keep": []
         },
         "peers": {},
@@ -4718,6 +5043,7 @@
           "pkarr": true,
           "lookup": true,
           "punch": true,
+          "quic": true,
           "keep": []
         },
         "peers": {},
@@ -4826,6 +5152,7 @@
           "pkarr": true,
           "lookup": true,
           "punch": true,
+          "quic": true,
           "keep": []
         },
         "peers": {},
@@ -5052,6 +5379,7 @@
           "pkarr": true,
           "lookup": true,
           "punch": true,
+          "quic": true,
           "keep": []
         },
         "peers": {},
@@ -5162,6 +5490,7 @@
           "pkarr": false,
           "lookup": true,
           "punch": true,
+          "quic": true,
           "keep": []
         },
         "peers": {},
@@ -5273,6 +5602,7 @@
           "pkarr": false,
           "lookup": false,
           "punch": true,
+          "quic": true,
           "keep": []
         },
         "peers": {},
@@ -5418,6 +5748,7 @@
           "pkarr": true,
           "lookup": true,
           "punch": true,
+          "quic": true,
           "keep": []
         },
         "peers": {},
@@ -5561,6 +5892,7 @@
           "pkarr": true,
           "lookup": false,
           "punch": true,
+          "quic": true,
           "keep": []
         },
         "peers": {},
@@ -5674,6 +6006,7 @@
           "pkarr": true,
           "lookup": true,
           "punch": true,
+          "quic": true,
           "keep": [
             "b5uarhghwfrwrurl4kg5gus27hw6s62p4vezbmimnzcmx4qll2f6zhsq",
             "alg1qjmcf3ibrkdv77y6wocfcv32zvnp5zafivswrxl4rhqjbbr2avl3y6xut4lycsaeyaaaebqgcaca"
@@ -5787,6 +6120,7 @@
           "pkarr": true,
           "lookup": true,
           "punch": false,
+          "quic": true,
           "keep": []
         },
         "peers": {},
@@ -5914,6 +6248,7 @@
           "pkarr": true,
           "lookup": true,
           "punch": true,
+          "quic": true,
           "keep": []
         },
         "peers": {},
@@ -6168,6 +6503,7 @@
           "pkarr": true,
           "lookup": true,
           "punch": true,
+          "quic": true,
           "keep": [
             "b5uasbaul6xc33swlnbeggm3meax3kwm5usf6kwlgcv2cc4dqlpwkt5y",
             "b5ua5kqqh3imus5646rvnx7wcxqxhlnjnlkfeegcp5x64aabe6dr6rwq",
@@ -6316,6 +6652,7 @@
           "pkarr": true,
           "lookup": true,
           "punch": true,
+          "quic": true,
           "keep": []
         },
         "peers": {
@@ -6427,6 +6764,7 @@
           "pkarr": true,
           "lookup": true,
           "punch": true,
+          "quic": true,
           "keep": []
         },
         "peers": {},
@@ -6643,6 +6981,7 @@
           "pkarr": true,
           "lookup": true,
           "punch": true,
+          "quic": true,
           "keep": []
         },
         "peers": {
@@ -6756,6 +7095,7 @@
           "pkarr": true,
           "lookup": true,
           "punch": true,
+          "quic": true,
           "keep": []
         },
         "peers": {
@@ -6862,6 +7202,7 @@
           "pkarr": true,
           "lookup": true,
           "punch": true,
+          "quic": true,
           "keep": []
         },
         "peers": {
@@ -7119,6 +7460,7 @@
           "pkarr": true,
           "lookup": true,
           "punch": true,
+          "quic": true,
           "keep": []
         },
         "peers": {
@@ -7294,6 +7636,7 @@
           "pkarr": true,
           "lookup": true,
           "punch": true,
+          "quic": true,
           "keep": []
         },
         "peers": {},
@@ -7421,6 +7764,7 @@
           "pkarr": true,
           "lookup": true,
           "punch": true,
+          "quic": true,
           "keep": []
         },
         "peers": {},
@@ -7567,6 +7911,7 @@
           "pkarr": true,
           "lookup": true,
           "punch": true,
+          "quic": true,
           "keep": []
         },
         "peers": {},
@@ -7679,6 +8024,7 @@
           "pkarr": true,
           "lookup": true,
           "punch": true,
+          "quic": true,
           "keep": []
         },
         "peers": {},
@@ -7965,6 +8311,7 @@
           "pkarr": true,
           "lookup": true,
           "punch": true,
+          "quic": true,
           "keep": []
         },
         "peers": {},
@@ -8073,6 +8420,7 @@
           "pkarr": true,
           "lookup": true,
           "punch": true,
+          "quic": true,
           "keep": []
         },
         "peers": {},
@@ -8181,6 +8529,7 @@
           "pkarr": true,
           "lookup": true,
           "punch": true,
+          "quic": true,
           "keep": []
         },
         "peers": {},
@@ -8289,6 +8638,7 @@
           "pkarr": true,
           "lookup": true,
           "punch": true,
+          "quic": true,
           "keep": []
         },
         "peers": {},
@@ -8409,6 +8759,7 @@
           "pkarr": true,
           "lookup": true,
           "punch": true,
+          "quic": true,
           "keep": []
         },
         "peers": {},
@@ -8527,6 +8878,7 @@
           "pkarr": true,
           "lookup": true,
           "punch": true,
+          "quic": true,
           "keep": []
         },
         "peers": {},
@@ -8638,6 +8990,7 @@
           "pkarr": true,
           "lookup": true,
           "punch": true,
+          "quic": true,
           "keep": []
         },
         "peers": {},
@@ -8765,6 +9118,7 @@
           "pkarr": true,
           "lookup": true,
           "punch": true,
+          "quic": true,
           "keep": []
         },
         "peers": {},
@@ -8891,6 +9245,7 @@
           "pkarr": true,
           "lookup": true,
           "punch": true,
+          "quic": true,
           "keep": []
         },
         "peers": {},
@@ -9367,6 +9722,7 @@
           "pkarr": true,
           "lookup": true,
           "punch": true,
+          "quic": true,
           "keep": []
         },
         "peers": {},
@@ -9475,6 +9831,7 @@
           "pkarr": true,
           "lookup": true,
           "punch": true,
+          "quic": true,
           "keep": []
         },
         "peers": {},
@@ -9583,6 +9940,7 @@
           "pkarr": true,
           "lookup": true,
           "punch": true,
+          "quic": true,
           "keep": []
         },
         "peers": {},
@@ -9698,6 +10056,7 @@
           "pkarr": true,
           "lookup": true,
           "punch": true,
+          "quic": true,
           "keep": []
         },
         "peers": {},
@@ -9809,6 +10168,7 @@
           "pkarr": true,
           "lookup": true,
           "punch": true,
+          "quic": true,
           "keep": []
         },
         "peers": {},
@@ -9924,6 +10284,7 @@
           "pkarr": true,
           "lookup": true,
           "punch": true,
+          "quic": true,
           "keep": []
         },
         "peers": {},
@@ -10068,6 +10429,7 @@
           "pkarr": true,
           "lookup": true,
           "punch": true,
+          "quic": true,
           "keep": []
         },
         "peers": {},
@@ -10179,6 +10541,7 @@
           "pkarr": true,
           "lookup": true,
           "punch": true,
+          "quic": true,
           "keep": []
         },
         "peers": {},
@@ -10569,6 +10932,7 @@
           "pkarr": true,
           "lookup": true,
           "punch": true,
+          "quic": true,
           "keep": []
         },
         "peers": {},
@@ -10680,6 +11044,7 @@
           "pkarr": true,
           "lookup": true,
           "punch": true,
+          "quic": true,
           "keep": []
         },
         "peers": {},
@@ -10791,6 +11156,7 @@
           "pkarr": true,
           "lookup": true,
           "punch": true,
+          "quic": true,
           "keep": []
         },
         "peers": {},
@@ -10902,6 +11268,7 @@
           "pkarr": true,
           "lookup": true,
           "punch": true,
+          "quic": true,
           "keep": []
         },
         "peers": {},
@@ -11012,6 +11379,7 @@
           "pkarr": true,
           "lookup": true,
           "punch": true,
+          "quic": true,
           "keep": []
         },
         "peers": {},
@@ -11122,6 +11490,7 @@
           "pkarr": true,
           "lookup": true,
           "punch": true,
+          "quic": true,
           "keep": []
         },
         "peers": {},
@@ -11232,6 +11601,7 @@
           "pkarr": true,
           "lookup": true,
           "punch": true,
+          "quic": true,
           "keep": []
         },
         "peers": {},
@@ -11377,6 +11747,7 @@
           "pkarr": true,
           "lookup": true,
           "punch": true,
+          "quic": true,
           "keep": []
         },
         "peers": {},
@@ -11489,6 +11860,7 @@
           "pkarr": true,
           "lookup": true,
           "punch": true,
+          "quic": true,
           "keep": []
         },
         "peers": {},
@@ -11831,6 +12203,7 @@
           "pkarr": true,
           "lookup": true,
           "punch": true,
+          "quic": true,
           "keep": []
         },
         "peers": {},
@@ -11984,6 +12357,7 @@
           "pkarr": true,
           "lookup": true,
           "punch": true,
+          "quic": true,
           "keep": []
         },
         "peers": {},
@@ -12092,6 +12466,7 @@
           "pkarr": true,
           "lookup": true,
           "punch": true,
+          "quic": true,
           "keep": []
         },
         "peers": {},
@@ -12266,6 +12641,7 @@
           "pkarr": true,
           "lookup": true,
           "punch": true,
+          "quic": true,
           "keep": []
         },
         "peers": {},
@@ -12395,6 +12771,7 @@
           "pkarr": true,
           "lookup": true,
           "punch": true,
+          "quic": true,
           "keep": []
         },
         "peers": {},
@@ -12518,6 +12895,7 @@
           "pkarr": true,
           "lookup": true,
           "punch": true,
+          "quic": true,
           "keep": []
         },
         "peers": {},
@@ -12643,6 +13021,7 @@
           "pkarr": true,
           "lookup": true,
           "punch": true,
+          "quic": true,
           "keep": []
         },
         "peers": {},
@@ -12755,6 +13134,7 @@
           "pkarr": true,
           "lookup": true,
           "punch": true,
+          "quic": true,
           "keep": []
         },
         "peers": {},
@@ -12902,6 +13282,7 @@
           "pkarr": true,
           "lookup": true,
           "punch": true,
+          "quic": true,
           "keep": []
         },
         "peers": {},
@@ -13027,6 +13408,7 @@
           "pkarr": true,
           "lookup": true,
           "punch": true,
+          "quic": true,
           "keep": []
         },
         "peers": {},
@@ -13156,6 +13538,7 @@
           "pkarr": true,
           "lookup": true,
           "punch": true,
+          "quic": true,
           "keep": []
         },
         "peers": {},
@@ -13266,6 +13649,7 @@
           "pkarr": true,
           "lookup": true,
           "punch": true,
+          "quic": true,
           "keep": []
         },
         "peers": {},
@@ -13415,6 +13799,7 @@
           "pkarr": true,
           "lookup": true,
           "punch": true,
+          "quic": true,
           "keep": []
         },
         "peers": {},
@@ -13593,6 +13978,7 @@
           "pkarr": true,
           "lookup": true,
           "punch": true,
+          "quic": true,
           "keep": []
         },
         "peers": {},
@@ -13706,6 +14092,7 @@
           "pkarr": true,
           "lookup": true,
           "punch": true,
+          "quic": true,
           "keep": []
         },
         "peers": {},
@@ -13972,6 +14359,7 @@
           "pkarr": true,
           "lookup": true,
           "punch": true,
+          "quic": true,
           "keep": []
         },
         "peers": {},
@@ -14085,6 +14473,7 @@
           "pkarr": true,
           "lookup": true,
           "punch": true,
+          "quic": true,
           "keep": []
         },
         "peers": {},
@@ -14191,6 +14580,7 @@
           "pkarr": true,
           "lookup": true,
           "punch": true,
+          "quic": true,
           "keep": []
         },
         "peers": {},
@@ -14384,6 +14774,7 @@
           "pkarr": true,
           "lookup": true,
           "punch": true,
+          "quic": true,
           "keep": []
         },
         "peers": {},
@@ -14676,6 +15067,7 @@
           "pkarr": true,
           "lookup": true,
           "punch": true,
+          "quic": true,
           "keep": []
         },
         "peers": {},
@@ -14864,6 +15256,7 @@
           "pkarr": true,
           "lookup": true,
           "punch": true,
+          "quic": true,
           "keep": []
         },
         "peers": {},
@@ -14989,6 +15382,7 @@
           "pkarr": true,
           "lookup": true,
           "punch": true,
+          "quic": true,
           "keep": []
         },
         "peers": {},
@@ -15099,6 +15493,7 @@
           "pkarr": true,
           "lookup": true,
           "punch": true,
+          "quic": true,
           "keep": []
         },
         "peers": {},
@@ -15207,6 +15602,7 @@
           "pkarr": true,
           "lookup": true,
           "punch": true,
+          "quic": true,
           "keep": []
         },
         "peers": {},
@@ -15706,6 +16102,7 @@
           "pkarr": true,
           "lookup": true,
           "punch": true,
+          "quic": true,
           "keep": []
         },
         "peers": {},
@@ -15814,6 +16211,7 @@
           "pkarr": true,
           "lookup": true,
           "punch": true,
+          "quic": true,
           "keep": []
         },
         "peers": {},
@@ -15922,6 +16320,7 @@
           "pkarr": true,
           "lookup": true,
           "punch": true,
+          "quic": true,
           "keep": []
         },
         "peers": {},
@@ -16030,6 +16429,7 @@
           "pkarr": true,
           "lookup": true,
           "punch": true,
+          "quic": true,
           "keep": []
         },
         "peers": {},
@@ -16218,6 +16618,7 @@
           "pkarr": true,
           "lookup": true,
           "punch": true,
+          "quic": true,
           "keep": []
         },
         "peers": {},

@@ -38,6 +38,9 @@ use crate::node::{node_from_config, node_from_config_with, node_rpc_config};
 use crate::node_keys::{SWITCH_AHEAD_MS, SWITCH_CLOCK_MS, active_key, announce_keys};
 use crate::pool::pool_all;
 use crate::privacy::{ADMIN_PRIVACY_IDS, admin_privacy_methods};
+use crate::quic_node::{
+    QuicPorts, close_quic_ports, listen_quic, new_quic_ports, quic_ports_ended, stop_quic_ports,
+};
 use crate::rpc::{HandlerErrorHook, RpcConfig, RpcConn, ServiceMethod, create_service_with};
 use crate::run_keys::{
     close_excluded, key_methods, meet, meet_all, open_conns, run_keys, set_key_calls, watch_keys,
@@ -123,6 +126,8 @@ pub struct RunningNode {
     pub addresses: Vec<String>,
     /// URLs of the WebSocket listeners (`ws://host:port/path`, SPEC 3.1).
     pub web_sockets: Vec<String>,
+    /// Bound UDP addresses for QUIC as `host:port` (SPEC 3.2).
+    pub quic: Vec<String>,
     /// Path of the local transport, if on (11.1).
     pub local: Option<String>,
     /// What runs besides TCP: `mdns`, `pkarr`, `dht`, `mainline`.
@@ -149,6 +154,8 @@ pub struct RunningNode {
     punch: Option<Arc<crate::punch::PunchCtx>>,
     parts: Option<Arc<crate::punch::NodeParts>>,
     mapper: Option<Arc<crate::portmap::PortMapper>>,
+    /// listening and dialing over QUIC (3.2)
+    quic_ports: Arc<QuicPorts>,
     /// the network watch (VM14)
     net: Option<crate::netchange::NetWatcher>,
     /// clock of the connection manager (VM20)
@@ -262,7 +269,7 @@ async fn dial_parts(
         ..p.setup.handshake
     };
     // for the own connection to a relay the tokens for the relay (8.7, PLANUNG EL26)
-    let opts = crate::discover::node_dial_options(p);
+    let opts = crate::discover::node_dial_options(p, peer);
     let sc = crate::multiaddr::connect_addrs_with(addrs, &cfg, &hello, &opts).await?;
     Ok(adopt(p, sc))
 }
@@ -646,6 +653,7 @@ pub async fn run_node(path: &Path, opts: RunOptions) -> Result<RunningNode, Stri
         new_key: loaded.new_key,
         addresses: Vec::new(),
         web_sockets: Vec::new(),
+        quic: Vec::new(),
         local: None,
         discovery: Vec::new(),
         tasks: Vec::new(),
@@ -665,6 +673,7 @@ pub async fn run_node(path: &Path, opts: RunOptions) -> Result<RunningNode, Stri
         punch: punch.clone(),
         parts: None,
         mapper: None,
+        quic_ports: new_quic_ports(*setup.handshake.seed),
         net: None,
         now: find.now.clone(),
         renew_attempts: Arc::default(),
@@ -735,6 +744,19 @@ pub async fn run_node(path: &Path, opts: RunOptions) -> Result<RunningNode, Stri
                     .push(tokio::spawn(crate::websocket::serve_ws(ln, tcp.clone(), o)));
             }
         }
+        // QUIC (3.2) with the same gate too
+        let (mut quic, mut quic_shares) = (Vec::new(), Vec::new());
+        for addr in &setup.quic_listen {
+            let (at, dht) = listen_quic(&n.quic_ports, addr, tcp.clone())
+                .await
+                .map_err(|e| format!("listen {addr} (UDP): {e}"))?;
+            ips.push(at.ip());
+            n.quic.push(at.to_string());
+            quic.push(at);
+            quic_shares.push((at, dht));
+        }
+        // level 2 of 5.3 has no QUIC; with "connect": false it is for hints
+        let dials_quic = c.metadata != 2 && c.connect.as_ref().is_none_or(|k| k.quic);
         let parts = Arc::new(crate::punch::NodeParts {
             setup: setup.clone(),
             service: svc.clone(),
@@ -745,6 +767,7 @@ pub async fn run_node(path: &Path, opts: RunOptions) -> Result<RunningNode, Stri
             features,
             share: keys.share.clone(),
             dial_limits: dial_limits.clone(),
+            quic: dials_quic.then(|| n.quic_ports.clone()),
         });
         {
             // what the manager dials with (finding addresses, 4f.3); weak, the parts hold
@@ -770,13 +793,16 @@ pub async fn run_node(path: &Path, opts: RunOptions) -> Result<RunningNode, Stri
         // counters per IP go once they limit nothing any more (13.3); those of the gate go with
         // its listeners, those of the DHT with its service
         let (brake, punch) = (setup.invite_brake.clone(), punch.clone());
-        let access = setup.access.clone();
+        let (access, tried) = (setup.access.clone(), Arc::downgrade(&mgr));
         n.tasks.push(tokio::spawn(crate::limits::counter_sweep(
             crate::limits::COUNTER_SWEEP,
             move || {
                 let now = std::time::Instant::now();
                 for d in [&dial_limits, &check_limits] {
                     crate::dial_limits::sweep_dial_limits(d);
+                }
+                if let Some(m) = tried.upgrade() {
+                    crate::connmgr::sweep_tcp_first(&m);
                 }
                 crate::invite_redeem::sweep_invite_brake(&brake, now);
                 crate::relay::sweep_relay(&relay, now);
@@ -814,7 +840,7 @@ pub async fn run_node(path: &Path, opts: RunOptions) -> Result<RunningNode, Stri
                 ports.push(a.port());
             }
         }
-        *admin.listen.lock().unwrap() = crate::invites::listen_multiaddrs(&bound);
+        *admin.listen.lock().unwrap() = crate::invites::listen_multiaddrs(&bound, &quic);
         let base = announce(&setup.lookup);
         *admin.reach.lock().unwrap() = (crate::reach::REACH_UNKNOWN, base.clone());
         let record = Arc::new(crate::run_reach::Record {
@@ -853,6 +879,7 @@ pub async fn run_node(path: &Path, opts: RunOptions) -> Result<RunningNode, Stri
             now: opts.now.clone(),
             random: random.clone(),
             test: opts.dht_test,
+            quic: quic_shares,
         };
         n.dht = crate::dht_node::start_node_dht(&c, id, &bound, &ips, dht)?;
         let mut udp = Vec::new();
@@ -994,6 +1021,7 @@ pub fn close_node(n: &RunningNode) {
     for t in &n.tasks {
         t.abort();
     }
+    stop_quic_ports(&n.quic_ports);
     if let Some(m) = &n.mdns {
         close_mdns(m);
     }
@@ -1005,6 +1033,7 @@ pub fn close_node(n: &RunningNode) {
         return;
     }
     let (mgr, dht, mainline) = (n.mgr.clone(), n.dht.clone(), n.mainline.clone());
+    let quic = n.quic_ports.clone();
     // only then: until here the handlers may still look for other nodes
     let end = move |wait| {
         if let Some(d) = &dht {
@@ -1014,6 +1043,7 @@ pub fn close_node(n: &RunningNode) {
             crate::mainline_run::close_mainline_run(&m.run);
         }
         manager_close(&mgr, wait);
+        close_quic_ports(&quic);
     };
     match tokio::runtime::Handle::try_current() {
         Ok(rt) if manager_say_goaway(&n.mgr) => {
@@ -1042,6 +1072,7 @@ pub async fn stop_node(n: &RunningNode) {
         n.tasks.iter().all(|t| t.is_finished())
             && n.keys.as_deref().is_none_or(key_watch_ended)
             && n.dht.as_deref().is_none_or(node_dht_ended)
+            && quic_ports_ended(&n.quic_ports)
             && (n.mainline.as_ref())
                 .is_none_or(|m| crate::mainline_service::mainline_ended(&m.run.service))
     };

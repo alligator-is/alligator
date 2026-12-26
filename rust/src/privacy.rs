@@ -412,11 +412,13 @@ pub fn privacy_export(x: &PrivacyCtx, peer: &[u8]) -> Result<Value, CallError> {
     });
     let tried = manager_of(x).and_then(|m| manager_attempts(&m, &me));
     let tried = tried.map(|a| {
-        Value::Map(vec![
+        let mut v = vec![
             (text("dial"), int(a.dial.into())),
             (text("punch"), int(a.punch.into())),
             (text("addresses"), addr_texts(&a.addrs)),
-        ])
+        ];
+        v.extend((a.tcp_until).map(|t| (text("tcp-until"), int(t as i64))));
+        Value::Map(v)
     });
     let mut out = vec![
         (text("peer-id"), Value::Bytes(peer.to_vec())),

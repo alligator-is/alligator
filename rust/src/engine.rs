@@ -16,6 +16,8 @@ pub struct Started {
     pub addresses: Vec<String>,
     /// URLs of the WebSocket listeners (3.1); empty for engines that do not report them.
     pub web_sockets: Vec<String>,
+    /// UDP addresses the node takes QUIC at (3.2), `host:port`; empty for engines without QUIC.
+    pub quic: Vec<String>,
     pub local: Option<String>,
     pub discovery: Vec<String>,
     pub methods: usize,
@@ -46,6 +48,7 @@ pub fn parse_started(line: &str) -> Option<Started> {
         peer,
         addresses: list("addresses"),
         web_sockets: list("webSockets"),
+        quic: list("quic"),
         local: j.get("local").and_then(J::as_str).map(str::to_string),
         discovery: list("discovery"),
         methods: j.get("methods").and_then(J::as_u64).unwrap_or(0) as usize,
@@ -204,6 +207,16 @@ mod job {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_start_line_names_quic() {
+        let s = parse_started(r#"{"peer":"p","addresses":[],"quic":["127.0.0.1:4100"]}"#).unwrap();
+        assert_eq!(
+            (s.addresses.len(), s.quic),
+            (0, vec!["127.0.0.1:4100".into()])
+        );
+        assert!(parse_started(r#"{"peer":"p"}"#).unwrap().quic.is_empty());
+    }
 
     #[test]
     fn the_start_line_names_the_dht_ports() {

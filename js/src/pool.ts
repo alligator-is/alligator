@@ -23,6 +23,7 @@
 import { toHex } from "./bytes.ts";
 import { FEATURE_PROBE } from "./hello.ts";
 import type { PeerId } from "./identity.ts";
+import { isMessageSocket } from "./message.ts";
 import { isRelayed } from "./relay.ts";
 import { sendFrame } from "./rpc-calls.ts";
 import { closeRpc, DEFAULT_DRAIN_GRACE_MS, drainRpc, GOAWAY, type RpcConn } from "./rpc.ts";
@@ -91,6 +92,16 @@ export function relayedConn(c: RpcConn): boolean {
  */
 export function localConn(c: RpcConn): boolean {
 	return !isRelayed(c.sc.socket) && c.sc.socket.remoteAddress === undefined;
+}
+
+/** What a connection runs over (Appendix C, `peer-info`); this library never says `quic`. */
+export type TransportName = "tcp" | "ws" | "quic" | "local" | "relay";
+
+/** What an open connection runs over. */
+export function transportOf(c: RpcConn): TransportName {
+	if (isRelayed(c.sc.socket)) return "relay";
+	if (localConn(c)) return "local";
+	return isMessageSocket(c.sc.socket) ? "ws" : "tcp";
 }
 
 /** Did the other side dial this connection only to ask a question ({@link FEATURE_PROBE})? */

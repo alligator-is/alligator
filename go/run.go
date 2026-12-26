@@ -99,6 +99,8 @@ type RunningNode struct {
 	Addresses []string
 	// WebSockets are the URLs of the WebSocket listeners (ws://host:port/path, SPEC 3.1).
 	WebSockets []string
+	// QUIC are the bound UDP addresses for QUIC as host:port (SPEC 3.2).
+	QUIC []string
 	// Local is the path of the local transport (11.1); "" = off.
 	Local string
 	// Discovery is what runs besides TCP: "mdns", "pkarr", "dht",
@@ -127,6 +129,8 @@ type RunningNode struct {
 	mainline  *nodeMainline // with "mainline" (2.5)
 	join      *DHTJoin      // node.dht.join, with "verify" (2.3)
 	mapper    *portMapper   // with "portMapping" (D7)
+	quic      *quicPorts    // listening and dialing over QUIC (3.2)
+	dialsQUIC bool          // connect.quic, not in level 2 (5.3)
 	punch     *punchCtx
 	wsTimers  WSTimers
 	serving   sync.WaitGroup
@@ -267,6 +271,7 @@ func RunNode(path string, opts RunOptions) (*RunningNode, error) {
 		NewKey:     loaded.NewKey,
 		Addresses:  []string{},
 		WebSockets: []string{},
+		QUIC:       []string{},
 		Discovery:  []string{},
 		Setup:      setup,
 		Admin:      admin,
@@ -281,6 +286,8 @@ func RunNode(path string, opts RunOptions) (*RunningNode, error) {
 		share:      share,
 		renewer:    renewer,
 		find:       newNodeFinder(c, setup.Keys, opts),
+		quic:       newQUICPorts(setup.Handshake.Seed),
+		dialsQUIC:  c.Connect.QUIC && c.Metadata != 2,
 	}
 	self = n
 	now := n.find.now
@@ -395,6 +402,7 @@ func sweepNode(n *RunningNode) {
 	now := time.Now()
 	SweepDialLimits(n.dialLimits)
 	SweepDialLimits(n.checkLimits)
+	sweepTCPFirst(n.mgr)
 	sweepInviteBrake(n.Setup.brake, now)
 	sweepGuests(n.guests, now)
 	sweepDialbacks(n.dialbacks, now)
@@ -432,9 +440,9 @@ func nodeDialSetup(n *RunningNode, peer PeerID) nodeDialing {
 	rpc := rpcFor(all, peer)
 	hello := Hello{Features: n.nc.Features(), ManifestHash: n.svc.ManifestHash, TokenRefs: TokenRefsOf(rpc.Tokens)}
 	relay := func(ctx context.Context, base []byte, r PeerID) (*RPCConn, func(), error) {
-		return managerRelay(ctx, n.mgr, base, r)
+		return managerRelay(ctx, n.mgr, r, base)
 	}
-	return nodeDialing{cfg, hello, rpc, DialOptions{Tokens: all.Tokens, TokensFor: all.TokensFor, Relay: relay, Proxy: n.Setup.Proxy}}
+	return nodeDialing{cfg, hello, rpc, DialOptions{Tokens: all.Tokens, TokensFor: all.TokensFor, Relay: relay, Proxy: n.Setup.Proxy, QUIC: quicDialing(n, peer)}}
 }
 
 // adoptConn serves an own connection with the node's functions and puts it into the pool.
@@ -540,6 +548,10 @@ func startRunNode(ctx context.Context, n *RunningNode, loaded *LoadedNode, opts 
 	if err != nil {
 		return parts, err
 	}
+	quic, err := listenQUIC(ctx, n)
+	if err != nil {
+		return parts, err
+	}
 	// reachability (12.2, E1–E5): only with connections, otherwise 0 bytes
 	var bound []netip.AddrPort
 	var ips []string
@@ -555,7 +567,10 @@ func startRunNode(ctx context.Context, n *RunningNode, loaded *LoadedNode, opts 
 	}
 	// where the UDP sockets are: with WebSocket, so that a node only on loopback stays there (ML13)
 	ips = append(ips, ws...)
-	n.Admin.SetListen(ListenMultiaddrs(bound))
+	for _, a := range quic {
+		ips = append(ips, a.Addr().String())
+	}
+	n.Admin.SetListen(ListenMultiaddrs(bound, quic))
 	base := Announce(setup.Lookup)
 	n.Admin.SetReach(ReachUnknown, base)
 	rec := &ownRecord{admin: n.Admin, lookup: setup.Lookup, base: base, direct: base, fixed: c.Announce != nil}
@@ -576,7 +591,7 @@ func startRunNode(ctx context.Context, n *RunningNode, loaded *LoadedNode, opts 
 		verify: DHTVerifyOptions{
 			Join:    func(ctx context.Context, node DHTNode) (bool, error) { return dhtJoin(ctx, n.join, node) },
 			Version: func() uint64 { return AuthorizerVersion(setup.Authorizer) },
-		}, now: opts.Now, random: opts.Random, DHTTest: opts.DHTTest}); err != nil {
+		}, now: opts.Now, random: opts.Random, quic: n.quic.listen, DHTTest: opts.DHTTest}); err != nil {
 		return parts, err
 	}
 	weakKey := func() bool { return IsWeakAppKey(ActiveKey(setup.Keys)) }
@@ -620,8 +635,8 @@ func startRunNode(ctx context.Context, n *RunningNode, loaded *LoadedNode, opts 
 	// relays (12.3, PLANUNG U1–U6): a reservation at each, not while public
 	n.Admin.SetRelays(c.Relay.Use)
 	wake := newRelayWake()
-	for i := range rec.relays {
-		go relayLoop(ctx, n, rec, i, wake)
+	for _, u := range relayUses(rec.relays) {
+		go relayLoop(ctx, n, rec, u, wake)
 	}
 	if len(rec.relays) > 0 {
 		parts.wakeRelays = func() { wakeRelays(wake) }
@@ -710,6 +725,7 @@ func CloseNode(n *RunningNode) {
 	for _, ln := range n.listeners {
 		ln.Close()
 	}
+	stopQUICPorts(n.quic)
 	if n.mdns != nil {
 		CloseMDNS(n.mdns)
 	}
@@ -724,7 +740,8 @@ func CloseNode(n *RunningNode) {
 		CloseMainlineRun(n.mainline.run)
 	}
 	managerClose(n.mgr, time.Until(until)) // gently: $goaway, at most 2 s for open calls
-	if n.mapper != nil {                   // wait until the forwardings are deleted (D7)
+	closeQUICPorts(n.quic)
+	if n.mapper != nil { // wait until the forwardings are deleted (D7)
 		select {
 		case <-n.mapper.done:
 		case <-time.After(2 * PortMapTimeout):

@@ -55,6 +55,8 @@ export type PeerItem = {
 	"open-calls": number
 	/** Way of the connection and whether the node keeps this peer connected (SPEC 12.1); missing with an older node. */
 	via?: "direct" | "relay"
+	/** What it runs over (since SPEC 0.161): `tcp`, `ws`, `quic`, `local` or `relay`. */
+	transport?: string
 	keep?: boolean
 	end?: number
 }

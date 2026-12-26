@@ -319,7 +319,8 @@ export type MdnsConfig = { answer: boolean; ask: boolean };
 
 /**
  * `"connect"` (PLANUNG 71, configuration): sources of the connection manager, automatic
- * hole punching (`punch`, VM7; only with `"nat": {"punch": true}`) and the kept peers (VM9),
- * each a peer ID in text form (11.2) or a ticket `alg1…` (2).
+ * hole punching (`punch`, VM7; only with `"nat": {"punch": true}`), dialing over QUIC (`quic`,
+ * 3.2; without effect here, this library has no QUIC) and the kept peers (VM9), each a peer ID in
+ * text form (11.2) or a ticket `alg1…` (2).
  */
-export type ConnectConfig = { pkarr: boolean; lookup: boolean; punch: boolean; keep: string[] };
+export type ConnectConfig = { pkarr: boolean; lookup: boolean; punch: boolean; quic: boolean; keep: string[] };

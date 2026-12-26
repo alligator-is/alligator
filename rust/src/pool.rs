@@ -27,7 +27,7 @@ use std::pin::Pin;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use tokio::sync::watch;
+use tokio::sync::{mpsc, watch};
 
 use crate::frames::Frame;
 use crate::identity::PeerId;
@@ -77,7 +77,51 @@ where
     })
 }
 
-pub(crate) type DialState = watch::Receiver<Option<Result<(), PoolError>>>;
+/// So many callers may add hints to a running dial before it takes them.
+const DIAL_JOINS: usize = 16;
+
+/// A dial that is under way.
+pub(crate) struct DialState {
+    pub(crate) ended: watch::Receiver<Option<Result<(), PoolError>>>,
+    /// Hints of all callers; those of the later ones join the running race through `more`.
+    pub(crate) hints: Vec<Vec<u8>>,
+    more: Option<mpsc::Sender<Vec<Vec<u8>>>>,
+}
+
+/// A dial that takes no further hints.
+pub(crate) fn dial_state(ended: watch::Receiver<Option<Result<(), PoolError>>>) -> DialState {
+    DialState {
+        ended,
+        hints: Vec::new(),
+        more: None,
+    }
+}
+
+/// A dial with these hints, and where those of further callers arrive.
+pub(crate) fn dial_state_with(
+    ended: watch::Receiver<Option<Result<(), PoolError>>>,
+    hints: &[Vec<u8>],
+) -> (DialState, mpsc::Receiver<Vec<Vec<u8>>>) {
+    let (more, joined) = mpsc::channel(DIAL_JOINS);
+    let state = DialState {
+        ended,
+        hints: hints.to_vec(),
+        more: Some(more),
+    };
+    (state, joined)
+}
+
+/// Gives the hints of another caller to a dial that runs already. So many callers at once: the first
+/// ones do.
+pub(crate) fn join_dial(d: &mut DialState, hints: &[Vec<u8>]) {
+    if hints.is_empty() {
+        return;
+    }
+    let joined = |m: &mpsc::Sender<_>| m.try_send(hints.to_vec()).is_ok();
+    if d.more.as_ref().is_some_and(joined) {
+        d.hints.extend_from_slice(hints);
+    }
+}
 
 pub(crate) struct PoolState {
     /// in the order they were added
@@ -278,10 +322,10 @@ pub async fn pool_get(p: &Pool, peer: &PeerId) -> Result<RpcConn, PoolError> {
                 return Ok(c);
             }
             match st.dialing.get(peer) {
-                Some(rx) => (rx.clone(), None),
+                Some(d) => (d.ended.clone(), None),
                 None => {
                     let (tx, rx) = watch::channel(None);
-                    st.dialing.insert(peer.clone(), rx.clone());
+                    st.dialing.insert(peer.clone(), dial_state(rx.clone()));
                     (rx, Some(tx))
                 }
             }
@@ -302,7 +346,11 @@ pub async fn pool_get(p: &Pool, peer: &PeerId) -> Result<RpcConn, PoolError> {
                 // Whoever dialed was cancelled (future dropped): remove the entry
                 // and try again.
                 let mut st = p.state.lock().unwrap();
-                if st.dialing.get(peer).is_some_and(|d| d.same_channel(&rx)) {
+                if st
+                    .dialing
+                    .get(peer)
+                    .is_some_and(|d| d.ended.same_channel(&rx))
+                {
                     st.dialing.remove(peer);
                 }
                 continue;

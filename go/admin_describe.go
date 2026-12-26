@@ -38,7 +38,7 @@ var (
 			"from":        arrayS(structS(sm{"ref": bytes, "peer": bytes, "time": uint, "devices": arrayS(bytes), "lost": arrayS(bytes), "key": sm{"t": "bool"}})),
 			"config":      arrayS(structS(sm{"path": str, "value": str})),
 			"records":     arrayS(structS(sm{"addresses": arrayS(str), "time": uint, "until": uint})),
-			"attempts":    arrayS(structS(sm{"dial": uint, "punch": uint, "addresses": arrayS(str)})),
+			"attempts":    arrayS(structS(sm{"dial": uint, "punch": uint, "addresses": arrayS(str), "tcp-until": sm{"t": "uint", "opt": true}})),
 			"renewals": arrayS(structS(sm{"out": sm{"t": "union", "elems": []any{sm{"t": "bool"}, nullS}},
 				"time": uintOrNull, "waiting": uintOrNull, "signed": arrayS(uint), "passed": arrayS(uint)})),
 			"revocations": uint,

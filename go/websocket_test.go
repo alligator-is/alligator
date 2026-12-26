@@ -545,7 +545,7 @@ func TestWSTrustedProxies(t *testing.T) {
 			if fa.IP.String() != addr {
 				t.Fatalf("forwarded %v, want %s", fa, addr)
 			}
-			if _, ok := tcpRemote(got); ok {
+			if _, ok := directRemote(got); ok {
 				t.Fatal("port known for a forwarded address")
 			}
 			return

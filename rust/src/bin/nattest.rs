@@ -30,6 +30,9 @@
 //! address in the target's `admin.peers` (behind a proxy from `Forwarded`, WS.7);
 //! `ALLIGATOR_DIAL_TRIES` limits the dial attempts (default 150, 200 ms apart).
 //!
+//! QUIC (SPEC 3.2): the first line names the addresses for TCP and QUIC, too; `<multiaddr>` may be
+//! several with commas between them, which race; the dial reports what won as `transport`.
+//!
 //! Port forwarding (SPEC 12.6): `forward <peer> <multiaddr> <name>` dials and passes every
 //! connection to an own TCP port on to the target `name` of the peer:
 //! `{"forward": "127.0.0.1:…"}`, then one line for each connection when it ends, `{"end": "ok"}` or
@@ -313,12 +316,15 @@ async fn run(args: &[String]) -> i32 {
     };
     println!(
         "{}",
-        serde_json::json!({"peer": n.peer, "webSockets": n.web_sockets})
+        serde_json::json!({"peer": n.peer, "addresses": n.addresses, "webSockets": n.web_sockets, "quic": n.quic})
     );
     let target = |i: usize| {
         (
             parse_peer_id_text(&args[i]).expect("peer"),
-            parse_multiaddr(&args[i + 1]).expect("multiaddr"),
+            args[i + 1]
+                .split(',')
+                .map(|a| parse_multiaddr(a).expect("multiaddr"))
+                .collect::<Vec<_>>(),
         )
     };
     let mut i = 1;
@@ -329,7 +335,7 @@ async fn run(args: &[String]) -> i32 {
                 let (peer, ma) = target(i + 1);
                 let mut ok = false;
                 for _ in 0..100 {
-                    if let Ok(c) = node_dial(&n, &peer, std::slice::from_ref(&ma)).await {
+                    if let Ok(c) = node_dial(&n, &peer, &ma).await {
                         // use it at once: a closed responder fetches our token only after
                         // our first message (B7) and drops a silent connection after 10 s
                         ok = remote_manifest(&c).await.is_ok();
@@ -403,14 +409,14 @@ async fn pause(phase: &str) {
 }
 
 /// Passes connections to an own port on to the target `name` of the peer (12.6).
-async fn forward(n: &RunningNode, peer: &PeerId, ma: Vec<u8>, name: &str) {
-    let mut conn = node_dial(n, peer, std::slice::from_ref(&ma)).await;
+async fn forward(n: &RunningNode, peer: &PeerId, ma: Vec<Vec<u8>>, name: &str) {
+    let mut conn = node_dial(n, peer, &ma).await;
     for _ in 0..150 {
         if conn.is_ok() {
             break;
         }
         tokio::time::sleep(Duration::from_millis(200)).await;
-        conn = node_dial(n, peer, std::slice::from_ref(&ma)).await;
+        conn = node_dial(n, peer, &ma).await;
     }
     let conn = match conn {
         Ok(c) => c,
@@ -434,7 +440,7 @@ async fn forward(n: &RunningNode, peer: &PeerId, ma: Vec<u8>, name: &str) {
     println!("{}", serde_json::json!({ "forward": at }));
 }
 
-async fn dial(n: &RunningNode, peer: &PeerId, ma: Vec<u8>, punch: bool, measure: bool) -> i32 {
+async fn dial(n: &RunningNode, peer: &PeerId, ma: Vec<Vec<u8>>, punch: bool, measure: bool) -> i32 {
     if measure {
         pause("ready").await;
     }
@@ -447,7 +453,7 @@ async fn dial(n: &RunningNode, peer: &PeerId, ma: Vec<u8>, punch: bool, measure:
     };
     for _ in 0..tries {
         // until the target's reservation holds
-        match node_dial(n, peer, std::slice::from_ref(&ma)).await {
+        match node_dial(n, peer, &ma).await {
             Ok(c) => {
                 conn = Some(c);
                 break;
@@ -469,7 +475,7 @@ async fn dial(n: &RunningNode, peer: &PeerId, ma: Vec<u8>, punch: bool, measure:
         .is_ok();
     let mut out = serde_json::json!({
         "connected": true, "connectMs": connect_ms, "echo": echo,
-        "relayed": remote_addr(&conn).is_none(),
+        "transport": transport_of(&conn), "relayed": remote_addr(&conn).is_none(),
         "addr": remote_addr(&conn).map(|a| a.to_string()),
     });
     out["admin"] = invoke_name(&conn, "admin.status", vec![])

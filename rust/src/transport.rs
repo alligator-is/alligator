@@ -87,8 +87,15 @@ impl std::fmt::Display for TransportError {
 impl std::error::Error for TransportError {}
 
 /// Byte stream of a connection: TCP, named pipe or Unix socket.
-pub trait IoStream: AsyncRead + AsyncWrite + Unpin + Send + Sync + 'static {}
-impl<T: AsyncRead + AsyncWrite + Unpin + Send + Sync + 'static> IoStream for T {}
+pub trait IoStream: AsyncRead + AsyncWrite + Unpin + Send + Sync + 'static {
+    /// The stream itself, to tell of what kind it is.
+    fn as_any(&self) -> &dyn std::any::Any;
+}
+impl<T: AsyncRead + AsyncWrite + Unpin + Send + Sync + 'static> IoStream for T {
+    fn as_any(&self) -> &dyn std::any::Any {
+        self
+    }
+}
 
 /// Any byte stream.
 pub type BoxStream = Box<dyn IoStream>;

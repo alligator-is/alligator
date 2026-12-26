@@ -1,23 +1,13 @@
 //! Multiaddr (SPEC 2): binary a sequence of (varint code, value), in text `/name/value/…`.
 //! Only the subset from Phase 4, the relay address (SPEC 12.3), WebSocket (SPEC 3.1), the start
-//! contacts of the own DHT and `/udp/<port>/quic-v1`, which is read but not dialed; without a
-//! third-party crate.
+//! contacts of the own DHT and QUIC (SPEC 3.2); without a third-party crate. Dialing them is in
+//! `dial.rs`.
 
-use crate::access::token_refs_of;
-use crate::authorizer::TokenBundle;
-use crate::hello::Hello;
 use crate::identity::{PeerId, parse_peer_id, parse_peer_id_text, peer_id_text};
-use crate::local::connect_hello_local;
-use crate::noise::HandshakeConfig;
-use crate::proxy::ProxySetting;
-use crate::relay::relay_connect_owned;
-use crate::rpc::{RpcConfig, RpcConn, serve_rpc};
-use crate::transport::{SecureConn, TransportError, connect_hello};
-use std::future::Future;
-use std::net::{Ipv4Addr, Ipv6Addr, SocketAddr};
-use std::pin::Pin;
-use std::task::Poll;
+use std::net::{Ipv4Addr, Ipv6Addr};
 use std::time::Duration;
+
+pub use crate::dial::*;
 
 /// Multiaddr code `ip4`: IPv4 address, 4 bytes.
 pub const MA_IP4: u64 = 0x04;
@@ -48,8 +38,7 @@ pub const MA_UDP: u64 = 0x0111;
 /// Multiaddr code `alg-dht`: peer ID of the start contact whose address comes before it; only
 /// directly after `udp`; from the private-use range.
 pub const MA_ALG_DHT: u64 = 0x30_0004;
-/// Multiaddr code `quic-v1`: no value; only directly after `udp`. Such an address is valid but not
-/// dialed here (SPEC 2).
+/// Multiaddr code `quic-v1`: QUIC (3.2), no value; only directly after `udp`.
 pub const MA_QUIC_V1: u64 = 0x01cd;
 
 /// Largest allowed binary multiaddr in bytes.
@@ -186,8 +175,7 @@ pub fn check_peer_addr(b: &[u8]) -> Result<(), MultiaddrError> {
     Ok(())
 }
 
-/// Whether a multiaddr names `quic-v1`: valid for others (SPEC 2), but this library cannot listen
-/// there.
+/// Whether a multiaddr names `quic-v1`, directly or for the way to a relay (SPEC 2).
 pub(crate) fn is_quic_addr(b: &[u8]) -> bool {
     multiaddr_components(b).is_ok_and(|cs| cs.iter().any(|c| c.code == MA_QUIC_V1))
 }
@@ -415,7 +403,7 @@ fn decimal_ip4(s: &str) -> Option<()> {
 }
 
 /// A relay address split into the address of the relay and its peer ID (12.3); `None` for
-/// any other multiaddr or a relay that is not reached over tcp or WebSocket.
+/// any other multiaddr or a relay that is not reached over tcp, WebSocket or QUIC.
 pub fn relay_base(b: &[u8]) -> Option<(Vec<u8>, PeerId)> {
     let cs = multiaddr_components(b).ok()?;
     let (last, rest) = cs.split_last()?;
@@ -423,13 +411,18 @@ pub fn relay_base(b: &[u8]) -> Option<(Vec<u8>, PeerId)> {
         return None;
     }
     let base: Vec<u8> = rest.iter().flat_map(component_bytes).collect();
-    if !matches!(
-        dial_target(&base),
-        Ok(DialTarget::Tcp { .. } | DialTarget::Ws(_))
-    ) {
+    if !is_net_addr(&base) {
         return None;
     }
     Some((base, parse_peer_id(last.value).ok()?))
+}
+
+/// A direct address over the network, for TCP, WebSocket or QUIC.
+pub(crate) fn is_net_addr(b: &[u8]) -> bool {
+    matches!(
+        dial_target(b),
+        Ok(DialTarget::Tcp { .. } | DialTarget::Ws(_) | DialTarget::Quic { .. })
+    )
 }
 
 /// A WebSocket address (SPEC 3.1): where the TCP connection goes and the URL for the upgrade.
@@ -515,13 +508,19 @@ pub enum DialTarget {
     Local { path: String },
     /// WebSocket (3.1).
     Ws(WsTarget),
+    /// QUIC (3.2), only with `DialOptions::quic`; `family` as for TCP.
+    Quic {
+        host: String,
+        port: u16,
+        family: Option<u8>,
+    },
     /// Over a relay (12.3): `via` reaches the relay with the peer ID `relay`.
     Relay { via: Box<DialTarget>, relay: PeerId },
 }
 
-/// Dialable are `<ip4|ip6|dns|dns4|dns6>/tcp`, WebSocket (`…/tcp/…/[tls/]ws`, 3.1),
-/// `unix` (`/unix/\\.\pipe\…` is a named pipe on Windows) and the first two with
-/// `/alg-relay/<peer-id>` (12.3).
+/// Dialable are `<ip4|ip6|dns|dns4|dns6>/tcp`, WebSocket (`…/tcp/…/[tls/]ws`, 3.1), QUIC
+/// (`…/udp/…/quic-v1`, 3.2), `unix` (`/unix/\\.\pipe\…` is a named pipe on Windows) and the first three
+/// with `/alg-relay/<peer-id>` (12.3).
 pub fn dial_target(b: &[u8]) -> Result<DialTarget, MultiaddrError> {
     if let Ok(t) = web_socket_target(b) {
         return Ok(DialTarget::Ws(t));
@@ -535,10 +534,12 @@ pub fn dial_target(b: &[u8]) -> Result<DialTarget, MultiaddrError> {
             base.extend(component_bytes(c));
         }
         return match dial_target(&base)? {
-            t @ (DialTarget::Tcp { .. } | DialTarget::Ws(_)) => Ok(DialTarget::Relay {
-                via: Box::new(t),
-                relay,
-            }),
+            t @ (DialTarget::Tcp { .. } | DialTarget::Ws(_) | DialTarget::Quic { .. }) => {
+                Ok(DialTarget::Relay {
+                    via: Box::new(t),
+                    relay,
+                })
+            }
             _ => err("not dialable"),
         };
     }
@@ -547,7 +548,8 @@ pub fn dial_target(b: &[u8]) -> Result<DialTarget, MultiaddrError> {
         let p = if p.starts_with("/\\\\") { &p[1..] } else { p };
         return Ok(DialTarget::Local { path: p.into() });
     }
-    if cs.len() != 2 || cs[1].code != MA_TCP {
+    let quic = cs.len() == 3 && cs[1].code == MA_UDP && cs[2].code == MA_QUIC_V1;
+    if !quic && (cs.len() != 2 || cs[1].code != MA_TCP) {
         return err("not dialable");
     }
     let port = u16::from_be_bytes([cs[1].value[0], cs[1].value[1]]);
@@ -566,282 +568,10 @@ pub fn dial_target(b: &[u8]) -> Result<DialTarget, MultiaddrError> {
         MA_DNS6 => (text(cs[0].value), Some(6)),
         _ => return err("not dialable"),
     };
-    Ok(DialTarget::Tcp { host, port, family })
-}
-
-/// Error when connecting via an address list.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum DialError {
-    Multiaddr(MultiaddrError),
-    Transport(TransportError),
-    /// skipped for a limit of the node's own dialing (PLANUNG VM17)
-    Limit(&'static str),
-}
-
-impl std::fmt::Display for DialError {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self {
-            DialError::Multiaddr(e) => e.fmt(f),
-            DialError::Transport(e) => e.fmt(f),
-            DialError::Limit(m) => write!(f, "{m}"),
-        }
-    }
-}
-
-impl std::error::Error for DialError {}
-
-async fn dial_one(
-    t: &DialTarget,
-    cfg: &HandshakeConfig<'_>,
-    local: &Hello,
-    opts: &DialOptions,
-    get: Option<(&RelayFn, Vec<u8>)>,
-) -> Result<SecureConn, TransportError> {
-    let proxy = &opts.proxy;
-    let DialTarget::Relay { via, relay } = t else {
-        return dial_direct(t, cfg, local, proxy).await;
-    };
-    if let Some((get, base)) = get {
-        // over a connection the node gives (VM6c); it stays when the inner one ends
-        let (conn, release) = get(base, relay.clone()).await?;
-        return crate::relay::relay_connect_then(&conn, cfg, local, Some(release)).await;
-    }
-    // to the relay with the own identity and the tokens for it (PLANUNG U7)
-    let to_relay = HandshakeConfig {
-        remote: Some(relay),
-        ..*cfg
-    };
-    // with `tokens_for` the tokens picked for the relay, their refs even when there are none
-    // (8.7, PLANUNG EL26)
-    let tokens = match &opts.tokens_for {
-        Some(f) => f(relay),
-        None => opts.tokens.clone(),
-    };
-    let hello = Hello {
-        features: local.features,
-        token_refs: if tokens.is_empty() && opts.tokens_for.is_none() {
-            local.token_refs.clone()
-        } else {
-            token_refs_of(&tokens)
-        },
-        ..Hello::default()
-    };
-    let sc = dial_direct(via, &to_relay, &hello, proxy).await?;
-    let conn = serve_rpc(
-        sc,
-        None,
-        RpcConfig {
-            tokens,
-            ..RpcConfig::default()
-        },
-    );
-    relay_connect_owned(conn, cfg, local).await
-}
-
-/// A direct address: local transport, WebSocket or TCP; TCP and WebSocket through the
-/// HTTP proxy for `proxy` (3.1).
-pub async fn dial_direct(
-    t: &DialTarget,
-    cfg: &HandshakeConfig<'_>,
-    local: &Hello,
-    proxy: &ProxySetting,
-) -> Result<SecureConn, TransportError> {
-    match t {
-        DialTarget::Relay { .. } => Err(TransportError::Handshake),
-        DialTarget::Local { path } => connect_hello_local(path, cfg, local).await,
-        DialTarget::Ws(t) => {
-            let o = crate::websocket::WsDialOptions {
-                proxy: proxy.clone(),
-                ..Default::default()
-            };
-            crate::transport::connect_hello_with(|| crate::websocket::dial_ws(t, &o), cfg, local)
-                .await
-        }
-        DialTarget::Tcp { host, port, .. }
-            if crate::proxy::proxy_for(proxy, host, *port, false).is_some() =>
-        {
-            let dial = || async {
-                let (s, remote) =
-                    crate::proxy::dial_tcp_via(proxy, host, *port, None, false).await?;
-                Ok((Box::new(s) as crate::transport::BoxStream, remote))
-            };
-            crate::transport::connect_hello_with(dial, cfg, local).await
-        }
-        DialTarget::Tcp {
-            host,
-            port,
-            family: None,
-        } => connect_hello((host.as_str(), *port), cfg, local).await,
-        DialTarget::Tcp {
-            host,
-            port,
-            family: Some(f),
-        } => {
-            let addrs: Vec<SocketAddr> = tokio::net::lookup_host((host.as_str(), *port))
-                .await
-                .map_err(|_| TransportError::Handshake)?
-                .filter(|a| a.is_ipv4() == (*f == 4))
-                .collect();
-            if addrs.is_empty() {
-                return Err(TransportError::Handshake);
-            }
-            connect_hello(addrs.as_slice(), cfg, local).await
-        }
-    }
-}
-
-/// One attempt for an address, up to the complete handshake.
-pub type Attempt<'a> =
-    Pin<Box<dyn Future<Output = Result<SecureConn, TransportError>> + Send + 'a>>;
-
-/// One attempt for an address: direct up to the handshake with HELLO, or over a relay (with
-/// `opts.relay` over a connection the node gives). Fails for an address that cannot be
-/// dialed. Nothing happens until the attempt is polled.
-pub fn dial_attempt<'a>(
-    a: &[u8],
-    cfg: &'a HandshakeConfig<'a>,
-    local: &'a Hello,
-    opts: &'a DialOptions,
-) -> Result<Attempt<'a>, MultiaddrError> {
-    let t = dial_target(a)?;
-    // with the address of the relay itself, for `opts.relay` (VM6c)
-    let get = opts.relay.as_ref().zip(relay_base(a).map(|(b, _)| b));
-    Ok(Box::pin(async move {
-        dial_one(&t, cfg, local, opts, get).await
-    }))
-}
-
-/// Settings for `connect_addrs_with`.
-#[derive(Clone)]
-pub struct DialOptions {
-    /// Offset between two attempts (Happy Eyeballs).
-    pub delay: Duration,
-    /// Tokens presented to a relay (`node.relay.connect`, 12.3); without them the token
-    /// refs of the HELLO.
-    pub tokens: Vec<TokenBundle>,
-    /// The own tokens for the own connection to a relay, by its peer ID; replaces `tokens`
-    /// (8.7, PLANUNG EL26).
-    pub tokens_for: Option<crate::rpc::TokensFor>,
-    /// `proxy` as in node.json (3.1); `None` = from the environment.
-    pub proxy: ProxySetting,
-    /// Gives a connection to a relay for an address over it (PLANUNG VM6c), e.g. an open one
-    /// of the node, and what to run when the inner connection ends or the attempt fails.
-    /// Without it every attempt opens its own connection to the relay.
-    pub relay: Option<RelayFn>,
-}
-
-/// Connection to a relay for dialing over it: `(base address, relay) → (connection, release)`.
-pub type RelayFn = std::sync::Arc<
-    dyn Fn(
-            Vec<u8>,
-            PeerId,
-        ) -> Pin<
-            Box<
-                dyn Future<Output = Result<(RpcConn, Box<dyn FnOnce() + Send>), TransportError>>
-                    + Send,
-            >,
-        > + Send
-        + Sync,
->;
-
-impl Default for DialOptions {
-    fn default() -> Self {
-        DialOptions {
-            delay: HAPPY_EYEBALLS_DELAY,
-            tokens: Vec::new(),
-            tokens_for: None,
-            proxy: None,
-            relay: None,
-        }
-    }
-}
-
-/// Connects to `cfg.remote` via a list of multiaddrs (Happy Eyeballs): attempt
-/// i starts 250 ms after attempt i−1, or at once when all running ones have failed. The
-/// first complete handshake wins; the remaining attempts are dropped. Non-dialable
-/// addresses are skipped; addresses over a relay come after the direct ones (PLANUNG U7).
-pub async fn connect_addrs(
-    addrs: &[Vec<u8>],
-    cfg: &HandshakeConfig<'_>,
-    local: &Hello,
-) -> Result<SecureConn, DialError> {
-    connect_addrs_with(addrs, cfg, local, &DialOptions::default()).await
-}
-
-/// `connect_addrs` with its own offset (for tests).
-pub async fn connect_addrs_with_delay(
-    addrs: &[Vec<u8>],
-    cfg: &HandshakeConfig<'_>,
-    local: &Hello,
-    delay: Duration,
-) -> Result<SecureConn, DialError> {
-    let opts = DialOptions {
-        delay,
-        ..DialOptions::default()
-    };
-    connect_addrs_with(addrs, cfg, local, &opts).await
-}
-
-/// `connect_addrs` with settings, e.g. the tokens for relays.
-pub async fn connect_addrs_with(
-    addrs: &[Vec<u8>],
-    cfg: &HandshakeConfig<'_>,
-    local: &Hello,
-    opts: &DialOptions,
-) -> Result<SecureConn, DialError> {
-    let delay = opts.delay;
-    let mut first_err = None;
-    let mut targets: Vec<(bool, Attempt<'_>)> = Vec::new();
-    for a in addrs {
-        match dial_attempt(a, cfg, local, opts) {
-            Ok(t) => targets.push((relay_base(a).is_some(), t)),
-            Err(e) => {
-                first_err.get_or_insert(e);
-            }
-        }
-    }
-    // direct addresses first, then those over relays (stable)
-    targets.sort_by_key(|t| t.0);
-    if targets.is_empty() {
-        return Err(DialError::Multiaddr(
-            first_err.unwrap_or_else(|| MultiaddrError("no address".into())),
-        ));
-    }
-    let mut targets = targets.into_iter().map(|t| t.1);
-    let mut running: Vec<Attempt<'_>> = Vec::new();
-    let mut next = targets.next();
-    let mut last_err = TransportError::Handshake;
-    let mut sleep = Box::pin(tokio::time::sleep(Duration::ZERO));
-    std::future::poll_fn(|cx| {
-        loop {
-            // start a new attempt: at the beginning, after the offset, or when none is running anymore
-            while next.is_some() && (running.is_empty() || sleep.as_mut().poll(cx).is_ready()) {
-                running.extend(next.take());
-                next = targets.next();
-                sleep.as_mut().reset(tokio::time::Instant::now() + delay);
-            }
-            let mut i = 0;
-            while i < running.len() {
-                match running[i].as_mut().poll(cx) {
-                    Poll::Ready(Ok(sc)) => return Poll::Ready(Ok(sc)),
-                    Poll::Ready(Err(e)) => {
-                        if crate::guests::tells_more(&last_err, &e) {
-                            last_err = e;
-                        }
-                        drop(running.swap_remove(i));
-                    }
-                    Poll::Pending => i += 1,
-                }
-            }
-            if !running.is_empty() {
-                return Poll::Pending;
-            }
-            if next.is_none() {
-                return Poll::Ready(Err(DialError::Transport(last_err)));
-            }
-        }
+    Ok(match quic {
+        true => DialTarget::Quic { host, port, family },
+        false => DialTarget::Tcp { host, port, family },
     })
-    .await
 }
 
 /// Whether a listen address is of no use to others, e.g. in a ticket: it starts with

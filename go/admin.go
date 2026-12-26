@@ -267,8 +267,9 @@ func PeerValue(r *PeerRecord, end int64) map[string]any {
 		"direction":  r.Direction,
 		"open-calls": open,
 		// over a relay or direct (local transport counts as direct); kept peer (VM18)
-		"via":  via,
-		"keep": r.Keep,
+		"via":       via,
+		"transport": TransportOf(r.Conn),
+		"keep":      r.Keep,
 	}
 	if end > 0 {
 		m["end"] = uint64(end)
@@ -473,7 +474,7 @@ func (s *AdminState) Reach() string {
 	return s.reach
 }
 
-// SetListen records the bound TCP addresses without 0.0.0.0 and :: for invitations
+// SetListen records the bound TCP and QUIC addresses without 0.0.0.0 and :: for invitations
 // (PLANUNG BA8).
 func (s *AdminState) SetListen(addrs [][]byte) {
 	s.mu.Lock()

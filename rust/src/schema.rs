@@ -527,7 +527,7 @@ fn privacy_export_schema() -> serde_json::Value {
         "from": row(json!({"ref": b, "peer": b, "time": u, "devices": list(b.clone()), "lost": list(b.clone()), "key": {"t": "bool"}})),
         "config": row(json!({"path": s, "value": s})),
         "records": row(json!({"addresses": list(s.clone()), "time": u, "until": u})),
-        "attempts": row(json!({"dial": u, "punch": u, "addresses": list(s.clone())})),
+        "attempts": row(json!({"dial": u, "punch": u, "addresses": list(s.clone()), "tcp-until": {"t": "uint", "opt": true}})),
         "renewals": row(json!({"out": {"t": "union", "elems": [{"t": "bool"}, {"t": "null"}]},
             "time": {"t": "union", "elems": [u, {"t": "null"}]},
             "waiting": {"t": "union", "elems": [u, {"t": "null"}]}, "signed": list(u.clone()),

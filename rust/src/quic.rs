@@ -1,6 +1,6 @@
 //! QUIC as a transport (SPEC 3.2, PLANUNG QU4): one UDP socket to listen and to dial, the handshake of
-//! SPEC 4 on the first stream, then keys for every stream (5.5). Same behaviour as go/quic.go. No
-//! node uses it by itself yet.
+//! SPEC 4 on the first stream, then keys for every stream (5.5). Same behaviour as go/quic.go. What a
+//! node does with it is in `quic_node.rs`.
 use std::io;
 use std::net::SocketAddr;
 use std::pin::Pin;
@@ -14,14 +14,17 @@ use s2n_quic::connection::{Handle, StreamAcceptor};
 use s2n_quic::provider::congestion_controller::Bbr;
 use s2n_quic::provider::endpoint_limits::{ConnectionAttempt, Limiter, Outcome};
 use s2n_quic::provider::limits::Limits;
+use s2n_quic::provider::stateless_reset_token::Provider as ResetProvider;
 use s2n_quic::provider::tls::rustls as quic_rustls;
 use s2n_quic::stream::{BidirectionalStream, ReceiveStream, SendStream};
 use s2n_quic::{Client, Connection, Server};
 use s2n_quic_core::path::remote_port_blocked;
+use s2n_quic_core::stateless_reset::token::{Generator as ResetGenerator, Token as ResetToken};
 use tokio::io::{AsyncRead, AsyncWrite, AsyncWriteExt, ReadBuf};
-use tokio::sync::Mutex;
+use tokio::sync::{Mutex, watch};
 use tokio::time::Sleep;
 
+use crate::dht_blind::blake2s_keyed;
 use crate::hello::Hello;
 use crate::noise::{HandshakeConfig, Transport};
 use crate::quic_socket::{ConnectionIds, DhtPackets, SharedIo, WakeAtEnd, open_shared_socket};
@@ -54,13 +57,16 @@ pub const QUIC_IDLE: Duration = Duration::from_secs(60);
 pub(crate) const QUIC_LINGER: Duration = Duration::from_secs(1);
 
 /// How to open an endpoint.
-#[derive(Clone, Debug)]
+#[derive(Clone)]
 pub struct QuicOptions {
     pub addr: SocketAddr,
     /// Also take connections; otherwise only dial.
     pub listen: bool,
     pub retry_from: usize,
     pub half_open: usize,
+    /// Seed of the node, if it has one. After a restart the endpoint then tells the other side of a
+    /// connection it no longer knows that it is over (stateless reset, RFC 9000 10.3).
+    pub seed: Option<[u8; 32]>,
 }
 
 /// The usual options for an address.
@@ -70,6 +76,7 @@ pub fn quic_options(addr: SocketAddr, listen: bool) -> QuicOptions {
         listen,
         retry_from: QUIC_RETRY_FROM,
         half_open: QUIC_HALF_OPEN,
+        seed: None,
     }
 }
 
@@ -77,7 +84,11 @@ pub fn quic_options(addr: SocketAddr, listen: bool) -> QuicOptions {
 pub struct QuicEndpoint {
     pub addr: SocketAddr,
     client: Client,
-    server: Option<Mutex<Server>>,
+    server: Mutex<Option<Server>>,
+    /// true once no further connections are wanted
+    stop: watch::Sender<bool>,
+    /// Its other side is gone once the port is free.
+    port: watch::Receiver<()>,
     /// The last field, so that it is dropped last.
     _wake: WakeAtEnd,
 }
@@ -102,6 +113,39 @@ impl Limiter for HalfOpen {
     }
 }
 
+/// The tokens that end connections nobody knows any more. Only the node itself needs the key:
+/// BLAKE2s-256(key = seed, "alligator/2 quic reset"). Both endpoints of a socket get the packets of such a
+/// connection; with `SEND` it is one of them that answers, or the answers to the answers would double.
+struct Resets<const SEND: bool>([u8; 32]);
+
+impl<const SEND: bool> ResetGenerator for Resets<SEND> {
+    const ENABLED: bool = SEND;
+
+    fn generate(&mut self, connection_id: &[u8]) -> ResetToken {
+        let hash = blake2s_keyed(&self.0, &[connection_id]);
+        ResetToken::try_from(&hash[..16]).expect("16 bytes")
+    }
+}
+
+impl<const SEND: bool> ResetProvider for Resets<SEND> {
+    type Generator = Self;
+    type Error = std::convert::Infallible;
+
+    fn start(self) -> Result<Self, Self::Error> {
+        Ok(self)
+    }
+}
+
+/// Without a seed the key is good for this run only.
+fn reset_key(seed: Option<[u8; 32]>) -> [u8; 32] {
+    let seed = seed.unwrap_or_else(|| {
+        let mut b = [0; 32];
+        getrandom::fill(&mut b).expect("random bytes of the system");
+        b
+    });
+    blake2s_keyed(&seed, &[b"alligator/2 quic reset"])
+}
+
 fn quic_limits() -> Result<Limits, s2n_quic_core::connection::limits::ValidationError> {
     Limits::new()
         .with_data_window(QUIC_WINDOW)?
@@ -119,7 +163,10 @@ fn quic_limits() -> Result<Limits, s2n_quic_core::connection::limits::Validation
 // s2n-quic marks the way for an own configuration of rustls as deprecated, because rustls may change;
 // its own builder takes no certificate that nobody checks.
 #[allow(deprecated)]
-fn start_client((io, ids): (SharedIo, ConnectionIds)) -> io::Result<Client> {
+fn start_client<const SEND: bool>(
+    (io, ids): (SharedIo, ConnectionIds),
+    resets: Resets<SEND>,
+) -> io::Result<Client> {
     let tls = quic_rustls::Client::new(quic_client_tls().map_err(io::Error::other)?);
     let infallible = "cannot fail";
     Client::builder()
@@ -133,12 +180,18 @@ fn start_client((io, ids): (SharedIo, ConnectionIds)) -> io::Result<Client> {
         .expect(infallible)
         .with_limits(quic_limits().map_err(io::Error::other)?)
         .expect(infallible)
+        .with_stateless_reset_token(resets)
+        .expect(infallible)
         .start()
         .map_err(io::Error::other)
 }
 
 #[allow(deprecated)]
-fn start_server((io, ids): (SharedIo, ConnectionIds), half_open: HalfOpen) -> io::Result<Server> {
+fn start_server(
+    (io, ids): (SharedIo, ConnectionIds),
+    resets: Resets<true>,
+    half_open: HalfOpen,
+) -> io::Result<Server> {
     let tls = quic_rustls::Server::new(quic_server_tls().map_err(io::Error::other)?);
     let infallible = "cannot fail";
     Server::builder()
@@ -151,6 +204,8 @@ fn start_server((io, ids): (SharedIo, ConnectionIds), half_open: HalfOpen) -> io
         .with_congestion_controller(Bbr::default())
         .expect(infallible)
         .with_limits(quic_limits().map_err(io::Error::other)?)
+        .expect(infallible)
+        .with_stateless_reset_token(resets)
         .expect(infallible)
         .with_endpoint_limits(half_open)
         .expect(infallible)
@@ -167,17 +222,35 @@ pub fn open_quic(o: &QuicOptions) -> io::Result<(QuicEndpoint, DhtPackets)> {
         retry_from: o.retry_from,
         max: o.half_open,
     };
-    let server = match o.listen {
-        true => Some(Mutex::new(start_server(s.listener, half_open)?)),
-        false => None,
+    let key = reset_key(o.seed);
+    let (client, server) = if o.listen {
+        let server = start_server(s.listener, Resets(key), half_open)?;
+        (start_client(s.dialer, Resets::<false>(key))?, Some(server))
+    } else {
+        (start_client(s.dialer, Resets::<true>(key))?, None)
     };
     let endpoint = QuicEndpoint {
         addr: s.addr,
-        client: start_client(s.dialer)?,
-        server,
+        client,
+        server: Mutex::new(server),
+        stop: watch::Sender::new(false),
+        port: s.port,
         _wake: s.wake,
     };
     Ok((endpoint, s.dht))
+}
+
+/// Takes no further connections; the open ones stay, and the endpoint still dials.
+pub fn stop_quic(e: &QuicEndpoint) {
+    e.stop.send_replace(true); // whoever waits in `accept_quic` drops the server
+    if let Ok(mut server) = e.server.try_lock() {
+        *server = None;
+    }
+}
+
+/// Tells when the port is free, also after the endpoint is dropped: `has_changed` then fails.
+pub(crate) fn quic_port(e: &QuicEndpoint) -> watch::Receiver<()> {
+    e.port.clone()
 }
 
 /// The first stream as the byte stream of a [`SecureConn`]. Shutting it down waits until the other
@@ -311,9 +384,18 @@ pub struct QuicIncoming {
 /// The next connection; `None` once the endpoint no longer listens. The handshake is left to
 /// [`accept_quic_hello`], so that a slow one does not hold up the others.
 pub async fn accept_quic(e: &QuicEndpoint) -> Option<QuicIncoming> {
-    let mut server = e.server.as_ref()?.lock().await;
+    let mut stop = e.stop.subscribe();
+    let mut server = e.server.lock().await;
     loop {
-        let mut conn = server.accept().await?;
+        let next = tokio::select! {
+            biased;
+            () = async { drop(stop.wait_for(|s| *s).await) } => None,
+            c = server.as_mut()?.accept() => c,
+        };
+        let Some(mut conn) = next else {
+            *server = None;
+            return None;
+        };
         if let (Ok(remote_addr), Ok(())) = (conn.remote_addr(), conn.keep_alive(true)) {
             return Some(QuicIncoming { conn, remote_addr });
         }

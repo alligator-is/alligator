@@ -221,6 +221,7 @@ const STORES: Record<string, string> = {
 	"connmgr.states": CONN,
 	"connmgr.backoff": "attempts",
 	"connmgr.hints": "attempts",
+	"connmgr.joins": "a running setup, at most 15 s",
 	"connmgr.keep": "from connect.keep: config",
 	"connmgr.tickets": "from peers and connect.keep: config",
 	"connmgr.punchWaits": "attempts",

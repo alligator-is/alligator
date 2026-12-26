@@ -116,10 +116,21 @@ export function queueTake(q: DialQueue): Uint8Array | undefined {
 	return pick(q, true);
 }
 
+/** Hints of callers that join a running dial: `take` once its race runs, before that `queued`. */
+export type DialJoin = { queued: Uint8Array[]; take?: (addrs: Uint8Array[]) => void };
+
+/** Gives the hints of another caller to a dial that runs already. */
+export function joinDial(j: DialJoin, hints: Uint8Array[]): void {
+	if (j.take) j.take(hints);
+	else j.queued.push(...hints);
+}
+
 /** Settings of `raceFound`. */
 export type FindOptions = {
 	/** Hints of the application, not filtered. */
 	hints: Uint8Array[];
+	/** Hints of callers that join while the race runs. */
+	join?: DialJoin;
 	/** Further sources, their addresses already filtered. */
 	sources: AddrSource[];
 	/** One attempt: dialing an address up to the complete handshake. */
@@ -229,11 +240,15 @@ export function raceFound(peer: PeerId, o: FindOptions): Promise<SecureConn> {
 			reject(alligatorError("handshake", "connection setup aborted"));
 		});
 		add(o.hints, true);
-		const more = (addrs: Uint8Array[]) => {
+		const more = (addrs: Uint8Array[], hint = false) => {
 			if (done) return;
-			add(addrs, false);
+			add(addrs, hint);
 			pump();
 		};
+		if (o.join) {
+			add(o.join.queued, true);
+			o.join.take = (addrs) => more(addrs, true);
+		}
 		for (const s of o.sources)
 			s(peer, ac.signal, more)
 				.then((addrs) => !done && add(addrs, false))

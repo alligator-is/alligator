@@ -10,6 +10,7 @@ use alligator::admin_write::update_node_json;
 use alligator::config::{check_node_config, keep_peer, load_node_config};
 use alligator::identity::{PeerId, Profile, create_identity, parse_peer_id_text, peer_id_text};
 use alligator::multiaddr::parse_multiaddr;
+use alligator::nat::socket_multiaddr;
 use alligator::ticket::{Ticket, ticket_text};
 use alligator::websocket::ws_tls_server;
 use serde_json::{Map, Value as J, json};
@@ -108,15 +109,13 @@ pub fn kept_peers(path: &str) -> Result<String, AppError> {
     Ok(json!({"off": connect == Some(&J::Bool(false)), "peers": peers}).to_string())
 }
 
-/// The peer with the address (`ip:port`) of a connection this node dialed, as a ticket; without an
-/// address the peer ID, and the node has to find the peer (mDNS, records, other nodes).
+/// The peer with the address (`ip:port`, or a multiaddr) of a connection this node dialed, as a ticket;
+/// without an address the peer ID, and the node has to find the peer (mDNS, records, other nodes).
 fn keep_entry(peer: &PeerId, address: Option<&str>) -> String {
-    let addr = address
-        .and_then(|a| a.parse::<std::net::SocketAddr>().ok())
-        .and_then(|a| {
-            let family = if a.is_ipv4() { "ip4" } else { "ip6" };
-            parse_multiaddr(&format!("/{family}/{}/tcp/{}", a.ip(), a.port())).ok()
-        });
+    let addr = address.and_then(|a| match a.parse::<std::net::SocketAddr>() {
+        Ok(a) => Some(socket_multiaddr(&a)),
+        Err(_) => parse_multiaddr(a).ok(),
+    });
     addr.and_then(|a| {
         ticket_text(&Ticket {
             peer_id: peer.clone(),
@@ -279,6 +278,13 @@ mod tests {
             .to_string();
         assert!(entry.starts_with("alg1"));
         assert_eq!(alligator::config::keep_hints(&entry).len(), 1);
+        // a multiaddr, as of a connection over QUIC
+        let quic = "/ip4/192.0.2.7/udp/4100/quic-v1";
+        let entry = keep_entry(&parse_peer_id_text(&a).unwrap(), Some(quic));
+        assert_eq!(
+            alligator::config::keep_hints(&entry),
+            [parse_multiaddr(quic).unwrap()]
+        );
         // twice is once; without a usable address the peer ID
         keep_set(&path, &a, true, None).unwrap();
         assert_eq!(

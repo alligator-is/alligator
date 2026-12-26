@@ -398,7 +398,9 @@ type ConnectConfig struct {
 	Pkarr  bool
 	Lookup bool
 	Punch  bool
-	Keep   []string
+	// QUIC: dial QUIC addresses of others (3.2, 12.1); also with Off, for hints.
+	QUIC bool
+	Keep []string
 }
 
 // MarshalJSON writes the checked form: false when off, otherwise the object.
@@ -414,8 +416,9 @@ func (c ConnectConfig) MarshalJSON() ([]byte, error) {
 		Pkarr  bool     `json:"pkarr"`
 		Lookup bool     `json:"lookup"`
 		Punch  bool     `json:"punch"`
+		QUIC   bool     `json:"quic"`
 		Keep   []string `json:"keep"`
-	}{c.Pkarr, c.Lookup, c.Punch, keep})
+	}{c.Pkarr, c.Lookup, c.Punch, c.QUIC, keep})
 }
 
 // MaxKeep: at most this many kept peers (PLANUNG VM9).

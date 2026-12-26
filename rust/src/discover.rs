@@ -11,7 +11,8 @@
 //! The race ("race with supply"): addresses not yet started wait in classes, (0) hints of the
 //! application in their order, (1) LAN (also loopback and local paths), (2) other direct
 //! ones, (3) over a relay with an open connection to it, (4) over other relays. Within a class
-//! IPv6 first, then IPv4 and IPv6 in turn (RFC 8305). Attempt i starts 250 ms after attempt
+//! IPv6 first, then IPv4 and IPv6 in turn (RFC 8305); on the same IP address QUIC before TCP, unless
+//! it did not get through lately (PLANUNG QU4k). Attempt i starts 250 ms after attempt
 //! i−1, or at once when none is running; an attempt over a relay starts at the earliest 500 ms
 //! after the first direct one. The first complete handshake wins; dropping the race aborts
 //! all attempts and sources. When a path over a relay wins, the direct attempts already
@@ -28,6 +29,7 @@ use std::sync::{Arc, Mutex};
 use std::task::Poll;
 use std::time::Duration;
 
+use tokio::sync::mpsc;
 use tokio::time::Instant;
 
 use crate::addrrecord::get_address_record;
@@ -44,12 +46,15 @@ use crate::lookup::{
 use crate::mdns::{MdnsFindOptions, NetKeys, find_mdns, net_key};
 use crate::multiaddr::{
     DialError, DialOptions, HAPPY_EYEBALLS_DELAY, MA_DNS6, MA_IP6, RelayFn, dial_attempt,
-    dial_target, multiaddr_components, relay_base,
+    dial_fault, multiaddr_components, relay_base,
 };
 use crate::node_keys::{active_key, search_keys};
 use crate::pkarr_relay::find_pkarr;
 use crate::pool::{local_conn, pool_peek};
+use crate::proxy::ProxySetting;
 use crate::punch::NodeParts;
+use crate::quic_dial::{QuicDialing, place_addr, quic_won};
+use crate::quic_node::quic_dialing;
 use crate::rpc::RpcConn;
 use crate::transport::{OLDER_KEYS_TRIED, SecureConn};
 
@@ -133,6 +138,8 @@ pub struct DialQueue {
     pub classes: [QueueClass; 5],
     pub seen: HashSet<Vec<u8>>,
     pub open_relay: Option<OpenRelay>,
+    /// On the same IP address TCP begins, not QUIC (QU4k).
+    pub tcp_first: bool,
 }
 
 /// Creates an empty queue; `open_relay` tells whether a connection to a relay is open,
@@ -146,6 +153,7 @@ pub fn create_dial_queue(open_relay: Option<OpenRelay>) -> DialQueue {
         }),
         seen: HashSet::new(),
         open_relay,
+        tcp_first: false,
     }
 }
 
@@ -153,14 +161,15 @@ pub fn create_dial_queue(open_relay: Option<OpenRelay>) -> DialQueue {
 /// no relay. Whether there was an address at all; why the first one was skipped goes into `last_err`.
 fn add_dialable(
     q: &mut DialQueue,
+    (quic, proxy): (Option<&QuicDialing>, &ProxySetting),
     addrs: &[Vec<u8>],
     hint: bool,
     last_err: &mut Option<DialError>,
 ) -> bool {
     let (mut fit, mut skipped) = (Vec::new(), false);
     for a in addrs {
-        match dial_target(a) {
-            Ok(_) => fit.push(a.clone()),
+        match dial_fault(a, quic, proxy) {
+            Ok(()) => fit.push(a.clone()),
             Err(e) => {
                 skipped = true;
                 last_err.get_or_insert(DialError::Multiaddr(e));
@@ -183,11 +192,12 @@ pub fn queue_add(q: &mut DialQueue, addrs: &[Vec<u8>], hint: bool) -> usize {
         };
         let c = &mut q.classes[cls];
         // hints keep their order: one list
-        if cls != DIAL_CLASS_HINT && addr_is_ip6(a) {
-            c.v6.push_back(a.clone());
+        let list = if cls != DIAL_CLASS_HINT && addr_is_ip6(a) {
+            &mut c.v6
         } else {
-            c.v4.push_back(a.clone());
-        }
+            &mut c.v4
+        };
+        place_addr(list, a.clone(), q.tcp_first);
         n += 1;
     }
     n
@@ -240,13 +250,18 @@ pub struct FindOptions<A, T> {
     /// the direct attempts already started run on up to their handshake deadline instead of
     /// being aborted; without it a late winner is closed (SPEC 2).
     pub late: Option<Late<T>>,
+    /// Further hints while the race runs, e.g. from another caller.
+    pub more: Option<mpsc::Receiver<Vec<Vec<u8>>>>,
+    /// As in `DialOptions`: they decide which addresses can be dialed, and the order of QUIC and TCP.
+    pub quic: Option<QuicDialing>,
+    pub proxy: ProxySetting,
 }
 
 /// Collects addresses from all sources and dials them in the race with supply (VM3–VM5).
 /// Fails with `NoAddress` when nothing was found, otherwise with the last error, once all
 /// sources have answered and no attempt runs. Dropping the future aborts everything that
 /// has not been handed to `late`. Needs a Tokio runtime.
-pub async fn race_found<T, F, A>(peer: &PeerId, o: FindOptions<A, T>) -> Result<T, ConnectError>
+pub async fn race_found<T, F, A>(peer: &PeerId, mut o: FindOptions<A, T>) -> Result<T, ConnectError>
 where
     A: Fn(Vec<u8>) -> F,
     F: Future<Output = Result<T, DialError>> + Send + 'static,
@@ -255,15 +270,19 @@ where
     let delay = o.delay.unwrap_or(HAPPY_EYEBALLS_DELAY);
     let relay_delay = o.relay_delay.unwrap_or(RELAY_AFTER_DIRECT);
     let mut q = create_dial_queue(o.open_relay.clone());
+    q.tcp_first = o.quic.as_ref().is_some_and(|q| q.tcp_first);
     let mut last_err: Option<DialError> = None;
-    let mut found = add_dialable(&mut q, &o.hints, true, &mut last_err);
-    let (tx, mut supply) = tokio::sync::mpsc::unbounded_channel();
+    let mut joined = o.more.take();
+    let how = (o.quic.as_ref(), &o.proxy);
+    let mut found = add_dialable(&mut q, how, &o.hints, true, &mut last_err);
+    let (tx, mut supply) = mpsc::unbounded_channel();
     let more: MoreAddrs = Arc::new(move |addrs| {
         let _ = tx.send(addrs);
     });
     let mut sources: Vec<SourceFuture> = o.sources.iter().map(|s| s(peer, more.clone())).collect();
-    // each with whether it goes over a relay
-    let mut running: Vec<(Pin<Box<F>>, bool)> = Vec::new();
+    // each with whether it goes over a relay and its place in `started`
+    let mut running: Vec<(Pin<Box<F>>, bool, usize)> = Vec::new();
+    let mut started: Vec<Vec<u8>> = Vec::new();
     let mut last_start: Option<Instant> = None;
     let mut first_direct: Option<Instant> = None;
     let mut timer = Box::pin(tokio::time::sleep(Duration::ZERO));
@@ -274,14 +293,19 @@ where
                 match sources[i].as_mut().poll(cx) {
                     Poll::Ready(addrs) => {
                         drop(sources.swap_remove(i));
-                        found |= add_dialable(&mut q, &addrs, false, &mut last_err);
+                        found |= add_dialable(&mut q, how, &addrs, false, &mut last_err);
                     }
                     Poll::Pending => i += 1,
                 }
             }
             // after the sources: what one passed on before its end is here
             while let Poll::Ready(Some(addrs)) = supply.poll_recv(cx) {
-                found |= add_dialable(&mut q, &addrs, false, &mut last_err);
+                found |= add_dialable(&mut q, how, &addrs, false, &mut last_err);
+            }
+            if let Some(joined) = &mut joined {
+                while let Poll::Ready(Some(hints)) = joined.poll_recv(cx) {
+                    found |= add_dialable(&mut q, how, &hints, true, &mut last_err);
+                }
             }
             let mut i = 0;
             while i < running.len() {
@@ -289,9 +313,17 @@ where
                     Poll::Ready(Ok(c)) => {
                         // after a relay winner the direct ones run on (VM6a); the others are
                         // dropped: aborted, a finished one closed (SPEC 2)
-                        if let (true, Some(late)) = (running[i].1, &o.late) {
-                            let direct = std::mem::take(&mut running);
-                            run_late(direct.into_iter().filter(|r| !r.1).map(|r| r.0), late);
+                        let (_, relay, at) = running[i];
+                        quic_won(o.quic.as_ref(), &started[..at], &started[at]);
+                        if let (true, Some(late)) = (relay, &o.late) {
+                            let direct = std::mem::take(&mut running).into_iter();
+                            let direct = direct.filter(|r| !r.1).map(|r| (r.0, r.2));
+                            let (quic, started) = (o.quic.clone(), std::mem::take(&mut started));
+                            let late = late.clone();
+                            run_late(direct, move |at, c| {
+                                quic_won(quic.as_ref(), &started[..at], &started[at]);
+                                late(c);
+                            });
                         }
                         return Poll::Ready(Ok(c));
                     }
@@ -340,28 +372,30 @@ where
             if let Some(f) = &o.on_start {
                 f(&a);
             }
-            running.push((Box::pin((o.attempt)(a)), relay));
+            started.push(a.clone());
+            running.push((Box::pin((o.attempt)(a)), relay, started.len() - 1));
         }
     })
     .await
 }
 
 /// Lets direct attempts run on after a relay path won and hands each one that succeeds to
-/// `late` (VM6a).
-fn run_late<T, F>(rest: impl Iterator<Item = Pin<Box<F>>>, late: &Late<T>)
-where
+/// `late` with its place among the started ones (VM6a).
+fn run_late<T, F>(
+    rest: impl Iterator<Item = (Pin<Box<F>>, usize)>,
+    late: impl Fn(usize, T) + Send + 'static,
+) where
     F: Future<Output = Result<T, DialError>> + Send + 'static,
     T: Send + 'static,
 {
-    let mut rest: Vec<Pin<Box<F>>> = rest.collect();
+    let mut rest: Vec<(Pin<Box<F>>, usize)> = rest.collect();
     if rest.is_empty() {
         return;
     }
-    let late = late.clone();
     tokio::spawn(std::future::poll_fn(move |cx| {
-        rest.retain_mut(|f| match f.as_mut().poll(cx) {
+        rest.retain_mut(|(f, at)| match f.as_mut().poll(cx) {
             Poll::Ready(Ok(c)) => {
-                late(c);
+                late(*at, c);
                 false
             }
             Poll::Ready(Err(_)) => false,
@@ -606,17 +640,18 @@ pub(crate) fn node_find_settings(
 }
 
 /// The node's settings for its own dials: tokens for relays, proxy, relays over an open
-/// connection (8.7, 3.1, VM6c).
-pub(crate) fn node_dial_options(p: &NodeParts) -> DialOptions {
+/// connection (8.7, 3.1, VM6c), QUIC to `peer`.
+pub(crate) fn node_dial_options(p: &NodeParts, peer: &PeerId) -> DialOptions {
     let mgr = p.mgr.clone();
     let relay: RelayFn = Arc::new(move |base, relay| {
         let mgr = mgr.clone();
-        Box::pin(async move { crate::connmgr::manager_relay(&mgr, base, relay).await })
+        Box::pin(async move { crate::connmgr::manager_relay(&mgr, relay, vec![base]).await })
     });
     DialOptions {
         tokens_for: Some(crate::invites::held_for_fn(&p.setup)),
         proxy: p.setup.proxy.clone(),
         relay: Some(relay),
+        quic: (p.quic.as_ref()).map(|q| quic_dialing(q, &p.mgr, peer)),
         ..Default::default()
     }
 }
@@ -730,18 +765,20 @@ pub(crate) async fn node_find(
         Vec::new()
     };
     let hello = Arc::new(crate::punch::own_hello(p, &peer));
-    let opts = Arc::new(node_dial_options(p));
+    let opts = Arc::new(node_dial_options(p, &peer));
+    let (quic, proxy) = (opts.quic.clone(), opts.proxy.clone());
     let pool = p.mgr.pool.clone();
     let limits = p.dial_limits.clone();
     // attempts own what they need: direct ones may outlive the race (VM6a)
     let (setup, target) = (p.setup.clone(), peer.clone());
+    let slot = how.slot;
     let attempt = move |a: Vec<u8>| {
         let (setup, target, hello, opts) =
             (setup.clone(), target.clone(), hello.clone(), opts.clone());
         let limits = limits.clone();
         async move {
             // a relay attempt counts once: its dial to the relay takes no place of its own
-            let _slot = match how.slot {
+            let _slot = match slot {
                 true => Some(acquire_dial(&limits).await),
                 false => None,
             };
@@ -777,6 +814,9 @@ pub(crate) async fn node_find(
         relay_delay: None,
         on_start: None,
         late: Some(late),
+        more: how.more,
+        quic,
+        proxy,
     };
     race_found(&peer, o).await
 }

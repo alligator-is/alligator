@@ -21,7 +21,7 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use tokio::net::UdpSocket;
-use tokio::sync::{Semaphore, oneshot};
+use tokio::sync::{Semaphore, mpsc, oneshot};
 use tokio::task::JoinHandle;
 
 use crate::dht_entry::{
@@ -54,6 +54,7 @@ use crate::discover::Clock;
 use crate::identity::{Identity, PeerId, create_identity};
 use crate::limits::ip_key;
 use crate::lookup::{SCOPE_LOOPBACK, ip_scope};
+use crate::quic_socket::DhtPackets;
 
 /// How long a request waits for its answer.
 pub const DHT_TIMEOUT: Duration = Duration::from_secs(2);
@@ -276,44 +277,94 @@ fn every_ip() -> Vec<IpAddr> {
     out
 }
 
-/// One socket per IP, all with the same port; with 0 the first one gets any.
-fn bind_all(ips: &[IpAddr], mut port: u16) -> std::io::Result<(Vec<Bound>, u16)> {
+/// Where the packets of a socket come from.
+enum Packets {
+    Own(Arc<UdpSocket>),
+    /// The port is that of a QUIC endpoint (3.2).
+    Shared(mpsc::Receiver<(SocketAddr, Vec<u8>)>),
+}
+
+/// The parts of the endpoints that listen for QUIC, with their address.
+pub(crate) type QuicShares = Vec<(SocketAddr, DhtPackets)>;
+
+/// The own socket at an IP, or none where a QUIC endpoint has the port.
+type MaybeOwn = (IpAddr, Option<UdpSocket>);
+
+/// One socket per IP, all with the same port; with 0 the first one gets any. `None` where one of `quic`
+/// is bound already: the DHT shares its port.
+fn bind_all(
+    ips: &[IpAddr],
+    mut port: u16,
+    quic: &QuicShares,
+) -> std::io::Result<(Vec<MaybeOwn>, u16)> {
     let mut out = Vec::new();
     for ip in ips {
+        if port != 0 && shared(quic, *ip, port).is_some() {
+            out.push((*ip, None));
+            continue;
+        }
         let socket = bind(*ip, port)?;
         port = socket.local_addr()?.port();
-        out.push(Bound {
-            socket: Arc::new(socket),
-            ip: *ip,
-        });
+        out.push((*ip, Some(socket)));
     }
     Ok((out, port))
 }
 
+/// The endpoint at this address and port.
+fn shared(quic: &QuicShares, ip: IpAddr, port: u16) -> Option<usize> {
+    let at = |(a, _): &(SocketAddr, _)| (a.ip().to_canonical(), a.port()) == (ip, port);
+    quic.iter().position(at)
+}
+
 /// Opens the sockets and starts the service; inside a tokio runtime.
 pub fn start_dht(o: DhtServiceOptions) -> Result<Arc<DhtService>, String> {
+    start_dht_with(o, Vec::new())
+}
+
+/// `start_dht` in a node that listens for QUIC: on the same address and port the DHT shares the socket.
+pub(crate) fn start_dht_with(
+    o: DhtServiceOptions,
+    mut quic: QuicShares,
+) -> Result<Arc<DhtService>, String> {
     let any = o.port == 0 || o.or_any_port;
     let ips = if o.ips.is_empty() {
         every_ip()
     } else {
         o.ips.clone()
     };
-    let mut bound = bind_all(&ips, o.port);
+    let mut bound = bind_all(&ips, o.port, &quic);
     for _ in 0..if any { PORT_TRIES } else { 0 } {
         if bound.is_ok() {
             break;
         }
-        bound = bind_all(&ips, 0);
+        bound = bind_all(&ips, 0, &quic);
     }
-    let (sockets, port) =
+    let (bound, port) =
         bound.map_err(|e| format!("DHT: UDP port {} is not available: {e}", o.port))?;
+    let (mut sockets, mut packets) = (Vec::new(), Vec::new());
+    for (ip, own) in bound {
+        let (socket, from) = match (own, shared(&quic, ip, port)) {
+            (None, Some(i)) => {
+                let share = quic.swap_remove(i).1;
+                (Arc::new(share.socket), Packets::Shared(share.from))
+            }
+            (own, _) => {
+                let socket = Arc::new(own.expect("bound"));
+                (socket.clone(), Packets::Own(socket))
+            }
+        };
+        sockets.push(Bound { socket, ip });
+        packets.push(from);
+    }
     let taken = (o.port != 0 && port != o.port).then_some(o.port);
     let sharing = Arc::new(Mutex::new(Sharing::default()));
     let mut all = sharing.lock().unwrap();
     let s = create_service(o, sockets.clone(), (port, taken), sharing.clone());
     all.services.push(s.clone());
-    let read = |b: &Bound| tokio::spawn(read_loop(sharing.clone(), b.socket.clone()));
-    all.readers = sockets.iter().map(read).collect();
+    let read = |(b, from): (&Bound, Packets)| {
+        tokio::spawn(read_loop(sharing.clone(), b.socket.clone(), from))
+    };
+    all.readers = sockets.iter().zip(packets).map(read).collect();
     all.sockets = sockets;
     drop(all);
     Ok(s)
@@ -800,11 +851,22 @@ fn sweep(s: &DhtService) {
 
 /// Reads until the last service on the socket is closed. Errors belong to single packets: Windows
 /// reports that an earlier packet found a closed port or that one was longer than the buffer.
-async fn read_loop(sharing: Arc<Mutex<Sharing>>, socket: Arc<UdpSocket>) {
+async fn read_loop(sharing: Arc<Mutex<Sharing>>, socket: Arc<UdpSocket>, mut packets: Packets) {
     let mut buf = vec![0u8; READ_BUFFER];
     let mut errors = 0;
     loop {
-        match socket.recv_from(&mut buf).await {
+        let read = match &mut packets {
+            Packets::Own(s) => s.recv_from(&mut buf).await,
+            Packets::Shared(from) => {
+                let Some((at, b)) = from.recv().await else {
+                    return; // the endpoint has ended
+                };
+                let n = b.len().min(READ_BUFFER);
+                buf[..n].copy_from_slice(&b[..n]);
+                Ok((n, at))
+            }
+        };
+        match read {
             Ok((n, from)) => {
                 errors = 0;
                 let services = sharing.lock().unwrap().services.clone();

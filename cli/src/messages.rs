@@ -1396,6 +1396,11 @@ pub const MESSAGES: &[(&str, &str, &str)] = &[
     ),
     ("runLocal", "  lokal        {path}", "  local        {path}"),
     (
+        "runQuicOnly",
+        "  Der Knoten lauscht nur über QUIC. Knoten ohne QUIC (z. B. in Node.js) und Netze, die UDP sperren, erreichen ihn nicht. Besser: dazu eine Adresse mit /tcp/ in \"listen\".",
+        "  The node listens over QUIC only. Nodes without QUIC (e.g. in Node.js) and networks that block UDP do not reach it. Better: also an address with /tcp/ in \"listen\".",
+    ),
+    (
         "runDiscovery",
         "  Suche        {what}",
         "  discovery    {what}",

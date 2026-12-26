@@ -2,7 +2,7 @@
  * Checks of single values in node.json (SPEC 2, 3.1, 11.4): URLs, origins, proxies, addresses
  * to listen on and integers, and the summary line at startup.
  */
-import { dialTarget, parseMultiaddr, webSocketTarget } from "./multiaddr.ts";
+import { isNetAddr, isQuicAddr, parseMultiaddr, webSocketTarget } from "./multiaddr.ts";
 import type { IssueCode } from "./config.ts";
 import type { LoadedNode } from "./config-load.ts";
 
@@ -87,17 +87,21 @@ export const isObject = (v: unknown): v is Record<string, unknown> => typeof v =
 
 /**
  * Multiaddr text to listen on: `/ip4|ip6|dns|dns4|dns6/<host>/tcp/<port>`, optionally followed
- * by `/ws` or `/tls/ws` and `/http-path/<p>` (same rules as `parseMultiaddr`, SPEC 2, 3.1).
+ * by `/ws` or `/tls/ws` and `/http-path/<p>`, or `…/udp/<port>/quic-v1` (same rules as
+ * `parseMultiaddr`, SPEC 2, 3.1, 3.2). `runNode` refuses the last: this library has no QUIC.
  */
 export function isListenAddr(s: string): boolean {
 	try {
-		const b = parseMultiaddr(s);
-		try {
-			webSocketTarget(b);
-			return true;
-		} catch {
-			return dialTarget(b).network !== "unix";
-		}
+		return isNetAddr(parseMultiaddr(s));
+	} catch {
+		return false;
+	}
+}
+
+/** Whether an address from `listen` is a QUIC address (3.2). */
+export function isQuicListen(s: string): boolean {
+	try {
+		return isQuicAddr(parseMultiaddr(s));
 	} catch {
 		return false;
 	}

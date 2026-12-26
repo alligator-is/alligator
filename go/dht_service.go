@@ -68,6 +68,8 @@ type DHTServiceOptions struct {
 	IPs []string
 	// Port is the UDP port, the same on every IP; 0: any.
 	Port uint16
+	// QUIC are the endpoints of the node: on the same address and port the DHT shares theirs (3.2).
+	QUIC []*QUICEndpoint
 	// OrAnyPort: take any port if Port is not available ("port": null); otherwise that is an error.
 	OrAnyPort bool
 	// Server: whether the node is a server now (DH2); asked every time it matters.

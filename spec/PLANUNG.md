@@ -6208,7 +6208,7 @@ bei TCP die Reihenfolge erledigt: Endet ein Stream vor dem `END` oder `ERROR` de
 | QU4.2 ✅ | Schlüssel je Stream und Rahmen als reine Funktionen in Go und Rust | Vektoren in `spec/vectors/`; vertauschte Streams, veränderte, wiederholte und ausgelassene Nachrichten, abgeschnittene Streams |
 | QU4.3 ✅ | Transport: Endpunkt, TLS, Handshake auf dem ersten Stream | Go gegen Rust, `classic` und `pq`; Müll am Port, halb offene Verbindungen, `Retry` (QU4q) |
 | QU4.4 ✅ | Aufrufe: ein Stream je Aufruf, Steuer-Stream, `$goaway`, Fenster (QU4e bis QU4g) | alle RPC-Tests auch über QUIC; abgeschnittene und zurückgehaltene Streams; mehr Aufrufe als erlaubte Streams |
-| QU4.5 | Knoten: `listen`, `connect.quic`, Wettlauf mit TCP, geteilter Port mit der DHT, Grenzen, `admin.status` (QU4h, QU4k, QU4l, QU4n, QU4q) | UDP gesperrt, nur QUIC, beide Wege; Knoten ohne QUIC merken nichts |
+| QU4.5 ✅ | Knoten: `listen`, `connect.quic`, Wettlauf mit TCP, geteilter Port mit der DHT, Grenzen, `admin.status` (QU4h, QU4k, QU4l, QU4n, QU4q) | UDP gesperrt, nur QUIC, beide Wege; Knoten ohne QUIC merken nichts |
 | QU4.6 | Hole Punching, `node.nat.dialback`, Port-Weiterleitung, Netzwechsel (QU4i, QU4j) | `interop/docker-nat.ts`: UDP gegen TCP je Art von NAT, Wechsel des Netzes bei offener Verbindung |
 | QU4.7 | Befehl, App, Anleitungen, `interop/`, Lastmessung | wie im Versuch, dazu `load.ts`; Werte ohne andere Bauten auf dem Rechner |
 
@@ -6306,6 +6306,41 @@ Knoten verstehen sich.
   Schlange kommen. Über TCP wird es ignoriert (6.2), über QUIC endete daran die ganze Verbindung. Das fiel erst im zweiten Durchlauf von
   `interop/run.ts` auf. Nach dem letzten Frame des Aufgerufenen geht jetzt nichts mehr hinaus, geprüft mit 2000 Abbrüchen je Lauf in beiden
   Sprachen.
+
+**Erledigt QU4.5** (2026-12-26, SPEC 0.161: 2, 2.3, 3.2, 11.4, 12.1, 12.3): Knoten in Go und Rust lauschen und wählen über QUIC (`go/quic_node.go`,
+`go/quic_dial.go`, `rust/src/quic_node.rs`, `rust/src/quic_dial.rs`). TypeScript kennt Adressen und Schalter und überspringt sie. Standardmäßig
+lauscht kein Knoten über QUIC (QU4n). Alte und neue Knoten verstehen sich; nur Knoten vor 0.157 verwerfen Records und Einladungen mit
+einer solchen Adresse (QU4r).
+
+- **Geprüft:** `interop/quic-nodes.ts` (auch in `interop/run.ts`) mit Knoten aus `node.json` in allen drei Sprachen: beide Wege, UDP gesperrt, nur
+  QUIC, `"quic": false`, sechs Wege über ein Relay mit zwei Adressen. Ohne UDP steht die Verbindung nach 253 bis 270 ms über TCP. In
+  `interop/dht.ts` teilen sich Knoten in Go und Rust den Port mit QUIC. Dazu Tests in jeder Sprache (`go/quic_node_test.go`,
+  `rust/tests/quic_node.rs`, `js/src/quic-none.test.ts`), unter Windows und Linux, in Go auch mit `-race`.
+- **QU4v nachgemessen, Speicher vor dem Handshake:** Ein verändertes `quic-go` ließ in jeder Verbindung ein Byte aus und füllte dahinter das
+  Fenster. Von einer IP-Adresse aus belegte es in Rust 69 MB und in Go 14 MB, von vielen aus 236 MB und 76 MB. Mehr geht nicht: Die Grenzen
+  aus 9.2 zählen auch diese Zeit mit, und nach 10 s ist der Platz wieder frei. Es bleibt dabei.
+- **QU4w, Neustart:** Der Schlüssel für den Stateless Reset kommt in Go und Rust gleich aus dem Seed. In Rust lauschen und wählen zwei Teile von
+  `s2n-quic` am selben Socket (QU4y). Ein Paket mit unbekannter ID bekommen beide, darum antwortet nur einer von ihnen.
+- **QU4zj, Proxy:** Ein HTTP-Proxy nimmt nur TCP. Über QUIC sähe das Ziel die eigene Adresse, die der Proxy verbergen soll. Gilt für ein Ziel ein
+  Proxy, wählt der Knoten es darum nicht über QUIC.
+- **QU4zk, von welchem Port:** Ein Knoten kann nicht immer von dem Port wählen, an dem er lauscht: Wer nur an `127.0.0.1` gebunden ist, erreicht
+  kein anderes Netz. Dann öffnet er je Familie einen eigenen. Das zählt für QU4.6: Hole Punching braucht den Port, den die Gegenseite sieht.
+- **QU4zl, Port der DHT:** Bei `"port": null` nimmt sie zuerst die Nummer der QUIC-Adresse, nicht die von TCP. Nur so teilen sich beide den Port,
+  wenn die Nummern verschieden sind.
+- **QU4zm, zwei Adressen desselben Relays:** Wer ein Relay für TCP und für QUIC in `relay.use` einträgt, hatte bisher zwei Reservierungen, die sich
+  gegenseitig ersetzten. Jetzt ist es eine, und beide Adressen laufen um die Wette. Das betraf auch zwei Adressen für TCP, etwa IPv4 und IPv6.
+- **QU4zn, spätere Aufrufer:** Wartet jemand auf einen laufenden Aufbau, waren seine Hinweise bisher verloren, auch wenn nur sie zum Ziel führten.
+  Jetzt kommen sie in den laufenden Wettlauf, höchstens die von 16 Aufrufern.
+- **QU4zo, „behalten“ in der App:** Sie schrieb die Adresse einer Verbindung immer als TCP in die Einstellungen. Bei QUIC wäre das falsch
+  gewesen, bei WebSocket war es das schon. Jetzt nennt sie den Transport; bei WebSocket schreibt sie keine Adresse, weil der Pfad fehlt.
+  Dafür gibt es `transport` in `admin.peers`.
+- **QU4zp, Warnung „nur QUIC“:** Sie kommt vom Befehl `alligator run`, für jede Engine gleich, nicht aus den Bibliotheken.
+- **QU4zq, Schließen dauert in Go länger:** Ein Knoten mit offenen Verbindungen über QUIC braucht zum Schließen 1,5 s, über TCP 0,5 s. `quic-go` sagt
+  nicht, ob die letzten Bytes angekommen sind, darum wartet es immer die volle Sekunde (QU4z). Verloren geht nichts; noch nicht verbessert.
+- **QU4zr, zwei Hänger ohne bewiesene Ursache:** Einmal war in `TestDHTDiscovery` nach 20 s nichts veröffentlicht, einmal kam die Startzeile von
+  `alligator-node` in 6 s nicht. Beide Male liefen daneben große Bauten. Rund 1470 Läufe des Tests und 450 Starte brachten es nicht wieder. Eine
+  mögliche Erklärung beim ersten: Geht beim Veröffentlichen die einzige Antwort verloren, versucht es der Knoten erst nach 1 min wieder. Der
+  Test nennt beim nächsten Mal den Zustand der drei Knoten.
 
 #### UDX noch einmal angesehen (Frage des Nutzers, 2026-12-25)
 

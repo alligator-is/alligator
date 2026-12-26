@@ -914,3 +914,7 @@ Phase 3b (Admin-API, Schritte in PLANUNG.md, Abschnitt 5b):
 - Schritt QU4.4 (2026-12-26): Aufrufe laufen in Go und Rust auch über QUIC, jeder auf einem eigenen Stream. Geht ein Paket verloren oder
   liest eine Anwendung langsam, warten die anderen Aufrufe nicht mehr mit. Knoten benutzen es noch nicht. Alte und neue Knoten
   verstehen sich. SPEC 0.160.
+- Schritt QU4.5 (2026-12-26): Knoten in Go und Rust lauschen und wählen über QUIC. Eingeschaltet wird es mit einer Adresse wie
+  `/ip4/0.0.0.0/udp/4100/quic-v1` in `listen`. Beim Verbinden beginnt QUIC, TCP folgt 250 ms später; sperrt ein Netz UDP, gewinnt TCP.
+  DHT und QUIC teilen sich den Port. Knoten in Node.js überspringen solche Adressen. Hole Punching über QUIC folgt. Alte und neue
+  Knoten verstehen sich. SPEC 0.161.

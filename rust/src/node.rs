@@ -50,6 +50,8 @@ pub struct NodeSetup {
     pub listen: Vec<String>,
     /// WebSocket addresses from `listen` (SPEC 3.1).
     pub ws_listen: Vec<crate::multiaddr::WsTarget>,
+    /// QUIC addresses from `listen` as `host:port` (SPEC 3.2).
+    pub quic_listen: Vec<String>,
     /// `proxy` from node.json for the node's own dials (3.1).
     pub proxy: crate::proxy::ProxySetting,
     /// Own record and record store for `$lookup` (SPEC 2, 7.1).
@@ -456,8 +458,14 @@ pub fn node_from_config_with(
         listen: c
             .listen
             .iter()
-            .filter(|m| !crate::config::is_ws_listen(m))
+            .filter(|m| !crate::config::is_ws_listen(m) && !crate::config::is_quic_listen(m))
             .filter_map(|m| listen_host_port(m))
+            .collect(),
+        quic_listen: c
+            .listen
+            .iter()
+            .filter(|m| crate::config::is_quic_listen(m))
+            .filter_map(|m| listen_host_port(m.strip_suffix("/quic-v1")?))
             .collect(),
         ws_listen: c
             .listen

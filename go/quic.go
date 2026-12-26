@@ -1,8 +1,8 @@
 package alligator
 
 // QUIC as a transport (SPEC 3.2, PLANUNG QU4): one UDP socket to listen and to dial, the handshake of
-// SPEC 4 on the first stream, then keys for every stream (5.5). Same behaviour as rust/src/quic.rs. No
-// node uses it yet.
+// SPEC 4 on the first stream, then keys for every stream (5.5). Same behaviour as rust/src/quic.rs. What
+// a node does with it is in quic_node.go.
 
 import (
 	"bufio"
@@ -48,6 +48,19 @@ type QUICOptions struct {
 	Listen bool
 	// RetryFrom and HalfOpen; 0 = QUICRetryFrom and QUICHalfOpen.
 	RetryFrom, HalfOpen int
+	// Seed of the node, if it has one. After a restart the endpoint then tells the other side of a
+	// connection it no longer knows that it is over (stateless reset, RFC 9000 10.3).
+	Seed []byte
+}
+
+// quicResetKey is the key for stateless resets. Only the node itself needs it: BLAKE2s-256(key = seed,
+// "alligator/2 quic reset").
+func quicResetKey(seed []byte) *quic.StatelessResetKey {
+	if len(seed) == 0 {
+		return nil
+	}
+	k := quic.StatelessResetKey(blake2sKeyed(seed, []byte("alligator/2 quic reset")))
+	return &k
 }
 
 // QUICEndpoint is one UDP port to listen and to dial.
@@ -57,20 +70,28 @@ type QUICEndpoint struct {
 	transport *quic.Transport
 	listener  *quic.Listener
 	dialer    func(ctx context.Context, addr net.Addr) (*quic.Conn, error)
+	open      atomic.Int64 // connections, also those that are not complete yet
 }
 
 type halfOpenKey struct{}
 
+// quicCount counts a connection until its context ends.
+func quicCount(ctx context.Context, e *QUICEndpoint) {
+	e.open.Add(1)
+	context.AfterFunc(ctx, func() { e.open.Add(-1) })
+}
+
 // limitHalfOpen counts the connections that nobody has finished yet.
-func limitHalfOpen(t *quic.Transport, retryFrom, max int64) {
-	var open atomic.Int64
-	t.VerifySourceAddress = func(net.Addr) bool { return open.Load() >= retryFrom }
-	t.ConnContext = func(ctx context.Context, _ *quic.ClientInfo) (context.Context, error) {
-		if open.Add(1) > max {
-			open.Add(-1)
+func limitHalfOpen(e *QUICEndpoint, retryFrom, max int64) {
+	var half atomic.Int64
+	e.transport.VerifySourceAddress = func(net.Addr) bool { return half.Load() >= retryFrom }
+	e.transport.ConnContext = func(ctx context.Context, _ *quic.ClientInfo) (context.Context, error) {
+		if half.Add(1) > max {
+			half.Add(-1)
 			return nil, errors.New("too many handshakes")
 		}
-		done := sync.OnceFunc(func() { open.Add(-1) })
+		quicCount(ctx, e)
+		done := sync.OnceFunc(func() { half.Add(-1) })
 		context.AfterFunc(ctx, done)
 		return context.WithValue(ctx, halfOpenKey{}, done), nil
 	}
@@ -109,7 +130,7 @@ func OpenQUIC(o QUICOptions) (*QUICEndpoint, error) {
 	if err != nil {
 		return nil, err
 	}
-	t := &quic.Transport{Conn: socket, ConnectionIDLength: 16}
+	t := &quic.Transport{Conn: socket, ConnectionIDLength: 16, StatelessResetKey: quicResetKey(o.Seed)}
 	retryFrom, max := o.RetryFrom, o.HalfOpen
 	if retryFrom == 0 {
 		retryFrom = QUICRetryFrom
@@ -117,10 +138,14 @@ func OpenQUIC(o QUICOptions) (*QUICEndpoint, error) {
 	if max == 0 {
 		max = QUICHalfOpen
 	}
-	limitHalfOpen(t, int64(retryFrom), int64(max))
 	e := &QUICEndpoint{Addr: socket.LocalAddr().(*net.UDPAddr), socket: socket, transport: t}
+	limitHalfOpen(e, int64(retryFrom), int64(max))
 	e.dialer = func(ctx context.Context, addr net.Addr) (*quic.Conn, error) {
-		return t.Dial(ctx, addr, conf, quicConfig())
+		c, err := t.Dial(ctx, addr, conf, quicConfig())
+		if err == nil {
+			quicCount(c.Context(), e)
+		}
+		return c, err
 	}
 	if o.Listen {
 		if e.listener, err = t.Listen(conf, quicConfig()); err != nil {
@@ -129,6 +154,21 @@ func OpenQUIC(o QUICOptions) (*QUICEndpoint, error) {
 		}
 	}
 	return e, nil
+}
+
+// StopQUIC takes no further connections; the open ones stay, and the endpoint still dials.
+func StopQUIC(e *QUICEndpoint) {
+	if e.listener != nil {
+		e.listener.Close()
+	}
+}
+
+// waitQUIC waits until every connection has ended, at most for d. A closed one may still be waiting
+// for the other side to have its last bytes.
+func waitQUIC(e *QUICEndpoint, d time.Duration) {
+	for until := time.Now().Add(d); e.open.Load() > 0 && time.Now().Before(until); {
+		time.Sleep(5 * time.Millisecond)
+	}
 }
 
 // CloseQUICEndpoint closes the port and with it all its connections.

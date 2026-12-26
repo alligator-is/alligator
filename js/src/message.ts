@@ -92,6 +92,11 @@ export function messageSocket(open: (ev: MessageEvents) => MessageLink, address:
 		},
 	});
 	// no TCP directly below: the transport sets delay and keepalive itself (3.1)
-	Object.assign(d, { setNoDelay: () => d, setKeepAlive: () => d, ...address });
+	Object.assign(d, { messages: true, setNoDelay: () => d, setKeepAlive: () => d, ...address });
 	return d as unknown as Socket;
+}
+
+/** Whether a socket carries messages (`messageSocket`), i.e. is a WebSocket. */
+export function isMessageSocket(s: Socket): boolean {
+	return (s as Socket & { messages?: boolean }).messages === true;
 }

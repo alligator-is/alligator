@@ -24,9 +24,17 @@ const (
 	dhtReadErrors = 100
 )
 
+// dhtSocket is a UDP port: an own one (net.UDPConn) or that of a QUIC endpoint (quicDHTSocket).
+type dhtSocket interface {
+	LocalAddr() net.Addr
+	ReadFromUDPAddrPort(b []byte) (int, netip.AddrPort, error)
+	WriteToUDPAddrPort(b []byte, to netip.AddrPort) (int, error)
+	Close() error
+}
+
 // dhtBound is a socket on one address.
 type dhtBound struct {
-	conn *net.UDPConn
+	conn dhtSocket
 	ip   net.IP
 }
 
@@ -66,6 +74,17 @@ func DHTListenIPs(ips []string) []string {
 	return out
 }
 
+// dhtShared is the endpoint of the node at this address and port, if there is one (3.2).
+func dhtShared(quic []*QUICEndpoint, ip string, port uint16) *QUICEndpoint {
+	at := dhtCanonicalIP(net.ParseIP(ip))
+	for _, e := range quic {
+		if port != 0 && e.Addr.Port == int(port) && dhtCanonicalIP(e.Addr.IP).Equal(at) {
+			return e
+		}
+	}
+	return nil
+}
+
 func dhtBind(ip string, port uint16) (*net.UDPConn, error) {
 	network := "udp6" // IPv6 only, also on ::
 	if net.ParseIP(ip).To4() != nil {
@@ -78,7 +97,7 @@ func dhtBind(ip string, port uint16) (*net.UDPConn, error) {
 	return c.(*net.UDPConn), nil
 }
 
-func dhtPortOf(c *net.UDPConn) uint16 { return uint16(c.LocalAddr().(*net.UDPAddr).Port) }
+func dhtPortOf(c dhtSocket) uint16 { return uint16(c.LocalAddr().(*net.UDPAddr).Port) }
 
 // dhtEveryIP: every address, IPv6 only if this machine has it.
 func dhtEveryIP() []string {
@@ -89,13 +108,18 @@ func dhtEveryIP() []string {
 	return []string{"0.0.0.0"}
 }
 
-// dhtBindAll opens one socket per IP, all with the same port; with 0 the first one gets any.
-func dhtBindAll(ips []string, port uint16) ([]dhtBound, error) {
+// dhtBindAll opens one socket per IP, all with the same port; with 0 the first one gets any. Where
+// one of quic is bound already, the DHT shares its port.
+func dhtBindAll(ips []string, port uint16, quic []*QUICEndpoint) ([]dhtBound, error) {
 	var out []dhtBound
 	for _, ip := range ips {
 		at := port
 		if port == 0 && len(out) > 0 {
 			at = dhtPortOf(out[0].conn)
+		}
+		if e := dhtShared(quic, ip, at); e != nil {
+			out = append(out, dhtBound{newQUICDHTSocket(e), dhtCanonicalIP(net.ParseIP(ip))})
+			continue
 		}
 		c, err := dhtBind(ip, at)
 		if err != nil {
@@ -120,7 +144,7 @@ func openDHTSockets(o DHTServiceOptions) (*dhtSockets, error) {
 		if i > 0 {
 			port = 0
 		}
-		bound, err := dhtBindAll(ips, port)
+		bound, err := dhtBindAll(ips, port, o.QUIC)
 		if err != nil {
 			if (o.Port != 0 && !o.OrAnyPort) || i >= dhtPortTries {
 				return nil, fmt.Errorf("DHT: UDP port %d is not available: %w", o.Port, err)
@@ -211,7 +235,7 @@ func dhtDeliver(k *dhtSockets, at dhtBound, packet []byte, from netip.AddrPort) 
 }
 
 // dhtSocketFor returns the socket that reaches ip: same family, and loopback only from loopback.
-func dhtSocketFor(s *DHTService, ip net.IP) *net.UDPConn {
+func dhtSocketFor(s *DHTService, ip net.IP) dhtSocket {
 	if len(ip) != net.IPv4len && len(ip) != net.IPv6len {
 		return nil
 	}

@@ -317,7 +317,7 @@ func TestHolePunchGivesADirectConnection(t *testing.T) {
 	if err != nil {
 		t.Fatal("hole punch:", err)
 	}
-	if _, ok := tcpRemote(direct); !ok || direct.SC.RemotePeerID != b.PeerID {
+	if _, ok := directRemote(direct); !ok || direct.SC.RemotePeerID != b.PeerID {
 		t.Fatal("not direct to B:", direct.SC.Conn.RemoteAddr())
 	}
 	if v, err := InvokeName(ctx, direct, "echo", []any{"direct"}); err != nil || v != "direct" {

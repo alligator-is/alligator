@@ -71,7 +71,7 @@
  * with three real nodes (PLANUNG 4c.6b), interop/keys.ts: the network key that
  * renews itself (PLANUNG GS.5), interop/websocket.ts: WebSocket between
  * all three languages, directly and over a relay (PLANUNG WS.6), interop/quic.ts: QUIC between
- * Go and Rust (PLANUNG QU4.3), interop/dht.ts: the UDP service of the own DHT, each language asks each (PLANUNG 4d.3), interop/app-key.ts: the app key
+ * Go and Rust (PLANUNG QU4.3), interop/quic-nodes.ts: their nodes over QUIC, and those in TypeScript that have none (PLANUNG QU4.5), interop/dht.ts: the UDP service of the own DHT, each language asks each (PLANUNG 4d.3), interop/app-key.ts: the app key
  * from a file (PLANUNG AK.1), interop/describe.ts: languages of $describe (PLANUNG MB.2),
  * and last interop/forward.ts: port forwarding (PLANUNG PW).
  *
@@ -889,6 +889,11 @@ console.log("");
 const quicRun = spawnSync(process.execPath, [root + "interop/quic.ts", "--no-build"], { cwd: root, stdio: "inherit" });
 const quicFailed = quicRun.status !== 0;
 
+// Nodes over QUIC, and those without it (interop/quic-nodes.ts, PLANUNG QU4.5)
+console.log("");
+const quicNodesRun = spawnSync(process.execPath, [root + "interop/quic-nodes.ts", "--no-build"], { cwd: root, stdio: "inherit" });
+const quicNodesFailed = quicNodesRun.status !== 0;
+
 // UDP service of the own DHT across languages (interop/dht.ts, PLANUNG 4d.3)
 console.log("");
 const dhtRun = spawnSync(process.execPath, [root + "interop/dht.ts", "--no-build"], { cwd: root, stdio: "inherit" });
@@ -909,4 +914,4 @@ console.log("");
 const forwardRun = spawnSync(process.execPath, [root + "interop/forward.ts", "--no-build"], { cwd: root, stdio: "inherit" });
 const forwardFailed = forwardRun.status !== 0;
 
-process.exit(!adminFailed && !balanceFailed && scopeFailed === 0 && !inviteFailed && !wsFailed && !quicFailed && !devicesFailed && !keysFailed && !dhtFailed && !appKeyFailed && !describeFailed && !forwardFailed && failed.length === 0 && rawFailed.length === 0 && accessFailed.length === 0 && revokeFailed.length === 0 && auditFailed.length === 0 && acceptFailed === 0 && configFailed === 0 && lookupFailed === 0 && mdnsFailed === 0 && pkarrFailed === 0 ? 0 : 1);
+process.exit(!adminFailed && !balanceFailed && scopeFailed === 0 && !inviteFailed && !wsFailed && !quicFailed && !quicNodesFailed && !devicesFailed && !keysFailed && !dhtFailed && !appKeyFailed && !describeFailed && !forwardFailed && failed.length === 0 && rawFailed.length === 0 && accessFailed.length === 0 && revokeFailed.length === 0 && auditFailed.length === 0 && acceptFailed === 0 && configFailed === 0 && lookupFailed === 0 && mdnsFailed === 0 && pkarrFailed === 0 ? 0 : 1);

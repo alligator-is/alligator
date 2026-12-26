@@ -14,11 +14,11 @@ import (
 // forward <peer> <multiaddr> <name> (SPEC 12.6) dials and passes every connection to an own TCP
 // port on to the target name of the peer: {"forward": "127.0.0.1:…"}, then one line for each
 // connection when it ends, {"end": "ok"} or the error. The end of stdin stops the node.
-func forward(ctx context.Context, n *alligator.RunningNode, peer alligator.PeerID, ma []byte, name string) {
-	conn, err := alligator.NodeDial(ctx, n, peer, [][]byte{ma})
+func forward(ctx context.Context, n *alligator.RunningNode, peer alligator.PeerID, ma [][]byte, name string) {
+	conn, err := alligator.NodeDial(ctx, n, peer, ma)
 	for i := 0; err != nil && i < 150; i++ {
 		time.Sleep(200 * time.Millisecond)
-		conn, err = alligator.NodeDial(ctx, n, peer, [][]byte{ma})
+		conn, err = alligator.NodeDial(ctx, n, peer, ma)
 	}
 	var ln net.Listener
 	if err == nil {
