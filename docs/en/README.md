@@ -6,7 +6,7 @@
 
 Step-by-step tutorials: what to install, which files to write, how to start it and how to test that it works. Every step was run against the current code; peer IDs, tickets and tokens differ on your computer.
 
-**[Get started](start.md)**: Your first service in a few minutes: create it, start it, call it and add a method of your own. You choose the language: TypeScript, Go or Rust.
+**[Get started](start.md)**: Your first service in a few minutes: create it, start it, call it and add a method of your own. You choose the language: Rust, Go or TypeScript.
 
 ## Getting started
 
@@ -18,9 +18,9 @@ No code, just the command `alligator`: this is where you meet nodes, roots and t
 
 The same two methods in three languages. Pick the one you know; one is enough.
 
-- [Methods in TypeScript](methods-typescript.md): Write methods and a stream in TypeScript, let a node offer them, call and test them.
-- [Methods in Go](methods-go.md): A node in Go with your own methods and error codes, called by the command and tested with go test.
 - [Methods in Rust](methods-rust.md): A node in Rust on Tokio with your own methods and error codes, called by the command and tested with cargo test.
+- [Methods in Go](methods-go.md): A node in Go with your own methods and error codes, called by the command and tested with go test.
+- [Methods in TypeScript](methods-typescript.md): Write methods and a stream in TypeScript, let a node offer them, call and test them.
 
 ## Doing more
 

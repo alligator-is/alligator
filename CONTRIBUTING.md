@@ -10,7 +10,7 @@ macOS, and on Linux also the three languages against each other.
 
 | For | Install |
 |---|---|
-| everything | Git and [Node.js](https://nodejs.org) 24.12 or newer |
+| everything | Git and [Node.js](https://nodejs.org) 26 or newer |
 | `go/` | [Go](https://go.dev/dl/) 1.27 or newer |
 | `rust/`, `cli/`, `ui/src-tauri/` | [Rust](https://rustup.rs) stable with `clippy` and `rustfmt`, and a C compiler (on Windows the C++ build tools of Visual Studio) |
 | the app on Linux | also the packages that [ci.yml](.github/workflows/ci.yml) installs for Tauri |

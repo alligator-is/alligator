@@ -34,7 +34,7 @@ Befehl alligator            Dein Service
 ## Was du brauchst
 
 - Den Befehl `alligator`.
-- Node.js 24.12 oder neuer und die TypeScript-Bibliothek.
+- Node.js 26 oder neuer und die TypeScript-Bibliothek.
 
 Den Befehl `alligator`. Du installierst ihn mit Rust, das dauert ein paar Minuten:
 
@@ -44,7 +44,7 @@ Shell:
 cargo install alligator-is-cli@2.0.0-alpha.1
 ```
 
-Node.js 24.12 oder neuer.
+Node.js 26 oder neuer.
 
 **Gut zu wissen:**
 
@@ -333,6 +333,6 @@ target/
 - Im Repository: [`cli/templates/ts/main.ts`](../../cli/templates/ts/main.ts)
 - Im Repository: [`js/examples/streams.ts`](../../js/examples/streams.ts)
 
-Vorherige Anleitung: [Dein erster Knoten](first-node.md) · Nächste Anleitung: [Methoden in Go](methods-go.md)
+Vorherige Anleitung: [Methoden in Go](methods-go.md) · Nächste Anleitung: [Streams](streams.md)
 
 [Alle Anleitungen](README.md)

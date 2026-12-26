@@ -34,7 +34,7 @@ Command alligator           Your service
 ## What you need
 
 - The command `alligator`.
-- Node.js 24.12 or newer and the TypeScript library.
+- Node.js 26 or newer and the TypeScript library.
 
 The command `alligator`. You install it with Rust, which takes a few minutes:
 
@@ -44,7 +44,7 @@ Shell:
 cargo install alligator-is-cli@2.0.0-alpha.1
 ```
 
-Node.js 24.12 or newer.
+Node.js 26 or newer.
 
 **Good to know:**
 
@@ -333,6 +333,6 @@ target/
 - In the repository: [`cli/templates/ts/main.ts`](../../cli/templates/ts/main.ts)
 - In the repository: [`js/examples/streams.ts`](../../js/examples/streams.ts)
 
-Previous tutorial: [Your first node](first-node.md) · Next tutorial: [Methods in Go](methods-go.md)
+Previous tutorial: [Methods in Go](methods-go.md) · Next tutorial: [Streams](streams.md)
 
 [All guides](README.md)

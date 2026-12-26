@@ -1,5 +1,5 @@
 #!/bin/sh
-# Runs in the pods of interop/k8s-dht.ts, with the tools of node:24-alpine (busybox):
+# Runs in the pods of interop/k8s-dht.ts, with the tools of node:26-alpine (busybox):
 #
 #   k8s-pod.sh give              control pod: answers one HTTP request with a file of /srv
 #   k8s-pod.sh serve <program>…  a node: runs the driver, which reads commands from its stdin, and

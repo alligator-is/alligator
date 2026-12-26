@@ -18,7 +18,7 @@
  * With `release` the Rust drivers are built with optimization: for measuring times.
  *
  * Builds at the same time the drivers for Linux (docker-drivers.ts) and the image
- * `alligator-nat` (node:24-alpine with iproute2, iptables, iptables-legacy, ip6tables,
+ * `alligator-nat` (node:26-alpine with iproute2, iptables, iptables-legacy, ip6tables,
  * miniupnpd), then runs interop/nat-net.ts (or nat-invite.ts, dht-net.ts, dht-mainline.ts) in a
  * privileged container (only for namespaces and iptables; nothing leaves the container) and removes
  * it. Those of the own DHT and of Mainline have no network at all.
@@ -47,7 +47,7 @@ try {
 	console.log("Treiber für Linux (Go, Rust in rust:1-alpine) und Image …");
 	await Promise.all([
 		buildDrivers(stage, MODES[mode].drivers, release),
-		sh("docker", ["build", "-q", "-t", IMAGE, "-"], { input: "FROM node:24-alpine\nRUN apk add --no-cache iproute2 iptables iptables-legacy ip6tables miniupnpd\n" }),
+		sh("docker", ["build", "-q", "-t", IMAGE, "-"], { input: "FROM node:26-alpine\nRUN apk add --no-cache iproute2 iptables iptables-legacy ip6tables miniupnpd\n" }),
 	]);
 	if (mode === "mainline") await buildMainlinePeer(stage);
 	copyLibrary(stage);

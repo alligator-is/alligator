@@ -6,7 +6,7 @@
 
 Anleitungen Schritt für Schritt: was du installierst, welche Dateien du schreibst, wie du es startest und wie du prüfst, dass es läuft. Jeder Schritt wurde mit dem aktuellen Code ausgeführt; Peer-IDs, Tickets und Tokens sind auf deinem Rechner andere.
 
-**[Erste Schritte](start.md)**: In wenigen Minuten zu deinem ersten Service: anlegen, starten, aufrufen und eine eigene Methode dazuschreiben. Die Sprache wählst du: TypeScript, Go oder Rust.
+**[Erste Schritte](start.md)**: In wenigen Minuten zu deinem ersten Service: anlegen, starten, aufrufen und eine eigene Methode dazuschreiben. Die Sprache wählst du: Rust, Go oder TypeScript.
 
 ## Einstieg
 
@@ -18,9 +18,9 @@ Ohne eine Zeile Code, nur mit dem Befehl `alligator`: Hier lernst du Knoten, Roo
 
 Dieselben zwei Methoden in drei Sprachen. Nimm die, die du kennst; eine reicht.
 
-- [Methoden in TypeScript](methods-typescript.md): Methoden und einen Stream in TypeScript schreiben, von einem Knoten anbieten lassen, aufrufen und testen.
-- [Methoden in Go](methods-go.md): Ein Knoten in Go mit eigenen Methoden und Fehlercodes, aufgerufen mit dem Befehl und getestet mit go test.
 - [Methoden in Rust](methods-rust.md): Ein Knoten in Rust auf Tokio mit eigenen Methoden und Fehlercodes, aufgerufen mit dem Befehl und getestet mit cargo test.
+- [Methoden in Go](methods-go.md): Ein Knoten in Go mit eigenen Methoden und Fehlercodes, aufgerufen mit dem Befehl und getestet mit go test.
+- [Methoden in TypeScript](methods-typescript.md): Methoden und einen Stream in TypeScript schreiben, von einem Knoten anbieten lassen, aufrufen und testen.
 
 ## Mehr können
 

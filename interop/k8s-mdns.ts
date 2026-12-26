@@ -6,7 +6,7 @@
  *   node interop/k8s-mdns.ts            (context docker-desktop)
  *
  * Builds the Go and the Rust peer for Linux (docker-drivers.ts), starts a pod with
- * `node:24-alpine`, copies the peers, js/ and interop/mdns-pod.ts into it, runs the test and
+ * `node:26-alpine`, copies the peers, js/ and interop/mdns-pod.ts into it, runs the test and
  * deletes the pod.
  */
 import { spawnSync, type SpawnSyncOptions } from "node:child_process";
@@ -38,7 +38,7 @@ try {
 
 	console.log("Starting pod …");
 	spawnSync("kubectl", ["--context", CONTEXT, "delete", "pod", POD, "--ignore-not-found", "--wait=true"]);
-	kube("run", POD, "--image=node:24-alpine", "--restart=Never", "--command", "--", "sleep", "1800");
+	kube("run", POD, "--image=node:26-alpine", "--restart=Never", "--command", "--", "sleep", "1800");
 	kube("wait", "--for=condition=Ready", `pod/${POD}`, "--timeout=180s");
 	// kubectl cp with a relative path (a drive letter would look like a pod name)
 	sh("kubectl", ["--context", CONTEXT, "cp", "work", `${POD}:/work`], { cwd: stage });

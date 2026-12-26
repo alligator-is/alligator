@@ -30,7 +30,7 @@ const name = `alligator-load-${process.pid}`;
 try {
 	await Promise.all([
 		buildDrivers(stage, ["loadtest"], true),
-		sh("docker", ["build", "-q", "-t", IMAGE, "-"], { input: "FROM node:24-alpine\nRUN apk add --no-cache libgcc mimalloc && ln -s $(ls /usr/lib/libmimalloc.so.* | head -n 1) /usr/lib/libmimalloc.so\n" }),
+		sh("docker", ["build", "-q", "-t", IMAGE, "-"], { input: "FROM node:26-alpine\nRUN apk add --no-cache libgcc mimalloc && ln -s $(ls /usr/lib/libmimalloc.so.* | head -n 1) /usr/lib/libmimalloc.so\n" }),
 	]);
 	copyLibrary(stage);
 	mkdirSync(join(stage, "interop"));

@@ -9,7 +9,7 @@
  * (docker exec); remove it with `docker rm -f alligator-ws-debug`.
  *
  * Builds at the same time the drivers for Linux (docker-drivers.ts) and the image `alligator-ws`
- * (node:24-alpine with iproute2, iptables, nginx, squid, openssl, ca-certificates), then runs
+ * (node:26-alpine with iproute2, iptables, nginx, squid, openssl, ca-certificates), then runs
  * interop/ws-proxy-net.ts in a privileged container (only for namespaces and iptables; nothing
  * leaves the container) and removes it.
  */
@@ -26,7 +26,7 @@ try {
 	console.log("Treiber für Linux (Go, Rust in rust:1-alpine) und Image …");
 	await Promise.all([
 		buildDrivers(stage, ["nattest"]),
-		sh("docker", ["build", "-q", "-t", IMAGE, "-"], { input: "FROM node:24-alpine\nRUN apk add --no-cache iproute2 iptables nginx squid openssl ca-certificates\n" }),
+		sh("docker", ["build", "-q", "-t", IMAGE, "-"], { input: "FROM node:26-alpine\nRUN apk add --no-cache iproute2 iptables nginx squid openssl ca-certificates\n" }),
 	]);
 
 	// dereference: in a worktree js/node_modules may be a link to the main checkout

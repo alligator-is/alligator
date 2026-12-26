@@ -1,4 +1,4 @@
-<!-- Translation of spec/SPEC.md, draft 0.159, git blob 6b24b8c2b7e0fa97c70ad7a3e549cf543894b349. The German original applies. To see what changed in it since: git diff 6b24b8c2b7e0fa97c70ad7a3e549cf543894b349 HEAD:spec/SPEC.md -->
+<!-- Translation of spec/SPEC.md, draft 0.159, git blob 35e519aa3a09263df24a56b1968e289612dfc7a7. The German original applies. To see what changed in it since: git diff 35e519aa3a09263df24a56b1968e289612dfc7a7 HEAD:spec/SPEC.md -->
 # Alligator v2 – Protocol Specification (Draft 0.159)
 
 Goal: encrypted peer-to-peer RPC with **minimal traffic**, natively implementable in
@@ -5248,7 +5248,7 @@ The admin API (11.1) has three methods for this:
 | XX fallback | later |
 | Profile `pq` | **decided (0.4):** default profile, implemented as phase 1b directly after `classic` (section 4.1) |
 | Languages | **decided (0.4):** JS, Go and Rust from the start, all three in every phase; interop matrix 3 × 3 |
-| JS variant | **decided (0.9):** TypeScript without a build step during development (Node ≥ 24.12 runs `.ts` directly, tests and examples run from `src/`); the npm package ships JavaScript with `.d.ts`, because Node.js does not remove types under `node_modules` (since 0.103: `npm run build` with `tsc` to `dist/`, by itself when packing); for browsers the types are removed at publishing time, without a bundler (since 0.93: `npm run build:browser` with `stripTypeScriptTypes` from `node:module`; only the reached files of the `@noble` packages, which an import map resolves) |
+| JS variant | **decided (0.9):** TypeScript without a build step during development (Node ≥ 26 runs `.ts` directly, tests and examples run from `src/`); the npm package ships JavaScript with `.d.ts`, because Node.js does not remove types under `node_modules` (since 0.103: `npm run build` with `tsc` to `dist/`, by itself when packing); for browsers the types are removed at publishing time, without a bundler (since 0.93: `npm run build:browser` with `stripTypeScriptTypes` from `node:module`; only the reached files of the `@noble` packages, which an import map resolves) |
 | PQ authentication, hybrid roots | **decided (0.5):** now instead of in v3 (4.1, 8.11) |
 | Metadata level | **decided (0.5):** level 1 as the default (5.3) |
 | Administration | **decided (0.6, 0.53):** `alligator` as a command line in Rust (previously TypeScript); UI as a desktop app with Tauri and React that uses the Rust library directly; admin API (11) |

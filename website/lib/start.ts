@@ -39,9 +39,9 @@ export function services(): ServiceCode[] {
 		streams,
 	})
 	return [
-		of("ts", "TypeScript", "methods.ts", "add.ts.txt", "npm test", "js/examples/streams.ts"),
-		of("go", "Go", "methods.go", "add.go.txt", "go test", "go/examples/streams/main.go"),
 		of("rust", "Rust", "src/methods.rs", "add.rs.txt", "cargo test", "rust/examples/streams.rs"),
+		of("go", "Go", "methods.go", "add.go.txt", "go test", "go/examples/streams/main.go"),
+		of("ts", "TypeScript", "methods.ts", "add.ts.txt", "npm test", "js/examples/streams.ts"),
 	]
 }
 

@@ -87,6 +87,10 @@ Cargo-Workspace und `target/` liegen im Wurzelordner.
   `interop/run.ts` gilt für Git als Binärdatei (ein einzelnes CR darin) und behält CRLF.
 - Tests und Prüfungen lauschen nur auf `127.0.0.1` und setzen `"mdns": false`.
 - Neue Pakete nur, wenn sie in SPEC A.3 stehen; sonst erst fragen.
+- Rust, Go und Node.js (LTS) bleiben auf der aktuellen stabilen Version: `rust-version`, `go.mod`, `engines`, `tool`
+  in `cli/src/new.rs`, `cli/templates/`, die Anleitungen, `.github/workflows/`. Vor jeder Veröffentlichung nachsehen, auch
+  ob das Image `rust:1-alpine` dieses Rust schon hat: Die Vorlage für Docker baut damit.
+- Anleitungen und Webseite nennen die Sprachen in der Reihenfolge Rust, Go, Node.js (TypeScript).
 
 ## Was nie ins Repository oder in die Git-Geschichte darf
 

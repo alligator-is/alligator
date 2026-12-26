@@ -21,7 +21,7 @@
  *                once the name of a Service leads to both
  *
  * Needs Docker Desktop with its Kubernetes (context `docker-desktop`, or KUBE_CONTEXT) and the image
- * node:24-alpine there. Everything is in the namespace `alligator-dht`, which is made and removed
+ * node:26-alpine there. Everything is in the namespace `alligator-dht`, which is made and removed
  * again, also if something hangs. About 1.8 GB of memory.
  */
 import { createRoot } from "../js/src/roots.ts";

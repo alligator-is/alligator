@@ -25,7 +25,7 @@ Traffic. Umsetzung in TypeScript, Go und Rust.
 - `spec/uebersicht.html` – Zusammenfassung zum Lesen
 - `docs/` – die Anleitungen als Textseiten, [deutsch](docs/de/README.md) und [englisch](docs/en/README.md) (erzeugt von `website/scripts/docs.ts`)
 - `spec/vectors/` – Testvektoren, von allen drei Sprachen geprüft (erzeugt von `go/cmd/vectors`)
-- `js/` – npm-Paket `alligator`, TypeScript (Node ≥ 24.12 führt es direkt aus; das Paket liefert mit `npm run build` übersetztes JavaScript)
+- `js/` – npm-Paket `alligator`, TypeScript (Node ≥ 26 führt es direkt aus; das Paket liefert mit `npm run build` übersetztes JavaScript)
 - `go/` – Go-Modul `alligator.is/go` (Referenz für die Testvektoren), Programm `alligator-node`
 - `rust/` – Bibliothek, Crate `alligator-is` (im Code `alligator`)
 - `cli/` – der Befehl `alligator` (Rust, nutzt `rust/`)

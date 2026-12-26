@@ -4,7 +4,7 @@
 
 # Erste Schritte
 
-In wenigen Minuten zu deinem ersten Service: anlegen, starten, aufrufen und eine eigene Methode dazuschreiben. Die Sprache wählst du: TypeScript, Go oder Rust.
+In wenigen Minuten zu deinem ersten Service: anlegen, starten, aufrufen und eine eigene Methode dazuschreiben. Die Sprache wählst du: Rust, Go oder TypeScript.
 
 - Ein **Service** ist ein Programm, das Methoden anbietet, die andere aufrufen können.
 - Ein **Netz** sind alle Services und Geräte, die miteinander reden können. Zum Entwickeln gibt es das Netz `dev`, das nur auf deinem Rechner läuft.
@@ -24,7 +24,7 @@ Für Windows und Linux gibt es den Befehl auch fertig, ohne Rust: [Release auf G
 
 Alligator ist noch in Entwicklung, Fehler sind möglich. Das hier ist eine Alpha: Format und API dürfen sich noch ändern. Nimm deshalb für alle Knoten dieselbe Version.
 
-Dazu kommt das Werkzeug deiner Sprache: Node.js ab 24.12, Go ab 1.27 oder Rust ab 1.101. Fehlt es, sagt dir der Befehl, wo du es bekommst.
+Dazu kommt das Werkzeug deiner Sprache: Rust ab 1.101, Go ab 1.27 oder Node.js ab 26. Fehlt es, sagt dir der Befehl, wo du es bekommst.
 
 ## 2. Ein Projekt anlegen
 
@@ -43,55 +43,78 @@ Die Passphrase schützt den Root deines Netzes `dev`. Er liegt nicht im Projekt,
 
 Unser Service heißt `greeter`. Wähle deine Sprache:
 
-### TypeScript
+### Rust
 
 Terminal 1:
 
 ```sh
-alligator new service greeter --lang ts
+alligator new service greeter --lang rust
 ```
 
 Der Service kann schon zwei Dinge: `greeter.hello` gibt eine Antwort, `greeter.count` schickt mehrere Zahlen nacheinander (ein Stream). Beides steht in einer Datei:
 
-`services/greeter/methods.ts`:
+`services/greeter/src/methods.rs`:
 
-```ts
-// The methods of this service. Add your own here.
-import { KIND, type ServiceMethod } from "alligator"
+```rust
+//! The methods of this service. Add your own here.
 
-// IDs are part of the protocol: 8 and up are yours, never give an old ID a new meaning.
-// The node checks every call against `args` before the handler runs.
-export const methods: ServiceMethod[] = [
-	{
-		// A call: one answer per call.
-		name: "greeter.hello",
-		id: 8,
-		describe: {
-			// one text for all, or one per language; without a match the caller gets "en"
-			desc: { en: "greets", de: "begrüßt" },
-			args: { t: "tuple", elems: [{ t: "str" }] },
-			result: { t: "str" },
-		},
-		handler: (c) => `Hello, ${c.args[0]}!`,
-	},
-	{
-		// A stream: many items, then a result.
-		name: "greeter.count",
-		id: 9,
-		kind: KIND.output,
-		describe: {
-			desc: "counts from 1 to n",
-			args: { t: "tuple", elems: [{ t: "uint" }] },
-			item: { t: "uint" },
-			result: { t: "str" },
-		},
-		stream: async (c, _input, output) => {
-			const n = Number(c.args[0])
-			for (let i = 1; i <= n; i++) await output(i)
-			return `${n} counted`
-		},
-	},
-]
+use alligator::admin_client::json_to_value;
+use alligator::*;
+use serde_json::json;
+
+/// IDs are part of the protocol: 8 and up are yours, never give an old ID a new meaning.
+pub fn methods() -> Vec<ServiceMethod> {
+    let one = |t: &str| json!({"t": "tuple", "elems": [{"t": t}]});
+    vec![
+        // A call: one answer per call.
+        ServiceMethod {
+            name: "greeter.hello".into(),
+            id: 8,
+            // "desc": one text for all, or one per language; without a match the caller gets "en"
+            describe: Some(json_to_value(&json!({
+                "desc": {"en": "greets", "de": "begrüßt"},
+                "args": one("str"),
+                "result": {"t": "str"}
+            }))),
+            handler: handler(hello),
+        },
+        // A stream: many items, then a result.
+        ServiceMethod {
+            name: "greeter.count".into(),
+            id: 9,
+            describe: Some(json_to_value(&json!({
+                "desc": "counts from 1 to n",
+                "args": one("uint"),
+                "item": {"t": "uint"},
+                "result": {"t": "str"}
+            }))),
+            handler: stream_handler(KIND_OUTPUT, count),
+        },
+    ]
+}
+
+/// The node has already checked the arguments against `args`.
+async fn hello(c: Call) -> Result<Value, CallError> {
+    match &c.args[0] {
+        Value::Text(name) => Ok(Value::Text(format!("Hello, {name}!"))),
+        // own error codes start at 1000
+        _ => Err(call_error(1000, Some("text only"))),
+    }
+}
+
+async fn count(c: Call, _input: Input, output: Output) -> Result<Value, CallError> {
+    let Value::Int(n) = c.args[0] else {
+        return Err(call_error(1000, Some("number only")));
+    };
+    for i in 1..=n {
+        output_send(&output, Value::Int(i)).await?;
+    }
+    Ok(Value::Text(format!("{n} counted")))
+}
+
+#[cfg(test)]
+#[path = "tests.rs"]
+mod tests;
 ```
 
 ### Go
@@ -168,78 +191,55 @@ func count(_ context.Context, r alligator.Request, _ iter.Seq2[any, error], out 
 }
 ```
 
-### Rust
+### TypeScript
 
 Terminal 1:
 
 ```sh
-alligator new service greeter --lang rust
+alligator new service greeter --lang ts
 ```
 
 Der Service kann schon zwei Dinge: `greeter.hello` gibt eine Antwort, `greeter.count` schickt mehrere Zahlen nacheinander (ein Stream). Beides steht in einer Datei:
 
-`services/greeter/src/methods.rs`:
+`services/greeter/methods.ts`:
 
-```rust
-//! The methods of this service. Add your own here.
+```ts
+// The methods of this service. Add your own here.
+import { KIND, type ServiceMethod } from "alligator"
 
-use alligator::admin_client::json_to_value;
-use alligator::*;
-use serde_json::json;
-
-/// IDs are part of the protocol: 8 and up are yours, never give an old ID a new meaning.
-pub fn methods() -> Vec<ServiceMethod> {
-    let one = |t: &str| json!({"t": "tuple", "elems": [{"t": t}]});
-    vec![
-        // A call: one answer per call.
-        ServiceMethod {
-            name: "greeter.hello".into(),
-            id: 8,
-            // "desc": one text for all, or one per language; without a match the caller gets "en"
-            describe: Some(json_to_value(&json!({
-                "desc": {"en": "greets", "de": "begrüßt"},
-                "args": one("str"),
-                "result": {"t": "str"}
-            }))),
-            handler: handler(hello),
-        },
-        // A stream: many items, then a result.
-        ServiceMethod {
-            name: "greeter.count".into(),
-            id: 9,
-            describe: Some(json_to_value(&json!({
-                "desc": "counts from 1 to n",
-                "args": one("uint"),
-                "item": {"t": "uint"},
-                "result": {"t": "str"}
-            }))),
-            handler: stream_handler(KIND_OUTPUT, count),
-        },
-    ]
-}
-
-/// The node has already checked the arguments against `args`.
-async fn hello(c: Call) -> Result<Value, CallError> {
-    match &c.args[0] {
-        Value::Text(name) => Ok(Value::Text(format!("Hello, {name}!"))),
-        // own error codes start at 1000
-        _ => Err(call_error(1000, Some("text only"))),
-    }
-}
-
-async fn count(c: Call, _input: Input, output: Output) -> Result<Value, CallError> {
-    let Value::Int(n) = c.args[0] else {
-        return Err(call_error(1000, Some("number only")));
-    };
-    for i in 1..=n {
-        output_send(&output, Value::Int(i)).await?;
-    }
-    Ok(Value::Text(format!("{n} counted")))
-}
-
-#[cfg(test)]
-#[path = "tests.rs"]
-mod tests;
+// IDs are part of the protocol: 8 and up are yours, never give an old ID a new meaning.
+// The node checks every call against `args` before the handler runs.
+export const methods: ServiceMethod[] = [
+	{
+		// A call: one answer per call.
+		name: "greeter.hello",
+		id: 8,
+		describe: {
+			// one text for all, or one per language; without a match the caller gets "en"
+			desc: { en: "greets", de: "begrüßt" },
+			args: { t: "tuple", elems: [{ t: "str" }] },
+			result: { t: "str" },
+		},
+		handler: (c) => `Hello, ${c.args[0]}!`,
+	},
+	{
+		// A stream: many items, then a result.
+		name: "greeter.count",
+		id: 9,
+		kind: KIND.output,
+		describe: {
+			desc: "counts from 1 to n",
+			args: { t: "tuple", elems: [{ t: "uint" }] },
+			item: { t: "uint" },
+			result: { t: "str" },
+		},
+		stream: async (c, _input, output) => {
+			const n = Number(c.args[0])
+			for (let i = 1; i <= n; i++) await output(i)
+			return `${n} counted`
+		},
+	},
+]
 ```
 
 ### Ordner
@@ -336,19 +336,22 @@ Die App gibt es für Windows und Linux: [Release auf GitHub](https://github.com/
 
 Füge diesen Eintrag am Ende der Liste ein, nach `greeter.count`:
 
-`services/greeter/methods.ts`:
+`services/greeter/src/methods.rs`:
 
-```ts
-	{
-		name: "greeter.add",
-		id: 10,
-		describe: {
-			desc: "adds two numbers",
-			args: { t: "tuple", elems: [{ t: "uint" }, { t: "uint" }] },
-			result: { t: "uint" },
-		},
-		handler: (c) => Number(c.args[0]) + Number(c.args[1]),
-	},
+```rust
+        ServiceMethod {
+            name: "greeter.add".into(),
+            id: 10,
+            describe: Some(json_to_value(&json!({
+                "desc": "adds two numbers",
+                "args": {"t": "tuple", "elems": [{"t": "uint"}, {"t": "uint"}]},
+                "result": {"t": "uint"}
+            }))),
+            handler: handler(async |c: Call| match (&c.args[0], &c.args[1]) {
+                (Value::Int(a), Value::Int(b)) => Ok(Value::Int(a + b)),
+                _ => Err(call_error(1000, Some("numbers only"))),
+            }),
+        },
 ```
 
 `services/greeter/methods.go`:
@@ -368,22 +371,19 @@ Füge diesen Eintrag am Ende der Liste ein, nach `greeter.count`:
 		},
 ```
 
-`services/greeter/src/methods.rs`:
+`services/greeter/methods.ts`:
 
-```rust
-        ServiceMethod {
-            name: "greeter.add".into(),
-            id: 10,
-            describe: Some(json_to_value(&json!({
-                "desc": "adds two numbers",
-                "args": {"t": "tuple", "elems": [{"t": "uint"}, {"t": "uint"}]},
-                "result": {"t": "uint"}
-            }))),
-            handler: handler(async |c: Call| match (&c.args[0], &c.args[1]) {
-                (Value::Int(a), Value::Int(b)) => Ok(Value::Int(a + b)),
-                _ => Err(call_error(1000, Some("numbers only"))),
-            }),
-        },
+```ts
+	{
+		name: "greeter.add",
+		id: 10,
+		describe: {
+			desc: "adds two numbers",
+			args: { t: "tuple", elems: [{ t: "uint" }, { t: "uint" }] },
+			result: { t: "uint" },
+		},
+		handler: (c) => Number(c.args[0]) + Number(c.args[1]),
+	},
 ```
 
 Speichern genügt: `alligator dev` baut den Service neu und startet ihn. Baut er nicht, siehst du den Fehler, und die vorige Fassung läuft weiter.
@@ -413,11 +413,11 @@ Jede Methode hat einen Namen und eine Nummer (`id`). Über die Leitung geht nur 
 
 Der Service bringt Tests mit. Sie starten ihn mit Testschlüsseln im selben Prozess und rufen seine Methoden auf, ohne Netz:
 
-TypeScript, Terminal 2:
+Rust, Terminal 2:
 
 ```sh
 cd services/greeter
-npm test
+cargo test
 ```
 
 Go, Terminal 2:
@@ -427,11 +427,11 @@ cd services/greeter
 go test
 ```
 
-Rust, Terminal 2:
+TypeScript, Terminal 2:
 
 ```sh
 cd services/greeter
-cargo test
+npm test
 ```
 
 ## Wie geht es weiter?
@@ -441,7 +441,7 @@ cargo test
 - [Mehrere Instanzen in Kubernetes](kubernetes.md): mehrere Instanzen hinter einer Adresse.
 - [Einladungen](invitations.md): jemand anderem erlauben, deinen Service aufzurufen.
 - [Lastverteilung](load-balancing.md): Aufrufe auf mehrere Knoten verteilen.
-- Ein Beispiel mit allen fünf Arten von Methoden, auch mit Streams in beide Richtungen: [TypeScript](../../js/examples/streams.ts), [Go](../../go/examples/streams/main.go), [Rust](../../rust/examples/streams.rs).
-- API-Referenz: [TypeScript](../../js/README.md), [Go](../../go), [Rust](../../rust/README.md)
+- Ein Beispiel mit allen fünf Arten von Methoden, auch mit Streams in beide Richtungen: [Rust](../../rust/examples/streams.rs), [Go](../../go/examples/streams/main.go), [TypeScript](../../js/examples/streams.ts).
+- API-Referenz: [Rust](../../rust/README.md), [Go](../../go), [TypeScript](../../js/README.md)
 
 [Alle Anleitungen](README.md)

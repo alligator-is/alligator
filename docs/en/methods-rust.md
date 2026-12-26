@@ -398,6 +398,6 @@ target/
 - [SPEC 6.4 Error codes](../../spec/SPEC.en.md#64-error-codes)
 - In the repository: [`rust/examples/streams.rs`](../../rust/examples/streams.rs)
 
-Previous tutorial: [Methods in Go](methods-go.md) · Next tutorial: [Streams](streams.md)
+Previous tutorial: [Your first node](first-node.md) · Next tutorial: [Methods in Go](methods-go.md)
 
 [All guides](README.md)

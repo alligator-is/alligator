@@ -567,12 +567,12 @@ pub(crate) fn lib_arg(a: &Args, code: Code, io: &Io) -> R<Option<PathBuf>> {
 fn tool(c: Code) -> (&'static str, &'static str, (u32, u32)) {
     match c {
         Code::Rust => ("cargo", "--version", (1, 101)),
-        Code::Ts => ("node", "--version", (24, 12)),
+        Code::Ts => ("node", "--version", (26, 0)),
         Code::Go => ("go", "version", (1, 27)),
     }
 }
 
-/// `cargo 1.96.0 (…)`, `v24.12.1`, `go version go1.27.1 …` → the first `a.b`.
+/// `cargo 1.101.0 (…)`, `v26.15.1`, `go version go1.27.1 …` → the first `a.b`.
 fn version_in(s: &str) -> Option<(u32, u32)> {
     s.split(|c: char| !c.is_ascii_digit() && c != '.')
         .find_map(|w| {

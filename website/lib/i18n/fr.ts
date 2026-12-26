@@ -8,20 +8,20 @@ export const fr: Dict = {
 	home: {
 		title: "Alligator – RPC pair à pair chiffré",
 		description:
-			"Alligator v2 : RPC pair à pair chiffré. Les nœuds offrent des méthodes, des jetons Biscuit décident qui peut appeler quoi ; Noise et ML-KEM ; natif en TypeScript, Go et Rust.",
+			"Alligator v2 : RPC pair à pair chiffré. Les nœuds offrent des méthodes, des jetons Biscuit décident qui peut appeler quoi ; Noise et ML-KEM ; natif en Rust, Go et TypeScript.",
 		kicker: "Alligator v2 · version préliminaire {version}",
 		h1: "RPC pair à pair chiffré",
-		lead: "Les nœuds offrent des méthodes, et des jetons Biscuit décident qui peut appeler quoi. Les connexions sont chiffrées avec Noise et, par défaut, aussi avec ML-KEM, résistant aux ordinateurs quantiques. Natif en TypeScript, Go et Rust, sans FFI, avec la commande {cmd} et une application de bureau.",
+		lead: "Les nœuds offrent des méthodes, et des jetons Biscuit décident qui peut appeler quoi. Les connexions sont chiffrées avec Noise et, par défaut, aussi avec ML-KEM, résistant aux ordinateurs quantiques. Natif en Rust, Go et TypeScript, sans FFI, avec la commande {cmd} et une application de bureau.",
 		start: "Commencer",
 		readSpec: "Lire la spécification",
 		pagesLabel: "Pages",
 		pages: {
 			spec: "Le protocole complet, avec sommaire et recherche .",
-			api: "Chaque fonction et chaque type de TypeScript, Go et Rust, tirés du code.",
-			start: "Installer, un premier projet en TS, Go et Rust, les flux.",
+			api: "Chaque fonction et chaque type de Rust, Go et TypeScript, tirés du code.",
+			start: "Installer, un premier projet en Rust, Go et TS, les flux.",
 			app: "Guides pas à pas pour l’application de bureau.",
-			examples: "Premier nœud, méthodes en TS, Go et Rust, flux, invitations.",
-			downloads: "L’application pour Windows et Linux, la commande et les bibliothèques pour npm, Go et Rust.",
+			examples: "Premier nœud, méthodes en Rust, Go et TS, flux, invitations.",
+			downloads: "L’application pour Windows et Linux, la commande et les bibliothèques pour Rust, Go et npm.",
 		},
 		whatTitle: "Ce qu’il fait",
 		features: [
@@ -34,19 +34,19 @@ export const fr: Dict = {
 			["Protection des données", "Un journal d’audit pseudonyme à courte conservation, avec export et suppression par pair (RGPD, LPD suisse)."],
 		],
 		command:
-			"La commande {cmd} démarre des nœuds avec le moteur {rust}, {node} ou {go}, les gère et émet racines, jetons et tickets. L’application de bureau fait de même avec une interface ; ses clés restent dans sa partie Rust.",
+			"La commande {cmd} démarre des nœuds avec le moteur {rust}, {go} ou {node}, les gère et émet racines, jetons et tickets. L’application de bureau fait de même avec une interface ; ses clés restent dans sa partie Rust.",
 		getTitle: "Installer",
 		getText: "Le protocole est encore une version préliminaire (spécification {version}), et les paquets sont une alpha : le format et l’API peuvent encore changer.",
 	},
 	install: {
-		npm: { label: "TypeScript (npm)", note: "Node.js 24.12 ou plus récent ; fonctionne aussi dans le navigateur via WebSocket." },
+		npm: { label: "TypeScript (npm)", note: "Node.js 26 ou plus récent ; fonctionne aussi dans le navigateur via WebSocket." },
 		go: { label: "Go", note: "Nom du paquet : alligator." },
 		rust: { label: "Rust (crates.io)", note: "Dans le code : use alligator::*;" },
 		cli: { label: "Commande alligator", note: "Démarre et gère des nœuds, émet racines, jetons et tickets." },
 	},
 	downloads: {
 		title: "Téléchargements",
-		description: "L’application de bureau pour Windows et Linux, la commande alligator et les bibliothèques pour npm, Go et Rust.",
+		description: "L’application de bureau pour Windows et Linux, la commande alligator et les bibliothèques pour Rust, Go et npm.",
 		programsTitle: "Programmes à télécharger",
 		programsText: "L’application de bureau, version {version}, est une alpha : encore en développement, des erreurs sont possibles. La commande {cmd} est dans chaque installateur et existe aussi comme fichier seul.",
 		system: "Système",
@@ -104,7 +104,7 @@ export const fr: Dict = {
 	},
 	api: {
 		title: "Référence de l’API",
-		description: "Référence des bibliothèques Alligator pour TypeScript, Go et Rust, générée à partir de leur code.",
+		description: "Référence des bibliothèques Alligator pour Rust, Go et TypeScript, générée à partir de leur code.",
 		lead: "Chaque fonction, type et constante publics des trois bibliothèques, lus dans le code et ses commentaires à chaque construction de ce site.",
 		translated: "Traduction",
 		translatedText: "Les descriptions sont traduites des commentaires anglais du code. En cas de divergence, la {original} fait foi. Les noms, les signatures et le code restent tels quels.",
@@ -135,8 +135,8 @@ export const fr: Dict = {
 	},
 	start: {
 		title: "Premiers pas",
-		description: "Premiers pas avec Alligator : l’installer, créer un projet et un service en TypeScript, Go ou Rust, le démarrer, l’appeler, ajouter votre propre méthode et la tester.",
-		lead: "Votre premier service en quelques minutes : le créer, le démarrer, l’appeler et y ajouter votre propre méthode. Vous choisissez le langage : TypeScript, Go ou Rust.",
+		description: "Premiers pas avec Alligator : l’installer, créer un projet et un service en Rust, Go ou TypeScript, le démarrer, l’appeler, ajouter votre propre méthode et la tester.",
+		lead: "Votre premier service en quelques minutes : le créer, le démarrer, l’appeler et y ajouter votre propre méthode. Vous choisissez le langage : Rust, Go ou TypeScript.",
 		words: [
 			"Un **service** est un programme qui propose des méthodes que d’autres peuvent appeler.",
 			"Un **réseau** regroupe tous les services et appareils qui peuvent se parler. Pour le développement, il y a le réseau `dev`, qui ne fonctionne que sur votre ordinateur.",
@@ -146,7 +146,7 @@ export const fr: Dict = {
 		installText: "Il vous faut la commande {cmd}. Vous l’installez avec Rust, qui la compile ; cela prend quelques minutes :",
 		installReady: "Pour Windows et Linux, la commande existe aussi prête à l’emploi, sans Rust : {downloads}.",
 		alpha: "Alligator est encore en développement, des erreurs sont possibles. Ceci est une alpha : le format et l’API peuvent encore changer. Utilisez donc la même version pour tous les nœuds.",
-		tools: "Il vous faut aussi l’outil de votre langage : Node.js 24.12, Go 1.27 ou Rust 1.101, ou plus récent. S’il manque, la commande vous dit où le trouver.",
+		tools: "Il vous faut aussi l’outil de votre langage : Rust 1.101, Go 1.27 ou Node.js 26, ou plus récent. S’il manque, la commande vous dit où le trouver.",
 		projectTitle: "2. Créer un projet",
 		projectText: "Un projet est un dossier pour tous vos services. La commande le crée et demande une phrase secrète :",
 		projectRoot: "La phrase secrète protège le root de votre réseau `dev`. Il ne se trouve pas dans le projet, mais dans le dossier `.alligator` de votre dossier utilisateur ; il n’arrive donc jamais dans Git.",
@@ -185,18 +185,18 @@ export const fr: Dict = {
 			invitations: "autoriser quelqu’un d’autre à appeler votre service.",
 			"load-balancing": "répartir les appels sur plusieurs nœuds.",
 		},
-		streams: "Un exemple avec les cinq types de méthodes, y compris des flux dans les deux sens : {ts}, {go}, {rust}.",
+		streams: "Un exemple avec les cinq types de méthodes, y compris des flux dans les deux sens : {rust}, {go}, {ts}.",
 		apiRef: "Référence de l’API",
 	},
 	examples: {
 		title: "Tutoriels",
-		description: "Tutoriels pas à pas pour Alligator : premier nœud, méthodes en TypeScript, Go et Rust, flux, invitations, plusieurs services, Docker, Kubernetes, protection des données, répartition de charge, navigateur.",
+		description: "Tutoriels pas à pas pour Alligator : premier nœud, méthodes en Rust, Go et TypeScript, flux, invitations, plusieurs services, Docker, Kubernetes, protection des données, répartition de charge, navigateur.",
 		lead: "Des tutoriels pas à pas : ce qu’il faut installer, quels fichiers écrire, comment démarrer et comment vérifier que tout fonctionne. Chaque étape a été exécutée avec le code actuel ; sur votre ordinateur, les ID de pair, tickets et jetons seront différents.",
 		all: "Tous les tutoriels",
 		need: "Ce qu’il vous faut",
 		needs: {
 			cli: "La commande `alligator`. Vous l’installez avec Rust, cela prend quelques minutes :",
-			ts: "Node.js 24.12 ou plus récent.",
+			ts: "Node.js 26 ou plus récent.",
 			go: "Go 1.27 ou plus récent.",
 			rust: "Rust 1.101 ou plus récent.",
 		},
@@ -326,7 +326,7 @@ export const fr: Dict = {
 					"ne correspond pas au schéma : votre code ne s’exécute même pas",
 				],
 				intro: "Les méthodes sont de simples fonctions avec un nom, un numéro et une description de leurs arguments. `alligator new service` écrit un programme qui démarre un nœud avec vos méthodes ; Node.js exécute les fichiers TypeScript tels quels, aucune étape de build n’est nécessaire.",
-				needs: ["La commande `alligator`.", "Node.js 24.12 ou plus récent et la bibliothèque TypeScript."],
+				needs: ["La commande `alligator`.", "Node.js 26 ou plus récent et la bibliothèque TypeScript."],
 				steps: [
 					{
 						title: "Créer un service",
@@ -440,11 +440,11 @@ export const fr: Dict = {
 					"Ctrl+C annule l’appel",
 				],
 				intro: "Chaque appel a des arguments et un résultat. Un stream envoie des éléments entre les deux : du nœud vers vous, de vous vers le nœud, ou dans les deux sens. Les crédits empêchent un émetteur rapide de submerger un récepteur lent ; chaque appel peut être annulé et a un délai.",
-				needs: ["La commande `alligator`.", "Node.js 24.12 ou plus récent et la bibliothèque TypeScript."],
+				needs: ["La commande `alligator`.", "Node.js 26 ou plus récent et la bibliothèque TypeScript."],
 				steps: [
 					{
 						title: "Lancer l’exemple du dépôt",
-						text: "Un programme avec un fournisseur et un appelant qui utilise les cinq sortes. Le même exemple existe en Go (`go run ./examples/streams` dans `go`) et en Rust (`cargo run --example streams`).",
+						text: "Un programme avec un fournisseur et un appelant qui utilise les cinq sortes. Le même exemple existe en Rust (`cargo run --example streams`) et en Go (`go run ./examples/streams` dans `go`).",
 					},
 					{ title: "Créer un service", text: "Comme pour les méthodes en TypeScript." },
 					{
@@ -549,7 +549,7 @@ export const fr: Dict = {
 				intro: "Les services d’un projet ne peuvent pas s’appeler sans autorisation. Vous autorisez chaque paire avec une commande. Si quelqu’un s’introduit dans un service, il n’atteint ainsi que les services que celui-ci pouvait appeler. Ici, un nouveau service `guests` interroge le `greeter` de « Premiers pas ».",
 				needs: [
 					"La commande `alligator` et le projet `my-stack` de « Premiers pas » avec le service `greeter`, dans n’importe quel langage.",
-					"Node.js 24.12 ou plus récent pour le nouveau service. Le code pour Go et Rust se trouve à l’étape 6.",
+					"Rust 1.101 ou plus récent pour le nouveau service. Le code pour Go et TypeScript se trouve à l’étape 6.",
 				],
 				steps: [
 					{
@@ -566,15 +566,15 @@ export const fr: Dict = {
 					},
 					{
 						title: "Appeler l’autre service",
-						text: "`namedPeer` donne l’identifiant de pair qui correspond au nom. `nodeCall` se connecte si nécessaire et appelle la méthode. Les deux ont besoin du nœud en cours d’exécution ; `main.ts` le transmet avec `setNode`.",
+						text: "`named_peer` donne l’identifiant de pair qui correspond au nom. `node_call` se connecte si nécessaire et appelle la méthode. Les deux ont besoin du nœud en cours d’exécution ; `main.rs` le place dans `NODE`.",
 					},
 					{
 						title: "Démarrer les deux",
 						text: "Si `alligator dev` tourne encore, arrêtez-le d’abord avec Ctrl+C pour qu’il trouve le nouveau service.",
 					},
 					{
-						title: "La même chose en Go ou en Rust",
-						text: "Si vous avez créé `guests` avec `--lang go` ou `--lang rust`, voici le code à la place de l’étape 4.",
+						title: "La même chose en Go ou en TypeScript",
+						text: "Si vous avez créé `guests` avec `--lang go` ou `--lang ts`, voici le code à la place de l’étape 4.",
 					},
 					{
 						title: "Renouveler le jeton",
@@ -626,7 +626,7 @@ export const fr: Dict = {
 					},
 					{
 						title: "Construire l’image",
-						text: "`alligator new service` a déjà écrit le `Dockerfile`. Il compile dans un premier conteneur et ne met que le programme terminé dans l’image. Votre serveur n’a donc besoin ni de Go ni de Rust.",
+						text: "`alligator new service` a déjà écrit le `Dockerfile`. Il compile dans un premier conteneur et ne met que le programme terminé dans l’image. Votre serveur n’a donc besoin ni de Rust ni de Go.",
 					},
 					{
 						title: "Démarrer le conteneur",
@@ -796,7 +796,7 @@ export const fr: Dict = {
 				sides: ["Appelant", "Nœud", "Serveur HTTPS"],
 				notes: ["un court texte à l’aller", "… et au retour", "", "la même chose avec HTTPS", ""],
 				intro: "Combien d’appels un nœud traite-t-il ? Un programme du dépôt le mesure et fait aussi les mêmes appels avec HTTPS, pour situer les chiffres. Seul l’appel lui-même est comparé, sur une connexion directe et chiffrée. Trouver d’autres nœuds et passer par des routeurs ou un relais n’en font pas partie.",
-				needs: ["Pour mesurer vous-même : Go 1.27 et Rust 1.101 ou plus récents."],
+				needs: ["Pour mesurer vous-même : Rust 1.101 et Go 1.27 ou plus récents."],
 				charts: [
 					{ title: "Un appel après l’autre", text: "Appels par seconde. Chacun part après la réponse au précédent.", unit: "/s" },
 					{ title: "64 appels à la fois", text: "Appels par seconde. Alligator et HTTP/2 utilisent pour cela une seule connexion, HTTP/1.1 en ouvre 64.", unit: "/s" },
@@ -819,7 +819,7 @@ export const fr: Dict = {
 				sides: ["Appelant", "a", "b", "c"],
 				notes: ["a a le plus de place", "", "avec --group zone:de : seulement c", "", "a tombe en panne", "b prend le relais", ""],
 				intro: "Les nœuds peuvent annoncer à quel point ils sont occupés. Un appel que plusieurs nœuds pourraient prendre va alors à celui qui a le plus de place. Vous pouvez dire ce dont l’appel a besoin, par exemple un GPU, et le limiter à un groupe de nœuds, par exemple une zone comme `zone:ch`.",
-				needs: ["La commande `alligator`.", "Node.js 24.12 ou plus récent et la bibliothèque TypeScript."],
+				needs: ["La commande `alligator`.", "Node.js 26 ou plus récent et la bibliothèque TypeScript."],
 				steps: [
 					{
 						title: "Créer un service et un root",
@@ -869,7 +869,7 @@ export const fr: Dict = {
 				sides: ["Serveur web", "Page dans le navigateur", "Nœud"],
 				notes: ["seulement la page, aucune clé", "avec ticket et jeton", "", "", "", "", "Cancel l’arrête"],
 				intro: "La bibliothèque TypeScript fonctionne aussi dans les navigateurs. Une page se connecte via WebSocket avec un ticket et un jeton ; elle ne détient jamais de clé de root. Si la page est servie en https, le nœud doit lui aussi être joignable de façon chiffrée : à une adresse avec `/tls/ws` ou derrière un reverse proxy avec TLS.",
-				needs: ["La commande `alligator`.", "Node.js 24.12 ou plus récent, git, Python (ou un autre serveur web statique) et un navigateur."],
+				needs: ["La commande `alligator`.", "Node.js 26 ou plus récent, git, Python (ou un autre serveur web statique) et un navigateur."],
 				steps: [
 					{
 						title: "Construire la bibliothèque et la page",

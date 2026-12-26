@@ -25,7 +25,7 @@ export const CONTEXT = process.env.KUBE_CONTEXT ?? "docker-desktop";
 export const NAMESPACE = "alligator-dht";
 /** Only a namespace with this label is one of ours. */
 const LABEL = { "alligator.is/made-by": "interop-k8s-dht" };
-const IMAGE = "node:24-alpine";
+const IMAGE = "node:26-alpine";
 export const PORT = 4100;
 const DAY = 86_400_000;
 

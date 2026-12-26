@@ -3,7 +3,7 @@
 TypeScript library of [Alligator v2](https://alligator.is), an encrypted peer-to-peer RPC protocol:
 nodes offer methods, and Biscuit tokens decide who may call what. Connections use Noise IK with
 ML-KEM (post-quantum hybrid by default); calls can stream in either direction with credits,
-cancel and timeouts. It runs in Node.js 24.12 or newer and, over WebSocket, in browsers.
+cancel and timeouts. It runs in Node.js 26 or newer and, over WebSocket, in browsers.
 
 Alligator is still in development, so there may be bugs. This is an alpha: the format on the wire
 and the API may still change. Use the same version for all your nodes.

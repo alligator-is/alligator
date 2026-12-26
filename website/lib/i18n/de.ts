@@ -8,20 +8,20 @@ export const de: Dict = {
 	home: {
 		title: "Alligator – verschlüsseltes Peer-to-Peer-RPC",
 		description:
-			"Alligator v2: verschlüsseltes Peer-to-Peer-RPC. Knoten bieten Methoden an, Biscuit-Tokens entscheiden, wer was aufrufen darf; Noise und ML-KEM; nativ in TypeScript, Go und Rust.",
+			"Alligator v2: verschlüsseltes Peer-to-Peer-RPC. Knoten bieten Methoden an, Biscuit-Tokens entscheiden, wer was aufrufen darf; Noise und ML-KEM; nativ in Rust, Go und TypeScript.",
 		kicker: "Alligator v2 · Entwurf {version}",
 		h1: "Verschlüsseltes Peer-to-Peer-RPC",
-		lead: "Knoten bieten Methoden an, und Biscuit-Tokens entscheiden, wer was aufrufen darf. Verbindungen sind mit Noise verschlüsselt und standardmäßig zusätzlich mit dem Post-Quanten-Verfahren ML-KEM. Nativ in TypeScript, Go und Rust, ohne FFI, mit dem Befehl {cmd} und einer Desktop-App.",
+		lead: "Knoten bieten Methoden an, und Biscuit-Tokens entscheiden, wer was aufrufen darf. Verbindungen sind mit Noise verschlüsselt und standardmäßig zusätzlich mit dem Post-Quanten-Verfahren ML-KEM. Nativ in Rust, Go und TypeScript, ohne FFI, mit dem Befehl {cmd} und einer Desktop-App.",
 		start: "Loslegen",
 		readSpec: "Spezifikation lesen",
 		pagesLabel: "Seiten",
 		pages: {
 			spec: "Das ganze Protokoll, mit Inhaltsverzeichnis und Suche.",
-			api: "Jede Funktion und jeder Typ von TypeScript, Go und Rust, aus dem Code.",
-			start: "Installieren, ein erstes Projekt in TS, Go und Rust, Streams.",
+			api: "Jede Funktion und jeder Typ von Rust, Go und TypeScript, aus dem Code.",
+			start: "Installieren, ein erstes Projekt in Rust, Go und TS, Streams.",
 			app: "Schritt-für-Schritt-Anleitungen für die Desktop-App.",
-			examples: "Erster Knoten, Methoden in TS, Go und Rust, Streams, Einladungen.",
-			downloads: "Die App für Windows und Linux, der Befehl und die Bibliotheken für npm, Go und Rust.",
+			examples: "Erster Knoten, Methoden in Rust, Go und TS, Streams, Einladungen.",
+			downloads: "Die App für Windows und Linux, der Befehl und die Bibliotheken für Rust, Go und npm.",
 		},
 		whatTitle: "Was es kann",
 		features: [
@@ -34,19 +34,19 @@ export const de: Dict = {
 			["Datenschutz", "Ein pseudonymes Audit-Protokoll mit kurzer Aufbewahrung, Export und Löschung je Peer (DSGVO, Schweizer DSG)."],
 		],
 		command:
-			"Der Befehl {cmd} startet Knoten mit der Engine {rust}, {node} oder {go}, verwaltet sie und stellt Roots, Tokens und Tickets aus. Die Desktop-App kann dasselbe mit einer Oberfläche; ihre Schlüssel bleiben in ihrem Rust-Teil.",
+			"Der Befehl {cmd} startet Knoten mit der Engine {rust}, {go} oder {node}, verwaltet sie und stellt Roots, Tokens und Tickets aus. Die Desktop-App kann dasselbe mit einer Oberfläche; ihre Schlüssel bleiben in ihrem Rust-Teil.",
 		getTitle: "Installieren",
 		getText: "Das Protokoll ist noch ein Entwurf (Spezifikation {version}), und die Pakete sind eine Alpha: Format und API dürfen sich noch ändern.",
 	},
 	install: {
-		npm: { label: "TypeScript (npm)", note: "Node.js 24.12 oder neuer; läuft auch im Browser über WebSocket." },
+		npm: { label: "TypeScript (npm)", note: "Node.js 26 oder neuer; läuft auch im Browser über WebSocket." },
 		go: { label: "Go", note: "Paketname alligator." },
 		rust: { label: "Rust (crates.io)", note: "Im Code: use alligator::*;" },
 		cli: { label: "Befehl alligator", note: "Startet und verwaltet Knoten, stellt Roots, Tokens und Tickets aus." },
 	},
 	downloads: {
 		title: "Downloads",
-		description: "Die Desktop-App für Windows und Linux, der Befehl alligator und die Bibliotheken für npm, Go und Rust.",
+		description: "Die Desktop-App für Windows und Linux, der Befehl alligator und die Bibliotheken für Rust, Go und npm.",
 		programsTitle: "Programme zum Herunterladen",
 		programsText: "Die Desktop-App, Version {version}, ist eine Alpha: noch in Entwicklung, Fehler sind möglich. Der Befehl {cmd} steckt in jedem Installer, und es gibt ihn auch als einzelne Datei.",
 		system: "System",
@@ -102,7 +102,7 @@ export const de: Dict = {
 	},
 	api: {
 		title: "API-Referenz",
-		description: "Referenz der Alligator-Bibliotheken für TypeScript, Go und Rust, aus ihrem Code erzeugt.",
+		description: "Referenz der Alligator-Bibliotheken für Rust, Go und TypeScript, aus ihrem Code erzeugt.",
 		lead: "Jede öffentliche Funktion, jeder Typ und jede Konstante der drei Bibliotheken, bei jedem Bau dieser Website aus dem Code und seinen Kommentaren gelesen.",
 		translated: "Übersetzung",
 		translatedText: "Die Beschreibungen sind aus den englischen Kommentaren im Code übersetzt. Wo beide voneinander abweichen, gilt die {original}. Namen, Signaturen und Code bleiben, wie sie sind.",
@@ -133,8 +133,8 @@ export const de: Dict = {
 	},
 	start: {
 		title: "Erste Schritte",
-		description: "Erste Schritte mit Alligator: installieren, ein Projekt und einen Service in TypeScript, Go oder Rust anlegen, starten, aufrufen, eine eigene Methode dazuschreiben und testen.",
-		lead: "In wenigen Minuten zu deinem ersten Service: anlegen, starten, aufrufen und eine eigene Methode dazuschreiben. Die Sprache wählst du: TypeScript, Go oder Rust.",
+		description: "Erste Schritte mit Alligator: installieren, ein Projekt und einen Service in Rust, Go oder TypeScript anlegen, starten, aufrufen, eine eigene Methode dazuschreiben und testen.",
+		lead: "In wenigen Minuten zu deinem ersten Service: anlegen, starten, aufrufen und eine eigene Methode dazuschreiben. Die Sprache wählst du: Rust, Go oder TypeScript.",
 		words: [
 			"Ein **Service** ist ein Programm, das Methoden anbietet, die andere aufrufen können.",
 			"Ein **Netz** sind alle Services und Geräte, die miteinander reden können. Zum Entwickeln gibt es das Netz `dev`, das nur auf deinem Rechner läuft.",
@@ -144,7 +144,7 @@ export const de: Dict = {
 		installText: "Du brauchst den Befehl {cmd}. Du installierst ihn mit Rust; er wird dabei übersetzt, das dauert ein paar Minuten:",
 		installReady: "Für Windows und Linux gibt es den Befehl auch fertig, ohne Rust: {downloads}.",
 		alpha: "Alligator ist noch in Entwicklung, Fehler sind möglich. Das hier ist eine Alpha: Format und API dürfen sich noch ändern. Nimm deshalb für alle Knoten dieselbe Version.",
-		tools: "Dazu kommt das Werkzeug deiner Sprache: Node.js ab 24.12, Go ab 1.27 oder Rust ab 1.101. Fehlt es, sagt dir der Befehl, wo du es bekommst.",
+		tools: "Dazu kommt das Werkzeug deiner Sprache: Rust ab 1.101, Go ab 1.27 oder Node.js ab 26. Fehlt es, sagt dir der Befehl, wo du es bekommst.",
 		projectTitle: "2. Ein Projekt anlegen",
 		projectText: "Ein Projekt ist ein Ordner für alle deine Services. Der Befehl legt ihn an und fragt nach einer Passphrase:",
 		projectRoot: "Die Passphrase schützt den Root deines Netzes `dev`. Er liegt nicht im Projekt, sondern im Ordner `.alligator` in deinem Benutzerordner; so gerät er nie in Git.",
@@ -183,18 +183,18 @@ export const de: Dict = {
 			invitations: "jemand anderem erlauben, deinen Service aufzurufen.",
 			"load-balancing": "Aufrufe auf mehrere Knoten verteilen.",
 		},
-		streams: "Ein Beispiel mit allen fünf Arten von Methoden, auch mit Streams in beide Richtungen: {ts}, {go}, {rust}.",
+		streams: "Ein Beispiel mit allen fünf Arten von Methoden, auch mit Streams in beide Richtungen: {rust}, {go}, {ts}.",
 		apiRef: "API-Referenz",
 	},
 	examples: {
 		title: "Anleitungen",
-		description: "Anleitungen Schritt für Schritt: erster Knoten, Methoden in TypeScript, Go und Rust, Streams, Einladungen, mehrere Services, Docker, Kubernetes, Datenschutz, Lastverteilung, Browser.",
+		description: "Anleitungen Schritt für Schritt: erster Knoten, Methoden in Rust, Go und TypeScript, Streams, Einladungen, mehrere Services, Docker, Kubernetes, Datenschutz, Lastverteilung, Browser.",
 		lead: "Anleitungen Schritt für Schritt: was du installierst, welche Dateien du schreibst, wie du es startest und wie du prüfst, dass es läuft. Jeder Schritt wurde mit dem aktuellen Code ausgeführt; Peer-IDs, Tickets und Tokens sind auf deinem Rechner andere.",
 		all: "Alle Anleitungen",
 		need: "Was du brauchst",
 		needs: {
 			cli: "Den Befehl `alligator`. Du installierst ihn mit Rust, das dauert ein paar Minuten:",
-			ts: "Node.js 24.12 oder neuer.",
+			ts: "Node.js 26 oder neuer.",
 			go: "Go 1.27 oder neuer.",
 			rust: "Rust 1.101 oder neuer.",
 		},
@@ -316,7 +316,7 @@ export const de: Dict = {
 				sides: ["Befehl alligator", "Dein Service"],
 				notes: ["", "ein Aufruf, eine Antwort", "", "eine Source: Items …", "… dann das Ergebnis", "", "passt nicht zum Schema: Dein Code läuft gar nicht erst"],
 				intro: "Methoden sind einfache Funktionen mit einem Namen, einer Nummer und einer Beschreibung ihrer Argumente. `alligator new service` schreibt ein Programm, das einen Knoten mit deinen Methoden startet; Node.js führt die TypeScript-Dateien direkt aus, ein Build-Schritt ist nicht nötig.",
-				needs: ["Den Befehl `alligator`.", "Node.js 24.12 oder neuer und die TypeScript-Bibliothek."],
+				needs: ["Den Befehl `alligator`.", "Node.js 26 oder neuer und die TypeScript-Bibliothek."],
 				steps: [
 					{
 						title: "Einen Service anlegen",
@@ -430,11 +430,11 @@ export const de: Dict = {
 					"Strg+C bricht den Aufruf ab",
 				],
 				intro: "Jeder Aufruf hat Argumente und ein Ergebnis. Ein Stream schickt dazwischen Items: vom Knoten zu dir, von dir zum Knoten oder in beide Richtungen. Credits sorgen dafür, dass ein schneller Sender einen langsamen Empfänger nicht überflutet; jeder Aufruf lässt sich abbrechen und hat ein Zeitlimit.",
-				needs: ["Den Befehl `alligator`.", "Node.js 24.12 oder neuer und die TypeScript-Bibliothek."],
+				needs: ["Den Befehl `alligator`.", "Node.js 26 oder neuer und die TypeScript-Bibliothek."],
 				steps: [
 					{
 						title: "Das Beispiel des Repositorys ausführen",
-						text: "Ein Programm mit Anbieter und Aufrufer, das alle fünf Arten nutzt. Dasselbe Beispiel gibt es in Go (`go run ./examples/streams` im Ordner `go`) und Rust (`cargo run --example streams`).",
+						text: "Ein Programm mit Anbieter und Aufrufer, das alle fünf Arten nutzt. Dasselbe Beispiel gibt es in Rust (`cargo run --example streams`) und Go (`go run ./examples/streams` im Ordner `go`).",
 					},
 					{ title: "Einen Service anlegen", text: "Wie bei den Methoden in TypeScript." },
 					{
@@ -536,7 +536,7 @@ export const de: Dict = {
 				intro: "Die Services eines Projekts dürfen einander nicht einfach aufrufen. Du erlaubst jedes Paar mit einem Befehl. Bricht jemand in einen Service ein, kommt er so nur an die Services, die dieser aufrufen durfte. Hier fragt ein neuer Service `guests` den `greeter` aus „Erste Schritte“.",
 				needs: [
 					"Den Befehl `alligator` und das Projekt `my-stack` aus „Erste Schritte“ mit dem Service `greeter`, in einer beliebigen Sprache.",
-					"Node.js ab 24.12 für den neuen Service. Der Code für Go und Rust steht in Schritt 6.",
+					"Rust ab 1.101 für den neuen Service. Der Code für Go und TypeScript steht in Schritt 6.",
 				],
 				steps: [
 					{
@@ -553,15 +553,15 @@ export const de: Dict = {
 					},
 					{
 						title: "Den anderen Service aufrufen",
-						text: "`namedPeer` macht aus dem Namen die Peer-ID. `nodeCall` verbindet sich bei Bedarf und ruft die Methode auf. Beide brauchen den laufenden Knoten; `main.ts` übergibt ihn mit `setNode`.",
+						text: "`named_peer` macht aus dem Namen die Peer-ID. `node_call` verbindet sich bei Bedarf und ruft die Methode auf. Beide brauchen den laufenden Knoten; `main.rs` legt ihn in `NODE` ab.",
 					},
 					{
 						title: "Beide starten",
 						text: "Läuft `alligator dev` noch, dann beende es zuerst mit Strg+C, damit es den neuen Service findet.",
 					},
 					{
-						title: "Dasselbe in Go oder Rust",
-						text: "Hast du `guests` mit `--lang go` oder `--lang rust` angelegt, ist das der Code statt Schritt 4.",
+						title: "Dasselbe in Go oder TypeScript",
+						text: "Hast du `guests` mit `--lang go` oder `--lang ts` angelegt, ist das der Code statt Schritt 4.",
 					},
 					{
 						title: "Das Token verlängern",
@@ -613,7 +613,7 @@ export const de: Dict = {
 					},
 					{
 						title: "Das Image bauen",
-						text: "Das `Dockerfile` hat `alligator new service` schon angelegt. Es baut in einem ersten Container und legt nur das fertige Programm ins Image. Auf deinem Server brauchst du deshalb weder Go noch Rust.",
+						text: "Das `Dockerfile` hat `alligator new service` schon angelegt. Es baut in einem ersten Container und legt nur das fertige Programm ins Image. Auf deinem Server brauchst du deshalb weder Rust noch Go.",
 					},
 					{
 						title: "Den Container starten",
@@ -784,7 +784,7 @@ export const de: Dict = {
 				sides: ["Aufrufer", "Knoten", "HTTPS-Server"],
 				notes: ["ein kurzer Text hin", "… und zurück", "", "dasselbe über HTTPS", ""],
 				intro: "Wie viele Aufrufe schafft ein Knoten? Ein Programm im Repository misst es und macht dieselben Aufrufe auch über HTTPS, damit du die Zahlen einordnen kannst. Verglichen wird nur der Aufruf selbst über eine direkte, verschlüsselte Verbindung. Andere Knoten zu finden und der Weg durch Router oder über ein Relay gehören nicht dazu.",
-				needs: ["Zum Selbermessen: Go 1.27 und Rust 1.101 oder neuer."],
+				needs: ["Zum Selbermessen: Rust 1.101 und Go 1.27 oder neuer."],
 				charts: [
 					{ title: "Ein Aufruf nach dem anderen", text: "Aufrufe pro Sekunde. Jeder startet nach der Antwort auf den vorigen.", unit: "/s" },
 					{ title: "64 Aufrufe zugleich", text: "Aufrufe pro Sekunde. Alligator und HTTP/2 nehmen dafür eine Verbindung, HTTP/1.1 öffnet 64.", unit: "/s" },
@@ -807,7 +807,7 @@ export const de: Dict = {
 				sides: ["Aufrufer", "a", "b", "c"],
 				notes: ["a hat am meisten Platz", "", "mit --group zone:de: nur c", "", "a fällt aus", "b übernimmt", ""],
 				intro: "Knoten können melden, wie ausgelastet sie sind. Ein Aufruf, den mehrere Knoten annehmen könnten, geht dann an den mit dem meisten Platz. Du kannst dazu sagen, was der Aufruf braucht, etwa eine GPU, und ihn auf eine Gruppe von Knoten beschränken, zum Beispiel auf eine Zone wie `zone:ch`.",
-				needs: ["Den Befehl `alligator`.", "Node.js 24.12 oder neuer und die TypeScript-Bibliothek."],
+				needs: ["Den Befehl `alligator`.", "Node.js 26 oder neuer und die TypeScript-Bibliothek."],
 				steps: [
 					{
 						title: "Einen Service und einen Root anlegen",
@@ -939,7 +939,7 @@ export const de: Dict = {
 				sides: ["Webserver", "Seite im Browser", "Knoten"],
 				notes: ["nur die Seite, keine Schlüssel", "mit Ticket und Token", "", "", "", "", "Cancel bricht ab"],
 				intro: "Die TypeScript-Bibliothek läuft auch im Browser. Eine Seite verbindet sich über WebSocket mit einem Ticket und einem Token; einen Root-Schlüssel hat sie nie. Liegt die Seite auf https, muss auch der Knoten verschlüsselt erreichbar sein: über eine Adresse mit `/tls/ws` oder hinter einem Reverse Proxy mit TLS.",
-				needs: ["Den Befehl `alligator`.", "Node.js 24.12 oder neuer, git, Python (oder einen anderen statischen Webserver) und einen Browser."],
+				needs: ["Den Befehl `alligator`.", "Node.js 26 oder neuer, git, Python (oder einen anderen statischen Webserver) und einen Browser."],
 				steps: [
 					{
 						title: "Browser-Bibliothek und Seite bauen",

@@ -28,11 +28,11 @@ export const INSTALL_CLI = `cargo install alligator-is-cli@${VERSION}`
  * How to get each part (package names: spec/PLANUNG.md, PUB1); labels and notes are in `lib/i18n`. On
  * npm pre-releases are under `next`: `latest` is the predecessor until 2.0.0.
  */
-export type Install = { id: "npm" | "go" | "rust" | "cli"; command: string }
+export type Install = { id: "rust" | "go" | "npm" | "cli"; command: string }
 
 export const INSTALL: Install[] = [
-	{ id: "npm", command: "npm install alligator@next" },
-	{ id: "go", command: "go get alligator.is/go" },
 	{ id: "rust", command: `cargo add alligator-is@${VERSION}` },
+	{ id: "go", command: "go get alligator.is/go" },
+	{ id: "npm", command: "npm install alligator@next" },
 	{ id: "cli", command: INSTALL_CLI },
 ]

@@ -326,6 +326,6 @@ target/
 - [SPEC 11.4 Configuration of a node](../../spec/SPEC.en.md#114-configuration-of-a-node)
 - [SPEC 8.10 Closed mode (default)](../../spec/SPEC.en.md#810-closed-mode-default)
 
-Next tutorial: [Methods in TypeScript](methods-typescript.md)
+Next tutorial: [Methods in Rust](methods-rust.md)
 
 [All guides](README.md)

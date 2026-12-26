@@ -326,6 +326,6 @@ target/
 - [SPEC 11.4 Konfiguration eines Knotens](../../spec/SPEC.md#114-konfiguration-eines-knotens)
 - [SPEC 8.10 Geschlossener Modus (Standard)](../../spec/SPEC.md#810-geschlossener-modus-standard)
 
-Nächste Anleitung: [Methoden in TypeScript](methods-typescript.md)
+Nächste Anleitung: [Methoden in Rust](methods-rust.md)
 
 [Alle Anleitungen](README.md)

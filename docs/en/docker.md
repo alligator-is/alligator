@@ -84,7 +84,7 @@ Please back up both together, they are not in Git:
 
 ### 2. Build the image
 
-`alligator new service` has already written the `Dockerfile`. It builds in a first container and puts only the finished program into the image. So your server needs neither Go nor Rust.
+`alligator new service` has already written the `Dockerfile`. It builds in a first container and puts only the finished program into the image. So your server needs neither Rust nor Go.
 
 Terminal 1:
 

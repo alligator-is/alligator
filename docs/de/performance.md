@@ -24,12 +24,12 @@ Aufrufe pro Sekunde. Jeder startet nach der Antwort auf den vorigen.
 
 | | Alligator | HTTP/1.1 | HTTP/2 |
 |---|---:|---:|---:|
-| Windows 11, TypeScript | 7.670/s | 7.440/s | 6.040/s |
-| Windows 11, Go | 15.600/s | 13.000/s | 9.350/s |
 | Windows 11, Rust | 12.500/s | – | – |
-| Linux, TypeScript | 8.000/s | 6.800/s | 5.520/s |
-| Linux, Go | 9.130/s | 7.860/s | 6.190/s |
+| Windows 11, Go | 15.600/s | 13.000/s | 9.350/s |
+| Windows 11, TypeScript | 7.670/s | 7.440/s | 6.040/s |
 | Linux, Rust | 9.810/s | – | – |
+| Linux, Go | 9.130/s | 7.860/s | 6.190/s |
+| Linux, TypeScript | 8.000/s | 6.800/s | 5.520/s |
 
 ### 64 Aufrufe zugleich
 
@@ -37,12 +37,12 @@ Aufrufe pro Sekunde. Alligator und HTTP/2 nehmen dafür eine Verbindung, HTTP/1.
 
 | | Alligator | HTTP/1.1 | HTTP/2 |
 |---|---:|---:|---:|
-| Windows 11, TypeScript | 43.400/s | 14.500/s | 31.500/s |
-| Windows 11, Go | 143.000/s | 92.500/s | 16.900/s |
 | Windows 11, Rust | 126.000/s | – | – |
-| Linux, TypeScript | 42.100/s | 14.100/s | 28.800/s |
-| Linux, Go | 93.200/s | 113.000/s | 30.800/s |
+| Windows 11, Go | 143.000/s | 92.500/s | 16.900/s |
+| Windows 11, TypeScript | 43.400/s | 14.500/s | 31.500/s |
 | Linux, Rust | 132.000/s | – | – |
+| Linux, Go | 93.200/s | 113.000/s | 30.800/s |
+| Linux, TypeScript | 42.100/s | 14.100/s | 28.800/s |
 
 ### Antwortzeit bei 64 Aufrufen zugleich
 
@@ -50,12 +50,12 @@ Millisekunden, weniger ist schneller. Erster Wert: So schnell kam die Hälfte de
 
 | | Alligator | HTTP/1.1 | HTTP/2 |
 |---|---:|---:|---:|
-| Windows 11, TypeScript | 1,39 / 2,99 ms | 4,06 / 9,77 ms | 1,80 / 5,13 ms |
-| Windows 11, Go | 0,38 / 1,21 ms | 0,53 / 3,34 ms | 3,61 / 6,01 ms |
 | Windows 11, Rust | 0,49 / 0,92 ms | – | – |
-| Linux, TypeScript | 1,48 / 2,25 ms | 4,10 / 11,54 ms | 1,96 / 6,40 ms |
-| Linux, Go | 0,64 / 1,46 ms | 0,34 / 2,66 ms | 2,07 / 3,48 ms |
+| Windows 11, Go | 0,38 / 1,21 ms | 0,53 / 3,34 ms | 3,61 / 6,01 ms |
+| Windows 11, TypeScript | 1,39 / 2,99 ms | 4,06 / 9,77 ms | 1,80 / 5,13 ms |
 | Linux, Rust | 0,48 / 0,86 ms | – | – |
+| Linux, Go | 0,64 / 1,46 ms | 0,34 / 2,66 ms | 2,07 / 3,48 ms |
+| Linux, TypeScript | 1,48 / 2,25 ms | 4,10 / 11,54 ms | 1,96 / 6,40 ms |
 
 ### Durchsatz
 
@@ -63,12 +63,12 @@ So viele Daten gehen pro Sekunde über eine Verbindung, in Stücken von 60 KiB. 
 
 | | Alligator | HTTP/1.1 | HTTP/2 |
 |---|---:|---:|---:|
-| Windows 11, TypeScript | 110 MB/s | 479 MB/s | 392 MB/s |
-| Windows 11, Go | 362 MB/s | 671 MB/s | 630 MB/s |
 | Windows 11, Rust | 576 MB/s | – | – |
-| Linux, TypeScript | 64 MB/s | 758 MB/s | 422 MB/s |
-| Linux, Go | 564 MB/s | 2.380 MB/s | 1.050 MB/s |
+| Windows 11, Go | 362 MB/s | 671 MB/s | 630 MB/s |
+| Windows 11, TypeScript | 110 MB/s | 479 MB/s | 392 MB/s |
 | Linux, Rust | 676 MB/s | – | – |
+| Linux, Go | 564 MB/s | 2.380 MB/s | 1.050 MB/s |
+| Linux, TypeScript | 64 MB/s | 758 MB/s | 422 MB/s |
 
 ### Neue Verbindung mit einem Aufruf
 
@@ -76,12 +76,12 @@ Millisekunden, weniger ist schneller. Bei Alligator (Profil `pq`) prüfen beide 
 
 | | Alligator | HTTP/1.1 | HTTP/2 |
 |---|---:|---:|---:|
-| Windows 11, TypeScript | 14,17 ms | 2,23 ms | 2,23 ms |
-| Windows 11, Go | 2,99 ms | 1,31 ms | 1,40 ms |
 | Windows 11, Rust | 3,09 ms | – | – |
-| Linux, TypeScript | 18,81 ms | 1,93 ms | 1,92 ms |
-| Linux, Go | 2,54 ms | 1,02 ms | 1,11 ms |
+| Windows 11, Go | 2,99 ms | 1,31 ms | 1,40 ms |
+| Windows 11, TypeScript | 14,17 ms | 2,23 ms | 2,23 ms |
 | Linux, Rust | 1,75 ms | – | – |
+| Linux, Go | 2,54 ms | 1,02 ms | 1,11 ms |
+| Linux, TypeScript | 18,81 ms | 1,93 ms | 1,92 ms |
 
 ## Wer mit wem spricht
 
@@ -98,9 +98,9 @@ Aufrufer          Knoten  HTTPS-Server
 
 ## Was du brauchst
 
-- Zum Selbermessen: Go 1.27 und Rust 1.101 oder neuer.
+- Zum Selbermessen: Rust 1.101 und Go 1.27 oder neuer.
 
-Node.js 24.12 oder neuer.
+Node.js 26 oder neuer.
 
 **Gut zu wissen:**
 
@@ -122,7 +122,7 @@ Terminal 1:
 git clone https://github.com/alligator-is/alligator.git
 cd alligator
 npm ci --prefix js
-node interop/load.ts --only ts,go,rust,https
+node interop/load.ts --only rust,go,ts,https
 ```
 
 ### 2. Nur einen Teil messen
@@ -144,7 +144,7 @@ Mit `--quick` läuft jede Messung nur einmal und kurz. Das zeigt, dass alles lä
 Terminal 1:
 
 ```sh
-node interop/load.ts --only ts,go,rust,https --quick
+node interop/load.ts --only rust,go,ts,https --quick
 ```
 
 ## Beenden und aufräumen

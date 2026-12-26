@@ -84,7 +84,7 @@ Please back up both together, they are not in Git:
 
 ### 2. Das Image bauen
 
-Das `Dockerfile` hat `alligator new service` schon angelegt. Es baut in einem ersten Container und legt nur das fertige Programm ins Image. Auf deinem Server brauchst du deshalb weder Go noch Rust.
+Das `Dockerfile` hat `alligator new service` schon angelegt. Es baut in einem ersten Container und legt nur das fertige Programm ins Image. Auf deinem Server brauchst du deshalb weder Rust noch Go.
 
 Terminal 1:
 

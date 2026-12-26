@@ -37,7 +37,7 @@ Command alligator                          Your service
 ## What you need
 
 - The command `alligator`.
-- Node.js 24.12 or newer and the TypeScript library.
+- Node.js 26 or newer and the TypeScript library.
 
 The command `alligator`. You install it with Rust, which takes a few minutes:
 
@@ -47,7 +47,7 @@ Shell:
 cargo install alligator-is-cli@2.0.0-alpha.1
 ```
 
-Node.js 24.12 or newer.
+Node.js 26 or newer.
 
 **Good to know:**
 
@@ -61,7 +61,7 @@ Node.js 24.12 or newer.
 
 ### 1. Run the example of the repository
 
-One program with a provider and a caller that uses all five kinds. The same example exists in Go (`go run ./examples/streams` in `go`) and Rust (`cargo run --example streams`).
+One program with a provider and a caller that uses all five kinds. The same example exists in Rust (`cargo run --example streams`) and Go (`go run ./examples/streams` in `go`).
 
 Terminal 1:
 
@@ -490,6 +490,6 @@ target/
 - In the repository: [`go/examples/streams/main.go`](../../go/examples/streams/main.go)
 - In the repository: [`rust/examples/streams.rs`](../../rust/examples/streams.rs)
 
-Previous tutorial: [Methods in Rust](methods-rust.md) · Next tutorial: [Invitations](invitations.md)
+Previous tutorial: [Methods in TypeScript](methods-typescript.md) · Next tutorial: [Invitations](invitations.md)
 
 [All guides](README.md)

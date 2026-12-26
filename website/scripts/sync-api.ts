@@ -11,7 +11,7 @@ import { tsLibrary } from "./api-ts.ts"
  * returns a summary.
  */
 export function syncApi(repo: string, out: string): string {
-	const libraries = [tsLibrary(repo), goLibrary(repo), rustLibrary(repo)].map((l) => ({
+	const libraries = [rustLibrary(repo), goLibrary(repo), tsLibrary(repo)].map((l) => ({
 		...l,
 		doc: withoutPlanning(l.doc),
 		modules: l.modules.map((m) => ({ ...m, doc: withoutPlanning(m.doc), items: m.items.map((i) => ({ ...i, doc: withoutPlanning(i.doc), signature: signatureWithoutPlanning(i.signature) })) })),

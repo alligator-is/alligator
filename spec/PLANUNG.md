@@ -6267,6 +6267,10 @@ Befunde, die spätere Schritte brauchen:
   für immer. Wir wecken ihn beim Schließen.
 - **QU4z, letzte Bytes:** In beiden Paketen verwirft das Ende einer Verbindung, was die Gegenseite noch nicht bestätigt hat. `close` wartet
   darum bis zu 1 s auf die Bestätigung.
+- **QU4za, Prüfung unter Last:** `interop/quic.ts` war am 2026-12-26 zweimal rot, während der Rechner anderweitig belegt war. Einmal
+  antwortete der Lauscher 18 statt 16 halb offenen: Nach 6 bis 10 s läuft ein Handshake ab, und wer noch wartet, bekommt den Platz; das ist so
+  gewollt. Einmal war Rust gegen Rust mit Müll am Port nach 30 s nicht fertig; in über 100 Wiederholungen trat das nicht wieder auf, die
+  Ursache ist also nicht bewiesen. Die Prüfung zählt jetzt je Zeitfenster von 4 s und bricht ab, wenn 10 s lang nichts zurückkommt.
 
 #### UDX noch einmal angesehen (Frage des Nutzers, 2026-12-25)
 
@@ -7805,7 +7809,7 @@ sonst, was zu installieren ist. Er installiert nichts selbst.
 
 | Sprache | Muss installiert sein | Pakete der API |
 |---|---|---|
-| TypeScript | Node.js ab 24.12 (mit npm) | `npm install` |
+| TypeScript | Node.js ab 26 (mit npm) | `npm install` |
 | Rust | Rust ab 1.101 mit Cargo; unter Windows dazu die C++ Build Tools von Visual Studio | holt Cargo beim Bauen |
 | Go | Go ab 1.27 | holt Go beim Bauen |
 
@@ -7820,7 +7824,7 @@ Einladungen eine API in Go und eine in TypeScript aufgerufen, ohne gemeinsamen R
 gemeinsames Projekt. Zwei APIs in einem Repository in allen drei Sprachen. Eine API je Sprache
 in Docker, aufgerufen und mit `docker stop` in unter 1 s sauber beendet: Rust (36 MB) und Go
 (40 MB) in zwei Stufen, erst bauen, dann nur das Programm auf `alpine`; TypeScript (286 MB) auf
-`node:24-alpine`. Alle ohne Root-Rechte und mit `STOPSIGNAL SIGINT`, weil die Programme aus
+`node:26-alpine`. Alle ohne Root-Rechte und mit `STOPSIGNAL SIGINT`, weil die Programme aus
 „Erste Schritte“ nur auf Strg+C hören. Das Rust-Image baut mit 2 Aufträgen gut 4 Minuten.
 Nicht ausprobiert: Rust über Firmengrenzen, getrennte Server, Rechte des Ordners `node/`
 unter Linux.
@@ -8633,3 +8637,15 @@ andere aufruft.
 erst nach Ablauf der Frist. Jetzt beendet beides den Knoten sauber, ebenso `alligator node forward` (Test unter Linux in
 `cli/tests/run.rs`). Nicht geändert: Mit `--engine node` oder `--engine go` läuft der Knoten in einem eigenen Prozess, und der
 Befehl gibt SIGTERM nicht an ihn weiter. Services aus `alligator new` betrifft das nicht, sie nehmen es selbst an.
+
+### AV Aktuelle Versionen und Reihenfolge der Sprachen (Entscheidungen des Nutzers, 2026-12-26)
+
+- **AV1, Versionen:** Rust, Go und Node.js bleiben immer auf der aktuellen stabilen Version, auch als Mindestversion und in den Workflows
+  von GitHub. Stand heute: Rust 1.101, Go 1.27 (1.27.5), Node.js 26 (Langzeitpflege seit 2026-10-28, vorher verlangten wir 24.12). Die Tests
+  für TypeScript laufen damit unter Windows. In den Workflows installiert Rust weiter `stable`, Go richtet sich nach `go.mod`.
+- **AV2, Befund:** Das Image `rust:1-alpine` hinkt einer neuen Fassung von Rust einige Tage hinterher; am 2026-12-26 hatte es noch 1.100.1,
+  vier Tage nach 1.101. Verlangt die Bibliothek das neuere, baut die Docker-Vorlage von `alligator new` so lange nicht. Darum vor jeder
+  Veröffentlichung nachsehen; die veröffentlichte `2.0.0-alpha.1` verlangt noch 1.89 und ist nicht betroffen.
+- **AV3, Reihenfolge:** In den Anleitungen und auf der Webseite kommt zuerst Rust, dann Go, dann Node.js (TypeScript): Befehle, Reiter,
+  Tabellen, Listen und Sätze, in allen fünf Sprachen. „Mehrere Services“ zeigt den neuen Service jetzt in Rust und danach in Go
+  und TypeScript. „Streams“ und „Lastverteilung“ haben ihren Code weiter nur in TypeScript.

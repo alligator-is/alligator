@@ -34,7 +34,7 @@ Web server                 Page in the browser         Node
 ## What you need
 
 - The command `alligator`.
-- Node.js 24.12 or newer, git, Python (or any static web server) and a browser.
+- Node.js 26 or newer, git, Python (or any static web server) and a browser.
 
 The command `alligator`. You install it with Rust, which takes a few minutes:
 
@@ -44,7 +44,7 @@ Shell:
 cargo install alligator-is-cli@2.0.0-alpha.1
 ```
 
-Node.js 24.12 or newer.
+Node.js 26 or newer.
 
 **Good to know:**
 

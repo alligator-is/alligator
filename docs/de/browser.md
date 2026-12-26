@@ -34,7 +34,7 @@ Webserver                  Seite im Browser            Knoten
 ## Was du brauchst
 
 - Den Befehl `alligator`.
-- Node.js 24.12 oder neuer, git, Python (oder einen anderen statischen Webserver) und einen Browser.
+- Node.js 26 oder neuer, git, Python (oder einen anderen statischen Webserver) und einen Browser.
 
 Den Befehl `alligator`. Du installierst ihn mit Rust, das dauert ein paar Minuten:
 
@@ -44,7 +44,7 @@ Shell:
 cargo install alligator-is-cli@2.0.0-alpha.1
 ```
 
-Node.js 24.12 oder neuer.
+Node.js 26 oder neuer.
 
 **Gut zu wissen:**
 

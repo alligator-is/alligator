@@ -33,7 +33,7 @@ Du                                   guests                              greeter
 ## Was du brauchst
 
 - Den Befehl `alligator` und das Projekt `my-stack` aus „Erste Schritte“ mit dem Service `greeter`, in einer beliebigen Sprache.
-- Node.js ab 24.12 für den neuen Service. Der Code für Go und Rust steht in Schritt 6.
+- Rust ab 1.101 für den neuen Service. Der Code für Go und TypeScript steht in Schritt 6.
 
 Den Befehl `alligator`. Du installierst ihn mit Rust, das dauert ein paar Minuten:
 
@@ -43,7 +43,7 @@ Shell:
 cargo install alligator-is-cli@2.0.0-alpha.1
 ```
 
-Node.js 24.12 oder neuer.
+Rust 1.101 oder neuer.
 
 **Gut zu wissen:**
 
@@ -63,13 +63,13 @@ Terminal 1:
 
 ```sh
 cd my-stack
-alligator new service guests --lang ts
+alligator new service guests --lang rust
 ```
 
 Ausgabe:
 
 ```text
-Service guests created (TypeScript): services/guests
+Service guests created (Rust): services/guests
 settings: networks/dev/guests
 ```
 
@@ -123,106 +123,7 @@ peer ID and address of greeter: under “peers” in networks/dev/guests/node.js
 
 ### 4. Den anderen Service aufrufen
 
-`namedPeer` macht aus dem Namen die Peer-ID. `nodeCall` verbindet sich bei Bedarf und ruft die Methode auf. Beide brauchen den laufenden Knoten; `main.ts` übergibt ihn mit `setNode`.
-
-`services/guests/methods.ts`:
-
-```ts
-import { KIND, namedPeer, nodeCall, type RunningNode, type ServiceMethod } from "alligator"
-
-// The running node, set by main.ts: calls to other services start from it.
-let node: RunningNode
-export const setNode = (n: RunningNode) => {
-	node = n
-}
-
-export const methods: ServiceMethod[] = [
-	// … guests.hello and guests.count stay as they are
-	{
-		// Asks the service greeter, by its name under "peers" in node.json.
-		name: "guests.welcome",
-		id: 10,
-		describe: {
-			desc: "welcomes a guest",
-			args: { t: "tuple", elems: [{ t: "str" }] },
-			result: { t: "str" },
-		},
-		handler: async (c) => {
-			const hello = await nodeCall(node, namedPeer(node, "greeter"), "greeter.hello", [c.args[0]!])
-			return `${hello} Come in.`
-		},
-	},
-]
-```
-
-`services/guests/main.ts`:
-
-```ts
-import { methods, setNode } from "./methods.ts"
-
-// … after "const node = await runNode(…)"
-setNode(node)
-```
-
-### 5. Beide starten
-
-Läuft `alligator dev` noch, dann beende es zuerst mit Strg+C, damit es den neuen Service findet.
-
-Terminal 1:
-
-```sh
-alligator dev
-```
-
-Ausgabe:
-
-```text
-greeter | Node <peer-id> is running. Stop it with Ctrl+C.
-greeter | Listening on 127.0.0.1:4100
-guests  | Node <peer-id> is running. Stop it with Ctrl+C.
-guests  | Listening on 127.0.0.1:4101
-```
-
-### 6. Dasselbe in Go oder Rust
-
-Hast du `guests` mit `--lang go` oder `--lang rust` angelegt, ist das der Code statt Schritt 4.
-
-`services/guests/methods.go`:
-
-```go
-		// … in the list, after guests.count
-		{
-			// Asks the service greeter, by its name under "peers" in node.json.
-			Name:     "guests.welcome",
-			ID:       10,
-			Describe: object{"desc": "welcomes a guest", "args": one("str"), "result": object{"t": "str"}},
-			Handler:  welcome,
-		},
-
-// … at the end of the file
-// node is the running node, set by main.go: calls to other services start from it.
-var node *alligator.RunningNode
-
-func welcome(ctx context.Context, r alligator.Request) (any, error) {
-	greeter, err := alligator.NamedPeer(node, "greeter")
-	if err != nil {
-		return nil, err
-	}
-	hello, err := alligator.NodeCall(ctx, node, greeter, "greeter.hello", r.Args, alligator.ConnectOptions{})
-	if err != nil {
-		return nil, err
-	}
-	return fmt.Sprintf("%s Come in.", hello), nil
-}
-```
-
-`services/guests/main.go`:
-
-```go
-	// instead of: node, err := alligator.RunNode(…
-	var err error
-	node, err = alligator.RunNode(path, alligator.RunOptions{
-```
+`named_peer` macht aus dem Namen die Peer-ID. `node_call` verbindet sich bei Bedarf und ruft die Methode auf. Beide brauchen den laufenden Knoten; `main.rs` legt ihn in `NODE` ab.
 
 `services/guests/src/methods.rs`:
 
@@ -266,6 +167,105 @@ async fn welcome(c: Call) -> Result<Value, CallError> {
     let node = methods::NODE.get_or_init(|| node);
     stop.await;
     stop_node(node).await;
+```
+
+### 5. Beide starten
+
+Läuft `alligator dev` noch, dann beende es zuerst mit Strg+C, damit es den neuen Service findet.
+
+Terminal 1:
+
+```sh
+alligator dev
+```
+
+Ausgabe:
+
+```text
+greeter | Node <peer-id> is running. Stop it with Ctrl+C.
+greeter | Listening on 127.0.0.1:4100
+guests  | Node <peer-id> is running. Stop it with Ctrl+C.
+guests  | Listening on 127.0.0.1:4101
+```
+
+### 6. Dasselbe in Go oder TypeScript
+
+Hast du `guests` mit `--lang go` oder `--lang ts` angelegt, ist das der Code statt Schritt 4.
+
+`services/guests/methods.go`:
+
+```go
+		// … in the list, after guests.count
+		{
+			// Asks the service greeter, by its name under "peers" in node.json.
+			Name:     "guests.welcome",
+			ID:       10,
+			Describe: object{"desc": "welcomes a guest", "args": one("str"), "result": object{"t": "str"}},
+			Handler:  welcome,
+		},
+
+// … at the end of the file
+// node is the running node, set by main.go: calls to other services start from it.
+var node *alligator.RunningNode
+
+func welcome(ctx context.Context, r alligator.Request) (any, error) {
+	greeter, err := alligator.NamedPeer(node, "greeter")
+	if err != nil {
+		return nil, err
+	}
+	hello, err := alligator.NodeCall(ctx, node, greeter, "greeter.hello", r.Args, alligator.ConnectOptions{})
+	if err != nil {
+		return nil, err
+	}
+	return fmt.Sprintf("%s Come in.", hello), nil
+}
+```
+
+`services/guests/main.go`:
+
+```go
+	// instead of: node, err := alligator.RunNode(…
+	var err error
+	node, err = alligator.RunNode(path, alligator.RunOptions{
+```
+
+`services/guests/methods.ts`:
+
+```ts
+import { KIND, namedPeer, nodeCall, type RunningNode, type ServiceMethod } from "alligator"
+
+// The running node, set by main.ts: calls to other services start from it.
+let node: RunningNode
+export const setNode = (n: RunningNode) => {
+	node = n
+}
+
+export const methods: ServiceMethod[] = [
+	// … guests.hello and guests.count stay as they are
+	{
+		// Asks the service greeter, by its name under "peers" in node.json.
+		name: "guests.welcome",
+		id: 10,
+		describe: {
+			desc: "welcomes a guest",
+			args: { t: "tuple", elems: [{ t: "str" }] },
+			result: { t: "str" },
+		},
+		handler: async (c) => {
+			const hello = await nodeCall(node, namedPeer(node, "greeter"), "greeter.hello", [c.args[0]!])
+			return `${hello} Come in.`
+		},
+	},
+]
+```
+
+`services/guests/main.ts`:
+
+```ts
+import { methods, setNode } from "./methods.ts"
+
+// … after "const node = await runNode(…)"
+setNode(node)
 ```
 
 ### 7. Das Token verlängern

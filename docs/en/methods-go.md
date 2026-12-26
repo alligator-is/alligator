@@ -402,6 +402,6 @@ target/
 - In the repository: [`go/examples/streams/main.go`](../../go/examples/streams/main.go)
 - In the repository: [`go/cmd/alligator-node/main.go`](../../go/cmd/alligator-node/main.go)
 
-Previous tutorial: [Methods in TypeScript](methods-typescript.md) · Next tutorial: [Methods in Rust](methods-rust.md)
+Previous tutorial: [Methods in Rust](methods-rust.md) · Next tutorial: [Methods in TypeScript](methods-typescript.md)
 
 [All guides](README.md)

@@ -237,6 +237,96 @@ export const EXAMPLES: Example[] = [
 		files: [],
 	},
 	{
+		slug: "methods-rust",
+		needs: ["cli", "rust"],
+		group: "languages",
+		terms: { intro: ["node", "method"], "step-2": ["root"], "step-3": ["schema"], "step-6": ["errorCode"] },
+		sketch: ADDER_SKETCH,
+		steps: [
+			{
+				code: [
+					{
+						terminal: 1,
+						text: lines(
+							"cargo new adder",
+							"cd adder",
+							`cargo add alligator-is@${VERSION}`,
+							"cargo add tokio --features macros,rt-multi-thread,signal",
+							"cargo add serde_json",
+						),
+					},
+				],
+			},
+			{ code: [{ terminal: 1, text: ROOT_AND_NODE }], output: ROOT_AND_NODE_OUT },
+			{
+				code: [{ file: "src/main.rs", text: exampleFile("methods-rust", "main.rs") }],
+			},
+			{ code: [{ terminal: 1, text: "cargo run" }], output: lines("     Running `target/debug/adder`", "peer <peer-id>", "listening on 127.0.0.1:4100") },
+			ADDER_CALLS,
+			ADDER_ERRORS,
+		],
+		test: [
+			{
+				code: [
+					{ file: "src/tests.rs", text: exampleFile("methods-rust", "tests.rs") },
+					{ terminal: 2, text: "cargo test -- --nocapture" },
+				],
+				output: lines(
+					"running 2 tests",
+					"div: call ended with 1000: division by zero",
+					"test tests::add ... ok",
+					"add: call ended with 400: args[1]: type",
+					"add: call ended with 400: args[1]: missing",
+					"mul: call ended with 404: mul",
+					"test tests::errors ... ok",
+					"test result: ok. 2 passed; 0 failed; …",
+				),
+			},
+		],
+		spec: ["6", "6.4"],
+		files: ["rust/examples/streams.rs"],
+	},
+	{
+		slug: "methods-go",
+		needs: ["cli", "go"],
+		group: "languages",
+		terms: { intro: ["node", "method"], "step-2": ["root"], "step-3": ["schema"], "step-6": ["errorCode"] },
+		sketch: ADDER_SKETCH,
+		steps: [
+			{
+				code: [{ terminal: 1, text: lines("mkdir adder", "cd adder", "go mod init example.com/adder", "go get alligator.is/go") }],
+				output: lines("go: creating new go.mod: module example.com/adder", "go: added alligator.is/go v0.0.0-…", "…"),
+			},
+			{ code: [{ terminal: 1, text: ROOT_AND_NODE }], output: ROOT_AND_NODE_OUT },
+			{ code: [{ file: "main.go", text: exampleFile("methods-go", "main.go") }] },
+			{ code: [{ terminal: 1, text: lines("go mod tidy", "go run .") }], output: lines("peer <peer-id>", "listening on 127.0.0.1:4100") },
+			ADDER_CALLS,
+			ADDER_ERRORS,
+		],
+		test: [
+			{
+				code: [
+					{ file: "main_test.go", text: exampleFile("methods-go", "main_test.go") },
+					{ terminal: 2, text: "go test -v" },
+				],
+				output: lines(
+					"=== RUN   TestAdd",
+					"--- PASS: TestAdd (0.02s)",
+					"=== RUN   TestErrors",
+					"    main_test.go:77: div[1 0]: alligator: call ended with 1000: division by zero",
+					"    main_test.go:77: add[2 x]: alligator: call ended with 400: args[1]: type",
+					"    main_test.go:77: add[2]: alligator: call ended with 400: args[1]: missing",
+					"    main_test.go:77: mul[2 3]: alligator: call ended with 404: mul",
+					"--- PASS: TestErrors (0.01s)",
+					"PASS",
+					"ok  	example.com/adder	2.085s",
+				),
+			},
+		],
+		spec: ["6", "6.2"],
+		files: ["go/examples/streams/main.go", "go/cmd/alligator-node/main.go"],
+	},
+	{
 		slug: "methods-typescript",
 		needs: ["cli", "ts"],
 		group: "languages",
@@ -298,96 +388,6 @@ export const EXAMPLES: Example[] = [
 		],
 		spec: ["6", "7.2"],
 		files: ["cli/templates/ts/main.ts", "js/examples/streams.ts"],
-	},
-	{
-		slug: "methods-go",
-		needs: ["cli", "go"],
-		group: "languages",
-		terms: { intro: ["node", "method"], "step-2": ["root"], "step-3": ["schema"], "step-6": ["errorCode"] },
-		sketch: ADDER_SKETCH,
-		steps: [
-			{
-				code: [{ terminal: 1, text: lines("mkdir adder", "cd adder", "go mod init example.com/adder", "go get alligator.is/go") }],
-				output: lines("go: creating new go.mod: module example.com/adder", "go: added alligator.is/go v0.0.0-…", "…"),
-			},
-			{ code: [{ terminal: 1, text: ROOT_AND_NODE }], output: ROOT_AND_NODE_OUT },
-			{ code: [{ file: "main.go", text: exampleFile("methods-go", "main.go") }] },
-			{ code: [{ terminal: 1, text: lines("go mod tidy", "go run .") }], output: lines("peer <peer-id>", "listening on 127.0.0.1:4100") },
-			ADDER_CALLS,
-			ADDER_ERRORS,
-		],
-		test: [
-			{
-				code: [
-					{ file: "main_test.go", text: exampleFile("methods-go", "main_test.go") },
-					{ terminal: 2, text: "go test -v" },
-				],
-				output: lines(
-					"=== RUN   TestAdd",
-					"--- PASS: TestAdd (0.02s)",
-					"=== RUN   TestErrors",
-					"    main_test.go:77: div[1 0]: alligator: call ended with 1000: division by zero",
-					"    main_test.go:77: add[2 x]: alligator: call ended with 400: args[1]: type",
-					"    main_test.go:77: add[2]: alligator: call ended with 400: args[1]: missing",
-					"    main_test.go:77: mul[2 3]: alligator: call ended with 404: mul",
-					"--- PASS: TestErrors (0.01s)",
-					"PASS",
-					"ok  	example.com/adder	2.085s",
-				),
-			},
-		],
-		spec: ["6", "6.2"],
-		files: ["go/examples/streams/main.go", "go/cmd/alligator-node/main.go"],
-	},
-	{
-		slug: "methods-rust",
-		needs: ["cli", "rust"],
-		group: "languages",
-		terms: { intro: ["node", "method"], "step-2": ["root"], "step-3": ["schema"], "step-6": ["errorCode"] },
-		sketch: ADDER_SKETCH,
-		steps: [
-			{
-				code: [
-					{
-						terminal: 1,
-						text: lines(
-							"cargo new adder",
-							"cd adder",
-							`cargo add alligator-is@${VERSION}`,
-							"cargo add tokio --features macros,rt-multi-thread,signal",
-							"cargo add serde_json",
-						),
-					},
-				],
-			},
-			{ code: [{ terminal: 1, text: ROOT_AND_NODE }], output: ROOT_AND_NODE_OUT },
-			{
-				code: [{ file: "src/main.rs", text: exampleFile("methods-rust", "main.rs") }],
-			},
-			{ code: [{ terminal: 1, text: "cargo run" }], output: lines("     Running `target/debug/adder`", "peer <peer-id>", "listening on 127.0.0.1:4100") },
-			ADDER_CALLS,
-			ADDER_ERRORS,
-		],
-		test: [
-			{
-				code: [
-					{ file: "src/tests.rs", text: exampleFile("methods-rust", "tests.rs") },
-					{ terminal: 2, text: "cargo test -- --nocapture" },
-				],
-				output: lines(
-					"running 2 tests",
-					"div: call ended with 1000: division by zero",
-					"test tests::add ... ok",
-					"add: call ended with 400: args[1]: type",
-					"add: call ended with 400: args[1]: missing",
-					"mul: call ended with 404: mul",
-					"test tests::errors ... ok",
-					"test result: ok. 2 passed; 0 failed; …",
-				),
-			},
-		],
-		spec: ["6", "6.4"],
-		files: ["rust/examples/streams.rs"],
 	},
 	{
 		slug: "streams",
@@ -599,7 +599,7 @@ export const EXAMPLES: Example[] = [
 	},
 	{
 		slug: "several-services",
-		needs: ["cli", "ts"],
+		needs: ["cli", "rust"],
 		group: "more",
 		terms: { intro: ["service"], "step-2": ["network", "token"], "step-3": ["peerId"] },
 		sketch: [
@@ -613,8 +613,8 @@ export const EXAMPLES: Example[] = [
 		],
 		steps: [
 			{
-				code: [{ terminal: 1, text: lines("cd my-stack", "alligator new service guests --lang ts") }],
-				output: lines("Service guests created (TypeScript): services/guests", "settings: networks/dev/guests"),
+				code: [{ terminal: 1, text: lines("cd my-stack", "alligator new service guests --lang rust") }],
+				output: lines("Service guests created (Rust): services/guests", "settings: networks/dev/guests"),
 			},
 			{
 				code: [{ terminal: 1, text: "alligator allow guests greeter" }],
@@ -627,8 +627,8 @@ export const EXAMPLES: Example[] = [
 			{ code: [{ file: "networks/dev/guests/node.json", text: lines("{", "  …", '  "peers": {', '    "greeter": "alg1…"', "  }", "}") }] },
 			{
 				code: [
-					{ file: "services/guests/methods.ts", text: exampleFile("several-services", "methods.ts") },
-					{ file: "services/guests/main.ts", text: exampleFile("several-services", "main.ts") },
+					{ file: "services/guests/src/methods.rs", text: exampleFile("several-services", "methods.rs") },
+					{ file: "services/guests/src/main.rs", text: exampleFile("several-services", "main.rs") },
 				],
 			},
 			{
@@ -644,8 +644,8 @@ export const EXAMPLES: Example[] = [
 				code: [
 					{ file: "services/guests/methods.go", text: exampleFile("several-services", "methods.go") },
 					{ file: "services/guests/main.go", text: exampleFile("several-services", "main.go") },
-					{ file: "services/guests/src/methods.rs", text: exampleFile("several-services", "methods.rs") },
-					{ file: "services/guests/src/main.rs", text: exampleFile("several-services", "main.rs") },
+					{ file: "services/guests/methods.ts", text: exampleFile("several-services", "methods.ts") },
+					{ file: "services/guests/main.ts", text: exampleFile("several-services", "main.ts") },
 				],
 			},
 			{
@@ -1041,10 +1041,10 @@ export const EXAMPLES: Example[] = [
 		charts: MEASUREMENTS,
 		sketch: [[0, 1, "CALL echo"], [1, 0, "DONE …"], "break", [0, 2, "POST /echo"], [2, 0, "200 …"]],
 		steps: [
-			{ code: [{ terminal: 1, text: lines("git clone https://github.com/alligator-is/alligator.git", "cd alligator", "npm ci --prefix js", "node interop/load.ts --only ts,go,rust,https") }] },
+			{ code: [{ terminal: 1, text: lines("git clone https://github.com/alligator-is/alligator.git", "cd alligator", "npm ci --prefix js", "node interop/load.ts --only rust,go,ts,https") }] },
 			{ code: [{ terminal: 1, text: "node interop/load.ts --only go,https --what many" }] },
 		],
-		test: [{ code: [{ terminal: 1, text: "node interop/load.ts --only ts,go,rust,https --quick" }] }],
+		test: [{ code: [{ terminal: 1, text: "node interop/load.ts --only rust,go,ts,https --quick" }] }],
 		spec: ["5"],
 		files: ["interop/load.ts"],
 	},
