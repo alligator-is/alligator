@@ -1,4 +1,4 @@
-# Alligator v2 – Protokoll-Spezifikation (Entwurf 0.161)
+# Alligator v2 – Protokoll-Spezifikation (Entwurf 0.162)
 
 Ziel: verschlüsseltes Peer-to-Peer-RPC mit **minimalem Traffic**, nativ implementierbar in
 Rust, Go und JS/TS ohne FFI. Nachfolger von Alligator 1.x (secret-handshake +
@@ -1430,8 +1430,9 @@ Seit 0.159 (PLANUNG, Abschnitt „QU4“). QUIC (RFC 9000, 9001, 9002) ist ein T
 verloren, warten nur die Streams, deren Daten darin lagen. Knoten in Go und Rust benutzen ihn seit 0.161: Sie
 lauschen an jeder Adresse aus `listen`, die auf `/udp/<port>/quic-v1` endet (11.4), und wählen solche Adressen
 (12.1). TypeScript hat kein QUIC: Ein Knoten darin überspringt sie beim Wählen. Er startet nicht, wenn eine in
-`listen` oder `announce` steht oder ein Relay in `relay.use` nur so eine hat (Fehler `config`). Prüfung der Erreichbarkeit, Port-Mapping (12.2) und Hole Punching (12.4) gibt es
-bisher nur für TCP.
+`listen` oder `announce` steht oder ein Relay in `relay.use` nur so eine hat (Fehler `config`). Seit 0.162 gibt es
+die Prüfung der Erreichbarkeit, Port-Mapping (12.2) und Hole Punching (12.4) auch über QUIC. Dass ein Knoten
+QUIC kann, sagt er im HELLO (4, Bit 6).
 
 - **Neben TCP** (seit 0.161): Manche Netze lassen UDP nicht durch, und nicht jeder Knoten hat QUIC. Wer für QUIC
   lauscht, SOLL darum auch eine Adresse für TCP anbieten; sonst warnt der Befehl beim Start. Dass UDP nicht
@@ -1467,6 +1468,14 @@ bisher nur für TCP.
   sendet, sagen, dass es sie nicht mehr gibt (Stateless Reset, RFC 9000 10.3); sonst merkt sie es erst nach 60 s.
   Dafür braucht er jedes Mal denselben Schlüssel, den nur er kennt. Die Bibliotheken nehmen
   `BLAKE2s-256(key = seed, "alligator/2 quic reset")`.
+- **Neue Adresse bei offener Verbindung** (seit 0.162): Bekommt die Seite, die gewählt hat, eine andere Adresse
+  (WLAN statt Mobilfunk), oder gibt ihr Router ihr einen anderen Port, läuft die Verbindung weiter (Connection
+  Migration, RFC 9000 9). Der Lauschende SOLL das zulassen. Er DARF es ablehnen, wenn die neue Adresse eine andere
+  Reichweite hat als die alte (privat statt öffentlich oder umgekehrt, RFC 9000 21.5.6); Knoten in Rust tun das.
+  Er DARF auch begrenzen, wie viele Adressen eine Verbindung nacheinander haben kann (in Rust fünf). Dann endet sie nach 60 s
+  ohne Antwort, und ein neuer Aufbau ist nötig wie über TCP. Die Seite, die gewählt wurde, kann ihre Adresse nicht wechseln.
+  Dass gerade kein Netz da ist und ein Paket nicht hinauskommt, DARF eine Verbindung nicht beenden. Was der
+  Verbindungsmanager daraus macht, steht in 12.1 („Netzwechsel“).
 - **Grenzen** (seit 0.161): Verbindungen über QUIC zählen in 9.2 mit denen über TCP und WebSocket zusammen.
 - **Metadaten-Stufe 2** (5.3) gibt es über QUIC nicht: Der Knoten wählt dann nicht darüber, und eine Adresse dafür
   in `listen` ist ein Fehler (`conflict`). QUIC schickt eigene Pakete zwischen denen im festen Takt.
@@ -1517,6 +1526,10 @@ CALL [1,5,8,["hi"]]      ──────────▶  (weiß erst jetzt, d
   **Bit 5**, nur mit Bit 4: Er hat schon Erneuerungen. Die Bits sind verschlüsselt; ab dem Wert 24, also mit Bit 5 oder mit Bit 3 und 4
   zusammen, wird das HELLO ein Byte länger, auch ab Metadaten-Stufe 1, denn `pad` gleicht das nicht aus. Wer mitliest, sieht daran höchstens,
   dass das Netz seinen Schlüssel schon einmal erneuert hat.
+  **Bit 6** (seit 0.162) sagt in `HELLO_I` und `HELLO_R`: Dieser Knoten wählt auch über QUIC (3.2) und versteht Adressen
+  dafür in `node.nat.punch` (12.4) und `node.nat.dialback` (12.2). Er setzt es nicht mit `"connect": {"quic": false}` und nicht
+  in Metadaten-Stufe 2. Auch damit ist das HELLO ein Byte länger; wer mitliest, sieht daran höchstens, dass der
+  Knoten QUIC kann.
   Weitere Bits sind nicht definiert. Die Protokollversion selbst steht im Prologue: Eine andere Version
   scheitert bereits an der 1. Nachricht.
 - **Feste Größe ab Metadaten-Stufe 1**: Die Liste der `token-ref`s ist dann Pflicht,
@@ -3165,7 +3178,7 @@ Die Spezifikation soll gegen folgende Angreifer schützen:
 | Angreifer mit Quantencomputer | bricht X25519 und Ed25519, aktiv oder rückwirkend | Profil `pq`: hybride Vertraulichkeit und Authentisierung (4.1), hybride Roots (8.11) |
 | Beobachter von Metadaten | sieht Größen, Zeitpunkte, Discovery-Einträge | Metadaten-Stufen (5.3), verdeckte IDs (2), einheitliches Scheitern (4) |
 | Peer mit Admin-Rechten über das Netz | will einen Knoten übernehmen | Root-Liste und Einstellungen standardmäßig nur lokal (11.1); kein Vollzugriff ohne Token (8.1) |
-| Missbrauch von `node.nat.dialback` | will fremde Rechner anwählen lassen | nur die IP des Aufrufers, 4 Tests pro Minute, dieselbe Adresse 1 Mal (12.2) |
+| Missbrauch von `node.nat.dialback` | will fremde Rechner anwählen lassen | nur die IP des Aufrufers, 8 Tests pro Minute, dieselbe Adresse 1 Mal (12.2) |
 | Nutzer eines Relays | will Bandbreite verbrauchen oder mitlesen | Recht nötig, Grenzen; innen Ende-zu-Ende verschlüsselt (12.3) |
 | Aktiver Angreifer im Netz | ändert, wiederholt oder verwirft Pakete | Authentisierte Schlüssel, AEAD, Sendesperre des Responders (4) |
 | Fremder ohne `appKey` | erreicht die Ports | Nachricht 1 scheitert; Grenzen (9.2) |
@@ -3224,7 +3237,7 @@ Jeder Knoten MUSS die folgenden Ressourcen begrenzen. Die Werte sind Empfehlunge
 | Abruf statischer Schlüssel (4.1) pro IP (ohne den lokalen Transport) | 10 pro Minute | Verbindung ohne Antwort schließen; Eintrag `rejected` mit `keyFetch` (9.3) |
 | Neuaufbau für statische Schlüssel (4.1) | 2 pro Verbindungswunsch | Verbindungsfehler |
 | gleichzeitige Verbindungsversuche des Verbindungsmanagers (12.1; auch mit `"connect": false`; ein Versuch über ein Relay ist einer, das Wählen des Relays dafür belegt keinen weiteren Platz) | 8 | warten, in der Reihenfolge ihres Starts |
-| `node.nat.dialback` pro Aufrufer | 4 pro Minute, dieselbe Adresse 1 Mal | `ERROR 429` |
+| `node.nat.dialback` pro Aufrufer | 8 pro Minute (bis 0.161: 4), dieselbe Adresse 1 Mal | `ERROR 429` |
 | `node.nat.dialback` gleichzeitig im Knoten | 4 | `ERROR 429` |
 | `node.load.watch` pro Verbindung | 1 | `ERROR 429` |
 | `$invite`: gescheiterte Versuche (`403`) pro IPv4-Adresse, IPv6-/64 bzw. Relay-Peer (seit 0.84) | 5 in 10 min (festes Fenster ab dem ersten Fehlversuch; `400` und `429` zählen nicht) | `ERROR 429` bis zum Ende des Fensters; über ein Relay seit 0.125 nur für Codes, mit denen dieser Peer kein Token bekäme (falsch, abgelaufen, aufgebraucht): Sonst sperrte einer alle anderen aus, die über dasselbe Relay kommen |
@@ -4333,7 +4346,10 @@ angenommene, liegen in einem Pool je Peer-ID; welche davon bevorzugt wird, sagt 
   neu veröffentlichen, wenn sich die Adressen geändert haben (2.4);
   wartende Reservierungen bei Relays sofort, mit der kürzesten Wartezeit; alle Wartezeiten
   zurück (auch die des Hole Punching und der mDNS-Suche); dauerhafte Peers sofort neu
-  aufbauen, auch neben einer offenen Verbindung. mDNS-Antworten nennen ohnehin die aktuellen
+  aufbauen, auch neben einer offenen Verbindung. **Ausnahme** (seit 0.162, PLANUNG QU4j): Hat der Knoten die offene
+  Verbindung selbst über QUIC gewählt, sendet er darauf zuerst `$ping`. Antwortet die Gegenseite binnen 5 s, läuft die
+  Verbindung auf dem neuen Weg weiter (3.2), und der Neuaufbau entfällt; so auch bei jeder anderen Verbindung, die er
+  über QUIC gewählt hat, etwa zum Relay: Der `$ping` zeigt der Gegenseite den neuen Weg sofort. mDNS-Antworten nennen ohnehin die aktuellen
   Adressen. Bestehende
   Verbindungen bleiben, solange sie leben; der Neuaufbau ersetzt sie nach 5.2. Was
   abgeschaltet ist, bleibt still. Damit ein flatterndes Netz keine Kette von Neuaufbauten
@@ -4361,6 +4377,8 @@ veröffentlichen, die funktionieren.
    Freigabe (kein PCP-Pinhole, kein UPnP-IGD `AddPinhole`), weil sie den Port für das ganze
    Internet öffnet und Hole Punching hinter einer IPv6-Firewall meist gelingt (12.4); wer
    einen Knoten dauerhaft erreichbar braucht, gibt den Port von Hand im Router frei.
+   Lauscht der Knoten für QUIC, bittet er auch um eine Weiterleitung für diesen UDP-Port (seit 0.162); die externe Adresse
+   ist ebenso ein Kandidat.
    Mit `dht` bittet der Knoten auch um eine Weiterleitung für den UDP-Port der DHT (seit 0.128, 2.3),
    außer mit `"mode": "client"`. Sie gilt nicht als Adresse; ob sie wirkt, zeigt `inbound` (2.4).
 2. **`node.nat.observed`** (ID 59, kind 0, `[]` → `multiaddr / null`): liefert die
@@ -4373,14 +4391,16 @@ veröffentlichen, die funktionieren.
    die Peer-ID des Aufrufers (im Profil pq mit Abruf des statischen Schlüssels, 4.1),
    Frist 5 s. `true`, wenn er gelingt; danach schließt er die Probe sofort, ohne etwas
    aufzurufen.
-   - Erlaubt sind nur `ip4` oder `ip6` mit `tcp`, sonst `ERROR 400` (kein DNS: der Name
-     könnte woandershin zeigen).
+   - Erlaubt sind nur `ip4` oder `ip6` mit `tcp`, bei einem Knoten mit Bit 6 im HELLO (4) auch mit
+     `udp` und `quic-v1` (seit 0.162), sonst `ERROR 400` (kein DNS: der Name könnte woandershin zeigen).
+   - Eine Adresse für QUIC wählt er von einem frischen Port, nie von dem, an dem er lauscht (seit 0.162). Den kennt der Router
+     des Aufrufers womöglich schon von der offenen Verbindung und ließe ihn durch, andere aber nicht.
    - Der Aufgerufene MUSS ablehnen (`ERROR 403`), wenn die IP der Adresse nicht die IP
      ist, von der der Aufruf kommt; über den lokalen Transport immer. Sonst ließe sich
      die Methode missbrauchen, um fremde Rechner anwählen zu lassen.
-   - Höchstens 4 Tests pro Minute und Aufrufer, dieselbe Adresse höchstens 1 Mal, und
+   - Höchstens 8 Tests pro Minute und Aufrufer (bis 0.161: 4), dieselbe Adresse höchstens 1 Mal, und
      höchstens 4 zugleich im Knoten (9.2), sonst `ERROR 429` (0.72: ein Knoten mit IPv4
-     und IPv6 oder mehreren Ports braucht mehrere Tests je Helfer). Gezählt wird erst nach den Prüfungen; `400` und `403`
+     und IPv6, mit TCP und QUIC oder mit mehreren Ports braucht mehrere Tests je Helfer). Gezählt wird erst nach den Prüfungen; `400` und `403`
      verbrauchen nichts.
 4. Der Knoten fragt mindestens 3 verschiedene Peers. Die Mehrheit entscheidet:
    **öffentlich** (direkte Adressen veröffentlichen), **privat** (Relay reservieren,
@@ -4392,16 +4412,20 @@ veröffentlichen, die funktionieren.
    - **Kandidaten** (höchstens 8): die öffentlichen TCP-Adressen des eigenen Records und
      jede öffentliche IP aus `node.nat.observed` mit jedem eigenen TCP-Port derselben
      Familie, auf dem der Knoten lauscht (der beobachtete Port gehört zur ausgehenden
-     Verbindung und zählt nicht; Familie seit 0.79, PLANUNG J6).
+     Verbindung und zählt nicht; Familie seit 0.79, PLANUNG J6). Danach dasselbe für QUIC mit den
+     eigenen UDP-Ports (seit 0.162), zusammen höchstens 8.
    - Der Knoten fragt alle Helfer (höchstens 8) nach `node.nat.observed`. Je Kandidat rufen
      bis zu 3 Helfer zugleich `node.nat.dialback` auf (Frist 10 s), und zwar nur solche,
-     die ihn von der IP des Kandidaten aus sehen; die übrigen würden mit `403` antworten.
+     die ihn von der IP des Kandidaten aus sehen; die übrigen würden mit `403` antworten. Kandidaten
+     für QUIC prüfen nur Helfer mit Bit 6 im HELLO (4).
      Sehen ihn weniger als 2 Helfer von dieser IP, wird der Kandidat nicht geprüft (seit
      0.79, PLANUNG J5: ein Knoten mit IPv4 und IPv6 ist mit manchen Helfern über die eine,
      mit anderen über die andere Familie verbunden). 2 Mal `true`: erreichbar; 2 Mal
      `false`: nicht erreichbar; sonst offen. Fehler zählen nicht. Zustand: `public`, wenn
-     ein Kandidat erreichbar ist; `private`, wenn mindestens einer geprüft wurde und alle
-     geprüften nicht erreichbar sind; sonst `unknown`.
+     ein Kandidat für TCP erreichbar ist; `private`, wenn mindestens einer geprüft wurde und alle
+     geprüften nicht erreichbar sind; sonst `unknown`. Kandidaten für QUIC zählen für `private` nur, wenn keiner
+     für TCP geprüft wurde, und machen einen Knoten nie `public` (seit 0.162): Browser, TypeScript und Netze ohne UDP
+     kämen sonst nicht hin. Auch dann stehen erreichbare Adressen für QUIC im Record, neben denen über das Relay.
    - **Record**: ohne `announce` die bisherigen Adressen ohne die nicht erreichbaren,
      dazu die erreichbaren Kandidaten (höchstens 16). Mit `announce` bleibt der Record,
      wie konfiguriert. `admin.status` zeigt `reach` und `addresses` (Anhang C).
@@ -4556,7 +4580,8 @@ Verbindung versuchen sie dann eine direkte; der Verbindungsmanager startet das v
 1. A ruft bei B `node.nat.punch` auf (ID 61, kind 0, `[[* multiaddr]]` → `[* multiaddr]`):
    A sendet seine Kandidaten, B antwortet mit seinen. A misst dabei die Laufzeit `RTT`.
 2. A sendet `node.nat.sync` als `NOTIFY` (ID 62, kind 4, `[]`). B wählt sofort alle
-   Kandidaten von A, A wartet `RTT/2` und wählt dann alle von B; Frist 5 s.
+   Kandidaten von A, A wartet `RTT/2` und wählt dann alle von B; Frist 5 s. Das gilt für TCP;
+   über QUIC wählt nur A („Über QUIC“ unten).
 3. Beide wählen vom Port aus, auf dem sie lauschen (TCP Simultaneous Open, mit
    `SO_REUSEADDR`, unter Unix auch `SO_REUSEPORT`; der lauschende Socket bekommt es ebenso).
 4. Auf jeder neuen Verbindung ist A der Noise-Initiator und B der Responder, egal ob sie
@@ -4569,15 +4594,15 @@ Verbindung versuchen sie dann eine direkte; der Verbindungsmanager startet das v
 
 Regeln (seit 0.75, PLANUNG P1–P9):
 - Beide Methoden ohne Recht wie die übrigen `node.nat.*` (12.2), aber nur über eine
-  Verbindung ohne IP-Adresse (Relay); über TCP `403`. Angeboten von Knoten mit `"nat"` und `punch`
-  an (Standard) und mindestens einer TCP-Adresse zum Lauschen. Mit `"punch": false` versucht
+  Verbindung ohne IP-Adresse (Relay); über TCP oder QUIC `403`. Angeboten von Knoten mit `"nat"` und `punch`
+  an (Standard) und mindestens einer Adresse zum Lauschen für TCP oder, mit Bit 6 im HELLO (4), für QUIC. Mit `"punch": false` versucht
   der Knoten auch selbst kein Hole Punching (Fehler „nicht bereit“).
-- **Kandidaten**: höchstens 8 je Seite, nur `ip4`/`ip6` mit `tcp`: die eigenen Adressen
+- **Kandidaten**: höchstens 8 je Seite und Transport, nur `ip4`/`ip6` mit `tcp` oder für QUIC: die eigenen Adressen
   zum Lauschen (bei `0.0.0.0`/`::` die der Schnittstellen) und jede beobachtete
   öffentliche IP (12.2) mit jedem eigenen Port. Ohne Multicast, Link-local, unspezifizierte
   Adressen und Port 0; **Loopback nur, wenn der Knoten selbst nur auf Loopback lauscht**, damit
   niemand einen Knoten seine lokalen Dienste anwählen lässt. Eine leere Liste, mehr als 8
-  Einträge oder andere Formen geben `400`.
+  Einträge für einen Transport oder andere Formen geben `400`.
 - **Grenzen**: je Aufrufer höchstens 3 `node.nat.punch` pro Minute, im Knoten höchstens 4
   laufende Versuche, sonst `429`. `node.nat.sync` gilt nur innerhalb von 10 s nach dem
   letzten `node.nat.punch` desselben Aufrufers über dieselbe Verbindung, sonst wird es
@@ -4589,10 +4614,10 @@ Regeln (seit 0.75, PLANUNG P1–P9):
   direkte Verbindung zeigt `admin.peers` als `out`. Die Verbindung über das Relay baut ein laufender Knoten mit
   seiner eigenen Identität und seinen eigenen Tokens auf (`node_dial`, `NodeDial`,
   `nodeDial`, seit 0.76); auch sie zeigt `admin.peers` als `out`.
-- **B kennt seine öffentliche IP** (seit 0.76, PLANUNG D5): Hat B noch keine beobachtete
-  Adresse, fragt er vor der Antwort auf `node.nat.punch` seine Verbindungen mit
-  `node.nat.observed` (Frist 2 s). Sonst fehlte B hinter NAT der Kandidat, über den A ihn
-  erreicht.
+- **Beide kennen ihre öffentliche IP** (B seit 0.76, PLANUNG D5): Hat eine Seite noch keine beobachtete
+  Adresse, fragt sie bis zu 3 Verbindungen mit `node.nat.observed`: A vor dem Aufruf von `node.nat.punch`
+  (Frist 5 s), B vor der Antwort darauf (Frist 2 s). Sonst fehlte hinter NAT der Kandidat, über den die
+  Gegenseite sie erreicht. Nach 1 min fragt sie neu (seit 0.162): Router ändern Ports.
 - `node.nat.sync` ist ein `NOTIFY` und braucht wie alle `node.nat.*` kein Recht; das gilt
   auch für `NOTIFY` (8.5). Gefunden in 4b.6: Vorher verwarf B das `sync` still, weil der
   Authorizer es ablehnte, und wählte nie.
@@ -4603,7 +4628,23 @@ Regeln (seit 0.75, PLANUNG P1–P9):
   Programmen, denselben Port zu belegen. Der Knoten setzt es deshalb nur mit `punch` an;
   der Noise-Handshake schützt die Verbindungen ohnehin.
 
-**Reiner Wähl-Modus** (seit 0.77, PLANUNG X1–X7): Kann eine Implementierung einen Port
+**Über QUIC** (seit 0.162, PLANUNG QU4i): Lauschen und Wählen teilen sich dort einen UDP-Port (3.2). Eine
+Verbindung vom eigenen Lausch-Port zu einem anderen Peer, etwa zum Relay, zeigt also schon die Adresse samt Port, die der
+Router vergeben hat. Darum gelingt es auch hinter Routern, die den Port ändern, solange er für alle Ziele derselbe bleibt.
+- Adressen für QUIC schickt A nur einem B mit Bit 6 im HELLO (4), und B nennt seine nur, wenn A welche geschickt hat.
+  Andere Knoten antworten darauf mit `400`. In der Liste stehen sie vor denen für TCP.
+- Kandidaten: zuerst die beobachteten öffentlichen Adressen samt Port, aber nur von Verbindungen, die vom Lausch-Port
+  ausgehen, dann wie oben die Adressen zum Lauschen und jede beobachtete öffentliche IP mit jedem eigenen Port.
+- **Nur A wählt**, alle Adressen von B von seinem Lausch-Port, wie sonst `RTT/2` nach `node.nat.sync`. B sendet ab
+  `node.nat.sync` von seinem Lausch-Port an jede Adresse von A alle 200 ms ein Paket, bis A direkt verbunden ist,
+  höchstens 5 s lang. Diese Pakete öffnen seinen Router für A. Sie haben 16 zufällige Bytes, die obersten zwei Bits
+  des ersten sind 0: Damit sind sie kein QUIC (3.2), und eine DHT am selben Port verwirft sie, weil ihre Pakete andere Längen haben (2.1).
+- **TCP folgt 250 ms später**, auf beiden Seiten, wenn es auf beiden Seiten Adressen für QUIC gibt; sonst beginnt es sofort.
+  B lässt es aus, wenn A dann schon direkt verbunden ist. Der erste vollständige Handshake gewinnt wie oben.
+- Eine so entstandene Verbindung übersteht einen Wechsel der öffentlichen Adresse von A meist nicht: Der Router von B
+  lässt nur die alte herein. Dann gilt 12.1 („Netzwechsel“).
+
+**Reiner Wähl-Modus** (seit 0.77, PLANUNG X1–X7, nur für TCP): Kann eine Implementierung einen Port
 nicht zwischen Lauschen und Wählen teilen (TS: `node:net`, mit Node 24 unter Windows
 geprüft: `EADDRINUSE`; `reusePort` gibt es nur beim Lauschen und unter Windows nicht),
 wählt sie von einem eigenen freien Port X ohne Listener, je Versuch einem neuen:
@@ -5357,7 +5398,7 @@ Die Admin-API (11.1) hat dafür drei Methoden:
    gesperrt ist.
 6. **Messung** des eigenen Traffics (A.4), dazu Lasttests über Sprachen hinweg
    (Byte-Budget mit großen Items, viele Verbindungen).
-7. QUIC in Go und Rust (3.2, in Arbeit; seit 0.161 lauschen und wählen Knoten darüber). Später: XX-Fallback, WebTransport für Browser.
+7. QUIC in Go und Rust (3.2, in Arbeit; seit 0.161 lauschen und wählen Knoten darüber, seit 0.162 mit Hole Punching). Später: XX-Fallback, WebTransport für Browser.
 
 ### A.3 Bibliotheken
 
@@ -7027,7 +7068,8 @@ manifest-hash  = hash16
 
 features = uint                           ; Bits 0–1: Metadaten-Stufe 0–2 (3 ungültig); Bit 2, nur
                                           ; in HELLO_I: stellt nur eine Frage (5.2); Bit 3:
-                                          ; Relay mit Gästen (12.3); sonst 0
+                                          ; Relay mit Gästen (12.3); Bits 4–5: node.key.sync
+                                          ; (2.6); Bit 6: wählt auch über QUIC (3.2); sonst 0
 pad      = bstr
 
 hello-i = hello-i-classic / hello-i-pq

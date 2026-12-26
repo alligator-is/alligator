@@ -66,7 +66,7 @@ func quicResetKey(seed []byte) *quic.StatelessResetKey {
 // QUICEndpoint is one UDP port to listen and to dial.
 type QUICEndpoint struct {
 	Addr      *net.UDPAddr
-	socket    *net.UDPConn
+	socket    quicSocket
 	transport *quic.Transport
 	listener  *quic.Listener
 	dialer    func(ctx context.Context, addr net.Addr) (*quic.Conn, error)
@@ -126,10 +126,11 @@ func OpenQUIC(o QUICOptions) (*QUICEndpoint, error) {
 	if at.IP.To4() == nil {
 		network = "udp6"
 	}
-	socket, err := net.ListenUDP(network, at)
+	udp, err := net.ListenUDP(network, at)
 	if err != nil {
 		return nil, err
 	}
+	socket := quicSocket{udp}
 	t := &quic.Transport{Conn: socket, ConnectionIDLength: 16, StatelessResetKey: quicResetKey(o.Seed)}
 	retryFrom, max := o.RetryFrom, o.HalfOpen
 	if retryFrom == 0 {

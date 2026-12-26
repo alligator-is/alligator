@@ -115,6 +115,7 @@ async function dial(n: RunningNode, peer: string, ma: string, punch: boolean, me
 				() => false,
 			);
 			out.directAddr = `${d.sc.socket.remoteAddress}:${d.sc.socket.remotePort}`;
+			out.directTransport = "tcp"; // no QUIC in TypeScript
 		} catch (e) {
 			out.punchMs = Date.now() - t1;
 			out.direct = false;
@@ -160,7 +161,7 @@ async function command(n: RunningNode, line: string): Promise<unknown> {
 		}
 	}
 	if (cmd === "conns") {
-		const conns = nodeConns(n, peer).map((c) => ({ via: via(c), addr: c.sc.socket.remoteAddress ?? null }));
+		const conns = nodeConns(n, peer).map((c) => ({ via: via(c), addr: c.sc.socket.remoteAddress ?? null, out: c.sc.initiator }));
 		return { at: start, conns };
 	}
 	if (cmd === "echo") {
@@ -172,8 +173,8 @@ async function command(n: RunningNode, line: string): Promise<unknown> {
 	}
 	if (cmd === "status") {
 		try {
-			const s = (await nodeCall(n, peer, "admin.status")) as { reach?: string; relays?: { reserved: boolean }[]; keep?: { peer: string; state: string }[] };
-			return { status: true, reach: s.reach, relays: (s.relays ?? []).map((r) => r.reserved), keep: Object.fromEntries((s.keep ?? []).map((k) => [k.peer, k.state])) };
+			const s = (await nodeCall(n, peer, "admin.status")) as { reach?: string; addresses?: string[]; relays?: { reserved: boolean }[]; keep?: { peer: string; state: string }[] };
+			return { status: true, reach: s.reach, addresses: s.addresses, relays: (s.relays ?? []).map((r) => r.reserved), keep: Object.fromEntries((s.keep ?? []).map((k) => [k.peer, k.state])) };
 		} catch (e) {
 			return { status: false, error: e instanceof Error ? e.message : String(e) };
 		}

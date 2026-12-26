@@ -22,7 +22,7 @@ const (
 	// DialbackGap: window for the dialbacks of a caller (SPEC 9.2, E6).
 	DialbackGap = time.Minute
 	// DialbackPerCaller: at most this many per caller and minute, each address once (E6).
-	DialbackPerCaller = 4
+	DialbackPerCaller = 8
 	// DialbackParallel: at most this many dialbacks at the same time in a node (N5).
 	DialbackParallel = 4
 	// DialbackTimeout: deadline for the handshake of a dialback (N4).
@@ -116,26 +116,28 @@ func dropDialbacks(d *dialbacks, now time.Time) {
 
 // NatMethods: node.nat.observed and node.nat.dialback with the own identity of the node
 // (hs.Remote is set per call).
-func NatMethods(hs HandshakeConfig) []ServiceMethod { return natMethods(hs, newDialbacks()) }
+func NatMethods(hs HandshakeConfig) []ServiceMethod { return natMethods(hs, newDialbacks(), true) }
 
-// natMethods is NatMethods for a node that removes from d what is over (13.3).
-func natMethods(hs HandshakeConfig, d *dialbacks) []ServiceMethod {
+// natMethods is NatMethods for a node that removes from d what is over (13.3); quic: it dials over QUIC,
+// too.
+func natMethods(hs HandshakeConfig, d *dialbacks, quic bool) []ServiceMethod {
 	// admit checks a dialback (N4, N5) and returns the target.
-	admit := func(r Request) (string, error) {
+	admit := func(r Request) (to netip.AddrPort, overQUIC bool, err error) {
 		ma, ok := r.Args[0].([]byte)
 		if !ok {
-			return "", NewCallError(CodeBadRequest, "one multiaddr")
+			return to, false, NewCallError(CodeBadRequest, "one multiaddr")
 		}
-		cs, err := MultiaddrComponents(ma)
-		if err != nil || len(cs) != 2 || cs[1].Code != MaTCP || cs[0].Code != MaIP4 && cs[0].Code != MaIP6 {
-			return "", NewCallError(CodeBadRequest, "only ip4 or ip6 with tcp")
+		if to, ok = tcpTarget(ma); !ok && quic {
+			to, overQUIC = quicTarget(ma)
+			ok = overQUIC
 		}
-		ip, _ := netip.AddrFromSlice(cs[0].Value)
-		from, ok := directRemote(r.Conn)
-		if !ok || from.Addr().Unmap() != ip.Unmap() {
-			return "", NewCallError(CodeForbidden, "not the address of the caller")
+		if !ok {
+			return to, false, NewCallError(CodeBadRequest, "only ip4 or ip6 with tcp")
 		}
-		_, address, _ := DialTarget(ma)
+		if from, ok := directRemote(r.Conn); !ok || from.Addr().Unmap() != to.Addr() {
+			return to, false, NewCallError(CodeForbidden, "not the address of the caller")
+		}
+		address := string(ma)
 		d.mu.Lock()
 		defer d.mu.Unlock()
 		now := time.Now()
@@ -143,11 +145,11 @@ func natMethods(hs HandshakeConfig, d *dialbacks) []ServiceMethod {
 		mine := d.last[r.Peer]
 		seen := slices.ContainsFunc(mine, func(x dialed) bool { return x.address == address })
 		if seen || len(mine) >= DialbackPerCaller || d.running >= DialbackParallel {
-			return "", NewCallError(CodeTooMany, "dialback")
+			return to, false, NewCallError(CodeTooMany, "dialback")
 		}
 		d.last[r.Peer] = append(mine, dialed{address, now})
 		d.running++
-		return address, nil
+		return to, overQUIC, nil
 	}
 	return []ServiceMethod{
 		{Name: "node.nat.observed", ID: NatIDs.Observed, Describe: natDescribe["node.nat.observed"], Handler: func(_ context.Context, r Request) (any, error) {
@@ -163,7 +165,7 @@ func natMethods(hs HandshakeConfig, d *dialbacks) []ServiceMethod {
 			if len(r.Args) != 1 {
 				return nil, NewCallError(CodeBadRequest, "one multiaddr")
 			}
-			address, err := admit(r)
+			to, overQUIC, err := admit(r)
 			if err != nil {
 				return nil, err
 			}
@@ -173,7 +175,10 @@ func natMethods(hs HandshakeConfig, d *dialbacks) []ServiceMethod {
 			ctx, cancel := context.WithTimeout(ctx, DialbackTimeout)
 			defer cancel()
 			// the probe calls nothing; it is closed at once
-			sc, err := DialHello(ctx, "tcp", address, cfg, Hello{})
+			if overQUIC {
+				return dialbackQUIC(ctx, to, cfg), nil
+			}
+			sc, err := DialHello(ctx, "tcp", to.String(), cfg, Hello{})
 			if err != nil {
 				return false, nil
 			}

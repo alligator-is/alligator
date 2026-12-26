@@ -3,9 +3,12 @@
 //! the majority decides; only addresses that work stay in the own record.
 
 use crate::cbor::Value;
+use crate::hello::FEATURE_QUIC;
 use crate::lookup::{SCOPE_PUBLIC, addr_scope};
 use crate::manifest::find_method;
-use crate::multiaddr::{MA_IP4, MA_IP6, MA_TCP, multiaddr_components, parse_multiaddr};
+use crate::multiaddr::{MA_IP4, MA_IP6, MA_TCP, MA_UDP, is_quic_addr, multiaddr_components};
+use crate::nat::socket_multiaddr;
+use crate::quic_dial::quic_multiaddr;
 use crate::rpc::{RpcConn, invoke_name, remote_manifest};
 use std::net::{IpAddr, SocketAddr};
 use std::time::Duration;
@@ -23,10 +26,9 @@ pub const REACH_RETRY: Duration = Duration::from_secs(5 * 60);
 /// How often the node looks whether a check is due (no traffic, E1).
 pub const REACH_TICK: Duration = Duration::from_secs(30);
 
-/// Reachability (12.2): at least one candidate address is reachable from outside.
+/// Reachability (12.2): a candidate is reachable over TCP, so everybody gets through.
 pub const REACH_PUBLIC: &str = "public";
-/// Reachability: candidates were checked and none of them is reachable; the node uses a
-/// relay.
+/// Reachability: checked, and none is reachable over TCP; the node uses a relay.
 pub const REACH_PRIVATE: &str = "private";
 /// Reachability: not checked yet or no clear result.
 pub const REACH_UNKNOWN: &str = "unknown";
@@ -73,12 +75,13 @@ fn ip_of(ma: &[u8]) -> Option<IpAddr> {
 }
 
 /// Candidates (E2, PLANUNG J6): the public addresses of the record and every public IP the
-/// helpers observed, with every own listening port of the same family; at most 8, without
-/// duplicates. Entries of `observed` may be `None` (no answer).
+/// helpers observed, with every own listening port of the same family, first those for TCP, then
+/// those for QUIC; at most 8, without duplicates. Entries of `observed` may be `None` (no answer).
 pub fn reach_candidates(
     record: &[Vec<u8>],
     observed: &[Option<Vec<u8>>],
     listen: &[SocketAddr],
+    quic: &[SocketAddr],
 ) -> Vec<Vec<u8>> {
     let mut out: Vec<Vec<u8>> = Vec::new();
     let mut add = |a: Vec<u8>| {
@@ -86,32 +89,29 @@ pub fn reach_candidates(
             out.push(a);
         }
     };
-    for a in record {
-        if addr_scope(a) == SCOPE_PUBLIC
-            && multiaddr_components(a).is_ok_and(|cs| cs.get(1).is_some_and(|c| c.code == MA_TCP))
-        {
-            add(a.clone());
+    let mut of = |code: u64, listen: &[SocketAddr], multiaddr: fn(&SocketAddr) -> Vec<u8>| {
+        let over = |a: &[u8]| {
+            multiaddr_components(a).is_ok_and(|cs| cs.get(1).is_some_and(|c| c.code == code))
+        };
+        for a in record {
+            if addr_scope(a) == SCOPE_PUBLIC && over(a) {
+                add(a.clone());
+            }
         }
-    }
-    for o in observed.iter().flatten() {
-        if addr_scope(o) != SCOPE_PUBLIC {
-            continue;
-        }
-        let Some(ip) = ip_of(o) else { continue };
-        for l in listen {
-            if l.ip().to_canonical().is_ipv4() != ip.is_ipv4() {
+        for o in observed.iter().flatten() {
+            if addr_scope(o) != SCOPE_PUBLIC {
                 continue;
             }
-            let p = l.port();
-            let text = match ip {
-                IpAddr::V4(v) => format!("/ip4/{v}/tcp/{p}"),
-                IpAddr::V6(v) => format!("/ip6/{v}/tcp/{p}"),
-            };
-            if let Ok(a) = parse_multiaddr(&text) {
-                add(a);
+            let Some(ip) = ip_of(o) else { continue };
+            for l in listen {
+                if l.ip().to_canonical().is_ipv4() == ip.is_ipv4() {
+                    add(multiaddr(&SocketAddr::new(ip, l.port())));
+                }
             }
         }
-    }
+    };
+    of(MA_TCP, listen, socket_multiaddr);
+    of(MA_UDP, quic, quic_multiaddr);
     out
 }
 
@@ -176,8 +176,9 @@ pub fn helpers_for(observed: &[Option<Vec<u8>>], ma: &[u8]) -> Vec<usize> {
 
 /// Checks the candidates (E3, PLANUNG J5): each with up to three helpers that see the node
 /// from its IP (`observed[i]` belongs to `helpers[i]`); with fewer than two such helpers the
-/// candidate is not checked. With fewer than three helpers nothing is checked and the state
-/// is `unknown`.
+/// candidate is not checked; for QUIC only with those that can dial it. With fewer than three
+/// helpers nothing is checked and the state is `unknown`. Only TCP makes a node public: browsers
+/// and nodes without QUIC, or in a network without UDP, need the relay otherwise.
 pub async fn check_reach(
     helpers: &[RpcConn],
     observed: &[Option<Vec<u8>>],
@@ -191,16 +192,27 @@ pub async fn check_reach(
     if helpers.len() < REACH_HELPERS {
         return r;
     }
-    let mut checked = 0;
+    let says = |c: &RpcConn| {
+        let hello = c.remote_hello.as_ref();
+        hello.is_some_and(|h| h.features & FEATURE_QUIC != 0)
+    };
+    let with_quic: Vec<_> = helpers
+        .iter()
+        .zip(observed)
+        .map(|(h, o)| o.clone().filter(|_| says(h)))
+        .collect();
+    // checked, and not decided: by TCP and QUIC
+    let (mut checked, mut open, mut public) = ([0; 2], [0; 2], false);
     for ma in candidates {
-        let ask: Vec<&RpcConn> = helpers_for(observed, ma)
+        let quic = is_quic_addr(ma);
+        let ask: Vec<&RpcConn> = helpers_for(if quic { &with_quic } else { observed }, ma)
             .into_iter()
             .filter_map(|i| helpers.get(i))
             .collect();
         if ask.len() < 2 {
             continue;
         }
-        checked += 1;
+        checked[usize::from(quic)] += 1;
         // the three at the same time, so that a check takes at most 10 s per candidate
         let tasks: Vec<_> = ask
             .iter()
@@ -217,13 +229,17 @@ pub async fn check_reach(
         let no = answers.iter().filter(|a| **a == Some(false)).count();
         if yes >= 2 {
             r.reachable.push(ma.clone());
+            public |= !quic;
         } else if no >= 2 {
             r.unreachable.push(ma.clone());
+        } else {
+            open[usize::from(quic)] += 1;
         }
     }
-    r.state = if !r.reachable.is_empty() {
+    let of = usize::from(checked[0] == 0); // without a candidate for TCP those for QUIC count
+    r.state = if public {
         REACH_PUBLIC
-    } else if checked > 0 && r.unreachable.len() == checked {
+    } else if checked[of] > 0 && open[of] == 0 {
         REACH_PRIVATE
     } else {
         REACH_UNKNOWN

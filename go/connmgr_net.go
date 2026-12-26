@@ -9,13 +9,15 @@ package alligator
 import (
 	"context"
 	"slices"
+	"time"
 )
 
 // managerNetChanged: the node's network changed (VM14). Every waiting time ends (VM8, VM7), also the
-// one during which TCP begins (QU4k),
-// kept peers are set up anew at once, also next to an open connection (5.2 keeps the newer
-// one, the open one stays as long as it lives), and relayed connections try hole punching
-// again. Returns the parts reached: "keep", "punch"; nothing on a closed node.
+// one during which TCP begins (QU4k), kept peers are set up anew at once, also next to an open
+// connection (5.2 keeps the newer one, the open one stays as long as it lives), and relayed
+// connections try hole punching again. A connection this node has dialed over QUIC goes on from the
+// new address (QU4j): a $ping shows the other side the new way at once, and if it answers, a kept peer
+// needs no new setup. Returns the parts reached: "keep", "punch"; nothing on a closed node.
 func managerNetChanged(m *manager) []string {
 	p := m.pool
 	p.mu.Lock()
@@ -53,8 +55,12 @@ func managerNetChanged(m *manager) []string {
 	clear(m.punchTimers)
 	m.pmu.Unlock()
 	for _, c := range PoolAll(p) {
-		if c.Peer != "" && RelayedConn(c) {
+		switch {
+		case c.Peer == "":
+		case RelayedConn(c):
 			autoPunch(m, c.Peer)
+		case !managerKept(m, c.Peer):
+			go goesOn(c)
 		}
 	}
 	var done []string
@@ -67,9 +73,18 @@ func managerNetChanged(m *manager) []string {
 	return done
 }
 
+// GoesOnTimeout: a connection over QUIC that answers within this time after a network change goes on (12.1).
+const GoesOnTimeout = 5 * time.Second
+
+// goesOn: has this node dialed the connection over QUIC, and does the other side still answer after a
+// network change? Only the dialing side can change its address (RFC 9000 9).
+func goesOn(c *RPCConn) bool {
+	return TransportOf(c) == "quic" && c.SC.Initiator && pingWithin(c, GoesOnTimeout)
+}
+
 // keepRenew: a kept peer after a network change, a new setup at once, without the 1 s after
-// a loss; with an open connection next to it. A failure there is no waiting time: the open
-// one stays.
+// a loss; with an open connection next to it, unless that one goes on. A failure there is no waiting
+// time: the open one stays.
 func keepRenew(m *manager, k *kept) {
 	p := m.pool
 	key := string(k.peer)
@@ -100,9 +115,12 @@ func keepRenew(m *manager, k *kept) {
 	p.mu.Unlock()
 	m.kmu.Unlock()
 	go func() {
-		ctx, cancel := context.WithTimeout(context.Background(), ConnectTimeout)
-		_, err := m.dial(ctx, k.peer, k.hints, dialHow{search: m.search, slot: true})
-		cancel()
+		var err error
+		if !goesOn(best) {
+			ctx, cancel := context.WithTimeout(context.Background(), ConnectTimeout)
+			_, err = m.dial(ctx, k.peer, k.hints, dialHow{search: m.search, slot: true})
+			cancel()
+		}
 		p.mu.Lock()
 		if p.dialing[key] == d {
 			delete(p.dialing, key)

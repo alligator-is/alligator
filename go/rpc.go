@@ -471,7 +471,7 @@ func pingLoop(c *RPCConn) {
 			c.mu.Unlock()
 			if due {
 				go func() {
-					if ping(c) {
+					if pingWithin(c, c.cfg.PingTimeout) {
 						c.mu.Lock()
 						c.pinging = false
 						c.mu.Unlock()
@@ -500,10 +500,10 @@ func pingWanted(c *RPCConn) bool {
 	return false
 }
 
-// ping calls $ping without a slot under MaxOutbound (64 quiet streams must not hold it up);
+// pingWithin calls $ping without a slot under MaxOutbound (64 quiet streams must not hold it up);
 // any answer counts, also an ERROR. false: no answer in time.
-func ping(c *RPCConn) bool {
-	ctx, cancel := context.WithTimeout(context.Background(), c.cfg.PingTimeout)
+func pingWithin(c *RPCConn, d time.Duration) bool {
+	ctx, cancel := context.WithTimeout(context.Background(), d)
 	defer cancel()
 	e, err := openCallWith(ctx, c, MethodPing, KindCall, nil, false, false)
 	if err != nil {

@@ -75,6 +75,15 @@ func TestNatObservedAndDialback(t *testing.T) {
 	if v, err := InvokeName(ctx, dial(4, `right("admin.status");`), "node.nat.dialback", []any{target}); err != nil || v != false {
 		t.Fatal("dialback to a foreign identity:", v, err)
 	}
+	// eight addresses in a minute (9.2)
+	for range 7 {
+		if v, err := InvokeName(ctx, c, "node.nat.dialback", []any{mustMa(t, "/ip4/127.0.0.1/tcp/"+strconv.Itoa(natListener(t, 3)))}); err != nil || v != true {
+			t.Fatal("dialback:", v, err)
+		}
+	}
+	if code := callCode(c, "node.nat.dialback", mustMa(t, "/ip4/127.0.0.1/tcp/1")); code != CodeTooMany {
+		t.Fatal("ninth dialback:", code)
+	}
 	// the node counts them where it also removes them (13.3)
 	n.dialbacks.mu.Lock()
 	defer n.dialbacks.mu.Unlock()
@@ -137,7 +146,7 @@ func TestReachabilityByMajority(t *testing.T) {
 		t.Fatal("helpers:", len(h))
 	}
 	observed := ObservedAddrs(ctx, conns)
-	if len(observed) != 3 || len(ReachCandidates(nil, observed, []netip.AddrPort{netip.MustParseAddrPort("0.0.0.0:4001")})) != 0 {
+	if len(observed) != 3 || len(ReachCandidates(nil, observed, []netip.AddrPort{netip.MustParseAddrPort("0.0.0.0:4001")}, nil)) != 0 {
 		t.Fatal("loopback is no candidate (E2)", len(observed))
 	}
 	own := natListener(t, 3)
@@ -166,11 +175,11 @@ func TestReachCandidatesAndRecord(t *testing.T) {
 	observed := [][]byte{m("/ip4/198.51.100.7/tcp/53311"), m("/ip4/198.51.100.7/tcp/53999"), m("/ip4/10.0.0.2/tcp/1234")}
 	want := [][]byte{m("/ip4/203.0.113.5/tcp/4001"), m("/ip4/198.51.100.7/tcp/4001"), m("/ip4/198.51.100.7/tcp/4002")}
 	listen := []netip.AddrPort{netip.MustParseAddrPort("0.0.0.0:4001"), netip.MustParseAddrPort("0.0.0.0:4002"), netip.MustParseAddrPort("[::]:4003")}
-	if got := ReachCandidates(record, observed, listen); !reflect.DeepEqual(got, want) {
+	if got := ReachCandidates(record, observed, listen, nil); !reflect.DeepEqual(got, want) {
 		t.Fatal(got)
 	}
 	// IPv6 only with the IPv6 ports (PLANUNG J6)
-	if got := ReachCandidates(nil, [][]byte{m("/ip6/2001:db8:2::10/tcp/50000"), nil}, listen); !reflect.DeepEqual(got, [][]byte{m("/ip6/2001:db8:2::10/tcp/4003")}) {
+	if got := ReachCandidates(nil, [][]byte{m("/ip6/2001:db8:2::10/tcp/50000"), nil}, listen, nil); !reflect.DeepEqual(got, [][]byte{m("/ip6/2001:db8:2::10/tcp/4003")}) {
 		t.Fatal(got)
 	}
 	r := Reach{State: ReachPublic, Reachable: [][]byte{m("/ip4/198.51.100.7/tcp/4001")}, Unreachable: [][]byte{m("/ip4/203.0.113.5/tcp/4001")}}

@@ -194,6 +194,17 @@ async fn observed_and_dialback() {
             .unwrap(),
         Value::Bool(false)
     );
+    // eight addresses in a minute (9.2)
+    for _ in 0..7 {
+        let at = ma(&format!(
+            "/ip4/127.0.0.1/tcp/{}",
+            listener(&S3).await.port()
+        ));
+        let v = invoke_name(&c, "node.nat.dialback", vec![at]).await;
+        assert_eq!(v.unwrap(), Value::Bool(true));
+    }
+    let ninth = ma("/ip4/127.0.0.1/tcp/1");
+    assert_eq!(code(&c, "node.nat.dialback", vec![ninth]).await, 429);
     for x in [&c, &c4] {
         close_rpc(x);
     }
@@ -259,7 +270,7 @@ async fn reachability_by_majority() {
     // loopback is no candidate (E2)
     let observed = observed_addrs(&helpers).await;
     assert_eq!(observed.len(), 3);
-    assert!(reach_candidates(&[], &observed, &["0.0.0.0:4001".parse().unwrap()]).is_empty());
+    assert!(reach_candidates(&[], &observed, &["0.0.0.0:4001".parse().unwrap()], &[]).is_empty());
 
     let own = listener(&S3).await;
     let a = parse_multiaddr(&format!("/ip4/127.0.0.1/tcp/{}", own.port())).unwrap();
@@ -310,13 +321,14 @@ fn candidates_and_record() {
         reach_candidates(
             &[],
             &[Some(m("/ip6/2001:db8:2::10/tcp/50000")), None],
-            &listen
+            &listen,
+            &[]
         ),
         vec![m("/ip6/2001:db8:2::10/tcp/4003")]
     );
     // public record addresses, then every observed public IP with every own port
     assert_eq!(
-        reach_candidates(&record, &observed, &listen),
+        reach_candidates(&record, &observed, &listen, &[]),
         vec![
             m("/ip4/203.0.113.5/tcp/4001"),
             m("/ip4/198.51.100.7/tcp/4001"),

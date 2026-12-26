@@ -1,5 +1,5 @@
-<!-- Translation of spec/SPEC.md, draft 0.161, git blob 24ccbd115a80551bbb1a5465902c1ff990ab98b4. The German original applies. To see what changed in it since: git diff 24ccbd115a80551bbb1a5465902c1ff990ab98b4 HEAD:spec/SPEC.md -->
-# Alligator v2 – Protocol Specification (Draft 0.161)
+<!-- Translation of spec/SPEC.md, draft 0.162, git blob b81c708ca5af290f196c7742d58a674f0fadfafb. The German original applies. To see what changed in it since: git diff b81c708ca5af290f196c7742d58a674f0fadfafb HEAD:spec/SPEC.md -->
+# Alligator v2 – Protocol Specification (Draft 0.162)
 
 Goal: encrypted peer-to-peer RPC with **minimal traffic**, natively implementable in
 Rust, Go and JS/TS without FFI. Successor to Alligator 1.x (secret-handshake +
@@ -1463,8 +1463,9 @@ Since 0.159 (PLANUNG, section “QU4”). QUIC (RFC 9000, 9001, 9002) is a trans
 is lost, only the streams whose data was in it wait. Nodes in Go and Rust use it since 0.161: they listen on
 every address from `listen` that ends with `/udp/<port>/quic-v1` (11.4), and dial such addresses (12.1).
 TypeScript has no QUIC: a node in it skips them when dialing. It does not start if one is in `listen` or
-`announce`, or if a relay in `relay.use` has no other address (error `config`). So far there is a check of the
-reachability, port mapping (12.2) and hole punching (12.4) only for TCP.
+`announce`, or if a relay in `relay.use` has no other address (error `config`). Since 0.162 the check of the
+reachability, port mapping (12.2) and hole punching (12.4) also work over QUIC. A node says in the HELLO that
+it can do QUIC (4, bit 6).
 
 - **Next to TCP** (since 0.161): Some networks do not let UDP through, and not every node has QUIC. So whoever
   listens for QUIC SHOULD also offer an address for TCP; otherwise the command warns at the start. UDP that
@@ -1500,6 +1501,14 @@ reachability, port mapping (12.2) and hole punching (12.4) only for TCP.
   no longer exists (stateless reset, RFC 9000 10.3); otherwise it notices only after 60 s. For this the node
   needs the same key every time, which only it knows. The libraries take
   `BLAKE2s-256(key = seed, "alligator/2 quic reset")`.
+- **New address with an open connection** (since 0.162): If the side that has dialed gets another address (Wi-Fi
+  instead of mobile), or if its router gives it another port, the connection goes on (connection migration,
+  RFC 9000 9). The listening side SHOULD allow that. It MAY refuse if the new address has another reach than the old
+  one (private instead of public or the other way round, RFC 9000 21.5.6); nodes in Rust do. It MAY also limit how many
+  addresses a connection can have one after another (five in Rust). Then the connection ends after 60 s without an
+  answer, and it has to be established anew as over TCP. The side that was dialed cannot change its address. That there
+  is no network for a moment and a packet cannot leave MUST NOT end a connection. What the connection manager
+  makes of this is in 12.1 ("Network change").
 - **Limits** (since 0.161): In 9.2, connections over QUIC count together with those over TCP and WebSocket.
 - **Metadata level 2** (5.3) does not exist over QUIC: the node then does not dial over it, and an address for it
   in `listen` is an error (`conflict`). QUIC sends packets of its own between those at the fixed interval.
@@ -1551,6 +1560,10 @@ CALL [1,5,8,["hi"]]      ──────────▶  (only now knows that
   are encrypted; from the value 24 on, that is, with bit 5 or with bits 3 and 4 together, the
   HELLO becomes one byte longer, also from metadata level 1 on, because `pad` does not even that
   out. At most, whoever listens sees from it that the network has renewed its key before.
+  **Bit 6** (since 0.162) says in `HELLO_I` and `HELLO_R`: this node dials over QUIC, too (3.2), and understands
+  addresses for it in `node.nat.punch` (12.4) and `node.nat.dialback` (12.2). It does not set it with
+  `"connect": {"quic": false}` nor at metadata level 2. With it, too, the HELLO is one byte longer; whoever reads
+  along sees from that at most that the node can do QUIC.
   Further bits are not defined. The protocol version itself is in the prologue: A different
   version already fails at the 1st message.
 - **Fixed size from metadata level 1**: The list of `token-ref`s is then mandatory,
@@ -3194,7 +3207,7 @@ The specification is meant to protect against the following attackers:
 | Attacker with a quantum computer | breaks X25519 and Ed25519, actively or retroactively | profile `pq`: hybrid confidentiality and authentication (4.1), hybrid roots (8.11) |
 | Observer of metadata | sees sizes, timing, discovery entries | metadata levels (5.3), blinded IDs (2), uniform failure (4) |
 | Peer with admin rights over the network | wants to take over a node | root list and settings local only by default (11.1); no full access without a token (8.1) |
-| Abuse of `node.nat.dialback` | wants other people's machines to be dialed | only the caller's IP, 4 tests per minute, the same address once (12.2) |
+| Abuse of `node.nat.dialback` | wants other people's machines to be dialed | only the caller's IP, 8 tests per minute, the same address once (12.2) |
 | User of a relay | wants to consume bandwidth or read along | right required, limits; encrypted end to end inside (12.3) |
 | Active attacker on the network | modifies, replays or drops packets | authenticated keys, AEAD, responder's send lock (4) |
 | Stranger without `appKey` | reaches the ports | message 1 fails; limits (9.2) |
@@ -3253,7 +3266,7 @@ and can be configured (names and permitted ranges in 11.4).
 | Fetching static keys (4.1) per IP (not over the local transport) | 10 per minute | close the connection without a response; entry `rejected` with `keyFetch` (9.3) |
 | Reconnection for static keys (4.1) | 2 per connection request | connection error |
 | concurrent connection attempts of the connection manager (12.1; also with `"connect": false`; an attempt via a relay is one, dialing the relay for it takes no further slot) | 8 | wait, in the order they were started |
-| `node.nat.dialback` per caller | 4 per minute, the same address once | `ERROR 429` |
+| `node.nat.dialback` per caller | 8 per minute (until 0.161: 4), the same address once | `ERROR 429` |
 | `node.nat.dialback` concurrently in the node | 4 | `ERROR 429` |
 | `node.load.watch` per connection | 1 | `ERROR 429` |
 | `$invite`: failed attempts (`403`) per IPv4 address, IPv6 /64 or relay peer (since 0.84) | 5 in 10 min (fixed window from the first failed attempt; `400` and `429` do not count) | `ERROR 429` until the end of the window; over a relay since 0.125 only for codes with which this peer would get no token (wrong, expired, used up): otherwise one would lock out all others that come over the same relay |
@@ -4365,8 +4378,11 @@ accepted ones, are in one pool per peer ID; which of them is preferred is define
   until then `unknown`); publish to pkarr again; publish in the DHT again if the addresses have
   changed (2.4); waiting reservations at relays at once, with the shortest waiting time; reset
   all waiting times (including those of hole punching and of the mDNS search); re-establish
-  permanent peers at once, even alongside an open connection. mDNS responses state the current
-  addresses anyway. Existing connections stay as long as they are alive; the new ones replace
+  permanent peers at once, even alongside an open connection. **Exception** (since 0.162, PLANUNG QU4j):
+  If the node itself has dialed the open connection over QUIC, it first sends `$ping` on it. If the other side
+  answers within 5 s, the connection goes on over the new way (3.2), and nothing is re-established; the same
+  with every other connection it has dialed over QUIC, such as the one to the relay: the `$ping` shows the other
+  side the new way at once. mDNS responses state the current addresses anyway. Existing connections stay as long as they are alive; the new ones replace
   them according to 5.2. Whatever is switched off stays silent. So that a flapping network does
   not trigger a chain of reconnects, the node acts at most once per hold-off period: 60 s after
   a change, doubled with each further one up to 30 min, after another 30 min without a change
@@ -4392,7 +4408,9 @@ that work.
    mapping applies only to IPv4 (since 0.79, PLANUNG J4): For IPv6 the node does not ask the
    router for an opening (no PCP pinhole, no UPnP-IGD `AddPinhole`), because it opens the port
    to the whole Internet and hole punching behind an IPv6 firewall usually succeeds (12.4);
-   whoever needs a node to be permanently reachable opens the port in the router by hand. With
+   whoever needs a node to be permanently reachable opens the port in the router by hand. If the
+   node listens for QUIC, it also asks for a forwarding for that UDP port (since 0.162); the
+   external address is a candidate, too. With
    `dht` the node also asks for a forwarding for the UDP port of the DHT (since 0.128, 2.3),
    except with `"mode": "client"`. It does not count as an address; `inbound` (2.4) shows
    whether it works.
@@ -4406,14 +4424,16 @@ that work.
    the caller's peer ID (in profile pq with retrieval of the static key, 4.1),
    deadline 5 s. `true` if it succeeds; it then closes the probe immediately without
    calling anything.
-   - Only `ip4` or `ip6` with `tcp` are allowed, otherwise `ERROR 400` (no DNS: the name
-     could point somewhere else).
+   - Only `ip4` or `ip6` with `tcp` are allowed, at a node with bit 6 in the HELLO (4) also with
+     `udp` and `quic-v1` (since 0.162), otherwise `ERROR 400` (no DNS: the name could point somewhere else).
+   - It dials an address for QUIC from a fresh port, never from the one it listens at (since 0.162). The caller's
+     router may know that one from the open connection already and let it through, but not others.
    - The called node MUST refuse (`ERROR 403`) if the IP of the address is not the IP
      from which the call comes; over the local transport always. Otherwise the method
      could be misused to have other people's machines dialed.
-   - At most 4 tests per minute and caller, the same address at most once, and
+   - At most 8 tests per minute and caller (until 0.161: 4), the same address at most once, and
      at most 4 at the same time in the node (9.2), otherwise `ERROR 429` (0.72: a node with IPv4
-     and IPv6 or several ports needs several tests per helper). Counting happens only after the checks; `400` and `403`
+     and IPv6, with TCP and QUIC or with several ports needs several tests per helper). Counting happens only after the checks; `400` and `403`
      consume nothing.
 4. The node asks at least 3 different peers. The majority decides:
    **public** (publish direct addresses), **private** (reserve a relay,
@@ -4425,16 +4445,20 @@ that work.
    - **Candidates** (at most 8): the public TCP addresses of its own record and
      every public IP from `node.nat.observed` with every own TCP port of the same
      family on which the node listens (the observed port belongs to the outgoing
-     connection and does not count; family since 0.79, PLANUNG J6).
+     connection and does not count; family since 0.79, PLANUNG J6). After them the same for QUIC with
+     its own UDP ports (since 0.162), at most 8 together.
    - The node asks all helpers (at most 8) for `node.nat.observed`. For each candidate,
      up to 3 helpers call `node.nat.dialback` at the same time (deadline 10 s), and only those
-     that see it from the candidate's IP; the others would answer with `403`.
+     that see it from the candidate's IP; the others would answer with `403`. Only helpers with bit 6
+     in the HELLO (4) check candidates for QUIC.
      If fewer than 2 helpers see it from this IP, the candidate is not checked (since
      0.79, PLANUNG J5: a node with IPv4 and IPv6 is connected to some helpers over one
      family and to others over the other). 2 times `true`: reachable; 2 times
      `false`: not reachable; otherwise undetermined. Errors do not count. State: `public` if
-     a candidate is reachable; `private` if at least one was checked and all
-     checked ones are not reachable; otherwise `unknown`.
+     a candidate for TCP is reachable; `private` if at least one was checked and all
+     checked ones are not reachable; otherwise `unknown`. Candidates for QUIC count towards `private` only if none
+     for TCP was checked, and never make a node `public` (since 0.162): browsers, TypeScript and networks without UDP
+     would not get there. Even then reachable addresses for QUIC are in the record, next to those over the relay.
    - **Record**: without `announce`, the previous addresses minus the unreachable ones,
      plus the reachable candidates (at most 16). With `announce` the record stays
      as configured. `admin.status` shows `reach` and `addresses` (Appendix C).
@@ -4592,7 +4616,8 @@ connection they then try a direct one; the connection manager starts this on its
 1. A calls `node.nat.punch` at B (ID 61, kind 0, `[[* multiaddr]]` → `[* multiaddr]`):
    A sends its candidates, B answers with its own. A measures the round-trip time `RTT` while doing so.
 2. A sends `node.nat.sync` as `NOTIFY` (ID 62, kind 4, `[]`). B immediately dials all
-   candidates of A, A waits `RTT/2` and then dials all of B's; deadline 5 s.
+   candidates of A, A waits `RTT/2` and then dials all of B's; deadline 5 s. That is for TCP;
+   over QUIC only A dials ("Over QUIC" below).
 3. Both dial from the port on which they listen (TCP simultaneous open, with
    `SO_REUSEADDR`, on Unix also `SO_REUSEPORT`; the listening socket gets it as well).
 4. On every new connection A is the Noise initiator and B the responder, regardless of whether it
@@ -4605,15 +4630,15 @@ connection they then try a direct one; the connection manager starts this on its
 
 Rules (since 0.75, PLANUNG P1–P9):
 - Both methods without a right like the other `node.nat.*` (12.2), but only over a
-  connection without an IP address (relay); over TCP `403`. Offered by nodes with `"nat"` and `punch`
-  on (default) and at least one TCP address to listen on. With `"punch": false` the node
+  connection without an IP address (relay); over TCP or QUIC `403`. Offered by nodes with `"nat"` and `punch`
+  on (default) and at least one address to listen on for TCP or, with bit 6 in the HELLO (4), for QUIC. With `"punch": false` the node
   does not attempt hole punching itself either (error "not ready" („nicht bereit“)).
-- **Candidates**: at most 8 per side, only `ip4`/`ip6` with `tcp`: the own listening
+- **Candidates**: at most 8 per side and transport, only `ip4`/`ip6` with `tcp` or for QUIC: the own listening
   addresses (for `0.0.0.0`/`::` those of the interfaces) and every observed
   public IP (12.2) with every own port. Without multicast, link-local, unspecified
   addresses and port 0; **loopback only if the node itself listens only on loopback**, so that
   nobody can make a node dial its local services. An empty list, more than 8
-  entries or other forms give `400`.
+  entries for one transport or other forms give `400`.
 - **Limits**: per caller at most 3 `node.nat.punch` per minute, in the node at most 4
   running attempts, otherwise `429`. `node.nat.sync` is valid only within 10 s after the
   last `node.nat.punch` of the same caller over the same connection, otherwise it is
@@ -4625,10 +4650,10 @@ Rules (since 0.75, PLANUNG P1–P9):
   `admin.peers` shows the direct connection as `out`. A running node establishes the
   connection via the relay with its own identity and its own tokens (`node_dial`, `NodeDial`,
   `nodeDial`, since 0.76); `admin.peers` shows it as `out` too.
-- **B knows its public IP** (since 0.76, PLANUNG D5): If B has no observed
-  address yet, it asks its connections with `node.nat.observed` before answering
-  `node.nat.punch` (deadline 2 s). Otherwise B behind NAT would lack the candidate through which A
-  reaches it.
+- **Both know their public IP** (B since 0.76, PLANUNG D5): If a side has no observed address yet, it asks
+  up to 3 connections with `node.nat.observed`: A before it calls `node.nat.punch` (deadline 5 s), B before it
+  answers that (deadline 2 s). Otherwise a side behind NAT would lack the candidate through which the other one
+  reaches it. After 1 min it asks again (since 0.162): routers change ports.
 - `node.nat.sync` is a `NOTIFY` and, like all `node.nat.*`, needs no right; this applies
   to `NOTIFY` too (8.5). Found in 4b.6: Previously B silently discarded the `sync` because the
   authorizer rejected it, and never dialed.
@@ -4639,7 +4664,25 @@ Rules (since 0.75, PLANUNG P1–P9):
   programs to occupy the same port. The node therefore sets it only with `punch` on;
   the Noise handshake protects the connections anyway.
 
-**Dial-only mode** (since 0.77, PLANUNG X1–X7): If an implementation cannot share a port
+**Over QUIC** (since 0.162, PLANUNG QU4i): There, listening and dialing share one UDP port (3.2). So a connection
+from the own listening port to another peer, such as the relay, already shows the address and the port that the
+router has assigned. That is why it also succeeds behind routers that change the port, as long as it stays the
+same for all targets.
+- A sends addresses for QUIC only to a B with bit 6 in the HELLO (4), and B names its own only if A has sent some.
+  Other nodes answer them with `400`. In the list they come before those for TCP.
+- Candidates: first the observed public addresses with their port, but only of connections that leave from the
+  listening port, then as above the listening addresses and every observed public IP with every own port.
+- **Only A dials**, all addresses of B from its listening port, `RTT/2` after `node.nat.sync` as before. From
+  `node.nat.sync` on, B sends a packet from its listening port to every address of A every 200 ms until A is
+  connected directly, for at most 5 s. These packets open its router for A. They have 16 random bytes, and the
+  top two bits of the first one are 0: so they are not QUIC (3.2), and a DHT at the same port throws them away,
+  because its packets have other lengths (2.1).
+- **TCP follows 250 ms later**, on both sides, if both sides have addresses for QUIC; otherwise it begins at once.
+  B leaves it out if A is connected directly by then. The first complete handshake wins as above.
+- A connection made this way mostly does not survive a change of A's public address: B's router lets in only the
+  old one. Then 12.1 ("Network change") applies.
+
+**Dial-only mode** (since 0.77, PLANUNG X1–X7, only for TCP): If an implementation cannot share a port
 between listening and dialing (TS: `node:net`, verified with Node 24 on Windows:
 `EADDRINUSE`; `reusePort` exists only for listening and not on Windows),
 it dials from its own free port X without a listener, a new one per attempt:
@@ -5397,7 +5440,7 @@ The admin API (11.1) has three methods for this:
    WebSocket remains where WebTransport is missing or UDP is blocked.
 6. **Measurement** of its own traffic (A.4), plus load tests across languages
    (byte budget with large items, many connections).
-7. QUIC in Go and Rust (3.2, in progress; since 0.161 nodes listen and dial over it). Later: XX fallback, WebTransport for browsers.
+7. QUIC in Go and Rust (3.2, in progress; since 0.161 nodes listen and dial over it, since 0.162 with hole punching). Later: XX fallback, WebTransport for browsers.
 
 ### A.3 Libraries
 
@@ -7088,7 +7131,8 @@ manifest-hash  = hash16
 
 features = uint                           ; bits 0–1: metadata level 0–2 (3 invalid); bit 2, only
                                           ; in HELLO_I: only asks a question (5.2); bit 3:
-                                          ; relay with guests (12.3); otherwise 0
+                                          ; relay with guests (12.3); bits 4–5: node.key.sync
+                                          ; (2.6); bit 6: dials over QUIC, too (3.2); otherwise 0
 pad      = bstr
 
 hello-i = hello-i-classic / hello-i-pq

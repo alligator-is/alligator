@@ -2,13 +2,14 @@ package alligator
 
 // Port mapping (SPEC 12.2, PLANUNG 67 step 4b.6, D7): with "portMapping": true the node asks
 // the router per UPnP-IGD for a TCP forwarding of its own port (external port = own port,
-// 1 h, renewed after 30 min, deleted at the end), with the own DHT also for one of its UDP port
-// (PLANUNG DU11). The external TCP address becomes a candidate for the reachability check (E2);
-// it is published only after the dialbacks.
+// 1 h, renewed after 30 min, deleted at the end), with QUIC or the own DHT also for one of the UDP port
+// (PLANUNG QU4i, DU11). The external addresses for TCP and QUIC become candidates for the reachability
+// check (E2); they are published only after the dialbacks.
 
 import (
 	"context"
 	"errors"
+	"net/netip"
 	"slices"
 	"sync"
 	"time"
@@ -31,7 +32,7 @@ type portMapTest struct {
 	renew, retry, deadline time.Duration
 }
 
-// portMapper holds the external TCP addresses of the forwardings.
+// portMapper holds the external addresses of the forwardings for TCP and QUIC.
 type portMapper struct {
 	mu    sync.Mutex
 	addrs [][]byte
@@ -58,10 +59,10 @@ type portMapHeld struct {
 	ports []igdPort
 }
 
-// mapOnce asks for a forwarding of each port; it returns the external TCP addresses and whether
-// any port was forwarded. A port stays in h unless the gateway refused it: without an answer it
-// may still have made the forwarding.
-func mapOnce(ctx context.Context, h *portMapHeld, ports []igdPort, deadline time.Duration) (addrs [][]byte, forwarded bool) {
+// mapOnce asks for a forwarding of each port; it returns the external addresses (of UDP ports only
+// those in quic) and whether any port was forwarded. A port stays in h unless the gateway refused it:
+// without an answer it may still have made the forwarding.
+func mapOnce(ctx context.Context, h *portMapHeld, ports []igdPort, quic []uint16, deadline time.Duration) (addrs [][]byte, forwarded bool) {
 	rctx, cancel := context.WithTimeout(ctx, deadline)
 	ip, err := igdExternalIP(rctx, h.g)
 	cancel()
@@ -84,20 +85,24 @@ func mapOnce(ctx context.Context, h *portMapHeld, ports []igdPort, deadline time
 		forwarded = true
 		if p.protocol == "TCP" {
 			addrs = append(addrs, IPTCPMultiaddr(ip.AsSlice(), p.port))
+		} else if slices.Contains(quic, p.port) {
+			addrs = append(addrs, quicMultiaddr(netip.AddrPortFrom(ip, p.port)))
 		}
 	}
 	return addrs, forwarded
 }
 
-// portMapLoop keeps the forwardings of the TCP ports and, for the DHT, of the UDP ports until ctx
-// ends, then deletes them.
-func portMapLoop(ctx context.Context, m *portMapper, tcp, udp []uint16) {
+// portMapLoop keeps the forwardings of the ports for TCP, for QUIC and for the DHT until ctx ends, then
+// deletes them. QUIC and the DHT may share a port.
+func portMapLoop(ctx context.Context, m *portMapper, tcp, quic, dht []uint16) {
 	var ports []igdPort
 	for _, p := range tcp {
 		ports = append(ports, igdPort{"TCP", p})
 	}
-	for _, p := range udp {
-		ports = append(ports, igdPort{"UDP", p})
+	for _, p := range slices.Concat(quic, dht) {
+		if x := (igdPort{"UDP", p}); !slices.Contains(ports, x) {
+			ports = append(ports, x)
+		}
 	}
 	or := func(d, standard time.Duration) time.Duration {
 		if d == 0 {
@@ -133,7 +138,7 @@ func portMapLoop(ctx context.Context, m *portMapper, tcp, udp []uint16) {
 			}
 		}
 		if found {
-			addrs, forwarded := mapOnce(ctx, &h, ports, deadline)
+			addrs, forwarded := mapOnce(ctx, &h, ports, quic, deadline)
 			m.set(addrs)
 			if forwarded {
 				wait = or(m.test.renew, PortMapRenew)

@@ -3,10 +3,23 @@
  * that know nothing but a peer ID, kept peers, mDNS, a network change and the bytes while
  * idle. The drivers run with `watch` (nattest) and report every state with its time.
  */
-import { acctSetup, acctTake, command, config, first, kill, ns, nsh, publicSide, rules, sh, sleep, start, until, type Driver, type Engine, type Json, type Scenario, type StateLine, type World } from "./nat-world.ts";
+import { readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { acctSetup, acctTake, command, config, first, kill, NODES, ns, nsh, publicSide, rules, sh, sleep, start, until, work, type Driver, type Engine, type Json, type Scenario, type StateLine, type World } from "./nat-world.ts";
 
 /** What `nattest init` prints. */
 export type Init = { peers: Record<string, string>; relay: string; tickets: Record<string, string> };
+
+/** Writes the node folders (`nattest init`). */
+export async function initNodes(): Promise<Init> {
+	const init = JSON.parse(await sh(`${work}/nattest-rust init ${NODES}`)) as Init;
+	// the default of 5 ms wall-clock time for the rights is too little under load: a wrong 403 (A.5)
+	for (const h of readdirSync(NODES)) {
+		const p = `${NODES}/${h}/node.json`;
+		const c = JSON.parse(readFileSync(p, "utf8")) as Json;
+		writeFileSync(p, JSON.stringify({ ...c, limits: { ...(c.limits as Json | undefined), datalogTimeMs: 1000 } }));
+	}
+	return init;
+}
 
 /** A and B with a reservation at R hold it after this time (AM4). */
 const SETTLE_MS = 3_000;
@@ -28,7 +41,7 @@ export const echo = async (d: Driver, peer: string) => {
 	return r.echo === true;
 };
 /** Polls until `get` returns something, at most `ms`. */
-async function poll<T>(what: string, ms: number, every: number, get: () => Promise<T | undefined>): Promise<T> {
+export async function poll<T>(what: string, ms: number, every: number, get: () => Promise<T | undefined>): Promise<T> {
 	const end = Date.now() + ms;
 	for (;;) {
 		const v = await get();

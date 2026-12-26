@@ -83,6 +83,7 @@ pub fn quic_options(addr: SocketAddr, listen: bool) -> QuicOptions {
 /// One UDP port to listen and to dial.
 pub struct QuicEndpoint {
     pub addr: SocketAddr,
+    beside: std::net::UdpSocket,
     client: Client,
     server: Mutex<Option<Server>>,
     /// true once no further connections are wanted
@@ -231,6 +232,7 @@ pub fn open_quic(o: &QuicOptions) -> io::Result<(QuicEndpoint, DhtPackets)> {
     };
     let endpoint = QuicEndpoint {
         addr: s.addr,
+        beside: s.beside,
         client,
         server: Mutex::new(server),
         stop: watch::Sender::new(false),
@@ -246,6 +248,11 @@ pub fn stop_quic(e: &QuicEndpoint) {
     if let Ok(mut server) = e.server.try_lock() {
         *server = None;
     }
+}
+
+/// Sends a packet that is not QUIC, so its first two bits are 0, from the port of the endpoint.
+pub(crate) fn send_beside_quic(e: &QuicEndpoint, p: &[u8], to: SocketAddr) -> io::Result<()> {
+    e.beside.send_to(p, to).map(|_| ())
 }
 
 /// Tells when the port is free, also after the endpoint is dropped: `has_changed` then fails.
@@ -313,6 +320,8 @@ pub struct QuicConn {
 
 /// The further streams of a connection.
 pub struct QuicStreams {
+    /// where the endpoint is bound
+    pub(crate) local: SocketAddr,
     handle: Handle,
     acceptor: Mutex<StreamAcceptor>,
     /// Keys of the two directions after the handshake; they themselves encrypt nothing (5.5).
@@ -332,7 +341,12 @@ fn split_keys(t: &mut Transport) -> ([u8; 32], [u8; 32]) {
     (k1, k2)
 }
 
-fn quic_conn(mut control: SecureConn, handle: Handle, acceptor: StreamAcceptor) -> QuicConn {
+fn quic_conn(
+    mut control: SecureConn,
+    local: SocketAddr,
+    handle: Handle,
+    acceptor: StreamAcceptor,
+) -> QuicConn {
     let (k1, k2) = split_keys(&mut control.transport);
     let (send, recv) = if control.initiator {
         (k1, k2)
@@ -340,6 +354,7 @@ fn quic_conn(mut control: SecureConn, handle: Handle, acceptor: StreamAcceptor) 
         (k2, k1)
     };
     let streams = Arc::new(QuicStreams {
+        local,
         handle,
         acceptor: Mutex::new(acceptor),
         send,
@@ -372,12 +387,13 @@ pub async fn dial_quic(
     let control = connect_hello_with(dial, cfg, local).await?;
     let parts = parts.into_inner().unwrap();
     let (handle, acceptor) = parts.ok_or(TransportError::Handshake)?;
-    Ok(quic_conn(control, handle, acceptor))
+    Ok(quic_conn(control, e.addr, handle, acceptor))
 }
 
 /// A new connection before the handshake of SPEC 4.
 pub struct QuicIncoming {
     conn: Connection,
+    local: SocketAddr,
     pub remote_addr: SocketAddr,
 }
 
@@ -397,7 +413,11 @@ pub async fn accept_quic(e: &QuicEndpoint) -> Option<QuicIncoming> {
             return None;
         };
         if let (Ok(remote_addr), Ok(())) = (conn.remote_addr(), conn.keep_alive(true)) {
-            return Some(QuicIncoming { conn, remote_addr });
+            return Some(QuicIncoming {
+                conn,
+                local: e.addr,
+                remote_addr,
+            });
         }
     }
 }
@@ -434,7 +454,7 @@ where
         r = accept_hello_stream_for(stream, remote, cfg, &opts, local, check, refs_for) => r?,
         Ok(Some(_)) = acceptor.accept() => return Err(TransportError::Handshake),
     };
-    Ok(quic_conn(control, handle, acceptor))
+    Ok(quic_conn(control, i.local, handle, acceptor))
 }
 
 /// One stream after the handshake, with keys and counters of its own (5.5). The two directions do not
@@ -518,6 +538,11 @@ pub fn finish_quic(s: &mut QuicSend) -> Result<(), TransportError> {
 /// Drops the own direction of a stream; the other side sees that it was not finished.
 pub fn break_quic(s: &mut QuicSend) {
     s.stream.reset(application::Error::UNKNOWN).ok();
+}
+
+/// Where the other side is now; it may have changed its network (12.1).
+pub(crate) fn quic_remote(s: &QuicStreams) -> Option<SocketAddr> {
+    s.handle.remote_addr().ok()
 }
 
 /// Has the connection ended, on either side?

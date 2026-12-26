@@ -2,32 +2,38 @@
 //! try a direct connection. A calls `node.nat.punch` at B (both learn each other's
 //! candidates, A measures the RTT), then sends `node.nat.sync`; B dials at once, A after
 //! RTT/2. Both dial from the port they listen on (TCP simultaneous open). A is the Noise
-//! initiator on every new connection, B the responder.
+//! initiator on every new connection, B the responder. With QUIC only A dials (`quic_punch.rs`).
 
 use crate::admin::AdminState;
 use crate::cbor::Value;
 use crate::limits::{NodeShared, serve_conn};
-use crate::multiaddr::{DialTarget, dial_target};
-use crate::nat::{is_nat_method, socket_multiaddr};
+use crate::nat::is_nat_method;
+use crate::quic::dial_quic;
+use crate::quic_node::{QuicPorts, quic_listening};
+use crate::quic_punch::{
+    PUNCH_SEEN_FOR, PUNCH_TCP_AFTER, PunchAddrs, PunchSeen, ask_seen, punch_direct, punch_loopback,
+    punch_open, punch_own, punch_value, quic_target, tcp_target,
+};
 use crate::rpc::{
     CODE_BAD_REQUEST, CODE_FORBIDDEN, CODE_TOO_MANY, Call, CallError, DEFAULT_DRAIN_GRACE,
     GOAWAY_DIRECT, RpcConfig, RpcConn, ServiceMethod, call_error, goaway_rpc, handler,
     notify_handler, remote_addr,
 };
-use crate::transport::{BoxStream, TransportError, connect_hello_with, tune_tcp};
-use crate::{HandshakeConfig, Hello, NodeSetup, Service};
+use crate::transport::{BoxStream, SecureConn, TransportError, connect_hello_with, tune_tcp};
+use crate::{FEATURE_QUIC, HandshakeConfig, Hello, NodeSetup, Service};
 use std::collections::HashMap;
 use std::net::{IpAddr, SocketAddr};
 use std::sync::{Arc, Mutex, OnceLock, Weak};
 use std::time::{Duration, Instant};
 use tokio::net::{TcpListener, TcpSocket, TcpStream};
 use tokio::sync::mpsc;
+use tokio::task::JoinSet;
 
 /// Default IDs (SPEC 7.1).
 pub const NAT_PUNCH_ID: u64 = 61;
 /// Default ID of `node.nat.sync` (12.4): NOTIFY that starts the simultaneous dialing.
 pub const NAT_SYNC_ID: u64 = 62;
-/// At most this many candidates per side (P3).
+/// At most this many candidates per side and transport (P3).
 pub const PUNCH_MAX_ADDRS: usize = 8;
 /// Deadline for dialing and handshake of one attempt (P5).
 pub const PUNCH_TIMEOUT: Duration = Duration::from_secs(5);
@@ -45,10 +51,10 @@ const MINUTE: Duration = Duration::from_secs(60);
 /// by `run_node` once the listeners are bound.
 #[derive(Default)]
 pub struct PunchCtx {
-    /// bound TCP addresses the node listens on
-    pub listen: Mutex<Vec<SocketAddr>>,
-    /// public IPs others saw (12.2), e.g. from the relay
-    pub observed: Mutex<Vec<IpAddr>>,
+    /// bound addresses the node listens on
+    pub listen: Mutex<PunchAddrs>,
+    /// how others see the node (12.2), e.g. the relay
+    pub observed: Mutex<PunchSeen>,
     /// weak: the node's methods hold this, and the parts hold them
     pub node: OnceLock<Weak<NodeParts>>,
     state: Mutex<PunchState>,
@@ -78,7 +84,7 @@ struct PunchState {
     /// per caller: the times of its punches (P4)
     calls: HashMap<Vec<u8>, Vec<Instant>>,
     /// per caller: the candidates of its last punch, when, over which connection
-    pending: HashMap<Vec<u8>, (Vec<SocketAddr>, Instant, usize)>,
+    pending: HashMap<Vec<u8>, (PunchAddrs, Instant, usize)>,
     running: usize,
 }
 
@@ -179,30 +185,43 @@ fn link_local(ip: &IpAddr) -> bool {
 }
 
 /// Whether the node itself listens only on loopback (P3).
-fn loopback_only(listen: &[SocketAddr]) -> bool {
+pub(crate) fn loopback_only(listen: &[SocketAddr]) -> bool {
     !listen.is_empty() && listen.iter().all(|a| a.ip().is_loopback())
 }
 
-/// Whether an address may be dialed or offered (P3).
-fn allowed(a: &SocketAddr, listen: &[SocketAddr]) -> bool {
+/// Whether an address may be dialed or offered (P3); `loopback`: the node listens only there.
+fn allowed(a: &SocketAddr, loopback: bool) -> bool {
     let ip = a.ip().to_canonical();
     a.port() != 0
         && !ip.is_unspecified()
         && !ip.is_multicast()
         && !link_local(&ip)
-        && (!ip.is_loopback() || loopback_only(listen))
+        && (!ip.is_loopback() || loopback)
 }
 
 /// The own candidates (P3): listening addresses (interfaces for 0.0.0.0/::) and observed
 /// public IPs with each own port; at most 8.
 pub fn punch_candidates(listen: &[SocketAddr], observed: &[IpAddr]) -> Vec<SocketAddr> {
+    punch_candidates_with(listen, &[], observed, loopback_only(listen))
+}
+
+/// `punch_candidates` with others before them.
+pub(crate) fn punch_candidates_with(
+    listen: &[SocketAddr],
+    before: &[SocketAddr],
+    observed: &[IpAddr],
+    loopback: bool,
+) -> Vec<SocketAddr> {
     let mut out: Vec<SocketAddr> = Vec::new();
     let mut add = |a: SocketAddr| {
         let a = SocketAddr::new(a.ip().to_canonical(), a.port());
-        if allowed(&a, listen) && !out.contains(&a) && out.len() < PUNCH_MAX_ADDRS {
+        if allowed(&a, loopback) && !out.contains(&a) && out.len() < PUNCH_MAX_ADDRS {
             out.push(a);
         }
     };
+    for a in before {
+        add(*a);
+    }
     for l in listen {
         if l.ip().is_unspecified() {
             for ip in crate::mdns::local_ips(&l.ip().to_string()) {
@@ -229,38 +248,33 @@ pub fn punch_candidates(listen: &[SocketAddr], observed: &[IpAddr]) -> Vec<Socke
     out
 }
 
-/// Reads the candidates of the other side (P3); `None` for a wrong argument.
-pub fn punch_targets(v: &Value, listen: &[SocketAddr]) -> Option<Vec<SocketAddr>> {
+/// Reads the candidates of the other side (P3); `None` for a wrong argument. Addresses for QUIC
+/// are one unless this node has said that it can do that (`FEATURE_QUIC`).
+pub fn punch_targets(v: &Value, listen: &PunchAddrs, quic: bool) -> Option<PunchAddrs> {
     let Value::Array(list) = v else { return None };
-    if list.is_empty() || list.len() > PUNCH_MAX_ADDRS {
+    if list.is_empty() {
         return None;
     }
-    let mut out = Vec::new();
+    let loopback = punch_loopback(listen);
+    let mut out = PunchAddrs::default();
+    let mut count = [0; 2];
     for x in list {
         let Value::Bytes(b) = x else { return None };
-        let Ok(DialTarget::Tcp {
-            host,
-            port,
-            family: None,
-        }) = dial_target(b)
-        else {
-            return None;
+        let over_quic = quic_target(b).filter(|_| quic);
+        let a = over_quic.or_else(|| tcp_target(b))?;
+        let (to, n) = match over_quic {
+            Some(_) => (&mut out.quic, &mut count[1]),
+            None => (&mut out.tcp, &mut count[0]),
         };
-        let ip: IpAddr = host.parse().ok()?;
-        let a = SocketAddr::new(ip.to_canonical(), port);
-        if allowed(&a, listen) && !out.contains(&a) {
-            out.push(a);
+        *n += 1;
+        if *n > PUNCH_MAX_ADDRS {
+            return None;
+        }
+        if allowed(&a, loopback) && !to.contains(&a) {
+            to.push(a);
         }
     }
     Some(out)
-}
-
-fn addrs_value(a: &[SocketAddr]) -> Value {
-    Value::Array(
-        a.iter()
-            .map(|x| Value::Bytes(socket_multiaddr(x)))
-            .collect(),
-    )
 }
 
 /// The own listening address to dial `target` from (same family).
@@ -281,8 +295,10 @@ async fn punch(ctx: Arc<PunchCtx>, call: Call) -> Result<Value, CallError> {
         return Err(call_error(CODE_FORBIDDEN, Some("only over a relay")));
     }
     let listen = ctx.listen.lock().unwrap().clone();
+    let node = ctx.node.get().and_then(Weak::upgrade);
+    let quic = node.as_ref().is_some_and(|n| n.quic.is_some());
     let targets = match call.args.as_slice() {
-        [v] => punch_targets(v, &listen),
+        [v] => punch_targets(v, &listen, quic),
         _ => None,
     }
     .ok_or_else(|| {
@@ -291,6 +307,7 @@ async fn punch(ctx: Arc<PunchCtx>, call: Call) -> Result<Value, CallError> {
             Some("a list of 1 to 8 ip4/ip6 tcp multiaddrs"),
         )
     })?;
+    let quic = !targets.quic.is_empty();
     let peer = call.peer.clone().map(|p| p.0).unwrap_or_default();
     {
         let mut st = ctx.state.lock().unwrap();
@@ -304,23 +321,20 @@ async fn punch(ctx: Arc<PunchCtx>, call: Call) -> Result<Value, CallError> {
         st.pending
             .insert(peer, (targets, now, conn_key(&call.conn)));
     }
-    // B also needs its public IP (D5): ask briefly if none is known yet
-    if ctx.observed.lock().unwrap().is_empty()
-        && let Some(node) = ctx.node.get().and_then(Weak::upgrade)
-    {
-        let conns = admin_conns(&node.admin);
-        let _ = tokio::time::timeout(Duration::from_secs(2), refresh_observed(&ctx, &conns)).await;
-    }
-    let observed = ctx.observed.lock().unwrap().clone();
-    Ok(addrs_value(&punch_candidates(&listen, &observed)))
+    // B also needs its public address (D5)
+    let seen = seen_now(&ctx, node.as_deref(), Duration::from_secs(2)).await;
+    Ok(punch_value(&punch_own(&listen, &seen, quic)))
 }
 
-/// B: dial every candidate of A at once and serve what comes like an incoming connection.
+/// B: dial every candidate of A at once and serve what comes like an incoming connection. Over QUIC only
+/// A dials, B lets it in.
 async fn sync(ctx: Arc<PunchCtx>, call: Call) -> Result<Value, CallError> {
-    let peer = call.peer.clone().map(|p| p.0).unwrap_or_default();
+    let Some(peer) = call.peer.clone() else {
+        return Ok(Value::Null);
+    };
     let pending = {
         let mut st = ctx.state.lock().unwrap();
-        match st.pending.remove(&peer) {
+        match st.pending.remove(&peer.0) {
             Some((t, at, key))
                 if at.elapsed() < PUNCH_SYNC_WINDOW && key == conn_key(&call.conn) =>
             {
@@ -333,19 +347,37 @@ async fn sync(ctx: Arc<PunchCtx>, call: Call) -> Result<Value, CallError> {
     let (Some(targets), Some(node)) = (pending, ctx.node.get().and_then(Weak::upgrade)) else {
         return Ok(Value::Null);
     };
-    let listen = ctx.listen.lock().unwrap().clone();
-    let tasks: Vec<_> = targets
-        .into_iter()
-        .filter_map(|t| local_for(&listen, &t).map(|l| (l, t)))
-        .map(|(l, t)| {
-            let shared = node.shared.clone();
-            tokio::spawn(async move {
-                if let Ok(Ok(s)) = tokio::time::timeout(PUNCH_TIMEOUT, dial_from(l, t)).await {
-                    serve_conn(&shared, Box::new(s), Some(t));
+    let listen = ctx.listen.lock().unwrap().tcp.clone();
+    let mut tasks = Vec::new();
+    for t in targets.quic {
+        let from = |p: &Arc<QuicPorts>| quic_listening(p, t).map(|_| p.clone());
+        if let Some(ports) = node.quic.as_ref().and_then(from) {
+            let (mgr, peer) = (node.mgr.clone(), peer.clone());
+            tasks.push(tokio::spawn(async move {
+                let open = punch_open(&ports, &mgr, &peer, t);
+                let _ = tokio::time::timeout(PUNCH_TIMEOUT, open).await;
+            }));
+        }
+    }
+    let quic = !tasks.is_empty();
+    for t in targets.tcp {
+        let Some(l) = local_for(&listen, &t) else {
+            continue;
+        };
+        let (shared, mgr, peer) = (node.shared.clone(), node.mgr.clone(), peer.clone());
+        tasks.push(tokio::spawn(async move {
+            if quic {
+                tokio::time::sleep(PUNCH_TCP_AFTER).await;
+                if punch_direct(&mgr, &peer) {
+                    return;
                 }
-            })
-        })
-        .collect();
+            }
+            if let Ok(Ok(s)) = tokio::time::timeout(PUNCH_TIMEOUT, dial_from(l, t)).await {
+                serve_conn(&shared, Box::new(s), Some(t));
+            }
+        }));
+    }
+    drop(node);
     for t in tasks {
         let _ = t.await;
     }
@@ -357,7 +389,7 @@ fn describe(name: &str) -> Value {
     crate::schema::json_value(&match name {
         "node.nat.punch" => serde_json::json!({
             "desc": "exchanges candidates for a direct connection; only over a relay (12.4)",
-            "args": {"t": "tuple", "elems": [{"t": "array", "items": {"t": "bytes", "max": 64}, "max": PUNCH_MAX_ADDRS}]},
+            "args": {"t": "tuple", "elems": [{"t": "array", "items": {"t": "bytes", "max": 64}, "max": 2 * PUNCH_MAX_ADDRS}]},
             "result": {"t": "array", "items": {"t": "bytes"}}, "timeoutS": 10}),
         _ => serde_json::json!({
             "desc": "both sides dial now (12.4)",
@@ -365,7 +397,7 @@ fn describe(name: &str) -> Value {
     })
 }
 
-/// `node.nat.punch` and `node.nat.sync` (P1) of a node with `"nat"` and a TCP listener.
+/// `node.nat.punch` and `node.nat.sync` (P1) of a node with `"nat"` that listens for TCP or QUIC.
 pub fn punch_methods(ctx: Arc<PunchCtx>) -> Vec<ServiceMethod> {
     let c2 = ctx.clone();
     vec![
@@ -384,35 +416,26 @@ pub fn punch_methods(ctx: Arc<PunchCtx>) -> Vec<ServiceMethod> {
     ]
 }
 
-/// Asks up to 3 peers connected over TCP or QUIC how they see this node (12.2) and keeps the
-/// public IPs.
-pub async fn refresh_observed(ctx: &PunchCtx, conns: &[RpcConn]) {
-    let mut ips = Vec::new();
-    for c in conns
-        .iter()
-        .filter(|c| remote_addr(c).is_some() && !crate::pool::probe_conn(c))
-        .take(3)
-    {
-        if let Ok(Ok(Value::Bytes(b))) =
-            tokio::time::timeout(Duration::from_secs(5), crate::guests::ask_observed(c)).await
-            && let Ok(DialTarget::Tcp { host, .. } | DialTarget::Quic { host, .. }) =
-                dial_target(&b)
-            && let Ok(ip) = host.parse::<IpAddr>()
-            && crate::lookup::addr_scope(&b) == crate::lookup::SCOPE_PUBLIC
-            && !ips.contains(&ip)
-        {
-            ips.push(ip);
-        }
+/// How others see this node: asked again when it is over a minute old, for at most `limit`.
+async fn seen_now(ctx: &PunchCtx, node: Option<&NodeParts>, limit: Duration) -> PunchSeen {
+    let seen = ctx.observed.lock().unwrap().clone();
+    let Some(node) = node else { return seen };
+    if seen.at.is_some_and(|t| t.elapsed() < PUNCH_SEEN_FOR) {
+        return seen;
     }
-    if !ips.is_empty() {
-        *ctx.observed.lock().unwrap() = ips;
+    let listen = ctx.listen.lock().unwrap().quic.clone();
+    let now = ask_seen(&admin_conns(&node.admin), &listen, limit).await;
+    if now.ips.is_empty() {
+        return seen;
     }
+    *ctx.observed.lock().unwrap() = now.clone();
+    now
 }
 
 /// Error of `hole_punch`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum PunchError {
-    /// the node cannot punch (no TCP listener, not set up)
+    /// the node cannot punch (no listener for TCP or QUIC, not set up)
     NotReady,
     /// the other side does not offer it or refused (code)
     Refused(u64),
@@ -438,82 +461,26 @@ pub async fn hole_punch(ctx: &PunchCtx, relayed: &RpcConn) -> Result<RpcConn, Pu
     let node = ctx.node.get().and_then(Weak::upgrade);
     let node = node.ok_or(PunchError::NotReady)?;
     let listen = ctx.listen.lock().unwrap().clone();
-    if listen.is_empty() {
+    // addresses for QUIC only to a node that knows them, others answer 400
+    let hello = relayed.remote_hello.as_ref();
+    let knows = hello.is_some_and(|h| h.features & FEATURE_QUIC != 0);
+    let quic = node.quic.is_some() && knows;
+    if listen.tcp.is_empty() && (listen.quic.is_empty() || !quic) {
         return Err(PunchError::NotReady);
     }
     let peer = relayed.peer.clone().ok_or(PunchError::NotReady)?;
-    if ctx.observed.lock().unwrap().is_empty() {
-        refresh_observed(ctx, &admin_conns(&node.admin)).await;
-    }
     for _ in 0..PUNCH_ATTEMPTS {
-        let own = punch_candidates(&listen, &ctx.observed.lock().unwrap().clone());
+        let seen = seen_now(ctx, Some(&node), Duration::from_secs(5)).await;
+        let own = punch_value(&punch_own(&listen, &seen, quic));
         let t0 = Instant::now();
-        let answer = crate::rpc::invoke_name(relayed, "node.nat.punch", vec![addrs_value(&own)])
+        let answer = crate::rpc::invoke_name(relayed, "node.nat.punch", vec![own])
             .await
             .map_err(|e| PunchError::Refused(e.code))?;
         let rtt = t0.elapsed();
-        let Some(targets) = punch_targets(&answer, &listen) else {
+        let Some(targets) = punch_targets(&answer, &listen, quic) else {
             return Err(PunchError::Failed);
         };
-        let pairs: Vec<(SocketAddr, SocketAddr)> = targets
-            .iter()
-            .filter_map(|t| local_for(&listen, t).map(|l| (l, *t)))
-            .collect();
-        let (tx, mut rx) = mpsc::unbounded_channel::<TcpStream>();
-        let _guard = {
-            let mut w = waiters().lock().unwrap();
-            let keys: Vec<(u16, SocketAddr)> = pairs.iter().map(|(l, t)| (l.port(), *t)).collect();
-            for k in &keys {
-                w.insert(*k, tx.clone());
-            }
-            WaitGuard(keys)
-        };
-        if crate::api::notify(relayed, "node.nat.sync", vec![])
-            .await
-            .is_err()
-        {
-            continue;
-        }
-        tokio::time::sleep(rtt / 2).await;
-        for (l, t) in pairs.clone() {
-            let tx = tx.clone();
-            tokio::spawn(async move {
-                if let Ok(Ok(s)) = tokio::time::timeout(PUNCH_TIMEOUT, dial_from(l, t)).await {
-                    let _ = tx.send(s);
-                }
-            });
-        }
-        drop(tx);
-        let deadline = tokio::time::sleep(PUNCH_TIMEOUT);
-        tokio::pin!(deadline);
-        let (won_tx, mut won_rx) = mpsc::unbounded_channel();
-        let mut handshakes = 0usize;
-        let mut streams_open = true;
-        let won = loop {
-            tokio::select! {
-                s = rx.recv(), if streams_open => match s {
-                    Some(s) => {
-                        handshakes += 1;
-                        let (won_tx, peer, node_hs, hello) =
-                            (won_tx.clone(), peer.clone(), node.setup.handshake, own_hello(&node, &peer));
-                        tokio::spawn(async move {
-                            let r = initiate(s, &node_hs, &peer, &hello).await;
-                            let _ = won_tx.send(r);
-                        });
-                    }
-                    None => streams_open = false,
-                },
-                r = won_rx.recv(), if handshakes > 0 => {
-                    handshakes -= 1;
-                    if let Some(Ok(sc)) = r {
-                        break Some(sc);
-                    }
-                }
-                _ = &mut deadline => break None,
-            }
-        };
-        if let Some(sc) = won {
-            // later winners are closed when their task's sender is gone
+        if let Some(sc) = punch_once(&node, relayed, &peer, &listen.tcp, targets, rtt).await {
             let conn = crate::run::adopt(&node, sc);
             // calls still running over the relay finish first (5.2, 12.4)
             goaway_rpc(relayed, GOAWAY_DIRECT, DEFAULT_DRAIN_GRACE, None);
@@ -521,6 +488,88 @@ pub async fn hole_punch(ctx: &PunchCtx, relayed: &RpcConn) -> Result<RpcConn, Pu
         }
     }
     Err(PunchError::Failed)
+}
+
+/// One attempt: the first connection that works. What the others have begun ends with it.
+async fn punch_once(
+    node: &Arc<NodeParts>,
+    relayed: &RpcConn,
+    peer: &crate::PeerId,
+    listen: &[SocketAddr],
+    targets: PunchAddrs,
+    rtt: Duration,
+) -> Option<SecureConn> {
+    let reaches = |p: &Arc<QuicPorts>, t: &SocketAddr| quic_listening(p, *t).is_some();
+    let quic: Vec<(Arc<QuicPorts>, SocketAddr)> = targets
+        .quic
+        .iter()
+        .filter_map(|t| node.quic.clone().filter(|p| reaches(p, t)).map(|p| (p, *t)))
+        .collect();
+    let pairs: Vec<(SocketAddr, SocketAddr)> = targets
+        .tcp
+        .iter()
+        .filter_map(|t| local_for(listen, t).map(|l| (l, *t)))
+        .collect();
+    let (tx, mut rx) = mpsc::unbounded_channel::<TcpStream>();
+    let _guard = {
+        let mut w = waiters().lock().unwrap();
+        let keys: Vec<(u16, SocketAddr)> = pairs.iter().map(|(l, t)| (l.port(), *t)).collect();
+        for k in &keys {
+            w.insert(*k, tx.clone());
+        }
+        WaitGuard(keys)
+    };
+    if quic.is_empty() && pairs.is_empty() {
+        return None;
+    }
+    let started = crate::api::notify(relayed, "node.nat.sync", vec![]).await;
+    started.ok()?;
+    tokio::time::sleep(rtt / 2).await;
+    let hello = Arc::new(own_hello(node, peer));
+    let hs = node.setup.handshake;
+    let after = match quic.is_empty() {
+        true => Duration::ZERO,
+        false => PUNCH_TCP_AFTER,
+    };
+    let mut attempts: JoinSet<Option<SecureConn>> = JoinSet::new();
+    for (ports, t) in quic {
+        let (peer, hello) = (peer.clone(), hello.clone());
+        attempts.spawn(async move {
+            let e = quic_listening(&ports, t)?;
+            let cfg = HandshakeConfig {
+                remote: Some(&peer),
+                ..hs
+            };
+            Some(dial_quic(&e, t, &cfg, &hello).await.ok()?.control)
+        });
+    }
+    for (l, t) in pairs {
+        let tx = tx.clone();
+        attempts.spawn(async move {
+            tokio::time::sleep(after).await;
+            if let Ok(s) = dial_from(l, t).await {
+                let _ = tx.send(s);
+            }
+            None
+        });
+    }
+    let won = async {
+        loop {
+            tokio::select! {
+                Some(s) = rx.recv() => {
+                    let (peer, hello) = (peer.clone(), hello.clone());
+                    attempts.spawn(async move { initiate(s, &hs, &peer, &hello).await.ok() });
+                }
+                Some(r) = attempts.join_next(), if !attempts.is_empty() => {
+                    if let Ok(Some(sc)) = r {
+                        return sc;
+                    }
+                }
+            }
+        }
+    };
+    // `tx` lives until here, so there is always something to wait for
+    tokio::time::timeout(PUNCH_TIMEOUT, won).await.ok()
 }
 
 /// All connections the node tracks (in `admin.peers`).
@@ -551,7 +600,7 @@ async fn initiate(
     hs: &HandshakeConfig<'static>,
     peer: &crate::PeerId,
     hello: &Hello,
-) -> Result<crate::transport::SecureConn, TransportError> {
+) -> Result<SecureConn, TransportError> {
     let addr = s.peer_addr().ok();
     let cell = Mutex::new(Some(Box::new(s) as BoxStream));
     let cfg = HandshakeConfig {
@@ -593,8 +642,10 @@ mod tests {
             let mut st = ctx.state.lock().unwrap();
             st.calls.insert(b"old".to_vec(), vec![at(0)]);
             st.calls.insert(b"both".to_vec(), vec![at(0), at(30)]);
-            st.pending.insert(b"old".to_vec(), (vec![], at(50), 0));
-            st.pending.insert(b"new".to_vec(), (vec![], at(51), 0));
+            st.pending
+                .insert(b"old".to_vec(), (PunchAddrs::default(), at(50), 0));
+            st.pending
+                .insert(b"new".to_vec(), (PunchAddrs::default(), at(51), 0));
         }
         sweep_punch(&ctx, at(60));
         let st = ctx.state.lock().unwrap();

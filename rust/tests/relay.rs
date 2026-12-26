@@ -623,12 +623,16 @@ async fn hole_punch_rules() {
     );
     let ma = |t: &str| Value::Bytes(parse_multiaddr(t).unwrap());
     let list = |v: Vec<Value>| Value::Array(v);
+    let punch_targets = |v: &Value, at: std::net::SocketAddr| {
+        let (tcp, quic) = (vec![at], vec![]);
+        alligator::punch_targets(v, &PunchAddrs { tcp, quic }, false).map(|t| t.tcp)
+    };
     assert_eq!(
-        punch_targets(&list(vec![ma("/ip4/127.0.0.1/tcp/1")]), &[any]),
+        punch_targets(&list(vec![ma("/ip4/127.0.0.1/tcp/1")]), any),
         Some(vec![])
     );
     assert_eq!(
-        punch_targets(&list(vec![ma("/ip4/127.0.0.1/tcp/1")]), &[lo]),
+        punch_targets(&list(vec![ma("/ip4/127.0.0.1/tcp/1")]), lo),
         Some(vec!["127.0.0.1:1".parse().unwrap()])
     );
     // multicast, link-local, port 0 are left out; dns, unix and an empty list are wrong
@@ -639,17 +643,17 @@ async fn hole_punch_rules() {
                 ma("/ip6/fe80::1/tcp/1"),
                 ma("/ip4/203.0.113.7/tcp/0")
             ]),
-            &[any]
+            any
         ),
         Some(vec![])
     );
     assert_eq!(
-        punch_targets(&list(vec![ma("/dns4/example.org/tcp/1")]), &[any]),
+        punch_targets(&list(vec![ma("/dns4/example.org/tcp/1")]), any),
         None
     );
-    assert_eq!(punch_targets(&list(vec![]), &[any]), None);
+    assert_eq!(punch_targets(&list(vec![]), any), None);
     assert_eq!(
-        punch_targets(&list(vec![ma("/ip4/1.2.3.4/tcp/1"); 9]), &[any]),
+        punch_targets(&list(vec![ma("/ip4/1.2.3.4/tcp/1"); 9]), any),
         None
     );
 }

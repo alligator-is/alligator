@@ -76,6 +76,10 @@ const FeatureKeySync uint64 = 16
 // FeatureRenewed is bit 5 of features, only with bit 4: it has renewals already.
 const FeatureRenewed uint64 = 32
 
+// FeatureQUIC is bit 6 of features: this node dials over QUIC, too, and takes addresses for QUIC in
+// node.nat.punch (12.4) and node.nat.dialback (12.2).
+const FeatureQUIC uint64 = 64
+
 // WithMetadataLevel sets bits 0–1 of features to level.
 func WithMetadataLevel(features uint64, level int) uint64 {
 	return features&^3 | uint64(level)

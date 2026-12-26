@@ -73,6 +73,9 @@ test("node.nat.observed and node.nat.dialback without a right", async (t) => {
 	// checks before dialing: they use up nothing
 	assert.equal(await code(invokeName(c, "node.nat.dialback", [])), 400);
 	assert.equal(await code(invokeName(c, "node.nat.dialback", [parseMultiaddr("/dns/localhost/tcp/1")])), 400);
+	// no QUIC in TypeScript (3.2)
+	assert.equal(await code(invokeName(c, "node.nat.dialback", [parseMultiaddr("/ip4/127.0.0.1/udp/1/quic-v1")])), 400);
+	assert.equal(c.sc.remoteHello!.features & 64n, 0n);
 	assert.equal(await code(invokeName(c, "node.nat.dialback", [parseMultiaddr("/ip4/10.1.2.3/tcp/1")])), 403);
 
 	const port = await listener(t, 3);
@@ -84,6 +87,9 @@ test("node.nat.observed and node.nat.dialback without a right", async (t) => {
 	assert.equal(await invokeName(c4, "node.nat.dialback", [target]), false);
 	// hole punching only over a relay (12.4, P1)
 	assert.equal(await code(invokeName(c, "node.nat.punch", [[target]])), 403);
+	// eight addresses in a minute (9.2)
+	for (let i = 1; i < 8; i++) assert.equal(await invokeName(c, "node.nat.dialback", [parseMultiaddr(`/ip4/127.0.0.1/tcp/${await listener(t, 3)}`)]), true);
+	assert.equal(await code(invokeName(c, "node.nat.dialback", [parseMultiaddr("/ip4/127.0.0.1/tcp/1")])), 429);
 });
 
 test("nat false removes the methods", async (t) => {

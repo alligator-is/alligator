@@ -73,6 +73,9 @@ strip -o /out/mainline-peer /target/mainline-peer-build/debug/mainline-peer`,
  * driver is kept by the hash of the sources (/target/<name>/<hash>-<kind>, the newest 5), a new one is
  * built anew, and only one checkout builds at a time: otherwise its Cargo could still find what
  * another one has built since the fingerprints were removed.
+ *
+ * `rust:1-alpine` gets a new Rust some days after its release, so it may be older than `rust-version`
+ * in Cargo.toml (PLANUNG AV2). For these checks that does not matter.
  */
 function rustScript(names: string[], release: boolean): string {
 	const kind = release ? "release" : "debug";
@@ -87,7 +90,7 @@ build=
 for d in ${all}; do [ -f /target/$d/$h ] || build=1; done
 if [ -n "$build" ]; then
   rm -rf /target/${kind}/.fingerprint/alligator-is-*
-  ${release ? 'RUSTFLAGS="-C target-feature=-crt-static" ' : ""}cargo build --quiet --offline --locked -p alligator-is ${names.map((n) => `--bin ${n}`).join(" ")} --target-dir /target${release ? " --release" : ""}
+  ${release ? 'RUSTFLAGS="-C target-feature=-crt-static" ' : ""}cargo build --quiet --offline --locked --ignore-rust-version -p alligator-is ${names.map((n) => `--bin ${n}`).join(" ")} --target-dir /target${release ? " --release" : ""}
   for d in ${all}; do
     mkdir -p /target/$d
     strip -o /target/$d.new /target/${kind}/$d

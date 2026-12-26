@@ -230,7 +230,8 @@ func RunNode(path string, opts RunOptions) (*RunningNode, error) {
 		methods = append(methods, ForwardMethods(c.Forward)...)
 	}
 	// reachability help for other nodes, each part only if switched on (12.2, PLANUNG Y2)
-	for _, m := range natMethods(setup.Handshake, dialbacks) {
+	dialsQUIC := c.Connect.QUIC && c.Metadata != 2
+	for _, m := range natMethods(setup.Handshake, dialbacks, dialsQUIC) {
 		if m.Name == "node.nat.observed" && c.Nat.Observe || m.Name == "node.nat.dialback" && c.Nat.Dialback {
 			// a guest of the relay asks for its own address before it punches (RF2)
 			m.Guests = c.Relay.Guests && m.Name == "node.nat.observed"
@@ -255,7 +256,7 @@ func RunNode(path string, opts RunOptions) (*RunningNode, error) {
 		methods = append(methods, DHTJoinMethod(join, DefaultDHTIDs.Join))
 	}
 	var punch *punchCtx
-	if c.Nat.Punch && len(setup.Listen) > 0 { // hole punching over a relay (12.4, P1)
+	if c.Nat.Punch && (len(setup.Listen) > 0 || dialsQUIC && len(setup.QUICListen) > 0) { // hole punching over a relay (12.4, P1)
 		punch = newPunchCtx()
 		methods = append(methods, punchMethods(punch)...)
 	}
@@ -287,7 +288,7 @@ func RunNode(path string, opts RunOptions) (*RunningNode, error) {
 		renewer:    renewer,
 		find:       newNodeFinder(c, setup.Keys, opts),
 		quic:       newQUICPorts(setup.Handshake.Seed),
-		dialsQUIC:  c.Connect.QUIC && c.Metadata != 2,
+		dialsQUIC:  dialsQUIC,
 	}
 	self = n
 	now := n.find.now
@@ -335,6 +336,9 @@ func RunNode(path string, opts RunOptions) (*RunningNode, error) {
 	features := uint64(c.Metadata)
 	if c.Relay.Guests {
 		features |= FeatureGuests
+	}
+	if dialsQUIC {
+		features |= FeatureQUIC
 	}
 	nc := NodeConfig{
 		Accept:   AcceptConfig{Handshake: setup.Handshake},
@@ -536,7 +540,7 @@ func startRunNode(ctx context.Context, n *RunningNode, loaded *LoadedNode, opts 
 		bound := ln.Addr().(*net.TCPAddr)
 		if n.punch != nil {
 			n.punch.mu.Lock()
-			n.punch.listen = append(n.punch.listen, unmapped(bound.AddrPort()))
+			n.punch.listen.tcp = append(n.punch.listen.tcp, unmapped(bound.AddrPort()))
 			n.punch.mu.Unlock()
 		}
 		if first == nil {
@@ -552,10 +556,15 @@ func startRunNode(ctx context.Context, n *RunningNode, loaded *LoadedNode, opts 
 	if err != nil {
 		return parts, err
 	}
+	if n.punch != nil && n.dialsQUIC {
+		n.punch.mu.Lock()
+		n.punch.listen.quic = quic
+		n.punch.mu.Unlock()
+	}
 	// reachability (12.2, E1–E5): only with connections, otherwise 0 bytes
 	var bound []netip.AddrPort
 	var ips []string
-	var ports []uint16 // port mapping only for IPv4 (PLANUNG J4)
+	var ports, quicPorts []uint16 // port mapping only for IPv4 (PLANUNG J4)
 	for _, a := range n.Addresses {
 		if ap, err := netip.ParseAddrPort(a); err == nil {
 			bound = append(bound, unmapped(ap))
@@ -569,6 +578,9 @@ func startRunNode(ctx context.Context, n *RunningNode, loaded *LoadedNode, opts 
 	ips = append(ips, ws...)
 	for _, a := range quic {
 		ips = append(ips, a.Addr().String())
+		if a.Addr().Is4() && !slices.Contains(quicPorts, a.Port()) {
+			quicPorts = append(quicPorts, a.Port())
+		}
 	}
 	n.Admin.SetListen(ListenMultiaddrs(bound, quic))
 	base := Announce(setup.Lookup)
@@ -624,14 +636,14 @@ func startRunNode(ctx context.Context, n *RunningNode, loaded *LoadedNode, opts 
 		n.Admin.mainline = n.mainline
 		n.Admin.mu.Unlock()
 	}
-	if c.PortMapping { // forwarding at the router (12.2, D7), only on request; for the DHT its UDP port too
+	if c.PortMapping { // forwarding at the router (12.2, D7), only on request; for QUIC and the DHT the UDP port
 		rec.mapper = &portMapper{done: make(chan struct{})}
 		n.mapper = rec.mapper
-		go portMapLoop(ctx, rec.mapper, ports, udp)
+		go portMapLoop(ctx, rec.mapper, ports, quicPorts, udp)
 	}
 	recheck, rechecks := reachRecheck()
 	parts.recheck = recheck
-	go reachLoop(ctx, rec, bound, rechecks)
+	go reachLoop(ctx, rec, bound, quic, rechecks)
 	// relays (12.3, PLANUNG U1–U6): a reservation at each, not while public
 	n.Admin.SetRelays(c.Relay.Use)
 	wake := newRelayWake()

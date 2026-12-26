@@ -4,10 +4,11 @@
 
 use crate::Hello;
 use crate::Value;
-use crate::multiaddr::{DialTarget, dial_target, parse_multiaddr};
+use crate::multiaddr::parse_multiaddr;
 use crate::noise::HandshakeConfig;
 use crate::quic_dial::quic_multiaddr;
 use crate::quic_node::transport_of;
+use crate::quic_punch::{dialback_quic, quic_target, tcp_target};
 use crate::rpc::{
     CODE_BAD_REQUEST, CODE_FORBIDDEN, CODE_TOO_MANY, Call, CallError, ServiceMethod, call_error,
     handler, remote_addr,
@@ -27,7 +28,7 @@ pub const NAT_DIALBACK_ID: u64 = 60;
 /// Window for the dialbacks of a caller (SPEC 9.2, PLANUNG E6).
 pub const DIALBACK_GAP: Duration = Duration::from_secs(60);
 /// At most this many dialbacks per caller and minute, each address at most once (E6).
-pub const DIALBACK_PER_CALLER: usize = 4;
+pub const DIALBACK_PER_CALLER: usize = 8;
 /// At most this many dialbacks at the same time in a node (PLANUNG N5).
 pub const DIALBACK_PARALLEL: usize = 4;
 /// Deadline for the handshake of a dialback (PLANUNG N4).
@@ -53,8 +54,8 @@ pub fn socket_multiaddr(a: &SocketAddr) -> Vec<u8> {
 /// The dialbacks of a node.
 #[derive(Default)]
 pub(crate) struct Dialbacks {
-    /// per caller: target and time of the dialbacks in the last minute
-    last: HashMap<Vec<u8>, Vec<(SocketAddr, Instant)>>,
+    /// per caller: address and time of the dialbacks in the last minute
+    last: HashMap<Vec<u8>, Vec<(Vec<u8>, Instant)>>,
     running: usize,
 }
 
@@ -90,27 +91,23 @@ fn observed(call: &Call) -> Result<Value, CallError> {
     })
 }
 
-/// Checks a dialback (N4, N5) and returns the target and a place among the running ones.
-fn admit(call: &Call, state: &Arc<Mutex<Dialbacks>>) -> Result<(SocketAddr, Running), CallError> {
+/// The target of a dialback, over QUIC or not, and its place among the running ones.
+type Admitted = (SocketAddr, bool, Running);
+
+/// Checks a dialback (N4, N5); `quic`: this node dials over QUIC, too.
+fn admit(call: &Call, state: &Arc<Mutex<Dialbacks>>, quic: bool) -> Result<Admitted, CallError> {
     let [Value::Bytes(ma)] = call.args.as_slice() else {
         return Err(call_error(CODE_BAD_REQUEST, Some("one multiaddr")));
     };
-    let Ok(DialTarget::Tcp {
-        host,
-        port,
-        family: None,
-    }) = dial_target(ma)
-    else {
+    let over_quic = quic_target(ma).filter(|_| quic);
+    let Some(target) = over_quic.or_else(|| tcp_target(ma)) else {
         return Err(call_error(
             CODE_BAD_REQUEST,
             Some("only ip4 or ip6 with tcp"),
         ));
     };
-    let ip: IpAddr = host
-        .parse()
-        .map_err(|_| call_error(CODE_BAD_REQUEST, Some("only ip4 or ip6 with tcp")))?;
     let from = remote_addr(&call.conn).map(|a| a.ip().to_canonical());
-    if from != Some(ip.to_canonical()) {
+    if from != Some(target.ip()) {
         return Err(call_error(
             CODE_FORBIDDEN,
             Some("not the address of the caller"),
@@ -120,26 +117,26 @@ fn admit(call: &Call, state: &Arc<Mutex<Dialbacks>>) -> Result<(SocketAddr, Runn
     let mut s = state.lock().unwrap();
     let now = Instant::now();
     drop_dialbacks(&mut s, now);
-    let target = SocketAddr::new(ip, port);
     let mine = s.last.get(&peer).map_or(&[][..], |v| v.as_slice());
     if mine.len() >= DIALBACK_PER_CALLER
-        || mine.iter().any(|(a, _)| *a == target)
+        || mine.iter().any(|(a, _)| a == ma)
         || s.running >= DIALBACK_PARALLEL
     {
         return Err(call_error(CODE_TOO_MANY, Some("dialback")));
     }
-    s.last.entry(peer).or_default().push((target, now));
+    s.last.entry(peer).or_default().push((ma.clone(), now));
     s.running += 1;
     drop(s);
-    Ok((SocketAddr::new(ip, port), Running(state.clone())))
+    Ok((target, over_quic.is_some(), Running(state.clone())))
 }
 
 async fn dialback(
     call: Call,
     hs: HandshakeConfig<'static>,
     state: Arc<Mutex<Dialbacks>>,
+    quic: bool,
 ) -> Result<Value, CallError> {
-    let (target, _running) = admit(&call, &state)?;
+    let (target, over_quic, _running) = admit(&call, &state, quic)?;
     let Some(peer) = call.peer.clone() else {
         return Ok(Value::Bool(false));
     };
@@ -148,6 +145,9 @@ async fn dialback(
         ..hs
     };
     // the probe calls nothing; dropping it closes the connection at once
+    if over_quic {
+        return Ok(Value::Bool(dialback_quic(target, &cfg).await));
+    }
     let ok = tokio::time::timeout(
         DIALBACK_TIMEOUT,
         connect_hello(target, &cfg, &Hello::default()),
@@ -174,13 +174,15 @@ fn describe(name: &str) -> Value {
 /// `node.nat.observed` and `node.nat.dialback` with the own identity of the node
 /// (`hs.remote` is set per call).
 pub fn nat_methods(hs: HandshakeConfig<'static>) -> Vec<ServiceMethod> {
-    nat_methods_of(hs, Arc::default())
+    nat_methods_of(hs, Arc::default(), true)
 }
 
-/// `nat_methods` for a node that removes from `state` what is over (13.3).
+/// `nat_methods` for a node that removes from `state` what is over (13.3); `quic`: it dials over QUIC,
+/// too.
 pub(crate) fn nat_methods_of(
     hs: HandshakeConfig<'static>,
     state: Arc<Mutex<Dialbacks>>,
+    quic: bool,
 ) -> Vec<ServiceMethod> {
     vec![
         ServiceMethod {
@@ -193,7 +195,7 @@ pub(crate) fn nat_methods_of(
             name: "node.nat.dialback".into(),
             id: NAT_DIALBACK_ID,
             describe: Some(describe("node.nat.dialback")),
-            handler: handler(move |call: Call| dialback(call, hs, state.clone())),
+            handler: handler(move |call: Call| dialback(call, hs, state.clone(), quic)),
         },
     ]
 }
@@ -207,7 +209,7 @@ mod tests {
     fn sweep_of_the_dialbacks() {
         let start = Instant::now();
         let at = |s: u64| start + Duration::from_secs(s);
-        let to = |port: u16| SocketAddr::from(([192, 0, 2, 1], port));
+        let to = |port: u16| socket_multiaddr(&SocketAddr::from(([192, 0, 2, 1], port)));
         let d = Mutex::new(Dialbacks {
             last: HashMap::from([
                 (b"old".to_vec(), vec![(to(1), at(0))]),

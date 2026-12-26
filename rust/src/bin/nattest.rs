@@ -18,10 +18,12 @@
 //! with this first command:
 //! - `find <peer>`: connects with nothing but the peer ID: `{"find", "start", "ms", "via"}`,
 //!   `via` is `direct` or `relay`
-//! - `conns <peer>`: the open connections to the peer: `{"at", "conns": [{"via", "addr"}]}`
+//! - `conns <peer>`: the open connections to the peer: `{"at", "conns": [{"via", "addr",
+//!   "transport", "out"}]}`, `out`: dialed by this node
 //! - `echo <peer>`: calls echo, at most 5 s: `{"echo", "ms"}`, with `"error"` when it fails
-//! - `status <peer>`: the peer's `admin.status`: `{"status", "reach", "relays", "keep"}` with
-//!   the held reservations and the state of each kept peer
+//! - `status <peer>`: the peer's `admin.status`: `{"status", "reach", "addresses", "relays",
+//!   "keep"}` with the addresses of its record, the held reservations and the state of each kept
+//!   peer
 //!
 //! WebSocket (PLANUNG WS.6): the first line also names the URLs of the WebSocket listeners;
 //! `ALLIGATOR_WS_IDLE_MS` shortens ping and dead time of the listeners; after the echo the dial
@@ -31,7 +33,8 @@
 //! `ALLIGATOR_DIAL_TRIES` limits the dial attempts (default 150, 200 ms apart).
 //!
 //! QUIC (SPEC 3.2): the first line names the addresses for TCP and QUIC, too; `<multiaddr>` may be
-//! several with commas between them, which race; the dial reports what won as `transport`.
+//! several with commas between them, which race; the dial reports what won as `transport`,
+//! and what hole punching has brought as `directTransport`.
 //!
 //! Port forwarding (SPEC 12.6): `forward <peer> <multiaddr> <name>` dials and passes every
 //! connection to an own TCP port on to the target `name` of the peer:
@@ -186,7 +189,7 @@ async fn command(n: &RunningNode, line: &str) -> serde_json::Value {
                 .iter()
                 .map(|c| {
                     let addr = remote_addr(c).map(|a| a.to_string());
-                    serde_json::json!({"via": via(c), "addr": addr})
+                    serde_json::json!({"via": via(c), "addr": addr, "transport": transport_of(c), "out": c.initiator})
                 })
                 .collect();
             serde_json::json!({"at": start, "conns": conns})
@@ -225,7 +228,14 @@ async fn command(n: &RunningNode, line: &str) -> serde_json::Value {
                     Some(Value::Text(r)) => r.clone(),
                     _ => String::new(),
                 };
-                serde_json::json!({"status": true, "reach": reach, "relays": relays, "keep": keep})
+                let addrs: Vec<String> = items("addresses")
+                    .into_iter()
+                    .filter_map(|a| match a {
+                        Value::Text(t) => Some(t),
+                        _ => None,
+                    })
+                    .collect();
+                serde_json::json!({"status": true, "reach": reach, "addresses": addrs, "relays": relays, "keep": keep})
             }
             Err(e) => serde_json::json!({"status": false, "error": e.to_string()}),
         },
@@ -518,6 +528,7 @@ async fn dial(n: &RunningNode, peer: &PeerId, ma: Vec<Vec<u8>>, punch: bool, mea
                     .is_ok()
                     .into();
                 out["directAddr"] = remote_addr(&d).map(|a| a.to_string()).into();
+                out["directTransport"] = transport_of(&d).into();
             }
             Err(e) => {
                 out["direct"] = false.into();

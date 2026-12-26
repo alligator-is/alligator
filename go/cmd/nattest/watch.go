@@ -7,10 +7,10 @@ package main
 //	find <peer>    connects with nothing but the peer ID: {"find", "start", "ms", "via"},
 //	               via is direct or relay
 //	conns <peer>   the open connections to the peer:
-//	               {"at", "conns": [{"via", "addr"}]}
+//	               {"at", "conns": [{"via", "addr", "transport", "out"}]}, out: dialed by this node
 //	echo <peer>    calls echo, at most 5 s: {"echo", "ms"}, with "error" when it fails
-//	status <peer>  the peer's admin.status: {"status", "reach", "relays", "keep"} with the
-//	               held reservations and the state of each kept peer
+//	status <peer>  the peer's admin.status: {"status", "reach", "addresses", "relays", "keep"} with
+//	               the addresses of its record, the held reservations and the state of each kept peer
 
 import (
 	"bufio"
@@ -73,7 +73,8 @@ func command(ctx context.Context, n *alligator.RunningNode, line string) map[str
 	case "conns":
 		conns := []any{}
 		for _, c := range alligator.NodeConns(n, peer) {
-			conns = append(conns, map[string]any{"via": via(c), "addr": c.SC.Conn.RemoteAddr().String()})
+			conns = append(conns, map[string]any{"via": via(c), "addr": c.SC.Conn.RemoteAddr().String(),
+				"transport": alligator.TransportOf(c), "out": c.SC.Initiator})
 		}
 		return map[string]any{"at": start.UnixMilli(), "conns": conns}
 	case "echo":
@@ -99,7 +100,7 @@ func command(ctx context.Context, n *alligator.RunningNode, line string) map[str
 				keep[p] = k["state"]
 			}
 		}
-		return map[string]any{"status": true, "reach": m["reach"], "relays": relays, "keep": keep}
+		return map[string]any{"status": true, "reach": m["reach"], "addresses": m["addresses"], "relays": relays, "keep": keep}
 	}
 	return map[string]any{"error": "unknown command " + cmd}
 }

@@ -70,11 +70,7 @@ fn quic_from(p: &QuicPorts, to: SocketAddr) -> io::Result<Arc<QuicEndpoint>> {
     if let Some(e) = st.listen.iter().find(|e| quic_reaches(e.addr, to)) {
         return Ok(e.clone());
     }
-    let at = match to.ip().to_canonical() {
-        ip if ip.is_loopback() => ip,
-        IpAddr::V4(_) => Ipv4Addr::UNSPECIFIED.into(),
-        IpAddr::V6(_) => Ipv6Addr::UNSPECIFIED.into(),
-    };
+    let at = quic_any_for(to.ip());
     if let Some(e) = st.dial.get(&at) {
         return Ok(e.clone());
     }
@@ -82,6 +78,22 @@ fn quic_from(p: &QuicPorts, to: SocketAddr) -> io::Result<Arc<QuicEndpoint>> {
     let e = Arc::new(e);
     st.dial.insert(at, e.clone());
     Ok(e)
+}
+
+/// The endpoint the node listens at from which it dials `to`, if there is one.
+pub(crate) fn quic_listening(p: &QuicPorts, to: SocketAddr) -> Option<Arc<QuicEndpoint>> {
+    let st = p.state.lock().unwrap();
+    let e = st.listen.iter().find(|e| quic_reaches(e.addr, to));
+    e.filter(|_| st.closed.is_none()).cloned()
+}
+
+/// The address to bind to for dialing `ip`: everywhere, but for loopback only there.
+pub(crate) fn quic_any_for(ip: IpAddr) -> IpAddr {
+    match ip.to_canonical() {
+        ip if ip.is_loopback() => ip,
+        IpAddr::V4(_) => Ipv4Addr::UNSPECIFIED.into(),
+        IpAddr::V6(_) => Ipv6Addr::UNSPECIFIED.into(),
+    }
 }
 
 /// Can an endpoint bound to `bound` dial `to`? One that is bound to a single address only if the system

@@ -357,8 +357,8 @@ func TestHolePunchRules(t *testing.T) {
 	}
 	check := func(v any, listen netip.AddrPort, want []netip.AddrPort, wantOK bool) {
 		t.Helper()
-		got, ok := PunchTargets(v, []netip.AddrPort{listen})
-		if ok != wantOK || ok && !slices.Equal(got, want) {
+		got, ok := punchTargets(v, punchAddrs{tcp: []netip.AddrPort{listen}}, false)
+		if ok != wantOK || ok && !slices.Equal(got.tcp, want) {
 			t.Fatal("targets:", v, got, ok)
 		}
 	}

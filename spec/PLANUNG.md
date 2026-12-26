@@ -6209,7 +6209,7 @@ bei TCP die Reihenfolge erledigt: Endet ein Stream vor dem `END` oder `ERROR` de
 | QU4.3 ✅ | Transport: Endpunkt, TLS, Handshake auf dem ersten Stream | Go gegen Rust, `classic` und `pq`; Müll am Port, halb offene Verbindungen, `Retry` (QU4q) |
 | QU4.4 ✅ | Aufrufe: ein Stream je Aufruf, Steuer-Stream, `$goaway`, Fenster (QU4e bis QU4g) | alle RPC-Tests auch über QUIC; abgeschnittene und zurückgehaltene Streams; mehr Aufrufe als erlaubte Streams |
 | QU4.5 ✅ | Knoten: `listen`, `connect.quic`, Wettlauf mit TCP, geteilter Port mit der DHT, Grenzen, `admin.status` (QU4h, QU4k, QU4l, QU4n, QU4q) | UDP gesperrt, nur QUIC, beide Wege; Knoten ohne QUIC merken nichts |
-| QU4.6 | Hole Punching, `node.nat.dialback`, Port-Weiterleitung, Netzwechsel (QU4i, QU4j) | `interop/docker-nat.ts`: UDP gegen TCP je Art von NAT, Wechsel des Netzes bei offener Verbindung |
+| QU4.6 ✅ | Hole Punching, `node.nat.dialback`, Port-Weiterleitung, Netzwechsel (QU4i, QU4j) | `interop/docker-nat.ts`: UDP gegen TCP je Art von NAT, Wechsel des Netzes bei offener Verbindung |
 | QU4.7 | Befehl, App, Anleitungen, `interop/`, Lastmessung | wie im Versuch, dazu `load.ts`; Werte ohne andere Bauten auf dem Rechner |
 
 QU4.1 hängt nicht am Rest. Der Nutzer hat am 2026-12-25 entschieden, dass GS es mitnimmt, damit es in `2.0.0-alpha.2` ist.
@@ -6341,6 +6341,69 @@ einer solchen Adresse (QU4r).
   `alligator-node` in 6 s nicht. Beide Male liefen daneben große Bauten. Rund 1470 Läufe des Tests und 450 Starte brachten es nicht wieder. Eine
   mögliche Erklärung beim ersten: Geht beim Veröffentlichen die einzige Antwort verloren, versucht es der Knoten erst nach 1 min wieder. Der
   Test nennt beim nächsten Mal den Zustand der drei Knoten.
+
+**Erledigt QU4.6** (2026-12-26, SPEC 0.162: 3.2, 4, 9.2, 12.1, 12.2, 12.4): Hole Punching über QUIC, dazu Prüfung der Erreichbarkeit,
+Port-Weiterleitung und Netzwechsel (`go/quic_punch.go`, `go/quic_socket.go`, `rust/src/quic_punch.rs`). TypeScript bleibt bei TCP und antwortet auf
+QUIC-Adressen mit `400`. Alte und neue Knoten verstehen sich: QUIC-Adressen gehen nur an Knoten mit dem neuen Bit im HELLO.
+
+- **Haltepunkt, UDP gegen TCP je Art von Router** (`node interop/docker-nat.ts punch`, Router aus Linux mit `iptables`, 20 ms
+  Verzögerung an jedem Knoten im öffentlichen Netz; Go zu Rust und Rust zu Go zusammengezählt):
+
+  | Router | nur TCP | nur QUIC | beide an |
+  |---|---|---|---|
+  | behält den Port, verwirft Fremdes | 26 von 26 | 26 von 26 | 26 von 26, alle über QUIC |
+  | behält den Port, weist Fremdes ab | **37 von 46** | 46 von 46 | 46 von 46, alle über QUIC |
+  | ändert den Port, für alle Ziele gleich | **0 von 6** | 6 von 6 | 6 von 6, alle über QUIC |
+  | ändert ihn nur bei A | **0 von 26** | 26 von 26 | 26 von 26, alle über QUIC |
+  | ändert ihn nur bei B | **0 von 6** | 6 von 6 | 6 von 6, alle über QUIC |
+  | je Ziel ein anderer Port (bei beiden, nur bei A, nur bei B) | 0 von 18 | 0 von 18 | 0 von 18, bleibt beim Relay |
+  | IPv6 hinter einer Firewall | 6 von 6 | 6 von 6 | 6 von 6, alle über QUIC |
+  | bei A kein UDP | 6 von 6 | – | 6 von 6, alle über TCP |
+
+  Die direkte Verbindung steht je nach Fall nach 0,3 bis 1,1 s (Mediane; gemessen, während anderes auf dem Rechner lief).
+  Die neun Fehlschläge über TCP beim Abweisen waren alle in der Richtung Rust zu Go; ohne Last daneben waren es 2 von 20.
+
+  Über QUIC gelingt es also öfter, und wo beide gehen, gewinnt QUIC den Wettlauf. **Zur Einordnung:** Der Vorteil hinter Routern, die den Port ändern,
+  liegt nicht an TCP selbst. Knoten in Go und Rust kennen bei TCP nur ihre öffentliche IP, nicht den Port, den der Router vergeben hat;
+  über QUIC sagt ihn jede Verbindung vom Lausch-Port. TypeScript fragt bei TCP mit einer Probe-Verbindung danach (12.4). In Go und Rust ginge
+  das auch, ist aber nicht gebaut und nicht geprüft. Hinter Routern, die je Ziel einen anderen Port vergeben, hilft keins von beiden. In echten Netzen
+  fand eine große Messung von libp2p (4,4 Millionen Versuche, arXiv 2604.12484) für TCP und QUIC gleich viel Erfolg, rund 70 %. Mit echten Routern haben
+  wir nicht gemessen.
+- **Netzwechsel bei offener Verbindung:** Der wählende Knoten ist 3 s ohne Netz und hat danach eine andere Adresse. Über QUIC antwortet die
+  Gegenseite 5 ms, nachdem das Netz wieder da ist, dieselbe Verbindung läuft weiter, auch die zum Relay samt Reservierung. Über TCP dauert es 55 s: Der
+  Knoten liest seine Adressen nur alle 30 s und handelt erst, wenn der Wechsel beim nächsten Lesen noch gilt (12.1).
+- **Der Router ändert den Port** (er vergisst die Zuordnung nach 1 s ohne Paket): Der nächste Aufruf kommt nach 2 bis 9 ms durch, bei einem
+  lauschenden Knoten in Go achtmal nacheinander, in Rust viermal (QU4zt).
+- **Geprüft:** alle 160 Szenarien von `interop/docker-nat.ts` (neu in `interop/nat-punch.ts`: zehn Arten von Routern, Netzwechsel, UPnP, Erreichbarkeit
+  über QUIC), die Einladungen hinter NAT, `interop/run.ts`, alle Tests in Go, Rust und TypeScript, die von Go auch mit `-race`. Zwei Szenarien waren im
+  ersten Lauf rot und sind es allein nicht mehr: „LAN mit mDNS“ verträgt nichts neben sich, und das neue mit UPnP wartete nicht auf den Test-Router.
+- **Alter Test, der manchmal scheitert** (noch offen): `TestDHTAsksStartContactsAgain` fällt unter Linux mit `-race` in etwa jedem fünften Lauf durch, vor
+  diesem Schritt genauso (45 von 200, danach 35 von 200). Vermutlich kommt eine späte Nachricht von A an, nachdem der Test A vergessen ließ.
+- **Anders als in QU4i geplant:** Das Bit im HELLO ist Bit 6, denn Bit 4 gehört seit 0.156 `node.key.sync`. Und es wählt nur eine Seite: Würden beide
+  wählen, entstünden zwei Verbindungen, und bei QUIC gibt es kein gleichzeitiges Öffnen wie bei TCP. Die andere öffnet nur ihren Router.
+- **QU4zs, Wechsel zwischen öffentlich und privat:** `s2n-quic` lässt eine neue Adresse nur zu, wenn sie dieselbe Reichweite hat wie die alte
+  (RFC 9000 21.5.6). Lauscht der Knoten in Rust, übersteht eine Verbindung also den Wechsel vom Mobilfunk ins WLAN neben dem Knoten nicht.
+  Abschalten lässt sich das nicht, die Einstellung ist in der Bibliothek nicht öffentlich. Der Knoten verbindet sich dann neu, wie über TCP
+  (Szenario „abgelehnt“). Gefunden, weil die Adressen der Testwelt (`203.0.113.x`, für Dokumentation reserviert) dort gar keine Reichweite haben; die
+  Szenarien zum Wechsel benutzen darum `192.88.99.x`, ein Netz, das niemandem mehr gehört.
+- **QU4zt, höchstens fünf Adressen:** Eine Verbindung zu einem Knoten in Rust kann in ihrem ganzen Leben fünf verschiedene Adressen haben
+  (`MAX_ALLOWED_PATHS` in `s2n-quic`, alte werden nicht vergessen). Nach dem vierten Wechsel antwortet der Knoten auf eine weitere neue
+  Adresse nicht mehr. Der Wählende merkt es nach 60 s und verbindet sich neu; so lange warten Aufrufe. Nach einem Netzwechsel am eigenen
+  Rechner geht es schneller, weil er dann mit `$ping` fragt. Go hat keine solche Grenze.
+- **QU4zu, nach Hole Punching:** Ist die Gegenseite selbst hinter einem Router, übersteht die Verbindung einen Wechsel der öffentlichen Adresse nicht:
+  Ihr Router kennt nur die alte. Der Vorteil gilt für Verbindungen zu öffentlich erreichbaren Knoten und zum Relay.
+- **QU4zv, kein Netz ist kein Ende:** `quic-go` beendet eine Verbindung, sobald ein Paket nicht hinausgeht, etwa in den Sekunden ohne Netz. Eine
+  kleine Hülle um den Socket schluckt diese Fehler. `s2n-quic` verwirft in dem Fall nur das Paket. Dort musste sich etwas anderes ändern: Der
+  wählende Teil merkte sich die eigene Adresse und hätte nach dem Wechsel weiter von der alten gesendet.
+- **QU4zw, `public` nur über TCP:** Ist ein Knoten nur über QUIC erreichbar, bleibt er `private` und behält sein Relay. Browser, TypeScript und Netze
+  ohne UDP kämen sonst nicht hin. Die QUIC-Adresse steht trotzdem im Record, wer QUIC kann, wählt sie direkt (Szenario „nur der UDP-Port
+  freigegeben“).
+- **QU4zx, Rückwahl von einem frischen Port:** Vom Lausch-Port aus käme sie auch durch einen Router, der Fremde abweist, weil dort oft schon
+  eine Verbindung offen ist. Der Knoten hielte sich für erreichbar und wäre es nicht.
+- **QU4zy, Größe des HELLO:** Mit Bit 6 ist es bei Knoten mit QUIC immer ein Byte länger, auch ab Metadaten-Stufe 1. Zu sehen ist daran, dass der
+  Knoten QUIC kann.
+- **QU4zz, UPnP in Rust fragt nur einmal** (alt, noch offen): Geht die Suche nach dem Router verloren, versucht es ein Knoten in Rust erst nach
+  5 min wieder. Go fragt dreimal, einmal je Sekunde. Aufgefallen, weil der Test-Router beim Start des Knotens noch nicht bereit war.
 
 #### UDX noch einmal angesehen (Frage des Nutzers, 2026-12-25)
 
@@ -8715,7 +8778,8 @@ Befehl gibt SIGTERM nicht an ihn weiter. Services aus `alligator new` betrifft d
   für TypeScript laufen damit unter Windows. In den Workflows installiert Rust weiter `stable`, Go richtet sich nach `go.mod`.
 - **AV2, Befund:** Das Image `rust:1-alpine` hinkt einer neuen Fassung von Rust einige Tage hinterher; am 2026-12-26 hatte es noch 1.100.1,
   vier Tage nach 1.101. Verlangt die Bibliothek das neuere, baut die Docker-Vorlage von `alligator new` so lange nicht. Darum vor jeder
-  Veröffentlichung nachsehen; die veröffentlichte `2.0.0-alpha.1` verlangt noch 1.89 und ist nicht betroffen.
+  Veröffentlichung nachsehen; die veröffentlichte `2.0.0-alpha.1` verlangt noch 1.89 und ist nicht betroffen. Auch die Treiber der
+  Docker-Prüfungen ließen sich so nicht bauen; dort übergeht der Bau jetzt die Mindestversion (`interop/docker-drivers.ts`).
 - **AV3, Reihenfolge:** In den Anleitungen und auf der Webseite kommt zuerst Rust, dann Go, dann Node.js (TypeScript): Befehle, Reiter,
   Tabellen, Listen und Sätze, in allen fünf Sprachen. „Mehrere Services“ zeigt den neuen Service jetzt in Rust und danach in Go
   und TypeScript. „Streams“ und „Lastverteilung“ haben ihren Code weiter nur in TypeScript.

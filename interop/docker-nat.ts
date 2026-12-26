@@ -6,11 +6,13 @@
  *   node interop/docker-nat.ts idle [<minutes>]            bytes while idle, 10 minutes
  *   node interop/docker-nat.ts invite [only <text>] [jobs <n>] [runs <n>] [release]
  *                                                          invitations (step 4c.9)
+ *   node interop/docker-nat.ts punch [only <text>] [jobs <n>] [runs <n>]
+ *                                                          hole punching: TCP against QUIC (QU4.6), about 4 minutes
  *   node interop/docker-nat.ts dht [only <text>]           the own DHT (step 4d.6), about 6 minutes
  *   node interop/docker-nat.ts dht measure [<text>] | idle [<minutes>]
  *                                                          its bytes and limits
  *   node interop/docker-nat.ts mainline [only <text>]      the Mainline DHT (step 4d.8), about 2 minutes
- *   node interop/docker-nat.ts [invite|dht|mainline] --debug
+ *   node interop/docker-nat.ts [invite|punch|dht|mainline] --debug
  *
  * With --debug the container `alligator-nat-debug` (or `alligator-invite-debug`,
  * `alligator-dht-debug`, `alligator-mainline-debug`) keeps running for single steps (docker exec); remove it with
@@ -19,7 +21,7 @@
  *
  * Builds at the same time the drivers for Linux (docker-drivers.ts) and the image
  * `alligator-nat` (node:26-alpine with iproute2, iptables, iptables-legacy, ip6tables,
- * miniupnpd), then runs interop/nat-net.ts (or nat-invite.ts, dht-net.ts, dht-mainline.ts) in a
+ * miniupnpd), then runs interop/nat-net.ts (or nat-invite.ts, nat-punch.ts, dht-net.ts, dht-mainline.ts) in a
  * privileged container (only for namespaces and iptables; nothing leaves the container) and removes
  * it. Those of the own DHT and of Mainline have no network at all.
  */
@@ -37,10 +39,11 @@ const debug = process.argv.includes("--debug");
 const MODES = {
 	nat: { script: "nat-net.ts", drivers: ["nattest"] },
 	invite: { script: "nat-invite.ts", drivers: ["nattest", "invitetest"] },
+	punch: { script: "nat-punch.ts", drivers: ["nattest"] },
 	dht: { script: "dht-net.ts", drivers: ["nattest", "dhttest"] },
 	mainline: { script: "dht-mainline.ts", drivers: ["nattest", "invitetest", "dhttest"] },
 };
-const mode = (["invite", "dht", "mainline"] as const).find((m) => m === process.argv[2]) ?? "nat";
+const mode = (["invite", "punch", "dht", "mainline"] as const).find((m) => m === process.argv[2]) ?? "nat";
 const release = process.argv.includes("release");
 const name = `alligator-${mode}-${debug ? "debug" : process.pid}`;
 try {

@@ -66,13 +66,7 @@ func quicFrom(p *quicPorts, to netip.AddrPort) (*QUICEndpoint, error) {
 			return e, nil
 		}
 	}
-	at := netip.IPv6Unspecified()
-	switch {
-	case ip.IsLoopback():
-		at = ip
-	case ip.Is4():
-		at = netip.IPv4Unspecified()
-	}
+	at := quicAnyFor(ip)
 	if e := p.dial[at]; e != nil {
 		return e, nil
 	}
@@ -81,6 +75,17 @@ func quicFrom(p *quicPorts, to netip.AddrPort) (*QUICEndpoint, error) {
 		p.dial[at] = e
 	}
 	return e, err
+}
+
+// quicAnyFor is the address to bind to for dialing ip: everywhere, but for loopback only there.
+func quicAnyFor(ip netip.Addr) netip.Addr {
+	switch ip = ip.Unmap(); {
+	case ip.IsLoopback():
+		return ip
+	case ip.Is4():
+		return netip.IPv4Unspecified()
+	}
+	return netip.IPv6Unspecified()
 }
 
 // quicReaches: can this endpoint dial to? One that is bound to a single address only if the system

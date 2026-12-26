@@ -16,7 +16,7 @@ export const NAT_IDS = { observed: OBSERVED_ID, dialback: 60 } as const;
 /** Window for the dialbacks of a caller (SPEC 9.2, E6). */
 export const DIALBACK_GAP_MS = 60_000;
 /** At most this many per caller and minute, each address at most once (E6). */
-export const DIALBACK_PER_CALLER = 4;
+export const DIALBACK_PER_CALLER = 8;
 /** At most this many dialbacks at the same time in a node (N5). */
 export const DIALBACK_PARALLEL = 4;
 /** Deadline for the handshake of a dialback (N4). */

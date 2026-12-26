@@ -39,6 +39,8 @@ export const PUNCH_PARALLEL = 4;
 export const PUNCH_SYNC_WINDOW_MS = 10_000;
 /** Deadline for the probe from X (X2). */
 export const PUNCH_PROBE_MS = 2_000;
+/** What others see of this node is asked again after this time (12.4). */
+export const PUNCH_SEEN_FOR_MS = 60_000;
 /** A dial refused at once is repeated after this long until the deadline (X4). */
 export const PUNCH_RETRY_MS = 200;
 
@@ -55,7 +57,9 @@ export type PunchCtx = {
 	tokens: (peer: Uint8Array) => TokenBundle[];
 	conns: () => RpcConn[];
 	listen: Target[];
+	/** Public IPs others saw (12.2), and when they were asked. */
 	observed: string[];
+	observedAt: number;
 	/** B: serves a new connection like an incoming one (P6). */
 	serve?: (socket: Socket) => void;
 	/** A: serves the won connection and tracks it as `out`. */
@@ -67,7 +71,7 @@ export type PunchCtx = {
 };
 
 export function createPunch(o: { hs: HandshakeConfig; hello: (peer: Uint8Array) => Omit<Hello, "peerId">; tokens: (peer: Uint8Array) => TokenBundle[]; conns: () => RpcConn[] }): PunchCtx {
-	return { ...o, listen: [], observed: [], calls: new Map(), pending: new Map(), running: 0, waiters: new Map() };
+	return { ...o, listen: [], observed: [], observedAt: 0, calls: new Map(), pending: new Map(), running: 0, waiters: new Map() };
 }
 
 /**
@@ -272,7 +276,9 @@ async function refreshObserved(p: PunchCtx, signal?: AbortSignal): Promise<void>
 			// skipped
 		}
 	}
-	if (ips.length) p.observed = [...new Set(ips)];
+	if (!ips.length) return;
+	p.observed = [...new Set(ips)];
+	p.observedAt = Date.now();
 }
 
 /** X and its public addresses, learned before a punch. */
@@ -280,7 +286,7 @@ async function prepare(p: PunchCtx, relayed: RpcConn): Promise<{ x: number; own:
 	// with an IPv6 listening address on ::, so that X is free in both families (PLANUNG J7)
 	const x = await freePort(p.listen.some((l) => !is4(l.host)) ? "::" : p.listen[0]!.host);
 	const pub = await probe(p, x, relayVia(relayed.sc.socket));
-	if (!pub.length && !p.observed.length) await refreshObserved(p);
+	if (!pub.length && Date.now() - p.observedAt >= PUNCH_SEEN_FOR_MS) await refreshObserved(p);
 	return { x, own: punchCandidates(p.listen, p.observed, x, pub) };
 }
 

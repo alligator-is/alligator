@@ -312,7 +312,7 @@ func TestQUICMoreCallsThanStreams(t *testing.T) {
 		<-started
 	}
 	for range 40 {
-		if !ping(c) {
+		if !pingWithin(c, c.cfg.PingTimeout) {
 			t.Fatal("no stream left for $ping")
 		}
 	}

@@ -20,7 +20,8 @@
 // the dial attempts (default 150, 200 ms apart).
 //
 // QUIC (SPEC 3.2): the first line names the addresses for TCP and QUIC, too; <multiaddr> may be several
-// with commas between them, which race; the dial reports what won as transport.
+// with commas between them, which race; the dial reports what won as transport, and what hole punching
+// has brought as directTransport.
 //
 // Port forwarding (SPEC 12.6): see forward.go.
 package main
@@ -227,6 +228,7 @@ func dial(ctx context.Context, n *alligator.RunningNode, peer alligator.PeerID, 
 			_, e := alligator.InvokeName(ctx, d, "echo", []any{"y"})
 			out["directEcho"] = e == nil
 			out["directAddr"] = d.SC.Conn.RemoteAddr().String()
+			out["directTransport"] = alligator.TransportOf(d)
 		} else {
 			out["punchError"] = perr.Error()
 			_, e := alligator.InvokeName(ctx, conn, "echo", []any{"z"}) // the relay still works

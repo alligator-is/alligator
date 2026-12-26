@@ -182,7 +182,7 @@ func startIGD(t *testing.T, g *fakeIGD) *fakeIGD {
 func startMapper(t *testing.T, ports []uint16, test portMapTest, udp ...uint16) (m *portMapper, stop func()) {
 	ctx, cancel := context.WithCancel(context.Background())
 	m = &portMapper{done: make(chan struct{}), test: test}
-	go portMapLoop(ctx, m, ports, udp)
+	go portMapLoop(ctx, m, ports, nil, udp)
 	stop = func() { cancel(); <-m.done }
 	t.Cleanup(stop)
 	return m, stop

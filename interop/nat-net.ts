@@ -5,7 +5,7 @@
  * firewall (step 4b.6c, J8), port mapping and reachability. Step 4b.7 measures bytes and time
  * until the relayed and until the direct connection: iptables counters in A's namespace, read
  * while the driver waits (measure). The scenarios of the connection manager (step 4f.8) are in
- * nat-find.ts.
+ * nat-find.ts, those over QUIC (QU4.6) in nat-punch.ts.
  *
  *   node nat-net.ts <work> [only <text>] [jobs <n>]
  *   node nat-net.ts <work> idle [<minutes>]                 bytes while idle, 10 minutes
@@ -15,22 +15,16 @@
  * jobs: how many at the same time (default 8, 1 for times without load); setup: only the network
  * and the public side, for single steps (docker-nat.ts --debug).
  */
-import { readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { spawnSync } from "node:child_process";
-import { acctSetup, acctTake, first, kill, NODES, nsh, openWorld, prepare, publicSide, runScenarios, sh, sleep, start, work, type Engine, type Json, type Kind, type Row, type Scenario, type V6, type World } from "./nat-world.ts";
-import { findScenarios, idleScenarios, type Init } from "./nat-find.ts";
+import { acctSetup, acctTake, first, kill, nsh, openWorld, prepare, publicSide, runScenarios, sleep, start, type Engine, type Json, type Kind, type Row, type Scenario, type V6, type World } from "./nat-world.ts";
+import { findScenarios, idleScenarios, initNodes } from "./nat-find.ts";
+import { quicScenarios } from "./nat-punch.ts";
 
 const args = process.argv.slice(3);
 const option = (name: string) => (args.includes(name) ? args[args.indexOf(name) + 1] : undefined);
 
 await prepare();
-const init = JSON.parse(await sh(`${work}/nattest-rust init ${NODES}`)) as Init;
-// the default of 5 ms wall-clock time for the rights is too little under load: a wrong 403 (A.5)
-for (const h of readdirSync(NODES)) {
-	const p = `${NODES}/${h}/node.json`;
-	const c = JSON.parse(readFileSync(p, "utf8")) as Json;
-	writeFileSync(p, JSON.stringify({ ...c, limits: { ...(c.limits as Json | undefined), datalogTimeMs: 1000 } }));
-}
+const init = await initNodes();
 const P = init.peers;
 
 /** A dials B over R, echo, then hole punching by hand and echo. */
@@ -144,7 +138,7 @@ if (args[0] === "setup") {
 
 const only = option("only");
 const idle = args[0] === "idle";
-const all = idle ? idleScenarios(init, Number(args[1] ?? 10)) : [...findScenarios(init), ...byHand];
+const all = idle ? idleScenarios(init, Number(args[1] ?? 10)) : [...findScenarios(init), ...quicScenarios(init), ...byHand];
 const list = all.filter((s) => only === undefined || only.split("|").some((t) => s.name.includes(t)));
 const t0 = Date.now();
 const rows: Row[] = await runScenarios(list, Number(option("jobs") ?? 8), P);

@@ -918,3 +918,8 @@ Phase 3b (Admin-API, Schritte in PLANUNG.md, Abschnitt 5b):
   `/ip4/0.0.0.0/udp/4100/quic-v1` in `listen`. Beim Verbinden beginnt QUIC, TCP folgt 250 ms später; sperrt ein Netz UDP, gewinnt TCP.
   DHT und QUIC teilen sich den Port. Knoten in Node.js überspringen solche Adressen. Hole Punching über QUIC folgt. Alte und neue
   Knoten verstehen sich. SPEC 0.161.
+- Schritt QU4.6 (2026-12-26): Hole Punching über QUIC in Go und Rust. In Docker mit echtem NAT gelingt es öfter als über TCP: auch hinter
+  Routern, die den Port ändern oder Fremdes abweisen statt es zu verwerfen. Vergibt ein Router je Ziel einen anderen Port, bleibt es beim Relay.
+  Wechselt der wählende Knoten das Netz, läuft seine Verbindung über QUIC nach wenigen Millisekunden weiter, über TCP nach bis zu einer Minute.
+  `portMapping` und die Prüfung der Erreichbarkeit gelten auch für QUIC. Messen mit `node interop/docker-nat.ts punch`. Alte und
+  neue Knoten verstehen sich. SPEC 0.162.

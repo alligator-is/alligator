@@ -106,6 +106,10 @@ pub const FEATURE_KEY_SYNC: u64 = 16;
 /// Bit 5 of features, only with bit 4: it has renewals already.
 pub const FEATURE_RENEWED: u64 = 32;
 
+/// Bit 6 of features: this node dials over QUIC, too, and takes addresses for QUIC in
+/// `node.nat.punch` (12.4) and `node.nat.dialback` (12.2).
+pub const FEATURE_QUIC: u64 = 64;
+
 /// Sets bits 0–1 of features to `level`.
 pub fn with_metadata_level(features: u64, level: u8) -> u64 {
     features & !3 | level as u64

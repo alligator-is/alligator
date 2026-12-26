@@ -270,6 +270,7 @@ pub(crate) async fn reach_loop(
     r: Arc<Record>,
     base: Vec<Vec<u8>>,
     listen: Vec<std::net::SocketAddr>,
+    quic: Vec<std::net::SocketAddr>,
     recheck: Arc<Notify>,
 ) {
     use crate::reach::*;
@@ -315,7 +316,7 @@ pub(crate) async fn reach_loop(
         let x = check_reach(
             helpers,
             &observed,
-            &reach_candidates(&cands, &observed, &listen),
+            &reach_candidates(&cands, &observed, &listen, &quic),
         )
         .await;
         *r.direct.lock().unwrap() = reach_record(&base, &x);

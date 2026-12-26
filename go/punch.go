@@ -4,7 +4,7 @@ package alligator
 // try a direct connection. A calls node.nat.punch at B (both learn each other's
 // candidates, A measures the RTT), then sends node.nat.sync; B dials at once, A after
 // RTT/2. Both dial from the port they listen on (TCP simultaneous open). A is the Noise
-// initiator on every new connection, B the responder.
+// initiator on every new connection, B the responder. With QUIC only A dials (quic_punch.go).
 
 import (
 	"context"
@@ -21,7 +21,7 @@ import (
 var PunchIDs = struct{ Punch, Sync uint64 }{61, 62}
 
 const (
-	// PunchMaxAddrs: at most this many candidates per side (P3).
+	// PunchMaxAddrs: at most this many candidates per side and transport (P3).
 	PunchMaxAddrs = 8
 	// PunchTimeout: deadline for dialing and handshake of one attempt (P5).
 	PunchTimeout = 5 * time.Second
@@ -35,7 +35,7 @@ const (
 	PunchSyncWindow = 10 * time.Second
 )
 
-// ErrPunchNotReady: the node cannot punch (no TCP listener, "nat" punch off).
+// ErrPunchNotReady: the node cannot punch (no listener for TCP or QUIC, "nat" punch off).
 var ErrPunchNotReady = errors.New("alligator: hole punching not ready")
 
 // ErrPunchFailed: no direct connection after 3 attempts; the relay stays.
@@ -44,8 +44,8 @@ var ErrPunchFailed = errors.New("alligator: hole punching failed")
 // punchCtx is what a running node gives the punching.
 type punchCtx struct {
 	mu       sync.Mutex
-	listen   []netip.AddrPort
-	observed []netip.Addr
+	listen   punchAddrs
+	observed punchSeen
 	calls    map[PeerID][]time.Time
 	pending  map[PeerID]punchPending
 	running  int
@@ -54,7 +54,7 @@ type punchCtx struct {
 }
 
 type punchPending struct {
-	targets []netip.AddrPort
+	targets punchAddrs
 	at      time.Time
 	conn    *RPCConn
 }
@@ -157,28 +157,30 @@ func loopbackOnly(listen []netip.AddrPort) bool {
 	return true
 }
 
-// punchAllowed: may the address be dialed or offered (P3).
-func punchAllowed(a netip.AddrPort, listen []netip.AddrPort) bool {
+// punchAllowed: may the address be dialed or offered (P3); loopback: the node listens only there.
+func punchAllowed(a netip.AddrPort, loopback bool) bool {
 	ip := a.Addr().Unmap()
 	return a.Port() != 0 && ip.IsValid() && !ip.IsUnspecified() && !ip.IsMulticast() &&
-		!ip.IsLinkLocalUnicast() && (!ip.IsLoopback() || loopbackOnly(listen))
+		!ip.IsLinkLocalUnicast() && (!ip.IsLoopback() || loopback)
 }
 
 // PunchCandidates are the own candidates (P3): listening addresses (interfaces for
 // 0.0.0.0 and ::) and observed public IPs with each own port; at most 8.
 func PunchCandidates(listen []netip.AddrPort, observed []netip.Addr) []netip.AddrPort {
+	return punchCandidates(listen, nil, observed, loopbackOnly(listen))
+}
+
+// punchCandidates is PunchCandidates with others before them.
+func punchCandidates(listen, before []netip.AddrPort, observed []netip.Addr, loopback bool) []netip.AddrPort {
 	var out []netip.AddrPort
 	add := func(a netip.AddrPort) {
 		a = unmapped(a)
-		if len(out) >= PunchMaxAddrs || !punchAllowed(a, listen) {
-			return
+		if len(out) < PunchMaxAddrs && punchAllowed(a, loopback) && !slices.Contains(out, a) {
+			out = append(out, a)
 		}
-		for _, x := range out {
-			if x == a {
-				return
-			}
-		}
-		out = append(out, a)
+	}
+	for _, a := range before {
+		add(a)
 	}
 	for _, l := range listen {
 		if l.Addr().IsUnspecified() {
@@ -201,45 +203,31 @@ func PunchCandidates(listen []netip.AddrPort, observed []netip.Addr) []netip.Add
 	return out
 }
 
-// PunchTargets reads the candidates of the other side (P3); false for a wrong argument.
-func PunchTargets(v any, listen []netip.AddrPort) ([]netip.AddrPort, bool) {
+// punchTargets reads the candidates of the other side (P3); false for a wrong argument. Addresses for
+// QUIC are one unless this node has said that it can do that (FeatureQUIC).
+func punchTargets(v any, listen punchAddrs, quic bool) (out punchAddrs, ok bool) {
 	list, ok := v.([]any)
-	if !ok || len(list) == 0 || len(list) > PunchMaxAddrs {
-		return nil, false
+	if !ok || len(list) == 0 {
+		return out, false
 	}
-	out := []netip.AddrPort{}
+	loopback := punchLoopback(listen)
+	tcp, udp := 0, 0
 	for _, x := range list {
-		b, ok := x.([]byte)
-		if !ok {
-			return nil, false
+		b, _ := x.([]byte)
+		to, count := &out.tcp, &tcp
+		a, ok := tcpTarget(b)
+		if !ok && quic {
+			to, count = &out.quic, &udp
+			a, ok = quicTarget(b)
 		}
-		cs, err := MultiaddrComponents(b)
-		if err != nil || len(cs) != 2 || cs[1].Code != MaTCP || cs[0].Code != MaIP4 && cs[0].Code != MaIP6 {
-			return nil, false
+		if *count++; !ok || *count > PunchMaxAddrs {
+			return out, false
 		}
-		ip, _ := netip.AddrFromSlice(cs[0].Value)
-		port := uint16(cs[1].Value[0])<<8 | uint16(cs[1].Value[1])
-		a := unmapped(netip.AddrPortFrom(ip, port))
-		if !punchAllowed(a, listen) {
-			continue
-		}
-		dup := false
-		for _, y := range out {
-			dup = dup || y == a
-		}
-		if !dup {
-			out = append(out, a)
+		if punchAllowed(a, loopback) && !slices.Contains(*to, a) {
+			*to = append(*to, a)
 		}
 	}
 	return out, true
-}
-
-func addrsValue(a []netip.AddrPort) []any {
-	out := make([]any, len(a))
-	for i, x := range a {
-		out[i] = SocketMultiaddr(x)
-	}
-	return out
 }
 
 // localFor is the own listening address to dial target from (same family).
@@ -254,7 +242,7 @@ func localFor(listen []netip.AddrPort, target netip.AddrPort) (netip.AddrPort, b
 
 var punchDescribe = map[string]map[string]any{
 	"node.nat.punch": {"desc": "exchanges candidates for a direct connection; only over a relay (12.4)",
-		"args":   map[string]any{"t": "tuple", "elems": []any{map[string]any{"t": "array", "items": map[string]any{"t": "bytes", "max": uint64(64)}, "max": uint64(PunchMaxAddrs)}}},
+		"args":   map[string]any{"t": "tuple", "elems": []any{map[string]any{"t": "array", "items": map[string]any{"t": "bytes", "max": uint64(64)}, "max": uint64(2 * PunchMaxAddrs)}}},
 		"result": map[string]any{"t": "array", "items": map[string]any{"t": "bytes"}}, "timeoutS": uint64(10)},
 	"node.nat.sync": {"desc": "both sides dial now (12.4)", "args": map[string]any{"t": "tuple", "elems": []any{}}},
 }
@@ -267,34 +255,30 @@ func punchMethods(p *punchCtx) []ServiceMethod {
 				return nil, NewCallError(CodeForbidden, "only over a relay")
 			}
 			p.mu.Lock()
-			listen, observed := p.listen, p.observed
+			listen := p.listen
 			p.mu.Unlock()
-			var targets []netip.AddrPort
+			var targets punchAddrs
 			ok := len(r.Args) == 1
 			if ok {
-				targets, ok = PunchTargets(r.Args[0], listen)
+				targets, ok = punchTargets(r.Args[0], listen, p.n != nil && p.n.dialsQUIC)
 			}
 			if !ok {
 				return nil, NewCallError(CodeBadRequest, "a list of 1 to 8 ip4/ip6 tcp multiaddrs")
 			}
-			if len(observed) == 0 && p.n != nil { // B also needs its public IP (D5)
-				octx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
-				p.refreshObserved(octx)
-				cancel()
-				p.mu.Lock()
-				observed = p.observed
-				p.mu.Unlock()
-			}
 			p.mu.Lock()
-			defer p.mu.Unlock()
 			now := time.Now()
 			dropPunch(p, now)
 			if len(p.calls[r.Peer]) >= PunchPerCaller || p.running >= PunchParallel {
+				p.mu.Unlock()
 				return nil, NewCallError(CodeTooMany, "node.nat.punch")
 			}
 			p.calls[r.Peer] = append(p.calls[r.Peer], now)
 			p.pending[r.Peer] = punchPending{targets, now, r.Conn}
-			return addrsValue(PunchCandidates(listen, observed)), nil
+			p.mu.Unlock()
+			octx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+			defer cancel()
+			seen := p.seen(octx) // B also needs its public address (D5)
+			return punchValue(punchOwn(listen, seen, len(targets.quic) > 0)), nil
 		}},
 		{Name: "node.nat.sync", ID: PunchIDs.Sync, Kind: KindNotify, Describe: punchDescribe["node.nat.sync"], Handler: func(ctx context.Context, r Request) (any, error) {
 			p.mu.Lock()
@@ -311,20 +295,35 @@ func punchMethods(p *punchCtx) []ServiceMethod {
 			}
 			// B: dial every candidate of A at once, serve like an incoming connection (P6)
 			var wg sync.WaitGroup
-			for _, t := range v.targets {
-				l, ok := localFor(listen, t)
+			var after time.Duration
+			for _, t := range v.targets.quic { // there A dials, B only lets it in
+				if quicListening(p.n.quic, t) == nil {
+					continue
+				}
+				after = PunchTCPAfter
+				wg.Go(func() {
+					octx, cancel := context.WithTimeout(context.Background(), PunchTimeout)
+					defer cancel()
+					punchOpen(octx, p.n, r.Peer, t)
+				})
+			}
+			for _, t := range v.targets.tcp {
+				l, ok := localFor(listen.tcp, t)
 				if !ok {
 					continue
 				}
-				wg.Add(1)
-				go func() {
-					defer wg.Done()
+				wg.Go(func() {
+					if after > 0 {
+						if time.Sleep(after); punchDirect(p.n, r.Peer) {
+							return
+						}
+					}
 					dctx, cancel := context.WithTimeout(context.Background(), PunchTimeout)
 					defer cancel()
 					if c, err := dialFrom(dctx, l, t); err == nil {
 						p.server.serveConn(c)
 					}
-				}()
+				})
 			}
 			wg.Wait()
 			p.mu.Lock()
@@ -335,37 +334,58 @@ func punchMethods(p *punchCtx) []ServiceMethod {
 	}
 }
 
-// refreshObserved asks up to 3 peers connected over TCP or QUIC how they see this node (12.2)
-// and keeps the public IPs.
-func (p *punchCtx) refreshObserved(ctx context.Context) {
-	conns := PoolAll(p.n.mgr.pool)
-	var ips []netip.Addr
-	asked := 0
-	for _, c := range conns {
-		if _, ok := directRemote(c); !ok || ProbeConn(c) || asked >= 3 {
-			continue
-		}
-		asked++
-		cctx, cancel := context.WithTimeout(ctx, 5*time.Second)
-		v, err := AskObserved(cctx, c)
-		cancel()
-		b, ok := v.([]byte)
-		if err != nil || !ok || AddrScope(b) != ScopePublic {
-			continue
-		}
-		cs, err := MultiaddrComponents(b)
-		if err != nil || len(cs) == 0 {
-			continue
-		}
-		if ip, ok := netip.AddrFromSlice(cs[0].Value); ok {
-			ips = append(ips, ip.Unmap())
-		}
+// seen is how others see this node: asked again when it is over a minute old.
+func (p *punchCtx) seen(ctx context.Context) punchSeen {
+	p.mu.Lock()
+	seen, listen := p.observed, p.listen
+	p.mu.Unlock()
+	if p.n == nil || time.Since(seen.at) < PunchSeenFor {
+		return seen
 	}
-	if len(ips) > 0 {
+	if now := askSeen(ctx, PoolAll(p.n.mgr.pool), listen.quic); len(now.ips) > 0 {
 		p.mu.Lock()
-		p.observed = ips
+		p.observed = now
 		p.mu.Unlock()
+		return now
 	}
+	return seen
+}
+
+// askSeen asks up to 3 peers connected over TCP or QUIC how they see this node (12.2), all at once; those
+// first that see a port at which it listens (quic).
+func askSeen(ctx context.Context, conns []*RPCConn, quic []netip.AddrPort) punchSeen {
+	conns = slices.DeleteFunc(conns, func(c *RPCConn) bool {
+		_, ok := directRemote(c)
+		return !ok || ProbeConn(c)
+	})
+	first := slices.DeleteFunc(slices.Clone(conns), func(c *RPCConn) bool { return !quicFromListener(quic, c) })
+	others := slices.DeleteFunc(conns, func(c *RPCConn) bool { return quicFromListener(quic, c) })
+	ask := slices.Concat(first, others)
+	ask = ask[:min(len(ask), 3)]
+	answers := make([][]byte, len(ask))
+	var wg sync.WaitGroup
+	for i, c := range ask {
+		wg.Go(func() {
+			cctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+			defer cancel()
+			if v, err := AskObserved(cctx, c); err == nil {
+				answers[i], _ = v.([]byte)
+			}
+		})
+	}
+	wg.Wait()
+	seen := punchSeen{at: time.Now()}
+	for i, b := range answers {
+		ip, ok := maIP(b)
+		if !ok || AddrScope(b) != ScopePublic {
+			continue
+		}
+		seen.ips = append(seen.ips, ip)
+		if a, ok := quicTarget(b); ok && i < len(first) {
+			seen.quic = append(seen.quic, a)
+		}
+	}
+	return seen
 }
 
 // HolePunch (P5–P8): A tries a direct connection to the peer of relayed (a connection over
@@ -377,26 +397,23 @@ func HolePunch(ctx context.Context, n *RunningNode, relayed *RPCConn) (*RPCConn,
 		return nil, ErrPunchNotReady
 	}
 	p.mu.Lock()
-	listen, noObserved := p.listen, len(p.observed) == 0
+	listen := p.listen
 	p.mu.Unlock()
-	if len(listen) == 0 {
+	// addresses for QUIC only to a node that knows them, others answer 400
+	quic := n.dialsQUIC && saysFeature(relayed, FeatureQUIC)
+	if len(listen.tcp) == 0 && (len(listen.quic) == 0 || !quic) {
 		return nil, ErrPunchNotReady
-	}
-	if noObserved {
-		p.refreshObserved(ctx)
 	}
 	peer := relayed.SC.RemotePeerID
 	for range PunchAttempts {
-		p.mu.Lock()
-		own := PunchCandidates(listen, p.observed)
-		p.mu.Unlock()
+		own := punchValue(punchOwn(listen, p.seen(ctx), quic))
 		t0 := time.Now()
-		answer, err := InvokeName(ctx, relayed, "node.nat.punch", []any{addrsValue(own)})
+		answer, err := InvokeName(ctx, relayed, "node.nat.punch", []any{own})
 		if err != nil {
 			return nil, err
 		}
 		rtt := time.Since(t0)
-		targets, ok := PunchTargets(answer, listen)
+		targets, ok := punchTargets(answer, listen, quic)
 		if !ok {
 			return nil, ErrPunchFailed
 		}
@@ -412,13 +429,23 @@ func HolePunch(ctx context.Context, n *RunningNode, relayed *RPCConn) (*RPCConn,
 	return nil, ErrPunchFailed
 }
 
-func punchOnce(ctx context.Context, n *RunningNode, relayed *RPCConn, peer PeerID, listen, targets []netip.AddrPort, rtt time.Duration) *RPCConn {
+func punchOnce(ctx context.Context, n *RunningNode, relayed *RPCConn, peer PeerID, listen, targets punchAddrs, rtt time.Duration) *RPCConn {
 	type pair struct{ l, t netip.AddrPort }
 	var pairs []pair
+	type overQUIC struct {
+		e *QUICEndpoint
+		t netip.AddrPort
+	}
+	var quic []overQUIC
+	for _, t := range targets.quic {
+		if e := quicListening(n.quic, t); e != nil {
+			quic = append(quic, overQUIC{e, t})
+		}
+	}
 	conns := make(chan net.Conn, 2*PunchMaxAddrs)
 	waitersMu.Lock()
-	for _, t := range targets {
-		if l, ok := localFor(listen, t); ok {
+	for _, t := range targets.tcp {
+		if l, ok := localFor(listen.tcp, t); ok {
 			pairs = append(pairs, pair{l, t})
 			waiters[punchKey{int(l.Port()), t}] = conns
 		}
@@ -431,8 +458,21 @@ func punchOnce(ctx context.Context, n *RunningNode, relayed *RPCConn, peer PeerI
 		}
 		waitersMu.Unlock()
 	}()
-	if len(pairs) == 0 || Notify(ctx, relayed, "node.nat.sync") != nil {
+	if len(pairs)+len(quic) == 0 || Notify(ctx, relayed, "node.nat.sync") != nil {
 		return nil
+	}
+	// A is the Noise initiator on every new connection (P6); the first one wins (P7)
+	cfg := n.Setup.Handshake
+	cfg.Remote = peer
+	rpc := rpcFor(n.nc.RPCFunc(), peer) // the own tokens for peer (PLANUNG EL26)
+	hello := Hello{Features: n.nc.Features(), ManifestHash: n.svc.ManifestHash, TokenRefs: TokenRefsOf(rpc.Tokens)}
+	won := make(chan *SecureConn, 3*PunchMaxAddrs)
+	win := func(sc *SecureConn) {
+		select {
+		case won <- sc:
+		default:
+			sc.Conn.Close()
+		}
 	}
 	actx, cancel := context.WithTimeout(ctx, PunchTimeout)
 	defer cancel()
@@ -441,8 +481,22 @@ func punchOnce(ctx context.Context, n *RunningNode, relayed *RPCConn, peer PeerI
 	case <-actx.Done():
 		return nil
 	}
+	var after time.Duration
+	for _, x := range quic {
+		after = PunchTCPAfter
+		go func() {
+			if c, err := DialQUIC(actx, x.e, net.UDPAddrFromAddrPort(x.t), cfg, hello); err == nil {
+				win(c.Control)
+			}
+		}()
+	}
 	for _, x := range pairs {
 		go func() {
+			select {
+			case <-time.After(after):
+			case <-actx.Done():
+				return
+			}
 			if c, err := dialFrom(actx, x.l, x.t); err == nil {
 				select {
 				case conns <- c:
@@ -452,12 +506,6 @@ func punchOnce(ctx context.Context, n *RunningNode, relayed *RPCConn, peer PeerI
 			}
 		}()
 	}
-	// A is the Noise initiator on every new connection (P6); the first one wins (P7)
-	cfg := n.Setup.Handshake
-	cfg.Remote = peer
-	rpc := rpcFor(n.nc.RPCFunc(), peer) // the own tokens for peer (PLANUNG EL26)
-	hello := Hello{Features: n.nc.Features(), ManifestHash: n.svc.ManifestHash, TokenRefs: TokenRefsOf(rpc.Tokens)}
-	won := make(chan *SecureConn, 2*PunchMaxAddrs)
 	for {
 		select {
 		case c := <-conns:
@@ -469,11 +517,7 @@ func punchOnce(ctx context.Context, n *RunningNode, relayed *RPCConn, peer PeerI
 					c.Close()
 					return
 				}
-				select {
-				case won <- sc:
-				default:
-					sc.Conn.Close()
-				}
+				win(sc)
 			}()
 		case sc := <-won:
 			go func() { // later winners are closed

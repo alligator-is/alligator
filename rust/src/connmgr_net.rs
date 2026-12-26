@@ -1,6 +1,8 @@
 //! The connection manager after a network change (PLANUNG VM14, step 4f.7): every waiting time
-//! ends (VM8, VM7), also the one during which TCP begins (QU4k), kept peers are set up anew at once, also next to an open connection (5.2
-//! keeps the newer one), and relayed connections try hole punching again.
+//! ends (VM8, VM7), also the one during which TCP begins (QU4k), kept peers are set up anew at once, also
+//! next to an open connection (5.2 keeps the newer one), and relayed connections try hole punching again.
+//! A connection this node has dialed over QUIC goes on from the new address (QU4j): a `$ping` shows the
+//! other side the new way at once, and if it answers, a kept peer needs no new setup.
 //!
 //! Same in TS (`connmgr.ts`) and Go (`connmgr_net.go`).
 
@@ -12,7 +14,8 @@ use crate::connmgr::{CONNECT_TIMEOUT, ConnectError, Manager, report};
 use crate::connmgr_keep::{Kept, keep_tick, manager_kept};
 use crate::connmgr_punch::punch_net_renew;
 use crate::identity::PeerId;
-use crate::pool::{PoolError, dial_state, preferred};
+use crate::pool::{PoolError, dial_state, pool_all, preferred};
+use crate::quic_punch::goes_on;
 
 /// The node's network changed (VM14): every waiting time ends (VM8, VM7), kept peers are set
 /// up anew at once, also next to an open connection (5.2 keeps the newer one, the open one
@@ -38,6 +41,12 @@ pub fn manager_net_changed(m: &Arc<Manager>) -> Vec<String> {
     for k in &kept {
         keep_renew(m, k);
     }
+    for c in pool_all(&m.pool) {
+        let peer = c.peer.clone();
+        if peer.is_some_and(|p| !manager_kept(m, &p)) {
+            tokio::spawn(async move { goes_on(&c).await });
+        }
+    }
     punch_net_renew(m);
     let mut out = Vec::new();
     if !kept.is_empty() {
@@ -50,8 +59,8 @@ pub fn manager_net_changed(m: &Arc<Manager>) -> Vec<String> {
 }
 
 /// A kept peer after a network change: a new setup at once, without the 1 s after a loss; with
-/// an open connection next to it. A failure there is no waiting time: the open one stays. When
-/// the setup ends, `keep_tick` looks again (the open one may have ended meanwhile).
+/// an open connection next to it, unless that one goes on. A failure there is no waiting time: the
+/// open one stays. When the setup ends, `keep_tick` looks again (the open one may have ended meanwhile).
 fn keep_renew(m: &Arc<Manager>, k: &Arc<Kept>) {
     {
         let mut g = k.state.lock().unwrap();
@@ -64,34 +73,33 @@ fn keep_renew(m: &Arc<Manager>, k: &Arc<Kept>) {
         return;
     };
     let (tx, rx) = watch::channel(None);
-    {
+    let best = {
         let mut st = m.pool.state.lock().unwrap();
         if st.dialing.contains_key(&k.peer) {
             return;
         }
         let list = st.conns.get(&k.peer).map(Vec::as_slice).unwrap_or(&[]);
-        if preferred(&m.pool, list).is_none() {
+        let Some(best) = preferred(&m.pool, list) else {
             drop(st);
             return keep_tick(m, k);
-        }
+        };
         // like a dial of `node_connect`: others wait for it
         st.dialing.insert(k.peer.clone(), dial_state(rx));
-    }
+        best
+    };
     let guard = Renewing(m.clone(), k.peer.clone());
     let (m, k) = (m.clone(), k.clone());
     tokio::spawn(async move {
-        let r = tokio::time::timeout(
-            CONNECT_TIMEOUT,
-            dial(
-                k.peer.clone(),
-                k.hints.clone(),
-                crate::connmgr::dial_how(&m),
-            ),
-        )
-        .await
-        .unwrap_or(Err(ConnectError::Timeout));
+        let r = if goes_on(&best).await {
+            Ok(())
+        } else {
+            let how = crate::connmgr::dial_how(&m);
+            let dial = dial(k.peer.clone(), k.hints.clone(), how);
+            let r = tokio::time::timeout(CONNECT_TIMEOUT, dial).await;
+            r.unwrap_or(Err(ConnectError::Timeout)).map(|_| ())
+        };
         drop(guard);
-        let _ = tx.send(Some(r.map(|_| ()).map_err(|e| {
+        let _ = tx.send(Some(r.map_err(|e| {
             PoolError::Dial(Arc::new(e) as Arc<dyn std::error::Error + Send + Sync>)
         })));
     });

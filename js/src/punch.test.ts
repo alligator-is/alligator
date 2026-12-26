@@ -117,5 +117,6 @@ test("candidates and targets (P3, X3)", () => {
 	assert.equal(punchTargets([], listen), undefined);
 	assert.equal(punchTargets(Array(9).fill(own[0]), listen), undefined);
 	assert.equal(punchTargets([parseMultiaddr("/dns4/x.example/tcp/1")], listen), undefined);
+	assert.equal(punchTargets([own[0], parseMultiaddr("/ip4/203.0.113.1/udp/1/quic-v1")], listen), undefined, "no QUIC in TypeScript");
 	assert.deepEqual(punchTargets([parseMultiaddr("/ip4/169.254.1.1/tcp/1"), parseMultiaddr("/ip4/224.0.0.1/tcp/1")], listen), []);
 });

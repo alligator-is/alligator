@@ -26,7 +26,7 @@ use crate::connmgr_keep::{keep_admin, manager_keep_all};
 use crate::dht_switch::{
     NodeDht, active_dht, close_node_dht, dht_runs, dht_services, node_dht_ended,
 };
-use crate::hello::{FEATURE_GUESTS, FEATURE_KEY_SYNC, Hello};
+use crate::hello::{FEATURE_GUESTS, FEATURE_KEY_SYNC, FEATURE_QUIC, Hello};
 use crate::identity::{PeerId, peer_id_text};
 use crate::key_share::{key_sweep, meet_keys};
 use crate::key_watch::{KeyWatch, key_watch_ended, stop_key_watch};
@@ -377,7 +377,7 @@ pub fn node_conns(n: &RunningNode, peer: &PeerId) -> Vec<RpcConn> {
 }
 
 /// Tries a direct connection to the peer of a connection over a relay (12.4, PLANUNG P8);
-/// needs `"nat"` and a TCP listener. On success the relayed connection is closed gently.
+/// needs `"nat"` and a listener for TCP or QUIC. On success the relayed connection is closed gently.
 pub async fn node_hole_punch(
     n: &RunningNode,
     relayed: &RpcConn,
@@ -425,7 +425,10 @@ pub async fn run_node(path: &Path, opts: RunOptions) -> Result<RunningNode, Stri
         None => node_from_config(&loaded, now_ms())?,
     });
     let guests = if c.relay_guests { FEATURE_GUESTS } else { 0 };
-    let features = c.metadata as u64 | guests | FEATURE_KEY_SYNC;
+    // level 2 of 5.3 has no QUIC; with "connect": false it is for hints
+    let dials_quic = c.metadata != 2 && c.connect.as_ref().is_none_or(|k| k.quic);
+    let quic = if dials_quic { FEATURE_QUIC } else { 0 };
+    let features = c.metadata as u64 | guests | FEATURE_KEY_SYNC | quic;
     let id = &setup.identity;
     if let Some(on) = opts.on_invite.clone() {
         // the hook decides each new waiting redemption; without an answer it is declined
@@ -527,11 +530,11 @@ pub async fn run_node(path: &Path, opts: RunOptions) -> Result<RunningNode, Stri
         // port forwarding to the named targets (12.6)
         methods.extend(crate::forward::forward_methods(&c.forward));
     }
-    let punch = (c.nat.punch && !setup.listen.is_empty())
-        .then(|| Arc::new(crate::punch::PunchCtx::default()));
+    let listens = !setup.listen.is_empty() || dials_quic && !setup.quic_listen.is_empty();
+    let punch = (c.nat.punch && listens).then(|| Arc::new(crate::punch::PunchCtx::default()));
     // reachability help for other nodes, each part only if switched on (12.2, PLANUNG Y2)
     methods.extend(
-        crate::nat::nat_methods_of(setup.handshake, dialbacks.clone())
+        crate::nat::nat_methods_of(setup.handshake, dialbacks.clone(), dials_quic)
             .into_iter()
             .filter(|m| match m.name.as_str() {
                 "node.nat.observed" => c.nat.observe,
@@ -702,7 +705,7 @@ pub async fn run_node(path: &Path, opts: RunOptions) -> Result<RunningNode, Stri
             ips.push(bound.ip());
             n.addresses.push(bound.to_string());
             if let Some(p) = &punch {
-                p.listen.lock().unwrap().push(bound);
+                p.listen.lock().unwrap().tcp.push(bound);
             }
             n.tasks
                 .push(tokio::spawn(serve_listener_shared(ln, tcp.clone())));
@@ -755,8 +758,9 @@ pub async fn run_node(path: &Path, opts: RunOptions) -> Result<RunningNode, Stri
             quic.push(at);
             quic_shares.push((at, dht));
         }
-        // level 2 of 5.3 has no QUIC; with "connect": false it is for hints
-        let dials_quic = c.metadata != 2 && c.connect.as_ref().is_none_or(|k| k.quic);
+        if let (Some(p), true) = (&punch, dials_quic) {
+            p.listen.lock().unwrap().quic = quic.clone();
+        }
         let parts = Arc::new(crate::punch::NodeParts {
             setup: setup.clone(),
             service: svc.clone(),
@@ -921,7 +925,14 @@ pub async fn run_node(path: &Path, opts: RunOptions) -> Result<RunningNode, Stri
         if let Some(m) = &record.mapper {
             n.mapper = Some(m.clone());
             let ports = ports.clone();
-            let task = crate::portmap::port_map_loop(m.clone(), ports, udp);
+            // like the TCP ports only for IPv4 (PLANUNG J4)
+            let mut quic_ports: Vec<u16> = Vec::new();
+            for a in quic.iter().filter(|a| a.is_ipv4()) {
+                if !quic_ports.contains(&a.port()) {
+                    quic_ports.push(a.port());
+                }
+            }
+            let task = crate::portmap::port_map_loop(m.clone(), ports, quic_ports, udp);
             n.tasks.push(tokio::spawn(task));
         }
         let recheck = Arc::new(tokio::sync::Notify::new());
@@ -929,6 +940,7 @@ pub async fn run_node(path: &Path, opts: RunOptions) -> Result<RunningNode, Stri
             record.clone(),
             base,
             bound,
+            quic,
             recheck.clone(),
         )));
         // relays (12.3, PLANUNG U1–U6): a reservation at each, not while public

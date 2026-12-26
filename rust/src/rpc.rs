@@ -13,7 +13,7 @@ use crate::lanes::{LaneRef, Out, accept_lanes, create_lane, end_quic, send_frame
 use crate::manifest::METHOD_PING;
 use crate::manifest::{KIND_CALL, ManifestCache, create_manifest_cache};
 use crate::noise::Transport;
-use crate::quic::QuicStreams;
+use crate::quic::{QuicStreams, quic_remote};
 use crate::revocations::RevocationStore;
 use crate::rpc_inbound::read_loop;
 use crate::transport::SecureConn;
@@ -488,9 +488,10 @@ pub async fn rpc_done(c: &RpcConn) {
     let _ = rx.wait_for(|d| *d).await;
 }
 
-/// Address of the other side, if known.
+/// Address of the other side, if known; over QUIC it can change (12.1).
 pub fn remote_addr(c: &RpcConn) -> Option<std::net::SocketAddr> {
-    c.remote_addr
+    let now = c.streams.as_ref().and_then(|s| quic_remote(s));
+    now.or(c.remote_addr)
 }
 
 /// Has the connection ended? True after [`close_rpc`], which also runs when the
@@ -675,7 +676,7 @@ async fn ping_loop(c: RpcConn, after: Duration) {
         if due {
             let c2 = c.clone();
             tokio::spawn(async move {
-                if ping(&c2).await {
+                if ping(&c2, c2.ping_timeout).await {
                     c2.state.lock().unwrap().pinging = false;
                 } else {
                     close_rpc(&c2); // lost: open calls end with 502
@@ -696,8 +697,8 @@ fn ping_wanted(st: &State) -> bool {
 
 /// `$ping` without a slot under `max_outbound` (64 quiet streams must not hold it up);
 /// any answer counts, also an ERROR. false: no answer in time.
-async fn ping(c: &RpcConn) -> bool {
-    let t = tokio::time::Instant::now() + c.ping_timeout;
+pub(crate) async fn ping(c: &RpcConn, timeout: Duration) -> bool {
+    let t = tokio::time::Instant::now() + timeout;
     let e = match tokio::time::timeout_at(
         t,
         open_call_with(c, METHOD_PING, KIND_CALL, vec![], false, false),

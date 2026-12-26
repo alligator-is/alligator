@@ -26,9 +26,10 @@ const (
 	// ReachTick: how often the node looks whether a check is due (no traffic, E1).
 	ReachTick = 30 * time.Second
 
-	// ReachPublic: a candidate is reachable; the node publishes direct addresses (SPEC 12.2).
+	// ReachPublic: a candidate is reachable over TCP, so everybody gets through; the node publishes direct
+	// addresses (SPEC 12.2).
 	ReachPublic = "public"
-	// ReachPrivate: all checked candidates are unreachable; the node publishes relay addresses.
+	// ReachPrivate: checked, and none is reachable over TCP; the node publishes relay addresses.
 	ReachPrivate = "private"
 	// ReachUnknown: nothing decided; the node publishes direct and relay addresses.
 	ReachUnknown = "unknown"
@@ -68,32 +69,36 @@ func containsAddr(list [][]byte, a []byte) bool {
 }
 
 // ReachCandidates (E2, PLANUNG J6): the public addresses of the record and every public IP
-// the helpers observed, with every own listening port of the same family; at most 8, without
-// duplicates. Entries of observed may be nil (no answer).
-func ReachCandidates(record, observed [][]byte, listen []netip.AddrPort) [][]byte {
+// the helpers observed, with every own listening port of the same family, first those for TCP, then
+// those for QUIC; at most 8, without duplicates. Entries of observed may be nil (no answer).
+func ReachCandidates(record, observed [][]byte, listen, quic []netip.AddrPort) [][]byte {
 	var out [][]byte
 	add := func(a []byte) {
 		if !containsAddr(out, a) && len(out) < ReachMaxCandidates {
 			out = append(out, a)
 		}
 	}
-	for _, a := range record {
-		cs, err := MultiaddrComponents(a)
-		if err == nil && AddrScope(a) == ScopePublic && len(cs) > 1 && cs[1].Code == MaTCP {
-			add(a)
+	of := func(code uint64, listen []netip.AddrPort, multiaddr func(netip.AddrPort) []byte) {
+		for _, a := range record {
+			cs, err := MultiaddrComponents(a)
+			if err == nil && AddrScope(a) == ScopePublic && len(cs) > 1 && cs[1].Code == code {
+				add(a)
+			}
 		}
-	}
-	for _, o := range observed {
-		ip, ok := maIP(o)
-		if !ok || AddrScope(o) != ScopePublic {
-			continue
-		}
-		for _, l := range listen {
-			if l.Addr().Unmap().Is4() == ip.Is4() {
-				add(SocketMultiaddr(netip.AddrPortFrom(ip, l.Port())))
+		for _, o := range observed {
+			ip, ok := maIP(o)
+			if !ok || AddrScope(o) != ScopePublic {
+				continue
+			}
+			for _, l := range listen {
+				if l.Addr().Unmap().Is4() == ip.Is4() {
+					add(multiaddr(netip.AddrPortFrom(ip, l.Port())))
+				}
 			}
 		}
 	}
+	of(MaTCP, listen, SocketMultiaddr)
+	of(MaUDP, quic, quicMultiaddr)
 	return out
 }
 
@@ -143,13 +148,17 @@ func ObservedAddrs(ctx context.Context, helpers []*RPCConn) [][]byte {
 }
 
 // helpersFor (PLANUNG J5): the helpers that see the node from the IP of the candidate, at
-// most 3; node.nat.dialback only tests that IP (12.2), the others would answer 403.
+// most 3; node.nat.dialback only tests that IP (12.2), the others would answer 403. For QUIC only
+// those that can dial it.
 func helpersFor(helpers []*RPCConn, observed [][]byte, ma []byte) []*RPCConn {
 	ip, ok := maIP(ma)
 	var out []*RPCConn
 	for i, h := range helpers {
 		if i >= len(observed) || len(out) >= ReachHelpers || !ok {
 			break
+		}
+		if isQUICAddr(ma) && !saysFeature(h, FeatureQUIC) {
+			continue
 		}
 		if o, ok := maIP(observed[i]); ok && o == ip {
 			out = append(out, h)
@@ -161,19 +170,22 @@ func helpersFor(helpers []*RPCConn, observed [][]byte, ma []byte) []*RPCConn {
 // CheckReach checks the candidates (E3, PLANUNG J5): each with up to three helpers that see
 // the node from its IP (observed[i] belongs to helpers[i]); with fewer than two such helpers
 // the candidate is not checked. With fewer than three helpers nothing is checked and the
-// state is unknown.
+// state is unknown. Only TCP makes a node public: browsers and nodes without QUIC, or in a network
+// without UDP, need the relay otherwise.
 func CheckReach(ctx context.Context, helpers []*RPCConn, observed, candidates [][]byte) Reach {
 	r := Reach{State: ReachUnknown}
 	if len(helpers) < ReachHelpers {
 		return r
 	}
-	checked := 0
+	checked, open := map[bool]int{}, map[bool]int{} // by isQUICAddr; open: not decided
+	public := false
 	for _, ma := range candidates {
 		ask := helpersFor(helpers, observed, ma)
 		if len(ask) < 2 {
 			continue
 		}
-		checked++
+		quic := isQUICAddr(ma)
+		checked[quic]++
 		answers := make(chan any, len(ask))
 		for _, h := range ask {
 			go func() {
@@ -197,14 +209,18 @@ func CheckReach(ctx context.Context, helpers []*RPCConn, observed, candidates []
 		}
 		if yes >= 2 {
 			r.Reachable = append(r.Reachable, ma)
+			public = public || !quic
 		} else if no >= 2 {
 			r.Unreachable = append(r.Unreachable, ma)
+		} else {
+			open[quic]++
 		}
 	}
+	onlyQUIC := checked[false] == 0
 	switch {
-	case len(r.Reachable) > 0:
+	case public:
 		r.State = ReachPublic
-	case checked > 0 && len(r.Unreachable) == checked:
+	case checked[onlyQUIC] > 0 && open[onlyQUIC] == 0:
 		r.State = ReachPrivate
 	}
 	return r
@@ -225,7 +241,7 @@ func reachRecheck() (recheck func(), signal <-chan struct{}) {
 // reachLoop checks the reachability when it is due (E1) and keeps the own record and
 // admin.status up to date (E4, E5). With announce in node.json the record stays. A signal on
 // recheck makes the check due at once (reachRecheck).
-func reachLoop(ctx context.Context, rec *ownRecord, listen []netip.AddrPort, recheck <-chan struct{}) {
+func reachLoop(ctx context.Context, rec *ownRecord, listen, quic []netip.AddrPort, recheck <-chan struct{}) {
 	admin, base := rec.admin, rec.base
 	var last time.Time
 	state := ""
@@ -258,7 +274,7 @@ func reachLoop(ctx context.Context, rec *ownRecord, listen []netip.AddrPort, rec
 		if rec.mapper != nil { // forwarded addresses are candidates too (D7)
 			cands = append(slices.Clone(base), rec.mapper.mapped()...)
 		}
-		r := CheckReach(ctx, helpers, observed, ReachCandidates(cands, observed, listen))
+		r := CheckReach(ctx, helpers, observed, ReachCandidates(cands, observed, listen, quic))
 		rec.setDirect(r.State, ReachRecord(base, r))
 		last, state = time.Now(), r.State
 	}

@@ -18,11 +18,29 @@ export const NODES = `${TMP}/nodes`;
 export const RELAY_IP = "203.0.113.10";
 
 export type Json = Record<string, unknown>;
-export type Kind = "eim" | "sym";
+/** What a router does with the port 4100 of a node: `eim` keeps it, `shift` makes it 5100, the same for
+ * every target, `sym` gives each target another one. */
+export type Kind = "eim" | "sym" | "shift";
 /** IPv6 behind the routers (J8): fw lets in only what belongs to an existing connection,
- * open also new connections to port 4100 of B (forwarded by hand), drop nothing at all. */
-export type V6 = "fw" | "open" | "drop";
-export type WorldOptions = { kind: Kind; upnp?: boolean; v6?: V6; lan?: boolean };
+ * open also new connections to port 4100 of B (forwarded by hand), udp those over UDP only, drop
+ * nothing at all. */
+export type V6 = "fw" | "open" | "udp" | "drop";
+export type WorldOptions = {
+	kind: Kind;
+	/** NAT2, when it is another one */
+	kind2?: Kind;
+	/** The routers answer to what they do not know (RST, ICMP) instead of dropping it. */
+	reject?: boolean;
+	/** NAT1 lets no UDP through. */
+	noUdp?: boolean;
+	/** First three bytes of the public net, otherwise 203.0.113. */
+	net?: string;
+	/** ms from every node of the public net to every other */
+	delay?: number;
+	upnp?: boolean;
+	v6?: V6;
+	lan?: boolean;
+};
 
 export type Engine = "go" | "rust" | "ts";
 /** The drivers: nattest for dialing and the connection manager, invitetest for invitations (4c.9), dhttest for the own DHT (4d.6). */
@@ -87,17 +105,19 @@ export async function openWorld(o: WorldOptions): Promise<World> {
 	const pub: Array<[string, string]> = [["r", "10"], ["h1", "11"], ["h2", "12"], ["nat1", "1"], ...(o.lan ? [] : [["nat2", "2"] as [string, string]])];
 	const w: World = { ...o, id, dir: `${TMP}/${id}`, namespaces: [...pub.map(([n]) => n), "a", "b"], procs: [], drivers: [] };
 	cpSync(NODES, w.dir, { recursive: true });
+	const publicNet = o.net ?? "203.0.113";
 	let s = `ip link add br${id} type bridge; ip link set br${id} up\n`;
 	for (const [name, host] of pub) {
 		const n = ns(w, name);
 		s += netns(n) + veth(`v${id}${name}`, "", "eth0", n);
 		s += `ip link set v${id}${name} master br${id} up
-ip -n ${n} addr add 203.0.113.${host}/24 dev eth0; ip -n ${n} link set eth0 up\n`;
+ip -n ${n} addr add ${publicNet}.${host}/24 dev eth0; ip -n ${n} link set eth0 up\n`;
 		if (o.v6) {
 			// nodad: the address is usable at once (no duplicate detection on this test net)
 			s += `ip -n ${n} addr add 2001:db8::${host}/64 dev eth0 nodad\n`;
 			for (const net of ["1", "2"]) if (name !== `nat${net}`) s += `ip -n ${n} -6 route add 2001:db8:${net}::/64 via 2001:db8::${net}\n`;
 		}
+		if (o.delay) s += `ip netns exec ${n} tc qdisc add dev eth0 root netem delay ${o.delay}ms\n`;
 	}
 	const routers: Array<[string, string, string[]]> = o.lan ? [["nat1", "1", ["a", "b"]]] : [["nat1", "1", ["a"]], ["nat2", "2", ["b"]]];
 	for (const [name, net, hosts] of routers) {
@@ -112,10 +132,13 @@ ip -n ${nat} addr add 10.0.${net}.1/24 dev lan0; ip -n ${nat} link set lan0 up\n
 			s += `ip -n ${nat} link set p${h} master lan0 up
 ip -n ${host} addr add 10.0.${net}.${10 + i}/24 dev eth0; ip -n ${host} link set eth0 up; ip -n ${host} route add default via 10.0.${net}.1\n`;
 		});
-		s += `ip netns exec ${nat} sysctl -qw net.ipv4.ip_forward=1
-ip netns exec ${nat} iptables -t nat -A POSTROUTING -o eth0 -j MASQUERADE${o.kind === "sym" ? " --random-fully" : ""}\n`;
-		// new TCP connections to the NAT itself are dropped, as by home routers (D2)
-		s += `ip netns exec ${nat} iptables -A INPUT -i eth0 -p tcp -m conntrack --ctstate NEW -j DROP\n`;
+		const kind = (name === "nat2" && o.kind2) || o.kind;
+		s += `ip netns exec ${nat} sysctl -qw net.ipv4.ip_forward=1\n`;
+		if (kind === "shift") for (const p of ["tcp", "udp"]) s += `ip netns exec ${nat} iptables -t nat -A POSTROUTING -o eth0 -p ${p} --sport 4100 -j SNAT --to-source ${publicNet}.${net}:5100\n`;
+		s += `ip netns exec ${nat} iptables -t nat -A POSTROUTING -o eth0 -j MASQUERADE${kind === "sym" ? " --random-fully" : ""}\n`;
+		// what is new to the NAT itself is dropped, as by home routers (D2), or refused, as by OpenWrt
+		for (const [p, refuse] of [["tcp", "REJECT --reject-with tcp-reset"], ["udp", "REJECT"]]) s += `ip netns exec ${nat} iptables -A INPUT -i eth0 -p ${p} -m conntrack --ctstate NEW -j ${o.reject ? refuse : "DROP"}\n`;
+		if (o.noUdp && name === "nat1") for (const t of ["iptables", "ip6tables"]) s += `ip netns exec ${nat} ${t} -A FORWARD -p udp -j DROP\n`;
 		if (o.v6) {
 			// IPv6 without NAT: the router forwards, its firewall decides what comes in (J4, J8)
 			const [host] = hosts;
@@ -123,9 +146,11 @@ ip netns exec ${nat} iptables -t nat -A POSTROUTING -o eth0 -j MASQUERADE${o.kin
 			s += `ip -n ${nat} addr add 2001:db8:${net}::1/64 dev lan0 nodad
 ip -n ${ns(w, host!)} addr add 2001:db8:${net}::10/64 dev eth0 nodad; ip -n ${ns(w, host!)} -6 route add default via 2001:db8:${net}::1
 ip netns exec ${nat} sysctl -qw net.ipv6.conf.all.forwarding=1
-${ipt} -A INPUT -i eth0 -p tcp -m conntrack --ctstate NEW -j DROP\n`;
+${ipt} -A INPUT -i eth0 -p tcp -m conntrack --ctstate NEW -j DROP
+${ipt} -A INPUT -i eth0 -p udp -m conntrack --ctstate NEW -j DROP\n`;
 			if (o.v6 !== "drop") s += `${ipt} -A FORWARD -i eth0 -o lan0 -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT\n`;
-			if (o.v6 === "open" && host === "b") s += `${ipt} -A FORWARD -i eth0 -o lan0 -p tcp -d 2001:db8:2::10 --dport 4100 -j ACCEPT\n`;
+			const opened = host !== "b" ? [] : o.v6 === "open" ? ["tcp", "udp"] : o.v6 === "udp" ? ["udp"] : [];
+			for (const p of opened) s += `${ipt} -A FORWARD -i eth0 -o lan0 -p ${p} -d 2001:db8:2::10 --dport 4100 -j ACCEPT\n`;
 			s += `${ipt} -A FORWARD -i eth0 -o lan0 -j DROP\n`;
 		}
 	}
@@ -153,6 +178,8 @@ ${ipt} -N MINIUPNPD; ${ipt} -I FORWARD -i eth0 -o lan0 -j MINIUPNPD
 ${ipt} -t nat -N MINIUPNPD-POSTROUTING; ${ipt} -t nat -I POSTROUTING -o eth0 -j MINIUPNPD-POSTROUTING
 ip -n ${ns(w, "nat2")} route add 239.0.0.0/8 dev lan0; ip -n ${ns(w, "b")} route add 239.0.0.0/8 dev eth0`); // multicast for SSDP on the private net
 	w.procs.push(spawn("ip", ["netns", "exec", ns(w, "nat2"), "miniupnpd", "-d", "-f", conf, "-P", `${w.dir}/miniupnpd.pid`], { stdio: "ignore" }));
+	// a node that asks before it listens tries again only after 5 minutes (12.2)
+	await sh(`for i in $(seq 100); do ip netns exec ${ns(w, "nat2")} ss -uln | grep -q ':1900 ' && exit 0; sleep 0.1; done; echo "miniupnpd does not listen" >&2; exit 1`);
 }
 
 /** Ends a process and waits for its end. */

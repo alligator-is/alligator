@@ -8,7 +8,7 @@
 use std::collections::hash_map::RandomState;
 use std::hash::BuildHasher;
 use std::io;
-use std::net::SocketAddr;
+use std::net::{Ipv4Addr, Ipv6Addr, SocketAddr};
 use std::ops::Range;
 use std::pin::Pin;
 use std::sync::Arc;
@@ -358,6 +358,8 @@ pub struct SharedSocket {
     pub listener: (SharedIo, ConnectionIds),
     pub dialer: (SharedIo, ConnectionIds),
     pub dht: DhtPackets,
+    /// To send what is not QUIC from this port.
+    pub beside: std::net::UdpSocket,
     /// Its other side is gone once no endpoint has the socket any more.
     pub port: watch::Receiver<()>,
     /// To be dropped after the `Client` and the `Server`.
@@ -405,6 +407,7 @@ pub fn open_shared_socket(at: SocketAddr) -> io::Result<SharedSocket> {
             socket: async_socket(s.try_clone()?)?,
             from: dht,
         },
+        beside: s.try_clone()?.into(), // does not wait, like all of them
     };
     tokio::spawn(async move {
         let unused = async {
@@ -424,6 +427,17 @@ pub fn open_shared_socket(at: SocketAddr) -> io::Result<SharedSocket> {
     Ok(shared)
 }
 
+/// The dialing endpoint does not learn at which own address a packet has arrived. It would send from
+/// that one only, also after a network change, when it is gone; so the system chooses (PLANUNG QU4j).
+fn anywhere(mut h: Header<PathHandle>) -> Header<PathHandle> {
+    let any: SocketAddr = match SocketAddr::from(*h.path.remote_address()) {
+        SocketAddr::V4(_) => (Ipv4Addr::UNSPECIFIED, 0).into(),
+        SocketAddr::V6(_) => (Ipv6Addr::UNSPECIFIED, 0).into(),
+    };
+    h.path.set_local_address(SocketAddress::from(any).into());
+    h
+}
+
 async fn sort_packets(
     mut rx: impl Rx<PathHandle = PathHandle, Queue: Queue<Handle = PathHandle>>,
     (listener_ids, dialer_ids): (&ConnectionIds, &ConnectionIds),
@@ -436,11 +450,11 @@ async fn sort_packets(
         rx.queue(|q| {
             q.for_each(|h, p| match sort_packet(p, listener_ids, dialer_ids) {
                 PacketFor::Listener => push_packet(&mut l, h, p),
-                PacketFor::Dialer => push_packet(&mut d, h, p),
+                PacketFor::Dialer => push_packet(&mut d, anywhere(h), p),
                 // may be a stateless reset, for either of them
                 PacketFor::Unknown => {
                     push_packet(&mut l, h, p);
-                    push_packet(&mut d, h, p);
+                    push_packet(&mut d, anywhere(h), p);
                 }
                 PacketFor::Dht => {
                     let from = SocketAddr::from(*h.path.remote_address());
