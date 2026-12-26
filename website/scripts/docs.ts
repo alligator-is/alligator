@@ -33,7 +33,7 @@ const { services, STEPS } = await import("../lib/start.ts")
 const { dict, fill } = await import("../lib/i18n/index.ts")
 const { langOf } = await import("../lib/code.ts")
 const { REPO } = await import("../lib/site.ts")
-const { APP_RELEASE } = await import("../lib/install.ts")
+const { APP_RELEASE, BINSTALL, BINSTALL_CLI, READY_MADE } = await import("../lib/install.ts")
 const { slug: anchorOf } = await import("../lib/slug.ts")
 const { sketchHtml, sequenceHtml } = await import("../lib/sequence.ts")
 const { sketchOf, sketchText } = await import("../lib/sketch.ts")
@@ -183,6 +183,7 @@ function start(lang: Lang): string {
 		`## ${t.installTitle}`,
 		fill(inline(t.installText), { cmd: "`alligator`" }),
 		block("Shell", STEPS.cli, "sh"),
+		...(READY_MADE ? [fill(inline(t.installBinstall), { tool: `[cargo-binstall](${BINSTALL})` }), block("Shell", BINSTALL_CLI, "sh")] : []),
 		fill(inline(t.installReady), { downloads }),
 		inline(t.alpha),
 		inline(t.tools),

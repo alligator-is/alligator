@@ -15,7 +15,7 @@ import { dirname, join, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
 import { parseArgs } from "node:util"
 import { cargoPackages, hostTriple, rustStd } from "./licenses/cargo.ts"
-import { insidePackages } from "./licenses/inside.ts"
+import { insidePackages, staticParts } from "./licenses/inside.ts"
 import { npmPackages } from "./licenses/npm.ts"
 import { normalize, type Pkg } from "./licenses/package.ts"
 import { addMissingTexts, licenseProblems, renderLicenses, sortPackages } from "./licenses/render.ts"
@@ -47,7 +47,7 @@ const apache = normalize(readFileSync(join(root, "LICENSE-APACHE"), "utf8"))
 for (const name of products) {
 	const product = PRODUCTS[name]
 	if (!product) throw new Error(`unknown: ${name} (known: ${Object.keys(PRODUCTS).join(", ")})`)
-	const found = [rustStd(), ...await product.packages()]
+	const found = [rustStd(), ...staticParts(target), ...await product.packages()]
 	const pkgs = sortPackages([...found, ...insidePackages(found, ui)])
 	const problems = licenseProblems(pkgs)
 	if (problems.length > 0) {

@@ -4,7 +4,7 @@ import { Fill } from "@/components/fill"
 import { InlineCode } from "@/components/inline-code"
 import { InstallList } from "@/components/install-list"
 import { alternates, dict } from "@/lib/i18n"
-import { APP_FILES, APP_NUMBER, APP_RELEASE, appFileUrl } from "@/lib/install"
+import { APP_FILES, APP_NUMBER, APP_RELEASE, CLI_FILES, CLI_RELEASE, fileUrl, READY_MADE } from "@/lib/install"
 
 type Props = { params: Promise<{ lang: string }> }
 
@@ -14,7 +14,9 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
 	return { title: t.title, description: t.description, alternates: alternates(lang, "downloads/") }
 }
 
-/** The files of the app's release on GitHub, then the libraries and the command from the registries. */
+const FILES = [...APP_FILES.map((f) => ({ ...f, release: APP_RELEASE })), ...(READY_MADE ? CLI_FILES.map((f) => ({ ...f, release: CLI_RELEASE })) : [])]
+
+/** The files of the releases on GitHub, then the libraries and the command from the registries. */
 export default async function Downloads({ params }: Props) {
 	const { lang } = await params
 	const t = dict(lang).downloads
@@ -33,11 +35,11 @@ export default async function Downloads({ params }: Props) {
 					</tr>
 				</thead>
 				<tbody>
-					{APP_FILES.map((f) => (
+					{FILES.map((f) => (
 						<tr key={f.id}>
 							<td>{t.files[f.id]}</td>
 							<td>
-								<a href={appFileUrl(f.file)}>{f.file}</a>
+								<a href={fileUrl(f.release, f.file)}>{f.file}</a>
 							</td>
 						</tr>
 					))}

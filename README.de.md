@@ -911,3 +911,6 @@ Phase 3b (Admin-API, Schritte in PLANUNG.md, Abschnitt 5b):
 - Schritt QU4.3 (2026-12-26): Die Bibliotheken für Go und Rust können sich über QUIC verbinden, auch untereinander, in beiden Profilen und
   über denselben Port wie die DHT. Knoten benutzen es noch nicht. Rust braucht dafür `s2n-quic`: Zum Bauen gehört jetzt ein
   C-Compiler. Die Mindestversion ist die aktuelle, Rust 1.101. Alte und neue Knoten verstehen sich. SPEC 0.159.
+- Schritt FP (2026-12-26): Der Befehl `alligator` kommt mit der nächsten Version auch als fertiges Programm für jedes Linux
+  (x86_64 und ARM64), auch für Alpine, und `cargo binstall` findet es. Für die Bibliothek braucht es weiter einen C-Compiler.
+  Vorbereitet, noch nichts veröffentlicht. Am Protokoll ändert sich nichts.

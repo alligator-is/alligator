@@ -5,7 +5,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { reachable, type Metadata } from "./cargo.ts"
-import { insidePackages } from "./inside.ts"
+import { insidePackages, staticParts } from "./inside.ts"
 import { packageFolder } from "./npm.ts"
 import { holderOf, licenseFiles, link, normalize, type Pkg } from "./package.ts"
 import { addMissingTexts, groupTexts, licenseProblems, renderLicenses, sortPackages } from "./render.ts"
@@ -33,6 +33,13 @@ test("what the Tauri bundler adds: NSIS under Windows, the media plugin under Li
 	assert.ok(linux.some((p) => p.name.startsWith("gst-plugin-tauri (libgsttauriasset.so")))
 	assert.deepEqual(licenseProblems(linux), [])
 	assert.ok(addMissingTexts(linux, "Apache").every((p) => p.texts.length === 1 && p.texts[0]?.includes("MIT License")))
+})
+
+test("a static program for Linux names the C library in it", () => {
+	const musl = staticParts("aarch64-unknown-linux-musl")
+	assert.deepEqual(licenseProblems(musl), [])
+	assert.match(addMissingTexts(musl, "Apache")[0]!.texts[0]!, /MIT License[^]*Rich Felker/)
+	for (const other of ["x86_64-unknown-linux-gnu", "x86_64-pc-windows-msvc"]) assert.deepEqual(staticParts(other), [])
 })
 
 test("allow list: every part of an AND, one of an OR; MPL-2.0 only without another choice", () => {
