@@ -203,7 +203,7 @@ export const fr: Dict = {
 		groups: {
 			start: { title: "Pour commencer", text: "Sans écrire de code, rien qu’avec la commande `alligator` : vous découvrez ici les nœuds, le root et les jetons. Commencez ici." },
 			languages: { title: "Vos propres méthodes", text: "Les deux mêmes méthodes dans trois langages. Prenez celui que vous connaissez ; un seul suffit." },
-			more: { title: "Aller plus loin", text: "Streams, invitations, plusieurs services, répartition de charge, QUIC et navigateur. Chaque tutoriel indique en haut sur quoi il s’appuie." },
+			more: { title: "Aller plus loin", text: "Streams, invitations, plusieurs services, répartition de charge, SSH à travers un nœud, QUIC et navigateur. Chaque tutoriel indique en haut sur quoi il s’appuie." },
 			run: { title: "Exploiter", text: "Mettre un service sur un serveur : d’abord avec Docker, puis en plusieurs instances avec Kubernetes. Et savoir quelles données sur les autres il conserve et combien d’appels il traite." },
 		},
 		stepCount: "{n} étapes",
@@ -862,6 +862,44 @@ export const fr: Dict = {
 					},
 				],
 			},
+			"port-forwarding": {
+				title: "Rediriger des ports : SSH et autres programmes",
+				summary: "Atteindre par un nœud un programme qui ne connaît pas Alligator : SSH, une base de données, un serveur web de votre réseau domestique.",
+				goal: "Une connexion SSH qui passe par votre nœud, sans que le port de SSH soit ouvert sur le réseau, et un jeton qui ne sert à rien d’autre.",
+				sides: ["Client SSH", "Deuxième appareil", "Nœud", "Serveur SSH"],
+				notes: ["seulement sur cet ordinateur", "avec le jeton pour « ssh »", "le nœud se connecte", "les octets de SSH", "", "une autre cible", "absent du jeton : refusé"],
+				intro: "Un nœud peut mener ses pairs à des programmes qui tournent sur son ordinateur ou dans son réseau. Il leur donne un nom dans node.json ; tout le reste demeure fermé, car l’appelant n’indique que ce nom, jamais une adresse. La connexion est chiffrée, passe aussi à travers les routeurs et par un relais, et chacune exige le droit correspondant. L’exemple prend SSH ; une base de données ou un serveur web fonctionne de la même façon. Cela ne marche qu’avec TCP.",
+				needs: ["Le tutoriel « Votre premier nœud » : le dossier `first-node` avec le nœud, et le deuxième appareil dans `device-b`.", "La commande dans une version postérieure à `2.0.0-alpha.1`. Celle fournie avec l’application `0.1.0` (releases sur GitHub) est assez récente ; sinon, compilez-la depuis le dépôt : `cargo install --git https://github.com/alligator-is/alligator alligator-is-cli`.", "Un serveur SSH sur l’ordinateur du nœud. Si vous n’en avez pas, prenez un autre programme avec un port TCP."],
+				steps: [
+					{
+						title: "Nommer la cible",
+						text: "Arrêtez le nœud, ajoutez `forward` dans `node.json` et redémarrez-le. Vous choisissez le nom librement, la cible s’écrit `<host>:<port>`. La remarque de `node check` est importante : le serveur SSH ne voit que votre nœud, pas l’appareil qui est derrière. SSH demande quand même une clé ou un mot de passe. Certaines bases de données ne le font pas quand on vient de 127.0.0.1 ; seul le jeton les protège alors.",
+					},
+					{
+						title: "Un jeton pour cette seule cible",
+						text: "`--forward ssh` autorise cette redirection et rien d’autre, pas même une autre méthode du nœud. Pour plusieurs cibles, indiquez plusieurs fois `--forward`.",
+					},
+					{
+						title: "Retenir le nœud",
+						text: "Avec `node connect`, le deuxième appareil retient l’adresse, le jeton et la clé d’application dans son dossier. Les autres commandes s’y passent ensuite de ces indications.",
+					},
+					{
+						title: "Par un port",
+						text: "La commande écoute sur le port 2222, seulement sur cet ordinateur, et mène chaque connexion à la cible. Tant qu’elle tourne, tout programme de cet ordinateur peut utiliser le port. Avec une autre adresse, par exemple `--listen 0.0.0.0:2222`, d’autres ordinateurs le peuvent aussi, avec votre droit ; la commande vous en avertit.",
+					},
+					{
+						title: "Ou sans port, seulement pour SSH",
+						text: "SSH peut faire passer sa connexion par une commande. Aucun port n’est alors ouvert sur votre ordinateur, et `ssh home` suffit ; `scp`, `sftp` et `git` fonctionnent de la même façon. À la place de `<path>`, mettez le chemin complet, sous Windows avec `/` au lieu de `\\`.",
+					},
+				],
+				test: [
+					{ title: "Une autre cible est refusée", text: "Le jeton ne vaut que pour `ssh`. L’appareil n’apprend pas quelles autres cibles le nœud possède. Le refus figure dans le journal d’audit du nœud." },
+					{
+						title: "Révoquer met aussi fin à ce qui est en cours",
+						text: "Laissez une session SSH ouverte et révoquez le jeton. Le nœud y met fin en deux secondes environ. Il se passe la même chose quand le jeton expire.",
+					},
+				],
+			},
 			quic: {
 				title: "QUIC à côté de TCP",
 				summary: "Rendre un nœud joignable aussi par QUIC et voir par où passe une connexion.",
@@ -890,6 +928,50 @@ export const fr: Dict = {
 				],
 				test: [
 					{ title: "Sans UDP, cela passe par TCP", text: "Pour QUIC, l’appel reçoit un port sur lequel personne n’écoute, comme derrière un pare-feu qui bloque UDP. Il dure un quart de seconde de plus, et le terminal 2 montre `over=tcp`." },
+				],
+			},
+			"network-key": {
+				title: "Renouveler la clé du réseau",
+				summary: "Quelqu’un est parti ou un appareil a disparu : donner au réseau une nouvelle clé qui se répand d’elle-même.",
+				goal: "Un réseau avec une nouvelle clé, où un service exclu n’atteint plus personne, tandis que tous les autres continuent sans interruption.",
+				sides: ["Vous", "greeter", "guests"],
+				notes: ["nouveau fichier à côté de node.json", "dès que les deux sont connectés", "la nouvelle clé : guests a un jeton valide", "", "guests est exclu", "plus de réponse"],
+				intro: "Tous les nœuds d’un réseau ont la même clé d’application. Qui la connaît les trouve et voit quand ils fonctionnent. Elle ne permet pas d’appeler quoi que ce soit ; pour cela, il faut un jeton. Quand une personne ou un appareil s’en va, il ne doit plus pouvoir trouver les nœuds non plus : vous donnez au réseau une nouvelle clé. Elle vaut après 7 jours et passe d’ici là de nœud en nœud, à tous ceux qui ont un jeton valide. Les exclus ne la reçoivent pas.",
+				needs: [
+					"Le tutoriel « Plusieurs services dans un projet » : le projet `my-stack` avec `greeter` et `guests` ; `alligator dev` tourne dans le terminal 1.",
+					"La commande dans une version postérieure à `2.0.0-alpha.1`. Jusqu’à sa parution, compilez-la depuis le dépôt : `cargo install --git https://github.com/alligator-is/alligator alligator-is-cli`.",
+				],
+				steps: [
+					{
+						title: "Voir ce qui vaut",
+						text: "Le nœud en marche dit depuis quand sa clé vaut, qui peut la renouveler et qui est exclu. Il ne montre jamais la clé elle-même.",
+					},
+					{
+						title: "Créer une nouvelle clé",
+						text: "La commande demande la phrase secrète du réseau, car le renouvellement est signé avec le root. Pendant 7 jours, rien ne change. Un appareil resté éteint plus longtemps entre encore avec l’ancienne clé jusqu’à 90 jours après le changement et récupère alors la nouvelle.",
+					},
+					{
+						title: "Exclure quelqu’un",
+						text: "Au lieu d’un service, vous pouvez aussi indiquer un ID de pair. Dès que les nœuds le savent, ils ferment la connexion et n’en acceptent plus. L’exclu peut encore les trouver jusqu’à ce que la nouvelle clé vaille. En cas de vol, ajoutez `--fast` : elle vaut alors après une heure. Qui est éteint à ce moment-là ne trouve ensuite les autres que par des adresses qu’il connaît. Avec `--readmit`, vous réadmettez quelqu’un. Une exclusion reste, même si vous excluez plus tard celui qui l’a prononcée ; après un vol, regardez donc la liste et réadmettez ceux que le voleur a exclus.",
+					},
+					{
+						title: "Sur des serveurs",
+						text: "Un serveur n’est pas sur votre ordinateur, vous y copiez donc le fichier. Un seul suffit s’il est connecté aux autres : il transmet la clé, sans redémarrage. Dans Kubernetes, `renewals.key` va aussi dans le secret. Ce qu’une instance apprend ensuite des autres, elle l’oublie au redémarrage et le redemande.",
+					},
+					{
+						title: "Nœuds de personnes, sans projet",
+						text: "Là où quelqu’un fait entrer d’autres personnes par des invitations, le réseau n’a pas de root. C’est alors le nœud qui invite qui renouvelle la clé : avec `node key`, ou dans l’application sous « Accès », « Clé du réseau ». Si vous déclarez perdu un de vos appareils, il le fait de lui-même, et la nouvelle clé vaut après une heure. Déclarez-le vite et sur chacun de vos appareils : d’ici là, un voleur peut faire avec lui tout ce que vous pouvez faire, y compris exclure vos autres appareils. S’il l’a déjà fait chez un de vos invités, celui-ci a besoin d’une nouvelle invitation et d’un nouveau dossier.",
+					},
+				],
+				test: [
+					{
+						title: "L’exclu n’entre plus",
+						text: "Son jeton est encore valide, mais la connexion elle-même échoue déjà. Il n’apprend pas pourquoi.",
+					},
+					{
+						title: "Réadmettre",
+						text: "Cela crée aussi une nouvelle clé. `guests` a quand même besoin d’un jeton ; le sien est encore valide.",
+					},
 				],
 			},
 			browser: {

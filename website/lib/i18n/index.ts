@@ -25,6 +25,16 @@ export function dict(lang: string): Dict {
 	return DICTS[isLang(lang) ? lang : FALLBACK]
 }
 
+/**
+ * The texts of a tutorial in `lang`. One that a language lacks is an error and stops the build;
+ * otherwise the overview would show an empty tile and the tutorial would be "not found".
+ */
+export function guideText(lang: string, slug: string): Dict["examples"]["items"][string] {
+	const text = dict(lang).examples.items[slug]
+	if (!text?.title || !text.summary) throw new Error(`examples.items.${slug} is missing in ${lang}, see lib/i18n/${lang}.ts`)
+	return text
+}
+
 /** Puts values into the `{name}` gaps of a text. */
 export function fill(text: string, values: Record<string, string | number>): string {
 	return text.replace(/\{(\w+)\}/g, (gap, name: string) => (name in values ? String(values[name]) : gap))

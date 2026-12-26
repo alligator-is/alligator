@@ -6469,8 +6469,9 @@ QUIC-Adressen mit `400`. Alte und neue Knoten verstehen sich: QUIC-Adressen gehe
 - **QU4zzd, zwei alte Go-Tests vertragen keine Last** (noch offen): Läuft ein Rust-Bau daneben, scheitert manchmal `TestHolePunchGivesADirectConnection` (die
   Schleife stößt an die Grenze der Versuche je IP, bevor das Relay bereit ist) oder `TestPoolDialOnce` (die Gegenseite schließt, bevor der Test
   die Verbindung holt). Allein laufen beide immer durch (12- und 300-mal). Die Zeilen sind älter als QUIC.
-- **QU4zze, zwei leere Kacheln** (alt, noch offen): Auf Französisch, Italienisch und Spanisch fehlen der Webseite die Anleitungen `port-forwarding` und
-  `network-key`. Neu ist: Verweist eine Anleitung auf einen Abschnitt, den eine ältere Übersetzung der SPEC nicht hat, fällt nur dieser Verweis weg.
+- **QU4zze, zwei leere Kacheln** (alt, erledigt 2026-12-26): Auf Französisch, Italienisch und Spanisch fehlten der Webseite die Anleitungen `port-forwarding`
+  und `network-key`. Es gibt sie jetzt in allen fünf Sprachen. Fehlt einer Sprache eine Anleitung, bricht der Build ab (`guideText`). Verweist eine
+  Anleitung auf einen Abschnitt, den eine ältere Übersetzung der SPEC nicht hat, fällt nur dieser Verweis weg.
 - **Noch offen:** Die Vorlagen von `alligator new` bekommen QUIC, wenn eine Alpha damit gelaufen ist (QU4n).
 
 **Mit der Durchsicht zusammengeführt** (2026-12-26, SPEC 0.174: 5.6, 6.5, 9.2, 12.2): Während QU4 entstand, bekamen TCP und WebSocket neue Regeln

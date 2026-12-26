@@ -6,7 +6,7 @@ import { Fill } from "@/components/fill"
 import { InlineCode } from "@/components/inline-code"
 import { Tabs } from "@/components/tabs"
 import { sourceUrl } from "@/lib/api"
-import { alternates, dict, fill } from "@/lib/i18n"
+import { alternates, dict, fill, guideText } from "@/lib/i18n"
 import { services, STEPS } from "@/lib/start"
 
 type Props = { params: Promise<{ lang: string }> }
@@ -123,7 +123,7 @@ export default async function Start({ params }: Props) {
 			<ul>
 				{Object.entries(t.next).map(([slug, text]) => (
 					<li key={slug}>
-						{page(`examples/${slug}`, all.examples.items[slug]?.title ?? slug)}: <InlineCode text={text} />
+						{page(`examples/${slug}`, guideText(lang, slug).title)}: <InlineCode text={text} />
 					</li>
 				))}
 				<li>
