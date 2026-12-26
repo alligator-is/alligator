@@ -10,7 +10,7 @@ who may call what. There are three native implementations (TypeScript, Go, Rust)
 
 | Folder | Content |
 |---|---|
-| `spec/` | `SPEC.md` (specification), `SPEC.en.md`, `SPEC.fr.md`, `SPEC.it.md`, `SPEC.es.md` (translations), `PLANUNG.md` (plan, findings, decisions), `REVIEW.md` (page for reviewers, English), `uebersicht.html`, `vectors/` (test vectors) |
+| `spec/` | `SPEC.md` (specification), `SPEC.en.md`, `SPEC.fr.md`, `SPEC.it.md`, `SPEC.es.md` (translations), `PLANUNG.md` (what is being worked on and what is open), `PLANUNG-ARCHIV.md` (finished chapters: findings, decisions), `REVIEW.md` (page for reviewers, English), `uebersicht.html`, `vectors/` (test vectors) |
 | `js/` | TypeScript library, npm package `alligator`, tests as `*.test.ts` next to the code |
 | `go/` | Go module `alligator.is/go` (package `alligator`), programs in `go/cmd/` (e.g. `alligator-node`) |
 | `rust/` | Rust library, crate `alligator-is` (in code `alligator`), tests in `rust/tests/` |
@@ -56,7 +56,7 @@ The Cargo workspace and `target/` are in the root folder.
 - Same names in all three languages: `heldFor` / `HeldFor` / `held_for`. A protocol change goes
   into TS, Go and Rust together, with tests in all three.
 - Small files; new files preferably under 800 lines.
-- Code, identifiers, comments and commit messages in English. `SPEC.md`, `PLANUNG.md`,
+- Code, identifiers, comments and commit messages in English. `SPEC.md`, `PLANUNG.md`, `PLANUNG-ARCHIV.md`,
   `README.de.md` and `uebersicht.html` stay German; `README.md` is English. `README.fr.md`,
   `README.it.md`, `README.es.md` are short summaries (no links to pages of the website while it is a preview); they change only
   when the links, folders, install commands or license change. Each README links to the specification in its
@@ -73,6 +73,8 @@ The Cargo workspace and `target/` are in the root folder.
 
 ## Way of working
 
+- "PLANUNG 67" or "PLANUNG EL26" in code and texts may be in either file: `git grep -n EL26 spec/PLANUNG*.md`. When a step is
+  finished and in the SPEC, move its chapter to `PLANUNG-ARCHIV.md`; what stays open goes into the list "Offene Punkte" in `PLANUNG.md`.
 - Adopt findings right away: after each step bump the SPEC version, update PLANUNG
   ("Erledigt …", findings with ids like `EL26`, `OF1`), the progress log in `README.de.md`
   ("Stand") and `uebersicht.html`. The commit message names the new draft and says whether

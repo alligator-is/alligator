@@ -10,7 +10,7 @@ Biscuit-Tokens bestimmen, wer was aufrufen darf. Es gibt drei native Umsetzungen
 
 | Ordner | Inhalt |
 |---|---|
-| `spec/` | `SPEC.md` (Spezifikation), `SPEC.en.md`, `SPEC.fr.md`, `SPEC.it.md`, `SPEC.es.md` (Übersetzungen), `PLANUNG.md` (Plan, Befunde, Entscheide), `REVIEW.md` (Seite für Prüfer, Englisch), `uebersicht.html`, `vectors/` (Testvektoren) |
+| `spec/` | `SPEC.md` (Spezifikation), `SPEC.en.md`, `SPEC.fr.md`, `SPEC.it.md`, `SPEC.es.md` (Übersetzungen), `PLANUNG.md` (woran gearbeitet wird und was offen ist), `PLANUNG-ARCHIV.md` (erledigte Abschnitte: Befunde, Entscheide), `REVIEW.md` (Seite für Prüfer, Englisch), `uebersicht.html`, `vectors/` (Testvektoren) |
 | `js/` | TypeScript-Bibliothek, npm-Paket `alligator`, Tests als `*.test.ts` neben dem Code |
 | `go/` | Go-Modul `alligator.is/go` (Paket `alligator`), Programme in `go/cmd/` (u. a. `alligator-node`) |
 | `rust/` | Rust-Bibliothek, Crate `alligator-is` (im Code `alligator`), Tests in `rust/tests/` |
@@ -56,7 +56,7 @@ Cargo-Workspace und `target/` liegen im Wurzelordner.
 - Gleiche Namen in allen drei Sprachen: `heldFor` / `HeldFor` / `held_for`. Eine Änderung am
   Protokoll kommt in TS, Go und Rust zugleich, mit Tests in allen drei.
 - Kleine Dateien; neue Dateien möglichst unter 800 Zeilen.
-- Code, Bezeichner, Kommentare und Commit-Nachrichten auf Englisch. `SPEC.md`, `PLANUNG.md`,
+- Code, Bezeichner, Kommentare und Commit-Nachrichten auf Englisch. `SPEC.md`, `PLANUNG.md`, `PLANUNG-ARCHIV.md`,
   `README.de.md` und `uebersicht.html` bleiben deutsch; `README.md` ist englisch. `README.fr.md`,
   `README.it.md`, `README.es.md` sind kurze Zusammenfassungen (ohne Links auf Seiten der Website, solange sie eine Vorschau ist); sie
   ändern sich nur, wenn sich Links, Ordner, Befehle zum Installieren oder Lizenz ändern. Jede README verweist auf
@@ -73,6 +73,8 @@ Cargo-Workspace und `target/` liegen im Wurzelordner.
 
 ## Arbeitsweise
 
+- „PLANUNG 67“ oder „PLANUNG EL26“ in Code und Texten kann in beiden Dateien stehen: `git grep -n EL26 spec/PLANUNG*.md`. Ist ein
+  Schritt fertig und in der SPEC, wandert sein Abschnitt nach `PLANUNG-ARCHIV.md`; was offen bleibt, kommt in die Liste „Offene Punkte“ in `PLANUNG.md`.
 - Befunde gleich übernehmen: Nach jedem Schritt SPEC-Version erhöhen, PLANUNG („Erledigt …“,
   Befunde mit Kürzel wie `EL26`, `OF1`), das Protokoll in `README.de.md` („Stand“) und
   `uebersicht.html` nachziehen. Die Commit-Nachricht nennt den neuen Entwurf und sagt, ob sich

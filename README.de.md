@@ -21,7 +21,8 @@ Traffic. Umsetzung in TypeScript, Go und Rust.
 [Anleitungen](docs/de/README.md) gehen von da an Schritt für Schritt weiter.
 
 - `spec/SPEC.md` – Spezifikation (Entwurf); `spec/SPEC.en.md`, `.fr.md`, `.it.md`, `.es.md` sind Übersetzungen
-- `spec/PLANUNG.md` – Umsetzungsplan, Entscheidungen, Vorschläge
+- `spec/PLANUNG.md` – woran gearbeitet wird, offene Punkte, Vorschläge
+- `spec/PLANUNG-ARCHIV.md` – erledigte Schritte mit Befunden und Entscheidungen (Abschnitte 1 bis 74 und mehr)
 - `spec/uebersicht.html` – Zusammenfassung zum Lesen
 - `docs/` – die Anleitungen als Textseiten, [deutsch](docs/de/README.md) und [englisch](docs/en/README.md) (erzeugt von `website/scripts/docs.ts`)
 - `spec/vectors/` – Testvektoren, von allen drei Sprachen geprüft (erzeugt von `go/cmd/vectors`)
