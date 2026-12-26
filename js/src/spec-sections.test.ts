@@ -1,6 +1,7 @@
 // The sections of the specification are numbered without a gap, and every reference to one names
 // a section that exists: in the specification, its translations, the code, the examples and the
-// website (PLANUNG NR1). The plan is left out: it has sections of its own and names old ones.
+// website (PLANUNG NR1). The plan and its archive are left out: they have sections of their own and
+// name old ones.
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
@@ -27,7 +28,7 @@ const brackets = new RegExp(String.raw`(?<![\w)\]>])\((${list})(?=[),;:])`, "g")
 /** `section 12`, `Abschnitte 8 und 9`: elsewhere than in the specification mostly of an RFC */
 const word = new RegExp(String.raw`\b(?:[Aa]bschnitte?n?|[Ss]ections?|[Ss]ecci(?:ón|ones)|[Ss]ezion[ei])\s(${list})`, "g");
 /** What stands before a section of another document. */
-const foreign = /(?:RFC \d+|PLANUNG(?:\.md)?|Noise[^.()]{0,30})[,\s(]*$/;
+const foreign = /(?:RFC \d+|PLANUNG(?:-ARCHIV)?(?:\.md)?|Noise[^.()]{0,30})[,\s(]*$/;
 
 /** All references to sections in a text, with their lines. */
 function references(text: string, spec: boolean): Array<{ number: string; line: number }> {
@@ -59,7 +60,7 @@ test("the sections of the specification are numbered without a gap", { skip }, (
 
 test("every reference to a section of the specification names one that exists", { skip }, () => {
 	const all = execFileSync("git", ["ls-files", "-z"], { cwd: root, encoding: "utf8", maxBuffer: 1 << 26 }).split("\0");
-	const files = all.filter((f) => /\.(md|tsx?|mjs|go|rs|json|html)$/.test(f) && !/(PLANUNG\.md|lock\.json)$/.test(f) && existsSync(join(root, f)));
+	const files = all.filter((f) => /\.(md|tsx?|mjs|go|rs|json|html)$/.test(f) && !/(PLANUNG(-ARCHIV)?\.md|lock\.json)$/.test(f) && existsSync(join(root, f)));
 	const original = new Set(sectionsOf(read("spec/SPEC.md")));
 	const wrong: string[] = [];
 	let count = 0;
