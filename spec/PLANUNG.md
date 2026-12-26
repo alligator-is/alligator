@@ -22,14 +22,16 @@ Dieses Dokument enthält:
 
 Reihenfolge der Phasen: 1 → **1b (`pq` mit PQ-Authentisierung)** → 2 → **2b (Metadaten-Stufe 2)**
 → 3 → **3b (`alligator-admin`, Admin-API; Schritte in 5b)** → 4 mit Verbindungsmanager und Lastverteilung
-→ **4b (NAT: Relay, Hole Punching)** → 5 → 6 → 7.
-Alle Phasen in JS, Go und Rust.
+→ **4b (NAT: Relay, Hole Punching; 67)** → 4c (Einladungen; 68), 4d (eigene DHT; 69), 4e (Lastverteilung; 65),
+4f (Verbindungsmanager; 71) → 5 (Oberfläche; 61, dazu der WebSocket-Transport; 72) → 6 (Messung) → 7 (QUIC; 75, „QU4“).
+Die Zahlen nennen den Abschnitt hier. Was davon fertig ist, steht in SPEC A.2. Alle Phasen in JS, Go und Rust, QUIC nur in
+Go und Rust.
 
 **Anhang D der SPEC** (die Liste aller Entwürfe, zuletzt rund 1.500 Zeilen) ist seit 0.137
 gestrichen, Entscheidung des Nutzers vom 2026-12-24: Was sich je Entwurf ändert, steht in der
 Git-Historie von `SPEC.md`, die Begründung hier. Ab 2.0.0 kommt in Anhang D eine kurze Liste je Version.
 
-**Status:** Alle Befunde sind in die SPEC übernommen (siehe die Git-Historie von `SPEC.md`):
+**Status der ersten Abschnitte:** Alle Befunde aus 1, 7 und 8 sind in die SPEC übernommen (siehe die Git-Historie von `SPEC.md`):
 B1–B8, L12, L13 in 0.3; L1–L3, L5–L11, L14, S1–S12, `pq` als Standard (Q1), der
 Stufenplan für Signaturen (Q2/Q3) und der Zustandsautomat (Anhang E) in 0.4.
 L4 ist durch `$present` (B6) gelöst. Dieses Dokument bleibt als Begründung und als
@@ -37,6 +39,8 @@ Arbeitsplan für die Phasen.
 
 In **0.5** übernommen: Schutz der Metadaten (8.8, SPEC 5.3) und die vorgezogene
 PQ-Authentisierung der Peers samt hybriden Roots (8.9, SPEC 4.1 und 8.11).
+
+Bei den meisten späteren Abschnitten steht in der Überschrift, in welchen Entwurf sie übernommen wurden.
 
 ---
 
