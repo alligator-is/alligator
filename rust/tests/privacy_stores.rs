@@ -189,6 +189,8 @@ fn filled(name: &str) -> Filled {
             devices: devices.into_iter().map(peer).collect(),
             lost: lost.into_iter().map(peer).collect(),
             key: false,
+            inviter: None,
+            back: None,
         };
         save_held_from(&path, &r, &f).unwrap();
         r
@@ -268,6 +270,59 @@ fn files_naming(dir: &Path, peer: &PeerId) -> Vec<String> {
         .collect();
     out.sort();
     out
+}
+
+// Who invited, when another of its devices has renewed the token, and who gave a counter-token (11.4,
+// PLANUNG IW1, IW3).
+#[test]
+fn the_export_names_who_invited_and_who_gave_a_counter_token() {
+    let x = filled("inviter");
+    let keep = |right: &str, who: u8, at: u64, inviter: Option<u8>, back: Option<&str>| {
+        let path = x.dir.0.join("node.json");
+        let tok = issue_token(&root(16), &hold(2, right)).unwrap();
+        let mut node = x.n.admin.lock().unwrap();
+        let r = keep_foreign_token(&path, &mut node, &root(16).root_id, &tok).unwrap();
+        let f = HeldFrom {
+            peer: peer(who),
+            at,
+            devices: vec![],
+            lost: vec![],
+            key: false,
+            inviter: inviter.map(peer),
+            back: back.map(Into::into),
+        };
+        save_held_from(&path, &r, &f).unwrap();
+        r
+    };
+    let id = "00112233445566ff";
+    let fits = get(&admin_describe("admin.privacy.export").unwrap(), "result");
+    for (r, who, time, about, more) in [
+        (
+            keep("d", 8, 1, Some(14), None),
+            8,
+            1,
+            14,
+            ("inviter", p(14)),
+        ),
+        (keep("e", 12, 2, None, Some(id)), 12, 2, 12, ("back", t(id))),
+    ] {
+        let e = ask(&x, "admin.privacy.export", p(about));
+        let want = map(vec![
+            ("ref", b(&r)),
+            ("peer", p(who)),
+            ("time", n(time)),
+            ("devices", list(vec![])),
+            ("lost", list(vec![])),
+            ("key", Value::Bool(false)),
+            more,
+        ]);
+        same(
+            &format!("from of {about}"),
+            get(&e, "from"),
+            list(vec![want]),
+        );
+        assert_eq!(check_schema(&fits, &e), None);
+    }
 }
 
 #[test]

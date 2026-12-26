@@ -909,3 +909,7 @@ Phase 3b (Admin-API, Schritte in PLANUNG.md, Abschnitt 5b):
   leere Bytes als Argument halten keinen Knoten in TypeScript mehr an, und eine Gegenseite, die nicht antwortet, verhindert nicht mehr,
   dass ein Knoten von Widerrufen erfährt. Ein Check im Token, z. B. ein regulärer Ausdruck, hält keinen Knoten mehr an. Ging die Uhr eines Knotens einmal vor, holt er gelöschte Widerrufe nach. Alte und neue
   Knoten verstehen sich. SPEC 0.161.
+- Eigene Geräte und Einladungen durchgesehen (2026-12-26): Ein anderes eigenes Gerät verlängert ein Token nur noch um dieselbe Frist,
+  und geht das ausstellende Gerät verloren, gilt auch das verlängerte nicht mehr. Ein Kontakt kann niemanden mehr aussperren, indem er
+  ihn als sein verlorenes Gerät meldet. Ein Widerruf schließt die Einladung, `invite close` schließt sie auch ohne. Eine Einladung für
+  ein eigenes Gerät nimmt der Knoten nur an, wenn die Person das bestätigt. Alte und neue Knoten verstehen sich. SPEC 0.162.

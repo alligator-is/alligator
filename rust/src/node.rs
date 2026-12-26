@@ -170,9 +170,15 @@ pub struct HeldFrom {
     /// Through this invitation the node came into the network, so it follows that node when the
     /// `appKey` is renewed (2.6).
     pub key: bool,
+    /// Who invited, if another of its devices has renewed the token since.
+    pub inviter: Option<PeerId>,
+    /// A counter-token, given by `peer` for the own invitation with this ID (PLANUNG IW3); then
+    /// `peer` is no inviting node.
+    pub back: Option<String>,
 }
 
-/// Writes `held/<token-ref>.from`: `<peer-id> <unix-s>`, then `devices …`, `lost …` and `key`.
+/// Writes `held/<token-ref>.from`: `<peer-id> <unix-s>`, then `devices …`, `lost …`, `key`,
+/// `inviter …` and `back <id>`.
 pub fn save_held_from(path: &Path, r: &[u8], f: &HeldFrom) -> std::io::Result<()> {
     use crate::identity::peer_id_text;
     let mut text = format!("{} {}\n", peer_id_text(&f.peer), f.at);
@@ -184,6 +190,12 @@ pub fn save_held_from(path: &Path, r: &[u8], f: &HeldFrom) -> std::io::Result<()
     }
     if f.key {
         text += "key\n";
+    }
+    if let Some(p) = &f.inviter {
+        text += &format!("inviter {}\n", peer_id_text(p));
+    }
+    if let Some(id) = &f.back {
+        text += &format!("back {id}\n");
     }
     write_atomic(
         &held_dir(path).join(format!("{}.from", hex(r))),
@@ -203,17 +215,22 @@ pub fn load_held_from(path: &Path, r: &[u8]) -> Option<HeldFrom> {
         devices: Vec::new(),
         lost: Vec::new(),
         key: false,
+        inviter: None,
+        back: None,
     };
     for l in lines {
-        let mut parts = l.split(' ');
-        let k = parts.next()?;
-        let ps = parts
-            .map(|t| parse_peer_id_text(t).ok())
-            .collect::<Option<Vec<_>>>()?;
+        let (k, rest) = l.split_once(' ').unwrap_or((l, ""));
+        let peers = || {
+            rest.split(' ')
+                .map(|t| parse_peer_id_text(t).ok())
+                .collect::<Option<Vec<_>>>()
+        };
         match k {
-            "devices" => f.devices = ps,
-            "lost" => f.lost = ps,
+            "devices" => f.devices = peers()?,
+            "lost" => f.lost = peers()?,
             "key" => f.key = true,
+            "inviter" => f.inviter = peers()?.into_iter().next(),
+            "back" => f.back = (!rest.is_empty()).then(|| rest.to_string()),
             _ => {}
         }
     }

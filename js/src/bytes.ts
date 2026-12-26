@@ -74,12 +74,17 @@ export function base32Encode(b: Uint8Array): string {
 	return out;
 }
 
+/** Lowers A to Z and nothing else, so that every language reads the same (2, PLANUNG IW8). */
+export const lowerText = (s: string): string => s.replace(/[A-Z]+/g, (x) => x.toLowerCase());
+/** Removes spaces, tabs, CR and LF around a text that somebody has copied, and nothing else. */
+export const trimText = (s: string): string => s.replace(/^[ \t\r\n]+/, "").replace(/[ \t\r\n]+$/, "");
+
 /**
  * base32 without padding, case-insensitive. Returns `undefined` for foreign
  * characters, impossible length or non-zero fill bits (canonical encoding only).
  */
 export function base32Decode(s: string): Uint8Array | undefined {
-	const l = s.toLowerCase();
+	const l = lowerText(s);
 	if ([1, 3, 6].includes(l.length % 8)) return undefined;
 	const out = new Uint8Array(Math.floor((l.length * 5) / 8));
 	let bits = 0;

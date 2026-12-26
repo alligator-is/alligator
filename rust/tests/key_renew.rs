@@ -8,7 +8,7 @@ use std::sync::Arc;
 use std::sync::atomic::Ordering::SeqCst;
 
 use alligator::issue::{Grant, issue_token};
-use alligator::run::{RunOptions, RunningNode, accept_invite, close_node, run_node};
+use alligator::run::{RunOptions, RunningNode, accept_device, accept_invite, close_node, run_node};
 use alligator::*;
 use key_bench::*;
 use serde_json::json;
@@ -189,6 +189,7 @@ fn whoever_was_excluded_by_somebody_else_or_invited_again_does_not_wait() {
             until: s + 60,
             tokens: vec![],
         }],
+        via: vec![],
     };
     save_invite_record(&x.dir.0, &again).unwrap();
     x.duty();
@@ -493,7 +494,12 @@ async fn through_whom_a_node_came_into_the_network_decides_who_renews() {
     let nodes = family(4).await;
     let invite = async |from: usize, to: usize, device: bool| {
         let text = invitation(&nodes[from], device);
-        accept_invite(&nodes[to].0, &text, None).await.unwrap();
+        let node = &nodes[to].0;
+        match device {
+            true => accept_device(node, &text).await,
+            false => accept_invite(node, &text, None).await,
+        }
+        .unwrap();
         parse_invite(&text).unwrap().flags
     };
     let [founder, tablet, guest, phone] = [0, 1, 2, 3];
@@ -514,7 +520,8 @@ async fn through_whom_a_node_came_into_the_network_decides_who_renews() {
     let path = dir.join("node.json");
     let held = load_held(&held_dir(&path)).unwrap();
     let mut refs = held.iter().map(|b| token_ref(&b.token));
-    let of = refs.find(|r| load_held_from(&path, r).is_some()).unwrap();
+    let key = |r: &Vec<u8>| load_held_from(&path, r).is_some_and(|f| f.key);
+    let of = refs.find(key).unwrap();
     let from = load_held_from(&path, &of).unwrap();
     assert!(from.key);
     let old = HeldFrom {

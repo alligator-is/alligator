@@ -153,19 +153,19 @@ test("the deletion says what stays, and no other file names the peer (RF26)", as
 	const from = refs.map((r) => `held/${toHex(r)}.from`).sort();
 	const stay = [...from, `${INVITE_DIR}/${INVITE_DEVICES_FILE}`, "node.json", KEY_TODO_FILE];
 	assert.deepEqual(filesNaming(dir, peerOf(5)), [...stay, `tokens/${toHex(tokenRef(mine.token))}`]);
-	const d = privacyDelete(n, s, peerOf(5)) as { deleted: Obj; retained: Obj };
+	const d = (await privacyDelete(n, s, peerOf(5))) as { deleted: Obj; retained: Obj };
 	assert.deepEqual(d, {
 		deleted: { tokens: 1, keys: 0, invites: 0, records: 1, attempts: 0 },
 		retained: { log: 0, "log-until": null, revocations: 1, connections: 0, devices: 1, reports: 3, from: 2, config: 6, renewals: 1 },
 	});
 	assert.deepEqual(filesNaming(dir, peerOf(5)), stay);
 	assert.equal(getAddressRecord(n.lookup.book, peerOf(5), Date.now()), undefined);
-	const again = privacyDelete(n, s, peerOf(5)) as { deleted: Obj; retained: Obj };
+	const again = (await privacyDelete(n, s, peerOf(5))) as { deleted: Obj; retained: Obj };
 	assert.deepEqual(again.deleted, { tokens: 0, keys: 0, invites: 0, records: 0, attempts: 0 });
 	// the own record is no data about another peer: it stays for $lookup
 	ownRecord(n.lookup, Date.now());
 	assert.equal((privacyExport(n, s, n.identity.peerId) as Obj).records instanceof Array, true);
-	assert.equal(((privacyDelete(n, s, n.identity.peerId) as Obj).deleted as Obj).records, 0);
+	assert.equal((((await privacyDelete(n, s, n.identity.peerId)) as Obj).deleted as Obj).records, 0);
 	assert.notEqual(getAddressRecord(n.lookup.book, n.identity.peerId, Date.now()), undefined);
 });
 

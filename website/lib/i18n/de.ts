@@ -503,7 +503,7 @@ export const de: Dict = {
 					},
 					{
 						title: "Eigene Geräte",
-						text: "`--device` lädt ein eigenes Gerät ein: Beide Knoten tauschen ihre Einladungs-Roots aus und dürfen die Gruppen des anderen aufrufen. Darum bekommt dieser mit `--listen` eine Adresse. Gib eine solche Einladung besonders vorsichtig weiter: Das Gerät darf alles, was deine anderen Geräte dürfen.",
+						text: "`--device` lädt ein eigenes Gerät ein: Beide Knoten tauschen ihre Einladungs-Roots aus und dürfen die Gruppen des anderen aufrufen. Darum bekommt dieser mit `--listen` eine Adresse. Beim Annehmen bestätigst du mit `--device`, dass die Einladung von deinem eigenen Gerät kommt. Gib eine solche Einladung besonders vorsichtig weiter: Das Gerät darf alles, was deine anderen Geräte dürfen.",
 					},
 					{
 						title: "Hinter einem Router: ein Relay",

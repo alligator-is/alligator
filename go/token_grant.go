@@ -2,8 +2,8 @@ package alligator
 
 // A right that outlives the connection its token came over (SPEC 2.3, PLANUNG DH14): until when
 // the tokens of a peer give it, and whether they still do; and what a token says at this moment,
-// without the cache for decisions (2.6). Same behaviour as tokenGrant, bundleAllows and
-// holdsValidToken in js/src/authorizer.ts and rust/src/token_grant.rs.
+// without the cache for decisions (2.6, 11.5). Same behaviour as tokenGrant, bundleAllows,
+// holdsValidToken and tokenHere in js/src/authorizer.ts and rust/src/token_grant.rs.
 
 import (
 	"bytes"
@@ -149,6 +149,23 @@ func holdsValidToken(az *Authorizer, peer []byte, now time.Time, calls []CallFac
 			})
 		})
 	})
+}
+
+// tokenHere is a token the peer has presented, by its ref, if it holds on this node at now (EL24): its
+// root and the groups it gives here. Without the caches: a decision may be a minute old.
+func tokenHere(az *Authorizer, peer, ref []byte, now time.Time) (root []byte, groups []string, ok bool) {
+	facts, err := parseFacts(fmt.Sprintf("peer(hex:%x);\nnode(hex:%x);\ntime(%s);", peer, az.node, now.UTC().Truncate(time.Second).Format(time.RFC3339)))
+	if err != nil {
+		return nil, nil, false
+	}
+	az.mu.Lock()
+	defer az.mu.Unlock()
+	r, list := hex.EncodeToString(ref), az.peers[hex.EncodeToString(peer)]
+	i := slices.IndexFunc(list, func(t *storedToken) bool { return t.ref == r })
+	if i < 0 || counted(az, peer, func() string { return az.run(list[i], facts, groupPolicy, 0, az.isFull(peer)) }) != "allow" {
+		return nil, nil, false
+	}
+	return bytes.Clone(list[i].root.id), slices.Clone(scopedGroups(list[i])), true
 }
 
 func hasID(list [][]byte, id []byte) bool {

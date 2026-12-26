@@ -155,6 +155,10 @@ fn record_vectors() {
                         .collect(),
                 })
                 .collect(),
+            via: match &x["via"] {
+                J::Array(a) => a.iter().map(|p| unhex(p.as_str().unwrap())).collect(),
+                _ => vec![],
+            },
         };
         let b = encode_invite_record(&r);
         assert_eq!(hex::encode(&b), s(x, "record"), "{name}");
@@ -199,6 +203,7 @@ fn token_of_the_invitation_root() {
             groups: vec!["chat".into(), "files.read".into()],
             node: Some(node_a.clone()),
             valid_s: 3600,
+            via: vec![],
         };
         let tb = issue_invite_token(&r, &g, now).unwrap();
         token_precheck(&tb.token, DEFAULT_TOKEN_LIMITS).unwrap();
@@ -215,6 +220,7 @@ fn token_of_the_invitation_root() {
             "group(\"files.read\")".into(),
             "check if time($t), $t < 2027-01-15T09:00:00Z".into(),
             format!("check if node(hex:{})", hex::encode(&node_a)),
+            "valid_s(3600)".into(),
         ] {
             assert!(code.contains(&want), "{p:?}: {want} missing in {code}");
         }
@@ -257,6 +263,10 @@ fn token_of_the_invitation_root() {
             },
             InviteGrant {
                 valid_s: INVITE_VALID_S.2 + 1,
+                ..g.clone()
+            },
+            InviteGrant {
+                via: vec![vec![1, 2, 3]],
                 ..g.clone()
             },
         ] {

@@ -423,12 +423,12 @@ export function startRevocationPoll(c: RpcConn): void {
 
 /**
  * Polls the remote side for new revocations, for every root whose last poll
- * (across all connections) is at least `pollMs` ago, or immediately with `force`. A remote
+ * (across all connections) is at least `pollMs` ago, or immediately with `force`; `only` this root. A remote
  * side that does not know a root is asked for it again only after `pollMs`, other connections
  * at once: otherwise a root nobody knows costs messages on every connection every minute. New
  * entries go into the store and into the authorizer. Returns the number of new entries.
  */
-export async function pollRevocations(c: RpcConn, force = false): Promise<number> {
+export async function pollRevocations(c: RpcConn, force = false, only?: Uint8Array): Promise<number> {
 	const s = c.revocations;
 	if (!s || c.closed) return 0;
 	const rv = part("revocations");
@@ -450,6 +450,14 @@ export async function pollRevocations(c: RpcConn, force = false): Promise<number
 	for (const root of s.roots.values()) {
 		const now = monotonicNow();
 		const hex = toHex(root.rootId);
+		if (only && !equalBytes(only, root.rootId)) continue;
+		if (only && root.polling) {
+			// the other side may have answered that poll before it had what this one is about (PLANUNG IW1)
+			const added: Uint8Array[] = [];
+			await pollRoot(c, s, root.rootId, root.gapless, added);
+			revoked(added);
+			continue;
+		}
 		if (root.polling || (!force && (now - root.lastPoll < s.pollMs || now - (c.unknownRoots.get(hex) ?? -Infinity) < s.pollMs))) continue;
 		root.polling = true;
 		const prev = root.lastPoll;

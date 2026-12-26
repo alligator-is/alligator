@@ -5,14 +5,17 @@ use crate::authorizer::{AddResult, TokenBundle, add_token, check_foreign_token};
 use crate::cbor::Value;
 use crate::identity::PeerId;
 use crate::invite::{
-    INVITE_CODE_LEN, INVITE_DEVICE, INVITE_GUEST, INVITE_MUTUAL, invite_code_hash, parse_invite,
+    INVITE_CODE_LEN, INVITE_DEVICE, INVITE_GUEST, INVITE_MUTUAL, Invite, invite_code_hash,
+    parse_invite,
 };
 use crate::invite_admin::now_s;
 use crate::invite_devices::{add_device, devices_arg, refresh_known_peers};
 use crate::invite_records::{
     InviteRecord, InviteRedemption, load_invite_records, save_invite_record,
 };
-use crate::invite_redeem::{InviteShared, invite_shared, revoke_redemptions, store_invite_record};
+use crate::invite_redeem::{
+    InviteShared, invite_shared, revoke_redemptions, store_invite_record, with_root_key,
+};
 use crate::invites::{INVITE_VALID_S, InviteGrant, MAX_INVITE_GROUPS, bad, issue_invite_token};
 use crate::key_todo::save_key_todo;
 use crate::key_trust::{follows_another, follows_inviter};
@@ -114,6 +117,7 @@ fn back_token(
         groups: groups.to_vec(),
         node: (!device).then(|| x.peer_id.0.clone()),
         valid_s,
+        via: Vec::new(),
     };
     let b = issue_invite_token(root, &g, now).map_err(|e| internal(e.to_string()))?;
     let r = InviteRecord {
@@ -133,40 +137,145 @@ fn back_token(
             until: now + valid_s,
             tokens: vec![(b.token, b.seal)],
         }],
+        via: Vec::new(),
     };
     save_invite_record(&x.dir, &r).map_err(|e| internal(e.to_string()))?;
     Ok((r, true))
 }
 
-/// The counter-token of the record for A, with the root-pq-key in profile `pq`.
-fn back_bundle(x: &InviteShared, r: &InviteRecord, a: &PeerId) -> TokenBundle {
-    let (token, seal) = r
-        .redeemed
-        .iter()
-        .find(|d| d.peer == a.0)
+/// `back` of `$invite` with the counter-token of the record for A, and that token, in profile `pq`
+/// with the root-pq-key.
+fn back_bundle(x: &InviteShared, r: &InviteRecord, a: &PeerId) -> (Value, TokenBundle) {
+    let of = r.redeemed.iter().find(|d| d.peer == a.0);
+    let (token, seal) = of
         .and_then(|d| d.tokens.last().cloned())
         .unwrap_or_default();
-    let root_pq_key = seal
-        .as_ref()
-        .and(x.root.as_ref().and_then(|r| r.mldsa.as_ref()))
-        .map(|m| m.public_key.clone());
-    TokenBundle {
-        token,
-        seal,
-        root_pq_key,
+    let Some(root) = &x.root else {
+        return (Value::Null, TokenBundle::default());
+    };
+    let b = with_root_key(root, token, seal);
+    let v = vec![Value::Bytes(root.root_id.clone()), bundle_value(&b)];
+    (Value::Array(v), b)
+}
+
+/// A new counter-token, until accepting has worked: dropped with it still there, also when nobody
+/// waits for the end any more, it is revoked again (PLANUNG IW9).
+struct Unkept<'a> {
+    x: &'a InviteShared,
+    record: Option<InviteRecord>,
+}
+
+impl Drop for Unkept<'_> {
+    fn drop(&mut self) {
+        let Some(mut r) = self.record.take() else {
+            return;
+        };
+        let Ok(_g) = self.x.lock.lock() else {
+            return;
+        };
+        if revoke_redemptions(self.x, &mut r, &|_| true).is_ok() {
+            let _ = store_invite_record(&self.x.dir, &r);
+        }
     }
+}
+
+/// What A answered to `$invite`.
+struct Answer {
+    root_id: Vec<u8>,
+    bundle: TokenBundle,
+    /// The other own devices of A.
+    devices: Vec<PeerId>,
+}
+
+/// Checks the answer to `$invite`: root ID, a token of it for this node, the other devices of A
+/// (EL16).
+fn answer_of(x: &InviteShared, v: &Value) -> Result<Answer, CallError> {
+    let bad_answer = || call_error(CODE_INTERNAL, Some("invalid answer to $invite"));
+    let Value::Array(a) = v else {
+        return Err(bad_answer());
+    };
+    let (Some(Value::Bytes(root_id)), Some(b), 2..=3) = (a.first(), a.get(1), a.len()) else {
+        return Err(bad_answer());
+    };
+    if crate::roots::parse_root_id(root_id).is_none() {
+        return Err(bad_answer());
+    }
+    let bundle = bundle_from_value(b).ok_or_else(bad_answer)?;
+    let r = check_foreign_token(
+        &x.access.authorizer.lock().unwrap(),
+        root_id,
+        &x.peer_id.0,
+        &bundle,
+    );
+    if r != AddResult::Ok {
+        return Err(call_error(
+            CODE_INTERNAL,
+            Some(&format!("token of the invitation rejected: {}", r.code())),
+        ));
+    }
+    Ok(Answer {
+        root_id: root_id.clone(),
+        bundle,
+        devices: devices_arg(a.get(2)),
+    })
+}
+
+/// Keeps the token of the answer in `held/` with `.root` and `.from`, and A as an own device if the
+/// invitation is for one; `first`: this node comes into the network through it (2.6). Returns its ref.
+fn keep_answer(
+    n: &NodeSetup,
+    x: &InviteShared,
+    inv: &Invite,
+    got: &Answer,
+    first: bool,
+) -> Result<Vec<u8>, CallError> {
+    let internal = |e: std::io::Error| call_error(CODE_INTERNAL, Some(&e.to_string()));
+    let device = inv.flags & INVITE_DEVICE != 0;
+    let r = {
+        // locked until `.from` is written: of two invitations accepted at the same time only one
+        // counts
+        let mut todo = x.key_todo.lock().unwrap();
+        let key = first && !follows_another(n, &inv.peer_id);
+        let from = HeldFrom {
+            peer: inv.peer_id.clone(),
+            at: now_s(),
+            devices: got.devices.clone(),
+            lost: Vec::new(),
+            key,
+            inviter: None,
+            back: None,
+        };
+        let mut node = x.node.lock().unwrap();
+        let r = keep_foreign_token(&x.path, &mut node, &got.root_id, &got.bundle)
+            .and_then(|r| crate::node::save_held_from(&x.path, &r, &from).map(|_| r))
+            .map_err(internal)?;
+        todo.guest |= key && (!device || inv.flags & INVITE_GUEST != 0);
+        save_key_todo(&x.dir, &todo).map_err(internal)?;
+        r
+    };
+    if device {
+        let _g = x.lock.lock().unwrap();
+        let pq_key = got.bundle.root_pq_key.clone();
+        add_device(x, &inv.peer_id.0, &got.root_id, pq_key)?;
+    }
+    refresh_known_peers(x);
+    Ok(r)
 }
 
 /// Accepts an invitation (EL9, EL14–EL16): dials A, calls `$invite` with the code (with the
 /// bit mutual and `back_groups` also with a counter-token), checks the token (precheck,
 /// signature with the key from the root ID, seal in profile `pq`, holder = own peer ID) and
 /// keeps it in `held/` with `held/<token-ref>.root`. Errors of A come back unchanged (`403
-/// invite`, `429`, `404`); then a new counter-token is revoked again.
+/// invite`, `429`, `404`); whenever accepting fails, also after an answer that is not valid, a new
+/// counter-token is revoked again (PLANUNG IW9). `as_device`: take the inviting node as an own device
+/// (EL23). That is for the caller to decide, not for the invitation: it may use all groups here from
+/// then on and report other devices as lost (PLANUNG IW5).
 pub async fn accept_invite_with(
     n: &NodeSetup,
     dial: &InviteDial,
     text: &str,
     back_groups: Option<Vec<String>>,
+    as_device: bool,
 ) -> Result<InviteAccepted, CallError> {
     let x = invite_shared(n);
     let inv = parse_invite(text).map_err(|e| bad(&e.to_string()))?;
@@ -177,6 +286,14 @@ pub async fn accept_invite_with(
     }
     // an own device sends its root with all own invite.groups (EL23, PLANUNG IG1)
     let device = inv.flags & INVITE_DEVICE != 0;
+    if device && !as_device {
+        return Err(bad(
+            "an invitation for an own device: accept it only with device",
+        ));
+    }
+    if !device && as_device {
+        return Err(bad("not an invitation for an own device"));
+    }
     let back_groups = if device {
         let (Some(cfg), Some(_)) = (&n.invite, &n.invite_root) else {
             return Err(bad("invitations are off (no invite in node.json)"));
@@ -203,21 +320,19 @@ pub async fn accept_invite_with(
     let first = follows_inviter(n, &inv.peer_id)?;
     let mut args = vec![Value::Bytes(inv.code.clone())];
     let mut back = None;
+    let mut unkept = Unkept {
+        x: &x,
+        record: None,
+    };
     if let Some(g) = back_groups.filter(|_| inv.flags & INVITE_MUTUAL != 0) {
         let (r, fresh) = {
             let _g = x.lock.lock().unwrap();
             back_token(&x, &inv.peer_id, &g, device)?
         };
-        let root_id = x
-            .root
-            .as_ref()
-            .map(|r| r.root_id.clone())
-            .unwrap_or_default();
-        args.push(Value::Array(vec![
-            Value::Bytes(root_id),
-            bundle_value(&back_bundle(&x, &r, &inv.peer_id)),
-        ]));
-        back = Some((r, fresh));
+        let (v, bundle) = back_bundle(&x, &r, &inv.peer_id);
+        args.push(v);
+        back = Some(bundle);
+        unkept.record = fresh.then_some(r);
     }
     let mut answer = invoke(&conn, METHOD_INVITE, args.clone()).await;
     // the connection was being closed ($goaway, e.g. a duplicate after SPEC 5.2): the handler
@@ -228,80 +343,14 @@ pub async fn accept_invite_with(
         conn = c;
         answer = invoke(&conn, METHOD_INVITE, args).await;
     }
-    let v = match answer {
-        Ok(v) => v,
-        Err(e) => {
-            if let Some((mut r, true)) = back {
-                let _g = x.lock.lock().unwrap();
-                if revoke_redemptions(&x, &mut r, &|_| true).is_ok() {
-                    let _ = store_invite_record(&x.dir, &r);
-                }
-            }
-            return Err(e);
-        }
-    };
-    let bad_answer = || call_error(CODE_INTERNAL, Some("invalid answer to $invite"));
-    let Value::Array(a) = v else {
-        return Err(bad_answer());
-    };
-    if a.len() < 2 || a.len() > 3 {
-        return Err(bad_answer());
-    }
-    let Value::Bytes(root_id) = &a[0] else {
-        return Err(bad_answer());
-    };
-    if crate::roots::parse_root_id(root_id).is_none() {
-        return Err(bad_answer());
-    }
-    let b = bundle_from_value(&a[1]).ok_or_else(bad_answer)?;
-    let r = check_foreign_token(
-        &x.access.authorizer.lock().unwrap(),
-        root_id,
-        &x.peer_id.0,
-        &b,
-    );
-    if r != AddResult::Ok {
-        return Err(call_error(
-            CODE_INTERNAL,
-            Some(&format!("token of the invitation rejected: {}", r.code())),
-        ));
-    }
-    let devices = devices_arg(a.get(2));
-    let internal = |e: std::io::Error| call_error(CODE_INTERNAL, Some(&e.to_string()));
-    let token_ref = {
-        // locked until `.from` is written: of two invitations accepted at the same time only one
-        // counts
-        let mut todo = x.key_todo.lock().unwrap();
-        let key = first && !follows_another(n, &inv.peer_id);
-        let from = HeldFrom {
-            peer: inv.peer_id.clone(),
-            at: now_s(),
-            devices: devices.clone(),
-            lost: Vec::new(),
-            key,
-        };
-        let token_ref = keep_foreign_token(&x.path, &mut x.node.lock().unwrap(), root_id, &b)
-            .and_then(|r| crate::node::save_held_from(&x.path, &r, &from).map(|_| r))
-            .map_err(internal)?;
-        todo.guest |= key && (!device || inv.flags & INVITE_GUEST != 0);
-        save_key_todo(&x.dir, &todo).map_err(internal)?;
-        token_ref
-    };
-    if device {
-        let _g = x.lock.lock().unwrap();
-        add_device(&x, &inv.peer_id.0, root_id, b.root_pq_key.clone())?;
-    }
-    refresh_known_peers(&x);
-    if let Some((r, _)) = &back {
+    let got = answer_of(&x, &answer?)?;
+    let token_ref = keep_answer(n, &x, &inv, &got, first)?;
+    unkept.record = None;
+    if let Some(b) = &back {
         // A may call at once: the counter-token counts as presented by A (EL15, IC4)
-        let bb = back_bundle(&x, r, &inv.peer_id);
-        let added = add_token(
-            &mut x.access.authorizer.lock().unwrap(),
-            &inv.peer_id.0,
-            &bb,
-        );
+        let added = add_token(&mut x.access.authorizer.lock().unwrap(), &inv.peer_id.0, b);
         if added == AddResult::Ok {
-            let _ = store_put(&mut x.access.store.lock().unwrap(), &bb);
+            let _ = store_put(&mut x.access.store.lock().unwrap(), b);
         }
         admit_if_tokens(&conn);
     }
@@ -312,11 +361,11 @@ pub async fn accept_invite_with(
     Ok(InviteAccepted {
         conn,
         peer: inv.peer_id,
-        root_id: root_id.clone(),
+        root_id: got.root_id,
         token_ref,
-        bundle: b,
+        bundle: got.bundle,
         back: back.is_some(),
         device,
-        devices,
+        devices: got.devices,
     })
 }

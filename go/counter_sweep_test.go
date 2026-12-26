@@ -123,6 +123,11 @@ func TestSweepInviteBrake(t *testing.T) {
 	wrong("relay:r2", refused)
 	sweepInviteBrake(n.brake, now)
 	wantKeys(t, "the window still runs", n.brake.fails, "192.0.2.1", "192.0.2.2", "relay:r1", "relay:r2")
+	wantKeys(t, "a wrong code uses up no share", n.brake.shares)
+	for k, ago := range map[string]time.Duration{"": 0, "relay:r1": time.Minute, "relay:r2": 59 * time.Second} {
+		n.brake.shares[k] = &inviteShare{minute: now.Add(-ago), count: 1}
+	}
+	sweepInviteBrake(n.brake, now)
 	wantKeys(t, "a share counts one minute", n.brake.shares, "", "relay:r2")
 	now = now.Add(InviteWindow / 2)
 	n.brake.shares["relay:r2"].running = 1

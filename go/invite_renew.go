@@ -57,9 +57,8 @@ func inviteRenewDue(until, validS, nowS uint64) bool {
 // admitted peer without a right, only on nodes with invite. The caller needs a redemption in
 // a record that is not over, with the given token (or, without token-ref, the due one that
 // ends first), and at most a third of valid-s left; otherwise 403 (no redemption, not due).
-// The new token has the same groups and checks and a new expiry; the redemption keeps it and
-// the one before (older ones are over), so a revocation hits both. Like $invite, the new
-// token counts as presented.
+// With the token of another own device the caller gets one here (EL24, renewForDevice). Like $invite,
+// the new token counts as presented.
 func inviteRenewMethod(n *NodeSetup, id uint64, now func() time.Time) ServiceMethod {
 	dir := filepath.Dir(n.Path)
 	return ServiceMethod{Name: InviteRenewMethod, ID: id, Describe: inviteRenewDescribe, Handler: func(_ context.Context, q Request) (any, error) {
@@ -80,13 +79,8 @@ func inviteRenewMethod(n *NodeSetup, id uint64, now func() time.Time) ServiceMet
 		}
 		n.mu.Lock()
 		defer n.mu.Unlock()
-		nowS := uint64(now().Unix())
-		mine := func(r InviteRecord) int {
-			return slices.IndexFunc(r.Redeemed, func(d InviteRedemption) bool {
-				return bytes.Equal(d.Peer, []byte(q.Peer)) && d.Until > nowS && len(d.Tokens) > 0 &&
-					(ref == nil || slices.ContainsFunc(d.Tokens, func(t TokenBundle) bool { return bytes.Equal(TokenRef(t.Token), ref) }))
-			})
-		}
+		t := now()
+		nowS := uint64(t.Unix())
 		// without token-ref: the due redemption that ends first, else any (then 403 not due)
 		var best *InviteRecord
 		bi := -1
@@ -99,7 +93,7 @@ func inviteRenewMethod(n *NodeSetup, id uint64, now func() time.Time) ServiceMet
 			return due && !bdue || due == bdue && d.Until < bd.Until
 		}
 		for _, r := range LoadInviteRecords(dir) {
-			if i := mine(r); i >= 0 && better(r, i) {
+			if i := redemptionOf(r, q.Peer, nowS, ref); i >= 0 && better(r, i) {
 				r := r
 				best, bi = &r, i
 			}
@@ -109,14 +103,14 @@ func inviteRenewMethod(n *NodeSetup, id uint64, now func() time.Time) ServiceMet
 				_ = StorePut(n.RPC.Access.Store, tok)
 			}
 			if devices := ownDevices(dir, []byte(q.Peer)); len(devices) > 0 {
-				return []any{root.ID, BundleValue(tok), devices}, nil
+				return []any{root.ID, BundleValue(tok), devices[:min(len(devices), MaxInviteDevices)]}, nil
 			}
 			return []any{root.ID, BundleValue(tok)}, nil
 		}
 		if best == nil {
 			// a token of another own device (EL24)
 			if ref != nil {
-				tok, err := renewForDevice(n, q.Peer, ref, now())
+				tok, err := renewForDevice(n, q.Peer, ref, t)
 				if err != nil {
 					return nil, err
 				}
@@ -124,32 +118,65 @@ func inviteRenewMethod(n *NodeSetup, id uint64, now func() time.Time) ServiceMet
 			}
 			return nil, NewCallError(CodeForbidden, "no redemption")
 		}
-		d := &best.Redeemed[bi]
-		if !inviteRenewDue(d.Until, best.ValidS, nowS) {
-			return nil, NewCallError(CodeForbidden, "not due")
-		}
-		g := InviteGrant{Holder: []byte(q.Peer), Groups: best.Groups, ValidS: best.ValidS}
-		if !best.Anywhere {
-			g.Node = []byte(n.Identity.PeerID)
-		}
-		issued, err := IssueInviteToken(root, g, time.Unix(int64(nowS), 0))
+		tok, err := renewRedemption(n, *best, bi, false, t)
 		if err != nil {
 			return nil, err
 		}
-		tok := TokenBundle{Token: issued.Token, Seal: issued.Seal}
-		d.Tokens = []TokenBundle{d.Tokens[len(d.Tokens)-1], tok}
-		d.Until = nowS + best.ValidS
-		if err := SaveInviteRecord(dir, *best); err != nil {
-			return nil, err
-		}
-		if n.RPC.Audit != nil {
-			Audit(n.RPC.Audit, "invite", []byte(q.Peer), "", "renew "+best.ID(), now())
-		}
-		if tok.Seal != nil {
-			tok.RootPQKey = bytes.Clone(root.PQKey)
-		}
 		return answer(tok)
 	}}
+}
+
+// redemptionOf is the index of the redemption of peer in a record that is not over, with the token ref
+// if one is given; -1: there is none.
+func redemptionOf(r InviteRecord, peer PeerID, nowS uint64, ref []byte) int {
+	return slices.IndexFunc(r.Redeemed, func(d InviteRedemption) bool {
+		return bytes.Equal(d.Peer, []byte(peer)) && d.Until > nowS && len(d.Tokens) > 0 &&
+			(ref == nil || slices.ContainsFunc(d.Tokens, func(t TokenBundle) bool { return bytes.Equal(TokenRef(t.Token), ref) }))
+	})
+}
+
+// renewRedemption is a new token for the redemption i of the record r, with the same groups, as far as
+// the node still gives them, and checks and a new expiry; the redemption keeps it and the one before
+// (older ones are over), so a revocation hits both. If it is not due yet: 403 not due, or with again
+// its last token. Under n.mu, r as it is stored.
+func renewRedemption(n *NodeSetup, r InviteRecord, i int, again bool, now time.Time) (TokenBundle, error) {
+	root, d, nowS := n.InviteRoot, &r.Redeemed[i], uint64(now.Unix())
+	last := d.Tokens[len(d.Tokens)-1]
+	if !inviteRenewDue(d.Until, r.ValidS, nowS) {
+		if again {
+			return withRootKey(root, last), nil
+		}
+		return TokenBundle{}, NewCallError(CodeForbidden, "not due")
+	}
+	g := InviteGrant{Holder: d.Peer, Groups: inviteGroupsNow(n, r.Groups), ValidS: r.ValidS, Via: r.Via}
+	if len(g.Groups) == 0 {
+		return TokenBundle{}, NewCallError(CodeForbidden, "no redemption")
+	}
+	if !r.Anywhere {
+		g.Node = []byte(n.Identity.PeerID)
+	}
+	issued, err := IssueInviteToken(root, g, now)
+	if err != nil {
+		return TokenBundle{}, err
+	}
+	tok := TokenBundle{Token: issued.Token, Seal: issued.Seal}
+	d.Tokens = []TokenBundle{last, tok}
+	d.Until = nowS + r.ValidS
+	if err := SaveInviteRecord(filepath.Dir(n.Path), r); err != nil {
+		return TokenBundle{}, err
+	}
+	if n.RPC.Audit != nil {
+		Audit(n.RPC.Audit, "invite", d.Peer, "", "renew "+r.ID(), now)
+	}
+	return withRootKey(root, tok), nil
+}
+
+// withRootKey is a token of the invitation root as it is sent: in profile pq with the key of the root.
+func withRootKey(root *RootKey, t TokenBundle) TokenBundle {
+	if t.Seal != nil {
+		t.RootPQKey = bytes.Clone(root.PQKey)
+	}
+	return t
 }
 
 var tokenExpiryPattern = regexp.MustCompile(`time\(\$t\), \$t < (\d{4}-\d\d-\d\dT[\d:]+(?:Z|[+-]\d\d:\d\d))`)
@@ -212,9 +239,13 @@ func RenewHeldInvites(ctx context.Context, n *NodeSetup, conns []*RPCConn, attem
 		if last, tried := attempts[key]; tried && now.Sub(last) < InviteRenewRetry {
 			continue
 		}
-		// first the inviting node, then its other own devices (EL24)
+		// first the inviting node, then its other own devices (EL24); a counter-token only who gave it
+		group := fromGroup(from)
+		if from.Back != "" {
+			group = []PeerID{from.Peer}
+		}
 		var candidates []*RPCConn
-		for _, p := range fromGroup(from) {
+		for _, p := range group {
 			for _, c := range conns {
 				if c.Peer == p && !Closed(c) {
 					candidates = append(candidates, c)
@@ -258,9 +289,16 @@ func renewHeldAt(ctx context.Context, n *NodeSetup, c *RPCConn, ref, rootID []by
 	if len(a) == 3 {
 		devices = devicesArg(a[2])
 	}
+	next := heldFrom{Peer: c.Peer, At: nowS, Devices: devices, Lost: from.Lost, Key: from.Key}
+	if p := inviterOf(from); p != c.Peer {
+		next.Inviter = p
+	}
+	if from.Back != "" {
+		next = heldFrom{Peer: from.Peer, At: nowS, Back: from.Back}
+	}
 	n.mu.Lock()
 	defer n.mu.Unlock()
-	if _, err := keepInviteToken(n, got, nb, heldFrom{Peer: c.Peer, At: nowS, Devices: devices, Lost: from.Lost, Key: from.Key}); err != nil {
+	if _, err := keepInviteToken(n, got, nb, next); err != nil {
 		return false
 	}
 	removeHeld(n, ref)

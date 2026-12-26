@@ -30,7 +30,7 @@ pub(crate) fn new_access(
 
 /// `--held`/`--token`: hex (only the token) or the text form `alt1…` with seal and key (11.2).
 pub(crate) fn token_arg(t: &str) -> TokenBundle {
-    if t.trim().to_ascii_lowercase().starts_with("alt1") {
+    if lower_text(trim_text(t)).starts_with("alt1") {
         parse_token_text(t).unwrap_or_else(|| fail("token invalid"))
     } else {
         TokenBundle {

@@ -295,7 +295,7 @@ test("through whom a node came into the network decides who renews, also from de
 	const invite = async (from: number, to: number, o: object) => {
 		const at = parseMultiaddr(`/ip4/127.0.0.1/tcp/${nodes[from]!.addresses[0]!.split(":").at(-1)}`);
 		const { text } = createInvite(dirs[from]!, { groups: ["family"], confirm: false }, nodes[from]!.peerId, "one", [at], { groups: ["family"], ...o }, Math.floor(Date.now() / 1000));
-		await nodes[to]!.acceptInvite(text);
+		await nodes[to]!.acceptInvite(text, { device: (o as { device?: boolean }).device === true });
 		return parseInvite(text).flags;
 	};
 	const [founder, tablet, guest, phone] = [0, 1, 2, 3] as const;
@@ -311,7 +311,7 @@ test("through whom a node came into the network decides who renews, also from de
 
 	// a folder from before 0.156, without the notes about it
 	const setup = async () => nodeFromConfig(await loadNodeConfig(join(dirs[guest]!, "node.json")));
-	const ref = tokenRef((await setup()).held.find((b) => loadHeldFrom(join(dirs[guest]!, "held"), tokenRef(b.token)))!.token);
+	const ref = tokenRef((await setup()).held.find((b) => loadHeldFrom(join(dirs[guest]!, "held"), tokenRef(b.token))?.key)!.token);
 	const { key, ...old } = loadHeldFrom(join(dirs[guest]!, "held"), ref)!;
 	assert.equal(key, true);
 	saveHeldFrom(join(dirs[guest]!, "held"), ref, old);

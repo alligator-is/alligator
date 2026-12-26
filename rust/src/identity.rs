@@ -1,6 +1,7 @@
 //! Identity (SPEC 1): seed → Ed25519 → peer ID → text form, Ed25519 → X25519 and in
 //! profile `pq` the static ML-KEM-768 key pair.
 
+use crate::text::lower_text;
 use blake2::{Blake2s256, Digest};
 use curve25519_dalek::edwards::CompressedEdwardsY;
 use ed25519_dalek::{Signature, SigningKey, Verifier, VerifyingKey};
@@ -203,7 +204,7 @@ pub fn parse_peer_id(b: &[u8]) -> Result<PeerId, IdentityError> {
 
 /// Reads the text form: multibase `b` + base32; case-insensitive, canonical only.
 pub fn parse_peer_id_text(s: &str) -> Result<PeerId, IdentityError> {
-    let l = s.to_ascii_lowercase();
+    let l = lower_text(s);
     let rest = l
         .strip_prefix('b')
         .filter(|r| !r.is_empty())

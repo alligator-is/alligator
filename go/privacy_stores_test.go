@@ -155,6 +155,37 @@ func filesNaming(t *testing.T, dir string, peer PeerID) []string {
 	return out
 }
 
+// Who invited, when another of its devices has renewed the token, and who gave a counter-token (11.4,
+// PLANUNG IW1, IW3).
+func TestPrivacyExportInviterAndBack(t *testing.T) {
+	x := storesFilled(t)
+	keep := func(right string, f heldFrom) []byte {
+		ref, err := keepInviteToken(x.n, storesRoot(16), nodeToken(t, seedOf(16), []byte(x.n.Identity.PeerID), fmt.Sprintf("right(%q);", right)), f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return ref
+	}
+	ref := keep("d", heldFrom{Peer: storesPeer(8), At: 1, Inviter: storesPeer(14)})
+	e, err := PrivacyExport(x.n, x.s, peerOf(14))
+	if err != nil {
+		t.Fatal(err)
+	}
+	empty := []any{}
+	wantEqual(t, "inviter", e["from"], []any{map[string]any{"ref": ref, "peer": peerOf(8), "time": uint64(1), "devices": empty, "lost": empty, "key": false, "inviter": peerOf(14)}})
+	ref = keep("e", heldFrom{Peer: storesPeer(12), At: 2, Back: "00112233445566ff"})
+	back, err := PrivacyExport(x.n, x.s, peerOf(12))
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantEqual(t, "back", back["from"], []any{map[string]any{"ref": ref, "peer": peerOf(12), "time": uint64(2), "devices": empty, "lost": empty, "key": false, "back": "00112233445566ff"}})
+	for _, v := range []map[string]any{e, back} {
+		if bad := CheckSchema(AdminDescribe["admin.privacy.export"]["result"], v); bad != nil {
+			t.Errorf("the answer does not fit its description: %+v", *bad)
+		}
+	}
+}
+
 func TestPrivacyExportNamesEveryStore(t *testing.T) {
 	x := storesFilled(t)
 	e, err := PrivacyExport(x.n, x.s, peerOf(5))

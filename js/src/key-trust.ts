@@ -9,7 +9,7 @@ import { type Authorizer, bundleAllows, type CallFacts, holdsValidToken, rootSco
 import { equalBytes, toHex } from "./bytes.ts";
 import { CODE } from "./callstate.ts";
 import type { PeerId } from "./identity.ts";
-import { fromGroup, type InviteDevice, loadInviteDevices, readInviteDevices } from "./invite-devices.ts";
+import { fromGroup, inviterOf, type InviteDevice, loadInviteDevices, readInviteDevices } from "./invite-devices.ts";
 import { loadInviteRecords } from "./invite-records.ts";
 import { KEY_TODO_FILE, saveKeyTodo } from "./key-todo.ts";
 import { type HeldFrom, heldDir, loadHeldFrom, loadHeldRoot, type NodeSetup, saveHeldFrom } from "./node.ts";
@@ -82,7 +82,7 @@ export function noteInviter(n: NodeSetup): void {
 	const files = n.held.flatMap((b) => {
 		const ref = tokenRef(b.token);
 		const from = loadHeldFrom(heldDir(n.path), ref);
-		return from ? [{ ref, from }] : [];
+		return from && !from.back ? [{ ref, from }] : [];
 	});
 	const first = files.filter((f) => !among(own, f.from.peer)).sort((a, b) => a.from.at - b.from.at)[0];
 	if (!first) return;
@@ -91,10 +91,20 @@ export function noteInviter(n: NodeSetup): void {
 	saveKeyTodo(dir, n.keyTodo);
 }
 
-/** Peer IDs and roots of lost devices, the own ones and those of inviting nodes. */
+/**
+ * Peer IDs and roots of lost devices, the own ones and those of inviting nodes. Whom an inviting node
+ * names as its device nobody has checked, so its word counts here only for the node that invited, or if
+ * this node follows it with the key anyway; about the own devices nobody else decides (PLANUNG IW2).
+ */
 function lostIds(n: NodeSetup): Uint8Array[] {
 	const dir = heldDir(n.path);
-	return [...devicesOf(n).filter((d) => d.lost).flatMap((d) => [d.peer, d.rootId]), ...n.held.flatMap((b) => loadHeldFrom(dir, tokenRef(b.token))?.lost ?? [])];
+	const devices = devicesOf(n);
+	const own = devices.filter((d) => !d.lost).map((d) => d.peer);
+	const reported = n.held.flatMap((b) => {
+		const f = loadHeldFrom(dir, tokenRef(b.token));
+		return (f?.lost ?? []).filter((p) => (f!.key || equalBytes(p, inviterOf(f!))) && !among(own, p));
+	});
+	return [...devices.filter((d) => d.lost).flatMap((d) => [d.peer, d.rootId]), ...reported];
 }
 
 /**

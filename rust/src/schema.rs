@@ -524,7 +524,8 @@ fn privacy_export_schema() -> serde_json::Value {
         "invites": row(json!({"id": s, "label": {"t": "union", "elems": [s, {"t": "null"}]}, "time": u, "until": u})),
         "devices": row(json!({"root": b, "lost": {"t": "bool"}})),
         "reports": row(json!({"to": b, "about": b, "kind": {"t": "enum", "enum": ["revoke", "lost", "gone"]}})),
-        "from": row(json!({"ref": b, "peer": b, "time": u, "devices": list(b.clone()), "lost": list(b.clone()), "key": {"t": "bool"}})),
+        "from": row(json!({"ref": b, "peer": b, "time": u, "devices": list(b.clone()), "lost": list(b.clone()), "key": {"t": "bool"},
+            "inviter": {"t": "bytes", "opt": true}, "back": {"t": "str", "opt": true}})),
         "config": row(json!({"path": s, "value": s})),
         "records": row(json!({"addresses": list(s.clone()), "time": u, "until": u})),
         "attempts": row(json!({"dial": u, "punch": u, "addresses": list(s.clone())})),
@@ -644,13 +645,19 @@ pub fn admin_describe(name: &str) -> Option<Value> {
         }
         "admin.invites.remove" => json!({"desc": "remove an open invitation",
             "args": tuple(vec![str_("id")]), "result": nul}),
+        "admin.invites.close" => {
+            json!({"desc": "close an invitation: nobody redeems it any more, the tokens stay valid",
+            "args": tuple(vec![str_("id")]), "result": nul})
+        }
         "admin.invites.revoke" => {
-            json!({"desc": "revoke the tokens of an invitation, of all or one peer",
+            json!({"desc": "revoke the tokens of an invitation, of all or one peer, and close it",
             "args": tuple(vec![str_("id"), json!({"t": "bytes", "opt": true, "desc": "peer-id"})]), "result": {"t": "uint"}})
         }
         "admin.invites.accept" => {
             json!({"desc": "redeem an invitation of another node; the token goes to held/",
-            "args": tuple(vec![str_("invite-text"), json!({"t": "array", "items": {"t": "str"}, "max": crate::invites::MAX_INVITE_GROUPS, "opt": true, "desc": "back-groups"})]),
+            "args": tuple(vec![str_("invite-text"),
+                json!({"t": "union", "elems": [{"t": "array", "items": {"t": "str"}, "max": crate::invites::MAX_INVITE_GROUPS}, nul], "opt": true, "desc": "back-groups"}),
+                json!({"t": "bool", "opt": true, "desc": "device"})]),
             "result": {"t": "struct", "fields": {"peer": {"t": "bytes"}, "root": {"t": "bytes"}, "ref": {"t": "bytes"}, "back": {"t": "bool"}, "device": {"t": "bool"}}}})
         }
         "admin.invites.pending" => {

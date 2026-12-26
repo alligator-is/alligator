@@ -227,7 +227,7 @@ async function people(x: Scene): Promise<void> {
 		const [host, port] = a.addr.split(":");
 		return inviteText({ ...parseInvite(get(v, "text") as string), addrs: [parseMultiaddr(`/ip4/${host}/tcp/${port}`)] });
 	};
-	await invokeName(adminB, "admin.invites.accept", [await invited({ device: true })]);
+	await invokeName(adminB, "admin.invites.accept", [await invited({ device: true }), null, true]);
 	await invokeName(adminC, "admin.invites.accept", [await invited({})]);
 	const seedX = randomBytes(32);
 	const answer = (await invoke(await x.client(a, seedX), METHOD.invite, [parseInvite(await invited({})).code])) as Value[];
@@ -293,7 +293,7 @@ async function thief(x: Scene): Promise<void> {
 	const join2 = async (from: number, to: number, device: boolean) => {
 		const v = await invokeName(admins[from]!, "admin.invites.create", [{ groups: ["visitors"], device }]);
 		const [host, port] = [a, b][from]!.addr.split(":");
-		await invokeName(admins[to]!, "admin.invites.accept", [inviteText({ ...parseInvite(get(v, "text") as string), addrs: [parseMultiaddr(`/ip4/${host}/tcp/${port}`)] })]);
+		await invokeName(admins[to]!, "admin.invites.accept", [inviteText({ ...parseInvite(get(v, "text") as string), addrs: [parseMultiaddr(`/ip4/${host}/tcp/${port}`)] }), null, device]);
 	};
 	await join2(0, 3, true);
 	await join2(0, 1, false);
@@ -368,7 +368,7 @@ async function away(x: Scene): Promise<void> {
 	const at = parseMultiaddr(`/ip4/${host}/tcp/${port}`);
 	for (const [n, device] of [[b, true], [c, false]] as const) {
 		const v = await invokeName(adminA, "admin.invites.create", [{ groups: ["visitors"], device }]);
-		await invokeName(await adminOf(x, n), "admin.invites.accept", [inviteText({ ...parseInvite(get(v, "text") as string), addrs: [at] })]);
+		await invokeName(await adminOf(x, n), "admin.invites.accept", [inviteText({ ...parseInvite(get(v, "text") as string), addrs: [at] }), null, device]);
 	}
 	await Promise.all([a, b, c].map(stop));
 	const ring = createKeyRing(APP_KEY);

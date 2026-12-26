@@ -7912,3 +7912,33 @@ für Betreiber ist.
 Vektoren: vier neue Abläufe und ein Fall für Facts in `authorizer.json` (`--own-facts`), `token-precheck.json` mit `rootKeyId` als
 `version`. Auf der Leitung ändert sich nichts, alte und neue Knoten verstehen sich; Tokens mit `rootKeyId` hat keine unserer
 Bibliotheken je geschrieben.
+
+### IW Eigene Geräte und Einladungen: Durchsicht vor der nächsten Alpha (umgesetzt 2026-12-26, SPEC 0.162)
+
+Bei einer gezielten Durchsicht des Codes gefunden, jeder Punkt mit einem Test nachgestellt. IW1 bis IW5 betreffen auch
+`2.0.0-alpha.1`.
+
+| Nr. | Befund | Lösung |
+|---|---|---|
+| IW1 | **Ein Token für eine Stunde wurde auf einem anderen eigenen Gerät zu einem für 90 Tage.** Erneuern ging dort für jedes Token eines eigenen Geräts, auch für eines mit weiteren Checks, und nach dem Verlust des Geräts galten die so erneuerten weiter. | Das Token muss jetzt gelten, nur die Zeit prüfen, seine Frist nennen (neues Fact `valid_s`) und im letzten Drittel sein. Das neue gilt gleich lang und nennt die Geräte, auf deren Wort es beruht (`via`, im Token und im Datensatz). Geht eines davon verloren, wird es widerrufen (2, 11.4). |
+| IW2 | **Ein Kontakt konnte fremde Peers aussperren**, indem er sie als „mein verlorenes Gerät“ meldete: `node.invite.gone` widerrief beim Empfänger die Tokens jedes genannten Peers. | Der Empfänger markiert nur in den Gruppen, in denen Melder und Ziel zusammen stehen, und widerruft nur, wenn das Ziel ihn selbst eingeladen hat. Der Netzschlüssel folgt so einer Meldung nur dann auch (2.6). |
+| IW3 | **Ein Gast konnte beliebig viele Gegen-Tokens ablegen** und so die Tokens anderer Peers verdrängen; und ein Gegen-Token wurde nie erneuert, nach 90 Tagen war „gegenseitig“ zu Ende. | Ein Gegen-Token je Einlösung, das neue ersetzt das alte, vorgelegt nur dem, der es gab. Es wird erneuert wie jedes andere. |
+| IW4 | **Ein Widerruf ließ die Einladung offen.** Wer den Code hatte, löste gleich noch einmal ein. | `admin.invites.close` schließt eine Einladung, die Tokens bleiben. Jeder Widerruf schließt sie auch. Eine Einladung für ein eigenes Gerät hat genau eine Nutzung. |
+| IW5 | **Das Bit `device` setzt, wer die Einladung schreibt.** Wer eine gewöhnliche Einladung zu bekommen glaubte, machte den anderen damit zu seinem eigenen Gerät. | Annehmen nur, wenn die Person hier sagt, dass es ihr eigenes Gerät ist: `device` in `admin.invites.accept`, `--device` beim Befehl, eine Frage in der App, `acceptDevice` in der Bibliothek. |
+| IW6 | **Eine engere `invite.groups` galt nur für neue Einladungen**, nicht für offene und nicht beim Erneuern. | Geprüft wird beim Einlösen und beim Erneuern. |
+| IW7 | **Falsche Codes konnten `$invite` für alle sperren**: Sie zählten zum gemeinsamen Anteil von 60 pro Minute. | Der Anteil zählt nur gültige Codes, falsche bremst der Knoten je Absender. |
+| IW8 | **Leerraum und Großschreibung** las jede Sprache etwas anders (z. B. geschütztes Leerzeichen, `K` als Kelvin-Zeichen). | Nur Leerzeichen, Tabulator, CR und LF, nur A bis Z; gilt für alle Texte der Art `ali1…`, `alg1…`, Peer-IDs, Roots und Tokens. |
+| IW9 | **Bei einer ungültigen Antwort auf `$invite` blieb das Gegen-Token gültig**, das der Annehmende vorher ausgestellt hatte. | Es wird in jedem Fall widerrufen, in dem das Annehmen scheitert. |
+| IW10 | **In Rust antwortete ein Knoten auf `$invite` mit `404`**, wenn er die Verbindung selbst gewählt hatte. Zwischen zwei Knoten, die schon verbunden waren, ließ sich eine Einladung so nicht einlösen. | Die Bremse nimmt dann die Adresse, die der Knoten gewählt hat, oder das Relay, wie in TypeScript und Go. |
+
+Dazu: `Debug` einer Einladung zeigt in Rust weder Code noch App-Key.
+
+**Folge für Betreiber:** Wer von einem Gerät eingeladen wurde, das später verloren geht, braucht eine neue Einladung und bekommt
+den neuen Netzschlüssel nicht mehr. Vorher blieb er drin, aber ein Dieb des Geräts auch.
+
+**Alte und neue Knoten verstehen sich.** Ein Token von vor 0.162 nennt keine Frist; es erneuert nur das Gerät, das es ausgestellt
+hat. Ein alter Knoten kennt `admin.invites.close` nicht und lehnt beim Annehmen das dritte Argument ab; ohne `device` geht alles
+wie bisher.
+
+Vektoren: Datensätze mit `via` in `invite.json`, je vier Fälle zu Leerraum und Großschreibung in `invite.json` und `ticket.json`,
+`admin.invites.close` in `schema.json`.

@@ -290,8 +290,15 @@ func fromOf(n *NodeSetup, peer []byte) []any {
 		}
 		f, ok := loadHeldFrom(dir, ref)
 		p := PeerID(peer)
-		if ok && (f.Peer == p || slices.Contains(f.Devices, p) || slices.Contains(f.Lost, p)) {
-			out = append(out, map[string]any{"ref": ref, "peer": []byte(f.Peer), "time": f.At, "devices": ids(f.Devices), "lost": ids(f.Lost), "key": f.Key})
+		if ok && (f.Peer == p || f.Inviter == p || slices.Contains(f.Devices, p) || slices.Contains(f.Lost, p)) {
+			v := map[string]any{"ref": ref, "peer": []byte(f.Peer), "time": f.At, "devices": ids(f.Devices), "lost": ids(f.Lost), "key": f.Key}
+			if f.Inviter != "" {
+				v["inviter"] = []byte(f.Inviter)
+			}
+			if f.Back != "" {
+				v["back"] = f.Back
+			}
+			out = append(out, v)
 		}
 	}
 	return out
@@ -484,7 +491,7 @@ func PrivacyDelete(n *NodeSetup, s *AdminState, peer []byte) (map[string]any, er
 	}
 	// then the redemptions, so the revocations of their tokens count below
 	n.mu.Lock()
-	invites, err := forgetInviteRedemptions(n, peer)
+	invites, _, err := forgetInviteRedemptions(n, peer, false)
 	n.mu.Unlock()
 	if err != nil {
 		return nil, err

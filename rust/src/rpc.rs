@@ -10,6 +10,7 @@ use crate::cbor::Value;
 use crate::frames::{Frame, encode_frames};
 use crate::hello::Hello;
 use crate::identity::PeerId;
+use crate::limits::{invite_key, invite_key_relayed};
 use crate::manifest::METHOD_PING;
 use crate::manifest::{KIND_CALL, ManifestCache, create_manifest_cache};
 use crate::noise::{Transport, encrypt};
@@ -131,7 +132,9 @@ pub struct RpcConfig {
     /// by the node from node.json with `invite`.
     pub invite: Option<InviteHook>,
     /// Key of the brake for `$invite` (EL11): IPv4 address, IPv6 /64 or `relay:<peer-id
-    /// hex>`; set by `serve_conn`. `None` (local transport, own connections): no `$invite`.
+    /// hex>`; set by `serve_conn`. `None`: from the address of the other side or, for a connection
+    /// set up through a relay, from that relay (PLANUNG IW10); the local transport has neither, so
+    /// no `$invite` there.
     pub invite_from: Option<String>,
 }
 
@@ -346,6 +349,10 @@ pub fn own_tokens(cfg: &RpcConfig, peer: Option<&PeerId>) -> Vec<TokenBundle> {
 pub fn serve_rpc(conn: SecureConn, service: Option<Arc<Service>>, cfg: RpcConfig) -> RpcConn {
     let remote_addr = conn.remote_addr;
     let relayed = conn.relayed;
+    let invite_from = cfg.invite_from.clone().or_else(|| match relayed {
+        true => Some(invite_key_relayed(conn.relay.as_ref())),
+        false => invite_key(remote_addr),
+    });
     let own = own_tokens(&cfg, conn.remote_peer_id.as_ref())
         .into_iter()
         .map(|b| (token_ref(&b.token), b))
@@ -416,7 +423,7 @@ pub fn serve_rpc(conn: SecureConn, service: Option<Arc<Service>>, cfg: RpcConfig
         own: Mutex::new(own),
         lookup: cfg.lookup,
         invite: cfg.invite,
-        invite_from: cfg.invite_from,
+        invite_from,
         admit_wake: tokio::sync::Notify::new(),
         ping_timeout: cfg.ping_timeout,
         handler_timeout: cfg.handler_timeout,

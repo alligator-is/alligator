@@ -513,7 +513,7 @@ export const it: Dict = {
 					},
 					{
 						title: "I tuoi dispositivi",
-						text: "`--device` invita un tuo dispositivo: i due nodi si scambiano i root di invito e possono chiamare i gruppi l’uno dell’altro. Perciò questo riceve un indirizzo con `--listen`. Passa un invito simile con particolare attenzione: il dispositivo può fare tutto ciò che possono fare gli altri tuoi dispositivi.",
+						text: "`--device` invita un tuo dispositivo: i due nodi si scambiano i root di invito e possono chiamare i gruppi l’uno dell’altro. Perciò questo riceve un indirizzo con `--listen`. Quando accetti, con `--device` confermi che l’invito viene da un tuo dispositivo. Passa un invito simile con particolare attenzione: il dispositivo può fare tutto ciò che possono fare gli altri tuoi dispositivi.",
 					},
 					{
 						title: "Dietro un router: un relay",

@@ -513,7 +513,7 @@ export const fr: Dict = {
 					},
 					{
 						title: "Vos propres appareils",
-						text: "`--device` invite un de vos appareils : les deux nœuds échangent leurs roots d’invitation et peuvent appeler les groupes l’un de l’autre. Celui-ci reçoit donc une adresse avec `--listen`. Transmettez une telle invitation avec un soin particulier : l’appareil peut faire tout ce que vos autres appareils peuvent faire.",
+						text: "`--device` invite un de vos appareils : les deux nœuds échangent leurs roots d’invitation et peuvent appeler les groupes l’un de l’autre. Celui-ci reçoit donc une adresse avec `--listen`. En acceptant, vous confirmez avec `--device` que l’invitation vient d’un de vos appareils. Transmettez une telle invitation avec un soin particulier : l’appareil peut faire tout ce que vos autres appareils peuvent faire.",
 					},
 					{
 						title: "Derrière un routeur : un relais",

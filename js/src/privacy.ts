@@ -124,8 +124,8 @@ function fromOf(n: NodeSetup, peer: Uint8Array): Value[] {
 		const f = loadHeldFrom(dir, ref);
 		const devices = f?.devices ?? [];
 		const lost = f?.lost ?? [];
-		if (!f || ![f.peer, ...devices, ...lost].some((p) => equalBytes(p, peer))) return [];
-		return [{ ref, peer: f.peer, time: f.at, devices, lost, key: f.key === true }];
+		if (!f || ![f.peer, ...devices, ...lost, ...(f.inviter ? [f.inviter] : [])].some((p) => equalBytes(p, peer))) return [];
+		return [{ ref, peer: f.peer, time: f.at, devices, lost, key: f.key === true, ...(f.inviter ? { inviter: f.inviter } : {}), ...(f.back ? { back: f.back } : {}) }];
 	});
 }
 
@@ -235,12 +235,12 @@ export function privacyExport(n: NodeSetup, s: AdminState, peer: Uint8Array): Va
  * `{deleted: {tokens, keys, invites, records, attempts, ? dht}, retained: {log, log-until,
  * revocations, connections, devices, reports, from, config, renewals}}`.
  */
-export function privacyDelete(n: NodeSetup, s: AdminState, peer: Uint8Array): Value {
+export async function privacyDelete(n: NodeSetup, s: AdminState, peer: Uint8Array): Promise<Value> {
 	// what stays, before anything goes: an unreadable node.json fails here
 	const { device, reports } = devicesOf(n, peer);
 	const config = configOf(n, peer, device);
 	// then the redemptions, so the revocations of their tokens count below
-	const [invites] = forgetInviteRedemptions(n, peer);
+	const [invites] = await forgetInviteRedemptions(n, peer);
 	const tokens = tokensOf(n, peer);
 	const revocations = revocationsOf(n, tokens);
 	let deleted = 0;

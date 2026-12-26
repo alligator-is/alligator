@@ -597,7 +597,12 @@ func TestKeyRenewRoles(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if _, err := AcceptInvite(context.Background(), nodes[to], text, nil); err != nil {
+		if device {
+			_, err = AcceptDevice(context.Background(), nodes[to], text)
+		} else {
+			_, err = AcceptInvite(context.Background(), nodes[to], text, nil)
+		}
+		if err != nil {
 			t.Fatal(err)
 		}
 		inv, err := ParseInvite(text)
@@ -622,7 +627,7 @@ func TestKeyRenewRoles(t *testing.T) {
 	var ref []byte
 	var before heldFrom
 	for _, b := range shareTrust(t, dir).Setup.held {
-		if f, ok := loadHeldFrom(held, TokenRef(b.Token)); ok && ref == nil {
+		if f, ok := loadHeldFrom(held, TokenRef(b.Token)); ok && f.Key {
 			ref, before = TokenRef(b.Token), f
 		}
 	}

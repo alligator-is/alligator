@@ -126,7 +126,7 @@ func NoteInviter(n *NodeSetup) error {
 	for _, d := range devices.Devices {
 		own = append(own, PeerID(d.Peer))
 	}
-	files := slices.DeleteFunc(heldOrigins(n), func(h heldOrigin) bool { return slices.Contains(own, h.from.Peer) })
+	files := slices.DeleteFunc(heldOrigins(n), func(h heldOrigin) bool { return h.from.Back != "" || slices.Contains(own, h.from.Peer) })
 	if len(files) == 0 {
 		return nil
 	}
@@ -140,18 +140,24 @@ func NoteInviter(n *NodeSetup) error {
 }
 
 // lostIDs are the peer IDs and roots of lost devices, the own ones and those of inviting nodes; false if
-// the list of the own devices cannot be read. Under n.mu.
+// the list of the own devices cannot be read. Whom an inviting node names as its device nobody has
+// checked, so its word counts here only for the node that invited, or if this node follows it with the
+// key anyway; about the own devices nobody else decides (PLANUNG IW2). Under n.mu.
 func lostIDs(n *NodeSetup) ([][]byte, bool) {
-	own, ok := ReadInviteDevices(filepath.Dir(n.Path))
-	var out [][]byte
-	for _, d := range own.Devices {
+	devices, ok := ReadInviteDevices(filepath.Dir(n.Path))
+	var out, own [][]byte
+	for _, d := range devices.Devices {
 		if d.Lost {
 			out = append(out, d.Peer, d.RootID)
+		} else {
+			own = append(own, d.Peer)
 		}
 	}
 	for _, h := range heldOrigins(n) {
 		for _, p := range h.from.Lost {
-			out = append(out, []byte(p))
+			if (h.from.Key || p == inviterOf(h.from)) && !hasID(own, []byte(p)) {
+				out = append(out, []byte(p))
+			}
 		}
 	}
 	return out, ok

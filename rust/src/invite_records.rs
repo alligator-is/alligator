@@ -36,7 +36,14 @@ pub struct InviteRecord {
     pub label: Option<String>,
     pub net: Option<String>,
     pub redeemed: Vec<InviteRedemption>,
+    /// Renewed for these own devices: if one of them is lost, its tokens are revoked (EL24, PLANUNG
+    /// IW1); empty for every other record.
+    pub via: Vec<Vec<u8>>,
 }
+
+/// At most this many devices in `via`, and own devices in the results of `$invite` and
+/// `node.invite.renew`.
+pub const MAX_INVITE_DEVICES: usize = 16;
 
 impl InviteRecord {
     /// The first 8 bytes of the code hash as 16 hex characters (EL5): the file name.
@@ -54,7 +61,7 @@ pub(crate) fn text_or_null(s: &Option<String>) -> Value {
 }
 
 /// CBOR `[code-hash, groups, uses, expires, valid-s, flags, anywhere, created, label / null,
-/// net / null, [* [peer, time, 0, until, [* [token, ? seal]]]]]`. The 0 keeps the place of a
+/// net / null, [* [peer, time, 0, until, [* [token, ? seal]]]], ? via]`. The 0 keeps the place of a
 /// field that is no longer used.
 pub fn encode_invite_record(r: &InviteRecord) -> Vec<u8> {
     let red = r
@@ -81,7 +88,7 @@ pub fn encode_invite_record(r: &InviteRecord) -> Vec<u8> {
             ])
         })
         .collect();
-    encode_value(&Value::Array(vec![
+    let mut v = vec![
         Value::Bytes(r.code_hash.clone()),
         Value::Array(r.groups.iter().map(|g| Value::Text(g.clone())).collect()),
         int(r.uses),
@@ -93,8 +100,12 @@ pub fn encode_invite_record(r: &InviteRecord) -> Vec<u8> {
         text_or_null(&r.label),
         text_or_null(&r.net),
         Value::Array(red),
-    ]))
-    .expect("record within the CBOR limits")
+    ];
+    if !r.via.is_empty() {
+        let via = r.via.iter().map(|p| Value::Bytes(p.clone())).collect();
+        v.push(Value::Array(via));
+    }
+    encode_value(&Value::Array(v)).expect("record within the CBOR limits")
 }
 
 pub(crate) fn uint(v: &Value) -> Option<u64> {
@@ -120,7 +131,18 @@ pub fn decode_invite_record(b: &[u8]) -> Option<InviteRecord> {
         return None;
     }
     let Value::Array(a) = v else { return None };
-    if a.len() != 11 {
+    let via = match a.get(11) {
+        None => Vec::new(),
+        Some(Value::Array(l)) if (1..=MAX_INVITE_DEVICES).contains(&l.len()) => l
+            .iter()
+            .map(|p| match p {
+                Value::Bytes(p) => parse_peer_id(p).ok().map(|p| p.0),
+                _ => None,
+            })
+            .collect::<Option<Vec<_>>>()?,
+        Some(_) => return None,
+    };
+    if a.len() != 11 && a.len() != 12 {
         return None;
     }
     let Value::Bytes(code_hash) = &a[0] else {
@@ -194,6 +216,7 @@ pub fn decode_invite_record(b: &[u8]) -> Option<InviteRecord> {
         label: opt_text(&a[8])?,
         net: opt_text(&a[9])?,
         redeemed,
+        via,
     })
 }
 

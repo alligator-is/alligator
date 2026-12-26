@@ -84,6 +84,8 @@ fn keep(dir: &Path, b: &TokenBundle, from: Option<(&PeerId, Vec<PeerId>, Vec<Pee
             devices,
             lost,
             key: false,
+            inviter: None,
+            back: None,
         };
         save_held_from(&path, &token_ref(&b.token), &f).unwrap();
     }

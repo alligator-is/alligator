@@ -13,7 +13,9 @@ use crate::authorizer::{
     Authorizer, CallOf, TokenBundle, bundle_allows, holds_valid_token, token_ref, unscoped_roots,
 };
 use crate::identity::PeerId;
-use crate::invite_devices::{OwnDevice, devices_unreadable, from_group, read_invite_devices};
+use crate::invite_devices::{
+    OwnDevice, devices_unreadable, from_group, inviter_of, read_invite_devices,
+};
 use crate::invite_records::load_invite_records;
 use crate::key_todo::{KEY_TODO_FILE, save_key_todo};
 use crate::node::{HeldFrom, NodeSetup, load_held_from, load_held_root, save_held_from};
@@ -128,7 +130,7 @@ pub fn note_inviter(n: &NodeSetup) -> std::io::Result<()> {
     let mut own = redeemed_here(n);
     own.extend(devices.into_iter().map(|d| d.peer));
     let mut files = invited_by(n);
-    files.retain(|(_, f)| !own.contains(&f.peer.0));
+    files.retain(|(_, f)| f.back.is_none() && !own.contains(&f.peer.0));
     let Some((r, mut from)) = files.into_iter().min_by_key(|(_, f)| f.at) else {
         return Ok(());
     };
@@ -140,12 +142,17 @@ pub fn note_inviter(n: &NodeSetup) -> std::io::Result<()> {
 }
 
 /// Peer IDs and roots of lost devices, the own ones and those of inviting nodes; `None` if the list
-/// of the own devices cannot be read.
+/// of the own devices cannot be read. Whom an inviting node names as its device nobody has checked, so
+/// its word counts here only for the node that invited, or if this node follows it with the key
+/// anyway; about the own devices nobody else decides (PLANUNG IW2).
 fn lost_ids(n: &NodeSetup) -> Option<Vec<Vec<u8>>> {
-    let lost = read_devices(n)?.into_iter().filter(|d| d.lost);
-    let mut ids: Vec<_> = lost.flat_map(|d| [d.peer, d.root_id]).collect();
-    let theirs = invited_by(n).into_iter().flat_map(|(_, f)| f.lost);
-    ids.extend(theirs.map(|p| p.0));
+    let (lost, own): (Vec<_>, Vec<_>) = read_devices(n)?.into_iter().partition(|d| d.lost);
+    let mut ids: Vec<_> = lost.into_iter().flat_map(|d| [d.peer, d.root_id]).collect();
+    for (_, f) in invited_by(n) {
+        let counts =
+            |p: &&PeerId| (f.key || *p == inviter_of(&f)) && !own.iter().any(|d| d.peer == p.0);
+        ids.extend(f.lost.iter().filter(counts).map(|p| p.0.clone()));
+    }
     Some(ids)
 }
 

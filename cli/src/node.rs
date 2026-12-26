@@ -19,6 +19,7 @@ use alligator::rpc::{
     CallError, RpcConn, close_rpc_gracefully, describe_in, invoke_name, remote_manifest,
     stream_recv, stream_result,
 };
+use alligator::text::trim_text;
 use serde_json::Value as J;
 
 use crate::app_key::weak_app_key_text;
@@ -398,12 +399,9 @@ fn log(a: &Args, io: &mut Io) -> R<()> {
 pub(crate) fn read_arg(s: &str, io: &Io) -> String {
     let p = io.path(s);
     if p.is_file() {
-        std::fs::read_to_string(p)
-            .unwrap_or_default()
-            .trim()
-            .to_string()
+        trim_text(&std::fs::read_to_string(p).unwrap_or_default()).to_string()
     } else {
-        s.trim().to_string()
+        trim_text(s).to_string()
     }
 }
 

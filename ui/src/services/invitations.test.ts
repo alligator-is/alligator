@@ -2,7 +2,7 @@ import { test } from "node:test"
 import assert from "node:assert/strict"
 import {
 	acceptProblem, countdown, createArg, defaultForm, formProblem, inviteConfig, inviteLink, inviteRows, looksLikeInvite, omittedWarning, peerArg, peerText, pendingLeft,
-	pendingNext, qrText, removable, type InviteInfo, type Pending,
+	acceptArgs, closable, olderAccept, pendingNext, qrText, removable, type InviteInfo, type Pending,
 } from "./invitations.ts"
 import { peerFromHex } from "./token-view.ts"
 import { createInviteService } from "./invite-service.ts"
@@ -93,6 +93,22 @@ test("invitations: list rows, open ones first", () => {
 	assert.ok(rows.find((r) => r.info.id === "c")!.device)
 	assert.ok(!removable(b))
 	assert.ok(removable(rows[0]!))
+	// closing is for one that others could still redeem: used up it is closed already, unused it is deleted
+	assert.deepEqual(rows.map(closable), [false, false, false, false])
+	const [open] = inviteRows([info({ id: "e", expires: 3000, uses: 4, redeemed: [{ peer: "hex:01", time: 10, until: 2000 }] })], 1000)
+	assert.ok(closable(open!) && !removable(open!))
+})
+
+test("invitations: an own device only on request", () => {
+	assert.deepEqual(acceptArgs("ali1x", [], false), ["ali1x"])
+	assert.deepEqual(acceptArgs("ali1x", ["chat"], false), ["ali1x", ["chat"]])
+	assert.deepEqual(acceptArgs("ali1x", [], true), ["ali1x", null, true])
+	// an older node knows only two arguments
+	const e = (code: string, text: string) => ({ code: "callFailed", params: { method: "admin.invites.accept", code, text } })
+	assert.equal(olderAccept(e("400", "args[1]: type")), true)
+	assert.equal(olderAccept(e("400", "args[0]: type")), false)
+	assert.equal(olderAccept(e("403", "args[1]: type")), false)
+	assert.equal(olderAccept(undefined), false)
 })
 
 test("invitations: waiting redemptions from the live stream", () => {

@@ -11,6 +11,7 @@ mod deny;
 mod dev;
 mod i18n;
 mod invite;
+mod invite_device;
 mod json_edit;
 mod known_keys;
 mod messages;

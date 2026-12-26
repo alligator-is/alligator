@@ -2,7 +2,10 @@
 //! go/invite_redeem_test.go: `$invite` at A, `accept_invite` at B, admission, brakes, HELLO
 //! without code, revoke and privacy; confirmation and counter-token (`back`).
 
-use alligator::run::{RunOptions, RunningNode, accept_invite, close_node, run_node};
+use alligator::run::{
+    RunOptions, RunningNode, accept_device, accept_invite, close_node, node_conns, node_dial,
+    run_node,
+};
 use alligator::*;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
@@ -230,12 +233,13 @@ async fn redeem_classic_and_pq() {
             "deleted"
         );
         assert_eq!(redeem(&c, vec![random()]).await, refused(), "5th failure");
-        // the 6th failed attempt from this IP gets 429, even with a valid code
-        let fresh = new_invite(&a_dir, &a.peer_id, &addr, InviteCreate::default(), now_s());
+        // the 6th wrong code from this IP gets 429, a valid one still goes through (IW7)
         assert_eq!(
-            redeem(&c, vec![Value::Bytes(fresh.code)]).await,
+            redeem(&c, vec![random()]).await,
             format!("{CODE_TOO_MANY} {INVITE_TOO_MANY}")
         );
+        let fresh = new_invite(&a_dir, &a.peer_id, &addr, InviteCreate::default(), now_s());
+        assert_eq!(redeem(&c, vec![Value::Bytes(fresh.code)]).await, "ok");
         for (want, args) in [
             ("400 code must be 16 bytes", vec![Value::Bytes(vec![0; 15])]),
             ("400 [code, ? back]", vec![]),
@@ -449,7 +453,8 @@ async fn redeem_admission() {
         .unwrap();
     assert_eq!(get(get(&del, "deleted"), "invites"), &Value::Int(1));
     assert_eq!(get(get(&del, "retained"), "revocations"), &Value::Int(1));
-    assert!(load_invite_records(&dir)[0].redeemed.is_empty());
+    let left = load_invite_records(&dir).len();
+    assert_eq!(left, 0, "the invitation is closed with it (IW4)");
 }
 
 #[tokio::test]
@@ -494,6 +499,7 @@ async fn tokens_put_foreign_root() {
             groups: vec!["visitors".into()],
             node: Some(a.identity.peer_id.0.clone()),
             valid_s: 3600,
+            via: vec![],
         };
         token_text(&issue_invite_token(&root, &g, now_s()).unwrap())
     };
@@ -812,6 +818,7 @@ async fn back_with_wrong_holder() {
             groups: vec!["visitors".into()],
             node: Some(nb.identity.peer_id.0.clone()),
             valid_s: 3600,
+            via: vec![],
         };
         bundle_value(&issue_invite_token(&root, &g, now_s()).unwrap())
     };
@@ -838,4 +845,192 @@ async fn back_with_wrong_holder() {
     assert_eq!(redeem(&c, vec![code(), good]).await, "ok");
     assert_eq!(held_roots(&a_dir), 1);
     close_node(&a);
+}
+
+/// The counter-token among the arguments of `$invite`.
+fn back_of(args: &[Value]) -> TokenBundle {
+    invite_args(args).unwrap().1.unwrap().bundle
+}
+
+/// A replaced hook of A, which gets the real one.
+type Answers = Box<dyn Fn(InviteHook) -> InviteHook + Send>;
+
+// Whenever accepting ends with an error, the counter-token is revoked (PLANUNG IW9).
+#[tokio::test]
+async fn a_failure_leaves_the_inviting_node_no_counter_token() {
+    let refused_token = |real: InviteHook, holder: PeerId, a_dir: PathBuf| -> InviteHook {
+        Arc::new(move |q| {
+            let (real, holder, a_dir) = (real.clone(), holder.clone(), a_dir.clone());
+            Box::pin(async move {
+                let (_, b) = real(q).await?;
+                let root = load_invite_root(&a_dir, Profile::Classic).unwrap();
+                let g = InviteGrant {
+                    holder: holder.0.clone(),
+                    groups: vec!["visitors".into()],
+                    node: None,
+                    valid_s: 3600,
+                    via: vec![],
+                };
+                let of_other = issue_invite_token(&root, &g, now_s()).unwrap();
+                let v = vec![Value::Bytes(root.root_id), bundle_value(&of_other)];
+                Ok((Value::Array(v), b))
+            })
+        })
+    };
+    // what the answer is, or what is in the way of a file in the folder of B when it comes
+    let cases: [(&str, bool, Option<&str>, &str); 5] = [
+        ("answer", false, None, "500 invalid answer to $invite"),
+        (
+            "holder",
+            false,
+            None,
+            "500 token of the invitation rejected: holder",
+        ),
+        ("held", false, Some("held"), "500"),
+        ("todo", false, Some(KEY_TODO_FILE), "500"),
+        ("device", true, Some("invites/devices"), "500"),
+    ];
+    for (i, (what, device, in_the_way, want)) in cases.into_iter().enumerate() {
+        let name = format!("iw9{what}");
+        let a_dir = node_dir(&name, 1, "classic", INVITE);
+        let seen: Arc<Mutex<Option<TokenBundle>>> = Arc::default();
+        let (keep, of) = (seen.clone(), a_dir.clone());
+        let wrong: Answers = match i {
+            0 => Box::new(|real| {
+                Arc::new(move |q| {
+                    let real = real.clone();
+                    Box::pin(async move {
+                        let (_, b) = real(q).await?;
+                        Ok((Value::Array(vec![t("no token")]), b))
+                    })
+                })
+            }),
+            1 => Box::new(move |real| {
+                let other = create_identity(seed(7), Profile::Classic).unwrap().peer_id;
+                refused_token(real, other, of.clone())
+            }),
+            _ => Box::new(|real| real),
+        };
+        let b_dir = node_dir(&name, 2, "classic", INVITE);
+        let blocked = in_the_way.map(|f| b_dir.join(f));
+        let at_answer = blocked.clone();
+        let s = serve_a(&name, &a_dir, move |n| {
+            let real = wrong(n.invite_hook.clone().unwrap());
+            n.invite_hook = Some(Arc::new(move |q: InviteQuery| {
+                *keep.lock().unwrap() = Some(back_of(&q.args));
+                if let Some(f) = &at_answer {
+                    let _ = std::fs::remove_file(f);
+                    let _ = std::fs::remove_dir_all(f);
+                    std::fs::create_dir_all(f.parent().unwrap()).unwrap();
+                    // `held` is a folder, so there a file is in the way
+                    match what {
+                        "held" => std::fs::write(f, "x").unwrap(),
+                        _ => std::fs::create_dir(f).unwrap(),
+                    }
+                }
+                real(q)
+            }));
+        })
+        .await;
+        let b = run(&b_dir, methods()).await;
+        let me = s.n.identity.peer_id.clone();
+        let c = InviteCreate {
+            mutual: true,
+            device,
+            ..InviteCreate::default()
+        };
+        let text = invite_text(&new_invite(&a_dir, &me, &s.addr, c, now_s())).unwrap();
+        let r = match device {
+            true => accept_device(&b, &text).await,
+            false => accept_invite(&b, &text, Some(vec!["visitors".into()])).await,
+        };
+        let got = text_of(r.map(|_| Value::Null));
+        assert!(got.starts_with(want), "{what}: {got}");
+        if let Some(f) = &blocked {
+            let _ = std::fs::remove_file(f);
+            let _ = std::fs::remove_dir(f);
+        }
+        assert!(
+            load_invite_records(&b_dir).is_empty(),
+            "{what}: record stays"
+        );
+        let back = seen.lock().unwrap().clone().unwrap();
+        close_node(&b);
+        // also after a restart
+        let loaded = load_node_config(&b_dir.join("node.json")).unwrap();
+        let n = node_from_config(&loaded, now_ms()).unwrap();
+        let r = add_token(&mut n.access.authorizer.lock().unwrap(), &me.0, &back);
+        assert_eq!(r.code(), "revoked", "{what}");
+    }
+}
+
+// Nor when nobody waits for the end any more, e.g. because the call to the admin API was given up.
+#[tokio::test]
+async fn an_accept_given_up_leaves_no_counter_token() {
+    let a_dir = node_dir("gone", 1, "classic", INVITE);
+    let b_dir = node_dir("gone", 2, "classic", INVITE);
+    // how many records B has when A is asked
+    let (tell, mut asked) = tokio::sync::mpsc::unbounded_channel();
+    let of = b_dir.clone();
+    let s = serve_a("gone", &a_dir, move |n| {
+        n.invite_hook = Some(Arc::new(move |_| {
+            tell.send(load_invite_records(&of).len()).unwrap();
+            Box::pin(std::future::pending())
+        }));
+    })
+    .await;
+    let b = run(&b_dir, methods()).await;
+    let c = InviteCreate {
+        mutual: true,
+        ..InviteCreate::default()
+    };
+    let inv = new_invite(&a_dir, &s.n.identity.peer_id, &s.addr, c, now_s());
+    let text = invite_text(&inv).unwrap();
+    tokio::select! {
+        _ = accept_invite(&b, &text, Some(vec!["visitors".into()])) => panic!("no answer"),
+        there = asked.recv() => assert_eq!(there, Some(1)),
+    }
+    assert!(load_invite_records(&b_dir).is_empty());
+    close_node(&b);
+}
+
+// `$invite` answers over a connection this node has dialed itself, too, as over an accepted one, and
+// its brake counts for the address there (PLANUNG IW10).
+#[tokio::test]
+async fn redeem_over_a_connection_the_inviting_node_has_dialed() {
+    let (g_dir, f_dir) = (
+        node_dir("dg", 1, "classic", INVITE),
+        node_dir("df", 2, "classic", ""),
+    );
+    let (g, f) = (run(&g_dir, methods()).await, run(&f_dir, vec![]).await);
+    let port = f.addresses[0].rsplit(':').next().unwrap();
+    let at = parse_multiaddr(&format!("/ip4/127.0.0.1/tcp/{port}")).unwrap();
+    let conn = node_dial(&g, &f.peer_id, &[at]).await.unwrap();
+    // nobody answers at the address of the invitation: only the open connection is left
+    let nowhere = "127.0.0.1:1";
+    let inv = new_invite(
+        &g_dir,
+        &g.peer_id,
+        nowhere,
+        InviteCreate::default(),
+        now_s(),
+    );
+    let acc = accept_invite(&f, &invite_text(&inv).unwrap(), None).await;
+    let acc = acc.map_err(|e| format!("{e:?}")).unwrap();
+    assert_eq!(acc.peer, g.peer_id);
+    let r = invoke_name(&acc.conn, "echo", vec![t("hi")]).await;
+    assert_eq!(r, Ok(t("hi")), "admitted at once");
+    assert_eq!(node_conns(&g, &f.peer_id).len(), 1);
+    let wrong = |b: u8| vec![Value::Bytes(vec![b; INVITE_CODE_LEN])];
+    for b in 0..INVITE_FAILURES {
+        assert_eq!(redeem(&acc.conn, wrong(b as u8)).await, refused());
+    }
+    let braked = format!("{CODE_TOO_MANY} {INVITE_TOO_MANY}");
+    assert_eq!(redeem(&acc.conn, wrong(99)).await, braked);
+    // the same key as for a connection from there
+    let c = raw_client(&g.addresses[0], Profile::Classic, &g.peer_id, 5).await;
+    assert_eq!(redeem(&c, wrong(98)).await, braked);
+    close_rpc(&conn);
+    close_node(&g);
+    close_node(&f);
 }

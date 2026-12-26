@@ -42,7 +42,14 @@ type InviteRecord struct {
 	Label    *string
 	Net      *string
 	Redeemed []InviteRedemption
+	// Via: renewed for these own devices; if one of them is lost, its tokens are revoked (EL24,
+	// PLANUNG IW1). nil = none.
+	Via [][]byte
 }
+
+// MaxInviteDevices: at most this many devices in Via, and own devices in the results of $invite and
+// node.invite.renew.
+const MaxInviteDevices = 16
 
 // ID of the record: the first 8 bytes of the code hash as 16 hex characters (EL5).
 func (r InviteRecord) ID() string { return hex.EncodeToString(r.CodeHash[:8]) }
@@ -55,7 +62,7 @@ func textOrNil(s *string) any {
 }
 
 // EncodeInviteRecord: CBOR [code-hash, groups, uses, expires, valid-s, flags, anywhere,
-// created, label / null, net / null, [* [peer, time, 0, until, [* [token, ? seal]]]]].
+// created, label / null, net / null, [* [peer, time, 0, until, [* [token, ? seal]]]], ? via].
 // The 0 keeps the place of a field that is no longer used.
 func EncodeInviteRecord(r InviteRecord) ([]byte, error) {
 	groups := make([]any, len(r.Groups))
@@ -74,7 +81,15 @@ func EncodeInviteRecord(r InviteRecord) ([]byte, error) {
 		}
 		red = append(red, []any{x.Peer, x.Time, uint64(0), x.Until, toks})
 	}
-	return EncodeValue([]any{r.CodeHash, groups, r.Uses, r.Expires, r.ValidS, r.Flags, r.Anywhere, r.Created, textOrNil(r.Label), textOrNil(r.Net), red})
+	out := []any{r.CodeHash, groups, r.Uses, r.Expires, r.ValidS, r.Flags, r.Anywhere, r.Created, textOrNil(r.Label), textOrNil(r.Net), red}
+	if r.Via != nil {
+		via := make([]any, len(r.Via))
+		for i, p := range r.Via {
+			via[i] = p
+		}
+		out = append(out, via)
+	}
+	return EncodeValue(out)
 }
 
 // ErrInviteRecord reports an invalid record file.
@@ -92,7 +107,7 @@ func DecodeInviteRecord(b []byte) (InviteRecord, error) {
 		return InviteRecord{}, ErrInviteRecord
 	}
 	a, ok := v.([]any)
-	if !ok || len(a) != 11 {
+	if !ok || (len(a) != 11 && len(a) != 12) {
 		return InviteRecord{}, ErrInviteRecord
 	}
 	r := InviteRecord{}
@@ -164,6 +179,22 @@ func DecodeInviteRecord(b []byte) (InviteRecord, error) {
 			rd.Tokens = append(rd.Tokens, tb)
 		}
 		r.Redeemed = append(r.Redeemed, rd)
+	}
+	if len(a) == 12 {
+		via, ok := a[11].([]any)
+		if !ok || len(via) == 0 || len(via) > MaxInviteDevices {
+			return InviteRecord{}, ErrInviteRecord
+		}
+		for _, x := range via {
+			p, ok := x.([]byte)
+			if !ok {
+				return InviteRecord{}, ErrInviteRecord
+			}
+			if _, err := ParsePeerID(p); err != nil {
+				return InviteRecord{}, ErrInviteRecord
+			}
+			r.Via = append(r.Via, p)
+		}
 	}
 	return r, nil
 }

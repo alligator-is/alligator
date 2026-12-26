@@ -602,6 +602,13 @@ pub(crate) fn start_revocation_poll(c: &RpcConn) {
 /// once: otherwise a root nobody knows costs messages on every connection every minute. New
 /// entries go into the store and, after each root, into the authorizer. Returns their number.
 pub async fn poll_revocations(c: &RpcConn, force: bool) -> usize {
+    poll_revocations_of(c, force, None).await
+}
+
+/// [`poll_revocations`]; with `only` for this root alone. Such a poll asks this side also while
+/// another one is being asked about the root: what that one says may be older than what this side
+/// knows (11.5, PLANUNG IW1).
+pub(crate) async fn poll_revocations_of(c: &RpcConn, force: bool, only: Option<&[u8]>) -> usize {
     let Some(s) = c.revocations.clone() else {
         return 0;
     };
@@ -629,7 +636,10 @@ pub async fn poll_revocations(c: &RpcConn, force: bool) -> usize {
     revoke_new(c, &learned);
     let mut count = learned.len();
     for id in ids {
-        if let Some((mut poll, since, limit)) = start_poll(c, &s, &id, force) {
+        if only.is_some_and(|o| o != id) {
+            continue;
+        }
+        if let Some((mut poll, since, limit)) = start_poll(c, &s, &id, force, only.is_some()) {
             let answer = poll_root(c, &s, &id, since, &mut poll.added);
             // not there in time: dropping the call cancels it
             let answer = tokio::time::timeout(limit, answer).await;
@@ -662,18 +672,21 @@ struct RootPoll<'a> {
     started: Instant,
     /// The last poll before this one.
     before: Option<Instant>,
+    /// Runs beside another poll of the root, whose state is not this one's to change.
+    beside: bool,
     /// Revocation IDs of new entries.
     added: Vec<Vec<u8>>,
     answer: PollAnswer,
 }
 
-/// Starts the poll of a root if it is due (always with `force`) and none runs, with the `since` to
-/// ask from and the time for the answer.
+/// Starts the poll of a root if it is due (always with `force`) and none runs (with `beside` also
+/// then), with the `since` to ask from and the time for the answer.
 fn start_poll<'a>(
     c: &'a RpcConn,
     s: &'a Mutex<RevocationStore>,
     id: &'a [u8],
     force: bool,
+    beside: bool,
 ) -> Option<(RootPoll<'a>, u64, Duration)> {
     let mut st = s.lock().unwrap();
     let (interval, limit) = (st.poll, st.answer);
@@ -682,17 +695,24 @@ fn start_poll<'a>(
     let due = [root.last_poll, unknown]
         .iter()
         .all(|t| t.is_none_or(|t| t.elapsed() >= interval));
-    if root.polling || (!force && !due) {
+    let beside = beside && root.polling;
+    if (root.polling && !beside) || (!force && !due) {
         return None;
     }
-    root.polling = true;
     let started = Instant::now();
+    let before = if beside {
+        root.last_poll
+    } else {
+        root.polling = true;
+        root.last_poll.replace(started)
+    };
     let poll = RootPoll {
         c,
         s,
         id,
         started,
-        before: root.last_poll.replace(started),
+        before,
+        beside,
         added: Vec::new(),
         answer: PollAnswer::Failed,
     };
@@ -702,7 +722,9 @@ fn start_poll<'a>(
 
 impl Drop for RootPoll<'_> {
     fn drop(&mut self) {
-        if let Some(root) = self.s.lock().unwrap().roots.get_mut(self.id) {
+        if !self.beside
+            && let Some(root) = self.s.lock().unwrap().roots.get_mut(self.id)
+        {
             root.polling = false;
             // another connection may try right away
             if self.answer != PollAnswer::Counts && root.last_poll == Some(self.started) {
@@ -802,5 +824,87 @@ pub(crate) fn audit_call(c: &RpcConn, name: &str) {
     if name == crate::forward::FORWARD_OPEN || !name.starts_with('$') && !name.starts_with("node.")
     {
         audit_conn(c, "call", name);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::hello::Hello;
+    use crate::identity::Profile;
+    use crate::issue::{create_root, sign_revocation};
+    use crate::noise::HandshakeConfig;
+    use crate::revocations::{RevocationRootConfig, create_revocation_store};
+    use crate::rpc::{RpcConfig, serve_rpc};
+    use crate::transport::{
+        AcceptOptions, BoxStream, SecureConn, accept_hello_stream, connect_hello_with,
+    };
+    use std::sync::Arc;
+
+    fn store_with(root: &[u8]) -> Arc<Mutex<RevocationStore>> {
+        let root = RevocationRootConfig {
+            root_id: root.to_vec(),
+            root_pq_key: None,
+        };
+        let minute = Duration::from_secs(60);
+        let s = create_revocation_store(vec![root], None, minute, now_secs());
+        Arc::new(Mutex::new(s.unwrap()))
+    }
+
+    fn serve(sc: SecureConn, s: &Arc<Mutex<RevocationStore>>) -> RpcConn {
+        let cfg = RpcConfig {
+            revocations: Some(s.clone()),
+            ..RpcConfig::default()
+        };
+        serve_rpc(sc, None, cfg)
+    }
+
+    // What another connection is being told about the root may be older than what this side knows
+    // (11.5, PLANUNG IW1).
+    #[tokio::test]
+    async fn one_root_is_asked_for_beside_another_poll() {
+        let root = create_root(&[7; 32], Profile::Classic).unwrap();
+        let (mine, theirs) = (store_with(&root.root_id), store_with(&root.root_id));
+        let entry = sign_revocation(&root, 1, &[5; 64], 0).unwrap();
+        let (r, _) = add_revocation(&mut theirs.lock().unwrap(), &entry, now_secs());
+        assert_eq!(r, RevocationResult::Ok);
+
+        let (a, b) = tokio::io::duplex(64 * 1024);
+        let a = Mutex::new(Some(a));
+        let to = crate::identity::create_identity(&[2; 32], Profile::Classic).unwrap();
+        let cfg = |seed, remote| HandshakeConfig {
+            profile: Profile::Classic,
+            app_key: "test",
+            seed,
+            remote,
+            ephemeral: None,
+            keys: None,
+            kem_random: None,
+            net: None,
+        };
+        let (from, at) = (cfg(&[1; 32], Some(&to.peer_id)), cfg(&[2; 32], None));
+        let (hello, opts) = (Hello::default(), AcceptOptions::default());
+        let dial = || {
+            let a: BoxStream = Box::new(a.lock().unwrap().take().unwrap());
+            std::future::ready(Ok((a, None)))
+        };
+        let (c, s) = tokio::join!(
+            connect_hello_with(dial, &from, &hello),
+            accept_hello_stream(Box::new(b), None, &at, &opts, &hello, |_| Ok(())),
+        );
+        let (c, _s) = (serve(c.unwrap(), &mine), serve(s.unwrap(), &theirs));
+
+        let polling = || mine.lock().unwrap().roots[&root.root_id].polling;
+        let busy = |on| {
+            let mut st = mine.lock().unwrap();
+            st.roots.get_mut(&root.root_id).unwrap().polling = on;
+        };
+        busy(true);
+        assert_eq!(poll_revocations(&c, true).await, 0, "one at a time");
+        let other = Some(&[1u8; 33][..]);
+        assert_eq!(poll_revocations_of(&c, true, other).await, 0);
+        let only = Some(root.root_id.as_slice());
+        assert_eq!(poll_revocations_of(&c, true, only).await, 1);
+        assert!(polling(), "the other one still runs");
     }
 }

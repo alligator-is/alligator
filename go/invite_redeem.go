@@ -12,6 +12,7 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -22,10 +23,10 @@ import (
 
 // Brakes of $invite (EL11, SPEC 9.2): fixed, not in limits.
 const (
-	InviteFailures   = 5                // failed attempts per IPv4 address, IPv6 /64 or relay peer …
+	InviteFailures   = 5                // failed attempts per IPv4 address, IPv6 /64 or relay peer (a valid code still goes through, RF5, IW7) …
 	InviteWindow     = 10 * time.Minute // … within this window, then 429 until it ends
-	InviteConcurrent = 4                // redemptions at the same time in the node
-	InvitePerMinute  = 60               // attempts per minute in the node
+	InviteConcurrent = 4                // redemptions at the same time in the node, and at each relay on its own
+	InvitePerMinute  = 60               // attempts with a valid code per minute in the node, and at each relay on its own
 	InviteArgsMax    = 32               // CBOR size of the arguments without back
 	InviteArgsBack   = 12_288           // with back (token, seal and root-pq-key in profile pq)
 	// InviteRefused is the one text of every refusal (EL10): no oracle.
@@ -105,6 +106,67 @@ type inviteFails struct {
 	n     int
 }
 
+// failed counts a failed attempt. Under b.mu.
+func (b *inviteBrake) failed(from string, now time.Time) {
+	if f := b.fails[from]; f != nil {
+		f.n++
+	} else {
+		b.fails[from] = &inviteFails{start: now, n: 1}
+	}
+}
+
+// enterInviteBrake lets an attempt pass or not (EL11, RF5, PLANUNG IW7). One with a valid code gets the
+// share it runs in, whatever others behind its address have sent; one with a wrong code counts as failed
+// at once, so that many at the same time are not more than InviteFailures either.
+func enterInviteBrake(b *inviteBrake, from string, valid bool, now time.Time) (*inviteShare, bool) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	f := b.fails[from]
+	if f != nil && now.Sub(f.start) >= InviteWindow {
+		delete(b.fails, from)
+		f = nil
+	}
+	if !valid {
+		if f != nil && f.n >= InviteFailures {
+			return nil, false
+		}
+		b.failed(from, now)
+		return nil, true
+	}
+	key := ""
+	if strings.HasPrefix(from, "relay:") {
+		key = from
+	}
+	s := b.shares[key]
+	if s == nil {
+		s = &inviteShare{}
+		b.shares[key] = s
+	}
+	if s.running >= InviteConcurrent {
+		return nil, false
+	}
+	if now.Sub(s.minute) >= time.Minute {
+		s.minute, s.count = now, 0
+	}
+	if s.count >= InvitePerMinute {
+		return nil, false
+	}
+	s.count++
+	s.running++
+	return s, true
+}
+
+// inviteGroupsNow are those of groups that invite.groups of node.json allows today (PLANUNG IW6).
+func inviteGroupsNow(n *NodeSetup, groups []string) []string {
+	var out []string
+	for _, g := range groups {
+		if n.Invite != nil && slices.Contains(n.Invite.Groups, g) {
+			out = append(out, g)
+		}
+	}
+	return out
+}
+
 // inviteRecordOf is the record of an invitation by its code hash; false if there is none.
 func inviteRecordOf(dir, id string, hash []byte) (InviteRecord, bool) {
 	raw, err := os.ReadFile(filepath.Join(dir, InviteDir, id))
@@ -160,48 +222,27 @@ func newInviteHook(n *NodeSetup, now func() time.Time, confirmWait time.Duration
 		t := now()
 		hash := InviteCodeHash(code)
 		id := hex.EncodeToString(hash[:8])
-		// everyone who comes over a relay is one source: there the wrong codes of one must not
-		// lock out the valid code of another (RF5)
-		relayed := strings.HasPrefix(q.From, "relay:")
-		valid := relayed && redeemable(n, id, hash, q.Peer, t)
-		key := ""
-		if relayed {
-			key = q.From
-		}
-		br.mu.Lock()
-		if f := br.fails[q.From]; f != nil && t.Sub(f.start) >= InviteWindow {
-			delete(br.fails, q.From)
-		}
-		share := br.shares[key]
-		if share == nil {
-			share = &inviteShare{}
-			br.shares[key] = share
-		}
-		if t.Sub(share.minute) >= time.Minute {
-			share.minute, share.count = t, 0
-		}
-		f := br.fails[q.From]
-		if (f != nil && f.n >= InviteFailures && !valid) || share.running >= InviteConcurrent || share.count >= InvitePerMinute {
-			br.mu.Unlock()
+		// everyone behind an address or a relay is one source: the wrong codes of one must not lock
+		// out the valid code of another, nor use up the share of the node (RF5, PLANUNG IW7)
+		valid := redeemable(n, id, hash, q.Peer, t)
+		share, ok := enterInviteBrake(br, q.From, valid, t)
+		if !ok {
 			log(q.Peer, "rate")
 			return nil, TokenBundle{}, NewCallError(CodeTooMany, InviteTooMany)
 		}
-		share.count++
-		share.running++
-		br.mu.Unlock()
-		defer func() {
-			br.mu.Lock()
-			share.running--
-			br.mu.Unlock()
-		}()
+		if share != nil {
+			defer func() {
+				br.mu.Lock()
+				share.running--
+				br.mu.Unlock()
+			}()
+		}
 		refuse := func(reason string) (any, TokenBundle, error) {
-			br.mu.Lock()
-			if f := br.fails[q.From]; f != nil {
-				f.n++
-			} else {
-				br.fails[q.From] = &inviteFails{start: t, n: 1}
+			if valid { // a wrong one was counted at once
+				br.mu.Lock()
+				br.failed(q.From, t)
+				br.mu.Unlock()
 			}
-			br.mu.Unlock()
 			log(q.Peer, reason)
 			return nil, TokenBundle{}, NewCallError(CodeForbidden, InviteRefused)
 		}
@@ -212,7 +253,7 @@ func newInviteHook(n *NodeSetup, now func() time.Time, confirmWait time.Duration
 				b.RootPQKey = bytes.Clone(root.PQKey)
 			}
 			if devices := ownDevices(dir, []byte(q.Peer)); len(devices) > 0 {
-				return []any{root.ID, BundleValue(b), devices}, b, nil
+				return []any{root.ID, BundleValue(b), devices[:min(len(devices), MaxInviteDevices)]}, b, nil
 			}
 			return []any{root.ID, BundleValue(b)}, b, nil
 		}
@@ -237,7 +278,7 @@ func newInviteHook(n *NodeSetup, now func() time.Time, confirmWait time.Duration
 				if b == nil {
 					return nil
 				}
-				if err := keepBack(n, b); err != nil {
+				if err := keepBack(n, b, id, q.Peer, nowS); err != nil {
 					return err
 				}
 				if device {
@@ -261,6 +302,12 @@ func newInviteHook(n *NodeSetup, now func() time.Time, confirmWait time.Duration
 				v, tok, err = refuse("used " + id)
 				return
 			}
+			// the groups may have been taken out of node.json since it was created
+			groups := inviteGroupsNow(n, r.Groups)
+			if len(groups) == 0 {
+				v, tok, err = refuse("scope " + id)
+				return
+			}
 			if b != nil {
 				if err = checkBack(n, b); err != nil {
 					return
@@ -273,7 +320,7 @@ func newInviteHook(n *NodeSetup, now func() time.Time, confirmWait time.Duration
 			if r.Flags&InviteConfirm != 0 && !confirmed {
 				return nil, TokenBundle{}, &r, nil
 			}
-			g := InviteGrant{Holder: []byte(q.Peer), Groups: r.Groups, ValidS: r.ValidS}
+			g := InviteGrant{Holder: []byte(q.Peer), Groups: groups, ValidS: r.ValidS}
 			if !r.Anywhere {
 				g.Node = []byte(n.Identity.PeerID)
 			}
@@ -318,19 +365,38 @@ func checkBack(n *NodeSetup, b *InviteBack) error {
 	return nil
 }
 
-// keepBack keeps the checked counter-token in held/ with .root (EL15). Under n.mu.
-func keepBack(n *NodeSetup, b *InviteBack) error {
+// keepBack keeps the checked counter-token of peer in held/ with .root (EL15), one per redemption: a new
+// one takes the place of the one before. .from binds it to the peer that gave it, so that it takes nobody
+// else's place among the 8 of a connection (PLANUNG IW3). One that is there already for another reason
+// stays as it is. Under n.mu.
+func keepBack(n *NodeSetup, b *InviteBack, id string, peer PeerID, nowS uint64) error {
 	if err := checkBack(n, b); err != nil {
 		return err
 	}
-	_, err := keepForeignToken(n, b.RootID, b.Bundle)
+	dir := HeldDir(n.Path)
+	ref := TokenRef(b.Bundle.Token)
+	is := func(x TokenBundle) bool { return bytes.Equal(TokenRef(x.Token), ref) }
+	if bound, _ := loadHeldFrom(dir, ref); bound.Back == "" && slices.ContainsFunc(n.held, is) {
+		return nil
+	}
+	for _, x := range n.held {
+		if is(x) {
+			continue
+		}
+		old := TokenRef(x.Token)
+		if f, ok := loadHeldFrom(dir, old); ok && f.Back == id && f.Peer == peer {
+			removeHeld(n, old)
+		}
+	}
+	_, err := keepInviteToken(n, b.RootID, b.Bundle, heldFrom{Peer: peer, At: nowS, Back: id})
 	return err
 }
 
 // revokeRedemptions revokes the tokens of the redemptions `which` of a record with the
 // invitation root (EL18): one entry per token (seq after the highest of the root, until =
-// expiry of the redemption), taken over at once, then the redemptions leave the record.
-// Returns the number of entries. Under n.mu.
+// expiry of the redemption), taken over at once, then the redemptions leave the record and the
+// invitation is closed: who was revoked still knows the code, and a new peer ID costs nothing
+// (PLANUNG IW4). Returns the number of entries. Under n.mu.
 func revokeRedemptions(n *NodeSetup, r *InviteRecord, which func(InviteRedemption) bool) (int, error) {
 	root, store := n.InviteRoot, n.RPC.Revocations
 	if root == nil || store == nil {
@@ -359,6 +425,9 @@ func revokeRedemptions(n *NodeSetup, r *InviteRecord, which func(InviteRedemptio
 			}
 			count++
 		}
+	}
+	if len(keep) < len(r.Redeemed) {
+		r.Uses = 0
 	}
 	r.Redeemed = keep
 	return count, nil
@@ -391,13 +460,13 @@ func inviteRedemptionsOf(dir string, peer []byte) []any {
 }
 
 // forgetInviteRedemptions: deletion for admin.privacy.delete (EL19); the peer's redemptions
-// leave the records, their tokens are revoked first. Returns the number of redemptions.
-// Under n.mu.
-func forgetInviteRedemptions(n *NodeSetup, peer []byte) (int, error) {
+// leave the records, their tokens are revoked first; with via also all that were renewed for this
+// own device (EL24). Returns the number of redemptions and of revocations. Under n.mu.
+func forgetInviteRedemptions(n *NodeSetup, peer []byte, via bool) (found, revoked int, err error) {
 	dir := filepath.Dir(n.Path)
-	found := 0
-	of := func(x InviteRedemption) bool { return bytes.Equal(x.Peer, peer) }
 	for _, r := range LoadInviteRecords(dir) {
+		all := via && hasID(r.Via, peer)
+		of := func(x InviteRedemption) bool { return all || bytes.Equal(x.Peer, peer) }
 		k := 0
 		for _, x := range r.Redeemed {
 			if of(x) {
@@ -408,12 +477,14 @@ func forgetInviteRedemptions(n *NodeSetup, peer []byte) (int, error) {
 			continue
 		}
 		found += k
-		if _, err := revokeRedemptions(n, &r, of); err != nil {
-			return found, err
+		count, err := revokeRedemptions(n, &r, of)
+		revoked += count
+		if err != nil {
+			return found, revoked, err
 		}
 		if err := storeInviteRecord(dir, r, time.Now()); err != nil {
-			return found, err
+			return found, revoked, err
 		}
 	}
-	return found, nil
+	return found, revoked, nil
 }

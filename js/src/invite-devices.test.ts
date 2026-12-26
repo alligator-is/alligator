@@ -15,15 +15,15 @@ import { toHex } from "./bytes.ts";
 import type { Value } from "./cbor.ts";
 import { createIdentity, type Profile } from "./identity.ts";
 import { parseInvite } from "./invite.ts";
-import { createInvite, inviteRecordId, loadInviteDevices, loadInviteRecords, loadInviteRoot } from "./invites.ts";
+import { createInvite, inviteRecordId, issueInviteToken, loadInviteDevices, loadInviteRecords, loadInviteRoot, saveInviteRecord } from "./invites.ts";
 import { LOCAL_PIPE_PREFIX } from "./local.ts";
 import { METHOD } from "./manifest.ts";
 import { parseMultiaddr } from "./multiaddr.ts";
-import { heldDir, loadHeld, loadHeldFrom } from "./node.ts";
+import { heldDir, loadHeld, loadHeldFrom, removeHeld, saveHeld, saveHeldFrom, saveHeldRoot } from "./node.ts";
 import { closeRpc, CODE, createService, invoke, invokeName, isCallError, type RpcConn, serveRpc, type ServiceMethod } from "./rpc.ts";
 import { isExcluded, loadKeyRing, RENEWALS_FILE } from "./renewals.ts";
 import { rootIdText } from "./roots.ts";
-import { runNode, type RunningNode } from "./run.ts";
+import { acceptDevice, runNode, type RunningNode } from "./run.ts";
 import { connectHello } from "./transport.ts";
 import { tokenRef, type TokenBundle } from "./authorizer.ts";
 
@@ -88,12 +88,12 @@ for (const profile of ["classic", "pq"] as const) {
 		const bd = nodeDir(t, 3, profile);
 		let h = await start(t, hd);
 		const l = await start(t, ld);
-		const b = await start(t, bd);
+		let b = await start(t, bd);
 		const admin = (x: Node, s = 9) => client(t, { path: x.local }, profile, x.n.peerId, seed(s));
 		const adminL = await admin(l);
 
 		// H invites L as an own device: the roots are swapped, both know the other
-		const accL = await l.n.acceptInvite(inviteText(h, { device: true }));
+		const accL = await acceptDevice(l.n, inviteText(h, { device: true }));
 		assert.equal(accL.device, true);
 		assert.equal(accL.back, true);
 		const hRoot = loadInviteRoot(hd.dir, profile).rootId;
@@ -133,18 +133,28 @@ for (const profile of ["classic", "pq"] as const) {
 		assert.equal(await outcome(invoke(cl, 75, [cId])), `${CODE.forbidden} not an own device`);
 		assert.equal(await outcome(invoke(bToL, 76, [h.n.peerId])), `${CODE.forbidden} not an own device`);
 
-		// H is gone: B renews at L (first H, then L), the new token comes from L's root
+		// H is gone, and B's token is 45 minutes old: B renews at L (first H, then L), the new one comes from L's root
 		const hAddr = h.n.addresses[0]!;
 		await h.n.close();
-		const later = Date.now() + 2_700_000;
-		assert.equal(await b.n.renewInvites(later), 1);
+		assert.equal(await b.n.renewInvites(Date.now() + 2_700_000), 0, "due by B's clock, but not by that of L (IW1)");
+		await b.n.close();
 		const bHeld = heldDir(join(bd.dir, "node.json"));
+		const aged = await issueInviteToken(loadInviteRoot(hd.dir, profile), { holder: b.n.peerId, groups: ["visitors"], validS: 3600 }, nowS() - 2700);
+		saveHeld(bHeld, aged);
+		saveHeldRoot(bHeld, tokenRef(aged.token), hRoot);
+		saveHeldFrom(bHeld, tokenRef(aged.token), { ...loadHeldFrom(bHeld, accB.ref)!, at: nowS() - 2700 });
+		removeHeld(bHeld, accB.ref);
+		b = await start(t, bd);
+		await b.n.dial(l.n.peerId, [maOf(l.n)]);
+		assert.equal(await b.n.renewInvites(), 1);
 		const fromOf = (x: TokenBundle) => loadHeldFrom(bHeld, tokenRef(x.token));
 		const renewed = loadHeld(bHeld).find((x) => toHex(fromOf(x)?.peer ?? new Uint8Array()) === toHex(l.n.peerId));
 		assert.ok(renewed, "the renewed token comes from L");
 		const fromL = fromOf(renewed)!;
 		assert.deepEqual(fromL.devices!.map(toHex), [toHex(h.n.peerId)]);
-		assert.equal(redeemedBy(ld.dir, b.n.peerId).length, 1, "L has a record for B");
+		assert.equal(toHex(fromL.inviter!), toHex(h.n.peerId), "B still knows who invited");
+		const [recB, ...more] = redeemedBy(ld.dir, b.n.peerId);
+		assert.deepEqual([recB!.validS, recB!.via!.map(toHex), more.length], [3600, [toHex(h.n.peerId)], 0], "L has a record for B, with the validity H gave");
 		const bToL2 = await b.n.dial(l.n.peerId, [maOf(l.n)]);
 		assert.equal(await invokeName(bToL2, "echo", ["l2"]), "l2");
 
@@ -162,7 +172,7 @@ for (const profile of ["classic", "pq"] as const) {
 
 		// H lost on L: H's root goes, L revokes its token for H, B is told and revokes its counter-token
 		const lost = await invokeName(adminL, "admin.invites.lost", [h.n.peerId]);
-		assert.equal(get(lost, "revoked"), 1);
+		assert.equal(get(lost, "revoked"), 2, "the token for H, and the one L renewed for it");
 		assert.equal(get(lost, "waiting"), 0, "B got node.invite.gone at once");
 		assert.equal(get(lost, "renewed"), true, "the network gets a new key");
 		assert.equal(roots(l), "[]");
@@ -172,11 +182,33 @@ for (const profile of ["classic", "pq"] as const) {
 		assert.equal(await outcome(invokeName(adminL, "admin.invites.lost", [h.n.peerId])), `${CODE.badRequest} device already lost`);
 		assert.equal(await outcome(invokeName(adminL, "admin.invites.lost", [b.n.peerId])), `${CODE.notFound} unknown device`);
 
-		// H can no longer report L lost: it is excluded, L and B do not even finish the handshake (2.6)
+		// H can no longer report L lost: it is excluded, L does not even finish the handshake (2.6)
 		const hSeed = new Uint8Array(Buffer.from(readFileSync(join(hd.dir, "node.seed"), "utf8").trim(), "hex"));
 		const hHeld = loadHeld(heldDir(join(hd.dir, "node.json")));
 		await assert.rejects(client(t, tcp(l), profile, l.n.peerId, hSeed, hHeld), /handshake failed/);
-		await until(() => isExcluded(loadKeyRing(join(bd.dir, RENEWALS_FILE), "test"), h.n.peerId), "B heard of it");
-		await assert.rejects(client(t, tcp(b), profile, b.n.peerId, hSeed, hHeld), /handshake failed/);
+		assert.ok(isExcluded(loadKeyRing(join(ld.dir, RENEWALS_FILE), "test"), h.n.peerId));
+		// all B had rested on the word of H: it needs a new invitation, and does not get the new key (IW1)
+		assert.equal(await outcome(invokeName(bToL2, "echo", ["l3"])), `${CODE.forbidden}`);
+		assert.equal(loadKeyRing(join(bd.dir, RENEWALS_FILE), "test").renewals.length, 0);
 	});
 }
+
+test("a revocation reaches the other device before its old token can be renewed there (IW1)", async (t) => {
+	const h = await start(t, nodeDir(t, 1, "classic"));
+	const l = await start(t, nodeDir(t, 2, "classic"));
+	await acceptDevice(l.n, inviteText(h, { device: true }));
+	// a guest of H whose token is due, H has it in a record
+	const guest = createIdentity(seed(4), "classic").peerId;
+	const aged = await issueInviteToken(loadInviteRoot(h.dir, "classic"), { holder: guest, groups: ["visitors"], validS: 3600 }, nowS() - 2700);
+	inviteText(h, { validS: 3600 });
+	const r = loadInviteRecords(h.dir).find((x) => x.validS === 3600)!;
+	r.redeemed.push({ peer: guest, time: nowS() - 2700, until: nowS() + 900, tokens: [aged] });
+	saveInviteRecord(h.dir, r);
+	const c = await client(t, tcp(l), "classic", l.n.peerId, seed(4), [aged]);
+	assert.equal(await invokeName(c, "echo", [1]), 1);
+	const adminH = await client(t, { path: h.local }, "classic", h.n.peerId, seed(9));
+	assert.equal(await invokeName(adminH, "admin.invites.revoke", [inviteRecordId(r), guest]), 1);
+	await until(() => loadInviteDevices(h.dir).devices[0]!.todo.length === 0, "L was told");
+	assert.equal(await outcome(invoke(c, 66, [tokenRef(aged.token)])), `${CODE.forbidden} no redemption`);
+	assert.equal(await outcome(invokeName(c, "echo", [2])), `${CODE.forbidden}`);
+});

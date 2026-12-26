@@ -2,17 +2,17 @@
 
 use crate::access::{bundle_from_value, bundle_value, store_put};
 use crate::audit::{audit, now_ms};
-use crate::authorizer::{AddResult, TokenBundle, add_token, check_foreign_token};
+use crate::authorizer::{AddResult, TokenBundle, add_token, check_foreign_token, token_ref};
 use crate::cbor::Value;
 use crate::identity::PeerId;
 use crate::invite_admin::now_s;
 use crate::invite_devices::{
-    devices_arg, from_group, own_devices, refresh_known_peers, renew_for_device,
+    devices_arg, devices_value, from_group, inviter_of, refresh_known_peers,
 };
-use crate::invite_records::{InviteRecord, load_invite_records};
-use crate::invite_redeem::{InviteShared, invite_shared, store_invite_record};
+use crate::invite_records::{InviteRecord, load_invite_records, save_invite_record};
+use crate::invite_redeem::{InviteShared, groups_now, invite_shared, with_root_key};
+use crate::invite_via::renew_for_device;
 use crate::invites::{InviteGrant, issue_invite_token};
-use crate::issue::Root;
 use crate::node::NodeSetup;
 use crate::node::{HeldFrom, keep_foreign_token};
 use crate::rpc::{
@@ -20,7 +20,7 @@ use crate::rpc::{
 };
 use crate::rpc::{CODE_FORBIDDEN, RpcConn, invoke};
 use std::collections::HashMap;
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 
 // ---------------------------------------------------------------------------
 // Renewing (EL17, step 4c.6)
@@ -72,21 +72,94 @@ fn renew_describe() -> Value {
 /// keeps it and the one before (older ones are over), so a revocation hits both. Like
 /// `$invite`, the new token counts as presented.
 pub fn invite_renew_method(n: &NodeSetup, id: u64) -> ServiceMethod {
+    invite_renew_method_with(n, id, Arc::new(now_s))
+}
+
+/// The clock of [`invite_renew_method_with`]: seconds since 1970.
+pub type InviteClock = Arc<dyn Fn() -> u64 + Send + Sync>;
+
+/// Like `invite_renew_method` with another clock (tests).
+pub fn invite_renew_method_with(n: &NodeSetup, id: u64, clock: InviteClock) -> ServiceMethod {
     let x = invite_shared(n);
     ServiceMethod {
         name: INVITE_RENEW.into(),
         id,
         handler: handler(move |c: Call| {
-            let x = x.clone();
-            async move { renew(&x, &c) }
+            let (x, now) = (x.clone(), clock());
+            async move { renew(&x, &c, now) }
         }),
         describe: Some(renew_describe()),
     }
 }
 
-fn renew(x: &InviteShared, c: &Call) -> Result<Value, CallError> {
+/// The redemption of `peer` in a record that is not over, with the token `r` if one is given.
+pub(crate) fn redemption_of(
+    rec: &InviteRecord,
+    peer: &PeerId,
+    now: u64,
+    r: Option<&[u8]>,
+) -> Option<usize> {
+    rec.redeemed.iter().position(|d| {
+        d.peer == peer.0
+            && d.until > now
+            && !d.tokens.is_empty()
+            && r.is_none_or(|r| d.tokens.iter().any(|(t, _)| token_ref(t) == r))
+    })
+}
+
+/// A new token for the redemption of `peer` in the record (with the token `r` if one is given), with
+/// the same groups, as far as the node still gives them, and checks; the redemption keeps it and the one
+/// before. If it is not due yet: `403 not due`, or with `again` its last token. Under the invitation
+/// lock.
+pub(crate) fn renew_redemption(
+    x: &InviteShared,
+    mut rec: InviteRecord,
+    peer: &PeerId,
+    r: Option<&[u8]>,
+    again: bool,
+    now: u64,
+) -> Result<TokenBundle, CallError> {
+    let none = || call_error(CODE_FORBIDDEN, Some("no redemption"));
+    let root = x.root.as_ref().ok_or_else(none)?;
+    let i = redemption_of(&rec, peer, now, r).ok_or_else(none)?;
+    let last = rec.redeemed[i].tokens.last().cloned().ok_or_else(none)?;
+    if !invite_renew_due(rec.redeemed[i].until, rec.valid_s, now) {
+        return match again {
+            true => Ok(with_root_key(root, last.0, last.1)),
+            false => Err(call_error(CODE_FORBIDDEN, Some("not due"))),
+        };
+    }
+    let groups = groups_now(x, &rec.groups);
+    if groups.is_empty() {
+        return Err(none());
+    }
+    let g = InviteGrant {
+        holder: peer.0.clone(),
+        groups,
+        node: (!rec.anywhere).then(|| x.peer_id.0.clone()),
+        valid_s: rec.valid_s,
+        via: rec.via.clone(),
+    };
+    let b = issue_invite_token(root, &g, now)
+        .map_err(|e| call_error(CODE_INTERNAL, Some(&e.to_string())))?;
+    rec.redeemed[i].tokens = vec![last, (b.token.clone(), b.seal.clone())];
+    rec.redeemed[i].until = now + rec.valid_s;
+    save_invite_record(&x.dir, &rec)
+        .map_err(|e| call_error(CODE_INTERNAL, Some(&e.to_string())))?;
+    audit(
+        &mut x.audit.lock().unwrap(),
+        "invite",
+        Some(&peer.0),
+        None,
+        &format!("renew {}", rec.id()),
+        now_ms(),
+    );
+    Ok(with_root_key(root, b.token, b.seal))
+}
+
+fn renew(x: &InviteShared, c: &Call, now: u64) -> Result<Value, CallError> {
     let wrong = || call_error(CODE_BAD_REQUEST, Some("[? token-ref]"));
-    let token_ref = match c.args.as_slice() {
+    let token_ref_arg = match c.args.as_slice() {
         [] => None,
         [Value::Bytes(r)] if r.len() == 16 => Some(r.clone()),
         _ => return Err(wrong()),
@@ -95,93 +168,36 @@ fn renew(x: &InviteShared, c: &Call) -> Result<Value, CallError> {
     let (Some(peer), Some(root)) = (&c.peer, &x.root) else {
         return Err(none());
     };
+    let r = token_ref_arg.as_deref();
     let b = {
         let _g = x.lock.lock().unwrap();
-        let now = now_s();
-        let mine = |r: &InviteRecord| {
-            r.redeemed.iter().position(|d| {
-                d.peer == peer.0
-                    && d.until > now
-                    && !d.tokens.is_empty()
-                    && token_ref.as_ref().is_none_or(|w| {
-                        d.tokens
-                            .iter()
-                            .any(|(t, _)| crate::authorizer::token_ref(t) == *w)
-                    })
-            })
-        };
         // without token-ref: the due redemption that ends first, else any (then 403 not due)
         let best = load_invite_records(&x.dir)
             .into_iter()
-            .filter_map(|r| mine(&r).map(|i| (r, i)))
-            .min_by_key(|(r, i)| {
-                let d = &r.redeemed[*i];
-                (!invite_renew_due(d.until, r.valid_s, now), d.until)
+            .filter_map(|rec| redemption_of(&rec, peer, now, r).map(|i| (rec, i)))
+            .min_by_key(|(rec, i)| {
+                let until = rec.redeemed[*i].until;
+                (!invite_renew_due(until, rec.valid_s, now), until)
             });
-        let Some((mut r, i)) = best else {
+        match (best, r) {
+            (Some((rec, _)), _) => renew_redemption(x, rec, peer, r, false, now)?,
             // a token of another own device (EL24)
-            let Some(w) = &token_ref else {
-                return Err(none());
-            };
-            let b = renew_for_device(x, peer, w, now)?;
-            return Ok(renew_answer(x, root, peer, b));
-        };
-        let d = &r.redeemed[i];
-        if !invite_renew_due(d.until, r.valid_s, now) {
-            return Err(call_error(CODE_FORBIDDEN, Some("not due")));
-        }
-        let g = InviteGrant {
-            holder: peer.0.clone(),
-            groups: r.groups.clone(),
-            node: (!r.anywhere).then(|| x.peer_id.0.clone()),
-            valid_s: r.valid_s,
-        };
-        let b = issue_invite_token(root, &g, now)
-            .map_err(|e| call_error(CODE_INTERNAL, Some(&e.to_string())))?;
-        let valid_s = r.valid_s;
-        let d = &mut r.redeemed[i];
-        let last = d.tokens.pop().unwrap();
-        d.tokens = vec![last, (b.token.clone(), b.seal.clone())];
-        d.until = now + valid_s;
-        store_invite_record(&x.dir, &r)?;
-        audit(
-            &mut x.audit.lock().unwrap(),
-            "invite",
-            Some(&peer.0),
-            None,
-            &format!("renew {}", r.id()),
-            now_ms(),
-        );
-        TokenBundle {
-            token: b.token,
-            root_pq_key: b
-                .seal
-                .as_ref()
-                .and(root.mldsa.as_ref())
-                .map(|m| m.public_key.clone()),
-            seal: b.seal,
+            (None, Some(r)) => renew_for_device(x, peer, r, now)?,
+            (None, None) => return Err(none()),
         }
     };
-    Ok(renew_answer(x, root, peer, b))
-}
-
-/// The new token counts as presented; the answer carries the other own devices (EL23).
-fn renew_answer(x: &InviteShared, root: &Root, peer: &PeerId, b: TokenBundle) -> Value {
+    // the new token counts as presented
     if add_token(&mut x.access.authorizer.lock().unwrap(), &peer.0, &b) == AddResult::Ok {
         let _ = store_put(&mut x.access.store.lock().unwrap(), &b);
     }
     let mut v = vec![Value::Bytes(root.root_id.clone()), bundle_value(&b)];
-    let devices = own_devices(&x.dir, Some(&peer.0));
-    if !devices.is_empty() {
-        v.push(Value::Array(
-            devices.into_iter().map(Value::Bytes).collect(),
-        ));
-    }
-    Value::Array(v)
+    // the other own devices (EL23)
+    v.extend(devices_value(&x.dir, &peer.0));
+    Ok(Value::Array(v))
 }
 
 /// Asks one node for a new token (EL17, EL24); another own device of the inviting node
-/// issues with its own root. Refused or gone: `false`.
+/// issues with its own root, and `inviter` keeps who invited. Refused or gone: `false`.
 async fn renew_held_at(
     x: &InviteShared,
     conn: &RpcConn,
@@ -210,12 +226,25 @@ async fn renew_held_at(
     {
         return false;
     }
-    let f = HeldFrom {
-        peer,
-        at: now,
-        devices: devices_arg(a.get(2)),
-        lost: from.lost.clone(),
-        key: from.key,
+    let f = match &from.back {
+        Some(id) => HeldFrom {
+            peer: from.peer.clone(),
+            at: now,
+            devices: Vec::new(),
+            lost: Vec::new(),
+            key: false,
+            inviter: None,
+            back: Some(id.clone()),
+        },
+        None => HeldFrom {
+            inviter: (peer != *inviter_of(from)).then(|| inviter_of(from).clone()),
+            peer,
+            at: now,
+            devices: devices_arg(a.get(2)),
+            lost: from.lost.clone(),
+            key: from.key,
+            back: None,
+        },
     };
     let kept = {
         let mut node = x.node.lock().unwrap();
@@ -247,7 +276,7 @@ pub async fn renew_held_invites(
     let held = x.node.lock().unwrap().held.clone();
     let mut renewed = 0;
     for b in held {
-        let r = crate::authorizer::token_ref(&b.token);
+        let r = token_ref(&b.token);
         let (Some(from), Some(root_id)) = (
             crate::node::load_held_from(&x.path, &r),
             crate::node::load_held_root(&x.path, &r),
@@ -273,8 +302,12 @@ pub async fn renew_held_invites(
         {
             continue;
         }
-        // first the inviting node, then its other own devices (EL24)
-        let candidates: Vec<&RpcConn> = from_group(&from)
+        // first the inviting node, then its other own devices (EL24); a counter-token only who gave it
+        let who = match &from.back {
+            Some(_) => vec![from.peer.clone()],
+            None => from_group(&from),
+        };
+        let candidates: Vec<&RpcConn> = who
             .iter()
             .flat_map(|p| {
                 conns

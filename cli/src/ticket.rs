@@ -100,7 +100,7 @@ pub fn ticket_show(a: &Args, io: &mut Io) -> R<()> {
     } else {
         arg.clone()
     };
-    let t = parse_ticket(s.trim()).map_err(|_| fail("ticketInvalid", p!()))?;
+    let t = parse_ticket(&s).map_err(|_| fail("ticketInvalid", p!()))?;
     let canonical = ticket_text(&t).map_err(text)?;
     let yes_no = msg(
         io.lang,

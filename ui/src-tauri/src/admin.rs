@@ -25,6 +25,7 @@ use alligator::rpc::{
     CallError, RpcConn, Stream, close_rpc, invoke_name, stream_close_send, stream_ended,
     stream_recv, stream_result, stream_send,
 };
+use alligator::text::trim_text;
 use alligator::ticket::parse_ticket;
 
 use crate::call_args::fit_args;
@@ -663,13 +664,14 @@ pub async fn open_streams(c: &Connections) -> usize {
 
 /// A value given directly or the content of a file (root ID `….id`, token file, key).
 fn value_or_file(s: &str) -> String {
-    let p = Path::new(s.trim());
-    if !s.trim().is_empty() && p.is_file() {
+    let s = trim_text(s);
+    let p = Path::new(s);
+    if !s.is_empty() && p.is_file() {
         std::fs::read_to_string(p)
-            .map(|t| t.trim().to_string())
+            .map(|t| trim_text(&t).to_string())
             .unwrap_or_default()
     } else {
-        s.trim().to_string()
+        s.to_string()
     }
 }
 

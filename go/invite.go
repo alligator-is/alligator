@@ -146,7 +146,7 @@ func inviteFromLink(s string) (string, bool) {
 	if h := strings.IndexByte(s, '#'); h >= 0 {
 		return s[h+1:], true
 	}
-	scheme := strings.ToLower(s[:i])
+	scheme := lowerText(s[:i])
 	if scheme == "http" || scheme == "https" {
 		return "", false
 	}
@@ -158,8 +158,8 @@ func inviteFromLink(s string) (string, bool) {
 // at most 16 valid multiaddrs (no static-ek), a code of 16 bytes, expires and flags up to
 // 2^53 − 1, net 1 to 256 bytes, at most 1024 bytes of CBOR. The expiry is not checked here.
 func ParseInvite(s string) (Invite, error) {
-	t, ok := inviteFromLink(strings.TrimSpace(s))
-	l := strings.ToLower(t)
+	t, ok := inviteFromLink(trimText(s))
+	l := lowerText(t)
 	if !ok || !strings.HasPrefix(l, InvitePrefix) {
 		return Invite{}, ErrInvite
 	}

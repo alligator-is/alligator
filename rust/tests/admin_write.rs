@@ -1080,6 +1080,7 @@ async fn invites_at_a() {
             groups: vec!["chat".into(), "other".into()],
             node: Some(again.server.0.clone()),
             valid_s: 3600,
+            via: vec![],
         },
         now,
     )
@@ -1095,6 +1096,7 @@ async fn invites_at_a() {
             groups: vec!["chat".into()],
             node: Some(id_of(&[9; 32])),
             valid_s: 3600,
+            via: vec![],
         },
         now,
     )

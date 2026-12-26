@@ -4,13 +4,14 @@
  */
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import type { AddressInfo, Server } from "node:net";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { test } from "node:test";
 import { adminWriteMethods, createAdmin, trackConn } from "./admin.ts";
 import { readAudit } from "./audit.ts";
+import { addToken } from "./authorizer.ts";
 import { toHex } from "./bytes.ts";
 import type { Value } from "./cbor.ts";
 import { loadNodeConfig } from "./config.ts";
@@ -52,8 +53,8 @@ function nodeDir(t: T, b: number, profile: Profile, json: Record<string, unknown
 }
 
 /** Writes an invitation into A's folder (as admin.invites.create does) and returns its text. */
-function invite(dir: string, peer: Uint8Array, addr: string, o: { uses?: number; expiresS?: number; groups?: string[] } = {}, at = nowS()): string {
-	return createInvite(dir, { groups: ["visitors"], confirm: false }, peer, "test", [parseMultiaddr(`/ip4/127.0.0.1/tcp/${addr.split(":").at(-1)}`)], { groups: o.groups ?? ["visitors"], uses: o.uses, expiresS: o.expiresS }, at).text;
+function invite(dir: string, peer: Uint8Array, addr: string, o: { uses?: number; expiresS?: number; groups?: string[]; mutual?: boolean } = {}, at = nowS()): string {
+	return createInvite(dir, { groups: ["visitors"], confirm: false }, peer, "test", [parseMultiaddr(`/ip4/127.0.0.1/tcp/${addr.split(":").at(-1)}`)], { groups: o.groups ?? ["visitors"], uses: o.uses, expiresS: o.expiresS, mutual: o.mutual }, at).text;
 }
 
 /** A raw client with its own identity: connection without tokens. */
@@ -112,9 +113,10 @@ for (const profile of ["classic", "pq"] as const) {
 		rmSync(join(aDir, INVITE_DIR, inviteId(gone.code)));
 		assert.equal(await redeem(c, gone.code), refused, "deleted");
 		assert.equal(await redeem(c, randomBytes(16)), refused, "5th failure");
-		// the 6th failed attempt from this IP gets 429, even with a valid code
+		// the 6th wrong code from this IP gets 429, a valid one still goes through (IW7)
+		assert.equal(await redeem(c, randomBytes(16)), `${CODE.tooMany} ${INVITE_TOO_MANY}`);
 		const fresh = parseInvite(invite(aDir, a.peerId, a.addresses[0]!));
-		assert.equal(await redeem(c, fresh.code), `${CODE.tooMany} ${INVITE_TOO_MANY}`);
+		assert.equal(await redeem(c, fresh.code), "ok");
 		// arguments
 		assert.equal(await invoke(c, METHOD.invite, [new Uint8Array(15)]).then(() => "ok", fail), `${CODE.badRequest} code must be 16 bytes`);
 		assert.equal(await invoke(c, METHOD.invite, []).then(() => "ok", fail), `${CODE.badRequest} [code, ? back]`);
@@ -212,10 +214,25 @@ test("admission rests during $invite, the code is in no HELLO, audit, revoke and
 	const d = await raw(t, s.addr, "classic", s.n.identity.peerId, 4);
 	assert.equal(await redeem(d, two.code), "ok");
 	const peerD = createIdentity(seed(4), "classic").peerId;
-	const del = privacyDelete(s.n, s.admin, peerD) as { deleted: { invites: number }; retained: { revocations: number } };
+	const del = (await privacyDelete(s.n, s.admin, peerD)) as { deleted: { invites: number }; retained: { revocations: number } };
 	assert.equal(del.deleted.invites, 1);
 	assert.equal(del.retained.revocations, 1);
-	assert.equal(loadInviteRecords(dir)[0]!.redeemed.length, 0);
+	assert.deepEqual(loadInviteRecords(dir), [], "the invitation is closed with it (IW4)");
+});
+
+test("over a connection the inviting node has dialed itself: answered, and the brake counts for the address there (IW10)", async (t) => {
+	const aDir = nodeDir(t, 1, "classic", { invite: { groups: ["visitors"] } });
+	const [a, b] = [await runNode(join(aDir, "node.json"), { methods }), await runNode(join(nodeDir(t, 2, "classic"), "node.json"))];
+	for (const n of [a, b]) t.after(() => void n.close());
+	await a.dial(b.peerId, [parseMultiaddr(`/ip4/127.0.0.1/tcp/${b.addresses[0]!.split(":").at(-1)}`)]);
+	// nobody answers at the address of the invitation: only the open connection is left
+	const r = await acceptInvite(b, invite(aDir, a.peerId, "127.0.0.1:1"));
+	assert.equal(await invokeName(r.conn, "echo", ["hi"]), "hi");
+	for (let i = 0; i < 5; i++) assert.equal(await redeem(r.conn, randomBytes(16)), `${CODE.forbidden} ${INVITE_REFUSED}`);
+	assert.equal(await redeem(r.conn, randomBytes(16)), `${CODE.tooMany} ${INVITE_TOO_MANY}`);
+	// the same key as for a connection from there
+	const c = await raw(t, { host: "127.0.0.1", port: Number(a.addresses[0]!.split(":").at(-1)) }, "classic", a.peerId, 5);
+	assert.equal(await redeem(c, randomBytes(16)), `${CODE.tooMany} ${INVITE_TOO_MANY}`);
 });
 
 test("without invite and over the local transport $invite is 404 (EL9)", async (t) => {
@@ -249,4 +266,44 @@ test("admin.tokens.put with root-id keeps a token of a foreign root with .root; 
 	assert.deepEqual(await adminCall(ms, "admin.tokens.ls", []), [ref]);
 	await adminCall(ms, "admin.tokens.remove", [ref]);
 	assert.ok(!existsSync(join(bDir, "held", `${toHex(ref)}.root`)));
+});
+
+test("many wrong codes at the same time are not more than 5 either (IW7)", async (t) => {
+	const a = await serveA(t, nodeDir(t, 1, "classic", { invite: { groups: ["visitors"] } }));
+	const ask = () => a.n.rpc.invite!({ peer: createIdentity(seed(3), "classic").peerId, from: "ip:127.0.0.1", args: [randomBytes(16)] }).then(() => "ok", fail);
+	const got = await Promise.all(Array.from({ length: 12 }, ask));
+	assert.equal(got.filter((x) => x === `${CODE.forbidden} ${INVITE_REFUSED}`).length, 5, got.join(", "));
+	assert.equal(got.filter((x) => x === `${CODE.tooMany} ${INVITE_TOO_MANY}`).length, 7);
+	assert.equal(a.n.inviteBrake.shares.size, 0); // they take nothing of what the valid ones may
+});
+
+test("what cannot be kept leaves the inviting node no counter-token either (IW9)", async (t) => {
+	const s = await serveA(t, nodeDir(t, 1, "classic", { invite: { groups: ["visitors"] } }));
+	const bDir = nodeDir(t, 2, "classic", { invite: { groups: ["visitors"] } });
+	const b = await runNode(join(bDir, "node.json"), { methods });
+	t.after(() => void b.close());
+	rmSync(join(bDir, "renewals.todo"), { force: true });
+	mkdirSync(join(bDir, "renewals.todo", "in-the-way"), { recursive: true });
+	const text = invite(dirname(s.n.path), s.n.identity.peerId, `127.0.0.1:${s.port}`, { mutual: true });
+	assert.notEqual(await acceptInvite(b, text, { backGroups: ["visitors"] }).then(() => "ok", fail), "ok");
+	assert.equal(loadInviteRecords(dirname(s.n.path))[0]?.redeemed.length, 1); // the inviting node did answer
+	assert.deepEqual(loadInviteRecords(bDir), []);
+});
+
+test("an answer that is no token leaves the inviting node no counter-token (IW9)", async (t) => {
+	const s = await serveA(t, nodeDir(t, 1, "classic", { invite: { groups: ["visitors"] } }));
+	const bDir = nodeDir(t, 2, "classic", { invite: { groups: ["visitors"] } });
+	const b = await runNode(join(bDir, "node.json"), { methods });
+	t.after(() => void b.close());
+	const real = s.n.rpc.invite!;
+	let back: Uint8Array | undefined;
+	s.n.rpc.invite = async (r) => {
+		back = ((r.args[1] as Value[])[1] as Value[])[0] as Uint8Array;
+		return { ...(await real(r)), value: ["no token"] };
+	};
+	const text = invite(dirname(s.n.path), s.n.identity.peerId, `127.0.0.1:${s.port}`, { mutual: true });
+	assert.equal(await acceptInvite(b, text, { backGroups: ["visitors"] }).then(() => "ok", fail), `${CODE.internal} invalid answer to $invite`);
+	assert.deepEqual(loadInviteRecords(bDir), []);
+	const n = await nodeFromConfig(await loadNodeConfig(join(bDir, "node.json")));
+	assert.equal(addToken(n.authorizer, s.n.identity.peerId, { token: back! }), "revoked");
 });

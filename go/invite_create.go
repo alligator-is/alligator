@@ -59,6 +59,10 @@ func CreateInvite(dir string, cfg *InviteConfig, peerID PeerID, appKey string, c
 	if err != nil {
 		return InviteRecord{}, "", err
 	}
+	// two devices with one code could not be told apart, and a lost one could come back with it
+	if c.Device && uses != 1 {
+		return InviteRecord{}, "", badRequest("args[0].uses: 1 for an own device")
+	}
 	expiresS, err := def(c.ExpiresS, DefaultInviteExpiresS, MinInviteExpiresS, MaxInviteExpiresS, "expiresS")
 	if err != nil {
 		return InviteRecord{}, "", err

@@ -145,12 +145,16 @@ func keepForeignToken(n *NodeSetup, rootID []byte, b TokenBundle) ([]byte, error
 // heldFrom is held/<ref>.from (PLANUNG IR5, IG3): the node that issued the token through an
 // invitation, when it came, its other own devices and those of them reported lost. Key: through this
 // invitation the node came into the network, so it follows that node when the appKey is renewed (2.6).
+// Inviter: who invited, if another of its devices has renewed the token since. Back: a counter-token,
+// given by Peer for the own invitation with this ID (PLANUNG IW3); then Peer is no inviting node.
 type heldFrom struct {
 	Peer    PeerID
 	At      uint64
 	Devices []PeerID
 	Lost    []PeerID
 	Key     bool
+	Inviter PeerID // "" = Peer
+	Back    string // "" = no counter-token
 }
 
 // keepInviteToken keeps a token of an invitation like keepForeignToken and writes
@@ -163,7 +167,8 @@ func keepInviteToken(n *NodeSetup, rootID []byte, b TokenBundle, from heldFrom) 
 	return ref, saveHeldFrom(HeldDir(n.Path), ref, from)
 }
 
-// saveHeldFrom writes held/<ref>.from: `<peer-id> <unix-s>`, then `devices …`, `lost …` and `key`.
+// saveHeldFrom writes held/<ref>.from: `<peer-id> <unix-s>`, then `devices …`, `lost …`, `key`,
+// `inviter <peer-id>` and `back <id>`.
 func saveHeldFrom(dir string, ref []byte, f heldFrom) error {
 	text := fmt.Sprintf("%s %d\n", PeerIDText(f.Peer), f.At)
 	line := func(k string, ps []PeerID) {
@@ -180,6 +185,12 @@ func saveHeldFrom(dir string, ref []byte, f heldFrom) error {
 	line("lost", f.Lost)
 	if f.Key {
 		text += "key\n"
+	}
+	if f.Inviter != "" {
+		text += "inviter " + PeerIDText(f.Inviter) + "\n"
+	}
+	if f.Back != "" {
+		text += "back " + f.Back + "\n"
 	}
 	return writeAtomic(filepath.Join(dir, hex.EncodeToString(ref)+".from"), []byte(text))
 }
@@ -212,6 +223,10 @@ func loadHeldFrom(dir string, ref []byte) (heldFrom, bool) {
 			f.Lost, err = peersFromText(parts[1:])
 		case "key":
 			f.Key = true
+		case "inviter":
+			f.Inviter, err = ParsePeerIDText(strings.Join(parts[1:min(2, len(parts))], ""))
+		case "back":
+			f.Back = strings.Join(parts[1:min(2, len(parts))], "")
 		}
 		if err != nil {
 			return heldFrom{}, false

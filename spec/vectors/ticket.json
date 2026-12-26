@@ -3,7 +3,8 @@
     "Alligator v2, SPEC section 2 (ticket). Generated with go/cmd/vectors.",
     "valid: peer_id (from seed and profile), addrs (multiaddr text) and static_ek yield exactly text; ParseTicket(text) returns the same fields.",
     "aliases: text MUST be accepted and yield the same ticket as is (upper and lower case, outer whitespace).",
-    "invalid MUST be rejected; name is only a hint."
+    "invalid MUST be rejected; name is only a hint.",
+    "Around a text only space, tab, CR and LF are ignored, and only A to Z count as upper case (PLANUNG IW8): no other whitespace, and no other letter that Unicode maps to one of a to z."
   ],
   "valid": [
     {
@@ -112,6 +113,16 @@
     {
       "name": "outer whitespace",
       "text": "  alg1qjmcf3ibrkeohxlubhyzl7ks3mwtzos5olfgocn7dwkbeg7toseadnapn5oiesaezmahcbygcacfkniqnzxwizjomv4gc3lqnrss433sm4dadoy\r\n",
+      "is": "alg1qjmcf3ibrkeohxlubhyzl7ks3mwtzos5olfgocn7dwkbeg7toseadnapn5oiesaezmahcbygcacfkniqnzxwizjomv4gc3lqnrss433sm4dadoy"
+    },
+    {
+      "name": "space, tab, CR and LF on both sides",
+      "text": " \t\r\nalg1qjmcf3ibrkeohxlubhyzl7ks3mwtzos5olfgocn7dwkbeg7toseadnapn5oiesaezmahcbygcacfkniqnzxwizjomv4gc3lqnrss433sm4dadoy \t\r\n",
+      "is": "alg1qjmcf3ibrkeohxlubhyzl7ks3mwtzos5olfgocn7dwkbeg7toseadnapn5oiesaezmahcbygcacfkniqnzxwizjomv4gc3lqnrss433sm4dadoy"
+    },
+    {
+      "name": "upper case, space, tab, CR and LF on both sides",
+      "text": "\n\r\t ALG1QJMCF3IBRKEOHXLUBHYZL7KS3MWTZOS5OLFGOCN7DWKBEG7TOSEADNAPN5OIESAEZMAHCBYGCACFKNIQNZXWIZJOMV4GC3LQNRSS433SM4DADOY\n\r\t ",
       "is": "alg1qjmcf3ibrkeohxlubhyzl7ks3mwtzos5olfgocn7dwkbeg7toseadnapn5oiesaezmahcbygcacfkniqnzxwizjomv4gc3lqnrss433sm4dadoy"
     }
   ],
@@ -227,6 +238,14 @@
     {
       "name": "static-ek as text",
       "text": "alg1qnmejamayaayvchd3v2at4mv7vjnwlj4xjoxfsthbg7r3fasdpzxjcabwqhw6xdzw6yikrhaiy22xpu3jzwyjnxirrcgcb6xgr7j3jcdhqcxnqsqwsauqbglabyqobqqarrgk2y"
+    },
+    {
+      "name": "no-break space U+00A0 on both sides",
+      "text": " alg1qjmcf3ibrkeohxlubhyzl7ks3mwtzos5olfgocn7dwkbeg7toseadnapn5oiesaezmahcbygcacfkniqnzxwizjomv4gc3lqnrss433sm4dadoy "
+    },
+    {
+      "name": "Kelvin sign U+212A instead of a k",
+      "text": "alg1qjmcf3ibrKeohxlubhyzl7ks3mwtzos5olfgocn7dwkbeg7toseadnapn5oiesaezmahcbygcacfkniqnzxwizjomv4gc3lqnrss433sm4dadoy"
     }
   ]
 }

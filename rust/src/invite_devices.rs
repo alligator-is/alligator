@@ -2,24 +2,21 @@
 
 use crate::admin::AdminState;
 use crate::audit::{audit, now_ms};
-use crate::authorizer::TokenBundle;
+use crate::authorizer::{TokenBundle, token_ref};
 use crate::cbor::{Value, decode_value, encode_value};
 use crate::identity::PeerId;
 use crate::identity::parse_peer_id;
-use crate::invite::{INVITE_CODE_LEN, invite_code_hash};
 use crate::invite_admin::{AdminInviteIds, Ctx, args, invites_revoke};
 use crate::invite_create::t;
-use crate::invite_records::{
-    InviteRecord, InviteRedemption, int, load_invite_records, save_invite_record, uint,
-};
-use crate::invite_redeem::{InviteShared, invite_shared, revoke_redemptions, store_invite_record};
-use crate::invite_renew::invite_renew_due;
-use crate::invites::{INVITE_DIR, INVITE_VALID_S, InviteGrant, bad, issue_invite_token};
-use crate::node::{NodeSetup, write_atomic};
+use crate::invite_records::{MAX_INVITE_DEVICES, int, load_invite_records, uint};
+use crate::invite_redeem::{InviteShared, forget_redemptions, invite_shared};
+use crate::invites::{INVITE_DIR, bad};
+use crate::node::{HeldFrom, NodeSetup, load_held_from, write_atomic};
 use crate::rpc::{CODE_FORBIDDEN, CODE_TOO_MANY, RpcConn, invoke};
 use crate::rpc::{
     CODE_INTERNAL, CODE_NOT_FOUND, Call, CallError, ServiceMethod, call_error, handler,
 };
+use crate::rpc_access::poll_revocations_of;
 use std::path::Path;
 use std::sync::Arc;
 
@@ -173,19 +170,32 @@ pub fn own_devices(dir: &Path, except: Option<&[u8]>) -> Vec<Vec<u8>> {
         .collect()
 }
 
-/// The inviting node and its own devices from a `.from`, without the lost ones (IG9).
-pub(crate) fn from_group(f: &crate::node::HeldFrom) -> Vec<PeerId> {
-    std::iter::once(&f.peer)
-        .chain(&f.devices)
-        .filter(|p| !f.lost.contains(p))
-        .cloned()
-        .collect()
+/// Who invited: the first one, also after another of its devices has renewed the token.
+pub fn inviter_of(f: &HeldFrom) -> &PeerId {
+    f.inviter.as_ref().unwrap_or(&f.peer)
+}
+
+/// The inviting node and its own devices from a `.from`, without the lost ones (IG9); nobody for a
+/// counter-token.
+pub(crate) fn from_group(f: &HeldFrom) -> Vec<PeerId> {
+    if f.back.is_some() {
+        return Vec::new();
+    }
+    let mut out: Vec<PeerId> = Vec::new();
+    for p in [inviter_of(f), &f.peer].into_iter().chain(&f.devices) {
+        if !f.lost.contains(p) && !out.contains(p) {
+            out.push(p.clone());
+        }
+    }
+    out
 }
 
 /// The own tokens for a connection to `peer` (SPEC 8.7, PLANUNG EL26): first those of an
 /// invitation whose inviting node or one of its own devices is `peer` (`held/<ref>.from`),
 /// then those without such a binding, never one bound only to other nodes; at most 8 (the
-/// HELLO has room for 8 refs, 4). The HELLO, `$token` and `$present` use the same choice.
+/// HELLO has room for 8 refs, 4). A counter-token goes only to the one who gave it, except that of
+/// an own device: it holds on all of them (PLANUNG IW3). The HELLO, `$token` and `$present` use the
+/// same choice.
 pub fn held_for(setup: &NodeSetup, peer: &PeerId) -> Vec<TokenBundle> {
     let held = setup.admin.lock().unwrap().held.clone();
     held_for_in(&setup.path, &held, peer)
@@ -195,11 +205,24 @@ pub fn held_for(setup: &NodeSetup, peer: &PeerId) -> Vec<TokenBundle> {
 pub fn held_for_in(path: &Path, held: &[TokenBundle], peer: &PeerId) -> Vec<TokenBundle> {
     let mut mine = Vec::new();
     let mut open = Vec::new();
+    let own = path.parent().map(|d| own_devices(d, None));
+    let own = own.unwrap_or_default();
     for b in held {
-        match crate::node::load_held_from(path, &crate::authorizer::token_ref(&b.token)) {
-            None => open.push(b.clone()),
-            Some(f) if from_group(&f).contains(peer) => mine.push(b.clone()),
-            Some(_) => {} // bound only to other nodes
+        let Some(f) = load_held_from(path, &token_ref(&b.token)) else {
+            open.push(b.clone());
+            continue;
+        };
+        let to_peer = match f.back {
+            Some(_) if own.contains(&f.peer.0) => {
+                open.push(b.clone());
+                continue;
+            }
+            Some(_) => f.peer == *peer,
+            None => from_group(&f).contains(peer),
+        };
+        // otherwise bound only to other nodes
+        if to_peer {
+            mine.push(b.clone());
         }
     }
     mine.extend(open);
@@ -229,8 +252,7 @@ pub fn refresh_known_peers(x: &InviteShared) {
         .collect();
     let held = x.node.lock().unwrap().held.clone();
     for b in held {
-        let r = crate::authorizer::token_ref(&b.token);
-        if let Some(f) = crate::node::load_held_from(&x.path, &r) {
+        if let Some(f) = load_held_from(&x.path, &token_ref(&b.token)) {
             known.extend(from_group(&f).into_iter().map(|p| p.0));
         }
     }
@@ -290,17 +312,26 @@ pub(crate) fn add_device(
     Ok(())
 }
 
-/// `devices` of a result: a list of peer IDs; otherwise none.
+/// `devices` of a result: a list of peer IDs, otherwise none; at most 16, more nobody has.
 pub(crate) fn devices_arg(v: Option<&Value>) -> Vec<PeerId> {
     let Some(Value::Array(a)) = v else {
         return Vec::new();
     };
     a.iter()
+        .take(MAX_INVITE_DEVICES)
         .filter_map(|p| match p {
             Value::Bytes(b) => parse_peer_id(b).ok(),
             _ => None,
         })
         .collect()
+}
+
+/// The other own devices for the results of `$invite` and `node.invite.renew` (EL23): at most 16.
+pub(crate) fn devices_value(dir: &Path, except: &[u8]) -> Option<Value> {
+    let mut devices = own_devices(dir, Some(except));
+    devices.truncate(MAX_INVITE_DEVICES);
+    let list = devices.into_iter().map(Value::Bytes).collect::<Vec<_>>();
+    (!list.is_empty()).then_some(Value::Array(list))
 }
 
 fn peer_arg(args: &[Value]) -> Result<Vec<u8>, CallError> {
@@ -312,130 +343,18 @@ fn peer_arg(args: &[Value]) -> Result<Vec<u8>, CallError> {
 }
 
 /// The caller must be an own device that is not lost (EL24, EL25).
-fn own_device_caller(x: &InviteShared, peer: Option<&PeerId>) -> Result<(), CallError> {
-    let ok = peer.is_some_and(|p| {
-        load_invite_devices(&x.dir)
-            .devices
-            .iter()
-            .any(|d| !d.lost && d.peer == p.0)
-    });
-    if ok {
-        Ok(())
-    } else {
-        Err(call_error(CODE_FORBIDDEN, Some("not an own device")))
-    }
-}
-
-/// Renewing for a token of another own device (EL24, PLANUNG IG5): the caller presented the
-/// token `r` of the invitation root of an own device that is not lost; it is due when at
-/// most a third of the longest validity (90 days) is left. The new token comes from the own
-/// root with the token's groups inside the own `invite.groups`, anywhere and 90 days, in a
-/// record of its own. Under the invitation lock.
-pub(crate) fn renew_for_device(
-    x: &InviteShared,
-    peer: &PeerId,
-    r: &[u8],
-    now: u64,
-) -> Result<TokenBundle, CallError> {
-    let none = || call_error(CODE_FORBIDDEN, Some("no redemption"));
-    let root = x.root.as_ref().ok_or_else(none)?;
-    let root_id =
-        crate::authorizer::peer_token_root(&x.access.authorizer.lock().unwrap(), &peer.0, r)
-            .ok_or_else(none)?;
-    if !load_invite_devices(&x.dir)
+fn own_device_caller(x: &InviteShared, peer: Option<&PeerId>) -> Result<OwnDevice, CallError> {
+    load_invite_devices(&x.dir)
         .devices
-        .iter()
-        .any(|d| !d.lost && d.root_id == root_id)
-    {
-        return Err(none());
-    }
-    let old = crate::access::store_get(&mut x.access.store.lock().unwrap(), r).ok_or_else(none)?;
-    let info = crate::issue::inspect_token(&old.token, &root_id).map_err(|_| none())?;
-    let e = crate::issue::token_expiry(&info)
-        .and_then(|e| u64::try_from(e).ok())
-        .ok_or_else(none)?;
-    if !invite_renew_due(e, INVITE_VALID_S.2, now) {
-        return Err(call_error(CODE_FORBIDDEN, Some("not due")));
-    }
-    let code = &info.blocks.first().ok_or_else(none)?.code;
-    let mut groups: Vec<String> = Vec::new();
-    for part in code.split("group(\"").skip(1) {
-        if let Some(g) = part.split('"').next()
-            && x.groups.iter().any(|o| o == g)
-            && !groups.iter().any(|o| o == g)
-        {
-            groups.push(g.to_string());
-        }
-    }
-    if groups.is_empty() {
-        return Err(none());
-    }
-    let valid_s = INVITE_VALID_S.0;
-    let internal = |e: String| call_error(CODE_INTERNAL, Some(&e));
-    let g = InviteGrant {
-        holder: peer.0.clone(),
-        groups: groups.clone(),
-        node: None,
-        valid_s,
-    };
-    let b = issue_invite_token(root, &g, now).map_err(|e| internal(e.to_string()))?;
-    let mut c = [0u8; INVITE_CODE_LEN];
-    getrandom::fill(&mut c).map_err(|e| internal(e.to_string()))?;
-    let rec = InviteRecord {
-        code_hash: invite_code_hash(&c).to_vec(),
-        groups,
-        uses: 0,
-        expires: now,
-        valid_s,
-        flags: 0,
-        anywhere: true,
-        created: now,
-        label: None,
-        net: None,
-        redeemed: vec![InviteRedemption {
-            peer: peer.0.clone(),
-            time: now,
-            until: now + valid_s,
-            tokens: vec![(b.token.clone(), b.seal.clone())],
-        }],
-    };
-    save_invite_record(&x.dir, &rec).map_err(|e| internal(e.to_string()))?;
-    audit(
-        &mut x.audit.lock().unwrap(),
-        "invite",
-        Some(&peer.0),
-        None,
-        &format!("renew {}", rec.id()),
-        now_ms(),
-    );
-    Ok(TokenBundle {
-        token: b.token,
-        root_pq_key: b
-            .seal
-            .as_ref()
-            .and(root.mldsa.as_ref())
-            .map(|m| m.public_key.clone()),
-        seal: b.seal,
-    })
-}
-
-/// Revokes all redemptions of a peer; returns the number of revocation entries. Under the
-/// invitation lock.
-fn revoke_peer(x: &InviteShared, peer: &[u8]) -> Result<u64, CallError> {
-    let mut revoked = 0;
-    for mut r in load_invite_records(&x.dir) {
-        if !r.redeemed.iter().any(|d| d.peer == peer) {
-            continue;
-        }
-        revoked += revoke_redemptions(x, &mut r, &|d| d.peer == peer)?;
-        store_invite_record(&x.dir, &r)?;
-    }
-    Ok(revoked)
+        .into_iter()
+        .find(|d| !d.lost && peer.is_some_and(|p| d.peer == p.0))
+        .ok_or_else(|| call_error(CODE_FORBIDDEN, Some("not an own device")))
 }
 
 /// A device is lost (EL25, PLANUNG IG7): (1) its root leaves `roots` and own tokens of it
 /// leave `held/`, it is marked lost; (2) with `tell_devices` the other own devices get
-/// `node.devices.lost` (waiting until reachable); (3) the own tokens for it are revoked;
+/// `node.devices.lost` (waiting until reachable); (3) the own tokens for it are revoked, and those
+/// renewed for it: with its root a thief can make up everything they rest on (PLANUNG IW1);
 /// (4) every contact gets `node.invite.gone`. Returns the number of revocation entries.
 /// Under the invitation lock.
 fn lose_device(x: &InviteShared, peer: &[u8], tell_devices: bool) -> Result<u64, CallError> {
@@ -462,14 +381,13 @@ fn lose_device(x: &InviteShared, peer: &[u8], tell_devices: bool) -> Result<u64,
             &root_id,
         )?;
         for b in node.held.clone() {
-            let r = crate::authorizer::token_ref(&b.token);
+            let r = token_ref(&b.token);
             if crate::node::load_held_root(&x.path, &r).is_some_and(|o| o == root_id) {
                 crate::node::remove_held(&x.path, &mut node, &r);
             }
         }
     }
-    let revoked = revoke_peer(x, peer)?;
-    let mut d = devices_to_change(x)?;
+    // whose token goes with the device is to hear of it, too
     let mut contacts: Vec<Vec<u8>> = Vec::new();
     for r in load_invite_records(&x.dir) {
         for e in r.redeemed {
@@ -481,6 +399,8 @@ fn lose_device(x: &InviteShared, peer: &[u8], tell_devices: bool) -> Result<u64,
             }
         }
     }
+    let (_, revoked) = forget_redemptions(x, peer, true)?;
+    let mut d = devices_to_change(x)?;
     for c in contacts {
         if !d.gone.iter().any(|(gc, gl)| *gc == c && gl == peer) {
             d.gone.push((c, peer.to_vec()));
@@ -611,31 +531,16 @@ fn device_describe(desc: &str, result: serde_json::Value) -> Option<Value> {
     })))
 }
 
-fn locked_method(
-    x: &InviteShared,
-    name: &str,
-    id: u64,
-    describe: Option<Value>,
-    f: fn(&InviteShared, &Call) -> Result<Value, CallError>,
-) -> ServiceMethod {
-    let x = x.clone();
-    ServiceMethod {
-        name: name.into(),
-        id,
-        handler: handler(move |c: Call| {
-            let x = x.clone();
-            async move {
-                let _g = x.lock.lock().unwrap();
-                f(&x, &c)
-            }
-        }),
-        describe,
-    }
-}
-
-fn devices_revoke(x: &InviteShared, c: &Call) -> Result<Value, CallError> {
-    own_device_caller(x, c.peer.as_ref())?;
+/// `node.devices.revoke [peer-id]`: first what the calling device has revoked, for with its old token
+/// the peer could have a new one renewed here (PLANUNG IW1).
+async fn devices_revoke(x: &InviteShared, c: &Call) -> Result<Value, CallError> {
+    let device = {
+        let _g = x.lock.lock().unwrap();
+        own_device_caller(x, c.peer.as_ref())?
+    };
     let peer = peer_arg(&c.args)?;
+    poll_revocations_of(&c.conn, true, Some(&device.root_id)).await;
+    let _g = x.lock.lock().unwrap();
     audit(
         &mut x.audit.lock().unwrap(),
         "invite",
@@ -644,7 +549,7 @@ fn devices_revoke(x: &InviteShared, c: &Call) -> Result<Value, CallError> {
         "device revoke",
         now_ms(),
     );
-    Ok(int(revoke_peer(x, &peer)?))
+    Ok(int(forget_redemptions(x, &peer, false)?.1))
 }
 
 fn devices_lost(x: &InviteShared, c: &Call) -> Result<Value, CallError> {
@@ -701,35 +606,34 @@ fn tell_lost(x: &InviteShared, peer: &PeerId, reported: bool) -> Result<bool, Ca
 fn invite_gone(x: &InviteShared, c: &Call) -> Result<Value, CallError> {
     let target = PeerId(peer_arg(&c.args)?);
     let held = x.node.lock().unwrap().held.clone();
-    let files: Vec<(Vec<u8>, crate::node::HeldFrom)> = held
+    let caller = c.peer.as_ref().filter(|p| **p != target);
+    // the tokens of groups with both, the caller and the target
+    let both: Vec<(Vec<u8>, HeldFrom)> = held
         .iter()
         .filter_map(|b| {
-            let r = crate::authorizer::token_ref(&b.token);
-            crate::node::load_held_from(&x.path, &r).map(|f| (r, f))
+            let r = token_ref(&b.token);
+            let f = load_held_from(&x.path, &r)?;
+            let g = from_group(&f);
+            (g.contains(caller?) && g.contains(&target)).then_some((r, f))
         })
         .collect();
-    let ok = c.peer.as_ref().is_some_and(|caller| {
-        *caller != target
-            && files.iter().any(|(_, f)| {
-                let g = from_group(f);
-                g.contains(caller) && g.contains(&target)
-            })
-    });
-    if !ok {
+    if both.is_empty() {
         return Err(call_error(
             CODE_FORBIDDEN,
             Some("not a device of your inviting node"),
         ));
     }
-    for (r, mut f) in files {
-        if (f.peer != target && !f.devices.contains(&target)) || f.lost.contains(&target) {
-            continue;
-        }
+    // only who invited has named the caller as its device; whom others name, nobody has checked
+    // (PLANUNG IW2)
+    let invited = both.iter().any(|(_, f)| *inviter_of(f) == target);
+    for (r, mut f) in both {
         f.lost.push(target.clone());
         crate::node::save_held_from(&x.path, &r, &f)
             .map_err(|e| call_error(CODE_INTERNAL, Some(&e.to_string())))?;
     }
-    revoke_peer(x, &target.0)?;
+    if invited {
+        forget_redemptions(x, &target.0, false)?;
+    }
     refresh_known_peers(x);
     audit(
         &mut x.audit.lock().unwrap(),
@@ -749,28 +653,36 @@ pub fn invite_device_methods(n: &NodeSetup, ids: &AdminInviteIds) -> Vec<Service
     let x = invite_shared(n);
     let mut out = Vec::new();
     if n.invite.is_some() && n.invite_root.is_some() {
-        out.push(locked_method(
-            &x,
-            "node.devices.revoke",
-            ids.devices_revoke,
-            device_describe(
+        let x2 = x.clone();
+        out.push(ServiceMethod {
+            name: "node.devices.revoke".into(),
+            id: ids.devices_revoke,
+            handler: handler(move |c: Call| {
+                let x = x2.clone();
+                async move { devices_revoke(&x, &c).await }
+            }),
+            describe: device_describe(
                 "an own device revokes a contact here too",
                 serde_json::json!({"t": "uint", "desc": "revocation entries"}),
             ),
-            devices_revoke,
-        ));
+        });
         out.push(devices_lost_method(&x, ids.devices_lost));
     }
-    out.push(locked_method(
-        &x,
-        "node.invite.gone",
-        ids.invite_gone,
-        device_describe(
+    out.push(ServiceMethod {
+        name: "node.invite.gone".into(),
+        id: ids.invite_gone,
+        handler: handler(move |c: Call| {
+            let x = x.clone();
+            async move {
+                let _g = x.lock.lock().unwrap();
+                invite_gone(&x, &c)
+            }
+        }),
+        describe: device_describe(
             "a device of the inviting node reports another of them lost",
             serde_json::json!({"t": "null"}),
         ),
-        invite_gone,
-    ));
+    });
     out
 }
 

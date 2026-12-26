@@ -18,12 +18,12 @@ import (
 // AdminInviteMethodIDs are the IDs of admin.invites.* (EL21).
 type AdminInviteMethodIDs struct {
 	Renew, Ls, Create, Remove, Revoke, Pending, Confirm, Accept, Root uint64
-	DevicesRevoke, DevicesLost, InviteGone, Lost, Devices             uint64
+	DevicesRevoke, DevicesLost, InviteGone, Lost, Devices, Close      uint64
 }
 
 // AdminInviteIDs: the IDs from PLANUNG EL21.
 var AdminInviteIDs = AdminInviteMethodIDs{Renew: 66, Ls: 67, Create: 68, Remove: 69, Revoke: 70, Pending: 71, Confirm: 72, Accept: 73, Root: 74,
-	DevicesRevoke: 75, DevicesLost: 76, InviteGone: 77, Lost: 78, Devices: 79}
+	DevicesRevoke: 75, DevicesLost: 76, InviteGone: 77, Lost: 78, Devices: 79, Close: 80}
 
 func inviteCreateArg(m map[any]any) (InviteCreate, error) {
 	c := InviteCreate{}
@@ -164,9 +164,20 @@ func AdminInviteMethods(n *NodeSetup, s *AdminState, ids AdminInviteMethodIDs, d
 			}
 			now := uint64(time.Now().Unix())
 			if valid && slices.ContainsFunc(r.Redeemed, func(x InviteRedemption) bool { return x.Until > now }) {
-				return nil, badRequest("redeemed: revoke it instead")
+				return nil, badRequest("redeemed: close or revoke it instead")
 			}
 			return nil, os.Remove(filepath.Join(dir, InviteDir, a[0].(string)))
+		}),
+		call("admin.invites.close", ids.Close, 1, "[id]", func(a []any) (any, error) {
+			r, valid, err := recordArg(dir, a[0])
+			if err != nil {
+				return nil, err
+			}
+			if !valid {
+				return nil, badRequest("invalid invite record")
+			}
+			r.Uses = 0
+			return nil, storeInviteRecord(dir, r, time.Now())
 		}),
 		// argc -1: one or two arguments
 		{Name: "admin.invites.revoke", ID: ids.Revoke, Describe: AdminDescribe["admin.invites.revoke"], Handler: func(ctx context.Context, q Request) (any, error) {
@@ -184,15 +195,15 @@ func AdminInviteMethods(n *NodeSetup, s *AdminState, ids AdminInviteMethodIDs, d
 			return count, nil
 		}},
 		{Name: "admin.invites.accept", ID: ids.Accept, Describe: AdminDescribe["admin.invites.accept"], Handler: func(ctx context.Context, r Request) (any, error) {
-			if len(r.Args) < 1 || len(r.Args) > 2 {
-				return nil, badRequest("[invite-text, ? back-groups]")
+			if len(r.Args) < 1 || len(r.Args) > 3 {
+				return nil, badRequest("[invite-text, ? back-groups / null, ? device]")
 			}
 			text, ok := r.Args[0].(string)
 			if !ok {
 				return nil, badRequest("invite-text must be tstr")
 			}
 			var back []string
-			if len(r.Args) > 1 {
+			if len(r.Args) > 1 && r.Args[1] != nil {
 				list, ok := r.Args[1].([]any)
 				back = []string{}
 				for _, g := range list {
@@ -206,11 +217,17 @@ func AdminInviteMethods(n *NodeSetup, s *AdminState, ids AdminInviteMethodIDs, d
 					return nil, badRequest("back-groups must be a list of group names")
 				}
 			}
+			device := false
+			if len(r.Args) > 2 {
+				if device, ok = r.Args[2].(bool); !ok {
+					return nil, badRequest("device must be bool")
+				}
+			}
 			if dial == nil {
 				return nil, NewCallError(CodeUnreachable, "node cannot dial")
 			}
 			// without n.mu: dialing reads the own tokens under it
-			acc, err := acceptInviteWith(ctx, dial, n, text, back)
+			acc, err := acceptInviteWith(ctx, dial, n, text, back, device)
 			if err != nil {
 				return nil, err
 			}
@@ -283,8 +300,8 @@ func AdminInviteMethods(n *NodeSetup, s *AdminState, ids AdminInviteMethodIDs, d
 	return append(methods, adminDeviceMethods(n, s, ids)...)
 }
 
-// revokeInvite: admin.invites.revoke [id, ? peer-id] (EL18); the revoked peers are queued
-// for the other own devices (EL24). Under n.mu.
+// revokeInvite: admin.invites.revoke [id, ? peer-id] (EL18); it closes the invitation too (PLANUNG IW4).
+// The revoked peers are queued for the other own devices (EL24). Under n.mu.
 func revokeInvite(n *NodeSetup, a []any) (any, error) {
 	dir := filepath.Dir(n.Path)
 	r, valid, err := recordArg(dir, a[0])
@@ -319,6 +336,7 @@ func revokeInvite(n *NodeSetup, a []any) (any, error) {
 	if err != nil {
 		return nil, err
 	}
+	r.Uses = 0 // also if nobody has redeemed it yet
 	if err := storeInviteRecord(dir, r, time.Now()); err != nil {
 		return nil, err
 	}

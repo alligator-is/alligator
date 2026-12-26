@@ -38,6 +38,13 @@ pub(crate) fn hex(b: &[u8]) -> String {
     b.iter().map(|x| format!("{x:02x}")).collect()
 }
 
+/// Reads what [`hex`] writes.
+pub(crate) fn from_hex(s: &str) -> Option<Vec<u8>> {
+    let digits = s.len().is_multiple_of(2) && s.bytes().all(|b| b.is_ascii_hexdigit());
+    let byte = |i: usize| u8::from_str_radix(&s[i..i + 2], 16).ok();
+    digits.then(|| (0..s.len()).step_by(2).filter_map(byte).collect())
+}
+
 pub(crate) fn bad(msg: &str) -> CallError {
     call_error(CODE_BAD_REQUEST, Some(msg))
 }
@@ -85,6 +92,8 @@ pub struct InviteGrant {
     /// Peer ID of A for `check if node(…)`; `None` = anywhere (EL13).
     pub node: Option<Vec<u8>>,
     pub valid_s: u64,
+    /// Renewed for these own devices: on the word of each of them the token rests (EL24, PLANUNG IW1).
+    pub via: Vec<Vec<u8>>,
 }
 
 fn issue_err(code: &'static str, message: impl Into<String>) -> IssueError {
@@ -94,8 +103,9 @@ fn issue_err(code: &'static str, message: impl Into<String>) -> IssueError {
     }
 }
 
-/// Authority block of an invitation token (EL13): holder, one group fact per group, the
-/// expiry and (without anywhere) the node check, in this order.
+/// Authority block of an invitation token (EL13): holder, one group fact per group, the validity
+/// and `via` for the renewal at another own device (EL24), the expiry and (without anywhere) the
+/// node check, in this order.
 pub fn invite_token_code(g: &InviteGrant, now_s: u64) -> Result<String, IssueError> {
     let holder = parse_peer_id(&g.holder).map_err(|e| issue_err("peer-id", e.to_string()))?;
     if g.groups.is_empty() || g.valid_s == 0 || g.valid_s > INVITE_VALID_S.2 {
@@ -110,6 +120,11 @@ pub fn invite_token_code(g: &InviteGrant, now_s: u64) -> Result<String, IssueErr
             return Err(issue_err("token-name", format!("name not allowed: {x:?}")));
         }
         lines.push(format!("group(\"{x}\");"));
+    }
+    lines.push(format!("valid_s({});", g.valid_s));
+    for v in &g.via {
+        let v = parse_peer_id(v).map_err(|e| issue_err("peer-id", e.to_string()))?;
+        lines.push(format!("via(hex:{});", hex(&v.0)));
     }
     lines.push(format!(
         "check if time($t), $t < {};",

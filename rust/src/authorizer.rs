@@ -603,13 +603,20 @@ pub fn tokens_per_peer(az: &Authorizer) -> usize {
     az.limits.tokens_per_peer
 }
 
-/// Root of a stored token of the peer by its ref (own devices, EL24).
-pub fn peer_token_root(az: &Authorizer, peer: &[u8], r: &[u8]) -> Option<Vec<u8>> {
-    az.peers
-        .get(peer)?
-        .iter()
-        .find(|t| t.token_ref == r)
-        .map(|t| t.root.clone())
+/// A token the peer has presented, by its ref, if it holds on this node at `now` (seconds, EL24): its
+/// root and the groups it gives here. Without the caches: a decision may be a minute old.
+pub fn token_here(
+    az: &Authorizer,
+    peer: &[u8],
+    r: &[u8],
+    now: i64,
+) -> Option<(Vec<u8>, Vec<String>)> {
+    let t = az.peers.get(peer)?.iter().find(|t| t.token_ref == r)?;
+    let code = holder_code(az, peer, now);
+    if counted(az, peer, |q| run(az, t, &code, 0, q)) != Outcome::Allow {
+        return None;
+    }
+    Some((t.root.clone(), scoped_groups(az, t)))
 }
 
 /// Number of tokens a peer has presented.

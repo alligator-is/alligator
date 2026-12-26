@@ -178,10 +178,13 @@ func TestInviteRedeem(t *testing.T) {
 			if r := redeemCode(c, random()); r != refused {
 				t.Fatal("5th failure:", r)
 			}
-			// the 6th failed attempt from this IP gets 429, even with a valid code
-			fresh := redeemInvite(t, aDir, a.PeerID, addr, InviteCreate{}, time.Now())
-			if r := redeemCode(c, fresh.Code); r != fmt.Sprintf("%d %s", CodeTooMany, InviteTooMany) {
+			// the 6th wrong code from this IP gets 429, a valid one still goes through (IW7)
+			if r := redeemCode(c, random()); r != fmt.Sprintf("%d %s", CodeTooMany, InviteTooMany) {
 				t.Fatal("6th:", r)
+			}
+			fresh := redeemInvite(t, aDir, a.PeerID, addr, InviteCreate{}, time.Now())
+			if r := redeemCode(c, fresh.Code); r != "ok" {
+				t.Fatal("valid:", r)
 			}
 			for want, args := range map[string][]any{
 				"400 code must be 16 bytes": {make([]byte, 15)},
@@ -386,9 +389,73 @@ func TestInviteRedeemAdmission(t *testing.T) {
 	if del["deleted"].(map[string]any)["invites"] != uint64(1) || del["retained"].(map[string]any)["revocations"] != uint64(1) {
 		t.Fatal(del)
 	}
-	if len(LoadInviteRecords(dir)[0].Redeemed) != 0 {
-		t.Fatal("redemption kept")
+	if n := len(LoadInviteRecords(dir)); n != 0 {
+		t.Fatal("the invitation is closed with it (IW4)", n)
 	}
+}
+
+// An answer that is no token leaves the inviting node no counter-token (PLANUNG IW9).
+func TestInviteAnswerNoToken(t *testing.T) {
+	visitors := map[string]any{"invite": map[string]any{"groups": []string{"visitors"}}}
+	dir, bDir := redeemDir(t, 1, "classic", visitors), redeemDir(t, 2, "classic", visitors)
+	s, b := serveA(t, dir), runOrFail(t, bDir, RunOptions{Methods: redeemMethods})
+	real := s.n.RPC.Invite
+	var mu sync.Mutex
+	var back TokenBundle
+	setInvite(s, func(ctx context.Context, q InviteQuery) (any, TokenBundle, error) {
+		_, x, err := InviteArgs(q.Args)
+		if err != nil || x == nil {
+			return nil, TokenBundle{}, errors.New("no counter-token")
+		}
+		mu.Lock()
+		back = x.Bundle
+		mu.Unlock()
+		_, tok, err := real(ctx, q)
+		return []any{"no token"}, tok, err
+	})
+	_, text := inviteTextOf(t, dir, s.n.Identity.PeerID, s.addr, InviteCreate{Mutual: true})
+	_, err := AcceptInvite(context.Background(), b, text, []string{"visitors"})
+	wantEqual(t, "answer", errText(err), "500 invalid answer to $invite")
+	wantEqual(t, "records", len(LoadInviteRecords(bDir)), 0)
+	mu.Lock()
+	defer mu.Unlock()
+	wantEqual(t, "counter-token", AddToken(b.Setup.Authorizer, []byte(s.n.Identity.PeerID), back), "revoked")
+	// also after a restart
+	loaded, err := LoadNodeConfig(filepath.Join(bDir, "node.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	n, err := NodeFromConfig(loaded, time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantEqual(t, "after a restart", AddToken(n.Authorizer, []byte(s.n.Identity.PeerID), back), "revoked")
+}
+
+// Over a connection the inviting node has dialed itself $invite is answered, too, and the brake counts for the
+// address there (PLANUNG IW10).
+func TestInviteRedeemDialed(t *testing.T) {
+	dir := redeemDir(t, 1, "classic", map[string]any{"invite": map[string]any{"groups": []string{"visitors"}}})
+	a, b := runOrFail(t, dir, RunOptions{Methods: redeemMethods}), runOrFail(t, redeemDir(t, 2, "classic", nil), RunOptions{})
+	if _, err := NodeDial(context.Background(), a, b.PeerID, [][]byte{addrOfNode(t, b)}); err != nil {
+		t.Fatal(err)
+	}
+	// nobody answers at the address of the invitation: only the open connection is left
+	_, text := inviteTextOf(t, dir, a.PeerID, "127.0.0.1:1", InviteCreate{})
+	r, err := AcceptInvite(context.Background(), b, text, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	v, err := InvokeName(context.Background(), r.Conn, "echo", []any{"hi"})
+	wantEqual(t, "echo", []any{v, err}, []any{"hi", error(nil)})
+	wrong := func(c *RPCConn, b byte) string { return redeemCode(c, bytes.Repeat([]byte{b}, 16)) }
+	for i := range 5 {
+		wantEqual(t, "wrong", wrong(r.Conn, byte(i)), fmt.Sprintf("%d %s", CodeForbidden, InviteRefused))
+	}
+	braked := fmt.Sprintf("%d %s", CodeTooMany, InviteTooMany)
+	wantEqual(t, "braked", wrong(r.Conn, 99), braked)
+	// the same key as for a connection from there
+	wantEqual(t, "from there", wrong(rawClient(t, "tcp", a.Addresses[0], ProfileClassic, a.PeerID, 5), 98), braked)
 }
 
 func TestInviteRedeemNotFound(t *testing.T) {

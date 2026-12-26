@@ -214,11 +214,31 @@ pub async fn node_dial(
 /// Accepts an invitation (PLANUNG EL9, EL14–EL16): the node dials the inviting node like
 /// `node_dial`, redeems the code with `$invite` (with the bit mutual and `back_groups` with a
 /// counter-token for A), checks the token and keeps it in `held/` with
-/// `held/<token-ref>.root`. The returned connection is admitted at once (EL12).
+/// `held/<token-ref>.root`. The returned connection is admitted at once (EL12). An invitation for
+/// an own device is refused, see [`accept_device`].
 pub async fn accept_invite(
     n: &RunningNode,
     text: &str,
     back_groups: Option<Vec<String>>,
+) -> Result<crate::invites::InviteAccepted, crate::rpc::CallError> {
+    accept_as(n, text, back_groups, false).await
+}
+
+/// Accepts an invitation for an own device (EL23): each node takes the other as a device of the same
+/// person. It may use all groups of `invite.groups` here from then on and report other devices as
+/// lost, so ask before calling this. [`accept_invite`] refuses such an invitation.
+pub async fn accept_device(
+    n: &RunningNode,
+    text: &str,
+) -> Result<crate::invites::InviteAccepted, crate::rpc::CallError> {
+    accept_as(n, text, None, true).await
+}
+
+async fn accept_as(
+    n: &RunningNode,
+    text: &str,
+    back_groups: Option<Vec<String>>,
+    device: bool,
 ) -> Result<crate::invites::InviteAccepted, crate::rpc::CallError> {
     let Some(p) = n.parts.clone() else {
         return Err(crate::rpc::call_error(
@@ -226,10 +246,11 @@ pub async fn accept_invite(
             Some("node cannot dial"),
         ));
     };
-    crate::invites::accept_invite_with(&p.setup.clone(), &dial_partser(p), text, back_groups).await
+    let setup = p.setup.clone();
+    crate::invites::accept_invite_with(&setup, &dial_partser(p), text, back_groups, device).await
 }
 
-/// The dialing of `accept_invite` and `admin.invites.accept`: the preferred connection of
+/// The dialing of `accept_invite`, `accept_device` and `admin.invites.accept`: the preferred connection of
 /// the node, dialing the addresses of the invitation only without one; a new one of its own
 /// could be closed at once as a duplicate (SPEC 5.2, PLANUNG ZBB5).
 fn dial_partser(p: Arc<crate::punch::NodeParts>) -> crate::invites::InviteDial {

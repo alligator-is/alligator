@@ -5,6 +5,7 @@ use crate::identity::{
     PEER_ID_LEN_PQ, PREFIX_CLASSIC, Profile, base32_decode, base32_encode, check_ed25519_key,
     noise_hkdf, parse_peer_id,
 };
+use crate::text::{lower_text, trim_text};
 use blake2::{Blake2s256, Digest};
 use ml_dsa::{
     EncodedSignature, EncodedVerifyingKey, ExpandedSigningKey, MlDsa65, Signature, VerifyingKey,
@@ -110,7 +111,7 @@ pub fn parse_root_id(b: &[u8]) -> Option<Vec<u8>> {
 
 /// Reads the text form as for the peer ID (`b` + base32).
 pub fn parse_root_id_text(s: &str) -> Option<Vec<u8>> {
-    let l = s.to_ascii_lowercase();
+    let l = lower_text(s);
     let rest = l.strip_prefix('b').filter(|r| !r.is_empty())?;
     parse_root_id(&base32_decode(rest)?)
 }
@@ -143,7 +144,7 @@ pub fn token_text(b: &crate::authorizer::TokenBundle) -> String {
 
 /// Reads the text form (11.2); case-insensitive.
 pub fn parse_token_text(s: &str) -> Option<crate::authorizer::TokenBundle> {
-    let l = s.trim().to_ascii_lowercase();
+    let l = lower_text(trim_text(s));
     let raw = base32_decode(l.strip_prefix("alt1")?)?;
     crate::access::bundle_from_value(&crate::cbor::decode_value(&raw).ok()?)
 }

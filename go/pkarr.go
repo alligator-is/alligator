@@ -94,7 +94,7 @@ func base32Lower(b []byte) string { return strings.ToLower(b32.EncodeToString(b)
 
 // base32Strict reads base32 without padding, case-insensitive, canonical only.
 func base32Strict(s string) ([]byte, bool) {
-	l := strings.ToLower(s)
+	l := lowerText(s)
 	switch len(l) % 8 {
 	case 1, 3, 6:
 		return nil, false

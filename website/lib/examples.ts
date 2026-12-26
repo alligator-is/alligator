@@ -539,7 +539,7 @@ export const EXAMPLES: Example[] = [
 			{
 				code: [
 					{ terminal: 2, text: "alligator invite create --device --group users --label phone" },
-					{ terminal: 3, text: "alligator node init --invite ali1… --group users --listen /ip4/127.0.0.1/tcp/4101 --dir phone" },
+					{ terminal: 3, text: "alligator node init --invite ali1… --device --group users --listen /ip4/127.0.0.1/tcp/4101 --dir phone" },
 				],
 				output: lines("…", "counter-token sent to the inviting node: it may call your own groups here", "now an own device of the inviting node: the invitation roots are exchanged"),
 			},

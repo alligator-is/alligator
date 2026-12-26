@@ -4,10 +4,12 @@
 //! the next contact), "H lost" on L tells B, and reports from others get `403`.
 
 use alligator::run::{
-    RunOptions, RunningNode, accept_invite, close_node, node_dial, renew_invites, run_node,
+    RunOptions, RunningNode, accept_device, accept_invite, close_node, node_dial, renew_invites,
+    run_node,
 };
 use alligator::*;
 use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
 
 fn seed(b: u8) -> &'static [u8; 32] {
     Box::leak(Box::new([b; 32]))
@@ -89,7 +91,7 @@ fn node_dir(name: &str, b: u8, profile: &str) -> Node {
 }
 
 async fn start(d: &Node) -> RunningNode {
-    let echo = ServiceMethod {
+    let echo = || ServiceMethod {
         name: "echo".into(),
         id: 8,
         handler: handler(
@@ -97,15 +99,21 @@ async fn start(d: &Node) -> RunningNode {
         ),
         describe: None,
     };
-    run_node(
-        &d.dir.join("node.json"),
-        RunOptions {
-            methods: vec![echo],
+    let file = d.dir.join("node.json");
+    let until = Instant::now() + Duration::from_secs(5);
+    loop {
+        let o = RunOptions {
+            methods: vec![echo()],
             ..RunOptions::default()
-        },
-    )
-    .await
-    .unwrap()
+        };
+        match run_node(&file, o).await {
+            // the one before was closed only just now
+            Err(e) if e.contains("already in use") && Instant::now() < until => {
+                tokio::time::sleep(Duration::from_millis(20)).await;
+            }
+            r => return r.unwrap(),
+        }
+    }
 }
 
 fn ma_of(n: &RunningNode) -> Vec<u8> {
@@ -167,6 +175,19 @@ async fn client(
     )
 }
 
+/// A token of H's invitation root for an hour, given 45 minutes ago.
+fn aged_token(h: &Node, profile: Profile, holder: &PeerId) -> TokenBundle {
+    let root = load_invite_root(&h.dir, profile).unwrap();
+    let g = InviteGrant {
+        holder: holder.0.clone(),
+        groups: vec!["visitors".into()],
+        node: None,
+        valid_s: 3600,
+        via: vec![],
+    };
+    issue_invite_token(&root, &g, now_s() - 2700).unwrap()
+}
+
 fn redeemed_by(dir: &Path, p: &[u8]) -> Vec<String> {
     load_invite_records(dir)
         .into_iter()
@@ -191,7 +212,7 @@ async fn eventually(what: &str, f: impl Fn() -> bool) {
         if f() {
             return;
         }
-        tokio::time::sleep(std::time::Duration::from_millis(25)).await;
+        tokio::time::sleep(Duration::from_millis(25)).await;
     }
     panic!("{what}");
 }
@@ -206,7 +227,7 @@ async fn own_devices_h_l_contact_b() {
         );
         let mut h = start(&hd).await;
         let l = start(&ld).await;
-        let b = start(&bd).await;
+        let mut b = start(&bd).await;
         let adm_l = admin(&ld, profile, &l).await;
 
         // H invites L as an own device: the roots are swapped, both know the other
@@ -218,7 +239,7 @@ async fn own_devices_h_l_contact_b() {
                 ..InviteCreate::default()
             },
         );
-        let acc_l = accept_invite(&l, &text, None).await.unwrap();
+        let acc_l = accept_device(&l, &text).await.unwrap();
         assert!(acc_l.device && acc_l.back, "{name}");
         let h_root = load_invite_root(&hd.dir, profile).unwrap().root_id;
         let l_root = load_invite_root(&ld.dir, profile).unwrap().root_id;
@@ -328,24 +349,54 @@ async fn own_devices_h_l_contact_b() {
             "403 not an own device"
         );
 
-        // H is gone: B renews at L, the new token comes from L's root
+        // H is gone, and B's token is 45 minutes old: B renews at L (first H, then L), the new one
+        // comes from L's root
         close_node(&h);
-        assert_eq!(renew_invites(&b, now_s() + 2700).await, 1, "{name}");
+        assert_eq!(
+            renew_invites(&b, now_s() + 2700).await,
+            0,
+            "{name}: due by B's clock, but not by that of L (IW1)"
+        );
+        close_node(&b);
+        let aged = aged_token(&hd, profile, &b.peer_id);
+        {
+            let from = HeldFrom {
+                at: now_s() - 2700,
+                ..load_held_from(&b_json, &acc_b.token_ref).unwrap()
+            };
+            let loaded = load_node_config(&b_json).unwrap();
+            let setup = node_from_config(&loaded, now_ms()).unwrap();
+            let mut node = setup.admin.lock().unwrap();
+            let r = keep_foreign_token(&b_json, &mut node, &h_root, &aged).unwrap();
+            save_held_from(&b_json, &r, &from).unwrap();
+            for ext in ["", ".root", ".from"] {
+                let f = format!("{}{ext}", hex::encode(&acc_b.token_ref));
+                std::fs::remove_file(bd.dir.join("held").join(f)).unwrap();
+            }
+        }
+        b = start(&bd).await;
+        node_dial(&b, &l.peer_id, &[ma_of(&l)]).await.unwrap();
+        assert_eq!(renew_invites(&b, now_s()).await, 1, "{name}");
         let held = load_held(&bd.dir.join("held")).unwrap();
         let renewed = held
             .iter()
             .map(|x| token_ref(&x.token))
             .find(|r| load_held_from(&b_json, r).is_some_and(|f| f.peer == l.peer_id))
             .expect("the renewed token comes from L");
-        assert_eq!(
-            load_held_from(&b_json, &renewed).unwrap().devices,
-            vec![h.peer_id.clone()]
-        );
+        let from_l = load_held_from(&b_json, &renewed).unwrap();
+        assert_eq!(from_l.devices, vec![h.peer_id.clone()]);
+        let inviter = Some(h.peer_id.clone());
+        assert_eq!(from_l.inviter, inviter, "B still knows who invited");
         assert_eq!(
             redeemed_by(&ld.dir, &b.peer_id.0).len(),
             1,
             "L has a record for B"
         );
+        let mut records = load_invite_records(&ld.dir).into_iter();
+        let for_b = |r: &InviteRecord| r.redeemed.iter().any(|x| x.peer == b.peer_id.0);
+        let rec_b = records.find(for_b).unwrap();
+        let want = (3600, vec![h.peer_id.0.clone()]);
+        assert_eq!((rec_b.valid_s, rec_b.via), want, "the validity H gave");
         let b_to_l2 = node_dial(&b, &l.peer_id, &[ma_of(&l)]).await.unwrap();
         assert_eq!(
             invoke_name(&b_to_l2, "echo", vec![t("l2")]).await,
@@ -383,7 +434,11 @@ async fn own_devices_h_l_contact_b() {
         )
         .await
         .unwrap();
-        assert_eq!(get(&lost, "revoked"), &Value::Int(1));
+        assert_eq!(
+            get(&lost, "revoked"),
+            &Value::Int(2),
+            "the token for H, and the one L renewed for it"
+        );
         assert_eq!(
             get(&lost, "waiting"),
             &Value::Int(0),
@@ -425,32 +480,74 @@ async fn own_devices_h_l_contact_b() {
             "404 unknown device"
         );
 
-        // H can no longer report L lost: it is excluded, L and B do not even finish the handshake
-        // (2.6)
-        let refused = async |n: &RunningNode| {
-            let (hs, hello) = (hs(profile, seed(1), &n.peer_id), Hello::default());
-            let r = connect_hello(&n.addresses[0], &hs, &hello).await;
-            assert!(matches!(r.err(), Some(TransportError::Handshake)));
-        };
-        refused(&l).await;
-        let heard = || {
-            is_excluded(
-                &load_key_ring(&bd.dir.join(RENEWALS_FILE), "test").unwrap(),
-                &h.peer_id.0,
-            )
-        };
-        for _ in 0..500 {
-            if heard() {
-                break;
-            }
-            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
-        }
-        assert!(heard(), "B did not hear of it");
-        refused(&b).await;
+        // H can no longer report L lost: it is excluded, L does not even finish the handshake (2.6)
+        let (hs, hello) = (hs(profile, seed(1), &l.peer_id), Hello::default());
+        let r = connect_hello(&l.addresses[0], &hs, &hello).await;
+        assert!(matches!(r.err(), Some(TransportError::Handshake)));
+        let ring = |d: &Node| load_key_ring(&d.dir.join(RENEWALS_FILE), "test").unwrap();
+        assert!(is_excluded(&ring(&ld), &h.peer_id.0));
+        // all B had rested on the word of H: it needs a new invitation, and does not get the new
+        // key (IW1)
+        assert_eq!(
+            text_of(invoke_name(&b_to_l2, "echo", vec![t("l3")]).await),
+            CODE_FORBIDDEN.to_string()
+        );
+        assert!(ring(&bd).renewals.is_empty());
         for c in [&adm_l, &c, &cl, &dc] {
             close_rpc(c);
         }
         close_node(&l);
         close_node(&b);
     }
+}
+
+// A revocation reaches the other device before its old token can be renewed there (PLANUNG IW1).
+#[tokio::test]
+async fn a_revocation_reaches_the_other_device_before_renewing() {
+    let p = Profile::Classic;
+    let (hd, ld) = (node_dir("rh", 1, "classic"), node_dir("rl", 2, "classic"));
+    let (h, l) = (start(&hd).await, start(&ld).await);
+    let device = InviteCreate {
+        device: true,
+        ..InviteCreate::default()
+    };
+    let text = invite_text(&hd, &h, device);
+    accept_device(&l, &text).await.unwrap();
+    // a guest of H whose token is due, H has it in a record
+    let guest = create_identity(seed(4), p).unwrap().peer_id;
+    let aged = aged_token(&hd, p, &guest);
+    let hour = InviteCreate {
+        valid_s: Some(3600),
+        ..InviteCreate::default()
+    };
+    invite_text(&hd, &h, hour);
+    let mut records = load_invite_records(&hd.dir).into_iter();
+    let mut r = records.find(|r| r.valid_s == 3600).unwrap();
+    r.redeemed.push(InviteRedemption {
+        peer: guest.0.clone(),
+        time: now_s() - 2700,
+        until: now_s() + 900,
+        tokens: vec![(aged.token.clone(), aged.seal.clone())],
+    });
+    save_invite_record(&hd.dir, &r).unwrap();
+    let c = client(&l, p, seed(4), vec![aged.clone()]).await;
+    assert_eq!(invoke_name(&c, "echo", vec![t("1")]).await, Ok(t("1")));
+    let adm_h = admin(&hd, p, &h).await;
+    let args = vec![t(&r.id()), Value::Bytes(guest.0)];
+    let revoked = invoke_name(&adm_h, "admin.invites.revoke", args).await;
+    assert_eq!(revoked, Ok(Value::Int(1)));
+    eventually("L was told", || {
+        load_invite_devices(&hd.dir).devices[0].todo.is_empty()
+    })
+    .await;
+    let old = vec![Value::Bytes(token_ref(&aged.token))];
+    let renewed = invoke(&c, METHOD_INVITE_RENEW, old).await;
+    assert_eq!(text_of(renewed), "403 no redemption");
+    let r = invoke_name(&c, "echo", vec![t("2")]).await;
+    assert_eq!(text_of(r), CODE_FORBIDDEN.to_string());
+    for c in [&c, &adm_h] {
+        close_rpc(c);
+    }
+    close_node(&h);
+    close_node(&l);
 }

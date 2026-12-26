@@ -11,7 +11,7 @@ import {
 	makeStyles, mergeClasses, Option, Spinner, Switch, Text, tokens, ToggleButton,
 } from "@fluentui/react-components"
 import {
-	CheckmarkCircleFilled, CheckmarkCircleRegular, ChevronDownRegular, ChevronRightRegular, CircleRegular, DeleteRegular, DismissCircleRegular, LinkRegular,
+	CheckmarkCircleFilled, CheckmarkCircleRegular, ChevronDownRegular, ChevronRightRegular, CircleRegular, DeleteRegular, DismissCircleRegular, LinkRegular, LockClosedRegular,
 	PeopleTeamRegular, PersonAddRegular, PhoneLaptopRegular, ProhibitedRegular, ShieldCheckmarkRegular, TicketDiagonalRegular,
 } from "@fluentui/react-icons"
 import { defineService, type IDisposable } from "../core/service-container.ts"
@@ -24,7 +24,7 @@ import {
 } from "../core/identities.ts"
 import { groups as readGroups, words, type Group } from "../services/admin-forms.ts"
 import {
-	acceptProblem, countdown, createArg, defaultForm, EXPIRY_CHOICES, formProblem, inviteConfig, inviteLink, inviteRows, looksLikeInvite, omittedWarning, peerArg, peerText, pendingLeft,
+	acceptArgs, acceptProblem, closable, countdown, createArg, defaultForm, EXPIRY_CHOICES, formProblem, inviteConfig, inviteLink, inviteRows, looksLikeInvite, olderAccept, omittedWarning, peerArg, peerText, pendingLeft,
 	qrText, removable, USES_MAX, VALID_CHOICES,
 	type AcceptResult, type Created, type HeldInfo, type InviteConfig, type InviteForm, type InviteInfo, type InviteInspect, type InviteRow, type Redemption,
 } from "../services/invitations.ts"
@@ -470,7 +470,7 @@ function RedemptionLine({ r, asks, onRevoke }: { r: Redemption, asks: boolean, o
 }
 
 /** `asks`: revoking opens a question (exclude from the network, too?), so the button needs no second press. */
-function InviteItem({ row, asks, onRemove, onRevoke }: { row: InviteRow, asks: boolean, onRemove: () => void, onRevoke: (peer?: string) => void }) {
+function InviteItem({ row, asks, onRemove, onClose, onRevoke }: { row: InviteRow, asks: boolean, onRemove: () => void, onClose?: () => void, onRevoke: (peer?: string) => void }) {
 	const styles = useStyles()
 	const t = useText()
 	const i = row.info
@@ -482,10 +482,12 @@ function InviteItem({ row, asks, onRemove, onRevoke }: { row: InviteRow, asks: b
 				{row.device ? <PhoneLaptopRegular /> : <TicketDiagonalRegular />}
 				<Text weight="semibold" className={styles.grow} truncate wrap={false}>{i.label ?? t("inv.unnamed", { id: i.id.slice(0, 6) })}</Text>
 				{i.groups.map((g) => <Badge key={g} size="small" appearance="tint">{g}</Badge>)}
+				{closable(row) && onClose ? <Button size="small" icon={<LockClosedRegular />} onClick={onClose} data-close="">{t("inv.close")}</Button> : null}
 				{row.active.length > 1 ? <ConfirmButton size="small" icon={<ProhibitedRegular />} onConfirm={() => onRevoke()}>{t("inv.revokeAll")}</ConfirmButton> : null}
 				{removable(row) ? <ConfirmButton size="small" appearance="subtle" icon={<DeleteRegular />} onConfirm={onRemove}>{t("inv.remove")}</ConfirmButton> : null}
 			</div>
 			<Caption1 className={styles.hint} style={{ paddingLeft: 28 }}>{[state, ...flags].join(" · ")}</Caption1>
+			{closable(row) ? <Caption1 className={styles.hint} style={{ paddingLeft: 28 }}>{t("inv.revokeCloses")}</Caption1> : null}
 			{row.active.map((r) => <RedemptionLine key={r.peer} r={r} asks={asks} onRevoke={() => onRevoke(r.peer)} />)}
 		</div>
 	)
@@ -538,6 +540,7 @@ function NodeInvites({ node, title }: { node: NodeEntry, title?: string }) {
 							: rows.map((r) => (
 								<InviteItem key={r.info.id} row={r} asks={leads}
 									onRemove={() => void act("admin.invites.remove", [r.info.id], "inv.removed")}
+									onClose={invites(node, "admin.invites.close") ? () => void act("admin.invites.close", [r.info.id], "inv.closed") : undefined}
 									onRevoke={(peer) => { if (leads && peer) setAsked({ id: r.info.id, peer: peerText(peer) }); else void revoke(r.info.id, peer) }} />
 							))}
 			</div>
@@ -648,9 +651,28 @@ function Accepted({ result, held }: { result: AcceptResult, held?: HeldInfo }) {
 	)
 }
 
-/** Accepts an invitation at a node of the app; reasons when it fails. */
-async function accept(network: INetworkService, invite: IInviteService, node: NodeEntry, text: string, back: string[]): Promise<{ result: AcceptResult, held?: HeldInfo }> {
-	const result = await network.call(node.id, "admin.invites.accept", back.length ? [text, back] : [text]) as AcceptResult
+/**
+ * Before an invitation for an own device is accepted (SPEC 2): whoever wrote it set the bit, so the
+ * person here says that the inviting node is theirs.
+ */
+function DeviceConsent({ checked, onChange }: { checked: boolean, onChange: (own: boolean) => void }) {
+	const styles = useStyles()
+	const t = useText()
+	return (
+		<div className={styles.box} data-device-consent="">
+			<Caption1>{t("accept.deviceWarn")}</Caption1>
+			<Checkbox label={t("accept.deviceOwn")} checked={checked} onChange={(_, d) => onChange(d.checked === true)} />
+		</div>
+	)
+}
+
+/** Accepts an invitation at a node of the app, with `device` as an own device; reasons when it fails. */
+async function accept(network: INetworkService, invite: IInviteService, node: NodeEntry, text: string, back: string[], device: boolean): Promise<{ result: AcceptResult, held?: HeldInfo }> {
+	const call = (own: boolean) => network.call(node.id, "admin.invites.accept", acceptArgs(text, back, own)) as Promise<AcceptResult>
+	const result = await call(device).catch((e: unknown) => {
+		if (device && olderAccept(e)) return call(false)
+		throw e
+	})
 	const held = node.kind === "local" ? await invite.heldInfo(node.to, result.ref).catch(() => undefined) : undefined
 	return { result, held }
 }
@@ -677,19 +699,21 @@ function Accept({ initial, onClose }: { initial?: string, onClose: () => void })
 	const info = useInspect(text)
 	const [cfg] = useInviteConfig(node)
 	const [back, setBack] = useState<string[]>([])
+	const [mine, setMine] = useState(false)
+	useEffect(() => setMine(false), [text])
 	const [waiting, setWaiting] = useState<number>()
 	const [done, setDone] = useState<{ result: AcceptResult, held?: HeldInfo }>()
 	const [error, setError] = useState<string>()
 	const ok = info && info !== "invalid" ? info : undefined
 	const own = cfg.status === "ok" ? cfg.config : undefined
 	const profile = typeof node?.status.profile === "string" ? node.status.profile : undefined
-	const blocked = !node || !ok || ok.expires * 1000 <= Date.now() || (profile !== undefined && profile !== ok.profile) || (ok.device && own === null)
+	const blocked = !node || !ok || ok.expires * 1000 <= Date.now() || (profile !== undefined && profile !== ok.profile) || (ok.device && (own === null || !mine))
 	const go = async () => {
 		if (!node || !ok) return
 		setError(undefined)
 		setWaiting(Date.now())
 		try {
-			setDone(await accept(network, invite, node, text.trim(), ok.mutual && !ok.device ? back : []))
+			setDone(await accept(network, invite, node, text.trim(), ok.mutual && !ok.device ? back : [], ok.device))
 		} catch (e) {
 			setError(acceptError(e, t, i18n))
 		} finally {
@@ -714,6 +738,7 @@ function Accept({ initial, onClose }: { initial?: string, onClose: () => void })
 									<div><Button icon={<PersonAddRegular />} onClick={() => { onClose(); joinOpen.set({ text }) }}>{t("join.title")}</Button></div>
 								</div>
 							) : <NodePicker list={list} node={node} onPick={pick} label={t("accept.with")} />}
+							{ok?.device ? <DeviceConsent checked={mine} onChange={setMine} /> : null}
 							{ok?.device && own === null && node ? <>
 								<Caption1 className={styles.error}>{t("accept.needsInvite")}</Caption1>
 								<EnableInvites node={node} groups={cfg.status === "ok" ? cfg.groups : []} />
@@ -792,6 +817,8 @@ function Join({ initial, onClose }: { initial?: string, onClose: () => void }) {
 	const [lan, setLan] = useState(false)
 	const [more, setMore] = useState(false)
 	const [deviceGroups, setDeviceGroups] = useState(t("join.deviceGroupsDefault"))
+	const [mine, setMine] = useState(false)
+	useEffect(() => setMine(false), [text])
 	const [steps, setSteps] = useState<Record<string, StepState>>({})
 	const [error, setError] = useState<string>()
 	const [waiting, setWaiting] = useState<number>()
@@ -810,7 +837,7 @@ function Join({ initial, onClose }: { initial?: string, onClose: () => void }) {
 			throw e
 		}
 	}
-	const ready = !!ok && ok.net && ok.expires * 1000 > Date.now() && dir.trim() !== "" && (!ok.device || words(deviceGroups).length > 0)
+	const ready = !!ok && ok.net && ok.expires * 1000 > Date.now() && dir.trim() !== "" && (!ok.device || (mine && words(deviceGroups).length > 0))
 	const go = async () => {
 		if (!ok) return
 		setError(undefined)
@@ -839,7 +866,7 @@ function Join({ initial, onClose }: { initial?: string, onClose: () => void }) {
 			const r = await step("accept", async () => {
 				setWaiting(Date.now())
 				try {
-					return await accept(network, invite, entry, invitation, [])
+					return await accept(network, invite, entry, invitation, [], ok.device)
 				} finally {
 					setWaiting(undefined)
 				}
@@ -874,11 +901,12 @@ function Join({ initial, onClose }: { initial?: string, onClose: () => void }) {
 							<Field label={t("wizard.dir")} required>
 								<PathInput kind="folder" value={dir} placeholder={"C:\\…\\network"} onChange={(_, d) => setDir(d.value)} onPick={setDir} />
 							</Field>
-							{ok?.device ? (
+							{ok?.device ? <>
 								<Field label={t("join.deviceGroups")} hint={t("join.deviceGroupsHint")}>
 									<Input value={deviceGroups} onChange={(_, d) => setDeviceGroups(d.value)} />
 								</Field>
-							) : null}
+								<DeviceConsent checked={mine} onChange={setMine} />
+							</> : null}
 							<Button className={styles.more} appearance="transparent" size="small" icon={more ? <ChevronDownRegular /> : <ChevronRightRegular />} onClick={() => setMore(!more)}>{t("wizard.advanced")}</Button>
 							{more ? (
 								<div className={styles.box}>

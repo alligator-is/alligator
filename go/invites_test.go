@@ -38,7 +38,8 @@ func TestInviteRecordVectors(t *testing.T) {
 					Seal  string `json:"seal"`
 				} `json:"tokens"`
 			} `json:"redeemed"`
-			Record string `json:"record"`
+			Via    []string `json:"via"`
+			Record string   `json:"record"`
 		} `json:"records"`
 		OldRecords []struct {
 			Name   string `json:"name"`
@@ -64,6 +65,9 @@ func TestInviteRecordVectors(t *testing.T) {
 			}
 			r.Redeemed = append(r.Redeemed, rd)
 		}
+		for _, p := range x.Via {
+			r.Via = append(r.Via, unhexT(t, p))
+		}
 		b, err := EncodeInviteRecord(r)
 		if err != nil || hex.EncodeToString(b) != x.Record || r.ID() != x.ID {
 			t.Fatalf("%s: %x %v", x.Name, b, err)
@@ -72,6 +76,7 @@ func TestInviteRecordVectors(t *testing.T) {
 		if err != nil {
 			t.Fatalf("%s: %v", x.Name, err)
 		}
+		wantEqual(t, x.Name+": via", back.Via, r.Via)
 		again, _ := EncodeInviteRecord(back)
 		if !bytes.Equal(again, b) {
 			t.Fatalf("%s: read back differs", x.Name)
@@ -90,6 +95,20 @@ func TestInviteRecordVectors(t *testing.T) {
 		if _, err := DecodeInviteRecord(unhexT(t, x.Record)); err == nil {
 			t.Errorf("%s: accepted", x.Name)
 		}
+	}
+}
+
+// The facts of a token and their order are the same in every language (SPEC 2, PLANUNG IW1).
+func TestInviteTokenCode(t *testing.T) {
+	x := func(b byte) string { return "hex:" + hex.EncodeToString(peerOf(b)) }
+	got, err := InviteTokenCode(InviteGrant{Holder: peerOf(4), Groups: []string{"chat", "files.read"}, Node: peerOf(2), ValidS: 3600, Via: [][]byte{peerOf(7), peerOf(6)}}, time.Unix(1_800_000_000, 0))
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantEqual(t, "code", got, strings.Join([]string{"holder(" + x(4) + ");", `group("chat");`, `group("files.read");`, "valid_s(3600);", "via(" + x(7) + ");", "via(" + x(6) + ");",
+		"check if time($t), $t < 2027-01-15T09:00:00Z;", "check if node(" + x(2) + ");"}, "\n"))
+	if _, err := InviteTokenCode(InviteGrant{Holder: peerOf(4), Groups: []string{"chat"}, ValidS: 3600, Via: [][]byte{{1, 2}}}, time.Unix(1_800_000_000, 0)); err == nil {
+		t.Fatal("via with an invalid peer ID")
 	}
 }
 

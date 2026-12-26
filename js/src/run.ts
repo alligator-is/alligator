@@ -271,6 +271,15 @@ export function acceptInvite(n: RunningNode, text: string, opts?: InviteAcceptOp
 }
 
 /**
+ * Accepts an invitation for an own device (EL23): each node takes the other as a device of the same
+ * person. It may use all groups of `invite.groups` here from then on and report other devices as lost, so
+ * ask before calling this. `acceptInvite` refuses such an invitation.
+ */
+export function acceptDevice(n: RunningNode, text: string, opts?: { signal?: AbortSignal }): Promise<InviteAccepted> {
+	return n.acceptInvite(text, { ...opts, device: true });
+}
+
+/**
  * The node dials `peer` itself (12.1, PLANUNG D4): with its own identity and its own tokens
  * from `held/`, also over relay addresses (over an open connection to the relay, VM6c). The
  * connection serves the node's functions, goes into the node's pool and shows in

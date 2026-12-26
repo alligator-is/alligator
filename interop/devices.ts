@@ -46,9 +46,10 @@ import {
 	type Value,
 } from "../js/src/main.ts";
 import { bundleFromValue } from "../js/src/access.ts";
-import { METHOD_DEVICES_LOST, METHOD_INVITE_RENEW } from "../js/src/invites.ts";
+import { issueInviteToken, loadInviteRoot, METHOD_DEVICES_LOST, METHOD_INVITE_RENEW } from "../js/src/invites.ts";
 import { loadHeld, loadHeldFrom } from "../js/src/node.ts";
 import { tokenRef } from "../js/src/authorizer.ts";
+import { inspectToken } from "../js/src/roots.ts";
 
 const root = fileURLToPath(new URL("..", import.meta.url));
 const exe = process.platform === "win32" ? ".exe" : "";
@@ -174,8 +175,10 @@ async function rotation(hl: Lang, ll: Lang, bl: Lang, profile: Profile): Promise
 		const devicesOf = async (adm: RpcConn) => (await invokeName(adm, "admin.invites.devices", [])) as Value[];
 		const peerHex = (p: string) => toHex(parsePeerIdText(p));
 
-		// H invites L as an own device: both list the other
-		const accL = await invokeName(adminL, "admin.invites.accept", [(await create(adminH, h, { device: true })).text]);
+		// H invites L as an own device: only if L asks for one, then both list the other
+		const own = await create(adminH, h, { device: true });
+		assert.equal(await codeOf(invokeName(adminL, "admin.invites.accept", [own.text])), "400 an invitation for an own device: accept it only with device", `${tag}: not by itself`);
+		const accL = await invokeName(adminL, "admin.invites.accept", [own.text, null, true]);
 		assert.equal(get(accL, "device"), true, `${tag}: device`);
 		const [dh] = await devicesOf(adminH);
 		const [dl] = await devicesOf(adminL);
@@ -212,12 +215,18 @@ async function rotation(hl: Lang, ll: Lang, bl: Lang, profile: Profile): Promise
 		assert.equal(await codeOf(invoke(bAtL, METHOD_DEVICES_LOST, [parsePeerIdText(h.peer)])), "403 not an own device", `${tag}: foreign report`);
 		checks++;
 
-		// H stopped: B renews its H token at L and gets a token of L's root that works at L
+		// H stopped: B renews at L, in the last third, and gets a token of L's root that works at L, for as long as H gave it
 		await stop(h);
-		const renewed = (await invoke(bAtL, METHOD_INVITE_RENEW, [bRef])) as Value[];
+		assert.equal(await codeOf(invoke(bAtL, METHOD_INVITE_RENEW, [bRef])), "403 not due", `${tag}: not before`);
+		const aged = await issueInviteToken(loadInviteRoot(h.dir, profile), { holder: parsePeerIdText(b.peer), groups: ["visitors"], validS: 3600 }, Math.floor(Date.now() / 1000) - 2700);
+		const agedAtL = keep(await client(l.addr, profile, l.peer, b.seed, [aged]));
+		const renewed = (await invoke(agedAtL, METHOD_INVITE_RENEW, [tokenRef(aged.token)])) as Value[];
 		assert.equal(renewed.length, 3, `${tag}: devices in the answer`);
 		assert.deepEqual((renewed[2] as Uint8Array[]).map(toHex), [peerHex(h.peer)]);
 		const lTok = bundleFromValue(renewed[1]!)!;
+		const code = (await inspectToken(lTok.token, renewed[0] as Uint8Array)).blocks[0]!.code;
+		assert.ok(code.includes("valid_s(3600)") && code.includes(`via(hex:${peerHex(h.peer)})`), `${tag}: ${code}`);
+		assert.deepEqual((await invoke(agedAtL, METHOD_INVITE_RENEW, [tokenRef(aged.token)]) as Value[])[1], renewed[1], `${tag}: the same again`);
 		assert.equal(await codeOf(invokeName(keep(await client(l.addr, profile, l.peer, b.seed, [lTok])), "node.load.get", [])), "ok", `${tag}: renewed at L`);
 		checks++;
 
@@ -226,7 +235,7 @@ async function rotation(hl: Lang, ll: Lang, bl: Lang, profile: Profile): Promise
 		await invokeName(adminB, "admin.invites.accept", [(await create(adminL, l, {})).text]);
 		// "H lost" on L: L revokes its token for H, B is told at once
 		const lost = await invokeName(adminL, "admin.invites.lost", [parsePeerIdText(h.peer)]);
-		assert.equal(get(lost, "revoked"), 1, `${tag}: L's token for H revoked`);
+		assert.equal(get(lost, "revoked"), 2, `${tag}: L's token for H revoked, and the one renewed for it`);
 		assert.equal(get(lost, "waiting"), 0, `${tag}: B told at once`);
 		assert.equal(get(lost, "renewed"), true, `${tag}: a new key without H`);
 		assert.equal(get((await devicesOf(adminL))[0]!, "lost"), true);

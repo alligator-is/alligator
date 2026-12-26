@@ -38,7 +38,11 @@ export type InviteRecord = {
 	label: string | null;
 	net: string | null;
 	redeemed: InviteRedemption[];
+	/** Renewed for these own devices: if one of them is lost, its tokens are revoked (EL24, PLANUNG IW1). */
+	via?: PeerId[];
 };
+/** At most this many devices in `via`, and own devices in the results of `$invite` and `node.invite.renew`. */
+export const MAX_INVITE_DEVICES = 16;
 
 /** ID of a record: the first 8 bytes of the code hash as 16 hex characters (EL5). */
 export function inviteRecordId(r: InviteRecord): string {
@@ -47,11 +51,11 @@ export function inviteRecordId(r: InviteRecord): string {
 
 /**
  * CBOR [code-hash, groups, uses, expires, valid-s, flags, anywhere, created, label / null, net / null,
- * [* [peer, time, 0, until, [* [token, ? seal]]]]]. The 0 keeps the place of a field that is no longer used.
+ * [* [peer, time, 0, until, [* [token, ? seal]]]], ? via]. The 0 keeps the place of a field that is no longer used.
  */
 export function encodeInviteRecord(r: InviteRecord): Uint8Array {
 	const red: Value[] = r.redeemed.map((x) => [x.peer, x.time, 0, x.until, x.tokens.map((t) => (t.seal ? [t.token, t.seal] : [t.token]))]);
-	return encodeValue([r.codeHash, r.groups, r.uses, r.expires, r.validS, r.flags, r.anywhere, r.created, r.label, r.net, red]);
+	return encodeValue([r.codeHash, r.groups, r.uses, r.expires, r.validS, r.flags, r.anywhere, r.created, r.label, r.net, red, ...(r.via ? [r.via] : [])]);
 }
 
 const badRecord = () => new Error("invalid invite record");
@@ -73,30 +77,34 @@ export function decodeInviteRecord(b: Uint8Array): InviteRecord {
 	} catch {
 		throw badRecord();
 	}
-	if (!equalBytes(again, b) || !Array.isArray(v) || v.length !== 11) throw badRecord();
-	const [codeHash, groups, uses, expires, validS, flags, anywhere, created, label, net, red] = v;
+	if (!equalBytes(again, b) || !Array.isArray(v) || (v.length !== 11 && v.length !== 12)) throw badRecord();
+	const [codeHash, groups, uses, expires, validS, flags, anywhere, created, label, net, red, via] = v;
 	if (!(codeHash instanceof Uint8Array) || codeHash.length !== 32) throw badRecord();
 	if (!Array.isArray(groups) || groups.length === 0 || groups.length > MAX_INVITE_GROUPS || !groups.every(isName)) throw badRecord();
 	if (!isUint(uses) || !isUint(expires) || !isUint(validS) || !isUint(flags) || typeof anywhere !== "boolean" || !isUint(created)) throw badRecord();
 	if ((label !== null && typeof label !== "string") || (net !== null && typeof net !== "string") || !Array.isArray(red)) throw badRecord();
+	const peerOf = (p: Value | undefined): PeerId => {
+		try {
+			if (p instanceof Uint8Array) return parsePeerId(p);
+		} catch {
+			// below
+		}
+		throw badRecord();
+	};
+	if (v.length === 12 && (!Array.isArray(via) || via.length === 0 || via.length > MAX_INVITE_DEVICES)) throw badRecord();
 	const redeemed = red.map((e): InviteRedemption => {
 		if (!Array.isArray(e) || e.length !== 5) throw badRecord();
 		const [peer, time, unused, until, toks] = e;
-		if (!(peer instanceof Uint8Array) || !isUint(time) || !isUint(unused) || !isUint(until) || !Array.isArray(toks)) throw badRecord();
-		try {
-			parsePeerId(peer);
-		} catch {
-			throw badRecord();
-		}
+		if (!isUint(time) || !isUint(unused) || !isUint(until) || !Array.isArray(toks)) throw badRecord();
 		const tokens = toks.map((t) => {
 			if (!Array.isArray(t) || t.length < 1 || t.length > 2 || !(t[0] instanceof Uint8Array)) throw badRecord();
 			if (t.length === 1) return { token: t[0] };
 			if (!(t[1] instanceof Uint8Array)) throw badRecord();
 			return { token: t[0], seal: t[1] };
 		});
-		return { peer, time, until, tokens };
+		return { peer: peerOf(peer), time, until, tokens };
 	});
-	return { codeHash, groups: groups as string[], uses, expires, validS, flags, anywhere, created, label: label as string | null, net: net as string | null, redeemed };
+	return { codeHash, groups: groups as string[], uses, expires, validS, flags, anywhere, created, label: label as string | null, net: net as string | null, redeemed, ...(Array.isArray(via) ? { via: via.map(peerOf) } : {}) };
 }
 
 export const INVITE_ID = /^[0-9a-f]{16}$/;

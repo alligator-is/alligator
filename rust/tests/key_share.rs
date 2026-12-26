@@ -316,6 +316,8 @@ fn a_guest_follows_the_node_through_which_it_came() {
             devices: vec![peer(from + 1), peer(from + 2)],
             lost: vec![peer(from + 2)],
             key,
+            inviter: None,
+            back: None,
         };
         save_held_from(&path, &of, &f).unwrap();
     };
@@ -602,6 +604,8 @@ fn guest_of(b: u8, from: u8, r: &Root, devices: &[u8]) -> (KeyTrust, Dir) {
         devices: devices.iter().map(|d| peer(*d)).collect(),
         lost: vec![],
         key: true,
+        inviter: None,
+        back: None,
     };
     save_held_from(&path, &of, &f).unwrap();
     let guest = KeyTodo {

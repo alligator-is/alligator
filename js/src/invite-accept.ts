@@ -41,8 +41,12 @@ export type InviteAcceptor = {
 	setup: NodeSetup;
 };
 
-/** Options of accepting: groups of the counter-token for A (EL15, only with the bit mutual). */
-export type InviteAcceptOptions = { backGroups?: string[]; signal?: AbortSignal };
+/**
+ * Options of accepting: groups of the counter-token for A (EL15, only with the bit mutual). `device`: take
+ * the inviting node as an own device (EL23). That is for the caller to decide, not for the invitation: it
+ * may use all groups here from then on and report other devices as lost (PLANUNG IW5).
+ */
+export type InviteAcceptOptions = { backGroups?: string[]; device?: boolean; signal?: AbortSignal };
 
 /**
  * The counter-token for A (EL15, PLANUNG IC4): issued with the own invitation root, kept in
@@ -89,13 +93,30 @@ function backGroupsArg(n: NodeSetup, groups: string[]): string[] {
 	return groups;
 }
 
+/** Checks the answer to `$invite`: root ID, a token of it for this node, the other devices of A (EL16). */
+function answerOf(n: NodeSetup, v: Value): { rootId: Uint8Array; bundle: TokenBundle; devices: PeerId[] } {
+	const answer = Array.isArray(v) && (v.length === 2 || v.length === 3) && v[0] instanceof Uint8Array ? v : undefined;
+	const rootId = answer?.[0] as Uint8Array | undefined;
+	const bundle = answer ? bundleFromValue(answer[1]!) : undefined;
+	let rootOk = false;
+	try {
+		if (rootId) rootOk = equalBytes(parseRootIdText(rootIdText(rootId)), rootId);
+	} catch {
+		rootOk = false;
+	}
+	if (!rootId || !bundle || !rootOk) throw callError(CODE.internal, "invalid answer to $invite");
+	const res = checkForeignToken(n.authorizer, rootId, n.identity.peerId, bundle);
+	if (res !== "ok") throw callError(CODE.internal, `token of the invitation rejected: ${res}`);
+	return { rootId, bundle, devices: devicesArg(answer![2]) };
+}
+
 /**
  * Accepts an invitation (EL9, EL14–EL16): dials A with the own identity and tokens (D4),
  * calls `$invite` with the code (with the bit mutual and `backGroups` also with a
  * counter-token), checks the token (precheck, signature with the key from the root ID, seal
  * in profile pq, holder = own peer ID) and keeps it in `held/` with `held/<token-ref>.root`.
- * Errors of A come back unchanged (`403 invite`, `429`, `404`); then a new counter-token is
- * revoked again.
+ * Errors of A come back unchanged (`403 invite`, `429`, `404`). Whenever accepting fails, also after the
+ * answer, a new counter-token is revoked again (PLANUNG IW9).
  */
 export async function acceptInviteWith(o: InviteAcceptor, text: string, opts: InviteAcceptOptions = {}): Promise<InviteAccepted> {
 	const { signal } = opts;
@@ -109,6 +130,8 @@ export async function acceptInviteWith(o: InviteAcceptor, text: string, opts: In
 	if (inv.net !== undefined && !keysNow(n.keys).accept.includes(inv.net)) throw bad("invitation for another network");
 	// an own device sends its root with all own invite.groups (EL23, PLANUNG IG1)
 	const device = (inv.flags & INVITE_DEVICE) !== 0;
+	if (device && !opts.device) throw bad("an invitation for an own device: accept it only with device");
+	if (!device && opts.device) throw bad("not an invitation for an own device");
 	if (device && (!n.invite || !n.inviteRoot)) throw bad("invitations are off (no invite in node.json)");
 	const groups = device ? [...n.invite!.groups] : opts.backGroups !== undefined ? backGroupsArg(n, opts.backGroups) : undefined;
 	let conn: RpcConn;
@@ -128,8 +151,10 @@ export async function acceptInviteWith(o: InviteAcceptor, text: string, opts: In
 	};
 	const args: Value[] = [inv.code];
 	if (back) args.push([n.inviteRoot!.rootId, bundleValue(backBundle(back.r))]);
-	let v: Value;
+	let got: { rootId: Uint8Array; bundle: TokenBundle; devices: PeerId[] };
+	let ref: Uint8Array;
 	try {
+		let v: Value;
 		try {
 			v = await invoke(conn, METHOD.invite, args, signal);
 		} catch (e) {
@@ -139,6 +164,12 @@ export async function acceptInviteWith(o: InviteAcceptor, text: string, opts: In
 			conn = await o.dial(inv.peerId, inv.addrs, signal);
 			v = await invoke(conn, METHOD.invite, args, signal);
 		}
+		got = answerOf(n, v);
+		const key = first && !followsAnother(n, inv.peerId);
+		ref = keepForeignToken(n, got.rootId, got.bundle, { peer: inv.peerId, at: Math.floor(Date.now() / 1000), devices: got.devices, ...(key ? { key } : {}) });
+		if (key && (!device || inv.flags & INVITE_GUEST)) n.keyTodo.guest = true;
+		saveKeyTodo(dirname(n.path), n.keyTodo);
+		if (device) await addDevice(n, inv.peerId, got.rootId, got.bundle.rootPqKey);
 	} catch (e) {
 		if (back?.fresh) {
 			revokeRedemptions(n, back.r, () => true);
@@ -146,24 +177,7 @@ export async function acceptInviteWith(o: InviteAcceptor, text: string, opts: In
 		}
 		throw e;
 	}
-	const answer = Array.isArray(v) && (v.length === 2 || v.length === 3) && v[0] instanceof Uint8Array ? v : undefined;
-	const rootId = answer?.[0] as Uint8Array | undefined;
-	const bundle = answer ? bundleFromValue(answer[1]!) : undefined;
-	let rootOk = false;
-	try {
-		if (rootId) rootOk = equalBytes(parseRootIdText(rootIdText(rootId)), rootId);
-	} catch {
-		rootOk = false;
-	}
-	if (!rootId || !bundle || !rootOk) throw callError(CODE.internal, "invalid answer to $invite");
-	const res = checkForeignToken(n.authorizer, rootId, n.identity.peerId, bundle);
-	if (res !== "ok") throw callError(CODE.internal, `token of the invitation rejected: ${res}`);
-	const devices = devicesArg(answer![2]);
-	const key = first && !followsAnother(n, inv.peerId);
-	const ref = keepForeignToken(n, rootId, bundle, { peer: inv.peerId, at: Math.floor(Date.now() / 1000), devices, ...(key ? { key } : {}) });
-	if (key && (!device || inv.flags & INVITE_GUEST)) n.keyTodo.guest = true;
-	saveKeyTodo(dirname(n.path), n.keyTodo);
-	if (device) await addDevice(n, inv.peerId, rootId, bundle.rootPqKey);
+	const { rootId, bundle, devices } = got;
 	refreshKnownPeers(n);
 	if (back) {
 		// A may call at once: the counter-token counts as presented by A (EL15, IC4)

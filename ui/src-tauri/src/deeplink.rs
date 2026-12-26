@@ -19,7 +19,7 @@ pub const MAX_LINK: usize = 2048;
 
 /// Whether `s` is a link of the scheme (case ignored, also as a QR code gives it).
 pub fn is_link(s: &str) -> bool {
-    let s = s.trim();
+    let s = alligator::trim_text(s);
     s.len() <= MAX_LINK
         && s.len() > SCHEME.len() + 3
         && s[..SCHEME.len() + 3].eq_ignore_ascii_case(&format!("{SCHEME}://"))
@@ -30,7 +30,7 @@ pub fn link_arg(args: impl IntoIterator<Item = String>) -> Option<String> {
     args.into_iter()
         .skip(1)
         .find(|a| is_link(a))
-        .map(|a| a.trim().to_string())
+        .map(|a| alligator::trim_text(&a).to_string())
 }
 
 fn hex(b: &[u8]) -> String {

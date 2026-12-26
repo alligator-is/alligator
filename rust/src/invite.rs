@@ -7,6 +7,7 @@ use crate::addrrecord::{MAX_RECORD_ADDRS, MAX_RECORD_LEN};
 use crate::cbor::{Value, decode_value, encode_value};
 use crate::identity::{PeerId, base32_decode, base32_encode, parse_peer_id};
 use crate::multiaddr::check_peer_addr;
+use crate::text::{lower_text, trim_text};
 use blake2::Blake2sMac;
 use blake2::digest::consts::U32;
 use blake2::digest::{KeyInit, Mac};
@@ -36,7 +37,7 @@ const MAX_INVITE_INT: u64 = (1 << 53) - 1;
 const MAX_INVITE_NET: usize = 256;
 
 /// Contents of an invite.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 pub struct Invite {
     pub peer_id: PeerId,
     pub addrs: Vec<Vec<u8>>,
@@ -47,6 +48,19 @@ pub struct Invite {
     pub flags: u64,
     /// The appKey, if it is part of the invite.
     pub net: Option<String>,
+}
+
+/// Without the code and the appKey: whoever reads them can redeem the invite or enter the network.
+impl std::fmt::Debug for Invite {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Invite")
+            .field("peer_id", &self.peer_id)
+            .field("addrs", &self.addrs)
+            .field("expires", &self.expires)
+            .field("flags", &self.flags)
+            .field("net", &self.net.is_some())
+            .finish_non_exhaustive()
+    }
 }
 
 /// Invalid invite, or one above `MAX_INVITE_CHARS` when creating.
@@ -147,7 +161,7 @@ fn invite_from_link(s: &str) -> Option<&str> {
     if let Some(h) = s.find('#') {
         return Some(&s[h + 1..]);
     }
-    let scheme = s[..i].to_ascii_lowercase();
+    let scheme = lower_text(&s[..i]);
     if scheme == "http" || scheme == "https" {
         return None;
     }
@@ -167,7 +181,7 @@ fn uint(v: &Value) -> Option<u64> {
 /// net 1 to 256 bytes, at most 1024 bytes of CBOR. The expiry is not checked here.
 pub fn parse_invite(s: &str) -> Result<Invite, InviteError> {
     let e = InviteError::Invalid;
-    let l = invite_from_link(s.trim()).ok_or(e)?.to_ascii_lowercase();
+    let l = lower_text(invite_from_link(trim_text(s)).ok_or(e)?);
     let raw = base32_decode(l.strip_prefix(INVITE_PREFIX).ok_or(e)?).ok_or(e)?;
     if raw.is_empty() || raw.len() > MAX_RECORD_LEN {
         return Err(e);

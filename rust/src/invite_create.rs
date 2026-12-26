@@ -80,6 +80,10 @@ pub fn create_invite(
         Ok(x)
     };
     let uses = def(c.uses, (1, 1, MAX_INVITE_USES), "uses")?;
+    // two devices with one code could not be told apart, and a lost one could come back with it
+    if c.device && uses != 1 {
+        return Err(bad("args[0].uses: 1 for an own device"));
+    }
     let expires_s = def(c.expires_s, INVITE_EXPIRES_S, "expiresS")?;
     let valid_s = def(c.valid_s, INVITE_VALID_S, "validS")?;
     if c.label.len() > MAX_INVITE_LABEL {
@@ -128,6 +132,7 @@ pub fn create_invite(
         label: (!c.label.is_empty()).then(|| c.label.clone()),
         net: with_net.then(|| h.app_key.to_string()),
         redeemed: Vec::new(),
+        via: Vec::new(),
     };
     let peer_id = parse_peer_id(h.peer_id).map_err(|e| bad(&e.to_string()))?;
     let inv = Invite {

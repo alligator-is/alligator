@@ -38,6 +38,7 @@ use alligator::rpc::{
 
 use crate::args::{Args, duration_ms, flag, many, one};
 use crate::i18n::{Fail, R, fail, msg, text};
+use crate::invite_device::{knows_no_device, own_device};
 use crate::node::{
     CLOSE_WAIT, Target, block_on, call_failed, local_target, open, read_arg, target, texts,
     with_target,
@@ -144,7 +145,15 @@ fn invite_error(m: &str, e: CallError) -> Fail {
         (CODE_BAD_REQUEST, "invitations are off (no invite in node.json)") => {
             fail("invitesOff", p!())
         }
-        (CODE_BAD_REQUEST, "redeemed: revoke it instead") => fail("inviteRedeemed", p!()),
+        (CODE_BAD_REQUEST, "redeemed: close or revoke it instead") => fail("inviteRedeemed", p!()),
+        // a node before SPEC 0.162, which cannot close one
+        (CODE_BAD_REQUEST, "redeemed: revoke it instead") => fail("inviteRedeemedOld", p!()),
+        (CODE_BAD_REQUEST, "an invitation for an own device: accept it only with device") => {
+            fail("inviteDeviceMissing", p!())
+        }
+        (CODE_BAD_REQUEST, "not an invitation for an own device") => fail("inviteNotDevice", p!()),
+        (CODE_BAD_REQUEST, "args[0].uses: 1 for an own device") => fail("inviteDeviceUses", p!()),
+        (CODE_BAD_REQUEST, "invalid invite record") => fail("inviteRecordInvalid", p!()),
         (CODE_BAD_REQUEST, "device needs back") => fail("inviteDeviceNeedsBack", p!()),
         (CODE_BAD_REQUEST, "device already lost") => fail("deviceAlreadyLost", p!()),
         (CODE_NOT_FOUND, "unknown invitation") => fail("inviteUnknown", p!()),
@@ -287,7 +296,7 @@ fn create(a: &Args, io: &mut Io) -> R<()> {
     })
 }
 
-// ---------------------------------------------------------------------------- ls, remove, revoke, root, devices
+// ---------------------------------------------------------------------------- ls, remove, close, revoke, root, devices
 
 fn flag_names(flags: i64) -> String {
     let names: Vec<String> = [
@@ -359,6 +368,16 @@ fn remove(a: &Args, io: &mut Io) -> R<()> {
     with_target(tgt, a, io, async |c, _, io| {
         call(c, "admin.invites.remove", vec![t(&id)]).await?;
         io.err(&msg(io.lang, "inviteRemoved", &p!("id" => id)));
+        Ok(())
+    })
+}
+
+fn close(a: &Args, io: &mut Io) -> R<()> {
+    let id = id_arg(a)?;
+    let tgt = invite_target(a, io, None)?;
+    with_target(tgt, a, io, async |c, _, io| {
+        call(c, "admin.invites.close", vec![t(&id)]).await?;
+        io.err(&msg(io.lang, "inviteClosed", &p!("id" => id)));
         Ok(())
     })
 }
@@ -741,6 +760,7 @@ async fn accept_admin(
     inv: &Invite,
     text: &str,
     back: Option<Vec<String>>,
+    device: bool,
 ) -> R<Accepted> {
     // over the network only the node itself knows which keys apply
     let (own, keys, profile) = match tgt {
@@ -759,11 +779,22 @@ async fn accept_admin(
     precheck(inv, profile, &keys, io.now_ms())?;
     let own = parse_peer_id_text(own).map_err(|_| peer_invalid(own))?;
     announce(io, inv, &own);
+    let m = "admin.invites.accept";
     let mut args = vec![t(text)];
-    if let Some(b) = back {
-        args.push(texts(&b));
-    }
-    let r = call(c, "admin.invites.accept", args).await?;
+    args.extend(back.map(|b| texts(&b)));
+    let r = match device {
+        true => {
+            let mut with = args.clone();
+            with.resize(2, Value::Null);
+            with.push(Value::Bool(true));
+            match invoke_name(c, m, with).await {
+                // the person here has agreed to it all the same
+                Err(e) if knows_no_device(&e) => call(c, m, args).await?,
+                r => r.map_err(|e| invite_error(m, e))?,
+            }
+        }
+        false => call(c, m, args).await?,
+    };
     let token_ref = bytes_of(get(&r, "ref"));
     let bundle = match tgt {
         Target::Local { node, .. } => held_bundle(&io.path(node), &token_ref),
@@ -820,6 +851,7 @@ async fn accept_offline(
     inv: &Invite,
     text: &str,
     back: Option<Vec<String>>,
+    device: bool,
 ) -> R<Accepted> {
     let loaded = load_node_config(node_json).map_err(text_err)?;
     precheck(
@@ -835,7 +867,7 @@ async fn accept_offline(
         &p!("path" => node_json.display()),
     ));
     announce(io, inv, &setup.identity.peer_id);
-    let acc = accept_invite_with(&setup, &dialer(setup.clone()), text, back)
+    let acc = accept_invite_with(&setup, &dialer(setup.clone()), text, back, device)
         .await
         .map_err(|e| invite_error("$invite", e))?;
     close_rpc_gracefully(&acc.conn, CLOSE_WAIT).await;
@@ -861,8 +893,16 @@ fn back_groups(a: &Args) -> Option<Vec<String>> {
     (!b.is_empty()).then_some(b)
 }
 
-/// `invite accept <ali1…|link|file> [node.json] [--back-group g]…`: with a running node over
-/// its admin API, otherwise with the identity from node.json.
+/// Whether the node becomes an own device with this invitation, after a question if need be.
+fn as_device(a: &Args, io: &mut Io, inv: &Invite) -> R<bool> {
+    own_device(a, io, inv, |io| {
+        prompt(io, "inviteDevicePrompt");
+        block_on(read_line()).as_deref().and_then(answer) == Some(true)
+    })
+}
+
+/// `invite accept <ali1…|link|file> [node.json] [--back-group g]… [--device]`: with a running node
+/// over its admin API, otherwise with the identity from node.json.
 fn accept(a: &Args, io: &mut Io) -> R<()> {
     let (arg, file) = match a.positional.as_slice() {
         [x] => (x, None),
@@ -872,6 +912,7 @@ fn accept(a: &Args, io: &mut Io) -> R<()> {
     };
     let (text, inv) = invite_arg(arg, io)?;
     let back = back_groups(a);
+    let device = as_device(a, io, &inv)?;
     // [node.json] or node.json here: running or not; otherwise the target must run
     let (file, tgt) = match file {
         Some(f) => (Some(f), None),
@@ -890,7 +931,7 @@ fn accept(a: &Args, io: &mut Io) -> R<()> {
         if let Some(t) = tgt {
             match open(&t, a, io).await {
                 Ok(c) => {
-                    let r = accept_admin(&c, &t, io, &inv, &text, back.clone()).await;
+                    let r = accept_admin(&c, &t, io, &inv, &text, back.clone(), device).await;
                     close_rpc_gracefully(&c, CLOSE_WAIT).await;
                     return r;
                 }
@@ -899,15 +940,16 @@ fn accept(a: &Args, io: &mut Io) -> R<()> {
             }
         }
         let path = io.path(file.as_deref().unwrap_or("node.json"));
-        accept_offline(io, &path, &inv, &text, back).await
+        accept_offline(io, &path, &inv, &text, back, device).await
     })?;
     show_accepted(io, &r);
     Ok(())
 }
 
 /// `node init --invite`: appKey and profile from the invitation (SPEC 2: `net`, profile
-/// from the peer ID); `--app-key`, `--app-key-file` and `--profile` would contradict it.
-pub fn init_from_invite(a: &Args, io: &Io, s: &str) -> R<(String, Invite, String, String)> {
+/// from the peer ID); `--app-key`, `--app-key-file` and `--profile` would contradict it. Whether the
+/// new node becomes an own device is settled here, before there is a folder.
+pub fn init_from_invite(a: &Args, io: &mut Io, s: &str) -> R<(String, Invite, String, String)> {
     let given = ["app-key", "app-key-file", "profile"];
     if given.iter().any(|o| !many(a, o).is_empty()) {
         return Err(fail("inviteInitConflict", p!()));
@@ -917,13 +959,15 @@ pub fn init_from_invite(a: &Args, io: &Io, s: &str) -> R<(String, Invite, String
         return Err(fail("inviteNoNet", p!()));
     };
     let profile = profile_name(peer_id_profile(&inv.peer_id)).to_string();
+    as_device(a, io, &inv)?;
     Ok((text, inv, net, profile))
 }
 
-/// Accepts the invitation with the node just created (stopped).
+/// Accepts the invitation with the node just created (stopped), after [`init_from_invite`].
 pub fn accept_new_node(a: &Args, io: &mut Io, node_json: &Path, text: &str, inv: &Invite) -> R<()> {
     let back = back_groups(a);
-    let r = block_on(accept_offline(io, node_json, inv, text, back)).map_err(|e| {
+    let device = inv.flags & INVITE_DEVICE != 0;
+    let r = block_on(accept_offline(io, node_json, inv, text, back, device)).map_err(|e| {
         let why = crate::i18n::error_text(io.lang, &e);
         fail(
             "initAcceptFailed",
@@ -940,6 +984,7 @@ pub fn invite_command(name: &str) -> Option<fn(&Args, &mut Io) -> R<()>> {
         "create" => create,
         "ls" => ls,
         "remove" => remove,
+        "close" => close,
         "revoke" => revoke,
         "confirm" => confirm,
         "root" => root,
@@ -1058,5 +1103,15 @@ mod tests {
         assert!(e(500, "token of the invitation rejected: holder").contains("holder"));
         assert!(e(400, "args[0].groups[1]: scope").contains("args[0].groups[1]"));
         assert_eq!(e(400, "other"), "admin.invites.accept: 400 other");
+        // the text of a node from SPEC 0.162 on, and that of an older one, which cannot close
+        assert!(e(400, "redeemed: close or revoke it instead").contains("invite close <id>"));
+        let old = e(400, "redeemed: revoke it instead");
+        assert!(old.contains("invite revoke <id>") && !old.contains("close"));
+        let only = "an invitation for an own device: accept it only with device";
+        assert!(e(400, only).contains("--device"));
+        let none = e(400, "not an invitation for an own device");
+        assert!(none.contains("without --device"));
+        assert!(e(400, "args[0].uses: 1 for an own device").contains("only once"));
+        assert!(e(400, "invalid invite record").contains("cannot be read"));
     }
 }

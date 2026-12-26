@@ -49,6 +49,7 @@ pub struct AdminInviteIds {
     pub invite_gone: u64,
     pub lost: u64,
     pub devices: u64,
+    pub close: u64,
 }
 
 /// The IDs from PLANUNG EL21.
@@ -67,6 +68,7 @@ pub const ADMIN_INVITE_IDS: AdminInviteIds = AdminInviteIds {
     invite_gone: 77,
     lost: 78,
     devices: 79,
+    close: 80,
 };
 
 fn invite_create_arg(v: &Value) -> Result<InviteCreate, CallError> {
@@ -205,10 +207,19 @@ fn invites_remove(x: &Ctx, c: &Call) -> Result<Value, CallError> {
     if let Some(r) = r {
         let now = now_s();
         if r.redeemed.iter().any(|x| x.until > now) {
-            return Err(bad("redeemed: revoke it instead"));
+            return Err(bad("redeemed: close or revoke it instead"));
         }
     }
     std::fs::remove_file(&path).map_err(|e| call_error(CODE_INTERNAL, Some(&e.to_string())))?;
+    Ok(Value::Null)
+}
+
+fn invites_close(x: &Ctx, c: &Call) -> Result<Value, CallError> {
+    args(c, 1, "[id]")?;
+    let (_, r) = record_arg(&x.dir, &c.args[0])?;
+    let mut r = r.ok_or_else(|| bad("invalid invite record"))?;
+    r.uses = 0;
+    store_invite_record(&x.dir, &r)?;
     Ok(Value::Null)
 }
 
@@ -242,6 +253,8 @@ pub(crate) fn invites_revoke(x: &Ctx, c: &Call) -> Result<Value, CallError> {
         .map(|d| d.peer.clone())
         .collect();
     let count = revoke_redemptions(&x.shared, &mut r, &of)?;
+    // also if nobody has redeemed it yet
+    r.uses = 0;
     store_invite_record(&x.dir, &r)?;
     tell_revoked(&x.shared, &peers)?;
     Ok(int(count))
@@ -259,8 +272,8 @@ fn invites_root(x: &Ctx, c: &Call) -> Result<Value, CallError> {
     Ok(Value::Array(out))
 }
 
-/// `admin.invites.ls`, `.create`, `.remove`, `.revoke`, `.accept` and `.root` of a node from
-/// node.json. `dial` is the node's own dialing (D4) for `.accept`; without it `.accept`
+/// `admin.invites.ls`, `.create`, `.remove`, `.close`, `.revoke`, `.accept` and `.root` of a node
+/// from node.json. `dial` is the node's own dialing (D4) for `.accept`; without it `.accept`
 /// gives 503.
 pub fn admin_invite_methods(
     n: &Arc<NodeSetup>,
@@ -295,6 +308,7 @@ pub fn admin_invite_methods(
         method("admin.invites.ls", ids.ls, invites_ls),
         method("admin.invites.create", ids.create, invites_create),
         method("admin.invites.remove", ids.remove, invites_remove),
+        method("admin.invites.close", ids.close, invites_close),
         pending_method(x.shared.waiting.clone(), ids.pending),
         confirm_method(x.shared.waiting.clone(), ids.confirm),
         accept_method(n.clone(), ids.accept, dial),
@@ -309,8 +323,8 @@ pub fn admin_invite_methods(
     out
 }
 
-/// `admin.invites.accept [invite-text, ? back-groups]` (EL21); without the lock: dialing
-/// reads the own tokens.
+/// `admin.invites.accept [invite-text, ? back-groups / null, ? device]` (EL21, PLANUNG IW5); without
+/// the lock: dialing reads the own tokens.
 fn accept_method(n: Arc<NodeSetup>, id: u64, dial: Option<InviteDial>) -> ServiceMethod {
     ServiceMethod {
         name: "admin.invites.accept".into(),
@@ -318,14 +332,14 @@ fn accept_method(n: Arc<NodeSetup>, id: u64, dial: Option<InviteDial>) -> Servic
         handler: handler(move |c: Call| {
             let (n, dial) = (n.clone(), dial.clone());
             async move {
-                if c.args.is_empty() || c.args.len() > 2 {
-                    return Err(bad("[invite-text, ? back-groups]"));
+                if c.args.is_empty() || c.args.len() > 3 {
+                    return Err(bad("[invite-text, ? back-groups / null, ? device]"));
                 }
                 let Value::Text(text) = &c.args[0] else {
                     return Err(bad("invite-text must be tstr"));
                 };
                 let back = match c.args.get(1) {
-                    None => None,
+                    None | Some(Value::Null) => None,
                     Some(Value::Array(a)) => {
                         let names: Vec<String> = a
                             .iter()
@@ -341,10 +355,15 @@ fn accept_method(n: Arc<NodeSetup>, id: u64, dial: Option<InviteDial>) -> Servic
                     }
                     Some(_) => return Err(bad("back-groups must be a list of group names")),
                 };
+                let device = match c.args.get(2) {
+                    None => false,
+                    Some(Value::Bool(b)) => *b,
+                    Some(_) => return Err(bad("device must be bool")),
+                };
                 let Some(dial) = dial else {
                     return Err(call_error(CODE_UNREACHABLE, Some("node cannot dial")));
                 };
-                let r = accept_invite_with(&n, &dial, text, back).await?;
+                let r = accept_invite_with(&n, &dial, text, back, device).await?;
                 Ok(Value::Map(vec![
                     (t("peer"), Value::Bytes(r.peer.0)),
                     (t("root"), Value::Bytes(r.root_id)),

@@ -64,6 +64,7 @@ type ivRecord struct {
 	Label    *string        `json:"label"`
 	Net      *string        `json:"net"`
 	Redeemed []ivRedemption `json:"redeemed"`
+	Via      []string       `json:"via,omitempty"`
 	Record   string         `json:"record"`
 }
 
@@ -103,6 +104,8 @@ func inviteVectors() inviteFile {
 		"records: record of an invitation in invites/<id> (PLANUNG IA2): the fields yield exactly record (CBOR hex) and reading record returns the fields; id = first 8 bytes of code_hash in hex (the file name). Tokens in records are not checked when reading. The third field of a redemption is no longer used and always written as 0.",
 		"old_records: reading old (older nodes wrote a number into the unused field) MUST yield the same record as reading record; writing it back yields record.",
 		"invalid_records MUST be rejected when reading; name is only a hint.",
+		"via in records: the own devices (peer IDs in hex) the record was renewed for, the 12th element of record; without via the record has 11 (SPEC 2, PLANUNG IW1).",
+		textComment,
 	}}
 	b32 := base32.StdEncoding.WithPadding(base32.NoPadding)
 	txt := func(raw []byte) string { return "ali1" + strings.ToLower(b32.EncodeToString(raw)) }
@@ -214,6 +217,7 @@ func inviteVectors() inviteFile {
 		{"link with an own scheme", "meinchat://invite/" + a, a},
 		{"https link with the invite in the fragment", "https://chat.example/i#" + a, a},
 	}
+	f.Aliases = append(f.Aliases, textAliases(a)...)
 
 	pid := []byte(c1.PeerID)
 	addrs := []any{}
@@ -255,7 +259,7 @@ func inviteVectors() inviteFile {
 		qaddrs = append(qaddrs, b)
 	}
 	const big = uint64(1) << 53
-	for _, x := range []tkInvalid{
+	for _, x := range append([]tkInvalid{
 		{"empty", ""},
 		{"prefix only", "ali1"},
 		{"ticket (alg1)", ticket},
@@ -293,7 +297,7 @@ func inviteVectors() inviteFile {
 		{"larger than 1 KB", txt(enc([]any{[]any{pid, longDNS}, code, uint64(expires), uint64(0)}))},
 		{"https link with the invite in the path", "https://chat.example/i/" + a},
 		{"https link with the invite in the query", "https://chat.example/i?ali1=" + a[4:]},
-	} {
+	}, textInvalid(a)...) {
 		if _, err := alligator.ParseInvite(x.Text); err == nil {
 			panic("invite accepted: " + x.Name)
 		}
@@ -330,6 +334,9 @@ func inviteVectors() inviteFile {
 			}
 			v.Redeemed = append(v.Redeemed, rd)
 		}
+		for _, p := range r.Via {
+			v.Via = append(v.Via, h(p))
+		}
 		f.Records = append(f.Records, v)
 	}
 	hash := alligator.InviteCodeHash(code)
@@ -345,6 +352,17 @@ func inviteVectors() inviteFile {
 		{Peer: []byte(q9.PeerID), Time: 1_800_000_200, Until: 1_807_776_200, Tokens: []alligator.TokenBundle{{Token: []byte{4, 5}, Seal: []byte{6}}, {Token: []byte{7}}}},
 	}
 	record("all fields, two redemptions", full)
+	renewed := func(via ...[]byte) alligator.InviteRecord {
+		return alligator.InviteRecord{CodeHash: hash, Groups: []string{"chat"}, Expires: 1_800_000_000, ValidS: 3_600, Anywhere: true, Created: 1_800_000_000, Via: via,
+			Redeemed: []alligator.InviteRedemption{{Peer: []byte(c9.PeerID), Time: 1_800_000_000, Until: 1_800_003_600, Tokens: []alligator.TokenBundle{{Token: []byte{1, 2, 3}}}}}}
+	}
+	devices := [][]byte{}
+	for i := range 17 {
+		devices = append(devices, []byte(mustID(seedBytes(byte(20+i)), alligator.ProfileClassic).PeerID))
+	}
+	record("renewed for the token of an own device", renewed(devices[0]))
+	record("renewed over two own devices, one in profile pq", renewed([]byte(q9.PeerID), devices[0]))
+	record("renewed over 16 own devices, the most", renewed(devices[:16]...))
 
 	// the same record as older nodes wrote it: a number in the third field of each redemption
 	now, err := alligator.EncodeInviteRecord(full)
@@ -409,5 +427,15 @@ func inviteVectors() inviteFile {
 		panic("non-deterministic record accepted")
 	}
 	f.InvalidRecords = append(f.InvalidRecords, ivBadRecord{"not deterministic (uses in two bytes)", h(nonDet)})
+	list := func(ps ...[]byte) []any {
+		out := []any{}
+		for _, p := range ps {
+			out = append(out, p)
+		}
+		return out
+	}
+	bad("via without a device", append(base(), list()))
+	bad("via with 17 devices", append(base(), list(devices...)))
+	bad("via with an invalid peer ID", append(base(), list(devices[0], []byte{1, 2})))
 	return f
 }

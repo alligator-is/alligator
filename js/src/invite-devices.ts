@@ -9,22 +9,22 @@ import { dirname, join } from "node:path";
 import { storeGet } from "./access.ts";
 import { addNodeRoot, type AdminState, ADMIN_DESCRIBE, removeNodeRoot } from "./admin.ts";
 import { audit } from "./audit.ts";
-import { peerTokenRoot, tokenRef, type TokenBundle } from "./authorizer.ts";
+import { tokenHere, tokenRef, type TokenBundle } from "./authorizer.ts";
 import { HELLO_TOKEN_SLOTS } from "./hello.ts";
-import { equalBytes, toHex } from "./bytes.ts";
+import { equalBytes, fromHex, toHex } from "./bytes.ts";
 import { CODE } from "./callstate.ts";
 import { decodeValue, encodeValue, isUint, type Value } from "./cbor.ts";
 import { parsePeerId, type PeerId } from "./identity.ts";
 import { INVITE_CODE_LEN, INVITE_VALID_S, inviteCodeHash } from "./invite.ts";
 import { type HeldFrom, heldDir, loadHeldFrom, loadHeldRoot, type NodeSetup, removeHeld, saveHeldFrom } from "./node.ts";
-import { inspectToken, tokenExpiry } from "./roots.ts";
-import { callError, invoke, isCallError, type RpcConn, type ServiceMethod } from "./rpc.ts";
+import { inspectToken } from "./roots.ts";
+import { callError, invoke, isCallError, pollRevocations, type RpcConn, type ServiceMethod } from "./rpc.ts";
 import { INVITE_DIR, issueInviteToken } from "./invites.ts";
-import { bad, type InviteRecord, inviteRecordId, saveInviteRecord, loadInviteRecords } from "./invite-records.ts";
+import { bad, MAX_INVITE_DEVICES, type InviteRecord, inviteRecordId, saveInviteRecord, loadInviteRecords } from "./invite-records.ts";
 import { ADMIN_INVITE_IDS } from "./invite-admin.ts";
 import { forgetInviteRedemptions } from "./invite-redeem.ts";
 import { inviteLocked } from "./invite-confirm.ts";
-import { inviteRenewDue } from "./invite-renew.ts";
+import { inviteRenewDue, renewRedemption } from "./invite-renew.ts";
 
 // ---------------------------------------------------------------------------
 // Own devices (EL23–EL25, step 4c.6b)
@@ -130,25 +130,32 @@ function devicesLocked<T>(n: NodeSetup, f: (d: InviteDevices) => T): Promise<T> 
 	});
 }
 
-/** The inviting node and its own devices from a `.from`, without the lost ones (IG9). */
+/** Who invited: the first one, also after another of its devices has renewed the token. */
+export const inviterOf = (f: HeldFrom): PeerId => f.inviter ?? f.peer;
+
+/** The inviting node and its own devices from a `.from`, without the lost ones (IG9); nobody for a counter-token. */
 export function fromGroup(f: HeldFrom): PeerId[] {
-	return [f.peer, ...(f.devices ?? [])].filter((p) => !(f.lost ?? []).some((l) => equalBytes(l, p)));
+	if (f.back) return [];
+	const all = [inviterOf(f), f.peer, ...(f.devices ?? [])];
+	return all.filter((p, i) => all.findIndex((x) => equalBytes(x, p)) === i && !(f.lost ?? []).some((l) => equalBytes(l, p)));
 }
 
 /**
  * The own tokens for a connection to `peer` (SPEC 8.7, PLANUNG EL26): first those of an
  * invitation whose inviting node or one of its own devices is `peer` (`.from`), then those
  * without such a binding, never one bound only to other nodes; at most 8 (the HELLO has room
- * for 8 refs, 4). The HELLO, `$token` and `$present` use the same choice.
+ * for 8 refs, 4). A counter-token goes only to the one who gave it, except that of an own device: it
+ * holds on all of them (PLANUNG IW3). The HELLO, `$token` and `$present` use the same choice.
  */
 export function heldFor(n: NodeSetup, peer: PeerId): TokenBundle[] {
 	const hd = heldDir(n.path);
 	const mine: TokenBundle[] = [];
 	const open: TokenBundle[] = [];
+	const own = ownDevices(dirname(n.path));
 	for (const b of n.held) {
 		const f = loadHeldFrom(hd, tokenRef(b.token));
-		if (!f) open.push(b);
-		else if (fromGroup(f).some((p) => equalBytes(p, peer))) mine.push(b);
+		if (!f || (f.back && own.some((p) => equalBytes(p, f.peer)))) open.push(b);
+		else if ((f.back ? [f.peer] : fromGroup(f)).some((p) => equalBytes(p, peer))) mine.push(b);
 	}
 	return [...mine, ...open].slice(0, HELLO_TOKEN_SLOTS);
 }
@@ -177,7 +184,7 @@ export function refreshKnownPeers(n: NodeSetup): void {
  * into `invites/devices`.
  */
 export async function addDevice(n: NodeSetup, peer: PeerId, rootId: Uint8Array, pqKey?: Uint8Array): Promise<void> {
-	if (!addNodeRoot(n, rootId, pqKey, n.invite ? { prefixes: [], groups: [...n.invite.groups] } : undefined)) throw callError(CODE.internal, "device root does not match the profile");
+	if (!addNodeRoot(n, rootId, pqKey, { prefixes: [], groups: [...(n.invite?.groups ?? [])] })) throw callError(CODE.internal, "device root does not match the profile");
 	await devicesLocked(n, (d) => {
 		const x = d.devices.find((e) => equalBytes(e.peer, peer));
 		if (x) Object.assign(x, { rootId: rootId.slice(), lost: false });
@@ -187,10 +194,10 @@ export async function addDevice(n: NodeSetup, peer: PeerId, rootId: Uint8Array, 
 	if (n.rpc.audit) audit(n.rpc.audit, "invite", { peer, detail: "device" });
 }
 
-/** `devices` of a result: list of peer IDs, otherwise none. */
+/** `devices` of a result: list of peer IDs, otherwise none; at most 16, more nobody has. */
 export function devicesArg(v: Value | undefined): PeerId[] {
 	if (!Array.isArray(v)) return [];
-	return v.filter((p): p is Uint8Array => {
+	return v.slice(0, MAX_INVITE_DEVICES).filter((p): p is Uint8Array => {
 		if (!(p instanceof Uint8Array)) return false;
 		try {
 			parsePeerId(p);
@@ -218,45 +225,72 @@ function ownDeviceCaller(n: NodeSetup, peer: PeerId | undefined): InviteDevice {
 	return x;
 }
 
+/** Different renewals for one caller and one own device: with other groups or another validity. */
+const MAX_VIA_RECORDS = 8;
+
 /**
- * Renewing for a token of another own device (EL24, PLANUNG IG5): the caller presented the
- * token `ref` of the invitation root of an own device that is not lost; it is due when at
- * most a third of the longest validity (90 days) is left. The new token comes from the own
- * root with the token's groups inside the own `invite.groups`, `anywhere` and 90 days, in a
- * record of its own (uses 0, the code never shown).
+ * Renewing for a token of another own device (EL24, PLANUNG IG5, IW1): the caller presented the token
+ * `ref` of the invitation root of an own device that is not lost, and it holds here now. It says how
+ * long it was issued for (`valid_s`), and the new one from the own root gets no more than that: the
+ * groups it gives here, the same validity, no other check. The record names the devices on whose word
+ * the token rests (`via`), so that it goes when one of them is lost; the same caller gets it again. Making
+ * a token takes a moment: what allows it is looked at once more before it is kept.
  */
 export async function renewForDevice(n: NodeSetup, peer: PeerId, ref: Uint8Array, nowS: number): Promise<TokenBundle> {
 	const none = () => callError(CODE.forbidden, "no redemption");
-	const root = n.inviteRoot!;
-	const rootId = peerTokenRoot(n.authorizer, peer, ref);
-	const dev = rootId && loadInviteDevices(dirname(n.path)).devices.find((x) => !x.lost && equalBytes(x.rootId, rootId));
+	const dir = dirname(n.path);
+	const holds = () => tokenHere(n.authorizer, peer, ref, new Date(nowS * 1000));
+	const ownNow = () => loadInviteDevices(dir).devices.filter((x) => !x.lost);
+	const [here, own] = [holds(), ownNow()];
+	const dev = here && own.find((x) => equalBytes(x.rootId, here.root));
 	const old = n.rpc.access ? storeGet(n.rpc.access.store, ref) : undefined;
-	if (!dev || !old) throw none();
+	if (!here || !dev || !old) throw none();
 	const info = await inspectToken(old.token, dev.rootId);
-	const exp = tokenExpiry(info)?.getTime();
-	if (exp === undefined) throw none();
-	if (!inviteRenewDue(Math.floor(exp / 1000), INVITE_VALID_S.max, nowS)) throw callError(CODE.forbidden, "not due");
-	const groups = [...(info.blocks[0]?.code ?? "").matchAll(/group\("([^"]+)"\)/g)].map((m) => m[1]!).filter((g) => n.invite!.groups.includes(g));
+	// what a further block or another check forbids, the new token would allow; the only check is the
+	// expiry, without a second way or a further condition
+	const code = info.blocks.length === 1 ? info.blocks[0]!.code : "";
+	const only = /^check if time\(\$t\), \$t < (\d{4}-\d\d-\d\dT[\d:]+Z);$/m.exec(code);
+	const exp = only && code.split("check ").length === 2 ? Date.parse(only[1]!) : NaN;
+	const validS = Number(/valid_s\((\d+)\)/.exec(code)?.[1] ?? 0);
+	if (Number.isNaN(exp) || validS < INVITE_VALID_S.min || validS > INVITE_VALID_S.max) throw none();
+	const named = [...code.matchAll(/via\(hex:([0-9a-f]+)\)/g)].map((m) => fromHex(m[1]!)).filter((p) => !equalBytes(p, n.identity.peerId) && !equalBytes(p, dev.peer));
+	const via = [dev.peer, ...named];
+	const has = (list: PeerId[], p: PeerId) => list.some((x) => equalBytes(x, p));
+	// of a device this node does not know it would not hear that it is lost
+	const allOwn = (list: Array<{ peer: PeerId }>) => via.every((p) => has(list.map((x) => x.peer), p));
+	if (via.length > MAX_INVITE_DEVICES || !allOwn(own)) throw none();
+	const groups = here.groups.filter((g) => n.invite!.groups.includes(g));
 	if (groups.length === 0) throw none();
-	const validS = INVITE_VALID_S.default;
-	const issued = await issueInviteToken(root, { holder: peer, groups, validS }, nowS);
-	const tok = { token: issued.token, ...(issued.seal ? { seal: issued.seal } : {}) };
-	const r: InviteRecord = {
-		codeHash: inviteCodeHash(new Uint8Array(randomBytes(INVITE_CODE_LEN))),
-		groups,
-		uses: 0,
-		expires: nowS,
-		validS,
-		flags: 0,
-		anywhere: true,
-		created: nowS,
-		label: null,
-		net: null,
-		redeemed: [{ peer: peer.slice(), time: nowS, until: nowS + validS, tokens: [tok] }],
-	};
-	saveInviteRecord(dirname(n.path), r);
-	if (n.rpc.audit) audit(n.rpc.audit, "invite", { peer, detail: `renew ${inviteRecordId(r)}` });
-	return { token: tok.token, ...(tok.seal ? { seal: tok.seal, rootPqKey: root.mldsa!.publicKey } : {}) };
+	if (!inviteRenewDue(Math.floor(exp / 1000), validS, nowS)) throw callError(CODE.forbidden, "not due");
+	return inviteLocked(n.inviteWaiting, "via", async () => {
+		const mine = (r: InviteRecord) => r.redeemed.some((x) => equalBytes(x.peer, peer) && x.until > nowS && x.tokens.length > 0);
+		const known = loadInviteRecords(dir).filter((r) => r.via && has(r.via, dev.peer) && mine(r));
+		// one that names fewer devices would stay when one of the others is lost
+		const same = known.find((r) => r.validS === validS && r.groups.join() === groups.join() && via.every((p) => has(r.via!, p)));
+		if (same) return renewRedemption(n, inviteRecordId(same), peer, () => nowS, { again: true });
+		if (known.length >= MAX_VIA_RECORDS) throw none();
+		const issued = await issueInviteToken(n.inviteRoot!, { holder: peer, groups, validS, via }, nowS);
+		const tok = { token: issued.token, ...(issued.seal ? { seal: issued.seal } : {}) };
+		const r: InviteRecord = {
+			codeHash: inviteCodeHash(new Uint8Array(randomBytes(INVITE_CODE_LEN))),
+			groups,
+			uses: 0,
+			expires: nowS,
+			validS,
+			flags: 0,
+			anywhere: true,
+			created: nowS,
+			label: null,
+			net: null,
+			redeemed: [{ peer: peer.slice(), time: nowS, until: nowS + validS, tokens: [tok] }],
+			via,
+		};
+		// lost or revoked in the meantime: nobody would revoke what is kept only now
+		if (!holds() || !allOwn(ownNow())) throw none();
+		saveInviteRecord(dir, r);
+		if (n.rpc.audit) audit(n.rpc.audit, "invite", { peer, detail: `renew ${inviteRecordId(r)}` });
+		return { token: tok.token, ...(tok.seal ? { seal: tok.seal, rootPqKey: n.inviteRoot!.mldsa!.publicKey } : {}) };
+	});
 }
 
 /** Contacts: peers of the own records that are no own devices (EL25 (4)). */
@@ -274,8 +308,8 @@ function contactsOf(dir: string, d: InviteDevices, self: PeerId): PeerId[] {
 /**
  * A device is lost (EL25, PLANUNG IG7): (1) its root leaves `roots` and own tokens of it
  * leave `held/`, it is marked lost; (2) with `tellDevices` the other own devices get
- * `node.devices.lost` (waiting until reachable); (3) the own tokens for it are revoked;
- * (4) every contact gets `node.invite.gone`. Returns the number of revocation entries.
+ * `node.devices.lost` (waiting until reachable); (3) the own tokens for it are revoked, and those
+ * renewed for it: with its root a thief can make up everything they rest on (PLANUNG IW1); (4) every contact gets `node.invite.gone`. Returns the number of revocation entries.
  */
 export async function loseDevice(n: NodeSetup, peer: PeerId, tellDevices: boolean): Promise<number> {
 	const dir = dirname(n.path);
@@ -298,9 +332,11 @@ export async function loseDevice(n: NodeSetup, peer: PeerId, tellDevices: boolea
 			n.held.splice(n.held.indexOf(b), 1);
 		}
 	}
-	const revoked = forgetInviteRedemptions(n, peer)[1];
+	// whose token goes with the device is to hear of it, too
+	const contacts = contactsOf(dir, loadInviteDevices(dir), n.identity.peerId);
+	const revoked = (await forgetInviteRedemptions(n, peer, true))[1];
 	await devicesLocked(n, (d) => {
-		for (const c of contactsOf(dir, d, n.identity.peerId)) {
+		for (const c of contacts) {
 			if (!d.gone.some((g) => equalBytes(g.contact, c) && equalBytes(g.lost, peer))) d.gone.push({ contact: c, lost: peer.slice() });
 		}
 	});
@@ -383,11 +419,13 @@ export function inviteDeviceMethods(n: NodeSetup, ids = ADMIN_INVITE_IDS): Servi
 					name: "node.devices.revoke",
 					id: ids.devicesRevoke,
 					describe: { desc: "an own device revokes a contact here too", args: { t: "tuple", elems: [{ t: "bytes", desc: "peer-id" }] }, result: { t: "uint", desc: "revocation entries" } },
-					handler: (c) => {
-						ownDeviceCaller(n, c.peer);
+					handler: async (c) => {
+						const device = ownDeviceCaller(n, c.peer);
 						const peer = one(c.args);
+						// first what that device has revoked: with its old token the peer could have a new one renewed here
+						await pollRevocations(c.conn, true, device.rootId);
 						if (n.rpc.audit) audit(n.rpc.audit, "invite", { peer, detail: "device revoke" });
-						return forgetInviteRedemptions(n, peer)[1];
+						return (await forgetInviteRedemptions(n, peer))[1];
 					},
 				},
 				{
@@ -413,19 +451,17 @@ export function inviteDeviceMethods(n: NodeSetup, ids = ADMIN_INVITE_IDS): Servi
 			name: "node.invite.gone",
 			id: ids.inviteGone,
 			describe: { desc: "a device of the inviting node reports another of them lost", args: { t: "tuple", elems: [{ t: "bytes", desc: "peer-id" }] }, result: { t: "null" } },
-			handler: (c) => {
+			handler: async (c) => {
 				const peer = one(c.args);
 				const caller = c.peer;
 				const hd = heldDir(n.path);
 				const files = n.held.map((b) => ({ ref: tokenRef(b.token), f: loadHeldFrom(hd, tokenRef(b.token)) }));
 				const has = (g: PeerId[], p: PeerId) => g.some((x) => equalBytes(x, p));
-				const ok = caller && !equalBytes(caller, peer) && files.some(({ f }) => f && has(fromGroup(f), caller) && has(fromGroup(f), peer));
-				if (!ok) throw callError(CODE.forbidden, "not a device of your inviting node");
-				for (const { ref, f } of files) {
-					if (!f || !has([f.peer, ...(f.devices ?? [])], peer) || has(f.lost ?? [], peer)) continue;
-					saveHeldFrom(hd, ref, { ...f, lost: [...(f.lost ?? []), peer.slice()] });
-				}
-				forgetInviteRedemptions(n, peer);
+				const both = files.flatMap(({ ref, f }) => (f && caller && !equalBytes(caller, peer) && has(fromGroup(f), caller) && has(fromGroup(f), peer) ? [{ ref, f }] : []));
+				if (both.length === 0) throw callError(CODE.forbidden, "not a device of your inviting node");
+				for (const { ref, f } of both) saveHeldFrom(hd, ref, { ...f, lost: [...(f.lost ?? []), peer.slice()] });
+				// only who invited has named the caller as its device; whom others name, nobody has checked (PLANUNG IW2)
+				if (both.some(({ f }) => equalBytes(inviterOf(f), peer))) await forgetInviteRedemptions(n, peer);
 				refreshKnownPeers(n);
 				if (n.rpc.audit) audit(n.rpc.audit, "invite", { peer, detail: "gone" });
 				return null;

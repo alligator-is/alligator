@@ -120,14 +120,16 @@ export function loadHeldRoot(dir: string, ref: Uint8Array): Uint8Array | undefin
  * Content of `held/<token-ref>.from` (PLANUNG IR5, IG9): the node that issued the token
  * through an invitation, when it came, the other own devices of that node (EL23) and those of
  * them reported lost (EL25). `key`: through this invitation the node came into the network, so it
- * follows that node when the `appKey` is renewed (2.6).
+ * follows that node when the `appKey` is renewed (2.6). `inviter`: who invited, if another of its
+ * devices has renewed the token since. `back`: a counter-token, given by `peer` for the own
+ * invitation with this ID (PLANUNG IW3); then `peer` is no inviting node.
  */
-export type HeldFrom = { peer: Uint8Array; at: number; devices?: Uint8Array[]; lost?: Uint8Array[]; key?: boolean };
+export type HeldFrom = { peer: Uint8Array; at: number; devices?: Uint8Array[]; lost?: Uint8Array[]; key?: boolean; inviter?: Uint8Array; back?: string };
 
 /**
  * Companion file `held/<token-ref>.from`: a line `<peer-id> <unix-s>`, then optionally
- * `devices <peer-id>…`, `lost <peer-id>…` and `key`, each with a line end; B renews the token
- * there (EL17, EL24).
+ * `devices <peer-id>…`, `lost <peer-id>…`, `key`, `inviter <peer-id>` and `back <id>`, each with a
+ * line end; B renews the token there (EL17, EL24).
  */
 export function saveHeldFrom(dir: string, ref: Uint8Array, from: HeldFrom): void {
 	mkdirSync(dir, { recursive: true });
@@ -136,6 +138,8 @@ export function saveHeldFrom(dir: string, ref: Uint8Array, from: HeldFrom): void
 	if (from.devices?.length) text += `devices ${from.devices.map(peerIdText).join(" ")}\n`;
 	if (from.lost?.length) text += `lost ${from.lost.map(peerIdText).join(" ")}\n`;
 	if (from.key) text += "key\n";
+	if (from.inviter) text += `inviter ${peerIdText(from.inviter)}\n`;
+	if (from.back) text += `back ${from.back}\n`;
 	writeFileSync(file + ".tmp", text, { mode: 0o600 });
 	renameSync(file + ".tmp", file);
 }
@@ -152,6 +156,8 @@ export function loadHeldFrom(dir: string, ref: Uint8Array): HeldFrom | undefined
 			if (k === "devices") from.devices = ps.map(parsePeerIdText);
 			else if (k === "lost") from.lost = ps.map(parsePeerIdText);
 			else if (k === "key") from.key = true;
+			else if (k === "inviter") from.inviter = parsePeerIdText(ps[0] ?? "");
+			else if (k === "back") from.back = ps[0] ?? "";
 		}
 		return from;
 	} catch {

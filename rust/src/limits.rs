@@ -367,13 +367,17 @@ pub fn invite_key(addr: Option<SocketAddr>) -> Option<String> {
     })
 }
 
+/// Key of the brake of `$invite` over a relay (EL11): the relay, if known.
+pub(crate) fn invite_key_relayed(relay: Option<&PeerId>) -> String {
+    let id = relay.map_or(&[][..], |p| &p.0);
+    let key: String = id.iter().map(|b| format!("{b:02x}")).collect();
+    format!("relay:{key}")
+}
+
 /// A connection over a relay (12.3): no IP; the brake of `$invite` counts per relay peer
 /// (EL11).
 pub fn serve_conn_relayed(node: &NodeShared, stream: BoxStream, relay: Option<&PeerId>) {
-    let key = relay.map_or(String::new(), |p| {
-        p.0.iter().map(|b| format!("{b:02x}")).collect::<String>()
-    });
-    serve_conn_from(node, stream, None, Some(format!("relay:{key}")))
+    serve_conn_from(node, stream, None, Some(invite_key_relayed(relay)))
 }
 
 fn serve_conn_from(

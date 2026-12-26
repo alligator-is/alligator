@@ -3,7 +3,7 @@
 
 use crate::access::{Access, bundle_from_value, bundle_value};
 use crate::audit::{AuditLog, audit, now_ms};
-use crate::authorizer::{AddResult, TokenBundle, check_foreign_token, revoke};
+use crate::authorizer::{AddResult, TokenBundle, check_foreign_token, revoke, token_ref};
 use crate::biscuit::token_revocation_ids;
 use crate::cbor::{Value, encode_value};
 use crate::identity::PeerId;
@@ -13,7 +13,7 @@ use crate::invite::{
 use crate::invite_admin::now_s;
 use crate::invite_confirm::{INVITE_CONFIRM_WAIT, InvitePending, InviteWaiting};
 use crate::invite_create::t;
-use crate::invite_devices::{add_device, own_devices};
+use crate::invite_devices::{add_device, devices_value};
 use crate::invite_records::{
     InviteRecord, InviteRedemption, decode_invite_record, int, invite_record_done,
     load_invite_records, save_invite_record, text_or_null,
@@ -22,7 +22,9 @@ use crate::invites::{INVITE_DIR, InviteGrant, bad, hex, issue_invite_token};
 use crate::issue::{Root, sign_revocation};
 use crate::key_todo::KeyTodo;
 use crate::node::NodeSetup;
-use crate::node::{KeyHooks, NodeAdmin, keep_foreign_token};
+use crate::node::{
+    HeldFrom, KeyHooks, NodeAdmin, keep_foreign_token, load_held_from, remove_held, save_held_from,
+};
 use crate::node_keys::NodeKeys;
 use crate::revocations::{RevocationResult, RevocationStore, add_revocation, revocations_since};
 use crate::rpc::{CODE_FORBIDDEN, CODE_TOO_MANY, InviteHook, InviteQuery};
@@ -35,14 +37,14 @@ use std::time::Instant;
 // ---------------------------------------------------------------------------
 // Redeeming at A: $invite (EL9–EL12, step 4c.4)
 
-/// Failed attempts per IPv4 address, IPv6 /64 or relay peer … (EL11, SPEC 9.2; fixed, not in
-/// `limits`)
+/// Failed attempts per IPv4 address, IPv6 /64 or relay peer (EL11, SPEC 9.2; fixed, not in
+/// `limits`; a valid code still goes through, RF5, IW7) …
 pub const INVITE_FAILURES: u32 = 5;
 /// … within this window, then 429 until it ends.
 pub const INVITE_WINDOW: std::time::Duration = std::time::Duration::from_secs(600);
-/// Redemptions at the same time in the node.
+/// Redemptions at the same time in the node, and at each relay on its own.
 pub const INVITE_CONCURRENT: usize = 4;
-/// Attempts per minute in the node.
+/// Attempts with a valid code per minute in the node, and at each relay on its own.
 pub const INVITE_PER_MINUTE: u32 = 60;
 /// CBOR size of the arguments without `back`, and with it (token, seal and root-pq-key in
 /// profile `pq`).
@@ -230,6 +232,50 @@ impl Drop for Running<'_> {
     }
 }
 
+/// What the brake says to one more `$invite`.
+enum Entered {
+    /// A valid code: it runs in this share.
+    Share(String),
+    /// A wrong code, counted as a failed attempt of its source.
+    Counted,
+    TooMany,
+}
+
+/// One more failed attempt of a source.
+fn count_failure(b: &mut InviteBrake, from: &str, now: Instant) {
+    b.fails.entry(from.into()).or_insert((now, 0)).1 += 1;
+}
+
+/// A new `$invite` from `from`. Only one with a valid code uses up the share of the node or the relay;
+/// a wrong one counts for its source at once, so that many at the same time are not more than one
+/// after the other (PLANUNG IW7).
+fn enter(brake: &Mutex<InviteBrake>, from: &str, valid: bool, now: Instant) -> Entered {
+    let mut b = brake.lock().unwrap();
+    let start = b.fails.get(from).map(|f| f.0);
+    if start.is_some_and(|s| now.duration_since(s) >= INVITE_WINDOW) {
+        b.fails.remove(from);
+    }
+    if !valid {
+        if b.fails.get(from).is_some_and(|f| f.1 >= INVITE_FAILURES) {
+            return Entered::TooMany;
+        }
+        count_failure(&mut b, from, now);
+        return Entered::Counted;
+    }
+    let key = if from.starts_with("relay:") { from } else { "" };
+    let s = b.shares.entry(key.into()).or_default();
+    if minute_over(s, now) {
+        s.minute = Some(now);
+        s.count = 0;
+    }
+    if s.running >= INVITE_CONCURRENT || s.count >= INVITE_PER_MINUTE {
+        return Entered::TooMany;
+    }
+    s.count += 1;
+    s.running += 1;
+    Entered::Share(key.into())
+}
+
 enum Step {
     Done((Value, TokenBundle)),
     Wait(InvitePending),
@@ -253,45 +299,22 @@ async fn redeem(
         );
     };
     let t = Instant::now();
-    // everyone who comes over a relay is one source: there the wrong codes of one must not lock
-    // out the valid code of another (RF5)
-    let relayed = q.from.starts_with("relay:");
-    let valid = relayed && redeemable(x, &code, &q.peer);
-    let key = if relayed {
-        q.from.clone()
-    } else {
-        String::new()
-    };
-    {
-        let mut b = brake.lock().unwrap();
-        if b.fails
-            .get(&q.from)
-            .is_some_and(|f| t.duration_since(f.0) >= INVITE_WINDOW)
-        {
-            b.fails.remove(&q.from);
-        }
-        let failed = b.fails.get(&q.from).map_or(0, |f| f.1);
-        let s = b.shares.entry(key.clone()).or_default();
-        if minute_over(s, t) {
-            s.minute = Some(t);
-            s.count = 0;
-        }
-        if (failed >= INVITE_FAILURES && !valid)
-            || s.running >= INVITE_CONCURRENT
-            || s.count >= INVITE_PER_MINUTE
-        {
-            drop(b);
+    // everyone behind an address or a relay is one source: the wrong codes of one must not lock out
+    // the valid code of another, nor use up the share of the node (RF5, PLANUNG IW7)
+    let valid = redeemable(x, &code, &q.peer);
+    let _running = match enter(brake, &q.from, valid, t) {
+        Entered::Share(key) => Some(Running(brake, key)),
+        Entered::Counted => None,
+        Entered::TooMany => {
             log("rate");
             return Err(call_error(CODE_TOO_MANY, Some(INVITE_TOO_MANY)));
         }
-        s.count += 1;
-        s.running += 1;
-    }
-    let _running = Running(brake, key);
+    };
     let refuse = |reason: String| {
-        let mut b = brake.lock().unwrap();
-        b.fails.entry(q.from.clone()).or_insert((t, 0)).1 += 1;
-        drop(b);
+        // a wrong code has counted when it came in
+        if valid {
+            count_failure(&mut brake.lock().unwrap(), &q.from, t);
+        }
         log(&reason);
         call_error(CODE_FORBIDDEN, Some(INVITE_REFUSED))
     };
@@ -324,12 +347,59 @@ fn check_back(x: &InviteShared, b: &InviteBack) -> Result<(), CallError> {
     Ok(())
 }
 
-/// Keeps the checked counter-token in `held/` with `.root` (EL15).
-fn keep_back(x: &InviteShared, b: &InviteBack) -> Result<(), CallError> {
+/// Keeps the checked counter-token of `peer` in `held/` with `.root` (EL15), one per redemption: a new
+/// one takes the place of the one before. `.from` binds it to the peer that gave it, so that it takes
+/// nobody else's place among the 8 of a connection (PLANUNG IW3). One that is there already for
+/// another reason stays as it is.
+fn keep_back(
+    x: &InviteShared,
+    b: &InviteBack,
+    id: &str,
+    peer: &PeerId,
+    now: u64,
+) -> Result<(), CallError> {
     check_back(x, b)?;
-    keep_foreign_token(&x.path, &mut x.node.lock().unwrap(), &b.root_id, &b.bundle)
-        .map(|_| ())
+    let r = token_ref(&b.bundle.token);
+    let mut node = x.node.lock().unwrap();
+    let back_of = |r: &[u8]| load_held_from(&x.path, r).filter(|f| f.back.is_some());
+    let refs: Vec<Vec<u8>> = node.held.iter().map(|h| token_ref(&h.token)).collect();
+    if refs.contains(&r) && back_of(&r).is_none() {
+        return Ok(());
+    }
+    for old in refs.iter().filter(|o| **o != r) {
+        if back_of(old).is_some_and(|f| f.back.as_deref() == Some(id) && f.peer == *peer) {
+            remove_held(&x.path, &mut node, old);
+        }
+    }
+    let from = HeldFrom {
+        peer: peer.clone(),
+        at: now,
+        devices: Vec::new(),
+        lost: Vec::new(),
+        key: false,
+        inviter: None,
+        back: Some(id.into()),
+    };
+    keep_foreign_token(&x.path, &mut node, &b.root_id, &b.bundle)
+        .and_then(|r| save_held_from(&x.path, &r, &from))
         .map_err(|e| call_error(CODE_INTERNAL, Some(&e.to_string())))
+}
+
+/// Those of `groups` that the node still gives: some may have been taken out of `invite.groups`
+/// since (PLANUNG IW6).
+pub(crate) fn groups_now(x: &InviteShared, groups: &[String]) -> Vec<String> {
+    let still = groups.iter().filter(|g| x.groups.contains(g));
+    still.cloned().collect()
+}
+
+/// A token of the own invitation root as it goes out: in profile `pq` with the key of its seal.
+pub(crate) fn with_root_key(root: &Root, token: Vec<u8>, seal: Option<Vec<u8>>) -> TokenBundle {
+    let key = seal.as_ref().and(root.mldsa.as_ref());
+    TokenBundle {
+        token,
+        root_pq_key: key.map(|m| m.public_key.clone()),
+        seal,
+    }
 }
 
 fn redeem_record(
@@ -352,22 +422,10 @@ fn redeem_record(
     };
     let now = now_s();
     let result = |token: &[u8], seal: &Option<Vec<u8>>| {
-        let b = TokenBundle {
-            token: token.to_vec(),
-            seal: seal.clone(),
-            root_pq_key: seal
-                .as_ref()
-                .and(root.mldsa.as_ref())
-                .map(|m| m.public_key.clone()),
-        };
-        // the other own devices, so that B reaches them and takes their reports (EL23)
+        let b = with_root_key(root, token.to_vec(), seal.clone());
         let mut v = vec![Value::Bytes(root.root_id.clone()), bundle_value(&b)];
-        let devices = own_devices(&x.dir, Some(&q.peer.0));
-        if !devices.is_empty() {
-            v.push(Value::Array(
-                devices.into_iter().map(Value::Bytes).collect(),
-            ));
-        }
+        // the other own devices, so that B reaches them and takes their reports (EL23)
+        v.extend(devices_value(&x.dir, &q.peer.0));
         Step::Done((Value::Array(v), b))
     };
     // without the bit mutual, back is ignored (EL15)
@@ -375,7 +433,7 @@ fn redeem_record(
     // an own device: the roots are swapped (EL23)
     let device = r.flags & INVITE_DEVICE != 0;
     let keep = |b: &InviteBack| {
-        keep_back(x, b)?;
+        keep_back(x, b, &id, &q.peer, now)?;
         if device {
             add_device(x, &q.peer.0, &b.root_id, b.bundle.root_pq_key.clone())?;
         }
@@ -395,6 +453,10 @@ fn redeem_record(
     if r.uses == 0 {
         return Err(refuse(format!("used {id}")));
     }
+    let groups = groups_now(x, &r.groups);
+    if groups.is_empty() {
+        return Err(refuse(format!("scope {id}")));
+    }
     if let Some(b) = back {
         check_back(x, b)?;
     }
@@ -412,9 +474,10 @@ fn redeem_record(
     }
     let g = InviteGrant {
         holder: q.peer.0.clone(),
-        groups: r.groups.clone(),
+        groups,
         node: (!r.anywhere).then(|| x.peer_id.0.clone()),
         valid_s: r.valid_s,
+        via: Vec::new(),
     };
     let b = issue_invite_token(root, &g, now)
         .map_err(|e| call_error(CODE_INTERNAL, Some(&e.to_string())))?;
@@ -435,8 +498,9 @@ fn redeem_record(
 
 /// Revokes the tokens of the redemptions `which` of a record with the invitation root
 /// (EL18): one entry per token (`seq` after the highest of the root, `until` = expiry of
-/// the redemption), taken over at once, then the redemptions leave the record. Returns the
-/// number of entries. Under the invitation lock.
+/// the redemption), taken over at once, then the redemptions leave the record and the invitation
+/// is closed: who was revoked still knows the code, and a new peer ID costs nothing (PLANUNG IW4).
+/// Returns the number of entries. Under the invitation lock.
 pub(crate) fn revoke_redemptions(
     x: &InviteShared,
     r: &mut InviteRecord,
@@ -468,7 +532,11 @@ pub(crate) fn revoke_redemptions(
             count += 1;
         }
     }
+    let before = r.redeemed.len();
     r.redeemed.retain(|d| !which(d));
+    if r.redeemed.len() < before {
+        r.uses = 0;
+    }
     Ok(count)
 }
 
@@ -506,18 +574,30 @@ pub fn invite_redemptions_of(x: &InviteShared, peer: &[u8]) -> Value {
 /// their tokens are revoked first. Returns the number of redemptions.
 pub fn forget_invite_redemptions(x: &InviteShared, peer: &[u8]) -> Result<u64, CallError> {
     let _g = x.lock.lock().unwrap();
-    let mut found = 0;
-    let of = |d: &InviteRedemption| d.peer == peer;
+    forget_redemptions(x, peer, false).map(|(found, _)| found)
+}
+
+/// The redemptions of a peer leave the records, their tokens are revoked first; with `via` also all
+/// that were renewed for this own device (EL24). Returns the numbers of redemptions and of
+/// revocation entries. Under the invitation lock.
+pub(crate) fn forget_redemptions(
+    x: &InviteShared,
+    peer: &[u8],
+    via: bool,
+) -> Result<(u64, u64), CallError> {
+    let (mut found, mut revoked) = (0, 0);
     for mut r in load_invite_records(&x.dir) {
+        let all = via && r.via.iter().any(|p| p == peer);
+        let of = |d: &InviteRedemption| all || d.peer == peer;
         let k = r.redeemed.iter().filter(|d| of(d)).count() as u64;
         if k == 0 {
             continue;
         }
         found += k;
-        revoke_redemptions(x, &mut r, &of)?;
+        revoked += revoke_redemptions(x, &mut r, &of)?;
         store_invite_record(&x.dir, &r)?;
     }
-    Ok(found)
+    Ok((found, revoked))
 }
 
 #[cfg(test)]
@@ -561,5 +641,23 @@ mod tests {
         assert_eq!(shares, ["r1"]);
         sweep_invite_brake(&b, at(900));
         assert!(left().0.is_empty());
+    }
+
+    // IW7: only valid codes use up a share; of wrong ones no more than five get in, also at once.
+    #[test]
+    fn a_wrong_code_uses_up_no_share() {
+        let start = Instant::now();
+        for from in ["192.0.2.1", "relay:r1"] {
+            let b = Mutex::new(InviteBrake::default());
+            for _ in 0..INVITE_FAILURES {
+                assert!(matches!(enter(&b, from, false, start), Entered::Counted));
+            }
+            assert!(matches!(enter(&b, from, false, start), Entered::TooMany));
+            assert!(b.lock().unwrap().shares.is_empty(), "{from}");
+            assert!(matches!(enter(&b, from, true, start), Entered::Share(_)));
+            assert_eq!(b.lock().unwrap().shares.len(), 1);
+            let later = start + INVITE_WINDOW;
+            assert!(matches!(enter(&b, from, false, later), Entered::Counted));
+        }
     }
 }

@@ -152,7 +152,7 @@ groups          users
 
 ### 5. Eigene Geräte
 
-`--device` lädt ein eigenes Gerät ein: Beide Knoten tauschen ihre Einladungs-Roots aus und dürfen die Gruppen des anderen aufrufen. Darum bekommt dieser mit `--listen` eine Adresse. Gib eine solche Einladung besonders vorsichtig weiter: Das Gerät darf alles, was deine anderen Geräte dürfen.
+`--device` lädt ein eigenes Gerät ein: Beide Knoten tauschen ihre Einladungs-Roots aus und dürfen die Gruppen des anderen aufrufen. Darum bekommt dieser mit `--listen` eine Adresse. Beim Annehmen bestätigst du mit `--device`, dass die Einladung von deinem eigenen Gerät kommt. Gib eine solche Einladung besonders vorsichtig weiter: Das Gerät darf alles, was deine anderen Geräte dürfen.
 
 Terminal 2:
 
@@ -163,7 +163,7 @@ alligator invite create --device --group users --label phone
 Terminal 3:
 
 ```sh
-alligator node init --invite ali1… --group users --listen /ip4/127.0.0.1/tcp/4101 --dir phone
+alligator node init --invite ali1… --device --group users --listen /ip4/127.0.0.1/tcp/4101 --dir phone
 ```
 
 Ausgabe:

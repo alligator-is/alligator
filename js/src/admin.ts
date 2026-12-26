@@ -250,7 +250,7 @@ const PRIVACY_EXPORT = struct({
 	invites: listOf(struct({ id: STR, label: orNull(STR), time: UINT, until: UINT })),
 	devices: listOf(struct({ root: BYTES, lost: { t: "bool" } })),
 	reports: listOf(struct({ to: BYTES, about: BYTES, kind: { t: "enum", enum: ["revoke", "lost", "gone"] } })),
-	from: listOf(struct({ ref: BYTES, peer: BYTES, time: UINT, devices: listOf(BYTES), lost: listOf(BYTES), key: { t: "bool" } })),
+	from: listOf(struct({ ref: BYTES, peer: BYTES, time: UINT, devices: listOf(BYTES), lost: listOf(BYTES), key: { t: "bool" }, inviter: { ...(BYTES as object), opt: true } as Value, back: { ...(STR as object), opt: true } as Value })),
 	config: listOf(struct({ path: STR, value: STR })),
 	records: listOf(struct({ addresses: listOf(STR), time: UINT, until: UINT })),
 	attempts: listOf(struct({ dial: UINT, punch: UINT, addresses: listOf(STR) })),
@@ -301,10 +301,11 @@ export const ADMIN_DESCRIBE: { [name: string]: { [key: string]: Value } } = {
 		result: { t: "struct", fields: { id: { t: "str" }, text: { t: "str" }, expires: { t: "uint" }, omitted: { t: "array", items: { t: "str" }, opt: true } } },
 	},
 	"admin.invites.remove": { desc: "remove an open invitation", args: tuple(strS("id")), result: NULL },
-	"admin.invites.revoke": { desc: "revoke the tokens of an invitation, of all or one peer", args: tuple(strS("id"), bytesS("peer-id", true)), result: { t: "uint" } },
+	"admin.invites.close": { desc: "close an invitation: nobody redeems it any more, the tokens stay valid", args: tuple(strS("id")), result: NULL },
+	"admin.invites.revoke": { desc: "revoke the tokens of an invitation, of all or one peer, and close it", args: tuple(strS("id"), bytesS("peer-id", true)), result: { t: "uint" } },
 	"admin.invites.accept": {
 		desc: "redeem an invitation of another node; the token goes to held/",
-		args: tuple(strS("invite-text"), { t: "array", items: { t: "str" }, max: MAX_INVITE_GROUPS, opt: true, desc: "back-groups" }),
+		args: tuple(strS("invite-text"), { t: "union", elems: [{ t: "array", items: { t: "str" }, max: MAX_INVITE_GROUPS }, NULL], opt: true, desc: "back-groups" }, { t: "bool", opt: true, desc: "device" }),
 		result: { t: "struct", fields: { peer: { t: "bytes" }, root: { t: "bytes" }, ref: { t: "bytes" }, back: { t: "bool" }, device: { t: "bool" } } },
 	},
 	"admin.invites.pending": {

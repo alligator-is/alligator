@@ -8,7 +8,7 @@ import { type AdminState, ADMIN_DESCRIBE, type Feed, follow, push } from "./admi
 import { equalBytes } from "./bytes.ts";
 import { CODE } from "./callstate.ts";
 import { isUint, type Value } from "./cbor.ts";
-import { parsePeerId } from "./identity.ts";
+import { parsePeerId, type PeerId } from "./identity.ts";
 import { omittedAddrs } from "./invite.ts";
 import { KIND } from "./manifest.ts";
 import { multiaddrText } from "./multiaddr.ts";
@@ -19,7 +19,7 @@ import { INVITE_DIR } from "./invites.ts";
 import { bad, isName, type InviteRecord, inviteRecordId, decodeInviteRecord, INVITE_ID, loadInviteRecords, inviteRecordDone } from "./invite-records.ts";
 import { type InviteCreate, createInvite, inviteInfo, inviteCandidates } from "./invite-create.ts";
 import { revokeRedemptions, storeInviteRecord } from "./invite-redeem.ts";
-import { type InvitePending, invitePendingValue, confirmInvite } from "./invite-confirm.ts";
+import { type InvitePending, inviteLocked, invitePendingValue, confirmInvite } from "./invite-confirm.ts";
 import { type InviteAcceptor, acceptInviteWith } from "./invite-accept.ts";
 import { inviteRenewMethod } from "./invite-renew.ts";
 import { tellRevoked, syncInvites, inviteDeviceMethods, adminDeviceMethods } from "./invite-devices.ts";
@@ -28,7 +28,7 @@ import { tellRevoked, syncInvites, inviteDeviceMethods, adminDeviceMethods } fro
 // Admin API (EL21)
 
 /** IDs of admin.invites.* (PLANUNG EL21). */
-export const ADMIN_INVITE_IDS = { renew: 66, ls: 67, create: 68, remove: 69, revoke: 70, pending: 71, confirm: 72, accept: 73, root: 74, devicesRevoke: 75, devicesLost: 76, inviteGone: 77, lost: 78, devices: 79 };
+export const ADMIN_INVITE_IDS = { renew: 66, ls: 67, create: 68, remove: 69, revoke: 70, pending: 71, confirm: 72, accept: 73, root: 74, devicesRevoke: 75, devicesLost: 76, inviteGone: 77, lost: 78, devices: 79, close: 80 };
 
 function inviteCreateArg(v: Value | undefined): InviteCreate {
 	if (v === null || typeof v !== "object" || Array.isArray(v) || v instanceof Uint8Array) throw bad("argument must be a map");
@@ -136,15 +136,27 @@ export function adminInviteMethods(n: NodeSetup, s: AdminState, ids = ADMIN_INVI
 			const omitted = omittedAddrs(text, candidates).map(multiaddrText);
 			return { id: inviteRecordId(record), text, expires: record.expires, ...(omitted.length ? { omitted } : {}) };
 		}),
-		method("admin.invites.remove", ids.remove, 1, "[id]", (a) => {
-			const r = recordArg(dir, a[0]);
-			const now = nowS();
-			if (r && r.redeemed.some((x) => x.until > now)) throw bad("redeemed: revoke it instead");
-			rmSync(join(dir, INVITE_DIR, a[0] as string), { force: true });
-			return null;
-		}),
+		// under the lock of the invitation: a redemption that runs now must not write its record back over this
+		method("admin.invites.remove", ids.remove, 1, "[id]", (a) =>
+			inviteLocked(n.inviteWaiting, String(a[0]), async () => {
+				const r = recordArg(dir, a[0]);
+				const now = nowS();
+				if (r && r.redeemed.some((x) => x.until > now)) throw bad("redeemed: close or revoke it instead");
+				rmSync(join(dir, INVITE_DIR, a[0] as string), { force: true });
+				return null;
+			}),
+		),
+		method("admin.invites.close", ids.close, 1, "[id]", (a) =>
+			inviteLocked(n.inviteWaiting, String(a[0]), async () => {
+				const r = recordArg(dir, a[0]);
+				if (!r) throw bad("invalid invite record");
+				r.uses = 0;
+				storeInviteRecord(dir, r, nowS());
+				return null;
+			}),
+		),
 		method("admin.invites.revoke", ids.revoke, [1, 2], "[id, ? peer-id]", async (a) => {
-			const r = recordArg(dir, a[0]);
+			recordArg(dir, a[0]);
 			let peer: Uint8Array | undefined;
 			if (a.length > 1) {
 				if (!(a[1] instanceof Uint8Array)) throw bad("peer-id must be bstr");
@@ -155,22 +167,30 @@ export function adminInviteMethods(n: NodeSetup, s: AdminState, ids = ADMIN_INVI
 				}
 				peer = a[1];
 			}
-			if (!r) throw bad("invalid invite record");
-			if (peer && !r.redeemed.some((x) => equalBytes(x.peer, peer))) throw callError(CODE.notFound, "peer did not redeem this invitation");
-			const peers = r.redeemed.filter((x) => !peer || equalBytes(x.peer, peer)).map((x) => x.peer);
-			const count = revokeRedemptions(n, r, (x) => !peer || equalBytes(x.peer, peer));
-			storeInviteRecord(dir, r, nowS());
+			const [count, peers] = await inviteLocked(n.inviteWaiting, a[0] as string, async (): Promise<[number, PeerId[]]> => {
+				const r = recordArg(dir, a[0]);
+				if (!r) throw bad("invalid invite record");
+				if (peer && !r.redeemed.some((x) => equalBytes(x.peer, peer))) throw callError(CODE.notFound, "peer did not redeem this invitation");
+				const who = r.redeemed.filter((x) => !peer || equalBytes(x.peer, peer)).map((x) => x.peer);
+				const k = revokeRedemptions(n, r, (x) => !peer || equalBytes(x.peer, peer));
+				// also if nobody has redeemed it yet
+				r.uses = 0;
+				storeInviteRecord(dir, r, nowS());
+				return [k, who];
+			});
 			// the other own devices revoke them too (EL24)
 			await tellRevoked(n, peers);
 			await syncInvites(n, s.conns.keys());
 			return count;
 		}),
-		method("admin.invites.accept", ids.accept, [1, 2], "[invite-text, ? back-groups]", async (a) => {
-			const [text, back] = a;
+		method("admin.invites.accept", ids.accept, [1, 3], "[invite-text, ? back-groups / null, ? device]", async (a) => {
+			const [text, groups, device] = a;
+			const back = groups === null ? undefined : groups;
 			if (typeof text !== "string") throw bad("invite-text must be tstr");
 			if (back !== undefined && (!Array.isArray(back) || !back.every(isName))) throw bad("back-groups must be a list of group names");
+			if (device !== undefined && typeof device !== "boolean") throw bad("device must be bool");
 			if (!dial) throw callError(CODE.unreachable, "node cannot dial");
-			const r = await acceptInviteWith({ dial, setup: n }, text, back === undefined ? {} : { backGroups: back as string[] });
+			const r = await acceptInviteWith({ dial, setup: n }, text, { ...(back === undefined ? {} : { backGroups: back as string[] }), ...(device ? { device } : {}) });
 			return { peer: r.peer, root: r.rootId, ref: r.ref, back: r.back, device: r.device };
 		}),
 		{

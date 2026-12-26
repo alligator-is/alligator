@@ -1,4 +1,4 @@
-# Alligator v2 – Protokoll-Spezifikation (Entwurf 0.161)
+# Alligator v2 – Protokoll-Spezifikation (Entwurf 0.162)
 
 Ziel: verschlüsseltes Peer-to-Peer-RPC mit **minimalem Traffic**, nativ implementierbar in
 Rust, Go und JS/TS ohne FFI. Nachfolger von Alligator 1.x (secret-handshake +
@@ -298,6 +298,8 @@ Kompatibilität mit den bisherigen Alligator-Schlüsseln und -Adressen ist **kei
     (`ALG1`, A–Z, 2–7; 5,5 statt 8 Bit pro Zeichen) und ohne `static-ek`. Dann reicht
     Version 5 bzw. 7 (Fehlerkorrektur M); mit `static-ek` wäre es Version 31. Den
     Schlüssel holt der Empfänger beim ersten Kontakt (5).
+  - **Leerraum und Groß/Klein** beim Lesen (seit 0.162): Vor und nach dem Text gehen Leerzeichen, Tabulator, CR und LF weg, sonst
+    nichts; Großbuchstaben sind nur A bis Z. So liest jede Sprache dasselbe.
   - Ist ein Peer über Discovery auffindbar, genügt die Peer-ID allein.
 - **Einladung** (seit 0.81, PLANUNG 68, EL5–EL8, EL14): ein Ticket ohne `static-ek` plus
   Einmal-Code, Frist und Flags, zum Weitergeben als QR-Code oder Link:
@@ -334,7 +336,9 @@ Kompatibilität mit den bisherigen Alligator-Schlüsseln und -Adressen ist **kei
   - **Weg der Einladung** (seit 0.148): Eine Einladung ist nur so gut geschützt wie der Weg,
     auf dem sie zur eingeladenen Person kommt. Wer sie unterwegs liest, kann sie zuerst
     einlösen; der Einladende sieht dann eine fremde Peer-ID (`admin.invites.ls`, Audit-Log) und
-    kann widerrufen. Wer sie gegen eine eigene austauscht, lädt selbst ein: Das merkt keine der
+    kann widerrufen. Auch eine benutzte verrät noch etwas: die Peer-ID des Einladenden, seine Adressen, ob sie für ein
+    eigenes Gerät war, und mit `net` den `appKey`. Damit kann der Finder den Knoten suchen und sich verbinden, bis der
+    Schlüssel erneuert ist (2.6), aber nichts aufrufen. Wer sie gegen eine eigene austauscht, lädt selbst ein: Das merkt keine der
     beiden Seiten, und mit `device` gilt sein Knoten danach als eigenes Gerät. Werkzeuge SOLLEN
     beim Erstellen sagen, wie man sie weitergibt: als QR-Code direkt vom Bildschirm, als Link
     über einen Messenger mit Ende-zu-Ende-Verschlüsselung, an einen Server über SSH oder einen
@@ -361,7 +365,8 @@ Kompatibilität mit den bisherigen Alligator-Schlüsseln und -Adressen ist **kei
     Werkzeuge SOLLEN warnen, wenn dadurch kein Relay oder gar keine Adresse darin steht:
     Hinter einem Router ist die Einladung dann von außen nicht einzulösen. Warnungen und Logs
     enthalten weder die Einladung noch den `appKey`. `device` setzt auch `mutual`; mit
-    `net` oder `device` steht der `appKey` darin.
+    `net` oder `device` steht der `appKey` darin. Mit `device` gibt es nur eine Nutzung
+    (sonst `ERROR 400` `args[0].uses: 1 for an own device`, seit 0.162).
   - **Datensatz** `invites/<id>` (`invite-record`, Anhang C): `code-hash`, Gruppen,
     übrige Nutzungen, `expires`, `valid-s`, `flags`, `anywhere`, Zeit der Erstellung,
     Notiz und `net` (je `null`, wenn leer) und die Einlösungen; **nie der Code**. Das dritte
@@ -373,17 +378,22 @@ Kompatibilität mit den bisherigen Alligator-Schlüsseln und -Adressen ist **kei
     übergangen. Ist die Einladung abgelaufen oder aufgebraucht und kein Token einer
     Einlösung mehr gültig, löscht der Knoten den Datensatz (spätestens bei
     `admin.invites.ls`).
+  - **Schließen** (`admin.invites.close`, 11.1, seit 0.162): Die übrigen Nutzungen werden 0, die Tokens der
+    Eingelösten gelten weiter. **Jeder Widerruf schließt die Einladung auch**, gleich ob durch `admin.invites.revoke`, ein eigenes
+    Gerät, eine Verlustmeldung oder eine Löschung (13.4): Wer widerrufen wurde, kennt den Code noch, und eine neue Peer-ID kostet nichts. Für die
+    übrigen erstellt man eine neue.
   - **Token** einer Einlösung (vom Einladungs-Root): Authority-Block in dieser
-    Reihenfolge `holder(hex:B);`, je Gruppe `group("g");`,
+    Reihenfolge `holder(hex:B);`, je Gruppe `group("g");`, `valid_s(<valid-s>);` (seit 0.162, für das Erneuern bei einem anderen Gerät),
     `check if time($t), $t < jetzt + valid-s;` und ohne `anywhere`
-    `check if node(hex:A);` mit der Peer-ID des Einladenden. Nach dem Ausstellen die
+    `check if node(hex:A);` mit der Peer-ID des Einladenden. Ausgestellt werden, auch beim Erneuern, nur Gruppen, die jetzt noch in
+    `invite.groups` stehen (seit 0.162); bleibt keine, lehnt der Knoten ab. Nach dem Ausstellen die
     Vorprüfung (8.2), im Profil `pq` das Siegel (8.11). Widerrufe signiert der Knoten mit
     dem Einladungs-Root selbst (8.8, im Profil `pq` beide Signaturen).
   - **Einlösen** (seit 0.84, PLANUNG EL9–EL12, IE1–IE6): B verbindet sich mit A (wie D4,
     im Profil `pq` beim ersten Kontakt mit Abruf des statischen Schlüssels, 4.1) und ruft
     `$invite [code]` (7.1) auf, auch vor der Zulassung. A prüft in dieser Reihenfolge:
-    Argumente (`400`), Bremsen (9.2, `429`), `code-hash` nachschlagen und in konstanter
-    Zeit vergleichen, Frist, Nutzungen, Bestätigung. Jede Ablehnung ist `ERROR 403` mit dem
+    Argumente (`400`), `code-hash` nachschlagen und in konstanter
+    Zeit vergleichen, Bremsen (9.2, `429`), Frist, Nutzungen, Bestätigung. Jede Ablehnung ist `ERROR 403` mit dem
     Text `invite`; den Grund nennt nur das Audit-Log (9.3). Bei einer Einladung mit
     `confirm` wartet A auf die Bestätigung (siehe unten). Dann stellt A das Token aus, zählt
     eine Nutzung ab, trägt die Einlösung (Peer-ID, Zeit, `until`, Token) in den Datensatz ein
@@ -402,6 +412,10 @@ Kompatibilität mit den bisherigen Alligator-Schlüsseln und -Adressen ist **kei
     B legt es in `held/` mit der Begleitdatei `held/<token-ref>.root` (11.4). Der
     Authorizer von B lernt den Einladungs-Root nicht: Das Token erlaubt bei B nichts.
     Das Ergebnis nennt, ob A ein Gegen-Token bekam (seit 0.85).
+    **Eine Einladung für ein eigenes Gerät** (Bit `device`) nimmt B nur an, wenn der Aufrufer das ausdrücklich verlangt (`device`,
+    seit 0.162), sonst `ERROR 400` `an invitation for an own device: accept it only with device`, umgekehrt ebenso
+    (`not an invitation for an own device`; in der Bibliothek `acceptDevice` / `AcceptDevice` / `accept_device`): Das Bit setzt, wer die Einladung schreibt, und danach darf sein Knoten bei B in alle Gruppen und
+    andere Geräte als verloren melden. Werkzeuge MÜSSEN das vorher sagen und fragen.
   - **Bestätigung** (seit 0.85, PLANUNG EL14, IC2–IC5): Mit dem Bit `confirm` wartet A nach
     der Prüfung von Frist, Nutzungen und `back` auf einen Menschen, höchstens 110 s (also
     innerhalb der ruhenden Frist, 8.10). Die wartende Einlösung zeigen
@@ -419,9 +433,12 @@ Kompatibilität mit den bisherigen Alligator-Schlüsseln und -Adressen ist **kei
     `back = [root-id, token-result]` mit. A prüft es wie `admin.tokens.put` mit Root-ID
     (Holder = A; Fehler `ERROR 400` `back rejected: <grund>`, ohne Nutzung) und legt es nach
     dem Ausstellen in `held/` mit `.root`. Ohne das Bit übergeht A `back`, und B schickt
-    keines. Scheitert das Einlösen, widerruft B ein neu ausgestelltes Gegen-Token sofort;
+    keines. Scheitert das Einlösen, auch an einer ungültigen Antwort (seit 0.162), widerruft B ein neu ausgestelltes Gegen-Token sofort;
     nach Erfolg nimmt B es für A in Authorizer und Speicher auf, A ist auf der Verbindung
     sofort zugelassen und darf die Gruppen bei B aufrufen.
+    A behält **ein** Gegen-Token je Einlösung (seit 0.162): Löst B noch einmal ein, ersetzt das neue das alte. In `held/<ref>.from` steht
+    die Zeile `back <id>` (11.4). Damit zeigt A es nur B, bei einem eigenen Gerät allen, und A erneuert es bei B wie jedes andere. Vorher konnte ein Gast beliebig viele
+    ablegen und die Tokens anderer verdrängen (8.7: höchstens 8 je Verbindung), und nach 90 Tagen war es weg. Hat A dasselbe Token schon aus einem anderen Grund, bleibt es, wie es ist.
   - **Widerruf** einer Einlösung (seit 0.84, `admin.invites.revoke`, PLANUNG EL18, IE10):
     je Token ein Eintrag mit dem Einladungs-Root (`seq` nach dem höchsten bekannten,
     `until` der Einlösung), sofort in Speicher und Authorizer, auch für offene
@@ -453,20 +470,30 @@ Kompatibilität mit den bisherigen Alligator-Schlüsseln und -Adressen ist **kei
     mit dem eigenen `invite.groups` als Bereich in `roots` ein (wie `admin.roots.add`,
     11.1) und merkt sich das andere Gerät in `invites/devices` (11.4). `$invite` und
     `node.invite.renew` hängen `devices` an, die Peer-IDs der übrigen eigenen, nicht
-    verlorenen Geräte (nur wenn es welche gibt); B schreibt sie in `held/<ref>.from`.
+    verlorenen Geräte (nur wenn es welche gibt, höchstens 16; was darüber ist, übergeht B); B schreibt sie in `held/<ref>.from`.
     Sobald es eigene Geräte gibt, ist `anywhere` der Standard neuer Einladungen.
-  - **Erneuern bei einem anderen Gerät** (seit 0.94, PLANUNG EL24, IG5, IG11): Hat der
+  - **Erneuern bei einem anderen Gerät** (seit 0.94, PLANUNG EL24, IG5, IG11; Regeln seit 0.162): Hat der
     Aufrufer bei L keine Einlösung, nennt aber `token-ref`, erneuert L ein vorgelegtes
-    Token vom Root eines eigenen, nicht verlorenen Geräts, wenn höchstens ein Drittel der
-    längsten Frist (90 Tage) übrig ist, mit **seinem** Root: die Gruppen des Tokens,
-    soweit in L's `invite.groups`, `anywhere`, 90 Tage, in einem eigenen Datensatz. B
-    fragt zuerst den einladenden Knoten, dann die übrigen Geräte aus `.from`, je über eine
-    offene Verbindung; ein anderes Gerät antwortet mit seiner Root-ID.
+    Token vom Root eines eigenen, nicht verlorenen Geräts H mit **seinem** Root, wenn
+    - es **jetzt bei L gilt**: nicht abgelaufen, nicht widerrufen, alle Checks erfüllt. Ein Token, das nur bei H gilt (`check if node`),
+      erneuert nur H;
+    - es nur den Authority-Block hat und darin nur den Check der Frist, ohne zweiten Weg (`or`) und ohne weitere Bedingung: Was ein weiterer
+      Block oder Check verbietet, dürfte das neue;
+    - es `valid_s` nennt, 1 h bis 90 Tage, und davon höchstens ein Drittel übrig ist (sonst `not due`). Ein Token ohne `valid_s`
+      (vor 0.162) erneuert nur H.
+
+    Das neue hat die Gruppen, die das alte bei L bestätigt, soweit in L's `invite.groups`, **dieselbe Frist** `valid-s` und keinen
+    `check if node`. Sonst würde aus einer Stunde bei H ein Vierteljahr auf allen Geräten. Es nennt nach `valid_s` die Geräte, auf deren
+    Wort es beruht: `via(hex:H);` und je Gerät, das schon im alten steht, noch eines, ohne L selbst, höchstens 16. Steht darin eines, das L nicht
+    als eigenes, nicht verlorenes Gerät kennt, lehnt L ab: Von dessen Verlust erführe es nichts. L legt dafür einen Datensatz mit denselben Geräten an
+    (`via`, Anhang C), höchstens 8 je Aufrufer und Gerät; ruft derselbe mit denselben Gruppen und derselben Frist noch einmal auf und nennt der Datensatz alle Geräte seines Tokens, bekommt er daraus das letzte Token oder, wenn es
+    fällig ist, das nächste. Andernfalls `ERROR 403` `no redemption`. B fragt zuerst den einladenden Knoten, dann die übrigen Geräte aus `.from`, je über eine
+    offene Verbindung; ein anderes Gerät antwortet mit seiner Root-ID. B merkt sich den, der eingeladen hat (Zeile `inviter`, 11.4).
   - **Gemeinsamer Widerruf** (seit 0.94, PLANUNG EL24, IG6, IG10): Nach
     `admin.invites.revoke` bekommt jedes eigene, nicht verlorene Gerät
     `node.devices.revoke [peer-id]` (ID 75) für jeden widerrufenen Peer, der kein eigenes
-    Gerät ist; es widerruft alle Einlösungen dieses Peers (Ergebnis die Zahl der
-    Einträge). Nur eigene, nicht verlorene Geräte dürfen sie aufrufen, sonst `ERROR 403`
+    Gerät ist; es fragt zuerst den Aufrufer nach neuen Widerrufen seines Einladungs-Roots (8.8, seit 0.162; sonst ließe der Peer hier mit dem alten Token gleich
+    noch eines erneuern) und widerruft dann alle Einlösungen dieses Peers (Ergebnis die Zahl der Einträge). Nur eigene, nicht verlorene Geräte dürfen sie aufrufen, sonst `ERROR 403`
     `not an own device`. Meldungen gehen nur über offene Verbindungen (der Knoten wählt
     dafür nicht): sofort, bei jeder neuen Verbindung und alle 10 Minuten, je höchstens
     10 s; Erfolg oder `4xx` außer `429` beendet sie, sonst bleiben sie in
@@ -474,13 +501,16 @@ Kompatibilität mit den bisherigen Alligator-Schlüsseln und -Adressen ist **kei
   - **Gerät verloren** (seit 0.94, PLANUNG EL25, IG7, IG8): `admin.invites.lost [peer-id]`
     (ID 78) auf einem anderen Gerät markiert es als verloren, nimmt seinen Root aus
     `roots` und eigene Tokens dieses Roots aus `held/`, widerruft alle Einlösungen des
-    Geräts und meldet es den übrigen Geräten mit `node.devices.lost [peer-id]` (ID 76;
+    Geräts **und alle Tokens, die er für dieses Gerät erneuert hat** (`via`, seit 0.162), und meldet es den übrigen Geräten mit `node.devices.lost [peer-id]` (ID 76;
     dort dasselbe ohne Weitermelden) und jedem eigenen Kontakt mit
     `node.invite.gone [peer-id]` (ID 77). Ein Kontakt nimmt die Meldung nur an, wenn eine
     `.from`-Gruppe (einladender Knoten mit `devices`, ohne `lost`) Aufrufer und Ziel
-    enthält, sonst `ERROR 403` `not a device of your inviting node`; dann widerruft er
-    seine Einlösungen des Ziels (sein Gegen-Token) und trägt es in `.from` als `lost` ein.
-    Ein verlorenes Gerät kann danach nichts mehr melden. Seit 0.156 schließt der Knoten es auch aus dem Netz aus und
+    enthält, sonst `ERROR 403` `not a device of your inviting node`; dann trägt er es in diesen Gruppen als `lost` ein. Hat
+    das Ziel ihn selbst eingeladen (`inviter`), widerruft er auch alles, was er ihm gab, z. B. das Gegen-Token: Der Einladende hat den Meldenden als sein Gerät genannt.
+    Bei jedem anderen nicht (seit 0.162): Wen jemand als sein Gerät nennt, prüft niemand, und so könnte er andere Gäste oder Geräte des Kontakts aussperren.
+    Darum zählt so eine Meldung beim Netzschlüssel (2.6) nur für den Einladenden, oder wenn der Kontakt ihm ohnehin folgt (Zeile `key`), und nie für eigene Geräte.
+    Ein verlorenes Gerät kann danach nichts mehr melden. Wer über das verlorene Gerät eingeladen wurde, braucht eine neue Einladung:
+    Mit seinem Root kann der Dieb für jeden ein Token ausstellen, und niemand kann sie von den echten unterscheiden. Seit 0.156 schließt der Knoten es auch aus dem Netz aus und
     erneuert den `appKey` (2.6), wenn er das darf. Grenze: Ein Gerät kennt nur seine
     eigenen Kontakte.
   - Vektoren: `records` und `invalid_records` in `vectors/invite.json`.
@@ -3124,8 +3154,8 @@ Jeder Knoten MUSS die folgenden Ressourcen begrenzen. Die Werte sind Empfehlunge
 | `node.nat.dialback` pro Aufrufer | 4 pro Minute, dieselbe Adresse 1 Mal | `ERROR 429` |
 | `node.nat.dialback` gleichzeitig im Knoten | 4 | `ERROR 429` |
 | `node.load.watch` pro Verbindung | 1 | `ERROR 429` |
-| `$invite`: gescheiterte Versuche (`403`) pro IPv4-Adresse, IPv6-/64 bzw. Relay-Peer (seit 0.84) | 5 in 10 min (festes Fenster ab dem ersten Fehlversuch; `400` und `429` zählen nicht) | `ERROR 429` bis zum Ende des Fensters; über ein Relay seit 0.125 nur für Codes, mit denen dieser Peer kein Token bekäme (falsch, abgelaufen, aufgebraucht): Sonst sperrte einer alle anderen aus, die über dasselbe Relay kommen |
-| `$invite` im Knoten (seit 0.84) | 4 zugleich, 60 Versuche pro Minute; seit 0.125 gilt das je Relay-Peer für sich und einmal für alle direkten Verbindungen zusammen | `ERROR 429` |
+| `$invite`: gescheiterte Versuche (`403`) pro IPv4-Adresse, IPv6-/64 bzw. Relay-Peer (seit 0.84) | 5 in 10 min (festes Fenster ab dem ersten Fehlversuch; `400` und `429` zählen nicht) | `ERROR 429` bis zum Ende des Fensters, aber nur für Codes, mit denen dieser Peer kein Token bekäme (falsch, abgelaufen, aufgebraucht; über ein Relay seit 0.125, sonst seit 0.162): Sonst sperrte einer alle anderen aus, die hinter derselben Adresse oder über dasselbe Relay kommen |
+| `$invite` im Knoten (seit 0.84) | 4 zugleich, 60 Versuche pro Minute, gezählt nur mit einem Code, der gilt (seit 0.162); seit 0.125 gilt das je Relay-Peer für sich und einmal für alle direkten Verbindungen zusammen | `ERROR 429` |
 | Argumente von `$invite` (seit 0.84) | 32 Byte, mit `back` 12 288 Byte (CBOR der Liste) | `ERROR 400` |
 | Relay: Reservierungen | 128 | `ERROR 429` |
 | Audit-Log: Einträge | 100 pro Sekunde (festes Fenster ab dem ersten Eintrag), Zugriffe (9.3) eigene 100 | verwerfen und zählen; Eintrag `dropped` (9.3) |
@@ -3257,7 +3287,7 @@ Verbindung belegen.
     | `rejected` | Grenze pro Peer nach dem HELLO (9.2) | `peer` | ja | ja |
     | `rejected` | Abruf statischer Schlüssel pro IP (9.2, seit 0.101) | `keyFetch` | ja | ja |
     | `rejected` | Frist der Zulassung abgelaufen (8.10) | `admission` | ja | ja |
-    | `invite` | Einlösen einer Einladung mit `$invite` (2, seit 0.83; geschrieben seit 0.84) | Grund `ok`, `unknown`, `expired`, `used`, `declined`, `rate`, bei bekannter Einladung ` <id>`; nie der Code | ja | nein |
+    | `invite` | Einlösen einer Einladung mit `$invite` (2, seit 0.83; geschrieben seit 0.84) | Grund `ok`, `unknown`, `expired`, `used`, `scope` (keine Gruppe mehr in `invite.groups`, seit 0.162), `declined`, `rate`, bei bekannter Einladung ` <id>`; nie der Code | ja | nein |
     | `dropped` | erster Eintrag nach verworfenen (9.2), der wieder Platz hat | Zahl als Text, bei verworfenen Zugriffen dahinter ` access` | nein | nein |
     | `open` | Peer zugelassen (8.10), nur mit `log.access` (seit 0.147) | `in`: er hat sich verbunden, `out`: dieser Knoten sich mit ihm, `local`: über den lokalen Transport (11.1) | ja | ja |
     | `call` | CALL oder NOTIFY angenommen, nur mit `log.access` (seit 0.147) | Methodenname | ja | nein |
@@ -3664,11 +3694,12 @@ geprüft wird die ganze `node.json` danach (11.4).
 | `admin.dht.lookup` | 0 | `[peer-id]` | `address-record / null` (2, als `bstr`): der Record mit der höchsten `seq`, gesucht nur in der DHT (2.4, seit 0.128), höchstens 10 s lang; `null` = nicht gefunden. Nur mit `dht` im Manifest; `ERROR 400` bei ungültiger Peer-ID, `503`, solange die DHT noch startet |
 | `admin.invites.ls` | 0 | `[]` | `[* invite-info]` (Anhang C) nach `id` sortiert, nie der Code; ohne `invite` `[]` (2, seit 0.83) |
 | `admin.invites.create` | 0 | `[invite-create]` (Anhang C) | `{"id", "text", "expires", ? "omitted"}`; `omitted` (seit 0.127): die Adressen als Text, die nicht in die Einladung passten (2), in der Reihenfolge der Kandidaten; fehlt, wenn alle passen; Fehler `ERROR 400` mit Pfad, z. B. `args[0].groups[1]: scope` für eine Gruppe außerhalb von `invite.groups`; ohne `invite` `ERROR 400` (2, seit 0.83) |
-| `admin.invites.remove` | 0 | `[id]` | `null`; löscht eine offene Einladung; `id` nicht 16 kleine Hex-Zeichen `ERROR 400`, unbekannt `ERROR 404`, mit noch gültigen Tokens einer Einlösung `ERROR 400` (dann Widerruf) |
-| `admin.invites.revoke` | 0 | `[id, ? peer-id]` | `uint`: Zahl der Widerrufseinträge; widerruft die Tokens aller bzw. einer Einlösung und entfernt sie aus dem Datensatz (2, seit 0.84); unbekannt `ERROR 404` `unknown invitation`, Peer ohne Einlösung `ERROR 404` `peer did not redeem this invitation`, ungültige Peer-ID `ERROR 400` |
+| `admin.invites.remove` | 0 | `[id]` | `null`; löscht eine offene Einladung; `id` nicht 16 kleine Hex-Zeichen `ERROR 400`, unbekannt `ERROR 404`, mit noch gültigen Tokens einer Einlösung `ERROR 400` (dann `close` oder Widerruf) |
+| `admin.invites.close` | 0 | `[id]` | `null`; keine weiteren Einlösungen, die Tokens gelten weiter (2, seit 0.162, ID 80); `id` wie bei `remove` |
+| `admin.invites.revoke` | 0 | `[id, ? peer-id]` | `uint`: Zahl der Widerrufseinträge; widerruft die Tokens aller bzw. einer Einlösung, entfernt sie aus dem Datensatz (2, seit 0.84) und schließt die Einladung (seit 0.162); unbekannt `ERROR 404` `unknown invitation`, Peer ohne Einlösung `ERROR 404` `peer did not redeem this invitation`, ungültige Peer-ID `ERROR 400` |
 | `admin.invites.pending` | 2 | `[live: bool]` | Strom von `invite-pending` (Anhang C), die wartenden Einlösungen (älteste zuerst); mit `live` folgen neue und beendete (mit `end`); Ergebnis die Anzahl (2, seit 0.85) |
 | `admin.invites.confirm` | 0 | `[id, peer-id, ok: bool]` | `null`; bestätigt bzw. lehnt eine wartende Einlösung ab; keine passende `ERROR 404` `no waiting redemption`, sonst `ERROR 400` mit Pfad (2, seit 0.85) |
-| `admin.invites.accept` | 0 | `[invite-text, ? back-groups: [0*4 name]]` | `invites-accept-result` (Anhang C): der Knoten wählt A mit eigener Identität und eigenen Tokens und löst ein (2, seit 0.84); mit `back-groups` und dem Bit `mutual` mit Gegen-Token (seit 0.85; Gruppen außerhalb von `invite.groups` `ERROR 400` `back-groups[i]: scope`). Fehler: `400` (Text ungültig, `invitation for another network`), `503` `inviting node unreachable`, `node cannot dial` oder der Grund des Relays (12.3, seit 0.125), `500` `invalid answer to $invite` bzw. `token of the invitation rejected: <grund>`; Fehler von A (`403`, `429`, `404`) unverändert; `device` sagt, ob B ein eigenes Gerät von A wurde (seit 0.94) |
+| `admin.invites.accept` | 0 | `[invite-text, ? back-groups: [0*4 name] / null, ? device: bool]` | `invites-accept-result` (Anhang C): der Knoten wählt A mit eigener Identität und eigenen Tokens und löst ein (2, seit 0.84); mit `back-groups` und dem Bit `mutual` mit Gegen-Token (seit 0.85; Gruppen außerhalb von `invite.groups` `ERROR 400` `back-groups[i]: scope`). Fehler: `400` (Text ungültig, `invitation for another network`), `503` `inviting node unreachable`, `node cannot dial` oder der Grund des Relays (12.3, seit 0.125), `500` `invalid answer to $invite` bzw. `token of the invitation rejected: <grund>`; Fehler von A (`403`, `429`, `404`) unverändert; `device` sagt, ob B ein eigenes Gerät von A wurde (seit 0.94); eine Einladung dafür nimmt der Knoten nur mit dem Argument `device` = `true` an, sonst `400` (2, seit 0.162) |
 | `admin.invites.root` | 0 | `[]` | `[root-id, ? root-pq-key]` des Einladungs-Roots zum Eintragen bei anderen Knoten; ohne `invite` `ERROR 400` |
 | `admin.invites.lost` | 0 | `[peer-id]` | `{"revoked": uint, "waiting": uint, "renewed": bool}`: meldet ein eigenes Gerät als verloren (2, seit 0.94): Root weg, Einlösungen widerrufen, übrige Geräte und Kontakte benachrichtigt, `appKey` erneuert (`renewed`, 2.6, seit 0.156); `waiting` = noch nicht zugestellte Meldungen. Kein eigenes Gerät `ERROR 404` `unknown device`, schon verloren `ERROR 400` `device already lost` |
 | `admin.invites.devices` | 0 | `[]` | `[* invite-device-info]` (Anhang C): die eigenen Geräte mit Root-ID, verloren ja/nein und Zahl der wartenden Meldungen (2, seit 0.94) |
@@ -3901,7 +3932,7 @@ bleibt die Prüfung nach diesem Abschnitt.
 | `ws` | nein | `{"origins": [], "trustedProxies": [], "tls": null}` | Objekt (3.1, seit 0.87); fehlende Einträge bekommen den Standard. `origins`: höchstens 64 Origins `http://` oder `https://` mit Host und optional Port, ohne Pfad, keine doppelt, oder genau `["*"]`; leer = kein Browser. `trustedProxies`: höchstens 16 IP-Adressen oder Präfixe (`a.b.c.d/n`, `ip6/n`), keine doppelt. `tls`: `null` oder `{"cert": pfad, "key": pfad}` mit PEM-Dateien, beide nicht leer. Seit 0.88 genauer: Host wie in 2 (DNS-Name, IPv4 oder `[IPv6]`), Port 1–65535 ohne führende Null, Präfixlänge 0–32 bzw. 0–128 ohne führende Null; Einträge bleiben, wie sie geschrieben sind, und „doppelt“ heißt gleicher Text (der Knoten vergleicht `Origin` ebenso als Text, 3.1). In `admin.config.get`, nicht in `.set` |
 | `proxy` | nein | `null` | HTTP-Proxy für ausgehende Verbindungen (3.1, seit 0.87): `null` = aus den Umgebungsvariablen `HTTPS_PROXY`/`HTTP_PROXY` mit `NO_PROXY`, `false` = keiner, oder `http://host:port` (sichtbares ASCII, höchstens 256 Zeichen; Host und Port wie bei `ws.origins`, seit 0.88 ausdrücklich ohne Benutzer und ohne Pfad). In `admin.config.get`, nicht in `.set` |
 | `hw` | nein | `null` | Ausstattung für `node.load.*` in der Form `hw` aus 12.5 (Punkte Zweierpotenz mal 25); kein Objekt: `type`, unbekannter Schlüssel darin: `unknown` mit Pfad wie `hw.cpu.smt`, jeder andere Fehler `format` an `hw`. In `admin.config.get`, nicht in `.set` |
-| `invite` | nein | `null` | Einladungen (2, seit 0.83): `null` = aus, sonst `{"groups": [1*16 name], "confirm": false}`: die Gruppen, die Einladungen vergeben dürfen (Bereich des Einladungs-Roots), und ob jede Einlösung bestätigt werden muss. Fehler wie bei Roots mit Bereich mit den Pfaden `invite.groups` und `invite.groups[i]`; `confirm` kein Bool `type`; anderer Schlüssel `unknown`; kein Objekt `type` an `invite`. In `admin.config.get`, nicht in `.set` |
+| `invite` | nein | `null` | Einladungen (2, seit 0.83): `null` = aus, sonst `{"groups": [1*16 name], "confirm": false}`: die Gruppen, die Einladungen vergeben dürfen (Bereich des Einladungs-Roots), und ob neue Einladungen eine Bestätigung verlangen, wenn `admin.invites.create` nichts anderes sagt. Fehler wie bei Roots mit Bereich mit den Pfaden `invite.groups` und `invite.groups[i]`; `confirm` kein Bool `type`; anderer Schlüssel `unknown`; kein Objekt `type` an `invite`. In `admin.config.get`, nicht in `.set` |
 
 | Grenze | Standard | Bereich | | Grenze | Standard | Bereich |
 |---|---|---|---|---|---|---|
@@ -4010,7 +4041,9 @@ bleibt die Prüfung nach diesem Abschnitt.
   damit auch zu (8.10), ohne Rechte. Seit 0.94 folgen
   wahlweise die Zeilen `devices <peer-id> …` (die übrigen Geräte des einladenden Knotens)
   und `lost <peer-id> …` (von ihnen als verloren gemeldete), je durch ein Leerzeichen
-  getrennt (2, PLANUNG IG3, IG8). Seit 0.156 folgt die Zeile `key`, wenn der Knoten durch diese Einladung ins Netz kam (2.6).
+  getrennt (2, PLANUNG IG3, IG8). Seit 0.156 folgt die Zeile `key`, wenn der Knoten durch diese Einladung ins Netz kam (2.6). Seit 0.162 dazu `inviter <peer-id>`, wenn
+  ein anderes Gerät erneuert hat als das, das einlud, und `back <id>` bei einem Gegen-Token: `<id>` ist die eigene
+  Einladung, zu der es kam, `<peer-id>` wer es gab. Ein solches wird nur ihm vorgelegt (dem eines eigenen Geräts allen), bei ihm erneuert und macht ihn nicht zu einem einladenden Knoten.
 - **Einladungen** (seit 0.83, 2): Unterordner `invites/` neben `node.json` mit
   `root.seed` (Seed des Einladungs-Roots) und je Einladung einer Datei `<id>`
   (`invite-record`, Anhang C), seit 0.94 dazu `devices` (`invite-devices`, Anhang C: die
@@ -7081,8 +7114,9 @@ node-config = {"profile": "pq" / "classic", "mode": "closed" / "open", "listen":
 ; Einladungen beim Einladenden (2, 11.1, 11.4), seit 0.83
 invite-record = [code-hash: bstr .size 32, groups: [1*4 tstr], uses: uint, expires: uint,
                  valid-s: uint, flags: uint, anywhere: bool, created: uint,
-                 label: tstr / null, net: tstr / null, [* invite-redemption]]
+                 label: tstr / null, net: tstr / null, [* invite-redemption], ? via: [1*16 peer-id]]
                 ; Datei invites/<id>, deterministisch; Zeiten in Unix-Sekunden
+                ; via (seit 0.162): erneuert auf das Wort dieser eigenen Geräte (2)
 invite-redemption = [peer: peer-id, time: uint, unused: uint, until: uint,
                      [* [token-bytes: bstr, ? seal: bstr]]]   ; gefüllt ab dem Einlösen
                     ; unused: 0; beim Lesen gilt jede Zahl (Datensätze vor 0.148)
@@ -7116,7 +7150,8 @@ privacy-export = {"peer-id": bstr, "tokens": [* token-bundle], "log": [* audit-e
                                  "kind": "revoke" / "lost" / "gone"}],
                   "from": [* {"ref": token-ref, "peer": peer-id, "time": uint,   ; Unix-Zeit in s
                               "devices": [* peer-id], "lost": [* peer-id],
-                              "key": bool}],                               ; seit 0.156: er folgt ihm beim appKey (2.6)
+                              "key": bool,                                 ; seit 0.156: er folgt ihm beim appKey (2.6)
+                              ? "inviter": peer-id, ? "back": tstr}],      ; seit 0.162 (11.4)
                   "config": [* {"path": tstr, "value": tstr}],
                   "records": [? {"addresses": [* tstr], "time": uint, "until": uint}],   ; ms
                   "attempts": [? {"dial": uint, "punch": uint, "addresses": [* tstr]}],

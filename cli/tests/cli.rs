@@ -2616,6 +2616,38 @@ fn invite_create_qr_accept_running_and_stopped_revoke_errors() {
     let r = cmd(dir, "en", &[&["invite", "ls"][..], &a_node].concat());
     assert_eq!((r.out.as_str(), r.last_err()), ("", "0 entries"));
 
+    // close: nobody redeems it any more, whoever has keeps its token
+    let two = ["--node", "a/node.json", "--group", "chat", "--uses", "2"];
+    let (two, two_id) = create_invite(dir, &two);
+    ok(dir, "en", &["invite", "accept", &two, "c/node.json"]);
+    let on_two = |what: &str| {
+        cmd(
+            dir,
+            "en",
+            &[&["invite", what, &two_id][..], &a_node].concat(),
+        )
+    };
+    let r = on_two("remove");
+    assert_eq!(
+        r.last_err(),
+        "error: invitation already redeemed and tokens still valid: close it with “invite close <id>” or revoke it with “invite revoke <id>”"
+    );
+    let r = on_two("close");
+    let closed =
+        format!("invitation {two_id} closed: nobody redeems it any more, its tokens stay valid");
+    assert_eq!((r.code, r.last_err()), (0, closed.as_str()));
+    let r = cmd(dir, "en", &["invite", "accept", &two, "g/node.json"]);
+    assert_eq!((r.code, r.last_err()), (1, REFUSED));
+    let ls = ok(dir, "en", &[&["invite", "ls"][..], &a_node].concat());
+    assert!(ls.contains(" left=0 ") && ls.contains(&c_peer), "{ls}");
+    let r = on_two("revoke");
+    assert_eq!(r.code, 0, "{}", r.err);
+    let r = on_two("close");
+    assert_eq!(
+        r.last_err(),
+        "error: unknown invitation (list with “invite ls”)"
+    );
+
     // remove: an open invitation with net
     let (net, net_id) = create_invite(dir, &["--node", "a/node.json", "--group", "ops", "--net"]);
     assert_eq!(parse_invite(&net).unwrap().net.as_deref(), Some("test"));
@@ -2970,7 +3002,15 @@ fn node_init_with_invite_devices_and_lost() {
         dir,
         &["--node", "a/node.json", "--group", "chat", "--device"],
     );
-    let r = init(&["--invite", &dev, "--dir", "nogroup"]);
+    // and nobody becomes one without having asked for it (PLANUNG IW5): no terminal, no question
+    let only = "error: this invitation is for an own device: the inviting node may then do everything the groups of this node allow; only if that node is yours, accept it with --device";
+    let r = init(&["--invite", &dev, "--dir", "x", "--group", "chat"]);
+    assert_eq!((r.code, r.last_err()), (1, only));
+    let r = init(&["--invite", &net, "--dir", "x", "--device"]);
+    let none = "error: this invitation is not for an own device: accept it without --device";
+    assert_eq!((r.code, r.last_err()), (1, none));
+    assert!(!dir.join("x").exists());
+    let r = init(&["--invite", &dev, "--dir", "nogroup", "--device"]);
     assert_eq!(r.code, 1);
     assert!(
         r.last_err().starts_with(
@@ -2979,7 +3019,9 @@ fn node_init_with_invite_devices_and_lost() {
         "{}",
         r.err
     );
-    let r = init(&["--invite", &dev, "--dir", "dev", "--group", "chat"]);
+    let r = init(&[
+        "--invite", &dev, "--dir", "dev", "--group", "chat", "--device",
+    ]);
     assert_eq!(r.code, 0, "{}", r.err);
     assert!(
         r.err.contains("now an own device of the inviting node"),
@@ -3035,4 +3077,68 @@ fn node_init_with_invite_devices_and_lost() {
         "error: not an own device of this node (list with “invite devices”)"
     );
     drop(a);
+}
+
+/// An own device only with `--device` (PLANUNG IW5): with a running node, with a stopped one, and
+/// over the admin API of a node that has not been asked by the command.
+#[test]
+fn invite_accept_as_an_own_device_only_with_the_option() {
+    let d = temp_dir("alligator-invite-device");
+    let dir = d.0.as_path();
+    for name in ["a", "b", "c"] {
+        invite_node(dir, name, "classic", "test", Some(false));
+    }
+    let a = start(dir, &["run", "a/node.json"]);
+    let b = start(dir, &["run", "b/node.json"]);
+    let a_peer = a.started();
+    b.started();
+    let to_a = ["--node", "a/node.json", "--group", "chat"];
+    let device = || create_invite(dir, &[&to_a[..], &["--device"]].concat()).0;
+    let r = cmd(
+        dir,
+        "en",
+        &[
+            &["invite", "create"][..],
+            &to_a,
+            &["--device", "--uses", "2"],
+        ]
+        .concat(),
+    );
+    assert_eq!(
+        r.last_err(),
+        "error: an invitation for an own device can be used only once: leave out --uses"
+    );
+    let (plain, _) = create_invite(dir, &to_a);
+    let (running, stopped) = (device(), device());
+    let running_node = ["--node", "b/node.json"];
+    let of = |text: &str, to: &[&str]| {
+        let args = [&["invite", "accept", text][..], to].concat();
+        cmd(dir, "en", &args)
+    };
+    let missing = "error: this invitation is for an own device: ";
+    for (text, to) in [(&running, &running_node[..]), (&stopped, &["c/node.json"])] {
+        let r = of(text, to);
+        assert_eq!(r.code, 1);
+        assert!(r.last_err().starts_with(missing), "{}", r.err);
+        let r = of(&plain, &[to, &["--device"]].concat());
+        assert_eq!(
+            (r.code, r.last_err()),
+            (
+                1,
+                "error: this invitation is not for an own device: accept it without --device"
+            )
+        );
+        let r = of(text, &[to, &["--device"]].concat());
+        assert_eq!(r.code, 0, "{}", r.err);
+        assert!(r.err.contains("now an own device of the inviting node"));
+        assert_eq!(accepted(&r.out, "from"), a_peer);
+    }
+    // the node itself refuses it, too
+    let last = device();
+    let args = ["node", "call", "admin.invites.accept", &format!("{last:?}")];
+    let r = cmd(dir, "en", &[&args[..], &running_node].concat());
+    assert_eq!(r.code, 1);
+    let why = "400 an invitation for an own device: accept it only with device";
+    assert!(r.err.contains(why), "{}", r.err);
+    drop((a, b));
 }

@@ -189,6 +189,7 @@ async fn renew_last_third_same_groups_revoke_both() {
             groups: vec!["visitors".into()],
             node: None,
             valid_s: 3600,
+            via: vec![],
         };
         let ft = issue_invite_token(&other, &g, now_s()).unwrap();
         let hello = Hello {

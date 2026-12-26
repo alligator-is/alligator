@@ -89,7 +89,7 @@ func TestInviteDevices(t *testing.T) {
 			}
 
 			// H invites L as an own device: the roots are swapped, both know the other
-			accL, err := AcceptInvite(ctx, l, textOf(h, hDir, InviteCreate{Device: true}), nil)
+			accL, err := AcceptDevice(ctx, l, textOf(h, hDir, InviteCreate{Device: true}))
 			if err != nil || !accL.Device || !accL.Back {
 				t.Fatal(accL.Device, accL.Back, err)
 			}
@@ -165,12 +165,34 @@ func TestInviteDevices(t *testing.T) {
 				t.Fatal(errText(err))
 			}
 
-			// H is gone: B renews at L, the new token comes from L's root
+			// H is gone, and B's token is 45 minutes old: B renews at L (first H, then L), the new one comes from L's root
 			CloseNode(h)
-			if n := RenewInvites(ctx, b, time.Now().Add(45*time.Minute)); n != 1 {
+			if n := RenewInvites(ctx, b, time.Now().Add(45*time.Minute)); n != 0 {
+				t.Fatal("due by B's clock, but not by that of L (IW1)", n)
+			}
+			CloseNode(b)
+			bHeld := HeldDir(filepath.Join(bDir, "node.json"))
+			from, _ := loadHeldFrom(bHeld, accB.Ref)
+			ago := time.Now().Add(-45 * time.Minute)
+			from.At = uint64(ago.Unix())
+			aged, err := IssueInviteToken(hRoot, InviteGrant{Holder: []byte(b.PeerID), Groups: []string{"visitors"}, ValidS: 3600}, ago)
+			if err != nil {
+				t.Fatal(err)
+			}
+			b.Setup.mu.Lock()
+			_, err = keepInviteToken(b.Setup, hRoot.ID, aged, from)
+			removeHeld(b.Setup, accB.Ref)
+			b.Setup.mu.Unlock()
+			if err != nil {
+				t.Fatal(err)
+			}
+			b = runOrFail(t, bDir, RunOptions{Methods: redeemMethods})
+			if _, err := NodeDial(ctx, b, l.PeerID, [][]byte{maOf(l)}); err != nil {
+				t.Fatal(err)
+			}
+			if n := RenewInvites(ctx, b, time.Now()); n != 1 {
 				t.Fatal("renewed", n)
 			}
-			bHeld := HeldDir(filepath.Join(bDir, "node.json"))
 			b.Setup.mu.Lock()
 			held := slices.Clone(b.Setup.held)
 			b.Setup.mu.Unlock()
@@ -181,6 +203,7 @@ func TestInviteDevices(t *testing.T) {
 					if len(f.Devices) != 1 || f.Devices[0] != h.PeerID {
 						t.Fatal("devices of L", f.Devices)
 					}
+					wantEqual(t, "B still knows who invited", f.Inviter, h.PeerID)
 				}
 			}
 			if renewedRef == nil {
@@ -188,6 +211,11 @@ func TestInviteDevices(t *testing.T) {
 			}
 			if redeemedBy(lDir, []byte(b.PeerID)) != 1 {
 				t.Fatal("L has a record for B")
+			}
+			for _, r := range LoadInviteRecords(lDir) {
+				if slices.ContainsFunc(r.Redeemed, func(x InviteRedemption) bool { return bytes.Equal(x.Peer, []byte(b.PeerID)) }) {
+					wantEqual(t, "with the validity H gave", []any{r.ValidS, r.Via}, []any{uint64(3600), [][]byte{[]byte(h.PeerID)}})
+				}
 			}
 			bToL2, err := NodeDial(ctx, b, l.PeerID, [][]byte{maOf(l)})
 			if err != nil {
@@ -225,8 +253,8 @@ func TestInviteDevices(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			// B got node.invite.gone at once, and the network gets a new key
-			if m := v.(map[string]any); m["revoked"] != uint64(1) || m["waiting"] != uint64(0) || m["renewed"] != true {
+			// the token for H, and the one L renewed for it; B got node.invite.gone at once, and the network gets a new key
+			if m := v.(map[string]any); m["revoked"] != uint64(2) || m["waiting"] != uint64(0) || m["renewed"] != true {
 				t.Fatal(m)
 			}
 			if got := roots(lDir); got != "[]" {
@@ -248,25 +276,74 @@ func TestInviteDevices(t *testing.T) {
 				t.Fatal(errText(err))
 			}
 
-			// H can no longer report L lost: it is excluded, L and B do not even finish the handshake (2.6)
+			// H can no longer report L lost: it is excluded, L does not even finish the handshake (2.6)
 			hSeed, _ := os.ReadFile(filepath.Join(hDir, "node.seed"))
 			seed, _ := hex.DecodeString(string(bytes.TrimSpace(hSeed)))
 			hHeld, _ := LoadHeld(HeldDir(filepath.Join(hDir, "node.json")))
-			reaches := func(n *RunningNode) error {
-				_, err := tryTokenClient(t, n.Addresses[0], prof, n.PeerID, seed, hHeld)
-				return err
-			}
-			if err := reaches(l); !errors.Is(err, ErrHandshake) {
+			if _, err := tryTokenClient(t, l.Addresses[0], prof, l.PeerID, seed, hHeld); !errors.Is(err, ErrHandshake) {
 				t.Fatal("H reaches L", err)
 			}
-			eventually(t, "B heard of it", func() bool {
-				return IsExcluded(watchRead(t, b), []byte(h.PeerID))
-			})
-			if err := reaches(b); !errors.Is(err, ErrHandshake) {
-				t.Fatal("H reaches B", err)
+			if !IsExcluded(watchRead(t, l), []byte(h.PeerID)) {
+				t.Fatal("H is not excluded")
 			}
+			// all B had rested on the word of H: it needs a new invitation, and does not get the new key (IW1)
+			if _, err := InvokeName(ctx, bToL2, "echo", []any{"l3"}); codeOfErr(err) != CodeForbidden {
+				t.Fatal("B still calls at L", err)
+			}
+			wantEqual(t, "renewals at B", len(watchRead(t, b).Renewals), 0)
 		})
 	}
+}
+
+// A revocation reaches the other device before its old token can be renewed there (PLANUNG IW1).
+func TestInviteRevocationBeforeRenewing(t *testing.T) {
+	ctx := context.Background()
+	hDir, lDir := devicesDir(t, 1, "classic"), devicesDir(t, 2, "classic")
+	h, l := runOrFail(t, hDir, RunOptions{Methods: redeemMethods}), runOrFail(t, lDir, RunOptions{Methods: redeemMethods})
+	_, text := inviteTextOf(t, hDir, h.PeerID, h.Addresses[0], InviteCreate{Device: true})
+	if _, err := AcceptDevice(ctx, l, text); err != nil {
+		t.Fatal(err)
+	}
+	// a guest of H whose token is due, H has it in a record
+	hRoot, err := LoadInviteRoot(hDir, ProfileClassic)
+	if err != nil {
+		t.Fatal(err)
+	}
+	guest, now := peerOf(4), time.Now()
+	aged, err := IssueInviteToken(hRoot, InviteGrant{Holder: guest, Groups: []string{"visitors"}, ValidS: 3600}, now.Add(-45*time.Minute))
+	if err != nil {
+		t.Fatal(err)
+	}
+	inv, _ := inviteTextOf(t, hDir, h.PeerID, h.Addresses[0], InviteCreate{ValidS: 3600})
+	r, ok := inviteRecordOf(hDir, InviteID(inv.Code), InviteCodeHash(inv.Code))
+	if !ok {
+		t.Fatal("no record")
+	}
+	r.Redeemed = []InviteRedemption{{Peer: guest, Time: uint64(now.Unix()) - 2700, Until: uint64(now.Unix()) + 900, Tokens: []TokenBundle{aged}}}
+	if err := SaveInviteRecord(hDir, r); err != nil {
+		t.Fatal(err)
+	}
+	c := tokenClient(t, l.Addresses[0], ProfileClassic, l.PeerID, seedOf(4), []TokenBundle{aged})
+	if v, err := InvokeName(ctx, c, "echo", []any{uint64(1)}); err != nil || v != uint64(1) {
+		t.Fatal(v, err)
+	}
+	// another connection of L is asking about the root right now: what that one knows may be older
+	store := l.Setup.RPC.Revocations
+	store.mu.Lock()
+	store.roots[hex.EncodeToString(hRoot.ID)].polling = true
+	store.mu.Unlock()
+	if v, err := adminInvoke(t, AdminInviteMethods(h.Setup, h.Admin, AdminInviteIDs, nil), "admin.invites.revoke", r.ID(), guest); err != nil || v != uint64(1) {
+		t.Fatal(v, err)
+	}
+	eventually(t, "L was told", func() bool {
+		h.Setup.mu.Lock()
+		defer h.Setup.mu.Unlock()
+		return len(LoadInviteDevices(hDir).Devices[0].Todo) == 0
+	})
+	_, err = Invoke(ctx, c, MethodInviteRenew, []any{TokenRef(aged.Token)})
+	wantEqual(t, "renewing the old one", errText(err), rulesNone)
+	_, err = InvokeName(ctx, c, "echo", []any{uint64(2)})
+	wantEqual(t, "calling", codeOfErr(err), uint64(CodeForbidden))
 }
 
 func textCode(t *testing.T, text string) []byte {

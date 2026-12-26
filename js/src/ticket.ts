@@ -4,7 +4,7 @@
  * (vectors/ticket.json).
  */
 import { MAX_RECORD_ADDRS, MAX_RECORD_LEN, STATIC_EK_OVERHEAD } from "./addrrecord.ts";
-import { base32Decode, base32Encode, equalBytes } from "./bytes.ts";
+import { base32Decode, base32Encode, equalBytes, lowerText, trimText } from "./bytes.ts";
 import { decodeValue, encodeValue, type Value } from "./cbor.ts";
 import { alligatorError } from "./errors.ts";
 import { parsePeerId, verifyStaticKey, type PeerId } from "./identity.ts";
@@ -36,7 +36,7 @@ export function ticketText(t: Ticket): string {
  * in profile pq and matching the peer ID, at most 1024 bytes without static-ek.
  */
 export function parseTicket(s: string): Ticket {
-	const l = s.trim().toLowerCase();
+	const l = lowerText(trimText(s));
 	const raw = l.startsWith(TICKET_PREFIX) ? base32Decode(l.slice(TICKET_PREFIX.length)) : undefined;
 	if (!raw || raw.length === 0) throw bad();
 	let v: Value;

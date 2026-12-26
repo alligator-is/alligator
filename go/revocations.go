@@ -611,6 +611,13 @@ func LearnRootPQKeys(s *RevocationStore, keyOf func(rootID []byte) []byte) [][]b
 // every minute. The same for one whose answer was useless (PLANUNG TK3).
 // New entries go into the store and into the authorizer. Returns their number.
 func PollRevocations(ctx context.Context, c *RPCConn, force bool) int {
+	return pollRevocations(ctx, c, force, nil)
+}
+
+// pollRevocations is PollRevocations; with only for this root alone. Such a poll asks this side also
+// while another one is being asked about the root: what that one says may be older than what this
+// side knows (11.5, PLANUNG IW1).
+func pollRevocations(ctx context.Context, c *RPCConn, force bool, only []byte) int {
 	s := c.cfg.Revocations
 	if s == nil || Closed(c) {
 		return 0
@@ -643,9 +650,19 @@ func PollRevocations(ctx context.Context, c *RPCConn, force bool) int {
 	roots := slices.Collect(maps.Values(s.roots))
 	s.mu.Unlock()
 	for _, root := range roots {
+		if only != nil && !bytes.Equal(only, root.id) {
+			continue
+		}
 		s.mu.Lock()
 		now := time.Now()
 		useless, asked := c.unknownRoots[string(root.id)]
+		if root.polling && only != nil {
+			since := root.gapless
+			s.mu.Unlock()
+			added, _ := pollRoot(ctx, c, s, root.id, since)
+			revoked(added)
+			continue
+		}
 		if root.polling || (!force && (now.Sub(root.lastPoll) < s.pollMs || asked && now.Sub(useless) < s.pollMs)) {
 			s.mu.Unlock()
 			continue

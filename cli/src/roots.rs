@@ -15,6 +15,7 @@ use alligator::peers::is_peer_name;
 use alligator::roots::{
     parse_root_id_text, parse_token_text, root_id_profile, root_id_text, token_text, verify_seal,
 };
+use alligator::text::trim_text;
 
 use crate::allow::check_text;
 use crate::allow_log::read_signed;
@@ -71,7 +72,7 @@ fn root_id_arg(a: &Args, io: &Io) -> R<Vec<u8>> {
     let v = given.clone().unwrap_or(format!("{DEFAULT_ROOT_FILE}.id"));
     let p = io.path(&v);
     let s = if p.is_file() {
-        std::fs::read_to_string(p).map_err(text)?.trim().to_string()
+        trim_text(&std::fs::read_to_string(p).map_err(text)?).to_string()
     } else if given.is_none() {
         return Err(fail("rootIdMissing", p!()));
     } else {

@@ -20,6 +20,7 @@ use alligator::node::{held_dir, load_held};
 use alligator::renewals::{KeyRing, create_key_ring, decode_key_ring, encode_key_ring, ring_at};
 use alligator::roots::parse_token_text;
 use alligator::rpc::RpcConn;
+use alligator::text::{lower_text, trim_text};
 use alligator::ticket::{TICKET_PREFIX, parse_ticket};
 use serde_json::Value as J;
 
@@ -192,14 +193,11 @@ pub(crate) struct PeerArg {
 pub(crate) fn peer_arg(s: &str, io: &Io) -> R<PeerArg> {
     let p = io.path(s);
     let v = if !s.is_empty() && p.is_file() {
-        std::fs::read_to_string(&p)
-            .map_err(text)?
-            .trim()
-            .to_string()
+        trim_text(&std::fs::read_to_string(&p).map_err(text)?).to_string()
     } else {
-        s.trim().to_string()
+        trim_text(s).to_string()
     };
-    if v.to_ascii_lowercase().starts_with(TICKET_PREFIX) {
+    if lower_text(&v).starts_with(TICKET_PREFIX) {
         let t = parse_ticket(&v).map_err(|_| fail("ticketInvalid", p!()))?;
         let addrs = t
             .addrs

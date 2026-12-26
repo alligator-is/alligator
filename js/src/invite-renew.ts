@@ -11,13 +11,14 @@ import { addToken, checkForeignToken, tokenRef, type TokenBundle } from "./autho
 import { equalBytes, toHex } from "./bytes.ts";
 import { CODE } from "./callstate.ts";
 import type { Value } from "./cbor.ts";
-import { heldDir, keepForeignToken, loadHeldFrom, loadHeldRoot, type NodeSetup, removeHeld } from "./node.ts";
+import type { PeerId } from "./identity.ts";
+import { type HeldFrom, heldDir, keepForeignToken, loadHeldFrom, loadHeldRoot, type NodeSetup, removeHeld } from "./node.ts";
 import { inspectToken, tokenExpiry } from "./roots.ts";
 import { callError, invoke, type RpcConn, type ServiceMethod } from "./rpc.ts";
 import { INVITE_DIR, issueInviteToken } from "./invites.ts";
-import { bad, type InviteRecord, inviteRecordId, decodeInviteRecord, saveInviteRecord, loadInviteRecords } from "./invite-records.ts";
+import { bad, MAX_INVITE_DEVICES, type InviteRecord, type InviteRedemption, inviteRecordId, decodeInviteRecord, saveInviteRecord, loadInviteRecords } from "./invite-records.ts";
 import { inviteLocked } from "./invite-confirm.ts";
-import { ownDevices, fromGroup, refreshKnownPeers, devicesArg, renewForDevice } from "./invite-devices.ts";
+import { ownDevices, fromGroup, inviterOf, refreshKnownPeers, devicesArg, renewForDevice } from "./invite-devices.ts";
 
 // ---------------------------------------------------------------------------
 // Renewing (EL17, step 4c.6)
@@ -63,14 +64,12 @@ export function inviteRenewMethod(n: NodeSetup, id: number, o: InviteRenewOption
 			const root = n.inviteRoot;
 			if (!peer || !root) throw callError(CODE.forbidden, "no redemption");
 			const nowS = () => Math.floor(now() / 1000);
-			const mine = (r: InviteRecord) =>
-				r.redeemed.find((d) => equalBytes(d.peer, peer) && d.until > nowS() && d.tokens.length > 0 && (!ref || d.tokens.some((t) => equalBytes(tokenRef(t.token), ref))));
 			// without token-ref: the due redemption that ends first, else any (then 403 not due)
 			const found = loadInviteRecords(dir)
-				.map((r) => ({ r, d: mine(r) }))
+				.map((r) => ({ r, d: redemptionOf(r, peer, nowS(), ref instanceof Uint8Array ? ref : undefined) }))
 				.filter((x) => x.d)
 				.sort((a, b) => Number(inviteRenewDue(b.d!.until, b.r.validS, nowS())) - Number(inviteRenewDue(a.d!.until, a.r.validS, nowS())) || a.d!.until - b.d!.until)[0];
-			const devices = ownDevices(dir, peer);
+			const devices = ownDevices(dir, peer).slice(0, MAX_INVITE_DEVICES);
 			const answer = (bundle: TokenBundle): Value => {
 				if (addToken(n.authorizer, peer, bundle) === "ok" && n.rpc.access) storePut(n.rpc.access.store, bundle);
 				return devices.length ? [root.rootId, bundleValue(bundle), devices] : [root.rootId, bundleValue(bundle)];
@@ -80,30 +79,50 @@ export function inviteRenewMethod(n: NodeSetup, id: number, o: InviteRenewOption
 				if (ref instanceof Uint8Array) return answer(await renewForDevice(n, peer, ref, nowS()));
 				throw callError(CODE.forbidden, "no redemption");
 			}
-			const rid = inviteRecordId(found.r);
-			const bundle = await inviteLocked(n.inviteWaiting, rid, async () => {
-				let r: InviteRecord;
-				try {
-					r = decodeInviteRecord(new Uint8Array(readFileSync(join(dir, INVITE_DIR, rid))));
-				} catch {
-					throw callError(CODE.forbidden, "no redemption");
-				}
-				const d = mine(r);
-				if (!d) throw callError(CODE.forbidden, "no redemption");
-				const t = nowS();
-				if (!inviteRenewDue(d.until, r.validS, t)) throw callError(CODE.forbidden, "not due");
-				const issued = await issueInviteToken(root, { holder: peer, groups: r.groups, ...(r.anywhere ? {} : { node: n.identity.peerId }), validS: r.validS }, t);
-				const tok = { token: issued.token, ...(issued.seal ? { seal: issued.seal } : {}) };
-				d.tokens = [d.tokens.at(-1)!, tok];
-				d.until = t + r.validS;
-				saveInviteRecord(dir, r);
-				if (n.rpc.audit) audit(n.rpc.audit, "invite", { peer, detail: `renew ${rid}` });
-				return { token: tok.token, ...(tok.seal ? { seal: tok.seal, rootPqKey: root.mldsa!.publicKey } : {}) } as TokenBundle;
-			});
-			return answer(bundle);
+			return answer(await renewRedemption(n, inviteRecordId(found.r), peer, nowS, ref instanceof Uint8Array ? { ref } : {}));
 		},
 	};
 }
+
+/**
+ * A new token for the redemption of `peer` in the record `rid`, with the same groups, as far as the node
+ * still gives them, and checks; the redemption keeps it and the one before. If it is not due yet:
+ * `403 not due`, or with `again` its last token.
+ */
+export async function renewRedemption(n: NodeSetup, rid: string, peer: PeerId, nowS: () => number, o: { ref?: Uint8Array; again?: boolean } = {}): Promise<TokenBundle> {
+	const dir = dirname(n.path);
+	const root = n.inviteRoot!;
+	return inviteLocked(n.inviteWaiting, rid, async () => {
+		const none = () => callError(CODE.forbidden, "no redemption");
+		let r: InviteRecord;
+		try {
+			r = decodeInviteRecord(new Uint8Array(readFileSync(join(dir, INVITE_DIR, rid))));
+		} catch {
+			throw none();
+		}
+		const t = nowS();
+		const d = redemptionOf(r, peer, t, o.ref);
+		if (!d) throw none();
+		const bundle = (x: { token: Uint8Array; seal?: Uint8Array }): TokenBundle => ({ token: x.token, ...(x.seal ? { seal: x.seal, rootPqKey: root.mldsa!.publicKey } : {}) });
+		if (!inviteRenewDue(d.until, r.validS, t)) {
+			if (o.again) return bundle(d.tokens.at(-1)!);
+			throw callError(CODE.forbidden, "not due");
+		}
+		const groups = r.groups.filter((g) => n.invite!.groups.includes(g));
+		if (groups.length === 0) throw none();
+		const issued = await issueInviteToken(root, { holder: peer, groups, ...(r.anywhere ? {} : { node: n.identity.peerId }), validS: r.validS, ...(r.via ? { via: r.via } : {}) }, t);
+		const tok = { token: issued.token, ...(issued.seal ? { seal: issued.seal } : {}) };
+		d.tokens = [d.tokens.at(-1)!, tok];
+		d.until = t + r.validS;
+		saveInviteRecord(dir, r);
+		if (n.rpc.audit) audit(n.rpc.audit, "invite", { peer, detail: `renew ${rid}` });
+		return bundle(tok);
+	});
+}
+
+/** The redemption of `peer` in a record that is not over, with the token `ref` if one is given. */
+const redemptionOf = (r: InviteRecord, peer: PeerId, nowS: number, ref?: Uint8Array): InviteRedemption | undefined =>
+	r.redeemed.find((d) => equalBytes(d.peer, peer) && d.until > nowS && d.tokens.length > 0 && (!ref || d.tokens.some((t) => equalBytes(tokenRef(t.token), ref))));
 
 /**
  * Renews own tokens of invitations at B (EL17, PLANUNG IR5, IR6): every token in `held/`
@@ -132,9 +151,9 @@ export async function renewHeldInvites(n: NodeSetup, conns: Iterable<RpcConn>, a
 		const e = Math.floor(expiry / 1000);
 		if (e <= nowS || !inviteRenewDue(e, e - from.at, nowS)) continue;
 		if (nowMs - (attempts.get(key) ?? -Infinity) < INVITE_RENEW_RETRY_MS) continue;
-		// first the inviting node, then its other own devices (EL24)
+		// first the inviting node, then its other own devices (EL24); a counter-token only who gave it
 		const open = [...conns].filter((c) => !c.closed && c.peer);
-		const candidates = fromGroup(from).flatMap((p) => open.filter((c) => equalBytes(c.peer!, p)));
+		const candidates = (from.back ? [from.peer] : fromGroup(from)).flatMap((p) => open.filter((c) => equalBytes(c.peer!, p)));
 		if (candidates.length === 0) continue;
 		attempts.set(key, nowMs);
 		for (const conn of candidates) {
@@ -148,7 +167,11 @@ export async function renewHeldInvites(n: NodeSetup, conns: Iterable<RpcConn>, a
 				if (equalBytes(conn.peer!, from.peer) && !equalBytes(newRoot, rootId)) continue;
 				if (checkForeignToken(n.authorizer, newRoot, n.identity.peerId, nb) !== "ok") continue;
 				const devices = devicesArg(a[2]);
-				keepForeignToken(n, newRoot, nb, { peer: conn.peer!.slice(), at: nowS, devices, ...(from.lost ? { lost: from.lost } : {}), ...(from.key ? { key: true } : {}) });
+				const inviter = equalBytes(conn.peer!, inviterOf(from)) ? {} : { inviter: inviterOf(from) };
+				const next: HeldFrom = from.back
+					? { peer: from.peer, at: nowS, back: from.back }
+					: { peer: conn.peer!.slice(), at: nowS, devices, ...(from.lost ? { lost: from.lost } : {}), ...(from.key ? { key: true } : {}), ...inviter };
+				keepForeignToken(n, newRoot, nb, next);
 				removeHeld(dir, ref);
 				const i = n.held.findIndex((x) => equalBytes(tokenRef(x.token), ref));
 				if (i >= 0) n.held.splice(i, 1);

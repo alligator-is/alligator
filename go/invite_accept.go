@@ -107,12 +107,42 @@ func backBundle(n *NodeSetup, r InviteRecord, a PeerID) TokenBundle {
 	return TokenBundle{}
 }
 
+// inviteAnswerOf checks the answer to $invite: root ID, a token of it for this node, the other devices
+// of A (EL16).
+func inviteAnswerOf(n *NodeSetup, v any) (rootID []byte, b TokenBundle, devices []PeerID, err error) {
+	bad := NewCallError(CodeInternal, "invalid answer to $invite")
+	a, ok := v.([]any)
+	if !ok || len(a) < 2 || len(a) > 3 {
+		return nil, b, nil, bad
+	}
+	rootID, ok = a[0].([]byte)
+	if !ok {
+		return nil, b, nil, bad
+	}
+	if _, err := ParseRootID(rootID); err != nil {
+		return nil, b, nil, bad
+	}
+	if b, ok = BundleFromValue(a[1]); !ok {
+		return nil, b, nil, bad
+	}
+	if r := CheckForeignToken(n.Authorizer, rootID, []byte(n.Identity.PeerID), b); r != "ok" {
+		return nil, b, nil, NewCallError(CodeInternal, "token of the invitation rejected: "+r)
+	}
+	if len(a) == 3 {
+		devices = devicesArg(a[2])
+	}
+	return rootID, b, devices, nil
+}
+
 // acceptInviteWith accepts an invitation (EL9, EL14–EL16): dials A, calls $invite with the
 // code (with the bit mutual and backGroups also with a counter-token), checks the token
 // (precheck, signature with the key from the root ID, seal in profile pq, holder = own peer
 // ID) and keeps it in held/ with held/<token-ref>.root. Errors of A come back unchanged (403
-// invite, 429, 404); then a new counter-token is revoked again.
-func acceptInviteWith(ctx context.Context, dial InviteDial, n *NodeSetup, text string, backGroups []string) (InviteAccepted, error) {
+// invite, 429, 404); whenever accepting fails, also after an answer that is not valid, a new
+// counter-token is revoked again (PLANUNG IW9). asDevice: take the inviting node as an own device
+// (EL23). That is for the caller to decide, not for the invitation: it may use all groups here from
+// then on and report other devices as lost (PLANUNG IW5).
+func acceptInviteWith(ctx context.Context, dial InviteDial, n *NodeSetup, text string, backGroups []string, asDevice bool) (InviteAccepted, error) {
 	inv, err := ParseInvite(text)
 	if err != nil {
 		return InviteAccepted{}, badRequest("%s", strings.TrimPrefix(err.Error(), "alligator: "))
@@ -122,12 +152,17 @@ func acceptInviteWith(ctx context.Context, dial InviteDial, n *NodeSetup, text s
 	}
 	// an own device sends its root with all own invite.groups (EL23, PLANUNG IG1)
 	device := inv.Flags&InviteDevice != 0
-	if device {
+	switch {
+	case device && !asDevice:
+		return InviteAccepted{}, badRequest("an invitation for an own device: accept it only with device")
+	case !device && asDevice:
+		return InviteAccepted{}, badRequest("not an invitation for an own device")
+	case device:
 		if n.Invite == nil || n.InviteRoot == nil {
 			return InviteAccepted{}, badRequest("invitations are off (no invite in node.json)")
 		}
 		backGroups = slices.Clone(n.Invite.Groups)
-	} else if backGroups != nil {
+	case backGroups != nil:
 		if err := backGroupsArg(n, backGroups); err != nil {
 			return InviteAccepted{}, err
 		}
@@ -157,6 +192,16 @@ func acceptInviteWith(ctx context.Context, dial InviteDial, n *NodeSetup, text s
 	if err != nil {
 		return InviteAccepted{}, err
 	}
+	failed := func(err error) (InviteAccepted, error) {
+		if fresh {
+			n.mu.Lock()
+			if _, e := revokeRedemptions(n, back, func(InviteRedemption) bool { return true }); e == nil {
+				_ = storeInviteRecord(filepath.Dir(n.Path), *back, time.Now())
+			}
+			n.mu.Unlock()
+		}
+		return InviteAccepted{}, err
+	}
 	v, err := Invoke(ctx, conn, MethodInvite, args)
 	var ce *CallError
 	if err != nil && errors.As(err, &ce) && ce.Code == CodeGoingAway {
@@ -167,37 +212,11 @@ func acceptInviteWith(ctx context.Context, dial InviteDial, n *NodeSetup, text s
 		}
 	}
 	if err != nil {
-		if fresh {
-			n.mu.Lock()
-			if _, e := revokeRedemptions(n, back, func(InviteRedemption) bool { return true }); e == nil {
-				_ = storeInviteRecord(filepath.Dir(n.Path), *back, time.Now())
-			}
-			n.mu.Unlock()
-		}
-		return InviteAccepted{}, err
+		return failed(err)
 	}
-	bad := NewCallError(CodeInternal, "invalid answer to $invite")
-	a, ok := v.([]any)
-	if !ok || len(a) < 2 || len(a) > 3 {
-		return InviteAccepted{}, bad
-	}
-	rootID, ok := a[0].([]byte)
-	if !ok {
-		return InviteAccepted{}, bad
-	}
-	if _, err := ParseRootID(rootID); err != nil {
-		return InviteAccepted{}, bad
-	}
-	b, ok := BundleFromValue(a[1])
-	if !ok {
-		return InviteAccepted{}, bad
-	}
-	if r := CheckForeignToken(n.Authorizer, rootID, []byte(n.Identity.PeerID), b); r != "ok" {
-		return InviteAccepted{}, NewCallError(CodeInternal, "token of the invitation rejected: "+r)
-	}
-	var devices []PeerID
-	if len(a) == 3 {
-		devices = devicesArg(a[2])
+	rootID, b, devices, err := inviteAnswerOf(n, v)
+	if err != nil {
+		return failed(err)
 	}
 	n.mu.Lock()
 	key := first && !followsAnother(n, inv.PeerID)
@@ -214,7 +233,7 @@ func acceptInviteWith(ctx context.Context, dial InviteDial, n *NodeSetup, text s
 	refreshKnownPeers(n)
 	n.mu.Unlock()
 	if err != nil {
-		return InviteAccepted{}, err
+		return failed(err)
 	}
 	if back != nil {
 		// A may call at once: the counter-token counts as presented by A (EL15, IC4)
@@ -236,12 +255,19 @@ func acceptInviteWith(ctx context.Context, dial InviteDial, n *NodeSetup, text s
 // only without one, ZBB5), redeems the code with $invite (with the bit mutual and backGroups
 // with a counter-token for A), checks the token and keeps it in held/ with
 // held/<token-ref>.root. The returned connection belongs to the node's pool (do not close
-// it) and is admitted at once (EL12).
+// it) and is admitted at once (EL12). An invitation for an own device is refused, see AcceptDevice.
 func AcceptInvite(ctx context.Context, n *RunningNode, text string, backGroups []string) (InviteAccepted, error) {
-	return acceptInviteWith(ctx, inviteConnect(n), n.Setup, text, backGroups)
+	return acceptInviteWith(ctx, inviteConnect(n), n.Setup, text, backGroups, false)
 }
 
-// inviteConnect is the dialing of AcceptInvite and admin.invites.accept: the preferred
+// AcceptDevice accepts an invitation for an own device (EL23): each node takes the other as a device of
+// the same person. It may use all groups of invite.groups here from then on and report other devices as
+// lost, so ask before calling this. AcceptInvite refuses such an invitation.
+func AcceptDevice(ctx context.Context, n *RunningNode, text string) (InviteAccepted, error) {
+	return acceptInviteWith(ctx, inviteConnect(n), n.Setup, text, nil, true)
+}
+
+// inviteConnect is the dialing of AcceptInvite, AcceptDevice and admin.invites.accept: the preferred
 // connection of the node; a new one of its own could be closed at once as a duplicate
 // (SPEC 5.2, PLANUNG ZBB5).
 func inviteConnect(n *RunningNode) InviteDial {

@@ -447,10 +447,17 @@ function clearCaches(az: Authorizer): void {
 	az.groupCache.clear();
 }
 
-/** Root ID of a valid token the peer has presented, by its ref (EL24). */
-export function peerTokenRoot(az: Authorizer, peer: Uint8Array, ref: Uint8Array): Uint8Array | undefined {
+/**
+ * A token the peer has presented, by its ref, if it holds on this node at `now` (EL24): its root and the
+ * groups it gives here. Without the caches: a decision may be a minute old.
+ */
+export function tokenHere(az: Authorizer, peer: Uint8Array, ref: Uint8Array, now: Date): { root: Uint8Array; groups: string[] } | undefined {
+	const p = toHex(peer);
 	const r = toHex(ref);
-	return az.peers.get(toHex(peer))?.find((x) => x.ref === r)?.root;
+	const t = az.peers.get(p)?.find((x) => x.ref === r);
+	const code = `peer(hex:${p});\nnode(hex:${toHex(az.node)});\ntime(${datalogTime(now)});\n${GROUP_POLICY}`;
+	if (!t || counted(az, p, () => run(az, p, t, code)) !== "allow") return undefined;
+	return { root: t.root, groups: scopedGroups(az, t) };
 }
 
 /** Number of tokens a peer has presented. */

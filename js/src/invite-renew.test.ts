@@ -5,18 +5,18 @@
  */
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { tokenRefsOf } from "./access.ts";
-import { toHex } from "./bytes.ts";
+import { fromHex, toHex } from "./bytes.ts";
 import type { Value } from "./cbor.ts";
 import { createIdentity, type Profile } from "./identity.ts";
-import { createInvite, loadInviteRecords, saveInviteRecord } from "./invites.ts";
+import { createInvite, inviteRecordId, loadInviteRecords, saveInviteRecord } from "./invites.ts";
 import { LOCAL_PIPE_PREFIX } from "./local.ts";
 import { parseMultiaddr } from "./multiaddr.ts";
-import { loadHeld } from "./node.ts";
+import { heldDir, loadHeld, loadHeldFrom } from "./node.ts";
 import { closeRpc, CODE, createService, invoke, invokeName, isCallError, type RpcConn, serveRpc, type ServiceMethod } from "./rpc.ts";
 import { createRoot, inspectToken, issueToken, rootIdText, tokenExpiry } from "./roots.ts";
 import { renewInvites, runNode } from "./run.ts";
@@ -110,3 +110,31 @@ for (const profile of ["classic", "pq"] as const) {
 		assert.equal(await outcome(invoke(conn, RENEW, [])), `${CODE.forbidden} no redemption`);
 	});
 }
+
+test("the counter-token is renewed, too, at the one who gave it (IW3)", async (t) => {
+	const invite = { invite: { groups: ["visitors"] } };
+	const [aDir, bDir] = [nodeDir(t, 1, "classic", invite), nodeDir(t, 2, "classic", invite)];
+	const a = await runNode(join(aDir, "node.json"), { methods });
+	t.after(() => void a.close());
+	const b = await runNode(join(bDir, "node.json"), { methods });
+	t.after(() => void b.close());
+	const ma = parseMultiaddr(`/ip4/127.0.0.1/tcp/${a.addresses[0]!.split(":").at(-1)}`);
+	const { text } = createInvite(aDir, { groups: ["visitors"], confirm: false }, a.peerId, "test", [ma], { groups: ["visitors"], mutual: true }, Math.floor(Date.now() / 1000));
+	await b.acceptInvite(text, { backGroups: ["visitors"] });
+	const held = () => {
+		const files = readdirSync(join(aDir, "held")).filter((x) => /^[0-9a-f]{32}$/.test(x));
+		assert.equal(files.length, 1);
+		return { ref: files[0]!, from: loadHeldFrom(heldDir(join(aDir, "node.json")), fromHex(files[0]!))! };
+	};
+	const before = held();
+	assert.deepEqual([toHex(before.from.peer), before.from.back], [toHex(b.peerId), inviteRecordId(loadInviteRecords(aDir)[0]!)]);
+	// 61 of 90 days later, by the clock of both
+	const r = loadInviteRecords(bDir)[0]!;
+	r.redeemed[0]!.until -= 61 * 86_400;
+	saveInviteRecord(bDir, r);
+	const later = Date.now() + 61 * 86_400_000;
+	assert.equal(await renewInvites(a, later), 1);
+	const after = held();
+	assert.notEqual(after.ref, before.ref);
+	assert.deepEqual(after.from, { ...before.from, at: Math.floor(later / 1000) });
+});

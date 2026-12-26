@@ -5,6 +5,7 @@
 
 use crate::identity::{PeerId, base32_decode, base32_encode};
 use crate::mdns::{DNS_TYPE_TXT, DnsMessage, DnsRecord, decode_dns, encode_dns, same_name};
+use crate::text::lower_text;
 use crate::ticket::{TICKET_PREFIX, Ticket, parse_ticket, ticket_text};
 use blake2::Blake2sMac;
 use blake2::digest::consts::U32;
@@ -152,7 +153,7 @@ pub(crate) fn open_pkarr_packet(
     let sealed = std::str::from_utf8(&text)
         .ok()
         .filter(|s| s.is_ascii())
-        .and_then(|s| base32_decode(&s.to_ascii_lowercase()))
+        .and_then(|s| base32_decode(&lower_text(s)))
         .filter(|s| s.len() >= 12 + 16)
         .ok_or("decrypt")?;
     let nonce: [u8; 12] = sealed[..12].try_into().expect("12 bytes");

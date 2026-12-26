@@ -2030,6 +2030,14 @@
                 },
                 "key": {
                   "t": "bool"
+                },
+                "inviter": {
+                  "t": "bytes",
+                  "opt": true
+                },
+                "back": {
+                  "t": "str",
+                  "opt": true
                 }
               }
             }
@@ -2434,8 +2442,23 @@
         "t": "null"
       }
     },
+    "admin.invites.close": {
+      "desc": "close an invitation: nobody redeems it any more, the tokens stay valid",
+      "args": {
+        "t": "tuple",
+        "elems": [
+          {
+            "t": "str",
+            "desc": "id"
+          }
+        ]
+      },
+      "result": {
+        "t": "null"
+      }
+    },
     "admin.invites.revoke": {
-      "desc": "revoke the tokens of an invitation, of all or one peer",
+      "desc": "revoke the tokens of an invitation, of all or one peer, and close it",
       "args": {
         "t": "tuple",
         "elems": [
@@ -2464,13 +2487,26 @@
             "desc": "invite-text"
           },
           {
-            "t": "array",
-            "items": {
-              "t": "str"
-            },
-            "max": 4,
+            "t": "union",
+            "elems": [
+              {
+                "t": "array",
+                "items": {
+                  "t": "str"
+                },
+                "max": 4
+              },
+              {
+                "t": "null"
+              }
+            ],
             "opt": true,
             "desc": "back-groups"
+          },
+          {
+            "t": "bool",
+            "opt": true,
+            "desc": "device"
           }
         ]
       },

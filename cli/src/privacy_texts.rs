@@ -89,8 +89,8 @@ pub const PRIVACY: &[(&str, &str, &str)] = &[
     ),
     (
         "privacy.invites.what",
-        "Peer-ID, Notiz und Zeit",
-        "peer ID, note and time",
+        "Peer-ID, Notiz und Zeit; bei einem Gast eines anderen deiner Geräte auch dieses Gerät",
+        "peer ID, note and time; for a guest of another device of yours also that device",
     ),
     ("privacy.invites.where", "invites/", "invites/"),
     (
@@ -121,8 +121,8 @@ pub const PRIVACY: &[(&str, &str, &str)] = &[
     ),
     (
         "privacy.origin.what",
-        "Peer-ID des Knotens, der dich eingeladen hat, und seiner Geräte, mit Zeit",
-        "peer ID of the node that invited you and of its devices, with the time",
+        "Peer-ID des Knotens, der dich eingeladen hat, und seiner Geräte; wer beim Annehmen deiner Einladung ein Gegen-Token gab; mit Zeit",
+        "peer ID of the node that invited you and of its devices; who gave a counter-token when accepting your invitation; with the time",
     ),
     ("privacy.origin.where", "held/", "held/"),
     (

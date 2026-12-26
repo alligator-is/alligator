@@ -6,6 +6,7 @@ use alligator::config::load_node_config;
 use alligator::identity::{Profile, create_identity, peer_id_text};
 use alligator::roots::{parse_root_id_text, root_id_text};
 use alligator::rpc::close_rpc_gracefully;
+use alligator::text::trim_text;
 
 use crate::Io;
 use crate::args::{Args, flag, many, one};
@@ -48,7 +49,7 @@ fn target_name(t: &Target) -> String {
 fn root_id_of(io: &Io, r: &str) -> R<Vec<u8>> {
     let p = io.path(r);
     let s = if p.is_file() {
-        std::fs::read_to_string(p).map_err(text)?.trim().to_string()
+        trim_text(&std::fs::read_to_string(p).map_err(text)?).to_string()
     } else {
         r.to_string()
     };

@@ -74,6 +74,8 @@ export function createInvite(
 		return x;
 	};
 	const uses = def(c.uses, { default: 1, min: 1, max: MAX_INVITE_USES }, "uses");
+	// two devices with one code could not be told apart, and a lost one could come back with it
+	if (c.device && uses !== 1) throw bad("args[0].uses: 1 for an own device");
 	const expiresS = def(c.expiresS, INVITE_EXPIRES_S, "expiresS");
 	const validS = def(c.validS, INVITE_VALID_S, "validS");
 	const label = c.label ?? "";
