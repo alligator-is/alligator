@@ -2673,7 +2673,7 @@ fn invite_create_qr_accept_running_and_stopped_revoke_errors() {
     let r = cmd(dir, "en", &["invite", "accept", &net, "e/node.json"]);
     assert_eq!(
         r.last_err(),
-        "error: invitation for another network: its appKey is not this node's"
+        "error: invitation for another network: its appKey is not this node's. If it is the same network and this node has missed a new key, accept it with --follow"
     );
     let r = cmd(dir, "en", &["invite", "accept", &net, "f/node.json"]);
     assert_eq!(

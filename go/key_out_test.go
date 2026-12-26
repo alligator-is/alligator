@@ -290,3 +290,97 @@ func TestKeyOutRevokeCloses(t *testing.T) {
 		t.Fatal("the record is still there", err)
 	}
 }
+
+// A guest does not go down with the one who brought it in: it follows a new inviting node if told so (NS5).
+func TestKeyOutFollow(t *testing.T) {
+	founder, mallory, carol := startOut(t, 1), startOut(t, 3), startOut(t, 4)
+	ctx := context.Background()
+	for _, x := range [][2]outNode{{mallory, founder}, {carol, mallory}} {
+		if _, err := AcceptInvite(ctx, x[0].n, x[1].text(InviteCreate{}), nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+	founder.admin("admin.key.renew", map[any]any{"out": []any{[]byte(mallory.n.PeerID)}})
+	follows := func() (out []PeerID) {
+		n := shareTrust(t, carol.dir).Setup
+		n.mu.Lock()
+		defer n.mu.Unlock()
+		for _, f := range followed(n) {
+			out = append(out, f.from.Peer)
+		}
+		return slices.Compact(out)
+	}
+	// a new invitation alone changes nothing: whom a node follows is not for others to decide
+	if _, err := AcceptInvite(ctx, carol.n, founder.text(InviteCreate{}), nil); err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(300 * time.Millisecond)
+	wantEqual(t, "still with Mallory", []any{len(carol.ring().Renewals), follows()}, []any{0, []PeerID{mallory.n.PeerID}})
+	// the invitation may name a newer key that Carol has missed: with follow the handshake decides
+	newer := func(peer PeerID) string {
+		inv, _ := inviteTextOf(t, founder.dir, founder.n.PeerID, founder.n.Addresses[0], InviteCreate{})
+		inv.Net = "two"
+		if peer != founder.n.PeerID {
+			inv.PeerID, inv.Addrs = peer, [][]byte{mustMa(t, "/ip4/127.0.0.1/tcp/1")}
+		}
+		text, err := InviteText(inv)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return text
+	}
+	const other = "400 invitation for another network"
+	_, err := AcceptInvite(ctx, carol.n, newer(founder.n.PeerID), nil)
+	wantEqual(t, "a key it does not know", errText(err), other)
+	_, err = AcceptFollowing(ctx, carol.n, newer(PeerID(peerOf(9))), nil)
+	wantEqual(t, "nobody there with a key it knows", errText(err), other)
+	if _, err = AcceptFollowing(ctx, carol.n, newer(founder.n.PeerID), nil); err != nil {
+		t.Fatal(err)
+	}
+	eventually(t, "Carol has the new key", func() bool { return IsExcluded(carol.ring(), []byte(mallory.n.PeerID)) })
+	wantEqual(t, "both keys", len(RingAt(carol.ring(), uint64(time.Now().UnixMilli())).Accept), 2)
+	wantEqual(t, "with the founder", []any{follows(), carol.noted()[0]}, []any{[]PeerID{founder.n.PeerID}, true})
+
+	// whoever renews the key itself follows nobody, also if told so
+	_, err = AcceptFollowing(ctx, founder.n, carol.text(InviteCreate{}), nil)
+	wantEqual(t, "a founder", errText(err), "400 this node renews the network key itself, it follows nobody")
+	wantEqual(t, "still a founder", founder.noted(), [2]bool{false, true})
+}
+
+// Once the token of the inviting node has run out or it is excluded, the next invitation counts by itself (NS5).
+func TestKeyOutGone(t *testing.T) {
+	mallory, carol := startOut(t, 3), startOut(t, 4)
+	if _, err := AcceptInvite(context.Background(), carol.n, mallory.text(InviteCreate{ValidS: 3600}), nil); err != nil {
+		t.Fatal(err)
+	}
+	CloseNode(carol.n)
+	n := shareTrust(t, carol.dir).Setup
+	seen := func() []any {
+		n.mu.Lock()
+		defer n.mu.Unlock()
+		next, err := followsInviter(n, PeerID(peerOf(1)))
+		if err != nil {
+			t.Fatal(err)
+		}
+		same, _ := followsInviter(n, mallory.n.PeerID)
+		return []any{len(stillFollowed(n)), isOrphan(n), next, same}
+	}
+	wantEqual(t, "now", seen(), []any{1, false, false, true})
+	n.Keys.Now = func() time.Time { return time.Now().Add(3700 * time.Second) }
+	wantEqual(t, "run out", seen(), []any{0, true, true, true})
+	n.Keys.Now = time.Now
+	wantEqual(t, "now again", seen(), []any{1, false, false, true})
+	// excluded by somebody whose word counts here
+	root, err := NewRootKey(seedOf(8), ProfileClassic)
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := uint64(time.Now().UnixMilli())
+	e, key, err := MakeRenewal(NodeRing(n.Keys), RenewalSigner{Root: root}, now, RenewalChange{Fast: true, Out: [][]byte{[]byte(mallory.n.PeerID)}}, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	took := TakeRenewal(NodeRing(n.Keys), e, []string{key}, now, func(Renewal, RenewalEntry) (RenewalTrust, bool) { return RenewalTrust{}, true })
+	wantEqual(t, "taken", took, "ok")
+	wantEqual(t, "excluded", seen(), []any{0, true, true, true})
+}

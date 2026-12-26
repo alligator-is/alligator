@@ -7,9 +7,11 @@ mod key_bench;
 use std::sync::Arc;
 use std::time::Duration;
 
-use alligator::run::{RunOptions, RunningNode, accept_device, accept_invite, close_node, run_node};
+use alligator::run::{
+    RunOptions, RunningNode, accept_device, accept_following, accept_invite, close_node, run_node,
+};
 use alligator::*;
-use key_bench::{Dir, folder, list, peer, setup_of, trust_of};
+use key_bench::{Dir, folder, list, peer, root, setup_of, trust_of};
 use serde_json::json;
 
 /// A running node that invites into the group visitors, without asking a human.
@@ -433,4 +435,122 @@ async fn revoking_by_hand_closes_an_invitation_that_is_still_open() {
     assert_eq!(redeem(&founder, 4, &two).await, NO);
     close_rpc(&adm);
     close_node(&founder.n);
+}
+
+/// Whom the node in this folder follows with the key.
+fn follows(x: &Out) -> Vec<PeerId> {
+    let n = setup_of(&x.dir.0, Arc::new(now));
+    let held = n.admin.lock().unwrap().held.clone();
+    let from = |b: &TokenBundle| load_held_from(&n.path, &token_ref(&b.token));
+    let all = held.iter().filter_map(from).filter(|f| f.key);
+    all.map(|f| f.peer).collect()
+}
+
+/// What accepting says.
+fn told(r: Result<InviteAccepted, CallError>) -> String {
+    text_of(r.map(|_| Value::Null))
+}
+
+#[tokio::test]
+async fn a_guest_does_not_go_down_with_the_one_who_brought_it_in() {
+    let founder = start("orphan-f", 1).await;
+    let mallory = start("orphan-m", 3).await;
+    let carol = start("orphan-c", 4).await;
+    let invite = |x: &Out| text(x, InviteCreate::default());
+    for (guest, by) in [(&mallory, &founder), (&carol, &mallory)] {
+        assert_eq!(told(accept_invite(&guest.n, &invite(by), None).await), "ok");
+    }
+    let adm = admin(&founder).await;
+    let out = vec![(
+        t("out"),
+        list(vec![Value::Bytes(mallory.n.peer_id.0.clone())]),
+    )];
+    let renewed = invoke_name(&adm, "admin.key.renew", vec![Value::Map(out)]).await;
+    assert!(renewed.is_ok());
+
+    // a new invitation alone changes nothing: whom a node follows is not for others to decide
+    let r = accept_invite(&carol.n, &invite(&founder), None).await;
+    assert_eq!(told(r), "ok");
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    assert!(ring_of(&carol).renewals.is_empty());
+    assert_eq!(follows(&carol), vec![mallory.n.peer_id.clone()]);
+
+    // the invitation may name a newer key that Carol has missed: with follow the handshake decides
+    let newer = |at: Option<u8>| {
+        let mut inv = parse_invite(&invite(&founder)).unwrap();
+        inv.net = Some("two".into());
+        if let Some(b) = at {
+            inv.peer_id = peer(b);
+            inv.addrs = vec![parse_multiaddr("/ip4/127.0.0.1/tcp/1").unwrap()];
+        }
+        invite_text(&inv).unwrap()
+    };
+    let other = "400 invitation for another network";
+    let r = accept_invite(&carol.n, &newer(None), None).await;
+    assert_eq!(told(r), other);
+    let r = accept_following(&carol.n, &newer(Some(9)), None).await;
+    assert_eq!(told(r), other);
+    let r = accept_following(&carol.n, &newer(None), None).await;
+    assert_eq!(told(r), "ok");
+    for _ in 0..250 {
+        if is_excluded(&ring_of(&carol), &mallory.n.peer_id.0) {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    assert!(is_excluded(&ring_of(&carol), &mallory.n.peer_id.0));
+    assert_eq!(ring_at(&ring_of(&carol), now()).accept.len(), 2);
+    let mut whom = follows(&carol);
+    whom.dedup();
+    assert_eq!(whom, vec![founder.n.peer_id.clone()]);
+    assert_eq!(noted(&carol), (true, false));
+
+    // whoever renews the key itself follows nobody, also if told so
+    let r = accept_following(&founder.n, &invite(&carol), None).await;
+    let nobody = "400 this node renews the network key itself, it follows nobody";
+    assert_eq!(told(r), nobody);
+    assert_eq!(noted(&founder), (false, true));
+    close_rpc(&adm);
+    for x in [&founder, &mallory, &carol] {
+        close_node(&x.n);
+    }
+}
+
+#[tokio::test]
+async fn once_the_inviting_node_is_gone_the_next_invitation_counts_by_itself() {
+    let mallory = start("gone-m", 3).await;
+    let carol = start("gone-c", 4).await;
+    let hour = InviteCreate {
+        valid_s: Some(3600),
+        ..Default::default()
+    };
+    let r = accept_invite(&carol.n, &text(&mallory, hour), None).await;
+    assert_eq!(told(r), "ok");
+    close_node(&carol.n);
+    let seen = |n: &NodeSetup| {
+        let after = |p: &PeerId| (follows_inviter(n, p).unwrap(), follows_another(n, p));
+        (after(&peer(1)), after(&mallory.n.peer_id))
+    };
+    let at = |ms: u64| setup_of(&carol.dir.0, Arc::new(move || now() + ms));
+    let still = ((false, true), (true, false));
+    let gone = ((true, false), (true, false));
+    assert_eq!(seen(&at(0)), still);
+    assert_eq!(seen(&at(3_700_000)), gone, "the token has run out");
+    // excluded by somebody whose word counts here
+    let n = at(0);
+    let change = RenewalChange {
+        fast: true,
+        out: vec![mallory.n.peer_id.0.clone()],
+        ..Default::default()
+    };
+    let root = root(8);
+    let signer = RenewalSigner::Root(&root);
+    let mut ring = n.keys.ring.lock().unwrap();
+    let (e, key) = make_renewal(&ring, &signer, now(), &change, None).unwrap();
+    let trusted = |_: &Renewal, _: &RenewalEntry| Some(RenewalTrust::default());
+    let took = take_renewal(&mut ring, &e, &[key], now(), trusted);
+    assert_eq!(took, TakeResult::Ok);
+    drop(ring);
+    assert_eq!(seen(&n), gone, "excluded");
+    close_node(&mallory.n);
 }

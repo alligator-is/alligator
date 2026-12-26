@@ -922,3 +922,5 @@ Phase 3b (Admin-API, Schritte in PLANUNG.md, Abschnitt 5b):
 - Handshake durchgesehen (2026-12-26): Eine Verbindung zählt beim Angewählten erst, wenn die erste gültige Nachricht da ist; eine
   mitgeschnittene und wiederholte Anmeldung belegt keinem Peer mehr seine Plätze. Sind alle Plätze für laufende Handshakes voll, macht
   der älteste Platz, statt dass niemand mehr hereinkommt. Alte und neue Knoten verstehen sich. SPEC 0.165.
+- Gäste eines Ausgeschlossenen (2026-12-26): Sie müssen nicht mit ihm gehen. Mit einer neuen Einladung und `alligator invite accept … --follow`
+  nehmen sie den Netzschlüssel ab jetzt von einem anderen. Alte und neue Knoten verstehen sich. SPEC 0.166.

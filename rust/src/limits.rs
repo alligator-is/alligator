@@ -232,19 +232,20 @@ fn handshake_slot(st: &mut GateState, l: &Limits) -> Option<Option<Close>> {
     Some(Some(close))
 }
 
-/// Which limit made `admit_conn` reject (for the audit log, 9.3): total, handshakes,
-/// ip or rate.
+/// Which limit made `admit_conn` reject (for the audit log, 9.3): total, ip, rate or
+/// handshakes.
 pub fn reject_reason(g: &Gate, ip: IpAddr) -> &'static str {
     let st = g.state.lock().unwrap();
-    let l = g.limits;
+    let (l, key) = (g.limits, ip_key(ip));
     if st.total >= l.total {
         "total"
-    } else if st.handshakes.len() >= l.handshakes {
-        "handshakes"
-    } else if st.per_ip.get(&ip_key(ip)).copied().unwrap_or(0) >= l.per_ip {
+    } else if st.per_ip.get(&key).copied().unwrap_or(0) >= l.per_ip {
         "ip"
-    } else {
+    } else if st.rate.get(&key).is_some_and(|w| w.1 >= l.handshake_rate) {
         "rate"
+    } else {
+        // a full table alone refuses nobody as long as the oldest handshake can make room (HS2)
+        "handshakes"
     }
 }
 

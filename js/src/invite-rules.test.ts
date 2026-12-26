@@ -333,6 +333,7 @@ test("nobody becomes an own device without having asked for it (IW5)", async (t)
 	assert.equal(await call(text({ device: true })), "400 an invitation for an own device: accept it only with device");
 	assert.equal(await call(text({ device: true }), null, true), "503 inviting node unreachable");
 	assert.equal(await call(text({}), null, 1), "400 device must be bool");
+	assert.equal(await call(text({}), null, false, 1), "400 follow must be bool");
 	assert.deepEqual(loadInviteRecords(dirOf(b)), [], "no counter-token for a node that cannot be reached");
 });
 

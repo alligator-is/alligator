@@ -17,6 +17,7 @@ use crate::invite_devices::{
     OwnDevice, devices_unreadable, from_group, inviter_of, known_group, read_invite_devices,
 };
 use crate::invite_records::{is_invitation, load_invite_records};
+use crate::issue::{inspect_token, token_expiry};
 use crate::key_todo::{KEY_TODO_FILE, save_key_todo};
 use crate::node::{HeldFrom, NodeSetup, load_held_from, load_held_root, save_held_from};
 use crate::renewals::{
@@ -98,13 +99,55 @@ fn followed(n: &NodeSetup) -> Vec<(Vec<u8>, HeldFrom)> {
     all
 }
 
+/// Those of [`followed`] that are not gone. Gone is who no longer keeps this node from following
+/// another one (2.6, PLANUNG NS5): the token has run out, or the inviting node is excluded and is not
+/// only a lost device.
+pub(crate) fn still_followed(n: &NodeSetup) -> Vec<(Vec<u8>, HeldFrom)> {
+    let now = (n.keys.now)() as i64;
+    let held = n.admin.lock().unwrap().held.clone();
+    let mut all = followed(n);
+    all.retain(|(r, f)| {
+        let root = load_held_root(&n.path, r);
+        let token = held.iter().find(|b| token_ref(&b.token) == *r);
+        let info = root.as_ref().zip(token);
+        let info = info.and_then(|(id, b)| inspect_token(&b.token, id).ok());
+        let until = info.and_then(|i| token_expiry(&i));
+        let ring = n.keys.ring.lock().unwrap();
+        until.is_some_and(|s| s * 1000 > now) && !known_group(&ring, f, root.as_deref()).is_empty()
+    });
+    all
+}
+
+/// A guest whose inviting node is gone: nobody renews its key any more, until it follows another
+/// one.
+pub(crate) fn is_orphan(n: &NodeSetup) -> bool {
+    let guest = n.key_todo.lock().unwrap().guest;
+    guest && still_followed(n).is_empty()
+}
+
+/// From now on this node follows `peer` and its devices only: the others lose `key` and `guest`.
+pub(crate) fn follow_only(n: &NodeSetup, peer: &PeerId) -> std::io::Result<()> {
+    for (r, mut f) in followed(n) {
+        if from_group(&f).contains(peer) {
+            continue;
+        }
+        (f.key, f.guest) = (false, false);
+        // a token that was renewed meanwhile is gone with its file
+        let _node = n.admin.lock().unwrap();
+        if load_held_from(&n.path, &r).is_some() {
+            save_held_from(&n.path, &r, &f)?;
+        }
+    }
+    Ok(())
+}
+
 /// Does the inviting node `peer` count for the key from now on? Only the one through which this
-/// node comes into the network: not if it already follows another one, and not if others came in
+/// node comes into the network: not if it still follows another one, and not if others came in
 /// through it. Otherwise two nodes that invite each other could exclude each other's devices. That
 /// others came in through it is written down (`founder`): the records that show it can go.
 pub fn follows_inviter(n: &NodeSetup, peer: &PeerId) -> Result<bool, CallError> {
     let devices = devices_to_ask(n)?;
-    let now = followed(n);
+    let now = still_followed(n);
     if !now.is_empty() {
         return Ok(now.iter().any(|(_, f)| from_group(f).contains(peer)));
     }
@@ -115,10 +158,10 @@ pub fn follows_inviter(n: &NodeSetup, peer: &PeerId) -> Result<bool, CallError> 
     Ok(guest || (!founder && devices.is_empty() && redeemed_here(n).is_empty()))
 }
 
-/// Does this node follow another inviting node already? Two invitations may be accepted at the same
+/// Does this node still follow another inviting node? Two invitations may be accepted at the same
 /// time.
 pub fn follows_another(n: &NodeSetup, peer: &PeerId) -> bool {
-    let now = followed(n);
+    let now = still_followed(n);
     !now.is_empty() && !now.iter().any(|(_, f)| from_group(f).contains(peer))
 }
 

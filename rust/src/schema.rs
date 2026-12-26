@@ -657,7 +657,8 @@ pub fn admin_describe(name: &str) -> Option<Value> {
             json!({"desc": "redeem an invitation of another node; the token goes to held/",
             "args": tuple(vec![str_("invite-text"),
                 json!({"t": "union", "elems": [{"t": "array", "items": {"t": "str"}, "max": crate::invites::MAX_INVITE_GROUPS}, nul], "opt": true, "desc": "back-groups"}),
-                json!({"t": "bool", "opt": true, "desc": "device"})]),
+                json!({"t": "bool", "opt": true, "desc": "device"}),
+                json!({"t": "bool", "opt": true, "desc": "follow"})]),
             "result": {"t": "struct", "fields": {"peer": {"t": "bytes"}, "root": {"t": "bytes"}, "ref": {"t": "bytes"}, "back": {"t": "bool"}, "device": {"t": "bool"}}}})
         }
         "admin.invites.pending" => {

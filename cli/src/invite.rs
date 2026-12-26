@@ -152,6 +152,9 @@ fn invite_error(m: &str, e: CallError) -> Fail {
             fail("inviteDeviceMissing", p!())
         }
         (CODE_BAD_REQUEST, "not an invitation for an own device") => fail("inviteNotDevice", p!()),
+        (CODE_BAD_REQUEST, "this node renews the network key itself, it follows nobody") => {
+            fail("inviteFollowsNobody", p!())
+        }
         (CODE_BAD_REQUEST, "args[0].uses: 1 for an own device") => fail("inviteDeviceUses", p!()),
         (CODE_BAD_REQUEST, "invalid invite record") => fail("inviteRecordInvalid", p!()),
         (CODE_BAD_REQUEST, "device needs back") => fail("inviteDeviceNeedsBack", p!()),
@@ -671,7 +674,8 @@ fn accepted_keys(n: &LoadedNode, io: &Io) -> Vec<String> {
 }
 
 /// Checks what the command can check itself (SPEC 2: profile from the peer ID, `net`), so
-/// that the error names the cause instead of an unreachable node.
+/// that the error names the cause instead of an unreachable node. Without `keys` it does not look at
+/// `net`: over the network, and with `--follow`, where the node may have missed the newer keys.
 fn precheck(inv: &Invite, profile: Profile, keys: &[String], now_ms: i64) -> R<()> {
     let theirs = peer_id_profile(&inv.peer_id);
     if theirs != profile {
@@ -752,6 +756,15 @@ fn held_bundle(node_json: &Path, r: &[u8]) -> Option<TokenBundle> {
         .find(|b| token_ref(&b.token) == r)
 }
 
+/// How an invitation is accepted: `back`: groups for the counter-token; `device`: as an own device;
+/// `follow`: from now on the key of the network comes from the inviting node.
+#[derive(Clone)]
+struct How {
+    back: Option<Vec<String>>,
+    device: bool,
+    follow: bool,
+}
+
 /// Accepting through the running node (`admin.invites.accept`).
 async fn accept_admin(
     c: &RpcConn,
@@ -759,9 +772,13 @@ async fn accept_admin(
     io: &mut Io,
     inv: &Invite,
     text: &str,
-    back: Option<Vec<String>>,
-    device: bool,
+    how: How,
 ) -> R<Accepted> {
+    let How {
+        back,
+        device,
+        follow,
+    } = how;
     // over the network only the node itself knows which keys apply
     let (own, keys, profile) = match tgt {
         Target::Local {
@@ -776,6 +793,7 @@ async fn accept_admin(
         ),
         Target::Network { peer, profile, .. } => (peer, vec![], *profile),
     };
+    let keys = if follow { vec![] } else { keys };
     precheck(inv, profile, &keys, io.now_ms())?;
     let own = parse_peer_id_text(own).map_err(|_| peer_invalid(own))?;
     announce(io, inv, &own);
@@ -787,13 +805,20 @@ async fn accept_admin(
             let mut with = args.clone();
             with.resize(2, Value::Null);
             with.push(Value::Bool(true));
+            with.extend(follow.then_some(Value::Bool(true)));
             match invoke_name(c, m, with).await {
                 // the person here has agreed to it all the same
                 Err(e) if knows_no_device(&e) => call(c, m, args).await?,
                 r => r.map_err(|e| invite_error(m, e))?,
             }
         }
-        false => call(c, m, args).await?,
+        false => {
+            if follow {
+                args.resize(2, Value::Null);
+                args.extend([Value::Bool(false), Value::Bool(true)]);
+            }
+            call(c, m, args).await?
+        }
     };
     let token_ref = bytes_of(get(&r, "ref"));
     let bundle = match tgt {
@@ -850,16 +875,20 @@ async fn accept_offline(
     node_json: &Path,
     inv: &Invite,
     text: &str,
-    back: Option<Vec<String>>,
-    device: bool,
+    how: How,
 ) -> R<Accepted> {
+    let How {
+        back,
+        device,
+        follow,
+    } = how;
     let loaded = load_node_config(node_json).map_err(text_err)?;
-    precheck(
-        inv,
-        profile_of(&loaded.config.profile),
-        &accepted_keys(&loaded, io),
-        io.now_ms(),
-    )?;
+    let keys = match follow {
+        true => vec![],
+        false => accepted_keys(&loaded, io),
+    };
+    let profile = profile_of(&loaded.config.profile);
+    precheck(inv, profile, &keys, io.now_ms())?;
     let setup = Arc::new(node_from_config(&loaded, io.now_ms()).map_err(text_err)?);
     io.err(&msg(
         io.lang,
@@ -867,7 +896,7 @@ async fn accept_offline(
         &p!("path" => node_json.display()),
     ));
     announce(io, inv, &setup.identity.peer_id);
-    let acc = accept_invite_with(&setup, &dialer(setup.clone()), text, back, device)
+    let acc = accept_invite_with(&setup, &dialer(setup.clone()), text, back, device, follow)
         .await
         .map_err(|e| invite_error("$invite", e))?;
     close_rpc_gracefully(&acc.conn, CLOSE_WAIT).await;
@@ -901,8 +930,8 @@ fn as_device(a: &Args, io: &mut Io, inv: &Invite) -> R<bool> {
     })
 }
 
-/// `invite accept <ali1…|link|file> [node.json] [--back-group g]… [--device]`: with a running node
-/// over its admin API, otherwise with the identity from node.json.
+/// `invite accept <ali1…|link|file> [node.json] [--back-group g]… [--device] [--follow]`: with a
+/// running node over its admin API, otherwise with the identity from node.json.
 fn accept(a: &Args, io: &mut Io) -> R<()> {
     let (arg, file) = match a.positional.as_slice() {
         [x] => (x, None),
@@ -911,8 +940,11 @@ fn accept(a: &Args, io: &mut Io) -> R<()> {
         _ => return Err(fail("usageInvite", p!())),
     };
     let (text, inv) = invite_arg(arg, io)?;
-    let back = back_groups(a);
-    let device = as_device(a, io, &inv)?;
+    let how = How {
+        back: back_groups(a),
+        device: as_device(a, io, &inv)?,
+        follow: flag(a, "follow"),
+    };
     // [node.json] or node.json here: running or not; otherwise the target must run
     let (file, tgt) = match file {
         Some(f) => (Some(f), None),
@@ -931,7 +963,7 @@ fn accept(a: &Args, io: &mut Io) -> R<()> {
         if let Some(t) = tgt {
             match open(&t, a, io).await {
                 Ok(c) => {
-                    let r = accept_admin(&c, &t, io, &inv, &text, back.clone(), device).await;
+                    let r = accept_admin(&c, &t, io, &inv, &text, how.clone()).await;
                     close_rpc_gracefully(&c, CLOSE_WAIT).await;
                     return r;
                 }
@@ -940,7 +972,7 @@ fn accept(a: &Args, io: &mut Io) -> R<()> {
             }
         }
         let path = io.path(file.as_deref().unwrap_or("node.json"));
-        accept_offline(io, &path, &inv, &text, back, device).await
+        accept_offline(io, &path, &inv, &text, how).await
     })?;
     show_accepted(io, &r);
     Ok(())
@@ -965,9 +997,12 @@ pub fn init_from_invite(a: &Args, io: &mut Io, s: &str) -> R<(String, Invite, St
 
 /// Accepts the invitation with the node just created (stopped), after [`init_from_invite`].
 pub fn accept_new_node(a: &Args, io: &mut Io, node_json: &Path, text: &str, inv: &Invite) -> R<()> {
-    let back = back_groups(a);
-    let device = inv.flags & INVITE_DEVICE != 0;
-    let r = block_on(accept_offline(io, node_json, inv, text, back, device)).map_err(|e| {
+    let how = How {
+        back: back_groups(a),
+        device: inv.flags & INVITE_DEVICE != 0,
+        follow: false,
+    };
+    let r = block_on(accept_offline(io, node_json, inv, text, how)).map_err(|e| {
         let why = crate::i18n::error_text(io.lang, &e);
         fail(
             "initAcceptFailed",

@@ -7961,7 +7961,7 @@ wie bisher.
 Vektoren: Datensätze mit `via` in `invite.json`, je vier Fälle zu Leerraum und Großschreibung in `invite.json` und `ticket.json`,
 `admin.invites.close` in `schema.json`.
 
-### NS Netzschlüssel: Durchsicht vor der nächsten Alpha (umgesetzt 2026-12-26, SPEC 0.164)
+### NS Netzschlüssel: Durchsicht vor der nächsten Alpha (umgesetzt 2026-12-26, SPEC 0.164, NS5 in 0.166)
 
 Bei einer gezielten Durchsicht des Codes zu GS gefunden, jeder Punkt mit einem Test nachgestellt. Der neue Netzschlüssel ist
 noch in keiner veröffentlichten Version. NS1 bis NS3 (was ein Dieb nach der Meldung behält, wer führt, offene Einladungen eines
@@ -7970,6 +7970,7 @@ Ausgeschlossenen) stehen unter GS83 bis GS89.
 | Nr. | Befund | Lösung |
 |---|---|---|
 | NS4 | **Das zweite Gerät eines Ausgeschlossenen bekam den neuen Schlüssel**, ohne Token, von jedem, der eine Einladung des Ausgeschlossenen angenommen hatte: Ein Zettel nennt nur ein Gerät. | Ist der Einladende ausgeschlossen, sind auch seine anderen Geräte Fremde, außer eines davon hat ihn selbst ausgeschlossen: Dann ist er nur ein verlorenes Gerät. `admin.key.renew` nennt in `also`, welche Geräte derselben Person noch im Netz sind; die App fragt nach ihnen. |
+| NS5 | **Die Gäste eines Ausgeschlossenen fielen still aus dem Netz.** Sie folgen nur ihm und nehmen den Zettel, der ihn ausschließt, von niemandem an. Auch eine neue Einladung des Gründers half nicht, denn wer schon jemandem folgte, folgte keinem anderen. 90 Tage nach dem Wechsel öffnete ihr Schlüssel nichts mehr. | Ist der bisherige Einladende abgelaufen oder als ausgeschlossen bekannt, zählt die nächste Einladung von selbst. Sonst entscheidet der Mensch beim Annehmen mit `follow` (`--follow`). Von allein folgt ein Gast niemand anderem: Sonst könnte sich jeder an die Stelle des Einladenden setzen. Die App bietet `follow` noch nicht an; dort geht es mit dem Befehl. |
 | NS6 | **Ein einzelner Zettel konnte einem Knoten den gültigen Schlüssel nehmen**: Fiel der letzte weg, der ihn nannte, benutzte der Knoten wieder den ersten Schlüssel, den niemand mehr annimmt, und schrieb eine `renewals.key`, mit der er nicht mehr startete. | Der bisherige bleibt aktiv, bis ein anderer an der Reihe ist (`last`). Was der Ring schreibt, liest er auch wieder; das prüfen alle Vektoren nach jedem Schritt. `takeRenewal` meldet `ok`, sobald sich der Ring ändert. |
 | NS7 | **Eine falsche Uhr beim Erneuernden** beendete bei allen die alten Schlüssel auf einmal (Uhr nach) oder sperrte jede weitere Erneuerung, ohne es zu sagen (Uhr vor). | Die 90 Tage eines abgelösten Schlüssels zählen frühestens ab dem Moment, in dem der Knoten den neuen selbst bekommen hat; dafür steht in der Datei, seit wann er ihn hat. Liegt der letzte Zettel in der Zukunft, sagt der Knoten das (`400`, `future`) und versucht es nicht bei jedem Nachsehen. |
 | NS8 | **`alligator network renew` übernahm ungeprüft**, was in den Dateien der Services stand, und der Root des Netzes signierte es weiter. Wer in den Ordner eines Service schreiben konnte, bekam so Ausschlüsse mit dessen Unterschrift. | Nur was ein Root des Netzes oder ein Peer mit einem Token für `node.key.renew` signiert hat; vor dem Rest warnt der Befehl. Gelesen wird noch einmal nach der Passphrase. |
@@ -7980,7 +7981,8 @@ Ausgeschlossenen) stehen unter GS83 bis GS89.
 | NS13 | Kleine Unterschiede zwischen den Sprachen: Scheiterte die Erneuerung nach `later`, blieb der Peer in TypeScript und Go vorgemerkt, obwohl der Aufrufer einen Fehler hörte; doppelte Peers in `out` zählten mehrfach; ein übergebener Schlüssel durfte beliebig lang sein; nicht überall war begrenzt, wie lange die Suche nach einem gültigen Token den Knoten beschäftigt. | In allen drei gleich: nichts vorgemerkt, einmal gezählt, 1 bis 256 Byte. Zu lange Prüfungen dauern bei dieser Suche zusammen höchstens so lang wie in einem Fenster von 9.2, jedes Token bekommt seinen Teil. |
 | NS14 | Die temporäre Datei hatte einen festen Namen, und Knoten, Befehl und App schreiben. Unter Windows scheiterte bei zwei gleichzeitigen gut die Hälfte. Der Befehl brach nach der ersten Kopie ab, die nicht ging. | Ein eigener Name je Schreiben, nie über eine vorhandene Datei, bei einem Fehler gelöscht. `*.tmp` steht in der `.gitignore` neuer Projekte. Eine gescheiterte Kopie hält die anderen nicht auf. |
 
-Auf der Leitung ändert sich nur die Antwort von `admin.key.renew` und `admin.key.status` (je ein Feld mehr). **Alte und neue Knoten
+Auf der Leitung ändert sich nur die Antwort von `admin.key.renew` und `admin.key.status` (je ein Feld mehr) und ein viertes Argument
+von `admin.invites.accept`, das ein alter Knoten ablehnt. **Alte und neue Knoten
 verstehen sich.** Eine `renewals.key` von vor 0.164 (`[1, …]`) liest der Knoten nicht mehr; es gab sie in keiner Veröffentlichung.
 Wer schon damit gearbeitet hat, löscht sie auf allen Knoten und erneuert noch einmal.
 
@@ -7999,6 +8001,7 @@ nachgestellt. Die Kryptografie selbst und die Vektoren sind unverändert.
 | HS3 | **Länge 0 und die abgelaufene Frist schlossen sofort**, alle anderen Fehler nach einer zufälligen Zeit: So waren die Gründe zu unterscheiden. In TypeScript konnte ein Knoten nach dem Scheitern noch antworten. | Dieselbe zufällige Zeit für alle, danach liest und sendet der Knoten nichts mehr. |
 | HS4 | Scheiterte in TypeScript und Rust das Schreiben einer Nachricht, ließ sich mit demselben Zustand weitermachen. | Der Zustand ist danach beendet, wie in Go. |
 | HS5 | **Beim Umbau gefunden:** Erneuerte ein Knoten seinen Netzschlüssel zum ersten Mal zwischen seinem HELLO und der ersten Nachricht des anderen, fragte keine Seite danach. | Der Angewählte fragt dann selbst: Er vergleicht, was er im HELLO gesagt hat, mit dem, was jetzt gilt (2.6). |
+| HS6 | Seit HS2 stand im Audit-Log bei voller Tabelle `handshakes`, auch wenn die Grenze je IP oder die Rate abgelehnt hatte (seit 0.166 behoben). | Erst `ip` und `rate` prüfen: Eine volle Tabelle allein lehnt niemanden mehr ab. |
 
 Geprüft und so gelassen: Beim Abruf statischer Schlüssel (4.1) steht der eigene ML-KEM-Schlüssel weiter in HELLO_I; ohne ihn müsste
 der Gefragte noch einmal nachfragen. Wer angewählt wird und den `appKey` nicht kennt, kann einen kurzen an Nachricht 1 ohne

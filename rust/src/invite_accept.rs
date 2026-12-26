@@ -18,7 +18,7 @@ use crate::invite_redeem::{
 };
 use crate::invites::{INVITE_VALID_S, InviteGrant, MAX_INVITE_GROUPS, bad, issue_invite_token};
 use crate::key_todo::{note_founder, save_key_todo};
-use crate::key_trust::{follows_another, follows_inviter, note_role};
+use crate::key_trust::{follow_only, follows_another, follows_inviter, is_orphan, note_role};
 use crate::manifest::METHOD_INVITE;
 use crate::node::NodeSetup;
 use crate::node::{HeldFrom, keep_foreign_token};
@@ -221,13 +221,15 @@ fn answer_of(x: &InviteShared, v: &Value) -> Result<Answer, CallError> {
 }
 
 /// Keeps the token of the answer in `held/` with `.root` and `.from`, and A as an own device if the
-/// invitation is for one; `first`: this node comes into the network through it (2.6). Returns its ref.
+/// invitation is for one; `first`: this node comes into the network through it (2.6); `follow`: whoever
+/// it followed before. Returns its ref.
 fn keep_answer(
     n: &NodeSetup,
     x: &InviteShared,
     inv: &Invite,
     got: &Answer,
     first: bool,
+    follow: bool,
 ) -> Result<Vec<u8>, CallError> {
     let internal = |e: std::io::Error| call_error(CODE_INTERNAL, Some(&e.to_string()));
     let device = inv.flags & INVITE_DEVICE != 0;
@@ -235,7 +237,7 @@ fn keep_answer(
         // locked until `.from` is written: of two invitations accepted at the same time only one
         // counts
         let mut todo = x.key_todo.lock().unwrap();
-        let key = first && !follows_another(n, &inv.peer_id);
+        let key = follow || (first && !follows_another(n, &inv.peer_id));
         // a node that others came in through never becomes a guest, also not of one it follows
         // already
         let guest = key && !todo.founder && (!device || inv.flags & INVITE_GUEST != 0);
@@ -250,10 +252,15 @@ fn keep_answer(
             inviter: None,
             back: None,
         };
-        let mut node = x.node.lock().unwrap();
-        let r = keep_foreign_token(&x.path, &mut node, &got.root_id, &got.bundle)
-            .and_then(|r| crate::node::save_held_from(&x.path, &r, &from).map(|_| r))
-            .map_err(internal)?;
+        let r = {
+            let mut node = x.node.lock().unwrap();
+            keep_foreign_token(&x.path, &mut node, &got.root_id, &got.bundle)
+                .and_then(|r| crate::node::save_held_from(&x.path, &r, &from).map(|_| r))
+                .map_err(internal)?
+        };
+        if key {
+            follow_only(n, &inv.peer_id).map_err(internal)?;
+        }
         todo.guest |= guest;
         save_key_todo(&x.dir, &todo).map_err(internal)?;
         r
@@ -279,20 +286,32 @@ fn keep_answer(
 /// invite`, `429`, `404`); whenever accepting fails, also after an answer that is not valid, a new
 /// counter-token is revoked again (PLANUNG IW9). `as_device`: take the inviting node as an own device
 /// (EL23). That is for the caller to decide, not for the invitation: it may use all groups here from
-/// then on and report other devices as lost (PLANUNG IW5).
+/// then on and report other devices as lost (PLANUNG IW5). `follow`: from now on this node takes the
+/// key of the network from A, whoever it followed before (2.6, PLANUNG NS5).
 pub async fn accept_invite_with(
     n: &NodeSetup,
     dial: &InviteDial,
     text: &str,
     back_groups: Option<Vec<String>>,
     as_device: bool,
+    follow: bool,
 ) -> Result<InviteAccepted, CallError> {
     let x = invite_shared(n);
     let inv = parse_invite(text).map_err(|e| bad(&e.to_string()))?;
-    if let Some(k) = &inv.net
-        && !keys_now(&x.keys).accept.contains(k)
-    {
-        return Err(bad("invitation for another network"));
+    let other = || bad("invitation for another network");
+    let renews = || match follow && n.key_todo.lock().unwrap().founder {
+        true => Err(bad(
+            "this node renews the network key itself, it follows nobody",
+        )),
+        false => Ok(()),
+    };
+    renews()?;
+    // whoever followed somebody who is gone may have missed the newer keys: then the handshake
+    // decides
+    let accepted = keys_now(&x.keys).accept;
+    let missed = inv.net.as_ref().is_some_and(|k| !accepted.contains(k));
+    if missed && !follow && !is_orphan(n) {
+        return Err(other());
     }
     // an own device sends its root with all own invite.groups (EL23, PLANUNG IG1)
     let device = inv.flags & INVITE_DEVICE != 0;
@@ -318,6 +337,9 @@ pub async fn accept_invite_with(
     let mut conn = dial(inv.peer_id.clone(), inv.addrs.clone())
         .await
         .map_err(|e| {
+            if missed {
+                return other();
+            }
             // if only the relay was in the way, B learns the reason (RF6)
             let text = match crate::guests::relay_reason(&e) {
                 Some(_) => &e,
@@ -328,6 +350,7 @@ pub async fn accept_invite_with(
     // before the own record of `back`: does this node come into the network through this
     // invitation (2.6)?
     note_role(n).map_err(|e| call_error(CODE_INTERNAL, Some(&e.to_string())))?;
+    renews()?;
     let first = follows_inviter(n, &inv.peer_id)?;
     let mut args = vec![Value::Bytes(inv.code.clone())];
     let mut back = None;
@@ -355,7 +378,7 @@ pub async fn accept_invite_with(
         answer = invoke(&conn, METHOD_INVITE, args).await;
     }
     let got = answer_of(&x, &answer?)?;
-    let token_ref = keep_answer(n, &x, &inv, &got, first)?;
+    let token_ref = keep_answer(n, &x, &inv, &got, first, follow)?;
     unkept.record = None;
     if let Some(b) = &back {
         // A may call at once: the counter-token counts as presented by A (EL15, IC4)

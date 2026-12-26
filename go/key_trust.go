@@ -48,6 +48,7 @@ func inviteDevices(n *NodeSetup) []OwnDevice { return LoadInviteDevices(filepath
 
 // heldOrigin is a held token of an invitation: where it came from, and the root that issued it.
 type heldOrigin struct {
+	token  []byte
 	ref    []byte
 	from   heldFrom
 	rootID []byte // nil if it is not known
@@ -61,7 +62,7 @@ func heldOrigins(n *NodeSetup) []heldOrigin {
 		ref := TokenRef(b.Token)
 		if from, ok := loadHeldFrom(dir, ref); ok {
 			root, _ := loadHeldRoot(dir, ref)
-			out = append(out, heldOrigin{ref, from, root})
+			out = append(out, heldOrigin{b.Token, ref, from, root})
 		}
 	}
 	return out
@@ -71,6 +72,36 @@ func heldOrigins(n *NodeSetup) []heldOrigin {
 // their invitation root. Under n.mu.
 func followed(n *NodeSetup) []heldOrigin {
 	return slices.DeleteFunc(heldOrigins(n), func(h heldOrigin) bool { return !h.from.Key })
+}
+
+// stillFollowed are those of followed that are not gone. Gone is who no longer keeps this node from
+// following another one (2.6, PLANUNG NS5): the token has run out, or the inviting node is excluded and is
+// not only a lost device. Under n.mu.
+func stillFollowed(n *NodeSetup) []heldOrigin {
+	r, now := NodeRing(n.Keys), n.Keys.Now()
+	return slices.DeleteFunc(followed(n), func(h heldOrigin) bool {
+		until, ok := tokenExpiry(h.token)
+		return !ok || !until.After(now) || len(knownGroup(r, h.from, h.rootID)) == 0
+	})
+}
+
+// isOrphan: a guest whose inviting node is gone. Nobody renews its key any more, until it follows
+// another one. Under n.mu.
+func isOrphan(n *NodeSetup) bool { return n.KeyTodo.Guest && len(stillFollowed(n)) == 0 }
+
+// followOnly: from now on this node follows peer and its devices only, the others lose key and guest.
+// Under n.mu.
+func followOnly(n *NodeSetup, peer PeerID) error {
+	for _, h := range followed(n) {
+		if slices.Contains(fromGroup(h.from), peer) {
+			continue
+		}
+		h.from.Key, h.from.Guest = false, false
+		if err := saveHeldFrom(HeldDir(n.Path), h.ref, h.from); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // redeemedPeers are the peers that have redeemed an invitation of this node. Under n.mu.
@@ -85,7 +116,7 @@ func redeemedPeers(n *NodeSetup) []PeerID {
 }
 
 // followsInviter: does the inviting node peer count for the key from now on? Only the one through
-// which this node comes into the network: not if it already follows another one, and not if others
+// which this node comes into the network: not if it still follows another one, and not if others
 // came in through it. Otherwise two nodes that invite each other could exclude each other's devices.
 // That others came in through it is written down (Founder): the records that show it can go.
 // Under n.mu.
@@ -94,16 +125,16 @@ func followsInviter(n *NodeSetup, peer PeerID) (bool, error) {
 	if !ok {
 		return false, NewCallError(CodeInternal, inviteDevicesUnreadable)
 	}
-	if now := followed(n); len(now) > 0 {
+	if now := stillFollowed(n); len(now) > 0 {
 		return slices.ContainsFunc(now, func(f heldOrigin) bool { return slices.Contains(fromGroup(f.from), peer) }), nil
 	}
 	return n.KeyTodo.Guest || (!n.KeyTodo.Founder && len(own.Devices) == 0 && len(redeemedPeers(n)) == 0), nil
 }
 
-// followsAnother: does this node follow another inviting node already? Two invitations may be accepted
+// followsAnother: does this node still follow another inviting node? Two invitations may be accepted
 // at the same time. Under n.mu.
 func followsAnother(n *NodeSetup, peer PeerID) bool {
-	now := followed(n)
+	now := stillFollowed(n)
 	return len(now) > 0 && !slices.ContainsFunc(now, func(f heldOrigin) bool { return slices.Contains(fromGroup(f.from), peer) })
 }
 

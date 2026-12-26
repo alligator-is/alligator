@@ -14,7 +14,7 @@ import { relayReason } from "./guests.ts";
 import type { PeerId } from "./identity.ts";
 import { INVITE_CODE_LEN, INVITE_DEVICE, INVITE_GUEST, INVITE_MUTUAL, INVITE_VALID_S, inviteCodeHash, parseInvite, type Invite, MAX_INVITE_GROUPS } from "./invite.ts";
 import { saveKeyTodo } from "./key-todo.ts";
-import { followsAnother, followsInviter, noteRole } from "./key-trust.ts";
+import { followOnly, followsAnother, followsInviter, goneInviters, isOrphan, noteRole } from "./key-trust.ts";
 import { METHOD } from "./manifest.ts";
 import { keepForeignToken, type NodeSetup } from "./node.ts";
 import { keysNow } from "./node-keys.ts";
@@ -46,7 +46,7 @@ export type InviteAcceptor = {
  * the inviting node as an own device (EL23). That is for the caller to decide, not for the invitation: it
  * may use all groups here from then on and report other devices as lost (PLANUNG IW5).
  */
-export type InviteAcceptOptions = { backGroups?: string[]; device?: boolean; signal?: AbortSignal };
+export type InviteAcceptOptions = { backGroups?: string[]; device?: boolean; follow?: boolean; signal?: AbortSignal };
 
 /**
  * The counter-token for A (EL15, PLANUNG IC4): issued with the own invitation root, kept in
@@ -116,7 +116,8 @@ function answerOf(n: NodeSetup, v: Value): { rootId: Uint8Array; bundle: TokenBu
  * counter-token), checks the token (precheck, signature with the key from the root ID, seal
  * in profile pq, holder = own peer ID) and keeps it in `held/` with `held/<token-ref>.root`.
  * Errors of A come back unchanged (`403 invite`, `429`, `404`). Whenever accepting fails, also after the
- * answer, a new counter-token is revoked again (PLANUNG IW9).
+ * answer, a new counter-token is revoked again (PLANUNG IW9). `follow`: from now on this node takes
+ * the key of the network from A, whoever it followed before (2.6, PLANUNG NS5).
  */
 export async function acceptInviteWith(o: InviteAcceptor, text: string, opts: InviteAcceptOptions = {}): Promise<InviteAccepted> {
 	const { signal } = opts;
@@ -127,7 +128,13 @@ export async function acceptInviteWith(o: InviteAcceptor, text: string, opts: In
 		throw bad(e instanceof Error ? e.message : "invalid invite");
 	}
 	const n = o.setup;
-	if (inv.net !== undefined && !keysNow(n.keys).accept.includes(inv.net)) throw bad("invitation for another network");
+	const other = () => bad("invitation for another network");
+	const founder = () => bad("this node renews the network key itself, it follows nobody");
+	if (opts.follow && n.keyTodo.founder) throw founder();
+	const gone = await goneInviters(n);
+	// whoever followed somebody who is gone may have missed the newer keys: then the handshake decides
+	const missed = inv.net !== undefined && !keysNow(n.keys).accept.includes(inv.net);
+	if (missed && !opts.follow && !isOrphan(n, gone)) throw other();
 	// an own device sends its root with all own invite.groups (EL23, PLANUNG IG1)
 	const device = (inv.flags & INVITE_DEVICE) !== 0;
 	if (device && !opts.device) throw bad("an invitation for an own device: accept it only with device");
@@ -138,13 +145,15 @@ export async function acceptInviteWith(o: InviteAcceptor, text: string, opts: In
 	try {
 		conn = await o.dial(inv.peerId, inv.addrs, signal);
 	} catch (e) {
+		if (missed) throw other();
 		// if only the relay was in the way, its reason (RF6), also during the waiting time after it (RF17)
 		throw callError(CODE.unreachable, relayReason(e) ?? "inviting node unreachable");
 	}
 	const nowS = Math.floor(Date.now() / 1000);
 	// before the own record of `back`: does this node come into the network through this invitation (2.6)?
 	noteRole(n);
-	const first = followsInviter(n, inv.peerId);
+	if (opts.follow && n.keyTodo.founder) throw founder();
+	const first = followsInviter(n, inv.peerId, gone) || opts.follow === true;
 	const back = groups && inv.flags & INVITE_MUTUAL ? await backToken(n, inv.peerId, groups, nowS, device) : undefined;
 	const backBundle = (r: InviteRecord): TokenBundle => {
 		const t = r.redeemed.find((x) => equalBytes(x.peer, inv.peerId))!.tokens.at(-1)!;
@@ -166,10 +175,11 @@ export async function acceptInviteWith(o: InviteAcceptor, text: string, opts: In
 			v = await invoke(conn, METHOD.invite, args, signal);
 		}
 		got = answerOf(n, v);
-		const key = first && !followsAnother(n, inv.peerId);
+		const key = first && (opts.follow === true || !followsAnother(n, inv.peerId, gone));
 		// a node that others came in through never becomes a guest, also not of one it follows already
 		const guest = key && !n.keyTodo.founder && (!device || (inv.flags & INVITE_GUEST) !== 0);
 		ref = keepForeignToken(n, got.rootId, got.bundle, { peer: inv.peerId, at: Math.floor(Date.now() / 1000), devices: got.devices, ...(key ? { key } : {}), ...(guest ? { guest } : {}), settled: true });
+		if (key) followOnly(n, inv.peerId);
 		if (guest) n.keyTodo.guest = true;
 		saveKeyTodo(dirname(n.path), n.keyTodo);
 		if (device) await addDevice(n, inv.peerId, got.rootId, got.bundle.rootPqKey);

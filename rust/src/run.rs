@@ -221,7 +221,18 @@ pub async fn accept_invite(
     text: &str,
     back_groups: Option<Vec<String>>,
 ) -> Result<crate::invites::InviteAccepted, crate::rpc::CallError> {
-    accept_as(n, text, back_groups, false).await
+    accept_as(n, text, back_groups, false, false).await
+}
+
+/// Accepts an invitation like [`accept_invite`], and from now on this node takes the key of the
+/// network from the inviting node, instead of the one through whom it came in (2.6): for a guest whose
+/// inviting node is excluded. A node that renews the key itself refuses.
+pub async fn accept_following(
+    n: &RunningNode,
+    text: &str,
+    back_groups: Option<Vec<String>>,
+) -> Result<crate::invites::InviteAccepted, crate::rpc::CallError> {
+    accept_as(n, text, back_groups, false, true).await
 }
 
 /// Accepts an invitation for an own device (EL23): each node takes the other as a device of the same
@@ -231,7 +242,7 @@ pub async fn accept_device(
     n: &RunningNode,
     text: &str,
 ) -> Result<crate::invites::InviteAccepted, crate::rpc::CallError> {
-    accept_as(n, text, None, true).await
+    accept_as(n, text, None, true, false).await
 }
 
 async fn accept_as(
@@ -239,6 +250,7 @@ async fn accept_as(
     text: &str,
     back_groups: Option<Vec<String>>,
     device: bool,
+    follow: bool,
 ) -> Result<crate::invites::InviteAccepted, crate::rpc::CallError> {
     let Some(p) = n.parts.clone() else {
         return Err(crate::rpc::call_error(
@@ -247,7 +259,8 @@ async fn accept_as(
         ));
     };
     let setup = p.setup.clone();
-    crate::invites::accept_invite_with(&setup, &dial_partser(p), text, back_groups, device).await
+    let dial = dial_partser(p);
+    crate::invites::accept_invite_with(&setup, &dial, text, back_groups, device, follow).await
 }
 
 /// The dialing of `accept_invite`, `accept_device` and `admin.invites.accept`: the preferred connection of

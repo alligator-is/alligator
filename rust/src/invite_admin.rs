@@ -323,7 +323,7 @@ pub fn admin_invite_methods(
     out
 }
 
-/// `admin.invites.accept [invite-text, ? back-groups / null, ? device]` (EL21, PLANUNG IW5); without
+/// `admin.invites.accept [invite-text, ? back-groups / null, ? device, ? follow]` (EL21, PLANUNG IW5); without
 /// the lock: dialing reads the own tokens.
 fn accept_method(n: Arc<NodeSetup>, id: u64, dial: Option<InviteDial>) -> ServiceMethod {
     ServiceMethod {
@@ -332,8 +332,10 @@ fn accept_method(n: Arc<NodeSetup>, id: u64, dial: Option<InviteDial>) -> Servic
         handler: handler(move |c: Call| {
             let (n, dial) = (n.clone(), dial.clone());
             async move {
-                if c.args.is_empty() || c.args.len() > 3 {
-                    return Err(bad("[invite-text, ? back-groups / null, ? device]"));
+                if c.args.is_empty() || c.args.len() > 4 {
+                    return Err(bad(
+                        "[invite-text, ? back-groups / null, ? device, ? follow]",
+                    ));
                 }
                 let Value::Text(text) = &c.args[0] else {
                     return Err(bad("invite-text must be tstr"));
@@ -360,10 +362,15 @@ fn accept_method(n: Arc<NodeSetup>, id: u64, dial: Option<InviteDial>) -> Servic
                     Some(Value::Bool(b)) => *b,
                     Some(_) => return Err(bad("device must be bool")),
                 };
+                let follow = match c.args.get(3) {
+                    None => false,
+                    Some(Value::Bool(b)) => *b,
+                    Some(_) => return Err(bad("follow must be bool")),
+                };
                 let Some(dial) = dial else {
                     return Err(call_error(CODE_UNREACHABLE, Some("node cannot dial")));
                 };
-                let r = accept_invite_with(&n, &dial, text, back, device).await?;
+                let r = accept_invite_with(&n, &dial, text, back, device, follow).await?;
                 Ok(Value::Map(vec![
                     (t("peer"), Value::Bytes(r.peer.0)),
                     (t("root"), Value::Bytes(r.root_id)),

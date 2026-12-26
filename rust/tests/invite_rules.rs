@@ -383,7 +383,7 @@ async fn nobody_becomes_an_own_device_without_having_asked_for_it() {
     let (_, device) = a.invite(device).unwrap();
     let (_, plain) = a.invite(InviteCreate::default()).unwrap();
     let accept = async |t: &str, as_device: bool| {
-        said(&accept_invite_with(&b.n, &dial, t, None, as_device).await)
+        said(&accept_invite_with(&b.n, &dial, t, None, as_device, false).await)
     };
     let only = "400 an invitation for an own device: accept it only with device";
     let gone = "503 inviting node unreachable";
@@ -402,8 +402,11 @@ async fn nobody_becomes_an_own_device_without_having_asked_for_it() {
     assert_eq!(admin(vec![text(&device), null(), yes()]).await, gone);
     let number = admin(vec![text(&plain), null(), Value::Int(1)]).await;
     assert_eq!(number, "400 args[2]: type");
-    let many = admin(vec![text(&plain), null(), yes(), yes()]).await;
-    assert_eq!(many, "400 args[3]: unknown");
+    let no = Value::Bool(false);
+    let number = admin(vec![text(&plain), null(), no, Value::Int(1)]).await;
+    assert_eq!(number, "400 args[3]: type");
+    let many = admin(vec![text(&plain), null(), yes(), yes(), yes()]).await;
+    assert_eq!(many, "400 args[4]: unknown");
     let left = b.records().len();
     assert_eq!(
         left, 0,

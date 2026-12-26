@@ -2507,6 +2507,11 @@
             "t": "bool",
             "opt": true,
             "desc": "device"
+          },
+          {
+            "t": "bool",
+            "opt": true,
+            "desc": "follow"
           }
         ]
       },

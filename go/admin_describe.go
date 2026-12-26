@@ -108,7 +108,7 @@ var AdminDescribe = map[string]map[string]any{
 		"args": tupleS(strS("id"), sm{"t": "bytes", "opt": true, "desc": "peer-id"}), "result": sm{"t": "uint"}},
 	"admin.invites.accept": {"desc": "redeem an invitation of another node; the token goes to held/",
 		"args": tupleS(strS("invite-text"), sm{"t": "union", "elems": []any{sm{"t": "array", "items": sm{"t": "str"}, "max": MaxInviteGroups}, nullS}, "opt": true, "desc": "back-groups"},
-			sm{"t": "bool", "opt": true, "desc": "device"}),
+			sm{"t": "bool", "opt": true, "desc": "device"}, sm{"t": "bool", "opt": true, "desc": "follow"}),
 		"result": sm{"t": "struct", "fields": sm{"peer": sm{"t": "bytes"}, "root": sm{"t": "bytes"}, "ref": sm{"t": "bytes"}, "back": sm{"t": "bool"}, "device": sm{"t": "bool"}}}},
 	"admin.invites.pending": {"desc": "redemptions waiting for confirmation; with live, new and ended ones follow", "args": tupleS(sm{"t": "bool", "desc": "live"}),
 		"item": sm{"t": "map"}, "result": sm{"t": "uint"}},

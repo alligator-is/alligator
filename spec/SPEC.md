@@ -1,4 +1,4 @@
-# Alligator v2 – Protokoll-Spezifikation (Entwurf 0.165)
+# Alligator v2 – Protokoll-Spezifikation (Entwurf 0.166)
 
 Ziel: verschlüsseltes Peer-to-Peer-RPC mit **minimalem Traffic**, nativ implementierbar in
 Rust, Go und JS/TS ohne FFI. Nachfolger von Alligator 1.x (secret-handshake +
@@ -406,7 +406,7 @@ Kompatibilität mit den bisherigen Alligator-Schlüsseln und -Adressen ist **kei
     Frist der Zulassung (8.10). Der Code steht nie im HELLO.
   - **Annehmen** bei B (seit 0.84, PLANUNG EL16, IE7–IE9; `acceptInvite` /
     `AcceptInvite` / `accept_invite`, `admin.invites.accept`): Text lesen, `net` mit den
-    eigenen Schlüsseln vergleichen (`accept`, 2.6), A wählen, `$invite`, dann prüft B das Token selbst:
+    eigenen Schlüsseln vergleichen (`accept`, 2.6; Ausnahme dort unter „Ist der Einladende weg“), A wählen, `$invite`, dann prüft B das Token selbst:
     Vorprüfung (8.2), Ed25519-Signatur mit dem Schlüssel aus der Root-ID, im Profil `pq`
     `root-pq-key` gegen den Hash in der Root-ID und das Siegel, `holder` = eigene Peer-ID.
     B legt es in `held/` mit der Begleitdatei `held/<token-ref>.root` (11.4). Der
@@ -1312,6 +1312,16 @@ A                                                B
   und der weder eigenes Gerät ist noch bei ihm eingelöst hat, wenn davor noch niemand bei ihm eingelöst hatte. Nimmt er zwei Einladungen gleichzeitig an, zählt nur die, die zuerst fertig ist.
   Lässt sich die Liste der eigenen Geräte nicht lesen, nimmt er keine an (`500`).
   Gleich nach dem Annehmen fragt er auf dieser Verbindung.
+- **Ist der Einladende weg** (seit 0.166, PLANUNG NS5): Wer ausgeschlossen ist, nimmt seine Gäste nicht mit. Von selbst glauben sie es aber niemandem: Sonst könnte jeder
+  einem Gast sagen, sein Einladender sei weg, und sich an dessen Stelle setzen. Ein Knoten folgt darum in zwei Fällen einem neuen Einladenden statt dem bisherigen:
+  1. Der bisherige zählt nicht mehr: Das Token, durch das er ihm folgt, ist abgelaufen, oder der Knoten weiß selbst, dass er ausgeschlossen ist (und nicht nur ein verlorenes
+     Gerät). Dann gilt die nächste Einladung, die der Knoten annimmt, wie die erste.
+  2. Der Mensch sagt es beim Annehmen: `follow` in `admin.invites.accept` (11.1), `alligator invite accept … --follow`. Das ist der Weg für einen Gast, der vom
+     Ausschluss nichts erfährt. Wer `founder` ist, folgt auch so niemandem: `ERROR 400` `this node renews the network key itself, it follows nobody`.
+
+  Danach folgt er nur noch dem neuen und dessen Geräten: Bei den Tokens der anderen fallen in `.from` die Zeilen `key` und `guest` weg; die Tokens selbst bleiben. In beiden Fällen
+  kann ihm der gültige Schlüssel schon fehlen. Nennt die Einladung in `net` einen, den er nicht kennt, wählt er A trotzdem: Der Handshake gelingt mit dem Schlüssel, den er hat, solange A diesen
+  noch annimmt (90 Tage nach dem Wechsel), und den neuen bekommt er gleich danach. Gelingt es nicht, sagt er `ERROR 400` `invitation for another network` wie sonst.
 - **Ohne Zulassung**: Ein Server hat seinem Client oft kein Token zu zeigen. Darum darf ein Peer, den der Knoten selbst gewählt hat,
   `node.key.sync` aufrufen, ohne zugelassen zu sein (8.10). Alle anderen erst danach, wie bei `node.nat.*` ohne eigenes Recht.
 - **Aufrufer ohne Knoten**, z. B. der Befehl mit einem Ziel über das Netz (11.1): Setzt das Ziel Bit 4 und 5, KANN er ebenso fragen. Er nennt,
@@ -3746,11 +3756,11 @@ geprüft wird die ganze `node.json` danach (11.4).
 | `admin.invites.revoke` | 0 | `[id, ? peer-id]` | `uint`: Zahl der Widerrufseinträge; widerruft die Tokens aller bzw. einer Einlösung, entfernt sie aus dem Datensatz (2, seit 0.84) und schließt die Einladung (seit 0.162); unbekannt `ERROR 404` `unknown invitation`, Peer ohne Einlösung `ERROR 404` `peer did not redeem this invitation`, ungültige Peer-ID `ERROR 400` |
 | `admin.invites.pending` | 2 | `[live: bool]` | Strom von `invite-pending` (Anhang C), die wartenden Einlösungen (älteste zuerst); mit `live` folgen neue und beendete (mit `end`); Ergebnis die Anzahl (2, seit 0.85) |
 | `admin.invites.confirm` | 0 | `[id, peer-id, ok: bool]` | `null`; bestätigt bzw. lehnt eine wartende Einlösung ab; keine passende `ERROR 404` `no waiting redemption`, sonst `ERROR 400` mit Pfad (2, seit 0.85) |
-| `admin.invites.accept` | 0 | `[invite-text, ? back-groups: [0*4 name] / null, ? device: bool]` | `invites-accept-result` (Anhang C): der Knoten wählt A mit eigener Identität und eigenen Tokens und löst ein (2, seit 0.84); mit `back-groups` und dem Bit `mutual` mit Gegen-Token (seit 0.85; Gruppen außerhalb von `invite.groups` `ERROR 400` `back-groups[i]: scope`). Fehler: `400` (Text ungültig, `invitation for another network`), `503` `inviting node unreachable`, `node cannot dial` oder der Grund des Relays (12.3, seit 0.125), `500` `invalid answer to $invite` bzw. `token of the invitation rejected: <grund>`; Fehler von A (`403`, `429`, `404`) unverändert; `device` sagt, ob B ein eigenes Gerät von A wurde (seit 0.94); eine Einladung dafür nimmt der Knoten nur mit dem Argument `device` = `true` an, sonst `400` (2, seit 0.162) |
+| `admin.invites.accept` | 0 | `[invite-text, ? back-groups: [0*4 name] / null, ? device: bool, ? follow: bool]` | `invites-accept-result` (Anhang C): der Knoten wählt A mit eigener Identität und eigenen Tokens und löst ein (2, seit 0.84); mit `back-groups` und dem Bit `mutual` mit Gegen-Token (seit 0.85; Gruppen außerhalb von `invite.groups` `ERROR 400` `back-groups[i]: scope`). Fehler: `400` (Text ungültig, `invitation for another network`), `503` `inviting node unreachable`, `node cannot dial` oder der Grund des Relays (12.3, seit 0.125), `500` `invalid answer to $invite` bzw. `token of the invitation rejected: <grund>`; Fehler von A (`403`, `429`, `404`) unverändert; `device` sagt, ob B ein eigenes Gerät von A wurde (seit 0.94); eine Einladung dafür nimmt der Knoten nur mit dem Argument `device` = `true` an, sonst `400` (2, seit 0.162); mit `follow` = `true` nimmt der Knoten den Netzschlüssel ab jetzt von A (2.6, seit 0.166) |
 | `admin.invites.root` | 0 | `[]` | `[root-id, ? root-pq-key]` des Einladungs-Roots zum Eintragen bei anderen Knoten; ohne `invite` `ERROR 400` |
 | `admin.invites.lost` | 0 | `[peer-id]` | `{"revoked": uint, "waiting": uint, "renewed": bool}`: meldet ein eigenes Gerät als verloren (2, seit 0.94): Root weg, Einlösungen widerrufen, auch alles, was der Knoten auf das Wort dieses Geräts erneuert hat, übrige Geräte und Kontakte benachrichtigt, `appKey` erneuert (`renewed`, 2.6, seit 0.156); `waiting` = noch nicht zugestellte Meldungen. Kein eigenes Gerät `ERROR 404` `unknown device`, schon verloren `ERROR 400` `device already lost` |
 | `admin.invites.devices` | 0 | `[]` | `[* invite-device-info]` (Anhang C): die eigenen Geräte mit Root-ID, verloren ja/nein und Zahl der wartenden Meldungen (2, seit 0.94) |
-| `admin.key.status` | 0 | `[]` | `admin-key-status` (Anhang C, seit 0.156): wer den `appKey` erneuert (`role`, 2.6), seit wann der aktive gilt, wann der nächste und bis wann noch ein alter, wer ausgeschlossen ist und wer darauf wartet. **Nie ein Schlüssel**. Eine Peer-ID steht nur dort, wenn dieser Knoten sie selbst ausgeschlossen hat oder es ein eigenes Gerät ist, sonst `null` (im Zettel steht nur ein Hash). `future` nur, wenn die letzte Erneuerung aus der Zukunft ist: Bis dahin geht keine andere (2.6, seit 0.164) |
+| `admin.key.status` | 0 | `[]` | `admin-key-status` (Anhang C, seit 0.156): wer den `appKey` erneuert (`role`, 2.6), seit wann der aktive bei diesem Knoten gilt (seit 0.164 nicht früher, als er ihn hat), wann der nächste und bis wann noch ein alter, wer ausgeschlossen ist und wer darauf wartet. **Nie ein Schlüssel**. Eine Peer-ID steht nur dort, wenn dieser Knoten sie selbst ausgeschlossen hat oder es ein eigenes Gerät ist, sonst `null` (im Zettel steht nur ein Hash). `future` nur, wenn die letzte Erneuerung aus der Zukunft ist: Bis dahin geht keine andere (2.6, seit 0.164) |
 | `admin.key.renew` | 0 | `[? admin-key-renew]` | `{"from": uint / null, "also": [* peer-id]}`: erneuert den `appKey` (2.6, seit 0.156); `from` = ab wann der neue gilt, `null` = der Ausschluss wartet (`later`); `also` = andere Geräte derselben Besitzer, die noch drin sind (2.6, seit 0.164). `out` schließt aus, `back` lässt wieder zu. Andere Rolle als `leads` `ERROR 400` mit dem Grund, sich selbst ausschließen `ERROR 400` `this node cannot exclude itself`, ein eigenes Gerät `ERROR 400` `an own device: report it lost instead`, selbst ausgeschlossen in einem Netz mit Root `ERROR 400`, mehr als 999 in `out` und `back` zusammen `ERROR 400`, letzte Erneuerung aus der Zukunft `ERROR 400` |
 | `admin.config.get` | 0 | `[]` | `node-config` (Anhang C): die Werte aus `node.json` mit allen Standardwerten |
 | `admin.config.set` | 0 | `[{* tstr => any}]` | `null` |

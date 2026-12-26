@@ -625,7 +625,7 @@ func TestRulesDeviceOnlyOnRequest(t *testing.T) {
 	_, device := rulesMake(t, a, InviteCreate{Device: true})
 	_, plain := rulesMake(t, a, InviteCreate{})
 	accept := func(text string, asDevice bool) string {
-		_, err := acceptInviteWith(context.Background(), dial, b, text, nil, asDevice)
+		_, err := acceptInviteWith(context.Background(), dial, b, text, nil, asDevice, false)
 		return errText(err)
 	}
 	const only = "400 an invitation for an own device: accept it only with device"
@@ -637,7 +637,8 @@ func TestRulesDeviceOnlyOnRequest(t *testing.T) {
 	wantEqual(t, "admin without device", admin("admin.invites.accept", device), only)
 	wantEqual(t, "admin with device", admin("admin.invites.accept", device, nil, true), "503 inviting node unreachable")
 	wantEqual(t, "admin with a number", admin("admin.invites.accept", plain, nil, uint64(1)), "400 device must be bool")
-	wantEqual(t, "admin with too many", admin("admin.invites.accept", plain, nil, true, true), "400 [invite-text, ? back-groups / null, ? device]")
+	wantEqual(t, "admin follows a number", admin("admin.invites.accept", plain, nil, false, uint64(1)), "400 follow must be bool")
+	wantEqual(t, "admin with too many", admin("admin.invites.accept", plain, nil, true, true, true), "400 [invite-text, ? back-groups / null, ? device, ? follow]")
 	wantEqual(t, "no counter-token for a node that cannot be reached", len(LoadInviteRecords(rulesDir(b))), 0)
 }
 

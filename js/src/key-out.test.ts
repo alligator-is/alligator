@@ -13,19 +13,20 @@ import { toHex } from "./bytes.ts";
 import type { Value } from "./cbor.ts";
 import { loadNodeConfig } from "./config-load.ts";
 import { createIdentity } from "./identity.ts";
-import { inviteCodeHash, parseInvite } from "./invite.ts";
+import { inviteCodeHash, inviteText as inviteOf, parseInvite } from "./invite.ts";
 import { saveInviteRecord } from "./invite-records.ts";
 import { createInvite, inviteRecordId, issueInviteToken, loadInviteRecords, loadInviteRoot, revokeRedemptions, storeInviteRecord } from "./invites.ts";
 import { learnKeys } from "./key-share.ts";
 import { loadKeyTodo } from "./key-todo.ts";
-import { keyRole, type KeyTrust, ownRootOf, trustsRenewal } from "./key-trust.ts";
+import { followsInviter, goneInviters, isOrphan, keyRole, type KeyTrust, ownRootOf, trustsRenewal } from "./key-trust.ts";
 import { LOCAL_PIPE_PREFIX } from "./local.ts";
 import { METHOD } from "./manifest.ts";
 import { parseMultiaddr } from "./multiaddr.ts";
-import { nodeFromConfig } from "./node.ts";
+import { loadHeldFrom, nodeFromConfig } from "./node.ts";
 import { createKeyRing, isExcluded, loadKeyRing, makeRenewal, RENEWALS_FILE, ringAt, takeRenewal } from "./renewals.ts";
+import { createRoot } from "./roots.ts";
 import { closeRpc, createService, invoke, invokeName, isCallError, type RpcConn, serveRpc, type ServiceMethod } from "./rpc.ts";
-import { runNode, type RunningNode } from "./run.ts";
+import { acceptFollowing, runNode, type RunningNode } from "./run.ts";
 import { connectHello } from "./transport.ts";
 
 type T = { after: (f: () => void) => void };
@@ -196,4 +197,51 @@ test("revoking by hand closes an invitation that is still open", async (t) => {
 	assert.deepEqual([r.uses, revokeRedemptions(setup, r, () => true), r.uses], [1, 1, 0]);
 	storeInviteRecord(founder.dir, r, nowS());
 	assert.deepEqual(loadInviteRecords(founder.dir), [], "nothing is left of it: no use, no token");
+});
+
+test("a guest does not go down with the one who brought it in: it follows a new inviting node if told so (NS5)", async (t) => {
+	const [founder, mallory, carol] = [await start(t, 1), await start(t, 3), await start(t, 4)];
+	await mallory.n.acceptInvite(inviteText(founder));
+	await carol.n.acceptInvite(inviteText(mallory));
+	await invokeName(await admin(t, founder), "admin.key.renew", [{ out: [mallory.n.peerId] }]);
+	const ring = () => loadKeyRing(join(carol.dir, RENEWALS_FILE), "one");
+	const follows = async () => (await trustOf(carol.dir)).setup.held.map((b) => loadHeldFrom(join(carol.dir, "held"), tokenRef(b.token))).filter((f) => f?.key).map((f) => toHex(f!.peer));
+
+	// a new invitation alone changes nothing: whom a node follows is not for others to decide
+	await carol.n.acceptInvite(inviteText(founder));
+	await sleep(300);
+	assert.deepEqual([ring().renewals.length, await follows()], [0, [toHex(mallory.n.peerId)]]);
+	// the invitation may name a newer key that Carol has missed: with `follow` the handshake decides
+	const [net, at] = ["two", parseMultiaddr(`/ip4/127.0.0.1/tcp/${port(founder)}`)];
+	const newer = (addr = at) => createInvite(founder.dir, { groups: ["family"], confirm: false }, founder.n.peerId, net, [addr], { groups: ["family"], net: true }, nowS()).text;
+	const other = "400 invitation for another network";
+	assert.equal(await outcome(carol.n.acceptInvite(newer())), other);
+	const nowhere = parseInvite(newer(parseMultiaddr("/ip4/127.0.0.1/tcp/1")));
+	assert.equal(await outcome(acceptFollowing(carol.n, inviteOf({ ...nowhere, peerId: peer(9) }))), other);
+	await acceptFollowing(carol.n, newer());
+	for (let i = 0; i < 250 && !isExcluded(ring(), mallory.n.peerId); i++) await sleep(20);
+	assert.deepEqual([isExcluded(ring(), mallory.n.peerId), ringAt(ring(), Date.now()).accept.length], [true, 2]);
+	assert.deepEqual([[...new Set(await follows())], loadKeyTodo(carol.dir).guest], [[toHex(founder.n.peerId)], true]);
+
+	// whoever renews the key itself follows nobody, also if told so
+	assert.equal(await outcome(acceptFollowing(founder.n, inviteText(carol))), "400 this node renews the network key itself, it follows nobody");
+	assert.equal(keyRole(await trustOf(founder.dir)).role, "leads");
+});
+
+test("once the token of the inviting node has run out or it is excluded, the next invitation counts by itself (NS5)", async (t) => {
+	const [mallory, carol] = [await start(t, 3), await start(t, 4)];
+	await carol.n.acceptInvite(inviteText(mallory, { validS: 3600 }));
+	await carol.n.close();
+	const at = async (ms: number) => nodeFromConfig(await loadNodeConfig(join(carol.dir, "node.json")), () => Date.now() + ms);
+	const seen = async (n: Awaited<ReturnType<typeof at>>) => {
+		const gone = await goneInviters(n);
+		return [gone.size, isOrphan(n, gone), followsInviter(n, peer(1), gone), followsInviter(n, mallory.n.peerId, gone)];
+	};
+	assert.deepEqual(await seen(await at(0)), [0, false, false, true]);
+	assert.deepEqual(await seen(await at(3_700_000)), [1, true, true, true]);
+	// excluded by somebody whose word counts here
+	const n = await at(0);
+	const r = makeRenewal(n.keys.ring, { root: createRoot(seed(8), "classic") }, Date.now(), { fast: true, out: [mallory.n.peerId] });
+	assert.equal(takeRenewal(n.keys.ring, r.entry, [r.key], Date.now(), () => ({ firm: [] })), "ok");
+	assert.deepEqual(await seen(n), [1, true, true, true]);
 });

@@ -148,14 +148,14 @@ function handshakeSlot(g: Gate): boolean {
 	return true;
 }
 
-/** Which limit made `admitConn` reject (for the audit log, 9.3): total, handshakes, ip or rate. */
+/** Which limit made `admitConn` reject (for the audit log, 9.3): total, ip, rate or handshakes. */
 export function rejectReason(g: Gate, address: string): string {
 	const ip = ipKey(address);
 	const l = g.limits;
 	if (g.total >= l.total) return "total";
-	if (g.handshakes.size >= l.handshakes) return "handshakes";
 	if ((g.perIp.get(ip) ?? 0) >= l.perIp) return "ip";
-	return "rate";
+	// a full table alone refuses nobody as long as the oldest handshake can make room (HS2)
+	return (g.rate.get(ip)?.n ?? 0) >= l.handshakeRate ? "rate" : "handshakes";
 }
 
 /** Has this peer as many connections as it may have? Then its HELLO is not answered. */

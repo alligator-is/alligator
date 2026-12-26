@@ -210,7 +210,7 @@ func startHandshake(g *Gate, a *Admission) (oldest *Admission, ok bool) {
 }
 
 // RejectReason says which limit made AdmitConn reject (for the audit log, 9.3):
-// total, handshakes, ip or rate.
+// total, ip, rate or handshakes.
 func RejectReason(g *Gate, remote net.Addr) string {
 	g.mu.Lock()
 	defer g.mu.Unlock()
@@ -219,12 +219,13 @@ func RejectReason(g *Gate, remote net.Addr) string {
 	switch {
 	case g.total >= l.Total:
 		return "total"
-	case len(g.handshakes) >= l.Handshakes:
-		return "handshakes"
 	case g.perIP[ip] >= l.PerIP:
 		return "ip"
+	case g.rate[ip] != nil && g.rate[ip].n >= l.HandshakeRate:
+		return "rate"
 	}
-	return "rate"
+	// a full table alone refuses nobody as long as the oldest handshake can make room (HS2)
+	return "handshakes"
 }
 
 // PeerFull: has this peer as many connections as it may have? Then its HELLO is not answered.

@@ -20,6 +20,10 @@
  * - A reports D lost: B and C exclude it, and the key of the thief is gone at both, also at C, which has
  *   never seen D.
  *
+ * Orphan (as above): B came in through A and C through B. A excludes B, and C has heard of nothing.
+ * - A new invitation of A alone changes nothing for C; accepted with `follow` it brings the new key.
+ * - A renews the key itself and follows nobody, also if told so.
+ *
  * Services (a root manages the network): A has a key that changed 80 days ago, B and C only the old one.
  * - Both come in with the old key and fetch the new one; whoever is excluded in it finds no way in.
  * - A peer whose token has run out gets in with the old key, but no new one.
@@ -358,6 +362,33 @@ async function copied(x: Scene): Promise<void> {
 	}
 }
 
+/** C came in through B, and A excludes B: C stays in if it follows A from now on. */
+async function orphan(x: Scene): Promise<void> {
+	const invite = { invite: { groups: ["visitors"] } };
+	const [a, b, c] = [x.node(0, invite), x.node(1, invite), x.node(2, invite)];
+	await Promise.all([a, b, c].map(start));
+	const [adminA, adminB, adminC] = await Promise.all([a, b, c].map((n) => adminOf(x, n)));
+	const accept = async (from: Node, admin: RpcConn, to: RpcConn, ...more: Value[]) => {
+		const v = await invokeName(admin, "admin.invites.create", [{ groups: ["visitors"], net: true }]);
+		const [host, port] = from.addr.split(":");
+		return invokeName(to, "admin.invites.accept", [inviteText({ ...parseInvite(get(v, "text") as string), addrs: [parseMultiaddr(`/ip4/${host}/tcp/${port}`)] }), ...more]);
+	};
+	await accept(a, adminA!, adminB!);
+	await accept(b, adminB!, adminC!);
+	await invokeName(adminA!, "admin.key.renew", [{ out: [parsePeerIdText(b.peer)] }]);
+	const next = async (admin: RpcConn) => get(await keyStatus(admin), "next");
+	const soon = await next(adminA!);
+	assert.ok(soon, "A has renewed");
+	await accept(a, adminA!, adminC!);
+	await new Promise((r) => setTimeout(r, 500));
+	assert.notEqual(await next(adminC!), soon, "C still follows B");
+	await accept(a, adminA!, adminC!, null, false, true);
+	await until(`${c.lang} has the key of A`, async () => (await next(adminC!)) === soon);
+	await until(`${c.lang} knows that B is excluded`, async () => existsSync(join(c.dir, RENEWALS_FILE)) && isExcluded(ringOf(c), parsePeerIdText(b.peer)));
+	await assert.rejects(accept(c, adminC!, adminA!, null, false, true), /follows nobody/, `${a.lang} follows nobody`);
+	x.checks += 5;
+}
+
 /** A renews 87 days ago, while its device B and its guest C are off: both come back with the old key. */
 async function away(x: Scene): Promise<void> {
 	const invite = { invite: { groups: ["visitors"] } };
@@ -410,9 +441,11 @@ async function services(x: Scene): Promise<void> {
 		const n = x.node(i, { ...trust, connect: { pkarr: false, lookup: false, punch: false, keep: [ticket] } });
 		mkdirSync(join(n.dir, "held"), { recursive: true });
 		saveHeld(join(n.dir, "held"), await token(parsePeerIdText(n.peer), DAY));
+		const started = Date.now();
 		await start(n);
 		const admin = await adminOf(x, n);
-		await until(`${n.lang} fetches the key`, async () => get(await keyStatus(admin), "since") === at + RENEWAL_SPREAD_MS);
+		// it applies in the network for 80 days, but here only since the node has it
+		await until(`${n.lang} fetches the key`, async () => (get(await keyStatus(admin), "since") as number) >= started);
 		// written right after the answer changes
 		await until(`the file of ${n.lang} names the new key`, async () => ringAt(loadKeyRing(join(n.dir, RENEWALS_FILE), APP_KEY), Date.now()).active === key);
 		assert.equal(get(await keyStatus(admin), "role"), "right");
@@ -434,7 +467,7 @@ const rotations: Array<[Lang, Lang, Lang]> = only ? [[only, only, only]] : ROTAT
 let total = 0;
 for (const profile of ["classic", "pq"] as Profile[]) {
 	// every scene has nodes and folders of its own
-	const rows = await Promise.all(rotations.flatMap((langs) => [people, thief, copied, away, services].map(async (scene) => ({ langs, name: scene.name, n: await rotation(langs, profile, scene) }))));
+	const rows = await Promise.all(rotations.flatMap((langs) => [people, thief, copied, orphan, away, services].map(async (scene) => ({ langs, name: scene.name, n: await rotation(langs, profile, scene) }))));
 	for (const { langs: [a, b, c], name, n } of rows) {
 		console.log(`keys ${profile} ${name} A=${a} B=${b} C=${c}: ${n} checks`);
 		total += n;

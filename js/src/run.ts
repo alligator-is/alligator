@@ -280,6 +280,15 @@ export function acceptDevice(n: RunningNode, text: string, opts?: { signal?: Abo
 }
 
 /**
+ * Accepts an invitation like `acceptInvite`, and from now on this node takes the key of the network
+ * from the inviting node, instead of the one through whom it came in (2.6): for a guest whose inviting
+ * node is excluded. A node that renews the key itself refuses.
+ */
+export function acceptFollowing(n: RunningNode, text: string, opts?: InviteAcceptOptions): Promise<InviteAccepted> {
+	return n.acceptInvite(text, { ...opts, follow: true });
+}
+
+/**
  * The node dials `peer` itself (12.1, PLANUNG D4): with its own identity and its own tokens
  * from `held/`, also over relay addresses (over an open connection to the relay, VM6c). The
  * connection serves the node's functions, goes into the node's pool and shows in

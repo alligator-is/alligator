@@ -5,7 +5,7 @@
  */
 import { existsSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { type Authorizer, bundleAllows, type CallFacts, holdsValidToken, rootScopeOf, tokenRef } from "./authorizer.ts";
+import { type Authorizer, bundleAllows, type CallFacts, holdsValidToken, rootScopeOf, type TokenBundle, tokenRef } from "./authorizer.ts";
 import { equalBytes, toHex } from "./bytes.ts";
 import { CODE } from "./callstate.ts";
 import type { PeerId } from "./identity.ts";
@@ -14,7 +14,7 @@ import { isInvitation, loadInviteRecords } from "./invite-records.ts";
 import { KEY_TODO_FILE, saveKeyTodo } from "./key-todo.ts";
 import { type HeldFrom, heldDir, loadHeldFrom, loadHeldRoot, type NodeSetup, saveHeldFrom } from "./node.ts";
 import { isExcluded, isMarkedOut, type KnownRenewal, MAX_RENEWAL_PATH, type Renewal, type RenewalEntry, renewalMark, type RenewalSigner, type RenewalTrust, sayAll } from "./renewals.ts";
-import { createRoot } from "./roots.ts";
+import { createRoot, inspectToken, tokenExpiry } from "./roots.ts";
 import { callError } from "./rpc.ts";
 
 /** The right to renew the key of the network, given by a root without a scope. There is no method of this name. */
@@ -40,32 +40,63 @@ function strictRoots(az: Authorizer, ownRoot: Uint8Array): Uint8Array[] {
 
 const devicesOf = (n: NodeSetup): InviteDevice[] => loadInviteDevices(dirname(n.path)).devices;
 
+type Followed = { bundle: TokenBundle; ref: Uint8Array; from: HeldFrom; rootId: Uint8Array | undefined };
+
 /** The inviting nodes through which this one came into the network (`key` in `.from`), with their invitation root. */
-function followed(n: NodeSetup): Array<{ from: HeldFrom; rootId: Uint8Array | undefined }> {
+function followed(n: NodeSetup): Followed[] {
 	const dir = heldDir(n.path);
-	return n.held.flatMap((b) => {
-		const ref = tokenRef(b.token);
+	return n.held.flatMap((bundle) => {
+		const ref = tokenRef(bundle.token);
 		const from = loadHeldFrom(dir, ref);
-		return from?.key ? [{ from, rootId: loadHeldRoot(dir, ref) }] : [];
+		return from?.key ? [{ bundle, ref, from, rootId: loadHeldRoot(dir, ref) }] : [];
 	});
+}
+
+/**
+ * The tokens (their ref as hex) through which this node follows somebody who is gone: the token has run
+ * out, or the inviting node is excluded and is not only a lost device. Then nothing keeps this node from
+ * following another one (2.6, PLANUNG NS5).
+ */
+export async function goneInviters(n: NodeSetup): Promise<Set<string>> {
+	const gone = new Set<string>();
+	for (const f of followed(n)) {
+		const until = f.rootId && (await inspectToken(f.bundle.token, f.rootId).then(tokenExpiry, () => undefined));
+		if (!until || until.getTime() <= n.keys.now() || knownGroup(n, f.from, f.rootId).length === 0) gone.add(toHex(f.ref));
+	}
+	return gone;
+}
+
+/** Those it still follows. */
+const stillFollowed = (n: NodeSetup, gone: ReadonlySet<string>): Followed[] => followed(n).filter((f) => !gone.has(toHex(f.ref)));
+
+/** A guest whose inviting node is gone: nobody renews its key any more, until it follows another one. */
+export const isOrphan = (n: NodeSetup, gone: ReadonlySet<string>): boolean => n.keyTodo.guest && stillFollowed(n, gone).length === 0;
+
+/** From now on this node follows `peer` and its devices only: the others lose `key` and `guest`. */
+export function followOnly(n: NodeSetup, peer: PeerId): void {
+	for (const { ref, from } of followed(n)) {
+		if (among(fromGroup(from), peer)) continue;
+		const { key: _key, guest: _guest, ...rest } = from;
+		saveHeldFrom(heldDir(n.path), ref, rest);
+	}
 }
 
 /**
  * Does the inviting node `peer` count for the key from now on? Only the one through which this node
  * comes into the network: not if it already follows another one, and not if others came in through
  * it. Otherwise two nodes that invite each other could exclude each other's devices. That others came
- * in through it is written down (`founder`): the records that show it can go.
+ * in through it is written down (`founder`): the records that show it can go. `gone`: {@link goneInviters}.
  */
-export function followsInviter(n: NodeSetup, peer: PeerId): boolean {
+export function followsInviter(n: NodeSetup, peer: PeerId, gone: ReadonlySet<string> = new Set()): boolean {
 	if (!readInviteDevices(dirname(n.path))) throw callError(CODE.internal, "invites/devices cannot be read");
-	const now = followed(n);
+	const now = stillFollowed(n, gone);
 	if (now.length > 0) return now.some((f) => among(fromGroup(f.from), peer));
 	return n.keyTodo.guest || (!n.keyTodo.founder && devicesOf(n).length === 0 && !loadInviteRecords(dirname(n.path)).some((r) => r.redeemed.length > 0));
 }
 
 /** Does this node follow another inviting node already? Two invitations may be accepted at the same time. */
-export function followsAnother(n: NodeSetup, peer: PeerId): boolean {
-	const now = followed(n);
+export function followsAnother(n: NodeSetup, peer: PeerId, gone: ReadonlySet<string> = new Set()): boolean {
+	const now = stillFollowed(n, gone);
 	return now.length > 0 && !now.some((f) => among(fromGroup(f.from), peer));
 }
 

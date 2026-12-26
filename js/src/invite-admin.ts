@@ -183,14 +183,15 @@ export function adminInviteMethods(n: NodeSetup, s: AdminState, ids = ADMIN_INVI
 			await syncInvites(n, s.conns.keys());
 			return count;
 		}),
-		method("admin.invites.accept", ids.accept, [1, 3], "[invite-text, ? back-groups / null, ? device]", async (a) => {
-			const [text, groups, device] = a;
+		method("admin.invites.accept", ids.accept, [1, 4], "[invite-text, ? back-groups / null, ? device, ? follow]", async (a) => {
+			const [text, groups, device, follow] = a;
 			const back = groups === null ? undefined : groups;
 			if (typeof text !== "string") throw bad("invite-text must be tstr");
 			if (back !== undefined && (!Array.isArray(back) || !back.every(isName))) throw bad("back-groups must be a list of group names");
 			if (device !== undefined && typeof device !== "boolean") throw bad("device must be bool");
+			if (follow !== undefined && typeof follow !== "boolean") throw bad("follow must be bool");
 			if (!dial) throw callError(CODE.unreachable, "node cannot dial");
-			const r = await acceptInviteWith({ dial, setup: n }, text, { ...(back === undefined ? {} : { backGroups: back as string[] }), ...(device ? { device } : {}) });
+			const r = await acceptInviteWith({ dial, setup: n }, text, { ...(back === undefined ? {} : { backGroups: back as string[] }), ...(device ? { device } : {}), ...(follow ? { follow } : {}) });
 			return { peer: r.peer, root: r.rootId, ref: r.ref, back: r.back, device: r.device };
 		}),
 		{

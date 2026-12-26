@@ -195,8 +195,8 @@ func AdminInviteMethods(n *NodeSetup, s *AdminState, ids AdminInviteMethodIDs, d
 			return count, nil
 		}},
 		{Name: "admin.invites.accept", ID: ids.Accept, Describe: AdminDescribe["admin.invites.accept"], Handler: func(ctx context.Context, r Request) (any, error) {
-			if len(r.Args) < 1 || len(r.Args) > 3 {
-				return nil, badRequest("[invite-text, ? back-groups / null, ? device]")
+			if len(r.Args) < 1 || len(r.Args) > 4 {
+				return nil, badRequest("[invite-text, ? back-groups / null, ? device, ? follow]")
 			}
 			text, ok := r.Args[0].(string)
 			if !ok {
@@ -217,17 +217,22 @@ func AdminInviteMethods(n *NodeSetup, s *AdminState, ids AdminInviteMethodIDs, d
 					return nil, badRequest("back-groups must be a list of group names")
 				}
 			}
-			device := false
+			device, follow := false, false
 			if len(r.Args) > 2 {
 				if device, ok = r.Args[2].(bool); !ok {
 					return nil, badRequest("device must be bool")
+				}
+			}
+			if len(r.Args) > 3 {
+				if follow, ok = r.Args[3].(bool); !ok {
+					return nil, badRequest("follow must be bool")
 				}
 			}
 			if dial == nil {
 				return nil, NewCallError(CodeUnreachable, "node cannot dial")
 			}
 			// without n.mu: dialing reads the own tokens under it
-			acc, err := acceptInviteWith(ctx, dial, n, text, back, device)
+			acc, err := acceptInviteWith(ctx, dial, n, text, back, device, follow)
 			if err != nil {
 				return nil, err
 			}

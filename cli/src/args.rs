@@ -32,6 +32,7 @@ const FLAGS: &[&str] = &[
     "confirm",
     "mutual",
     "device",
+    "follow",
     "net",
     "anywhere",
     "yes",

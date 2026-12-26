@@ -141,14 +141,24 @@ func inviteAnswerOf(n *NodeSetup, v any) (rootID []byte, b TokenBundle, devices 
 // invite, 429, 404); whenever accepting fails, also after an answer that is not valid, a new
 // counter-token is revoked again (PLANUNG IW9). asDevice: take the inviting node as an own device
 // (EL23). That is for the caller to decide, not for the invitation: it may use all groups here from
-// then on and report other devices as lost (PLANUNG IW5).
-func acceptInviteWith(ctx context.Context, dial InviteDial, n *NodeSetup, text string, backGroups []string, asDevice bool) (InviteAccepted, error) {
+// then on and report other devices as lost (PLANUNG IW5). follow: from now on this node takes the key of
+// the network from A, whoever it followed before (2.6, PLANUNG NS5).
+func acceptInviteWith(ctx context.Context, dial InviteDial, n *NodeSetup, text string, backGroups []string, asDevice, follow bool) (InviteAccepted, error) {
 	inv, err := ParseInvite(text)
 	if err != nil {
 		return InviteAccepted{}, badRequest("%s", strings.TrimPrefix(err.Error(), "alligator: "))
 	}
-	if inv.Net != "" && !slices.Contains(NodeKeysNow(n.Keys).Accept, inv.Net) {
-		return InviteAccepted{}, badRequest("invitation for another network")
+	other, founder := badRequest("invitation for another network"), badRequest("this node renews the network key itself, it follows nobody")
+	n.mu.Lock()
+	leads, orphan := n.KeyTodo.Founder, isOrphan(n)
+	n.mu.Unlock()
+	if follow && leads {
+		return InviteAccepted{}, founder
+	}
+	// whoever followed somebody who is gone may have missed the newer keys: then the handshake decides
+	missed := inv.Net != "" && !slices.Contains(NodeKeysNow(n.Keys).Accept, inv.Net)
+	if missed && !follow && !orphan {
+		return InviteAccepted{}, other
 	}
 	// an own device sends its root with all own invite.groups (EL23, PLANUNG IG1)
 	device := inv.Flags&InviteDevice != 0
@@ -169,6 +179,9 @@ func acceptInviteWith(ctx context.Context, dial InviteDial, n *NodeSetup, text s
 	}
 	conn, err := dial(ctx, inv.PeerID, inv.Addrs)
 	if err != nil {
+		if missed {
+			return InviteAccepted{}, other
+		}
 		text := "inviting node unreachable"
 		if why := relayReason(err); why != nil {
 			text = why.Error() // only the relay was in the way (RF6), now or at the last attempt (RF17)
@@ -183,6 +196,10 @@ func acceptInviteWith(ctx context.Context, dial InviteDial, n *NodeSetup, text s
 	first := false
 	if err = noteRole(n); err == nil {
 		first, err = followsInviter(n, inv.PeerID)
+		first = first || follow
+	}
+	if err == nil && follow && n.KeyTodo.Founder {
+		err = founder
 	}
 	if err == nil && backGroups != nil && inv.Flags&InviteMutual != 0 {
 		var r InviteRecord
@@ -222,10 +239,13 @@ func acceptInviteWith(ctx context.Context, dial InviteDial, n *NodeSetup, text s
 		return failed(err)
 	}
 	n.mu.Lock()
-	key := first && !followsAnother(n, inv.PeerID)
+	key := first && (follow || !followsAnother(n, inv.PeerID))
 	// a node that others came in through never becomes a guest, also not of one it follows already
 	guest := key && !n.KeyTodo.Founder && (!device || inv.Flags&InviteGuest != 0)
 	ref, err := keepInviteToken(n, rootID, b, heldFrom{Peer: inv.PeerID, At: uint64(time.Now().Unix()), Devices: devices, Key: key, Guest: guest, Settled: true})
+	if err == nil && key {
+		err = followOnly(n, inv.PeerID)
+	}
 	if err == nil {
 		if guest {
 			n.KeyTodo.Guest = true
@@ -262,14 +282,21 @@ func acceptInviteWith(ctx context.Context, dial InviteDial, n *NodeSetup, text s
 // held/<token-ref>.root. The returned connection belongs to the node's pool (do not close
 // it) and is admitted at once (EL12). An invitation for an own device is refused, see AcceptDevice.
 func AcceptInvite(ctx context.Context, n *RunningNode, text string, backGroups []string) (InviteAccepted, error) {
-	return acceptInviteWith(ctx, inviteConnect(n), n.Setup, text, backGroups, false)
+	return acceptInviteWith(ctx, inviteConnect(n), n.Setup, text, backGroups, false, false)
+}
+
+// AcceptFollowing accepts an invitation like AcceptInvite, and from now on this node takes the key of the
+// network from the inviting node, instead of the one through whom it came in (2.6): for a guest whose
+// inviting node is excluded. A node that renews the key itself refuses.
+func AcceptFollowing(ctx context.Context, n *RunningNode, text string, backGroups []string) (InviteAccepted, error) {
+	return acceptInviteWith(ctx, inviteConnect(n), n.Setup, text, backGroups, false, true)
 }
 
 // AcceptDevice accepts an invitation for an own device (EL23): each node takes the other as a device of
 // the same person. It may use all groups of invite.groups here from then on and report other devices as
 // lost, so ask before calling this. AcceptInvite refuses such an invitation.
 func AcceptDevice(ctx context.Context, n *RunningNode, text string) (InviteAccepted, error) {
-	return acceptInviteWith(ctx, inviteConnect(n), n.Setup, text, nil, true)
+	return acceptInviteWith(ctx, inviteConnect(n), n.Setup, text, nil, true, false)
 }
 
 // inviteConnect is the dialing of AcceptInvite, AcceptDevice and admin.invites.accept: the preferred

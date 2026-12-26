@@ -6,7 +6,7 @@ import type { Value } from "./cbor.ts";
 import { decodeFrames, encodeFrames, type Frame } from "./frames.ts";
 import { HASH_SIZE } from "./hello.ts";
 import { createIdentity } from "./identity.ts";
-import { admitConn, admitPeer, createGate, DEFAULT_LIMITS, handshakeDone, ipKey, releaseConn, serveNode, type Limits } from "./limits.ts";
+import { admitConn, admitPeer, createGate, DEFAULT_LIMITS, handshakeDone, ipKey, rejectReason, releaseConn, serveNode, type Limits } from "./limits.ts";
 import { createManifestCache, METHOD } from "./manifest.ts";
 import type { HandshakeConfig } from "./noise.ts";
 import { callError, closeRpc, CODE, createService, describe, invoke, invokeName, isCallError, serveRpc, truncateUtf8, type RpcConfig, type RpcConn, type Service } from "./rpc.ts";
@@ -281,8 +281,16 @@ test("limits per 9.2", () => {
 	g = createGate({ ...DEFAULT_LIMITS, handshakes: 1 });
 	const a = admitConn(g, "192.0.2.1")!;
 	assert.equal(admitConn(g, "192.0.2.2"), undefined, "running handshakes");
+	assert.equal(rejectReason(g, "192.0.2.2"), "handshakes");
 	handshakeDone(g, a);
 	assert.ok(admitConn(g, "192.0.2.2"));
+
+	// what the audit log says, also while the table of handshakes is full
+	for (const [limits, why] of [[{ perIp: 2, handshakeRate: 100 }, "ip"], [{ perIp: 100, handshakeRate: 2 }, "rate"]] as const) {
+		g = createGate({ ...DEFAULT_LIMITS, ...limits, handshakes: 2 });
+		for (let i = 0; i < 2; i++) assert.ok(admitConn(g, "192.0.2.1"));
+		assert.deepEqual([admitConn(g, "192.0.2.1"), rejectReason(g, "192.0.2.1")], [undefined, why]);
+	}
 });
 
 test("listener: limit per peer ID", async (t) => {

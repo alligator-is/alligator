@@ -460,10 +460,24 @@ func TestGateLimits(t *testing.T) {
 	if _, ok := AdmitConn(g, ip2); ok {
 		t.Fatal("limit of running handshakes")
 	}
+	wantEqual(t, "why", RejectReason(g, ip2), "handshakes")
 	HandshakeDone(g, a)
 	if _, ok := AdmitConn(g, ip2); !ok {
 		t.Fatal("after handshake end")
 	}
+	// what the audit log says, also while the table of handshakes is full
+	g = NewGate(Limits{Total: 100, PerPeer: 4, PerIP: 2, Handshakes: 2, HandshakeRate: 100})
+	for range 2 {
+		AdmitConn(g, ip1)
+	}
+	_, ok = AdmitConn(g, ip1)
+	wantEqual(t, "per IP", []any{ok, RejectReason(g, ip1)}, []any{false, "ip"})
+	g = NewGate(Limits{Total: 100, PerPeer: 4, PerIP: 100, Handshakes: 2, HandshakeRate: 2})
+	for range 2 {
+		AdmitConn(g, ip1)
+	}
+	_, ok = AdmitConn(g, ip1)
+	wantEqual(t, "rate", []any{ok, RejectReason(g, ip1)}, []any{false, "rate"})
 }
 
 func TestListenerPerPeerLimit(t *testing.T) {

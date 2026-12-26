@@ -539,8 +539,24 @@ fn limits() {
         admit_conn(&g, ip("192.0.2.2"), now).is_none(),
         "running handshakes, and none of them can be closed"
     );
+    assert_eq!(reject_reason(&g, ip("192.0.2.2")), "handshakes");
     assert!(handshake_done(&g, &a));
     assert!(admit_conn(&g, ip("192.0.2.2"), now).is_some());
+
+    // what the audit log says, also while the table of handshakes is full
+    for (per_ip, handshake_rate, why) in [(2, 100, "ip"), (100, 2, "rate")] {
+        let g = create_gate(Limits {
+            per_ip,
+            handshake_rate,
+            handshakes: 2,
+            ..DEFAULT_LIMITS
+        });
+        for _ in 0..2 {
+            assert!(admit_conn(&g, ip("192.0.2.1"), now).is_some());
+        }
+        assert!(admit_conn(&g, ip("192.0.2.1"), now).is_none());
+        assert_eq!(reject_reason(&g, ip("192.0.2.1")), why);
+    }
 }
 
 #[tokio::test]

@@ -305,7 +305,7 @@ export const ADMIN_DESCRIBE: { [name: string]: { [key: string]: Value } } = {
 	"admin.invites.revoke": { desc: "revoke the tokens of an invitation, of all or one peer, and close it", args: tuple(strS("id"), bytesS("peer-id", true)), result: { t: "uint" } },
 	"admin.invites.accept": {
 		desc: "redeem an invitation of another node; the token goes to held/",
-		args: tuple(strS("invite-text"), { t: "union", elems: [{ t: "array", items: { t: "str" }, max: MAX_INVITE_GROUPS }, NULL], opt: true, desc: "back-groups" }, { t: "bool", opt: true, desc: "device" }),
+		args: tuple(strS("invite-text"), { t: "union", elems: [{ t: "array", items: { t: "str" }, max: MAX_INVITE_GROUPS }, NULL], opt: true, desc: "back-groups" }, { t: "bool", opt: true, desc: "device" }, { t: "bool", opt: true, desc: "follow" }),
 		result: { t: "struct", fields: { peer: { t: "bytes" }, root: { t: "bytes" }, ref: { t: "bytes" }, back: { t: "bool" }, device: { t: "bool" } } },
 	},
 	"admin.invites.pending": {
