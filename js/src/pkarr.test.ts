@@ -118,6 +118,8 @@ test("one relay that fails keeps the entry from no other, and the node tries aga
 	assert.match((await loop.first)!, /500/);
 	up = true;
 	const n = got.length;
+	// as long as a slow computer needs; only then the time in which nothing more may come
+	for (const end = Date.now() + 10_000; got.length < n + 2 && Date.now() < end; ) await new Promise((r) => setTimeout(r, 10));
 	await new Promise((r) => setTimeout(r, 300));
 	assert.equal(got.length, n + 2, "once more, then after the usual time");
 	loop.stop();

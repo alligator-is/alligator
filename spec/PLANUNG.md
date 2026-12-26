@@ -53,7 +53,7 @@ Punkt ist am Code geprüft: vor der Arbeit daran nachsehen, ob er noch gilt.
 | SA1 bis SA5 | PN1 | Den laufenden Knoten mit dem Aufruf übergeben; `held/` im Betrieb neu lesen; klarer Grund ohne Token; `dev` für mehrere Entwickler; ein Name für mehrere Instanzen. |
 | Schritt 8 | PN1 | Ob `alligator dev <app>` auch Apps starten soll. |
 | MB25 | MB | Tests suchen einen freien Port und geben ihn kurz frei; unter Last nimmt ihn selten ein anderes Programm. |
-| – | – | **Tests mit engen Zeiten** in TypeScript: Läuft die ganze Suite in mehreren Teilen zugleich, scheitert ab und zu einer, einzeln nie: `mdns` (falsche Antwort zuerst; fünf Antworten je Sekunde), `mainline-run` („not in time: tomorrow“), `pkarr` („once more, then after the usual time“, ein Fenster von 20 ms), `websocket` („only after the second period“). |
+| – | – | **Tests mit engen Zeiten** in TypeScript: Läuft die ganze Suite in mehreren Teilen zugleich, scheitert ab und zu einer, einzeln nie: `mdns` (falsche Antwort zuerst; fünf Antworten je Sekunde), `mainline-run` („not in time: tomorrow“), `websocket` („only after the second period“). |
 
 **Bewusst so gelassen** (Gründe im Archiv)
 

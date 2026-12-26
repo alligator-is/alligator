@@ -321,6 +321,13 @@ mod tests {
         assert!(first.is_some());
         up.store(true, SeqCst);
         let n = got.load(SeqCst);
+        // as long as a slow computer needs; only then the time in which nothing more may come
+        for _ in 0..1000 {
+            if got.load(SeqCst) >= n + 2 {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
         tokio::time::sleep(Duration::from_millis(300)).await;
         assert_eq!(got.load(SeqCst), n + 2, "once more, then the usual time");
         task.abort();

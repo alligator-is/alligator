@@ -276,12 +276,11 @@ func TestPkarrRelayLimits(t *testing.T) {
 func TestPkarrOtherRelays(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	var up atomic.Bool
-	var got atomic.Int32
+	var got, asked atomic.Int32
 	good := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { got.Add(1); w.WriteHeader(204) }))
 	defer good.Close()
 	bad := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		if up.Load() {
+		if asked.Add(1) > 2 { // fails below once directly and once in the loop
 			w.WriteHeader(204)
 		} else {
 			w.WriteHeader(500)
@@ -296,11 +295,11 @@ func TestPkarrOtherRelays(t *testing.T) {
 	if err := startPkarrLoop(ctx, func() error { return handToRelays(ctx, []string{bad.URL, good.URL}, entries) }, 20*time.Millisecond); err == nil {
 		t.Fatal("no error of the first time")
 	}
-	up.Store(true)
-	n := got.Load()
+	// 2 directly, 2 the first time in the loop, 2 once more; only then the time in which nothing more may come
+	eventually(t, "not once more", func() bool { return got.Load() >= 6 })
 	time.Sleep(300 * time.Millisecond)
-	if got.Load() != n+2 {
-		t.Error("once more, then after the usual time:", got.Load()-n)
+	if got.Load() != 6 {
+		t.Error("once more, then after the usual time:", got.Load())
 	}
 }
 
