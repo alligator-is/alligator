@@ -1,4 +1,4 @@
-# Alligator v2 – Protokoll-Spezifikation (Entwurf 0.187)
+# Alligator v2 – Protokoll-Spezifikation (Entwurf 0.188)
 
 Ziel: verschlüsseltes Peer-to-Peer-RPC mit **minimalem Traffic**, nativ implementierbar in
 Rust, Go und JS/TS ohne FFI. Nachfolger von Alligator 1.x (secret-handshake +
@@ -15,7 +15,7 @@ Bausteine:
 | Encoding      | CBOR (RFC 8949) mit festem Wertemodell (5.4), Frames als CBOR-Sequenz (RFC 8742) |
 | Aufrufmodell  | ein Grundelement: Argumente, optional Ein-/Ausgabe-Stream, Ergebnis; plus `notify` |
 | Rechte        | Biscuit-Tokens (Datalog v3.0), lokal geprüft, per Hash gecacht; hybride Roots mit ML-DSA-65-Siegel |
-| Metadaten     | Padding-Stufen und Deck-Traffic (Abschnitt 5.3), verdeckte IDs in der Discovery |
+| Metadaten     | Padding (Abschnitt 5.3), verdeckte IDs in der Discovery |
 | Schema        | CDDL (RFC 8610), siehe Anhang C; Argument-Schemas der Methoden in `$describe` (7.2) |
 | Verwaltung    | Admin-API, Token-Textformat, Schlüsseldatei des Roots (Abschnitt 11) |
 | Verbindungen  | Verbindungsmanager, Erreichbarkeit, Relay, Hole Punching, Lastverteilung (Abschnitt 12) |
@@ -579,7 +579,7 @@ Kompatibilität mit den bisherigen Alligator-Schlüsseln und -Adressen ist **kei
        ist eine Antwort mit gleicher ID, QR, Opcode 0, RCODE 0 und einem SRV zu einem
        der gefragten Namen; die Adressen kommen aus A/AAAA zum SRV-Ziel.
      - **Sparsam fragen** (seit 0.100): Ein Knoten fragt nur, wenn er eine Verbindung braucht
-       und keine offene hat (12.1), nie auf Vorrat und nie in Metadaten-Stufe 2. Bleibt eine
+       und keine offene hat (12.1), nie auf Vorrat. Bleibt eine
        Suche ohne Antwort, fragt er 10 min lang nicht mehr nach diesem Peer, nach einem
        Netzwechsel (12.1) sofort wieder.
      - Danach wählt der Sucher die Adressen mit der Peer-ID: Noise IK prüft den
@@ -625,7 +625,7 @@ Kompatibilität mit den bisherigen Alligator-Schlüsseln und -Adressen ist **kei
        `static-ek`). Die Adressen werden wie fremde gefiltert (oben); der Noise-Handshake
        prüft danach den Schlüssel, ein alter Eintrag kostet nur einen Versuch.
      - Sichtbar bleiben für den Relay die IP-Adressen von Veröffentlichendem und Suchendem und,
-       welcher Name wann kommt. In Metadaten-Stufe 2 ist pkarr ausgeschaltet.
+       welcher Name wann kommt.
   4. Methode `$lookup` bei verbundenen Peers, Relays zuerst (7.1, 12.1).
   5. die eigene DHT (2.1–2.4, seit 0.128; standardmäßig aus, 13.2): findet einen Peer desselben
      Netzes nur mit seiner Peer-ID, ohne Relay und ohne gemeinsame Bekannte.
@@ -1597,8 +1597,6 @@ einen Knoten aufrufen, mit demselben Wettlauf (12.1) und von einem eigenen Port.
   Dass gerade kein Netz da ist und ein Paket nicht hinauskommt, DARF eine Verbindung nicht beenden. Was der
   Verbindungsmanager daraus macht, steht in 12.1 („Netzwechsel“).
 - **Grenzen** (seit 0.167): Verbindungen über QUIC zählen in 9.2 mit denen über TCP und WebSocket zusammen.
-- **Metadaten-Stufe 2** (5.3) gibt es über QUIC nicht: Der Knoten wählt dann nicht darüber, und eine Adresse dafür
-  in `listen` ist ein Fehler (`conflict`). QUIC schickt eigene Pakete zwischen denen im festen Takt.
 - **Fenster:** 4 MB je Stream und 8 MB je Verbindung (9.2), höchstens 256 offene Streams der Gegenseite.
 - **Datagramme** (RFC 9221, seit 0.187) tragen Daten, bei denen nur der neueste Wert zählt (5.7). Ein Knoten SOLL sie
   annehmen und sagt das mit dem Transport-Parameter `max_datagram_frame_size`, mindestens 1200. Fehlt er bei der
@@ -1634,12 +1632,11 @@ CALL [1,5,8,["hi"]]      ──────────▶  (weiß erst jetzt, d
 - Im Profil `pq` kommen ML-KEM-Daten dazu (Abschnitt 4.1).
 - `features` ist ein Bitfeld (uint) für Erweiterungen innerhalb von v2. Unbekannte Bits
   MÜSSEN ignoriert werden. Eine Erweiterung gilt nur, wenn beide Seiten ihr Bit setzen.
-  **Ausnahme: Bits 0–1** sind die gewünschte Metadaten-Stufe (0–2, Abschnitt 5.3). Der
-  Wert 3 ist ungültig (Handshake scheitert). Jede Seite wendet mindestens das Maximum
+  **Ausnahme: Bits 0–1** sind die gewünschte Metadaten-Stufe (0 oder 1, Abschnitt 5.3). Die
+  Werte 2 und 3 sind ungültig (Handshake scheitert). Jede Seite wendet mindestens das Maximum
   aus eigener und gewünschter Stufe an. `HELLO_R` trägt die **angewandte** Stufe;
   meldet der Responder eine kleinere Stufe, als der Initiator wünscht, ist das ein
-  Verbindungsfehler (5.1). Unterstützt ein Knoten die gewünschte Stufe nicht, scheitert
-  der Handshake; bis Stufe 2 umgesetzt ist, SOLL ein Knoten sie nicht anbieten.
+  Verbindungsfehler (5.1).
   **Bit 2** (seit 0.120) gilt nur in `HELLO_I` und ohne Gegenstück in `HELLO_R`: Der Initiator
   stellt nur eine Frage (z. B. die Probe in 12.4) und schließt wieder; die Verbindung nimmt an
   der Auswahl in 5.2 nicht teil. Wer das Bit nicht kennt, behandelt sie wie jede andere.
@@ -1650,8 +1647,8 @@ CALL [1,5,8,["hi"]]      ──────────▶  (weiß erst jetzt, d
   zusammen, wird das HELLO ein Byte länger, auch ab Metadaten-Stufe 1, denn `pad` gleicht das nicht aus. Wer mitliest, sieht daran höchstens,
   dass das Netz seinen Schlüssel schon einmal erneuert hat.
   **Bit 6** (seit 0.168) sagt in `HELLO_I` und `HELLO_R`: Dieser Knoten wählt auch über QUIC (3.2) und versteht Adressen
-  dafür in `node.nat.punch` (12.4) und `node.nat.dialback` (12.2). Er setzt es nicht mit `"connect": {"quic": false}` und nicht
-  in Metadaten-Stufe 2. Auch damit ist das HELLO ein Byte länger; wer mitliest, sieht daran höchstens, dass der
+  dafür in `node.nat.punch` (12.4) und `node.nat.dialback` (12.2). Er setzt es nicht mit `"connect": {"quic": false}`.
+  Auch damit ist das HELLO ein Byte länger; wer mitliest, sieht daran höchstens, dass der
   Knoten QUIC kann.
   Weitere Bits sind nicht definiert. Die Protokollversion selbst steht im Prologue: Eine andere Version
   scheitert bereits an der 1. Nachricht.
@@ -1848,7 +1845,7 @@ und braucht bei Peers keine PQ-Signaturen.
 - Der Klartext jeder Noise-Transport-Nachricht ist eine **CBOR-Sequenz** aus einem
   oder mehreren Frames (max. 65519 Byte Klartext).
 - Ein Frame MUSS vollständig in eine Noise-Nachricht passen. Er darf nicht über mehrere
-  Nachrichten verteilt werden (Ausnahme: Metadaten-Stufe 2, Abschnitt 5.3). Ein einzelner Wert ist damit auf knapp 64 KB begrenzt.
+  Nachrichten verteilt werden. Ein einzelner Wert ist damit auf knapp 64 KB begrenzt.
   Größere Daten werden über einen Stream (kind 1 bis 3) in Teilen übertragen.
 - Werte und ihre Codierung legt Abschnitt 5.4 fest. Ein Decoder MUSS die
   Schachtelungstiefe von CBOR begrenzen (mindestens 32 Ebenen MÜSSEN unterstützt werden,
@@ -1982,7 +1979,6 @@ Sie wird im HELLO ausgehandelt (Abschnitt 4, `features` Bits 0–1).
 |---|---|---|---|
 | 0 | aus | keiner | keine |
 | 1 | **Padding** (**Standard**) | Größen werden gerundet, HELLO hat feste Größe | kleine Nachrichten 26 → 82 Byte; ab ~100 Byte höchstens +11,6 %, meist 1–3 %; Handshake +276 Byte (`classic`) bzw. +274 Byte (`pq`); Leerlauf weiter 0 Byte |
-| 2 | **Konstant** | zusätzlich Zeitpunkte, Volumen und Aktivität | Deck-Traffic, solange die Verbindung offen ist, z. B. 10,2 KB/s ≈ 900 MB/Tag pro Richtung bei 1024 Byte alle 100 ms |
 
 **Padding-Frame**: `PAD = [6, bytes]` (Abschnitt 6.1). Der Empfänger ignoriert ihn
 in jeder Stufe.
@@ -2017,33 +2013,12 @@ echo("hi") in Stufe 1 (82 Byte) | Länge: 2 | CALL: 8 | PAD: 56 | MAC: 16
 1000 Byte Frames in Stufe 1 (1042 Byte) | Länge: 2 | Frames: 1000 | PAD: 24 | MAC: 16
 ```
 
-**Stufe 2** (nicht über QUIC, 3.2): Jede Seite sendet im festen Takt `T` genau eine Noise-Nachricht mit `S` Byte
-Klartext, auch ohne Daten. Frames warten auf den nächsten Takt. Der Klartext hat in
-dieser Stufe ein eigenes Format:
-
-```
-klartext = uint16be(n) ‖ n Byte Frame-Daten ‖ (S − 2 − n) Null-Bytes
-```
-
-Die Frame-Daten aller Nachrichten einer Richtung bilden zusammen **eine** CBOR-Sequenz.
-Ein Frame darf sich hier über mehrere Nachrichten erstrecken; das Byte-Budget (9.2)
-gilt für noch unvollständige Frames mit. `PAD`-Frames sind nicht nötig.
-
-- Standardwerte: `S = 1024`, `T = 100 ms`. Ein Netz KANN andere Werte festlegen. Alle
-  Knoten eines Netzes MÜSSEN dieselben Werte verwenden.
-- **Streng** (Standard): höchstens eine Nachricht pro Takt; der Durchsatz ist auf `S/T`
-  begrenzt. **Mit Bursts** (einstellbar): weitere Nachrichten der Größe `S` im selben
-  Takt sind erlaubt. Das Volumen großer Übertragungen ist dann sichtbar.
-- Verbindungen zu konfigurierten Peers bleiben dauerhaft offen (kein Idle-Timeout),
-  damit Auf- und Abbau keine Aktivität verraten.
-- pkarr, die eigene DHT und die Mainline-DHT sind ausgeschaltet (2, 2.1, 2.5).
-
 **Tarnung** (unabhängig von der Stufe): Über `/tls/ws` auf Port 443 (3.1) sieht eine
 Verbindung aus wie normales HTTPS. Sonst ist das Protokoll an den Handshake-Größen
 erkennbar. TLS kommt dabei zu Noise hinzu; diese doppelte Verschlüsselung gibt es nur
 dort, wo TLS nötig ist (3.1).
 
-**Was bleibt sichtbar**: wer mit wem auf IP-Ebene spricht (verbergen nur Relays oder ein
+**Was bleibt sichtbar**: wann und wie viel ein Knoten sendet, wer mit wem auf IP-Ebene spricht (verbergen nur Relays oder ein
 Anonymisierungsnetz wie Tor), die Adresse eines Responders und damit praktisch seine
 Identität, und in Stufe 1 der erste Kontakt (dann ist `static-ek-i` im HELLO).
 
@@ -2087,8 +2062,7 @@ lokalen Transport und WebSocket ändert sich nichts.
   `stream` ist eine Zahl, die beide Seiten dem Stream geben und die in einer Verbindung nur einmal
   vorkommt. Über QUIC ist es die Stream-ID.
 - **Nachricht:** wie auf einem Byte-Stream (3), mit eigenem Zähler `n` je Stream und Richtung, der bei 0
-  beginnt. Der Wert 2^64 − 1 bleibt frei. Bündelung und Padding (Stufe 0 und 1, 5.3) gelten unverändert;
-  Stufe 2 ist hier noch nicht festgelegt.
+  beginnt. Der Wert 2^64 − 1 bleibt frei. Bündelung und Padding (5.3) gelten unverändert.
 
   ```
   uint16be(Länge) ‖ ChaCha20-Poly1305(stream-key, nonce = 4 Null-Bytes ‖ uint64le(n), ad = leer, klartext)
@@ -3477,9 +3451,8 @@ Die Spezifikation soll gegen folgende Angreifer schützen:
 **Nicht-Ziele** (Restrisiken):
 - **Ein kurzer oder erratbarer `appKey`**: Er geht nur in den Hash des Handshakes ein (4). Wen ein Knoten anwählt, der kann an
   Nachricht 1 beliebig viele Werte durchprobieren, ohne noch einmal gefragt zu werden. Er SOLL darum zufällig sein (11).
-- **Wer mit wem spricht**: Die Metadaten-Stufen (5.3) verbergen Inhalt, Größe und in
-  Stufe 2 auch die Aktivität, aber nicht die IP-Adressen der Gesprächspartner. Ein
-  Relay (12.3) verbirgt die IP-Adressen voreinander, sieht aber selbst, wer mit wem
+- **Wer mit wem spricht, und wann**: Das Padding (5.3) verbirgt die genaue Größe der Nachrichten, aber nicht
+  Zeitpunkte, Menge und die IP-Adressen der Gesprächspartner. Ein Relay (12.3) verbirgt die IP-Adressen voreinander, sieht aber selbst, wer mit wem
   verbunden ist. Vollständig verbirgt das nur ein Anonymisierungsnetz.
 - **Mainline-DHT** (2.5): Wer dort genug Knoten nahe an einem Ziel betreibt, kann einen Eintrag verschwinden lassen,
   aber keinen fälschen. Einen Schutz wie `verify` gibt es in einem öffentlichen Netz nicht.
@@ -3505,7 +3478,7 @@ Jeder Knoten MUSS die folgenden Ressourcen begrenzen. Die Werte sind Empfehlunge
 | Dauer eines Handshakes (über WebSocket ab der TCP-Annahme, mit dem Upgrade, 3.1; bis zur ersten gültigen Transport-Nachricht, 4) | 10 s | Verbindung schließen |
 | Zeit bis zur Zulassung (8.10) | 10 s | Verbindung schließen |
 | Antworten auf `$token` für die Referenzen aus dem HELLO (8.7, seit 0.171) | dreimal die Zeit bis zur Zulassung | ohne diese Tokens weiter |
-| Idle-Timeout | 5 min ohne offene Aufrufe, eingehende `NOTIFY`s mit laufendem Handler eingeschlossen (6.5); ein offener `node.conn.hold` (12.1) zählt als offener Aufruf (nicht in Metadaten-Stufe 2 für konfigurierte Peers) | `$goaway` mit Grund 1 (6.6), dann schließen |
+| Idle-Timeout | 5 min ohne offene Aufrufe, eingehende `NOTIFY`s mit laufendem Handler eingeschlossen (6.5); ein offener `node.conn.hold` (12.1) zählt als offener Aufruf | `$goaway` mit Grund 1 (6.6), dann schließen |
 | offene eingehende Aufrufe pro Verbindung | 64 | `ERROR 429` (6.5) |
 | gepufferte Bytes pro Verbindung (MUSS, 6.5) | 8 MB (Items, die die Anwendung noch nicht abgeholt hat, und zurückgestellte Aufrufe; geschätzt, was es im Speicher belegt) | nicht mehr vom Socket lesen, bis die Anwendung Daten verarbeitet hat (Gegendruck über den Transport; kein Deadlock, weil das Abholen den Puffer leert; Hinweis für Anwendungen in 6.5); ein zurückgestellter Aufruf bekommt `ERROR 429` |
 | Bytes pro Verbindung, die auf das Senden warten (MUSS, 6.5, seit 0.170) | 1 MiB für Items und `NOTIFY`s der Anwendung, 16 MiB insgesamt | die Anwendung wartet; ab 16 MiB nicht mehr vom Socket lesen |
@@ -3769,7 +3742,7 @@ deshalb nur eine Übergangsoption.
 | Rechte                    | replizierte Gruppen/Identitäten (Vollsync)    | Biscuit, lokal geprüft, per Hash gecacht  |
 | Leerlauf                  | App-Ping alle 15 s pro Verbindung             | 0 Byte                                    |
 | Post-Quanten              | nein                                          | Profil `pq` als Standard: Vertraulichkeit, Authentisierung und Roots hybrid |
-| Metadaten                 | Größen und Peer-IDs sichtbar                  | Padding als Standard, Deck-Traffic wählbar, verdeckte IDs |
+| Metadaten                 | Größen und Peer-IDs sichtbar                  | Padding als Standard, verdeckte IDs |
 | Verwaltung                | Admin-App, Identitäten und Gruppen per Replikation | einheitliche Admin-API, Tokens offline signierbar |
 | Erreichbarkeit            | nicht Teil von Alligator 1.x                  | automatischer Aufbau, Relay, Hole Punching, Lastverteilung |
 | Schutz vor Überlastung    | keiner                                        | Grenzen für Verbindungen, Aufrufe, Bytes, Tokens |
@@ -4056,7 +4029,7 @@ andere wählen, nur 94 ist fest für `node.key.sync` (4, Bit 4). `$describe` lie
 Admin-Methode `desc`, `args`, bei Streams `item`, und `result` (7.2); die Schemas stehen
 in `vectors/schema.json` (`admin`) und sind in allen Implementierungen dieselben Bytes.
 `admin.config.set` nimmt ein `struct` mit `mode` (`open`/`closed`), `listen`, `limits`
-(Map mit `uint`), `metadata` (`uint`, 0–2), `adminRemote`, `trustGroupsFrom` (Liste
+(Map mit `uint`), `metadata` (`uint`, 0 oder 1), `adminRemote`, `trustGroupsFrom` (Liste
 von Root-IDs oder `null`, 0.95), `invite` (Map, seit 0.107) und `log` (Map, seit 0.147, nur über den lokalen
 Transport); jeder andere Schlüssel ist
 `unknown`. `limits`, `invite` und `log` ändern nur die angegebenen Schlüssel, die übrigen bleiben;
@@ -4308,17 +4281,17 @@ bleibt die Prüfung nach diesem Abschnitt.
 | `appKey` | ja, oder `appKeyFile` | – | 1 bis 256 Byte UTF-8 (4) |
 | `appKeyFile` | statt `appKey` | – | Pfad einer Datei mit dem `appKey` (seit 0.144, PLANUNG AK3), damit er nicht in `node.json` steht. Genau einer von beiden: beide zusammen `conflict` an `appKeyFile`, keiner `missing` an `appKey`. Leerer Pfad oder unbrauchbarer Inhalt `format`, Datei nicht da oder nicht lesbar `missing`. Weder in `admin.config.get` noch in `.set` |
 | `profile` | nein | `pq` | `pq` oder `classic` |
-| `listen` | nein | `[]` | Multiaddr-Text `/ip4/…`, `/ip6/…`, `/dns/…`, `/dns4/…` oder `/dns6/…`, gefolgt von `/tcp/<port>`; seit 0.87 danach optional `/ws` oder `/tls/ws` und dann optional `/http-path/<pfad>` (3.1); oder seit 0.167 von `/udp/<port>/quic-v1` für QUIC (3.2; mit `metadata: 2` `conflict` an diesem Eintrag, ein Knoten in TypeScript startet damit nicht). Ein Eintrag mit `/tls/ws` (auch als `/wss` geschrieben) braucht `ws.tls` (sonst `conflict` an diesem Eintrag). `/ip4/0.0.0.0/…` lauscht nur über IPv4, `/ip6/::/…` nur über IPv6 (seit 0.79, PLANUNG J1); für beide Familien zwei Einträge, gern mit demselben Port |
+| `listen` | nein | `[]` | Multiaddr-Text `/ip4/…`, `/ip6/…`, `/dns/…`, `/dns4/…` oder `/dns6/…`, gefolgt von `/tcp/<port>`; seit 0.87 danach optional `/ws` oder `/tls/ws` und dann optional `/http-path/<pfad>` (3.1); oder seit 0.167 von `/udp/<port>/quic-v1` für QUIC (3.2; ein Knoten in TypeScript startet damit nicht). Ein Eintrag mit `/tls/ws` (auch als `/wss` geschrieben) braucht `ws.tls` (sonst `conflict` an diesem Eintrag). `/ip4/0.0.0.0/…` lauscht nur über IPv4, `/ip6/::/…` nur über IPv6 (seit 0.79, PLANUNG J1); für beide Familien zwei Einträge, gern mit demselben Port |
 | `announce` | nein | `null` | Adressen des eigenen Records (2): Liste von Multiaddr-Texten (Teilmenge aus 2), höchstens 16, keine doppelt; `null` = die öffentlichen aus `listen`. In `admin.config.get`, nicht in `.set` |
-| `mdns` | nein | aus | mDNS im LAN (2, seit 0.100): `true` = `{"answer": true, "ask": true}`, `false` oder fehlt = beides aus, oder ein Objekt mit `answer` (auf Fragen nach der verdeckten ID antworten) und `ask` (selbst fragen, wenn eine Verbindung gebraucht wird; nach einer Suche ohne Antwort 10 min keine weitere nach demselben Peer, nach einem Netzwechsel, 12.1, wieder sofort); fehlende Teile `false`. Fehler `mdns` `type`, `mdns.<k>` `unknown`/`type`; `ask` mit `metadata: 2` ist ein Fehler `conflict` an `mdns`. `admin.config.get` zeigt immer das Objekt; nicht in `.set` |
-| `connect` | nein | an | Verbindungsmanager (12.1, seit 0.100): `true` oder fehlt = `{"pkarr": true, "lookup": true, "punch": true, "quic": true, "keep": []}`, `false` = Manager sucht nichts, wählt nur Hinweise der Anwendung (seit 0.102; Wartezeiten und Grenzen gelten weiter), oder ein Objekt mit `pkarr` (bei den Relays unter `pkarr` nachsehen, seit 0.142 mit `mainline` auch in der Mainline-DHT, nie in Stufe 2), `lookup` (`$lookup` bei bis zu drei verbundenen Peers, Relays zuerst), `punch` (Hole Punching von selbst, seit 0.108; wirkt nur mit `"nat": {"punch": true}`), `quic` (Adressen für QUIC wählen, 3.2, seit 0.167; ohne Wirkung mit `metadata: 2` und in TypeScript; mit `"connect": false` gilt es für die Hinweise) und `keep` (dauerhafte Peers, seit 0.102: höchstens 16, je eine Peer-ID in Textform oder ein Ticket `alg1…`, dessen Adressen Hinweise für jede Verbindung zu diesem Peer sind (seit 0.118), keine Peer-ID doppelt, nicht die eigene); fehlende Teile wie bei `true`. Fehler wie bei `nat`; `keep` keine Liste oder Eintrag kein Text `type`, ungültig `format`, doppelt `duplicate`, mehr als 16 `range`, die eigene Peer-ID beim Start. `admin.config.get` zeigt das Objekt oder `false`; nicht in `.set` |
+| `mdns` | nein | aus | mDNS im LAN (2, seit 0.100): `true` = `{"answer": true, "ask": true}`, `false` oder fehlt = beides aus, oder ein Objekt mit `answer` (auf Fragen nach der verdeckten ID antworten) und `ask` (selbst fragen, wenn eine Verbindung gebraucht wird; nach einer Suche ohne Antwort 10 min keine weitere nach demselben Peer, nach einem Netzwechsel, 12.1, wieder sofort); fehlende Teile `false`. Fehler `mdns` `type`, `mdns.<k>` `unknown`/`type`. `admin.config.get` zeigt immer das Objekt; nicht in `.set` |
+| `connect` | nein | an | Verbindungsmanager (12.1, seit 0.100): `true` oder fehlt = `{"pkarr": true, "lookup": true, "punch": true, "quic": true, "keep": []}`, `false` = Manager sucht nichts, wählt nur Hinweise der Anwendung (seit 0.102; Wartezeiten und Grenzen gelten weiter), oder ein Objekt mit `pkarr` (bei den Relays unter `pkarr` nachsehen, seit 0.142 mit `mainline` auch in der Mainline-DHT), `lookup` (`$lookup` bei bis zu drei verbundenen Peers, Relays zuerst), `punch` (Hole Punching von selbst, seit 0.108; wirkt nur mit `"nat": {"punch": true}`), `quic` (Adressen für QUIC wählen, 3.2, seit 0.167; ohne Wirkung in TypeScript; mit `"connect": false` gilt es für die Hinweise) und `keep` (dauerhafte Peers, seit 0.102: höchstens 16, je eine Peer-ID in Textform oder ein Ticket `alg1…`, dessen Adressen Hinweise für jede Verbindung zu diesem Peer sind (seit 0.118), keine Peer-ID doppelt, nicht die eigene); fehlende Teile wie bei `true`. Fehler wie bei `nat`; `keep` keine Liste oder Eintrag kein Text `type`, ungültig `format`, doppelt `duplicate`, mehr als 16 `range`, die eigene Peer-ID beim Start. `admin.config.get` zeigt das Objekt oder `false`; nicht in `.set` |
 | `peers` | nein | `{}` | Andere Knoten beim Namen (seit 0.112, PLANUNG PF5): Objekt von einem Namen auf eine Peer-ID in Textform oder ein Ticket `alg1…` (2), höchstens 64 Einträge. Ein Name hat 1 bis 64 Zeichen aus `A–Z a–z 0–9 - _ .`; zwei Namen dürfen denselben Peer meinen. Die Bibliothek liefert die Peer-ID zu einem Namen (12.1, `namedPeer`); die Adressen eines Tickets sind Hinweise für jede Verbindung zu diesem Peer. Ein Eintrag gibt keine Rechte. Fehler: `peers` kein Objekt `type`, mehr als 64 `range`; `peers.<name>` ungültiger Name `format`, kein Text `type`, weder Peer-ID noch Ticket `format`; die eigene Peer-ID beim Start. In `admin.config.get`, nicht in `.set` |
-| `pkarr` | nein | `[]` | Höchstens 8 URLs von pkarr-Relays (`http://` oder `https://`, dann ein Host; höchstens 256 Zeichen, sichtbares ASCII ohne `?` und `#`); leer = pkarr aus (2, 13.2). Mit `metadata: 2` ein Fehler (`conflict`). In `admin.config.get`, nicht in `.set` |
-| `dht` | nein | `false` | Eigene DHT (2.1–2.4, seit 0.121). Der Knoten öffnet damit einen UDP-Port (seit 0.126), veröffentlicht seine Adressen und findet andere nur mit der Peer-ID (seit 0.128). `false` = aus, `true` = an mit allen Standardwerten, oder ein Objekt (auch `{}`) = an mit `mode` (`auto`, `server` oder `client`, Standard `auto`: Server, solange der Knoten von außen erreichbar ist), `port` (UDP-Port eines Servers, 1–65535, oder `null` = die Nummer der ersten Adresse für QUIC aus `listen` (seit 0.167), sonst der ersten für TCP, Standard; Regeln in 2.3), `bootstrap` (höchstens 16 Startkontakte `<ip4\|ip6\|dns\|dns4\|dns6>/udp/<port>`, optional mit `/alg-dht/<peer-id>`, Port nicht 0, keiner doppelt; Standard `[]`), `scope` (`public`, Standard, oder `lan` für Netze, die ganz privat sind), `verify` (nur Kontakte, die ein Token mit dem Recht auf `node.dht.join` zeigen, Standard `false`; 2.3, wirkt seit 0.129), `paths` (getrennte Pfade je Suche, 1–4, Standard 1; 2.4, wirkt seit 0.129) und `perSubnet` (Kontakte je /24 bzw. /48 und Bucket, 0–20, 0 = ohne Grenze, Standard 2). Fehler: `dht` `type` (auch bei `null`); `dht.<k>` `unknown`, `type`, `range`, bei `mode` und `scope` `format`; `dht.bootstrap` `type`/`range`, `dht.bootstrap[i]` `type`/`format`/`duplicate`. Eingeschaltet mit `metadata: 2` ein Fehler `conflict` an `dht`. `admin.config.get` zeigt immer das Objekt mit allen Werten und dazu `on`; in `node.json` gibt es `on` nicht. Nicht in `.set` |
-| `mainline` | nein | `false` | Öffentliche Mainline-DHT, nur als Client (2.5, seit 0.142), unabhängig von `dht` und `pkarr`. Fremde Knoten weltweit sehen damit die IP des Knotens. `false` = aus, `true` = an mit allen Standardwerten, oder ein Objekt (auch `{}`) = an mit `port` (eigener UDP-Port, 1–65535, oder `null` = irgendeiner, Standard; ist er nicht frei, startet der Knoten nicht) und `bootstrap` (höchstens 8 Startkontakte `<host>:<port>` mit DNS-Name oder IPv4-Adresse, Port nicht 0, keiner doppelt; `[]` = nur `mainline.cache`; Standard `router.bittorrent.com:6881`, `dht.transmissionbt.com:6881`, `dht.libtorrent.org:25401`). Fehler: `mainline` `type` (auch bei `null`); `mainline.<k>` `unknown`, `type`, `range`; `mainline.bootstrap` `type`/`range`, `mainline.bootstrap[i]` `type`/`format`/`duplicate`. Eingeschaltet mit `metadata: 2` ein Fehler `conflict` an `mainline`. `admin.config.get` zeigt immer das Objekt mit allen Werten und dazu `on`. Nicht in `.set` |
+| `pkarr` | nein | `[]` | Höchstens 8 URLs von pkarr-Relays (`http://` oder `https://`, dann ein Host; höchstens 256 Zeichen, sichtbares ASCII ohne `?` und `#`); leer = pkarr aus (2, 13.2). In `admin.config.get`, nicht in `.set` |
+| `dht` | nein | `false` | Eigene DHT (2.1–2.4, seit 0.121). Der Knoten öffnet damit einen UDP-Port (seit 0.126), veröffentlicht seine Adressen und findet andere nur mit der Peer-ID (seit 0.128). `false` = aus, `true` = an mit allen Standardwerten, oder ein Objekt (auch `{}`) = an mit `mode` (`auto`, `server` oder `client`, Standard `auto`: Server, solange der Knoten von außen erreichbar ist), `port` (UDP-Port eines Servers, 1–65535, oder `null` = die Nummer der ersten Adresse für QUIC aus `listen` (seit 0.167), sonst der ersten für TCP, Standard; Regeln in 2.3), `bootstrap` (höchstens 16 Startkontakte `<ip4\|ip6\|dns\|dns4\|dns6>/udp/<port>`, optional mit `/alg-dht/<peer-id>`, Port nicht 0, keiner doppelt; Standard `[]`), `scope` (`public`, Standard, oder `lan` für Netze, die ganz privat sind), `verify` (nur Kontakte, die ein Token mit dem Recht auf `node.dht.join` zeigen, Standard `false`; 2.3, wirkt seit 0.129), `paths` (getrennte Pfade je Suche, 1–4, Standard 1; 2.4, wirkt seit 0.129) und `perSubnet` (Kontakte je /24 bzw. /48 und Bucket, 0–20, 0 = ohne Grenze, Standard 2). Fehler: `dht` `type` (auch bei `null`); `dht.<k>` `unknown`, `type`, `range`, bei `mode` und `scope` `format`; `dht.bootstrap` `type`/`range`, `dht.bootstrap[i]` `type`/`format`/`duplicate`. `admin.config.get` zeigt immer das Objekt mit allen Werten und dazu `on`; in `node.json` gibt es `on` nicht. Nicht in `.set` |
+| `mainline` | nein | `false` | Öffentliche Mainline-DHT, nur als Client (2.5, seit 0.142), unabhängig von `dht` und `pkarr`. Fremde Knoten weltweit sehen damit die IP des Knotens. `false` = aus, `true` = an mit allen Standardwerten, oder ein Objekt (auch `{}`) = an mit `port` (eigener UDP-Port, 1–65535, oder `null` = irgendeiner, Standard; ist er nicht frei, startet der Knoten nicht) und `bootstrap` (höchstens 8 Startkontakte `<host>:<port>` mit DNS-Name oder IPv4-Adresse, Port nicht 0, keiner doppelt; `[]` = nur `mainline.cache`; Standard `router.bittorrent.com:6881`, `dht.transmissionbt.com:6881`, `dht.libtorrent.org:25401`). Fehler: `mainline` `type` (auch bei `null`); `mainline.<k>` `unknown`, `type`, `range`; `mainline.bootstrap` `type`/`range`, `mainline.bootstrap[i]` `type`/`format`/`duplicate`. `admin.config.get` zeigt immer das Objekt mit allen Werten und dazu `on`. Nicht in `.set` |
 | `roots` | nein | `[]` | Root-IDs in Textform (8.11) oder Objekte `{"id", "scope"}` mit Bereich (8.12, seit 0.96; die Form `{"id", "groups"}` aus 0.82 ist ein Fehler `unknown`), keine ID doppelt, auch nicht in beiden Formen; im Profil `pq` keine aus `classic`. Fehler mit Pfad: `roots[i]` `type`; `roots[i].id` `missing`/`format`/`profile`/`duplicate`; `roots[i].scope` `type`; unbekannter Schlüssel `roots[i].x` bzw. `roots[i].scope.x` `unknown`; `roots[i].scope.prefixes[j]` bzw. `…groups[j]` `format`/`duplicate`, mehr als 32 `range` |
 | `mode` | nein | `closed` | `closed` oder `open` (8.10) |
-| `metadata` | nein | `1` | Metadaten-Stufe 0–2 (5.3); Bits 0–1 der Features im HELLO |
+| `metadata` | nein | `1` | Metadaten-Stufe 0 (aus) oder 1 (5.3); Bits 0–1 der Features im HELLO |
 | `access` | nein | `null` | Pfad von `access.datalog` (8.4); `null` = keine lokalen Gruppenrechte |
 | `limits` | nein | 9.2 | Objekt mit den Grenzen unten |
 | `adminRemote` | nein | `false` | `true` oder `false`: `admin.roots.*` und `admin.config.set` auch über das Netz (11.1) |
@@ -4584,7 +4557,7 @@ angenommene, liegen in einem Pool je Peer-ID; welche davon bevorzugt wird, sagt 
      nur, wenn der Manager sie von selbst aufbaut,
   2. das Adressbuch (2),
   3. mDNS, nur mit `mdns.ask` (11.4), höchstens 3 s; sparsam nach 2,
-  4. pkarr bei den Relays aus `pkarr`, nur mit `connect.pkarr` und nicht in Metadaten-Stufe 2,
+  4. pkarr bei den Relays aus `pkarr`, nur mit `connect.pkarr`,
      höchstens 5 s je Relay; zugleich, als eigene Quelle, die Mainline-DHT (2.5), nur mit `mainline` und
      `connect.pkarr` (seit 0.142), höchstens 15 s. Jeder Eintrag mit höherer `seq` als die davor kommt sofort in den
      laufenden Wettlauf, keiner ins Adressbuch,
@@ -5729,8 +5702,6 @@ Die Admin-API (11.1) hat dafür drei Methoden:
    Danach **Phase 1b, Profil `pq`** (Abschnitt 4.1) mit PQ-Authentisierung, Cache und
    Abruf der statischen Schlüssel, mit Vektoren.
 2. **Streams und Credits** (kind 1–3), `notify`, Abbruch mit 499 samt Bestätigung (6.2).
-   Danach **Phase 2b**: Metadaten-Stufe 2 (Takt, Deck-Traffic, Frames über
-   Nachrichtengrenzen).
 3. **Biscuit**: Authorizer, `$token`, `$present`, Token-Cache, Gruppen, lokaler Zugang,
    Widerruf mit `$revocations`, geschlossener Modus (8.10), Grenzen (9.2), Audit-Log (9.3),
    hybride Roots mit PQ-Siegel und Widerrufen mit zwei Signaturen (8.11);
@@ -7010,9 +6981,8 @@ Im Code geprüft (ML-DSA-65 in Rust, 2026-12-21):
   Widerrufe. Nach dem ersten Token im Profil `pq` blieb er hängen. Jetzt überall erst der
   Speicher, dann der Authorizer.
 - `metadata` in `node.json` (11.4) in allen drei Sprachen: geprüft wie die Grenzen
-  (ganze Zahl 0–2, `vectors/config.json`), in `admin.config.get` und `.set` und im Schema
-  von `admin.config.set`. Ein Knoten aus der Datei bietet die Stufe im HELLO an; Stufe 2
-  lehnt er beim Start ab, solange sie nicht umgesetzt ist (Phase 2b).
+  (0 oder 1, `vectors/config.json`), in `admin.config.get` und `.set` und im Schema
+  von `admin.config.set`. Ein Knoten aus der Datei bietet die Stufe im HELLO an.
 
 Im Code geprüft (offene Punkte, 2026-12-21):
 - Token-Textform (11.2): `tokens.json` hat `token_text` (4 gültige Texte, 8 ungültige:
@@ -7135,8 +7105,7 @@ Windows 11:
   Auskunft und Löschung; Weiterleitung des UDP-Ports gegen einen nachgebauten Router.
 - `interop/dht.ts` mit 12 Knoten aus `node.json` (je 4 in TypeScript, Go und Rust): Jeder findet jeden
   und ruft jeden auf, nur mit der Peer-ID (132 Paare). Dasselbe, nachdem je einer pro Sprache nur mit
-  `dht.cache` neu gestartet ist, nach Mitternacht und eine Stunde später (gestellte Uhr). `metadata: 2`
-  mit `dht` startet in keiner Sprache.
+  `dht.cache` neu gestartet ist, nach Mitternacht und eine Stunde später (gestellte Uhr).
 - Je Sprache ein Client, der startet, solange sein Startkontakt allein ist: 5 s später kennt er auch die
   beiden Server, die danach kamen, und findet Einträge ohne den Startkontakt (seit 0.131).
 - Nicht geprüft: Linux und macOS, zwei Rechner, echte Router, ein Netz mit mehr als 12 Knoten.
@@ -7366,7 +7335,7 @@ Noch offen:
   Stufe 1. Reihenfolge des ML-KEM-Zufalls: Initiator 64 Byte KeyGen (`d ‖ z`), dann
   32 Byte Encaps an `ek-r`; Responder 32 Byte Encaps an `kem-ek`, dann 32 Byte an `ek-i`.
 - Metadaten: Padmé-Zielgrößen für eine Liste von Längen; Nachricht mit `PAD`; HELLO mit
-  0 und 8 `token-ref`s gleicher Größe; Klartext in Stufe 2; verdeckte mDNS-ID und
+  0 und 8 `token-ref`s gleicher Größe; verdeckte mDNS-ID und
   verschlüsselter pkarr-Eintrag für einen Beispiel-`appKey`.
 - Root-ID, ML-DSA-65-Siegel und Widerruf mit zwei Signaturen.
 - Token-Text (`alt1…`), Schlüsseldatei des Roots mit fester Passphrase und festem Salt.
@@ -7456,7 +7425,7 @@ multiaddr      = bstr                     ; binäre Multiaddr
 token-ref      = hash16
 manifest-hash  = hash16
 
-features = uint                           ; Bits 0–1: Metadaten-Stufe 0–2 (3 ungültig); Bit 2, nur
+features = uint                           ; Bits 0–1: Metadaten-Stufe 0 oder 1 (2, 3 ungültig); Bit 2, nur
                                           ; in HELLO_I: stellt nur eine Frage (5.2); Bit 3:
                                           ; Relay mit Gästen (12.3); Bits 4–5: node.key.sync
                                           ; (2.6); Bit 6: wählt auch über QUIC (3.2); sonst 0
@@ -7562,7 +7531,7 @@ audit-entry = [time-ms: uint, kind: "forbidden" / "busy" / "token" / "conn" / "r
                peer: bstr .size 16 / null, ip: tstr / null, detail: tstr]
 
 ; Admin-API, lesender Teil (11.1)
-admin-status = {"version": tstr, "profile": "pq" / "classic", "metadata-level": 0..2,
+admin-status = {"version": tstr, "profile": "pq" / "classic", "metadata-level": 0..1,
                 "peer-id": bstr, "uptime-s": uint, "connections": uint,
                 ? "reach": "public" / "private" / "unknown",   ; 12.2, seit 0.72
                 ? "addresses": [* tstr],       ; Adressen des eigenen Records in Textform
@@ -7594,7 +7563,7 @@ node-config = {"profile": "pq" / "classic", "mode": "closed" / "open", "listen":
                "announce": [0*16 tstr] / null, "local": tstr / false / null,
                "roots": [* (tstr / {"id": tstr, "scope": root-scope})],  ; Objekt seit 0.96
                "access": tstr / null, "limits": {* tstr => uint},
-               "metadata": 0..2, "adminRemote": bool,
+               "metadata": 0..1, "adminRemote": bool,
                ? "trustGroupsFrom": [* tstr] / null,      ; seit 0.95
                "mdns": {"answer": bool, "ask": bool},     ; seit 0.100
                "connect": {"pkarr": bool, "lookup": bool, "punch": bool, "quic": bool,

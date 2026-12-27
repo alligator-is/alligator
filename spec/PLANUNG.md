@@ -10,8 +10,7 @@ denselben Nummern und Kennungen:
 - **Kennungen** wie `EL26` stehen in einer der beiden Dateien: `git grep -n EL26 spec/PLANUNG*.md`.
 - **Ist ein Schritt fertig** und in der SPEC, wandert sein Abschnitt ins Archiv. Was davon offen bleibt, kommt in die Liste „Offene Punkte“.
 
-Reihenfolge der Phasen (in Klammern der Abschnitt im Archiv): 1 (3) → 1b (`pq` mit PQ-Authentisierung; 8.9, 19) → 2 (4) → 2b
-(Metadaten-Stufe 2; 8.8) → 3 (5) → 3b (Admin-API; 5b) → 4 (Adressen; 6) → 4b (NAT; 67), 4c (Einladungen; 68), 4d (eigene DHT; 69),
+Reihenfolge der Phasen (in Klammern der Abschnitt im Archiv): 1 (3) → 1b (`pq` mit PQ-Authentisierung; 8.9, 19) → 2 (4) → 3 (5) → 3b (Admin-API; 5b) → 4 (Adressen; 6) → 4b (NAT; 67), 4c (Einladungen; 68), 4d (eigene DHT; 69),
 4e (Lastverteilung; 65), 4f (Verbindungsmanager; 71) → 5 (Oberfläche; 61, dazu der WebSocket-Transport; 72) → 6 (Messung) → 7 (QUIC;
 hier, QU4). Was davon fertig ist, steht in SPEC A.2. Alle Phasen in JS, Go und Rust, QUIC nur in Go und Rust.
 
@@ -31,7 +30,6 @@ Punkt ist am Code geprüft: vor der Arbeit daran nachsehen, ob er noch gilt.
 
 | Kennung | Archiv | Punkt |
 |---|---|---|
-| Phase 2b, G4 | 8.8, 17 | Metadaten-Stufe 2 (fester Takt, Deck-Traffic) ist nicht umgesetzt; ein Knoten lehnt sie beim Start ab. |
 | K7, Rest | 32 | Die Vorlagen von `alligator new` sollen auch warnen, wenn andere die Seed-Datei lesen dürfen (`seedReadable`), sobald eine Alpha das Feld hat; vorher ließe sich ein neuer Service nicht übersetzen. Dann in der Anleitung für Docker sagen, dass ein Ordner von Windows im Container immer für alle lesbar aussieht. |
 | 4c.7 | 68 | Ob das Annehmen einer Einladung ohne laufenden Knoten auch mDNS oder `$lookup` nutzen soll. |
 | RF19 | 68 | Eine Einladung für ein eigenes Gerät (`--device`) geht über ein Relay nicht: Sie wird zu lang für den QR-Code. |
@@ -52,6 +50,7 @@ Punkt ist am Code geprüft: vor der Arbeit daran nachsehen, ob er noch gilt.
 
 | Kennung | Punkt |
 |---|---|
+| G4, Phase 2b | Metadaten-Stufe 2 (fester Takt, Deck-Traffic) wird nicht gebaut und steht seit 0.188 nicht mehr in der SPEC (Archiv, G4b). |
 | DS5 | Der Absender eines `store` in der DHT weist seine Adresse nicht nach. |
 | DS11 | Zwei Helfer, die zusammen lügen, können eine erreichbare Adresse „nicht erreichbar“ nennen. |
 | DS13 | Einträge bei pkarr und Mainline ohne Höchstalter; eine Anfrage an die DHT nennt ihren Empfänger nicht; Startkontakte ohne Peer-ID. |

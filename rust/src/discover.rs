@@ -610,7 +610,7 @@ pub(crate) struct NodeFind {
     pub(crate) mdns: bool,
     pub(crate) mdns_to: Option<SocketAddr>,
     pub(crate) mdns_timeout: Option<Duration>,
-    /// the relays in `pkarr` with `connect.pkarr`, not in metadata level 2
+    /// the relays in `pkarr` with `connect.pkarr`
     pub(crate) pkarr: Vec<String>,
     /// `connect.pkarr`: also look in the Mainline DHT, if it is on
     pub(crate) mainline: bool,
@@ -641,7 +641,7 @@ pub(crate) fn node_find_settings(
         mdns: c.mdns.ask,
         mdns_to: test.to,
         mdns_timeout: test.timeout_ms.map(std::time::Duration::from_millis),
-        pkarr: if c.connect.as_ref().is_some_and(|k| k.pkarr) && c.metadata != 2 {
+        pkarr: if c.connect.as_ref().is_some_and(|k| k.pkarr) {
             c.pkarr.clone()
         } else {
             Vec::new()

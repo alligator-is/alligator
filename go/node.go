@@ -300,9 +300,6 @@ func NodeFromConfig(n *LoadedNode, now time.Time) (*NodeSetup, error) {
 	c := n.Config
 	l := c.Limits
 	dir := filepath.Dir(n.Path)
-	if c.Metadata > SupportedMetadataLevel {
-		return nil, fmt.Errorf("metadata %d: this level is not implemented yet (SPEC 5.3)", c.Metadata)
-	}
 	profile := ProfilePQ
 	if c.Profile == "classic" {
 		profile = ProfileClassic

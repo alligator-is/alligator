@@ -3,8 +3,8 @@
 //! close the connection.
 
 use crate::hello::{
-    Hello, SUPPORTED_METADATA_LEVEL, applied_level, check_hello_i, decode_hello, encode_hello,
-    metadata_level, with_metadata_level,
+    Hello, applied_level, check_hello_i, decode_hello, encode_hello, metadata_level,
+    with_metadata_level,
 };
 use crate::identity::{PeerId, Profile, create_identity, peer_id_profile};
 use crate::node_keys::keys_to_try;
@@ -592,9 +592,7 @@ where
     F: Future<Output = Result<(BoxStream, Option<SocketAddr>), TransportError>>,
 {
     let id = create_identity(cfg.seed, cfg.profile).map_err(|_| TransportError::Handshake)?;
-    if metadata_level(local.features).unwrap_or(0) > SUPPORTED_METADATA_LEVEL {
-        return Err(TransportError::Handshake); // do not offer an unsupported level
-    }
+    let own = metadata_level(local.features).map_err(|_| TransportError::Handshake)?;
     let mut h = local.clone();
     h.features |= key_features(cfg.net);
     h.peer_id = Some(id.peer_id.clone());
@@ -618,13 +616,9 @@ where
     })
     .await
     .map_err(|_| TransportError::Handshake)??;
-    let own = metadata_level(local.features).unwrap_or(0);
     let result = match decode_hello(&hello_r, false, cfg.profile) {
         // The responder reports the applied level; it must not be below our own.
-        Ok(remote)
-            if (own..=SUPPORTED_METADATA_LEVEL)
-                .contains(&metadata_level(remote.features).unwrap_or(0)) =>
-        {
+        Ok(remote) if metadata_level(remote.features).is_ok_and(|l| l >= own) => {
             let r = match pq {
                 Some(st) => pq_finish_initiator(cfg, &id, st, &remote, &mut conn.transport)
                     .map_err(|e| match e {
@@ -718,10 +712,8 @@ where
             return Err(());
         }
         check(&h)?;
+        metadata_level(local.features).map_err(|_| ())?;
         let level = applied_level(local.features, h.features);
-        if level > SUPPORTED_METADATA_LEVEL {
-            return Err(()); // level not implemented: handshake fails (SPEC 4)
-        }
         let mut r = Hello {
             features: with_metadata_level(local.features, level) | key_features(cfg.net),
             peer_id: None,

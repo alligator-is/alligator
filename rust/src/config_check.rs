@@ -7,8 +7,7 @@ use crate::config::{
     default_node_limits,
 };
 use crate::config_values::{
-    check_int, is_listen_addr, is_origin, is_proxy_url, is_quic_listen, is_relay_url,
-    is_trusted_proxy, ws_listen,
+    check_int, is_listen_addr, is_origin, is_proxy_url, is_relay_url, is_trusted_proxy, ws_listen,
 };
 use crate::roots::{parse_root_id_text, root_id_profile, root_id_text};
 use serde_json::Value as J;
@@ -299,7 +298,7 @@ pub fn check_node_config(raw: &J) -> Result<NodeConfigFile, Vec<ConfigIssue>> {
                 add(
                     "metadata",
                     code,
-                    "\"metadata\" must be an integer from 0 to 2 (SPEC 5.3)".into(),
+                    "\"metadata\" must be 0 or 1 (SPEC 5.3)".into(),
                 );
                 1
             }
@@ -328,13 +327,6 @@ pub fn check_node_config(raw: &J) -> Result<NodeConfigFile, Vec<ConfigIssue>> {
     };
     let [answer, ask] = bool_parts(obj.get("mdns"), "mdns", MDNS_KEYS, false, &mut add);
     let mdns = MdnsConfig { answer, ask };
-    if metadata == 2 && mdns.ask {
-        add(
-            "mdns",
-            "conflict",
-            "in metadata level 2 the node does not ask via mDNS (SPEC 5.3)".into(),
-        );
-    }
     let connect = crate::config_connect::connect_config(obj.get("connect"), &mut add);
     let peers = crate::peers::peers_config(obj.get("peers"), &mut add);
     let forward = crate::config_forward::forward_config(obj.get("forward"), &mut add);
@@ -602,11 +594,6 @@ pub fn check_node_config(raw: &J) -> Result<NodeConfigFile, Vec<ConfigIssue>> {
                     format!("{s} needs \"ws.tls\" (certificate and key)"),
                 );
             }
-            if metadata == 2 && is_quic_listen(s) {
-                let text =
-                    format!("in metadata level 2 the node does not use QUIC (SPEC 5.3): {s}");
-                add(path, "conflict", text);
-            }
             Some(s.to_string())
         } else {
             add(
@@ -750,32 +737,17 @@ pub fn check_node_config(raw: &J) -> Result<NodeConfigFile, Vec<ConfigIssue>> {
         }
         Some(s.to_string())
     });
-    if let Some(J::Array(arr)) = obj.get("pkarr") {
-        if arr.len() > MAX_PKARR_RELAYS {
-            add(
-                "pkarr",
-                "range",
-                format!("at most {MAX_PKARR_RELAYS} relays"),
-            );
-        }
-        if metadata == 2 && !arr.is_empty() {
-            add(
-                "pkarr",
-                "conflict",
-                "pkarr is off at metadata level 2 (SPEC 5.3)".into(),
-            );
-        }
+    if let Some(J::Array(arr)) = obj.get("pkarr")
+        && arr.len() > MAX_PKARR_RELAYS
+    {
+        add(
+            "pkarr",
+            "range",
+            format!("at most {MAX_PKARR_RELAYS} relays"),
+        );
     }
     let dht = crate::config_dht::dht_config(obj.get("dht"), &mut add);
-    if metadata == 2 && dht.on {
-        let text = "the DHT is off at metadata level 2 (SPEC 5.3)";
-        add("dht", "conflict", text.into());
-    }
     let mainline = crate::config_mainline::mainline_config(obj.get("mainline"), &mut add);
-    if metadata == 2 && mainline.on {
-        let text = "the Mainline DHT is off at metadata level 2 (SPEC 5.3)";
-        add("mainline", "conflict", text.into());
-    }
     let log = crate::config_log::log_config(obj.get("log"), &mut add);
     let mut limits = default_node_limits();
     match obj.get("limits") {

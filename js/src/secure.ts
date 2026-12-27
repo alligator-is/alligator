@@ -9,7 +9,7 @@
 import type { Socket } from "node:net";
 import { type ByteQueue, dropBytes, newByteQueue, peekBytes, pushBytes, queuedBytes } from "./bytes.ts";
 import { isAlligatorError, alligatorError, RELAY_ERROR } from "./errors.ts";
-import { appliedLevel, decodeHello, encodeHello, metadataLevel, SUPPORTED_METADATA_LEVEL, type Hello } from "./hello.ts";
+import { appliedLevel, decodeHello, encodeHello, metadataLevel, type Hello } from "./hello.ts";
 import { createIdentity, type PeerId } from "./identity.ts";
 import { kemRandom, pqFinishInitiator, pqHelloI, STATIC_KEY_FETCHED, STATIC_KEY_HASH, STATIC_KEY_WANTED, type PqInitiator } from "./pq.ts";
 import { createInitiator, decryptWithAd, encryptWithAd, readHandshake, remoteStatic, writeHandshake, type HandshakeConfig, type Transport } from "./noise.ts";
@@ -285,7 +285,7 @@ export async function connectHelloVia(dial: Dial, cfg: HandshakeConfig, local: O
  */
 export async function connectHelloOnceVia(dial: Dial, cfg: HandshakeConfig, local: Omit<Hello, "peerId">, timeoutMs = HANDSHAKE_TIMEOUT_MS, sendOwn = false, signal?: AbortSignal): Promise<SecureConn> {
 	const id = createIdentity(cfg.seed, cfg.profile);
-	if (metadataLevel(local.features) > SUPPORTED_METADATA_LEVEL) throw alligatorError("hello", "metadata level not supported");
+	const own = metadataLevel(local.features);
 	const h: Hello = { ...local, peerId: id.peerId };
 	let pq: PqInitiator | undefined;
 	if (cfg.profile === "pq") pq = pqHelloI(cfg, id, h, kemRandom(cfg), sendOwn);
@@ -295,8 +295,7 @@ export async function connectHelloOnceVia(dial: Dial, cfg: HandshakeConfig, loca
 	try {
 		const remote = decodeHello(hello, false, cfg.profile);
 		// The responder reports the applied level; it must not be below our own.
-		const l = metadataLevel(remote.features);
-		if (l < metadataLevel(local.features) || l > SUPPORTED_METADATA_LEVEL) throw connectionError();
+		if (metadataLevel(remote.features) < own) throw connectionError();
 		if (pq) pqFinishInitiator(cfg, id, pq, remote, conn.transport);
 		conn.remoteHello = remote;
 		conn.remotePeerId = cfg.remote;

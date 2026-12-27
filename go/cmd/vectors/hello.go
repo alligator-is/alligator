@@ -85,7 +85,6 @@ func helloVectors() helloFile {
 		add("HELLO_I, level 1, "+strconv.Itoa(n)+" tokens", true, alligator.Hello{Features: 1, ManifestHash: mh, TokenRefs: refs(n)})
 		add("HELLO_R, level 1, "+strconv.Itoa(n)+" tokens", false, alligator.Hello{Features: 1, ManifestHash: mh, TokenRefs: refs(n)})
 	}
-	add("HELLO_I, level 2, 3 tokens", true, alligator.Hello{Features: 2, ManifestHash: mh, TokenRefs: refs(3)})
 	add("HELLO_I, level 1 with bit 5", true, alligator.Hello{Features: 1<<5 | 1, ManifestHash: mh, TokenRefs: refs(2)})
 	add("HELLO_R, unknown bit 40", false, alligator.Hello{Features: 1 << 40, ManifestHash: mh})
 
@@ -126,6 +125,7 @@ func helloVectors() helloFile {
 	inv(true, enc(math.Ldexp(1, 64), pid, mh), "features as float 2^64")
 	inv(true, "83"+"1800"+h(mustEnc(pid))+h(mustEnc(mh)), "features not shortest")
 	inv(true, enc(u(3), pid, mh, tok(0), []byte{}), "metadata level 3")
+	inv(true, enc(u(2), pid, mh, tok(3), make([]byte, 85)), "metadata level 2")
 	inv(true, enc(u(0), pid[:33], mh), "peer ID 33 bytes")
 	inv(true, enc(u(0), smallOrder, mh), "peer ID with small-order key")
 	inv(true, enc(u(0), []byte(pq.PeerID), mh), "peer ID in profile pq")
@@ -145,7 +145,7 @@ func helloVectors() helloFile {
 	inv(false, enc(negZero, mh), "HELLO_R with features as float -0.0")
 	inv(false, enc(math.Ldexp(1, 64), mh), "HELLO_R with features as float 2^64")
 	inv(false, enc(u(3), mh, tok(0), []byte{}), "HELLO_R with metadata level 3")
-	inv(false, enc(u(2), mh), "HELLO_R level 2 without pad")
+	inv(false, enc(u(2), mh, tok(0), []byte{}), "HELLO_R with metadata level 2")
 	inv(false, enc(u(0), mh, tok(0), []byte{}, u(0)), "HELLO_R with 5 elements")
 	for _, v := range f.Invalid {
 		if _, err := alligator.DecodeHello(unhex(v.Hex), v.Initiator, alligator.ProfileClassic); err == nil {

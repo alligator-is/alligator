@@ -8,7 +8,7 @@ import { randomInt } from "node:crypto";
 import { connect as netConnect, type Socket } from "node:net";
 import { isPipePath } from "./multiaddr.ts";
 import { alligatorError, isAlligatorError } from "./errors.ts";
-import { appliedLevel, checkHelloI, decodeHello, encodeHello, SUPPORTED_METADATA_LEVEL, withMetadataLevel, type Hello } from "./hello.ts";
+import { appliedLevel, checkHelloI, decodeHello, encodeHello, withMetadataLevel, type Hello } from "./hello.ts";
 import { createIdentity, peerIdProfile, type PeerId } from "./identity.ts";
 import { kemRandom, pqHelloR, rekey, type PqResponse } from "./pq.ts";
 import { connectProxy } from "./proxy.ts";
@@ -183,7 +183,6 @@ export async function acceptHello(socket: Socket, opts: AcceptOptions, local: Om
 		check?.(h);
 		remote = h;
 		level = appliedLevel(local.features, h.features);
-		if (level > SUPPORTED_METADATA_LEVEL) throw alligatorError("hello", "metadata level not supported");
 		// the own token-refs for this peer (8.7, PLANUNG EL26): known only after HELLO_I
 		const r: Hello = { ...local, ...(refsFor ? { tokenRefs: refsFor(h.peerId!) } : {}), features: withMetadataLevel(local.features, level) };
 		named = r.features;

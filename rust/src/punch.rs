@@ -75,7 +75,7 @@ pub struct NodeParts {
     pub share: Arc<crate::key_share::KeyShare>,
     /// concurrent own attempts and attempts per target IP (4f.4, VM17)
     pub dial_limits: Arc<crate::dial_limits::DialLimits>,
-    /// dialing over QUIC (3.2); not with `"connect": {"quic": false}` and in level 2 of 5.3
+    /// dialing over QUIC (3.2); not with `"connect": {"quic": false}`
     pub(crate) quic: Option<Arc<crate::quic_node::QuicPorts>>,
 }
 

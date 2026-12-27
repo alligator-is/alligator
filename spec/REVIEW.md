@@ -26,8 +26,7 @@ The specification is [SPEC.md](SPEC.md) (German, it applies). The English transl
 
 **What it does not protect:**
 
-- Who talks to whom: IP addresses stay visible. Padding hides sizes (level 1); constant traffic
-  (level 2) is specified but not implemented.
+- Who talks to whom, when and how much: IP addresses and times stay visible. Padding only hides the exact sizes.
 - The first handshake message has no forward secrecy and only classical encryption. Whoever breaks
   X25519 later, or gets the responder's key, learns the initiator's peer ID from a recording.
 - Restrictions that a holder adds to a token are signed with Ed25519 only.

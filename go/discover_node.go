@@ -16,7 +16,7 @@ type nodeFinder struct {
 	kNet     func() []byte // the network key that applies now (2.6)
 	foreign  func([][]byte) [][]byte
 	mdns     *MDNSSearch  // nil without mdns.ask
-	pkarr    *PkarrSearch // nil without connect.pkarr, relays in pkarr or at metadata level 2
+	pkarr    *PkarrSearch // nil without connect.pkarr or relays in pkarr
 	mainline bool         // connect.pkarr: also look in the Mainline DHT, if it is on
 	lookup   bool
 	// relays from relay.use: asked first with $lookup
@@ -47,7 +47,7 @@ func newNodeFinder(c NodeConfigFile, keys *NodeKeys, opts RunOptions) nodeFinder
 		f.foreign = loopbackForeign
 	}
 	f.kNet = func() []byte { return NetKey(ActiveKey(keys)) }
-	if c.MDNS.Ask && c.Metadata != 2 {
+	if c.MDNS.Ask {
 		f.mdns = &MDNSSearch{KNet: f.kNet}
 	}
 	if t := opts.MDNSTest; t != nil {
@@ -57,7 +57,7 @@ func newNodeFinder(c NodeConfigFile, keys *NodeKeys, opts RunOptions) nodeFinder
 		}
 	}
 	f.mainline = c.Connect.Pkarr
-	if c.Connect.Pkarr && c.Metadata != 2 && len(c.Pkarr) > 0 {
+	if c.Connect.Pkarr && len(c.Pkarr) > 0 {
 		f.pkarr = &PkarrSearch{Relays: c.Pkarr, KNets: func() [][]byte { return SearchKeys(keys, OlderKeysTried) }, Proxy: c.Proxy}
 	}
 	for _, t := range c.Relay.Use {

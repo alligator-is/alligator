@@ -112,7 +112,7 @@ pub fn node_config_schema() -> J {
                     "prefixes": {"type": "array", "items": {"type": "string"}, "maxItems": MAX_SCOPE_ENTRIES, "description": "method prefixes; \"\" = all methods"},
                     "groups": {"type": "array", "items": {"type": "string", "minLength": 1}, "maxItems": MAX_SCOPE_ENTRIES, "description": "groups that count"}}}}}]}},
         "mode": {"enum": ["closed", "open"], "default": "closed", "description": "closed: only peers with a valid token are admitted"},
-        "metadata": {"type": "integer", "minimum": 0, "maximum": crate::hello::MAX_METADATA_LEVEL, "default": 1, "description": "metadata protection level 0 to 2"},
+        "metadata": {"type": "integer", "minimum": 0, "maximum": crate::hello::MAX_METADATA_LEVEL, "default": 1, "description": "metadata protection level: 0 off, 1 padding"},
         "local": {"type": ["string", "boolean", "null"], "description": "local transport for the admin API: path, false (off) or null (default)"},
         "access": {"type": ["string", "null"], "description": "path of access.datalog (groups)"},
         "limits": {"type": "object", "properties": limits, "additionalProperties": false},
@@ -144,16 +144,16 @@ pub fn node_config_schema() -> J {
         "description": "root IDs whose tokens may confirm groups of peers for load balancing; null = all roots, [] = none"});
     let mdns_schema = json!({"type": ["boolean", "object"], "default": false, "additionalProperties": false, "description": "mDNS in the LAN: true (both), false (none) or each part on its own",
         "properties": {"answer": {"type": "boolean", "default": false, "description": "answer mDNS queries for the own blinded ID"},
-            "ask": {"type": "boolean", "default": false, "description": "search peers via mDNS (not in metadata level 2); no new search for the same peer for 10 min after one without answer"}}});
+            "ask": {"type": "boolean", "default": false, "description": "search peers via mDNS; no new search for the same peer for 10 min after one without answer"}}});
     let connect_schema = json!({"type": ["boolean", "object"], "default": true, "additionalProperties": false, "description": "the connection manager: true (all sources), false (no search, only the addresses the application gives) or each part on its own",
         "properties": {"pkarr": {"type": "boolean", "default": true, "description": "ask the relays in pkarr and, with mainline, the Mainline DHT"},
             "lookup": {"type": "boolean", "default": true, "description": "ask up to 3 connected peers with $lookup"},
             "punch": {"type": "boolean", "default": true, "description": "try a direct connection by hole punching when one runs over a relay (only with nat.punch); after a failure again in 30 min, doubled up to 24 h"},
-            "quic": {"type": "boolean", "default": true, "description": "dial QUIC addresses of others, on the same IP address before TCP; not in a node in TypeScript and not with metadata 2"},
+            "quic": {"type": "boolean", "default": true, "description": "dial QUIC addresses of others, on the same IP address before TCP; not in a node in TypeScript"},
             "keep": {"type": "array", "items": {"type": "string", "minLength": 1}, "maxItems": MAX_KEEP, "uniqueItems": true, "default": [], "description": "peers kept connected all the time, each a peer ID or a ticket alg1… (its addresses are used for every connection to it); not the own peer ID"}}});
     let peers_schema = json!({"type": "object", "maxProperties": MAX_NAMED_PEERS, "propertyNames": {"pattern": "^[A-Za-z0-9._-]{1,64}$"}, "additionalProperties": {"type": "string", "minLength": 1}, "default": {},
         "description": "other nodes by name, each a peer ID or a ticket alg1… (its addresses are used for every connection to it); entered by alligator allow, read with named_peer; not the own peer ID"});
-    let dht_schema = json!({"type": ["boolean", "object"], "default": false, "additionalProperties": false, "description": "the own DHT of the network: true (all defaults), false or an object, which means on; not with metadata 2",
+    let dht_schema = json!({"type": ["boolean", "object"], "default": false, "additionalProperties": false, "description": "the own DHT of the network: true (all defaults), false or an object, which means on",
         "properties": {"mode": {"enum": DHT_MODES, "default": "auto", "description": "auto: server while reachable from outside, otherwise client"},
             "port": {"type": ["integer", "null"], "minimum": 1, "maximum": 65535, "default": null, "description": "UDP port of a server; null = the number of the first QUIC address in listen, otherwise of the first TCP address"},
             "bootstrap": {"type": "array", "items": {"type": "string", "pattern": "/udp/"}, "maxItems": MAX_DHT_BOOTSTRAP, "uniqueItems": true, "default": [], "description": "start contacts: /ip4/<ip>/udp/<port>, optionally /alg-dht/<peer-id>"},
@@ -161,7 +161,7 @@ pub fn node_config_schema() -> J {
             "verify": {"type": "boolean", "default": false, "description": "only contacts that have shown a valid token"},
             "paths": {"type": "integer", "minimum": 1, "maximum": MAX_DHT_PATHS, "default": 1, "description": "separate paths of every search"},
             "perSubnet": {"type": "integer", "minimum": 0, "maximum": MAX_DHT_PER_SUBNET, "default": 2, "description": "contacts per /24 (IPv4) or /48 (IPv6) and bucket; 0 = no limit"}}});
-    let mainline_schema = json!({"type": ["boolean", "object"], "default": false, "additionalProperties": false, "description": "the public Mainline DHT, only as a client: true (all defaults), false or an object, which means on; not with metadata 2. The node publishes its addresses there, encrypted and under a key that only those can calculate who know appKey and peer ID; strangers all over the world see its IP",
+    let mainline_schema = json!({"type": ["boolean", "object"], "default": false, "additionalProperties": false, "description": "the public Mainline DHT, only as a client: true (all defaults), false or an object, which means on. The node publishes its addresses there, encrypted and under a key that only those can calculate who know appKey and peer ID; strangers all over the world see its IP",
         "properties": {"port": {"type": ["integer", "null"], "minimum": 1, "maximum": 65535, "default": null, "description": "own UDP port; null = any"},
             "bootstrap": {"type": "array", "items": {"type": "string", "pattern": ":[0-9]{1,5}$"}, "maxItems": MAX_MAINLINE_BOOTSTRAP, "uniqueItems": true, "default": MAINLINE_BOOTSTRAP, "description": "start contacts <host>:<port>, with a DNS name or an IPv4 address"}}});
     let log_schema = json!({"type": "object", "additionalProperties": false, "description": "the audit log: how long it keeps its entries and the whole IP addresses in them, and whether it has every access; over admin.config.set only at the node itself",

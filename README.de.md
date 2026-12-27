@@ -1010,3 +1010,5 @@ Phase 3b (Admin-API, Schritte in PLANUNG.md, Abschnitt 5b):
   halten nichts auf. Überall sonst laufen sie wie bisher über die Verbindung. Alte und neue Knoten verstehen sich. SPEC 0.187.
 - `npm install alligator@latest` holt die Alpha (PUB18, 2026-12-27): `latest` zeigt auf npm nicht mehr auf den Vorgänger 1.2.2, sondern auf 2.0.0-alpha.2. Vorher
   fand die Suche von npm das Paket nicht, weil 1.2.2 als veraltet markiert ist. Am Protokoll ändert sich nichts.
+- Metadaten-Stufe 2 gestrichen (G4b, 2026-12-27): Der feste Takt mit Deck-Traffic war geplant, aber nie gebaut; er hätte je Verbindung und Richtung rund 900 MB
+  am Tag gekostet. `metadata` kennt jetzt 0 (aus) und 1 (Padding, Standard). Alte und neue Knoten verstehen sich. SPEC 0.188.

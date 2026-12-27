@@ -55,12 +55,6 @@ func IsListenAddr(s string) bool {
 	return isNetAddr(b)
 }
 
-// isQUICListen says whether an address from listen is a QUIC address (3.2).
-func isQUICListen(s string) bool {
-	b, err := ParseMultiaddr(s)
-	return err == nil && isQUICAddr(b)
-}
-
 // IsWSListen says whether an address from listen is a WebSocket address (3.1).
 func IsWSListen(s string) bool {
 	_, ok := wsListen(s)

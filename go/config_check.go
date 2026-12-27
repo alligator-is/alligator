@@ -89,7 +89,7 @@ func CheckNodeConfig(raw any) (*NodeConfigFile, []ConfigIssue) {
 	if v, present := obj["metadata"]; present {
 		n, c := checkInt(v, 0, MaxMetadataLevel)
 		if c != "" {
-			add("metadata", c, "\"metadata\" must be an integer from 0 to 2 (SPEC 5.3)")
+			add("metadata", c, "\"metadata\" must be 0 or 1 (SPEC 5.3)")
 		} else {
 			metadata = int(n)
 		}
@@ -114,9 +114,6 @@ func CheckNodeConfig(raw any) (*NodeConfigFile, []ConfigIssue) {
 	}
 	mdnsRaw, mdnsPresent := obj["mdns"]
 	mdns := parseMDNS(mdnsRaw, mdnsPresent, add)
-	if metadata == 2 && mdns.Ask {
-		add("mdns", "conflict", "in metadata level 2 the node does not ask via mDNS (SPEC 5.3)")
-	}
 	connectRaw, connectPresent := obj["connect"]
 	connect := parseConnect(connectRaw, connectPresent, add)
 	peersRaw, peersPresent := obj["peers"]
@@ -133,14 +130,8 @@ func CheckNodeConfig(raw any) (*NodeConfigFile, []ConfigIssue) {
 	}
 	dhtRaw, dhtPresent := obj["dht"]
 	dht := parseDHT(dhtRaw, dhtPresent, add)
-	if metadata == 2 && dht.On {
-		add("dht", "conflict", "in metadata level 2 the DHT is off (SPEC 5.3)")
-	}
 	mainlineRaw, mainlinePresent := obj["mainline"]
 	mainline := parseMainline(mainlineRaw, mainlinePresent, add)
-	if metadata == 2 && mainline.On {
-		add("mainline", "conflict", "in metadata level 2 the Mainline DHT is off (SPEC 5.3)")
-	}
 	logRaw, logPresent := obj["log"]
 	log := parseLog(logRaw, logPresent, add)
 	natRaw, natPresent := obj["nat"]
@@ -312,9 +303,6 @@ func CheckNodeConfig(raw any) (*NodeConfigFile, []ConfigIssue) {
 		if t, ok := wsListen(s); ok && t.TLS && ws.TLS == nil {
 			add(path, "conflict", s+" needs \"ws.tls\" (certificate and key)")
 		}
-		if metadata == 2 && isQUICListen(s) {
-			add(path, "conflict", "in metadata level 2 the node does not use QUIC (SPEC 5.3): "+s)
-		}
 		return s, true
 	})
 	var announce []string
@@ -353,9 +341,6 @@ func CheckNodeConfig(raw any) (*NodeConfigFile, []ConfigIssue) {
 	if arr, ok := obj["pkarr"].([]any); ok {
 		if len(arr) > MaxPkarrRelays {
 			add("pkarr", "range", fmt.Sprintf("at most %d relays", MaxPkarrRelays))
-		}
-		if metadata == 2 && len(arr) > 0 {
-			add("pkarr", "conflict", "in metadata level 2 pkarr is off (SPEC 5.3)")
 		}
 	}
 	rootID := func(s, path string, seen map[string]bool) (string, bool) {

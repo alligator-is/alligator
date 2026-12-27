@@ -134,11 +134,11 @@ async fn exchange_levels_and_send_lock() {
     }
 }
 
-/// Level 2 is not implemented yet: whoever requests it makes the handshake fail (SPEC 4).
+/// The levels 2 and 3 are not defined: whoever requests one makes the handshake fail (SPEC 4).
 #[tokio::test]
-async fn level_2_fails() {
+async fn unknown_levels_fail() {
     let sid = server_id();
-    for (cl, sl) in [(2, 0), (0, 2), (2, 2)] {
+    for (cl, sl) in [(2, 0), (0, 2), (2, 2), (3, 0), (0, 3)] {
         let (addr, _h) = serve(hello(sl, 0), false).await;
         let r = connect_hello(&addr, &cfg(&S1, Some(&sid)), &hello(cl, 0)).await;
         assert!(r.is_err(), "level {cl}/{sl}");

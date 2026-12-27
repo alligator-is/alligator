@@ -22,14 +22,11 @@ const (
 	// metadata level 1 on.
 	HelloTokenSlots = 8
 	// MaxMetadataLevel is the highest metadata level (SPEC 5.3).
-	MaxMetadataLevel = 2
+	MaxMetadataLevel = 1
 	// KEMKeySize and KEMCiphertextSize are the lengths of ek and ct with ML-KEM-768.
 	KEMKeySize = mlkem.EncapsulationKeySize768
 	// KEMCiphertextSize is the length of an ML-KEM-768 ciphertext ct in bytes.
 	KEMCiphertextSize = mlkem.CiphertextSize768
-	// SupportedMetadataLevel is the highest level this implementation supports.
-	// Level 2 is still missing; if it is requested, the handshake fails (SPEC 4).
-	SupportedMetadataLevel = 1
 )
 
 // ErrHello stands for a HELLO that does not conform to Appendix C. At the responder it makes the
@@ -49,8 +46,8 @@ type Hello struct {
 	StaticEK  []byte // HELLO_I: static-ek-i, HELLO_R: static-ek-r
 }
 
-// MetadataLevel reads the requested metadata level from features (bits 0–1). The value 3
-// is not defined and an error.
+// MetadataLevel reads the requested metadata level from features (bits 0–1). The values 2
+// and 3 are not defined and an error.
 func MetadataLevel(features uint64) (int, error) {
 	l := int(features & 3)
 	if l > MaxMetadataLevel {

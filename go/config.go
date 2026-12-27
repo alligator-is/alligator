@@ -225,7 +225,7 @@ type NodeConfigFile struct {
 	Mode   string      `json:"mode"`
 	Access *string     `json:"access"`
 	Limits NodeLimits  `json:"limits"`
-	// Metadata: metadata level 0–2 (5.3), bits 0–1 of the features in the HELLO; default 1.
+	// Metadata: metadata level 0 or 1 (5.3), bits 0–1 of the features in the HELLO; default 1.
 	Metadata int `json:"metadata"`
 	// Local: local transport (11.4); nil = default address, false = disabled, otherwise
 	// the path as string (relative to node.json; on Windows a named pipe).

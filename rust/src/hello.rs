@@ -8,9 +8,7 @@ pub const HASH_SIZE: usize = 16;
 /// Number of token-refs to whose size a HELLO is padded from metadata level 1.
 pub const HELLO_TOKEN_SLOTS: usize = 8;
 /// Highest metadata level (SPEC 5.3).
-pub const MAX_METADATA_LEVEL: u8 = 2;
-/// Highest level this implementation supports; level 2 is still missing (SPEC 4).
-pub const SUPPORTED_METADATA_LEVEL: u8 = 1;
+pub const MAX_METADATA_LEVEL: u8 = 1;
 /// Lengths of ek and ct for ML-KEM-768.
 pub const KEM_KEY_SIZE: usize = 1184;
 /// Length of an ML-KEM-768 ciphertext `ct` in bytes.
@@ -82,7 +80,7 @@ fn bytes_or_null(b: &Option<Vec<u8>>) -> Value {
     b.clone().map_or(Value::Null, Value::Bytes)
 }
 
-/// Requested metadata level from features (bits 0–1); 3 is undefined and an error.
+/// Requested metadata level from features (bits 0–1); 2 and 3 are undefined and an error.
 pub fn metadata_level(features: u64) -> Result<u8, HelloError> {
     let l = (features & 3) as u8;
     if l > MAX_METADATA_LEVEL {

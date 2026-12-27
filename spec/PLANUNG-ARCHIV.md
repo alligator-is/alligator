@@ -7965,3 +7965,21 @@ und verspätet. `interop/run.ts` (Spalte „Fast data“): alle drei Sprachen ü
 **Offen:** die Vorlage für `alligator new`, erst nach der nächsten Alpha; steht in der Liste in `PLANUNG.md`.
 
 Alte und neue Knoten verstehen sich: Zwischen ihnen geht alles zuverlässig.
+
+### G4b Metadaten-Stufe 2 wird nicht gebaut (Entscheidung des Nutzers, 2026-12-27, SPEC 0.188)
+
+**Was sie war** (SPEC 5.3 bis 0.187, Phase 2b): Jede Seite sendet alle 100 ms genau eine Nachricht mit 1024 Byte, auch ohne Daten. Wer mitliest, sieht
+dann nicht, wann und wie viel ein Knoten sendet. Umgesetzt war sie nie: Ein Knoten mit `"metadata": 2` startete nicht (G4).
+
+**Warum nicht:**
+
+- **Kosten:** rund 900 MB am Tag, je Verbindung und Richtung, auch im Leerlauf. Der Durchsatz endet bei etwa 10 KB/s, und jede Antwort wartet bis zu 100 ms.
+- **Nutzen:** nur für Leute, bei denen schon verrät, wann sie etwas tun. Wer mit wem spricht, verbirgt sie nicht. Danach gefragt hat niemand.
+- **Relays:** Eine Verbindung über ein Relay, die selbst im Takt sendet, braucht mehr, als die Verbindung zum Relay im selben Takt trägt. Es hätte eigene
+  Regeln dafür gebraucht.
+- **Aufwand:** ein zweites Format für den Klartext, Frames über mehrere Nachrichten, ein eigener Takt in drei Sprachen, und alles davon in der externen Prüfung.
+
+**Was sich ändert:** `metadata` kennt nur noch 0 und 1 (2 ist `range`), die Fehler `conflict` mit QUIC, mDNS, pkarr und den beiden DHTs fallen weg. Im HELLO
+sind die Werte 2 und 3 der Bits 0–1 ungültig. Eine spätere Erweiterung kann einen davon belegen.
+
+Alte und neue Knoten verstehen sich: Wer Stufe 2 verlangt, scheitert wie bisher am Handshake.

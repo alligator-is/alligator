@@ -87,7 +87,7 @@ export type NodeConfigFile = {
 	/** Path of `access.datalog`, relative to the configuration; `null` = no local facts. */
 	access: string | null;
 	limits: NodeLimits;
-	/** Metadata level 0–2 (5.3), bits 0–1 of the features in HELLO; default 1. */
+	/** Metadata level 0 or 1 (5.3), bits 0–1 of the features in HELLO; default 1. */
 	metadata: number;
 	/**
 	 * Local transport (11.4): `null` = default address, a path (relative to node.json; on

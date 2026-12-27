@@ -66,7 +66,7 @@ func main() {
 	seedHex := flag.String("seed", "", "seed (hex, 32 bytes)")
 	appKey := flag.String("app-key", "interop", "appKey")
 	profileName := flag.String("profile", "pq", "profile: pq (default) or classic")
-	level := flag.Int("level", 0, "desired metadata level (0–2)")
+	level := flag.Int("level", 0, "desired metadata level (0 or 1; 2 must fail)")
 	tokens := flag.Int("tokens", 1, "number of token-refs in the HELLO")
 	measure := flag.Bool("measure", false, "only echo(\"hi\") cold and warm")
 	phase2 := flag.Bool("phase2", false, "flow for phase 2 (streams, NOTIFY, cancellation, limits)")

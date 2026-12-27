@@ -422,9 +422,9 @@ func initiateHello(ctx context.Context, conn net.Conn, cfg HandshakeConfig, loca
 		return nil, err
 	}
 	local.PeerID = id.PeerID
-	if l, _ := MetadataLevel(local.Features); l > SupportedMetadataLevel {
+	if _, err := MetadataLevel(local.Features); err != nil {
 		conn.Close()
-		return nil, ErrHello // do not offer an unsupported level
+		return nil, err
 	}
 	var pq *pqInitiator
 	if cfg.Profile == ProfilePQ {
@@ -450,7 +450,7 @@ func initiateHello(ctx context.Context, conn net.Conn, cfg HandshakeConfig, loca
 	own, _ := MetadataLevel(local.Features)
 	if err == nil {
 		// The responder reports the applied level; it must not be below the own one.
-		if l, _ := MetadataLevel(remote.Features); l < own || l > SupportedMetadataLevel {
+		if l, _ := MetadataLevel(remote.Features); l < own {
 			err = ErrHello
 		}
 	}
@@ -507,10 +507,10 @@ func AcceptHelloFor(conn net.Conn, cfg AcceptConfig, local Hello, check func(Hel
 			}
 		}
 		remote = h
-		level = AppliedLevel(local.Features, h.Features)
-		if level > SupportedMetadataLevel {
-			return nil, ErrHello // level not implemented: handshake fails (SPEC 4)
+		if _, err := MetadataLevel(local.Features); err != nil {
+			return nil, err
 		}
+		level = AppliedLevel(local.Features, h.Features)
 		r := local
 		r.PeerID = ""
 		r.Features = WithMetadataLevel(local.Features, level)

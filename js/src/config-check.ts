@@ -33,7 +33,7 @@ import {
 	type MdnsConfig,
 	type NatConfig,
 } from "./config.ts";
-import { isRelayUrl, isOrigin, isTrustedProxy, isProxyUrl, isForwardTarget, isObject, isListenAddr, isQuicListen, isWsListen, checkInt } from "./config-values.ts";
+import { isRelayUrl, isOrigin, isTrustedProxy, isProxyUrl, isForwardTarget, isObject, isListenAddr, isWsListen, checkInt } from "./config-values.ts";
 
 const TOP_KEYS = ["v", "seed", "appKey", "appKeyFile", "profile", "listen", "announce", "mdns", "connect", "peers", "pkarr", "dht", "mainline", "roots", "mode", "metadata", "local", "access", "limits", "adminRemote", "trustGroupsFrom", "log", "load", "nat", "portMapping", "relay", "forward", "hw", "invite", "ws", "proxy"];
 
@@ -240,7 +240,7 @@ export function checkNodeConfig(raw: unknown): { config?: NodeConfigFile; issues
 	let metadata = 1;
 	if (raw.metadata !== undefined) {
 		const c = checkInt(raw.metadata, 0, MAX_METADATA_LEVEL);
-		if (c) add("metadata", c, "\"metadata\" must be an integer from 0 to 2 (SPEC 5.3)");
+		if (c) add("metadata", c, "\"metadata\" must be 0 or 1 (SPEC 5.3)");
 		else metadata = raw.metadata as number;
 	}
 
@@ -252,9 +252,7 @@ export function checkNodeConfig(raw: unknown): { config?: NodeConfigFile; issues
 		else local = raw.local;
 	}
 
-	if (metadata === 2) listen.forEach((s, i) => isQuicListen(s) && add(`listen[${i}]`, "conflict", `in metadata level 2 the node does not use QUIC (SPEC 5.3): ${s}`));
 	const mdns = mdnsConfig(raw.mdns, add);
-	if (metadata === 2 && mdns.ask) add("mdns", "conflict", "in metadata level 2 the node does not ask via mDNS (SPEC 5.3)");
 	const connect = connectConfig(raw.connect, add);
 	const peers = namedPeers(raw.peers, add);
 	const forward = forwardTargets(raw.forward, add);
@@ -272,11 +270,8 @@ export function checkNodeConfig(raw: unknown): { config?: NodeConfigFile; issues
 		return s;
 	});
 	if (Array.isArray(raw.pkarr) && raw.pkarr.length > MAX_PKARR_RELAYS) add("pkarr", "range", `at most ${MAX_PKARR_RELAYS} relays`);
-	if (metadata === 2 && Array.isArray(raw.pkarr) && raw.pkarr.length > 0) add("pkarr", "conflict", "in metadata level 2 pkarr is off (SPEC 5.3)");
 	const dht = dhtConfig(raw.dht, add);
-	if (metadata === 2 && dht.on) add("dht", "conflict", "in metadata level 2 the DHT is off (SPEC 5.3)");
 	const mainline = mainlineConfig(raw.mainline, add);
-	if (metadata === 2 && mainline.on) add("mainline", "conflict", "in metadata level 2 the Mainline DHT is off (SPEC 5.3)");
 	const log = logConfig(raw.log, add);
 	let adminRemote = false;
 	if (raw.adminRemote !== undefined) {

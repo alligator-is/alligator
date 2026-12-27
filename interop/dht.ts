@@ -16,7 +16,6 @@
  *   (moved clocks) they still do. One per language starts again with nothing but its `dht.cache`.
  *   Three each in Go and Rust listen for QUIC on the port of the DHT, and publish that address, too.
  * - `"verify"` and `"paths"` against nodes without a token and attackers: interop/dht-verify.ts.
- * - `"metadata": 2` with `"dht"`: refused with `conflict`.
  *
  *   node interop/dht.ts               (builds the drivers first)
  *   node interop/dht.ts --no-build    (from interop/run.ts, which built them)
@@ -196,15 +195,6 @@ try {
 	}
 	console.log("\nTwelve nodes, four per language");
 	await twelve();
-
-	console.log('\n"metadata": 2 with "dht"');
-	for (const lang of langs) {
-		const refused = await startNode(lang, true, { metadata: 2 }).then(
-			() => "it runs",
-			(e: Error) => (/metadata/.test(e.message) && /dht/.test(e.message) ? "" : e.message),
-		);
-		report(lang.padEnd(6), refused);
-	}
 
 	console.log('\n"verify": three nodes per language with a token, one without the right');
 	await verify();

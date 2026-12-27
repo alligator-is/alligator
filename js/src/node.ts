@@ -20,7 +20,6 @@ import { createManifestCache } from "./manifest.ts";
 import { parseRootIdText, type Root, rootIdText } from "./roots.ts";
 import { createIdentity, type Identity, parsePeerIdText, peerIdText } from "./identity.ts";
 import type { Limits } from "./limits.ts";
-import { SUPPORTED_METADATA_LEVEL } from "./hello.ts";
 import { networkKeys, type NodeKeys } from "./node-keys.ts";
 import type { HandshakeConfig } from "./noise.ts";
 import { createRevocationStore, loadRootPqKeys, revokedIds } from "./revocations.ts";
@@ -201,7 +200,6 @@ export async function nodeFromConfig(n: LoadedNode, now: () => number = Date.now
 	const c = n.config;
 	const l = c.limits;
 	const dir = dirname(n.path);
-	if (c.metadata > SUPPORTED_METADATA_LEVEL) throw new Error(`metadata ${c.metadata}: this level is not implemented yet (SPEC 5.3)`);
 	const identity = createIdentity(n.seed, c.profile);
 	// not the own peer ID in connect.keep (PLANUNG VM9) or peers; the checker alone does not know it
 	const isOwn = (k: string) => toHex(keepPeer(k)) === toHex(identity.peerId);

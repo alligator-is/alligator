@@ -65,9 +65,9 @@ test("HELLO exchange, levels and send lock of the responder", async () => {
 	}
 });
 
-test("level 2 is not implemented yet: handshake fails", async () => {
+test("levels 2 and 3 are not defined: handshake fails", async () => {
 	const { client, server: opts } = configs();
-	for (const [cl, sl] of [[2, 0], [0, 2], [2, 2]] as const) {
+	for (const [cl, sl] of [[2, 0], [0, 2], [2, 2], [3, 0], [0, 3]] as const) {
 		const { server, port } = await listenWith((s) => acceptHello(s, { ...opts, failureDelayMs: 0 }, { features: BigInt(sl), manifestHash: mh, tokenRefs: [] }));
 		try {
 			await assert.rejects(connectHello({ host: "127.0.0.1", port }, client, { features: BigInt(cl), manifestHash: mh, tokenRefs: [] }), `level ${cl}/${sl}`);

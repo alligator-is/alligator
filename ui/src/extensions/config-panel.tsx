@@ -78,7 +78,7 @@ function Limit({ name, of = "limits", label: given, unit, range, now, text, disa
 	)
 }
 
-/** Who may connect, managing over the network, protection of metadata (level 2 of SPEC 5.3 is not there yet: a node with it does not start). */
+/** Who may connect, managing over the network, protection of metadata. */
 function AccessCard({ now, form, onChange }: { now: Record<string, unknown>, form: Record<string, unknown>, onChange: (key: string, value: unknown) => void }) {
 	const styles = useStyles()
 	const t = useText()

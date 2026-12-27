@@ -122,11 +122,11 @@ func TestHelloHandshake(t *testing.T) {
 	}
 }
 
-// Level 2 is not implemented yet: whoever requests it makes the handshake fail (SPEC 4).
-func TestHelloLevel2Rejected(t *testing.T) {
+// The levels 2 and 3 are not defined: whoever requests one makes the handshake fail (SPEC 4).
+func TestHelloUnknownLevel(t *testing.T) {
 	cc, sc := cfgs(t)
 	sc.FailureDelay = -1
-	for _, x := range []struct{ client, server int }{{2, 0}, {0, 2}, {2, 2}} {
+	for _, x := range []struct{ client, server int }{{2, 0}, {0, 2}, {2, 2}, {3, 0}, {0, 3}} {
 		_, _, cerr, serr := helloPair(t, cc, Hello{Features: uint64(x.client), ManifestHash: manifestHash()},
 			sc, Hello{Features: uint64(x.server), ManifestHash: manifestHash()})
 		if cerr == nil {

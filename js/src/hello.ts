@@ -11,9 +11,7 @@ export const EMPTY_MANIFEST_HASH = fromHex("fc8447d55641beee0c65d385e8d8539a");
 /** Number of token-refs to whose size a HELLO is padded from metadata level 1 on. */
 export const HELLO_TOKEN_SLOTS = 8;
 /** Highest metadata level (SPEC 5.3). */
-export const MAX_METADATA_LEVEL = 2;
-/** Highest level this implementation supports; level 2 is still missing (SPEC 4). */
-export const SUPPORTED_METADATA_LEVEL = 1;
+export const MAX_METADATA_LEVEL = 1;
 /** Lengths of ek and ct for ML-KEM-768. */
 export const KEM_KEY_SIZE = 1184;
 /** Length of an ML-KEM-768 ciphertext (ct) in bytes. */
@@ -42,7 +40,7 @@ function valueError() {
 	return alligatorError("value", "HELLO not encodable");
 }
 
-/** Requested metadata level from features (bits 0–1); 3 is undefined and an error. */
+/** Requested metadata level from features (bits 0–1); 2 and 3 are undefined and an error. */
 export function metadataLevel(features: bigint): number {
 	const l = Number(features & 3n);
 	if (l > MAX_METADATA_LEVEL) throw helloError();

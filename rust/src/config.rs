@@ -283,7 +283,7 @@ pub struct NodeConfigFile {
     pub mode: String,
     pub access: Option<String>,
     pub limits: NodeLimits,
-    /// Metadata level 0–2 (5.3), bits 0–1 of the features in the HELLO; default 1.
+    /// Metadata level 0 or 1 (5.3), bits 0–1 of the features in the HELLO; default 1.
     pub metadata: u8,
     /// Local transport (11.4): `None` = default address, `Some(None)` = disabled
     /// (`false`), `Some(Some(path))` = path (relative to node.json; a named pipe on

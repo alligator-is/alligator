@@ -161,9 +161,9 @@ pub(crate) fn quic_ports_ended(p: &QuicPorts) -> bool {
     st.closed.as_ref().is_some_and(|c| c.iter().all(free))
 }
 
-/// Does a node with this configuration dial over QUIC? Level 2 of 5.3 has no QUIC.
+/// Does a node with this configuration dial over QUIC?
 pub fn config_dials_quic(c: &NodeConfigFile) -> bool {
-    c.metadata != 2 && c.connect.as_ref().is_none_or(|k| k.quic)
+    c.connect.as_ref().is_none_or(|k| k.quic)
 }
 
 /// Dialing over QUIC without a running node, e.g. for a single command: from ports of its own, opened for

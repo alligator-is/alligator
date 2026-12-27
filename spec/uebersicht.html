@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Alligator v2</title>
-<meta name="claude:search" content="Zusammenfassung der Protokoll-Spezifikation Alligator v2, Entwurf 0.187: ein verschlüsseltes Peer-to-Peer-RPC-Protokoll mit Noise-Handshake, ML-KEM gegen Quantencomputer, CBOR-Frames, Biscuit-Berechtigungen und dem Verwaltungswerkzeug alligator-admin. Die Seite liest sich wie ein Fachartikel mit Ablaufdiagramm des Verbindungsaufbaus, Byte-Balken und kompakten Tabellen. Auch: Protokoll-Übersicht, Spec-Zusammenfassung, Whitepaper.">
+<meta name="claude:search" content="Zusammenfassung der Protokoll-Spezifikation Alligator v2, Entwurf 0.188: ein verschlüsseltes Peer-to-Peer-RPC-Protokoll mit Noise-Handshake, ML-KEM gegen Quantencomputer, CBOR-Frames, Biscuit-Berechtigungen und dem Verwaltungswerkzeug alligator-admin. Die Seite liest sich wie ein Fachartikel mit Ablaufdiagramm des Verbindungsaufbaus, Byte-Balken und kompakten Tabellen. Auch: Protokoll-Übersicht, Spec-Zusammenfassung, Whitepaper.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Spectral:wght@500;600&display=swap" rel="stylesheet">
@@ -67,7 +67,7 @@ th{font-weight:600;font-size:14px;color:var(--mute)}
 .steps{list-style:none;padding:0;margin:12px 0 18px;counter-reset:s}
 .steps li{position:relative;padding:10px 0 10px 44px;border-bottom:1px solid var(--line)}
 .steps li::before{counter-increment:s;content:counter(s);position:absolute;left:0;top:9px;width:30px;height:30px;border-radius:50%;background:var(--acc);color:#fff;font-weight:600;font-size:14px;display:flex;align-items:center;justify-content:center}
-.levels{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px;margin:14px 0 18px}
+.levels{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,2fr);gap:16px;margin:14px 0 18px}
 @media(max-width:820px){.levels{grid-template-columns:minmax(0,1fr)}}
 .levels div{border-top:3px solid var(--line);padding-top:12px}
 .levels div.on{border-top-color:var(--acc)}
@@ -85,7 +85,7 @@ footer{color:var(--mute);font-size:14px}
 
 <header class="band">
 <div class="wrap">
-<p class="meta">Protokoll-Spezifikation · Entwurf 0.187 · Stand 27. Dezember 2026 · Zusammenfassung von SPEC.md</p>
+<p class="meta">Protokoll-Spezifikation · Entwurf 0.188 · Stand 27. Dezember 2026 · Zusammenfassung von SPEC.md</p>
 <h1>Alligator v2</h1>
 <p class="lead">Ein verschlüsseltes Peer-to-Peer-RPC-Protokoll: Knoten bieten APIs an, und Berechtigungen legen fest, wer sie aufrufen darf. Es ist der Nachfolger von Alligator 1.x, wird nativ in Rust, Go und JS/TS umgesetzt und spart Traffic, wo es geht. Gegen Quantencomputer ist es standardmäßig hybrid geschützt, und Metadaten werden standardmäßig verschleiert.</p>
 
@@ -155,7 +155,7 @@ footer{color:var(--mute);font-size:14px}
 <tr><td>Encoding</td><td>CBOR, Frames als CBOR-Sequenz</td></tr>
 <tr><td>Aufrufmodell</td><td>ein Grundelement (Argumente, optional Streams, Ergebnis) plus <code>notify</code></td></tr>
 <tr><td>Rechte</td><td>Biscuit-Tokens (Datalog v3.0), lokal geprüft, per Hash gecacht; hybride Roots mit ML-DSA-65-Siegel</td></tr>
-<tr><td>Metadaten</td><td>Padding als Standard, Deck-Traffic wählbar, verdeckte IDs in der Discovery</td></tr>
+<tr><td>Metadaten</td><td>Padding als Standard, verdeckte IDs in der Discovery</td></tr>
 <tr><td>Schema</td><td>CDDL; Argument-Schemas der Methoden in <code>$describe</code></td></tr>
 <tr><td>Verbindungen</td><td>automatischer Aufbau, Relay, Hole Punching, Lastverteilung</td></tr>
 <tr><td>Verwaltung</td><td>Admin-API in jedem Knoten, Befehl <code>alligator</code></td></tr>
@@ -210,9 +210,9 @@ footer{color:var(--mute);font-size:14px}
 <ol class="steps">
 <li><b>Lokaler Cache</b> der Adress-Records</li>
 <li><b>mDNS im LAN</b> (<code>_alligator._tcp.local</code>) mit einer verdeckten ID, die täglich wechselt; nur wer den <code>appKey</code> kennt, kann sie zuordnen</li>
-<li><b>pkarr</b> (optional): TXT-Eintrag mit dem verschlüsselten Ticket; in Metadaten-Stufe 2 aus</li>
+<li><b>pkarr</b> (optional): TXT-Eintrag mit dem verschlüsselten Ticket</li>
 <li><b><code>$lookup</code></b> bei bekannten Peers oder beim Relay</li>
-<li><b>Eigene DHT</b> (optional): verschlüsselte Einträge bei den Servern des eigenen Netzes, unter einem Schlüssel, der täglich wechselt; in Metadaten-Stufe 2 aus</li>
+<li><b>Eigene DHT</b> (optional): verschlüsselte Einträge bei den Servern des eigenen Netzes, unter einem Schlüssel, der täglich wechselt</li>
 </ol>
 </div>
 </div>
@@ -329,14 +329,13 @@ group_prefix("admins", "contacts.");</code></pre>
 </div></section>
 
 <section class="band" id="metadaten"><div class="wrap">
-<h2>Metadaten: Größe und Takt verraten nichts mehr</h2>
+<h2>Metadaten: Die Größe verrät kaum noch etwas</h2>
 <p class="col">Auch verschlüsselt verrät eine Nachricht viel: <code>echo("hi")</code> ist ohne Schutz immer genau 26 Byte groß. Deshalb wählt jedes Netz eine Stufe.</p>
 <div class="levels">
 <div><h3>Stufe 0 · aus</h3><p>Kein Schutz, keine Kosten.</p></div>
 <div class="on"><h3>Stufe 1 · Padding <span class="tag">Standard</span></h3><p>Jede Nachricht wird nach Padmé auf eine Stufengröße aufgefüllt, mindestens 64 Byte. Kleine Aufrufe 26 → 82 Byte, ab ~100 Byte höchstens +11,6 %, meist 1–3 %. Das HELLO hat feste Größe, die Zahl der Tokens ist unsichtbar. Leerlauf weiter 0 Byte.</p></div>
-<div><h3>Stufe 2 · Konstant</h3><p>Jede Seite sendet im festen Takt Nachrichten fester Größe, auch ohne Daten. Verbirgt Zeitpunkte, Volumen und Aktivität. Bei 1024 Byte alle 100 ms: 10,2 KB/s, rund 900 MB pro Tag und Richtung.</p></div>
 </div>
-<p class="note">Dazu in jeder Stufe: verdeckte mDNS-ID, verschlüsselte pkarr-Einträge, keine LAN-Adressen in verteilten Records, einheitliches Scheitern des Handshakes, Logs höchstens 30 Tage. Tarnung als HTTPS über TLS + WebSocket auf Port 443 ist möglich. <b>Sichtbar bleibt</b>, wer mit wem auf IP-Ebene spricht; das verbergen nur Relays oder Tor.</p>
+<p class="note">Dazu in jeder Stufe: verdeckte mDNS-ID, verschlüsselte pkarr-Einträge, keine LAN-Adressen in verteilten Records, einheitliches Scheitern des Handshakes, Logs höchstens 30 Tage. Tarnung als HTTPS über TLS + WebSocket auf Port 443 ist möglich. <b>Sichtbar bleibt</b>, wann und wie viel ein Knoten sendet und wer mit wem auf IP-Ebene spricht; Letzteres verbergen nur Relays oder Tor.</p>
 </div></section>
 
 <section class="band alt" id="sicherheit"><div class="wrap">
@@ -353,7 +352,7 @@ group_prefix("admins", "contacts.");</code></pre>
 <tr><td>Dieb eines Tokens</td><td>Holder-Bindung an die Peer-ID</td></tr>
 <tr><td>Dieb eines Schlüssels</td><td>Widerruf, kurze Laufzeiten, getrennte Roots pro Zuständigkeit</td></tr>
 <tr><td>Falsche Discovery-Daten</td><td>Signatur, <code>seq</code>, Größengrenzen, Regeln zum Wählen</td></tr>
-<tr><td>Beobachter von Metadaten</td><td>Padding, Deck-Traffic, verdeckte IDs</td></tr>
+<tr><td>Beobachter von Metadaten</td><td>Padding, verdeckte IDs</td></tr>
 </tbody></table></div>
 <h3>Datenschutz (DSGVO, Schweizer DSG)</h3>
 <p class="col" style="font-size:15px">Konform ist am Ende der Betrieb eines Netzes; das Protokoll gibt die Werkzeuge mit. Voreinstellungen: geschlossener Modus, Padding, pkarr, eigene DHT und Mainline-DHT aus, Relays nur aus einer Liste. Fristen: Audit-Log 30 Tage, IP-Adressen darin nach 7 Tagen gekürzt (beides einstellbar, aber nur am Knoten selbst), Widerrufe bis zum Ablauf des Tokens, Relays ohne Verbindungsprotokolle. Peer-IDs stehen im Log nur als Hash mit wechselndem Schlüssel. Auskunft und Löschung pro Peer-ID im ganzen Netz mit <code>alligator privacy export</code> bzw. <code>delete</code>; dazu ein Verzeichnis der Verarbeitungen auf Knopfdruck. Tokens enthalten keine Klarnamen.</p>
@@ -479,7 +478,7 @@ alligator token revoke &lt;datei&gt;</code></pre>
 <tr><td>Bytes Stufe 0</td><td>Handshake · <code>echo("hi")</code> warm</td><td>222 · 26/24</td></tr>
 <tr><td>Bytes Stufe 1</td><td>dasselbe mit Padding</td><td>498 · 82/82</td></tr>
 <tr><td>Bytes <code>pq</code></td><td>erster Kontakt (Abruf und Aufbau) · zweiter Aufbau · <code>echo("hi")</code> warm; Stufe 1</td><td>9632 · 4720 · 26/24; 10180 · 4994 · 82/82</td></tr>
-<tr><td>Negativ</td><td>falscher appKey, falsche Peer-ID, Stufe 2, anderes Profil: scheitern; Server läuft weiter</td><td>ok in allen 18</td></tr>
+<tr><td>Negativ</td><td>falscher appKey, falsche Peer-ID, unbekannte Metadaten-Stufe, anderes Profil: scheitern; Server läuft weiter</td><td>ok in allen 18</td></tr>
 </tbody></table></div>
 <p style="font-size:15px">Bündelung bei 100 gleichzeitigen Aufrufen: TypeScript 1 Nachricht pro Richtung, Rust 1–2, Go 5–21. Im Profil <code>pq</code> prüfen 5 Testvektoren (<code>vectors/noise-ik-pq.json</code>) jede Sprache bytegleich, als Initiator und als Responder.</p>
 </div>
@@ -491,7 +490,6 @@ alligator token revoke &lt;datei&gt;</code></pre>
 <li><b>Bündelung trifft die Grenze von 64</b>: Ein gebündelter Burst kam auf einmal an und bekam 429. Jetzt hält jeder Aufrufer höchstens 64 eigene Aufrufe offen, weitere warten lokal.</li>
 <li><b>Padding</b>: Welche <code>PAD</code>-Frames gesendet werden, ist fest geregelt (einer, sonst ein leerer plus Rest), damit alle drei Sprachen bytegleich auffüllen.</li>
 <li><b>Manifest</b>: JS sortiert nach UTF-16 statt UTF-8, bei Emoji ergibt das einen anderen Hash. Namen und IDs sind jetzt eindeutig und streng geprüft.</li>
-<li><b>Stufe 2</b> ist noch nicht umgesetzt. Wer sie verlangt, lässt den Handshake scheitern, statt falsch aufzufüllen.</li>
 <li><b>Profil <code>pq</code></b> (0.12): Beim Abruf von <code>ek-r</code> schickt der Initiator seinen eigenen Schlüssel noch nicht mit, sonst wäre der erste Kontakt größer als 9632 Byte. Höchstens zwei Neuaufbauten pro Verbindungswunsch; ein Merker im Cache hält fest, ob die Gegenseite unseren Schlüssel kennt.</li>
 <li><b>Zustandsautomat</b> (0.13): Auch der Aufgerufene merkt sich, dass die Eingabe zu ist; ein <code>ITEM</code> danach bricht mit 400 ab. Credits bleiben bei 2<sup>53</sup> − 1 stehen, damit kein Peer einen Zähler überlaufen lassen kann. Jeder Abbruch des Aufrufers wird mit 499 bestätigt.</li>
 <li><b>Credits allein begrenzen den Speicher nicht</b> (0.14): 64 Aufrufe × 16 Items × knapp 64 KB wären 64 MB. Darum ist das Budget von 8 MB pro Verbindung Pflicht. Credits gibt es erst, wenn die Anwendung ein Item abgeholt hat.</li>
@@ -657,12 +655,11 @@ alligator token revoke &lt;datei&gt;</code></pre>
 <li><b>Phase 1</b> <span class="tag">fertig</span>: Noise IK, HELLO, Frames, Manifest, Aufrufe, Bündelung, Padding (Stufe 1) über TCP</li>
 <li><b>Phase 1b</b> <span class="tag">fertig</span>: Profil <code>pq</code> mit PQ-Authentisierung und Schlüssel-Cache</li>
 <li><b>Phase 2</b> <span class="tag">fertig</span>: Streams, Credits, <code>notify</code>, Abbruch</li>
-<li><b>Phase 2b</b>: Metadaten-Stufe 2 (Takt, Deck-Traffic)</li>
 <li><b>Phase 3</b> <span class="tag">abgenommen</span>: Biscuit, Widerruf, geschlossener Modus, hybride Roots; erste Admin-Befehle</li>
 <li><b>Phase 3b</b> <span class="tag">abgenommen</span>: Admin-API in allen drei Knoten. Fertig: 3b.0, Knoten starten vollständig aus <code>node.json</code>. 3b.1, lesende Admin-API (<code>admin.status</code>, <code>admin.peers</code>, <code>admin.log</code>). 3b.2, schreibende Admin-API mit Übernahme-Schutz (<code>adminRemote</code>). 3b.3, lokaler Transport (Named Pipe bzw. Unix-Socket) ohne Token. 3b.4, Schemas in <code>$describe</code> und Prüfung der Argumente. 3b.5, Befehle <code>alligator-admin node …</code> gegen Knoten in allen drei Sprachen. 3b.6, Auskunft und Löschung (<code>admin.privacy.*</code>). Abgenommen in beiden Profilen (<code>pq</code> seit 0.44).</li>
 <li><b>Phase 4</b> <span class="tag">läuft</span>: Adressen und Discovery. Fertig: 4.1, Textform der Peer-ID (schon aus Phase 1). 4.2, Multiaddr als eigene Teilmenge mit gemeinsamen Vektoren und Verbinden über eine Adressliste (Happy Eyeballs). 4.3, der signierte Adress-Record mit Speicher („höchste seq gewinnt“). 4.4, Tickets mit <code>alligator-admin ticket</code> und QR-Code. Als Nächstes 4.5, <code>$lookup</code>; danach <code>$lookup</code>, mDNS, pkarr; Verbindungsmanager und Lastverteilung.</li>
 </ol>
-<ol class="steps" start="8" style="counter-reset:s 7">
+<ol class="steps" start="7" style="counter-reset:s 6">
 <li><b>Phase 4b</b>: NAT: Portfreigabe, Erreichbarkeit, Relay, Hole Punching</li>
 <li><b>Phase 4c</b> <span class="tag">abgenommen</span>: Einladungen: kleiner QR-Code mit Einmal-Code, das Token kommt über die Verbindung</li>
 <li><b>Phase 4d</b> <span class="tag">fertig</span>: eigene DHT nur für das eigene Netz: verdeckte Schlüssel, verschlüsselte Einträge, standardmäßig aus; Schlüssel und Formate ✅, Tabelle und Speicher ✅, UDP-Dienst ✅, Suchen und Veröffentlichen ✅, Schutz mit Tokens ✅, Abnahme in Docker und in Kubernetes ✅, Mainline-DHT als eigener Schalter, standardmäßig aus ✅</li>

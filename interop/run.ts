@@ -13,7 +13,7 @@
  *   key: first contact 9632 bytes (fetch and setup with static-ek-i), then a
  *   second setup in the normal case with 4720 bytes; level 1: 10180 and 4994 bytes. echo warm
  *   as with classic (SPEC 4.1).
- * - Negative: wrong appKey, wrong peer ID, metadata level 2 (not implemented yet,
+ * - Negative: wrong appKey, wrong peer ID, metadata level 2 (not defined,
  *   SPEC 4) and the respective other profile fail; the server keeps answering afterwards.
  * - Phase 2 (acceptance PLANUNG 4.3, methods in js/src/bin/phase2.ts): source and sink with
  *   10 000 items, duplex echo with 1000, NOTIFY, cancel in the middle of a burst, cancel storm

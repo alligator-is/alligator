@@ -322,12 +322,6 @@ pub fn node_from_config_with(
     let c = &n.config;
     let l = |name: &str| limit(&c.limits, name);
     let dir = n.path.parent().map(|p| p.to_path_buf()).unwrap_or_default();
-    if c.metadata > crate::hello::SUPPORTED_METADATA_LEVEL {
-        return Err(format!(
-            "metadata {}: this level is not implemented yet (SPEC 5.3)",
-            c.metadata
-        ));
-    }
     let profile = if c.profile == "classic" {
         Profile::Classic
     } else {

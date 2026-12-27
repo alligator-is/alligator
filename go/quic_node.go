@@ -151,8 +151,7 @@ func closeQUICPorts(p *quicPorts) {
 	}
 }
 
-// quicDialing is how the node dials peer over QUIC; nil with "connect": {"quic": false} and in level 2
-// of 5.3.
+// quicDialing is how the node dials peer over QUIC; nil with "connect": {"quic": false}.
 func quicDialing(n *RunningNode, peer PeerID) *QUICDialing {
 	if !n.dialsQUIC {
 		return nil
