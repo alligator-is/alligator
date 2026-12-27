@@ -35,10 +35,12 @@ test("what the Tauri bundler adds: NSIS under Windows, the media plugin under Li
 	assert.ok(addMissingTexts(linux, "Apache").every((p) => p.texts.length === 1 && p.texts[0]?.includes("MIT License")))
 })
 
-test("a static program for Linux names the C library in it", () => {
+test("a static program for Linux names the C library and the allocator in it", () => {
 	const musl = staticParts("aarch64-unknown-linux-musl")
 	assert.deepEqual(licenseProblems(musl), [])
-	assert.match(addMissingTexts(musl, "Apache")[0]!.texts[0]!, /MIT License[^]*Rich Felker/)
+	const texts = addMissingTexts(musl, "Apache").map((p) => p.texts[0]!)
+	assert.match(texts[0]!, /MIT License[^]*Rich Felker/)
+	assert.match(texts[1]!, /MIT License[^]*Microsoft Corporation, Daan Leijen/)
 	for (const other of ["x86_64-unknown-linux-gnu", "x86_64-pc-windows-msvc"]) assert.deepEqual(staticParts(other), [])
 })
 

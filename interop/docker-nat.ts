@@ -49,7 +49,7 @@ const name = `alligator-${mode}-${debug ? "debug" : process.pid}`;
 try {
 	console.log("Treiber für Linux (Go, Rust in rust:1-alpine) und Image …");
 	await Promise.all([
-		buildDrivers(stage, MODES[mode].drivers, release),
+		buildDrivers(stage, MODES[mode].drivers, release ? "dynamic" : "debug"),
 		sh("docker", ["build", "-q", "-t", IMAGE, "-"], { input: "FROM node:26-alpine\nRUN apk add --no-cache iproute2 iptables iptables-legacy ip6tables miniupnpd\n" }),
 	]);
 	if (mode === "mainline") await buildMainlinePeer(stage);

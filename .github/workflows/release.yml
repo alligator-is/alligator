@@ -171,20 +171,24 @@ jobs:
       # Static, so it runs on every Linux, whatever C library it has. In Alpine, because its C compiler
       # builds for musl without further setup (aws-lc in the library is C and assembler). `docker run`
       # and not `container:`, so that the actions and Node.js stay outside of it. The image is a few days
-      # behind a new Rust, so rustup fetches the current one (PLANUNG AV2).
+      # behind a new Rust, so rustup fetches the current one (PLANUNG AV2). mimalloc of Alpine takes the place of
+      # musl's allocator, which is slow with several threads (PLANUNG FP4).
       - name: Build, static (Linux)
         if: runner.os == 'Linux'
         run: |
           docker run --rm -v "$PWD:/src" -w /src -e TARGET rust:1-alpine sh -ec '
             rustup toolchain install stable --profile minimal
             rustup default stable
-            cargo build --release --locked -p alligator-is-cli --target "$TARGET"'
+            apk add mimalloc2-dev
+            cargo rustc --release --locked -p alligator-is-cli --bin alligator --target "$TARGET" -- \
+              -C linker=/src/.github/mimalloc-cc.sh'
           cp "target/$TARGET/release/alligator" "out/alligator-$TARGET"
       - name: It starts on Alpine and on an old Debian, without anything installed
         if: runner.os == 'Linux'
         run: |
           for image in alpine:3 debian:11-slim; do
             test "$(docker run --rm --network none -v "$PWD/out:/out:ro" "$image" "/out/alligator-$TARGET" --version)" = "alligator ${GITHUB_REF_NAME#v}"
+            docker run --rm --network none -e MIMALLOC_VERBOSE=1 -v "$PWD/out:/out:ro" "$image" "/out/alligator-$TARGET" --version 2>&1 | grep -c mimalloc
           done
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:

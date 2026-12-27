@@ -8,12 +8,13 @@
  *
  * Builds the programs for Linux first (docker-drivers.ts), Rust with optimization, and lets Rust use
  * mimalloc as the Dockerfile of `alligator new` does; `--allocator musl` leaves the one of Alpine.
+ * `--allocator static` and `static-mimalloc`: Rust as in the ready-made programs, without and with mimalloc.
  */
 import { spawn } from "node:child_process";
 import { copyFileSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { buildDrivers, copyLibrary, root, sh } from "./docker-drivers.ts";
+import { buildDrivers, copyLibrary, root, sh, type RustKind } from "./docker-drivers.ts";
 
 const SCRIPTS: Record<string, string> = { load: "load.ts", nodes: "load-nodes.ts", net: "load-net.ts" };
 const [what = "", ...args] = process.argv.slice(2);
@@ -25,12 +26,16 @@ if (!script) {
 
 const IMAGE = "alligator-load";
 const own = args.indexOf("--allocator");
-const preload = own >= 0 && args.splice(own, 2)[1] === "musl" ? "" : "/usr/lib/libmimalloc.so";
+const allocator = own >= 0 ? args.splice(own, 2)[1] : "mimalloc";
+const kinds: Record<string, RustKind> = { mimalloc: "dynamic", musl: "dynamic", static: "static", "static-mimalloc": "static-mimalloc" };
+const rust = kinds[allocator ?? ""];
+if (!rust) throw new Error(`--allocator: one of ${Object.keys(kinds).join(", ")}`);
+const preload = allocator === "mimalloc" ? "/usr/lib/libmimalloc.so" : "";
 const stage = mkdtempSync(join(tmpdir(), "alg-load-docker-"));
 const name = `alligator-load-${process.pid}`;
 try {
 	await Promise.all([
-		buildDrivers(stage, ["loadtest"], true),
+		buildDrivers(stage, ["loadtest"], rust),
 		sh("docker", ["build", "-q", "-t", IMAGE, "-"], { input: "FROM node:26-alpine\nRUN apk add --no-cache iproute2 libgcc mimalloc setpriv && ln -s $(ls /usr/lib/libmimalloc.so.* | head -n 1) /usr/lib/libmimalloc.so\n" }),
 	]);
 	copyLibrary(stage);

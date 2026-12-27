@@ -83,7 +83,7 @@ export async function openCluster(step: (what: string) => void): Promise<Cluster
 	try {
 		const srv = join(stage, "srv");
 		mkdirSync(srv);
-		await Promise.all([buildDrivers(srv, ["dhttest"], true), removed]);
+		await Promise.all([buildDrivers(srv, ["dhttest"], "dynamic"), removed]);
 		copyLibrary(srv);
 		for (const f of ["k8s-pod.sh", "k8s-control.ts", "package.json"]) cpSync(join(root, "interop", f), join(srv, "interop", f));
 		step(`Namespace ${NAMESPACE} and control pod`);

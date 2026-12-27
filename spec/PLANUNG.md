@@ -44,7 +44,6 @@ Punkt ist am Code geprüft: vor der Arbeit daran nachsehen, ob er noch gilt.
 | ES3 | ES | Go: den Einmal-Schlüssel von ML-KEM mit `runtime/secret` löschen, sobald es ohne Schalter zu Go gehört (Entscheidung des Nutzers, 2026-12-27). Bei jeder neuen Go-Version nachsehen. |
 | ES6 | ES | Die Schlüssel einer Verbindung auch an ihrem Ende überschreiben, nicht nur loslassen. |
 | QU3, Rest | QU3 | Mit der nächsten Alpha: ein Beispiel mit `"delivery": "fast"` (Bewegung schnell, Punkte zuverlässig) in den Vorlagen von `alligator new`, und in der Anleitung „QUIC neben TCP“ den Satz über die Alpha nach `2.0.0-alpha.2` streichen (fünf Sprachen). |
-| FP4 | FP | Die fertigen statischen Programme mit und ohne `mimalloc` messen und es nur einbauen, wenn es klar schneller ist; vor der nächsten Alpha (Entscheidung des Nutzers, 2026-12-27). |
 | MB25 | MB | Tests suchen einen freien Port und geben ihn kurz frei; unter Last nimmt ihn selten ein anderes Programm. |
 
 **Bewusst so gelassen** (Gründe im Archiv)
@@ -1521,9 +1520,20 @@ Tag `v2.…`, und den setzt nur der Nutzer.
 | FP1 | **Statisch statt je System:** Die Datei aus dem Ablauf der App braucht die glibc von Ubuntu 22.04 oder neuer und läuft nicht unter Alpine. | Zwei Programme mit musl, fest eingebaut: `alligator-x86_64-unknown-linux-musl` und `alligator-aarch64-unknown-linux-musl`. Gebaut im Image `rust:1-alpine`, ARM64 auf einem eigenen Rechner von GitHub (`ubuntu-24.04-arm`), ohne Cross-Compiler. Das Image hinkt hinterher (AV2, heute 1.100.1), darum holt `rustup` darin zuerst das aktuelle Rust. |
 | FP2 | **Der Tag:** `cargo binstall` kennt nur die Version der Crate (`2.0.0-alpha.2`) und bildet daraus die Adresse. Der Tag der App heißt anders (`app/v0.2.0`). | Die Tags bleiben, wie sie sind. Zu `v2.x.y`, dem Tag der Crates, legt `release.yml` jetzt auch ein Release auf GitHub an, mit dem Befehl für Windows und die zwei Linux, Lizenzen und `SHA256SUMS`. Verworfen: die Nummer der App fest in `cli/Cargo.toml`. Erscheint der Befehl einmal ohne die App, bekäme man still den alten. |
 | FP3 | **`cargo binstall alligator-is-cli@<Version>`** | Eintrag `[package.metadata.binstall]` in `cli/Cargo.toml`. Gibt es für ein System keine Datei (macOS), übersetzt es wie `cargo install`. Programme, die andere gebaut haben (QuickInstall), sind ausgeschaltet. |
-| FP4 | **Langsamer unter hoher Last.** Statisch steckt auch die Speicherverwaltung von musl darin. Mit vielen Aufrufen zugleich schaffte ein Knoten damit nur gut ein Viertel bis knapp die Hälfte dessen, was er mit `mimalloc` schafft (gemessen in HL14, nicht mit diesem Programm). Für den Befehl selbst und kleine Knoten spielt das keine Rolle. | **Entschieden 2026-12-26 vom Nutzer: bleibt vorerst so; am 2026-12-27 neu: vor der nächsten Alpha messen (Offene Punkte).** Alpine hat `mimalloc` auch zum festen Einbauen (`mimalloc2-dev`); das wäre fremder C-Code mehr im Programm. Wer viel Last hat, nimmt die Datei für glibc aus dem Release der App oder baut selbst. |
+| FP4 | **Langsamer unter hoher Last.** Statisch steckte auch die Speicherverwaltung von musl darin. Gemessen am 2026-12-27 mit und ohne `mimalloc` (Tabelle unten): bei vielen Aufrufen von mehreren Seiten und bei Streams rund viermal langsamer. | **Eingebaut** (Entscheidung des Nutzers: vor der nächsten Alpha messen, nur einbauen, wenn es klar schneller ist). Aus Alpine das Paket `mimalloc2-dev` (2.5.2, MIT), fremder C-Code, aber kein neues Crate. `-C link-arg` stellt es hinter musl, dann sind `malloc` und die anderen doppelt; darum ist `.github/mimalloc-cc.sh` der Linker, nur für das Programm selbst. **Speicher:** Mit den großen Seiten von Linux (2 MiB) brauchte ein leerer Knoten 79 statt 14 MiB. Das Skript schaltet sie ab, dann sind es 25, gleich schnell. |
 | FP5 | **Lizenzen:** Im statischen Programm steckt die C-Bibliothek musl (MIT); sie steht in keiner `Cargo.lock`. | Von Hand eingetragen (`staticParts` in `ui/scripts/licenses/inside.ts`), Version 1.2.5, wie Rust 1.101 sie mitbringt. Bei einem neuen Rust nachsehen. |
 | FP6 | **Von einem anderen System aus übersetzen** (beim Probebau für ARM64 gefunden 2026-12-27): `s2n-quic-platform` baut vorab kleine Testprogramme, um zu sehen, ob es `sendmsg` gibt, und kennt dabei `RUSTFLAGS` nicht. Lassen sie sich nicht binden, bricht der Bau der Bibliothek mit „`UnixMessage` is not implemented“ ab. | Den Linker mit allen Optionen als eigenes Programm angeben (`CARGO_TARGET_<Ziel>_LINKER`), nicht über `link-arg` in `RUSTFLAGS`. Der Ablauf auf GitHub baut auf dem Zielsystem und ist nicht betroffen. |
+
+**FP4, gemessen 2026-12-27** mit `node interop/load-docker.ts load --allocator static|static-mimalloc --only rust` (i7-12700H, beide Knoten auf einem
+Rechner):
+
+| Messung | ohne | mit `mimalloc` |
+|---|---|---|
+| 64 Aufrufe zugleich, TCP / QUIC | 88 000 / 22 500 je Sekunde | 148 000 / 26 000 |
+| je 64 von vier Gegenstellen, TCP / QUIC | 99 000 / 35 600 | 370 000 / 67 000 |
+| Stream in Stücken von 60 KiB, TCP / QUIC | 178 / 134 MB/s | 670 / 457 MB/s |
+| ein Aufruf nach dem anderen, neue Verbindungen | – | kein Unterschied |
+| Speicher ohne Verbindung / nach Last von vier Gegenstellen | 14 / 16 MiB | 25 / 63 MiB (ohne große Seiten) |
 
 **Ausprobiert 2026-12-26**, auf dem eigenen Rechner:
 

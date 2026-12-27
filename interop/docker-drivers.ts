@@ -34,15 +34,21 @@ export function copyLibrary(out: string): void {
 }
 
 /**
+ * How the Rust drivers are built: `debug` static, without optimization. The others are for measuring
+ * times: `dynamic`, so that mimalloc can take the place of the allocator of musl as in the Dockerfile of
+ * `alligator new`; `static` and `static-mimalloc` as the ready-made programs (PLANUNG FP4), the second
+ * one with Alpine's static library of mimalloc linked in before the C library.
+ */
+export type RustKind = "debug" | "dynamic" | "static" | "static-mimalloc";
+
+/**
  * Builds the drivers `names` as `<name>-go` and `<name>-rust` into the folder `out`: Go here,
- * Rust in `rust:1-alpine` (musl, static; crates from the local Cargo cache, offline). With
- * `release` Rust is built with optimization and linked dynamically, so that mimalloc can take the
- * place of the allocator of musl, as in the Dockerfile of `alligator new`: for measuring times. Under Linux the Rust drivers
+ * Rust in `rust:1-alpine` (musl; crates from the local Cargo cache, offline). Under Linux the Rust drivers
  * belong to root, so nothing here may change them; they are executable already.
  */
-export async function buildDrivers(out: string, names: string[], release = false): Promise<void> {
+export async function buildDrivers(out: string, names: string[], rust: RustKind = "debug"): Promise<void> {
 	const go = { cwd: root + "go", env: { ...process.env, GOOS: "linux", GOARCH: "amd64", CGO_ENABLED: "0" } };
-	await Promise.all([...names.map((n) => sh("go", ["build", "-o", join(out, `${n}-go`), `./cmd/${n}`], go)), rustBuild(out, rustScript(names, release))]);
+	await Promise.all([...names.map((n) => sh("go", ["build", "-o", join(out, `${n}-go`), `./cmd/${n}`], go)), rustBuild(out, rustScript(names, rust))]);
 }
 
 /** Runs a script that builds something in the Rust image; its result goes to /out. */
@@ -77,20 +83,24 @@ strip -o /out/mainline-peer /target/mainline-peer-build/debug/mainline-peer`,
  * `rust:1-alpine` gets a new Rust some days after its release, so it may be older than `rust-version`
  * in Cargo.toml (PLANUNG AV2). For these checks that does not matter.
  */
-function rustScript(names: string[], release: boolean): string {
+function rustScript(names: string[], rust: RustKind): string {
+	const release = rust !== "debug";
 	const kind = release ? "release" : "debug";
 	const all = names.join(" ");
+	const how = { debug: "", static: "", dynamic: `export RUSTFLAGS="-C target-feature=-crt-static"\n  `, "static-mimalloc": "apk add -q mimalloc2-dev\n  " }[rust];
 	return `mkdir -p /usr/local/cargo/registry
 cp -r /host-cargo/cache /host-cargo/index /usr/local/cargo/registry/
 exec 9>/target/drivers.lock
 flock 9
 cd /src
-h=$( (cat Cargo.toml Cargo.lock; find rust -path rust/tests -prune -o -type f \\( -name '*.rs' -o -name '*.toml' \\) -print | sort | xargs cat) | sha256sum | cut -c1-32)-${release ? "release-dynamic" : kind}
+h=$( (cat Cargo.toml Cargo.lock; find rust -path rust/tests -prune -o -type f \\( -name '*.rs' -o -name '*.toml' \\) -print | sort | xargs cat) | sha256sum | cut -c1-32)-${release ? `release-${rust}` : kind}
 build=
 for d in ${all}; do [ -f /target/$d/$h ] || build=1; done
 if [ -n "$build" ]; then
   rm -rf /target/${kind}/.fingerprint/alligator-is-*
-  ${release ? 'RUSTFLAGS="-C target-feature=-crt-static" ' : ""}cargo build --quiet --offline --locked --ignore-rust-version -p alligator-is ${names.map((n) => `--bin ${n}`).join(" ")} --target-dir /target${release ? " --release" : ""}
+  ${how}for d in ${all}; do
+    cargo rustc --quiet --offline --locked --ignore-rust-version -p alligator-is --bin $d --target-dir /target${release ? " --release" : ""}${rust === "static-mimalloc" ? " -- -C linker=/src/.github/mimalloc-cc.sh" : ""}
+  done
   for d in ${all}; do
     mkdir -p /target/$d
     strip -o /target/$d.new /target/${kind}/$d

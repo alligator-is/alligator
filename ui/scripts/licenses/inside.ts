@@ -44,12 +44,17 @@ const NSIS: Pkg[] = [
 ]
 
 /**
- * The C library in a static program for Linux (`…-linux-musl`, PLANUNG FP). Rust brings its own copy:
- * `strings <sysroot>/lib/rustlib/<target>/lib/self-contained/libc.a` shows the version. LLVM's libunwind
- * next to it asks for no notice in a compiled program (LLVM exception).
+ * The C library and the memory allocator in a static program for Linux (`…-linux-musl`, PLANUNG FP).
+ * Rust brings its own copy of musl: `strings <sysroot>/lib/rustlib/<target>/lib/self-contained/libc.a`
+ * shows the version. LLVM's libunwind next to it asks for no notice in a compiled program (LLVM
+ * exception). mimalloc is the package mimalloc2-dev of the Alpine that builds the release.
  */
 export function staticParts(target: string): Pkg[] {
-	return target.endsWith("-linux-musl") ? [byHand("musl (C library, in the static program)", "1.2.5", "MIT", "https://musl.libc.org", "2005-2020 Rich Felker, et al.")] : []
+	if (!target.endsWith("-linux-musl")) return []
+	return [
+		byHand("musl (C library, in the static program)", "1.2.5", "MIT", "https://musl.libc.org", "2005-2020 Rich Felker, et al."),
+		byHand("mimalloc (memory allocator, in the static program)", "2.5.2", "MIT", "https://github.com/microsoft/mimalloc", "2018-2026 Microsoft Corporation, Daan Leijen"),
+	]
 }
 
 /** Entries for what lies inside the packages of the list; `ui` is the folder of the app. */
