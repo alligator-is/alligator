@@ -1,8 +1,11 @@
 //! `alligator types` as a program: against a node in the same test, which listens only on its
 //! local transport. That the generated code works is checked in `interop/types.ts`.
 
+use std::io::{BufRead, BufReader};
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::{Child, Command, Stdio};
+use std::sync::mpsc::{Receiver, channel};
+use std::time::Duration;
 
 use alligator::admin_client::json_to_value;
 use alligator::run::{RunOptions, RunningNode, run_node, stop_node};
@@ -51,6 +54,11 @@ async fn hello(c: Call) -> Result<Value, CallError> {
 
 /// A node with `greeter.hello`, `other.now` and a method whose texts want to be code.
 async fn node(dir: &Path) -> RunningNode {
+    node_with(dir, false).await
+}
+
+/// `later`: a later version, with `greeter.bye` too.
+async fn node_with(dir: &Path, later: bool) -> RunningNode {
     let settings = json!({
         "v": 1, "seed": "node.seed", "appKey": "test", "profile": "classic", "listen": [],
         "mdns": false,
@@ -67,11 +75,14 @@ async fn node(dir: &Path) -> RunningNode {
         }))),
         handler: handler(hello),
     };
-    let methods = vec![
+    let mut methods = vec![
         method("greeter.hello", 8, json!({"en": "greets", "de": "begrüßt"})),
         method("other.now", 9, json!("*/ evil() /*\nevil()\u{2028}evil()")),
         method("other.\"\nevil()\n//", 10, json!("x")),
     ];
+    if later {
+        methods.push(method("greeter.bye", 11, json!("goes")));
+    }
     let options = RunOptions {
         methods,
         ..RunOptions::default()
@@ -233,4 +244,119 @@ async fn types_of_a_running_node() {
     stop_node(&node).await;
     let (code, _, err) = alligator(d, "en", &["types", ".", "--lang", "ts"]).await;
     assert_eq!((code, err.contains("no node running")), (1, true), "{err}");
+}
+
+/// `alligator dev`, ended with the test, and what it shows.
+struct Dev(Child, Receiver<String>);
+
+impl Drop for Dev {
+    fn drop(&mut self) {
+        let _ = self.0.kill();
+        let _ = self.0.wait();
+    }
+}
+
+fn dev(cwd: &Path) -> Dev {
+    let mut c = Command::new(env!("CARGO_BIN_EXE_alligator"))
+        .arg("dev")
+        .current_dir(cwd)
+        .env("ALLIGATOR_LANG", "en")
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .spawn()
+        .expect("start alligator");
+    let (tx, rx) = channel();
+    let out = BufReader::new(c.stdout.take().expect("stdout"));
+    std::thread::spawn(move || {
+        for l in out.lines().map_while(Result::ok) {
+            let _ = tx.send(l.replace('\\', "/"));
+        }
+    });
+    Dev(c, rx)
+}
+
+/// The files that `dev` names next as written again, until `n` are there.
+fn renewed(d: &Dev, n: usize) -> Vec<String> {
+    let mut files = Vec::new();
+    while files.len() < n {
+        let l = (d.1.recv_timeout(Duration::from_secs(40))).expect("a line of dev");
+        files.extend(
+            l.split_once("types written again: ")
+                .map(|(_, f)| f.to_string()),
+        );
+        assert!(!l.contains("types not checked"), "{l}");
+    }
+    files
+}
+
+/// `alligator dev` writes the files of a service again that no longer fit it (PLANUNG PN21). The
+/// program of the service only waits; the node that answers for it runs in this test.
+#[tokio::test(flavor = "multi_thread")]
+async fn dev_writes_outdated_types_again() {
+    let tmp = temp_dir();
+    let d = &tmp.0;
+    let write = |file: &str, text: &str| {
+        let p = d.join(file);
+        std::fs::create_dir_all(p.parent().expect("folder")).expect("folder");
+        std::fs::write(p, text).expect("write");
+    };
+    let read = |file: &str| std::fs::read_to_string(d.join(file)).expect("read");
+    write("project.json", "{\"v\": 1, \"name\": \"my-stack\"}\n");
+    write("services/greeter/package.json", "{\"type\": \"module\"}\n");
+    write("services/greeter/main.ts", "setInterval(() => {}, 1000)\n");
+    let settings = d.join("networks/dev/greeter");
+    std::fs::create_dir_all(&settings).expect("folder");
+    let n = node(&settings).await;
+
+    let types = async |lang: &str, out: &str| {
+        let target = "networks/dev/greeter";
+        let args = [
+            "types", target, "--lang", lang, "--prefix", "greeter.", "--out", out,
+        ];
+        let (code, _, err) = alligator(d, "en", &args).await;
+        assert_eq!(code, 0, "{err}");
+        err
+    };
+    let (ts, go, foreign) = ("web/greeter.ts", "apps/x/greeter.go", "web/old.ts");
+    for (lang, out) in [("ts", ts), ("go", go), ("ts", foreign)] {
+        types(lang, out).await;
+    }
+    let line = "\n// Service greeter, --lang ts --prefix greeter. (alligator dev";
+    let good = read(ts);
+    assert!(good.contains(line), "{good}");
+    // a file from an earlier version gets the line when the command is called again
+    let service = good.lines().nth(2).expect("third line");
+    write(foreign, &good.replace(&format!("{service}\n"), ""));
+    assert!(types("ts", foreign).await.starts_with("written: "));
+    assert_eq!(read(foreign), good);
+    assert!(types("ts", foreign).await.starts_with("up to date: "));
+
+    // out of date at the start: only what is from this service and says so
+    let old = good.replace("function hello", "function old");
+    write(ts, &old);
+    let no_line = old.replace(&format!("{service}\n"), "");
+    write(foreign, &no_line);
+    let other = old.replace("// Service greeter,", "// Service other,");
+    write("web/other.ts", &other);
+    write("target/greeter.ts", &old);
+    let run = dev(d);
+    assert_eq!(renewed(&run, 1), [ts]);
+    assert_eq!(read(ts), good);
+
+    // the service changes and starts again
+    stop_node(&n).await;
+    let n = node_with(&settings, true).await;
+    write("services/greeter/main.ts", "setInterval(() => {}, 2000)\n");
+    assert_eq!(renewed(&run, 2), [go, ts]);
+    assert!(read(ts).contains("function bye(") && read(ts).contains(line));
+    assert!(read(go).contains("func Bye("));
+    for (file, text) in [
+        (foreign, &no_line),
+        ("web/other.ts", &other),
+        ("target/greeter.ts", &old),
+    ] {
+        assert_eq!(&read(file), text, "{file}");
+    }
+    drop(run);
+    stop_node(&n).await;
 }

@@ -47,7 +47,6 @@ Punkt ist am Code geprüft: vor der Arbeit daran nachsehen, ob er noch gilt.
 | ZBB3 | 73 | Ein eigener Dialog in der App für Tokens mit Zonen. |
 | „Später“ | 74 | Höchstdauer der Tokens je Root als Schlüssel im Bereich (`maxDays`). |
 | SP2 | 75 | Die Übersetzungen der App hat niemand mit dieser Muttersprache gelesen; ob der Befehl mehr als Deutsch und Englisch spricht. |
-| PN21 | PN1 | `alligator dev` könnte die Dateien von `alligator types` selbst neu schreiben. |
 | SA1 bis SA5 | PN1 | Den laufenden Knoten mit dem Aufruf übergeben; `held/` im Betrieb neu lesen; klarer Grund ohne Token; `dev` für mehrere Entwickler; ein Name für mehrere Instanzen. |
 | Schritt 8 | PN1 | Ob `alligator dev <app>` auch Apps starten soll. |
 | MB25 | MB | Tests suchen einen freien Port und geben ihn kurz frei; unter Last nimmt ihn selten ein anderes Programm. |

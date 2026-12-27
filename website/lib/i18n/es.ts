@@ -243,7 +243,7 @@ export const es: Dict = {
 					"Escribe los tipos para TypeScript. `--prefix` toma solo estos métodos, y las funciones se llaman sin el prefijo.",
 					"Comprueba si el archivo sigue al día, por ejemplo en la CI: el código de salida es 1 si está desfasado.",
 				],
-				tip: "`--lang go` o `--lang rust` para los otros lenguajes; `--all` toma también los métodos integrados `admin.*` y `node.*`. El destino puede ser una carpeta, un `node.json` o un ticket.",
+				tip: "`--lang go` o `--lang rust` para los otros lenguajes; `--all` toma también los métodos integrados `admin.*` y `node.*`. El destino puede ser una carpeta, un `node.json` o un ticket. Si el archivo está en el proyecto del servicio, `alligator dev` lo escribe de nuevo por sí solo en cuanto cambian sus métodos.",
 			},
 			key: {
 				title: "Renovar la clave de red",

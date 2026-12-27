@@ -13,6 +13,7 @@ fn files(methods: &[(&str, u64, u8, J)], prefix: &str) -> [String; 3] {
         .iter()
         .map(|(n, _, _, d)| (Value::Text(n.to_string()), json_to_value(d)));
     let offer = Offer {
+        node: None,
         described: Value::Map(described.collect()),
         methods: methods
             .iter()
@@ -24,7 +25,10 @@ fn files(methods: &[(&str, u64, u8, J)], prefix: &str) -> [String; 3] {
             .collect(),
         origin: "// Node x, manifest y.".into(),
     };
-    [Code::Ts, Code::Go, Code::Rust].map(|c| generate(&offer, c, prefix, None))
+    [Code::Ts, Code::Go, Code::Rust].map(|code| {
+        let (prefix, all) = (prefix.to_string(), true);
+        file_of(&offer, &Wanted { code, prefix, all }, None, None).unwrap()
+    })
 }
 
 /// The type of an optional argument of this schema, in each language.
@@ -336,7 +340,7 @@ fn which_methods() {
     };
     let all = ["a.x", "ab.y", "admin.status", "node.load"].map(m).to_vec();
     let names = |prefix: &str, all_: bool| -> Vec<String> {
-        let w = wanted(all.clone(), prefix, all_);
+        let w = wanted(&all, prefix, all_);
         w.into_iter().map(|m| m.name).collect()
     };
     assert_eq!(names("", false), ["a.x", "ab.y"]);
@@ -354,6 +358,46 @@ fn what_counts_as_the_same_file() {
         content(&file.replace("Node a", "Node c").replace('\n', "\r\n"))
     );
     assert_ne!(content(&file), content(&file.replace('y', "z")));
+}
+
+#[test]
+fn the_line_of_the_service() {
+    let of = |prefix: &str, all| Source {
+        service: "my-greeter".into(),
+        wanted: Wanted {
+            code: Code::Go,
+            prefix: prefix.into(),
+            all,
+        },
+    };
+    let line = source_line(&of("greeter.", false)).unwrap();
+    assert_eq!(
+        line,
+        "// Service my-greeter, --lang go --prefix greeter. (alligator dev keeps this file up to date)"
+    );
+    for s in [of("greeter.", false), of("", false), of("a.b_c-", true)] {
+        assert_eq!(read_line(&source_line(&s).unwrap()), Some(s));
+    }
+    // what does not fit into the line
+    for prefix in ["a b", "a)", "a\nb", "ä."] {
+        assert_eq!(source_line(&of(prefix, false)), None, "{prefix:?}");
+    }
+    // cut off, an unknown language, an option of a later version, without a language
+    for (a, b) in [
+        (" keeps this", ""),
+        ("--lang go", "--lang de"),
+        ("--lang go", "--lang go --new x"),
+        ("--lang go ", ""),
+    ] {
+        assert_eq!(read_line(&line.replace(a, b)), None, "{b:?}");
+    }
+    // only as the third line of a file of this command; for --check it does not count
+    let file = format!("{MARK}\n// Node a.\n{line}\nx\n");
+    assert_eq!(source_in(&file), Some(of("greeter.", false)));
+    assert_eq!(source_in(&file.replace('\n', "\r\n")), source_in(&file));
+    assert_eq!(source_in(&file.replacen("Code", "code", 1)), None);
+    assert_eq!(source_in(&format!("{MARK}\n{line}\nx\n")), None);
+    assert_eq!(content(&file), content(&format!("{MARK}\n// Node b.\nx\n")));
 }
 
 #[test]

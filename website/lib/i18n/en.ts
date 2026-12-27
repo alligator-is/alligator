@@ -241,7 +241,7 @@ export const en = {
 					"Write the types for TypeScript. `--prefix` takes only these methods, and the functions are named without it.",
 					"Check whether the file is still up to date, e.g. in CI: the exit code is 1 when it is outdated.",
 				],
-				tip: "`--lang go` or `--lang rust` for the other languages; `--all` also takes the built-in `admin.*` and `node.*`. The target can be a folder, a `node.json` or a ticket.",
+				tip: "`--lang go` or `--lang rust` for the other languages; `--all` also takes the built-in `admin.*` and `node.*`. The target can be a folder, a `node.json` or a ticket. If the file is in the project of the service, `alligator dev` writes it again by itself as soon as its methods change.",
 			},
 			key: {
 				title: "Renew the network key",

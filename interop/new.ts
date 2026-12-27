@@ -7,7 +7,8 @@
  * `alligator run <service>`, the same for all three: it builds, shows the output unchanged and
  * ends with the exit code of the program. Git would take no key.
  * At the end `alligator dev` runs all of them together: code that does not build leaves the old
- * version running, the repaired one replaces it. Then the services call each other, each in another
+ * version running, the repaired one replaces it, and the file of `alligator types` for a caller is
+ * written again (PN21). Then the services call each other, each in another
  * language, after `alligator allow` and neither without it nor after `alligator deny`
  * (`new-allow.ts`). Each network has a random `appKey` of its own in `app.key`, which Git does not
  * take: in a clone `alligator dev` makes a new one, for `prod` the command says where it comes from
@@ -199,6 +200,10 @@ async function checkDev(): Promise<string> {
 	// TypeScript has no build that could fail
 	const l = langs.find((x) => x !== "ts");
 	if (l) {
+		// types of its methods for a caller in this project: `dev` writes them again when they change
+		const types = join(project, "web", "client.ts");
+		await alligator("types", `networks/dev/svc-${l}`, "--lang", "ts", "--prefix", `svc-${l}.`, "--out", types);
+		equal(`dev, ${l}: types`, readFileSync(types, "utf8").includes("/** greets */"), true);
 		const file = join(service(l), l === "go" ? "methods.go" : "src/methods.rs");
 		const good = readFileSync(file, "utf8");
 		from = lines.length;
@@ -206,8 +211,10 @@ async function checkDev(): Promise<string> {
 		await wait(l, "the previous version keeps running");
 		equal(`dev, ${l}: call after a failed build`, (await hello(l)).trim(), '"Hello, Anna!"');
 		from = lines.length;
-		writeFileSync(file, good.replace("Hello, ", "Good day, "));
+		writeFileSync(file, good.replace("Hello, ", "Good day, ").replace('"greets"', '"says good day"'));
 		await wait(l, "Listening on");
+		await wait(l, `types written again: ${join("web", "client.ts")}`);
+		equal(`dev, ${l}: types after a change`, readFileSync(types, "utf8").includes("/** says good day */"), true);
 		equal(`dev, ${l}: call after a change`, (await hello(l)).trim(), '"Good day, Anna!"');
 	}
 	const code = await stop({ child, peer: "", addr: "", newKey: false });

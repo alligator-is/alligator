@@ -982,3 +982,5 @@ Phase 3b (Admin-API, Schritte in PLANUNG.md, Abschnitt 5b):
 - Netzwechsel über TCP schneller (2026-12-27): Wechselt ein Rechner das Netz, etwa vom WLAN ans Kabel, bemerkt der Knoten es nach 5 bis 10 s statt nach
   bis zu 60 s. Verbindungen von der alten Adresse beendet er sofort, statt auf das Keepalive zu warten. Klappt die direkte Verbindung danach nicht
   gleich, versucht er es nach 3 min noch einmal statt nach 30 min. Alte und neue Knoten verstehen sich. SPEC 0.176.
+- `alligator dev` hält Typ-Dateien aktuell (PN21, 2026-12-27): Ändert ein Service seine Methoden, schreibt `dev` die Dateien von `alligator types` im Projekt
+  neu, die nicht mehr passen. Aus welchem Service eine Datei stammt, steht in ihrer dritten Zeile. Am Protokoll ändert sich nichts. SPEC 0.177.

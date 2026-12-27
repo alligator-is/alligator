@@ -2,14 +2,15 @@
 //! project (or the one in this folder) with the tools of their language, starts them with their
 //! settings of a network and shows their output with the name in front. After a change of the
 //! code or the settings a service is built and started again; if the build fails, the old one
-//! keeps running. With exactly one service, everything after `--` goes to its program.
+//! keeps running. With exactly one service, everything after `--` goes to its program. Files of
+//! `alligator types` in the project that no longer fit a started service are written again (PN21).
 
 use std::collections::hash_map::DefaultHasher;
 use std::hash::{Hash, Hasher};
 use std::path::Path;
 use std::process::{Child, Command, Stdio};
 use std::sync::Arc;
-use std::sync::atomic::{AtomicU8, Ordering};
+use std::sync::atomic::{AtomicU8, AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
 use alligator::app_key::APP_KEY_FILE;
@@ -23,15 +24,14 @@ use crate::new::project_dir;
 use crate::new_files::code_name;
 use crate::p;
 use crate::service::{
-    Show, Unit, build, code_of, line, pass_on, prepare, say, service_names, unit,
+    SKIP_DIRS, Show, Unit, build, code_of, line, pass_on, prepare, say, service_names, unit,
 };
+use crate::types::keep_types;
 
 /// How often the files are looked at; a change counts once two looks see the same.
 const TICK: Duration = Duration::from_millis(300);
 /// How long a service may take to stop after Ctrl+C or SIGTERM.
 const STOP: Duration = Duration::from_secs(5);
-/// Folders that are no source code.
-const SKIP_DIRS: &[&str] = &["target", "node_modules", "dist"];
 /// Files that the build writes, and `alligator node …` when it is called in the folder of the
 /// service.
 const SKIP_FILES: &[&str] = &[
@@ -149,8 +149,10 @@ fn stop_child(c: &mut Child) {
     }
 }
 
-/// Builds, starts and watches one service until `stop`.
-fn supervise(u: &Unit, s: &Show, stop: &AtomicU8) {
+/// Builds, starts and watches one service until `stop`; `project`: where files with its types may be.
+fn supervise(u: &Unit, project: Option<&Path>, s: &Show, stop: &AtomicU8) {
+    // counts the starts and ends: who still asks an earlier program gives up
+    let runs = Arc::new(AtomicU64::new(0));
     let mut child: Option<Child> = None;
     let (mut built, mut last) = (None, None);
     // the program has two names in turn: a running one cannot be overwritten on Windows
@@ -180,6 +182,13 @@ fn supervise(u: &Unit, s: &Show, stop: &AtomicU8) {
                 Ok(c) => {
                     child = Some(c);
                     slot = 1 - slot;
+                    let run = runs.fetch_add(1, Ordering::SeqCst) + 1;
+                    if let Some(p) = project {
+                        let (u, p, s, runs) = (u.clone(), p.to_path_buf(), s.clone(), runs.clone());
+                        std::thread::spawn(move || {
+                            keep_types(&u, &p, &s, || runs.load(Ordering::SeqCst) == run)
+                        });
+                    }
                 }
                 Err(e) => {
                     line(s, &error_text(s.lang, &e));
@@ -197,12 +206,14 @@ fn supervise(u: &Unit, s: &Show, stop: &AtomicU8) {
             && stop.load(Ordering::SeqCst) == RUN
         {
             child = None;
+            runs.fetch_add(1, Ordering::SeqCst);
             let code = st.code().map_or("-".into(), |c| c.to_string());
             say(s, "devEnded", p!("code" => code));
         }
         last = now;
         std::thread::sleep(TICK);
     }
+    runs.fetch_add(1, Ordering::SeqCst);
     if let Some(mut c) = child {
         if stop.load(Ordering::SeqCst) == CTRL_C {
             wait_or_kill(&mut c);
@@ -255,14 +266,15 @@ pub fn dev_cmd(a: &Args, io: &mut Io) -> R<()> {
     let width = units.iter().map(|u| u.name.len()).max().unwrap_or(0);
     io.err(&msg(io.lang, "devStart", &p!("n" => units.len())));
     let lang = io.lang;
+    let project = project_dir(io);
     std::thread::scope(|scope| {
         for u in &units {
             let s = Show {
                 label: Some(format!("{:<width$}", u.name)),
                 lang,
             };
-            let stop = &stop;
-            scope.spawn(move || supervise(u, &s, stop));
+            let (stop, project) = (&stop, project.as_deref());
+            scope.spawn(move || supervise(u, project, &s, stop));
         }
     });
     io.err(&msg(io.lang, "devStopped", &p!()));

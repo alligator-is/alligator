@@ -1,4 +1,4 @@
-# Alligator v2 – Protokoll-Spezifikation (Entwurf 0.176)
+# Alligator v2 – Protokoll-Spezifikation (Entwurf 0.177)
 
 Ziel: verschlüsseltes Peer-to-Peer-RPC mit **minimalem Traffic**, nativ implementierbar in
 Rust, Go und JS/TS ohne FFI. Nachfolger von Alligator 1.x (secret-handshake +
@@ -3786,7 +3786,8 @@ niemandem, seine Methoden aufzurufen. Im Projekt stehen dafür keine Einstellung
 mit dem Werkzeug ihrer Sprache (erkannt an `Cargo.toml`, `package.json` oder `go.mod`) und den
 Einstellungen aus diesem Netz, zeigt ihre Ausgabe mit dem Namen davor und baut und startet einen
 Service neu, wenn sich sein Code oder seine Einstellungen ändern. Baut er nicht, läuft die vorige
-Fassung weiter.
+Fassung weiter. Antwortet ein gestarteter Service, schreibt `dev` die Dateien von `alligator types` neu, die im Projekt
+von ihm stammen und nicht mehr zu ihm passen (seit 0.177, unten).
 `alligator allow <aufrufer> <service> [--network dev]` (seit 0.112) erlaubt einem Service eines
 Projekts, einen anderen aufzurufen: Es stellt mit dem Root des Netzes ein Token für die Peer-ID
 des Aufrufers aus, nur mit dem Präfix `<service>.` und für höchstens 90 Tage, legt es in dessen
@@ -3845,6 +3846,12 @@ In einer `union` nimmt er die passende Form, bei der er am wenigsten übergeht, 
 erste: Eine Form, die genau passt, geht also immer vor. Alles andere bleibt ein Fehler, der die
 Stelle nennt (`result.width: missing`). Das gilt nur für den Aufrufer: Argumente und Items des
 Eingabe-Streams prüft der Knoten streng nach 7.2.
+Ist das Ziel ein Service des Projekts (die `node.json` liegt unter `networks/<netz>/<service>/`) und liegt die mit `--out`
+genannte Datei im selben Projekt, nennt ihre dritte Zeile den Service und die Optionen (seit 0.177, PLANUNG PN21), z. B.
+`// Service greeter, --lang ts --prefix greeter. (alligator dev keeps this file up to date)`. Daran erkennt `alligator dev`,
+was es neu schreiben darf: nur Dateien, deren erste Zeile sie als erzeugt ausweist, nicht in `target`, `node_modules`,
+`dist` und versteckten Ordnern. Eine Zeile mit einer unbekannten Option lässt es stehen. `--check` vergleicht die zweite
+und die dritte Zeile nicht.
 
 `alligator run <service> [--network dev] [-- argumente…]` (seit 0.115) baut einen Service und
 startet ihn einmal, in jeder Sprache gleich: Rust mit `--release`, die Ausgabe des Programms

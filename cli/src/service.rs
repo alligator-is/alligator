@@ -16,6 +16,8 @@ use crate::p;
 
 /// Notes in `node_modules` that the packages of `package.json` are there.
 const INSTALLED: &str = "node_modules/.alligator-dev";
+/// Folders that are no source code.
+pub const SKIP_DIRS: &[&str] = &["target", "node_modules", "dist"];
 /// Settings of a service that is in no project.
 const ALONE: &str = "node/node.json";
 

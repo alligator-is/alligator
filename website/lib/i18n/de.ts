@@ -241,7 +241,7 @@ export const de: Dict = {
 					"Die Typen für TypeScript schreiben. `--prefix` nimmt nur diese Methoden, und die Funktionen heißen ohne den Vorsatz.",
 					"Prüfen, ob die Datei noch aktuell ist, z. B. in der CI: Der Exit-Code ist 1, wenn sie veraltet ist.",
 				],
-				tip: "`--lang go` oder `--lang rust` für die anderen Sprachen; `--all` nimmt auch die eingebauten `admin.*` und `node.*`. Ziel kann ein Ordner, eine `node.json` oder ein Ticket sein.",
+				tip: "`--lang go` oder `--lang rust` für die anderen Sprachen; `--all` nimmt auch die eingebauten `admin.*` und `node.*`. Ziel kann ein Ordner, eine `node.json` oder ein Ticket sein. Liegt die Datei im Projekt des Service, schreibt `alligator dev` sie von selbst neu, sobald sich seine Methoden ändern.",
 			},
 			key: {
 				title: "Netzschlüssel erneuern",

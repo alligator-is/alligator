@@ -243,7 +243,7 @@ export const it: Dict = {
 					"Scrivi i tipi per TypeScript. `--prefix` prende solo questi metodi, e le funzioni si chiamano senza il prefisso.",
 					"Controlla se il file è ancora aggiornato, per esempio nella CI: il codice di uscita è 1 se è superato.",
 				],
-				tip: "`--lang go` o `--lang rust` per gli altri linguaggi; `--all` prende anche i metodi integrati `admin.*` e `node.*`. La destinazione può essere una cartella, un `node.json` o un ticket.",
+				tip: "`--lang go` o `--lang rust` per gli altri linguaggi; `--all` prende anche i metodi integrati `admin.*` e `node.*`. La destinazione può essere una cartella, un `node.json` o un ticket. Se il file si trova nel progetto del servizio, `alligator dev` lo riscrive da solo appena cambiano i suoi metodi.",
 			},
 			key: {
 				title: "Rinnovare la chiave di rete",
