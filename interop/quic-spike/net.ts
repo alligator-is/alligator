@@ -1,4 +1,4 @@
-/** What world.ts, udx-world.ts and own-world.ts share: the network of the trial and the programs in it. */
+/** What world.ts and own-world.ts share: the network of the trial and the programs in it. */
 import { execFileSync, spawn, type ChildProcess } from "node:child_process";
 import { join } from "node:path";
 
@@ -103,7 +103,6 @@ export const bytesSent = () => traffic("client")[1] + traffic("server")[1];
 const env = { ...process.env, QUIC_GO_DISABLE_RECEIVE_BUFFER_WARNING: "true" };
 const COMMAND: Record<string, string[]> = {
 	go: ["/work/spike-go"],
-	"go-udx": ["/work/spike-go-udx"],
 	rust: ["env", `LD_PRELOAD=${process.env.MIMALLOC}`, "/work/spike-rust"],
 	node: ["node", "--no-warnings", "--expose-gc", join(import.meta.dirname, "node", "main.ts")],
 };
@@ -163,17 +162,13 @@ function ended(p: ChildProcess): Promise<Ended> {
 	return new Promise((resolve) => p.once("close", (c) => resolve(c === 0 ? { ok: true, text: out.trim().split("\n").at(-1)! } : { ok: false, text: (err.trim() || `exit ${c}`).split("\n").join(" ").slice(0, 300) })));
 }
 
-/** Any program of the trial with these arguments, on the side of the client. */
-export const raw = (lang: string, args: string[]) => ended(spawn("ip", program("client", lang, args), { env }));
-
-/** Opens a connection for some seconds, with an echo every 50 ms; over UDX and our own protocol it tells its numbers. */
-export async function hold(lang: string, to: string, seconds: number, transport = "udx"): Promise<{ numbers: { client: number; server: number; cid?: string; packet?: string }; result: Promise<Ended> }> {
-	const p = spawn("ip", program("client", lang, ["client", "-connect", to, "-transport", transport, "-bench", "hold", "-seconds", String(seconds)]), { env });
+/** Opens a connection of our own protocol for some seconds, with an echo every 50 ms; the program tells its number and a packet. */
+export async function hold(to: string, seconds: number): Promise<{ numbers: { cid: string; packet: string }; result: Promise<Ended> }> {
+	const p = spawn("ip", program("client", "node", ["client", "-connect", to, "-transport", "own", "-bench", "hold", "-seconds", String(seconds)]), { env });
 	const result = ended(p);
-	if (transport !== "udx" && transport !== "own") return { numbers: { client: 0, server: 0 }, result };
 	const line = await new Promise<string>((resolve, reject) => {
 		p.stdout.once("data", (d) => resolve(String(d).split("\n")[0]));
-		p.once("close", () => reject(new Error(`${lang} hold ended`)));
+		p.once("close", () => reject(new Error("hold ended")));
 	});
 	return { numbers: JSON.parse(line), result };
 }

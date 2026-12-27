@@ -6,7 +6,6 @@ const JOBS = [
 	["node", "owne"], // BBR, and sent again as early as KCP does
 	["node", "ownk0"], // the rules of KCP in our protocol, nc=0 and nc=1
 	["node", "ownk1"],
-	["node", "udx"],
 	["rust", "tcp"],
 	["rust", "quic2"], // quinn, with Noise in every stream; a `b` at the end: with BBR
 	["rust", "quicb"],

@@ -1,21 +1,19 @@
 /**
- * The program of the trial in Node.js (PLANUNG QU4, QU5), over TCP, UDX and a protocol of our own
- * (`own…`, see own/settings.ts): the same arguments as ../go and ../rust, see ../go/main.go.
+ * The program of the trial in Node.js (PLANUNG QU5), over TCP and a protocol of our own (`own…`,
+ * see own/settings.ts): the same arguments as ../go and ../rust, see ../go/main.go.
  * The client prints one line of JSON.
  */
-import { randomBytes } from "node:crypto";
 import { createServer } from "node:net";
 import { parseArgs } from "node:util";
 import type { Profile } from "../../../js/src/identity.ts";
 import { dialTcp, respond, tcpLink, type Call, type Link } from "./link.ts";
 import { dialOwn, listenOwn, type OwnLink } from "./own/endpoint.ts";
 import { SETTINGS } from "./own/settings.ts";
-import { dialUdx, listenUdx, raw } from "./udx.ts";
 
 const [part, ...rest] = process.argv.slice(2);
 const text = (d: string) => ({ type: "string" as const, default: d });
 // "-name" as in the other languages
-const { values: o } = parseArgs({ args: rest.map((a) => a.replace(/^-(?=[a-z])/, "--")), options: { listen: text("127.0.0.1:0"), connect: text(""), profile: text("pq"), transport: text("udx"), bench: text("echo"), n: text("20"), parallel: text("1"), seconds: text("5"), size: text("200"), fast: { type: "boolean", default: false }, only: text(""), local: text("") } });
+const { values: o } = parseArgs({ args: rest.map((a) => a.replace(/^-(?=[a-z])/, "--")), options: { listen: text("127.0.0.1:0"), connect: text(""), profile: text("pq"), transport: text("own"), bench: text("echo"), n: text("20"), parallel: text("1"), seconds: text("5"), size: text("200"), fast: { type: "boolean", default: false }, local: text("") } });
 const profile = o.profile as Profile;
 const [n, parallel, seconds, size] = [o.n, o.parallel, o.seconds, o.size].map(Number);
 const address = (s: string) => ({ host: s.split(":")[0], port: Number(s.split(":")[1]) });
@@ -60,7 +58,6 @@ function serve(): void {
 	process.on("SIGUSR2", () => (globalThis as { gc?: () => void }).gc?.());
 	const { host, port } = address(o.listen);
 	const quiet = (c: Call, fast?: (m: Uint8Array) => void) => void serveCall(c, fast).catch(() => {});
-	if (!o.only || o.only === "udx") listenUdx(host, port, profile, quiet);
 	for (const name in SETTINGS) void listenOwn(host, port + portOf(name), profile, SETTINGS[name], quiet);
 	createServer({ noDelay: true }, (s) => {
 		s.on("error", () => {});
@@ -84,7 +81,7 @@ const dial = (): Promise<Link> => {
 	const late = new Promise<never>((_, no) => setTimeout(() => no(new Error("no connection within 15 s")), 15_000).unref());
 	const own = SETTINGS[o.transport];
 	if (own) return Promise.race([dialOwn(host, port + portOf(o.transport), profile, own), late]);
-	return Promise.race([o.transport === "tcp" ? dialTcp(host, port, profile) : dialUdx(host, port, profile, o.transport === "udx1"), late]);
+	return Promise.race([dialTcp(host, port, profile), late]);
 };
 
 async function echo(l: Link, bytes: number): Promise<number> {
@@ -220,11 +217,8 @@ function watch(): void {
 const run = async () => {
 	watch();
 	if (part === "serve") return serve();
-	if (part === "client") await client();
-	else if (part === "raw" || part === "raw-serve") {
-		const bytes = await raw(address(o.listen), address(o.connect), part === "raw-serve", randomBytes(part === "raw" ? Number(o.size) : 0));
-		if (part === "raw") console.log(JSON.stringify({ bytes }));
-	} else throw new Error("serve, client, raw-serve or raw");
+	if (part !== "client") throw new Error("serve or client");
+	await client();
 	process.exit(0);
 };
 run().catch((e: Error) => {

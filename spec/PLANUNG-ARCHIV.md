@@ -6084,6 +6084,8 @@ Container, kein echtes WLAN):
   Verbindungen). Bei 5 % Verlust braucht das eigene 57 und TCP 80 ms; die langsamsten 5 von 100 liegen über 150 bis 280 und 1330 ms. Es
   spart einen Umlauf, kostet aber 8220 statt 5630 Byte, weil die Pakete des Anrufers aufgefüllt sind.
 - **Speicher je offener Verbindung** in Node.js, nach dem Aufräumen: eigenes 24 bis 28 KB, TCP 9 bis 11 KB.
+  Am 2026-12-27 blieb `own check` hier mit KCPs Regeln `nc=0` stehen (200 Verbindungen öffnen sich nicht alle), auch mit dem
+  Stand davor. Ohne diese Variante laufen alle Prüfungen durch. Nicht behoben, denn diese Regeln kommen nicht.
 - **Fremde Pakete, eigenes Protokoll:** Je dreimal 100 000 gefälschte, wiederholte und begonnene Verbindungen. Der Speicher wächst beim
   ersten Mal um 3 bis 8 MB, das Programm wird dabei erst warm, danach um höchstens 0,3 MB. Zurück kommt nichts, nur auf begonnene
   Verbindungen 9 KB für 120 MB. Die offene Verbindung läuft weiter.

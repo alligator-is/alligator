@@ -1,6 +1,6 @@
 /**
- * The inside of run.ts for a protocol of our own (PLANUNG QU5), next to TCP and UDX in Node.js and
- * TCP and QUIC in Rust: in a container without a network.
+ * The inside of run.ts for a protocol of our own (PLANUNG QU5), next to TCP in Node.js and TCP
+ * and QUIC in Rust: in a container without a network.
  */
 import { execFile, type ChildProcess } from "node:child_process";
 import { readFileSync } from "node:fs";
@@ -11,13 +11,13 @@ import { chosen, isQuic } from "./jobs.ts";
 
 const [part = "check", which = "0", only = ""] = process.argv.slice(2);
 const JOBS = chosen(only);
-const NODE = JOBS.filter(([lang, t]) => lang === "node" && t !== "udx");
+const NODE = JOBS.filter(([lang]) => lang === "node");
 const OWN = ["own", "ownc", "owne", "ownk0", "ownk1"];
 /** A stream of QUIC gets 4 MB of window, as in the protocol of our own. */
 const kind = (t: string) => `-transport ${t}${isQuic(t) ? " -window 4" : ""}`;
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 /** Arguments of the server for this transport. */
-const more = (lang: string, t: string) => (isQuic(t) ? [...(t.startsWith("quiche") ? ["-quiche"] : t.startsWith("s2n") ? ["-s2n"] : []), ...(t.endsWith("b") ? ["-bbr"] : [])] : lang === "node" && t !== "udx" ? ["-only", "own"] : []);
+const more = (t: string) => (isQuic(t) ? [...(t.startsWith("quiche") ? ["-quiche"] : t.startsWith("s2n") ? ["-s2n"] : []), ...(t.endsWith("b") ? ["-bbr"] : [])] : []);
 
 /** Memory of a program in MB. */
 const memory = (p: ChildProcess) => Number(/VmRSS:\s+(\d+)/.exec(readFileSync(`/proc/${p.pid}/status`, "utf8"))![1]) / 1024;
@@ -38,7 +38,7 @@ async function calls(what: string, port: number): Promise<void> {
 					const r = await client("node", `-transport ${t} -profile ${profile} -bench echo -parallel 8 -seconds 1.5 -size 3000`, at);
 					say(r.count > 0, `${t} ${profile}, ${what}: ${r.count} echoes, longest ${f(r.max)} ms`);
 				}
-			}, at, "server", ["-only", "own"]);
+			}, at);
 		}),
 	);
 }
@@ -51,7 +51,7 @@ async function moves(): Promise<void> {
 			const r = await client("node", `-transport own -bench move -seconds 3 -local ${local}`);
 			say(r.max < 1000, `another ${what} in an open connection: longest echo ${f(r.max)} ms (median ${f(r.p50)})`);
 		}
-	}, undefined, "server", ["-only", "own"]);
+	});
 }
 
 const run = promisify(execFile);
@@ -62,8 +62,8 @@ async function strangers(): Promise<void> {
 	await Promise.all(
 		["forged", "repeated", "begin"].map(async (what, i) => {
 			const at = `10.2.0.2:${4300 + i}`;
-			const s = await start("server", "node", ["serve", "-listen", at, "-only", "own"]);
-			const h = await hold("node", at, 25, "own");
+			const s = await start("server", "node", ["serve", "-listen", at]);
+			const h = await hold(at, 25);
 			const given = { forged: h.numbers.cid!, repeated: h.numbers.packet!, begin: "-" }[what]!;
 			const line: string[] = [];
 			let grown = Infinity;
@@ -93,7 +93,7 @@ async function connectionMemory(): Promise<void> {
 	await Promise.all(
 		NODE.map(async ([lang, t], i) => {
 			const at = `10.2.0.2:${4400 + i}`;
-			const s = await start("server", lang, ["serve", "-listen", at, ...more(lang, t)]);
+			const s = await start("server", lang, ["serve", "-listen", at, ...more(t)]);
 			await stop(await many(lang, at, 50, t)); // what is only needed once
 			const before = await clean(s);
 			const c = await many(lang, at, 200, t);
@@ -113,7 +113,7 @@ async function connects(): Promise<void> {
 			const before = bytes();
 			const r = await client(c.lang, `-bench connect -n 20 -transport ${c.t} -profile ${c.profile}`);
 			c.line.push(`${Math.round((bytes() - before) / 20)} bytes`, `${f(r.p50)} ms at 0 ms`);
-		}, undefined, "server", more(c.lang, c.t));
+		}, undefined, "server", more(c.t));
 	for (const [delay, percent] of [[10, "0"], [10, "5"]] as const) {
 		condition(delay, percent);
 		await Promise.all(
@@ -122,7 +122,7 @@ async function connects(): Promise<void> {
 				return withServer(c.lang, c.profile, async () => {
 					const r = await client(c.lang, `-bench connect -n 40 -transport ${c.t} -profile ${c.profile}`, at);
 					c.line.push(`${f(r.p50)} ms (p95 ${f(r.p95)}) at 20 ms and ${percent} % loss`);
-				}, at, "server", more(c.lang, c.t));
+				}, at, "server", more(c.t));
 			}),
 		);
 	}
@@ -162,10 +162,10 @@ async function lossy(): Promise<void> {
 				} catch (e) {
 					// in a burst that lasts until ten packets are lost, a quiet connection may never begin
 					console.log(`HANGS ${which} ${(e as Error).message}`);
-					if (!left || t === "udx") return { p50: NaN, p95: NaN, p99: NaN, max: NaN, perSecond: NaN, mbit: NaN, count: NaN };
+					if (!left) return { p50: NaN, p95: NaN, p99: NaN, max: NaN, perSecond: NaN, mbit: NaN, count: NaN };
 				}
 		};
-		return withServer(lang, "pq", () => go(run), at, "server", more(lang, t));
+		return withServer(lang, "pq", () => go(run), at, "server", more(t));
 	};
 	const small = (i: number) =>
 		on(i, 0, async (run) => {
@@ -218,7 +218,7 @@ async function wlan(): Promise<void> {
 		await go("200 calls/s", "-bench rate -n 200 -size 500", (r) => r.count * 1000);
 		await go("64 calls", "-bench echo -parallel 64 -size 1000", (r) => r.count * 2000);
 		await go("data 1 stream", "-bench down", (r) => r.bytes);
-	}, undefined, "server", more(lang, t));
+	}, undefined, "server", more(t));
 	end();
 	console.log(`wlan ${lang} ${t}: ${line.join("; ")}`);
 }
@@ -231,7 +231,7 @@ async function speed(): Promise<void> {
 	for (const [where, ns] of [["lo", "server"], ["1500 bytes", "client"], ["1500 bytes, 20 ms", "client"]]) {
 		if (where.includes("20 ms")) condition(10, "0");
 		for (const [lang, t] of JOBS) {
-			const p = await start("server", lang, ["serve", "-listen", "10.2.0.2:4100", "-profile", "pq", ...more(lang, t)]);
+			const p = await start("server", lang, ["serve", "-listen", "10.2.0.2:4100", "-profile", "pq", ...more(t)]);
 			const go = (a: string) => client(lang, `${kind(t)} -profile pq ${a}`, undefined, ns);
 			const line: string[] = [];
 			if (!where.includes("20 ms")) {
@@ -277,7 +277,7 @@ async function full(): Promise<void> {
 	const [[lang, t]] = JOBS;
 	bottleneck(MBIT, BUFFERS[which], 20);
 	const at = (i: number) => `10.2.0.2:${4100 + i}`;
-	const servers = [await start("server", lang, ["serve", "-listen", at(0), "-profile", "pq", ...more(lang, t)]), await start("server", "node", ["serve", "-listen", at(1), "-profile", "pq", "-only", "own"])];
+	const servers = [await start("server", lang, ["serve", "-listen", at(0), "-profile", "pq", ...more(t)]), await start("server", "node", ["serve", "-listen", at(1), "-profile", "pq"])];
 	/** Data for some seconds from each of these at the same time. */
 	const flows = async (what: string, all: Array<[string, string, number]>) => {
 		const [before, bytesBefore] = [queue(), bytesSent()];

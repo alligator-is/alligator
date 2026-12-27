@@ -1,4 +1,4 @@
-/** Connections after the handshake, with the calls in them: TCP as today, UDX in udx.ts. */
+/** Connections after the handshake, with the calls in them: TCP as today, our own protocol in own/. */
 import { createHash } from "node:crypto";
 import { once } from "node:events";
 import { connect as netConnect, type Socket } from "node:net";
@@ -6,7 +6,6 @@ import { createIdentity, type Identity, type Profile } from "../../../js/src/ide
 import { createKeyCache, markKeyKnown, storeStaticKey, type KeyCache } from "../../../js/src/pq.ts";
 import { recv, send, type SecureConn } from "../../../js/src/secure.ts";
 import { acceptHello, connectHelloOnce } from "../../../js/src/transport.ts";
-import { drains } from "./udx.ts";
 
 const APP_KEY = "quic-spike";
 
@@ -22,19 +21,14 @@ export type Call = {
 export type Link = {
 	open: () => Call;
 	close: () => Promise<void>;
-	/** Datagrams, only over UDX. */
+	/** Datagrams, only over our own protocol. */
 	onFast?: (f: (m: Uint8Array) => void) => void;
-	/** For whoever attacks the connection: over UDX the numbers of the first stream, over our own
-	 * protocol the number of the connection and a packet that was sent. */
-	numbers?: { client: number; server: number } | { cid: string; packet: string };
+	/** For whoever attacks the connection, over our own protocol: its number and a packet that was sent. */
+	numbers?: { cid: string; packet: string };
 };
 
-/** What both kinds of streams have in common: `write` gives false when it is time to wait. */
-type Writable = { write: (b: Uint8Array) => boolean; on: (e: string, f: () => void) => unknown; off: (e: string, f: () => void) => unknown; destroyed: boolean };
-
-export async function writeAll(s: Writable, b: Uint8Array): Promise<void> {
-	if (s.destroyed) throw new Error("closed");
-	if (s.write(b)) return;
+/** Waits until the socket takes more, or is closed. */
+async function drained(s: Socket): Promise<void> {
 	await new Promise<void>((resolve) => {
 		const go = () => {
 			s.off("drain", go);
@@ -95,9 +89,7 @@ export function tcpLink(conn: SecureConn, serve?: (c: Call) => void): Link {
 		m.set(data, 5);
 		if (closed) throw new Error("closed");
 		send(conn, m);
-		if (!conn.socket.writableNeedDrain) return;
-		const from = drains.get(conn.socket) ?? conn.socket;
-		await writeAll({ write: () => false, on: (e, f) => from.on(e, f), off: (e, f) => from.off(e, f), destroyed: false }, m);
+		if (conn.socket.writableNeedDrain) await drained(conn.socket);
 	};
 	const call = (id: number): Call => {
 		const w: Waiting = { got: [] };

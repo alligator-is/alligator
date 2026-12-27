@@ -6,12 +6,13 @@ mod cloudflare;
 mod link;
 mod port;
 mod s2n;
+// needs internal parts of s2n-quic, which only ../Cargo.toml names
+#[cfg(not(feature = "with-quiche"))]
 mod shared;
+#[cfg(not(feature = "with-quiche"))]
 mod shared_check;
 mod tls;
-mod udx;
 
-use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use alligator::identity::Profile;
@@ -69,32 +70,15 @@ async fn main() -> Result<(), Fail> {
             println!("{}", bench::bench(o).await?);
             Ok(())
         }
-        Some(part @ ("raw-serve" | "raw")) => {
-            let (own, peer) = (get("listen", "").parse()?, get("connect", "").parse()?);
-            let size = get("size", "1000000").parse()?;
-            udx::raw(own, peer, part == "raw-serve", size).await
-        }
+        #[cfg(not(feature = "with-quiche"))]
         Some("shared") => shared_check::check(get("seconds", "3").parse()?).await,
-        _ => Err("serve, client, raw-serve, raw or shared".into()),
+        _ => Err("serve, client or shared".into()),
     }
 }
 
 async fn serve(addr: &str, profile: Profile, bbr: bool) -> Result<(), Fail> {
     let e = link::endpoint(addr.parse()?, Some(profile), bbr)?;
     let tcp = tokio::net::TcpListener::bind(e.local_addr()?).await?;
-    let over_udx = udx::listen(
-        tcp.local_addr()?,
-        profile,
-        |u, c| async move {
-            serve_call(&Fast::Udx(u), c).await;
-        },
-        serve_link,
-    );
-    tokio::spawn(async move {
-        if let Err(e) = over_udx.await {
-            eprintln!("udx: {e}");
-        }
-    });
     println!("listening {}", tcp.local_addr()?);
     tokio::spawn(async move {
         while let Ok((s, _)) = tcp.accept().await {
@@ -124,7 +108,6 @@ async fn serve(addr: &str, profile: Profile, bbr: bool) -> Result<(), Fail> {
 enum Fast {
     None,
     Quic(quinn::Connection),
-    Udx(Arc<udx::Udx>),
 }
 
 async fn serve_link(l: Link) {
@@ -164,7 +147,6 @@ async fn serve_call(l: &Fast, mut c: Call) {
                 item.resize(200, 0);
                 match l {
                     Fast::Quic(conn) if fast => conn.send_datagram(item.into()).unwrap_or(()),
-                    Fast::Udx(u) if fast => udx::send_datagram(u, &item).unwrap_or(()),
                     _ => {
                         if link::send(&mut c, &item).await.is_err() {
                             return;

@@ -309,8 +309,8 @@ sind Sicherheitsmeldungen bei OSV, jede einmal gez채hlt.
   beide schon da sind. Im Versuch spielt das mit `quic-go` in beide Richtungen zusammen (etwa 80 Zeilen).
 - **Zertifikat in Rust:** `rustls` erzeugt keines. Statt eines Pakets (`rcgen`) gen체gt eine feste kleine DER-Vorlage, die
   `ring` signiert (im Versuch etwa 40 Zeilen, `crypto/tls` nimmt es an). Go kann es mit `crypto/x509`.
-- **Aufgenommen** sind seit QU4.3 `quic-go` und `s2n-quic` (Entscheidung des Nutzers, 2026-12-26). `quinn`, `quiche` und die Pakete f체r
-  UDX gibt es nur im Versuch.
+- **Aufgenommen** sind seit QU4.3 `quic-go` und `s2n-quic` (Entscheidung des Nutzers, 2026-12-26). `quinn` und `quiche`
+  gibt es nur im Versuch, UDX seit dem 2026-12-27 auch dort nicht mehr.
 
 #### Versuch
 
@@ -835,7 +835,7 @@ Nur nachgelesen, nicht gemessen. Seit der Tabelle in QU1 ist einiges dazugekomme
 
 #### UDX: Versuch (Auftrag des Nutzers, 2026-12-25)
 
-Nur ein Versuch neben dem f체r QUIC, in `interop/quic-spike/`. Erlaubt sind daf체r `libudx` 1.8.3 (Rust), `udx-native` 1.22.3
+Nur ein Versuch neben dem f체r QUIC, in `interop/quic-spike/`. Erlaubt waren daf체r `libudx` 1.8.3 (Rust), `udx-native` 1.22.3
 (Node.js) und `go-udx` 0.3.0 (Go) samt Abh채ngigkeiten, nicht in Bibliothek, Befehl oder App. Ausgang: **verworfen** (Entscheidung unten).
 
 **Vor dem Messen festgelegt.** Empfohlen wird der Einbau nur, wenn alle vier Punkte zutreffen:
@@ -852,7 +852,8 @@ Nur ein Versuch neben dem f체r QUIC, in `interop/quic-spike/`. Erlaubt sind daf�
 #### UDX: Ergebnis und Empfehlung (2026-12-25)
 
 **Entscheidung des Nutzers (2026-12-25): UDX ist verworfen** und kommt in keine Sprache. Der zweite Transport ist QUIC (Schritte
-oben). Der Versuch bleibt in `interop/quic-spike/`, damit sich die Werte nachpr체fen lassen.
+oben). Das Programm dazu ist seit dem 2026-12-27 nicht mehr im Repository (Entscheidung des Nutzers): UDX kommt nicht mehr, und
+seine Go-Fassung brachte veraltete Pakete mit bekannten Schwachstellen mit. Zuletzt steht es im Commit `e5ea0230`. Die Messwerte unten bleiben.
 
 **Empfehlung: nicht einbauen.** Keine der vier Bedingungen ist ganz erf체llt:
 
@@ -866,7 +867,7 @@ oben). Der Versuch bleibt in `interop/quic-spike/`, damit sich die Werte nachpr�
 **Der Gewinn kommt nicht von UDX, sondern von BBR**, der Art, das Tempo zu bestimmen. QUIC mit BBR erreicht bei Verlust
 dasselbe, ohne die Wartezeiten (siehe Messwerte und QU4t).
 
-**So ist es gebaut** (`node interop/quic-spike/run.ts udx [check|loss|speed]`): Rust und Node.js 체ber TCP, UDX und in Rust auch
+**So war es gebaut** (`node interop/quic-spike/run.ts udx [check|loss|speed]`): Rust und Node.js 체ber TCP, UDX und in Rust auch
 QUIC, in demselben Container ohne Netz. Die Pakete sind vorher gelesen: `libudx` hat kein `build.rs` und verbietet `unsafe`,
 keines der zw철lf npm-Pakete startet beim Installieren etwas. Der Handshake l채uft auf dem ersten Stream wie 체ber TCP. Die
 Schl체ssel je Stream sind die Funktionen aus QU4.2, unver채ndert; in Node.js braucht es daf체r etwa zehn Zeilen.
