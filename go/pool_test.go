@@ -59,6 +59,7 @@ func startPoolNode(t *testing.T, name string, seedByte byte) *poolNode {
 	go ServeListener(ctx, ln, n.svc, NodeConfig{
 		Accept: AcceptConfig{Handshake: HandshakeConfig{Profile: ProfileClassic, AppKey: "test", Seed: n.seed}},
 		OnConn: func(c *RPCConn) { PoolAdd(n.pool, c) },
+		RPC:    RPCConfig{PingTimeout: time.Second},
 	})
 	t.Cleanup(func() {
 		PoolClose(n.pool)
@@ -254,6 +255,27 @@ func TestPoolNewOneCountsWithFirstMessage(t *testing.T) {
 	waitFor(t, "b uses the new one", func() bool {
 		return PoolPeek(b.pool, a.id) != inOld && len(PoolConns(b.pool, a.id)) == 1
 	})
+	mustCall(t, mustPoolGet(t, b.pool, a.id), a.name)
+}
+
+// A replaced connection whose other side is gone without a word: b asks once and lets go of it, although a call on
+// it still runs (SPEC 5.2, PLANUNG ND1). Otherwise it would take one of the places of a for a minute.
+func TestPoolReplacedAndGone(t *testing.T) {
+	a, b := twoPoolNodes(t)
+	line, frozen := freezingProxy(t, b.addr)
+	old := rawDial(t, a, &poolNode{addr: line, id: b.id}, 0)
+	PoolAdd(a.pool, old)
+	go Call(context.Background(), old, "slow")
+	waitFor(t, "the call at b", func() bool { return b.slow.Load() == 1 })
+	inOld := PoolPeek(b.pool, a.id)
+	frozen.Store(true)
+	start := time.Now()
+	PoolAdd(a.pool, rawDial(t, a, b, 0))
+	waitFor(t, "b lets go of it", func() bool { return Closed(inOld) })
+	if d := time.Since(start); d > 15*time.Second {
+		t.Fatal("too late:", d)
+	}
+	waitFor(t, "only the new one", func() bool { return len(PoolConns(b.pool, a.id)) == 1 })
 	mustCall(t, mustPoolGet(t, b.pool, a.id), a.name)
 }
 

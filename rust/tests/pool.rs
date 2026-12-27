@@ -1,9 +1,11 @@
 //! Connections per peer ID and duplicate connections (SPEC 5.2), empty manifest (SPEC 7).
 
+mod freeze;
+
 use alligator::*;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use tokio::net::TcpListener;
 use tokio::sync::Notify;
 
@@ -85,7 +87,10 @@ async fn start_node(
         },
         hello: Hello::default(),
         limits: DEFAULT_LIMITS,
-        rpc: Arc::new(RpcConfig::default),
+        rpc: Arc::new(|| RpcConfig {
+            ping_timeout: Duration::from_secs(1),
+            ..RpcConfig::default()
+        }),
         on_conn: Some(on_conn.unwrap_or_else(|| Arc::new(move |c| pool_add(&p, c)))),
     };
     tokio::spawn(serve_listener(ln, svc.clone(), cfg));
@@ -263,12 +268,16 @@ async fn concurrent_pool_get_dials_once() {
 
 /// A connection from `from` to `to` that nobody has added to a pool yet: a race may still drop it.
 async fn raw_dial(from: &Node, to: &Node, features: u64) -> RpcConn {
+    raw_dial_at(from, to, &to.addr, features).await
+}
+
+async fn raw_dial_at(from: &Node, to: &Node, addr: &str, features: u64) -> RpcConn {
     let hello = Hello {
         features,
         manifest_hash: from.svc.manifest_hash.clone(),
         ..Hello::default()
     };
-    let sc = connect_hello(to.addr.as_str(), &hs(from.seed, Some(&to.id)), &hello)
+    let sc = connect_hello(addr, &hs(from.seed, Some(&to.id)), &hello)
         .await
         .unwrap();
     serve_rpc(sc, Some(from.svc.clone()), RpcConfig::default())
@@ -319,6 +328,34 @@ async fn new_one_counts_with_its_first_message() {
     })
     .await;
     let c = pool_get(&b.pool, &a.id).await.unwrap();
+    assert_eq!(text(call(&c, "who", vec![]).await.unwrap()), a.name);
+    pool_close(&a.pool);
+    pool_close(&b.pool);
+}
+
+/// A replaced connection whose other side is gone without a word: b asks once and lets go of it, although
+/// a call on it still runs (SPEC 5.2, PLANUNG ND1). Otherwise it would take one of the places of a for a
+/// minute.
+#[tokio::test]
+async fn replaced_and_gone() {
+    let (a, b) = two_nodes().await;
+    let (line, frozen) = freeze::proxy(b.addr.clone()).await;
+    let old = raw_dial_at(&a, &b, &line, 0).await;
+    pool_add(&a.pool, old.clone());
+    tokio::spawn(async move { call(&old, "slow", vec![]).await });
+    wait_for("the call at b", || b.slow.load(Ordering::SeqCst) == 1).await;
+    let in_old = pool_peek(&b.pool, &a.id).unwrap();
+    frozen.store(true, Ordering::SeqCst);
+    let start = Instant::now();
+    pool_add(&a.pool, raw_dial(&a, &b, 0).await);
+    wait_for("b lets go of it", || rpc_closed(&in_old)).await;
+    assert!(
+        start.elapsed() < Duration::from_secs(15),
+        "{:?}",
+        start.elapsed()
+    );
+    wait_for("only the new one", || pool_conns(&b.pool, &a.id).len() == 1).await;
+    let c = pool_peek(&b.pool, &a.id).unwrap();
     assert_eq!(text(call(&c, "who", vec![]).await.unwrap()), a.name);
     pool_close(&a.pool);
     pool_close(&b.pool);

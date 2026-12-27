@@ -1136,7 +1136,8 @@ pub fn node_reach(n: &RunningNode) -> &'static str {
 
 /// Stops listening and closes all open connections: running calls of the application may
 /// finish, at most `limits.closeWaitS`, and meanwhile their handlers may still call other nodes
-/// (SPEC 6.6, PLANUNG KP3). Returns at once; `stop_node` waits.
+/// (SPEC 6.6, PLANUNG KP3). Returns at once; `stop_node` waits. A program that ends right after this
+/// call may be too fast: over QUIC the others then only notice later that it is gone.
 pub fn close_node(n: &RunningNode) {
     if let Some(w) = &n.net {
         crate::netchange::stop_net_watch(w);

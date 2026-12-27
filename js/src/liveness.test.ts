@@ -1,7 +1,7 @@
 // Liveness in three levels (SPEC 4, PLANUNG LB1–LB6): keepalive, $ping while calls are open,
 // maximum duration of handlers and blocked sends (ERROR 504).
 import assert from "node:assert/strict";
-import { createServer, connect as netConnect, type AddressInfo, type Socket } from "node:net";
+import type { AddressInfo } from "node:net";
 import { test } from "node:test";
 import { STREAM_WINDOW } from "./callstate.ts";
 import type { Value } from "./cbor.ts";
@@ -10,6 +10,7 @@ import { serveNode } from "./limits.ts";
 import { KIND, METHOD } from "./manifest.ts";
 import type { HandshakeConfig } from "./noise.ts";
 import { closeRpc, CODE, createService, invoke, invokeName, isCallError, openStreamName, sentStats, serveRpc, streamRecv, streamResult, type RpcConfig, type RpcConn, type Service } from "./rpc.ts";
+import { freezingProxy } from "./test-proxy.ts";
 import { connectHello, KEEPALIVE_IDLE_MS, type AcceptOptions } from "./transport.ts";
 
 const seed = (b: number) => new Uint8Array(32).fill(b);
@@ -53,26 +54,6 @@ async function dial(t: T, s: Service, port: number, rpc: RpcConfig = {}): Promis
 	const c = serveRpc(sc, undefined, rpc);
 	t.after(() => closeRpc(c));
 	return c;
-}
-
-/** TCP proxy that can freeze: then it swallows everything in both directions without closing, like a computer that has crashed. */
-async function freezingProxy(t: T, to: number): Promise<{ port: number; freeze: () => void }> {
-	let frozen = false;
-	const sockets: Socket[] = [];
-	const server = createServer((a) => {
-		const b = netConnect({ host: "127.0.0.1", port: to });
-		sockets.push(a, b);
-		a.on("data", (d) => frozen || b.write(d));
-		b.on("data", (d) => frozen || a.write(d));
-		a.on("error", () => {});
-		b.on("error", () => {});
-	});
-	await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
-	t.after(() => {
-		for (const s of sockets) s.destroy();
-		server.close();
-	});
-	return { port: (server.address() as AddressInfo).port, freeze: () => (frozen = true) };
 }
 
 async function waitFor(what: string, cond: () => boolean): Promise<void> {

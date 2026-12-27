@@ -26,7 +26,7 @@ import type { PeerId } from "./identity.ts";
 import { isMessageSocket } from "./message.ts";
 import { isRelayed } from "./relay.ts";
 import { sendFrame } from "./outbox.ts";
-import { closeRpc, DEFAULT_DRAIN_GRACE_MS, drainRpc, GOAWAY, type RpcConn } from "./rpc.ts";
+import { closeRpc, DEFAULT_DRAIN_GRACE_MS, drainRpc, GOAWAY, pingRpc, type RpcConn } from "./rpc.ts";
 import { mayInitiate } from "./secure.ts";
 
 /**
@@ -155,7 +155,26 @@ function settle(pool: Pool, key: string): void {
 	const net = list.filter((c) => !localConn(c) && !probeConn(c) && mayInitiate(c.sc));
 	const best = preferredOf(net.filter((c) => !c.draining), pool);
 	// over a relay against a direct one: reason 4 (VM11), otherwise 2
-	if (best) for (const c of net) if (c !== best && !c.draining) drainRpc(c, pool.drainGraceMs, relayedConn(c) && !relayedConn(best) ? GOAWAY.direct : GOAWAY.duplicate);
+	if (!best) return;
+	for (const c of net) {
+		if (c === best || c.draining) continue;
+		drainRpc(c, pool.drainGraceMs, relayedConn(c) && !relayedConn(best) ? GOAWAY.direct : GOAWAY.duplicate);
+		endIfGone(c, pool.drainGraceMs);
+	}
+}
+
+/** If nothing at all comes on a replaced connection within this time after a `$ping`, the other side is gone (5.2). */
+export const GONE_TIMEOUT_MS = 5000;
+
+/**
+ * Closes a replaced connection (5.2) whose other side is gone without a word, such as a computer that is in
+ * another network now. Otherwise calls that still run would keep it for up to a minute, and it takes one of
+ * the few places of the peer (9.2, PLANUNG ND1).
+ */
+function endIfGone(c: RpcConn, graceMs = DEFAULT_DRAIN_GRACE_MS): void {
+	const timer = setTimeout(() => void pingRpc(c, GONE_TIMEOUT_MS), graceMs);
+	timer.unref?.();
+	void c.done.then(() => clearTimeout(timer));
 }
 
 /** Adds a connection (own or accepted); required: the peer ID is known. */

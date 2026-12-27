@@ -394,7 +394,7 @@ pub struct RpcInner {
     pub(crate) invite_from: Option<String>,
     /// wakes the admission deadline when it rests or runs on (EL12)
     pub(crate) admit_wake: tokio::sync::Notify,
-    ping_timeout: Duration,
+    pub(crate) ping_timeout: Duration,
     pub(crate) handler_timeout: Option<Duration>,
 }
 
@@ -874,7 +874,7 @@ async fn ping_loop(c: RpcConn, after: Duration) {
 }
 
 /// This side has not read all the time since `start` (6.5): an answer may be waiting.
-fn paused_since(c: &RpcConn, start: Instant) -> bool {
+pub(crate) fn paused_since(c: &RpcConn, start: Instant) -> bool {
     let st = c.state.lock().unwrap();
     !st.closed && (st.paused || st.last_pause.is_some_and(|t| t >= start))
 }

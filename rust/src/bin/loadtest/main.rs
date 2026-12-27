@@ -24,7 +24,7 @@
 
 mod nodes;
 
-use alligator::run::{RunOptions, RunningNode, close_node, node_dial, run_node};
+use alligator::run::{RunOptions, RunningNode, close_node, node_dial, run_node, stop_node};
 use alligator::*;
 use nodes::methods;
 use std::path::Path;
@@ -260,7 +260,7 @@ async fn run(path: &Path, peer: &str, ma: &str, what: &str, time: Duration) -> R
         }
         _ => return Err(format!("unknown measurement {what}")),
     }
-    close_node(&n);
+    stop_node(&n).await; // over QUIC nobody else tells the other side (PLANUNG ND1)
     Ok(())
 }
 

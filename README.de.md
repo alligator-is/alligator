@@ -1018,3 +1018,6 @@ Phase 3b (Admin-API, Schritte in PLANUNG.md, Abschnitt 5b):
 - Mehrere Entwickler, mehrere Instanzen (SA4 und SA5, 2026-12-27): Wer ein Projekt aus Git holt, legt sich mit `alligator new network dev` sein eigenes
   Test-Netz an; die Erlaubnisse stehen in `project.json`. Läuft ein Service auf mehreren Servern, stehen alle unter einem Namen, und `namedCall` verteilt
   die Aufrufe auf sie. Am Protokoll ändert sich nichts. SPEC 0.189.
+- Alte Verbindungen schneller loswerden (ND1, 2026-12-27): Stürzt ein Programm ab und startet neu, blieb seine alte QUIC-Verbindung bis zu einer Minute
+  stehen; nach vier Neustarts wies der Knoten es ab. Jetzt fragt er auf der alten nach und schließt sie, wenn 5 s lang nichts kommt. Alte und neue Knoten
+  verstehen sich. SPEC 0.190.

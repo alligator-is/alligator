@@ -335,7 +335,7 @@ export function serveRpc(sc: SecureConn, service: Service | undefined, cfg: RpcC
 	// Sign of life while calls are open (SPEC 4, LB2); idle connections never ping (0 bytes).
 	if (c.pingAfterMs > 0) {
 		c.pingTimer = setInterval(() => {
-			if (c.pingId === undefined && !c.readWaiter && pingWanted(c) && Date.now() - c.lastRecv >= c.pingAfterMs) void ping(c);
+			if (c.pingId === undefined && !c.readWaiter && pingWanted(c) && Date.now() - c.lastRecv >= c.pingAfterMs) void pingRpc(c);
 		}, Math.max(5, c.pingAfterMs / 4));
 		c.pingTimer.unref?.();
 	}
@@ -351,22 +351,24 @@ function pingWanted(c: RpcConn): boolean {
 
 /**
  * `$ping` without a slot under maxOutbound (64 quiet streams must not hold it up); any
- * answer counts, also an ERROR. No answer within pingTimeoutMs → closed (502 locally).
+ * answer counts, also an ERROR. No answer within pingTimeoutMs → closed (502 locally). `goneMs` is shorter,
+ * and then anything that comes counts: over a slow line the answer waits behind the data of a call.
  */
-async function ping(c: RpcConn): Promise<void> {
+export async function pingRpc(c: RpcConn, goneMs?: number): Promise<void> {
 	let id = c.sc.initiator ? 1 : 0;
 	while (c.out.has(id)) id += 2;
 	const e: CallEntry = { id, method: METHOD.ping, callee: false, st: newCallState(false, KIND.call, id), items: [], sizes: [], held: 0, inDone: false, waiters: [] };
 	c.pingId = id;
 	c.out.set(id, e);
 	sendFrame(c, { type: "call", id, method: METHOD.ping, args: [] });
-	const signal = AbortSignal.timeout(c.pingTimeoutMs);
+	const signal = AbortSignal.timeout(Math.min(c.pingTimeoutMs, goneMs ?? c.pingTimeoutMs));
 	const start = Date.now();
 	try {
 		await finalOf(c, e, signal);
 	} catch (err) {
 		// this side has not read meanwhile (6.5): the answer may be waiting
 		if (signal.aborted && (c.readWaiter || c.lastPause >= start)) return;
+		if (signal.aborted && goneMs !== undefined && c.lastRecv >= start) return;
 		if (signal.aborted || isCallError(err, CODE.connectionLost)) return closeRpc(c); // lost: open calls end with 502
 	} finally {
 		if (c.pingId === id) c.pingId = undefined;

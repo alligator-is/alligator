@@ -7,6 +7,7 @@ import { createIdentity, type PeerId } from "./identity.ts";
 import { serveNode } from "./limits.ts";
 import { compareBytes, createPool, poolAdd, poolClose, poolConns, poolGet, poolPeek, type Pool } from "./pool.ts";
 import { closeRpc, createService, remoteManifest, serveRpc, type RpcConn, type Service } from "./rpc.ts";
+import { freezingProxy } from "./test-proxy.ts";
 import { connectHello } from "./transport.ts";
 
 type T = { after: (f: () => void) => void };
@@ -27,7 +28,7 @@ async function startNode(t: T, name: string, seedByte: number): Promise<Node> {
 	node.pool = createPool(node.id, async () => {
 		throw new Error("dial not set");
 	}, { drainGraceMs: 50 });
-	const server = serveNode(service, { accept: { handshake: { profile: "classic", appKey: "test", seed }, failureDelayMs: 0 }, onConn: (c) => poolAdd(node.pool, c) });
+	const server = serveNode(service, { accept: { handshake: { profile: "classic", appKey: "test", seed }, failureDelayMs: 0 }, rpc: { pingTimeoutMs: 1000 }, onConn: (c) => poolAdd(node.pool, c) });
 	await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
 	node.port = (server.address() as AddressInfo).port;
 	t.after(() => {
@@ -152,6 +153,23 @@ test("a new accepted connection replaces the old one only with its first message
 	await waitFor("the old one is gone", () => old.closed);
 	await waitFor("b uses the new one", () => poolPeek(b.pool, a.id) !== inOld && poolConns(b.pool, a.id).length === 1);
 	assert.equal(await call(await poolGet(b.pool, a.id), "who"), a.name);
+});
+
+test("a replaced connection whose other side is gone: asked once, then closed, although a call still runs (SPEC 5.2, PLANUNG ND1)", async (t) => {
+	const [a, b] = await twoNodes(t);
+	const proxy = await freezingProxy(t, b.port);
+	canDial(a, { ...b, port: proxy.port });
+	void call(await poolGet(a.pool, b.id), "slow").catch(() => {});
+	await waitFor("the call at b", () => b.slow === 1);
+	const inOld = poolPeek(b.pool, a.id)!;
+	proxy.freeze();
+	const start = Date.now();
+	canDial(a, b);
+	poolAdd(a.pool, await a.pool.dial(b.id));
+	await waitFor("b lets go of it", () => inOld.closed);
+	assert.ok(Date.now() - start < 15_000, `${Date.now() - start} ms`);
+	assert.equal(poolConns(b.pool, a.id).length, 1);
+	assert.equal(await call(poolPeek(b.pool, a.id)!, "who"), a.name);
 });
 
 test("a much newer connection replaces the old one, whoever dialed it (SPEC 5.2, PLANUNG 4f.8)", async (t) => {

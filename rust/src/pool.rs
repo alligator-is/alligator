@@ -25,7 +25,7 @@ use std::collections::HashMap;
 use std::future::Future;
 use std::pin::Pin;
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use tokio::sync::{mpsc, watch};
 
@@ -34,7 +34,7 @@ use crate::identity::PeerId;
 use crate::outbox::send_frame;
 use crate::rpc::{
     DEFAULT_DRAIN_GRACE, GOAWAY_DIRECT, GOAWAY_DUPLICATE, RpcConn, close_rpc, goaway_rpc,
-    remote_addr, rpc_closed, rpc_done, rpc_draining, rpc_live, rpc_relayed,
+    paused_since, ping, remote_addr, rpc_closed, rpc_done, rpc_draining, rpc_live, rpc_relayed,
 };
 use crate::rpc_outbound::wait_live;
 
@@ -279,9 +279,32 @@ fn settle(p: &Pool, st: &mut PoolState, key: &PeerId) {
                 GOAWAY_DUPLICATE
             };
             goaway_rpc(c, reason, p.drain_grace, None);
+            tokio::spawn(end_if_gone(c.clone(), p.drain_grace));
         }
     }
     st.conns.insert(key.clone(), list);
+}
+
+/// If nothing at all comes on a replaced connection within this time after a `$ping`, the other side is
+/// gone (5.2).
+pub const GONE_TIMEOUT: Duration = Duration::from_secs(5);
+
+/// Closes a replaced connection (5.2) whose other side is gone without a word, such as a program over
+/// QUIC that was killed, or a computer that is in another network now. Otherwise calls that still run
+/// would keep it for up to a minute, and it takes one of the few places of the peer (9.2, PLANUNG ND1).
+async fn end_if_gone(c: RpcConn, grace: Duration) {
+    if tokio::time::timeout(grace, rpc_done(&c)).await.is_ok() {
+        return;
+    }
+    let start = Instant::now();
+    if ping(&c, c.ping_timeout.min(GONE_TIMEOUT)).await || paused_since(&c, start) {
+        return;
+    }
+    // over a slow line the answer waits behind the data of a call
+    let heard = c.state.lock().unwrap().last_recv > start;
+    if !heard {
+        close_rpc(&c);
+    }
 }
 
 /// Adds a connection (own or accepted). Needs a Tokio runtime.

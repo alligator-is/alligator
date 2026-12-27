@@ -8022,3 +8022,21 @@ dann nicht, wann und wie viel ein Knoten sendet. Umgesetzt war sie nie: Ein Knot
 sind die Werte 2 und 3 der Bits 0–1 ungültig. Eine spätere Erweiterung kann einen davon belegen.
 
 Alte und neue Knoten verstehen sich: Wer Stufe 2 verlangt, scheitert wie bisher am Handshake.
+### ND Alte Verbindung, deren Gegenseite weg ist (Befund, 2026-12-27, SPEC 0.190)
+
+Beim Messen von mimalloc endete das Messprogramm einmal mit einem Fehler im Handshake. Nachgestellt: Ein Programm startet, öffnet einen Stream über QUIC,
+wird beendet und startet neu, mit demselben Schlüssel, mehrmals kurz nacheinander. Nach dem vierten Mal lehnte der Knoten es ab, bis zu 35 s lang.
+
+| Kennung | Befund | Lösung |
+|---|---|---|
+| ND1 | **Über QUIC erfährt niemand vom Ende eines Programms**, das sich nicht abmeldet (Absturz, `kill`). Über TCP schließt das Betriebssystem die Verbindung. Der Knoten baute die alte zwar ab, sobald die neue da war (5.2), wartete aber auf den offenen Aufruf, bis nach 30 s ein `$ping` ging. Vier solche Verbindungen, und `connectionsPerPeer` war erreicht. | Der Knoten fragt auf der alten Verbindung nach 2 s einmal nach und schließt sie, wenn binnen 5 s gar nichts kommt. Das hilft auch über TCP, wenn ein Rechner in ein anderes Netz wechselt, deshalb auch in TypeScript. |
+| ND2 | Das Messprogramm beendete sich gleich nach `close_node`, oft bevor etwas hinausging. | Es wartet jetzt mit `stop_node`; der Kommentar bei `close_node` sagt es. |
+
+**Gemessen:** Ein Programm mit offenem Stream wird alle 4 s hart beendet und startet neu, neunmal. Beim zehnten Start war der Aufruf über QUIC vorher nach 25 s
+fertig, jetzt nach 0,4 s. Über TCP sind es immer 0,3 s.
+
+Warum „gar nichts“ und nicht „keine Antwort“: Auf einer langsamen Leitung wartet die Antwort hinter den Daten eines laufenden Downloads. Wer noch Daten
+bekommt, dessen Gegenseite lebt.
+
+Alte und neue Knoten verstehen sich: `$ping` beantwortet jeder, nach `$goaway` mit `421`, und auch das zählt.
+

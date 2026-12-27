@@ -1,4 +1,4 @@
-# Alligator v2 – Protokoll-Spezifikation (Entwurf 0.189)
+# Alligator v2 – Protokoll-Spezifikation (Entwurf 0.190)
 
 Ziel: verschlüsseltes Peer-to-Peer-RPC mit **minimalem Traffic**, nativ implementierbar in
 Rust, Go und JS/TS ohne FFI. Nachfolger von Alligator 1.x (secret-handshake +
@@ -1955,6 +1955,13 @@ ohne Absprache, der Reihe nach:
   Haben beide Seiten `$goaway` gesagt und ist kein Aufruf mehr offen, schließt die Verbindung
   sofort; kommt von der Gegenseite kein `$goaway`, erst nach 2 s ohne offene Aufrufe und ohne
   Verkehr.
+- **Ist die Gegenseite noch da?** (seit 0.190): Besteht die abzubauende Verbindung nach diesen 2 s
+  noch, SOLL die Seite darauf einmal `$ping` senden. Kommt binnen 5 s nichts, keine Antwort und
+  auch sonst keine Nachricht, schließt sie; offene Aufrufe enden mit `502`. Oft ist die neue
+  Verbindung nämlich da, weil es die alte nicht mehr gibt: Das Programm wurde beendet und neu
+  gestartet, oder der Rechner ist in einem anderen Netz. Über TCP meldet das Betriebssystem das
+  Ende eines Programms, über QUIC (5.6) niemand. Ein offener Aufruf hielte die alte sonst bis zu
+  einer Minute (4), und sie zählte so lange unter `connectionsPerPeer` (9.2).
 - Die Gegenseite kann noch über die unterlegene Verbindung rufen, bevor sie das `$goaway`
   gelesen hat. Dieser Aufruf bekommt `ERROR 421`, sein Handler lief nicht (6.4). Er darf auf
   der bevorzugten Verbindung wiederholt werden; `nodeCall` tut das selbst (12.1).

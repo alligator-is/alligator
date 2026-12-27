@@ -214,6 +214,34 @@ func settle(p *Pool, key string) {
 			reason = GoawayDirect
 		}
 		GoawayRPC(c, reason, p.DrainGrace, 0)
+		go endIfGone(c, p.DrainGrace)
+	}
+}
+
+// GoneTimeout: if nothing at all comes on a replaced connection within this time after a $ping, the other side is gone (5.2).
+const GoneTimeout = 5 * time.Second
+
+// endIfGone closes a replaced connection (5.2) whose other side is gone without a word, such as a program
+// over QUIC that was killed, or a computer that is in another network now. Otherwise calls that still run would keep
+// it for up to a minute, and it takes one of the few places of the peer (9.2, PLANUNG ND1).
+func endIfGone(c *RPCConn, grace time.Duration) {
+	if grace <= 0 {
+		grace = DefaultDrainGrace
+	}
+	select {
+	case <-c.done:
+		return
+	case <-time.After(grace):
+	}
+	start := time.Now()
+	if pingWithin(c, min(c.cfg.PingTimeout, GoneTimeout)) || pausedSince(c, start) {
+		return
+	}
+	c.mu.Lock()
+	heard := c.lastRecv.After(start) // over a slow line the answer waits behind the data of a call
+	c.mu.Unlock()
+	if !heard {
+		shutdown(c)
 	}
 }
 
