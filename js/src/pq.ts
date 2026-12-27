@@ -4,7 +4,7 @@
  * functions.
  */
 import { ml_kem768 } from "@noble/post-quantum/ml-kem.js";
-import { concatBytes, toHex } from "./bytes.ts";
+import { concatBytes, toHex, wipe } from "./bytes.ts";
 import { alligatorError } from "./errors.ts";
 import type { Hello } from "./hello.ts";
 import { noiseHkdf, verifyStaticKey, type Identity, type PeerId } from "./identity.ts";
@@ -101,7 +101,9 @@ export function kemRandom(cfg: HandshakeConfig): KemRandom {
 }
 
 function encapsulate(ek: Uint8Array, rnd: KemRandom): { ss: Uint8Array; ct: Uint8Array } {
-	const { cipherText, sharedSecret } = ml_kem768.encapsulate(ek, rnd.take(32)); // checks ek (FIPS 203)
+	const m = rnd.take(32); // whoever has it can compute the secret
+	const { cipherText, sharedSecret } = ml_kem768.encapsulate(ek, m); // checks ek (FIPS 203)
+	wipe(m);
 	return { ss: sharedSecret, ct: cipherText };
 }
 
@@ -120,7 +122,9 @@ export type PqInitiator = { dk: Uint8Array; ssR?: Uint8Array };
 
 /** Sets the ML-KEM fields in HELLO_I. `sendOwn` forces static-ek-i. */
 export function pqHelloI(cfg: HandshakeConfig, id: Identity, h: Hello, rnd: KemRandom, sendOwn: boolean): PqInitiator {
-	const { publicKey, secretKey } = ml_kem768.keygen(rnd.take(64));
+	const seed = rnd.take(64);
+	const { publicKey, secretKey } = ml_kem768.keygen(seed);
+	wipe(seed);
 	h.kem = publicKey;
 	const st: PqInitiator = { dk: secretKey };
 	const keys = keyCache(cfg);
@@ -151,7 +155,7 @@ export function pqFinishInitiator(cfg: HandshakeConfig, id: Identity, st: PqInit
 	}
 	const ssE = ml_kem768.decapsulate(r.kem!, st.dk);
 	const ssI = ml_kem768.decapsulate(r.kemStatic, id.mlkem!.secretKey);
-	st.dk.fill(0);
+	wipe(st.dk);
 	rekey(t, true, ssE, st.ssR, ssI);
 	markKeyKnown(keys, cfg.remote!);
 }
@@ -182,8 +186,7 @@ export function rekey(t: Transport, initiator: boolean, ssE: Uint8Array, ssR: Ui
 	const [c1, c2] = initiator ? [t.send, t.recv] : [t.recv, t.send]; // c1: Initiator → Responder
 	const ikm = concatBytes(PQ_LABEL, c1.k!, c2.k!, ssE, ssR, ssI);
 	const [k1, k2] = noiseHkdf(t.handshakeHash, ikm, 2);
-	ikm.fill(0);
-	for (const x of [c1.k!, c2.k!, ssE, ssR, ssI]) x.fill(0);
+	wipe(ikm, c1.k, c2.k, ssE, ssR, ssI);
 	const n1 = createCipherState(k1);
 	const n2 = createCipherState(k2);
 	[t.send, t.recv] = initiator ? [n1, n2] : [n2, n1];

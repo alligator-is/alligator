@@ -2,6 +2,7 @@
 //! profile `pq` the static ML-KEM-768 key pair.
 
 use crate::text::lower_text;
+use crate::wipe::wipe;
 use blake2::{Blake2s256, Digest};
 use curve25519_dalek::edwards::CompressedEdwardsY;
 use ed25519_dalek::{Signature, SigningKey, Verifier, VerifyingKey};
@@ -144,13 +145,14 @@ fn hmac_blake2s(key: &[u8], data: &[u8]) -> [u8; 32] {
 
 /// HKDF of the Noise specification (4.3) with HMAC-BLAKE2s; `n` outputs of 32 bytes each.
 pub fn noise_hkdf(ck: &[u8], ikm: &[u8], n: u8) -> Vec<[u8; 32]> {
-    let temp = hmac_blake2s(ck, ikm);
+    let mut temp = hmac_blake2s(ck, ikm);
     let mut out: Vec<[u8; 32]> = Vec::with_capacity(n as usize);
     for i in 1..=n {
-        let mut input = out.last().map(|p| p.to_vec()).unwrap_or_default();
-        input.push(i);
+        let mut input = [out.last().map_or(&[][..], |p| p), &[i]].concat();
         out.push(hmac_blake2s(&temp, &input));
+        wipe(&mut input);
     }
+    wipe(&mut temp);
     out
 }
 

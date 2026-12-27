@@ -124,9 +124,12 @@ func NoiseHKDF(ck, ikm []byte, n int) [][]byte {
 	out := make([][]byte, 0, n)
 	var prev []byte
 	for i := 1; i <= n; i++ {
-		prev = mac(temp, append(append([]byte{}, prev...), byte(i)))
+		input := append(append(make([]byte, 0, len(prev)+1), prev...), byte(i))
+		prev = mac(temp, input)
 		out = append(out, prev)
+		clear(input)
 	}
+	clear(temp)
 	return out
 }
 

@@ -7880,3 +7880,31 @@ In Rust ist der Unterschied nicht größer als der zwischen zwei Läufen. Der R�
 vor der ersten gültigen Nachricht beginnen, sonst ließe er sich mit einer wiederholten Nachricht 1 beschäftigen.
 
 Alte und neue Knoten verstehen sich; auf der Leitung hat sich nichts geändert.
+
+### ES Einmal-Schlüssel nach dem Handshake überschreiben (umgesetzt 2026-12-27, SPEC 0.186)
+
+**Anlass:** eine Durchsicht von `noise.ts` und `pq.ts`, vom Nutzer gewünscht („Ja, machen“). Nach dem Handshake blieben Geheimnisse im Speicher
+liegen, bis ihn etwas anderes belegte. Wer Traffic aufgezeichnet hat und den Speicher später liest (Speicherabzug, eingebrochener Rechner), hätte
+damit die Schlüssel einer Verbindung noch einmal berechnen können, auch wenn sie schon beendet war.
+
+| Kennung | Was überschrieben wird | TypeScript | Go | Rust |
+|---|---|---|---|---|
+| ES1 | privater Einmal-Schlüssel (X25519) | ja | ja | ja |
+| ES2 | Ergebnisse der DH-Operationen, Zwischenwerte (`ck`) | ja | nein, `flynn/noise` gibt sie nicht heraus | DH-Ergebnis im eigenen X25519; die Kopie und `ck` in `snow` nein |
+| ES3 | Einmal-Schlüssel von ML-KEM | ja | nein, nur losgelassen (`crypto/mlkem` hat dafür nichts) | ja, `ml-kem` mit der Funktion `zeroize` |
+| ES4 | Zufall für ML-KEM: Seed des Einmal-Schlüssels, `m` | ja | Seed ja; `m` erzeugt die Bibliothek selbst | ja |
+| ES5 | `ss-e`, `ss-r`, `ss-i`, alte Schlüssel, Eingabe der Ableitung | ja | ja, bis auf die alten Schlüssel in `flynn/noise` | ja |
+
+- **Was liegen bleibt, und wo es zählt:** Aus `ck` allein folgen die Schlüssel nur im Profil `classic`. Im Profil `pq` braucht es dazu `ss-e`.
+- **Kopien:** JavaScript und Go können Speicher verschieben oder kopieren, ohne dass das Programm es merkt. Auch in Rust können Reste auf dem Stack
+  stehen, bis sie überschrieben werden. Das SOLL in der SPEC gilt darum nur, so weit Sprache und Bibliothek es zulassen.
+- **ES3 in Go, später:** Go bringt dafür `runtime/secret` mit; `secret.Do` löscht alles, was eine Funktion belegt hat. In Go 1.27 ist es noch ein
+  Versuch, den jeder beim Übersetzen selbst einschalten müsste, und wirkt nur unter Linux. Sobald es fest zu Go gehört, wird es eingebaut
+  (Entscheidung des Nutzers); steht in der Liste in `PLANUNG.md`.
+- **Rust:** Ein einfaches `fill(0)` darf der Übersetzer weglassen, wenn danach niemand mehr liest. `wipe.rs` schreibt mit `write_volatile`. Kein neues
+  Paket: `zeroize` steht über `ed25519-dalek` schon im Lockfile.
+- **Tests** in allen drei Sprachen sehen nach dem Handshake in den Speicher, auch in den Zufall, den ML-KEM bekommen hat.
+
+**Offen (ES6):** Die Schlüssel der Verbindung selbst werden an ihrem Ende nicht überschrieben, nur losgelassen. Steht in der Liste in `PLANUNG.md`.
+
+Alte und neue Knoten verstehen sich; auf der Leitung hat sich nichts geändert.

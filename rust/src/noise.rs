@@ -5,6 +5,7 @@
 use crate::identity::{PeerId, Profile, blake2s, noise_hkdf, peer_id_x25519, x25519_private};
 use crate::pq::KeyCache;
 use crate::renewals::KeysNow;
+use crate::wipe::wipe;
 use chacha20poly1305::aead::{Aead, Payload};
 use chacha20poly1305::{ChaCha20Poly1305, KeyInit};
 use curve25519_dalek::montgomery::MontgomeryPoint;
@@ -212,6 +213,7 @@ fn fitting_key<'a>(c: &HandshakeConfig, app_keys: &'a [String], msg: &[u8]) -> O
     own.dh(re, &mut es).ok()?;
     let h0 = blake2s(NOISE_PROTOCOL.as_bytes()); // longer than 32 bytes, so its hash
     let aead = ChaCha20Poly1305::new(&noise_hkdf(&h0, &es, 2)[1].into());
+    wipe(&mut es);
     app_keys.iter().find(|key| {
         let mix = |h: [u8; 32], data: &[u8]| blake2s(&[&h[..], data].concat());
         let h = mix(mix(mix(h0, &prologue(c.profile, key)), own.pubkey()), re);
@@ -283,11 +285,19 @@ impl CryptoResolver for CheckedResolver {
     }
 }
 
-/// X25519 that reports an all-zero result as an error.
+/// X25519 that reports an all-zero result as an error. The private key is overwritten in the end, the
+/// one-time key therefore after the last message of the handshake (SPEC 4). `snow` keeps its chaining
+/// key to itself; in profile pq it is not enough for the keys (4.1).
 #[derive(Default)]
 struct CheckedX25519 {
     privkey: [u8; 32],
     pubkey: [u8; 32],
+}
+
+impl Drop for CheckedX25519 {
+    fn drop(&mut self) {
+        wipe(&mut self.privkey);
+    }
 }
 
 impl Dh for CheckedX25519 {
@@ -308,6 +318,7 @@ impl Dh for CheckedX25519 {
         let mut k = [0u8; 32];
         rng.try_fill_bytes(&mut k)?;
         self.set(&k);
+        wipe(&mut k);
         Ok(())
     }
     fn pubkey(&self) -> &[u8] {
@@ -321,11 +332,28 @@ impl Dh for CheckedX25519 {
             .get(..32)
             .and_then(|s| s.try_into().ok())
             .ok_or(snow::Error::Dh)?;
-        let r = MontgomeryPoint(p).mul_clamped(self.privkey).to_bytes();
+        let mut r = MontgomeryPoint(p).mul_clamped(self.privkey).to_bytes();
         if r.iter().fold(0u8, |a, b| a | b) == 0 {
             return Err(snow::Error::Dh);
         }
         out[..32].copy_from_slice(&r);
+        wipe(&mut r);
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::mem::ManuallyDrop;
+
+    #[test]
+    fn the_private_key_is_overwritten_in_the_end() {
+        let mut own = ManuallyDrop::new(CheckedX25519::default());
+        own.set(&[7; 32]);
+        assert_eq!(own.privkey, [7; 32]);
+        // SAFETY: dropped once; it consists only of bytes, which can still be read.
+        unsafe { ManuallyDrop::drop(&mut own) };
+        assert_eq!(own.privkey, [0; 32]);
     }
 }

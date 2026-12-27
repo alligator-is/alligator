@@ -1,4 +1,4 @@
-# Alligator v2 – Protokoll-Spezifikation (Entwurf 0.185)
+# Alligator v2 – Protokoll-Spezifikation (Entwurf 0.186)
 
 Ziel: verschlüsseltes Peer-to-Peer-RPC mit **minimalem Traffic**, nativ implementierbar in
 Rust, Go und JS/TS ohne FFI. Nachfolger von Alligator 1.x (secret-handshake +
@@ -1669,6 +1669,11 @@ CALL [1,5,8,["hi"]]      ──────────▶  (weiß erst jetzt, d
   erwartete Peer-ID gebunden.
 - Ergibt eine DH-Operation (`ee`, `es`, `se`, `ss`) lauter Nullen, MUSS die Verbindung
   abgebrochen werden.
+- **Einmal-Schlüssel überschreiben** (seit 0.186): Sobald die Transport-Schlüssel feststehen, SOLL jede Seite im Speicher
+  mit Nullen überschreiben, was nur der Handshake brauchte, so weit Sprache und Bibliothek es zulassen: den privaten
+  Einmal-Schlüssel, die Ergebnisse der DH-Operationen und die Zwischenwerte daraus, im Profil `pq` dazu den
+  Einmal-Schlüssel von ML-KEM, den Zufall für ML-KEM und `ss-e`, `ss-r`, `ss-i` (4.1). Wer den Speicher später liest,
+  könnte damit sonst die Schlüssel noch einmal berechnen und aufgezeichneten Traffic entschlüsseln.
 - **Einheitliches Scheitern**: Scheitert ein Handshake beim Responder, egal aus welchem
   Grund (falscher `appKey`, falsches Profil, falsche Peer-ID, ungültiger Schlüssel,
   ausgeschlossen, Grenze erreicht, Länge 0, Frist abgelaufen), MUSS er die Verbindung ohne Antwort schließen, nach einer zufälligen

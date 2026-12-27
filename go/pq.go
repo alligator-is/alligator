@@ -170,6 +170,7 @@ func pqHelloI(cfg HandshakeConfig, id Identity, h *Hello, sendOwn bool) (*pqInit
 		return nil, err
 	}
 	dk, err := mlkem.NewDecapsulationKey768(seed)
+	clear(seed)
 	if err != nil {
 		return nil, err
 	}
@@ -217,6 +218,7 @@ func pqFinishInitiator(cfg HandshakeConfig, id Identity, st *pqInitiator, r Hell
 	if err != nil {
 		return ErrHello
 	}
+	st.dk = nil // cannot be overwritten, only given up
 	rekey(t, true, ssE, st.ssR, ssI)
 	setKnowsUs(keys, cfg.Remote, true)
 	return nil
@@ -266,14 +268,17 @@ func pqHelloR(cfg HandshakeConfig, id Identity, hi Hello, r *Hello) (*pqResponse
 
 // rekey re-derives the transport keys (SPEC 4.1):
 // (k1', k2') = HKDF(h, "alligator/2 pq" ‖ k1 ‖ k2 ‖ ss-e ‖ ss-r ‖ ss-i, 2).
+// It overwrites the three secrets (SPEC 4).
 func rekey(t *Transport, initiator bool, ssE, ssR, ssI []byte) {
 	c1, c2 := t.Send, t.Recv // c1: Initiator → Responder
 	if !initiator {
 		c1, c2 = t.Recv, t.Send
 	}
 	k1, k2 := c1.UnsafeKey(), c2.UnsafeKey()
-	ikm := append([]byte(pqLabel), k1[:]...)
-	ikm = append(append(append(append(ikm, k2[:]...), ssE...), ssR...), ssI...)
+	ikm := make([]byte, 0, len(pqLabel)+5*32) // in one piece: growing would leave copies behind
+	for _, x := range [][]byte{[]byte(pqLabel), k1[:], k2[:], ssE, ssR, ssI} {
+		ikm = append(ikm, x...)
+	}
 	out := NoiseHKDF(t.HandshakeHash, ikm, 2)
 	n1 := noise.UnsafeNewCipherState(noiseSuite, [32]byte(out[0]), 0)
 	n2 := noise.UnsafeNewCipherState(noiseSuite, [32]byte(out[1]), 0)
@@ -282,5 +287,7 @@ func rekey(t *Transport, initiator bool, ssE, ssR, ssI []byte) {
 	} else {
 		t.Send, t.Recv = n2, n1
 	}
-	clear(ikm)
+	for _, x := range [][]byte{ikm, out[0], out[1], ssE, ssR, ssI} {
+		clear(x)
+	}
 }

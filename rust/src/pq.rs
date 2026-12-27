@@ -4,6 +4,7 @@
 use crate::hello::Hello;
 use crate::identity::{Identity, PeerId, noise_hkdf, verify_static_key};
 use crate::noise::{HandshakeConfig, Transport};
+use crate::wipe::wipe;
 use ml_kem::{B32, Decapsulate, DecapsulationKey768, EncapsulationKey768, Key, KeyExport, Seed};
 use std::collections::HashMap;
 use std::sync::{LazyLock, Mutex};
@@ -184,8 +185,9 @@ fn take<const N: usize>(r: &mut KemRandom) -> Result<[u8; N], PqError> {
 /// Encaps per FIPS 203: m random, then Encaps_internal.
 fn encapsulate(ek: &[u8], r: &mut KemRandom) -> Result<([u8; 32], Vec<u8>), PqError> {
     let key = encapsulation_key(ek)?;
-    let m = B32::from(take::<32>(r)?);
+    let mut m = B32::from(take::<32>(r)?);
     let (ct, ss) = key.encapsulate_deterministic(&m);
+    wipe(&mut m); // whoever has it can compute the secret
     Ok((ss.into(), ct.to_vec()))
 }
 
@@ -195,10 +197,19 @@ fn decapsulate(dk: &DecapsulationKey768, ct: &[u8]) -> Result<[u8; 32], PqError>
         .map_err(|_| PqError::Invalid)
 }
 
-/// State of the initiator between HELLO_I and HELLO_R.
+/// State of the initiator between HELLO_I and HELLO_R. In the end its secrets are overwritten (SPEC 4),
+/// `dk` by the library.
 pub struct PqInitiator {
     dk: DecapsulationKey768,
     ss_r: Option<[u8; 32]>,
+}
+
+impl Drop for PqInitiator {
+    fn drop(&mut self) {
+        if let Some(ss) = &mut self.ss_r {
+            wipe(ss);
+        }
+    }
 }
 
 /// Sets the ML-KEM fields in HELLO_I. `send_own` forces static-ek-i.
@@ -209,7 +220,9 @@ pub fn pq_hello_i(
     r: &mut KemRandom,
     send_own: bool,
 ) -> Result<PqInitiator, PqError> {
-    let dk = DecapsulationKey768::from_seed(Seed::from(take::<64>(r)?));
+    let mut seed = take::<64>(r)?;
+    let dk = DecapsulationKey768::from_seed(Seed::from(seed));
+    wipe(&mut seed);
     h.kem = Some(dk.encapsulation_key().to_bytes().to_vec());
     let mut st = PqInitiator { dk, ss_r: None };
     let keys = key_cache(cfg);
@@ -236,7 +249,7 @@ pub fn pq_finish_initiator(
 ) -> Result<(), PqError> {
     let keys = key_cache(cfg);
     let remote = cfg.remote.ok_or(PqError::Invalid)?;
-    let Some(ss_r) = st.ss_r else {
+    let Some(mut ss_r) = st.ss_r else {
         // Fetch: the responder sends its static key and closes.
         let ek = r.static_ek.as_ref().ok_or(PqError::Invalid)?;
         store_static_key(keys, remote, ek)?;
@@ -249,10 +262,10 @@ pub fn pq_finish_initiator(
         mark_key_known(keys, remote, false);
         return Err(PqError::StaticKeyWanted);
     };
-    let ss_e = decapsulate(&st.dk, r.kem.as_deref().ok_or(PqError::Invalid)?)?;
+    let mut ss_e = decapsulate(&st.dk, r.kem.as_deref().ok_or(PqError::Invalid)?)?;
     let own = id.mlkem.as_ref().ok_or(PqError::Invalid)?;
-    let ss_i = decapsulate(&own.dk, ct_i)?;
-    rekey(t, &ss_e, &ss_r, &ss_i);
+    let mut ss_i = decapsulate(&own.dk, ct_i)?;
+    rekey(t, &mut ss_e, &mut ss_r, &mut ss_i);
     mark_key_known(keys, remote, true);
     Ok(())
 }
@@ -295,12 +308,71 @@ pub fn pq_hello_r(
 }
 
 /// `(k1', k2') = HKDF(h, "alligator/2 pq" ‖ k1 ‖ k2 ‖ ss-e ‖ ss-r ‖ ss-i, 2)` (SPEC 4.1).
-/// `t.k1`/`t.k2` are the new keys afterwards; the nonces are still at 0.
-pub fn rekey(t: &mut Transport, ss_e: &[u8], ss_r: &[u8], ss_i: &[u8]) {
+/// `t.k1`/`t.k2` are the new keys afterwards; the nonces are still at 0. The three secrets are
+/// overwritten (SPEC 4).
+pub fn rekey(t: &mut Transport, ss_e: &mut [u8], ss_r: &mut [u8], ss_i: &mut [u8]) {
     let mut ikm = [PQ_LABEL, &t.k1, &t.k2, ss_e, ss_r, ss_i].concat();
-    let out = noise_hkdf(&t.handshake_hash, &ikm, 2);
-    ikm.fill(0);
+    let mut out = noise_hkdf(&t.handshake_hash, &ikm, 2);
     t.k1 = out[0];
     t.k2 = out[1];
     t.state.rekey_manually(Some(&t.k1), Some(&t.k2));
+    for x in [&mut ikm[..], ss_e, ss_r, ss_i] {
+        wipe(x);
+    }
+    out.iter_mut().for_each(|k| wipe(k));
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::identity::{Profile, create_identity};
+    use crate::noise::{
+        create_initiator, create_responder, finish_handshake, read_handshake, write_handshake,
+    };
+    use std::mem::ManuallyDrop;
+
+    #[test]
+    fn the_shared_secrets_are_overwritten() {
+        let (own, other) = ([1; 32], [2; 32]);
+        let server = create_identity(&other, Profile::Pq).unwrap();
+        let cfg = |seed, remote| HandshakeConfig {
+            profile: Profile::Pq,
+            app_key: "test",
+            net: None,
+            seed,
+            remote,
+            ephemeral: None,
+            keys: None,
+            kem_random: None,
+        };
+        let mut hi = create_initiator(&cfg(&own, Some(&server.peer_id))).unwrap();
+        let mut hr = create_responder(&cfg(&other, None)).unwrap();
+        let m1 = write_handshake(&mut hi, &[]).unwrap();
+        read_handshake(&mut hr, &m1).unwrap();
+        let m2 = write_handshake(&mut hr, &[]).unwrap();
+        read_handshake(&mut hi, &m2).unwrap();
+
+        let mut keys = Vec::new();
+        for hs in [hi, hr] {
+            let mut t = finish_handshake(hs).unwrap();
+            let before = t.k1;
+            let (mut e, mut r, mut i) = ([3; 32], [4; 32], [5; 32]);
+            rekey(&mut t, &mut e, &mut r, &mut i);
+            assert_eq!([e, r, i], [[0; 32]; 3]);
+            assert_ne!(t.k1, before);
+            keys.push((t.k1, t.k2));
+        }
+        assert_eq!(keys[0], keys[1]);
+    }
+
+    #[test]
+    fn the_state_of_the_initiator_is_overwritten() {
+        let mut st = ManuallyDrop::new(PqInitiator {
+            dk: DecapsulationKey768::from_seed(Seed::from([9; 64])),
+            ss_r: Some([7; 32]),
+        });
+        // SAFETY: dropped once; of `ss_r` only bytes are read afterwards, `dk` is not touched.
+        unsafe { ManuallyDrop::drop(&mut st) };
+        assert_eq!(st.ss_r, Some([0; 32]));
+    }
 }

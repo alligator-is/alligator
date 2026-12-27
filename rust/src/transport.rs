@@ -741,12 +741,12 @@ where
     })
     .await?;
     if profile == Profile::Pq {
-        let Some((ss_e, ss_r, ss_i)) = pq else {
+        let Some((mut ss_e, mut ss_r, mut ss_i)) = pq else {
             // Only an exchange of a static key: no frames, close immediately (4.1).
             conn.stream.shutdown().await.ok();
             return Err(TransportError::Handshake);
         };
-        rekey(&mut conn.transport, &ss_e, &ss_r, &ss_i);
+        rekey(&mut conn.transport, &mut ss_e, &mut ss_r, &mut ss_i);
     }
     if let Some((h, level, named)) = got {
         conn.remote_peer_id = h.peer_id.clone();

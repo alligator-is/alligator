@@ -7,7 +7,7 @@ import { blake2s } from "@noble/hashes/blake2.js";
 import { hmac } from "@noble/hashes/hmac.js";
 import { sha512 } from "@noble/hashes/sha2.js";
 import { ml_kem768 } from "@noble/post-quantum/ml-kem.js";
-import { base32Decode, base32Encode, concatBytes, equalBytes, lowerText, startsWith } from "./bytes.ts";
+import { base32Decode, base32Encode, concatBytes, equalBytes, lowerText, startsWith, wipe } from "./bytes.ts";
 import { alligatorError } from "./errors.ts";
 
 /** Profile of a network (SPEC 1.1). `pq` is the default. */
@@ -81,9 +81,12 @@ export function noiseHkdf(ck: Uint8Array, ikm: Uint8Array, n: number): Uint8Arra
 	const out: Uint8Array[] = [];
 	let prev = new Uint8Array(0);
 	for (let i = 1; i <= n; i++) {
-		prev = hmac(blake2s, temp, concatBytes(prev, Uint8Array.of(i)));
+		const input = concatBytes(prev, Uint8Array.of(i));
+		prev = hmac(blake2s, temp, input);
 		out.push(prev);
+		wipe(input);
 	}
+	wipe(temp);
 	return out;
 }
 

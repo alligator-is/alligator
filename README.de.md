@@ -1003,3 +1003,5 @@ Phase 3b (Admin-API, Schritte in PLANUNG.md, Abschnitt 5b):
 - Keine Blockade am Relay (4f.9, Befund 5, 2026-12-27): Wählte die Anwendung ein Relay selbst, während viele Verbindungen über dieses Relay aufgebaut wurden,
   konnten beide 15 s lang aufeinander warten. Das kommt nicht mehr vor. Am Protokoll ändert sich nichts. SPEC 0.185.
 - Tests in TypeScript (2026-12-27): Sie hängen nicht mehr davon ab, wie schnell der Rechner gerade ist. Vorher scheiterte unter Last ab und zu einer.
+- Einmal-Schlüssel überschreiben (ES, 2026-12-27): Was nur der Handshake braucht, füllen TypeScript, Go und Rust danach im Speicher mit Nullen. Wer den
+  Speicher später liest, findet diese Schlüssel dort nicht mehr. Am Protokoll ändert sich nichts. SPEC 0.186.

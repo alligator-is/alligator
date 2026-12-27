@@ -6,7 +6,7 @@
 import { chacha20poly1305 } from "@noble/ciphers/chacha.js";
 import { x25519 } from "@noble/curves/ed25519.js";
 import { blake2s } from "@noble/hashes/blake2.js";
-import { concatBytes } from "./bytes.ts";
+import { concatBytes, wipe } from "./bytes.ts";
 import { alligatorError } from "./errors.ts";
 import { noiseHkdf, peerIdX25519, x25519Private, type PeerId, type Profile } from "./identity.ts";
 import type { KeyCache } from "./pq.ts";
@@ -129,8 +129,10 @@ function initializeSymmetric(name: string): SymmetricState {
 	return { cs: createCipherState(), ck: h.slice(), h };
 }
 
+/** Overwrites what it replaces, and `ikm`: nobody needs the result of a DH twice. */
 function mixKey(ss: SymmetricState, ikm: Uint8Array): void {
 	const [ck, k] = noiseHkdf(ss.ck, ikm, 2) as [Uint8Array, Uint8Array];
+	wipe(ss.ck, ss.cs.k, ikm);
 	ss.ck = ck;
 	ss.cs = createCipherState(k);
 }
@@ -215,12 +217,14 @@ export function createResponder(c: HandshakeConfig): HandshakeState {
 }
 
 function generateEphemeral(hs: HandshakeState): KeyPair {
-	return keyPair(hs.fixedEphemeral ?? x25519.utils.randomSecretKey());
+	return keyPair(hs.fixedEphemeral?.slice() ?? x25519.utils.randomSecretKey());
 }
 
 function finish(hs: HandshakeState): Transport {
 	const [c1, c2] = split(hs.ss);
 	hs.step = 2;
+	// Whoever reads the memory later must not be able to compute the keys again (SPEC 4).
+	wipe(hs.e!.secretKey, hs.ss.ck, hs.ss.cs.k);
 	return hs.initiator ? { send: c1, recv: c2, handshakeHash: hs.ss.h } : { send: c2, recv: c1, handshakeHash: hs.ss.h };
 }
 

@@ -74,6 +74,11 @@ export function equalBytes(a: Uint8Array, b: Uint8Array): boolean {
 	return d === 0;
 }
 
+/** Overwrites secrets that nobody needs any more with zeros (SPEC 4). Copies that JavaScript has made stay. */
+export function wipe(...secrets: (Uint8Array | undefined)[]): void {
+	for (const b of secrets) b?.fill(0);
+}
+
 /** Bytewise order (like W5): negative, 0 or positive. */
 export function compareBytes(a: Uint8Array, b: Uint8Array): number {
 	for (let i = 0; i < Math.min(a.length, b.length); i++) if (a[i] !== b[i]) return a[i]! - b[i]!;

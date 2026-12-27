@@ -149,6 +149,7 @@ pub mod transport_stream;
 pub mod update;
 mod waiting;
 pub mod websocket;
+mod wipe;
 
 pub use access::*;
 pub use addrrecord::*;
