@@ -8,10 +8,12 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"net"
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -312,5 +314,83 @@ func TestPunchOnlyWithListener(t *testing.T) {
 		if !offers("node.nat.observed") || offers("node.nat.punch") != want || offers("node.nat.sync") != want {
 			t.Fatal(want, m)
 		}
+	}
+}
+
+// closingNode has seed byte 9 and says $goaway at once on the first closing connections; it counts
+// them and the calls that ran.
+func closingNode(t *testing.T, closing int32) (addr []byte, count, ran *atomic.Int32) {
+	t.Helper()
+	count, ran = new(atomic.Int32), new(atomic.Int32)
+	svc, err := NewService([]ServiceMethod{{Name: "echo", ID: 8, Handler: func(_ context.Context, c Request) (any, error) {
+		ran.Add(1)
+		return c.Args[0], nil
+	}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ln, err := net.Listen("tcp4", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	t.Cleanup(cancel)
+	go ServeListener(ctx, ln, svc, NodeConfig{
+		Accept: AcceptConfig{Handshake: HandshakeConfig{Profile: ProfileClassic, AppKey: "test", Seed: seedOf(9)}, FailureDelay: -1},
+		OnConn: func(c *RPCConn) {
+			if count.Add(1) <= closing {
+				GoawayRPC(c, GoawayDuplicate, 0, 0)
+			}
+		},
+	})
+	return mustMA(t, "/ip4/127.0.0.1/tcp/"+strconv.Itoa(ln.Addr().(*net.TCPAddr).Port)), count, ran
+}
+
+// NodeCall repeats after 421 until a connection stays (QU4zzj).
+func TestNodeCallRepeatsUntilAConnectionStays(t *testing.T) {
+	addr, count, ran := closingNode(t, 3)
+	a := connNode(t, "", 1, "", nil)
+	v, err := NodeCall(context.Background(), a, PeerID(peerOf(9)), "echo", []any{"x"}, ConnectOptions{Addrs: [][]byte{addr}})
+	if err != nil || v != "x" {
+		t.Fatal(v, err)
+	}
+	if count.Load() != 4 || ran.Load() != 1 {
+		t.Fatal("connections:", count.Load(), "ran:", ran.Load())
+	}
+}
+
+// NodeCall ends with 421 once the deadline has passed, with pauses in between (QU4zzj).
+func TestNodeCallEndsWith421AfterTheDeadline(t *testing.T) {
+	addr, count, ran := closingNode(t, math.MaxInt32)
+	a := connNode(t, "", 1, "", nil)
+	start := time.Now()
+	_, err := NodeCall(context.Background(), a, PeerID(peerOf(9)), "echo", []any{"x"}, ConnectOptions{Addrs: [][]byte{addr}, Timeout: 1500 * time.Millisecond})
+	var ce *CallError
+	if !errors.As(err, &ce) || ce.Code != CodeGoingAway {
+		t.Fatal(err)
+	}
+	if d := time.Since(start); d < 1400*time.Millisecond || d > 5*time.Second {
+		t.Fatal("after", d)
+	}
+	if n := count.Load(); n < 4 || n > 6 || ran.Load() != 0 {
+		t.Fatal("connections:", n, "ran:", ran.Load())
+	}
+	// the caller gives up earlier
+	ctx, cancel := context.WithTimeout(context.Background(), 500*time.Millisecond)
+	defer cancel()
+	b := connNode(t, "", 2, "", nil)
+	start = time.Now()
+	if _, err := NodeCall(ctx, b, PeerID(peerOf(9)), "echo", []any{"x"}, ConnectOptions{Addrs: [][]byte{addr}}); !errors.Is(err, context.DeadlineExceeded) || time.Since(start) > 1400*time.Millisecond {
+		t.Fatal(err, time.Since(start))
+	}
+}
+
+// Closing connections that still count for connectionsPerPeer do not end the repeating (9.2).
+func TestNodeCallRepeatsBeyondTheOwnLimit(t *testing.T) {
+	addr, _, ran := closingNode(t, 3)
+	a := findNode(t, 1, map[string]any{"limits": map[string]any{"datalogTimeMs": 1000, "connectionsPerPeer": 1}}, "", RunOptions{})
+	v, err := NodeCall(context.Background(), a, PeerID(peerOf(9)), "echo", []any{"x"}, ConnectOptions{Addrs: [][]byte{addr}})
+	if err != nil || v != "x" || ran.Load() != 1 {
+		t.Fatal(v, err, ran.Load())
 	}
 }

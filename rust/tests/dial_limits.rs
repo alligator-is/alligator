@@ -195,6 +195,17 @@ fn waiting_times_double_up_to_300_s_with_20_percent() {
     }
 }
 
+/// Pauses between repetitions after 421: none, then 0.25, 0.5, 1, 2, 2 … s with ±20 % (12.1).
+#[test]
+fn pauses_between_repetitions_after_421() {
+    let mid: Vec<u128> = (1..=8)
+        .map(|n| repeat_pause(n, &|| 0.5).as_millis())
+        .collect();
+    assert_eq!(mid, [0, 250, 500, 1000, 2000, 2000, 2000, 2000]);
+    assert_eq!(repeat_pause(2, &|| 0.0).as_millis(), 200);
+    assert_eq!(repeat_pause(99, &|| 0.0).as_millis(), 1600);
+}
+
 // The error repeats what a relay said at the last attempt (RF17).
 #[test]
 fn backoff_names_the_reason_of_the_relay() {

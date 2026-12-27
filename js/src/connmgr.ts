@@ -2,7 +2,7 @@
  * Connection manager of a running node (SPEC 12.1, PLANUNG VM1–VM3, VM6, VM16, VM21; step
  * 4f.2): all connections of the node go into one pool (5.2, a direct one before one over a
  * relay); `nodeConnect` returns the preferred connection to a peer or dials it once, also
- * when several ask at the same time; `nodeCall` calls over it and tries once more on `421`.
+ * when several ask at the same time; `nodeCall` calls over it and repeats after `421`.
  * Over a relay it reuses an open connection to the relay (VM6c). Without an open connection
  * it collects addresses from all sources and dials them in the race with supply (4f.3,
  * `discover.ts`). After a failed setup it waits per peer, 1 s doubled up to 5 min ±20 %,
@@ -17,7 +17,7 @@
 import { fromHex, toHex } from "./bytes.ts";
 import { CODE } from "./callstate.ts";
 import type { Value } from "./cbor.ts";
-import { backoffDelay, backoffError, BACKOFF_MIN_MS, withJitter } from "./dial-limits.ts";
+import { backoffDelay, backoffError, BACKOFF_MIN_MS, repeatPause, withJitter } from "./dial-limits.ts";
 import { type DialJoin, joinDial } from "./discover.ts";
 import { openHold, type Hold } from "./hold.ts";
 import { alligatorError, isAlligatorError } from "./errors.ts";
@@ -27,6 +27,7 @@ import { createPool, poolAdd, poolAll, poolConns, poolPeek, probeConn, relayedCo
 import { monotonicNow } from "./clock.ts";
 import { PUNCH_WAIT_CHANGED_MS, punchFailed, punchNetChanged, punchRetryIn, punchSucceeded, type PunchWait } from "./punch-wait.ts";
 import { appCalls } from "./goaway.ts";
+import { abortReason } from "./rpc-outbound.ts";
 import { GOAWAY, goawayRpc, goingAway, invokeName, isCallError, remoteManifest, type RpcConn } from "./rpc.ts";
 
 /** State of a peer as `onPeer` reports it (PLANUNG, states of the connection manager). */
@@ -516,18 +517,40 @@ async function connectWith(m: Manager, peer: PeerId, o: ConnectOptions, how: Dia
 	return poolPeek(m.pool, peer) ?? c; // meanwhile another one may be preferred
 }
 
+/** Waits `ms`; false when `signal` aborts before. */
+function pauseFor(ms: number, signal: AbortSignal | undefined): Promise<boolean> {
+	return new Promise((resolve) => {
+		if (signal?.aborted) return resolve(false);
+		const done = (full: boolean) => {
+			clearTimeout(t);
+			signal?.removeEventListener("abort", onAbort);
+			resolve(full);
+		};
+		const onAbort = () => done(false);
+		const t = setTimeout(() => done(true), ms);
+		signal?.addEventListener("abort", onAbort, { once: true });
+	});
+}
+
 /**
- * Calls `name` at `peer` over the preferred connection (VM16): once more over another one
- * if the handler surely did not run (`421`).
+ * Calls `name` at `peer` over the preferred connection (VM16), after `421` again over another one:
+ * the handler surely did not run. At once the first time, then with growing pauses, until the
+ * deadline for a setup has passed since the first `421` (QU4zzj): with several connections at the
+ * same time the next one may be closing too. Those that are closing still count for
+ * `connectionsPerPeer` (9.2), so the own `limit` ends the repeating only at the deadline.
  */
 export async function managerCall(m: Manager, peer: PeerId, name: string, args: Value[] = [], o: ConnectOptions = {}): Promise<Value> {
-	for (let attempt = 0; ; attempt++) {
-		const c = await managerConnect(m, peer, o);
+	let end = 0;
+	for (let n = 1; ; n++) {
 		try {
-			return await invokeName(c, name, args, o.signal);
+			return await invokeName(await managerConnect(m, peer, o), name, args, o.signal);
 		} catch (e) {
-			if (attempt === 0 && isCallError(e, CODE.goingAway)) continue;
-			throw e;
+			if (!isCallError(e, CODE.goingAway) && !(n > 1 && isAlligatorError(e, "limit"))) throw e;
+			const now = performance.now();
+			if (n === 1) end = now + (o.timeoutMs ?? CONNECT_TIMEOUT_MS);
+			else if (now >= end) throw e;
+			const pause = Math.min(repeatPause(n, m.random), end - now);
+			if (pause > 0 && !(await pauseFor(pause, o.signal))) throw abortReason(o.signal);
 		}
 	}
 }

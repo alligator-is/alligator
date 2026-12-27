@@ -1,7 +1,7 @@
 //! Connection manager of a running node (SPEC 12.1, PLANUNG VM1–VM3, VM6, VM16, VM21; step
 //! 4f.2): all connections of the node go into one pool (5.2, a direct one before one over a
 //! relay); `node_connect` returns the preferred connection to a peer or dials it once, also
-//! when several ask at the same time; `node_call` calls over it and tries once more on 421.
+//! when several ask at the same time; `node_call` calls over it and repeats after 421.
 //! Over a relay it reuses an open connection to the relay (VM6c). Without an open connection
 //! it collects addresses from all sources and dials them in the race with supply (4f.3,
 //! `discover.rs`). After a failed setup it waits per peer, 1 s doubled up to 5 min ±20 %,
@@ -26,7 +26,7 @@ use tokio::sync::{mpsc, watch};
 use crate::cbor::Value;
 use crate::connmgr_keep::keep_tick;
 use crate::connmgr_punch::{auto_punch, punch_close, punch_failures, punch_forget, punch_running};
-use crate::dial_limits::{Random, backoff_delay, system_random};
+use crate::dial_limits::{Random, backoff_delay, repeat_pause, system_random};
 use crate::discover::Clock;
 use crate::goaway::app_calls;
 use crate::guests::{RelayRefusal, relay_reason};
@@ -631,8 +631,12 @@ pub(crate) async fn connect_with(
     }
 }
 
-/// Calls `name` at `peer` over the preferred connection (VM16): once more over another one
-/// if the handler surely did not run (421). Setup failures come as `CODE_UNREACHABLE`.
+/// Calls `name` at `peer` over the preferred connection (VM16), after 421 again over another one:
+/// the handler surely did not run. At once the first time, then with growing pauses, until the
+/// deadline for a setup has passed since the first 421 (QU4zzj): with several connections at the
+/// same time the next one may be closing too. Those that are closing still count for
+/// `connectionsPerPeer` (9.2), so the own `Limit` ends the repeating only at the deadline. Setup
+/// failures come as `CODE_UNREACHABLE`.
 pub(crate) async fn manager_call(
     m: &Arc<Manager>,
     peer: &PeerId,
@@ -640,16 +644,34 @@ pub(crate) async fn manager_call(
     args: Vec<Value>,
     o: &ConnectOptions,
 ) -> Result<Value, CallError> {
-    let mut attempt = 0;
-    loop {
-        let c = manager_connect(m, peer, o)
-            .await
-            .map_err(|e| call_error(CODE_UNREACHABLE, Some(&e.to_string())))?;
-        match invoke_name(&c, name, args.clone()).await {
-            Err(e) if attempt == 0 && e.code == CODE_GOING_AWAY => attempt += 1,
-            r => return r,
+    let mut end = None;
+    for n in 1.. {
+        let (r, again) = match manager_connect(m, peer, o).await {
+            Ok(c) => {
+                let r = invoke_name(&c, name, args.clone()).await;
+                let away = matches!(&r, Err(e) if e.code == CODE_GOING_AWAY);
+                (r, away)
+            }
+            Err(e) => {
+                let full = n > 1 && matches!(e, ConnectError::Limit(_));
+                (
+                    Err(call_error(CODE_UNREACHABLE, Some(&e.to_string()))),
+                    full,
+                )
+            }
+        };
+        if !again {
+            return r;
         }
+        let now = tokio::time::Instant::now();
+        let end = *end.get_or_insert(now + o.timeout.unwrap_or(CONNECT_TIMEOUT));
+        if n > 1 && now >= end {
+            return r;
+        }
+        let pause = repeat_pause(n, m.random.as_ref()).min(end.saturating_duration_since(now));
+        tokio::time::sleep(pause).await;
     }
+    unreachable!("the loop ends with a return")
 }
 
 /// A connection to a relay for dialing over it (VM6c), an open one of the node or a new one at one of

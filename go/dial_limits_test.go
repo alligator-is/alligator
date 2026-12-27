@@ -96,6 +96,21 @@ func TestBackoffDelays(t *testing.T) {
 	}
 }
 
+// Pauses between repetitions after 421: none, then 0.25, 0.5, 1, 2, 2 … s with ±20 % (12.1).
+func TestRepeatPauses(t *testing.T) {
+	var mid []time.Duration
+	for n := 1; n <= 8; n++ {
+		mid = append(mid, RepeatPause(n, half)/time.Millisecond)
+	}
+	if !slices.Equal(mid, []time.Duration{0, 250, 500, 1000, 2000, 2000, 2000, 2000}) {
+		t.Fatal(mid)
+	}
+	low := func() float64 { return 0 }
+	if a, b := RepeatPause(2, low), RepeatPause(99, low); a != 200*time.Millisecond || b != 1600*time.Millisecond {
+		t.Fatal(a, b)
+	}
+}
+
 // The error repeats what a relay said at the last attempt (RF17).
 func TestBackoffErrorNamesTheRelaysReason(t *testing.T) {
 	plain := &BackoffError{RetryIn: 1500 * time.Millisecond}

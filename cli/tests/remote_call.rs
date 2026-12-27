@@ -195,11 +195,11 @@ async fn closing_node(closing: usize) -> (String, String, Arc<AtomicUsize>) {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_call_is_repeated_once_after_421() {
+async fn a_call_is_repeated_after_421() {
     let d = temp_dir();
     let dir = d.0.clone();
     // the server admits everyone; the command wants a token all the same
-    for (closing, code, ran) in [(1, 0, 1), (2, 1, 0)] {
+    for closing in [1, 3] {
         let (peer, addr, runs) = closing_node(closing).await;
         let dir = dir.clone();
         let (got, out, err) = tokio::task::spawn_blocking(move || {
@@ -215,15 +215,8 @@ async fn a_call_is_repeated_once_after_421() {
         })
         .await
         .unwrap();
-        assert_eq!(got, code, "closing {closing}: {out} {err}");
-        assert_eq!(runs.load(Ordering::SeqCst), ran, "closing {closing}");
-        if code == 0 {
-            assert_eq!(out, "\"hi\"");
-        } else {
-            assert!(
-                err.contains("hello: 421") && err.contains("just closing"),
-                "{err}"
-            );
-        }
+        assert_eq!(got, 0, "closing {closing}: {out} {err}");
+        assert_eq!(runs.load(Ordering::SeqCst), 1, "closing {closing}");
+        assert_eq!(out, "\"hi\"");
     }
 }

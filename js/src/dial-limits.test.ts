@@ -8,7 +8,7 @@ import { test } from "node:test";
 import { createAddressRecord } from "./addrrecord.ts";
 import type { TokenBundle } from "./authorizer.ts";
 import type { PeerState } from "./connmgr.ts";
-import { BACKOFF_MAX_MS, backoffDelay, backoffError, type BackoffError } from "./dial-limits.ts";
+import { BACKOFF_MAX_MS, backoffDelay, backoffError, repeatPause, type BackoffError } from "./dial-limits.ts";
 import { isAlligatorError } from "./errors.ts";
 import { RELAY_REFUSED, relayReason } from "./guests.ts";
 import { createIdentity, type PeerId } from "./identity.ts";
@@ -69,6 +69,11 @@ test("waiting times 1, 2, 4 … 300 s with ±20 % (VM8)", () => {
 		assert.equal(backoffDelay(n, () => 0), base * 0.8);
 		assert.ok(backoffDelay(n, () => 0.999999) <= base * 1.2 && backoffDelay(n, () => 0.999999) > base * 1.19);
 	}
+});
+
+test("pauses between repetitions after 421: none, then 0.25, 0.5, 1, 2, 2 … s with ±20 % (12.1)", () => {
+	assert.deepEqual(Array.from({ length: 8 }, (_, i) => repeatPause(i + 1, () => 0.5)), [0, 250, 500, 1000, 2000, 2000, 2000, 2000]);
+	assert.deepEqual([repeatPause(1, () => 0.9), repeatPause(2, () => 0), repeatPause(99, () => 0)], [0, 200, 1600]);
 });
 
 test("the error repeats what a relay said at the last attempt (RF17)", () => {

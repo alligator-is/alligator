@@ -1,4 +1,4 @@
-# Alligator v2 – Protokoll-Spezifikation (Entwurf 0.178)
+# Alligator v2 – Protokoll-Spezifikation (Entwurf 0.179)
 
 Ziel: verschlüsseltes Peer-to-Peer-RPC mit **minimalem Traffic**, nativ implementierbar in
 Rust, Go und JS/TS ohne FFI. Nachfolger von Alligator 1.x (secret-handshake +
@@ -3882,8 +3882,8 @@ node …`, informativ):
   (9.2) wies bald alle ab. Der Schlüssel ist öffentlich und gehört fest zur Peer-ID (1); ein
   Eintrag, der nicht zu ihr passt, zählt nicht. Kommt schon beim Holen keine Antwort, sagt der
   Befehl das und nennt die möglichen Gründe; welcher es war, kann er nicht wissen.
-- **Wiederholen** (seit 0.115): `node call` wiederholt einen Aufruf nach `421` einmal über eine
-  neue Verbindung wie `nodeCall` (12.1), Streams nicht.
+- **Wiederholen** (seit 0.115): `node call` wiederholt einen Aufruf nach `421` über eine neue
+  Verbindung wie `nodeCall` (12.1, seit 0.179 bis 15 s nach dem ersten), Streams nicht.
 - **Neuer Knoten aus einer Einladung** (seit 0.115): `node init --invite` trägt ohne `--listen`
   keine Adresse zum Lauschen ein; ein solcher Knoten ruft nur andere auf.
 - **Ziel ohne Angabe** (seit 0.104): erst die Optionen, dann das gemerkte Ziel, dann die
@@ -4568,8 +4568,14 @@ angenommene, liegen in einem Pool je Peer-ID; welche davon bevorzugt wird, sagt 
   (seit 0.109). Auch jede Verbindung zu diesem Peer beendet sie, gleich welche Seite gewählt
   hat. Kein gescheiterter Aufbau sind ein Abbruch durch die Anwendung, das Beenden des Knotens
   und `limit`.
-- **Aufrufe wiederholen**: `nodeCall` wiederholt genau einmal und nur nach `421` (6.4), denn
-  dann lief der Handler sicher nicht; die Wiederholung geht über eine andere Verbindung. Offene
+- **Aufrufe wiederholen**: `nodeCall` wiederholt nur nach `421` (6.4), denn dann lief der Handler
+  sicher nicht; die Wiederholung geht über eine andere Verbindung. Auch die kann gerade schließen,
+  etwa wenn beide Seiten zugleich gewählt haben. Darum wiederholt es (seit 0.179, vorher genau
+  einmal), bis seit dem ersten `421` die Frist für den Aufbau einer Verbindung (Standard 15 s) vorbei
+  ist: zuerst sofort, dann nach 0,25 s, 0,5 s, 1 s und danach alle 2 s, je ±20 % Zufall. Danach endet
+  der Aufruf mit `421`. Bricht der Aufrufer ab oder scheitert ein Aufbau, endet er sofort; nur die
+  eigene Grenze (`limit`, 9.2) zählt beim Wiederholen wie `421`, denn eine Verbindung, die gerade
+  schließt, belegt noch kurz einen Platz. Offene
   Aufrufe einer abgebrochenen Verbindung enden lokal mit `502` (5.1) und werden nicht
   wiederholt: Der Manager weiß nicht, ob der Handler lief. Das entscheidet die Anwendung, z. B.
   nach `"idempotent": true` in `$describe` (7.2).

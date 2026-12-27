@@ -3,7 +3,7 @@ package alligator
 // Connection manager of a running node (SPEC 12.1, PLANUNG VM1–VM3, VM6, VM16, VM21; step
 // 4f.2): all connections of the node go into one pool (5.2, a direct one before one over a
 // relay); NodeConnect returns the preferred connection to a peer or dials it once, also when
-// several ask at the same time; NodeCall calls over it and tries once more on 421. Over a
+// several ask at the same time; NodeCall calls over it and repeats after 421. Over a
 // relay it reuses an open connection to the relay (VM6c). Without an open connection it
 // collects addresses from all sources and dials them in the race with supply (4f.3,
 // discover.go). After a failed setup it waits per peer, 1 s doubled up to 5 min ±20 %, and
@@ -483,20 +483,38 @@ func connectWith(ctx context.Context, m *manager, peer PeerID, o ConnectOptions,
 	}
 }
 
-// managerCall calls name at peer over the preferred connection (VM16): once more over
-// another one if the handler surely did not run (421).
+// managerCall calls name at peer over the preferred connection (VM16), after 421 again over
+// another one: the handler surely did not run. At once the first time, then with growing pauses,
+// until the deadline for a setup has passed since the first 421 (QU4zzj): with several connections
+// at the same time the next one may be closing too. Those that are closing still count for
+// connectionsPerPeer (9.2), so the own ErrLimit ends the repeating only at the deadline.
 func managerCall(ctx context.Context, m *manager, peer PeerID, name string, args []any, o ConnectOptions) (any, error) {
-	for attempt := 0; ; attempt++ {
+	var end time.Time
+	for n := 1; ; n++ {
+		var v any
 		c, err := managerConnect(ctx, m, peer, o)
-		if err != nil {
-			return nil, err
+		if err == nil {
+			v, err = InvokeName(ctx, c, name, args)
 		}
-		v, err := InvokeName(ctx, c, name, args)
 		var ce *CallError
-		if attempt == 0 && errors.As(err, &ce) && ce.Code == CodeGoingAway {
-			continue
+		away := errors.As(err, &ce) && ce.Code == CodeGoingAway
+		if !away && !(n > 1 && errors.Is(err, ErrLimit)) {
+			return v, err
 		}
-		return v, err
+		if n == 1 {
+			timeout := o.Timeout
+			if timeout <= 0 {
+				timeout = ConnectTimeout
+			}
+			end = time.Now().Add(timeout)
+		} else if !time.Now().Before(end) {
+			return v, err
+		}
+		select {
+		case <-time.After(min(RepeatPause(n, m.random), time.Until(end))):
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		}
 	}
 }
 
@@ -621,8 +639,8 @@ func NodeConnect(ctx context.Context, n *RunningNode, peer PeerID, o ConnectOpti
 	return managerConnect(ctx, n.mgr, peer, o)
 }
 
-// NodeCall is NodeConnect and a call by name; once more on 421 (the handler did not run,
-// VM16).
+// NodeCall is NodeConnect and a call by name. After 421 (the handler did not run) it repeats the
+// call over another connection, for at most o.Timeout since the first 421 (VM16).
 func NodeCall(ctx context.Context, n *RunningNode, peer PeerID, name string, args []any, o ConnectOptions) (any, error) {
 	return managerCall(ctx, n.mgr, peer, name, args, o)
 }

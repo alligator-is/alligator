@@ -98,8 +98,7 @@ export async function verify(): Promise<void> {
 		const refused: string[] = [];
 		for (const [i, by] of strangers.entries()) for (const m of rest) {
 			const line = `revoke ${m.node.peer} ${toHex(entries[i]!)}`;
-			let r = await by.node.send(line);
-			if (r.includes(" 421")) r = await by.node.send(line); // both sides just closed one of two connections (5.2)
+			const r = await by.node.send(line);
 			if (r !== "ok") refused.push(`${by.name} → ${m.name}: ${r}`);
 		}
 		const atOnce = await wrong(rest, 5);

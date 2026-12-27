@@ -8,11 +8,12 @@ import { test } from "node:test";
 import type { TokenBundle } from "./authorizer.ts";
 import type { PeerState } from "./connmgr.ts";
 import { createIdentity, peerIdText, type PeerId } from "./identity.ts";
+import { serveNode } from "./limits.ts";
 import { parseMultiaddr } from "./multiaddr.ts";
 import { heldDir, saveHeld } from "./node.ts";
 import { relayedConn } from "./pool.ts";
 import { createRoot, issueToken, rootIdText } from "./roots.ts";
-import type { RpcConn } from "./rpc.ts";
+import { createService, GOAWAY, goawayRpc, isCallError, type RpcConn } from "./rpc.ts";
 import { nodeCall, nodeConnect, nodeConns, nodeDial, runNode, type RunningNode } from "./run.ts";
 
 type T = { after: (f: () => void | Promise<void>) => void };
@@ -186,4 +187,46 @@ test("onPeer reports closing and idle after $goaway (VM2)", async (t) => {
 	await until("A closed", () => c.closed);
 	await until("idle reported", () => states.at(-1) === "b:idle");
 	assert.deepEqual(states, ["b:connecting", "b:direct", "b:closing", "b:idle"]);
+});
+
+/** Seed byte 9: says `$goaway` at once on the first `closing` connections; counts them and the calls that ran. */
+async function closingNode(t: T, closing: number): Promise<{ addr: Uint8Array; count: () => number; ran: () => number }> {
+	let count = 0;
+	let ran = 0;
+	const service = createService([{ name: "echo", id: 8, handler: (c) => (ran++, c.args[0] ?? null) }]);
+	const onConn = (c: RpcConn) => void (++count <= closing && goawayRpc(c, GOAWAY.duplicate));
+	const server = serveNode(service, { accept: { handshake: { profile: "classic", appKey: "test", seed: seed(9) }, failureDelayMs: 0 }, rpc: {}, onConn });
+	await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
+	t.after(() => void server.close());
+	return { addr: parseMultiaddr(`/ip4/127.0.0.1/tcp/${(server.address() as { port: number }).port}`), count: () => count, ran: () => ran };
+}
+
+test("nodeCall repeats after 421 until a connection stays (QU4zzj)", async (t) => {
+	const b = await closingNode(t, 3);
+	const a = await node(t, 1);
+	assert.equal(await nodeCall(a, peerOf(9), "echo", ["x"], { addrs: [b.addr] }), "x");
+	assert.deepEqual([b.count(), b.ran()], [4, 1], "three connections that close, one that stays");
+});
+
+test("nodeCall ends with 421 once the deadline has passed, with pauses in between (QU4zzj)", async (t) => {
+	const b = await closingNode(t, Infinity);
+	const a = await node(t, 1);
+	const t0 = performance.now();
+	await assert.rejects(nodeCall(a, peerOf(9), "echo", ["x"], { addrs: [b.addr], timeoutMs: 1500 }), (e) => isCallError(e, 421));
+	const ms = performance.now() - t0;
+	assert.ok(ms >= 1400 && ms < 5000, `after ${ms} ms`);
+	assert.ok(b.count() >= 4 && b.count() <= 6, `${b.count()} connections`);
+	assert.equal(b.ran(), 0);
+	// the caller gives up earlier
+	const c = await node(t, 2);
+	const t1 = performance.now();
+	await assert.rejects(nodeCall(c, peerOf(9), "echo", ["x"], { addrs: [b.addr], signal: AbortSignal.timeout(500) }), (e) => !isCallError(e, 421));
+	assert.ok(performance.now() - t1 < 1400);
+});
+
+test("closing connections that still count for connectionsPerPeer do not end the repeating (9.2)", async (t) => {
+	const b = await closingNode(t, 3);
+	const a = await node(t, 1, { limits: { datalogTimeMs: 1000, connectionsPerPeer: 1 } });
+	assert.equal(await nodeCall(a, peerOf(9), "echo", ["x"], { addrs: [b.addr] }), "x");
+	assert.equal(b.ran(), 1);
 });

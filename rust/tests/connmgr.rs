@@ -463,3 +463,99 @@ async fn punch_only_with_a_listener() {
         assert_eq!(offers("node.nat.sync"), want);
     }
 }
+
+static CLOSING_SEED: [u8; 32] = [9; 32];
+
+/// Says `$goaway` at once on the first `closing` connections; counts them and the calls that ran.
+async fn closing_node(closing: usize) -> (Vec<u8>, Arc<AtomicUsize>, Arc<AtomicUsize>) {
+    let ln = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = ln.local_addr().unwrap().port();
+    let (count, ran) = (Arc::new(AtomicUsize::new(0)), Arc::new(AtomicUsize::new(0)));
+    let (seen, r) = (count.clone(), ran.clone());
+    let service = create_service(vec![ServiceMethod {
+        name: "echo".into(),
+        id: 8,
+        describe: None,
+        handler: handler(move |c: Call| {
+            r.fetch_add(1, Ordering::SeqCst);
+            async move { Ok(c.args.into_iter().next().unwrap_or(Value::Null)) }
+        }),
+    }])
+    .unwrap();
+    let cfg = NodeConfig {
+        handshake: HandshakeConfig {
+            profile: Profile::Classic,
+            app_key: "test",
+            net: None,
+            seed: &CLOSING_SEED,
+            remote: None,
+            ephemeral: None,
+            keys: None,
+            kem_random: None,
+        },
+        accept: AcceptOptions {
+            timeout: Duration::from_secs(10),
+            failure_delay: Duration::ZERO,
+        },
+        hello: Hello::default(),
+        limits: DEFAULT_LIMITS,
+        rpc: Arc::new(RpcConfig::default),
+        on_conn: Some(Arc::new(move |c| {
+            if seen.fetch_add(1, Ordering::SeqCst) < closing {
+                goaway_rpc(&c, GOAWAY_DUPLICATE, DEFAULT_DRAIN_GRACE, None);
+            }
+        })),
+    };
+    tokio::spawn(serve_listener(ln, service, cfg));
+    let addr = parse_multiaddr(&format!("/ip4/127.0.0.1/tcp/{port}")).unwrap();
+    (addr, count, ran)
+}
+
+/// `node_call` repeats after 421 until a connection stays (QU4zzj).
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn node_call_repeats_until_a_connection_stays() {
+    let (addr, count, ran) = closing_node(3).await;
+    let a = node("421-stays", "", 1, "", None).await;
+    let o = ConnectOptions {
+        addrs: vec![addr],
+        timeout: None,
+    };
+    let v = node_call(&a.n, &id(9), "echo", vec![text("x")], &o).await;
+    assert_eq!(v.unwrap(), text("x"));
+    let got = (count.load(Ordering::SeqCst), ran.load(Ordering::SeqCst));
+    assert_eq!(got, (4, 1), "three connections that close, one that stays");
+}
+
+/// `node_call` ends with 421 once the deadline has passed, with pauses in between (QU4zzj).
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn node_call_ends_with_421_after_the_deadline() {
+    let (addr, count, ran) = closing_node(usize::MAX).await;
+    let a = node("421-ends", "", 1, "", None).await;
+    let o = ConnectOptions {
+        addrs: vec![addr],
+        timeout: Some(Duration::from_millis(1500)),
+    };
+    let start = std::time::Instant::now();
+    let r = node_call(&a.n, &id(9), "echo", vec![text("x")], &o).await;
+    assert_eq!(r.unwrap_err().code, CODE_GOING_AWAY);
+    let took = start.elapsed().as_millis();
+    assert!((1400..5000).contains(&took), "after {took} ms");
+    let n = count.load(Ordering::SeqCst);
+    assert!((4..=6).contains(&n), "{n} connections");
+    assert_eq!(ran.load(Ordering::SeqCst), 0);
+}
+
+/// Closing connections that still count for `connectionsPerPeer` do not end the repeating (9.2).
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn node_call_repeats_beyond_the_own_limit() {
+    let (addr, _, ran) = closing_node(3).await;
+    let limits = r#", "limits": {"datalogTimeMs": 1000, "connectionsPerPeer": 1}"#;
+    let a = node("421-limit", limits, 1, "", None).await;
+    let o = ConnectOptions {
+        addrs: vec![addr],
+        timeout: None,
+    };
+    let v = node_call(&a.n, &id(9), "echo", vec![text("x")], &o).await;
+    assert_eq!(v.unwrap(), text("x"));
+    assert_eq!(ran.load(Ordering::SeqCst), 1);
+}

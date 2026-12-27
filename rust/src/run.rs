@@ -373,7 +373,8 @@ pub async fn node_connect(
     crate::connmgr::manager_connect(&n.mgr, peer, o).await
 }
 
-/// `node_connect` and a call by name; once more on 421 (the handler did not run, VM16).
+/// `node_connect` and a call by name. After 421 (the handler did not run) it repeats the call over
+/// another connection, for at most `o.timeout` since the first 421 (VM16).
 pub async fn node_call(
     n: &RunningNode,
     peer: &PeerId,

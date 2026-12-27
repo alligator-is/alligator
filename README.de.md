@@ -988,3 +988,5 @@ Phase 3b (Admin-API, Schritte in PLANUNG.md, Abschnitt 5b):
   warnen der Befehl und die App jetzt und nennen die Abhilfe. Am Protokoll ändert sich nichts. SPEC 0.177.
 - Stille Verbindung zum Relay (2026-12-27): Wer bei einem Relay eine Reservierung hält, schickt im Leerlauf keine Nachrichten mehr dorthin, und das Relay
   auch nicht. Alte und neue Knoten verstehen sich. SPEC 0.178.
+- Aufrufe wiederholen (2026-12-27): Trifft ein Aufruf eine Verbindung, die gerade schließt (`421`), wiederholt ihn der Knoten über eine andere, bis die Frist
+  für den Aufbau vorbei ist, statt nur einmal. Der Befehl macht es ebenso. Am Protokoll ändert sich nichts. SPEC 0.179.

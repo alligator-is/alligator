@@ -240,7 +240,10 @@ export function nodeConnect(n: RunningNode, peer: PeerId, opts?: ConnectOptions)
 	return n.connect(peer, opts);
 }
 
-/** `nodeConnect` and a call by name; once more on `421` (the handler did not run, VM16). */
+/**
+ * `nodeConnect` and a call by name. After `421` (the handler did not run) it repeats the call over
+ * another connection, for at most `timeoutMs` since the first `421` (VM16).
+ */
 export function nodeCall(n: RunningNode, peer: PeerId, name: string, args: Value[] = [], opts?: ConnectOptions): Promise<Value> {
 	return n.call(peer, name, args, opts);
 }

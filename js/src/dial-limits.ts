@@ -18,6 +18,11 @@ export const BACKOFF_JITTER = 0.2;
 /** Window of `limits.dialsPerIp`. */
 export const DIALS_PER_IP_WINDOW_MS = 60_000;
 
+/** Pause before the second repetition of a call after `421`; the first one goes out at once (12.1). */
+export const REPEAT_MIN_MS = 250;
+/** Longest pause between two repetitions, before the random part. */
+export const REPEAT_MAX_MS = 2_000;
+
 /** `base` ±20 %; `random` in [0, 1). */
 export function withJitter(baseMs: number, random: () => number): number {
 	return Math.round(baseMs * (1 - BACKOFF_JITTER + 2 * BACKOFF_JITTER * random()));
@@ -27,6 +32,11 @@ export function withJitter(baseMs: number, random: () => number): number {
 export function backoffDelay(failures: number, random: () => number): number {
 	const base = Math.min(BACKOFF_MIN_MS * 2 ** Math.min(Math.max(failures, 1) - 1, 30), BACKOFF_MAX_MS);
 	return withJitter(base, random);
+}
+
+/** Pause before the n-th repetition of a call after `421` (n ≥ 1): 0, 0.25, 0.5, 1, 2, 2 … s, ±20 % (12.1). */
+export function repeatPause(n: number, random: () => number): number {
+	return n <= 1 ? 0 : withJitter(Math.min(REPEAT_MIN_MS * 2 ** Math.min(n - 2, 30), REPEAT_MAX_MS), random);
 }
 
 /**

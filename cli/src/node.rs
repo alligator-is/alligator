@@ -13,6 +13,8 @@ use alligator::admin_client::{
 use alligator::api::source;
 use alligator::app_key::names_of;
 use alligator::cbor::Value;
+use alligator::connmgr::CONNECT_TIMEOUT;
+use alligator::dial_limits::{repeat_pause, system_random};
 use alligator::identity::{create_identity, peer_id_text};
 use alligator::multiaddr::multiaddr_text;
 use alligator::node::write_private;
@@ -22,6 +24,7 @@ use alligator::rpc::{
 };
 use alligator::text::trim_text;
 use serde_json::Value as J;
+use std::time::{Duration, Instant};
 
 use crate::app_key::weak_app_key_text;
 use crate::args::{Args, duration_ms, flag, one};
@@ -657,14 +660,30 @@ fn methods(a: &Args, io: &mut Io) -> R<()> {
     })
 }
 
-/// `node call`. A plain call is repeated once over a new connection after 421, like `nodeCall`
-/// (SPEC 12.1, PLANUNG PN9); a stream is not, its input may be read already.
+/// `node call`. A plain call is repeated over a new connection after 421, like `nodeCall` (SPEC
+/// 12.1, PLANUNG PN9, QU4zzj); a stream is not, its input may be read already.
 fn call_cmd(a: &Args, io: &mut Io) -> R<()> {
-    let mut again = true;
-    match call_once(a, io, &mut again) {
-        Err(Fail::Msg(GOING_AWAY, _)) if again => call_once(a, io, &mut again),
-        r => r,
+    repeated(CONNECT_TIMEOUT, |again| call_once(a, io, again))
+}
+
+/// Runs `once` again after 421 while it allows that: at once the first time, then with growing
+/// pauses, until `limit` has passed since the first 421.
+fn repeated(limit: Duration, mut once: impl FnMut(&mut bool) -> R<()>) -> R<()> {
+    let mut end = None;
+    for n in 1.. {
+        let mut again = true;
+        let r = once(&mut again);
+        if !again || !matches!(r, Err(Fail::Msg(GOING_AWAY, _))) {
+            return r;
+        }
+        let now = Instant::now();
+        let end = *end.get_or_insert(now + limit);
+        if n > 1 && now >= end {
+            return r;
+        }
+        std::thread::sleep(repeat_pause(n, &system_random).min(end - now));
     }
+    unreachable!("the loop ends with a return")
 }
 
 /// One attempt of `node call`; `again` tells whether another one may follow.
@@ -736,4 +755,31 @@ pub fn node_command(name: &str) -> Option<fn(&Args, &mut Io) -> R<()>> {
         "key" => crate::node_key::key,
         _ => return None,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Runs an attempt that ends with `code` and tells how often it ran and for how long.
+    fn attempts(code: &'static str, may_repeat: bool) -> (usize, Duration) {
+        let (mut n, start) = (0, Instant::now());
+        let r = repeated(Duration::from_millis(600), |again| {
+            n += 1;
+            *again = may_repeat;
+            Err(fail(code, p!()))
+        });
+        assert!(matches!(r, Err(Fail::Msg(c, _)) if c == code));
+        (n, start.elapsed())
+    }
+
+    #[test]
+    fn only_421_is_repeated_until_the_limit() {
+        // at once, after 0.25 s and at the limit of 0.6 s
+        let (n, took) = attempts(GOING_AWAY, true);
+        assert_eq!(n, 4);
+        assert!(took >= Duration::from_millis(600), "{took:?}");
+        assert_eq!(attempts(GOING_AWAY, false).0, 1, "a stream");
+        assert_eq!(attempts("code429", true).0, 1);
+    }
 }

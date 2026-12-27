@@ -35,6 +35,21 @@ pub fn system_random() -> f64 {
     (u64::from_le_bytes(b) >> 11) as f64 / (1u64 << 53) as f64
 }
 
+/// Pause before the second repetition of a call after `421`; the first one goes out at once (12.1).
+pub const REPEAT_MIN: Duration = Duration::from_millis(250);
+/// Longest pause between two repetitions, before the random part.
+pub const REPEAT_MAX: Duration = Duration::from_secs(2);
+
+/// Pause before the n-th repetition of a call after `421` (n ≥ 1): 0, 0.25, 0.5, 1, 2, 2 … s,
+/// ±20 % (12.1).
+pub fn repeat_pause(n: u32, random: &dyn Fn() -> f64) -> Duration {
+    if n <= 1 {
+        return Duration::ZERO;
+    }
+    let base = (REPEAT_MIN * (1u32 << (n - 2).min(20))).min(REPEAT_MAX);
+    with_jitter(base, random)
+}
+
 /// `base` ±20 %; `random` in [0, 1); rounded to milliseconds.
 pub fn with_jitter(base: Duration, random: &dyn Fn() -> f64) -> Duration {
     let ms = base.as_millis() as f64 * (1.0 - BACKOFF_JITTER + 2.0 * BACKOFF_JITTER * random());

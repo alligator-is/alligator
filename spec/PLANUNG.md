@@ -796,9 +796,11 @@ QUIC-Adressen mit `400`. Alte und neue Knoten verstehen sich: QUIC-Adressen gehe
   sind solche Plätze wieder frei, und TCP ist nicht betroffen.
 - **QU4zzi, Go nimmt auch QUIC Version 2 an:** Die SPEC nennt Version 1 (3.2), `quic-go` lässt von sich aus auch Version 2 (RFC 9369) herein. Unsere Knoten
   wählen immer Version 1. Version 2 hat nur andere Kennzahlen; Noise und die Rechte sind dieselben. Bleibt so (Entscheid des Nutzers 2026-12-27).
-- **QU4zzj, `421` nach der einen Wiederholung (offen, 2026-12-27):** Wählen zwei Knoten einander im selben Moment, über QUIC und TCP, entstehen kurz mehrere Verbindungen, und die
-  überzähligen schließen. `nodeCall` wiederholt nach `421` genau einmal (6.4). Einmal auf GitHub sah der Aufrufer danach trotzdem `421`, vermutlich weil auch die zweite Verbindung
-  gerade schloss; nachgestellt ist es nicht. Es geht nichts verloren, der Handler lief sicher nicht. Möglich wäre, nach `421` öfter zu wiederholen, solange die Frist des Aufrufs läuft.
+- **QU4zzj, `421` nach der einen Wiederholung (erledigt 2026-12-27, SPEC 0.179, 12.1):** Wählen zwei Knoten einander im selben Moment, über QUIC und TCP, entstehen kurz mehrere
+  Verbindungen, und die überzähligen schließen. `nodeCall` wiederholte nach `421` genau einmal. Einmal auf GitHub sah der Aufrufer danach trotzdem `421`, vermutlich weil auch die zweite
+  Verbindung gerade schloss. Jetzt wiederholt es mit Pausen, bis die Frist für den Aufbau vorbei ist, in allen drei Sprachen und im Befehl. Geprüft mit einem Knoten, der die ersten drei
+  Verbindungen sofort wieder schließt, und einem, der alle schließt. **Befund dabei:** Wird schnell wiederholt, belegen die schließenden Verbindungen (bis 0,5 s) die 4 Plätze je Peer (9.2),
+  und der Knoten wählt nicht mehr (`limit`). Darum beginnen die Pausen erst bei 0,25 s, und `limit` beendet das Wiederholen nicht. Der eigene zweite Versuch in `interop/dht-verify.ts` ist weg.
 
 #### UDX noch einmal angesehen (Frage des Nutzers, 2026-12-25)
 

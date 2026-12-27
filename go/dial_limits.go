@@ -26,6 +26,11 @@ const (
 	// BackoffJitter is the random part of each waiting time: ±20 %, uniformly distributed
 	// (12.1).
 	BackoffJitter = 0.2
+	// RepeatMin is the pause before the second repetition of a call after 421; the first one goes
+	// out at once (12.1).
+	RepeatMin = 250 * time.Millisecond
+	// RepeatMax is the longest pause between two repetitions, before the random part.
+	RepeatMax = 2 * time.Second
 	// DialsPerIPWindow is the window of limits.dialsPerIp.
 	DialsPerIPWindow = time.Minute
 )
@@ -59,6 +64,15 @@ func (e *BackoffError) Unwrap() error { return e.Reason }
 
 // Is makes errors.Is(err, ErrBackoff) true.
 func (e *BackoffError) Is(target error) bool { return target == ErrBackoff }
+
+// RepeatPause is the pause before the n-th repetition of a call after 421 (n ≥ 1): 0, 0.25, 0.5,
+// 1, 2, 2 … s, ±20 % (12.1).
+func RepeatPause(n int, random func() float64) time.Duration {
+	if n <= 1 {
+		return 0
+	}
+	return WithJitter(min(RepeatMin<<min(n-2, 30), RepeatMax), random)
+}
 
 // WithJitter is base ±20 %, rounded to milliseconds; random returns values in [0, 1).
 func WithJitter(base time.Duration, random func() float64) time.Duration {
