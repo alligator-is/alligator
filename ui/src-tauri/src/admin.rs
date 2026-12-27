@@ -770,7 +770,7 @@ fn root_arg(args: &[String]) -> Result<Vec<u8>, AppError> {
 ///   (optional), scope as JSON (optional, PLANUNG BR10)]; `roots.remove` [root ID]
 /// - `roots.info` → `[{id, scope?}]` with IDs in text form (older nodes: from `roots.ls`);
 ///   `roots.scope` [root ID, scope as JSON or `null`]
-/// - `tokens.put` [token text or file] → token-ref as `hex:…`
+/// - `tokens.put` [token text or file, root ID if the node does not trust it] → token-ref as `hex:…`
 /// - `revocations.put` [file `….rev`]
 /// - `privacy.export` / `privacy.delete` [peer ID]; the export has the whole audit log of the peer
 ///   if the node lets it be read (otherwise `log-total` is larger than `log`)
@@ -813,7 +813,14 @@ pub async fn admin_op(
         "tokens.put" => {
             let s = args.first().map(|s| value_or_file(s)).unwrap_or_default();
             let t = parse_token_text(&s).ok_or_else(|| invalid("token"))?;
-            vec![Value::Text(token_text(&t))]
+            let mut v = vec![Value::Text(token_text(&t))];
+            // of a master key the node does not trust (SPEC 11.1): then it has to be told which one
+            if let Some(root) = args.get(1) {
+                v.push(Value::Bytes(
+                    parse_root_id_text(root.trim()).ok_or_else(|| invalid("root ID"))?,
+                ));
+            }
+            v
         }
         "revocations.put" => {
             let f = args

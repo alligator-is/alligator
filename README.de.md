@@ -1028,3 +1028,4 @@ Phase 3b (Admin-API, Schritte in PLANUNG.md, Abschnitt 5b):
   Sprachen die Methode `play` als Beispiel für schnelle Daten. Dürfen andere die Seed-Datei lesen, warnt der Service beim Start.
 - Noise verglichen (ZN, 2026-12-27): `node interop/noise.ts` lässt den eigenen Noise-Code in TypeScript mit zufälligen Eingaben gegen `flynn/noise` und `snow`
   laufen. 4 500 Handshakes, kein Unterschied. Läuft jetzt bei jedem Prüflauf mit.
+- Zone in der App (ZBB3, 2026-12-27): Bei den Berechtigungen eines Knotens gibt „Zone geben …“ ihm eine Zone wie `ch`. Bisher ging das nur mit dem Befehl.

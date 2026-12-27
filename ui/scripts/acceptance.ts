@@ -206,6 +206,29 @@ async function acceptance(profile: "pq" | "classic", base: string): Promise<void
 	})()`)
 	// the bar of the settings: the panel "Peers" has one too
 	const inBar = (button: string) => `A.click(${q(t(button))}, document.querySelector("[data-config] [data-config-bar]"))`
+	await step("Knoten ts: Zone geben, der Knoten belegt sie (ZBB3)", async () => {
+		const ts = nodes.find((n) => n.lang === "ts")!
+		await select(ts, "here")
+		await page(`A.details(${q(t("details.tokens"))})`)
+		const dialog = async () => {
+			await page(`A.until(() => document.querySelector("[data-zones]"), "button for zones")`)
+			await page(`document.querySelector("[data-zones]").click()`)
+			await page(`A.until(() => document.querySelector("[data-zones-dialog]"), "dialog for zones")`)
+		}
+		const sign = `document.querySelector("[data-zones-sign]")`
+		const zone = (z: string) => `[...document.querySelectorAll("[data-zones-dialog] [data-zone]")].filter((x) => x.dataset.zone === ${q(z)}).length`
+		const input = `document.querySelector("[data-zones-input] input, input[data-zones-input]")`
+		await dialog()
+		assert.equal(await page<boolean>(`${sign}.disabled`), true, "nothing typed yet")
+		await setInput(input, "z\u00fcrich")
+		await page(`A.until(() => document.querySelector("[data-zones-dialog]").innerText.includes(${q(t("zones.invalid"))}), "not a name")`)
+		await setInput(input, "ch, eu")
+		await page(`A.until(() => ${zone("ch")} === 1 && ${zone("eu")} === 1 && !${sign}.disabled, "both zones are shown")`)
+		await act(`${sign}.click()`, t("zones.done").replace("{groups}", "zone:ch, zone:eu"))
+		await dialog()
+		await page(`A.until(() => ${zone("ch")} === 1 && ${zone("eu")} === 1, "the node proves them", 30000)`)
+		await page(`A.click(${q(t("signing.cancel"))}, document.querySelector("[data-zones-dialog]"))`)
+	})
 	for (const n of nodes) {
 		await step(`Knoten ${n.lang}: Einstellungen mit Regler, Zahl und als Text ändern, mit Neustart`, async () => {
 			await select(n, "here")
@@ -541,12 +564,13 @@ async function acceptance(profile: "pq" | "classic", base: string): Promise<void
 	}
 
 	// 5. revoke: "Entziehen" in Access signs the revocation and hands it to every connected node
-	await step("Die drei Rechte dieser App entziehen (Zugang → Entziehen)", async () => {
+	await step("Zone des Knotens und die drei Rechte dieser App entziehen (Zugang → Entziehen)", async () => {
 		await workspace("workspace.access")
 		await page(`A.until(() => document.querySelector("[data-access-section=device]"), "who may do what")`)
 		await helpShot(profile, "revoke")
-		for (let i = 0; i < nodes.length; i++) {
-			await page(`A.click(${q(t("access.revoke"))}, document.querySelector("[data-access-section=device]"))`)
+		// the zone of the TypeScript node too: in the next profile it would stand among the devices
+		for (const section of ["node", ...nodes.map(() => "device")]) {
+			await page(`A.click(${q(t("access.revoke"))}, document.querySelector("[data-access-section=${section}]"))`)
 			// only the rights: this app stays in the network, the next steps still call the nodes
 			await page(`(async () => { const b = await A.until(() => document.querySelector("input[data-netkey-exclude]"), "question about the network"); if (b.checked) b.click(); return true })()`)
 			await act(`(async () => { (await A.until(() => document.querySelector("[data-netkey-do]:enabled"), "revoke")).click() })()`, t("access.revokedDone"))

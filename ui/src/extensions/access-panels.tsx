@@ -5,14 +5,15 @@
  */
 import { useState } from "react"
 import { Button, Caption1, Checkbox, Field, Input, Text, Tooltip } from "@fluentui/react-components"
-import { AddRegular, ArrowClockwiseRegular, DeleteRegular, ShieldDismissRegular, ShieldKeyholeRegular } from "@fluentui/react-icons"
+import { AddRegular, ArrowClockwiseRegular, DeleteRegular, LocationRegular, ShieldDismissRegular, ShieldKeyholeRegular } from "@fluentui/react-icons"
 import { defineService, type IDisposable } from "../core/service-container.ts"
 import { NotificationServiceIdentity, ShellServiceIdentity, type IShellService } from "../core/identities.ts"
 import { rootInfos, scopeLine, scopeText, words, type RootInfo } from "../services/admin-forms.ts"
-import { useOptionalService } from "../shell/use-store.ts"
+import { useOptionalService, useStore } from "../shell/use-store.ts"
 import { useText } from "../shell/Shell.tsx"
 import { ConfirmButton, NoNode, useNodeData, useSelectedNode, useViewStyles, IdText, LoadError } from "./node-view.tsx"
 import { PathInput } from "./path-input.tsx"
+import { ZonesDialog } from "./zones-dialog.tsx"
 
 /** Runs an action and tells the user it worked; errors are already reported by the network service. */
 export function useAction() {
@@ -163,6 +164,8 @@ export function TokensPanel() {
 	const list = useNodeData(id, (n) => network.call(n, "admin.tokens.ls", []) as Promise<string[]>)
 	const action = useAction()
 	const [token, setToken] = useState("")
+	const [zones, setZones] = useState(false)
+	const node = useStore(network.nodes).find((n) => n.id === id)
 	if (id === undefined) return <NoNode />
 	return (
 		<div className={styles.root}>
@@ -192,7 +195,9 @@ export function TokensPanel() {
 					})}>
 					{t("tokens.putButton")}
 				</Button>
+				<Button icon={<LocationRegular />} disabled={!node} onClick={() => setZones(true)} data-zones="">{t("zones.button")}</Button>
 			</div>
+			{zones && node ? <ZonesDialog node={node} onClose={() => setZones(false)} onDone={list.reload} /> : null}
 		</div>
 	)
 }

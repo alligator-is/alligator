@@ -722,6 +722,33 @@ async fn streams_and_admin_ops() {
         serde_json::from_str(&call(&c, id, "admin.tokens.ls", &[]).await.unwrap()).unwrap();
     assert_eq!(refs, vec![r]);
 
+    // a zone from a master key the node does not trust (ZBB3): only with the ID of that key
+    let other = create_root(&[11u8; 32], Profile::Pq).unwrap();
+    let zone = Grant {
+        holder: node_peer.0.clone(),
+        rights: vec![],
+        prefixes: vec![],
+        groups: vec!["zone:ch".into()],
+        expires: Some(4_000_000_000),
+    };
+    let mut args = vec![token_text(&issue_token(&other, &zone).unwrap())];
+    assert_eq!(
+        admin_op(&c, id, "tokens.put", &args)
+            .await
+            .unwrap_err()
+            .code,
+        "callFailed"
+    );
+    args.push(root_id_text(&other.root_id));
+    let held = admin_op(&c, id, "tokens.put", &args).await.unwrap();
+    let refs: Vec<String> =
+        serde_json::from_str(&call(&c, id, "admin.tokens.ls", &[]).await.unwrap()).unwrap();
+    assert!(refs.len() == 2 && refs.contains(&serde_json::from_str(&held).unwrap()));
+    // the status names only groups the node can check with its own roots (SPEC 11.1)
+    let status: serde_json::Value =
+        serde_json::from_str(&call(&c, id, "admin.status", &[]).await.unwrap()).unwrap();
+    assert_eq!(status["groups"], serde_json::json!([]));
+
     // export for a peer ID; unknown operations and files
     let export: serde_json::Value = serde_json::from_str(
         &admin_op(&c, id, "privacy.export", std::slice::from_ref(&n.peer))
