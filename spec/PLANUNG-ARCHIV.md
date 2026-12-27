@@ -8001,7 +8001,7 @@ Code. `interop/quic.ts`: Go und Rust in beiden Richtungen und Profilen, auch üb
 und verspätet. `interop/run.ts` (Spalte „Fast data“): alle drei Sprachen über TCP. Von Hand auch gegen einen Knoten mit Entwurf 0.186.
 
 **Anzeige:** `alligator node methods` („source fast“) und ein Schild in der Methodenliste der App. **Anleitung:** Schritt in „QUIC neben TCP“.
-**Offen:** die Vorlage für `alligator new`, erst nach der nächsten Alpha; steht in der Liste in `PLANUNG.md`.
+**Vorlage** für `alligator new`: seit VQ dabei.
 
 Alte und neue Knoten verstehen sich: Zwischen ihnen geht alles zuverlässig.
 
@@ -8022,6 +8022,21 @@ dann nicht, wann und wie viel ein Knoten sendet. Umgesetzt war sie nie: Ein Knot
 sind die Werte 2 und 3 der Bits 0–1 ungültig. Eine spätere Erweiterung kann einen davon belegen.
 
 Alte und neue Knoten verstehen sich: Wer Stufe 2 verlangt, scheitert wie bisher am Handshake.
+
+### VQ Neue Services mit QUIC und schnellen Daten (Entscheidung des Nutzers, 2026-12-27, SPEC unverändert)
+
+Der Nutzer wollte die Vorlagen schon mit der nächsten Alpha, nicht erst danach. Was `alligator new service` jetzt schreibt:
+
+| Kennung | Was | Wo |
+|---|---|---|
+| VQ1 | **QUIC**: Neben der TCP-Adresse steht in `node.json` gleich `/udp/<port>/quic-v1`, derselbe Port. Nur bei Rust und Go; Node.js kann QUIC nicht (QU4n). Auch `alligator new network` trägt sie für vorhandene Services ein. Bestehende Dateien ändert niemand. | `cli/src/new.rs`, `Dockerfile` (`EXPOSE … …/udp`) |
+| VQ2 | **Schnelle Daten** (QU3): die Methode `<service>.play`, ID 10. Die Positionen kommen schnell, eine darf fehlen; die Punkte stehen im Ergebnis und kommen immer an. In allen drei Sprachen mit einem Test. | `methods.rs`, `methods.go`, `methods.ts` |
+| VQ3 | **Warnung zur Seed-Datei** (K7): Dürfen andere sie lesen, sagt der Service das beim Start. | `main.rs`, `main.go`, `main.ts` |
+| VQ4 | **Anleitungen** in fünf Sprachen: „Erste Schritte“ (drei Methoden, eigene ab ID 11), „Docker“ (Port auch für UDP; ein Ordner von Windows sieht im Container immer für alle lesbar aus), „QUIC neben TCP“ (der Satz über die nächste Alpha ist weg). | `website/lib/` |
+| VQ5 | **`alligator allow`** gibt dem Aufrufer im Netz `dev` jetzt auch die QUIC-Adresse des anderen Service mit, nicht nur die über TCP. Sonst liefen schnelle Daten zwischen zwei Services auf dem eigenen Rechner nie als Datagramme. | `cli/src/allow.rs` |
+
+Geprüft mit `interop/new.ts`: Ein Knoten mit Einladung ruft `play` in Rust und Go über QUIC auf, in TypeScript über TCP, und bekommt die Punkte.
+
 ### ND Alte Verbindung, deren Gegenseite weg ist (Befund, 2026-12-27, SPEC 0.190)
 
 Beim Messen von mimalloc endete das Messprogramm einmal mit einem Fehler im Handshake. Nachgestellt: Ein Programm startet, öffnet einen Stream über QUIC,

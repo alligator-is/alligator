@@ -377,6 +377,7 @@ partitioned roll out complete: 3 new pods have been updated...
 New key created, this node has a new peer ID.
 Node <peer-id> is running. Stop it with Ctrl+C.
 Listening on 0.0.0.0:4100
+Listening on 0.0.0.0:4100 (QUIC)
 ```
 
 ### 11. Good to know

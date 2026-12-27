@@ -1,11 +1,11 @@
 import { KIND, namedCall, type ServiceMethod } from "alligator"
 
 export const methods: ServiceMethod[] = [
-	// … guests.hello and guests.count stay as they are
+	// … guests.hello, guests.count and guests.play stay as they are
 	{
 		// Asks the service greeter, by its name under "peers" in node.json.
 		name: "guests.welcome",
-		id: 10,
+		id: 11,
 		describe: {
 			desc: "welcomes a guest",
 			args: { t: "tuple", elems: [{ t: "str" }] },

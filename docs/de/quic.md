@@ -101,7 +101,7 @@ Zweites Gerät             Knoten
 ## Was du brauchst
 
 - Die Anleitung „Dein erster Knoten“: den Ordner `first-node` mit dem Knoten und das zweite Gerät in `device-b`.
-- Den Befehl `alligator` ab Version `2.0.0-alpha.2`. Zum Bauen braucht Rust einen C-Compiler.
+- Den Befehl `alligator` ab Version `2.0.0-alpha.3`. Zum Bauen braucht Rust einen C-Compiler.
 
 Den Befehl `alligator`. Du installierst ihn mit Rust, das dauert ein paar Minuten:
 
@@ -123,7 +123,7 @@ cargo install alligator-is-cli@2.0.0-alpha.2
 
 ### 1. Die zweite Adresse eintragen
 
-Beende den Knoten, ergänze `listen` in `node.json` und starte ihn neu. `/udp/4100/quic-v1` heißt: QUIC auf dem UDP-Port 4100. Die Nummer darf dieselbe sein wie bei TCP. Die TCP-Adresse lässt du stehen, für alle, die QUIC nicht können oder in einem Netz sitzen, das UDP sperrt.
+Beende den Knoten, ergänze `listen` in `node.json` und starte ihn neu. `/udp/4100/quic-v1` heißt: QUIC auf dem UDP-Port 4100. Die Nummer darf dieselbe sein wie bei TCP. Die TCP-Adresse lässt du stehen, für alle, die QUIC nicht können oder in einem Netz sitzen, das UDP sperrt. Ein Service in Rust oder Go, den du mit `alligator new service` anlegst, hat beide Adressen von Anfang an.
 
 <details>
 <summary>Begriffe: Multiaddr</summary>
@@ -258,7 +258,7 @@ config ok: profile=pq mode=closed roots=1 facts=0 listen=/ip4/0.0.0.0/tcp/4100,/
 
 ### 6. Wenn nur der neueste Wert zählt
 
-Bei Bewegungen in einem Spiel oder bei Messwerten soll niemand auf einen verlorenen Wert warten, wenn schon ein neuerer da ist. Dafür genügt eine Angabe in der Beschreibung der Methode: `delivery` mit dem Wert `fast`, für Streams und Notify. Über QUIC geht dann jedes Item einzeln und wird nicht wiederholt. Es kann fehlen, auch das letzte, kommt aber nie doppelt und nie in falscher Reihenfolge; mit seinem Rahmen hat es höchstens 1024 Byte. Was ankommen muss, gehört ins Ergebnis oder in eine andere Methode. In einer Messung mit Go gingen 5 von 100 Paketen verloren, hin und zurück brauchten sie 40 ms: 99 von 100 gewöhnlichen Items waren bei der Ankunft höchstens 119 ms alt, schnelle 21 ms. Über TCP, WebSocket und mit Node.js kommt weiter alles der Reihe nach über die Verbindung, nur wartet der Sender nicht: Ein neues Item ersetzt eines, das noch nicht hinausging. Das kommt mit der Alpha nach `2.0.0-alpha.2`.
+Bei Bewegungen in einem Spiel oder bei Messwerten soll niemand auf einen verlorenen Wert warten, wenn schon ein neuerer da ist. Ein neuer Service hat dafür das Beispiel `play`. Es genügt eine Angabe in der Beschreibung der Methode: `delivery` mit dem Wert `fast`, für Streams und Notify. Über QUIC geht dann jedes Item einzeln und wird nicht wiederholt. Es kann fehlen, auch das letzte, kommt aber nie doppelt und nie in falscher Reihenfolge; mit seinem Rahmen hat es höchstens 1024 Byte. Was ankommen muss, gehört ins Ergebnis oder in eine andere Methode. In einer Messung mit Go gingen 5 von 100 Paketen verloren, hin und zurück brauchten sie 40 ms: 99 von 100 gewöhnlichen Items waren bei der Ankunft höchstens 119 ms alt, schnelle 21 ms. Über TCP, WebSocket und mit Node.js kommt weiter alles der Reihe nach über die Verbindung, nur wartet der Sender nicht: Ein neues Item ersetzt eines, das noch nicht hinausging.
 
 `main.rs`:
 

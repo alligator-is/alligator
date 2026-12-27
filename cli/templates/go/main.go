@@ -30,12 +30,18 @@ func main() {
 	if node.NewKey {
 		fmt.Println("New key created, this node has a new peer ID.")
 	}
+	if node.SeedReadable {
+		fmt.Fprintln(os.Stderr, "Other users can read the key file and pass for this node: chmod 600")
+	}
 	// Ctrl+C, and SIGTERM from Docker, systemd and Kubernetes
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	fmt.Printf("Node %s is running. Stop it with Ctrl+C.\n", node.Peer)
 	for _, a := range node.Addresses {
 		fmt.Println("Listening on", a)
+	}
+	for _, a := range node.QUIC {
+		fmt.Println("Listening on", a, "(QUIC)")
 	}
 
 	<-ctx.Done()

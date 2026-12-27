@@ -25,10 +25,16 @@ async fn main() {
     if node.new_key {
         println!("New key created, this node has a new peer ID.");
     }
+    if node.seed_readable {
+        eprintln!("Other users can read the key file and pass for this node: chmod 600");
+    }
     let stop = stop_signal();
     println!("Node {} is running. Stop it with Ctrl+C.", node.peer);
     for a in &node.addresses {
         println!("Listening on {a}");
+    }
+    for a in &node.quic {
+        println!("Listening on {a} (QUIC)");
     }
     stop.await;
     // waits for running calls, at most limits.closeWaitS; a second Ctrl+C ends at once

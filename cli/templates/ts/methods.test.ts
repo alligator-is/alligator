@@ -3,7 +3,7 @@
 import assert from "node:assert/strict"
 import type { AddressInfo } from "node:net"
 import { after, before, test } from "node:test"
-import { call, closeRpc, connectHello, createIdentity, createService, serveNode, serveRpc, type RpcConn } from "alligator"
+import { call, closeRpc, connectHello, createIdentity, createService, serveNode, serveRpc, source, type RpcConn } from "alligator"
 import { methods } from "./methods.ts"
 
 const seed = (b: number) => new Uint8Array(32).fill(b)
@@ -35,4 +35,13 @@ test("hello greets", async () => {
 
 test("hello refuses a number", async () => {
 	await assert.rejects(call(conn, "my-service.hello", [42]), (e: { callCode?: number }) => e.callCode === 400)
+})
+
+test("play moves and ends with the points", async () => {
+	const s = source(conn, "my-service.play", [5])
+	let last: unknown
+	for await (const position of s) last = position
+	// positions may be missing, the result is not; over TCP the newest one always arrives
+	assert.deepEqual(last, [5, 0])
+	assert.equal(await s.result, 50)
 })

@@ -1,6 +1,6 @@
 		{
 			Name: "greeter.add",
-			ID:   10,
+			ID:   11,
 			Describe: object{
 				"desc":   "adds two numbers",
 				"args":   object{"t": "tuple", "elems": []any{object{"t": "uint"}, object{"t": "uint"}}},

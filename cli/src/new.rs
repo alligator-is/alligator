@@ -29,6 +29,7 @@ use crate::new_files::{
     write_service,
 };
 use crate::roots::create_root_file;
+use crate::service::code_of;
 use crate::ticket::profile_name;
 use crate::{Io, p, write_new};
 
@@ -299,12 +300,18 @@ fn write_network(n: &Network, key: &str) -> R<()> {
 }
 
 /// The text of a `node.json` of this network; errors name what is wrong.
-fn node_json(n: &Network, port: u16) -> R<String> {
+/// With the address for QUIC (SPEC 3.2) on the same port, except for a service in Node.js, which cannot
+/// do that (PLANUNG QU4n).
+fn node_json(n: &Network, port: u16, code: Option<Code>) -> R<String> {
+    let mut listen = vec![format!("/ip4/{}/tcp/{port}", n.listen)];
+    if matches!(code, Some(Code::Rust | Code::Go)) {
+        listen.push(format!("/ip4/{}/udp/{port}/quic-v1", n.listen));
+    }
     let init = NodeInit {
         app_key: n.app_key.clone(),
         app_key_file: n.app_key.is_none().then(|| APP_KEY_FILE.into()),
         profile: Some(n.profile.clone()),
-        listen: Some(vec![format!("/ip4/{}/tcp/{port}", n.listen)]),
+        listen: Some(listen),
         roots: n.roots.clone(),
     };
     let t = node_init_json(&init).map_err(|issues| {
@@ -322,11 +329,11 @@ fn write_settings(
     dir: &Path,
     n: &Network,
     service: &str,
-    port: u16,
+    (port, code): (u16, Option<Code>),
     key: Option<&str>,
     io: &Io,
 ) -> R<()> {
-    let json_text = node_json(n, port)?;
+    let json_text = node_json(n, port, code)?;
     std::fs::create_dir_all(dir).map_err(text)?;
     if let Some(k) = key {
         write_app_key(&dir.join(APP_KEY_FILE), k)?;
@@ -400,7 +407,7 @@ fn new_roots(a: &Args, project: &str, net: &mut Network, io: &mut Io) -> R<Optio
         });
     }
     // profile and roots are checked before anything is written
-    node_json(net, FIRST_PORT)?;
+    node_json(net, FIRST_PORT, None)?;
     if !given.is_empty() {
         return Ok(None);
     }
@@ -504,7 +511,8 @@ fn new_network(a: &Args, io: &mut Io) -> R<()> {
             Some(p) => p,
             None => free_port(&networks(&project)?)?,
         };
-        write_settings(&net.dir.join(s), &net, s, port, Some(&key), io)?;
+        let code = code_of(&project.join("services").join(s));
+        write_settings(&net.dir.join(s), &net, s, (port, code), Some(&key), io)?;
     }
     let list = if services.is_empty() {
         "-".into()
@@ -555,7 +563,9 @@ pub(crate) fn settings_in_dev(project: &Path, service: &str, io: &mut Io) -> R<(
         Some(_) => None, // it is in node.json
         None => network_app_key(&dir, DEV, io)?,
     };
-    write_settings(&dir.join(service), &net, service, port, key.as_deref(), io)?;
+    let code = code_of(&project.join("services").join(service));
+    let at = (port, code);
+    write_settings(&dir.join(service), &net, service, at, key.as_deref(), io)?;
     io.err(&msg(io.lang, "devSettings", &p!("name" => service)));
     Ok(())
 }
@@ -687,7 +697,8 @@ fn new_service(a: &Args, io: &mut Io) -> R<()> {
                 Some(_) => None, // it is in node.json
                 None => network_app_key(&n.dir, &n.name, io)?,
             };
-            write_settings(&n.dir.join(&name), n, &name, port, key.as_deref(), io)?;
+            let at = (port, Some(code));
+            write_settings(&n.dir.join(&name), n, &name, at, key.as_deref(), io)?;
             if n.app_key.is_none() && key.is_none() {
                 let (net, dir) = (&n.dir, n.dir.join(&name));
                 let paths = p!("network" => n.name, "path" => net.join(APP_KEY_FILE).display(), "dir" => dir.display());
@@ -705,10 +716,11 @@ fn new_service(a: &Args, io: &mut Io) -> R<()> {
             roots: many(a, "root"),
             listen: LISTEN.into(),
         };
-        self::node_json(&net, port)?;
+        self::node_json(&net, port, Some(code))?;
         write_service(&dir, &files)?;
         write_gitignore(&dir, false)?;
-        write_settings(&dir.join("node"), &net, &name, port, Some(&key), io)?;
+        let at = (port, Some(code));
+        write_settings(&dir.join("node"), &net, &name, at, Some(&key), io)?;
         warn_weak(&key, std::slice::from_ref(&name), io);
     }
     report_service(&name, code, &node_json, project.is_some(), io);

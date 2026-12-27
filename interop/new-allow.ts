@@ -34,19 +34,19 @@ function addAsk(s: Service, other: string): void {
 			[`import { KIND, type ServiceMethod } from "alligator"\n`, `import { KIND, namedCall, type ServiceMethod } from "alligator"\n`],
 			[
 				"export const methods: ServiceMethod[] = [\n",
-				`export const methods: ServiceMethod[] = [\n\t{\n\t\tname: "${s.name}.ask",\n\t\tid: 10,\n\t\tdescribe: { desc: "asks another service", args: { t: "tuple", elems: [{ t: "str" }] }, result: { t: "str" } },\n\t\thandler: (c) => namedCall(c.node, "${other}", "${other}.hello", c.args),\n\t},\n`,
+				`export const methods: ServiceMethod[] = [\n\t{\n\t\tname: "${s.name}.ask",\n\t\tid: 11,\n\t\tdescribe: { desc: "asks another service", args: { t: "tuple", elems: [{ t: "str" }] }, result: { t: "str" } },\n\t\thandler: (c) => namedCall(c.node, "${other}", "${other}.hello", c.args),\n\t},\n`,
 			],
 		);
 	} else if (s.lang === "go") {
 		edit(
 			join(s.dir, "methods.go"),
-			["	return []alligator.ServiceMethod{\n", `	return []alligator.ServiceMethod{\n		{Name: "${s.name}.ask", ID: 10, Describe: object{${describe}object{"t": "str"}}, Handler: ask},\n`],
+			["	return []alligator.ServiceMethod{\n", `	return []alligator.ServiceMethod{\n		{Name: "${s.name}.ask", ID: 11, Describe: object{${describe}object{"t": "str"}}, Handler: ask},\n`],
 			["func hello(", `func ask(ctx context.Context, r alligator.Request) (any, error) {\n	return alligator.NamedCall(ctx, r.Node, "${other}", "${other}.hello", r.Args, alligator.BalanceOptions{})\n}\n\nfunc hello(`],
 		);
 	} else {
 		edit(
 			join(s.dir, "src/methods.rs"),
-			["    vec![\n", `    vec![\n        ServiceMethod {\n            name: "${s.name}.ask".into(),\n            id: 10,\n            describe: Some(json_to_value(&json!({${describe}{"t": "str"}}))),\n            handler: handler(ask),\n        },\n`],
+			["    vec![\n", `    vec![\n        ServiceMethod {\n            name: "${s.name}.ask".into(),\n            id: 11,\n            describe: Some(json_to_value(&json!({${describe}{"t": "str"}}))),\n            handler: handler(ask),\n        },\n`],
 			["async fn count(", `async fn ask(c: Call) -> Result<Value, CallError> {\n    named_call(&c.node, "${other}", "${other}.hello", c.args, &Default::default()).await\n}\n\nasync fn count(`],
 		);
 	}

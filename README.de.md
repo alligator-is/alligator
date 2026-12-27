@@ -1024,3 +1024,5 @@ Phase 3b (Admin-API, Schritte in PLANUNG.md, Abschnitt 5b):
 - Der Befehl für Linux ist schneller (FP4, 2026-12-27): Die fertigen Programme bringen den Speicher-Verwalter mimalloc mit, denn der von Alpine wird mit
   vielen Aufrufen zugleich langsam. Gemessen: vier Peers über TCP 370 000 statt 99 000 Aufrufe in der Sekunde, ein Stream 670 statt 180 MB/s. Der Knoten braucht
   dafür im Leerlauf 25 statt 14 MiB. Wer mit `alligator new service` anfängt, hat es im Dockerfile. Am Protokoll ändert sich nichts.
+- Neue Services mit QUIC und schnellen Daten (VQ, 2026-12-27): `alligator new service` schreibt bei Rust und Go gleich die QUIC-Adresse mit hinein und in allen drei
+  Sprachen die Methode `play` als Beispiel für schnelle Daten. Dürfen andere die Seed-Datei lesen, warnt der Service beim Start.

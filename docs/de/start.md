@@ -59,7 +59,7 @@ Terminal 1:
 alligator new service greeter --lang rust
 ```
 
-Der Service kann schon zwei Dinge: `greeter.hello` gibt eine Antwort, `greeter.count` schickt mehrere Zahlen nacheinander (ein Stream). Beides steht in einer Datei:
+Der Service kann schon drei Dinge: `greeter.hello` gibt eine Antwort, `greeter.count` schickt mehrere Zahlen nacheinander (ein Stream), und `greeter.play` meldet Bewegungen wie in einem Spiel, bei denen nur die neueste zählt. Alles steht in einer Datei:
 
 `services/greeter/src/methods.rs`:
 
@@ -69,6 +69,7 @@ Der Service kann schon zwei Dinge: `greeter.hello` gibt eine Antwort, `greeter.c
 use alligator::admin_client::json_to_value;
 use alligator::*;
 use serde_json::json;
+use std::time::Duration;
 
 /// IDs are part of the protocol: 8 and up are yours, never give an old ID a new meaning.
 pub fn methods() -> Vec<ServiceMethod> {
@@ -98,6 +99,20 @@ pub fn methods() -> Vec<ServiceMethod> {
             }))),
             handler: stream_handler(KIND_OUTPUT, count),
         },
+        // Fast: only the newest item counts, as with a movement. Over QUIC a lost one is not sent
+        // again. What has to arrive belongs in the result, here the points.
+        ServiceMethod {
+            name: "greeter.play".into(),
+            id: 10,
+            describe: Some(json_to_value(&json!({
+                "desc": "a ball moves n steps; the result is the points",
+                "delivery": "fast",
+                "args": one("uint"),
+                "item": {"t": "tuple", "elems": [{"t": "uint"}, {"t": "uint"}]},
+                "result": {"t": "uint"}
+            }))),
+            handler: stream_handler(KIND_OUTPUT, play),
+        },
     ]
 }
 
@@ -120,6 +135,18 @@ async fn count(c: Call, _input: Input, output: Output) -> Result<Value, CallErro
     Ok(Value::Text(format!("{n} counted")))
 }
 
+async fn play(c: Call, _input: Input, output: Output) -> Result<Value, CallError> {
+    let Value::Int(n) = c.args[0] else {
+        return Err(call_error(1000, Some("number only")));
+    };
+    for x in 1..=n {
+        let position = vec![Value::Int(x), Value::Int(x % 5)];
+        output_send(&output, Value::Array(position)).await?;
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    Ok(Value::Int(n * 10))
+}
+
 #[cfg(test)]
 #[path = "tests.rs"]
 mod tests;
@@ -133,7 +160,7 @@ Terminal 1:
 alligator new service greeter --lang go
 ```
 
-Der Service kann schon zwei Dinge: `greeter.hello` gibt eine Antwort, `greeter.count` schickt mehrere Zahlen nacheinander (ein Stream). Beides steht in einer Datei:
+Der Service kann schon drei Dinge: `greeter.hello` gibt eine Antwort, `greeter.count` schickt mehrere Zahlen nacheinander (ein Stream), und `greeter.play` meldet Bewegungen wie in einem Spiel, bei denen nur die neueste zählt. Alles steht in einer Datei:
 
 `services/greeter/methods.go`:
 
@@ -144,6 +171,7 @@ import (
 	"context"
 	"fmt"
 	"iter"
+	"time"
 
 	alligator "alligator.is/go"
 )
@@ -181,6 +209,21 @@ func methods() []alligator.ServiceMethod {
 			Describe: object{"desc": "counts from 1 to n", "args": one("uint"), "item": object{"t": "uint"}, "result": object{"t": "str"}},
 			Stream:   count,
 		},
+		{
+			// Fast: only the newest item counts, as with a movement. Over QUIC a lost one is not sent
+			// again. What has to arrive belongs in the result, here the points.
+			Name: "greeter.play",
+			ID:   10,
+			Kind: alligator.KindOutput,
+			Describe: object{
+				"desc":     "a ball moves n steps; the result is the points",
+				"delivery": "fast",
+				"args":     one("uint"),
+				"item":     object{"t": "tuple", "elems": []any{object{"t": "uint"}, object{"t": "uint"}}},
+				"result":   object{"t": "uint"},
+			},
+			Stream: play,
+		},
 	}
 }
 
@@ -197,6 +240,17 @@ func count(_ context.Context, r alligator.Request, _ iter.Seq2[any, error], out 
 	}
 	return fmt.Sprintf("%d counted", n), nil
 }
+
+func play(_ context.Context, r alligator.Request, _ iter.Seq2[any, error], out func(any) error) (any, error) {
+	n := r.Args[0].(uint64)
+	for x := uint64(1); x <= n; x++ {
+		if err := out([]any{x, x % 5}); err != nil {
+			return nil, err
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	return n * 10, nil
+}
 ```
 
 ### TypeScript
@@ -207,12 +261,13 @@ Terminal 1:
 alligator new service greeter --lang ts
 ```
 
-Der Service kann schon zwei Dinge: `greeter.hello` gibt eine Antwort, `greeter.count` schickt mehrere Zahlen nacheinander (ein Stream). Beides steht in einer Datei:
+Der Service kann schon drei Dinge: `greeter.hello` gibt eine Antwort, `greeter.count` schickt mehrere Zahlen nacheinander (ein Stream), und `greeter.play` meldet Bewegungen wie in einem Spiel, bei denen nur die neueste zählt. Alles steht in einer Datei:
 
 `services/greeter/methods.ts`:
 
 ```ts
 // The methods of this service. Add your own here.
+import { setTimeout as sleep } from "node:timers/promises"
 import { KIND, type ServiceMethod } from "alligator"
 
 // IDs are part of the protocol: 8 and up are yours, never give an old ID a new meaning.
@@ -245,6 +300,28 @@ export const methods: ServiceMethod[] = [
 			const n = Number(c.args[0])
 			for (let i = 1; i <= n; i++) await output(i)
 			return `${n} counted`
+		},
+	},
+	{
+		// Fast: only the newest item counts, as with a movement. Over QUIC (Rust, Go) a lost one is not
+		// sent again. What has to arrive belongs in the result, here the points.
+		name: "greeter.play",
+		id: 10,
+		kind: KIND.output,
+		describe: {
+			desc: "a ball moves n steps; the result is the points",
+			delivery: "fast",
+			args: { t: "tuple", elems: [{ t: "uint" }] },
+			item: { t: "tuple", elems: [{ t: "uint" }, { t: "uint" }] },
+			result: { t: "uint" },
+		},
+		stream: async (c, _input, output) => {
+			const n = Number(c.args[0])
+			for (let x = 1; x <= n; x++) {
+				await output([x, x % 5])
+				await sleep(20)
+			}
+			return n * 10
 		},
 	},
 ]
@@ -284,9 +361,10 @@ greeter | building …
 greeter | New key created, this node has a new peer ID.
 greeter | Node bqgamaa… is running. Stop it with Ctrl+C.
 greeter | Listening on 127.0.0.1:4100
+greeter | Listening on 127.0.0.1:4100 (QUIC)
 ```
 
-Beim ersten Start legt der Service seinen eigenen Schlüssel an (`node.seed`). Daraus entsteht seine Peer-ID, also sein Name im Netz. Der Schlüssel ist geheim; die `.gitignore` des Projekts hält ihn aus Git heraus. Der erste Bau mit Rust dauert ein paar Minuten, danach geht es schnell.
+Beim ersten Start legt der Service seinen eigenen Schlüssel an (`node.seed`). Daraus entsteht seine Peer-ID, also sein Name im Netz. Der Schlüssel ist geheim; die `.gitignore` des Projekts hält ihn aus Git heraus. Der erste Bau mit Rust dauert ein paar Minuten, danach geht es schnell. In Rust und Go ist der Service auch über QUIC erreichbar, auf dem UDP-Port mit derselben Nummer; Node.js kann das nicht, dort fehlt die letzte Zeile.
 
 ## 5. Aufrufen
 
@@ -342,14 +420,14 @@ Die App gibt es für Windows und Linux: [Release auf GitHub](https://github.com/
 
 ## 6. Eine eigene Methode dazuschreiben
 
-Füge diesen Eintrag am Ende der Liste ein, nach `greeter.count`:
+Füge diesen Eintrag am Ende der Liste ein, nach `greeter.play`:
 
 `services/greeter/src/methods.rs`:
 
 ```rust
         ServiceMethod {
             name: "greeter.add".into(),
-            id: 10,
+            id: 11,
             describe: Some(json_to_value(&json!({
                 "desc": "adds two numbers",
                 "args": {"t": "tuple", "elems": [{"t": "uint"}, {"t": "uint"}]},
@@ -367,7 +445,7 @@ Füge diesen Eintrag am Ende der Liste ein, nach `greeter.count`:
 ```go
 		{
 			Name: "greeter.add",
-			ID:   10,
+			ID:   11,
 			Describe: object{
 				"desc":   "adds two numbers",
 				"args":   object{"t": "tuple", "elems": []any{object{"t": "uint"}, object{"t": "uint"}}},
@@ -384,7 +462,7 @@ Füge diesen Eintrag am Ende der Liste ein, nach `greeter.count`:
 ```ts
 	{
 		name: "greeter.add",
-		id: 10,
+		id: 11,
 		describe: {
 			desc: "adds two numbers",
 			args: { t: "tuple", elems: [{ t: "uint" }, { t: "uint" }] },

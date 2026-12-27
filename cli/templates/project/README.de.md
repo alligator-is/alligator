@@ -41,7 +41,7 @@ Dorthin kommen zwei Dinge: das Programm oder Image aus `services/<name>` und der
 
 ```
 docker build -t images services/images
-docker run -p 4100:4100 -v ./networks/prod/images:/node images
+docker run -p 4100:4100 -p 4100:4100/udp -v ./networks/prod/images:/node images
 ```
 
 Läuft ein Service auf mehreren Servern, bekommt jeder diesen Ordner und legt seinen eigenen

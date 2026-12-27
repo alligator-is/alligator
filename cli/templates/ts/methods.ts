@@ -1,4 +1,5 @@
 // The methods of this service. Add your own here.
+import { setTimeout as sleep } from "node:timers/promises"
 import { KIND, type ServiceMethod } from "alligator"
 
 // IDs are part of the protocol: 8 and up are yours, never give an old ID a new meaning.
@@ -31,6 +32,28 @@ export const methods: ServiceMethod[] = [
 			const n = Number(c.args[0])
 			for (let i = 1; i <= n; i++) await output(i)
 			return `${n} counted`
+		},
+	},
+	{
+		// Fast: only the newest item counts, as with a movement. Over QUIC (Rust, Go) a lost one is not
+		// sent again. What has to arrive belongs in the result, here the points.
+		name: "my-service.play",
+		id: 10,
+		kind: KIND.output,
+		describe: {
+			desc: "a ball moves n steps; the result is the points",
+			delivery: "fast",
+			args: { t: "tuple", elems: [{ t: "uint" }] },
+			item: { t: "tuple", elems: [{ t: "uint" }, { t: "uint" }] },
+			result: { t: "uint" },
+		},
+		stream: async (c, _input, output) => {
+			const n = Number(c.args[0])
+			for (let x = 1; x <= n; x++) {
+				await output([x, x % 5])
+				await sleep(20)
+			}
+			return n * 10
 		},
 	},
 ]

@@ -51,6 +51,7 @@ export const CLI_GUIDES: CliGuide[] = [
 					"greeter | New key created, this node has a new peer ID.",
 					"greeter | Node bqgamaa… is running. Stop it with Ctrl+C.",
 					"greeter | Listening on 127.0.0.1:4100",
+					"greeter | Listening on 127.0.0.1:4100 (QUIC)",
 				),
 			},
 			{

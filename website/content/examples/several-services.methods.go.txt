@@ -1,8 +1,8 @@
-		// … in the list, after guests.count
+		// … in the list, after guests.play
 		{
 			// Asks the service greeter, by its name under "peers" in node.json.
 			Name:     "guests.welcome",
-			ID:       10,
+			ID:       11,
 			Describe: object{"desc": "welcomes a guest", "args": one("str"), "result": object{"t": "str"}},
 			Handler:  welcome,
 		},

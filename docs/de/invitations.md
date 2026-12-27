@@ -98,6 +98,7 @@ Ausgabe:
 building greeter (Go) …
 Node <peer-id> is running. Stop it with Ctrl+C.
 Listening on 127.0.0.1:4100
+Listening on 127.0.0.1:4100 (QUIC)
 ```
 
 ### 3. Eine Einladung erzeugen

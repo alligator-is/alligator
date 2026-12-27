@@ -65,6 +65,7 @@ export const STEPS = {
 		"greeter | New key created, this node has a new peer ID.",
 		"greeter | Node bqgamaa… is running. Stop it with Ctrl+C.",
 		"greeter | Listening on 127.0.0.1:4100",
+		"greeter | Listening on 127.0.0.1:4100 (QUIC)",
 	].join("\n"),
 	call: ["alligator node call greeter.hello Anna --node networks/dev/greeter", "alligator node call greeter.count 3 --node networks/dev/greeter"].join("\n"),
 	callOutput: ['"Hello, Anna!"', "1", "2", "3", '"3 counted"'].join("\n"),

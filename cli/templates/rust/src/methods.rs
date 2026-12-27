@@ -3,6 +3,7 @@
 use alligator::admin_client::json_to_value;
 use alligator::*;
 use serde_json::json;
+use std::time::Duration;
 
 /// IDs are part of the protocol: 8 and up are yours, never give an old ID a new meaning.
 pub fn methods() -> Vec<ServiceMethod> {
@@ -32,6 +33,20 @@ pub fn methods() -> Vec<ServiceMethod> {
             }))),
             handler: stream_handler(KIND_OUTPUT, count),
         },
+        // Fast: only the newest item counts, as with a movement. Over QUIC a lost one is not sent
+        // again. What has to arrive belongs in the result, here the points.
+        ServiceMethod {
+            name: "my-service.play".into(),
+            id: 10,
+            describe: Some(json_to_value(&json!({
+                "desc": "a ball moves n steps; the result is the points",
+                "delivery": "fast",
+                "args": one("uint"),
+                "item": {"t": "tuple", "elems": [{"t": "uint"}, {"t": "uint"}]},
+                "result": {"t": "uint"}
+            }))),
+            handler: stream_handler(KIND_OUTPUT, play),
+        },
     ]
 }
 
@@ -52,6 +67,18 @@ async fn count(c: Call, _input: Input, output: Output) -> Result<Value, CallErro
         output_send(&output, Value::Int(i)).await?;
     }
     Ok(Value::Text(format!("{n} counted")))
+}
+
+async fn play(c: Call, _input: Input, output: Output) -> Result<Value, CallError> {
+    let Value::Int(n) = c.args[0] else {
+        return Err(call_error(1000, Some("number only")));
+    };
+    for x in 1..=n {
+        let position = vec![Value::Int(x), Value::Int(x % 5)];
+        output_send(&output, Value::Array(position)).await?;
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    Ok(Value::Int(n * 10))
 }
 
 #[cfg(test)]

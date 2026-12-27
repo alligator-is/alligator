@@ -1,7 +1,7 @@
-        // … in the list, after guests.count
+        // … in the list, after guests.play
         ServiceMethod {
             name: "guests.welcome".into(),
-            id: 10,
+            id: 11,
             describe: Some(json_to_value(&json!({
                 "desc": "welcomes a guest",
                 "args": one("str"),

@@ -128,10 +128,10 @@ peer ID and address of greeter: under “peers” in networks/dev/guests/node.js
 `services/guests/src/methods.rs`:
 
 ```rust
-        // … in the list, after guests.count
+        // … in the list, after guests.play
         ServiceMethod {
             name: "guests.welcome".into(),
-            id: 10,
+            id: 11,
             describe: Some(json_to_value(&json!({
                 "desc": "welcomes a guest",
                 "args": one("str"),
@@ -167,8 +167,10 @@ Ausgabe:
 ```text
 greeter | Node <peer-id> is running. Stop it with Ctrl+C.
 greeter | Listening on 127.0.0.1:4100
+greeter | Listening on 127.0.0.1:4100 (QUIC)
 guests  | Node <peer-id> is running. Stop it with Ctrl+C.
 guests  | Listening on 127.0.0.1:4101
+guests  | Listening on 127.0.0.1:4101 (QUIC)
 ```
 
 ### 6. Dasselbe in Go oder TypeScript
@@ -178,11 +180,11 @@ Hast du `guests` mit `--lang go` oder `--lang ts` angelegt, ist das der Code sta
 `services/guests/methods.go`:
 
 ```go
-		// … in the list, after guests.count
+		// … in the list, after guests.play
 		{
 			// Asks the service greeter, by its name under "peers" in node.json.
 			Name:     "guests.welcome",
-			ID:       10,
+			ID:       11,
 			Describe: object{"desc": "welcomes a guest", "args": one("str"), "result": object{"t": "str"}},
 			Handler:  welcome,
 		},
@@ -204,11 +206,11 @@ func welcome(ctx context.Context, r alligator.Request) (any, error) {
 import { KIND, namedCall, type ServiceMethod } from "alligator"
 
 export const methods: ServiceMethod[] = [
-	// … guests.hello and guests.count stay as they are
+	// … guests.hello, guests.count and guests.play stay as they are
 	{
 		// Asks the service greeter, by its name under "peers" in node.json.
 		name: "guests.welcome",
-		id: 10,
+		id: 11,
 		describe: {
 			desc: "welcomes a guest",
 			args: { t: "tuple", elems: [{ t: "str" }] },

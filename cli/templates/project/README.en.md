@@ -39,7 +39,7 @@ Two things go there: the program or image from `services/<name>` and the folder
 
 ```
 docker build -t images services/images
-docker run -p 4100:4100 -v ./networks/prod/images:/node images
+docker run -p 4100:4100 -p 4100:4100/udp -v ./networks/prod/images:/node images
 ```
 
 If a service runs on several servers, each gets this folder and creates its own key in it. Note

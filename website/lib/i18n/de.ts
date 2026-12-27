@@ -286,13 +286,13 @@ export const de: Dict = {
 		serviceTitle: "3. Einen Service anlegen",
 		serviceText: "Unser Service heißt `greeter`. Wähle deine Sprache:",
 		language: "Programmiersprache",
-		codeText: "Der Service kann schon zwei Dinge: `greeter.hello` gibt eine Antwort, `greeter.count` schickt mehrere Zahlen nacheinander (ein Stream). Beides steht in einer Datei:",
+		codeText: "Der Service kann schon drei Dinge: `greeter.hello` gibt eine Antwort, `greeter.count` schickt mehrere Zahlen nacheinander (ein Stream), und `greeter.play` meldet Bewegungen wie in einem Spiel, bei denen nur die neueste zählt. Alles steht in einer Datei:",
 		treeText: "Dein Code und die Einstellungen liegen getrennt. So läuft derselbe Code später auch in einem anderen Netz, zum Beispiel auf deinem Server:",
 		files: "Ordner",
 		runTitle: "4. Starten",
 		runText: "Dieser Befehl baut und startet alle Services des Projekts. Er läuft weiter, bis du Strg+C drückst:",
 		output: "Ausgabe",
-		runKey: "Beim ersten Start legt der Service seinen eigenen Schlüssel an (`node.seed`). Daraus entsteht seine Peer-ID, also sein Name im Netz. Der Schlüssel ist geheim; die `.gitignore` des Projekts hält ihn aus Git heraus. Der erste Bau mit Rust dauert ein paar Minuten, danach geht es schnell.",
+		runKey: "Beim ersten Start legt der Service seinen eigenen Schlüssel an (`node.seed`). Daraus entsteht seine Peer-ID, also sein Name im Netz. Der Schlüssel ist geheim; die `.gitignore` des Projekts hält ihn aus Git heraus. Der erste Bau mit Rust dauert ein paar Minuten, danach geht es schnell. In Rust und Go ist der Service auch über QUIC erreichbar, auf dem UDP-Port mit derselben Nummer; Node.js kann das nicht, dort fehlt die letzte Zeile.",
 		callTitle: "5. Aufrufen",
 		callText: "Öffne ein zweites Terminal im Ordner `my-stack`. `--node` sagt, welchen Service du meinst:",
 		connectText: "`--node` musst du nicht jedes Mal tippen: `node connect` merkt sich den Service für diesen Ordner, in der Datei `admin.target.json`. Es ist immer nur einer; für einen anderen gibst du weiter `--node` an oder verbindest dich neu.",
@@ -305,7 +305,7 @@ export const de: Dict = {
 			"Den Knoten in der Liste wählen, unter „Methoden“ auf `greeter.hello` klicken, einen Namen eintragen und „Ausprobieren“ klicken.",
 		],
 		addTitle: "6. Eine eigene Methode dazuschreiben",
-		addText: "Füge diesen Eintrag am Ende der Liste ein, nach `greeter.count`:",
+		addText: "Füge diesen Eintrag am Ende der Liste ein, nach `greeter.play`:",
 		addSaved: "Speichern genügt: `alligator dev` baut den Service neu und startet ihn. Baut er nicht, siehst du den Fehler, und die vorige Fassung läuft weiter.",
 		idText: "Jede Methode hat einen Namen und eine Nummer (`id`). Über die Leitung geht nur die kurze Nummer, das spart Daten. Beide dürfen in einem Service nur einmal vorkommen, deine Nummern beginnen bei 8; 0 bis 7 gehören Alligator selbst, etwa für das Vorlegen von Rechten und Einladungen. Gib eine alte Nummer nie einer anderen Methode. In einem anderen Service darfst du dieselben Nummern wieder verwenden.",
 		testTitle: "7. Testen",
@@ -760,7 +760,7 @@ export const de: Dict = {
 					},
 					{
 						title: "Den Container starten",
-						text: "`-v` bindet den Ordner mit den Einstellungen als `/node` ein. Beim ersten Start legt der Service dort seinen Schlüssel an. Bewahre den Ordner auf: Ohne ihn hätte der Service beim nächsten Start eine neue Peer-ID. Unter Linux muss der Benutzer 1000 hineinschreiben dürfen; hast du eine andere Benutzernummer, dann vorher `sudo chown -R 1000 networks/prod/greeter`.",
+						text: "`-v` bindet den Ordner mit den Einstellungen als `/node` ein. Beim ersten Start legt der Service dort seinen Schlüssel an. Bewahre den Ordner auf: Ohne ihn hätte der Service beim nächsten Start eine neue Peer-ID. Unter Linux muss der Benutzer 1000 hineinschreiben dürfen; hast du eine andere Benutzernummer, dann vorher `sudo chown -R 1000 networks/prod/greeter`. Das zweite `-p` ist für QUIC; ein Service in Node.js braucht es nicht. Unter Windows meldet der Service, andere könnten seinen Schlüssel lesen: Ein Windows-Ordner sieht im Container immer so aus. Dort zählen die Rechte, die der Ordner in Windows hat.",
 					},
 					{
 						title: "Der andere Rechner bekommt eine Identität",
@@ -780,7 +780,7 @@ export const de: Dict = {
 					},
 					{
 						title: "Auf den echten Server",
-						text: "Dorthin bringst du das Image (zum Beispiel über eine Registry) und den Ordner `networks/prod/greeter`; darin liegt auch der App-Key. Öffne den Port 4100 in der Firewall und verbinde dich mit der Adresse des Servers statt mit 127.0.0.1. Der Root bleibt bei dir.",
+						text: "Dorthin bringst du das Image (zum Beispiel über eine Registry) und den Ordner `networks/prod/greeter`; darin liegt auch der App-Key. Öffne den Port 4100 in der Firewall für TCP und UDP und verbinde dich mit der Adresse des Servers statt mit 127.0.0.1. Der Root bleibt bei dir.",
 					},
 				],
 				test: [
@@ -1040,7 +1040,7 @@ export const de: Dict = {
 				intro: "QUIC bringt Daten zuverlässig ans Ziel wie TCP, läuft aber über UDP. Jeder Aufruf hat darin einen eigenen Strom: Geht ein Paket verloren, wartet nur der Aufruf, zu dem es gehört. Über TCP warten alle. Du schaltest QUIC mit einer zweiten Adresse in node.json ein; Methoden, Tokens und Verschlüsselung bleiben dieselben. Das können Knoten in Rust und Go, der Befehl `alligator` und die App. Node.js und Browser überspringen die Adresse und nehmen TCP oder WebSocket.",
 				needs: [
 					"Die Anleitung „Dein erster Knoten“: den Ordner `first-node` mit dem Knoten und das zweite Gerät in `device-b`.",
-					"Den Befehl `alligator` ab Version `2.0.0-alpha.2`. Zum Bauen braucht Rust einen C-Compiler.",
+					"Den Befehl `alligator` ab Version `2.0.0-alpha.3`. Zum Bauen braucht Rust einen C-Compiler.",
 				],
 				panels: "Verlorene Pakete:",
 				charts: [
@@ -1051,12 +1051,12 @@ export const de: Dict = {
 					{ title: "Neue Verbindung mit einem Aufruf", text: "Millisekunden; so schnell war die Hälfte. Darin ist der ganze Handshake (Profil `pq`).", unit: " ms" },
 				],
 				steps: [
-					{ title: "Die zweite Adresse eintragen", text: "Beende den Knoten, ergänze `listen` in `node.json` und starte ihn neu. `/udp/4100/quic-v1` heißt: QUIC auf dem UDP-Port 4100. Die Nummer darf dieselbe sein wie bei TCP. Die TCP-Adresse lässt du stehen, für alle, die QUIC nicht können oder in einem Netz sitzen, das UDP sperrt." },
+					{ title: "Die zweite Adresse eintragen", text: "Beende den Knoten, ergänze `listen` in `node.json` und starte ihn neu. `/udp/4100/quic-v1` heißt: QUIC auf dem UDP-Port 4100. Die Nummer darf dieselbe sein wie bei TCP. Die TCP-Adresse lässt du stehen, für alle, die QUIC nicht können oder in einem Netz sitzen, das UDP sperrt. Ein Service in Rust oder Go, den du mit `alligator new service` anlegst, hat beide Adressen von Anfang an." },
 					{ title: "Das Ticket neu erzeugen", text: "Ein Ticket nennt die Adressen, die der Knoten beim Erzeugen hatte. Das neue nennt beide. Wer den Knoten nur mit der Peer-ID sucht, findet beide Adressen in der DHT; die Suche im LAN (mDNS) nennt nur die für TCP." },
 					{ title: "Zusehen, wer verbindet", text: "`node peers --live` zeigt jede Verbindung, sobald sie auf- oder zugeht. Am Ende steht, worüber sie läuft: `over=quic`, `over=tcp` oder `over=ws`. Dein eigener Befehl spricht mit dem Knoten auf demselben Rechner und steht als `local` da. Lass ihn laufen." },
 					{ title: "Den Knoten aufrufen", text: "Das zweite Gerät hat jetzt zwei Adressen und beginnt mit QUIC. Antwortet darüber 250 ms lang niemand, versucht es dazu TCP; die Verbindung, die zuerst steht, bleibt. Die letzten zwei Zeilen erscheinen in Terminal 2." },
 					{ title: "Auf einem Server", text: "Mit `0.0.0.0` nimmt der Knoten Verbindungen aus dem Netz an. Die Firewall muss Port 4100 dann für TCP und für UDP durchlassen, bei Docker gibst du beide frei: `-p 4100:4100 -p 4100:4100/udp`. Meldet `alligator run`, dass Linux dem QUIC-Port wenig Platz gibt, läuft der Knoten trotzdem; die Meldung nennt die Einstellung für mehr. Soll ein Knoten sich nie über QUIC mit anderen verbinden, steht in seiner node.json `\"connect\": { \"quic\": false }`." },
-					{ title: "Wenn nur der neueste Wert zählt", text: "Bei Bewegungen in einem Spiel oder bei Messwerten soll niemand auf einen verlorenen Wert warten, wenn schon ein neuerer da ist. Dafür genügt eine Angabe in der Beschreibung der Methode: `delivery` mit dem Wert `fast`, für Streams und Notify. Über QUIC geht dann jedes Item einzeln und wird nicht wiederholt. Es kann fehlen, auch das letzte, kommt aber nie doppelt und nie in falscher Reihenfolge; mit seinem Rahmen hat es höchstens 1024 Byte. Was ankommen muss, gehört ins Ergebnis oder in eine andere Methode. In einer Messung mit Go gingen 5 von 100 Paketen verloren, hin und zurück brauchten sie 40 ms: 99 von 100 gewöhnlichen Items waren bei der Ankunft höchstens 119 ms alt, schnelle 21 ms. Über TCP, WebSocket und mit Node.js kommt weiter alles der Reihe nach über die Verbindung, nur wartet der Sender nicht: Ein neues Item ersetzt eines, das noch nicht hinausging. Das kommt mit der Alpha nach `2.0.0-alpha.2`." },
+					{ title: "Wenn nur der neueste Wert zählt", text: "Bei Bewegungen in einem Spiel oder bei Messwerten soll niemand auf einen verlorenen Wert warten, wenn schon ein neuerer da ist. Ein neuer Service hat dafür das Beispiel `play`. Es genügt eine Angabe in der Beschreibung der Methode: `delivery` mit dem Wert `fast`, für Streams und Notify. Über QUIC geht dann jedes Item einzeln und wird nicht wiederholt. Es kann fehlen, auch das letzte, kommt aber nie doppelt und nie in falscher Reihenfolge; mit seinem Rahmen hat es höchstens 1024 Byte. Was ankommen muss, gehört ins Ergebnis oder in eine andere Methode. In einer Messung mit Go gingen 5 von 100 Paketen verloren, hin und zurück brauchten sie 40 ms: 99 von 100 gewöhnlichen Items waren bei der Ankunft höchstens 119 ms alt, schnelle 21 ms. Über TCP, WebSocket und mit Node.js kommt weiter alles der Reihe nach über die Verbindung, nur wartet der Sender nicht: Ein neues Item ersetzt eines, das noch nicht hinausging." },
 				],
 				test: [
 					{ title: "Ohne UDP geht es über TCP", text: "Der Aufruf bekommt für QUIC einen Port, auf dem niemand lauscht, so wie bei einer Firewall, die UDP sperrt. Er dauert eine Viertelsekunde länger, und Terminal 2 zeigt `over=tcp`." },

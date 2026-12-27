@@ -101,7 +101,7 @@ Second device             Node
 ## What you need
 
 - The tutorial “Your first node”: the folder `first-node` with the node, and the second device in `device-b`.
-- The command `alligator` from version `2.0.0-alpha.2` on. Rust needs a C compiler to build it.
+- The command `alligator` from version `2.0.0-alpha.3` on. Rust needs a C compiler to build it.
 
 The command `alligator`. You install it with Rust, which takes a few minutes:
 
@@ -123,7 +123,7 @@ cargo install alligator-is-cli@2.0.0-alpha.2
 
 ### 1. Add the second address
 
-Stop the node, extend `listen` in `node.json` and start it again. `/udp/4100/quic-v1` means QUIC on UDP port 4100. The number may be the same as for TCP. Leave the TCP address in place, for those who cannot do QUIC or are in a network that blocks UDP.
+Stop the node, extend `listen` in `node.json` and start it again. `/udp/4100/quic-v1` means QUIC on UDP port 4100. The number may be the same as for TCP. Leave the TCP address in place, for those who cannot do QUIC or are in a network that blocks UDP. A service in Rust or Go that you create with `alligator new service` has both addresses from the start.
 
 <details>
 <summary>Terms: Multiaddr</summary>
@@ -258,7 +258,7 @@ config ok: profile=pq mode=closed roots=1 facts=0 listen=/ip4/0.0.0.0/tcp/4100,/
 
 ### 6. When only the newest value counts
 
-With movements in a game or with readings nobody should wait for a lost value once there is a newer one. One entry in the description of the method is enough: `delivery` with the value `fast`, for streams and notify. Over QUIC every item then goes on its own and is not sent again. It can be missing, even the last one, but never comes twice and never in the wrong order; with its frame it has at most 1024 bytes. What has to arrive belongs in the result or in another method. In a measurement with Go 5 of 100 packets were lost, and there and back they took 40 ms: 99 of 100 ordinary items were at most 119 ms old when they arrived, fast ones 21 ms. Over TCP, WebSocket and with Node.js everything still goes through the connection in order, only the sender does not wait: a new item takes the place of one that has not gone out yet. This comes with the alpha after `2.0.0-alpha.2`.
+With movements in a game or with readings nobody should wait for a lost value once there is a newer one. One entry in the description of the method is enough: `delivery` with the value `fast`, for streams and notify. Over QUIC every item then goes on its own and is not sent again. It can be missing, even the last one, but never comes twice and never in the wrong order; with its frame it has at most 1024 bytes. What has to arrive belongs in the result or in another method. In a measurement with Go 5 of 100 packets were lost, and there and back they took 40 ms: 99 of 100 ordinary items were at most 119 ms old when they arrived, fast ones 21 ms. Over TCP, WebSocket and with Node.js everything still goes through the connection in order, only the sender does not wait: a new item takes the place of one that has not gone out yet.
 
 `main.rs`:
 

@@ -89,7 +89,7 @@ async function build(l: Lang): Promise<void> {
 	}
 }
 
-type Started = { child: ChildProcess; peer: string; addr: string; newKey: boolean };
+type Started = { child: ChildProcess; peer: string; addr: string; quic: string; newKey: boolean };
 
 /** The program of a service, started with its node.json. */
 function own(l: Lang): Promise<Started> {
@@ -106,7 +106,7 @@ function started(l: Lang, child: ChildProcess, seconds: number): Promise<Started
 	running.add(child);
 	child.on("exit", () => running.delete(child));
 	return new Promise((done, fail) => {
-		const s: Started = { child, peer: "", addr: "", newKey: false };
+		const s: Started = { child, peer: "", addr: "", quic: "", newKey: false };
 		const timer = setTimeout(() => fail(new Error(`${l}: no start line after ${seconds} s`)), seconds * 1000);
 		let said = "";
 		child.stderr?.on("data", (b) => (said = (said + b).slice(-4000)));
@@ -114,8 +114,10 @@ function started(l: Lang, child: ChildProcess, seconds: number): Promise<Started
 		createInterface({ input: child.stdout! }).on("line", (line) => {
 			if (line.startsWith("New key created")) s.newKey = true;
 			s.peer = /^Node (\S+) is running/.exec(line)?.[1] ?? s.peer;
-			s.addr = /^Listening on (\S+)/.exec(line)?.[1] ?? s.addr;
-			if (!s.peer || !s.addr) return;
+			const [, at, quic] = /^Listening on (\S+)( \(QUIC\))?/.exec(line) ?? [];
+			if (at) s[quic ? "quic" : "addr"] = at;
+			// Node.js has no QUIC (PLANUNG QU4n)
+			if (!s.peer || !s.addr || (l !== "ts" && !s.quic)) return;
 			clearTimeout(timer);
 			done(s);
 		});
@@ -142,7 +144,7 @@ async function check(l: Lang): Promise<string> {
 	const built = Date.now() - t0;
 	// a free port instead of 4100…: other nodes may run on this computer
 	const file = join(settings(l), "node.json");
-	writeFileSync(file, readFileSync(file, "utf8").replace(/\/tcp\/\d+/, "/tcp/0"));
+	writeFileSync(file, readFileSync(file, "utf8").replace(/\/(tcp|udp)\/\d+/g, "/$1/0"));
 	const first = await own(l);
 	equal(`${l}: new key at the first start`, first.newKey, true);
 	const node = `networks/dev/${name}`;
@@ -153,6 +155,11 @@ async function check(l: Lang): Promise<string> {
 	await sh(project, alligatorBin, "node", "init", "--dir", join(tmp, `caller-${l}`), "--invite", invite);
 	const remote = ["--peer", first.peer, "--addr", first.addr, "--as", join(tmp, `caller-${l}`, "node.json")];
 	equal(`${l}: call over TCP`, (await alligator("node", "call", `${name}.hello`, "Ben", ...remote)).trim(), '"Hello, Ben!"');
+	const [ip, port] = (first.quic || first.addr).split(":");
+	const fast = first.quic ? `/ip4/${ip}/udp/${port}/quic-v1` : first.addr;
+	const played = await alligator("node", "call", `${name}.play`, "5", "--peer", first.peer, "--addr", fast, "--as", join(tmp, `caller-${l}`, "node.json"));
+	// a position may be missing, the points never are
+	equal(`${l}: points of the fast method${first.quic ? " over QUIC" : ""}`, played.trim().split("\n").at(-1), "50");
 	const refused = await alligator("node", "call", "admin.status", ...remote).then(
 		() => "allowed",
 		(e: Error) => (/403/.test(e.message) ? "403" : e.message),
@@ -217,7 +224,7 @@ async function checkDev(): Promise<string> {
 		equal(`dev, ${l}: types after a change`, readFileSync(types, "utf8").includes("/** says good day */"), true);
 		equal(`dev, ${l}: call after a change`, (await hello(l)).trim(), '"Good day, Anna!"');
 	}
-	const code = await stop({ child, peer: "", addr: "", newKey: false });
+	const code = await stop({ child, peer: "", addr: "", quic: "", newKey: false });
 	if (process.platform !== "win32") equal("dev: exit code after SIGTERM", code, 0);
 	return `dev   ok   ${langs.length} services together, in ${((Date.now() - t0) / 1000).toFixed(0)} s`;
 }
@@ -274,7 +281,7 @@ async function checkClone(keys: string[]): Promise<string> {
 	});
 	const call = await sh(clone, alligatorBin, "node", "call", `svc-${l}.hello`, "Anna", "--node", `networks/dev/svc-${l}`);
 	equal("dev in a clone: call", /, Anna!"$/.test(call.trim()), true);
-	await stop({ child, peer: "", addr: "", newKey: false });
+	await stop({ child, peer: "", addr: "", quic: "", newKey: false });
 	equal("dev in a clone: a new appKey", keys.includes(appKey(nets, "dev")), false);
 	equal("dev in a clone: the service has it too", appKey(nets, "dev", `svc-${l}`) === appKey(nets, "dev"), true);
 	return `clone ok   a dev of its own, prod asks for its appKey, in ${((Date.now() - t0) / 1000).toFixed(0)} s`;

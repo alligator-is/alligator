@@ -84,8 +84,8 @@ fn files(dir: &Path) -> Vec<String> {
     v
 }
 
-fn listen(node_json: &Path) -> String {
-    json(node_json)["listen"][0].as_str().unwrap().to_string()
+fn listen(node_json: &Path) -> Vec<String> {
+    serde_json::from_value(json(node_json)["listen"].clone()).unwrap()
 }
 
 #[test]
@@ -152,11 +152,12 @@ fn project_with_services_and_networks() {
         let port = 4100 + i;
         for (net, ip) in [("dev", "127.0.0.1"), ("prod", "0.0.0.0")] {
             let dir = p.join("networks").join(net).join(s);
-            assert_eq!(
-                listen(&dir.join("node.json")),
-                format!("/ip4/{ip}/tcp/{port}"),
-                "{net}/{s}"
-            );
+            // Node.js has no QUIC (PLANUNG QU4n)
+            let mut want = vec![format!("/ip4/{ip}/tcp/{port}")];
+            if *s != "text" {
+                want.push(format!("/ip4/{ip}/udp/{port}/quic-v1"));
+            }
+            assert_eq!(listen(&dir.join("node.json")), want, "{net}/{s}");
             // no key: the node creates it; otherwise the settings are complete
             let e = load_node_config(&dir.join("node.json")).unwrap_err();
             let paths: Vec<&str> = e.issues.iter().map(|x| x.path.as_str()).collect();
@@ -173,7 +174,11 @@ fn project_with_services_and_networks() {
         }
         let docker = p.join("services").join(s).join("Dockerfile");
         let docker = std::fs::read_to_string(docker).unwrap();
-        assert!(docker.contains(&format!("EXPOSE {port}\n")), "{docker}");
+        let expose = match *s {
+            "text" => format!("\nEXPOSE {port}\n"),
+            _ => format!("\nEXPOSE {port} {port}/udp\n"),
+        };
+        assert!(docker.contains(&expose), "{docker}");
     }
     let prod = json(&p.join("networks/prod/net.json"));
     assert_ne!(prod["roots"], dev["roots"], "a root of its own");
@@ -239,7 +244,8 @@ fn service_without_a_project() {
     assert_eq!(j["appKeyFile"], "app.key");
     let key = std::fs::read_to_string(dir.join("node/app.key")).unwrap();
     assert_eq!(key, "media\n");
-    assert_eq!(j["listen"][0], "/ip4/0.0.0.0/tcp/4100");
+    // Node.js has no QUIC (PLANUNG QU4n)
+    assert_eq!(j["listen"], serde_json::json!(["/ip4/0.0.0.0/tcp/4100"]));
     assert_eq!(j["invite"]["groups"][0], "users");
     let ignore = std::fs::read_to_string(dir.join(".gitignore")).unwrap();
     assert!(ignore.contains("\n/node/held/\n") && ignore.contains("*.seed"));

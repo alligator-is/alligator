@@ -155,7 +155,11 @@ fn local_addr(listen: &str) -> Option<Vec<u8>> {
     let raw = parse_multiaddr(listen).ok()?;
     let t = multiaddr_text(&raw).ok()?;
     let mut parts: Vec<&str> = t.split('/').collect();
-    if parts.get(3) != Some(&"tcp") || parts.get(4) == Some(&"0") || parts.contains(&"tls") {
+    let quic = parts.get(3) == Some(&"udp") && parts.get(5) == Some(&"quic-v1");
+    if !(quic || parts.get(3) == Some(&"tcp"))
+        || parts.get(4) == Some(&"0")
+        || parts.contains(&"tls")
+    {
         return None;
     }
     if multiaddr_unspecified(&raw) {
@@ -670,8 +674,13 @@ mod tests {
                 "/ip4/0.0.0.0/tcp/4100/ws",
                 Some("/ip4/127.0.0.1/tcp/4100/ws"),
             ),
+            (
+                "/ip4/0.0.0.0/udp/4100/quic-v1",
+                Some("/ip4/127.0.0.1/udp/4100/quic-v1"),
+            ),
             ("/ip4/127.0.0.1/tcp/0", None),
             ("/ip4/0.0.0.0/tcp/0", None),
+            ("/ip4/0.0.0.0/udp/0/quic-v1", None),
             ("/ip4/0.0.0.0/tcp/443/tls/ws", None),
             ("nothing", None),
         ] {

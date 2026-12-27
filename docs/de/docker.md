@@ -94,7 +94,7 @@ docker build -t greeter services/greeter
 
 ### 3. Den Container starten
 
-`-v` bindet den Ordner mit den Einstellungen als `/node` ein. Beim ersten Start legt der Service dort seinen Schlüssel an. Bewahre den Ordner auf: Ohne ihn hätte der Service beim nächsten Start eine neue Peer-ID. Unter Linux muss der Benutzer 1000 hineinschreiben dürfen; hast du eine andere Benutzernummer, dann vorher `sudo chown -R 1000 networks/prod/greeter`.
+`-v` bindet den Ordner mit den Einstellungen als `/node` ein. Beim ersten Start legt der Service dort seinen Schlüssel an. Bewahre den Ordner auf: Ohne ihn hätte der Service beim nächsten Start eine neue Peer-ID. Unter Linux muss der Benutzer 1000 hineinschreiben dürfen; hast du eine andere Benutzernummer, dann vorher `sudo chown -R 1000 networks/prod/greeter`. Das zweite `-p` ist für QUIC; ein Service in Node.js braucht es nicht. Unter Windows meldet der Service, andere könnten seinen Schlüssel lesen: Ein Windows-Ordner sieht im Container immer so aus. Dort zählen die Rechte, die der Ordner in Windows hat.
 
 <details>
 <summary>Begriffe: Peer-ID</summary>
@@ -106,7 +106,7 @@ docker build -t greeter services/greeter
 Terminal 1:
 
 ```sh
-docker run -d --name greeter -p 4100:4100 -v ./networks/prod/greeter:/node greeter
+docker run -d --name greeter -p 4100:4100 -p 4100:4100/udp -v ./networks/prod/greeter:/node greeter
 docker logs greeter
 ```
 
@@ -116,6 +116,7 @@ Ausgabe:
 New key created, this node has a new peer ID.
 Node <peer-id> is running. Stop it with Ctrl+C.
 Listening on 0.0.0.0:4100
+Listening on 0.0.0.0:4100 (QUIC)
 ```
 
 ### 4. Der andere Rechner bekommt eine Identität
@@ -188,7 +189,7 @@ Statt der langen Befehle beschreibst du alles in einer Datei neben `project.json
 services:
   greeter:
     build: services/greeter
-    ports: ["4100:4100"]
+    ports: ["4100:4100", "4100:4100/udp"]
     volumes: ["./networks/prod/greeter:/node"]
     restart: unless-stopped
 ```
@@ -202,7 +203,7 @@ docker compose up -d --build
 
 ### 8. Auf den echten Server
 
-Dorthin bringst du das Image (zum Beispiel über eine Registry) und den Ordner `networks/prod/greeter`; darin liegt auch der App-Key. Öffne den Port 4100 in der Firewall und verbinde dich mit der Adresse des Servers statt mit 127.0.0.1. Der Root bleibt bei dir.
+Dorthin bringst du das Image (zum Beispiel über eine Registry) und den Ordner `networks/prod/greeter`; darin liegt auch der App-Key. Öffne den Port 4100 in der Firewall für TCP und UDP und verbinde dich mit der Adresse des Servers statt mit 127.0.0.1. Der Root bleibt bei dir.
 
 ## Ausprobieren
 
@@ -232,7 +233,7 @@ Terminal 1:
 
 ```sh
 docker compose restart
-docker compose logs --tail 2
+docker compose logs --tail 3
 ```
 
 Ausgabe:
@@ -240,6 +241,7 @@ Ausgabe:
 ```text
 greeter-1  | Node <peer-id> is running. Stop it with Ctrl+C.
 greeter-1  | Listening on 0.0.0.0:4100
+greeter-1  | Listening on 0.0.0.0:4100 (QUIC)
 ```
 
 ### Beenden

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"net"
 	"testing"
 
@@ -53,5 +54,27 @@ func TestHelloRefusesANumber(t *testing.T) {
 	var e *alligator.CallError
 	if !errors.As(err, &e) || e.Code != 400 {
 		t.Fatalf("%v", err)
+	}
+}
+
+func TestPlayMovesAndEndsWithThePoints(t *testing.T) {
+	s, err := alligator.Source(t.Context(), connect(t), "my-service.play", 5)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var last any
+	for position, err := range alligator.Items(t.Context(), s) {
+		if err != nil {
+			t.Fatal(err)
+		}
+		last = position
+	}
+	// positions may be missing, the result is not; over TCP the newest one always arrives
+	if fmt.Sprint(last) != "[5 0]" {
+		t.Fatalf("last position %v", last)
+	}
+	points, err := alligator.StreamResult(t.Context(), s)
+	if err != nil || points != uint64(50) {
+		t.Fatalf("%v, %v", points, err)
 	}
 }

@@ -60,3 +60,18 @@ async fn hello_refuses_a_number() {
     assert_eq!(r.unwrap_err().code, 400);
     close_rpc(&conn);
 }
+
+#[tokio::test]
+async fn play_moves_and_ends_with_the_points() {
+    let conn = connect().await;
+    let s = source(&conn, "my-service.play", vec![Value::Int(5)]).await;
+    let s = s.unwrap();
+    let mut last = None;
+    while let Some(position) = stream_recv(&s).await.unwrap() {
+        last = Some(position);
+    }
+    // positions may be missing, the result is not; over TCP the newest one always arrives
+    assert_eq!(last, Some(Value::Array(vec![Value::Int(5), Value::Int(0)])));
+    assert_eq!(stream_result(&s).await.unwrap(), Value::Int(50));
+    close_rpc(&conn);
+}

@@ -137,7 +137,7 @@ fn service_file(path: &str, template: &str, s: &ServiceFiles) -> String {
         "package.json" => {
             with_library(template, s.code, s.lib).replace("node/node.json", s.node_json)
         }
-        "Dockerfile" => template.replace("EXPOSE 4100", &format!("EXPOSE {}", s.port)),
+        "Dockerfile" => template.replace("4100", &s.port.to_string()),
         _ => template.to_string(),
     };
     t.replace(SERVICE, s.name)

@@ -82,7 +82,8 @@ fn project() -> (Dir, PathBuf) {
         let path = net.join(s).join("node.json");
         let t = std::fs::read_to_string(&path).unwrap();
         let port = if s == "images" { "4100" } else { "4101" };
-        std::fs::write(&path, t.replace(&format!("/tcp/{port}"), "/tcp/0")).unwrap();
+        let t = t.replace(&format!("/tcp/{port}"), "/tcp/0");
+        std::fs::write(&path, t.replace(&format!("/udp/{port}/"), "/udp/0/")).unwrap();
     }
     (d, net)
 }
@@ -245,9 +246,12 @@ async fn another_developer_makes_a_dev_of_their_own() {
     assert_eq!((days_left(expiry), &bound), (90, &peer_of(&splat)));
     // the ports of the templates may be in use on this computer
     for f in [&images, &splat] {
-        let t = std::fs::read_to_string(f).unwrap();
-        let fixed = json(f)["listen"][0].as_str().unwrap().to_string();
-        std::fs::write(f, t.replacen(&fixed, "/ip4/127.0.0.1/tcp/0", 1)).unwrap();
+        let mut t = std::fs::read_to_string(f).unwrap();
+        for (nr, any) in ["tcp/0", "udp/0/quic-v1"].into_iter().enumerate() {
+            let fixed = json(f)["listen"][nr].as_str().unwrap().to_string();
+            t = t.replacen(&fixed, &format!("/ip4/127.0.0.1/{any}"), 1);
+        }
+        std::fs::write(f, t).unwrap();
     }
     ok(&other, "stack", &["allow", "images", "splat"]);
     let (a, b) = (start(&own, "images").await, start(&own, "splat").await);

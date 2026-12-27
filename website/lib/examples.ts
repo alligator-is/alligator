@@ -508,7 +508,7 @@ export const EXAMPLES: Example[] = [
 			},
 			{
 				code: [{ terminal: 1, text: lines("cd my-stack", "alligator run greeter") }],
-				output: lines("building greeter (Go) …", NODE_RUNS[1]!, "Listening on 127.0.0.1:4100"),
+				output: lines("building greeter (Go) …", NODE_RUNS[1]!, "Listening on 127.0.0.1:4100", "Listening on 127.0.0.1:4100 (QUIC)"),
 			},
 			{
 				code: [
@@ -633,8 +633,10 @@ export const EXAMPLES: Example[] = [
 				output: lines(
 					"greeter | Node <peer-id> is running. Stop it with Ctrl+C.",
 					"greeter | Listening on 127.0.0.1:4100",
+					"greeter | Listening on 127.0.0.1:4100 (QUIC)",
 					"guests  | Node <peer-id> is running. Stop it with Ctrl+C.",
 					"guests  | Listening on 127.0.0.1:4101",
+					"guests  | Listening on 127.0.0.1:4101 (QUIC)",
 				),
 			},
 			{
@@ -751,10 +753,10 @@ export const EXAMPLES: Example[] = [
 				code: [
 					{
 						terminal: 1,
-						text: lines("docker run -d --name greeter -p 4100:4100 -v ./networks/prod/greeter:/node greeter", "docker logs greeter"),
+						text: lines("docker run -d --name greeter -p 4100:4100 -p 4100:4100/udp -v ./networks/prod/greeter:/node greeter", "docker logs greeter"),
 					},
 				],
-				output: lines("New key created, this node has a new peer ID.", "Node <peer-id> is running. Stop it with Ctrl+C.", "Listening on 0.0.0.0:4100"),
+				output: lines("New key created, this node has a new peer ID.", "Node <peer-id> is running. Stop it with Ctrl+C.", "Listening on 0.0.0.0:4100", "Listening on 0.0.0.0:4100 (QUIC)"),
 			},
 			{
 				code: [{ terminal: 2, text: lines("mkdir caller", "cd caller", "alligator node whoami") }],
@@ -789,7 +791,7 @@ export const EXAMPLES: Example[] = [
 							"services:",
 							"  greeter:",
 							"    build: services/greeter",
-							'    ports: ["4100:4100"]',
+							'    ports: ["4100:4100", "4100:4100/udp"]',
 							'    volumes: ["./networks/prod/greeter:/node"]',
 							"    restart: unless-stopped",
 						),
@@ -802,8 +804,8 @@ export const EXAMPLES: Example[] = [
 		test: [
 			{ code: [{ terminal: 2, text: lines("alligator node call greeter.hello Anna", "alligator node call admin.status") }], output: lines('"Hello, Anna!"', "error: admin.status: 403 – not allowed: none of your tokens grants this method") },
 			{
-				code: [{ terminal: 1, text: lines("docker compose restart", "docker compose logs --tail 2") }],
-				output: lines("greeter-1  | Node <peer-id> is running. Stop it with Ctrl+C.", "greeter-1  | Listening on 0.0.0.0:4100"),
+				code: [{ terminal: 1, text: lines("docker compose restart", "docker compose logs --tail 3") }],
+				output: lines("greeter-1  | Node <peer-id> is running. Stop it with Ctrl+C.", "greeter-1  | Listening on 0.0.0.0:4100", "greeter-1  | Listening on 0.0.0.0:4100 (QUIC)"),
 			},
 			{ code: [{ terminal: 1, text: "docker compose down" }] },
 		],
@@ -911,6 +913,7 @@ export const EXAMPLES: Example[] = [
 					"New key created, this node has a new peer ID.",
 					"Node <peer-id> is running. Stop it with Ctrl+C.",
 					"Listening on 0.0.0.0:4100",
+					"Listening on 0.0.0.0:4100 (QUIC)",
 				),
 			},
 			{},

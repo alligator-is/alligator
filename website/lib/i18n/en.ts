@@ -286,13 +286,13 @@ export const en = {
 		serviceTitle: "3. Create a service",
 		serviceText: "Our service is called `greeter`. Pick your language:",
 		language: "Programming language",
-		codeText: "The service can already do two things: `greeter.hello` gives one answer, `greeter.count` sends several numbers one after another (a stream). Both are in one file:",
+		codeText: "The service can already do three things: `greeter.hello` gives one answer, `greeter.count` sends several numbers one after another (a stream), and `greeter.play` reports movements as in a game, where only the newest one counts. All of it is in one file:",
 		treeText: "Your code and the settings are kept apart. That way the same code can later run in another network too, for example on your server:",
 		files: "Folders",
 		runTitle: "4. Start it",
 		runText: "This command builds and starts all services of the project. It keeps running until you press Ctrl+C:",
 		output: "Output",
-		runKey: "At its first start the service creates its own key (`node.seed`). Its peer ID, its name in the network, comes from that key. The key is secret; the project's `.gitignore` keeps it out of Git. The first build with Rust takes a few minutes, after that it is quick.",
+		runKey: "At its first start the service creates its own key (`node.seed`). Its peer ID, its name in the network, comes from that key. The key is secret; the project's `.gitignore` keeps it out of Git. The first build with Rust takes a few minutes, after that it is quick. In Rust and Go the service can also be reached over QUIC, on the UDP port with the same number; Node.js cannot do that, so the last line is missing there.",
 		callTitle: "5. Call it",
 		callText: "Open a second terminal in the folder `my-stack`. `--node` says which service you mean:",
 		connectText: "You need not type `--node` every time: `node connect` remembers the service for this folder, in the file `admin.target.json`. It is always just one; for another service keep giving `--node` or connect again.",
@@ -305,7 +305,7 @@ export const en = {
 			"Select the node in the list, click `greeter.hello` under “Methods”, enter a name and click “Try it”.",
 		],
 		addTitle: "6. Add a method of your own",
-		addText: "Insert this entry at the end of the list, after `greeter.count`:",
+		addText: "Insert this entry at the end of the list, after `greeter.play`:",
 		addSaved: "Saving is enough: `alligator dev` builds the service again and restarts it. If it does not build, you see the error and the previous version keeps running.",
 		idText: "Every method has a name and a number (`id`). Only the short number goes over the wire, which saves data. Both may appear only once in a service, and your numbers start at 8; 0 to 7 belong to Alligator itself, for example for presenting rights and for invitations. Never give an old number to another method. In another service you may use the same numbers again.",
 		testTitle: "7. Test it",
@@ -750,7 +750,7 @@ export const en = {
 					},
 					{
 						title: "Start the container",
-						text: "`-v` mounts the folder with the settings as `/node`. At its first start the service creates its key there. Keep this folder: without it the service would have a new peer ID at the next start. On Linux the user 1000 must be allowed to write to it; if your user number is different, first run `sudo chown -R 1000 networks/prod/greeter`.",
+						text: "`-v` mounts the folder with the settings as `/node`. At its first start the service creates its key there. Keep this folder: without it the service would have a new peer ID at the next start. On Linux the user 1000 must be allowed to write to it; if your user number is different, first run `sudo chown -R 1000 networks/prod/greeter`. The second `-p` is for QUIC; a service in Node.js does not need it. On Windows the service says that others can read its key: a Windows folder always looks like that inside a container. There the rights count that the folder has in Windows.",
 					},
 					{
 						title: "Give the other computer an identity",
@@ -770,7 +770,7 @@ export const en = {
 					},
 					{
 						title: "On the real server",
-						text: "Two things go there: the image (for example through a registry) and the folder `networks/prod/greeter`, which also holds the app key. Open port 4100 in the firewall and connect to the address of the server instead of 127.0.0.1. The root stays with you.",
+						text: "Two things go there: the image (for example through a registry) and the folder `networks/prod/greeter`, which also holds the app key. Open port 4100 in the firewall for TCP and UDP and connect to the address of the server instead of 127.0.0.1. The root stays with you.",
 					},
 				],
 				test: [
@@ -1030,7 +1030,7 @@ export const en = {
 				intro: "QUIC delivers data reliably like TCP, but runs over UDP. Every call has a stream of its own in it: when a packet is lost, only the call it belongs to waits. Over TCP all of them wait. You turn QUIC on with a second address in node.json; methods, tokens and encryption stay the same. Nodes in Rust and Go, the command `alligator` and the app can do it. Node.js and browsers skip the address and take TCP or WebSocket.",
 				needs: [
 					"The tutorial “Your first node”: the folder `first-node` with the node, and the second device in `device-b`.",
-					"The command `alligator` from version `2.0.0-alpha.2` on. Rust needs a C compiler to build it.",
+					"The command `alligator` from version `2.0.0-alpha.3` on. Rust needs a C compiler to build it.",
 				],
 				panels: "Packets lost:",
 				charts: [
@@ -1041,12 +1041,12 @@ export const en = {
 					{ title: "New connection with one call", text: "Milliseconds; half of them were this fast. The whole handshake is in it (profile `pq`).", unit: " ms" },
 				],
 				steps: [
-					{ title: "Add the second address", text: "Stop the node, extend `listen` in `node.json` and start it again. `/udp/4100/quic-v1` means QUIC on UDP port 4100. The number may be the same as for TCP. Leave the TCP address in place, for those who cannot do QUIC or are in a network that blocks UDP." },
+					{ title: "Add the second address", text: "Stop the node, extend `listen` in `node.json` and start it again. `/udp/4100/quic-v1` means QUIC on UDP port 4100. The number may be the same as for TCP. Leave the TCP address in place, for those who cannot do QUIC or are in a network that blocks UDP. A service in Rust or Go that you create with `alligator new service` has both addresses from the start." },
 					{ title: "Create the ticket again", text: "A ticket names the addresses the node had when it was made. The new one names both. Whoever looks for the node by its peer ID alone finds both addresses in the DHT; the search in the LAN (mDNS) names only the one for TCP." },
 					{ title: "Watch who connects", text: "`node peers --live` shows every connection as it opens or closes. The end of the line says what it runs over: `over=quic`, `over=tcp` or `over=ws`. Your own command talks to the node on the same computer and is listed as `local`. Leave it running." },
 					{ title: "Call the node", text: "The second device now has two addresses and starts with QUIC. If nobody answers there for 250 ms, it tries TCP as well; the connection that is ready first stays. The last two lines appear in terminal 2." },
 					{ title: "On a server", text: "With `0.0.0.0` the node accepts connections from the network. The firewall then has to let port 4100 through for TCP and for UDP; with Docker you publish both: `-p 4100:4100 -p 4100:4100/udp`. If `alligator run` says that Linux gives the QUIC port little room, the node runs all the same; the message names the setting that gives it more. If a node should never connect to others over QUIC, its node.json says `\"connect\": { \"quic\": false }`." },
-					{ title: "When only the newest value counts", text: "With movements in a game or with readings nobody should wait for a lost value once there is a newer one. One entry in the description of the method is enough: `delivery` with the value `fast`, for streams and notify. Over QUIC every item then goes on its own and is not sent again. It can be missing, even the last one, but never comes twice and never in the wrong order; with its frame it has at most 1024 bytes. What has to arrive belongs in the result or in another method. In a measurement with Go 5 of 100 packets were lost, and there and back they took 40 ms: 99 of 100 ordinary items were at most 119 ms old when they arrived, fast ones 21 ms. Over TCP, WebSocket and with Node.js everything still goes through the connection in order, only the sender does not wait: a new item takes the place of one that has not gone out yet. This comes with the alpha after `2.0.0-alpha.2`." },
+					{ title: "When only the newest value counts", text: "With movements in a game or with readings nobody should wait for a lost value once there is a newer one. One entry in the description of the method is enough: `delivery` with the value `fast`, for streams and notify. Over QUIC every item then goes on its own and is not sent again. It can be missing, even the last one, but never comes twice and never in the wrong order; with its frame it has at most 1024 bytes. What has to arrive belongs in the result or in another method. In a measurement with Go 5 of 100 packets were lost, and there and back they took 40 ms: 99 of 100 ordinary items were at most 119 ms old when they arrived, fast ones 21 ms. Over TCP, WebSocket and with Node.js everything still goes through the connection in order, only the sender does not wait: a new item takes the place of one that has not gone out yet." },
 				],
 				test: [
 					{ title: "Without UDP it takes TCP", text: "For QUIC the call gets a port nobody listens on, as behind a firewall that blocks UDP. It takes a quarter of a second longer, and terminal 2 shows `over=tcp`." },

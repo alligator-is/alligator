@@ -11,6 +11,7 @@ const node = await runNode(process.argv[2] ?? "node/node.json", {
 	process.exit(1)
 })
 if (node.newKey) console.log("New key created, this node has a new peer ID.")
+if (node.seedReadable) console.error("Other users can read the key file and pass for this node: chmod 600")
 
 // Ctrl+C, and SIGTERM from Docker, systemd and Kubernetes
 const stop = () => void node.close().then(() => process.exit(0))

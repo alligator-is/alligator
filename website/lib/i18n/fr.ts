@@ -288,13 +288,13 @@ export const fr: Dict = {
 		serviceTitle: "3. Créer un service",
 		serviceText: "Notre service s’appelle `greeter`. Choisissez votre langage :",
 		language: "Langage de programmation",
-		codeText: "Le service sait déjà faire deux choses : `greeter.hello` donne une réponse, `greeter.count` envoie plusieurs nombres l’un après l’autre (un flux). Les deux sont dans un seul fichier :",
+		codeText: "Le service sait déjà faire trois choses : `greeter.hello` donne une réponse, `greeter.count` envoie plusieurs nombres l’un après l’autre (un flux), et `greeter.play` annonce des mouvements comme dans un jeu, où seul le plus récent compte. Tout est dans un seul fichier :",
 		treeText: "Votre code et les réglages sont séparés. Ainsi, le même code pourra plus tard tourner dans un autre réseau, par exemple sur votre serveur :",
 		files: "Dossiers",
 		runTitle: "4. Démarrer",
 		runText: "Cette commande compile et démarre tous les services du projet. Elle continue jusqu’à ce que vous appuyiez sur Ctrl+C :",
 		output: "Sortie",
-		runKey: "Au premier démarrage, le service crée sa propre clé (`node.seed`). Son identifiant de pair, c’est-à-dire son nom dans le réseau, en découle. La clé est secrète ; le `.gitignore` du projet la tient hors de Git. La première compilation avec Rust prend quelques minutes, ensuite c’est rapide.",
+		runKey: "Au premier démarrage, le service crée sa propre clé (`node.seed`). Son identifiant de pair, c’est-à-dire son nom dans le réseau, en découle. La clé est secrète ; le `.gitignore` du projet la tient hors de Git. La première compilation avec Rust prend quelques minutes, ensuite c’est rapide. En Rust et en Go, le service est aussi joignable par QUIC, sur le port UDP de même numéro ; Node.js ne sait pas le faire, la dernière ligne y manque.",
 		callTitle: "5. Appeler",
 		callText: "Ouvrez un second terminal dans le dossier `my-stack`. `--node` indique de quel service il s’agit :",
 		connectText: "Inutile de taper `--node` à chaque fois : `node connect` retient le service pour ce dossier, dans le fichier `admin.target.json`. Il n’y en a toujours qu’un ; pour un autre service, indiquez encore `--node` ou connectez-vous de nouveau.",
@@ -307,7 +307,7 @@ export const fr: Dict = {
 			"Sélectionnez le nœud dans la liste, cliquez sur `greeter.hello` sous « Méthodes », saisissez un nom et cliquez sur « Essayer ».",
 		],
 		addTitle: "6. Ajouter votre propre méthode",
-		addText: "Insérez cette entrée à la fin de la liste, après `greeter.count` :",
+		addText: "Insérez cette entrée à la fin de la liste, après `greeter.play` :",
 		addSaved: "Il suffit d’enregistrer : `alligator dev` recompile le service et le redémarre. S’il ne compile pas, vous voyez l’erreur et la version précédente continue de tourner.",
 		idText: "Chaque méthode a un nom et un numéro (`id`). Seul le numéro, court, passe sur la ligne, ce qui économise des données. Les deux ne peuvent apparaître qu’une fois dans un service, et vos numéros commencent à 8 ; 0 à 7 sont réservés à Alligator, par exemple pour présenter des droits et pour les invitations. Ne donnez jamais un ancien numéro à une autre méthode. Dans un autre service, vous pouvez réutiliser les mêmes numéros.",
 		testTitle: "7. Tester",
@@ -773,7 +773,7 @@ export const fr: Dict = {
 					},
 					{
 						title: "Démarrer le conteneur",
-						text: "`-v` monte le dossier des réglages sous `/node`. Au premier démarrage, le service y crée sa clé. Conservez ce dossier : sans lui, le service aurait un nouvel identifiant de pair au prochain démarrage. Sous Linux, l’utilisateur 1000 doit pouvoir y écrire ; si votre numéro d’utilisateur est différent, lancez d’abord `sudo chown -R 1000 networks/prod/greeter`.",
+						text: "`-v` monte le dossier des réglages sous `/node`. Au premier démarrage, le service y crée sa clé. Conservez ce dossier : sans lui, le service aurait un nouvel identifiant de pair au prochain démarrage. Sous Linux, l’utilisateur 1000 doit pouvoir y écrire ; si votre numéro d’utilisateur est différent, lancez d’abord `sudo chown -R 1000 networks/prod/greeter`. Le second `-p` sert à QUIC ; un service en Node.js n’en a pas besoin. Sous Windows, le service signale que d’autres peuvent lire sa clé : un dossier Windows apparaît toujours ainsi dans un conteneur. Ce sont alors les droits du dossier dans Windows qui comptent.",
 					},
 					{
 						title: "Donner une identité à l’autre ordinateur",
@@ -793,7 +793,7 @@ export const fr: Dict = {
 					},
 					{
 						title: "Sur le vrai serveur",
-						text: "Vous y apportez l’image (par exemple par un registre) et le dossier `networks/prod/greeter`, qui contient aussi la clé d’application. Ouvrez le port 4100 dans le pare-feu et connectez-vous à l’adresse du serveur au lieu de 127.0.0.1. Le root reste chez vous.",
+						text: "Vous y apportez l’image (par exemple par un registre) et le dossier `networks/prod/greeter`, qui contient aussi la clé d’application. Ouvrez le port 4100 dans le pare-feu pour TCP et UDP et connectez-vous à l’adresse du serveur au lieu de 127.0.0.1. Le root reste chez vous.",
 					},
 				],
 				test: [
@@ -1052,7 +1052,7 @@ export const fr: Dict = {
 				intro: "QUIC achemine les données de façon fiable comme TCP, mais passe par UDP. Chaque appel y a son propre flux : si un paquet se perd, seul l’appel auquel il appartient attend. Avec TCP, tous attendent. Vous activez QUIC avec une deuxième adresse dans node.json ; les méthodes, les jetons et le chiffrement restent les mêmes. Les nœuds en Rust et en Go, la commande `alligator` et l’application savent le faire. Node.js et les navigateurs ignorent cette adresse et prennent TCP ou WebSocket.",
 				needs: [
 					"Le tutoriel « Votre premier nœud » : le dossier `first-node` avec le nœud et le deuxième appareil dans `device-b`.",
-					"La commande `alligator` à partir de la version `2.0.0-alpha.2`. Pour la compiler, Rust a besoin d’un compilateur C.",
+					"La commande `alligator` à partir de la version `2.0.0-alpha.3`. Pour la compiler, Rust a besoin d’un compilateur C.",
 				],
 				panels: "Paquets perdus :",
 				charts: [
@@ -1063,12 +1063,12 @@ export const fr: Dict = {
 					{ title: "Nouvelle connexion avec un appel", text: "En millisecondes ; la moitié a été aussi rapide. Tout le handshake y est compris (profil `pq`).", unit: " ms" },
 				],
 				steps: [
-					{ title: "Ajouter la deuxième adresse", text: "Arrêtez le nœud, complétez `listen` dans `node.json` et redémarrez-le. `/udp/4100/quic-v1` signifie QUIC sur le port UDP 4100. Le numéro peut être le même que pour TCP. Gardez l’adresse TCP, pour ceux qui ne connaissent pas QUIC ou dont le réseau bloque UDP." },
+					{ title: "Ajouter la deuxième adresse", text: "Arrêtez le nœud, complétez `listen` dans `node.json` et redémarrez-le. `/udp/4100/quic-v1` signifie QUIC sur le port UDP 4100. Le numéro peut être le même que pour TCP. Gardez l’adresse TCP, pour ceux qui ne connaissent pas QUIC ou dont le réseau bloque UDP. Un service en Rust ou en Go créé avec `alligator new service` a les deux adresses dès le départ." },
 					{ title: "Recréer le ticket", text: "Un ticket nomme les adresses que le nœud avait à sa création. Le nouveau nomme les deux. Qui cherche le nœud par son seul ID de pair trouve les deux adresses dans la DHT ; la recherche dans le réseau local (mDNS) ne nomme que celle de TCP." },
 					{ title: "Regarder qui se connecte", text: "`node peers --live` montre chaque connexion quand elle s’ouvre ou se ferme. La fin de la ligne dit par où elle passe : `over=quic`, `over=tcp` ou `over=ws`. Votre propre commande parle au nœud sur le même ordinateur et apparaît comme `local`. Laissez-la tourner." },
 					{ title: "Appeler le nœud", text: "Le deuxième appareil a maintenant deux adresses et commence par QUIC. Si personne n’y répond pendant 250 ms, il essaie aussi TCP ; la première connexion établie reste. Les deux dernières lignes apparaissent dans le terminal 2." },
 					{ title: "Sur un serveur", text: "Avec `0.0.0.0`, le nœud accepte les connexions du réseau. Le pare-feu doit alors laisser passer le port 4100 pour TCP et pour UDP ; avec Docker, vous publiez les deux : `-p 4100:4100 -p 4100:4100/udp`. Si un nœud en Go signale sous Linux un petit tampon de réception, il fonctionne quand même ; l’adresse dans le message dit comment l’agrandir. Si un nœud ne doit jamais se connecter à d’autres par QUIC, son node.json contient `\"connect\": { \"quic\": false }`." },
-					{ title: "Quand seule la valeur la plus récente compte", text: "Pour des mouvements dans un jeu ou des mesures, personne ne devrait attendre une valeur perdue quand il y en a déjà une plus récente. Une indication dans la description de la méthode suffit : `delivery` avec la valeur `fast`, pour les flux et notify. Par QUIC, chaque item part alors seul et n’est pas renvoyé. Il peut manquer, même le dernier, mais n’arrive jamais deux fois ni dans le mauvais ordre ; avec son cadre, il a au plus 1024 octets. Ce qui doit arriver a sa place dans le résultat ou dans une autre méthode. Lors d’une mesure avec Go, 5 paquets sur 100 se perdaient, avec 40 ms aller-retour : 99 items ordinaires sur 100 avaient au plus 119 ms à l’arrivée, les rapides 21 ms. Par TCP, WebSocket et avec Node.js, tout passe toujours dans l’ordre par la connexion, mais l’expéditeur n’attend pas : un nouvel item remplace celui qui n’est pas encore parti. Cela arrive avec l’alpha après `2.0.0-alpha.2`." },
+					{ title: "Quand seule la valeur la plus récente compte", text: "Pour des mouvements dans un jeu ou des mesures, personne ne devrait attendre une valeur perdue quand il y en a déjà une plus récente. Une indication dans la description de la méthode suffit : `delivery` avec la valeur `fast`, pour les flux et notify. Par QUIC, chaque item part alors seul et n’est pas renvoyé. Il peut manquer, même le dernier, mais n’arrive jamais deux fois ni dans le mauvais ordre ; avec son cadre, il a au plus 1024 octets. Ce qui doit arriver a sa place dans le résultat ou dans une autre méthode. Lors d’une mesure avec Go, 5 paquets sur 100 se perdaient, avec 40 ms aller-retour : 99 items ordinaires sur 100 avaient au plus 119 ms à l’arrivée, les rapides 21 ms. Par TCP, WebSocket et avec Node.js, tout passe toujours dans l’ordre par la connexion, mais l’expéditeur n’attend pas : un nouvel item remplace celui qui n’est pas encore parti." },
 				],
 				test: [
 					{ title: "Sans UDP, cela passe par TCP", text: "Pour QUIC, l’appel reçoit un port sur lequel personne n’écoute, comme derrière un pare-feu qui bloque UDP. Il dure un quart de seconde de plus, et le terminal 2 montre `over=tcp`." },

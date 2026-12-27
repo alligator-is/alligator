@@ -30,7 +30,6 @@ Punkt ist am Code geprüft: vor der Arbeit daran nachsehen, ob er noch gilt.
 
 | Kennung | Archiv | Punkt |
 |---|---|---|
-| K7, Rest | 32 | Die Vorlagen von `alligator new` sollen auch warnen, wenn andere die Seed-Datei lesen dürfen (`seedReadable`), sobald eine Alpha das Feld hat; vorher ließe sich ein neuer Service nicht übersetzen. Dann in der Anleitung für Docker sagen, dass ein Ordner von Windows im Container immer für alle lesbar aussieht. |
 | 4c.7 | 68 | Ob das Annehmen einer Einladung ohne laufenden Knoten auch mDNS oder `$lookup` nutzen soll. |
 | RF19 | 68 | Eine Einladung für ein eigenes Gerät (`--device`) geht über ein Relay nicht: Sie wird zu lang für den QR-Code. |
 | DB9 | 69 | Die Abfrage der Firewall beim Lauschen auf `0.0.0.0` über UDP ist nie von Hand geprüft worden. |
@@ -43,7 +42,6 @@ Punkt ist am Code geprüft: vor der Arbeit daran nachsehen, ob er noch gilt.
 | Schritt 8 | PN1 | Ob `alligator dev <app>` auch Apps starten soll. |
 | ES3 | ES | Go: den Einmal-Schlüssel von ML-KEM mit `runtime/secret` löschen, sobald es ohne Schalter zu Go gehört (Entscheidung des Nutzers, 2026-12-27). Bei jeder neuen Go-Version nachsehen. |
 | ES6 | ES | Die Schlüssel einer Verbindung auch an ihrem Ende überschreiben, nicht nur loslassen. |
-| QU3, Rest | QU3 | Mit der nächsten Alpha: ein Beispiel mit `"delivery": "fast"` (Bewegung schnell, Punkte zuverlässig) in den Vorlagen von `alligator new`, und in der Anleitung „QUIC neben TCP“ den Satz über die Alpha nach `2.0.0-alpha.2` streichen (fünf Sprachen). |
 | MB25 | MB | Tests suchen einen freien Port und geben ihn kurz frei; unter Last nimmt ihn selten ein anderes Programm. |
 
 **Bewusst so gelassen** (Gründe im Archiv)
@@ -278,7 +276,7 @@ entschieden: trotzdem bauen.** Was gilt und in welchen Schritten, steht unten be
 | QU4k | **TCP und QUIC gehen beide** | Der Wettlauf aus 12.1 bleibt, der erste vollständige Handshake gewinnt. Bei gleicher IP beginnt QUIC, TCP folgt 250 ms später. Scheitert QUIC und gelingt TCP, beginnt bei diesem Peer 30 min lang TCP, bis zum nächsten Netzwechsel. Eine offene TCP-Verbindung wird nicht gegen QUIC getauscht, und 5.2 bleibt unverändert: Beide gelten als direkt. |
 | QU4l | **UDP gesperrt** | Kein Fehler, der Knoten nimmt TCP oder WebSocket; es kostet einmal 250 ms. Ein Knoten mit QUIC SOLL auch TCP anbieten; tut er es nicht, warnt er beim Start. `admin.status` und die App zeigen, worüber eine Verbindung läuft. |
 | QU4m | **Browser** | Rohes QUIC können sie nicht, nur WebTransport über HTTP/3. Neu gegenüber QU1: `exportKeyingMaterial` steht jetzt in den aktuellen Fassungen von Chrome (159), Firefox (seit 155) und Safari (27.3), QU4a und QU4c wären also auch dort möglich. Nicht in Teil 2, sondern ein eigener Schritt danach: Es braucht je Sprache ein weiteres Paket, und das Zertifikat darf nur 14 Tage gelten, sein Hash muss also immer frisch in der Adresse stehen. Bis dahin WebSocket. |
-| QU4n | **Schalter** | Lauschen: ein Eintrag in `listen`, z. B. `/ip4/0.0.0.0/udp/4100/quic-v1`. Ohne ihn öffnet der Knoten keinen Port, QUIC ist also **standardmäßig aus**. Wählen: `"quic": true` oder `false` in `connect`, Standard `true`, wirkt nur bei Peers, die eine QUIC-Adresse nennen. In die Vorlagen von `alligator new` erst, wenn eine Alpha damit gelaufen ist. |
+| QU4n | **Schalter** | Lauschen: ein Eintrag in `listen`, z. B. `/ip4/0.0.0.0/udp/4100/quic-v1`. Ohne ihn öffnet der Knoten keinen Port, QUIC ist also **standardmäßig aus**. Wählen: `"quic": true` oder `false` in `connect`, Standard `true`, wirkt nur bei Peers, die eine QUIC-Adresse nennen. Ein neuer Service in Rust oder Go bekommt den Eintrag von `alligator new` gleich mit (VQ, Archiv). |
 | QU4o | **TypeScript** | Kennt Adressen, Schalter und Namen, wählt aber kein QUIC. Ein Eintrag mit `quic-v1` in `listen` ist dort ein Fehler beim Start mit klarem Text. QUIC-Adressen überspringt es und nimmt die nächste. Nachziehen, sobald `node:quic` in den offiziellen Programmen steckt und einen Exporter hat. |
 | QU4p | **Metadaten** (5.3) | Stufe 1: dieselben `PAD`-Regeln auf jedem Stream. Stufe 2 (fester Takt) bleibt bei TCP und WebSocket, weil QUIC eigene Pakete dazwischen sendet (Bestätigungen, Wiederholungen); ein solcher Knoten lauscht und wählt nicht über QUIC. Ein Beobachter erkennt QUIC und den Protokollnamen (ALPN). Ein Fremder bekommt vom Knoten TLS-Antworten, aber wie heute weder Peer-ID noch einen Hinweis auf den `appKey`. |
 | QU4q | **Grenzen** (9.2) | Absender lassen sich bei UDP fälschen. Ab einer Zahl halb offener Verbindungen verlangt der Knoten darum erst den Rückweg (`Retry`, RFC 9000 8.1); die Grenzen je IP zählen erst danach. Lebenszeichen des Transports alle 20 s, weil Router UDP früher vergessen als TCP (dort 30 s, 5). |
@@ -762,7 +760,7 @@ QUIC-Adressen mit `400`. Alte und neue Knoten verstehen sich: QUIC-Adressen gehe
 - **QU4zze, zwei leere Kacheln** (alt, erledigt 2026-12-26): Auf Französisch, Italienisch und Spanisch fehlten der Webseite die Anleitungen `port-forwarding`
   und `network-key`. Es gibt sie jetzt in allen fünf Sprachen. Fehlt einer Sprache eine Anleitung, bricht der Build ab (`guideText`). Verweist eine
   Anleitung auf einen Abschnitt, den eine ältere Übersetzung der SPEC nicht hat, fällt nur dieser Verweis weg.
-- **Noch offen:** Die Vorlagen von `alligator new` bekommen QUIC, wenn eine Alpha damit gelaufen ist (QU4n).
+- **Vorlagen (2026-12-27):** `alligator new` trägt QUIC bei Rust und Go ein (VQ, Archiv).
 
 **Mit der Durchsicht zusammengeführt** (2026-12-26, SPEC 0.174: 5.6, 6.5, 9.2, 12.2): Während QU4 entstand, bekamen TCP und WebSocket neue Regeln
 (HS, IN, DS). Sie gelten jetzt auch über QUIC. Dieselben Fälle prüfen `go/quic_limits_test.go` und `rust/tests/quic_limits.rs`.
