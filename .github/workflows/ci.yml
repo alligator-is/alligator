@@ -200,6 +200,8 @@ jobs:
           restore-keys: cargo-${{ runner.os }}-
       # Builds the drivers itself; all parts listen on 127.0.0.1 only.
       - run: node .github/annotate.mjs node interop/run.ts
+      # The own Noise code in TypeScript against flynn/noise and snow, with random input (ZN)
+      - run: node .github/annotate.mjs node interop/noise.ts
       # Projects as `alligator new` creates them: built, tested and called in each language (PN1).
       - run: node .github/annotate.mjs node interop/new.ts
       - run: node .github/annotate.mjs node interop/new-app.ts

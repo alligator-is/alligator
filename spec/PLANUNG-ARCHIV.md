@@ -8055,3 +8055,20 @@ bekommt, dessen Gegenseite lebt.
 
 Alte und neue Knoten verstehen sich: `$ping` beantwortet jeder, nach `$goaway` mit `421`, und auch das zählt.
 
+### ZN Eigener Noise-Code gegen zwei Bibliotheken (2026-12-27, SPEC unverändert)
+
+TypeScript hat einen eigenen Noise-Code, Go nutzt `flynn/noise`, Rust `snow`. Feste Testvektoren prüfen nur Fälle, an die jemand gedacht hat. `node interop/noise.ts`
+würfelt: Schlüssel, Prolog, Längen und Inhalte, dann ein Handshake und einige Nachrichten danach. Der Zufall kommt aus einem Startwert, der in der Ausgabe
+steht; damit lässt sich jeder Fall wiederholen.
+
+| Geprüft | Erwartet |
+|---|---|
+| beide Nachrichten des Handshakes, sein Hash, die Nachrichten danach (einmal 600, damit der Zähler zwei Byte braucht) | in allen drei Bibliotheken Byte für Byte gleich |
+| eine unterwegs geänderte Nachricht: ein Bit, kürzer, länger, ein Schlüssel kleiner Ordnung | alle drei lehnen ab |
+| eine Nachricht, an der alles stimmt, außer dass ein DH nur Nullen ergibt (SPEC 4) | alle drei lehnen ab |
+| die Suche nach dem passenden `appKey` (2.6), in allen drei Sprachen eigener Code | dasselbe Ergebnis |
+
+**Ergebnis:** 4 500 zufällige Handshakes, 81 000 Vergleiche, kein Unterschied. Zur Probe absichtlich falsch gemacht, findet der Vergleich beides: einen Zähler,
+der nach 255 überläuft, und eine fehlende Prüfung auf Nullen. Die dritte Zeile kam erst dadurch dazu; vorher fiel die zweite Änderung nicht auf.
+
+Eine Prüfung von außen ersetzt das nicht: Es zeigt, dass der Code rechnet wie zwei verbreitete Bibliotheken, nicht, dass es keine Lücken gibt.

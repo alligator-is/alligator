@@ -86,6 +86,9 @@ The READMEs of the three Biscuit libraries say nothing about audits; the
   libraries have to give the same bytes.
 - **Interop** (`node interop/run.ts`): each language as client against each as server, both
   profiles, with wrong keys, wrong `appKey`, wrong profile, and rights.
+- **Noise compared** (`node interop/noise.ts`): random handshakes, with fixed one-time keys, through
+  our own TypeScript code, `flynn/noise` and `snow`. Every byte has to be the same, and all three have to
+  refuse changed messages and those with a DH of zeros.
 - **Fuzzing**, longer every night: CBOR, frames, HELLO, manifest, addresses, peer IDs, DHT
   messages and the state machine of a call; in Go also the token check, compared with the protobuf
   library. **Not fuzzed yet:** revocations, invitations, tickets and address records.

@@ -1026,3 +1026,5 @@ Phase 3b (Admin-API, Schritte in PLANUNG.md, Abschnitt 5b):
   dafür im Leerlauf 25 statt 14 MiB. Wer mit `alligator new service` anfängt, hat es im Dockerfile. Am Protokoll ändert sich nichts.
 - Neue Services mit QUIC und schnellen Daten (VQ, 2026-12-27): `alligator new service` schreibt bei Rust und Go gleich die QUIC-Adresse mit hinein und in allen drei
   Sprachen die Methode `play` als Beispiel für schnelle Daten. Dürfen andere die Seed-Datei lesen, warnt der Service beim Start.
+- Noise verglichen (ZN, 2026-12-27): `node interop/noise.ts` lässt den eigenen Noise-Code in TypeScript mit zufälligen Eingaben gegen `flynn/noise` und `snow`
+  laufen. 4 500 Handshakes, kein Unterschied. Läuft jetzt bei jedem Prüflauf mit.
