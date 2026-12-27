@@ -60,6 +60,18 @@ type poolDial struct {
 	// hints of all callers; those of the later ones join the running race through more
 	hints [][]byte
 	more  chan [][]byte
+	// waive is closed once an attempt over this peer, a relay, waits for the dial: it needs no places
+	// any more
+	waive  chan struct{}
+	waived bool
+}
+
+// waivePlace: whoever waits for the dial holds a place already. Under Pool.mu.
+func waivePlace(d *poolDial) {
+	if d.waive != nil && !d.waived {
+		d.waived = true
+		close(d.waive)
+	}
 }
 
 // joinDial gives the hints of another caller to a dial that runs already. Under Pool.mu.

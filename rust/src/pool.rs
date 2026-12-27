@@ -86,6 +86,8 @@ pub(crate) struct DialState {
     /// Hints of all callers; those of the later ones join the running race through `more`.
     pub(crate) hints: Vec<Vec<u8>>,
     more: Option<mpsc::Sender<Vec<Vec<u8>>>>,
+    /// True once an attempt over this peer, a relay, waits for the dial: it needs no places any more.
+    pub(crate) waive: watch::Sender<bool>,
 }
 
 /// A dial that takes no further hints.
@@ -94,6 +96,7 @@ pub(crate) fn dial_state(ended: watch::Receiver<Option<Result<(), PoolError>>>) 
         ended,
         hints: Vec::new(),
         more: None,
+        waive: watch::channel(false).0,
     }
 }
 
@@ -107,6 +110,7 @@ pub(crate) fn dial_state_with(
         ended,
         hints: hints.to_vec(),
         more: Some(more),
+        waive: watch::channel(false).0,
     };
     (state, joined)
 }

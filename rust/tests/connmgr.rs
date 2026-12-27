@@ -440,6 +440,49 @@ async fn over_a_relay_one_place_is_enough() {
     assert!(rpc_relayed(&c));
 }
 
+/// An own dial to a relay needs no place once an attempt over the relay waits for it (4f.9, finding 5).
+#[tokio::test]
+async fn dial_to_a_relay_needs_no_place_once_awaited() {
+    let (r, ts, ra) = relayed_setup("awaited", &[0x31]).await;
+    let code = r#"right("node.relay.connect"); right("echo");"#;
+    let other = node("awaited-o", r#", "connect": false"#, 0x34, code, None).await;
+    dial_over_relay(&other.n, &ts[0].n, &ra).await; // the reservation holds
+    let one = r#", "connect": false, "limits": {"datalogTimeMs": 1000, "dials": 1}"#;
+    let a = node("awaited-a", one, 0x32, code, None).await;
+    // somebody who never answers has the only place; then the way over the relay waits for it, then the
+    // dial to the relay
+    let ln = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = ln.local_addr().unwrap().port();
+    let silent = parse_multiaddr(&format!("/ip4/127.0.0.1/tcp/{port}")).unwrap();
+    let connect = async |peer: &PeerId, addr: Vec<u8>, after: u64| {
+        tokio::time::sleep(Duration::from_millis(after)).await;
+        let o = ConnectOptions {
+            addrs: vec![addr],
+            ..Default::default()
+        };
+        node_connect(&a.n, peer, &o).await
+    };
+    let (nobody, relay) = (id(50), addr_of(&r.n));
+    let (_, over, own, start) = tokio::join!(
+        connect(&nobody, silent, 0),
+        connect(&ts[0].n.peer_id, ra.clone(), 300),
+        connect(&r.n.peer_id, relay, 400),
+        async {
+            let (s, _) = ln.accept().await.unwrap();
+            tokio::time::sleep(Duration::from_millis(600)).await;
+            drop(s);
+            std::time::Instant::now()
+        }
+    );
+    assert!(rpc_relayed(&over.unwrap()));
+    assert!(!rpc_closed(&own.unwrap()));
+    assert!(
+        start.elapsed() < Duration::from_secs(10),
+        "only at the deadline"
+    );
+    assert_eq!(node_conns(&a.n, &r.n.peer_id).len(), 1);
+}
+
 /// `node.nat.punch` only with a TCP address to listen on (12.4, P1).
 #[tokio::test]
 async fn punch_only_with_a_listener() {

@@ -139,7 +139,7 @@ func nodeFind(ctx context.Context, n *RunningNode, peer PeerID, hints [][]byte, 
 			_, _, viaRelay := RelayBase(a)
 			// a relay attempt counts once: its dial to the relay takes no place of its own
 			if how.slot {
-				release, err := AcquireDial(ctx, n.dialLimits)
+				release, err := acquireDialUnless(ctx, n.dialLimits, how.waive)
 				if err != nil {
 					return nil, err
 				}

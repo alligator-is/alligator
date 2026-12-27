@@ -79,6 +79,9 @@ type dialHow struct {
 	search, slot bool
 	// more: hints of callers that join the running dial
 	more <-chan [][]byte
+	// waive is closed once an attempt over this peer, a relay, waits for the running dial: it needs no
+	// places any more
+	waive <-chan struct{}
 }
 
 // managerDial dials the hints and, with how.search, the addresses of all sources (VM4), and
@@ -435,10 +438,14 @@ func connectWith(ctx context.Context, m *manager, peer PeerID, o ConnectOptions,
 				}
 				succeeded(m, peer) // new hints: back to 1 s
 			}
-			d = &poolDial{done: make(chan struct{}), hints: o.Addrs, more: make(chan [][]byte, dialJoins)}
+			d = &poolDial{done: make(chan struct{}), hints: o.Addrs, more: make(chan [][]byte, dialJoins), waive: make(chan struct{})}
 			p.dialing[key] = d
 		} else {
 			joinDial(d, o.Addrs)
+			// whoever waits here holds a place: the dial must not wait for one itself (4f.9, finding 5)
+			if !how.slot {
+				waivePlace(d)
+			}
 		}
 		p.mu.Unlock()
 		if !waiting {
@@ -448,7 +455,7 @@ func connectWith(ctx context.Context, m *manager, peer PeerID, o ConnectOptions,
 				timeout = ConnectTimeout
 			}
 			dctx, cancel := context.WithTimeout(ctx, timeout)
-			how.more = d.more
+			how.more, how.waive = d.more, d.waive
 			c, err := m.dial(dctx, peer, o.Addrs, how)
 			cancel()
 			p.mu.Lock()

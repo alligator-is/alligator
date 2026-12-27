@@ -1,4 +1,4 @@
-# Alligator v2 – Protokoll-Spezifikation (Entwurf 0.184)
+# Alligator v2 – Protokoll-Spezifikation (Entwurf 0.185)
 
 Ziel: verschlüsseltes Peer-to-Peer-RPC mit **minimalem Traffic**, nativ implementierbar in
 Rust, Go und JS/TS ohne FFI. Nachfolger von Alligator 1.x (secret-handshake +
@@ -3456,7 +3456,7 @@ Jeder Knoten MUSS die folgenden Ressourcen begrenzen. Die Werte sind Empfehlunge
 | Cache statischer ML-KEM-Schlüssel | 10 000 Einträge | am längsten nicht benutzten verdrängen |
 | Abruf statischer Schlüssel (4.1) pro IP (ohne den lokalen Transport) | 10 pro Minute | Verbindung ohne Antwort schließen; Eintrag `rejected` mit `keyFetch` (9.3) |
 | Neuaufbau für statische Schlüssel (4.1) | 2 pro Verbindungswunsch | Verbindungsfehler |
-| gleichzeitige Verbindungsversuche des Verbindungsmanagers (12.1; auch mit `"connect": false`; ein Versuch über ein Relay ist einer, das Wählen des Relays dafür belegt keinen weiteren Platz) | 8 | warten, in der Reihenfolge ihres Starts |
+| gleichzeitige Verbindungsversuche des Verbindungsmanagers (12.1; auch mit `"connect": false`; ein Versuch über ein Relay ist einer, das Wählen des Relays dafür belegt keinen weiteren Platz, seit 0.185 auch dann nicht, wenn die Anwendung oder der Manager dieses Relay gerade selbst wählt: Sobald ein Versuch auf diese Verbindung wartet, braucht sie keinen Platz mehr) | 8 | warten, in der Reihenfolge ihres Starts |
 | `node.nat.dialback` pro Aufrufer | 8 pro Minute (bis 0.167: 4), dieselbe Adresse 1 Mal | `ERROR 429` |
 | `node.nat.dialback` gleichzeitig im Knoten | 4 | `ERROR 429` |
 | `node.load.watch` pro Verbindung | 1 | `ERROR 429` |
@@ -7023,7 +7023,7 @@ Im Code geprüft (Phase 4f, Verbindungsmanager, 0.111, 2026-12-23):
 - Wartezeiten, Grenzen, dauerhafte Peers, Hole Punching von selbst und Netzwechsel mit
   eingesetzter Uhr und eingesetzter Liste der Schnittstellen. Einen Platz unter `limits.dials`
   braucht jeder Versuch auch mit `"connect": false`; ein Versuch über ein Relay braucht genau
-  einen, auch wenn `dials` 1 ist.
+  einen, auch wenn `dials` 1 ist und die Anwendung dasselbe Relay gerade selbst wählt.
 - Verteiler: Nach einem Testaufruf ohne Aussage (`421`, Abbruch, `notify`) ist der nächste
   Aufruf der Testaufruf (`vectors/balance.json`, 7 Abläufe für Ausfälle).
 - `admin.config.get` zeigt alle Schlüssel aus 11.4 außer `v`, `seed`, `appKey` und `appKeyFile`.

@@ -164,6 +164,31 @@ test("over a relay one place among limits.dials is enough (VM17)", async (t) => 
 	assert.ok(relayedConn(c), "dialing the relay takes no place of its own");
 });
 
+test("an own dial to a relay needs no place once an attempt over the relay waits for it (4f.9, finding 5)", async (t) => {
+	const { r, ts, relayAddr } = await relayed(t, [31]);
+	const other = await node(t, 34, { connect: false }, ["node.relay.connect", "echo"]);
+	await dialRelayed(other, ts[0]!, relayAddr); // the reservation holds
+	const a = await node(t, 32, { connect: false, limits: { datalogTimeMs: 1000, dials: 1 } }, ["node.relay.connect", "echo"]);
+	// somebody who never answers has the only place; then the way over the relay waits for it, then the dial to the relay
+	const silent: Socket[] = [];
+	const server = createServer((s) => void silent.push(s.on("error", () => {})));
+	await new Promise<void>((ok) => server.listen(0, "127.0.0.1", ok));
+	t.after(() => void server.close());
+	const first = nodeConnect(a, peerOf(50), { addrs: [parseMultiaddr(`/ip4/127.0.0.1/tcp/${(server.address() as { port: number }).port}`)] });
+	first.catch(() => {});
+	await until("the place is taken", () => silent.length === 1);
+	const over = nodeConnect(a, ts[0]!.peerId, { addrs: [parseMultiaddr(relayAddr)] });
+	await sleep(100);
+	const own = nodeConnect(a, r.peerId, { addrs: [addrOf(r)] });
+	await sleep(100);
+	const start = performance.now();
+	silent[0]!.destroy();
+	assert.ok(relayedConn(await over));
+	assert.equal((await own).closed, false);
+	assert.ok(performance.now() - start < 10_000, "not only at the deadline of 15 s");
+	assert.equal(nodeConns(a, r.peerId).length, 1, "one connection to the relay");
+});
+
 test("a dialed connection stays open in closed mode without a further call (VM21)", async (t) => {
 	// B holds no tokens: A has nothing to fetch from it
 	const b = await node(t, 2, { limits: { datalogTimeMs: 1000, admissionS: 1 } }, []);

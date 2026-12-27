@@ -59,6 +59,8 @@ export type DialHow = {
 	slot: boolean;
 	/** Hints of callers that join the running dial. */
 	join?: DialJoin;
+	/** Aborted once an attempt over this peer, a relay, waits for the running dial: it needs no places any more. */
+	waive?: AbortSignal;
 };
 
 export type Manager = {
@@ -76,7 +78,7 @@ export type Manager = {
 	/** waiting time per peer (hex) after a failed setup (VM8) */
 	backoff: Map<string, Backoff>;
 	/** how others join a running dial, per peer (hex) */
-	joins: Map<string, { join: DialJoin; hints: Uint8Array[] }>;
+	joins: Map<string, { join?: DialJoin; hints: Uint8Array[]; waive: AbortController }>;
 	/** clock and random of the waiting times (VM20) */
 	now: () => number;
 	random: () => number;
@@ -345,8 +347,11 @@ function keepRenew(m: Manager, k: Kept): void {
 	const key = toHex(k.peer);
 	if (m.pool.dialing.has(key)) return;
 	if (!poolPeek(m.pool, k.peer)) return keepTick(m, k);
-	const p: Promise<RpcConn> = m.dial(k.peer, k.hints, AbortSignal.timeout(CONNECT_TIMEOUT_MS), { search: m.search, slot: true }).finally(() => {
+	const j = { hints: k.hints, waive: new AbortController() };
+	m.joins.set(key, j);
+	const p: Promise<RpcConn> = m.dial(k.peer, k.hints, AbortSignal.timeout(CONNECT_TIMEOUT_MS), { search: m.search, slot: true, waive: j.waive.signal }).finally(() => {
 		if (m.pool.dialing.get(key) === p) m.pool.dialing.delete(key);
+		if (m.joins.get(key) === j) m.joins.delete(key);
 		// the open connection may have ended meanwhile: keepTick looks again
 		report(m, k.peer);
 	});
@@ -489,9 +494,9 @@ async function connectWith(m: Manager, peer: PeerId, o: ConnectOptions, how: Dia
 		if (b && !newHints(m, peer, b, hints)) throw backoffError(b.until - m.now(), b.reason);
 		if (b) succeeded(m, key); // new hints: back to 1 s
 		const signal = AbortSignal.any([AbortSignal.timeout(o.timeoutMs ?? CONNECT_TIMEOUT_MS), ...(o.signal ? [o.signal] : [])]);
-		const j = { join: { queued: [] } as DialJoin, hints };
+		const j = { join: { queued: [] } as DialJoin, hints, waive: new AbortController() };
 		m.joins.set(key, j);
-		p = m.dial(peer, hints, signal, { ...how, join: j.join }).then(
+		p = m.dial(peer, hints, signal, { ...how, join: j.join, waive: j.waive.signal }).then(
 			(c) => c,
 			(e: unknown) => {
 				// aborted by the caller: no failure of the peer
@@ -505,13 +510,15 @@ async function connectWith(m: Manager, peer: PeerId, o: ConnectOptions, how: Dia
 		});
 		m.pool.dialing.set(key, p);
 		report(m, peer);
-	} else if (o.addrs?.length) {
-		// a dial runs already, perhaps at an address that never answers: these join it
+	} else {
 		const j = m.joins.get(key);
-		if (j) {
+		// a dial runs already, perhaps at an address that never answers: these join it
+		if (j?.join && o.addrs?.length) {
 			j.hints = addNew(j.hints, o.addrs);
 			joinDial(j.join, o.addrs);
 		}
+		// whoever waits here holds a place: the dial must not wait for one itself (4f.9, finding 5)
+		if (!how.slot) j?.waive.abort();
 	}
 	const c = await p;
 	return poolPeek(m.pool, peer) ?? c; // meanwhile another one may be preferred

@@ -36,7 +36,7 @@ use crate::addrrecord::get_address_record;
 use crate::cbor::Value;
 use crate::connmgr::{ConnectError, DialHow};
 use crate::dht_switch::active_dht;
-use crate::dial_limits::{acquire_dial, take_dial_ip};
+use crate::dial_limits::{acquire_dial_unless, take_dial_ip};
 use crate::guests::tells_more;
 use crate::identity::PeerId;
 use crate::lookup::{
@@ -797,15 +797,15 @@ pub(crate) async fn node_find(
     let limits = p.dial_limits.clone();
     // attempts own what they need: direct ones may outlive the race (VM6a)
     let (setup, target) = (p.setup.clone(), peer.clone());
-    let slot = how.slot;
+    let (slot, waive) = (how.slot, how.waive);
     let attempt = move |a: Vec<u8>| {
         let (setup, target, hello, opts) =
             (setup.clone(), target.clone(), hello.clone(), opts.clone());
-        let limits = limits.clone();
+        let (limits, waive) = (limits.clone(), waive.clone());
         async move {
             // a relay attempt counts once: its dial to the relay takes no place of its own
             let _slot = match slot {
-                true => Some(acquire_dial(&limits).await),
+                true => acquire_dial_unless(&limits, waive).await,
                 false => None,
             };
             // over a relay the dial to the relay itself counts its IP

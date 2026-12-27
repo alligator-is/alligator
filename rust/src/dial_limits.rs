@@ -8,7 +8,7 @@ use std::collections::{HashMap, VecDeque};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use tokio::sync::oneshot;
+use tokio::sync::{oneshot, watch};
 
 use crate::discover::Clock;
 use crate::limits::ip_key;
@@ -164,6 +164,26 @@ pub async fn acquire_dial(d: &Arc<DialLimits>) -> DialSlot {
     let _ = rx.await;
     w.done = true;
     DialSlot(d.clone())
+}
+
+/// `acquire_dial`, but once `waive` is true no place is needed (any more): `None`.
+pub(crate) async fn acquire_dial_unless(
+    d: &Arc<DialLimits>,
+    waive: Option<watch::Receiver<bool>>,
+) -> Option<DialSlot> {
+    let waived = async {
+        if let Some(mut w) = waive
+            && w.wait_for(|x| *x).await.is_ok()
+        {
+            return;
+        }
+        std::future::pending().await
+    };
+    tokio::select! {
+        biased;
+        _ = waived => None,
+        s = acquire_dial(d) => Some(s),
+    }
 }
 
 /// The key of `limits.dialsPerIp` for an address: IPv4, IPv6 /64 or DNS name of its first

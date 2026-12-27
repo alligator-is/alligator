@@ -38,7 +38,6 @@ Punkt ist am Code geprüft: vor der Arbeit daran nachsehen, ob er noch gilt.
 | DB9 | 69 | Die Abfrage der Firewall beim Lauschen auf `0.0.0.0` über UDP ist nie von Hand geprüft worden. |
 | DQ6 | 69 | Einträge „wer bietet Methode X an“ in der DHT; nur bei Bedarf, sie verraten, welche Methoden es gibt. |
 | 4e.6, „Später“ | 70 | Mehr als zwei Stufen der Bevorzugung (`prefer`); Gruppen auch beim direkten Aufruf prüfen (`must` an `call`). |
-| 4f.9, Befund 5 | 71 | Wählt die Anwendung ein Relay selbst, während Wege über dieses Relay alle Plätze belegen, warten beide 15 s. Selten. |
 | ZBB3 | 73 | Ein eigener Dialog in der App für Tokens mit Zonen. |
 | „Später“ | 74 | Höchstdauer der Tokens je Root als Schlüssel im Bereich (`maxDays`). |
 | SP2 | 75 | Die Übersetzungen der App hat niemand mit dieser Muttersprache gelesen; ob der Befehl mehr als Deutsch und Englisch spricht. |
@@ -824,6 +823,9 @@ Nur nachgelesen, nicht gemessen. Seit der Tabelle in QU1 ist einiges dazugekomme
   und Hash, damit niemand mit einem fremden Hash etwas über andere Verbindungen erfährt. (2) Dazu eine Grenze in Bytes: Ein Manifest darf bis 8 MB groß sein, und ein Peer könnte bei jedem Verbinden ein anderes nennen.
   (3) Jede Verbindung behält ihr Manifest selbst, auch wenn es im Speicher verdrängt wird. (4) Das Wiederholen nach `502` (VM16) nahm die Antwort auf `$manifest` als Zeichen der Zulassung. Ist das Manifest bekannt,
   fehlt sie; dann entscheidet, wie lange die Verbindung offen war (unter 5 s oder über 60 s). Immer zu wiederholen ließe einen Aufrufer mit abgelaufenem Token zweimal auf die Frist zur Zulassung warten.
+- **4f.9, Befund 5: Blockade am Relay (erledigt 2026-12-27, SPEC 0.185, 9.2):** Ein Versuch über ein Relay hält einen Platz unter `limits.dials` und wartet auf die Verbindung zum Relay. Wählte die Anwendung dieses Relay
+  gerade selbst, wartete deren Versuch auf einen Platz, und beide endeten nach 15 s. Jetzt braucht eine Verbindung zum Relay keinen Platz mehr, sobald ein solcher Versuch auf sie wartet. **Befund dabei:** Dasselbe konnte nach einem
+  Netzwechsel passieren, wenn der Manager ein dauerhaftes Relay erneuert und zugleich mehr als `dials` Peers über dieses Relay; auch das ist damit behoben.
 - **Dafür:** Es verschlüsselt nicht selbst. Noise bliebe die einzige Schicht, wie bei TCP, ohne TLS und Zertifikat.
 - **Dagegen:** Es ist kein Standard, der Browser kann es nicht, und keine Fassung für Go verspricht, die von Node.js und Rust
   zu verstehen. Die Pakete für Go und Rust sind jung und kaum verbreitet.

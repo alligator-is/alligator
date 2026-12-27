@@ -113,6 +113,16 @@ func NewDialLimits(dials, dialsPerIP int, now func() time.Time) *DialLimits {
 // AcquireDial waits for a free place among the concurrent attempts (limits.dials, in the
 // order of the calls) and returns the function that frees it again; ctx cancels the waiting.
 func AcquireDial(ctx context.Context, d *DialLimits) (func(), error) {
+	return acquireDialUnless(ctx, d, nil)
+}
+
+// acquireDialUnless is AcquireDial, but once waive is closed no place is needed (any more).
+func acquireDialUnless(ctx context.Context, d *DialLimits, waive <-chan struct{}) (func(), error) {
+	select {
+	case <-waive:
+		return func() {}, nil
+	default:
+	}
 	d.mu.Lock()
 	if d.running < d.Dials && len(d.waiting) == 0 {
 		d.running++
@@ -125,17 +135,26 @@ func AcquireDial(ctx context.Context, d *DialLimits) (func(), error) {
 	select {
 	case <-ch:
 		return dialRelease(d), nil
+	case <-waive:
+		leaveDials(d, ch)
+		return func() {}, nil
 	case <-ctx.Done():
-	}
-	d.mu.Lock()
-	if i := slices.Index(d.waiting, ch); i >= 0 {
-		d.waiting = slices.Delete(d.waiting, i, i+1)
-		d.mu.Unlock()
+		leaveDials(d, ch)
 		return nil, ctx.Err()
 	}
+}
+
+// leaveDials takes a waiting attempt out of the queue; a place that came meanwhile it passes on.
+func leaveDials(d *DialLimits, ch chan struct{}) {
+	d.mu.Lock()
+	i := slices.Index(d.waiting, ch)
+	if i >= 0 {
+		d.waiting = slices.Delete(d.waiting, i, i+1)
+	}
 	d.mu.Unlock()
-	dialRelease(d)() // the place came meanwhile: pass it on
-	return nil, ctx.Err()
+	if i < 0 {
+		dialRelease(d)()
+	}
 }
 
 // dialRelease frees a place once: it goes to the first waiting attempt, if any.

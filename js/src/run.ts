@@ -756,7 +756,7 @@ export async function runNode(path: string, opts: RunOptions = {}): Promise<Runn
 			const attempt = async (a: Uint8Array, s: AbortSignal) => {
 				const viaRelay = relayBase(a) !== undefined;
 				// a relay attempt counts once: its dial to the relay takes no place of its own
-				const release = how.slot ? await acquireDial(dialLimits, s) : () => {};
+				const release = how.slot ? await acquireDial(dialLimits, s, how.waive) : () => {};
 				try {
 					// over a relay the dial to the relay itself counts its IP
 					if (!viaRelay && !takeDialIp(dialLimits, a)) throw alligatorError("limit", "too many attempts to this IP in the last minute");

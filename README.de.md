@@ -1000,3 +1000,5 @@ Phase 3b (Admin-API, Schritte in PLANUNG.md, Abschnitt 5b):
   darüber. Bisher gingen sie an ihm vorbei. Am Protokoll ändert sich nichts. SPEC 0.183.
 - Methodenliste nur einmal holen (VM23, 2026-12-27): Ein Knoten merkt sich das Manifest eines anderen für alle Verbindungen. Beim nächsten Verbinden
   fragt er nur neu, wenn sich der Hash geändert hat. Am Protokoll ändert sich nichts. SPEC 0.184.
+- Keine Blockade am Relay (4f.9, Befund 5, 2026-12-27): Wählte die Anwendung ein Relay selbst, während viele Verbindungen über dieses Relay aufgebaut wurden,
+  konnten beide 15 s lang aufeinander warten. Das kommt nicht mehr vor. Am Protokoll ändert sich nichts. SPEC 0.185.

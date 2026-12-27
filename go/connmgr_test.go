@@ -271,6 +271,57 @@ func TestOverRelayOnePlaceIsEnough(t *testing.T) {
 	}
 }
 
+// An own dial to a relay needs no place once an attempt over the relay waits for it (4f.9, finding 5).
+func TestDialToARelayNeedsNoPlaceOnceAwaited(t *testing.T) {
+	ctx := context.Background()
+	r, ts, ra := relayedSetup(t, 31)
+	other := connNode(t, `, "connect": false`, 34, `right("node.relay.connect"); right("echo");`, nil)
+	dialOverRelay(t, other, ts[0], ra) // the reservation holds
+	a := connNode(t, `, "connect": false, "limits": {"datalogTimeMs": 1000, "dials": 1}`, 32, `right("node.relay.connect"); right("echo");`, nil)
+	// somebody has the only place; then the way over the relay waits for it, then the dial to the relay
+	release, err := AcquireDial(ctx, a.dialLimits)
+	if err != nil {
+		t.Fatal(err)
+	}
+	waiting := func(n int) func() bool {
+		return func() bool {
+			a.dialLimits.mu.Lock()
+			defer a.dialLimits.mu.Unlock()
+			return len(a.dialLimits.waiting) == n
+		}
+	}
+	type result struct {
+		c   *RPCConn
+		err error
+	}
+	connect := func(peer PeerID, addr []byte) chan result {
+		ch := make(chan result, 1)
+		go func() {
+			c, err := NodeConnect(ctx, a, peer, ConnectOptions{Addrs: [][]byte{addr}})
+			ch <- result{c, err}
+		}()
+		return ch
+	}
+	over := connect(ts[0].PeerID, ra)
+	eventually(t, "the way over the relay waits", waiting(1))
+	own := connect(r.PeerID, addrOfNode(t, r))
+	eventually(t, "the dial to the relay waits", waiting(2))
+	start := time.Now()
+	release()
+	if x := <-over; x.err != nil || !RelayedConn(x.c) {
+		t.Fatal("over the relay:", x.err)
+	}
+	if x := <-own; x.err != nil || Closed(x.c) {
+		t.Fatal("the relay:", x.err)
+	}
+	if d := time.Since(start); d > 10*time.Second {
+		t.Fatal("only at the deadline:", d)
+	}
+	if n := len(NodeConns(a, r.PeerID)); n != 1 || !waiting(0)() {
+		t.Fatal("connections to the relay:", n)
+	}
+}
+
 func TestDialedConnectionStaysOpenInClosedMode(t *testing.T) {
 	// B holds no tokens: A has nothing to fetch from it; without NAT help A sends nothing
 	b := connNode(t, `, "limits": {"datalogTimeMs": 1000, "admissionS": 1}`, 2, "", nil)

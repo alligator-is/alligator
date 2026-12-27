@@ -116,7 +116,7 @@ func keepRenew(m *manager, k *kept) {
 		return
 	}
 	// a dial like any other: others wait for it instead of dialing themselves
-	d := &poolDial{done: make(chan struct{})}
+	d := &poolDial{done: make(chan struct{}), waive: make(chan struct{})}
 	p.dialing[key] = d
 	p.mu.Unlock()
 	m.kmu.Unlock()
@@ -124,7 +124,7 @@ func keepRenew(m *manager, k *kept) {
 		var err error
 		if !goesOn(best) {
 			ctx, cancel := context.WithTimeout(context.Background(), ConnectTimeout)
-			_, err = m.dial(ctx, k.peer, k.hints, dialHow{search: m.search, slot: true})
+			_, err = m.dial(ctx, k.peer, k.hints, dialHow{search: m.search, slot: true, waive: d.waive})
 			cancel()
 		}
 		p.mu.Lock()

@@ -130,6 +130,9 @@ pub(crate) struct DialHow {
     pub(crate) slot: bool,
     /// Hints of callers that join the running dial.
     pub(crate) more: Option<mpsc::Receiver<Vec<Vec<u8>>>>,
+    /// True once an attempt over this peer, a relay, waits for the running dial: it needs no places any
+    /// more.
+    pub(crate) waive: Option<watch::Receiver<bool>>,
 }
 
 /// Dials the hints and, with `search`, the addresses of all sources (VM4), and adds the
@@ -533,6 +536,7 @@ pub(crate) fn dial_how(m: &Manager) -> DialHow {
         search: m.search,
         slot: true,
         more: None,
+        waive: None,
     }
 }
 
@@ -559,6 +563,11 @@ pub(crate) async fn connect_with(
             match st.dialing.get_mut(peer) {
                 Some(d) => {
                     join_dial(d, &o.addrs);
+                    // whoever waits here holds a place: the dial must not wait for one itself
+                    // (4f.9, finding 5)
+                    if !how.slot {
+                        d.waive.send_replace(true);
+                    }
                     (d.ended.clone(), None)
                 }
                 None => {
@@ -578,14 +587,16 @@ pub(crate) async fn connect_with(
                     drop(g);
                     let (tx, rx) = watch::channel(None);
                     let (d, more) = dial_state_with(rx.clone(), &o.addrs);
+                    let waive = d.waive.subscribe();
                     st.dialing.insert(peer.clone(), d);
-                    (rx, Some((tx, more)))
+                    (rx, Some((tx, more, waive)))
                 }
             }
         };
-        if let Some((tx, more)) = dial_here {
+        if let Some((tx, more, waive)) = dial_here {
             let how = DialHow {
                 more: Some(more),
+                waive: Some(waive),
                 ..how
             };
             let guard = Dialing(m, peer);
@@ -753,6 +764,7 @@ pub(crate) async fn manager_relay(
         search: false,
         slot: false,
         more: None,
+        waive: None,
     };
     let conn = connect_with(m, &relay, &o, how)
         .await

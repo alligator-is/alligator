@@ -71,9 +71,9 @@ export function createDialLimits(dials: number, dialsPerIp: number, now: () => n
 
 /**
  * Waits for a free place among the concurrent attempts (`limits.dials`, in the order of
- * the calls) and returns the function that frees it again.
+ * the calls) and returns the function that frees it again. With `waive` aborted no place is needed (any more).
  */
-export function acquireDial(d: DialLimits, signal?: AbortSignal): Promise<() => void> {
+export function acquireDial(d: DialLimits, signal?: AbortSignal, waive?: AbortSignal): Promise<() => void> {
 	const take = (): (() => void) => {
 		d.running++;
 		let done = false;
@@ -84,19 +84,30 @@ export function acquireDial(d: DialLimits, signal?: AbortSignal): Promise<() => 
 			d.waiting.shift()?.();
 		};
 	};
+	if (waive?.aborted) return Promise.resolve(() => {});
 	if (d.running < d.dials && d.waiting.length === 0) return Promise.resolve(take());
 	return new Promise((resolve, reject) => {
-		const go = () => {
+		const leave = () => {
 			signal?.removeEventListener("abort", onAbort);
-			resolve(take());
-		};
-		const onAbort = () => {
+			waive?.removeEventListener("abort", onWaive);
 			const i = d.waiting.indexOf(go);
 			if (i >= 0) d.waiting.splice(i, 1);
+		};
+		const go = () => {
+			leave();
+			resolve(take());
+		};
+		const onWaive = () => {
+			leave();
+			resolve(() => {});
+		};
+		const onAbort = () => {
+			leave();
 			reject(alligatorError("handshake", "connection setup aborted"));
 		};
 		if (signal?.aborted) return onAbort();
 		signal?.addEventListener("abort", onAbort, { once: true });
+		waive?.addEventListener("abort", onWaive, { once: true });
 		d.waiting.push(go);
 	});
 }

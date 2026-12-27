@@ -10,7 +10,7 @@ use std::sync::Arc;
 
 use tokio::sync::watch;
 
-use crate::connmgr::{CONNECT_TIMEOUT, ConnectError, Manager, report};
+use crate::connmgr::{CONNECT_TIMEOUT, ConnectError, DialHow, Manager, report};
 use crate::connmgr_keep::{Kept, keep_ended, keep_tick, manager_kept};
 use crate::connmgr_punch::punch_net_renew;
 use crate::hold::hold_end;
@@ -80,7 +80,7 @@ fn keep_renew(m: &Arc<Manager>, k: &Arc<Kept>) {
         return;
     };
     let (tx, rx) = watch::channel(None);
-    let best = {
+    let (best, waive) = {
         let mut st = m.pool.state.lock().unwrap();
         if st.dialing.contains_key(&k.peer) {
             return;
@@ -91,8 +91,10 @@ fn keep_renew(m: &Arc<Manager>, k: &Arc<Kept>) {
             return keep_tick(m, k);
         };
         // like a dial of `node_connect`: others wait for it
-        st.dialing.insert(k.peer.clone(), dial_state(rx));
-        best
+        let d = dial_state(rx);
+        let waive = d.waive.subscribe();
+        st.dialing.insert(k.peer.clone(), d);
+        (best, waive)
     };
     let guard = Renewing(m.clone(), k.peer.clone());
     let (m, k) = (m.clone(), k.clone());
@@ -100,7 +102,10 @@ fn keep_renew(m: &Arc<Manager>, k: &Arc<Kept>) {
         let r = if goes_on(&best).await {
             Ok(())
         } else {
-            let how = crate::connmgr::dial_how(&m);
+            let how = DialHow {
+                waive: Some(waive),
+                ..crate::connmgr::dial_how(&m)
+            };
             let dial = dial(k.peer.clone(), k.hints.clone(), how);
             let r = tokio::time::timeout(CONNECT_TIMEOUT, dial).await;
             r.unwrap_or(Err(ConnectError::Timeout)).map(|_| ())
