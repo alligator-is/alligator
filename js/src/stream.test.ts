@@ -110,7 +110,7 @@ async function pair(t: T) {
 }
 
 async function waitFor(what: string, cond: () => boolean): Promise<void> {
-	const end = Date.now() + 3000;
+	const end = Date.now() + 30_000;
 	while (!cond()) {
 		if (Date.now() > end) assert.fail(what);
 		await sleep(5);

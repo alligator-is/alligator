@@ -40,7 +40,7 @@ async function start(t: TestContext, own: number, json: Record<string, unknown>,
 const tcpOf = (n: RunningNode) => `/ip4/127.0.0.1/tcp/${n.addresses[0]!.split(":")[1]}`;
 
 async function until(what: string, ok: () => boolean | Promise<boolean>): Promise<void> {
-	for (const end = Date.now() + 10_000; Date.now() < end; await new Promise((r) => setTimeout(r, 20))) if (await ok()) return;
+	for (const end = Date.now() + 30_000; Date.now() < end; await new Promise((r) => setTimeout(r, 20))) if (await ok()) return;
 	assert.fail(`not in 10 s: ${what}`);
 }
 

@@ -74,7 +74,7 @@ async function client(t: T, at: { path: string } | { host: string; port: number 
 const tcp = (x: Node) => ({ host: "127.0.0.1", port: Number(x.n.addresses[0]!.split(":").at(-1)) });
 
 async function until(f: () => boolean, what: string): Promise<void> {
-	for (let i = 0; i < 200; i++) {
+	for (let i = 0; i < 1200; i++) {
 		if (f()) return;
 		await new Promise((r) => setTimeout(r, 25));
 	}

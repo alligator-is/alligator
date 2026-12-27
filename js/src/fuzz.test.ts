@@ -257,9 +257,9 @@ test("fuzz corpus from Go: same decision and same bytes", () => {
 
 test("huge length fields are rejected immediately (memory bounded)", () => {
 	for (const h of ["9b000000ffffffffff00", "5b000000ffffffffff00", "bb000000ffffffffff00", "7b000000ffffffffff00", "9a7fffffff00", "84019a7fffffff", "9f00ff", "5f00ff"]) {
-		const t = performance.now();
+		const t = process.cpuUsage(); // not the clock: other tests run at the same time
 		assert.throws(() => decodeValue(fromHex(h)), isAlligatorError, h);
 		assert.throws(() => decodeFrames(fromHex(h)), isAlligatorError, h);
-		assert.ok(performance.now() - t < 100, `${h} too slow`);
+		assert.ok(process.cpuUsage(t).user < 500_000, `${h} too slow`);
 	}
 });

@@ -43,7 +43,7 @@ const live = (n: RunningNode, peer: PeerId): RpcConn | undefined => nodeConns(n,
 const held = (c: RpcConn | undefined) => !!c && [...c.in.values()].some((e) => e.quiet);
 const get = (v: unknown, k: string): unknown => (v instanceof Map ? v.get(k) : (v as Record<string, unknown>)[k]);
 
-async function until(what: string, cond: () => boolean, ms = 8000): Promise<void> {
+async function until(what: string, cond: () => boolean, ms = 30_000): Promise<void> {
 	for (const end = Date.now() + ms; !cond(); ) {
 		if (Date.now() > end) assert.fail(what);
 		await sleep(10);

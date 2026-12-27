@@ -22,7 +22,7 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const random = (n: number) => crypto.getRandomValues(new Uint8Array(n));
 
 async function until(what: string, ok: () => boolean): Promise<void> {
-	for (let i = 0; i < 200; i++) {
+	for (let i = 0; i < 1500; i++) {
 		if (ok()) return;
 		await sleep(20);
 	}

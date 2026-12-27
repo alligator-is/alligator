@@ -66,7 +66,7 @@ const ringOf = (dir: string) => loadKeyRing(join(dir, RENEWALS_FILE), "one");
 const keysOf = (dir: string) => ringAt(ringOf(dir), Date.now()).accept;
 
 async function until(what: string, ok: () => boolean): Promise<void> {
-	for (let i = 0; i < 400; i++) {
+	for (let i = 0; i < 3000; i++) {
 		if (ok()) return;
 		await new Promise((r) => setTimeout(r, 10));
 	}

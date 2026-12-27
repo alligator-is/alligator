@@ -43,7 +43,7 @@ async function node(t: T, own: number, json: Record<string, unknown> = {}, right
 const addrOf = (n: RunningNode) => parseMultiaddr(`/ip4/127.0.0.1/tcp/${n.addresses[0]!.split(":")[1]}`);
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
-async function until(what: string, cond: () => boolean, ms = 5000): Promise<void> {
+async function until(what: string, cond: () => boolean, ms = 30_000): Promise<void> {
 	for (const end = Date.now() + ms; !cond(); ) {
 		if (Date.now() > end) assert.fail(what);
 		await sleep(10);

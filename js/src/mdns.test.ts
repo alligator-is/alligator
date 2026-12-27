@@ -78,9 +78,16 @@ test("a false answer that comes first does not hide the real one, and nobody out
 	let script: (m: Buffer, to: (from: Socket, b: Uint8Array) => void) => void = () => {};
 	s.on("message", (m, from) => script(m, (sock, b) => sock.send(b, from.port, "127.0.0.1")));
 	const to = { host: "127.0.0.1", port: s.address().port };
-	const find = async (timeoutMs = 250) => {
+	const real = "/ip4/192.168.1.9/tcp/4100";
+	// ends with the real answer, which always comes last; the deadline is only for a test that fails
+	const find = async () => {
 		const parts: string[][] = [];
-		const all = await findMdns({ kNet, peer, to, timeoutMs, found: (a) => parts.push(a.map(multiaddrText)) });
+		const end = new AbortController();
+		const found = (a: Uint8Array[]) => {
+			parts.push(a.map(multiaddrText));
+			if (parts.at(-1)!.includes(real)) end.abort();
+		};
+		const all = await findMdns({ kNet, peer, to, timeoutMs: 20_000, signal: end.signal, found });
 		assert.deepEqual(all.map(multiaddrText), parts.flat());
 		return parts.flat();
 	};
@@ -88,24 +95,24 @@ test("a false answer that comes first does not hide the real one, and nobody out
 		send(others[0]!, answer(m, "10.9.9.9"));
 		setTimeout(() => send(s, answer(m, "192.168.1.9")), 50);
 	};
-	assert.deepEqual(await find(), ["/ip4/10.9.9.9/tcp/4100", "/ip4/192.168.1.9/tcp/4100"]);
+	assert.deepEqual(await find(), ["/ip4/10.9.9.9/tcp/4100", real]);
 	// one sender counts once, however often it answers
 	script = (m, send) => {
 		for (let i = 1; i < 9; i++) send(others[0]!, answer(m, `10.9.9.${i}`));
 		setTimeout(() => send(s, answer(m, "192.168.1.9")), 50);
 	};
-	assert.deepEqual(await find(), ["/ip4/10.9.9.1/tcp/4100", "/ip4/192.168.1.9/tcp/4100"]);
+	assert.deepEqual(await find(), ["/ip4/10.9.9.1/tcp/4100", real]);
 	// an address outside the LAN is dropped and takes no place
 	script = (m, send) => {
 		for (const o of others) send(o, answer(m, "203.0.113.9"));
 		setTimeout(() => send(s, answer(m, "192.168.1.9")), 50);
 	};
-	assert.deepEqual(await find(), ["/ip4/192.168.1.9/tcp/4100"]);
+	assert.deepEqual(await find(), [real]);
 	// four senders are enough, it does not wait for the end
 	script = (m, send) => others.forEach((o, i) => send(o, answer(m, `10.9.9.${i + 1}`)));
 	const began = Date.now();
-	assert.equal((await find(5000)).length, 4);
-	assert.ok(Date.now() - began < 3000);
+	assert.equal((await find()).length, 4);
+	assert.ok(Date.now() - began < 15_000);
 });
 
 test("one that repeats a question gets at most five answers in a second", async (t) => {
@@ -120,6 +127,8 @@ test("one that repeats a question gets at most five answers in a second", async 
 	s.on("message", () => got++);
 	const q = mdnsQuery(kNet, peer, [20_808], 7).bytes;
 	for (let i = 0; i < 12; i++) s.send(q, r.port, "127.0.0.1");
-	await new Promise((ok) => setTimeout(ok, 300));
+	const wait = (ms: number) => new Promise((ok) => setTimeout(ok, ms));
+	for (const end = Date.now() + 20_000; got < MDNS_REPLIES_PER_IP && Date.now() < end; ) await wait(10);
+	await wait(300); // no more than these
 	assert.equal(got, MDNS_REPLIES_PER_IP);
 });

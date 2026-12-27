@@ -26,7 +26,7 @@ const peerOf = (n: number): PeerId => createIdentity(seed(n), "classic").peerId;
 type Obj = { [k: string]: Value };
 
 async function until(what: string, ok: () => boolean | Promise<boolean>): Promise<void> {
-	for (let i = 0; i < 300; i++) {
+	for (let i = 0; i < 1500; i++) {
 		if (await ok()) return;
 		await new Promise((r) => setTimeout(r, 20));
 	}

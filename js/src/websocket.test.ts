@@ -112,7 +112,7 @@ async function linkPair(t: T, timers = {}): Promise<{ raw: Socket; link: Message
 	return { raw, link, got, ended: () => ended, error: () => error, serverSocket };
 }
 
-async function until(what: string, cond: () => boolean, ms = 3000): Promise<void> {
+async function until(what: string, cond: () => boolean, ms = 30_000): Promise<void> {
 	const end = Date.now() + ms;
 	while (!cond()) {
 		if (Date.now() > end) throw new Error(`timeout: ${what}`);
@@ -220,14 +220,14 @@ test("WebSocket: frames from the server to the client unmasked, masked ones fail
 });
 
 test("WebSocket: ping after silence, closed when nothing comes back", async (t) => {
+	const t0 = Date.now(); // before the connection: how late the test notices the ping does not count
 	const p = await linkPair(t, { idleMs: 100, deadMs: 150 });
 	const seen: Buffer[] = [];
 	p.raw.on("data", (d: Buffer) => seen.push(d));
 	await until("ping", () => seen.length > 0);
 	assert.deepEqual([...seen[0]!], [0x89, 0], "empty ping");
-	const t0 = Date.now();
 	await until("closed", () => p.error() !== undefined);
-	assert.ok(Date.now() - t0 >= 100, "only after the second period");
+	assert.ok(Date.now() - t0 >= 250, "only after the second period");
 	// an answering side stays open
 	const q = await linkPair(t, { idleMs: 100, deadMs: 150 });
 	q.raw.on("data", (d: Buffer) => {

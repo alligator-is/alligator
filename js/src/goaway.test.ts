@@ -20,7 +20,7 @@ type T = { after: (f: () => void) => void };
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const codeOf = (e: unknown) => (isCallError(e) ? e.callCode : undefined);
 
-async function waitFor(what: string, cond: () => boolean, ms = 3000): Promise<void> {
+async function waitFor(what: string, cond: () => boolean, ms = 30_000): Promise<void> {
 	const end = Date.now() + ms;
 	while (!cond()) {
 		if (Date.now() > end) assert.fail(what);

@@ -60,7 +60,7 @@ async function raw(t: T, port: number, bytes?: Uint8Array, localAddress?: string
 }
 
 const closed = async (r: Raw): Promise<number> => {
-	for (let i = 0; r.closedAfter === undefined && i < 300; i++) await sleep(10);
+	for (let i = 0; r.closedAfter === undefined && i < 1000; i++) await sleep(10);
 	return r.closedAfter ?? Number.POSITIVE_INFINITY;
 };
 
@@ -121,16 +121,16 @@ for (const profile of ["classic", "pq"] as const) {
 }
 
 test("the time for the first message is what is left of the time for the handshake; a wrong one ends it at once (HS1)", async (t) => {
-	const n = await startNode(t, "classic", { timeoutMs: 600 });
+	const n = await startNode(t, "classic", { timeoutMs: 2000 });
 	const m1 = await firstMessage({ profile: "classic", appKey: "test", seed: seed(2), remote: n.id });
 	const [late, wrong] = [await raw(t, n.port), await raw(t, n.port, m1)];
-	for (let i = 0; wrong.got < 50 && i < 40; i++) await sleep(10);
+	for (let i = 0; wrong.got < 50 && i < 100; i++) await sleep(10);
 	wrong.socket.write(new Uint8Array(34).fill(0).with(1, 32));
-	assert.ok((await closed(wrong)) < 400);
-	await sleep(400 - 150);
+	assert.ok((await closed(wrong)) < 1500);
+	await sleep(1300);
 	late.socket.write(m1);
 	const ms = await closed(late);
-	assert.ok(ms > 500 && ms < 900, `${ms}`);
+	assert.ok(ms > 1800 && ms < 3000, `${ms} ms, not 2 s after the first message`);
 	assert.deepEqual([n.gate.total, n.gate.handshakes.size, n.reported.length], [0, 0, 0]);
 });
 

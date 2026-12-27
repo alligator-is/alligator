@@ -44,7 +44,6 @@ Punkt ist am Code geprüft: vor der Arbeit daran nachsehen, ob er noch gilt.
 | SA1 bis SA5 | PN1 | Den laufenden Knoten mit dem Aufruf übergeben; `held/` im Betrieb neu lesen; klarer Grund ohne Token; `dev` für mehrere Entwickler; ein Name für mehrere Instanzen. |
 | Schritt 8 | PN1 | Ob `alligator dev <app>` auch Apps starten soll. |
 | MB25 | MB | Tests suchen einen freien Port und geben ihn kurz frei; unter Last nimmt ihn selten ein anderes Programm. |
-| – | – | **Tests mit engen Zeiten** in TypeScript: Läuft die ganze Suite in mehreren Teilen zugleich, scheitert ab und zu einer, einzeln nie: `mdns` (falsche Antwort zuerst; fünf Antworten je Sekunde), `mainline-run` („not in time: tomorrow“), `websocket` („only after the second period“). |
 
 **Bewusst so gelassen** (Gründe im Archiv)
 
@@ -826,6 +825,9 @@ Nur nachgelesen, nicht gemessen. Seit der Tabelle in QU1 ist einiges dazugekomme
 - **4f.9, Befund 5: Blockade am Relay (erledigt 2026-12-27, SPEC 0.185, 9.2):** Ein Versuch über ein Relay hält einen Platz unter `limits.dials` und wartet auf die Verbindung zum Relay. Wählte die Anwendung dieses Relay
   gerade selbst, wartete deren Versuch auf einen Platz, und beide endeten nach 15 s. Jetzt braucht eine Verbindung zum Relay keinen Platz mehr, sobald ein solcher Versuch auf sie wartet. **Befund dabei:** Dasselbe konnte nach einem
   Netzwechsel passieren, wenn der Manager ein dauerhaftes Relay erneuert und zugleich mehr als `dials` Peers über dieses Relay; auch das ist damit behoben.
+- **Tests mit engen Zeiten (erledigt 2026-12-27, nur Tests in TypeScript):** Wartet ein Test auf etwas, endet er, sobald es da ist; die Frist dafür ist jetzt überall 30 s statt 3 bis 10 s und kostet nichts, wenn alles stimmt. Wo es um Aufwand
+  geht (Schemas, Tokens, Längenfelder), zählt die Rechenzeit des Prozesses und nicht die Uhr. „Ohne die Pause von 1 s“ nach einem Netzwechsel prüft der Test an der Pause selbst. Geprüft mit der ganzen Suite neben 40 Prozessen, die
+  nur rechnen, auf 20 Kernen.
 - **Dafür:** Es verschlüsselt nicht selbst. Noise bliebe die einzige Schicht, wie bei TCP, ohne TLS und Zertifikat.
 - **Dagegen:** Es ist kein Standard, der Browser kann es nicht, und keine Fassung für Go verspricht, die von Node.js und Rust
   zu verstehen. Die Pakete für Go und Rust sind jung und kaum verbreitet.

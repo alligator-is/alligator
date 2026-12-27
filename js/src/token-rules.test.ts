@@ -193,9 +193,9 @@ test("a check cannot hold a node up (TK7)", async () => {
 	for (const code of [`p(${many(200, () => "1")}); q(1) <- p(${vars(200)}), ${four}`, `s({${many(700, String)}}); check if s($s), ${four}`]) {
 		const az = await createAuthorizer({ profile: "classic", node: server, roots: [root.rootId] });
 		assert.equal(addToken(az, id(1), { token: await custom(`holder(hex:${toHex(id(1))}); right("echo"); ${facts} ${code};`) }), "ok");
-		const t0 = performance.now();
+		const t0 = process.cpuUsage(); // not the clock: other tests run at the same time
 		assert.deepEqual(authorize(az, { peer: id(1), method: "echo", kind: 0, args: [], now: new Date() }), { allow: false, cached: false, busy: true });
-		assert.ok(performance.now() - t0 < 700, "without the weight 0.8 s to 14 s");
+		assert.ok(process.cpuUsage(t0).user < 700_000, "without the weight 0.8 s to 14 s");
 	}
 	for (const e of [`"x".matches("y")`, "1 + 1 === 2", "{1}.union({2}).contains(1)", "{1}.intersection({1}).contains(1)"]) {
 		const token = await custom(`right("echo"); check if ${e};`);

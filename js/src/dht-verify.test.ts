@@ -31,7 +31,7 @@ const idOf = (n: number) => createIdentity(seed(n), "classic");
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 async function until(what: string, ok: () => boolean | Promise<boolean>): Promise<void> {
-	for (let i = 0; i < 500; i++) {
+	for (let i = 0; i < 1500; i++) {
 		if (await ok()) return;
 		await sleep(20);
 	}

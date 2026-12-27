@@ -265,6 +265,7 @@ test("a running node sweeps what guests and callers of node.nat.dialback left", 
 		for (const x of timers) (x.arguments[0] as () => void)();
 		return [Buffer.from(peer(3)).toString("hex"), "127.0.0.1"].map((k) => gone.includes(k));
 	};
+	sweep(); // the counter of the handshakes also has the address, and only for 1 s
 	assert.deepEqual(sweep(), [false, false], "both still count");
 	const real = Date.now;
 	t.mock.method(Date, "now", () => real() + 60_000);

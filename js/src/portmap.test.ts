@@ -100,7 +100,7 @@ const start = (t: TestContext, ports: number[], o: PortMapTest, udp: number[] = 
 };
 const texts = (m: PortMap) => m.mapped().map(multiaddrText);
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
-async function until(what: string, ok: () => boolean, ms = 4000): Promise<void> {
+async function until(what: string, ok: () => boolean, ms = 30_000): Promise<void> {
 	for (const end = Date.now() + ms; !ok(); await sleep(5)) assert.ok(Date.now() < end, `not in time: ${what}`);
 }
 

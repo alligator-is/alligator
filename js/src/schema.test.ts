@@ -155,7 +155,7 @@ test("a check ends after a million steps, also with a foreign schema (IN9, IN14)
 	assert.equal(checkSchema(schema, ones(999)), undefined);
 	assert.deepEqual(checkSchema(schema, ones(1000)), { path: [999], reason: "work" });
 	const map = (n: number, v: (i: number) => Value) => new Map(Array.from({ length: n }, (_, i): [string, Value] => [`k${i}`, v(i)]));
-	const start = Date.now();
+	const start = process.cpuUsage(); // not the clock: other tests run at the same time
 	const texts = Array.from({ length: 20_000 }, (_, i) => i + 10);
 	const wide = { t: "union", elems: Array.from({ length: 7000 }, () => ({ t: "struct", fields: {} })) };
 	const fields = { t: "struct", fields: map(5000, () => ({ t: "int", opt: true })) };
@@ -169,7 +169,8 @@ test("a check ends after a million steps, also with a foreign schema (IN9, IN14)
 	assert.equal(checkSchema({ t: "array", items: optional }, Array.from({ length: 5000 }, () => []))?.reason, "work");
 	assert.equal(checkSchema(big, new Uint8Array(60_000))?.reason, "work");
 	assert.equal(checkSchema({ t: "array", items: keys }, ones(5000))?.reason, "work");
-	assert.ok(Date.now() - start < 10_000, `${Date.now() - start} ms`);
+	const ms = process.cpuUsage(start).user / 1000;
+	assert.ok(ms < 10_000, `${ms} ms`);
 	for (const k of ["toString", "constructor", "__proto__"]) assert.deepEqual(checkSchema({ t: "struct", fields: {} }, new Map([[k, 1]])), { path: [k], reason: "unknown" }, k);
 	assert.deepEqual(checkSchema({ t: "struct", fields: { toString: { t: "int" } } }, {}), { path: ["toString"], reason: "missing" });
 });

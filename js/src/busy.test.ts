@@ -130,9 +130,9 @@ test("whether a peer holds a valid token is asked for many methods at once: slow
 	const from = performance.now();
 	assert.equal(holdsValidToken(az, client, now, calls), false);
 	const took = performance.now() - from; // each of them alone may take 5 ms, and once more
-	assert.ok(took < 3000, `${took} ms`);
+	assert.ok(took < 4000, `${took} ms`); // for all 800 it would be 4 s and more
 	// a good one behind it is found all the same, also one that is only for one of the last methods
-	const later = await createAuthorizer({ profile: "classic", node: server, roots: [root.rootId], limits: { timeMs: 50 } });
+	const later = await createAuthorizer({ profile: "classic", node: server, roots: [root.rootId], limits: { timeMs: 500 } });
 	const only = `holder(hex:${Buffer.from(client).toString("hex")}); right("m30"); check if method("m30"); check if time($t), $t < 2027-02-01T00:00:00Z;`;
 	for (const b of [bundle("slow"), await issueTokenCode(root, only)]) assert.equal(addToken(later, client, b), "ok");
 	assert.deepEqual([holdsValidToken(later, client, now, calls.slice(0, 40)), holdsValidToken(later, client, now, calls.slice(0, 30))], [true, false]);

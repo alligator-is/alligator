@@ -93,7 +93,7 @@ test("access: closed mode defers calls, $present admits", async (t) => {
 });
 
 async function until(cond: () => boolean): Promise<void> {
-	for (const end = Date.now() + 3000; !cond(); ) {
+	for (const end = Date.now() + 30_000; !cond(); ) {
 		assert.ok(Date.now() < end, "not in time");
 		await new Promise((r) => setTimeout(r, 5));
 	}

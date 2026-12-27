@@ -31,7 +31,7 @@ const codeOf = (e: unknown) => (isCallError(e) ? [e.callCode, e.callMessage] : e
 const failed = (p: Promise<unknown>) => p.then(() => "no error", codeOf);
 const listen = async (s: Server) => (s.listen(0, "127.0.0.1"), await once(s, "listening"), (s.address() as AddressInfo).port);
 
-async function until(what: string, cond: () => boolean, ms = 5000): Promise<void> {
+async function until(what: string, cond: () => boolean, ms = 30_000): Promise<void> {
 	for (const end = Date.now() + ms; !cond(); ) {
 		assert.ok(Date.now() < end, `not in time: ${what}`);
 		await new Promise((r) => setTimeout(r, 5));
@@ -116,10 +116,8 @@ test("bytes both ways, with the end of each direction (12.6)", async (t) => {
 
 test("refused: wrong name, arguments, right, items and a target that is not there", async (t) => {
 	const echo = await target(t, (s) => void s.pipe(s));
-	const gone = createServer();
-	const nobody = `127.0.0.1:${await listen(gone)}`;
-	gone.close();
-	const { conn } = await setup(t, { ssh: echo.at, web: echo.at, gone: nobody }, `${RIGHT} check if method("${FORWARD_OPEN}"), arg(0, $n), {"ssh", "gone", "other"}.contains($n);`, { open: 2 });
+	// nobody listens at port 1; a port that was free a moment ago may belong to another test by now
+	const { conn } = await setup(t, { ssh: echo.at, web: echo.at, gone: "127.0.0.1:1" }, `${RIGHT} check if method("${FORWARD_OPEN}"), arg(0, $n), {"ssh", "gone", "other"}.contains($n);`, { open: 2 });
 	const end = async (args: Parameters<typeof openStreamName>[2], first?: Parameters<typeof streamSend>[1]) => {
 		const s = await openStreamName(conn, FORWARD_OPEN, args);
 		if (first !== undefined) await streamSend(s, first);

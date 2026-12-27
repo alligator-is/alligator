@@ -36,7 +36,7 @@ const identity = (n: number): Identity => createIdentity(new Uint8Array(32).fill
 const kNet = netKey("test");
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 async function until(what: string, done: () => boolean): Promise<void> {
-	for (const end = Date.now() + 10_000; !done(); await wait(20)) if (Date.now() > end) assert.fail(`not in time: ${what}`);
+	for (const end = Date.now() + 30_000; !done(); await wait(20)) if (Date.now() > end) assert.fail(`not in time: ${what}`);
 }
 async function udp(t: TestContext): Promise<Socket> {
 	const s = createSocket("udp4");
@@ -44,6 +44,9 @@ async function udp(t: TestContext): Promise<Socket> {
 	t.after(() => s.close());
 	return s;
 }
+
+/** Deadline for an answer: the nodes of the network run in this process and may be late when much runs at the same time. */
+const ANSWER_MS = 2000;
 
 type Dict = Map<string, Bencode>;
 /** A node of the public network, as far as a client sees one; `answer` lets it lie or be silent. */
@@ -84,7 +87,7 @@ async function network(t: TestContext, n: number): Promise<{ nodes: Fake[]; boot
 
 /** A client with its loop. A set `clock` must go on, or the requests per second never end. */
 async function client(t: TestContext, id: Identity, bootstrap: string[], o: { addrs?: string[]; now?: () => number; clock?: () => number; cache?: string } = {}): Promise<MainlineRun> {
-	const service = await startMainline({ ips: ["127.0.0.1"], port: null, timeoutMs: 300, ...(o.now ? { now: o.now } : {}), ...(o.clock ? { clock: o.clock } : {}) });
+	const service = await startMainline({ ips: ["127.0.0.1"], port: null, timeoutMs: ANSWER_MS, ...(o.now ? { now: o.now } : {}), ...(o.clock ? { clock: o.clock } : {}) });
 	const r = startMainlineRun(service, { identity: id, kNets: () => [kNet], bootstrap, addrs: () => (o.addrs ?? []).map(parseMultiaddr), tickMs: 50, random: () => 0.5, ...(o.cache ? { cache: o.cache } : {}) });
 	t.after(() => closeMainlineRun(r));
 	return r;
@@ -197,7 +200,7 @@ test("before a switch of the network key the entry goes out under both, after it
 	let kNets = [kNet];
 	const now = noon();
 	let ahead = 0;
-	const service = await startMainline({ ips: ["127.0.0.1"], port: null, timeoutMs: 300, now: () => now + ahead });
+	const service = await startMainline({ ips: ["127.0.0.1"], port: null, timeoutMs: ANSWER_MS, now: () => now + ahead });
 	const a = startMainlineRun(service, { identity: identity(1), kNets: () => kNets, bootstrap: net.bootstrap, addrs: () => [parseMultiaddr(ADDR)], tickMs: 50, random: () => 0.5 });
 	t.after(() => closeMainlineRun(a));
 	const b = await client(t, identity(2), net.bootstrap, { now: () => now });
@@ -262,7 +265,7 @@ test("without answers the node is alone, asks later and later, and comes back; m
 });
 
 test("an answer counts only from the address that was asked and with the ID of the request", async (t) => {
-	const s = await startMainline({ ips: ["127.0.0.1"], port: null, timeoutMs: 300 });
+	const s = await startMainline({ ips: ["127.0.0.1"], port: null, timeoutMs: ANSWER_MS });
 	t.after(() => closeMainline(s));
 	const node = await udp(t);
 	const stranger = await udp(t);
@@ -325,7 +328,7 @@ async function node(t: TestContext, n: number, json: Record<string, unknown>): P
 	writeFileSync(join(dir, "node.seed"), n.toString(16).padStart(2, "0").repeat(32) + "\n");
 	saveHeld(heldDir(file), (await issueToken(root, { holder: identity(n).peerId, rights: ["echo"], prefixes: ["admin."], expires: new Date(Date.now() + 86_400_000) })) as TokenBundle);
 	writeFileSync(file, JSON.stringify({ v: 1, seed: "node.seed", appKey: "test", profile: "classic", listen: [at], announce: [at], mdns: false, local: false, roots: [rootIdText(root.rootId)], connect: { lookup: false }, limits: { datalogTimeMs: 1000 }, adminRemote: true, ...json }));
-	const running = await runNode(file, { methods: [{ name: "echo", id: 8, handler: (c) => c.args[0] ?? null }], dialLoopback: true, mainlineTest: { tickMs: 50, timeoutMs: 300 } }).catch((e) => {
+	const running = await runNode(file, { methods: [{ name: "echo", id: 8, handler: (c) => c.args[0] ?? null }], dialLoopback: true, mainlineTest: { tickMs: 50, timeoutMs: ANSWER_MS } }).catch((e) => {
 		rmSync(dir, { recursive: true, force: true });
 		throw e;
 	});
@@ -382,7 +385,7 @@ test("on loopback no packet goes to another address, whoever names it", async (t
 	t.after(() => rmSync(dir, { recursive: true, force: true }));
 	const cache = join(dir, MAINLINE_CACHE_FILE);
 	saveDhtCache(cache, [{ peerId: new Uint8Array(randomBytes(20)) as PeerId, ip: far, port: 6881, seen: Date.now() }]);
-	const service = await startMainline({ ips: ["127.0.0.1"], port: null, timeoutMs: 300 });
+	const service = await startMainline({ ips: ["127.0.0.1"], port: null, timeoutMs: ANSWER_MS });
 	const send = service.socket.send.bind(service.socket) as (...a: unknown[]) => void;
 	const to = new Set<unknown>();
 	service.socket.send = ((b: unknown, port: unknown, ip: unknown, done: unknown) => {
@@ -401,7 +404,7 @@ test("addresses that fit into no entry: no search, the status says why, and othe
 	let addrs = Array.from({ length: 8 }, (_, i) => long(i));
 	assert.equal(mainlineFits(identity(1).peerId, kNet, addrs.map(parseMultiaddr)), false);
 	assert.equal(mainlineFits(identity(1).peerId, kNet, [ADDR, ADDR].map(parseMultiaddr)), true);
-	const service = await startMainline({ ips: ["127.0.0.1"], port: null, timeoutMs: 300 });
+	const service = await startMainline({ ips: ["127.0.0.1"], port: null, timeoutMs: ANSWER_MS });
 	const r = startMainlineRun(service, { identity: identity(1), kNets: () => [kNet], bootstrap: net.bootstrap, addrs: () => addrs.map(parseMultiaddr), tickMs: 20, random: () => 0 });
 	t.after(() => closeMainlineRun(r));
 	await until("ready", () => r.state === "ready");
@@ -418,8 +421,8 @@ test("names of start contacts: all at once, and one without an answer does not h
 	const lookup = async (host: string) => (host === "good" ? ["192.0.2.1", "192.0.2.2"] : host === "bad" ? Promise.reject(new Error("no such name")) : never);
 	const texts = (l: MainlineAddress[]) => l.map((a) => `${a.ip.join(".")}:${a.port}`);
 	const t0 = monotonicNow();
-	assert.deepEqual(texts(await mainlineResolve(false, ["slow:1", "192.0.2.9:5", "slower:2", "bad:3", "good:4"], lookup, 200)), ["192.0.2.9:5", "192.0.2.1:4", "192.0.2.2:4"]);
-	assert.ok(monotonicNow() - t0 < 390, "both wait at the same time");
+	assert.deepEqual(texts(await mainlineResolve(false, ["slow:1", "192.0.2.9:5", "slower:2", "bad:3", "good:4"], lookup, 1000)), ["192.0.2.9:5", "192.0.2.1:4", "192.0.2.2:4"]);
+	assert.ok(monotonicNow() - t0 < 1900, "both wait at the same time");
 	assert.deepEqual(texts(await mainlineResolve(true, ["127.0.0.1:5", "good:4"], lookup, 200)), ["127.0.0.1:5"], "on loopback nobody asks for a name");
 });
 

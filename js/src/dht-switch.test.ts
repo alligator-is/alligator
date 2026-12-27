@@ -177,8 +177,8 @@ test("running nodes find each other before, at and after the switch; who missed 
 	await until("still everyone under the old key", async () => (await finds(missed, 2)) && (await finds(c, 4)));
 	ahead = others = 91 * 60_000;
 	await until("right after the switch", async () => !(await finds(c, 4)));
-	assert.ok((await finds(c, 2)) && (await finds(b, 3)));
+	await until("everyone who has the new key", async () => (await finds(c, 2)) && (await finds(b, 3)));
 	ahead = others = 96 * 60_000;
 	await until("the old key is over", async () => !(await finds(missed, 2)));
-	assert.ok((await finds(c, 2)) && (await finds(b, 3)));
+	await until("everyone who has the new key", async () => (await finds(c, 2)) && (await finds(b, 3)));
 });

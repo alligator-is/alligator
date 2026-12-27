@@ -28,8 +28,7 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const nonce = () => crypto.getRandomValues(new Uint8Array(12));
 
 async function until(what: string, ok: () => boolean | Promise<boolean>): Promise<void> {
-	for (let i = 0; i < 1000; i++) {
-		// 20 s: with few contacts a node looks again only after 5 s
+	for (let i = 0; i < 1500; i++) {
 		if (await ok()) return;
 		await sleep(20);
 	}
@@ -60,7 +59,7 @@ test("servers and clients find each other only with the peer ID", async (t) => {
 	const more = await Promise.all([2, 3, 4, 5, 6, 7, 8, 9, 10, 11].map((n) => run(t, n, { bootstrap: startAt(first, n % 2 === 0) }, n > 8 ? { server: () => false } : {})));
 	const all = [first, ...more];
 	await until("all have published", () => all.every((r) => dhtRunStatus(r).state === "ready" && r.published > 0));
-	for (const [i, r] of all.entries()) for (const n of [1, ((i + 4) % 11) + 1, 11]) assert.equal(await find(r, n), `/ip4/192.0.2.${n}/tcp/4100`, `peer ${n}`);
+	for (const [i, r] of all.entries()) for (const n of [1, ((i + 4) % 11) + 1, 11]) await until(`peer ${n}`, async () => (await find(r, n)) === `/ip4/192.0.2.${n}/tcp/4100`);
 	assert.equal(await find(first, 12), "none");
 	const client = more[9]!;
 	await until("a client knows all servers", () => dhtRunStatus(client).contacts === 8);
@@ -384,7 +383,7 @@ test("a bucket without a search for an hour gets a request at its first contact 
 
 test("attackers near the target keep one path for themselves, not three (DH14)", async (t) => {
 	const now = 20_834 * DAY + 12 * 3_600_000;
-	const o = { now: () => now, limits: { requestsPerIp: 1_000_000 } };
+	const o = { now: () => now, limits: { requestsPerIp: 1_000_000 }, timeoutMs: 20_000 }; // everybody answers: nobody is asked twice
 	const entry = createDhtEntry(idOf(99), kNet, [addrOf(99)], 3600, now, 20_834, nonce());
 	const target = dhtTarget(entry.blindKey);
 	const idAt = (n: number) => dhtNodeId(kNet, idOf(n).peerId);

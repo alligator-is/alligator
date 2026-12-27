@@ -30,7 +30,7 @@ function tempDir(t: TestContext): string {
 }
 
 async function until(what: string, ok: () => boolean | Promise<boolean>): Promise<void> {
-	for (let i = 0; i < 300; i++) {
+	for (let i = 0; i < 1500; i++) {
 		if (await ok()) return;
 		await new Promise((r) => setTimeout(r, 20));
 	}
