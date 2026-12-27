@@ -27,10 +27,7 @@ func SendGoaway(c *RPCConn, reason uint64) {
 		return
 	}
 	c.goawaySent, c.sentReason = true, reason
-	if !c.goawayRecv {
-		goneAway(c)
-	}
-	hook := goingAwayHook(c, !c.goawayRecv)
+	hook := goneAway(c)
 	waiting := takeWaiting(c)
 	c.mu.Unlock()
 	hook()
@@ -68,11 +65,12 @@ func GoawayRPC(c *RPCConn, reason uint64, grace, maxWait time.Duration) {
 	startClosing(c, grace, maxWait)
 }
 
-// GoingAway says whether one side has sent $goaway: then no new own calls.
+// GoingAway says whether one side has sent $goaway or nothing new comes over QUIC (endSoon): then
+// no new own calls.
 func GoingAway(c *RPCConn) bool {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	return c.goawaySent || c.goawayRecv
+	return c.goawaySent || c.goawayRecv || c.endingSoon
 }
 
 // goawayReason is the reason of the other side's $goaway, else of the own one, if any.
@@ -117,10 +115,7 @@ func onGoaway(c *RPCConn, args []any) {
 	if ownLanes(c) {
 		c.announced = goawayArg(args, 1)
 	}
-	if !c.goawaySent {
-		goneAway(c)
-	}
-	hook := goingAwayHook(c, !c.goawaySent)
+	hook := goneAway(c)
 	c.mu.Unlock()
 	hook()
 	refuseHopeless(c)
@@ -140,16 +135,19 @@ func refuseHopeless(c *RPCConn) {
 	refuseWaiting(c, waiting, CodeGoingAway)
 }
 
-// goneAway: the first $goaway of either side (c.mu is locked). The connection counts as
-// draining at once, so whoever wakes on RPCAway no longer gets it as the preferred one (5.2).
-func goneAway(c *RPCConn) {
+// goneAway: $goaway of either side, or the end of a connection over QUIC (endSoon); c.mu is locked.
+// Several of them can come, in any order; the first one counts. The connection is draining at once, so
+// whoever wakes on RPCAway no longer gets it as the preferred one (5.2). Returns what to call without
+// c.mu: onGoingAway for the first one, otherwise nothing to do.
+func goneAway(c *RPCConn) func() {
+	select {
+	case <-c.away:
+		return func() {}
+	default:
+	}
 	c.drain = true
 	close(c.away)
-}
-
-// goingAwayHook returns OnGoingAway if first (c.mu is locked), otherwise nothing to do.
-func goingAwayHook(c *RPCConn, first bool) func() {
-	if f := c.onGoingAway; first && f != nil {
+	if f := c.onGoingAway; f != nil {
 		return f
 	}
 	return func() {}

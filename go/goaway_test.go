@@ -280,3 +280,53 @@ func TestGoawayWaitsForFramesOnTheirWay(t *testing.T) {
 	}
 	waitDone(t, "not closed", s)
 }
+
+// A connection over QUIC can end (endSoon) while $goaway of the other side is still on its way, or after
+// it: the second one used to close a closed channel, and the whole program ended. OnGoingAway comes once.
+func TestGoawayAfterTheEndBegan(t *testing.T) {
+	for _, name := range []string{"end first", "own first", "other first"} {
+		t.Run(name, func(t *testing.T) {
+			release := make(chan struct{})
+			svc := goawayService(t, make(chan any, 8), release)
+			n := startNode(t, svc, RPCConfig{}, Limits{})
+			c := dialNode(t, n, svc, RPCConfig{})
+			s := <-n.conns
+			called := 0
+			c.mu.Lock()
+			c.onGoingAway = func() { called++ }
+			c.mu.Unlock()
+			done := make(chan error, 1)
+			go func() {
+				_, err := Invoke(context.Background(), c, 32, nil)
+				done <- err
+			}()
+			waitUntil(t, "the call does not arrive", func() bool { return OpenCalls(s) == 1 })
+			switch name {
+			case "end first": // the call is open, so the connection still has a moment
+				endSoon(c)
+				SendGoaway(s, GoawayEnd)
+				waitUntil(t, "$goaway does not arrive", func() bool { _, ok := GoawayReceived(c); return ok })
+				SendGoaway(c, GoawayEnd)
+			case "own first":
+				SendGoaway(c, GoawayEnd)
+				endSoon(c)
+				onGoaway(c, []any{uint64(GoawayEnd)})
+			default:
+				onGoaway(c, []any{uint64(GoawayEnd)})
+				endSoon(c)
+				SendGoaway(c, GoawayEnd)
+			}
+			if !GoingAway(c) {
+				t.Fatal("still open for new calls")
+			}
+			close(release)
+			if err := <-done; err != nil {
+				t.Fatal(err)
+			}
+			waitDone(t, "stays open", c)
+			if called != 1 {
+				t.Fatalf("onGoingAway called %d times", called)
+			}
+		})
+	}
+}

@@ -249,11 +249,7 @@ func endSoon(c *RPCConn) {
 		return
 	}
 	c.endingSoon = true
-	first := !c.goawaySent && !c.goawayRecv
-	if first {
-		goneAway(c)
-	}
-	hook := goingAwayHook(c, first)
+	hook := goneAway(c)
 	c.mu.Unlock()
 	hook()
 	go func() {

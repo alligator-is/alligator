@@ -139,14 +139,9 @@ pub fn send_goaway(c: &RpcConn, reason: u64) {
         }
         st.goaway_sent = true;
         st.goaway_sent_reason = Some(reason);
-        let first = st.goaway_recv.is_none();
-        let waiting = take_all_waiting(c, &mut st);
-        drop(st);
-        if first {
-            going_away_hook(c);
-        }
-        waiting
+        take_all_waiting(c, &mut st)
     };
+    going_away_hook(c);
     refuse_waiting(c, waiting, CODE_GOING_AWAY); // did not run: may go elsewhere (VM11)
     let mut args = vec![Value::Int(reason as i128)];
     if own_lanes(c) {
@@ -217,11 +212,8 @@ pub(crate) fn on_goaway(c: &RpcConn, args: &[Value]) {
         if own_lanes(c) {
             st.announced = arg(1);
         }
-        if !st.goaway_sent {
-            drop(st);
-            going_away_hook(c);
-        }
     }
+    going_away_hook(c);
     refuse_hopeless(c);
     start_closing(c, DEFAULT_DRAIN_GRACE, None);
 }
@@ -240,9 +232,12 @@ pub(crate) fn refuse_hopeless(c: &RpcConn) {
     refuse_waiting(c, waiting, CODE_GOING_AWAY);
 }
 
-/// Calls the hook of the connection manager once one side has said `$goaway`.
+/// Calls the hook of the connection manager once one side has said `$goaway` or a connection over
+/// QUIC ends (`end_soon`). Several of them can come, in any order; the first one counts.
 pub(crate) fn going_away_hook(c: &RpcConn) {
-    c.away.send_replace(true);
+    if c.away.send_replace(true) {
+        return;
+    }
     let f = c.on_going_away.lock().unwrap().clone();
     if let Some(f) = f {
         f();
