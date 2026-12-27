@@ -26,7 +26,8 @@ use alligator::invite::{
 };
 use alligator::invites::{InviteDial, accept_invite_with};
 use alligator::issue::{inspect_token, token_expiry};
-use alligator::multiaddr::{DialOptions, connect_addrs_with, multiaddr_text};
+use alligator::lookup::{SCOPE_PUBLIC, addr_scope};
+use alligator::multiaddr::{DialOptions, connect_addrs_with, multiaddr_text, parse_multiaddr};
 use alligator::node::{NodeSetup, held_dir, load_held, node_from_config, node_rpc_config};
 use alligator::quic_node::{config_dials_quic, own_quic_dialing};
 use alligator::renewals::ring_at;
@@ -192,10 +193,11 @@ async fn call(c: &RpcConn, m: &str, args: Vec<Value>) -> R<Value> {
 
 // ---------------------------------------------------------------------------- create
 
-/// The warning about addresses that did not fit into a new invitation (SPEC 11.1, PLANUNG RF19):
+/// The warning about addresses that did not fit into a new invitation (SPEC 2, PLANUNG RF19, RF20):
 /// what is missing, what that means and what helps, as message keys. None as long as the other
-/// node gets through with what is in it: over a relay, or directly if the node has no relay. An
-/// older node names no `omitted`.
+/// node gets through with what is in it: over a relay, or directly if the node has no relay. With
+/// only addresses of the own network or computer in it (`lan`, `loopback`) it does not, if the node
+/// has a public one. An older node names no `omitted`.
 fn omitted_parts(inv: &Invite, omitted: &[String]) -> Option<[&'static str; 3]> {
     let is_relay = |a: &str| a.contains("/alg-relay/");
     let relay_in = inv
@@ -204,8 +206,20 @@ fn omitted_parts(inv: &Invite, omitted: &[String]) -> Option<[&'static str; 3]> 
         .any(|a| multiaddr_text(a).is_ok_and(|a| is_relay(&a)));
     let relay = !relay_in && omitted.iter().any(|a| is_relay(a));
     let none = inv.addrs.is_empty();
-    if omitted.is_empty() || !(relay || none) {
+    if omitted.is_empty() {
         return None;
+    }
+    if !(relay || none) {
+        let public = |a: &[u8]| addr_scope(a) == SCOPE_PUBLIC;
+        let public_in = relay_in || inv.addrs.iter().any(|a| public(a));
+        let public_out = omitted
+            .iter()
+            .any(|a| parse_multiaddr(a).is_ok_and(|a| public(&a)));
+        return (!public_in && public_out).then_some([
+            "inviteOmittedPublic",
+            "inviteOmittedLocal",
+            "inviteOmittedAnnounce",
+        ]);
     }
     let device = inv.flags & INVITE_DEVICE != 0;
     Some([
@@ -1115,6 +1129,28 @@ mod tests {
         assert_eq!(
             parts(&[], device, true, &[DIRECT]),
             Some(["Direct", "None", "Shorter"])
+        );
+        // only addresses of the own network or computer are in it, a public one is missing (RF20)
+        const HOST: &str = "/dns/node.example.org/tcp/4001";
+        const LAN: &str = "/ip4/192.168.1.5/tcp/4001";
+        const LOOPBACK: &str = "/ip4/127.0.0.1/tcp/4001";
+        const LINK_LOCAL: &str = "/ip6/fe80::1/tcp/4001";
+        let local = Some(["Public", "Local", "Announce"]);
+        for addrs in [&[LAN][..], &[LOOPBACK], &[LINK_LOCAL], &[LAN, LOOPBACK]] {
+            assert_eq!(parts(addrs, 0, false, &[HOST]), local, "{addrs:?}");
+            assert_eq!(parts(addrs, device, true, &[LAN, DIRECT]), local);
+        }
+        // a public one or a relay is in it as well
+        for public in [DIRECT, HOST, &relay_in] {
+            assert_eq!(parts(&[LOOPBACK, public], 0, false, &[HOST]), None);
+        }
+        // the node has no public one
+        assert_eq!(parts(&[LOOPBACK], 0, true, &[LAN, LINK_LOCAL]), None);
+        assert_eq!(parts(&[LAN], 0, true, &["/dns/nas.local/tcp/1"]), None);
+        // the relay counts more: it helps the other node behind any router
+        assert_eq!(
+            parts(&[LOOPBACK], 0, false, &[RELAY, HOST]),
+            Some(["Relay", "Router", "Shorter"])
         );
     }
 

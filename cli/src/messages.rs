@@ -1520,6 +1520,21 @@ pub const MESSAGES: &[(&str, &str, &str)] = &[
         "So it contains no address: accepting works only if the other device finds this node by itself, for example in the LAN (mDNS).",
     ),
     (
+        "inviteOmittedPublic",
+        "Die öffentliche Adresse dieses Knotens passt nicht in die Einladung (höchstens 300 Zeichen).",
+        "The public address of this node does not fit into the invitation (at most 300 characters).",
+    ),
+    (
+        "inviteOmittedLocal",
+        "Es stehen nur Adressen aus dem lokalen Netz oder von diesem Computer darin: Von außerhalb erreicht das andere Gerät diesen Knoten damit nicht.",
+        "It contains only addresses of the local network or of this computer: from outside, the other device cannot reach this node with it.",
+    ),
+    (
+        "inviteOmittedAnnounce",
+        "Abhilfe: unter \"announce\" in node.json einen kürzeren Namen oder die öffentliche IP-Adresse eintragen, den Knoten neu starten und neu einladen.",
+        "Remedy: put a shorter name or the public IP address under \"announce\" in node.json, restart the node and invite again.",
+    ),
+    (
         "inviteOmittedNet",
         "Abhilfe: ohne --net neu einladen; das andere Gerät bekommt den App-Key dann beim Anlegen (alligator node init --app-key …) und nimmt danach an (alligator invite accept …).",
         "Remedy: invite again without --net; the other device then gets the app key when it is set up (alligator node init --app-key …) and accepts afterwards (alligator invite accept …).",

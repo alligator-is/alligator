@@ -189,16 +189,39 @@ export type InviteInspect = {
 	peer: string, profile: "pq" | "classic", addrs: string[], expires: number,
 	confirm: boolean, mutual: boolean, device: boolean, net: boolean,
 }
+/** IPv4 addresses that are not public (SPEC 2): unspecified, private, loopback, link-local, from 224 on. */
+const IP4_LOCAL = /^(0|10|127|192\.168|172\.(1[6-9]|2\d|3[01])|169\.254|22[4-9]|2[3-5]\d)\./
+/** The same for IPv6: `::`, `::1`, `fc00::/7`, `fe80::/10`, `ff00::/8`. */
+const IP6_LOCAL = /^(::1?$|f[cdf][0-9a-f]{2}:|fe[89ab][0-9a-f]:)/i
+const DNS_LOCAL = /^(.*\.)?(localhost|local)$/i
+
 /**
- * The warning about addresses that did not fit into a new invitation (SPEC 11.1, PLANUNG RF19), as
+ * Whether a multiaddr (text) has the scope `public` (SPEC 2), decided by its first part: other devices
+ * may reach it from outside. The nodes decide the same way (`addr_scope`).
+ */
+export function isPublicAddr(addr: string): boolean {
+	const [, kind = "", host = ""] = addr.split("/")
+	if (kind === "ip4") return !IP4_LOCAL.test(host)
+	if (kind === "ip6") return host.startsWith("::ffff:") ? !IP4_LOCAL.test(host.slice(7)) : !IP6_LOCAL.test(host)
+	if (kind.startsWith("dns")) return !DNS_LOCAL.test(host)
+	return kind === "alg-relay"
+}
+
+/**
+ * The warning about addresses that did not fit into a new invitation (SPEC 2, PLANUNG RF19, RF20), as
  * text keys: what is missing, what that means, what helps. Empty as long as the other device gets
- * through with what is in it: over a relay, or directly if the node has no relay.
+ * through with what is in it: over a relay, or directly if the node has no relay. With only addresses of
+ * the own network or computer in it, it does not, if the node has a public one.
  */
 export function omittedWarning(omitted: string[] | undefined, inv: Pick<InviteInspect, "addrs" | "device" | "net">): string[] {
 	const isRelay = (a: string) => a.includes("/alg-relay/")
 	const relay = !inv.addrs.some(isRelay) && !!omitted?.some(isRelay)
 	const none = inv.addrs.length === 0
-	if (!omitted?.length || !(relay || none)) return []
+	if (!omitted?.length) return []
+	if (!relay && !none) {
+		const reached = inv.addrs.some((a) => isRelay(a) || isPublicAddr(a))
+		return !reached && omitted.some(isPublicAddr) ? ["inv.omitted.public", "inv.omitted.local", "inv.omitted.announce"] : []
+	}
 	return [
 		relay ? "inv.omitted.relay" : "inv.omitted.direct",
 		none ? "inv.omitted.none" : "inv.omitted.router",

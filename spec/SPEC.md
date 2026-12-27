@@ -370,8 +370,9 @@ Kompatibilität mit den bisherigen Alligator-Schlüsseln und -Adressen ist **kei
     oder auf 127.0.0.1 ohne `announce` hat sonst keine), ohne doppelte, so viele wie in
     300 Zeichen passen. Die übrigen nennt der Knoten in der Antwort (`omitted`, seit 0.127).
     Werkzeuge SOLLEN warnen, wenn dadurch kein Relay oder gar keine Adresse darin steht:
-    Hinter einem Router ist die Einladung dann von außen nicht einzulösen. Warnungen und Logs
-    enthalten weder die Einladung noch den `appKey`. `device` setzt auch `mutual`; mit
+    Hinter einem Router ist die Einladung dann von außen nicht einzulösen. Ebenso, wenn eine
+    Adresse aus dem Bereich `public` fehlt und nur solche aus `lan` und `loopback` darin stehen.
+    Warnungen und Logs enthalten weder die Einladung noch den `appKey`. `device` setzt auch `mutual`; mit
     `net` oder `device` steht der `appKey` darin. Mit `device` gibt es nur eine Nutzung
     (sonst `ERROR 400` `args[0].uses: 1 for an own device`, seit 0.162).
   - **Datensatz** `invites/<id>` (`invite-record`, Anhang C): `code-hash`, Gruppen,

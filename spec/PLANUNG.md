@@ -35,7 +35,6 @@ Punkt ist am Code geprüft: vor der Arbeit daran nachsehen, ob er noch gilt.
 | K7, Rest | 32 | Die Vorlagen von `alligator new` sollen auch warnen, wenn andere die Seed-Datei lesen dürfen (`seedReadable`), sobald eine Alpha das Feld hat; vorher ließe sich ein neuer Service nicht übersetzen. Dann in der Anleitung für Docker sagen, dass ein Ordner von Windows im Container immer für alle lesbar aussieht. |
 | 4c.7 | 68 | Ob das Annehmen einer Einladung ohne laufenden Knoten auch mDNS oder `$lookup` nutzen soll. |
 | RF19 | 68 | Eine Einladung für ein eigenes Gerät (`--device`) geht über ein Relay nicht: Sie wird zu lang für den QR-Code. |
-| RF20 | 68 | Auch warnen, wenn in der Einladung nur private Adressen Platz hatten und die öffentliche fehlt. |
 | DB9 | 69 | Die Abfrage der Firewall beim Lauschen auf `0.0.0.0` über UDP ist nie von Hand geprüft worden. |
 | DQ6 | 69 | Einträge „wer bietet Methode X an“ in der DHT; nur bei Bedarf, sie verraten, welche Methoden es gibt. |
 | 4e.6, „Später“ | 70 | Mehr als zwei Stufen der Bevorzugung (`prefer`); Gruppen auch beim direkten Aufruf prüfen (`must` an `call`). |
