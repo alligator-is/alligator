@@ -1481,6 +1481,8 @@ Erster Lauf auf GitHub (2026-12-22, nach dem ersten Push von `master`): TS und A
   Test verlangte auf jedes `$ping` eine Antwort in 1 s, nach dem Start von 224 Aufrufen in einem Programm ohne Optimierung. Hier mit drei Testdateien zugleich auf vier
   Kernen nachgestellt: mit 1 s ging in 10 von 18 Läufen etwas schief, mit 5 s war die Verbindung in 18 Läufen nie geschlossen; mit beiden neuen Grenzen (5 s, Warten bis 15 s) 34 von 34
   grün. Hat `$ping` wirklich keinen Stream, ist der Test weiter rot. (2) `interop/dht.ts`, einer von 132 Aufrufen zwischen zwölf Knoten endete mit `421`, siehe QU4zzj.
+  (3) Beim Push danach `TestQUICAndDHTOnOnePort` in Go unter macOS: Der Test wartete, bis A den Knoten B in der DHT findet, rief ihn dann aber sofort von C aus auf, der gerade erst
+  gestartet war und noch niemanden kannte. Unter Last nachgestellt: vorher 7 von 288 Läufen rot, mit dem Warten auch auf C 0 von 576. Rust hatte dieselbe Lücke im Test.
   Vielleicht dieselbe Ursache: Windows hat nur 16 384 Ports, und jede Verbindung belegt einen noch minutenlang.
 
 ### AV Aktuelle Versionen und Reihenfolge der Sprachen (Entscheidungen des Nutzers, 2026-12-26)

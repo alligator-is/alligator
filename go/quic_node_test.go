@@ -231,6 +231,8 @@ func TestQUICAndDHTOnOnePort(t *testing.T) {
 	b, _ := node(2, boot)
 	c, _ := node(3, boot)
 	dhtUntil(t, "B is published", func() bool { return dhtNodeLookup(t, a, b.PeerID) != "none" })
+	// C has just started: it may not have heard from A yet
+	dhtUntil(t, "C finds B", func() bool { return dhtNodeLookup(t, c, b.PeerID) != "none" })
 	conn, _ := connectVia(t, c, b.PeerID)
 	if TransportOf(conn) != "quic" {
 		t.Fatal(TransportOf(conn))

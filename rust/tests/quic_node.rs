@@ -306,11 +306,14 @@ async fn quic_and_the_dht_on_one_port() {
     let boot = format!(r#", "bootstrap": ["/ip4/127.0.0.1/udp/{port}"]"#);
     let (b, _) = start(2, &boot).await;
     let (c, _) = start(3, &boot).await;
-    eventually("B is published", async || {
-        let found = node_dht_lookup(&a.n, &b.n.peer_id).await;
-        found.unwrap().is_some()
-    })
-    .await;
+    // C as well: it has just started and may not have heard from A yet
+    for n in [&a.n, &c.n] {
+        eventually("B is found", async || {
+            let found = node_dht_lookup(n, &b.n.peer_id).await;
+            found.unwrap().is_some()
+        })
+        .await;
+    }
     let (conn, _) = connect_via(&c.n, &b.n.peer_id, &[]).await;
     assert_eq!(transport_of(&conn), "quic");
     echo_over(&conn).await;
