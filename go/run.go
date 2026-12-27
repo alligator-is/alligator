@@ -31,6 +31,9 @@ type RunOptions struct {
 	Methods []ServiceMethod
 	// OnHandlerError reports errors of own handlers (SPEC 6.2, 9.3), e.g. to a log.
 	OnHandlerError func(method string, err error)
+	// OnTokenEnds: an own token in held/ ends within 14 days, or has ended; worth a line in the log.
+	// Once each.
+	OnTokenEnds func(t TokenEnd)
 	// SkipOutputCheck turns off the check of own results and items against `$describe`
 	// (SPEC 9.3; default: check).
 	SkipOutputCheck bool
@@ -145,15 +148,18 @@ type RunningNode struct {
 	serving   sync.WaitGroup
 	mu        sync.Mutex
 	closed    bool
-	mgr       *manager          // all connections of the node in one pool (VM1)
-	names     map[string]PeerID // "peers" in node.json (11.4), for NamedPeer
-	net       *netWatcher       // network change (VM14); set once it runs, under mu
+	mgr       *manager            // all connections of the node in one pool (VM1)
+	names     map[string][]PeerID // "peers" in node.json (11.4), for NamedPeer
+	named     namedBalancers      // for NamedCall
+	net       *netWatcher         // network change (VM14); set once it runs, under mu
 	// renewals of the appKey (2.6): the watch of renewals.key and of a switch (set once it runs), the
 	// handover to the peers, and the renewing by the node itself
 	keys    atomic.Pointer[KeyWatch]
 	share   *KeyShare
 	renewer *KeyRenew
-	find    nodeFinder
+	// held: the own tokens, read again from held/ and reported before they end (PLANUNG SA2)
+	held *heldWatch
+	find nodeFinder
 	// own dialing: concurrent attempts and attempts per target IP (VM17); checkLimits for the
 	// checks of the DHT (2.3)
 	dialLimits, checkLimits *DialLimits
@@ -220,7 +226,19 @@ func RunNode(path string, opts RunOptions) (*RunningNode, error) {
 		return HeldGroups(setup.Authorizer, []byte(id.PeerID), NodeRPC(setup).Tokens, time.Now())
 	}
 	setup.Conns = admin.Conns
-	methods := append([]ServiceMethod{}, opts.Methods...)
+	wall := opts.Now
+	if wall == nil {
+		wall = time.Now
+	}
+	held := newHeldWatch(setup, wall, opts.OnTokenEnds)
+	admin.TokensEnd = func() []TokenEnd { return endingTokens(held) }
+	slot := newNodeSlot()
+	running := (*RunningNode)(nil)
+	defer func() { setNode(slot, running) }()
+	methods := make([]ServiceMethod, 0, len(opts.Methods)+64)
+	for _, m := range opts.Methods { // the own methods get the node with each call, as soon as it runs (SA1)
+		methods = append(methods, methodWithNode(m, slot))
+	}
 	methods = append(methods, AdminMethods(admin, AdminIDs)...)
 	methods = append(methods, AdminWriteMethods(setup, AdminWriteIDs)...)
 	methods = append(methods, AdminPrivacyMethods(setup, admin, DefaultAdminPrivacyIDs)...)
@@ -296,6 +314,7 @@ func RunNode(path string, opts RunOptions) (*RunningNode, error) {
 		join:         join,
 		share:        share,
 		renewer:      renewer,
+		held:         held,
 		find:         newNodeFinder(c, setup.Keys, opts),
 		quic:         newQUICPorts(setup.Handshake.Seed),
 		dialsQUIC:    dialsQUIC,
@@ -305,7 +324,8 @@ func RunNode(path string, opts RunOptions) (*RunningNode, error) {
 	mo := managerOptions{onPeer: opts.OnPeer, now: now, random: opts.Random, seqOf: func(peer PeerID) (uint64, bool) {
 		_, r, ok := GetAddressRecord(setup.Lookup.Book, peer, uint64(now().UnixMilli()))
 		return r.Seq, ok
-	}, noSearch: c.Connect.Off} // "connect": false: no search, only the application's hints (VM19)
+	}, noSearch: c.Connect.Off, // "connect": false: no search, only the application's hints (VM19)
+		noToken: func(peer PeerID) string { return missingToken(setup, peer, now()) }}
 	// hole punching by itself over a relay (VM7): "nat" and "connect" both allow it
 	if punch != nil && c.Connect.Punch {
 		mo.punch = func(ctx context.Context, relayed *RPCConn) (*RPCConn, error) { return HolePunch(ctx, n, relayed) }
@@ -414,6 +434,8 @@ func RunNode(path string, opts RunOptions) (*RunningNode, error) {
 			}
 		}
 	}()
+	heldWatchTick(held)
+	running = n
 	return n, nil
 }
 

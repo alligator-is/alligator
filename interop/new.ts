@@ -11,8 +11,8 @@
  * written again (PN21). Then the services call each other, each in another
  * language, after `alligator allow` and neither without it nor after `alligator deny`
  * (`new-allow.ts`). Each network has a random `appKey` of its own in `app.key`, which Git does not
- * take: in a clone `alligator dev` makes a new one, for `prod` the command says where it comes from
- * (PLANUNG AK).
+ * take: in a clone `alligator new network dev` makes a network of its own, for `prod` the command says
+ * where the key comes from (PLANUNG AK, SA4).
  *
  *   node interop/new.ts [--only rust,ts,go] [--packed]
  *
@@ -237,7 +237,11 @@ function checkKeys(): string[] {
 	return keys;
 }
 
-/** The project on another computer, from Git: `app.key` is missing there. */
+/**
+ * The project on the computer of another developer, from Git: the network `dev` is not in it, and
+ * `app.key` of the others is missing. `alligator new network dev` makes one of their own, with the
+ * permissions of `project.json` (PLANUNG SA4).
+ */
 async function checkClone(keys: string[]): Promise<string> {
 	const t0 = Date.now();
 	const author = ["-c", "user.name=check", "-c", "user.email=check@example.org"];
@@ -246,13 +250,19 @@ async function checkClone(keys: string[]): Promise<string> {
 	await sh(tmp, "git", "clone", "--quiet", project, clone);
 	const l = (["go", "ts", "rust"] as Lang[]).find((x) => langs.includes(x))!;
 	const nets = join(clone, "networks");
-	equal("app.key in a clone", existsSync(join(nets, "dev", "app.key")), false);
+	equal("dev in a clone", existsSync(join(nets, "dev")), false);
+	env.ALLIGATOR_HOME = join(tmp, "home-clone");
 	const refused = await sh(clone, alligatorBin, "run", `svc-${l}`, "--network", "prod").then(
 		() => "started",
 		(e: Error) => (/app\.key is missing.*backup/.test(e.message) ? "app.key is missing" : e.message),
 	);
 	equal("prod in a clone", refused, "app.key is missing");
 	equal("prod in a clone: no new app.key", existsSync(join(nets, "prod", "app.key")), false);
+	const none = await sh(clone, alligatorBin, "dev").then(() => "started", (e: Error) => e.message);
+	equal("dev in a clone: what to do", none.includes("alligator new network dev"), true);
+	const made = await sh(clone, alligatorBin, "new", "network", "dev");
+	const allow: Record<string, string[]> = JSON.parse(readFileSync(join(clone, "project.json"), "utf8")).allow ?? {};
+	for (const [caller, services] of Object.entries(allow)) for (const s of services) equal(`dev in a clone: ${caller} → ${s}`, made.includes(`  ${caller} → ${s}\n`), true);
 	const child = spawn(alligatorBin, ["dev", `svc-${l}`], { cwd: clone, env, stdio: ["ignore", "pipe", "inherit"] });
 	running.add(child);
 	child.on("exit", () => running.delete(child));
@@ -267,7 +277,7 @@ async function checkClone(keys: string[]): Promise<string> {
 	await stop({ child, peer: "", addr: "", newKey: false });
 	equal("dev in a clone: a new appKey", keys.includes(appKey(nets, "dev")), false);
 	equal("dev in a clone: the service has it too", appKey(nets, "dev", `svc-${l}`) === appKey(nets, "dev"), true);
-	return `clone ok   dev runs with a new appKey, prod asks for it, in ${((Date.now() - t0) / 1000).toFixed(0)} s`;
+	return `clone ok   a dev of its own, prod asks for its appKey, in ${((Date.now() - t0) / 1000).toFixed(0)} s`;
 }
 
 for (const [cmd, args, cwd] of [["cargo", ["build", "--quiet", "-p", "alligator-is-cli"], root], ["npm", ["run", "build", "--silent"], join(root, "js")]] as const) {

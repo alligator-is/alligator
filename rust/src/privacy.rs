@@ -19,7 +19,7 @@ use crate::audit::{
     audit_pseudonym, now_ms, read_audit_day,
 };
 use crate::authorizer::{TokenBundle, remove_peer};
-use crate::biscuit::{token_holders, token_revocation_ids};
+use crate::biscuit::token_revocation_ids;
 use crate::cbor::{Value, encode_value};
 use crate::config::keep_peer;
 use crate::config_dht::dht_bootstrap_target;
@@ -86,11 +86,7 @@ fn int(n: i64) -> Value {
 fn tokens_of(x: &PrivacyCtx, peer: &[u8]) -> Vec<(Vec<u8>, TokenBundle)> {
     let mut out: Vec<(Vec<u8>, TokenBundle)> = store_entries(&x.access.store.lock().unwrap())
         .into_iter()
-        .filter(|(_, b)| {
-            token_holders(&b.token)
-                .map(|hs| hs.iter().any(|h| h == peer))
-                .unwrap_or(false)
-        })
+        .filter(|(_, b)| crate::node::is_holder(b, peer))
         .collect();
     out.sort_by(|a, b| a.0.cmp(&b.0));
     out
@@ -299,8 +295,15 @@ fn config_of(
     for (i, r) in c.trust_groups_from.iter().flatten().enumerate() {
         add(format!("trustGroupsFrom[{i}]"), r, root(r));
     }
-    for (name, s) in &c.peers {
-        add(format!("peers.{name}"), s, named(s));
+    for (name, list) in &c.peers {
+        for (i, s) in list.iter().enumerate() {
+            let at = if list.len() > 1 {
+                format!("[{i}]")
+            } else {
+                String::new()
+            };
+            add(format!("peers.{name}{at}"), s, named(s));
+        }
     }
     for (i, s) in c.connect.iter().flat_map(|k| &k.keep).enumerate() {
         add(format!("connect.keep[{i}]"), s, named(s));

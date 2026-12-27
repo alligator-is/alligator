@@ -51,6 +51,9 @@ pub struct BalancerOptions {
     /// Providers configured by the application; dialed with `dial` when not connected.
     pub providers: Vec<PeerId>,
     pub dial: Option<DialFn>,
+    /// The connections from `dial` belong to somebody else, e.g. a running node, and
+    /// [`close_balancer`] leaves them open.
+    pub shared: bool,
     /// Only the configured `providers`, no other connected peers (PLANUNG L17).
     pub only: bool,
     /// Do not follow `node.load.watch` of the providers.
@@ -107,6 +110,8 @@ struct BalState {
     measured: HashMap<(Vec<u8>, String), Measured>,
     turns: HashMap<String, usize>,
     dialed: HashMap<Vec<u8>, RpcConn>,
+    /// Peers whose connection is still being set up, and since when.
+    dialing: HashMap<Vec<u8>, Instant>,
     closed: bool,
 }
 
@@ -116,6 +121,8 @@ pub struct BalancerInner {
     now: ClockFn,
     random: ClockFn,
     st: Mutex<BalState>,
+    /// Told whenever the setup of a connection has ended.
+    dial_ended: tokio::sync::watch::Sender<()>,
 }
 /// A balancer, shared handle; created with [`create_balancer`].
 pub type Balancer = Arc<BalancerInner>;
@@ -146,16 +153,21 @@ pub fn create_balancer(o: BalancerOptions) -> Balancer {
         now,
         random,
         st: Mutex::new(BalState::default()),
+        dial_ended: tokio::sync::watch::channel(()).0,
     })
 }
 
-/// Closes the connections the balancer dialed itself; the others stay with the application.
+/// Closes the connections the balancer dialed itself (unless `shared`); the others stay with the
+/// application.
 pub async fn close_balancer(b: &Balancer) {
     let dialed: Vec<RpcConn> = {
         let mut st = b.st.lock().unwrap();
         st.closed = true;
         st.dialed.drain().map(|(_, c)| c).collect()
     };
+    if b.o.shared {
+        return;
+    }
     // gently (VM13): $goaway, at most 2 s for the open calls, then the graceful close
     for c in &dialed {
         crate::rpc::goaway_rpc(
@@ -168,6 +180,11 @@ pub async fn close_balancer(b: &Balancer) {
     for c in &dialed {
         crate::rpc::rpc_done(c).await;
     }
+}
+
+/// Has [`close_balancer`] been called?
+pub(crate) fn balancer_closed(b: &Balancer) -> bool {
+    b.st.lock().unwrap().closed
 }
 
 /// How long [`close_balancer`] waits for open calls on its own connections.
@@ -283,7 +300,39 @@ fn peer_of(c: &RpcConn) -> Vec<u8> {
     c.peer.as_ref().map(|p| p.0.clone()).unwrap_or_default()
 }
 
-/// The connections to consider: connected peers (unless `only`) and the configured list.
+/// Sets up the connection to a configured provider, once for all calls that wait for it; `st` is
+/// the state of `b`. Returns since when.
+fn dial_provider(b: &Balancer, st: &mut BalState, dial: &DialFn, peer: &PeerId) -> Instant {
+    if let Some(since) = st.dialing.get(&peer.0) {
+        return *since;
+    }
+    let since = Instant::now();
+    st.dialing.insert(peer.0.clone(), since);
+    let (b, peer, conn) = (b.clone(), peer.0.clone(), dial(peer.clone()));
+    // on its own: the call that started it may end before, others wait for it too
+    tokio::spawn(async move {
+        let conn = conn.await;
+        {
+            let mut st = b.st.lock().unwrap();
+            st.dialing.remove(&peer);
+            match conn {
+                Ok(c) if !st.closed => {
+                    st.dialed.insert(peer, c);
+                }
+                Ok(c) if !b.o.shared => close_rpc(&c),
+                Err(_) if !st.closed => st.health.note_outcome(&peer, "conn", (b.now)()),
+                _ => {}
+            }
+        }
+        b.dial_ended.send_replace(());
+    });
+    since
+}
+
+/// The connections to consider: connected peers (unless `only`) and the configured list. It waits
+/// until at least one is there; for the others at most [`FIRST_REPORT_WAIT`] since they were dialed, so
+/// that an instance that is down does not hold up the calls (PLANUNG SA5). They join as soon as they
+/// are there.
 async fn connections(b: &Balancer) -> Vec<RpcConn> {
     let wanted: HashSet<Vec<u8>> = b.o.providers.iter().map(|p| p.0.clone()).collect();
     let mut by_peer: Vec<(Vec<u8>, RpcConn)> = Vec::new();
@@ -300,53 +349,50 @@ async fn connections(b: &Balancer) -> Vec<RpcConn> {
             by_peer.push((k, c));
         }
     }
-    let mut dials = Vec::new();
-    for peer in &b.o.providers {
-        if have(&by_peer, &peer.0) {
-            continue;
-        }
-        let (own, state) = {
-            let st = b.st.lock().unwrap();
-            (
-                st.dialed.get(&peer.0).cloned(),
-                st.health.state(&peer.0, (b.now)()),
-            )
-        };
-        if let Some(c) = own.filter(usable) {
-            by_peer.push((peer.0.clone(), c));
-            continue;
-        }
-        let Some(dial) = b.o.dial.clone() else {
-            continue;
-        };
-        if state == "paused" || state == "avoid" {
-            continue;
-        }
-        let (peer, b) = (peer.clone(), b.clone());
-        dials.push(async move {
-            match dial(peer.clone()).await {
-                Ok(c) => {
-                    let mut st = b.st.lock().unwrap();
-                    if st.closed {
-                        close_rpc(&c);
-                        return None;
-                    }
-                    st.dialed.insert(peer.0.clone(), c.clone());
-                    Some((peer.0, c))
-                }
-                Err(_) => {
-                    let now = (b.now)();
-                    b.st.lock()
-                        .unwrap()
-                        .health
-                        .note_outcome(&peer.0, "conn", now);
-                    None
-                }
+    let mut ended = b.dial_ended.subscribe();
+    let (mut open, mut since) = (Vec::new(), None);
+    {
+        let mut st = b.st.lock().unwrap();
+        for peer in &b.o.providers {
+            if have(&by_peer, &peer.0) {
+                continue;
             }
-        });
+            if let Some(c) = st.dialed.get(&peer.0).filter(|c| usable(c)) {
+                by_peer.push((peer.0.clone(), c.clone()));
+                continue;
+            }
+            let state = st.health.state(&peer.0, (b.now)());
+            let Some(dial) = b.o.dial.as_ref().filter(|_| !st.closed) else {
+                continue;
+            };
+            if state == "paused" || state == "avoid" {
+                continue;
+            }
+            let at = dial_provider(b, &mut st, dial, peer);
+            since = Some(since.map_or(at, |s: Instant| s.min(at)));
+            open.push(peer.0.clone());
+        }
     }
-    for r in futures_join(dials).await.into_iter().flatten() {
-        by_peer.push(r);
+    while let Some(since) = since.filter(|_| !open.is_empty()) {
+        // without any connection it waits for the first, however long that takes
+        let left = match by_peer.is_empty() {
+            true => Duration::MAX,
+            false => (since + FIRST_REPORT_WAIT).saturating_duration_since(Instant::now()),
+        };
+        let changed = tokio::time::timeout(left, ended.changed()).await;
+        let st = b.st.lock().unwrap();
+        open.retain(|k| {
+            if st.dialing.contains_key(k) {
+                return true;
+            }
+            if let Some(c) = st.dialed.get(k).filter(|c| usable(c)) {
+                by_peer.push((k.clone(), c.clone()));
+            }
+            false
+        });
+        if changed.is_err() {
+            break;
+        }
     }
     by_peer.into_iter().map(|(_, c)| c).collect()
 }

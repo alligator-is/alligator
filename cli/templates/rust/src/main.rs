@@ -12,6 +12,7 @@ async fn main() {
     let options = RunOptions {
         methods: methods::methods(),
         on_handler_error: Some(Arc::new(|method: &str, e| eprintln!("{method}: {e}"))),
+        on_token_ends: Some(Arc::new(|t| eprintln!("{t}"))),
         ..RunOptions::default()
     };
     let node = match run_node(Path::new(&path), options).await {

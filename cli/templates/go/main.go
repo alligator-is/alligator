@@ -21,6 +21,7 @@ func main() {
 		OnHandlerError: func(method string, err error) {
 			fmt.Fprintf(os.Stderr, "%s: %v\n", method, err)
 		},
+		OnTokenEnds: func(t alligator.TokenEnd) { fmt.Fprintln(os.Stderr, t) },
 	})
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)

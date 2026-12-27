@@ -10,6 +10,7 @@ use alligator::authorizer::token_ref;
 use alligator::cbor::{Value, decode_sequence, decode_value};
 use alligator::issue::{inspect_token, revocation_log_path, token_expiry};
 use alligator::node::{held_dir, load_held, load_held_from, load_held_root, write_atomic};
+use alligator::peers::peer_entry;
 use alligator::revocations::{Revocation, parse_revocation_payload};
 use serde_json::{Value as J, json};
 
@@ -28,8 +29,9 @@ pub struct Issued {
 pub struct Pair {
     pub caller: String,
     pub service: String,
-    /// The entry under `peers` in the caller's `node.json`, if `allow` wrote it.
-    pub peers: Option<String>,
+    /// The entry under `peers` in the caller's `node.json`, if `allow` wrote it: several for a
+    /// service with several instances (PLANUNG SA5).
+    pub peers: Option<Vec<String>>,
     /// Oldest first.
     pub tokens: Vec<Issued>,
 }
@@ -51,6 +53,15 @@ pub fn read_allowed(root_file: &Path) -> R<Vec<Pair>> {
     parse_allowed(&t).ok_or_else(|| fail("newFileInvalid", p!("path" => file.display())))
 }
 
+/// One peer ID or ticket, or a list of them (`peers` in `node.json` and `net.json`).
+pub(crate) fn entries(v: &J) -> Option<Vec<String>> {
+    match v {
+        J::String(s) => Some(vec![s.clone()]),
+        J::Array(l) if !l.is_empty() => l.iter().map(|x| Some(x.as_str()?.into())).collect(),
+        _ => None,
+    }
+}
+
 fn parse_allowed(t: &str) -> Option<Vec<Pair>> {
     let j: J = serde_json::from_str(t).ok()?;
     if j.get("v")? != 1 {
@@ -69,7 +80,7 @@ fn parse_allowed(t: &str) -> Option<Vec<Pair>> {
                 service: x.get("service")?.as_str()?.into(),
                 peers: match x.get("peers") {
                     None => None,
-                    Some(p) => Some(p.as_str()?.into()),
+                    Some(p) => Some(entries(p)?),
                 },
                 tokens: (x.get("tokens")?.as_array()?.iter())
                     .map(token)
@@ -96,7 +107,7 @@ pub fn write_allowed(root_file: &Path, list: &[Pair], revoked: &[SignedEntry], n
         }
         let mut o = json!({"caller": x.caller, "service": x.service, "tokens": tokens});
         if let Some(p) = &x.peers {
-            o["peers"] = json!(p);
+            o["peers"] = peer_entry(p);
         }
         pairs.push(o);
     }
@@ -279,7 +290,7 @@ mod tests {
         let pair = |caller: &str, peers: Option<&str>, tokens| Pair {
             caller: caller.into(),
             service: "splat".into(),
-            peers: peers.map(str::to_string),
+            peers: peers.map(|p| p.split(' ').map(str::to_string).collect()),
             tokens,
         };
         let revoked = SignedEntry {

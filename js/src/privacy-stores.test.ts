@@ -249,6 +249,8 @@ const STORES: Record<string, string> = {
 	"distribute.measured": APP,
 	"distribute.turns": APP,
 	"distribute.dialed": APP,
+	"distribute.dialing": APP,
+	"held-watch.ends": "token-refs of the own tokens in held/: from",
 	"guests.n": COUNT,
 	"guests.open": CONN,
 	"invite-confirm.waiting": "a redemption that waits for a person, at most 110 s",

@@ -80,4 +80,6 @@ export * from "./ticket.ts";
 export * from "./invite.ts";
 export * from "./invites.ts";
 export * from "./run.ts";
+export * from "./named-call.ts";
 export type { ConnectOptions } from "./connmgr.ts";
+export { TOKEN_ENDS_SOON_S, type TokenEnd, tokenEndText } from "./held-watch.ts";

@@ -118,9 +118,10 @@ export type NodeConfigFile = {
 	connect: ConnectConfig | false;
 	/**
 	 * Other nodes by name (11.4), each a peer ID in text form (11.2) or a ticket `alg1…` (2) whose
-	 * addresses are hints of every connection to it; `namedPeer` returns the peer ID.
+	 * addresses are hints of every connection to it; `namedPeer` returns the peer ID. A list for a
+	 * service with several instances (PLANUNG SA5), see `namedCall`; a list of one is kept as text.
 	 */
-	peers: Record<string, string>;
+	peers: Record<string, string | string[]>;
 	/** pkarr relays (SPEC 2): publish the encrypted ticket there; `[]` = off (default, 13.2). */
 	pkarr: string[];
 	/**

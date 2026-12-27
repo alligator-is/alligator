@@ -13,13 +13,15 @@ use alligator::authorizer::token_ref;
 use alligator::cbor::Value;
 use alligator::config::load_node_config;
 use alligator::connmgr::ConnectOptions;
+use alligator::distribute::BalanceOptions;
 use alligator::identity::{PeerId, Profile, create_identity, peer_id_text};
 use alligator::issue::{inspect_token, token_expiry};
 use alligator::multiaddr::{multiaddr_text, parse_multiaddr};
-use alligator::node::{held_dir, load_held, load_held_from, load_held_root};
+use alligator::named_call::named_call;
+use alligator::node::{held_dir, is_holder, load_held, load_held_from, load_held_root};
 use alligator::peers::named_peer;
 use alligator::revocations::{RevocationRootConfig, create_revocation_store, revoked_ids};
-use alligator::roots::parse_root_id_text;
+use alligator::roots::{parse_root_id_text, root_id_text};
 use alligator::rpc::{Call, ServiceMethod, handler};
 use alligator::run::{RunOptions, RunningNode, close_node, node_call, run_node, stop_node};
 use alligator::ticket::{Ticket, parse_ticket, ticket_text};
@@ -200,6 +202,66 @@ async fn in_dev_one_service_may_call_another() {
     close_node(&b);
 }
 
+/// The project on the computer of somebody else, from Git: without the network `dev`, but with who may
+/// call whom in `project.json` (PLANUNG SA4). Their own `dev` gets the same permissions, with a root and
+/// keys of its own.
+#[tokio::test(flavor = "multi_thread")]
+async fn another_developer_makes_a_dev_of_their_own() {
+    let (d, net) = project();
+    let out = ok(&d, "stack", &["allow", "images", "splat"]);
+    assert!(out.contains("noted in project.json"), "{out}");
+    let again = ok(&d, "stack", &["allow", "images", "splat"]);
+    assert!(!again.contains("noted"), "{again}");
+    ok(&d, "stack", &["allow", "splat", "images"]);
+    ok(&d, "stack", &["deny", "splat", "images"]);
+
+    let stack = d.0.join("work/stack");
+    let pairs = json(&stack.join("project.json"));
+    assert_eq!(pairs["allow"], serde_json::json!({"images": ["splat"]}));
+    let mut b = [0u8; 4];
+    getrandom::fill(&mut b).unwrap();
+    let other = Dir(common::base().join(format!("al-allow-{}", hex::encode(b))));
+    let clone = other.0.join("work/stack");
+    std::fs::create_dir_all(clone.join("services")).unwrap();
+    std::fs::copy(stack.join("project.json"), clone.join("project.json")).unwrap();
+    for s in ["images", "splat"] {
+        let to = clone.join("services").join(s);
+        copy_files(&stack.join("services").join(s), &to);
+    }
+    let e = error(&other, &["dev"]);
+    assert!(
+        e.contains("Create it with alligator new network dev"),
+        "{e}"
+    );
+    let out = ok(&other, "stack", &["new", "network", "dev"]);
+    assert!(out.contains("  images → splat\n"), "{out}");
+    assert!(!out.contains("back up"), "{out}");
+
+    let own = clone.join("networks/dev");
+    assert_ne!(root_id_of(&own), root_id_of(&net));
+    let (images, splat) = (own.join("images/node.json"), own.join("splat/node.json"));
+    assert_ne!(peer_of(&splat), peer_of(&net.join("splat/node.json")));
+    let (_, expiry, bound) = own_token(&own, "images");
+    assert_eq!((days_left(expiry), &bound), (90, &peer_of(&splat)));
+    // the ports of the templates may be in use on this computer
+    for f in [&images, &splat] {
+        let t = std::fs::read_to_string(f).unwrap();
+        let fixed = json(f)["listen"][0].as_str().unwrap().to_string();
+        std::fs::write(f, t.replacen(&fixed, "/ip4/127.0.0.1/tcp/0", 1)).unwrap();
+    }
+    ok(&other, "stack", &["allow", "images", "splat"]);
+    let (a, b) = (start(&own, "images").await, start(&own, "splat").await);
+    assert_eq!(hello(&a).await, Ok(Value::Text("hi".into())));
+    close_node(&a);
+    close_node(&b);
+
+    // a root from elsewhere: only the commands
+    std::fs::remove_dir_all(&own).unwrap();
+    let id = root_id_text(&root_id_of(&net));
+    let out = ok(&other, "stack", &["new", "network", "dev", "--root", &id]);
+    assert!(out.contains("  alligator allow images splat"), "{out}");
+}
+
 #[test]
 fn another_network_needs_the_peer_ids_from_its_servers() {
     let (d, dev) = project();
@@ -299,6 +361,137 @@ fn peer_id(seed: u8, pq: bool) -> PeerId {
     create_identity(&[seed; 32], profile).unwrap().peer_id
 }
 
+/// A server of the network `prod` with an instance of a service: the folder as copied there, with a
+/// key of its own. It answers `<service>.who` with its number.
+async fn server(d: &Dir, net: &Path, service: &str, key: u8, port: Option<u16>) -> RunningNode {
+    let own = d.0.join(format!("server-{key}"));
+    copy_files(&net.join(service), &own.join(service));
+    std::fs::copy(net.join("app.key"), own.join("app.key")).unwrap();
+    let path = own.join(service).join("node.json");
+    let mut c = json(&path);
+    c["listen"] = serde_json::json!([format!("/ip4/127.0.0.1/tcp/{}", port.unwrap_or(0))]);
+    c["mdns"] = false.into();
+    c["local"] = false.into();
+    std::fs::write(&path, c.to_string()).unwrap();
+    let seed = format!("{}\n", format!("{key:02x}").repeat(32));
+    std::fs::write(own.join(service).join("node.seed"), seed).unwrap();
+    let who = ServiceMethod {
+        name: format!("{service}.who"),
+        id: 8,
+        describe: None,
+        handler: handler(move |_: Call| async move { Ok(Value::Int(key.into())) }),
+    };
+    let opts = RunOptions {
+        methods: vec![who],
+        ..Default::default()
+    };
+    run_node(&path, opts).await.unwrap()
+}
+
+/// Two servers with `splat` and two with `images` (PLANUNG SA5): a token for each instance of the
+/// caller, and calls by name reach both of the called service.
+#[tokio::test(flavor = "multi_thread")]
+async fn several_instances_of_a_service_stand_under_one_name() {
+    let (d, dev) = project();
+    ok(&d, "stack", &["new", "network", "prod"]);
+    let net = dev.parent().unwrap().join("prod");
+    let free = || TcpListener::bind("127.0.0.1:0").unwrap();
+    let ports = [free(), free()].map(|l| l.local_addr().unwrap().port());
+    let at = |i: usize| format!("/ip4/127.0.0.1/tcp/{}", ports[i]);
+    let id = |n| peer_id_text(&peer_id(n, true));
+    let add = |service: &str, n: u8, more: &[&str]| {
+        let id = id(n);
+        let all = [&["network", "add", service, &id][..], more].concat();
+        ok(&d, "stack", &all)
+    };
+    let peers = || json(&net.join("net.json"))["peers"].clone();
+
+    let out = add("splat", 11, &["--addr", &at(0)]);
+    assert!(out.contains("alligator allow <caller> <service>"), "{out}");
+    add("images", 21, &[]);
+    let allow = ["allow", "images", "splat", "--network", "prod"];
+    let out = ok(&d, "stack", &allow);
+    assert!(!out.contains("instances"), "{out}");
+    assert!(peers()["splat"].is_string());
+
+    // a second instance of each: the permissions are to be given again
+    let out = add("splat", 12, &["--also"]);
+    let again = "run again and copy the files to the servers:\n  alligator allow images splat --network prod\n";
+    assert!(out.contains("splat now has 2 instances"), "{out}");
+    assert!(out.contains(again), "{out}");
+    let out = add("images", 22, &["--also"]);
+    assert!(out.contains(again), "{out}");
+    // a known one gets its address, and is no third
+    add("splat", 12, &["--addr", &at(1), "--also"]);
+    assert_eq!(peers()["splat"].as_array().unwrap().len(), 2);
+    let out = ok(&d, "stack", &allow);
+    assert!(
+        out.contains("images has 2 instances: each has a token of its own"),
+        "{out}"
+    );
+    let images = net.join("images/node.json");
+    assert_eq!(json(&images)["peers"]["splat"], peers()["splat"]);
+    let held = load_held(&held_dir(&images)).unwrap();
+    assert_eq!(held.len(), 2);
+    for n in [21, 22] {
+        let own: Vec<_> = (held.iter().filter(|b| is_holder(b, &peer_id(n, true).0))).collect();
+        assert_eq!(own.len(), 1);
+        let from = load_held_from(&images, &token_ref(&own[0].token)).unwrap();
+        assert_eq!(
+            (from.peer, from.devices),
+            (peer_id(11, true), vec![peer_id(12, true)])
+        );
+    }
+
+    let called = [
+        server(&d, &net, "splat", 11, Some(ports[0])).await,
+        server(&d, &net, "splat", 12, Some(ports[1])).await,
+    ];
+    let turns = BalanceOptions {
+        mode: Some("roundRobin".into()),
+        ..Default::default()
+    };
+    for key in [21, 22] {
+        let n = server(&d, &net, "images", key, None).await;
+        let mut seen = std::collections::BTreeSet::new();
+        for _ in 0..4 {
+            match named_call(&n, "splat", "splat.who", vec![], &turns).await {
+                Ok(Value::Int(k)) => seen.insert(k),
+                r => panic!("{key}: {r:?}"),
+            };
+        }
+        assert_eq!(seen, [11, 12].into());
+        close_node(&n);
+    }
+    called.iter().for_each(close_node);
+
+    // taken back for all of them
+    let out = ok(
+        &d,
+        "stack",
+        &["deny", "images", "splat", "--network", "prod"],
+    );
+    for want in [
+        "revocations/1.rev",
+        "revocations/2.rev",
+        "revocations/3.rev",
+    ] {
+        assert!(out.contains(want), "{want}: {out}");
+    }
+    assert!(json(&images)["peers"].get("splat").is_none());
+    assert!(load_held(&held_dir(&images)).unwrap().is_empty());
+
+    // without --also there is one again; a name stands for at most 16
+    add("splat", 11, &[]);
+    assert_eq!(peers()["splat"], id(11).as_str());
+    let mut c = json(&net.join("net.json"));
+    let many: Vec<String> = (30..46).map(id).collect();
+    c["peers"]["splat"] = serde_json::json!(many);
+    std::fs::write(net.join("net.json"), c.to_string()).unwrap();
+    let e = error(&d, &["network", "add", "splat", &id(11), "--also"]);
+    assert!(e.contains("more than 16 instances"), "{e}");
+}
+
 #[test]
 fn errors_say_what_is_wrong_and_change_nothing() {
     let (d, net) = project();
@@ -365,6 +558,10 @@ fn copy_files(from: &Path, to: &Path) {
     std::fs::create_dir_all(to).unwrap();
     for e in std::fs::read_dir(from).unwrap() {
         let e = e.unwrap();
+        if e.path().is_dir() {
+            copy_files(&e.path(), &to.join(e.file_name()));
+            continue;
+        }
         std::fs::copy(e.path(), to.join(e.file_name())).unwrap();
     }
 }

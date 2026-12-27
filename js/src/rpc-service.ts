@@ -9,6 +9,7 @@ import { isFast, MAX_FAST_METHODS } from "./fast.ts";
 import type { PeerId } from "./identity.ts";
 import { decodeManifest, encodeManifest, KIND, manifestHash, type Method } from "./manifest.ts";
 import type { RpcConn } from "./rpc.ts";
+import type { RunningNode } from "./run.ts";
 
 /** Result of a call that ends with ERROR. Handlers throw it for a specific code. */
 export type CallError = AlligatorError & { callCode: number; callMessage?: string };
@@ -27,10 +28,11 @@ export function isCallError(e: unknown, callCode?: number): e is CallError {
 }
 
 /**
- * An incoming call for the handler. `guest` is set for a caller without a right at a relay with
+ * An incoming call for the handler. `node` is the node this method runs in, to call others:
+ * `nodeCall(c.node, …)`; reading it fails in a service that runs without `runNode`. `guest` is set for a caller without a right at a relay with
  * guests (12.3, RF2): the source its limits count for.
  */
-export type Call = { peer: PeerId | undefined; method: string; args: Value[]; conn: RpcConn; guest?: string };
+export type Call = { peer: PeerId | undefined; method: string; args: Value[]; conn: RpcConn; readonly node: RunningNode; guest?: string };
 /** Handler for kind 0; `signal` fires on cancellation or end of the connection. */
 export type Handler = (call: Call, signal: AbortSignal) => Value | Promise<Value>;
 /**

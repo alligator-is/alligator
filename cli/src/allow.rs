@@ -4,9 +4,9 @@
 //! `peers` in its `node.json` (SPEC 11.4).
 //!
 //! `alligator network add <service> <peer-id|ticket>` notes in `net.json` where a service runs
-//! whose key is on another computer (PF8). In `dev` both are known from the project itself.
+//! whose key is on another computer (PF8), with `--also` a further instance of it (SA5). In `dev` both
+//! are known from the project itself.
 
-use std::collections::BTreeMap;
 use std::net::TcpListener;
 use std::path::{Path, PathBuf};
 
@@ -15,26 +15,28 @@ use alligator::config::{
     NodeConfigFile, check_node_config, keep_hints, keep_peer, load_node_config_with,
 };
 use alligator::identity::{PeerId, create_identity, peer_id_profile, peer_id_text};
-use alligator::issue::{Grant, inspect_token, issue_token};
+use alligator::issue::{Grant, Root, inspect_token, issue_token};
 use alligator::multiaddr::{multiaddr_text, multiaddr_unspecified, parse_multiaddr};
 use alligator::node::{HeldFrom, held_dir, save_held, save_held_from, write_atomic};
-use alligator::roots::root_id_text;
+use alligator::peers::{MAX_PEER_INSTANCES, PeerLists, peer_entry};
+use alligator::roots::{parse_root_id_text, root_id_text};
 use alligator::ticket::{Ticket, ticket_text};
 use serde_json::Value as J;
 
 use crate::allow_log::{
-    Issued, held_tokens, note_token, pair_mut, read_allowed, read_signed, remove_held_file,
-    write_allowed,
+    Issued, entries, held_tokens, note_token, pair_mut, read_allowed, read_signed,
+    remove_held_file, write_allowed,
 };
 use crate::allow_ls::allow_ls;
 use crate::app_key::ready_app_key;
-use crate::args::{Args, many, one};
-use crate::i18n::{R, fail, msg, text};
+use crate::args::{Args, flag, many, one};
+use crate::i18n::{R, error_text, fail, msg, text};
 use crate::json_edit::{set_element, set_in};
 use crate::new::{
     DEV, FIRST_PORT, Network, need_project, networks, project_name, used_ports, user_dir,
 };
 use crate::node_target::{PeerArg, peer_arg};
+use crate::pairs::{note_pair, read_pairs};
 use crate::roots::{MAX_DAYS, expires_arg, fmt_date, iss, open_root_file};
 use crate::ticket::{profile_name, profile_of};
 use crate::{Io, p};
@@ -86,18 +88,19 @@ pub(crate) fn settings(net: &Network, name: &str) -> R<Settings> {
     })
 }
 
-/// `peers` in `net.json`: where services of this network run, each a peer ID or a ticket.
-pub(crate) fn net_peers(net: &Network) -> R<BTreeMap<String, String>> {
+/// `peers` in `net.json`: where services of this network run, each a peer ID or a ticket, or a list
+/// of them for a service with several instances (PLANUNG SA5).
+pub(crate) fn net_peers(net: &Network) -> R<PeerLists> {
     let file = net.dir.join("net.json");
-    let read = || -> Option<BTreeMap<String, String>> {
+    let read = || -> Option<PeerLists> {
         let j: J = serde_json::from_str(&std::fs::read_to_string(&file).ok()?).ok()?;
         let Some(peers) = j.get("peers") else {
-            return Some(BTreeMap::new());
+            return Some(PeerLists::new());
         };
         (peers.as_object()?.iter())
             .map(|(k, v)| {
-                let s = v.as_str().filter(|s| keep_peer(s).is_some())?;
-                Some((k.clone(), s.to_string()))
+                let l = entries(v).filter(|l| l.iter().all(|s| keep_peer(s).is_some()))?;
+                Some((k.clone(), l))
             })
             .collect()
     };
@@ -125,12 +128,15 @@ pub(crate) fn own_peer(node_json: &Path) -> Option<PeerId> {
     )
 }
 
-/// The peer ID of a service: from `net.json`; in `dev` otherwise from its key, which is created
-/// if it is missing (SPEC 11.4).
-fn peer_of(net: &Network, s: &Settings, known: &BTreeMap<String, String>) -> R<PeerId> {
-    if let Some(peer) = known.get(&s.name).and_then(|e| keep_peer(e)) {
-        check_profile(net, &s.name, &peer)?;
-        return Ok(peer);
+/// The peer IDs of all instances of a service: from `net.json`; in `dev` otherwise the one of its key,
+/// which is created if it is missing (SPEC 11.4).
+fn peers_of(net: &Network, s: &Settings, known: &PeerLists) -> R<Vec<PeerId>> {
+    if let Some(list) = known.get(&s.name) {
+        let peers: Vec<PeerId> = list.iter().filter_map(|e| keep_peer(e)).collect();
+        for peer in &peers {
+            check_profile(net, &s.name, peer)?;
+        }
+        return Ok(peers);
     }
     if net.name != DEV {
         return Err(fail(
@@ -140,7 +146,7 @@ fn peer_of(net: &Network, s: &Settings, known: &BTreeMap<String, String>) -> R<P
     }
     let node = load_node_config_with(&s.path, true).map_err(text)?;
     let id = create_identity(&node.seed, profile_of(&node.config.profile)).map_err(text)?;
-    Ok(id.peer_id)
+    Ok(vec![id.peer_id])
 }
 
 /// An entry of `listen` as another service on this computer dials it: `0.0.0.0` becomes
@@ -198,8 +204,13 @@ pub(crate) fn need_root_file(file: &Path, net: &Network) -> R<()> {
     if file.is_file() {
         return Ok(());
     }
+    let key = if net.name == DEV {
+        "allowNoRootDev"
+    } else {
+        "allowNoRoot"
+    };
     Err(fail(
-        "allowNoRoot",
+        key,
         p!("network" => net.name, "path" => file.display()),
     ))
 }
@@ -218,20 +229,26 @@ pub(crate) fn shown(project: &Path, path: &Path) -> String {
     p.display().to_string().replace('\\', "/")
 }
 
-pub fn allow_cmd(a: &Args, io: &mut Io) -> R<()> {
-    if (a.positional.first()).is_none_or(|x| x == "ls") {
-        return allow_ls(a, io);
-    }
-    let [caller, service] = a.positional.as_slice() else {
-        return Err(fail("allowWho", p!()));
-    };
+/// Everything `allow` finds out before it asks for the passphrase.
+struct Plan {
+    from: Settings,
+    to: Settings,
+    /// The instances of the caller: each gets a token of its own.
+    holders: Vec<PeerId>,
+    /// The instances of the service.
+    peers: Vec<PeerId>,
+    /// The entry of the service under `peers` of the caller, one for each instance.
+    entry: Vec<String>,
+    /// The new text of the caller's `node.json`.
+    changed: String,
+    /// The new text of the service's `node.json` and its address, if it had no fixed port.
+    listen: Option<(String, String)>,
+}
+
+fn plan(nets: &[Network], net: &Network, caller: &str, service: &str, io: &mut Io) -> R<Plan> {
     if caller == service {
         return Err(fail("allowSelf", p!("name" => service)));
     }
-    let expires = expires_arg(a, io.now_ms())?;
-    let project = need_project(io)?;
-    let nets = networks(&project)?;
-    let net = find_network(&nets, &one(a, "network")?.unwrap_or(DEV.into()))?;
     let (from, to) = (settings(net, caller)?, settings(net, service)?);
     let known = net_peers(net)?;
     if net.name == DEV {
@@ -240,8 +257,8 @@ pub fn allow_cmd(a: &Args, io: &mut Io) -> R<()> {
             ready_app_key(&s.path, io)?;
         }
     }
-    let (holder, peer) = (peer_of(net, &from, &known)?, peer_of(net, &to, &known)?);
-    if holder == peer {
+    let (holders, peers) = (peers_of(net, &from, &known)?, peers_of(net, &to, &known)?);
+    if holders.iter().any(|h| peers.contains(h)) {
         return Err(fail("allowSamePeer", p!("a" => caller, "b" => service)));
     }
 
@@ -254,29 +271,39 @@ pub fn allow_cmd(a: &Args, io: &mut Io) -> R<()> {
                 .filter_map(|l| local_addr(l))
                 .collect();
             if addrs.is_empty() {
-                let (old, new) = fixed_port(&nets, &to)?;
+                let (old, new) = fixed_port(nets, &to)?;
                 addrs.extend(local_addr(&new));
                 let changed = set_element(&to.text, "listen", &old, &new)
                     .ok_or_else(|| fail("newFileInvalid", p!("path" => to.path.display())))?;
                 listen = Some((changed, new));
             }
             let t = Ticket {
-                peer_id: peer.clone(),
+                peer_id: peers[0].clone(),
                 addrs,
                 static_ek: None,
             };
-            ticket_text(&t).map_err(text)?
+            vec![ticket_text(&t).map_err(text)?]
         }
     };
-    let changed = set_in(&from.text, "peers", service, &entry)
+    let changed = set_in(&from.text, "peers", service, &peer_entry(&entry))
         .ok_or_else(|| fail("newFileInvalid", p!("path" => from.path.display())))?;
     check_text(&from.path, &changed)?;
+    Ok(Plan {
+        from,
+        to,
+        holders,
+        peers,
+        entry,
+        changed,
+        listen,
+    })
+}
 
-    // everything is known: only now the passphrase
-    let file = root_file_of(a, io, &project, net)?;
-    need_root_file(&file, net)?;
-    let (mut allowed, signed) = (read_allowed(&file)?, read_signed(&file)?);
-    let root = open_root_file(&file, io)?;
+/// Issues the tokens and writes them, the settings and the list next to the root. `true` if the caller
+/// had one before.
+fn grant(p: &Plan, file: &Path, root: &Root, expires: i64, io: &Io) -> R<bool> {
+    let (from, to) = (&p.from, &p.to);
+    let (caller, service) = (&from.name, &to.name);
     let id = root_id_text(&root.root_id);
     if !to.config.roots.iter().any(|r| r.id == id) {
         return Err(fail(
@@ -284,17 +311,18 @@ pub fn allow_cmd(a: &Args, io: &mut Io) -> R<()> {
             p!("name" => service, "path" => file.display()),
         ));
     }
-    let token = issue_token(
-        &root,
-        &Grant {
+    let (mut allowed, signed) = (read_allowed(file)?, read_signed(file)?);
+    let issue = |holder: &PeerId| {
+        let g = Grant {
             holder: holder.0.clone(),
             rights: Vec::new(),
             prefixes: vec![format!("{service}.")],
             groups: Vec::new(),
             expires: Some(expires / 1000),
-        },
-    )
-    .map_err(iss)?;
+        };
+        issue_token(root, &g).map_err(iss)
+    };
+    let tokens = p.holders.iter().map(issue).collect::<R<Vec<_>>>()?;
 
     // noted before it is used: `deny` can revoke it later, also a copy of it and the ones it
     // replaces. The entry under `peers` is ours unless somebody else wrote it
@@ -302,26 +330,28 @@ pub fn allow_cmd(a: &Args, io: &mut Io) -> R<()> {
         .into_iter()
         .filter(|t| t.service.as_ref() == Some(service))
         .collect();
-    let info = inspect_token(&token.token, &root.root_id).map_err(iss)?;
     let pair = pair_mut(&mut allowed, caller, service);
     let present = from.config.peers.get(service);
-    pair.peers = (present.is_none() || present == pair.peers.as_ref()).then(|| entry.clone());
+    pair.peers = (present.is_none() || present == pair.peers.as_ref()).then(|| p.entry.clone());
     for t in &older {
         note_token(pair, t.token.clone());
     }
-    let new = Issued {
-        id: info.blocks[0].revocation_id.clone(),
-        expires: expires / 1000,
-    };
-    note_token(pair, new);
-    write_allowed(&file, &allowed, &signed, io.now_ms() / 1000)?;
+    for t in &tokens {
+        let info = inspect_token(&t.token, &root.root_id).map_err(iss)?;
+        let new = Issued {
+            id: info.blocks[0].revocation_id.clone(),
+            expires: expires / 1000,
+        };
+        note_token(pair, new);
+    }
+    write_allowed(file, &allowed, &signed, io.now_ms() / 1000)?;
 
-    // bound to the service: the caller shows it to nobody else (11.4). node.json last: `alligator
+    // bound to the instances of the service: the caller shows them to nobody else (11.4). node.json last: `alligator
     // dev` starts the caller again when it changes
     let bound = HeldFrom {
-        peer: peer.clone(),
+        peer: p.peers[0].clone(),
         at: (io.now_ms() / 1000) as u64,
-        devices: Vec::new(),
+        devices: p.peers[1..].to_vec(),
         lost: Vec::new(),
         key: false,
         guest: false,
@@ -330,23 +360,45 @@ pub fn allow_cmd(a: &Args, io: &mut Io) -> R<()> {
         inviter: None,
         back: None,
     };
-    save_held_from(&from.path, &token_ref(&token.token), &bound).map_err(text)?;
-    save_held(&held_dir(&from.path), &token).map_err(text)?;
+    for t in &tokens {
+        save_held_from(&from.path, &token_ref(&t.token), &bound).map_err(text)?;
+        save_held(&held_dir(&from.path), t).map_err(text)?;
+    }
     for t in &older {
         remove_held_file(&from.path, &t.file)?;
     }
-    if let Some((t, _)) = &listen {
+    if let Some((t, _)) = &p.listen {
         write_atomic(&to.path, t.as_bytes()).map_err(text)?;
     }
-    if changed != from.text {
-        write_atomic(&from.path, changed.as_bytes()).map_err(text)?;
+    if p.changed != from.text {
+        write_atomic(&from.path, p.changed.as_bytes()).map_err(text)?;
     }
+    Ok(!older.is_empty())
+}
 
-    let key = if older.is_empty() {
-        "allowDone"
-    } else {
-        "allowRenewed"
+pub fn allow_cmd(a: &Args, io: &mut Io) -> R<()> {
+    if (a.positional.first()).is_none_or(|x| x == "ls") {
+        return allow_ls(a, io);
+    }
+    let [caller, service] = a.positional.as_slice() else {
+        return Err(fail("allowWho", p!()));
     };
+    let expires = expires_arg(a, io.now_ms())?;
+    let project = need_project(io)?;
+    let nets = networks(&project)?;
+    let net = find_network(&nets, &one(a, "network")?.unwrap_or(DEV.into()))?;
+    let plan = plan(&nets, net, caller, service, io)?;
+
+    // everything is known: only now the passphrase
+    let file = root_file_of(a, io, &project, net)?;
+    need_root_file(&file, net)?;
+    read_allowed(&file)?;
+    read_signed(&file)?;
+    let root = open_root_file(&file, io)?;
+    let renewed = grant(&plan, &file, &root, expires, io)?;
+    let Plan { from, to, .. } = &plan;
+
+    let key = if renewed { "allowRenewed" } else { "allowDone" };
     io.out(&msg(
         io.lang,
         key,
@@ -356,30 +408,126 @@ pub fn allow_cmd(a: &Args, io: &mut Io) -> R<()> {
             "node" => shown(&project, &from.path), "days" => MAX_DAYS,
             "option" => network_option(net)),
     ));
-    if let Some((_, new)) = &listen {
+    if let Some((_, new)) = &plan.listen {
         io.out(&msg(
             io.lang,
             "allowPort",
             &p!("service" => service, "addr" => new, "path" => shown(&project, &to.path)),
         ));
     }
-    if keep_hints(&entry).is_empty() {
+    if plan.holders.len() > 1 {
+        let n = plan.holders.len();
+        io.out(&msg(
+            io.lang,
+            "allowInstances",
+            &p!("caller" => caller, "n" => n),
+        ));
+    }
+    if plan.entry.iter().any(|e| keep_hints(e).is_empty()) {
         io.err(&msg(
             io.lang,
             "allowNoAddr",
             &p!("service" => service, "network" => net.name),
         ));
     }
-    let next = match (net.name == DEV, changed != from.text) {
+    if net.name == DEV && note_pair(&project, caller, service, true)? {
+        io.out(&msg(io.lang, "allowNoted", &p!()));
+    }
+    let next = match (net.name == DEV, plan.changed != from.text) {
         (true, true) => "allowNextDev",
-        (true, false) => "allowNextRestart",
-        _ => "allowNextServer",
+        (true, false) => "allowNextRunning",
+        (false, false) => "allowNextServerHeld",
+        (false, true) => "allowNextServer",
     };
     io.out(&msg(
         io.lang,
         next,
         &p!("caller" => caller, "dir" => shown(&project, &net.dir.join(caller))),
     ));
+    Ok(())
+}
+
+/// The command for a pair in the network `dev`.
+fn command(caller: &str, service: &str) -> String {
+    format!("  alligator allow {caller} {service}")
+}
+
+/// `alligator new network dev`: the permissions noted in `project.json`, with the root just created
+/// (PLANUNG SA4). Without it, or if one does not work, it names the commands.
+pub(crate) fn allow_noted(project: &Path, root: Option<(&Path, &Root)>, io: &mut Io) -> R<()> {
+    let expires = io.now_ms() + MAX_DAYS * 86_400_000;
+    let (mut done, mut left) = (Vec::new(), Vec::new());
+    for (caller, service) in read_pairs(project)? {
+        let Some((file, root)) = root else {
+            left.push(command(&caller, &service));
+            continue;
+        };
+        // read again each time: the one before may have changed the settings
+        let nets = networks(project)?;
+        let one = find_network(&nets, DEV)
+            .and_then(|net| plan(&nets, net, &caller, &service, io))
+            .and_then(|p| grant(&p, file, root, expires, io));
+        match one {
+            Ok(_) => done.push(format!("  {caller} → {service}")),
+            Err(e) => {
+                io.err(&format!(
+                    "{caller} → {service}: {}",
+                    error_text(io.lang, &e)
+                ));
+                left.push(command(&caller, &service));
+            }
+        }
+    }
+    if !done.is_empty() {
+        let until = fmt_date(io, Some(expires / 1000));
+        let list = done.join("\n");
+        io.out(&msg(
+            io.lang,
+            "allowNotedDone",
+            &p!("until" => until, "list" => list),
+        ));
+    }
+    if !left.is_empty() {
+        io.out(&msg(
+            io.lang,
+            "allowNotedLeft",
+            &p!("list" => left.join("\n")),
+        ));
+    }
+    Ok(())
+}
+
+/// `alligator dev`: for the services it starts, the pairs of `project.json` without a valid token here.
+pub(crate) fn tell_missing(project: &Path, started: &[&str], io: &mut Io) -> R<()> {
+    let pairs = read_pairs(project)?;
+    if pairs.is_empty() {
+        return Ok(()); // then the settings of the network are not needed here
+    }
+    let nets = networks(project)?;
+    let Ok(net) = find_network(&nets, DEV) else {
+        return Ok(());
+    };
+    let roots: Vec<Vec<u8>> = (net.roots.iter())
+        .filter_map(|r| parse_root_id_text(r))
+        .collect();
+    let now = io.now_ms() / 1000;
+    let missing: Vec<String> = (pairs.iter())
+        .filter(|(caller, service)| {
+            let file = net.dir.join(caller).join("node.json");
+            let valid = |t: &crate::allow_log::Held| {
+                t.service.as_ref() == Some(service) && t.token.expires > now
+            };
+            started.contains(&caller.as_str()) && !held_tokens(&file, &roots).iter().any(valid)
+        })
+        .map(|(caller, service)| command(caller, service))
+        .collect();
+    if !missing.is_empty() {
+        io.err(&msg(
+            io.lang,
+            "devNotAllowed",
+            &p!("list" => missing.join("\n")),
+        ));
+    }
     Ok(())
 }
 
@@ -407,7 +555,7 @@ pub fn network_add(a: &Args, io: &mut Io) -> R<()> {
     let nets = networks(&project)?;
     let net = other_network(&nets, a)?;
     settings(net, service)?;
-    net_peers(net)?;
+    let mut known = net_peers(net)?;
     let PeerArg {
         id: peer_id,
         mut addrs,
@@ -439,7 +587,22 @@ pub fn network_add(a: &Args, io: &mut Io) -> R<()> {
     };
     let file = net.dir.join("net.json");
     let old = std::fs::read_to_string(&file).map_err(text)?;
-    let new = set_in(&old, "peers", service, &entry)
+    // with --also a further instance; one that is known gets its new address
+    let mut list = known.remove(service).unwrap_or_default();
+    if !flag(a, "also") {
+        list.clear();
+    }
+    match (list.iter()).position(|e| keep_peer(e).as_ref() == Some(&peer_id)) {
+        Some(i) => list[i] = entry,
+        None => list.push(entry),
+    }
+    if list.len() > MAX_PEER_INSTANCES {
+        return Err(fail(
+            "networkInstances",
+            p!("service" => service, "max" => MAX_PEER_INSTANCES),
+        ));
+    }
+    let new = set_in(&old, "peers", service, &peer_entry(&list))
         .ok_or_else(|| fail("newFileInvalid", p!("path" => file.display())))?;
     write_atomic(&file, new.as_bytes()).map_err(text)?;
     let addrs = if addrs.is_empty() {
@@ -453,7 +616,44 @@ pub fn network_add(a: &Args, io: &mut Io) -> R<()> {
         &p!("service" => service, "network" => net.name, "peer" => peer_id_text(&peer_id),
             "addrs" => addrs, "path" => shown(&project, &file)),
     ));
+    if list.len() > 1 {
+        io.out(&msg(
+            io.lang,
+            "networkMany",
+            &p!("service" => service, "n" => list.len()),
+        ));
+    }
+    let again = allowed_with(net, service);
+    let commands: Vec<String> = (again.iter())
+        .map(|(x, y)| format!("  alligator allow {x} {y} --network {}", net.name))
+        .collect();
+    let (key, commands) = match commands.is_empty() {
+        true => ("networkAllow", String::new()),
+        false => ("networkAgain", commands.join("\n")),
+    };
+    io.out(&msg(
+        io.lang,
+        key,
+        &p!("network" => net.name, "service" => service, "commands" => commands),
+    ));
     Ok(())
+}
+
+/// The pairs whose tokens and entries under `peers` name the peer IDs of this service: whom it may
+/// call, and who may call it, as far as the settings in this network say so.
+fn allowed_with(net: &Network, service: &str) -> Vec<(String, String)> {
+    let names = crate::new::folders(&net.dir);
+    let mut out = Vec::new();
+    for caller in &names {
+        let Ok(s) = settings(net, caller) else {
+            continue;
+        };
+        let to = s.config.peers.keys().filter(|to| names.contains(to));
+        for to in to.filter(|to| caller == service || *to == service) {
+            out.push((caller.clone(), to.clone()));
+        }
+    }
+    out
 }
 
 #[cfg(test)]

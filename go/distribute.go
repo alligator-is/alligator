@@ -38,6 +38,9 @@ type BalancerOptions struct {
 	// Providers configured by the application; dialed with Dial when not connected.
 	Providers []PeerID
 	Dial      func(ctx context.Context, peer PeerID) (*RPCConn, error)
+	// Shared: the connections from Dial belong to somebody else, e.g. a running node, and
+	// CloseBalancer leaves them open.
+	Shared bool
 	// Only the configured Providers, no other connected peers (PLANUNG L17).
 	Only bool
 	// NoWatch: do not follow node.load.watch of the providers.
@@ -88,8 +91,16 @@ type Balancer struct {
 	health   *Health
 	measured map[string]*Measured // per provider and method: peer hex + "/" + method
 	turns    map[string]int       // calls so far per method (roundRobin)
-	dialed   map[string]*RPCConn  // connections dialed by the balancer (closed with it)
+	dialed   map[string]*RPCConn  // connections dialed by the balancer (closed with it, unless Shared)
+	dialing  map[string]*dialing  // those still being set up
 	closed   bool
+	done     chan struct{} // closed with it
+}
+
+// dialing: a connection being set up, once for all calls that wait for it.
+type dialing struct {
+	since time.Time
+	done  chan struct{}
 }
 
 var infos sync.Map // *RPCConn → *providerInfo
@@ -106,17 +117,23 @@ func NewBalancer(o BalancerOptions) *Balancer {
 	if o.Random == nil {
 		o.Random = rand.Float64
 	}
-	return &Balancer{o: o, health: NewHealth(), measured: map[string]*Measured{}, turns: map[string]int{}, dialed: map[string]*RPCConn{}}
+	return &Balancer{o: o, health: NewHealth(), measured: map[string]*Measured{}, turns: map[string]int{}, dialed: map[string]*RPCConn{}, dialing: map[string]*dialing{}, done: make(chan struct{})}
 }
 
 // CloseBalancer closes the connections the balancer dialed itself, gently (PLANUNG VM13), and
 // returns when they are closed; the others stay with the application.
 func CloseBalancer(b *Balancer) {
 	b.mu.Lock()
-	b.closed = true
+	if !b.closed {
+		b.closed = true
+		close(b.done)
+	}
 	ds := b.dialed
 	b.dialed = map[string]*RPCConn{}
 	b.mu.Unlock()
+	if b.o.Shared {
+		return
+	}
 	// gently (VM13): $goaway, at most 2 s for the open calls, then the graceful close
 	for _, c := range ds {
 		GoawayRPC(c, GoawayEnd, 0, CloseBalancerWait)
@@ -247,7 +264,44 @@ type provider struct {
 
 func peerHex(p PeerID) string { return hex.EncodeToString([]byte(p)) }
 
-// connections to consider: connected peers (unless Only) and the configured list.
+// dialProvider sets up the connection to a configured provider, for at most ConnectTimeout; b.mu is
+// locked. The call that started it may end before: others wait for it too.
+func dialProvider(ctx context.Context, b *Balancer, peer PeerID, k string) *dialing {
+	if d := b.dialing[k]; d != nil {
+		return d
+	}
+	d := &dialing{since: time.Now(), done: make(chan struct{})}
+	b.dialing[k] = d
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), ConnectTimeout)
+	go func() {
+		defer cancel()
+		go func() {
+			select {
+			case <-b.done:
+				cancel()
+			case <-ctx.Done():
+			}
+		}()
+		c, err := b.o.Dial(ctx, peer)
+		b.mu.Lock()
+		defer b.mu.Unlock()
+		delete(b.dialing, k)
+		switch {
+		case err != nil && !b.closed:
+			b.health.NoteOutcome([]byte(peer), "conn", b.o.Now())
+		case err == nil && !b.closed:
+			b.dialed[k] = c
+		case err == nil && !b.o.Shared:
+			CloseRPC(c)
+		}
+		close(d.done)
+	}()
+	return d
+}
+
+// connections to consider: connected peers (unless Only) and the configured list. It waits until at
+// least one is there; for the others at most FirstReportWait since they were dialed, so that an instance
+// that is down does not hold up the calls (PLANUNG SA5). They join as soon as they are there.
 func connections(ctx context.Context, b *Balancer) []*RPCConn {
 	wanted := map[string]bool{}
 	for _, p := range b.o.Providers {
@@ -271,50 +325,60 @@ func connections(ctx context.Context, b *Balancer) []*RPCConn {
 		}
 		add(k, c)
 	}
-	var wg sync.WaitGroup
-	var mu sync.Mutex
+	open := map[string]*dialing{}
+	var since time.Time
+	b.mu.Lock()
 	for _, peer := range b.o.Providers {
 		k := peerHex(peer)
-		mu.Lock()
-		_, have := byPeer[k]
-		mu.Unlock()
-		if have {
+		if _, have := byPeer[k]; have {
 			continue
 		}
-		b.mu.Lock()
-		own := b.dialed[k]
-		st := b.health.State([]byte(peer), b.o.Now())
-		b.mu.Unlock()
-		if usable(own) {
-			mu.Lock()
+		if own := b.dialed[k]; usable(own) {
 			add(k, own)
-			mu.Unlock()
 			continue
 		}
-		if b.o.Dial == nil || st == "paused" || st == "avoid" {
+		st := b.health.State([]byte(peer), b.o.Now())
+		if b.closed || b.o.Dial == nil || st == "paused" || st == "avoid" {
 			continue
 		}
-		wg.Add(1)
+		open[k] = dialProvider(ctx, b, peer, k)
+		if since.IsZero() || open[k].since.Before(since) {
+			since = open[k].since
+		}
+	}
+	b.mu.Unlock()
+	arrived := make(chan string, len(open))
+	stop := make(chan struct{})
+	defer close(stop)
+	for k, d := range open {
 		go func() {
-			defer wg.Done()
-			c, err := b.o.Dial(ctx, peer)
-			b.mu.Lock()
-			defer b.mu.Unlock()
-			if err != nil {
-				b.health.NoteOutcome([]byte(peer), "conn", b.o.Now())
-				return
+			select {
+			case <-d.done:
+				arrived <- k
+			case <-stop:
 			}
-			if b.closed || ctx.Err() != nil {
-				CloseRPC(c)
-				return
-			}
-			b.dialed[k] = c
-			mu.Lock()
-			add(k, c)
-			mu.Unlock()
 		}()
 	}
-	wg.Wait()
+	for left := len(open); left > 0; left-- {
+		// without any connection it waits for the first, however long that takes
+		var enough <-chan time.Time
+		if len(byPeer) > 0 {
+			enough = time.After(time.Until(since.Add(FirstReportWait)))
+		}
+		select {
+		case k := <-arrived:
+			b.mu.Lock()
+			c := b.dialed[k]
+			b.mu.Unlock()
+			if usable(c) {
+				add(k, c)
+			}
+			continue
+		case <-enough:
+		case <-ctx.Done():
+		}
+		break
+	}
 	out := make([]*RPCConn, 0, len(order))
 	for _, k := range order {
 		out = append(out, byPeer[k])

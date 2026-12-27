@@ -31,9 +31,9 @@ pub const STYLE: Style = Style {
         "ConnectOptions",
         "IntoIterator",
         "MapKey",
+        "NodeRef",
         "PeerId",
         "PhantomData",
-        "RunningNode",
     ],
 };
 
@@ -275,7 +275,7 @@ fn function(m: &Model, f: &Function) -> String {
     };
     let mut docs = doc(&desc, "");
     let mut params = vec![
-        ("node".to_string(), "&RunningNode".to_string()),
+        ("node".to_string(), "&NodeRef".to_string()),
         ("peer".into(), "&PeerId".into()),
     ];
     let mut args = String::new();
@@ -348,7 +348,7 @@ pub fn render(m: &Model, head: &str) -> String {
         .collect();
     let uses = if uses.is_empty() { uses } else { uses + "\n" };
     format!(
-        "{head}#![allow(dead_code, clippy::all)]\n\n{uses}use alligator::run::RunningNode;\nuse alligator::{{CallError, ConnectOptions, PeerId}};\n\n{s}/// The types of this file as values of the protocol and back.\n#[rustfmt::skip]\nmod wire {{\n{}{impls}}}\n",
+        "{head}#![allow(dead_code, clippy::all)]\n\n{uses}use alligator::{{CallError, ConnectOptions, NodeRef, PeerId}};\n\n{s}/// The types of this file as values of the protocol and back.\n#[rustfmt::skip]\nmod wire {{\n{}{impls}}}\n",
         wire.trim_end_matches('\n').to_string() + "\n",
     )
 }

@@ -86,6 +86,8 @@ export type BalancerOptions = {
 	/** Providers configured by the application; dialed with `dial` when not connected. */
 	providers?: PeerId[];
 	dial?: (peer: PeerId) => Promise<RpcConn>;
+	/** The connections from `dial` belong to somebody else, e.g. a running node: `closeBalancer` leaves them open. */
+	shared?: boolean;
 	/** Only the configured `providers`, no other connected peers (PLANUNG L17). */
 	only?: boolean;
 	/** Follow `node.load.watch` of the providers; default on. */
@@ -148,6 +150,7 @@ export type Balancer = {
 	conns: () => RpcConn[];
 	providers: PeerId[];
 	dial?: (peer: PeerId) => Promise<RpcConn>;
+	shared: boolean;
 	only: boolean;
 	watch: boolean;
 	must?: Requirement;
@@ -159,8 +162,10 @@ export type Balancer = {
 	measured: Map<string, { ms: number; count: number }>;
 	/** Calls so far per method, for `roundRobin`. */
 	turns: Map<string, number>;
-	/** Connections the balancer dialed itself (closed with it). */
+	/** Connections the balancer dialed itself (closed with it, unless `shared`). */
 	dialed: Map<string, RpcConn>;
+	/** Those still being set up, and since when. */
+	dialing: Map<string, { since: number; conn: Promise<RpcConn | undefined> }>;
 	closed: boolean;
 };
 
@@ -175,6 +180,7 @@ export function createBalancer(opts: BalancerOptions = {}): Balancer {
 		conns: opts.conns ?? (() => []),
 		providers: opts.providers ?? [],
 		dial: opts.dial,
+		shared: opts.shared ?? false,
 		only: opts.only ?? false,
 		watch: opts.watch ?? true,
 		...(opts.must ? { must: opts.must } : {}),
@@ -185,6 +191,7 @@ export function createBalancer(opts: BalancerOptions = {}): Balancer {
 		measured: new Map(),
 		turns: new Map(),
 		dialed: new Map(),
+		dialing: new Map(),
 		closed: false,
 	};
 }
@@ -199,7 +206,7 @@ export const CLOSE_BALANCER_WAIT_MS = 2000;
  */
 export async function closeBalancer(b: Balancer): Promise<void> {
 	b.closed = true;
-	const own = [...b.dialed.values()];
+	const own = b.shared ? [] : [...b.dialed.values()];
 	b.dialed.clear();
 	await Promise.all(own.map((c) => goawayRpc(c, GOAWAY.end, { maxWaitMs: CLOSE_BALANCER_WAIT_MS })));
 }
@@ -313,7 +320,36 @@ function waitFor(p: Promise<void>, ms: number, signal?: AbortSignal): Promise<vo
 
 type Provider = { conn: RpcConn; id: number; info: ProviderInfo };
 
-/** The connections to consider: connected peers (unless `only`) and the configured list. */
+/** Sets up the connection to a configured provider, once for all calls that wait for it. */
+function dialProvider(b: Balancer, peer: PeerId, k: string): { since: number; conn: Promise<RpcConn | undefined> } {
+	const running = b.dialing.get(k);
+	if (running) return running;
+	const conn = b.dial!(peer).then(
+		(c) => {
+			b.dialing.delete(k);
+			if (b.closed) {
+				if (!b.shared) closeRpc(c);
+				return undefined;
+			}
+			b.dialed.set(k, c);
+			return c;
+		},
+		() => {
+			b.dialing.delete(k);
+			noteOutcome(b.health, peer, "conn", b.now());
+			return undefined;
+		},
+	);
+	const dialing = { since: performance.now(), conn };
+	b.dialing.set(k, dialing);
+	return dialing;
+}
+
+/**
+ * The connections to consider: connected peers (unless `only`) and the configured list. It waits
+ * until at least one is there; for the others at most `FIRST_REPORT_WAIT_MS` since they were dialed, so that an
+ * instance that is down does not hold up the calls (PLANUNG SA5). They join as soon as they are there.
+ */
 async function connections(b: Balancer, signal?: AbortSignal): Promise<RpcConn[]> {
 	const byPeer = new Map<string, RpcConn>();
 	const wanted = new Set(b.providers.map(toHex));
@@ -324,24 +360,32 @@ async function connections(b: Balancer, signal?: AbortSignal): Promise<RpcConn[]
 		if (!byPeer.has(k)) byPeer.set(k, c);
 	}
 	const now = b.now();
-	await Promise.all(
-		b.providers.map(async (peer) => {
-			const k = toHex(peer);
-			if (byPeer.has(k)) return;
-			const own = b.dialed.get(k);
-			if (own && usable(own)) return void byPeer.set(k, own);
-			const st = healthState(b.health, peer, now);
-			if (!b.dial || st === "paused" || st === "avoid") return;
-			try {
-				const c = await b.dial(peer);
-				if (signal?.aborted || b.closed) return closeRpc(c);
-				b.dialed.set(k, c);
-				byPeer.set(k, c);
-			} catch {
-				noteOutcome(b.health, peer, "conn", b.now());
-			}
-		}),
-	);
+	const open = new Set<Promise<void>>();
+	let since = Infinity;
+	for (const peer of b.providers) {
+		const k = toHex(peer);
+		if (byPeer.has(k)) continue;
+		const own = b.dialed.get(k);
+		if (own && usable(own)) {
+			byPeer.set(k, own);
+			continue;
+		}
+		const st = healthState(b.health, peer, now);
+		if (!b.dial || st === "paused" || st === "avoid") continue;
+		const d = dialProvider(b, peer, k);
+		since = Math.min(since, d.since);
+		const done: Promise<void> = d.conn.then((c) => {
+			open.delete(done);
+			if (c && usable(c)) byPeer.set(k, c);
+		});
+		open.add(done);
+	}
+	while (open.size > 0) {
+		// without any connection it waits for the first, however long that takes
+		const left = byPeer.size > 0 ? since + FIRST_REPORT_WAIT_MS - performance.now() : 2 ** 31 - 1;
+		if (left <= 0) break;
+		await waitFor(Promise.race(open), left, signal);
+	}
 	return [...byPeer.values()];
 }
 

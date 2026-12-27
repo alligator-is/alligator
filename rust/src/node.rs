@@ -113,13 +113,21 @@ pub fn held_dir(path: &Path) -> PathBuf {
     path.parent().unwrap_or(Path::new(".")).join("held")
 }
 
-fn hex(b: &[u8]) -> String {
+pub(crate) fn hex(b: &[u8]) -> String {
     b.iter().map(|x| format!("{x:02x}")).collect()
 }
 
 /// Reads `held/`: one file per token, name = token-ref (hex), content as in `tokens/`.
 pub fn load_held(dir: &Path) -> std::io::Result<Vec<TokenBundle>> {
     std::fs::create_dir_all(dir)?;
+    Ok(held_names(dir)?
+        .iter()
+        .filter_map(|n| read_held(dir, n))
+        .collect())
+}
+
+/// The names of the tokens in `held/` in their order: their token-refs (hex).
+pub(crate) fn held_names(dir: &Path) -> std::io::Result<Vec<String>> {
     let mut names: Vec<String> = std::fs::read_dir(dir)?
         .filter_map(|e| e.ok()?.file_name().into_string().ok())
         .filter(|n| {
@@ -129,14 +137,20 @@ pub fn load_held(dir: &Path) -> std::io::Result<Vec<TokenBundle>> {
         })
         .collect();
     names.sort();
-    Ok(names
-        .iter()
-        .filter_map(|n| {
-            let raw = std::fs::read(dir.join(n)).ok()?;
-            let b = bundle_from_value(&decode_value(&raw).ok()?)?;
-            (hex(&token_ref(&b.token)) == *n).then_some(b)
-        })
-        .collect())
+    Ok(names)
+}
+
+/// One token of `held/`; `None` if the file is broken or not the token of its name.
+pub(crate) fn read_held(dir: &Path, name: &str) -> Option<TokenBundle> {
+    let raw = std::fs::read(dir.join(name)).ok()?;
+    let b = bundle_from_value(&decode_value(&raw).ok()?)?;
+    (hex(&token_ref(&b.token)) == name).then_some(b)
+}
+
+/// Is `peer` the holder of the token? The instances of a service get the same folder `held/` with a
+/// token for each of them (PLANUNG SA5): a node takes only its own.
+pub fn is_holder(b: &TokenBundle, peer: &[u8]) -> bool {
+    crate::biscuit::token_holders(&b.token).is_ok_and(|l| l.iter().any(|h| h == peer))
 }
 
 /// Stores an own token in `held/`.
@@ -146,7 +160,8 @@ pub fn save_held(dir: &Path, b: &TokenBundle) -> std::io::Result<()> {
 }
 
 /// Keeps an own token of a foreign root in `held/` with the companion file
-/// `held/<token-ref>.root` (root ID in text form, PLANUNG EL16); returns its ref.
+/// `held/<token-ref>.root` (root ID in text form, PLANUNG EL16), written first: a node that reads the
+/// folder meanwhile shows the token to nobody else (SA2); returns its ref.
 pub fn keep_foreign_token(
     path: &Path,
     n: &mut NodeAdmin,
@@ -155,12 +170,12 @@ pub fn keep_foreign_token(
 ) -> std::io::Result<Vec<u8>> {
     let r = token_ref(&b.token);
     let dir = held_dir(path);
+    let text = crate::roots::root_id_text(root_id) + "\n";
+    write_atomic(&dir.join(format!("{}.root", hex(&r))), text.as_bytes())?;
     if !n.held.iter().any(|h| token_ref(&h.token) == r) {
         save_held(&dir, b)?;
         n.held.push(b.clone());
     }
-    let text = crate::roots::root_id_text(root_id) + "\n";
-    write_atomic(&dir.join(format!("{}.root", hex(&r))), text.as_bytes())?;
     Ok(r)
 }
 
@@ -438,7 +453,8 @@ pub fn node_from_config_with(
                 .collect()
         }),
     );
-    let held = load_held(&held_dir(&n.path)).map_err(|e| e.to_string())?;
+    let mut held = load_held(&held_dir(&n.path)).map_err(|e| e.to_string())?;
+    held.retain(|b| is_holder(b, &identity.peer_id.0));
     let keys = create_node_keys(n.ring.clone(), clock);
     let idle = l("idleTimeoutS");
     let handler = l("handlerTimeoutS");

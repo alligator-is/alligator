@@ -333,7 +333,13 @@ func configOf(n *NodeSetup, peer []byte, device *OwnDevice) ([]any, error) {
 		add(fmt.Sprintf("trustGroupsFrom[%d]", i), r, root(r))
 	}
 	for _, name := range slices.Sorted(maps.Keys(c.Peers)) {
-		add("peers."+name, c.Peers[name], keep(c.Peers[name]))
+		for i, s := range c.Peers[name] {
+			path := "peers." + name
+			if len(c.Peers[name]) > 1 {
+				path = fmt.Sprintf("%s[%d]", path, i)
+			}
+			add(path, s, keep(s))
+		}
 	}
 	for i, s := range c.Connect.Keep {
 		add(fmt.Sprintf("connect.keep[%d]", i), s, keep(s))

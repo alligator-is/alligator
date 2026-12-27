@@ -124,8 +124,16 @@ func ConfigValue(c *NodeConfigFile) map[string]any {
 		announce = a
 	}
 	peers := map[string]any{}
-	for name, x := range c.Peers {
-		peers[name] = x
+	for name, list := range c.Peers {
+		if len(list) == 1 {
+			peers[name] = list[0]
+			continue
+		}
+		all := make([]any, len(list))
+		for i, x := range list {
+			all[i] = x
+		}
+		peers[name] = all
 	}
 	forward := map[string]any{}
 	for name, x := range c.Forward {
@@ -652,24 +660,7 @@ func AdminWriteMethods(n *NodeSetup, ids AdminWriteMethodIDs) []ServiceMethod {
 					return nil, err
 				}
 				n.held = append(n.held, b)
-				// Present at once on the open connections, not only on the next one (PLANUNG 4e.6),
-				// where it belongs to the own tokens for that peer (HeldFor, PLANUNG EL26), and not to
-				// strangers (GZ14).
-				if n.Conns != nil {
-					for _, c := range n.Conns() {
-						if !slices.ContainsFunc(heldFor(n, c.Peer), func(x TokenBundle) bool { return bytes.Equal(TokenRef(x.Token), ref) }) {
-							continue
-						}
-						go func() {
-							if !showsTokens(c) {
-								return
-							}
-							ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-							defer cancel()
-							_ = PresentTokens(ctx, c, []TokenBundle{b})
-						}()
-					}
-				}
+				presentHeld(n, b)
 			}
 			return ref, nil
 		}),

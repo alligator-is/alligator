@@ -701,7 +701,7 @@ export const fr: Dict = {
 					},
 					{
 						title: "Appeler l’autre service",
-						text: "`named_peer` donne l’identifiant de pair qui correspond au nom. `node_call` se connecte si nécessaire et appelle la méthode. Les deux ont besoin du nœud en cours d’exécution ; `main.rs` le place dans `NODE`.",
+						text: "`named_call` trouve le service par son nom, se connecte si nécessaire et appelle la méthode. Il lui faut pour cela le nœud en cours d’exécution ; chaque appel l’apporte : `c.node`.",
 					},
 					{
 						title: "Démarrer les deux",
@@ -713,15 +713,23 @@ export const fr: Dict = {
 					},
 					{
 						title: "Renouveler le jeton",
-						text: "Un jeton est valable 90 jours au plus. La même commande le remplace par un nouveau. Redémarrez ensuite `guests` : un service lit ses jetons au démarrage. Sans jeton valable, un appel se termine après environ dix secondes avec le code 502.",
+						text: "Un jeton est valable 90 jours au plus. La même commande le remplace par un nouveau. Un service en cours d’exécution le remarque en dix secondes au plus, il n’y a rien à redémarrer. À partir de 14 jours avant la fin, il écrit une ligne dans sa sortie. Si le jeton manque ou a expiré, l’erreur de l’appel le dit.",
 					},
 					{
 						title: "Voir qui peut appeler qui",
 						text: "Pour chaque réseau, la liste montre chaque autorisation et sa durée ; à partir de 14 jours avant la fin, elle compte les jours. En dessous figurent les droits des groupes. On entre dans le groupe `users` par une invitation. Aucun service n’a besoin de tourner pour cela.",
 					},
 					{
+						title: "Transmettre le projet à d’autres",
+						text: "Le réseau `dev` appartient à votre ordinateur et n’est pas dans Git. Qui récupère le projet crée une fois le sien, avec ses propres clés et sa propre phrase secrète ; personne n’a besoin de rien de votre part. `alligator allow` a noté dans `project.json` qui peut appeler qui, les mêmes autorisations y valent donc tout de suite. On continue ensuite avec `alligator dev`.",
+					},
+					{
 						title: "Sur des serveurs",
 						text: "Dans un réseau pour serveurs, chaque service crée sa clé sur place ; votre ordinateur ne la connaît donc pas. Démarrez les deux services sur leurs serveurs ; chacun affiche son identifiant de pair. Inscrivez-le une fois, pour `greeter` avec l’adresse de son serveur. Après `allow`, copiez `node.json` et le dossier `held` de `networks/prod/guests` sur le serveur de `guests` et redémarrez-le. Nous avons essayé cette étape avec les deux services sur un seul ordinateur, pas avec deux serveurs.",
+					},
+					{
+						title: "Plusieurs instances",
+						text: "Si `greeter` tourne sur plusieurs serveurs, chaque instance a sa propre clé. Inscrivez chaque instance supplémentaire avec `--also` et autorisez l’appel encore une fois. `named_call` répartit alors les appels sur toutes et en prend une autre si l’une tombe en panne ; le code ne change pas. Si `guests` a lui-même plusieurs instances, toutes reçoivent le même dossier : chacune n’y prend que son propre jeton.",
 					},
 				],
 				test: [

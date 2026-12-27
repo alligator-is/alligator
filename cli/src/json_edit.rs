@@ -115,15 +115,15 @@ fn layout(t: &str, top: &[Member], at: usize) -> Option<Layout> {
 
 /// `text[key][name] = value`; `key` and `name` are added if they are missing. `None`: the text
 /// is no JSON object, or `key` is something else than an object.
-pub fn set_in(t: &str, key: &str, name: &str, value: &str) -> Option<String> {
+pub fn set_in(t: &str, key: &str, name: &str, value: &J) -> Option<String> {
     let mut wanted: J = serde_json::from_str(t).ok()?;
     let entry = (wanted.as_object_mut()?.entry(key)).or_insert_with(|| json!({}));
-    entry.as_object_mut()?.insert(name.into(), json!(value));
+    entry.as_object_mut()?.insert(name.into(), value.clone());
 
     let at = space(t.as_bytes(), 0);
     let top = members(t, at)?;
     let look = layout(t, &top, at);
-    let entry = format!("{}: {}", json!(name), json!(value));
+    let entry = format!("{}: {value}", json!(name));
     // {entry} on lines of its own, if the file has one entry per line
     let object = match &look {
         Some(l) => {
@@ -148,7 +148,7 @@ pub fn set_in(t: &str, key: &str, name: &str, value: &str) -> Option<String> {
         Some(m) => {
             let list = members(t, m.value.start)?;
             match (find(&list, name), list.last()) {
-                (Some(old), _) => replaced(t, old.value.clone(), &json!(value).to_string()),
+                (Some(old), _) => replaced(t, old.value.clone(), &value.to_string()),
                 (None, Some(last)) => insert_after(t, m.value.start, &list, last, &entry),
                 (None, None) => replaced(t, m.value.clone(), &object),
             }
@@ -240,16 +240,16 @@ mod tests {
         let one =
             "{\n  \"v\": 1,\n  \"listen\": [\"a\"],\n  \"peers\": {\n    \"b\": \"x\"\n  }\n}\n";
         let two = "{\n  \"v\": 1,\n  \"listen\": [\"a\"],\n  \"peers\": {\n    \"b\": \"x\",\n    \"c\": \"y\"\n  }\n}\n";
-        assert_eq!(set_in(t, "peers", "b", "x").as_deref(), Some(one));
-        assert_eq!(set_in(one, "peers", "c", "y").as_deref(), Some(two));
+        assert_eq!(set_in(t, "peers", "b", &json!("x")).as_deref(), Some(one));
+        assert_eq!(set_in(one, "peers", "c", &json!("y")).as_deref(), Some(two));
         // the same again changes nothing, another value only this value
-        assert_eq!(set_in(two, "peers", "b", "x").as_deref(), Some(two));
+        assert_eq!(set_in(two, "peers", "b", &json!("x")).as_deref(), Some(two));
         let z = two.replace("\"x\"", "\"z\"");
-        assert_eq!(set_in(two, "peers", "b", "z"), Some(z));
+        assert_eq!(set_in(two, "peers", "b", &json!("z")), Some(z));
         // line breaks and indentation of the file
         let crlf = t.replace('\n', "\r\n").replace("  ", "\t");
         let want = one.replace('\n', "\r\n").replace("  ", "\t");
-        assert_eq!(set_in(&crlf, "peers", "b", "x"), Some(want));
+        assert_eq!(set_in(&crlf, "peers", "b", &json!("x")), Some(want));
     }
 
     #[test]
@@ -280,7 +280,11 @@ mod tests {
                 r#"{"peers": {"b": "1"}, "peers": {"b": "x"}}"#,
             ),
         ] {
-            assert_eq!(set_in(t, "peers", "b", "x").as_deref(), Some(want), "{t}");
+            assert_eq!(
+                set_in(t, "peers", "b", &json!("x")).as_deref(),
+                Some(want),
+                "{t}"
+            );
         }
         for t in [
             "",
@@ -290,7 +294,7 @@ mod tests {
             r#"{"peers": null}"#,
             "// x\n{}",
         ] {
-            assert_eq!(set_in(t, "peers", "b", "x"), None, "{t}");
+            assert_eq!(set_in(t, "peers", "b", &json!("x")), None, "{t}");
         }
     }
 
@@ -304,7 +308,7 @@ mod tests {
             r#"{"peers": {"a": "x, }"}, "v": 1}"#,
             "{\n  \"peers\": {\n    \"a\": \"x\"\n  }\n}\n",
         ] {
-            let with = set_in(t, "peers", "b", "y").unwrap();
+            let with = set_in(t, "peers", "b", &json!("y")).unwrap();
             assert_eq!(remove_in(&with, "peers", "b").as_deref(), Some(t));
         }
         let first = "{\n  \"peers\": {\n    \"b\": \"x\",\n    \"c\": \"y\"\n  },\n  \"v\": 1\n}";

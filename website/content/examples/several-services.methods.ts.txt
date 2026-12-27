@@ -1,10 +1,4 @@
-import { KIND, namedPeer, nodeCall, type RunningNode, type ServiceMethod } from "alligator"
-
-// The running node, set by main.ts: calls to other services start from it.
-let node: RunningNode
-export const setNode = (n: RunningNode) => {
-	node = n
-}
+import { KIND, namedCall, type ServiceMethod } from "alligator"
 
 export const methods: ServiceMethod[] = [
 	// … guests.hello and guests.count stay as they are
@@ -18,7 +12,7 @@ export const methods: ServiceMethod[] = [
 			result: { t: "str" },
 		},
 		handler: async (c) => {
-			const hello = await nodeCall(node, namedPeer(node, "greeter"), "greeter.hello", [c.args[0]!])
+			const hello = await namedCall(c.node, "greeter", "greeter.hello", [c.args[0]!])
 			return `${hello} Come in.`
 		},
 	},

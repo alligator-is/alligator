@@ -45,7 +45,7 @@ func findNode(t *testing.T, seed byte, entries map[string]any, code string, opts
 			t.Fatal(err)
 		}
 	}
-	opts.Methods = []ServiceMethod{{Name: "echo", ID: 8, Handler: func(_ context.Context, c Request) (any, error) { return c.Args[0], nil }}}
+	opts.Methods = append(opts.Methods, ServiceMethod{Name: "echo", ID: 8, Handler: func(_ context.Context, c Request) (any, error) { return c.Args[0], nil }})
 	n, err := RunNode(filepath.Join(dir, "node.json"), opts)
 	if err != nil {
 		t.Fatal(err)

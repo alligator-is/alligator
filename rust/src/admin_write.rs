@@ -254,7 +254,14 @@ pub fn config_value(c: &NodeConfigFile) -> Value {
         ),
         (
             text("peers"),
-            Value::Map(c.peers.iter().map(|(k, x)| (text(k), text(x))).collect()),
+            Value::Map(
+                (c.peers.iter())
+                    .map(|(k, l)| match l.as_slice() {
+                        [one] => (text(k), text(one)),
+                        _ => (text(k), Value::Array(l.iter().map(|x| text(x)).collect())),
+                    })
+                    .collect(),
+            ),
         ),
         (
             text("pkarr"),
@@ -748,31 +755,7 @@ fn tokens_put(x: &Ctx, n: &mut NodeAdmin, c: &Call) -> R {
     if !n.held.iter().any(|h| token_ref(&h.token) == tref) {
         save_held(&held_dir(&x.path), &b).map_err(|e| internal(&e.to_string()))?;
         n.held.push(b.clone());
-        // Present at once on the open connections, not only on the next one (PLANUNG 4e.6),
-        // only where it is among the tokens for that peer (8.7, PLANUNG EL26), and not to strangers (GZ14).
-        if let (Some(conns), Ok(rt)) = (&n.conns, tokio::runtime::Handle::try_current()) {
-            let chosen = |peer: &crate::identity::PeerId| {
-                crate::invites::held_for_in(&x.path, &n.held, peer)
-                    .iter()
-                    .any(|h| token_ref(&h.token) == tref)
-            };
-            for conn in conns() {
-                if !conn.peer.as_ref().is_some_and(chosen) {
-                    continue;
-                }
-                let b = b.clone();
-                rt.spawn(async move {
-                    if !crate::rpc::shows_tokens(&conn) {
-                        return;
-                    }
-                    let _ = tokio::time::timeout(
-                        std::time::Duration::from_secs(10),
-                        crate::rpc::present_tokens(&conn, &[b]),
-                    )
-                    .await;
-                });
-            }
-        }
+        crate::held_watch::present_held(&x.path, n, &b);
     }
     Ok(Value::Bytes(tref))
 }

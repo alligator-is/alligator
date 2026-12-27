@@ -29,7 +29,8 @@ import { KIND } from "./manifest.ts";
 import type { Manager } from "./connmgr.ts";
 import { multiaddrText } from "./multiaddr.ts";
 import { type TransportName, transportOf } from "./pool.ts";
-import { callError, openCalls, presentTokens, showsTokens, type RpcConn, type ServiceMethod } from "./rpc.ts";
+import { callError, openCalls, type RpcConn, type ServiceMethod } from "./rpc.ts";
+import { presentHeld, type TokenEnd } from "./held-watch.ts";
 import { auditConn } from "./rpc-access.ts";
 
 /** Protocol version that `admin.status` reports. */
@@ -70,6 +71,8 @@ export type AdminState = {
 	relays: { address: string; reserved: boolean }[];
 	/** Groups of the own tokens, valid against the own roots (PLANUNG 4e.6); in admin.status. */
 	groups?: () => string[];
+	/** Own tokens that end soon or have ended (PLANUNG SA2). */
+	tokensEnd?: () => TokenEnd[];
 	/** Is the peer in `connect.keep` (PLANUNG VM18, `keep` in admin.peers)? */
 	kept?: (peer: Uint8Array) => boolean;
 	/** The own DHT, only with `"dht"` on (PLANUNG DH19). */
@@ -143,6 +146,7 @@ export function adminStatus(s: AdminState): Value {
 		reach: s.reach.state,
 		addresses: addrTexts(s.reach.addrs),
 		...(s.groups ? { groups: s.groups() } : {}),
+		...(s.tokensEnd ? { "tokens-end": s.tokensEnd().map(({ ref, until, peer }) => ({ ref, until, ...(peer ? { "peer-id": peer } : {}) })) } : {}),
 		...(s.keep ? { keep: s.keep() } : {}),
 		...(s.dht ? { dht: { ...dhtRunStatus(activeDht(s.dht)), "weak-key": s.weakKey?.() ?? false } } : {}),
 		...(s.mainline ? { mainline: mainlineValue(s.mainline) } : {}),
@@ -801,10 +805,7 @@ export function adminWriteMethods(n: NodeSetup, ids: Record<keyof typeof ADMIN_W
 				if (!n.held.some((x) => equalBytes(tokenRef(x.token), ref))) {
 					saveHeld(heldDir(n.path), b);
 					n.held.push(b);
-					// Present at once on the open connections, not only on the next one (PLANUNG 4e.6).
-					// only where it is among the tokens for that peer (8.7, PLANUNG EL26), and not to strangers (GZ14)
-					const chosen = (p: Uint8Array) => (n.rpc.tokensFor ? n.rpc.tokensFor(p) : n.held).some((x) => equalBytes(tokenRef(x.token), ref));
-					for (const conn of opts.conns?.() ?? []) if (!conn.closed && conn.peer && chosen(conn.peer) && showsTokens(conn)) void presentTokens(conn, [b]).catch(() => {});
+					presentHeld(n, opts.conns?.() ?? [], b);
 				}
 				return ref;
 			},

@@ -6422,6 +6422,352 @@
       }
     },
     {
+      "name": "peers with instances",
+      "input": {
+        "v": 1,
+        "seed": "node.seed",
+        "appKey": "my-network",
+        "peers": {
+          "splat": [
+            "alg1qjmcf3ibrkdv77y6wocfcv32zvnp5zafivswrxl4rhqjbbr2avl3y6xut4lycsaeyaaaebqgcaca",
+            "b5uarhghwfrwrurl4kg5gus27hw6s62p4vezbmimnzcmx4qll2f6zhsq"
+          ],
+          "one": [
+            "b5ua72fzehbnkbr23mt5xrtlaf6q5tep55p3wwe6fr3lqf2wigxu7mga"
+          ]
+        }
+      },
+      "config": {
+        "v": 1,
+        "seed": "node.seed",
+        "appKey": "my-network",
+        "appKeyFile": null,
+        "profile": "pq",
+        "listen": [],
+        "announce": null,
+        "roots": [],
+        "mode": "closed",
+        "access": null,
+        "limits": {
+          "connections": 1024,
+          "connectionsPerPeer": 4,
+          "connectionsPerIp": 16,
+          "handshakes": 64,
+          "handshakeRate": 10,
+          "idleTimeoutS": 300,
+          "handlerTimeoutS": 300,
+          "inboundCalls": 64,
+          "bufferedBytes": 8388608,
+          "tokensPerPeer": 8,
+          "tokenSize": 4096,
+          "tokenBlocks": 8,
+          "datalogFacts": 1000,
+          "datalogIterations": 100,
+          "datalogTimeMs": 5,
+          "admissionS": 10,
+          "dials": 8,
+          "dialsPerIp": 10,
+          "keyFetchesPerIp": 10,
+          "holds": 256,
+          "dhtRequestsPerIp": 50,
+          "dhtStoresPerIp": 30,
+          "dhtEntries": 10000,
+          "closeWaitS": 2
+        },
+        "metadata": 1,
+        "local": null,
+        "adminRemote": false,
+        "trustGroupsFrom": null,
+        "mdns": {
+          "answer": false,
+          "ask": false
+        },
+        "connect": {
+          "pkarr": true,
+          "lookup": true,
+          "punch": true,
+          "quic": true,
+          "keep": []
+        },
+        "peers": {
+          "splat": [
+            "alg1qjmcf3ibrkdv77y6wocfcv32zvnp5zafivswrxl4rhqjbbr2avl3y6xut4lycsaeyaaaebqgcaca",
+            "b5uarhghwfrwrurl4kg5gus27hw6s62p4vezbmimnzcmx4qll2f6zhsq"
+          ],
+          "one": "b5ua72fzehbnkbr23mt5xrtlaf6q5tep55p3wwe6fr3lqf2wigxu7mga"
+        },
+        "pkarr": [],
+        "dht": {
+          "on": false,
+          "mode": "auto",
+          "port": null,
+          "bootstrap": [],
+          "scope": "public",
+          "verify": false,
+          "paths": 1,
+          "perSubnet": 2
+        },
+        "mainline": {
+          "on": false,
+          "bootstrap": [
+            "router.bittorrent.com:6881",
+            "dht.transmissionbt.com:6881",
+            "dht.libtorrent.org:25401"
+          ],
+          "port": null
+        },
+        "log": {
+          "keepDays": 30,
+          "ipDays": 7,
+          "access": false
+        },
+        "load": false,
+        "nat": {
+          "observe": true,
+          "dialback": true,
+          "punch": true
+        },
+        "portMapping": false,
+        "relay": {
+          "serve": false,
+          "guests": false,
+          "use": []
+        },
+        "forward": {},
+        "hw": null,
+        "invite": null,
+        "ws": {
+          "origins": [],
+          "trustedProxies": [],
+          "tls": null
+        },
+        "proxy": null
+      }
+    },
+    {
+      "name": "peers with sixteen instances",
+      "input": {
+        "v": 1,
+        "seed": "node.seed",
+        "appKey": "my-network",
+        "peers": {
+          "a": [
+            "b5uasbaul6xc33swlnbeggm3meax3kwm5usf6kwlgcv2cc4dqlpwkt5y",
+            "b5ua5kqqh3imus5646rvnx7wcxqxhlnjnlkfeegcp5x64aabe6dr6rwq",
+            "b5uavchbuugrmwuq56fv3ervy32hhtf6oenoh45vsfi6xka5cjam53cq",
+            "b5uatdxv6kxjxy4rhncytoey4vjqiocalfyfwbokl26c5crlvz6sjrpa",
+            "b5uavgryjmjkyu3qihebcvzs4nmtshmzhols4brpuo5wlrzvd4ef2f4y",
+            "b5uatd4zsfveshu3mihaqtpnqbgizggd35wmziiew4sjgujghp36q2ly",
+            "b5uawjqyicx7snvoev74ocetuuohnnxifkmcj3jgbanzksv23pj3wsci",
+            "b5uar4kqtpr76ej47tv7qmradbihjyc2f66a5zzy24rizyd2dqqbrmva",
+            "b5ua3icem2o4jmltevcwdofx3q36h46xb2as7d22wefk2wzrwcgzmyka",
+            "b5ua6rwtduqgknb6ipt6oaxfsjj4gy7tvzre4odnvk47qe3y4nkdm5kq",
+            "b5ua2zwyoff2d6dglq2dnbiiezoloawv673avhb3f45mvq2px3sgetkq",
+            "b5uaugbdl7zajfm7jjgkovwqv3tba3cvka63fr7jzktvy4dx3rpoklxq",
+            "b5uau5uzpmo7tl4ho57fsl4ukfyp33sdtvyudkzy3bskgb5prfzcvnka",
+            "b5uayqs4ik72ovilbhrqvatntjvf6v42gkf5a4mo6hto5jwnueaoz2cy",
+            "b5ua2bgvf6r5gowmaf74vl6g4fuvbjjojtur35f7ymqjh76jygrk2j4a",
+            "b5uaxj6c43i2ndqt4iyquqrzr5ekxtq6zy3h4bwklfankchurmicyvki"
+          ]
+        }
+      },
+      "config": {
+        "v": 1,
+        "seed": "node.seed",
+        "appKey": "my-network",
+        "appKeyFile": null,
+        "profile": "pq",
+        "listen": [],
+        "announce": null,
+        "roots": [],
+        "mode": "closed",
+        "access": null,
+        "limits": {
+          "connections": 1024,
+          "connectionsPerPeer": 4,
+          "connectionsPerIp": 16,
+          "handshakes": 64,
+          "handshakeRate": 10,
+          "idleTimeoutS": 300,
+          "handlerTimeoutS": 300,
+          "inboundCalls": 64,
+          "bufferedBytes": 8388608,
+          "tokensPerPeer": 8,
+          "tokenSize": 4096,
+          "tokenBlocks": 8,
+          "datalogFacts": 1000,
+          "datalogIterations": 100,
+          "datalogTimeMs": 5,
+          "admissionS": 10,
+          "dials": 8,
+          "dialsPerIp": 10,
+          "keyFetchesPerIp": 10,
+          "holds": 256,
+          "dhtRequestsPerIp": 50,
+          "dhtStoresPerIp": 30,
+          "dhtEntries": 10000,
+          "closeWaitS": 2
+        },
+        "metadata": 1,
+        "local": null,
+        "adminRemote": false,
+        "trustGroupsFrom": null,
+        "mdns": {
+          "answer": false,
+          "ask": false
+        },
+        "connect": {
+          "pkarr": true,
+          "lookup": true,
+          "punch": true,
+          "quic": true,
+          "keep": []
+        },
+        "peers": {
+          "a": [
+            "b5uasbaul6xc33swlnbeggm3meax3kwm5usf6kwlgcv2cc4dqlpwkt5y",
+            "b5ua5kqqh3imus5646rvnx7wcxqxhlnjnlkfeegcp5x64aabe6dr6rwq",
+            "b5uavchbuugrmwuq56fv3ervy32hhtf6oenoh45vsfi6xka5cjam53cq",
+            "b5uatdxv6kxjxy4rhncytoey4vjqiocalfyfwbokl26c5crlvz6sjrpa",
+            "b5uavgryjmjkyu3qihebcvzs4nmtshmzhols4brpuo5wlrzvd4ef2f4y",
+            "b5uatd4zsfveshu3mihaqtpnqbgizggd35wmziiew4sjgujghp36q2ly",
+            "b5uawjqyicx7snvoev74ocetuuohnnxifkmcj3jgbanzksv23pj3wsci",
+            "b5uar4kqtpr76ej47tv7qmradbihjyc2f66a5zzy24rizyd2dqqbrmva",
+            "b5ua3icem2o4jmltevcwdofx3q36h46xb2as7d22wefk2wzrwcgzmyka",
+            "b5ua6rwtduqgknb6ipt6oaxfsjj4gy7tvzre4odnvk47qe3y4nkdm5kq",
+            "b5ua2zwyoff2d6dglq2dnbiiezoloawv673avhb3f45mvq2px3sgetkq",
+            "b5uaugbdl7zajfm7jjgkovwqv3tba3cvka63fr7jzktvy4dx3rpoklxq",
+            "b5uau5uzpmo7tl4ho57fsl4ukfyp33sdtvyudkzy3bskgb5prfzcvnka",
+            "b5uayqs4ik72ovilbhrqvatntjvf6v42gkf5a4mo6hto5jwnueaoz2cy",
+            "b5ua2bgvf6r5gowmaf74vl6g4fuvbjjojtur35f7ymqjh76jygrk2j4a",
+            "b5uaxj6c43i2ndqt4iyquqrzr5ekxtq6zy3h4bwklfankchurmicyvki"
+          ]
+        },
+        "pkarr": [],
+        "dht": {
+          "on": false,
+          "mode": "auto",
+          "port": null,
+          "bootstrap": [],
+          "scope": "public",
+          "verify": false,
+          "paths": 1,
+          "perSubnet": 2
+        },
+        "mainline": {
+          "on": false,
+          "bootstrap": [
+            "router.bittorrent.com:6881",
+            "dht.transmissionbt.com:6881",
+            "dht.libtorrent.org:25401"
+          ],
+          "port": null
+        },
+        "log": {
+          "keepDays": 30,
+          "ipDays": 7,
+          "access": false
+        },
+        "load": false,
+        "nat": {
+          "observe": true,
+          "dialback": true,
+          "punch": true
+        },
+        "portMapping": false,
+        "relay": {
+          "serve": false,
+          "guests": false,
+          "use": []
+        },
+        "forward": {},
+        "hw": null,
+        "invite": null,
+        "ws": {
+          "origins": [],
+          "trustedProxies": [],
+          "tls": null
+        },
+        "proxy": null
+      }
+    },
+    {
+      "name": "peers with bad instances",
+      "input": {
+        "v": 1,
+        "seed": "node.seed",
+        "appKey": "my-network",
+        "peers": {
+          "a": [],
+          "b": [
+            8,
+            "no-peer",
+            "b5uarhghwfrwrurl4kg5gus27hw6s62p4vezbmimnzcmx4qll2f6zhsq",
+            null,
+            "b5uarhghwfrwrurl4kg5gus27hw6s62p4vezbmimnzcmx4qll2f6zhsq"
+          ],
+          "c": [
+            "b5uayvb2774plhbcrk55m2wx64qcukzli3v6ityeqqy5akv54pl2j6fy",
+            "alg1qjmcf3ibrkdv77y6wocfcv32zvnp5zafivswrxl4rhqjbbr2avl3y6xut4lycsaeyaaaebqgcaca"
+          ],
+          "d": [
+            "b5uasbaul6xc33swlnbeggm3meax3kwm5usf6kwlgcv2cc4dqlpwkt5y",
+            "b5ua5kqqh3imus5646rvnx7wcxqxhlnjnlkfeegcp5x64aabe6dr6rwq",
+            "b5uavchbuugrmwuq56fv3ervy32hhtf6oenoh45vsfi6xka5cjam53cq",
+            "b5uatdxv6kxjxy4rhncytoey4vjqiocalfyfwbokl26c5crlvz6sjrpa",
+            "b5uavgryjmjkyu3qihebcvzs4nmtshmzhols4brpuo5wlrzvd4ef2f4y",
+            "b5uatd4zsfveshu3mihaqtpnqbgizggd35wmziiew4sjgujghp36q2ly",
+            "b5uawjqyicx7snvoev74ocetuuohnnxifkmcj3jgbanzksv23pj3wsci",
+            "b5uar4kqtpr76ej47tv7qmradbihjyc2f66a5zzy24rizyd2dqqbrmva",
+            "b5ua3icem2o4jmltevcwdofx3q36h46xb2as7d22wefk2wzrwcgzmyka",
+            "b5ua6rwtduqgknb6ipt6oaxfsjj4gy7tvzre4odnvk47qe3y4nkdm5kq",
+            "b5ua2zwyoff2d6dglq2dnbiiezoloawv673avhb3f45mvq2px3sgetkq",
+            "b5uaugbdl7zajfm7jjgkovwqv3tba3cvka63fr7jzktvy4dx3rpoklxq",
+            "b5uau5uzpmo7tl4ho57fsl4ukfyp33sdtvyudkzy3bskgb5prfzcvnka",
+            "b5uayqs4ik72ovilbhrqvatntjvf6v42gkf5a4mo6hto5jwnueaoz2cy",
+            "b5ua2bgvf6r5gowmaf74vl6g4fuvbjjojtur35f7ymqjh76jygrk2j4a",
+            "b5uaxj6c43i2ndqt4iyquqrzr5ekxtq6zy3h4bwklfankchurmicyvki",
+            "b5uavre3gasv5uejlzfetgvu4ql4nbtan36jkh6bst4xujd37jbffsta"
+          ],
+          "e f": []
+        }
+      },
+      "issues": [
+        [
+          "peers.a",
+          "range"
+        ],
+        [
+          "peers.b[0]",
+          "type"
+        ],
+        [
+          "peers.b[1]",
+          "format"
+        ],
+        [
+          "peers.b[3]",
+          "type"
+        ],
+        [
+          "peers.b[4]",
+          "duplicate"
+        ],
+        [
+          "peers.c[1]",
+          "duplicate"
+        ],
+        [
+          "peers.d",
+          "range"
+        ],
+        [
+          "peers.e f",
+          "format"
+        ]
+      ]
+    },
+    {
       "name": "peers empty",
       "input": {
         "v": 1,

@@ -1,3 +1,0 @@
-	// instead of: node, err := alligator.RunNode(…
-	var err error
-	node, err = alligator.RunNode(path, alligator.RunOptions{

@@ -626,10 +626,7 @@ export const EXAMPLES: Example[] = [
 			},
 			{ code: [{ file: "networks/dev/guests/node.json", text: lines("{", "  …", '  "peers": {', '    "greeter": "alg1…"', "  }", "}") }] },
 			{
-				code: [
-					{ file: "services/guests/src/methods.rs", text: exampleFile("several-services", "methods.rs") },
-					{ file: "services/guests/src/main.rs", text: exampleFile("several-services", "main.rs") },
-				],
+				code: [{ file: "services/guests/src/methods.rs", text: exampleFile("several-services", "methods.rs") }],
 			},
 			{
 				code: [{ terminal: 1, text: "alligator dev" }],
@@ -643,9 +640,7 @@ export const EXAMPLES: Example[] = [
 			{
 				code: [
 					{ file: "services/guests/methods.go", text: exampleFile("several-services", "methods.go") },
-					{ file: "services/guests/main.go", text: exampleFile("several-services", "main.go") },
 					{ file: "services/guests/methods.ts", text: exampleFile("several-services", "methods.ts") },
-					{ file: "services/guests/main.ts", text: exampleFile("several-services", "main.ts") },
 				],
 			},
 			{
@@ -663,6 +658,10 @@ export const EXAMPLES: Example[] = [
 				),
 			},
 			{
+				code: [{ terminal: 1, text: lines("git clone …/my-stack", "cd my-stack", "alligator new network dev") }],
+				output: lines("Network dev created: networks/dev", "services in it: greeter, guests", "", "allowed according to project.json, tokens valid until …:", "  guests → greeter"),
+			},
+			{
 				code: [
 					{
 						terminal: 2,
@@ -672,6 +671,14 @@ export const EXAMPLES: Example[] = [
 							"alligator network add greeter <peer-id> --addr /ip4/203.0.113.7/tcp/4100",
 							"alligator allow guests greeter --network prod",
 						),
+					},
+				],
+			},
+			{
+				code: [
+					{
+						terminal: 2,
+						text: lines("alligator network add greeter <peer-id> --addr /ip4/203.0.113.8/tcp/4100 --also", "alligator allow guests greeter --network prod"),
 					},
 				],
 			},

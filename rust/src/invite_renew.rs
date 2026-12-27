@@ -252,8 +252,8 @@ async fn renew_held_at(
     };
     let kept = {
         let mut node = x.node.lock().unwrap();
-        let kept = keep_foreign_token(&x.path, &mut node, got, &nb)
-            .and_then(|nr| crate::node::save_held_from(&x.path, &nr, &f));
+        let kept = crate::node::save_held_from(&x.path, &token_ref(&nb.token), &f)
+            .and_then(|()| keep_foreign_token(&x.path, &mut node, got, &nb));
         if kept.is_ok() {
             crate::node::remove_held(&x.path, &mut node, r);
         }

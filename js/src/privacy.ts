@@ -15,11 +15,11 @@ import { forgetAddressRecord, getAddressRecord } from "./addrrecord.ts";
 import { addressText, addrTexts, type AdminState, ADMIN_DESCRIBE, peerValue, readConfig } from "./admin.ts";
 import { auditDays, auditEntries, type AuditEntry, auditEntryValue, auditPseudonym, readAuditDay } from "./audit.ts";
 import { removePeer, type TokenBundle } from "./authorizer.ts";
-import { tokenHolders, tokenRevocationIds } from "./biscuit.ts";
+import { tokenRevocationIds } from "./biscuit.ts";
 import { equalBytes, fromHex, toHex } from "./bytes.ts";
 import { CODE } from "./callstate.ts";
 import { encodeValue, type Value } from "./cbor.ts";
-import { keepPeer } from "./config-check.ts";
+import { keepPeer, peerEntries } from "./config-check.ts";
 import { dhtBootstrapTarget } from "./config-dht.ts";
 import { rootEntryId } from "./config.ts";
 import { managerAttempts, managerForget } from "./connmgr.ts";
@@ -32,7 +32,7 @@ import { forgetInviteRedemptions, inviteRedemptionsOf } from "./invites.ts";
 import { parseMultiaddr, relayBase } from "./multiaddr.ts";
 import { existsSync, readdirSync } from "node:fs";
 import { dirname } from "node:path";
-import { heldDir, loadHeldFrom, type NodeSetup } from "./node.ts";
+import { heldDir, isHolder, loadHeldFrom, type NodeSetup } from "./node.ts";
 import { forgetStaticKey, keyCacheOf } from "./pq.ts";
 import { renewalMark, ringMarks } from "./renewals.ts";
 import { revokedIds } from "./revocations.ts";
@@ -44,20 +44,12 @@ export const ADMIN_PRIVACY_IDS = { export: 55, delete: 56, log: 85 } as const;
 /** `admin.privacy.export` names the latest entries of the log as long as the answer has at most this many bytes; one message takes 65519 (5). */
 export const PRIVACY_EXPORT_BYTES = 60_000;
 
-function holds(b: TokenBundle, peer: Uint8Array): boolean {
-	try {
-		return tokenHolders(b.token).some((h) => equalBytes(h, peer));
-	} catch {
-		return false;
-	}
-}
-
 /** Tokens in the store whose holder is the peer, ascending by token-ref. */
 function tokensOf(n: NodeSetup, peer: Uint8Array): Array<{ ref: Uint8Array; bundle: TokenBundle }> {
 	const store = n.rpc.access?.store;
 	if (!store) return [];
 	return storeEntries(store)
-		.filter((e) => holds(e.bundle, peer))
+		.filter((e) => isHolder(e.bundle, peer))
 		.sort((a, b) => (toHex(a.ref) < toHex(b.ref) ? -1 : 1));
 }
 
@@ -146,7 +138,10 @@ function configOf(n: NodeSetup, peer: Uint8Array, device: InviteDevice | undefin
 	};
 	c.roots.forEach((r, i) => root(`roots[${i}]`, rootEntryId(r)));
 	c.trustGroupsFrom?.forEach((r, i) => root(`trustGroupsFrom[${i}]`, r));
-	for (const name of Object.keys(c.peers).sort()) add(`peers.${name}`, c.peers[name]!, keepPeer(c.peers[name]!));
+	for (const name of Object.keys(c.peers).sort()) {
+		const list = peerEntries(c.peers[name]!);
+		list.forEach((s, i) => add(`peers.${name}${list.length > 1 ? `[${i}]` : ""}`, s, keepPeer(s)));
+	}
 	if (c.connect) c.connect.keep.forEach((s, i) => add(`connect.keep[${i}]`, s, keepPeer(s)));
 	c.relay.use.forEach((s, i) => add(`relay.use[${i}]`, s, relayBase(parseMultiaddr(s))?.relay));
 	c.dht.bootstrap.forEach((s, i) => add(`dht.bootstrap[${i}]`, s, dhtBootstrapTarget(parseMultiaddr(s)).peerId));

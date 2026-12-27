@@ -302,7 +302,8 @@ pub struct NodeConfigFile {
     pub connect: Option<ConnectConfig>,
     /// Other nodes by name (11.4), each a peer ID in text form (11.2) or a ticket `alg1…` (2)
     /// whose addresses are hints of every connection to it; `named_peer` returns the peer ID.
-    pub peers: BTreeMap<String, String>,
+    /// Several for a service with several instances (PLANUNG SA5), see `named_call`.
+    pub peers: crate::peers::PeerLists,
     /// pkarr relays (SPEC 2); empty = off (default, 13.2).
     pub pkarr: Vec<String>,
     /// The own DHT (SPEC 2.1–2.4, PLANUNG DH1), off by default: finds peers only by their peer ID
@@ -400,7 +401,7 @@ impl NodeConfigFile {
             "local": match &self.local { None => J::Null, Some(None) => J::Bool(false),
                 Some(Some(p)) => J::String(p.clone()) },
             "adminRemote": self.admin_remote, "trustGroupsFrom": self.trust_groups_from, "mdns": {"answer": self.mdns.answer, "ask": self.mdns.ask},
-            "connect": self.connect.as_ref().map_or(J::Bool(false), ConnectConfig::to_json), "peers": self.peers, "pkarr": self.pkarr, "dht": self.dht.to_json(), "mainline": self.mainline.to_json(), "log": self.log.to_json(),
+            "connect": self.connect.as_ref().map_or(J::Bool(false), ConnectConfig::to_json), "peers": crate::peers::peers_json(&self.peers), "pkarr": self.pkarr, "dht": self.dht.to_json(), "mainline": self.mainline.to_json(), "log": self.log.to_json(),
             "load": self.load, "nat": {"observe": self.nat.observe, "dialback": self.nat.dialback, "punch": self.nat.punch}, "portMapping": self.port_mapping, "relay": {"serve": self.relay_serve, "guests": self.relay_guests, "use": self.relay_use}, "forward": self.forward,
             "hw": self.hw.as_ref().map_or(J::Null, |h| crate::balance::value_json(&crate::balance::hw_value(h))),
             "invite": self.invite.as_ref().map_or(J::Null, InviteConfig::to_json),

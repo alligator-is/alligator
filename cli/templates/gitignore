@@ -6,6 +6,7 @@ admin.target.json
 admin.keys.json
 SETTINGS/**/*.key
 *.tmp
+DEV
 .env
 .env.*
 !.env.example

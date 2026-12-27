@@ -247,8 +247,9 @@ type NodeConfigFile struct {
 	// kept as false): the manager searches nothing and dials only the application's hints.
 	Connect ConnectConfig `json:"connect"`
 	// Peers: other nodes by name (11.4), each a peer ID in text form (11.2) or a ticket alg1…
-	// (2) whose addresses are hints of every connection to it; NamedPeer returns the peer ID.
-	Peers map[string]string `json:"peers"`
+	// (2) whose addresses are hints of every connection to it; NamedPeer returns the peer ID. Several
+	// for a service with several instances (PLANUNG SA5), see NamedCall.
+	Peers map[string]PeerList `json:"peers"`
 	// Pkarr: pkarr relays (SPEC 2); empty = off (default, 13.2).
 	Pkarr []string `json:"pkarr"`
 	// DHT: the own DHT (SPEC 2.1–2.4, PLANUNG DH1), off by default: finds peers only by their

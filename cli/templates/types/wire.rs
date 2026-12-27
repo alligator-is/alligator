@@ -38,14 +38,14 @@
 
 //# call
     pub async fn call<T: Wire>(
-        node: &RunningNode, peer: &PeerId, method: &str, args: Args, options: &ConnectOptions,
+        node: &NodeRef, peer: &PeerId, method: &str, args: Args, options: &ConnectOptions,
     ) -> Result<T, CallError> {
         typed("result", alligator::run::node_call(node, peer, method, list(args), options).await?)
     }
 
 //# connect
     async fn connect(
-        node: &RunningNode, peer: &PeerId, options: &ConnectOptions,
+        node: &NodeRef, peer: &PeerId, options: &ConnectOptions,
     ) -> Result<alligator::RpcConn, CallError> {
         alligator::run::node_connect(node, peer, options).await.map_err(|e| {
             alligator::call_error(alligator::CODE_UNREACHABLE, Some(&e.to_string()))
@@ -54,14 +54,14 @@
 
 //# notify
     pub async fn notify(
-        node: &RunningNode, peer: &PeerId, method: &str, args: Args, options: &ConnectOptions,
+        node: &NodeRef, peer: &PeerId, method: &str, args: Args, options: &ConnectOptions,
     ) -> Result<(), CallError> {
         alligator::notify(&connect(node, peer, options).await?, method, list(args)).await
     }
 
 //# sink
     pub async fn sink<I: Wire, T: Wire>(
-        node: &RunningNode, peer: &PeerId, method: &str, args: Args,
+        node: &NodeRef, peer: &PeerId, method: &str, args: Args,
         input: impl IntoIterator<Item = I>, options: &ConnectOptions,
     ) -> Result<T, CallError> {
         let conn = connect(node, peer, options).await?;
@@ -71,7 +71,7 @@
 
 //# source
     pub async fn source<I, T, O>(
-        node: &RunningNode, peer: &PeerId, method: &str, args: Args, options: &ConnectOptions,
+        node: &NodeRef, peer: &PeerId, method: &str, args: Args, options: &ConnectOptions,
     ) -> Result<Stream<I, T, O>, CallError> {
         let conn = connect(node, peer, options).await?;
         let raw = alligator::source(&conn, method, list(args)).await?;
@@ -80,7 +80,7 @@
 
 //# duplex
     pub async fn duplex<I, T, O>(
-        node: &RunningNode, peer: &PeerId, method: &str, args: Args, options: &ConnectOptions,
+        node: &NodeRef, peer: &PeerId, method: &str, args: Args, options: &ConnectOptions,
     ) -> Result<Stream<I, T, O>, CallError> {
         let conn = connect(node, peer, options).await?;
         let raw = alligator::duplex(&conn, method, list(args)).await?;

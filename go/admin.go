@@ -50,6 +50,8 @@ type AdminState struct {
 	Audit   *AuditLog
 	// Groups of the own tokens, valid against the own roots (PLANUNG 4e.6); in admin.status.
 	Groups func() []string
+	// TokensEnd: own tokens that end soon or have ended (PLANUNG SA2); in admin.status.
+	TokensEnd func() []TokenEnd
 	// Kept: is the peer in connect.keep (PLANUNG VM18, keep in admin.peers)? nil = no.
 	Kept func(PeerID) bool
 	// Keep: the kept peers and their state, only with connect.keep (VM18, in admin.status):
@@ -186,6 +188,9 @@ func AdminStatus(s *AdminState, now time.Time) map[string]any {
 			gs = append(gs, g)
 		}
 		st["groups"] = gs
+	}
+	if s.TokensEnd != nil {
+		st["tokens-end"] = tokenEndValues(s.TokensEnd())
 	}
 	if s.Keep != nil {
 		st["keep"] = s.Keep()

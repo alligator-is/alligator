@@ -130,23 +130,27 @@ fn services(net: &Network) -> R<Vec<Settings>> {
         .collect()
 }
 
-/// The peer ID of a service or of a peer given as text, ticket or file.
-fn who(net: &Network, x: &str, io: &Io) -> R<Vec<u8>> {
+/// The peer IDs of a service, of all its instances, or of a peer given as text, ticket or file.
+fn who(net: &Network, x: &str, io: &Io) -> R<Vec<Vec<u8>>> {
     if !folders(&net.dir).iter().any(|f| f == x) {
-        return Ok(peer_arg(x, io)?.id.0);
+        return Ok(vec![peer_arg(x, io)?.id.0]);
     }
-    match peer_of_service(net, x)? {
-        Some(id) => Ok(id),
-        None => Err(fail("allowNoPeer", p!("name" => x, "network" => net.name))),
+    let ids = peers_of_service(net, x)?;
+    match ids.is_empty() {
+        false => Ok(ids),
+        true => Err(fail("allowNoPeer", p!("name" => x, "network" => net.name))),
     }
 }
 
 /// From `net.json` or from the key of the service, if it is on this computer.
-fn peer_of_service(net: &Network, name: &str) -> R<Option<Vec<u8>>> {
-    if let Some(id) = net_peers(net)?.get(name).and_then(|e| keep_peer(e)) {
-        return Ok(Some(id.0));
+fn peers_of_service(net: &Network, name: &str) -> R<Vec<Vec<u8>>> {
+    if let Some(list) = net_peers(net)?.get(name) {
+        return Ok((list.iter().filter_map(|e| keep_peer(e)))
+            .map(|id| id.0)
+            .collect());
     }
-    Ok(own_peer(&net.dir.join(name).join("node.json")).map(|id| id.0))
+    let own = own_peer(&net.dir.join(name).join("node.json"));
+    Ok(own.map(|id| id.0).into_iter().collect())
 }
 
 /// Before a node starts, and for a new service: what the folder of the network knows is in that of
@@ -175,7 +179,8 @@ pub fn network_renew(a: &Args, io: &mut Io) -> R<()> {
     let net = find_network(&nets, &one(a, "network")?.unwrap_or(DEV.into()))?;
     let now = io.now_ms() as u64;
     let ids = |name: &str, io: &Io| -> R<Vec<Vec<u8>>> {
-        many(a, name).iter().map(|x| who(net, x, io)).collect()
+        let all: R<Vec<_>> = many(a, name).iter().map(|x| who(net, x, io)).collect();
+        Ok(all?.concat())
     };
     let (out, back) = (ids("exclude", io)?, ids("readmit", io)?);
     if out.iter().any(|x| back.contains(x)) {
@@ -250,7 +255,9 @@ pub fn network_renew(a: &Args, io: &mut Io) -> R<()> {
     save_key_ring(&own, &ring).map_err(text)?;
     let (mut copies, mut without, mut failed) = (Vec::new(), Vec::new(), Vec::new());
     for (s, dir) in &same {
-        if peer_of_service(net, &s.name)?.is_some_and(|id| is_excluded(&ring, &id)) {
+        // it stays as long as one of its instances does
+        let ids = peers_of_service(net, &s.name)?;
+        if !ids.is_empty() && ids.iter().all(|id| is_excluded(&ring, id)) {
             without.push(s.name.clone());
             continue;
         }

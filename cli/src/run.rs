@@ -289,6 +289,12 @@ fn run_rust(path: &Path, io: &mut Io) -> R<()> {
                     let line = msg(lang, "handlerError", &p!("method" => m, "text" => t));
                     eprintln!("{}", crate::shown::shown(&line));
                 })),
+                on_token_ends: Some(std::sync::Arc::new(move |t: &alligator::TokenEnd| {
+                    let peer = (t.peer.as_ref()).map_or("-".into(), alligator::peer_id_text);
+                    let until = alligator::authorizer::datalog_time(t.until as i64);
+                    let params = p!("peer" => peer, "until" => until);
+                    eprintln!("{}", msg(lang, "tokenEnds", &params));
+                })),
                 ..RunOptions::default()
             },
         )

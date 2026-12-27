@@ -678,7 +678,7 @@ export const en = {
 					},
 					{
 						title: "Call the other service",
-						text: "`named_peer` turns the name into the peer ID. `node_call` connects when needed and calls the method. Both need the running node; `main.rs` puts it into `NODE`.",
+						text: "`named_call` finds the service by its name, connects when needed and calls the method. For this it needs the running node; every call brings it along: `c.node`.",
 					},
 					{
 						title: "Start both",
@@ -686,19 +686,27 @@ export const en = {
 					},
 					{
 						title: "The same in Go or TypeScript",
-						text: "If you created `guests` with `--lang go` or `--lang ts`, this is the code instead of step 4.",
+						text: "If you created `guests` with `--lang go` or `--lang ts`, this is the code instead of step 4. There the node is `r.Node` and `c.node`.",
 					},
 					{
 						title: "Renew the token",
-						text: "A token is valid for at most 90 days. The same command replaces it with a new one. Then start `guests` again: a service reads its tokens when it starts. Without a valid token a call ends after about ten seconds with the code 502.",
+						text: "A token is valid for at most 90 days. The same command replaces it with a new one. A running service notices it within ten seconds, you need not restart anything. From 14 days before the end it writes a line into its output. If the token is missing or has ended, the error of the call says so.",
 					},
 					{
 						title: "See who may call whom",
 						text: "Per network the list shows each permission and how long it lasts; from 14 days before the end on it counts the days. Below are the rights of the groups. Peers get into the group `users` by an invitation. No service has to run for this.",
 					},
 					{
+						title: "Pass the project on to others",
+						text: "The network `dev` belongs to your computer and is not in Git. Whoever gets the project creates one of their own once, with their own keys and their own passphrase; nobody needs anything from you for this. `alligator allow` has noted in `project.json` who may call whom, so the same permissions hold there right away. After that, go on with `alligator dev`.",
+					},
+					{
 						title: "On servers",
 						text: "In a network for servers every service creates its key there, so your computer does not know it. Start both services on their servers; each shows its peer ID. Enter it once, for `greeter` with the address of its server. After `allow`, copy `node.json` and the folder `held` from `networks/prod/guests` to the server of `guests` and start it again. We tried this step with both services on one computer, not with two servers.",
+					},
+					{
+						title: "Several instances",
+						text: "If `greeter` runs on several servers, each instance has a key of its own. Note every further one with `--also` and allow the call again. `named_call` then spreads the calls over all of them and takes another one if one is down; the code stays the same. If `guests` has several instances itself, all of them get the same folder: each takes only its own token from it.",
 					},
 				],
 				test: [

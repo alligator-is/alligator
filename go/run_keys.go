@@ -68,9 +68,11 @@ func namedPeers(c *NodeConfigFile) map[string]bool {
 		p, err := KeepPeer(k)
 		add(p, err == nil)
 	}
-	for _, k := range c.Peers {
-		p, err := KeepPeer(k)
-		add(p, err == nil)
+	for _, list := range c.Peers {
+		for _, k := range list {
+			p, err := KeepPeer(k)
+			add(p, err == nil)
+		}
 	}
 	for _, a := range c.Relay.Use {
 		b, _ := ParseMultiaddr(a)
@@ -101,8 +103,11 @@ func startNodeKeyWatch(n *RunningNode, path string, publish func() error, tick t
 		File:    filepath.Join(filepath.Dir(path), RenewalsFile),
 		Changed: func() { closeAllExcluded(n) },
 		Read:    func() { ShareKeys(n.share, nil) },
-		Duty:    func() error { return KeyDuty(n.renewer) },
-		Firm:    func() [][]byte { return FirmIDs(n.renewer.Trust) },
+		Duty: func() error {
+			heldWatchTick(n.held)
+			return KeyDuty(n.renewer)
+		},
+		Firm: func() [][]byte { return FirmIDs(n.renewer.Trust) },
 		Names: func() {
 			if publish != nil {
 				go publish()

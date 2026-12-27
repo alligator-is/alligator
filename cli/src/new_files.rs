@@ -168,7 +168,14 @@ pub fn write_gitignore(dir: &Path, project: bool) -> R<()> {
     };
     let mut t = String::new();
     for line in template!("gitignore").lines() {
-        if let Some(rest) = line.strip_prefix("CODE") {
+        if line == "DEV" {
+            if project {
+                t.push_str(
+                    "# each developer has a network dev of their own: alligator new network dev\n",
+                );
+                t.push_str("/networks/dev/\n");
+            }
+        } else if let Some(rest) = line.strip_prefix("CODE") {
             t.extend(code.iter().map(|c| format!("{c}{rest}\n")));
         } else {
             let line = line.replace("SETTINGS", settings).replace("NODE", nodes);

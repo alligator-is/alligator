@@ -104,19 +104,32 @@ func LoadHeld(dir string) ([]TokenBundle, error) {
 	sort.Strings(files)
 	var out []TokenBundle
 	for _, f := range files {
-		raw, err := os.ReadFile(filepath.Join(dir, f))
-		if err != nil {
-			continue
-		}
-		v, err := DecodeValue(raw)
-		if err != nil {
-			continue
-		}
-		if b, ok := BundleFromValue(v); ok && hex.EncodeToString(TokenRef(b.Token)) == f {
+		if b, ok := readHeld(dir, f); ok {
 			out = append(out, b)
 		}
 	}
 	return out, nil
+}
+
+// readHeld reads one token of held/; false if the file is broken or not the token of its name.
+func readHeld(dir, name string) (TokenBundle, bool) {
+	raw, err := os.ReadFile(filepath.Join(dir, name))
+	if err != nil {
+		return TokenBundle{}, false
+	}
+	v, err := DecodeValue(raw)
+	if err != nil {
+		return TokenBundle{}, false
+	}
+	b, ok := BundleFromValue(v)
+	return b, ok && hex.EncodeToString(TokenRef(b.Token)) == name
+}
+
+// IsHolder: is peer the holder of the token? The instances of a service get the same folder held/ with
+// a token for each of them (PLANUNG SA5): a node takes only its own.
+func IsHolder(b TokenBundle, peer PeerID) bool {
+	holders, err := TokenHolders(b.Token)
+	return err == nil && slices.ContainsFunc(holders, func(h []byte) bool { return string(h) == string(peer) })
 }
 
 func saveHeld(dir string, b TokenBundle) error {
@@ -128,18 +141,19 @@ func saveHeld(dir string, b TokenBundle) error {
 }
 
 // keepForeignToken keeps an own token of a foreign root in held/ with the companion file
-// held/<token-ref>.root (root ID in text form, PLANUNG EL16); returns its ref. Under n.mu.
+// held/<token-ref>.root (root ID in text form, PLANUNG EL16), written first: a node that reads the
+// folder meanwhile shows the token to nobody else (SA2); returns its ref. Under n.mu.
 func keepForeignToken(n *NodeSetup, rootID []byte, b TokenBundle) ([]byte, error) {
 	ref := TokenRef(b.Token)
 	dir := HeldDir(n.Path)
+	if err := writeAtomic(filepath.Join(dir, hex.EncodeToString(ref)+".root"), []byte(RootIDText(rootID)+"\n")); err != nil {
+		return nil, err
+	}
 	if !slices.ContainsFunc(n.held, func(x TokenBundle) bool { return bytes.Equal(TokenRef(x.Token), ref) }) {
 		if err := saveHeld(dir, b); err != nil {
 			return nil, err
 		}
 		n.held = append(n.held, b)
-	}
-	if err := writeAtomic(filepath.Join(dir, hex.EncodeToString(ref)+".root"), []byte(RootIDText(rootID)+"\n")); err != nil {
-		return nil, err
 	}
 	return ref, nil
 }
@@ -166,11 +180,10 @@ type heldFrom struct {
 // keepInviteToken keeps a token of an invitation like keepForeignToken and writes
 // held/<ref>.from. Under n.mu.
 func keepInviteToken(n *NodeSetup, rootID []byte, b TokenBundle, from heldFrom) ([]byte, error) {
-	ref, err := keepForeignToken(n, rootID, b)
-	if err != nil {
+	if err := saveHeldFrom(HeldDir(n.Path), TokenRef(b.Token), from); err != nil {
 		return nil, err
 	}
-	return ref, saveHeldFrom(HeldDir(n.Path), ref, from)
+	return keepForeignToken(n, rootID, b)
 }
 
 // saveHeldFrom writes held/<ref>.from: `<peer-id> <unix-s>`, then `devices …`, `lost …`, `key`,
@@ -316,8 +329,10 @@ func NodeFromConfig(n *LoadedNode, now time.Time) (*NodeSetup, error) {
 		}
 	}
 	for _, name := range slices.Sorted(maps.Keys(c.Peers)) {
-		if p, err := KeepPeer(c.Peers[name]); err == nil && p == id.PeerID {
-			return nil, fmt.Errorf("peers.%s: the own peer ID (format)", name)
+		for _, k := range c.Peers[name] {
+			if p, err := KeepPeer(k); err == nil && p == id.PeerID {
+				return nil, fmt.Errorf("peers.%s: the own peer ID (format)", name)
+			}
 		}
 	}
 	az, err := NewAuthorizer(AuthorizerOptions{Profile: profile, Node: []byte(id.PeerID), Roots: n.Roots, Access: n.Access,
@@ -383,6 +398,7 @@ func NodeFromConfig(n *LoadedNode, now time.Time) (*NodeSetup, error) {
 	if err != nil {
 		return nil, err
 	}
+	held = slices.DeleteFunc(held, func(b TokenBundle) bool { return !IsHolder(b, id.PeerID) })
 	todo, err := LoadKeyTodo(dir)
 	if err != nil {
 		return nil, err

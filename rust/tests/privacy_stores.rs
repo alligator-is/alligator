@@ -693,7 +693,6 @@ const STORES: &[(&str, &str)] = &[
         "config.forward",
         "own targets of node.json, by name: config",
     ),
-    ("config.peers", "node.json: config"),
     ("connmgr.states", CONN),
     ("connmgr.backoff", "attempts"),
     ("connmgr.hints", "attempts"),
@@ -750,6 +749,7 @@ const STORES: &[(&str, &str)] = &[
     ("distribute.measured", APP),
     ("distribute.turns", APP),
     ("distribute.dialed", APP),
+    ("distribute.dialing", APP),
     ("guests.tries", COUNT),
     ("guests.from", CONN),
     ("guests.to", CONN),
@@ -808,7 +808,16 @@ const STORES: &[(&str, &str)] = &[
         "refs of the own tokens presented over this connection",
     ),
     ("schema.enums", "values of one check against a schema"),
-    ("run.names", "from peers in node.json: config"),
+    (
+        "call_node.balancers",
+        "names under peers in node.json: config",
+    ),
+    ("call_node.peers", "from peers in node.json: config"),
+    ("peers.PeerLists", "peers in node.json: config"),
+    (
+        "held_watch.ends",
+        "token-refs of the own tokens in held/: from",
+    ),
     (
         "run.renew_attempts",
         "own tokens and the time of the last renewal",

@@ -17,14 +17,16 @@ use alligator::app_key::APP_KEY_FILE;
 use alligator::engine::end_with_this_process;
 
 use crate::Io;
+use crate::allow::tell_missing;
 use crate::app_key::{ready_app_key, warn_weak_with_dht};
 use crate::args::{Args, one};
 use crate::i18n::{R, error_text, fail, msg, text};
-use crate::new::project_dir;
+use crate::new::{DEV, project_dir, settings_in_dev};
 use crate::new_files::code_name;
 use crate::p;
 use crate::service::{
-    SKIP_DIRS, Show, Unit, build, code_of, line, pass_on, prepare, say, service_names, unit,
+    SKIP_DIRS, Show, Unit, build, code_of, line, pass_on, prepare, say, service_name,
+    service_names, unit,
 };
 use crate::types::keep_types;
 
@@ -50,9 +52,29 @@ const CTRL_C: u8 = 1;
 #[cfg(unix)]
 const TERM: u8 = 2;
 
+/// The network `dev` of this computer (PLANUNG SA4): it is not in Git, so after `git clone` it has to be
+/// created, a service somebody else added gets its settings, and a missing permission is named.
+fn ready_dev(project: &Path, names: &[String], io: &mut Io) -> R<()> {
+    let services: Vec<String> = (names.iter())
+        .filter_map(|n| service_name(n, project, io))
+        .filter(|n| code_of(&project.join("services").join(n)).is_some())
+        .collect();
+    if services.is_empty() {
+        return Ok(()); // the error for what was named comes later
+    }
+    if !project.join("networks").join(DEV).is_dir() {
+        return Err(fail("devNoDev", p!()));
+    }
+    for s in &services {
+        settings_in_dev(project, s, io)?;
+    }
+    let started: Vec<&str> = services.iter().map(String::as_str).collect();
+    tell_missing(project, &started, io)
+}
+
 /// The services to run: those named, otherwise all of the project; without a project the
 /// one in this folder.
-fn units(a: &Args, io: &Io) -> R<Vec<Unit>> {
+fn units(a: &Args, io: &mut Io) -> R<Vec<Unit>> {
     let network = one(a, "network")?;
     let names = if !a.positional.is_empty() {
         a.positional.clone()
@@ -63,6 +85,11 @@ fn units(a: &Args, io: &Io) -> R<Vec<Unit>> {
     } else {
         return Err(fail("newNoProject", p!()));
     };
+    if let Some(project) = project_dir(io)
+        && network.as_deref().unwrap_or(DEV) == DEV
+    {
+        ready_dev(&project, &names, io)?;
+    }
     let mut units = (names.iter())
         .map(|n| unit(n, network.as_deref(), io))
         .collect::<R<Vec<_>>>()?;

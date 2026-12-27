@@ -378,6 +378,7 @@ var knownStores = map[string]string{
 	"discover.seen":         "one search",
 	"discover.quiet":        "peer ID and time of an mDNS question, 10 min",
 	"distribute.measured":   storeApp, "distribute.turns": storeApp, "distribute.dialed": storeApp,
+	"distribute.dialing":     storeApp,
 	"guests.tries":           storeCount,
 	"guests.open":            storeConn,
 	"invite_confirm.waiting": "a redemption that waits for a person, at most 110 s",
@@ -409,6 +410,8 @@ var knownStores = map[string]string{
 	"rpc_service.Describe":   "descriptions of methods",
 	"scope_policies.methods": "methods in authorizer.rights",
 	"run.names":              "from peers in node.json: config",
+	"named_call.byID":        "names under peers in node.json: config",
+	"held_watch.ends":        "token-refs of the own tokens in held/: from",
 	"run.renewAttempts":      "own tokens and the time of the last renewal",
 	"websocket.headers":      "one request",
 }

@@ -8,15 +8,9 @@
 		},
 
 // … at the end of the file
-// node is the running node, set by main.go: calls to other services start from it.
-var node *alligator.RunningNode
-
+// welcome asks the service greeter: r.Node is the node this method runs in.
 func welcome(ctx context.Context, r alligator.Request) (any, error) {
-	greeter, err := alligator.NamedPeer(node, "greeter")
-	if err != nil {
-		return nil, err
-	}
-	hello, err := alligator.NodeCall(ctx, node, greeter, "greeter.hello", r.Args, alligator.ConnectOptions{})
+	hello, err := alligator.NamedCall(ctx, r.Node, "greeter", "greeter.hello", r.Args, alligator.BalanceOptions{})
 	if err != nil {
 		return nil, err
 	}

@@ -328,7 +328,7 @@ pub async fn node_start(r: &Runner, input: StartInput) -> Result<String, AppErro
 }
 
 async fn start_rust(r: &Runner, id: u32, path: &Path) -> Result<(), AppError> {
-    let r2 = r.clone();
+    let (r2, r3) = (r.clone(), r.clone());
     let n = run_node(
         path,
         RunOptions {
@@ -336,6 +336,7 @@ async fn start_rust(r: &Runner, id: u32, path: &Path) -> Result<(), AppError> {
                 let t = e.message.clone().unwrap_or_else(|| e.code.to_string());
                 push_line(&r2, id, format!("{m}: {t}"));
             })),
+            on_token_ends: Some(Arc::new(move |t| push_line(&r3, id, t.to_string()))),
             ..RunOptions::default()
         },
     )

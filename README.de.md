@@ -1012,3 +1012,9 @@ Phase 3b (Admin-API, Schritte in PLANUNG.md, Abschnitt 5b):
   fand die Suche von npm das Paket nicht, weil 1.2.2 als veraltet markiert ist. Am Protokoll ändert sich nichts.
 - Metadaten-Stufe 2 gestrichen (G4b, 2026-12-27): Der feste Takt mit Deck-Traffic war geplant, aber nie gebaut; er hätte je Verbindung und Richtung rund 900 MB
   am Tag gekostet. `metadata` kennt jetzt 0 (aus) und 1 (Padding, Standard). Alte und neue Knoten verstehen sich. SPEC 0.188.
+- Services rufen einander leichter auf (SA1 bis SA3, 2026-12-27): Eine Methode hat den laufenden Knoten jetzt bei sich (`c.node`, Go `r.Node`). Ein Knoten liest
+  neue Tokens ein, während er läuft, und meldet 14 Tage vorher, wenn eines abläuft. Fehlt das Token für einen anderen Knoten, steht das in der Fehlermeldung.
+  Alte und neue Knoten verstehen sich. SPEC 0.189.
+- Mehrere Entwickler, mehrere Instanzen (SA4 und SA5, 2026-12-27): Wer ein Projekt aus Git holt, legt sich mit `alligator new network dev` sein eigenes
+  Test-Netz an; die Erlaubnisse stehen in `project.json`. Läuft ein Service auf mehreren Servern, stehen alle unter einem Namen, und `namedCall` verteilt
+  die Aufrufe auf sie. Am Protokoll ändert sich nichts. SPEC 0.189.

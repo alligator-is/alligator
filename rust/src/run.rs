@@ -17,6 +17,7 @@ use tokio::task::JoinHandle;
 
 use crate::admin::{ADMIN_IDS, admin_methods, create_admin, track_conn};
 use crate::admin_write::{ADMIN_WRITE_IDS, admin_write_methods};
+use crate::call_node::{NodeCore, NodeRef};
 use crate::config::load_node_config_with;
 use crate::connmgr::{
     ConnectError, ConnectOptions, Manager, ManagerOptions, manager_add, manager_close,
@@ -26,6 +27,7 @@ use crate::connmgr_keep::{keep_admin, manager_keep_all};
 use crate::dht_switch::{
     NodeDht, active_dht, close_node_dht, dht_runs, dht_services, node_dht_ended,
 };
+use crate::held_watch::{held_watch_tick, new_held_watch};
 use crate::hello::{FEATURE_GUESTS, FEATURE_KEY_SYNC, FEATURE_QUIC, Hello};
 use crate::identity::{PeerId, peer_id_text};
 use crate::key_share::{key_sweep, meet_keys};
@@ -55,6 +57,8 @@ pub struct RunOptions {
     pub methods: Vec<ServiceMethod>,
     /// Reports errors of own handlers (SPEC 6.2, 9.3), e.g. to a log.
     pub on_handler_error: Option<HandlerErrorHook>,
+    /// An own token in `held/` ends within 14 days, or has ended; worth a line in the log. Once each.
+    pub on_token_ends: Option<crate::held_watch::OnTokenEnds>,
     /// Do not check own results and items against `$describe` (SPEC 9.3; default: check).
     pub skip_output_check: bool,
     /// Decides a redemption of an invitation with `confirm` (PLANUNG EL14): show label,
@@ -158,8 +162,8 @@ pub struct RunningNode {
     close_wait: std::time::Duration,
     /// waits for running calls after `close_node`, then closes the connections
     closing: Mutex<Option<JoinHandle<()>>>,
-    /// `peers` in node.json (11.4), for `named_peer`
-    pub(crate) names: std::collections::BTreeMap<String, PeerId>,
+    /// what a handler gets as `c.node`
+    calls: NodeRef,
     punch: Option<Arc<crate::punch::PunchCtx>>,
     parts: Option<Arc<crate::punch::NodeParts>>,
     mapper: Option<Arc<crate::portmap::PortMapper>>,
@@ -171,6 +175,15 @@ pub struct RunningNode {
     now: crate::discover::Clock,
     /// last attempt per token at renewing invitation tokens (EL17)
     renew_attempts: Arc<Mutex<std::collections::HashMap<Vec<u8>, u64>>>,
+}
+
+/// `node_call`, `node_connect`, `node_conns` and `named_peer` take a [`NodeRef`], so that a handler can
+/// call them with `c.node`.
+impl std::ops::Deref for RunningNode {
+    type Target = NodeRef;
+    fn deref(&self) -> &NodeRef {
+        &self.calls
+    }
 }
 
 /// Renews own tokens of invitations now (PLANUNG EL17, IR5, IR6): a running node does it by
@@ -366,11 +379,14 @@ pub(crate) fn adopt_idle(
 /// `ConnectError::Backoff` during the waiting time after a failed setup (VM8),
 /// `ConnectError::Limit` when the node's own limits allow no attempt (VM17).
 pub async fn node_connect(
-    n: &RunningNode,
+    n: &NodeRef,
     peer: &PeerId,
     o: &ConnectOptions,
 ) -> Result<RpcConn, ConnectError> {
-    crate::connmgr::manager_connect(&n.mgr, peer, o).await
+    match &n.0 {
+        Some(core) => crate::connmgr::manager_connect(&core.mgr, peer, o).await,
+        None => Err(ConnectError::Closed),
+    }
 }
 
 /// `node_connect` and a call by name. After 421 (the handler did not run) it repeats the call over
@@ -378,13 +394,19 @@ pub async fn node_connect(
 /// lost, the handler may have run) it repeats once, only if the method is described as
 /// `"idempotent": true`.
 pub async fn node_call(
-    n: &RunningNode,
+    n: &NodeRef,
     peer: &PeerId,
     name: &str,
     args: Vec<crate::cbor::Value>,
     o: &ConnectOptions,
 ) -> Result<crate::cbor::Value, crate::rpc::CallError> {
-    crate::connmgr::manager_call(&n.mgr, peer, name, args, o).await
+    match &n.0 {
+        Some(core) => crate::connmgr::manager_call(&core.mgr, peer, name, args, o).await,
+        None => Err(crate::rpc::call_error(
+            crate::rpc::CODE_UNREACHABLE,
+            Some(crate::call_node::NO_NODE),
+        )),
+    }
 }
 
 /// Looks for the signed address record of `peer` in the own DHT (2.4) and nowhere else, at most
@@ -418,8 +440,11 @@ pub fn node_add_record(n: &RunningNode, rec: &[u8]) -> String {
 
 /// All open connections of the node to `peer`, also those being closed (for tools and
 /// tests; 5.2 leaves one).
-pub fn node_conns(n: &RunningNode, peer: &PeerId) -> Vec<RpcConn> {
-    crate::connmgr::manager_conns(&n.mgr, peer)
+pub fn node_conns(n: &NodeRef, peer: &PeerId) -> Vec<RpcConn> {
+    match &n.0 {
+        Some(core) => crate::connmgr::manager_conns(&core.mgr, peer),
+        None => Vec::new(),
+    }
 }
 
 /// Tries a direct connection to the peer of a connection over a relay (12.4, PLANUNG P8);
@@ -520,7 +545,10 @@ pub async fn run_node(path: &Path, opts: RunOptions) -> Result<RunningNode, Stri
     let clock: crate::discover::Clock =
         (opts.now.clone()).unwrap_or_else(|| Arc::new(crate::clock::monotonic_now));
     let mdns_bind = opts.mdns_test.as_ref().and_then(|m| m.bind);
-    let mut methods = opts.methods;
+    // the own methods get the node with each call, as soon as it runs (SA1)
+    let (ready, slot) = tokio::sync::watch::channel(None);
+    let with_node = |m| crate::call_node::method_with_node(m, &slot);
+    let mut methods: Vec<_> = opts.methods.into_iter().map(with_node).collect();
     let net_opts = crate::netchange::NetWatchOptions {
         interfaces: opts.interfaces,
         own_addr: opts.own_addr,
@@ -631,6 +659,13 @@ pub async fn run_node(path: &Path, opts: RunOptions) -> Result<RunningNode, Stri
         .random
         .clone()
         .unwrap_or_else(|| Arc::new(crate::dial_limits::system_random));
+    // own tokens: read again from held/, reported before they end (PLANUNG SA2)
+    let held = Arc::new(new_held_watch(
+        &setup,
+        find.now.clone(),
+        opts.on_token_ends.clone(),
+    ));
+    let _ = admin.held.set(held.clone());
     let mgr = new_manager(
         id.peer_id.clone(),
         ManagerOptions {
@@ -648,6 +683,10 @@ pub async fn run_node(path: &Path, opts: RunOptions) -> Result<RunningNode, Stri
             search: Some(c.connect.is_some()),
             // hole punching by itself over a relay (VM7): "nat" and "connect" both allow it
             punch: crate::connmgr_punch::manager_punch(&punch, &c),
+            no_token: Some(Arc::new({
+                let held = held.clone();
+                move |peer: &PeerId| crate::held_watch::missing_token(&held, peer)
+            })),
         },
     );
     // kept peers (VM18): `keep` in admin.peers, their state in admin.status
@@ -703,6 +742,10 @@ pub async fn run_node(path: &Path, opts: RunOptions) -> Result<RunningNode, Stri
         on_conn: Some(on_conn.clone()),
     };
 
+    let names = Arc::new(crate::call_node::Names {
+        peers: crate::peers::peer_names(&c.peers),
+        ..Default::default()
+    });
     let mut n = RunningNode {
         peer_id: id.peer_id.clone(),
         peer: peer_id_text(&id.peer_id),
@@ -727,7 +770,10 @@ pub async fn run_node(path: &Path, opts: RunOptions) -> Result<RunningNode, Stri
             crate::config::limit(&c.limits, "closeWaitS") as u64
         ),
         closing: Mutex::default(),
-        names: crate::peers::peer_names(&c.peers),
+        calls: NodeRef(Some(NodeCore {
+            mgr: mgr.clone(),
+            names: names.clone(),
+        })),
         punch: punch.clone(),
         parts: None,
         mapper: None,
@@ -1035,6 +1081,7 @@ pub async fn run_node(path: &Path, opts: RunOptions) -> Result<RunningNode, Stri
             pkarr = Some(again);
             n.discovery.push("pkarr".into());
         }
+        held_watch_tick(&held);
         n.keys = Some(watch_keys(
             &keys,
             &admin,
@@ -1068,9 +1115,13 @@ pub async fn run_node(path: &Path, opts: RunOptions) -> Result<RunningNode, Stri
     }
     .await;
     match started {
-        Ok(()) => Ok(n),
+        Ok(()) => {
+            ready.send_replace(Some((Arc::downgrade(&mgr), names)));
+            Ok(n)
+        }
         Err(e) => {
             close_node(&n);
+            drop(ready); // calls that waited for the node go on without it
             Err(e)
         }
     }

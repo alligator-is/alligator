@@ -50,6 +50,9 @@ type Request struct {
 	Args   []any
 	// Conn is the connection over which the call came (e.g. for callbacks).
 	Conn *RPCConn
+	// Node is the node this method runs in, to call others: NodeCall(ctx, r.Node, …). nil in a service
+	// that runs without RunNode.
+	Node *RunningNode
 	// guest is set for a caller without a right at a relay with guests (12.3, RF2): the source
 	// its limits count for.
 	guest string

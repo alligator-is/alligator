@@ -688,7 +688,7 @@ export const de: Dict = {
 					},
 					{
 						title: "Den anderen Service aufrufen",
-						text: "`named_peer` macht aus dem Namen die Peer-ID. `node_call` verbindet sich bei Bedarf und ruft die Methode auf. Beide brauchen den laufenden Knoten; `main.rs` legt ihn in `NODE` ab.",
+						text: "`named_call` findet den Service unter seinem Namen, verbindet sich bei Bedarf und ruft die Methode auf. Dazu braucht es den laufenden Knoten; jeder Aufruf bringt ihn mit: `c.node`.",
 					},
 					{
 						title: "Beide starten",
@@ -696,19 +696,27 @@ export const de: Dict = {
 					},
 					{
 						title: "Dasselbe in Go oder TypeScript",
-						text: "Hast du `guests` mit `--lang go` oder `--lang ts` angelegt, ist das der Code statt Schritt 4.",
+						text: "Hast du `guests` mit `--lang go` oder `--lang ts` angelegt, ist das der Code statt Schritt 4. Den Knoten gibt es dort als `r.Node` und `c.node`.",
 					},
 					{
 						title: "Das Token verlängern",
-						text: "Ein Token gilt höchstens 90 Tage. Derselbe Befehl ersetzt es durch ein neues. Starte danach `guests` neu: Ein Service liest seine Tokens beim Start. Ohne gültiges Token endet ein Aufruf nach rund zehn Sekunden mit dem Code 502.",
+						text: "Ein Token gilt höchstens 90 Tage. Derselbe Befehl ersetzt es durch ein neues. Ein laufender Service bemerkt es nach höchstens zehn Sekunden, du musst nichts neu starten. Ab 14 Tagen vor dem Ablauf schreibt er eine Zeile in seine Ausgabe. Fehlt das Token oder ist es abgelaufen, sagt das die Fehlermeldung des Aufrufs.",
 					},
 					{
 						title: "Sehen, wer wen aufrufen darf",
 						text: "Je Netz zeigt die Liste jede Erlaubnis und wie lange sie noch gilt; ab 14 Tagen vor dem Ablauf zählt sie die Tage. Darunter stehen die Rechte der Gruppen. In die Gruppe `users` kommt man mit einer Einladung. Dafür muss kein Service laufen.",
 					},
 					{
+						title: "Das Projekt an andere weitergeben",
+						text: "Das Netz `dev` gehört zu deinem Rechner und liegt nicht in Git. Wer das Projekt holt, legt sich einmal ein eigenes an, mit eigenen Schlüsseln und eigener Passphrase; von dir braucht dafür niemand etwas. `alligator allow` hat in `project.json` vermerkt, wer wen aufrufen darf, deshalb gelten dieselben Erlaubnisse dort gleich mit. Danach geht es mit `alligator dev` weiter.",
+					},
+					{
 						title: "Auf Servern",
 						text: "In einem Netz für Server legt jeder Service seinen Schlüssel dort an, dein Rechner kennt ihn also nicht. Starte beide Services auf ihren Servern; jeder zeigt seine Peer-ID. Trage sie einmal ein, bei `greeter` mit der Adresse seines Servers. Kopiere nach `allow` die `node.json` und den Ordner `held` aus `networks/prod/guests` auf den Server von `guests` und starte ihn neu. Diesen Schritt haben wir mit beiden Services auf einem Rechner ausprobiert, nicht mit zwei Servern.",
+					},
+					{
+						title: "Mehrere Instanzen",
+						text: "Läuft `greeter` auf mehreren Servern, hat jede Instanz ihren eigenen Schlüssel. Trage jede weitere mit `--also` ein und erlaube den Aufruf noch einmal. `named_call` verteilt die Aufrufe dann auf alle und nimmt eine andere, wenn eine ausfällt; am Code ändert sich nichts. Hat `guests` selbst mehrere Instanzen, bekommen alle denselben Ordner: Jede nimmt daraus nur ihr eigenes Token.",
 					},
 				],
 				test: [

@@ -6,7 +6,9 @@
 | `apps/` | Code für die Rechner deiner Benutzer |
 | `networks/` | Einstellungen je Netz: Port, Rechte und vertraute Roots jedes Service |
 
-Das Netz `dev` läuft nur auf diesem Rechner. Eins für den echten Betrieb legst du mit
+Das Netz `dev` läuft nur auf diesem Rechner und ist nicht in Git: Nach `git clone` legst du mit
+`alligator new network dev` dein eigenes an. Wer in ihm wen aufrufen darf, steht in
+`project.json`; `alligator allow` trägt es dort ein. Ein Netz für den echten Betrieb legst du mit
 `alligator new network prod` an.
 
 ## Befehle
@@ -28,9 +30,9 @@ alligator node call images.hello Anna --node networks/dev/images
   vergeben. Mach davon eine Sicherung.
 - Der `appKey` jedes Netzes steht in `networks/<netz>/app.key`, dazu eine Kopie im Ordner jedes
   Service. Nur wer ihn kennt, findet die Knoten dieses Netzes. Sichere ihn zusammen mit dem Root.
-- Nichts davon gehört in Git; `.gitignore` hält diese Dateien heraus. Nach `git clone` legt
-  `alligator dev` für das Netz `dev` einen neuen `appKey` an; für jedes andere Netz bekommst du
-  `app.key` von jemandem aus dem Team oder aus der Sicherung.
+- Nichts davon gehört in Git; `.gitignore` hält diese Dateien heraus. Dein Netz `dev`
+  bekommt mit `alligator new network dev` eigene; für jedes andere Netz bekommst du nach
+  `git clone` die Datei `app.key` von jemandem aus dem Team oder aus der Sicherung.
 
 ## Auf einem Server
 
@@ -41,3 +43,7 @@ Dorthin kommen zwei Dinge: das Programm oder Image aus `services/<name>` und der
 docker build -t images services/images
 docker run -p 4100:4100 -v ./networks/prod/images:/node images
 ```
+
+Läuft ein Service auf mehreren Servern, bekommt jeder diesen Ordner und legt seinen eigenen
+Schlüssel darin an. Trage jede Peer-ID ein, die zweite und weitere mit `--also`:
+`alligator network add images <peer-id> --also`. Danach `alligator allow` noch einmal.

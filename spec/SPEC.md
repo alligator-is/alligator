@@ -1,4 +1,4 @@
-# Alligator v2 – Protokoll-Spezifikation (Entwurf 0.188)
+# Alligator v2 – Protokoll-Spezifikation (Entwurf 0.189)
 
 Ziel: verschlüsseltes Peer-to-Peer-RPC mit **minimalem Traffic**, nativ implementierbar in
 Rust, Go und JS/TS ohne FFI. Nachfolger von Alligator 1.x (secret-handshake +
@@ -3810,6 +3810,14 @@ Netzes liegt außerhalb des Projekts, in `.alligator` im Benutzerordner (`ALLIGA
 `project.json` und `net.json` liest nur der Befehl; ein Knoten braucht zur Laufzeit nur seinen
 Ordner mit `node.json`.
 
+**Das Netz `dev` hat jeder Entwickler für sich** (seit 0.189): `networks/dev/` ist nicht in Git, denn Schlüssel, Peer-IDs und
+Root darin gelten nur auf einem Rechner. Was für alle gilt, steht in `project.json`: `alligator allow` und `deny` im Netz
+`dev` führen dort unter `allow` Buch, wer wen aufrufen darf (`{"allow": {"<aufrufer>": ["<service>"]}}`). Nach `git clone` legt
+`alligator new network dev` ein eigenes an, mit Einstellungen für jeden Service des Projekts, und stellt die Tokens für alle
+Einträge dort gleich aus; mit einem fremden Root (`--root`) nennt es stattdessen die Befehle. `alligator dev` ohne
+dieses Netz sagt, was zu tun ist. Für einen Service, der später mit `git pull` kommt, legt es die Einstellungen an, und es nennt
+jede Erlaubnis aus `project.json`, für die hier ein gültiges Token fehlt.
+
 **Der `appKey` eines neuen Netzes ist zufällig** (seit 0.144): 16 Byte in base32 wie bei der Peer-ID
 (1), klein, 26 Zeichen. In einem Projekt steht er in `networks/<netz>/app.key`, und jeder Service hat
 eine Kopie neben seiner `node.json`, die sie als `appKeyFile` nennt (11.4): Auf einen Server kommt nur
@@ -3847,7 +3855,13 @@ des Aufrufers aus, nur mit dem Präfix `<service>.` und für höchstens 90 Tage,
 ein. Noch einmal ausgeführt, ersetzt es das Token durch ein neues. In `dev` kennt es Peer-ID und
 Adresse aus dem Projekt (ein fehlender Seed entsteht wie beim ersten Start; ein Service ohne festen
 Port bekommt einen). In anderen Netzen stehen sie unter `peers` in `net.json`, einmal eingetragen mit
-`alligator network add <service> <peer-id|ticket> [--addr …]`.
+`alligator network add <service> <peer-id|ticket> [--addr …] [--also]`.
+
+**Mehrere Instanzen eines Service** (seit 0.189): Läuft er auf mehreren Servern, hat jeder seinen eigenen Schlüssel. `network add … --also`
+trägt eine weitere Instanz ein, statt den Eintrag zu ersetzen; für eine bekannte Peer-ID ersetzt es nur deren Adressen. Der Name steht dann in
+`net.json` und beim Aufrufer unter `peers` für alle (11.4, höchstens 16), und `namedCall` verteilt die Aufrufe (12.1). Hat der Aufrufer
+mehrere Instanzen, stellt `allow` jeder ein eigenes Token aus. Alle liegen in demselben `held/`, das auf jeden Server kommt; ein Knoten nimmt daraus nur
+Tokens, deren Holder er ist (11.4). `deny` widerruft die Tokens aller Instanzen, `network renew --exclude <service>` schließt alle aus.
 
 `alligator deny <aufrufer> <service> [--network dev]` (seit 0.117) nimmt das zurück: Es widerruft
 mit dem Root des Netzes (8.8) alle noch gültigen Tokens, die `allow` je für dieses Paar ausgestellt
@@ -4078,7 +4092,12 @@ geprüft wird die ganze `node.json` danach (11.4).
   9.3, IPv6 in Klammern. `admin.status` nennt unter `groups` (0.95) die Gruppen der
   eigenen Tokens in `held/`, sortiert, gültig wie in 12.5 (Nachweis), aber gegen die
   **eigenen** Roots; das ist nur ein Hinweis für den Betreiber, denn ob ein Aufrufer sie
-  anerkennt, hängt an dessen Roots. Ohne Authorizer fehlt der Schlüssel.
+  anerkennt, hängt an dessen Roots. Ohne Authorizer fehlt der Schlüssel. `tokens-end` (seit
+  0.189) nennt die eigenen Tokens aus `held/`, die in den nächsten 14 Tagen ablaufen oder
+  abgelaufen sind, das früheste zuerst: `ref` (8.7), `until` in Sekunden und `peer-id`, wenn
+  das Token an einen Knoten gebunden ist (`.from`, 11.4); gibt es keines, ist die Liste leer.
+  Die Bibliothek meldet dasselbe der Anwendung (`onTokenEnds`, Go `OnTokenEnds`, Rust
+  `on_token_ends`): je Token einmal vorher und einmal beim Ablauf.
 - **Gleiche Antworten**: Bei gleichem Zustand antworten alle Implementierungen mit
   denselben CBOR-Bytes, auch mit denselben Codes und Meldungen bei Fehlern. Notwendig
   verschieden sind nur: in `admin.status` `peer-id` und `uptime-s`, in `admin.peers`
@@ -4238,7 +4257,7 @@ geheim     = [? seed: bstr .size 32, ? mldsa-xi: bstr .size 32]
   Sicherung des Roots. Ein abgelaufenes Token fällt beim nächsten Schreiben heraus, außer es ist
   das neueste seines Paars und nicht widerrufen:
   `{"v": 1, "pairs": [{"caller", "service", ? "peers", "tokens": [{"expires": unix-s,
-  "revocationId": hex}]}]}`, je Paar das älteste Token zuerst.
+  "revocationId": hex}]}]}`, je Paar das älteste Token zuerst. `peers` ist ein Text oder bei mehreren Instanzen eine Liste, wie in 11.4.
 - Liegt der Ed25519-Teil auf einem YubiKey, fehlt `seed`, und die Datei enthält nur
   `mldsa-xi`. YubiKeys können kein ML-DSA.
 - Roots SOLLEN auf einem Rechner ohne Netz signieren. Tokens, Siegel und Widerrufe
@@ -4285,7 +4304,7 @@ bleibt die Prüfung nach diesem Abschnitt.
 | `announce` | nein | `null` | Adressen des eigenen Records (2): Liste von Multiaddr-Texten (Teilmenge aus 2), höchstens 16, keine doppelt; `null` = die öffentlichen aus `listen`. In `admin.config.get`, nicht in `.set` |
 | `mdns` | nein | aus | mDNS im LAN (2, seit 0.100): `true` = `{"answer": true, "ask": true}`, `false` oder fehlt = beides aus, oder ein Objekt mit `answer` (auf Fragen nach der verdeckten ID antworten) und `ask` (selbst fragen, wenn eine Verbindung gebraucht wird; nach einer Suche ohne Antwort 10 min keine weitere nach demselben Peer, nach einem Netzwechsel, 12.1, wieder sofort); fehlende Teile `false`. Fehler `mdns` `type`, `mdns.<k>` `unknown`/`type`. `admin.config.get` zeigt immer das Objekt; nicht in `.set` |
 | `connect` | nein | an | Verbindungsmanager (12.1, seit 0.100): `true` oder fehlt = `{"pkarr": true, "lookup": true, "punch": true, "quic": true, "keep": []}`, `false` = Manager sucht nichts, wählt nur Hinweise der Anwendung (seit 0.102; Wartezeiten und Grenzen gelten weiter), oder ein Objekt mit `pkarr` (bei den Relays unter `pkarr` nachsehen, seit 0.142 mit `mainline` auch in der Mainline-DHT), `lookup` (`$lookup` bei bis zu drei verbundenen Peers, Relays zuerst), `punch` (Hole Punching von selbst, seit 0.108; wirkt nur mit `"nat": {"punch": true}`), `quic` (Adressen für QUIC wählen, 3.2, seit 0.167; ohne Wirkung in TypeScript; mit `"connect": false` gilt es für die Hinweise) und `keep` (dauerhafte Peers, seit 0.102: höchstens 16, je eine Peer-ID in Textform oder ein Ticket `alg1…`, dessen Adressen Hinweise für jede Verbindung zu diesem Peer sind (seit 0.118), keine Peer-ID doppelt, nicht die eigene); fehlende Teile wie bei `true`. Fehler wie bei `nat`; `keep` keine Liste oder Eintrag kein Text `type`, ungültig `format`, doppelt `duplicate`, mehr als 16 `range`, die eigene Peer-ID beim Start. `admin.config.get` zeigt das Objekt oder `false`; nicht in `.set` |
-| `peers` | nein | `{}` | Andere Knoten beim Namen (seit 0.112, PLANUNG PF5): Objekt von einem Namen auf eine Peer-ID in Textform oder ein Ticket `alg1…` (2), höchstens 64 Einträge. Ein Name hat 1 bis 64 Zeichen aus `A–Z a–z 0–9 - _ .`; zwei Namen dürfen denselben Peer meinen. Die Bibliothek liefert die Peer-ID zu einem Namen (12.1, `namedPeer`); die Adressen eines Tickets sind Hinweise für jede Verbindung zu diesem Peer. Ein Eintrag gibt keine Rechte. Fehler: `peers` kein Objekt `type`, mehr als 64 `range`; `peers.<name>` ungültiger Name `format`, kein Text `type`, weder Peer-ID noch Ticket `format`; die eigene Peer-ID beim Start. In `admin.config.get`, nicht in `.set` |
+| `peers` | nein | `{}` | Andere Knoten beim Namen (seit 0.112, PLANUNG PF5): Objekt von einem Namen auf eine Peer-ID in Textform oder ein Ticket `alg1…` (2), höchstens 64 Einträge. Seit 0.189 steht ein Name auch für mehrere Instanzen eines Service (PLANUNG SA5): eine Liste aus 1 bis 16 solchen Texten, kein Peer doppelt; eine Liste mit einem gilt wie der Text allein. Ein Name hat 1 bis 64 Zeichen aus `A–Z a–z 0–9 - _ .`; zwei Namen dürfen denselben Peer meinen. Die Bibliothek liefert die Peer-ID zu einem Namen (12.1, `namedPeer`); die Adressen eines Tickets sind Hinweise für jede Verbindung zu diesem Peer. Ein Eintrag gibt keine Rechte. Fehler: `peers` kein Objekt `type`, mehr als 64 `range`; `peers.<name>` ungültiger Name `format`, kein Text `type`, weder Peer-ID noch Ticket `format`, die Liste leer oder zu lang `range`, `peers.<name>[i]` wie ein einzelner Eintrag, ein Peer doppelt `duplicate`; die eigene Peer-ID beim Start. In `admin.config.get`, nicht in `.set` |
 | `pkarr` | nein | `[]` | Höchstens 8 URLs von pkarr-Relays (`http://` oder `https://`, dann ein Host; höchstens 256 Zeichen, sichtbares ASCII ohne `?` und `#`); leer = pkarr aus (2, 13.2). In `admin.config.get`, nicht in `.set` |
 | `dht` | nein | `false` | Eigene DHT (2.1–2.4, seit 0.121). Der Knoten öffnet damit einen UDP-Port (seit 0.126), veröffentlicht seine Adressen und findet andere nur mit der Peer-ID (seit 0.128). `false` = aus, `true` = an mit allen Standardwerten, oder ein Objekt (auch `{}`) = an mit `mode` (`auto`, `server` oder `client`, Standard `auto`: Server, solange der Knoten von außen erreichbar ist), `port` (UDP-Port eines Servers, 1–65535, oder `null` = die Nummer der ersten Adresse für QUIC aus `listen` (seit 0.167), sonst der ersten für TCP, Standard; Regeln in 2.3), `bootstrap` (höchstens 16 Startkontakte `<ip4\|ip6\|dns\|dns4\|dns6>/udp/<port>`, optional mit `/alg-dht/<peer-id>`, Port nicht 0, keiner doppelt; Standard `[]`), `scope` (`public`, Standard, oder `lan` für Netze, die ganz privat sind), `verify` (nur Kontakte, die ein Token mit dem Recht auf `node.dht.join` zeigen, Standard `false`; 2.3, wirkt seit 0.129), `paths` (getrennte Pfade je Suche, 1–4, Standard 1; 2.4, wirkt seit 0.129) und `perSubnet` (Kontakte je /24 bzw. /48 und Bucket, 0–20, 0 = ohne Grenze, Standard 2). Fehler: `dht` `type` (auch bei `null`); `dht.<k>` `unknown`, `type`, `range`, bei `mode` und `scope` `format`; `dht.bootstrap` `type`/`range`, `dht.bootstrap[i]` `type`/`format`/`duplicate`. `admin.config.get` zeigt immer das Objekt mit allen Werten und dazu `on`; in `node.json` gibt es `on` nicht. Nicht in `.set` |
 | `mainline` | nein | `false` | Öffentliche Mainline-DHT, nur als Client (2.5, seit 0.142), unabhängig von `dht` und `pkarr`. Fremde Knoten weltweit sehen damit die IP des Knotens. `false` = aus, `true` = an mit allen Standardwerten, oder ein Objekt (auch `{}`) = an mit `port` (eigener UDP-Port, 1–65535, oder `null` = irgendeiner, Standard; ist er nicht frei, startet der Knoten nicht) und `bootstrap` (höchstens 8 Startkontakte `<host>:<port>` mit DNS-Name oder IPv4-Adresse, Port nicht 0, keiner doppelt; `[]` = nur `mainline.cache`; Standard `router.bittorrent.com:6881`, `dht.transmissionbt.com:6881`, `dht.libtorrent.org:25401`). Fehler: `mainline` `type` (auch bei `null`); `mainline.<k>` `unknown`, `type`, `range`; `mainline.bootstrap` `type`/`range`, `mainline.bootstrap[i]` `type`/`format`/`duplicate`. `admin.config.get` zeigt immer das Objekt mit allen Werten und dazu `on`. Nicht in `.set` |
@@ -4405,14 +4424,18 @@ bleibt die Prüfung nach diesem Abschnitt.
   liest er jeden Tag noch einmal. Schreibt er in einen solchen Tag (zurückgestellte Uhr), nennt sie danach den Tag davor.
 - **Eigene Tokens** (SOLL, 11.1): Tokens, die der Knoten als Holder vorlegt, liegen im
   Unterordner `held/` neben `node.json`, Name und Inhalt wie in `tokens/`. Beim Start
-  lädt er sie und prüft den Hash wie dort. Ein Token eines fremden Roots (Einladung,
+  lädt er sie und prüft den Hash wie dort. Tokens mit einem anderen Holder übergeht er (seit 0.189): Die
+  Instanzen eines Service bekommen denselben Ordner mit je einem Token für jede. Läuft er, sieht er alle 10 Sekunden nach (seit
+  0.189): Ein neues Token legt er auf den offenen Verbindungen vor (8.7), ein entferntes
+  vergisst er; die Gegenstelle behält es bis zum Ende der Verbindung. Wer ein Token von Hand
+  ablegt, schreibt zuerst seine Begleitdateien. Ein Token eines fremden Roots (Einladung,
   seit 0.84) hat daneben `held/<token-ref>.root` mit der Root-ID in Textform (11.2) und
   Zeilenende; diese Datei ist kein Token. Ein Token aus einer Einladung hat zudem
   `held/<token-ref>.from` mit `<peer-id> <unix-s>` und Zeilenende: der einladende Knoten
   in Textform und wann das Token kam (seit 0.86, 2, PLANUNG IR5). Danach erneuert der
   Knoten es; ohne `.from` (z. B. nach `admin.tokens.put`) nicht. `.from` ohne `.root` (seit
   0.112, so legt es `alligator allow` ab, 11) bindet ein Token eines beliebigen Roots an einen
-  Knoten: Es wird nur ihm vorgelegt (8.7) und nicht erneuert. Der Knoten lässt den genannten Peer
+  Knoten: Es wird nur ihm vorgelegt (8.7) und nicht erneuert. Hat der Service mehrere Instanzen, stehen die übrigen in der Zeile `devices` (seit 0.189). Der Knoten lässt den genannten Peer
   damit auch zu (8.10), ohne Rechte. Seit 0.94 folgen
   wahlweise die Zeilen `devices <peer-id> …` (die übrigen Geräte des einladenden Knotens)
   und `lost <peer-id> …` (von ihnen als verloren gemeldete), je durch ein Leerzeichen
@@ -4534,7 +4557,8 @@ angenommene, liegen in einem Pool je Peer-ID; welche davon bevorzugt wird, sagt 
 |---|---|---|---|
 | `nodeConnect` | `NodeConnect` | `node_connect` | liefert die bevorzugte Verbindung zu einer Peer-ID oder baut eine auf; wahlweise mit Adressen als Hinweisen und eigener Frist |
 | `nodeCall` | `NodeCall` | `node_call` | dasselbe und darüber ein Aufruf (kind 0) nach Namen |
-| `namedPeer` | `NamedPeer` | `named_peer` | liefert die Peer-ID zu einem Namen unter `peers` (11.4, seit 0.112); Fehler, wenn der Name fehlt |
+| `namedPeer`, `namedPeers` | `NamedPeer`, `NamedPeers` | `named_peer`, `named_peers` | liefert die Peer-ID zu einem Namen unter `peers` (11.4, seit 0.112), bei mehreren Instanzen die erste bzw. alle (seit 0.189); Fehler, wenn der Name fehlt |
+| `namedCall` | `NamedCall` | `named_call` | Aufruf (kind 0) mit dem Namen des Service (seit 0.189): bei einer Instanz wie `nodeCall`, bei mehreren verteilt nach 12.5 über genau diese, mit denselben Optionen je Aufruf; `needs` gilt auch bei einer. Den Verteiler dazu liefert `namedBalancer`, z. B. für Streams; seine Verbindungen gehören dem Knoten |
 | `nodeDial` | `NodeDial` | `node_dial` | wählt nur die angegebenen Adressen, ohne Suche, ohne Wartezeit und ohne die Grenzen für Versuche; die Verbindung kommt in den Pool |
 | `onPeer` | `OnPeer` | `on_peer` | Option beim Start des Knotens: meldet jeden Wechsel des Zustands eines Peers |
 
@@ -4625,6 +4649,13 @@ angenommene, liegen in einem Pool je Peer-ID; welche davon bevorzugt wird, sagt 
   (seit 0.109). Auch jede Verbindung zu diesem Peer beendet sie, gleich welche Seite gewählt
   hat. Kein gescheiterter Aufbau sind ein Abbruch durch die Anwendung, das Beenden des Knotens
   und `limit`.
+- **Aus einer Methode aufrufen** (seit 0.189): Ein Handler bekommt mit jedem Aufruf den Knoten, in dem
+  er läuft (TS und Rust `c.node`, Go `r.Node`), und ruft damit andere auf. Kommt ein Aufruf an, während
+  der Knoten noch startet, wartet er, bis der Start vorbei ist.
+- **Kein Token für die Gegenstelle** (seit 0.189): Endet ein Aufruf von `nodeCall` mit `502`, ohne dass die
+  Gegenstelle auf dieser Verbindung je geantwortet hat, oder mit `403` ohne Meldung, und hat der Knoten
+  für sie kein Token oder nur abgelaufene, sagt das die Meldung des Fehlers. Der Text entsteht beim
+  Aufrufer; der Code bleibt, und die Gegenstelle sendet nichts zusätzlich.
 - **Aufrufe wiederholen**: `nodeCall` wiederholt nach `421` (6.4), denn dann lief der Handler
   sicher nicht; die Wiederholung geht über eine andere Verbindung. Auch die kann gerade schließen,
   etwa wenn beide Seiten zugleich gewählt haben. Darum wiederholt es (seit 0.179, vorher genau
@@ -5084,14 +5115,15 @@ zentralen Load-Balancer.
   Verbindung fragt der Verteiler einmal `$describe` (dessen Dauer gilt als RTT) und folgt
   `node.load.watch`, falls angeboten, mit einem Watch je Verbindung für alle Verteiler;
   ein neuer Anbieter wird beim ersten Aufruf höchstens 1 s auf seine erste Meldung
-  gewartet. Eigene offene Aufrufe sind die offenen Aufrufe auf der Verbindung ohne den
+  gewartet. Ist schon ein Anbieter erreichbar, wartet ein Aufruf höchstens 1 s auf Verbindungen zu den übrigen (seit
+  0.189); sie kommen dazu, sobald sie stehen, und werden für alle Aufrufe nur einmal aufgebaut. Eigene offene Aufrufe sind die offenen Aufrufe auf der Verbindung ohne den
   Watch. Die Dauer bis `DONE` misst er nur bei kind 0. Kein passender Anbieter: `503`
   (mit verlangten Gruppen nennt die Meldung sie). Weitere Optionen des Verteilers (0.95):
   `must` (Vorgabe für jeden seiner Aufrufe) und `trustGroupsFrom` (siehe Gruppen und
   Zonen unten). `closeBalancer` (seit 0.111 sanft) schließt nur die Verbindungen, die der
   Verteiler selbst gewählt hat: `$goaway` mit Grund 0, höchstens 2 s für laufende Aufrufe,
   dann sanft (6.6); es kehrt zurück, wenn sie zu sind. Verbindungen der Anwendung oder des
-  Knotens bleiben offen.
+  Knotens bleiben offen, mit der Option `shared` (seit 0.189) auch die aus `dial`.
   Ein Abbruch durch den Aufrufer zählt für keinen Anbieter; `502` gilt als
   Verbindungsfehler, `504` als Timeout. `providerState` (Go `ProviderState`, Rust
   `provider_state`) nennt den Zustand eines Anbieters im Verteiler (`ok`, `paused`,
@@ -7537,6 +7569,7 @@ admin-status = {"version": tstr, "profile": "pq" / "classic", "metadata-level": 
                 ? "addresses": [* tstr],       ; Adressen des eigenen Records in Textform
                 ? "relays": [* {"address": tstr, "reserved": bool}],  ; 12.3, nur mit "use", seit 0.74
                 ? "groups": [* tstr],          ; Gruppen der eigenen Tokens (11.1), seit 0.95
+                ? "tokens-end": [* {"ref": bstr, "until": uint, ? "peer-id": bstr}],   ; 11.1, seit 0.189
                 ? "keep": [* {"peer": tstr, "state": peer-state, ? "retryInS": uint}],  ; 12.1, nur mit connect.keep, seit 0.102
                                                ; retryInS nur im Zustand "backoff"
                 ? "dht": {"mode": "server" / "client", "state": "starting" / "ready" / "alone",
@@ -7569,7 +7602,7 @@ node-config = {"profile": "pq" / "classic", "mode": "closed" / "open", "listen":
                "connect": {"pkarr": bool, "lookup": bool, "punch": bool, "quic": bool,
                            "keep": [0*16 tstr]} / false,
                                                           ; seit 0.100, keep und false seit 0.102, quic seit 0.167
-               "peers": {0*64 tstr => tstr},              ; Name => Peer-ID oder Ticket, seit 0.112
+               "peers": {0*64 tstr => tstr / [2*16 tstr]}, ; Name => Peer-ID oder Ticket, seit 0.112; mehrere Instanzen seit 0.189
                "pkarr": [0*8 tstr], "load": bool, "hw": hw / null,
                "dht": {"on": bool, "mode": "auto" / "server" / "client", "port": port / null,
                        "bootstrap": [0*16 tstr], "scope": "public" / "lan", "verify": bool,

@@ -125,6 +125,8 @@ type manager struct {
 	// punch: hole punching over a relayed connection (HolePunch); nil without
 	// "nat": {"punch": true} and "connect": {"punch": true} (VM7)
 	punch func(ctx context.Context, relayed *RPCConn) (*RPCConn, error)
+	// noToken: see managerOptions
+	noToken func(PeerID) string
 	// pmu locks the rest, after all other locks: waiting times of hole punching per peer
 	// after failures, the running ones and the timers of kept peers for the next one
 	pmu         sync.Mutex
@@ -160,13 +162,16 @@ type managerOptions struct {
 	noSearch bool
 	// punch: hole punching by itself over a relay (VM7); nil = off
 	punch func(ctx context.Context, relayed *RPCConn) (*RPCConn, error)
+	// noToken: why a peer may not let this node in, no token for it or one that has ended (PLANUNG
+	// SA3); empty = not the reason. nil = unknown
+	noToken func(PeerID) string
 }
 
 func newManager(self PeerID, dial managerDial, o managerOptions) *manager {
 	noDial := func(context.Context, PeerID) (*RPCConn, error) { return nil, ErrNoAddress }
 	m := &manager{pool: NewPool(self, noDial, 0), dial: dial, onPeer: o.onPeer, states: map[PeerID]string{}, outer: map[*RPCConn]*outerConn{},
 		backoff: map[PeerID]*backoffEntry{}, tcpFirst: map[PeerID]time.Time{}, now: o.now, random: o.random, seqOf: o.seqOf, search: !o.noSearch, keep: map[PeerID]*kept{}, tickets: map[PeerID][][]byte{},
-		punch: o.punch, punchWaits: map[PeerID]PunchWait{}, punching: map[PeerID]context.CancelFunc{}, punchTimers: map[PeerID]*time.Timer{}}
+		punch: o.punch, noToken: o.noToken, punchWaits: map[PeerID]PunchWait{}, punching: map[PeerID]context.CancelFunc{}, punchTimers: map[PeerID]*time.Timer{}}
 	if m.now == nil {
 		m.now = time.Now
 	}
@@ -492,12 +497,25 @@ func connectWith(ctx context.Context, m *manager, peer PeerID, o ConnectOptions,
 
 // managerCall calls name at peer (VM16): after 421 again and again, see callRepeating. If the
 // connection was lost (502), the handler may have run; then once more if $describe says that this
-// does no harm ("idempotent": true).
+// does no harm ("idempotent": true). Not if the peer probably never let this side in: it would only wait
+// for the same end again.
 func managerCall(ctx context.Context, m *manager, peer PeerID, name string, args []any, o ConnectOptions) (any, error) {
 	v, c, err := callRepeating(ctx, m, peer, name, args, o)
 	var ce *CallError
-	if c == nil || !errors.As(err, &ce) || ce.Code != CodeConnectionLost {
+	if !errors.As(err, &ce) {
 		return v, err
+	}
+	if ce.Code == CodeForbidden {
+		return nil, withReason(m, peer, ce)
+	}
+	if c == nil || ce.Code != CodeConnectionLost {
+		return v, err
+	}
+	c.mu.Lock()
+	letIn := wasLetIn(c.answered, c.known, time.Since(c.opened))
+	c.mu.Unlock()
+	if !letIn {
+		return nil, withReason(m, peer, ce)
 	}
 	if !mayRunTwice(ctx, m, peer, name, o, c) {
 		if ctx.Err() != nil {
@@ -507,6 +525,17 @@ func managerCall(ctx context.Context, m *manager, peer PeerID, name string, args
 	}
 	v, _, err = callRepeating(ctx, m, peer, name, args, o)
 	return v, err
+}
+
+// withReason is the same error, and why, if this node has no token for the peer or none that still
+// holds (PLANUNG SA3).
+func withReason(m *manager, peer PeerID, e *CallError) *CallError {
+	if e.Message == "" && m.noToken != nil {
+		if why := m.noToken(peer); why != "" {
+			return NewCallError(e.Code, why)
+		}
+	}
+	return e
 }
 
 const (
@@ -526,14 +555,7 @@ func wasLetIn(answered, known bool, open time.Duration) bool {
 
 // mayRunTwice: does no harm come from running name twice? $describe says so: that of the lost
 // connection if it is known, otherwise asked over the next one, within the deadline for a setup.
-// Not if the peer probably never let this side in: it would only wait for the same end again.
 func mayRunTwice(ctx context.Context, m *manager, peer PeerID, name string, o ConnectOptions, lost *RPCConn) bool {
-	lost.mu.Lock()
-	letIn := wasLetIn(lost.answered, lost.known, time.Since(lost.opened))
-	lost.mu.Unlock()
-	if !letIn {
-		return false
-	}
 	ctx, cancel := context.WithTimeout(ctx, setupTimeout(o))
 	defer cancel()
 	d, err := remoteDescription(ctx, lost, name)
@@ -708,6 +730,9 @@ func managerClose(m *manager, wait time.Duration) {
 // o.Addrs and the addresses of all sources once (race with supply, 4f.3), also when several
 // ask at the same time.
 func NodeConnect(ctx context.Context, n *RunningNode, peer PeerID, o ConnectOptions) (*RPCConn, error) {
+	if n == nil {
+		return nil, ErrNoNode
+	}
 	return managerConnect(ctx, n.mgr, peer, o)
 }
 
@@ -716,6 +741,9 @@ func NodeConnect(ctx context.Context, n *RunningNode, peer PeerID, o ConnectOpti
 // connection was lost, the handler may have run) it repeats once, only if the method is described as
 // "idempotent": true.
 func NodeCall(ctx context.Context, n *RunningNode, peer PeerID, name string, args []any, o ConnectOptions) (any, error) {
+	if n == nil {
+		return nil, ErrNoNode
+	}
 	return managerCall(ctx, n.mgr, peer, name, args, o)
 }
 

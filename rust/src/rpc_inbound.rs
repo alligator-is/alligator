@@ -385,6 +385,7 @@ pub(crate) fn handle_call(
         method: name,
         args,
         conn: c.clone(),
+        node: Default::default(),
         guest,
     };
     let kind = handler_kind(&h);
@@ -598,6 +599,7 @@ pub(crate) fn handle_notify(c: &RpcConn, method: u64, args: Vec<Value>) {
         method: name.clone(),
         args,
         conn: c.clone(),
+        node: Default::default(),
         guest: None,
     });
     let task = tokio::spawn(fut);

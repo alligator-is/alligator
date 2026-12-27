@@ -113,7 +113,7 @@ async fn types_of_a_running_node() {
         ),
         (
             "rust",
-            "pub async fn hello(\n    node: &RunningNode,\n    peer: &PeerId,\n    name: &str,\n",
+            "pub async fn hello(\n    node: &NodeRef,\n    peer: &PeerId,\n    name: &str,\n",
         ),
     ] {
         let args = [&args[..], &[lang]].concat();

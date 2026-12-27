@@ -698,7 +698,7 @@ export const es: Dict = {
 					},
 					{
 						title: "Llamar al otro servicio",
-						text: "`named_peer` obtiene el Peer-ID a partir del nombre. `node_call` se conecta si hace falta y llama al método. Ambos necesitan el nodo en ejecución; `main.rs` lo guarda en `NODE`.",
+						text: "`named_call` encuentra el servicio por su nombre, se conecta si hace falta y llama al método. Para ello necesita el nodo en ejecución; cada llamada lo trae: `c.node`.",
 					},
 					{
 						title: "Iniciar ambos",
@@ -710,15 +710,23 @@ export const es: Dict = {
 					},
 					{
 						title: "Renovar el token",
-						text: "Un token vale como máximo 90 días. El mismo comando lo sustituye por uno nuevo. Después reinicia `guests`: un servicio lee sus tokens al iniciarse. Sin un token válido, una llamada termina tras unos diez segundos con el código 502.",
+						text: "Un token vale como máximo 90 días. El mismo comando lo sustituye por uno nuevo. Un servicio en ejecución lo nota en diez segundos como máximo, no hace falta reiniciar nada. Desde 14 días antes del final escribe una línea en su salida. Si el token falta o ha caducado, lo dice el error de la llamada.",
 					},
 					{
 						title: "Ver quién puede llamar a quién",
 						text: "Para cada red, la lista muestra cada permiso y cuánto dura; desde 14 días antes del final cuenta los días. Debajo están los derechos de los grupos. Al grupo `users` se entra con una invitación. Para esto no hace falta que ningún servicio esté en marcha.",
 					},
 					{
+						title: "Pasar el proyecto a otras personas",
+						text: "La red `dev` pertenece a tu equipo y no está en Git. Quien obtiene el proyecto crea una vez la suya, con sus propias claves y su propia frase de contraseña; nadie necesita nada de ti para ello. `alligator allow` ha anotado en `project.json` quién puede llamar a quién, así que allí valen enseguida los mismos permisos. Después se sigue con `alligator dev`.",
+					},
+					{
 						title: "En servidores",
 						text: "En una red para servidores, cada servicio crea allí su clave, así que tu equipo no la conoce. Inicia ambos servicios en sus servidores; cada uno muestra su Peer-ID. Anótalo una vez, en el caso de `greeter` con la dirección de su servidor. Después de `allow`, copia `node.json` y la carpeta `held` de `networks/prod/guests` al servidor de `guests` y reinícialo. Hemos probado este paso con ambos servicios en un solo equipo, no con dos servidores.",
+					},
+					{
+						title: "Varias instancias",
+						text: "Si `greeter` funciona en varios servidores, cada instancia tiene su propia clave. Anota cada instancia adicional con `--also` y permite la llamada otra vez. `named_call` reparte entonces las llamadas entre todas y toma otra si una falla; el código no cambia. Si `guests` tiene a su vez varias instancias, todas reciben la misma carpeta: cada una toma de ella solo su propio token.",
 					},
 				],
 				test: [

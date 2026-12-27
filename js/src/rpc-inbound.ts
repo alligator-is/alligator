@@ -12,6 +12,7 @@ import { FIRST_APP_METHOD_ID, KIND, METHOD } from "./manifest.ts";
 import { MAX_PLAINTEXT, recv } from "./secure.ts";
 import { callActive, CODE, newCallState, sendableCode, type CallEvent } from "./callstate.ts";
 import { type RpcConn, closeRpc } from "./rpc.ts";
+import { noNode } from "./call-node.ts";
 import { callError, isCallError, type Call, type ServiceMethod } from "./rpc-service.ts";
 import { sendFrame } from "./outbox.ts";
 import { type CallEntry, stepEntry } from "./rpc-calls.ts";
@@ -175,7 +176,7 @@ export function handleCall(c: RpcConn, id: number, method: number, args: Value[]
 	// Maximum duration (LB3): timeoutS of the method, otherwise the default of the node for
 	// calls; streams may run long (watch, terminal). Blocked sending (LB4): only with
 	// timeoutS of the method, since a reader may pause (video, download).
-	const call: Call = { peer: c.peer, method: m.name, args, conn: c, ...(right === "allow" ? {} : { guest }) };
+	const call: Call = { peer: c.peer, method: m.name, args, conn: c, get node() { return noNode(); }, ...(right === "allow" ? {} : { guest }) };
 	const own = timeoutOf(m);
 	const limit = own ?? c.handlerTimeoutMs;
 	e.sendTimeoutMs = own ?? 0;
@@ -278,7 +279,7 @@ function handleNotify(c: RpcConn, method: number, args: Value[]): void {
 	t?.unref?.();
 	void (async () => {
 		try {
-			await m.handler!({ peer: c.peer, method: m.name, args, conn: c }, ac.signal);
+			await m.handler!({ peer: c.peer, method: m.name, args, conn: c, get node() { return noNode(); } }, ac.signal);
 		} catch (err) {
 			if (!ac.signal.aborted) reportHandlerError(c, m.name, err); // never send (SPEC 6.2)
 		} finally {

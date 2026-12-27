@@ -385,8 +385,9 @@ fn keep_back(
         inviter: None,
         back: Some(id.into()),
     };
-    keep_foreign_token(&x.path, &mut node, &b.root_id, &b.bundle)
-        .and_then(|r| save_held_from(&x.path, &r, &from))
+    save_held_from(&x.path, &token_ref(&b.bundle.token), &from)
+        .and_then(|()| keep_foreign_token(&x.path, &mut node, &b.root_id, &b.bundle))
+        .map(drop)
         .map_err(|e| call_error(CODE_INTERNAL, Some(&e.to_string())))
 }
 

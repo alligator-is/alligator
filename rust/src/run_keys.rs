@@ -76,7 +76,9 @@ pub(crate) fn run_keys(
 ) -> Result<KeyRun, String> {
     note_role(setup).map_err(|e| format!("renewals.todo: {e}"))?;
     let kept = c.connect.iter().flat_map(|k| &k.keep);
-    let peers = kept.chain(c.peers.values()).filter_map(|s| keep_peer(s));
+    let peers = kept
+        .chain(c.peers.values().flatten())
+        .filter_map(|s| keep_peer(s));
     let relay = |s: &String| relay_base(&parse_multiaddr(s).ok()?).map(|(_, p)| p);
     let named = peers.chain(c.relay_use.iter().filter_map(relay));
     let trust = Arc::new(KeyTrust {
@@ -157,6 +159,7 @@ pub(crate) fn watch_keys(
     tick: Option<Duration>,
 ) -> Arc<KeyWatch> {
     let setup = &r.share.trust.setup;
+    let held = admin.held.get().cloned();
     let (shared, admin) = (invite_shared(setup), Arc::downgrade(admin));
     let (share, renew) = (r.share.clone(), r.renew.clone());
     let trust = r.share.trust.clone();
@@ -167,7 +170,12 @@ pub(crate) fn watch_keys(
         read: Some(Box::new(move || share_keys(&share, None))),
         firm: Some(Box::new(move || firm_ids(&trust))),
         // after an error, e.g. a file that is locked at this moment, the next look tries again
-        duty: Some(Box::new(move || drop(key_duty(&renew)))),
+        duty: Some(Box::new(move || {
+            if let Some(held) = &held {
+                crate::held_watch::held_watch_tick(held);
+            }
+            drop(key_duty(&renew));
+        })),
         names: Box::new(move || {
             if let Some(publish) = &pkarr {
                 publish();

@@ -73,6 +73,66 @@ func TestNamedPeer(t *testing.T) {
 	}
 }
 
+// A handler calls another service with the node of its call (PLANUNG SA1).
+func TestHandlerCallsWithItsNode(t *testing.T) {
+	ctx := context.Background()
+	rights := peersRights + `right("ask");`
+	b := findNode(t, 3, nil, rights, RunOptions{})
+	ask := ServiceMethod{Name: "ask", ID: 9, Handler: func(ctx context.Context, r Request) (any, error) {
+		peer, err := NamedPeer(r.Node, r.Args[0].(string))
+		if err != nil {
+			return nil, err
+		}
+		return NodeCall(ctx, r.Node, peer, "echo", []any{r.Node.Peer}, ConnectOptions{})
+	}}
+	a := findNode(t, 2, map[string]any{"connect": false, "peers": map[string]any{"images": ticketOf(t, b)}}, rights, RunOptions{Methods: []ServiceMethod{ask}})
+	at := ConnectOptions{Addrs: [][]byte{addrOfNode(t, a)}}
+	if v, err := NodeCall(ctx, b, a.PeerID, "ask", []any{"images"}, at); err != nil || v != a.Peer {
+		t.Fatal(v, err)
+	}
+	var ce *CallError
+	if _, err := NodeCall(ctx, b, a.PeerID, "ask", []any{"video"}, at); !errors.As(err, &ce) || ce.Code != CodeInternal {
+		t.Fatal(err)
+	}
+	// a service that runs without RunNode
+	if _, err := NamedPeer(nil, "images"); !errors.Is(err, ErrNoNode) {
+		t.Fatal(err)
+	}
+	if _, err := NodeCall(ctx, nil, b.PeerID, "echo", nil, ConnectOptions{}); !errors.Is(err, ErrNoNode) {
+		t.Fatal(err)
+	}
+}
+
+// A call that comes during the start waits for the node; a canceled one does not run (SA1).
+func TestCallDuringTheStart(t *testing.T) {
+	s := newNodeSlot()
+	got := make(chan *RunningNode, 2)
+	m := methodWithNode(ServiceMethod{Name: "x", ID: 8, Handler: func(_ context.Context, r Request) (any, error) {
+		got <- r.Node
+		return nil, nil
+	}}, s)
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if _, err := m.Handler(ctx, Request{}); !errors.Is(err, context.Canceled) {
+		t.Fatal(err)
+	}
+	done := make(chan error)
+	go func() {
+		_, err := m.Handler(context.Background(), Request{})
+		done <- err
+	}()
+	select {
+	case <-got:
+		t.Fatal("ran before the node was there")
+	case <-time.After(20 * time.Millisecond):
+	}
+	n := &RunningNode{}
+	setNode(s, n)
+	if err := <-done; err != nil || <-got != n || len(got) != 0 {
+		t.Fatal(err)
+	}
+}
+
 func TestNamedPeerHintsAfterTheGivenOnes(t *testing.T) {
 	ctx := context.Background()
 	const dead = "/ip4/127.0.0.1/tcp/1"

@@ -33,6 +33,7 @@ use crate::json_edit::remove_in;
 use crate::new::{DEV, need_project, networks};
 use crate::node::{invoke, with_target};
 use crate::node_target::local_target;
+use crate::pairs::note_pair;
 use crate::roots::{iss, open_root_file};
 use crate::{Io, p, to_hex};
 
@@ -256,6 +257,9 @@ pub fn deny_cmd(a: &Args, io: &mut Io) -> R<()> {
         write_atomic(&from.path, t.as_bytes()).map_err(text)?;
     }
 
+    if net.name == DEV {
+        note_pair(&project, caller, service, false)?;
+    }
     let names = p!("caller" => caller, "service" => service, "network" => net.name,
         "n" => entries.len(), "held" => shown(&project, &held_dir(&from.path)),
         "node" => shown(&project, &from.path), "option" => network_option(net));

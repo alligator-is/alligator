@@ -144,6 +144,64 @@ fn starts_and_restarts_all_services() {
     }
 }
 
+/// A service that came with Git gets its settings in the own network `dev`, and a permission of
+/// `project.json` without a token here is named (PLANUNG SA4).
+#[test]
+fn a_service_of_somebody_else_gets_its_settings() {
+    let mut p = project();
+    std::fs::remove_dir_all(&p.dir).unwrap();
+    std::fs::create_dir_all(&p.dir).unwrap();
+    let home = p.dir.join("home");
+    let ran = Command::new(env!("CARGO_BIN_EXE_alligator"))
+        .args(["new", "project", "stack"])
+        .current_dir(&p.dir)
+        .env("ALLIGATOR_HOME", &home)
+        .env("ALLIGATOR_PASSPHRASE", "richtig-lange-passphrase")
+        .stdin(Stdio::null())
+        .output()
+        .unwrap();
+    assert!(ran.status.success(), "{ran:?}");
+    let stack = p.dir.join("stack");
+    let allow = "{\"v\": 1, \"name\": \"stack\", \"allow\": {\"one\": [\"three\"]}}\n";
+    write(&stack, "project.json", allow);
+    for s in ["one", "three"] {
+        let package = format!("services/{s}/package.json");
+        write(&stack, &package, "{\"type\": \"module\"}\n");
+        write(&stack, &format!("services/{s}/main.ts"), &main_ts("v1"));
+    }
+    let mut c = dev(&p, &[]).current_dir(&stack).spawn().unwrap();
+    let (tx, rx) = channel();
+    for out in [
+        Box::new(c.stdout.take().unwrap()) as Box<dyn std::io::Read + Send>,
+        Box::new(c.stderr.take().unwrap()),
+    ] {
+        let tx = tx.clone();
+        std::thread::spawn(move || {
+            for l in BufReader::new(out).lines().map_while(Result::ok) {
+                let _ = tx.send(l);
+            }
+        });
+    }
+    p.child = Some(c);
+    wait_for(
+        &rx,
+        &[
+            "one: new settings in networks/dev/one",
+            "three: new settings in networks/dev/three",
+            "allowed according to project.json, but a valid token is missing here:",
+            "  alligator allow one three",
+            "one   | v1 dev/one/node.json",
+            "three | v1 dev/three/node.json",
+        ],
+    );
+    let port = |s: &str| {
+        let t = std::fs::read_to_string(stack.join(format!("networks/dev/{s}/node.json"))).unwrap();
+        assert!(!stack.join(format!("networks/dev/{s}/node.seed")).exists());
+        t.split("/tcp/").nth(1).unwrap()[..4].to_string()
+    };
+    assert_eq!((port("one"), port("three")), ("4100".into(), "4101".into()));
+}
+
 #[test]
 fn says_what_is_missing() {
     let p = project();
@@ -166,6 +224,13 @@ fn says_what_is_missing() {
         let e = error(args);
         assert!(e.contains(want), "{args:?}: {e}");
     }
+    // after `git clone`: the network dev is not in Git (PLANUNG SA4)
+    std::fs::remove_dir_all(p.dir.join("networks")).unwrap();
+    let e = error(&[]);
+    assert!(
+        e.contains("Create it with alligator new network dev"),
+        "{e}"
+    );
     std::fs::remove_file(p.dir.join("project.json")).unwrap();
     assert!(error(&[]).contains("no project here"));
 }

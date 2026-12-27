@@ -31,30 +31,24 @@ function addAsk(s: Service, other: string): void {
 	if (s.lang === "ts") {
 		edit(
 			join(s.dir, "methods.ts"),
-			[`import { KIND, type ServiceMethod } from "alligator"\n`, `import { KIND, namedPeer, nodeCall, type RunningNode, type ServiceMethod } from "alligator"\n\nlet node: RunningNode\nexport const setNode = (n: RunningNode) => void (node = n)\n`],
+			[`import { KIND, type ServiceMethod } from "alligator"\n`, `import { KIND, namedCall, type ServiceMethod } from "alligator"\n`],
 			[
 				"export const methods: ServiceMethod[] = [\n",
-				`export const methods: ServiceMethod[] = [\n\t{\n\t\tname: "${s.name}.ask",\n\t\tid: 10,\n\t\tdescribe: { desc: "asks another service", args: { t: "tuple", elems: [{ t: "str" }] }, result: { t: "str" } },\n\t\thandler: (c) => nodeCall(node, namedPeer(node, "${other}"), "${other}.hello", c.args),\n\t},\n`,
+				`export const methods: ServiceMethod[] = [\n\t{\n\t\tname: "${s.name}.ask",\n\t\tid: 10,\n\t\tdescribe: { desc: "asks another service", args: { t: "tuple", elems: [{ t: "str" }] }, result: { t: "str" } },\n\t\thandler: (c) => namedCall(c.node, "${other}", "${other}.hello", c.args),\n\t},\n`,
 			],
 		);
-		edit(join(s.dir, "main.ts"), [`import { methods } from "./methods.ts"\n`, `import { methods, setNode } from "./methods.ts"\n`], ["if (node.newKey)", "setNode(node)\nif (node.newKey)"]);
 	} else if (s.lang === "go") {
 		edit(
 			join(s.dir, "methods.go"),
-			["type object = map[string]any\n", "type object = map[string]any\n\nvar node *alligator.RunningNode\n"],
 			["	return []alligator.ServiceMethod{\n", `	return []alligator.ServiceMethod{\n		{Name: "${s.name}.ask", ID: 10, Describe: object{${describe}object{"t": "str"}}, Handler: ask},\n`],
-			["func hello(", `func ask(ctx context.Context, r alligator.Request) (any, error) {\n	other, err := alligator.NamedPeer(node, "${other}")\n	if err != nil {\n		return nil, err\n	}\n	return alligator.NodeCall(ctx, node, other, "${other}.hello", r.Args, alligator.ConnectOptions{})\n}\n\nfunc hello(`],
+			["func hello(", `func ask(ctx context.Context, r alligator.Request) (any, error) {\n	return alligator.NamedCall(ctx, r.Node, "${other}", "${other}.hello", r.Args, alligator.BalanceOptions{})\n}\n\nfunc hello(`],
 		);
-		edit(join(s.dir, "main.go"), ["	node, err := alligator.RunNode(", "	var err error\n	node, err = alligator.RunNode("]);
 	} else {
 		edit(
 			join(s.dir, "src/methods.rs"),
-			["use alligator::*;\n", "use alligator::run::{RunningNode, node_call};\nuse alligator::*;\n"],
-			["use serde_json::json;\n", "use serde_json::json;\nuse std::sync::OnceLock;\n\npub static NODE: OnceLock<RunningNode> = OnceLock::new();\n"],
 			["    vec![\n", `    vec![\n        ServiceMethod {\n            name: "${s.name}.ask".into(),\n            id: 10,\n            describe: Some(json_to_value(&json!({${describe}{"t": "str"}}))),\n            handler: handler(ask),\n        },\n`],
-			["async fn count(", `async fn ask(c: Call) -> Result<Value, CallError> {\n    let node = NODE.get().ok_or(call_error(CODE_UNREACHABLE, None))?;\n    let other = named_peer(node, "${other}")?;\n    node_call(node, &other, "${other}.hello", c.args, &Default::default()).await\n}\n\nasync fn count(`],
+			["async fn count(", `async fn ask(c: Call) -> Result<Value, CallError> {\n    named_call(&c.node, "${other}", "${other}.hello", c.args, &Default::default()).await\n}\n\nasync fn count(`],
 		);
-		edit(join(s.dir, "src/main.rs"), ["    stop.await;\n", "    let node = methods::NODE.get_or_init(|| node);\n    stop.await;\n"], ["stop_node(&node)", "stop_node(node)"]);
 	}
 }
 
@@ -105,8 +99,10 @@ export async function checkAllow(services: Service[], alligator: Run, dev: () =>
 	await refused(s, "without a token");
 	const out = await alligator("allow", s.name, next(s).name);
 	if (!out.includes("valid until")) throw new Error(`allow: ${out}`);
-	await restart();
+	// it reads the new token while it runs (PLANUNG SA2)
+	const running = lines.length;
 	await answers(s);
+	if (lines.slice(running).some((l) => l.startsWith(s.name) && l.includes("Listening on"))) throw new Error(`allow: ${s.name} started again for its new token`);
 
 	// deny, first while all of them run
 	const copies = mkdtempSync(join(tmpdir(), "alligator-allow-"));

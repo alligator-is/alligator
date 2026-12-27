@@ -66,6 +66,9 @@ pub struct Call {
     pub method: String,
     pub args: Vec<Value>,
     pub conn: RpcConn,
+    /// The node this method runs in, to call others: `node_call(&c.node, …)`. Empty in a service that
+    /// runs without `run_node`.
+    pub node: crate::call_node::NodeRef,
     /// Set for a caller without a right at a relay with guests (12.3, RF2): the source its
     /// limits count for.
     pub(crate) guest: Option<String>,

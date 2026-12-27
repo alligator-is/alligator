@@ -83,6 +83,8 @@ pub struct AdminState {
     pub relays: Mutex<Vec<(String, bool)>>,
     /// Groups of the own tokens, valid against the own roots (PLANUNG 4e.6); in admin.status.
     pub groups: Mutex<Option<GroupsFn>>,
+    /// Own tokens that end soon or have ended (PLANUNG SA2); in admin.status.
+    pub(crate) held: OnceLock<Arc<crate::held_watch::HeldWatch>>,
     /// Is the peer in `connect.keep` (PLANUNG VM18, `keep` in admin.peers)?
     pub kept: Mutex<Option<KeptFn>>,
     /// The kept peers and their state, only with `connect.keep` (VM18, in admin.status).
@@ -129,6 +131,7 @@ pub fn create_admin(
         listen: Mutex::new(Vec::new()),
         relays: Mutex::new(Vec::new()),
         groups: Mutex::new(None),
+        held: OnceLock::new(),
         kept: Mutex::new(None),
         keep: Mutex::new(None),
         dht: OnceLock::new(),
@@ -270,6 +273,13 @@ pub fn admin_status(s: &AdminState) -> Value {
             (
                 text("groups"),
                 Value::Array(g.into_iter().map(Value::Text).collect()),
+            )
+        }))
+        .chain(s.held.get().map(|w| {
+            let ends = crate::held_watch::ending_tokens(w);
+            (
+                text("tokens-end"),
+                crate::held_watch::token_end_values(ends),
             )
         }))
         .chain(keep.map(|k| {

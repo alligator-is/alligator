@@ -16,6 +16,7 @@ pub struct Args {
 
 /// Options without a value.
 const FLAGS: &[&str] = &[
+    "also",
     "pq",
     "classic",
     "help",

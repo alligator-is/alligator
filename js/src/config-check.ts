@@ -254,7 +254,7 @@ export function checkNodeConfig(raw: unknown): { config?: NodeConfigFile; issues
 
 	const mdns = mdnsConfig(raw.mdns, add);
 	const connect = connectConfig(raw.connect, add);
-	const peers = namedPeers(raw.peers, add);
+	const peers = peersConfig(raw.peers, add);
 	const forward = forwardTargets(raw.forward, add);
 	const seenRelay = new Set<string>();
 	const pkarr = list("pkarr", (s, path) => {
@@ -431,27 +431,55 @@ export const MAX_NAMED_PEERS = 64;
 /** Names in `peers`: 1 to 64 of these characters. */
 export const PEER_NAME_PATTERN = /^[A-Za-z0-9._-]{1,64}$/;
 
-/** `peers` (11.4): name → peer ID or ticket. Two names may mean the same peer. */
-function namedPeers(x: unknown, add: (path: string, code: IssueCode, message: string) => unknown): Record<string, string> {
+/** At most this many instances under one name (PLANUNG SA5). */
+export const MAX_PEER_INSTANCES = 16;
+
+/** The entries of a name in `peers`: one, or a list for a service with several instances. */
+export const peerEntries = (x: string | string[]): string[] => (typeof x === "string" ? [x] : x);
+
+/**
+ * `peers` (11.4): name → peer ID or ticket, or a list of them for a service with several instances
+ * (PLANUNG SA5). Two names may mean the same peer.
+ */
+function peersConfig(x: unknown, add: (path: string, code: IssueCode, message: string) => unknown): Record<string, string | string[]> {
 	if (x === undefined) return {};
 	if (!isObject(x)) {
 		add("peers", "type", "\"peers\" must be an object");
 		return {};
 	}
-	const all = Object.entries(x);
-	const good = all.filter(([name, v]) => {
-		const path = `peers.${name}`;
-		if (!PEER_NAME_PATTERN.test(name)) return void add(path, "format", "a name has 1 to 64 characters A–Z a–z 0–9 - _ .");
+	/** The peer ID of an entry; `undefined` after an error. */
+	const peerOf = (path: string, v: unknown): Uint8Array | undefined => {
 		if (typeof v !== "string") return void add(path, "type", "must be a peer ID or a ticket");
 		try {
 			return keepPeer(v);
 		} catch {
 			return void add(path, "format", `not a peer ID or ticket (mistyped or incomplete?): ${v.slice(0, 16)}…`);
 		}
-	});
+	};
+	const all = Object.entries(x);
+	const good: [string, string | string[]][] = [];
+	for (const [name, v] of all) {
+		const path = `peers.${name}`;
+		if (!PEER_NAME_PATTERN.test(name)) {
+			add(path, "format", "a name has 1 to 64 characters A–Z a–z 0–9 - _ .");
+		} else if (!Array.isArray(v)) {
+			if (peerOf(path, v)) good.push([name, v as string]);
+		} else {
+			if (v.length === 0 || v.length > MAX_PEER_INSTANCES) add(path, "range", `1 to ${MAX_PEER_INSTANCES} instances`);
+			const seen = new Set<string>();
+			const list = v.filter((s: unknown, i: number) => {
+				const at = `${path}[${i}]`;
+				const peer = peerOf(at, s);
+				if (!peer) return false;
+				if (seen.has(toHex(peer))) return void add(at, "duplicate", "peer appears twice in the list");
+				return seen.add(toHex(peer));
+			}) as string[];
+			good.push([name, list.length === 1 ? list[0]! : list]);
+		}
+	}
 	if (all.length > MAX_NAMED_PEERS) add("peers", "range", `at most ${MAX_NAMED_PEERS} peers`);
 	// fromEntries: a name like __proto__ stays an entry
-	return Object.fromEntries(good) as Record<string, string>;
+	return Object.fromEntries(good);
 }
 
 /** At most this many targets in `forward` (12.6). */

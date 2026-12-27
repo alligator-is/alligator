@@ -138,6 +138,10 @@ const nodeCases: Array<[string, unknown]> = [
 	["connect keep in upper case is the same peer", { ...min, connect: { keep: [keepId(8).toUpperCase(), keepId(8)] } }],
 	// other nodes by name (11.4, PLANUNG PF5): peer ID or ticket, at most 64
 	["peers", { ...min, peers: { splat: keepTicket, "a.b_C-9": keepId(8) } }],
+	// a list for a service with several instances (PLANUNG SA5), at most 16, no peer twice
+	["peers with instances", { ...min, peers: { splat: [keepTicket, keepId(8)], one: [keepId(9)] } }],
+	["peers with sixteen instances", { ...min, peers: { a: Array.from({ length: 16 }, (_, i) => keepId(20 + i)) } }],
+	["peers with bad instances", { ...min, peers: { a: [], b: [8, "no-peer", keepId(8), null, keepId(8)], c: [keepId(6), keepTicket], d: Array.from({ length: 17 }, (_, i) => keepId(20 + i)), "e f": [] } }],
 	["peers empty", { ...min, peers: {} }],
 	["peers null", { ...min, peers: null }],
 	["peers as list", { ...min, peers: [keepId(8)] }],

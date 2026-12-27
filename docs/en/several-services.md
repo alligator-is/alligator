@@ -123,18 +123,11 @@ peer ID and address of greeter: under “peers” in networks/dev/guests/node.js
 
 ### 4. Call the other service
 
-`named_peer` turns the name into the peer ID. `node_call` connects when needed and calls the method. Both need the running node; `main.rs` puts it into `NODE`.
+`named_call` finds the service by its name, connects when needed and calls the method. For this it needs the running node; every call brings it along: `c.node`.
 
 `services/guests/src/methods.rs`:
 
 ```rust
-// … next to the other "use" lines
-use alligator::run::{RunningNode, node_call};
-use std::sync::OnceLock;
-
-/// The running node, set by main.rs: calls to other services start from it.
-pub static NODE: OnceLock<RunningNode> = OnceLock::new();
-
         // … in the list, after guests.count
         ServiceMethod {
             name: "guests.welcome".into(),
@@ -150,23 +143,13 @@ pub static NODE: OnceLock<RunningNode> = OnceLock::new();
 // … after the function count
 /// Asks the service greeter, by its name under "peers" in node.json.
 async fn welcome(c: Call) -> Result<Value, CallError> {
-    let node = NODE.get().ok_or(call_error(CODE_UNREACHABLE, None))?;
-    let greeter = named_peer(node, "greeter")?;
-    let hello = node_call(node, &greeter, "greeter.hello", c.args, &Default::default()).await?;
+    let hello =
+        named_call(&c.node, "greeter", "greeter.hello", c.args, &Default::default()).await?;
     let Value::Text(hello) = hello else {
         return Err(call_error(1000, Some("text only")));
     };
     Ok(Value::Text(format!("{hello} Come in.")))
 }
-```
-
-`services/guests/src/main.rs`:
-
-```rust
-    // instead of the last two lines of main
-    let node = methods::NODE.get_or_init(|| node);
-    stop.await;
-    stop_node(node).await;
 ```
 
 ### 5. Start both
@@ -190,7 +173,7 @@ guests  | Listening on 127.0.0.1:4101
 
 ### 6. The same in Go or TypeScript
 
-If you created `guests` with `--lang go` or `--lang ts`, this is the code instead of step 4.
+If you created `guests` with `--lang go` or `--lang ts`, this is the code instead of step 4. There the node is `r.Node` and `c.node`.
 
 `services/guests/methods.go`:
 
@@ -205,15 +188,9 @@ If you created `guests` with `--lang go` or `--lang ts`, this is the code instea
 		},
 
 // … at the end of the file
-// node is the running node, set by main.go: calls to other services start from it.
-var node *alligator.RunningNode
-
+// welcome asks the service greeter: r.Node is the node this method runs in.
 func welcome(ctx context.Context, r alligator.Request) (any, error) {
-	greeter, err := alligator.NamedPeer(node, "greeter")
-	if err != nil {
-		return nil, err
-	}
-	hello, err := alligator.NodeCall(ctx, node, greeter, "greeter.hello", r.Args, alligator.ConnectOptions{})
+	hello, err := alligator.NamedCall(ctx, r.Node, "greeter", "greeter.hello", r.Args, alligator.BalanceOptions{})
 	if err != nil {
 		return nil, err
 	}
@@ -221,24 +198,10 @@ func welcome(ctx context.Context, r alligator.Request) (any, error) {
 }
 ```
 
-`services/guests/main.go`:
-
-```go
-	// instead of: node, err := alligator.RunNode(…
-	var err error
-	node, err = alligator.RunNode(path, alligator.RunOptions{
-```
-
 `services/guests/methods.ts`:
 
 ```ts
-import { KIND, namedPeer, nodeCall, type RunningNode, type ServiceMethod } from "alligator"
-
-// The running node, set by main.ts: calls to other services start from it.
-let node: RunningNode
-export const setNode = (n: RunningNode) => {
-	node = n
-}
+import { KIND, namedCall, type ServiceMethod } from "alligator"
 
 export const methods: ServiceMethod[] = [
 	// … guests.hello and guests.count stay as they are
@@ -252,25 +215,16 @@ export const methods: ServiceMethod[] = [
 			result: { t: "str" },
 		},
 		handler: async (c) => {
-			const hello = await nodeCall(node, namedPeer(node, "greeter"), "greeter.hello", [c.args[0]!])
+			const hello = await namedCall(c.node, "greeter", "greeter.hello", [c.args[0]!])
 			return `${hello} Come in.`
 		},
 	},
 ]
 ```
 
-`services/guests/main.ts`:
-
-```ts
-import { methods, setNode } from "./methods.ts"
-
-// … after "const node = await runNode(…)"
-setNode(node)
-```
-
 ### 7. Renew the token
 
-A token is valid for at most 90 days. The same command replaces it with a new one. Then start `guests` again: a service reads its tokens when it starts. Without a valid token a call ends after about ten seconds with the code 502.
+A token is valid for at most 90 days. The same command replaces it with a new one. A running service notices it within ten seconds, you need not restart anything. From 14 days before the end it writes a line into its output. If the token is missing or has ended, the error of the call says so.
 
 Terminal 2:
 
@@ -305,7 +259,29 @@ network dev
     guests    users: guests.*
 ```
 
-### 9. On servers
+### 9. Pass the project on to others
+
+The network `dev` belongs to your computer and is not in Git. Whoever gets the project creates one of their own once, with their own keys and their own passphrase; nobody needs anything from you for this. `alligator allow` has noted in `project.json` who may call whom, so the same permissions hold there right away. After that, go on with `alligator dev`.
+
+Terminal 1:
+
+```sh
+git clone …/my-stack
+cd my-stack
+alligator new network dev
+```
+
+Output:
+
+```text
+Network dev created: networks/dev
+services in it: greeter, guests
+
+allowed according to project.json, tokens valid until …:
+  guests → greeter
+```
+
+### 10. On servers
 
 In a network for servers every service creates its key there, so your computer does not know it. Start both services on their servers; each shows its peer ID. Enter it once, for `greeter` with the address of its server. After `allow`, copy `node.json` and the folder `held` from `networks/prod/guests` to the server of `guests` and start it again. We tried this step with both services on one computer, not with two servers.
 
@@ -315,6 +291,17 @@ Terminal 2:
 alligator new network prod
 alligator network add guests <peer-id>
 alligator network add greeter <peer-id> --addr /ip4/203.0.113.7/tcp/4100
+alligator allow guests greeter --network prod
+```
+
+### 11. Several instances
+
+If `greeter` runs on several servers, each instance has a key of its own. Note every further one with `--also` and allow the call again. `named_call` then spreads the calls over all of them and takes another one if one is down; the code stays the same. If `guests` has several instances itself, all of them get the same folder: each takes only its own token from it.
+
+Terminal 2:
+
+```sh
+alligator network add greeter <peer-id> --addr /ip4/203.0.113.8/tcp/4100 --also
 alligator allow guests greeter --network prod
 ```
 

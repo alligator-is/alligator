@@ -118,14 +118,14 @@ fn root_init(a: &Args, io: &mut Io) -> R<()> {
     } else {
         Profile::Pq
     };
-    let id = create_root_file(&path, profile, io)?;
-    io.out(&id);
+    let root = create_root_file(&path, profile, io)?;
+    io.out(&root_id_text(&root.root_id));
     Ok(())
 }
 
 /// Asks for a new passphrase and writes a new encrypted root and next to it `<file>.id`;
-/// returns the root ID as text.
-pub(crate) fn create_root_file(path: &std::path::Path, profile: Profile, io: &mut Io) -> R<String> {
+/// returns the opened root.
+pub(crate) fn create_root_file(path: &std::path::Path, profile: Profile, io: &mut Io) -> R<Root> {
     let pass = io.passphrase(&msg(io.lang, "newPassphrase", &p!()), true)?;
     if pass.chars().count() < 12 {
         return Err(fail("passphraseShort", p!()));
@@ -142,7 +142,7 @@ pub(crate) fn create_root_file(path: &std::path::Path, profile: Profile, io: &mu
         "rootCreated",
         &p!("profile" => profile_name(profile), "path" => path.display()),
     ));
-    Ok(id)
+    Ok(root)
 }
 
 fn root_show(a: &Args, io: &mut Io) -> R<()> {

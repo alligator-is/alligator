@@ -6932,9 +6932,9 @@ Dabei aufgefallen, offen:
 
 | Nr. | Befund | Vorschlag |
 |---|---|---|
-| SA1 | Eine Methode bekommt den laufenden Knoten nicht. Wer in ihr einen anderen Service aufruft, muss ihn selbst übergeben (`setNode` in TS, Variable in Go, `OnceLock` in Rust); ein Aufruf in den ersten Augenblicken nach dem Start trifft ihn noch nicht an. | Den Knoten in allen drei Sprachen mit dem Aufruf übergeben (z. B. `c.node`). |
-| SA2 | Ein laufender Knoten liest `held/` nur beim Start. Nach dem Verlängern muss der Aufrufer neu starten; läuft sein Token ab, merkt man es erst an den Aufrufen. | Der Knoten liest `held/` von selbst neu und meldet ein Token, das bald abläuft (Log, `admin.status`). |
-| SA3 | Ohne gültiges Token endet ein Aufruf zwischen Services erst nach `admissionS` (10 s) und nur mit `502`: Der andere trennt die Verbindung (8.10), der Grund bleibt unklar. | Hat ein Knoten für einen Peer kein Token, soll die Meldung das sagen. |
+| SA1 | Eine Methode bekommt den laufenden Knoten nicht. Wer in ihr einen anderen Service aufruft, muss ihn selbst übergeben (`setNode` in TS, Variable in Go, `OnceLock` in Rust); ein Aufruf in den ersten Augenblicken nach dem Start trifft ihn noch nicht an. | erledigt (0.189): `c.node`, Go `r.Node`, siehe unten |
+| SA2 | Ein laufender Knoten liest `held/` nur beim Start. Nach dem Verlängern muss der Aufrufer neu starten; läuft sein Token ab, merkt man es erst an den Aufrufen. | erledigt (0.189): siehe unten |
+| SA3 | Ohne gültiges Token endet ein Aufruf zwischen Services erst nach `admissionS` (10 s) und nur mit `502`: Der andere trennt die Verbindung (8.10), der Grund bleibt unklar. | erledigt (0.189): siehe unten |
 | SA4 | `networks/dev/<service>/node.json` liegt in Git und enthält nach `allow` die Peer-ID vom Rechner dessen, der den Befehl ausführte; auch den Root von `dev` hat nur er. Ein zweiter Entwickler kann `dev` so nicht benutzen. | Je Entwickler ein eigenes Netz für die Entwicklung, nicht in Git; vor dem ersten Release entscheiden. |
 | SA5 | Ein Name steht für genau einen Knoten. Mehrere Instanzen mit eigenem Schlüssel (Variante B, PN7) brauchen je einen Namen und ein eigenes `allow`. | Mit PN7 lösen: ein Name für mehrere Peers, verteilt nach 12.5. |
 | SA6 | Eine Erlaubnis von `allow` ließ sich nicht zurücknehmen. Beim Verlängern löschte der Befehl das alte Token nur; dessen Revocation-ID kannte danach niemand mehr, eine Kopie galt bis zu 90 Tage weiter. | erledigt (0.117): `alligator deny`, siehe unten |
@@ -6976,6 +6976,45 @@ Geprüft: `cli/tests/allow.rs` (Kopie des ersten von zwei Tokens abgelehnt, übe
 nach einem Neustart, und wenn der Service beim Widerruf nicht lief; ohne den Widerruf gälte sie noch),
 `interop/new-allow.ts` (dasselbe mit laufenden Services in Rust, TypeScript und Go) und die Anleitung.
 Nicht ausprobiert: ein echter Server.
+
+Erledigt SA1 bis SA3 (2026-12-27, SPEC 0.189):
+(1) **Der Knoten im Aufruf** (`js/src/call-node.ts`, `go/call_node.go`, `rust/src/call_node.rs`): Jeder Aufruf
+trägt den Knoten, in dem er läuft: `c.node` in TypeScript und Rust, `r.Node` in Go. In Rust ist das ein
+`NodeRef`, den man kopieren und in eine eigene Aufgabe mitnehmen kann; `RunningNode` geht überall, wo ein
+`NodeRef` verlangt ist. Kommt ein Aufruf während des Starts an, wartet er; scheitert der Start, bekommt er
+einen Fehler. Läuft ein Dienst ohne `runNode` (nur die RPC-Schicht), gibt es keinen Knoten: TS wirft `config`,
+Go meldet `ErrNoNode`, Rust `503`. Der Code von `alligator types` nimmt in Rust jetzt `&NodeRef`.
+(2) **`held/` im Betrieb** (`held-watch.ts`, `held_watch.go`, `held_watch.rs`): im selben Takt wie der Schlüssel des
+Netzes (10 s) und kein Beobachten des Ordners durch das System, weil das auf Laufwerken aus einem Container oder
+Netz oft nichts meldet. Eine neue Datei wird vorgelegt, sobald sie lesbar ist; darum schreibt der Knoten
+`.root` und `.from` jetzt vor dem Token. Ein entferntes Token zieht er bei den Gegenstellen nicht zurück:
+Dafür ist der Widerruf da.
+(3) **Ablauf melden:** 14 Tage vorher und beim Ablauf je einmal, je Start neu. `alligator node run`, die App und die
+Vorlagen von `alligator new` schreiben eine Zeile; `admin.status` nennt die Liste `tokens-end`.
+(4) **Der Grund ohne Token:** Gefunden: Ein abgelaufenes Token lässt den Aufrufer noch zu, der Aufruf endet dann mit
+`403` ohne Meldung und nicht mit `502`. Darum ergänzt `nodeCall` beide Fehler. Der Text entsteht nur beim Aufrufer
+und nennt keine Peer-ID; die Gegenstelle verrät nichts.
+Geprüft: Tests in allen drei Sprachen (Token ins laufende `held/` gelegt und entfernt, Ablauf gemeldet, Grund
+bei fehlendem und abgelaufenem Token, Aufruf während des Starts) und `interop/new-allow.ts` (Token verlängert ohne Neustart).
+
+Erledigt SA4 und SA5 (2026-12-27, SPEC 0.189):
+(1) **`dev` je Entwickler:** `networks/dev/` steht in der `.gitignore` neuer Projekte. Wer wen aufrufen darf, führen `allow` und `deny`
+in `dev` in `project.json` unter `allow` mit (`cli/src/pairs.rs`; das Format der Datei bleibt, wie es war). `alligator new network dev`
+legt nach `git clone` ein eigenes an und stellt die Tokens mit dem gerade angelegten Root gleich aus, ohne die Passphrase noch einmal zu
+verlangen. `alligator dev` ohne dieses Netz legt es nicht still an, weil dazu eine Passphrase gehört, sondern nennt den Befehl. In einem Projekt von vorher
+liegt `dev` weiter in Git; wer es umstellen will, trägt `/networks/dev/` in die `.gitignore` ein und ruft `allow` je Paar einmal auf.
+(2) **Mehrere Instanzen:** Ein Name unter `peers` (`node.json`, `net.json`) ist ein Text oder eine Liste; im Code der drei Sprachen immer eine
+Liste bzw. `string | string[]` in TS. `network add --also` ergänzt eine Instanz und nennt die `allow`, die danach noch einmal nötig sind.
+(3) **Ein Token je Instanz des Aufrufers.** Nicht ein Token mit mehreren Holdern: Fällt ein Server weg, soll man ihn einzeln ausschließen können.
+Alle liegen in demselben `held/`, damit jeder Server denselben Ordner bekommt; ein Knoten übergeht Tokens anderer Holder. Sonst zählten sie zu
+den 8, die er vorlegt, und ihr Ablauf würde gemeldet.
+(4) **`namedCall`** (`named-call.ts`, `named_call.go`, `named_call.rs`): bei einer Instanz wie `nodeCall`, bei mehreren über einen Verteiler
+je Name, der so lange lebt wie der Knoten und damit weiß, wer zuletzt ausfiel. Seine Verbindungen gehören dem Knoten (`shared`).
+(5) **Gefunden:** Der Verteiler wartete auf jede Verbindung zu einem Anbieter der Liste. Eine Instanz, die nicht antwortet, hätte den ersten Aufruf
+15 s aufgehalten. Jetzt wartet er höchstens 1 s auf die übrigen, sobald eine steht, und baut jede nur einmal auf, auch wenn mehrere Aufrufe zugleich warten.
+Offen bleibt: Die Funktionen aus `alligator types` nehmen eine Peer-ID und verteilen nicht (SA10).
+Geprüft: in allen drei Sprachen drei Instanzen unter einem Namen, davon eine stumm und eine, die später ausfällt; mit dem Befehl zwei
+Aufrufer und zwei Services je mit eigenem Schlüssel, samt `deny`; ein zweiter Entwickler mit eigenem Benutzerordner in `interop/new.ts`.
 
 Erledigt PN1 Schritt 5 (2026-12-23, SPEC 0.113): `alligator new app` (`cli/src/new_app.rs`, Vorlagen
 in `cli/templates/app/`), ein Programm für die Konsole ohne Fenster in Rust, TypeScript und Go. Je

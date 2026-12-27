@@ -256,8 +256,8 @@ fn keep_answer(
         };
         let r = {
             let mut node = x.node.lock().unwrap();
-            keep_foreign_token(&x.path, &mut node, &got.root_id, &got.bundle)
-                .and_then(|r| crate::node::save_held_from(&x.path, &r, &from).map(|_| r))
+            crate::node::save_held_from(&x.path, &crate::token_ref(&got.bundle.token), &from)
+                .and_then(|()| keep_foreign_token(&x.path, &mut node, &got.root_id, &got.bundle))
                 .map_err(internal)?
         };
         if key {

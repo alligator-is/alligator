@@ -1,4 +1,0 @@
-import { methods, setNode } from "./methods.ts"
-
-// … after "const node = await runNode(…)"
-setNode(node)

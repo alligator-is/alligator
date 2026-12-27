@@ -259,6 +259,9 @@ fn a_network_for_servers_says_what_to_copy() {
     let net = dev.parent().unwrap().join("prod");
     let peer = peer_id_text(&stranger(5));
     ok(&d, "stack", &["network", "add", "images", &peer]);
+    // two instances (PLANUNG SA5): the name of the service means both
+    let peer = peer_id_text(&stranger(6));
+    ok(&d, "stack", &["network", "add", "images", &peer, "--also"]);
     let on = |more: &[&str]| -> Vec<String> {
         let all = [&["network", "renew", "--network", "prod"], more].concat();
         all.iter().map(|x| x.to_string()).collect()
@@ -271,6 +274,7 @@ fn a_network_for_servers_says_what_to_copy() {
         "{out}"
     );
     assert!(is_excluded(&ring(&net), &stranger(5).0));
+    assert!(is_excluded(&ring(&net), &stranger(6).0));
     assert!(!net.join("images").join(RENEWALS_FILE).exists());
     assert!(net.join("splat").join(RENEWALS_FILE).exists());
     // another network of the project has nothing to do with it

@@ -30,7 +30,8 @@ fn token(holder: u8) -> TokenBundle {
     let hex: String = (peer_of(holder).0.iter())
         .map(|b| format!("{b:02x}"))
         .collect();
-    let code = format!("holder(hex:{hex}); right(\"echo\"); right(\"admin.config.get\");");
+    let code =
+        format!("holder(hex:{hex}); right(\"echo\"); right(\"ask\"); right(\"admin.config.get\");");
     let key = PrivateKey::from_bytes(&ROOT, Algorithm::Ed25519).unwrap();
     let b = Biscuit::builder().code(code.as_str()).unwrap();
     TokenBundle {
@@ -94,8 +95,28 @@ async fn start(name: &str, own: u8, json: J, bound_to: Option<u8>) -> Result<Nod
             |c: Call| async move { Ok(c.args.into_iter().next().unwrap_or(Value::Null)) },
         ),
     };
+    // calls `echo` at the peer with this name
+    let ask = ServiceMethod {
+        name: "ask".into(),
+        id: 9,
+        describe: None,
+        handler: handler(|c: Call| async move {
+            let Value::Text(name) = &c.args[0] else {
+                return Err(call_error(1000, None));
+            };
+            let peer = named_peer(&c.node, name)?;
+            node_call(
+                &c.node,
+                &peer,
+                "echo",
+                vec![text("asked")],
+                &Default::default(),
+            )
+            .await
+        }),
+    };
     let opts = RunOptions {
-        methods: vec![echo],
+        methods: vec![echo, ask],
         ..Default::default()
     };
     match run_node(&path, opts).await {
@@ -164,6 +185,30 @@ async fn a_name_leads_to_the_peer_with_the_addresses_of_its_ticket() {
     assert_eq!(shown.len(), 2);
     assert!(shown.contains(&(text("images"), text(&images))));
     assert!(shown.contains(&(text("later"), text(&later))));
+}
+
+/// A handler calls another service with the node of its call (PLANUNG SA1).
+#[tokio::test(flavor = "multi_thread")]
+async fn a_handler_calls_with_its_node() {
+    let b = node("handler", 3, json!({})).await;
+    let peers = json!({"images": ticket_of(&b.n)});
+    let a = node("handler", 2, json!({"connect": false, "peers": peers})).await;
+    let port = a.n.addresses[0].rsplit(':').next().unwrap();
+    let o = ConnectOptions {
+        addrs: vec![parse_multiaddr(&format!("/ip4/127.0.0.1/tcp/{port}")).unwrap()],
+        timeout: None,
+    };
+    let r = node_call(&b.n, &a.n.peer_id, "ask", vec![text("images")], &o).await;
+    assert_eq!(r.unwrap(), text("asked"));
+    let e = node_call(&b.n, &a.n.peer_id, "ask", vec![text("video")], &o).await;
+    assert_eq!(e.unwrap_err().code, CODE_UNREACHABLE);
+    // a service that runs without run_node
+    let none = NodeRef::default();
+    let e = named_peer(&none, "images").err().unwrap();
+    assert_eq!(e.code, CODE_UNREACHABLE);
+    let e = node_call(&none, &b.n.peer_id, "echo", vec![], &o).await;
+    assert_eq!(e.unwrap_err().code, CODE_UNREACHABLE);
+    assert!(node_conns(&none, &b.n.peer_id).is_empty());
 }
 
 #[tokio::test(flavor = "multi_thread")]

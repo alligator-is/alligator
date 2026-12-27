@@ -11,8 +11,11 @@ use std::process::{Command, Stdio};
 use alligator::app_key::{APP_KEY_FILE, new_app_key};
 use alligator::config::{NODE_FILES, NodeInit, node_init_json};
 use alligator::identity::Profile;
+use alligator::issue::Root;
+use alligator::roots::root_id_text;
 use serde_json::{Value as J, json};
 
+use crate::allow::allow_noted;
 use crate::app_key::{
     app_key_arg, check_app_key, network_app_key, weak_app_key_text, write_app_key,
 };
@@ -203,11 +206,15 @@ impl Network {
     }
 }
 
-/// The project the working directory is in: `project.json` next to `networks/`.
+/// The project the working directory is in: `project.json` next to `networks/`, or next to
+/// `services/` if it has only the network `dev`, which is not in Git (PLANUNG SA4).
 pub(crate) fn project_dir(io: &Io) -> Option<PathBuf> {
     io.cwd
         .ancestors()
-        .find(|d| d.join("project.json").is_file() && d.join("networks").is_dir())
+        .find(|d| {
+            d.join("project.json").is_file()
+                && ["networks", "services"].iter().any(|f| d.join(f).is_dir())
+        })
         .map(Path::to_path_buf)
 }
 
@@ -380,8 +387,8 @@ pub(crate) fn user_dir() -> R<PathBuf> {
 }
 
 /// The roots of a new network: those from `--root`, otherwise a new one in the user's folder.
-/// Returns the file of a new one.
-fn new_roots(a: &Args, project: &str, net: &mut Network, io: &mut Io) -> R<Option<PathBuf>> {
+/// Returns the file of a new one and the root itself.
+fn new_roots(a: &Args, project: &str, net: &mut Network, io: &mut Io) -> R<Option<NewRoot>> {
     let given = many(a, "root");
     for r in &given {
         let file = io.path(r);
@@ -411,8 +418,9 @@ fn new_roots(a: &Args, project: &str, net: &mut Network, io: &mut Io) -> R<Optio
         "classic" => Profile::Classic,
         _ => Profile::Pq,
     };
-    net.roots.push(create_root_file(&file, profile, io)?);
-    Ok(Some(file))
+    let root = create_root_file(&file, profile, io)?;
+    net.roots.push(root_id_text(&root.root_id));
+    Ok(Some((file, root)))
 }
 
 /// The key of a new network: a given one, otherwise a random one (PLANUNG AK1).
@@ -441,11 +449,14 @@ fn profile_arg(a: &Args) -> R<String> {
     })
 }
 
-/// A network that is not written yet, its key and the file of its new root.
+/// The file of a new root and the root itself.
+type NewRoot = (PathBuf, Root);
+
+/// A network that is not written yet, its key and its new root.
 struct NewNetwork {
     net: Network,
     key: String,
-    root: Option<PathBuf>,
+    root: Option<NewRoot>,
 }
 
 fn new_network_of(a: &Args, project: &str, dir: &Path, name: &str, io: &mut Io) -> R<NewNetwork> {
@@ -507,16 +518,45 @@ fn new_network(a: &Args, io: &mut Io) -> R<()> {
     ));
     // whoever loses one of them has to set up the network again (PLANUNG AK6)
     let file = format!("networks/{name}/{APP_KEY_FILE}");
-    io.err(&match root {
-        Some(r) => msg(
-            io.lang,
-            "newNetworkBackup",
-            &p!("appKey" => file, "root" => r.display()),
-        ),
-        None => msg(io.lang, "newNetworkBackupKey", &p!("appKey" => file)),
-    });
+    if name == DEV {
+        // its own on each computer: whoever loses it creates it again
+        let root = root.as_ref().map(|(file, root)| (file.as_path(), root));
+        allow_noted(&project, root, io)?;
+    } else {
+        io.err(&match root {
+            Some((r, _)) => msg(
+                io.lang,
+                "newNetworkBackup",
+                &p!("appKey" => file, "root" => r.display()),
+            ),
+            None => msg(io.lang, "newNetworkBackupKey", &p!("appKey" => file)),
+        });
+    }
     let names = [project_name, name].into_iter().chain(services);
     warn_weak(&key, &names.collect::<Vec<_>>(), io);
+    Ok(())
+}
+
+/// `alligator dev`: the settings of a service that came with Git (PLANUNG SA4), as `new service` writes
+/// them. Nothing happens if there is a folder for it or no network `dev`.
+pub(crate) fn settings_in_dev(project: &Path, service: &str, io: &mut Io) -> R<()> {
+    let dir = project.join("networks").join(DEV);
+    if !dir.join("net.json").is_file() || dir.join(service).exists() || !valid_name(service) {
+        return Ok(());
+    }
+    let nets = networks(project)?;
+    let net = read_network(&dir, DEV)?;
+    let known = nets.iter().flat_map(|n| ports_of(&n.dir.join(service)));
+    let port = match known.into_iter().next() {
+        Some(p) => p,
+        None => free_port(&nets)?,
+    };
+    let key = match &net.app_key {
+        Some(_) => None, // it is in node.json
+        None => network_app_key(&dir, DEV, io)?,
+    };
+    write_settings(&dir.join(service), &net, service, port, key.as_deref(), io)?;
+    io.err(&msg(io.lang, "devSettings", &p!("name" => service)));
     Ok(())
 }
 

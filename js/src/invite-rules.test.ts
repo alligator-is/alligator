@@ -72,7 +72,7 @@ const bundleOf = (v: Value): TokenBundle => {
 	return { token: token!, ...(seal ? { seal } : {}), ...(rootPqKey ? { rootPqKey } : {}) };
 };
 const renew = async (n: NodeSetup, who: Uint8Array, ref: Uint8Array, at = Date.now()): Promise<TokenBundle> =>
-	bundleOf((await inviteRenewMethod(n, 66, { now: () => at }).handler!({ peer: who, method: "node.invite.renew", args: [ref], conn: undefined as unknown as RpcConn }, new AbortController().signal)) as Value);
+	bundleOf((await inviteRenewMethod(n, 66, { now: () => at }).handler!({ peer: who, method: "node.invite.renew", args: [ref], conn: undefined as unknown as RpcConn, node: undefined as never }, new AbortController().signal)) as Value);
 const grant = (root: Root, who: Uint8Array, o: { validS?: number; ago?: number; groups?: string[]; node?: Uint8Array; via?: Uint8Array[] } = {}) =>
 	issueInviteToken(root, { holder: who, groups: o.groups ?? ["chat"], validS: o.validS ?? 3600, ...(o.node ? { node: o.node } : {}), ...(o.via ? { via: o.via } : {}) }, nowS() - (o.ago ?? 0));
 
@@ -217,7 +217,7 @@ test("a report about a device counts only for who invited (IW2)", async (t) => {
 		show(b, who, record.redeemed[0]!.tokens[0]!);
 	};
 	for (const who of [inviter, victim]) await give(who);
-	const gone = (by: Uint8Array, who: Uint8Array) => outcome(() => inviteDeviceMethods(b).find((m) => m.name === "node.invite.gone")!.handler!({ peer: by, method: "node.invite.gone", args: [who], conn: undefined as unknown as RpcConn }, new AbortController().signal));
+	const gone = (by: Uint8Array, who: Uint8Array) => outcome(() => inviteDeviceMethods(b).find((m) => m.name === "node.invite.gone")!.handler!({ peer: by, method: "node.invite.gone", args: [who], conn: undefined as unknown as RpcConn, node: undefined as never }, new AbortController().signal));
 	const has = (who: Uint8Array) => loadInviteRecords(dirOf(b)).some((r) => r.redeemed.some((x) => toHex(x.peer) === toHex(who)));
 	const trust = { setup: b, ownRoot: ownRootOf(b), named: new Set<string>(), calls: () => [] };
 
@@ -268,7 +268,7 @@ test("closing keeps the tokens, revoking closes, too; an own device has one use 
 	const a = await node(t, 1);
 	const hook = createInviteHook(a);
 	const ms = adminInviteMethods(a, adminState());
-	const admin = (name: string, args: Value[]) => outcome(() => ms.find((m) => m.name === name)!.handler!({ peer: undefined, method: name, args, conn: undefined as unknown as RpcConn }, new AbortController().signal));
+	const admin = (name: string, args: Value[]) => outcome(() => ms.find((m) => m.name === name)!.handler!({ peer: undefined, method: name, args, conn: undefined as unknown as RpcConn, node: undefined as never }, new AbortController().signal));
 	const make = (o: object) => createInvite(dirOf(a), a.invite, a.identity.peerId, "test", [parseMultiaddr("/ip4/127.0.0.1/tcp/1")], { groups: ["chat"], confirm: false, ...o }, nowS());
 	const redeem = (text: string, who: number) => outcome(() => hook({ peer: peer(who), from: "192.0.2.1", args: [parseInvite(text).code], signal: new AbortController().signal }));
 
@@ -309,7 +309,7 @@ test("a redemption that runs does not open a closed invitation again (IW4)", asy
 	const args = [parseInvite(text).code];
 	await Promise.all([
 		...[8, 9].map((b) => hook({ peer: peer(b), from: "192.0.2.1", args, signal: new AbortController().signal })),
-		ms.find((m) => m.name === "admin.invites.close")!.handler!({ peer: undefined, method: "", args: [inviteRecordId(record)], conn: undefined as unknown as RpcConn }, new AbortController().signal),
+		ms.find((m) => m.name === "admin.invites.close")!.handler!({ peer: undefined, method: "", args: [inviteRecordId(record)], conn: undefined as unknown as RpcConn, node: undefined as never }, new AbortController().signal),
 	]);
 	const [r] = loadInviteRecords(dirOf(a));
 	assert.deepEqual([r!.uses, r!.redeemed.length], [0, 2]);
@@ -329,7 +329,7 @@ test("nobody becomes an own device without having asked for it (IW5)", async (t)
 	assert.equal(dialed, 0);
 	assert.equal(await outcome(() => acceptInviteWith({ dial, setup: b }, text({ device: true }), { device: true })), "503 inviting node unreachable");
 	const accept = adminInviteMethods(b, adminState(), undefined, dial).find((m) => m.name === "admin.invites.accept")!;
-	const call = (...args: Value[]) => outcome(() => accept.handler!({ peer: undefined, method: "", args, conn: undefined as unknown as RpcConn }, new AbortController().signal));
+	const call = (...args: Value[]) => outcome(() => accept.handler!({ peer: undefined, method: "", args, conn: undefined as unknown as RpcConn, node: undefined as never }, new AbortController().signal));
 	assert.equal(await call(text({ device: true })), "400 an invitation for an own device: accept it only with device");
 	assert.equal(await call(text({ device: true }), null, true), "503 inviting node unreachable");
 	assert.equal(await call(text({}), null, 1), "400 device must be bool");

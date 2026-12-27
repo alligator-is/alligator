@@ -11,14 +11,15 @@ import { dirname, join } from "node:path";
 import { bundleFromValue, bundleValue, createAccess, createTokenStore } from "./access.ts";
 import { createAuditLog, startAuditTimer } from "./audit.ts";
 import { addOwnRoot, addRoot, type Authorizer, createAuthorizer, revoke, rootPqKeyOf, setRootPqKey, setRootScope, tokenRef, type TokenBundle } from "./authorizer.ts";
+import { tokenHolders } from "./biscuit.ts";
 import { equalBytes, fromHex, toHex } from "./bytes.ts";
-import { keepPeer } from "./config-check.ts";
+import { keepPeer, peerEntries } from "./config-check.ts";
 import { decodeValue, encodeValue } from "./cbor.ts";
 import { type AccessFact, type InviteConfig, isWsListen, listenHostPort, type LoadedNode } from "./config.ts";
 import { createInviteBrake, createInviteHook, createInviteWaiting, heldFor, type InviteBrake, type InviteWaiting, loadInviteRoot, refreshKnownPeers } from "./invites.ts";
 import { createManifestCache } from "./manifest.ts";
 import { parseRootIdText, type Root, rootIdText } from "./roots.ts";
-import { createIdentity, type Identity, parsePeerIdText, peerIdText } from "./identity.ts";
+import { createIdentity, type Identity, parsePeerIdText, type PeerId, peerIdText } from "./identity.ts";
 import type { Limits } from "./limits.ts";
 import { networkKeys, type NodeKeys } from "./node-keys.ts";
 import type { HandshakeConfig } from "./noise.ts";
@@ -79,17 +80,35 @@ export function heldDir(path: string): string {
 /** Reads `held/`: one file per token, name = token-ref (hex), content as in `tokens/`. */
 export function loadHeld(dir: string): TokenBundle[] {
 	mkdirSync(dir, { recursive: true, mode: 0o700 });
-	const out: TokenBundle[] = [];
-	for (const f of readdirSync(dir).sort()) {
-		if (!/^[0-9a-f]{32}$/.test(f)) continue;
-		try {
-			const b = bundleFromValue(decodeValue(readFileSync(join(dir, f))));
-			if (b && toHex(tokenRef(b.token)) === f) out.push(b);
-		} catch {
-			// broken: skip
-		}
+	return readdirSync(dir)
+		.filter((f) => HELD_NAME.test(f))
+		.sort()
+		.flatMap((f) => readHeld(dir, f) ?? []);
+}
+
+/** Name of a token in `held/`: its token-ref (hex). */
+export const HELD_NAME = /^[0-9a-f]{32}$/;
+
+/** One token of `held/`; undefined if the file is broken or not the token of its name. */
+export function readHeld(dir: string, name: string): TokenBundle | undefined {
+	try {
+		const b = bundleFromValue(decodeValue(readFileSync(join(dir, name))));
+		return b && toHex(tokenRef(b.token)) === name ? b : undefined;
+	} catch {
+		return undefined;
 	}
-	return out;
+}
+
+/**
+ * Is `peer` the holder of the token? The instances of a service get the same folder `held/` with a
+ * token for each of them (PLANUNG SA5): a node takes only its own.
+ */
+export function isHolder(b: TokenBundle, peer: PeerId): boolean {
+	try {
+		return tokenHolders(b.token).some((h) => equalBytes(h, peer));
+	} catch {
+		return false;
+	}
 }
 
 /** Stores an own token in `held/<token-ref>` (atomically via a temporary file). */
@@ -205,7 +224,7 @@ export async function nodeFromConfig(n: LoadedNode, now: () => number = Date.now
 	const isOwn = (k: string) => toHex(keepPeer(k)) === toHex(identity.peerId);
 	const kept = c.connect ? c.connect.keep.findIndex(isOwn) : -1;
 	if (kept >= 0) throw new Error(`connect.keep[${kept}]: the own peer ID (format)`);
-	const named = Object.keys(c.peers).sort().find((k) => isOwn(c.peers[k]!));
+	const named = Object.keys(c.peers).sort().find((k) => peerEntries(c.peers[k]!).some(isOwn));
 	if (named !== undefined) throw new Error(`peers.${named}: the own peer ID (format)`);
 	const authorizer = await createAuthorizer({
 		profile: c.profile,
@@ -239,7 +258,7 @@ export async function nodeFromConfig(n: LoadedNode, now: () => number = Date.now
 	);
 	store.keysDir = keysDir;
 	revoke(authorizer, revokedIds(store));
-	const held = loadHeld(heldDir(n.path));
+	const held = loadHeld(heldDir(n.path)).filter((b) => isHolder(b, identity.peerId));
 	const access = createAccess(authorizer, { mode: c.mode, store: createTokenStore(join(dir, "tokens")), admissionMs: l.admissionS * 1000, trustGroupsFrom: c.trustGroupsFrom?.map(parseRootIdText) ?? null });
 	const audit = createAuditLog({ dir: join(dir, "audit"), ...c.log });
 	startAuditTimer(audit); // retention daily even without new entries (13.3)
@@ -294,11 +313,12 @@ export async function nodeFromConfig(n: LoadedNode, now: () => number = Date.now
 export function keepForeignToken(n: NodeSetup, rootId: Uint8Array, b: TokenBundle, from?: HeldFrom): Uint8Array {
 	const ref = tokenRef(b.token);
 	const dir = heldDir(n.path);
+	// first what belongs to it: a node that reads the folder meanwhile shows it to nobody else (SA2)
+	saveHeldRoot(dir, ref, rootId);
+	if (from) saveHeldFrom(dir, ref, from);
 	if (!n.held.some((x) => equalBytes(tokenRef(x.token), ref))) {
 		saveHeld(dir, b);
 		n.held.push(b);
 	}
-	saveHeldRoot(dir, ref, rootId);
-	if (from) saveHeldFrom(dir, ref, from);
 	return ref;
 }

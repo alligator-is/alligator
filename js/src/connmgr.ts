@@ -28,7 +28,7 @@ import { monotonicNow } from "./clock.ts";
 import { PUNCH_WAIT_CHANGED_MS, punchFailed, punchNetChanged, punchRetryIn, punchSucceeded, type PunchWait } from "./punch-wait.ts";
 import { appCalls } from "./goaway.ts";
 import { abortReason, remoteDescription } from "./rpc-outbound.ts";
-import { GOAWAY, goawayRpc, goingAway, invokeName, isCallError, remoteManifest, type RpcConn } from "./rpc.ts";
+import { type CallError, callError, GOAWAY, goawayRpc, goingAway, invokeName, isCallError, remoteManifest, type RpcConn } from "./rpc.ts";
 
 /** State of a peer as `onPeer` reports it (PLANUNG, states of the connection manager). */
 export type PeerState = "idle" | "connecting" | "direct" | "relayed" | "punching" | "backoff" | "closing";
@@ -95,6 +95,8 @@ export type Manager = {
 	 * `"nat": {"punch": true}` and `"connect": {"punch": true}` (VM7).
 	 */
 	punch?: (relayed: RpcConn, signal: AbortSignal) => Promise<RpcConn>;
+	/** Why a peer may not let this node in: no token for it, or one that has ended (PLANUNG SA3). */
+	noToken?: (peer: PeerId) => Promise<string | undefined>;
 	/** waiting times of hole punching per peer (hex) after failures (VM7) */
 	punchWaits: Map<string, PunchWait>;
 	/** when the network changed last (NW3) */
@@ -130,7 +132,7 @@ export type Kept = {
  */
 export type Backoff = { failures: number; until: number; hints: Set<string>; seq?: number; reason?: string; timer?: ReturnType<typeof setTimeout> };
 
-export type ManagerOptions = { onPeer?: Manager["onPeer"]; now?: () => number; random?: () => number; seqOf?: Manager["seqOf"]; search?: boolean; punch?: Manager["punch"] };
+export type ManagerOptions = { onPeer?: Manager["onPeer"]; now?: () => number; random?: () => number; seqOf?: Manager["seqOf"]; search?: boolean; noToken?: Manager["noToken"]; punch?: Manager["punch"] };
 
 export function createManager(self: PeerId, dial: Manager["dial"], o: ManagerOptions = {}): Manager {
 	const pool = createPool(self, () => Promise.reject(alligatorError("unreachable", "no address")));
@@ -148,6 +150,7 @@ export function createManager(self: PeerId, dial: Manager["dial"], o: ManagerOpt
 		seqOf: o.seqOf ?? (() => undefined),
 		search: o.search ?? true,
 		...(o.punch ? { punch: o.punch } : {}),
+		...(o.noToken ? { noToken: o.noToken } : {}),
 		punchWaits: new Map(),
 		netChanged: Number.NEGATIVE_INFINITY,
 		punching: new Map(),
@@ -542,16 +545,26 @@ function pauseFor(ms: number, signal: AbortSignal | undefined): Promise<boolean>
 /**
  * Calls `name` at `peer` (VM16): after `421` again and again, see `callRepeating`. If the connection
  * was lost (`502`), the handler may have run; then once more if `$describe` says that this does no
- * harm (`"idempotent": true`).
+ * harm (`"idempotent": true`). Not if the peer probably never let this side in: it would only wait
+ * for the same end again.
  */
 export async function managerCall(m: Manager, peer: PeerId, name: string, args: Value[] = [], o: ConnectOptions = {}): Promise<Value> {
 	const over: { conn?: RpcConn } = {};
 	try {
 		return await callRepeating(m, peer, name, args, o, over);
 	} catch (e) {
-		if (!isCallError(e, CODE.connectionLost) || !over.conn || !(await mayRunTwice(m, peer, name, o, over.conn))) throw e;
+		if (isCallError(e, CODE.forbidden)) throw await withReason(m, peer, e);
+		if (!isCallError(e, CODE.connectionLost) || !over.conn) throw e;
+		if (!wasLetIn(over.conn.answered, over.conn.known, monotonicNow() - over.conn.opened)) throw await withReason(m, peer, e);
+		if (!(await mayRunTwice(m, peer, name, o, over.conn))) throw e;
 	}
 	return callRepeating(m, peer, name, args, o, over);
+}
+
+/** The same error, and why, if this node has no token for the peer or none that still holds (PLANUNG SA3). */
+async function withReason(m: Manager, peer: PeerId, e: CallError): Promise<CallError> {
+	const why = e.callMessage ? undefined : await m.noToken?.(peer).catch(() => undefined);
+	return why ? callError(e.callCode, why) : e;
 }
 
 /** A connection that ended sooner did not end because the peer does not let this side in: `admissionS` is 10 s by default. */
@@ -570,11 +583,9 @@ export function wasLetIn(answered: boolean, known: boolean, openMs: number): boo
 
 /**
  * Does no harm come from running `name` twice? `$describe` says so: that of the lost connection if
- * it is known, otherwise asked over the next one, within the deadline for a setup. Not if the peer
- * probably never let this side in: it would only wait for the same end again.
+ * it is known, otherwise asked over the next one, within the deadline for a setup.
  */
 async function mayRunTwice(m: Manager, peer: PeerId, name: string, o: ConnectOptions, lost: RpcConn): Promise<boolean> {
-	if (!wasLetIn(lost.answered, lost.known, monotonicNow() - lost.opened)) return false;
 	const deadline = AbortSignal.timeout(o.timeoutMs ?? CONNECT_TIMEOUT_MS);
 	const signal = o.signal ? AbortSignal.any([o.signal, deadline]) : deadline;
 	const says = async (c: RpcConn) => ((await remoteDescription(c, name, signal)) as { idempotent?: Value } | undefined)?.idempotent === true;

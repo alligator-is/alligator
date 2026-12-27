@@ -17,7 +17,7 @@ import { FEATURE_GUESTS } from "./hello.ts";
 import { loadNodeConfig, type NodeConfigFile } from "./config.ts";
 import { isQuicListen } from "./config-values.ts";
 import { isWeakAppKey } from "./config-mainline.ts";
-import { keepHints, keepPeer } from "./config-check.ts";
+import { keepHints, keepPeer, peerEntries } from "./config-check.ts";
 import { createHolds, holdMethods } from "./hold.ts";
 import { alligatorError } from "./errors.ts";
 import { peerIdText, type PeerId } from "./identity.ts";
@@ -65,6 +65,8 @@ import { reachHeard, reachRecord, startReach, type Heard } from "./reach.ts";
 import { publishRecord, relayUses, startRelays, type OwnRecord, type RelayLoops } from "./relayuse.ts";
 import { adminPrivacyMethods } from "./privacy.ts";
 import { acceptInviteWith, ADMIN_INVITE_IDS, adminInviteMethods, confirmInvite, heldFor, INVITE_RENEW_CHECK_MS, listenMultiaddrs, refreshKnownPeers, renewHeldInvites, sweepInviteBrake, syncInvites, type InviteAccepted, type InviteAcceptOptions, type InvitePending } from "./invites.ts";
+import { createHeldWatch, endingTokens, heldWatchTick, missingToken, type TokenEnd } from "./held-watch.ts";
+import { createNodeSlot, methodWithNode } from "./call-node.ts";
 import { closeRpc, createService, loadCalls, remoteManifest, serveRpc, type RpcConn, type ServiceMethod } from "./rpc.ts";
 import type { Value } from "./cbor.ts";
 import { KIND } from "./manifest.ts";
@@ -80,6 +82,8 @@ export type RunOptions = {
 	methods?: ServiceMethod[];
 	/** Reports errors of own handlers (SPEC 6.2, 9.3), e.g. to a log. */
 	onHandlerError?: (method: string, error: unknown) => void;
+	/** An own token in `held/` ends within 14 days, or has ended; worth a line in the log. Once each. */
+	onTokenEnds?: (t: TokenEnd) => void;
 	/**
 	 * Decides a redemption of an invitation with `confirm` (PLANUNG EL14): show label, peer
 	 * and groups to a human; `true` confirms. `admin.invites.confirm` may decide as well,
@@ -172,8 +176,10 @@ export type RunningNode = {
 	connect(peer: PeerId, opts?: ConnectOptions): Promise<RpcConn>;
 	/** A call at the peer; see `nodeCall`. */
 	call(peer: PeerId, name: string, args?: Value[], opts?: ConnectOptions): Promise<Value>;
-	/** The peer ID of a name under `peers` in node.json; see `namedPeer`. */
-	named(name: string): PeerId;
+	/** The peer IDs of a name under `peers` in node.json; see `namedPeer` and `namedPeers`. */
+	named(name: string): PeerId[];
+	/** Why this node cannot call `peer`, if it has no token for it or none that still holds (PLANUNG SA3). */
+	noToken(peer: PeerId): Promise<string | undefined>;
 	/** The open connections to the peer, also those being closed; see `nodeConns`. */
 	conns(peer: PeerId): RpcConn[];
 	/** Takes a signed address record into the address book; see `nodeAddRecord`. */
@@ -253,11 +259,17 @@ export function nodeCall(n: RunningNode, peer: PeerId, name: string, args: Value
 /**
  * The peer ID of a name under `peers` in node.json (11.4), where `alligator allow` enters the
  * services this node may call; the addresses of a ticket there are hints of every connection to
- * it. Fails with the code `config` if the name is missing.
+ * it. If the name stands for several instances, it is the first one; `namedCall` spreads the calls
+ * over all of them. Fails with the code `config` if the name is missing.
  *
  *   await nodeCall(n, namedPeer(n, "images"), "images.resize", [800]);
  */
 export function namedPeer(n: RunningNode, name: string): PeerId {
+	return n.named(name)[0]!;
+}
+
+/** The peer IDs of all instances of a name under `peers` in node.json (11.4), in the order there. */
+export function namedPeers(n: RunningNode, name: string): PeerId[] {
 	return n.named(name);
 }
 
@@ -382,6 +394,8 @@ export async function runNode(path: string, opts: RunOptions = {}): Promise<Runn
 	// holding connections without bytes (PLANUNG VM10): at most limits.holds in the node
 	const holds = createHolds(c.limits.holds);
 	admin.groups = () => heldGroups(setup.authorizer, id.peerId, setup.held, new Date());
+	const held = createHeldWatch({ setup, conns: () => admin.conns.keys(), now: opts.now ?? Date.now, onTokenEnds: opts.onTokenEnds });
+	admin.tokensEnd = () => endingTokens(held);
 	// Load reports only on request of the node (12.5, 13.2)
 	const load = c.load
 		? loadMethods(createLoadMeter({ hw: c.hw ?? undefined, max: c.limits.inboundCalls, open: () => [...admin.conns.keys()].reduce((n, conn) => n + loadCalls(conn), 0) }))
@@ -411,7 +425,7 @@ export async function runNode(path: string, opts: RunOptions = {}): Promise<Runn
 	const trust: KeyTrust = {
 		setup,
 		ownRoot: ownRootOf(setup),
-		named: new Set([...(connect?.keep ?? []), ...Object.values(c.peers)].map(keepPeer).concat(c.relay.use.flatMap((a) => relayBase(parseMultiaddr(a))?.relay ?? [])).map(toHex)),
+		named: new Set([...(connect?.keep ?? []), ...Object.values(c.peers).flatMap(peerEntries)].map(keepPeer).concat(c.relay.use.flatMap((a) => relayBase(parseMultiaddr(a))?.relay ?? [])).map(toHex)),
 		calls: () => [
 			...[...service.handlers.values()].map((m) => ({ method: m.name, kind: m.kind ?? KIND.call, args: [] })),
 			...Object.keys(c.forward).map((name) => ({ method: FORWARD_OPEN, kind: KIND.duplex, args: [name] })),
@@ -441,8 +455,10 @@ export async function runNode(path: string, opts: RunOptions = {}): Promise<Runn
 		for (const conn of admin.conns.keys()) closeExcluded(conn);
 	};
 	const punch = createPunch({ hs: setup.handshake, hello, tokens: tokensFor, conns: () => [...admin.conns.keys()] });
+	const slot = createNodeSlot();
 	const service = createService([
-		...(opts.methods ?? []),
+		// the own methods get the node with each call, as soon as it runs (SA1)
+		...(opts.methods ?? []).map((m) => methodWithNode(m, slot)),
 		...adminMethods(admin),
 		...adminWriteMethods(setup, ADMIN_WRITE_IDS, { conns: () => [...admin.conns.keys()] }),
 		...adminPrivacyMethods(setup, admin),
@@ -469,6 +485,7 @@ export async function runNode(path: string, opts: RunOptions = {}): Promise<Runn
 	const now = opts.now ?? Date.now;
 	// waiting times and limits: monotonic, so that setting the system clock back stretches nothing (CI13)
 	const clock = opts.now ?? monotonicNow;
+	const noToken = (peer: PeerId) => missingToken(setup, peer, now());
 	const mgr = createManager(id.peerId, (peer, hints, signal, how) => find(peer, hints, signal, how), {
 		...(opts.onPeer ? { onPeer: opts.onPeer } : {}),
 		now: clock,
@@ -476,13 +493,14 @@ export async function runNode(path: string, opts: RunOptions = {}): Promise<Runn
 		seqOf: (peer) => getAddressRecord(setup.lookup.book, peer, now())?.record.seq,
 		// "connect": false: no search, only the application's hints (VM19)
 		search: connect !== undefined,
+		noToken,
 		// hole punching by itself over a relay (VM7): "nat" and "connect" both allow it
 		...(c.nat.punch && connect?.punch ? { punch: (r: RpcConn, s: AbortSignal) => punchConn(punch, r, s) } : {}),
 	});
 	// the addresses of the tickets in node.json are hints of every connection to their peers:
 	// first those of kept peers (12.1), then those of other nodes by name (11.4)
-	for (const s of [...(connect?.keep ?? []), ...Object.keys(c.peers).sort().map((name) => c.peers[name]!)]) managerTicket(mgr, keepPeer(s), keepHints(s));
-	const names = new Map(Object.entries(c.peers).map(([name, s]) => [name, keepPeer(s)]));
+	for (const s of [...(connect?.keep ?? []), ...Object.keys(c.peers).sort().flatMap((name) => peerEntries(c.peers[name]!))]) managerTicket(mgr, keepPeer(s), keepHints(s));
+	const names = new Map(Object.entries(c.peers).map(([name, x]) => [name, peerEntries(x).map(keepPeer)]));
 	const named = (name: string) => {
 		const peer = names.get(name);
 		if (!peer) throw alligatorError("config", `no peer "${name}" under "peers" in node.json (alligator allow enters it)`);
@@ -704,7 +722,10 @@ export async function runNode(path: string, opts: RunOptions = {}): Promise<Runn
 			file: resolve(dirname(path), RENEWALS_FILE),
 			changed: closeAll,
 			read: () => shareKeys(share),
-			duty: () => keyDuty(renewer),
+			duty: () => {
+				void heldWatchTick(held).catch(() => {});
+				return keyDuty(renewer);
+			},
 			names: () => void pkarrPublish?.().catch(() => {}),
 			firm: () => firmIds(trust),
 			...(opts.keyTickMs ? { tickMs: opts.keyTickMs } : {}),
@@ -825,9 +846,13 @@ export async function runNode(path: string, opts: RunOptions = {}): Promise<Runn
 			return mainlineLookup(mainline.run.service, kNet(), peer);
 		};
 		const statusMainline = () => (mainline ? mainlineStatus(mainline) : null);
-		return { addRecord, dhtLookup: lookupDht, dhtStatus: statusDht, mainlineLookup: lookupMainline, mainlineStatus: statusMainline, peerId: id.peerId, peer: peerIdText(id.peerId), newKey: loaded.newKey, seedReadable: loaded.seedReadable, addresses, webSockets, local, discovery, ...(pkarrError !== undefined ? { pkarrError } : {}), ...(mdnsPort !== undefined ? { mdnsPort } : {}), ...(run ? { dhtPort: run.service.port } : {}), ...(run?.service.portTaken !== undefined ? { dhtPortTaken: run.service.portTaken } : {}), close, dial, holePunch, reach, acceptInvite, renewInvites, syncInvites: syncNow, connect: connectTo, call, named, conns };
+		const node: RunningNode = { addRecord, dhtLookup: lookupDht, dhtStatus: statusDht, mainlineLookup: lookupMainline, mainlineStatus: statusMainline, peerId: id.peerId, peer: peerIdText(id.peerId), newKey: loaded.newKey, seedReadable: loaded.seedReadable, addresses, webSockets, local, discovery, ...(pkarrError !== undefined ? { pkarrError } : {}), ...(mdnsPort !== undefined ? { mdnsPort } : {}), ...(run ? { dhtPort: run.service.port } : {}), ...(run?.service.portTaken !== undefined ? { dhtPortTaken: run.service.portTaken } : {}), close, dial, holePunch, reach, acceptInvite, renewInvites, syncInvites: syncNow, connect: connectTo, call, named, noToken, conns };
+		void heldWatchTick(held).catch(() => {});
+		slot.set(node);
+		return node;
 	} catch (e) {
 		await close();
+		slot.set(undefined);
 		throw e;
 	}
 }

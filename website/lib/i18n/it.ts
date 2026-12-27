@@ -698,7 +698,7 @@ export const it: Dict = {
 					},
 					{
 						title: "Chiamare l’altro servizio",
-						text: "`named_peer` ricava dal nome il Peer ID. `node_call` si connette se serve e chiama il metodo. Entrambi hanno bisogno del nodo in esecuzione; `main.rs` lo mette in `NODE`.",
+						text: "`named_call` trova il servizio dal suo nome, si connette se serve e chiama il metodo. Per questo ha bisogno del nodo in esecuzione; ogni chiamata lo porta con sé: `c.node`.",
 					},
 					{
 						title: "Avviare entrambi",
@@ -710,15 +710,23 @@ export const it: Dict = {
 					},
 					{
 						title: "Rinnovare il token",
-						text: "Un token vale al massimo 90 giorni. Lo stesso comando lo sostituisce con uno nuovo. Poi riavvia `guests`: un servizio legge i suoi token all’avvio. Senza un token valido una chiamata finisce dopo circa dieci secondi con il codice 502.",
+						text: "Un token vale al massimo 90 giorni. Lo stesso comando lo sostituisce con uno nuovo. Un servizio in esecuzione se ne accorge entro dieci secondi, non serve riavviare nulla. Da 14 giorni prima della scadenza scrive una riga nel suo output. Se il token manca o è scaduto, lo dice l’errore della chiamata.",
 					},
 					{
 						title: "Vedere chi può chiamare chi",
 						text: "Per ogni rete l’elenco mostra ogni permesso e quanto dura ancora; da 14 giorni prima della fine conta i giorni. Sotto ci sono i diritti dei gruppi. Nel gruppo `users` si entra con un invito. Per questo nessun servizio deve essere in esecuzione.",
 					},
 					{
+						title: "Passare il progetto ad altri",
+						text: "La rete `dev` appartiene al tuo computer e non è in Git. Chi prende il progetto ne crea una volta una propria, con chiavi proprie e una propria passphrase; da te non serve nulla. `alligator allow` ha annotato in `project.json` chi può chiamare chi, quindi lì valgono subito gli stessi permessi. Poi si continua con `alligator dev`.",
+					},
+					{
 						title: "Sui server",
 						text: "In una rete per server ogni servizio crea lì la sua chiave, quindi il tuo computer non la conosce. Avvia entrambi i servizi sui loro server; ognuno mostra il suo Peer ID. Inseriscilo una volta, per `greeter` con l’indirizzo del suo server. Dopo `allow` copia `node.json` e la cartella `held` da `networks/prod/guests` sul server di `guests` e riavvialo. Abbiamo provato questo passo con entrambi i servizi su un solo computer, non con due server.",
+					},
+					{
+						title: "Più istanze",
+						text: "Se `greeter` gira su più server, ogni istanza ha una propria chiave. Inserisci ogni altra istanza con `--also` e permetti di nuovo la chiamata. `named_call` distribuisce allora le chiamate su tutte e ne prende un’altra se una non risponde; il codice non cambia. Se `guests` stesso ha più istanze, tutte ricevono la stessa cartella: ognuna ne prende solo il proprio token.",
 					},
 				],
 				test: [

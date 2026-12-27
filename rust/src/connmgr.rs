@@ -38,9 +38,9 @@ use crate::pool::{
     pool_peek, preferred,
 };
 use crate::rpc::{
-    CODE_CONNECTION_LOST, CODE_GOING_AWAY, CODE_UNREACHABLE, CallError, DEFAULT_DRAIN_GRACE,
-    GOAWAY_END, RpcConn, call_error, close_rpc, goaway_rpc, invoke_name, rpc_closed, rpc_done,
-    rpc_relayed, set_on_going_away,
+    CODE_CONNECTION_LOST, CODE_FORBIDDEN, CODE_GOING_AWAY, CODE_UNREACHABLE, CallError,
+    DEFAULT_DRAIN_GRACE, GOAWAY_END, RpcConn, call_error, close_rpc, goaway_rpc, invoke_name,
+    rpc_closed, rpc_done, rpc_relayed, set_on_going_away,
 };
 use crate::rpc_outbound::remote_description;
 use crate::transport::TransportError;
@@ -170,7 +170,11 @@ pub(crate) struct ManagerOptions {
     /// Hole punching over a relayed connection; `None` without `"nat": {"punch": true}` and
     /// `"connect": {"punch": true}` (VM7).
     pub(crate) punch: Option<crate::connmgr_punch::PunchFn>,
+    pub(crate) no_token: Option<NoTokenFn>,
 }
+
+/// Why a peer may not let this node in: no token for it, or one that has ended (PLANUNG SA3).
+pub(crate) type NoTokenFn = Arc<dyn Fn(&PeerId) -> Option<&'static str> + Send + Sync>;
 
 struct Outer {
     conn: RpcConn,
@@ -209,6 +213,7 @@ pub struct Manager {
     pub(crate) tickets: OnceLock<HashMap<PeerId, Vec<Vec<u8>>>>,
     /// hole punching by itself (VM7)
     pub(crate) punch: Option<crate::connmgr_punch::PunchFn>,
+    pub(crate) no_token: Option<NoTokenFn>,
     /// waiting times, running hole punchings and timers of kept peers (VM7); locked after
     /// `state` and the pool
     pub(crate) punching: Mutex<crate::connmgr_punch::AutoPunch>,
@@ -239,6 +244,7 @@ pub(crate) fn new_manager(self_id: PeerId, o: ManagerOptions) -> Arc<Manager> {
         keep: Mutex::default(),
         tickets: OnceLock::new(),
         punch: o.punch,
+        no_token: o.no_token,
         punching: Mutex::default(),
         net_conn: OnceLock::new(),
         ending: AtomicBool::new(false),
@@ -646,7 +652,8 @@ pub(crate) async fn connect_with(
 
 /// Calls `name` at `peer` (VM16): after 421 again and again, see [`call_repeating`]. If the
 /// connection was lost (502), the handler may have run; then once more if `$describe` says that
-/// this does no harm (`"idempotent": true`). Setup failures come as `CODE_UNREACHABLE`.
+/// this does no harm (`"idempotent": true`). Not if the peer probably never let this side in: it
+/// would only wait for the same end again. Setup failures come as `CODE_UNREACHABLE`.
 pub(crate) async fn manager_call(
     m: &Arc<Manager>,
     peer: &PeerId,
@@ -656,13 +663,30 @@ pub(crate) async fn manager_call(
 ) -> Result<Value, CallError> {
     let (r, c) = call_repeating(m, peer, name, &args, o).await;
     match (&r, c) {
-        (Err(e), Some(lost))
-            if e.code == CODE_CONNECTION_LOST && may_run_twice(m, peer, name, o, &lost).await =>
-        {
+        (Err(e), _) if e.code == CODE_FORBIDDEN => Err(with_reason(m, peer, e)),
+        (Err(e), Some(lost)) if e.code == CODE_CONNECTION_LOST => {
+            let answered = lost.state.lock().unwrap().answered;
+            let known = lost.manifest.get().is_some_and(|m| m.1);
+            if !was_let_in(answered, known, lost.opened.elapsed()) {
+                return Err(with_reason(m, peer, e));
+            }
+            if !may_run_twice(m, peer, name, o, &lost).await {
+                return r;
+            }
             call_repeating(m, peer, name, &args, o).await.0
         }
         _ => r,
     }
+}
+
+/// The same error, and why, if this node has no token for the peer or none that still holds
+/// (PLANUNG SA3).
+fn with_reason(m: &Manager, peer: &PeerId, e: &CallError) -> CallError {
+    let why = match (&e.message, &m.no_token) {
+        (None, Some(no_token)) => no_token(peer),
+        _ => None,
+    };
+    why.map_or_else(|| e.clone(), |why| call_error(e.code, Some(why)))
 }
 
 /// A connection that ended sooner did not end because the peer does not let this side in:
@@ -679,8 +703,7 @@ fn was_let_in(answered: bool, known: bool, open: Duration) -> bool {
 }
 
 /// Does no harm come from running `name` twice? `$describe` says so: that of the lost connection if
-/// it is known, otherwise asked over the next one, within the deadline for a setup. Not if the peer
-/// probably never let this side in: it would only wait for the same end again.
+/// it is known, otherwise asked over the next one, within the deadline for a setup.
 async fn may_run_twice(
     m: &Arc<Manager>,
     peer: &PeerId,
@@ -688,11 +711,6 @@ async fn may_run_twice(
     o: &ConnectOptions,
     lost: &RpcConn,
 ) -> bool {
-    let answered = lost.state.lock().unwrap().answered;
-    let known = lost.manifest.get().is_some_and(|m| m.1);
-    if !was_let_in(answered, known, lost.opened.elapsed()) {
-        return false;
-    }
     let ask = async {
         if let Ok(d) = remote_description(lost, name).await {
             return d;

@@ -1,10 +1,11 @@
 // Starts the node: node main.ts <path of node.json>. What it offers is in methods.ts.
-import { runNode } from "alligator"
+import { runNode, tokenEndText } from "alligator"
 import { methods } from "./methods.ts"
 
 const node = await runNode(process.argv[2] ?? "node/node.json", {
 	methods,
 	onHandlerError: (method, e) => console.error(`${method}: ${e instanceof Error ? e.message : e}`),
+	onTokenEnds: (t) => console.error(tokenEndText(t)),
 }).catch((e: Error) => {
 	console.error(e.message)
 	process.exit(1)
