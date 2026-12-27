@@ -113,6 +113,13 @@ func knowsFast(c *RPCConn, method uint64) func() bool {
 	return func() bool { return peerTakesFast(c, method) }
 }
 
+// keptFast reads what a connection keeps about fast data.
+func keptFast(c *RPCConn) (calls int, told bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return len(c.fast.calls), c.fast.told
+}
+
 func TestFastItems(t *testing.T) {
 	overAllWays(t, func(t *testing.T, _ *fastNode, c, _ *RPCConn) {
 		s, err := Source(quicContext(t), c, "ticks")
@@ -166,7 +173,7 @@ func TestFastSenderDoesNotWait(t *testing.T) {
 
 func TestFastInputAfterFastArrived(t *testing.T) {
 	overAllWays(t, func(t *testing.T, n *fastNode, c, s *RPCConn) {
-		if peerTakesFast(c, 22) || s.fast.told {
+		if _, told := keptFast(s); told || peerTakesFast(c, 22) {
 			t.Fatal("$fast before anybody needs it")
 		}
 		d, err := Duplex(quicContext(t), c, "moves")
@@ -194,9 +201,11 @@ func TestFastInputAfterFastArrived(t *testing.T) {
 		if err := StreamSend(quicContext(t), d, 1); !errors.Is(err, ErrStreamClosed) {
 			t.Fatalf("after the end: %v", err)
 		}
-		if len(c.fast.calls)+len(s.fast.calls) != 0 {
-			t.Fatal("ended calls are kept")
-		}
+		waitFor(t, "ended calls are kept", func() bool { // the service may end its side a little later
+			a, _ := keptFast(c)
+			b, _ := keptFast(s)
+			return a+b == 0
+		})
 	})
 }
 
