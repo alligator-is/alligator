@@ -186,7 +186,7 @@ async fn next_on(s: &mut QuicStream) -> Frame {
 }
 
 async fn until(what: &str, cond: impl Fn() -> bool) {
-    let end = Instant::now() + Duration::from_secs(3);
+    let end = Instant::now() + Duration::from_secs(15);
     while !cond() {
         assert!(Instant::now() < end, "{what}");
         sleep(Duration::from_millis(5)).await;
@@ -397,7 +397,7 @@ async fn more_calls_than_streams() {
     let cfg = RpcConfig {
         max_outbound: 2 * CALLS,
         ping_after: Some(Duration::from_millis(20)),
-        ping_timeout: Duration::from_secs(1),
+        ping_timeout: Duration::from_secs(5),
         ..RpcConfig::default()
     };
     let c = serve_rpc(dial(&e, &n).await.control, None, cfg);
@@ -409,7 +409,8 @@ async fn more_calls_than_streams() {
         .collect();
     let started = || p.started.load(SeqCst);
     until("not started", || started() == QUIC_CALLS as u64).await;
-    sleep(Duration::from_millis(1_500)).await; // without a stream for $ping the connection would be lost
+    // without a stream for $ping the connection would be lost after 5 s; 1 s was too short on a busy computer
+    sleep(Duration::from_millis(5_500)).await;
     assert!(!rpc_closed(&c));
     assert_eq!(started(), QUIC_CALLS as u64, "more calls than streams");
     p.release.send_replace(true);

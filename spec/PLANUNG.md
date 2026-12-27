@@ -798,6 +798,9 @@ QUIC-Adressen mit `400`. Alte und neue Knoten verstehen sich: QUIC-Adressen gehe
   sind solche Plätze wieder frei, und TCP ist nicht betroffen.
 - **QU4zzi, Go nimmt auch QUIC Version 2 an:** Die SPEC nennt Version 1 (3.2), `quic-go` lässt von sich aus auch Version 2 (RFC 9369) herein. Unsere Knoten
   wählen immer Version 1. Version 2 hat nur andere Kennzahlen; Noise und die Rechte sind dieselben. Bleibt so (Entscheid des Nutzers 2026-12-27).
+- **QU4zzj, `421` nach der einen Wiederholung (offen, 2026-12-27):** Wählen zwei Knoten einander im selben Moment, über QUIC und TCP, entstehen kurz mehrere Verbindungen, und die
+  überzähligen schließen. `nodeCall` wiederholt nach `421` genau einmal (6.4). Einmal auf GitHub sah der Aufrufer danach trotzdem `421`, vermutlich weil auch die zweite Verbindung
+  gerade schloss; nachgestellt ist es nicht. Es geht nichts verloren, der Handler lief sicher nicht. Möglich wäre, nach `421` öfter zu wiederholen, solange die Frist des Aufrufs läuft.
 
 #### UDX noch einmal angesehen (Frage des Nutzers, 2026-12-25)
 
@@ -1465,6 +1468,10 @@ Erster Lauf auf GitHub (2026-12-22, nach dem ersten Push von `master`): TS und A
   Zwischenspeicher wie auf GitHub nachgestellt; `go mod download all` behebt es. Wer Alligator installiert, ist nicht betroffen, dort fragt Go im Netz. (2) `nat`,
   „Netzwechsel“: Der Kernel dort entfernt mit der alten Adresse auch die neue (`promote_secondaries` ist aus), die Prüfung schaltet es jetzt selbst ein. (3) `nat`,
   UPnP: Dem Rechner fehlt das Modul `iptable_nat`, der Lauf lädt es jetzt vorher. Ob das dort genügt, zeigt erst der nächste Lauf.
+- **CI22 Am Tag der zweiten Alpha drei Prüfungen rot, bei demselben Commit, der zweimal grün war (2026-12-27):** (1) `more_calls_than_streams` in Rust unter Windows, zweimal: Der
+  Test verlangte auf jedes `$ping` eine Antwort in 1 s, nach dem Start von 224 Aufrufen in einem Programm ohne Optimierung. Hier mit drei Testdateien zugleich auf vier
+  Kernen nachgestellt: mit 1 s ging in 10 von 18 Läufen etwas schief, mit 5 s war die Verbindung in 18 Läufen nie geschlossen; mit beiden neuen Grenzen (5 s, Warten bis 15 s) 34 von 34
+  grün. Hat `$ping` wirklich keinen Stream, ist der Test weiter rot. (2) `interop/dht.ts`, einer von 132 Aufrufen zwischen zwölf Knoten endete mit `421`, siehe QU4zzj.
   Vielleicht dieselbe Ursache: Windows hat nur 16 384 Ports, und jede Verbindung belegt einen noch minutenlang.
 
 ### AV Aktuelle Versionen und Reihenfolge der Sprachen (Entscheidungen des Nutzers, 2026-12-26)
