@@ -1,4 +1,4 @@
-# Alligator v2 – Protokoll-Spezifikation (Entwurf 0.183)
+# Alligator v2 – Protokoll-Spezifikation (Entwurf 0.184)
 
 Ziel: verschlüsseltes Peer-to-Peer-RPC mit **minimalem Traffic**, nativ implementierbar in
 Rust, Go und JS/TS ohne FFI. Nachfolger von Alligator 1.x (secret-handshake +
@@ -2498,7 +2498,9 @@ Weiter gilt für das sanfte Schließen:
 - Ein Aufrufer lädt das Manifest des Gegenübers nur, wenn er den Hash noch nicht
   kennt, und erst vor dem ersten eigenen Aufruf. Er MUSS den Hash prüfen und SOLL
   Manifeste dauerhaft nach Hash zwischenspeichern. Passt das Ergebnis von `$manifest`
-  nicht zum Hash aus dem HELLO, MUSS er die Verbindung schließen.
+  nicht zum Hash aus dem HELLO, MUSS er die Verbindung schließen. Ein Knoten SOLL für alle seine
+  Verbindungen einen gemeinsamen Zwischenspeicher haben (seit 0.184, vorher einen je Verbindung), nach
+  Peer-ID und Hash und nur im Speicher (Grenzen in 9.2).
 - Beschreibungen, Usage-Texte usw. gehören **nicht** ins Manifest. Werkzeuge (CLI)
   holen sie bei Bedarf über eine eigene Methode.
 - Methoden-IDs vergibt der Aufgerufene. Er SOLL sie stabil halten (neue Methoden hinten
@@ -3449,7 +3451,7 @@ Jeder Knoten MUSS die folgenden Ressourcen begrenzen. Die Werte sind Empfehlunge
 | Token-Cache | 10 000 Einträge | am längsten nicht benutzten verdrängen |
 | Einträge pro Abfrage von `$revocations` (8.8) | 10 000 | Abfrage abbrechen, beim nächsten Intervall weiter |
 | Dauer einer Abfrage von `$revocations`, je Root (8.8, seit 0.161) | 30 s | Abfrage abbrechen, eine andere Verbindung fragen |
-| Manifest-Cache | 1 000 Einträge | am längsten nicht benutzten verdrängen |
+| Manifest-Cache | 1 000 Einträge und 8 MB, je Methode 64 Byte und ihr Name (seit 0.184) | am längsten nicht benutzten verdrängen |
 | Adress-Record | 16 Adressen, 1 KB (ohne `static-ek`) | Record verwerfen |
 | Cache statischer ML-KEM-Schlüssel | 10 000 Einträge | am längsten nicht benutzten verdrängen |
 | Abruf statischer Schlüssel (4.1) pro IP (ohne den lokalen Transport) | 10 pro Minute | Verbindung ohne Antwort schließen; Eintrag `rejected` mit `keyFetch` (9.3) |
@@ -4593,7 +4595,10 @@ angenommene, liegen in einem Pool je Peer-ID; welche davon bevorzugt wird, sagt 
   Aufruf selbst. Kennt er die Beschreibung noch nicht, fragt er sie über die neue Verbindung; so
   lange, höchstens die Frist für den Aufbau, wartet auch der Aufruf einer anderen Methode auf sein
   `502`. Kam über die abgebrochene Verbindung nie eine Antwort, endet er sofort: Dann hat die
-  Gegenseite den Aufrufer wohl nie zugelassen (8.10). Streams wiederholt der Manager nie.
+  Gegenseite den Aufrufer wohl nie zugelassen (8.10). War ihr Manifest schon bekannt (7), sagt das
+  wenig, denn dann ist der erste Aufruf auch die erste Frage. Der Manager wiederholt dann doch, wenn
+  die Verbindung weniger als 5 s oder mehr als 60 s offen war: Am Ende der Frist zur Zulassung
+  (`admissionS`, Standard 10 s, höchstens 60 s) lag es nicht. Streams wiederholt der Manager nie.
 - **Dauerhafte Peers** (seit 0.102): Die Peers aus `connect.keep` (11.4, Peer-ID oder
   Ticket, dessen Adressen Hinweise sind) baut der Manager beim Start auf und hält sie. Endet
   die Verbindung und gibt es keine andere, baut er sie nach 1 s ±20 % neu auf, nur nach dem Ende

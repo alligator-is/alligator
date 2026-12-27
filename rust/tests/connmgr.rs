@@ -569,9 +569,10 @@ async fn node_call_repeats_beyond_the_own_limit() {
 }
 
 /// Seed byte 9: `safe` (idempotent) and `once`; the first `losing` runs of them cut the connection. With
-/// `deaf` every connection ends before it answers anything, as for a caller that is not let in; then
-/// the counter counts the connections.
-async fn losing_node(losing: usize, deaf: bool) -> (Vec<u8>, Arc<AtomicUsize>) {
+/// "deaf" every connection ends before it answers anything, as for a caller that is not let in; then
+/// the counter counts the connections. With "wrong" its answer to `$manifest` is wrong, which costs
+/// whoever asks the connection.
+async fn losing_node(losing: usize, how: &'static str) -> (Vec<u8>, Arc<AtomicUsize>) {
     let ln = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let port = ln.local_addr().unwrap().port();
     let ran = Arc::new(AtomicUsize::new(0));
@@ -591,15 +592,18 @@ async fn losing_node(losing: usize, deaf: bool) -> (Vec<u8>, Arc<AtomicUsize>) {
         }
     };
     let idempotent = Value::Map(vec![(text("idempotent"), Value::Bool(true))]);
-    let service = create_service(vec![
+    let mut service = create_service(vec![
         method("safe", 8, Some(idempotent)),
         method("once", 9, None),
     ])
     .unwrap();
+    if how == "wrong" {
+        Arc::get_mut(&mut service).unwrap().manifest_bytes = vec![0x80];
+    }
     let conns = ran.clone();
     let cfg = NodeConfig {
         on_conn: Some(Arc::new(move |c| {
-            if deaf {
+            if how == "deaf" {
                 conns.fetch_add(1, Ordering::SeqCst);
                 close_rpc(&c);
             }
@@ -623,22 +627,47 @@ async fn node_call_repeats_idempotent_after_502() {
         let r = node_call(&a.n, &id(9), name, vec![text("x")], &o).await;
         r.map_err(|e| e.code)
     };
-    let (addr, ran) = losing_node(1, false).await;
+    let (addr, ran) = losing_node(1, "").await;
     let a = node("502-safe", "", 1, "", None).await;
     assert_eq!(call(&a, &addr, "safe").await, Ok(text("x")));
     assert_eq!(ran.load(Ordering::SeqCst), 2);
-    let (addr, ran) = losing_node(1, false).await;
+    let (addr, ran) = losing_node(1, "").await;
     let a = node("502-once", "", 2, "", None).await;
     assert_eq!(call(&a, &addr, "once").await, Err(CODE_CONNECTION_LOST));
     assert_eq!(ran.load(Ordering::SeqCst), 1);
     // the second connection is lost too
-    let (addr, ran) = losing_node(usize::MAX, false).await;
+    let (addr, ran) = losing_node(usize::MAX, "").await;
     let a = node("502-twice", "", 3, "", None).await;
     assert_eq!(call(&a, &addr, "safe").await, Err(CODE_CONNECTION_LOST));
     assert_eq!(ran.load(Ordering::SeqCst), 2);
     // no answer before the loss: the peer never let this side in (8.10)
-    let (addr, conns) = losing_node(0, true).await;
+    let (addr, conns) = losing_node(0, "deaf").await;
     let a = node("502-deaf", "", 4, "", None).await;
     assert_eq!(call(&a, &addr, "safe").await, Err(CODE_CONNECTION_LOST));
     assert_eq!(conns.load(Ordering::SeqCst), 1);
+}
+
+/// A node asks for the manifest of a peer once, not once per connection (VM23).
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn manifest_once_per_node() {
+    let a = node("manifest-once", "", 1, "", None).await;
+    let cases = [
+        (0, "", 1),
+        (0, "wrong", 1),
+        // the first call of a connection is lost: repeated, though nothing has come over it before (VM16)
+        (1, "wrong", 2),
+    ];
+    for (losing, how, want) in cases {
+        let (addr, ran) = losing_node(losing, how).await;
+        let o = ConnectOptions {
+            addrs: vec![addr],
+            timeout: None,
+        };
+        let r = node_call(&a.n, &id(9), "safe", vec![text("x")], &o).await;
+        assert_eq!(r.map_err(|e| e.code), Ok(text("x")), "{losing} {how}");
+        assert_eq!(ran.load(Ordering::SeqCst), want, "{losing} {how}");
+        let c = node_connect(&a.n, &id(9), &o).await.unwrap();
+        close_rpc(&c);
+        rpc_done(&c).await;
+    }
 }

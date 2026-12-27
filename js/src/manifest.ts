@@ -21,6 +21,9 @@ export function isProtocolId(id: number): boolean {
 /** Upper bound of the manifest cache (PLANUNG S5). */
 export const DEFAULT_MANIFEST_CACHE_SIZE = 1000;
 
+/** Upper bound of the manifest cache in bytes, about what the manifests take in memory (SPEC 9.2). */
+export const MANIFEST_CACHE_BYTES = 8 * 1024 * 1024;
+
 /** An entry of the manifest: method name, ID and kind (`KIND`). */
 export type Method = { name: string; id: number; kind: number };
 
@@ -110,31 +113,46 @@ export function findMethod(methods: Method[], name: string): Method | undefined 
 	return methods[lo]?.name === name ? methods[lo] : undefined;
 }
 
-/** Cache of checked manifests by (peer ID, manifest-hash) with upper bound and LRU (PLANUNG S5). */
-export type ManifestCache = { max: number; entries: Map<string, Method[]> };
+/**
+ * Cache of checked manifests by (peer ID, manifest-hash) with LRU, bounded by number and by bytes
+ * (PLANUNG S5, VM23). A node has one for all its connections (SPEC 7).
+ */
+export type ManifestCache = { max: number; maxBytes: number; bytes: number; entries: Map<string, { methods: Method[]; bytes: number }> };
 
 /** Creates an empty cache; `max` ≤ 0 means `DEFAULT_MANIFEST_CACHE_SIZE`. */
 export function createManifestCache(max = DEFAULT_MANIFEST_CACHE_SIZE): ManifestCache {
-	return { max: max > 0 ? max : DEFAULT_MANIFEST_CACHE_SIZE, entries: new Map() };
+	return { max: max > 0 ? max : DEFAULT_MANIFEST_CACHE_SIZE, maxBytes: MANIFEST_CACHE_BYTES, bytes: 0, entries: new Map() };
 }
+
+/** About what a manifest takes in memory: 64 bytes per method and its name. */
+const manifestBytes = (methods: Method[]) => methods.reduce((n, m) => n + 64 + m.name.length, 0);
 
 const cacheKey = (peer: PeerId, hash: Uint8Array) => toHex(peer) + ":" + toHex(hash);
 
 /** The cached manifest of the peer with this hash, or `undefined`; marks it as most recently used. */
 export function cacheGet(c: ManifestCache, peer: PeerId, hash: Uint8Array): Method[] | undefined {
 	const k = cacheKey(peer, hash);
-	const m = c.entries.get(k);
-	if (m !== undefined) {
+	const e = c.entries.get(k);
+	if (e !== undefined) {
 		c.entries.delete(k); // to the end = most recently used
-		c.entries.set(k, m);
+		c.entries.set(k, e);
 	}
-	return m;
+	return e?.methods;
 }
 
-/** Stores a checked manifest; above `max` the least recently used entries are dropped. */
+/**
+ * Stores a checked manifest; above `max` or `maxBytes` the least recently used entries are dropped, one
+ * that is too large alone at once (its connection still has it).
+ */
 export function cachePut(c: ManifestCache, peer: PeerId, hash: Uint8Array, methods: Method[]): void {
 	const k = cacheKey(peer, hash);
-	c.entries.delete(k);
-	c.entries.set(k, methods);
-	while (c.entries.size > c.max) c.entries.delete(c.entries.keys().next().value!);
+	const drop = (key: string) => {
+		c.bytes -= c.entries.get(key)?.bytes ?? 0;
+		c.entries.delete(key);
+	};
+	drop(k);
+	const bytes = manifestBytes(methods);
+	c.entries.set(k, { methods, bytes });
+	c.bytes += bytes;
+	while (c.entries.size > c.max || c.bytes > c.maxBytes) drop(c.entries.keys().next().value!);
 }

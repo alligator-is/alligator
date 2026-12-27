@@ -453,6 +453,7 @@ func NodeFromConfig(n *LoadedNode, now time.Time) (*NodeSetup, error) {
 			HandlerTimeout:   handler,
 			Tokens:           held,
 			Lookup:           lookup,
+			Cache:            NewManifestCache(0), // one for all connections (7)
 		},
 		Lookup:     lookup,
 		Listen:     listen,

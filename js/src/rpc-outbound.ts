@@ -125,12 +125,19 @@ export async function invoke(c: RpcConn, method: number, args: Value[] = [], sig
 	return finalOf(c, await openCall(c, method, KIND.call, args, signal), signal);
 }
 
-/** Manifest of the remote side: from the cache or via `$manifest`, checked against the hash from the HELLO. */
+/**
+ * Manifest of the remote side, once per connection: from the cache of the node (SPEC 7) or via
+ * `$manifest`, checked against the hash from the HELLO.
+ */
 export async function remoteManifest(c: RpcConn, signal?: AbortSignal): Promise<Method[]> {
+	if (c.manifest) return c.manifest;
 	const hash = c.sc.remoteHello!.manifestHash ?? EMPTY_MANIFEST_HASH;
 	const peer = c.peer ?? new Uint8Array(0);
-	const cached = cacheGet(c.cache, peer, hash);
-	if (cached) return cached;
+	const cached = c.cache && cacheGet(c.cache, peer, hash);
+	if (cached) {
+		c.known = true;
+		return (c.manifest = cached);
+	}
 	const res = await invoke(c, METHOD.manifest, [], signal);
 	let ms: Method[];
 	try {
@@ -139,8 +146,8 @@ export async function remoteManifest(c: RpcConn, signal?: AbortSignal): Promise<
 		closeRpc(c); // wrong manifest: the remote side misbehaves
 		throw e;
 	}
-	cachePut(c.cache, peer, hash, ms);
-	return ms;
+	if (c.cache) cachePut(c.cache, peer, hash, ms);
+	return (c.manifest = ms);
 }
 
 /** Calls a method by its name (loads the manifest if needed). */

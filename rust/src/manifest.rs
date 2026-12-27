@@ -6,6 +6,7 @@ use crate::hello::HASH_SIZE;
 use crate::identity::PeerId;
 use blake2::{Blake2s256, Digest};
 use std::collections::{HashMap, HashSet};
+use std::sync::Arc;
 
 /// Kinds of a call (SPEC 6).
 pub const KIND_CALL: u8 = 0;
@@ -49,6 +50,9 @@ pub fn is_protocol_id(id: u64) -> bool {
 
 /// Upper bound of the manifest cache (PLANUNG S5).
 pub const DEFAULT_MANIFEST_CACHE_SIZE: usize = 1000;
+
+/// Upper bound of the manifest cache in bytes, about what the manifests take in memory (SPEC 9.2).
+pub const MANIFEST_CACHE_BYTES: usize = 8 << 20;
 
 /// Error when reading or checking a manifest.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -199,12 +203,20 @@ pub fn find_method<'a>(methods: &'a [Method], name: &str) -> Option<&'a Method> 
         .map(|i| &methods[i])
 }
 
-/// Cache of verified manifests by (peer ID, manifest-hash) with upper bound and LRU
-/// (PLANUNG S5). Put it in a `Mutex` for multiple tasks.
+/// Cache of verified manifests by (peer ID, manifest-hash) with LRU, bounded by number and by bytes
+/// (PLANUNG S5, VM23). A node has one for all its connections (SPEC 7), in a `Mutex`.
 pub struct ManifestCache {
     pub max: usize,
+    pub max_bytes: usize,
+    bytes: usize,
     tick: u64,
-    entries: HashMap<(PeerId, Vec<u8>), (u64, Vec<Method>)>,
+    entries: HashMap<(PeerId, Vec<u8>), CacheEntry>,
+}
+
+struct CacheEntry {
+    used: u64,
+    bytes: usize,
+    methods: Arc<Vec<Method>>,
 }
 
 /// `max == 0` = [`DEFAULT_MANIFEST_CACHE_SIZE`].
@@ -215,34 +227,43 @@ pub fn create_manifest_cache(max: usize) -> ManifestCache {
         } else {
             max
         },
+        max_bytes: MANIFEST_CACHE_BYTES,
+        bytes: 0,
         tick: 0,
         entries: HashMap::new(),
     }
 }
 
 /// The cached manifest of the peer with this manifest-hash, if any; counts as a use.
-pub fn cache_get(c: &mut ManifestCache, peer: &PeerId, hash: &[u8]) -> Option<Vec<Method>> {
+pub fn cache_get(c: &mut ManifestCache, peer: &PeerId, hash: &[u8]) -> Option<Arc<Vec<Method>>> {
     c.tick += 1;
     let tick = c.tick;
     let e = c.entries.get_mut(&(peer.clone(), hash.to_vec()))?;
-    e.0 = tick;
-    Some(e.1.clone())
+    e.used = tick;
+    Some(e.methods.clone())
 }
 
-/// Stores a verified manifest; above the upper bound the least recently used entry goes.
-pub fn cache_put(c: &mut ManifestCache, peer: &PeerId, hash: &[u8], methods: Vec<Method>) {
+/// Stores a verified manifest; above an upper bound the least recently used entries go, one that is
+/// too large alone at once (its connection still has it).
+pub fn cache_put(c: &mut ManifestCache, peer: &PeerId, hash: &[u8], methods: Arc<Vec<Method>>) {
     c.tick += 1;
-    c.entries
-        .insert((peer.clone(), hash.to_vec()), (c.tick, methods));
-    while c.entries.len() > c.max {
-        let oldest = c
-            .entries
-            .iter()
-            .min_by_key(|(_, (t, _))| *t)
-            .map(|(k, _)| k.clone());
-        if let Some(k) = oldest {
-            c.entries.remove(&k);
-        }
+    // about what it takes in memory
+    let bytes = methods.iter().map(|m| 64 + m.name.len()).sum();
+    c.bytes += bytes;
+    let e = CacheEntry {
+        used: c.tick,
+        bytes,
+        methods,
+    };
+    if let Some(old) = c.entries.insert((peer.clone(), hash.to_vec()), e) {
+        c.bytes -= old.bytes;
+    }
+    while c.entries.len() > c.max || c.bytes > c.max_bytes {
+        let oldest = c.entries.iter().min_by_key(|(_, e)| e.used);
+        let Some(k) = oldest.map(|(k, _)| k.clone()) else {
+            break;
+        };
+        c.bytes -= c.entries.remove(&k).map_or(0, |e| e.bytes);
     }
 }
 

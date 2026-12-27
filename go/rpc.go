@@ -61,7 +61,8 @@ type RPCConfig struct {
 	// MaxBufferedBytes is the byte budget for ITEMs the application has not yet
 	// picked up (SPEC 6.5, 9.2); above it, no more is read from the socket. 0 = 8 MB.
 	MaxBufferedBytes int
-	// Cache for manifests of the other side; nil = separate cache per connection.
+	// Cache for manifests of the other side, for several connections; a node has one for all (SPEC 7).
+	// nil = none: each connection asks for the manifest itself.
 	Cache *ManifestCache
 	// OnHandlerError reports errors of own handlers that do not go to the other side
 	// (SPEC 6, 9.3): errors and crashes of NOTIFY handlers and everything that goes out
@@ -193,7 +194,10 @@ type RPCConn struct {
 	unknownRoots map[string]time.Time
 	lastRecv     time.Time // last received message (for $ping, LB2)
 	answered     bool      // the other side has answered a call of this side: it lets it in (8.10)
-	pinging      bool      // a $ping is under way
+	manifest     []Method  // of the other side, once hasManifest
+	hasManifest  bool
+	known        bool // the manifest came from the cache: the other side has let this side in before
+	pinging      bool // a $ping is under way
 	// the read loop waits (6.5), and until when it last did: what the peer sent meanwhile was not
 	// read, so no $ping counts against it
 	paused    bool
@@ -295,9 +299,6 @@ func ServeRPC(sc *SecureConn, svc *Service, cfg RPCConfig) *RPCConn {
 	}
 	if cfg.MaxBufferedBytes <= 0 {
 		cfg.MaxBufferedBytes = DefaultMaxBuffered
-	}
-	if cfg.Cache == nil {
-		cfg.Cache = NewManifestCache(16)
 	}
 	c := &RPCConn{
 		SC: sc, Peer: sc.RemotePeerID, svc: svc, cfg: cfg,

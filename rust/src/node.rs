@@ -18,6 +18,7 @@ use crate::discover::Clock;
 use crate::identity::{Identity, PeerId, Profile, create_identity};
 use crate::key_todo::{KeyTodo, load_key_todo};
 use crate::limits::Limits;
+use crate::manifest::{ManifestCache, create_manifest_cache};
 use crate::node_keys::{NodeKeys, create_node_keys, network_keys};
 use crate::noise::HandshakeConfig;
 use crate::revocations::{
@@ -52,6 +53,8 @@ pub struct NodeSetup {
     pub ws_listen: Vec<crate::multiaddr::WsTarget>,
     /// QUIC addresses from `listen` as `host:port` (SPEC 3.2).
     pub quic_listen: Vec<String>,
+    /// Manifests of the other nodes, for all connections (7).
+    pub manifests: Arc<Mutex<ManifestCache>>,
     /// `proxy` from node.json for the node's own dials (3.1).
     pub proxy: crate::proxy::ProxySetting,
     /// Own record and record store for `$lookup` (SPEC 2, 7.1).
@@ -503,6 +506,7 @@ pub fn node_from_config_with(
             .filter_map(|m| crate::multiaddr::parse_multiaddr(m).ok())
             .filter_map(|b| crate::multiaddr::web_socket_target(&b).ok())
             .collect(),
+        manifests: Arc::new(Mutex::new(create_manifest_cache(0))),
         proxy: c.proxy.clone(),
         lookup: {
             // Own record: addresses from announce, otherwise the public ones from listen (11.4)
@@ -550,6 +554,7 @@ pub fn node_rpc_config(n: &NodeSetup) -> RpcConfig {
         // per connection only the own tokens that may apply there, at most 8 (8.7, PLANUNG EL26)
         tokens_for: Some(crate::invites::held_for_fn(n)),
         invite: n.invite_hook.clone(),
+        cache: Some(n.manifests.clone()),
         ..RpcConfig::default()
     }
 }

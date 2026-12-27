@@ -396,9 +396,10 @@ func TestNodeCallRepeatsBeyondTheOwnLimit(t *testing.T) {
 }
 
 // losingNode has seed byte 9 and offers safe (idempotent) and once; the first losing runs of them cut
-// the connection. With deaf every connection ends before it answers anything, as for a caller that is
-// not let in; then ran counts the connections.
-func losingNode(t *testing.T, losing int32, deaf bool) (addr []byte, ran *atomic.Int32) {
+// the connection. How "deaf": every connection ends before it answers anything, as for a caller that is
+// not let in; then ran counts the connections. How "wrong": its answer to $manifest is wrong, which
+// costs whoever asks the connection.
+func losingNode(t *testing.T, losing int32, how string) (addr []byte, ran *atomic.Int32) {
 	t.Helper()
 	ran = new(atomic.Int32)
 	var last atomic.Pointer[RPCConn]
@@ -415,6 +416,9 @@ func losingNode(t *testing.T, losing int32, deaf bool) (addr []byte, ran *atomic
 	if err != nil {
 		t.Fatal(err)
 	}
+	if how == "wrong" {
+		svc.ManifestBytes = []byte{0x80}
+	}
 	ln, err := net.Listen("tcp4", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
@@ -425,7 +429,7 @@ func losingNode(t *testing.T, losing int32, deaf bool) (addr []byte, ran *atomic
 		Accept: AcceptConfig{Handshake: HandshakeConfig{Profile: ProfileClassic, AppKey: "test", Seed: seedOf(9)}, FailureDelay: -1},
 		OnConn: func(c *RPCConn) {
 			last.Store(c)
-			if deaf {
+			if how == "deaf" {
 				ran.Add(1)
 				CloseRPC(c)
 			}
@@ -443,22 +447,71 @@ func TestNodeCallRepeatsIdempotentAfter502(t *testing.T) {
 		var ce *CallError
 		return errors.As(err, &ce) && ce.Code == CodeConnectionLost
 	}
-	addr, ran := losingNode(t, 1, false)
+	addr, ran := losingNode(t, 1, "")
 	if v, err := call(connNode(t, "", 1, "", nil), addr, "safe"); err != nil || v != "x" || ran.Load() != 2 {
 		t.Fatal("safe:", v, err, ran.Load())
 	}
-	addr, ran = losingNode(t, 1, false)
+	addr, ran = losingNode(t, 1, "")
 	if _, err := call(connNode(t, "", 2, "", nil), addr, "once"); !lost(err) || ran.Load() != 1 {
 		t.Fatal("once:", err, ran.Load())
 	}
 	// the second connection is lost too
-	addr, ran = losingNode(t, math.MaxInt32, false)
+	addr, ran = losingNode(t, math.MaxInt32, "")
 	if _, err := call(connNode(t, "", 3, "", nil), addr, "safe"); !lost(err) || ran.Load() != 2 {
 		t.Fatal("lost twice:", err, ran.Load())
 	}
 	// no answer before the loss: the peer never let this side in (8.10)
-	addr, conns := losingNode(t, 0, true)
+	addr, conns := losingNode(t, 0, "deaf")
 	if _, err := call(connNode(t, "", 4, "", nil), addr, "safe"); !lost(err) || conns.Load() != 1 {
 		t.Fatal("without an answer:", err, conns.Load())
+	}
+}
+
+// A node asks for the manifest of a peer once, not once per connection (VM23).
+func TestManifestOncePerNode(t *testing.T) {
+	ctx := context.Background()
+	a := connNode(t, "", 1, "", nil)
+	for _, c := range []struct {
+		losing int32
+		how    string
+		want   int32
+	}{
+		{0, "", 1},
+		{0, "wrong", 1},
+		// the first call of a connection is lost: repeated, though nothing has come over it before (VM16)
+		{1, "wrong", 2},
+	} {
+		addr, ran := losingNode(t, c.losing, c.how)
+		v, err := NodeCall(ctx, a, PeerID(peerOf(9)), "safe", []any{"x"}, ConnectOptions{Addrs: [][]byte{addr}})
+		if err != nil || v != "x" || ran.Load() != c.want {
+			t.Fatal(c, v, err, ran.Load())
+		}
+		conn, err := NodeConnect(ctx, a, PeerID(peerOf(9)), ConnectOptions{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		CloseRPC(conn)
+		<-conn.done
+	}
+}
+
+// A lost connection without an answer: whether the peer had let this side in (8.10).
+func TestWasLetIn(t *testing.T) {
+	for _, c := range []struct {
+		answered, known bool
+		open            time.Duration
+		want            bool
+	}{
+		{true, false, 10 * time.Second, true},
+		{false, false, 100 * time.Millisecond, false},
+		{false, false, 90 * time.Second, false},
+		{false, true, 100 * time.Millisecond, true},
+		{false, true, 10 * time.Second, false},
+		{false, true, 60 * time.Second, false},
+		{false, true, 90 * time.Second, true},
+	} {
+		if wasLetIn(c.answered, c.known, c.open) != c.want {
+			t.Error(c)
+		}
 	}
 }

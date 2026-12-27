@@ -118,12 +118,24 @@ fn cache_with_lru() {
         id: 8,
         kind: KIND_CALL,
     }];
+    let m = std::sync::Arc::new(m);
     cache_put(&mut c, &a, &h1, m.clone());
-    cache_put(&mut c, &b, &h1, vec![]);
+    cache_put(&mut c, &b, &h1, Default::default());
     assert_eq!(cache_get(&mut c, &a, &h2), None);
     assert_eq!(cache_get(&mut c, &a, &h1), Some(m.clone()));
     cache_put(&mut c, &a, &h2, m.clone()); // evicts (b, h1)
     assert_eq!(cache_get(&mut c, &b, &h1), None);
     assert_eq!(cache_len(&c), 2);
-    assert_eq!(cache_get(&mut c, &a, &h1), Some(m));
+    assert_eq!(cache_get(&mut c, &a, &h1), Some(m.clone()));
+    // also bounded by bytes: 68 for each of these; one that is too large alone does not stay
+    let mut c = create_manifest_cache(2);
+    c.max_bytes = 100;
+    cache_put(&mut c, &a, &h1, m.clone());
+    cache_put(&mut c, &a, &h2, m.clone());
+    assert_eq!(cache_get(&mut c, &a, &h1), None);
+    assert_eq!(cache_get(&mut c, &a, &h2), Some(m.clone()));
+    cache_put(&mut c, &b, &h2, vec![m[0].clone(); 2].into());
+    assert_eq!(cache_len(&c), 0);
+    cache_put(&mut c, &b, &h1, m.clone());
+    assert_eq!(cache_len(&c), 1);
 }

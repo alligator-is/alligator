@@ -502,15 +502,29 @@ func managerCall(ctx context.Context, m *manager, peer PeerID, name string, args
 	return v, err
 }
 
+const (
+	// lostSoon: a connection that ended sooner did not end because the peer does not let this side in:
+	// admissionS is 10 s by default.
+	lostSoon = 5 * time.Second
+	// lostLate: one that was open for longer neither, admissionS is at most 60 s (11.4).
+	lostLate = time.Minute
+)
+
+// wasLetIn: had the peer let this side in over a lost connection (8.10)? Surely if it answered a call.
+// If its manifest came from the cache of the node, that answer is missing, but it has let this side in
+// before; then the time tells whether this was the end of its deadline.
+func wasLetIn(answered, known bool, open time.Duration) bool {
+	return answered || known && (open < lostSoon || open > lostLate)
+}
+
 // mayRunTwice: does no harm come from running name twice? $describe says so: that of the lost
 // connection if it is known, otherwise asked over the next one, within the deadline for a setup.
-// Not if no answer ever came over the lost one: then the peer probably never let this side in
-// (8.10), and it would only wait for the same end again.
+// Not if the peer probably never let this side in: it would only wait for the same end again.
 func mayRunTwice(ctx context.Context, m *manager, peer PeerID, name string, o ConnectOptions, lost *RPCConn) bool {
 	lost.mu.Lock()
-	answered := lost.answered
+	letIn := wasLetIn(lost.answered, lost.known, time.Since(lost.opened))
 	lost.mu.Unlock()
-	if !answered {
+	if !letIn {
 		return false
 	}
 	ctx, cancel := context.WithTimeout(ctx, setupTimeout(o))

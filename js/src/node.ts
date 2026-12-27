@@ -16,6 +16,7 @@ import { keepPeer } from "./config-check.ts";
 import { decodeValue, encodeValue } from "./cbor.ts";
 import { type AccessFact, type InviteConfig, isWsListen, listenHostPort, type LoadedNode } from "./config.ts";
 import { createInviteBrake, createInviteHook, createInviteWaiting, heldFor, type InviteBrake, type InviteWaiting, loadInviteRoot, refreshKnownPeers } from "./invites.ts";
+import { createManifestCache } from "./manifest.ts";
 import { parseRootIdText, type Root, rootIdText } from "./roots.ts";
 import { createIdentity, type Identity, parsePeerIdText, peerIdText } from "./identity.ts";
 import type { Limits } from "./limits.ts";
@@ -263,6 +264,7 @@ export async function nodeFromConfig(n: LoadedNode, now: () => number = Date.now
 			idleTimeoutMs: l.idleTimeoutS * 1000,
 			handlerTimeoutMs: l.handlerTimeoutS * 1000,
 			tokens: held,
+			cache: createManifestCache(), // one for all connections (7)
 		},
 		listen: c.listen.filter((x) => !isWsListen(x)).map(listenHostPort),
 		wsListen: c.listen.filter(isWsListen).map((x) => webSocketTarget(parseMultiaddr(x))),

@@ -187,23 +187,39 @@ func resultOf(ctx context.Context, c *RPCConn, e *callEntry) (any, error) {
 	}
 }
 
-// RemoteManifest returns the manifest of the other side: from the cache or via $manifest,
-// checked against the manifest-hash from the HELLO (SPEC 7).
+// RemoteManifest returns the manifest of the other side, once per connection: from the cache of the
+// node or via $manifest, checked against the manifest-hash from the HELLO (SPEC 7).
 func RemoteManifest(ctx context.Context, c *RPCConn) ([]Method, error) {
-	hash := c.SC.RemoteHello.ManifestHash
-	if ms, ok := CacheGet(c.cfg.Cache, c.Peer, hash); ok {
+	c.mu.Lock()
+	ms, ok := c.manifest, c.hasManifest
+	c.mu.Unlock()
+	if ok {
 		return ms, nil
+	}
+	hash := c.SC.RemoteHello.ManifestHash
+	keep := func(known bool) {
+		c.mu.Lock()
+		c.manifest, c.hasManifest, c.known = ms, true, known
+		c.mu.Unlock()
+	}
+	if c.cfg.Cache != nil {
+		if ms, ok = CacheGet(c.cfg.Cache, c.Peer, hash); ok {
+			keep(true)
+			return ms, nil
+		}
 	}
 	res, err := Invoke(ctx, c, MethodManifest, nil)
 	if err != nil {
 		return nil, err
 	}
-	ms, err := VerifyManifest(res, hash)
-	if err != nil {
+	if ms, err = VerifyManifest(res, hash); err != nil {
 		CloseRPC(c) // wrong manifest: the other side misbehaves
 		return nil, err
 	}
-	CachePut(c.cfg.Cache, c.Peer, hash, ms)
+	if c.cfg.Cache != nil {
+		CachePut(c.cfg.Cache, c.Peer, hash, ms)
+	}
+	keep(false)
 	return ms, nil
 }
 

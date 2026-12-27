@@ -12,7 +12,7 @@ use crate::identity::PeerId;
 use crate::lanes::{LaneRef, Out, accept_lanes, create_lane, end_quic, own_lanes};
 use crate::limits::{invite_key, invite_key_relayed};
 use crate::manifest::METHOD_PING;
-use crate::manifest::{KIND_CALL, ManifestCache, create_manifest_cache};
+use crate::manifest::{KIND_CALL, ManifestCache, Method};
 use crate::noise::Transport;
 use crate::outbox::{
     DEFAULT_WRITE_TIMEOUT, Outbox, drop_outbox, new_outbox, queue_encoded, queue_failed,
@@ -27,7 +27,7 @@ use std::collections::{HashMap, HashSet, VecDeque};
 use std::future::Future;
 use std::pin::Pin;
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 use tokio::sync::{Semaphore, watch};
 use tokio::task::AbortHandle;
@@ -96,8 +96,9 @@ pub struct RpcConfig {
     /// Byte budget for ITEMs the application has not picked up yet (SPEC 6.5, 9.2);
     /// above it, nothing more is read from the socket.
     pub max_buffered_bytes: usize,
-    /// Cache for manifests of the other side.
-    pub cache: Arc<Mutex<ManifestCache>>,
+    /// Cache for manifests of the other side, for several connections; a node has one for all (SPEC 7).
+    /// `None`: each connection asks for the manifest itself.
+    pub cache: Option<Arc<Mutex<ManifestCache>>>,
     /// Reports errors of own handlers that do not go to the other side (SPEC 6, 9.3): errors
     /// and crashes of NOTIFY handlers and everything that goes out as ERROR 500. For
     /// logging; the hook must not send anything.
@@ -178,7 +179,7 @@ impl Default for RpcConfig {
             max_outbound: DEFAULT_MAX_OUTBOUND,
             idle_timeout: Some(DEFAULT_IDLE_TIMEOUT),
             max_buffered_bytes: DEFAULT_MAX_BUFFERED,
-            cache: Arc::new(Mutex::new(create_manifest_cache(16))),
+            cache: None,
             on_handler_error: None,
             check_output: true,
             access: None,
@@ -336,7 +337,10 @@ pub struct RpcInner {
     pub(crate) service: Arc<Service>,
     pub(crate) max_inbound: usize,
     pub(crate) slots: Arc<Semaphore>,
-    pub(crate) cache: Arc<Mutex<ManifestCache>>,
+    pub(crate) cache: Option<Arc<Mutex<ManifestCache>>>,
+    /// Manifest of the other side, once it is known, and whether it came from `cache`: then the other
+    /// side has let this side in before, over another connection.
+    pub(crate) manifest: OnceLock<(Arc<Vec<Method>>, bool)>,
     pub(crate) on_handler_error: Option<HandlerErrorHook>,
     pub(crate) check_output: bool,
     /// `$describe` of the other side, fetched once (the service does not change while
@@ -441,6 +445,7 @@ pub fn serve_rpc(conn: SecureConn, service: Option<Arc<Service>>, cfg: RpcConfig
         max_inbound: cfg.max_inbound.max(1),
         slots: Arc::new(Semaphore::new(max_outbound.max(1))),
         cache: cfg.cache,
+        manifest: OnceLock::new(),
         on_handler_error: cfg.on_handler_error,
         check_output: cfg.check_output,
         described: Mutex::new(None),

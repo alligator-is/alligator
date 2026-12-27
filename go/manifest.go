@@ -55,6 +55,9 @@ func IsProtocolID(id uint64) bool {
 // DefaultManifestCacheSize is the upper limit of the manifest cache (PLANUNG S5).
 const DefaultManifestCacheSize = 1000
 
+// manifestCacheBytes is its upper limit in bytes, about what the manifests take in memory (SPEC 9.2).
+const manifestCacheBytes = 8 << 20
+
 // ErrManifest stands for a manifest that does not conform to SPEC 7.
 var ErrManifest = errors.New("alligator: invalid manifest")
 
@@ -173,15 +176,18 @@ func FindMethod(methods []Method, name string) (Method, bool) {
 // ManifestCache stores verified manifests by (peer ID, manifest-hash), with a fixed
 // upper limit and LRU (PLANUNG S5). Safe for multiple goroutines.
 type ManifestCache struct {
-	mu      sync.Mutex
-	max     int
-	order   *list.List // front = most recently used
-	entries map[string]*list.Element
+	mu       sync.Mutex
+	max      int
+	bytes    int // of all entries, at most maxBytes
+	maxBytes int
+	order    *list.List // front = most recently used
+	entries  map[string]*list.Element
 }
 
 type cacheEntry struct {
 	key     string
 	methods []Method
+	bytes   int
 }
 
 // NewManifestCache creates a cache; max ≤ 0 = DefaultManifestCacheSize.
@@ -189,7 +195,7 @@ func NewManifestCache(max int) *ManifestCache {
 	if max <= 0 {
 		max = DefaultManifestCacheSize
 	}
-	return &ManifestCache{max: max, order: list.New(), entries: map[string]*list.Element{}}
+	return &ManifestCache{max: max, maxBytes: manifestCacheBytes, order: list.New(), entries: map[string]*list.Element{}}
 }
 
 func cacheKey(peer PeerID, hash []byte) string {
@@ -208,7 +214,8 @@ func CacheGet(c *ManifestCache, peer PeerID, hash []byte) ([]Method, bool) {
 	return e.Value.(*cacheEntry).methods, true
 }
 
-// CachePut stores a verified manifest and evicts the oldest one if needed.
+// CachePut stores a verified manifest and evicts the oldest ones if needed, one that is too large alone
+// at once (its connection still has it).
 func CachePut(c *ManifestCache, peer PeerID, hash []byte, methods []Method) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -217,11 +224,16 @@ func CachePut(c *ManifestCache, peer PeerID, hash []byte, methods []Method) {
 		c.order.MoveToFront(e)
 		return
 	}
-	c.entries[k] = c.order.PushFront(&cacheEntry{k, methods})
-	for c.order.Len() > c.max {
-		old := c.order.Back()
-		c.order.Remove(old)
-		delete(c.entries, old.Value.(*cacheEntry).key)
+	bytes := 0 // about what it takes in memory
+	for _, m := range methods {
+		bytes += 64 + len(m.Name)
+	}
+	c.bytes += bytes
+	c.entries[k] = c.order.PushFront(&cacheEntry{k, methods, bytes})
+	for c.order.Len() > c.max || c.bytes > c.maxBytes {
+		old := c.order.Remove(c.order.Back()).(*cacheEntry)
+		c.bytes -= old.bytes
+		delete(c.entries, old.key)
 	}
 }
 

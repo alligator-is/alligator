@@ -38,7 +38,6 @@ Punkt ist am Code geprüft: vor der Arbeit daran nachsehen, ob er noch gilt.
 | DB9 | 69 | Die Abfrage der Firewall beim Lauschen auf `0.0.0.0` über UDP ist nie von Hand geprüft worden. |
 | DQ6 | 69 | Einträge „wer bietet Methode X an“ in der DHT; nur bei Bedarf, sie verraten, welche Methoden es gibt. |
 | 4e.6, „Später“ | 70 | Mehr als zwei Stufen der Bevorzugung (`prefer`); Gruppen auch beim direkten Aufruf prüfen (`must` an `call`). |
-| VM23 | – | Ein Knoten merkt sich Manifeste nur je Verbindung und fragt `$manifest` darum bei jeder neuen noch einmal. Nach SPEC 7 SOLL er sie nach ihrem Hash behalten. Gefunden mit VM16 (2026-12-27). |
 | 4f.9, Befund 5 | 71 | Wählt die Anwendung ein Relay selbst, während Wege über dieses Relay alle Plätze belegen, warten beide 15 s. Selten. |
 | ZBB3 | 73 | Ein eigener Dialog in der App für Tokens mit Zonen. |
 | „Später“ | 74 | Höchstdauer der Tokens je Root als Schlüssel im Bereich (`maxDays`). |
@@ -821,6 +820,10 @@ Nur nachgelesen, nicht gemessen. Seit der Tabelle in QU1 ist einiges dazugekomme
 - **WSB21: HTTP-Anfragen über den Proxy (erledigt 2026-12-27, SPEC 0.183, 3.1):** Anfragen an pkarr-Relays und nach Updates der App gehen über denselben Proxy wie die Verbindungen. **Befunde:** (1) Nur
   Go las schon die Umgebung, weil `net/http` es von selbst tut, aber nicht `proxy` aus `node.json`: Auch mit `false` ging die Anfrage über den Proxy der Umgebung. (2) `fetch` in Node.js kennt keinen Proxy ohne
   ein weiteres Paket; TS fragt darum mit `node:http` und `node:https` (`js/src/http.ts`). (3) `GET` hatte in TS keine eigene Frist, jetzt 10 s wie `PUT`.
+- **VM23: Manifeste je Knoten merken (erledigt 2026-12-27, SPEC 0.184, 7, 9.2, 12.1):** Der Zwischenspeicher gehört jetzt dem Knoten statt der einzelnen Verbindung. **Entscheidungen:** (1) Schlüssel bleiben Peer-ID
+  und Hash, damit niemand mit einem fremden Hash etwas über andere Verbindungen erfährt. (2) Dazu eine Grenze in Bytes: Ein Manifest darf bis 8 MB groß sein, und ein Peer könnte bei jedem Verbinden ein anderes nennen.
+  (3) Jede Verbindung behält ihr Manifest selbst, auch wenn es im Speicher verdrängt wird. (4) Das Wiederholen nach `502` (VM16) nahm die Antwort auf `$manifest` als Zeichen der Zulassung. Ist das Manifest bekannt,
+  fehlt sie; dann entscheidet, wie lange die Verbindung offen war (unter 5 s oder über 60 s). Immer zu wiederholen ließe einen Aufrufer mit abgelaufenem Token zweimal auf die Frist zur Zulassung warten.
 - **Dafür:** Es verschlüsselt nicht selbst. Noise bliebe die einzige Schicht, wie bei TCP, ohne TLS und Zertifikat.
 - **Dagegen:** Es ist kein Standard, der Browser kann es nicht, und keine Fassung für Go verspricht, die von Node.js und Rust
   zu verstehen. Die Pakete für Go und Rust sind jung und kaum verbreitet.

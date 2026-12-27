@@ -654,10 +654,22 @@ pub(crate) async fn manager_call(
     }
 }
 
+/// A connection that ended sooner did not end because the peer does not let this side in:
+/// `admissionS` is 10 s by default.
+const LOST_SOON: Duration = Duration::from_secs(5);
+/// One that was open for longer neither: `admissionS` is at most 60 s (11.4).
+const LOST_LATE: Duration = Duration::from_secs(60);
+
+/// Had the peer let this side in over a lost connection (8.10)? Surely if it answered a call. If its
+/// manifest came from the cache of the node, that answer is missing, but it has let this side in
+/// before; then the time tells whether this was the end of its deadline.
+fn was_let_in(answered: bool, known: bool, open: Duration) -> bool {
+    answered || known && (open < LOST_SOON || open > LOST_LATE)
+}
+
 /// Does no harm come from running `name` twice? `$describe` says so: that of the lost connection if
-/// it is known, otherwise asked over the next one, within the deadline for a setup. Not if no answer
-/// ever came over the lost one: then the peer probably never let this side in (8.10), and it would
-/// only wait for the same end again.
+/// it is known, otherwise asked over the next one, within the deadline for a setup. Not if the peer
+/// probably never let this side in: it would only wait for the same end again.
 async fn may_run_twice(
     m: &Arc<Manager>,
     peer: &PeerId,
@@ -665,7 +677,9 @@ async fn may_run_twice(
     o: &ConnectOptions,
     lost: &RpcConn,
 ) -> bool {
-    if !lost.state.lock().unwrap().answered {
+    let answered = lost.state.lock().unwrap().answered;
+    let known = lost.manifest.get().is_some_and(|m| m.1);
+    if !was_let_in(answered, known, lost.opened.elapsed()) {
         return false;
     }
     let ask = async {
@@ -868,4 +882,30 @@ pub(crate) async fn manager_close_wait(all: Vec<RpcConn>) {
 /// All open connections of the manager to `peer`.
 pub(crate) fn manager_conns(m: &Manager, peer: &PeerId) -> Vec<RpcConn> {
     pool_conns(&m.pool, peer)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A lost connection without an answer: whether the peer had let this side in (8.10).
+    #[test]
+    fn lost_without_an_answer() {
+        for (answered, known, ms, want) in [
+            (true, false, 10_000, true),
+            (false, false, 100, false),
+            (false, false, 90_000, false),
+            (false, true, 100, true),
+            (false, true, 10_000, false),
+            (false, true, 60_000, false),
+            (false, true, 90_000, true),
+        ] {
+            let open = Duration::from_millis(ms);
+            assert_eq!(
+                was_let_in(answered, known, open),
+                want,
+                "{answered} {known} {ms}"
+            );
+        }
+    }
 }

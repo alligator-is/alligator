@@ -5,7 +5,7 @@
  */
 import type { Value } from "./cbor.ts";
 import type { PeerId } from "./identity.ts";
-import { createManifestCache, KIND, METHOD, type ManifestCache } from "./manifest.ts";
+import { KIND, METHOD, type ManifestCache, type Method } from "./manifest.ts";
 import { mayInitiate, type SecureConn } from "./secure.ts";
 import { CODE, newCallState } from "./callstate.ts";
 import { tokenRef, type TokenBundle } from "./token.ts";
@@ -64,7 +64,7 @@ export type RpcConfig = {
 	 * above it, nothing more is read from the socket. Default 8 MB.
 	 */
 	maxBufferedBytes?: number;
-	/** Cache for the remote side's manifests; default: a separate one per connection. */
+	/** Cache for the remote side's manifests, for several connections; a node has one for all (SPEC 7). Default: none. */
 	cache?: ManifestCache;
 	/**
 	 * Reports errors of own handlers that do not go to the remote side (SPEC 6.2, 9.3): errors
@@ -149,7 +149,11 @@ export type RpcConn = {
 	readWaiter?: () => void;
 	/** until when it last waited: what the peer sent meanwhile was not read, so no `$ping` counts against it */
 	lastPause: number;
-	cache: ManifestCache;
+	cache?: ManifestCache;
+	/** Manifest of the other side, once it is known. */
+	manifest?: Method[];
+	/** It came from `cache`: the other side has let this side in before, over another connection. */
+	known: boolean;
 	/** own calls, until the ID is free */
 	out: Map<number, CallEntry>;
 	/** incoming calls, until DONE/ERROR is sent */
@@ -257,7 +261,8 @@ export function serveRpc(sc: SecureConn, service: Service | undefined, cfg: RpcC
 		idleTimeoutMs: cfg.idleTimeoutMs ?? DEFAULT_IDLE_TIMEOUT_MS,
 		buffered: 0,
 		maxBuffered: cfg.maxBufferedBytes ?? DEFAULT_MAX_BUFFERED,
-		cache: cfg.cache ?? createManifestCache(16),
+		cache: cfg.cache,
+		known: false,
 		out: new Map(),
 		in: new Map(),
 		notes: new Set(),

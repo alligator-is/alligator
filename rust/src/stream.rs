@@ -11,7 +11,7 @@ use crate::rpc::{
     CODE_BAD_REQUEST, CODE_CANCELED, CODE_NOT_FOUND, CODE_SCHEMA, CODE_TIMEOUT, Entry, EntryData,
     EntryRef, RpcConn, step_encoded, step_entry,
 };
-use crate::rpc_outbound::{cancel_entry, open_call, remote_manifest, result_of};
+use crate::rpc_outbound::{cancel_entry, manifest_of, open_call, result_of};
 use crate::rpc_service::{CallError, call_error};
 
 /// A running call with a stream, the same structure on both sides. On the caller,
@@ -49,7 +49,7 @@ pub async fn open_stream_name(
     name: &str,
     args: Vec<Value>,
 ) -> Result<Stream, CallError> {
-    let ms = remote_manifest(c).await?;
+    let ms = manifest_of(c).await?;
     let m = find_method(&ms, name).ok_or_else(|| call_error(CODE_NOT_FOUND, Some(name)))?;
     open_stream(c, m.id, m.kind, args).await
 }

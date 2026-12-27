@@ -547,14 +547,27 @@ export async function managerCall(m: Manager, peer: PeerId, name: string, args: 
 	return callRepeating(m, peer, name, args, o, over);
 }
 
+/** A connection that ended sooner did not end because the peer does not let this side in: `admissionS` is 10 s by default. */
+const LOST_SOON_MS = 5_000;
+/** One that was open for longer neither: `admissionS` is at most 60 s (11.4). */
+const LOST_LATE_MS = 60_000;
+
+/**
+ * Had the peer let this side in over a lost connection (8.10)? Surely if it answered a call. If its
+ * manifest came from the cache of the node, that answer is missing, but it has let this side in
+ * before; then the time tells whether this was the end of its deadline.
+ */
+export function wasLetIn(answered: boolean, known: boolean, openMs: number): boolean {
+	return answered || (known && (openMs < LOST_SOON_MS || openMs > LOST_LATE_MS));
+}
+
 /**
  * Does no harm come from running `name` twice? `$describe` says so: that of the lost connection if
- * it is known, otherwise asked over the next one, within the deadline for a setup. Not if no answer
- * ever came over the lost one: then the peer probably never let this side in (8.10), and it would
- * only wait for the same end again.
+ * it is known, otherwise asked over the next one, within the deadline for a setup. Not if the peer
+ * probably never let this side in: it would only wait for the same end again.
  */
 async function mayRunTwice(m: Manager, peer: PeerId, name: string, o: ConnectOptions, lost: RpcConn): Promise<boolean> {
-	if (!lost.answered) return false;
+	if (!wasLetIn(lost.answered, lost.known, monotonicNow() - lost.opened)) return false;
 	const deadline = AbortSignal.timeout(o.timeoutMs ?? CONNECT_TIMEOUT_MS);
 	const signal = o.signal ? AbortSignal.any([o.signal, deadline]) : deadline;
 	const says = async (c: RpcConn) => ((await remoteDescription(c, name, signal)) as { idempotent?: Value } | undefined)?.idempotent === true;

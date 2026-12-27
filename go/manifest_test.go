@@ -131,4 +131,16 @@ func TestManifestCacheLRU(t *testing.T) {
 	if _, ok := CacheGet(c, a, h1); !ok {
 		t.Fatal("most recently used entry evicted")
 	}
+	// also bounded by bytes: 68 for each of these; one that is too large alone does not stay
+	c = NewManifestCache(2)
+	c.maxBytes = 100
+	CachePut(c, a, h1, m)
+	CachePut(c, a, h2, m)
+	if _, ok := CacheGet(c, a, h2); !ok || CacheLen(c) != 1 || c.bytes != 68 {
+		t.Fatal("bytes:", ok, CacheLen(c), c.bytes)
+	}
+	CachePut(c, b, h2, []Method{m[0], {"more", 9, KindCall}})
+	if CacheLen(c) != 0 || c.bytes != 0 {
+		t.Fatal("too large:", CacheLen(c), c.bytes)
+	}
 }

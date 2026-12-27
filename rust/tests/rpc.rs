@@ -170,13 +170,11 @@ async fn dial(
     idle: Option<Duration>,
 ) -> RpcConn {
     let sc = dial_sc(n, svc.manifest_hash.clone()).await.unwrap();
-    let mut cfg = RpcConfig {
+    let cfg = RpcConfig {
         idle_timeout: idle,
+        cache,
         ..RpcConfig::default()
     };
-    if let Some(c) = cache {
-        cfg.cache = c;
-    }
     serve_rpc(sc, Some(svc.clone()), cfg)
 }
 

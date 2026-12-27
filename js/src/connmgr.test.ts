@@ -7,7 +7,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import type { TokenBundle } from "./authorizer.ts";
 import type { Value } from "./cbor.ts";
-import type { PeerState } from "./connmgr.ts";
+import { type PeerState, wasLetIn } from "./connmgr.ts";
 import { createIdentity, peerIdText, type PeerId } from "./identity.ts";
 import { serveNode } from "./limits.ts";
 import { parseMultiaddr } from "./multiaddr.ts";
@@ -234,9 +234,10 @@ test("closing connections that still count for connectionsPerPeer do not end the
 
 /**
  * Seed byte 9: `safe` (idempotent) and `once`; the first `losing` runs of them cut the connection. With
- * `deaf` every connection ends before it answers anything, as for a caller that is not let in.
+ * "deaf" every connection ends before it answers anything, as for a caller that is not let in; with "wrong"
+ * its answer to `$manifest` is wrong, which costs whoever asks the connection.
  */
-async function losingNode(t: T, losing: number, deaf = false): Promise<{ addr: Uint8Array; ran: () => number; count: () => number }> {
+async function losingNode(t: T, losing: number, how?: "deaf" | "wrong"): Promise<{ addr: Uint8Array; ran: () => number; count: () => number }> {
 	let ran = 0;
 	let count = 0;
 	let last: RpcConn | undefined;
@@ -248,10 +249,11 @@ async function losingNode(t: T, losing: number, deaf = false): Promise<{ addr: U
 		{ name: "safe", id: 8, describe: { idempotent: true }, handler },
 		{ name: "once", id: 9, handler },
 	]);
+	if (how === "wrong") service.manifestBytes = Uint8Array.of(0x80);
 	const onConn = (c: RpcConn) => {
 		count++;
 		last = c;
-		if (deaf) closeRpc(c);
+		if (how === "deaf") closeRpc(c);
 	};
 	const server = serveNode(service, { accept: { handshake: { profile: "classic", appKey: "test", seed: seed(9) }, failureDelayMs: 0 }, rpc: {}, onConn });
 	await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
@@ -275,7 +277,35 @@ test("nodeCall ends with 502 when the second connection is lost too, and at once
 	await assert.rejects(nodeCall(a, peerOf(9), "safe", ["x"], { addrs: [b.addr] }), (e) => isCallError(e, 502));
 	assert.equal(b.ran(), 2);
 	// no answer before the loss: the peer never let this side in (8.10)
-	const c = await losingNode(t, 0, true);
+	const c = await losingNode(t, 0, "deaf");
 	await assert.rejects(nodeCall(await node(t, 2), peerOf(9), "safe", ["x"], { addrs: [c.addr] }), (e) => isCallError(e, 502));
 	assert.deepEqual([c.count(), c.ran()], [1, 0]);
+});
+
+test("a node asks for the manifest of a peer once, not once per connection (VM23)", async (t) => {
+	const a = await node(t, 1);
+	const call = async (losing: number, how?: "wrong") => {
+		const b = await losingNode(t, losing, how);
+		assert.equal(await nodeCall(a, peerOf(9), "safe", ["x"], { addrs: [b.addr] }), "x");
+		const c = await nodeConnect(a, peerOf(9));
+		closeRpc(c);
+		await c.done;
+		return b.ran();
+	};
+	assert.equal(await call(0), 1);
+	assert.equal(await call(0, "wrong"), 1);
+	// the first call of a connection is lost: repeated, though nothing has come over it before (VM16)
+	assert.equal(await call(1, "wrong"), 2);
+});
+
+test("a lost connection without an answer: whether the peer had let this side in (8.10)", () => {
+	for (const [answered, known, openMs, want] of [
+		[true, false, 10_000, true],
+		[false, false, 100, false],
+		[false, false, 90_000, false],
+		[false, true, 100, true],
+		[false, true, 10_000, false],
+		[false, true, 60_000, false],
+		[false, true, 90_000, true],
+	] as const) assert.equal(wasLetIn(answered, known, openMs), want, `${answered} ${known} ${openMs}`);
 });

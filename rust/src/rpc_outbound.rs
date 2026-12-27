@@ -196,21 +196,37 @@ pub async fn remote_description(c: &RpcConn, name: &str) -> Result<Option<Value>
     Ok(d)
 }
 
-/// Manifest of the other side: from the cache or via `$manifest`, checked against the hash from the HELLO.
+/// Manifest of the other side, see [`manifest_of`].
 pub async fn remote_manifest(c: &RpcConn) -> Result<Vec<Method>, CallError> {
+    Ok(manifest_of(c).await?.to_vec())
+}
+
+/// Manifest of the other side, once per connection: from the cache of the node (SPEC 7) or via
+/// `$manifest`, checked against the hash from the HELLO.
+pub(crate) async fn manifest_of(c: &RpcConn) -> Result<Arc<Vec<Method>>, CallError> {
+    if let Some((ms, _)) = c.manifest.get() {
+        return Ok(ms.clone());
+    }
     let hash = c
         .remote_hello
         .as_ref()
         .map(|h| h.manifest_hash.clone())
         .unwrap_or_default();
     let peer = c.peer.clone().unwrap_or(PeerId(vec![]));
-    if let Some(ms) = cache_get(&mut c.cache.lock().unwrap(), &peer, &hash) {
+    let cache = c.cache.as_ref();
+    let cached = cache.and_then(|x| cache_get(&mut x.lock().unwrap(), &peer, &hash));
+    if let Some(ms) = cached {
+        let _ = c.manifest.set((ms.clone(), true));
         return Ok(ms);
     }
     let res = invoke(c, METHOD_MANIFEST, vec![]).await?;
     match verify_manifest(&res, &hash) {
         Ok(ms) => {
-            cache_put(&mut c.cache.lock().unwrap(), &peer, &hash, ms.clone());
+            let ms = Arc::new(ms);
+            if let Some(x) = cache {
+                cache_put(&mut x.lock().unwrap(), &peer, &hash, ms.clone());
+            }
+            let _ = c.manifest.set((ms.clone(), false));
             Ok(ms)
         }
         Err(_) => {
@@ -225,7 +241,7 @@ pub async fn remote_manifest(c: &RpcConn) -> Result<Vec<Method>, CallError> {
 
 /// Calls a method by its name (loads the manifest if needed).
 pub async fn invoke_name(c: &RpcConn, name: &str, args: Vec<Value>) -> Result<Value, CallError> {
-    let ms = remote_manifest(c).await?;
+    let ms = manifest_of(c).await?;
     let m = find_method(&ms, name).ok_or_else(|| call_error(CODE_NOT_FOUND, Some(name)))?;
     if m.kind != KIND_CALL {
         return Err(call_error(

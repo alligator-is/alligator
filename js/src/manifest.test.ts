@@ -55,4 +55,10 @@ test("manifest cache with LRU", () => {
 	assert.equal(cacheGet(c, b, h1), undefined);
 	assert.equal(c.entries.size, 2);
 	assert.equal(cacheGet(c, a, h1), m);
+	// also bounded by bytes: 68 for each of these; one that is too large alone does not stay
+	c.maxBytes = 100;
+	cachePut(c, a, h1, m);
+	assert.deepEqual([cacheGet(c, a, h1), cacheGet(c, a, h2), c.bytes], [m, undefined, 68]);
+	cachePut(c, b, h2, [m[0]!, { name: "more", id: 9, kind: 0 }]);
+	assert.deepEqual([c.entries.size, c.bytes], [0, 0]);
 });

@@ -998,3 +998,5 @@ Phase 3b (Admin-API, Schritte in PLANUNG.md, Abschnitt 5b):
   wartet nie auf einen über ein Relay. Am Protokoll ändert sich nichts. SPEC 0.182.
 - Alles über den Proxy (WSB21, 2026-12-27): Ist ein HTTP-Proxy eingestellt, gehen jetzt auch die Anfragen an pkarr-Relays und die Suche der App nach Updates
   darüber. Bisher gingen sie an ihm vorbei. Am Protokoll ändert sich nichts. SPEC 0.183.
+- Methodenliste nur einmal holen (VM23, 2026-12-27): Ein Knoten merkt sich das Manifest eines anderen für alle Verbindungen. Beim nächsten Verbinden
+  fragt er nur neu, wenn sich der Hash geändert hat. Am Protokoll ändert sich nichts. SPEC 0.184.

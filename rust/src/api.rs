@@ -24,9 +24,10 @@ use crate::frames::MAX_FRAME_UINT;
 use crate::manifest::{KIND_CALL, KIND_DUPLEX, KIND_INPUT, KIND_NOTIFY, KIND_OUTPUT, find_method};
 use crate::rpc::{
     CODE_BAD_REQUEST, CODE_NOT_FOUND, CallError, RpcConn, Stream, call_error, check_result,
-    described_schema, invoke, notify_id, open_stream, remote_description, remote_manifest,
-    stream_close_send, stream_ended, stream_result, stream_send, validate_stream,
+    described_schema, invoke, notify_id, open_stream, remote_description, stream_close_send,
+    stream_ended, stream_result, stream_send, validate_stream,
 };
+use crate::rpc_outbound::manifest_of;
 
 /// A method: its name or its ID.
 #[derive(Clone, Debug, PartialEq)]
@@ -87,7 +88,7 @@ async fn method_id(c: &RpcConn, m: MethodRef, kind: u8) -> Result<u64, CallError
         MethodRef::Id(_) => return Err(call_error(CODE_BAD_REQUEST, Some("invalid ID"))),
         MethodRef::Name(n) => n,
     };
-    let ms = remote_manifest(c).await?;
+    let ms = manifest_of(c).await?;
     let found = find_method(&ms, &name).ok_or_else(|| call_error(CODE_NOT_FOUND, Some(&name)))?;
     if found.kind != kind {
         let text = format!(
@@ -105,8 +106,8 @@ async fn method_id(c: &RpcConn, m: MethodRef, kind: u8) -> Result<u64, CallError
 async fn description_of(c: &RpcConn, m: &MethodRef) -> Result<Option<Value>, CallError> {
     let name = match m {
         MethodRef::Name(n) => n.clone(),
-        MethodRef::Id(id) => match remote_manifest(c).await?.into_iter().find(|x| x.id == *id) {
-            Some(x) => x.name,
+        MethodRef::Id(id) => match manifest_of(c).await?.iter().find(|x| x.id == *id) {
+            Some(x) => x.name.clone(),
             None => return Ok(None),
         },
     };
