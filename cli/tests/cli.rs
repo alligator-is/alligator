@@ -1034,6 +1034,21 @@ fn targets_tickets_and_plain_errors() {
     );
     let r = cmd(dir, "en", &["node", "status"]);
     assert!(r.last_err().contains("no node.json here"), "{}", r.err);
+    // a path that no Unix socket can have: the reason instead of "handshake" (PLANUNG CI24)
+    if cfg!(unix) {
+        let long = "n".repeat(110);
+        std::fs::create_dir(dir.join(&long)).unwrap();
+        for f in std::fs::read_dir(&n).unwrap().flatten() {
+            std::fs::copy(f.path(), dir.join(&long).join(f.file_name())).unwrap();
+        }
+        for (lang, text) in [
+            ("en", "the path of the local socket is too long ("),
+            ("de", "Der Pfad des lokalen Sockets ist zu lang ("),
+        ] {
+            let r = cmd(&dir.join(&long), lang, &["node", "status"]);
+            assert!(r.last_err().contains(text), "{}", r.err);
+        }
+    }
     let node = start(dir, &["run", "n/node.json"]);
     let (peer, port) = node.started_at();
     // the node.json here, or a folder

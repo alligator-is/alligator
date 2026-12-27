@@ -1,4 +1,4 @@
-# Alligator v2 – Protokoll-Spezifikation (Entwurf 0.179)
+# Alligator v2 – Protokoll-Spezifikation (Entwurf 0.180)
 
 Ziel: verschlüsseltes Peer-to-Peer-RPC mit **minimalem Traffic**, nativ implementierbar in
 Rust, Go und JS/TS ohne FFI. Nachfolger von Alligator 1.x (secret-handshake +
@@ -4112,6 +4112,9 @@ geprüft wird die ganze `node.json` danach (11.4).
     Transports scheitern (Windows: erste Instanz mit `FILE_FLAG_FIRST_PIPE_INSTANCE`).
     Eine Socket-Datei, hinter der niemand lauscht, ist ein Rest und DARF entfernt werden. Jede andere Datei
     an dieser Stelle MUSS bleiben, und der Start scheitert (seit 0.173): Ein Tippfehler in `local` darf keine Datei kosten.
+    Der Pfad eines Unix-Sockets hat höchstens 107 Byte unter Linux und 103 unter macOS. Ist er länger, MUSS der Start scheitern,
+    bevor er etwas entfernt (seit 0.180): Verbinden geht über so einen Pfad nie, auch ein laufender Knoten sähe also wie ein Rest
+    aus. Knoten und Aufrufer SOLLEN diesen Grund nennen.
   - **Adresse** (Standard): Windows `\\.\pipe\alligator-<peer-id als Text>`,
     sonst `node.sock` im Ordner von `node.json` (11.4). Zwei Knoten mit demselben Seed
     können darum unter Windows nicht gleichzeitig lokal lauschen.

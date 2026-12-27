@@ -49,14 +49,23 @@ func socketPathMax(goos string) int {
 	return 103 // macOS, BSD
 }
 
+// socketPathTooLong is the reason if path does not fit into the address of a Unix socket, otherwise
+// "" (PLANUNG CI24).
+func socketPathTooLong(path string) string {
+	if max := socketPathMax(runtime.GOOS); max > 0 && len(path) > max {
+		return fmt.Sprintf("the path is too long (%d characters, at most %d here). Set \"local\" in node.json to a shorter path", len(path), max)
+	}
+	return ""
+}
+
 // localFault says why listening on the local transport failed; a taken address and a path that
 // is too long in plain words (11.1).
 func localFault(path string, err error) error {
 	if localTaken(err) {
 		return fmt.Errorf("local transport %s: already in use. Is this node already running? A second process with the same key needs its own folder and \"local\": false", path)
 	}
-	if max := socketPathMax(runtime.GOOS); max > 0 && len(path) > max {
-		return fmt.Errorf("local transport %s: the path is too long (%d characters, at most %d here). Set \"local\" in node.json to a shorter path", path, len(path), max)
+	if long := socketPathTooLong(path); long != "" {
+		return fmt.Errorf("local transport %s: %s", path, long)
 	}
 	return fmt.Errorf("local transport %s: %w", path, err)
 }

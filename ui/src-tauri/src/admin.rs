@@ -8,8 +8,9 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicU32, Ordering};
 
 use alligator::admin_client::{
-    AdminTarget, ConnectError, connect_admin_with, describe_methods, json_text, local_target,
-    parse_arg, parse_network_addr, privacy_export_all, profile_of_name, ticket_target,
+    AdminAddr, AdminTarget, ConnectError, connect_admin_with, describe_methods, json_text,
+    local_target, parse_arg, parse_network_addr, privacy_export_all, profile_of_name,
+    ticket_target,
 };
 use alligator::api::{duplex, sink_open, source};
 use alligator::authorizer::TokenBundle;
@@ -20,6 +21,7 @@ use alligator::distribute::{
     balancer_candidates, close_balancer, create_balancer,
 };
 use alligator::identity::{Profile, create_identity, parse_peer_id_text, peer_id_text};
+use alligator::local::socket_path_too_long;
 use alligator::roots::{parse_root_id_text, parse_token_text, root_id_text, token_text};
 use alligator::rpc::{
     CallError, RpcConn, Stream, close_rpc, close_rpc_gracefully, invoke_name, stream_close_send,
@@ -27,6 +29,7 @@ use alligator::rpc::{
 };
 use alligator::text::trim_text;
 use alligator::ticket::parse_ticket;
+use alligator::transport::TransportError;
 
 use crate::call_args::fit_args;
 use crate::guard::{is_key_file, is_remote};
@@ -106,6 +109,16 @@ pub fn resolve(input: &TargetInput) -> Result<Resolved, AppError> {
             let target = local_target(Path::new(node))
                 .map_err(|e| app_error("nodeConfig", &[("text", &e)]))?
                 .ok_or_else(|| app_error("localOff", &[("node", node)]))?;
+            if let AdminAddr::Local(path) = &target.addr
+                && let Some(TransportError::LocalPathLong { length, max }) =
+                    socket_path_too_long(path)
+            {
+                let (length, max) = (length.to_string(), max.to_string());
+                return Err(app_error(
+                    "localPathLong",
+                    &[("to", path), ("length", &length), ("max", &max)],
+                ));
+            }
             // the node's `node.json`: the app finds the started node by it (rows, stopping, invitations)
             let to = node.clone();
             Ok(Resolved {

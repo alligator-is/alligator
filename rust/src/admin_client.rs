@@ -147,6 +147,7 @@ pub fn ticket_target(ticket: &str, app_key: &str) -> Result<AdminTarget, Connect
 fn failed(e: TransportError) -> ConnectError {
     match e {
         TransportError::StaticKeyHash => ConnectError::PeerMismatch,
+        TransportError::LocalPathLong { .. } => ConnectError::Address(e.to_string()),
         e => ConnectError::Failed(e.to_string()),
     }
 }
@@ -244,7 +245,7 @@ pub async fn connect_admin_with(
                 ));
             }
             // the same answer every time
-            Err(ConnectError::PeerMismatch) => return Err(ConnectError::PeerMismatch),
+            Err(e @ (ConnectError::PeerMismatch | ConnectError::Address(_))) => return Err(e),
             Err(e) => {
                 last = e;
                 if let Some(ms) = wait {

@@ -215,6 +215,7 @@ export const DE: Record<string, string> = {
 	"error.peerInvalid": "Peer-ID ungültig – vertippt oder unvollständig?",
 	"error.peerMismatch": "Der Knoten an {to} passt nicht zu dieser Peer-ID – stimmt sie?",
 	"error.localOff": "Der lokale Transport ist in {node} ausgeschaltet",
+	"error.localPathLong": "Der Pfad des lokalen Sockets ist zu lang ({length} Zeichen, hier höchstens {max}): {to}. In node.json bei „local“ einen kürzeren Pfad eintragen.",
 	"error.nodeConfig": "node.json nicht lesbar: {text}",
 	"error.targetMissing": "Ticket oder Peer-ID mit Adresse angeben",
 	"error.appKeyMissing": "App-Key fehlt",

@@ -965,6 +965,11 @@ pub const MESSAGES: &[(&str, &str, &str)] = &[
         "no node running at {to}: start it first with “alligator run”",
     ),
     (
+        "localPathLong",
+        "Der Pfad des lokalen Sockets ist zu lang ({length} Zeichen, hier höchstens {max}): {to}. In node.json bei „local“ einen kürzeren Pfad eintragen",
+        "the path of the local socket is too long ({length} characters, at most {max} here): {to}. Set “local” in node.json to a shorter path",
+    ),
+    (
         "notRunningNetwork",
         "an {to} antwortet niemand: Der Knoten läuft nicht, oder die Adresse stimmt nicht",
         "nothing answers at {to}: the node is not running, or the address is wrong",

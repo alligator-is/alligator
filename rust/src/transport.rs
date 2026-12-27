@@ -62,6 +62,11 @@ pub enum TransportError {
     /// Nothing listens at the address: TCP connection refused, no named pipe or Unix socket
     /// (for a tool: the node is not running there, PLANUNG BA3).
     Unreachable,
+    /// The path does not fit into the address of a Unix socket (11.1, PLANUNG CI24).
+    LocalPathLong {
+        length: usize,
+        max: usize,
+    },
     /// The relay did not connect to the peer (12.3, PLANUNG RF6).
     Relay(crate::guests::RelayRefusal),
     /// The peer is excluded from the network (2.6): nobody dials it.
@@ -74,6 +79,10 @@ impl std::fmt::Display for TransportError {
             TransportError::Proxy(0) => write!(f, "proxy: no valid answer to CONNECT"),
             TransportError::Proxy(s) => write!(f, "proxy refused CONNECT with {s}"),
             TransportError::Unreachable => write!(f, "nothing listens at the address"),
+            TransportError::LocalPathLong { length, max } => write!(
+                f,
+                "the path is too long ({length} characters, at most {max} here). Set \"local\" in node.json to a shorter path"
+            ),
             TransportError::Relay(r) => write!(f, "{r}"),
             TransportError::StaticKeyHash => {
                 write!(f, "static ML-KEM key does not match the peer ID")

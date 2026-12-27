@@ -1489,7 +1489,10 @@ Erster Lauf auf GitHub (2026-12-22, nach dem ersten Push von `master`): TS und A
   Vielleicht dieselbe Ursache: Windows hat nur 16 384 Ports, und jede Verbindung belegt einen noch minutenlang.
 - **CI24 Nach dem Push von `27cde00` eine Prüfung rot, Rust unter macOS (2026-12-27):** Der neue Test zu PN21 startete seinen Knoten im üblichen Temp-Ordner. Der ist unter macOS so
   lang, dass der Pfad des Sockets 105 statt höchstens 103 Zeichen hat (CI16). Der Test nimmt jetzt den kurzen Ordner aus `cli/tests/common` und prüft die Länge auf jedem System.
-  **Befund:** Der Knoten sagt beim Start, dass der Pfad zu lang ist; der Befehl, der ihn dann ruft, nennt nur `Handshake` und rät, Peer-ID, `appKey` und Profil zu prüfen. Offen.
+  **Befund:** Der Knoten sagt beim Start, dass der Pfad zu lang ist; der Befehl, der ihn dann ruft, nennt nur `Handshake` und rät, Peer-ID, `appKey` und Profil zu prüfen.
+  **Erledigt (2026-12-27, SPEC 0.180, 11.1):** Die drei Bibliotheken, der Befehl (deutsch und englisch) und die App (fünf Sprachen) nennen den Grund. Dabei gefunden: Lief der Knoten schon über einen
+  kurzen Weg zu seinem Ordner (z. B. ein Link) und wurde er über einen zu langen noch einmal gestartet, löschte der zweite Start den Socket des ersten, denn der Versuch, sich zu verbinden, scheitert dort immer.
+  Der laufende Knoten war danach lokal nicht mehr erreichbar. Jetzt wird die Länge zuerst geprüft. Unter Linux mit dem alten Code nachgestellt (Go: `the socket is gone`), mit dem neuen grün.
 
 ### AV Aktuelle Versionen und Reihenfolge der Sprachen (Entscheidungen des Nutzers, 2026-12-26)
 

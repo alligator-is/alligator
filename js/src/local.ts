@@ -16,6 +16,7 @@ import { peerIdText, type PeerId } from "./identity.ts";
 import { serveNode, type NodeConfig } from "./limits.ts";
 import { isPipePath } from "./multiaddr.ts";
 import type { Service } from "./rpc.ts";
+import { socketPathTooLong } from "./socket-path.ts";
 
 /** Prefix of the named pipes on Windows. */
 export const LOCAL_PIPE_PREFIX = "\\\\.\\pipe\\alligator-";
@@ -31,22 +32,13 @@ export function localPath(peerId: PeerId, dir: string): string {
 /** Prefix of every named pipe on Windows. */
 const PIPE_ROOT = "\\\\.\\pipe\\";
 
-/** How many bytes the path of a Unix socket may have; 0 = no limit (named pipes on Windows). */
-export function socketPathMax(platform: string): number {
-	if (platform === "win32") return 0;
-	return platform === "linux" ? 107 : 103; // 103: macOS, BSD
-}
-
 /**
  * Why listening on the local transport failed; a taken address and a path that is too long in
  * plain words (11.1).
  */
 export function localFault(path: string, e: Error & { code?: string }): Error {
-	const max = socketPathMax(process.platform);
-	const length = Buffer.byteLength(path);
-	let why = e.message;
+	let why = socketPathTooLong(path) || e.message;
 	if (e.code === "EADDRINUSE") why = 'already in use. Is this node already running? A second process with the same key needs its own folder and "local": false';
-	else if (max > 0 && length > max) why = `the path is too long (${length} characters, at most ${max} here). Set "local" in node.json to a shorter path`;
 	return new Error(`local transport ${path}: ${why}`);
 }
 
@@ -112,6 +104,10 @@ function listenPrivate(listen: () => void): void {
  * fails.
  */
 export async function serveLocal(service: Service, cfg: NodeConfig, path: string): Promise<Server> {
+	// nobody can connect to such a path, so the socket of a running node would look like a leftover
+	// (PLANUNG CI24)
+	const long = socketPathTooLong(path);
+	if (long) throw new Error(long);
 	if (process.platform !== "win32") await removeLeftover(path);
 	const server = serveNode(service, { ...cfg, rpc: { ...cfg.rpc, access: undefined } });
 	await new Promise<void>((resolve, reject) => {

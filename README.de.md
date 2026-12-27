@@ -990,3 +990,5 @@ Phase 3b (Admin-API, Schritte in PLANUNG.md, Abschnitt 5b):
   auch nicht. Alte und neue Knoten verstehen sich. SPEC 0.178.
 - Aufrufe wiederholen (2026-12-27): Trifft ein Aufruf eine Verbindung, die gerade schließt (`421`), wiederholt ihn der Knoten über eine andere, bis die Frist
   für den Aufbau vorbei ist, statt nur einmal. Der Befehl macht es ebenso. Am Protokoll ändert sich nichts. SPEC 0.179.
+- Zu langer Pfad des lokalen Sockets (CI24, 2026-12-27, nur Linux und macOS): Bibliotheken, Befehl und App nennen jetzt den Grund statt nur `Handshake`, und
+  ein zweiter Start über so einen Pfad löscht den Socket eines laufenden Knotens nicht mehr. Am Protokoll ändert sich nichts. SPEC 0.180.

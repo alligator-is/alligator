@@ -3,6 +3,7 @@
 package alligator
 
 import (
+	"context"
 	"net"
 	"os"
 	"path/filepath"
@@ -43,5 +44,36 @@ func TestLocalKeepsFiles(t *testing.T) {
 	}
 	if u := syscall.Umask(0o022); u != 0o022 {
 		t.Fatalf("umask afterwards: %o", u)
+	}
+}
+
+// TestLocalLongPath: a path that is too long says so to a caller, too, and a second start over such
+// a path leaves the socket of the running node alone (PLANUNG CI24).
+func TestLocalLongPath(t *testing.T) {
+	dir := t.TempDir()
+	long := filepath.Join(dir, strings.Repeat("n", 110))
+	if err := os.Mkdir(long, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(long, filepath.Join(dir, "s")); err != nil {
+		t.Fatal(err)
+	}
+	short := filepath.Join(dir, "s", "node.sock")
+	long = filepath.Join(long, "node.sock")
+	ln, err := ListenLocal(short)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ln.Close()
+	if _, err := ListenLocal(long); err == nil || !strings.Contains(err.Error(), "the path is too long") {
+		t.Fatalf("listening: %v", err)
+	}
+	c, err := DialLocal(context.Background(), short)
+	if err != nil {
+		t.Fatalf("the socket is gone: %v", err)
+	}
+	c.Close()
+	if _, err := DialLocal(context.Background(), long); err == nil || !strings.Contains(err.Error(), "the path is too long") {
+		t.Fatalf("dialing: %v", err)
 	}
 }

@@ -292,6 +292,37 @@ async fn files_stay_and_leftovers_go() {
     task.abort();
 }
 
+/// A path that is too long says so to a caller, too, and a second start over such a path leaves the
+/// socket of the running node alone (PLANUNG CI24).
+#[cfg(unix)]
+#[tokio::test]
+async fn a_long_path_says_so_and_costs_no_socket() {
+    let n = start("local-long").await;
+    let cfg = load_node_config(&n.dir.join("node.json")).unwrap();
+    let setup = Arc::new(node_from_config(&cfg, now_ms()).unwrap());
+    let admin = create_admin(setup.identity.peer_id.clone(), Profile::Classic, 0, None);
+    let serve = |p: &str| serve_local(p, n.svc.clone(), node_config(&setup, &admin));
+    let long = n.dir.join("n".repeat(110));
+    std::fs::create_dir(&long).unwrap();
+    std::os::unix::fs::symlink(&long, n.dir.join("s")).unwrap();
+    let short = n.dir.join("s/node.sock").to_string_lossy().into_owned();
+    let long = long.join("node.sock").to_string_lossy().into_owned();
+
+    let task = serve(&short).unwrap();
+    let e = serve(&long).unwrap_err().to_string();
+    assert!(e.contains("the path is too long"), "{e}");
+    let sc = connect_hello_local(&short, &hs(&S5, n.server), &Hello::default()).await;
+    assert!(sc.is_ok(), "the socket is gone");
+    let e = connect_hello_local(&long, &hs(&S5, n.server), &Hello::default()).await;
+    let e = e.err().unwrap();
+    assert!(
+        matches!(e, TransportError::LocalPathLong { length, .. } if length == long.len()),
+        "{e}"
+    );
+    assert!(e.to_string().contains("the path is too long"), "{e}");
+    task.abort();
+}
+
 #[test]
 fn default_address() {
     let p = local_path(&id(&S2), std::path::Path::new("x"));

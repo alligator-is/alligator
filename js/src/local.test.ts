@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
-import { linkSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { linkSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createServer, type AddressInfo, type Server } from "node:net";
@@ -12,12 +12,13 @@ import type { Value } from "./cbor.ts";
 import { loadNodeConfig } from "./config.ts";
 import { createIdentity, peerIdText } from "./identity.ts";
 import { serveNode } from "./limits.ts";
-import { configLocalPath, LOCAL_PIPE_PREFIX, localPath, serveLocal, socketPathMax } from "./local.ts";
+import { configLocalPath, LOCAL_PIPE_PREFIX, localPath, serveLocal } from "./local.ts";
 import { nodeFromConfig } from "./node.ts";
 import { createRoot, issueToken, type Grant } from "./roots.ts";
 import { KIND } from "./manifest.ts";
 import { runNode } from "./run.ts";
 import { closeRpc, closeRpcGracefully, CODE, createService, invokeName, isCallError, notifyName, openStreamName, serveRpc, streamRecv, type RpcConn } from "./rpc.ts";
+import { socketPathMax } from "./socket-path.ts";
 import { connectHello, type Address } from "./transport.ts";
 
 type T = { after: (f: () => void) => void };
@@ -184,6 +185,21 @@ test("a path that does not fit into a Unix socket address says so (PLANUNG CI16)
 	writeFileSync(join(long, "node.seed"), "07".repeat(32) + "\n", { mode: 0o600 });
 	writeFileSync(join(long, "node.json"), JSON.stringify({ v: 1, seed: "node.seed", appKey: "test", profile: "classic", listen: ["/ip4/127.0.0.1/tcp/0"], mdns: false }));
 	await assert.rejects(runNode(join(long, "node.json")), /the path is too long \(\d+ characters, at most \d+ here\)\. Set "local"/);
+});
+
+test("a path that is too long says so to a caller, and costs a running node no socket (PLANUNG CI24)", { skip: process.platform === "win32" }, async (t) => {
+	const s = await start(t, nodeDir(t));
+	const dir = mkdtempSync(join(tmpdir(), "alg-"));
+	t.after(() => rmSync(dir, { recursive: true, force: true }));
+	const long = join(dir, "n".repeat(110));
+	mkdirSync(long);
+	symlinkSync(long, join(dir, "s"));
+	const short = join(dir, "s", "node.sock");
+	const running = await serveLocal(s.service, s.cfg, short);
+	t.after(() => running.close());
+	await assert.rejects(serveLocal(s.service, s.cfg, join(long, "node.sock")), /the path is too long/);
+	assert.equal(await invokeName(await dial(t, s, { path: short }, 5), "echo", ["still there"]), "still there");
+	await assert.rejects(dial(t, s, { path: join(long, "node.sock") }, 5), { code: "address", message: /the path is too long/ });
 });
 
 test("key local in node.json (11.4)", () => {

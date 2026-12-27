@@ -14,7 +14,7 @@ use alligator::identity::{
 use alligator::invite::{INVITE_LINK_PREFIX, INVITE_PREFIX};
 use alligator::invites::held_for_in;
 use alligator::key_share::learn_keys;
-use alligator::local::config_local_path;
+use alligator::local::{config_local_path, socket_path_too_long};
 use alligator::multiaddr::{multiaddr_text, parse_multiaddr};
 use alligator::node::{held_dir, load_held, write_private};
 use alligator::renewals::{KeyRing, create_key_ring, decode_key_ring, encode_key_ring, ring_at};
@@ -22,6 +22,7 @@ use alligator::roots::parse_token_text;
 use alligator::rpc::RpcConn;
 use alligator::text::{lower_text, trim_text};
 use alligator::ticket::{TICKET_PREFIX, parse_ticket};
+use alligator::transport::TransportError;
 use serde_json::Value as J;
 
 use crate::app_key::app_key_arg;
@@ -521,6 +522,14 @@ pub(crate) async fn open_with(
         }
     };
     let local = matches!(t, Target::Local { .. });
+    if let AdminAddr::Local(path) = &target.addr
+        && let Some(TransportError::LocalPathLong { length, max }) = socket_path_too_long(path)
+    {
+        return Err(fail(
+            "localPathLong",
+            p!("to" => to, "length" => length, "max" => max),
+        ));
+    }
     // over the network: with the static key remembered from before (PLANUNG PN8)
     let remote = match t {
         Target::Network {

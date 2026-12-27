@@ -56,6 +56,11 @@ func listenPrivate(path string) (net.Listener, error) {
 // behind it is a leftover and is removed; if one is already listening, it fails. Anything else at
 // this path stays (11.1): a mistyped `local` in node.json must not cost a file.
 func ListenLocal(path string) (net.Listener, error) {
+	// nobody can connect to such a path, so the socket of a running node would look like a leftover
+	// below (PLANUNG CI24)
+	if long := socketPathTooLong(path); long != "" {
+		return nil, errors.New(long)
+	}
 	if st, err := os.Lstat(path); err == nil {
 		if st.Mode()&fs.ModeSocket == 0 {
 			return nil, fmt.Errorf(`there is a file that is not a socket. Set "local" in node.json to another path`)
@@ -82,6 +87,9 @@ func localTaken(err error) bool { return errors.Is(err, syscall.EADDRINUSE) }
 
 // DialLocal connects to the local transport of a node.
 func DialLocal(ctx context.Context, path string) (net.Conn, error) {
+	if long := socketPathTooLong(path); long != "" {
+		return nil, fmt.Errorf("local transport %s: %s", path, long)
+	}
 	var d net.Dialer
 	return d.DialContext(ctx, "unix", path)
 }

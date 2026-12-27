@@ -64,6 +64,12 @@ pub fn socket_path_max(os: &str) -> usize {
     }
 }
 
+/// The reason if `path` does not fit into the address of a Unix socket: how long it is and may be.
+pub fn socket_path_too_long(path: &str) -> Option<TransportError> {
+    let (length, max) = (path.len(), socket_path_max(std::env::consts::OS));
+    (max > 0 && length > max).then_some(TransportError::LocalPathLong { length, max })
+}
+
 /// Why listening on the local transport failed; a taken address and a path that is too long in
 /// plain words (11.1). Windows reports a named pipe that exists already as "access denied".
 pub(crate) fn local_fault(path: &str, e: &std::io::Error) -> String {
@@ -71,14 +77,7 @@ pub(crate) fn local_fault(path: &str, e: &std::io::Error) -> String {
     if e.kind() == AddrInUse || (cfg!(windows) && e.kind() == PermissionDenied) {
         return "already in use. Is this node already running? A second process with the same key needs its own folder and \"local\": false".into();
     }
-    let max = socket_path_max(std::env::consts::OS);
-    if max > 0 && path.len() > max {
-        return format!(
-            "the path is too long ({} characters, at most {max} here). Set \"local\" in node.json to a shorter path",
-            path.len()
-        );
-    }
-    e.to_string()
+    socket_path_too_long(path).map_or_else(|| e.to_string(), |e| e.to_string())
 }
 
 /// Listens on the local transport, like `serve_listener`, but without access: every call
@@ -327,6 +326,11 @@ mod sys {
     }
 
     pub(super) fn serve(path: &str, node: NodeShared) -> std::io::Result<JoinHandle<()>> {
+        // Nobody can connect to such a path, so the socket of a running node would look like a
+        // leftover below (PLANUNG CI24).
+        if let Some(e) = socket_path_too_long(path) {
+            return Err(std::io::Error::new(std::io::ErrorKind::InvalidInput, e));
+        }
         // A socket without a listening node behind it is a leftover. Anything else at this path
         // stays (11.1): a mistyped `local` in node.json must not cost a file.
         if let Ok(m) = std::fs::symlink_metadata(path) {
@@ -354,6 +358,9 @@ mod sys {
     pub(super) async fn dial(
         path: String,
     ) -> Result<(BoxStream, Option<SocketAddr>), TransportError> {
+        if let Some(e) = socket_path_too_long(&path) {
+            return Err(e);
+        }
         // no socket file, or a leftover without a node: not running (PLANUNG BA3)
         let s = UnixStream::connect(path)
             .await

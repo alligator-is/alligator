@@ -215,6 +215,7 @@ export const EN: Record<string, string> = {
 	"error.peerInvalid": "Invalid peer ID – mistyped or incomplete?",
 	"error.peerMismatch": "The node at {to} does not match this peer ID – is it correct?",
 	"error.localOff": "The local transport is switched off in {node}",
+	"error.localPathLong": "The path of the local socket is too long ({length} characters, at most {max} here): {to}. Set “local” in node.json to a shorter path.",
 	"error.nodeConfig": "node.json unreadable: {text}",
 	"error.targetMissing": "Give a ticket or a peer ID with address",
 	"error.appKeyMissing": "App key missing",

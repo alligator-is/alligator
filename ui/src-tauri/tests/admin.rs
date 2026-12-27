@@ -61,6 +61,19 @@ fn target_input_errors() {
     let local: TargetInput =
         serde_json::from_str(r#"{"kind":"local","node":"does/not/exist.json"}"#).unwrap();
     assert_eq!(code(&local).as_deref(), Some("nodeConfig"));
+    // a path that no Unix socket can have (PLANUNG CI24)
+    if cfg!(unix) {
+        let base = std::env::temp_dir().join(format!("alg-ui-long-{}", std::process::id()));
+        let dir = base.join("n".repeat(110));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("node.seed"), "07".repeat(32)).unwrap();
+        let cfg = r#"{"v": 1, "seed": "node.seed", "appKey": "k", "profile": "classic"}"#;
+        std::fs::write(dir.join("node.json"), cfg).unwrap();
+        let long = serde_json::json!({"kind": "local", "node": dir.join("node.json")});
+        let e = resolve(&serde_json::from_value(long).unwrap()).err();
+        std::fs::remove_dir_all(&base).unwrap();
+        assert_eq!(e.unwrap().code, "localPathLong");
+    }
     let tokens: TargetInput = serde_json::from_value(serde_json::json!({
         "kind": "network", "peer": "p", "addr": "127.0.0.1:1", "appKey": "k", "tokens": ["missing.token"]
     }))

@@ -12,6 +12,7 @@ import { appliedLevel, checkHelloI, decodeHello, encodeHello, SUPPORTED_METADATA
 import { createIdentity, peerIdProfile, type PeerId } from "./identity.ts";
 import { kemRandom, pqHelloR, rekey, type PqResponse } from "./pq.ts";
 import { connectProxy } from "./proxy.ts";
+import { socketPathTooLong } from "./socket-path.ts";
 import { readFirstMessage, writeHandshake, type HandshakeConfig, type NetworkKeys } from "./noise.ts";
 import { connectHelloOnceVia, connectHelloVia, connectOpener, createFrameReader, encodeFrame, HANDSHAKE_TIMEOUT_MS, initiate, MAX_FAILURE_DELAY_MS, readFrame, stopReader, withTimeout, type FrameReader, type Opener, type SecureConn } from "./secure.ts";
 
@@ -62,6 +63,8 @@ export async function connect(address: Address | Opener, cfg: HandshakeConfig, h
 	if ("open" in address) return connectOpener(address, cfg, hello, timeoutMs, signal);
 	// on Windows any other path could lead to another machine (11.1)
 	if ("path" in address && process.platform === "win32" && !isPipePath(address.path)) throw alligatorError("address", "only a named pipe of this machine");
+	const long = "path" in address && socketPathTooLong(address.path);
+	if (long) throw alligatorError("address", `local transport ${address.path}: ${long}`);
 	const socket = "path" in address ? netConnect({ path: address.path }) : netConnect({ host: address.host, port: address.port, noDelay: true, keepAlive: true, keepAliveInitialDelay: KEEPALIVE_IDLE_MS, ...(address.family ? { family: address.family } : {}) });
 	const reader = createFrameReader(socket);
 	const opened = new Promise<void>((resolve, reject) => {

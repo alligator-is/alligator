@@ -215,6 +215,7 @@ export const ES: Record<string, string> = {
 	"error.peerInvalid": "ID de par no válido – ¿mal escrito o incompleto?",
 	"error.peerMismatch": "El nodo en {to} no corresponde a este ID de par – ¿es correcto?",
 	"error.localOff": "El transporte local está desactivado en {node}",
+	"error.localPathLong": "La ruta del socket local es demasiado larga ({length} caracteres, aquí como máximo {max}): {to}. Indica una ruta más corta en «local» en node.json.",
 	"error.nodeConfig": "node.json ilegible: {text}",
 	"error.targetMissing": "Indica un código de conexión o un ID de par con dirección",
 	"error.appKeyMissing": "Falta la clave de la app",
