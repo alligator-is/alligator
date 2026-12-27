@@ -366,6 +366,21 @@ pub struct SharedSocket {
     pub wake: WakeAtEnd,
 }
 
+/// How much room the system gives a QUIC port for what arrives, in bytes, if that is little: less than half
+/// of what we ask for. Under Linux `net.core.rmem_max` is the limit, usually 208 KiB; `None` elsewhere.
+/// Tried with a socket of its own: the node may run in another program, and in a container the setting
+/// cannot be read.
+pub fn small_quic_buffer() -> Option<usize> {
+    if !cfg!(target_os = "linux") {
+        return None;
+    }
+    let s = syscall::bind_udp((Ipv4Addr::LOCALHOST, 0), false, false, false).ok()?;
+    s.set_recv_buffer_size(ROOM as usize).ok();
+    // Linux names twice of what it gives, the other half is for its own accounts (socket(7))
+    let got = s.recv_buffer_size().ok()? / 2;
+    (got < ROOM as usize / 2).then_some(got)
+}
+
 /// Opens the socket and begins to sort.
 pub fn open_shared_socket(at: SocketAddr) -> io::Result<SharedSocket> {
     let s = syscall::bind_udp(at, false, false, at.is_ipv6())?;

@@ -232,7 +232,7 @@ peer-id         <peer-id>
 
 ### 5. On a server
 
-With `0.0.0.0` the node accepts connections from the network. The firewall then has to let port 4100 through for TCP and for UDP; with Docker you publish both: `-p 4100:4100 -p 4100:4100/udp`. If a node in Go says under Linux that its receive buffer is small, it runs all the same; the address in the message says how to enlarge it. If a node should never connect to others over QUIC, its node.json says `"connect": { "quic": false }`.
+With `0.0.0.0` the node accepts connections from the network. The firewall then has to let port 4100 through for TCP and for UDP; with Docker you publish both: `-p 4100:4100 -p 4100:4100/udp`. If `alligator run` says that Linux gives the QUIC port little room, the node runs all the same; the message names the setting that gives it more. If a node should never connect to others over QUIC, its node.json says `"connect": { "quic": false }`.
 
 `first-node/node.json`:
 

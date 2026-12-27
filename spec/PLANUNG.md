@@ -737,8 +737,11 @@ QUIC-Adressen mit `400`. Alte und neue Knoten verstehen sich: QUIC-Adressen gehe
 - **QU4zza, die App verabschiedet sich:** Endet sie, schloss bisher das Betriebssystem ihre Verbindungen. Über QUIC erfährt der Knoten davon
   nichts und zählte die App noch bis zu einer Minute mit. Jetzt schließt sie beim Beenden alle selbst und wartet höchstens 3 s.
 - **QU4zzb, kleiner Puffer unter Linux:** Üblich sind dort 208 KiB Empfangspuffer für UDP, mehr bekommt ein Programm ohne Rechte des Systems nicht.
-  `quic-go` schreibt das beim Start mit einem Link in die Ausgabe des Knotens, `s2n-quic` nicht. Die Messungen laufen mit diesem
-  Puffer. Ob ein größerer den Durchsatz ändert, ist nicht gemessen: Der Wert gilt für den ganzen Rechner.
+  `quic-go` schrieb das beim Start mit einem Link in die Ausgabe des Programms (QU4zzh), `s2n-quic` nichts. Seit 2026-12-27 schreiben die Bibliotheken
+  beide nichts, und `alligator run` sagt es für jede Engine gleich, wie bei QU4zp: wie viel Platz der Port bekommt, dass der Knoten trotzdem
+  läuft, und die Einstellung `net.core.rmem_max`. Der Befehl probiert es an einem eigenen Socket (`small_quic_buffer` in Rust), denn in einem
+  Container ist die Einstellung nicht lesbar. Wer `QUIC_GO_DISABLE_RECEIVE_BUFFER_WARNING` selbst setzt, behält seinen Wert. Die Messungen laufen
+  mit dem kleinen Puffer. Ob ein größerer den Durchsatz ändert, ist nicht gemessen: Der Wert gilt für den ganzen Rechner.
 - **QU4zzc, die App hat keinen Schalter für `connect.quic`:** Er steht nur in node.json, wie die anderen in `connect`. Ebenso beachtet
   `alligator node … --as <node.json>` ihn nicht. Beides nur auf Wunsch.
 - **QU4zzd, zwei alte Go-Tests vertrugen keine Last** (behoben 2026-12-26): `TestHolePunchGivesADirectConnection` stieß an die Grenze der Versuche je IP,

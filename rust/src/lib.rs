@@ -243,7 +243,7 @@ pub use quic_dial::*;
 pub use quic_node::*;
 pub use quic_punch::*;
 pub use quic_serve::*;
-pub use quic_socket::DhtPackets;
+pub use quic_socket::{DhtPackets, small_quic_buffer};
 pub use reach::*;
 pub use relay::*;
 pub use renewals::*;

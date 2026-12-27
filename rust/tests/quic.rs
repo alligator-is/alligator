@@ -428,3 +428,16 @@ async fn the_port_is_free_again_at_the_end() {
         }
     }
 }
+
+/// The room for what arrives, as Linux gives it to a socket: `net.core.rmem_max`, where that can be read
+/// (not in a container). PLANUNG QU4zzb.
+#[test]
+fn a_small_buffer_is_named_under_linux() {
+    let got = small_quic_buffer();
+    let max = std::fs::read_to_string("/proc/sys/net/core/rmem_max");
+    if let Some(max) = max.ok().and_then(|s| s.trim().parse::<usize>().ok()) {
+        assert_eq!(got, (max < 4 << 20).then_some(max));
+    } else if !cfg!(target_os = "linux") {
+        assert_eq!(got, None);
+    }
+}

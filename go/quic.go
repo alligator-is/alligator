@@ -9,6 +9,7 @@ import (
 	"context"
 	"errors"
 	"net"
+	"os"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -111,6 +112,16 @@ func quicConfig() *quic.Config {
 	}
 }
 
+// noBufferLine: where the system gives the port less room than quic-go asks for, as Linux usually does, it
+// writes a line into the log of the program. That is not the place of a library; `alligator run` says it for
+// every engine alike (PLANUNG QU4zzb). Whoever has set the variable has decided already.
+var noBufferLine = sync.OnceFunc(func() {
+	const name = "QUIC_GO_DISABLE_RECEIVE_BUFFER_WARNING"
+	if _, set := os.LookupEnv(name); !set {
+		os.Setenv(name, "true")
+	}
+})
+
 // OpenQUIC opens the port. Packets that begin with two zero bits are not QUIC and belong to the own DHT
 // (ReadDHTPacket).
 func OpenQUIC(o QUICOptions) (*QUICEndpoint, error) {
@@ -130,6 +141,7 @@ func OpenQUIC(o QUICOptions) (*QUICEndpoint, error) {
 	if err != nil {
 		return nil, err
 	}
+	noBufferLine()
 	socket := quicSocket{udp}
 	t := &quic.Transport{Conn: socket, ConnectionIDLength: 16, StatelessResetKey: quicResetKey(o.Seed)}
 	retryFrom, max := o.RetryFrom, o.HalfOpen

@@ -9,7 +9,9 @@ import (
 	"crypto/rand"
 	"errors"
 	"io"
+	"log"
 	"net"
+	"os"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -136,6 +138,18 @@ func TestQUICHandshakeAndStreams(t *testing.T) {
 		echoQUIC(t, c, s, []byte("from the side that dialed"))
 		echoQUIC(t, s, c, bytes.Repeat([]byte{9}, MaxPlaintext))
 		echoQUIC(t, c, s, []byte("another"))
+	}
+}
+
+// quic-go writes nothing into the log of the program about a small buffer (PLANUNG QU4zzb). It would do so
+// once for each process, so under Linux this shows it only when it runs alone.
+func TestQUICWritesNothingIntoTheLog(t *testing.T) {
+	var b bytes.Buffer
+	log.SetOutput(&b)
+	defer log.SetOutput(os.Stderr)
+	CloseQUICEndpoint(openTestQUIC(t, QUICOptions{Listen: true}))
+	if b.Len() > 0 {
+		t.Fatal(b.String())
 	}
 }
 
