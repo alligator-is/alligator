@@ -796,6 +796,8 @@ QUIC-Adressen mit `400`. Alte und neue Knoten verstehen sich: QUIC-Adressen gehe
   64, ab 16 nur mit bewiesener Adresse (3.2). Sind sie voll, weist der Knoten neue ab, statt die älteste zu schließen. Das bleibt so (2026-12-27 noch
   einmal nachgesehen): `quic-go` und `s2n-quic` fragen den Knoten nur, ob eine neue herein darf; eine laufende beenden kann er bei beiden nicht. Nach 10 s
   sind solche Plätze wieder frei, und TCP ist nicht betroffen.
+- **QU4zzi, Go nimmt auch QUIC Version 2 an:** Die SPEC nennt Version 1 (3.2), `quic-go` lässt von sich aus auch Version 2 (RFC 9369) herein. Unsere Knoten
+  wählen immer Version 1. Version 2 hat nur andere Kennzahlen; Noise und die Rechte sind dieselben. Bleibt so (Entscheid des Nutzers 2026-12-27).
 
 #### UDX noch einmal angesehen (Frage des Nutzers, 2026-12-25)
 
