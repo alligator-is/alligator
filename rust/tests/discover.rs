@@ -280,6 +280,7 @@ async fn race_with_supply_late_source_joins_relay_waits() {
         open_relay: None,
         delay: Some(Duration::from_millis(50)),
         relay_delay: None,
+        relay_hold: Duration::ZERO,
         on_start: None,
         late: None,
         more: None,
@@ -302,6 +303,7 @@ async fn race_with_supply_late_source_joins_relay_waits() {
         open_relay: None,
         delay: None,
         relay_delay: None,
+        relay_hold: Duration::ZERO,
         on_start: None,
         late: None,
         more: None,
@@ -312,6 +314,62 @@ async fn race_with_supply_late_source_joins_relay_waits() {
         race_found(&peer_of(9), o).await,
         Err(ConnectError::NoAddress)
     ));
+}
+
+/// The LAN before the relay: an answer of mDNS that comes a little later still wins. It comes after
+/// 40 ms; in the LAN an attempt takes 20 ms.
+#[tokio::test]
+async fn an_answer_from_the_lan_comes_before_the_relay() {
+    let lan = ma("/ip4/192.168.1.7/tcp/7");
+    let relay = relay_of("/ip4/198.51.100.1/tcp/1", 22);
+    let race = async |relay_takes: u64, hold: u64, answer: bool| {
+        let started: Arc<Mutex<Vec<Vec<u8>>>> = Arc::default();
+        let (s2, l1, l2) = (started.clone(), lan.clone(), lan.clone());
+        let source: AddrSource = Box::new(move |_: &PeerId, _: MoreAddrs| {
+            let lan = l1.clone();
+            Box::pin(async move {
+                if !answer {
+                    std::future::pending::<()>().await;
+                }
+                tokio::time::sleep(Duration::from_millis(40)).await;
+                vec![lan]
+            }) as SourceFuture
+        });
+        let o = FindOptions {
+            hints: vec![relay.clone()],
+            sources: vec![source],
+            attempt: move |a: Vec<u8>| {
+                let direct = a == l2;
+                s2.lock().unwrap().push(a);
+                async move {
+                    let ms = if direct { 20 } else { relay_takes };
+                    tokio::time::sleep(Duration::from_millis(ms)).await;
+                    Ok::<_, DialError>(if direct { "direct" } else { "via relay" })
+                }
+            },
+            open_relay: None,
+            delay: Some(Duration::from_secs(10)),
+            relay_delay: None,
+            relay_hold: Duration::from_millis(hold),
+            on_start: None,
+            late: None,
+            more: None,
+            quic: None,
+            proxy: None,
+        };
+        let won = race_found(&peer_of(9), o).await.unwrap();
+        (won, texts(&started.lock().unwrap()))
+    };
+    // the relay waits for the answer, then for the direct attempt
+    assert_eq!(
+        race(1, 5_000, true).await,
+        ("direct", texts(std::slice::from_ref(&lan)))
+    );
+    // it does not wait: then the direct one starts beside it at once, not after `delay`
+    let both = texts(&[relay.clone(), lan.clone()]);
+    assert_eq!(race(5_000, 0, true).await, ("direct", both));
+    // no answer: the relay starts once the time is over
+    assert_eq!(race(1, 50, false).await.0, "via relay");
 }
 
 /// A record with quic-v1 counts, but such an address is no attempt and holds up no relay.
@@ -342,6 +400,7 @@ async fn quic_addresses_are_skipped() {
             open_relay: None,
             delay: Some(Duration::from_secs(10)),
             relay_delay: Some(Duration::from_secs(10)),
+            relay_hold: Duration::ZERO,
             on_start: None,
             late: None,
             more: None,
@@ -429,6 +488,7 @@ async fn a_later_dht_record_joins_the_race() {
             open_relay: None,
             delay: Some(Duration::from_millis(20)),
             relay_delay: None,
+            relay_hold: Duration::ZERO,
             on_start: None,
             late: None,
             more: None,
@@ -469,6 +529,7 @@ async fn direct_attempt_after_relay_winner_is_taken_late() {
         open_relay: None,
         delay: Some(Duration::from_millis(50)),
         relay_delay: Some(Duration::from_millis(100)),
+        relay_hold: Duration::ZERO,
         on_start: None,
         late: Some(Arc::new(move |x| g2.lock().unwrap().push(x))),
         more: None,
@@ -820,6 +881,28 @@ async fn relay_path_loses_against_slow_direct() {
             .all(|x| !rpc_relayed(x)),
         "no attempt over the relay reached B"
     );
+    // a node that asks by mDNS waits a little for the answer before it takes the relay
+    let (to, _) = quiet_mdns().await;
+    let opts = RunOptions {
+        mdns_test: mdns_test(Some(to), None),
+        ..Default::default()
+    };
+    let d = node(
+        "rl-d",
+        0x34,
+        json!({"mdns": {"ask": true}}),
+        &a_rights,
+        opts,
+    )
+    .await;
+    let o = ConnectOptions {
+        addrs: vec![ma(&relay_addr)],
+        timeout: None,
+    };
+    let t0 = std::time::Instant::now();
+    let c = node_connect(&d.n, &b.n.peer_id, &o).await.unwrap();
+    assert!(rpc_relayed(&c));
+    assert!(t0.elapsed() >= RELAY_AFTER_MDNS, "waited for mDNS");
 }
 
 #[tokio::test]

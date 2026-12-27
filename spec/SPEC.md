@@ -1,4 +1,4 @@
-# Alligator v2 – Protokoll-Spezifikation (Entwurf 0.181)
+# Alligator v2 – Protokoll-Spezifikation (Entwurf 0.182)
 
 Ziel: verschlüsseltes Peer-to-Peer-RPC mit **minimalem Traffic**, nativ implementierbar in
 Rust, Go und JS/TS ohne FFI. Nachfolger von Alligator 1.x (secret-handshake +
@@ -4531,8 +4531,11 @@ angenommene, liegen in einem Pool je Peer-ID; welche davon bevorzugt wird, sagt 
   | 4 | über andere Relays |
 
   In den Klassen 1 bis 4 kommt IPv6 zuerst, dann abwechselnd IPv4 und IPv6. Versuch i beginnt
-  250 ms nach Versuch i−1, oder sofort, wenn keiner mehr läuft. Ein Versuch über ein Relay
-  beginnt frühestens 500 ms nach dem ersten direkten. Der erste vollständige Handshake gewinnt.
+  250 ms nach Versuch i−1, oder sofort, wenn keiner mehr läuft; ein direkter wartet dabei nur auf
+  direkte, nie auf einen über ein Relay (seit 0.182). Ein Versuch über ein Relay beginnt frühestens
+  500 ms nach dem ersten direkten. Fragt der Knoten gerade per mDNS nach dem Peer und läuft noch kein
+  direkter Versuch, beginnt der über ein Relay frühestens 100 ms nach dem Anfang des Aufbaus (seit
+  0.182): So kommt die Antwort aus dem LAN meist zuerst. Der erste vollständige Handshake gewinnt.
 - **QUIC und TCP** (seit 0.167, PLANUNG QU4k): Warten in einer Klasse eine Adresse für QUIC und eine für TCP oder
   WebSocket mit derselben IP-Adresse oder demselben Namen, beginnt die für QUIC, gleich in welcher Reihenfolge sie
   kamen. Gewinnt dort trotzdem TCP oder WebSocket, obwohl QUIC vorher begonnen hat, lässt das Netz UDP

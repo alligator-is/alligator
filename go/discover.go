@@ -47,6 +47,10 @@ const (
 	// RelayAfterDirect: an attempt over a relay starts at the earliest this long after the
 	// first direct one (VM5).
 	RelayAfterDirect = 500 * time.Millisecond
+	// RelayAfterMDNS: while the node asks by mDNS and has no direct address yet, the first attempt
+	// over a relay waits this long: the answer from the LAN usually comes sooner (PLANUNG 4f.8,
+	// finding 11).
+	RelayAfterMDNS = 100 * time.Millisecond
 	// SourceTimeout is the deadline of pkarr and $lookup per question (VM4).
 	SourceTimeout = 5 * time.Second
 	// DHTSourceTimeout is the deadline of the search in the own DHT (DH15).
@@ -166,6 +170,9 @@ type FindOptions struct {
 	Delay time.Duration
 	// RelayDelay after the first direct attempt; 0 = RelayAfterDirect.
 	RelayDelay time.Duration
+	// RelayHold: without a direct attempt, one over a relay starts at the earliest this long after
+	// the race.
+	RelayHold time.Duration
 	// OnStart reports each started address (tests).
 	OnStart func(addr []byte)
 	// Late takes a direct attempt that succeeds after a relay path has won (PLANUNG VM6a).
@@ -254,7 +261,7 @@ func RaceFound(ctx context.Context, peer PeerID, o FindOptions) (*SecureConn, er
 		index int
 	}
 	results := make(chan result)
-	running := 0
+	running, runningDirect := 0, 0
 	var started [][]byte
 	// a direct one after a relay winner is handed to Late (VM6a); other late winners are
 	// closed (SPEC 2)
@@ -275,7 +282,8 @@ func RaceFound(ctx context.Context, peer PeerID, o FindOptions) (*SecureConn, er
 			}
 		}(running)
 	}
-	var lastStart, firstDirect time.Time
+	var lastStart, firstDirect, lastDirect time.Time
+	held := time.Now().Add(o.RelayHold)
 	for {
 		var wait *time.Timer
 		for wait == nil {
@@ -292,13 +300,19 @@ func RaceFound(ctx context.Context, peer PeerID, o FindOptions) (*SecureConn, er
 			now := time.Now()
 			_, _, relay := RelayBase(a)
 			at := now
-			if running > 0 {
-				at = lastStart.Add(delay)
-			}
-			if relay && !firstDirect.IsZero() {
-				if t := firstDirect.Add(relayDelay); t.After(at) {
-					at = t
+			if relay {
+				if running > 0 {
+					at = lastStart.Add(delay)
 				}
+				from := held
+				if !firstDirect.IsZero() {
+					from = firstDirect.Add(relayDelay)
+				}
+				if from.After(at) {
+					at = from
+				}
+			} else if runningDirect > 0 { // a direct one never waits for one over a relay
+				at = lastDirect.Add(delay)
 			}
 			if at.After(now) {
 				wait = time.NewTimer(at.Sub(now))
@@ -307,8 +321,12 @@ func RaceFound(ctx context.Context, peer PeerID, o FindOptions) (*SecureConn, er
 			QueueTake(q)
 			running++
 			lastStart = now
-			if !relay && firstDirect.IsZero() {
-				firstDirect = now
+			if !relay {
+				runningDirect++
+				lastDirect = now
+				if firstDirect.IsZero() {
+					firstDirect = now
+				}
 			}
 			if o.OnStart != nil {
 				o.OnStart(a)
@@ -331,6 +349,9 @@ func RaceFound(ctx context.Context, peer PeerID, o FindOptions) (*SecureConn, er
 		select {
 		case r := <-results:
 			running--
+			if !r.relay {
+				runningDirect--
+			}
 			if r.err == nil {
 				keepDirect = r.relay && o.Late != nil
 				cancel()
@@ -399,6 +420,14 @@ type SourceDeps struct {
 	DHT func(ctx context.Context, peer PeerID, found func(record []byte))
 }
 
+// mdnsAsks: does a question by mDNS for peer go out now? Not for a while after one without answer
+// (VM22).
+func mdnsAsks(m *MDNSSearch, peer PeerID, now time.Time) bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return !now.Before(m.quiet[peer])
+}
+
 func withinSource(ctx context.Context) (context.Context, context.CancelFunc) {
 	return context.WithTimeout(ctx, SourceTimeout)
 }
@@ -415,10 +444,7 @@ func AddrSources(d SourceDeps) []AddrSource {
 	}}
 	if m := d.MDNS; m != nil {
 		sources = append(sources, func(ctx context.Context, peer PeerID, found func([][]byte)) [][]byte {
-			m.mu.Lock()
-			quiet := d.Now().Before(m.quiet[peer])
-			m.mu.Unlock()
-			if quiet {
+			if !mdnsAsks(m, peer, d.Now()) {
 				return nil // asked without answer not long ago
 			}
 			r, err := FindMDNS(ctx, MDNSFindOptions{KNet: m.KNet(), Peer: peer, To: m.To, Timeout: m.Timeout, Now: d.Now, Found: found})

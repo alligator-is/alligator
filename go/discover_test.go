@@ -146,6 +146,59 @@ func TestOpenRelayBeforeOtherRelays(t *testing.T) {
 	}
 }
 
+// The LAN before the relay: an answer of mDNS that comes a little later still wins. It comes after
+// 40 ms; in the LAN an attempt takes 20 ms.
+func TestRaceLANBeforeRelay(t *testing.T) {
+	lan := mustMA(t, "/ip4/192.168.1.7/tcp/7")
+	relay := relayAddrOf(t, "/ip4/198.51.100.1/tcp/1", 22)
+	direct, viaRelay := &SecureConn{}, &SecureConn{}
+	race := func(relayTakes, hold time.Duration, answer bool) (*SecureConn, []string) {
+		t.Helper()
+		var started []string
+		sc, err := RaceFound(context.Background(), PeerID(peerOf(9)), FindOptions{
+			Hints: [][]byte{relay},
+			Sources: []AddrSource{func(ctx context.Context, _ PeerID, _ func([][]byte)) [][]byte {
+				if !answer {
+					<-ctx.Done()
+				}
+				time.Sleep(40 * time.Millisecond)
+				return [][]byte{lan}
+			}},
+			OnStart: func(a []byte) { started = append(started, addrTexts(t, [][]byte{a})[0]) },
+			Attempt: func(ctx context.Context, a []byte) (*SecureConn, error) {
+				wait, sc := relayTakes, viaRelay
+				if string(a) == string(lan) {
+					wait, sc = 20*time.Millisecond, direct
+				}
+				select {
+				case <-time.After(wait):
+					return sc, nil
+				case <-ctx.Done():
+					return nil, ctx.Err()
+				}
+			},
+			Delay:     10 * time.Second,
+			RelayHold: hold,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return sc, started
+	}
+	// the relay waits for the answer, then for the direct attempt
+	if sc, started := race(time.Millisecond, 5*time.Second, true); sc != direct || !slices.Equal(started, addrTexts(t, [][]byte{lan})) {
+		t.Fatal("held:", started)
+	}
+	// it does not wait: then the direct one starts beside it at once, not after Delay
+	if sc, started := race(5*time.Second, 0, true); sc != direct || !slices.Equal(started, addrTexts(t, [][]byte{relay, lan})) {
+		t.Fatal("beside:", started)
+	}
+	// no answer: the relay starts once the time is over
+	if sc, _ := race(time.Millisecond, 50*time.Millisecond, false); sc != viaRelay {
+		t.Fatal("alone")
+	}
+}
+
 func TestRaceWithSupply(t *testing.T) {
 	ctx := context.Background()
 	late := mustMA(t, "/ip4/203.0.113.7/tcp/7")
@@ -506,6 +559,14 @@ func TestRelayPathLosesAgainstSlowDirect(t *testing.T) {
 		if RelayedConn(x) {
 			t.Fatal("an attempt over the relay reached B")
 		}
+	}
+	// a node that asks by mDNS waits a little for the answer before it takes the relay
+	to, _ := quietMDNS(t)
+	d := findNode(t, 0x34, map[string]any{"mdns": map[string]any{"ask": true}}, `right("node.relay.connect"); right("echo");`, RunOptions{MDNSTest: &MDNSTest{To: to}})
+	t0 := time.Now()
+	c, err = NodeConnect(ctx, d, b.PeerID, ConnectOptions{Addrs: [][]byte{ra}})
+	if err != nil || !RelayedConn(c) || time.Since(t0) < RelayAfterMDNS {
+		t.Fatal("waited for mDNS:", err, time.Since(t0))
 	}
 }
 

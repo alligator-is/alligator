@@ -994,3 +994,5 @@ Phase 3b (Admin-API, Schritte in PLANUNG.md, Abschnitt 5b):
   ein zweiter Start über so einen Pfad löscht den Socket eines laufenden Knotens nicht mehr. Am Protokoll ändert sich nichts. SPEC 0.180.
 - Wiederholen nach einem Abbruch (VM16, 2026-12-27): Bricht die Verbindung mitten in einem Aufruf ab (`502`), wiederholt ihn `nodeCall` einmal, aber nur bei
   Methoden, die mit `"idempotent": true` beschrieben sind. Am Protokoll ändert sich nichts. SPEC 0.181.
+- Lokales Netz vor dem Relay (4f.8, Befund 11, 2026-12-27): Mit mDNS wartet der Weg über ein Relay 100 ms auf eine Antwort aus dem LAN, und ein direkter Versuch
+  wartet nie auf einen über ein Relay. Am Protokoll ändert sich nichts. SPEC 0.182.

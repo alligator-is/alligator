@@ -87,6 +87,9 @@ pub const DIAL_CLASS_OPEN_RELAY: usize = 3;
 pub const DIAL_CLASS_RELAY: usize = 4;
 /// An attempt over a relay starts at the earliest this long after the first direct one (VM5).
 pub const RELAY_AFTER_DIRECT: Duration = Duration::from_millis(500);
+/// While the node asks by mDNS and has no direct address yet, the first attempt over a relay waits
+/// this long: the answer from the LAN usually comes sooner (PLANUNG 4f.8, finding 11).
+pub const RELAY_AFTER_MDNS: Duration = Duration::from_millis(100);
 /// Deadline of pkarr and `$lookup` per question (VM4).
 pub const SOURCE_TIMEOUT: Duration = Duration::from_secs(5);
 /// Deadline of the search in the own DHT (DH15).
@@ -244,6 +247,8 @@ pub struct FindOptions<A, T> {
     pub delay: Option<Duration>,
     /// `None`: `RELAY_AFTER_DIRECT`.
     pub relay_delay: Option<Duration>,
+    /// Without a direct attempt, one over a relay starts at the earliest this long after the race.
+    pub relay_hold: Duration,
     /// Reports each started address (tests).
     pub on_start: Option<OnStart>,
     /// A direct attempt that succeeds after a relay path has won (PLANUNG VM6a). With it,
@@ -285,6 +290,8 @@ where
     let mut started: Vec<Vec<u8>> = Vec::new();
     let mut last_start: Option<Instant> = None;
     let mut first_direct: Option<Instant> = None;
+    let mut last_direct: Option<Instant> = None;
+    let held = Instant::now() + o.relay_hold;
     let mut timer = Box::pin(tokio::time::sleep(Duration::ZERO));
     std::future::poll_fn(|cx| {
         loop {
@@ -350,12 +357,14 @@ where
             };
             let now = Instant::now();
             let relay = relay_base(a).is_some();
-            let mut at = match last_start {
-                Some(t) if !running.is_empty() => t + delay,
-                _ => now,
+            // a direct one never waits for one over a relay
+            let (last, waits) = match relay {
+                true => (last_start, !running.is_empty()),
+                false => (last_direct, running.iter().any(|r| !r.1)),
             };
-            if relay && let Some(f) = first_direct {
-                at = at.max(f + relay_delay);
+            let mut at = last.filter(|_| waits).map_or(now, |t| t + delay);
+            if relay {
+                at = at.max(first_direct.map_or(held, |f| f + relay_delay));
             }
             if at > now {
                 timer.as_mut().reset(at);
@@ -368,6 +377,7 @@ where
             last_start = Some(now);
             if !relay {
                 first_direct.get_or_insert(now);
+                last_direct = Some(now);
             }
             if let Some(f) = &o.on_start {
                 f(&a);
@@ -418,6 +428,11 @@ pub struct MdnsAsk {
     pub to: Option<SocketAddr>,
     /// `None`: `MDNS_ASK_TIMEOUT`.
     pub timeout: Option<Duration>,
+}
+
+/// Does a question by mDNS for `peer` go out now? Not for a while after one without answer (VM22).
+fn mdns_asks(quiet: &Mutex<HashMap<PeerId, u64>>, peer: &PeerId, now: u64) -> bool {
+    now >= quiet.lock().unwrap().get(peer).copied().unwrap_or(0)
 }
 
 /// pkarr relays with the network keys to look under, in their order.
@@ -482,7 +497,7 @@ pub fn addr_sources(d: SourceDeps) -> Vec<AddrSource> {
             let (m, now, peer) = (m.clone(), now.clone(), peer.clone());
             Box::pin(async move {
                 let t = now();
-                if t < m.quiet.lock().unwrap().get(&peer).copied().unwrap_or(0) {
+                if !mdns_asks(&m.quiet, &peer, t) {
                     return vec![]; // asked without answer not long ago
                 }
                 let o = MdnsFindOptions {
@@ -720,6 +735,12 @@ pub(crate) async fn node_find(
         Arc::new(|a: &[Vec<u8>]| dialable_foreign_addrs(a))
     };
     let (keys, all) = (p.setup.keys.clone(), p.setup.keys.clone());
+    let asks = how.search && f.mdns && mdns_asks(&f.quiet, &peer, (f.now)());
+    let relay_hold = if asks {
+        RELAY_AFTER_MDNS
+    } else {
+        Duration::ZERO
+    };
     let sources = if how.search {
         addr_sources(SourceDeps {
             book: p.setup.lookup.clone(),
@@ -813,6 +834,7 @@ pub(crate) async fn node_find(
         open_relay: Some(Arc::new(move |r: &PeerId| pool_peek(&pool, r).is_some())),
         delay: None,
         relay_delay: None,
+        relay_hold,
         on_start: None,
         late: Some(late),
         more: how.more,

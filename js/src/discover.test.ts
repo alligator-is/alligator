@@ -11,7 +11,7 @@ import { test } from "node:test";
 import type { TokenBundle } from "./authorizer.ts";
 import { toHex } from "./bytes.ts";
 import { createAddressBook, createAddressRecord, parseAddressRecord } from "./addrrecord.ts";
-import { addrSources, createDialQueue, queueAdd, queueTake, raceFound } from "./discover.ts";
+import { addrSources, createDialQueue, queueAdd, queueTake, raceFound, RELAY_AFTER_MDNS_MS } from "./discover.ts";
 import { createIdentity, peerIdText, type PeerId } from "./identity.ts";
 import { findMdns, netKey } from "./mdns.ts";
 import { multiaddrText, parseMultiaddr } from "./multiaddr.ts";
@@ -139,6 +139,40 @@ test("race with supply: a late source joins, a relay waits 500 ms after the firs
 	);
 	// nothing found: unreachable at once
 	await assert.rejects(raceFound(peerOf(9), { hints: [], sources: [async () => []], attempt: async () => fake }), /no address known/);
+});
+
+test("the LAN before the relay: an answer of mDNS that comes a little later still wins", async () => {
+	const lan = ma("/ip4/192.168.1.7/tcp/7");
+	const relayAddr = relayOf("/ip4/198.51.100.1/tcp/1", 22);
+	const [direct, viaRelay] = [{ lan: true }, { relay: true }] as unknown as SecureConn[];
+	/** The answer comes after 40 ms; over the relay it takes `relayMs`, in the LAN 20 ms. */
+	const race = async (relayMs: number, relayHoldMs?: number) => {
+		const started: string[] = [];
+		const sc = await raceFound(peerOf(9), {
+			hints: [relayAddr],
+			sources: [async () => (await sleep(40), [lan])],
+			attempt: async (a, signal) => {
+				started.push(multiaddrText(a));
+				const ended = new Promise((_, no) => signal.addEventListener("abort", () => no(new Error("aborted")), { once: true }));
+				await Promise.race([sleep(a === lan ? 20 : relayMs), ended]);
+				return a === lan ? direct! : viaRelay!;
+			},
+			delayMs: 10_000,
+			...(relayHoldMs ? { relayHoldMs } : {}),
+		});
+		return { sc, started };
+	};
+	// the relay waits for the answer, then for the direct attempt
+	const held = await race(1, 5_000);
+	assert.equal(held.sc, direct);
+	assert.deepEqual(held.started, texts([lan]));
+	// it does not wait: then the direct one starts beside it at once, not after `delayMs`
+	const beside = await race(2_000);
+	assert.equal(beside.sc, direct);
+	assert.deepEqual(beside.started, texts([relayAddr, lan]));
+	// no answer: the relay starts once the time is over
+	const alone = await raceFound(peerOf(9), { hints: [relayAddr], sources: [() => new Promise(() => {})], attempt: async () => viaRelay!, relayHoldMs: 50 });
+	assert.equal(alone, viaRelay);
 });
 
 test("a record with quic-v1 counts, but such an address is no attempt and holds up no relay", async () => {
@@ -335,6 +369,12 @@ test("a relay path loses against a direct one that needs 300 ms (VM5)", async (t
 	assert.equal(relayedConn(c), false, "the direct one wins");
 	await sleep(300);
 	assert.ok(nodeConns(b, a.peerId).every((x) => !relayedConn(x)), "no attempt over the relay reached B");
+	// a node that asks by mDNS waits a little for the answer before it takes the relay
+	const quiet = await quietMdns(t);
+	const d = await node(t, 0x34, { mdns: { ask: true } }, ["node.relay.connect", "echo"], { mdnsTest: { to: quiet.to } });
+	const t0 = performance.now();
+	assert.ok(relayedConn(await nodeConnect(d, b.peerId, { addrs: [ma(relayAddr)] })));
+	assert.ok(performance.now() - t0 >= RELAY_AFTER_MDNS_MS - 2, "waited for mDNS");
 });
 
 test("a local connection stays next to a network one of the same peer (finding of 4c.8)", async (t) => {

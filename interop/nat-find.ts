@@ -220,7 +220,7 @@ async function mdnsSent(w: World): Promise<Record<"a" | "b", number>> {
 
 /**
  * (4) A and B behind the same router: with mDNS over the LAN, without it no mDNS packet. With
- * mDNS it runs alone: the answers of mDNS and `$lookup` race, and the relay wins if mDNS is late.
+ * mDNS it runs alone: the relay waits 100 ms for the answer of mDNS (12.1) and wins if that is later.
  */
 function lan(p: Init, a: Engine, b: Engine, mdns: boolean): Scenario {
 	const B = p.peers.b!;

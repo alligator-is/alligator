@@ -35,6 +35,11 @@ export type AddrSource = (peer: PeerId, signal: AbortSignal, more: (addrs: Uint8
 export const DIAL_CLASS = { hint: 0, lan: 1, direct: 2, openRelay: 3, relay: 4 } as const;
 /** An attempt over a relay starts at the earliest this long after the first direct one (VM5). */
 export const RELAY_AFTER_DIRECT_MS = 500;
+/**
+ * While the node asks by mDNS and has no direct address yet, the first attempt over a relay waits this
+ * long: the answer from the LAN usually comes sooner (PLANUNG 4f.8, finding 11).
+ */
+export const RELAY_AFTER_MDNS_MS = 100;
 /** Deadline of pkarr and `$lookup` per question (VM4). */
 export const SOURCE_TIMEOUT_MS = 5_000;
 /** Deadline of the search in the own DHT (DH15). */
@@ -138,6 +143,8 @@ export type FindOptions = {
 	openRelay?: (relay: PeerId) => boolean;
 	delayMs?: number;
 	relayDelayMs?: number;
+	/** Without a direct attempt, one over a relay starts at the earliest this long after the race; default 0. */
+	relayHoldMs?: number;
 	signal?: AbortSignal;
 	/** Reports each started address (tests). */
 	onStart?: (addr: Uint8Array) => void;
@@ -168,9 +175,12 @@ export function raceFound(peer: PeerId, o: FindOptions): Promise<SecureConn> {
 	ac.signal.addEventListener("abort", () => !keepDirect && direct.abort(), { once: true });
 	o.signal?.addEventListener("abort", () => direct.abort(), { once: true });
 	return new Promise<SecureConn>((resolve, reject) => {
+		const held = Date.now() + (o.relayHoldMs ?? 0);
 		let running = 0;
+		let runningDirect = 0;
 		let pending = o.sources.length;
 		let lastStart = 0;
+		let lastDirect = 0;
 		let firstDirect: number | undefined;
 		let found = false;
 		let done = false;
@@ -207,8 +217,9 @@ export function raceFound(peer: PeerId, o: FindOptions): Promise<SecureConn> {
 			}
 			const now = Date.now();
 			const relay = relayBase(a) !== undefined;
-			let at = running > 0 ? lastStart + delay : now;
-			if (relay && firstDirect !== undefined) at = Math.max(at, firstDirect + relayDelay);
+			// a direct one never waits for one over a relay
+			let at = relay ? (running > 0 ? lastStart + delay : now) : runningDirect > 0 ? lastDirect + delay : now;
+			if (relay) at = Math.max(at, firstDirect === undefined ? held : firstDirect + relayDelay);
 			if (at > now) {
 				timer = setTimeout(pump, at - now);
 				return;
@@ -216,11 +227,16 @@ export function raceFound(peer: PeerId, o: FindOptions): Promise<SecureConn> {
 			queueTake(q);
 			running++;
 			lastStart = now;
-			if (!relay) firstDirect ??= now;
+			if (!relay) {
+				runningDirect++;
+				lastDirect = now;
+				firstDirect ??= now;
+			}
 			o.onStart?.(a);
 			o.attempt(a, relay ? ac.signal : direct.signal).then(
 				(sc) => {
 					running--;
+					if (!relay) runningDirect--;
 					// a direct one after a relay winner is preferred (VM6a); other late ones close (SPEC 2)
 					if (done) return keepDirect && !relay ? o.late!(sc) : close(sc);
 					finish(relay);
@@ -228,6 +244,7 @@ export function raceFound(peer: PeerId, o: FindOptions): Promise<SecureConn> {
 				},
 				(e: unknown) => {
 					running--;
+					if (!relay) runningDirect--;
 					lastErr = tellingError(lastErr, e);
 					pump();
 				},
@@ -279,6 +296,11 @@ export type SourceDeps = {
 	dht?: (peer: PeerId, o: { found: (record: Uint8Array) => void; signal: AbortSignal }) => Promise<unknown>;
 };
 
+/** Does a question by mDNS for `peer` go out now? Not for a while after one without answer (VM22). */
+export function mdnsAsks(quiet: Map<string, number>, peer: PeerId, now: number): boolean {
+	return now >= (quiet.get(toHex(peer)) ?? 0);
+}
+
 const within = (signal: AbortSignal, ms: number) => AbortSignal.any([signal, AbortSignal.timeout(ms)]);
 
 /** The sources after the hints (VM4): address book, mDNS, pkarr per relay, Mainline DHT, `$lookup` per peer, own DHT. */
@@ -288,7 +310,7 @@ export function addrSources(d: SourceDeps): AddrSource[] {
 	if (m)
 		sources.push(async (peer, signal, found) => {
 			const k = toHex(peer);
-			if (d.now() < (m.quiet.get(k) ?? 0)) return []; // asked without answer not long ago
+			if (!mdnsAsks(m.quiet, peer, d.now())) return []; // asked without answer not long ago
 			const r = await findMdns({ kNet: m.kNet(), peer, now: d.now, signal, found, ...(m.to ? { to: m.to } : {}), ...(m.timeoutMs ? { timeoutMs: m.timeoutMs } : {}) });
 			if (r.length > 0) m.quiet.delete(k);
 			else if (!signal.aborted) m.quiet.set(k, d.now() + MDNS_QUIET_MS);

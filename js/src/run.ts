@@ -38,7 +38,7 @@ import { createPkarr, handToRelays, startPkarrLoop } from "./pkarr-relay.ts";
 import { createLoadMeter, loadMethods } from "./load.ts";
 import { isQuicAddr, parseMultiaddr, relayBase } from "./multiaddr.ts";
 import { connectAddrsWith, dialAttempt } from "./dial.ts";
-import { addrSources, raceFound } from "./discover.ts";
+import { addrSources, mdnsAsks, raceFound, RELAY_AFTER_MDNS_MS } from "./discover.ts";
 import { addrScope, dialableForeignAddrs } from "./lookup.ts";
 import { toHex } from "./bytes.ts";
 import { tokenRefsOf } from "./access.ts";
@@ -748,6 +748,7 @@ export async function runNode(path: string, opts: RunOptions = {}): Promise<Runn
 						...(nodeDht ? { dht: (p, o) => dhtLookup(activeDht(nodeDht).service, p, o) } : {}),
 					})
 				: [];
+			const relayHoldMs = how.search && c.mdns.ask && mdnsAsks(quiet, peer, now()) ? RELAY_AFTER_MDNS_MS : 0;
 			// own connections count for connections and connectionsPerPeer: none dialed beyond (VM17)
 			if (!ownConnAllowed(gate, peer)) throw alligatorError("limit", "connection limit reached");
 			const cfg = { ...setup.handshake, remote: peer };
@@ -765,7 +766,7 @@ export async function runNode(path: string, opts: RunOptions = {}): Promise<Runn
 				}
 			};
 			// a direct attempt that succeeds after a relay path won is taken as well (VM6a)
-			const sc = await raceFound(peer, { hints, ...(how.join ? { join: how.join } : {}), sources, attempt, openRelay: (r) => poolPeek(mgr.pool, r) !== undefined, signal, late: (x) => void adopt(x) });
+			const sc = await raceFound(peer, { hints, ...(how.join ? { join: how.join } : {}), sources, attempt, relayHoldMs, openRelay: (r) => poolPeek(mgr.pool, r) !== undefined, signal, late: (x) => void adopt(x) });
 			return adopt(sc);
 		};
 		// the connection to the relay from the manager (4f.5), like dialing over it (VM6c);
