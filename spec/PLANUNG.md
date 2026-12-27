@@ -1460,6 +1460,11 @@ Erster Lauf auf GitHub (2026-12-22, nach dem ersten Push von `master`): TS und A
   Windows mit viel Last, jeder Aufruf ohne zweiten Versuch). Der Grund ist nicht bekannt, die Ausgabe war nicht aufgehoben,
   und es ließ sich nicht wiederholen. Ist der Teil noch einmal rot, steht der Grund in der Zeile mit `ERROR`.
   Am selben Tag endete `load.ts --quick` hier einmal mit `ETIMEDOUT` beim Verbinden auf `127.0.0.1`, danach fünfmal grün.
+- **CI21 Der nächtliche Lauf war jede Nacht rot, jedes Mal nur die Prüfumgebung (2026-12-27):** (1) `packed`, seit QUIC: `go mod tidy` in einem neuen Service sucht auch
+  Pakete, die nur die Tests von `quic-go` brauchen. Die Prüfung erlaubt nur den eigenen Zwischenspeicher, und `go mod download` holt sie nicht. Mit einem
+  Zwischenspeicher wie auf GitHub nachgestellt; `go mod download all` behebt es. Wer Alligator installiert, ist nicht betroffen, dort fragt Go im Netz. (2) `nat`,
+  „Netzwechsel“: Der Kernel dort entfernt mit der alten Adresse auch die neue (`promote_secondaries` ist aus), die Prüfung schaltet es jetzt selbst ein. (3) `nat`,
+  UPnP: Dem Rechner fehlt das Modul `iptable_nat`, der Lauf lädt es jetzt vorher. Ob das dort genügt, zeigt erst der nächste Lauf.
   Vielleicht dieselbe Ursache: Windows hat nur 16 384 Ports, und jede Verbindung belegt einen noch minutenlang.
 
 ### AV Aktuelle Versionen und Reihenfolge der Sprachen (Entscheidungen des Nutzers, 2026-12-26)

@@ -271,7 +271,8 @@ function netChange(p: Init, a: Engine, b: Engine): Scenario {
 			await Promise.all([reserved(d.a, B, 15_000), reserved(d.b, A, 15_000)]);
 			await single(d.a, B);
 			const n = ns(w, "a");
-			await sh(`ip -n ${n} addr add ${NEW}/24 dev eth0; ip -n ${n} addr del 10.0.1.10/24 dev eth0; ip -n ${n} route replace default via 10.0.1.1`);
+			// without it some kernels remove the new address together with the old one
+			await sh(`ip netns exec ${n} sysctl -qw net.ipv4.conf.all.promote_secondaries=1; ip -n ${n} addr add ${NEW}/24 dev eth0; ip -n ${n} addr del 10.0.1.10/24 dev eth0; ip -n ${n} route replace default via 10.0.1.1`);
 			const t0 = Date.now();
 			// connections from the new address, as the kernel sees them
 			const from = async (peer: string) => (await nsh(w, "a", "ss -Htn state established")).split("\n").some((l) => l.includes(`${NEW}:`) && l.includes(`${peer}:`));

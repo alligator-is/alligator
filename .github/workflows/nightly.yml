@@ -101,6 +101,8 @@ jobs:
         working-directory: js
       # The Rust driver is built offline from the local Cargo cache, so fetch the crates first.
       - run: cargo fetch
+      # miniupnpd of Alpine writes to the legacy tables; a container cannot load the modules for them.
+      - run: sudo modprobe -a iptable_nat iptable_filter
       # Privileged container only for network namespaces and iptables; nothing leaves it.
       - run: node .github/annotate.mjs node interop/docker-nat.ts
       # Invitations between nodes behind different NATs, all languages, both profiles (4c.9).
@@ -128,7 +130,9 @@ jobs:
           cache-dependency-path: js/package-lock.json
       - run: npm ci
         working-directory: js
-      - run: go mod download
+      # `all`: `go mod tidy` in a new service also looks for what only the tests of our packages need, and the
+      # check allows it nothing but this cache. The checksums it adds to go.sum are not part of the check.
+      - run: go mod download all && git checkout go.sum
         working-directory: go
       # Services as after a release: against the packed libraries, not the checkout (PUB2).
       - run: node .github/annotate.mjs node interop/new.ts --packed
