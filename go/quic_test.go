@@ -141,6 +141,25 @@ func TestQUICHandshakeAndStreams(t *testing.T) {
 	}
 }
 
+// A stream that nobody reads takes at most half of the room of the connection, so another one still gets
+// through, also at the beginning (PLANUNG QU4zzf).
+func TestQUICUnreadStreamLeavesRoom(t *testing.T) {
+	c, s := quicPair(t, openTestQUIC(t, QUICOptions{}), openTestQUIC(t, QUICOptions{Listen: true}), ProfileClassic)
+	ctx := quicContext(t)
+	unread, err := c.conn.OpenStreamSync(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := unread.Write(make([]byte, quicFirstWindow)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.conn.AcceptStream(ctx); err != nil {
+		t.Fatal(err)
+	}
+	defer context.AfterFunc(ctx, func() { CloseQUIC(c) })() // a blocked write has no time limit
+	echoQUIC(t, c, s, bytes.Repeat([]byte{9}, MaxPlaintext))
+}
+
 // quic-go writes nothing into the log of the program about a small buffer (PLANUNG QU4zzb). It would do so
 // once for each process, so under Linux this shows it only when it runs alone.
 func TestQUICWritesNothingIntoTheLog(t *testing.T) {

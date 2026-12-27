@@ -68,6 +68,9 @@ func sendEncoded(c *RPCConn, l *lane, f Frame, b []byte, step bool) {
 		return
 	}
 	l.answered = last // before it goes out: the caller may end its side at once
+	if f.Type != FramePad {
+		c.settled = f.Type == FrameNotify && f.Method == MethodGoaway && quietOutbox(&c.outbox)
+	}
 	c.greeted = c.greeted || l == c.lane
 	queued := queue(c, l, b)
 	if queued {
@@ -107,6 +110,14 @@ func queue(c *RPCConn, l *lane, b []byte) bool {
 		o.ofCalls++
 	}
 	return true
+}
+
+// quietOutbox: nothing waits, and what went out last has had the time to arrive that every connection gets at its
+// end (quicLinger).
+func quietOutbox(o *outbox) bool {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	return o.waiting == 0 && time.Since(o.since) >= quicLinger
 }
 
 // checkStalled: something has waited for WriteTimeout. Unless the transport has taken anything since, on

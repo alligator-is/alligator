@@ -35,7 +35,9 @@ const (
 	QUICKeepAlive = 20 * time.Second
 	// QUICIdle: without a packet for this long the connection has ended.
 	QUICIdle = 60 * time.Second
-	// quicFirstWindow: before the handshake nobody gets more room than this; it grows as we read.
+	// quicFirstWindow: before the handshake nobody gets more room than this on a stream, and twice as much
+	// on the connection; both grow as we read. With the same for both, one stream that nobody reads would
+	// stop all others.
 	quicFirstWindow = 512 << 10
 	// quicLinger is how long a connection waits at its end until the other side has the last bytes.
 	quicLinger = time.Second
@@ -105,7 +107,7 @@ func quicConfig() *quic.Config {
 		KeepAlivePeriod:                QUICKeepAlive,
 		InitialStreamReceiveWindow:     quicFirstWindow,
 		MaxStreamReceiveWindow:         QUICStreamWindow,
-		InitialConnectionReceiveWindow: quicFirstWindow,
+		InitialConnectionReceiveWindow: 2 * quicFirstWindow,
 		MaxConnectionReceiveWindow:     QUICWindow,
 		MaxIncomingStreams:             QUICStreams,
 		MaxIncomingUniStreams:          -1,
